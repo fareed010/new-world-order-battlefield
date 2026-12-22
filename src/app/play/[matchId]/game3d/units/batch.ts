@@ -23,6 +23,10 @@ export interface Drawn {
   damage: number;
   load: number;
   light: number;
+  /** The camera looks out of it. */
+  inside: boolean;
+  /** Times life size. */
+  grow: number;
 }
 
 class Layer {
@@ -90,8 +94,9 @@ class Layer {
     shown.length = shades.length = 0;
   }
 
-  private write(i: number, d: Drawn, scale: number): void {
+  private write(i: number, d: Drawn, lifeSize: number): void {
     const { rig } = d;
+    const scale = lifeSize * d.grow;
     const { x, y, z, yaw, pitch, roll, turretYaw, barrelPitch } = rig.pose;
     // Axes: forward, then up and right rolled about it.
     const [cy, sy, cp, sp, cr, sr] = [Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch), Math.cos(roll), Math.sin(roll)];
@@ -118,7 +123,7 @@ class Layer {
     if (boned) b.setXYZW(i, rig.rowA, rig.rowB, rig.rowMix, d.load);
     else b.setXYZW(i, rig.left, rig.right, rig.steer, d.load);
     c.setXYZW(i, rig.swayPitch, rig.swayRoll, rig.heave, d.damage);
-    e.setXYZW(i, d.team, d.nation, rig.seed, d.light);
+    e.setXYZW(i, d.team, d.nation + (d.inside ? 64 : 0), rig.seed, d.light);
   }
 
   dispose(): void {

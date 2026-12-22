@@ -23,6 +23,8 @@ export default function AlertSlot({
   onGo,
   onPointerUp,
   compact = false,
+  goKey = 'Space',
+  goId = spaceId,
 }: {
   alerts: HudSnapshot['alerts'];
   breaks: BreakNotice[];
@@ -32,6 +34,9 @@ export default function AlertSlot({
   onPointerUp?: (e: PointerEvent) => void;
   /** Phones: on the left, and only a warning is large. */
   compact?: boolean;
+  /** The key that goes to an alert, and the alert it goes to (default: Space, spaceId). */
+  goKey?: string;
+  goId?: number;
 }) {
   return (
     <div role="status" aria-live="polite" className={`flex w-full max-w-[420px] flex-col gap-1 ${compact ? 'items-start short:max-w-[calc(50vw-0.75rem)]' : 'items-center'}`} onPointerUp={onPointerUp}>
@@ -60,7 +65,7 @@ export default function AlertSlot({
         return (
           <button key={a.id} type="button" onClick={() => onGo(a.id)} className={`${cls} pointer-events-auto hover:brightness-125`}>
             <span className="min-w-0 flex-1">{a.text}</span>
-            <span className="shrink-0 text-[12px] font-medium underline underline-offset-2">Go there{a.id === spaceId && <span className="pointer-coarse:hidden"> (Space)</span>}</span>
+            <span className="shrink-0 text-[12px] font-medium underline underline-offset-2">Go there{a.id === goId && <span className="pointer-coarse:hidden"> ({goKey})</span>}</span>
           </button>
         );
       })}

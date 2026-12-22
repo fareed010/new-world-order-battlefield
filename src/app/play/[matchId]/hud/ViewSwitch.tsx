@@ -10,7 +10,7 @@ const VIEWS = [
 ] as const;
 
 /** Where to look from: the Earth, the battlefield, over a unit's shoulder, through its eyes. */
-export default function ViewSwitch({ view, views, compact = false, column = false, onDone }: { view: NonNullable<HudSnapshot['view']>; views: ViewControl; compact?: boolean; column?: boolean; onDone: () => void }) {
+export default function ViewSwitch({ view, views, compact = false, column = false, watching = false, onDone }: { view: NonNullable<HudSnapshot['view']>; views: ViewControl; compact?: boolean; column?: boolean; /** The match is over: only the Earth and the battlefield are left to look at. */ watching?: boolean; onDone: () => void }) {
   const go = (id: (typeof VIEWS)[number]['id']) => {
     if (id === 'globe' || id === 'command') {
       if (view.kind === id) return;
@@ -21,7 +21,7 @@ export default function ViewSwitch({ view, views, compact = false, column = fals
   };
   return (
     <div role="group" aria-label="View" className={`${PANEL} flex p-1 ${column ? 'flex-col' : compact ? '' : 'h-11 items-center pointer-coarse:h-[52px]'}`}>
-      {VIEWS.map((v) => {
+      {VIEWS.slice(0, watching ? 2 : undefined).map((v) => {
         const on = view.kind === v.id;
         return (
           <button

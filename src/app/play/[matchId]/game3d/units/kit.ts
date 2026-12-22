@@ -88,6 +88,9 @@ export type PaintName = keyof typeof PAINTS;
 /** At which damage a part is torn off: never, under half health, under a quarter. */
 type Loss = 0 | 1 | 2;
 
+/** Who sees a part, added to its loss stage: everyone, all but the person looking out of this unit, or only that person. */
+export const SEEN_BY = { all: 0, others: 4, occupant: 8 } as const;
+
 const V = new Vector3();
 const CREASE = Math.cos((24 * Math.PI) / 180);
 const SMOOTH = Math.cos((75 * Math.PI) / 180);
@@ -108,6 +111,7 @@ export class Kit {
   private param = 0;
   private upper: number | ((p: Vector3) => number) = 0;
   private torn: Loss = 0;
+  private seenBy: number = SEEN_BY.all;
   /** Overrides the rig attribute per vertex (tracks: the way to the next link; limbs: bone weights). */
   private rigOf: ((p: Vector3) => readonly [number, number, number, number]) | null = null;
 
@@ -168,6 +172,22 @@ export class Kit {
     this.torn = at;
     fn();
     this.torn = was;
+    return this;
+  }
+
+  /** Fittings around the occupant's head: left out of the picture for whoever looks out of this unit. */
+  outside(fn: () => void): this {
+    return this.seen(SEEN_BY.others, fn);
+  }
+  /** What only the occupant sees, close up: a cab from within. */
+  within(fn: () => void): this {
+    return this.fine(() => this.seen(SEEN_BY.occupant, fn));
+  }
+  private seen(by: number, fn: () => void): this {
+    const was = this.seenBy;
+    this.seenBy = by;
+    fn();
+    this.seenBy = was;
     return this;
   }
 
@@ -460,7 +480,7 @@ export class Kit {
       this.nor.push(n.x, n.y, n.z);
       this.col.push((color >> 16) & 255, (color >> 8) & 255, color & 255, worn);
       this.surf.push(Math.round(rough * 255), Math.round(metal * 255), Math.round(camo * 255), 255);
-      this.info.push(this.part, finish, this.torn, Math.round((typeof this.upper === 'number' ? this.upper : this.upper(p)) * 255));
+      this.info.push(this.part, finish, this.torn + this.seenBy, Math.round((typeof this.upper === 'number' ? this.upper : this.upper(p)) * 255));
       if (this.rigOf) this.rigs.push(...this.rigOf(p));
       else this.rigs.push(this.pivot[0], this.pivot[1], this.pivot[2], this.param);
       made.set(key, id);
@@ -561,7 +581,7 @@ function bakeOcclusion(pos: Float32Array, nor: Float32Array, index: readonly num
     const [i, j, k] = [Math.floor((x - lo[0]) / cell) + 1, Math.floor((y - lo[1]) / cell) + 1, Math.floor((z - lo[2]) / cell) + 1];
     return i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz ? -1 : (k * ny + j) * nx + i;
   };
-  const spins = (v: number) => info[v * 4] === PART.rotorMain || info[v * 4] === PART.rotorTail;
+  const spins = (v: number) => info[v * 4] === PART.rotorMain || info[v * 4] === PART.rotorTail || info[v * 4 + 2] >= SEEN_BY.occupant;
   for (let t = 0; t < index.length; t += 3) {
     const [a, b, c] = [index[t], index[t + 1], index[t + 2]];
     if (spins(a)) continue;

@@ -9,6 +9,7 @@
 import { compareCommands, keepLatestHeld, RELAY_SEAT_ID, type GameCommand, type MatchConfig, type MatchSeat } from '@/shared/types';
 import { ROLE_MILITARY, ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT } from '@/shared/roles';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
+import { DRIVEN_BONUS, drivenWeapon } from '@/config/driving';
 import { Simulation } from '../Simulation';
 import { LockstepLoop } from '../LockstepLoop';
 import { DRIVE_BODY_RADIUS } from '../constants';
@@ -220,10 +221,12 @@ function checkFiring(): void {
   const tank = f.unit(a, 'light_tank', 20, 40);
   const foe = f.unit(b, 'mcv', 24, 40);
   foe.hp = foe.maxHp = 1_000_000;
-  const w = sim.getUnitDef(tank)!.weapon!;
+  const base = sim.getUnitDef(tank)!.weapon!;
+  const w = drivenWeapon(base);
+  ok(w.rangeTiles > base.rangeTiles && w.damage > base.damage && w.cooldownTicks < base.cooldownTicks && drivenWeapon(base) === w, 'driving gives no advantage');
   const fireAt = (aim: unknown, u = tank): [string, Body] => ['n-0', { type: 'FIRE_AT', unitId: u.id, aim }];
 
-  // Same rate as an ordinary attack, however often the trigger is sent or control changes hands.
+  // The driven weapon's own rate, faster than an ordinary attack, however often the trigger is sent or control changes hands.
   f.step(['n-0', { type: 'ATTACK', unitIds: [tank.id], targetId: foe.id }]);
   const plain = shots(f, tank, 200).length;
   let last = tank.lastFireTick;
@@ -238,9 +241,10 @@ function checkFiring(): void {
       last = sim.tick;
     }
   }
-  ok(plain > 3 && Math.abs(held - plain) <= 1, `driven fire ${held} shots, ATTACK ${plain}`);
+  const due = Math.floor(200 / w.cooldownTicks);
+  ok(plain > 3 && held > plain && Math.abs(held - due) <= 1, `driven fire ${held} shots (${due} due), ATTACK ${plain}`);
 
-  // Range: the same reach as ordinary fire, and the unit never walks to the target.
+  // Range: exactly the driven weapon's, and the unit never walks to the target.
   foe.x = tank.x + w.rangeTiles * S + S / 2 + 1;
   const hp = foe.hp;
   const x = tank.x;
@@ -299,7 +303,7 @@ function checkFiring(): void {
 
   // Fog: neither the line, the id nor the splash of a ground shot reaches what the nation does not see.
   const gun = f.unit(a, 'artillery', 20, 50);
-  const gw = sim.getUnitDef(gun)!.weapon!;
+  const gw = drivenWeapon(sim.getUnitDef(gun)!.weapon!);
   ok(gw.splashTiles > 0 && gw.rangeTiles > gun.sightTiles + 1, 'setup: artillery no longer outranges its sight');
   const hidden = f.unit(b, 'mcv', 20 + gw.rangeTiles, 50);
   hidden.hp = hidden.maxHp = 1_000_000;
@@ -330,6 +334,35 @@ function checkFiring(): void {
   f.run(170);
   ok(gun.lastFireTargetId === null && hidden.hp < h0, 'ground splash does not hurt a visible hostile');
   spotter2.hp = 0;
+}
+
+/** Damage of one driven shot by the side it meets, and what a driven target is spared. */
+function checkBonus(): void {
+  const f = new Field();
+  const gun = f.unit(f.a, 'light_tank', 20, 40);
+  const foe = f.unit(f.b, 'light_tank', 24, 40);
+  foe.holdPosition = true;
+  const w = drivenWeapon(f.sim.getUnitDef(gun)!.weapon!);
+  const hurt = (heading: number): number => {
+    f.run(w.cooldownTicks + 1);
+    foe.hp = foe.maxHp = 100_000;
+    foe.heading = heading;
+    f.step(['n-0', { type: 'FIRE_AT', unitId: gun.id, aim: foe.id }]);
+    const lost = foe.maxHp - foe.hp;
+    f.step(['n-0', { type: 'FIRE_AT', unitId: gun.id, aim: null }]);
+    return lost;
+  };
+  // The shot flies east: a target looking west meets it with its front.
+  gun.hp = gun.maxHp = 1_000_000;
+  f.drive(gun, 0, 0);
+  f.drive(foe, 128, 0, 'n-1');
+  const [front, flank, rear] = [hurt(128), hurt(64), hurt(0)];
+  const about = (v: number, pct: number) => Math.abs(v - (front * pct) / 100) <= 2;
+  ok(front > 0 && about(flank, DRIVEN_BONUS.flankDamagePct) && about(rear, DRIVEN_BONUS.rearDamagePct), `front ${front}, flank ${flank}, rear ${rear}`);
+  f.step(['n-1', { type: 'RELEASE_UNIT', unitId: foe.id }]);
+  gun.x = gun.prevX = foe.x - 3 * S;
+  const idle = hurt(128);
+  ok(front < idle && Math.abs(front - (idle * DRIVEN_BONUS.damageTakenPct) / 100) <= 2, `a driven target takes ${front}, an idle one ${idle}`);
 }
 
 function checkControl(): void {
@@ -512,6 +545,7 @@ export function checkDirectControl(): void {
   checkMaths();
   checkMovement();
   checkFiring();
+  checkBonus();
   checkControl();
   checkSync();
   console.log('directControl: headings, driving, prediction, sliding, domains, rate and range of fire, aim line, fog, control rules, junk and shuffled sync ok');

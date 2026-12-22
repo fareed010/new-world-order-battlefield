@@ -7,6 +7,7 @@ import { Vector3, type Object3D } from 'three';
 import { MUZZLE_REVEAL_ID, SUBTILES_PER_TILE, type PowerZone } from '@/engine';
 import { COUNTRIES } from '@/config/countries';
 import { SUPPORT_POWERS } from '@/config/supportPowers';
+import { pointOnUnit } from '../unitPoint';
 import type { WarheadId } from '@/config/units';
 import type { CompleteFx, DeathFx, Frame, IncomeFx, Marker, Module3D, ModuleContext, ModuleFactory, ShotFx, UnitPose } from '../contract';
 import { bulletHit, explode, muzzle } from './blasts';
@@ -117,19 +118,8 @@ class BattleFx implements Module3D {
     const a = e ? units?.anchors(e) : undefined;
     const p = this.pose;
     if (a && a.muzzles.length > 0 && units!.pose(s.shooterId, p)) {
-      const m = a.muzzles[this.barrel++ % a.muzzles.length];
-      let { x, z } = m;
-      if (a.hasTurret) {
-        const c = Math.cos(p.turretYaw);
-        const n = Math.sin(p.turretYaw);
-        const dx = x - a.turretPivot.x;
-        const dz = z - a.turretPivot.z;
-        x = a.turretPivot.x + dx * c - dz * n;
-        z = a.turretPivot.z + dx * n + dz * c;
-      }
-      const c = Math.cos(p.yaw);
-      const n = Math.sin(p.yaw);
-      out.set(p.x + x * c - z * n, p.y + m.y + x * Math.sin(p.pitch) - z * Math.sin(p.roll), p.z + x * n + z * c);
+      const held = a.eyeOn === 'head';
+      pointOnUnit(a.muzzles[this.barrel++ % a.muzzles.length], a.hasTurret || held ? a.turretPivot : null, p.turretYaw, held ? p.barrelPitch : 0, p, out);
       return;
     }
     const x = s.fromX / SUBTILES_PER_TILE;

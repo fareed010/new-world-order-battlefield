@@ -98,7 +98,8 @@ import { isTextEntry } from '@/app/audio/textEntry';
 import { clampCamera, clearRect, focusOffset, gridToScreen, gridToWorld, homeCameraY, screenToGrid, screenToTile, screenToWorld, stretchY, worldToGrid, type Camera, type Insets, type Point } from './iso';
 import type { BattleView } from '../game3d/BattleView';
 import { drawDriveHud } from './driveHud';
-import { ViewControl, type ViewKind } from './viewControl';
+import { UnitMarks } from './unitMarks';
+import { ViewControl, type Landmark, type ViewKind } from './viewControl';
 import { cardUsable, deckCards, deckTabOf, missingStructure, nextDeckTab, type DeckTab } from './buildDeck';
 import {
   POWER_DUTY,
@@ -674,6 +675,8 @@ const ATTACK_ALERT_KINDS: ReadonlySet<string> = new Set(['base_attack', 'harvest
 const HUD_ALERTS = 3;
 /** Minimap ring at the latest attacked spot. */
 const ALERT_RING_MS = 3_000;
+/** How long an attack stays marked on a driver's compass. */
+const COMPASS_ALERT_MS = 20_000;
 /** Attack-move marker (red) vs a plain move (green). */
 const ATTACK_MOVE_COLOR = '#f87171';
 export const UNEXPLORED_BUILD_REASON = 'Unexplored: cannot build';
@@ -1177,6 +1180,11 @@ export class GameController {
       cam: this.cam,
       canvas: () => this.canvas,
       send: (cmd) => this.canSend() && gateCommand(this.sim, this.localSeatId, this.localNationId, cmd) === null && this.loop.issue(cmd),
+      release: (unitId) => {
+        if (this.sim.state.phase === 'running' && !this.catchingUp) this.loop.issue({ type: 'RELEASE_UNIT', unitId });
+      },
+      landmarks: () => this.landmarks(),
+      answerAlert: () => this.answerAlert(),
       sees: (e) => isEntityVisibleTo(this.sim, this.viewVisibility(), this.localNationId, e),
       selectedUnits: () => this.selectedOwnUnits(),
       driveable: () => this.ownCommandableUnits(() => true),
@@ -1381,6 +1389,7 @@ export class GameController {
       this.finishLive = !this.catchingUp;
       this.views.leave();
       if (this.finishLive) this.startFinishMoment();
+      else if (this.views.away) this.views.toCommand(null);
       // Nothing left to aim: drop stale attack-move / placement / power / tool / ping modes.
       this.attackMoveArmed = false;
       this.pingArmed = false;
@@ -2088,6 +2097,53 @@ export class GameController {
     this.drawStrikeIntel(ctx, now);
   }
 
+  private unitMarks: { of: BattleView; marks: UnitMarks } | null = null;
+  private landmarkCache: { tick: number; marks: Landmark[] } = { tick: -1, marks: [] };
+
+  /**
+   * Places for the compass of a ridden unit, renewed twice a second. Nothing hidden is given away: the enemy
+   * base is where Field orders already point the army, or a building the nation has seen.
+   */
+  private landmarks(): readonly Landmark[] {
+    const { tick } = this.sim.state;
+    const cache = this.landmarkCache;
+    if (cache.tick >= 0 && tick >= cache.tick && tick - cache.tick < 10) return cache.marks;
+    const marks: Landmark[] = [];
+    const yard = this.sim.state.entities.find((e) => e.hp > 0 && e.ownerId === this.localNationId && e.kind === 'structure' && this.sim.getStructureDef(e)?.role === 'construction');
+    if (yard) marks.push({ x: yard.x / SUBTILES_PER_TILE + yard.tileW / 2, y: yard.y / SUBTILES_PER_TILE + yard.tileH / 2, label: 'BASE', color: '#7ef0c1', far: false });
+    const pilot = this.views.pilot;
+    let seen: { x: number; y: number } | null = null;
+    let nearest = Infinity;
+    for (const m of pilot ? this.memory.values() : []) {
+      if (m.ownerId === NEUTRAL_OWNER_ID || relationOf(this.sim, this.localNationId, m.ownerId) !== 'enemy') continue;
+      const at = { x: m.x / SUBTILES_PER_TILE + m.tileW / 2, y: m.y / SUBTILES_PER_TILE + m.tileH / 2 };
+      const d = Math.hypot(at.x - pilot!.drive.x, at.y - pilot!.drive.z);
+      if (d < nearest) [seen, nearest] = [at, d];
+    }
+    const { tile, remnants } = this.enemyDirection();
+    if (seen) marks.push({ x: seen.x, y: seen.y, label: 'ENEMY', color: '#ff6b5e', far: true });
+    if (tile && (!seen || Math.hypot(tile.x - seen.x, tile.y - seen.y) > 12)) marks.push({ x: tile.x + 0.5, y: tile.y + 0.5, label: remnants ? 'LAST ENEMIES' : 'ENEMY HQ', color: '#ff6b5e', far: true });
+    const a = this.latestPlacedAlert(ATTACK_ALERT_KINDS);
+    if (a && performance.now() - a.atMs < COMPASS_ALERT_MS) marks.push({ x: a.tileX! + 0.5, y: a.tileY! + 0.5, label: 'UNDER ATTACK', color: '#f2b544', far: true });
+    this.landmarkCache = { tick, marks };
+    return marks;
+  }
+
+  /** From a unit, the globe or the command view: over to the latest attack on the own side. */
+  private answerAlert(): boolean {
+    const chip = spaceAlertTarget(this.hudAlerts());
+    const a = chip ? this.audio.alerts.find((x) => x.id === chip.id) : this.latestPlacedAlert();
+    if (!a || a.tileX === null || a.tileY === null) return false;
+    this.views.toCommand({ x: a.tileX + 0.5, y: a.tileY + 0.5 });
+    return true;
+  }
+
+  private explored(x: number, z: number): boolean {
+    const { width, height } = this.sim.state;
+    const [tx, ty] = [Math.floor(x), Math.floor(z)];
+    return tx >= 0 && ty >= 0 && tx < width && ty < height && this.viewVisibility()[ty * width + tx] !== 0;
+  }
+
   /** Lift the cover once the 3D battlefield is all there (or has taken too long), and open on the globe. */
   private worldLoaded(now: number): void {
     this.worldFrom ??= now;
@@ -2101,8 +2157,11 @@ export class GameController {
 
   private drawPilot(ctx: CanvasRenderingContext2D, now: number): void {
     const { pilot } = this.views;
-    const unit = pilot?.unit;
-    if (!pilot || !unit) return;
+    const { battle } = this.views;
+    if (!pilot || !battle) return;
+    if (this.unitMarks?.of !== battle) this.unitMarks = { of: battle, marks: new UnitMarks(battle) };
+    const unit = pilot.unit;
+    const next = this.views.nextUnit();
     drawDriveHud({
       ctx,
       dpr: this.dpr,
@@ -2113,7 +2172,14 @@ export class GameController {
       nowMs: now,
       touch: this.touchInput || window.matchMedia('(pointer: coarse)').matches,
       marks: this.views.compass(),
-      mayDrive: this.canCommand(unit),
+      mayDrive: !!unit && this.canCommand(unit),
+      nextName: next ? (this.sim.getUnitDef(next)?.name ?? null) : null,
+      unitMarks: this.unitMarks.marks,
+      nationId: this.localNationId,
+      alpha: this.loop.renderAlpha,
+      cargo: unit ? this.sim.passengersOf(unit.id).length : 0,
+      explored: (x, z) => this.explored(x, z),
+      sees: (e) => isEntityVisibleTo(this.sim, this.viewVisibility(), this.localNationId, e),
       colorOf: this.colorOf,
     });
   }
@@ -2657,6 +2723,8 @@ export class GameController {
       const loser = st.players.find((p) => p.defeated && ((st.winnerMask >> p.index) & 1) === 0 && p.id !== this.localNationId) ?? st.players.find((p) => p.defeated);
       if (loser) to = { x: loser.spawn.x + 0.5, y: loser.spawn.y + 0.5 };
     }
+    // Watching from orbit, the player comes down to the deciding spot.
+    if (this.views.away) return this.views.toCommand(to);
     if (!to) return;
     const w = gridToWorld(to.x, to.y);
     const off = focusOffset(this.cam);
@@ -4189,9 +4257,10 @@ export class GameController {
       this.stopSelected();
     } else if (k === 'r') {
       this.toggleCursorMode('repair');
+    } else if (k === 'n') {
+      this.toggleCursorMode('sell');
     } else if (k === 'v') {
-      // With a unit selected V looks from it; with none, or on the 2D battlefield, it is the Sell tool.
-      if (this.mode !== 'normal' || !this.views.cycle()) this.toggleCursorMode('sell');
+      this.views.cycle();
     } else if (k === 'o') {
       this.views.toggleGlobe();
     } else if (k === 'q' || ev.code === 'KeyQ') {
@@ -4375,7 +4444,7 @@ export class GameController {
   jumpToAlert(id: number): void {
     const a = this.audio.alerts.find((x) => x.id === id);
     if (!a || a.tileX === null || a.tileY === null) return;
-    this.centerOnTile(a.tileX + 0.5, a.tileY + 0.5);
+    this.views.toCommand({ x: a.tileX + 0.5, y: a.tileY + 0.5 });
   }
 
   /**

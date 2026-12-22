@@ -42,6 +42,10 @@ export interface UnitModel {
   kick: number;
   muzzles: readonly P3[];
   eye: P3;
+  /** What the eye turns with: the turret unless the driver sits in the hull. */
+  eyeOn?: 'hull' | 'head';
+  /** How far the aiming pose lowers the weapon below its place in front of a standing eye. */
+  crouch?: number;
   /** Third-person camera distance and height, in tiles. */
   boom: readonly [number, number];
   /** Half the length and width that rest on the ground, for slopes. */

@@ -3,7 +3,7 @@
  * kit.ts builds geometry, models/ describes the machines, rig.ts moves them, batch.ts and shader.ts draw them.
  */
 
-import { Frustum, Group, Matrix4, Sphere, Vector3 } from 'three';
+import { Frustum, Group, MathUtils, Matrix4, Sphere, Vector3 } from 'three';
 import type { Entity } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
 import type { Frame, ModuleContext, ModuleFactory, Quality, UnitAnchors, UnitPose, UnitVisuals } from '../contract';
@@ -20,6 +20,8 @@ import { unitMaterials, type SharedUniforms } from './shader';
 const LOD_PX: Readonly<Record<Quality, readonly [number, number]>> = { low: [200, 48], medium: [150, 34], high: [110, 26] };
 /** How far outside the picture a unit may stand and still throw a shadow into it, in tiles. */
 const SHADOW_MARGIN = 2.5;
+/** From high above, soldiers and machines are drawn up to this much larger than life, between these camera heights over the ground in tiles. */
+const GROW = { foot: 1.5, machine: 1.2, from: 9, to: 24 } as const;
 /** Frames a rig outlives the last sight of its unit. */
 const FORGET_FRAMES = 30;
 
@@ -100,6 +102,7 @@ export class Units implements UnitVisuals {
         boomLength: model.boom[0],
         boomHeight: model.boom[1],
         hasTurret: model.turret !== null,
+        eyeOn: model.eyeOn ?? (model.turret ? 'turret' : 'hull'),
         turretPivot: at(model.turret ?? [0, model.trunnion[1], 0]),
         ...(model.wake ? { wake: model.wake.map(at) } : {}),
       };
@@ -145,6 +148,7 @@ export class Units implements UnitVisuals {
     const pxAtOne = (frame.viewH * Math.min(frame.dpr, 1.5) * camera.projectionMatrix.elements[5]) / 2;
     const [near, middle] = LOD_PX[ctx.quality];
     const inside = frame.view.mode === 'first' ? frame.view.followId : null;
+    const above = frame.view.mode === 'command' ? MathUtils.smoothstep(eye.y - ctx.terrain.waterLevel, GROW.from, GROW.to) : 0;
     const night = 1 - ctx.env.daylight;
 
     for (let i = 0; i < frame.units.length; i++) {
@@ -154,12 +158,14 @@ export class Units implements UnitVisuals {
       rig.seenFrame = this.frameNo;
       rig.update(e, frame, ctx);
       const { model } = rig;
-      // From a turret hatch the own gun is in the picture; from a cab, a helmet or the sight, nothing of it is.
-      if (e.id === inside && (frame.view.sight > 0 || !this.anchors(e.typeId)?.hasTurret)) continue;
-      const r = model.radius * model.scale;
+      // Through the sight nothing of the own machine is in the picture; the models leave out what is in the way of the plain eye.
+      h.inside = e.id === inside;
+      if (h.inside && frame.view.sight > 0) continue;
+      h.grow = 1 + above * ((model.motion === 'foot' ? GROW.foot : GROW.machine) - 1);
+      const r = model.radius * model.scale * h.grow;
       this.ball.center.set(rig.pose.x, rig.pose.y + r * 0.3, rig.pose.z);
       this.ball.radius = r;
-      const onScreen = this.frustum.intersectsSphere(this.ball);
+      const onScreen = h.inside || this.frustum.intersectsSphere(this.ball);
       if (!onScreen) {
         this.ball.radius = r + SHADOW_MARGIN;
         if (!this.frustum.intersectsSphere(this.ball)) continue;
@@ -183,7 +189,7 @@ export class Units implements UnitVisuals {
     // A unit that comes back into sight starts afresh where it is now, not where it was lost.
     if (!h || h.rig.seenFrame < this.frameNo - 1) {
       const batch = this.batch(e.typeId);
-      h = { batch, rig: new UnitRig(batch.model, e.id), team: 0, nation: 0, damage: 0, load: 0, light: 0 };
+      h = { batch, rig: new UnitRig(batch.model, e.id), team: 0, nation: 0, damage: 0, load: 0, light: 0, inside: false, grow: 1 };
       this.held.set(e.id, h);
     }
     return h;

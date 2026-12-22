@@ -20,8 +20,10 @@
  * the screen and its zoom sets the distance (commandPitch and commandDistance below).
  */
 
-export const TILE_W = 64;
-export const TILE_H = 32;
+import { TILE_H, TILE_W, commandPitch, worldToGrid } from '../game3d/commandCamera';
+
+export { PX_PER_TILE, TILE_H, TILE_W, commandDistance, commandPitch, worldToGrid } from '../game3d/commandCamera';
+
 const HW = TILE_W / 2;
 const HH = TILE_H / 2;
 
@@ -33,10 +35,13 @@ export interface Insets {
   bottom: number;
 }
 
-/** How the 3D battlefield maps the ground to the screen (CSS px); null = that view cannot say. */
+/**
+ * How the 3D battlefield maps the ground to the screen (CSS px). Always an answer: a point behind the camera
+ * lies far off the screen on its own side, and above the horizon the ground is that of the horizon.
+ */
 export interface GroundProjection {
-  toScreen(tx: number, ty: number, up?: number): Point | null;
-  toGrid(sx: number, sy: number): Point | null;
+  toScreen(tx: number, ty: number, up?: number): Point;
+  toGrid(sx: number, sy: number): Point;
   /** Screen px that one tile, facing the camera, covers at this ground point. */
   pxPerTile(tx: number, ty: number): number;
   /** Bounding radius and height in tiles of a unit type's model; null = unknown. */
@@ -56,23 +61,6 @@ export interface Camera {
   insets?: Readonly<Insets>;
   /** Set while the 3D battlefield is on screen. */
   projection?: GroundProjection;
-}
-
-/** Screen px per tile, facing the camera, at zoom 1 (a tile's diagonal is TILE_W px in the 2D view). */
-export const PX_PER_TILE = TILE_W / Math.SQRT2;
-
-const lerp = (a: number, b: number, t: number) => a + (b - a) * Math.max(0, Math.min(1, t));
-
-/** How steeply the 3D command view looks down (radians) at a zoom: low and close, or high and flat. */
-export function commandPitch(zoom: number): number {
-  const steps = Math.log2(Math.max(zoom, 1e-3));
-  const deg = steps >= 0 ? lerp(50, 38, steps) : steps > -1.5 ? lerp(50, 56, -steps / 1.5) : lerp(56, 89, (-steps - 1.5) / 2.2);
-  return (deg * Math.PI) / 180;
-}
-
-/** Distance in tiles from the 3D command camera to the ground in mid-screen. */
-export function commandDistance(cam: Pick<Camera, 'viewH' | 'zoom'>, fovY: number): number {
-  return cam.viewH / (2 * Math.tan(fovY / 2) * PX_PER_TILE * cam.zoom);
 }
 
 /** Vertical stretch of the 3D command view against the 2D one, for moving the camera in screen px. */
@@ -104,12 +92,6 @@ export function gridToWorld(tx: number, ty: number): Point {
   return { x: (tx - ty) * HW, y: (tx + ty) * HH };
 }
 
-export function worldToGrid(wx: number, wy: number): Point {
-  const a = wx / HW;
-  const b = wy / HH;
-  return { x: (a + b) / 2, y: (b - a) / 2 };
-}
-
 export function worldToScreen(cam: Camera, wx: number, wy: number): Point {
   return { x: (wx - cam.x) * cam.zoom + cam.viewW / 2, y: (wy - cam.y) * cam.zoom * stretchY(cam) + cam.viewH / 2 };
 }
@@ -120,16 +102,14 @@ export function screenToWorld(cam: Camera, sx: number, sy: number): Point {
 
 /** Grid (continuous tile) coordinates -> screen pixels. */
 export function gridToScreen(cam: Camera, tx: number, ty: number): Point {
-  const p = cam.projection?.toScreen(tx, ty);
-  if (p) return p;
+  if (cam.projection) return cam.projection.toScreen(tx, ty);
   const w = gridToWorld(tx, ty);
   return worldToScreen(cam, w.x, w.y);
 }
 
 /** Screen pixels -> continuous grid coordinates (exact inverse of gridToScreen). */
 export function screenToGrid(cam: Camera, sx: number, sy: number): Point {
-  const p = cam.projection?.toGrid(sx, sy);
-  if (p) return p;
+  if (cam.projection) return cam.projection.toGrid(sx, sy);
   const w = screenToWorld(cam, sx, sy);
   return worldToGrid(w.x, w.y);
 }

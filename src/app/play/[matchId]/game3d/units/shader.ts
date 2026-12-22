@@ -4,12 +4,12 @@
  * on the model, in metres.
  *
  * Vertex attributes (kit.ts): aColor rgb + bevelled edge; aSurf roughness, metalness, camouflage, occlusion; aInfo part,
- * finish, torn-off stage, torso share; aRig pivot + parameter, or bone, bone, weight.
+ * finish, torn-off stage + who sees it, torso share; aRig pivot + parameter, or bone, bone, weight.
  * Instance attributes (batch.ts):
  *   iA  turret yaw, barrel pitch, recoil in metres, rotor and radar angle   (soldiers: twist, aim pitch, -, -)
  *   iB  distance rolled left, right, steering angle, load 0..1            (soldiers: clip row, clip row, mix, -)
  *   iC  hull sway: pitch, roll, heave in metres; damage 0..1
- *   iD  packed team colour, camouflage index, seed 0..1, marking light 0..1
+ *   iD  packed team colour, camouflage index (+64 for the unit the camera looks out of), seed 0..1, marking light 0..1
  */
 
 import { MeshDepthMaterial, MeshStandardMaterial, Vector3, type DataTexture, type IUniform, type WebGLProgramParametersWithUniforms } from 'three';
@@ -66,7 +66,14 @@ void moveParts(inout vec3 p, inout vec3 n) {
     return;
   }
 #endif
-  if ((aInfo.z > 0.5 && aInfo.z < 1.5 && iC.w > 0.5) || (aInfo.z > 1.5 && iC.w > 0.75)) {
+  float seenBy = floor(aInfo.z / 4.0) * 4.0;
+  float torn = aInfo.z - seenBy;
+#ifdef UNIT_SHADOW
+  bool hidden = seenBy > 7.5;
+#else
+  bool hidden = iD.y > 63.5 ? seenBy > 3.5 && seenBy < 7.5 : seenBy > 7.5;
+#endif
+  if (hidden || (torn > 0.5 && torn < 1.5 && iC.w > 0.5) || (torn > 1.5 && iC.w > 0.75)) {
     p = vec3(0.0, uSwayY, 0.0);
     return;
   }
@@ -361,7 +368,7 @@ export function unitMaterials(shared: SharedUniforms, input: UnitShaderInput): U
         moveParts(moved, objectNormal);
         vPaint = aColor;
         vSurf = aSurf;
-        vUnit = vec4(aInfo.y, iC.w, iD.y, iD.z);
+        vUnit = vec4(aInfo.y, iC.w, mod(iD.y, 64.0), iD.z);
         vec3 team = vec3(floor(iD.x / 65536.0), mod(floor(iD.x / 256.0), 256.0), mod(iD.x, 256.0)) / 255.0;
         vTeam = vec4(pow(team, vec3(2.2)), iD.w);`,
       )

@@ -4,7 +4,8 @@
  */
 
 import { Vector3 } from 'three';
-import { commandDistance, type GroundProjection, type Point } from '../game/iso';
+import type { GroundProjection, Point } from '../game/iso';
+import { commandDistance } from './commandCamera';
 import type { DriveState, MapState, Quality, RayHit, ViewState } from './contract';
 import type { WorldInput } from './frame';
 import { World3D } from './World3D';
@@ -69,6 +70,11 @@ export class BattleView implements GroundProjection {
     return commandDistance({ viewH, zoom: 1 }, Math.PI / 4) / distance;
   }
 
+  /** The camera is on its way from one view to another. */
+  get flying(): boolean {
+    return this.world.modules.camera?.flying ?? false;
+  }
+
   snap(): void {
     this.world.modules.camera?.snap();
   }
@@ -97,12 +103,19 @@ export class BattleView implements GroundProjection {
 
   // GroundProjection ---------------------------------------------------------
 
-  toScreen(tx: number, ty: number, up = 0): Point | null {
-    return this.world.gridToScreen(tx, ty, this.screen, up) ? { x: this.screen.x, y: this.screen.y } : null;
+  toScreen(tx: number, ty: number, up = 0): Point {
+    this.world.gridToScreen(tx, ty, this.screen, up);
+    return { x: this.screen.x, y: this.screen.y };
   }
 
-  toGrid(sx: number, sy: number): Point | null {
-    return this.world.screenToGrid(sx, sy, this.grid) ? { x: this.grid.x, y: this.grid.y } : null;
+  toGrid(sx: number, sy: number): Point {
+    this.world.screenToGrid(sx, sy, this.grid);
+    return { x: this.grid.x, y: this.grid.y };
+  }
+
+  /** A mark `up` tiles over a ground point, written to `out`; false when it is behind the camera. */
+  markAt(tx: number, ty: number, up: number, out: Point): boolean {
+    return this.world.gridToScreen(tx, ty, out, up);
   }
 
   pxPerTile(tx: number, ty: number): number {
@@ -137,6 +150,11 @@ export class BattleView implements GroundProjection {
     const water = this.look.y < 0 && this.eye.y > terrain.waterLevel ? (terrain.waterLevel - this.eye.y) / this.look.y : null;
     if (water !== null && water < AIM_REACH && (ground === null || water < ground)) return water;
     return ground;
+  }
+
+  groundToward(dir: Readonly<{ x: number; y: number; z: number }>, most: number): number | null {
+    this.spot.set(dir.x, dir.y, dir.z);
+    return this.world.terrain.raycast(this.eye, this.spot, this.hit, most) ? this.hit.distance : null;
   }
 
   dispose(): void {

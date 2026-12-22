@@ -2,7 +2,7 @@
 
 import type { Kit, P2, P3 } from '../kit';
 import type { UnitModel } from './model';
-import { aerial, ammoBox, backpack, basket, beacon, cable, grille, hatch, headLamp, jerryCan, machineGun, roll, sight, smokeTubes, tailLamp, tyre } from './parts';
+import { aerial, ammoBox, backpack, basket, beacon, cable, cockpit, grille, hatch, headLamp, jerryCan, machineGun, roll, sight, smokeTubes, tailLamp, tyre } from './parts';
 
 const LOOK = { blotch: 0.75, panel: 1.1, panelStrength: 0.35, dust: 1.0 };
 
@@ -68,7 +68,7 @@ export const reconBuggy: UnitModel = {
   recoil: 0.05,
   kick: 0.25,
   muzzles: [[0.85, 2.14, 0]],
-  eye: [-0.95, 2.45, 0],
+  eye: [-0.62, 2.62, 0],
   boom: [1.5, 0.55],
   stance: [1.4, 0.85],
   swayY: 0.5,
@@ -136,7 +136,7 @@ export const reconBuggy: UnitModel = {
       k.paint('gun').torus(0.38, 0.03, 'y', [-0.75, 1.84, 0], 22);
       k.mid(() => {
         k.bar([[-0.42, 1.86, 0], [-0.55, 2.02, 0]], 0.03, 8);
-        crewman(k, [-0.98, 1.42, 0], 0.32);
+        k.outside(() => crewman(k, [-0.98, 1.42, 0], 0.32));
       });
     });
     k.on('mount', [0, 0, 0], () => {
@@ -156,7 +156,7 @@ export const dingoRaider: UnitModel = {
   recoil: 0.04,
   kick: 0.7,
   muzzles: [[0.12, 2.58, 0.36], [0.12, 2.58, -0.36]],
-  eye: [-0.2, 2.6, 0],
+  eye: [-0.1, 2.78, 0],
   boom: [1.6, 0.6],
   stance: [1.6, 0.95],
   swayY: 0.7,
@@ -231,7 +231,7 @@ export const dingoRaider: UnitModel = {
       k.box(0.3, 0.36, 0.22, 0.04, [-0.68, 2.42, 0]);
     });
     k.on('mount', [0, 0, 0], () => {
-      sight(k, [-0.55, 2.62, 0], 0.26, 0.2, 0.24, 'base');
+      k.outside(() => sight(k, [-0.55, 2.62, 0], 0.26, 0.2, 0.24, 'base'));
       k.both((s) => {
         k.paint('camo').box(0.95, 0.36, 0.36, 0.03, [-0.4, 2.58, s * 0.36]);
         k.mid(() => {
@@ -327,6 +327,7 @@ export const volnaBattery: UnitModel = {
   kick: 1.4,
   muzzles: [[1.35, 2.75, 0.5], [1.35, 2.75, -0.5]],
   eye: [3.9, 2.75, -0.6],
+  eyeOn: 'hull',
   boom: [2.2, 0.85],
   stance: [3.4, 1.1],
   swayY: 1.2,
@@ -334,8 +335,11 @@ export const volnaBattery: UnitModel = {
   look: { ...LOOK, blotch: 1.0, panel: 1.4, dust: 1.35 },
   build(k) {
     chassis(k, 4.6, -5.1, [3.55, 1.75, -2.2, -3.9], 0.66, 1.22, 2);
-    cab(k, 5.1, 1.18, 2.2, 1.42, 1.7);
-    hatch(k.paint('camo'), 3.7, 2.87, 0.55, 0.3, 0);
+    k.outside(() => {
+      cab(k, 5.1, 1.18, 2.2, 1.42, 1.7);
+      hatch(k.paint('camo'), 3.7, 2.87, 0.55, 0.3, 0);
+    });
+    cockpit(k, volnaBattery.eye);
     k.mid(() => {
       // Engine cover behind the cab, tanks, stabilisers, mudguards.
       k.paint('camo').box(1.5, 1.1, 2.5, 0.07, [2.05, 1.75, 0]);
@@ -350,9 +354,9 @@ export const volnaBattery: UnitModel = {
       k.paint('rust').cyl(0.09, 0.8, 'y', 12, [1.2, 2.2, 1.1]);
     });
     k.both((s) => tailLamp(k, [-5.17, 1.3, s * 0.9]));
-    k.paint('team').box(0.8, 0.012, 1.9, 0, [3.6, 2.887, 0]);
+    k.outside(() => k.paint('team').box(0.8, 0.012, 1.9, 0, [3.6, 2.887, 0]));
     k.both((s) => k.paint('team').box(1.0, 0.2, 0.012, 0, [2.05, 1.85, s * 1.257]));
-    beacon(k, [4.35, 2.88, 0.9], 1.7);
+    k.outside(() => beacon(k, [4.35, 2.88, 0.9], 1.7));
     aerial(k, [3.1, 2.88, -1.2], 2.4);
     k.on('turret', [-2.6, 1.7, 0], () => {
       k.paint('dark').cyl(0.85, 0.16, 'y', 26, [-2.6, 1.55, 0]);
@@ -385,13 +389,17 @@ export const zagrosBattery: UnitModel = {
   kick: 2.0,
   muzzles: [[1.2, 2.5, 0.62], [1.2, 2.5, -0.62]],
   eye: [3.1, 2.65, -0.55],
+  eyeOn: 'hull',
   boom: [2.0, 0.8],
   stance: [2.9, 1.05],
   radius: 4.9,
   build(k) {
     chassis(k, 3.8, -4.3, [2.85, -1.75, -3.2], 0.62, 1.16, 1);
-    cab(k, 4.2, 1.12, 1.75, 1.34, 1.6);
-    hatch(k.paint('camo'), 3.1, 2.72, 0.5, 0.29, 0);
+    k.outside(() => {
+      cab(k, 4.2, 1.12, 1.75, 1.34, 1.6);
+      hatch(k.paint('camo'), 3.1, 2.72, 0.5, 0.29, 0);
+    });
+    cockpit(k, zagrosBattery.eye);
     k.mid(() => {
       k.paint('camo').box(0.75, 1.0, 2.3, 0.06, [1.95, 1.6, 0]);
       // Spare wheel and tank between the axles.
@@ -407,9 +415,9 @@ export const zagrosBattery: UnitModel = {
       k.paint('rust').cyl(0.08, 0.7, 'y', 12, [1.7, 2.35, -1.0]);
     });
     k.both((s) => tailLamp(k, [-4.32, 1.2, s * 0.85]));
-    k.paint('team').box(0.7, 0.012, 1.8, 0, [3.0, 2.727, 0]);
+    k.outside(() => k.paint('team').box(0.7, 0.012, 1.8, 0, [3.0, 2.727, 0]));
     k.both((s) => k.paint('team').box(0.62, 0.2, 0.012, 0, [1.95, 1.7, s * 1.157]));
-    beacon(k, [3.65, 2.73, 0.85], 1.6);
+    k.outside(() => beacon(k, [3.65, 2.73, 0.85], 1.6));
     aerial(k, [2.6, 2.73, -1.1], 2.3);
     k.on('turret', [-2.0, 1.6, 0], () => {
       k.paint('dark').cyl(0.8, 0.14, 'y', 26, [-2.0, 1.46, 0]);
@@ -449,6 +457,7 @@ export const harvester: UnitModel = {
   kick: 0,
   muzzles: [],
   eye: [3.55, 3.5, -0.75],
+  eyeOn: 'hull',
   boom: [2.3, 0.95],
   stance: [2.7, 1.5],
   swayY: 1.4,
@@ -469,8 +478,9 @@ export const harvester: UnitModel = {
     // Engine house and offset cab.
     k.paint('industrial');
     k.side([[4.0, 1.1], [4.05, 2.0], [3.7, 2.35], [1.7, 2.35], [1.7, 1.1]], 1.3, 0.07);
+    cockpit(k, harvester.eye, 0.6);
     k.mid(() => {
-      k.at([3.05, 2.35, -0.72], () => {
+      k.outside(() => k.at([3.05, 2.35, -0.72], () => {
         const low: P2[] = [[0.95, 0.66], [0.95, -0.66], [-0.75, -0.66], [-0.75, 0.66]];
         const top: P2[] = [[0.6, 0.6], [0.6, -0.6], [-0.75, -0.6], [-0.75, 0.6]];
         k.paint('industrial').stack([{ y: 0, ring: low }, { y: 0.4, ring: low }, { y: 1.3, ring: top }], 0.05);
@@ -480,7 +490,7 @@ export const harvester: UnitModel = {
           k.paint('dark').bar([[0.3, 1.3, -0.3], [0.3, 1.42, -0.3]], 0.03);
           for (let i = 0; i < 3; i++) headLamp(k, [0.62, 1.36, -0.4 + i * 0.4], 0.075);
         });
-      });
+      }));
       grille(k, [2.75, 2.36, 0.72], 1.5, 0.9, 12);
       k.paint('rust').cyl(0.12, 1.3, 'y', 14, [1.95, 2.95, 0.95]);
       k.fine(() => k.paint('steel').cyl(0.17, 0.8, 'y', 14, [1.95, 2.85, 0.95]));
@@ -581,6 +591,7 @@ export const mcv: UnitModel = {
   kick: 0,
   muzzles: [],
   eye: [4.3, 3.0, -0.6],
+  eyeOn: 'hull',
   boom: [2.5, 1.0],
   stance: [3.7, 1.25],
   swayY: 1.4,
@@ -588,8 +599,11 @@ export const mcv: UnitModel = {
   look: { ...LOOK, blotch: 1.6, panel: 1.5, panelStrength: 0.5, dust: 1.5 },
   build(k) {
     chassis(k, 5.0, -5.7, [4.1, 2.3, -1.2, -2.85, -4.5], 0.7, 1.32, 2);
-    cab(k, 5.6, 1.3, 2.4, 1.5, 1.75);
-    hatch(k.paint('camo'), 4.2, 3.05, 0.6, 0.3, 0);
+    k.outside(() => {
+      cab(k, 5.6, 1.3, 2.4, 1.5, 1.75);
+      hatch(k.paint('camo'), 4.2, 3.05, 0.6, 0.3, 0);
+    });
+    cockpit(k, mcv.eye);
     k.paint('camo');
     // Folded command building on the bed: main block, side wings, roof plant.
     k.box(6.6, 0.24, 2.9, 0.05, [-2.3, 1.62, 0]);
@@ -640,11 +654,11 @@ export const mcv: UnitModel = {
     });
     k.both((s) => tailLamp(k, [-5.66, 1.55, s * 1.1]));
     k.both((s) => k.paint('team').box(1.5, 0.42, 0.012, 0, [-2.5, 2.55, s * 1.447]));
-    k.paint('team').box(0.9, 0.012, 2.0, 0, [4.2, 3.057, 0]);
+    k.outside(() => k.paint('team').box(0.9, 0.012, 2.0, 0, [4.2, 3.057, 0]));
     k.both((s) => k.paint('team').box(1.0, 0.012, 0.7, 0, [-0.7, 3.483, s * 0.7]));
-    beacon(k, [4.95, 3.06, 1.0], 2);
+    k.outside(() => beacon(k, [4.95, 3.06, 1.0], 2));
     beacon(k, [-5.0, 3.48, 0.8], 1.8);
     aerial(k, [3.4, 3.05, -1.3], 2.6);
-    smokeTubes(k, [4.9, 3.1, -1.1], -1, 3);
+    k.outside(() => smokeTubes(k, [4.9, 3.1, -1.1], -1, 3));
   },
 };

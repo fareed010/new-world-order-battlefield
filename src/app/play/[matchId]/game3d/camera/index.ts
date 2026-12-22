@@ -6,8 +6,9 @@
 
 import { Group, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
 import { SUBTILES_PER_TILE } from '@/engine';
-import { commandDistance, commandPitch, worldToGrid } from '../../game/iso';
+import { commandDistance, commandPitch, worldToGrid } from '../commandCamera';
 import type { CameraRig, Frame, ModuleContext, UnitPose, ViewMode } from '../contract';
+import { pointOnUnit } from '../unitPoint';
 import { boomReach, type Block } from './boom';
 
 const COMMAND_FOV = 45;
@@ -62,6 +63,10 @@ class Rig implements CameraRig {
 
   constructor(private readonly ctx: ModuleContext) {}
 
+  get flying(): boolean {
+    return this.flight < 1;
+  }
+
   snap(): void {
     this.snapNext = true;
   }
@@ -70,6 +75,13 @@ class Rig implements CameraRig {
     const { view, camera, dt } = frame;
     const units = this.ctx.modules.units;
     const rides = (view.mode === 'third' || view.mode === 'first') && view.followId !== null && !!units?.pose(view.followId, this.pose);
+    if (!rides && view.mode !== 'command' && view.followId === this.followId && (this.mode === 'third' || this.mode === 'first')) {
+      // The unit has just been lost: stay and watch until the view moves on.
+      this.at.y = Math.max(this.at.y, this.floor(this.at.x, this.at.z) + 0.25);
+      camera.position.lerp(this.at, 1 - Math.exp(-4 * dt));
+      this.settle(frame);
+      return;
+    }
     const mode: ViewMode = rides ? view.mode : 'command';
     const snap = this.snapNext || frame.reducedMotion;
     this.snapNext = false;
@@ -96,6 +108,10 @@ class Rig implements CameraRig {
       camera.quaternion.copy(this.turn);
       this.lens(camera, this.fov, rides);
     }
+    this.settle(frame);
+  }
+
+  private settle({ camera, view }: Frame): void {
     camera.updateMatrixWorld();
     view.altitude = camera.position.y - this.ctx.terrain.heightAt(view.focusX, view.focusZ);
     view.globeBlend = this.ctx.modules.globe?.blendAt(view.altitude) ?? 0;
@@ -175,12 +191,10 @@ class Rig implements CameraRig {
     view.focusZ = p.z;
 
     if (first) {
-      // The eye turns with the turret; its height leans with the hull.
-      const yaw = p.yaw + (anchors?.hasTurret ? p.turretYaw : 0);
-      const ex = anchors?.eye.x ?? 0;
-      const ez = anchors?.eye.z ?? 0;
-      const ey = anchors?.eye.y ?? 0.5;
-      this.at.set(p.x + Math.cos(yaw) * ex - Math.sin(yaw) * ez, p.y + ey + ex * Math.sin(p.pitch), p.z + Math.sin(yaw) * ex + Math.cos(yaw) * ez);
+      if (anchors) {
+        const head = anchors.eyeOn === 'head';
+        pointOnUnit(anchors.eye, anchors.eyeOn === 'hull' ? null : anchors.turretPivot, head ? view.lookYaw - p.yaw : p.turretYaw, head ? view.lookPitch : 0, p, this.at);
+      } else this.at.set(p.x, p.y + 0.5, p.z);
       this.at.y = Math.max(this.at.y, this.floor(this.at.x, this.at.z));
       this.fov = MathUtils.lerp(FIRST_FOV, FIRST_SIGHT_FOV, this.sight);
       this.aimAt(this.ahead.copy(this.at).add(this.dir));

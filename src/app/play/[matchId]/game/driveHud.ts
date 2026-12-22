@@ -1,8 +1,10 @@
 /** The picture over the third- and first-person views: crosshair, sight, target, hull, reload and compass. */
 
-import type { Entity, Simulation } from '@/engine';
+import { MCV_UNIT_ID, type Entity, type Simulation } from '@/engine';
 import type { PlayerId } from '@/shared/types';
 import type { Pilot } from './pilot';
+import type { UnitMarks } from './unitMarks';
+import type { CompassMark } from './viewControl';
 
 const FONT = 'ui-monospace, SFMono-Regular, Menlo, monospace';
 const INK = '#e8f1ec';
@@ -31,8 +33,17 @@ export interface DriveHudInput {
   nowMs: number;
   /** No keys to name on a touch screen. */
   touch: boolean;
-  /** Bearings (degrees) worth knowing: the own base, enemies in sight. */
-  marks: readonly { bearing: number; color: string; label: string }[];
+  /** Bearings (degrees) worth knowing: enemies in sight, the bases, an attack. */
+  marks: readonly CompassMark[];
+  unitMarks: UnitMarks;
+  nationId: PlayerId;
+  alpha: number;
+  /** Units aboard. */
+  cargo: number;
+  /** The unit E goes to. */
+  nextName: string | null;
+  sees(e: Readonly<Entity>): boolean;
+  explored(x: number, z: number): boolean;
   /** The unit may be steered by this player. */
   mayDrive: boolean;
   colorOf(ownerId: PlayerId): string;
@@ -48,10 +59,16 @@ export function drawDriveHud(inp: DriveHudInput): void {
   ctx.setTransform(inp.dpr, 0, 0, inp.dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
   const unit = pilot.unit;
-  if (!unit) return;
   ctx.save();
   ctx.textBaseline = 'middle';
   ctx.lineCap = 'round';
+  if (!unit) {
+    text(ctx, `${pilot.name.toUpperCase()} LOST`, w / 2, h * 0.36, HOSTILE, 22);
+    if (inp.nextName) text(ctx, `Taking over: ${inp.nextName}`, w / 2, h * 0.36 + 26, INK, 13);
+    ctx.restore();
+    return;
+  }
+  inp.unitMarks.draw({ ctx, w, h, sim, nationId: inp.nationId, riddenId: unit.id, alpha: inp.alpha, nowMs: inp.nowMs, sees: inp.sees });
   if (pilot.mode === 'first' && pilot.sight) drawSight(ctx, w, h);
   drawCrosshair(inp, unit);
   drawTarget(inp);
@@ -85,9 +102,9 @@ function line(ctx: CanvasRenderingContext2D, color: string, width: number, path:
 }
 
 function drawCrosshair(inp: DriveHudInput, unit: Entity): void {
-  const { ctx, w, h, sim, pilot, nowMs } = inp;
+  const { ctx, w, h, pilot, nowMs } = inp;
   const [cx, cy] = [w / 2, h / 2];
-  const weapon = sim.getUnitDef(unit)?.weapon;
+  const weapon = pilot.weaponOf(unit);
   if (!weapon) {
     line(ctx, DIM, 1.5, () => ctx.arc(cx, cy, 3, 0, Math.PI * 2));
     return;
@@ -125,7 +142,9 @@ function drawCrosshair(inp: DriveHudInput, unit: Entity): void {
   ctx.globalAlpha = 1;
 
   const range = `${sighted.range.toFixed(1)}`;
-  text(ctx, range, cx + r + 10, cy - 7, live ? INK : WARN, 12, 'left');
+  // Ground nobody has seen yet keeps its distance to itself.
+  const { aim } = pilot.drive;
+  if (sighted.entity || inp.explored(aim.x, aim.z)) text(ctx, range, cx + r + 10, cy - 7, live ? INK : WARN, 12, 'left');
   text(ctx, `max ${weapon.rangeTiles}`, cx + r + 10, cy + 8, DIM, 11, 'left', 500);
   if (sighted.entity && !sighted.canHit) text(ctx, 'WEAPON CANNOT HIT THIS', cx, cy + r + 16, WARN, 11);
   else if (sighted.entity && !sighted.inRange) text(ctx, 'OUT OF RANGE', cx, cy + r + 16, WARN, 11);
@@ -210,7 +229,7 @@ function drawCompass({ ctx, w, pilot, marks }: DriveHudInput): void {
   ctx.fillRect(x0, y, width, height);
   ctx.save();
   ctx.beginPath();
-  ctx.rect(x0, y - 4, width, height + 22);
+  ctx.rect(x0, y - 4, width, height + 48);
   ctx.clip();
   ctx.strokeStyle = DIM;
   ctx.lineWidth = 1;
@@ -226,8 +245,10 @@ function drawCompass({ ctx, w, pilot, marks }: DriveHudInput): void {
     const x = at(b);
     if (x !== null) text(ctx, label, x, y + 11, b % 90 === 0 ? INK : DIM, b % 90 === 0 ? 13 : 11);
   }
+  const named: number[] = [];
   for (const m of marks) {
-    const x = at(m.bearing);
+    // A named place out of the strip waits at the edge it lies beyond.
+    const x = at(m.bearing) ?? (m.label ? cx + Math.sign(((m.bearing - heading + 540) % 360) - 180) * (width / 2 - 44) : null);
     if (x === null) continue;
     ctx.fillStyle = m.color;
     ctx.beginPath();
@@ -235,7 +256,11 @@ function drawCompass({ ctx, w, pilot, marks }: DriveHudInput): void {
     ctx.lineTo(x - 5, y + height + 9);
     ctx.lineTo(x + 5, y + height + 9);
     ctx.fill();
-    if (m.label) text(ctx, m.label, x, y + height + 15, m.color, 10);
+    if (!m.label) continue;
+    // Names that would run into each other go one under the other.
+    const row = named.filter((n) => Math.abs(n - x) < 100).length;
+    named.push(x);
+    text(ctx, m.tiles === null ? m.label : `${m.label} ${m.tiles}`, x, y + height + 16 + row * 13, m.color, 11);
   }
   ctx.restore();
   ctx.fillStyle = INK;
@@ -264,13 +289,15 @@ function drawVitals({ ctx, h, w, touch }: DriveHudInput, unit: Entity, sim: Simu
   ctx.fillRect(x + 14, y + 46, (width - 26) * share, 7);
 }
 
-function drawKeys({ ctx, w, h, sim, pilot, mayDrive }: DriveHudInput, unit: Entity): void {
+function drawKeys({ ctx, w, h, sim, pilot, mayDrive, nextName, cargo }: DriveHudInput, unit: Entity): void {
   const armed = !!sim.getUnitDef(unit)?.weapon;
   const keys: (readonly [string, string])[] = [
     ...(mayDrive ? ([['WASD', 'drive'], ['Mouse', armed ? 'aim, click to fire' : 'look']] as const) : []),
     ...(armed ? ([['Right button', 'sight']] as const) : []),
     ['V', pilot.mode === 'third' ? 'first person' : 'command'],
-    ['E', 'next unit'],
+    ...(unit.typeId === MCV_UNIT_ID ? ([['F', 'deploy']] as const) : []),
+    ...(cargo ? ([['U', `unload ${cargo}`]] as const) : []),
+    ...(nextName ? ([['E', `next: ${nextName}`]] as const) : []),
     ['Esc', 'command'],
   ];
   const gap = 16;

@@ -84,6 +84,12 @@ export interface WorldStats {
 const MAX_PIXEL_RATIO: Readonly<Record<Quality, number>> = { low: 1, medium: 1.5, high: 2 };
 const MSAA_SAMPLES: Readonly<Record<Quality, number>> = { low: 0, medium: 2, high: 4 };
 
+/** A point nearer than this to the camera's plane (tiles) has no place on the screen. */
+const IN_FRONT = 0.05;
+/** Where a look above the horizon ends (tiles), and the slope from which a look down reaches the sea sooner. */
+const HORIZON = 400;
+const HORIZON_SLOPE = 1e-3;
+
 /** Whether this browser can run the 3D battlefield. */
 export function hasWebGL2(): boolean {
   try {
@@ -309,18 +315,22 @@ export class World3D {
   // Projection hook (picking, labels)
   // -------------------------------------------------------------------------
 
-  /** Grid point, `up` tiles above the ground, to CSS pixels in the canvas; false when behind the camera. */
+  /**
+   * Grid point, `up` tiles above the ground, to CSS pixels in the canvas. False when it is behind the camera:
+   * `out` then lies far off the screen, on the side where the point is.
+   */
   gridToScreen(tx: number, ty: number, out: { x: number; y: number }, up = 0): boolean {
     const p = this.projected.set(tx, Math.max(this.terrain.heightAt(tx, ty), this.terrain.waterLevel) + up, ty).applyMatrix4(this.camera.matrixWorldInverse);
-    const inFront = p.z < 0;
+    const inFront = p.z < -IN_FRONT;
+    p.z = Math.min(p.z, -IN_FRONT);
     p.applyMatrix4(this.camera.projectionMatrix);
     out.x = ((p.x + 1) / 2) * this.width;
     out.y = ((1 - p.y) / 2) * this.height;
     return inFront;
   }
 
-  /** CSS pixels in the canvas to the ground point under them; false when the ray misses the ground. */
-  screenToGrid(sx: number, sy: number, out: { x: number; y: number }): boolean {
+  /** CSS pixels in the canvas to the ground point under them; above the horizon, the ground at the horizon. */
+  screenToGrid(sx: number, sy: number, out: { x: number; y: number }): void {
     this.rayDir
       .set((sx / this.width) * 2 - 1, 1 - (sy / this.height) * 2, 0.5)
       .unproject(this.camera)
@@ -332,14 +342,18 @@ export class World3D {
     if (land) {
       out.x = this.rayHit.x;
       out.y = this.rayHit.z;
-    } else if (this.rayDir.y >= 0) return false;
+    } else if (this.rayDir.y >= -HORIZON_SLOPE) {
+      const k = HORIZON / Math.max(1e-6, Math.hypot(this.rayDir.x, this.rayDir.z));
+      out.x = position.x + this.rayDir.x * k;
+      out.y = position.z + this.rayDir.z * k;
+      return;
+    }
     if (position.y > waterLevel && (!land || this.rayHit.y < waterLevel)) {
       // The sea bed is what the ray hits; the player points at the water over it. Off the map it is all water.
       const t = (waterLevel - position.y) / this.rayDir.y;
       out.x = position.x + this.rayDir.x * t;
       out.y = position.z + this.rayDir.z * t;
     }
-    return true;
   }
 
   size(out: Vector2): Vector2 {

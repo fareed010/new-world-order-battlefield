@@ -69,7 +69,7 @@ function rails(k: Kit, stations: readonly Station[], from: number, to: number, h
 
 /** Strip of bridge windows round the front of a house: `at` gives its outline at a height. */
 function windows(k: Kit, line: readonly P3[], h: number, lean: number, panes: number): void {
-  k.mid(() => {
+  k.outside(() => k.mid(() => {
     k.paint('glass');
     for (let i = 0; i + 1 < line.length; i++) {
       const [a, b] = [line[i], line[i + 1]];
@@ -81,7 +81,7 @@ function windows(k: Kit, line: readonly P3[], h: number, lean: number, panes: nu
         k.plate([at(t0, 0), at(t1, 0), at(t1, h), at(t0, h)], 0.06);
       }
     }
-  });
+  }));
 }
 
 const NAVAL_LOOK = { blotch: 2.2, panel: 2.2, panelStrength: 0.45, dust: 0 };
@@ -110,6 +110,7 @@ export const gunboat: UnitModel = {
   kick: 0.3,
   muzzles: [[10.6, 3.35, 0]],
   eye: [3.1, 5.35, 0],
+  eyeOn: 'hull',
   boom: [2.1, 0.75],
   stance: [9, 2],
   swayY: 0.5,
@@ -206,7 +207,8 @@ export const riverMonitor: UnitModel = {
   recoil: 0.4,
   kick: 0.8,
   muzzles: [[13.1, 2.75, 0]],
-  eye: [-0.2, 5.1, 0],
+  eye: [0.9, 5.05, 0],
+  eyeOn: 'hull',
   look: { ...NAVAL_LOOK, blotch: 1.7 },
   wake: [[12.2, 0, 0], [-12.5, 0, 0]],
   build(k) {
@@ -292,6 +294,7 @@ export const destroyer: UnitModel = {
   kick: 0.25,
   muzzles: [[8.35, 1.4, 0]],
   eye: [3.55, 2.72, 0],
+  eyeOn: 'hull',
   boom: [3.2, 1.2],
   stance: [7, 0.9],
   swayY: 0.2,
@@ -432,6 +435,7 @@ export const hoverTransport: UnitModel = {
   kick: 0,
   muzzles: [],
   eye: [5.2, 6.1, 4.6],
+  eyeOn: 'hull',
   boom: [2.5, 0.95],
   stance: [10, 5.5],
   swayY: 1,

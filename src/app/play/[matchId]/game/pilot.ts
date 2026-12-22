@@ -7,6 +7,7 @@
  */
 
 import { SUBTILES_PER_TILE, drivePose, predictDrive, type DrivePose, type Entity, type LocalCommand, type Simulation } from '@/engine';
+import { drivenWeapon } from '@/config/driving';
 import type { EntityId, PlayerId } from '@/shared/types';
 
 const TAU = Math.PI * 2;
@@ -28,10 +29,13 @@ const FACE_EVERY_TICKS = 4;
 const FACE_STEPS = 5;
 /** A held trigger on the ground re-aims once the point has moved this far (subtiles). */
 const REAIM_SUBTILES = 24;
-/** Ticks after asking for the controls before their absence means they were lost. */
-const CONTROL_GRACE_TICKS = 6;
+/** Ticks after asking for the controls (or giving them back) before the opposite means the request was lost. */
+export const CONTROL_GRACE_TICKS = 6;
+/** Seconds without a key, a shot or the sight after which the unit looks after itself again. */
+const IDLE_RELEASE_S = 4;
 
-const AIR_UP = 1.6;
+/** How high aircraft fly, in tiles. */
+export const AIR_UP = 1.6;
 /** Looking at the sky: the aim is this far out along the look. */
 const SKY_AIM = 40;
 /** Tiles a target may stand behind the ground in front of it and still be the one meant. */
@@ -63,6 +67,8 @@ export interface PilotHost {
   readonly nationId: PlayerId;
   /** Queue a command; false = not now (paused, match over, not permitted). */
   send(cmd: LocalCommand): boolean;
+  /** Hand a unit back to its own orders. Never refused: it also goes out of a paused match. */
+  release(unitId: EntityId): void;
   sees(e: Readonly<Entity>): boolean;
 }
 
@@ -126,8 +132,8 @@ export class Pilot<Aim extends Vec3 = Vec3> {
   private readonly inputs: Input[] = [];
   private sent: Input = { tick: 0, heading: null, throttle: 0 };
   private sentAim: { x: number; y: number } | EntityId | null = null;
-  private readonly enteredTick: number;
   private askedTick = 0;
+  private inputTick: number;
   private facedTick = 0;
   private shotTick: number;
   private prev: { x: number; y: number };
@@ -155,7 +161,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     this.next = { x: unit.x, y: unit.y };
     this.nextHeading = unit.heading;
     this.shotTick = unit.lastFireTick;
-    this.enteredTick = host.sim.tick;
+    this.inputTick = host.sim.tick;
     this.name = host.sim.getUnitDef(unit)?.name ?? 'Your unit';
   }
 
@@ -186,17 +192,23 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     return this.lookPitch + this.kick;
   }
 
-  /** Give the unit back to its own orders. Nothing may be sent for it after this. */
+  /** Give the unit back to its own orders. */
   release(): void {
-    if (this.driving) this.host.send({ type: 'RELEASE_UNIT', unitId: this.unitId });
-    this.driving = this.trigger = false;
+    if (this.driving) this.host.release(this.unitId);
+    this.driving = this.trigger = this.sight = false;
+    this.sentAim = null;
   }
 
   private takeControls(): boolean {
-    if (!this.host.send({ type: 'DRIVE', unitId: this.unitId, heading: null, throttle: 0 })) return false;
+    const s = steer(this.lookYaw, this.ahead, this.side);
+    const heading = s?.heading ?? null;
+    const throttle = s?.throttle ?? 0;
+    if (!this.host.send({ type: 'DRIVE', unitId: this.unitId, heading, throttle })) return false;
     const { sim } = this.host;
-    this.askedTick = sim.tick;
-    this.sent = { tick: sim.tick + sim.config.inputDelayTicks + 1, heading: null, throttle: 0 };
+    this.askedTick = this.facedTick = sim.tick;
+    this.sent = { tick: sim.tick + sim.config.inputDelayTicks + 1, heading, throttle };
+    this.sentAim = null;
+    this.inputs.length = 0;
     this.inputs.push(this.sent);
     return true;
   }
@@ -218,12 +230,14 @@ export class Pilot<Aim extends Vec3 = Vec3> {
       this.driving = false;
       this.sentAim = null;
     }
-    // A unit with something to do keeps doing it until the player takes over. An idle one is ours, once an
-    // order given just before had time to arrive.
-    const free = u.order === 'idle' && sim.tick > this.enteredTick + sim.config.inputDelayTicks + CONTROL_GRACE_TICKS;
-    const wants = free || this.trigger || Math.hypot(this.ahead, this.side) >= 0.2;
-    if (!this.driving && wants) this.driving = this.takeControls();
-    else if (this.driving) this.steerUnit(u);
+    // Until the player takes over, and again once the hands have been off for a while, the unit follows its
+    // own orders and shoots back by itself.
+    const wants = this.trigger || this.sight || Math.hypot(this.ahead, this.side) >= 0.2;
+    if (wants) this.inputTick = sim.tick;
+    if (!this.driving) {
+      if (wants) this.driving = this.takeControls();
+    } else if (sim.tick - this.inputTick > IDLE_RELEASE_S * sim.config.tickRateHz) this.release();
+    else this.steerUnit(u);
     if (this.driving) this.aimGun(u);
     this.predict(u);
     return true;
@@ -253,8 +267,14 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     return u.naval || this.eyes.hasTurret(u.typeId);
   }
 
+  /** The unit's weapon as it fires in the player's hands. */
+  weaponOf(u: Entity) {
+    const w = this.host.sim.getUnitDef(u)?.weapon;
+    return w ? drivenWeapon(w) : null;
+  }
+
   private aimGun(u: Entity): void {
-    if (!this.host.sim.getUnitDef(u)?.weapon) return;
+    if (!this.weaponOf(u)) return;
     let aim: { x: number; y: number } | EntityId | null = null;
     if (this.trigger) {
       const { entity, canHit } = this.sighted;
@@ -270,7 +290,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
 
   private fired(u: Entity, nowMs: number): void {
     this.firedMs = nowMs;
-    const w = this.host.sim.getUnitDef(u)?.weapon;
+    const w = this.weaponOf(u);
     this.kick = Math.min(0.05, 0.004 + (w?.damage ?? 0) * 0.00028);
     if (u.lastFireTargetId === null) return;
     const t = this.host.sim.getEntity(u.lastFireTargetId);
@@ -332,7 +352,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
   private sightAhead(u: Entity): void {
     const { eye, look } = this.eyes;
     const { sim, nationId } = this.host;
-    const weapon = sim.getUnitDef(u)?.weapon ?? null;
+    const weapon = this.weaponOf(u);
     const ground = this.eyes.groundAhead();
     const { aim } = this.drive;
     let best: Entity | null = null;
@@ -400,7 +420,8 @@ function nearestOn(e: Entity, x: number, z: number): { x: number; z: number } {
   return e.kind === 'structure' ? { x: clamp(x, ex, ex + e.tileW), z: clamp(z, ez, ez + e.tileH) } : { x: ex, z: ez };
 }
 
-function meetsBox(o: Readonly<Vec3>, d: Readonly<Vec3>, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): number | null {
+/** Distance at which a ray enters a box (0 from inside), or null. */
+export function meetsBox(o: Readonly<Vec3>, d: Readonly<Vec3>, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): number | null {
   let near = 0;
   let far = Infinity;
   for (const [p, v, lo, hi] of [[o.x, d.x, x0, x1], [o.y, d.y, y0, y1], [o.z, d.z, z0, z1]]) {

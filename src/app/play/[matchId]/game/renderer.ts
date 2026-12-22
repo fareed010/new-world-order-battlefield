@@ -821,7 +821,7 @@ export function unitOnScreen(cam: Camera, e: Readonly<Entity>, tx: number, ty: n
   if (!view) return { ground, body: { x: ground.x, y: ground.y - (air ? AIR_OFFSET * cam.zoom : 0) }, box: unitScreenBox(e, ground.x, ground.y, cam.zoom) };
   const { radius, height } = view.unitSize(e.typeId) ?? UNKNOWN_SIZE;
   const px = view.pxPerTile(tx, ty);
-  const base = air ? (view.toScreen(tx, ty, AIR_UP_TILES) ?? ground) : ground;
+  const base = air ? view.toScreen(tx, ty, AIR_UP_TILES) : ground;
   const pitch = commandPitch(cam.zoom);
   const halfW = Math.max(6, radius * px * 0.8);
   const up = Math.max(6, (height * Math.cos(pitch) + radius * 0.55 * Math.sin(pitch)) * px);
@@ -1278,24 +1278,19 @@ export function structureScreenBox(inp: Pick<RenderInput, 'cam' | 'sim'>, e: Rea
 }
 
 /** Corners of a structure's block on screen: the footprint (clockwise from the north), then the roof above it. */
-function structureCorners(view: GroundProjection, e: Readonly<Pick<Entity, 'x' | 'y' | 'tileW' | 'tileH' | 'typeId'>>): Point[] | null {
+function structureCorners(view: GroundProjection, e: Readonly<Pick<Entity, 'x' | 'y' | 'tileW' | 'tileH' | 'typeId'>>): Point[] {
   const x = e.x / SUBTILES_PER_TILE;
   const y = e.y / SUBTILES_PER_TILE;
   const top = view.roofOf(e.typeId);
   const out: Point[] = [];
   for (const up of [0, top])
-    for (const [dx, dy] of [[0, 0], [e.tileW, 0], [e.tileW, e.tileH], [0, e.tileH]]) {
-      const p = view.toScreen(x + dx, y + dy, up);
-      if (!p) return null;
-      out.push(p);
-    }
+    for (const [dx, dy] of [[0, 0], [e.tileW, 0], [e.tileW, e.tileH], [0, e.tileH]]) out.push(view.toScreen(x + dx, y + dy, up));
   return out;
 }
 
 /** Outline of a structure's block on screen (convex, in order). */
-function structureHull(view: GroundProjection, e: Readonly<Entity>): Point[] | null {
-  const pts = structureCorners(view, e)?.sort((a, b) => a.x - b.x || a.y - b.y);
-  if (!pts) return null;
+function structureHull(view: GroundProjection, e: Readonly<Entity>): Point[] {
+  const pts = structureCorners(view, e).sort((a, b) => a.x - b.x || a.y - b.y);
   const half = (list: Point[]) => {
     const h: Point[] = [];
     for (const p of list) {
@@ -3144,9 +3139,9 @@ function wholeMapView(cam: Camera, st: SimState): ViewArea {
 }
 let wholeMap: ViewArea | null = null;
 
-/** Rings on the ground are drawn on this much of their front, so the unit seems to stand in them. */
-const RING_FROM = -0.12 * Math.PI;
-const RING_TO = 1.12 * Math.PI;
+/** A ring's near side; the far side, which runs behind the unit, is drawn fainter so the unit seems to stand in it. */
+const RING_FROM = -0.08 * Math.PI;
+const RING_TO = 1.08 * Math.PI;
 
 function drawGroundRing(inp: RenderInput, e: Entity, at: Point, box: ScreenBox, selected: boolean): void {
   const { ctx, cam } = inp;
@@ -3161,19 +3156,21 @@ function drawGroundRing(inp: RenderInput, e: Entity, at: Point, box: ScreenBox, 
   };
   ctx.save();
   ctx.lineCap = 'round';
-  const w = selected ? 2 : 1.4;
-  ctx.globalAlpha = selected ? 0.95 : 0.75;
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-  ctx.lineWidth = w + 1.6;
-  arc(RING_FROM, RING_TO);
+  const w = selected ? 2 : 1;
+  const strength = selected ? 0.95 : 0.55;
+  ctx.globalAlpha = strength;
+  if (selected) {
+    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+    ctx.lineWidth = w + 1.6;
+    arc(RING_FROM, RING_TO);
+  }
   ctx.strokeStyle = color;
   ctx.lineWidth = w;
   if (rel === 'leaving') arc(-Math.PI / 2, -Math.PI / 2 + leavingFraction(leavingTicksLeft(inp.sim, inp.localNationId, e.ownerId) ?? 0) * Math.PI * 2);
-  else arc(RING_FROM, RING_TO);
-  if (inp.relationColors && e.ownerId !== NEUTRAL_OWNER_ID) {
-    ctx.globalAlpha = 0.18;
-    ctx.fillStyle = RELATION_COLORS[rel];
-    ctx.fill();
+  else {
+    arc(RING_FROM, RING_TO);
+    ctx.globalAlpha = strength * 0.35;
+    arc(RING_TO, RING_FROM + Math.PI * 2);
   }
   ctx.restore();
 }
@@ -3181,7 +3178,6 @@ function drawGroundRing(inp: RenderInput, e: Entity, at: Point, box: ScreenBox, 
 /** The footprint's two near edges, and its bars on the roof. */
 function drawStructureMarks(inp: RenderInput, view: GroundProjection, e: Entity): void {
   const pts = structureCorners(view, e);
-  if (!pts) return;
   const { ctx, cam } = inp;
   const xs = pts.map((p) => p.x);
   const ys = pts.map((p) => p.y);
@@ -3250,7 +3246,6 @@ export function renderOverlay(inp: RenderInput): void {
 /** A see-through block as tall as the building the ghost stands for. */
 function drawGhostBlock(inp: RenderInput, view: GroundProjection, g: PlacementGhost): void {
   const pts = structureCorners(view, { x: g.x * SUBTILES_PER_TILE, y: g.y * SUBTILES_PER_TILE, tileW: g.w, tileH: g.h, typeId: g.typeId ?? '' });
-  if (!pts) return;
   const { ctx } = inp;
   ctx.save();
   ctx.fillStyle = g.ok ? 'rgba(74,222,128,0.14)' : 'rgba(248,113,113,0.16)';
@@ -3436,12 +3431,10 @@ export function renderMinimap(
     const quad = [[0, 0], [cam.viewW, 0], [cam.viewW, cam.viewH], [0, cam.viewH]].map(([x, y]) => cam.projection!.toGrid(x, y));
     ctx.strokeStyle = 'rgba(255,255,255,0.9)';
     ctx.lineWidth = 1;
-    if (quad.every((q) => q !== null)) {
-      ctx.beginPath();
-      for (const q of quad as Point[]) ctx.lineTo(((q.x - q.y) * 32 - L.minX) * L.k, (q.x + q.y) * 16 * L.k);
-      ctx.closePath();
-      ctx.stroke();
-    }
+    ctx.beginPath();
+    for (const q of quad) ctx.lineTo(((q.x - q.y) * 32 - L.minX) * L.k, (q.x + q.y) * 16 * L.k);
+    ctx.closePath();
+    ctx.stroke();
     return L;
   }
   // Camera viewport rectangle (screen-aligned in both views).

@@ -279,8 +279,10 @@ export const PARKED_HOLD_MS = 45_000;
  *     skirmish human, had 900 against 1150).
  * 77: (globe loop 7) direct control: DRIVE steers one own unit per seat along an integer heading, FIRE_AT
  *     holds its trigger, RELEASE_UNIT gives it back. Matches without these commands play as before.
+ * 78: (globe loop 10) a driven unit fights better (src/config/driving.ts): more range, sight and damage, a faster
+ *     reload, less damage taken, and more again into a vehicle's flank or rear.
  */
-export const SIM_VERSION = 77;
+export const SIM_VERSION = 78;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

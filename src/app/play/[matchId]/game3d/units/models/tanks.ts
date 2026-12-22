@@ -110,9 +110,9 @@ function roofGun(k: Kit, p: P3): void {
 /** Colour bars on the turret sides and roof, readable from the air and from afar. */
 function turretMarks(k: Kit, side: { x: number; y: number; z: number; len: number; tilt: number }, roof: P3, size: readonly [number, number]): void {
   k.paint('team');
-  k.both((s) => k.at([side.x, side.y, s * side.z], () => k.box(side.len, 0.2, 0.012, 0), -s * side.tilt, 0, 0));
+  k.both((s) => k.at([side.x, side.y, s * side.z], () => k.box(side.len, 0.3, 0.012, 0), -s * side.tilt, 0, 0));
   // From the command view the roof bar is all there is to read, so the far model's is broader.
-  k.box(size[0] * (k.lod === 2 ? 2.4 : 1), 0.012, size[1], 0, roof);
+  k.box(size[0] * (k.lod === 2 ? 1.6 : 1), 0.012, size[1], 0, roof);
 }
 
 // ---------------------------------------------------------------------------
@@ -137,7 +137,7 @@ export const heavyTank: UnitModel = {
   recoil: 0.36,
   kick: 1.6,
   muzzles: [[6.35, 1.93, 0]],
-  eye: [-0.1, 2.75, 0.55],
+  eye: [0.55, 2.8, 0.3],
   boom: [2.1, 0.75],
   stance: [2.5, 1.4],
   swayY: 0.8,
@@ -180,17 +180,19 @@ export const heavyTank: UnitModel = {
           for (let i = 0; i < 6; i++) k.cyl(0.018, 0.02, 'y', 6, [-2.45 + i * 0.16, deck + 1.02, s * 1.0]);
         });
       });
-      hatch(k.paint('camo'), -0.35, deck + 0.98, 0.62, 0.32, 7);
-      hatch(k.paint('camo'), -0.35, deck + 0.98, -0.62, 0.3, 3);
-      sight(k, [0.55, deck + 0.95, 0.7], 0.5, 0.3, 0.42);
-      k.mid(() => {
-        k.paint('camo').cyl(0.17, 0.3, 'y', 16, [0.35, deck + 1.12, -0.35]);
-        k.box(0.3, 0.26, 0.34, 0.05, [0.35, deck + 1.38, -0.35]);
-        k.paint('glass').box(0.02, 0.15, 0.22, 0, [0.505, deck + 1.38, -0.35]);
+      k.outside(() => {
+        hatch(k.paint('camo'), -0.35, deck + 0.98, 0.62, 0.32, 7);
+        hatch(k.paint('camo'), -0.35, deck + 0.98, -0.62, 0.3, 3);
+        sight(k, [0.55, deck + 0.95, 0.7], 0.5, 0.3, 0.42);
+        k.mid(() => {
+          k.paint('camo').cyl(0.17, 0.3, 'y', 16, [0.35, deck + 1.12, -0.35]);
+          k.box(0.3, 0.26, 0.34, 0.05, [0.35, deck + 1.38, -0.35]);
+          k.paint('glass').box(0.02, 0.15, 0.22, 0, [0.505, deck + 1.38, -0.35]);
+        });
+        roofGun(k, [-0.55, deck + 1.02, 0.05]);
+        smokeTubes(k, [0.7, deck + 0.72, 1.55], 1);
+        smokeTubes(k, [0.7, deck + 0.72, -1.55], -1);
       });
-      roofGun(k, [-0.55, deck + 1.02, 0.05]);
-      smokeTubes(k, [0.7, deck + 0.72, 1.55], 1);
-      smokeTubes(k, [0.7, deck + 0.72, -1.55], -1);
       // Bustle rack and what the crew keeps in it.
       basket(k, [[-2.7, deck + 0.35, 1.4], [-3.45, deck + 0.35, 1.3], [-3.45, deck + 0.35, -1.3], [-2.7, deck + 0.35, -1.4]], 0.42);
       k.loss(1, () => {
@@ -206,7 +208,7 @@ export const heavyTank: UnitModel = {
       k.loss(2, () => aerial(k, [-2.5, deck + 0.98, 1.1], 2.6));
       aerial(k, [-2.5, deck + 0.98, -1.1], 2.2);
       beacon(k, [-2.2, deck + 1.0, 0], 1.6);
-      turretMarks(k, { x: -1.9, y: deck + 0.68, z: 1.5, len: 1.1, tilt: 0.36 }, [-1.45, deck + 1.005, 0], [0.34, 2.3]);
+      turretMarks(k, { x: -1.9, y: deck + 0.68, z: 1.5, len: 1.1, tilt: 0.36 }, [-1.45, deck + 1.005, 0], [0.6, 2.3]);
     });
     k.on('mount', [0, 0, 0], () => {
       k.paint('camo').box(0.75, 0.56, 0.86, 0.1, [1.75, 1.93, 0]);
@@ -241,7 +243,7 @@ export const lightTank: UnitModel = {
   recoil: 0.3,
   kick: 1.8,
   muzzles: [[4.45, 1.78, 0]],
-  eye: [-0.5, 2.5, 0.45],
+  eye: [0.1, 2.56, 0.25],
   boom: [1.8, 0.65],
   stance: [2.0, 1.2],
   swayY: 0.75,
@@ -276,12 +278,14 @@ export const lightTank: UnitModel = {
           for (let i = 0; i < 4; i++) k.at([-0.35 - i * 0.44, deck + 0.52, s * (1.2 - i * 0.02)], () => k.paint('camo').box(0.41, 0.34, 0.07, 0.015), -s * 0.52, 0, 0);
         });
       });
-      hatch(k.paint('camo'), -0.7, deck + 0.8, 0.45, 0.3, 7);
-      hatch(k.paint('camo'), -0.7, deck + 0.8, -0.45, 0.28, 3);
-      sight(k, [0.2, deck + 0.78, 0.48], 0.4, 0.28, 0.34);
-      roofGun(k, [-0.55, deck + 0.82, 0]);
-      smokeTubes(k, [0.15, deck + 0.62, 1.12], 1, 4);
-      smokeTubes(k, [0.15, deck + 0.62, -1.12], -1, 4);
+      k.outside(() => {
+        hatch(k.paint('camo'), -0.7, deck + 0.8, 0.45, 0.3, 7);
+        hatch(k.paint('camo'), -0.7, deck + 0.8, -0.45, 0.28, 3);
+        sight(k, [0.2, deck + 0.78, 0.48], 0.4, 0.28, 0.34);
+        roofGun(k, [-0.55, deck + 0.82, 0]);
+        smokeTubes(k, [0.15, deck + 0.62, 1.12], 1, 4);
+        smokeTubes(k, [0.15, deck + 0.62, -1.12], -1, 4);
+      });
       basket(k, [[-2.12, deck + 0.25, 1.0], [-2.75, deck + 0.25, 0.95], [-2.75, deck + 0.25, -0.95], [-2.12, deck + 0.25, -1.0]], 0.36);
       k.loss(1, () => {
         roll(k, [-2.45, deck + 0.4, 0.4], 0.95, 0.13);
@@ -291,7 +295,7 @@ export const lightTank: UnitModel = {
       k.loss(2, () => aerial(k, [-1.9, deck + 0.8, 0.8], 2.3));
       aerial(k, [-1.9, deck + 0.8, -0.8], 1.9);
       beacon(k, [-1.7, deck + 0.82, 0], 1.5);
-      turretMarks(k, { x: -1.6, y: deck + 0.55, z: 1.215, len: 0.62, tilt: 0.52 }, [-1.25, deck + 0.807, 0], [0.3, 1.7]);
+      turretMarks(k, { x: -1.6, y: deck + 0.55, z: 1.215, len: 0.62, tilt: 0.52 }, [-1.25, deck + 0.807, 0], [0.5, 1.7]);
     });
     k.on('mount', [0, 0, 0], () => {
       k.paint('camo').box(0.6, 0.46, 0.7, 0.09, [0.98, 1.78, 0]);
@@ -321,7 +325,7 @@ export const bastionTank: UnitModel = {
   recoil: 0.42,
   kick: 1.9,
   muzzles: [[6.5, 2.16, 0.36], [6.5, 2.16, -0.36]],
-  eye: [-0.6, 3.05, 0.65],
+  eye: [0.4, 3.1, 0],
   boom: [2.3, 0.85],
   stance: [2.7, 1.55],
   swayY: 0.9,
@@ -365,13 +369,15 @@ export const bastionTank: UnitModel = {
           k.at([1.75, deck + 0.8, s * 0.95], () => k.paint('camo').box(0.72, 0.1, 0.6, 0.02), 0, s * -0.35, -0.44);
         });
       });
-      hatch(k.paint('camo'), -0.9, deck + 1.12, 0.7, 0.33, 7);
-      hatch(k.paint('camo'), -0.9, deck + 1.12, -0.7, 0.3, 3);
-      sight(k, [0.35, deck + 1.1, 0.95], 0.5, 0.34, 0.44);
-      sight(k, [-0.2, deck + 1.1, -0.95], 0.44, 0.42, 0.4);
-      roofGun(k, [-1.0, deck + 1.16, 0]);
-      smokeTubes(k, [0.35, deck + 0.95, 1.55], 1, 4);
-      smokeTubes(k, [0.35, deck + 0.95, -1.55], -1, 4);
+      k.outside(() => {
+        hatch(k.paint('camo'), -0.9, deck + 1.12, 0.7, 0.33, 7);
+        hatch(k.paint('camo'), -0.9, deck + 1.12, -0.7, 0.3, 3);
+        sight(k, [0.35, deck + 1.1, 0.95], 0.5, 0.34, 0.44);
+        sight(k, [-0.2, deck + 1.1, -0.95], 0.44, 0.42, 0.4);
+        roofGun(k, [-1.0, deck + 1.16, 0]);
+        smokeTubes(k, [0.35, deck + 0.95, 1.55], 1, 4);
+        smokeTubes(k, [0.35, deck + 0.95, -1.55], -1, 4);
+      });
       basket(k, [[-3.05, deck + 0.4, 1.5], [-3.75, deck + 0.4, 1.4], [-3.75, deck + 0.4, -1.4], [-3.05, deck + 0.4, -1.5]], 0.45);
       k.loss(1, () => {
         roll(k, [-3.4, deck + 0.58, 0.7], 1.2, 0.16);
@@ -382,7 +388,7 @@ export const bastionTank: UnitModel = {
       k.loss(2, () => aerial(k, [-2.8, deck + 1.12, 1.15], 2.6));
       aerial(k, [-2.8, deck + 1.12, -1.15], 2.3);
       beacon(k, [-2.4, deck + 1.14, 0], 1.7);
-      turretMarks(k, { x: -2.35, y: deck + 0.8, z: 1.6, len: 1.0, tilt: 0.42 }, [-1.75, deck + 1.147, 0], [0.38, 2.5]);
+      turretMarks(k, { x: -2.35, y: deck + 0.8, z: 1.6, len: 1.0, tilt: 0.42 }, [-1.75, deck + 1.147, 0], [0.65, 2.5]);
     });
     k.on('mount', [0, 0, 0], () => {
       k.paint('camo').box(0.8, 0.62, 1.5, 0.1, [1.9, 2.16, 0]);
@@ -414,7 +420,7 @@ export const artillery: UnitModel = {
   recoil: 0.75,
   kick: 2.6,
   muzzles: [[6.6, 2.25, 0]],
-  eye: [-1.0, 3.35, 0.6],
+  eye: [-0.45, 3.45, 0.45],
   boom: [2.3, 0.95],
   stance: [2.2, 1.3],
   swayY: 0.8,
@@ -450,12 +456,14 @@ export const artillery: UnitModel = {
         k.box(0.06, 0.8, 1.5, 0.03, [-3.17, deck + 0.6, 0]);
         k.cyl(0.24, 0.16, 'y', 16, [-2.4, deck + 1.48, -0.7]);
       });
-      hatch(k.paint('camo'), -1.1, deck + 1.42, 0.65, 0.33, 7);
-      hatch(k.paint('camo'), -1.1, deck + 1.42, -0.55, 0.3, 0);
-      sight(k, [-0.45, deck + 1.38, 0.95], 0.4, 0.3, 0.3);
-      machineGun(k, [-0.75, deck + 1.78, 0.65], 1.5);
-      smokeTubes(k, [0.2, deck + 1.0, 1.35], 1, 4);
-      smokeTubes(k, [0.2, deck + 1.0, -1.35], -1, 4);
+      k.outside(() => {
+        hatch(k.paint('camo'), -1.1, deck + 1.42, 0.65, 0.33, 7);
+        hatch(k.paint('camo'), -1.1, deck + 1.42, -0.55, 0.3, 0);
+        sight(k, [-0.45, deck + 1.38, 0.95], 0.4, 0.3, 0.3);
+        machineGun(k, [-0.75, deck + 1.78, 0.65], 1.5);
+        smokeTubes(k, [0.2, deck + 1.0, 1.35], 1, 4);
+        smokeTubes(k, [0.2, deck + 1.0, -1.35], -1, 4);
+      });
       basket(k, [[-3.15, deck + 1.0, 1.1], [-3.6, deck + 1.0, 1.1], [-3.6, deck + 1.0, -1.1], [-3.15, deck + 1.0, -1.1]], 0.3);
       k.loss(1, () => {
         roll(k, [-3.38, deck + 1.13, 0], 1.7, 0.15);
@@ -464,7 +472,7 @@ export const artillery: UnitModel = {
       k.loss(2, () => aerial(k, [-2.9, deck + 1.42, 1.0], 2.6));
       aerial(k, [-2.9, deck + 1.42, -1.0], 2.3);
       beacon(k, [-2.75, deck + 1.44, 0], 1.7);
-      turretMarks(k, { x: -2.35, y: deck + 1.02, z: 1.45, len: 0.9, tilt: 0.3 }, [-1.75, deck + 1.427, 0], [0.36, 2.2]);
+      turretMarks(k, { x: -2.35, y: deck + 1.02, z: 1.45, len: 0.9, tilt: 0.3 }, [-1.75, deck + 1.427, 0], [0.6, 2.2]);
     });
     k.on('mount', [0, 0, 0], () => {
       k.paint('camo').box(0.95, 0.72, 1.0, 0.12, [0.5, 2.25, 0]);

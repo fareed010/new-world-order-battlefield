@@ -84,6 +84,7 @@ import {
 import { isMiningStructure, structureDuty, unitDuty } from '@/config/roles';
 import { placeTechSites } from './techSites';
 import { VETERANCY_RANKS, rankForKills } from '@/config/veterancy';
+import { DRIVEN_BONUS, drivenWeapon } from '@/config/driving';
 import type { PowerEffect } from '@/config/supportPowers';
 import {
   AUTO_ACQUIRE_INTERVAL_TICKS,
@@ -2264,9 +2265,9 @@ export class Simulation {
     e.y = pose.y;
     drive.fracX = pose.fracX;
     drive.fracY = pose.fracY;
-    const w = def.weapon;
     const aim = drive.aim;
-    if (!w || aim === null || e.cooldown > 0) return;
+    if (!def.weapon || aim === null || e.cooldown > 0) return;
+    const w = drivenWeapon(def.weapon);
     if (typeof aim === 'number') {
       const t = this.byId.get(aim);
       if (!t || t.hp <= 0) drive.aim = null;
@@ -4158,13 +4159,25 @@ export class Simulation {
   private fire(e: Entity, t: Entity, w: Weapon, onlySeen = false): void {
     const dmg = this.startShot(e, w, t.id, null);
     this.revealShooter(e, t);
-    this.damage(t, this.warheadDamage(dmg, w, t), e);
+    const direct = this.warheadDamage(dmg, w, t);
+    this.damage(t, e.drive ? applyPct(direct, this.facingDamagePct(e, t)) : direct, e);
     if (w.splashTiles <= 0) return;
     const c = this.centerOf(t);
     const layer = t.layer;
     for (const o of this.st.entities) {
       if (o !== t && this.inSplash(e, o, w, c.x, c.y, layer) && (!onlySeen || this.seenBy(e.ownerId, o))) this.damage(o, this.warheadDamage(dmg, w, o), e);
     }
+  }
+
+  /** A driver who gets round a vehicle hits it harder: percent by the side of t that e's shot meets. */
+  private facingDamagePct(e: Entity, t: Entity): number {
+    if (t.kind !== 'unit' || t.layer !== 'ground' || t.naval || (this.getUnitDef(t)?.armorClass ?? 'none') === 'none') return 100;
+    const dx = t.x - e.x;
+    const dy = t.y - e.y;
+    // How far the shot runs along t's own heading: with it = into the rear, across it = into the flank.
+    const along = dx * headingCos(t.heading) + dy * headingSin(t.heading);
+    const quarter = Math.floor((isqrt(dx * dx + dy * dy) * TRIG_ONE * 7) / 10);
+    return along > quarter ? DRIVEN_BONUS.rearDamagePct : along >= -quarter ? DRIVEN_BONUS.flankDamagePct : 100;
   }
 
   /**
@@ -4238,7 +4251,8 @@ export class Simulation {
     // Defence in depth: another nation's damage never lands on a non-hostile (allied) target.
     if (byPlayer !== null && byPlayer !== t.ownerId && !this.isHostile(byPlayer, t.ownerId)) return;
     const wasAlive = t.hp > 0;
-    t.hp -= Math.max(1, ignoreArmor ? dmg : applyPct(dmg, 100 - t.armor));
+    const through = ignoreArmor ? dmg : applyPct(dmg, 100 - t.armor);
+    t.hp -= Math.max(1, t.drive ? applyPct(through, DRIVEN_BONUS.damageTakenPct) : through);
     t.lastHitTick = this.st.tick;
     if (wasAlive && t.hp > 0) {
       // Still standing: an idle unit (and its idle neighbours) answers a hostile unit's fire.
@@ -5220,7 +5234,7 @@ export class Simulation {
       const c = this.centerOf(e);
       const cx = Math.floor(c.x / S);
       const cy = Math.floor(c.y / S);
-      const r = e.sightTiles + (e.kind === 'structure' ? Math.floor(Math.max(e.tileW, e.tileH) / 2) : 0);
+      const r = e.sightTiles + (e.drive ? DRIVEN_BONUS.sightTiles : 0) + (e.kind === 'structure' ? Math.floor(Math.max(e.tileW, e.tileH) / 2) : 0);
       const r2 = r * r + r;
       for (let dy = -r; dy <= r; dy++) {
         const y = cy + dy;

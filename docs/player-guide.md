@@ -207,11 +207,12 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | F | Deploy |
 | U | Unload transport |
 | R | Repair mode |
-| V | Ride the selected unit: third person, first person, back |
-| V (nothing selected) | Sell mode |
+| V | Ride a unit: third person, first person, back |
+| N | Sell mode |
 | O | Out to the globe and back |
 | WASD (riding) | Drive the way you look |
 | E (riding) | Next unit |
+| G (riding) | Go to the latest attack |
 | B | Players and diplomacy |
 | H | Centre on base |
 | Space | Jump to latest alert |

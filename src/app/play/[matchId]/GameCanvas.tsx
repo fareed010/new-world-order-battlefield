@@ -30,6 +30,7 @@ import SkirmishEnded from './SkirmishEnded';
 import CommsStrip from './CommsStrip';
 import PlayersDrawer, { type AllianceActions } from './hud/PlayersDrawer';
 import AlertSlot from './hud/AlertSlot';
+import RideHud from './hud/RideHud';
 import BuildSheet from './hud/BuildSheet';
 import MinimapPanel from './hud/MinimapPanel';
 import PhoneDock from './hud/PhoneDock';
@@ -133,6 +134,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
    */
   const [forfeit, setForfeit] = useState<{ stats: MatchStatsRow[]; seconds: number; counted: boolean } | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   // Players drawer visibility (a UI flag; its content comes from the HUD snapshot).
   const [diplomacyOpen, setDiplomacyOpen] = useState(false);
   // Field orders: the structure the current order asks for (the sidebar rings its tile). UI only.
@@ -473,6 +475,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // Not under the Defeat / Connection-lost cards either: the panel would sit on top of them.
   const riding = hud.view?.kind === 'third' || hud.view?.kind === 'first';
   const hudFolded = !finished && !!hud.view && (riding || hud.view.kind === 'globe' || hud.view.opening);
+  // A card or dialog over the battlefield needs the mouse a ridden unit holds.
+  const modalUp = backConfirmShown || connectionLost || showDefeat || !!forfeit || chatOpen || hud.desyncTick !== null || (hud.controlsOpen && !hud.controlsDocked);
+  useEffect(() => {
+    ctrl.views.suspend(modalUp);
+  }, [ctrl, modalUp]);
   const diplomacyKeyOn = !hudFolded && !finished && !showDefeat && !connectionLost && !backConfirmShown;
   if (diplomacyOpen && (finished || showDefeat || connectionLost)) setDiplomacyOpen(false);
   // Open alliance offers stay pinned under the Players button; the open drawer shows them itself.
@@ -990,12 +997,15 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
 
         {/* A render error in a HUD piece stays here (canvas and seat survive), not in app/error.tsx. */}
         <HudErrorBoundary>
-        {hud.view && !hud.view.opening && !finished && !hud.localDefeated && !connectionLost && !forfeit && !backConfirmShown && (
+        {hud.view && !hud.view.opening && (finished ? dismissedResults : !hud.localDefeated) && !connectionLost && !forfeit && !backConfirmShown && (
           <div className={`absolute z-[6] ${narrow ? (riding ? 'right-2 top-2 z-20' : 'right-2 top-[42%] -translate-y-1/2') : riding ? 'right-3 top-3' : 'left-1/2 top-3 -translate-x-1/2'}`}>
-            <ViewSwitch view={hud.view} views={ctrl.views} compact={narrow} column={narrow && !riding} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
+            <ViewSwitch view={hud.view} views={ctrl.views} compact={narrow} column={narrow && !riding} watching={finished} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
           </div>
         )}
         {touch && riding && hud.view && !finished && <TouchDrive view={hud.view} views={ctrl.views} />}
+        {hudFolded && !hud.view?.opening && !hud.localDefeated && !connectionLost && !forfeit && !backConfirmShown && (
+          <RideHud hud={hud} ctrl={ctrl} riding={riding} narrow={narrow} touch={touch} onPointerUp={refocusBattlefield} />
+        )}
         {/* The command HUD folds away on a unit, over the globe and during the descent; kept mounted, so nothing in it resets. */}
         <div className={hudFolded ? 'hidden' : 'contents'}>
         {/* Left HUD column: Field orders, then status chips and alerts, then (phones) the dock at the
@@ -1401,14 +1411,16 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             onChat={commsOn ? () => setChatOpen(true) : undefined}
             onLeave={guardBack ? () => setBackConfirm(true) : leave}
             leaveLabel={isSkirmish ? 'Leave skirmish' : 'Leave match'}
+            onMenu={setMenuOpen}
             inert={backConfirmShown || !!forfeit}
             lost={connectionLost && !finished}
             onPointerUp={refocusBattlefield}
           />
         )}
+        </div>
         {/* Playtest 12: the first-run card stayed undimmed over the Leave dialog and the 'Skirmish left' report. */}
         {/* The Players drawer and pinned offers need the docked card's corner: it steps aside until they close. */}
-        {hud.controlsOpen && !(hud.controlsDocked && drawerBesideToasts) && !finished && !showDefeat && !connectionLost && !forfeit && !backConfirmShown && (
+        {hud.controlsOpen && !(hud.controlsDocked && (drawerBesideToasts || menuOpen || hudFolded)) && !finished && !showDefeat && !connectionLost && !forfeit && !backConfirmShown && (
           <ControlsCard
             touch={touch}
             comms={!isSkirmish}
@@ -1420,7 +1432,6 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             onClose={() => ctrl.toggleControls(false)}
           />
         )}
-        </div>
         {backConfirmShown && (
           <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/70 p-3">
             <section

@@ -765,10 +765,10 @@ async function main() {
   if (c.cursorMode !== 'normal') c.toggleCursorMode(c.cursorMode as 'repair' | 'sell');
   press('r');
   check(c.cursorMode === 'repair', 'R arms the repair tool');
-  press('v');
-  check(c.cursorMode === 'sell', 'V switches to the sell tool');
-  press('v');
-  check(c.cursorMode === 'normal', 'V again turns the sell tool off');
+  press('n');
+  check(c.cursorMode === 'sell', 'N switches to the sell tool');
+  press('n');
+  check(c.cursorMode === 'normal', 'N again turns the sell tool off');
 
   // --- Polish 25: a Simple-controls ground click sends an armed army as an attack-move ---
   if (c.cursorMode !== 'normal') c.toggleCursorMode(c.cursorMode as 'repair' | 'sell');

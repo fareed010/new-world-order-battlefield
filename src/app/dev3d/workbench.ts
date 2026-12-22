@@ -14,6 +14,7 @@ function fixedCamera({ eye, look }: NonNullable<Dev3DParams['fixedCamera']>): Mo
   return {
     create: (ctx: ModuleContext): CameraRig => ({
       object: new Group(),
+      flying: false,
       snap: () => {},
       dispose: () => {},
       update: ({ camera, view }) => {

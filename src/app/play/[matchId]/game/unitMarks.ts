@@ -1,0 +1,122 @@
+/**
+ * Who is who from a unit's own height: a red triangle over every enemy in sight nearby, a small green or blue
+ * one over the own side. A mark fades out while a hill or a building stands in front of its unit.
+ */
+
+import { SUBTILES_PER_TILE, type Entity, type Simulation } from '@/engine';
+import type { EntityId, PlayerId } from '@/shared/types';
+import { AIR_UP, meetsBox, type PilotEyes } from './pilot';
+import { relationOf } from './relations';
+import type { Point } from './iso';
+
+/** How far marks reach, in tiles. */
+const REACH = { enemy: 16, friend: 9 } as const;
+const MOST = 40;
+/** Fades per second, and tiles in front of the target where cover stops counting. */
+const FADE_RATE = 7;
+const BODY = 0.45;
+const COLOR = { enemy: '#ff5a4d', self: '#59e39b', ally: '#5db8ff', leaving: '#f2b544' } as const;
+
+export interface MarkEyes extends PilotEyes {
+  /** Screen point `up` tiles over the ground, written to `out`; false when it is behind the camera. */
+  markAt(tx: number, ty: number, up: number, out: Point): boolean;
+  /** Distance from the eye to the ground along a direction, up to `most` tiles; null = nothing in the way. */
+  groundToward(dir: { x: number; y: number; z: number }, most: number): number | null;
+}
+
+export interface MarkInput {
+  ctx: CanvasRenderingContext2D;
+  w: number;
+  h: number;
+  sim: Simulation;
+  nationId: PlayerId;
+  riddenId: EntityId;
+  alpha: number;
+  nowMs: number;
+  sees(e: Readonly<Entity>): boolean;
+}
+
+export class UnitMarks {
+  private readonly shown = new Map<EntityId, number>();
+  private readonly at: Point = { x: 0, y: 0 };
+  private readonly dir = { x: 0, y: 0, z: 0 };
+  private walls: Entity[] = [];
+  private lastMs = 0;
+
+  constructor(private readonly eyes: MarkEyes) {}
+
+  draw(inp: MarkInput): void {
+    const { ctx, sim, w, h } = inp;
+    const { eyes } = this;
+    const step = Math.min(0.1, Math.max(0, (inp.nowMs - this.lastMs) / 1000)) * FADE_RATE;
+    this.lastMs = inp.nowMs;
+    const { eye } = eyes;
+    this.walls = sim.state.entities.filter(
+      (e) => e.kind === 'structure' && e.hp > 0 && Math.hypot(e.x / SUBTILES_PER_TILE - eye.x, e.y / SUBTILES_PER_TILE - eye.z) < REACH.enemy + 4 && inp.sees(e),
+    );
+    let count = 0;
+    for (const e of sim.state.entities) {
+      if (e.kind !== 'unit' || e.id === inp.riddenId) continue;
+      const rel = relationOf(sim, inp.nationId, e.ownerId);
+      const enemy = rel === 'enemy';
+      const x = (e.prevX + (e.x - e.prevX) * inp.alpha) / SUBTILES_PER_TILE;
+      const z = (e.prevY + (e.y - e.prevY) * inp.alpha) / SUBTILES_PER_TILE;
+      const far = Math.hypot(x - eye.x, z - eye.z);
+      const inReach = count < MOST && e.hp > 0 && e.transportId === null && far <= (enemy ? REACH.enemy : REACH.friend) && inp.sees(e);
+      if (!inReach) {
+        this.shown.delete(e.id);
+        continue;
+      }
+      count++;
+      const height = eyes.unitSize(e.typeId)?.height ?? 0.5;
+      const base = e.layer === 'air' ? AIR_UP : 0;
+      const want = this.covered(x, eyes.heightAt(x, z) + base + height * 0.8, z) ? 0 : 1;
+      const was = this.shown.get(e.id) ?? 0;
+      const a = want > was ? Math.min(want, was + step) : Math.max(want, was - step);
+      this.shown.set(e.id, a);
+      if (a <= 0.02 || !eyes.markAt(x, z, base + height + 0.12, this.at)) continue;
+      const { x: sx, y: sy } = this.at;
+      if (sx < -20 || sy < -20 || sx > w + 20 || sy > h + 20) continue;
+      const edge = 1 - Math.max(0, far / (enemy ? REACH.enemy : REACH.friend) - 0.8) * 4;
+      ctx.globalAlpha = a * edge * (enemy ? 0.95 : 0.7);
+      triangle(ctx, sx, sy, enemy ? 6.5 : 4, COLOR[rel as keyof typeof COLOR] ?? '#c9d1d9');
+    }
+    ctx.globalAlpha = 1;
+    if (this.shown.size > 200) this.shown.clear();
+  }
+
+  private covered(x: number, y: number, z: number): boolean {
+    const { eye } = this.eyes;
+    const d = this.dir;
+    d.x = x - eye.x;
+    d.y = y - eye.y;
+    d.z = z - eye.z;
+    const length = Math.hypot(d.x, d.y, d.z);
+    if (length < BODY * 2) return false;
+    d.x /= length;
+    d.y /= length;
+    d.z /= length;
+    if (this.eyes.groundToward(d, length - BODY) !== null) return true;
+    for (const s of this.walls) {
+      const x0 = s.x / SUBTILES_PER_TILE;
+      const z0 = s.y / SUBTILES_PER_TILE;
+      const y0 = this.eyes.heightAt(x0 + s.tileW / 2, z0 + s.tileH / 2);
+      const t = meetsBox(eye, d, x0 + 0.15, y0 - 0.2, z0 + 0.15, x0 + s.tileW - 0.15, y0 + this.eyes.roofOf(s.typeId) * 0.85, z0 + s.tileH - 0.15);
+      if (t !== null && t < length - BODY) return true;
+    }
+    return false;
+  }
+}
+
+function triangle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string): void {
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x - r, y - r * 1.5);
+  ctx.lineTo(x + r, y - r * 1.5);
+  ctx.closePath();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.fill();
+}

@@ -68,7 +68,7 @@ export function SelectionButtons({ hud, actions: a }: { hud: HudSnapshot; action
       ) : (
         <>
           {hud.tools.repair ? held('Repair', 'cmd_repair', hud.tools.repair) : <HudButton icon="cmd_repair" label="Repair" k="R" on={hud.cursorMode === 'repair'} onClick={() => a.onTool('repair')} title="Click damaged buildings to repair them (R)" />}
-          {hud.tools.sell ? held('Sell', 'cmd_sell', hud.tools.sell) : <HudButton icon="cmd_sell" label="Sell" k="V" on={hud.cursorMode === 'sell'} onClick={() => a.onTool('sell')} title="Click buildings to sell them (V)" />}
+          {hud.tools.sell ? held('Sell', 'cmd_sell', hud.tools.sell) : <HudButton icon="cmd_sell" label="Sell" k="N" on={hud.cursorMode === 'sell'} onClick={() => a.onTool('sell')} title="Click buildings to sell them (N)" />}
         </>
       )}
       {!sel.canDeploy && sel.deployHeldBy && held('Deploy', 'cmd_deploy', sel.deployHeldBy)}

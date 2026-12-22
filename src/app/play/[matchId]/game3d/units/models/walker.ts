@@ -55,7 +55,7 @@ export const raijinWalker: UnitModel = {
   recoil: 0.3,
   kick: 0,
   muzzles: [[3.0, 3.05, 1.42], [3.0, 3.05, -1.42]],
-  eye: [1.05, 3.75, 0],
+  eye: [1.62, 3.62, 0],
   boom: [1.9, 0.8],
   stance: [1, 0.9],
   swayY: 2.4,

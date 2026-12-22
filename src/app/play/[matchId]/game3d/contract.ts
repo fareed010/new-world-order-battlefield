@@ -1,6 +1,7 @@
 /**
  * Shared interfaces of the 3D battlefield (docs/loops/00-contract.md). A render module imports this file,
- * three, and read-only game data (`@/engine`, `@/config`); never another module's directory.
+ * three, the shared helpers beside it (commandCamera.ts), and read-only game data (`@/engine`, `@/config`);
+ * never another module's directory, and from the game's own code only types (__checks__/imports.ts).
  *
  * World space: 1 unit = 1 tile, X = tile x (east), Z = tile y (south), Y = up. Yaw 0 looks east (+X) and
  * grows clockwise seen from above, so a mesh modelled facing +X is turned with `rotation.y = -yaw`.
@@ -213,7 +214,9 @@ export interface UnitAnchors {
   readonly boomLength: number;
   readonly boomHeight: number;
   readonly hasTurret: boolean;
-  /** Turret pivot (muzzles and eye turn with the turret about it when hasTurret). */
+  /** What the eye turns with: the turret, the hull, or the wearer's own head. */
+  readonly eyeOn: 'turret' | 'hull' | 'head';
+  /** Turret pivot (muzzles turn with the turret about it when hasTurret); a head turns and nods about it. */
   readonly turretPivot: Readonly<Vector3>;
 }
 
@@ -256,6 +259,8 @@ export interface Globe extends Module3D {
 export interface CameraRig extends Module3D {
   /** Move to the view's target with no transition (match start, screenshots, reduced motion). */
   snap(): void;
+  /** On the way from one view to another. */
+  readonly flying: boolean;
 }
 
 export interface ModuleTypes {

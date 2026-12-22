@@ -82,6 +82,7 @@ export class UnitRig {
   private gaitTime = 0;
   private fadeFrom = 0;
   private fade = 1;
+  private shouldered = false;
 
   constructor(
     readonly model: UnitModel,
@@ -98,6 +99,8 @@ export class UnitRig {
 
   update(e: Entity, frame: Frame, ctx: ModuleContext): void {
     const { model, pose } = this;
+    // In first person a soldier holds the weapon up, wherever the camera looks.
+    this.shouldered = model.eyeOn === 'head' && frame.view.mode === 'first' && frame.view.followId === e.id;
     const { dt } = frame;
     const driven = frame.drive?.unitId === e.id ? frame.drive : null;
     pose.x = driven ? driven.x : (e.prevX + (e.x - e.prevX) * frame.alpha) / SUBTILES_PER_TILE;
@@ -206,6 +209,10 @@ export class UnitRig {
       pose.turretYaw += frame.drive ? step * k : clamp(step * k, -rate * frame.dt, rate * frame.dt);
       pose.barrelPitch = lerp(pose.barrelPitch, pitch, k);
     }
+    if (this.shouldered) {
+      pose.turretYaw = turnTo(pose.yaw, frame.view.lookYaw);
+      pose.barrelPitch = frame.view.lookPitch;
+    }
     const t = this.sinceFire;
     this.recoil = t < 0.05 ? (t / 0.05) * model.recoil : t < 0.65 ? (1 - (t - 0.05) / 0.6) ** 2 * model.recoil : 0;
   }
@@ -247,6 +254,8 @@ export class UnitRig {
     const [c, s] = [Math.cos(pose.yaw), Math.sin(pose.yaw)];
     if (model.motion === 'foot' || model.motion === 'walker') {
       pose.y = terrain.heightAt(pose.x, pose.z);
+      const stride = this.shouldered && !frame.reducedMotion ? Math.sin(this.walked * TAU * 2) * 0.012 * clamp(Math.abs(this.speed) * 2, 0, 1) : 0;
+      this.heave = this.shouldered ? (model.crouch ?? 0) + stride : 0;
       return;
     }
     const [l, w] = [model.stance[0] * model.scale, model.stance[1] * model.scale];
@@ -326,7 +335,7 @@ export class UnitRig {
     const s = this.model.skeleton!;
     const metres = (dx * Math.cos(this.pose.yaw) + dz * Math.sin(this.pose.yaw)) / this.model.scale;
     const pace = Math.abs(this.speed);
-    const next: Gait = moving || pace > 0.15 ? (pace > 0.72 ? 'run' : 'walk') : this.sinceFire < s.fireSeconds ? 'fire' : aiming ? 'aim' : 'idle';
+    const next: Gait = this.shouldered ? (this.sinceFire < s.fireSeconds ? 'fire' : 'aim') : moving || pace > 0.15 ? (pace > 0.72 ? 'run' : 'walk') : this.sinceFire < s.fireSeconds ? 'fire' : aiming ? 'aim' : 'idle';
     if (next !== this.gait) {
       this.fadeFrom = this.rowMix > 0.5 ? this.rowB : this.rowA;
       // Stepping from walk to run keeps the foot that is down.
@@ -335,6 +344,7 @@ export class UnitRig {
       this.gait = next;
       this.fade = this.fresh ? 1 : 0;
     }
+    if (this.shouldered) this.walked += metres / s.walkStride;
     this.fade = Math.min(1, this.fade + dt / (next === 'fire' ? 0.06 : FADE_S));
     let at: number;
     if (next === 'run' || next === 'walk') {

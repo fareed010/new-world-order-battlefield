@@ -512,6 +512,8 @@ function soldier(o: Outfit, d: Drill, muzzle: P3, eye: P3 = [0.12, 1.68, 0.03]):
     kick: 0,
     muzzles: [muzzle],
     eye,
+    eyeOn: 'head',
+    crouch: d.kneels ? 0.42 : 0.07,
     boom: [0.85, 0.36],
     stance: [0.2, 0.15],
     swayY: 0,

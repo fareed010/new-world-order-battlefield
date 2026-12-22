@@ -2,7 +2,7 @@
 
 import type { Kit, P3 } from '../kit';
 import type { UnitModel } from './model';
-import { beacon } from './parts';
+import { beacon, cockpit } from './parts';
 
 /** Fuselage section: superellipse of half width w around height y, half heights up and down. */
 function section(x: number, y: number, w: number, up: number, down: number, n = 20, square = 2.6): P3[] {
@@ -40,6 +40,7 @@ export const attackHelicopter: UnitModel = {
   kick: 0.5,
   muzzles: [[1.6, 0.92, 2.3], [1.6, 0.92, -2.3]],
   eye: [3.0, 2.05, 0],
+  eyeOn: 'hull',
   boom: [2.0, 0.7],
   stance: [3, 1.4],
   swayY: 1.6,
@@ -66,6 +67,7 @@ export const attackHelicopter: UnitModel = {
     // Mast fairing, gearbox hump.
     k.paint('camo').loft([section(1.2, 2.2, 0.22, 0.16, 0.2, 14), section(0.4, 2.3, 0.4, 0.34, 0.3, 14), section(-0.8, 2.28, 0.36, 0.3, 0.3, 14), section(-2.2, 2.1, 0.16, 0.12, 0.2, 14)], { smooth: true });
     // Stepped canopy: gunner in front, pilot behind and above.
+    k.outside(() => {
     k.paint('glass');
     k.loft([section(4.25, 1.5, 0.2, 0.05, 0.1, 14, 3), section(3.6, 1.55, 0.42, 0.36, 0.2, 14, 3.4), section(2.75, 1.6, 0.46, 0.44, 0.2, 14, 3.4), section(2.6, 1.62, 0.47, 0.46, 0.2, 14, 3.4)]);
     k.loft([section(2.62, 1.8, 0.4, 0.24, 0.2, 14, 3.4), section(2.2, 1.85, 0.48, 0.56, 0.2, 14, 3.4), section(1.3, 1.85, 0.5, 0.62, 0.2, 14, 3.4), section(0.95, 1.9, 0.44, 0.42, 0.2, 14, 3.4)]);
@@ -79,6 +81,8 @@ export const attackHelicopter: UnitModel = {
       hoop(1.3, 1.85, 0.5, 0.62);
       k.both((s) => k.bar([[4.2, 1.55, s * 0.18], [3.6, 1.62, s * 0.42], [2.6, 1.66, s * 0.475], [1.0, 1.95, s * 0.47]], 0.03, 5));
     });
+    });
+    cockpit(k, attackHelicopter.eye, 0.68, false);
     // Nose sensor turret.
     k.mid(() => {
       k.paint('base').cyl(0.2, 0.42, 'z', 16, [5.12, 1.02, 0]);
@@ -160,7 +164,7 @@ export const attackHelicopter: UnitModel = {
     }, 1);
     // Aerials, wire cutters, flare boxes.
     k.fine(() => {
-      k.paint('dark').bar([[3.1, 2.03, 0], [3.35, 2.35, 0]], 0.02);
+      k.outside(() => k.paint('dark').bar([[3.1, 2.03, 0], [3.35, 2.35, 0]], 0.02));
       k.bar([[-3.2, 2.0, 0], [-3.4, 2.35, 0]], 0.015);
       k.box(0.3, 0.05, 0.12, 0.02, [-1.6, 2.32, 0]);
       k.both((s) => k.paint('base').box(0.45, 0.3, 0.1, 0.02, [-4.6, 1.72, s * 0.31]));
@@ -192,6 +196,7 @@ export const talonVtol: UnitModel = {
   kick: 0.3,
   muzzles: [[1.5, 1.28, 2.6], [1.5, 1.28, -2.6]],
   eye: [4.7, 2.42, 0],
+  eyeOn: 'hull',
   boom: [2.2, 0.75],
   stance: [3, 2],
   swayY: 1.6,
@@ -254,9 +259,10 @@ export const talonVtol: UnitModel = {
       k.fine(() => k.paint('dark').bar([[-0.4, 1.06, s * 0.95], [-1.7, 1.08, s * 0.95], [-1.7, 1.2, s * 1.35], [-0.4, 1.18, s * 1.35], [-0.4, 1.06, s * 0.95]], 0.01, 4));
     });
     // Canopy with frame.
-    k.paint('glass').loft([section(6.0, 1.95, 0.08, 0.04, 0.1, 14), section(5.4, 1.98, 0.34, 0.34, 0.2, 14), section(4.5, 2.05, 0.43, 0.55, 0.2, 14), section(3.5, 2.1, 0.42, 0.48, 0.2, 14), section(2.7, 2.15, 0.3, 0.24, 0.2, 14)], { smooth: true });
+    k.outside(() => k.paint('glass').loft([section(6.0, 1.95, 0.08, 0.04, 0.1, 14), section(5.4, 1.98, 0.34, 0.34, 0.2, 14), section(4.5, 2.05, 0.43, 0.55, 0.2, 14), section(3.5, 2.1, 0.42, 0.48, 0.2, 14), section(2.7, 2.15, 0.3, 0.24, 0.2, 14)], { smooth: true }));
+    cockpit(k, talonVtol.eye, 0.68, false);
     k.mid(() => {
-      k.paint('airDark').bar(section(4.7, 2.03, 0.435, 0.54, 0, 24, 2.6).slice(0, 13), 0.025, 5);
+      k.outside(() => k.paint('airDark').bar(section(4.7, 2.03, 0.435, 0.54, 0, 24, 2.6).slice(0, 13), 0.025, 5));
       // Lift-fan door raised behind the cockpit, spine, refuelling panel.
       k.paint('air').at([2.35, 2.42, 0], () => k.box(1.15, 0.05, 1.0, 0.02, [-0.5, 0.0, 0]), 0, 0, -0.75);
       k.paint('dark').cyl(0.5, 0.03, 'y', 20, [1.75, 2.4, 0]);

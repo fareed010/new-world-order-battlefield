@@ -47,7 +47,7 @@ class Range {
       eye: { x: 0, y: 5, z: 0 }, look: { x: 1, y: 0, z: 0 },
       groundAhead: () => this.ground, heightAt: () => 0, unitSize: () => null, roofOf: () => 1, hasTurret: () => true,
     };
-    this.pilot = new Pilot({ sim: this.sim, seatId: 'n-0', nationId: 'n-0', send: (c) => this.send(c), sees: () => true }, eyes, own, 'third', { x: 0, y: 0, z: 0 });
+    this.pilot = new Pilot({ sim: this.sim, seatId: 'n-0', nationId: 'n-0', send: (c) => this.send(c), release: (unitId) => void this.send({ type: 'RELEASE_UNIT', unitId }), sees: () => true }, eyes, own, 'third', { x: 0, y: 0, z: 0 });
   }
 
   send(cmd: LocalCommand): boolean {
@@ -87,7 +87,7 @@ check(steer(eighth, -1, 0)?.throttle === -1 && steer(eighth, -1, 0)?.heading ===
 for (const delay of [1, 4]) {
   const r = new Range(delay);
   r.run(delay + 12);
-  check(r.pilot.driving && r.sim.drivenUnitOf('n-0')?.id === r.unit.id, `delay ${delay}: an idle unit is taken over`);
+  check(!r.pilot.driving && !r.sim.drivenUnitOf('n-0'), `delay ${delay}: a unit nobody steers is taken from its own orders`);
   const quiet = r.sent.length;
   r.run(20);
   check(r.sent.length === quiet, `delay ${delay}: nothing is sent while nothing changes`);
