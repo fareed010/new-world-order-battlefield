@@ -27,6 +27,7 @@ import {
   MAX_COMMAND_IDS_PER_TICK,
   MAX_COMMANDS_PER_TICK,
   commandIdCount,
+  keepLatestHeld,
   STATE_HASH_INTERVAL_TICKS,
   type DistributiveOmit, type GameCommand, type GameCommandInput, type PlayerId, type TickMsg } from '@/shared/types';
 import type { Simulation } from './Simulation';
@@ -105,8 +106,11 @@ export class LockstepLoop {
 
   /** Queue a local command; it is sent with the next submission (executes inputDelayTicks later). */
   issue(cmd: LocalCommand): boolean {
-    if (this.pending.length >= MAX_PENDING_COMMANDS) return false;
-    this.pending.push({ ...cmd, seq: this.seq++ } as GameCommandInput);
+    // Steering and aiming come once per frame: a newer one replaces the one still waiting.
+    const next = keepLatestHeld([...this.pending, { ...cmd, seq: this.seq } as GameCommandInput]);
+    if (next.length > MAX_PENDING_COMMANDS) return false;
+    this.seq++;
+    this.pending = next;
     return true;
   }
 

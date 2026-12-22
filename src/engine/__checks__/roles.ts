@@ -117,6 +117,9 @@ function checkTables(): void {
     ASSIGN_ROLE: PRES,
     CLAIM_VACANT_ROLE: PRES | PREM | MINE | MIL,
     CANCEL_QUEUE_ITEM: PRES | PREM | MINE | MIL,
+    DRIVE: MIL | MINE | PREM,
+    FIRE_AT: MIL | MINE | PREM,
+    RELEASE_UNIT: MIL | MINE | PREM,
     SEAT_LEFT: 0,
   };
   eq('COMMAND_ROLE_MASK', Object.fromEntries(Object.keys(COMMAND_ROLE_MASK).sort().map((k) => [k, COMMAND_ROLE_MASK[k as keyof typeof COMMAND_ROLE_MASK]])), Object.fromEntries(Object.keys(want).sort().map((k) => [k, want[k]])));

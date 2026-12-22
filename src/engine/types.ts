@@ -13,6 +13,7 @@ import type { BlocId, CountryId, DiplomacyMode, EntityId, PartnerId, PlayerId, S
 import type { CountryTechTree } from '@/config/countries';
 import type { TargetLayer, UnitCategory } from '@/config/units';
 import { SUBTILES_PER_TILE } from '@/config/units';
+import type { DriveAim } from './drive';
 
 // ---------------------------------------------------------------------------
 // Terrain
@@ -69,6 +70,19 @@ export type HarvestState =
 /** A queued move leg; attackMove is set (only) when that leg is an attack-move. */
 export interface Waypoint extends TilePos {
   attackMove?: true;
+}
+
+/** A unit under direct control (DRIVE / FIRE_AT). Held state: it lasts until the next command or a release. */
+export interface DriveOrders {
+  /** Index into SimState.seats of the seat at the controls. */
+  seatIndex: number;
+  /** 1 = forward along Entity.heading, -1 = reverse at half speed, 0 = stand. */
+  throttle: -1 | 0 | 1;
+  /** DrivePose.fracX / fracY. */
+  fracX: number;
+  fracY: number;
+  /** Held trigger, or null. */
+  aim: DriveAim | null;
 }
 
 export interface Entity {
@@ -163,8 +177,15 @@ export interface Entity {
   /** Tick of the last shot (-1 = never) and its target, for muzzle flash / tracer rendering. */
   lastFireTick: number;
   lastFireTargetId: EntityId | null;
+  /** Where the last shot went when it was fired at the ground (FIRE_AT; subtiles), else null. Render only. */
+  lastFireAim: { readonly x: number; readonly y: number } | null;
   /** 0..7, 0 = east, increasing clockwise in screen space (y down): 2 = south, 4 = west, 6 = north. */
   facing: number;
+  /**
+   * The direction `facing` rounds, in 256 steps (0 = east, clockwise). For rendering, and the course a
+   * driven unit keeps; hashed only while driven.
+   */
+  heading: number;
 
   // --- harvesters -------------------------------------------------------
   /** Ore units carried. */
@@ -201,6 +222,11 @@ export interface Entity {
    * order. -1 = none.
    */
   guardTile: number;
+  /**
+   * SIM_VERSION 77: a player is at the controls (order stays 'idle'). The unit takes no automatic and no
+   * group orders until it is released. Null = nobody.
+   */
+  drive: DriveOrders | null;
 }
 
 /** A timed area effect left by a power (damage zone or temporary vision). */

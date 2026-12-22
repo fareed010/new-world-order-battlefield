@@ -35,6 +35,9 @@ import type {
   SellCommand,
   UnloadCommand,
   StopCommand,
+  DriveCommand,
+  FireAtCommand,
+  ReleaseUnitCommand,
   UsePowerCommand,
   SetRallyCommand,
   BuildStructureCommand,
@@ -85,6 +88,9 @@ import type { PowerEffect } from '@/config/supportPowers';
 import {
   AUTO_ACQUIRE_INTERVAL_TICKS,
   RETALIATE_GROUP_TILES,
+  AIM_ASSIST,
+  AIM_BODY_RADIUS,
+  AIM_MAX_SUBTILES,
   BASE_ALERT_TILES,
   RETALIATE_TICKS,
   GUARD_LEASH_EXTRA_TILES,
@@ -140,6 +146,7 @@ import { generateMap, loadMapDefinition } from './map';
 import { getMapDefinition, isMapId, RANDOM_MAP_ID } from '@/config/maps';
 import { HASH_SEED, clampInt, finalizeHash, hashInt, hashString, isqrt } from './math';
 import { Pathfinder, computeComponents } from './pathfinding';
+import { AIM_ONE, aimMiss, drivePose, facingOfHeading, headingCos, headingOf, headingSin, stepDrive, TRIG_ONE, type DriveAim } from './drive';
 import { Mulberry32 } from './prng';
 import {
   Terrain,
@@ -176,6 +183,7 @@ const HARVEST_CODES: Record<HarvestState, number> = {
 
 const hasOwn = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
+type Weapon = NonNullable<ResolvedUnit['weapon']>;
 /** Command types a seat may issue (everything except the relay-only ones). Lookup only. */
 const SEAT_COMMAND_TYPES: ReadonlySet<string> = new Set(
   COMMAND_TYPES.filter((t) => !(RELAY_COMMAND_TYPES as readonly string[]).includes(t)),
@@ -1120,15 +1128,17 @@ export class Simulation {
   }
 
   /** LOAD (design (b)): the seat must be allowed to command both the transport and each boarder. */
-  private cmdLoad(player: PlayerState, cmd: LoadCommand, roles: RoleMask): void {
+  private cmdLoad(player: PlayerState, cmd: LoadCommand, roles: RoleMask, seatIndex: number): void {
     if (!isInt(cmd.transportId)) return;
     const tr = this.byId.get(cmd.transportId);
     if (!tr || tr.kind !== 'unit' || tr.ownerId !== player.id || tr.hp <= 0 || tr.transportId !== null) return;
     if (!this.getUnitDef(tr)?.transportCapacity || !this.mayCommandUnit(tr, roles)) return;
-    const boarders = this.ownUnits(player, cmd.unitIds, roles).filter((u) => u.id !== tr.id && this.canBoard(u, this.getUnitDef(u)));
+    // A driver may board the unit it drives by naming it alone; other LOADs leave driven units out.
+    const alone = Array.isArray(cmd.unitIds) && cmd.unitIds.length === 1;
+    const boarders = this.ownUnits(player, cmd.unitIds, roles, (e) => alone && e.drive?.seatIndex === seatIndex).filter((u) => u.id !== tr.id && this.canBoard(u, this.getUnitDef(u)));
     if (!boarders.length) return;
     // An idle transport sails to the water tile closest to the first boarder (the pickup point).
-    if (tr.order === 'idle') {
+    if (tr.order === 'idle' && !this.isDriven(tr)) {
       const W = this.st.width;
       const first = Math.floor(boarders[0].y / S) * W + Math.floor(boarders[0].x / S);
       const pickup = this.pathfinder.nearestPassable(first, this.passableWater, TRANSPORT_PICKUP_SEARCH_TILES);
@@ -1141,6 +1151,7 @@ export class Simulation {
       }
     }
     for (const u of boarders) {
+      u.drive = null;
       u.holdPosition = false;
       u.resumeTargetId = null;
       u.guardTile = -1;
@@ -1235,7 +1246,7 @@ export class Simulation {
 
   /** Drop passengers onto free land tiles near the transport (within TRANSPORT_REACH_TILES). */
   private cmdUnload(player: PlayerState, cmd: UnloadCommand, roles: RoleMask): void {
-    for (const tr of this.ownUnits(player, cmd.transportIds, roles)) {
+    for (const tr of this.ownUnits(player, cmd.transportIds, roles, () => true)) {
       const riders = this.passengersOf(tr.id);
       if (!riders.length) continue;
       const tx = Math.floor(tr.x / S);
@@ -1598,6 +1609,15 @@ export class Simulation {
       if (e.resumeTargetId !== null) h = hashInt(hashInt(h, 0x5254 + 1), e.resumeTargetId);
       // Guard post of an auto-acquired chase (SIM_VERSION 70), mixed in only when set.
       if (e.guardTile !== -1) h = hashInt(hashInt(h, 0x4754), e.guardTile);
+      // Direct control (SIM_VERSION 77), mixed in only while driven.
+      if (e.drive) {
+        const d = e.drive;
+        h = hashInt(hashInt(hashInt(h, 0x4452), d.seatIndex), d.throttle);
+        h = hashInt(hashInt(hashInt(h, e.heading), d.fracX), d.fracY);
+        if (d.aim === null) h = hashInt(h, 0);
+        else if (typeof d.aim === 'number') h = hashInt(hashInt(h, 1), d.aim);
+        else h = hashInt(hashInt(hashInt(h, 2), d.aim.x), d.aim.y);
+      }
       h = hashInt(h, e.cargoCapacity);
       h = hashInt(h, e.facing);
     }
@@ -2018,13 +2038,22 @@ export class Simulation {
         this.cmdSell(player, cmd as SellCommand);
         return;
       case 'LOAD':
-        this.cmdLoad(player, cmd as LoadCommand, roles);
+        this.cmdLoad(player, cmd as LoadCommand, roles, this.seatIndexById.get(pid)!);
         return;
       case 'STOP':
         this.cmdStop(player, cmd as StopCommand, roles);
         return;
       case 'UNLOAD':
         this.cmdUnload(player, cmd as UnloadCommand, roles);
+        return;
+      case 'DRIVE':
+        this.cmdDrive(player, cmd as DriveCommand, roles, this.seatIndexById.get(pid)!);
+        return;
+      case 'FIRE_AT':
+        this.cmdFireAt(player, cmd as FireAtCommand, roles, this.seatIndexById.get(pid)!);
+        return;
+      case 'RELEASE_UNIT':
+        this.cmdReleaseUnit(cmd as ReleaseUnitCommand, this.seatIndexById.get(pid)!);
         return;
       case 'USE_POWER':
         this.cmdUsePower(player, cmd as UsePowerCommand);
@@ -2105,9 +2134,10 @@ export class Simulation {
 
   /**
    * The nation's live, unloaded units among `ids` (deduped, capped, sorted by id) that a seat
-   * holding `roles` may command (unit duty, design (b)).
+   * holding `roles` may command (unit duty, design (b)). A unit somebody drives takes no group orders:
+   * it is left out unless `allowDriven` says otherwise.
    */
-  private ownUnits(player: PlayerState, ids: unknown, roles: RoleMask): Entity[] {
+  private ownUnits(player: PlayerState, ids: unknown, roles: RoleMask, allowDriven?: (e: Entity) => boolean): Entity[] {
     if (!Array.isArray(ids)) return [];
     const uniq: number[] = [];
     const seen = new Set<number>();
@@ -2123,9 +2153,187 @@ export class Simulation {
       const e = this.byId.get(id);
       // A STOP hold ends only where a unit actually gets a new order (cmdMove, cmdAttack, cmdLoad;
       // SIM_VERSION 29): a unit the command skips keeps holding, and its ATTACK-resume target (SIM_VERSION 65).
-      if (e && e.kind === 'unit' && e.ownerId === player.id && e.hp > 0 && e.transportId === null && this.mayCommandUnit(e, roles)) out.push(e);
+      if (e && e.kind === 'unit' && e.ownerId === player.id && e.hp > 0 && e.transportId === null && this.mayCommandUnit(e, roles) && (!this.isDriven(e) || allowDriven?.(e))) out.push(e);
     }
     return out;
+  }
+
+  // -------------------------------------------------------------------------
+  // Direct control (SIM_VERSION 77)
+  // -------------------------------------------------------------------------
+
+  /**
+   * True while a seat is at this unit's controls. The one place that ends control when the driver is
+   * gone or no longer entitled (seat left, role passed on, unit changed hands or boarded): such a unit is
+   * released here, whoever asks first.
+   */
+  private isDriven(e: Entity): boolean {
+    if (!e.drive) return false;
+    const seat = this.st.seats[e.drive.seatIndex];
+    const nation = this.st.players[seat.nationIndex];
+    if (seat.active && nation.id === e.ownerId && !nation.defeated && e.transportId === null && this.mayCommandUnit(e, seat.roles)) return true;
+    this.releaseUnit(e);
+    return false;
+  }
+
+  /** Drops whatever the unit was doing: it stands idle, free to auto-acquire. */
+  private clearOrders(u: Entity): void {
+    u.order = 'idle';
+    u.targetId = null;
+    u.autoTarget = false;
+    u.waypoints = [];
+    u.attackMove = false;
+    u.attackMoveGoal = null;
+    u.resumeHarvest = false;
+    u.holdPosition = false;
+    u.resumeTargetId = null;
+    u.guardTile = -1;
+    u.retaliateUntil = -1;
+    this.clearPath(u);
+  }
+
+  private releaseUnit(e: Entity): void {
+    e.drive = null;
+    this.clearOrders(e);
+    if (this.harvesterTypes.has(e.typeId)) {
+      e.order = 'harvest';
+      e.harvestState = e.cargo >= e.cargoCapacity ? 'return' : 'seek';
+    }
+  }
+
+  /** Puts the seat at the unit's controls (it leaves any other unit). Null when it may not drive it. */
+  private takeControls(player: PlayerState, unitId: unknown, roles: RoleMask, seatIndex: number): NonNullable<Entity['drive']> | null {
+    const e = this.ownUnits(player, [unitId], roles, (u) => u.drive?.seatIndex === seatIndex)[0];
+    if (!e) return null;
+    if (e.drive) return e.drive;
+    for (const o of this.st.entities) if (o.drive?.seatIndex === seatIndex) this.releaseUnit(o);
+    this.clearOrders(e);
+    e.drive = { seatIndex, throttle: 0, fracX: 0, fracY: 0, aim: null };
+    return e.drive;
+  }
+
+  private cmdDrive(player: PlayerState, cmd: DriveCommand, roles: RoleMask, seatIndex: number): void {
+    const { heading, throttle } = cmd;
+    if (heading !== null && !(isInt(heading) && heading >= 0 && heading <= 255)) return;
+    if (throttle !== -1 && throttle !== 0 && throttle !== 1) return;
+    const drive = this.takeControls(player, cmd.unitId, roles, seatIndex);
+    if (!drive) return;
+    drive.throttle = throttle;
+    if (heading === null) return;
+    const e = this.byId.get(cmd.unitId)!;
+    e.heading = heading;
+    e.facing = facingOfHeading(heading);
+  }
+
+  private cmdFireAt(player: PlayerState, cmd: FireAtCommand, roles: RoleMask, seatIndex: number): void {
+    const aim: unknown = cmd.aim;
+    const e = isInt(cmd.unitId) ? this.byId.get(cmd.unitId) : undefined;
+    if (!e) return;
+    if (aim === null) {
+      if (e.drive?.seatIndex === seatIndex) e.drive.aim = null;
+      return;
+    }
+    let to: DriveAim;
+    if (isInt(aim)) to = aim;
+    else {
+      if (!aim || typeof aim !== 'object') return;
+      const { x, y } = aim as { x?: unknown; y?: unknown };
+      if (!isInt(x) || !isInt(y) || Math.abs(x) > AIM_MAX_SUBTILES || Math.abs(y) > AIM_MAX_SUBTILES) return;
+      to = { x, y };
+    }
+    if (!this.getUnitDef(e)?.weapon) return;
+    const drive = this.takeControls(player, e.id, roles, seatIndex);
+    if (drive) drive.aim = to;
+  }
+
+  private cmdReleaseUnit(cmd: ReleaseUnitCommand, seatIndex: number): void {
+    const e = isInt(cmd.unitId) ? this.byId.get(cmd.unitId) : undefined;
+    if (e?.drive?.seatIndex === seatIndex) this.releaseUnit(e);
+  }
+
+  /** The unit this seat is driving, or undefined (also right after the sim released it). */
+  drivenUnitOf(seatId: PlayerId): Entity | undefined {
+    const si = this.seatIndexById.get(seatId);
+    return si === undefined ? undefined : this.st.entities.find((e) => e.drive?.seatIndex === si);
+  }
+
+  private tickDriven(e: Entity, def: ResolvedUnit): void {
+    const drive = e.drive!;
+    const pose = stepDrive(this.st, e, drivePose(e), def.speed, null, drive.throttle);
+    e.x = pose.x;
+    e.y = pose.y;
+    drive.fracX = pose.fracX;
+    drive.fracY = pose.fracY;
+    const w = def.weapon;
+    const aim = drive.aim;
+    if (!w || aim === null || e.cooldown > 0) return;
+    if (typeof aim === 'number') {
+      const t = this.byId.get(aim);
+      if (!t || t.hp <= 0) drive.aim = null;
+      else if (this.canShootNow(e, t, w)) this.fire(e, t, w, true);
+      return;
+    }
+    let dx = aim.x - e.x;
+    let dy = aim.y - e.y;
+    let dist = isqrt(dx * dx + dy * dy);
+    if (dist === 0) {
+      dx = headingCos(e.heading);
+      dy = headingSin(e.heading);
+      dist = TRIG_ONE;
+    }
+    const ux = Math.trunc((dx * AIM_ONE) / dist);
+    const uy = Math.trunc((dy * AIM_ONE) / dist);
+    const t = this.aimedHostile(e, w, ux, uy);
+    if (t) {
+      this.fire(e, t, w, true);
+      return;
+    }
+    const reach = w.rangeTiles * S + HALF;
+    const far = dist > reach;
+    const x = far ? e.x + Math.trunc((ux * reach) / AIM_ONE) : aim.x;
+    const y = far ? e.y + Math.trunc((uy * reach) / AIM_ONE) : aim.y;
+    this.fireAtGround(e, w, clampInt(x, 0, this.st.width * S - 1), clampInt(y, 0, this.st.height * S - 1));
+  }
+
+  /** The nation of `ownerId` sees this entity right now (a structure: any tile of its footprint). */
+  private seenBy(ownerId: PlayerId, t: Entity): boolean {
+    const vis = this.visibility.get(ownerId);
+    if (!vis) return false;
+    const tx = Math.floor(t.x / S);
+    const ty = Math.floor(t.y / S);
+    for (let y = ty; y < ty + t.tileH; y++) for (let x = tx; x < tx + t.tileW; x++) if (vis[y * this.st.width + x] === 2) return true;
+    return false;
+  }
+
+  /** A driven unit may hit t from where it stands: hostile, of a layer its weapon hits, in range and in sight. */
+  private canShootNow(e: Entity, t: Entity, w: Weapon): boolean {
+    if (t.hp <= 0 || t.transportId !== null || !this.isHostile(e.ownerId, t.ownerId) || !w.targets.includes(t.layer) || this.isTechStructure(t)) return false;
+    const r = w.rangeTiles * S + HALF;
+    return this.distSq(e, t) <= r * r && this.seenBy(e.ownerId, t);
+  }
+
+  /** The hostile it may shoot nearest the aim line (within AIM_ASSIST); of those on the line, the closest one. */
+  private aimedHostile(e: Entity, w: Weapon, ux: number, uy: number): Entity | null {
+    let best: Entity | null = null;
+    let bestMiss = 0;
+    let bestD = 0;
+    for (const t of this.st.entities) {
+      if (!this.canShootNow(e, t, w)) continue;
+      const x = t.x - e.x;
+      const y = t.y - e.y;
+      const structure = t.kind === 'structure';
+      const raw = aimMiss(ux, uy, x, y, structure ? x + t.tileW * S : x, structure ? y + t.tileH * S : y);
+      if (raw < 0) continue;
+      const miss = structure ? raw : Math.max(0, raw - AIM_BODY_RADIUS);
+      if (miss > AIM_ASSIST) continue;
+      const d = this.distSq(e, t);
+      if (!best || miss < bestMiss || (miss === bestMiss && d < bestD)) {
+        best = t;
+        bestMiss = miss;
+        bestD = d;
+      }
+    }
+    return best;
   }
 
   private validTile(pos: unknown): pos is TilePos {
@@ -2476,7 +2684,7 @@ export class Simulation {
    * cycle (unloading or waiting). A harvester's order is never 'idle', so it was never repaired.
    */
   private parkedForRepair(e: Entity): boolean {
-    if (e.order === 'idle') return true;
+    if (e.order === 'idle') return !e.drive || e.drive.throttle === 0;
     return this.harvesterTypes.has(e.typeId) && e.order === 'harvest' && (e.harvestState === 'unloading' || e.harvestState === 'waiting');
   }
 
@@ -2989,7 +3197,9 @@ export class Simulation {
       cooldown: 0,
       lastFireTick: -1,
       lastFireTargetId: null,
+      lastFireAim: null,
       facing: 2,
+      heading: 64,
       cargo: 0,
       cargoCapacity: 0,
       harvestState: 'none',
@@ -3001,6 +3211,7 @@ export class Simulation {
       holdPosition: false,
       resumeTargetId: null,
       guardTile: -1,
+      drive: null,
     };
   }
 
@@ -3043,7 +3254,7 @@ export class Simulation {
       const free = (own && this.findFreeTileAround(x, y, e.tileW, e.tileH, domain, 12, reserved, own)) || this.findFreeTileAround(x, y, e.tileW, e.tileH, domain, 12, reserved);
       if (!free) continue;
       reserved.add(free.y * W + free.x);
-      if (u.order === 'attack' || u.order === 'capture' || u.order === 'board') {
+      if (u.order === 'attack' || u.order === 'capture' || u.order === 'board' || this.isDriven(u)) {
         // Keep the order (target, auto-target, attack-move leg): step out onto the free tile and let
         // the order logic re-path from there.
         u.x = u.prevX = free.x * S + HALF;
@@ -3504,8 +3715,15 @@ export class Simulation {
       e.x += Math.trunc((dx * speed) / dist);
       e.y += Math.trunc((dy * speed) / dist);
     }
-    if (dx !== 0 || dy !== 0) e.facing = facingOf(dx, dy);
+    this.face(e, dx, dy);
     return e.pathIndex >= e.path.length;
+  }
+
+  /** Turns e towards (dx, dy); (0, 0) keeps its direction. */
+  private face(e: Entity, dx: number, dy: number): void {
+    if (dx === 0 && dy === 0) return;
+    e.facing = facingOf(dx, dy);
+    e.heading = headingOf(dx, dy);
   }
 
   private updateUnits(): void {
@@ -3529,6 +3747,10 @@ export class Simulation {
       const def = this.getUnitDef(e);
       if (!def) continue;
       if (e.cooldown > 0) e.cooldown--;
+      if (this.isDriven(e)) {
+        this.tickDriven(e, def);
+        continue;
+      }
       switch (e.order) {
         case 'move':
           this.tickMove(e, def);
@@ -3815,7 +4037,7 @@ export class Simulation {
     if (d <= r * r) {
       if (e.path.length) this.clearPath(e);
       const c = this.centerOf(t);
-      if (c.x !== e.x || c.y !== e.y) e.facing = facingOf(c.x - e.x, c.y - e.y);
+      this.face(e, c.x - e.x, c.y - e.y);
       if (e.cooldown === 0) this.fire(e, t, w);
       return;
     }
@@ -3927,30 +4149,56 @@ export class Simulation {
         }
       }
       if (!t) continue;
-      if (t.x !== c.x || t.y !== c.y) e.facing = facingOf(t.x - c.x, t.y - c.y);
+      this.face(e, t.x - c.x, t.y - c.y);
       if (e.cooldown === 0) this.fire(e, t, w);
     }
   }
 
-  private fire(e: Entity, t: Entity, w: NonNullable<ResolvedUnit['weapon']>): void {
+  /** `onlySeen` (a driven unit): the splash too spares what the shooter's nation does not see. */
+  private fire(e: Entity, t: Entity, w: Weapon, onlySeen = false): void {
+    const dmg = this.startShot(e, w, t.id, null);
+    this.revealShooter(e, t);
+    this.damage(t, this.warheadDamage(dmg, w, t), e);
+    if (w.splashTiles <= 0) return;
+    const c = this.centerOf(t);
+    const layer = t.layer;
+    for (const o of this.st.entities) {
+      if (o !== t && this.inSplash(e, o, w, c.x, c.y, layer) && (!onlySeen || this.seenBy(e.ownerId, o))) this.damage(o, this.warheadDamage(dmg, w, o), e);
+    }
+  }
+
+  /**
+   * A driven unit's shot at a ground point: only splash weapons do damage there, to the hostiles its
+   * nation sees. Who is hit from beyond its sight sees the shooter, as with an aimed shot.
+   */
+  private fireAtGround(e: Entity, w: Weapon, x: number, y: number): void {
+    const dmg = this.startShot(e, w, null, { x, y });
+    if (w.splashTiles <= 0 || !w.targets.includes('ground')) return;
+    for (const o of this.st.entities) {
+      if (!this.inSplash(e, o, w, x, y, 'ground') || this.isTechStructure(o) || !this.seenBy(e.ownerId, o)) continue;
+      this.revealShooter(e, o);
+      this.damage(o, this.warheadDamage(dmg, w, o), e);
+    }
+  }
+
+  private inSplash(e: Entity, o: Entity, w: Weapon, x: number, y: number, layer: Entity['layer']): boolean {
+    if (o.hp <= 0 || !this.isHostile(e.ownerId, o.ownerId) || o.layer !== layer || o.transportId !== null) return false;
+    const p = this.closestPoint(o, x, y);
+    const dx = p.x - x;
+    const dy = p.y - y;
+    const r = w.splashTiles * S;
+    return dx * dx + dy * dy <= r * r;
+  }
+
+  /** Starts the cooldown and records the shot; returns its damage at the shooter's rank. */
+  private startShot(e: Entity, w: Weapon, targetId: EntityId | null, aim: Entity['lastFireAim']): number {
     const rank = VETERANCY_RANKS[e.rank] ?? VETERANCY_RANKS[0];
     const dmg = applyPct(w.damage, rank.damagePct);
     e.cooldown = Math.max(1, applyPct(w.cooldownTicks, rank.cooldownPct));
     e.lastFireTick = this.st.tick;
-    e.lastFireTargetId = t.id;
-    this.revealShooter(e, t);
-    this.damage(t, this.warheadDamage(dmg, w, t), e);
-    if (w.splashTiles > 0) {
-      const c = this.centerOf(t);
-      const rr = w.splashTiles * S;
-      for (const o of this.st.entities) {
-        if (o === t || o.hp <= 0 || !this.isHostile(e.ownerId, o.ownerId) || o.layer !== t.layer || o.transportId !== null) continue;
-        const oc = this.closestPoint(o, c.x, c.y);
-        const dx = oc.x - c.x;
-        const dy = oc.y - c.y;
-        if (dx * dx + dy * dy <= rr * rr) this.damage(o, this.warheadDamage(dmg, w, o), e);
-      }
-    }
+    e.lastFireTargetId = targetId;
+    e.lastFireAim = aim;
+    return dmg;
   }
 
   /**
@@ -3997,7 +4245,8 @@ export class Simulation {
       // Neighbours also answer when t cannot shoot back itself (a shelled harvester, MCV, engineer, or
       // an armed unit whose weapon cannot hit the attacker: a tank under a helicopter; SIM_VERSION 23).
       const answered = !!source && t.kind === 'unit' && this.retaliate(t, source);
-      if (source && t.kind === 'unit' && (answered || !this.canEngage(t, source))) {
+      // A driven unit answers only when its driver does, so its neighbours do it.
+      if (source && t.kind === 'unit' && (answered || t.drive || !this.canEngage(t, source))) {
         const rr = RETALIATE_GROUP_TILES * S;
         for (const o of this.st.entities) {
           if (o === t || o.kind !== 'unit' || o.ownerId !== t.ownerId || o.hp <= 0) continue;
@@ -4053,7 +4302,7 @@ export class Simulation {
    */
   private retaliate(u: Entity, src: Entity): boolean {
     // Sources: hostile units, and armed defences (backlog F1; structures never fired before F1).
-    if (u.hp <= 0 || u.transportId !== null || src.hp <= 0 || src.transportId !== null) return false;
+    if (u.hp <= 0 || u.transportId !== null || src.hp <= 0 || src.transportId !== null || u.drive) return false;
     if (src.kind !== 'unit' && !this.getStructureDef(src)?.weapon) return false;
     if (!this.isHostile(u.ownerId, src.ownerId)) return false;
     const def = this.getUnitDef(u);

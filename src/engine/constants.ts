@@ -70,6 +70,16 @@ export const MUZZLE_REVEAL_TICKS = 60;
 /** PowerZone.powerId of a muzzle-flash reveal (render: not a recon circle). */
 export const MUZZLE_REVEAL_ID = 'muzzle_flash';
 export const RETALIATE_GROUP_TILES = 3;
+
+// --- Direct control (SIM_VERSION 77) ---
+/** Half width (subtiles) a driven unit keeps clear of walls and shores; two of them fit a one-tile gap. */
+export const DRIVE_BODY_RADIUS = 80;
+/** An aim line this close (subtiles) to a unit's centre goes through the unit. */
+export const AIM_BODY_RADIUS = 80;
+/** Aim assist: a hostile the aim line misses by at most this many subtiles is still hit. */
+export const AIM_ASSIST = 96;
+/** FIRE_AT points may lie outside the map (the horizon), at most this many subtiles from its origin. */
+export const AIM_MAX_SUBTILES = 1 << 20;
 /**
  * A shelled structure alerts its owner's idle units this far from its footprint (SIM_VERSION 50).
  * Playtest 8: a lone probe destroyed a Radar Dome a few tiles from ten idle tanks parked by the War

@@ -26,8 +26,9 @@
  * 29 (polish loop 46): ERROR carries `re` (the refused request) for REGROUP; regroup() relies on it.
  * 30 (polish loop 49): every refusal of a room move (ROOM_MOVE_TYPES) carries `re`; the client resumes
  * lockstep traffic it held during the move only on such an answer.
+ * 31 (globe loop 7): the commands DRIVE, FIRE_AT and RELEASE_UNIT.
  */
-export const PROTOCOL_VERSION = 30;
+export const PROTOCOL_VERSION = 31;
 
 /** Default disconnect grace: a dropped seat is held this long for REJOIN before SEAT_LEFT (server/relay.ts). */
 export const DISCONNECT_GRACE_MS = 15_000;
@@ -276,8 +277,10 @@ export const PARKED_HOLD_MS = 45_000;
  *     four-spawn country maps (aus, bra, deu, gbr, jpn, usa) scale each base field's amountPerTile
  *     as --balanced-ore does, so every spawn's home ore matches within 1% (Brazil's slot 0, the
  *     skirmish human, had 900 against 1150).
+ * 77: (globe loop 7) direct control: DRIVE steers one own unit per seat along an integer heading, FIRE_AT
+ *     holds its trigger, RELEASE_UNIT gives it back. Matches without these commands play as before.
  */
-export const SIM_VERSION = 76;
+export const SIM_VERSION = 77;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -420,6 +423,9 @@ export const COMMAND_TYPES = [
   'CLAIM_VACANT_ROLE',
   'CANCEL_QUEUE_ITEM',
   'STOP',
+  'DRIVE',
+  'FIRE_AT',
+  'RELEASE_UNIT',
   'SEAT_LEFT',
 ] as const;
 export type CommandType = (typeof COMMAND_TYPES)[number];
@@ -533,6 +539,38 @@ export interface StopCommand extends CommandBase<'STOP'> {
   unitIds: EntityId[];
 }
 
+// --- Direct control (SIM_VERSION 77). One unit per seat; the seat needs the unit's duty, as for MOVE. ---
+
+/**
+ * Take the controls of own unit `unitId` (releasing the unit the seat drove before) and hold this input
+ * until the next DRIVE or a release. A unit another seat drives is refused. Driven units ignore every
+ * group order, except a LOAD by their driver that names only them (they board and are released).
+ */
+export interface DriveCommand extends CommandBase<'DRIVE'> {
+  unitId: EntityId;
+  /** 0..255 clockwise from east (64 = south); null = keep the current heading. */
+  heading: number | null;
+  /** 1 = forward, -1 = reverse at half speed, 0 = stand. */
+  throttle: -1 | 0 | 1;
+}
+
+/**
+ * Hold (or with aim null let go) the trigger of `unitId`; an aim takes the controls like DRIVE. The unit
+ * fires whenever its weapon is ready:
+ * - at an entity id: that hostile, while it is in range and visible (the unit never walks to it);
+ * - at a point { x, y } in SUBTILES: the visible hostile in range nearest the line from the unit towards
+ *   it, else the point itself (at most the weapon's range away; splash weapons do their splash there).
+ */
+export interface FireAtCommand extends CommandBase<'FIRE_AT'> {
+  unitId: EntityId;
+  aim: { x: number; y: number } | EntityId | null;
+}
+
+/** Leave the controls: the unit guards where it stands (a harvester goes back to harvesting). */
+export interface ReleaseUnitCommand extends CommandBase<'RELEASE_UNIT'> {
+  unitId: EntityId;
+}
+
 /** Transports drop all passengers onto land next to them (only when touching the shore). */
 export interface UnloadCommand extends CommandBase<'UNLOAD'> {
   transportIds: EntityId[];
@@ -624,6 +662,9 @@ export type GameCommand =
   | ClaimVacantRoleCommand
   | CancelQueueItemCommand
   | StopCommand
+  | DriveCommand
+  | FireAtCommand
+  | ReleaseUnitCommand
   | SeatLeftCommand;
 
 /** What a client submits: server fills in playerId and tick. */
@@ -1640,6 +1681,17 @@ export type ServerMessage =
 
 /** Omit that distributes over unions, keeping each command variant intact. */
 export type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
+/** Commands that set a held state, so of several in one tick only the last matters. */
+export const HELD_COMMAND_TYPES = ['DRIVE', 'FIRE_AT'] as const satisfies readonly CommandType[];
+
+/** `commands` of one seat without the DRIVE and FIRE_AT commands a later one (by seq) replaces. */
+export function keepLatestHeld<T extends { type: CommandType; seq: number }>(commands: T[]): T[] {
+  const held = commands.filter((c) => (HELD_COMMAND_TYPES as readonly CommandType[]).includes(c.type));
+  if (held.length < 2) return commands;
+  const last = HELD_COMMAND_TYPES.map((type) => held.filter((c) => c.type === type).reduce<T | null>((a, c) => (a && a.seq > c.seq ? a : c), null));
+  return commands.filter((c) => !held.includes(c) || last.includes(c));
+}
 
 /** Canonical command order within a tick. Must be identical on every peer. */
 export function compareCommands(a: GameCommand, b: GameCommand): number {

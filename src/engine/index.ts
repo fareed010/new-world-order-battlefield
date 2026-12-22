@@ -12,6 +12,7 @@ export * from './types';
 export * from './constants';
 export { Mulberry32 } from './prng';
 export { isqrt } from './math';
+export { drivePose, facingOfHeading, headingCos, headingOf, headingSin, predictDrive, TRIG_ONE, type DriveAim, type DrivePose } from './drive';
 export { Pathfinder } from './pathfinding';
 export { generateMap, spawnPoints, type GeneratedMap } from './map';
 export { AIController, AI_DIFFICULTIES, aiDiplomacyStance, type AIDifficulty, type AIDiplomacyStance } from './ai/AIController';

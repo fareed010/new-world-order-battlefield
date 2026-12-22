@@ -1722,6 +1722,44 @@ const logLines: string[] = [];
 const collectLog = { log: (line: string) => void logLines.push(line) };
 const quiet = { log: () => undefined };
 
+test('globe loop 7: direct control: checked shapes, one DRIVE and one FIRE_AT per seat and tick, role gate', 2, (relay) => {
+  const { a, b, c, d, t } = rolesMatch(relay);
+  const drive = (seq: number, more: object = {}) => ({ type: 'DRIVE', seq, unitId: 7, heading: 64, throttle: 1, ...more });
+  const fire = (seq: number, aim: unknown) => ({ type: 'FIRE_AT', seq, unitId: 7, aim });
+  submitAll([a, b, c, d], t, [
+    [],
+    [drive(1), fire(2, 9), drive(3, { heading: null, throttle: -1, junk: 1 }), fire(4, { x: -5, y: 900, z: 1 }), move(5), { type: 'RELEASE_UNIT', seq: 6, unitId: 7, junk: 1 }],
+    [drive(1), fire(2, null)],
+    [drive(9), drive(8, { heading: 0 }), fire(10, null)],
+  ]);
+  const got = (id: string) => a.ticks().at(-1)!.commands.filter((x) => x.playerId === id).map(({ playerId, tick, ...rest }) => (void playerId, void tick, rest));
+  eq(
+    got(b.id).filter((x) => x.type !== 'MOVE') as object[],
+    [
+      { type: 'DRIVE', seq: 3, unitId: 7, heading: null, throttle: -1 },
+      { type: 'FIRE_AT', seq: 4, unitId: 7, aim: { x: -5, y: 900 } },
+      { type: 'RELEASE_UNIT', seq: 6, unitId: 7 },
+    ] as object[],
+    'the last of each goes on, without unknown fields',
+  );
+  eq(got(b.id).length, 4, 'other commands are untouched');
+  eq(got(c.id), [], 'the President (no unit duty) may not drive');
+  eq(got(d.id) as object[], [drive(9), fire(10, null)] as object[], 'the highest seq wins, not the last in the list');
+  for (const x of [a, b, c, d]) x.drain();
+  const junk: object[] = [
+    drive(20, { heading: 256 }), drive(20, { heading: -1 }), drive(20, { heading: 1.5 }), drive(20, { heading: undefined }), drive(20, { heading: '0' }),
+    drive(20, { throttle: 2 }), drive(20, { throttle: 0.5 }), drive(20, { throttle: null }), drive(20, { unitId: 1.5 }), drive(20, { unitId: [7] }),
+    fire(20, undefined), fire(20, 'x'), fire(20, 1.5), fire(20, { x: 1 }), fire(20, { x: 0.5, y: 1 }), fire(20, { x: 1e300, y: 1 }), fire(20, [1, 2]),
+    { type: 'RELEASE_UNIT', seq: 20 },
+  ];
+  junk.forEach((j, i) => {
+    submitAll([a, b, c, d], t + 1 + i, [[], [j, move(21)], [], []]);
+    eq(b.errors(), ['BAD_MESSAGE'], `junk ${JSON.stringify(j)} is refused`);
+    eq(lastTickCmds(a), [], `junk ${JSON.stringify(j)}: the tick goes out empty`);
+    for (const x of [a, b, c, d]) x.drain();
+  });
+});
+
 test(
   'M2.7: role-forbidden commands are dropped; FORBIDDEN_ROLE rate-limited per seat and logged with the type',
   2,

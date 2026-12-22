@@ -111,6 +111,7 @@ import {
   MAX_COMMAND_BYTES_PER_TICK,
   MAX_COMMAND_IDS_PER_TICK,
   commandIdCount,
+  keepLatestHeld,
   PROTOCOL_VERSION,
   ROOM_MOVE_TYPES,
   RELAY_SEAT_ID,
@@ -512,7 +513,7 @@ const STRING_FIELDS: Readonly<Partial<Record<string, readonly string[]>>> = {
 };
 
 /** How the relay rebuilds one payload field of a client command (anything else is dropped). */
-type FieldKind = 'ids' | 'num' | 'str' | 'bool' | 'pos' | 'posOrNull' | 'role';
+type FieldKind = 'ids' | 'num' | 'str' | 'bool' | 'pos' | 'posOrNull' | 'role' | 'heading' | 'throttle' | 'aim';
 /**
  * Per command type: the payload fields the sim reads (besides type / seq). SUBMIT_COMMANDS rebuilds
  * every command from this list, so unknown fields never reach the other seats, id lists are bounded
@@ -538,6 +539,9 @@ const COMMAND_FIELDS: Readonly<Record<Exclude<GameCommand['type'], 'SEAT_LEFT'>,
   CLAIM_VACANT_ROLE: { role: 'role' },
   CANCEL_QUEUE_ITEM: { producerId: 'num', index: 'num', unitTypeId: 'str' },
   STOP: { unitIds: 'ids' },
+  DRIVE: { unitId: 'num', heading: 'heading', throttle: 'throttle' },
+  FIRE_AT: { unitId: 'num', aim: 'aim' },
+  RELEASE_UNIT: { unitId: 'num' },
 };
 
 /** One field rebuilt per its kind, or undefined (the field is left out). */
@@ -563,6 +567,15 @@ function cleanField(kind: FieldKind, v: unknown): unknown {
       return typeof v === 'string' && v.length <= MAX_PAYLOAD_STRING ? v : undefined;
     case 'bool':
       return typeof v === 'boolean' ? v : undefined;
+    case 'heading':
+      return v === null || (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 255) ? v : undefined;
+    case 'throttle':
+      return v === -1 || v === 0 || v === 1 ? v : undefined;
+    case 'aim': {
+      if (v === null || Number.isSafeInteger(v)) return v;
+      const p = cleanField('pos', v) as { x: number; y: number } | undefined;
+      return p && Number.isSafeInteger(p.x) && Number.isSafeInteger(p.y) ? p : undefined;
+    }
     case 'posOrNull':
       if (v === null) return null;
     // falls through
@@ -2510,6 +2523,11 @@ export function createRelay(options: RelayOptions): Relay {
       const v = o[f];
       if (typeof v !== 'string' || v.length > MAX_PAYLOAD_STRING) return false;
     }
+    // Direct control: every field present and well formed (they are sent at up to 20 Hz per seat).
+    if (o.type === 'DRIVE' || o.type === 'FIRE_AT' || o.type === 'RELEASE_UNIT') {
+      if (!Number.isSafeInteger(o.unitId)) return false;
+      for (const [field, kind] of Object.entries(COMMAND_FIELDS[o.type])) if (cleanField(kind, o[field]) === undefined) return false;
+    }
     if (o.type === 'RESPOND_ALLIANCE' && typeof o.accept !== 'boolean') return false;
     if ((o.type === 'ASSIGN_ROLE' || o.type === 'CLAIM_VACANT_ROLE') && !isSingleRole(o.role)) return false;
     return true;
@@ -3353,7 +3371,8 @@ export function createRelay(options: RelayOptions): Relay {
           if (kept.length !== commands.length) fail(ws, 'BAD_MESSAGE', 'Diplomacy is off in this room; diplomacy commands dropped');
           commands = kept;
         }
-        const cleaned = commands.map(cleanCommand);
+        // At most one DRIVE and one FIRE_AT per seat and tick go on: the last ones.
+        const cleaned = keepLatestHeld(commands.map(cleanCommand));
         // Per-seat budget (polish loop 31): every peer receives these bytes at 20 Hz, so the ids
         // and serialized size of one seat's tick are bounded, not only the command count.
         if (cleaned.reduce((n, c) => n + commandIdCount(c), 0) > submitBudget.ids) return submitEmpty('Too many unit ids');
