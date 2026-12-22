@@ -36,7 +36,7 @@ const relayFiles = scripts['test:relay'].split('&&').map((s) => s.trim().replace
 const detParts = execFileSync(path.join(BIN, 'tsx'), [DET, '--parts'], { cwd: ROOT, encoding: 'utf8' }).trim().split('\n');
 
 // Longest first, so a slow part never starts last.
-const SLOW = ['det:aIRules', 'relay:server/__checks__/relay.ts', 'det:aIAlliance', 'lint', 'det:golden', 'relay:src/lib/__checks__/relayClient.ts', 'det:maps', 'det:iran', 'det:skirmishModes'];
+const SLOW = ['det:aIRules', 'det:aILadderRegular', 'det:aILadderRuthless', 'relay:server/__checks__/relay.ts', 'det:aIAlliance', 'lint', 'det:golden', 'relay:src/lib/__checks__/relayClient.ts', 'det:maps', 'det:iran', 'det:skirmishModes'];
 const rank = (p: Part) => (SLOW.includes(p.name) ? SLOW.indexOf(p.name) : SLOW.length);
 const parts: Part[] = [
   ...detParts.map((p) => ({ name: `det:${p}`, bin: 'tsx', args: [DET, `--part=${p}`] })),

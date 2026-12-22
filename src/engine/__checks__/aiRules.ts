@@ -1684,6 +1684,15 @@ function checkRepairPowerCoversMost(): string {
   return 'Emergency Repair covers the hurt squad, not a lone yard';
 }
 
+/** The difficulty ladder as its own parts: each plays whole matches, so they run in parallel in check:all. */
+export function checkAILadderRegular(): void {
+  console.log(`aiLadderRegular: ${checkMediumBelowNormal()}`);
+}
+
+export function checkAILadderRuthless(): void {
+  console.log(`aiLadderRuthless: ${checkNormalBelowHard()}`);
+}
+
 export function checkAIRules(): void {
   const t = Date.now();
   checkUnengageableIntruder();
@@ -1706,10 +1715,8 @@ export function checkAIRules(): void {
   checkRallyFollowsStaging();
   checkVitalRepairBelowReserve();
   const medium = checkMediumSpendsBank();
-  const ladder = checkMediumBelowNormal();
   checkDifficultyHintsMatchProfiles();
   checkSeasonedHoldsSuperweapon();
-  const ladderHard = checkNormalBelowHard();
   const unpaid = checkCollapsedCancelsUnpaid();
   checkUnarmedAlertsGuards();
   checkStop();
@@ -1729,5 +1736,5 @@ export function checkAIRules(): void {
   const hysteresis = checkVitalRepairHysteresis();
   const noYardDefends = checkNoYardDefends();
   const repairPower = checkRepairPowerCoversMost();
-  console.log(`aiRules: ${noYardDefends}, ${repairPower}, ${harvesterFirst}, ${outhealed}, ${hysteresis}, ${easy}, ${easyRange}, ${easyLight}, collapsed AI sells its superweapon site / a spare refinery for a harvester, yardless AI sells for an MCV, ${medium}, ${ladder}, ${ladderHard}, ${unpaid}, idle units drop a target whose nation surrendered, rally follows the staging point, yard repaired below the reserve, ${waveFight}, ${spread}, shelled AI calls off repairs below the reserve and builds an army, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits; rebuilds a lost war factory or refinery), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site (also across several factories; no REPAIR below the reserve, half released after 2 min), answers shelling from beyond the base radius, a wiped wave shrinks the next, ${scaling}, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
+  console.log(`aiRules: ${noYardDefends}, ${repairPower}, ${harvesterFirst}, ${outhealed}, ${hysteresis}, ${easy}, ${easyRange}, ${easyLight}, collapsed AI sells its superweapon site / a spare refinery for a harvester, yardless AI sells for an MCV, ${medium}, ${unpaid}, idle units drop a target whose nation surrendered, rally follows the staging point, yard repaired below the reserve, ${waveFight}, ${spread}, shelled AI calls off repairs below the reserve and builds an army, Normal first wave ${waves} units, idle units skip husks, unarmed victim alerts guards, STOP holds (no chase until the next order), no fire into fog (a shot from the fog reveals the shooter), armed victim alerts AA, collapsed AI sells for a harvester (even with an unpaid one queued; one harvester per credits; rebuilds a lost war factory or refinery), unengageable intruder does not freeze waves, no-yard AI produces + rebuilds an MCV, no self-strike, spawn power off rock, saves for the superweapon site (also across several factories; no REPAIR below the reserve, half released after 2 min), answers shelling from beyond the base radius, a wiped wave shrinks the next, ${scaling}, ignores a surrendered nation's structures (${Date.now() - t} ms)`);
 }

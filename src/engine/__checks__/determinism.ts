@@ -80,7 +80,7 @@ import { checkIran } from './iran';
 import { checkTechRules } from './techRules';
 import { checkIdentity } from './identity';
 import { checkMovement } from './movement';
-import { checkAIRules } from './aiRules';
+import { checkAILadderRegular, checkAILadderRuthless, checkAIRules } from './aiRules';
 import { checkAIAlliance } from './aiAlliance';
 import { checkTone } from './tone';
 import { checkDefences } from './defences';
@@ -377,6 +377,8 @@ const PARTS: readonly (readonly [string, () => void])[] = [
   ['identity', checkIdentity],
   ['movement', checkMovement],
   ['aIRules', checkAIRules],
+  ['aILadderRegular', checkAILadderRegular],
+  ['aILadderRuthless', checkAILadderRuthless],
   ['aIAlliance', checkAIAlliance],
   ['tone', checkTone],
   ['defences', checkDefences],
