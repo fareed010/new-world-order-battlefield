@@ -324,7 +324,7 @@ function cragMaterial(field: Heightfield, climate: Climate, shared: SharedUnifor
         normal_fragment_maps: '',
         lights_physical_fragment: '@\nmaterial.specularF90 = 0.22;',
         aomap_fragment: 'reflectedLight.indirectDiffuse *= mix(0.5, 1.0, corner);\nreflectedLight.indirectSpecular *= mix(0.3, 1.0, corner);',
-        opaque_fragment: 'outgoingLight = fogOfWar(foreign(outgoingLight, vAt.xz), tileData(vAt.xz).r, vAt.xz);\n@',
+        opaque_fragment: 'outgoingLight = fogOfWar(foreign(outgoingLight, vAt.xz), tileData(vAt.xz).r, vAt.xz, formOf(face, dot(stoneColor, vec3(0.2126, 0.7152, 0.0722)) / dot(uRock, vec3(0.2126, 0.7152, 0.0722))));\n@',
       },
     }),
   );

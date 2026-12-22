@@ -162,10 +162,14 @@ vec3 foreign(vec3 color, vec2 p) {
   float k = texture2D(uAbroad, p / uSize).r * (1.0 - uAtEyeLevel);
   return mix(color, mix(vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), color, 0.55) * 0.6, k);
 }
-vec3 fogOfWar(vec3 color, float seen, vec2 p) {
+// Light and dark of a thing that stands up from the picture, which only knows the ground from above: normal in the world, tone its own brightness against its usual one.
+float formOf(vec3 normal, float tone) {
+  return clamp(tone, 0.45, 1.4) * (0.68 + 0.34 * normal.y - 0.22 * (normal.x + normal.z));
+}
+vec3 fogOfWar(vec3 color, float seen, vec2 p, float form) {
   // Off the map there is nothing to discover: the picture from above, the country itself from eye level.
   float beyond = smoothstep(0.0, ${PAD.toFixed(1)}, offMap(p));
-  vec3 unknown = chart(p);
+  vec3 unknown = chart(p) * form;
   vec3 far = mix(unknown, color, uAtEyeLevel);
   float grey = dot(color, vec3(0.2126, 0.7152, 0.0722));
   vec3 explored = mix(vec3(grey), color, 0.3) * mix(vec3(0.42, 0.45, 0.5), vec3(0.72, 0.76, 0.82), uAtEyeLevel);
@@ -174,6 +178,7 @@ vec3 fogOfWar(vec3 color, float seen, vec2 p) {
   color = mix(explored, color, smoothstep(0.55, 0.95, seen));
   return mix(mix(mix(unknown, uMist, uAtEyeLevel), color, smoothstep(0.08, 0.46, seen)), far, beyond);
 }
+vec3 fogOfWar(vec3 color, float seen, vec2 p) { return fogOfWar(color, seen, p, 1.0); }
 // Wood goes or stays by the whole tree: one whose trunk, at foot, stands between the eye and the unit it rides with is gone.
 float standing(vec2 foot) {
   if (uRider.w < 0.5) return 1.0;

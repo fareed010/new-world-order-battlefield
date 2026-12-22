@@ -473,7 +473,7 @@ function homeMaterial(uniforms: SharedUniforms): MeshStandardMaterial {
         metalnessmap_fragment: 'float metalnessFactor = metal2;',
         emissivemap_fragment: 'totalEmissiveRadiance += vec3(1.0, 0.56, 0.2) * lit * 1.6 * smoothstep(0.45, 0.1, uDaylight);',
         lights_physical_fragment: `@\nif (roughnessFactor > 0.7) {\n${MATT_GLSL.replace('@', '')}\n}`,
-        opaque_fragment: 'outgoingLight = fogOfWar(foreign(outgoingLight, vAt), vLook.z, vAt);\n@',
+        opaque_fragment: 'outgoingLight = fogOfWar(foreign(outgoingLight, vAt), vLook.z, vAt, formOf((vec4(normal, 0.0) * viewMatrix).xyz, 0.5 + 1.6 * dot(hue, vec3(0.2126, 0.7152, 0.0722))));\n@',
       },
     }),
   );
