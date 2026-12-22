@@ -626,11 +626,13 @@ function checkCollapsedCancelsUnpaid(): string {
 /**
  * Polish loop 56 (SIM_VERSION 64): Regular (medium) sits below Seasoned (normal). AI-vs-AI, sides
  * swapped: with surplus-buys-best Regular won half its matches against Seasoned.
+ * Globe loop 61: every nation against itself (10 games), not two pairs of different nations (4 games): the
+ * stronger nation of a pair won from both seats, whichever level played it, and the count said 2 of 4.
  */
 function checkMediumBelowNormal(): string {
   let mediumWins = 0;
   let games = 0;
-  for (const seed of [1, 2]) {
+  for (const seed of [1, 2, 3, 4, 5]) {
     for (const flip of [false, true]) {
       const diffs = flip ? (['normal', 'medium'] as const) : (['medium', 'normal'] as const);
       const cs = ['usa', 'russia', 'china', 'iran', 'united_kingdom'];
@@ -640,7 +642,7 @@ function checkMediumBelowNormal(): string {
         tickRateHz: 20,
         inputDelayTicks: 1,
         mapId: 'random',
-        players: [0, 1].map((i) => ({ id: `p${i}`, name: `P${i}`, slot: i, countryId: cs[(seed + i) % 5] })),
+        players: [0, 1].map((i) => ({ id: `p${i}`, name: `P${i}`, slot: i, countryId: cs[seed % 5] })),
       });
       const bots = [new AIController(sim, 'p0', diffs[0]), new AIController(sim, 'p1', diffs[1])];
       const seqs = [0, 0];

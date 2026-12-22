@@ -397,12 +397,12 @@ export const GOLDEN_STEP = 100;
 export const GOLDEN_SEEDS = [123456789, 987654321, 20261214] as const;
 /** Parts recorded by M1.0 (the first five of STATE_HASH_PARTS); M1.3 only appended 'diplomacy'. */
 const GOLDEN_V1_PARTS = 5;
-/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28, playtest 6, polish loops 30, 32, 34 and 36, playtest 8, polish loops 41, 42, 43 and 44, playtest 9 and polish loops 46, 48, 49, 52, 53, 56, 57, 59, 61, 62, 63, 66, 67, 68 and 69, and globe loop 35. */
-const GOLDEN_V1_FINGERPRINT = '9c2d5bed';
+/** fnv1a32 of the first five parts (see partsFingerprint); M1.0 value 6e1a4daf, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28, playtest 6, polish loops 30, 32, 34 and 36, playtest 8, polish loops 41, 42, 43 and 44, playtest 9 and polish loops 46, 48, 49, 52, 53, 56, 57, 59, 61, 62, 63, 66, 67, 68 and 69, and globe loops 35 and 61. */
+const GOLDEN_V1_FINGERPRINT = '89cfedc8';
 /** Parts recorded by M1.3 (the first six); M1.5 only appended 'derived'. */
 const GOLDEN_V2_PARTS = 6;
-/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28, playtest 6, polish loops 30, 32, 34 and 36, playtest 8, polish loops 41, 42, 43 and 44, playtest 9 and polish loops 46, 48, 49, 52, 53, 56, 57, 59, 61, 62, 63, 66, 67, 68 and 69, and globe loop 35. */
-const GOLDEN_V2_FINGERPRINT = 'fa62c4c2';
+/** fnv1a32 of the first six parts; M1.3 value eb8b9392, re-pinned in polish loops 5, 7, 10, 13, 15, 16, backlog F1, polish loops 17 and 18, playtest 4, polish loops 20, 21, 23, 25, 27 and 28, playtest 6, polish loops 30, 32, 34 and 36, playtest 8, polish loops 41, 42, 43 and 44, playtest 9 and polish loops 46, 48, 49, 52, 53, 56, 57, 59, 61, 62, 63, 66, 67, 68 and 69, and globe loops 35 and 61. */
+const GOLDEN_V2_FINGERPRINT = '6f26aa31';
 
 /** Digest of the first `parts` parts of every sample, runs in sorted key order. */
 function partsFingerprint(data: GoldenData, parts: number): string {

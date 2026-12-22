@@ -224,8 +224,8 @@ export const COUNTRIES = {
       },
       {
         name: 'Rapid Construction',
-        description: 'Prefab bases go up fast.',
-        economy: { structureBuildTimePct: 90 },
+        description: 'Prefab bases go up fast and for less.',
+        economy: { structureBuildTimePct: 85, structureCostPct: 92 },
       },
     ],
     exclusiveUnits: [
@@ -347,7 +347,7 @@ export const COUNTRIES = {
       {
         name: 'Standardised Kit',
         description: 'Standard-issue protective gear toughens riflemen; standard parts trim building costs.',
-        economy: { structureCostPct: 95 },
+        economy: { structureCostPct: 96 },
         unitOverrides: {
           rifleman: { hp: 140 },
         },
@@ -469,26 +469,29 @@ export const COUNTRIES = {
       },
       {
         name: 'Intelligence Network',
-        description: 'Every unit spots a little further.',
-        unitModifiers: [{ label: 'All units sight +1', scope: {}, stat: 'sightTiles', flat: 1 }],
+        description: 'Every unit spots a little further and aims at the weak points.',
+        unitModifiers: [
+          { label: 'All units sight +1', scope: {}, stat: 'sightTiles', flat: 1 },
+          { label: 'All units damage +15%', scope: {}, stat: 'weapon.damage', pct: 115 },
+        ],
       },
     ],
     exclusiveUnits: [
       {
         id: 'highland_ranger',
         name: 'Highland Ranger',
-        description: 'Long-range marksman infantry. Picks off targets from beyond their sight.',
+        description: 'Long-range marksman with an anti-materiel rifle. Hits soldiers and vehicles from beyond their sight.',
         category: 'infantry',
         producedBy: 'barracks',
         prerequisites: ['barracks', 'radar'],
-        cost: 800,
-        buildTimeTicks: 240,
+        cost: 600,
+        buildTimeTicks: 200,
         hp: 150,
         armor: 5,
         armorClass: 'none',
         speed: 14,
         sightTiles: 9,
-        weapon: { warhead: 'small_arms', damage: 70, rangeTiles: 8, cooldownTicks: 45, targets: ['ground'], splashTiles: 0 },
+        weapon: { warhead: 'cannon', damage: 38, rangeTiles: 8, cooldownTicks: 28, targets: ['ground'], splashTiles: 0 },
       },
     ],
     superweapon: {
@@ -652,7 +655,7 @@ export const COUNTRIES = {
       {
         name: 'Heavy Industry',
         description: 'Cheap, power-rich bases that take longer to build.',
-        economy: { powerOutputPct: 125, structureCostPct: 90, structureBuildTimePct: 110 },
+        economy: { powerOutputPct: 125, structureCostPct: 95, structureBuildTimePct: 110 },
       },
     ],
     exclusiveUnits: [
@@ -704,7 +707,7 @@ export const COUNTRIES = {
       {
         name: 'Energy Reserves',
         description: 'Plentiful energy powers the base and pays for every load of ore.',
-        economy: { powerOutputPct: 115, harvestYieldPct: 110 },
+        economy: { powerOutputPct: 115, harvestYieldPct: 105 },
       },
       {
         name: 'Steel and Vehicle Industry',

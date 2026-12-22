@@ -308,8 +308,12 @@ export const PARKED_HOLD_MS = 45_000;
  *     the setting play as before.
  * 84: (globe loop 46) early raids (MatchConfig.raids): each AI nation sends a few quick units to every hostile
  *     nation in turn, the first to arrive about three minutes in. Matches without the setting play as before.
+ * 85: (globe loop 61) balance by numbers (npm run balance): the USA builds cheaper and faster, British units hit
+ *     harder and the Highland Ranger is cheaper with an anti-materiel rifle; Iran's ore bonus and the building
+ *     discounts of Russia and China shrink. Seasoned and Ruthless build an Airfield, and
+ *     Regular's waves grow to 18.
  */
-export const SIM_VERSION = 84;
+export const SIM_VERSION = 85;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

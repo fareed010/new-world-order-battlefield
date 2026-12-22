@@ -74,11 +74,11 @@ support powers. Traits rest on geography, economy and industry only (background 
 
 | Nation | Traits | Unique unit | Superweapon | Support powers |
 |---|---|---|---|---|
-| United States | Air Dominance (aircraft cost -10%, damage +15%); Rapid Construction (structures build 10% faster) | Talon VTOL (jet that hits ground and air) | Orbital Lance (heavy strike on a small area) | Airstrike, Recon Drone |
-| China | Manufacturing Scale (infantry cost -15%, train 20% faster); Standardised Kit (Rifleman HP 140, structure cost -5%) | Jade Guard (armoured shock infantry) | Rally Call (airdrops an infantry company) | Paratrooper Drop, Recon Drone |
-| United Kingdom | Naval Tradition (naval HP +20%, build 15% faster); Intelligence Network (all units sight +1) | Highland Ranger (long-range marksman) | Tempest Salvo (cruise-missile strike on a wide zone) | Recon Drone, Paratrooper Drop |
-| Russia | Winter Hardened (infantry HP +10%, vehicle armour +5); Heavy Industry (power +25%, structure cost -10%, build time +10%) | Volna Rocket Battery (replaces Artillery) | Northern Bombardment (the heaviest strike, long charge) | Airstrike, Paratrooper Drop |
-| Iran | Energy Reserves (power +15%, ore yield +10%); Steel and Vehicle Industry (vehicle cost -8%) | Zagros Rocket Battery (replaces Artillery) | Plateau Dust Front (a dust field that damages everything inside it) | Recon Drone, Emergency Repair |
+| United States | Air Dominance (aircraft cost -10%, damage +15%); Rapid Construction (structures build 15% faster, cost -8%) | Talon VTOL (jet that hits ground and air) | Orbital Lance (heavy strike on a small area) | Airstrike, Recon Drone |
+| China | Manufacturing Scale (infantry cost -15%, train 20% faster); Standardised Kit (Rifleman HP 140, structure cost -4%) | Jade Guard (armoured shock infantry) | Rally Call (airdrops an infantry company) | Paratrooper Drop, Recon Drone |
+| United Kingdom | Naval Tradition (naval HP +20%, build 15% faster); Intelligence Network (all units sight +1, damage +15%) | Highland Ranger (long-range marksman, good against vehicles too) | Tempest Salvo (cruise-missile strike on a wide zone) | Recon Drone, Paratrooper Drop |
+| Russia | Winter Hardened (infantry HP +10%, vehicle armour +5); Heavy Industry (power +25%, structure cost -5%, build time +10%) | Volna Rocket Battery (replaces Artillery) | Northern Bombardment (the heaviest strike, long charge) | Airstrike, Paratrooper Drop |
+| Iran | Energy Reserves (power +15%, ore yield +5%); Steel and Vehicle Industry (vehicle cost -8%) | Zagros Rocket Battery (replaces Artillery) | Plateau Dust Front (a dust field that damages everything inside it) | Recon Drone, Emergency Repair |
 
 **Partner countries.** Germany, Japan, Australia and Brazil are not playable, but they take part in two ways:
 - **Partner grant** (online rooms with "Partners" on): your nation's President picks one small bonus in the

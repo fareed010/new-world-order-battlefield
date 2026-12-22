@@ -128,6 +128,7 @@ const NORMAL: DifficultyProfile = {
     'radar',
     'missile_emplacement',
     'power_plant',
+    'airfield',
     'tech_center',
     'power_plant',
     'superweapon_site',
@@ -171,7 +172,7 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     thinkIntervalTicks: 30,
     firstWave: 5,
     waveGrowth: 1,
-    maxWave: 12,
+    maxWave: 18,
     eventSquad: 3,
     raidUnits: 2,
     maxRaids: 3,
@@ -184,6 +185,8 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     // Buying the dearest unit made Regular field only Artillery / Volna batteries and rocket troopers
     // that outranged the Gun Turret a newcomer is taught, and it beat Seasoned 8 of 16 AI-vs-AI
     // matches (2 of 16 after this change).
+    // Globe loop 61 (SIM_VERSION 85): waves up to 18, not 12: 12 could not break a base, and 28 of 60 matches
+    // between two Regulars were still undecided at 30 minutes (5 of 60 at 18, 13 of 60 at 16).
     capArmyAtWave: false,
     maxArmy: 16,
     maxArmyGrowth: 4,

@@ -45,7 +45,7 @@ function checkSpec(): void {
   eq('eligible partners', eligiblePartners('iran'), ['brazil', DOMESTIC_PARTNER]);
   eq('colour', c.color, '#84cc16');
   eq('passive names', c.passives.map((p) => p.name), ['Energy Reserves', 'Steel and Vehicle Industry']);
-  eq('economy', c.economy, { startingCredits: 10000, harvestYieldPct: 110, structureCostPct: 100, structureBuildTimePct: 100, powerOutputPct: 115 });
+  eq('economy', c.economy, { startingCredits: 10000, harvestYieldPct: 105, structureCostPct: 100, structureBuildTimePct: 100, powerOutputPct: 115 });
   eq('support powers', c.supportPowers, ['recon_drone', 'emergency_repair']);
   eq('starting units', c.startingUnits, [
     { unitTypeId: 'mcv', count: 1 },

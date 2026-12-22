@@ -30,8 +30,9 @@ import { canonicalJson, fnv1a32 } from '@/shared/contentHash';
  * was retuned so a centred hit destroys a Construction Yard; no unit or structure stat moved.
  * Re-recorded in polish loop 56 (SIM_VERSION 64): repairsUnitsTiles 6 on the Construction Yard and War
  * Factory (home repair of idle units); no other stat moved.
+ * Re-recorded in globe loop 61 (SIM_VERSION 85): the balance pass on the five playable nations.
  */
-const STATS_FINGERPRINT = '00609fe8';
+const STATS_FINGERPRINT = '96e6dfb7';
 
 const TEXT_FIELDS = new Set(['name', 'description', 'tagline', 'passiveName']);
 

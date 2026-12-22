@@ -38,6 +38,7 @@ all.
 | `npm run lint` | ESLint. |
 | `npm run test:determinism` | Engine checks: the golden fixed-seed hashes, every map, alliances, diplomacy, roles, AI, remnants and more. |
 | `npm run test:relay` | Relay checks with fake sockets, the lobby model, feed schema, homepage, audio, HUD checks and the docs check. |
+| `npm run balance` | AI-vs-AI duels between every pair of nations on several maps, side by side: win rates and match length (`--maps=deu,usa`, `--seeds=1,2`, `--levels=medium,hard`, `--versus=normal,hard`, `--by-map`). A report, not a check; a minute or two. |
 | `npm run check:all` | Typecheck, lint, test:determinism and test:relay as parallel processes: the same checks, much faster. One run at a time per machine; a second one queues. |
 | `npm run shot` | Screenshot a page in headless Chrome, e.g. `npm run shot -- '/dev3d?map=irn&view=third&t=120' out.png` (`--size=WxH`, `--wait=ms`, `--eval=js`). `/dev3d` is the 3D workbench (development only); its URL parameters are listed in `src/app/dev3d/params.ts`. |
 | `npm run test:online3d` | Two headless Chromes and an AI play one online 3D match through the real relay over a slow, uneven line: drive, shoot, fall, reload, cut line, alliance, win (`--delay=150`, `--jitter=50`, `--shots=dir`). Just under a minute; not part of `check:all`. |

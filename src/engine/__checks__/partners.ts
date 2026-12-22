@@ -60,7 +60,8 @@ function eq(label: string, got: unknown, want: unknown): void {
 // 14/tick, Bushfire Front 8/tick, Raijin Storm 19/tick); no unit or structure stat moved.
 // Re-recorded in polish loop 56 (SIM_VERSION 64): repairsUnitsTiles 6 on the Construction Yard and
 // War Factory (home repair of idle units); no other unit or structure stat moved.
-const PRE_PARTNER_TREES_FINGERPRINT = 'c878dd24';
+// Re-recorded in globe loop 61 (SIM_VERSION 85): the balance pass on the five playable nations (types.ts history).
+const PRE_PARTNER_TREES_FINGERPRINT = '64d7619f';
 /** Countries defined after the fingerprint was recorded (their trees are checked in their own step). */
 const ADDED_AFTER_RECORDING: ReadonlySet<string> = new Set(['iran']);
 
