@@ -136,6 +136,25 @@ export interface Country {
   readonly use: Uint8Array;
 }
 
+/**
+ * Whether the yard of the house on tile `i` stays open towards the side `dx, dz`: to a road, so that people get in and
+ * out, and to a lane between houses, so that nobody who drives into a village is walled in there.
+ */
+export function opensTo({ homes, use }: Pick<Country, 'homes' | 'use'>, field: Pick<Heightfield, 'nx' | 'grid'>, i: number, dx: number, dz: number): boolean {
+  const { width, height } = field.grid;
+  const [x, z] = [(i % width) + dx, Math.floor(i / width) + dz];
+  if (x < 1 || z < 1 || x >= width - 1 || z >= height - 1) return true;
+  const next = z * width + x;
+  let houses = 0;
+  for (const [ax, az] of SIDES) houses += homes.built[next + ax + az * width];
+  if (houses >= 2) return true;
+  for (let v = 0; v <= NODES_PER_TILE; v++)
+    for (let u = 0; u <= NODES_PER_TILE; u++) if (use[((z + PAD) * NODES_PER_TILE + v) * field.nx * 4 + ((x + PAD) * NODES_PER_TILE + u) * 4] > ON_ROAD) return true;
+  return false;
+}
+
+/** What `use` says of ground that belongs to a road, its verge included. */
+const ON_ROAD = 120;
 const HALF_ROAD = { main: 0.34, minor: 0.2 } as const;
 /** How far from its middle a road is known in the texture, in half widths. */
 export const ROAD_REACH = 2.5;

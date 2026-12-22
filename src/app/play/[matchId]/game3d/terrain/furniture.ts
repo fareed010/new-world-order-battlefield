@@ -12,7 +12,7 @@ import { POLE_ARMS, POLE_HEIGHT, bale, barn, bound, house, landmark, pole, wreck
 import type { Living } from './living';
 import { Mason } from './masonry';
 import { noise2, randomFrom } from './noise';
-import { along, edges, type Country } from './places';
+import { along, edges, opensTo, type Country } from './places';
 import { Solids } from './solids';
 import { GROUND_GLSL, MATT_GLSL, NOISE_GLSL, TILE_GLSL, patchMaterial, patchShader, type SharedUniforms } from './shading';
 import type { TileTexture } from './tileTexture';
@@ -112,7 +112,8 @@ export class Furniture {
     return (field.heightAt(x - 0.3, z - 0.25) + field.heightAt(x + 0.3, z - 0.25) + field.heightAt(x - 0.3, z + 0.25) + field.heightAt(x + 0.3, z + 0.25)) / 4 + 0.03;
   }
 
-  private furnish(cover: Cover, living: Living, { homes, roads, fields, use }: Country, seed: number): Map<number, Mason> {
+  private furnish(cover: Cover, living: Living, country: Country, seed: number): Map<number, Mason> {
+    const { homes, roads, fields, use } = country;
     const { field, things } = this;
     const { width, height, tiles, spawns } = field.grid;
     const roll = randomFrom(seed + 701);
@@ -155,8 +156,8 @@ export class Furniture {
           const facing = homes.built[i + dx + dz * width] ? 5 : 1 - use[node(x + dx * 0.9, z + dz * 0.9)] / 255;
           if (facing < best) [turn, best] = [heading + k, facing];
         }
-        const yaw = (turn * Math.PI) / 2 + (roll() - 0.5) * 0.12;
-        const m = place(x, z, yaw, 0, 'collapse');
+        const yaw = (turn * Math.PI) / 2 + (roll() - 0.5) * 0.2;
+        const m = place(x + (roll() - 0.5) * 0.06, z + (roll() - 0.5) * 0.06, yaw, 0, 'collapse');
         const snow = snowy(x, z);
         const kind = roll();
         if (i === chief) landmark(m, living, roll, snow);
@@ -165,7 +166,7 @@ export class Furniture {
         // The yard ends where the open tiles begin.
         const fence = living.bounds === 'none' || living.bounds === 'hedge' ? (living.bounds === 'none' ? 'mud' : 'fence') : living.bounds;
         for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-          if (homes.built[i + dx + dz * width] || roll() < 0.25) continue;
+          if (homes.built[i + dx + dz * width] || opensTo(country, field, i, dx, dz) || roll() < 0.15) continue;
           for (const k of [-0.25, 0.25]) {
             if (roll() < 0.2) continue;
             const [bx, bz] = [x + dx * 0.485 + dz * k, z + dz * 0.485 + dx * k];
@@ -385,7 +386,7 @@ function homeMaterial(uniforms: SharedUniforms): MeshStandardMaterial {
   const material = new MeshStandardMaterial({ roughness: 0.9, metalness: 0, side: DoubleSide });
   patchMaterial(material, 'home', (shader) =>
     patchShader(shader, uniforms, {
-      vertexHead: `${TILE_GLSL}\n${THING_GLSL}\nattribute vec3 tint;\nvarying vec3 vTint;\nvarying vec4 vFace;\nvarying vec4 vLook;\nvarying vec3 vOwn;\nvarying vec2 vAt;`,
+      vertexHead: `${TILE_GLSL}\n${THING_GLSL}\nattribute vec3 tint;\nvarying vec4 vWhere;\nvarying vec3 vTint;\nvarying vec4 vFace;\nvarying vec4 vLook;\nvarying vec3 vOwn;\nvarying vec2 vAt;`,
       vertex: {
         begin_vertex: /* glsl */ `
           vec3 transformed = standing(position, step(7.5, look.x) * step(look.x, 8.4));
@@ -393,10 +394,13 @@ function homeMaterial(uniforms: SharedUniforms): MeshStandardMaterial {
           vFace = face;
           vOwn = position;
           vAt = base.xy;
+          // Walls and fences go or stay by the length, houses by the point.
+          vWhere = vec4(transformed, base.w > 1.5 || look.x > 7.5 && look.x < 8.4 ? 1.0 : wallLeft(vec3(base.x, thing(base.z).x + 0.1, base.y), 0.3));
           vLook = vec4(look, tileData(base.xy).r, step(0.0, thing(base.z).y) * step(1.5, base.w));
         `,
       },
       fragmentHead: /* glsl */ `
+        varying vec4 vWhere;
         varying vec3 vTint;
         varying vec4 vFace;
         varying vec4 vLook;
@@ -409,6 +413,7 @@ function homeMaterial(uniforms: SharedUniforms): MeshStandardMaterial {
       `,
       fragment: {
         map_fragment: /* glsl */ `
+          if (min(vWhere.w, vLook.x < 7.5 || vLook.x > 8.4 ? wallLeft(vWhere.xyz, 0.12) : 1.0) < sieve()) discard;
           int finish = int(vLook.x + 0.01);
           vec2 uv2 = vFace.xy;
           vec2 px = fwidth(uv2) * 0.5 + 0.0005;

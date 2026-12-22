@@ -12,7 +12,7 @@ import { buildCover } from '../cover';
 import { Furniture } from '../furniture';
 import { Heightfield } from '../heightfield';
 import { livingOf } from '../living';
-import { along, insideField, planCountry, settle } from '../places';
+import { along, insideField, opensTo, planCountry, settle } from '../places';
 import { syntheticRelief } from '../relief';
 import { sharedUniforms } from '../shading';
 import type { TileTexture } from '../tileTexture';
@@ -53,6 +53,18 @@ for (const id of COUNTRY_MAP_IDS) {
   const blank = new Texture();
   const furniture = new Furniture(field, cover, livingOf(id), plan, sharedUniforms(width, height, blank, blank, blank, true, blank, blank, blank, blank, 0), 'medium', 1);
   const { things, state } = furniture as unknown as { things: { x: number; z: number; half: number }[]; state: Float32Array; texture: DataTexture };
+  // Yards are open to roads and to the lanes between houses.
+  let [open, walled] = [0, 0];
+  for (const i of homes.villages.flat())
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const [x, z] = [(i % width) + 0.5 + dx * 0.485, Math.floor(i / width) + 0.5 + dz * 0.485];
+      const shut = things.some((t) => t.half === 0.2 && Math.abs(t.x - x) < (dx ? 0.01 : 0.3) && Math.abs(t.z - z) < (dz ? 0.01 : 0.3));
+      if (shut) walled++;
+      if (!opensTo(plan, field, i, dx, dz)) continue;
+      open++;
+      assert(!shut, `${id}: a wall shuts the yard at ${i % width},${Math.floor(i / width)} off from a road or a lane`);
+    }
+  assert(open >= 10 && walled >= 10, `${id}: ${open} open sides of yards, ${walled} walled ones`);
   const wall = things.findIndex((t) => t.half > 0.15);
   const home = things.findIndex((t) => t.half === 0);
   const camera = { position: new Vector3(0, 50, 0) };

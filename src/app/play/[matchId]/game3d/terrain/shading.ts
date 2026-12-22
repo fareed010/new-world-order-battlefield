@@ -187,6 +187,16 @@ float standing(vec2 foot) {
   float gap = distance(foot, cameraPosition.xz + way * clamp(t, 0.0, 1.0));
   return max(smoothstep(0.24, 0.36, gap), smoothstep(0.9, 1.05, t));
 }
+// How much of a wall is left at a world point: it thins out within reach of an eye that follows a unit, and where it hides
+// that unit. An eye inside the unit sees every wall whole.
+float wallLeft(vec3 at, float reach) {
+  if (uRider.w < 0.5) return 1.0;
+  vec3 way = uRider.xyz - cameraPosition;
+  float t = dot(at - cameraPosition, way) / max(dot(way, way), 0.01);
+  float gap = distance(at, cameraPosition + way * clamp(t, 0.0, 1.0));
+  float left = min(smoothstep(reach * 1.4, reach * 2.2, distance(at, cameraPosition)), max(smoothstep(0.2, 0.4, gap), smoothstep(0.8, 0.95, t)));
+  return mix(1.0, left, smoothstep(0.3, 0.55, length(way)));
+}
 // How much of a leaf at a world point is left standing: nothing right before the eye, and a gap towards the unit it rides with.
 float unveiled(vec3 at) {
   if (uRider.w < 0.5) return 1.0;

@@ -85,47 +85,159 @@ function shell(m: Mason, living: Living, s: Shell): void {
   m.fine = false;
 }
 
+interface Gable {
+  cx: number;
+  w: number;
+  /** Its foot, its eaves and how far out its front stands. */
+  low: number;
+  eave: number;
+  out: number;
+}
+
+/** A gable across the front of a house that is `front` deep to there: a wing from the ground up, or a dormer in the roof. */
+function crossGable(m: Mason, living: Living, { eave, front, wall, roof }: { eave: number; front: number; wall: Coat; roof: Rgb }, g: Gable): void {
+  const { pitch } = living;
+  const [x0, x1] = [g.cx - g.w / 2, g.cx + g.w / 2];
+  const ridge = g.eave + (g.w / 2) * pitch;
+  /** Where the roof of the house is as high as `y`. */
+  const meet = (y: number) => front - (y - eave) / pitch;
+  // One window, in the middle of what shows of the wall.
+  const middle = (Math.max(g.low, 0) + g.eave) / 2;
+  const rows = (Math.max(0, Math.round(middle / 0.17 - 0.5)) + 0.5) / middle;
+  const face = (points: readonly (readonly [number, number])[], windows: number) =>
+    m.polygon(points.map(([x, y]) => [x, y, g.out] as const), wall, points.map(([x, y]) => [x - x0, y] as const), [windows / g.w, rows]);
+  face([[x0, g.low], [x1, g.low], [x1, g.eave], [x0, g.eave]], 1);
+  face([[x0, g.eave], [x1, g.eave], [g.cx, ridge]], 0);
+  const blind = { ...wall, windows: 0 };
+  m.wall([x0, meet(g.eave)], [x0, g.out], g.low, g.eave, blind);
+  m.wall([x1, g.out], [x1, meet(g.eave)], g.low, g.eave, blind);
+  if (g.low < 0.1) m.block(g.cx, -0.35, (front + g.out) / 2, g.w + 0.03, 0.38, g.out - front + 0.03, { color: STONE, finish: 'stone' });
+  const cover: Coat = { color: roof, finish: living.sheet ? 'sheet' : 'tiles' };
+  const edge = plain(shade(roof, 0.6));
+  const over = 0.035;
+  const [low, tip] = [g.eave - over * pitch, g.out + over];
+  const [foot, top] = [meet(low) - 0.01, meet(ridge) - 0.01];
+  m.slab([[x1 + over, low, tip], [x1 + over, low, foot], [g.cx, ridge, top], [g.cx, ridge, tip]], 0.02, cover, edge);
+  m.slab([[x0 - over, low, foot], [x0 - over, low, tip], [g.cx, ridge, tip], [g.cx, ridge, top]], 0.02, cover, edge);
+}
+
+/** The timber frame of a house: sills, posts between the windows and braces at the corners. */
+function frame(m: Mason, w: number, d: number, eave: number, floors: number, windows: number, color: Rgb): void {
+  const coat = plain(color);
+  const [thick, off] = [0.02, 0.005];
+  for (const [length, across, turned] of [[w, d, false], [d, w, true]] as const)
+    for (const side of [1, -1]) {
+      const at = (u: number, y: number): readonly [number, number, number] => (turned ? [side * (across / 2 + off), y, -side * u] : [side * u, y, side * (across / 2 + off)]);
+      const beam = (u0: number, y0: number, u1: number, y1: number) => {
+        const l = Math.hypot(u1 - u0, y1 - y0);
+        const [a, b] = [((y1 - y0) / l) * (thick / 2), ((u1 - u0) / l) * (thick / 2)];
+        m.polygon([at(u0 + a, y0 - b), at(u1 + a, y1 - b), at(u1 - a, y1 + b), at(u0 - a, y0 + b)], coat);
+      };
+      const half = length / 2 - thick / 2;
+      const bays = turned ? Math.max(1, Math.round((windows * d) / w)) : windows;
+      for (let f = 0; f <= floors; f++) beam(-half, f ? (eave * f) / floors - thick / 2 : 0.04, half, f ? (eave * f) / floors - thick / 2 : 0.04);
+      for (let k = 0; k <= bays; k++) beam(-half + (k / bays) * half * 2, 0.03, -half + (k / bays) * half * 2, eave);
+      const foot = eave * (1 - 1 / floors);
+      const lean = Math.min(0.06, length / bays / 2 - 0.05);
+      if (lean > 0.02) for (const s of [1, -1]) beam(s * half, foot + 0.11, s * (half - lean), foot + 0.03);
+    }
+}
+
 export function house(m: Mason, living: Living, roll: Dice, snowy: boolean): void {
+  const flat = living.roof === 'flat';
   const tall = roll() < living.tall;
-  const w = 0.7 + roll() * 0.14;
-  const d = living.roof === 'flat' ? 0.52 + roll() * 0.2 : 0.46 + roll() * 0.1;
-  const eave = (tall ? 0.6 : 0.34) + roll() * 0.04;
-  const wall = shade(pick(living.walls, roll()), 0.85 + roll() * 0.25);
-  const roof = snowy ? SNOW : shade(pick(living.roofs, roll()), 0.85 + roll() * 0.35);
-  const ruined = roll() < 0.2 && living.roof === 'gable';
-  shell(m, living, { w, d, eave, windows: w > 0.77 ? 4 : 3, floors: tall ? 2 : 1, wall, roof, ruined });
+  // A cottage with a shed against its side, a long low house, or one in between.
+  const build = roll();
+  const cottage = build < 0.3;
+  const long = build > 0.75 && !tall;
+  const w = cottage ? 0.54 + roll() * 0.07 : long ? 0.84 + roll() * 0.04 : 0.68 + roll() * 0.14;
+  const wing = !cottage && living.roof === 'gable' && roll() < 0.4;
+  const d = flat ? 0.5 + roll() * 0.2 : (wing || long ? 0.42 : 0.46) + roll() * 0.1;
+  const eave = (tall ? 0.6 : long ? 0.31 : 0.35) + roll() * 0.05;
+  const windows = Math.max(2, Math.round(w / (0.19 + roll() * 0.05)));
+  const wall = shade(pick(living.walls, roll()), 0.82 + roll() * 0.3);
+  const roof = snowy ? SNOW : shade(pick(living.roofs, roll()), 0.8 + roll() * 0.45);
+  const ruined = roll() < 0.16 && living.roof === 'gable';
+  const floors = tall ? 2 : 1;
+  shell(m, living, { w, d, eave, windows, floors, wall, roof, ruined });
   const accent = pick(living.accents, roll());
   const front = d / 2;
-  if (living.roof === 'flat') {
-    // A room on the roof, a water tank, and beams through the wall.
-    if (roll() < 0.6) {
-      m.block(w * 0.22, eave - 0.03, -d * 0.18, w * 0.42, 0.24, d * 0.5, { color: wall, finish: 'plaster', windows: 1, floors: 1 });
+  /** Middle of a bay of the front, counted from its right end; the door is in bay 1. */
+  const bay = (k: number) => w / 2 - ((k + 0.5) * w) / windows;
+  const door = bay(1);
+  const cover: Coat = { color: roof, finish: living.sheet ? 'sheet' : 'tiles' };
+  const edge = plain(shade(roof, 0.6));
+  const timbered = roll() < living.timber;
+  if (cottage && roll() < 0.8) {
+    const side = roll() < 0.5 ? -1 : 1;
+    const [x, broad, deep, low] = [(side * w) / 2, 0.17, d * (0.55 + roll() * 0.35), 0.2 + roll() * 0.03];
+    const z = -front + deep / 2 + 0.01;
+    m.block(x + (side * broad) / 2, -0.3, z, broad, 0.3 + low, deep, { color: flat ? wall : shade(TIMBER, 1.5 + roll()), finish: flat ? living.wall : 'planks' });
+    const [a, b] = side > 0 ? [z + deep / 2 + 0.02, z - deep / 2 - 0.02] : [z - deep / 2 - 0.02, z + deep / 2 + 0.02];
+    if (!flat) m.slab([[x + side * (broad + 0.03), low - 0.01, a], [x + side * (broad + 0.03), low - 0.01, b], [x, low + 0.09, b], [x, low + 0.09, a]], 0.016, cover, edge);
+  }
+  if (flat) {
+    // A room on the roof or a tower for the wind, a water tank, and beams through the wall.
+    const catcher = roll() < living.windcatcher;
+    if (catcher) {
+      const [x, z] = [w * 0.27, -d * 0.22];
+      m.block(x, eave - 0.03, z, 0.15, 0.46, 0.15, { color: wall, finish: 'plaster' });
+      m.block(x, eave + 0.43, z, 0.18, 0.03, 0.18, { color: shade(wall, 1.1), finish: 'plaster' });
+      m.fine = true;
+      for (const k of [-0.045, 0, 0.045]) for (const s of [1, -1]) {
+        m.block(x + k, eave + 0.23, z + s * 0.0755, 0.022, 0.17, 0.004, plain(DARK));
+        m.block(x + s * 0.0755, eave + 0.23, z + k, 0.004, 0.17, 0.022, plain(DARK));
+      }
+      m.fine = false;
+    } else if (roll() < 0.55) {
+      const side = roll() < 0.5 ? -1 : 1;
+      m.block(side * w * 0.22, eave - 0.03, -d * 0.18, w * 0.42, 0.24, d * 0.5, { color: wall, finish: 'plaster', windows: 1, floors: 1 });
     }
     m.fine = true;
-    m.turned(-w * 0.3, -d * 0.25, [[0.05, eave - 0.02], [0.05, eave + 0.1], [0, eave + 0.12]], 8, plain(roll() < 0.5 ? [0.05, 0.14, 0.26] : [0.4, 0.4, 0.38]));
+    m.turned(-w * 0.3, d * 0.2, [[0.05, eave - 0.02], [0.05, eave + 0.1], [0, eave + 0.12]], 8, plain(roll() < 0.5 ? [0.05, 0.14, 0.26] : [0.4, 0.4, 0.38]));
     for (let k = 0; k < 6; k++) m.block(-w * 0.42 + (k * w * 0.84) / 5, eave - 0.085, front + 0.02, 0.018, 0.02, 0.06, plain(TIMBER));
+    // An awning over the door.
+    if (roll() < 0.4) m.slab([[door - 0.12, 0.25, front + 0.15], [door + 0.12, 0.25, front + 0.15], [door + 0.12, 0.29, front], [door - 0.12, 0.29, front]], 0.008, plain(shade(accent, 1.5)), plain(accent));
   } else {
     const ridge = eave + front * living.pitch;
+    const coat: Coat = { color: wall, finish: living.wall };
+    if (wing) crossGable(m, living, { eave, front, wall: coat, roof }, { cx: -w / 2 + 0.17, w: 0.3, low: 0.02, eave: eave - 0.001, out: front + 0.14 });
+    else if (living.roof === 'gable' && living.pitch >= 0.7 && roll() < 0.5)
+      for (const k of long || w > 0.72 ? [-0.26, 0.26] : [0]) crossGable(m, living, { eave, front, wall: coat, roof }, { cx: k * w, w: 0.15, low: eave, eave: eave + 0.125, out: front - 0.025 });
+    if (living.roof === 'hip' && tall)
+      // A skirt of roof between the floors.
+      for (const s of [1, -1]) m.slab([[-s * (w / 2 + 0.05), eave * 0.5 - 0.05, s * (front + 0.1)], [s * (w / 2 + 0.05), eave * 0.5 - 0.05, s * (front + 0.1)], [s * (w / 2), eave * 0.5 + 0.015, s * front], [-s * (w / 2), eave * 0.5 + 0.015, s * front]], 0.016, cover, edge);
     if (living.roof === 'gable' && !(ruined && roll() < 0.5)) {
-      const x = (roll() < 0.5 ? -1 : 1) * w * 0.28;
-      m.block(x, eave, 0.07, 0.075, ridge - eave + 0.1, 0.075, { color: living.wall === 'brick' ? [0.22, 0.09, 0.055] : STONE, finish: 'brick' });
+      const x = (wing || roll() < 0.5 ? 1 : -1) * w * (0.2 + roll() * 0.2);
+      m.block(x, eave, -0.06, 0.075, ridge - eave + 0.1, 0.075, { color: living.wall === 'brick' ? [0.22, 0.09, 0.055] : STONE, finish: 'brick' });
       m.fine = true;
-      m.block(x, ridge + 0.1, 0.07, 0.09, 0.018, 0.09, plain(shade(STONE, 0.8)));
+      m.block(x, ridge + 0.1, -0.06, 0.09, 0.018, 0.09, plain(shade(STONE, 0.8)));
     }
-    if (roll() < living.porch) {
+    m.fine = true;
+    if (timbered) frame(m, w, d, eave, floors, windows, shade(TIMBER, 0.6));
+    if (!wing && roll() < living.porch) {
       m.fine = false;
       const [y, out] = [Math.min(eave - 0.03, 0.31), front + 0.17];
-      m.slab([[-w / 2, y - 0.06, out], [w / 2, y - 0.06, out], [w / 2, y + 0.01, front], [-w / 2, y + 0.01, front]], 0.014, { color: roof, finish: living.sheet ? 'sheet' : 'tiles' }, plain(shade(roof, 0.6)));
+      m.slab([[-w / 2, y - 0.06, out], [w / 2, y - 0.06, out], [w / 2, y + 0.01, front], [-w / 2, y + 0.01, front]], 0.014, cover, edge);
       m.fine = true;
       m.block(0, -0.2, front + 0.085, w, 0.225, 0.17, { color: shade(TIMBER, 1.6), finish: 'planks' });
       for (const x of [-0.47, -0.16, 0.16, 0.47]) m.block(x * w, 0, out - 0.02, 0.018, y - 0.06, 0.018, plain(accent));
+    } else if (!timbered && roll() < 0.6) {
+      // Shutters, folded back beside each window.
+      const covered = (x: number) => wing && x < -w / 2 + 0.36;
+      for (let f = 0; f < floors; f++)
+        for (let k = 0; k < windows; k++) {
+          if ((k === 1 && !f) || covered(bay(k))) continue;
+          for (const s of [-1, 1]) m.block(bay(k) + s * 0.068, (eave * (f + 0.5)) / floors - 0.05, front + 0.006, 0.026, 0.124, 0.01, { color: accent, finish: 'plain' });
+        }
     }
   }
   m.fine = true;
-  // A step at the door, barrels, a wood pile.
-  m.block(0, -0.1, front + 0.04, 0.13, 0.12, 0.08, { color: STONE, finish: 'stone' });
-  if (roll() < 0.6) m.turned(-w * 0.42, front + 0.05, [[0.028, -0.1], [0.033, 0.04], [0.028, 0.08], [0, 0.08]], 8, { color: pick([[0.05, 0.12, 0.2], [0.2, 0.08, 0.04], IRON] as const, roll()), finish: 'rust' });
-  if (roll() < 0.5) m.block(w / 2 + 0.05, -0.1, -d * 0.1, 0.08, 0.2, d * 0.5, { color: [0.2, 0.13, 0.075], finish: 'stone' });
+  // A painted door with a step before it, barrels, a wood pile.
+  if (roll() < 0.6) m.block(door, 0, front + 0.004, 0.092, 0.23, 0.008, plain(accent));
+  m.block(door, -0.1, front + 0.04, 0.13, 0.12, 0.08, { color: STONE, finish: 'stone' });
+  if (roll() < 0.6) m.turned(w * 0.44, front + 0.05, [[0.028, -0.1], [0.033, 0.04], [0.028, 0.08], [0, 0.08]], 8, { color: pick([[0.05, 0.12, 0.2], [0.2, 0.08, 0.04], IRON] as const, roll()), finish: 'rust' });
+  if (!cottage && w < 0.8 && roll() < 0.5) m.block(w / 2 + 0.05, -0.1, -d * 0.1, 0.08, 0.2, d * 0.5, { color: [0.2, 0.13, 0.075], finish: 'stone' });
 }
 
 export function barn(m: Mason, living: Living, roll: Dice, snowy: boolean): void {

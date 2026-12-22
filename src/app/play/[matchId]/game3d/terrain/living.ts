@@ -20,6 +20,9 @@ export interface Living {
   accents: readonly Rgb[];
   /** Share of houses with two floors, and with a porch along the front. */
   tall: number;
+  /** Share of houses whose timber frame shows in the walls, and with a tower that catches the wind. */
+  timber: number;
+  windcatcher: number;
   porch: number;
   landmark: Landmark;
   /** What surrounds fields and yards. */
@@ -41,6 +44,8 @@ const EUROPE: Living = {
   sheet: false,
   accents: [[0.09, 0.13, 0.07], [0.16, 0.08, 0.04], [0.5, 0.48, 0.43]],
   tall: 0.45,
+  timber: 0,
+  windcatcher: 0,
   porch: 0,
   landmark: 'church',
   bounds: 'hedge',
@@ -52,7 +57,7 @@ const EUROPE: Living = {
 };
 
 const LIVING: Readonly<Record<string, Living>> = {
-  deu: EUROPE,
+  deu: { ...EUROPE, timber: 0.55 },
   gbr: {
     ...EUROPE,
     wall: 'brick',
@@ -116,6 +121,7 @@ const LIVING: Readonly<Record<string, Living>> = {
     roofs: [[0.36, 0.26, 0.165]],
     accents: [[0.05, 0.19, 0.22], [0.17, 0.1, 0.055]],
     tall: 0.35,
+    windcatcher: 0.3,
     landmark: 'mosque',
     bounds: 'mud',
     road: 'dirt',
@@ -145,6 +151,7 @@ const LIVING: Readonly<Record<string, Living>> = {
     roofs: [[0.075, 0.08, 0.09], [0.06, 0.07, 0.075], [0.09, 0.1, 0.13]],
     accents: [[0.1, 0.06, 0.04]],
     tall: 0.4,
+    timber: 0.5,
     landmark: 'shrine',
     bounds: 'none',
     crops: { paddy: 7, rows: 2 },
