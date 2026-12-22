@@ -7,15 +7,15 @@
 import assert from 'node:assert/strict';
 import { PerspectiveCamera, type Vector3 } from 'three';
 import { SUBTILES_PER_TILE as S, type Entity } from '@/engine';
+import { AIM_ASSIST, AIM_BODY_RADIUS } from '@/engine/constants';
 import type { Frame, ModuleContext, UnitPose } from '../../contract';
 import { Units } from '../index';
 
 const DT = 1 / 60;
 const TANKS = 4;
 const SOLDIERS = 4;
-/** pilot.ts: share of a unit's radius within which a driver's look meets it, and the least it is taken for, in tiles. */
-const MET = 0.75;
-const LEAST = 0.16;
+/** A shot at a place finds whoever the simulation has this near to its line, in tiles. */
+const FOUND = (AIM_BODY_RADIUS + AIM_ASSIST) / S;
 
 export function checkCrowd(): void {
   for (const foe of [false, true]) {
@@ -33,7 +33,7 @@ export function checkCrowd(): void {
     camera.lookAt(10, 0, 10);
     camera.updateMatrixWorld();
     const frame = {
-      dt: DT, alpha: 0, nowMs: 0, drive: null, reducedMotion: false, state: { tick: 0 }, units: [...list, target], structures: [], viewH: 900, dpr: 1, camera, view: { mode: 'command', followId: null },
+      dt: DT, alpha: 0, nowMs: 0, drive: null, reducedMotion: false, state: { tick: 0, width: 32, height: 32, tiles: new Uint8Array(1024), structureGrid: new Int32Array(1024) }, units: [...list, target], structures: [], viewH: 900, dpr: 1, camera, view: { mode: 'command', followId: null },
       fx: { shots: [], deaths: [] }, sees: () => true, relationOf: (o: string) => ((o === 'a') === foe ? 'enemy' : 'self'), colorOf: () => '#ffffff',
       sim: { getEntity: (id: number) => (id === 99 ? target : undefined), findPlayer: () => undefined, isHostile: (a: string, b: string) => a !== b, getUnitDef: () => ({ weapon: { rangeTiles: 5, targets: ['ground'] } }) },
     };
@@ -58,9 +58,8 @@ export function checkCrowd(): void {
         const forward = Math.abs((p.x - x) * Math.cos(yaw) + (p.z - z) * Math.sin(yaw)) / DT;
         if (k < TANKS && i > 60 * 6) shoved = Math.max(shoved, Math.abs((p.z - z) * Math.cos(yaw) - (p.x - x) * Math.sin(yaw)) / DT - forward);
         const e = list[k];
-        const { radius } = units.sizeOf(e.typeId)!;
         const off = Math.hypot(units.rig(e.id)!.asideX, units.rig(e.id)!.asideZ);
-        if (foe) assert.ok(off <= Math.max(LEAST, radius * MET), `${who} ${e.typeId}: drawn ${off.toFixed(2)} tiles from where a shot meets it: see ENEMY in room.ts`);
+        if (foe) assert.ok(off < FOUND - 0.05, `${who} ${e.typeId}: drawn ${off.toFixed(2)} tiles from where a shot meets it: see MOST in room.ts`);
       });
     }
     const { long, wide } = units.bodyOf('heavy_tank');

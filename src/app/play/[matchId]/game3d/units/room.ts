@@ -1,10 +1,14 @@
 /**
  * The simulation lets units stand in one spot; here they stand beside each other. Every machine takes up the box of its
  * hull, so two in a file part by a width instead of a length; soldiers step out of the way of machines. Only the picture
- * moves. An enemy stays so close to its simulated place that a click on it or a shot at it still finds it.
+ * moves. An enemy stays so close to its simulated place that a shot at what is drawn still finds it. Those who march
+ * together go to their places in the formation (formation.ts), and ships keep their bows off the shore.
  */
 
+import { Vector3 } from 'three';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
+import type { MapState, Terrain } from '../contract';
+import { isOpen, type March } from './formation';
 import { HEADING_YAW, type UnitRig } from './rig';
 
 /** Half the length and width of what stands on the ground, and how far its middle lies before the unit's, in tiles. */
@@ -14,9 +18,18 @@ export interface Body {
   readonly ahead: number;
 }
 
-/** Farthest a unit is drawn from its simulated place: friends in tiles, enemies as a share of the radius a click finds. */
-const FRIEND = 0.6;
-const ENEMY = { foot: 0.75, machine: 0.55 } as const;
+/**
+ * Farthest a unit is drawn from its simulated place, in tiles. A driver aims at the enemy he sees, and the simulation
+ * gives the shot to whoever stands within AIM_BODY_RADIUS and AIM_ASSIST (engine/constants.ts) of that line.
+ */
+export const MOST = { friend: 0.75, enemy: 0.58, ship: 1.3 } as const;
+/** How fast one falls in, per second of the way. */
+const FALL_IN = 2.2;
+/** A hull keeps this much water under it, in tiles, and where along and across it that is felt, as shares of its half length and width. */
+const DRAUGHT = 0.03;
+const KEEL = [[0.95, 0], [0.5, 1], [0.5, -1], [-0.5, 1], [-0.5, -1], [-0.95, 0]] as const;
+/** How hard the shore pushes a hull back, in tiles for each place that touches. */
+const SHORE = 0.12;
 /** Air left between two, in tiles: nearer than this they no longer drift back to their places. */
 const GAP = 0.05;
 /** The same between two soldiers: room to lie down beside each other. */
@@ -51,13 +64,25 @@ class Place {
   most = 0;
   moving = false;
   first = false;
+  march: March | null = null;
+  /** The way it goes in SOON_TICKS. */
+  onX = 0;
+  onZ = 0;
   /** Near somebody this frame, and the way it is pushed. */
   near = false;
   px = 0;
   pz = 0;
 }
 
+/** What is left each frame of the way to a place that has walls or water on it now. */
+const WALLED = 0.9;
+const SOON_TICKS = 8;
+
+const slope = new Vector3();
+
 export class Room {
+  constructor(private readonly terrain: Terrain) {}
+
   private readonly places: Place[] = [];
   private count = 0;
   private anyFirst = false;
@@ -68,7 +93,7 @@ export class Room {
   }
 
   /** `held`: it stays where the simulation has it and the others make room. `first`: it was not in sight before. */
-  add(e: Readonly<Entity>, rig: UnitRig, body: Body, foe: boolean, held: boolean, first: boolean): void {
+  add(e: Readonly<Entity>, rig: UnitRig, body: Body, most: number, held: boolean, first: boolean, march: March | null): void {
     const p = (this.places[this.count] ??= new Place());
     this.count++;
     const { model } = rig;
@@ -85,36 +110,48 @@ export class Room {
     p.foot = model.motion === 'foot';
     p.moving = e.x !== e.prevX || e.y !== e.prevY;
     p.gives = held ? 0 : p.moving || p.foot ? 1 : STANDS;
-    p.most = foe ? model.radius * model.scale * (p.foot ? ENEMY.foot : ENEMY.machine) : FRIEND;
+    p.most = most;
+    p.march = march;
+    p.onX = ((e.x - e.prevX) / SUBTILES_PER_TILE) * SOON_TICKS;
+    p.onZ = ((e.y - e.prevY) / SUBTILES_PER_TILE) * SOON_TICKS;
     p.first = first;
     this.anyFirst ||= first;
     if (held) rig.asideX = rig.asideZ = 0;
   }
 
-  settle(dt: number): void {
-    if (this.anyFirst) for (let i = 0; i < FIRST_ROUNDS; i++) this.round(0, true);
+  settle(dt: number, map: Readonly<MapState>): void {
+    if (this.anyFirst) for (let i = 0; i < FIRST_ROUNDS; i++) this.round(0, true, map);
     for (let i = 0; i < this.count; i++) this.places[i].rig.hemmed -= dt;
-    this.round(dt, false);
+    this.round(dt, false, map);
   }
 
-  private round(dt: number, first: boolean): void {
+  private round(dt: number, first: boolean, map: Readonly<MapState>): void {
     const { places, count } = this;
     for (let i = 0; i < count; i++) {
       const p = places[i];
       p.px = p.pz = 0;
       p.near = false;
+      if (p.rig.model.motion === 'ship') this.shore(p);
     }
     for (let i = 1; i < count; i++) for (let j = 0; j < i; j++) if (!first || places[i].first || places[j].first) this.part(places[i], places[j]);
     for (let i = 0; i < count; i++) {
       const p = places[i];
       const { rig } = p;
       if (p.gives === 0 || (first && !p.first)) continue;
+      const [wasX, wasZ] = [rig.asideX, rig.asideZ];
+      if (p.march?.joined) {
+        const [x, z] = [p.march.x - rig.asideX, p.march.z - rig.asideZ];
+        const way = Math.hypot(x, z);
+        const k = first ? 1 : Math.min(1 - Math.exp(-FALL_IN * dt), (FASTEST[p.foot ? 'foot' : 'machine'] * dt) / Math.max(1e-6, way));
+        rig.asideX += x * k;
+        rig.asideZ += z * k;
+      }
       const push = Math.hypot(p.px, p.pz);
       if (push > 0) {
         const step = first ? push : Math.min(push * PART[p.foot ? 'foot' : 'machine'], FASTEST[p.foot ? 'foot' : 'machine']) * dt;
         rig.asideX += (p.px / push) * step;
         rig.asideZ += (p.pz / push) * step;
-      } else if (!p.near && (p.moving || p.foot)) {
+      } else if (!p.near && !p.march?.joined && (p.moving || p.foot)) {
         // A parked machine stays where it came to rest.
         const back = Math.exp(-RETURN * dt);
         rig.asideX *= back;
@@ -125,11 +162,47 @@ export class Room {
         rig.asideX *= p.most / far;
         rig.asideZ *= p.most / far;
       }
+      // Nobody on land makes room by stepping into a wall or off a bank: it slides along, or comes back.
+      if (p.march && !this.free(p, rig.asideX, rig.asideZ, map)) {
+        if (this.free(p, rig.asideX, wasZ, map)) rig.asideZ = wasZ;
+        else if (this.free(p, wasX, rig.asideZ, map)) rig.asideX = wasX;
+        else {
+          rig.asideX = wasX * WALLED;
+          rig.asideZ = wasZ * WALLED;
+        }
+      }
+    }
+  }
+
+  /** Whether it can stand that far aside, now and in a moment. */
+  private free({ x, z, onX, onZ }: Place, asideX: number, asideZ: number, map: Readonly<MapState>): boolean {
+    return isOpen(map, x + asideX, z + asideZ) && isOpen(map, x + asideX + onX, z + asideZ + onZ);
+  }
+
+  /** Push a ship off the ground its hull would lie on, down the slope of it. */
+  private shore(p: Place): void {
+    const { terrain } = this;
+    const { long, wide, ahead } = p.body;
+    for (const [along, across] of KEEL) {
+      const [l, w] = [ahead + long * along, wide * across];
+      const [x, z] = [p.x + p.rig.asideX + p.cos * l - p.sin * w, p.z + p.rig.asideZ + p.sin * l + p.cos * w];
+      const shoal = terrain.heightAt(x, z) + DRAUGHT * 2 - terrain.waterLevel;
+      if (shoal <= 0) continue;
+      p.near = true;
+      if (shoal <= DRAUGHT) continue;
+      terrain.normalAt(x, z, slope);
+      const steep = Math.hypot(slope.x, slope.z);
+      // On level ground the way back is towards the middle of the hull.
+      const [dx, dz] = steep > 0.02 ? [slope.x / steep, slope.z / steep] : [-p.cos * Math.sign(along), -p.sin * Math.sign(along)];
+      p.px += dx * SHORE;
+      p.pz += dz * SHORE;
     }
   }
 
   /** Push two apart the shortest way out: along or across one of the hulls. */
   private part(a: Place, b: Place): void {
+    // Two in one formation have a place each.
+    if (a.march && b.march && a.march.leader === b.march.leader && (a.march.joined || b.march.joined) && a.march.placed && b.march.placed) return;
     const mixed = a.foot !== b.foot;
     const gap = a.foot && b.foot && a.rig.hemmed <= 0 && b.rig.hemmed <= 0 ? SPACING : GAP;
     // Half of the way ahead goes to the length, the other half moves the middle.

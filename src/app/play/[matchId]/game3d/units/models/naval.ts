@@ -101,7 +101,7 @@ const GUNBOAT: Station[] = [
 ];
 
 export const gunboat: UnitModel = {
-  scale: 0.05,
+  scale: 0.078,
   motion: 'ship',
   turret: [7.4, 2.2, 0],
   trunnion: [7.5, 3.35, 0],
@@ -112,7 +112,7 @@ export const gunboat: UnitModel = {
   muzzles: [[10.6, 3.35, 0]],
   eye: [3.1, 5.35, 0],
   eyeOn: 'hull',
-  boom: [2.1, 0.75],
+  boom: [3.1, 1.1],
   stance: [9, 2],
   swayY: 0.5,
   radius: 13.5,
@@ -202,7 +202,7 @@ const MONITOR: Station[] = [
 
 export const riverMonitor: UnitModel = {
   ...gunboat,
-  scale: 0.05,
+  scale: 0.078,
   turret: [5.6, 1.6, 0],
   trunnion: [7.2, 2.75, 0],
   elevation: [-6, 60],
@@ -287,7 +287,7 @@ const DESTROYER: Station[] = [
 ];
 
 export const destroyer: UnitModel = {
-  scale: 0.112,
+  scale: 0.165,
   motion: 'ship',
   turret: [6.5, 1.05, 0],
   trunnion: [6.75, 1.4, 0],
@@ -298,7 +298,7 @@ export const destroyer: UnitModel = {
   muzzles: [[8.35, 1.4, 0]],
   eye: [3.55, 2.72, 0],
   eyeOn: 'hull',
-  boom: [3.2, 1.2],
+  boom: [4.4, 1.7],
   stance: [7, 0.9],
   swayY: 0.2,
   radius: 10.4,
@@ -429,7 +429,7 @@ export const destroyer: UnitModel = {
 // ---------------------------------------------------------------------------
 
 export const hoverTransport: UnitModel = {
-  scale: 0.056,
+  scale: 0.082,
   motion: 'hover',
   turret: null,
   trunnion: [0, 3, 0],
@@ -440,7 +440,7 @@ export const hoverTransport: UnitModel = {
   muzzles: [],
   eye: [5.2, 6.1, 4.6],
   eyeOn: 'hull',
-  boom: [2.5, 0.95],
+  boom: [3.5, 1.35],
   stance: [10, 5.5],
   swayY: 1,
   radius: 14.5,

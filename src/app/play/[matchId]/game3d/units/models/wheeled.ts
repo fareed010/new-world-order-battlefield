@@ -323,7 +323,7 @@ function tubes(k: Kit, x0: number, x1: number, y: number, cols: number, rows: nu
 }
 
 export const volnaBattery: UnitModel = {
-  scale: 0.094,
+  scale: 0.108,
   motion: 'wheeled',
   turret: [-2.6, 1.7, 0],
   trunnion: [-4.0, 2.25, 0],
@@ -387,7 +387,7 @@ export const volnaBattery: UnitModel = {
 
 export const zagrosBattery: UnitModel = {
   ...volnaBattery,
-  scale: 0.102,
+  scale: 0.108,
   turret: [-2.0, 1.6, 0],
   trunnion: [-3.3, 1.95, 0],
   elevation: [0, 60],

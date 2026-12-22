@@ -31,7 +31,7 @@ function missile(k: Kit, p: P3, length: number, r: number): void {
 }
 
 export const attackHelicopter: UnitModel = {
-  scale: 0.078,
+  scale: 0.084,
   motion: 'helicopter',
   turret: [4.35, 0.75, 0],
   trunnion: [4.35, 0.62, 0],
@@ -188,7 +188,7 @@ function wing(k: Kit, root: { lead: number; trail: number; y: number; z: number;
 }
 
 export const talonVtol: UnitModel = {
-  scale: 0.078,
+  scale: 0.092,
   motion: 'jet',
   turret: null,
   trunnion: [0, 1.6, 0],

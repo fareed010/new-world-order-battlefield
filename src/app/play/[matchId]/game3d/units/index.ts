@@ -13,6 +13,7 @@ import { camoIndex } from './camo';
 import { Debris, type Source } from './debris';
 import { Flares } from './flares';
 import { LAYERS, STATION } from './flight';
+import { Formation, March } from './formation';
 import { Landing } from './landing';
 import { readInstruments } from './instruments';
 import type { Lod } from './kit';
@@ -20,8 +21,8 @@ import { forge, geometryOf, type Shape } from './forge';
 import { FALLBACK_MODEL, MODELS } from './models';
 import type { UnitModel } from './models/model';
 import { noiseTexture } from './noise';
-import { UnitRig } from './rig';
-import { Room, type Body } from './room';
+import { HEADING_YAW, UnitRig } from './rig';
+import { MOST, Room, type Body } from './room';
 import { unitMaterials, type SharedUniforms } from './shader';
 import { Wrecks, type Cause } from './wrecks';
 
@@ -73,6 +74,8 @@ interface Held extends Drawn {
   looks: number;
   /** Helicopters only. */
   landing: Landing | null;
+  /** Whoever goes on foot, wheels or tracks. */
+  march: March | null;
 }
 
 /** It is exactly where somebody takes it. */
@@ -98,7 +101,8 @@ export class Units implements UnitVisuals {
   private readonly debris: Debris;
   private readonly wrecks: Wrecks;
   private readonly flares = new Flares();
-  private readonly room = new Room();
+  private readonly room: Room;
+  private readonly formation = new Formation();
   /** What stands for each of frame.units, in the same order. */
   private readonly rows: Held[] = [];
   /** Shots that have already drawn flares or been let past. */
@@ -116,6 +120,7 @@ export class Units implements UnitVisuals {
     noise = noiseTexture(),
   ) {
     this.shared = { noise, time: { value: 0 }, edge: { value: new Vector2() } };
+    this.room = new Room(ctx.terrain);
     this.debris = new Debris(ctx, this.shared);
     this.object.add(this.debris.object, this.flares.object);
     this.wrecks = new Wrecks(ctx, (d, count, force) => this.debris.throw(this.source(d), count, force));
@@ -316,7 +321,8 @@ export class Units implements UnitVisuals {
 
   /** Give everybody on the ground a place of its own before anybody is drawn, and guns something to watch. */
   private placeAll(frame: Frame): void {
-    const { rows, room } = this;
+    const { rows, room, formation } = this;
+    formation.begin();
     rows.length = frame.units.length;
     room.begin();
     for (let i = 0; i < rows.length; i++) {
@@ -327,13 +333,22 @@ export class Units implements UnitVisuals {
       const { rig } = h;
       const held = steered(e, frame);
       if (rig.flight) continue;
-      room.add(e, rig, h.batch.body, h.foe, held || !!this.ctx.modules.structures?.guide?.(e.id, exit), rig.seenFrame === 0);
+      const placed = held || !!this.ctx.modules.structures?.guide?.(e.id, exit);
+      const first = rig.seenFrame === 0;
+      const most = h.foe ? MOST.enemy : e.naval ? MOST.ship : MOST.friend;
+      if (h.march) {
+        h.march.see(e, rig, most, placed, frame.dt);
+        if (first) rig.pose.yaw = e.heading * HEADING_YAW;
+        formation.add(h.march, first);
+      }
+      room.add(e, rig, h.batch.body, most, placed, first, h.march);
       if (frame.nowMs * 0.001 >= h.looks) {
         h.looks = frame.nowMs * 0.001 + LOOK_ROUND_S * (0.8 + rig.seed * 0.4);
         rig.watches = held ? null : this.nearestFoe(e, frame);
       }
     }
-    room.settle(frame.dt);
+    formation.update(frame.dt, frame.state);
+    room.settle(frame.dt, frame.state);
   }
 
   /** The enemy in sight that the simulation will let it shoot at next: the nearest its weapon can hit. */
@@ -482,7 +497,7 @@ export class Units implements UnitVisuals {
     // A unit that comes back into sight starts afresh where it is now, not where it was lost.
     if (!h || h.rig.seenFrame < this.frameNo - 1) {
       const batch = this.batch(e.typeId);
-      h = { id: e.id, foe: false, batch, x: 0, z: 0, hp: e.hp, flared: -100, looks: 0, landing: batch.model.motion === 'helicopter' ? new Landing() : null, rig: new UnitRig(batch.model, e.id), team: 0, nation: 0, damage: 0, load: 0, light: 0, inside: false, grow: 1 };
+      h = { id: e.id, foe: false, batch, x: 0, z: 0, hp: e.hp, flared: -100, looks: 0, landing: batch.model.motion === 'helicopter' ? new Landing() : null, march: e.naval || e.layer === 'air' ? null : new March(), rig: new UnitRig(batch.model, e.id), team: 0, nation: 0, damage: 0, load: 0, light: 0, inside: false, grow: 1 };
       this.held.set(e.id, h);
     }
     return h;

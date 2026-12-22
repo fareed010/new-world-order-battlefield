@@ -140,6 +140,7 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
     getEntity: (id: number) => targets.get(id) ?? entities.find((e) => e.id === id),
     getUnitDef: (e: Entity) => defs.get(e.typeId),
     findPlayer: (id: string) => ({ countryId: COUNTRY_IDS[Number(id)] }),
+    isHostile: () => false,
   };
   let tick = START;
   let owed = 0;
