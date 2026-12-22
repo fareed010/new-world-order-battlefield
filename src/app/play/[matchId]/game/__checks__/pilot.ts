@@ -49,7 +49,7 @@ class Range {
       eye: { x: 0, y: 5, z: 0 }, look: { x: 1, y: 0, z: 0 },
       groundAhead: () => this.ground, heightAt: () => 0, unitSize: () => null, roofOf: () => 1, hasTurret: () => true, motionOf: () => 'wheeled',
     };
-    this.pilot = new Pilot({ sim: this.sim, seatId: 'n-0', nationId: 'n-0', send: (c) => this.send(c), release: (unitId) => void this.send({ type: 'RELEASE_UNIT', unitId }), sees: () => true }, eyes, own, 'third', { x: 0, y: 0, z: 0 });
+    this.pilot = new Pilot({ sim: this.sim, seatId: 'n-0', nationId: 'n-0', send: (c) => this.send(c), lag: () => this.delay + 1, release: (unitId) => void this.send({ type: 'RELEASE_UNIT', unitId }), sees: () => true }, eyes, own, 'third', { x: 0, y: 0, z: 0 });
   }
 
   send(cmd: LocalCommand): boolean {

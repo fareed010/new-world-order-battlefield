@@ -427,6 +427,8 @@ export interface HudSnapshot {
   stalled: boolean;
   bufferedTicks: number;
   waitingFor: string[];
+  /** Online, below real time: whose line holds the match back (a name, or this seat's own), else null. */
+  slowLine: { name: string; own: boolean } | null;
   /**
    * Seconds left of the relay's disconnect grace for the waited-on seats it holds (WAITING.away):
    * after it a disconnected commander's seat is released and the match goes on. Null when not
@@ -1200,6 +1202,7 @@ export class GameController {
       cam: this.cam,
       canvas: () => this.canvas,
       send: (cmd) => this.canSend() && gateCommand(this.sim, this.localSeatId, this.localNationId, cmd) === null && this.loop.issue(cmd),
+      lag: () => this.loop.lag,
       order: (cmd, spoken) => (spoken ? this.issue(cmd) : this.canSend() && gateCommand(this.sim, this.localSeatId, this.localNationId, cmd) === null && this.loop.issue(cmd)),
       stepBuild: () => this.stepDeck(),
       closeBuild: () => this.releaseDeck(),
@@ -6511,16 +6514,18 @@ export class GameController {
     const me = sim.findPlayer(this.localNationId);
     const nameOf = (id: PlayerId) =>
       id === NEUTRAL_OWNER_ID ? 'Neutral' : (this.config.players.find((p) => p.id === id)?.name ?? id);
+    const seatName = (id: PlayerId) => {
+      const nation = nationOfSeat(this.config, id);
+      return nation === this.localNationId ? (sim.findSeat(id)?.name ?? nameOf(nation)) : nameOf(nation);
+    };
     const waitingFor: string[] = [
       ...new Set(
         (relaySnap.waiting?.waitingFor ?? [])
           .filter((id) => id !== this.localSeatId)
-          .map((id) => {
-            const nation = nationOfSeat(this.config, id);
-            return nation === this.localNationId ? (sim.findSeat(id)?.name ?? nameOf(nation)) : nameOf(nation);
-          }),
+          .map(seatName),
       ),
     ];
+    const { slowSeat } = this.loop;
     // Count down only for waited-on seats the relay holds in their disconnect grace (WAITING.away):
     // a seat that is connected but slow is not on a timer, so no countdown is promised for it.
     const waitingMsg = relaySnap.waiting;
@@ -6553,7 +6558,7 @@ export class GameController {
             .filter((x) => x.id !== this.localSeatId)
             .map((x) => {
               const nation = nationOfSeat(this.config, x.id);
-              const name = nation === this.localNationId ? (sim.findSeat(x.id)?.name ?? nameOf(nation)) : nameOf(nation);
+              const name = seatName(x.id);
               // A seat with a squadmate still in the fight leaves its nation playing on. Only seats still in
               // play count (polish loop 56): a squadmate who already left (SEAT_LEFT) is no one fighting on.
               const forfeits = parkedSeatForfeits(st.seats, st.players, nation, x.id, relaySnap.parked.map((q) => q.id));
@@ -6987,6 +6992,7 @@ export class GameController {
       // The relay names seats: a co-seat of our own nation is shown by its seat name, other seats by
       // their nation (each name once).
       waitingFor,
+      slowLine: slowSeat === null ? null : { name: seatName(slowSeat), own: slowSeat === this.localSeatId },
       waitingGraceS,
       waitingStallS,
       waitingElapsedS,

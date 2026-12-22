@@ -6396,6 +6396,63 @@ test('polish 66: lobby PING updates push no unchanged FEED_BATTLES; a real chang
   });
 }, { ...PROD_ABUSE, ...NO_WAITING_TIMERS });
 
+test('match: the input delay follows the lines, and a slow match names the seat it waits for', 2, (relay) => {
+  clock.t = 1_000_000;
+  paceTimers.reset();
+  const { cs, config } = startNations(relay, ['usa', 'germany']);
+  const [host, guest] = cs;
+  const both = [host, guest];
+  const sent = new Map(both.map((c) => [c, config.inputDelayTicks - 1] as const));
+  let delay = config.inputDelayTicks;
+  let pinged = -Infinity;
+  let played = 0;
+  const due: { at: number; run: () => void }[] = [];
+  // The ticks filled in at the start are answered at once.
+  for (const c of both) {
+    for (let t = delay; t < 2 * delay; t++) c.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [] });
+    sent.set(c, 2 * delay - 1);
+  }
+  /** `seconds` of play; the guest's submissions arrive `lateMs` after the tick they answer. */
+  const play = (seconds: number, rttMs: number, lateMs: number) => {
+    const from = played;
+    const changes: number[] = [];
+    const slow = new Set<string>();
+    for (const end = clock.t + seconds * 1000; clock.t < end; clock.t += 10) {
+      paceTimers.run();
+      if (clock.t - pinged >= 2000) {
+        pinged = clock.t;
+        guest.send({ type: 'PING', clientTime: 0, rttMs });
+      }
+      for (const m of host.ticks().slice(played)) {
+        played++;
+        if (m.delay !== undefined) changes.push((delay = m.delay));
+        if (m.slow !== undefined) slow.add(m.slow);
+        for (const c of both) {
+          const through = m.tick + delay;
+          due.push({ at: clock.t + (c === guest ? lateMs : 0), run: () => {
+            for (let t = sent.get(c)! + 1; t <= through; t++) c.send({ type: 'SUBMIT_COMMANDS', tick: t, commands: [] });
+            sent.set(c, Math.max(sent.get(c)!, through));
+          } });
+        }
+      }
+      for (let i = 0; i < due.length; ) if (due[i].at <= clock.t) due.splice(i, 1)[0].run();
+      else i++;
+    }
+    return { hz: (played - from) / seconds, changes, slow: [...slow] };
+  };
+  const good = play(6, 40, 40);
+  assert(good.hz > 19 && good.changes.length === 0 && good.slow.length === 0, `a good line keeps ${JSON.stringify(good)}`);
+  const bad = play(12, 400, 400);
+  eq(bad.changes, [9], 'a line that got worse');
+  assert(bad.hz > 16, `the pace after it: ${bad.hz}`);
+  eq(play(6, 400, 400).hz >= 19.5, true, 'full pace on the bad line');
+  const awful = play(8, 900, 900);
+  eq(awful.slow, [guest.id], 'the seat beyond what the delay can cover is named');
+  const calm = play(120, 40, 40);
+  eq(calm.changes, [13, 12, 11, 10, 9, 8, 7, 6, 5, 4], 'back a tick at a time');
+  assert(calm.hz > 19.5, `the pace on the way back: ${calm.hz}`);
+}, { ...PROD_ABUSE, ...FAKE_TIMERS, ...NO_WAITING_TIMERS });
+
 test('polish 66: a feed subscriber past the idle send cap gets no more feed messages and is dropped', 2, (relay) => {
   clock.t = 1_000_000;
   withFeedTimers((run) => {

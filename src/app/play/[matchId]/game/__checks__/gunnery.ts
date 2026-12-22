@@ -100,7 +100,7 @@ check(close('he_shell', 5, 1) > 0.2 && close('he_shell', 2, 0) === 0, 'a shell i
     eye: { x: 40, y: 0.5, z: 40 }, look,
     groundAhead: () => null, heightAt: () => 0, unitSize: () => ({ radius: 0.3, height: 0.5 }), roofOf: () => 1, hasTurret: () => true, motionOf: () => 'tracked',
   };
-  const p = new Pilot({ sim, seatId: 'n-0', nationId: 'n-0', send: () => true, release: () => {}, sees: () => true }, eyes, me, 'first', { x: 0, y: 0, z: 0 });
+  const p = new Pilot({ sim, seatId: 'n-0', nationId: 'n-0', send: () => true, lag: () => sim.config.inputDelayTicks + 1, release: () => {}, sees: () => true }, eyes, me, 'first', { x: 0, y: 0, z: 0 });
   let asked: { at: number; z: number } | null = null;
   let met = Infinity;
   for (let i = 0; i < 24; i++) {
@@ -130,7 +130,7 @@ check(close('he_shell', 5, 1) > 0.2 && close('he_shell', 2, 0) === 0, 'a shell i
     eye: { x: 40, y: 0.5, z: 40 }, look: { x: 1, y: 0, z: 0 },
     groundAhead: () => null, heightAt: () => 0, unitSize: () => ({ radius: 0.3, height: 0.5 }), roofOf: () => 1, hasTurret: () => true, motionOf: () => 'tracked',
   };
-  const p = new Pilot({ sim, seatId: 'n-0', nationId: 'n-0', send: () => true, release: () => {}, sees: () => true }, eyes, me, 'first', { x: 0, y: 0, z: 0 });
+  const p = new Pilot({ sim, seatId: 'n-0', nationId: 'n-0', send: () => true, lag: () => sim.config.inputDelayTicks + 1, release: () => {}, sees: () => true }, eyes, me, 'first', { x: 0, y: 0, z: 0 });
   p.frame(0.05, 1);
   check(p.sighted.entity === target && p.sighted.inRange && !p.sighted.cover, `a target in the open is not blocked (${p.sighted.entity?.typeId}, ${p.sighted.range})`);
   sim.state.tiles[40 * sim.state.width + 42] = Terrain.Rock;

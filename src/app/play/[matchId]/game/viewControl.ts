@@ -98,6 +98,8 @@ export interface ViewHost {
   canvas(): HTMLCanvasElement | null;
   /** Queue a command, silently refused while nothing may be sent. */
   send(cmd: LocalCommand): boolean;
+  /** Ticks from now until a command sent now runs. */
+  lag(): number;
   /** Queue an order to other units: `spoken` ones are answered and refused aloud, renewals are silent. */
   order(cmd: LocalCommand, spoken: boolean): boolean;
   /** Z: open the build cards for the number keys, or go to the next tab. */
@@ -182,6 +184,7 @@ export class ViewControl {
       seatId: host.seatId,
       nationId: host.nationId,
       send: (cmd) => host.send(cmd),
+      lag: () => host.lag(),
       sees: (e) => host.sees(e),
       release: (id) => this.release(id),
     };
@@ -595,7 +598,7 @@ export class ViewControl {
    */
   private reconcile(): void {
     const { sim, seatId } = this.host;
-    if (this.pilot?.driving || sim.tick <= this.releasedTick + sim.config.inputDelayTicks + CONTROL_GRACE_TICKS) return;
+    if (this.pilot?.driving || sim.tick <= this.releasedTick + this.host.lag() + CONTROL_GRACE_TICKS) return;
     const driven = sim.drivenUnitOf(seatId);
     if (driven) this.release(driven.id);
   }

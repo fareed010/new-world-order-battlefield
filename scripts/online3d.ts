@@ -3,11 +3,13 @@
  *
  *   npm run test:online3d                   everything (needs Chrome; under a minute once the pages are compiled)
  *     --delay=150 --jitter=50               one-way delay of the line, and how much later a message may be, in ms
+ *     --worse=100                           added to that on one player's line in the middle of the match
  *     --shots=dir                           save pictures of the key moments
  *
  * They open and join a briefing by invite, drive soldiers at each other with the keyboard, shoot, and one
- * falls. One page is reloaded with a key held down, the other's line is cut; both take their seats back. An
- * offer between the two is declined, the AI's is accepted, the other commander leaves, and the allies win.
+ * falls. One page is reloaded with a key held down, the other's line is cut; both take their seats back. One
+ * line gets worse, and the match keeps its pace. An offer between the two is declined, the AI's is accepted, the
+ * other commander leaves, and the allies win.
  *
  * Fails on: state hashes that differ, a tick rate well below real time, a driven unit that jumps or stays
  * driven without a driver, or an enemy handed to the 3D view that none of the nation's own eyes can see.
@@ -27,6 +29,7 @@ import { acquireLock } from './processLock';
 const flag = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const DELAY_MS = Number(flag('delay') ?? 150);
 const JITTER_MS = Number(flag('jitter') ?? 50);
+const WORSE_MS = Number(flag('worse') ?? 100);
 const SHOTS = flag('shots');
 /** The whole run, server start excluded. */
 const LIMIT_MS = 110_000;
@@ -82,6 +85,7 @@ class Line {
   private route: WebSocketRoute | null = null;
   private relay: WebSocket | null = null;
   private down = false;
+  delayMs = DELAY_MS;
   readonly errors: string[] = [];
   readonly sent = new Map<string, number>();
   connections = 0;
@@ -105,7 +109,7 @@ class Line {
       if (queue.length) setTimeout(pump, Math.max(1, queue[0].at - performance.now()));
     };
     return (run) => {
-      queue.push({ at: performance.now() + DELAY_MS + Math.random() * JITTER_MS, run });
+      queue.push({ at: performance.now() + this.delayMs + Math.random() * JITTER_MS, run });
       if (queue.length === 1) setTimeout(pump, queue[0].at - performance.now());
     };
   }
@@ -344,6 +348,21 @@ async function comeBack(a: Player, b: Player): Promise<void> {
   await a.page.keyboard.press('Escape');
 }
 
+/** One line gets worse for good: the match plans further ahead and keeps its pace. */
+async function worsen(a: Player, b: Player): Promise<void> {
+  const before = await a.probe((p) => p.inputDelay());
+  b.line.delayMs += WORSE_MS;
+  await until('the match to plan further ahead', async () => (await a.probe((p) => p.inputDelay())) > before, 9000);
+  await sleep(2500);
+  await a.probe((p) => p.measure());
+  await sleep(4000);
+  const { hz } = await a.probe((p) => p.measured());
+  const [da, db] = await Promise.all([a, b].map((p) => p.probe((q) => q.inputDelay())));
+  said(`${b.name}'s line got ${WORSE_MS} ms worse: commands take ${da} ticks instead of ${before}, ${hz.toFixed(1)} ticks/s`);
+  check(hz > TICK_HZ * LEAST_PACE, `the match runs at ${hz.toFixed(1)} ticks a second after a line got worse`);
+  check(Math.abs(da - db) <= 1, `the pages plan ${da} and ${db} ticks ahead`);
+}
+
 async function makeAllies(a: Player, b: Player): Promise<{ ally: Player; rival: Player }> {
   const players = (p: Player) => p.page.getByRole('button', { name: /^Players/ });
   const pins = (p: Player) => p.page.getByRole('list', { name: 'Alliance offers' });
@@ -399,6 +418,7 @@ async function main(): Promise<void> {
     said(`both landed; commands take ${await a.probe((p) => p.inputDelay())} ticks`);
     await duel(a, b);
     await comeBack(a, b);
+    await worsen(a, b);
     const { ally, rival } = await makeAllies(a, b);
     // The rival's page is about to go.
     for (const p of all) await checkFog(p);

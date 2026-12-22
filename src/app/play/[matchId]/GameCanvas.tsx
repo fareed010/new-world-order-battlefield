@@ -21,7 +21,7 @@ import { controlsSeen } from '@/lib/controlsSeen';
 import { learnedChoice, simpleControls, simpleControlsOn } from '@/lib/simpleControls';
 import { fieldOrders, fieldOrdersMount, usedOrdersChoice } from '@/lib/fieldOrders';
 import { getGameController, type HudSnapshot } from './game/controller';
-import { parkedNotice, waitingNotice } from './game/waitingNotice';
+import { parkedNotice, slowNotice, waitingNotice } from './game/waitingNotice';
 import type { MatchStatsRow } from './game/results';
 import { MISSION_SECONDS, TOUCH_TIP_TEXT, connectionLostCopy, desyncCopy, missionShortText, missionText, enemySuperweaponReadyText, remnantLiveText, remnantText, spaceAlertTarget } from './game/hudText';
 import MatchStats from './MatchStats';
@@ -883,6 +883,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const waitingText = waiting
     ? waitingNotice({ names: hud.waitingFor, elapsedS: hud.waitingElapsedS, stallS: hud.waitingStallS, graceS: hud.waitingGraceS, catchingUp: hud.waitingCatchingUp, selfCatchingUp: hud.waitingSelfCatchingUp })
     : null;
+  const slowText = slowNotice(hud.slowLine);
   const parkedText = isSkirmish ? null : parkedNotice(hud.parkedSeats);
   // "Continue without them" (the controller offers it once the relay has held the battle long enough).
   const stopWaitingTick = waitingText ? hud.stopWaitingTick : null;
@@ -1599,6 +1600,12 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                   Continue without them
                 </button>
               )}
+            </div>
+          )}
+
+          {!waiting && !finished && !isSkirmish && slowText && (
+            <div role="status" className="max-w-full rounded border border-amber-400/30 bg-black/75 px-3 py-1.5 text-center text-[13px] text-amber-200/90 shadow-lg">
+              {slowText}
             </div>
           )}
 

@@ -145,7 +145,7 @@ export function installProbe(): void {
     drawing: () => !!game() && world(need())?.stage === 'drawing',
     ready: () => need().views.commanding,
     tick: () => need().sim.tick,
-    inputDelay: () => need().config.inputDelayTicks,
+    inputDelay: () => need().loop.lag - 1,
     riding: () => pilot()?.unitId ?? null,
     isFallen: () => need().views.mourning,
     driven: () => need().sim.drivenUnitOf(need().localSeatId)?.id ?? null,

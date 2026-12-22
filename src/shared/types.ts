@@ -11,8 +11,10 @@
  * -----------------
  * 1. On START_MATCH the server immediately broadcasts empty TICKs 0..inputDelayTicks-1.
  * 2. A client may simulate tick N only after receiving TICK N.
- * 3. Right after simulating tick N, the client sends exactly one SUBMIT_COMMANDS for
- *    tick N + inputDelayTicks (an empty `commands` array is valid and required).
+ * 3. Right after simulating tick N, the client sends one SUBMIT_COMMANDS (an empty `commands` array is
+ *    valid and required) for every tick up to N + D it has not submitted yet. D starts as
+ *    inputDelayTicks; a TICK with `delay` changes it from that tick on. So a longer D is met with several
+ *    submissions at once, a shorter one with none for a while. The simulation never reads D.
  * 4. The server broadcasts TICK N once every *connected* player has submitted for N.
  *    Disconnected players are no longer waited on. A seat whose socket dropped mid-match is still
  *    waited on for a short disconnect grace (M2.8): a REJOIN with its reconnect token inside the grace
@@ -29,8 +31,9 @@
  * 31 (globe loop 7): the commands DRIVE, FIRE_AT and RELEASE_UNIT.
  * 32 (globe loop 26): the command USE_ABILITY.
  * 33 (globe loop 28): RoomSettings.mapEvents and MatchConfig.mapEvents.
+ * 34: TICK may change the input delay (`delay`) and name the seat that holds the match back (`slow`).
  */
-export const PROTOCOL_VERSION = 33;
+export const PROTOCOL_VERSION = 34;
 
 /** Default disconnect grace: a dropped seat is held this long for REJOIN before SEAT_LEFT (server/relay.ts). */
 export const DISCONNECT_GRACE_MS = 15_000;
@@ -336,7 +339,7 @@ export type AIDifficultyId = (typeof AI_DIFFICULTY_IDS)[number];
 export function isAIDifficultyId(v: unknown): v is AIDifficultyId {
   return (AI_DIFFICULTY_IDS as readonly unknown[]).includes(v);
 }
-/** The least a match plans ahead; the relay takes more for far-away players (inputDelayFor in server/relay.ts). */
+/** The least a match plans ahead; the relay takes more for far-away players, also during a match (inputDelayFor in server/relay.ts). */
 export const DEFAULT_INPUT_DELAY_TICKS = 3;
 /**
  * Max commands in one SUBMIT_COMMANDS. The server rejects larger submissions (it then records
@@ -1332,6 +1335,10 @@ export interface TickMsg {
   type: 'TICK';
   tick: Tick;
   commands: GameCommand[];
+  /** From this tick on, clients submit this many ticks ahead (the lines got slower or faster). */
+  delay?: number;
+  /** The match runs below real time, and this seat's submissions are what it waits for. */
+  slow?: PlayerId;
 }
 
 /** Sent when a tick has been blocked for a while, so clients can show "waiting for…". */

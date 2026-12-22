@@ -6,8 +6,9 @@
  *
  * Lockstep contract (src/shared/types.ts):
  * - Tick N is simulated only after TICK N has been received.
- * - Right after simulating tick N exactly one submission for N + inputDelayTicks is sent
- *   (empty allowed). Local commands issued since the previous submission go into it.
+ * - Right after simulating tick N every tick up to N + inputDelay not submitted yet is (empty allowed):
+ *   one as a rule, several when TICK.delay has just grown, none while it shrinks. Local commands issued
+ *   since go into the first of them.
  * - At most MAX_COMMANDS_PER_TICK commands, MAX_COMMAND_IDS_PER_TICK ids and
  *   MAX_COMMAND_BYTES_PER_TICK serialized bytes go into one submission; the rest stay pending
  *   for the following ticks (the server rejects larger submissions).
@@ -53,6 +54,8 @@ export const ACK_INTERVAL_TICKS = STATE_HASH_INTERVAL_TICKS;
 /** Buffered ticks above which the loop catches up regardless of the accumulator. */
 const CATCH_UP_THRESHOLD = 3;
 const MAX_STEPS_PER_UPDATE = 10;
+/** The relay names a slow seat every two seconds of slow play; the name stands a little longer. */
+const SLOW_SHOWN_TICKS = 50;
 /** Clamp for a single frame delta (tab switch etc.). */
 const MAX_FRAME_MS = 250;
 /** Game speeds a single-player skirmish may run at (percent of real time; polish loop 31). */
@@ -89,6 +92,11 @@ export class LockstepLoop {
   onStepped: ((tick: number, commands: readonly GameCommand[]) => void) | null = null;
   /** The hook threw once already (logged once, then ignored). */
   private hookFailed = false;
+  /** Ticks ahead this client submits: the match's own, until a TICK says otherwise. */
+  private delay: number;
+  private submittedThrough: number;
+  /** The seat the relay last named as holding the match back, and at which tick. */
+  private slowed: { seat: PlayerId; tick: number } | null = null;
 
   constructor(
     readonly sim: Simulation,
@@ -102,9 +110,21 @@ export class LockstepLoop {
     const hz = sim.config.tickRateHz > 0 ? sim.config.tickRateHz : 20;
     this.stepMs = 1000 / hz;
     this.ai = LocalAIDriver.forSim(sim);
+    this.delay = sim.config.inputDelayTicks;
+    this.submittedThrough = sim.tick + this.delay;
   }
 
-  /** Queue a local command; it is sent with the next submission (executes inputDelayTicks later). */
+  /** Ticks from now until a command issued now runs. */
+  get lag(): number {
+    return Math.max(1, this.submittedThrough + 1 - this.sim.tick);
+  }
+
+  /** The seat whose line slows the match down now, or null. */
+  get slowSeat(): PlayerId | null {
+    return this.slowed && this.sim.tick - this.slowed.tick < SLOW_SHOWN_TICKS ? this.slowed.seat : null;
+  }
+
+  /** Queue a local command; it is sent with the next submission (executes `lag` ticks later). */
   issue(cmd: LocalCommand): boolean {
     // Steering and aiming come once per frame: a newer one replaces the one still waiting.
     const next = keepLatestHeld([...this.pending, { ...cmd, seq: this.seq } as GameCommandInput]);
@@ -178,9 +198,11 @@ export class LockstepLoop {
     this.ai?.afterStep(next.tick);
     // The lockstep contract first (every peer waits on this submission), presentation last: a
     // throwing HUD hook must never cost a tick's submission (polish loop 43).
-    const commands = this.pending.splice(0, this.submissionSize());
-    if (this.transport.submit(next.tick + sim.config.inputDelayTicks, commands) === false && commands.length > 0) {
-      this.pending.unshift(...commands);
+    if (next.delay !== undefined) this.delay = next.delay;
+    if (next.slow !== undefined) this.slowed = { seat: next.slow, tick: next.tick };
+    while (this.submittedThrough < next.tick + this.delay) {
+      const commands = this.pending.splice(0, this.submissionSize());
+      if (this.transport.submit(++this.submittedThrough, commands) === false && commands.length > 0) this.pending.unshift(...commands);
     }
     const rec = sim.getStateHash(next.tick);
     if (rec) this.transport.ack(rec.tick, rec.hash, rec.parts);

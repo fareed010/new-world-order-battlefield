@@ -145,7 +145,7 @@ import {
 } from '../src/shared/types';
 
 /** The relay never plans further ahead than this: beyond it a match slows down rather than answer later still. */
-export const MAX_INPUT_DELAY_TICKS = 10;
+export const MAX_INPUT_DELAY_TICKS = 14;
 /** On top of the round trip: a frame until the page runs a tick, and a message that comes a little late. */
 const INPUT_DELAY_MARGIN_MS = 50;
 
@@ -159,6 +159,16 @@ export function inputDelayFor(pingsMs: readonly (number | null)[]): number {
   const ticks = Math.ceil(((worst + INPUT_DELAY_MARGIN_MS) * TICK_RATE_HZ) / 1000);
   return Math.min(MAX_INPUT_DELAY_TICKS, Math.max(DEFAULT_INPUT_DELAY_TICKS, ticks));
 }
+
+/** During a match: how often the delay is reviewed, how long lines must be better before it comes down a tick, and how soon the next. */
+const DELAY_REVIEW_TICKS = TICK_RATE_HZ / 2;
+const DELAY_CALM_MS = 20_000;
+const DELAY_STEP_DOWN_MS = 4000;
+/** The pace is judged over this many ticks; below this share of real time the seat waited for most is named (TICK.slow). */
+const PACE_WINDOW_TICKS = 2 * TICK_RATE_HZ;
+const SLOW_PACE = 0.85;
+/** Fewer waits than this in a window are one long stop (a page loading, a frozen tab), which WAITING tells of. */
+const SLOW_WAITS = 6;
 
 export interface RelayOptions {
   /** Minimum nations (and so players) before a match may start (1..8). */
@@ -736,6 +746,13 @@ interface Room {
   config: MatchConfig | null;
   /** Next tick to broadcast. */
   nextTick: Tick;
+  /** Ticks ahead the seats submit now (MatchConfig.inputDelayTicks until TICK.delay changes it). */
+  inputDelay: number;
+  /** What the last review of the lines asked for, and since when they have needed less than they get. */
+  delayAsked: number;
+  delayCalmSince: number;
+  /** Start of the pace window, and how often each seat's submission was the one a tick waited for in it. */
+  paceWindow: { tick: Tick; at: number; waited: Map<PlayerId, number> };
   /** tick -> (player -> commands). A player key being present means "submitted". */
   submissions: Map<Tick, Map<PlayerId, GameCommand[]>>;
   acks: Map<Tick, Map<PlayerId, AckRecord>>;
@@ -1792,6 +1809,9 @@ export function createRelay(options: RelayOptions): Relay {
     // Pre-fill the input-delay window with empty ticks so the clients can start simulating.
     for (let t = 0; t < room.config.inputDelayTicks; t++) broadcastTick(room, { type: 'TICK', tick: t, commands: [] });
     room.nextTick = room.config.inputDelayTicks;
+    room.inputDelay = room.delayAsked = room.config.inputDelayTicks;
+    room.delayCalmSince = room.startedAtClock;
+    room.paceWindow = { tick: room.nextTick, at: room.startedAtClock, waited: new Map() };
     armWaitingNotice(room);
   }
 
@@ -1825,7 +1845,7 @@ export function createRelay(options: RelayOptions): Relay {
 
   /** The newest tick that may be broadcast now: the wall-clock pace plus PACE_SLACK_TICKS. */
   function pacedBroadcastBound(room: Room): number {
-    const delay = room.config?.inputDelayTicks ?? DEFAULT_INPUT_DELAY_TICKS;
+    const delay = room.inputDelay;
     const elapsed = Math.max(0, now() - room.paceAnchor);
     return delay + Math.floor((elapsed * TICK_RATE_HZ) / 1000) + PACE_SLACK_TICKS;
   }
@@ -1833,7 +1853,7 @@ export function createRelay(options: RelayOptions): Relay {
   /** nextTick is fully submitted but not yet due: flush again when it is. */
   function armPaceTimer(room: Room) {
     if (room.paceTimer !== null) return;
-    const delay = room.config?.inputDelayTicks ?? DEFAULT_INPUT_DELAY_TICKS;
+    const delay = room.inputDelay;
     const dueAt = room.paceAnchor + Math.ceil(((room.nextTick - delay - PACE_SLACK_TICKS) * 1000) / TICK_RATE_HZ);
     room.paceTimer = timers.set(
       () =>
@@ -1846,8 +1866,38 @@ export function createRelay(options: RelayOptions): Relay {
     );
   }
 
-  /** Broadcast every consecutive tick that all connected players have submitted and that is due. */
-  function flushTicks(room: Room) {
+  /**
+   * The new input delay when the lines have changed since the last review, or undefined. A line that got worse is met
+   * as soon as two reviews agree on it (one late PING is no trend), one that got better a tick at a time.
+   */
+  function reviewDelay(room: Room): number | undefined {
+    if (room.nextTick % DELAY_REVIEW_TICKS !== 0) return undefined;
+    const active = new Set(lockstepIds(room));
+    const asked = inputDelayFor(room.lobby.players.filter((p) => active.has(p.id)).map((p) => p.pingMs));
+    const agreed = Math.min(asked, room.delayAsked);
+    room.delayAsked = asked;
+    const t = now();
+    if (asked >= room.inputDelay) room.delayCalmSince = t;
+    if (agreed > room.inputDelay) return (room.inputDelay = agreed);
+    // One tick of difference is no reason to change anything.
+    if (asked >= room.inputDelay - 1 || t - room.delayCalmSince < DELAY_CALM_MS) return undefined;
+    room.delayCalmSince = t - DELAY_CALM_MS + DELAY_STEP_DOWN_MS;
+    return --room.inputDelay;
+  }
+
+  /** At the end of a pace window that ran clearly below real time: the seat it mostly waited for. */
+  function reviewPace(room: Room): PlayerId | undefined {
+    const w = room.paceWindow;
+    const ticks = room.nextTick - w.tick;
+    if (ticks < PACE_WINDOW_TICKS) return undefined;
+    const real = ((now() - w.at) * TICK_RATE_HZ) / 1000;
+    const [worst] = [...w.waited].sort((a, b) => b[1] - a[1]);
+    room.paceWindow = { tick: room.nextTick, at: now(), waited: new Map() };
+    return worst && worst[1] >= SLOW_WAITS && ticks < real * SLOW_PACE ? worst[0] : undefined;
+  }
+
+  /** Broadcast every consecutive tick that all connected players have submitted and that is due. `by` = the seat that just submitted. */
+  function flushTicks(room: Room, by?: PlayerId) {
     let advanced = false;
     for (;;) {
       const subs = room.submissions.get(room.nextTick);
@@ -1866,15 +1916,17 @@ export function createRelay(options: RelayOptions): Relay {
       const sorted = subs ? [...subs.values()].flat().sort(compareCommands) : [];
       const commands = filterTick(room, room.nextTick, sorted);
       room.submissions.delete(room.nextTick);
-      broadcastTick(room, { type: 'TICK', tick: room.nextTick, commands });
+      if (by !== undefined && !advanced) room.paceWindow.waited.set(by, (room.paceWindow.waited.get(by) ?? 0) + 1);
+      const delay = tickPacing ? reviewDelay(room) : undefined;
+      const slow = tickPacing ? reviewPace(room) : undefined;
+      broadcastTick(room, { type: 'TICK', tick: room.nextTick, commands, ...(delay !== undefined ? { delay } : {}), ...(slow !== undefined ? { slow } : {}) });
       // Polish loop 66: broadcastTick may terminate an over-cap socket and so destroy the room.
       if (rooms.get(room.lobby.matchId) !== room) return;
       room.nextTick += 1;
       advanced = true;
       // A room that fell behind the pace (blocked on a seat, a slow loader) gets at most
       // PACE_SLACK_TICKS of catch-up, not every tick it missed: carry the anchor forward.
-      const delay = room.config?.inputDelayTicks ?? DEFAULT_INPUT_DELAY_TICKS;
-      const minAnchor = now() - Math.floor(((room.nextTick - delay) * 1000) / TICK_RATE_HZ);
+      const minAnchor = now() - Math.floor(((room.nextTick - room.inputDelay) * 1000) / TICK_RATE_HZ);
       if (room.paceAnchor < minAnchor) room.paceAnchor = minAnchor;
     }
     if (advanced) {
@@ -2590,6 +2642,10 @@ export function createRelay(options: RelayOptions): Relay {
       sockets: new Map(),
       config: null,
       nextTick: 0,
+      inputDelay: DEFAULT_INPUT_DELAY_TICKS,
+      delayAsked: 0,
+      delayCalmSince: 0,
+      paceWindow: { tick: 0, at: 0, waited: new Map() },
       submissions: new Map(),
       acks: new Map(),
       firstDesyncTick: null,
@@ -3404,7 +3460,7 @@ export function createRelay(options: RelayOptions): Relay {
           cleaned.map((c) => ({ ...c, playerId: client.id, tick }) as GameCommand),
         );
         room.submissions.set(tick, subs);
-        return flushTicks(room);
+        return flushTicks(room, client.id);
       }
 
       case 'REPORT_EVENT': {

@@ -57,6 +57,12 @@ export function waitingNotice({ names, elapsedS, stallS, graceS, catchingUp = fa
   return { title, detail: null };
 }
 
+/** The match keeps moving, but slower than real time: whose line it is. */
+export function slowNotice(slow: { name: string; own: boolean } | null): string | null {
+  if (!slow) return null;
+  return slow.own ? 'Your connection is slow · the battle runs slower for everyone' : `Slow connection: ${slow.name} · the battle runs slower`;
+}
+
 /** A lockstep stall shows the banner only once it has lasted this long (short catch-up hiccups stay invisible)... */
 export const STALL_BANNER_SHOW_MS = 1200;
 /** ...or once the relay names a waited-on seat; once shown, it stays up at least this long (no blinking). */

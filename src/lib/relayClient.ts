@@ -1676,8 +1676,9 @@ export class RelayClient {
         }
         if (Number.isFinite(rtt) && rtt >= 0) {
           const prev = this.snapshot.pingMs;
-          // Light smoothing so the indicator does not flicker.
-          this.update({ pingMs: Math.round(prev === null ? rtt : prev * 0.6 + rtt * 0.4) });
+          // Light smoothing so the indicator does not flicker; a line getting worse shows sooner, for the relay plans by it.
+          const weight = prev !== null && rtt > prev ? 0.7 : 0.4;
+          this.update({ pingMs: Math.round(prev === null ? rtt : prev + (rtt - prev) * weight) });
         }
         break;
       }

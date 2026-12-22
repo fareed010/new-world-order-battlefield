@@ -84,6 +84,8 @@ export interface PilotHost {
   readonly nationId: PlayerId;
   /** Queue a command; false = not now (paused, match over, not permitted). */
   send(cmd: LocalCommand): boolean;
+  /** Ticks from now until a command sent now runs. */
+  lag(): number;
   /** Hand a unit back to its own orders. Never refused: it also goes out of a paused match. */
   release(unitId: EntityId): void;
   sees(e: Readonly<Entity>): boolean;
@@ -166,6 +168,8 @@ export class Pilot<Aim extends Vec3 = Vec3> {
   private abilityAsked = false;
   private sentAim: { x: number; y: number } | EntityId | null = null;
   private askedTick = 0;
+  /** When the last steering order was sent. */
+  private saidTick = 0;
   private inputTick: number;
   private facedTick = 0;
   private shotTick: number;
@@ -250,7 +254,8 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     if (!this.host.send({ type: 'DRIVE', unitId: this.unitId, heading, throttle })) return false;
     const { sim } = this.host;
     this.askedTick = this.facedTick = sim.tick;
-    this.sent = { tick: sim.tick + sim.config.inputDelayTicks + 1, heading, throttle };
+    this.saidTick = sim.tick;
+    this.sent = { tick: sim.tick + this.host.lag(), heading, throttle };
     this.sentAim = null;
     this.inputs.length = 0;
     this.inputs.push(this.sent);
@@ -273,7 +278,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     this.gunnery.afterStep(u, nowMs);
     if (u.lastCrushTick === sim.tick) this.kick = Math.max(this.kick, CRUSH_KICK);
     this.learnCourse();
-    if (this.driving && sim.tick > this.askedTick + sim.config.inputDelayTicks + CONTROL_GRACE_TICKS && sim.drivenUnitOf(this.host.seatId)?.id !== u.id) {
+    if (this.driving && sim.tick > this.askedTick + this.host.lag() + CONTROL_GRACE_TICKS && sim.drivenUnitOf(this.host.seatId)?.id !== u.id) {
       this.driving = false;
       this.sentAim = null;
     }
@@ -303,11 +308,11 @@ export class Pilot<Aim extends Vec3 = Vec3> {
       const off = Math.abs((((to - this.nextHeading) % 256) + 384) % 256 - 128);
       if (off >= FACE_STEPS && !this.keepsHull(u)) heading = to;
     }
-    const said = this.sent.tick - sim.config.inputDelayTicks - 1;
-    if (heading === this.sent.heading && throttle === this.sent.throttle && sim.tick - said < REPEAT_TICKS) return;
+    if (heading === this.sent.heading && throttle === this.sent.throttle && sim.tick - this.saidTick < REPEAT_TICKS) return;
     if (!this.host.send({ type: 'DRIVE', unitId: u.id, heading, throttle })) return;
     this.facedTick = sim.tick;
-    this.sent = { tick: sim.tick + sim.config.inputDelayTicks + 1, heading, throttle };
+    this.saidTick = sim.tick;
+    this.sent = { tick: sim.tick + this.host.lag(), heading, throttle };
     this.inputs.push(this.sent);
   }
 
@@ -386,7 +391,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
   private predict(u: Entity): void {
     const { sim } = this.host;
     const { tick } = sim;
-    const ahead = sim.config.inputDelayTicks + 1;
+    const ahead = this.host.lag();
     while (this.inputs.length > 1 && this.inputs[1].tick <= tick) this.inputs.shift();
     let pose: DrivePose = drivePose(u);
     let before = pose;
@@ -537,7 +542,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     if (this.courseOf !== e.id) [this.courseX, this.courseY, this.courseOf] = [e.x - e.prevX, e.y - e.prevY, e.id];
     this.middle(e, lead);
     const up = lead.y - this.eyes.heightAt(lead.x, lead.z);
-    const ticks = sim.config.inputDelayTicks + 1 + flightS(weapon.warhead, Math.hypot(lead.x - this.drive.x, lead.z - this.drive.z)) * sim.config.tickRateHz;
+    const ticks = this.host.lag() + flightS(weapon.warhead, Math.hypot(lead.x - this.drive.x, lead.z - this.drive.z)) * sim.config.tickRateHz;
     lead.x += (this.courseX * ticks) / SUBTILES_PER_TILE;
     lead.z += (this.courseY * ticks) / SUBTILES_PER_TILE;
     lead.y = this.eyes.heightAt(lead.x, lead.z) + up;
