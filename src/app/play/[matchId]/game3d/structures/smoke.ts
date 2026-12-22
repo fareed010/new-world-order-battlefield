@@ -1,0 +1,248 @@
+/**
+ * Smoke, steam and flames of structures: camera-facing puffs in one draw call. Every puff's place follows
+ * from the clock and its number, so nothing is simulated or allocated per frame.
+ */
+
+import {
+  CustomBlending,
+  DataTexture,
+  DynamicDrawUsage,
+  InstancedBufferAttribute,
+  InstancedBufferGeometry,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  Mesh,
+  OneFactor,
+  OneMinusSrcAlphaFactor,
+  PlaneGeometry,
+  RedFormat,
+  ShaderMaterial,
+  UniformsLib,
+  UniformsUtils,
+  Vector3,
+  type Camera,
+} from 'three';
+import type { Environment, Quality } from '../contract';
+
+const CAPACITY: Readonly<Record<Quality, number>> = { low: 500, medium: 1200, high: 2400 };
+const PUFFS: Readonly<Record<Quality, number>> = { low: 7, medium: 11, high: 16 };
+const NOISE_SIZE = 128;
+
+/** Four soft cauliflower sprites side by side, density in red. */
+function puffTexture(): DataTexture {
+  const n = NOISE_SIZE;
+  const data = new Uint8Array(n * 4 * n);
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let s = 0; s < 4; s++) {
+    const blobs = Array.from({ length: 26 }, () => {
+      const [a, d] = [random() * Math.PI * 2, Math.sqrt(random()) * 0.52];
+      return [Math.cos(a) * d, Math.sin(a) * d, 0.16 + random() * 0.22, 0.35 + random() * 0.4];
+    });
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        const [u, v] = [(x / (n - 1)) * 2 - 1, (y / (n - 1)) * 2 - 1];
+        let clear = 1;
+        for (const [bx, by, r, k] of blobs) {
+          const q = 1 - ((u - bx) ** 2 + (v - by) ** 2) / (r * r);
+          if (q > 0) clear *= 1 - k * q * q;
+        }
+        const edge = Math.max(0, 1 - Math.hypot(u, v));
+        data[y * n * 4 + s * n + x] = Math.min(255, (1 - clear) * Math.min(1, edge * 3.5) * 255);
+      }
+    }
+  }
+  const t = new DataTexture(data, n * 4, n, RedFormat);
+  t.magFilter = LinearFilter;
+  t.minFilter = LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.needsUpdate = true;
+  return t;
+}
+
+const VERTEX = /* glsl */ `
+attribute vec4 iPlace; // centre, size
+attribute vec4 iLook;  // opacity, shade, heat, spin + sprite
+varying vec2 vPuffUv;
+varying vec2 vSide;
+varying vec3 vLook;
+#include <fog_pars_vertex>
+void main() {
+  float sprite = floor(iLook.w);
+  float a = fract(iLook.w) * 6.2831853;
+  vec2 c = position.xy * 2.0;
+  vSide = c;
+  vec2 r = vec2(cos(a) * c.x - sin(a) * c.y, sin(a) * c.x + cos(a) * c.y);
+  vPuffUv = vec2((clamp(c.x * 0.5 + 0.5, 0.01, 0.99) + sprite) * 0.25, c.y * 0.5 + 0.5);
+  vLook = iLook.xyz;
+  vec4 mvPosition = modelViewMatrix * vec4(iPlace.xyz, 1.0);
+  mvPosition.xy += r * iPlace.w * (iLook.z > 0.0 ? vec2(0.62, 1.0) : vec2(1.0));
+  vSide = r;
+  gl_Position = projectionMatrix * mvPosition;
+  #include <fog_vertex>
+}
+`;
+
+const FRAGMENT = /* glsl */ `
+uniform sampler2D uPuff;
+uniform vec3 uSunSide;
+uniform float uDay;
+varying vec2 vPuffUv;
+varying vec2 vSide;
+varying vec3 vLook;
+#include <common>
+#include <fog_pars_fragment>
+void main() {
+  float d = texture2D(uPuff, vPuffUv).r;
+  if (vLook.z > 0.0) {
+    // Flame: white-hot core to deep red rim, added to what is behind it.
+    float t = clamp(d * 1.5 * vLook.x, 0.0, 1.0);
+    vec3 fire = mix(vec3(0.9, 0.12, 0.01), vec3(1.0, 0.62, 0.16), smoothstep(0.25, 0.8, t)) * t * t * 1.5 * vLook.z;
+    gl_FragColor = vec4(fire, t * 0.25);
+  } else {
+    float a = d * vLook.x;
+    if (a < 0.004) discard;
+    float lit = 0.62 + 0.38 * clamp(dot(vSide, uSunSide.xy) * 0.7 + 0.25 + (1.0 - d) * 0.3, 0.0, 1.0);
+    vec3 col = vec3(vLook.y) * lit * mix(vec3(0.07, 0.08, 0.1), vec3(1.25, 1.2, 1.14), uDay);
+    gl_FragColor = vec4(col * a, a);
+  }
+  #ifdef USE_FOG
+    #ifdef FOG_EXP2
+      float f = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);
+    #else
+      float f = smoothstep(fogNear, fogFar, vFogDepth);
+    #endif
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * gl_FragColor.a, f);
+  #endif
+}
+`;
+
+const fract = (x: number) => x - Math.floor(x);
+
+export class Smoke {
+  readonly mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>;
+  private readonly place: InstancedBufferAttribute;
+  private readonly look: InstancedBufferAttribute;
+  private readonly capacity: number;
+  private readonly puffs: number;
+  private readonly texture = puffTexture();
+  private readonly sun = new Vector3();
+  private n = 0;
+
+  constructor(quality: Quality) {
+    this.capacity = CAPACITY[quality];
+    this.puffs = PUFFS[quality];
+    const quad = new PlaneGeometry(1, 1);
+    const g = new InstancedBufferGeometry();
+    g.index = quad.index;
+    g.setAttribute('position', quad.attributes.position);
+    this.place = new InstancedBufferAttribute(new Float32Array(this.capacity * 4), 4).setUsage(DynamicDrawUsage);
+    this.look = new InstancedBufferAttribute(new Float32Array(this.capacity * 4), 4).setUsage(DynamicDrawUsage);
+    g.setAttribute('iPlace', this.place);
+    g.setAttribute('iLook', this.look);
+    const material = new ShaderMaterial({
+      uniforms: UniformsUtils.merge([UniformsLib.fog, { uSunSide: { value: new Vector3() }, uDay: { value: 1 }, uPuff: { value: null } }]),
+      vertexShader: VERTEX,
+      fragmentShader: FRAGMENT,
+      transparent: true,
+      depthWrite: false,
+      fog: true,
+      blending: CustomBlending,
+      blendSrc: OneFactor,
+      blendDst: OneMinusSrcAlphaFactor,
+    });
+    material.uniforms.uPuff.value = this.texture;
+    this.mesh = new Mesh(g, material);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 5;
+  }
+
+  begin(): void {
+    this.n = 0;
+  }
+
+  private puff(x: number, y: number, z: number, size: number, alpha: number, shade: number, heat: number, turn: number): void {
+    if (this.n === this.capacity) return;
+    const i = this.n++ * 4;
+    const p = this.place.array;
+    const l = this.look.array;
+    p[i] = x;
+    p[i + 1] = y;
+    p[i + 2] = z;
+    p[i + 3] = size;
+    l[i] = alpha;
+    l[i + 1] = shade;
+    l[i + 2] = heat;
+    l[i + 3] = turn;
+  }
+
+  /**
+   * A column rising from (x, y, z). `time` is its own clock in seconds, `strength` 0..1 its density,
+   * `shade` the smoke's grey, `rise` its speed and `life` the seconds a puff lasts.
+   */
+  column(x: number, y: number, z: number, size: number, time: number, strength: number, shade: number, rise: number, life: number, windX: number, windZ: number, seed: number): void {
+    const n = this.puffs;
+    for (let k = 0; k < n; k++) {
+      const phase = time / life + k / n + seed;
+      const age = fract(phase);
+      const id = Math.floor(phase) * 7.31 + k * 3.17 + seed * 57;
+      const [a, b] = [fract(Math.sin(id * 12.9898) * 43758.5453), fract(Math.sin(id * 78.233) * 12543.123)];
+      const t = age * life;
+      // The plume leans further into the wind as it slows.
+      const drift = t * (0.25 + 0.75 * age);
+      const spread = size * (0.25 + age * 0.9);
+      const alpha = strength * Math.min(1, age * 9) * (1 - age) ** 1.4;
+      this.puff(
+        x + windX * drift + (a - 0.5) * spread,
+        y + rise * t * (1 - 0.3 * age) + size * 0.2,
+        z + windZ * drift + (b - 0.5) * spread,
+        size * (0.75 + age * 3.1),
+        alpha,
+        shade * (1 + age * 0.35),
+        0,
+        Math.floor(a * 4) + fract(b + age * (a > 0.5 ? 0.12 : -0.12)) * 0.999,
+      );
+    }
+  }
+
+  /** Licking flames around a point. */
+  flames(x: number, y: number, z: number, size: number, time: number, strength: number, seed: number): void {
+    const n = 9;
+    for (let k = 0; k < n; k++) {
+      const phase = time * (1.3 + (k % 3) * 0.22) + k / n + seed;
+      const age = fract(phase);
+      const id = Math.floor(phase) * 3.7 + k * 9.1 + seed * 31;
+      const [a, b] = [fract(Math.sin(id * 12.9898) * 43758.5453), fract(Math.sin(id * 78.233) * 12543.123)];
+      this.puff(
+        x + (a - 0.5) * size * 1.5 * (1 - age * 0.5),
+        y + size * (0.15 + age * 1.5),
+        z + (b - 0.5) * size * 1.5 * (1 - age * 0.5),
+        size * (0.95 - age * 0.55),
+        strength * Math.sin(Math.PI * Math.sqrt(age)),
+        1,
+        1,
+        Math.floor(a * 4) + fract(b * 0.12 + 0.94) * 0.999,
+      );
+    }
+  }
+
+  end(env: Environment, camera: Camera): void {
+    const g = this.mesh.geometry;
+    g.instanceCount = this.n;
+    this.mesh.visible = this.n > 0;
+    for (const a of [this.place, this.look]) {
+      a.clearUpdateRanges();
+      a.addUpdateRange(0, this.n * 4);
+      a.needsUpdate = true;
+    }
+    const u = this.mesh.material.uniforms;
+    (u.uSunSide.value as Vector3).copy(this.sun.copy(env.sunDirection).transformDirection(camera.matrixWorldInverse));
+    u.uDay.value = env.daylight;
+  }
+
+  dispose(): void {
+    this.mesh.geometry.dispose();
+    this.mesh.material.dispose();
+    this.texture.dispose();
+  }
+}
