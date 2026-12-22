@@ -94,6 +94,13 @@ if (process.argv.includes('--record-golden')) {
   process.exit(0);
 }
 
+/**
+ * `--parts` lists the independent parts; `--part=<name>` runs one of them, so scripts/checkAll.ts can
+ * run the suite as parallel processes. Without a flag every part runs in order.
+ */
+const onlyPart = process.argv.find((a) => a.startsWith('--part='))?.slice('--part='.length) ?? null;
+const wants = (part: string) => onlyPart === null || onlyPart === part;
+
 const TICKS = 2000;
 
 const config: MatchConfig = {
@@ -237,65 +244,67 @@ function botCommands(sim: Simulation, tick: number): GameCommand[] {
 // Run
 // ---------------------------------------------------------------------------
 
-const started = Date.now();
-const a = new Simulation(config);
-const b = new Simulation(config);
-const c = new Simulation({ ...config, matchSeed: config.matchSeed + 1 });
+function checkScripted(): void {
+  const started = Date.now();
+  const a = new Simulation(config);
+  const b = new Simulation(config);
+  const c = new Simulation({ ...config, matchSeed: config.matchSeed + 1 });
 
-assert(a.checksum() === b.checksum(), 'initial checksums differ');
-assert(a.tick === -1, 'tick should start at -1');
+  assert(a.checksum() === b.checksum(), 'initial checksums differ');
+  assert(a.tick === -1, 'tick should start at -1');
 
-let diverged = a.checksum() !== c.checksum();
-let creditIncreases = 0;
-const p0id = config.players[0].id;
-const unitsAtStart = a.state.entities.filter((e) => e.kind === 'unit').length;
+  let diverged = a.checksum() !== c.checksum();
+  let creditIncreases = 0;
+  const p0id = config.players[0].id;
+  const unitsAtStart = a.state.entities.filter((e) => e.kind === 'unit').length;
 
-for (let t = 0; t < TICKS; t++) {
-  const cmds = botCommands(a, t);
-  const before = a.state.players.map((p) => p.credits);
-  a.step(cmds);
-  b.step(JSON.parse(JSON.stringify(cmds)) as GameCommand[]);
-  c.step(cmds);
-  assert(a.tick === t && b.tick === t, `tick mismatch at ${t}`);
-  const ca = a.checksum();
-  const cb = b.checksum();
-  assert(ca === cb, `desync at tick ${t}: ${ca} vs ${cb}`);
-  if (ca !== c.checksum()) diverged = true;
-  a.state.players.forEach((p, i) => {
-    if (p.credits > before[i]) creditIncreases++;
-  });
+  for (let t = 0; t < TICKS; t++) {
+    const cmds = botCommands(a, t);
+    const before = a.state.players.map((p) => p.credits);
+    a.step(cmds);
+    b.step(JSON.parse(JSON.stringify(cmds)) as GameCommand[]);
+    c.step(cmds);
+    assert(a.tick === t && b.tick === t, `tick mismatch at ${t}`);
+    const ca = a.checksum();
+    const cb = b.checksum();
+    assert(ca === cb, `desync at tick ${t}: ${ca} vs ${cb}`);
+    if (ca !== c.checksum()) diverged = true;
+    a.state.players.forEach((p, i) => {
+      if (p.credits > before[i]) creditIncreases++;
+    });
+  }
+
+  const elapsed = Date.now() - started;
+  const st = a.state;
+  console.log(`simulated ${TICKS} ticks x3 sims in ${elapsed} ms`);
+  for (const p of st.players) {
+    const units = st.entities.filter((e) => e.ownerId === p.id && e.kind === 'unit');
+    const structs = st.entities.filter((e) => e.ownerId === p.id && e.kind === 'structure');
+    console.log(
+      `${p.name} (${p.countryId}): credits=${p.credits} harvested=${p.creditsHarvested} produced=${p.unitsProduced} ` +
+        `units=${units.length} structures=${structs.map((s) => s.typeId).join(',')} power=${p.powerProduced}/${p.powerConsumed} defeated=${p.defeated}`,
+    );
+  }
+  console.log(`phase=${st.phase} winner=${st.winnerId} entities=${st.entities.length} checksum=${a.checksum()}`);
+
+  assert(diverged, 'different seed did not diverge');
+  const harvested = st.players.reduce((s, p) => s + p.creditsHarvested, 0);
+  assert(harvested > 0, 'harvesters never delivered ore');
+  assert(creditIncreases > 0, 'credits never increased');
+  const produced = st.players.reduce((s, p) => s + p.unitsProduced, 0);
+  assert(produced > 0, 'no unit was produced');
+  assert(st.entities.filter((e) => e.kind === 'unit').length > 0 || unitsAtStart === 0, 'no units left');
+  const yards = st.entities.filter((e) => e.ownerId === p0id && e.typeId === 'construction_yard').length;
+  const fired = st.entities.some((e) => e.lastFireTick >= 0) || st.players.some((p) => p.defeated);
+  assert(mcvDeployIssued && yards >= 2, `MCV deploy failed (issued=${mcvDeployIssued}, yards=${yards})`);
+  for (let i = 1; i < st.entities.length; i++) assert(st.entities[i - 1].id < st.entities[i].id, 'entities not sorted');
+  const vis = a.getVisibility(p0id);
+  assert(vis.some((v) => v === 2) && vis.some((v) => v === 0), 'fog of war looks wrong');
+  console.log(`combat observed: ${fired}`);
 }
-
-const elapsed = Date.now() - started;
-const st = a.state;
-console.log(`simulated ${TICKS} ticks x3 sims in ${elapsed} ms`);
-for (const p of st.players) {
-  const units = st.entities.filter((e) => e.ownerId === p.id && e.kind === 'unit');
-  const structs = st.entities.filter((e) => e.ownerId === p.id && e.kind === 'structure');
-  console.log(
-    `${p.name} (${p.countryId}): credits=${p.credits} harvested=${p.creditsHarvested} produced=${p.unitsProduced} ` +
-      `units=${units.length} structures=${structs.map((s) => s.typeId).join(',')} power=${p.powerProduced}/${p.powerConsumed} defeated=${p.defeated}`,
-  );
-}
-console.log(`phase=${st.phase} winner=${st.winnerId} entities=${st.entities.length} checksum=${a.checksum()}`);
-
-assert(diverged, 'different seed did not diverge');
-const harvested = st.players.reduce((s, p) => s + p.creditsHarvested, 0);
-assert(harvested > 0, 'harvesters never delivered ore');
-assert(creditIncreases > 0, 'credits never increased');
-const produced = st.players.reduce((s, p) => s + p.unitsProduced, 0);
-assert(produced > 0, 'no unit was produced');
-assert(st.entities.filter((e) => e.kind === 'unit').length > 0 || unitsAtStart === 0, 'no units left');
-const yards = st.entities.filter((e) => e.ownerId === p0id && e.typeId === 'construction_yard').length;
-const fired = st.entities.some((e) => e.lastFireTick >= 0) || st.players.some((p) => p.defeated);
-assert(mcvDeployIssued && yards >= 2, `MCV deploy failed (issued=${mcvDeployIssued}, yards=${yards})`);
-for (let i = 1; i < st.entities.length; i++) assert(st.entities[i - 1].id < st.entities[i].id, 'entities not sorted');
-const vis = a.getVisibility(p0id);
-assert(vis.some((v) => v === 2) && vis.some((v) => v === 0), 'fog of war looks wrong');
-console.log(`combat observed: ${fired}`);
 
 // Country maps: static terrain loads, spawns are on open ground, harvesters work, lockstep stays in sync.
-for (const mapId of COUNTRY_MAP_IDS) {
+function checkCountryMap(mapId: (typeof COUNTRY_MAP_IDS)[number]): void {
   const cfg: MatchConfig = { ...config, mapId };
   const m1 = new Simulation(cfg);
   const m2 = new Simulation(JSON.parse(JSON.stringify(cfg)) as MatchConfig);
@@ -329,42 +338,54 @@ for (const mapId of COUNTRY_MAP_IDS) {
   assert(got > 0, `${mapId}: harvesters never delivered ore`);
   console.log(`map ${mapId}: 1800 ticks in sync, harvested ${got}`);
 }
-checkContentHash();
-checkHostility();
-checkAlliances();
-checkAllianceEffects();
-checkDerived();
-checkDiplomacy();
-checkSeats();
-checkRoles();
-checkSeatCommands();
-checkGuardrails();
-checkLocalAI();
-checkHookThrow();
-checkPartners();
-checkPlayable();
-checkIran();
-checkTechRules();
-checkIdentity();
-checkMovement();
-checkAIRules();
-checkAIAlliance();
-checkTone();
-checkDefences();
-checkPockets();
-checkParadrop();
-checkSkirmishModes();
-checkMaps();
-checkRemnants();
-checkRiverBanks();
-checkHomeRepair();
-checkSellFire();
-checkBaseDefence();
-checkThreatTargets();
-checkGuardLeash();
-checkPathBudget();
-checkAttackMoveTurnsAround();
-checkPlacementHint();
-checkRallyAttack();
-checkGolden();
-console.log('PASS: determinism check');
+
+const PARTS: readonly (readonly [string, () => void])[] = [
+  ['scripted', checkScripted],
+  ...COUNTRY_MAP_IDS.map((id) => [`map-${id}`, () => checkCountryMap(id)] as const),
+  ['contentHash', checkContentHash],
+  ['hostility', checkHostility],
+  ['alliances', checkAlliances],
+  ['allianceEffects', checkAllianceEffects],
+  ['derived', checkDerived],
+  ['diplomacy', checkDiplomacy],
+  ['seats', checkSeats],
+  ['roles', checkRoles],
+  ['seatCommands', checkSeatCommands],
+  ['guardrails', checkGuardrails],
+  ['localAI', checkLocalAI],
+  ['hookThrow', checkHookThrow],
+  ['partners', checkPartners],
+  ['playable', checkPlayable],
+  ['iran', checkIran],
+  ['techRules', checkTechRules],
+  ['identity', checkIdentity],
+  ['movement', checkMovement],
+  ['aIRules', checkAIRules],
+  ['aIAlliance', checkAIAlliance],
+  ['tone', checkTone],
+  ['defences', checkDefences],
+  ['pockets', checkPockets],
+  ['paradrop', checkParadrop],
+  ['skirmishModes', checkSkirmishModes],
+  ['maps', checkMaps],
+  ['remnants', checkRemnants],
+  ['riverBanks', checkRiverBanks],
+  ['homeRepair', checkHomeRepair],
+  ['sellFire', checkSellFire],
+  ['baseDefence', checkBaseDefence],
+  ['threatTargets', checkThreatTargets],
+  ['guardLeash', checkGuardLeash],
+  ['pathBudget', checkPathBudget],
+  ['attackMoveTurnsAround', checkAttackMoveTurnsAround],
+  ['placementHint', checkPlacementHint],
+  ['rallyAttack', checkRallyAttack],
+  ['golden', checkGolden],
+];
+
+if (process.argv.includes('--parts')) {
+  console.log(PARTS.map(([name]) => name).join('\n'));
+  process.exit(0);
+}
+assert(onlyPart === null || PARTS.some(([name]) => name === onlyPart), `unknown part ${onlyPart}`);
+for (const [name, run] of PARTS) if (wants(name)) run();
+console.log(onlyPart ? `PASS: determinism part ${onlyPart}` : 'PASS: determinism check');
