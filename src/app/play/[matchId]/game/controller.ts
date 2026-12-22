@@ -53,6 +53,7 @@ import {
   landingSpot,
 } from '@/engine';
 import { AIRLIFT } from '@/config/supportPowers';
+import { WORLD_MAP_ID } from '@/config/maps/catalog';
 import { CLIMB_MS, FINALE_MS, Finale } from './finale';
 import { HighlightLog, type Highlights } from './highlights';
 import { VictoryBanner } from './victoryBanner';
@@ -2975,7 +2976,7 @@ export class GameController {
     this.views.standOver(spot);
     const won = ((st.winnerMask >> (this.sim.findPlayer(this.localNationId)?.index ?? 0)) & 1) === 1;
     this.fling = null;
-    this.finale = new Finale(performance.now(), spot, Math.atan2(eye.z - spot.y, eye.x - spot.x), won, () => this.views.riseOverCountry(spot, CLIMB_MS));
+    this.finale = new Finale(performance.now(), spot, Math.atan2(eye.z - spot.y, eye.x - spot.x), won, () => this.views.riseOverCountry(spot, CLIMB_MS, this.config.mapId === WORLD_MAP_ID ? (this.winner?.spawn ?? null) : null));
   }
 
   private get finalePlaying(): boolean {
@@ -2989,9 +2990,13 @@ export class GameController {
 
   /** The nation whose colours go up at the end: the player's own if it won, else the winner. */
   get victor(): string | null {
+    return this.winner?.techTree.country.id ?? null;
+  }
+
+  private get winner() {
     const { players, winnerMask } = this.sim.state;
     const winners = players.filter((p) => ((winnerMask >> p.index) & 1) === 1);
-    return (winners.find((p) => p.id === this.localNationId) ?? winners[0])?.techTree.country.id ?? null;
+    return winners.find((p) => p.id === this.localNationId) ?? winners[0];
   }
 
   /** The picture of the winner's emblem, for the banner over the country. */

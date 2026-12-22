@@ -42,6 +42,7 @@ export default function WideHud({
   onMenu,
   inert,
   lost,
+  prompted,
   onPointerUp,
 }: {
   hud: HudSnapshot;
@@ -68,6 +69,8 @@ export default function WideHud({
   inert: boolean;
   /** Seat lost: the battle goes on without this player. */
   lost: boolean;
+  /** The offer to drive a unit holds the top centre: alerts stand under it. */
+  prompted: boolean;
   onPointerUp: (e: PointerEvent) => void;
 }) {
   const fold = useMedia(DECK_FOLD_QUERY);
@@ -95,7 +98,7 @@ export default function WideHud({
       </div>
       {commanding && (
         // Centred, or beside the open Players drawer where the window is too narrow for both.
-        <div className={`absolute top-[72px] flex w-[min(420px,34vw)] justify-center ${stacked && playersOpen ? 'right-[376px]' : 'left-1/2 -translate-x-1/2'}`}>
+        <div className={`absolute ${prompted ? 'top-[136px]' : 'top-[72px]'} flex w-[min(420px,34vw)] justify-center ${stacked && playersOpen ? 'right-[376px]' : 'left-1/2 -translate-x-1/2'}`}>
           <HudErrorBoundary>
             <AlertSlot alerts={hud.alerts} breaks={breakNotices(hud.diplomacy?.leave.leavingInS ?? null, hud.players)} spaceId={spaceAlertId} onGo={(id) => ctrl.jumpToAlert(id)} />
           </HudErrorBoundary>

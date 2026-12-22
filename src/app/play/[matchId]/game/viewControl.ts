@@ -457,10 +457,10 @@ export class ViewControl {
   }
 
   /** Up from there until the Earth is round and the country of the battle still large. */
-  riseOverCountry(from: { x: number; y: number }, ms: number): void {
+  riseOverCountry(from: { x: number; y: number }, ms: number, home: { x: number; y: number } | null): void {
     if (!this.battle) return;
     const { cam, sim } = this.host;
-    const over = { x: sim.state.width / 2, y: sim.state.height / 2 };
+    const over = home ?? { x: sim.state.width / 2, y: sim.state.height / 2 };
     this.flight = { from: cam.zoom, to: this.battle.roundZoom(cam.viewW, cam.viewH), startMs: performance.now(), ms, over, start: from, opening: false };
     this.host.changed();
   }

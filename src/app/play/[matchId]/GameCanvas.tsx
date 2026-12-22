@@ -503,6 +503,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const hudFolded = !!hud.view && (finished ? holding && ctrl.finaleMs > 0 : riding || hud.view.kind === 'globe' || hud.view.opening);
   // A card or dialog over the battlefield needs the mouse a ridden unit holds.
   const modalUp = backConfirmShown || connectionLost || showDefeat || (finished && !dismissedResults) || !!forfeit || chatOpen || hud.desyncTick !== null || (hud.controlsOpen && !hud.controlsDocked);
+  const firstRide = !hudFolded && !finished && !modalUp && !sheetOpen && !hud.placing && !hud.localDefeated ? (hud.view?.firstRide ?? null) : null;
   useEffect(() => {
     ctrl.views.suspend(modalUp);
   }, [ctrl, modalUp]);
@@ -1036,8 +1037,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           </div>
         )}
         {touch && riding && hud.view && !hud.view.fallen && !hud.deck.armed && !finished && <TouchDrive view={hud.view} views={ctrl.views} onBuild={() => ctrl.stepDeck()} />}
-        {hud.view?.firstRide && !hudFolded && !finished && !modalUp && !sheetOpen && !hud.placing && !hud.localDefeated && (
-          <FirstRide name={hud.view.firstRide} views={ctrl.views} narrow={narrow} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
+        {firstRide && (
+          <FirstRide name={firstRide} views={ctrl.views} narrow={narrow} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
         )}
         {hudFolded && !finished && !hud.view?.opening && !hud.localDefeated && !connectionLost && !forfeit && !backConfirmShown && (
           <RideHud hud={hud} ctrl={ctrl} riding={riding} narrow={narrow} touch={touch} nextId={repeatGoal} onPointerUp={refocusBattlefield} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
@@ -1427,6 +1428,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         )}
         {!narrow && (
           <WideHud
+            prompted={!!firstRide}
             hud={hud}
             ctrl={ctrl}
             nationId={localCountryId}

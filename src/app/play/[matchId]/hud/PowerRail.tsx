@@ -3,6 +3,7 @@
 import Glyph from '@/app/components/icons/Glyph';
 import type { HudPower } from '../game/controller';
 import { requiresTileLabel, withArticle } from '../game/hudText';
+import { DECK_W } from './hudLayout';
 import { KeyCap, PANEL, clock } from './ui';
 
 /** A nation's own two powers, the superweapon, and the Airlift every nation has. */
@@ -36,13 +37,15 @@ export default function PowerRail({
 }) {
   const powers = compact && targeting ? all.filter((p) => p.id === targeting) : all;
   if (!powers.length) return null;
+  // Four tiles share the build cards' width, and leave the commands beside them free.
+  const tight = compact || powers.length > 3;
   return (
-    <div role="group" aria-label="Support powers" className="flex justify-end gap-1.5">
+    <div role="group" aria-label="Support powers" className="flex justify-end gap-1.5" style={compact ? undefined : { width: DECK_W }}>
       {powers.map((p, i) => {
         const keyCap = powerKey(p, i);
         const aiming = targeting === p.id;
         const ready = p.ready && p.permitted;
-        const status = aiming ? (compact ? 'Pick a target' : 'Click a target') : !p.permitted ? (p.heldBy ?? 'President only') : p.ready ? 'Ready' : !p.online ? `Needs ${!compact ? p.requires : p.superweapon ? 'its site' : requiresTileLabel(p.requires)}` : clock(p.secondsLeft);
+        const status = aiming ? (compact ? 'Pick a target' : 'Click a target') : !p.permitted ? (p.heldBy ?? 'President only') : p.ready ? 'Ready' : !p.online ? `Needs ${!tight ? p.requires : p.superweapon ? 'its site' : requiresTileLabel(p.requires)}` : clock(p.secondsLeft);
         const why = !p.permitted
           ? (p.heldBy ?? 'Only your President fires powers')
           : !p.online && !p.ready
@@ -60,7 +63,7 @@ export default function PowerRail({
             aria-keyshortcuts={keyCap}
             aria-label={`${p.name}: ${status}`}
             title={`${p.name}${p.superweapon ? ' (superweapon)' : ''}\n${p.description}\n${usable ? `Press ${keyCap} or click, then click a target. Right-click or Esc cancels.` : why}`}
-            className={`${PANEL} relative flex h-11 ${compact ? 'min-w-0 max-w-[182px] flex-1' : 'w-[182px]'} items-center gap-1.5 overflow-hidden px-1.5 text-left transition-colors duration-150 ${
+            className={`${PANEL} relative flex h-11 ${tight ? 'min-w-0 max-w-[182px] flex-1' : 'w-[182px]'} items-center gap-1.5 overflow-hidden px-1.5 text-left transition-colors duration-150 ${
               aiming
                 ? 'border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_18%,var(--panel-solid))]'
                 : ready
@@ -71,7 +74,7 @@ export default function PowerRail({
             <Glyph id={p.superweapon ? 'superweapon' : p.id} className={`h-5 w-5 ${usable ? 'text-[var(--text-strong)]' : 'text-[var(--text-dim)]'}`} />
             <span className="min-w-0 flex-1">
               <span className="flex items-center gap-1">
-                <span className={`min-w-0 flex-1 truncate text-[13px] font-medium leading-[16px] ${usable ? 'text-[var(--text-strong)]' : 'text-[var(--text-muted)]'}`}>{p.superweapon && !compact ? p.name : powerShortName(p)}</span>
+                <span className={`min-w-0 flex-1 truncate text-[13px] font-medium leading-[16px] ${usable ? 'text-[var(--text-strong)]' : 'text-[var(--text-muted)]'}`}>{p.superweapon && !tight ? p.name : powerShortName(p)}</span>
                 <KeyCap k={keyCap} className={usable ? 'text-[var(--text)]' : 'text-[var(--text-dim)]'} />
               </span>
               <span className={`block truncate text-[12px] leading-[14px] tabular-nums ${aiming ? 'text-[var(--accent)]' : ready ? 'text-[var(--ok)]' : p.slowed ? 'text-[var(--warn)]' : 'text-[var(--text-muted)]'}`}>{status}</span>
