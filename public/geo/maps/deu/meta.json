@@ -1,0 +1,31 @@
+{
+  "id": "deu",
+  "width": 128,
+  "height": 128,
+  "corners": {
+    "nw": [
+      3.944419,
+      55.136153
+    ],
+    "ne": [
+      16.93219,
+      55.136153
+    ],
+    "se": [
+      16.93219,
+      47.002876
+    ],
+    "sw": [
+      3.944419,
+      47.002876
+    ]
+  },
+  "minM": -89.5,
+  "maxM": 3147.5,
+  "attribution": [
+    "Imagery: Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2017), CC BY 4.0, colour graded",
+    "Land colour and sea: NASA Blue Marble Next Generation (public domain)",
+    "Elevation: Terrain Tiles by Mapzen on AWS; GMTED2010 courtesy of the U.S. Geological Survey, ETOPO1 by U.S. National Oceanic and Atmospheric Administration",
+    "Coastlines: Natural Earth"
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "id": "bra",
+  "width": 128,
+  "height": 128,
+  "corners": {
+    "nw": [
+      -76.347923,
+      6.621362
+    ],
+    "ne": [
+      -32.459565,
+      6.621362
+    ],
+    "se": [
+      -32.459565,
+      -34.874925
+    ],
+    "sw": [
+      -76.347923,
+      -34.874925
+    ]
+  },
+  "minM": -7907,
+  "maxM": 5817.5,
+  "attribution": [
+    "Land colour and sea: NASA Blue Marble Next Generation (public domain)",
+    "Elevation: Terrain Tiles by Mapzen on AWS; GMTED2010 courtesy of the U.S. Geological Survey, ETOPO1 by U.S. National Oceanic and Atmospheric Administration",
+    "Coastlines: Natural Earth"
+  ]
+}
