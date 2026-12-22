@@ -256,6 +256,13 @@ const LIGHTS = /* glsl */ `
       reflectedLight.indirectSpecular += sky * fres * (1.0 - 0.96 * uNight);
     #endif
   }
+  // Workshops burn their lights by day too, and the welder's arc jumps on the walls while something is being built.
+  float arc = step(0.35, stHash(vec3(floor(uTime * 23.0), vSeed.x * 53.0, 1.0))) * step(0.42, fract(uTime * 0.31 + vSeed.x)) * vSeed.z * step(0.001, uTime);
+  if (stKind == 9) {
+    float up = stLayer == 14 ? 2.2 : 0.6;
+    totalEmissiveRadiance += diffuseColor.rgb * (vec3(1.0, 0.86, 0.64) * up * stLit + vec3(0.5, 0.75, 1.0) * arc * 0.35);
+  }
+  if (stKind == 10) totalEmissiveRadiance += vPaint.rgb * arc * 14.0;
   if (stKind == 2) totalEmissiveRadiance += vPaint.rgb * (0.05 + 3.5 * stGlow);
   if (stKind == 3) totalEmissiveRadiance += vPaint.rgb * stLit * (0.25 + 5.0 * smoothstep(0.75, 0.95, sin(uTime * 3.6 + vMat.w + vSeed.x * 6.28)));
 `;
@@ -287,7 +294,7 @@ export function typeMaterials(kit: Kit, spanW: number, spanD: number, shared: Sh
     partA[i].set(p.pivot.x, p.pivot.y, p.pivot.z, MOTION[p.kind]);
     partB[i].set(...p.args);
   });
-  const lamps = Array.from({ length: MAX_LAMPS }, () => new Vector4());
+  const lamps = Array.from({ length: MAX_LAMPS }, () => new Vector4(0, 0, 0, 0));
   kit.lamps.forEach((l, i) => lamps[i].set(l.at.x, l.at.y, l.at.z, l.power));
   const own = { uPartA: { value: partA }, uPartB: { value: partB }, uLamps: { value: lamps }, uSpan: { value: new Vector2(spanW, spanD) } };
 
@@ -304,7 +311,7 @@ export function typeMaterials(kit: Kit, spanW: number, spanD: number, shared: Sh
         vLocal = stPosition;
         vLocalNormal = objectNormal;
         vPaint = vec4(mix(aTint.rgb * aTint.rgb, iTeam, aTint.a), aTint.a);
-        vSeed = vec4(iClock.z, iClock.w, 0.0, 0.0);
+        vSeed = vec4(iClock.z, iClock.w, iAnim.z, 0.0);
         ${VARYINGS}`,
       )
       .replace('#include <begin_vertex>', 'vec3 transformed = stPosition;');

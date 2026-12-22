@@ -17,6 +17,7 @@ export interface Look {
   dim: number;
   yaw: number;
   pitch: number;
+  /** A gun's recoil in tiles; in a workshop, how busy it is (0..1). */
   recoil: number;
   door: number;
   clock: number;
@@ -32,6 +33,7 @@ class Layer {
   mesh: InstancedMesh<BufferGeometry, MeshStandardMaterial>;
   private capacity = FIRST_CAPACITY;
   private n = 0;
+  castsShadow = true;
 
   constructor(
     private readonly geometry: BufferGeometry,
@@ -90,6 +92,7 @@ class Layer {
   end(): void {
     const { mesh, n } = this;
     mesh.count = n;
+    if (!this.castsShadow) mesh.castShadow = false;
     mesh.visible = n > 0;
     if (!n) return;
     const flush = (a: InstancedBufferAttribute, width: number) => {
@@ -141,6 +144,9 @@ export class Batch {
     this.fine = fine && new Layer(fine, this.materials, parent, shadeLayer);
   }
 
+  shadowless(): void {
+    this.core.castsShadow = false;
+  }
   begin(): void {
     this.core.begin();
     this.fine?.begin();

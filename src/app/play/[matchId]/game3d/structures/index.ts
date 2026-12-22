@@ -7,9 +7,11 @@ import { Color, Frustum, Group, Matrix4, Quaternion, Vector3 } from 'three';
 import { BASE_STRUCTURES, type BaseStructureId } from '@/config/structures';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
-import type { Frame, ModuleContext, ModuleExports, StructureVisuals } from '../contract';
+import type { Frame, GuidedPose, ModuleContext, ModuleExports, StructureVisuals } from '../contract';
 import { Batch, type Look } from './batch';
+import { Exits, type Gate } from './exits';
 import { Kit } from './kit';
+import { LIFE_MODELS, Life } from './life';
 import type { SharedUniforms } from './material';
 import { MODEL_IDS, modelOf } from './models';
 import { BAY, CRANE_HEIGHT, rubble, scaffoldBay, siteCrane } from './modelsField';
@@ -28,6 +30,9 @@ const SHADOW_REACH = 3;
 const BUILT = 1000;
 const TICKS_PER_SECOND = 20;
 
+/** The doors start to open this long before a unit is finished. */
+const DOORS_AHEAD_S = 1.2;
+
 const COLLAPSE_S = 2.6;
 const DISMANTLE_S = 1.1;
 const RUBBLE_S = 26;
@@ -38,8 +43,8 @@ const DEATH_WAIT_MS = 400;
 const SMOKE_AT = 0.38;
 const FIRE_AT = 0.58;
 
-interface Building {
-  id: EntityId;
+interface Building extends Gate {
+  readonly id: EntityId;
   type: BaseStructureId;
   w: number;
   d: number;
@@ -51,6 +56,7 @@ interface Building {
   rate: number;
   idle: number;
   drawn: number;
+  seenS: number;
   /** Drawn from live data (not from fog memory) in the last frame. */
   live: boolean;
   complete: boolean;
@@ -80,6 +86,8 @@ export class Structures implements StructureVisuals {
   private readonly textures: SurfaceTextures;
   private readonly shared: SharedUniforms;
   private readonly smoke: Smoke;
+  private readonly life: Life;
+  private readonly exits: Exits;
   private readonly all: Batch[] = [];
 
   private readonly buildings = new Map<EntityId, Building>();
@@ -114,6 +122,7 @@ export class Structures implements StructureVisuals {
       { w: 1, d: 1, build: scaffoldBay },
       { w: 1, d: 1, build: siteCrane },
       { w: 1, d: 1, build: rubble },
+      ...LIFE_MODELS,
     ];
     const specs = [...MODEL_IDS.map(modelOf), ...props];
     const kits = specs.map((s) => {
@@ -126,6 +135,8 @@ export class Structures implements StructureVisuals {
     const batches = specs.map((s, i) => new Batch(s, kits[i], i, this.shared, this.object));
     MODEL_IDS.forEach((id, i) => (this.batches[id] = batches[i]));
     [this.scaffold, this.crane, this.rubble] = batches.slice(MODEL_IDS.length);
+    this.life = new Life(ctx, batches.slice(-LIFE_MODELS.length));
+    this.exits = new Exits(ctx);
     this.all.push(...batches);
     this.smoke = new Smoke(ctx.quality);
     this.object.add(this.smoke.mesh);
@@ -162,6 +173,15 @@ export class Structures implements StructureVisuals {
     return true;
   }
 
+  /** A unit on its way out of the building that made it. */
+  guide(id: EntityId, out: GuidedPose): boolean {
+    return this.exits.pose(id, out);
+  }
+
+  lighten(level: 0 | 1 | 2): void {
+    this.life.crowded = level < 2;
+  }
+
   private typeOf(typeId: string): BaseStructureId {
     return Object.hasOwn(BASE_STRUCTURES, typeId) ? (typeId as BaseStructureId) : 'barracks';
   }
@@ -180,6 +200,8 @@ export class Structures implements StructureVisuals {
     this.frustum.setFromProjectionMatrix(this.view.multiplyMatrices(frame.camera.projectionMatrix, frame.camera.matrixWorldInverse));
     for (const b of this.all) b.begin();
     this.smoke.begin();
+    this.life.begin();
+    this.exits.update(frame, this.buildings);
 
     for (const e of frame.structures) this.live(e, frame);
     for (const e of frame.remembered) this.remembered(e, frame);
@@ -207,6 +229,7 @@ export class Structures implements StructureVisuals {
         rate: 1,
         idle: 0,
         drawn: 0,
+        seenS: 0,
         live: false,
         complete: e.complete,
       };
@@ -254,6 +277,7 @@ export class Structures implements StructureVisuals {
     const { dt } = frame;
     const batch = this.batches[b.type];
     b.live = true;
+    b.seenS += dt;
     // What an enemy's building is doing inside stays unknown, as in the 2D view.
     const relation = frame.relationOf(e.ownerId);
     const ours = relation === 'self' || relation === 'ally';
@@ -266,27 +290,43 @@ export class Structures implements StructureVisuals {
     b.rate = ease(b.rate, e.complete && powered ? 1 : 0, 1 - Math.exp(-dt * 1.2));
     look.clock += dt * b.rate;
     if (!frame.reducedMotion) look.wind += dt;
-    const open = e.complete && ours && (b.type === 'superweapon_site' ? owner?.superweaponReady === true : e.productionActive);
-    look.door += Math.max(-dt * 0.7, Math.min(dt * 0.7, (open ? 1 : 0) - look.door));
+    const working = e.complete && ours && powered && e.productionActive;
+    const silo = b.type === 'superweapon_site';
+    const open = e.complete && (silo ? ours && owner?.superweaponReady === true : this.exits.busy(b) || (working && this.almostDone(e, frame)));
+    const rate = silo ? 0.7 : open ? 1.5 : 0.6;
+    look.door += Math.max(-dt * rate, Math.min(dt * rate, (open ? 1 : 0) - look.door));
     if (batch.gunPart) this.aim(b, e, frame);
+    else look.recoil = ease(look.recoil, working ? 1 : 0, 1 - Math.exp(-dt * 3));
 
     const progress = e.complete || e.buildTimeTicks <= 0 ? 1 : e.constructionProgress / e.buildTimeTicks;
     look.line = e.complete ? BUILT : 0.03 + progress * batch.height;
     if (!this.draw(b, frame)) return;
-    if (!e.complete) this.site(b, progress);
+    this.life.earthworks(b, frame);
+    if (!e.complete) {
+      this.site(b, progress);
+      this.life.site(b, frame, this.seconds);
+    } else this.life.update(b, e, frame, working);
     this.fumes(b, e, frame);
+  }
+
+  /** The next unit is about to leave the works. */
+  private almostDone(e: Entity, frame: Frame): boolean {
+    const next = e.productionQueue[0];
+    const total = next ? frame.sim.findPlayer(e.ownerId)?.techTree.units[next]?.buildTimeTicks : undefined;
+    return total !== undefined && total - e.productionProgress < TICKS_PER_SECOND * DOORS_AHEAD_S;
   }
 
   private remembered(e: Readonly<Entity>, frame: Frame): void {
     const b = this.track(e, frame);
     const { look } = b;
     b.live = false;
+    b.seenS = 0;
     look.damage = 1 - clamp01(e.hp / Math.max(1, e.maxHp));
     look.dim = 1;
     look.light = 0;
     look.recoil = 0;
     look.line = e.complete || e.buildTimeTicks <= 0 ? BUILT : 0.03 + (e.constructionProgress / e.buildTimeTicks) * this.batches[b.type].height;
-    this.draw(b, frame);
+    if (this.draw(b, frame)) this.life.earthworks(b, frame);
   }
 
   /** Put a building in its batch; false when it is out of view. */
@@ -407,6 +447,7 @@ export class Structures implements StructureVisuals {
   /** A building the frame no longer lists: dead, sold, or lost from sight. */
   private gone(b: Building, frame: Frame): void {
     this.buildings.delete(b.id);
+    this.life.forget(b.id);
     const e = frame.sim.getEntity(b.id);
     const dead = !e || e.hp <= 0;
     // Only what was in plain sight and is still in sight may be seen falling.

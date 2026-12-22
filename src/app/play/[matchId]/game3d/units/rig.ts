@@ -6,7 +6,7 @@
 import { MathUtils, Vector3 } from 'three';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import { TICK_RATE_HZ } from '@/shared/types';
-import type { Frame, ModuleContext, UnitPose } from '../contract';
+import type { Frame, GuidedPose, ModuleContext, UnitPose } from '../contract';
 import type { Clip, UnitModel } from './models/model';
 
 const { clamp, degToRad, lerp } = MathUtils;
@@ -58,6 +58,9 @@ const TELEPORT = 2.5;
 export const MAX_ROLL: Partial<Record<UnitModel['motion'], number>> = { tracked: 0.075, wheeled: 0.17 };
 
 /** A new unit's pose on its way out of the works. */
+
+/** A new unit's pose on its way out of the works. */
+const exit: GuidedPose = { x: 0, y: null, z: 0, yaw: 0 };
 
 /** Shortest way from angle a to b. */
 function turnTo(a: number, b: number): number {
@@ -138,7 +141,8 @@ export class UnitRig {
     // In first person a soldier holds the weapon up, wherever the camera looks.
     this.shouldered = model.eyeOn === 'head' && frame.view.mode === 'first' && frame.view.followId === e.id;
     const { dt } = frame;
-    const driven = frame.drive?.unitId === e.id ? frame.drive : null;
+    const guided = ctx.modules.structures?.guide?.(e.id, exit) ? exit : null;
+    const driven = frame.drive?.unitId === e.id ? frame.drive : guided;
     if (this.fresh) {
       this.fireTick = e.lastFireTick;
       if (e.lastFireTick >= 0) this.sinceFire = (frame.state.tick - e.lastFireTick) / TICK_RATE_HZ;
@@ -176,6 +180,7 @@ export class UnitRig {
     if (model.motion === 'helicopter' || model.motion === 'jet') this.fly(frame, ctx);
     else if (model.motion === 'ship' || model.motion === 'hover') this.float(frame, ctx);
     else this.stand(frame, ctx, was);
+    if (guided && guided.y !== null) pose.y = guided.y;
     if (model.skeleton) this.step(dx, dz, dt, aiming, frame.reducedMotion);
     this.fresh = false;
   }

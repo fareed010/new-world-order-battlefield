@@ -1,6 +1,7 @@
 /** Models of the base buildings: construction, power, production, refining, research. Fronts face +Z. */
 
 import type { Kit, P3 } from './kit';
+import { hullOnStands } from './modelsLife';
 import {
   PAD,
   PAINT as P,
@@ -72,7 +73,8 @@ export function constructionYard(k: Kit): void {
   // Fabrication hall across the back.
   const ridge = shed(k, -0.28, -0.88, 2.2, 1.0, 0.74, 0.2, P.steelTan, P.steelRoof);
   k.at(-0.28, 0, -0.38, 0, () => {
-    rollDoor(k, 0.42, 0.72, 0.56);
+    k.box(0.42, Y, 0.004, 0.72, 0.56, 0.01, P.black);
+    rollDoor(k, 0.42, 0.72, 0.56, P.steel, 'raised');
     k.box(-0.62, Y, 0.004, 0.86, 0.56, 0.01, P.black);
     for (const x of [-1.05, -0.62, -0.19]) k.box(x, Y, 0.02, 0.05, 0.62, 0.05, P.yellow);
     k.box(-0.62, Y + 0.56, 0.02, 0.92, 0.06, 0.05, P.team);
@@ -276,8 +278,11 @@ export function barracks(k: Kit): void {
     k.box(0, Y + 0.325, 0.006, len + 0.012, 0.03, 0.012, P.concreteDark);
     windows(k, 0, Y + 0.42, len * 0.8, side === 0 ? 2 : 3, 0.11, 0.14);
     if (side === 0) {
-      door(k, 0);
-      wallLamp(k, 0.17, Y + 0.34, 0.6);
+      // Troops file out here.
+      k.box(0, Y, 0.006, 0.19, 0.3, 0.012, P.black);
+      for (const s of [-1, 1]) k.box(s * 0.11, Y, 0.012, 0.03, 0.33, 0.03, P.team);
+      k.box(0, Y + 0.3, 0.05, 0.27, 0.03, 0.12, P.team, { bottom: true });
+      wallLamp(k, 0, Y + 0.29, 0.6);
     } else windows(k, 0, Y + 0.13, len * 0.8, 3, 0.11, 0.14);
   });
   // Entrance canopy and external stair.
@@ -318,6 +323,9 @@ export function barracks(k: Kit): void {
   k.fire([0.2, roof, -0.55], 0.3);
   k.fire([-0.68, wing, 0.1], 0.26);
 }
+
+/** Top of the belt from the hopper into the smelter, bottom to top. */
+export const ORE_BELT = { from: [-0.66, PAD + 0.24, 0.48], to: [-0.26, PAD + 1.0, -0.32] } as const;
 
 export function refinery(k: Kit): void {
   pad(k, 3, 2);
@@ -361,10 +369,16 @@ export function refinery(k: Kit): void {
     }
     for (let i = 1; i < 8; i++) k.bar([-1.21 + i * 0.0725, Y + 0.262, 0.27], [-1.21 + i * 0.0725, Y + 0.262, 0.57], 0.005, P.dark);
   });
-  const belt = (f: number): P3 => [-0.62 + 0.36 * f, Y + 0.18 + 0.8 * f, 0.4 - 0.72 * f];
-  const [b0, b1] = [belt(0), belt(1)];
-  k.bar(b0, b1, 0.085, P.steelBlue, 4);
-  k.bar([b0[0], b0[1] + 0.066, b0[2]], [b1[0], b1[1] + 0.066, b1[2]], 0.03, P.team, 4);
+  const belt = (f: number): P3 => [ORE_BELT.from[0] + (ORE_BELT.to[0] - ORE_BELT.from[0]) * f, ORE_BELT.from[1] + (ORE_BELT.to[1] - ORE_BELT.from[1]) * f, ORE_BELT.from[2] + (ORE_BELT.to[2] - ORE_BELT.from[2]) * f];
+  const along = (side: number, lift: number, r: number, m: typeof P.steel) => {
+    const [a, b] = [belt(0), belt(1)];
+    // Across the belt on the ground plane.
+    const [ax, az] = [0.894 * side, 0.447 * side];
+    k.bar([a[0] + ax, a[1] + lift, a[2] + az], [b[0] + ax, b[1] + lift, b[2] + az], r, m);
+  };
+  along(0, -0.062, 0.07, P.steelBlue);
+  along(0, -0.034, 0.064, P.black);
+  for (const s of [-0.062, 0.062]) along(s, 0.012, 0.018, P.team);
   for (const f of [0.35, 0.68]) {
     const p = belt(f);
     for (const s of [-0.05, 0.05]) k.bar([p[0] + s * 1.8, Y, p[2] + s], [p[0] + s, p[1] - 0.04, p[2]], 0.013, P.bare);
@@ -420,7 +434,24 @@ export function warFactory(k: Kit): void {
   pad(k, 3, 3);
   // Main hall: a wide barrel roof on concrete walls.
   const [hx, hz, hw, hd, eave] = [-0.3, -0.42, 2.2, 1.9, 0.66];
-  k.box(hx, Y, hz, hw, eave, hd, P.panel);
+  const wall = 0.04;
+  for (const s of [-1, 1]) k.box(hx + s * (hw / 2 - wall / 2), Y, hz, wall, eave, hd, P.panel);
+  k.box(hx, Y, hz - hd / 2 + wall / 2, hw - 2 * wall, eave, wall, P.panel);
+  // Front wall between and above the two doorways.
+  for (const [x, w] of [[-1.04, 0.12], [0, 0.24], [1.04, 0.12]]) k.box(hx + x, Y, hz + hd / 2 - wall / 2, w, eave, wall, P.panel);
+  k.box(hx, Y + 0.58, hz + hd / 2 - wall / 2, hw, eave - 0.58, wall, P.panel, { bottom: true });
+  // The assembly hall inside, seen through the doors.
+  const [ix, iz] = [hw / 2 - wall - 0.002, hd / 2 - wall - 0.002];
+  const [fl, ce] = [Y + 0.008, Y + eave - 0.004];
+  k.poly([[hx - ix, fl, hz + iz], [hx + ix, fl, hz + iz], [hx + ix, fl, hz - iz], [hx - ix, fl, hz - iz]], P.bayFloor);
+  k.poly([[hx - ix, ce, hz - iz], [hx + ix, ce, hz - iz], [hx + ix, ce, hz + iz], [hx - ix, ce, hz + iz]], P.bayDark);
+  k.poly([[hx - ix, fl, hz - iz], [hx + ix, fl, hz - iz], [hx + ix, ce, hz - iz], [hx - ix, ce, hz - iz]], P.bayWall);
+  k.poly([[hx - ix, fl, hz + iz], [hx - ix, fl, hz - iz], [hx - ix, ce, hz - iz], [hx - ix, ce, hz + iz]], P.bayWall);
+  k.poly([[hx + ix, fl, hz - iz], [hx + ix, fl, hz + iz], [hx + ix, ce, hz + iz], [hx + ix, ce, hz - iz]], P.bayWall);
+  for (const x of [-0.8, -0.3, 0.3, 0.8]) for (const z of [-0.55, 0.1, 0.6]) k.box(hx + x, ce - 0.02, hz + z, 0.05, 0.012, 0.36, P.bayLamp, { bottom: true });
+  for (const x of [-0.92, 0.02]) k.box(hx + x, fl, hz - 0.86, 0.5, 0.2, 0.1, P.bayDark);
+  for (const x of [0.12, 0.98]) k.poly([[hx + x - 0.012, fl + 0.004, hz + iz], [hx + x + 0.012, fl + 0.004, hz + iz], [hx + x + 0.012, fl + 0.004, hz - iz], [hx + x - 0.012, fl + 0.004, hz - iz]], P.lineYellow);
+  hullOnStands(k, hx - 0.66, fl, hz + 0.3);
   const arc = (r: number, i: number, n: number): readonly [number, number] => {
     const a = Math.PI - (i / n) * Math.PI;
     return [Math.cos(a) * r, Y + eave + Math.sin(a) * r * 0.36];
@@ -448,8 +479,8 @@ export function warFactory(k: Kit): void {
 
   // Front: two vehicle doors.
   k.at(hx, 0, z1, 0, () => {
-    rollDoor(k, -0.55, 0.86, 0.58, P.pale);
-    rollDoor(k, 0.55, 0.86, 0.58, P.pale);
+    rollDoor(k, -0.55, 0.86, 0.58, P.pale, 'raised');
+    rollDoor(k, 0.55, 0.86, 0.58, P.pale, 'through');
     digits(k, '1', -0.55, Y + 0.72, 0.14, P.markBlack);
     digits(k, '2', 0.55, Y + 0.72, 0.14, P.markBlack);
     windows(k, 0, Y + 0.9, 0.7, 4, 0.13, 0.07, 1);

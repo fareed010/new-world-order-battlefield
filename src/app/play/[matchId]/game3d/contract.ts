@@ -248,9 +248,20 @@ export interface UnitVisuals extends Module3D {
   sizeOf(typeId: string): { readonly radius: number; readonly height: number } | undefined;
 }
 
+/** Where a building shows a unit on its way out of it. */
+export interface GuidedPose {
+  x: number;
+  z: number;
+  yaw: number;
+  /** Height of what it stands on; null = as the unit rests anywhere else. */
+  y: number | null;
+}
+
 export interface StructureVisuals extends Module3D {
   /** World position of a defence's muzzle, written to `out`; false when it has none or is not drawn. */
   muzzle(id: EntityId, out: Vector3): boolean;
+  /** Pose of a new unit still leaving the building that made it, written to `out`; false once it is on its own. */
+  guide?(id: EntityId, out: GuidedPose): boolean;
   /** Roof height above the ground of a structure type, for bars, labels and hits. */
   heightOf(typeId: string): number;
 }

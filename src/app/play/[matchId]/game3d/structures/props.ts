@@ -51,6 +51,19 @@ export const PAINT = {
   markBlack: surface('decal', '#17181a', { kind: 'decal' }),
   markGreen: surface('decal', '#2c8a52', { kind: 'decal' }),
   line: surface('flat', '#cfccc0', { kind: 'ground' }),
+  orange: surface('paint', '#d9601a'),
+  navy: surface('paint', '#27303f'),
+  skin: surface('flat', '#a8745a'),
+  ore: surface('rust', '#c08a3a'),
+  amber: surface('flat', '#ff9a1c', { kind: 'beacon' }),
+  revetment: surface('concrete', '#8b8578'),
+  // Inside a workshop, under its own lights.
+  bayWall: surface('panel', '#a8a69c', { kind: 'bay' }),
+  bayFloor: surface('concrete', '#8f8c84', { kind: 'bay' }),
+  bayDark: surface('paint', '#4a4f50', { kind: 'bay' }),
+  primer: surface('paint', '#7d5a45', { kind: 'bay' }),
+  bayLamp: surface('flat', '#fff2d8', { kind: 'bay' }),
+  weld: surface('flat', '#bfe0ff', { kind: 'weld' }),
   lineYellow: surface('flat', '#c7981d', { kind: 'ground' }),
 } as const;
 const P = PAINT;
@@ -141,12 +154,16 @@ export function door(k: Kit, x: number, y = PAD, m: Surface = P.team): void {
   });
 }
 
-/** Big roll-up door in a portal. Opens with the structure's door value. */
-export function rollDoor(k: Kit, x: number, w: number, h: number, m: Surface = P.steel): void {
+/**
+ * Big roll-up door in a portal. `works`: opens with the structure's door value onto a dark wall; `through`: the
+ * same onto a room the model has behind it; `raised`: stands open onto such a room.
+ */
+export function rollDoor(k: Kit, x: number, w: number, h: number, m: Surface = P.steel, mode: 'works' | 'through' | 'raised' = 'works'): void {
   const y = PAD;
   const t = 0.05;
-  k.box(x, y, 0.004, w, h, 0.01, P.black);
-  k.moving('roll', [x, y + h, 0], [0.92], () => k.box(x, y, 0.014, w, h, 0.012, m, { bottom: true }));
+  if (mode === 'works') k.box(x, y, 0.004, w, h, 0.01, P.black);
+  if (mode === 'raised') k.box(x, y + h * 0.84, 0.014, w, h * 0.16, 0.012, m, { bottom: true });
+  else k.moving('roll', [x, y + h, 0], [0.92], () => k.box(x, y, 0.014, w, h, 0.012, m, { bottom: true }));
   k.box(x - w / 2 - t / 2, y, 0.02, t, h + t, 0.05, P.dark);
   k.box(x + w / 2 + t / 2, y, 0.02, t, h + t, 0.05, P.dark);
   k.box(x, y + h, 0.02, w, t, 0.06, P.team);
