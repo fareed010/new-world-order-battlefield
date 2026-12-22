@@ -383,7 +383,7 @@ class DaySky implements Module3D {
       this.haze.color.addScalar(flash * 0.2);
       this.openLight(night);
     }
-    this.mist.update(frame, this.haze.color, this.open, this.haze.density, this.tint.copy(this.sun.color).multiplyScalar(this.sun.intensity), this.time);
+    this.mist.update(frame, this.haze.color, this.open, this.tint.copy(this.sun.color).multiplyScalar(this.sun.intensity), this.time);
     const eyeLevel = this.mist.amount * (1 - space);
     this.low.lowHaze.value.set(this.haze.color.r, this.haze.color.g, this.haze.color.b, eyeLevel);
     this.low.lowGlow.value.copy(this.tint);

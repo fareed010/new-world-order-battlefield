@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { BASE_UNITS } from '@/config/units';
 import { Color } from 'three';
 import { luminance, meter, unseenGain } from '../grade';
+import './farLand';
 import './order';
 import { WEATHERS, hazeOf, settled, spell, startHour, weatherAt, type Weather } from '../weather';
 
