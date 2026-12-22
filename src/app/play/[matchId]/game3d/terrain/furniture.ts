@@ -13,6 +13,7 @@ import type { Living } from './living';
 import { Mason } from './masonry';
 import { noise2, randomFrom } from './noise';
 import { along, edges, type Country } from './places';
+import { Solids } from './solids';
 import { GROUND_GLSL, MATT_GLSL, NOISE_GLSL, TILE_GLSL, patchMaterial, patchShader, type SharedUniforms } from './shading';
 import type { TileTexture } from './tileTexture';
 
@@ -41,6 +42,7 @@ interface Part {
 export class Furniture {
   readonly object = new Group();
   private readonly things: Thing[] = [];
+  private readonly solids = new Solids();
   /** Per thing: height of its foot, time it fell (-1 = standing), direction it fell, 1 = gone. */
   private readonly state: Float32Array;
   private readonly texture: DataTexture;
@@ -120,7 +122,9 @@ export class Furniture {
     const place = (x: number, z: number, yaw: number, half: number, fall: 'topple' | 'flatten' | 'collapse'): Mason => {
       const key = this.partOf(x, z);
       let mason = masons.get(key);
-      if (!mason) masons.set(key, (mason = new Mason()));
+      if (!mason) masons.set(key, (mason = new Mason(this.solids)));
+      // A pole is too thin to stand in anybody's way.
+      if (fall !== 'topple') this.solids.begin(things.length, x, z, yaw);
       mason.begin(things.length, x, z, yaw, fall, roll());
       things.push({ x, z, half });
       return mason;
@@ -228,6 +232,27 @@ export class Furniture {
       }
     }
     return masons;
+  }
+
+  /** Y of the top of the house, wall or wreck at a point; -Infinity where nothing stands. */
+  topAt(x: number, z: number): number {
+    const { state } = this;
+    const { width } = this.field.grid;
+    const tile = this.tileOf(x, z);
+    let top = -Infinity;
+    // Every thing reaches less than a tile from its middle.
+    for (let dz = -1; dz <= 1; dz++)
+      for (let dx = -1; dx <= 1; dx++) {
+        const list = this.byTile.get(tile + dx + dz * width);
+        if (!list) continue;
+        for (let k = 0; k < list.length; k++) {
+          const p = list[k] * 4;
+          if (state[p + 3]) continue;
+          const over = this.solids.over(list[k], x, z, state[p + 1] >= 0);
+          if (over) top = Math.max(top, state[p] + over);
+        }
+      }
+    return top;
   }
 
   settle({ i0, j0, i1, j1 }: NodeArea): void {

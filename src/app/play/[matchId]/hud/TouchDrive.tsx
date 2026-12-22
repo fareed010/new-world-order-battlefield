@@ -95,6 +95,12 @@ export default function TouchDrive({ view, views, onBuild }: { view: NonNullable
         <button type="button" onClick={onBuild} className={`${FLAT} border-[var(--cta)] text-[var(--cta)]`}>
           Build
         </button>
+        {view.airlift && (
+          <button type="button" aria-disabled={!view.airlift.ready || undefined} aria-label={view.airlift.ready ? `Airlift to ${view.airlift.to}, ${view.airlift.note}` : `Airlift: ${view.airlift.note}`} onClick={() => views.airlift()} className={`${FLAT} gap-1.5 whitespace-nowrap ${view.airlift.ready ? 'border-[var(--ok)] text-[var(--ok)]' : 'border-white/25 text-[var(--text-muted)]'}`}>
+            Airlift
+            {view.airlift.wait > 0 && <span className="font-mono tabular-nums">{view.airlift.wait}</span>}
+          </button>
+        )}
       </div>
       {view.squad.count > 0 && (
         <div role="group" aria-label={`Squad of ${view.squad.count}`} className="absolute -top-[108px] left-0 flex gap-2 short:-top-12 short:left-auto short:right-0">

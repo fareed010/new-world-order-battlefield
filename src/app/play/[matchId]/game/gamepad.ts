@@ -16,6 +16,7 @@ export const PAD = {
   sight: { button: 6, name: 'LT' },
   fire: { button: 7, name: 'RT' },
   map: { button: 8, name: 'Back' },
+  airlift: { button: 9, name: 'Start' },
   follow: { button: 12, name: 'D-pad up' },
   attack: { button: 15, name: 'D-pad right' },
   hold: { button: 13, name: 'D-pad down' },

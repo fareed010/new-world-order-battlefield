@@ -5,7 +5,7 @@ import type { HudSnapshot } from '../game/controller';
 import { PAD } from '../game/gamepad';
 import { SQUAD_ORDERS } from '../game/squad';
 import type { ViewControl } from '../game/viewControl';
-import { KeyCap, PANEL } from './ui';
+import { KeyCap, PANEL, clock } from './ui';
 
 type View = NonNullable<HudSnapshot['view']>;
 
@@ -34,6 +34,26 @@ function Hull({ share }: { share: number }) {
     <span className="mt-1.5 block h-1 w-full bg-white/15">
       <span className={`block h-full ${share > 0.6 ? 'bg-[var(--ok)]' : share > 0.3 ? 'bg-[var(--warn)]' : 'bg-[var(--err)]'}`} style={{ width: `${Math.max(4, Math.round(share * 100))}%` }} />
     </span>
+  );
+}
+
+/** The Airlift for the ridden unit: where it goes and what it costs, or what it still waits for. */
+export function AirliftCall({ airlift, pad, views, onDone }: { airlift: NonNullable<View['airlift']>; pad: boolean; views: ViewControl; onDone: () => void }) {
+  const { ready } = airlift;
+  return (
+    <button
+      type="button"
+      aria-disabled={!ready || undefined}
+      onClick={() => {
+        views.airlift();
+        onDone();
+      }}
+      className={`pointer-events-auto flex h-8 items-center gap-2 whitespace-nowrap border bg-black/65 px-2 text-[13px] ${ready ? 'border-[var(--ok)] font-medium text-[var(--text-strong)]' : 'border-[var(--line)] text-[var(--text-muted)]'}`}
+    >
+      <KeyCap k={pad ? PAD.airlift.name : 'Y'} className={ready ? 'text-[var(--ok)]' : ''} />
+      {ready ? `Airlift to ${airlift.to}` : 'Airlift'}
+      <span className="font-mono text-[12px] tabular-nums text-[var(--text-muted)]">{airlift.wait ? clock(airlift.wait) : airlift.note}</span>
+    </button>
   );
 }
 
@@ -69,6 +89,11 @@ export function AfterLoss({ fallen, pad, views, onDone }: { pad: boolean; fallen
             ))}
           </div>
         </>
+      )}
+      {fallen.airlift && (
+        <button type="button" onClick={go(() => views.airlift())} className={`${PANEL} mr-2 mt-2 inline-flex h-11 items-center gap-2 border-[var(--ok)] bg-[var(--panel-solid)] px-4 text-[14px] font-medium text-[var(--text-strong)] hover:bg-[var(--panel-raised)]`}>
+          Airlift a {fallen.airlift} back here <KeyCap k={pad ? PAD.airlift.name : 'Y'} className="text-[var(--ok)]" />
+        </button>
       )}
       <button type="button" onClick={go(() => views.leave())} className={`${PANEL} mt-2 inline-flex h-11 items-center gap-2 bg-[var(--panel-solid)] px-4 text-[14px] hover:border-[var(--accent)] hover:text-[var(--text-strong)]`}>
         Command view <KeyCap k={pad ? PAD.command.name : 'Esc'} />

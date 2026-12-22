@@ -85,6 +85,15 @@ interface OrdersState {
   earlierDone: boolean;
 }
 
+/** Passes the order on screen on; gone (and the order with it) while the panel is folded. */
+function TellOrder({ text, build, onOrder }: { text: string; build: string | null; onOrder: (order: { text: string; build: string | null } | null) => void }) {
+  useEffect(() => {
+    onOrder(text ? { text, build } : null);
+  }, [text, build, onOrder]);
+  useEffect(() => () => onOrder(null), [onOrder]);
+  return null;
+}
+
 /** Polish loop 62: the economy steps. Seasoned ran about 4 harvesters to the player's 1 (68 units vs 31). */
 export const HARVESTER2_TEXT = 'Train a second Harvester';
 export const REFINERY2_TEXT = 'Build a second Ore Refinery';
@@ -207,6 +216,7 @@ export default function FieldOrders({
   onShowHarvester,
   onSell,
   onNextStructure,
+  onOrder,
   onPointerUp,
 }: {
   structures: readonly HudStructureButton[];
@@ -255,6 +265,8 @@ export default function FieldOrders({
   onDeployMcv?: () => void;
   /** The structure the current order asks for while it can be built now (its build card is highlighted), else null. */
   onNextStructure?: (structureId: string | null) => void;
+  /** The line on screen and the building it asks for; null while the orders are folded away. Riders are told the same. */
+  onOrder?: (order: { text: string; build: string | null } | null) => void;
   /** Pointer released on the panel: the play page hands focus back to the battlefield (Space / Enter never re-fire Build / Train). */
   onPointerUp?: (e: PointerEvent) => void;
   armyCount: number;
@@ -1053,8 +1065,11 @@ export default function FieldOrders({
       Hide<span className="sr-only"> field orders</span>
     </button>
   );
+  const shownOrder = noYard || stalled ? null : noRefinery ? refineryBuild : noHarvester ? harvesterBuild : orePhone && !lowPower ? lateBuild : shownBuild;
   return (
     <>
+      {/* The attack order is about buttons a rider does not have: they lead it themselves. */}
+      {onOrder && <TellOrder text={shownText === attack && !rebuild ? (lateBuildText ?? '') : shownText} build={shownOrder} onOrder={onOrder} />}
       {/* Phones (narrow or short, as GameCanvas's `narrow`): the current step only, one line. */}
       <section
         aria-label="Field orders"

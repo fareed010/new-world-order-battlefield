@@ -7,7 +7,7 @@ import { COUNTRY_MAP_IDS, type CountryMapId } from '@/config/maps/catalog';
 import type { Frame, ModuleContext, RayHit, Terrain } from '../contract';
 import { breathe, offThread } from '../offthread';
 import { climateOf } from './climate';
-import { Crags } from './crags';
+import { Crags, surfaceAt } from './crags';
 import { Craters } from './craters';
 import { landTexture, macroTexture, pictureTexture, nodeTexture, reshade } from './cover';
 import { Flora, loadFoliage } from './flora';
@@ -51,6 +51,9 @@ const MIST = 0.72;
 const QUARRY_TILES = 14;
 const QUARRY_OFF = 0.8;
 
+/** How far from a point rock is looked for, each way. */
+const LEDGE = 0.06;
+
 /** Share of the grass drawn at each level of `lighten`. */
 const GRASS_SHARE = [1, 0.8, 0.5] as const;
 
@@ -62,6 +65,7 @@ class Battlefield implements Terrain {
   constructor(
     private readonly ctx: ModuleContext,
     private readonly parts: Parts,
+    private readonly seed: number,
   ) {
     const { ground, water, hinterland, tracks, flora, crags, stones, ore, litter, furniture } = parts;
     if (parts.shared.uCharted.value) this.picture = parts.shared.uMacro.value;
@@ -71,6 +75,14 @@ class Battlefield implements Terrain {
 
   heightAt(x: number, z: number): number {
     return this.parts.field.heightAt(x, z);
+  }
+
+  solidAt(x: number, z: number): number {
+    const { field, furniture } = this.parts;
+    let top = furniture.topAt(x, z);
+    // Ledges stand out from the point below them.
+    for (let k = 0; k < 4; k++) top = Math.max(top, surfaceAt(field, x + LEDGE * ((k & 2) - 1), z + LEDGE * ((k & 1) * 2 - 1), this.seed));
+    return top;
   }
 
   normalAt(x: number, z: number, out: Vector3): Vector3 {
@@ -229,5 +241,5 @@ export async function create(ctx: ModuleContext): Promise<Terrain> {
     furniture: await part(() => new Furniture(field, cover, living, places, shared, quality, seed)),
     craters,
     textures: [detail.albedo, detail.relief, heights, shape, splat, macro, abroad, use, ...(around ? [around] : [])],
-  });
+  }, seed);
 }

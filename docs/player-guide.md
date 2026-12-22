@@ -260,7 +260,7 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | Shift + E | Pull the attack back to base (the Field orders Pull back, once the attack is losing) |
 | Z | Build cards: number keys pick (again: next tab) (Esc or a click on the map gives 1-9 back to control groups) |
 | J / K / L | Aim a support power, or the superweapon (L) |
-| Y | Airlift: a unit to a place you pick; riding: you, to the front |
+| Y | Airlift: a unit to a place you pick; riding: you, to the front or back to where you fell |
 | T | Aim the next ready power (superweapon first) (T again: the next one) |
 | X | Stop: hold position |
 | Ctrl / Alt + 1-9 | Assign group |
@@ -291,7 +291,7 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | 1 / 2 / 3 (riding) | Squad: follow me / attack my target / hold here |
 | Z (riding) | Build without leaving the unit: number keys pick |
 | Tab (riding) | Whole map or close up (needs radar) |
-| Gamepad (riding) | Sticks drive and aim, RT fire, LT sight, A ability, X next, Y view, B back, LB help, RB drive on, Back whole map, D-pad squad, D-pad left build |
+| Gamepad (riding) | Sticks drive and aim, RT fire, LT sight, A ability, X next, Y view, B back, LB help, RB drive on, Back whole map, Start Airlift, D-pad squad, D-pad left build |
 
 | Mouse | Action |
 |---|---|

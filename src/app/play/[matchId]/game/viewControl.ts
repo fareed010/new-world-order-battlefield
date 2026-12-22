@@ -155,6 +155,8 @@ export interface ViewHost {
   driveable(): Entity[];
   /** Fly the ridden unit to the front, or to `near` when given. */
   airlift(unitId: EntityId, near: TilePos | null): void;
+  /** The unit the Airlift can take back to where the last one fell, or null. */
+  flightBack(): Entity | null;
   select(id: EntityId): void;
   centerOnTile(x: number, y: number): void;
   centerOnHome(): void;
@@ -917,6 +919,7 @@ export class ViewControl {
     if (this.fallen) {
       if (pad.pressed('command')) this.leave();
       else if (pad.pressed('next') || pad.pressed('follow')) this.moveOn();
+      else if (pad.pressed('airlift')) this.airlift();
       else if (pad.pressed('attack')) this.choose(1);
       else if (pad.pressed('hold')) this.choose(2);
       return;
@@ -935,6 +938,7 @@ export class ViewControl {
     }
     if (pad.pressed('build')) return this.host.stepBuild();
     if (pad.pressed('ability')) this.useAbility();
+    if (pad.pressed('airlift')) this.airlift();
     if (pad.pressed('course')) this.toggleCourse();
     for (const { order } of SQUAD_ORDERS) if (pad.pressed(order)) this.command(order);
     if (pad.pressed('alert')) this.help();
@@ -1034,6 +1038,7 @@ export class ViewControl {
     if (this.fallen) {
       if (ev.key === 'Escape') this.leave();
       else if (letter === 'e' && !ev.repeat) this.moveOn();
+      else if (letter === 'y' && !ev.repeat) this.airlift();
       ev.preventDefault();
       return true;
     }
@@ -1052,13 +1057,30 @@ export class ViewControl {
     else if (letter === 'q') this.useAbility();
     else if (ev.code === 'Space') p.trigger = true;
     else if (letter === 'g') this.help();
-    else if (letter === 'y') this.host.airlift(p.unitId, performance.now() - this.fellAt.ms < FELL_RECENTLY_MS ? this.fellAt.tile : null);
+    else if (letter === 'y') this.airlift();
     else if (letter === 'r') this.toggleCourse();
     else if (ARMY_KEYS.has(letter)) this.host.notice('Orders to the army work from the command view (Esc)');
     // Sound, pause, help, speed, and the unit's own deploy and unload work from here too.
     else return false;
     ev.preventDefault();
     return true;
+  }
+
+  /** Where the last ridden unit fell, for as long as the Airlift goes back there. */
+  fellPlace(): TilePos | null {
+    return performance.now() - this.fellAt.ms < FELL_RECENTLY_MS ? this.fellAt.tile : null;
+  }
+
+  /** Y: the ridden unit flies to the front, or to where the last one fell; right after a loss, another unit does with its player. */
+  airlift(): void {
+    const p = this.pilot;
+    if (!p || this.suspended) return;
+    if (!this.fallen) return this.host.airlift(p.unitId, this.fellPlace());
+    if (performance.now() < this.fallen.fromMs + CHOICE_DEAF_MS) return;
+    const unit = this.host.flightBack();
+    if (!unit) return this.host.notice('No unit can fly there now');
+    this.enter(unit, p.mode);
+    this.host.airlift(unit.id, this.fellPlace());
   }
 
   /** The ridden unit's ability (Q). */

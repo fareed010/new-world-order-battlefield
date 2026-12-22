@@ -32,6 +32,10 @@ const FAR_PLANE = { command: 4000, unit: 900 } as const;
 const GLOBE_PITCH = MathUtils.degToRad(87);
 const AZIMUTH = { battlefield: 45, globe: 90 } as const;
 const WALL_GAP = 0.12;
+/** Over a roof or a ledge the near plane is all that needs room. */
+const LEAST_GAP = 0.04;
+/** Lower things (a garden wall) are looked over rather than backed away from. */
+const STILE = 0.2;
 /** The models' own boom frames the unit tightly; this keeps all of it above the bottom of the picture. */
 const BOOM = { length: 1.35, height: 0.8 } as const;
 /** What another unit's bounding circle leaves for its body: half its length and half its width. */
@@ -81,6 +85,7 @@ class Rig implements CameraRig {
   private readonly right = new Vector3();
   private readonly shaken = new Quaternion();
   private readonly floorAt = (x: number, z: number): number => this.floor(x, z);
+  private readonly solidAt = (x: number, z: number): number => this.solid(x, z);
   private sight = 0;
   private snapNext = true;
   private orbiting = false;
@@ -137,7 +142,7 @@ class Rig implements CameraRig {
       this.hop ??= Math.max(Math.min(1.2, this.fromAt.distanceTo(this.at) * 0.05), this.overRoofs(frame));
       const hop = Math.sin(Math.PI * k) * this.hop;
       camera.position.lerpVectors(this.fromAt, this.at, k);
-      camera.position.y = Math.max(camera.position.y + hop, this.floor(camera.position.x, camera.position.z));
+      camera.position.y = Math.max(camera.position.y + hop, this.solid(camera.position.x, camera.position.z));
       camera.quaternion.slerpQuaternions(this.fromTurn, this.turn, k);
       this.lens(camera, MathUtils.lerp(this.fromFov, this.fov, k), rides && k > 0.6);
     } else {
@@ -181,6 +186,11 @@ class Rig implements CameraRig {
     return Math.max(terrain.heightAt(x, z), terrain.waterLevel) + WALL_GAP;
   }
 
+  /** The same over rock, houses and walls: anywhere below is inside one of them. */
+  private solid(x: number, z: number): number {
+    return Math.max(this.floor(x, z), (this.ctx.terrain.solidAt?.(x, z) ?? -Infinity) + LEAST_GAP);
+  }
+
   // -------------------------------------------------------------------------
   // Command view and globe: one distance from the ground to orbit
   // -------------------------------------------------------------------------
@@ -208,7 +218,7 @@ class Rig implements CameraRig {
     const azimuth = MathUtils.degToRad(MathUtils.lerp(AZIMUTH.battlefield, AZIMUTH.globe, MathUtils.smoothstep(blend, 0, 0.8)));
     const flat = Math.cos(pitch) * distance;
     this.at.set(this.x + Math.cos(azimuth) * flat, this.ground + Math.sin(pitch) * distance, this.z + Math.sin(azimuth) * flat);
-    this.at.y = Math.max(this.at.y, this.floor(this.at.x, this.at.z) + 0.5);
+    this.at.y = Math.max(this.at.y, this.floor(this.at.x, this.at.z) + 0.5, this.solid(this.at.x, this.at.z));
     this.aimAt(this.ahead.set(this.x, this.ground, this.z));
     this.fov = COMMAND_FOV;
     view.focusX = this.x;
@@ -275,9 +285,9 @@ class Rig implements CameraRig {
     this.toPivot.set(feel.trailX, 0, feel.trailZ).multiplyScalar(1 - this.sight * 0.6).add(this.side);
     const aside = this.toPivot.length();
     this.toPivot.divideScalar(-aside || 1);
-    this.pivot.copy(this.body).addScaledVector(this.toPivot, -boomReach(this.body, this.toPivot, aside, this.blocks, this.blockCount, this.floorAt, 0));
+    this.pivot.copy(this.body).addScaledVector(this.toPivot, -boomReach(this.body, this.toPivot, aside, this.blocks, this.blockCount, this.floorAt, 0, this.solidAt));
 
-    const free = boomReach(this.pivot, this.dir, boom, this.blocks, this.blockCount, this.floorAt);
+    const free = boomReach(this.pivot, this.dir, boom, this.blocks, this.blockCount, this.floorAt, undefined, this.solidAt);
     const open = Math.min(free, reachPastHulls(this.pivot, this.dir, boom, this.hulls, this.hullCount));
     // In at once when a wall is in the way, quickly for a passing unit, and out again gently.
     if (snap || this.reach === 0) this.reach = open;
@@ -427,6 +437,12 @@ class Rig implements CameraRig {
         this.at.z += (z - this.at.z) * 0.25;
       }
     }
+    for (let n = 0; n < 8 && this.solid(this.at.x, this.at.z) > this.at.y + STILE; n++) {
+      this.at.x += (x - this.at.x) * 0.25;
+      this.at.z += (z - this.at.z) * 0.25;
+    }
+    const over = this.solid(this.at.x, this.at.z);
+    if (over <= this.at.y + STILE) this.at.y = Math.max(this.at.y, over);
   }
 
   /** How much higher than its straight line a flight must be at its middle to pass over the buildings under it. */
@@ -434,6 +450,10 @@ class Rig implements CameraRig {
     let hop = 0;
     const [from, to] = [this.fromAt, this.at];
     const b = this.roof;
+    for (let k = 0.1; k < 0.91; k += 0.04) {
+      const short = this.solid(MathUtils.lerp(from.x, to.x, k), MathUtils.lerp(from.z, to.z, k)) - MathUtils.lerp(from.y, to.y, k);
+      if (short > 0) hop = Math.max(hop, short / Math.sin(Math.PI * k));
+    }
     for (const e of frame.structures) {
       const [x0, z0] = [e.x / SUBTILES_PER_TILE, e.y / SUBTILES_PER_TILE];
       this.block(e, x0, z0, b);

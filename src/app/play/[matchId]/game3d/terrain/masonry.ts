@@ -6,6 +6,7 @@
 
 import { BufferAttribute, BufferGeometry } from 'three';
 import type { Rgb } from './climate';
+import type { Solids } from './solids';
 
 /** Surfaces the shader knows how to draw. */
 export const FINISH = { plain: 0, plaster: 1, brick: 2, planks: 3, tiles: 4, sheet: 5, stone: 6, straw: 7, wire: 8, rust: 9 } as const;
@@ -39,6 +40,9 @@ export class Mason {
   /** Rise of the ground along a thing's front: walls and fences follow it. */
   climb = 0;
 
+  /** Shapes are entered in `solids` too, for things that take up room there. */
+  constructor(private readonly solids?: Solids) {}
+
   /** All that follows belongs to thing `id`, standing at x, z and turned by `yaw`. */
   begin(id: number, x: number, z: number, yaw: number, fall: keyof typeof FALL, random: number): void {
     this.at = { x, z, id, fall: FALL[fall], cos: Math.cos(yaw), sin: Math.sin(yaw), random };
@@ -67,6 +71,7 @@ export class Mason {
       this.face.push(u, v, extra[0], extra[1]);
       this.look.push(FINISH[coat.finish] + (coat.door ? 0.5 : 0), random);
     });
+    this.solids?.cover(id, points, this.climb);
     const index = this.fine ? this.small : this.large;
     for (let k = 2; k < points.length; k++) index.push(first, first + k - 1, first + k);
   }

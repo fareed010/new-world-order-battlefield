@@ -2,7 +2,6 @@
 
 import { useEffect, useRef } from 'react';
 import type { GameController, HudSnapshot } from '../game/controller';
-import { withArticle } from '../game/hudText';
 import { DECK_TABS, cursorCard, deckCards } from '../game/buildDeck';
 import { PAD } from '../game/gamepad';
 import { DeckCards, DeckTabs } from './BuildDeck';
@@ -20,11 +19,27 @@ function underWay(hud: HudSnapshot): { id: string; name: string; left: number }[
     .sort((a, b) => a.left - b.left);
 }
 
+export interface RideOrder {
+  text: string;
+  build: string | null;
+}
+
+/** The order the command view shows, in its own words; B puts up the building it asks for. */
+export function OrderLine({ hud, order, pad, riding }: { hud: HudSnapshot; order: RideOrder | null; pad: boolean; riding: boolean }) {
+  const rising = hud.structures.some((s) => s.id === 'power_plant' && s.constructing !== null);
+  // Folded orders still leave low power to be told of.
+  const text = order?.text ?? (hud.lowPower ? (rising ? 'Power low: Power Plant under construction…' : 'Power low: build a Power Plant') : null);
+  if (!text) return null;
+  return (
+    <p role="status" className={`flex min-h-8 max-w-[340px] items-center gap-2 border bg-black/70 px-2.5 py-1 text-[13px] font-medium leading-tight ${hud.lowPower ? 'border-[var(--warn)] text-[var(--warn)]' : order?.build ? 'border-[var(--cta)] text-[var(--text-strong)]' : 'border-[var(--line)] text-[var(--text)]'}`}>
+      {order?.build && riding && !pad && <KeyCap k="B" className="shrink-0 text-[var(--cta)]" />} {text}
+    </p>
+  );
+}
+
 /** Money and the queues in the corner of a ridden unit's view; Z opens the cards. */
-export function RideQueue({ hud, nextId, pad }: { hud: HudSnapshot; nextId: string | null; pad: boolean }) {
+export function RideQueue({ hud, order, pad }: { hud: HudSnapshot; order: RideOrder | null; pad: boolean }) {
   const queue = underWay(hud);
-  const next = hud.structures.find((s) => s.id === nextId);
-  const ask = next && next.constructing === null && next.available ? next : null;
   return (
     <div className="pointer-events-none absolute left-4 top-3 z-[6] flex flex-col items-start gap-1 text-[13px]">
       <p className="flex h-9 items-center gap-3 border border-[var(--line)] bg-black/65 px-3">
@@ -33,12 +48,7 @@ export function RideQueue({ hud, nextId, pad }: { hud: HudSnapshot; nextId: stri
           <KeyCap k={pad ? PAD.build.name : 'Z'} /> Build
         </span>
       </p>
-      {ask && (
-        <p role="status" className="flex h-8 items-center gap-2 border border-[var(--cta)] bg-black/70 px-2.5 text-[13px] font-medium text-[var(--text-strong)]">
-          {!pad && <KeyCap k="B" className="text-[var(--cta)]" />} Build {withArticle(ask.name)}
-        </p>
-      )}
-      {hud.lowPower && <p className="flex h-6 items-center bg-black/60 px-2.5 text-[12px] font-medium text-[var(--warn)]">Low power: build a Power Plant</p>}
+      <OrderLine hud={hud} order={order} pad={pad} riding />
       {queue.slice(0, 3).map((b) => (
         <p key={b.id} className="flex h-6 items-center gap-2 bg-black/60 px-2.5 text-[12px] text-[var(--text)]">
           {b.name} <span className="font-mono tabular-nums text-[var(--accent)]">{clock(b.left)}</span>

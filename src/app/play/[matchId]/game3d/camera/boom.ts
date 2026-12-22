@@ -44,7 +44,11 @@ export function insideHull(h: Hull, x: number, y: number, z: number): boolean {
   return Math.abs(dx * h.c + dz * h.s) < h.long + SKIN && Math.abs(dz * h.c - dx * h.s) < h.wide + SKIN;
 }
 
-/** `dir` is the look direction (unit length); the boom runs the other way. `floor` = lowest height allowed at a point. */
+/**
+ * `dir` is the look direction (unit length); the boom runs the other way. `floor` = lowest height allowed at a point,
+ * `solid` = top of whatever stands there. It never ends in a wall, however near that is; on open ground it keeps
+ * `shortest`, for the caller to lift.
+ */
 export function boomReach(
   pivot: Point3,
   dir: Point3,
@@ -53,15 +57,23 @@ export function boomReach(
   count: number,
   floor: (x: number, z: number) => number,
   shortest = SHORTEST,
+  solid: (x: number, z: number) => number = floor,
 ): number {
+  const walled = (x: number, y: number, z: number): boolean => {
+    for (let i = 0; i < count; i++) if (insideBlock(blocks[i], x, y, z)) return true;
+    return y < solid(x, z);
+  };
   for (let d = STEP; ; d += STEP) {
     const at = Math.min(d, length);
     const x = pivot.x - dir.x * at;
     const y = pivot.y - dir.y * at;
     const z = pivot.z - dir.z * at;
-    let hit = y < floor(x, z);
-    for (let i = 0; i < count && !hit; i++) hit = insideBlock(blocks[i], x, y, z);
-    if (hit) return Math.max(Math.min(shortest, length), at - STEP);
+    if (y < floor(x, z) || walled(x, y, z)) {
+      const clear = at - STEP;
+      const least = Math.min(shortest, length);
+      if (clear >= least) return clear;
+      return walled(pivot.x - dir.x * least, pivot.y - dir.y * least, pivot.z - dir.z * least) ? clear : least;
+    }
     if (at === length) return length;
   }
 }

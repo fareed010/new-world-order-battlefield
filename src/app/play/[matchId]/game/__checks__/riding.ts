@@ -309,11 +309,35 @@ async function main(): Promise<void> {
     check(views.pilot?.unitId === ridden.id && Math.abs(ridden.y / S - y) <= 2, `Y does not fly the ridden unit to where the last one fell (${ridden.y / S} for ${y})`);
     check(Math.abs(dearer.y / S - home.y) < 8, 'a dearer unit flew instead of the ridden one');
     check(before - me.credits === 300, `the flight cost ${before - me.credits}`);
+
+    // Lost again far from home: the choice offers a flight back there, and Y (or Start) flies another unit with its player.
+    const airlift = () => c.buildHudSnapshot().view!.airlift;
+    check(airlift()?.ready === false && airlift()!.wait > 0, 'the Airlift does not say when it is ready again');
+    me.powerCooldowns[me.techTree.supportPowers.findIndex((p) => p.kind === 'airlift')] = 0;
+    check(airlift()?.note === 'from your own land', `away from home the Airlift says ${airlift()?.note}`);
+    views.frame(performance.now(), 16, 1);
+    ridden.hp = 0;
+    run(1);
+    check(c.buildHudSnapshot().view!.fallen?.airlift === sim.getUnitDef(dearer)!.name, 'the choice after a loss does not offer the flight back');
+    await new Promise((r) => setTimeout(r, 500));
+    pad.connected = true;
+    tap(9);
+    run(4);
+    check(views.pilot?.unitId === dearer.id && Math.abs(dearer.y / S - y) <= 3, `Start after a loss does not fly the next unit back (${dearer.y / S} for ${y})`);
+    pad.connected = false;
   }
+
+  // B builds what the order on screen asks for, not what the orders save for.
+  c.setRepeatGoal('refinery', 'power_plant');
+  const [plantsNow, picked] = [plants(), views.pilot];
+  sim.getPlayer('me').credits = 5000;
+  press('b');
+  run(3);
+  check(!!picked && plants() === plantsNow + 1, 'B does not build what the order on screen asks for');
 
   c.dispose();
   if (failures) process.exit(1);
-  console.log('riding check passed (hand-back after a pause and a reload, idle units, E and held keys, a lost unit and the choice after it, dialogs, the squad, building from the seat, a unit in trouble)');
+  console.log('riding check passed (hand-back after a pause and a reload, idle units, E and held keys, a lost unit and the choice after it, dialogs, the squad, building from the seat, a unit in trouble, the Airlift)');
   process.exit(0);
 }
 

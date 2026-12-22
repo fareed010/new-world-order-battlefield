@@ -201,6 +201,8 @@ export interface RayHit {
 export interface Terrain extends Module3D {
   /** Ground height; the only source of it. Points off the map clamp to its edge. */
   heightAt(x: number, z: number): number;
+  /** Y of the top of what stands at a point (beds of rock, a house, a wall), the ground where nothing does: below it the camera would be inside. */
+  solidAt?(x: number, z: number): number;
   /** Unit ground normal, written to `out`. */
   normalAt(x: number, z: number, out: Vector3): Vector3;
   /** First ground hit along a unit direction, written to `out`; false when it misses. */

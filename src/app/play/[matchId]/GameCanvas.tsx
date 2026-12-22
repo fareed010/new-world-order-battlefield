@@ -148,6 +148,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const [diplomacyOpen, setDiplomacyOpen] = useState(false);
   // Field orders: the structure the current order asks for (the sidebar rings its tile). UI only.
   const [ordersNext, setOrdersNext] = useState<string | null>(null);
+  const [order, setOrder] = useState<{ text: string; build: string | null } | null>(null);
   const [openDiplomacy] = useState(() => () => setDiplomacyOpen(true));
   // The wide HUD pins offers; in a small window the open Players drawer shows them, and a toast would cover it.
   useDiplomacyToasts(ctrl, openDiplomacy, !narrow || diplomacyOpen);
@@ -808,8 +809,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // Polish loop 58: repeat build keeps back the price of the structure Field Orders shows.
   const repeatGoal = showOrders && !finished && !hud.localDefeated ? ordersNext : null;
   useEffect(() => {
-    ctrl.setRepeatGoal(repeatGoal);
-  }, [ctrl, repeatGoal]);
+    ctrl.setRepeatGoal(repeatGoal, order?.build ?? null);
+  }, [ctrl, repeatGoal, order]);
   // Simple controls (desktop): left-click on the ground / an enemy gives orders. Newcomers start with it on.
   const simple = !touch && simpleControlsOn(simpleChoice, newcomer);
   useEffect(() => {
@@ -990,6 +991,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       }}
       onDeployMcv={() => ctrl.deployMcvNow()}
       onNextStructure={setOrdersNext}
+      onOrder={setOrder}
       onPointerUp={refocusBattlefield}
     />
   ) : null;
@@ -1041,7 +1043,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           <FirstRide name={firstRide} views={ctrl.views} narrow={narrow} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
         )}
         {hudFolded && !finished && !hud.view?.opening && !hud.localDefeated && !connectionLost && !forfeit && !backConfirmShown && (
-          <RideHud hud={hud} ctrl={ctrl} riding={riding} narrow={narrow} touch={touch} nextId={repeatGoal} onPointerUp={refocusBattlefield} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
+          <RideHud hud={hud} ctrl={ctrl} riding={riding} narrow={narrow} touch={touch} order={order} onPointerUp={refocusBattlefield} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
         )}
         {/* The command HUD folds away on a unit, over the globe and during the descent; kept mounted, so nothing in it resets. */}
         <div className={hudFolded ? 'hidden' : 'contents'}>

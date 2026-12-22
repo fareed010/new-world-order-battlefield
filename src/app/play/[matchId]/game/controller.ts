@@ -48,9 +48,6 @@ import {
   type LocalCommand,
   type LockstepTransport,
   airliftRefusal,
-  canFly,
-  frontOf,
-  landingSpot,
 } from '@/engine';
 import { AIRLIFT } from '@/config/supportPowers';
 import { WORLD_MAP_ID } from '@/config/maps/catalog';
@@ -109,6 +106,7 @@ import { claimMuteKey, letterKey } from '@/app/audio/muteKey';
 import { isTextEntry } from '@/app/audio/textEntry';
 import { clampCamera, clearRect, focusOffset, gridToScreen, gridToWorld, homeCameraY, screenToGrid, screenToTile, screenToWorld, stretchY, worldToGrid, type Camera, type Insets, type Point } from './iso';
 import type { BattleView } from '../game3d/BattleView';
+import { hasAirlift, planAirlift } from './airliftPlan';
 import { drawDriveHud, drawRideMarker } from './driveHud';
 import { damageNumbers } from './graphics';
 import { UnitMarks } from './unitMarks';
@@ -525,7 +523,10 @@ export interface HudSnapshot {
     /** Another own unit under fire that G goes to. */
     trouble: { name: string; hull: number; tiles: number } | null;
     /** The ridden unit was lost: where to go next, and how long there is to choose. */
-    fallen: { name: string; options: readonly RideOption[]; ms: number } | null;
+    /** `airlift`: the unit that can fly back to that place at once. */
+    fallen: { name: string; options: readonly RideOption[]; ms: number; airlift: string | null } | null;
+    /** The Airlift for the ridden unit: where it goes, and its price or what it waits for (`wait` in seconds). */
+    airlift: { ready: boolean; to: string; note: string; wait: number } | null;
     wholeMap: boolean;
     /** The attack alert about the ridden unit itself, which needs no pointing out. */
     ownAlert: number | null;
@@ -1176,6 +1177,8 @@ export class GameController {
    * funds, and pauses while a structure is being placed. `repeatSavingFor` names the structure (HUD chip).
    */
   private repeatGoal: string | null = null;
+  /** The building the line of Field Orders on screen asks for; B puts it up from the seat. */
+  private orderBuild: string | null = null;
   private fundsRefusal: { typeId: string; tick: number } | null = null;
   private repeatSavingFor: string | null = null;
   /** The player left this skirmish (endLocally): paused for good, keys ignored. */
@@ -1248,6 +1251,7 @@ export class GameController {
       selectedUnits: () => this.selectedOwnUnits(),
       driveable: () => this.ownCommandableUnits(() => true),
       airlift: (unitId, near) => this.airliftRidden(unitId, near),
+      flightBack: () => this.flightBack(),
       select: (id) => {
         this.selection.clear();
         this.selection.add(id);
@@ -2255,7 +2259,7 @@ export class GameController {
     return p && a && Math.hypot(a.tileX! + 0.5 - p.drive.x, a.tileY! + 0.5 - p.drive.z) < OWN_FIGHT_TILES ? a : null;
   }
 
-  private rideHud(): Pick<NonNullable<HudSnapshot['view']>, 'firstRide' | 'squad' | 'trouble' | 'fallen' | 'wholeMap' | 'ownAlert'> {
+  private rideHud(): Pick<NonNullable<HudSnapshot['view']>, 'firstRide' | 'squad' | 'trouble' | 'fallen' | 'airlift' | 'wholeMap' | 'ownAlert'> {
     const { views, sim } = this;
     const p = views.pilot;
     const nameOf = (e: Entity | null) => (e ? (sim.getUnitDef(e)?.name ?? e.typeId) : null);
@@ -2264,10 +2268,32 @@ export class GameController {
       firstRide: nameOf(views.firstRide()),
       squad: { count: p?.unit ? views.squad.members(p.drive).length : 0, order: views.squad.order },
       trouble: p && hurt ? { name: nameOf(hurt)!, hull: hurt.hp / hurt.maxHp, tiles: Math.round(Math.hypot(hurt.x / SUBTILES_PER_TILE - p.drive.x, hurt.y / SUBTILES_PER_TILE - p.drive.z)) } : null,
-      fallen: p && views.fallen ? { name: p.name, options: views.fallen.options, ms: CHOICE_MS } : null,
+      fallen: p && views.fallen ? { name: p.name, options: views.fallen.options, ms: CHOICE_MS, airlift: nameOf(this.flightBack()) } : null,
+      airlift: this.rideAirlift(),
       wholeMap: views.wholeMap,
       ownAlert: this.alertOnRider()?.id ?? null,
     };
+  }
+
+  /** What Y does for the ridden unit (null: this match or this seat has no Airlift, or nobody is ridden). */
+  private rideAirlift(): NonNullable<HudSnapshot['view']>['airlift'] {
+    const { sim, views, localNationId: nation } = this;
+    const unit = views.pilot?.unit;
+    if (!unit || !this.canCommand(unit) || (this.roles & POWER_DUTY) === 0 || !hasAirlift(sim, nation)) return null;
+    const near = views.fellPlace();
+    const plan = planAirlift(sim, nation, this.localSeatId, unit.id, near);
+    const to = near ? 'where you fell' : 'the front';
+    return plan.ok ? { ready: true, to, note: `$${AIRLIFT.cost}`, wait: 0 } : { ready: false, to, note: plan.note, wait: plan.wait };
+  }
+
+  /** The unit the Airlift would take back to where the ridden one just fell. */
+  private flightBack(): Entity | null {
+    const { sim, views, localNationId: nation } = this;
+    const near = views.fellPlace();
+    if (!near || (this.roles & POWER_DUTY) === 0 || !hasAirlift(sim, nation)) return null;
+    const plan = planAirlift(sim, nation, this.localSeatId, null, near);
+    const unit = plan.ok ? sim.getEntity(plan.unitId) : undefined;
+    return unit && this.canCommand(unit) ? unit : null;
   }
 
   private riddenAbility(): NonNullable<HudSnapshot['view']>['ability'] {
@@ -2715,7 +2741,8 @@ export class GameController {
 
   /** The building Field orders ask for next, put up at the base without leaving the unit. */
   private buildNext(): void {
-    if (this.repeatGoal) this.pickDeckCard(this.repeatGoal);
+    const next = this.orderBuild ?? this.repeatGoal;
+    if (next) this.pickDeckCard(next);
     else this.stepDeck();
   }
 
@@ -2728,23 +2755,14 @@ export class GameController {
   /** Y while riding: the ridden unit flies to the front, or to `near` (where the last one fell). */
   private airliftRidden(unitId: EntityId, near: TilePos | null): void {
     const { sim, localNationId: nation, localSeatId: seat } = this;
-    if (!sim.findPlayer(nation)?.techTree.supportPowers.some((sp) => sp.kind === 'airlift')) return;
+    if (!hasAirlift(sim, nation)) return;
     if ((this.roles & POWER_DUTY) === 0) return this.refuse(this.heldByText(POWER_DUTY));
-    if (!sim.isPowerReady(nation, AIRLIFT.id)) {
-      const wait = this.buildHudSnapshot().powers.find((p) => p.id === AIRLIFT.id);
-      return this.refuse(wait?.online ? `Airlift: ready in ${wait.secondsLeft} s` : 'The Airlift needs a Construction Yard');
-    }
-    const to = near ?? frontOf(sim, nation);
-    if (!to) return this.refuse('No front to fly to yet: drive there, or press Esc, then Y, and pick a place');
-    const spot = landingSpot(sim, nation, to);
-    if (!spot) return this.refuse('No safe place to land near the front');
-    const unit = sim.getEntity(unitId);
-    if (!unit || !canFly(sim, unit, spot)) return this.refuse(`This unit cannot fly: it must be armed, on your own land, not under fire and ${AIRLIFT.minTiles} tiles from the front`);
-    const why = airliftRefusal(sim, nation, seat, spot);
-    if (why) return this.refuse(why);
+    const plan = planAirlift(sim, nation, seat, unitId, near);
+    if (!plan.ok) return this.refuse(plan.why);
+    const unit = sim.getEntity(unitId)!;
     // The unit whose seat is at the controls goes first: take them, also when nobody has steered it yet.
     if (!unit.drive && !this.issue({ type: 'DRIVE', unitId, heading: null, throttle: 0 })) return;
-    if (this.issue({ type: 'USE_POWER', powerId: AIRLIFT.id, target: spot })) this.notice('Airlift: you are back at the front');
+    if (this.issue({ type: 'USE_POWER', powerId: AIRLIFT.id, target: plan.spot })) this.notice(near ? 'Airlift: you are back where you fell' : 'Airlift: you are at the front');
   }
 
   private powerDef(powerId: string): { radiusTiles: number; kind: string } | null {
@@ -6047,8 +6065,9 @@ export class GameController {
   }
 
   /** The structure Field Orders currently shows (null: none / hidden); repeat keeps its price back. */
-  setRepeatGoal(structureId: string | null): void {
+  setRepeatGoal(structureId: string | null, orderBuild: string | null = null): void {
     this.repeatGoal = structureId;
+    this.orderBuild = orderBuild;
   }
 
   /**

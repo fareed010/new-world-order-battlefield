@@ -1,0 +1,100 @@
+/** Riding past every house and wall of a map, looking every way: the camera never comes so near to one that it is cut open. */
+
+import assert from 'node:assert/strict';
+import { PerspectiveCamera, Texture, Triangle, Vector3, type BufferAttribute, type Mesh } from 'three';
+import { Terrain as Tile } from '@/engine';
+import { getMapDefinition } from '@/config/maps';
+import { loadMapDefinition } from '@/engine/map';
+import type { Frame, ModuleContext } from '../../contract';
+import { climateOf } from '../../terrain/climate';
+import { buildCover } from '../../terrain/cover';
+import { Furniture } from '../../terrain/furniture';
+import { Heightfield } from '../../terrain/heightfield';
+import { livingOf } from '../../terrain/living';
+import { planCountry, settle } from '../../terrain/places';
+import { syntheticRelief } from '../../terrain/relief';
+import { sharedUniforms } from '../../terrain/shading';
+import { create } from '..';
+
+/** The near plane of a ridden unit's view. */
+const NEAR = 0.03;
+const CELL = 0.25;
+/** Tiles beside houses tried on each map. */
+const PLACES = 60;
+
+for (const id of ['gbr', 'irn', 'jpn'] as const) {
+  const { width, height, tiles: raw, spawns } = loadMapDefinition(getMapDefinition(id));
+  const homes = settle(raw, { tiles: raw, abroad: new Uint8Array(raw.length) }, width, height, spawns, 1);
+  const map = { width, height, tiles: homes.tiles, spawns };
+  const relief = syntheticRelief(id, map);
+  const field = new Heightfield(map, relief, 1);
+  const plan = planCountry(field, homes, livingOf(id), () => 0, new Uint8Array(raw.length), 1);
+  const blank = new Texture();
+  const furniture = new Furniture(field, buildCover(field, climateOf(id), relief, null, 1), livingOf(id), plan, sharedUniforms(width, height, blank, blank, blank, true, blank, blank, blank, blank, 0), 'medium', 1);
+
+  // What is drawn, straight from the meshes: every large triangle by the cells it touches.
+  const { state } = furniture as unknown as { state: Float32Array };
+  const drawn = new Map<number, Triangle[]>();
+  const key = (x: number, z: number) => Math.floor(z / CELL) * 65536 + Math.floor(x / CELL);
+  for (const { geometry } of furniture.object.children as Mesh[]) {
+    const [position, base, look] = ['position', 'base', 'look'].map((n) => geometry.getAttribute(n) as BufferAttribute);
+    const index = geometry.index!;
+    const corner = (k: number) => {
+      const v = index.getX(k);
+      return new Vector3(position.getX(v) + base.getX(v), position.getY(v) + state[base.getZ(v) * 4], position.getZ(v) + base.getY(v));
+    };
+    for (let k = 0; k < index.count; k += 3) {
+      // Not wires and poles, which topple (0).
+      if (base.getW(index.getX(k)) < 0.5 || look.getX(index.getX(k)) === 8) continue;
+      const t = new Triangle(corner(k), corner(k + 1), corner(k + 2));
+      const [x0, x1] = [Math.min(t.a.x, t.b.x, t.c.x), Math.max(t.a.x, t.b.x, t.c.x)];
+      const [z0, z1] = [Math.min(t.a.z, t.b.z, t.c.z), Math.max(t.a.z, t.b.z, t.c.z)];
+      for (let z = z0 - NEAR; z < z1 + NEAR + CELL; z += CELL) for (let x = x0 - NEAR; x < x1 + NEAR + CELL; x += CELL) {
+        const list = drawn.get(key(x, z));
+        if (list) list.push(t);
+        else drawn.set(key(x, z), [t]);
+      }
+    }
+  }
+  const near = new Vector3();
+  const gap = (at: Vector3) => {
+    let least = Infinity;
+    for (const t of drawn.get(key(at.x, at.z)) ?? []) least = Math.min(least, t.closestPointToPoint(at, near).distanceTo(at));
+    return least;
+  };
+
+  const pose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, turretYaw: 0, barrelPitch: 0 };
+  const anchors = { muzzles: [], eye: new Vector3(0.12, 0.34, 0), boomLength: 1.7, boomHeight: 0.75, hasTurret: true, motion: 'tracked', eyeOn: 'turret', turretPivot: new Vector3() };
+  const terrain = { waterLevel: -100, heightAt: (x: number, z: number) => field.heightAt(x, z), solidAt: (x: number, z: number) => Math.max(field.heightAt(x, z), furniture.topAt(x, z)) };
+  const rig = (walls: boolean) =>
+    create({ terrain: walls ? terrain : { ...terrain, solidAt: undefined }, modules: { units: { pose: (_: number, out: typeof pose) => !!Object.assign(out, pose), anchors: () => anchors, sizeOf: () => undefined } } } as unknown as ModuleContext);
+  const camera = new PerspectiveCamera();
+  const view = { mode: 'third', followId: 1, lookYaw: 0, lookPitch: 0, sight: 0, focusX: 0, focusZ: 0, altitude: 0, globeBlend: 0 };
+  const cam = { x: 0, y: 0, zoom: 1, viewW: 1600, viewH: 900 };
+  const frame = { view, camera, cam, dt: 0.016, nowMs: 0, reducedMotion: true, units: [], structures: [], remembered: [], sim: { getEntity: () => ({ id: 1, typeId: 'tank', lastFireTick: 0 }), getUnitDef: () => undefined }, fx: { hits: new Map(), shots: [], deaths: [], strikes: [] } } as unknown as Frame;
+
+  const beside: number[] = [];
+  for (let i = width + 1; i < raw.length - width - 1; i++) if (homes.tiles[i] === Tile.Grass && !homes.built[i] && [1, -1, width, -width].some((d) => homes.built[i + d])) beside.push(i);
+  assert(beside.length > 20, `${id}: hardly any ground beside houses`);
+  const cuts = { with: 0, without: 0 };
+  let looks = 0;
+  const [bound, free] = [rig(true), rig(false)];
+  for (let n = 0; n < Math.min(PLACES, beside.length); n++) {
+    const i = beside[Math.floor((n * beside.length) / Math.min(PLACES, beside.length))];
+    [pose.x, pose.z] = [(i % width) + 0.5, Math.floor(i / width) + 0.5];
+    pose.y = field.heightAt(pose.x, pose.z);
+    for (const mode of ['third', 'first']) for (let a = 0; a < 16; a++) for (const pitch of [-0.35, -0.12, 0.15]) {
+      [view.mode, view.lookYaw, view.lookPitch, pose.turretYaw] = [mode, (a * Math.PI) / 8, pitch, (a * Math.PI) / 8];
+      looks++;
+      bound.update(frame);
+      if (gap(camera.position) < NEAR) cuts.with++;
+      free.update(frame);
+      if (gap(camera.position) < NEAR) cuts.without++;
+    }
+  }
+  console.log(`${id}: ${looks} looks beside houses, ${cuts.with} cut into something (${cuts.without} if the camera did not know of them)`);
+  assert.equal(cuts.with, 0, `${id}: the camera cuts into a house or a wall`);
+  assert(cuts.without > 0, `${id}: nothing here would catch a camera that ignores walls`);
+  furniture.dispose();
+}
+console.log('walls: ok');

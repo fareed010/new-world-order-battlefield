@@ -35,7 +35,7 @@ export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['Shift + E', 'Pull the attack back to base'],
   ['Z', 'Build cards: number keys pick (again: next tab)'],
   ['J / K / L', 'Aim a support power'],
-  ['Y', 'Airlift: a unit to a place you pick; riding: you, to the front'],
+  ['Y', 'Airlift: a unit to a place you pick; riding: you, to the front or back to where you fell'],
   ['T', 'Aim the next ready power (superweapon first)'],
   ['X', 'Stop: hold position'],
   ['Ctrl / Alt + 1-9', 'Assign group'],
@@ -66,7 +66,7 @@ export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['1 / 2 / 3 (riding)', 'Squad: follow me / attack my target / hold here'],
   ['Z (riding)', 'Build without leaving the unit: number keys pick'],
   ['Tab (riding)', 'Whole map or close up (needs radar)'],
-  ['Gamepad (riding)', 'Sticks drive and aim, RT fire, LT sight, A ability, X next, Y view, B back, LB help, RB drive on, Back whole map, D-pad squad, D-pad left build'],
+  ['Gamepad (riding)', 'Sticks drive and aim, RT fire, LT sight, A ability, X next, Y view, B back, LB help, RB drive on, Back whole map, Start Airlift, D-pad squad, D-pad left build'],
 ];
 /** Simple controls (setting): what changes in the mouse column. */
 export const SIMPLE_MOUSE: ReadonlyArray<readonly [string, string]> = [
