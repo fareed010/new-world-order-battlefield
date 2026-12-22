@@ -1,0 +1,352 @@
+/**
+ * The corners of a match that ordinary play seldom reaches, each on its own page of one real browser.
+ *
+ *   npm run test:corners           everything (needs Chrome; about two minutes)
+ *     --only=flat,lost             some of the cases (their names are the keys of CASES)
+ *     --shots=dir                  save pictures of the key moments
+ *
+ *   flat   no WebGL2: the battle is drawn, commanded and lost in 2D
+ *   snow   a snowy night, low graphics, reduced motion: no flights, a readable picture; the player leaves from a unit
+ *   night  the same sky on medium graphics, with the flight down
+ *   lost   the graphics card is taken away on the way in, on a unit, and once more at once; 3D comes back when asked for
+ *   fall   the nation falls while its player rides, with the fire and drive keys held, and the others fight on
+ *
+ * An error on the page fails the case. Not part of check:all. Takes one of the two browser slots of `npm run shot`.
+ * An allied win online is part of test:online3d.
+ */
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright-core';
+import type { GameController } from '../src/app/play/[matchId]/game/controller';
+import type { Entity } from '../src/engine';
+import { GPU_ARGS, ORIGIN, ensureServer, ignoreHotUpdates, sleep } from './devServer';
+import { acquireLock } from './processLock';
+
+const flag = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+const ONLY = flag('only')?.split(',');
+const SHOTS = flag('shots');
+
+class Failure extends Error {}
+function check(ok: unknown, what: string): asserts ok {
+  if (!ok) throw new Failure(what);
+}
+
+interface Seen {
+  tick: number;
+  threeD: boolean;
+  drawing: boolean;
+  riding: number | null;
+  mode: string | null;
+  opening: boolean;
+  away: boolean;
+  phase: string;
+  defeated: boolean;
+  locked: boolean;
+}
+
+/** Sent to the page as source: it may use nothing outside itself. */
+function look(): Seen | null {
+  const g = (window as { __game?: GameController }).__game;
+  if (!g || g.isDisposed) return null;
+  const { battle, pilot } = g.views;
+  return {
+    tick: g.sim.tick,
+    threeD: battle !== null,
+    drawing: (battle?.world as unknown as { stage?: string } | undefined)?.stage === 'drawing',
+    riding: pilot?.unitId ?? null,
+    mode: pilot?.mode ?? null,
+    opening: g.views.opening,
+    away: g.views.away,
+    phase: g.sim.state.phase,
+    defeated: g.sim.findPlayer(g.localNationId)?.defeated ?? false,
+    locked: document.pointerLockElement !== null,
+  };
+}
+
+/** Everything the player's nation has is destroyed at once, through the simulation's own damage. */
+function fell(): void {
+  const g = (window as { __game?: GameController }).__game;
+  if (!g) return;
+  const sim = g.sim as unknown as { damage(t: Entity, n: number, source: null, by: null, ignoreArmor: boolean): void };
+  for (const e of [...g.sim.state.entities]) if (e.ownerId === g.localNationId && e.hp > 0) sim.damage(e, 1e7, null, null, true);
+}
+
+/** The live WebGL2 canvas of the battle loses its context, as when the driver restarts. */
+function takeCard(): boolean {
+  const g = (window as { __game?: GameController }).__game;
+  const lose = g?.views.battle?.world.renderer.getContext().getExtension('WEBGL_lose_context');
+  lose?.loseContext();
+  return !!lose;
+}
+
+const t0 = performance.now();
+const said = (text: string) => console.log(`${((performance.now() - t0) / 1000).toFixed(1).padStart(6)} s  ${text}`);
+
+class Tab {
+  readonly errors: string[] = [];
+  constructor(
+    readonly name: string,
+    readonly page: Page,
+  ) {
+    page.on('pageerror', (e) => this.errors.push(`uncaught: ${e.message}`));
+    page.on('console', (c) => (c.type() === 'error' || c.text().includes('GL_INVALID')) && this.errors.push(c.text().slice(0, 400)));
+  }
+
+  see = (): Promise<Seen | null> => this.page.evaluate(`(${look.toString()})()`) as Promise<Seen | null>;
+  run = (f: () => unknown): Promise<unknown> => this.page.evaluate(`(${f.toString()})()`);
+
+  async until(what: string, ok: (s: Seen) => unknown, ms = 10_000): Promise<Seen> {
+    let s: Seen | null = null;
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(80)) {
+      s = await this.see().catch(() => null);
+      if (s && ok(s)) return s;
+    }
+    throw new Failure(`waited ${ms / 1000} s for ${what}: ${JSON.stringify(s)}`);
+  }
+
+  async start(query: Record<string, string>): Promise<void> {
+    await this.page.goto(`${ORIGIN}/skirmish?${new URLSearchParams({ country: 'usa', mode: 'ffa', ...query })}`, { waitUntil: 'load' });
+    await this.page.getByRole('button', { name: 'Start skirmish' }).click({ timeout: 20_000 });
+  }
+
+  async ride(): Promise<Seen> {
+    await this.page.keyboard.press('v');
+    return this.until('a ride', (s) => s.riding !== null && s.mode === 'third', 5000);
+  }
+
+  /** Mean and spread of the brightness (0..255) of what the player sees in the middle of the screen. */
+  async light(): Promise<{ mean: number; spread: number }> {
+    const png = (await this.page.screenshot({ clip: { x: 340, y: 160, width: 600, height: 360 } })).toString('base64');
+    return this.page.evaluate(`(async () => {
+      const i = new Image(); i.src = 'data:image/png;base64,${png}'; await i.decode();
+      const c = new OffscreenCanvas(150, 90).getContext('2d'); c.drawImage(i, 0, 0, 150, 90);
+      const d = c.getImageData(0, 0, 150, 90).data; let s = 0, q = 0; const n = d.length / 4;
+      for (let k = 0; k < d.length; k += 4) { const v = 0.2126 * d[k] + 0.7152 * d[k + 1] + 0.0722 * d[k + 2]; s += v; q += v * v; }
+      return { mean: s / n, spread: Math.sqrt(Math.max(0, q / n - (s / n) ** 2)) };
+    })()`);
+  }
+
+  async readable(what: string, least = 12): Promise<void> {
+    const { mean, spread } = await this.light();
+    said(`${this.name}: ${what}: brightness ${mean.toFixed(0)}, spread ${spread.toFixed(0)}`);
+    check(mean > least && mean < 235 && spread > 4, `${what} cannot be read: brightness ${mean.toFixed(0)}, spread ${spread.toFixed(1)}`);
+  }
+
+  /** A button of a results card, which ignores presses for its first half second. */
+  async choose(name: string): Promise<void> {
+    const button = this.page.getByRole('button', { name }).first();
+    await button.waitFor({ timeout: 10_000 });
+    await sleep(700);
+    await button.click({ timeout: 5000 });
+  }
+
+  async home(): Promise<void> {
+    await this.choose('Back to HQ');
+    await this.page.waitForURL((u) => !u.pathname.startsWith('/play/'), { timeout: 15_000 });
+    await sleep(1500);
+    check((await this.see()) === null, 'the match goes on after the player left it');
+  }
+
+  async shot(name: string): Promise<void> {
+    if (SHOTS) await this.page.screenshot({ path: path.join(SHOTS, `${this.name}-${name}.png`) });
+  }
+}
+
+interface Case {
+  graphics: string;
+  still?: boolean;
+  noWebGL?: boolean;
+  play(t: Tab): Promise<void>;
+}
+
+const CASES: Record<string, Case> = {
+  flat: {
+    graphics: 'auto',
+    noWebGL: true,
+    async play(t) {
+      await t.start({ map: 'deu', ai: 'russia:easy' });
+      await t.until('the 2D battle to run', (s) => !s.threeD && s.tick > 40, 40_000);
+      await t.readable('the 2D battlefield');
+      await t.shot('1-battle');
+      for (const key of ['v', 'o']) await t.page.keyboard.press(key);
+      check((await t.see())?.riding === null, 'a unit is ridden without a 3D view');
+      await t.shot('2-asked-for-3d');
+      await t.run(fell);
+      await t.until('the defeat', (s) => s.phase === 'finished');
+      await t.page.getByRole('heading', { name: /defeat/i }).first().waitFor({ timeout: 15_000 });
+      await t.shot('3-defeat');
+      await t.home();
+    },
+  },
+  snow: {
+    graphics: 'low',
+    still: true,
+    async play(t) {
+      await t.start({ map: 'rus', ai: 'china:easy', weather: 'snow', time: 'night' });
+      await t.until('the battlefield', (s) => s.drawing, 40_000);
+      const landed = await t.until('the base', (s) => s.tick > 20);
+      check(!landed.opening && !landed.away, 'the view flies down from orbit although motion is reduced');
+      await t.readable('a snowy night from above');
+      await t.shot('1-command');
+      await t.ride();
+      await sleep(1500);
+      await t.readable('a snowy night in third person');
+      await t.shot('2-third');
+      await t.page.keyboard.press('v');
+      await t.until('first person', (s) => s.mode === 'first', 3000);
+      await sleep(700);
+      await t.readable('a snowy night in first person');
+      await t.shot('3-first');
+      // Away with the browser's Back, a key still down.
+      await t.page.keyboard.down('w');
+      await sleep(400);
+      await t.page.evaluate('history.back()');
+      const leave = t.page.getByRole('alertdialog').getByRole('button', { name: 'Leave skirmish' });
+      await leave.waitFor({ timeout: 5000 });
+      await t.until('the mouse to be free under the question', (s) => !s.locked, 2000);
+      await t.shot('4-leaving');
+      await leave.click();
+      await t.page.keyboard.up('w');
+      await t.home();
+      check(!(await t.page.evaluate('!!document.pointerLockElement')), 'the mouse is still captured after leaving');
+    },
+  },
+  night: {
+    graphics: 'medium',
+    async play(t) {
+      await t.start({ map: 'rus', ai: 'china:easy', weather: 'snow', time: 'night' });
+      await t.until('the battlefield', (s) => s.drawing, 40_000);
+      await t.page.keyboard.press('Shift');
+      await t.until('the base', (s) => !s.opening);
+      await sleep(800);
+      await t.readable('the base');
+      await t.shot('1-command');
+      await t.ride();
+      await sleep(1500);
+      await t.readable('third person');
+      await t.shot('2-third');
+    },
+  },
+  lost: {
+    graphics: 'medium',
+    async play(t) {
+      await t.start({ map: 'deu', ai: 'russia:easy' });
+      // On the way in, before the first picture.
+      await t.until('the 3D view to be built', (s) => s.threeD, 40_000);
+      check(!(await t.see())?.drawing, 'too late to lose the card while loading');
+      await t.run(takeCard);
+      await t.until('the battlefield after a loss on the way in', (s) => s.drawing && s.tick > 5, 40_000);
+      said('lost: 3D is back after a loss while loading');
+      await t.page.keyboard.press('Shift');
+      await t.until('the base', (s) => !s.opening);
+      // The second loss within a minute of the first: 2D, until the player asks.
+      await t.ride();
+      await sleep(1200);
+      await t.run(takeCard);
+      const flat = await t.until('2D after a second loss', (s) => !s.threeD, 5000);
+      await t.until('the battle to go on in 2D', (s) => s.tick > flat.tick + 20);
+      check((await t.see())?.locked === false, 'the mouse is still captured in 2D');
+      await t.readable('the 2D battlefield after the loss');
+      await t.shot('1-flat');
+      await t.page.getByRole('button', { name: 'Try 3D again' }).click({ timeout: 5000 });
+      await t.until('3D when asked for', (s) => s.drawing, 40_000);
+      const ride = await t.ride();
+      await t.page.keyboard.press('v');
+      await t.until('first person', (s) => s.mode === 'first', 3000);
+      said('lost: 2D after the second, 3D again when asked for');
+      // More than a minute later a loss is a first one again.
+      await t.page.evaluate('{ const now = performance.now.bind(performance); performance.now = () => now() + 61_000; }');
+      await sleep(500);
+      await t.run(takeCard);
+      const back = await t.until('the ride after a loss', (s) => s.drawing && s.riding !== null, 40_000);
+      check(back.riding === ride.riding && back.mode === 'first', `the player was in first person on ${ride.riding} and is in ${back.mode} on ${back.riding}`);
+      await sleep(800);
+      await t.readable('first person after the loss');
+      await t.shot('2-back');
+    },
+  },
+  fall: {
+    graphics: 'medium',
+    async play(t) {
+      await t.start({ map: 'deu', ai: 'russia:easy,china:easy' });
+      await t.until('the battlefield', (s) => s.drawing, 40_000);
+      await t.page.keyboard.press('Shift');
+      await t.until('the base', (s) => !s.opening);
+      await t.ride();
+      await t.page.keyboard.down('w');
+      await t.page.keyboard.down('Space');
+      await sleep(600);
+      await t.run(fell);
+      const down = await t.until('the defeat', (s) => s.defeated);
+      check(down.phase === 'running', 'the match ended although two nations are left');
+      await t.page.getByRole('heading', { name: /defeat/i }).first().waitFor({ timeout: 10_000 });
+      await t.until('the mouse to be free', (s) => !s.locked, 3000);
+      await t.shot('1-defeat');
+      await t.page.keyboard.up('w');
+      await t.page.keyboard.up('Space');
+      await t.choose('Keep watching');
+      await t.page.getByRole('heading', { name: /defeat/i }).first().waitFor({ state: 'detached', timeout: 3000 });
+      await t.until('the command view', (s) => s.riding === null, 6000);
+      await sleep(1500);
+      await t.readable('the battlefield after the defeat');
+      await t.shot('2-watching');
+      await t.page.keyboard.press('v');
+      await sleep(400);
+      check((await t.see())?.riding === null, 'a fallen nation rides a unit');
+      const at = (await t.see())?.tick ?? 0;
+      await t.until('the others to fight on', (s) => s.tick > at + 20);
+    },
+  },
+};
+
+async function open(browser: Browser, name: string, c: Case): Promise<Tab> {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: c.still ? 'reduce' : 'no-preference' });
+  const page = await context.newPage();
+  await ignoreHotUpdates(page);
+  // No relay: a skirmish needs none, and a refused connection is not a fault of the page.
+  await page.routeWebSocket(/^ws:\/\/localhost:8080/, () => undefined);
+  // Functions passed to the page carry esbuild's name helper.
+  await page.addInitScript('globalThis.__name = (f) => f');
+  await page.addInitScript(`localStorage.setItem('rts.graphics', JSON.stringify(${JSON.stringify(c.graphics)}))`);
+  if (c.noWebGL)
+    await page.addInitScript(`{ const get = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (kind, ...a) { return kind.startsWith('webgl') ? null : get.call(this, kind, ...a); }; }`);
+  return new Tab(name, page);
+}
+
+async function main(): Promise<void> {
+  if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+  const unknown = ONLY?.filter((n) => !(n in CASES));
+  if (unknown?.length) throw new Error(`no case ${unknown.join(', ')}; there are ${Object.keys(CASES).join(', ')}`);
+  const release = await acquireLock('shot', (pids) => console.log(`two browsers are running (pids ${pids.join(', ')}); waiting`));
+  const faults: string[] = [];
+  let browser: Browser | null = null;
+  try {
+    await ensureServer();
+    browser = await chromium.launch({ channel: 'chrome', headless: true, args: GPU_ARGS });
+    for (const [name, c] of Object.entries(CASES)) {
+      if (ONLY && !ONLY.includes(name)) continue;
+      const t = await open(browser, name, c);
+      try {
+        await c.play(t);
+        said(`${name}: done`);
+      } catch (e) {
+        faults.push(`${name}: ${e instanceof Failure ? e.message : String(e instanceof Error ? e.stack : e)}`);
+        await t.shot('failed').catch(() => undefined);
+      }
+      faults.push(...t.errors.map((e) => `${name}, on the page: ${e}`));
+      await t.page.context().close();
+    }
+  } finally {
+    await browser?.close();
+    await release();
+  }
+  if (faults.length) console.error(`FAIL\n${[...new Set(faults)].map((f) => `  ${f}`).join('\n')}`);
+  else console.log(`PASS in ${((performance.now() - t0) / 1000).toFixed(0)} s`);
+  process.exit(faults.length ? 1 : 0);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

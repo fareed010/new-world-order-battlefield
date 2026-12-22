@@ -99,10 +99,14 @@ Run all five before finishing a change:
 
 While working, `npm run check:all` runs the first four side by side, much faster than one after another.
 
-Two browser tests are not part of these; both need Chrome and the dev server.
+Three browser tests are not part of these; they need Chrome and the dev server.
 
 `npm run test:soak` plays three whole matches in one tab, about four and a half minutes. Run it after changes to the 3D
 view, the results or anything that lives as long as a match.
+
+`npm run test:corners` plays the corners that ordinary play seldom reaches, in about a minute: no WebGL2, a snowy night
+on low graphics with reduced motion, a graphics card lost while loading and on a unit, the nation's fall on a unit, and
+leaving from one. Run it after touching how a match starts, ends or falls back to 2D (`-- --only=lost` picks a case).
 
 `npm run test:online3d` takes just under a minute. Two real browsers and an AI nation play one 3D match through the real relay over a line with 150 to 200 ms delay
 each way: they drive, shoot, one falls, one page reloads, one line is cut, an alliance forms and wins. It fails

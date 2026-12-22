@@ -61,6 +61,8 @@ export const ALL_MODULES: { readonly [N in ModuleName]: Loader<N> } = {
   fx: () => import('./fx'),
 };
 
+export { hasWebGL2 } from './webgl';
+
 export interface World3DOptions {
   /** The canvas is appended here and follows its size. */
   container: HTMLElement;
@@ -100,17 +102,6 @@ const IN_FRONT = 0.05;
 /** Where a look above the horizon ends (tiles), and the slope from which a look down reaches the sea sooner. */
 const HORIZON = 400;
 const HORIZON_SLOPE = 1e-3;
-
-/** Whether this browser can run the 3D battlefield. */
-export function hasWebGL2(): boolean {
-  try {
-    const gl = document.createElement('canvas').getContext('webgl2');
-    gl?.getExtension('WEBGL_lose_context')?.loseContext();
-    return gl !== null;
-  } catch {
-    return false;
-  }
-}
 
 export class World3D {
   readonly canvas: HTMLCanvasElement;

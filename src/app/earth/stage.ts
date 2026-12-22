@@ -7,6 +7,7 @@ import type { PlayableCountryId } from '@/config/countries';
 import { battlefieldAt, ownerOf } from '@/config/maps/battlefields';
 import { COUNTRY_MAP_IDS, WORLD_MAP_ID, getMapCatalogEntry } from '@/config/maps/catalog';
 import { loadSkirmish } from '@/lib/skirmish';
+import { hasWebGL2 } from '@/app/play/[matchId]/game3d/webgl';
 import { reducedMotionNow } from '@/app/shell/motion';
 import { graphics, graphicsQuality } from '@/app/play/[matchId]/game/graphics';
 import type { EarthSeat } from '@/app/play/[matchId]/game3d/contract';
@@ -62,7 +63,7 @@ function frameIn(p: EarthPlace): Frame {
   return { x: b.left - h.left, y: b.top - h.top, width: b.width, height: b.height };
 }
 
-/** Why the drawn globe has to do: no WebGL2, the player's choice of 2D, or a connection that asks for little. */
+/** The Earth's 3D quality, or null where the drawn globe has to do: the player's choice of 2D, or a connection that asks for little. */
 export function earthQuality(): ReturnType<typeof graphicsQuality> {
   const { connection } = navigator as Navigator & { connection?: { saveData?: boolean } };
   if (connection?.saveData) return null;
@@ -71,7 +72,7 @@ export function earthQuality(): ReturnType<typeof graphicsQuality> {
 
 async function build(p: EarthPlace): Promise<void> {
   const quality = earthQuality();
-  if (!quality) return place?.onFail();
+  if (!quality || !hasWebGL2()) return place?.onFail();
   const { EarthView, openingHeight } = await import('@/app/play/[matchId]/game3d/globe/EarthView');
   heightOf = openingHeight;
   const first = place ?? p;
