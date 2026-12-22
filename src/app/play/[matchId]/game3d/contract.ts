@@ -7,7 +7,7 @@
  * grows clockwise seen from above, so a mesh modelled facing +X is turned with `rotation.y = -yaw`.
  */
 
-import type { Object3D, PerspectiveCamera, Quaternion, Scene, Texture, Vector3, WebGLRenderer } from 'three';
+import type { Color, Object3D, PerspectiveCamera, Quaternion, Scene, Texture, Vector3, WebGLRenderer } from 'three';
 import type { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import type { Entity, PowerEvent, PowerZone, SimState, Simulation } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
@@ -347,6 +347,10 @@ export interface Environment {
   rain: number;
   /** 0 = dust flies, 1 = soaked or snowed-on ground binds it. */
   wet: number;
+  /** Snow lying on the ground, 0..1. */
+  snow: number;
+  /** Colour of the mist over country nobody has seen, close by. */
+  readonly mist: Color;
 }
 
 export interface ModuleContext {
@@ -364,6 +368,12 @@ export interface ModuleContext {
   readonly env: Environment;
   /** Depth of the scene, for post passes. */
   readonly sceneDepth: Texture;
+  /**
+   * Smoke and dust: what a mesh put in here adds to the alpha it draws is how much of the picture it hides. Post passes
+   * read the sum in the alpha of `cover`, to leave smoke alone where they paint the ground behind it. Empty at low quality.
+   */
+  readonly veils: Object3D[];
+  readonly cover: Texture;
   /** Tiles at load time, for building geometry (Frame.state is the live one). */
   readonly state: MapState;
   /** Always there: a flat stand-in when the terrain module is missing or broken. */

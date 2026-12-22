@@ -6,6 +6,7 @@
 
 import {
   AgXToneMapping,
+  Color,
   Mesh,
   PCFShadowMap,
   PerspectiveCamera,
@@ -117,7 +118,7 @@ export class World3D {
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera(45, 1, 0.1, 4000);
   readonly view: ViewState = { mode: 'command', followId: null, lookYaw: 0, lookPitch: 0, sight: 0, focusX: 0, focusZ: 0, altitude: 0, globeBlend: 0 };
-  readonly env: Environment = { sunDirection: new Vector3(-0.5, 0.75, -0.4).normalize(), timeOfDay: 10, daylight: 1, windX: 0.6, windZ: 0.25, rain: 0, wet: 0 };
+  readonly env: Environment = { sunDirection: new Vector3(-0.5, 0.75, -0.4).normalize(), timeOfDay: 10, daylight: 1, windX: 0.6, windZ: 0.25, rain: 0, wet: 0, snow: 0, mist: new Color(0.6, 0.63, 0.66) };
   readonly modules: Partial<ModuleTypes> = {};
   readonly failures = new Map<ModuleName, unknown>();
   readonly stats: WorldStats = { fps: 0, drawCalls: 0, triangles: 0, geometries: 0, textures: 0, cpuMs: 0 };
@@ -184,6 +185,8 @@ export class World3D {
       reducedMotion: opts.reducedMotion,
       env: this.env,
       sceneDepth: this.picture.depth,
+      veils: this.picture.veils,
+      cover: this.picture.cover.texture,
       state,
       modules: this.modules,
       get terrain() {

@@ -67,6 +67,7 @@ const COMPOSITE = /* glsl */ `
 ${VIEW_POSITION}
 uniform sampler2D tDiffuse;
 uniform sampler2D tNoise;
+uniform sampler2D tCover;
 uniform mat4 cameraWorld;
 uniform vec4 clouds; // drift x, drift z, strength, cover
 uniform vec2 slant;
@@ -156,14 +157,16 @@ void main() {
   vec4 color = min( texture2D( tDiffuse, vUv ), vec4( 9.0 ) );
   float depth = textureLod( tDepth, vUv, 0.0 ).r;
   vec3 p = viewAt( vUv );
-  // Smoke before the ground adds what it covers to the picture's alpha of 1: that part is no matter of the ground's.
+  // Where smoke stands before the ground, that part of the picture is no matter of the ground's.
   vec3 drawn = color.rgb;
   if ( depth < 0.999999 ) {
     vec3 w = ( cameraWorld * vec4( p, 1.0 ) ).xyz;
     // Fire and glints shine through.
     float dim = 1.0 - smoothstep( 1.2, 3.0, max( color.r, max( color.g, color.b ) ) );
     // Nothing of the shape of hidden country may show through the mist on it.
-    float known = mix( 1.0, smoothstep( 0.08, 0.46, textureLod( seen, w.xz / size, 0.0 ).r ), layer.w );
+    // Off the map there is nothing to hide.
+    float open = max( smoothstep( 0.08, 0.46, textureLod( seen, w.xz / size, 0.0 ).r ), smoothstep( 5.0, 12.0, length( max( max( -w.xz, w.xz - size ), 0.0 ) ) ) );
+    float known = mix( 1.0, open, layer.w );
     dim *= known;
     vec2 q = ( w.xz + slant * w.y - clouds.xy ) / 150.0;
     float c = texture2D( tNoise, q ).r * 0.8 + texture2D( tNoise, q * 3.1 + 0.37 ).r * 0.2;
@@ -174,7 +177,6 @@ void main() {
     color.rgb *= mix( vec3( o ), vec3( 1.0 ), 0.12 * ( 1.0 - o ) );
     #endif
     // Weather and lamps touch nothing the player has not seen, whichever the view.
-    float open = smoothstep( 0.08, 0.46, textureLod( seen, w.xz / size, 0.0 ).r );
     vec3 toEye = cameraWorld[ 3 ].xyz - w;
     float away = length( toEye );
     // Nor what the player holds in his hands.
@@ -265,7 +267,7 @@ void main() {
       float s = max( dot( way / far, sun ), 0.0 );
       color.rgb = mix( color.rgb, haze + glow * ( 0.25 * pow( s, 4.0 ) + 0.6 * pow( s, 32.0 ) ), a );
     }
-    color.rgb = mix( color.rgb, drawn, clamp( color.a - 1.0, 0.0, 1.0 ) );
+    color.rgb = mix( color.rgb, drawn, min( texture2D( tCover, vUv ).a, 1.0 ) );
   }
   // Beams in the air, denser in rain, snow and dust.
   if ( lamps > 0 ) {
@@ -331,6 +333,7 @@ export class AirPass extends Pass {
   constructor(
     private readonly camera: PerspectiveCamera,
     sceneDepth: Texture,
+    cover: Texture,
     noise: Texture,
     seen: Texture,
     ground: Texture,
@@ -354,6 +357,7 @@ export class AirPass extends Pass {
         unproject: { value: this.inverse },
         tDiffuse: { value: null },
         tNoise: { value: noise },
+        tCover: { value: cover },
         cameraWorld: { value: camera.matrixWorld },
         clouds: { value: this.clouds },
         slant: { value: this.slant },

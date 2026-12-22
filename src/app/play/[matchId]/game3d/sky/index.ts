@@ -135,16 +135,18 @@ class DaySky implements Module3D {
   private readonly tint = new Color();
   private probe: WebGLRenderTarget | null = null;
   private readonly closed = new Color();
+  private readonly zenith = new Color();
+  private readonly open = new Color();
   private readonly weather: Weather = { cloud: 0, rain: 0, snow: 0, dust: 0, wet: 0, lying: 0 };
   private readonly firstHour: number;
   private castLit = -1;
   private castProbed = -1;
   private skyScale = 1;
   private time = 0;
-  private turn = false;
-  /** The machine is slow: small shadow maps, every other frame. */
   /** How far the night is lifted for the view from above, 0..1. */
   private lift = 0;
+  private turn = false;
+  /** The machine is slow: small shadow maps, every other frame. */
   private lean = false;
 
   constructor(
@@ -205,7 +207,7 @@ class DaySky implements Module3D {
     this.lamps = new Lamps(ctx);
     this.fall = new Fall(ctx);
     this.firstHour = ctx.seed === null ? FIRST_HOUR : startHour(ctx.seed);
-    this.air = quality === 'low' ? null : new AirPass(camera, ctx.sceneDepth, this.noise, this.mist.seen, this.mist.ground, new Vector2(ctx.width, ctx.height), this.lamps, quality === 'high');
+    this.air = quality === 'low' ? null : new AirPass(camera, ctx.sceneDepth, ctx.cover, this.noise, this.mist.seen, this.mist.ground, new Vector2(ctx.width, ctx.height), this.lamps, quality === 'high');
     this.bloom = quality === 'low' ? null : new UnrealBloomPass(new Vector2(256, 256), 0.2, 0.5, 2.2);
     this.object.add(this.mist.mesh, this.fall.object);
     this.passes = [this.air, this.bloom].filter((p) => p !== null);
@@ -241,6 +243,7 @@ class DaySky implements Module3D {
     else weatherAt(ctx.mapId, ctx.seed, seconds, weather);
     ctx.env.rain = weather.rain;
     ctx.env.wet = Math.max(weather.wet, weather.lying);
+    ctx.env.snow = weather.lying;
   }
 
   /** How much of the sun the weather keeps back. */
@@ -330,13 +333,13 @@ class DaySky implements Module3D {
     this.setSun(this.fixedHour ?? hourAt(seconds, this.firstHour));
     const { weather } = this;
     if (!frame.reducedMotion) this.time += dt;
-
-    const space = MathUtils.clamp(view.globeBlend, 0, 1);
-    this.fade.value = (1 - space) * this.skyScale;
     // A commander reads the whole field at a glance, by night too: the picture from above is lifted.
     const { env } = this.ctx;
     this.lift += ((view.mode === 'command' ? 1 - env.daylight : 0) - this.lift) * (frame.reducedMotion ? 1 : 1 - Math.exp(-3 * dt));
     this.ctx.renderer.toneMappingExposure = MathUtils.lerp(1.75 + 0.15 * this.shut, 0.95 + 0.38 * this.shut, env.daylight) * (1 + NIGHT_LIFT.exposure * this.lift);
+
+    const space = MathUtils.clamp(view.globeBlend, 0, 1);
+    this.fade.value = (1 - space) * this.skyScale;
     this.dome.visible = space < 1;
     this.night.material.uniforms.stars.value = (1 - space) * (1 - 0.95 * this.low.shut.value.w);
     this.dome.position.copy(camera.position);
@@ -365,7 +368,8 @@ class DaySky implements Module3D {
     this.ctx.scene.environmentIntensity = MathUtils.lerp(2, 0.8, this.ctx.env.daylight) * (1 + NIGHT_LIFT.sky * this.lift) * (1 + flash * MathUtils.lerp(7, 0.5, this.ctx.env.daylight));
     this.haze.color.addScalar(flash * 0.2);
 
-    this.mist.update(frame, this.haze.color, this.haze.density, this.tint.copy(this.sun.color).multiplyScalar(this.sun.intensity), this.time);
+    this.openLight(night);
+    this.mist.update(frame, this.haze.color, this.open, this.haze.density, this.tint.copy(this.sun.color).multiplyScalar(this.sun.intensity), this.time);
     const eyeLevel = this.mist.amount * (1 - space);
     this.low.lowHaze.value.set(this.haze.color.r, this.haze.color.g, this.haze.color.b, eyeLevel);
     this.low.lowGlow.value.copy(this.tint);
@@ -375,18 +379,9 @@ class DaySky implements Module3D {
       this.air.glow.copy(this.sun.color).multiplyScalar(this.sun.intensity * 0.11);
       this.air.layer.x = this.ctx.terrain.waterLevel;
       this.air.layer.w = eyeLevel;
-      const { air, sun, closed } = this;
+      const { air } = this;
       air.weather.set(weather.wet, weather.lying, weather.rain, weather.dust).multiplyScalar(1 - space);
       air.time.value = this.time % 600;
-      airColor(AIR, this.sunDir.y, 0.9, this.sunDir.y, air.zenith).multiplyScalar(this.skyScale).lerp(closed, this.low.shut.value.w);
-      air.zenith.r += 0.012 * night;
-      air.zenith.g += 0.018 * night;
-      air.zenith.b += 0.04 * night;
-      air.lit.copy(air.zenith).add(this.haze.color).multiplyScalar(0.5 * this.ctx.scene.environmentIntensity);
-      const direct = (sun.intensity * Math.max(0, this.ctx.env.sunDirection.y)) / Math.PI;
-      air.lit.r += sun.color.r * direct;
-      air.lit.g += sun.color.g * direct;
-      air.lit.b += sun.color.b * direct;
     }
     this.lamps.update(frame, (1 - MathUtils.smoothstep(this.ctx.env.daylight, 0.12, 0.6)) * (1 - space), this.time);
     this.fall.update(frame, weather, this.haze.color, 1 - space);
@@ -397,6 +392,22 @@ class DaySky implements Module3D {
     this.shadow.to = Math.min(420, Math.max(45, height * 4.5));
     this.shadow.autoUpdate = height < (this.lean ? 0 : CALM_HEIGHT);
     this.shadow.needsUpdate = (this.turn = !this.turn) && space < 1;
+  }
+
+  /** The sky overhead, and what a white sheet in the open looks like now. */
+  private openLight(night: number): void {
+    const { zenith, open, sun } = this;
+    airColor(AIR, this.sunDir.y, 0.9, this.sunDir.y, zenith).multiplyScalar(this.skyScale).lerp(this.closed, this.low.shut.value.w);
+    zenith.r += 0.012 * night;
+    zenith.g += 0.018 * night;
+    zenith.b += 0.04 * night;
+    open.copy(zenith).add(this.haze.color).multiplyScalar(0.5 * this.ctx.scene.environmentIntensity);
+    const direct = (sun.intensity * Math.max(0, this.ctx.env.sunDirection.y)) / Math.PI;
+    open.r += sun.color.r * direct;
+    open.g += sun.color.g * direct;
+    open.b += sun.color.b * direct;
+    this.air?.zenith.copy(zenith);
+    this.air?.lit.copy(open);
   }
 
   /** Brightness of the sheet lightning now, 0..1: the same flashes for everyone. */

@@ -44,7 +44,7 @@ interface Parts {
 
 const PAVING = { dirt: 0, gravel: 1, asphalt: 2 } as const;
 /** Brightness of unexplored country seen from the ground, against the haze on the horizon. */
-const MIST = 0.97;
+const MIST = 0.72;
 /** An enemy this near (tiles) and this close to the line of aim has the leaves part before it. */
 const QUARRY_TILES = 14;
 const QUARRY_OFF = 0.8;
@@ -94,8 +94,7 @@ class Battlefield implements Terrain {
     const riding = frame.view.mode === 'third' || frame.view.mode === 'first' ? 1 : 0;
     const eye = shared.uAtEyeLevel;
     eye.value += (riding - eye.value) * (frame.reducedMotion ? 1 : 1 - Math.exp(-5 * frame.dt));
-    const haze = this.ctx.scene.fog;
-    if (haze) shared.uMist.value.copy(haze.color).multiplyScalar(MIST);
+    shared.uMist.value.copy(env.mist).multiplyScalar(MIST);
     const { focusX, focusZ } = frame.view;
     shared.uRider.value.set(focusX, this.heightAt(focusX, focusZ) + 0.2, focusZ, riding);
     this.partLeaves(frame);
