@@ -17,6 +17,7 @@ import { BORDER, TARGET, WAVE } from './marks';
 import { Movers, burn } from './movers';
 import { SPARK } from './particles';
 import { Field, playPower, type FieldStyle } from './powers';
+import { Prizes } from './prizes';
 import { between, rand, spread } from './random';
 import { Stage } from './stage';
 
@@ -45,6 +46,7 @@ class BattleFx implements Module3D {
   readonly stage: Stage;
   private readonly movers: Movers;
   private readonly abilities: AbilityFx;
+  private readonly prizes: Prizes;
   private readonly played = new WeakSet<object>();
   private readonly fields = new WeakMap<PowerZone, Field>();
   private readonly rings = new WeakMap<PowerZone, { at: number }>();
@@ -65,7 +67,9 @@ class BattleFx implements Module3D {
     this.stage = new Stage(ctx);
     this.movers = new Movers(this.stage);
     this.abilities = new AbilityFx(this.stage, ctx);
+    this.prizes = new Prizes(this.stage);
     this.object = this.stage.object;
+    this.object.add(this.prizes.object);
   }
 
   update(frame: Frame): void {
@@ -76,6 +80,7 @@ class BattleFx implements Module3D {
     this.focus.z = frame.view.focusZ;
     this.movers.update(frame);
     this.abilities.update(frame);
+    this.prizes.update(frame);
     if (!this.show) this.events(frame);
     else if (st.now >= this.repeatAt) {
       this.repeatAt = st.now + this.show.every;
@@ -447,6 +452,7 @@ class BattleFx implements Module3D {
   dispose(): void {
     this.movers.clear();
     this.fires.length = this.shows.length = 0;
+    this.prizes.dispose();
     this.stage.dispose();
   }
 }

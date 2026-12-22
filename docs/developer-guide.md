@@ -96,6 +96,9 @@ Before a release, follow that checklist.
 - **A map:** generate with `npm run map:generate` (commands in `src/config/maps/index.ts`), add it to
   `src/config/maps/catalog.ts` and the map table in the player guide. `maps.ts` in test:determinism checks
   reachability and fairness.
+- **A map event:** numbers in `src/config/mapEvents.ts`, rules in `src/engine/mapEvents.ts` (own random stream; hashed only
+  when `MatchConfig.mapEvents` is set), picture in `game3d/fx/prizes.ts`. To see one: `/dev3d?events=1`, then
+  `__battle.sim.mapEvents.announce('convoy')` in the console.
 - **The homepage globe:** `npm run globe:build` rebuilds `public/geo/globe.json`, and for the 3D Earth `public/geo/nations.json` (borders) and `public/geo/names.json` (country names; `-- --check` verifies all three).
 - **Sprites:** `npm run sprites:manifest` rebuilds the sprite manifest (also run by `prebuild`).
 - **Audio:** assets and prompts are documented in [audio.md](audio.md); defaults live in

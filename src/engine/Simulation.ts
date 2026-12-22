@@ -276,8 +276,8 @@ export interface StateHashRecord {
   parts: number[];
 }
 
-/** The trucks of an ore convoy belong to nobody, so no nation's tech tree changes them. */
-const CONVOY_TRUCK: ResolvedUnit = { ...BASE_UNITS.harvester, name: 'Convoy Truck', description: 'Carries ore across the front. Destroy it to take the ore.', exclusive: false, replaces: null, appliedModifiers: [] };
+/** The trucks of an ore convoy belong to nobody, so no nation's tech tree changes them. Soft-skinned: a fast scout can hunt them. */
+const CONVOY_TRUCK: ResolvedUnit = { ...BASE_UNITS.harvester, armor: 0, armorClass: 'light', name: 'Convoy Truck', description: 'Carries ore across the front. Destroy it to take the ore.', exclusive: false, replaces: null, appliedModifiers: [] };
 
 /** ringWalkDistance for a refinery whose ring the BFS never reached. */
 const UNREACHED_WALK = 0x7fffffff;

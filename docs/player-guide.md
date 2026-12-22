@@ -170,6 +170,19 @@ clear, overcast, rain, snow or blown dust, as the country's climate allows. All 
 picture only, never speed, sight or damage. At night bases light their yards, vehicles drive with headlights, and flares
 go up over fighting you can see. The Low graphics setting leaves out the night lamps, puddles and lying snow.
 
+**Things to fight over.** Every minute or two something turns up away from the bases, announced ahead of time and marked
+on the battlefield, the minimap and the compass of a unit you drive:
+
+| Event | What to do | Prize |
+| --- | --- | --- |
+| Supply drop | Drive or walk over the five crates | $500 each |
+| Downed satellite | Have a unit alone at the crash site for 12 s | $1,200, and you see the whole map for 45 s |
+| Ore convoy | Destroy the four trucks before they are across | $700 each |
+| Supply corridor | Be the only side inside the ring | $40 a second while you hold it |
+
+Do it from inside a unit and it pays half as much again, and a satellite is taken twice as fast. AI nations go for the same
+prizes. New skirmishes have these events; online the host can switch **Map events** off.
+
 ## 7. Winning and losing
 
 - A nation is defeated when it has no structures, no armed units and no MCV left.

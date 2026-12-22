@@ -85,6 +85,8 @@ import { ROLE_KEY_BITS, claimableRoles, isRoleKey, spendEntries, teammateRows, t
 import { hpCondition, slotColor } from './colors';
 import { displaySlot } from '@/app/components/slotColors';
 import { CatchUpFeed, FeedReporter } from './feedReporter';
+import { EVENT_COLOR, EVENT_RGB, currentMapEvent, drawMapEvents, eventTile } from './mapEventMarks';
+import { MAP_EVENTS } from '@/config/mapEvents';
 import { FogMemory } from './fogMemory';
 import { nextStallBanner, parkedSeatForfeits, type StallBanner } from './waitingNotice';
 import { RELATION_COLORS, leavingSecondsLeft, relationOf, rightClickOrder, seesAsOwn, type Relation } from './relations';
@@ -2099,7 +2101,10 @@ export class GameController {
     if (battle) {
       battle.render(input, pilot?.driving ? pilot.drive : null);
       if (!this.artReady) this.worldLoaded(now);
-      if (pilot) this.drawPilot(ctx, now);
+      if (pilot) {
+        this.drawPilot(ctx, now);
+        drawMapEvents(ctx, this.dpr, this.cam, this.sim, this.localNationId, { x: pilot.drive.x, y: pilot.drive.z });
+      }
       else if (this.views.commanding) renderOverlay(input);
       else {
         ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -2117,6 +2122,7 @@ export class GameController {
     this.drawRemnants(ctx, now);
     this.drawPings(ctx, now);
     this.drawStrikeIntel(ctx, now);
+    if (this.views.kind !== 'globe') drawMapEvents(ctx, this.dpr, this.cam, this.sim, this.localNationId, null);
     this.drawFirstRide(ctx, now);
   }
 
@@ -2149,6 +2155,9 @@ export class GameController {
     if (tile && (!seen || Math.hypot(tile.x - seen.x, tile.y - seen.y) > 12)) marks.push({ x: tile.x + 0.5, y: tile.y + 0.5, label: remnants ? 'LAST ENEMIES' : 'ENEMY HQ', color: '#ff6b5e', far: true });
     const a = this.latestPlacedAlert(ATTACK_ALERT_KINDS);
     if (a && performance.now() - a.atMs < COMPASS_ALERT_MS) marks.push({ x: a.tileX! + 0.5, y: a.tileY! + 0.5, label: 'UNDER ATTACK', color: '#f2b544', far: true });
+    const event = currentMapEvent(this.sim);
+    const spot = event && eventTile(event, pilot ? { x: pilot.drive.x, y: pilot.drive.z } : event);
+    if (event && spot) marks.push({ x: spot.x + 0.5, y: spot.y + 0.5, label: MAP_EVENTS[event.kind].name.toUpperCase(), color: EVENT_COLOR, far: true });
     this.landmarkCache = { tick, marks };
     return marks;
   }
@@ -6206,6 +6215,8 @@ export class GameController {
   private drawAlertRing(canvas: HTMLCanvasElement): void {
     const now = performance.now();
     for (const p of this.livePings(now)) this.drawMinimapRing(canvas, p.x, p.y, now - p.receivedAt, '242,181,68');
+    const event = currentMapEvent(this.sim);
+    if (event) this.drawMinimapRing(canvas, event.x, event.y, now, EVENT_RGB);
     const a = this.latestPlacedAlert(ATTACK_ALERT_KINDS);
     if (!a) return;
     const age = now - a.atMs;

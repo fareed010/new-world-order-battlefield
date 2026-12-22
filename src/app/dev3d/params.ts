@@ -10,6 +10,7 @@
  *   nations=4  seed=7  difficulty=hard  mode=blocs   the roster; AI plays every nation
  *   country=irn            the local nation's country
  *   sky=match              weather and start hour from the seed, as in a match (default: a clear day from 9:00)
+ *   events=1               supply drops, a satellite, convoys (MatchConfig.mapEvents)
  *   fog=0                  see the whole map
  *   view=globe|command|third|first
  *   follow=main_tank       unit type or entity id for third / first person (default: an armed own unit)
@@ -43,6 +44,7 @@ export interface Dev3DParams {
   countryId: CountryId;
   matchSky: boolean;
   fog: boolean;
+  events: boolean;
   view: ViewMode;
   follow: string | null;
   yaw: number | null;
@@ -111,6 +113,7 @@ export function parseParams(search: string): Dev3DParams {
     countryId: pick('country', isPlayableCountryId, PLAYABLE_COUNTRY_IDS[0], PLAYABLE_COUNTRY_IDS),
     matchSky: q.get('sky') === 'match',
     fog: q.get('fog') !== '0',
+    events: q.get('events') === '1',
     view: pick('view', isViewMode, 'command', ['globe', 'command', 'third', 'first']),
     follow: q.get('follow'),
     yaw: num('yaw', null),

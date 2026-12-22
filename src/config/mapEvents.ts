@@ -35,7 +35,7 @@ interface EventBasics {
 export const MAP_EVENTS = {
   supply: { name: 'Supply drop', goal: 'drive over the crates', warnTicks: 300, lastTicks: 1800, crates: 5, creditsEach: 500, scatterTiles: 5 },
   satellite: { name: 'Downed satellite', goal: 'hold the crash site', warnTicks: 360, lastTicks: 2400, radiusTiles: 3, captureTicks: 240, credits: 1200, intelTicks: 900 },
-  convoy: { name: 'Ore convoy', goal: 'destroy the trucks', warnTicks: 200, lastTicks: 3600, trucks: 4, creditsEach: 700, truckHp: 600, spacingTicks: 36, minRouteTiles: 36 },
+  convoy: { name: 'Ore convoy', goal: 'destroy the trucks', warnTicks: 200, lastTicks: 3600, trucks: 4, creditsEach: 700, truckHp: 300, spacingTicks: 36, minRouteTiles: 36 },
   zone: { name: 'Supply corridor', goal: 'hold the zone alone', warnTicks: 400, lastTicks: 1500, radiusTiles: 5, payTicks: 20, creditsEach: 40 },
 } as const satisfies Record<MapEventKind, EventBasics & Record<string, unknown>>;
 
