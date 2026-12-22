@@ -5,7 +5,8 @@ import type { HudPower } from '../game/controller';
 import { requiresTileLabel, withArticle } from '../game/hudText';
 import { KeyCap, PANEL, clock } from './ui';
 
-export const POWER_KEYS = ['J', 'K', 'L'] as const;
+/** A nation's own two powers, the superweapon, and the Airlift every nation has. */
+const powerKey = (p: Pick<HudPower, 'kind' | 'superweapon'>, i: number): string => (p.superweapon ? 'L' : p.kind === 'airlift' ? 'Y' : 'JK'[i]);
 
 /** A support power's short name; a superweapon's first word. */
 const POWER_SHORT: Readonly<Record<string, string>> = {
@@ -38,6 +39,7 @@ export default function PowerRail({
   return (
     <div role="group" aria-label="Support powers" className="flex justify-end gap-1.5">
       {powers.map((p, i) => {
+        const keyCap = powerKey(p, i);
         const aiming = targeting === p.id;
         const ready = p.ready && p.permitted;
         const status = aiming ? (compact ? 'Pick a target' : 'Click a target') : !p.permitted ? (p.heldBy ?? 'President only') : p.ready ? 'Ready' : !p.online ? `Needs ${!compact ? p.requires : p.superweapon ? 'its site' : requiresTileLabel(p.requires)}` : clock(p.secondsLeft);
@@ -55,9 +57,9 @@ export default function PowerRail({
             onClick={() => (usable ? onSelect(p.id) : onExplain(why))}
             aria-disabled={!usable || undefined}
             aria-pressed={aiming}
-            aria-keyshortcuts={POWER_KEYS[i]}
+            aria-keyshortcuts={keyCap}
             aria-label={`${p.name}: ${status}`}
-            title={`${p.name}${p.superweapon ? ' (superweapon)' : ''}\n${p.description}\n${usable ? `Press ${POWER_KEYS[i]} or click, then click a target. Right-click or Esc cancels.` : why}`}
+            title={`${p.name}${p.superweapon ? ' (superweapon)' : ''}\n${p.description}\n${usable ? `Press ${keyCap} or click, then click a target. Right-click or Esc cancels.` : why}`}
             className={`${PANEL} relative flex h-11 ${compact ? 'min-w-0 max-w-[182px] flex-1' : 'w-[182px]'} items-center gap-1.5 overflow-hidden px-1.5 text-left transition-colors duration-150 ${
               aiming
                 ? 'border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_18%,var(--panel-solid))]'
@@ -70,7 +72,7 @@ export default function PowerRail({
             <span className="min-w-0 flex-1">
               <span className="flex items-center gap-1">
                 <span className={`min-w-0 flex-1 truncate text-[13px] font-medium leading-[16px] ${usable ? 'text-[var(--text-strong)]' : 'text-[var(--text-muted)]'}`}>{p.superweapon && !compact ? p.name : powerShortName(p)}</span>
-                {POWER_KEYS[i] && <KeyCap k={POWER_KEYS[i]} className={usable ? 'text-[var(--text)]' : 'text-[var(--text-dim)]'} />}
+                <KeyCap k={keyCap} className={usable ? 'text-[var(--text)]' : 'text-[var(--text-dim)]'} />
               </span>
               <span className={`block truncate text-[12px] leading-[14px] tabular-nums ${aiming ? 'text-[var(--accent)]' : ready ? 'text-[var(--ok)]' : p.slowed ? 'text-[var(--warn)]' : 'text-[var(--text-muted)]'}`}>{status}</span>
             </span>

@@ -23,6 +23,7 @@ import { TICK_RATE_HZ, type PlayerId, type TilePos } from '@/shared/types';
 import { ALL_ROLES, ROLE_MILITARY, ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, type RoleMask } from '@/shared/roles';
 import { isMiningStructure, unitDuty } from '@/config/roles';
 import {
+  AI_AIRLIFT_RESERVE,
   AI_ALLY_ASSIST_RADIUS_TILES,
   AI_ALLY_SURPLUS_CREDITS,
   AI_BASE_RADIUS_TILES,
@@ -38,6 +39,8 @@ import {
   type AIDifficulty,
   type DifficultyProfile,
 } from '@/config/ai';
+import { AIRLIFT } from '@/config/supportPowers';
+import { airliftRefusal, airliftUnit, landingSpot, onOwnLand } from '../airlift';
 import { MCV_UNIT_ID, MAX_UNITS_PER_COMMAND, NEUTRAL_OWNER_ID, PROPOSAL_TTL } from '../constants';
 import type { LocalCommand } from '../LockstepLoop';
 import { HASH_SEED, finalizeHash, hashInt, isqrt } from '../math';
@@ -1474,6 +1477,17 @@ export class AIController {
           // (the sim refuses rock, water and structures; SIM_VERSION 18), or skip this think.
           const lead = own.find((e) => this.attackers.has(e.id));
           target = this.nearestOpenVisible(lead ? tileOf(lead) : this.stagingPoint(me, anchor), sim.getVisibility(me.id));
+          break;
+        }
+        case 'airlift': {
+          // SIM_VERSION 83: a unit still at home joins the wave that is out there, with money to spare.
+          const wave = own.find((e) => this.attackers.has(e.id) && e.layer !== 'air' && !e.naval && !onOwnLand(sim, me, e));
+          if (!wave || me.credits < AIRLIFT.cost * AI_AIRLIFT_RESERVE) break;
+          const spot = landingSpot(sim, me.id, tileOf(wave));
+          const flies = spot && airliftRefusal(sim, me.id, this.playerId, spot) === null ? airliftUnit(sim, me.id, this.playerId, spot) : null;
+          if (!flies) break;
+          this.attackers.add(flies.id);
+          target = spot;
           break;
         }
       }

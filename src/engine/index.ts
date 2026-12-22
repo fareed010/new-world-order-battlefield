@@ -13,6 +13,7 @@ export * from './constants';
 export { Mulberry32 } from './prng';
 export { isqrt } from './math';
 export { activeAbility, coverBetween, coverOf, drivePose, driveSpeed, facingOfHeading, handWeapon, headingCos, headingOf, headingSin, predictDrive, TRIG_ONE, type Cover, type DriveAim, type DrivePose } from './drive';
+export { airliftRefusal, canFly, frontOf, landingSpot } from './airlift';
 export { Pathfinder } from './pathfinding';
 export { generateMap, spawnPoints, type GeneratedMap } from './map';
 export { AIController, AI_DIFFICULTIES, aiDiplomacyStance, type AIDifficulty, type AIDiplomacyStance } from './ai/AIController';

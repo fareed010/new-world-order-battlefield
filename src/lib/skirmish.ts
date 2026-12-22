@@ -482,6 +482,7 @@ export function createSkirmish(setup: SkirmishSetup, first = false): SkirmishSes
       players,
       ...(plan.diplomacy ? { diplomacy: plan.diplomacy } : {}),
       ...(setup.mapEvents === false ? {} : { mapEvents: true }),
+      airlift: true,
     },
   };
   try {

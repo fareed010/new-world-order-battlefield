@@ -45,6 +45,7 @@
  *   silent brake (globe loop 26); how often a driven unit beats its equal (duels.ts, globe loop 26), cover, hulls and
  *   crushed soldiers (cover.ts, globe loop 27),
  * - attackers do not stand inside each other, a driver is taken round a house (standRoom.ts, loop 35),
+ * - the Airlift: who may fly and where to, the driver first, the AI uses it, off by default (airlift.ts, globe loop 45),
  * - events on the map: each kind plays through, fair sites, the AI competes, off by default (mapEvents.ts, globe loop 28),
  * - the golden baseline (golden.ts / golden.json, backlog M1.0, regenerated once in M1.3 and once in M1.5, re-recorded in polish loops 5/7/10/13/15/16/17/18/20/21/23/25/27/28/30/32/34/36/41/42/43/44/46/48/49/52/53/56/62/66, playtest 9 and backlog F1) is reproduced exactly.
  *
@@ -97,6 +98,7 @@ import { checkCover } from './cover';
 import { checkDirectControl } from './directControl';
 import { checkDuels } from './duels';
 import { checkStandRoom } from './standRoom';
+import { checkAirlift } from './airlift';
 import { checkMapEvents } from './mapEvents';
 
 if (process.argv.includes('--record-golden')) {
@@ -391,6 +393,7 @@ const PARTS: readonly (readonly [string, () => void])[] = [
   ['duels', () => checkDuels()],
   ['standRoom', checkStandRoom],
   ['mapEvents', checkMapEvents],
+  ['airlift', checkAirlift],
   ['attackMoveTurnsAround', checkAttackMoveTurnsAround],
   ['placementHint', checkPlacementHint],
   ['rallyAttack', checkRallyAttack],

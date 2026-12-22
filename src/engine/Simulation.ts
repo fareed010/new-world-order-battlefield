@@ -83,11 +83,12 @@ import {
   type RoleSeat,
 } from '@/shared/roles';
 import { isMiningStructure, structureDuty, unitDuty } from '@/config/roles';
+import { airliftRefusal, airliftUnit, landingSpot } from './airlift';
 import { MapEvents, type MapEventNews } from './mapEvents';
 import { placeTechSites } from './techSites';
 import { VETERANCY_RANKS, rankForKills } from '@/config/veterancy';
 import { ABILITIES, ABILITY_IDS, CRUSH_RADIUS, DRIVEN_BONUS, abilityOf, crushes } from '@/config/driving';
-import type { PowerEffect } from '@/config/supportPowers';
+import { AIRLIFT, type PowerEffect } from '@/config/supportPowers';
 import {
   AUTO_ACQUIRE_INTERVAL_TICKS,
   RETALIATE_GROUP_TILES,
@@ -391,7 +392,8 @@ export class Simulation {
       const countryId = isCountryId(p.countryId) ? p.countryId : PLAYABLE_COUNTRY_IDS[0]; // unknown id: the first playable country (M4.1)
       // Partner grant (backlog M2.9): any known partner value is merged; absent / null / unknown = none.
       const partnerId = isPartnerId(p.partnerId) ? p.partnerId : null;
-      const techTree = getCountryTechTree(countryId, partnerId);
+      const tree = getCountryTechTree(countryId, partnerId);
+      const techTree = config.airlift === true ? { ...tree, supportPowers: [...tree.supportPowers, AIRLIFT] } : tree;
       const spawn = map.spawns[spawnOf[nations.indexOf(p)]];
       const player: PlayerState = {
         id: p.id,
@@ -2128,7 +2130,7 @@ export class Simulation {
         this.cmdUseAbility(player, cmd as UseAbilityCommand, roles, this.seatIndexById.get(pid)!);
         return;
       case 'USE_POWER':
-        this.cmdUsePower(player, cmd as UsePowerCommand);
+        this.cmdUsePower(player, cmd as UsePowerCommand, pid);
         return;
       case 'PROPOSE_ALLIANCE':
         this.cmdProposeAlliance(player, cmd as ProposeAllianceCommand);
@@ -5187,13 +5189,40 @@ export class Simulation {
     return p.powerCooldowns[i] === 0 && this.hasCompletedStructure(p, p.techTree.supportPowers[i].requiresStructure);
   }
 
-  private cmdUsePower(player: PlayerState, cmd: UsePowerCommand): void {
+  /** AIRLIFT: the unit is taken up and set down in one tick, facing as before; its driver stays at the controls. */
+  private airlift(player: PlayerState, seatId: PlayerId, target: TilePos): boolean {
+    if (airliftRefusal(this, player.id, seatId, target) !== null) return false;
+    const u = airliftUnit(this, player.id, seatId, target);
+    const spot = landingSpot(this, player.id, target);
+    if (!u || !spot) return false;
+    player.credits -= AIRLIFT.cost;
+    if (!u.drive) this.clearOrders(u);
+    u.x = u.prevX = spot.x * S + HALF;
+    u.y = u.prevY = spot.y * S + HALF;
+    u.standTile = -1;
+    u.cooldown = Math.max(u.cooldown, AIRLIFT.landedTicks);
+    this.powerEvents.push({ kind: AIRLIFT.kind, powerId: AIRLIFT.id, ownerId: player.id, x: spot.x, y: spot.y, radiusTiles: AIRLIFT.radiusTiles, tick: this.st.tick });
+    return true;
+  }
+
+  /** The body of land (not water, not rock) tile (x, y) belongs to, or -1: units walk only within one. */
+  groundRegionAt(x: number, y: number): number {
+    const { width, height } = this.st;
+    return x < 0 || y < 0 || x >= width || y >= height ? -1 : this.groundComp[y * width + x];
+  }
+
+  /** A border checkpoint: a building that gives its holder land. */
+  isTerritoryPost(e: Readonly<Entity>): boolean {
+    return e.kind === 'structure' && this.techDef(e.typeId)?.tech?.kind === 'territory';
+  }
+
+  private cmdUsePower(player: PlayerState, cmd: UsePowerCommand, seatId: PlayerId): void {
     if (typeof cmd.powerId !== 'string' || !this.validTile(cmd.target)) return;
     if (!this.isPowerReady(player.id, cmd.powerId)) return;
     const tree = player.techTree;
     const isSuper = cmd.powerId === tree.superweapon.id;
     const def: PowerEffect & { id: string; ignoresArmor?: boolean } = isSuper ? tree.superweapon : tree.supportPowers.find((sp) => sp.id === cmd.powerId)!;
-    if (!this.applyPowerEffect(player, def, cmd.target, isSuper)) return; // invalid target: nothing spent
+    if (!(def.kind === 'airlift' ? this.airlift(player, seatId, cmd.target) : this.applyPowerEffect(player, def, cmd.target, isSuper))) return; // invalid target: nothing spent
     if (isSuper) {
       player.superweaponCharge = 0;
       player.superweaponReady = false;

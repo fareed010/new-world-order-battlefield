@@ -60,6 +60,11 @@ support powers. Traits rest on geography, economy and industry only (background 
 **Support powers** need a structure and recharge on a timer: Recon Drone (Radar Dome; reveals a wide area for
 20 s), Airstrike (Airfield; a bomber run hits a small area hard), Paratrooper Drop (Radar Dome; a rifle squad
 onto ground you can see), Emergency Repair (Construction Yard; restores 40% health in an area).
+
+**Airlift** (every nation, Construction Yard, 300 credits, 75 s): flies one armed land unit from your own land to
+explored ground outside enemy borders. While you ride, **Y** takes you and your unit back to where your last one
+fell, or to the front. A unit under fire cannot fly, and nobody lands next to an enemy in view.
+
 **Superweapons** need a Superweapon Site and charge for 5 min (Northern Bombardment: 6 min 15 s). Strikes and damage fields hit everything in
 the area except your allies, including your own units.
 
@@ -221,7 +226,8 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | E | ATTACK with your army (the Field orders ATTACK) |
 | Shift + E | Pull the attack back to base (the Field orders Pull back, once the attack is losing) |
 | Z | Build cards: number keys pick (again: next tab) (Esc or a click on the map gives 1-9 back to control groups) |
-| J / K / L | Aim a support power (in the order shown above the build cards) |
+| J / K / L | Aim a support power, or the superweapon (L) |
+| Y | Airlift: a unit to a place you pick; riding: you, to the front |
 | T | Aim the next ready power (superweapon first) (T again: the next one) |
 | X | Stop: hold position |
 | Ctrl / Alt + 1-9 | Assign group |

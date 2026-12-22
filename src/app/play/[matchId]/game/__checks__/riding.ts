@@ -44,7 +44,7 @@ const battle = {
 async function main(): Promise<void> {
   const { GameController } = await import('../controller');
   const config: MatchConfig = {
-    matchId: 'RIDING', matchSeed: 5, tickRateHz: 20, inputDelayTicks: 1, mapId: 'random',
+    matchId: 'RIDING', matchSeed: 5, tickRateHz: 20, inputDelayTicks: 1, mapId: 'random', airlift: true,
     players: [
       { id: 'me', name: 'Me', slot: 0, countryId: 'usa' },
       { id: 'ai', name: 'AI', slot: 1, countryId: 'russia' },
@@ -236,6 +236,26 @@ async function main(): Promise<void> {
   await new Promise((r) => setTimeout(r, 500));
   press('2');
   check(views.pilot?.unitId === options[1]?.id, 'the second choice does not take the second unit');
+
+  // Y: the ridden unit flies back to where the last one fell, its player with it.
+  {
+    const ridden = views.pilot!.unit!;
+    const me = sim.getPlayer('me');
+    const land = sim.groundRegionAt(home.x, home.y + 4);
+    const rows = Array.from({ length: sim.state.height }, (_, i) => i).filter((i) => Math.abs(i - home.y) >= 22 && sim.groundRegionAt(home.x, i) === land);
+    const y = rows.sort((a, b) => Math.abs(a - home.y) - Math.abs(b - home.y))[0];
+    [ridden.x, ridden.y] = [ridden.prevX, ridden.prevY] = [home.x * S + S / 2, (home.y + 4) * S + S / 2];
+    sim.getVisibility('me').fill(1);
+    me.powerCooldowns[me.techTree.supportPowers.findIndex((p) => p.kind === 'airlift')] = 0;
+    (views as unknown as { fellAt: { ms: number; tile: { x: number; y: number } } }).fellAt = { ms: performance.now(), tile: { x: home.x, y } };
+    const dearer = spawn('main_battle_tank' in me.techTree.units ? 'main_battle_tank' : 'heavy_tank', home.x + 3, home.y + 4);
+    const before = me.credits;
+    press('y');
+    run(4);
+    check(views.pilot?.unitId === ridden.id && Math.abs(ridden.y / S - y) <= 2, `Y does not fly the ridden unit to where the last one fell (${ridden.y / S} for ${y})`);
+    check(Math.abs(dearer.y / S - home.y) < 8, 'a dearer unit flew instead of the ridden one');
+    check(before - me.credits === 300, `the flight cost ${before - me.credits}`);
+  }
 
   c.dispose();
   if (failures) process.exit(1);

@@ -470,6 +470,7 @@ const recon: Effect = (st, x, z, radius) => {
 const FALLBACK: Readonly<Record<PowerEffectKind, Effect | null>> = {
   strike: tempestSalvo,
   spawn: airdrop(6, true),
+  airlift: airdrop(1, true),
   repair,
   reveal: recon,
   // Drawn for as long as it lasts, by `Field`.

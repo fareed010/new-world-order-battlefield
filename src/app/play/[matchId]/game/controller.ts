@@ -47,7 +47,12 @@ import {
   type PlayerState,
   type LocalCommand,
   type LockstepTransport,
+  airliftRefusal,
+  canFly,
+  frontOf,
+  landingSpot,
 } from '@/engine';
+import { AIRLIFT } from '@/config/supportPowers';
 import { defeatCopy, finishedCopy, matchStatsRows, type MatchStatsRow, type ResultsCopy } from './results';
 import { getRelay, loadRejoin, PING_TTL_MS, type MapPingEntry, type RelayStatus } from '@/lib/relayClient';
 import { loadProfile, saveProfile } from '@/lib/profile';
@@ -1218,6 +1223,7 @@ export class GameController {
       sees: (e) => isEntityVisibleTo(this.sim, this.viewVisibility(), this.localNationId, e),
       selectedUnits: () => this.selectedOwnUnits(),
       driveable: () => this.ownCommandableUnits(() => true),
+      airlift: (unitId, near) => this.airliftRidden(unitId, near),
       select: (id) => {
         this.selection.clear();
         this.selection.add(id);
@@ -2517,7 +2523,8 @@ export class GameController {
     // tap position); a tap on the circle fires.
     if (this.touchInput) this.mouse.inside = false;
     this.audio.targeting();
-    if (this.strikeIntel().length) this.notice(this.touchInput ? 'Enemy HQ is marked in red (last intel): tap Enemy HQ to look there, or scout first' : 'Enemy HQ is marked in red (last intel): scout it first, or strike what you can see');
+    if (powerId === AIRLIFT.id) this.notice(`Airlift, ${AIRLIFT.cost} credits: pick explored ground outside enemy borders`);
+    else if (this.strikeIntel().length) this.notice(this.touchInput ? 'Enemy HQ is marked in red (last intel): tap Enemy HQ to look there, or scout first' : 'Enemy HQ is marked in red (last intel): scout it first, or strike what you can see');
   }
 
   /**
@@ -2539,12 +2546,12 @@ export class GameController {
     this.togglePowerTargeting(ready[(at + 1) % ready.length]);
   }
 
-  /** J, K, L: the nth power on screen (support powers, then the superweapon). */
-  armPowerSlot(index: number): void {
+  /** J, K: the nation's own support powers; L: the superweapon; Y: the Airlift. */
+  armPowerKey(k: 'j' | 'k' | 'l' | 'y'): void {
     const me = this.sim.findPlayer(this.localNationId);
     if (!me) return;
-    const slots = [...me.techTree.supportPowers, ...(me.techTree.superweapon ? [me.techTree.superweapon] : [])];
-    const p = slots[index];
+    const { supportPowers, superweapon } = me.techTree;
+    const p = k === 'l' ? superweapon : k === 'y' ? supportPowers.find((sp) => sp.kind === 'airlift') : supportPowers.filter((sp) => sp.kind !== 'airlift')['jk'.indexOf(k)];
     if (!p) return;
     if ((this.roles & POWER_DUTY) !== 0 && this.powerTarget !== p.id && !this.sim.isPowerReady(this.localNationId, p.id)) return this.notice(`${p.name} is not ready yet`);
     this.togglePowerTargeting(p.id);
@@ -2635,6 +2642,28 @@ export class GameController {
     return !yard || own.length > 1 || this.sim.tick > FIRST_RIDE_AT_LATEST_S * this.sim.config.tickRateHz;
   }
 
+  /** Y while riding: the ridden unit flies to the front, or to `near` (where the last one fell). */
+  private airliftRidden(unitId: EntityId, near: TilePos | null): void {
+    const { sim, localNationId: nation, localSeatId: seat } = this;
+    if (!sim.findPlayer(nation)?.techTree.supportPowers.some((sp) => sp.kind === 'airlift')) return;
+    if ((this.roles & POWER_DUTY) === 0) return this.refuse(this.heldByText(POWER_DUTY));
+    if (!sim.isPowerReady(nation, AIRLIFT.id)) {
+      const wait = this.buildHudSnapshot().powers.find((p) => p.id === AIRLIFT.id);
+      return this.refuse(wait?.online ? `Airlift: ready in ${wait.secondsLeft} s` : 'The Airlift needs a Construction Yard');
+    }
+    const to = near ?? frontOf(sim, nation);
+    if (!to) return this.refuse('No front to fly to yet: drive there, or press Esc, then Y, and pick a place');
+    const spot = landingSpot(sim, nation, to);
+    if (!spot) return this.refuse('No safe place to land near the front');
+    const unit = sim.getEntity(unitId);
+    if (!unit || !canFly(sim, unit, spot)) return this.refuse(`This unit cannot fly: it must be armed, on your own land, not under fire and ${AIRLIFT.minTiles} tiles from the front`);
+    const why = airliftRefusal(sim, nation, seat, spot);
+    if (why) return this.refuse(why);
+    // The unit whose seat is at the controls goes first: take them, also when nobody has steered it yet.
+    if (!unit.drive && !this.issue({ type: 'DRIVE', unitId, heading: null, throttle: 0 })) return;
+    if (this.issue({ type: 'USE_POWER', powerId: AIRLIFT.id, target: spot })) this.notice('Airlift: you are back at the front');
+  }
+
   private powerDef(powerId: string): { radiusTiles: number; kind: string } | null {
     const me = this.sim.findPlayer(this.localNationId);
     if (!me) return null;
@@ -2716,6 +2745,7 @@ export class GameController {
 
   /** Why a power of `kind` cannot land on tile (x, y), or null when it can (drops need visible open ground). */
   private powerRefusal(kind: string, x: number, y: number): string | null {
+    if (kind === 'airlift') return airliftRefusal(this.sim, this.localNationId, this.localSeatId, { x, y });
     if (kind !== 'spawn') return null;
     const st = this.sim.state;
     const i = y * st.width + x;
@@ -4380,8 +4410,8 @@ export class GameController {
       ev.preventDefault();
     } else if (k === 'z') {
       this.stepDeck();
-    } else if (k === 'j' || k === 'k' || k === 'l') {
-      this.armPowerSlot('jkl'.indexOf(k));
+    } else if (k === 'j' || k === 'k' || k === 'l' || k === 'y') {
+      this.armPowerKey(k);
     } else if (k === 'm') {
       this.toggleSound();
     } else if (k === 'c') {

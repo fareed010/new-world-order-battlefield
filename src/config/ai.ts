@@ -212,6 +212,9 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
  */
 export const AI_ALLY_SURPLUS_CREDITS = 3000;
 
+/** The AI flies a unit to its attack only with this many times the price of an Airlift in the bank. */
+export const AI_AIRLIFT_RESERVE = 4;
+
 /** Tiles around the yard that count as "the base" for defence. */
 export const AI_BASE_RADIUS_TILES = 16;
 /** Search radius (tiles from the yard) for structure placement. */

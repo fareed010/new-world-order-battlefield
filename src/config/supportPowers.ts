@@ -17,7 +17,25 @@ export type PowerEffect =
   /** Temporary vision of the area for the user. */
   | { kind: 'reveal'; radiusTiles: number; durationTicks: number }
   /** Instantly restores permille of max hp to own units and structures in radius. */
-  | { kind: 'repair'; radiusTiles: number; permille: number };
+  | { kind: 'repair'; radiusTiles: number; permille: number }
+  /** One own land unit flies from its nation's land to the target tile (src/engine/airlift.ts has the rules). */
+  | {
+      kind: 'airlift';
+      radiusTiles: number;
+      cost: number;
+      /** It flies at least this far. */
+      minTiles: number;
+      /** Not hit for this long: no way out of a fight. */
+      quietTicks: number;
+      /** No hostile unit in view this near the landing. */
+      clearTiles: number;
+      /** How far from the wanted place a landing is looked for. */
+      searchTiles: number;
+      /** A fight this recent marks the front. */
+      frontTicks: number;
+      /** The landed unit's weapon is ready only after this long. */
+      landedTicks: number;
+    };
 
 export type PowerEffectKind = PowerEffect['kind'];
 
@@ -78,9 +96,29 @@ export const SUPPORT_POWERS = {
     radiusTiles: 4,
     permille: 400,
   }),
+  /** Every nation's, on top of its own two, in matches with MatchConfig.airlift. */
+  airlift: power({
+    id: 'airlift',
+    name: 'Airlift',
+    description: 'Flies one unit from your land to explored ground outside enemy borders, for 300 credits. The unit you ride goes first.',
+    kind: 'airlift',
+    cooldownTicks: 75 * SECOND,
+    requiresStructure: 'construction_yard',
+    radiusTiles: 1,
+    cost: 300,
+    minTiles: 15,
+    quietTicks: 5 * SECOND,
+    clearTiles: 5,
+    searchTiles: 14,
+    frontTicks: 60 * SECOND,
+    landedTicks: SECOND,
+  }),
 } as const satisfies Record<string, SupportPowerDefinition>;
 
 export type SupportPowerId = keyof typeof SUPPORT_POWERS;
+
+type AirliftDefinition = Extract<SupportPowerDefinition, { kind: 'airlift' }>;
+export const AIRLIFT: AirliftDefinition = SUPPORT_POWERS.airlift as AirliftDefinition;
 
 export function isSupportPowerId(id: unknown): id is SupportPowerId {
   return typeof id === 'string' && Object.prototype.hasOwnProperty.call(SUPPORT_POWERS, id);

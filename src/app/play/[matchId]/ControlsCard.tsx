@@ -35,6 +35,7 @@ export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['Shift + E', 'Pull the attack back to base'],
   ['Z', 'Build cards: number keys pick (again: next tab)'],
   ['J / K / L', 'Aim a support power'],
+  ['Y', 'Airlift: a unit to a place you pick; riding: you, to the front'],
   ['T', 'Aim the next ready power (superweapon first)'],
   ['X', 'Stop: hold position'],
   ['Ctrl / Alt + 1-9', 'Assign group'],

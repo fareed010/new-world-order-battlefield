@@ -5,7 +5,7 @@
  */
 
 import { SUBTILES_PER_TILE, type Entity, type LocalCommand, type Simulation } from '@/engine';
-import type { EntityId, PlayerId } from '@/shared/types';
+import type { EntityId, PlayerId, TilePos } from '@/shared/types';
 import type { BattleView } from '../game3d/BattleView';
 import { PX_PER_TILE } from '../game3d/commandCamera';
 import { getAudio } from '@/app/audio/engine';
@@ -111,6 +111,9 @@ const COURSE_RESUME_TICKS = 20;
 const COURSE_LOOK_S = 1.5;
 const COURSE_LOOK_RATE = 1.6;
 
+/** The Airlift goes back to where the last unit fell for this long. */
+const FELL_RECENTLY_MS = 90_000;
+
 /** Keys that give orders to a selection or to the whole army. */
 const ARMY_KEYS: ReadonlySet<string> = new Set(['q', 'x', 'h', 't', 'n', 'j', 'k', 'l']);
 
@@ -144,6 +147,8 @@ export interface ViewHost {
   selectedUnits(): Entity[];
   /** Every own unit this seat may drive, in id order. */
   driveable(): Entity[];
+  /** Fly the ridden unit to the front, or to `near` when given. */
+  airlift(unitId: EntityId, near: TilePos | null): void;
   select(id: EntityId): void;
   centerOnTile(x: number, y: number): void;
   centerOnHome(): void;
@@ -193,6 +198,8 @@ export class ViewControl {
   /** A press on the Earth: a click flies there, a drag turns it. */
   private grip: { x: number; y: number; dragged: boolean } | null = null;
   private leavingLock = false;
+  /** When and where the last ridden unit fell. */
+  private fellAt: { ms: number; tile: TilePos } = { ms: -Infinity, tile: { x: 0, y: 0 } };
   private opened = false;
   private readonly marks: CompassMark[] = [];
   private readonly pilotHost: PilotHost;
@@ -733,6 +740,7 @@ export class ViewControl {
       this.thrownOut();
       return;
     }
+    this.fellAt = { ms: performance.now(), tile: { x: Math.floor(p.drive.x), y: Math.floor(p.drive.z) } };
     const options = afterLoss(sim, this.host.driveable(), p.drive.x, p.drive.z, this.squad.ids);
     this.fallen = { fromMs: performance.now(), untilMs: nowMs + (options.length ? CHOICE_MS : FALLEN_MS), options };
     this.host.closeBuild();
@@ -1006,6 +1014,7 @@ export class ViewControl {
     else if (letter === 'q') this.useAbility();
     else if (ev.code === 'Space') p.trigger = true;
     else if (letter === 'g') this.help();
+    else if (letter === 'y') this.host.airlift(p.unitId, performance.now() - this.fellAt.ms < FELL_RECENTLY_MS ? this.fellAt.tile : null);
     else if (letter === 'r') this.toggleCourse();
     else if (ARMY_KEYS.has(letter)) this.host.notice('Orders to the army work from the command view (Esc)');
     // Sound, pause, help, speed, and the unit's own deploy and unload work from here too.

@@ -34,7 +34,9 @@
 import { Simulation } from '../../src/engine/Simulation';
 import { LockstepLoop, type LockstepTransport } from '../../src/engine/LockstepLoop';
 import { LocalAIDriver } from '../../src/engine/ai/LocalAIDriver';
-import { COUNTRY_IDS, PLAYABLE_COUNTRY_IDS, getCountryTechTree, isCountryId, isPlayableCountryId } from '../../src/config/countries';
+import { isDeepStrictEqual } from 'node:util';
+import { COUNTRY_IDS, PLAYABLE_COUNTRY_IDS, getCountryTechTree, isCountryId, isPlayableCountryId, type CountryTechTree } from '../../src/config/countries';
+import { AIRLIFT } from '../../src/config/supportPowers';
 import { BLOCS, NONALIGNED_PARTNERS, blocOf } from '../../src/config/blocs';
 import { BASE_STRUCTURES } from '../../src/config/structures';
 import {
@@ -3419,6 +3421,13 @@ test('polish 5: a seat in its grace can still REJOIN after the last other seat l
 // M2.9 partners (bonus mode)
 // ---------------------------------------------------------------------------
 
+/** The sim plays `tree` with nothing changed but the Airlift, which every room's match adds to its powers. */
+function grownFrom(played: CountryTechTree, tree: CountryTechTree): boolean {
+  const { supportPowers, ...rest } = played;
+  const { supportPowers: own, ...plain } = tree;
+  return isDeepStrictEqual(rest, plain) && isDeepStrictEqual(supportPowers, [...own, AIRLIFT]);
+}
+
 const partner = (c: TestClient, partnerId: unknown) => c.send({ type: 'SELECT_PARTNER', partnerId });
 
 test('globe loop 28: map events are on until the host turns them off; a change unreadies everyone', 2, (relay) => {
@@ -3437,7 +3446,8 @@ test('globe loop 28: a room with map events starts a match with them', 2, (relay
   const [a, b] = room(relay, 2, { mapId: 'random' });
   pick(a, 'usa');
   pick(b, 'russia');
-  eq(readyAll([a, b]).mapEvents, true, 'the start config asks for them');
+  const start = readyAll([a, b]);
+  eq([start.mapEvents, start.airlift], [true, true], 'the start config asks for them, and gives everyone the Airlift');
 });
 
 test("M2.9: partnerMode setting: default 'off' (no partnerIds at start, today's shape); toggling unreadies", 2, (relay) => {
@@ -3455,7 +3465,7 @@ test("M2.9: partnerMode setting: default 'off' (no partnerIds at start, today's 
   const config = readyAll([a, b]);
   assert(config.players.every((p) => !('partnerId' in p)), "'off': the start config carries no partnerId");
   const sim = new Simulation(config);
-  assert(sim.state.players.every((p) => p.partnerId === null && p.techTree === getCountryTechTree(p.countryId)), "'off': partner-less trees");
+  assert(sim.state.players.every((p) => p.partnerId === null && grownFrom(p.techTree, getCountryTechTree(p.countryId))), "'off': partner-less trees");
 });
 
 test('M2.9: SELECT_PARTNER: PARTNER_INELIGIBLE (off, other bloc, no grant, unknown), President only, bad input', 3, (relay) => {
@@ -3544,7 +3554,7 @@ test('M2.9: start: picks and the domestic default become partnerIds; the sim mer
   );
   const sim = new Simulation(config);
   eq(
-    sim.state.players.map((p) => [p.countryId, p.partnerId, p.techTree === getCountryTechTree(p.countryId, p.partnerId)]),
+    sim.state.players.map((p) => [p.countryId, p.partnerId, grownFrom(p.techTree, getCountryTechTree(p.countryId, p.partnerId))]),
     [
       ['usa', 'australia', true],
       ['russia', 'domestic', true],
