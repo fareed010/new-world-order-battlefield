@@ -98,8 +98,6 @@ function largest(f: CountryShape): CountryShape {
 /** The country shape and d3 projection a map's `source` describes. */
 function sourceProjection(id: CountryMapId) {
   const map = getMapDefinition(id);
-  // The world has no border to fit; its coastlines have to agree instead.
-  if (id === WORLD_MAP_ID) return { country: null, georef: GEOREF.world };
   const file = map.source.dataset.replace(/^world-atlas /, '') + '.json';
   const raw = loadShapes(file, 'countries').find((f) => String(f.id) === map.source.isoNumeric);
   if (!raw) throw new Error(`${id}: country ${map.source.isoNumeric} is not in ${file}`);
@@ -843,14 +841,12 @@ async function check(): Promise<void> {
     }
     const inside = new Uint8Array(width * height);
     let roundTrip = 0;
-    const coast = country ? null : await mapLand(id, 1024);
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const lonLat = tileToLonLat(id, x + 0.5, y + 0.5);
         const back = lonLatToTile(id, lonLat[0], lonLat[1]);
         roundTrip = Math.max(roundTrip, Math.abs(back[0] - x - 0.5), Math.abs(back[1] - y - 0.5));
-        const land = country ? geoContains(country, lonLat) : coast![Math.floor(((y + 0.5) / height) * 1024) * 1024 + Math.floor(((x + 0.5) / width) * 1024)] > 127;
-        if (land) inside[y * width + x] = 1;
+        if (geoContains(country, lonLat)) inside[y * width + x] = 1;
       }
     }
     expect(roundTrip < 1e-6, `${id}: tile -> lon/lat -> tile is off by ${roundTrip} tiles`);
