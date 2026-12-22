@@ -205,6 +205,30 @@ export class Smoke {
     }
   }
 
+  /**
+   * What a rocket leaves that rose from (x, y, z) `t` seconds ago at `thrust` tiles per second squared for `flight`
+   * seconds: a cloud thrown out over the ground and a trail that hangs in the air until `life` seconds have gone.
+   */
+  launch(x: number, y: number, z: number, t: number, thrust: number, flight: number, life: number, windX: number, windZ: number, seed: number): void {
+    const n = this.puffs * 3;
+    for (let k = 0; k < n; k += 2) {
+      const [a, b] = [fract(Math.sin((k + seed) * 12.9898) * 43758.5453), fract(Math.sin((k + seed) * 78.233) * 12543.123)];
+      const turn = (k / n) * Math.PI * 2 * 5 + a;
+      const out = (0.7 + 2.1 * b) * (1 - Math.exp(-t * (1.1 + a)));
+      const gone = Math.max(0, 1 - t / life);
+      this.puff(x + Math.cos(turn) * out + windX * t * 0.5, y - 0.1 + (0.12 + 0.3 * a) * t * 0.7, z + Math.sin(turn) * out + windZ * t * 0.5, 0.4 + Math.min(1.1, t * 0.5), 0.6 * Math.min(1, t * 6) * gone ** 2.4, 0.5 + 0.35 * b, 0, Math.floor(a * 4) + b * 0.999);
+    }
+    for (let k = 0; k < n; k++) {
+      // Close together low down, where the rocket was slow.
+      const passed = ((k + 0.5) / n) ** 0.8 * flight;
+      const age = t - passed;
+      if (age <= 0) continue;
+      const [a, b] = [fract(Math.sin((k + seed) * 39.425) * 43758.5453), fract(Math.sin((k + seed) * 93.989) * 12543.123)];
+      const wide = 0.12 + 0.12 * age;
+      this.puff(x + (a - 0.5) * wide * 2 + windX * age, y + 0.5 * thrust * passed * passed, z + (b - 0.5) * wide * 2 + windZ * age, 0.4 + passed * 0.6 + age * 0.3, 0.65 * Math.min(1, age * 7) * Math.max(0, 1 - age / (life - flight)) ** 1.6, 0.62 + 0.3 * a, 0, Math.floor(b * 4) + a * 0.999);
+    }
+  }
+
   /** Licking flames around a point. */
   flames(x: number, y: number, z: number, size: number, time: number, strength: number, seed: number): void {
     const n = 9;

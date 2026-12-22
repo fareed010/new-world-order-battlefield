@@ -85,10 +85,11 @@ void stMove(inout vec3 p, inout vec3 n) {
     q.z += sin(w) * d * 0.16 + sin(w * 0.6 + q.y * 6.0) * d * 0.06;
     q.y -= d * d * 0.25;
     n = normalize(n + vec3(cos(w) * 0.55, 0.0, 0.0) * sign(n.z));
-  } else if (kind == ${MOTION.slide}) {
+  } else if (kind == ${MOTION.slide} || kind == ${MOTION.launch}) {
     // B.w > 0: starts that far into the opening; B.w < 0: is done by then.
     float open = B.w > 0.0 ? (iAnim.w - B.w) / (1.0 - B.w) : B.w < 0.0 ? iAnim.w / -B.w : iAnim.w;
     q += B.xyz * smoothstep(0.0, 1.0, open);
+    if (kind == ${MOTION.launch}) q.y += iAnim.y;
   } else if (kind == ${MOTION.slew}) {
     float a = B.x * sin(iClock.x * B.y + B.z) + B.w;
     q.xz = stTurn(q.xz, a);

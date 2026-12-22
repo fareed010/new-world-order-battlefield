@@ -16,6 +16,7 @@ export interface Look {
   light: number;
   dim: number;
   yaw: number;
+  /** A gun's elevation; height of a superweapon above its silo, in tiles. */
   pitch: number;
   /** A gun's recoil in tiles; in a workshop, how busy it is (0..1). */
   recoil: number;

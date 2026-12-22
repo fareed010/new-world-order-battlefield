@@ -9,7 +9,6 @@ import {
   block,
   cab,
   container,
-  crates,
   dish,
   door,
   drums,
@@ -35,6 +34,7 @@ import {
   window3,
   windows,
 } from './props';
+import { LAUNCHER_LIGHT, TURRET_LIGHT } from './threat';
 
 const Y = PAD;
 
@@ -127,7 +127,6 @@ export function gunTurret(k: Kit): void {
   const ring = (r: number, a0: number, a1: number, n: number) => Array.from({ length: n + 1 }, (_, i): readonly [number, number] => [Math.cos(a0 + ((a1 - a0) * i) / n) * r, Math.sin(a0 + ((a1 - a0) * i) / n) * r]);
   sandbags(k, ring(0.4, 2.62, 2.62 + Math.PI * 2 - 0.55, 14), 4);
   k.lathe(0, 0, [[0.1, PAD], [0.07, PAD + 0.05], [0.05, PAD + 0.14], [0.08, PAD + 0.15], [0.08, PAD + 0.17], [0.08, PAD + 0.17], [0, PAD + 0.17]], P.bare, 12);
-  crates(k, -0.2, 0.12, 0.8);
   k.detail(() => {
     for (let i = 0; i < 6; i++) k.bar([-0.1 + i * 0.03, PAD, 0.2 + (i % 3) * 0.02], [-0.085 + i * 0.03, PAD + 0.008, 0.23], 0.005, P.copper, 6);
   });
@@ -141,6 +140,12 @@ export function gunTurret(k: Kit): void {
       k.poly([[0.082, PAD + 0.15, s > 0 ? 0.045 : -0.2], [0.082, PAD + 0.15, s > 0 ? 0.2 : -0.045], [0.042, PAD + 0.39, s > 0 ? 0.18 : -0.045], [0.042, PAD + 0.39, s > 0 ? 0.045 : -0.18]], P.sand);
     }
     k.poly([[0.082, PAD + 0.3, 0.045], [0.082, PAD + 0.3, -0.045], [0.054, PAD + 0.39, -0.045], [0.054, PAD + 0.39, 0.045]], P.olive);
+    // Searchlight on the shield, and an ammunition chest riding along.
+    k.bar([0.055, PAD + 0.37, 0], [0.055, TURRET_LIGHT.y, 0], 0.01, P.dark);
+    k.bar([0.015, TURRET_LIGHT.y, 0], [0.085, TURRET_LIGHT.y, 0], 0.03, P.dark, 10, 0.042);
+    k.bar([0.084, TURRET_LIGHT.y, 0], [0.09, TURRET_LIGHT.y, 0], 0.036, P.lamp, 10, 0.001);
+    k.box(-0.06, PAD + 0.03, 0.13, 0.13, 0.07, 0.07, P.olive);
+    gunner(k, -0.215, PAD, 0);
     k.box(0.077, PAD + 0.335, 0.115, 0.006, 0.035, 0.09, P.team);
     k.box(0.077, PAD + 0.335, -0.115, 0.006, 0.035, 0.09, P.team);
   });
@@ -158,6 +163,23 @@ export function gunTurret(k: Kit): void {
   k.at(-0.41, 0, 0.12, 0, () => flagSmall(k, 0, 0));
   k.lamp([-0.25, 0.4, 0], 0.4);
   k.fire([-0.1, PAD + 0.1, 0.1], 0.18);
+}
+
+/** Soldier at the grips of the gun, on a step, facing +X. */
+function gunner(k: Kit, x: number, y: number, z: number): void {
+  const step = 0.075;
+  k.box(x, y + 0.012, z, 0.12, step - 0.012, 0.15, P.wood);
+  const f = y + step;
+  for (const s of [-1, 1]) {
+    k.bar([x - 0.02 * s, f, z + s * 0.024], [x, f + 0.105, z + s * 0.018], 0.016, P.olive);
+    k.box(x - 0.02 * s + 0.008, f, z + s * 0.024, 0.05, 0.02, 0.028, P.black);
+    k.bar([x + 0.012, f + 0.17, z + s * 0.045], [x + 0.03, f + 0.125, z + s * 0.055], 0.013, P.sand);
+    k.bar([x + 0.03, f + 0.125, z + s * 0.055], [-0.165, PAD + 0.252, s * 0.03], 0.011, P.skin);
+  }
+  k.box(x + 0.004, f + 0.095, z, 0.045, 0.092, 0.074, P.sand, { bevel: 0.008, bottom: true });
+  k.box(x + 0.006, f + 0.1, z, 0.056, 0.055, 0.07, P.dark, { bevel: 0.006, bottom: true });
+  k.box(x + 0.014, f + 0.186, z, 0.032, 0.034, 0.03, P.skin, { bevel: 0.006, bottom: true });
+  k.cylinder(x + 0.012, f + 0.206, z, 0.026, 0.02, P.olive, 8, 0.014);
 }
 
 function flagSmall(k: Kit, x: number, z: number): void {
@@ -190,6 +212,10 @@ export function missileEmplacement(k: Kit): void {
     k.bar([-0.2, Y + 0.38, 0], [-0.2, Y + 0.64, 0], 0.018, P.dark, 8);
     k.box(-0.2, Y + 0.62, 0, 0.04, 0.13, 0.24, P.sand, { bevel: 0.01, bottom: true });
     k.box(-0.178, Y + 0.635, 0, 0.004, 0.1, 0.2, P.dark);
+    // Searchlight over it, looking up.
+    k.bar([-0.19, Y + 0.74, 0], [-0.17, Y + 0.78, 0], 0.024, P.dark);
+    k.bar([-0.215, Y + 0.75, 0], [LAUNCHER_LIGHT.x - 0.01, LAUNCHER_LIGHT.y - 0.01, 0], 0.05, P.dark, 12, 0.068);
+    k.bar([LAUNCHER_LIGHT.x - 0.011, LAUNCHER_LIGHT.y - 0.011, 0], [LAUNCHER_LIGHT.x - 0.005, LAUNCHER_LIGHT.y - 0.005, 0], 0.058, P.lamp, 12, 0.001);
   });
   k.gunPart = k.moving('gun', [-0.02, y, 0], [1, 0, 0], () => {
     k.bar([-0.02, y, -0.13], [-0.02, y, 0.13], 0.035, P.dark, 10);
@@ -239,13 +265,21 @@ export function superweaponSite(k: Kit): void {
   k.lathe(0, 0, [rim(0.5, 0.2), rim(0.5, 0.3), rim(0.5, 0.3), rim(0.56, 0.3), rim(0.56, 0.3), rim(0.6, 0.245)].reverse(), P.team, 32);
   k.cylinder(0, Y, 0, 0.49, 0.004, P.black, 24);
   // Weapon: rises out of the silo as the doors part.
-  k.moving('slide', [0, 0, 0], [0, 1.05, 0, 0.42], () => {
+  k.moving('launch', [0, 0, 0], [0, 1.05, 0, 0.42], () => {
     const y = Y - 1.15;
     k.lathe(0, 0, [[0.2, y], [0.2, y + 0.95], [0.21, y + 0.95], [0.21, y + 1.0], [0.18, y + 1.02], [0.17, y + 1.14], [0.11, y + 1.3], [0.04, y + 1.4], [0, y + 1.42]], P.white, 20);
     k.lathe(0, 0, [[0.204, y + 0.7], [0.204, y + 0.82]], P.team, 20);
     k.lathe(0, 0, [[0.204, y + 0.4], [0.204, y + 0.44]], P.black, 20);
-    k.cylinder(0, y - 0.05, 0, 0.42, 0.06, P.dark, 20);
-    for (let i = 0; i < 4; i++) k.at(0, y, 0, (i * Math.PI) / 2 + 0.4, () => k.bar([0.22, 0.02, 0], [0.4, 0.7, 0], 0.016, P.yellow));
+    k.lathe(0, 0, [[0.13, y - 0.04], [0.08, y + 0.02]], P.black, 16);
+    k.detail(() => {
+      for (let i = 0; i < 4; i++) k.at(0, y, 0, (i * Math.PI) / 2 + 0.78, () => k.extrudeAt(0.2, 0, 0, [[-0.02, 0], [0.12, 0], [0.12, 0.08], [-0.02, 0.3]], 0.014, P.dark));
+    });
+  });
+  // The cradle that lifts it, and stays behind.
+  k.moving('slide', [0, 0, 0], [0, 1.05, 0, 0.42], () => {
+    const y = Y - 1.15;
+    k.cylinder(0, y - 0.05, 0, 0.42, 0.05, P.dark, 20);
+    for (let i = 0; i < 4; i++) k.at(0, y, 0, (i * Math.PI) / 2 + 0.4, () => k.bar([0.34, 0.0, 0], [0.42, 0.7, 0], 0.016, P.yellow));
   });
   // Clamshell doors.
   for (const s of [-1, 1]) {
@@ -265,7 +299,7 @@ export function superweaponSite(k: Kit): void {
     k.box(px, Y, pz, 0.38, 0.14, 0.38, P.concreteDark, { bevel: 0.025 });
     k.at(px, 0, pz, Math.atan2(-pz, -px), () => {
       k.extrudeAt(0, Y + 0.14, 0, [[-0.13, 0], [0.1, 0], [0.12, 0.6], [0.24, 1.02], [0.16, 1.05], [-0.02, 0.66]], 0.16, P.panel);
-      k.extrudeAt(0, Y + 0.14, 0, [[0.101, 0.05], [0.106, 0.05], [0.126, 0.6], [0.121, 0.6]], 0.05, P.lamp);
+      k.extrudeAt(0, Y + 0.14, 0, [[0.101, 0.05], [0.106, 0.05], [0.126, 0.6], [0.121, 0.6]], 0.05, P.black);
       k.box(-0.01, Y + 0.42, 0, 0.26, 0.05, 0.175, P.team, { bottom: true });
       k.bar([0.16, Y + 1.13, 0], [0.32, Y + 1.0, 0], 0.045, P.dark, 10, 0.02);
       k.box(0.18, Y + 1.19, 0, 0.022, 0.03, 0.022, P.beacon);

@@ -19,6 +19,7 @@ import { FORK } from '../modelsLife';
 import { wreckage } from '../modelsRuin';
 import { SETTLED } from '../ruins';
 import { EXITS, ROUTES, Track, deckOf } from '../routes';
+import { FLIGHT_S, LAUNCHER_LIGHT, PYLON, RAISED_S, TURRET_LIGHT, Threat, VENT_S, climb, siloOpen, type Post } from '../threat';
 
 const MAX_CORE = 6500;
 const MAX_DETAIL = 8000;
@@ -210,6 +211,41 @@ for (const [x, , z] of alone) check(Math.max(Math.abs(x - 12), Math.abs(z - 12))
 // The yard next door stands lower.
 const beside = earthworks([{ x: 12, z: 12 }, { x: 14, z: 12 }], hill);
 check(beside.length > 0 && !beside.some(([x, , z]) => x > 13.05 && x < 15 && Math.abs(z - 12) < 0.95), 'earthworks run into the yard next door');
+
+// The silo is open before the weapon may be fired (AI fires within a tick or two), and shut for most of the charge.
+check(siloOpen(RAISED_S) === 1 && siloOpen(0) === 1 && siloOpen(30) === 0, 'the silo is not open by the time the weapon is ready');
+check(climb(Infinity) === 0 && climb(0) === 0 && climb(FLIGHT_S * 0.99) > 40 && climb(FLIGHT_S + 0.1) < -10, 'the weapon does not leave its silo and stay away');
+check(VENT_S > FLIGHT_S, 'the silo closes on a weapon in flight');
+// Lamps sit on the model they belong to.
+for (const [id, spots] of [
+  ['gun_turret', [TURRET_LIGHT]],
+  ['missile_emplacement', [LAUNCHER_LIGHT]],
+  ['superweapon_site', [{ x: PYLON.x - PYLON.beaconIn * Math.SQRT1_2, y: PYLON.beacon, z: PYLON.x - PYLON.beaconIn * Math.SQRT1_2 }]],
+] as const) {
+  const k = new Kit();
+  modelOf(id).build(k);
+  const p = k.core.position;
+  for (const at of spots) {
+    let gap = Infinity;
+    for (let i = 0; i < p.length; i += 3) gap = Math.min(gap, Math.hypot(p[i] - at.x, p[i + 1] - at.y, p[i + 2] - at.z));
+    check(gap < 0.08, `${id}: a lamp hangs ${gap.toFixed(2)} tiles away from the model`);
+  }
+}
+// A defence watches the nearest enemy its weapon can hit, near its range, and nobody else.
+{
+  const foe = (id: number, x: number, more: object = {}) => ({ id, ownerId: 'b', hp: 1, transportId: null, layer: 'ground', x: x * 256, y: 0, ...more });
+  const watch = (units: object[]): number | null => {
+    const threat = new Threat({} as ModuleContext);
+    const post = { x: 0, y: 0, z: 0, look: { seed: 0.5 }, watch: null, alert: 0, lookIn: 0 } as unknown as Post;
+    const sim = { getStructureDef: () => BASE_STRUCTURES.gun_turret, isHostile: (_: string, o: string) => o === 'b' };
+    threat.guard(post, { ownerId: 'a', complete: true } as never, { dt: 0.05, units, sim } as unknown as Frame, Infinity);
+    threat.dispose();
+    check(post.alert > 0 === (post.watch !== null), 'alarm without an enemy, or an enemy without alarm');
+    return post.watch;
+  };
+  check(watch([foe(1, 8), foe(2, 5), foe(3, 2, { ownerId: 'c' }), foe(4, 3, { layer: 'air' })]) === 2, 'a gun turret does not watch the nearest enemy it can hit');
+  check(watch([foe(1, 12)]) === null, 'a gun turret is alarmed by an enemy far out of range');
+}
 
 if (failures.length) {
   console.error([...new Set(failures)].map((f) => `FAIL ${f}`).join('\n'));

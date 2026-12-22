@@ -89,7 +89,7 @@ export function surface(layer: LayerName, tint: string, opts: Partial<Omit<Surfa
 // ---------------------------------------------------------------------------
 
 /** Motions the vertex shader knows (material.ts). */
-export const MOTION = { none: 0, yaw: 1, gun: 2, spin: 3, roll: 4, rock: 5, bob: 6, flag: 7, slide: 9, slew: 10 } as const;
+export const MOTION = { none: 0, yaw: 1, gun: 2, spin: 3, roll: 4, rock: 5, bob: 6, flag: 7, slide: 9, slew: 10, launch: 11 } as const;
 export type MotionName = keyof typeof MOTION;
 export const AXIS = { x: 0, y: 1, z: 2 } as const;
 

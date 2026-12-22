@@ -28,6 +28,8 @@ const DRIVE = 0.62;
 /** Under fire everyone makes for the door this much faster, and nobody comes out for a while. */
 const HURRY = 2.3;
 const ALARM_S = 8;
+/** `calm`; `drill`: everybody runs; `cover`: everybody runs indoors and stays there. */
+export type Mood = 'calm' | 'drill' | 'cover';
 /** Beyond this damage nobody works there. */
 const ABANDONED = 0.6;
 const STOP_S = { worker: 3.5, forklift: 1.6 } as const;
@@ -139,12 +141,12 @@ export class Life {
   }
 
   /** Everything that moves about a finished yard. `working`: it is making something. */
-  update(b: Yard, e: Entity, frame: Frame, working: boolean): void {
+  update(b: Yard, e: Entity, frame: Frame, working: boolean, mood: Mood = 'calm'): void {
     const l = this.living(b);
     const { dt } = frame;
     if (b.type === 'refinery') this.expect(b, l, frame);
     const hit = frame.fx.hits.has(b.id);
-    l.alarm = hit ? ALARM_S : Math.max(0, l.alarm - dt);
+    l.alarm = hit ? ALARM_S : Math.max(mood === 'cover' ? 1 : 0, l.alarm - dt);
     const near = this.near(b, frame);
     if (!near) return;
     this.paint(b);
@@ -152,7 +154,7 @@ export class Life {
     if (b.type === 'airfield' && working) this.fitting(b, e);
     if (!this.crowded || frame.reducedMotion) return;
     for (const m of l.mates) {
-      this.walk(m, l, b, dt);
+      this.walk(m, l, b, dt, mood !== 'calm');
       this.show(m, b);
     }
   }
@@ -161,13 +163,13 @@ export class Life {
     return this.at.set(b.x, b.y, b.z).distanceTo(frame.camera.position) < LIFE_RANGE[frame.quality];
   }
 
-  private walk(m: Mate, l: Living, b: Yard, dt: number): void {
+  private walk(m: Mate, l: Living, b: Yard, dt: number, rushed: boolean): void {
     const kind = m.route.who;
     const alarmed = l.alarm > 0;
     const lift = m.stopped || !m.carrying ? 0 : 1;
     m.fork += Math.max(-dt * 1.4, Math.min(dt * 1.4, lift * 0.3 - m.fork));
     if (m.wait > 0) {
-      m.wait -= alarmed && m.stopped ? dt * 20 : dt;
+      m.wait -= alarmed && m.stopped ? dt * 20 : rushed ? dt * 3 : dt;
       if (m.stopped && m.wait <= 0) {
         m.stopped = false;
         if (kind === 'forklift') {
@@ -184,7 +186,7 @@ export class Life {
     }
     const indoors = m.s <= 0;
     if (indoors && (alarmed || b.look.damage > ABANDONED)) return;
-    const speed = (kind === 'worker' ? WALK : DRIVE) * (alarmed ? HURRY : 1);
+    const speed = (kind === 'worker' ? WALK : DRIVE) * (alarmed || rushed ? HURRY : 1);
     const before = m.s;
     // Forklifts slow down round the bends.
     const inside = (s: number) => Math.max(0.03, Math.min(s, m.track.length - 0.03));
