@@ -286,8 +286,11 @@ export const PARKED_HOLD_MS = 45_000;
  *     reload; standing still steadies the aim; an attacking vehicle's hull turns to its target at a limited
  *     rate, so its flank can be won; USE_ABILITY gives each class of unit an ability (ABILITIES); a
  *     driven unit brakes when its seat falls silent and looks after itself after DRIVE_ABANDON_TICKS.
+ * 80: (globe loop 27) cover: rock and buildings stop a driven unit's straight shots, and automatic ones at a
+ *     driven unit (shells that arc and aircraft fire over them), so an attacker comes round for a clear shot;
+ *     a driven unit cannot drive through hostile vehicles and ships; driven heavy vehicles crush hostile soldiers.
  */
-export const SIM_VERSION = 79;
+export const SIM_VERSION = 80;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

@@ -192,6 +192,8 @@ export interface Entity {
   lastFireTargetId: EntityId | null;
   /** Where the last shot went when it was fired at the ground (FIRE_AT; subtiles), else null. Render only. */
   lastFireAim: { readonly x: number; readonly y: number } | null;
+  /** Tick this driven unit last ran over a soldier (-1 = never). Render only. */
+  lastCrushTick: number;
   /** 0..7, 0 = east, increasing clockwise in screen space (y down): 2 = south, 4 = west, 6 = north. */
   facing: number;
   /**
@@ -348,6 +350,11 @@ export interface PlayerState {
   /** Alliances joined / left during the match (stats; starting groups do not count). */
   alliancesFormed: number;
   alliancesLeft: number;
+}
+
+/** Simulation.isHostile for two different owners' records (undefined = neutral or unknown). */
+export function hostileNations(a: PlayerState | undefined, b: PlayerState | undefined): boolean {
+  return !a || !b || a.allianceId !== b.allianceId || (b.leaveAtTick >= 0 && a.leaveAtTick < 0);
 }
 
 /**

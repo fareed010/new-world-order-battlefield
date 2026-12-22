@@ -85,7 +85,7 @@ import {
 import { isMiningStructure, structureDuty, unitDuty } from '@/config/roles';
 import { placeTechSites } from './techSites';
 import { VETERANCY_RANKS, rankForKills } from '@/config/veterancy';
-import { ABILITIES, ABILITY_IDS, DRIVEN_BONUS, abilityOf } from '@/config/driving';
+import { ABILITIES, ABILITY_IDS, CRUSH_RADIUS, DRIVEN_BONUS, abilityOf, crushes } from '@/config/driving';
 import type { PowerEffect } from '@/config/supportPowers';
 import {
   AUTO_ACQUIRE_INTERVAL_TICKS,
@@ -151,13 +151,14 @@ import { generateMap, loadMapDefinition } from './map';
 import { assignSpawns, getMapDefinition, isMapId, RANDOM_MAP_ID } from '@/config/maps';
 import { HASH_SEED, clampInt, finalizeHash, hashInt, hashString, isqrt } from './math';
 import { Pathfinder, computeComponents } from './pathfinding';
-import { AIM_ONE, activeAbility, aimMiss, drivePose, driveSpeed, facingOfHeading, handWeapon, turnHeading, headingCos, headingOf, headingSin, stepDrive, TRIG_ONE, type DriveAim } from './drive';
+import { AIM_ONE, activeAbility, aimMiss, coverBetween, coverOf, drivePose, driveSpeed, facingOfHeading, fliesOver, handWeapon, hullsInWay, keepOff, turnHeading, headingCos, headingOf, headingSin, stepDrive, TRIG_ONE, type Cover, type DriveAim } from './drive';
 import { Mulberry32 } from './prng';
 import {
   Terrain,
   isTerrainBuildable,
   isTerrainNavigable,
   isTerrainPassable,
+  hostileNations,
   type DiplomacyBlock,
   type Entity,
   type HarvestState,
@@ -604,7 +605,7 @@ export class Simulation {
    * leave notice at once; the leaver may not fire on them until the notice ends.
    */
   isHostile(a: PlayerId, b: PlayerId): boolean {
-    return a !== b && (!this.isAllied(a, b) || (this.isLeaving(b) && !this.isLeaving(a)));
+    return a !== b && hostileNations(this.playersById.get(a), this.playersById.get(b));
   }
 
   /** Does `b` see what `a`'s entities see? Same nation, or allied with neither leaving. */
@@ -2307,19 +2308,27 @@ export class Simulation {
     const throttle = braked || speed <= 0 ? 0 : drive.throttle;
     const heal = activeAbility(e, tick)?.heal;
     if (heal && (e.ability!.untilTick - tick) % heal.everyTicks === 0) this.tickFieldRepair(e, heal);
-    const pose = stepDrive(this.st, e, drivePose(e), speed, null, throttle);
+    const from = drivePose(e);
+    let pose = stepDrive(this.st, e, from, speed, null, throttle);
+    const moves = pose.x !== from.x || pose.y !== from.y;
+    if (moves) pose = keepOff(this.st, e, from, pose, hullsInWay(this.st, e, from, (o) => this.isHostile(e.ownerId, o), true));
     drive.stillTicks = throttle === 0 ? Math.min(DRIVEN_BONUS.steadyTicks, drive.stillTicks + 1) : 0;
     e.x = pose.x;
     e.y = pose.y;
     drive.fracX = pose.fracX;
     drive.fracY = pose.fracY;
+    if (moves && crushes(def)) this.runOver(e, pose.x - from.x, pose.y - from.y);
     const aim = drive.aim;
     if (!def.weapon || aim === null || braked || e.cooldown > 0) return;
     const w = handWeapon(e, def.weapon, tick);
     if (typeof aim === 'number') {
       const t = this.byId.get(aim);
       if (!t || t.hp <= 0) drive.aim = null;
-      else if (this.canShootNow(e, t, w)) this.fire(e, t, w, true);
+      else if (this.canShootNow(e, t, w)) {
+        const cover = coverOf(this.st, e, w, t);
+        if (cover) this.hitCover(e, w, cover);
+        else this.fire(e, t, w, true);
+      }
       return;
     }
     let dx = aim.x - e.x;
@@ -2341,7 +2350,37 @@ export class Simulation {
     const far = dist > reach;
     const x = far ? e.x + Math.trunc((ux * reach) / AIM_ONE) : aim.x;
     const y = far ? e.y + Math.trunc((uy * reach) / AIM_ONE) : aim.y;
-    this.fireAtGround(e, w, clampInt(x, 0, this.st.width * S - 1), clampInt(y, 0, this.st.height * S - 1));
+    const at = { x: clampInt(x, 0, this.st.width * S - 1), y: clampInt(y, 0, this.st.height * S - 1) };
+    const cover = coverOf(this.st, e, w, at);
+    if (cover) this.hitCover(e, w, cover);
+    else this.fireAtGround(e, w, at.x, at.y);
+  }
+
+  /** A straight shot stopped on its way: it hurts a hostile building it meets, and only marks anything else. */
+  private hitCover(e: Entity, w: Weapon, cover: Cover): void {
+    const wall = this.byId.get(cover.structureId);
+    if (wall && this.canShootNow(e, wall, w)) this.fire(e, wall, w, true);
+    else this.fireAtGround(e, w, cover.x, cover.y);
+  }
+
+  /** Hostile soldiers under a driven unit that moved by (dx, dy): crushed, unless it rolls away from them. */
+  private runOver(e: Entity, dx: number, dy: number): void {
+    for (const o of this.st.entities) {
+      if (o.kind !== 'unit' || o.category !== 'infantry' || o.hp <= 0 || o.transportId !== null) continue;
+      const ox = o.x - e.x;
+      const oy = o.y - e.y;
+      if (ox * ox + oy * oy > CRUSH_RADIUS * CRUSH_RADIUS || ox * dx + oy * dy < 0 || !this.isHostile(e.ownerId, o.ownerId)) continue;
+      e.lastCrushTick = this.st.tick;
+      this.damage(o, o.hp, e, e.ownerId, true);
+    }
+  }
+
+  /**
+   * An automatic gun has a clear shot at t from (x, y). Only a driven target can take cover from it: matches
+   * nobody drives in play as they always did. `own`: the structure that fires.
+   */
+  private clearShot(e: Entity, t: Entity, w: Weapon, x = e.x, y = e.y, own = 0): boolean {
+    return !t.drive || fliesOver(w, e, t) || !coverBetween(this.st, x, y, t.x, t.y, own);
   }
 
   /** The nation of `ownerId` sees this entity right now (a structure: any tile of its footprint). */
@@ -2376,7 +2415,7 @@ export class Simulation {
       const miss = structure ? raw : Math.max(0, raw - AIM_BODY_RADIUS);
       if (miss > AIM_ASSIST) continue;
       const d = this.distSq(e, t);
-      if (!best || miss < bestMiss || (miss === bestMiss && d < bestD)) {
+      if ((!best || miss < bestMiss || (miss === bestMiss && d < bestD)) && !coverOf(this.st, e, w, t)) {
         best = t;
         bestMiss = miss;
         bestD = d;
@@ -3247,6 +3286,7 @@ export class Simulation {
       lastFireTick: -1,
       lastFireTargetId: null,
       lastFireAim: null,
+      lastCrushTick: -1,
       facing: 2,
       heading: 64,
       cargo: 0,
@@ -3976,7 +4016,7 @@ export class Simulation {
         const c = this.closestPoint(t, e.x, e.y);
         if (!vis || vis[Math.floor(c.y / S) * W + Math.floor(c.x / S)] !== 2) continue;
       }
-      if (!best || d < bestD) {
+      if ((!best || d < bestD) && this.clearShot(e, t, def.weapon)) {
         best = t;
         bestD = d;
       }
@@ -4056,10 +4096,12 @@ export class Simulation {
       return;
     }
     const d = this.distSq(e, t);
+    // A driver behind rock or a building: come round it for a clear shot, as if out of range.
+    const reach = w.rangeTiles * S + HALF;
+    const hits = d <= reach * reach && this.clearShot(e, t, w);
     // Holding position (STOP): an auto target that moved out of weapon range is let go, never chased.
     if (e.holdPosition && e.autoTarget) {
-      const reach = w.rangeTiles * S + HALF;
-      if (d > reach * reach) {
+      if (!hits) {
         drop();
         return;
       }
@@ -4074,8 +4116,7 @@ export class Simulation {
       // SIM_VERSION 70: the home leash. A target retreating at the chaser's speed stayed inside the
       // leash above forever, and an idle defender followed it across the map into the enemy base.
       // SIM_VERSION 71: not while the target is in weapon range (it fires instead of turning away).
-      const inRange = d <= (w.rangeTiles * S + HALF) ** 2;
-      if (e.guardTile !== -1 && !inRange) {
+      if (e.guardTile !== -1 && !hits) {
         const home = (def.sightTiles + GUARD_LEASH_EXTRA_TILES) * S;
         if (this.guardDistSq(e) > home * home) {
           drop();
@@ -4083,8 +4124,7 @@ export class Simulation {
         }
       }
     }
-    const r = w.rangeTiles * S + HALF;
-    if (d <= r * r) {
+    if (hits) {
       if (e.path.length) this.clearPath(e);
       const c = this.centerOf(t);
       const hull = e.heading;
@@ -4165,8 +4205,12 @@ export class Simulation {
         return dx * dx + dy * dy;
       };
       const inRange = (t: Entity): boolean => reachSq(t) <= rr;
+      const sees = (t: Entity): boolean => {
+        const p = this.closestPoint(e, t.x, t.y);
+        return this.clearShot(e, t, w, p.x, p.y, e.id);
+      };
       const valid = (t: Entity | undefined): t is Entity =>
-        !!t && t.kind === 'unit' && t.hp > 0 && t.transportId === null && this.isHostile(e.ownerId, t.ownerId) && w.targets.includes(t.layer) && inRange(t);
+        !!t && t.kind === 'unit' && t.hp > 0 && t.transportId === null && this.isHostile(e.ownerId, t.ownerId) && w.targets.includes(t.layer) && inRange(t) && sees(t);
       let t = e.targetId !== null ? this.byId.get(e.targetId) : undefined;
       const slot = (this.st.tick + e.id) % AUTO_ACQUIRE_INTERVAL_TICKS === 0;
       // SIM_VERSION 39: armed units in range come before unarmed ones (a harvester driving past no

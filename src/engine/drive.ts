@@ -6,12 +6,12 @@
  * Headings are 0..255, clockwise from east (y grows south): 64 = south, 128 = west, 192 = north.
  */
 
-import type { EntityId } from '@/shared/types';
-import { ABILITIES, drivenWeapon, type AbilityDefinition } from '@/config/driving';
+import type { EntityId, PlayerId } from '@/shared/types';
+import { ABILITIES, HULL_RADIUS, arcs, drivenWeapon, type AbilityDefinition } from '@/config/driving';
 import type { WeaponDefinition } from '@/config/units';
 import { DRIVE_BODY_RADIUS } from './constants';
-import { clampInt } from './math';
-import { SUBTILES_PER_TILE, isTerrainNavigable, isTerrainPassable, type Entity, type SimState } from './types';
+import { clampInt, isqrt } from './math';
+import { SUBTILES_PER_TILE, Terrain, isTerrainNavigable, isTerrainPassable, hostileNations, type Entity, type SimState } from './types';
 
 const S = SUBTILES_PER_TILE;
 
@@ -160,6 +160,148 @@ export function stepDrive(grid: Grid, domain: DriveDomain, from: DrivePose, spee
 }
 
 // ---------------------------------------------------------------------------
+// Other hulls
+// ---------------------------------------------------------------------------
+
+/** The middle of a hull in the way, and how near to it a centre may come. */
+export interface Hull {
+  x: number;
+  y: number;
+  gap: number;
+}
+
+/**
+ * The hostile vehicles and ships `unit` cannot drive through, near enough to matter this tick. `midTick`:
+ * asked during the unit's own turn; they count where they stood when the tick began, which is what a client
+ * predicting that tick knew.
+ */
+export function hullsInWay(state: SimState, unit: Readonly<Entity>, from: Pick<DrivePose, 'x' | 'y'>, hostile: (owner: PlayerId) => boolean, midTick: boolean): Hull[] {
+  const out: Hull[] = [];
+  if (unit.layer === 'air' || !unit.category) return out;
+  const own = Math.max(HULL_RADIUS[unit.category], DRIVE_BODY_RADIUS);
+  for (const o of state.entities) {
+    if (o === unit || o.kind !== 'unit' || o.hp <= 0 || o.transportId !== null || !o.category) continue;
+    const r = HULL_RADIUS[o.category];
+    if (r === 0) continue;
+    // Units move in id order: those before this one have had their turn.
+    const moved = midTick && o.id < unit.id;
+    const x = moved ? o.prevX : o.x;
+    const y = moved ? o.prevY : o.y;
+    const gap = own + r;
+    if (Math.abs(x - from.x) >= gap + S || Math.abs(y - from.y) >= gap + S || !hostile(o.ownerId)) continue;
+    out.push({ x, y, gap });
+  }
+  return out;
+}
+
+const near = (h: Hull, p: Pick<DrivePose, 'x' | 'y'>) => (p.x - h.x) * (p.x - h.x) + (p.y - h.y) * (p.y - h.y);
+
+/**
+ * stepDrive's result kept out of these hulls: it slides round them. Where they already overlap (one drove
+ * into the other on its own orders) it may only move apart.
+ */
+export function keepOff(grid: Grid, domain: DriveDomain, from: DrivePose, to: DrivePose, hulls: readonly Hull[]): DrivePose {
+  let hit = false;
+  let { x, y } = to;
+  for (const h of hulls) {
+    const least = Math.min(h.gap * h.gap, near(h, from));
+    const d2 = near(h, { x, y });
+    if (d2 >= least) continue;
+    hit = true;
+    const d = isqrt(d2);
+    // Two subtiles more than needed, for what the divisions drop.
+    const r = isqrt(least) + 2;
+    if (d === 0) [x, y] = [from.x, from.y];
+    else [x, y] = [h.x + Math.trunc(((x - h.x) * r) / d), h.y + Math.trunc(((y - h.y) * r) / d)];
+  }
+  if (!hit) return to;
+  const { width: W, height: H } = grid;
+  const terrainOk = domain.naval ? isTerrainNavigable : isTerrainPassable;
+  const R = DRIVE_BODY_RADIUS;
+  let fits = hulls.every((h) => near(h, { x, y }) >= Math.min(h.gap * h.gap, near(h, from)));
+  for (const cx of [x - R, x + R]) {
+    for (const cy of [y - R, y + R]) {
+      const tx = Math.floor(cx / S);
+      const ty = Math.floor(cy / S);
+      fits &&= tx >= 0 && ty >= 0 && tx < W && ty < H && terrainOk(grid.tiles[ty * W + tx]) && grid.structureGrid[ty * W + tx] === 0;
+    }
+  }
+  return fits ? { x, y, heading: to.heading, fracX: 0, fracY: 0 } : { x: from.x, y: from.y, heading: to.heading, fracX: 0, fracY: 0 };
+}
+
+// ---------------------------------------------------------------------------
+// Line of fire
+// ---------------------------------------------------------------------------
+
+/** Where a straight shot ends early: just short of rock or of this structure. */
+export interface Cover {
+  x: number;
+  y: number;
+  /** The structure in the way, or 0 for rock. */
+  structureId: EntityId;
+}
+
+/** How far (subtiles) before the wall a stopped shot is put, so that it bursts in front of it. */
+const COVER_BACK = 6;
+
+/**
+ * The first rock or structure on the straight line from a to b (subtiles), or null. The tiles both ends lie on
+ * do not count, nor does the structure `ignore` (the target, or the gun's own). A line through the exact corner
+ * between tiles touches neither; so the answer is the same from both ends.
+ */
+export function coverBetween(grid: Grid, ax: number, ay: number, bx: number, by: number, ignore: EntityId = 0): Cover | null {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const adx = Math.abs(dx);
+  const ady = Math.abs(dy);
+  let tx = Math.floor(ax / S);
+  let ty = Math.floor(ay / S);
+  // Distance to the next tile edge on each axis; the edge is met at nx / adx (ny / ady) of the way.
+  let nx = dx > 0 ? (tx + 1) * S - ax : ax - tx * S;
+  let ny = dy > 0 ? (ty + 1) * S - ay : ay - ty * S;
+  const endX = Math.floor(bx / S);
+  const endY = Math.floor(by / S);
+  for (;;) {
+    const a = nx * ady;
+    const b = ny * adx;
+    const alongX = ady === 0 || (adx !== 0 && a <= b);
+    const alongY = adx === 0 || (ady !== 0 && b <= a);
+    const num = alongX ? nx : ny;
+    const den = alongX ? adx : ady;
+    if (num >= den) return null;
+    if (alongX) {
+      tx += dx > 0 ? 1 : -1;
+      nx += S;
+    }
+    if (alongY) {
+      ty += dy > 0 ? 1 : -1;
+      ny += S;
+    }
+    if (tx < 0 || ty < 0 || tx >= grid.width || ty >= grid.height) return null;
+    if (tx === endX && ty === endY) return null;
+    const i = ty * grid.width + tx;
+    const id = grid.structureGrid[i];
+    if (id === 0 ? grid.tiles[i] !== Terrain.Rock : id === ignore) continue;
+    const back = Math.max(adx, ady);
+    const at = (from: number, d: number) => from + Math.trunc((d * num) / den) - Math.trunc((d * COVER_BACK) / back);
+    return { x: at(ax, dx), y: at(ay, dy), structureId: id };
+  }
+}
+
+/** Shots of this weapon between these two fly over whatever stands on the ground. */
+export function fliesOver(w: Pick<WeaponDefinition, 'warhead'>, from: Pick<Entity, 'layer'>, to?: Pick<Entity, 'layer'>): boolean {
+  return arcs(w) || from.layer === 'air' || to?.layer === 'air';
+}
+
+/** What stands between a driven unit and the point or hostile it aims at, or null when its shot gets there. */
+export function coverOf(state: SimState, unit: Readonly<Entity>, w: Pick<WeaponDefinition, 'warhead'>, aim: { readonly x: number; readonly y: number } | Readonly<Entity>): Cover | null {
+  const t = 'kind' in aim ? aim : undefined;
+  if (fliesOver(w, unit, t)) return null;
+  if (t?.kind !== 'structure') return coverBetween(state, unit.x, unit.y, aim.x, aim.y);
+  return coverBetween(state, unit.x, unit.y, clampInt(unit.x, t.x, t.x + t.tileW * S - 1), clampInt(unit.y, t.y, t.y + t.tileH * S - 1), t.id);
+}
+
+// ---------------------------------------------------------------------------
 // Abilities
 // ---------------------------------------------------------------------------
 
@@ -195,7 +337,8 @@ export function drivePose(unit: Readonly<Entity>): DrivePose {
 
 /**
  * Where `unit` is one tick later when driven with this input: exactly what the simulation computes, as
- * long as no building appears or falls in between. Heading null keeps the current one. Pass the last
+ * long as no building appears or falls in between. Hostile hulls are taken to stay where they are now, which
+ * is exact for the coming tick. Heading null keeps the current one. Pass the last
  * result as `from`, and the tick it is about, to look further ahead. Never changes `state` or `unit`.
  */
 export function predictDrive(
@@ -206,9 +349,13 @@ export function predictDrive(
   from: DrivePose = drivePose(unit),
   tick: number = state.tick + 1,
 ): DrivePose {
-  const units = state.players.find((p) => p.id === unit.ownerId)?.techTree.units;
+  const player = (id: PlayerId) => state.players.find((p) => p.id === id);
+  const own = player(unit.ownerId);
+  const units = own?.techTree.units;
   const speed = units && Object.prototype.hasOwnProperty.call(units, unit.typeId) ? driveSpeed(unit, units[unit.typeId].speed, tick) : 0;
-  return stepDrive(state, unit, from, speed, heading, speed > 0 ? throttle : 0);
+  const to = stepDrive(state, unit, from, speed, heading, speed > 0 ? throttle : 0);
+  if (to.x === from.x && to.y === from.y) return to;
+  return keepOff(state, unit, from, to, hullsInWay(state, unit, from, (o) => o !== unit.ownerId && hostileNations(own, player(o)), false));
 }
 
 // ---------------------------------------------------------------------------

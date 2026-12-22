@@ -53,7 +53,7 @@ const config = (seats?: MatchSeat[]): MatchConfig => ({
 type Body = { type: GameCommand['type'] } & Record<string, unknown>;
 
 /** A match on a map turned into one empty meadow (yards and starting units kept in their corners). */
-class Field {
+export class Field {
   readonly sim: Simulation;
   readonly priv: Priv;
   readonly a: PlayerState;

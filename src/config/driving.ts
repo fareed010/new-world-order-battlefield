@@ -5,7 +5,7 @@
  * (src/engine/__checks__/duels.ts holds a well-driven unit to about 65-75% wins against its equal).
  */
 
-import type { UnitDefinition, WarheadId, WeaponDefinition } from './units';
+import type { UnitCategory, UnitDefinition, WarheadId, WeaponDefinition } from './units';
 
 export const DRIVEN_BONUS = {
   /** Weapon range, rounded to whole tiles and always at least one tile more. */
@@ -72,6 +72,23 @@ export function abilityOf(u: Pick<UnitDefinition, 'category' | 'weapon' | 'speed
   if (u.category === 'naval') return 'smoke';
   if (u.weapon.warhead === 'he_shell') return 'siege';
   return u.speed >= DASH_SPEED ? 'dash' : 'smoke';
+}
+
+/** Shells that arc over buildings and rock; the rest fly straight and hit what stands in between. */
+const ARCS: Readonly<Record<WarheadId, boolean>> = { small_arms: false, ap_rocket: false, cannon: false, he_shell: true };
+
+/** Its shots clear buildings and rock: from the gun alone, whoever fires it. */
+export const arcs = (w: Pick<WeaponDefinition, 'warhead'>): boolean => ARCS[w.warhead];
+
+/** Body radius (subtiles) by which a driven unit is kept out of hostile vehicles and ships; 0 = walked through. */
+export const HULL_RADIUS: Readonly<Record<UnitCategory, number>> = { infantry: 0, vehicle: 92, naval: 120, aircraft: 0 };
+
+/** A driven unit that crushes runs over hostile soldiers this close (subtiles) to its centre. */
+export const CRUSH_RADIUS = 112;
+
+/** Heavy tracks, and a walker's feet, crush soldiers. */
+export function crushes(u: Pick<UnitDefinition, 'category' | 'armorClass'>): boolean {
+  return u.category === 'vehicle' && u.armorClass === 'heavy';
 }
 
 type Gun = Pick<WeaponDefinition, 'damage' | 'rangeTiles' | 'cooldownTicks'>;
