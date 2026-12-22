@@ -1,6 +1,6 @@
 /** Everything an effect is made of: particles, ground marks, beams, bodies, lights, shake, flash and a timer. */
 
-import { Color, CustomBlending, DoubleSide, FogExp2, Frustum, Group, Matrix4, Mesh, OneFactor, PlaneGeometry, PointLight, ShaderMaterial, Sphere, Vector2, Vector3, Vector4, ZeroFactor } from 'three';
+import { Color, CustomBlending, DoubleSide, FogExp2, Frustum, Group, MathUtils, Matrix4, Mesh, OneFactor, PlaneGeometry, PointLight, ShaderMaterial, Sphere, Vector2, Vector3, Vector4, ZeroFactor } from 'three';
 import { SUBTILES_PER_TILE, Terrain, type Entity } from '@/engine';
 import type { Frame, ModuleContext, Quality } from '../contract';
 import { SOUND_SPEED } from '../shotPath';
@@ -12,10 +12,12 @@ import { between, rand, spread } from './random';
 
 const PARTICLES: Readonly<Record<Quality, number>> = { low: 6000, medium: 14000, high: 24000 };
 const DENSITY: Readonly<Record<Quality, number>> = { low: 0.4, medium: 0.7, high: 1 };
-const LIGHTS: Readonly<Record<Quality, number>> = { low: 0, medium: 2, high: 4 };
+const LIGHTS: Readonly<Record<Quality, number>> = { low: 0, medium: 2, high: 3 };
 /** How near the line of aim (tiles, on top of its own size) an enemy counts as aimed at, and how fast smoke parts before him. */
 const AIM_SLACK = 0.5;
 const PART_S = 0.25;
+/** Most light all blasts together throw on the land. */
+const BLAZE = { night: 5, day: 22 } as const;
 /** Snow thrown up. */
 const POWDER = new Color(0.8, 0.84, 0.9);
 /** From a unit's own eyes the air is kept clear this deep, in tiles. */
@@ -203,9 +205,10 @@ export class Stage {
     // Reduced motion: no flashes of any size.
     if (this.calm) return;
     const s = this.seed(GLOW, x, y, z, life, size, size * 0.8);
-    s.r = r;
-    s.g = g;
-    s.b = b;
+    const dazzle = 0.5 + 0.5 * this.ctx.env.daylight;
+    s.r = r * dazzle;
+    s.g = g * dazzle;
+    s.b = b * dazzle;
     s.delay = delay;
     this.emit();
   }
@@ -224,7 +227,7 @@ export class Stage {
     for (let i = 0; i < count; i++) {
       const a = rand() * Math.PI * 2;
       const out = speed * between(0.1, 0.8);
-      const s = this.seed(SPARK, x + Math.cos(a) * size * rand() * 0.6, y + size * rand(), z + Math.sin(a) * size * rand() * 0.6, between(1.3, 3.8), between(0.007, 0.014), 0.004);
+      const s = this.seed(SPARK, x + Math.cos(a) * size * rand() * 0.6, y + size * rand(), z + Math.sin(a) * size * rand() * 0.6, between(1.3, 3.8), between(0.004, 0.008), 0.003);
       s.vx = Math.cos(a) * out;
       s.vz = Math.sin(a) * out;
       s.vy = speed * between(0.5, 1.5);
@@ -303,13 +306,13 @@ export class Stage {
     const count = this.many(n);
     const g = this.ground(x, z);
     for (let i = 0; i < count; i++) {
-      const s = this.seed(SPARK, x, y, z, life * between(0.4, 1.2), 0.014, 0.006);
+      const s = this.seed(SPARK, x, y, z, life * between(0.4, 1.2), 0.006, 0.003);
       s.vx = spread() * speed;
       s.vy = (spread() + up) * speed;
       s.vz = spread() * speed;
       s.drag = 1.2;
       s.lift = -9;
-      s.stretch = 0.045;
+      s.stretch = 0.03;
       s.r = 9;
       s.g = 4.2;
       s.b = 1.1;
@@ -515,10 +518,15 @@ export class Stage {
     this.particles.flush(now);
     this.marks.trim(now);
     this.tracks.trim(now);
+    let sum = 0;
     for (const l of this.lamps) {
       const t = l.life > 0 ? (now - l.born) / l.life : 1;
       l.light.intensity = t < 1 ? l.power * (1 - t) * (1 - t) : 0;
+      sum += l.light.intensity;
     }
+    // However much blows up at once, the land is lit by it and not bleached, least of all to eyes used to the dark.
+    const most = MathUtils.lerp(BLAZE.night, BLAZE.day, this.ctx.env.daylight);
+    if (sum > most) for (const l of this.lamps) l.light.intensity *= most / sum;
     this.flashLeft = Math.max(0, this.flashLeft - frame.dt);
     const flash = this.flashLeft > 0 ? this.flashPower * (this.flashLeft / this.flashPlane.userData.seconds) ** 2 : 0;
     this.flashPlane.visible = flash > 0.001;

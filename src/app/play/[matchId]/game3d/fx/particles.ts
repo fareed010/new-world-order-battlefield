@@ -165,7 +165,8 @@ void main() {
   float haze = 1.0 - exp( -fogDensity * fogDensity * vDepth * vDepth );
   if ( kind == 1.0 ) {
     float across = 1.0 - vUv.y * vUv.y;
-    float along = smoothstep( -1.0, 0.7, vUv.x ) * smoothstep( 1.0, 0.8, vUv.x );
+    // A sample past the edge of the quad would make a power of less than nothing.
+    float along = pow( max( vUv.x * 0.5 + 0.5, 0.0 ), 2.2 ) * smoothstep( 1.0, 0.85, vUv.x );
     gl_FragColor = vec4( vTint.rgb * vTint.a * across * across * along * ( 1.0 - haze ), 0.0 );
     return;
   }
@@ -202,7 +203,7 @@ void main() {
     float ahead = vSun.z > 0.0 ? 0.3 + 0.75 * mean : ( 1.0 - dense ) * 1.5 + 0.1;
     float lit = from( vSun.xy, sides ) + vSun.z * vSun.z * ahead;
     color = vTint.rgb * ( skyLight * ( 0.3 + 0.8 * from( vUp, sides ) ) + sunLight * lit * lit * 1.25 * vLit.x );
-    color += ( min( vTint.rgb, vec3( 0.2 ) ) + 0.05 ) * vec3( 4.6, 1.15, 0.12 ) * vLit.y * ( from( -vUp, sides ) * 0.8 + low.b );
+    color += ( min( vTint.rgb, vec3( 0.2 ) ) + 0.05 ) * vec3( 3.1, 1.2, 0.3 ) * vLit.y * ( from( -vUp, sides ) * from( -vUp, sides ) + 0.35 * low.b );
   }
   color = mix( color, fogColor, haze );
   if ( vState.z > 0.0 ) {

@@ -91,6 +91,7 @@ class Battlefield implements Terrain {
     shared.uWind.value.set(env.windX, env.windZ);
     shared.uSun.value.copy(env.sunDirection);
     shared.uDaylight.value = env.daylight;
+    shared.uSnow.value = env.snow;
     const riding = frame.view.mode === 'third' || frame.view.mode === 'first' ? 1 : 0;
     const eye = shared.uAtEyeLevel;
     eye.value += (riding - eye.value) * (frame.reducedMotion ? 1 : 1 - Math.exp(-5 * frame.dt));

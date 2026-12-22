@@ -37,6 +37,8 @@ const SIZE: Readonly<Record<Plant, readonly [number, number, number]>> = {
   bush: [0.2, 0.42, 0.42],
   reed: [0.2, 0.42, 0.3],
 };
+/** These lose their leaves in the cold. */
+const SHEDS: ReadonlySet<Plant> = new Set(['broadleaf', 'shrub', 'bush']);
 const NEAR: Readonly<Record<Quality, number>> = { low: 9, medium: 15, high: 24 };
 const FAR: Readonly<Record<Quality, number>> = { low: 90, medium: 160, high: 260 };
 const CROWDING: Readonly<Record<Quality, number>> = { low: 0.55, medium: 0.85, high: 1 };
@@ -121,7 +123,7 @@ export class Flora {
   private static readonly vertexHead = /* glsl */ `
     attribute vec2 leaf;
     varying vec2 vLeaf;
-    varying vec3 vLook;
+    varying vec4 vLook;
     varying vec3 vAt;
     ${TILE_GLSL}
     ${PLACE_GLSL}
@@ -145,9 +147,9 @@ export class Flora {
         vertexHead: Flora.vertexHead,
         vertex: {
           beginnormal_vertex: 'vec3 objectNormal = placeTurn(normal);',
-          begin_vertex: 'vec3 transformed = plantPoint(position);\nvAt = transformed;\nvLeaf = leaf;\nvLook = vec3(fract(pose.y), floor(pose.y), tileData(place.xz).r);',
+          begin_vertex: 'vec3 transformed = plantPoint(position);\nvAt = transformed;\nvLeaf = leaf;\nvLook = vec4(fract(pose.y), mod(floor(pose.y), 2.0), tileData(place.xz).r, step(2.0, pose.y));',
         },
-        fragmentHead: `varying vec2 vLeaf;\nvarying vec3 vLook;\nvarying vec3 vAt;\nuniform vec3 uSun;\n${TILE_GLSL}`,
+        fragmentHead: `varying vec2 vLeaf;\nvarying vec4 vLook;\nvarying vec3 vAt;\nuniform vec3 uSun;\n${TILE_GLSL}`,
         fragment: {
           map_fragment: /* glsl */ `
             @
@@ -157,12 +159,16 @@ export class Flora {
             if (min(unveiled(vAt), mix(1.0, smoothstep(0.08, 0.32, turned), step(0.001, vLeaf.x) * (1.0 - step(0.5, vMapUv.y) * step(0.5, vMapUv.x) * step(vMapUv.x, 0.75)))) < sieve()) discard;
             // Every plant its own green: darker, yellower or duller.
             diffuseColor.rgb *= mix(vec3(0.44, 0.78, 0.4), vec3(0.84, 1.02, 0.46), vLook.x);
+            // What sheds its leaves stands thin and brown in the snow.
+            float bare = vLook.w * uSnow * step(0.001, vLeaf.x);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.085, 0.05) * (0.7 + 0.6 * vLook.x), bare * 0.9);
+            diffuseColor.a *= 1.0 - 0.5 * bare * smoothstep(0.3, 0.7, fract(sin(dot(floor(vMapUv * 60.0), vec2(12.99, 78.23))) * 43758.5));
             diffuseColor.rgb *= 0.35 + 0.65 * vLeaf.y;
           `,
           normal_fragment_begin: 'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;',
           lights_physical_fragment: /* glsl */ `
             {
-              float cap = vLook.y * smoothstep(0.15, 0.7, dot(normal, viewMatrix[1].xyz) + vLeaf.y * 0.45 - 0.25);
+              float cap = max(vLook.y, uSnow * 0.4 * (1.0 - vLook.w)) * smoothstep(0.15, 0.7, dot(normal, viewMatrix[1].xyz) + vLeaf.y * 0.45 - 0.25);
               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.84, 0.9), cap * 0.85);
             }
             ${MATT_GLSL}
@@ -280,8 +286,9 @@ export class Flora {
             float rim = 1.0 - smoothstep(${((side * spacing) / 2 - 3.2).toFixed(2)}, ${((side * spacing) / 2 - 0.4).toFixed(2)}, length(vec3(at.x, ground(at), at.y) - cameraPosition));
             // From straight above a tuft is only the edges of its cards.
             vec3 toEye = normalize(cameraPosition - vec3(at.x, ground(at), at.y));
-            float grow = step(r3, lush) * rim * step(0.08, info.r) * (1.0 - smoothstep(0.42, 0.78, toEye.y));
-            float h = mix(0.06, 0.135, r2 * r2) * mix(0.75, 1.2, meadow) * grow;
+            // Snow lies over the short grass; only taller tufts stand out of it.
+            float grow = step(r3, lush * (1.0 - 0.55 * uSnow)) * rim * step(0.08, info.r) * (1.0 - smoothstep(0.42, 0.78, toEye.y));
+            float h = mix(0.06, 0.135, r2 * r2) * mix(0.75, 1.2, meadow) * (1.0 - 0.3 * uSnow) * grow;
             if (cropped > 0.5) h = mix(0.085, 0.115, r2) * tall * grow;
             float turn = r1 * 6.2832;
             vec3 transformed = vec3(cos(turn) * position.x - sin(turn) * position.z, position.y, sin(turn) * position.x + cos(turn) * position.z);
@@ -307,12 +314,16 @@ export class Flora {
             @
             ${leafAlpha(0.14)}
             if (smoothstep(0.12, 0.5, distance(vAt, cameraPosition)) < sieve()) discard;
+            // A blade seen along its edge thins out before it shows as a flat card.
+            diffuseColor.a *= smoothstep(0.04, 0.3, abs(dot(normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), normalize(vViewPosition))));
             float shade = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)) / 0.085;
             // The meadow's own colour from the satellite picture, so tufts belong to the ground they stand on.
             float leafy = smoothstep(0.0, 0.03, vSoil.g - vSoil.b) * smoothstep(-0.05, 0.02, vSoil.g - vSoil.r);
             vec3 hue = mix(mix(mix(uGrass * 1.15, vSoil * vec3(0.9, 1.1, 0.7), leafy * 0.5), uArid * vec3(0.7, 0.78, 0.45), vBlade.w), mix(vec3(0.33, 0.28, 0.1), uArid, 0.15), vBlade.y);
             if (vCrop > 0.5) hue = vCrop < 1.5 ? vec3(0.4, 0.27, 0.075) : vCrop < 3.5 ? vec3(0.055, 0.13, 0.02) : vCrop < 4.5 ? mix(vec3(0.08, 0.15, 0.02), vec3(0.62, 0.48, 0.02), smoothstep(0.35, 0.7, vBlade.x)) : vCrop < 5.5 ? vec3(0.09, 0.22, 0.025) : vec3(0.3, 0.23, 0.1);
             diffuseColor.rgb = mix(diffuseColor.rgb, hue * clamp(shade, 0.35, 2.0), 0.85) * mix(0.62, 1.4, clamp(vBlade.x, 0.0, 1.0)) * (0.8 + 0.35 * vBlade.z);
+            // Frosted from the root up, the rest bleached by the cold.
+            diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.72, 0.76, 0.82), vec3(0.24, 0.21, 0.12), smoothstep(0.15, 0.75, vBlade.x)), uSnow * 0.85);
           `,
           normal_fragment_begin: 'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;',
           lights_physical_fragment: MATT_GLSL,
@@ -414,7 +425,7 @@ function plant(field: Heightfield, climate: Climate, cover: Cover, crowding: num
         if (!kind) continue;
         const [lo, hi] = SIZE[kind];
         const snowy = cover.splat[q * 4 + 2] > 110 ? 1 : 0;
-        out[kind].add(x, field.heightAt(x, z), z, lo + (hi - lo) * size * size, yaw, clamp01(tint) * 0.98 + snowy);
+        out[kind].add(x, field.heightAt(x, z), z, lo + (hi - lo) * size * size, yaw, clamp01(tint) * 0.98 + snowy + (SHEDS.has(kind) ? 2 : 0));
       }
     }
   }

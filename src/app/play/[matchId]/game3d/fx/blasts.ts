@@ -37,7 +37,7 @@ export function explode(st: Stage, x: number, y: number, z: number, s: number, l
   const calm = st.calm ? 0.35 : 1;
   const water = !air && st.isWater(x, z);
   const floor = air ? -1e3 : y - 0.1;
-  st.light(x, y + s * 0.7 + 0.2, z, 5 + s * 8, 26 * s, 0.45 + s * 0.3, 1, 0.5, 0.18);
+  st.light(x, y + s * 0.9 + 0.5, z, 5 + s * 8, 26 * s, 0.32 + s * 0.2, 1, 0.55, 0.24);
   if (water) st.splash(x, z, s * 1.5);
   if (!air) skirt(st, x, z, s * calm, water ? 0.35 : fireball ? 0.62 : 0.42);
 

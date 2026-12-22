@@ -69,6 +69,8 @@ export interface SharedUniforms {
   /** What lies under the fog of war looks like: a faded map from above, mist from eye level (0..1). */
   uMist: { value: Color };
   uAtEyeLevel: { value: number };
+  /** Snow lying on the ground, 0..1. */
+  uSnow: { value: number };
 }
 
 export function sharedUniforms(width: number, height: number, tiles: Texture, heights: Texture, macro: Texture, charted: boolean, abroad: Texture, around: Texture | null, scars: Texture, use: Texture, paving: number): SharedUniforms {
@@ -92,6 +94,7 @@ export function sharedUniforms(width: number, height: number, tiles: Texture, he
     uQuarry: { value: new Vector4() },
     uMist: { value: new Color(0, 0, 0) },
     uAtEyeLevel: { value: 0 },
+    uSnow: { value: 0 },
   };
 }
 
@@ -102,6 +105,7 @@ uniform sampler2D uTiles;
 uniform float uTime;
 uniform vec3 uMist;
 uniform float uAtEyeLevel;
+uniform float uSnow;
 uniform float uDaylight;
 uniform sampler2D uMacro;
 uniform sampler2D uAbroad;
