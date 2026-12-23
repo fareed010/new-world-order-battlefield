@@ -4,7 +4,7 @@ import { BufferGeometry, DoubleSide, Mesh, MeshStandardMaterial } from 'three';
 import type { Climate } from './climate';
 import { NODES_PER_TILE, PAD, type Heightfield, type ReliefSource } from './heightfield';
 import { fbm, noise2, smoothstep } from './noise';
-import { LAYERS, NOISE_GLSL, ROCK_LAYER, TILE_GLSL, floats, patchMaterial, patchShader, rgb, type DetailTextures, type SharedUniforms } from './shading';
+import { LAYERS, NOISE_GLSL, ROCK_LAYER, SNOW_GLSL, TILE_GLSL, floats, patchMaterial, patchShader, rgb, type DetailTextures, type SharedUniforms } from './shading';
 
 /** Tiles between grid lines beside the battlefield's own ground, and how that grows outwards. */
 const FIRST_STEP = 0.7;
@@ -163,7 +163,7 @@ export class Hinterland {
       patchShader(shader, { ...shared, uAlbedo: { value: detail.albedo }, uGrass: { value: rgb(climate.grass) }, uArid: { value: rgb(climate.arid) } }, {
         vertexHead: 'attribute float hollow;\nvarying float vHollow;\nvarying vec3 vGround;\nvarying vec3 vUp;',
         vertex: { begin_vertex: '@\nvGround = position;\nvUp = normal;\nvHollow = hollow;' },
-        fragmentHead: `varying float vHollow;\nvarying vec3 vGround;\nvarying vec3 vUp;\nuniform vec3 uSun;\nuniform vec3 uGrass;\nuniform vec3 uArid;\nuniform highp sampler2DArray uAlbedo;\n${TILE_GLSL}\n${NOISE_GLSL}`,
+        fragmentHead: `varying float vHollow;\nvarying vec3 vGround;\nvarying vec3 vUp;\nuniform vec3 uSun;\nuniform vec3 uGrass;\nuniform vec3 uArid;\nuniform highp sampler2DArray uAlbedo;\n${TILE_GLSL}\n${NOISE_GLSL}\n${SNOW_GLSL}`,
         fragment: {
           map_fragment: /* glsl */ `
             vec2 P = vGround.xz;
@@ -210,6 +210,7 @@ export class Hinterland {
             land *= patches * mix(1.18, 0.62, smoothstep(0.2, 0.85, hollowed));
             land = mix(land, land * vec3(0.52, 0.58, 0.42), shrubs * 0.9);
             diffuseColor.rgb = mix(land, land * vec3(0.5, 0.62, 0.5) * mix(1.0, 0.45 + 1.1 * crowns, 0.35 + 0.65 * near), woods * 0.85);
+            diffuseColor.rgb = mix(diffuseColor.rgb, SNOW, fallen(Up, P) * (1.0 - 0.45 * woods) * (1.0 - 0.5 * shrubs));
           `,
           normal_fragment_begin: /* glsl */ `@
             {

@@ -4,7 +4,7 @@ import { BufferAttribute, BufferGeometry, Group, Mesh, MeshStandardMaterial, Vec
 import type { Climate } from './climate';
 import { ROCK_RIM, type Heightfield, type NodeArea } from './heightfield';
 import { BEND, CHUNK, carve, fineness, type Rock } from './rock';
-import { LAYERS, NODE_UV_GLSL, NOISE_GLSL, ROCK_LAYER, TILE_GLSL, patchMaterial, patchShader, rgb, type DetailTextures, type SharedUniforms } from './shading';
+import { LAYERS, NODE_UV_GLSL, NOISE_GLSL, ROCK_LAYER, SNOW_GLSL, TILE_GLSL, patchMaterial, patchShader, rgb, type DetailTextures, type SharedUniforms } from './shading';
 
 function geometryOf({ position, normal, look, index, shown }: Rock): BufferGeometry {
   const g = new BufferGeometry();
@@ -97,6 +97,7 @@ function cragMaterial(field: Heightfield, climate: Climate, shared: SharedUnifor
         ${TILE_GLSL}
         ${NODE_UV_GLSL}
         ${NOISE_GLSL}
+        ${SNOW_GLSL}
         const vec3 MEAN = vec3(${mean.map((v) => v.toFixed(4)).join(', ')});
         vec3 triplanar(sampler2DArray t, vec3 q, vec3 k) {
           return texture(t, vec3(q.zy, ${ROCK_LAYER}.0)).rgb * k.x + texture(t, vec3(q.xz, ${ROCK_LAYER}.0)).rgb * k.y + texture(t, vec3(q.xy, ${ROCK_LAYER}.0)).rgb * k.z;
@@ -143,6 +144,7 @@ function cragMaterial(field: Heightfield, climate: Climate, shared: SharedUnifor
           stoneColor *= mix(0.5, 1.0, corner);
           float lying = smoothstep(0.35, 0.75, face.y);
           float snow = clamp(texture2D(uSplat, nodeUv(vAt.xz, uNodes)).b * 1.7 - vnoise(vAt.xz * 3.1) * 0.5, 0.0, 1.0) * lying;
+          snow = max(snow, fallen(face, vAt.xz));
           stoneColor = mix(stoneColor, vec3(0.7, 0.75, 0.82), snow);
           diffuseColor.rgb = stoneColor;
         `,

@@ -18,11 +18,11 @@ import { surfaceAt } from './rock';
 import { ROCK_RIM, NODES_PER_TILE, PAD, type Heightfield, type NodeArea } from './heightfield';
 import { fbm, noise2, randomFrom } from './noise';
 import { PLACE_GLSL, Placements, Scatter } from './scatter';
-import { LAYERS, ROCK_LAYER, TILE_GLSL, patchMaterial, patchShader, rgb, type SharedUniforms } from './shading';
+import { LAYERS, NOISE_GLSL, ROCK_LAYER, SNOW_GLSL, TILE_GLSL, patchMaterial, patchShader, rgb, type SharedUniforms } from './shading';
 import type { TileTexture } from './tileTexture';
 
-const NEAR: Readonly<Record<Quality, number>> = { low: 6, medium: 10, high: 16 };
-const FAR: Readonly<Record<Quality, number>> = { low: 50, medium: 80, high: 120 };
+const NEAR: Readonly<Record<Quality, number>> = { low: 6, medium: 7, high: 16 };
+const FAR: Readonly<Record<Quality, number>> = { low: 50, medium: 65, high: 120 };
 const SCREE_FAR: Readonly<Record<Quality, number>> = { low: 20, medium: 35, high: 60 };
 /** Share of its size a boulder sits in the ground. */
 const BOULDER_SINK = 0.12;
@@ -119,7 +119,7 @@ function boulderMaterial(climate: Climate, shared: SharedUniforms, albedo: DataA
           beginnormal_vertex: 'vec3 objectNormal = placeTurn(normal);\nvStoneNormal = normal;',
           begin_vertex: 'vec3 transformed = placeTurn(position) * place.w * step(0.08, tileData(place.xz).r) + place.xyz;\nvAt = place.xz;\nvStone = vec4(position * place.w * 1.6 + pose.y * 9.0, tileData(place.xz).r);\nvShade = position.y;',
         },
-        fragmentHead: `precision highp sampler2DArray;\nvarying vec4 vStone;\nvarying vec3 vStoneNormal;\nvarying float vShade;\nvarying vec2 vAt;\nuniform sampler2DArray uAlbedo;\nuniform vec3 uRock;\n${TILE_GLSL}`,
+        fragmentHead: `precision highp sampler2DArray;\nvarying vec4 vStone;\nvarying vec3 vStoneNormal;\nvarying float vShade;\nvarying vec2 vAt;\nuniform sampler2DArray uAlbedo;\nuniform vec3 uRock;\n${TILE_GLSL}\n${NOISE_GLSL}\n${SNOW_GLSL}`,
         fragment: {
           map_fragment: /* glsl */ `
             vec3 k = pow(abs(vStoneNormal), vec3(3.0));
@@ -127,6 +127,7 @@ function boulderMaterial(climate: Climate, shared: SharedUniforms, albedo: DataA
             vec3 stone = texture(uAlbedo, vec3(vStone.zy, ${ROCK_LAYER}.0)).rgb * k.x + texture(uAlbedo, vec3(vStone.xz, ${ROCK_LAYER}.0)).rgb * k.y + texture(uAlbedo, vec3(vStone.xy, ${ROCK_LAYER}.0)).rgb * k.z;
             stone /= vec3(${mean});
             diffuseColor.rgb = uRock * mix(vec3(dot(stone, vec3(0.33))), stone, 0.5) * 1.35 * mix(0.5, 1.0, smoothstep(-0.05, 0.3, vShade));
+            diffuseColor.rgb = mix(diffuseColor.rgb, SNOW, fallen(normalize(vStoneNormal), vAt));
           `,
           opaque_fragment: 'outgoingLight = fogOfWar(foreign(outgoingLight, vAt), vStone.w, vAt);\n@',
         },

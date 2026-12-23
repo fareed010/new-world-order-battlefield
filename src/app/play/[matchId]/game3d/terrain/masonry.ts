@@ -9,7 +9,7 @@ import type { Rgb } from './climate';
 import type { Solids } from './solids';
 
 /** Surfaces the shader knows how to draw. */
-export const FINISH = { plain: 0, plaster: 1, brick: 2, planks: 3, tiles: 4, sheet: 5, stone: 6, straw: 7, wire: 8, rust: 9 } as const;
+export const FINISH = { plain: 0, plaster: 1, brick: 2, planks: 3, tiles: 4, sheet: 5, stone: 6, straw: 7, wire: 8, rust: 9, door: 10 } as const;
 export type Finish = keyof typeof FINISH;
 /** How a thing goes down: it topples whole, is pressed flat, or caves in. */
 export const FALL = { topple: 0, flatten: 1, collapse: 2 } as const;
@@ -22,6 +22,8 @@ export interface Coat {
   readonly windows?: number;
   readonly floors?: number;
   readonly door?: boolean;
+  /** The wall goes on above its top edge, as a gable: no eaves shade it. */
+  readonly gable?: boolean;
 }
 
 export class Mason {
@@ -31,6 +33,7 @@ export class Mason {
   private readonly tint: number[] = [];
   private readonly face: number[] = [];
   private readonly look: number[] = [];
+  private readonly rim: number[] = [];
   /** Shapes that count from afar, and those worth drawing only close by. */
   private readonly large: number[] = [];
   private readonly small: number[] = [];
@@ -39,6 +42,8 @@ export class Mason {
   fine = false;
   /** Rise of the ground along a thing's front: walls and fences follow it. */
   climb = 0;
+  /** Whether snow lies on it all year. */
+  snowy = false;
 
   /** Shapes are entered in `solids` too, for things that take up room there. */
   constructor(private readonly solids?: Solids) {}
@@ -48,20 +53,29 @@ export class Mason {
     this.at = { x, z, id, fall: FALL[fall], cos: Math.cos(yaw), sin: Math.sin(yaw), random };
     this.fine = false;
     this.climb = 0;
+    this.snowy = false;
   }
 
   get triangles(): number {
     return (this.large.length + this.small.length) / 3;
   }
 
-  /** A flat face with its corners in order round it. `size` is its length and height for the pattern on it. */
-  polygon(points: readonly V3[], coat: Coat, uv?: readonly (readonly [number, number])[], extra: readonly [number, number] = [0, 0]): void {
+  /** A flat face with its corners in order round it. `uv` is the pattern's place on it; `whole` = the pattern ends at its edges. */
+  polygon(points: readonly V3[], coat: Coat, uv?: readonly (readonly [number, number])[], extra: readonly [number, number] = [0, 0], whole = true): void {
     const { x, z, id, fall, cos, sin, random } = this.at;
     const [a, b, c] = points;
     const [ux, uy, uz, vx, vy, vz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2], c[0] - a[0], c[1] - a[1], c[2] - a[2]];
     const n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
     const l = Math.hypot(n[0], n[1], n[2]) || 1;
     const first = this.position.length / 3;
+    const span = (axis: 0 | 1): readonly [number, number] => {
+      if (!uv || !whole) return [0, 9];
+      const at = uv.map((p) => p[axis]);
+      const [low, high] = [Math.min(...at), Math.max(...at)];
+      return [(low + high) / 2, (high - low) / 2];
+    };
+    const [[midU, halfU], [midV, halfV]] = [span(0), span(1)];
+    const above = coat.gable ? 0.5 : 0;
     points.forEach((p, k) => {
       this.position.push(cos * p[0] - sin * p[2], p[1] + p[0] * this.climb, sin * p[0] + cos * p[2]);
       this.normal.push((cos * n[0] - sin * n[2]) / l, n[1] / l, (sin * n[0] + cos * n[2]) / l);
@@ -69,7 +83,8 @@ export class Mason {
       this.tint.push(...coat.color);
       const [u, v] = uv?.[k] ?? [0, 0];
       this.face.push(u, v, extra[0], extra[1]);
-      this.look.push(FINISH[coat.finish] + (coat.door ? 0.5 : 0), random);
+      this.look.push(FINISH[coat.finish] + (coat.door ? 0.5 : 0) + (this.snowy ? 0.25 : 0), random);
+      this.rim.push(u - midU, v - midV - above, halfU, halfV + above);
     });
     this.solids?.cover(id, points, this.climb);
     const index = this.fine ? this.small : this.large;
@@ -127,8 +142,8 @@ export class Mason {
         const [[r0, y0], [r1, y1]] = [rings[r], rings[r + 1]];
         const at = (angle: number, radius: number, y: number): V3 => [cx + Math.cos(angle) * radius, y, cz - Math.sin(angle) * radius];
         const [u0, u1] = [a * 0.3, b * 0.3];
-        if (r1 < 0.002) this.polygon([at(a, r0, y0), at(b, r0, y0), at(a, 0, y1)], coat, [[u0, y0], [u1, y0], [u0, y1]]);
-        else this.polygon([at(a, r0, y0), at(b, r0, y0), at(b, r1, y1), at(a, r1, y1)], coat, [[u0, y0], [u1, y0], [u1, y1], [u0, y1]]);
+        if (r1 < 0.002) this.polygon([at(a, r0, y0), at(b, r0, y0), at(a, 0, y1)], coat, [[u0, y0], [u1, y0], [u0, y1]], undefined, false);
+        else this.polygon([at(a, r0, y0), at(b, r0, y0), at(b, r1, y1), at(a, r1, y1)], coat, [[u0, y0], [u1, y0], [u1, y1], [u0, y1]], undefined, false);
       }
     }
   }
@@ -148,6 +163,7 @@ export class Mason {
         this.tint.push(...color);
         this.face.push((-dz / l) * side, (dx / l) * side, t, mate);
         this.look.push(FINISH.wire, at.random);
+        this.rim.push(0, 0, 9, 9);
         if (k && side > 0) this.small.push(first + k * 2 - 2, first + k * 2 - 1, first + k * 2, first + k * 2, first + k * 2 - 1, first + k * 2 + 1);
       }
   }
@@ -163,6 +179,7 @@ export class Mason {
     put('tint', this.tint, 3);
     put('face', this.face, 4);
     put('look', this.look, 2);
+    put('rim', this.rim, 4);
     geometry.setIndex([...this.large, ...this.small]);
     return { geometry, large: this.large.length };
   }

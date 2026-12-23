@@ -5,7 +5,7 @@ import type { Frame } from '../contract';
 import type { Climate } from './climate';
 import { NODES_PER_TILE, WATER_LEVEL, type Heightfield, type NodeArea } from './heightfield';
 import { SEAM_GLSL } from './ore';
-import { LAND_GLSL, LAYERS, NODE_UV_GLSL, NOISE_GLSL, ORE_GLSL, ROCK_LAYER, TILE_GLSL, patchMaterial, patchShader, rgb, type DetailTextures, type SharedUniforms } from './shading';
+import { LAND_GLSL, LAYERS, NODE_UV_GLSL, NOISE_GLSL, ORE_GLSL, ROCK_LAYER, SNOW_GLSL, TILE_GLSL, patchMaterial, patchShader, rgb, type DetailTextures, type SharedUniforms } from './shading';
 
 const SNOW_LAYER = LAYERS.length - 1;
 const CHUNK_TILES = 16;
@@ -347,6 +347,7 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
         ${TILE_GLSL}
         ${NODE_UV_GLSL}
         ${NOISE_GLSL}
+        ${SNOW_GLSL}
         ${LAND_GLSL}
         ${ORE_GLSL}
         ${SEAM_GLSL}
@@ -425,6 +426,7 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           float river = smoothstep(0.08, 0.4, tileInfo.a);
           float mud = river <= 0.0 ? 0.0 : river * smoothstep(mix(0.12, 0.5, vnoise(P * 0.7 + 21.0)), 0.0, shoreDist + (patches - 0.5) * 0.22);
           soil = max(soil, mud);
+          snow = max(snow, fallen(N, P));
           snow *= 1.0 - mud * 0.85;
           snow *= (1.0 - scar) * (1.0 - dug * 0.85);
           w4 *= 1.0 - dug;
@@ -569,6 +571,8 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
             paddy *= 1.0 - road;
           }
           // Snow lies over all of it: thin where the ground shows through, deep where it is smooth.
+          // Traffic and furrows wear through what has just fallen.
+          snow *= 1.0 - uFallen * max(0.42 * road, 0.3 * tilled);
           if (snow > 0.01) {
             vec2 snowBump;
             vec4 grain = layerTop(${SNOW_LAYER}.0, ${snowLayer.tiles.toFixed(3)}, ${mean(SNOW_LAYER)}, P, dPx, dPy, far, snowBump);

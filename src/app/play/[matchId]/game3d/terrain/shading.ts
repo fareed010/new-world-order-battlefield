@@ -71,6 +71,8 @@ export interface SharedUniforms {
   uAtEyeLevel: { value: number };
   /** Snow lying on the ground, 0..1. */
   uSnow: { value: number };
+  /** The part of that snow the terrain draws itself: all of it where no pass over the finished picture lays it (low quality), else 0. */
+  uFallen: { value: number };
   /** Random values for `vnoise`. */
   uNoise: { value: Texture };
 }
@@ -97,6 +99,7 @@ export function sharedUniforms(width: number, height: number, tiles: Texture, he
     uMist: { value: new Color(0, 0, 0) },
     uAtEyeLevel: { value: 0 },
     uSnow: { value: 0 },
+    uFallen: { value: 0 },
     uNoise: { value: noiseTexture() },
   };
 }
@@ -232,6 +235,19 @@ float vnoise(vec2 p) {
   vec2 f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
   return textureLod(uNoise, (i + f + 0.5) / ${NOISE_CELLS.toFixed(1)}, 0.0).r;
+}
+`;
+
+/** Needs NOISE_GLSL. Lies as sky/airPass.ts lays it over the picture at the other qualities. */
+export const SNOW_GLSL = /* glsl */ `
+uniform float uFallen;
+const vec3 SNOW = vec3(0.68, 0.73, 0.81);
+// Fresh snow on a face with this normal (world), 0..1: first in patches, at last on all that is not steep.
+float fallen(vec3 n, vec2 p) {
+  if (uFallen <= 0.01) return 0.0;
+  float rest = smoothstep(0.35, 0.85, n.y);
+  float spots = vnoise(p * 0.45) * 0.45 + vnoise(p * 1.9 + 9.0) * 0.35 + vnoise(p * 7.0) * 0.2;
+  return smoothstep(1.0 - uFallen * 0.6, 1.2 - uFallen * 0.6, spots + 0.35 * rest) * rest * 0.95;
 }
 `;
 

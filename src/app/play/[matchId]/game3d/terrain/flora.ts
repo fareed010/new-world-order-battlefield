@@ -42,7 +42,7 @@ const SIZE: Readonly<Record<Plant, readonly [number, number, number]>> = {
 const GARDEN = 0.35;
 /** These lose their leaves in the cold. */
 const SHEDS: ReadonlySet<Plant> = new Set(['broadleaf', 'shrub', 'bush']);
-const NEAR: Readonly<Record<Quality, number>> = { low: 9, medium: 15, high: 24 };
+const NEAR: Readonly<Record<Quality, number>> = { low: 9, medium: 13, high: 24 };
 const FAR: Readonly<Record<Quality, number>> = { low: 90, medium: 160, high: 260 };
 const CROWDING: Readonly<Record<Quality, number>> = { low: 0.55, medium: 0.85, high: 1 };
 const GRASS: Readonly<Record<Quality, { side: number; spacing: number }>> = { low: { side: 0, spacing: 1 }, medium: { side: 96, spacing: 0.16 }, high: { side: 150, spacing: 0.135 } };

@@ -12,8 +12,16 @@ const plain = (color: Rgb): Coat => ({ color, finish: 'plain' });
 const STONE: Rgb = [0.23, 0.21, 0.18];
 const TIMBER: Rgb = [0.12, 0.08, 0.05];
 const IRON: Rgb = [0.12, 0.125, 0.13];
-const SNOW: Rgb = [0.74, 0.78, 0.85];
 const DARK: Rgb = [0.02, 0.018, 0.016];
+
+/** Boards along the edges of a roof: painted on houses of planks, weathered elsewhere. */
+const fascia = (living: Living): Coat => plain(living.wall === 'planks' && !living.sheet ? [0.4, 0.385, 0.35] : shade(TIMBER, 1.05));
+
+/** Ridge tiles, sooted and bleached more than the roof. */
+const ridgeOf = ([r, g, b]: Rgb): Rgb => {
+  const grey = (r + g + b) / 3;
+  return [(r * 0.55 + grey * 0.45) * 0.72, (g * 0.55 + grey * 0.45) * 0.72, (b * 0.55 + grey * 0.45) * 0.72];
+};
 
 interface Shell {
   w: number;
@@ -27,6 +35,8 @@ interface Shell {
   roof: Rgb;
   /** Half its roof is gone and the rafters show. */
   ruined?: boolean;
+  /** Boards along the edges of its roof, if not as on the houses. */
+  fascia?: Coat;
 }
 
 /** Four walls on a plinth under a pitched or flat roof. */
@@ -38,10 +48,10 @@ function shell(m: Mason, living: Living, s: Shell): void {
   const side = Math.max(1, Math.round((s.windows * d) / w));
   m.wall([x1, z1], [x0, z1], 0.02, eave, { ...wall, windows: s.windows, door: true });
   m.wall([x0, z0], [x1, z0], 0.02, eave, { ...wall, windows: s.windows });
-  m.wall([x0, z1], [x0, z0], 0.02, eave, { ...wall, windows: side });
-  m.wall([x1, z0], [x1, z1], 0.02, eave, { ...wall, windows: side });
+  m.wall([x0, z1], [x0, z0], 0.02, eave, { ...wall, windows: side, gable: living.roof === 'gable' });
+  m.wall([x1, z0], [x1, z1], 0.02, eave, { ...wall, windows: side, gable: living.roof === 'gable' });
   const cover: Coat = { color: s.roof, finish: living.sheet ? 'sheet' : 'tiles' };
-  const edge = plain(shade(s.roof, 0.6));
+  const edge = s.fascia ?? fascia(living);
   if (living.roof === 'flat') {
     m.polygon([[x0, eave - 0.03, z1], [x1, eave - 0.03, z1], [x1, eave - 0.03, z0], [x0, eave - 0.03, z0]], { color: shade(s.roof, 0.9), finish: 'plaster' });
     for (const [a, b, l, t] of [[cx, z1, w + 0.03, 0.045], [cx, z0, w + 0.03, 0.045], [x0, cz, 0.045, d], [x1, cz, 0.045, d]] as const) m.block(a, eave - 0.05, b, l, 0.1, t, { color: shade(s.wall, 1.05), finish: 'plaster' });
@@ -63,7 +73,7 @@ function shell(m: Mason, living: Living, s: Shell): void {
     m.slab([b, c, q, q], 0.03, cover, edge);
     m.slab([f, a, p, p], 0.03, cover, edge);
     m.fine = true;
-    m.block(cx, ridge - 0.02, cz, r * 2 + 0.08, 0.05, 0.05, plain(shade(s.roof, 0.75)));
+    m.block(cx, ridge - 0.02, cz, r * 2 + 0.08, 0.05, 0.05, plain(ridgeOf(s.roof)));
     m.fine = false;
     return;
   }
@@ -81,7 +91,7 @@ function shell(m: Mason, living: Living, s: Shell): void {
     }
   } else m.slab([[b, eave - drop, z0 - over], [a, eave - drop, z0 - over], [a, ridge, cz], [b, ridge, cz]], 0.022, cover, edge);
   m.fine = true;
-  m.block(cx, ridge - 0.014, cz, w + over * 2, 0.026, 0.04, plain(shade(s.roof, 0.8)));
+  m.block(cx, ridge - 0.014, cz, w + over * 2, 0.026, 0.04, plain(ridgeOf(s.roof)));
   m.fine = false;
 }
 
@@ -113,7 +123,7 @@ function crossGable(m: Mason, living: Living, { eave, front, wall, roof }: { eav
   m.wall([x1, g.out], [x1, meet(g.eave)], g.low, g.eave, blind);
   if (g.low < 0.1) m.block(g.cx, -0.35, (front + g.out) / 2, g.w + 0.03, 0.38, g.out - front + 0.03, { color: STONE, finish: 'stone' });
   const cover: Coat = { color: roof, finish: living.sheet ? 'sheet' : 'tiles' };
-  const edge = plain(shade(roof, 0.6));
+  const edge = fascia(living);
   const over = 0.035;
   const [low, tip] = [g.eave - over * pitch, g.out + over];
   const [foot, top] = [meet(low) - 0.01, meet(ridge) - 0.01];
@@ -143,7 +153,7 @@ function frame(m: Mason, w: number, d: number, eave: number, floors: number, win
     }
 }
 
-export function house(m: Mason, living: Living, roll: Dice, snowy: boolean): void {
+export function house(m: Mason, living: Living, roll: Dice): void {
   const flat = living.roof === 'flat';
   const tall = roll() < living.tall;
   // A cottage with a shed against its side, a long low house, or one in between.
@@ -156,7 +166,7 @@ export function house(m: Mason, living: Living, roll: Dice, snowy: boolean): voi
   const eave = (tall ? 0.6 : long ? 0.31 : 0.35) + roll() * 0.05;
   const windows = Math.max(2, Math.round(w / (0.19 + roll() * 0.05)));
   const wall = shade(pick(living.walls, roll()), 0.82 + roll() * 0.3);
-  const roof = snowy ? SNOW : shade(pick(living.roofs, roll()), 0.8 + roll() * 0.45);
+  const roof = shade(pick(living.roofs, roll()), 0.8 + roll() * 0.45);
   const ruined = roll() < 0.16 && living.roof === 'gable';
   const floors = tall ? 2 : 1;
   shell(m, living, { w, d, eave, windows, floors, wall, roof, ruined });
@@ -166,7 +176,7 @@ export function house(m: Mason, living: Living, roll: Dice, snowy: boolean): voi
   const bay = (k: number) => w / 2 - ((k + 0.5) * w) / windows;
   const door = bay(1);
   const cover: Coat = { color: roof, finish: living.sheet ? 'sheet' : 'tiles' };
-  const edge = plain(shade(roof, 0.6));
+  const edge = fascia(living);
   const timbered = roll() < living.timber;
   if (cottage && roll() < 0.8) {
     const side = roll() < 0.5 ? -1 : 1;
@@ -234,16 +244,16 @@ export function house(m: Mason, living: Living, roll: Dice, snowy: boolean): voi
   }
   m.fine = true;
   // A painted door with a step before it, barrels, a wood pile.
-  if (roll() < 0.6) m.block(door, 0, front + 0.004, 0.092, 0.23, 0.008, plain(accent));
+  if (roll() < 0.6) m.block(door, 0, front + 0.004, 0.092, 0.23, 0.008, { color: accent, finish: 'door' });
   m.block(door, -0.1, front + 0.04, 0.13, 0.12, 0.08, { color: STONE, finish: 'stone' });
   if (roll() < 0.6) m.turned(w * 0.44, front + 0.05, [[0.028, -0.1], [0.033, 0.04], [0.028, 0.08], [0, 0.08]], 8, { color: pick([[0.05, 0.12, 0.2], [0.2, 0.08, 0.04], IRON] as const, roll()), finish: 'rust' });
   if (!cottage && w < 0.8 && roll() < 0.5) m.block(w / 2 + 0.05, -0.1, -d * 0.1, 0.08, 0.2, d * 0.5, { color: [0.2, 0.13, 0.075], finish: 'stone' });
 }
 
-export function barn(m: Mason, living: Living, roll: Dice, snowy: boolean): void {
+export function barn(m: Mason, living: Living, roll: Dice): void {
   const wall = living.roof === 'flat' ? pick(living.walls, roll()) : shade(pick([[0.2, 0.13, 0.08], [0.17, 0.1, 0.06]] as const, roll()), 1);
   const look: Living = { ...living, wall: living.roof === 'flat' ? 'plaster' : 'planks', pitch: Math.max(0.7, living.pitch) };
-  shell(m, look, { w: 0.84, d: 0.6, eave: 0.38, windows: 0, floors: 1, wall, roof: snowy ? SNOW : shade(pick(living.roofs, roll()), 0.8) });
+  shell(m, look, { w: 0.84, d: 0.6, eave: 0.38, windows: 0, floors: 1, wall, roof: shade(pick(living.roofs, roll()), 0.8), fascia: plain(shade(TIMBER, 1.05)) });
   // Great doors, one of them open.
   m.polygon([[-0.13, 0, 0.305], [0.13, 0, 0.305], [0.13, 0.27, 0.305], [-0.13, 0.27, 0.305]], plain(DARK));
   m.fine = true;
@@ -252,14 +262,14 @@ export function barn(m: Mason, living: Living, roll: Dice, snowy: boolean): void
 }
 
 /** What the largest building of a village is. It fills its tile. */
-export function landmark(m: Mason, living: Living, roll: Dice, snowy: boolean): void {
+export function landmark(m: Mason, living: Living, roll: Dice): void {
   const wall = pick(living.walls, roll() * 0.5);
-  const roof = snowy ? SNOW : living.roofs[0];
+  const roof = living.roofs[0];
   if (living.landmark === 'church') {
     shell(m, { ...living, pitch: 1.25 }, { w: 0.62, d: 0.42, eave: 0.46, cx: 0.13, windows: 3, floors: 1, wall, roof });
     m.block(-0.29, -0.3, 0, 0.27, 1.32, 0.27, { color: wall, finish: living.wall, windows: 1, floors: 3 });
     m.block(-0.29, 1.02, 0, 0.32, 0.03, 0.32, { color: STONE, finish: 'stone' });
-    m.block(-0.29, 1.05, 0, 0.29, 0.62, 0.29, { color: snowy ? SNOW : shade(roof, 0.8), finish: 'tiles' }, 0.01);
+    m.block(-0.29, 1.05, 0, 0.29, 0.62, 0.29, { color: shade(roof, 0.8), finish: 'tiles' }, 0.01);
     m.fine = true;
     m.block(-0.29, 1.64, 0, 0.012, 0.13, 0.012, plain(IRON));
     m.block(-0.29, 1.71, 0, 0.012, 0.012, 0.06, plain(IRON));
