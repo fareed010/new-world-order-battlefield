@@ -23,7 +23,7 @@ export class ScenePass extends Pass {
   constructor(
     private readonly scene: Scene,
     private readonly camera: Camera,
-    samples: number,
+    private readonly samples: number,
   ) {
     super();
     this.needsSwap = false;
@@ -44,6 +44,15 @@ export class ScenePass extends Pass {
   /** Depth of the scene as last drawn. */
   get depth(): Texture {
     return this.target.depthTexture!;
+  }
+
+  /** Several samples a pixel, or one. */
+  smooth(on: boolean): void {
+    const samples = on ? this.samples : 0;
+    if (samples === this.target.samples) return;
+    this.target.samples = samples;
+    // Made anew at the next frame.
+    this.target.dispose();
   }
 
   override setSize(width: number, height: number): void {

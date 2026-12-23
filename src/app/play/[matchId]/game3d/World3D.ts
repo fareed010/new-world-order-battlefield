@@ -42,9 +42,10 @@ import { FlatTerrain } from './flatTerrain';
 import { FrameBuilder, type WorldInput } from './frame';
 import { breathe } from './offthread';
 import { SharpOutputPass } from './outputPass';
-import type { Effort } from './pacing';
+import { EFFORTS, type Effort } from './pacing';
 import { LIGHT, ScenePass } from './scenePass';
 import { Soundstage } from './soundstage';
+import { lightenShadows } from './sunShade';
 import { compileModule, warmUp } from './warmup';
 
 type Loader<N extends ModuleName> = () => Promise<ModuleExports<N>>;
@@ -132,7 +133,7 @@ export class World3D {
   private width = 0;
   private height = 0;
   private disposed = false;
-  private effort: Effort = { resolution: 1, lighten: 0 };
+  private effort: Effort = EFFORTS[0];
   /** Loading modules, then their first updates, one per frame; then warming the graphics card; then drawing. */
   private stage: 'loading' | 'waking' | 'warming' | 'drawing' = 'loading';
   private awake = 0;
@@ -143,6 +144,7 @@ export class World3D {
 
   constructor(private readonly opts: World3DOptions) {
     const { quality, state } = opts;
+    lightenShadows();
     this.canvas = document.createElement('canvas');
     this.canvas.style.cssText = 'display:block;width:100%;height:100%';
     // The scene's own target is multisampled; the canvas only receives the finished picture.
@@ -301,6 +303,7 @@ export class World3D {
   setEffort(effort: Effort): void {
     this.effort = effort;
     for (const name of MODULE_NAMES) this.modules[name]?.lighten?.(effort.lighten);
+    this.picture.smooth(effort.smooth);
     this.resize();
   }
 

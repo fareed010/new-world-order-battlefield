@@ -9,6 +9,12 @@ function run(p: Pacer, from: number, seconds: number, gapAt: (t: number) => numb
   return t;
 }
 
+// A frame is paid by the pixel: a step that only leaves out extras saves too little, and help comes two windows later.
+for (let i = 1; i < EFFORTS.length; i++) {
+  assert.ok(EFFORTS[i].resolution < EFFORTS[i - 1].resolution, `step ${i} draws as many pixels as the one before`);
+  assert.ok(EFFORTS[i].lighten >= EFFORTS[i - 1].lighten, `step ${i} brings back what an earlier one left out`);
+}
+
 // A quick machine whose first seconds are full of loading stalls keeps the whole picture.
 const loading = new Pacer(42);
 let t = run(loading, 0, 4, (at) => (Math.floor(at / 80) % 2 ? 90 : 30), false);

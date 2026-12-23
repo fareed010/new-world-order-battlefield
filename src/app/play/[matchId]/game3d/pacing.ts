@@ -9,19 +9,23 @@ export interface Effort {
   readonly resolution: number;
   /** What modules leave out: 0 nothing, 1 bloom and ambient occlusion, 2 also fine shadows, half the grass and steps of the mist. */
   readonly lighten: 0 | 1 | 2;
+  /** Edges smoothed by more than one sample a pixel, where the quality has it. */
+  readonly smooth: boolean;
 }
 
-/** Extras go first and sharpness last: a soft picture is noticed sooner than thinner grass. */
+/**
+ * In the order of what each saves for what it spoils, measured with `npm run test:long -- --costs`. Nearly all of a frame
+ * is ground and its shadow, paid by the pixel: a tenth less resolution hardly shows and saves most, while bloom and grass
+ * save next to nothing. Every step has to save enough to be felt, or a slow machine waits for help through it.
+ */
 export const EFFORTS: readonly Effort[] = [
-  { resolution: 1, lighten: 0 },
-  { resolution: 1, lighten: 1 },
-  { resolution: 0.9, lighten: 1 },
-  { resolution: 0.9, lighten: 2 },
-  { resolution: 0.75, lighten: 2 },
-  { resolution: 0.6, lighten: 2 },
+  { resolution: 1, lighten: 0, smooth: true },
+  { resolution: 0.9, lighten: 0, smooth: true },
+  { resolution: 0.75, lighten: 1, smooth: true },
+  { resolution: 0.6, lighten: 2, smooth: false },
 ];
 /** From here on, the Low quality would have been the better start. */
-const STRUGGLE_STEP = 4;
+const STRUGGLE_STEP = 3;
 /** A match shorter than this says nothing about the machine. */
 const TELLING_MS = 60_000;
 
