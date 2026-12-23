@@ -20,22 +20,6 @@ const NOT_CONVERTED: readonly string[] = [
   'hud/RideOrders.tsx',
   'hud/SuperweaponTimers.tsx',
   'hud/TouchDrive.tsx',
-  // Loop 107: everything around the fight.
-  'CommsStrip.tsx',
-  'ControlsCard.tsx',
-  'GameCanvas.tsx',
-  'HudErrorBoundary.tsx',
-  'MatchHighlights.tsx',
-  'MatchStats.tsx',
-  'PlayClient.tsx',
-  'ResultsOverlay.tsx',
-  'RoleBadges.tsx',
-  'ServiceAwards.tsx',
-  'SpendLog.tsx',
-  'TeammateList.tsx',
-  'hud/AlertSlot.tsx',
-  'hud/OfferPins.tsx',
-  'loading/LoadingScreen.tsx',
 ];
 /** The one place where a canvas, which knows no CSS variables, finds its colours. */
 const CANVAS_INK = 'game/hudInk.ts';

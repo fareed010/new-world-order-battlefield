@@ -42,7 +42,7 @@ export default function PartnerPicker({
           ),
         }))}
       />
-      <p className="text-xs text-[var(--text-muted)]">
+      <p className="text-[13px] text-[var(--text-muted)]">
         Partners are shared: other nations may pick the same one. Changing it unreadies your nation.
       </p>
       <AnchoredError anchor="partner" />

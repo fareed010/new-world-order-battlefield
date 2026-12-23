@@ -1,0 +1,33 @@
+'use client';
+
+import type { Ref } from 'react';
+import { Message } from './hud/Message';
+import { HudButton } from './hud/ui';
+
+/** Leaving a running battle cannot be taken back: asked first. */
+export default function LeaveDialog({ ref, skirmish, cost, onStay, onLeave }: { ref: Ref<HTMLElement>; skirmish: boolean; /** What leaving does. */ cost: string; onStay: () => void; onLeave: () => void }) {
+  const what = skirmish ? 'skirmish' : 'match';
+  return (
+    <div className="absolute inset-0 z-40 flex items-center justify-center bg-[var(--shade)] p-3">
+      <Message
+        ref={ref}
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="back-confirm-title"
+        aria-describedby="back-confirm-body"
+        tone="err"
+        title={`Leave ${what}?`}
+        titleId="back-confirm-title"
+        className="w-[min(30rem,100%)]"
+        actions={
+          <>
+            <HudButton autoFocus label={`Stay in ${what}`} tone="go" onClick={onStay} />
+            <HudButton label={`Leave ${what}`} tone="danger" onClick={onLeave} />
+          </>
+        }
+      >
+        <p id="back-confirm-body">{cost}</p>
+      </Message>
+    </div>
+  );
+}

@@ -19,13 +19,21 @@ import { upgradeAbandoned, voidAbandoned } from '@/lib/history';
 import { useHistory } from '@/app/identity/useProfile';
 import type { ErrorMsg } from '@/shared/types';
 import { useArmedConfirm } from './useArmedConfirm';
+import { Deploying } from '@/app/menu/Deploying';
+import { Message } from './hud/Message';
+import { HudButton } from './hud/ui';
 
-function LoadingBattlefield() {
+/** Until it is known where the battle is: the deploying screen (Deploying.tsx) with its place still empty. */
+function Working({ children }: { children: string }) {
   return (
-    <div className="flex h-full items-end justify-center bg-[#05080c] pb-[13vh] text-sm text-teal-200">
-      Deploying to the battlefield…
+    <div className="absolute inset-0 bg-[var(--bg)]">
+      <Deploying to={'\u00a0'}>{children}</Deploying>
     </div>
   );
+}
+
+function LoadingBattlefield() {
+  return <Working>Deploying</Working>;
 }
 
 // Canvas + engine bundle: browser-only and code-split from the route (Next 16: ssr:false
@@ -187,7 +195,7 @@ export default function PlayClient() {
       return (
         <Screen kicker="Seat in use" title="Playing in another tab" tone="warn" newBattle={false}>
           <p>
-            Match <b className="font-mono text-[var(--text-strong)]">{matchId || '—'}</b> is live in another tab or window of this browser.
+            Match <b className="text-[var(--text-strong)]">{matchId || '—'}</b> is live in another tab or window of this browser.
             Switch to that tab to keep playing; you can close this one (it leaves your seat alone). Closed that tab instead? This one
             takes your seat back within a few seconds.
           </p>
@@ -204,7 +212,7 @@ export default function PlayClient() {
       return (
         <Screen kicker="Seat released" title="You left this match" tone="warn">
           <p>
-            You left match <b className="font-mono text-[var(--text-strong)]">{matchId || '—'}</b>. Your seat was released; start or join a new
+            You left match <b className="text-[var(--text-strong)]">{matchId || '—'}</b>. Your seat was released; start or join a new
             battle from HQ.
           </p>
         </Screen>
@@ -240,7 +248,7 @@ export default function PlayClient() {
             >
               {seatLink ? (
                 <p>
-                  Match <b className="font-mono text-[var(--text-strong)]">{matchId || '—'}</b> was played in another tab, and only
+                  Match <b className="text-[var(--text-strong)]">{matchId || '—'}</b> was played in another tab, and only
                   that tab can take its seat back. If that tab froze or closed for too long, your seat was released and the battle
                   went on without you; it may be over by now. Start a new battle, or ask your squad for their invite link
                   or room code to regroup.
@@ -249,7 +257,7 @@ export default function PlayClient() {
                 <p>
                   {printableMatchId(matchId) ? (
                     <>
-                      Match <b className="font-mono text-[var(--text-strong)]">{printableMatchId(matchId)}</b> is not running in this tab.
+                      Match <b className="text-[var(--text-strong)]">{printableMatchId(matchId)}</b> is not running in this tab.
                     </>
                   ) : (
                     // Playtest 12: /play/%00 printed 'Match   is not running' with an empty name.
@@ -291,17 +299,17 @@ export default function PlayClient() {
         <p>
           {elsewhere ? (
             <>
-              Your seat in match <b className="font-mono text-[var(--text-strong)]">{matchId || '—'}</b> is still connected in another tab
+              Your seat in match <b className="text-[var(--text-strong)]">{matchId || '—'}</b> is still connected in another tab
               or window. Carry on there, or close it: this tab then takes the seat back within a few seconds.
             </>
           ) : gaveUp ? (
             <>
-              HQ did not answer in time, so your seat in match <b className="font-mono text-[var(--text-strong)]">{matchId || '—'}</b> was
+              HQ did not answer in time, so your seat in match <b className="text-[var(--text-strong)]">{matchId || '—'}</b> was
               released and the battle went on without you. Start a new battle, or ask your squad for their invite link or room code.
             </>
           ) : (
             <>
-              There is no live connection to match <b className="font-mono text-[var(--text-strong)]">{matchId || '—'}</b>. A dropped link or
+              There is no live connection to match <b className="text-[var(--text-strong)]">{matchId || '—'}</b>. A dropped link or
               a page reload reconnects on its own for up to {RESUME_WINDOW} while the battle goes on; after that the seat is released.
             </>
           )}
@@ -398,7 +406,7 @@ function RejoinRefused({ matchId, error, endedAway, seen }: { matchId: string; e
       }
     >
       <p>
-        Match <b className="font-mono text-[var(--text-strong)]">{matchId || '—'}</b>: {copy.body}
+        Match <b className="text-[var(--text-strong)]">{matchId || '—'}</b>: {copy.body}
       </p>
     </Screen>
   );
@@ -419,29 +427,23 @@ function RestoreSeat({ matchId }: { matchId: string }) {
     router.replace('/');
   };
   return (
-    <div role="status" aria-live="polite" className="flex h-full items-center justify-center p-6">
-      <div className="w-[min(28rem,100%)] rounded-sm border border-l-2 border-[#1f2a36] border-l-[#f2b544] bg-[#0d131a]/95 p-8 text-center shadow-md shadow-black/40">
-        <div className="text-[12px] text-[#f2b544]">Re-establishing uplink</div>
-        <h1 className="mt-2 text-xl font-bold text-[#e6edf3]">Reconnecting to your battle…</h1>
-        <p className="mt-3 text-sm text-[#c4ced8]">
-          Your seat in <b className="font-mono text-[#e6edf3]">{matchId}</b> is held while the battle goes on (up to {RESUME_WINDOW}). Hang tight, commander.
+    <div role="status" aria-live="polite" className="flex h-full items-center justify-center p-4">
+      <Message
+        kicker="Connection dropped"
+        title="Reconnecting to your battle…"
+        className="w-[min(34rem,100%)]"
+        actions={
+          <HudButton label={confirm.armed ? `Tap again to forfeit (counts as a defeat) · ${confirm.left}` : 'Leave the battle'} tone={confirm.armed ? 'danger' : 'plain'} onClick={confirm.armed ? giveUp : confirm.arm} />
+        }
+      >
+        <p>
+          Your seat in <b className="text-[var(--text-strong)]">{matchId}</b> is held while the battle goes on (up to {RESUME_WINDOW}). Hang tight, commander.
         </p>
-        <div className="mx-auto mt-5 h-1 w-40 overflow-hidden rounded-sm bg-[#1f2a36]">
-          <div className="h-full w-1/3 motion-safe:animate-pulse bg-[#f2b544]/80" />
+        <div aria-hidden className="deploying-bar">
+          <i />
         </div>
-        <button
-          type="button"
-          onClick={confirm.armed ? giveUp : confirm.arm}
-          className={`mt-6 min-h-[44px] rounded-sm border px-4 text-[13px] ${
-            confirm.armed
-              ? 'border-rose-400/70 bg-rose-950/60 text-rose-200 hover:bg-rose-950'
-              : 'border-[#2a3846] text-[#c4ced8] hover:border-[#2dd4bf] hover:text-[#e6edf3]'
-          }`}
-        >
-          {confirm.armed ? `Tap again to forfeit (counts as a defeat) · ${confirm.left}` : 'Leave the battle'}
-        </button>
-        <p className="mt-2 text-xs text-[#c4ced8]/80">Leaving gives up your seat: the battle goes on without you.</p>
-      </div>
+        <p className="text-[13px] text-[var(--text-muted)]">Leaving gives up your seat: the battle goes on without you.</p>
+      </Message>
     </div>
   );
 }
@@ -451,19 +453,11 @@ function LoadingResult({ matchId }: { matchId: string }) {
   useEffect(() => {
     getRelay().restoreSeat(matchId);
   }, [matchId]);
-  return (
-    <div role="status" aria-live="polite" className="flex h-full items-center justify-center text-sm text-[#c3ccd6]">
-      Loading after-action report…
-    </div>
-  );
+  return <Working>Loading the report</Working>;
 }
 
 function LoadingBriefing() {
-  return (
-    <div role="status" className="flex h-full items-center justify-center text-sm text-[#c3ccd6]">
-      Moving to room…
-    </div>
-  );
+  return <Working>Moving to room</Working>;
 }
 
 /** The match id as a player can read it, or null for a blank or garbage one (control characters, odd symbols). */

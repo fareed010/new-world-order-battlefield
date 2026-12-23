@@ -27,12 +27,12 @@ export default function BriefingPanel({
 }) {
   const host = lobby.players.find((p) => p.id === lobby.hostId);
   return (
-    <Panel title="Situation" titleId="briefing-title" className="gap-5">
+    <Panel title="Battle plan" titleId="briefing-title" className="gap-5">
       <RoomOrders settings={lobby.settings} isHost={isHost} hostName={host?.name ?? 'host'} onEdit={onEditOrders} />
       <MapTable mapId={lobby.settings.mapId} markers={mapMarkers(lobby)} />
       <AlignmentPanel preview={alignment(lobby)} diplomacy={lobby.settings.diplomacy} balance={blocBalance(lobby)} isHost={isHost} />
       <div className="flex flex-col gap-2">
-        <Stencil as="h3">Readiness</Stencil>
+        <Stencil as="h3">Before the start</Stencil>
         {self && <StartChecklist blockers={blockers} onFix={onFix} />}
       </div>
     </Panel>

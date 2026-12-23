@@ -82,7 +82,7 @@ function statusTag(n: NationVM) {
 
 function Pips({ n }: { n: NationVM }) {
   return (
-    <span aria-hidden className="flex gap-0.5 font-mono text-[12px] leading-none">
+    <span aria-hidden className="flex gap-0.5 text-[12px] leading-none">
       {n.seats.map((s, i) => (
         <span
           key={i}
@@ -149,7 +149,7 @@ export default function NationCard({
   };
 
   const mineBody = n.isMine && self && (
-    <div className="flex flex-col gap-4 border-t border-[var(--line)] pt-3">
+    <div className="flex flex-col gap-4">
       <RoleClaimer
         options={claimOptions(lobby, self)}
         claimedMask={self.claimedRoles}
@@ -161,7 +161,7 @@ export default function NationCard({
       {isHost ? null : canLock(self) ? (
         <NationLockSwitch locked={n.locked} onChange={(v) => lobbyActions.lockNation(v)} disabled={pending} />
       ) : (
-        <p className="text-xs text-[var(--text-muted)]">
+        <p className="text-[13px] text-[var(--text-muted)]">
           {self.order === 0
             ? 'Stand down to open or close this nation.'
             : `Only the first seat (${n.firstSeatName ?? 'first commander'}) can close this nation.`}
@@ -183,8 +183,8 @@ export default function NationCard({
         ))}
       <div className="flex flex-col gap-1">
         <Button
-          variant="ghost"
-          className="self-start"
+          size="sm"
+          className="menu-act-plain self-start"
           unavailable={self.ready}
           disabled={pending}
           aria-describedby={self.ready ? `leave-reason-${key}` : undefined}
@@ -193,7 +193,7 @@ export default function NationCard({
           Leave nation
         </Button>
         {self.ready && (
-          <span id={`leave-reason-${key}`} className="text-xs text-[var(--text-muted)]">
+          <span id={`leave-reason-${key}`} className="text-[13px] text-[var(--text-muted)]">
             Stand down to leave your nation.
           </span>
         )}
@@ -203,11 +203,8 @@ export default function NationCard({
 
   return (
     <li
-      className={`overflow-hidden border-l-[5px] bg-[rgba(207,214,221,0.07)] ${
-        n.isMine ? 'border-[color-mix(in_srgb,var(--accent)_45%,transparent)]' : 'border-[var(--line)]'
-      } ${variant === 'pinned' ? 'bf-ticks' : ''}`}
+      className={`overflow-hidden border-l-[5px] bg-[var(--wash)] ${n.isMine ? 'border-[var(--cta)]' : 'border-transparent'}`}
     >
-      {expanded && <div aria-hidden className="h-0.5" style={{ background: markColor, opacity: 0.6 }} />}
       <div className="flex items-stretch gap-1 pr-2">
         <button
           type="button"
@@ -233,7 +230,7 @@ export default function NationCard({
           {exclusive && (
             <span
               aria-hidden
-              className="hidden h-[52px] w-[64px] shrink-0 items-center justify-center rounded-sm border border-[var(--line)] bg-[var(--table)] 2xl:flex"
+              className="hidden h-[52px] w-[64px] shrink-0 items-center justify-center bg-[var(--wash)] 2xl:flex"
             >
               <UnitSprite unitId={exclusive.id} color={markSlot !== null ? markColor : null} size={60} className={n.ai ? 'opacity-70' : ''} />
             </span>
@@ -259,8 +256,8 @@ export default function NationCard({
             <Button
               id={`join-${n.countryId}`}
               data-join-available={n.join.ok ? 'true' : undefined}
-              variant={n.join.ok ? 'outline' : 'secondary'}
               size="sm"
+              className={switching || !n.join.ok ? 'menu-act-plain' : ''}
               unavailable={!n.join.ok}
               busy={pending}
               aria-describedby={reason ? reasonId : undefined}
@@ -288,14 +285,13 @@ export default function NationCard({
       )}
       {showJoin && <AnchoredError anchor={`join-${n.countryId}`} className="px-3 pb-2" />}
 
-      <div id={bodyId} hidden={!expanded} className="flex flex-col gap-4 border-t border-[var(--line)] bg-[rgba(17,26,35,0.5)] px-3 py-3">
+      <div id={bodyId} hidden={!expanded} className="flex flex-col gap-4 px-3 pb-3 pt-1">
         {expanded && (
           <>
             <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[var(--text-muted)]">
-              <span>DOSSIER · {n.iso3 ?? n.countryId.toUpperCase()}</span>
               {n.slot !== null && (
                 <span className="flex items-center gap-1">
-                  SLOT {n.slot + 1} <SlotGlyph slot={n.slot} size={12} />
+                  Start position {n.slot + 1} <SlotGlyph slot={n.slot} size={12} />
                 </span>
               )}
               <span>{n.blocName ?? 'Non-aligned'}</span>
@@ -347,10 +343,10 @@ export default function NationCard({
 
             {!n.isMine && n.seatCount > 0 && partnerOn && <p className="text-sm text-[var(--text)]">Partner: {partnerLabel(n.partner)}</p>}
 
-            <details className="group rounded-sm border border-[var(--line)] bg-[var(--panel-solid)]">
-              <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-3 px-3 text-sm font-semibold text-[var(--text-strong)] [&::-webkit-details-marker]:hidden">
+            <details className="group bg-[var(--wash)]">
+              <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-3 px-3 lobby-word text-[var(--text-strong)] [&::-webkit-details-marker]:hidden">
                 <span>Intel: passives, units, superweapon</span>
-                <span aria-hidden className="font-mono text-xs text-[var(--accent)]">
+                <span aria-hidden className="shrink-0 text-[var(--cta)]">
                   <span className="group-open:hidden">Show +</span>
                   <span className="hidden group-open:inline">Hide −</span>
                 </span>

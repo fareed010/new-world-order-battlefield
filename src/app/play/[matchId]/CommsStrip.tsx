@@ -5,6 +5,7 @@ import { getRelay, relayStore, type ChatLine } from '@/lib/relayClient';
 import { CHAT_MAX_LENGTH, CHAT_MAX_PER_WINDOW, CHAT_WINDOW_MS, type ChatChannel } from '@/shared/types';
 import { SUGGESTION_PREFIX } from './game/diplomacy';
 import { hasSquadmates } from './game/hudText';
+import { HudButton, HudFact, HudLabel, HudNote } from './hud/ui';
 
 /** Lines shown at once, and how long a new line stays before it fades (while the input is closed). */
 const VISIBLE_LINES = 3;
@@ -124,9 +125,9 @@ export default function CommsStrip({
           return (
           <li
             key={l.id}
-            className={`w-fit max-w-full whitespace-normal rounded-none bg-black/70 px-2 py-0.5 text-[13px] [overflow-wrap:anywhere] ${suggestion ? '' : 'line-clamp-2'} ${l.fromId === null ? 'text-[#f2b544]' : 'text-slate-200'}`}
+            className={`w-fit max-w-full whitespace-normal bg-[var(--plate)] px-2.5 py-1 text-[14px] leading-snug [overflow-wrap:anywhere] ${suggestion ? '' : 'line-clamp-2'} ${l.fromId === null ? 'text-[var(--cta)]' : 'text-[var(--text-strong)]'}`}
           >
-            <span className="text-slate-400">[{channelLabel(l.channel)}]</span>{' '}
+            <HudFact>{channelLabel(l.channel)}</HudFact>{' '}
             {l.fromId === null && l.pingAt && onGoToPing ? (
               // Playtest 10: an ally's ping off-screen (no radar, so no minimap) could not be found.
               <button
@@ -134,23 +135,15 @@ export default function CommsStrip({
                 onPointerDown={(e) => e.preventDefault()}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => onGoToPing(l.pingAt!.x, l.pingAt!.y)}
-                className="pointer-events-auto text-left underline decoration-dotted underline-offset-2 hover:text-amber-200 pointer-coarse:min-h-11"
+                className="pointer-events-auto text-left underline decoration-dotted underline-offset-2 hover:text-[var(--cta-hover)] pointer-coarse:min-h-11"
               >
                 {l.text} · {touch ? 'tap' : 'click or Space'}: go there
               </button>
             ) : l.fromId === null ? l.text : (
               <>
-                <span className="text-sky-300">{l.name}:</span> {l.text}
+                <HudLabel className="text-[var(--info)]">{l.name}:</HudLabel> {l.text}
                 {suggestion && (
-                  <button
-                    type="button"
-                    onPointerDown={(e) => e.preventDefault()}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={onOpenPlayers}
-                    className="pointer-events-auto ml-2 border border-[var(--cta)] px-1.5 font-sans font-medium text-[var(--cta)] hover:bg-[color-mix(in_srgb,var(--cta)_14%,transparent)] pointer-coarse:min-h-11"
-                  >
-                    Open Players
-                  </button>
+                  <HudButton label="Open Players" tone="main" onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onClick={onOpenPlayers} className="ml-2 h-7 align-middle pointer-coarse:h-11" />
                 )}
               </>
             )}
@@ -161,17 +154,16 @@ export default function CommsStrip({
       {open && (
         <div className="pointer-events-auto flex w-full items-stretch">
           {targets.length > 1 && (
-            <button
-              type="button"
+            <HudButton
+              label={TARGET_LABEL[target]}
+              tone="main"
               // Keep focus in the input (a blur closes the strip).
               onPointerDown={(e) => e.preventDefault()}
               onMouseDown={(e) => e.preventDefault()}
               onClick={cycle}
               aria-label={`Channel: ${TARGET_LABEL[target]}. Change channel`}
-              className="shrink-0 border border-r-0 border-[#f2b544]/60 bg-black/85 px-2 text-[13px] text-[#f2b544] pointer-coarse:min-h-11"
-            >
-              {TARGET_LABEL[target]}
-            </button>
+              className="h-auto shrink-0"
+            />
           )}
           <input
             ref={inputRef}
@@ -208,25 +200,17 @@ export default function CommsStrip({
                 submit(e.shiftKey ? 'all' : target);
               }
             }}
-            className="min-w-0 flex-1 rounded-none border border-[#f2b544]/60 bg-black/85 px-2 py-1 text-[13px] text-slate-100 outline-none pointer-coarse:text-[16px] placeholder:text-slate-400"
+            className="hud-field flex-1"
           />
           {touch && (
-            <button
-              type="button"
-              onPointerDown={(e) => e.preventDefault()}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => submit(target)}
-              className="min-h-10 shrink-0 border border-l-0 border-[#f2b544]/60 bg-black/85 px-3 text-[13px] font-semibold text-[#f2b544]"
-            >
-              Send
-            </button>
+            <HudButton label="Send" tone="go" onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onClick={() => submit(target)} className="h-auto shrink-0" />
           )}
         </div>
       )}
       {open && held && (
-        <p role="status" className="w-fit rounded-none bg-black/80 px-2 py-0.5 text-[13px] text-[#f2b544]">
+        <HudNote role="status" tone="warn" className="w-fit">
           Not sent: chat is limited to {CHAT_MAX_PER_WINDOW} lines in {CHAT_WINDOW_MS / 1000} s. Your line is kept; press {touch ? 'send' : 'Enter'} again in a moment.
-        </p>
+        </HudNote>
       )}
     </div>
   );

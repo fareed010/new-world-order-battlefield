@@ -39,14 +39,14 @@ export default function NationIntel({ countryId }: { countryId: CountryId }) {
     <div className="flex flex-col gap-4 text-sm">
       <div className="grid gap-3 sm:grid-cols-2">
         {country.passives.map((p, i) => (
-          <div key={p.name} className="rounded-sm border border-[var(--line)] bg-[var(--panel-solid)] p-3">
+          <div key={p.name} className="bg-[var(--wash)] p-3">
             <Stencil as="h4">
               Passive {i + 1} · {p.name}
             </Stencil>
-            <p className="mt-1 text-xs text-[var(--text-muted)]">{p.description}</p>
+            <p className="mt-1 text-[13px] text-[var(--text-muted)]">{p.description}</p>
             <ul className="mt-1.5 space-y-0.5">
               {describePassive(p).map((line) => (
-                <li key={line} className="before:mr-2 before:text-[var(--accent)] before:content-['▸']">
+                <li key={line} className="before:mr-2 before:text-[var(--cta)] before:content-['▸']">
                   {line}
                 </li>
               ))}
@@ -59,15 +59,15 @@ export default function NationIntel({ countryId }: { countryId: CountryId }) {
         <Stencil as="h4">Exclusive units</Stencil>
         <div className="mt-1.5 grid gap-2 sm:grid-cols-2">
           {exclusives.map((u) => (
-            <div key={u.id} className="rounded-sm border border-[var(--line)] bg-[var(--panel-solid)] p-3">
+            <div key={u.id} className="bg-[var(--wash)] p-3">
               <UnitSprite unitId={u.id} size={72} className="mx-auto mb-1" />
               <div className="flex items-baseline justify-between gap-2">
-                <span className="font-semibold text-[var(--text-strong)]">{u.name}</span>
+                <span className="lobby-word text-[var(--text-strong)]">{u.name}</span>
                 <span className="text-[13px] text-[var(--text-muted)] capitalize">{u.category}</span>
               </div>
               {u.replaces && <p className="text-[13px] text-[var(--text-muted)]">Replaces {unitName(u.replaces, tree)}</p>}
-              <p className="mt-1 text-xs text-[var(--text-muted)]">{u.description}</p>
-              <dl className="mt-2 grid grid-cols-3 gap-x-3 gap-y-1 font-mono text-xs tabular-nums">
+              <p className="mt-1 text-[13px] text-[var(--text-muted)]">{u.description}</p>
+              <dl className="mt-2 grid grid-cols-3 gap-x-3 gap-y-1 text-[13px] tabular-nums">
                 <Stat label="Cost" value={`$${u.cost}`} />
                 <Stat label="HP" value={u.hp} />
                 <Stat label="Armor" value={u.armor} />
@@ -84,14 +84,14 @@ export default function NationIntel({ countryId }: { countryId: CountryId }) {
         <div>
           <Stencil as="h4">Superweapon · {tree.superweapon.name}</Stencil>
           <p className="mt-1">{tree.superweapon.description}</p>
-          <p className="font-mono text-xs text-[var(--text-muted)]">{superweaponDetail(tree.superweapon)}</p>
+          <p className="text-[13px] text-[var(--text-muted)]">{superweaponDetail(tree.superweapon)}</p>
         </div>
         <div>
           <Stencil as="h4">Support powers</Stencil>
           <ul className="mt-1 space-y-1">
             {tree.supportPowers.map((p) => (
               <li key={p.id}>
-                <span className="font-semibold text-[var(--text-strong)]">{p.name}</span>
+                <span className="lobby-word text-[var(--text-strong)]">{p.name}</span>
                 <span className="text-[var(--text-muted)]"> · {p.description}</span>
               </li>
             ))}
@@ -102,21 +102,21 @@ export default function NationIntel({ countryId }: { countryId: CountryId }) {
       <div>
         <Stencil as="h4">Starting force</Stencil>
         <p className="mt-1">{tree.startingUnits.map((su) => `${su.count}× ${unitName(su.unitTypeId, tree)}`).join(' · ')}</p>
-        <p className="font-mono text-xs text-[var(--text-muted)]">{tree.economy.startingCredits} starting credits</p>
+        <p className="text-[13px] text-[var(--text-muted)]">{tree.economy.startingCredits} starting credits</p>
       </div>
 
       {facts && (
-        <div className="border-t border-[var(--line)] pt-3">
+        <div className="">
           <Stencil as="h4">Facts</Stencil>
-          <dl className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs sm:grid-cols-4">
+          <dl className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[13px] sm:grid-cols-4">
             <Fact label="Capital" value={facts.capital} />
             <Fact label="Population" value={facts.population} mono />
             {facts.gdp !== null && <Fact label="GDP" value={formatGdp(facts.gdp)} mono />}
             <Fact label="Land area" value={facts.landArea} mono />
           </dl>
-          <p className="mt-2 text-xs text-[var(--text-muted)]">{facts.terrain}</p>
-          <p className="mt-1 text-xs text-[var(--text-muted)]">Grounded in: {facts.groundedIn}</p>
-          <p className="mt-2 text-[11px] text-[var(--text-muted)]">Sources: {FACTS_SOURCES}</p>
+          <p className="mt-2 text-[13px] text-[var(--text-muted)]">{facts.terrain}</p>
+          <p className="mt-1 text-[13px] text-[var(--text-muted)]">Grounded in: {facts.groundedIn}</p>
+          <p className="mt-2 text-[12px] text-[var(--text-muted)]">Sources: {FACTS_SOURCES}</p>
         </div>
       )}
     </div>
@@ -136,7 +136,7 @@ function Fact({ label, value, mono }: { label: string; value: string; mono?: boo
   return (
     <div>
       <dt className="text-[var(--text-muted)]">{label}</dt>
-      <dd className={`text-[var(--text-strong)] ${mono ? 'font-mono tabular-nums' : ''}`}>{value}</dd>
+      <dd className={`text-[var(--text-strong)] ${mono ? 'tabular-nums' : ''}`}>{value}</dd>
     </div>
   );
 }

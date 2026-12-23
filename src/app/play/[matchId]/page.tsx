@@ -4,6 +4,7 @@ import { Suspense } from 'react';
 import PlayClient from './PlayClient';
 import { figureFont } from './hud/font';
 import './hud/hud.css';
+import './hud/message.css';
 
 export const metadata: Metadata = pageMetadata('Battle', 'Command your forces in a live lockstep match.', {
   robots: { index: false, follow: false },

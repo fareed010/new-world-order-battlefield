@@ -34,7 +34,7 @@ export default function AlignmentPanel({
 }) {
   if (!preview || (diplomacy !== 'blocs' && diplomacy !== 'locked'))
     return (
-      <p className="text-xs text-[var(--text-muted)]">
+      <p className="text-[13px] text-[var(--text-muted)]">
         Starting alignment is off ({DIPLOMACY_LABELS[diplomacy]}).
       </p>
     );
@@ -43,7 +43,7 @@ export default function AlignmentPanel({
     <div className="flex flex-col gap-3">
       <Stencil as="h3">Starting alignment</Stencil>
       {!empty && (
-        <p className="text-xs text-[var(--text-muted)]">
+        <p className="text-[13px] text-[var(--text-muted)]">
           {preview.cap <= 1
             ? 'Alliance cap 1: with this few nations, every nation starts on its own.'
             : `Alliance cap ${preview.cap}: at most ${preview.cap} nations per starting group.`}
@@ -51,8 +51,8 @@ export default function AlignmentPanel({
       )}
       {empty && <p className="text-sm text-[var(--text-muted)]">Groups appear when nations are joined.</p>}
       {preview.groups.map((g) => (
-        <div key={g.id} className="rounded-sm border border-[var(--line)] bg-[var(--panel-raised)] p-2">
-          <p className="mb-1 text-sm font-semibold text-[var(--text-strong)]">{g.name}</p>
+        <div key={g.id} className="bg-[var(--wash)] p-2">
+          <p className="mb-1 text-sm lobby-word text-[var(--text-strong)]">{g.name}</p>
           <ul className="flex flex-col gap-1">
             {g.nations.map((e) => (
               <NationLine key={e.countryId} e={e} />
@@ -61,11 +61,11 @@ export default function AlignmentPanel({
         </div>
       ))}
       {preview.solo.length > 0 && (
-        <div className="rounded-sm border border-[rgba(125,211,252,0.35)] bg-[var(--info-bg)] p-2">
+        <div className="border-l-4 border-[var(--info)] bg-[var(--wash)] p-2">
           <p className="text-sm font-semibold text-[var(--info)]">
             <span aria-hidden>◇ </span>Starts solo (over the cap)
           </p>
-          <p className="mb-1 text-xs text-[var(--text-muted)]">Cap {preview.cap}: the highest-slot bloc member starts unaligned.</p>
+          <p className="mb-1 text-[13px] text-[var(--text-muted)]">Cap {preview.cap}: the highest-slot bloc member starts unaligned.</p>
           <ul className="flex flex-col gap-1">
             {preview.solo.map((e) => (
               <NationLine key={e.countryId} e={e} />
@@ -74,8 +74,8 @@ export default function AlignmentPanel({
         </div>
       )}
       {preview.unaligned.length > 0 && (
-        <div className="rounded-sm border border-[var(--line)] p-2">
-          <p className="mb-1 text-sm font-semibold text-[var(--text-strong)]">Unaligned at start</p>
+        <div className="bg-[var(--wash)] p-2">
+          <p className="mb-1 text-sm lobby-word text-[var(--text-strong)]">Unaligned at start</p>
           <ul className="flex flex-col gap-1">
             {preview.unaligned.map((e) => (
               <NationLine key={e.countryId} e={e} />
@@ -88,8 +88,8 @@ export default function AlignmentPanel({
           Starting groups are uneven ({balance.max} vs {balance.min} commanders; an AI nation counts as one). The host can reorder slots or adjust AI nations.
         </InlineError>
       )}
-      {isHost && <p className="text-xs text-[var(--text-muted)]">Slot order decides who starts solo. Reorder below.</p>}
-      <p className="text-xs text-[var(--text-muted)]">{blocDisclaimer(diplomacy)}</p>
+      {isHost && <p className="text-[13px] text-[var(--text-muted)]">Slot order decides who starts solo. Reorder below.</p>}
+      <p className="text-[13px] text-[var(--text-muted)]">{blocDisclaimer(diplomacy)}</p>
     </div>
   );
 }

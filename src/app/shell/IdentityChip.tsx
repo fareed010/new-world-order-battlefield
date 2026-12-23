@@ -56,7 +56,7 @@ export default function IdentityChip() {
         <span className="sr-only">Your call sign: change it</span>
       </button>
       {open && (
-        <div role="dialog" aria-label="Your identity" className="bf-ticks absolute right-0 top-full z-50 mt-2 flex w-72 flex-col gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel-solid)] p-3 shadow-md shadow-black/40">
+        <div role="dialog" aria-label="Your identity" className="absolute right-0 top-full z-50 mt-2 flex w-72 flex-col gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel-solid)] p-3 shadow-md shadow-black/40">
           <CallSignInput value={profile.callSign} onCommit={(callSign) => saveProfile({ callSign })} autoFocus compact />
           <Link href="/profile" onClick={() => setOpen(false)} className="text-[13px] text-[var(--accent)] hover:underline">
             Edit insignia →

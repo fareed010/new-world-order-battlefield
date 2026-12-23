@@ -13,7 +13,7 @@ export const STRIP = 'hud-strip';
 export const edge = (color: string) => ({ '--edge': color }) as CSSProperties;
 
 export type Tone = 'main' | 'ok' | 'warn' | 'err' | 'dim';
-type Text = { tone?: Tone; className?: string; children: ReactNode } & Pick<HTMLAttributes<HTMLSpanElement>, 'title' | 'id' | 'aria-hidden'>;
+type Text = { tone?: Tone; className?: string; children: ReactNode } & Pick<HTMLAttributes<HTMLSpanElement>, 'title' | 'id' | 'role' | 'aria-hidden'>;
 
 /** A number. Its digits keep their width, so it does not jitter while it changes. */
 export function Figure({ size = 'm', tone, className = '', children, ...rest }: Text & { size?: 'l' | 'm' | 's' }) {
@@ -42,7 +42,7 @@ export function HudFact({ tone, className = '', children, ...rest }: Text) {
   );
 }
 
-const TONE_COLOR: Record<Tone, string> = { main: 'var(--cta)', ok: 'var(--ok)', warn: 'var(--warn)', err: 'var(--err)', dim: 'var(--text-dim)' };
+export const TONE_COLOR: Record<Tone, string> = { main: 'var(--cta)', ok: 'var(--ok)', warn: 'var(--warn)', err: 'var(--err)', dim: 'var(--text-dim)' };
 
 /** A sentence to the player on a plate; the edge says how much it matters. */
 export function HudNote({ tone = 'dim', className = '', children, ...rest }: { tone?: Tone; className?: string; children: ReactNode } & Pick<HTMLAttributes<HTMLDivElement>, 'role' | 'title' | 'id' | 'aria-label'>) {

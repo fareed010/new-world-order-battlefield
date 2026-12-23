@@ -1,16 +1,20 @@
 'use client';
 
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from 'react';
 import { getAudio } from '@/app/audio/engine';
 import Insignia from '@/app/identity/Insignia';
 import { useContacts } from '@/app/identity/useProfile';
+import { useSteering } from '@/app/menu/useSteering';
 import { isPinned, pin, unpin } from '@/lib/contacts';
 import { holdToastsTop } from '@/app/toasts/toastStore';
+import { HudButton, HudFact, HudLabel } from './hud/ui';
 
 export interface ResultAction {
   label: string;
+  /** A second, smaller line: where, against whom. */
+  note?: string;
   onClick: () => void;
-  /** The one amber action. */
+  /** The next step. */
   primary?: boolean;
   busy?: boolean;
   /** It starts a battle at once: the deploy sound, played only by a press that counts. */
@@ -19,17 +23,17 @@ export interface ResultAction {
 
 /** Actions ignore activations this long after the card opens. */
 const ARM_DELAY_MS = 500;
+/** A longer title is written smaller. */
+const SHORT_TITLE = 9;
 
-const TONE = {
-  win: { rule: 'border-l-[#2dd4bf]', text: 'text-[#2dd4bf]' },
-  loss: { rule: 'border-l-[#f87171]', text: 'text-[#f87171]' },
-  neutral: { rule: 'border-l-[#f2b544]', text: 'text-[#f2b544]' },
-} as const;
+const WORD = { win: 'var(--cta)', loss: 'var(--err)', neutral: 'var(--bone)' } as const;
+export type ResultTone = keyof typeof WORD;
+/** The colour of the word the battle ends with. */
+export const wordColor = (tone: ResultTone) => ({ '--word': WORD[tone] }) as CSSProperties;
 
 /**
- * End-of-match card (docs/player-flows.md 7.5): outcome, scoreboard, service-record line, the
- * commanders you fought with (Pin), and the next step first: Rematch / Play again, then Regroup.
- * Squared, hairline military panel; the battlefield stays visible behind it.
+ * The end of the battle (docs/player-flows.md 7.5), over the battlefield: the outcome and the next step at the left, laid
+ * out like the main menu; medals, score and the commanders you fought with (Pin) at the right.
  */
 export default function ResultsOverlay({
   title,
@@ -46,20 +50,20 @@ export default function ResultsOverlay({
   title: string;
   /** The small line above the title (playtest 8: a connection error is no after-action report). */
   eyebrow?: string;
-  /** Small marker beside the title (e.g. "Eliminated" on an allied victory, backlog M3.6). */
+  /** Small marker under the title (e.g. "Eliminated" on an allied victory, backlog M3.6). */
   badge?: string | null;
   body: string;
-  tone: keyof typeof TONE;
+  tone: ResultTone;
   recordLine?: string | null;
   roster?: ReadonlyArray<{ name: string; country: string }>;
   actions: ResultAction[];
   /** One line right above the actions (e.g. the next-challenge offer). */
   lead?: ReactNode;
-  /** Scoreboard and details: below the actions, so a phone reaches the next step without scrolling. */
+  /** Medals and score: after the actions, so a phone reaches the next step without scrolling. */
   children?: ReactNode;
 }) {
   useContacts(); // re-render on Pin
-  const t = TONE[tone];
+  const root = useRef<HTMLElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   // Unique per card: two cards (Connection lost under Defeat) never share one title id.
   const titleId = useId();
@@ -71,42 +75,32 @@ export default function ResultsOverlay({
     armedAt.current = performance.now() + ARM_DELAY_MS;
     titleRef.current?.focus({ preventScroll: true });
   }, []);
+  // Arrow keys and the gamepad, as in the menus.
+  useSteering(root, { anyKey: null });
   // Toasts (the 60 s regroup offer) move to the top while this card is up: its bottom row holds PIN.
   useEffect(() => holdToastsTop(), []);
+  const next = actions.findIndex((a) => a.primary);
   return (
-    <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/70 p-3 backdrop-blur-[2px]">
-      <section
-        role="dialog"
-        aria-modal="false"
-        aria-labelledby={titleId}
-        className={`max-h-[92%] w-[min(60rem,100%)] overflow-y-auto rounded-sm border border-l-2 border-[#1f2a36] bg-[#0d131a]/95 p-5 shadow-md shadow-black/40 sm:p-7 ${t.rule}`}
-      >
-        <p className="text-[13px] text-[#7b8a99]">{eyebrow}</p>
-        <h2
-          id={titleId}
-          ref={titleRef}
-          tabIndex={-1}
-          className={`mt-1 outline-none text-3xl font-bold sm:text-4xl ${t.text}`}>
+    <section ref={root} role="dialog" aria-modal="false" aria-labelledby={titleId} style={wordColor(tone)} className="hud-results bf-fade absolute inset-0 z-10">
+      <div className="hud-results-front">
+        <HudLabel tone="dim">{eyebrow}</HudLabel>
+        <h2 id={titleId} ref={titleRef} tabIndex={-1} data-long={title.length > SHORT_TITLE || undefined} className="hud-results-word mt-1">
           {title}
-          {badge && (
-            <span className="ml-3 inline-block translate-y-[-0.35em] border border-[#f87171]/60 px-1.5 py-0.5 align-middle text-[11px] font-normal tracking-[0.2em] text-[#f87171]">
-              {badge}
-            </span>
-          )}
         </h2>
-        <p className="mt-2 text-sm text-[#c4ced8]">{body}</p>
-        {recordLine && (
-          <p className="mt-2 text-[13px] text-[#7b8a99]">
-            <span aria-hidden className="mr-1.5 inline-block h-1.5 w-1.5 bg-[#2dd4bf] align-middle" />
-            {recordLine}
-          </p>
+        {badge && (
+          <HudLabel tone="err" className="mt-2">
+            {badge}
+          </HudLabel>
         )}
+        <p className="mt-3 text-[15px] leading-snug text-[var(--text-strong)]">{body}</p>
+        {recordLine && <HudFact className="mt-2">{recordLine}</HudFact>}
         {lead}
-        <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-          {actions.map((a) => (
-            <button
+        <div className="hud-results-acts">
+          {actions.map((a, i) => (
+            <HudButton
               key={a.label}
-              type="button"
+              label={a.busy ? `${a.label}…` : a.label}
+              tone={i === next ? 'go' : a.primary ? 'main' : 'plain'}
               onClick={() => {
                 if (performance.now() < armedAt.current) return;
                 if (a.launches) getAudio().playUi('ui_deploy');
@@ -114,44 +108,33 @@ export default function ResultsOverlay({
               }}
               disabled={a.busy}
               data-sfx={a.launches ? 'none' : undefined}
-              className={
-                a.primary
-                  ? 'min-h-[48px] rounded-sm bg-[#f2b544] px-6 text-[13px] font-bold text-[#1a1204] hover:bg-[#f5c265] disabled:opacity-60'
-                  : 'min-h-[48px] rounded-sm border border-[#2a3846] px-4 text-[12px] text-[#c4ced8] hover:border-[#2dd4bf] hover:text-[#e6edf3]'
-              }
             >
-              {a.busy ? `${a.label}…` : a.label}
-            </button>
+              {a.note && <small>{a.note}</small>}
+            </HudButton>
           ))}
         </div>
+      </div>
+      <div className="hud-results-more" data-scroller>
         {children}
         {roster && roster.length > 0 && (
-          <div className="mt-4">
-            <p className="text-[13px] text-[#7b8a99]">Commanders in this battle</p>
-            <ul className="mt-1.5 grid grid-cols-1 gap-px border border-[#1f2a36] bg-[#1f2a36] sm:grid-cols-2">
+          <div className="hud-plate">
+            <HudLabel tone="main">Commanders in this battle</HudLabel>
+            <ul className="mt-2 grid grid-cols-1 gap-1 sm:grid-cols-2">
               {roster.map((r, i) => {
                 const pinned = isPinned(r.name);
                 return (
-                  <li key={`${i}:${r.name}`} className="flex items-center gap-2.5 bg-[#0d131a] px-3 py-1.5 sm:odd:last:col-span-2">
-                    <Insignia callSign={r.name} size={24} />
-                    <span className="min-w-0 flex-1 truncate text-[12px] text-[#e6edf3]">{r.name}</span>
-                    <span className="hidden text-xs text-[#7b8a99] sm:inline">{r.country}</span>
-                    <button
-                      type="button"
-                      aria-pressed={pinned}
-                      onClick={() => (pinned ? unpin(r.name) : pin(r.name))}
-                      className={`min-h-[36px] px-2 text-[13px] ${pinned ? 'text-[#2dd4bf]' : 'text-[#7b8a99] hover:text-[#e6edf3]'}`}
-                    >
-                      {pinned ? 'Pinned' : 'Pin'}
-                      <span className="sr-only"> {r.name}</span>
-                    </button>
+                  <li key={`${i}:${r.name}`} className="hud-row flex items-center gap-2.5 py-1 pl-3 pr-1 sm:odd:last:col-span-2">
+                    <Insignia callSign={r.name} size={32} />
+                    <HudLabel className="min-w-0 flex-1 truncate text-[19px]">{r.name}</HudLabel>
+                    <HudFact className="max-sm:hidden">{r.country}</HudFact>
+                    <HudButton label={pinned ? 'Pinned' : 'Pin'} aria-label={`${pinned ? 'Pinned' : 'Pin'} ${r.name}`} on={pinned} aria-pressed={pinned} className="shrink-0" onClick={() => (pinned ? unpin(r.name) : pin(r.name))} />
                   </li>
                 );
               })}
             </ul>
           </div>
         )}
-      </section>
-    </div>
+      </div>
+    </section>
   );
 }

@@ -159,6 +159,7 @@ export const GLYPH_SHAPES: Readonly<Record<string, ReactNode>> = {
   ),
   play: <path d="M5 2.5 20.5 12 5 21.5Z" />,
   pause: <path d="M4.5 3h5.5v18H4.5ZM14 3h5.5v18H14Z" />,
+  close: <path d="M4.8 2.4 12 9.6l7.2-7.2 2.4 2.4L14.4 12l7.2 7.2-2.4 2.4L12 14.4l-7.2 7.2-2.4-2.4L9.6 12 2.4 4.8Z" />,
   ping: (
     <>
       <path fillRule="evenodd" d="M12 1.5a7 7 0 0 1 7 7c0 4.6-4.4 9.4-7 13-2.6-3.6-7-8.4-7-13a7 7 0 0 1 7-7Zm0 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z" />

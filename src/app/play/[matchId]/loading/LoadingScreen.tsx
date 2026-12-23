@@ -59,9 +59,9 @@ export function LoadingScreen({ active, to, space, doing }: { active: boolean; t
   return (
     <div
       ref={host}
-      className={`fixed inset-0 z-50 overflow-hidden bg-[#05080c] transition-opacity duration-[650ms] motion-reduce:transition-none ${active ? '' : 'pointer-events-none opacity-0'}`}
+      className={`fixed inset-0 z-50 overflow-hidden bg-[var(--bg)] transition-opacity duration-[650ms] motion-reduce:transition-none ${active ? '' : 'pointer-events-none opacity-0'}`}
     >
-      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" aria-hidden />
+      <div className="absolute inset-0 bg-gradient-to-t from-[var(--plate)] via-transparent to-transparent" aria-hidden />
       <Deploying to={to.name} who={to.who}>
         {doing}
       </Deploying>

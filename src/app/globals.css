@@ -121,26 +121,26 @@ body {
   height: 14px;
   background: transparent;
   cursor: pointer;
-  accent-color: var(--accent);
+  accent-color: var(--cta);
 }
 .fc-range::-webkit-slider-runnable-track {
-  height: 2px;
-  background: linear-gradient(to right, var(--accent) 0 var(--fill, 0%), var(--line-strong) var(--fill, 0%) 100%);
+  height: 4px;
+  background: linear-gradient(to right, var(--cta) 0 var(--fill, 0%), var(--wash-hover) var(--fill, 0%) 100%);
 }
 .fc-range::-moz-range-track {
-  height: 2px;
-  background: var(--line-strong);
+  height: 4px;
+  background: var(--wash-hover);
 }
 .fc-range::-moz-range-progress {
-  height: 2px;
-  background: var(--accent);
+  height: 4px;
+  background: var(--cta);
 }
 .fc-range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   width: 10px;
   height: 14px;
-  margin-top: -6px;
+  margin-top: -5px;
   border-radius: 0;
   border: 1px solid #04131a;
   background: #e2e8f0;
@@ -153,7 +153,7 @@ body {
   background: #e2e8f0;
 }
 .fc-range:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--cta);
   outline-offset: 2px;
 }
 /* Phones: a 40 px tall hit area and a bigger thumb (playtest 5: 14 px sliders were hard to grab). */
@@ -164,7 +164,7 @@ body {
   .fc-range::-webkit-slider-thumb {
     width: 18px;
     height: 24px;
-    margin-top: -11px;
+    margin-top: -10px;
   }
   .fc-range::-moz-range-thumb {
     width: 18px;
@@ -186,8 +186,8 @@ body {
   }
 }
 @keyframes outcome-in {
-  0% { opacity: 0; transform: scale(1.35); letter-spacing: 0.6em; }
-  100% { opacity: 1; transform: scale(1); letter-spacing: 0.3em; }
+  0% { opacity: 0; transform: scale(1.35); letter-spacing: 0.2em; }
+  100% { opacity: 1; transform: scale(1); letter-spacing: 0.02em; }
 }
 .outcome-in { animation: outcome-in 500ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 @media (prefers-reduced-motion: reduce) {

@@ -186,7 +186,7 @@ async function play(tab: Tab, m: (typeof MATCHES)[number]): Promise<void> {
   if (!rides) faults.push(`${m.map}: the driver never rode a unit`);
   if (late && late.middle > Math.max(18, early.middle * MOST_SLOWER)) faults.push(`${m.map}: a frame takes ${late.middle} ms late in the match, ${early.middle} ms at its start`);
 
-  const leave = page.getByRole('button', { name: 'Back to HQ' }).first();
+  const leave = page.getByRole('button', { name: 'Main menu' }).first();
   await leave.waitFor({ timeout: 15_000 });
   await sleep(600);
   await tab.shot(`${m.map}-results`);
@@ -199,7 +199,7 @@ async function play(tab: Tab, m: (typeof MATCHES)[number]): Promise<void> {
       const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
       return `${document.querySelectorAll('[role=dialog]').length} dialogs, "${top?.textContent?.slice(0, 80)}" (${top?.className}) at it, the mouse is ${document.pointerLockElement ? 'locked' : 'free'}`;
     });
-    throw new Error(`${m.map}: Back to HQ cannot be clicked: ${over}`);
+    throw new Error(`${m.map}: Main menu cannot be clicked: ${over}`);
   });
   await page.waitForURL((u) => !u.pathname.startsWith('/play/'), { timeout: 15_000 });
 }

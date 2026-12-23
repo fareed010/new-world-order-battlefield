@@ -1,0 +1,363 @@
+/*
+ * The large parts round the fight: questions, dead ends, warnings, the list of keys, the chat, the end of the battle.
+ * Built from hud/Message.tsx on the kit of hud.css; the menu's .menu-message and .menu-panel are their models.
+ */
+@layer theme, base, components, utilities;
+
+@layer components {
+  /* What happened or what is asked, in large letters, and what to do about it. */
+  .hud-message {
+    pointer-events: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 20px 26px 24px 22px;
+    border-left: 6px solid var(--edge, var(--cta));
+    background: var(--panel-solid);
+    box-shadow: 0 12px 48px var(--shade);
+    font-size: 15px;
+    line-height: 1.45;
+    color: var(--text);
+  }
+  .hud-title {
+    font: 700 40px / 0.98 var(--display);
+    letter-spacing: 0.01em;
+    text-transform: uppercase;
+    text-wrap: balance;
+    color: var(--text-strong);
+  }
+  .hud-title:focus {
+    outline: none;
+  }
+  .hud-acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 8px;
+  }
+  .hud-acts > .hud-btn {
+    height: 48px;
+    padding-inline: 24px;
+    font-size: 22px;
+  }
+
+  /* A warning, or one thing to press, as a lit bar. */
+  .hud-bar {
+    --face: var(--wash);
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    max-width: 100%;
+    min-height: 34px;
+    padding: 5px 20px 5px 24px;
+    clip-path: var(--slant);
+    background: linear-gradient(90deg, var(--edge, var(--steel)) 0 13px, transparent 13px), linear-gradient(var(--face), var(--face)), var(--panel-solid);
+    text-align: left;
+    font: 700 18px / 1.05 var(--display);
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--text-strong);
+  }
+  .hud-bar[data-lead] {
+    min-height: 46px;
+    font-size: 23px;
+  }
+  .hud-bar[data-tone='err'] {
+    --face: color-mix(in srgb, var(--err) 24%, transparent);
+  }
+  .hud-bar[data-tone='warn'] {
+    --face: color-mix(in srgb, var(--warn) 16%, transparent);
+  }
+  .hud-bar[data-tone='main'] {
+    --face: var(--lit);
+  }
+  button.hud-bar {
+    cursor: pointer;
+  }
+  button.hud-bar:is(:hover, :focus-visible) {
+    --face: var(--cta);
+    outline: none;
+    color: var(--ink);
+  }
+  button.hud-bar:active {
+    --face: var(--cta-hover);
+    color: var(--ink);
+    translate: 0 1px;
+  }
+  button.hud-bar:is(:hover, :focus-visible, :active) :is(.hud-key, .hud-label, .hud-fact, .hud-figure)[class] {
+    color: inherit;
+  }
+  button.hud-bar:is(:hover, :focus-visible, :active) .hud-key {
+    -webkit-text-fill-color: var(--bone);
+  }
+  @media (pointer: coarse) {
+    button.hud-bar {
+      min-height: 44px;
+    }
+  }
+
+  /* One of a list: whose it is at its left edge. */
+  .hud-row {
+    background: linear-gradient(90deg, var(--edge, transparent) 0 6px, transparent 6px), var(--wash);
+  }
+
+  /* The keys, one row each. */
+  .hud-keys {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 5px 12px;
+    font-size: 13px;
+    line-height: 1.3;
+    color: var(--text);
+  }
+  .hud-keys dt {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    align-items: center;
+    gap: 3px;
+    max-width: 11rem;
+    font-weight: 600;
+    color: var(--text-strong);
+  }
+  .hud-keys .hud-key {
+    height: 18px;
+  }
+
+  /* What is typed: as in the menus, with the amber edge of writing. */
+  .hud-field {
+    min-width: 0;
+    height: 40px;
+    padding: 0 12px;
+    border: 0;
+    border-bottom: 3px solid var(--cta);
+    border-radius: 0;
+    background: var(--panel-solid);
+    font-size: 15px;
+    color: var(--text-strong);
+    outline: none;
+  }
+  .hud-field::placeholder {
+    color: var(--text-dim);
+  }
+  @media (pointer: coarse) {
+    .hud-field {
+      height: 44px;
+      font-size: 16px;
+    }
+  }
+
+  /* The battle is decided: the word stands alone over the picture. */
+  .hud-finale {
+    pointer-events: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 18vh 16px 6vh;
+    background: linear-gradient(0deg, var(--plate), var(--shade) 45%, transparent);
+    text-align: center;
+  }
+  .hud-finale-word {
+    font: 700 clamp(64px, 21vh, 210px) / 0.84 var(--display);
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    text-shadow: 0 4px 30px var(--shade);
+    color: var(--word, var(--text-strong));
+  }
+
+  /* The end of the battle: the word and the next step at the left, as in the main menu; what happened at the right. */
+  .hud-results {
+    display: grid;
+    grid-template-columns: minmax(320px, 27vw) minmax(0, 1fr);
+    background: linear-gradient(90deg, var(--plate) 27vw, var(--shade));
+    color: var(--text);
+    user-select: text;
+  }
+  .hud-results-front {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: clamp(14px, 5vh, 56px) 24px clamp(14px, 4vh, 40px) clamp(16px, 3vw, 56px);
+    overflow: hidden auto;
+    scrollbar-width: thin;
+    background: var(--plate);
+    border-right: 1px solid var(--wash-hover);
+  }
+  .hud-results-front > * {
+    flex-shrink: 0;
+  }
+  .hud-results-more {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+    padding: clamp(14px, 5vh, 56px) clamp(12px, 3vw, 56px) 24px clamp(12px, 2vw, 32px);
+    overflow: hidden auto;
+    scrollbar-width: thin;
+  }
+  .hud-results-word {
+    font: 700 clamp(60px, 15vh, 132px) / 0.86 var(--display);
+    letter-spacing: 0.01em;
+    text-transform: uppercase;
+    color: var(--word);
+  }
+  .hud-results-word[data-long] {
+    font-size: clamp(42px, 8.5vh, 72px);
+    line-height: 0.94;
+  }
+  .hud-results-word:focus {
+    outline: none;
+  }
+  .hud-results-acts {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin-top: auto;
+    padding-top: 18px;
+  }
+  .hud-results-acts > .hud-btn {
+    justify-content: flex-start;
+    height: auto;
+    min-height: 44px;
+    padding: 5px 22px;
+    clip-path: var(--slant);
+    font-size: 23px;
+    text-align: left;
+  }
+  .hud-results-acts > .hud-btn[data-tone='go'] {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 3px;
+    min-height: 68px;
+    margin-bottom: 4px;
+    font-size: 36px;
+  }
+  .hud-results-acts .hud-btn > small {
+    font: 500 19px / 1.1 var(--display);
+    letter-spacing: 0.03em;
+    white-space: normal;
+  }
+  .hud-plate {
+    background: var(--plate);
+    padding: 12px 16px 14px;
+  }
+  .hud-facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 4px;
+  }
+  .hud-facts > div {
+    padding: 10px 20px 11px 22px;
+    clip-path: var(--slant);
+    background: linear-gradient(var(--wash), var(--wash)), var(--plate);
+  }
+  @media (width < 720px) {
+    .hud-facts {
+      grid-template-columns: 1fr 1fr;
+    }
+    .hud-facts > :last-child:nth-child(odd) {
+      grid-column: 1 / -1;
+    }
+  }
+  /* The score. The name's cell stays while the figures pass under it, so it is never see-through. */
+  /* A pop-up message (lobby/ui/Toast.tsx). */
+  .hud-toast {
+    pointer-events: auto;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    width: 100%;
+    padding-left: 14px;
+    border: 1px solid transparent;
+    border-left: 5px solid var(--edge);
+    background: var(--panel-solid);
+    box-shadow: 0 8px 28px var(--shade);
+  }
+
+  .hud-score {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .hud-score :is(th, td) {
+    padding: 7px clamp(5px, 0.6cqw, 8px);
+    border-bottom: 1px solid var(--wash-hover);
+    font-weight: inherit;
+    text-align: right;
+    vertical-align: middle;
+  }
+  .hud-score thead th {
+    vertical-align: bottom;
+    line-height: 1.05;
+  }
+  .hud-score :is(th, td):first-child {
+    padding-left: 14px;
+    text-align: left;
+  }
+  .hud-score-name {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: linear-gradient(90deg, var(--edge, transparent) 0 6px, transparent 6px), var(--mine, var(--panel-solid));
+  }
+  .hud-score [data-local] {
+    --mine: var(--lit);
+    background-color: var(--lit);
+  }
+  .hud-score [data-local] :is(.hud-fact, .hud-label, .hud-figure:not([data-tone='main']))[class] {
+    color: var(--text-strong);
+  }
+
+  @media (max-width: 1100px) {
+    .hud-results {
+      grid-template-columns: minmax(270px, 32vw) minmax(0, 1fr);
+    }
+    .hud-results-front {
+      padding-inline: 16px;
+    }
+  }
+  /* A phone held upright: one column that scrolls, the next step before the figures. */
+  @media (max-width: 719px) {
+    .hud-results {
+      display: block;
+      overflow: hidden auto;
+      background: var(--shade);
+    }
+    .hud-results-front {
+      padding: 20px 16px 18px;
+      overflow: visible;
+      border: 0;
+    }
+    .hud-results-more {
+      padding: 10px 10px 24px;
+      overflow: visible;
+    }
+    .hud-message {
+      padding: 16px 18px 18px 16px;
+    }
+  }
+  @media (max-height: 520px) {
+    .hud-results-acts {
+      margin-top: 0;
+      padding-top: 10px;
+    }
+    .hud-results-acts > .hud-btn[data-tone='go'] {
+      min-height: 52px;
+      font-size: 28px;
+    }
+    .hud-title {
+      font-size: 32px;
+    }
+  }
+  @media (forced-colors: active) {
+    button.hud-bar {
+      border: 1px solid ButtonText;
+    }
+    button.hud-bar:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+  }
+}

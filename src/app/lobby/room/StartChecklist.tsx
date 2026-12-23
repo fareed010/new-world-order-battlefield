@@ -27,7 +27,7 @@ export default function StartChecklist({ blockers, onFix, autoFocus = false }: {
               type="button"
               autoFocus={autoFocus && b.id === firstFix}
               onClick={() => onFix(b.fix!.target)}
-              className="min-h-[44px] rounded-sm px-2 text-sm font-semibold text-[var(--accent)] hover:underline"
+              className="menu-act menu-act-small menu-act-plain"
             >
               {b.fix.label}
             </button>

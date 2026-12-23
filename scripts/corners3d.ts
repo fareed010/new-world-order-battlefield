@@ -141,7 +141,7 @@ class Tab {
   }
 
   async home(): Promise<void> {
-    await this.choose('Back to HQ');
+    await this.choose('Main menu');
     await this.page.waitForURL((u) => !u.pathname.startsWith('/play/'), { timeout: 15_000 });
     await sleep(1500);
     check((await this.see()) === null, 'the match goes on after the player left it');

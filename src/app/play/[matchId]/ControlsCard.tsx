@@ -4,6 +4,7 @@ import { useArmyKey } from './useArmyKey';
 import { WIN_ROW_TEXT, modKey } from './game/hudText';
 import { useIsMac } from './useMedia';
 import { derrickIncomePerMin } from './game/derrick';
+import { HudButton, HudLabel, KeyCap, POPOVER } from './hud/ui';
 
 /** Mouse / keyboard reference (desktop). Lines stay under six words. */
 export const MOUSE: ReadonlyArray<readonly [string, string]> = [
@@ -111,15 +112,41 @@ export const TOUCH: ReadonlyArray<readonly [string, string]> = [
   ['Hold a build card', 'Read what it does'],
 ];
 
-export function Column({ title, rows }: { title: string; rows: ReadonlyArray<readonly [string, string]> }) {
+type Rows = ReadonlyArray<readonly [string, string]>;
+
+/** 'Ctrl / Alt + 1-9' as caps with the words between them. */
+function Caps({ keys }: { keys: string }) {
+  return keys.split(/ (\/|\+) /).map((part, i) =>
+    i % 2 ? (
+      <span key={i} aria-hidden>
+        {part === '+' ? '+' : ''}
+      </span>
+    ) : (
+      <KeyCap key={i} k={part} />
+    ),
+  );
+}
+
+export function Column({ title, rows, caps = false }: { title: string; rows: Rows; /** Drawn as keys. */ caps?: boolean }) {
   return (
     <div className="min-w-0 flex-1">
-      <h3 className="text-[12px] font-semibold text-[#7b8a99]">{title}</h3>
-      <dl className="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-[12px] leading-snug">
+      <h3 className="hud-label" data-tone="main">
+        {title}
+      </h3>
+      <dl className="hud-keys mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 leading-snug">
         {rows.map(([k, v]) => (
           <div key={k} className="contents">
-            <dt className="max-w-[10.5rem] text-[12px] text-[#f2b544]">{k}</dt>
-            <dd className="min-w-0 break-words text-[#e6edf3]">{v}</dd>
+            <dt className="max-w-[10.5rem]">
+              {caps ? (
+                <>
+                  <span className="sr-only">{k}</span>
+                  <Caps keys={k} />
+                </>
+              ) : (
+                k
+              )}
+            </dt>
+            <dd className="min-w-0 break-words">{v}</dd>
           </div>
         ))}
       </dl>
@@ -127,10 +154,13 @@ export function Column({ title, rows }: { title: string; rows: ReadonlyArray<rea
   );
 }
 
-/**
- * Controls reference card ('?' / F1, or Menu, All controls). Squared hairline panel; touch devices
- * get their own gestures. Any click on it, or Esc, closes it.
- */
+const RIDING = ' (riding)';
+const GLOBE = '(globe)';
+/** What is pressed on a ridden unit apart from what is pressed over the battlefield. */
+function byPlace(rows: Rows): { field: Rows; riding: Rows } {
+  return { field: rows.filter(([k]) => !k.endsWith(RIDING)), riding: rows.filter(([k]) => k.endsWith(RIDING)).map(([k, v]) => [k.slice(0, -RIDING.length), v] as const) };
+}
+
 /** Online-only touch rows (in-match comms): touch has no Enter or Alt+click. */
 const COMMS_TOUCH: ReadonlyArray<readonly [string, string]> = [
   ['Chat button', 'Open the chat (tap the channel to switch)'],
@@ -143,6 +173,7 @@ const COMMS_KEYS: ReadonlyArray<readonly [string, string]> = [
   ['Alt + click', 'Ping the map'],
 ];
 
+/** Controls reference card ('?' / F1, or Menu, All controls); touch devices get their own gestures. Any click on it, or Esc, closes it. */
 export default function ControlsCard({
   touch,
   comms = false,
@@ -173,60 +204,55 @@ export default function ControlsCard({
   const keys = relabel(KEYS.filter(([k]) => (pause || (k !== 'P' && k !== '[ / ]')) && (diplomacy || k !== 'B')));
   const mac = useIsMac();
   const mouse = mouseRows(simple, mac);
+  const of = byPlace(comms ? [...keys, ...COMMS_KEYS] : keys);
+  const ofMouse = byPlace(mouse);
   return (
     <section
       role="dialog"
       aria-labelledby="controls-title"
       onClick={onClose}
-      className="pointer-events-auto absolute left-1/2 top-1/2 z-20 max-h-[calc(100%-1.5rem)] w-[min(46rem,calc(100%-1.5rem))] -translate-x-1/2 -translate-y-1/2 cursor-pointer overflow-y-auto rounded-sm border border-[#1f2a36] border-t-2 border-t-[#2dd4bf] bg-[#0d131a]/95 px-4 py-3 text-slate-200 shadow-2xl"
+      className={`${POPOVER} absolute left-1/2 top-1/2 z-40 flex max-h-[calc(100%-1.5rem)] w-[min(76rem,calc(100%-1.5rem))] -translate-x-1/2 -translate-y-1/2 cursor-pointer flex-col border-l-[6px] border-l-[var(--cta)] ${touch ? 'max-w-[34rem]' : ''}`}
     >
-      <div className="flex items-center justify-between gap-2">
-        <h2 id="controls-title" className="text-[12px] font-semibold text-[#2dd4bf]">
+      <div className="flex shrink-0 items-center gap-3 py-2 pl-5 pr-2">
+        <h2 id="controls-title" className="hud-title flex-1">
           Controls
         </h2>
-        <button
-          type="button"
-          onClick={onClose}
-          className="-mr-1 min-h-[28px] px-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-[12px] text-[#7b8a99] hover:text-[#e6edf3]"
-        >
-          Close<span className="sr-only"> controls</span>
-        </button>
+        <HudButton label="Close" k={touch ? undefined : 'Esc'} onClick={onClose} aria-label="Close controls" />
       </div>
-      <div className="mt-2 flex flex-col gap-4 sm:flex-row">
+      <div className="min-h-0 overflow-y-auto px-5 pb-4 [scrollbar-width:thin]">
+        <p className="mb-4 text-[15px] leading-snug text-[var(--text-strong)]">
+          <HudLabel tone="main" className="mr-2.5">
+            Win
+          </HudLabel>
+          {goal ?? WIN_ROW_TEXT}
+        </p>
+        {!touch && onSimpleChange && (
+          <HudButton
+            role="switch"
+            aria-checked={simple}
+            label="Simple controls"
+            className="mb-4 w-full justify-start"
+            onClick={(e) => {
+              e.stopPropagation();
+              onSimpleChange(!simple);
+            }}
+          >
+            <span className="min-w-0 flex-1 truncate text-left font-sans text-[13px] font-normal normal-case tracking-normal text-[var(--text)] max-sm:sr-only">Left-click the ground or an enemy to give orders</span>
+            <HudLabel tone={simple ? 'main' : 'dim'} className="ml-auto">
+              {simple ? 'On' : 'Off'}
+            </HudLabel>
+          </HudButton>
+        )}
         {touch ? (
-          <Column
-            title="Touch"
-            rows={[...TOUCH, ...(pause ? ([['Pause button', 'Pause / resume (skirmish)']] as const) : []), ...(comms ? COMMS_TOUCH : [])]}
-          />
+          <Column title="Touch" rows={[...TOUCH, ...(pause ? ([['Pause button', 'Pause / resume (skirmish)']] as const) : []), ...(comms ? COMMS_TOUCH : [])]} />
         ) : (
-          <>
-            <Column title="Mouse" rows={mouse} />
-            <Column title="Keys" rows={comms ? [...keys, ...COMMS_KEYS] : keys} />
-          </>
+          <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
+            <Column title="Mouse" rows={[...ofMouse.field, ...of.field.filter(([k]) => k.endsWith(GLOBE))]} />
+            <Column title="Keys" rows={of.field.filter(([k]) => !k.endsWith(GLOBE))} caps />
+            <Column title="On a unit" rows={[...ofMouse.riding, ...of.riding]} caps />
+          </div>
         )}
       </div>
-      <p className="mt-3 text-[12px] leading-snug text-[#e6edf3]">
-        <span className="mr-2 text-[12px] text-[#f2b544]">Win</span>
-        {goal ?? WIN_ROW_TEXT}
-      </p>
-      {!touch && onSimpleChange && (
-        <button
-          type="button"
-          role="switch"
-          aria-checked={simple}
-          onClick={(e) => {
-            e.stopPropagation();
-            onSimpleChange(!simple);
-          }}
-          className="mt-3 flex w-full items-center justify-between gap-3 rounded-sm border border-[#1f2a36] px-2 py-1.5 text-left text-[12px] hover:border-[#2dd4bf]/60"
-        >
-          <span>
-            <span className="text-[12px] text-[#f2b544]">Simple controls</span>
-            <span className="ml-2 text-[#c4ced8]">Left-click the ground or an enemy to give orders</span>
-          </span>
-          <span aria-hidden className={`text-[12px] ${simple ? 'text-[#2dd4bf]' : 'text-[#7b8a99]'}`}>{simple ? 'On' : 'Off'}</span>
-        </button>
-      )}
     </section>
   );
 }

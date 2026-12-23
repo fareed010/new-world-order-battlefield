@@ -22,6 +22,8 @@ import NationEmblem from '@/app/components/NationEmblem';
 import MatchHighlights from './MatchHighlights';
 import ServiceAwards from './ServiceAwards';
 import { defeatTip, highlightCards, personalChallenge } from './game/highlights';
+import LeaveDialog from './LeaveDialog';
+import Finale from './Finale';
 import ResultsOverlay, { type ResultAction } from './ResultsOverlay';
 import FieldOrders, { type OrderTold } from './FieldOrders';
 import SuperweaponTimers from './hud/SuperweaponTimers';
@@ -52,6 +54,9 @@ import TopActions from './hud/TopActions';
 import WideHud from './hud/WideHud';
 import TouchDrive from './hud/TouchDrive';
 import ViewSwitch from './hud/ViewSwitch';
+import { INK } from './game/hudInk';
+import { Bar, BarButton, Message } from './hud/Message';
+import { Figure, HudButton, HudLabel, HudNote, KeyCap, Meter } from './hud/ui';
 import { destinationOf } from './loading/destination';
 import { LoadingScreen } from './loading/LoadingScreen';
 import { useBattleWorld } from './useBattleWorld';
@@ -88,14 +93,16 @@ export interface GameCanvasProps {
  * Canvas + sidebar for a running match. Loaded with next/dynamic({ ssr: false }) from PlayClient.
  * The Simulation / LockstepLoop live in GameController (plain TS), never in React state.
  */
-/** Backing plate for the left HUD column's status lines (same look as the alert chips). */
-const HUD_CHIP = 'w-fit max-w-[calc(100vw-1rem)] short:max-w-[calc(50vw-0.75rem)] border border-[var(--line)] bg-[var(--panel)] px-2.5 py-1 leading-snug';
+/** How wide a status line of the left HUD column may be. */
+const HUD_CHIP = 'w-fit max-w-[calc(100vw-1rem)] short:max-w-[calc(50vw-0.75rem)]';
 /**
  * A HUD chip held to the left column's width (the Field orders panel, 17rem). Playtest 8: HUD_CHIP's
  * own max-width won over a second max-w class, so the first-order hint ran one 820 px line across the
  * middle of the base and the selected units.
  */
-const HUD_CHIP_COLUMN = 'w-fit max-w-[min(17rem,calc(100vw-1rem))] whitespace-normal border border-[var(--line)] bg-[var(--panel)] px-2.5 py-1 leading-snug';
+const HUD_CHIP_COLUMN = 'w-fit max-w-[min(17rem,calc(100vw-1rem))]';
+/** A line between the outcome and what to do next. */
+const LEAD = 'mt-3 border-l-4 border-[var(--cta)] pl-3 text-[15px] leading-snug text-[var(--text-strong)]';
 /** How long a new commander is told how to select something. */
 const FIRST_CLICK_LESSON_S = 60;
 /** On wide windows, with one notice at a time, the offer of a first ride leads for this long; the objective follows. */
@@ -531,8 +538,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // Not under the Defeat / Connection-lost cards either: the panel would sit on top of them.
   const riding = hud.view?.kind === 'third' || hud.view?.kind === 'first';
   const hudFolded = !!hud.view && (finished ? holding && ctrl.finaleMs > 0 : riding || hud.view.kind === 'globe' || hud.view.opening);
+  /** The end of the battle, or of this player's part in it: it has the screen to itself. */
+  const resultsUp = connectionLost || showDefeat || (finished && !dismissedResults) || !!forfeit;
   // A card or dialog over the battlefield needs the mouse a ridden unit holds.
-  const modalUp = backConfirmShown || connectionLost || showDefeat || (finished && !dismissedResults) || !!forfeit || chatOpen || hud.desyncTick !== null || hud.controlsOpen;
+  const modalUp = backConfirmShown || resultsUp || chatOpen || hud.desyncTick !== null || hud.controlsOpen;
   const firstRide = !hudFolded && !finished && !modalUp && !sheetOpen && !hud.placing && !hud.localDefeated ? (hud.view?.firstRide ?? null) : null;
   useEffect(() => {
     ctrl.views.suspend(modalUp);
@@ -801,9 +810,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         ]
       : isSkirmish
       ? [
-          ...(nextInCampaign ? [{ label: `Next operation: ${following!.op.codename}, ${getMapCatalogEntry(following!.op.mapId).name}`, onClick: nextInCampaign, primary: true, launches: true }] : []),
+          ...(nextInCampaign ? [{ label: 'Next operation', note: `${following!.op.codename}, ${getMapCatalogEntry(following!.op.mapId).name}`, onClick: nextInCampaign, primary: true, launches: true }] : []),
           ...(rematchHarder
-            ? [{ label: `Next challenge: ${nextLabel ?? 'harder'} AI in ${getMapCatalogEntry(harderSetup!.mapId).name}`, onClick: rematchHarder, primary: true, launches: true }]
+            ? [{ label: 'Next challenge', note: `${nextLabel ?? 'harder'} AI in ${getMapCatalogEntry(harderSetup!.mapId).name}`, onClick: rematchHarder, primary: true, launches: true }]
             : []),
           ...(rematch ? [{ label: 'Rematch', onClick: rematch, primary: !rematchHarder && !nextInCampaign, launches: true }] : []),
           ...(rematchEasier && easierSetup
@@ -811,7 +820,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             : []),
           { label: 'Change setup', onClick: changeSetup },
           { label: watchLabel, onClick: onWatch },
-          { label: 'Back to HQ', onClick: leave },
+          { label: 'Main menu', onClick: leave },
         ]
       : [
           // Playtest 11: once the 60 s rematch toast was gone nothing said a squadmate waited in a briefing.
@@ -820,7 +829,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             ? [{ label: hud.regroupWaiting ? `Regroup · ${hud.regroupWaiting} waiting` : 'Regroup', onClick: regroup, primary: !!hud.regroupWaiting, busy: regrouping }]
             : []),
           { label: watchLabel, onClick: onWatch },
-          { label: 'Back to HQ', onClick: leave },
+          { label: 'Main menu', onClick: leave },
         ];
 
   // New commanders (fewer than 5 earlier *finished* operations on this device) get newcomer help.
@@ -1050,7 +1059,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   }
 
   return (
-    <div className="fixed inset-0 flex select-none overflow-hidden bg-black text-slate-200">
+    <div className="fixed inset-0 flex select-none overflow-hidden bg-[var(--bg)] text-[var(--text)]">
       <div className="relative min-w-0 flex-1">
         {/* The 3D battlefield; the canvas above it takes the input and draws the markings (or the 2D battlefield). */}
         <div ref={worldRef} aria-hidden className="absolute inset-0" />
@@ -1069,9 +1078,6 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           </div>
         )}
         {touch && riding && hud.view && !hud.view.fallen && !hud.deck.armed && !finished && <TouchDrive view={hud.view} views={ctrl.views} onBuild={() => ctrl.stepDeck()} />}
-        {narrow && firstRide && (
-          <FirstRide name={firstRide} views={ctrl.views} narrow={narrow} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
-        )}
         {rideHudUp && (
           <RideHud ownGoal={!!campaignId} hud={hud} ctrl={ctrl} riding={riding} narrow={narrow} touch={touch} order={order} onPointerUp={refocusBattlefield} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
         )}
@@ -1081,7 +1087,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           </div>
         )}
         {/* The command HUD folds away on a unit, over the globe and during the descent; kept mounted, so nothing in it resets. */}
-        <div className={hudFolded ? 'hidden' : 'contents'}>
+        {narrow && firstRide && (
+          <FirstRide name={firstRide} views={ctrl.views} narrow={narrow} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
+        )}
+        <div className={hudFolded || resultsUp ? 'hidden' : 'contents'}>
         {/* Left HUD column: Field orders, then status chips and alerts, then (phones) the dock at the
             bottom. One flow container, so the pieces push each other down instead of stacking.
             Field orders sit above every chip that comes and goes (polish loop 33: a 'Structure online'
@@ -1106,70 +1115,43 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             </div>
           )}
 
-          <div className="flex flex-col items-start gap-1 text-[13px] text-slate-300 ">
+          <div className="flex flex-col items-start gap-1 text-[13px]">
             {/* On wide windows the notice slot says these, one at a time (hud/NoticeSlot.tsx). */}
-            {narrow && aim && <span className={`${HUD_CHIP} text-amber-200`}>{aim}</span>}
+            {narrow && aim && <HudNote tone="main" className={HUD_CHIP}>{aim}</HudNote>}
             {narrow && placingPowerWarning && (
-              <span role="status" className={`${HUD_CHIP} border-rose-400/60 text-rose-200`}>
+              <HudNote role="status" tone="err" className={HUD_CHIP}>
                 {placingPowerWarning}
-              </span>
+              </HudNote>
             )}
             {/* Desktop aiming with the enemy HQ out of view (playtest 13: radar offline, the red mark was off
                 screen and the minimap dark): the same camera jump the phone has beside Cancel. */}
             {!touch && hud.powerTargeting && hud.strikeIntel && !finished && (
-              <button
-                type="button"
-                onClick={() => ctrl.jumpToStrikeIntel()}
-                aria-label="Look at the enemy HQ (last intel)"
-                className="pointer-events-auto flex min-h-[28px] items-center justify-center rounded-sm border border-rose-400/60 bg-black/85 px-3 text-xs font-semibold text-rose-200 hover:bg-rose-950"
-              >
-                Enemy HQ
-              </button>
+              <HudButton label="Enemy HQ" tone="danger" onClick={() => ctrl.jumpToStrikeIntel()} aria-label="Look at the enemy HQ (last intel)" />
             )}
             {/* Touch has no right-click or Esc: a real button cancels placement, attack-move, power aim and tool modes. */}
             {touch && !finished && (hud.placing || hud.attackMoveArmed || hud.moveArmed || hud.pingArmed || hud.powerTargeting || hud.cursorMode !== 'normal') && (
-              <button
-                type="button"
-                onClick={() => ctrl.cancelArmedAction()}
-                className="pointer-events-auto flex min-h-11 min-w-24 items-center justify-center rounded-sm border border-rose-400/60 bg-black/85 px-3 text-xs font-semibold text-rose-200 active:bg-rose-950"
-              >
-                ✕ Cancel
-              </button>
+              <HudButton icon="close" label="Cancel" tone="danger" onClick={() => ctrl.cancelArmedAction()} className="min-w-24" />
             )}
             {/* Phone aiming a power (playtest 11): no minimap and the ARMY/BASE cluster steps aside, so the
                 camera jumps sit by Cancel: to the red last-intel marker, and home from the black shroud. */}
             {aimingTouch && !finished && (
-              <div className="flex gap-2">
+              <div className="flex gap-0.5">
                 {hud.strikeIntel && (
-                  <button
-                    type="button"
-                    onClick={() => ctrl.jumpToStrikeIntel()}
-                    aria-label="Look at the enemy HQ (last intel)"
-                    className="pointer-events-auto flex min-h-11 items-center justify-center rounded-sm border border-rose-400/60 bg-black/85 px-3 text-xs font-semibold text-rose-200 active:bg-rose-950"
-                  >
-                    Enemy HQ
-                  </button>
+                  <HudButton label="Enemy HQ" tone="danger" onClick={() => ctrl.jumpToStrikeIntel()} aria-label="Look at the enemy HQ (last intel)" />
                 )}
-                <button
-                  type="button"
-                  onClick={() => ctrl.centerOnHome()}
-                  aria-label="Centre on your base"
-                  className="pointer-events-auto flex min-h-11 items-center justify-center rounded-sm border border-slate-700 bg-black/85 px-3 text-xs font-semibold text-slate-200 active:bg-slate-800"
-                >
-                  Base
-                </button>
+                <HudButton label="Base" onClick={() => ctrl.centerOnHome()} aria-label="Centre on your base" />
               </div>
             )}
             {/* Nations about to drop out: abandoned, or with no buildings left. */}
             {narrow &&
               !finished &&
               nationNotices(hud).map((n) => (
-                <span key={n.key} className={`${HUD_CHIP} border-amber-400/60 text-amber-200`}>
+                <HudNote key={n.key} tone="warn" className={HUD_CHIP}>
                   <span role="status" className="sr-only">
                     {n.live}
                   </span>
                   <span aria-hidden>{n.text}</span>
-                </span>
+                </HudNote>
               ))}
             {/* Visual twin of the voice alerts (works with sound off). Phones: at most two, one while
                 placing or aiming, so the map stays clear. */}
@@ -1186,14 +1168,14 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             {/* Role gating: why the last action was refused (another seat of this nation holds the role).
                 Under the alerts, so a hint coming and going never moves a tappable alert chip (playtest 6). */}
             {narrow && !sheetOpen && hud.roleHint && !(hud.paused && !finished) && (
-              <span role="status" className="w-fit rounded-none border border-amber-400/60 bg-black/80 px-2 py-0.5 text-amber-200">
+              <HudNote role="status" tone="warn" className={HUD_CHIP}>
                 {hud.roleHint}
-              </span>
+              </HudNote>
             )}
             {narrow && lesson && (
-              <span role="status" className={`${HUD_CHIP_COLUMN} text-[#f2b544]`}>
+              <HudNote role="status" tone="main" className={HUD_CHIP_COLUMN}>
                 {lesson}
-              </span>
+              </HudNote>
             )}
             {/* Playtest 9 (phone): the tip could not be closed, lasted past a minute and doubled the Controls
                 card. It closes with its X, after the first order, and while the Controls card is open.
@@ -1202,11 +1184,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             {touch && !touchTipClosed && !hud.orderGiven && !hud.controlsOpen && !hud.placing && hud.cursorMode === 'normal' && !hud.powerTargeting && hud.elapsedSeconds < (sideways ? 30 : 90) && !(sideways && mapOpen) && (
               // Playtest 10 (844x390): the 40 px X made a one-line chip two lines tall with the X sitting low.
               // Centred, with negative margins so the touch target no longer sets the chip's height.
-              <span className="pointer-events-auto flex w-fit max-w-[calc(100vw-1rem)] short:max-w-[calc(50vw-0.75rem)] items-center gap-1 whitespace-normal border border-[var(--line)] bg-[var(--panel)] px-2 py-0.5 text-slate-300">
+              <HudNote tone="main" className={`flex items-center gap-1 ${HUD_CHIP}`}>
                 <span className="flex flex-col py-0.5">
                   {/* Stays as long as the briefing chip (playtest 11: it went after ~5 s, often while a toast covered it). */}
                   {!finished && !hud.localDefeated && (
-                    <span role="status" className="text-[#f2b544]">
+                    <span role="status" className="text-[var(--cta)]">
                       {missionShortText(hud.enemyDirection, hud.enemyDirections)}
                     </span>
                   )}
@@ -1216,11 +1198,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                   type="button"
                   onClick={() => setTouchTipClosed(true)}
                   aria-label="Close briefing"
-                  className="-my-2.5 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center text-sm text-slate-400 active:text-slate-100"
+                  className="-my-2.5 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center text-sm text-[var(--text-muted)] active:text-[var(--text-strong)]"
                 >
                   ✕
                 </button>
-              </span>
+              </HudNote>
             )}
           </div>
 
@@ -1251,24 +1233,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             <div className={aimingTouch ? 'hidden' : 'contents'}>
             {/* The one-tap ATTACK's army (playtest 6): the camera follows it; this chip stops or resumes that. */}
             {!finished && hud.armyFollow && (
-              <button
-                type="button"
-                onClick={() => ctrl.toggleFollowArmy()}
-                aria-pressed={hud.armyFollow === 'following'}
-                className={`pointer-events-auto flex min-h-11 items-center gap-2 rounded-sm border px-3 text-xs font-semibold ${
-                  hud.armyFollow === 'following'
-                    ? 'border-rose-400/70 bg-black/85 text-rose-200 active:bg-rose-950'
-                    : 'border-slate-600 bg-black/80 text-slate-200 active:bg-slate-800'
-                }`}
-              >
-                {hud.armyFollow === 'following' ? (
-                  <>
-                    Following army <span aria-hidden className="text-slate-400">✕</span>
-                  </>
-                ) : (
-                  'Watch army'
-                )}
-              </button>
+              <HudButton label={hud.armyFollow === 'following' ? 'Following army' : 'Watch army'} on={hud.armyFollow === 'following'} aria-pressed={hud.armyFollow === 'following'} onClick={() => ctrl.toggleFollowArmy()} />
             )}
             </div>
             {phoneHud && (
@@ -1414,61 +1379,36 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           />
         )}
         {backConfirmShown && (
-          <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/70 p-3">
-            <section
-              ref={backDialogRef}
-              role="alertdialog"
-              aria-modal="true"
-              aria-labelledby="back-confirm-title"
-              aria-describedby="back-confirm-body"
-              className="w-[min(26rem,100%)] rounded-sm border border-l-2 border-[#1f2a36] border-l-[#f87171] bg-[#0d131a] p-5 shadow-md shadow-black/40"
-            >
-              <h2 id="back-confirm-title" className="text-lg font-bold text-[#f87171]">
-                {isSkirmish ? 'Leave skirmish?' : 'Leave match?'}
-              </h2>
-              <p id="back-confirm-body" className="mt-2 text-sm text-[#c4ced8]">
-                {isSkirmish
-                  ? hud.elapsedSeconds >= SKIRMISH_FORFEIT_AFTER_S && !hud.localDefeated
-                    ? 'Ends this skirmish and counts as a loss: it cannot be resumed.'
-                    : 'Ends this skirmish: it cannot be resumed.'
-                  : // Playtest 10: the defeat was only said in the toast after leaving.
-                    hud.localDefeated
-                    ? 'Your nation has fallen (recorded as a defeat): you cannot rejoin a running online match.'
-                    : 'Forfeits your seat and counts as a defeat: you cannot rejoin a running online match.'}
-              </p>
-              <div className="mt-4 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  autoFocus
-                  onClick={() => {
-                    setBackConfirm(false);
-                    canvasRef.current?.focus({ preventScroll: true });
-                  }}
-                  className="min-h-11 rounded-sm border border-[#f2b544] bg-[#f2b544] px-4 py-2 text-[13px] font-semibold text-black hover:bg-[#f5c76b]"
-                >
-                  {isSkirmish ? 'Stay in skirmish' : 'Stay in match'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBackConfirm(false);
-                    if (isSkirmish && !finished && !hud.localDefeated) {
-                      // The record is written now (it counts as left); the report stays until they move on.
-                      writeRecord(outcome);
-                      // Paused for good (the dialog's own pause is undone when it closes) and no hotkeys.
-                      ctrl.endLocally();
-                      setForfeit({ stats: ctrl.statsNow(), seconds: hud.elapsedSeconds, counted: hud.elapsedSeconds >= SKIRMISH_FORFEIT_AFTER_S });
-                      return;
-                    }
-                    leave();
-                  }}
-                  className="min-h-11 rounded-sm border border-rose-500/60 px-4 py-2 text-[13px] text-rose-200 hover:bg-rose-500/15"
-                >
-                  {isSkirmish ? 'Leave skirmish' : 'Leave match'}
-                </button>
-              </div>
-            </section>
-          </div>
+          <LeaveDialog
+            ref={backDialogRef}
+            skirmish={isSkirmish}
+            cost={
+              isSkirmish
+                ? hud.elapsedSeconds >= SKIRMISH_FORFEIT_AFTER_S && !hud.localDefeated
+                  ? 'Ends this skirmish and counts as a loss: it cannot be resumed.'
+                  : 'Ends this skirmish: it cannot be resumed.'
+                : // Playtest 10: the defeat was only said in the toast after leaving.
+                  hud.localDefeated
+                  ? 'Your nation has fallen (recorded as a defeat): you cannot rejoin a running online match.'
+                  : 'Forfeits your seat and counts as a defeat: you cannot rejoin a running online match.'
+            }
+            onStay={() => {
+              setBackConfirm(false);
+              canvasRef.current?.focus({ preventScroll: true });
+            }}
+            onLeave={() => {
+              setBackConfirm(false);
+              if (isSkirmish && !finished && !hud.localDefeated) {
+                // The record is written now (it counts as left); the report stays until they move on.
+                writeRecord(outcome);
+                // Paused for good (the dialog's own pause is undone when it closes) and no hotkeys.
+                ctrl.endLocally();
+                setForfeit({ stats: ctrl.statsNow(), seconds: hud.elapsedSeconds, counted: hud.elapsedSeconds >= SKIRMISH_FORFEIT_AFTER_S });
+                return;
+              }
+              leave();
+            }}
+          />
         )}
         {narrow && diplomacyOpen && !hudFolded && !finished && !showDefeat && !connectionLost && (
           <div className="absolute right-2 top-[60px] z-20 flex max-h-[calc(100%-68px)]" onPointerUp={refocusBattlefield}>
@@ -1496,19 +1436,17 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         />
 
         {hud.catchUp && !connectionLost && (
-          <div role="status" aria-live="polite" className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-[2px]">
-            <div className="w-[min(26rem,92vw)] rounded-sm border border-teal-400/40 bg-[#0d131a]/95 p-6 text-center shadow-2xl">
-              <div className="text-[12px] text-teal-300/70">Uplink restored</div>
-              <h2 className="mt-2 text-lg font-bold text-slate-100">Reconnecting to your battle…</h2>
-              <p className="mt-2 text-sm text-slate-400">
+          <div role="status" aria-live="polite" className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--shade)] p-3">
+            <Message kicker="Connection restored" title="Reconnecting to your battle…" className="w-[min(34rem,100%)]">
+              <p>
                 Catching up on what happened while you were away
                 {hud.catchUp.secondsLeft > 0 ? ` (${formatClock(hud.catchUp.secondsLeft)} of battle to replay)` : ''}.
               </p>
-              <div className="mt-4 h-2 overflow-hidden rounded-sm border border-slate-700 bg-slate-900">
-                <div className="h-full bg-teal-400/80 transition-[width] duration-200" style={{ width: `${hud.catchUp.percent}%` }} />
+              <div className="flex items-center gap-3">
+                <Meter share={hud.catchUp.percent / 100} className="h-3.5 flex-1" />
+                <Figure>{hud.catchUp.percent}%</Figure>
               </div>
-              <div className="mt-1 text-right font-mono text-[10px] tabular-nums text-slate-400">{hud.catchUp.percent}%</div>
-            </div>
+            </Message>
           </div>
         )}
 
@@ -1524,92 +1462,58 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           }`}
         >
           {hud.paused && !finished && !backConfirmShown && !forfeit && (
-            <button
-              type="button"
-              onClick={() => ctrl.togglePause(false)}
-              className="pointer-events-auto whitespace-nowrap rounded-sm border border-amber-400/70 bg-[var(--panel-solid)] px-4 py-3 text-sm font-semibold text-amber-200 shadow-2xl hover:bg-black/95 "
-            >
-              Paused
-              <span className="ml-2 text-xs text-slate-400 sm:ml-3 ">
-                <span aria-hidden>· </span>
-                {touch ? 'Tap to resume' : 'P to resume'}
-              </span>
-            </button>
+            <BarButton tone="main" lead onClick={() => ctrl.togglePause(false)}>
+              <span className="text-[30px]">Paused</span>
+              <HudLabel className="flex items-center gap-1.5">
+                {!touch && <KeyCap k="P" />}
+                {touch ? 'Tap to resume' : 'Resume'}
+              </HudLabel>
+            </BarButton>
           )}
           {/* Paused: the refusal hint sits right under the banner (the left HUD column is behind it on phones). */}
           {/* Wide windows with the command HUD up say it in the notice slot. */}
           {hud.roleHint && !hud.view?.fallen && !rideHudUp && (narrow ? hud.paused && !finished : hudFolded || finished || hud.localDefeated) && (
-            <span
-              role="status"
-              className="max-w-full rounded-sm border border-amber-400/60 bg-[var(--panel-solid)] px-3 py-1 text-center text-[13px] text-amber-200 shadow-lg"
-            >
+            <HudNote role="status" tone="warn" className="max-w-full">
               {hud.roleHint}
-            </span>
+            </HudNote>
           )}
 
           {reconnecting && (
-            <div
-              role="status"
-              className="rounded border border-amber-400/40 bg-black/80 px-4 py-2 text-xs text-amber-200 shadow-lg"
-            >
-              Connection dropped — reconnecting…
-            </div>
+            <Bar role="status" tone="warn" lead>
+              Connection dropped: reconnecting…
+            </Bar>
           )}
 
           {waiting && !connectionLost && !reconnecting && waitingText && (
-            <div
-              role="status"
-              className="max-w-full rounded border border-amber-400/40 bg-black/80 px-4 py-2 text-center text-xs text-amber-200 shadow-lg"
-            >
-              <div>{waitingText.title}</div>
-              {waitingText.detail && <div className="mt-1 text-amber-200/75">{waitingText.detail}</div>}
+            <HudNote role="status" tone="warn" className="max-w-full">
+              <HudLabel className="block text-[20px]">{waitingText.title}</HudLabel>
+              {waitingText.detail && <div className="mt-1">{waitingText.detail}</div>}
               {/* A frozen opponent no longer holds everyone for 45 s (playtest 6): after a short wait any
                   player may go on without them (the relay parks their seat: they can still rejoin). */}
-              {stopWaitingTick !== null && (
-                <button
-                  type="button"
-                  onClick={() => getRelay().send({ type: 'STOP_WAITING', tick: stopWaitingTick })}
-                  className="pointer-events-auto mt-2 min-h-11 rounded-sm border border-amber-400/70 bg-amber-950/60 px-3 py-1.5 text-[13px] font-semibold text-amber-100 hover:bg-amber-900/70"
-                >
-                  Continue without them
-                </button>
-              )}
-            </div>
+              {stopWaitingTick !== null && <HudButton label="Continue without them" tone="main" className="mt-2 h-11" onClick={() => getRelay().send({ type: 'STOP_WAITING', tick: stopWaitingTick })} />}
+            </HudNote>
           )}
 
           {!waiting && !finished && !isSkirmish && slowText && (
-            <div role="status" className="max-w-full rounded border border-amber-400/30 bg-black/75 px-3 py-1.5 text-center text-[13px] text-amber-200/90 shadow-lg">
+            <HudNote role="status" tone="warn" className="max-w-full">
               {slowText}
-            </div>
+            </HudNote>
           )}
 
           {!waiting && !finished && parkedText && (
-            <div
-              role="status"
-              className="max-w-full rounded border border-amber-400/30 bg-black/75 px-3 py-1.5 text-center text-[13px] text-amber-200/90 shadow-lg"
-            >
+            <HudNote role="status" tone="warn" className="max-w-full">
               {parkedText}
-            </div>
+            </HudNote>
           )}
 
           {hud.desyncTick !== null && (
-            <div
-              role="alert"
-              title={`Desync at tick ${hud.desyncTick}`}
-              className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-x-3 gap-y-1.5 rounded border border-rose-500/60 bg-rose-950/90 px-4 py-2 text-center shadow-lg"
-            >
+            <HudNote role="alert" tone="err" title={`Desync at tick ${hud.desyncTick}`} className="flex max-w-full flex-wrap items-center gap-x-4 gap-y-2">
               <div>
-                <div className="text-xs font-semibold text-rose-200">{desyncCopy().title}</div>
-                <div className="mt-0.5 text-xs text-rose-100/85">{desyncCopy().detail}</div>
+                <HudLabel className="block text-[20px]">{desyncCopy().title}</HudLabel>
+                <div className="mt-0.5">{desyncCopy().detail}</div>
               </div>
-              <button
-                type="button"
-                onClick={leave}
-                className="rounded-sm border border-rose-400/70 px-3 py-1.5 text-[13px] text-rose-100 hover:bg-rose-500/20"
-              >
-                Leave match
-              </button>
-            </div>
+              <HudButton label="Leave match" tone="danger" onClick={leave} />
+            </HudNote>
           )}
         </div>
 
@@ -1623,15 +1527,15 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               lostCopy.action === 'reload'
                 ? [
                     { label: 'Reload', onClick: () => window.location.reload(), primary: true },
-                    { label: 'Back to HQ', onClick: leave },
+                    { label: 'Main menu', onClick: leave },
                   ]
                 : lostCopy.action === 'reconnect'
                   ? [
                       { label: 'Reconnect', onClick: () => void getRelay().reconnectMatch(), primary: true },
-                      { label: 'Back to HQ', onClick: leave },
+                      { label: 'Main menu', onClick: leave },
                     ]
                 : lostCopy.action === 'none'
-                  ? [{ label: 'Back to HQ', onClick: leave, primary: true }]
+                  ? [{ label: 'Main menu', onClick: leave, primary: true }]
                   : lostCopy.action === 'reopen'
                   ? [
                       {
@@ -1641,17 +1545,17 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                         busy: regrouping && voidLeader === seatId,
                       },
                       { label: 'Play again', onClick: playAgain, busy: isBusy(qp.state) },
-                      { label: 'Back to HQ', onClick: leave },
+                      { label: 'Main menu', onClick: leave },
                     ]
                   : lostCopy.action === 'regroup'
                     ? [
                         { label: hud.regroupWaiting ? `Regroup · ${hud.regroupWaiting} waiting` : 'Regroup', onClick: regroup, primary: true, busy: regrouping },
                         { label: 'Play again', onClick: playAgain, busy: isBusy(qp.state) },
-                        { label: 'Back to HQ', onClick: leave },
+                        { label: 'Main menu', onClick: leave },
                       ]
                     : [
                       { label: 'Play again', onClick: playAgain, primary: true, busy: isBusy(qp.state) },
-                      { label: 'Back to HQ', onClick: leave },
+                      { label: 'Main menu', onClick: leave },
                     ]
             }
           >
@@ -1671,7 +1575,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               if (el) ctrl.drawMinimap(el);
             }}
             aria-label="Minimap: tap to look there"
-            className="absolute bottom-20 left-3 z-10 block w-[min(46vw,240px)] touch-none rounded-sm bg-black ring-1 ring-slate-600"
+            className="absolute bottom-20 left-3 z-10 block w-[min(46vw,240px)] touch-none bg-[var(--panel-solid)] ring-4 ring-[var(--plate)]"
             style={{ aspectRatio: '2 / 1' }}
             onPointerDown={(ev) => {
               const r = ev.currentTarget.getBoundingClientRect();
@@ -1690,40 +1594,19 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         )}
 
         {finished && dismissedResults && (
-          <button
-            type="button"
-            onClick={() => setDismissedResults(false)}
-            className="absolute bottom-6 left-1/2 z-10 -translate-x-1/2 wide:bottom-[200px] rounded-sm border border-[#f2b544]/60 bg-black/80 px-4 py-2 pointer-coarse:min-h-11 text-[13px] text-[#f2b544] hover:bg-[#f2b544]/15"
-          >
-            Show results
-          </button>
+          <div className="absolute bottom-6 left-1/2 z-10 -translate-x-1/2 wide:bottom-[64px]">
+            <HudButton label="Show results" tone="main" className="h-11" onClick={() => setDismissedResults(false)} />
+          </div>
         )}
 
         {finished && holding && (
-          <div
-            className={`pointer-events-none absolute inset-0 z-20 flex flex-col items-center ${ctrl.finaleMs ? 'justify-end bg-gradient-to-t from-black/70 via-transparent via-35% to-transparent pb-[7vh]' : 'justify-center'}`}
-            role="status"
-            aria-live="assertive"
-          >
-            <div
-              className={`outcome-in border-y bg-black/55 px-10 py-4 text-4xl font-bold shadow-lg shadow-black/40 sm:text-6xl ${
-                resultsTone === 'win' ? 'border-[#2dd4bf]/60 text-[#2dd4bf]' : resultsTone === 'loss' ? 'border-slate-300/50 text-slate-100' : 'border-slate-400/60 text-slate-200'
-              }`}
-            >
-              {resultsTitle}
-            </div>
-            {ctrl.finaleMs > 0 && (
-              <>
-                <p className="mt-3 text-base text-slate-100 sm:text-lg">{resultsTone === 'loss' ? `You held for ${heldFor}` : `Won in ${heldFor}`}</p>
-                <p className="mt-1 text-xs text-slate-300">{touch ? 'Tap to skip' : 'Press any key to skip'}</p>
-              </>
-            )}
+          <Finale title={resultsTitle} tone={resultsTone} line={ctrl.finaleMs > 0 ? (resultsTone === 'loss' ? `You held for ${heldFor}` : `Won in ${heldFor}`) : null} skip={touch ? 'Tap to skip' : 'Press any key to skip'}>
             {ctrl.victor && (
               <span ref={emblemRef} hidden>
-                <NationEmblem nation={ctrl.victor} color="#f7fafc" size={256} />
+                <NationEmblem nation={ctrl.victor} color={INK} size={256} />
               </span>
             )}
-          </div>
+          </Finale>
         )}
 
         {finished && !dismissedResults && !holding && (
@@ -1737,9 +1620,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             actions={endActions('View battlefield', viewBattlefield)}
             lead={
               <>
-                {tip && <p className="mt-2 text-sm text-[#e6edf3]">{tip}</p>}
+                {tip && <p className={LEAD}>{tip}</p>}
                 {resultLeads.map((l) => (
-                  <p key={l} className="mt-2 text-sm font-semibold text-[#2dd4bf]">
+                  <p key={l} className={`${LEAD} font-semibold`}>
                     {l}
                   </p>
                 ))}
@@ -1752,15 +1635,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         )}
 
         {!finished && hud.localDefeated && dismissedDefeat && !connectionLost && (
-          <button
-            type="button"
-            onClick={() => setDismissedDefeat(false)}
-            className={`absolute left-1/2 z-10 -translate-x-1/2 rounded-sm border border-[#f87171]/60 bg-black/80 px-4 py-2 text-[13px] text-[#f87171] hover:bg-[#f87171]/15 ${
-              narrow && !(mapOpen && !sideways) ? 'bottom-20' : 'bottom-[200px]'
-            }`}
-          >
-            After-action report
-          </button>
+          <div className={`absolute left-1/2 z-10 -translate-x-1/2 ${narrow && !(mapOpen && !sideways) ? 'bottom-20' : 'bottom-[200px]'}`}>
+            <HudButton label="After-action report" tone="main" className="h-11" onClick={() => setDismissedDefeat(false)} />
+          </div>
         )}
 
         {forfeit && (
@@ -1776,7 +1653,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             actions={[
               ...(rematch ? [{ label: 'Rematch', onClick: rematch, primary: true, launches: true }] : []),
               { label: 'Change setup', onClick: changeSetup, primary: !rematch },
-              { label: 'Back to HQ', onClick: () => navigateAway(exitHref) },
+              { label: 'Main menu', onClick: () => navigateAway(exitHref) },
             ]}
           >
             {awards}
@@ -1792,8 +1669,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             roster={roster}
             actions={endActions('Keep watching', keepWatching)}
             lead={
-              tip ? <p className="mt-2 text-sm text-[#e6edf3]">{tip}</p> : allianceAlive && (
-                <p className="mt-2 text-sm font-semibold text-[#2dd4bf]">Stay to share the win if your allies hold. Leaving now counts as a defeat.</p>
+              tip ? <p className={LEAD}>{tip}</p> : allianceAlive && (
+                <p className={`${LEAD} font-semibold`}>Stay to share the win if your allies hold. Leaving now counts as a defeat.</p>
               )
             }
           >

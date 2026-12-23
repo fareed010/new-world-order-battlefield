@@ -28,19 +28,19 @@ export default function SlotOrder({
     requestAnimationFrame(() => document.getElementById(`move-${ids[i]}-${d < 0 ? 'up' : 'down'}`)?.focus());
   };
   const btn =
-    'group relative flex h-11 w-11 items-center justify-center rounded-sm border border-[var(--line-strong)] bg-[var(--panel-raised)] text-[var(--text-strong)] hover:border-[var(--accent)] aria-disabled:cursor-not-allowed aria-disabled:opacity-40';
+    'group relative flex h-11 w-11 items-center justify-center rounded-sm border border-[var(--line-strong)] bg-[var(--panel-raised)] text-[var(--text-strong)] hover:border-[var(--cta)] aria-disabled:cursor-not-allowed aria-disabled:opacity-40';
   return (
     <div className="flex flex-col gap-2">
       {nations.length === 0 ? (
-        <p className="text-xs text-[var(--text-muted)]">Start positions appear once a nation is chosen.</p>
+        <p className="text-[13px] text-[var(--text-muted)]">Start positions appear once a nation is chosen.</p>
       ) : (
         <ol id="host-reorder" className="flex flex-col gap-1.5">
           {nations.map((n, i) => (
-            <li key={n.countryId} className="flex items-center gap-2 rounded-sm border border-[var(--line)] bg-[var(--panel-raised)] px-2 py-1">
+            <li key={n.countryId} className="flex items-center gap-2 bg-[var(--wash)] px-2 py-1">
               <SlotGlyph slot={n.slot} label={`Slot ${n.slot + 1}`} />
-              <span className="font-mono text-xs tabular-nums text-[var(--text-muted)]">{n.slot + 1}</span>
+              <span className="text-[13px] tabular-nums text-[var(--text-muted)]">{n.slot + 1}</span>
               <span className="min-w-0 flex-1 truncate text-sm text-[var(--text-strong)]">{countryName(n.countryId)}</span>
-              <span className="font-mono text-[11px] text-[var(--text-muted)]">{n.seats}×</span>
+              <span className="text-[12px] text-[var(--text-muted)]">{n.seats}×</span>
               <button type="button" id={`move-${n.countryId}-up`} className={btn} aria-disabled={i === 0 || disabled || undefined} onClick={() => move(i, -1)}>
                 <span aria-hidden>↑</span>
                 <span className="sr-only">Move {countryName(n.countryId)} up</span>

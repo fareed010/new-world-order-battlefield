@@ -20,21 +20,21 @@ export default function RoomOrders({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
-        <Stencil as="h3">Room orders</Stencil>
+        <Stencil as="h3">Rules</Stencil>
         {isHost && (
-          <Button id="edit-orders" variant="secondary" size="sm" onClick={onEdit}>
+          <Button id="edit-orders" size="sm" className="menu-act-plain" onClick={onEdit}>
             Room settings
           </Button>
         )}
       </div>
-      <ul className="flex flex-wrap gap-1.5">
+      <ul className="flex flex-wrap gap-1">
         {settingsSummary(settings).map((s) => (
-          <li key={s} className="rounded-sm border border-[var(--line)] bg-[var(--panel-raised)] px-2 py-1 text-xs text-[var(--text)]">
+          <li key={s} className="lobby-word bg-[var(--wash)] px-2.5 py-1.5 text-[var(--text-strong)]">
             {s}
           </li>
         ))}
       </ul>
-      {!isHost && <p className="text-xs text-[var(--text-muted)]">Set by the host ({hostName}).</p>}
+      {!isHost && <p className="text-[13px] text-[var(--text-muted)]">Set by the host ({hostName}).</p>}
     </div>
   );
 }

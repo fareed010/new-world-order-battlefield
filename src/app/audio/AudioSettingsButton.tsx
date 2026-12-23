@@ -4,14 +4,15 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { getProfileSnapshot, getServerProfile, subscribeProfile } from '@/lib/profile';
 import { dismissToastKey, showToast } from '@/app/toasts/toastStore';
 import { getAudio } from './engine';
+import '@/app/play/[matchId]/hud/hud.css';
 import AudioMixer, { SpeakerIcon } from './AudioMixer';
 import { muteKeyClaimed } from './muteKey';
 import { turnSoundOn, updateBus } from './settings';
 import { useAudioSettings } from './useAudioSettings';
 
 /**
- * Compact audio settings: a squared speaker button that opens the comms mix (AudioMixer: a slider and
- * mute toggle per bus) in a squared, hairline-framed panel (docs/player-flows.md 9.3). Settings
+ * Compact audio settings: a speaker button that opens the mix (AudioMixer: a slider and
+ * mute toggle per bus) in a panel (docs/player-flows.md 9.3). Settings
  * persist in localStorage. While sound is off (the default) one tap turns it on instead (playtest 7:
  * phone players had to open the mixer and find the small Master toggle); the next tap opens the mix,
  * whose first row turns sound off again in one tap (playtest 9).
@@ -83,9 +84,7 @@ export default function AudioSettingsButton({
         : 'right-0 bottom-full mb-2';
 
   const inBattle = variant !== 'default';
-  const trigger = inBattle
-    ? `hud-btn ${variant === 'hud' ? 'w-full justify-start' : 'h-11'}`
-    : `inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors pointer-coarse:min-h-10 pointer-coarse:min-w-10 h-9 min-w-9 gap-1.5 border border-[var(--line)] bg-[rgba(13,19,26,0.85)] px-2 text-[13px] hover:border-[var(--accent)] hover:text-[var(--text-strong)] ${allMuted ? 'text-[var(--cta)]' : 'text-[var(--text-muted)]'}`;
+  const trigger = `hud-btn ${variant === 'hud' ? 'w-full justify-start' : 'h-11'}`;
 
   return (
     <div
@@ -128,7 +127,7 @@ export default function AudioSettingsButton({
         }}
         className={trigger}
       >
-        <SpeakerIcon muted={allMuted} className={inBattle ? 'h-[18px] w-[18px]' : 'h-4 w-4'} />
+        <SpeakerIcon muted={allMuted} className="h-[18px] w-[18px]" />
         {inBattle ? (
           <span className={variant === 'hud-icon' ? 'sr-only' : ''}>{allMuted ? 'Sound off' : 'Sound on'}</span>
         ) : (
@@ -141,7 +140,7 @@ export default function AudioSettingsButton({
           id={panelId}
           role="dialog"
           aria-label="Audio settings"
-          className={`bf-ticks absolute z-50 w-72 border border-[var(--line)] bg-[var(--panel-solid)] shadow-md shadow-black/40 ${pos}`}
+          className={`hud-panel hud-solid absolute z-50 max-h-[calc(100dvh-5rem)] w-80 max-w-[calc(100vw-1rem)] overflow-y-auto ${pos}`}
         >
           {/* Playtest 9: on a phone (no M key) the speaker turned sound on in one tap but the next tap
               opened this mix, so muting again meant finding the small Master toggle. One tap here. */}
@@ -152,7 +151,7 @@ export default function AudioSettingsButton({
                 updateBus('master', { muted: true });
                 close(true);
               }}
-              className="flex min-h-[40px] w-full items-center gap-2 border-b border-[var(--line)] px-3 text-[14px] font-semibold text-[var(--text-strong)] hover:bg-[var(--panel-raised)]"
+              className="hud-btn m-2 mb-0 h-11 w-[calc(100%-1rem)] justify-start"
             >
               <SpeakerIcon muted className="h-4 w-4" />
               Turn sound off
@@ -160,7 +159,7 @@ export default function AudioSettingsButton({
           )}
           <AudioMixer idPrefix={panelId} />
           {/* Playtest 11: 'Sound starts off. Unmute Master' stayed while sound was on. */}
-          <p className="border-t border-[var(--line)] px-3 py-2 text-[11px] leading-snug text-[var(--text-muted)]">
+          <p className="px-3 pb-3 pt-1 text-[12px] leading-snug text-[var(--text-muted)]">
             {allMuted ? 'Sound is off. Unmute Master to hear it' : 'Sound is on. Mute Master to silence it'}
             {(letterShortcuts || muteKeyClaimed()) && <span className="pointer-coarse:hidden"> (or press M)</span>}. Saved on this device.
           </p>

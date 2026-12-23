@@ -34,27 +34,27 @@ export default function SeatPlacard({
 }) {
   const [menu, setMenu] = useState(false);
   const [confirm, setConfirm] = useState(false);
-  const base = 'flex min-h-[56px] items-center gap-2 rounded-sm px-3 py-2';
+  const base = 'flex min-h-11 items-center gap-2 bg-[var(--wash)] px-3 py-2';
   if (seat.kind === 'open')
     return (
-      <li className={`${base} bg-[rgba(207,214,221,0.05)] text-sm text-[var(--text-muted)]`}>
+      <li className={`${base} lobby-word text-[var(--text-muted)]`}>
         <span aria-hidden>○</span> Open seat
       </li>
     );
   if (seat.kind === 'closed')
     return (
-      <li className={`${base} border border-[var(--line)] text-sm text-[var(--closed)]`}>
+      <li className={`${base} lobby-word text-[var(--closed)]`}>
         <span aria-hidden>✕</span> Closed
       </li>
     );
   if (seat.kind === 'ai')
     return (
-      <li className={`${base} border border-[var(--line)] bg-[var(--panel-raised)]`}>
+      <li className={`${base}`}>
         {seat.slot >= 0 && <SlotGlyph slot={seat.slot} hollow />}
         <span aria-hidden className="text-[var(--ai)]">
           ◆
         </span>
-        <span className="flex-1 text-sm font-semibold text-[var(--text-strong)]">AI commander</span>
+        <span className="menu-entry-name flex-1">AI commander</span>
         <Badge tone="ai">{aiDifficulty ?? AI_DIFFICULTY_LABEL.normal}</Badge>
       </li>
     );
@@ -65,9 +65,7 @@ export default function SeatPlacard({
   const roles = seat.roles.map((r) => r.title).join(', ') || 'no role';
   return (
     <li
-      className={`${base} border bg-[var(--panel-raised)] ${
-        seat.isMe ? 'border-[var(--line)] border-l-2 border-l-[var(--accent)]' : 'border-[var(--line)]'
-      }`}
+      className={`${base} ${seat.isMe ? 'border-l-4 border-l-[var(--cta)]' : ''}`}
     >
       <span className="sr-only">
         {p.name}, {roles}, {st.word.toLowerCase()}
@@ -81,13 +79,13 @@ export default function SeatPlacard({
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           {seat.slot >= 0 && <SlotGlyph slot={seat.slot} />}
           <span className="menu-entry-name min-w-0 break-words">{p.name}</span>
-          {seat.isMe && <Badge tone="info">You</Badge>}
-          {isHost && <Badge tone="cta">Host</Badge>}
+          {seat.isMe && <Badge tone="cta">You</Badge>}
+          {isHost && <Badge tone="slate">Host</Badge>}
           <span className="ml-auto flex items-center gap-2">
             <Badge tone={st.tone} glyph={st.glyph}>
               {st.word}
             </Badge>
-            {seat.pingMs !== null && <span className={`font-mono text-[12px] tabular-nums ${pingTone(seat.pingMs)}`}>{seat.pingMs}ms</span>}
+            {seat.pingMs !== null && <span className={`text-[13px] tabular-nums ${pingTone(seat.pingMs)}`}>{seat.pingMs}ms</span>}
           </span>
         </span>
         {seat.roles.length > 0 && (
@@ -112,7 +110,7 @@ export default function SeatPlacard({
             <span className="sr-only">Seat options for {p.name}</span>
           </button>
           {menu && (
-            <span className="absolute right-0 top-11 z-20 block w-48 rounded-sm border border-[var(--line-strong)] bg-[var(--panel-solid)] p-1 shadow-xl">
+            <span className="absolute right-0 top-11 z-20 block w-48 rounded-sm bg-[var(--panel-solid)] p-1 shadow-xl">
               <button
                 type="button"
                 autoFocus
@@ -121,7 +119,7 @@ export default function SeatPlacard({
                   setMenu(false);
                   setConfirm(true);
                 }}
-                className="min-h-[44px] w-full rounded-sm px-3 text-left text-sm font-semibold text-[var(--err)] hover:bg-[var(--err-bg)]"
+                className="min-h-[44px] w-full lobby-word px-3 text-left text-[var(--err)] hover:bg-[var(--err-bg)]"
               >
                 Remove from room
               </button>

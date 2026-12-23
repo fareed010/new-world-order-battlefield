@@ -275,7 +275,9 @@ check(shownCommanders({ name: 'Alpha', commanders: ['Ana', 'Ben'] }).join() === 
   check(splitAiName('A · B').level === null && splitAiName('FROSTBITE').callSign === 'FROSTBITE', 'splitAiName: a human name stays whole');
   const dir = path.join(__dirname, '..', '..');
   const stats = readFileSync(path.join(dir, 'MatchStats.tsx'), 'utf8');
-  check(/splitAiName\(r\.name\)/.test(stats) && /flex-nowrap items-start/.test(stats) && /r\.isLocal \? 'bg-\[#0f1d20\]'/.test(stats), 'MatchStats: call sign beside a non-wrapping dot, local row tint in the sticky name cell');
+  const css = readFileSync(path.join(dir, 'hud', 'message.css'), 'utf8');
+  check(/splitAiName\(r\.name\)/.test(stats) && /data-local=\{r\.isLocal/.test(stats) && /className="hud-score-name /.test(stats), 'MatchStats: the call sign is the name, and the own row says so to the style sheet');
+  check(/\.hud-score-name \{[^}]*position: sticky;[^}]*var\(--mine, var\(--panel-solid\)\)/.test(css) && /\[data-local\] \{\s*--mine: var\(--lit\);/.test(css), 'MatchStats: the name stays while the figures pass under it, solid, in the own row tinted as the rest of it');
   const players = readFileSync(path.join(dir, 'hud', 'PlayersDrawer.tsx'), 'utf8');
   check(/<ul aria-label="Players"/.test(players) && /splitAiName\(/.test(players) && !/grid-cols-2/.test(players), 'Players drawer: one row per nation, AI call sign as the name');
 }

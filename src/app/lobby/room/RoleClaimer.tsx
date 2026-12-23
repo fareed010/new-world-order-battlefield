@@ -32,8 +32,8 @@ export default function RoleClaimer({
   const standingBy = options.some((o) => o.reason === 'READY');
   return (
     <fieldset id="claim-roles" className="flex flex-col gap-2" aria-describedby="claim-help">
-      <legend className="text-[13px] font-semibold text-[var(--text-muted)]">Claim your roles</legend>
-      <p id="claim-help" className="text-xs text-[var(--text-muted)]">
+      <legend className="menu-label">Claim your roles</legend>
+      <p id="claim-help" className="text-[13px] text-[var(--text-muted)]">
         Unclaimed roles are shared out automatically by join order.
         {standingBy && <span className="block font-semibold text-[var(--warn)]">Stand down to change roles.</span>}
       </p>
@@ -52,27 +52,21 @@ export default function RoleClaimer({
                 aria-disabled={off || pending || undefined}
                 aria-describedby={`${descId}${reason ? ` ${reasonId}` : ''}`}
                 onClick={() => !off && !pending && onClaim(claimedMask ^ o.bit)}
-                className={`flex min-h-[52px] flex-col items-start justify-center rounded-sm border px-3 py-2 text-left transition-colors ${
-                  o.mine
-                    ? 'border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_8%,transparent)]'
-                    : 'border-[var(--line-strong)] bg-[var(--panel-raised)] hover:border-[var(--accent)]'
-                } ${off ? 'cursor-not-allowed opacity-55 hover:border-[var(--line-strong)]' : ''}`}
+                className={`menu-option ${o.mine ? 'lobby-chosen' : ''} ${off ? 'cursor-not-allowed opacity-55' : ''}`}
               >
-                <span className="flex w-full items-center justify-between gap-2 text-sm font-semibold text-[var(--text-strong)]">
+                <span className="menu-option-name">
                   {o.title}
-                  <span aria-hidden className={`font-mono text-[11px] ${o.mine ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'}`}>
-                    {o.mine ? '✓ Chosen' : '○ Take'}
-                  </span>
+                  <small>At start: {o.holderIsMe ? 'you' : (o.holder ?? 'nobody')}</small>
                 </span>
-                <span className="text-xs text-[var(--text-muted)]">
-                  At start: {o.holderIsMe ? 'you' : (o.holder ?? 'nobody')}
+                <span aria-hidden className={`lobby-word ${o.mine ? 'text-[var(--cta)]' : 'text-[var(--text-muted)]'}`}>
+                  {o.mine ? 'Chosen' : 'Take'}
                 </span>
               </button>
-              <span id={descId} className="text-xs text-[var(--text-muted)]">
+              <span id={descId} className="text-[13px] text-[var(--text-muted)]">
                 {describe(o.bit)}
               </span>
               {reason && (
-                <span id={reasonId} className="text-xs text-[var(--text-muted)]">
+                <span id={reasonId} className="text-[13px] text-[var(--text-muted)]">
                   {reason}
                 </span>
               )}
@@ -85,7 +79,7 @@ export default function RoleClaimer({
         <button
           type="button"
           onClick={() => !pending && onClaim(0)}
-          className="min-h-[44px] self-start text-sm text-[var(--accent)] hover:underline"
+          className="menu-act menu-act-small menu-act-plain self-start"
         >
           Clear my claims
         </button>

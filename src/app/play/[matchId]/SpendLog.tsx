@@ -2,6 +2,7 @@
 
 import type { EntityId } from '@/shared/types';
 import type { HudSnapshot } from './game/controller';
+import { Figure, HudFact, HudLabel, clock, edge } from './hud/ui';
 
 /**
  * Shared-nation ledger (backlog M3.4, design (i) "SpendLog" and "Production queue cancel"): who
@@ -18,32 +19,33 @@ export default function SpendLog({
   const queued = hud.queues.filter((q) => q.items.length > 0);
   if (!hud.spendLog.length && !queued.length) return null;
   return (
-    <div className="space-y-1.5 border-b border-slate-700/80 px-3 py-1.5">
+    <div className="space-y-3 px-4 pb-4">
       {queued.length > 0 && (
         <div role="group" aria-label="Production queues">
-          <div className="text-[12px] text-slate-400">Queues</div>
-          <ul className="mt-0.5 space-y-0.5">
+          <HudLabel tone="main">Queues</HudLabel>
+          <ul className="mt-1 space-y-1.5">
             {queued.map((q) => (
-              <li key={q.producerId} className="text-[12px]">
-                <span className="text-slate-400">{q.producerName}</span>
+              <li key={q.producerId}>
+                <HudFact>{q.producerName}</HudFact>
                 <span className="mt-0.5 flex flex-wrap gap-1">
                   {q.items.map((it) => (
                     <span
                       key={it.index}
                       title={`${it.name}${it.owner ? ` · queued by ${it.owner}` : ''}${it.index === 0 ? ' · in production' : ''}`}
-                      className={`inline-flex items-center gap-1 border pl-2 ${
-                        it.isLocal ? 'border-[#f2b544]/50 text-[#f2b544]' : 'border-slate-700 text-slate-300'
-                      } ${it.index === 0 ? 'bg-white/5' : ''}`}
+                      style={it.isLocal ? edge('var(--cta)') : undefined}
+                      className="hud-row inline-flex items-center gap-1.5 pl-3"
                     >
-                      <span className="max-w-[6.5rem] truncate">{it.name}</span>
-                      {it.owner && !it.isLocal && <span className="max-w-[4rem] truncate text-slate-400">{it.owner}</span>}
+                      <HudLabel tone={it.index === 0 ? undefined : 'dim'} className="max-w-[8rem] truncate">
+                        {it.name}
+                      </HudLabel>
+                      {it.owner && !it.isLocal && <HudFact className="max-w-[5rem] truncate">{it.owner}</HudFact>}
                       <button
                         type="button"
                         disabled={!it.cancellable}
                         onClick={() => onCancel(q.producerId, it.index, it.unitTypeId)}
                         aria-label={`Cancel ${it.name}`}
                         title={it.cancellable ? 'Cancel (refunds what was paid)' : 'Queued by another seat: Premier or President can cancel it'}
-                        className="flex h-6 w-6 items-center justify-center leading-none text-slate-400 hover:text-rose-300 pointer-coarse:h-11 pointer-coarse:w-11 disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:text-slate-400"
+                        className="hud-corner h-7 w-7 disabled:cursor-not-allowed pointer-coarse:h-11 pointer-coarse:w-11"
                       >
                         ✕
                       </button>
@@ -57,14 +59,20 @@ export default function SpendLog({
       )}
       {hud.spendLog.length > 0 && (
         <div role="group" aria-label="Spend log">
-          <div className="text-[12px] text-slate-400">Spend log</div>
-          <ol className="mt-0.5 space-y-px">
+          <HudLabel tone="main">Spend log</HudLabel>
+          <ol className="mt-1 space-y-1">
             {hud.spendLog.slice(0, 5).map((e) => (
-              <li key={e.id} className="flex min-w-0 items-baseline gap-1.5 text-[12px] text-slate-300">
-                <span className="shrink-0 tabular-nums text-slate-400">{Math.floor(e.atS / 60)}:{String(e.atS % 60).padStart(2, '0')}</span>
-                <span className="shrink-0 text-sky-300">{e.seatName}</span>
-                <span className="truncate">{e.text}</span>
-                {e.amount !== null && <span className="ml-auto shrink-0 tabular-nums text-amber-300">−${e.amount.toLocaleString('en-US')}</span>}
+              <li key={e.id} className="flex min-w-0 items-baseline gap-2">
+                <HudFact className="shrink-0">{clock(e.atS)}</HudFact>
+                <HudLabel tone="dim" className="shrink-0">
+                  {e.seatName}
+                </HudLabel>
+                <HudFact className="truncate text-[var(--text-strong)]">{e.text}</HudFact>
+                {e.amount !== null && (
+                  <Figure size="s" tone="main" className="ml-auto shrink-0">
+                    −${e.amount.toLocaleString('en-US')}
+                  </Figure>
+                )}
               </li>
             ))}
           </ol>

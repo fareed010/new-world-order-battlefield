@@ -68,7 +68,7 @@ function Composer({
         </Button>
       </div>
       {draft.length > 160 && (
-        <span className="self-end font-mono text-[11px] tabular-nums text-[var(--text-muted)]" aria-live="polite">
+        <span className="self-end text-[12px] tabular-nums text-[var(--text-muted)]" aria-live="polite">
           {draft.length}/{CHAT_MAX_LENGTH}
         </span>
       )}
@@ -176,7 +176,7 @@ export default function CommsPanel({
                 >
                   <span className="truncate">{c.key === 'nation' ? `Nation: ${c.label}` : c.key.startsWith('to:') ? c.label.replace('Direct: ', 'DM ') : c.label}</span>
                   {n > 0 && (
-                    <span className="rounded-sm bg-[var(--warn-bg)] px-1.5 font-mono text-[11px] text-[var(--warn)]">
+                    <span className="rounded-sm bg-[var(--warn-bg)] px-1.5 text-[12px] text-[var(--warn)]">
                       {n}
                       <span className="sr-only"> unread</span>
                     </span>
@@ -215,7 +215,7 @@ export default function CommsPanel({
             >
               Direct <span aria-hidden>▾</span>
               {dmChannels.some((c) => !openDms.includes(c.key) && unread(c.key) > 0) && (
-                <span className="font-mono text-[11px] text-[var(--warn)]">
+                <span className="text-[12px] text-[var(--warn)]">
                   ●<span className="sr-only"> unread direct messages</span>
                 </span>
               )}
@@ -238,7 +238,7 @@ export default function CommsPanel({
                       className="flex min-h-[44px] w-full items-center justify-between rounded-sm px-3 text-left text-sm text-[var(--text)] hover:bg-[var(--panel-raised)]"
                     >
                       {c.label}
-                      {unread(c.key) > 0 && <span className="font-mono text-[11px] text-[var(--warn)]">{unread(c.key)} new</span>}
+                      {unread(c.key) > 0 && <span className="text-[12px] text-[var(--warn)]">{unread(c.key)} new</span>}
                     </button>
                   </li>
                 ))}
@@ -247,7 +247,7 @@ export default function CommsPanel({
           </span>
         )}
       </div>
-      {!self?.countryId && <p className="text-xs text-[var(--text-muted)]">Join a nation to use nation and direct channels.</p>}
+      {!self?.countryId && <p className="text-[13px] text-[var(--text-muted)]">Join a nation to use nation and direct channels.</p>}
 
       <div className="relative flex min-h-0 flex-1 flex-col">
         <ol
@@ -272,14 +272,14 @@ export default function CommsPanel({
           {lines.length === 0 && (
             <li className="flex flex-col gap-1 p-2 text-[var(--text-muted)]">
               <span>No messages yet. Say hello to the room.</span>
-              <span className="text-xs">Nation and direct messages are not kept when you rejoin.</span>
+              <span className="text-[13px]">Nation and direct messages are not kept when you rejoin.</span>
             </li>
           )}
           {lines.map((m) => {
             if (m.fromId === null)
               return (
                 <li key={m.id} className="italic text-[var(--text-muted)]">
-                  <span className="mr-1.5 font-mono text-[11px] not-italic tabular-nums">{timeOf(m.serverTime)}</span>
+                  <span className="mr-1.5 text-[12px] not-italic tabular-nums">{timeOf(m.serverTime)}</span>
                   {m.text}
                 </li>
               );
@@ -287,8 +287,8 @@ export default function CommsPanel({
             const sender = lobby.players.find((p) => p.id === m.fromId);
             return (
               <li key={m.id} className="break-words leading-snug">
-                <span className="mr-1.5 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">{timeOf(m.serverTime)}</span>
-                <span className={`mr-1.5 rounded border px-1 font-mono text-[11px] font-semibold ${TAG_TONE[tag.tone]}`}>{tag.tag}</span>
+                <span className="mr-1.5 text-[12px] tabular-nums text-[var(--text-muted)]">{timeOf(m.serverTime)}</span>
+                <span className={`mr-1.5 rounded border px-1 text-[12px] font-semibold ${TAG_TONE[tag.tone]}`}>{tag.tag}</span>
                 {sender && sender.slot >= 0 && <SlotGlyph slot={sender.slot} size={11} className="mr-1 align-[-1px]" />}
                 <span className="font-semibold text-[var(--text-strong)]">
                   {m.name}
@@ -307,7 +307,7 @@ export default function CommsPanel({
               if (el) el.scrollTop = el.scrollHeight;
               setAtBottom(true);
             }}
-            className="absolute bottom-2 left-1/2 min-h-[36px] -translate-x-1/2 rounded-sm border border-[var(--accent)] bg-[var(--panel-solid)] px-3 text-xs font-semibold text-[var(--accent)]"
+            className="absolute bottom-2 left-1/2 min-h-[36px] -translate-x-1/2 bg-[var(--panel-solid)] px-3 text-[13px] font-semibold text-[var(--accent)]"
           >
             New messages ↓
           </button>

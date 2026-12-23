@@ -44,12 +44,12 @@ export default function NationBoard({
       aria-labelledby="board-title"
       className="lobby-plate max-sm:px-0"
     >
-      <Stencil as="h2" id="board-title">
-        Forces · Nation board
+      <Stencil as="h2" id="board-title" className={mine ? 'sr-only' : ''}>
+        Nations
       </Stencil>
       {mine && (
         <div className="flex flex-col gap-2">
-          <Stencil as="h3">Your assignment</Stencil>
+          <Stencil as="h3">Your nation</Stencil>
           <ul>
             <NationCard
               nation={mine}

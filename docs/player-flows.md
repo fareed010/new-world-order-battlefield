@@ -329,7 +329,7 @@ src/app/lobby/screens/EntryScreen.tsx    ~ removed from routing (kept components
 src/app/lobby/model.ts                   ~ minNations typed
 src/app/play/[matchId]/ResultsOverlay.tsx + extracted from GameCanvas.tsx 158-195 (section 6.6)
 src/app/play/[matchId]/ResultsRoster.tsx  + humans with "Pin" (adds to contacts)
-src/app/play/[matchId]/ConnectionLost.tsx + "Try rejoin" (within grace), "Play again", "Back to HQ"
+src/app/play/[matchId]/ConnectionLost.tsx + "Try rejoin" (within grace), "Play again", "Main menu"
 src/app/play/[matchId]/PlayClient.tsx    ~ record history once; touchRecent; save lastSkirmish / favourite inputs; REGROUP_OFFER toast (phase 2)
 src/app/(hub)/skirmish/SkirmishClient.tsx ~ defaults from profile; playerName = profile.callSign; saves lastSkirmish on start
 src/lib/profile.ts, history.ts, contacts.ts, emblem.ts, quickPlay.ts, roomList.ts   + section 5
@@ -409,8 +409,8 @@ Tabs again (`settings/parts.ts`), each a list of full-width rows; left and right
 - **"Service record +1"** line showing win, streak and favourite nation changes.
 - **ResultsRoster** (online): each human gets a "Pin" button.
 - **Actions** (one amber primary each):
-  - Skirmish: **Rematch** (same setup, new seed via `createSkirmish`), "Change setup" → `/skirmish`, "Back to HQ".
-  - Online: **Play again** (quick play), "Regroup" (phase 2: shown only if the relay supports it, i.e. the protocol is 24 and REGROUP is enabled), "View battlefield" (closes the overlay), "Back to HQ".
+  - Skirmish: **Rematch** (same setup, new seed via `createSkirmish`), "Change setup" → `/skirmish`, "Main menu".
+  - Online: **Play again** (quick play), "Regroup" (phase 2: shown only if the relay supports it, i.e. the protocol is 24 and REGROUP is enabled), "View battlefield" (closes the overlay), "Main menu".
 - **History:** written once on mount, keyed by matchId. The result comes from `hud.isWinner` / `hud.winnerName`; a match left before the outcome is recorded as `abandoned` on `pagehide`.
 
 ---
@@ -488,7 +488,7 @@ errors: RATE_LIMITED → toast "Hold on a second" (button disabled 2 s); PROTOCO
 - Within the 15 s grace: "Reconnecting… [Try rejoin]", using REJOIN with the stored token, as today.
 - After it, while another human seat still plays, the seat is parked (playtest 6): lockstep stops waiting on it,
   but a REJOIN reclaims it for `PARKED_HOLD_MS` (45 s) more; then SEAT_LEFT.
-- After that: "You were dropped from the battle." with [Play again] [Back to HQ]. History records `abandoned`.
+- After that: "You were dropped from the battle." with [Play again] [Main menu]. History records `abandoned`.
 - Page reload (F5) or a closed-and-reopened tab within the grace: the seat secret (match id, seat, reconnect
   token) lives in this tab's sessionStorage (`rts.rejoin`; written at START_MATCH / REJOINED / pagehide, cleared
   on Leave, at the end of the match and on a refused REJOIN). /play/[matchId] shows "Reconnecting to your
@@ -496,7 +496,7 @@ errors: RATE_LIMITED → toast "Hold on a second" (button disabled 2 s); PROTOCO
   `TICK_HISTORY_CAP`, one hour at 20 Hz) and REJOINED.heldThrough. The page rebuilds the sim from the start config
   and fast-forwards through the history behind a "Reconnecting to your battle… Catching up" progress overlay
   (input, toasts, sounds and feed reports muted; past submissions / acks not resent), then play resumes in
-  lockstep. Too late: "Seat released" with [Back to HQ]. Landing on another page within ~20 s offers a
+  lockstep. Too late: "Seat released" with [Main menu]. Landing on another page within ~20 s offers a
   "Your battle is still running · Rejoin" toast. A reload no longer sends LEAVE_ROOM, so a closed tab costs the
   other seats the 15 s grace.
 

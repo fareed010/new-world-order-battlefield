@@ -8,7 +8,7 @@ import { LEAVE_WARNING } from '../game/diplomacy';
 import SpendLog from '../SpendLog';
 import TeammateList from '../TeammateList';
 import HoldButton from './HoldButton';
-import { HudButton, PANEL, clock } from './ui';
+import { Figure, HudButton, HudFact, HudLabel, POPOVER, clock, edge, type Tone } from './ui';
 
 export type SuggestAction = 'propose' | 'accept' | 'decline' | 'cancel' | 'veto' | 'leave';
 
@@ -25,23 +25,23 @@ type Diplomacy = NonNullable<HudSnapshot['diplomacy']>;
 type Nation = HudSnapshot['nations'][number];
 
 const RELATION = {
-  self: { word: 'You', cls: 'text-[var(--ok)]' },
-  ally: { word: 'Ally', cls: 'text-[var(--info)]' },
-  leaving: { word: 'Leaving', cls: 'text-[var(--warn)]' },
-  enemy: { word: 'Enemy', cls: 'text-[var(--err)]' },
-} as const;
+  self: { word: 'You', tone: 'main' },
+  ally: { word: 'Ally', tone: 'ok' },
+  leaving: { word: 'Leaving', tone: 'warn' },
+  enemy: { word: 'Enemy', tone: 'err' },
+} as const satisfies Record<string, { word: string; tone: Tone }>;
 
 const MODE_LABEL: Record<Diplomacy['mode'], string> = { open: 'Open diplomacy', blocs: 'Starting blocs, can change', locked: 'Locked blocs' };
 
-const NOTE = 'text-[12px] leading-snug text-[var(--text-muted)]';
+const NOTE = 'text-[13px] leading-snug text-[var(--text-muted)]';
 
 function YourAlliance({ d, allies, fallen, modeLabel, actions }: { d: Diplomacy; allies: string[]; fallen: boolean; modeLabel?: string; actions: AllianceActions }) {
   const locked = d.mode === 'locked';
   return (
-    <div className="shrink-0 space-y-1.5 border-b border-[var(--line)] px-3 py-2">
-      <h3 className="flex items-baseline justify-between gap-2 text-[13px] font-semibold text-[var(--text-strong)]">
-        <span>Your alliance</span>
-        <span className="text-[12px] font-normal text-[var(--text-muted)]">{modeLabel ?? MODE_LABEL[d.mode]}</span>
+    <div className="shrink-0 space-y-1.5 px-4 pb-3">
+      <h3 className="flex items-baseline justify-between gap-2">
+        <HudLabel tone="main">Your alliance</HudLabel>
+        <HudFact>{modeLabel ?? MODE_LABEL[d.mode]}</HudFact>
       </h3>
       {fallen ? (
         <p className={NOTE}>{allies.length ? `Your nation has fallen. You still win if ${allies.join(' + ')} wins.` : 'Your nation has fallen.'}</p>
@@ -49,7 +49,7 @@ function YourAlliance({ d, allies, fallen, modeLabel, actions }: { d: Diplomacy;
         <p className={NOTE}>Alliances need 3 or more nations. In this match every nation fights alone.</p>
       ) : (
         <>
-          <p className="text-[13px] text-[var(--text)]">
+          <p className="text-[14px] text-[var(--text-strong)]">
             {allies.length ? `You + ${allies.join(' + ')}` : 'You fight alone'}
             <span className="text-[var(--text-muted)]">{allies.length ? `, ${d.size} of ${d.cap} nations` : `. An alliance holds up to ${d.cap} nations.`}</span>
           </p>
@@ -58,7 +58,7 @@ function YourAlliance({ d, allies, fallen, modeLabel, actions }: { d: Diplomacy;
           {d.leadName && !locked && d.leave.leavingInS === null && <p className={NOTE}>{splitAiName(d.leadName).callSign} speaks for your alliance and makes its offers. You can veto them.</p>}
           {!d.canAct && d.heldBy && !locked && <p className={NOTE}>Alliance decisions: {d.heldBy.replace(/^Held/, 'held')}.{d.canSuggest ? ' You can suggest a move.' : ''}</p>}
           {d.leave.leavingInS !== null ? (
-            <p className="text-[13px] font-medium text-[var(--warn)]">You leave in {clock(d.leave.leavingInS)}. Your allies may fire on you; you cannot fire back yet.</p>
+            <p className="text-[14px] font-medium text-[var(--warn)]">You leave in {clock(d.leave.leavingInS)}. Your allies may fire on you; you cannot fire back yet.</p>
           ) : (
             allies.length > 0 &&
             !locked &&
@@ -85,12 +85,12 @@ function NationActions({ n, d, fallen, actions }: { n: Nation; d: Diplomacy; fal
   const may = d.canAct || d.canSuggest;
   const act = (run: () => void, action: SuggestAction) => (d.canAct ? run : () => actions.onSuggest(action, n.id));
   const line = (text: string) => <p className={NOTE}>{text}</p>;
-  const row = 'mt-1 flex gap-1';
+  const row = 'mt-1.5 flex gap-0.5';
   if (n.viaLead !== null && !n.vetoable) return line(`Offers go to ${splitAiName(n.viaLead).callSign}, who speaks for them.`);
   if (n.proposalInS !== null)
     return (
       <>
-        <p className="text-[12px] font-medium text-[var(--info)]">Offers you an alliance, {clock(n.proposalInS)} left</p>
+        <p className="text-[13px] font-medium text-[var(--info)]">Offers you an alliance, {clock(n.proposalInS)} left</p>
         {may && (
           <div className={row}>
             <HudButton label={d.canAct ? 'Accept' : 'Suggest accept'} tone="main" className="flex-1" onClick={act(() => actions.onRespond(n.respondTo ?? n.id, true), 'accept')} />
@@ -163,38 +163,41 @@ export default function PlayersDrawer({
   const weLeave = d?.leave.leavingInS != null;
   const allies = hud.nations.filter((n) => (n.relation === 'ally' || n.relation === 'leaving') && !n.defeated).map((n) => n.countryName);
   return (
-    <section aria-labelledby="players-title" className={`${PANEL} flex max-h-full w-[min(352px,calc(100vw-1.5rem))] flex-col overflow-y-auto bg-[var(--panel-solid)] [scrollbar-width:thin]`}>
-      <header className="flex h-11 shrink-0 items-center justify-between border-b border-[var(--line)] pl-3 pr-1">
-        <h2 id="players-title" className="text-[15px] font-semibold text-[var(--text-strong)]">
+    <section aria-labelledby="players-title" className={`${POPOVER} flex max-h-full w-[min(352px,calc(100vw-1.5rem))] flex-col overflow-y-auto [scrollbar-width:thin]`}>
+      <header className="flex h-12 shrink-0 items-center justify-between pl-4 pr-1.5">
+        <h2 id="players-title" className="hud-title text-[30px]">
           Players
         </h2>
-        <button type="button" onClick={onClose} aria-label="Close players" className="flex h-9 w-9 items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-strong)] pointer-coarse:h-11 pointer-coarse:w-11">
-          <span aria-hidden>✕</span>
-        </button>
+        <HudButton icon="close" iconOnly label="Close players" onClick={onClose} className="h-9" />
       </header>
       {d && <YourAlliance d={d} allies={allies} fallen={hud.localDefeated} modeLabel={modeLabel} actions={actions} />}
-      <ul aria-label="Players" className="shrink-0 py-1">
+      <ul aria-label="Players" className="flex shrink-0 flex-col gap-1 px-2">
         {hud.players.map((p) => {
           const { callSign, level } = splitAiName(p.name);
           const rel = RELATION[p.relation];
           const nation = hud.nations.find((n) => n.id === p.id);
           return (
-            <li key={p.id} className={`px-3 py-1.5 text-[13px] leading-tight ${p.defeated ? 'text-[var(--text-dim)]' : ''}`}>
+            <li key={p.id} style={edge(p.color)} className={`hud-row px-3 py-2 pl-5 ${p.defeated ? 'text-[var(--text-dim)]' : ''}`}>
               <div className="flex items-center gap-2">
-                <span aria-hidden className="h-2.5 w-2.5 shrink-0" style={{ background: p.color }} />
                 <span className="min-w-0 flex-1">
-                  <span className={`block break-words font-medium ${p.defeated ? 'line-through' : 'text-[var(--text-strong)]'}`}>{callSign}</span>
-                  <span className="block text-[12px] text-[var(--text-muted)]">
+                  <HudLabel tone={p.defeated ? 'dim' : undefined} className={`block break-words text-[20px] ${p.defeated ? 'line-through' : ''}`}>
+                    {callSign}
+                  </HudLabel>
+                  <HudFact className="block">
                     {p.countryName}
                     {level && `, ${level}`}
-                  </span>
+                  </HudFact>
                 </span>
-                <span className={`shrink-0 text-[12px] font-medium ${p.defeated ? '' : rel.cls}`}>
-                  {p.defeated ? 'Defeated' : p.abandonedInS !== null ? `Left, out in ${clock(p.abandonedInS)}` : p.leavingInS !== null ? `${weLeave ? 'Ally for' : 'Leaving in'} ${clock(p.leavingInS)}` : rel.word}
-                </span>
+                {!p.defeated && p.abandonedInS === null && p.leavingInS === null ? (
+                  <HudLabel tone={rel.tone}>{rel.word}</HudLabel>
+                ) : (
+                  <Figure size="s" tone={p.defeated ? 'dim' : 'warn'}>
+                    {p.defeated ? 'Defeated' : p.abandonedInS !== null ? `Left, out in ${clock(p.abandonedInS)}` : `${weLeave ? 'Ally for' : 'Leaving in'} ${clock(p.leavingInS!)}`}
+                  </Figure>
+                )}
               </div>
               {d && nation && (
-                <div className="mt-1 pl-[18px] empty:hidden">
+                <div className="mt-1.5 empty:hidden">
                   {nation.relation === 'enemy' && !nation.defeated && nation.partners.length > 0 && (
                     <p className={NOTE}>Allied with {nation.partners.map((x) => splitAiName(x).callSign).join(', ')}.</p>
                   )}
@@ -205,12 +208,12 @@ export default function PlayersDrawer({
           );
         })}
       </ul>
-      {!d && <p className={`${NOTE} shrink-0 px-3 pb-2`}>Alliances are off in this match: every nation fights alone.</p>}
-      <div className="shrink-0 border-t border-[var(--line)] p-2">
+      {!d && <p className={`${NOTE} shrink-0 px-4 pt-2`}>Alliances are off in this match: every nation fights alone.</p>}
+      <div className="shrink-0 p-2">
         <HudButton label={hud.relationColors ? 'Map colours: you, allies, enemies' : 'Map colours: one per player'} k="C" onClick={onRelationColors} className="w-full" />
       </div>
       {(hud.seat.shared || hud.seat.spectator) && (
-        <div className="shrink-0 border-t border-[var(--line)]">
+        <div className="shrink-0">
           <TeammateList hud={hud} onAssign={onAssignRole} onClaim={onClaimRole} />
           {hud.seat.shared && <SpendLog hud={hud} onCancel={onCancelQueueItem} />}
         </div>

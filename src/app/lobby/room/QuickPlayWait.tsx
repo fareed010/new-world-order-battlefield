@@ -129,7 +129,7 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
           {frozen ? 'Search paused' : squad ? 'Waiting for your squad' : 'Searching for commanders'}
         </h2>
         {!frozen && (
-          <span className="font-mono text-[12px] tabular-nums text-[var(--text-muted)]" aria-hidden>
+          <span className="text-[12px] tabular-nums text-[var(--text-muted)]" aria-hidden>
             {clock(elapsed)}
           </span>
         )}
@@ -148,7 +148,7 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
           <span role="status" className="sr-only">
             Deploying vs AI in {COUNTDOWN_S} seconds
           </span>
-          <span className="font-mono tabular-nums" aria-hidden>
+          <span className="tabular-nums" aria-hidden>
             Deploying vs AI in {left} s
           </span>
           <button

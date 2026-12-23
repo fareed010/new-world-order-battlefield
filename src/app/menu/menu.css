@@ -1202,6 +1202,16 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
+/* How something stands, a rule, a job: a word or two in the menu's letters. */
+.lobby-word {
+  font: 700 17px / 1.1 var(--display);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.lobby-chosen {
+  background: linear-gradient(90deg, var(--cta) 0 15px, transparent 15px), var(--lit);
+  padding-left: 30px;
+}
 .lobby .menu-hints {
   position: static;
   flex-shrink: 0;

@@ -7,6 +7,7 @@ import { PAD } from '../game/gamepad';
 import { aimText, nationNotices, topNotice, type NoticeKind } from '../game/notices';
 import AlertSlot from './AlertSlot';
 import { FirstRide, TroubleCall } from './RideOrders';
+import { HudNote } from './ui';
 
 type Alert = HudSnapshot['alerts'][number];
 type Notice = { kind: NoticeKind; key: string; text?: string; live?: string; bad?: boolean; alert?: Alert; leaving?: BreakNotice };
@@ -64,12 +65,12 @@ export default function NoticeSlot({
       {top?.kind === 'help' && trouble && ride ? (
         <TroubleCall trouble={trouble} pad={ride.pad} views={ctrl.views} touch={touch} onDone={onDone} />
       ) : top?.text ? (
-        <div className={`w-fit max-w-full border bg-[var(--panel-solid)] px-3 py-1.5 text-center text-[13px] leading-snug text-[var(--text-strong)] ${top.bad ? 'border-[var(--err)]' : top.kind === 'answer' ? 'border-[var(--warn)]' : 'border-[var(--line-strong)]'}`}>
+        <HudNote tone={top.bad ? 'err' : top.kind === 'answer' ? 'warn' : top.kind === 'aim' || top.kind === 'lesson' ? 'main' : 'dim'} className="w-fit max-w-full">
           <span role="status" className={top.live ? 'sr-only' : ''}>
             {top.live ?? top.text}
           </span>
           {top.live && <span aria-hidden>{top.text}</span>}
-        </div>
+        </HudNote>
       ) : (
         <AlertSlot alerts={top?.alert ? [top.alert] : []} breaks={top?.leaving ? [top.leaving] : []} spaceId={goId} goKey={goKey} compact={compact} onGo={(id) => ctrl.jumpToAlert(id)} />
       )}

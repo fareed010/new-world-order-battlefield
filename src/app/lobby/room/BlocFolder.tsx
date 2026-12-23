@@ -22,20 +22,20 @@ export default function BlocFolder({
   const [more, setMore] = useState(false);
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2">
-      <div className="flex flex-col gap-1 border-b border-[var(--line-strong)] pb-2">
+      <div className="flex flex-col gap-1 pt-2">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 id={headingId} className="text-base font-semibold text-[var(--text-strong)]">
+          <h3 id={headingId} className="menu-label">
             {group.name}
           </h3>
           {isBloc && (
             <span
-              className={`text-[13px] font-semibold text-[var(--text-muted)]`}
+              className="text-[13px] text-[var(--text-muted)]"
             >
               {used ? 'Starting alignment' : diplomacy === 'open' ? 'Bloc (not used: everyone starts solo)' : 'Bloc (not used: free-for-all)'}
             </span>
           )}
         </div>
-        <div className="min-h-[2.5em] text-xs leading-snug text-[var(--text-muted)]">
+        <div className="min-h-[2.5em] text-[13px] leading-snug text-[var(--text-muted)]">
           {group.rationale ? (
             <>
               {/* Clamped on phones with a More toggle; desktop shows it whole (and has no extra tab stop). */}
@@ -47,7 +47,7 @@ export default function BlocFolder({
                 aria-expanded={more}
                 aria-controls={`${headingId}-why`}
                 onClick={() => setMore((m) => !m)}
-                className="-my-2 min-h-[44px] self-start pr-3 font-semibold text-[var(--accent)] sm:hidden"
+                className="-my-2 min-h-[44px] self-start pr-3 font-semibold text-[var(--cta)] sm:hidden"
               >
                 {more ? 'Less' : 'More'}
               </button>
@@ -56,7 +56,7 @@ export default function BlocFolder({
             <span>Nations with no starting bloc.</span>
           )}
         </div>
-        {first && <p className="text-xs text-[var(--text-muted)]">{blocDisclaimer(diplomacy)}</p>}
+        {first && <p className="text-[13px] text-[var(--text-muted)]">{blocDisclaimer(diplomacy)}</p>}
       </div>
       <ul className="flex flex-col gap-2">{children}</ul>
     </section>

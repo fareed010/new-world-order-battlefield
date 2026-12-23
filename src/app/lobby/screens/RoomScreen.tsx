@@ -286,7 +286,7 @@ export default function RoomScreen({
               {t === 'comms' && commsUnread.length > 0 && (
                 <span
                   aria-hidden
-                  className={`rounded-sm px-1.5 text-[11px] ${commsPrivate ? 'bg-[var(--warn-bg)] text-[var(--warn)]' : 'bg-[var(--panel-raised)] text-[var(--text-muted)]'}`}
+                  className={`px-1.5 text-[13px] ${commsPrivate ? 'bg-[var(--warn-bg)] text-[var(--warn)]' : 'bg-[var(--panel-raised)] text-[var(--text-muted)]'}`}
                 >
                   {commsUnread.length}
                 </span>
