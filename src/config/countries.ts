@@ -16,6 +16,7 @@ import {
   BASE_STRUCTURES,
   type StructureDefinition,
 } from './structures';
+import { arcs } from './driving';
 import { SUPPORT_POWERS, type SupportPowerDefinition, type SupportPowerId } from './supportPowers';
 import {
   BASE_UNITS,
@@ -1008,7 +1009,29 @@ export const FLEET_MODIFIERS: readonly UnitStatModifier[] = deepFreeze([
   { label: 'War at sea: Destroyer range +2', scope: { unitIds: ['destroyer'] }, stat: 'weapon.rangeTiles', flat: 2 },
 ]);
 
-/** Keyed `${countryId}|${partnerId ?? ''}|${navies}` (design (e)). */
+/** Every nation's guns in a match with MatchConfig.longGuns (SIM_VERSION 89): all alike, so what outranged what still does. */
+export const LONG_GUNS = deepFreeze({
+  /** More range for every unit and every armed structure. */
+  rangeTiles: 1,
+  /** A gun that fires straight reaches this much further yet in a player's own hands (drivenWeapon, aimedPct). */
+  aimedTiles: 4,
+  /** The same for a soldier's: with four, picking off other soldiers from afar won 87% of equal duels. */
+  soldierAimedTiles: 2,
+});
+
+/** A weapon under LONG_GUNS. */
+function longGun(w: WeaponDefinition, aimedTiles: number = LONG_GUNS.aimedTiles): WeaponDefinition {
+  const rangeTiles = w.rangeTiles + LONG_GUNS.rangeTiles;
+  return { ...w, rangeTiles, ...(arcs(w) ? {} : { aimedRangeTiles: rangeTiles + aimedTiles }) };
+}
+
+/** An armed structure under LONG_GUNS; its description names the range. */
+function longDefence({ description }: StructureDefinition, w: WeaponDefinition): Pick<StructureDefinition, 'weapon' | 'description'> {
+  const weapon = longGun(w);
+  return { weapon, description: description.replace(`within ${w.rangeTiles} tiles`, `within ${weapon.rangeTiles} tiles`) };
+}
+
+/** Keyed `${countryId}|${partnerId ?? ''}|${navies}|${longGuns}` (design (e)). */
 const techTreeCache = new Map<string, CountryTechTree>();
 
 /**
@@ -1027,15 +1050,16 @@ const techTreeCache = new Map<string, CountryTechTree>();
  * in step 5 and its economy percentages multiply the country's (integer applyPct). With partnerId
  * null / undefined the result is byte-identical to the tree before partners existed.
  *
- * `navies` (MatchConfig.navies) runs FLEET_MODIFIERS after those.
+ * `navies` (MatchConfig.navies) runs FLEET_MODIFIERS after those; `longGuns` (MatchConfig.longGuns) then lengthens
+ * every weapon (LONG_GUNS), and a unit sees at least as far as it shoots if it did before.
  *
  * Result is deep-frozen and cached; callers must not mutate it.
  * Throws on unknown country or partner, or on overrides/starting units that reference unknown units.
  */
-export function getCountryTechTree(countryId: CountryId, partnerId: PartnerId | null = null, navies = false): CountryTechTree {
+export function getCountryTechTree(countryId: CountryId, partnerId: PartnerId | null = null, navies = false, longGuns = false): CountryTechTree {
   if (!isCountryId(countryId)) throw new Error(`Unknown country: ${countryId}`);
   if (partnerId !== null && !isPartnerId(partnerId)) throw new Error(`Unknown partner: ${partnerId}`);
-  const key = `${countryId}|${partnerId ?? ''}|${navies}`;
+  const key = `${countryId}|${partnerId ?? ''}|${navies}|${longGuns}`;
   const cached = techTreeCache.get(key);
   if (cached) return cached;
 
@@ -1084,6 +1108,14 @@ export function getCountryTechTree(countryId: CountryId, partnerId: PartnerId | 
     }
   }
 
+  if (longGuns) {
+    for (const [id, u] of units) {
+      if (!u.weapon) continue;
+      const weapon = longGun(u.weapon, u.category === 'infantry' ? LONG_GUNS.soldierAimedTiles : LONG_GUNS.aimedTiles);
+      units.set(id, { ...u, weapon, sightTiles: u.sightTiles >= u.weapon.rangeTiles ? Math.max(u.sightTiles, weapon.rangeTiles) : u.sightTiles });
+    }
+  }
+
   // 6. structures
   const structures: Record<StructureTypeId, ResolvedStructure> = {};
   for (const s of Object.values(BASE_STRUCTURES) as StructureDefinition[]) {
@@ -1092,6 +1124,7 @@ export function getCountryTechTree(countryId: CountryId, partnerId: PartnerId | 
       cost: Math.max(0, applyPct(s.cost, economy.structureCostPct)),
       buildTimeTicks: s.buildTimeTicks === 0 ? 0 : Math.max(1, applyPct(s.buildTimeTicks, economy.structureBuildTimePct)),
       power: s.power > 0 ? applyPct(s.power, economy.powerOutputPct) : s.power,
+      ...(longGuns && s.weapon ? longDefence(s, s.weapon) : {}),
     };
   }
 

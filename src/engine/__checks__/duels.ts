@@ -4,19 +4,20 @@
  * a second ago. Both start worn (60-100% hp), some way apart, at random angles. A good driver must win clearly
  * more often than a plain one (points and shoots), and neither may be a sure winner.
  *
- *   npx tsx src/engine/__checks__/duels.ts [duels per pair]     prints the table
+ *   npx tsx src/engine/__checks__/duels.ts [duels per pair]     prints the tables, without and with MatchConfig.longGuns
  */
 
 import { fileURLToPath } from 'node:url';
 import { compareCommands, type GameCommand } from '@/shared/types';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
-import { ABILITIES, abilityOf } from '@/config/driving';
+import { ABILITIES, abilityOf, drivenWeapon } from '@/config/driving';
 import { Simulation } from '../Simulation';
 import { headingOf } from '../drive';
 import { Mulberry32 } from '../prng';
 import { Terrain, type Entity, type PlayerState } from '../types';
 
-type Skill = 'auto' | 'plain' | 'good';
+/** 'far': points and shoots from as far as its own aim carries, and stays there. */
+type Skill = 'auto' | 'plain' | 'good' | 'far';
 /** Ticks from seeing something to the command taking effect: reaction plus the input delay of an online match. */
 const LAG = 6;
 /** A driver changes its mind this often. */
@@ -40,11 +41,12 @@ class Arena {
   private seq = 0;
   private patience = 0;
 
-  constructor(private readonly rng: Mulberry32) {
+  constructor(private readonly rng: Mulberry32, longGuns: boolean) {
     this.sim = new Simulation({
       matchId: 'DUEL', matchSeed: 5, tickRateHz: 20, inputDelayTicks: 1, mapId: 'random',
       // The same country on both sides, and a third nation so that the match never ends.
       players: ['usa', 'usa', 'usa'].map((countryId, i) => ({ id: `n-${i}`, name: `N${i}`, slot: i, countryId })),
+      ...(longGuns ? { longGuns: true } : {}),
     });
     this.sim.state.ore.fill(0);
     for (const e of this.sim.state.entities) if (e.kind === 'unit') e.hp = 0;
@@ -94,7 +96,7 @@ class Arena {
     sim.step([...(skill === 'auto' ? [order(me, foe, 'n-0')] : []), order(foe, me, 'n-1')]);
 
     const past: Seen[] = [];
-    const reach = Math.min(def.weapon!.rangeTiles + 1, def.sightTiles + 2) * S;
+    const reach = skill === 'far' ? drivenWeapon(def.weapon!).rangeTiles * S : Math.min(def.weapon!.rangeTiles + 1, def.sightTiles + 2) * S;
     const side = rng.nextU32() & 1 ? 1 : -1;
     const ability = ABILITIES[abilityOf(def)];
     for (let t = 0; t < MAX_TICKS && me.hp > 0 && foe.hp > 0; t++) {
@@ -143,9 +145,9 @@ class Arena {
   }
 }
 
-export function duelTable(duels: number, skills: readonly Skill[] = ['auto', 'plain', 'good']): Record<string, Partial<Record<Skill, number>>> {
+export function duelTable(duels: number, skills: readonly Skill[] = ['auto', 'plain', 'good'], longGuns = false): Record<string, Partial<Record<Skill, number>>> {
   const out: Record<string, Partial<Record<Skill, number>>> = {};
-  const arena = new Arena(new Mulberry32(26));
+  const arena = new Arena(new Mulberry32(26), longGuns);
   for (const type of PAIRS) {
     out[type] = {};
     for (const skill of skills) {
@@ -160,23 +162,33 @@ export function duelTable(duels: number, skills: readonly Skill[] = ['auto', 'pl
 /** Bounds of the average over all pairs, in percent, and of any single pair. */
 const FAIR = { plain: [48, 64], good: [65, 75] } as const;
 const PAIR_GOOD = [52, 92] as const;
+/** With MatchConfig.longGuns: over 150 duels a pair the averages are 60 and 76, and forty stray by three. */
+const FAIR_LONG = { plain: [50, 67], good: [66, 79], far: [48, 70] } as const;
+const PAIR_GOOD_LONG = [52, 96] as const;
 
-export function checkDuels(duels = 40): void {
-  const table = duelTable(duels, ['plain', 'good']);
+export function checkDuels(duels = 40, longGuns = false): void {
+  const table = duelTable(duels, longGuns ? ['plain', 'good', 'far'] : ['plain', 'good'], longGuns);
   const say = JSON.stringify(table);
   const rows = Object.entries(table);
   const mean = (skill: Skill) => rows.reduce((a, [, r]) => a + (r[skill] ?? 0), 0) / rows.length;
-  const means = { plain: mean('plain'), good: mean('good') };
   const wrong: string[] = [];
-  for (const skill of ['plain', 'good'] as const) {
-    if (means[skill] < FAIR[skill][0] || means[skill] > FAIR[skill][1]) wrong.push(`${skill} wins ${means[skill].toFixed(1)}%, meant ${FAIR[skill].join('-')}%`);
+  const fair: Partial<Record<Skill, readonly [number, number]>> = longGuns ? FAIR_LONG : FAIR;
+  const [least, most] = longGuns ? PAIR_GOOD_LONG : PAIR_GOOD;
+  for (const skill of Object.keys(fair) as Skill[]) {
+    const [from, to] = fair[skill]!;
+    if (mean(skill) < from || mean(skill) > to) wrong.push(`${skill} wins ${mean(skill).toFixed(1)}%, meant ${from}-${to}%`);
   }
-  for (const [type, r] of rows) if (r.good! < PAIR_GOOD[0] || r.good! > PAIR_GOOD[1]) wrong.push(`a well-driven ${type} wins ${r.good}%`);
+  for (const [type, r] of rows) if (r.good! < least || r.good! > most) wrong.push(`a well-driven ${type} wins ${r.good}%`);
   if (wrong.length) {
     console.error(`FAIL: duels: ${wrong.join('; ')}\n${say}`);
     process.exit(1);
   }
-  console.log(`duels: against its equal a unit wins ${means.plain.toFixed(0)}% plainly driven, ${means.good.toFixed(0)}% well driven`);
+  console.log(`duels${longGuns ? ' with longer guns' : ''}: against its equal a unit wins ${mean('plain').toFixed(0)}% plainly driven, ${mean('good').toFixed(0)}% well driven${longGuns ? `, ${mean('far').toFixed(0)}% from afar` : ''}`);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) console.table(duelTable(Number(process.argv[2]) || 200));
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const duels = Number(process.argv[2]) || 200;
+  console.table(duelTable(duels));
+  console.log('With MatchConfig.longGuns:');
+  console.table(duelTable(duels, ['auto', 'plain', 'good', 'far'], true));
+}

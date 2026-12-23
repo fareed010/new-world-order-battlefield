@@ -490,6 +490,7 @@ export function createSkirmish(setup: SkirmishSetup, first = false): SkirmishSes
       raids: true,
       navies: true,
       steadyWar: true,
+      longGuns: true,
       ...(goal ? { objective: matchObjective(goal, HUMAN_PLAYER_ID) } : {}),
     },
   };

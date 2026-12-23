@@ -360,13 +360,13 @@ export function driveSpeed(unit: Pick<Entity, 'drive' | 'ability'>, speed: numbe
 const hastened = new WeakMap<object, Map<number, unknown>>();
 
 /** The weapon as it fires in a driver's hands at `tick` (reused objects). */
-export function handWeapon<W extends Pick<WeaponDefinition, 'damage' | 'rangeTiles' | 'cooldownTicks'>>(unit: Pick<Entity, 'drive' | 'ability'>, weapon: W, tick: number): W {
+export function handWeapon<W extends Pick<WeaponDefinition, 'damage' | 'rangeTiles' | 'cooldownTicks' | 'aimedRangeTiles'>>(unit: Pick<Entity, 'drive' | 'ability'>, weapon: W, tick: number): ReturnType<typeof drivenWeapon<W>> {
   const w = drivenWeapon(weapon);
   const pct = activeAbility(unit, tick)?.reloadPct ?? 100;
   if (pct === 100) return w;
   let byPct = hastened.get(w);
   if (!byPct) hastened.set(w, (byPct = new Map()));
-  let fast = byPct.get(pct) as W | undefined;
+  let fast = byPct.get(pct) as typeof w | undefined;
   if (!fast) byPct.set(pct, (fast = { ...w, cooldownTicks: Math.max(1, Math.floor((w.cooldownTicks * pct) / 100)) }));
   return fast;
 }

@@ -39,7 +39,8 @@ const SEATS = [
   seat('a-mine', 'n-0', ROLE_MINING | ROLE_PREMIER, 1),
   seat('b-all', 'n-1', 15, 0),
 ];
-const config = (seats?: MatchSeat[]): MatchConfig => ({
+const config = (seats?: MatchSeat[], rules: Partial<MatchConfig> = {}): MatchConfig => ({
+  ...rules,
   matchId: 'DRIVE',
   matchSeed: 11,
   tickRateHz: 20,
@@ -59,8 +60,8 @@ export class Field {
   readonly a: PlayerState;
   readonly b: PlayerState;
   private seq = 0;
-  constructor(seats?: MatchSeat[]) {
-    this.sim = new Simulation(config(seats));
+  constructor(seats?: MatchSeat[], rules?: Partial<MatchConfig>) {
+    this.sim = new Simulation(config(seats, rules));
     this.priv = this.sim as unknown as Priv;
     this.a = this.sim.getPlayer('n-0');
     this.b = this.sim.getPlayer('n-1');

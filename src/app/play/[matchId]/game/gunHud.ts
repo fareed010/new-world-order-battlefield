@@ -336,7 +336,8 @@ export function drawCrosshair(inp: GunHudInput, unit: Entity): void {
   if (sighted.entity || inp.explored(aim.x, aim.z)) text(ctx, range, cx + RING + 12, cy - 7, live ? INK : WARN, 12, 'left');
   text(ctx, `max ${weapon.rangeTiles}`, cx + RING + 12, cy + 8, DIM, 11, 'left', 500);
   if (sighted.entity && !sighted.canHit) text(ctx, 'WEAPON CANNOT HIT THIS', cx, cy + RING + 20, WARN, 11);
-  else if (sighted.entity && !sighted.inRange) text(ctx, 'OUT OF RANGE', cx, cy + RING + 20, WARN, 11);
+  else if (sighted.entity && !sighted.inRange) text(ctx, `OUT OF RANGE · ${Math.ceil(sighted.range - weapon.rangeTiles - 0.5)} CLOSER`, cx, cy + RING + 20, WARN, 11);
+  else if (sighted.entity && !sighted.cover && sighted.hitPct < 100) text(ctx, `LONG SHOT · ${Math.round(sighted.hitPct)}% DAMAGE`, cx, cy + RING + 20, INK, 11);
   if (sighted.cover) {
     const wall = sighted.cover.structureId ? inp.sim.getEntity(sighted.cover.structureId) : undefined;
     text(ctx, `BLOCKED BY ${(wall ? (inp.sim.getStructureDef(wall)?.name ?? 'a building') : sighted.coverIsHouse ? 'a house' : 'rock').toUpperCase()}`, cx, cy + RING + 20, WARN, 11);

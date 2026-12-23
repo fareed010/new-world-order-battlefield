@@ -57,6 +57,8 @@ export interface WeaponDefinition {
   warhead: WarheadId;
   /** Range in whole tiles. */
   rangeTiles: number;
+  /** How far a player's own aim carries it, in whole tiles, weaker with distance (MatchConfig.longGuns). Absent = DRIVEN_BONUS.rangePct. */
+  aimedRangeTiles?: number;
   /** Ticks between shots. */
   cooldownTicks: number;
   targets: readonly TargetLayer[];

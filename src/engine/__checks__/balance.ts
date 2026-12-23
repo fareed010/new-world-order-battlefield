@@ -47,6 +47,7 @@ function play(duel: Duel): Result {
     raids: true,
     navies: true,
     steadyWar: true,
+    longGuns: true,
   };
   const sim = new Simulation(config);
   const ais = config.players.map((p, i) => new AIController(sim, p.id, duel.levels[i], new Set()));

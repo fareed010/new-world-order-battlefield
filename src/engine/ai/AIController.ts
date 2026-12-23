@@ -46,6 +46,7 @@ import {
   type AIDifficulty,
   type DifficultyProfile,
 } from '@/config/ai';
+import { LONG_GUNS } from '@/config/countries';
 import { AIRLIFT } from '@/config/supportPowers';
 import { airliftRefusal, airliftUnit, landingSpot, onOwnLand } from '../airlift';
 import { MCV_UNIT_ID, MAX_UNITS_PER_COMMAND, NEUTRAL_OWNER_ID, PROPOSAL_TTL } from '../constants';
@@ -838,7 +839,7 @@ export class AIController {
     const push = this.gatheringPush(me);
     if (push) maxArmy = Math.max(maxArmy, push.units + 2);
     const buyBest = this.profile.surplusBuysBest && me.credits >= AI_ALLY_SURPLUS_CREDITS;
-    const maxRange = this.profile.maxUnitRangeTiles;
+    const maxRange = this.profile.maxUnitRangeTiles && this.profile.maxUnitRangeTiles + (this.sim.config.longGuns === true ? LONG_GUNS.rangeTiles : 0);
     // Recruit's early probes are light (SIM_VERSION 55): no tanks before heavyArmorFromTick.
     const heavyOk = this.sim.tick >= this.profile.heavyArmorFromTick;
     // A collapsed economy spends only on the harvester (SIM_VERSION 59): sale money went to infantry.

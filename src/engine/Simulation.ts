@@ -88,7 +88,7 @@ import { MapEvents, type MapEventNews } from './mapEvents';
 import { Objective, validObjective, type ObjectiveStatus } from './objective';
 import { placeTechSites } from './techSites';
 import { VETERANCY_RANKS, rankForKills } from '@/config/veterancy';
-import { ABILITIES, ABILITY_IDS, CRUSH_RADIUS, DRIVEN_BONUS, abilityOf, crushes } from '@/config/driving';
+import { ABILITIES, ABILITY_IDS, CRUSH_RADIUS, DRIVEN_BONUS, abilityOf, aimedPct, crushes } from '@/config/driving';
 import { AIRLIFT, type PowerEffect } from '@/config/supportPowers';
 import {
   AUTO_ACQUIRE_INTERVAL_TICKS,
@@ -196,7 +196,8 @@ const HARVEST_CODES: Record<HarvestState, number> = {
 
 const hasOwn = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
-type Weapon = NonNullable<ResolvedUnit['weapon']>;
+/** In a player's hands with how far it does all its damage (handWeapon). */
+type Weapon = NonNullable<ResolvedUnit['weapon']> & { fullRangeTiles?: number };
 /** Command types a seat may issue (everything except the relay-only ones). Lookup only. */
 const SEAT_COMMAND_TYPES: ReadonlySet<string> = new Set(
   COMMAND_TYPES.filter((t) => !(RELAY_COMMAND_TYPES as readonly string[]).includes(t)),
@@ -395,7 +396,7 @@ export class Simulation {
       const countryId = isCountryId(p.countryId) ? p.countryId : PLAYABLE_COUNTRY_IDS[0]; // unknown id: the first playable country (M4.1)
       // Partner grant (backlog M2.9): any known partner value is merged; absent / null / unknown = none.
       const partnerId = isPartnerId(p.partnerId) ? p.partnerId : null;
-      const tree = getCountryTechTree(countryId, partnerId, config.navies === true);
+      const tree = getCountryTechTree(countryId, partnerId, config.navies === true, config.longGuns === true);
       const techTree = config.airlift === true ? { ...tree, supportPowers: [...tree.supportPowers, AIRLIFT] } : tree;
       const spawn = map.spawns[spawnOf[nations.indexOf(p)]];
       const player: PlayerState = {
@@ -4394,7 +4395,7 @@ export class Simulation {
 
   /** `onlySeen` (a driven unit): the splash too spares what the shooter's nation does not see. */
   private fire(e: Entity, t: Entity, w: Weapon, onlySeen = false): void {
-    const dmg = this.startShot(e, w, t.id, null);
+    const dmg = applyPct(this.startShot(e, w, t.id, null), this.longShotPct(w, this.distSq(e, t), t.kind === 'structure'));
     this.revealShooter(e, t);
     const direct = this.warheadDamage(dmg, w, t);
     const duel = !e.drive && t.drive && e.category === 'infantry' && t.category === 'infantry';
@@ -4405,6 +4406,11 @@ export class Simulation {
     for (const o of this.st.entities) {
       if (o !== t && this.inSplash(e, o, w, c.x, c.y, layer) && (!onlySeen || this.seenBy(e.ownerId, o))) this.damage(o, this.warheadDamage(dmg, w, o), e);
     }
+  }
+
+  /** What is left of a shot over this distance, percent: only a player's own long shots lose any of it. */
+  private longShotPct({ rangeTiles, fullRangeTiles }: Weapon, dSq: number, structure: boolean): number {
+    return fullRangeTiles === undefined ? 100 : aimedPct({ rangeTiles, fullRangeTiles }, isqrt(dSq), structure);
   }
 
   /**
@@ -4435,7 +4441,7 @@ export class Simulation {
    * nation sees. Who is hit from beyond its sight sees the shooter, as with an aimed shot.
    */
   private fireAtGround(e: Entity, w: Weapon, x: number, y: number): void {
-    const dmg = this.startShot(e, w, null, { x, y });
+    const dmg = applyPct(this.startShot(e, w, null, { x, y }), this.longShotPct(w, (x - e.x) ** 2 + (y - e.y) ** 2, false));
     if (w.splashTiles <= 0 || !w.targets.includes('ground')) return;
     for (const o of this.st.entities) {
       if (!this.inSplash(e, o, w, x, y, 'ground') || this.isTechStructure(o) || !this.seenBy(e.ownerId, o)) continue;
@@ -5532,7 +5538,9 @@ export class Simulation {
       const c = this.centerOf(e);
       const cx = Math.floor(c.x / S);
       const cy = Math.floor(c.y / S);
-      const r = e.sightTiles + (e.drive ? DRIVEN_BONUS.sightTiles : 0) + (e.kind === 'structure' ? Math.floor(Math.max(e.tileW, e.tileH) / 2) : 0);
+      // A driver sees a tile further than his own aim carries.
+      const driven = e.drive ? Math.max(e.sightTiles + DRIVEN_BONUS.sightTiles, (this.getUnitDef(e)?.weapon?.aimedRangeTiles ?? 0) + 1) : e.sightTiles;
+      const r = driven + (e.kind === 'structure' ? Math.floor(Math.max(e.tileW, e.tileH) / 2) : 0);
       const r2 = r * r + r;
       for (let dy = -r; dy <= r; dy++) {
         const y = cy + dy;

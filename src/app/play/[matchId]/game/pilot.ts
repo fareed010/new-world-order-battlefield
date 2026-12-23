@@ -7,7 +7,7 @@
  */
 
 import { SUBTILES_PER_TILE, coverOf, drivePose, handWeapon, predictDrive, type DrivePose, type Entity, type LocalCommand, type Simulation, type Cover } from '@/engine';
-import { ABILITIES, DRIVEN_BONUS, abilityOf, type AbilityDefinition } from '@/config/driving';
+import { ABILITIES, DRIVEN_BONUS, abilityOf, aimedPct, type AbilityDefinition } from '@/config/driving';
 import type { EntityId, PlayerId } from '@/shared/types';
 import type { UnitMotion } from '../game3d/contract';
 import { HANDLING } from '../game3d/handling';
@@ -114,6 +114,8 @@ export interface Sighted {
   /** From the unit to the aimed point, in tiles. */
   range: number;
   inRange: boolean;
+  /** What is left of a shot over that distance, percent: 100 unless it is a long one. */
+  hitPct: number;
   /** The weapon can hurt it (true for plain ground). */
   canHit: boolean;
   /** What would stop the shot on its way there (rock, a building), or null. */
@@ -183,7 +185,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
   private stuckY = 0;
   /** The way it is really going while a wall turns it aside, as world yaw. */
   private slideYaw: number | null = null;
-  readonly sighted: Sighted = { entity: null, range: 0, inRange: false, canHit: true, cover: null, coverIsHouse: false };
+  readonly sighted: Sighted = { entity: null, range: 0, inRange: false, hitPct: 100, canHit: true, cover: null, coverIsHouse: false };
   /** DriveState for the renderer, reused every frame. */
   readonly drive: { unitId: EntityId; x: number; z: number; yaw: number; aim: Aim };
 
@@ -563,6 +565,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     s.range = Math.hypot(at.x - this.drive.x, at.z - this.drive.z);
     // The simulation measures to the target's edge and allows half a tile more.
     s.inRange = !!weapon && s.range <= weapon.rangeTiles + 0.5;
+    s.hitPct = weapon ? aimedPct(weapon, s.range * SUBTILES_PER_TILE, best?.kind === 'structure') : 100;
     s.canHit = !!weapon && (!best || weapon.targets.includes(best.layer));
     s.cover = weapon && best && s.inRange && s.canHit ? coverOf(sim.state, u, weapon, best) : null;
     s.coverIsHouse = !!s.cover && s.cover.structureId === 0 && this.houseBehind(s.cover, u, at);

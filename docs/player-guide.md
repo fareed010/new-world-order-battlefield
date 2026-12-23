@@ -339,7 +339,9 @@ With Simple controls on (units or a factory selected):
 | Right-click ground | Deselect |
 
 Fighting well from the driver's seat: hit a vehicle in its flank (+15%) or rear (+45%); its hull turns slower than
-its gun. Stand still for a second until the brackets close round the crosshair (+12%). Use **Q** when you are
+its gun. Stand still for a second until the brackets close round the crosshair (+12%). Your own
+aim carries a straight-firing gun further than the unit shoots on its own orders (a tank: 10 tiles, not 6), but a long shot
+does less, down to half and hardly anything to buildings; "LONG SHOT" under the crosshair says how much. Use **Q** when you are
 hit: soldiers sprint, scouts dash, tanks and ships lay smoke, artillery digs in, aircraft drop flares, and engineers,
 harvesters, MCVs and transports repair themselves and the vehicles, ships and buildings around them.
 

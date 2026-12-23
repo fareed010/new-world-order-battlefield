@@ -5,11 +5,17 @@
  * (src/engine/__checks__/duels.ts holds a well-driven unit to about 65-75% wins against its equal).
  */
 
-import type { UnitCategory, UnitDefinition, WarheadId, WeaponDefinition } from './units';
+import { SUBTILES_PER_TILE, type UnitCategory, type UnitDefinition, type WarheadId, type WeaponDefinition } from './units';
 
 export const DRIVEN_BONUS = {
   /** Weapon range, rounded to whole tiles and always at least one tile more. */
   rangePct: 110,
+  /**
+   * A long shot (MatchConfig.longGuns): full damage as far as the range above, then falling evenly to this at the end
+   * of the weapon's aimed range. Walls are built for it: a defence is broken from close by, or by artillery.
+   */
+  longShotPct: 50,
+  longShotStructurePct: 10,
   damagePct: 100,
   cooldownPct: 95,
   /** Added to its sight, so that it sees what it can hit. */
@@ -98,20 +104,33 @@ export function crushes(u: Pick<UnitDefinition, 'category' | 'armorClass'>): boo
   return u.category === 'vehicle' && u.armorClass === 'heavy';
 }
 
-type Gun = Pick<WeaponDefinition, 'damage' | 'rangeTiles' | 'cooldownTicks'>;
-const known = new WeakMap<Gun, Gun>();
+type Gun = Pick<WeaponDefinition, 'damage' | 'rangeTiles' | 'cooldownTicks' | 'aimedRangeTiles'>;
+/** A weapon in a player's hands: `fullRangeTiles` = how far it does all its damage. */
+type HandGun<W extends Gun> = W & { fullRangeTiles: number };
+const known = new WeakMap<Gun, HandGun<Gun>>();
 
 /** The weapon as it fires from a unit driven by a player (one object per weapon, reused). */
-export function drivenWeapon<W extends Gun>(w: W): W {
+export function drivenWeapon<W extends Gun>(w: W): HandGun<W> {
   let d = known.get(w);
   if (!d) {
+    const fullRangeTiles = Math.max(w.rangeTiles + 1, Math.floor((w.rangeTiles * DRIVEN_BONUS.rangePct + 50) / 100));
     d = {
       ...w,
       damage: Math.max(1, Math.floor((w.damage * DRIVEN_BONUS.damagePct) / 100)),
-      rangeTiles: Math.max(w.rangeTiles + 1, Math.floor((w.rangeTiles * DRIVEN_BONUS.rangePct + 50) / 100)),
+      rangeTiles: Math.max(fullRangeTiles, w.aimedRangeTiles ?? 0),
+      fullRangeTiles,
       cooldownTicks: Math.max(1, Math.floor((w.cooldownTicks * DRIVEN_BONUS.cooldownPct) / 100)),
     };
     known.set(w, d);
   }
-  return d as W;
+  return d as HandGun<W>;
+}
+
+/** Damage of a hand-aimed shot at this distance (subtiles), percent: 100 as far as `fullRangeTiles`. */
+export function aimedPct(w: { rangeTiles: number; fullRangeTiles: number }, distance: number, structure: boolean): number {
+  const past = distance - (w.fullRangeTiles * SUBTILES_PER_TILE + (SUBTILES_PER_TILE >> 1));
+  const over = (w.rangeTiles - w.fullRangeTiles) * SUBTILES_PER_TILE;
+  if (past <= 0 || over <= 0) return 100;
+  const least = structure ? DRIVEN_BONUS.longShotStructurePct : DRIVEN_BONUS.longShotPct;
+  return 100 - Math.floor(((100 - least) * Math.min(past, over)) / over);
 }
