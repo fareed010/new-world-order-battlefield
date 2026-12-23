@@ -5,6 +5,7 @@ import { BASE_STRUCTURES } from '@/config/structures';
 import { SUBTILES_PER_TILE } from '@/config/units';
 import type { GameController } from '../game/controller';
 import { goalProgress, goalShare } from '../game/operationGoal';
+import { HudButton, HudFact, HudLabel, Meter, STRIP, edge } from './ui';
 
 /** The building to take next: the one nearest the player's start that no friend holds. */
 function nextSite({ sim, localNationId }: GameController, typeId: string) {
@@ -22,9 +23,9 @@ export default function OperationGoal({ campaignId, ctrl, riding = false, onDone
   const share = status && goalShare(status);
   if (riding) {
     return (
-      <p data-hud="operation" className="pointer-events-none w-fit max-w-[17rem] border-l-2 border-l-[#ff5238] bg-black/70 px-2.5 py-1 text-[12px] leading-snug text-[var(--text)]">
-        <span className="font-semibold text-[var(--text-strong)]">{op.objective}</span>
-        {status && <span className="block tabular-nums">{goalProgress(status)}</span>}
+      <p data-hud="operation" style={edge('var(--cta)')} className={`${STRIP} pointer-events-none w-fit max-w-[19rem] py-1.5 pl-6 pr-5 text-[13px] leading-snug`}>
+        <span className="block font-semibold text-[var(--text-strong)]">{op.objective}</span>
+        {status && <HudFact className="text-[17px]">{goalProgress(status)}</HudFact>}
       </p>
     );
   }
@@ -34,43 +35,35 @@ export default function OperationGoal({ campaignId, ctrl, riding = false, onDone
     <section
       aria-label="Operation"
       data-hud="operation"
-      className="pointer-events-auto w-[17rem] max-w-[calc(100vw-1rem)] border border-[var(--line)] border-l-2 border-l-[#ff5238] bg-[var(--panel)] px-2.5 py-1.5 text-[13px] leading-snug"
+      style={edge('var(--cta)')}
+      className={`${STRIP} w-[19rem] max-w-[calc(100vw-1rem)] py-2 pl-7 pr-5 text-[13px] leading-snug`}
     >
-      <h2 className="font-semibold text-[var(--text-strong)]">Operation {op.codename}</h2>
-      <p className="text-[var(--text)]">{op.objective}</p>
-      {status && (
-        <p className="mt-0.5 flex flex-wrap items-center justify-between gap-x-2 tabular-nums text-[var(--text-muted)]">
-          <span className="whitespace-nowrap">{goalProgress(status)}</span>
-          {site && (
-            <span className="ml-auto flex shrink-0 gap-2">
-              <button
-                type="button"
-                className="min-h-6 px-1 font-semibold text-[var(--accent)] underline-offset-4 hover:underline pointer-coarse:min-h-11"
-                onClick={() => {
-                  ctrl.takeGoalSite(site);
-                  onDone?.();
-                }}
-              >
-                Send army
-              </button>
-              <button
-                type="button"
-                className="min-h-6 shrink-0 px-1 text-[var(--accent)] underline-offset-4 hover:underline pointer-coarse:min-h-11"
-                onClick={() => {
-                  ctrl.showGoalSite({ x: Math.floor(site.x / SUBTILES_PER_TILE), y: Math.floor(site.y / SUBTILES_PER_TILE) }, BASE_STRUCTURES[site.typeId as keyof typeof BASE_STRUCTURES].name);
-                  onDone?.();
-                }}
-              >
-                Show me
-              </button>
-            </span>
-          )}
+      <h2>
+        <HudLabel tone="main">Operation {op.codename}</HudLabel>
+      </h2>
+      <p className="text-[var(--text-strong)]">{op.objective}</p>
+      {status && <HudFact className="mt-1 block text-[17px]">{goalProgress(status)}</HudFact>}
+      {share !== null && <Meter share={share} className="mt-1 w-full" />}
+      {site && (
+        <p className="mt-1.5 flex gap-0.5">
+          <HudButton
+            label="Send army"
+            tone="main"
+            className="h-8"
+            onClick={() => {
+              ctrl.takeGoalSite(site);
+              onDone?.();
+            }}
+          />
+          <HudButton
+            label="Show me"
+            className="h-8"
+            onClick={() => {
+              ctrl.showGoalSite({ x: Math.floor(site.x / SUBTILES_PER_TILE), y: Math.floor(site.y / SUBTILES_PER_TILE) }, BASE_STRUCTURES[site.typeId as keyof typeof BASE_STRUCTURES].name);
+              onDone?.();
+            }}
+          />
         </p>
-      )}
-      {share !== null && (
-        <div aria-hidden className="mt-1 h-1 bg-white/15">
-          <div className="h-full bg-[#ff5238]" style={{ width: `${share * 100}%` }} />
-        </div>
       )}
     </section>
   );

@@ -14,6 +14,7 @@
  *                HudLabel   a heading or name, HudFact a short line under it, HudNote a sentence on a plate
  *                KeyCap     a key; its text colour is the colour of the cap; touch screens never show it
  *      Over the bare world, with no plate: add `hud-bare`.
+ *      Riding: `hud-fade` is a plate with no right end (lists at the left edge), `hud-round` a true circle under a thumb.
  * 2. Colour comes from the tokens in globals.css and says one thing: --cta the choice and the next step, --ok health and
  *    ready, --warn caution, --err danger and enemies, --info time running. A nation's colour only says whose something is.
  * 3. Numbers and names in the display face (15 px or more, it is narrow); whole sentences in the text face, 12 px or more.
@@ -215,7 +216,8 @@
   .hud-tab:is([aria-selected='false'], [aria-pressed='false']) {
     color: var(--text);
   }
-  .hud-btn[aria-disabled='true'] {
+  .hud-btn:is([aria-disabled='true'], :disabled),
+  .hud-btn:is([aria-disabled='true'], :disabled):hover {
     --foot: transparent;
     --face: transparent;
     color: var(--text-dim);
@@ -234,7 +236,7 @@
     --face: var(--cta-hover);
     color: var(--ink);
   }
-  .hud-btn:not([aria-disabled='true']):active {
+  .hud-btn:not([aria-disabled='true'], :disabled):active {
     --face: var(--cta-hover);
     color: var(--ink);
     translate: 0 1px;
@@ -332,6 +334,46 @@
       height: 44px;
       font-size: 18px;
     }
+  }
+
+  /* Riding: dark where the words are and gone after them, so the world keeps the rest. */
+  .hud-fade {
+    background: linear-gradient(90deg, var(--plate) 0 62%, transparent);
+    color: var(--text);
+  }
+  /* Under a thumb: a true circle; --ring says what it is for, --fill how far it is back. */
+  .hud-round {
+    --ring: var(--steel);
+    --face: color-mix(in srgb, var(--plate) 76%, transparent);
+    pointer-events: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    touch-action: none;
+    user-select: none;
+    border: 2px solid var(--ring);
+    border-radius: 50%;
+    background: var(--face);
+    font: 700 17px / 0.95 var(--display);
+    letter-spacing: 0.03em;
+    text-align: center;
+    text-transform: uppercase;
+    color: var(--text-strong);
+  }
+  .hud-round:active {
+    --face: var(--ring);
+    color: var(--ink);
+  }
+  .hud-round[data-on] {
+    --ring: var(--cta);
+    --face: var(--cta);
+    color: var(--ink);
+  }
+  .hud-round:focus-visible {
+    outline: 3px solid var(--cta);
+    outline-offset: 2px;
   }
 
   /* Once: what was waited for is there. */

@@ -8,7 +8,7 @@ import NoticeSlot from './NoticeSlot';
 import RideBuild, { OrderLine, RideQueue, RideSuperweapons, type RideOrder } from './RideBuild';
 import { AfterLoss, AirliftCall, SquadOrders } from './RideOrders';
 import RideMap from './RideMap';
-import { KeyCap } from './ui';
+import { HudFact, KeyCap } from './ui';
 
 /**
  * What still reaches the player on a unit and over the globe, where the command HUD is folded away: one notice at
@@ -41,8 +41,9 @@ export default function RideHud({ ownGoal, hud, ctrl, riding, narrow, touch, ord
           {view.airlift && <AirliftCall airlift={view.airlift} pad={view.pad} views={ctrl.views} onDone={onDone} />}
           <SquadOrders view={view} />
           {hud.minimapOpen && (mapShown || view.mapHint) && (
-            <span className="whitespace-nowrap bg-black/60 px-2 text-[12px] leading-6 text-[var(--text-muted)]">
-              <KeyCap k={view.pad ? PAD.map.name : 'Tab'} /> {mapShown ? 'close up' : 'whole map'}
+            <span className="hud-fade -mb-1 flex h-7 items-center gap-1.5 whitespace-nowrap pl-2 pr-8">
+              <KeyCap k={view.pad ? PAD.map.name : 'Tab'} />
+              <HudFact className="text-[17px] text-[var(--text)]">{mapShown ? 'Close up' : 'Whole map'}</HudFact>
             </span>
           )}
           {mapShown ? (

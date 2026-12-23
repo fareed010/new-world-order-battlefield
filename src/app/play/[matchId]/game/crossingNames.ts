@@ -4,9 +4,9 @@ import { isMapId, RANDOM_MAP_ID, getMapDefinition } from '@/config/maps';
 import type { MapCrossing } from '@/config/maps/types';
 import type { SimState } from '@/engine';
 import { clearRect, focusOffset, gridToScreen, worldToGrid, type Camera, type Point } from './iso';
+import { setFont } from './hudInk';
 import { minimapLayout } from './renderer';
 
-const FONT = 'system-ui, sans-serif';
 const COLOR = '#ffe2a8';
 const HALO = 'rgba(4,9,16,0.75)';
 /** A rider reads the names of crossings this near, in tiles. */
@@ -62,7 +62,7 @@ export function drawCrossingNames(
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = `600 13px ${FONT}`;
+  setFont(ctx, 'label', 19);
   for (const c of crossings) {
     let shown = alpha;
     if (rider) {
@@ -90,7 +90,7 @@ export function drawMinimapCrossings(canvas: HTMLCanvasElement, st: SimState, ca
   const L = minimapLayout(st, canvas.clientWidth || 256);
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.font = `600 9px ${FONT}`;
+  setFont(ctx, 'label', 14);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const spots = crossings.map((c) => ({ name: c.name, x: ((c.x - c.y) * 32 - L.minX) * L.k, y: (c.x + c.y + 1) * 16 * L.k }));
@@ -111,9 +111,9 @@ export function drawMinimapCrossings(canvas: HTMLCanvasElement, st: SimState, ca
   for (const { name, x, y } of spots.slice(0, MINIMAP_NAMES)) {
     const half = ctx.measureText(name).width / 2 + 1;
     const cx = Math.max(half, Math.min(L.width - half, x));
-    for (const cy of [y - 8, y + 8]) {
-      const box = [cx - half, cy - 5, cx + half, cy + 5];
-      if (cy < 5 || cy > L.height - 5 || taken.some((t) => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) continue;
+    for (const cy of [y - 9, y + 9]) {
+      const box = [cx - half, cy - 6, cx + half, cy + 6];
+      if (cy < 6 || cy > L.height - 6 || taken.some((t) => box[0] < t[2] && box[2] > t[0] && box[1] < t[3] && box[3] > t[1])) continue;
       taken.push(box);
       letter(ctx, name, cx, cy, 2.5);
       break;

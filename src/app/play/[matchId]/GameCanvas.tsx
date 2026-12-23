@@ -542,7 +542,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const resultsUp = connectionLost || showDefeat || (finished && !dismissedResults) || !!forfeit;
   // A card or dialog over the battlefield needs the mouse a ridden unit holds.
   const modalUp = backConfirmShown || resultsUp || chatOpen || hud.desyncTick !== null || hud.controlsOpen;
-  const firstRide = !hudFolded && !finished && !modalUp && !sheetOpen && !hud.placing && !hud.localDefeated ? (hud.view?.firstRide ?? null) : null;
+  const firstRide = !hudFolded && !finished && !modalUp && !sheetOpen && !hud.placing && !hud.powerTargeting && !hud.localDefeated ? (hud.view?.firstRide ?? null) : null;
   useEffect(() => {
     ctrl.views.suspend(modalUp);
   }, [ctrl, modalUp]);
@@ -1074,7 +1074,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         <HudErrorBoundary>
         {hud.view && !hud.view.opening && (finished ? dismissedResults : !hud.localDefeated) && !connectionLost && !forfeit && !backConfirmShown && (
           <div className={`absolute z-[6] ${narrow ? (riding ? 'right-2 top-2 z-20' : 'right-2 top-[42%] -translate-y-1/2') : riding ? 'right-3 top-3' : tight ? 'left-[max(50%,620px)] top-3 -translate-x-1/2 max-[1159px]:z-[4] max-[1159px]:left-auto max-[1159px]:right-3 max-[1159px]:top-[68px] max-[1159px]:translate-x-0' : 'left-[max(50%,696px)] top-3 -translate-x-1/2'}`}>
-            <ViewSwitch view={hud.view} views={ctrl.views} compact={narrow || (tight && !riding)} column={narrow && !riding} watching={finished} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
+            <ViewSwitch view={hud.view} views={ctrl.views} compact={narrow || tight} column={narrow && !riding} watching={finished} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
           </div>
         )}
         {touch && riding && hud.view && !hud.view.fallen && !hud.deck.armed && !finished && <TouchDrive view={hud.view} views={ctrl.views} onBuild={() => ctrl.stepDeck()} />}
@@ -1087,9 +1087,6 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           </div>
         )}
         {/* The command HUD folds away on a unit, over the globe and during the descent; kept mounted, so nothing in it resets. */}
-        {narrow && firstRide && (
-          <FirstRide name={firstRide} views={ctrl.views} narrow={narrow} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
-        )}
         <div className={hudFolded || resultsUp ? 'hidden' : 'contents'}>
         {/* Left HUD column: Field orders, then status chips and alerts, then (phones) the dock at the
             bottom. One flow container, so the pieces push each other down instead of stacking.
@@ -1110,7 +1107,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           {narrow && fieldOrdersPanel && (
             // Playtest 10 (phone): aiming a support power, the orders, banner, CANCEL and alerts left under half
             // the map to aim in. The orders step aside then too.
-            <div className={touch && (hud.placing || hud.powerTargeting) ? 'hidden' : 'contents'}>
+            <div className={touch && (hud.placing || hud.powerTargeting) ? 'hidden' : sheetOpen && sideways ? 'max-w-[calc(50vw-1rem)]' : 'contents'}>
             {fieldOrdersPanel}
             </div>
           )}
@@ -1236,6 +1233,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               <HudButton label={hud.armyFollow === 'following' ? 'Following army' : 'Watch army'} on={hud.armyFollow === 'following'} aria-pressed={hud.armyFollow === 'following'} onClick={() => ctrl.toggleFollowArmy()} />
             )}
             </div>
+            {narrow && firstRide && <FirstRide name={firstRide} views={ctrl.views} narrow onDone={() => canvasRef.current?.focus({ preventScroll: true })} />}
             {phoneHud && (
               <div className={`w-full ${sheetOpen ? 'invisible short:visible' : ''}`}>
                 <PhoneDock

@@ -31,7 +31,7 @@ check(topNotice(twins)?.n === 1, 'of two equal notices the first given stands');
 const TEXT: Record<NoticeKind, string> = {
   answer: 'Airstrike is not ready yet',
   last_stand: 'Your base is gone',
-  help: 'Take over the Light Tank: under fire',
+  help: 'Light Tank under fire: take over',
   danger: 'Base under attack',
   break: 'Iran is leaving your alliance',
   aim: 'Sell mode',
@@ -39,7 +39,7 @@ const TEXT: Record<NoticeKind, string> = {
   nation: 'Russia: base destroyed',
   lesson: 'Click a unit',
   info: '4 units ready',
-  offer: 'Drive the Light Tank yourself',
+  offer: 'Drive the Light Tank',
 };
 /** The slot with everything from `from` on happening at once. */
 const slot = (from: number): string => {
@@ -60,7 +60,7 @@ const slot = (from: number): string => {
     remnants: [...(on('nation') ? [{ id: 'r', self: false, units: 3, surrenderInS: 41, hasMcv: false }] : []), ...(on('last_stand') ? [{ id: 'me', self: true, units: 3, surrenderInS: 41, hasMcv: false }] : [])],
   } as unknown as HudSnapshot;
   return renderToStaticMarkup(
-    createElement(NoticeSlot, { hud, ctrl: {} as GameController, touch: false, aimWarning: null, lesson: on('lesson') ? TEXT.lesson : null, offer: on('offer') ? TEXT.offer.slice(10, -9) : null, place: '', onDone: () => undefined }),
+    createElement(NoticeSlot, { hud, ctrl: {} as GameController, touch: false, aimWarning: null, lesson: on('lesson') ? TEXT.lesson : null, offer: on('offer') ? TEXT.offer.slice(10) : null, place: '', onDone: () => undefined }),
   );
 };
 for (const [i, kind] of NOTICE_ORDER.entries()) {

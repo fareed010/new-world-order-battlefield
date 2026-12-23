@@ -2,10 +2,23 @@
 
 import type { GameController, HudSnapshot } from '../game/controller';
 import { enemySuperweaponReadyText } from '../game/hudText';
-import { clock } from './ui';
+import { Figure, HudLabel, STRIP, clock, edge } from './ui';
 
 /** From here on the timer also says what to do about it. */
 const ADVICE_S = 60;
+
+type Hostile = HudSnapshot['enemySuperweapons'][number];
+
+/** The name and the countdown. A light flashes, not the plate: the figures stay readable. */
+export function Countdown({ w }: { w: Hostile }) {
+  return (
+    <span className="flex items-center gap-2.5 whitespace-nowrap">
+      {(w.ready || w.secondsLeft < 30) && <span aria-hidden className="h-2.5 w-2.5 bg-[var(--err)] motion-safe:animate-pulse" />}
+      <HudLabel>Enemy {w.name}</HudLabel>
+      <Figure tone="err">{w.ready ? 'Ready' : clock(w.secondsLeft)}</Figure>
+    </span>
+  );
+}
 
 /**
  * Hostile superweapons, seen or not: their countdown, right under the funds and above every other panel. One line
@@ -25,14 +38,13 @@ export default function SuperweaponTimers({ hud, ctrl, touch, fold }: { hud: Hud
               ? `${w.country} ${w.name}: site not found yet. Scout to find it, then destroy it to stop the strike.`
               : `${w.country} ${w.name}: go to the site. Destroying the site stops the strike.`
           }
-          className={`pointer-events-auto w-fit max-w-[calc(100vw-1.5rem)] border border-rose-500/70 bg-rose-950/90 px-2 py-0.5 text-left text-[13px] text-rose-200 hover:brightness-125 active:brightness-125 ${touch ? 'min-h-11' : ''}`}
+          style={edge('var(--err)')}
+          className={`${STRIP} w-fit max-w-[calc(100vw-1.5rem)] py-1.5 pl-6 pr-6 text-left hover:brightness-125 focus-visible:brightness-150 active:brightness-150 ${touch ? 'min-h-11' : ''}`}
         >
-          {/* A light flashes, not the plate: the countdown stays readable. */}
-          {(w.ready || w.secondsLeft < 30) && <span aria-hidden className="mr-1.5 inline-block h-2 w-2 bg-rose-400 motion-safe:animate-pulse" />}
-          Enemy {w.name} <span className="font-mono font-semibold tabular-nums text-rose-100">{w.ready ? 'ready' : clock(w.secondsLeft)}</span>
+          <Countdown w={w} />
           {(!fold || w.ready || w.secondsLeft < ADVICE_S) && (
-            <span className="block text-[12px] text-rose-200/80">
-              {w.ready && <span className="block font-semibold text-rose-100">{enemySuperweaponReadyText(w.holdUntilSeconds)}</span>}
+            <span className="block text-[13px] leading-[17px]">
+              {w.ready && <span className="block font-semibold text-[var(--text-strong)]">{enemySuperweaponReadyText(w.holdUntilSeconds)}</span>}
               {w.siteId === null ? 'Scout to find its site, then destroy it' : `Destroy its site to stop it · ${touch ? 'tap' : 'click'} to look`}
             </span>
           )}

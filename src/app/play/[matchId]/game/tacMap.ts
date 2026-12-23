@@ -6,7 +6,7 @@
 import { NEUTRAL_OWNER_ID, SUBTILES_PER_TILE, Terrain, type Entity, type Simulation } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
 import type { RememberedStructure } from './fogMemory';
-import { DIM, FONT, HOSTILE, INK, READY, SHADOW, WARN } from './hudInk';
+import { BONE, DISC, HOSTILE, INFO, INK, PLATE, READY, SHADOW, WARN, DIM, text } from './hudInk';
 import type { Pilot } from './pilot';
 import { relationOf } from './relations';
 import type { Landmark } from './viewControl';
@@ -18,7 +18,7 @@ const VIEW_ANGLE = 0.5;
 /** A unit hit this recently blinks (ticks). */
 const BLINK_TICKS = 60;
 
-const COLOR = { self: '#59e39b', ally: '#5db8ff', enemy: '#ff5a4d', leaving: WARN, neutral: '#c9d1d9' } as const;
+const COLOR = { self: READY, ally: INFO, enemy: HOSTILE, leaving: WARN, neutral: DIM } as const;
 const GROUND: Readonly<Record<number, readonly [number, number, number]>> = {
   [Terrain.Grass]: [74, 88, 62],
   [Terrain.Rock]: [104, 101, 95],
@@ -73,7 +73,7 @@ export class TacMap {
     ctx.save();
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fillStyle = '#0a0f12';
+    ctx.fillStyle = DISC.ground;
     ctx.fill();
     ctx.clip();
     ctx.translate(cx, cy);
@@ -107,8 +107,8 @@ export class TacMap {
     ctx.clip();
     // What the player looks at.
     const cone = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-    cone.addColorStop(0, 'rgba(255,255,255,0.30)');
-    cone.addColorStop(1, 'rgba(255,255,255,0.02)');
+    cone.addColorStop(0, DISC.lookFrom);
+    cone.addColorStop(1, DISC.lookTo);
     ctx.fillStyle = cone;
     ctx.beginPath();
     ctx.moveTo(cx, cy);
@@ -134,14 +134,16 @@ export class TacMap {
     ctx.restore();
 
     ctx.save();
-    ctx.strokeStyle = 'rgba(0,0,0,0.7)';
-    ctx.lineWidth = 5;
+    ctx.strokeStyle = PLATE;
+    ctx.lineWidth = 7;
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(232,241,236,0.45)';
+    ctx.strokeStyle = BONE;
+    ctx.globalAlpha = 0.75;
     ctx.lineWidth = 1.5;
     ctx.stroke();
+    ctx.globalAlpha = 1;
     // Places beyond the rim wait on it.
     for (const l of inp.landmarks) {
       const [sx, sy] = at(l.x, l.y);
@@ -160,13 +162,8 @@ export class TacMap {
       ctx.fill();
     }
     const [nx, ny] = [cx + sin * (r - 11), cy - cos * (r - 11)];
-    ctx.font = `700 11px ${FONT}`;
-    ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = SHADOW;
-    ctx.fillText('N', nx + 1, ny + 1);
-    ctx.fillStyle = DIM;
-    ctx.fillText('N', nx, ny);
+    text(ctx, 'N', nx, ny, INK, 17);
     // The ridden unit: its hull against the look.
     ctx.translate(cx, cy);
     ctx.rotate(pilot.drive.yaw - pilot.lookYaw);
@@ -176,7 +173,7 @@ export class TacMap {
     ctx.lineTo(0, 3);
     ctx.lineTo(-5.5, 6);
     ctx.closePath();
-    ctx.strokeStyle = 'rgba(0,0,0,0.8)';
+    ctx.strokeStyle = SHADOW;
     ctx.lineWidth = 3;
     ctx.stroke();
     ctx.fillStyle = pilot.unit && pilot.unit.hp / pilot.unit.maxHp < 0.3 ? HOSTILE : READY;

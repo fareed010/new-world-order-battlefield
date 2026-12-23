@@ -5,10 +5,10 @@ import type { PlayerId } from '@/shared/types';
 import { clearRect, gridToScreen, type Camera } from './iso';
 import { mapEventLabel } from './mapEventText';
 import { pingEdgeArrow } from './hudText';
+import { CTA, INK, SHADOW, plate as slant, setFont } from './hudInk';
 
-export const EVENT_COLOR = '#f2b544';
+export const EVENT_COLOR = CTA;
 export const EVENT_RGB = '242,181,68';
-const FONT = 'ui-monospace, monospace';
 
 /** The event to go for now, or null. */
 export function currentMapEvent(sim: Simulation): MapEvent | null {
@@ -30,23 +30,21 @@ export function eventTile(e: MapEvent, from: { x: number; y: number }): { x: num
 const ARRIVED_TILES = 2;
 
 function plate(ctx: CanvasRenderingContext2D, cam: Camera, x: number, y: number, title: string, detail: string): void {
-  ctx.font = `700 12px ${FONT}`;
+  setFont(ctx, 'label', 18);
   const wide = ctx.measureText(title).width;
-  ctx.font = `500 11px ${FONT}`;
-  const w = Math.max(wide, ctx.measureText(detail).width) + 16;
+  setFont(ctx, 'fact', 16);
+  const w = Math.max(wide, ctx.measureText(detail).width) + 42;
   // Clear of the panels round the battlefield.
   const { x0, y0, x1, y1 } = clearRect(cam);
   const cx = Math.max(x0 + w / 2 + 6, Math.min(x1 - w / 2 - 6, x));
-  const cy = Math.max(y0 + 6, Math.min(y1 - 40, y));
-  ctx.fillStyle = 'rgba(8,11,14,0.78)';
-  ctx.fillRect(cx - w / 2, cy, w, 34);
+  const cy = Math.max(y0 + 6, Math.min(y1 - 48, y));
+  slant(ctx, cx - w / 2, cy, w, 42, EVENT_COLOR);
+  setFont(ctx, 'label', 18);
   ctx.fillStyle = EVENT_COLOR;
-  ctx.fillRect(cx - w / 2, cy, w, 2);
-  ctx.font = `700 12px ${FONT}`;
-  ctx.fillText(title, cx, cy + 15);
-  ctx.font = `500 11px ${FONT}`;
-  ctx.fillStyle = '#e8e4d8';
-  ctx.fillText(detail, cx, cy + 28);
+  ctx.fillText(title, cx + 4, cy + 18);
+  setFont(ctx, 'fact', 16);
+  ctx.fillStyle = INK;
+  ctx.fillText(detail, cx + 4, cy + 34);
 }
 
 /** `ctx` is the overlay canvas; `rider`: where the ridden unit is. Its compass shows the way, so no arrow on the edge. */
@@ -67,7 +65,7 @@ export function drawMapEvents(ctx: CanvasRenderingContext2D, dpr: number, cam: C
     ctx.translate(edge.x, edge.y);
     ctx.rotate(edge.angle);
     ctx.fillStyle = EVENT_COLOR;
-    ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+    ctx.strokeStyle = SHADOW;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(14, 0);

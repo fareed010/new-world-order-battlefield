@@ -6,6 +6,7 @@
 import { SUBTILES_PER_TILE, type Entity, type Simulation } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
 import { drawnAt, type DrawnPlace } from './drawnAt';
+import { DIM, HOSTILE, INFO, READY, SHADOW, WARN } from './hudInk';
 import { meetsBox, type PilotEyes } from './pilot';
 import { relationOf } from './relations';
 import type { Point } from './iso';
@@ -16,7 +17,7 @@ const MOST = 40;
 /** Fades per second, and tiles in front of the target where cover stops counting. */
 const FADE_RATE = 7;
 const BODY = 0.45;
-const COLOR = { enemy: '#ff5a4d', self: '#59e39b', ally: '#5db8ff', leaving: '#f2b544' } as const;
+const COLOR = { enemy: HOSTILE, self: READY, ally: INFO, leaving: WARN } as const;
 
 export interface MarkEyes extends PilotEyes {
   /** Screen point `up` tiles over the ground, written to `out`; false when it is behind the camera. */
@@ -80,7 +81,7 @@ export class UnitMarks {
       if (sx < -20 || sy < -20 || sx > w + 20 || sy > h + 20) continue;
       const edge = 1 - Math.max(0, far / (enemy ? REACH.enemy : REACH.friend) - 0.8) * 4;
       ctx.globalAlpha = a * edge * (enemy ? 0.95 : 0.7);
-      triangle(ctx, sx, sy, enemy ? 6.5 : 4, COLOR[rel as keyof typeof COLOR] ?? '#c9d1d9');
+      triangle(ctx, sx, sy, enemy ? 6.5 : 4, COLOR[rel as keyof typeof COLOR] ?? DIM);
     }
     ctx.globalAlpha = 1;
     if (this.shown.size > 200) this.shown.clear();
@@ -116,7 +117,7 @@ function triangle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number
   ctx.lineTo(x + r, y - r * 1.5);
   ctx.closePath();
   ctx.lineWidth = 2.5;
-  ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+  ctx.strokeStyle = SHADOW;
   ctx.stroke();
   ctx.fillStyle = color;
   ctx.fill();

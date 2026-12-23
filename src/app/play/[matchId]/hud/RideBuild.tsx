@@ -8,7 +8,8 @@ import type { OrderTold } from '../FieldOrders';
 import { PAD } from '../game/gamepad';
 import { DeckCards, DeckTabs } from './BuildDeck';
 import { DECK_W } from './hudLayout';
-import { KeyCap, PANEL, clock } from './ui';
+import { Countdown } from './SuperweaponTimers';
+import { Figure, HudButton, HudFact, HudLabel, KeyCap, POPOVER, STRIP, Ticker, clock, edge } from './ui';
 
 /** What is being built and trained, soonest first. */
 function underWay(hud: HudSnapshot): { id: string; name: string; left: number }[] {
@@ -34,9 +35,11 @@ export function OrderLine({ hud, order, pad, riding }: { hud: HudSnapshot; order
   // Folded orders still leave low power to be told of.
   const text = order?.text ?? (hud.lowPower ? (rising ? 'Power low: Power Plant under construction…' : 'Power low: build a Power Plant') : null);
   if (!text) return null;
+  const asks = !!(order?.build || order?.train);
   return (
-    <p role="status" className={`flex min-h-8 max-w-[340px] items-center gap-2 border bg-black/70 px-2.5 py-1 text-[13px] font-medium leading-tight ${hud.lowPower ? 'border-[var(--warn)] text-[var(--warn)]' : order?.build || order?.train ? 'border-[var(--cta)] text-[var(--text-strong)]' : 'border-[var(--line)] text-[var(--text)]'}`}>
-      {(order?.build || order?.train) && riding && !pad && <KeyCap k="B" className="shrink-0 text-[var(--cta)]" />} {text}
+    <p role="status" style={edge(hud.lowPower ? 'var(--warn)' : asks ? 'var(--cta)' : 'var(--steel)')} className={`${STRIP} flex min-h-9 max-w-[360px] items-center gap-2.5 py-1.5 pl-6 pr-5 text-[14px] font-medium leading-tight text-[var(--text-strong)]`}>
+      {asks && riding && !pad && <KeyCap k="B" className="text-[var(--cta)]" />}
+      <span>{text}</span>
     </p>
   );
 }
@@ -44,9 +47,8 @@ export function OrderLine({ hud, order, pad, riding }: { hud: HudSnapshot; order
 /** Enemy superweapons and their countdown. */
 export function RideSuperweapons({ hud }: { hud: HudSnapshot }) {
   return hud.enemySuperweapons.map((w) => (
-    <p key={w.key} role="status" className="flex min-h-7 items-center gap-2 border border-[var(--err)] bg-black/75 px-2.5 text-[12px] font-medium leading-tight text-[var(--text-strong)]">
-      Enemy {w.name}
-      <span className="font-mono tabular-nums text-[var(--err)]">{w.ready ? 'READY' : clock(w.secondsLeft)}</span>
+    <p key={w.key} role="status" style={edge('var(--err)')} className={`${STRIP} flex h-8 items-center pl-6 pr-5`}>
+      <Countdown w={w} />
     </p>
   ));
 }
@@ -56,21 +58,37 @@ export function RideQueue({ hud, order, pad }: { hud: HudSnapshot; order: RideOr
   const queue = underWay(hud);
   const ore = hud.baseOre;
   return (
-    <div className="pointer-events-none absolute left-4 top-3 z-[6] flex flex-col items-start gap-1 text-[13px]">
-      <p className="flex h-9 items-center gap-3 border border-[var(--line)] bg-black/65 px-3">
-        <span className="font-mono text-[16px] font-semibold tabular-nums text-[var(--text-strong)]">${hud.credits.toLocaleString('en-US')}</span>
-        <span className="flex items-center gap-1.5 text-[var(--cta)]">
-          <KeyCap k={pad ? PAD.build.name : 'Z'} /> Build
+    <div className="pointer-events-none absolute left-3 top-3 z-[6] flex flex-col items-start gap-1">
+      <p className={`${STRIP} flex h-11 items-center gap-4 pl-5 pr-6`}>
+        <Figure className="text-[28px]">
+          $<Ticker value={hud.credits} />
+        </Figure>
+        <span className="flex items-center gap-1.5">
+          <KeyCap k={pad ? PAD.build.name : 'Z'} className="text-[var(--cta)]" />
+          <HudLabel tone="main">Build</HudLabel>
         </span>
       </p>
       <RideSuperweapons hud={hud} />
-      {oreShort(ore) && <p className="flex h-6 items-center bg-black/70 px-2.5 text-[12px] font-medium text-[var(--warn)]">{oreLeftText(ore.secondsLeft ?? Infinity, ore.credits)}</p>}
-      <OrderLine hud={hud} order={order} pad={pad} riding />
-      {queue.slice(0, 3).map((b) => (
-        <p key={b.id} className="flex h-6 items-center gap-2 bg-black/60 px-2.5 text-[12px] text-[var(--text)]">
-          {b.name} <span className="font-mono tabular-nums text-[var(--accent)]">{clock(b.left)}</span>
+      {oreShort(ore) && (
+        <p className="hud-fade flex h-7 items-center pl-3 pr-12">
+          <HudFact tone="warn" className="text-[17px]">
+            {oreLeftText(ore.secondsLeft ?? Infinity, ore.credits)}
+          </HudFact>
         </p>
-      ))}
+      )}
+      <OrderLine hud={hud} order={order} pad={pad} riding />
+      {queue.length > 0 && (
+        <ul aria-label="Being built" className="hud-fade py-1 pl-3 pr-14">
+          {queue.slice(0, 3).map((b) => (
+            <li key={b.id} className="flex h-[22px] items-center gap-2.5">
+              <Figure size="s" tone="main" className="w-9">
+                {clock(b.left)}
+              </Figure>
+              <HudFact className="text-[17px] text-[var(--text)]">{b.name}</HudFact>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -95,23 +113,22 @@ export default function RideBuild({ hud, ctrl, narrow, pad }: { hud: HudSnapshot
     el.querySelector(`[data-build-card="${cursor}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [ctrl, cursor]);
   return (
-    <section aria-label="Build" className={`${PANEL} absolute z-30 border-[var(--accent)] bg-[var(--panel-solid)] ${narrow ? 'inset-x-0 bottom-0 flex h-[min(56%,460px)] flex-col short:left-1/2 short:h-[calc(100%-60px)]' : 'bottom-[148px] right-5'}`} style={narrow ? undefined : { width: DECK_W }}>
-      <header className="flex h-10 pointer-coarse:h-[45px] shrink-0 items-center gap-3 border-b border-[var(--line)] px-3 text-[13px]">
-        <h2 className="text-[14px] font-semibold text-[var(--cta)]">Build</h2>
-        <span className="font-mono font-semibold tabular-nums text-[var(--text-strong)]">${hud.credits.toLocaleString('en-US')}</span>
-        <span className="min-w-0 flex-1 truncate text-[12px] text-[var(--text-muted)]">{pad && !narrow ? '' : 'Buildings go up at your base'}</span>
-        <span className="flex shrink-0 items-center gap-3 text-[12px] text-[var(--text-muted)] pointer-coarse:hidden">
+    <section aria-label="Build" className={`${POPOVER} absolute z-30 ${narrow ? 'inset-x-0 bottom-0 flex h-[min(56%,460px)] flex-col short:left-1/2 short:h-[calc(100%-60px)]' : 'bottom-[140px] right-4'}`} style={narrow ? undefined : { width: DECK_W }}>
+      <header className="flex h-12 shrink-0 items-center gap-3 pl-4 pr-1.5">
+        <h2 className="hud-label text-[22px] text-[var(--cta)]">Build</h2>
+        <Figure className="text-[22px]">${hud.credits.toLocaleString('en-US')}</Figure>
+        <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--text-muted)]">{pad && !narrow ? '' : 'Buildings go up at your base'}</span>
+        <span className="flex shrink-0 items-center gap-3 pr-2.5 pointer-coarse:hidden">
           {(pad ? PAD_KEYS : KEYS).map(([k, does]) => (
-            <span key={k}><KeyCap k={k} /> {does}</span>
+            <span key={k} className="flex items-center gap-1.5">
+              <KeyCap k={k} />
+              <HudFact className="text-[17px]">{does}</HudFact>
+            </span>
           ))}
         </span>
-        {narrow && (
-          <button type="button" onClick={() => ctrl.releaseDeck()} className="h-full shrink-0 px-3 text-[14px] text-[var(--text-strong)]">
-            Close
-          </button>
-        )}
+        {narrow && <HudButton label="Close" aria-label="Close the build cards" onClick={() => ctrl.releaseDeck()} />}
       </header>
-      <div className="flex h-10 shrink-0 items-stretch border-b border-[var(--line)] pointer-coarse:h-[45px]">
+      <div className="flex h-9 shrink-0 items-stretch px-1.5 pointer-coarse:h-11">
         <DeckTabs hud={hud} nextId={null} onTab={(tab) => ctrl.setDeckTab(tab)} />
       </div>
       <div ref={grid} className={`grid min-h-0 content-start gap-1.5 overflow-y-auto p-2 ${narrow ? 'flex-1 grid-cols-[repeat(auto-fill,minmax(104px,1fr))]' : 'min-h-[230px] grid-cols-5'}`}>

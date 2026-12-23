@@ -1,25 +1,24 @@
 /** The picture over the third- and first-person views: crosshair, sight, target, hull, reload and compass. */
 
 import { MCV_UNIT_ID, type Entity, type Simulation } from '@/engine';
-import { TICK_RATE_HZ, type PlayerId } from '@/shared/types';
+import { TICK_RATE_HZ, type EntityId, type PlayerId } from '@/shared/types';
 import { COMPASS_SPAN, offLook, placeNames, type PlacedName } from './compassNames';
 import { PAD } from './gamepad';
 import { drawCrosshair, drawHits, drawLead, drawLowHull, drawSight, drawSplash, drawThreats, recordText, type GunHudInput } from './gunHud';
-import { DIM, FONT, HOSTILE, INK, PANEL, READY, SHADOW, WARN, line, text } from './hudInk';
+import { BONE, CTA, DARK, DIM, HOSTILE, INK, READY, SHADOW, WARN, figure, key, keyWidth, line, meter, plate, setFont, shadeBand, text } from './hudInk';
 import type { KeyLessons, Lesson } from './keyLessons';
+import type { Pilot } from './pilot';
 import type { UnitMarks } from './unitMarks';
 import type { CompassMark } from './viewControl';
 
 /** Room the compact view buttons take in the top right corner. */
-const SWITCH_W = 212;
+const SWITCH_W = 234;
 /** Room the full ones take. */
 const WIDE_SWITCH_W = 430;
 const POINTS: readonly (readonly [number, string])[] = [[0, 'N'], [45, 'NE'], [90, 'E'], [135, 'SE'], [180, 'S'], [225, 'SW'], [270, 'W'], [315, 'NW']];
 
 export interface DriveHudInput extends GunHudInput {
   dpr: number;
-  /** No keys to name on a touch screen. */
-  touch: boolean;
   /** The last input came from a gamepad: name its buttons. */
   pad: boolean;
   /** Bearings (degrees) worth knowing: enemies in sight, the bases, an attack. */
@@ -69,9 +68,10 @@ export function drawDriveHud(inp: DriveHudInput): void {
   drawTarget(inp);
   drawCompass(inp);
   drawBlocked(inp);
-  drawVitals(inp, unit, sim);
+  const felt = feel(inp, unit);
+  drawVitals(inp, unit, sim, felt);
   // On a touch screen its button says the same.
-  if (inp.mayDrive && !inp.touch) drawAbility(inp);
+  if (inp.mayDrive && !inp.touch) drawAbility(inp, felt);
   if (!inp.touch) drawKeys(inp, unit);
   ctx.restore();
 }
@@ -82,19 +82,19 @@ function wayOut({ pilot, touch, pad, mayDrive }: DriveHudInput): string {
   return a && a.wait <= 0 && a.def.speedPct > 0 ? `${touch ? 'Ability' : pad ? PAD.ability.name : 'Q'}: ${a.def.name}, then break off` : 'Break off and get repaired at your base';
 }
 
-/** A pointer over a unit that asks to be ridden: the key in a box, bobbing. */
+/** A pointer over a unit that asks to be ridden: its key on an amber plate, bobbing. */
 export function drawRideMarker(ctx: CanvasRenderingContext2D, dpr: number, x: number, y: number, key: string, nowMs: number): void {
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const top = y - 30 + Math.sin(nowMs / 260) * 4;
-  ctx.font = `700 15px ${FONT}`;
+  setFont(ctx, 'label', 22);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const half = Math.max(15, ctx.measureText(key).width / 2 + 9);
+  const half = Math.max(17, ctx.measureText(key).width / 2 + 14);
   ctx.beginPath();
-  ctx.moveTo(x - half, top - 14);
-  ctx.lineTo(x + half, top - 14);
-  ctx.lineTo(x + half, top + 14);
+  ctx.moveTo(x - half + 6, top - 15);
+  ctx.lineTo(x + half, top - 15);
+  ctx.lineTo(x + half - 6, top + 14);
   ctx.lineTo(x + 7, top + 14);
   ctx.lineTo(x, top + 23);
   ctx.lineTo(x - 7, top + 14);
@@ -103,28 +103,56 @@ export function drawRideMarker(ctx: CanvasRenderingContext2D, dpr: number, x: nu
   ctx.lineWidth = 4;
   ctx.strokeStyle = SHADOW;
   ctx.stroke();
-  ctx.fillStyle = WARN;
+  ctx.fillStyle = CTA;
   ctx.fill();
-  ctx.fillStyle = '#14100a';
+  ctx.fillStyle = DARK;
   ctx.fillText(key, x, top + 1);
   ctx.restore();
+}
+
+/** What the panel remembers of the ridden unit: the hull before the last blow, and when its ability came back. */
+interface Felt {
+  id: EntityId;
+  hull: number;
+  waited: boolean;
+  readyMs: number;
+  atMs: number;
+}
+const feelings = new WeakMap<Pilot, Felt>();
+/** Share of the hull that the pale part loses in a second. */
+const EBB = 0.45;
+const FLASH_MS = 700;
+
+function feel({ pilot, nowMs, reducedMotion }: DriveHudInput, unit: Entity): Felt {
+  const share = unit.hp / unit.maxHp;
+  let f = feelings.get(pilot);
+  if (!f || f.id !== unit.id) feelings.set(pilot, (f = { id: unit.id, hull: share, waited: false, readyMs: -Infinity, atMs: nowMs }));
+  f.hull = reducedMotion ? share : Math.max(share, f.hull - (EBB * Math.max(0, nowMs - f.atMs)) / 1000);
+  f.atMs = nowMs;
+  const a = pilot.ability();
+  const waits = !!a && a.wait > 0;
+  if (f.waited && !waits) f.readyMs = nowMs;
+  f.waited = waits;
+  return f;
 }
 
 function drawTarget({ ctx, w, h, sim, pilot, colorOf }: DriveHudInput): void {
   const e = pilot.sighted.entity;
   if (!e) return;
   const name = (e.kind === 'structure' ? sim.getStructureDef(e)?.name : sim.getUnitDef(e)?.name) ?? e.typeId;
-  const y = h / 2 - 62;
-  const width = 132;
+  const y = h / 2 - 66;
+  const width = 136;
   const x = w / 2 - width / 2;
-  text(ctx, name, w / 2, y, INK, 13);
-  ctx.fillStyle = 'rgba(0,0,0,0.65)';
-  ctx.fillRect(x - 1, y + 10, width + 2, 6);
-  ctx.fillStyle = HOSTILE;
-  ctx.fillRect(x, y + 11, width * Math.max(0, e.hp / e.maxHp), 4);
+  text(ctx, name.toUpperCase(), w / 2, y, INK, 19);
+  ctx.fillStyle = SHADOW;
+  ctx.fillRect(x - 11, y + 11, width + 15, 11);
+  meter(ctx, x, y + 13, width, 7, e.hp / e.maxHp, HOSTILE);
+  // Whose it is.
   ctx.fillStyle = colorOf(e.ownerId);
-  ctx.fillRect(x - 6, y + 10, 3, 6);
+  ctx.fillRect(x - 9, y + 13, 5, 7);
 }
+
+const PLACE_PX = 17;
 
 function drawCompass({ ctx, w, pilot, marks }: DriveHudInput): void {
   // Small windows: beside the view buttons in the corner, not under them.
@@ -139,14 +167,13 @@ function drawCompass({ ctx, w, pilot, marks }: DriveHudInput): void {
     const d = offLook(bearing, heading);
     return Math.abs(d) <= COMPASS_SPAN ? cx + (d / COMPASS_SPAN) * (width / 2) : null;
   };
-  ctx.fillStyle = PANEL;
-  ctx.fillRect(x0, y, width, height);
+  shadeBand(ctx, x0 - 24, y - 4, width + 48, height + 5);
   ctx.save();
   ctx.beginPath();
   ctx.rect(x0, y - 4, width, height + 48);
   ctx.clip();
   ctx.strokeStyle = DIM;
-  ctx.lineWidth = 1;
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
   for (let b = 0; b < 360; b += 5) {
     const x = at(b);
@@ -157,8 +184,12 @@ function drawCompass({ ctx, w, pilot, marks }: DriveHudInput): void {
   ctx.stroke();
   for (const [b, label] of POINTS) {
     const x = at(b);
-    if (x !== null) text(ctx, label, x, y + 11, b % 90 === 0 ? INK : DIM, b % 90 === 0 ? 13 : 11);
+    if (x === null) continue;
+    // Gone before the end of the strip cuts it.
+    ctx.globalAlpha = Math.max(0, Math.min(1, (width / 2 - Math.abs(x - cx) - 8) / 18));
+    text(ctx, label, x, y + 9, b % 90 === 0 ? INK : DIM, b % 90 === 0 ? 21 : 16, 'center', b % 90 === 0 ? 'label' : 'fact');
   }
+  ctx.globalAlpha = 1;
   for (const m of marks) {
     const x = at(m.bearing);
     if (x === null) continue;
@@ -170,46 +201,40 @@ function drawCompass({ ctx, w, pilot, marks }: DriveHudInput): void {
     ctx.fill();
   }
   ctx.restore();
-  ctx.fillStyle = INK;
-  ctx.beginPath();
-  ctx.moveTo(cx, y + 2);
-  ctx.lineTo(cx - 5, y - 5);
-  ctx.lineTo(cx + 5, y - 5);
-  ctx.fill();
-  ctx.font = `600 11px ${FONT}`;
+  ctx.fillStyle = BONE;
+  ctx.fillRect(cx - 1, y + height - 12, 2, 12);
+  setFont(ctx, 'label', PLACE_PX);
   // On a small window the notices begin where a second row would stand.
-  drawPlaces(ctx, placeNames(marks, heading, x0, width, small ? 1 : 2, (s) => ctx.measureText(s).width), y + height + 17);
+  drawPlaces(ctx, placeNames(marks, heading, x0, width, small ? 1 : 2, (s) => ctx.measureText(s).width), y + height + (small ? 18 : 21));
 }
 
 /** Names under the strip, with an arrow the way to turn for what lies off it. */
 function drawPlaces(ctx: CanvasRenderingContext2D, names: readonly PlacedName[], y: number): void {
   for (const { mark, text: name, left, right, row, side } of names) {
-    const top = y + row * 13;
+    const top = y + row * 18;
     if (!side) {
-      text(ctx, name, (left + right) / 2, top, mark.color, 11);
+      text(ctx, name, (left + right) / 2, top, mark.color, PLACE_PX);
       continue;
     }
     const from = side === 'left' ? left : right;
     const d = side === 'left' ? 1 : -1;
-    ctx.globalAlpha = 0.72;
     ctx.fillStyle = mark.color;
     ctx.beginPath();
     ctx.moveTo(from, top);
     ctx.lineTo(from + 8 * d, top - 5);
     ctx.lineTo(from + 8 * d, top + 5);
     ctx.fill();
-    text(ctx, name, from + 13 * d, top, mark.color, 11, side);
-    ctx.globalAlpha = 1;
+    text(ctx, name, from + 13 * d, top, mark.color, PLACE_PX, side);
   }
 }
 
 /** Held against a wall: the way round it. */
-function drawBlocked({ ctx, w, h, pilot, nowMs, reducedMotion }: DriveHudInput): void {
+function drawBlocked({ ctx, w, h, touch, pilot, nowMs, reducedMotion }: DriveHudInput): void {
   const { blocked } = pilot;
   if (blocked === null) return;
-  const y = h / 2 + 96;
-  if (blocked === 0) return text(ctx, 'BLOCKED: BACK UP', w / 2, y, WARN, 15);
-  text(ctx, `BLOCKED: GO ${blocked < 0 ? 'LEFT' : 'RIGHT'}`, w / 2, y, WARN, 15);
+  const y = touch && h > w ? h / 2 - 104 : h / 2 + 96;
+  if (blocked === 0) return text(ctx, 'BLOCKED: BACK UP', w / 2, y, WARN, 24);
+  text(ctx, `BLOCKED: GO ${blocked < 0 ? 'LEFT' : 'RIGHT'}`, w / 2, y, WARN, 24);
   const x = w / 2 + blocked * (96 + (reducedMotion ? 0 : 6 * Math.sin(nowMs / 130)));
   line(ctx, WARN, 3, () => {
     ctx.moveTo(x - 7 * blocked, y - 8);
@@ -218,50 +243,61 @@ function drawBlocked({ ctx, w, h, pilot, nowMs, reducedMotion }: DriveHudInput):
   });
 }
 
-function drawVitals({ ctx, h, w, touch }: DriveHudInput, unit: Entity, sim: Simulation): void {
+/** Held sideways, a phone has the round map beside it. */
+const panelOf = (w: number, h: number) => (w < 640 ? { x: w - 178, width: 170 } : h < 500 ? { x: w - 224, width: 216 } : { x: w - 276, width: 260 });
+const VITALS_H = 66;
+const ABILITY_H = 42;
+
+const hullColor = (share: number) => (share > 0.6 ? READY : share > 0.3 ? WARN : HOSTILE);
+
+/** The hull in large figures, whose it is, and what its next rank takes. */
+function drawVitals({ ctx, h, w, touch }: DriveHudInput, unit: Entity, sim: Simulation, felt: Felt): void {
   const def = sim.getUnitDef(unit);
-  const width = w < 640 ? 170 : 230;
-  const x = w - width - (w < 640 ? 8 : 20);
-  const y = touch ? 66 : h - 82;
+  const { x, width } = panelOf(w, h);
+  const small = width < 200;
+  const y = touch ? 66 : h - VITALS_H - 16;
   const share = Math.max(0, unit.hp / unit.maxHp);
-  ctx.fillStyle = PANEL;
-  ctx.fillRect(x, y, width, 62);
-  ctx.fillStyle = share > 0.6 ? READY : share > 0.3 ? WARN : HOSTILE;
-  ctx.fillRect(x, y, 3, 62);
-  text(ctx, def?.name ?? unit.typeId, x + 14, y + 16, INK, 13, 'left');
-  text(ctx, `${Math.ceil(unit.hp)} / ${unit.maxHp}`, x + 14, y + 33, DIM, 12, 'left', 500);
-  if (width > 200 && def?.weapon) text(ctx, recordText(unit), x + width - 12, y + 33, unit.kills ? WARN : DIM, 11, 'right', 500);
-  ctx.fillStyle = 'rgba(255,255,255,0.14)';
-  ctx.fillRect(x + 14, y + 46, width - 26, 7);
-  ctx.fillStyle = share > 0.6 ? READY : share > 0.3 ? WARN : HOSTILE;
-  ctx.fillRect(x + 14, y + 46, (width - 26) * share, 7);
+  const color = hullColor(share);
+  plate(ctx, x, y, width, VITALS_H, color);
+  const [left, right] = [x + 24, x + width - 16];
+  const wide = figure(ctx, `${Math.ceil(unit.hp)}`, left, y + 24, color === READY ? INK : color, small ? 28 : 36);
+  if (!small) text(ctx, `/ ${unit.maxHp}`, left + wide + 6, y + 30, DIM, 17, 'left', 'fact');
+  const name = (def?.name ?? unit.typeId).toUpperCase();
+  setFont(ctx, 'label', 19);
+  // A long name gives way to the figures.
+  const room = right - left - wide - (small ? 8 : 64);
+  const long = ctx.measureText(name).width;
+  text(ctx, name, right, y + (small || !def?.weapon ? 25 : 16), INK, long > room ? Math.max(12, Math.floor((19 * room) / long)) : 19, 'right');
+  if (!small && def?.weapon) text(ctx, recordText(unit), right - 2, y + 35, unit.kills ? CTA : DIM, 16, 'right', 'fact');
+  meter(ctx, left - 4, y + VITALS_H - 18, width - 36, 10, share, color, felt.hull);
 }
 
-/** The unit's ability over its vitals: ready, working (time left) or on its way back. */
-function drawAbility({ ctx, w, h, pilot, pad }: DriveHudInput): void {
+/** The unit's ability over its hull: ready, working (time left) or on its way back. */
+function drawAbility({ ctx, w, h, pilot, pad, nowMs }: DriveHudInput, felt: Felt): void {
   const a = pilot.ability();
   if (!a) return;
-  const width = w < 640 ? 170 : 230;
-  const x = w - width - (w < 640 ? 8 : 20);
-  const y = h - 132;
+  const { x, width } = panelOf(w, h);
+  const y = h - VITALS_H - 16 - ABILITY_H - 4;
   const on = a.left > 0;
-  const color = on ? WARN : a.wait > 0 ? DIM : READY;
+  const color = on ? CTA : a.wait > 0 ? DIM : READY;
   const share = on ? (a.left * TICK_RATE_HZ) / a.def.durationTicks : 1 - (a.wait * TICK_RATE_HZ) / a.def.cooldownTicks;
-  ctx.fillStyle = PANEL;
-  ctx.fillRect(x, y, width, 44);
-  ctx.fillStyle = color;
-  ctx.fillRect(x, y, 3, 44);
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(x + 14, y + 7, 18, 18);
-  text(ctx, pad ? PAD.ability.name : 'Q', x + 23, y + 16.5, color, 12);
-  text(ctx, a.def.name, x + 41, y + 16, a.wait > 0 && !on ? DIM : INK, 13, 'left');
-  text(ctx, on ? `${a.left.toFixed(1)} s` : a.wait > 0 ? `${Math.ceil(a.wait)} s` : 'READY', x + width - 12, y + 16, color, 12, 'right');
-  ctx.fillStyle = 'rgba(255,255,255,0.14)';
-  ctx.fillRect(x + 14, y + 33, width - 26, 4);
-  ctx.fillStyle = color;
-  ctx.fillRect(x + 14, y + 33, (width - 26) * Math.max(0, Math.min(1, share)), 4);
+  plate(ctx, x, y, width, ABILITY_H, on ? CTA : undefined);
+  const since = nowMs - felt.readyMs;
+  if (since < FLASH_MS) {
+    ctx.globalAlpha = 0.85 * (1 - since / FLASH_MS);
+    plate(ctx, x, y, width, ABILITY_H, undefined, READY);
+    ctx.globalAlpha = 1;
+  }
+  const cap = key(ctx, pad ? PAD.ability.name : 'Q', x + 22, y + 17, color);
+  text(ctx, a.def.name.toUpperCase(), x + 30 + cap, y + 18, a.wait > 0 && !on ? DIM : INK, 19, 'left');
+  if (on || a.wait > 0) figure(ctx, on ? a.left.toFixed(1) : `${Math.ceil(a.wait)}`, x + width - 16, y + 18, color, 21, 'right');
+  else text(ctx, 'READY', x + width - 16, y + 18, READY, 19, 'right');
+  if (on || a.wait > 0) meter(ctx, x + 20, y + ABILITY_H - 10, width - 36, 5, share, color);
 }
+
+const HINT_PX = 17;
+/** The round map and the hull panel stand to both sides. */
+const HINTS_CLEAR = 620;
 
 /** The keys the player has yet to learn; each fades once it has been used, and the line with the last. */
 function drawKeys({ ctx, w, h, sim, pilot, mayDrive, nextName, course, cargo, pad, lessons, nowMs }: DriveHudInput, unit: Entity): void {
@@ -282,33 +318,31 @@ function drawKeys({ ctx, w, h, sim, pilot, mayDrive, nextName, course, cargo, pa
     nextName ? ['next', k.next, `next: ${nextName}`] : null,
     ['command', k.out, 'command'],
   ];
-  const gap = 16;
+  const gap = 20;
   const keys = all.flatMap((e) => {
     const alpha = e ? lessons.shown(e[0], pad, nowMs) : 0;
     if (!e || alpha <= 0) return [];
-    ctx.font = `600 12px ${FONT}`;
-    const key = ctx.measureText(e[1]).width;
-    ctx.font = `500 12px ${FONT}`;
-    return [{ name: e[1], does: e[2], alpha, key, wide: key + 6 + ctx.measureText(e[2]).width + gap }];
+    const cap = keyWidth(ctx, e[1]);
+    setFont(ctx, 'fact', HINT_PX);
+    return [{ name: e[1], does: e[2], alpha, cap, wide: cap + 6 + ctx.measureText(e[2]).width + gap }];
   });
   const room = () => keys.reduce((a, e) => a + e.wide, -gap);
   // The view buttons at the top show their own keys, so those go first; how to shoot goes last.
   for (const known of [k.view, k.out, k.sight, k.look]) {
-    if (room() <= w - 540) break;
+    if (room() <= w - HINTS_CLEAR) break;
     const i = keys.findIndex((e) => e.name === known);
     if (i >= 0) keys.splice(i, 1);
   }
   const total = room();
-  if (!keys.length || total > w - 540) return;
+  if (!keys.length || total > w - HINTS_CLEAR) return;
   let x = w / 2 - total / 2;
   const y = h - 26;
   ctx.globalAlpha = Math.max(...keys.map((e) => e.alpha));
-  ctx.fillStyle = PANEL;
-  ctx.fillRect(x - 12, y - 13, total + 24, 26);
+  shadeBand(ctx, x - total * 0.2, y - 16, total * 1.4, 32);
   for (const e of keys) {
     ctx.globalAlpha = e.alpha;
-    text(ctx, e.name, x, y, READY, 12, 'left');
-    text(ctx, e.does, x + e.key + 6, y, DIM, 12, 'left', 500);
+    key(ctx, e.name, x, y);
+    text(ctx, e.does, x + e.cap + 6, y + 1, INK, HINT_PX, 'left', 'fact');
     x += e.wide;
   }
   ctx.globalAlpha = 1;

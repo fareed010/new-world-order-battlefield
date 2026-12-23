@@ -12,6 +12,7 @@ import { getAudio } from '@/app/audio/engine';
 import { bearingOf } from './driveHud';
 import { DECK_PAD, PadReader, curve, type DeckPadAct } from './gamepad';
 import { hullLow, sightOf } from './gunHud';
+import { HOSTILE } from './hudInk';
 import { KeyLessons, type Lesson } from './keyLessons';
 import { hasRidden } from './graphics';
 import { focusOffset, gridToWorld, worldToGrid, type Camera } from './iso';
@@ -958,7 +959,7 @@ export class ViewControl {
       if (marks.length >= COMPASS_ENEMIES) break;
       if (e.hp <= 0 || e.kind !== 'unit' || e.transportId !== null || !sim.isHostile(nationId, e.ownerId) || !this.host.sees(e)) continue;
       const [ex, ey] = [e.x / SUBTILES_PER_TILE, e.y / SUBTILES_PER_TILE];
-      if (Math.hypot(ex - x, ey - z) <= COMPASS_REACH) marks.push({ bearing: bearing(ex, ey), color: '#ff6b5e', label: '', tiles: null, weight: 0 });
+      if (Math.hypot(ex - x, ey - z) <= COMPASS_REACH) marks.push({ bearing: bearing(ex, ey), color: HOSTILE, label: '', tiles: null, weight: 0 });
     }
     for (const l of this.host.landmarks()) marks.push({ bearing: bearing(l.x, l.y), color: l.color, label: l.label, tiles: l.far ? Math.round(Math.hypot(l.x - x, l.y - z)) : null, weight: l.weight });
     return marks;

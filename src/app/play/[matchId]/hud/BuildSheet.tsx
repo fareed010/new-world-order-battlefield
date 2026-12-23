@@ -5,7 +5,7 @@ import type { HudSnapshot } from '../game/controller';
 import { DECK_TABS, deckCards, type DeckTab } from '../game/buildDeck';
 import type { Insets } from '../game/iso';
 import { CardDetail, DeckCards, DeckTabs, type DeckHandlers } from './BuildDeck';
-import { HudButton, PANEL } from './ui';
+import { HudButton, POPOVER } from './ui';
 
 export const SHEET_ID = 'build-sheet';
 
@@ -59,21 +59,21 @@ export default function BuildSheet({
       ref={root}
       id={SHEET_ID}
       aria-label="Build"
-      className={`${PANEL} absolute inset-x-0 bottom-0 z-20 flex h-[min(52%,460px)] flex-col border-x-0 border-b-0 border-t-2 border-t-[var(--cta)] bg-[var(--panel-solid)] short:left-1/2 short:top-[60px] short:h-auto short:border-l`}
+      className={`${POPOVER} absolute inset-x-0 bottom-0 z-20 flex h-[min(52%,460px)] flex-col short:left-1/2 short:top-[60px] short:h-auto`}
     >
       {shown && <CardDetail card={shown} hud={hud} touch className="inset-x-2 bottom-full mb-2 short:inset-x-auto short:bottom-auto short:right-full short:top-0 short:mb-0 short:mr-2 short:w-[320px]" />}
-      <header className="flex shrink-0 items-center gap-1.5 p-1.5 pb-0">
-        <h2 className="min-w-0 flex-1 pl-1.5 text-[15px] font-semibold text-[var(--text-strong)]">Build</h2>
+      <header className="flex shrink-0 items-center gap-0.5 p-1.5">
+        <h2 className="hud-label min-w-0 flex-1 pl-2.5 text-[24px] text-[var(--cta)]">Build</h2>
         {tool('Repair', 'cmd_repair', 'repair', hud.tools.repair)}
         {tool('Sell', 'cmd_sell', 'sell', hud.tools.sell)}
         <HudButton label="Close" onClick={onClose} aria-label="Close the build cards" />
       </header>
-      <div className="flex h-11 shrink-0 items-stretch border-b border-[var(--line)] px-1">
+      <div className="flex h-11 shrink-0 items-stretch px-1">
         <DeckTabs hud={hud} nextId={nextId} onTab={onTab} />
       </div>
       <p
         role="status"
-        className={`h-7 shrink-0 truncate px-3 text-[12px] leading-7 ${message?.tone === 'danger' ? 'font-medium text-[var(--err)]' : message?.tone === 'warn' ? 'font-medium text-[var(--warn)]' : 'text-[var(--text-muted)]'}`}
+        className={`h-7 shrink-0 truncate px-4 text-[13px] leading-7 ${message?.tone === 'danger' ? 'font-medium text-[var(--err)]' : message?.tone === 'warn' ? 'font-medium text-[var(--warn)]' : 'text-[var(--text-muted)]'}`}
       >
         {message?.text ?? 'Hold a card to read about it'}
       </p>

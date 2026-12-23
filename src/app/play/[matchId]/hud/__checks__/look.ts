@@ -4,22 +4,10 @@
  */
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
+import { BONE, CTA, DARK, DIM, HOSTILE, INFO, INK, PLATE, READY, SHADOW, WARN, WASH } from '../../game/hudInk';
 
 /** Not converted yet. A file leaves this list with its conversion (the check asks for it), and none may join. */
 const NOT_CONVERTED: readonly string[] = [
-  // Loop 106: riding and touch.
-  'FieldOrders.tsx',
-  'game/driveHud.ts',
-  'game/gunHud.ts',
-  'game/tacMap.ts',
-  'hud/OperationGoal.tsx',
-  'hud/PowerRail.tsx',
-  'hud/RideBuild.tsx',
-  'hud/RideHud.tsx',
-  'hud/RideMap.tsx',
-  'hud/RideOrders.tsx',
-  'hud/SuperweaponTimers.tsx',
-  'hud/TouchDrive.tsx',
 ];
 /** The one place where a canvas, which knows no CSS variables, finds its colours. */
 const CANVAS_INK = 'game/hudInk.ts';
@@ -80,6 +68,23 @@ for (const f of files) {
 }
 for (const f of NOT_CONVERTED) if (!files.includes(f)) fail(`${f} is on NOT_CONVERTED but gone: take it off`);
 if (!existsSync(path.join(PLAY, CANVAS_INK))) fail(`${CANVAS_INK} is gone: name the canvas colours' new home here`);
+
+// The canvas has the page's colours: a token changed in one place only would part the two.
+const css = readFileSync(path.join(process.cwd(), 'src/app/globals.css'), 'utf8');
+const TOKENS = { '--text-strong': INK, '--steel': DIM, '--bone': BONE, '--ink': DARK, '--cta': CTA, '--ok': READY, '--warn': WARN, '--err': HOSTILE, '--info': INFO, '--plate': PLATE, '--shade': SHADOW, '--wash-hover': WASH };
+for (const [token, ink] of Object.entries(TOKENS)) {
+  const want = new RegExp(`${token}: ([^;]+);`).exec(css)?.[1];
+  if (want !== ink) fail(`${CANVAS_INK} has ${ink} for ${token}, globals.css has ${want}`);
+}
+// The battlefield's own words are in the menu's letters too, not in the browser's.
+const BROWSER_LETTERS = /\.font = .*(?:monospace|system-ui|sans-serif|px \w)/;
+if (!BROWSER_LETTERS.test("ctx.font = 'bold 12px ui-monospace, monospace';")) fail('the check no longer sees a canvas set in typewriter letters');
+for (const f of listed('game', /\.ts$/))
+  strip(readFileSync(path.join(PLAY, f), 'utf8'))
+    .split('\n')
+    .forEach((text, i) => {
+      if (BROWSER_LETTERS.test(text)) fail(`${f}:${i + 1} sets the browser's letters on a canvas. Use setFont of ${CANVAS_INK}`);
+    });
 
 if (failures) process.exit(1);
 console.log(`look: PASS (${files.length} files, ${NOT_CONVERTED.length} not converted yet)`);

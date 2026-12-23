@@ -4,7 +4,7 @@ import Glyph from '@/app/components/icons/Glyph';
 import type { HudPower } from '../game/controller';
 import { requiresTileLabel, withArticle } from '../game/hudText';
 import { DECK_W } from './hudLayout';
-import { KeyCap, PANEL, clock } from './ui';
+import { Figure, HudFact, HudLabel, KeyCap, clock } from './ui';
 
 /** A nation's own two powers, the superweapon, and the Airlift every nation has. */
 const powerKey = (p: Pick<HudPower, 'kind' | 'superweapon'>, i: number): string => (p.superweapon ? 'L' : p.kind === 'airlift' ? 'Y' : 'JK'[i]);
@@ -40,12 +40,12 @@ export default function PowerRail({
   // Four tiles share the build cards' width, and leave the commands beside them free.
   const tight = compact || powers.length > 3;
   return (
-    <div role="group" aria-label="Support powers" className="flex justify-end gap-1.5" style={compact ? undefined : { width: DECK_W }}>
+    <div role="group" aria-label="Support powers" className="flex justify-end gap-0.5" style={compact ? undefined : { width: DECK_W }}>
       {powers.map((p, i) => {
         const keyCap = powerKey(p, i);
         const aiming = targeting === p.id;
         const ready = p.ready && p.permitted;
-        const status = aiming ? (compact ? 'Pick a target' : 'Click a target') : !p.permitted ? (p.heldBy ?? 'President only') : p.ready ? 'Ready' : !p.online ? `Needs ${!tight ? p.requires : p.superweapon ? 'its site' : requiresTileLabel(p.requires)}` : clock(p.secondsLeft);
+        const status = aiming ? (compact ? 'Pick a target' : 'Click a target') : !p.permitted ? (p.heldBy ?? 'President only') : p.ready ? 'Ready' : !p.online ? `Needs ${!tight ? p.requires : p.superweapon ? 'a site' : requiresTileLabel(p.requires)}` : clock(p.secondsLeft);
         const why = !p.permitted
           ? (p.heldBy ?? 'Only your President fires powers')
           : !p.online && !p.ready
@@ -66,23 +66,25 @@ export default function PowerRail({
             aria-keyshortcuts={keyCap}
             aria-label={`${p.name}: ${status}`}
             title={`${p.name}${p.superweapon ? ' (superweapon)' : ''}\n${p.description}\n${usable ? `Press ${keyCap} or click, then click a target. Right-click or Esc cancels.` : why}`}
-            className={`${PANEL} relative flex h-11 ${folded ? 'w-auto' : tight ? 'min-w-0 max-w-[182px] flex-1' : 'w-[182px]'} items-center gap-1.5 overflow-hidden px-1.5 text-left transition-colors duration-150 ${
-              aiming
-                ? 'border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_18%,var(--panel-solid))]'
-                : ready
-                  ? 'border-[var(--ok)] hover:bg-[var(--panel-raised)]'
-                  : 'cursor-not-allowed'
-            }`}
+            data-on={aiming || undefined}
+            data-tone={ready && !aiming ? 'ready' : undefined}
+            className={`hud-btn h-11 ${folded ? 'w-auto px-3' : `${tight ? 'min-w-0 max-w-[182px] flex-1' : 'w-[182px]'} px-3 max-[480px]:gap-1 max-[480px]:px-2 short:gap-1 short:px-1.5`} justify-start text-left`}
           >
-            <Glyph id={p.superweapon ? 'superweapon' : p.id} className={`h-5 w-5 ${usable ? 'text-[var(--text-strong)]' : 'text-[var(--text-dim)]'}`} />
+            <Glyph id={p.superweapon ? 'superweapon' : p.id} className="h-[22px] w-[22px] max-[480px]:h-[18px] max-[480px]:w-[18px] short:h-[18px] short:w-[18px]" />
             <span className="min-w-0 flex-1">
-              <span className="flex items-center gap-1">
-                <span className={`${folded ? 'sr-only' : ''} min-w-0 flex-1 truncate text-[13px] font-medium leading-[16px] ${usable ? 'text-[var(--text-strong)]' : 'text-[var(--text-muted)]'}`}>{p.superweapon && !tight ? p.name : powerShortName(p)}</span>
-                <KeyCap k={keyCap} className={usable ? 'text-[var(--text)]' : 'text-[var(--text-dim)]'} />
-              </span>
-              <span className={`${waits ? 'sr-only' : 'block'} truncate text-[12px] leading-[14px] tabular-nums ${aiming ? 'text-[var(--accent)]' : ready ? 'text-[var(--ok)]' : p.slowed ? 'text-[var(--warn)]' : 'text-[var(--text-muted)]'}`}>{status}</span>
+              <HudLabel className={`${folded ? 'sr-only' : 'block truncate'} text-inherit max-[480px]:text-[15px] short:text-[15px]`}>{p.superweapon && !tight ? p.name : powerShortName(p)}</HudLabel>
+              {folded && !waits ? (
+                <Figure size="s" className="text-inherit">
+                  {status}
+                </Figure>
+              ) : (
+                <HudFact tone={aiming ? undefined : ready ? 'ok' : p.slowed ? 'warn' : undefined} className={`${waits ? 'sr-only' : 'block truncate'} normal-case max-[480px]:tracking-normal short:tracking-normal ${aiming ? 'text-inherit' : ''}`}>
+                  {status}
+                </HudFact>
+              )}
             </span>
-            {p.online && !p.ready && <span aria-hidden className="absolute bottom-0 left-0 h-0.5 bg-[var(--info)]" style={{ width: `${Math.round(p.progress * 100)}%` }} />}
+            <KeyCap k={keyCap} className={usable ? '' : 'text-[var(--text-dim)]'} />
+            {p.online && !p.ready && <span aria-hidden className="absolute bottom-0 left-0 h-[3px] bg-[var(--info)]" style={{ width: `${Math.round(p.progress * 100)}%` }} />}
           </button>
         );
       })}

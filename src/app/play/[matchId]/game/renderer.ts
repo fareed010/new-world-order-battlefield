@@ -17,6 +17,7 @@ import {
   type SimState,
 } from '@/engine';
 import type { EntityId, PlayerId, TilePos } from '@/shared/types';
+import { setFont } from './hudInk';
 import { FOG_COLORS, TERRAIN_COLORS, hpColor, initials, shade } from './colors';
 import type { FogMemory } from './fogMemory';
 import { MEDIUM_ORE_TRIP_TILES, SHORT_ORE_TRIP_TILES } from '@/engine/placementHint';
@@ -703,7 +704,7 @@ function drawSelectionBox(ctx: CanvasRenderingContext2D, b: ScreenBox, z: number
 function drawHoverLabel(ctx: CanvasRenderingContext2D, text: string, cx: number, bottom: number, color: string, z: number): void {
   if (!text) return;
   ctx.save();
-  ctx.font = `bold ${Math.max(10, Math.round(11 * z))}px ui-monospace, monospace`;
+  setFont(ctx, 'label', Math.max(16, Math.round(17 * z)));
   ctx.textAlign = 'center';
   ctx.textBaseline = 'bottom';
   ctx.fillStyle = 'rgba(0,0,0,0.75)';
@@ -1728,7 +1729,7 @@ function drawStructurePrimitive(inp: RenderInput, item: DrawItem, progress: numb
   const topCx = (T.x + B.x) / 2;
   const topCy = (T.y + B.y) / 2 - h;
   if (def && z >= 0.7) {
-    ctx.font = `bold ${Math.round(10 * z)}px ui-monospace, monospace`;
+    setFont(ctx, 'label', Math.round(15 * z));
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = 'rgba(0,0,0,0.6)';
@@ -1979,7 +1980,7 @@ export function drawUnitOverlay(inp: RenderInput, e: Entity, box: ScreenBox, sx:
   const group = e.ownerId === inp.localNationId ? inp.groupOf?.(e.id) : undefined;
   if (group !== undefined && z >= 0.6) {
     ctx.save();
-    ctx.font = `bold ${Math.max(9, Math.round(9 * z))}px ui-monospace, monospace`;
+    setFont(ctx, 'label', Math.max(14, Math.round(14 * z)));
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     ctx.fillStyle = 'rgba(0,0,0,0.7)';
@@ -2361,7 +2362,7 @@ function drawIncomeFx(inp: RenderInput): void {
   const { ctx, cam } = inp;
   const z = cam.zoom;
   ctx.save();
-  ctx.font = `bold ${Math.max(11, Math.round(13 * z))}px ui-monospace, monospace`;
+  setFont(ctx, 'figure', Math.max(17, Math.round(19 * z)));
   ctx.textAlign = 'center';
   ctx.textBaseline = 'bottom';
   for (const f of list) {
@@ -2723,7 +2724,7 @@ function drawPlacement(inp: RenderInput, g: PlacementGhost, r: ViewArea): void {
   if (trip && (g.ok || !g.reason)) {
     const p = gridToScreen(cam, g.x + g.w, g.y + g.h);
     ctx.save();
-    ctx.font = `bold ${Math.max(10, Math.round(11 * cam.zoom))}px ui-monospace, monospace`;
+    setFont(ctx, 'label', Math.max(17, Math.round(17 * cam.zoom)));
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     const half = ctx.measureText(trip.text).width / 2 + 4;
@@ -2739,7 +2740,7 @@ function drawPlacement(inp: RenderInput, g: PlacementGhost, r: ViewArea): void {
   if (!g.ok && g.reason) {
     const p = gridToScreen(cam, g.x + g.w, g.y + g.h);
     ctx.save();
-    ctx.font = `bold ${Math.max(10, Math.round(11 * cam.zoom))}px ui-monospace, monospace`;
+    setFont(ctx, 'label', Math.max(17, Math.round(17 * cam.zoom)));
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     // Keep the whole reason on screen (a ghost near the edge of a phone screen would cut it off).
@@ -2813,7 +2814,7 @@ export function drawRallyPoints(inp: RenderInput): void {
       ctx.stroke();
       if (kind === 'mining') {
         ctx.globalAlpha = 1;
-        ctx.font = `bold ${Math.max(10, Math.round(11 * z))}px ui-monospace, monospace`;
+        setFont(ctx, 'label', Math.max(16, Math.round(17 * z)));
         ctx.textAlign = 'center';
         ctx.textBaseline = 'top';
         ctx.fillStyle = 'rgba(0,0,0,0.75)';
@@ -3028,14 +3029,14 @@ function drawCircleLabel(inp: RenderInput, x: number, y: number, radiusTiles: nu
   const c = gridToScreen(inp.cam, x + 0.5, y + 0.5);
   const ry = radiusTiles * 16 * Math.SQRT2 * inp.cam.zoom * stretchY(inp.cam);
   ctx.save();
-  ctx.font = 'bold 12px ui-monospace, monospace';
+  setFont(ctx, 'label', 18);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'bottom';
   const w = ctx.measureText(label).width + 10;
   ctx.fillStyle = 'rgba(0,0,0,0.75)';
-  ctx.fillRect(c.x - w / 2, c.y - ry - 22, w, 18);
+  ctx.fillRect(c.x - w / 2, c.y - ry - 25, w, 22);
   ctx.fillStyle = color;
-  ctx.fillText(label, c.x, c.y - ry - 6);
+  ctx.fillText(label, c.x, c.y - ry - 5);
   ctx.restore();
 }
 

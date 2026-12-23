@@ -109,6 +109,7 @@ import { clampCamera, clearRect, focusOffset, gridToScreen, gridToWorld, homeCam
 import type { BattleView } from '../game3d/BattleView';
 import { LandingGround, canBeLifted, hasAirlift, planAirlift } from './airliftPlan';
 import { drawDriveHud, drawRideMarker } from './driveHud';
+import { CTA, HOSTILE, PLATE, READY, WARN, setFont } from './hudInk';
 import { damageNumbers } from './graphics';
 import { UnitMarks } from './unitMarks';
 import { TacMap } from './tacMap';
@@ -2266,7 +2267,7 @@ export class GameController {
     if (cache.tick >= 0 && tick >= cache.tick && tick - cache.tick < 10) return cache.marks;
     const marks: Landmark[] = [];
     const yard = this.sim.state.entities.find((e) => e.hp > 0 && e.ownerId === this.localNationId && e.kind === 'structure' && this.sim.getStructureDef(e)?.role === 'construction');
-    if (yard) marks.push({ x: yard.x / SUBTILES_PER_TILE + yard.tileW / 2, y: yard.y / SUBTILES_PER_TILE + yard.tileH / 2, label: 'BASE', name: 'your base', color: '#7ef0c1', far: false, weight: 1, kind: 'home' });
+    if (yard) marks.push({ x: yard.x / SUBTILES_PER_TILE + yard.tileW / 2, y: yard.y / SUBTILES_PER_TILE + yard.tileH / 2, label: 'BASE', name: 'your base', color: READY, far: false, weight: 1, kind: 'home' });
     const pilot = this.views.pilot;
     let seen: { x: number; y: number } | null = null;
     let nearest = Infinity;
@@ -2277,10 +2278,10 @@ export class GameController {
       if (d < nearest) [seen, nearest] = [at, d];
     }
     const { tile, remnants } = this.enemyDirection();
-    if (seen) marks.push({ x: seen.x, y: seen.y, label: 'ENEMY', name: 'the enemy', color: '#ff6b5e', far: true, weight: 3, kind: 'enemy' });
-    if (tile && (!seen || Math.hypot(tile.x - seen.x, tile.y - seen.y) > 12)) marks.push({ x: tile.x + 0.5, y: tile.y + 0.5, ...(remnants ? { label: 'LAST ENEMIES', name: 'the last enemies' } : { label: 'ENEMY HQ', name: 'the enemy HQ' }), color: '#ff6b5e', far: true, weight: 4, kind: 'enemy' });
+    if (seen) marks.push({ x: seen.x, y: seen.y, label: 'ENEMY', name: 'the enemy', color: HOSTILE, far: true, weight: 3, kind: 'enemy' });
+    if (tile && (!seen || Math.hypot(tile.x - seen.x, tile.y - seen.y) > 12)) marks.push({ x: tile.x + 0.5, y: tile.y + 0.5, ...(remnants ? { label: 'LAST ENEMIES', name: 'the last enemies' } : { label: 'ENEMY HQ', name: 'the enemy HQ' }), color: HOSTILE, far: true, weight: 4, kind: 'enemy' });
     const a = this.latestPlacedAlert(ATTACK_ALERT_KINDS);
-    if (a && performance.now() - a.atMs < COMPASS_ALERT_MS) marks.push({ x: a.tileX! + 0.5, y: a.tileY! + 0.5, label: 'UNDER ATTACK', name: 'the attack', color: '#f2b544', far: true, weight: 5, kind: 'fight' });
+    if (a && performance.now() - a.atMs < COMPASS_ALERT_MS) marks.push({ x: a.tileX! + 0.5, y: a.tileY! + 0.5, label: 'UNDER ATTACK', name: 'the attack', color: WARN, far: true, weight: 5, kind: 'fight' });
     const event = currentMapEvent(this.sim);
     const spot = event && eventTile(event, pilot ? { x: pilot.drive.x, y: pilot.drive.z } : event);
     if (event && spot) marks.push({ x: spot.x + 0.5, y: spot.y + 0.5, label: MAP_EVENTS[event.kind].name.toUpperCase(), name: `the ${MAP_EVENTS[event.kind].name}`, color: EVENT_COLOR, far: true, weight: 2, kind: event.kind === 'supply' ? 'crate' : 'place' });
@@ -2506,7 +2507,7 @@ export class GameController {
     const phase = (now % 1400) / 1400;
     ctx.save();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.font = '600 11px ui-monospace, monospace';
+    setFont(ctx, 'label', 17);
     ctx.textAlign = 'center';
     for (const t of intel) {
       const c = gridToScreen(this.cam, t.x + 0.5, t.y + 0.5);
@@ -2528,12 +2529,12 @@ export class GameController {
         ctx.stroke();
         ctx.restore();
         const label = 'ENEMY HQ';
-        const lw = ctx.measureText(label).width + 8;
+        const lw = ctx.measureText(label).width + 14;
         const lx = Math.min(this.cam.viewW - lw / 2 - 4, Math.max(lw / 2 + 4, edge.x - Math.cos(edge.angle) * 30));
         const ly = Math.min(this.cam.viewH - 12, Math.max(20, edge.y - Math.sin(edge.angle) * 24));
-        ctx.fillStyle = 'rgba(0,0,0,0.7)';
-        ctx.fillRect(lx - lw / 2, ly - 11, lw, 15);
-        ctx.fillStyle = '#f87171';
+        ctx.fillStyle = PLATE;
+        ctx.fillRect(lx - lw / 2, ly - 16, lw, 21);
+        ctx.fillStyle = HOSTILE;
         ctx.fillText(label, lx, ly);
         continue;
       }
@@ -2551,10 +2552,10 @@ export class GameController {
       ctx.lineTo(c.x, c.y + 6 * z);
       ctx.stroke();
       const label = 'ENEMY HQ · LAST INTEL';
-      const w = ctx.measureText(label).width + 10;
-      ctx.fillStyle = 'rgba(0,0,0,0.7)';
-      ctx.fillRect(c.x - w / 2, c.y - 35 * z - 16, w, 15);
-      ctx.fillStyle = '#f87171';
+      const w = ctx.measureText(label).width + 14;
+      ctx.fillStyle = PLATE;
+      ctx.fillRect(c.x - w / 2, c.y - 35 * z - 21, w, 21);
+      ctx.fillStyle = HOSTILE;
       ctx.fillText(label, c.x, c.y - 35 * z - 5);
     }
     ctx.restore();
@@ -6612,7 +6613,7 @@ export class GameController {
     ctx.lineTo(4.5, 2);
     ctx.lineTo(1, -5);
     ctx.fill();
-    ctx.font = '700 11px ui-sans-serif, system-ui, sans-serif';
+    setFont(ctx, 'label', 16);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('N', 5, 12);
@@ -6757,7 +6758,7 @@ export class GameController {
     if (!pings.length) return;
     ctx.save();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.font = '600 11px ui-monospace, monospace';
+    setFont(ctx, 'label', 17);
     ctx.textAlign = 'center';
     for (const p of pings) {
       const age = now - p.receivedAt;
@@ -6782,13 +6783,15 @@ export class GameController {
         ctx.stroke();
         ctx.restore();
         const label = `${p.name} · Space`;
-        const w = ctx.measureText(label).width + 8;
+        const w = ctx.measureText(label).width + 14;
         const lx = Math.min(this.cam.viewW - w / 2 - 4, Math.max(w / 2 + 4, edge.x - Math.cos(edge.angle) * 26));
         const ly = Math.min(this.cam.viewH - 12, Math.max(20, edge.y - Math.sin(edge.angle) * 22));
-        ctx.fillStyle = `rgba(0,0,0,${0.7 * fade})`;
-        ctx.fillRect(lx - w / 2, ly - 11, w, 15);
-        ctx.fillStyle = `rgba(242,181,68,${fade})`;
+        ctx.globalAlpha = fade;
+        ctx.fillStyle = PLATE;
+        ctx.fillRect(lx - w / 2, ly - 16, w, 21);
+        ctx.fillStyle = CTA;
         ctx.fillText(label, lx, ly);
+        ctx.globalAlpha = 1;
         continue;
       }
       ctx.strokeStyle = `rgba(242,181,68,${((1 - phase) * 0.8 + 0.2) * fade})`;
@@ -6796,11 +6799,13 @@ export class GameController {
       ctx.beginPath();
       ctx.ellipse(c.x, c.y, (10 + phase * 22) * this.cam.zoom, (5 + phase * 11) * this.cam.zoom, 0, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.fillStyle = `rgba(0,0,0,${0.6 * fade})`;
-      const w = ctx.measureText(p.name).width + 8;
-      ctx.fillRect(c.x - w / 2, c.y - 30, w, 15);
-      ctx.fillStyle = `rgba(242,181,68,${fade})`;
+      ctx.globalAlpha = fade;
+      ctx.fillStyle = PLATE;
+      const w = ctx.measureText(p.name).width + 14;
+      ctx.fillRect(c.x - w / 2, c.y - 35, w, 21);
+      ctx.fillStyle = CTA;
       ctx.fillText(p.name, c.x, c.y - 19);
+      ctx.globalAlpha = 1;
     }
     ctx.restore();
   }

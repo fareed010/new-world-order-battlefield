@@ -7,7 +7,7 @@ import { conditionText, showTouchRallyHint } from '../game/hudText';
 import { SelectionButtons, CONDITION_TONE, type CommandActions } from './CommandBar';
 import PowerRail from './PowerRail';
 import { SHEET_ID } from './BuildSheet';
-import { HudButton, PANEL } from './ui';
+import { HudButton, HudFact, HudLabel, PANEL } from './ui';
 
 export interface PhoneDockActions extends Omit<CommandActions, 'onGroup'> {
   onClear: () => void;
@@ -42,7 +42,7 @@ export default function PhoneDock({
   const sel = hud.selection;
   /** No army or base of their own to command: defeated, or a seat with no role left. */
   const observing = hud.localDefeated || hud.seat.spectator;
-  const key = `${PANEL} h-12 max-w-16 flex-1 flex-col gap-0.5 px-0.5 pointer-coarse:h-12`;
+  const key = 'h-12 max-w-[72px] flex-1 px-0.5 pointer-coarse:h-12';
   const note = sel.lockedUnits > 0 && sel.lockedHeldBy ? sel.lockedHeldBy : showTouchRallyHint(hud) ? 'Tap open ground to set a rally point' : (sel.hint ?? (sel.rankName ? `${sel.rankName}, ${sel.kills} kills` : null));
   return (
     <div className="flex w-full flex-col gap-1.5">
@@ -51,17 +51,17 @@ export default function PhoneDock({
         <section aria-label="Selection" className={`${PANEL} w-full max-w-[30rem] short:flex short:w-fit ${hud.deck.open ? 'short:max-w-[calc(50%-4px)]' : 'short:max-w-full'}`}>
           <div role="status" className="flex h-11 min-w-0 items-center gap-2 pl-2 short:h-auto short:min-h-[52px]">
             {sel.iconId && <HardwareIcon id={sel.iconId} className="h-6 w-11 short:hidden text-[var(--text-strong)]" />}
-            <span className="min-w-0 flex-1 leading-[15px]">
-              <span className={`text-[13px] font-semibold text-[var(--text-strong)] ${note ? 'block truncate' : 'line-clamp-2'}`}>{sel.label || `${sel.count} selected`}</span>
-              {note && <span className="block truncate text-[12px] text-[var(--text-muted)]">{note}</span>}
+            <span className="min-w-0 flex-1">
+              <HudLabel className={note ? 'block truncate' : 'line-clamp-2 leading-[17px]'}>{sel.label || `${sel.count} selected`}</HudLabel>
+              {note && <HudFact className="block truncate">{note}</HudFact>}
             </span>
-            {sel.condition && <span className={`shrink-0 text-[12px] first-letter:uppercase ${CONDITION_TONE[sel.condition]}`}>{conditionText(sel)}</span>}
-            <button type="button" onClick={a.onClear} aria-label="Clear selection" className="flex h-11 w-11 shrink-0 items-center justify-center border-l short:h-full border-[var(--line)] text-[var(--text-muted)]">
+            {sel.condition && <span className={`hud-fact shrink-0 first-letter:uppercase ${CONDITION_TONE[sel.condition]}`}>{conditionText(sel)}</span>}
+            <button type="button" onClick={a.onClear} aria-label="Clear selection" className="flex h-11 w-11 shrink-0 items-center justify-center text-[var(--text-muted)] active:text-[var(--cta)] short:h-full">
               <span aria-hidden>✕</span>
             </button>
           </div>
           {(sel.building || sel.ownUnits > 0) && (
-            <div role="toolbar" aria-label="Commands for the selection" className="flex gap-1 border-t border-[var(--line)] p-1 short:shrink-0 short:border-l short:border-t-0 [&>button]:flex-1 short:[&>button]:flex-none">
+            <div role="toolbar" aria-label="Commands for the selection" className="flex gap-0.5 p-1 pt-0 short:shrink-0 short:pt-1 [&>button]:flex-1 short:[&>button]:flex-none">
               <SelectionButtons hud={hud} actions={a} />
             </div>
           )}
@@ -74,29 +74,21 @@ export default function PhoneDock({
           </div>
         )}
         {!aiming && (
-          <div role="toolbar" aria-label="Battlefield" className="flex min-w-0 gap-1 short:order-1">
+          <div role="toolbar" aria-label="Battlefield" className="flex min-w-0 gap-0.5 short:order-1">
             {hud.localDefeated ? (
-              <HudButton label="Go to the fighting" tone="main" onClick={a.onWatchFront} className={`${PANEL} h-12 pointer-coarse:h-12`} />
+              <HudButton label="Go to the fighting" tone="main" onClick={a.onWatchFront} className="h-12 pointer-coarse:h-12" />
             ) : observing ? null : (
-              <HudButton icon="cmd_army" label="Army" aria-label="Army: select all combat units" onClick={a.onArmy} className={key} />
+              <HudButton stack icon="cmd_army" label="Army" aria-label="Army: select all combat units" onClick={a.onArmy} className={key} />
             )}
-            <HudButton icon="cmd_base" label="Base" aria-label="Base: look at your base" onClick={a.onBase} className={key} />
-            <HudButton icon="map" label="Map" on={mapOpen} aria-pressed={mapOpen} onClick={a.onMap} className={key} />
-            {a.onPause && hud.canPause && <HudButton icon={hud.paused ? 'play' : 'pause'} label={hud.paused ? 'Play' : 'Pause'} on={hud.paused} onClick={a.onPause} className={key} />}
-            {a.onChat && <HudButton icon="chat" label="Chat" onClick={a.onChat} className={key} />}
-            {a.onPing && <HudButton icon="ping" label="Ping" on={hud.pingArmed} aria-pressed={hud.pingArmed} aria-label={hud.pingArmed ? 'Cancel the map ping' : 'Ping a spot on the map'} onClick={a.onPing} className={key} />}
+            <HudButton stack icon="cmd_base" label="Base" aria-label="Base: look at your base" onClick={a.onBase} className={key} />
+            <HudButton stack icon="map" label="Map" on={mapOpen} aria-pressed={mapOpen} onClick={a.onMap} className={key} />
+            {a.onPause && hud.canPause && <HudButton stack icon={hud.paused ? 'play' : 'pause'} label={hud.paused ? 'Play' : 'Pause'} on={hud.paused} onClick={a.onPause} className={key} />}
+            {a.onChat && <HudButton stack icon="chat" label="Chat" onClick={a.onChat} className={key} />}
+            {a.onPing && <HudButton stack icon="ping" label="Ping" on={hud.pingArmed} aria-pressed={hud.pingArmed} aria-label={hud.pingArmed ? 'Cancel the map ping' : 'Ping a spot on the map'} onClick={a.onPing} className={key} />}
           </div>
         )}
         {!aiming && !observing && (
-          <button
-            type="button"
-            onClick={a.onBuild}
-            aria-expanded={hud.deck.open}
-            aria-controls={SHEET_ID}
-            className="pointer-events-auto h-12 w-[92px] bg-[var(--cta)] text-[16px] font-semibold text-[var(--on-cta)] short:order-3"
-          >
-            Build
-          </button>
+          <HudButton label="Build" tone="go" onClick={a.onBuild} aria-expanded={hud.deck.open} aria-controls={SHEET_ID} className="h-12 w-[96px] text-[24px] pointer-coarse:h-12 short:order-3" />
         )}
       </div>
     </div>

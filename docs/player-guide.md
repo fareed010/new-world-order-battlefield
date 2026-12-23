@@ -354,7 +354,7 @@ drive through an enemy vehicle or ship, but a heavy vehicle you drive (tanks, ha
 What the picture over the crosshair says: a white cross is a hit, a yellow one a rear hit, a red one a kill, and the
 number is the damage done (turn the numbers off in the Menu). The ring closes as the gun reloads. A circle beside a moving target is
 where it will be when your shot lands; holding on the circle counts as holding on the target. Red wedges point at
-whoever is hitting you, thin yellow ones at a near miss. When the hull is critical, break off.
+whoever is hitting you, thin orange ones at a near miss. When the hull is critical, break off.
 
 You are still the general in there. Armed units within 9 tiles are your squad: **1** has them follow you, **2** attack
 what you aim at (or go where you point), after which they fall in again if they were following, and **3** hold here. The round map shows the

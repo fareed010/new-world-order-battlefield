@@ -54,14 +54,16 @@ export default function HoldButton({ label, disabled = false, onDone, describedB
         confirm.disarm();
         onDone();
       }}
-      className="relative h-9 w-full touch-pan-y select-none overflow-hidden border border-[var(--err)] px-2 text-[13px] font-medium text-[var(--err)] hover:bg-[color-mix(in_srgb,var(--err)_14%,transparent)] disabled:cursor-not-allowed disabled:border-[var(--line)] disabled:bg-transparent disabled:text-[var(--text-dim)] pointer-coarse:h-11"
+      aria-disabled={disabled || undefined}
+      data-tone="danger"
+      className="hud-btn w-full touch-pan-y overflow-hidden"
     >
       <span
         aria-hidden
-        className="absolute inset-y-0 left-0 w-full origin-left bg-[color-mix(in_srgb,var(--err)_45%,transparent)]"
+        className="absolute inset-0 origin-left bg-[color-mix(in_srgb,var(--err)_45%,transparent)]"
         style={{ transform: `scaleX(${active ? 1 : 0})`, transition: active ? `transform ${HOLD_MS}ms linear` : 'none' }}
       />
-      <span className="relative">{confirm.armed ? `Press again to confirm (${confirm.left})` : active ? 'Keep holding' : label}</span>
+      <span className={`relative truncate ${active ? 'text-[var(--text-strong)]' : ''}`}>{confirm.armed ? `Press again to confirm (${confirm.left})` : active ? 'Keep holding' : label}</span>
     </button>
   );
 }

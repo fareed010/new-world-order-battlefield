@@ -5,11 +5,10 @@ import type { HudSnapshot } from '../game/controller';
 import { SQUAD_ORDERS } from '../game/squad';
 import { tacMapPlace } from '../game/tacMap';
 import type { ViewControl } from '../game/viewControl';
+import { Figure, HudButton, HudLabel } from './ui';
 
 const STICK_R = 58;
 const KNOB_R = 26;
-const ROUND = 'pointer-events-auto flex touch-none select-none items-center justify-center rounded-full border bg-black/45 font-semibold text-[var(--text-strong)] active:bg-black/70';
-const FLAT = `${ROUND.replace(' rounded-full', '')} h-11 px-3.5 text-[13px]`;
 
 /** Driving by thumb: a stick on the left, fire, sight and ability on the right, the squad and the next unit above the stick. The rest of the screen turns the view. */
 export default function TouchDrive({ view, views, onBuild }: { view: NonNullable<HudSnapshot['view']>; views: ViewControl; onBuild: () => void }) {
@@ -46,7 +45,7 @@ export default function TouchDrive({ view, views, onBuild }: { view: NonNullable
       <div
         role="application"
         aria-label="Drive"
-        className="pointer-events-auto relative flex shrink-0 touch-none items-center justify-center rounded-full border border-white/35 bg-black/35"
+        className="pointer-events-auto relative flex shrink-0 touch-none items-center justify-center rounded-full border-2 border-[color-mix(in_srgb,var(--steel)_55%,transparent)] bg-[color-mix(in_srgb,var(--plate)_50%,transparent)]"
         style={{ width: STICK_R * 2 + 24, height: STICK_R * 2 + 24 }}
         onPointerDown={(e) => {
           stick.current = e.pointerId;
@@ -57,20 +56,18 @@ export default function TouchDrive({ view, views, onBuild }: { view: NonNullable
         onPointerUp={drop}
         onPointerCancel={drop}
       >
-        <div ref={knob} className="rounded-full border border-white/60 bg-white/25" style={{ width: KNOB_R * 2, height: KNOB_R * 2 }} />
+        <div ref={knob} className="rounded-full border-2 border-[var(--steel)] bg-[color-mix(in_srgb,var(--steel)_45%,transparent)]" style={{ width: KNOB_R * 2, height: KNOB_R * 2 }} />
       </div>
       <div className="flex flex-col items-end gap-2 short:flex-row short:gap-3">
         {ability && (
-          <button type="button" onClick={() => views.useAbility()} aria-label={`Ability: ${ability.name}`} className={`${ROUND} h-16 w-16 flex-col px-1 text-center text-[12px] leading-[13px] ${ability.left > 0 ? 'border-[var(--warn)]' : ability.wait > 0 ? 'border-white/25 text-[var(--text-muted)]' : 'border-[var(--ok)]'}`}>
+          <button type="button" data-on={ability.left > 0 || undefined} onClick={() => views.useAbility()} aria-label={`Ability: ${ability.name}`} className={`hud-round h-[68px] w-[68px] px-1 ${ability.left > 0 ? '' : ability.wait > 0 ? 'text-[var(--text-muted)] [--ring:var(--text-dim)]' : '[--ring:var(--ok)]'}`}>
             {ability.name}
-            {(ability.left > 0 || ability.wait > 0) && (
-              <span className={`font-mono text-[13px] tabular-nums ${ability.left > 0 ? 'text-[var(--warn)]' : ''}`}>{Math.ceil(ability.left || ability.wait)} s</span>
-            )}
+            {(ability.left > 0 || ability.wait > 0) && <Figure className="text-inherit">{Math.ceil(ability.left || ability.wait)}</Figure>}
           </button>
         )}
         {view.armed && (
           <div className="flex items-end gap-3">
-          <button type="button" aria-pressed={view.sight} onClick={() => views.toggleSight()} className={`${ROUND} h-14 w-14 text-[13px] ${view.sight ? 'border-[var(--accent)]' : 'border-white/40'}`}>
+          <button type="button" aria-pressed={view.sight} onClick={() => views.toggleSight()} data-on={view.sight || undefined} className="hud-round h-[60px] w-[60px]">
             Sight
           </button>
           <button
@@ -81,33 +78,39 @@ export default function TouchDrive({ view, views, onBuild }: { view: NonNullable
             }}
             onPointerUp={() => views.setTrigger(false)}
             onPointerCancel={() => views.setTrigger(false)}
-            className={`${ROUND} h-[84px] w-[84px] border-[#ff6b5e] text-[15px]`}
+            className="hud-round h-[92px] w-[92px] border-[3px] text-[24px] [--ring:var(--err)]"
           >
             Fire
           </button>
           </div>
         )}
       </div>
-      <div className="absolute -top-14 left-0 flex gap-2">
-        <button type="button" onClick={() => views.next()} className={`${FLAT} border-white/40`}>
-          Next unit
-        </button>
-        <button type="button" onClick={onBuild} className={`${FLAT} border-[var(--cta)] text-[var(--cta)]`}>
-          Build
-        </button>
+      <div className="absolute -top-14 left-0 flex gap-1">
+        <HudButton label="Next unit" onClick={() => views.next()} />
+        <HudButton label="Build" tone="main" onClick={onBuild} />
         {view.airlift && (
-          <button type="button" aria-disabled={!view.airlift.ready || undefined} aria-label={view.airlift.ready ? `Airlift to ${view.airlift.to}, ${view.airlift.note}` : `Airlift: ${view.airlift.note}`} onClick={() => views.airlift()} className={`${FLAT} gap-1.5 whitespace-nowrap ${view.airlift.ready ? 'border-[var(--ok)] text-[var(--ok)]' : 'border-white/25 text-[var(--text-muted)]'}`}>
-            Airlift
-            {view.airlift.wait > 0 && <span className="font-mono tabular-nums">{view.airlift.wait}</span>}
-          </button>
+          <HudButton
+            label="Airlift"
+            tone={view.airlift.ready ? 'ready' : 'plain'}
+            off={!view.airlift.ready}
+            aria-label={view.airlift.ready ? `Airlift to ${view.airlift.to}, ${view.airlift.note}` : `Airlift: ${view.airlift.note}`}
+            onClick={() => views.airlift()}
+          >
+            {view.airlift.wait > 0 && <Figure size="s" className="text-inherit">{view.airlift.wait}</Figure>}
+          </HudButton>
         )}
       </div>
       {(view.squad.count > 0 || view.squad.away > 0) && (
-        <div role="group" aria-label={`Squad of ${view.squad.count}`} className="absolute -top-[108px] left-0 flex gap-2 short:-top-12 short:left-auto short:right-0">
+        <div role="group" aria-label={`Squad of ${view.squad.count}`} className="absolute -top-[108px] left-0 flex gap-1 short:-top-12 short:left-auto short:right-0">
           {SQUAD_ORDERS.filter((o) => view.squad.count > 0 || o.order === 'follow').map((o) => (
-            <button key={o.order} type="button" aria-label={`Squad: ${o.label}`} aria-pressed={view.squad.order === o.order} onClick={() => views.command(o.order)} className={`${FLAT} ${view.squad.order === o.order ? 'border-[var(--accent)] text-[var(--accent)]' : 'border-white/40'}`}>
-              {o.order === 'follow' && view.squad.away > 0 && (view.squad.order === 'follow' || !view.squad.count) ? `Call ${view.squad.away}` : o.short}
-            </button>
+            <HudButton
+              key={o.order}
+              label={o.order === 'follow' && view.squad.away > 0 && (view.squad.order === 'follow' || !view.squad.count) ? `Call ${view.squad.away}` : o.short}
+              on={view.squad.order === o.order}
+              aria-label={`Squad: ${o.label}`}
+              aria-pressed={view.squad.order === o.order}
+              onClick={() => views.command(o.order)}
+            />
           ))}
         </div>
       )}
@@ -129,8 +132,8 @@ function MapDisc({ views }: { views: ViewControl }) {
     return () => window.removeEventListener('resize', place);
   }, []);
   return (
-    <button ref={disc} type="button" onClick={() => views.toggleMap()} className="absolute z-20 flex touch-none items-end justify-center rounded-full active:bg-white/15">
-      <span className="translate-y-1/2 whitespace-nowrap border border-white/40 bg-black/75 px-2 text-[12px] font-semibold leading-[22px] text-[var(--text-strong)]">Whole map</span>
+    <button ref={disc} type="button" onClick={() => views.toggleMap()} className="absolute z-20 flex touch-none items-end justify-center rounded-full active:bg-[var(--wash-hover)]">
+      <HudLabel className="translate-y-1/2 whitespace-nowrap bg-[var(--plate)] px-2.5 py-1">Whole map</HudLabel>
     </button>
   );
 }
