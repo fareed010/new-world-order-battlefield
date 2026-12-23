@@ -366,6 +366,27 @@ vec2 nodeUv(vec2 p, vec2 texels) {
 }
 `;
 
+/** Colour of open country, for the ground and for what grows on it: grass that has a colour of its own looks strewn over the land. Needs NOISE_GLSL and TILE_GLSL. */
+export const LAND_GLSL = /* glsl */ `
+// The satellite picture at a point, distrusted where it shows water on land. calm = the same, blurred: its fine colour
+// speckle is farmland and cloud edges at another scale, so the light and dark stay and the hue is evened out.
+vec3 countryside(vec3 picture, vec3 calm, vec3 local) {
+  float lift = dot(picture, vec3(0.3, 0.6, 0.1)) / max(0.01, dot(calm, vec3(0.3, 0.6, 0.1)));
+  float trust = smoothstep(0.02, -0.03, picture.b - picture.r) * smoothstep(0.01, 0.04, picture.r + picture.g);
+  float glare = max(picture.r, max(picture.g, picture.b));
+  vec3 c = mix(picture, calm * clamp(lift, 0.55, 1.5), 0.8) * (0.62 / max(0.62, glare));
+  return mix(local, mix(vec3(dot(c, vec3(0.3, 0.6, 0.1))), c, 1.18) * 0.92, trust);
+}
+vec3 turfColor(vec3 land, vec3 grass, vec3 arid, float dryness) {
+  return mix(mix(grass, arid * vec3(0.72, 0.8, 0.55), smoothstep(0.35, 0.9, dryness) * 0.6), land, 0.5);
+}
+vec3 dustColor(vec3 land, vec3 arid) { return mix(arid, land, 0.6); }
+// Large soft patches break up open country.
+float broadPatches(vec2 p) { return 0.84 + 0.32 * vnoise(p * 0.23 + 3.0); }
+// Where grass stands thick: drifts with ragged edges, from bare (0) to deep (1).
+float thicket(vec2 p) { return smoothstep(0.3, 0.8, vnoise(p * 0.55 + 7.0) * 0.55 + vnoise(p * 1.9 + 3.0) * 0.28 + vnoise(p * 5.7) * 0.17); }
+`;
+
 /** Height of the ground mesh in a vertex shader. Needs `uHeights`. */
 export const GROUND_GLSL = /* glsl */ `
 uniform sampler2D uHeights;

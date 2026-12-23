@@ -25,7 +25,7 @@ import { clamp01, fbm, noise2, randomFrom, smoothstep } from './noise';
 import { DRY_GRASS_SHIFT, grassGeometry, plantGeometry } from './plantModels';
 import { edges, type Country } from './places';
 import { PLACE_GLSL, Placements, Scatter } from './scatter';
-import { GROUND_GLSL, MATT_GLSL, NODE_UV_GLSL, NOISE_GLSL, TILE_GLSL, patchMaterial, patchShader, rgb, uploadOnce, type SharedUniforms } from './shading';
+import { GROUND_GLSL, LAND_GLSL, MATT_GLSL, NODE_UV_GLSL, NOISE_GLSL, TILE_GLSL, patchMaterial, patchShader, rgb, uploadOnce, type SharedUniforms } from './shading';
 import type { TileTexture } from './tileTexture';
 
 /** Height range of each plant in tiles, and how near a vehicle must pass to flatten it. */
@@ -268,72 +268,104 @@ export class Flora {
           ${TILE_GLSL}
           ${NODE_UV_GLSL}
           ${NOISE_GLSL}
+          ${LAND_GLSL}
           ${GROUND_GLSL}
+          uniform vec3 uGrass;
+          uniform vec3 uArid;
           varying vec3 vSoil;
           varying float vCrop;
           uniform sampler2D uScars;
           uniform sampler2D uUse;
         `,
         vertex: {
-          beginnormal_vertex: 'vec3 objectNormal = vec3(normal.x * 0.5, 1.0, normal.z * 0.5);',
           uv_vertex: '@',
-          begin_vertex: /* glsl */ `
+          beginnormal_vertex: /* glsl */ `
             vec2 cell = slot + ${side.toFixed(1)} * floor((cameraPosition.xz / ${spacing.toFixed(4)} - slot) / ${side.toFixed(1)} + 0.5);
             float r1 = hash12(cell);
             float r2 = hash12(cell + 71.3);
             float r3 = hash12(cell + 13.7);
-            vec2 at = (cell + vec2(r1, r2)) * ${spacing.toFixed(4)};
-            vec4 cover = texture2D(uSplat, nodeUv(at, uNodes));
-            vec4 info = tileData(at);
-            float dryness = cover.a + (vnoise(at * 1.7) - 0.5) * 0.4;
-            float meadow = vnoise(at * 0.6 + 7.0) * 0.65 + vnoise(at * 2.1) * 0.35;
-            float lush = (1.0 - smoothstep(0.34, 0.7, dryness)) * 0.9 + 0.16;
-            lush *= (1.0 - smoothstep(0.2, 0.45, cover.r)) * (1.0 - smoothstep(0.3, 0.6, cover.g)) * (1.0 - smoothstep(0.25, 0.5, cover.b));
-            lush *= (1.0 - smoothstep(0.2, 0.6, info.b)) * (1.0 - smoothstep(0.02, 0.2, info.g)) * smoothstep(0.18, 0.42, meadow);
-            // Crops stand in rows, thick and even; roads are bare.
+            float r4 = hash12(cell + 37.1);
+            vec2 at = (cell + vec2(r1, r2) * 1.6 - 0.3) * ${spacing.toFixed(4)};
+            // Tufts crowd round older ones, some close and some hardly.
+            vec2 family = floor(at * 2.3);
+            vec2 root = (family + 0.2 + 0.6 * vec2(hash12(family + 5.0), hash12(family + 23.0))) / 2.3;
             vec4 use = texture2D(uUse, nodeUv(at, uNodes));
             float cropped = step(0.09, use.g);
+            at = mix(at, root, (1.0 - cropped) * r4 * 0.45 * hash12(family + 41.0));
+            vec4 cover = texture2D(uSplat, nodeUv(at, uNodes));
+            vec4 info = tileData(at);
+            float patches = vnoise(at * 1.7) * 0.6 + vnoise(at * 5.3) * 0.4;
+            float arid = smoothstep(0.36, 0.64, cover.a + (patches - 0.5) * 0.45);
+            float thick = thicket(at);
+            // Short turf wherever it is green, deep grass in the drifts; on dry land only the drifts, and thin.
+            float lush = mix(0.72 + 0.28 * thick, 0.5 * thick, arid);
+            lush *= (1.0 - smoothstep(0.2, 0.45, cover.r)) * (1.0 - smoothstep(0.3, 0.6, cover.g)) * (1.0 - smoothstep(0.25, 0.5, cover.b));
+            // Crops stand in rows, thick and even, and the wheels of whoever tends them leave lanes; roads are bare.
             int crop = int(use.b * 7.97);
+            float along = use.a * 3.14159265;
             float tall = 1.0;
+            float tone = 1.0;
             if (cropped > 0.5) {
-              float along = use.a * 3.14159265;
               vec2 over = vec2(-sin(along), cos(along));
-              float row = dot(at, over) / 0.15;
-              at += over * (floor(row + 0.5) - row) * 0.15 * 0.85;
-              lush = (crop == 0 ? 1.0 : crop == 1 ? 0.95 : crop == 2 ? 0.0 : crop == 3 ? 1.0 : crop == 4 ? 0.8 : 0.35) * (1.0 - smoothstep(0.02, 0.2, info.g)) * (1.0 - smoothstep(0.3, 0.6, cover.b));
-              tall = crop == 0 ? 1.25 : crop == 3 ? 1.2 : crop == 4 ? 0.7 : 0.85;
-              lush *= 1.0 - smoothstep(0.2, 0.6, info.b);
+              float across = dot(at, over) + (vnoise(at * 1.3) - 0.5) * 0.03;
+              float off = floor(across / 0.15 + 0.5) * 0.15 - across + (r4 - 0.5) * 0.05;
+              at += over * off;
+              float lane = abs(abs(fract((across + off) / 1.05) - 0.5) * 1.05 - 0.075);
+              lush = (crop == 0 ? 1.0 : crop == 1 ? 0.95 : crop == 2 ? 0.0 : crop == 3 ? 1.0 : crop == 4 ? 0.8 : 0.35) * (1.0 - smoothstep(0.3, 0.6, cover.b)) * smoothstep(0.02, 0.05, lane);
+              tall = (crop == 0 ? 1.25 : crop == 3 ? 1.2 : crop == 4 ? 0.7 : 0.85) * (0.72 + 0.5 * vnoise(at * 0.9 + 17.0));
+              tone = 0.82 + 0.36 * vnoise(at * 0.35 + 40.0);
             }
+            lush *= (1.0 - smoothstep(0.2, 0.6, info.b)) * (1.0 - smoothstep(0.02, 0.2, info.g));
             lush *= smoothstep(0.55, 0.66, 1.0 - use.r);
             lush *= 1.0 - smoothstep(0.1, 0.35, texture2D(uScars, nodeUv(at, uNodes)).r);
             lush *= step(0.0, at.x) * step(0.0, at.y) * step(at.x, uSize.x) * step(at.y, uSize.y);
-            float rim = 1.0 - smoothstep(${((side * spacing) / 2 - 3.2).toFixed(2)}, ${((side * spacing) / 2 - 0.4).toFixed(2)}, length(vec3(at.x, ground(at), at.y) - cameraPosition));
-            // From straight above a tuft is only the edges of its cards.
-            vec3 toEye = normalize(cameraPosition - vec3(at.x, ground(at), at.y));
-            // Snow lies over the short grass; only taller tufts stand out of it.
-            float grow = step(r3, lush * (1.0 - 0.55 * uSnow)) * rim * step(0.08, info.r) * (1.0 - smoothstep(0.42, 0.78, toEye.y));
-            float h = mix(0.06, 0.135, r2 * r2) * mix(0.75, 1.2, meadow) * (1.0 - 0.3 * uSnow) * grow;
-            if (cropped > 0.5) h = mix(0.085, 0.115, r2) * tall * grow;
+            float level = ground(at);
+            vec3 toEye = cameraPosition - vec3(at.x, level, at.y);
+            float away = length(toEye);
+            // The meadow thins out tuft by tuft and sinks into the ground's own picture of it, so it has no edge.
+            float last = ${((side * spacing) / 2 - 0.4).toFixed(2)} * mix(0.62, 1.0, r4);
+            float near = 1.0 - smoothstep(${((side * spacing) * 0.12).toFixed(2)}, ${((side * spacing) * 0.42).toFixed(2)}, away);
+            // From straight above a tuft is only the edges of its cards. Snow lies over the short grass; only taller tufts stand out of it.
+            float grow = step(r3, lush * (1.0 - 0.55 * uSnow)) * (1.0 - smoothstep(last * 0.78, last, away)) * step(0.08, info.r) * (1.0 - smoothstep(0.42, 0.78, toEye.y / away));
+            // Tall in the heart of a drift, down to turf at its edge.
+            float heart = smoothstep(0.0, 0.6, lush - r3) * thick;
+            float seedy = step(0.82, r4 + 0.45 * arid) * step(0.25, thick);
+            float h = mix(0.05, 0.095, r2) + heart * mix(0.01, 0.085, r2 * r2) + seedy * mix(0.02, 0.06, r1);
+            vec2 spread = vec2(mix(0.09, 0.19, r1 * r1) * mix(1.0, 0.72, seedy));
             float turn = r1 * 6.2832;
-            vec3 transformed = vec3(cos(turn) * position.x - sin(turn) * position.z, position.y, sin(turn) * position.x + cos(turn) * position.z);
-            // Alone on bare ground a tuft is narrow and upright; in a meadow they spread into each other.
-            float spread = mix(0.12, 0.19, r1) * mix(0.55, 1.0, smoothstep(0.25, 0.7, lush)) * grow;
-            transformed *= vec3(spread, h, spread);
+            if (cropped > 0.5) {
+              h = mix(0.09, 0.108, r2) * tall;
+              seedy = crop == 0 || crop == 5 ? 1.0 : 0.0;
+              // Along its row one plant runs into the next.
+              spread = vec2(0.2, 0.085);
+              turn = along + (r1 - 0.5) * 0.35;
+            }
+            h *= (1.0 - 0.3 * uSnow) * grow;
+            spread *= grow;
+            // Blades of a low tuft stand up as those of a tall one do, or it would lie flat and be seen along its edge.
+            vec2 flat2 = position.xz * spread * mix(1.0, clamp(h / 0.12, 0.45, 1.0), position.y);
+            vec3 blade = vec3(cos(turn) * flat2.x - sin(turn) * flat2.y, position.y * h, sin(turn) * flat2.x + cos(turn) * flat2.y);
+            // All lean a little one way, each family its own.
+            vec2 lean = vec2(hash12(family + 3.0), hash12(family + 9.0)) - 0.5;
             float gust = sin(uTime * 2.1 + at.x * 0.9 + at.y * 0.6) * 0.6 + sin(uTime * 4.7 + at.x * 2.9) * 0.25 + 0.5;
-            transformed.xz += uWind * gust * transformed.y * position.y * 0.5;
-            transformed += vec3(at.x, ground(at), at.y);
-            float straw = cropped > 0.5 ? (crop == 0 || crop == 5 ? 1.0 : 0.0) : step(0.5, dryness + r2 * 0.4 - 0.12);
+            blade.xz += (uWind * gust * 0.5 + lean * 0.7) * blade.y * position.y;
+            blade += vec3(at.x, level, at.y);
+            // Lit as the slope it grows on.
+            vec3 objectNormal = normalize(vec3(level - ground(at + vec2(0.2, 0.0)), 0.2, level - ground(at + vec2(0.0, 0.2))) + vec3(normal.x, 0.0, normal.z) * 0.05 * near);
+            vec3 picture = satellite(at);
+            vec3 land = countryside(picture, mix(textureLod(uMacro, at / uSize, 4.5).rgb, picture, smoothstep(0.0, 1.0, offMap(at))), mix(uGrass, uArid, smoothstep(0.3, 0.75, cover.a)));
+            vSoil = mix(turfColor(land, uGrass, uArid, cover.a), dustColor(land, uArid), arid) * broadPatches(at) * (1.0 - 0.2 * thick * (1.0 - arid));
+            if (cropped > 0.5) vSoil = tone * (crop == 0 ? vec3(0.4, 0.28, 0.088) : crop == 1 ? vec3(0.062, 0.135, 0.022) : crop == 3 ? vec3(0.09, 0.15, 0.02) : crop == 4 ? vec3(0.085, 0.2, 0.026) : mix(uGrass, uArid, 0.8));
             vCrop = cropped * (1.0 + float(crop));
             #ifdef USE_MAP
-              vMapUv.x += straw * ${DRY_GRASS_SHIFT.toFixed(2)};
+              vMapUv.x += seedy > 0.5 ? ${DRY_GRASS_SHIFT.toFixed(2)} : 0.0;
             #endif
-            vBlade = vec4(position.y, straw, r3 / max(lush, 0.05), smoothstep(0.4, 0.8, dryness));
+            vBlade = vec4(position.y, seedy, fract(r3 * 7.0 + r1), near);
             vSeen = info.r;
-            vSoil = satellite(at);
-            vAt = transformed;
           `,
+          begin_vertex: 'vec3 transformed = blade;\nvAt = blade;',
         },
-        fragmentHead: `varying vec4 vBlade;\nvarying float vSeen;\nvarying vec3 vAt;\nvarying vec3 vSoil;\nvarying float vCrop;\nuniform vec3 uGrass;\nuniform vec3 uArid;\n${TILE_GLSL}`,
+        fragmentHead: `varying vec4 vBlade;\nvarying float vSeen;\nvarying vec3 vAt;\nvarying vec3 vSoil;\nvarying float vCrop;\n${TILE_GLSL}`,
         fragment: {
           map_fragment: /* glsl */ `
             @
@@ -344,11 +376,12 @@ export class Flora {
             float shade = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)) / 0.085;
             // Its blades part at the foot, so that it grows out of the ground instead of standing on it with a straight edge.
             diffuseColor.a *= smoothstep(0.0, 0.24, vBlade.x + (shade - 1.0) * 0.12);
-            // The meadow's own colour from the satellite picture, so tufts belong to the ground they stand on.
-            float leafy = smoothstep(0.0, 0.03, vSoil.g - vSoil.b) * smoothstep(-0.05, 0.02, vSoil.g - vSoil.r);
-            vec3 hue = mix(mix(mix(uGrass * 1.15, vSoil * vec3(0.9, 1.1, 0.7), leafy * 0.5), uArid * vec3(0.7, 0.78, 0.45), vBlade.w), mix(vec3(0.33, 0.28, 0.1), uArid, 0.15), vBlade.y);
-            if (vCrop > 0.5) hue = vCrop < 1.5 ? vec3(0.4, 0.27, 0.075) : vCrop < 3.5 ? vec3(0.055, 0.13, 0.02) : vCrop < 4.5 ? mix(vec3(0.08, 0.15, 0.02), vec3(0.62, 0.48, 0.02), smoothstep(0.35, 0.7, vBlade.x)) : vCrop < 5.5 ? vec3(0.09, 0.22, 0.025) : vec3(0.3, 0.23, 0.1);
-            diffuseColor.rgb = mix(diffuseColor.rgb, hue * clamp(shade, 0.35, 2.0), 0.85) * mix(0.62, 1.4, clamp(vBlade.x, 0.0, 1.0)) * (0.8 + 0.35 * vBlade.z);
+            // The colour of the ground it grows on, a little its own close by and none of it from afar.
+            vec3 hue = vSoil * mix(vec3(1.0), mix(vec3(0.84, 0.92, 0.78), vec3(1.2, 1.12, 0.98), vBlade.z), vBlade.w);
+            if (vCrop < 0.5) hue = mix(hue, vec3(0.36, 0.29, 0.13), vBlade.y * smoothstep(0.35, 0.8, vBlade.x) * 0.45 * vBlade.w);
+            else if (vCrop > 3.5 && vCrop < 4.5) hue = mix(hue, vec3(0.62, 0.48, 0.02), smoothstep(0.35, 0.7, vBlade.x));
+            float depth = vCrop > 0.5 ? 0.6 : 0.8;
+            diffuseColor.rgb = hue * mix(1.0, clamp(shade, 0.4, 1.8), depth * mix(0.35, 0.8, vBlade.w)) * mix(1.0, mix(0.66, 1.36, clamp(vBlade.x, 0.0, 1.0)), mix(0.4, 1.0, vBlade.w));
             // Frosted from the root up, the rest bleached by the cold.
             diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.72, 0.76, 0.82), vec3(0.24, 0.21, 0.12), smoothstep(0.15, 0.75, vBlade.x)), uSnow * 0.85);
           `,

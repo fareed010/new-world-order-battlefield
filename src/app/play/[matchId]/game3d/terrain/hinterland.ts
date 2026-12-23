@@ -34,12 +34,14 @@ function hang(geometry: BufferGeometry, xs: readonly number[], zs: readonly numb
   const [at, up] = [geometry.attributes.position, geometry.attributes.normal];
   const position = Array.from(at.array);
   const normal = Array.from(up.array);
+  const hollow = Array.from(geometry.attributes.hollow.array);
   const index = Array.from(geometry.index!.array);
   const strip = (line: number[]) => {
     for (let k = 0; k < line.length; k++) {
       const v = line[k];
       position.push(at.getX(v), at.getY(v) - SKIRT, at.getZ(v));
       normal.push(up.getX(v), up.getY(v), up.getZ(v));
+      hollow.push(hollow[v]);
       const low = position.length / 3 - 1;
       if (k) index.push(line[k - 1], low - 1, v, v, low - 1, low);
     }
@@ -51,7 +53,23 @@ function hang(geometry: BufferGeometry, xs: readonly number[], zs: readonly numb
   for (const i of [i0, i1]) strip(down.map((j) => j * xs.length + i));
   geometry.setAttribute('position', floats(position, 3));
   geometry.setAttribute('normal', floats(normal, 3));
+  geometry.setAttribute('hollow', floats(hollow, 1));
   geometry.setIndex(index);
+}
+
+/** How far each point lies below (1) or above (0) the land some tiles round it: gullies and foots of slopes against crests. */
+function hollows(heights: Float32Array, xs: readonly number[], zs: readonly number[]): number[] {
+  const [nx, nz] = [xs.length, zs.length];
+  const out: number[] = [];
+  const h = (i: number, j: number) => Math.max(0, heights[Math.min(nz - 1, Math.max(0, j)) * nx + Math.min(nx - 1, Math.max(0, i))]);
+  for (let j = 0; j < nz; j++)
+    for (let i = 0; i < nx; i++) {
+      let sum = 0;
+      for (const [k, share] of [[1, 0.5], [3, 0.5]])
+        sum += (share * ((h(i - k, j) + h(i + k, j) + h(i, j - k) + h(i, j + k)) / 4 - h(i, j))) / (k * 0.35);
+      out.push(Math.min(1, Math.max(0, 0.5 + sum)));
+    }
+  return out;
 }
 
 /** What the elevation data is too coarse for: spurs and gullies down the sides of the hills, and knolls. */
@@ -136,15 +154,16 @@ export class Hinterland {
       }
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', floats(position, 3));
+    geometry.setAttribute('hollow', floats(hollows(heights, xs, zs), 1));
     geometry.setIndex(index);
     geometry.computeVertexNormals();
     hang(geometry, xs, zs, width + PAD, height + PAD);
     const material = new MeshStandardMaterial({ roughness: 0.95, metalness: 0, side: DoubleSide });
     patchMaterial(material, 'hinterland', (shader) =>
       patchShader(shader, { ...shared, uAlbedo: { value: detail.albedo }, uGrass: { value: rgb(climate.grass) }, uArid: { value: rgb(climate.arid) } }, {
-        vertexHead: 'varying vec3 vGround;\nvarying vec3 vUp;',
-        vertex: { begin_vertex: '@\nvGround = position;\nvUp = normal;' },
-        fragmentHead: `varying vec3 vGround;\nvarying vec3 vUp;\nuniform vec3 uSun;\nuniform vec3 uGrass;\nuniform vec3 uArid;\nuniform highp sampler2DArray uAlbedo;\n${TILE_GLSL}\n${NOISE_GLSL}`,
+        vertexHead: 'attribute float hollow;\nvarying float vHollow;\nvarying vec3 vGround;\nvarying vec3 vUp;',
+        vertex: { begin_vertex: '@\nvGround = position;\nvUp = normal;\nvHollow = hollow;' },
+        fragmentHead: `varying float vHollow;\nvarying vec3 vGround;\nvarying vec3 vUp;\nuniform vec3 uSun;\nuniform vec3 uGrass;\nuniform vec3 uArid;\nuniform highp sampler2DArray uAlbedo;\n${TILE_GLSL}\n${NOISE_GLSL}`,
         fragment: {
           map_fragment: /* glsl */ `
             vec2 P = vGround.xz;
@@ -163,20 +182,38 @@ export class Hinterland {
             vec3 stone = (texture(uAlbedo, vec3(q.zy, ${ROCK_LAYER}.0)).rgb * side.x + texture(uAlbedo, vec3(q.xz, ${ROCK_LAYER}.0)).rgb * side.y + texture(uAlbedo, vec3(q.xy, ${ROCK_LAYER}.0)).rgb * side.z) / ${mean(ROCK_LAYER)};
             vec3 turf = mix(texture(uAlbedo, vec3(P * ${tiles(0)}, 0.0)).rgb, texture(uAlbedo, vec3(mat2(0.83, 0.56, -0.56, 0.83) * P * 0.21, 0.0)).rgb, 0.5) / ${mean(0)};
             float steep = smoothstep(0.93, 0.8, Up.y + 0.12 * (vnoise(P * 0.9 + vGround.y) - 0.5) + 0.06 * (vnoise(P * 3.7) - 0.5));
-            // Woods where the picture is green: crowns of trees, close together on some slopes and open on others.
-            float near = 1.0 - smoothstep(35.0, 110.0, distance(vGround, cameraPosition));
-            float green = smoothstep(0.0, 0.03, c.g - max(c.r * 0.96, c.b));
-            float woods = green * (1.0 - steep) * smoothstep(0.35, 0.6, vnoise(P * 0.3) * 0.7 + vnoise(P * 0.9) * 0.3);
-            float crowns = vnoise(P * 5.5 + vGround.y * 3.0) * 0.6 + vnoise(P * 13.0 + vGround.y * 7.0) * 0.4;
-            float patches = 0.8 + 0.25 * vnoise(P * 0.6) + 0.2 * vnoise(P * 2.3);
+            float away = distance(vGround, cameraPosition);
+            float near = 1.0 - smoothstep(45.0, 160.0, away);
+            // Rills and spurs too small for the shape itself, finer than what lies between two points of the picture; they fade before they flicker.
+            vec2 bent = P + 1.8 * (vec2(vnoise(P * 0.33 + 5.0), vnoise(P * 0.33 + 47.0)) - 0.5);
+            float rills = 1.0 - abs(2.0 * vnoise(bent * 0.62 + vGround.y * 0.25) - 1.0);
+            float fine = 1.0 - abs(2.0 * vnoise(bent * 1.75 + vGround.y * 0.6) - 1.0);
+            float slope = smoothstep(0.995, 0.93, Up.y);
+            float carved = (rills * 0.65 + fine * 0.35 * near) * (0.35 + 0.65 * slope);
+            float hollowed = clamp(vHollow + (carved - 0.4) * 0.5, 0.0, 1.0);
+            // The picture's bare glare is one flat tone: hold it nearer to the country's own.
             float bright = dot(c, vec3(0.3, 0.6, 0.1));
-            vec3 land = mix(c * mix(vec3(1.0), turf, 0.75 * near), mix(c, bright * vec3(1.2, 1.0, 0.78), 0.55) * mix(vec3(0.85), stone, 0.25 + 0.65 * near), steep);
-            diffuseColor.rgb = land * patches;
-            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.5, 0.62, 0.5) * mix(1.0, 0.6 + 0.8 * crowns, near), woods * 0.85);
+            c = mix(c, uArid * (bright / dot(uArid, vec3(0.3, 0.6, 0.1))), 0.6 * smoothstep(0.16, 0.34, bright));
+            c *= mix(1.0, 0.2 / max(0.2, bright), 0.8);
+            float green = smoothstep(0.0, 0.03, c.g - max(c.r * 0.96, c.b));
+            // Woods where it is green, thickest where water gathers; on dry land single shrubs, along the gullies and up the slopes.
+            float woods = max(green * 0.9, 0.25 * smoothstep(0.55, 0.8, hollowed)) * (1.0 - steep) * smoothstep(0.42, 0.62, vnoise(P * 0.3) * 0.5 + vnoise(P * 0.9) * 0.25 + hollowed * 0.32);
+            float crowns = vnoise(P * 3.1 + vGround.y * 2.0) * 0.45 + vnoise(P * 6.5 + vGround.y * 3.0) * 0.35 + vnoise(P * 13.0 + vGround.y * 7.0) * 0.2;
+            float shrubs = smoothstep(0.62, 0.74, vnoise(P * 2.6 + 9.0) * 0.6 + vnoise(P * 5.3) * 0.22 + hollowed * 0.22) * (1.0 - 0.6 * steep) * (1.0 - woods);
+            float patches = 0.76 + 0.3 * vnoise(P * 0.6) + 0.22 * vnoise(P * 2.3);
+            // Beds of rock crop out along the slope, pale and dark by turns.
+            float beds = vnoise(vec2(vGround.y * 3.4 + 1.6 * vnoise(P * 0.4), 0.5)) * 0.6 + vnoise(vec2(vGround.y * 9.0 + 2.0 * vnoise(P * 0.7), 7.5)) * 0.4;
+            float outcrop = max(steep, slope * smoothstep(0.62, 0.8, beds * 0.6 + (1.0 - hollowed) * 0.5) * 0.8);
+            bright = dot(c, vec3(0.3, 0.6, 0.1));
+            vec3 cliff = mix(c, bright * vec3(1.2, 1.0, 0.78), 0.55) * mix(vec3(0.85), stone, 0.3 + 0.6 * near) * mix(0.62, 1.22, beds);
+            vec3 land = mix(c * mix(vec3(1.0), turf, 0.75 * near), cliff, outcrop);
+            land *= patches * mix(1.18, 0.62, smoothstep(0.2, 0.85, hollowed));
+            land = mix(land, land * vec3(0.52, 0.58, 0.42), shrubs * 0.9);
+            diffuseColor.rgb = mix(land, land * vec3(0.5, 0.62, 0.5) * mix(1.0, 0.45 + 1.1 * crowns, 0.35 + 0.65 * near), woods * 0.85);
           `,
           normal_fragment_begin: /* glsl */ `@
             {
-              float bump = (crowns * 0.07 * woods + vnoise(P * 2.3) * 0.05) * near;
+              float bump = (crowns * 0.09 * woods + vnoise(P * 2.3) * 0.05 + shrubs * 0.04) * near + (rills * 0.26 * (1.0 - smoothstep(120.0, 260.0, away)) + fine * 0.09 * near) * (0.25 + 0.75 * slope) * (1.0 - 0.6 * woods);
               vec3 across = dFdx(-vViewPosition), up = dFdy(-vViewPosition);
               vec3 tilt = cross(up, normal) * dFdx(bump) + cross(normal, across) * dFdy(bump);
               normal = normalize(abs(dot(across, cross(up, normal))) * normal - sign(dot(across, cross(up, normal))) * tilt);

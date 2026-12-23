@@ -5,7 +5,7 @@ import type { Frame } from '../contract';
 import type { Climate } from './climate';
 import { NODES_PER_TILE, WATER_LEVEL, type Heightfield, type NodeArea } from './heightfield';
 import { SEAM_GLSL } from './ore';
-import { LAYERS, NODE_UV_GLSL, NOISE_GLSL, ORE_GLSL, ROCK_LAYER, TILE_GLSL, patchMaterial, patchShader, rgb, type DetailTextures, type SharedUniforms } from './shading';
+import { LAND_GLSL, LAYERS, NODE_UV_GLSL, NOISE_GLSL, ORE_GLSL, ROCK_LAYER, TILE_GLSL, patchMaterial, patchShader, rgb, type DetailTextures, type SharedUniforms } from './shading';
 
 const SNOW_LAYER = LAYERS.length - 1;
 const CHUNK_TILES = 16;
@@ -347,6 +347,7 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
         ${TILE_GLSL}
         ${NODE_UV_GLSL}
         ${NOISE_GLSL}
+        ${LAND_GLSL}
         ${ORE_GLSL}
         ${SEAM_GLSL}
         uniform sampler2D uScars;
@@ -400,19 +401,10 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           float shoreDist = (shape.a * 255.0 - 128.0) / 32.0;
           float patches = vnoise(P * 1.7) * 0.6 + vnoise(P * 5.3) * 0.4;
 
-          // Satellite colour, distrusted where it shows water on land.
-          vec3 macro = satellite(P);
-          // Its fine colour speckle is farmland and cloud edges at another scale: keep the light and dark, calm the hue.
-          vec3 calm = mix(texture2D(uMacro, P / uSize, 4.5).rgb, macro, smoothstep(0.0, 1.0, offMap(P)));
-          float lift = dot(macro, vec3(0.3, 0.6, 0.1)) / max(0.01, dot(calm, vec3(0.3, 0.6, 0.1)));
+          vec3 picture = satellite(P);
+          vec3 calm = mix(texture2D(uMacro, P / uSize, 4.5).rgb, picture, smoothstep(0.0, 1.0, offMap(P)));
           float dryness = splat.a;
-          vec3 local = mix(uGrass, uArid, smoothstep(0.3, 0.75, dryness));
-          float trust = smoothstep(0.02, -0.03, macro.b - macro.r) * smoothstep(0.01, 0.04, macro.r + macro.g);
-          float glare = max(macro.r, max(macro.g, macro.b));
-          macro = mix(macro, calm * clamp(lift, 0.55, 1.5), 0.8);
-          macro *= 0.62 / max(0.62, glare);
-          macro = mix(vec3(dot(macro, vec3(0.3, 0.6, 0.1))), macro, 1.18) * 0.92;
-          macro = mix(local, macro, trust);
+          vec3 macro = countryside(picture, calm, mix(uGrass, uArid, smoothstep(0.3, 0.75, dryness)));
 
           float w0, w1, w2, w3, w4;
           float scar = texture2D(uScars, nuv).r;
@@ -441,6 +433,8 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           w1 = open * soil;
           w2 = open * (1.0 - soil) * arid;
           w0 = open * (1.0 - soil) * (1.0 - arid);
+          float w0Open = w0;
+          float w2Open = w2;
 
           float peak = 0.0;
           // Its relief moves a weight by this much at most: a layer that even so stays under the strongest one's edge is never seen.
@@ -485,9 +479,9 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           vec3 bump = vec3(0.0);
           float rough = 0.0;
           float detailLight = 0.0;
-          vec3 base0 = mix(mix(uGrass, uArid * vec3(0.72, 0.8, 0.55), smoothstep(0.35, 0.9, dryness) * 0.6), macro, 0.5);
+          vec3 base0 = turfColor(macro, uGrass, uArid, dryness);
           vec3 base1 = mix(mix(uGrass, uArid, 0.2 + 0.6 * arid), macro, 0.35) * 0.62;
-          vec3 base2 = mix(uArid, macro, 0.6);
+          vec3 base2 = dustColor(macro, uArid);
           vec3 base3 = mix(uRock, macro, 0.3) * mix(0.55, 1.25, smoothstep(0.25, 0.75, L3.a));
           vec3 base4 = mix(uSand, macro, 0.12);
           vec3 bump0 = vec3(B0.x, 0.0, -B0.y) * 0.85;
@@ -512,8 +506,12 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           bump /= total;
           rough /= total;
           detailLight /= total;
-          // Large soft patches break up open country.
-          color *= 0.84 + 0.32 * vnoise(P * 0.23 + 3.0);
+          color *= broadPatches(P);
+          // Beyond the single tufts the drifts of grass and the scrub on dry land still show, as tone.
+          float thick = thicket(P);
+          color *= 1.0 - 0.2 * thick * w0Open;
+          float scrub = smoothstep(0.54, 0.7, vnoise(P * 3.3 + 5.0) * 0.6 + vnoise(P * 1.1 + 9.0) * 0.4 + (vnoise(P * 8.3) - 0.5) * 0.3);
+          color = mix(color, color * vec3(0.5, 0.56, 0.42), scrub * w2Open * far * 0.75);
           // Layers in the rock.
           if (w3 > 0.0 && wall > 0.0) color *= mix(1.0, 0.7 + 0.58 * vnoise(vec2(vGround.y * 7.0 + vnoise(P * 0.8) * 2.0, 3.7)), wall);
           vec4 use = texture2D(uUse, nuv);
