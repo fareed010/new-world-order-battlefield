@@ -9,20 +9,27 @@ import { rematchUrl } from '@/lib/quickPlay';
 import { lastSkirmishSummary } from '@/lib/skirmish';
 import { useProfile } from '@/app/identity/useProfile';
 
+interface Continue {
+  kicker: string;
+  title: string;
+  action: string;
+  go: () => void;
+  sfx?: 'deploy';
+}
+
 /**
  * Pick up where you left off (docs/player-flows.md 6.1), in priority order: a running match on this tab
  * ("Rejoin battle"), a waiting briefing ("Back to briefing CODE"), else the last skirmish ("Rematch").
- * Hidden when there is nothing to continue. `rematch={false}` (Play and Matches, playtest 13: only Home
- * said you still held a briefing) shows only a running battle or a waiting briefing.
+ * Null when there is nothing to continue. Without `rematch` (Play and Matches, playtest 13: only Home
+ * said you still held a briefing) only a running battle or a waiting briefing counts.
  */
-export default function ContinueCard({ rematch = true }: { rematch?: boolean }) {
+export function useContinue(rematch: boolean): Continue | null {
   const router = useRouter();
   const snap = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
   const profile = useProfile();
-  let line: { kicker: string; title: string; action: string; go: () => void; sfx?: 'deploy' } | null = null;
   if (snap.match && snap.playerId && snap.lobby?.phase === 'in_game') {
     const m = snap.match;
-    line = {
+    return {
       kicker: 'Battle in progress',
       title: `${theatreName(m.mapId)} · ${m.players.length} nations`,
       action: 'Rejoin battle',
@@ -30,10 +37,10 @@ export default function ContinueCard({ rematch = true }: { rematch?: boolean }) 
     };
   } else if (snap.lobby?.phase === 'waiting') {
     const code = snap.lobby.matchId;
-    line = { kicker: 'Briefing waiting', title: `Room ${code} · ${snap.lobby.players.length} commander${snap.lobby.players.length === 1 ? '' : 's'}`, action: `Back to briefing`, go: () => router.push('/lobby') };
+    return { kicker: 'Briefing waiting', title: `Room ${code} · ${snap.lobby.players.length} commander${snap.lobby.players.length === 1 ? '' : 's'}`, action: `Back to briefing`, go: () => router.push('/lobby') };
   } else if (rematch && profile.lastSkirmish) {
     // Partner AIs and the alliance mode too (playtest 4: "Iran vs 1 AI" hid a partner and the mode).
-    line = {
+    return {
       kicker: 'Last skirmish',
       title: lastSkirmishSummary(profile.lastSkirmish),
       action: 'Rematch',
@@ -41,6 +48,11 @@ export default function ContinueCard({ rematch = true }: { rematch?: boolean }) 
       sfx: 'deploy',
     };
   }
+  return null;
+}
+
+export default function ContinueCard({ rematch = true }: { rematch?: boolean }) {
+  const line = useContinue(rematch);
   if (!line) return null;
   return (
     <section aria-label="Continue" data-continue={line.kicker} className="flex items-center gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] px-3 py-2.5">

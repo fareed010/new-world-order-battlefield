@@ -40,8 +40,7 @@ export default function MatchCard({
   /** Polish loop 69: the briefing this tab waits in (LobbyState.listingId): 'Your briefing', 'Back to briefing'. */
   mine?: boolean;
   /**
-   * Home (polish loop 53): one fixed-height row (no map thumb), so a changing room list moves only
-   * More ways to play below it.
+   * The multiplayer panel (polish loop 53): one fixed-height row without a map thumb.
    */
   compact?: boolean;
 }) {

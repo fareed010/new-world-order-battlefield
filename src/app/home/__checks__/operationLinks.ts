@@ -113,7 +113,7 @@ check(Object.keys(bad).length === 0, `invalid query fields are all ignored (${JS
   check(lateLine.operation === `Operation ${op.codename} complete.`, `the results card says so (${lateLine.operation})`);
 }
 
-// Polish loop 68: Home's AI partner cards link to a skirmish with that partner beside you; partners are
+// Polish loop 68: the nation panel's AI partners link to a skirmish with that partner beside you; partners are
 // dropped in free-for-all, so every link carries a mode.
 {
   for (const id of SKIRMISH_PARTNER_IDS) {
@@ -123,8 +123,8 @@ check(Object.keys(bad).length === 0, `invalid query fields are all ignored (${JS
     check(q.partners?.length === 1 && q.partners[0].countryId === id, `${id}: the link parses to that partner row (${JSON.stringify(q.partners)})`);
     check(q.mode !== undefined && q.mode !== 'ffa', `${id}: the link sets a mode other than free-for-all (${q.mode})`);
   }
-  const page = readFileSync(join(__dirname, '..', '..', '(hub)', 'page.tsx'), 'utf8');
-  check(/href=\{partnerSkirmishHref\(id\)\}/.test(page) && /Fight beside<span className="sr-only">/.test(page), 'Home partner cards link with partnerSkirmishHref');
+  const page = readFileSync(join(__dirname, '..', '..', 'menu', 'NationPanel.tsx'), 'utf8');
+  check(/href=\{partnerSkirmishHref\(p\)\}/.test(page) && /Fight beside an AI partner/.test(page), 'the nation panel\'s partners link with partnerSkirmishHref');
 }
 
 // The campaign: for every nation, each battle has the rivals, the ally, the weather and the room its briefing promises.

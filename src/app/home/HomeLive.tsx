@@ -1,16 +1,9 @@
 'use client';
 
-import Link from 'next/link';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { getCountry, isPlayableCountryId } from '@/config/countries';
-import { HOME_NATION_ORDER } from '@/config/countryFacts';
-import { BLOCS } from '@/config/blocs';
 import { getFeed, type FeedSnapshot } from '@/lib/feedClient';
-import type { FeedBattle, FeedEventKind, FeedNationTally, FeedPlayer } from '@/shared/types';
-import { NEUTRAL, battleLine, blocTotals, commanderCount, commanderLabel, describe, nationOf, sideName, theatreName, winnersOf } from './feedFormat';
-
-/** The playable superpowers in homepage order (backlog M5.3). */
-const TALLY_ORDER = HOME_NATION_ORDER.filter(isPlayableCountryId);
+import type { FeedBattle, FeedEventKind, FeedPlayer } from '@/shared/types';
+import { NEUTRAL, battleLine, commanderCount, commanderLabel, describe, nationOf, sideName, theatreName, winnersOf } from './feedFormat';
 
 function ago(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -72,196 +65,51 @@ function useFeedAnnouncer(snap: FeedSnapshot) {
   return region;
 }
 
-/** The live feed store (shared by the home ticker, the globe and /matches Live battles). */
+/** The live feed store (shared by the news in the multiplayer panel, the menu's Earth and /matches Live battles). */
 export function useFeed(): FeedSnapshot {
   const feed = getFeed();
   return useSyncExternalStore(feed.subscribe, feed.getSnapshot, feed.getServerSnapshot);
 }
 
 /**
- * The day's war below the fold: nothing at all until there is something to tell (an offline feed, or a
- * day without a battle, used to fill the first screen with dashes and zeroes).
- */
-export function WarToday() {
-  const { status, stats, events } = useFeed();
-  const fought = (stats?.nations ?? []).some((n) => n.battlesToday > 0 || n.activeCommanders > 0);
-  if (status !== 'live' || (events.length === 0 && !fought)) return null;
-  return (
-    <section aria-label="The war today" className="mx-auto grid w-full max-w-[1360px] items-start gap-4 px-4 pt-6 md:grid-cols-2 md:px-8">
-      <HomeLive />
-      <div className="flex min-w-0 flex-col gap-4">
-        <NationTally />
-        <BlocRivalry />
-      </div>
-    </section>
-  );
-}
-
-/**
- * Home's live section (docs/player-flows.md 6.1): the feed ticker plus a link to Matches. The
- * battlefield list moved to /matches ("Live battles").
+ * The latest news of the battles being fought, in the multiplayer panel. Nothing until there is some. The
+ * battles themselves are on /matches ("Live battles").
  */
 export function HomeLive() {
   const snap = useFeed();
   const now = useNow(snap.clockOffsetMs);
-  const stats = snap.stats;
-  const inProgress = snap.battles.filter((b) => b.phase === 'in_game');
-  const fronts = new Set(inProgress.map((b) => b.mapId)).size;
-  const open = stats?.openLobbies ?? 0;
   const announcer = useFeedAnnouncer(snap);
-
+  const news = snap.status === 'live' ? snap.events.slice(0, 3) : [];
   return (
-    <section aria-labelledby="feed-title" className="flex min-w-0 flex-col gap-3 rounded-sm bg-[rgba(8,12,16,0.82)] p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="feed-title" className="text-[16px] font-semibold text-[var(--text-strong)]">
-          Live from the front
-        </h2>
-        <LiveBadge status={snap.status} battles={stats?.battlesInProgress ?? 0} fronts={fronts} />
-      </div>
+    <>
       {/* Announces only rare news (a win, a draw, a superweapon), at most every 30 s: see useFeedAnnouncer. */}
       <p ref={announcer} aria-live="polite" className="sr-only" />
-      {snap.events.length === 0 ? (
-        <EmptyState status={snap.status} what="No battle news yet. Play a match and it shows up here." />
-      ) : (
-        <ol className="flex flex-col divide-y divide-[var(--line)] border border-[var(--line)] bg-[var(--panel-solid)]">
-          {snap.events.slice(0, 6).map((e, i) => {
-            const d = describe(e);
-            return (
-              <li key={e.id} className={`flex items-center gap-3 px-3 py-2.5 ${i === 0 ? 'bg-[rgba(242,181,68,0.06)]' : ''}`}>
-                {/* The relative time ticks every second: keep it out of the accessibility tree. */}
-                <span aria-hidden="true" className="w-10 shrink-0 font-mono text-[11px] text-[var(--text-dim)]">
-                  {ago(now - e.at)}
-                </span>
-                <span className="h-2 w-2 shrink-0 rotate-45" style={{ background: d.color }} />
-                <span className="min-w-0 flex-1 text-[13px] leading-snug text-[var(--text)]">
-                  <strong className="font-semibold text-[var(--text-strong)]">{d.lead}</strong> {d.rest}
-                </span>
-                <span className="hidden whitespace-nowrap text-[12px] text-[var(--text-dim)] sm:inline">{theatreName(e.mapId)}</span>
-              </li>
-            );
-          })}
-        </ol>
-      )}
-      <Link href="/matches" className="inline-flex items-center self-start pointer-coarse:min-h-10 text-[14px] text-[var(--accent)] hover:underline">
-        {/* openLobbies counts private rooms too, so it is worded as activity, not as joinable briefings. */}
-        {open > 0 ? `${open} lobb${open === 1 ? 'y' : 'ies'} forming worldwide · Browse matches →` : 'Browse matches →'}
-      </Link>
-    </section>
-  );
-}
-
-/**
- * Per-nation tally (backlog M5.1): for each playable nation, commanders fighting for it right now
- * and today's battles and wins. The relay sends counts only, so nothing here names a player.
- */
-export function NationTally() {
-  const stats = useFeed().stats;
-  const rows = new Map<string, FeedNationTally>((stats?.nations ?? []).map((n) => [n.countryId, n]));
-  const known = stats?.nations !== undefined;
-  return (
-    <section aria-labelledby="nation-tally-title" className="flex flex-col border border-[var(--line)] bg-[var(--panel-solid)]">
-      <div className="flex items-baseline justify-between gap-2 border-b border-[var(--line)] px-3 py-2">
-        <h2 id="nation-tally-title" className="text-[16px] font-semibold text-[var(--text-strong)]">
-          Nations at war
-        </h2>
-        <span aria-hidden="true" className="text-[12px] text-[var(--text-dim)]">
-          Now · Battles · Wins today
-        </span>
-      </div>
-      <table className="w-full text-[13px]">
-        <thead className="sr-only">
-          <tr>
-            <th scope="col">Nation</th>
-            <th scope="col">Commanders in battle now</th>
-            <th scope="col">Battles today</th>
-            <th scope="col">Wins today</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-[var(--line)]">
-          {TALLY_ORDER.map((id) => {
-            const c = getCountry(id);
-            const n = rows.get(id);
-            const cell = (v: number | undefined) => (known && v !== undefined ? v.toLocaleString('en-US') : '–');
-            const active = (n?.activeCommanders ?? 0) > 0;
-            return (
-              <tr key={id}>
-                <th scope="row" className="px-3 py-1.5 text-left font-semibold text-[var(--text-strong)]">
-                  <span className="flex items-center gap-2">
-                    <span aria-hidden className="h-2 w-2 shrink-0 rotate-45" style={{ background: c.color }} />
-                    {c.name}
+      {news.length > 0 && (
+        <section aria-labelledby="feed-title" className="flex min-w-0 flex-col gap-1.5">
+          <h3 id="feed-title" className="menu-label">
+            Live from the front
+          </h3>
+          <ol className="flex flex-col divide-y divide-[var(--line)]">
+            {news.map((e) => {
+              const d = describe(e);
+              return (
+                <li key={e.id} className="flex items-center gap-3 py-1.5">
+                  {/* The relative time ticks every second: keep it out of the accessibility tree. */}
+                  <span aria-hidden="true" className="w-8 shrink-0 font-mono text-[12px] text-[var(--text-dim)]">
+                    {ago(now - e.at)}
                   </span>
-                </th>
-                <td className={`w-14 px-2 py-1.5 text-right font-mono tabular-nums ${active ? 'text-[#F7A6AC]' : 'text-[var(--text-muted)]'}`}>
-                  {cell(n?.activeCommanders)}
-                </td>
-                <td className="w-14 px-2 py-1.5 text-right font-mono tabular-nums text-[var(--text)]">{cell(n?.battlesToday)}</td>
-                <td className="w-14 px-3 py-1.5 text-right font-mono tabular-nums text-[var(--accent)]">{cell(n?.winsToday)}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </section>
-  );
-}
-
-/**
- * Bloc rivalry (backlog M5.3): today's wins of the two starting blocs as a tug-of-war bar, from the
- * same per-nation counts as the tally. Starting alignment only, as in the lobby.
- */
-export function BlocRivalry() {
-  const stats = useFeed().stats;
-  const known = stats?.nations !== undefined;
-  const [a, b] = BLOCS;
-  if (!a || !b) return null;
-  const ta = blocTotals(stats?.nations, a.superpowers);
-  const tb = blocTotals(stats?.nations, b.superpowers);
-  const total = ta.wins + tb.wins;
-  const share = total === 0 ? 50 : Math.round((ta.wins * 100) / total);
-  const colorA = getCountry(a.superpowers[0]).color;
-  const colorB = getCountry(b.superpowers[0]).color;
-  const side = (bloc: typeof a, t: typeof ta, end: boolean) => (
-    <div className={`flex min-w-0 flex-col gap-1 ${end ? 'items-end text-right' : ''}`}>
-      <span className={`flex items-center gap-1 ${end ? 'flex-row-reverse' : ''}`} aria-hidden>
-        {bloc.superpowers.map((id) => (
-          <span key={id} className="h-2 w-2 shrink-0 rotate-45" style={{ background: getCountry(id).color }} />
-        ))}
-      </span>
-      <span className="text-[13px] font-semibold leading-tight text-[var(--text-strong)]">{bloc.name}</span>
-      <span className="font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
-        {known ? `${t.wins.toLocaleString('en-US')} ${t.wins === 1 ? 'win' : 'wins'} · ${t.commanders.toLocaleString('en-US')} in battle` : '–'}
-      </span>
-    </div>
-  );
-  return (
-    <section aria-labelledby="bloc-rivalry-title" className="flex flex-col gap-2.5 border border-[var(--line)] bg-[var(--panel-solid)] px-3 py-2.5">
-      <div className="flex items-baseline justify-between gap-2">
-        <h2 id="bloc-rivalry-title" className="text-[16px] font-semibold text-[var(--text-strong)]">
-          Bloc rivalry today
-        </h2>
-        <span className="text-[12px] text-[var(--text-dim)]">Nation wins</span>
-      </div>
-      <div className="grid grid-cols-2 gap-3">
-        {side(a, ta, false)}
-        {side(b, tb, true)}
-      </div>
-      <div
-        role="img"
-        aria-label={
-          known
-            ? `${a.name} ${ta.wins} ${ta.wins === 1 ? 'win' : 'wins'}, ${b.name} ${tb.wins} ${tb.wins === 1 ? 'win' : 'wins'} today.`
-            : 'Bloc wins today: no data yet.'
-        }
-        className="relative flex h-2 overflow-hidden rounded-sm bg-[var(--panel)]"
-      >
-        <span className="h-full transition-[width] duration-500" style={{ width: `${share}%`, background: colorA, opacity: total ? 0.9 : 0.35 }} />
-        <span className="h-full flex-1" style={{ background: colorB, opacity: total ? 0.9 : 0.35 }} />
-        <span aria-hidden className="absolute inset-y-0 left-1/2 w-px bg-[var(--panel-solid)]" />
-      </div>
-      <p className="text-[11px] leading-snug text-[var(--text-dim)]">
-        Starting alignment only, loosely based on present-day agreements; not a judgement. Presidents can change alliances in a match.
-      </p>
-    </section>
+                  <span className="h-2 w-2 shrink-0 rotate-45" style={{ background: d.color }} />
+                  <span className="min-w-0 flex-1 text-[13px] leading-snug text-[var(--text)]">
+                    <strong className="font-semibold text-[var(--text-strong)]">{d.lead}</strong> {d.rest}
+                  </span>
+                  <span className="hidden whitespace-nowrap text-[12px] text-[var(--text-dim)] sm:inline">{theatreName(e.mapId)}</span>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      )}
+    </>
   );
 }
 
@@ -339,32 +187,6 @@ function BattleSides({ battle }: { battle: FeedBattle }) {
         );
       })}
     </ul>
-  );
-}
-
-function LiveBadge({ status, battles, fronts }: { status: FeedSnapshot['status']; battles: number; fronts: number }) {
-  if (status !== 'live') {
-    return (
-      <span className="inline-flex items-center gap-2 text-[13px] font-semibold text-[var(--text-muted)]">
-        <span className="h-2 w-2 bg-slate-500" />
-        {status === 'connecting' ? 'Connecting to the front…' : 'Live feed offline'}
-      </span>
-    );
-  }
-  // No battles: a calm steady dot, not the red pulsing LIVE alarm.
-  if (battles === 0)
-    return (
-      <span className="inline-flex items-center gap-2 text-[13px] font-semibold text-[var(--text-muted)]">
-        <span className="h-2 w-2 bg-[var(--accent)]" />
-        Quiet on all fronts
-      </span>
-    );
-  const text = `Live · ${battles} ${battles === 1 ? 'battle' : 'battles'}${fronts > 1 ? ` on ${fronts} fronts` : ''}`;
-  return (
-    <span className="inline-flex items-center gap-2 text-[13px] font-semibold text-[#F7A6AC]">
-      <span className="bf-pulse h-2 w-2 bg-[#F0525A]" />
-      {text}
-    </span>
   );
 }
 

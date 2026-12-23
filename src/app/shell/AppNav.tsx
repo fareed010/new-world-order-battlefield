@@ -39,14 +39,15 @@ function Wordmark({ collapse = false }: { collapse?: boolean }) {
  *
  * Every header item stays on one line; the right cluster sheds text as the bar narrows so it never
  * runs into the tabs: the call sign shows from 2xl, the uplink word / latency from xl, the "Sound
- * off" label from xl on every page ("Sound on" only on pages without the nav PLAY button: Home,
- * Play), and below lg the wordmark shortens and the tabs give up their centring.
+ * off" label from xl on every page ("Sound on" only on the page without the nav PLAY button: Play), and below lg the wordmark shortens and the tabs give up their centring.
  */
 export default function AppNav() {
   const pathname = usePathname() ?? '/';
   const profile = useProfile();
-  // Home and Play have the hero PLAY instead of the nav one: the right cluster has room for a label.
-  const roomy = pathname === '/' || pathname === '/play';
+  // The main menu is its own way around.
+  if (pathname === '/') return null;
+  // Play has the hero PLAY instead of the nav one: the right cluster has room for a label.
+  const roomy = pathname === '/play';
   return (
     <header className="sticky top-0 z-40 border-b border-[var(--line)] bg-[var(--panel-solid)]">
       {/* Three columns (1fr auto 1fr): the tabs stay centred on the page whatever the side clusters

@@ -10,6 +10,8 @@ import NavIcon from './NavIcons';
  */
 export default function TabBar() {
   const pathname = usePathname() ?? '/';
+  // The main menu is its own way around.
+  if (pathname === '/') return null;
   return (
     <nav
       aria-label="Primary"

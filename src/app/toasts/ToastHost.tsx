@@ -8,7 +8,7 @@ import { toastPlacementStore, toastStore } from './toastStore';
 
 /**
  * The toast stack (docs/player-flows.md 7.7): newest on top, at most 3, polite live region. Bottom
- * right on desktop; on phones above the hub TabBar, and at the top in the lobby (its CommandBar owns
+ * right on desktop; on phones above the hub TabBar; under the plate in the main menu; and at the top in the lobby (its CommandBar owns
  * the bottom edge; on desktop the stack sits above it). Plays the UI notify / error cue for each new toast.
  */
 export default function ToastHost() {
@@ -25,11 +25,12 @@ export default function ToastHost() {
 
   const inLobby = pathname.startsWith('/lobby') || pathname.startsWith('/join');
   const inGame = pathname.startsWith('/play/');
-  // Home docks its two play buttons above the tab bar on phones (PlayActions): stay above them.
-  const phone = inLobby ? 'top-[60px]' : pathname === '/' ? 'bottom-[calc(164px+env(safe-area-inset-bottom))] short:max-md:bottom-[calc(72px+env(safe-area-inset-bottom))]' : 'bottom-[calc(72px+env(safe-area-inset-bottom))]';
+  // The main menu's lower edge holds its words and the mission: toasts go under the commander's plate.
+  const inMenu = pathname === '/';
+  const phone = inLobby ? 'top-[60px]' : inMenu ? 'top-[76px]' : 'bottom-[calc(72px+env(safe-area-inset-bottom))]';
   // Desktop: bottom right; in the lobby over the Earth between the columns, above the CommandBar: at the right it
   // covered the chat box.
-  const place = `inset-x-0 items-center px-3 ${phone} md:w-[380px] ${inLobby ? 'md:inset-x-0 md:mx-auto' : 'md:inset-x-auto md:right-5'} md:items-stretch md:px-0 ${top ? 'md:top-5 md:bottom-auto' : `${inLobby ? 'md:bottom-24' : 'md:bottom-5'} md:top-auto`}`;
+  const place = `inset-x-0 items-center px-3 ${phone} md:w-[380px] ${inLobby ? 'md:inset-x-0 md:mx-auto' : 'md:inset-x-auto md:right-5'} md:items-stretch md:px-0 ${inMenu ? 'md:top-[120px] short:md:top-[64px]' : top ? 'md:top-5 md:bottom-auto' : `${inLobby ? 'md:bottom-24' : 'md:bottom-5'} md:top-auto`}`;
   // In a match the bottom edge holds the commands at every size, so toasts go under the top row: across
   // an upright phone, on the left of a sideways one (its Build sheet is on the right), and on a wide
   // window beside the Players drawer when that is open (--hud-toast-right, set by GameCanvas).

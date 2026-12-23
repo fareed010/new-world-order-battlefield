@@ -1,0 +1,143 @@
+'use client';
+
+import Link from 'next/link';
+import type { ReactNode } from 'react';
+import { AI_DIFFICULTY_LABEL } from '@/config/aiLabels';
+import { getCountry, getCountryTechTree, isPlayableCountryId } from '@/config/countries';
+import { FACTS_SOURCES, HOME_NATION_ORDER, formatGdp, getCountryFacts } from '@/config/countryFacts';
+import { MAP_CLIMATE } from '@/config/maps/battlefields';
+import { getMapCatalogEntry } from '@/config/maps/catalog';
+import BattlefieldRadios from '@/app/earth/BattlefieldRadios';
+import Glyph from '@/app/components/icons/Glyph';
+import HardwareIcon from '@/app/components/icons/HardwareIcon';
+import NationEmblem from '@/app/components/NationEmblem';
+import NationRadios from '@/app/components/NationRadios';
+import { campaignWins } from '@/app/home/operations';
+import { useBattlePlan } from '@/app/home/useBattlePlan';
+import { useHistory } from '@/app/identity/useProfile';
+import { defaultSkirmishDifficulty } from '@/lib/history';
+import { playVsAiUrl } from '@/lib/quickPlay';
+import { partnerSkirmishHref } from '@/lib/skirmish';
+import { Nations } from './CampaignPanel';
+import type { Launch } from './launch';
+import Panel, { BigButton, Fact } from './Panel';
+import { openPanel } from './panels';
+
+const PARTNERS = HOME_NATION_ORDER.filter((id) => !isPlayableCountryId(id));
+
+function Tabs({ open }: { open: 'nation' | 'battlefield' }) {
+  return (
+    <div className="menu-tabs">
+      {(['nation', 'battlefield'] as const).map((id) => (
+        <button key={id} type="button" aria-pressed={open === id} onClick={() => openPanel(id)}>
+          {id}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Strength({ mark, title, children }: { mark: ReactNode; title: string; children: ReactNode }) {
+  return (
+    <li className="flex items-start gap-3">
+      <span aria-hidden className="flex h-5 w-9 shrink-0 items-center justify-center text-[var(--cta)]">
+        {mark}
+      </span>
+      <span className="min-w-0 text-[14px] leading-snug text-[var(--text-muted)]">
+        <span className="font-semibold text-[var(--text-strong)]">{title}.</span> {children}
+      </span>
+    </li>
+  );
+}
+
+/** Who you lead: its strengths, its own unit and superweapon, and the real country behind them. */
+export function NationPanel({ launch, to }: Launch) {
+  const { nation: id, chooseNation, battlefield } = useBattlePlan();
+  const won = campaignWins(useHistory());
+  const c = getCountry(id);
+  const f = getCountryFacts(id);
+  const unit = c.exclusiveUnits[0];
+  const superweapon = getCountryTechTree(id).superweapon;
+  return (
+    <Panel title="Nation" tabs={<Tabs open="nation" />} foot={<BigButton label="Play" note={`${c.name}, battlefield ${getMapCatalogEntry(battlefield).name}`} disabled={to !== null} onClick={() => launch(playVsAiUrl)} />}>
+      <p id="nation-pick" className="sr-only">
+        Your nation
+      </p>
+      <NationRadios value={id} onChange={chooseNation} labelledBy="nation-pick" won={won} />
+      <div>
+        <h3 className="menu-name">{c.name}</h3>
+        <p className="text-[15px] text-[var(--text)]">{c.tagline}</p>
+      </div>
+      <ul className="flex flex-col gap-2">
+        {c.passives.map((p) => (
+          <Strength key={p.name} mark={<span className="menu-arrow" />} title={p.name}>
+            {p.description}
+          </Strength>
+        ))}
+        {unit && (
+          <Strength mark={<HardwareIcon id={unit.id} className="h-[18px] w-9" />} title={unit.name}>
+            {unit.description}
+          </Strength>
+        )}
+        <Strength mark={<Glyph id="superweapon" className="h-5 w-5" />} title={superweapon.name}>
+          {superweapon.description}
+        </Strength>
+      </ul>
+      {f && (
+        <>
+          <dl className="menu-facts menu-facts-two">
+            <Fact term="Capital">{f.capital}</Fact>
+            <Fact term="Population">{f.population}</Fact>
+            <Fact term="GDP">{formatGdp(f.gdp)}</Fact>
+            <Fact term="Land">{f.landArea}</Fact>
+          </dl>
+          <p className="text-[13px] leading-snug text-[var(--text-muted)]">
+            {f.terrain} Strengths grounded in: {f.groundedIn} Figures: {FACTS_SOURCES}.
+          </p>
+        </>
+      )}
+      <div>
+        <h3 className="menu-label">Fight beside an AI partner</h3>
+        <ul className="mt-1 flex flex-wrap gap-1.5">
+          {PARTNERS.map((p) => (
+            <li key={p}>
+              <Link href={partnerSkirmishHref(p)} className="menu-chip">
+                <NationEmblem nation={p} size={16} />
+                <span className="sr-only">Fight beside </span>
+                {getCountry(p).name}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Panel>
+  );
+}
+
+/** Where PLAY drops you and who waits there. The Earth behind it takes the same choice. */
+export function BattlefieldPanel({ launch, to }: Launch) {
+  const { nation, battlefield, chooseField, rivals } = useBattlePlan();
+  const map = getMapCatalogEntry(battlefield);
+  const level = AI_DIFFICULTY_LABEL[defaultSkirmishDifficulty(useHistory())];
+  return (
+    <Panel title="Battlefield" tabs={<Tabs open="battlefield" />} foot={<BigButton label="Play" note={`${getCountry(nation).name}, battlefield ${map.name}`} disabled={to !== null} onClick={() => launch(playVsAiUrl)} />}>
+      <p id="field-pick" className="sr-only">
+        Battlefield
+      </p>
+      <BattlefieldRadios value={battlefield} onChange={chooseField} labelledBy="field-pick" />
+      <h3 className="menu-name">{map.name}</h3>
+      <dl className="menu-facts">
+        <Fact term="Terrain">{map.blurb}</Fact>
+        <Fact term="Climate">{MAP_CLIMATE[map.id]}</Fact>
+        <Fact term="You lead">
+          <Nations ids={[nation]} />
+        </Fact>
+        <Fact term={rivals.length > 1 ? 'Rivals' : 'Rival'}>
+          <Nations ids={rivals}>
+            <span className="text-[var(--text-muted)]">{level} AI</span>
+          </Nations>
+        </Fact>
+      </dl>
+    </Panel>
+  );
+}

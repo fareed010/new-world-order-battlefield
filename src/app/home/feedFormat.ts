@@ -124,17 +124,3 @@ export function battleLine(b: FeedBattle, now: number): { detail: string; badge:
   }
   return { detail: `${sides} · ${clock(now - (b.startedAt ?? now))}`, badge: 'live', tone: '#F0727A' };
 }
-
-/** Sums one bloc's superpowers over the feed's per-nation tally. */
-export function blocTotals(nations: ReadonlyArray<{ countryId: string; winsToday: number; battlesToday: number; activeCommanders: number }> | undefined, members: readonly string[]) {
-  let wins = 0;
-  let battles = 0;
-  let commanders = 0;
-  for (const n of nations ?? []) {
-    if (!members.includes(n.countryId)) continue;
-    wins += n.winsToday;
-    battles += n.battlesToday;
-    commanders += n.activeCommanders;
-  }
-  return { wins, battles, commanders };
-}

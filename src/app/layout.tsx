@@ -5,6 +5,7 @@ import AudioBinder from "./audio/AudioBinder";
 import ToastHost from "./toasts/ToastHost";
 import InviteWatcher from "./shell/InviteWatcher";
 import MotionBinder from "./shell/MotionBinder";
+import { MENU_BOOT_SCRIPT } from "./menu/boot";
 import { PROFILE_KEY } from "@/lib/profile";
 import { SITE_URL } from "@/lib/siteUrl";
 import { geistMono, geistSans } from "./fonts";
@@ -34,11 +35,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
-      // MOTION_BOOT_SCRIPT may set data-motion before hydration.
+      // The boot scripts may set data-motion, data-menu-seen and the menu's picture before hydration.
       suppressHydrationWarning
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: MOTION_BOOT_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: `${MOTION_BOOT_SCRIPT};${MENU_BOOT_SCRIPT}` }} />
       </head>
       <body className="min-h-full flex flex-col">
         {children}

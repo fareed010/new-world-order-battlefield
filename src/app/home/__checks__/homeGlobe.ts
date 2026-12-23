@@ -9,7 +9,6 @@
  *   - The daily operation: deterministic per UTC day, always a superpower against a different one
  *     from another starting bloc, every superpower played within five days; completion needs that
  *     day's win with that nation against that rival; the Campaign of five counts wins only.
- *   - blocTotals sums only the bloc's own superpowers.
  *   - The playable nations' colours sit at least 30 degrees of hue apart and away from the teal UI
  *     accent (playtest 5: US, UK, Russia and Iran were four shades of blue / teal).
  *   - Globe clipping (globeClip): no land fill over open sea when a landmass runs behind the horizon
@@ -25,7 +24,6 @@ import { COUNTRY_FACTS, MAP_GLOBE_LOCATIONS, HOME_NATION_ORDER, PLAYABLE_NATION_
 import { BLOCS, blocOf } from '@/config/blocs';
 import { buildGlobe } from '../../../../scripts/buildGlobe';
 import { DAY_MS, SUPERPOWERS, campaignWins, dailyOperation, operationCompleted, utcDay } from '../operations';
-import { blocTotals } from '../feedFormat';
 import { clipRing, limbSweep, type ClipPoint } from '../globeClip';
 import { pickNation, placeAt, placeOnDisc, type Disc } from '../globePick';
 import { battlefieldFor, rivalsFor } from '@/lib/battlefieldChoice';
@@ -77,23 +75,14 @@ check('nation pickers share one order (playtest 5): PLAYABLE_NATION_ORDER = home
   }
 });
 
-check('nation cards: every card has a GDP cell, "N/A" (never "pending") while unsourced (playtests 5, 6, 9)', () => {
+check('nation panel: always a GDP, "N/A" (never "pending") while unsourced (playtests 5, 6, 9)', () => {
   assert(formatGdp(null) === 'N/A', `unsourced GDP reads "${formatGdp(null)}"; "pending" looked unfinished (playtest 9)`);
   assert(formatGdp('$1 T') === '$1 T', 'a sourced GDP shows as is');
-  const page = readFileSync(path.join(__dirname, '../../(hub)/page.tsx'), 'utf8');
-  assert(/<Fact label="GDP" value=\{formatGdp\(f\.gdp\)\} mono \/>/.test(page), 'the GDP cell must always render formatGdp()');
-  assert(!/f\.gdp !== null \?/.test(page), 'the GDP cell must not be hidden for an unsourced figure');
+  const panel = readFileSync(path.join(__dirname, '../../menu/NationPanel.tsx'), 'utf8');
+  assert(/<Fact term="GDP">\{formatGdp\(f\.gdp\)\}<\/Fact>/.test(panel), 'the GDP must always render formatGdp()');
   for (const id of PLAYABLE_COUNTRY_IDS) {
     assert(COUNTRY_FACTS[id].gdp !== null, `${id}: playable nation shows GDP "N/A" under the IMF heading (playtest 12)`);
   }
-});
-
-check('nation cards line up across a row: subgrid rows, the Play chip out of the title row (polish loop 67)', () => {
-  const page = readFileSync(path.join(__dirname, '../../(hub)/page.tsx'), 'utf8');
-  assert(/row-span-5 grid grid-rows-subgrid/.test(page), 'each nation card spans five subgrid rows');
-  assert(!/mt-auto flex flex-col gap-1\.5 border-t/.test(page), 'the IN GAME block is not pushed down by mt-auto (it sits at its row top)');
-  const header = page.slice(page.indexOf('<h3 id={`nation-${id}`}'), page.indexOf('<dl '));
-  assert(!/href=\{`\/skirmish\?country=/.test(header), 'the Play chip is not in the title row (titles wrapped beside it)');
 });
 
 check('globe.json is the buildGlobe output', () => {
@@ -179,19 +168,6 @@ check('daily operation: difficulty capped by the service record (playtest 5)', (
   const recruitOnly = Array.from({ length: 6 }, () => entry('win'));
   for (let d = start; d < start + 9; d++)
     assert(['easy', 'medium'].includes(dailyOperation(d, recruitOnly).difficulty), 'polish loop 61: wins only over Recruit cap the day at Regular');
-});
-
-check('bloc totals: only the bloc superpowers count', () => {
-  const t = blocTotals(
-    [
-      { countryId: 'usa', winsToday: 2, battlesToday: 3, activeCommanders: 4 },
-      { countryId: 'united_kingdom', winsToday: 1, battlesToday: 1, activeCommanders: 0 },
-      { countryId: 'russia', winsToday: 9, battlesToday: 9, activeCommanders: 9 },
-    ],
-    BLOCS[0].superpowers,
-  );
-  assert(t.wins === 3 && t.battles === 4 && t.commanders === 4, JSON.stringify(t));
-  assert(blocTotals(undefined, BLOCS[1].superpowers).wins === 0, 'no data');
 });
 
 check('nation colours: playable nations distinct at a glance, none in the accent teal', () => {

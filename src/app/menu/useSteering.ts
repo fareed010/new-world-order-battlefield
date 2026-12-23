@@ -1,0 +1,145 @@
+'use client';
+
+import { useEffect, useEffectEvent, useState, type RefObject } from 'react';
+import { getAudio } from '@/app/audio/engine';
+import { letterKey } from '@/app/audio/muteKey';
+import { isTextEntry } from '@/app/audio/textEntry';
+import { getProfileSnapshot } from '@/lib/profile';
+import { nearest, readPad, type Direction } from './steer';
+
+const ARROWS: Readonly<Record<string, Direction>> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+const REACHABLE = 'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), summary';
+/** A held stick repeats after the first of these, then every second one, ms. */
+const REPEAT_MS = [380, 130] as const;
+
+const shown = (el: HTMLElement) => el.getClientRects().length > 0 && !el.closest('[inert]') && getComputedStyle(el).visibility === 'visible';
+
+/** The item that glows although the focus is nowhere. */
+const lit = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[data-lit="true"]')].find(shown) ?? null;
+
+/** Moves the focus over what is on the screen. In a group of radios it chooses as it goes. False when nothing lies there. */
+function steer(root: HTMLElement, dir: Direction): boolean {
+  const all = [...root.querySelectorAll<HTMLElement>(REACHABLE)].filter(shown);
+  const active = document.activeElement as HTMLElement | null;
+  const from = active && active !== root && root.contains(active) ? active : lit(root);
+  if (!from) {
+    all[0]?.focus();
+    return all.length > 0;
+  }
+  const upright = dir === 'up' || dir === 'down';
+  const column = upright ? from.closest('[data-column]') : null;
+  const others = all.filter((el) => el !== from && (!column || column.contains(el)));
+  let to: HTMLElement | undefined = others[nearest(from.getBoundingClientRect(), others.map((el) => el.getBoundingClientRect()), dir)];
+  // The main menu goes round.
+  if (!to && column) to = dir === 'down' ? others[0] : others.at(-1);
+  if (!to) return false;
+  const group = to.closest('[role="radiogroup"]');
+  if (to.role === 'radio' && group) {
+    if (group.contains(from)) to.click();
+    else to = group.querySelector<HTMLElement>('[aria-checked="true"]') ?? to;
+  }
+  to.focus({ preventScroll: true });
+  to.scrollIntoView({ block: 'nearest' });
+  getAudio().playUi('ui_hover');
+  return true;
+}
+
+export type Device = 'keys' | 'pad';
+
+export interface Steering {
+  /** Whatever starts the menu: the title moment takes every key. */
+  anyKey: (() => void) | null;
+  back: () => void;
+  play: () => void;
+}
+
+/** Keyboard and gamepad for everything under `root`. Returns which of the two was used last. */
+export function useSteering(root: RefObject<HTMLElement | null>, { anyKey, back, play }: Steering): Device {
+  const [device, setDevice] = useState<Device>('keys');
+
+  const press = () => {
+    if (anyKey) return anyKey();
+    const active = document.activeElement;
+    if (!root.current) return;
+    if (active instanceof HTMLElement && root.current.contains(active) && active.matches(REACHABLE)) active.click();
+    else lit(root.current)?.click();
+  };
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !root.current) return;
+    const at = e.target as HTMLElement;
+    const inside = at === document.body || root.current.contains(at);
+    if (!inside) return;
+    setDevice('keys');
+    if (anyKey) {
+      if (e.repeat || e.key === 'Shift' || e.key === 'Tab') return;
+      e.preventDefault();
+      return anyKey();
+    }
+    const dir = ARROWS[e.key];
+    if (dir) {
+      if ((dir === 'left' || dir === 'right') && (isTextEntry(at) || at.matches('select, input[type="range"]'))) return;
+      if (steer(root.current, dir)) {
+        e.preventDefault();
+        // A radio's own arrow keys would move the choice a second time.
+        e.stopPropagation();
+      }
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      back();
+    } else if ((e.key === 'Enter' || e.key === ' ') && at === document.body && !e.repeat) {
+      e.preventDefault();
+      press();
+    } else if (letterKey(e) === 'p' && !e.repeat && !isTextEntry(at) && getProfileSnapshot().prefs.letterShortcuts) {
+      e.preventDefault();
+      play();
+    }
+  });
+
+  const onPad = useEffectEvent((what: Direction | 'confirm' | 'back') => {
+    setDevice('pad');
+    if (!root.current) return;
+    if (anyKey) return anyKey();
+    if (what === 'confirm') press();
+    else if (what === 'back') back();
+    else steer(root.current, what);
+  });
+
+  useEffect(() => {
+    const listen = (e: KeyboardEvent) => onKey(e);
+    window.addEventListener('keydown', listen, true);
+    return () => window.removeEventListener('keydown', listen, true);
+  }, []);
+
+  useEffect(() => {
+    let frame = 0;
+    let held: Direction | null = null;
+    let again = 0;
+    // A button still held from the screen before is not a press.
+    let [confirm, back] = [true, true];
+    const poll = (now: number) => {
+      const pad = navigator.getGamepads().find((p) => p?.connected);
+      frame = pad ? requestAnimationFrame(poll) : 0;
+      if (!pad || !document.hasFocus()) return;
+      const s = readPad(pad);
+      if (s.direction && (s.direction !== held || now >= again)) {
+        again = now + REPEAT_MS[s.direction === held ? 1 : 0];
+        onPad(s.direction);
+      }
+      held = s.direction;
+      if (s.confirm && !confirm) onPad('confirm');
+      if (s.back && !back) onPad('back');
+      [confirm, back] = [s.confirm, s.back];
+    };
+    const start = () => {
+      if (!frame) frame = requestAnimationFrame(poll);
+    };
+    window.addEventListener('gamepadconnected', start);
+    if (navigator.getGamepads?.().some(Boolean)) start();
+    return () => {
+      window.removeEventListener('gamepadconnected', start);
+      cancelAnimationFrame(frame);
+    };
+  }, []);
+
+  return device;
+}

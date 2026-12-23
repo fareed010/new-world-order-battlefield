@@ -767,7 +767,6 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(/handleMuteKey\(e\)/.test(read('audio', 'AudioBinder.tsx')), 'AudioBinder and global-error share one M handler');
   const hub = read('playhub', 'PlayHub.tsx');
   check(/id="playhub-offline"/.test(hub) && (hub.match(/onUnavailable=\{showOfflineNotice\}/g) ?? []).length === 2, 'play hub: one offline notice; Join / Create briefing point at it');
-  check(/min-h-\[140px\][^"`]*sm:max-md:min-h-\[76px\] lg:min-h-\[88px\] xl:min-h-\[76px\]/.test(read('home', 'DailyOperation.tsx')), 'home: the daily-orders placeholder reserves the orders height (no layout shift)');
   const sk = read('(hub)', 'skirmish', 'SkirmishClient.tsx');
   const guard = sk.indexOf('if (seedKey() !== seededFrom.current) return;');
   check(guard > 0 && guard < sk.indexOf('window.history.replaceState('), 'skirmish: a nation picked on Home is not overwritten by the old URL when the kept-alive page is shown again');

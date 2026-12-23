@@ -189,9 +189,3 @@ html:has(.briefing.hub:not([style*='display: none'])) {
     scroll-padding-bottom: 8px;
   }
 }
-/* Home on an upright phone docks its two play buttons above the TabBar (PlayActions). */
-@media (max-width: 47.99rem) and (min-height: 521px) {
-  html:has(.briefing.hub:not([style*='display: none']) [data-home-actions]):not(:has([style*='display: none'] [data-home-actions])) {
-    scroll-padding-bottom: calc(164px + env(safe-area-inset-bottom));
-  }
-}
