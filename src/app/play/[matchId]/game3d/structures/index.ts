@@ -23,7 +23,7 @@ import { BAY, CRANE_HEIGHT, scaffoldBay, siteCrane } from './modelsField';
 import { mechanismAt, styleOf, styleTexture } from './nations';
 import { chunk, roofWreck, wreckage } from './modelsRuin';
 import { Ruins } from './ruins';
-import { launches, lineup, nations, night, stages } from './scenes';
+import { launches, lineup, nations, night, ruins, stages } from './scenes';
 import { FLIGHT_S, flownFar } from './silo';
 import { Smoke } from './smoke';
 import { CLEAR_S, Threat, chargeLeft, siloOpen, type Post } from './threat';
@@ -694,4 +694,5 @@ export const scenes: ModuleExports<'structures'>['scenes'] = {
   stages: (ctx) => stages(ctx, new Structures(ctx)),
   night: (ctx) => night(ctx, new Structures(ctx)),
   launches: (ctx) => launches(ctx, new Structures(ctx)),
+  ruins: (ctx) => ruins(ctx, new Structures(ctx)),
 };

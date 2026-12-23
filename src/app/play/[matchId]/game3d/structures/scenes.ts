@@ -5,12 +5,13 @@
  *   night   the line-up with the lights on
  *   launches  every nation's superweapon site, over and over: the last seconds of the countdown, then the launch
  *   nations one base per nation: a row of what it builds, west to east
+ *   ruins   eight types as eight nations build them, shot down as soon as they have been seen
  */
 
 import { Group, Mesh, MeshStandardMaterial, PlaneGeometry, type Light } from 'three';
 import { BASE_STRUCTURES, type BaseStructureId } from '@/config/structures';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
-import type { Frame, ModuleContext, StructureVisuals } from '../contract';
+import type { DeathFx, Frame, ModuleContext, StructureVisuals } from '../contract';
 import { MODEL_IDS } from './models';
 import { ARCHITECTURE_IDS } from '@/config/architecture';
 import { getCountry } from '@/config/countries';
@@ -52,6 +53,9 @@ class Showcase implements StructureVisuals {
   readonly ready: Promise<void> | undefined;
   private readonly floor = new Mesh(new PlaneGeometry(FLOOR, FLOOR), new MeshStandardMaterial({ color: 0x6f6654, roughness: 1 }));
   private view: Frame | null = null;
+  /** Seconds until everything on show is shot down. */
+  fallsIn = Infinity;
+  private raze: () => void = () => {};
 
   constructor(
     private readonly inner: StructureVisuals,
@@ -87,7 +91,18 @@ class Showcase implements StructureVisuals {
         ...this.answers,
       });
       // The workbench reuses one frame, so everything else reads through to it.
-      this.view = Object.create(frame, { structures: { value: structures }, remembered: { value: [] }, sim: { value: sim }, ...(this.countries.size ? { colorOf: { value: (id: string) => getCountry(this.countries.get(id) ?? ARCHITECTURE_IDS[0]).color } } : {}) }) as Frame;
+      const deaths: DeathFx[] = [];
+      this.raze = () => {
+        for (const e of structures) deaths.push({ x: e.x + (e.tileW * SUBTILES_PER_TILE) / 2, y: e.y + (e.tileH * SUBTILES_PER_TILE) / 2, size: 'large', tileW: e.tileW, tileH: e.tileH, air: false, bornMs: frame.nowMs });
+        structures.length = 0;
+        byId.clear();
+      };
+      const fx = Object.create(frame.fx, { deaths: { value: deaths } }) as Frame['fx'];
+      this.view = Object.create(frame, { structures: { value: structures }, fx: { value: fx }, remembered: { value: [] }, sim: { value: sim }, ...(this.countries.size ? { colorOf: { value: (id: string) => getCountry(this.countries.get(id) ?? ARCHITECTURE_IDS[0]).color } } : {}) }) as Frame;
+    }
+    if (this.fallsIn < Infinity && (this.fallsIn -= frame.dt) <= 0) {
+      this.fallsIn = Infinity;
+      this.raze();
     }
     this.inner.update(this.view);
   }
@@ -128,6 +143,16 @@ const NATION_TYPES: readonly BaseStructureId[] = ['construction_yard', 'barracks
 export function nations(_ctx: ModuleContext, inner: StructureVisuals): StructureVisuals {
   const shown = new Map(ARCHITECTURE_IDS.map((id) => [`nation-${id}`, id as string]));
   return new Showcase(inner, () => ARCHITECTURE_IDS.flatMap((id, row) => NATION_TYPES.map((typeId, i) => exhibit(row * 10 + i + 1, typeId, i, row, `nation-${id}`))), undefined, shown);
+}
+
+const RUIN_TYPES: readonly BaseStructureId[] = ['war_factory', 'barracks', 'power_plant', 'refinery', 'tech_center', 'construction_yard', 'hospital', 'radar'];
+
+export function ruins(_ctx: ModuleContext, inner: StructureVisuals): StructureVisuals {
+  const owners = ARCHITECTURE_IDS.map((id) => `nation-${id}`);
+  const shown = new Map(ARCHITECTURE_IDS.map((id, i) => [owners[i], id as string]));
+  const show = new Showcase(inner, () => RUIN_TYPES.map((typeId, i) => exhibit(i + 1, typeId, i % 4, Math.floor(i / 4), owners[i % owners.length], 1, 0.3)), undefined, shown);
+  show.fallsIn = 0.5;
+  return show;
 }
 
 /** A round of the launch scene: the order comes this long after its start, and the next round this long after that. */
