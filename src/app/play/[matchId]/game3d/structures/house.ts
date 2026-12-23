@@ -7,7 +7,7 @@ import type { Group, Matrix4, PerspectiveCamera } from 'three';
 import type { BaseStructureId } from '@/config/structures';
 import { Shape, UNMOVED, kitsOf, levelAt, type Base, type Batch, type Look } from './batch';
 import type { Relief } from './damage';
-import { Kit, SHADE_SIZE, type Fit, type Level } from './kit';
+import { FITTED, Kit, SHADE_SIZE, type Fit, type Level } from './kit';
 import type { SharedUniforms } from './material';
 import { MECHANISMS, type Mechanism } from './silo';
 import { LANDMARKS, ROOFS } from './modelsNation';
@@ -123,8 +123,8 @@ export class House {
     for (const e of this.as(look.style).extras) e.shape.add(matrix, look, level, false, e.base);
   }
 
-  /** The slab and the first course of the walls: no more than the coarsest model shows of them. */
-  floor(matrix: Matrix4, look: Look): void {
-    this.shape.add(matrix, look, 3);
+  /** The slab and what still stands on it, cut down by the row of scars in `look`. */
+  remains(matrix: Matrix4, look: Look): void {
+    this.shape.add(matrix, look, Math.max(FITTED, this.eye.level(matrix)) as Level);
   }
 }

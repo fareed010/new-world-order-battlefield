@@ -1,15 +1,17 @@
 /**
  * The end of a building. Shot down: it buckles, its sections break off one after another from where it was hit
- * worst, and what is left is low wreckage on the old floor, which units flatten as they drive over it.
+ * worst, and what is left is stumps of its walls and heaps on the old floor. Units may go anywhere there, so
+ * heaps are pressed flat and walls broken through just ahead of them.
  * Sold: it is taken apart behind scaffolding, top first.
  */
 
 import { Matrix4, Quaternion, Vector3 } from 'three';
+import type { BaseStructureId } from '@/config/structures';
 import { SUBTILES_PER_TILE } from '@/engine';
 import type { Frame, ModuleContext } from '../contract';
 import type { Batch, Look, Shape } from './batch';
 import type { Gate } from './exits';
-import { chance, type Piece, type Scars, type Wound } from './damage';
+import { MAX_WOUNDS, WHOLE, chance, heightOn, type Piece, type Scars, type Wound } from './damage';
 import type { Eye, House } from './house';
 import type { Smoke } from './smoke';
 
@@ -33,10 +35,40 @@ const FLOOR_RANGE = 45;
 const FLOORS = 10;
 /** Top of the old floor: the slab and the first course of its walls. */
 const FLOOR_LINE = 0.062;
-/** Height of the wreckage while it piles up and once it has settled or been driven flat, as shares of the model. */
-const PILED = 1.9;
+/** Height of the middle heap while it piles up and once it has settled, and of any that was driven over, as shares of the model. */
+const PILED = 1.4;
+const HEAPED = 2.7;
 export const SETTLED = 0.8;
-const FLATTENED = 0.3;
+const FLATTENED = 0.45;
+/** Walls are left standing up to this height, in tiles. */
+const STUMP = 0.62;
+/** Wreckage gives way this far ahead of whatever comes, in tiles; the way broken through a wall; and how far on the next begins. */
+const AHEAD = 0.45;
+const GAP = 1.05;
+const STRIDE = 0.55;
+/** What is no higher than this is no wall. */
+const LOW = 0.13;
+/** Share of the heaps that is torn steel rather than masonry. */
+const STEEL: Readonly<Record<BaseStructureId, number>> = {
+  construction_yard: 0.5,
+  power_plant: 0.45,
+  barracks: 0.12,
+  refinery: 0.7,
+  war_factory: 0.65,
+  radar: 0.4,
+  airfield: 0.45,
+  naval_yard: 0.6,
+  tech_center: 0.3,
+  superweapon_site: 0.4,
+  gun_turret: 0.35,
+  missile_emplacement: 0.4,
+  oil_derrick: 0.85,
+  hospital: 0.08,
+  radar_tower: 0.7,
+  border_checkpoint: 0.25,
+};
+/** The edge of the old floor is broken away about this far in. */
+const RAGGED = 0.07;
 const GRAVITY = 4.2;
 const CHUNKS = 26;
 const TICK_LINE = 1000;
@@ -58,6 +90,27 @@ interface Section {
   lean: number;
 }
 
+export interface Heap {
+  x: number;
+  z: number;
+  /** Tiles across. */
+  size: number;
+  /** Height once it has settled, as a share of the model. */
+  tall: number;
+  /** Outside the yard. */
+  spilt: boolean;
+  steel: boolean;
+  seed: number;
+  /** How flat it has been driven, 0..1. */
+  crushed: number;
+}
+
+/** Height of a heap as a share of the model: `settle` 0 = just fallen, 1 = at rest. */
+export function heapHeight(h: Pick<Heap, 'tall' | 'crushed'>, settle: number): number {
+  const stands = h.tall * (PILED + (1 - PILED) * settle);
+  return stands + (Math.min(stands, FLATTENED) - stands) * h.crushed;
+}
+
 interface Ruin<B> {
   building: B;
   bornMs: number;
@@ -65,8 +118,12 @@ interface Ruin<B> {
   /** Seconds it still stands, waiting for what killed it to be seen to land. */
   lag: number;
   sections: Section[];
-  /** Per tile: how flat the wreckage has been driven, 0..1. */
-  crushed: Float32Array;
+  heaps: Heap[];
+  /** Ways broken through what is left of the walls, and how much of those stands, 0..1. */
+  gaps: Wound[];
+  standing: number;
+  /** The yard, its edge broken away. */
+  piece: Piece;
   /** Fall of the floor to the ground around it. */
   settle: number;
 }
@@ -76,7 +133,9 @@ const smooth = (v: number) => v * v * (3 - 2 * v);
 
 export interface RuinParts {
   readonly house: (type: Gate['type']) => House;
+  /** Heaps: of masonry, of steel. */
   readonly wreckage: Shape;
+  readonly scrap: Shape;
   readonly eye: Eye;
   /** Whether a building of this height and what lies round it may be in the picture. */
   readonly inView: (b: Fallen, height: number) => boolean;
@@ -108,7 +167,7 @@ export class Ruins {
   ) {}
 
   add(b: Fallen, frame: Frame): void {
-    this.all.push({ building: b, bornMs: frame.nowMs, destroyed: false, lag: this.lagOf(b, frame), sections: this.breakUp(b), crushed: new Float32Array(b.w * b.d), settle: this.settleOf(b) });
+    this.all.push({ building: b, bornMs: frame.nowMs, destroyed: false, lag: this.lagOf(b, frame), sections: this.breakUp(b), heaps: this.heapUp(b, frame), gaps: [], standing: 1, piece: { x0: -b.w / 2 + RAGGED, x1: b.w / 2 - RAGGED, z0: -b.d / 2 + RAGGED, z1: b.d / 2 - RAGGED, y0: -99, y1: 0 }, settle: this.settleOf(b) });
   }
 
   private lagOf(b: Fallen, frame: Frame): number {
@@ -205,7 +264,7 @@ export class Ruins {
       this.heap(r, since);
       if (floors < FLOORS && b.type !== 'naval_yard' && this.at.set(b.x, b.y, b.z).distanceTo(frame.camera.position) < FLOOR_RANGE) {
         floors++;
-        this.floor(r, since);
+        this.remains(r, since);
         if (since < COLLAPSE_S + RUBBLE_S) this.parts.earthworks(b, frame);
       }
     }
@@ -299,51 +358,97 @@ export class Ruins {
     const sink = clamp01((age - COLLAPSE_S - (wet ? 4 : RUBBLE_S)) / SINK_S);
     if (sink >= 1) return;
     this.paint(b);
-    this.look.damage = 0.8;
+    this.look.damage = 0.62;
+    this.look.scar = this.parts.scars.row([], WHOLE, 0, 1, -1);
+    const floor = b.y - r.settle * settle + FLOOR_LINE - 0.03;
+    for (const h of r.heaps) {
+      const ground = wet ? terrain.waterLevel - 0.06 : h.spilt ? terrain.heightAt(h.x, h.z) : Math.max(terrain.heightAt(h.x, h.z), floor);
+      this.look.seed = h.seed;
+      this.turn.setFromAxisAngle(this.up, h.seed * Math.PI * 2);
+      this.at.set(h.x, ground - sink * 0.35, h.z);
+      this.size.set(h.size, Math.max(0.05, rise * heapHeight(h, settle)), h.size);
+      const shape = h.steel ? this.parts.scrap : this.parts.wreckage;
+      shape.add(this.m.compose(this.at, this.turn, this.size), this.look, this.parts.eye.level(this.m));
+    }
+  }
+
+  /** Heaps over the old floor, highest in the middle, and what slid out over the edge of the yard. */
+  private heapUp(b: Fallen, frame: Frame): Heap[] {
+    const { seed } = b.look;
+    const { structureGrid, width, height } = frame.state;
+    const heaps: Heap[] = [];
+    let n = 0;
+    const put = (x: number, z: number, size: number, tall: number, spilt: boolean) =>
+      heaps.push({ x: b.x + x, z: b.z + z, size, tall, spilt, steel: chance(seed, n, 74) < STEEL[b.type], seed: chance(seed, n++, 71), crushed: 0 });
     for (let i = 0; i < b.w; i++) {
       for (let j = 0; j < b.d; j++) {
-        const [x, z] = [b.x + i + 0.5 - b.w / 2, b.z + j + 0.5 - b.d / 2];
-        const n = j * b.w + i;
-        const seed = chance(b.look.seed, n, 71);
-        const middle = 1 - Math.hypot(x - b.x, z - b.z) / (Math.hypot(b.w, b.d) / 2);
-        const piled = PILED * (0.6 + middle);
-        const rest = SETTLED * (0.7 + 0.3 * seed);
-        const height = rise * (piled + (rest - piled) * settle);
-        this.look.seed = seed;
-        this.turn.setFromAxisAngle(this.up, Math.floor(seed * 4) * (Math.PI / 2));
-        const floor = b.y - r.settle * settle + FLOOR_LINE - 0.03;
-        const ground = wet ? terrain.waterLevel - 0.06 : Math.max(terrain.heightAt(x, z), floor);
-        this.at.set(x, ground - sink * 0.2, z);
-        this.size.set(1, Math.max(0.05, height * (1 - r.crushed[n]) + Math.min(height, FLATTENED) * r.crushed[n]), 1);
-        this.parts.wreckage.add(this.m.compose(this.at, this.turn, this.size), this.look, this.parts.eye.level(this.m));
+        const [x, z] = [i + 0.5 - b.w / 2 + (chance(seed, n, 72) - 0.5) * 0.5, j + 0.5 - b.d / 2 + (chance(seed, n, 73) - 0.5) * 0.5];
+        const middle = 1 - Math.hypot(x, z) / (Math.hypot(b.w, b.d) / 2);
+        put(x, z, 1.05 + chance(seed, n, 75) * 0.45, 0.9 + (HEAPED - 0.9) * middle * (0.6 + 0.6 * chance(seed, n, 76)), false);
+      }
+    }
+    if (b.type === 'naval_yard') return heaps;
+    const round = 2 * (b.w + b.d);
+    for (let s = 0.3; s < round; s += 0.55 + chance(seed, n, 77) * 0.6) {
+      const [side, along] = s < b.w ? [0, s] : s < b.w + b.d ? [1, s - b.w] : s < 2 * b.w + b.d ? [2, s - b.w - b.d] : [3, s - 2 * b.w - b.d];
+      const size = 0.4 + chance(seed, n, 78) ** 1.5 * 0.65;
+      const out = (chance(seed, n, 79) - 0.35) * 0.3;
+      const [ox, oz] = [[0, -1], [1, 0], [0, 1], [-1, 0]][side];
+      const [x, z] = ox ? [ox * (b.w / 2 + out), along - b.d / 2] : [along - b.w / 2, oz * (b.d / 2 + out)];
+      // Nothing slides into the building next door.
+      const [tx, tz] = [Math.floor(b.x + x + ox * 0.5), Math.floor(b.z + z + oz * 0.5)];
+      if (tx < 0 || tz < 0 || tx >= width || tz >= height || structureGrid[tz * width + tx]) {
+        n++;
+        continue;
+      }
+      put(x, z, size, 0.55 + chance(seed, n, 80) * 0.5, true);
+    }
+    return heaps;
+  }
+
+  /** Whatever drives over the ruin presses its heaps down for good, and breaks through the walls in its way. */
+  private crush(r: Ruin<Fallen>, frame: Frame): void {
+    const b = r.building;
+    for (const u of frame.units) {
+      if (u.layer !== 'ground' || u.transportId !== null) continue;
+      const [x, z] = [u.x / SUBTILES_PER_TILE, u.y / SUBTILES_PER_TILE];
+      if (Math.abs(x - b.x) > b.w / 2 + AHEAD || Math.abs(z - b.z) > b.d / 2 + AHEAD) continue;
+      for (const h of r.heaps) if (Math.hypot(h.x - x, h.z - z) < h.size / 2 + AHEAD) h.crushed = Math.min(1, h.crushed + frame.dt * 5);
+      if (r.standing > 0) this.breach(r, x - b.x, z - b.z, frame.dt);
+    }
+    for (const g of r.gaps) g.r = Math.min(g.size, g.r + frame.dt * 10);
+  }
+
+  /** Open the walls near a point of the yard, the nearest first. */
+  private breach(r: Ruin<Fallen>, x: number, z: number, dt: number): void {
+    const b = r.building;
+    const relief = this.parts.house(b.type).relief(b.look.style);
+    for (let ring = 0; ring <= 3; ring++) {
+      for (let i = 0; i < (ring ? 8 : 1); i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const [wx, wz] = [x + (Math.cos(a) * AHEAD * ring) / 3, z + (Math.sin(a) * AHEAD * ring) / 3];
+        if (heightOn(relief, wx, wz) < LOW || r.gaps.some((g) => Math.hypot(g.x - wx, g.z - wz) < STRIDE)) continue;
+        if (r.gaps.length < MAX_WOUNDS) r.gaps.push({ x: wx, y: 0.25, z: wz, size: GAP, roof: false, ox: 0, oz: 0, r: 0 });
+        // More ways through than can be kept apart: no wall is left standing.
+        else r.standing = Math.max(0, r.standing - dt * 2);
       }
     }
   }
 
-  /** Whatever drives over the wreckage presses it down for good. */
-  private crush(r: Ruin<Fallen>, frame: Frame): void {
-    const b = r.building;
-    const [x0, z0] = [b.x - b.w / 2, b.z - b.d / 2];
-    for (const u of frame.units) {
-      if (u.layer !== 'ground') continue;
-      const [i, j] = [Math.floor(u.x / SUBTILES_PER_TILE - x0), Math.floor(u.y / SUBTILES_PER_TILE - z0)];
-      if (i < 0 || j < 0 || i >= b.w || j >= b.d) continue;
-      const n = j * b.w + i;
-      r.crushed[n] = Math.min(1, r.crushed[n] + frame.dt * 3);
-    }
-  }
-
-  /** The old floor plan, scorched, under and between the wreckage. */
-  private floor(r: Ruin<Fallen>, age: number): void {
+  /** The old floor plan under and between the heaps, and the stumps of the walls on it. */
+  private remains(r: Ruin<Fallen>, age: number): void {
     const b = r.building;
     const { look } = b;
+    const house = this.parts.house(b.type);
     const settle = smooth(clamp01((age - COLLAPSE_S * 0.8) / 2.2));
     const sink = clamp01((age - COLLAPSE_S - RUBBLE_S) / SINK_S);
-    look.line = FLOOR_LINE;
-    look.scar = 0;
+    const { piece } = r;
+    piece.y1 = FLOOR_LINE + (Math.min(STUMP, house.height(look.style) * 0.6) - FLOOR_LINE) * r.standing;
+    look.line = TICK_LINE;
     look.light = 0;
-    look.damage = 1;
-    this.parts.house(b.type).floor(this.m.makeTranslation(b.x, b.y - r.settle * settle - sink * 0.2, b.z), look);
+    look.damage = 0.7;
+    look.scar = this.parts.scars.row(r.gaps, piece, 0, 1, 0.1 + look.seed);
+    house.remains(this.m.makeTranslation(b.x, b.y - r.settle * settle - sink * (piece.y1 + 0.15), b.z), look);
   }
 
   private fumes(r: Ruin<Fallen>, age: number, time: number): void {

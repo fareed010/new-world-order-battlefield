@@ -21,7 +21,7 @@ import type { SharedUniforms } from './material';
 import { MODEL_IDS, modelOf } from './models';
 import { BAY, CRANE_HEIGHT, scaffoldBay, siteCrane } from './modelsField';
 import { mechanismAt, styleOf, styleTexture } from './nations';
-import { chunk, roofWreck, wreckage } from './modelsRuin';
+import { chunk, roofWreck, scrap, wreckage } from './modelsRuin';
 import { Ruins } from './ruins';
 import { launches, lineup, nations, night, ruins, stages } from './scenes';
 import { FLIGHT_S, flownFar } from './silo';
@@ -170,7 +170,9 @@ export class Structures implements StructureVisuals {
     [this.scaffold, this.crane, this.roofWreck] = [scaffold, crane, roofs];
     const heap = { w: 1, d: 1, build: wreckage };
     this.wreckage = new Shape(heap, kitsOf(heap), MODEL_IDS.length, this.shared, this.object);
-    this.all.push(...this.wreckage.levels);
+    const torn = { w: 1, d: 1, build: scrap };
+    const steel = new Shape(torn, kitsOf(torn), MODEL_IDS.length, this.shared, this.object);
+    this.all.push(...this.wreckage.levels, ...steel.levels);
     this.life = new Life(ctx, batches.slice(-LIFE_MODELS.length));
     this.exits = new Exits(ctx);
     this.earth = new Earthworks(ctx, this.shared.uColor);
@@ -183,6 +185,7 @@ export class Structures implements StructureVisuals {
     this.ruins = new Ruins(ctx, {
       house: (type) => this.houses[type],
       wreckage: this.wreckage,
+      scrap: steel,
       eye: this.eye,
       inView: (b, height) => this.inView(this.at.set(b.x, b.y, b.z), Math.hypot(b.w, b.d) / 2 + height + FLUNG),
       chunk: chunks,

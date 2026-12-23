@@ -181,14 +181,24 @@ const CUTS = /* glsl */ `
   int stKind = int(vMat.y + 0.5);
   if (vLocal.y > vState.x) discard;
   // Distance to the nearest hole in radii (1 = its torn edge), the same with flames licking upwards, and the fire inside.
-  float stNear = 99.0, stLick = 99.0, stFire = 0.0;
+  float stNear = 99.0, stLick = 99.0, stFire = 0.0, stRuin = 0.0;
   if (vScar > 0.5) {
     int row = int(vScar + 0.5);
     vec4 box = texelFetch(uScars, ivec2(${MAX_WOUNDS}, row), 0);
     vec4 more = texelFetch(uScars, ivec2(${MAX_WOUNDS + 1}, row), 0);
     float rag = stNoise(vLocal * 9.0 + 5.0) * 0.65 + stNoise(vLocal * 27.0) * 0.35 - 0.5;
     vec3 cut = vLocal + rag * vec3(0.3, 0.3, -0.3);
-    if (cut.x < box.x || cut.z < box.y || cut.x >= box.z || cut.z >= box.w || vLocal.y < more.x || cut.y > more.y) discard;
+    if (cut.x < box.x || cut.z < box.y || cut.x >= box.z || cut.z >= box.w || vLocal.y < more.x) discard;
+    float top = more.y;
+    stRuin = more.w;
+    if (stRuin > 0.0) {
+      // Walls broken off low, here and there higher, most often at the corners.
+      vec2 out2 = abs(vLocal.xz) / box.zw;
+      float stands = stNoise(vec3(vLocal.xz * 1.7 + stRuin * 57.0, 3.0)) + 0.55 * (stNoise(vec3(vLocal.xz * 6.5, stRuin * 31.0)) - 0.5) + 0.26 * smoothstep(0.45, 0.8, min(out2.x, out2.y));
+      top = mix(min(0.1, top), top, smoothstep(0.42, 0.86, stands));
+      stNear = 0.78 + max(0.0, top - cut.y) / 0.11;
+    }
+    if (cut.y > top) discard;
     stFire = more.z;
     for (int i = 0; i < ${MAX_WOUNDS}; i++) {
       vec4 W = texelFetch(uScars, ivec2(i, row), 0);
@@ -196,7 +206,7 @@ const CUTS = /* glsl */ `
       vec3 q = vLocal - W.xyz;
       stNear = min(stNear, length(q) / W.w);
       q.y *= q.y > 0.0 ? 0.42 : 1.2;
-      stLick = min(stLick, length(q) / W.w);
+      if (stRuin == 0.0) stLick = min(stLick, length(q) / W.w);
     }
     stNear += rag * 0.8;
     if (stKind != 6 && vLocal.y > 0.06 && stNear < 0.78) discard;
@@ -445,6 +455,14 @@ const COLOUR = /* glsl */ `
     stLit *= 1.0 - soot;
     stPane *= 1.0 - soot;
     stRoom *= 1.0 - soot;
+  }
+
+  if (stRuin != 0.0) {
+    // What was ground to powder has come down on everything that faces up.
+    float lies = stN.y * 0.75 + 0.25 * (stPatch + stGrain) - (stWall ? 0.1 + vLocal.y * 0.5 : 0.0);
+    stBase = mix(stBase, vec3(0.2, 0.178, 0.148) * (0.55 + 0.7 * stGrain), 0.66 * smoothstep(0.05, 0.75, lies));
+    stRough = max(stRough, 0.9);
+    stMetal *= 0.4;
   }
 
   // Fresh work under the build line is bare concrete and primer; a burnt-out floor is not fresh work.

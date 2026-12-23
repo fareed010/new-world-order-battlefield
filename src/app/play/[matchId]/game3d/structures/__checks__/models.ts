@@ -17,8 +17,8 @@ import { MODEL_IDS, modelOf } from '../models';
 import { LANDMARKS, REACH, ROOFS } from '../modelsNation';
 import { STANDS, STYLES, roofFits, standFit, styleAt } from '../nations';
 import { FORK, worker, workerClose } from '../modelsLife';
-import { wreckage } from '../modelsRuin';
-import { SETTLED } from '../ruins';
+import { scrap, wreckage } from '../modelsRuin';
+import { Ruins, SETTLED, type Fallen, type RuinParts } from '../ruins';
 import { gap } from '../sight';
 import { Smoke } from '../smoke';
 import { EXITS, ROUTES, Track, deckOf } from '../routes';
@@ -192,9 +192,70 @@ check(Math.abs(near.height - plain.height) < 0.015, `a worker is ${near.height.t
 check(JSON.stringify(near.parts.map((p) => [p.kind, p.args])) === JSON.stringify(plain.parts.map((p) => [p.kind, p.args])), 'a worker walks differently close up');
 check(near.core.position.length / 9 <= 1500, `a worker close up has ${near.core.position.length / 9} triangles (at most 1500)`);
 
-const heap = new Kit();
-wreckage(heap);
-check(heap.height * SETTLED <= SHIN, `wreckage settles ${(heap.height * SETTLED).toFixed(3)} tiles high (at most ${SHIN}): it can be walked on, so it must not look like a wall`);
+const heaps = [wreckage, scrap].map((build) => {
+  const k = new Kit();
+  build(k);
+  check(k.height * SETTLED <= SHIN, `${build.name} settles ${(k.height * SETTLED).toFixed(3)} tiles high (at most ${SHIN}): it can be walked on, so it must not look like a wall`);
+  return k.height;
+});
+
+// A tank drives through what is left of a war factory: by the time it reaches a heap or a wall, that is down. What it
+// has not come near still stands, and what slid out of the yard keeps clear of the building next door.
+{
+  const SIDE = 40;
+  const structureGrid = new Array<number>(SIDE * SIDE).fill(0);
+  for (let z = 0; z < SIDE; z++) structureGrid[z * SIDE + 22] = 7;
+  const unit = { layer: 'ground', transportId: null, x: 0, y: 20.2 * 256 };
+  const fallen = { id: 1, type: 'war_factory', w: 3, d: 3, x: 20.5, z: 20.5, y: 0, look: { r: 1, g: 1, b: 1, seed: 0.37, style: 0, damage: 1 }, wounds: [] } as unknown as Fallen;
+  const drawn: { x: number; z: number; reach: number; high: number }[] = [];
+  let cut: { gaps: Wound[]; top: number } = { gaps: [], top: 0 };
+  const shape = (height: number) => ({
+    add: ({ elements: e }: { elements: number[] }) => drawn.push({ x: e[12], z: e[14], reach: Math.hypot(e[0], e[2]) / 2, high: Math.hypot(e[4], e[5], e[6]) * height }),
+  });
+  const model = new Kit();
+  modelOf('war_factory').build(model);
+  const relief: Relief = { w: 3, d: 3, map: model.heightMap(3, 3, SHADE_SIZE) };
+  const parts = {
+    house: () => ({ relief: () => relief, height: () => 1.2, add: () => {}, remains: () => {}, full: { fires: [] } }),
+    wreckage: shape(heaps[0]),
+    scrap: shape(heaps[1]),
+    eye: { level: () => 0 },
+    inView: () => true,
+    chunk: { add: () => {} },
+    smoke: { flames: () => {}, column: () => {} },
+    scars: { row: (gaps: Wound[], piece: { y1: number }, _glow: number, _swell = 1, ruin = 0) => (ruin > 0 && (cut = { gaps, top: piece.y1 }), 1) },
+    earthworks: () => {},
+    done: () => {},
+  } as unknown as RuinParts;
+  const ruins = new Ruins({ terrain: { heightAt: () => 0, waterLevel: -9 }, env: { windX: 0, windZ: 0 } } as unknown as ModuleContext, parts);
+  const frame = { nowMs: 0, dt: 0.05, units: [] as object[], seesPoint: () => true, state: { structureGrid, width: SIDE, height: SIDE }, camera: { position: new Vector3(20, 5, 26) }, fx: { strikes: [], deaths: [{ size: 'large', bornMs: 0, x: 20.5 * 256, y: 20.5 * 256 }] } };
+  const at = (ms: number) => {
+    drawn.length = 0;
+    frame.nowMs = ms;
+    ruins.update(frame as unknown as Frame, ms / 1000);
+  };
+  ruins.add(fallen, frame as unknown as Frame);
+  at(50);
+  at(9000);
+  check(drawn.some((h) => h.high > 0.25) && cut.top > 0.4, 'a fallen war factory leaves no heaps or no walls');
+  check(drawn.some((h) => h.x - h.reach < 18.8 || h.z - h.reach < 18.8 || h.z + h.reach > 22.2), 'nothing of a fallen building spills out of its yard');
+  check(!drawn.some((h) => h.x > 22), 'wreckage slides into the building next door');
+  frame.units.push(unit);
+  // The fastest thing on the ground covers three and a half tiles a second.
+  const SPEED = 3.5;
+  let ms = 9000;
+  for (let x = 17.5; x < 23.5; x += SPEED * frame.dt) {
+    unit.x = Math.round(x * 256);
+    at((ms += 50));
+    for (const h of drawn) if (Math.hypot(h.x - x, h.z - 20.2) < h.reach * 0.6) check(h.high <= SHIN, `a tank at ${x.toFixed(2)} wades through a heap ${h.high.toFixed(2)} high`);
+    // The torn edge of a gap may stand this far inside it (material.ts).
+    for (const [i, j] of [[0, 0], [0.15, 0], [0, 0.15], [0, -0.15]]) {
+      const [wx, wz] = [x + i - 20.5, 20.2 + j - 20.5];
+      if (Math.min(cut.top, heightOn(relief, wx, wz)) > SHIN) check(cut.gaps.some((g) => Math.hypot(g.x - wx, g.z - wz) < g.r * 0.6), `a tank at ${x.toFixed(2)} drives through a wall that still stands`);
+    }
+  }
+  check(cut.top > 0.4 && drawn.some((h) => h.high > SHIN), 'one tank flattens the whole ruin');
+}
 
 // Yards on made-up ground: how far the earthworks round them reach, and on which sides.
 const LAND = 24;

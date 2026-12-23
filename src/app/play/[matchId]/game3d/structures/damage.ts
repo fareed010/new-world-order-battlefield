@@ -160,8 +160,12 @@ export class Scars {
     this.n = 1;
   }
 
-  /** A row for this frame. `swell` widens every hole, `glow` 0..1 is the fire inside. */
-  row(wounds: readonly Wound[], piece: Readonly<Piece>, glow: number, swell = 1): number {
+  /**
+   * A row for this frame. `swell` widens every hole, `glow` 0..1 is the fire inside. `ruin`: 0 = a building; above
+   * that, what is left of one, its walls broken off anywhere below the top of the piece, differently for every
+   * number; below 0, a heap: dust has settled on both.
+   */
+  row(wounds: readonly Wound[], piece: Readonly<Piece>, glow: number, swell = 1, ruin = 0): number {
     if (this.n === ROWS) return 0;
     const row = this.n++;
     const d = this.data;
@@ -180,6 +184,7 @@ export class Scars {
     d[o + 4] = piece.y0;
     d[o + 5] = piece.y1;
     d[o + 6] = glow;
+    d[o + 7] = ruin;
     return row;
   }
 
