@@ -1,7 +1,7 @@
 /**
  * The simulation lets units stand in one spot; here they stand beside each other. Every machine takes up the box of its
- * hull, so two in a file part by a width instead of a length; soldiers step out of the way of machines. Only the picture
- * moves. An enemy stays so close to its simulated place that a shot at what is drawn still finds it. Those who march
+ * hull, so two in a file part by a width instead of a length, and none rolls or swings into a hull it sees; soldiers
+ * step out of the way of machines. Only the picture moves. An enemy stays so close to its simulated place that a shot at what is drawn still finds it. Soldiers who march
  * together go to their places in the formation (formation.ts), and ships keep their bows off the shore.
  */
 
@@ -45,6 +45,13 @@ const FASTEST = { foot: 2.6, machine: 0.9 } as const;
 /** Soldiers clear the way this far ahead of a moving machine, in tiles. */
 const AHEAD = 0.3;
 const RETURN = 0.9;
+/** A machine sees a hull in its way this far ahead, in tiles. */
+const BRAKES = 0.15;
+/** Nearer than this it also minds where its corners swing, this much farther round, in radians. */
+const SWINGS = 0.03;
+/** Two that already lie this deep in each other, as when the simulation set them on one spot, move freely until they are out. */
+const INSIDE = 0.05;
+const TURNS = 0.06;
 /** Rounds in which units that come into sight on one spot find their places before anybody sees them. */
 const FIRST_ROUNDS = 6;
 /** Whoever stands gives way less than whoever drives past. */
@@ -62,6 +69,7 @@ class Place {
   cos = 1;
   sin = 0;
   foot = false;
+  land = false;
   ridden = false;
   /** 0 = stays where it is. */
   gives = 1;
@@ -112,6 +120,7 @@ export class Room {
     p.cos = Math.cos(yaw);
     p.sin = Math.sin(yaw);
     p.foot = model.motion === 'foot';
+    p.land = !e.naval;
     p.ridden = ridden;
     p.moving = e.x !== e.prevX || e.y !== e.prevY;
     p.gives = held || ridden ? 0 : p.moving || p.foot ? 1 : STANDS;
@@ -128,6 +137,42 @@ export class Room {
     if (this.anyFirst) for (let i = 0; i < FIRST_ROUNDS; i++) this.round(0, true, map);
     for (let i = 0; i < this.count; i++) this.places[i].rig.hemmed -= dt;
     this.round(dt, false, map);
+    this.brake();
+  }
+
+  /** Nobody drives his nose into a hull he sees: he waits for it to clear, and of two in each other's way the one with less to catch up on waits. */
+  private brake(): void {
+    const { places, count } = this;
+    for (let i = 0; i < count; i++) {
+      const p = places[i];
+      p.rig.clear = Infinity;
+      p.rig.jamRight = p.rig.jamLeft = false;
+      // From here on as it is drawn, and no longer as it is bound.
+      if (p.foot || p.first) continue;
+      p.x = p.rig.pose.x + p.cos * p.body.ahead;
+      p.z = p.rig.pose.z + p.sin * p.body.ahead;
+    }
+    for (let i = 1; i < count; i++) {
+      const a = places[i];
+      if (a.foot || a.first) continue;
+      for (let j = 0; j < i; j++) {
+        const b = places[j];
+        if (b.foot || b.first) continue;
+        const [dx, dz] = [b.x - a.x, b.z - a.z];
+        const reach = a.body.long + b.body.long + BRAKES;
+        if (dx > reach || dx < -reach || dz > reach || dz < -reach) continue;
+        const now = overlap(a, b, dx, dz);
+        if (now > INSIDE) continue;
+        if (now > -SWINGS) {
+          jam(a, b, dx, dz, now);
+          jam(b, a, -dx, -dz, now);
+        }
+        const ofA = clearAhead(now, overlap(a, b, dx - a.cos * BRAKES, dz - a.sin * BRAKES));
+        const ofB = clearAhead(now, overlap(a, b, dx + b.cos * BRAKES, dz + b.sin * BRAKES));
+        if (ofA < Infinity && (ofB === Infinity || b.gives === 0 || !b.moving || behind(a) < behind(b))) a.rig.clear = Math.min(a.rig.clear, ofA);
+        else if (ofB < Infinity) b.rig.clear = Math.min(b.rig.clear, ofB);
+      }
+    }
   }
 
   private round(dt: number, first: boolean, map: Readonly<MapState>): void {
@@ -168,7 +213,7 @@ export class Room {
         rig.asideZ *= p.most / far;
       }
       // Nobody on land makes room by stepping into a wall or off a bank: it slides along, or comes back.
-      if (p.march && !this.free(p, rig.asideX, rig.asideZ, map)) {
+      if (p.land && !this.free(p, rig.asideX, rig.asideZ, map)) {
         if (this.free(p, rig.asideX, wasZ, map)) rig.asideZ = wasZ;
         else if (this.free(p, wasX, rig.asideZ, map)) rig.asideX = wasX;
         else {
@@ -257,6 +302,36 @@ export class Room {
 
 /** As far from its place as it may go. */
 const stuck = (p: Place): boolean => p.gives === 0 || p.rig.asideX * p.rig.asideX + p.rig.asideZ * p.rig.asideZ > p.most * p.most * 0.95;
+
+/** How far two hulls lie in each other the shortest way out, in tiles; less than 0: the air between them. */
+function overlap(a: Place, b: Place, dx: number, dz: number): number {
+  let least = Infinity;
+  for (let k = 0; k < 4; k++) {
+    const o = k < 2 ? a : b;
+    const [x, z] = k % 2 ? [o.cos, o.sin] : [-o.sin, o.cos];
+    least = Math.min(least, half(a, 0, x, z) + half(b, 0, x, z) - Math.abs(dx * x + dz * z));
+  }
+  return least;
+}
+
+/** Note the way round in which `a` would swing deeper into `b`. */
+function jam(a: Place, b: Place, dx: number, dz: number, now: number): void {
+  const { cos, sin } = a;
+  for (const way of [1, -1]) {
+    a.cos = cos - way * TURNS * sin;
+    a.sin = sin + way * TURNS * cos;
+    if (overlap(a, b, dx, dz) <= Math.max(now, 0)) continue;
+    if (way > 0) a.rig.jamRight = true;
+    else a.rig.jamLeft = true;
+  }
+  a.cos = cos;
+  a.sin = sin;
+}
+
+const behind = (p: Place): number => p.lagX * p.lagX + p.lagZ * p.lagZ;
+
+/** How far a hull may still roll, from its overlap with another now and BRAKES farther on. */
+const clearAhead = (now: number, then: number): number => (then <= 0 || then <= now ? Infinity : now >= 0 ? 0 : (-now / (then - now)) * BRAKES);
 
 /** Half of what a body measures along a direction. */
 function half(p: Place, longer: number, x: number, z: number): number {

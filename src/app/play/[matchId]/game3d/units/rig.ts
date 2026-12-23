@@ -53,6 +53,8 @@ const FOLLOW: Readonly<Record<UnitModel['motion'], readonly [number, number, num
 };
 /** A unit that fell behind makes up the ground at this many times its speed. */
 const CATCH_UP = 1.3;
+/** Seconds in which it would reach the hull in its way: so it slows down before it stops. */
+const BRAKE_S = 0.12;
 /** Tracks and wheels do not go sideways: how fast a standing hull may shift, in tiles per second, and the share of its drive. */
 const SCRUB = { still: 0.03, rolling: 0.35 } as const;
 /** A jump farther than this is a new place, not a drive. */
@@ -131,6 +133,11 @@ export class UnitRig {
   asideZ = 0;
   /** Seconds for which it stands closer to its own kind, because a hull needs the room (room.ts). */
   hemmed = 0;
+  /** How far it may roll before it meets another hull, in tiles. */
+  clear = Infinity;
+  /** Turning that way (right: growing yaw), its hull would swing into another. */
+  jamRight = false;
+  jamLeft = false;
   /** The enemy its gun follows before the first shot. */
   watches: number | null = null;
   /** What an aircraft does while the simulation holds it still, and which of LAYERS it flies at. Null for all others. */
@@ -367,10 +374,10 @@ export class UnitRig {
     const ahead = gx * c + gz * s;
     // Slow into the turn, or the hull would swing wide of the corner.
     const facing = want > 0 ? Math.max(0, (wx * c + wz * s) / want) : 1;
-    const goal = Math.min(want, this.cruise * CATCH_UP) * facing * facing;
+    const goal = Math.min(want, this.cruise * CATCH_UP, this.clear / BRAKE_S) * facing * facing;
     this.drive = lerp(this.drive, goal, 1 - Math.exp(-dt / (goal > this.drive ? gather : gather * 0.4)));
     const still = vx === 0 && vz === 0;
-    const step = still ? Math.min(this.drive * dt, Math.max(0, ahead)) : this.drive * dt;
+    const step = Math.min(this.drive * dt, this.clear, still ? Math.max(0, ahead) : Infinity);
     const k = 1 - Math.exp(-dt / (still ? nudge * 0.4 : nudge));
     let side = (gz * c - gx * s) * k;
     if (still && this.rolls) {
@@ -436,7 +443,7 @@ export class UnitRig {
     // On the belly it takes a while to shuffle round.
     const most = rate * frame.dt * (this.low > 1 ? 0.15 : 1);
     const held = this.flight ? this.loose : 1;
-    const step = drivenYaw !== null ? d * (held < 1 ? 1 - Math.exp(-6 * held * frame.dt) : 1) : held * clamp(d * (1 - Math.exp(-eager * frame.dt)), -most, most);
+    const step = drivenYaw === null && (d > 0 ? this.jamRight : this.jamLeft) ? 0 : drivenYaw !== null ? d * (held < 1 ? 1 - Math.exp(-6 * held * frame.dt) : 1) : held * clamp(d * (1 - Math.exp(-eager * frame.dt)), -most, most);
     pose.yaw = (pose.yaw + step) % TAU;
     this.yawStep = step;
     if (frame.dt > 0) this.turnRate = lerp(this.turnRate, step / frame.dt, 1 - Math.exp(-6 * frame.dt));

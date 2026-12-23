@@ -1,7 +1,7 @@
 /**
- * An army on the march sends everybody down one line, often on one spot. Here those who walk together fall in: soldiers
- * in ranks five abreast, machines three abreast, each kind behind a leader of its own. Only the picture moves, never
- * onto ground a unit could not stand on; room.ts brings them to their places and keeps the kinds apart.
+ * An army on the march sends its soldiers down one line, often on one spot. Here those who walk together fall in behind
+ * a leader, in ranks five abreast. Only the picture moves, never onto ground a unit could not stand on; room.ts brings
+ * them to their places and keeps them clear of machines, which the simulation itself spaces out (engine/spacing.ts).
  */
 
 import { SUBTILES_PER_TILE, isTerrainPassable, type Entity } from '@/engine';
@@ -9,11 +9,11 @@ import type { MapState } from '../contract';
 import type { UnitRig } from './rig';
 
 /** Tiles between two files and two ranks, and files on either side of the leader. */
-const ORDER = { foot: { across: 0.29, along: 0.34, files: 2 }, machine: { across: 0.56, along: 1.25, files: 1 } } as const;
+const ORDER = { across: 0.29, along: 0.34, files: 2 } as const;
 /** Ranks before and behind its own place that a unit looks for a free one. */
-const RANKS = { foot: 2, machine: 1 } as const;
+const RANKS = 2;
 /** Who is this near, in tiles, and bound the same way within this many of 256 steps, marches together. */
-const TOGETHER = { foot: 1.3, machine: 2.4 } as const;
+const TOGETHER = 1.3;
 const SAME_WAY = 36;
 /** Seconds between two looks at who belongs where. A unit that stands still for longer than the last has arrived. */
 const FALL_IN_S = 0.25;
@@ -40,10 +40,6 @@ export class March {
   private still = ARRIVED_S;
   private most = 0;
 
-  get foot(): boolean {
-    return this.rig.model.motion === 'foot';
-  }
-
   /** `most`: farthest from its simulated place it may be drawn. */
   see(e: Readonly<Entity>, rig: UnitRig, most: number, held: boolean, dt: number): void {
     this.e = e;
@@ -67,7 +63,7 @@ export class March {
 
   /** Where a file and rank behind the leader lies from this unit's simulated place. */
   at(file: number, rank: number): void {
-    const { across, along } = ORDER[this.foot ? 'foot' : 'machine'];
+    const { across, along } = ORDER;
     const { e, rig } = this.leader;
     const [c, s] = [Math.cos(rig.pose.yaw), Math.sin(rig.pose.yaw)];
     this.x = (e.x - this.e.x) / SUBTILES_PER_TILE + c * rank * along - s * file * across;
@@ -76,15 +72,14 @@ export class March {
 
   /** Take the nearest free place behind the leader. */
   fallIn(taken: Set<number>, map: Readonly<MapState>): void {
-    const kind = this.foot ? 'foot' : 'machine';
-    const { along, files } = ORDER[kind];
+    const { along, files } = ORDER;
     const { e, rig } = this.leader;
     const [dx, dz] = [(this.e.x - e.x) / SUBTILES_PER_TILE, (this.e.y - e.y) / SUBTILES_PER_TILE];
     const [c, s] = [Math.cos(rig.pose.yaw), Math.sin(rig.pose.yaw)];
     const mine = Math.round((dx * c + dz * s) / along);
     const [hadFile, hadRank, had] = [this.file, this.rank, this.joined];
     let least = Infinity;
-    for (let rank = mine - RANKS[kind]; rank <= mine + RANKS[kind]; rank++)
+    for (let rank = mine - RANKS; rank <= mine + RANKS; rank++)
       for (let file = -files; file <= files; file++) {
         if (taken.has(cell(e.id, file, rank))) continue;
         this.at(file, rank);
@@ -145,11 +140,11 @@ export class Formation {
     taken.clear();
     for (let i = 0; i < all.length; i++) {
       const m = all[i];
-      let least = (TOGETHER[m.foot ? 'foot' : 'machine'] * SUBTILES_PER_TILE) ** 2;
+      let least = (TOGETHER * SUBTILES_PER_TILE) ** 2;
       let leader = m;
       for (let j = 0; j < i; j++) {
         const o = all[j];
-        if (o.foot !== m.foot || o.e.ownerId !== m.e.ownerId) continue;
+        if (o.e.ownerId !== m.e.ownerId) continue;
         const d = (o.e.x - m.e.x) ** 2 + (o.e.y - m.e.y) ** 2;
         if (d >= least || Math.abs((((o.e.heading - m.e.heading) % 256) + 384) % 256 - 128) > SAME_WAY) continue;
         least = d;

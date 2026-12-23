@@ -10,6 +10,7 @@ import { buildModel } from '../batch';
 import { MODELS } from '../models';
 import type { UnitModel } from '../models/model';
 import { standUp } from '../../unitPoint';
+import { checkColumn } from './column';
 import { checkCrowd } from './crowd';
 import { checkFlight } from './flight';
 import { checkFormation } from './formation';
@@ -139,6 +140,7 @@ for (const [id, unit] of types) {
 }
 checkFlight();
 checkCrowd();
+checkColumn();
 checkFormation();
 checkRider();
 checkSightline();
