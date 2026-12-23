@@ -33,3 +33,5 @@
 - Longer guns and room between vehicles (SIM_VERSION 89, 90, protocol v39 and v40): weapons reach further, a hand-aimed gun most of all; ground units and ships no longer stand inside each other.
 - Warning of a major attack: a notice with nation and direction, an alarm and a spoken word when five or more visible enemies close on the base.
 - `npm run check:all` compiles its checks once and remembers lint results per file: 54 s for 119 parts, no check dropped.
+- Orders with a way out (SIM_VERSION 92): broke, the orders say to cancel the queue, sell or attack; enemy warships are named and answered; B also trains from the seat; "Follow me" twice calls every idle unit; a Regular AI keeps a smaller fleet and lands nobody.
+- Land out of sight keeps its colours, grass in snow is a few dry stalks, and neighbouring yards stand on one level.

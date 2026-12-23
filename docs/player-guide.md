@@ -179,8 +179,9 @@ Seasoned, four on Ruthless), even across the oceans of World War. Your starting 
 may come from the others in turn.
 
 On World War, Japan and the United Kingdom the war is at sea too. From Regular up, AI nations build a Naval Yard and a small
-fleet (up to three warships on Regular, five on Seasoned, eight on Ruthless), shell bases near the coast, and land soldiers by
-transport while their army attacks over land. Their Destroyers outrange a Gun Turret; aircraft and Rocket Troopers sink them,
+fleet (up to two warships on Regular, five on Seasoned, eight on Ruthless) and shell bases near the coast. Seasoned and
+Ruthless also land soldiers by transport while their army attacks over land. When warships lie off your base, Field orders say
+so and offer what stops them. Their Destroyers outrange a Gun Turret; aircraft and Rocket Troopers sink them,
 and Gunboats escort them against aircraft. Your own ships are cheaper and stronger than the lobby's base figures on every map:
 40% cheaper, 30% faster to build, 40% more health and 30% more damage.
 
@@ -300,9 +301,9 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | Q (riding) | Unit ability: smoke, sprint, dash, siege, flares or repair |
 | E / Shift + E (riding) | Next unit / next kind of unit |
 | R (riding) | Drive on by itself to the place you look at; steer to take over |
-| B (riding) | Put up the building your base needs next |
+| B (riding) | Do what your base needs next: put up a building or train units |
 | G (riding) | Take over the unit under fire, or drive to the latest attack or event |
-| 1 / 2 / 3 (riding) | Squad: follow me / attack my target / hold here |
+| 1 / 2 / 3 (riding) | Squad: follow me (twice: call every idle unit) / attack my target / hold here |
 | Z (riding) | Build without leaving the unit: number keys pick |
 | Tab (riding) | Whole map or close up (needs radar) |
 | Gamepad (riding) | Sticks drive and aim, RT fire, LT sight, A ability, X next, Y view, B back, LB help, RB drive on, Back whole map, Start Airlift, D-pad squad, D-pad left build |

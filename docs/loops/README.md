@@ -1,0 +1,175 @@
+# The hundred loops: what was done, how it scored, what is still weak
+
+Written at the end of loop 100, 2026-12-23. A loop is one piece of work with a written task, done by an AI agent and
+committed with proof. The tasks are in the numbered files beside this one; the rules they shared are in
+[00-contract.md](00-contract.md). What each loop did is taken from its commits; the branch `feat/globe-3d` holds them all.
+
+**No human has play-tested the result.** Every score below was given by AI reviewers who played in a real browser. They
+compare one round with the next; they do not measure whether people will enjoy the game.
+
+## Scores over time
+
+Fun / realism, out of 10. Reviewers changed from round to round, so differences of a few tenths mean nothing.
+
+| After loop | Newcomer | Driver | Art director | Engineer |
+|---|---|---|---|---|
+| 34 | 6.5 / 6.5 | 6.5 / 6.5 | 7 / 5.5 | 7 / 6.5 |
+| 66 | 7 / 6.5 | 6.8 / 6.3 | 6 / 5 | no record |
+| 82 | 7.5 / 7 | 7.3 / 6.7 | 6.8 / 5.8 | no record |
+| 98 (review in loop 99) | 7.4 / 7 | 7 / 7 | 6.7 / 6.3 | 7 / 6.5 |
+
+Realism rose slowly, fun has stood still near 7 since loop 82. Loop 100 answered findings of the last review, but nobody has
+scored the game since.
+
+## What each loop did
+
+| Loop | Result |
+|---|---|
+| 1 | The 3D scaffold beside the old 2D renderer, a workbench page (`/dev3d`) and a screenshot tool |
+| 2 | Real satellite pictures, elevation and globe textures for all nine maps |
+| 3 | The Earth round the battlefield, with one climb from map to globe |
+| 4 | Terrain, water, plants, ore and fog of war in 3D |
+| 5 | Models of every unit |
+| 6 | Buildings with construction, damage, collapse and night lights |
+| 7 | Driving one unit, as commands in the deterministic engine |
+| 8 | Sky, light, weapons, explosions and superweapon effects |
+| 9 | The real match played in 3D, from globe to first person |
+| 10 | Review of that foundation, and repairs |
+| 11 | Rivers, coasts and borders without tile edges |
+| 12 | Ore, plants and ground for close views |
+| 13 | Villages, fields, roads and power lines that war can flatten |
+| 14 | Units that move and stand properly on slopes |
+| 15 | First-person views from the seat |
+| 16 | An end of its own for every unit; friend and foe plain to see |
+| 17 | Bases at work: crew, machines, traffic |
+| 18 | Buildings that break in stages |
+| 19 | National architecture; coarser models with distance |
+| 20 | Air and fog with depth |
+| 21 | Weather and start hour for every match |
+| 22 | Fuller explosions, and a build-up, hit and aftermath for superweapons |
+| 23 | The feel of driving: camera, crosshair, own hull out of the way |
+| 24 | Shooting that reads: hits, kills, sights, leads, incoming fire, gamepads |
+| 25 | Command from inside a unit: squad orders, round map, building from the seat |
+| 26 | Driving skill counts: flanks, aimed shots, abilities |
+| 27 | Terrain counts: cover, solid hulls, crushing |
+| 28 | Things to fight over: supply drops, a satellite, a convoy, a corridor |
+| 29 | The World War map |
+| 30 | The war shown on the globe; click a place to fly there |
+| 31 | Nation and battlefield chosen on the Earth, then the fall into the match |
+| 32 | Sound with place and distance |
+| 33 | A match that starts without freezing the page, in less graphics memory |
+| 34 | A whole online 3D match with two browsers, as a test |
+| 35 | Crags with beds, breaks and scree instead of cones |
+| 36 | Trees up close, and shaped land beyond the map |
+| 37 | Aircraft that keep flying while the simulation holds them still |
+| 38 | Units that make room for each other |
+| 39 | Bases set into the land with terraces, banks and worn ground |
+| 40 | Defences and superweapons that look like threats |
+| 41 | One colour grade for every hour and weather |
+| 42 | Smoke layers, ash, glancing rounds in a large battle |
+| 43 | An ending: slow motion, the winner's banner, highlights |
+| 44 | Driving by thumb and gamepad |
+| 45 | The Airlift: one unit flown to the front |
+| 46 | A small raid about three minutes in, on every map |
+| 47 | The Earth behind the online briefing |
+| 48 | The world as one map that curls into a globe |
+| 49 | A soak test of three matches in one tab |
+| 50 | Guides brought up to date and followed as a newcomer |
+| 51 | Folded, jointed rock, cut while loading |
+| 52 | Village streets and houses of many shapes |
+| 53 | Soldiers with bodies, gear and a sense of danger |
+| 54 | Helicopters that land |
+| 55 | A launch of its own for each superweapon |
+| 56 | About 45% fewer triangles in buildings and wrecks |
+| 57 | Fire from the true muzzle |
+| 58 | Less wasted drawing: what stands on the ground is drawn first |
+| 59 | A driver's camera that stays out of walls; the same hints in both views |
+| 60 | Medals, driver rank and mastery, kept on the device |
+| 61 | Nations balanced by played matches (`npm run balance`) |
+| 62 | AI fleets and landings on the World, Japan and United Kingdom maps |
+| 63 | A campaign of eight linked operations |
+| 64 | Phones: cooler, and playable sideways |
+| 65 | A sound check that measures instead of listening |
+| 66 | Rare cases tested in a browser: 2D fallback, defeat, context loss, leaving mid-ride |
+| 67 | Crags as one solid, weathered mass |
+| 68 | Trees whole at eye level; ground drawn for two fifths less |
+| 69 | Ships of believable size, armies in formation |
+| 70 | Friends out of the driver's view |
+| 71 | Buildings that hold up at five metres |
+| 72 | Base assaults that can be seen through their smoke |
+| 73 | Unexplored land as distant hills instead of a wall of mist |
+| 74 | Softer sun, dust storms, nights that last |
+| 75 | Messages that say what is true |
+| 76 | A calmer command view: one notice at a time |
+| 77 | Even steps between the four AI levels |
+| 78 | Longer reach for guns, most of all by hand |
+| 79 | Goals of their own for seven of the eight operations |
+| 80 | A shorter first minute |
+| 81 | Full frame rate during a march (dashed lines were the cost) |
+| 82 | Auto quality that lowers what saves most; a long-battle test |
+| 83 | Grass that grows out of its ground |
+| 84 | Village houses with real windows, edges and dirt |
+| 85 | A clear view for a tank driver while the gun swings |
+| 86 | Columns whose hulls stay out of each other |
+| 87 | Rubble where a building fell |
+| 88 | Scaffolds and crew part for a rider |
+| 89 | Smoke and dust that stay where they belong |
+| 90 | Nights that read as night, also in snow |
+| 91 | Self-driving that waits, stops short and pulls back |
+| 92 | A quiet riding HUD |
+| 93 | A place of its own for every vehicle, in the rules |
+| 94 | Ore that lasts, and AI nations that spend it |
+| 95 | The campaign balanced on played battles |
+| 96 | One voice for every menu page |
+| 97 | A warning before a major attack; smooth play on weak machines |
+| 98 | `check:all` under a minute with nothing dropped |
+| 99 | Review by newcomer, driver, art director and engineer: no blockers, thirteen majors |
+| 100 | Most of those majors, this summary, every suite and the production build |
+
+## Loop 100: the majors of the last review
+
+| Finding | State |
+|---|---|
+| The suggested next match crushes a newcomer | Fixed for the scripted stand-in: the first Regular is fought on a map without a fleet (34 of 42 won), and Regular's fleet is smaller. Britain stays hard: 5 of 9 |
+| No word about enemy warships | Fixed: named in the orders, with the answer to them on a button |
+| "No income" and no way out; told to buy what cannot be paid | Fixed: cancel the queue, then sell, then attack |
+| The camera follows two riflemen | Fixed: it follows the main body |
+| B does nothing for training | Fixed: B trains from the seat |
+| A driver cannot call the army | Fixed: "Follow me" twice calls every idle unit |
+| Money piles up | Eased: the orders say what to spend it on. Against Recruit it still piles up |
+| Unseen land is dead grey | Fixed: the satellite's colours, still without anything that stands there |
+| Grass in snow looks like torn paper | Fixed: a few dry stalks |
+| Steep earth mounds between buildings | Eased: neighbouring yards share a level; on a very steep site banks remain |
+| Driven tanks die within seconds | Partly: friends arrive sooner and pulling back is offered earlier. Their armour is unchanged |
+| Fights are tiny in the command view | **Not fixed** |
+
+## What still falls short
+
+- **Nobody has played it.** Difficulty was tuned with scripts that stand in for a newcomer.
+- A driven tank in the middle of a group fight still dies fast, and tanks trade fire at point-blank range.
+- From the command view a fight is small, and trees hide infantry.
+- Trips to the front are long and empty when the Airlift is not ready.
+- Hunting down the last buildings is slow. Money piles up against Recruit.
+- All nations share one light-tank model. The first-person rifle and closed cabs are crude. Distant crags are flat, some
+  hulls overlap slightly, some crates float, and snow falls on Iran if you choose it.
+- The riding HUD can cover part of a fight.
+- The ground budget is nearly used up: 1,101,000 of 1,150,000 triangles on the World War map, so more detail there needs savings first.
+- The code for windows exists twice (`glazing.ts` for houses, `structures/material.ts` for bases) and should become one.
+- Speed was measured on one Mac. No weak laptop and no real phone was tried.
+- Nothing is deployed. Protocol and simulation differ from the last release, so relay and site must go out together
+  ([release checklist](../release-checklist.md)).
+
+## The final runs
+
+On 2026-12-23, on one Mac, protocol 41 and simulation 92:
+
+| Run | Result |
+|---|---|
+| `npm run check:all` | 119 of 119 parts pass, about 40 s |
+| `npm run test:online3d` | Failed once waiting for the match to plan further ahead, then passed 4 of 4 unchanged. The likely cause, not caught in the act: a slow answer after the reload had already raised the delay to its limit, so it could not rise. The test now asks for the delay the line needs, and passed 3 of 3 |
+| `npm run test:soak` | Pass, three matches in 295 s |
+| `npm run test:long` | Pass, fifteen minutes of battle, lowest 60 fps |
+| `npm run test:corners` | Pass |
+| `npm run test:sound` | Pass |
+| `npm run balance` | 100 matches: Russia 59%, China 53%, Iran 50%, United Kingdom 49%, USA 40%, each give or take 8 |
+| `npm run build` | Succeeds; a skirmish opens and is driven in the built game |
