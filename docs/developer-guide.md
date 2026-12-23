@@ -97,7 +97,9 @@ Run all five before finishing a change:
 | `npm run test:relay` | The relay with fake sockets (`server/__checks__`), the relay client, the lobby model, the feed schema, the home globe, audio, the in-game HUD checks, the 3D modules (import rules, fog, terrain budget, models), the release preflight rules (`scripts/__checks__/release.ts`), and the docs check (`scripts/checkDocs.ts`). |
 | `npm run build` | `next build` (runs `sprites:manifest` first). |
 
-While working, `npm run check:all` runs the first four side by side, much faster than one after another.
+While working, `npm run check:all` runs the first four side by side, in under a minute on a laptop with nothing else to
+do. It compiles the checks once (`scripts/checkBundle.ts`), keeps ESLint's result for unchanged files, and starts what took
+longest last time first; `-- --times` lists every part, `-- --only=det` runs some. The first run on a fresh clone takes longer.
 
 Four browser tests are not part of these; they need Chrome and the dev server.
 

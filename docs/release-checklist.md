@@ -107,6 +107,17 @@ Otherwise the app or the relay may deploy alone.
       sound plays on the homepage, lobby or in a match until the player turns it on (speaker button or `M`).
 - [ ] After unmuting, the setting survives a reload; music, effects, voice and interface buses keep their levels.
 
+### Browser tests on the release machine
+
+They need Chrome and start the dev server themselves; run one at a time (what each covers is in the
+[developer guide](developer-guide.md)).
+
+- [ ] `npm run test:online3d`: two browsers and an AI nation stay in step over a slow line.
+- [ ] `npm run test:soak`: three whole matches in one tab, without errors, stuck units or growing memory.
+- [ ] `npm run test:corners`: no WebGL2, a lost graphics card, leaving from a unit.
+- [ ] `npm run test:long`: a large battle stays above 45 frames a second.
+- [ ] `npm run test:sound`: loudness and clipping. Listen as well.
+
 ### Browser smoke tests
 
 Run against a production build (`npm run build && npm run start` plus `npm run relay:start`, or a preview
@@ -137,7 +148,7 @@ Online (two browsers or devices against the release relay):
 
 The versions of the last release. Preflight compares the code with this table; after a release, set it to
 the values preflight printed. Recorded 2026-12-15 as the starting baseline when this checklist was written (no
-deploy was made then).
+deploy was made then, and none is recorded since).
 
 | Value | Released |
 |---|---|
@@ -145,3 +156,14 @@ deploy was made then).
 | `SIM_VERSION` | 35 |
 | `SIM_CONTENT_HASH` | `5c3ceece` |
 | `FEED_SCHEMA_VERSION` | 2 |
+
+### Waiting for the next release
+
+The code on 2026-12-23. The protocol and the content differ from the baseline above, so the relay and Vercel deploy
+together (section 5). Preflight prints the values that count on the day.
+
+| Value | Next |
+|---|---|
+| Protocol | 41 |
+| Simulation | 91 |
+| Feed schema | 2 |
