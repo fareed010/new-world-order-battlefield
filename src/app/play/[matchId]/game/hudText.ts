@@ -729,7 +729,9 @@ export function mergeCombatAlerts<T extends { kind: string }>(alerts: readonly T
     const r = COMBAT_ALERT_KINDS.indexOf(a.kind);
     if (r >= 0 && (best === null || r < COMBAT_ALERT_KINDS.indexOf(best.kind))) best = a;
   }
-  return alerts.filter((a) => a === best || !COMBAT_ALERT_KINDS.includes(a.kind));
+  // The first losses to a major attack must not hide the word that it is coming.
+  const told = (a: T) => COMBAT_ALERT_KINDS.includes(a.kind) || (best?.kind === 'major_attack' && a.kind === 'unit_lost');
+  return alerts.filter((a) => a === best || !told(a));
 }
 
 /** Short building names that fit a 56 px support-power tile (the full name is in its tooltip / label). */

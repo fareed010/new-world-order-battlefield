@@ -21,6 +21,7 @@ import { CREDITS_PER_ORE, SUBTILES_PER_TILE, Simulation, Visibility, entityCente
 import { applyPct, getCountry } from '@/config/countries';
 import type { GameCommand, MatchConfig } from '@/shared/types';
 import { getAudio } from '@/app/audio/engine';
+import { mergeCombatAlerts } from '../hudText';
 import { HARVESTER_IDLE_TICKS, MatchAudio } from '../matchAudio';
 
 let failures = 0;
@@ -164,6 +165,8 @@ if (unit) {
   place(6);
   check(major().length === 1 && major()[0].count === 1 && said.filter((id) => id === 'warning').length === 1, 'told once while it slips in and out of sight');
   engine.say = say;
+  const [loss, coming] = [{ kind: 'unit_lost' }, { kind: 'major_attack' }];
+  check(mergeCombatAlerts([loss, coming, { kind: 'units_attack' }]).length === 1 && mergeCombatAlerts([loss, coming])[0] === coming && mergeCombatAlerts([loss])[0] === loss, 'a newer loss does not hide the major attack');
 }
 
 // Own combat unit hit: 'Units under attack' (warn).
