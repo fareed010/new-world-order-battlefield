@@ -5,11 +5,13 @@
  *     --speed=10                   times real time
  *     --only=deu,irn               some of the maps
  *     --shots=dir                  save pictures along the way
+ *     --minutes=20                 of play, after which the enemies of a match that is still going give up
  *
  * An AI commands the player's nation; a scripted driver rides its units with the keyboard, fights, and goes back to
  * the command view, over and over. Each match is started from the skirmish page and left through its results.
+ * Who wins and how soon differs from run to run and is not a fault: a long match is called off, and must then end.
  *
- * Fails on: an error on the page, a 3D module switched off, a match that does not end or shows no results, a unit
+ * Fails on: an error on the page, a 3D module switched off, a match that does not end once called off or shows no results, a unit
  * that stands still for a minute on its way, a driven unit that does not answer, frames that get slower from the start
  * of a match to its end, and memory that grows from match to match.
  * Not part of check:all. Takes one of the two browser slots of `npm run shot`.
@@ -32,7 +34,12 @@ const MATCHES = [
   // Four nations, two against two: alone against three, the AI wins two matches in three and some last over 40 minutes.
   { map: 'rus', country: 'russia', ai: 'usa:easy,united_kingdom:easy', partners: 'china:hard' },
 ].filter((m) => !ONLY || ONLY.split(',').includes(m.map));
-const MATCH_LIMIT_MS = 170_000;
+const TICKS_PER_MINUTE = 1200;
+const LATEST_TICK = Number(flag('minutes') ?? 20) * TICKS_PER_MINUTE;
+/** From giving up to the end: a nation with an MCV left has two minutes. */
+const GIVING_UP_TICKS = 4 * TICKS_PER_MINUTE;
+/** A slow machine plays fewer ticks a second; a match that stands still ends here. */
+const MATCH_LIMIT_MS = 420_000;
 /** Seconds on a unit, then over the battlefield. */
 const RIDE_S = 9;
 const COMMAND_S = 4;
@@ -146,6 +153,7 @@ async function play(tab: Tab, m: (typeof MATCHES)[number]): Promise<void> {
   said(`${m.map}: at the start ${paceText(early)}`);
   let late: Pace | null = null;
   let rides = 0;
+  let calledOff = false;
   const ridden = new Set<string>();
   for (let round = 0; ; round++) {
     const types = await drive(tab, RIDE_S);
@@ -155,7 +163,12 @@ async function play(tab: Tab, m: (typeof MATCHES)[number]): Promise<void> {
     if (round === 1 || round === 4) await tab.shot(`${m.map}-ride-${round}`);
     if (s.finished) break;
     if (s.failures.length) throw new Error(`${m.map}: ${s.failures.join('; ')}`);
-    if (Date.now() - from > MATCH_LIMIT_MS) throw new Error(`${m.map}: the match did not end by tick ${s.tick} (${s.units} units, ${s.structures} buildings)`);
+    if (!calledOff && s.tick >= LATEST_TICK) {
+      calledOff = true;
+      await tab.soak((q) => q.callOff());
+      said(`${m.map}: still going at tick ${s.tick}; the enemies give up`);
+    }
+    if (s.tick > LATEST_TICK + GIVING_UP_TICKS || Date.now() - from > MATCH_LIMIT_MS) throw new Error(`${m.map}: the match did not end by tick ${s.tick} (${s.units} units, ${s.structures} buildings)`);
     await page.keyboard.press('Escape');
     await until('the command view', () => tab.soak((q) => q.state().riding === null || q.state().finished), 4000);
     await sleep(COMMAND_S * 1000);
@@ -168,7 +181,7 @@ async function play(tab: Tab, m: (typeof MATCHES)[number]): Promise<void> {
     }
   }
   const end = await tab.soak((q) => ({ ...q.state(), stuck: q.stuck() }));
-  said(`${m.map}: over at tick ${end.tick} (${(end.tick / 1200).toFixed(1)} min of play in ${((Date.now() - from) / 1000).toFixed(0)} s), ${end.won ? 'won' : 'lost'}; ${rides} rides on ${[...ridden].join(', ')}`);
+  said(`${m.map}: over at tick ${end.tick} (${(end.tick / TICKS_PER_MINUTE).toFixed(1)} min of play in ${((Date.now() - from) / 1000).toFixed(0)} s), ${end.won ? 'won' : 'lost'}; ${rides} rides on ${[...ridden].join(', ')}`);
   if (end.stuck.length) faults.push(...end.stuck.slice(0, 6).map((l) => `${m.map} (seed ${seed}): ${l}`), `${m.map}: ${end.stuck.length} stuck in all`);
   if (!rides) faults.push(`${m.map}: the driver never rode a unit`);
   if (late && late.middle > Math.max(18, early.middle * MOST_SLOWER)) faults.push(`${m.map}: a frame takes ${late.middle} ms late in the match, ${early.middle} ms at its start`);

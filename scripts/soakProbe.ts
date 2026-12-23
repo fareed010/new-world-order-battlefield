@@ -36,6 +36,8 @@ export interface Soak {
   /** Hand the nation to an AI and run the clock at `speed` times real time. */
   begin(difficulty: AIDifficulty, speed: number): number;
   speed(times: number): void;
+  /** The enemies sell every building they have and order nothing else, so the match ends by the ordinary surrender. */
+  callOff(): void;
   state(): { tick: number; units: number; structures: number; riding: string | null; fallen: boolean; step: number; stalled: boolean; finished: boolean; won: boolean; failures: string[] };
   /** Look along a walkable way to the nearest enemy; true = one is in the sights. */
   steer(): boolean;
@@ -150,6 +152,18 @@ export function installSoak(): void {
     speed: (times) => {
       inside(need())._speedPct = times * 100;
       restart();
+    },
+    callOff: () => {
+      const g = need();
+      const { sim } = g;
+      const friend = sim.findPlayer(g.localNationId)?.allianceId;
+      for (const bot of inside(g).transport.bots) {
+        if (sim.findPlayer(bot.playerId)?.allianceId === friend) continue;
+        bot.update = () =>
+          sim.state.entities
+            .filter((e) => e.kind === 'structure' && e.ownerId === bot.playerId && e.hp > 0)
+            .map((e) => ({ type: 'SELL', playerId: bot.playerId, structureId: e.id }));
+      }
     },
     state: () => {
       const g = need();

@@ -106,7 +106,7 @@ Four browser tests are not part of these; they need Chrome and the dev server.
 `npm run balance` plays AI-vs-AI duels between every pair of nations and prints win rates and match length (a report,
 not a check). Run it after changes to `src/config` or the AI: 45-55% per nation and 10-18 minutes are the aim.
 
-`npm run test:soak` plays three whole matches in one tab, about four and a half minutes. Run it after changes to the 3D
+`npm run test:soak` plays three whole matches in one tab, in about five minutes. Run it after changes to the 3D
 view, the results or anything that lives as long as a match.
 
 `npm run test:long` watches the frame rate through fifteen minutes of a four-nation battle, in about four minutes. Run it after
