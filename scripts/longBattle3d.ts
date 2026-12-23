@@ -56,7 +56,7 @@ async function main(): Promise<void> {
       await page.addInitScript(installLongBattle, SEED);
       await page.routeWebSocket(/^ws:\/\/localhost:8080/, () => undefined);
       await page.goto(`${ORIGIN}/skirmish?${new URLSearchParams({ country: 'usa', map: MAP, ai: 'russia:hard,china:hard,iran:hard', mode: 'ffa' })}`, { waitUntil: 'load' });
-      await page.getByRole('button', { name: 'Start skirmish' }).click({ timeout: 30_000 });
+      await page.getByRole('button', { name: 'Start battle' }).click({ timeout: 30_000 });
       await page.waitForFunction('window.__long.landed()', undefined, { timeout: 60_000 });
       await sleep(3000);
       const quality = await ask<string>(page, 'begin()');

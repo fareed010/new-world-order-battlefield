@@ -20,5 +20,10 @@ export const menuSeen = localStore<boolean>(SEEN_KEY, () => false, (raw) => (typ
 /** A nation's still as menu.css takes it. */
 export const stillOf = (nation: MenuNation, shape: StillShape): string => `url(${stillUrl(nation, shape)})`;
 
+/** The boot script's picture, for a nation chosen since. */
+export function showPictures(nation: MenuNation): void {
+  for (const shape of ['wide', 'tall'] as const) document.documentElement.style.setProperty(`--still-${shape}`, stillOf(nation, shape));
+}
+
 /** `menu-seen` skips the title moment; the two pictures are what menu.css shows until React knows the nation. */
 export const MENU_BOOT_SCRIPT = `try{var h=document.documentElement,n=JSON.parse(localStorage.getItem(${JSON.stringify(PROFILE_KEY)})||"{}").favouriteNation;if(localStorage.getItem(${JSON.stringify(SEEN_KEY)})==="true"||${JSON.stringify(PANELS)}.indexOf(location.hash.slice(1))>=0)h.dataset.menuSeen="";if(${JSON.stringify(PLAYABLE_NATION_ORDER)}.indexOf(n)>=0){h.style.setProperty("--still-wide","url(/menu/"+n+"-wide.webp)");h.style.setProperty("--still-tall","url(/menu/"+n+"-tall.webp)")}}catch(e){}`;

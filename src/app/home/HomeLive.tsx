@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import Section from '@/app/shell/Section';
 import { getFeed, type FeedSnapshot } from '@/lib/feedClient';
 import type { FeedBattle, FeedEventKind, FeedPlayer } from '@/shared/types';
 import { NEUTRAL, battleLine, commanderCount, commanderLabel, describe, nationOf, sideName, theatreName, winnersOf } from './feedFormat';
@@ -119,10 +120,7 @@ export function LiveBattles() {
   const now = useNow(snap.clockOffsetMs);
   const battles = snap.battles.filter((b) => b.phase !== 'lobby');
   return (
-    <section aria-labelledby="live-battles" className="flex flex-col gap-3">
-      <h2 id="live-battles" className="text-[16px] font-semibold text-[var(--text-strong)]">
-        Live battles
-      </h2>
+    <Section id="live-battles" title="Live battles">
       {battles.length === 0 ? (
         <EmptyState status={snap.status} what="No battles running right now." />
       ) : (
@@ -146,7 +144,7 @@ export function LiveBattles() {
           })}
         </ul>
       )}
-    </section>
+    </Section>
   );
 }
 

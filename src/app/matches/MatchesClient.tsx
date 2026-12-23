@@ -33,16 +33,10 @@ export default function MatchesClient() {
   );
 
   return (
-    <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-5 px-4 py-6 md:px-8 md:py-10">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-[var(--text-strong)]">Matches</h1>
-        </div>
-        {/* Fixed width, right-aligned on wide screens: "Scanning…" -> "N shown · …" must not move it (layout shift). */}
-        <p className="text-[13px] text-[var(--text-dim)] sm:w-[24em] sm:text-right" aria-live="polite">
-          {list.status === 'ready' ? `${shown.length ? `${shown.length} shown · refreshes` : 'Refreshes'} every 5 s` : list.status === 'offline' ? 'Uplink offline' : 'Scanning…'}
-        </p>
-      </div>
+    <>
+      <p className="text-[14px] text-[var(--text-muted)]" aria-live="polite">
+        {list.status === 'ready' ? `${shown.length ? `${shown.length} shown · refreshes` : 'Refreshes'} every 5 s` : list.status === 'offline' ? 'Uplink offline' : 'Scanning…'}
+      </p>
       <ContinueCard rematch={false} />
       {list.matches.length > 0 && <MatchFilters value={filters} onChange={setFilters} />}
 
@@ -108,6 +102,6 @@ export default function MatchesClient() {
       )}
 
       <LiveBattles />
-    </div>
+    </>
   );
 }

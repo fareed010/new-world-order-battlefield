@@ -158,34 +158,3 @@ html[data-motion='reduce'] .briefing *::after {
 html[data-motion='reduce'] .briefing .bf-sweep {
   display: none;
 }
-
-/* Hub pages: always reserve the scrollbar gutter, so short pages (Home, Settings) and long ones (Play,
-   Matches) centre the top nav identically and the tabs never shift sideways between pages. Scoped
-   with :has() so the full-screen game and lobby never get an empty gutter. A hub page that Next keeps
-   mounted but hidden after client navigation (React Activity sets an inline display: none) does not
-   count (playtest 5: a 15 px dead strip on the match after PLAY, gone after a reload). */
-html:has(.briefing.hub:not([style*='display: none'])) {
-  scrollbar-gutter: stable;
-}
-
-/* Height of the phone's TabBar, for all that is docked above it. */
-.briefing.hub {
-  --tabbar: 64px;
-}
-@media (max-height: 520px) {
-  .briefing.hub {
-    --tabbar: 44px;
-  }
-}
-
-/* Hub pages: keyboard focus never lands under the sticky top nav (48 px phone, 56 px desktop) or the
-   phone's fixed 64 px TabBar (WCAG 2.4.11): scrolling into view keeps this much clear at each edge. */
-html:has(.briefing.hub:not([style*='display: none'])) {
-  scroll-padding-top: 64px;
-  scroll-padding-bottom: calc(72px + env(safe-area-inset-bottom));
-}
-@media (min-width: 48rem) {
-  html:has(.briefing.hub:not([style*='display: none'])) {
-    scroll-padding-bottom: 8px;
-  }
-}

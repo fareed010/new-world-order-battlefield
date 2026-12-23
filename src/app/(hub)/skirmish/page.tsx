@@ -1,16 +1,21 @@
 import type { Metadata } from 'next';
 import { pageMetadata } from '@/lib/pageMetadata';
 import { Suspense } from 'react';
+import Screen from '@/app/shell/Screen';
 import SkirmishClient from './SkirmishClient';
 
-export const metadata: Metadata = pageMetadata('Skirmish', 'Single-player battle against AI commanders.');
+export const metadata: Metadata = pageMetadata('Custom battle', 'Single-player battle against AI commanders.');
 
 export default function SkirmishPage() {
   return (
-    <div className="flex flex-1 flex-col text-slate-200">
-      <Suspense fallback={<p className="p-8 text-xs text-[var(--text-muted)]">Loading setup…</p>}>
-        <SkirmishClient />
-      </Suspense>
-    </div>
+    <Suspense
+      fallback={
+        <Screen title="Custom battle">
+          <p className="text-[14px] text-[var(--text-muted)]">Loading setup…</p>
+        </Screen>
+      }
+    >
+      <SkirmishClient />
+    </Suspense>
   );
 }

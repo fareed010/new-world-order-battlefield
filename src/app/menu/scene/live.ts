@@ -3,7 +3,7 @@
 import { CLIMB_S, cameraModule, type MenuCamera } from './camera';
 import { Cast } from './cast';
 import { ALL_MODULES, World3D } from '@/app/play/[matchId]/game3d/World3D';
-import { Pacer } from '@/app/play/[matchId]/game3d/pacing';
+import { EFFORTS, Pacer } from '@/app/play/[matchId]/game3d/pacing';
 import { GradePass } from './grade';
 import { POSTERS, type MenuNation } from './posters';
 
@@ -12,6 +12,13 @@ export { CLIMB_S };
 const SLOW_FPS = 45;
 /** Frames drawn before anybody sees one: first shadows, last textures. */
 const SETTLE_FRAMES = 4;
+/** With every saving made and still under so many frames a second for so long, the still is the better picture. */
+const HOPELESS = { fps: 24, seconds: 5 } as const;
+
+const STALL_MS = 250;
+
+/** Why a scene that was up is over. */
+export type Lost = 'graphics' | 'slow';
 /** Most pixels drawn, whatever the screen: a wide Retina window would take more graphics memory than the front page may use. */
 const MAX_PIXELS = 3_500_000;
 /** World3D draws at most this many a CSS pixel at 'high'. */
@@ -33,12 +40,14 @@ export class Live {
   private settled = -1;
   private held = true;
   private resolve: () => void = () => {};
+  /** Since every saving was made: when, and how many frames since. */
+  private last: { since: number; at: number; frames: number } | null = null;
 
   constructor(
     readonly container: HTMLElement,
     nation: MenuNation,
     reducedMotion: boolean,
-    lost: () => void,
+    private readonly lost: (why: Lost) => void,
   ) {
     const poster = POSTERS[nation];
     this.sheet.style.cssText = 'position:absolute;left:0;top:0;transform-origin:0 0;';
@@ -73,7 +82,7 @@ export class Live {
             camera.still = this.held;
           }),
       },
-      onContextLost: lost,
+      onContextLost: () => lost('graphics'),
     });
     this.world = world;
     // At eye level, with nobody to follow.
@@ -103,7 +112,21 @@ export class Live {
     this.world.render(this.cast.frame(now, this.held));
     if (this.settled >= 0 && this.settled < SETTLE_FRAMES && ++this.settled === SETTLE_FRAMES) this.resolve();
     if (this.pacer.frame(now, this.settled === SETTLE_FRAMES)) this.world.setEffort(this.pacer.effort);
+    this.judge(now);
   };
+
+  private judge(now: number): void {
+    if (this.pacer.step < EFFORTS.length - 1) return void (this.last = null);
+    // A hidden tab or a stall says nothing about the machine.
+    if (!this.last || now - this.last.at > STALL_MS) this.last = { since: now, at: now, frames: 0 };
+    this.last.frames++;
+    this.last.at = now;
+    const seconds = (now - this.last.since) / 1000;
+    if (seconds < HOPELESS.seconds) return;
+    const slow = this.last.frames / seconds < HOPELESS.fps;
+    this.last = null;
+    if (slow) this.lost('slow');
+  }
 
   /** `still`: the camera stays where the picture was taken from. */
   hold(still: boolean): void {
@@ -118,6 +141,7 @@ export class Live {
   pause(): void {
     cancelAnimationFrame(this.raf);
     this.raf = 0;
+    this.last = null;
   }
 
   resume(): void {

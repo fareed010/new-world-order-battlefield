@@ -106,7 +106,7 @@ class Tab {
 
   async start(query: Record<string, string>): Promise<void> {
     await this.page.goto(`${ORIGIN}/skirmish?${new URLSearchParams({ country: 'usa', mode: 'ffa', ...query })}`, { waitUntil: 'load' });
-    await this.page.getByRole('button', { name: 'Start skirmish' }).click({ timeout: 20_000 });
+    await this.page.getByRole('button', { name: 'Start battle' }).click({ timeout: 20_000 });
   }
 
   async ride(): Promise<Seen> {

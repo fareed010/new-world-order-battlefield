@@ -13,6 +13,7 @@ import CreateRoomCard from '@/app/lobby/screens/CreateRoomCard';
 import JoinByCodeForm from '@/app/lobby/screens/JoinByCodeForm';
 import NationPrimer from '@/app/lobby/screens/NationPrimer';
 import MenuMusic from '@/app/audio/MenuMusic';
+import Section from '@/app/shell/Section';
 import { showToast } from '@/app/toasts/toastStore';
 import { lobbyActions, useLobbySession } from '@/app/lobby/useLobbyActions';
 import { useProfile } from '@/app/identity/useProfile';
@@ -28,19 +29,10 @@ const OFFLINE_REASON = 'Needs the uplink: see the notice above.';
 
 function Tile({ id, title, copy, children }: { id: string; title: string; copy: string; children: React.ReactNode }) {
   return (
-    <section
-      id={id}
-      aria-labelledby={`${id}-title`}
-      className="bf-ticks flex scroll-mt-20 flex-col gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] p-4"
-    >
-      <div>
-        <h2 id={`${id}-title`} className="text-[16px] font-semibold text-[var(--text-strong)]">
-          {title}
-        </h2>
-        <p className="mt-0.5 text-[13px] text-[var(--text-muted)]">{copy}</p>
-      </div>
+    <Section id={id} title={title}>
+      <p className="text-[14px] text-[var(--text-muted)]">{copy}</p>
       {children}
-    </section>
+    </Section>
   );
 }
 
@@ -118,11 +110,8 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-[960px] flex-col gap-5 px-4 py-6 md:px-8 md:py-10">
+    <>
       <MenuMusic />
-      <div className="flex flex-col gap-1">
-        <h1 className="text-3xl font-bold tracking-tight text-[var(--text-strong)]">Play</h1>
-      </div>
       <PlayButton shortcut />
       <ContinueCard rematch={false} />
       {lostRoom && (
@@ -183,97 +172,99 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
         </div>
       )}
       {/* items-start: an open briefing form never stretches its neighbour into a tall empty tile. */}
-      <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2">
-        <Tile id="browse" title="Browse matches" copy="Open briefings other commanders listed. Pick one and join.">
-          {/* Offline it reads as paused (the list needs the uplink); still a link: Matches explains why. */}
-          <Link
-            href="/matches"
-            className={`flex min-h-[44px] items-center justify-center rounded-sm border text-[14px] font-semibold ${
-              connected ? 'border-[var(--accent)] text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]' : 'border-[var(--line-strong)] text-[var(--text-muted)] hover:text-[var(--text-strong)]'
-            }`}
-          >
-            See open matches
-          </Link>
-        </Tile>
-        <Tile id="skirmish" title="Skirmish vs AI" copy={lastCopy ? `Offline, against computer commanders. ${lastCopy}` : 'Offline, against computer commanders. One rival, one click.'}>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => router.push(rematchUrl())}
-              className="min-h-[44px] flex-1 rounded-sm border border-[var(--accent)] text-[14px] font-semibold text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]"
-            >
-              Quick skirmish
-            </button>
+      <div className="@container">
+        <div className="grid grid-cols-1 items-start gap-x-5 gap-y-6 @min-[540px]:grid-cols-2">
+          <Tile id="browse" title="Browse matches" copy="Open briefings other commanders listed. Pick one and join.">
+            {/* Offline it reads as paused (the list needs the uplink); still a link: Matches explains why. */}
             <Link
-              href="/skirmish"
-              className="flex min-h-[44px] items-center rounded-sm border border-[var(--line-strong)] px-4 text-[14px] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+              href="/matches"
+              className={`flex min-h-[44px] items-center justify-center rounded-sm border text-[14px] font-semibold ${
+                connected ? 'border-[var(--accent)] text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]' : 'border-[var(--line-strong)] text-[var(--text-muted)] hover:text-[var(--text-strong)]'
+              }`}
             >
-              Customise
+              See open matches
             </Link>
-          </div>
-        </Tile>
-        <Tile id="join" title="Join with code" copy="A friend's 5-character room code, or their invite link.">
-          <JoinByCodeForm
-            labelledBy="join-title"
-            initialCode={initialCode}
-            disabled={!connected}
-            unavailableReason={OFFLINE_REASON}
-            onUnavailable={showOfflineNotice}
-            busy={joining}
-            error={joinError}
-            onJoin={(code, team) => void join(code, team)}
-          />
-        </Tile>
-        {/* Opens in its own cell (playtest 11: going full width moved it to a new row, leaving a hole beside Join). */}
-        <Tile id="create" title="Create briefing" copy="Your own room: map, mode, seats and AI. Invite only unless you list it.">
-          {createOpen && !holding ? (
-            <CreateRoomCard
+          </Tile>
+          <Tile id="skirmish" title="Skirmish vs AI" copy={lastCopy ? `Offline, against computer commanders. ${lastCopy}` : 'Offline, against computer commanders. One rival, one click.'}>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => router.push(rematchUrl())}
+                className="min-h-[44px] flex-1 rounded-sm border border-[var(--accent)] text-[14px] font-semibold text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]"
+              >
+                Quick skirmish
+              </button>
+              <Link
+                href="/skirmish"
+                className="flex min-h-[44px] items-center rounded-sm border border-[var(--line-strong)] px-4 text-[14px] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+              >
+                Customise
+              </Link>
+            </div>
+          </Tile>
+          <Tile id="join" title="Join with code" copy="A friend's 5-character room code, or their invite link.">
+            <JoinByCodeForm
+              labelledBy="join-title"
+              initialCode={initialCode}
               disabled={!connected}
               unavailableReason={OFFLINE_REASON}
               onUnavailable={showOfflineNotice}
-              busy={creating}
-              onCreate={(s) => void create(s)}
-              primary={false}
+              busy={joining}
+              error={joinError}
+              onJoin={(code, team) => void join(code, team)}
             />
-          ) : holding ? (
-            // Polish loop 67: already hosting a waiting briefing, the form never opened and the click did
-            // nothing visible. Lead back to that briefing instead.
-            <button
-              type="button"
-              onClick={() => router.push('/lobby')}
-              className="min-h-[44px] rounded-sm border border-[var(--accent)] text-[14px] font-semibold text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]"
-            >
-              Back to briefing {relay.lobby?.matchId}
-            </button>
-          ) : (
-            <>
+          </Tile>
+          {/* Opens in its own cell (playtest 11: going full width moved it to a new row, leaving a hole beside Join). */}
+          <Tile id="create" title="Create briefing" copy="Your own room: map, mode, seats and AI. Invite only unless you list it.">
+            {createOpen && !holding ? (
+              <CreateRoomCard
+                disabled={!connected}
+                unavailableReason={OFFLINE_REASON}
+                onUnavailable={showOfflineNotice}
+                busy={creating}
+                onCreate={(s) => void create(s)}
+                primary={false}
+              />
+            ) : holding ? (
+              // Polish loop 67: already hosting a waiting briefing, the form never opened and the click did
+              // nothing visible. Lead back to that briefing instead.
               <button
                 type="button"
-                aria-expanded={false}
-                aria-disabled={!connected}
-                onClick={() => {
-                  // Polish loop 67: offline it looked fully active and opened a form that could not create.
-                  if (!connected) return showOfflineNotice();
-                  setCreateOpen(true);
-                  // The button unmounts: move focus to the form's first control instead of dropping it to <body>.
-                  requestAnimationFrame(() => {
-                    document.querySelector<HTMLElement>('#create input, #create select, #create button, #create [tabindex="0"]')?.focus({ preventScroll: true });
-                    // Bring the form's Create briefing button into view (the least scroll that shows it).
-                    document.getElementById('entry-create')?.scrollIntoView({ block: 'nearest' });
-                  });
-                }}
-                className={`min-h-[44px] rounded-sm border text-[14px] font-semibold ${
-                  connected ? 'border-[var(--line-strong)] text-[var(--text-strong)] hover:border-[var(--accent)]' : 'border-[var(--line-strong)] text-[var(--text-muted)] hover:text-[var(--text-strong)]'
-                }`}
+                onClick={() => router.push('/lobby')}
+                className="min-h-[44px] rounded-sm border border-[var(--accent)] text-[14px] font-semibold text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]"
               >
-                Set up a briefing
+                Back to briefing {relay.lobby?.matchId}
               </button>
-              {!connected && <p className="min-h-4 text-xs text-[var(--warn)]">{OFFLINE_REASON}</p>}
-            </>
-          )}
-        </Tile>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  aria-expanded={false}
+                  aria-disabled={!connected}
+                  onClick={() => {
+                    // Polish loop 67: offline it looked fully active and opened a form that could not create.
+                    if (!connected) return showOfflineNotice();
+                    setCreateOpen(true);
+                    // The button unmounts: move focus to the form's first control instead of dropping it to <body>.
+                    requestAnimationFrame(() => {
+                      document.querySelector<HTMLElement>('#create input, #create select, #create button, #create [tabindex="0"]')?.focus({ preventScroll: true });
+                      // Bring the form's Create briefing button into view (the least scroll that shows it).
+                      document.getElementById('entry-create')?.scrollIntoView({ block: 'nearest' });
+                    });
+                  }}
+                  className={`min-h-[44px] rounded-sm border text-[14px] font-semibold ${
+                    connected ? 'border-[var(--line-strong)] text-[var(--text-strong)] hover:border-[var(--accent)]' : 'border-[var(--line-strong)] text-[var(--text-muted)] hover:text-[var(--text-strong)]'
+                  }`}
+                >
+                  Set up a briefing
+                </button>
+                {!connected && <p className="min-h-4 text-xs text-[var(--warn)]">{OFFLINE_REASON}</p>}
+              </>
+            )}
+          </Tile>
+        </div>
       </div>
       <NationPrimer />
-    </div>
+    </>
   );
 }

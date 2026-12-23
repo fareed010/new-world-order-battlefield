@@ -22,6 +22,7 @@ import { useContacts, useHistory, useProfile } from '@/app/identity/useProfile';
 import Sheet from '@/app/lobby/ui/Sheet';
 import ConfirmDialog from '@/app/lobby/ui/ConfirmDialog';
 import { showToast } from '@/app/toasts/toastStore';
+import Section from '@/app/shell/Section';
 import Segmented from '@/app/lobby/ui/Segmented';
 
 const RESULT_TONE: Record<ReturnType<typeof historyResultLabel>['tone'], string> = {
@@ -37,17 +38,6 @@ function duration(s: number) {
 function seen(at: number) {
   const d = Math.floor((Date.now() - at) / 86_400_000);
   return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`;
-}
-
-function Panel({ title, id, children, className = '' }: { title: string; id: string; children: React.ReactNode; className?: string }) {
-  return (
-    <section aria-labelledby={id} className={`bf-ticks flex flex-col gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] p-4 ${className}`}>
-      <h2 id={id} className="text-[16px] font-semibold text-[var(--text-strong)]">
-        {title}
-      </h2>
-      {children}
-    </section>
-  );
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
@@ -91,11 +81,10 @@ export default function ProfileClient() {
   const rows = tab === 'pinned' ? contacts.pinned.map((p) => ({ name: p.name, nation: null as string | null, at: p.pinnedAt })) : contacts.recent.map((r) => ({ name: r.name, nation: r.lastNation, at: r.lastSeen }));
 
   return (
-    <div className="mx-auto flex w-full max-w-[1100px] flex-col gap-4 px-4 py-6 md:px-8 md:py-10">
-      <h1 className="text-3xl font-bold tracking-tight text-[var(--text-strong)]">Profile</h1>
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
-        <div className="flex min-w-0 flex-col gap-4">
-          <Panel title="Dog tag" id="dogtag">
+    <>
+      <div className="grid grid-cols-1 gap-x-12 gap-y-6 md:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
+        <div className="flex min-w-0 flex-col gap-6">
+          <Section title="Dog tag" id="dogtag">
             <div className="flex items-center gap-4">
               <span className="flex h-[136px] w-[136px] shrink-0 items-center justify-center border border-[var(--line)] bg-[var(--panel-solid)]">
                 <Insignia callSign={profile.callSign} emblem={profile.emblem} size={128} />
@@ -115,13 +104,13 @@ export default function ProfileClient() {
               </div>
             </div>
             <CallSignInput value={profile.callSign} onCommit={(callSign) => saveProfile({ callSign })} />
-          </Panel>
-          <Panel title="Driver rank" id="driver">
+          </Section>
+          <Section title="Driver rank" id="driver">
             <DriverRank />
-          </Panel>
+          </Section>
         </div>
-        <div className="flex min-w-0 flex-col gap-4">
-          <Panel title="Service record" id="record">
+        <div className="flex min-w-0 flex-col gap-6">
+          <Section title="Service record" id="record">
             {stats.matches === 0 ? (
               <p className="text-sm text-[var(--text-muted)]">
                 No service record yet.{' '}
@@ -172,14 +161,14 @@ export default function ProfileClient() {
                 </select>
               </label>
             </div>
-          </Panel>
-          <Panel title="Medals" id="medals">
+          </Section>
+          <Section title="Medals" id="medals">
             <MedalCase />
-          </Panel>
+          </Section>
         </div>
       </div>
 
-      <Panel title="Recent operations" id="history">
+      <Section title="Recent operations" id="history">
         {history.length === 0 ? (
           <p className="text-sm text-[var(--text-muted)]">Your last 20 matches show up here.</p>
         ) : (
@@ -230,9 +219,9 @@ export default function ProfileClient() {
             </tbody>
           </table>
         )}
-      </Panel>
+      </Section>
 
-      <Panel title="Contacts" id="contacts">
+      <Section title="Contacts" id="contacts">
         <Segmented<'recent' | 'pinned'>
           label="Contacts list"
           size="sm"
@@ -287,7 +276,7 @@ export default function ProfileClient() {
             Settings → Local data
           </Link>
         </p>
-      </Panel>
+      </Section>
 
       <Sheet open={editor} onClose={() => setEditor(false)} title="Insignia" titleId="insignia-title">
         <InsigniaEditor />
@@ -309,6 +298,6 @@ export default function ProfileClient() {
           router.push('/lobby');
         }}
       />
-    </div>
+    </>
   );
 }

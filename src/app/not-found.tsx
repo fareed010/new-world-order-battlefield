@@ -5,7 +5,7 @@ import { ErrorCard, HqLink, errorBtn } from './shell/ErrorCard';
 
 export const metadata: Metadata = { title: 'Not found' };
 
-/** Unknown URLs (and notFound()): the hub shell (nav, TabBar) around a briefing-style card, with a way back. */
+/** Unknown URLs (and notFound()): the menus' frame around a briefing-style card, with a way back. */
 export default function NotFound() {
   return (
     <HubFrame>

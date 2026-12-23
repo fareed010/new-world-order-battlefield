@@ -1128,10 +1128,10 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const notice = hub.slice(hub.indexOf('id="playhub-offline"'), hub.indexOf('items-start'));
   check(notice.length > 0 && !/<button/.test(notice), 'play hub: the offline notice has no second Play vs AI button (the hero PLAY is the one)');
   check(/connected \? 'border-\[var\(--accent\)\]/.test(hub), 'play hub: Open Matches reads as paused while offline');
-  check(!/<h1 className="sr-only">Profile<\/h1>/.test(read('profile', 'ProfileClient.tsx')) && /<h1 className="text-3xl[^"]*">Profile<\/h1>/.test(read('profile', 'ProfileClient.tsx')), 'profile: a visible Profile title like Play / Matches / Settings');
+  check(/<Screen title="Profile"/.test(read('(hub)', 'profile', 'page.tsx')), 'profile: a visible Profile title like Play / Matches / Settings');
   check(/<StorageNotice \/>/.test(read('(hub)', 'layout.tsx')) && /<StorageNotice \/>/.test(read('join', '[code]', 'JoinClient.tsx')), 'blocked storage: the hub and the invite landing say settings will not be kept');
-  // Playtest 13: /join wore the lobby TopBar (no nav, header jumped, no phone TabBar).
-  check(/<HubFrame>/.test(read('join', '[code]', 'JoinClient.tsx')) && !/import TopBar/.test(read('join', '[code]', 'JoinClient.tsx')), '/join uses the hub frame (nav + TabBar), not the lobby TopBar');
+  // Playtest 13: /join wore the lobby TopBar (its header jumped).
+  check(/<HubFrame>/.test(read('join', '[code]', 'JoinClient.tsx')) && !/import TopBar/.test(read('join', '[code]', 'JoinClient.tsx')), '/join uses the menus\' frame, not the lobby TopBar');
   // Playtest 13: three offline PLAY labels (PLAY vs AI / Play offline / PLAY vs AI (offline)).
   for (const f of [['components', 'PlayButton.tsx'], ['matches', 'MatchesClient.tsx'], ['lobby', 'screens', 'RelayDownScreen.tsx']])
     check(!/Play offline|vs AI \(offline\)/i.test(read(...f).replace(/\/\*[\s\S]*?\*\//g, '')), `one offline PLAY label (PLAY_VS_AI) in ${f.join('/')}`);

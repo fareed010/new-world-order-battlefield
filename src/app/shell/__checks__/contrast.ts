@@ -5,7 +5,7 @@
  *   for secondary text. A disabled control (a line with cursor-not-allowed) is exempt;
  * - src/app/play uses no text under 10 px, except aria-hidden glyphs;
  * - hub pages (everything outside src/app/play) use no text-[Npx] under 10 px either (playtest 13:
- *   the phone TabBar PLAY, the Daily operation captions and a skirmish badge were 9 px).
+ *   a phone's PLAY, the Daily operation captions and a skirmish badge were 9 px).
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';

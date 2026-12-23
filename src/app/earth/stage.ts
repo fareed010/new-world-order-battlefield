@@ -1,7 +1,7 @@
 /**
- * The one Earth of the menus. It belongs to the page, not to a screen: Home, the skirmish setup and the online briefing borrow it, and
- * when a battle starts it leaves the page, fills the window and falls to the battlefield, until the battle's own
- * globe stands in the same place and takes over. Framework-free.
+ * The one Earth of the menus. It belongs to the page, not to a screen: the main menu, the custom battle and the online briefing borrow it,
+ * and when a battle starts it leaves the page, fills the window and falls to the battlefield, until the battle's own
+ * globe stands in the same place and takes over. A battle started from the ground climbs away from it instead (climbInto). Framework-free.
  */
 import type { PlayableCountryId } from '@/config/countries';
 import { battlefieldAt, ownerOf } from '@/config/maps/battlefields';
@@ -56,6 +56,15 @@ interface Fall {
 }
 let fall: Fall | null = null;
 
+/** Whatever else is drawn in 3D behind the menus leaves the graphics card here, before an Earth is built. */
+let makeRoom: () => Promise<void> = () => Promise.resolve();
+export const clearsForEarth = (way: () => Promise<void>): void => void (makeRoom = way);
+
+/** The other way round: an Earth nobody shows any more goes at once. */
+export function freeEarth(): void {
+  if (view && !place && !fall) drop();
+}
+
 const D = Math.PI / 180;
 
 function frameIn(p: EarthPlace): Frame {
@@ -73,7 +82,7 @@ export function earthQuality(): ReturnType<typeof graphicsQuality> {
 async function build(p: EarthPlace): Promise<void> {
   const quality = earthQuality();
   if (!quality || !hasWebGL2()) return place?.onFail();
-  const { EarthView, openingHeight } = await import('@/app/play/[matchId]/game3d/globe/EarthView');
+  const [{ EarthView, openingHeight }] = await Promise.all([import('@/app/play/[matchId]/game3d/globe/EarthView'), makeRoom()]);
   heightOf = openingHeight;
   const first = place ?? p;
   if (!first.host.isConnected) return;
@@ -143,20 +152,29 @@ function overBattlefield(mapId: string): (out: EarthSeat) => void {
   };
 }
 
-/** The match at `url` starts: let the Earth fall to its battlefield while the page changes. A skirmish's own map is known here. Returns `url`. */
-export function fallInto(url: string, onlineMap?: string): string {
-  const matchId = decodeURIComponent(/^\/play\/([^/?]+)/.exec(url)?.[1] ?? '');
-  const mapId = onlineMap ?? loadSkirmish(matchId)?.config.mapId;
-  if (!mapId || !view || !ready || !place || fall || reducedMotionNow()) return url;
+const matchIn = (url: string) => decodeURIComponent(/^\/play\/([^/?]+)/.exec(url)?.[1] ?? '');
+
+/** The layer over every page in which the menus' picture goes on while the page changes. */
+function openLayer(words: string): { layer: HTMLElement; caption: HTMLElement } {
   const layer = document.createElement('div');
-  layer.className = 'fixed inset-0 z-[70] overflow-hidden bg-[#020409]';
-  layer.dataset.earthFall = mapId;
+  layer.className = 'fixed inset-0 z-[70] overflow-hidden';
   const caption = document.createElement('p');
   caption.setAttribute('role', 'status');
   caption.className = 'pointer-events-none absolute inset-x-0 bottom-[9vh] text-center text-[15px] font-semibold text-slate-200 [text-shadow:0_1px_6px_#000]';
-  caption.textContent = mapId === WORLD_MAP_ID ? 'The whole Earth at war' : `Descending to ${getMapCatalogEntry(mapId).name}`;
-  const from = place.box.getBoundingClientRect();
+  caption.textContent = words;
   document.body.appendChild(layer);
+  return { layer, caption };
+}
+
+/** The match at `url` starts: let the Earth fall to its battlefield while the page changes. A skirmish's own map is known here. Returns `url`. */
+export function fallInto(url: string, onlineMap?: string): string {
+  const matchId = matchIn(url);
+  const mapId = onlineMap ?? loadSkirmish(matchId)?.config.mapId;
+  if (!mapId || !view || !ready || !place || fall || reducedMotionNow()) return url;
+  const from = place.box.getBoundingClientRect();
+  const { layer, caption } = openLayer(mapId === WORLD_MAP_ID ? 'The whole Earth at war' : `Descending to ${getMapCatalogEntry(mapId).name}`);
+  layer.style.background = '#020409';
+  layer.dataset.earthFall = mapId;
   const seat = overBattlefield(mapId);
   view.moveTo(layer, () => ({ x: from.left, y: from.top, width: from.width, height: from.height }));
   view.setChosen(ownerOf(mapId));
@@ -166,12 +184,68 @@ export function fallInto(url: string, onlineMap?: string): string {
   return url;
 }
 
+interface Ascent {
+  readonly matchId: string;
+  /** The battle's own Earth is on the screen, under the layer. */
+  arrived(): void;
+  end(): void;
+}
+let ascent: Ascent | null = null;
+
+/**
+ * The match at `url` starts from the ground: `climb` lifts the menu's scene away inside the layer it is given and ends once
+ * nothing of it is left. Under it comes the battle's loading screen, which is the Earth seen from space. `onLost`: no battle came.
+ */
+export function climbInto(url: string, climb: (layer: HTMLElement) => Promise<void>, onLost: () => void): void {
+  const matchId = matchIn(url);
+  const mapId = loadSkirmish(matchId)?.config.mapId;
+  const { layer, caption } = openLayer(mapId ? `Deploying to ${getMapCatalogEntry(mapId).name}` : 'Deploying');
+  layer.dataset.climb = matchId;
+  const dark = document.createElement('div');
+  dark.className = 'absolute inset-0 bg-[#05080c]';
+  layer.appendChild(dark);
+  let [away, there] = [false, false];
+  const over = () => {
+    if (!away || !there) return;
+    a.end();
+  };
+  const lost = setTimeout(() => {
+    a.end();
+    onLost();
+  }, LOST_MS);
+  const a: Ascent = {
+    matchId,
+    arrived() {
+      if (there) return;
+      there = true;
+      clearTimeout(lost);
+      layer.style.pointerEvents = 'none';
+      for (const el of [dark, caption]) el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, fill: 'forwards' }).onfinish = () => el.remove();
+      if (away) setTimeout(over, FADE_MS);
+    },
+    end() {
+      clearTimeout(lost);
+      layer.remove();
+      if (ascent === a) ascent = null;
+    },
+  };
+  ascent?.end();
+  ascent = a;
+  void climb(layer).then(() => {
+    away = true;
+    over();
+  });
+  layer.appendChild(caption);
+}
+
 /** The Earth is on its way to this battle. */
 export const isFalling = (matchId: string): boolean => fall?.matchId === matchId;
+export const isFallingInto = (url: string): boolean => isFalling(matchIn(url));
 
 /** The battle's page is there: wait for it as long as it takes to load. */
 export function awaitLanding(matchId: string): void {
   if (fall?.matchId === matchId) clearTimeout(fall.lost);
+  if (ascent?.matchId === matchId) ascent.arrived();
 }
 
 /** The battle's picture is up. `seat`: where its camera is, now and in the frames to come; none = the 2D battlefield. */
@@ -190,6 +264,7 @@ export function land(matchId: string, seat: ((out: EarthSeat) => void) | null): 
 /** The battle's page is gone before it opened. */
 export function leaveBattle(matchId: string): void {
   if (fall?.matchId === matchId) endFall();
+  if (ascent?.matchId === matchId) ascent.end();
 }
 
 function endFall(): void {

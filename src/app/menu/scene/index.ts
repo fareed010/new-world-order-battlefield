@@ -7,7 +7,7 @@
  *   await scene.setView('globe');      // it climbs away; then nothing of the scene is left on the graphics card
  *   await scene.setView('base');
  *
- * `host` is a positioned element (it is filled, behind its other children). It is not a canvas: every nation is a world and a canvas of its own.
+ * `host` is a positioned element (it is filled). It is not a canvas: every nation is a world and a canvas of its own.
  */
 
 import type { Quality } from '@/app/play/[matchId]/game3d/contract';
@@ -29,6 +29,12 @@ export interface MenuSceneOptions {
   /** As graphicsQuality() gives it; only 'high' is live. Null = the player chose 2D. */
   quality: Quality | null;
   reducedMotion: boolean;
+  /** Something covers it from the start: the live scene waits for resume(). */
+  paused?: boolean;
+  /** Called before the live scene is built: whatever else is on the graphics card has to go. */
+  makeRoom?: () => void;
+  /** This machine cannot keep the live scene moving; its still has taken over for good. */
+  onTooSlow?: () => void;
 }
 
 export interface MenuScene {
@@ -36,9 +42,12 @@ export interface MenuScene {
   readonly ready: Promise<MenuPicture>;
   readonly nation: MenuNation;
   readonly picture: MenuPicture;
+  readonly view: MenuView;
   setNation(nation: MenuNation): void;
   /** Resolves when the way is free: 'globe' = the scene has gone and its graphics memory with it; 'base' = its picture is back. */
   setView(view: MenuView): Promise<void>;
+  /** Off into battle: moves into `layer`, climbs away and is gone, disposed of, when this resolves. */
+  leave(layer: HTMLElement): Promise<void>;
   /** Draw nothing until resume(): something covers the scene. A hidden tab needs no call. */
   pause(): void;
   resume(): void;
@@ -58,23 +67,32 @@ const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 class Scene implements MenuScene {
   readonly ready: Promise<MenuPicture>;
   nation: MenuNation;
-  picture: MenuPicture = 'still';
+  private shown: MenuPicture = 'still';
   private readonly root = document.createElement('div');
   private readonly calm: boolean;
-  private readonly capable: boolean;
+  private capable: boolean;
   /** The picture in front: its still, with the live scene over it. */
   private layer: HTMLDivElement;
   /** Read by the workbench's scripts. */
   live: Live | null = null;
-  private view: MenuView = 'base';
-  private paused = false;
+  view: MenuView = 'base';
+  /** The way to `view`, for whoever asks for it again. */
+  private moving: Promise<void> = Promise.resolve();
+  private paused: boolean;
+  /** The live scene is due, but something covers it. */
+  private due = false;
   private disposed = false;
   /** Every change of nation or view makes what was under way before it void. */
   private turn = 0;
   private settle: (p: MenuPicture) => void = () => {};
 
-  constructor(host: HTMLElement, { nation, quality, reducedMotion }: MenuSceneOptions) {
+  constructor(
+    host: HTMLElement,
+    private readonly options: MenuSceneOptions,
+  ) {
+    const { nation, quality, reducedMotion } = options;
     this.nation = nation;
+    this.paused = options.paused ?? false;
     this.calm = reducedMotion;
     this.capable = quality === 'high' && !reducedMotion && hasWebGL2();
     this.root.setAttribute('aria-hidden', 'true');
@@ -82,9 +100,17 @@ class Scene implements MenuScene {
     this.root.dataset.menuScene = nation;
     this.layer = this.still(nation);
     this.root.append(this.layer);
-    host.prepend(this.root);
+    host.append(this.root);
     this.ready = new Promise((resolve) => (this.settle = resolve));
     void this.bring(0);
+  }
+
+  get picture(): MenuPicture {
+    return this.shown;
+  }
+
+  private set picture(p: MenuPicture) {
+    this.shown = this.root.dataset.picture = p;
   }
 
   /** A layer with the nation's still in it. */
@@ -109,13 +135,22 @@ class Scene implements MenuScene {
     await Promise.all([drawn, wait(after)]);
     if (over()) return;
     if (!this.capable) return this.settle('still');
+    this.due = this.paused;
+    if (this.due) return;
     const box = document.createElement('div');
     box.style.cssText = `${FILL}opacity:0;`;
     try {
       const { Live } = await import('./live');
       if (over()) return;
+      this.options.makeRoom?.();
       layer.append(box);
-      const live = new Live(box, nation, this.calm, () => this.live === live && this.giveUp(new Error('the graphics context was lost')));
+      const live = new Live(box, nation, this.calm, (why) => {
+        if (this.live !== live) return;
+        this.giveUp(why);
+        if (why !== 'slow') return;
+        this.capable = false;
+        this.options.onTooSlow?.();
+      });
       this.live = live;
       if (this.paused) live.pause();
       await live.shown;
@@ -182,9 +217,13 @@ class Scene implements MenuScene {
     void this.bring(SWING_MS + 120);
   }
 
-  async setView(view: MenuView): Promise<void> {
-    if (view === this.view || this.disposed) return;
+  setView(view: MenuView): Promise<void> {
+    if (view === this.view || this.disposed) return this.moving;
     this.view = view;
+    return (this.moving = this.move(view));
+  }
+
+  private async move(view: MenuView): Promise<void> {
     const turn = ++this.turn;
     if (view === 'globe') {
       const { live } = this;
@@ -195,7 +234,10 @@ class Scene implements MenuScene {
         const { CLIMB_S } = await import('./live');
         await wait(CLIMB_S * 1000 - CLEAR_MS);
         if (turn !== this.turn) return;
-      } else if (!this.calm) this.layer.animate([{ transform: 'none' }, { transform: 'translateY(9%) scale(1.22)' }], { duration: CLEAR_MS, easing: 'ease-in' });
+      } else {
+        this.drop();
+        if (!this.calm) this.layer.animate([{ transform: 'none' }, { transform: 'translateY(9%) scale(1.22)' }], { duration: CLEAR_MS, easing: 'ease-in' });
+      }
       await this.root.animate([{ opacity: 1 }, { opacity: 0 }], { duration: this.calm ? 1 : CLEAR_MS, easing: 'ease-in', fill: 'forwards' }).finished;
       if (turn !== this.turn) return;
       this.root.style.visibility = 'hidden';
@@ -213,6 +255,12 @@ class Scene implements MenuScene {
     await this.root.animate([{ opacity: 0 }, { opacity: 1 }], { duration: this.calm ? 1 : SWING_MS * 0.6, easing: 'ease-out' }).finished;
   }
 
+  async leave(layer: HTMLElement): Promise<void> {
+    layer.append(this.root);
+    await this.setView('globe');
+    this.dispose();
+  }
+
   pause(): void {
     this.paused = true;
     this.live?.pause();
@@ -221,6 +269,7 @@ class Scene implements MenuScene {
   resume(): void {
     this.paused = false;
     this.live?.resume();
+    if (this.due && this.view === 'base') void this.bring(0);
   }
 
   dispose(): void {

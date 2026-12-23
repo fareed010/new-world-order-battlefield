@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { RelayStatus } from '@/lib/relayClient';
 import ConfirmDialog from '../ui/ConfirmDialog';
@@ -11,12 +11,15 @@ import RoomCodeChip from './RoomCodeChip';
 import { openInviteSheet } from '../room/InviteSheet';
 import { lobbyActions } from '../useLobbyActions';
 import AudioSettingsButton from '@/app/audio/AudioSettingsButton';
+import { isTextEntry } from '@/app/audio/textEntry';
+import { menuFont } from '@/app/menu/font';
 import IdentityChip from '@/app/shell/IdentityChip';
 
 /**
- * Sticky header: wordmark (back to HQ; asks first while in a room), link status, the host's
+ * The briefing's top edge, as on every menu page: a big title with the way back to HQ (Esc too; it asks first while in a
+ * room), link status, the host's
  * Public / Invite-only switch, room code + Invite, and Leave room (in a ⋯ menu on phones).
- * Outside a room (the /join invite landing, the lobby before a seat) it carries the hub's call-sign
+ * Outside a room (the /join invite landing, the lobby before a seat) it carries the call-sign
  * chip, so a friend arriving by invite link can set their name before joining (playtest 9).
  */
 export default function TopBar({
@@ -39,33 +42,48 @@ export default function TopBar({
   const router = useRouter();
   // Playtest 13: while the uplink is down the room may be gone when it returns, so no invites.
   const offline = status !== 'open';
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    if (e.target instanceof HTMLElement && isTextEntry(e.target)) return e.target.blur();
+    // What is open over the room closes first, by its own Esc.
+    if ([...document.querySelectorAll('dialog[open], [role="dialog"], button[aria-expanded="true"][aria-controls], button[aria-expanded="true"][aria-haspopup]')].some((el) => el.getClientRects().length > 0)) return;
+    // Or the browser takes the same press to close the question it opens.
+    e.preventDefault();
+    if (room) setHq(true);
+    else router.push('/');
+  });
+  useEffect(() => {
+    // Before the page's own listeners, which would have closed what was open.
+    const listen = (e: KeyboardEvent) => onKey(e);
+    window.addEventListener('keydown', listen, true);
+    return () => window.removeEventListener('keydown', listen, true);
+  }, []);
+  // The other screens of the lobby have a heading of their own.
+  const Title = room ? 'h1' : 'div';
   return (
-    <header className="sticky top-0 z-30 border-b border-[var(--line)] bg-[rgba(4,7,11,0.92)] backdrop-blur">
+    <header className={`menu-topbar ${menuFont.variable}`}>
       <div className={`mx-auto flex h-[52px] w-full max-w-[1360px] items-center px-2 sm:gap-3 sm:px-6 ${room ? 'gap-2' : 'gap-1'}`}>
-        <Link
-          href="/"
-          onClick={(e) => {
-            if (!room) return;
-            e.preventDefault();
-            setHq(true);
-          }}
-          aria-label={room ? 'Frontline Command: back to HQ (leaves this briefing)' : 'Frontline Command'}
-          className={`flex min-h-[44px] min-w-[44px] items-center gap-2 whitespace-nowrap font-mono font-bold text-[var(--text-strong)] ${
-            // Outside a room phones also fit the uplink word and the labelled sound chip: tighter type
-            // until sm (measured at 360 / 375 / 390 / 414 px, playtest 10).
-            room ? 'text-[13px] tracking-[0.1em] min-[400px]:tracking-[0.2em]' : 'shrink-0 text-[11px] tracking-[0.04em] min-[390px]:text-[12px] sm:text-[13px] sm:tracking-[0.2em]'
-          }`}
-        >
-          {/* The hub's wordmark (AppNav): outlined diamond, mono type, so every header carries one brand mark. */}
-          <span aria-hidden className="inline-block h-2.5 w-2.5 shrink-0 rotate-45 border border-[var(--cta)]" />
-          <span>
-            {/* Full wordmark on phones too (it fits beside the uplink and audio); a room bar needs the space. */}
-            <span className={room ? 'sr-only sm:not-sr-only' : 'whitespace-nowrap'}>FRONTLINE COMMAND</span>
-          </span>
-        </Link>
+        <Title className="contents">
+          <Link
+            href="/"
+            onClick={(e) => {
+              if (!room) return;
+              e.preventDefault();
+              setHq(true);
+            }}
+            aria-label={room ? 'Briefing: back to HQ (leaves this briefing)' : 'Briefing: back to HQ'}
+            className="menu-topbar-title"
+          >
+            <svg aria-hidden viewBox="0 0 24 24" width="24" height="24">
+              <path d="M15 4 7 12l8 8" fill="none" stroke="var(--cta)" strokeWidth="3" />
+            </svg>
+            {/* A room's bar needs the space on a phone. */}
+            <span className={room ? 'max-sm:sr-only' : undefined}>Briefing</span>
+          </Link>
+        </Title>
         <span className="flex-1" />
         <UplinkStatus status={status} pingMs={pingMs} />
-        {/* Outside a room (the /join landing) the order and labels match the hub header (AppNav): the
+        {/* Outside a room (the /join landing) the order and labels match the menus' plate (menu/chrome.tsx): the
             identity, then the labelled sound chip, at every width and in DOM order, so Tab follows what
             you see (playtest 12; playtest 10 asked for the "Sound off" label on phones). */}
         {!room && <IdentityChip />}
@@ -87,7 +105,7 @@ export default function TopBar({
                 aria-label="List in Matches"
                 onClick={() => lobbyActions.setListed(!room.listed)}
                 title={room.listed ? 'Listed in Matches: anyone can join' : 'Invite only: link or code needed'}
-                className={`hidden min-h-[36px] rounded-sm border px-2.5 text-[13px] font-semibold md:block ${
+                className={`hidden min-h-[36px] whitespace-nowrap rounded-sm border px-2.5 text-[13px] font-semibold md:block ${
                   room.listed ? 'border-[var(--accent)] text-[var(--accent)]' : 'border-[var(--line-strong)] text-[var(--text-muted)] hover:text-[var(--text-strong)]'
                 }`}
               >
@@ -111,7 +129,7 @@ export default function TopBar({
             <button
               type="button"
               onClick={() => setConfirm(true)}
-              className="hidden min-h-[44px] rounded-sm px-3 text-sm text-[var(--text-muted)] hover:text-[var(--text-strong)] sm:block"
+              className="hidden min-h-[44px] whitespace-nowrap rounded-sm px-3 text-sm text-[var(--text-muted)] hover:text-[var(--text-strong)] sm:block"
             >
               Leave room
             </button>

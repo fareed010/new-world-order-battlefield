@@ -9,7 +9,6 @@ import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
 import { MAP_CATALOG, WORLD_MAP_ID, getMapCatalogEntry, type MapId } from '@/config/maps/catalog';
 import { MAP_CLIMATE, homelandOf } from '@/config/maps/battlefields';
 import WarEarth, { type EarthMode } from '@/app/earth/WarEarth';
-import { fallInto } from '@/app/earth/stage';
 import type { AIDifficulty } from '@/engine';
 import { BLOCS } from '@/config/blocs';
 import {
@@ -31,6 +30,10 @@ import { selectedNation } from '@/lib/nationChoice';
 import { defaultSkirmishDifficulty, loadHistory } from '@/lib/history';
 import { startSkirmish } from '@/lib/quickPlay';
 import MenuMusic from '@/app/audio/MenuMusic';
+import { BigButton } from '@/app/menu/Panel';
+import { leaveFor } from '@/app/menu/stage';
+import Screen from '@/app/shell/Screen';
+import Section from '@/app/shell/Section';
 import MapThumb from '@/app/components/MapThumb';
 import NationRadios from '@/app/components/NationRadios';
 import Switch from '@/app/lobby/ui/Switch';
@@ -339,7 +342,7 @@ export default function SkirmishClient() {
     saveProfile({ favouriteNation: countryId as CountryId });
     // This page saved it: what is on screen already matches.
     seededFrom.current = seedKey();
-    router.push(fallInto(url));
+    router.push(leaveFor(url));
   };
 
   const selectMap = (id: string) => {
@@ -372,113 +375,117 @@ export default function SkirmishClient() {
     selectMap,
   );
 
+  const globe = useRef<HTMLDivElement>(null);
+  const earth = (
+    <div className="menu-earth">
+      <WarEarth
+        className="absolute inset-0"
+        box={globe}
+        mode={picking}
+        nation={countryId as CountryId}
+        battlefield={mapId as MapId}
+        rivals={rivalNations}
+        onNation={setCountryId}
+        onBattlefield={selectMap}
+      />
+      <div ref={globe} className="menu-earth-box" />
+    </div>
+  );
+  const foot = (
+    <BigButton
+      label={starting ? 'Deploying…' : 'Start battle'}
+      disabled={starting}
+      onClick={start}
+      note={
+        <>
+          {isCountryId(countryId) ? getCountry(countryId).name : 'Random'} · {aiCount} AI{levels ? ` (${levels})` : ''} · {modeLabel} · {map.name}
+        </>
+      }
+    />
+  );
+
   return (
-    <div className="mx-auto flex w-full max-w-[1200px] flex-1 flex-col gap-4 px-4 py-5 md:px-8">
-      <h1 className="text-[26px] font-bold leading-tight tracking-tight text-[var(--text-strong)]">Custom skirmish</h1>
+    <Screen title="Custom battle" earth={earth} foot={foot}>
       <MenuMusic scene={starting ? 'off' : 'menu'} />
-
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        <div className="flex min-w-0 flex-col gap-4">
-          <section className="rounded-sm border border-[var(--line)] bg-[var(--panel)] p-4">
-            <h2 id="skirmish-nation" className="mb-3 text-[15px] font-semibold text-[var(--text-strong)]">
-              Your nation
-            </h2>
-            <NationRadios value={countryId} onChange={setCountryId} labelledBy="skirmish-nation" />
-            <NationSummary countryId={countryId as CountryId} />
-          </section>
-          <section className="rounded-sm border border-[var(--line)] bg-[var(--panel)] p-4">
-            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3">
-              <h2 id="skirmish-strength" className="text-[15px] font-semibold text-[var(--text-strong)]">
-                Opponent strength
-              </h2>
-              <p className="text-[13px] text-[var(--text-muted)]">{rivals}</p>
-            </div>
-            <div role="radiogroup" aria-labelledby="skirmish-strength" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {DIFFICULTIES.map((d, i) => (
-                <button key={d.id} type="button" role="radio" {...strengthRadio(i)} aria-checked={strength === d.id} onClick={() => setStrength(d.id)} className={`min-h-11 text-[14px] font-semibold ${tile(strength === d.id)}`}>
-                  {d.label}
-                </button>
-              ))}
-            </div>
-            {/* All stacked in one cell, so a pick never moves what is below. */}
-            <div className="mt-2 grid text-[13px] leading-snug text-[var(--text-muted)]">
-              {DIFFICULTIES.map((d) => (
-                <p key={d.id} aria-hidden={strength !== d.id || undefined} className={`col-start-1 row-start-1 ${strength === d.id ? '' : 'invisible'}`}>
-                  {d.hint}
-                </p>
-              ))}
-              {strength === null && <p className="col-start-1 row-start-1">Mixed levels, set one by one under Advanced. Pick one here to give all of them the same.</p>}
-            </div>
-          </section>
-          <section aria-labelledby="skirmish-conditions" className="rounded-sm border border-[var(--line)] bg-[var(--panel)] p-4">
-            <h2 id="skirmish-conditions" className="mb-3 text-[15px] font-semibold text-[var(--text-strong)]">
-              Conditions
-            </h2>
-            <div className="flex flex-col gap-4">
-              <Choice label="Weather" value={skies.find((w) => w === conditions.weather) ?? null} options={skies.map((id) => ({ id, label: WEATHER_LABEL[id] }))} onChange={(weather) => setConditions((c) => ({ ...c, weather: weather ?? undefined }))} />
-              <Choice label="Time of day" value={conditions.time ?? null} options={DAY_TIMES.map((id) => ({ id, label: TIME_LABEL[id] }))} onChange={(time) => setConditions((c) => ({ ...c, time: time ?? undefined }))} />
-              <div>
-                <h3 className="text-[13px] text-[var(--text-muted)]">Map events</h3>
-                <Switch id="skirmish-events" label="Supply drops, satellites and convoys" checked={conditions.mapEvents} describedBy="skirmish-events-help" onChange={(mapEvents) => setConditions((c) => ({ ...c, mapEvents }))} />
-                <p id="skirmish-events-help" className="text-[13px] leading-snug text-[var(--text-muted)]">
-                  Prizes appear between the nations. Whoever gets there first is paid.
-                </p>
-              </div>
-            </div>
-            <p className="mt-3 text-[13px] text-[var(--text-muted)]">The battle opens like this. A long one sees the weather turn and the sun move on.</p>
-          </section>
-        </div>
-
-        <section className="rounded-sm border border-[var(--line)] bg-[var(--panel)] p-4">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-[15px] font-semibold text-[var(--text-strong)]">Battlefield</h2>
-            <div className="flex gap-1">
-              {(['battlefield', 'nation'] as const).map((m) => (
-                <button key={m} type="button" aria-pressed={picking === m} onClick={() => setPicking(m)} className={`min-h-9 px-3 text-[13px] pointer-coarse:min-h-11 ${tile(picking === m)}`}>
-                  {m === 'nation' ? 'Pick your nation' : 'Pick a battlefield'}
-                </button>
-              ))}
-            </div>
-          </div>
-          <WarEarth
-            className="relative mb-3 h-[260px] rounded-sm border border-[var(--line)] sm:h-[340px]"
-            mode={picking}
-            nation={countryId as CountryId}
-            battlefield={mapId as MapId}
-            rivals={rivalNations}
-            onNation={setCountryId}
-            onBattlefield={selectMap}
-          />
-          <p className="mb-3 text-[13px] leading-snug text-[var(--text)]">
-            <span className="font-semibold text-[var(--text-strong)]">{map.name}.</span> {map.blurb} {MAP_CLIMATE[map.id]}. <span className="whitespace-nowrap tabular-nums text-[var(--text-muted)]">Up to {map.maxPlayers} nations.</span>
-          </p>
-          <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Map">
-            {MAP_CATALOG.map((m, i) => (
-              <button
-                key={m.id}
-                type="button"
-                role="radio"
-                {...mapRadio(i)}
-                aria-checked={m.id === mapId}
-                onClick={() => selectMap(m.id)}
-                title={m.blurb}
-                className={`flex min-w-0 items-center gap-2.5 p-1.5 text-left ${tile(m.id === mapId)}`}
-              >
-                <MapThumb mapId={m.id} compact className="h-11 w-11 shrink-0 rounded-sm border border-[var(--line)]" />
-                <span className="flex min-w-0 flex-1 flex-col items-start">
-                  {/* Wraps onto a second line on narrow phones rather than spilling past the tile (playtest 5). */}
-                  <span className="max-w-full text-sm font-semibold leading-tight [overflow-wrap:anywhere]">{m.name}</span>
-                  <span className="text-[12px] tabular-nums text-[var(--text-muted)]">
-                    {m.maxPlayers} nations · {m.width}×{m.height}
-                  </span>
-                </span>
+      <Section id="skirmish-nation" title="Your nation">
+        <NationRadios value={countryId} onChange={setCountryId} labelledBy="skirmish-nation-title" />
+        <NationSummary countryId={countryId as CountryId} />
+      </Section>
+      <Section
+        id="skirmish-field"
+        title="Battlefield"
+        aside={
+          <div className="flex items-center gap-1 text-[14px] text-[var(--text-muted)]">
+            On the globe, pick
+            {(['battlefield', 'nation'] as const).map((m) => (
+              <button key={m} type="button" aria-pressed={picking === m} onClick={() => setPicking(m)} className={`ml-1 min-h-9 px-3 pointer-coarse:min-h-11 ${tile(picking === m)}`}>
+                {m === 'nation' ? 'Your nation' : 'A battlefield'}
               </button>
             ))}
           </div>
-        </section>
-      </div>
+        }
+      >
+        <p className="mb-3 text-[13px] leading-snug text-[var(--text)]">
+          <span className="font-semibold text-[var(--text-strong)]">{map.name}.</span> {map.blurb} {MAP_CLIMATE[map.id]}. <span className="whitespace-nowrap tabular-nums text-[var(--text-muted)]">Up to {map.maxPlayers} nations.</span>
+        </p>
+        <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Map">
+          {MAP_CATALOG.map((m, i) => (
+            <button
+              key={m.id}
+              type="button"
+              role="radio"
+              {...mapRadio(i)}
+              aria-checked={m.id === mapId}
+              onClick={() => selectMap(m.id)}
+              title={m.blurb}
+              className={`flex min-w-0 items-center gap-2.5 p-1.5 text-left ${tile(m.id === mapId)}`}
+            >
+              <MapThumb mapId={m.id} compact className="h-11 w-11 shrink-0 rounded-sm border border-[var(--line)]" />
+              <span className="flex min-w-0 flex-1 flex-col items-start">
+                {/* Wraps onto a second line on narrow phones rather than spilling past the tile (playtest 5). */}
+                <span className="max-w-full text-sm font-semibold leading-tight [overflow-wrap:anywhere]">{m.name}</span>
+                <span className="text-[12px] tabular-nums text-[var(--text-muted)]">
+                  {m.maxPlayers} nations · {m.width}×{m.height}
+                </span>
+              </span>
+            </button>
+          ))}
+        </div>
+      </Section>
+      <Section id="skirmish-strength" title="Opponent strength" aside={<p className="text-[14px] text-[var(--text-muted)]">{rivals}</p>}>
+        <div role="radiogroup" aria-labelledby="skirmish-strength-title" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {DIFFICULTIES.map((d, i) => (
+            <button key={d.id} type="button" role="radio" {...strengthRadio(i)} aria-checked={strength === d.id} onClick={() => setStrength(d.id)} className={`min-h-11 text-[14px] font-semibold ${tile(strength === d.id)}`}>
+              {d.label}
+            </button>
+          ))}
+        </div>
+        {/* All stacked in one cell, so a pick never moves what is below. */}
+        <div className="mt-2 grid text-[13px] leading-snug text-[var(--text-muted)]">
+          {DIFFICULTIES.map((d) => (
+            <p key={d.id} aria-hidden={strength !== d.id || undefined} className={`col-start-1 row-start-1 ${strength === d.id ? '' : 'invisible'}`}>
+              {d.hint}
+            </p>
+          ))}
+          {strength === null && <p className="col-start-1 row-start-1">Mixed levels, set one by one under Advanced. Pick one here to give all of them the same.</p>}
+        </div>
+      </Section>
+      <Section id="skirmish-conditions" title="Conditions">
+        <div className="flex flex-col gap-4">
+          <Choice label="Weather" value={skies.find((w) => w === conditions.weather) ?? null} options={skies.map((id) => ({ id, label: WEATHER_LABEL[id] }))} onChange={(weather) => setConditions((c) => ({ ...c, weather: weather ?? undefined }))} />
+          <Choice label="Time of day" value={conditions.time ?? null} options={DAY_TIMES.map((id) => ({ id, label: TIME_LABEL[id] }))} onChange={(time) => setConditions((c) => ({ ...c, time: time ?? undefined }))} />
+          <div>
+            <h3 className="text-[13px] text-[var(--text-muted)]">Map events</h3>
+            <Switch id="skirmish-events" label="Supply drops, satellites and convoys" checked={conditions.mapEvents} describedBy="skirmish-events-help" onChange={(mapEvents) => setConditions((c) => ({ ...c, mapEvents }))} />
+            <p id="skirmish-events-help" className="text-[13px] leading-snug text-[var(--text-muted)]">
+              Prizes appear between the nations. Whoever gets there first is paid.
+            </p>
+          </div>
+        </div>
+        <p className="mt-3 text-[13px] text-[var(--text-muted)]">The battle opens like this. A long one sees the weather turn and the sun move on.</p>
+      </Section>
 
-      <section className="rounded-sm border border-[var(--line)] bg-[var(--panel)]">
+      <section className="border border-[rgba(207,214,221,0.3)]">
         <h2>
           <button
             type="button"
@@ -624,31 +631,7 @@ export default function SkirmishClient() {
           </div>
         </div>
       </section>
-
-      {/* Sticky so the start button is always one tap away (above the phone tab bar, 4rem). */}
-      <div className="sticky bottom-[calc(var(--tabbar)+env(safe-area-inset-bottom))] z-10 -mx-4 flex items-center justify-between gap-3 border-t border-[var(--line)] bg-[var(--panel-solid)] px-4 py-3 short:max-md:py-1.5 md:-mx-8 md:bottom-0 md:px-8">
-        {/* Phones: nation, AI count and mode, then the map (three short lines), so nothing is cut off. */}
-        <p className="flex min-w-0 flex-col text-sm leading-tight text-[var(--text)] sm:block sm:truncate">
-          <span className="truncate font-semibold text-[var(--text-strong)]">{isCountryId(countryId) ? getCountry(countryId).name : 'Random'}</span>
-          <span className="truncate text-xs sm:text-sm">
-            <span className="hidden sm:inline"> · </span>
-            {aiCount} AI{levels ? ` (${levels})` : ''} · {modeLabel}
-            <span className="hidden sm:inline"> · {map.name}</span>
-          </span>
-          {/* Playtest 13 (390 px): the map name was cut to 'C…' at the end of the second line: its own line. */}
-          <span className="truncate text-xs sm:hidden">{map.name}</span>
-        </p>
-        <button
-          type="button"
-          onClick={start}
-          data-sfx="deploy"
-          disabled={starting}
-          className="min-h-[52px] shrink-0 rounded-sm bg-[var(--cta)] px-4 text-[16px] font-bold text-[var(--on-cta)] sm:px-8 hover:bg-[var(--cta-hover)] disabled:opacity-50"
-        >
-          {starting ? 'Deploying…' : 'Start skirmish'}
-        </button>
-      </div>
-    </div>
+    </Screen>
   );
 }
 

@@ -142,7 +142,7 @@ async function play(tab: Tab, m: (typeof MATCHES)[number]): Promise<void> {
   const { page } = tab;
   const query = new URLSearchParams({ country: m.country, map: m.map, ai: m.ai, ...(m.partners ? { partners: m.partners, mode: 'locked' } : { mode: 'ffa' }) }).toString();
   await page.evaluate(`next.router.push(${JSON.stringify(`/skirmish?${query}`)})`);
-  await page.getByRole('button', { name: 'Start skirmish' }).click({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Start battle' }).click({ timeout: 20_000 });
   await until(`the battlefield of ${m.map}`, () => tab.soak((s) => s.landed()), 40_000);
   await page.keyboard.press('Shift');
   const seed = await page.evaluate<number>(`__soak.begin('hard', ${SPEED})`);

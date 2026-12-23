@@ -1,37 +1,32 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import MenuMusic from '@/app/audio/MenuMusic';
 import { SpeakerIcon } from '@/app/audio/AudioMixer';
-import { toggleMasterMute, turnSoundOn } from '@/app/audio/settings';
-import { useAudioSettings } from '@/app/audio/useAudioSettings';
+import { turnSoundOn } from '@/app/audio/settings';
 import NationEmblem from '@/app/components/NationEmblem';
 import { warmBattle } from '@/app/earth/warm';
 import { theatreName } from '@/app/home/feedFormat';
 import { useBattlePlan } from '@/app/home/useBattlePlan';
 import { useCampaign } from '@/app/home/useCampaign';
-import Insignia from '@/app/identity/Insignia';
-import { useProfile } from '@/app/identity/useProfile';
-import StorageNotice from '@/app/shell/StorageNotice';
-import UplinkPill from '@/app/shell/UplinkPill';
 import { CAMPAIGN } from '@/config/campaign';
 import { getCountry } from '@/config/countries';
 import { wonCount } from '@/lib/campaign';
-import { career, drivenKills, driverRank } from '@/lib/career';
 import { cancelQuickPlay, isBusy, playVsAiUrl, quickPlayStore } from '@/lib/quickPlay';
-import Backdrop from './Backdrop';
 import { menuSeen, type PanelId } from './boot';
 import CampaignPanel from './CampaignPanel';
+import { Hints, Plate } from './chrome';
 import { menuFont } from './font';
 import { useLaunch } from './launch';
 import Logo from './Logo';
+import MenuEarth from './MenuEarth';
 import MissionCard from './MissionCard';
 import MultiplayerPanel from './MultiplayerPanel';
 import { BattlefieldPanel, NationPanel } from './NationPanel';
 import { closePanel, openPanel, usePanel } from './panels';
-import { isMenuNation } from './scene/posters';
-import { useSteering } from './useSteering';
+import { useHydrated } from './useHydrated';
+import { useSteering, type Device } from './useSteering';
 
 type ItemId = 'play' | 'campaign' | 'multiplayer' | 'custom' | 'nation' | 'profile' | 'settings';
 interface Item {
@@ -43,9 +38,6 @@ interface Item {
 }
 /** The item a panel was opened from gets the focus back. */
 const ITEM_OF: Readonly<Record<PanelId, ItemId>> = { campaign: 'campaign', multiplayer: 'multiplayer', nation: 'nation', battlefield: 'nation' };
-
-const never = () => () => {};
-const useHydrated = () => useSyncExternalStore(never, () => true, () => false);
 
 export default function MainMenu() {
   const root = useRef<HTMLDivElement>(null);
@@ -113,7 +105,8 @@ export default function MainMenu() {
       }}
     >
       <MenuMusic />
-      <Backdrop nation={hydrated && isMenuNation(nation) ? nation : null} earth={panel === 'battlefield' || panel === 'campaign' ? panel : null} />
+      {(panel === 'battlefield' || panel === 'campaign') && <MenuEarth campaign={panel === 'campaign'} />}
+      <div className="menu-shade" />
       <div className="menu-front" inert={panel !== null}>
         <h1 className="menu-logo">
           <Logo />
@@ -153,14 +146,13 @@ export default function MainMenu() {
           })}
         </nav>
         <MissionCard {...flight} />
-        <StorageNotice />
       </div>
       {stage !== 'menu' && <Title onStart={enter} device={device} />}
       {panel === 'campaign' && <CampaignPanel {...flight} />}
       {panel === 'multiplayer' && <MultiplayerPanel />}
       {panel === 'nation' && <NationPanel {...flight} />}
       {panel === 'battlefield' && <BattlefieldPanel {...flight} />}
-      <Hints device={device} inPanel={panel !== null} />
+      <Hints device={device} canGoBack={panel !== null} />
       {flight.to !== null && (
         <div role="status" className="menu-curtain">
           <p>Deploying</p>
@@ -172,7 +164,7 @@ export default function MainMenu() {
 }
 
 /** The first visit's moment: the logo over the scene, and any key. */
-function Title({ onStart, device }: { onStart: () => void; device: 'keys' | 'pad' }) {
+function Title({ onStart, device }: { onStart: () => void; device: Device }) {
   return (
     <div className="menu-title">
       <button type="button" data-sfx="confirm" onClick={onStart} className="menu-start">
@@ -190,60 +182,6 @@ function Title({ onStart, device }: { onStart: () => void; device: 'keys' | 'pad
       >
         <SpeakerIcon muted={false} className="h-4 w-4" /> Start with sound
       </button>
-    </div>
-  );
-}
-
-function Plate() {
-  const { callSign, emblem } = useProfile();
-  const record = useSyncExternalStore(career.subscribe, career.get, () => career.initial);
-  return (
-    <div className="menu-plate">
-      <SoundButton className="menu-plate-sound" />
-      <Link href="/profile" className="menu-plate-me">
-        <Insignia callSign={callSign} emblem={emblem} size={48} />
-        <span className="menu-plate-text">
-          <span className="menu-plate-name">{callSign}</span>
-          <span className="menu-plate-rank">{driverRank(drivenKills(record)).name}</span>
-        </span>
-        <span className="sr-only">Your profile</span>
-      </Link>
-      <UplinkPill dotOnly />
-    </div>
-  );
-}
-
-function SoundButton({ className, children }: { className: string; children?: ReactNode }) {
-  const { master } = useAudioSettings();
-  const off = master.muted || master.volume === 0;
-  return (
-    <button type="button" data-sfx="none" aria-label={off ? 'Sound is off: turn it on' : 'Sound is on: turn it off'} onClick={() => (off ? turnSoundOn() : toggleMasterMute())} className={className}>
-      {children}
-      <SpeakerIcon muted={off} className="h-4 w-4" />
-      <span aria-hidden>{off ? 'Sound off' : 'Sound on'}</span>
-    </button>
-  );
-}
-
-/** What the keys or the gamepad's buttons do here, along the bottom edge. */
-function Hints({ device, inPanel }: { device: 'keys' | 'pad'; inPanel: boolean }) {
-  const pad = device === 'pad';
-  return (
-    <div className="menu-hints">
-      <span aria-hidden>
-        <kbd>{pad ? '✚' : '↑↓'}</kbd> Select
-      </span>
-      <span aria-hidden>
-        <kbd>{pad ? 'A' : 'Enter'}</kbd> Confirm
-      </span>
-      {inPanel && (
-        <span aria-hidden>
-          <kbd>{pad ? 'B' : 'Esc'}</kbd> Back
-        </span>
-      )}
-      <SoundButton className="menu-hints-sound">
-        <kbd aria-hidden>M</kbd>
-      </SoundButton>
     </div>
   );
 }

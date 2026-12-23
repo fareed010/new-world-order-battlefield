@@ -8,8 +8,8 @@ import StorageNotice from '@/app/shell/StorageNotice';
 import InviteLanding from '../InviteLanding';
 
 /**
- * Playtest 13: the hub's own frame (top nav, phone TabBar), not the lobby's TopBar, so the header
- * does not jump between /join and every other hub page and a phone keeps its TabBar.
+ * Playtest 13: the menus' own frame, not the lobby's TopBar, so nothing jumps between /join and every other
+ * menu page.
  */
 export default function JoinClient({ params }: { params: Promise<{ code: string }> }) {
   const { code } = use(params);

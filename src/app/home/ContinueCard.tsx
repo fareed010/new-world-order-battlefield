@@ -1,12 +1,12 @@
 'use client';
 
-import { fallInto } from '@/app/earth/stage';
 import { useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { theatreName } from './feedFormat';
 import { relayStore } from '@/lib/relayClient';
 import { rematchUrl } from '@/lib/quickPlay';
 import { lastSkirmishSummary } from '@/lib/skirmish';
+import { leaveFor } from '@/app/menu/stage';
 import { useProfile } from '@/app/identity/useProfile';
 
 interface Continue {
@@ -44,7 +44,7 @@ export function useContinue(rematch: boolean): Continue | null {
       kicker: 'Last skirmish',
       title: lastSkirmishSummary(profile.lastSkirmish),
       action: 'Rematch',
-      go: () => router.push(fallInto(rematchUrl())),
+      go: () => router.push(leaveFor(rematchUrl())),
       sfx: 'deploy',
     };
   }

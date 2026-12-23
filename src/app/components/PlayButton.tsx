@@ -118,7 +118,7 @@ export default function PlayButton({
         onClick={act}
         aria-busy={busy || undefined}
         data-sfx={startsBattle ? 'deploy' : undefined}
-        className={`relative flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-sm bg-[var(--cta)] px-4 text-[14px] font-semibold text-[var(--on-cta)] hover:bg-[var(--cta-hover)] ${className}`}
+        className={`menu-launch-label relative flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-sm bg-[var(--cta)] px-4 text-[14px] font-semibold text-[var(--on-cta)] hover:bg-[var(--cta-hover)] ${className}`}
       >
         {busy ? (qp.state === 'connecting' ? 'Linking…' : 'Searching…') : offline ? PLAY_VS_AI : 'Play'}
         {busy && <span aria-hidden className="bf-pulse absolute inset-x-0 bottom-0 h-px bg-[var(--on-cta)]" />}

@@ -1,6 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import Backdrop from '@/app/menu/Backdrop';
 import LiveRegion from '../ui/LiveRegion';
 
 /** Header, main area, the optional sticky CommandBar and live regions (toasts: the app-wide ToastHost). */
@@ -14,7 +15,7 @@ export default function LobbyShell({
   statusLink,
   fill,
 }: {
-  /** Behind the whole page; on a phone or tablet a band above the content. */
+  /** The Earth, behind the whole page; on a phone or tablet a band above the content. Without it, a picture of the nation's base. */
   backdrop?: ReactNode;
   topBar: ReactNode;
   strip?: ReactNode;
@@ -44,7 +45,12 @@ export default function LobbyShell({
           </a>
         )}
       </nav>
-      {backdrop}
+      {backdrop ?? (
+        <>
+          <Backdrop />
+          <div aria-hidden className="menu-dim" />
+        </>
+      )}
       {topBar}
       {strip}
       <main

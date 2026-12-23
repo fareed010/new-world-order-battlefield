@@ -1,25 +1,51 @@
 'use client';
 
-import { useState, type CSSProperties } from 'react';
-import { stillOf } from './boot';
-import MenuEarth from './MenuEarth';
-import type { MenuNation } from './scene/posters';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { usePathname } from 'next/navigation';
+import { useNationChoice } from '@/app/home/useNationChoice';
+import { graphics } from '@/app/play/[matchId]/game/graphics';
+import { useReducedMotion } from '@/app/shell/useReducedMotion';
+import { showPictures, type PanelId } from './boot';
+import { usePanel } from './panels';
+import { isMenuNation } from './scene/posters';
+import { directScene, showScene, type SceneUse } from './stage';
+import { useHydrated } from './useHydrated';
 
-const pictures = (nation: MenuNation) => ({ '--still-wide': stillOf(nation, 'wide'), '--still-tall': stillOf(nation, 'tall') }) as CSSProperties;
+/** Pages whose panel leaves nearly nothing of the scene to see. */
+const WIDE = ['/matches', '/profile'];
+
+function useOf(path: string, panel: PanelId | null): SceneUse {
+  if (path === '/skirmish' || (path === '/' && (panel === 'battlefield' || panel === 'campaign'))) return 'earth';
+  // A battle's own dead ends (/play/CODE) and the lobby want no more than a picture.
+  return WIDE.includes(path) || path.startsWith('/play/') || path === '/lobby' ? 'covered' : 'live';
+}
 
 /**
- * What stands behind the menu: the picture of the nation's forward base, or the real Earth while a place on it is being
- * chosen. `nation` is null until this device's choice is known; the boot script's picture shows until then.
+ * What stands behind every menu page: the nation's forward base, live where the machine can, a picture of it at once. It
+ * belongs to the pages' common frame, so it goes on while they change. Until React knows this device the boot script's
+ * picture shows.
  */
-export default function Backdrop({ nation, earth }: { nation: MenuNation | null; earth: 'battlefield' | 'campaign' | null }) {
-  const [stack, setStack] = useState<{ top: MenuNation | null; under: MenuNation | null }>({ top: null, under: null });
-  if (nation !== stack.top) setStack({ top: nation, under: stack.top });
+export default function Backdrop() {
+  const host = useRef<HTMLDivElement>(null);
+  const hydrated = useHydrated();
+  const path = usePathname() ?? '/';
+  const use = useOf(path, usePanel());
+  const [nation] = useNationChoice();
+  const calm = useReducedMotion();
+  const choice = useSyncExternalStore(graphics.subscribe, graphics.get, () => graphics.initial);
+
+  useEffect(() => {
+    if (!hydrated || !isMenuNation(nation)) return;
+    showPictures(nation);
+    directScene(nation, use);
+  }, [hydrated, nation, use]);
+  // `calm` is read by the scene itself: a change of it builds another one.
+  useEffect(() => (hydrated && host.current ? showScene(host.current, choice) : undefined), [hydrated, choice, calm]);
+
   return (
-    <div aria-hidden className="menu-backdrop">
-      <div className="menu-still" style={stack.under ? pictures(stack.under) : undefined} />
-      {stack.top && <div key={stack.top} className={`menu-still ${stack.under ? 'menu-still-in' : ''}`} style={pictures(stack.top)} />}
-      {earth && <MenuEarth campaign={earth === 'campaign'} />}
-      <div className="menu-shade" />
+    <div aria-hidden data-use={use} className="menu-backdrop">
+      <div className="menu-still" />
+      <div ref={host} className="menu-scene" />
     </div>
   );
 }

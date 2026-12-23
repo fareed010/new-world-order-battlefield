@@ -13,20 +13,18 @@
   inset: 0;
   z-index: 45;
   overflow: hidden auto;
-  background: #0b0e10;
   color: var(--text-strong);
   user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
-/* The hub reserves a scrollbar's width at the right; this screen has none. */
-html:has([data-menu]):not(:has([style*='display: none'] [data-menu])) {
-  scrollbar-gutter: auto;
-  overflow: hidden;
-}
 
-/* What stands behind. */
+/* What stands behind every menu page (Backdrop.tsx). */
+.menu-backdrop {
+  background: #020409;
+}
 .menu-backdrop,
 .menu-still,
+.menu-scene,
 .menu-earth,
 .menu-shade {
   position: fixed;
@@ -44,8 +42,9 @@ html:has([data-menu]):not(:has([style*='display: none'] [data-menu])) {
     background-image: var(--still-tall, url(/menu/usa-tall.webp)), linear-gradient(180deg, #27323b 0%, #6d6457 48%, #b0834f 58%, #2b2219 60%, #14110e 100%);
   }
 }
-.menu-still-in {
-  animation: menu-fade 700ms ease-out both;
+/* The scene climbs away from its own picture, and leaves the dark for the Earth. */
+[data-use='earth'] > .menu-still {
+  visibility: hidden;
 }
 .menu-earth {
   opacity: 0;
@@ -88,10 +87,6 @@ html:has([data-menu]):not(:has([style*='display: none'] [data-menu])) {
 }
 .menu[data-panel] .menu-front {
   visibility: hidden;
-}
-.menu-front > [role='status'] {
-  position: absolute;
-  inset: 0 0 auto;
 }
 
 .menu-logo {
@@ -699,6 +694,120 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   font-weight: 500;
 }
 
+/* A page of its own (shell/Screen.tsx): the same panel, with its own width and the plate beside it. */
+.menu[data-screen] > .menu-plate {
+  position: fixed;
+  z-index: 2;
+  top: clamp(14px, 3.4vh, 40px);
+  right: var(--edge);
+}
+.menu[data-screen='wide'] .menu-panel {
+  width: auto;
+  inset: 0 0 var(--foot);
+  padding-right: calc(var(--edge) - 28px);
+  background: linear-gradient(90deg, rgba(7, 9, 11, 0.94), rgba(7, 9, 11, 0.86));
+  border: 0;
+}
+.menu[data-screen='wide'] :is(.menu-panel-body, .menu-panel-foot) {
+  padding-left: 0;
+}
+.menu[data-screen='earth'] .menu-panel {
+  width: min(820px, 58vw);
+}
+.menu[data-screen='earth'] .menu-earth-box {
+  left: min(850px, 60vw);
+  max-height: 38vw;
+}
+.menu-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  scroll-margin-top: 8px;
+}
+.menu-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 16px;
+  padding-bottom: 5px;
+  border-bottom: 2px solid rgba(207, 214, 221, 0.26);
+}
+.menu-section-head h2 {
+  font: 700 27px / 1 var(--display);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--cta);
+}
+/* Drawn like the rest of the game: square, and its battle buttons in the menu's letters. */
+.menu[data-screen] :is(.rounded-sm, .rounded) {
+  border-radius: 0;
+}
+.menu[data-screen] .menu-launch-label {
+  font: 700 28px / 1 var(--display);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+/* One card in the middle, the logo above it. */
+.menu-card {
+  position: fixed;
+  inset: 0 0 var(--foot);
+  display: flex;
+  flex-direction: column;
+}
+.menu-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  margin-left: -14px;
+  padding: clamp(14px, 3.4vh, 40px) var(--edge) 0;
+}
+.menu-card-logo {
+  width: clamp(130px, 17vw, 260px);
+  height: auto;
+  overflow: visible;
+}
+.menu-card-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px var(--edge) 20px;
+  overflow: hidden auto;
+}
+.menu-card h1 {
+  font: 700 40px / 1 var(--display);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+/* The briefing's top edge and what dims the picture under it (lobby/shell). */
+.menu-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background: linear-gradient(180deg, rgba(6, 8, 10, 0.94) 60%, rgba(6, 8, 10, 0.72));
+}
+.menu-topbar-title {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  min-width: 44px;
+  min-height: 44px;
+  font: 700 38px / 1 var(--font-menu, var(--font-geist-sans)), sans-serif;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--text-strong);
+}
+.menu-dim {
+  position: fixed;
+  inset: 0;
+  background: rgba(6, 8, 10, 0.66);
+}
+
 /* From the press until the battle's page is there. */
 .menu-curtain {
   position: fixed;
@@ -816,9 +925,24 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   .menu-tabs {
     margin-top: 4px;
   }
-  .menu-earth-box {
+  .menu-earth-box,
+  .menu[data-screen='earth'] .menu-earth-box {
     inset: 8px 0 calc(70dvh + 8px);
     max-height: none;
+  }
+  /* A page needs the height more than the scene does. */
+  .menu:is([data-screen='half'], [data-screen='wide']) .menu-panel {
+    inset: 0;
+    padding-right: 0;
+    border: 0;
+    background: rgba(7, 9, 11, 0.86);
+  }
+  .menu[data-screen='earth'] .menu-panel {
+    width: auto;
+  }
+  .menu[data-screen] > .menu-plate {
+    top: 10px;
+    right: 12px;
   }
 }
 /* A phone held sideways: the words in two columns. */
@@ -882,6 +1006,9 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   }
   .menu-panel-title {
     font-size: 38px;
+  }
+  .menu[data-screen] > .menu-plate {
+    top: 6px;
   }
   .menu-panel-head {
     gap: 2px;

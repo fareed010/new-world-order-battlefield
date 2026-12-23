@@ -92,7 +92,7 @@ export default function GlobalError({ error, retry }: { error: unknown; retry: (
       >
         <title>Something went wrong · Frontline Command</title>
         <header style={{ borderBottom: `1px solid ${C.line}`, background: C.panel }}>
-          {/* The hub nav's frame (AppNav): 1360 px wide, 24 px in, 56 px tall, the diamond wordmark. */}
+          {/* A plain bar with the way back: this page has nothing of the app to lean on. */}
           <div style={{ boxSizing: 'border-box', maxWidth: 1360, height: 56, margin: '0 auto', padding: '0 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
             {/* A full page load on purpose: the client router may be what failed. */}
             {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}

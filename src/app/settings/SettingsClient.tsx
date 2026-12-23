@@ -17,6 +17,7 @@ import { useHistory, useProfile } from '@/app/identity/useProfile';
 import ConfirmDialog from '@/app/lobby/ui/ConfirmDialog';
 import Segmented from '@/app/lobby/ui/Segmented';
 import Switch from '@/app/lobby/ui/Switch';
+import Section from '@/app/shell/Section';
 import { showToast } from '@/app/toasts/toastStore';
 import { Column, KEYS, TOUCH, mouseRows } from '@/app/play/[matchId]/ControlsCard';
 import { useArmyKey } from '@/app/play/[matchId]/useArmyKey';
@@ -70,17 +71,6 @@ function SimpleControlsSwitch() {
   );
 }
 
-function Panel({ title, id, children }: { title: string; id: string; children: React.ReactNode }) {
-  return (
-    <section id={id} aria-labelledby={`${id}-title`} className="bf-ticks flex scroll-mt-20 flex-col gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] p-4">
-      <h2 id={`${id}-title`} className="text-[16px] font-semibold text-[var(--text-strong)]">
-        {title}
-      </h2>
-      {children}
-    </section>
-  );
-}
-
 type Danger = 'history' | 'contacts' | 'all' | null;
 const DANGER_COPY: Record<Exclude<Danger, null>, { title: string; body: string; label: string }> = {
   history: { title: 'Clear your match history?', body: 'Your service record, driver rank and medals start again from zero.', label: 'Clear history' },
@@ -119,10 +109,8 @@ export default function SettingsClient() {
   const dangerBtn =
     'min-h-[44px] rounded-sm border border-[var(--line-strong)] px-3 text-[14px] font-semibold text-[var(--text-muted)] hover:border-[var(--err)] hover:text-[var(--err)]';
   return (
-    <div className="mx-auto flex w-full max-w-[760px] flex-col gap-4 px-4 py-6 md:px-8 md:py-10">
-      <h1 className="text-3xl font-bold tracking-tight text-[var(--text-strong)]">Settings</h1>
-
-      <Panel title="Identity" id="identity">
+    <>
+      <Section title="Identity" id="identity">
         <div className="flex items-center gap-3">
           <Insignia callSign={profile.callSign} emblem={profile.emblem} size={48} />
           <div className="min-w-0 flex-1">
@@ -132,15 +120,15 @@ export default function SettingsClient() {
         <Link href="/profile" className="inline-flex min-h-10 items-center self-start text-[14px] text-[var(--accent)] hover:underline">
           Edit insignia →
         </Link>
-      </Panel>
+      </Section>
 
-      <Panel title="Audio" id="audio">
+      <Section title="Audio" id="audio">
         <div className="border border-[var(--line)] bg-[var(--panel-solid)]">
           <AudioMixer idPrefix="settings-audio" label="Volume" />
         </div>
-      </Panel>
+      </Section>
 
-      <Panel title="Gameplay" id="gameplay">
+      <Section title="Gameplay" id="gameplay">
         <Switch
           id="pref-autoready"
           checked={profile.prefs.autoReadyQuickPlay}
@@ -178,9 +166,9 @@ export default function SettingsClient() {
             ]}
           />
         </div>
-      </Panel>
+      </Section>
 
-      <Panel title="Controls" id="controls">
+      <Section title="Controls" id="controls">
         <p className="hidden text-[13px] text-[var(--text-muted)] any-pointer-fine:block">In battle, press ? or F1 (or open Menu, then All controls) to see the list.</p>
         <p className="text-[13px] text-[var(--text-muted)] any-pointer-fine:hidden">In battle, open Menu, then All controls, to see the list.</p>
         <details className="group">
@@ -205,9 +193,9 @@ export default function SettingsClient() {
             </div>
           </div>
         </details>
-      </Panel>
+      </Section>
 
-      <Panel title="Local data" id="local-data">
+      <Section title="Local data" id="local-data">
         <p className="text-sm text-[var(--text-muted)]">
           Your profile, match history and contacts live in this browser only. Nothing is uploaded; only your call sign is shown to
           players in a briefing.
@@ -230,7 +218,7 @@ export default function SettingsClient() {
             Reset everything
           </button>
         </div>
-      </Panel>
+      </Section>
 
       <ConfirmDialog
         open={danger !== null}
@@ -250,6 +238,6 @@ export default function SettingsClient() {
           showToast({ title: 'Local data cleared', tone: 'ok' });
         }}
       />
-    </div>
+    </>
   );
 }

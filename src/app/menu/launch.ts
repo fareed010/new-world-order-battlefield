@@ -3,8 +3,8 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
-import { fallInto } from '@/app/earth/stage';
 import { loadSkirmish } from '@/lib/skirmish';
+import { leaveFor } from './stage';
 
 export interface Launch {
   /** The battlefield's name from the press until the battle's page takes over. */
@@ -26,7 +26,7 @@ export function useLaunch(): Launch {
       const url = start();
       const map = loadSkirmish(decodeURIComponent(url.split('/').pop() ?? ''))?.config.mapId;
       setTo(map ? getMapCatalogEntry(map).name : '');
-      router.push(fallInto(url));
+      router.push(leaveFor(url));
     },
   };
 }

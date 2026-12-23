@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 
 /**
  * Error / 404 card in the hub's briefing look (needs a `.briefing` ancestor for its tokens). Shared by
- * the hub error boundary (inside the nav and TabBar), the root error boundary and the 404 page.
+ * the hub error boundary (inside the menus' frame), the root error boundary and the 404 page.
  */
 export function ErrorCard({
   kicker,

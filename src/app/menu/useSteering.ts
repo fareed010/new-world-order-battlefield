@@ -14,6 +14,19 @@ const REPEAT_MS = [380, 130] as const;
 
 const shown = (el: HTMLElement) => el.getClientRects().length > 0 && !el.closest('[inert]') && getComputedStyle(el).visibility === 'visible';
 
+/** A dialog over the page takes the keys and the gamepad while it is open. */
+const dialogOver = () => [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].filter((d) => d.getClientRects().length > 0).at(-1) ?? null;
+
+/** How far an arrow key moves the page when there is nothing to go to that way, px. */
+const SCROLL = 140;
+function scroll(root: HTMLElement, dir: Direction): boolean {
+  const box = [...root.querySelectorAll<HTMLElement>('[data-scroller]')].find(shown);
+  if (!box || (dir !== 'up' && dir !== 'down')) return false;
+  const before = box.scrollTop;
+  box.scrollTop += dir === 'down' ? SCROLL : -SCROLL;
+  return box.scrollTop !== before;
+}
+
 /** The item that glows although the focus is nowhere. */
 const lit = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[data-lit="true"]')].find(shown) ?? null;
 
@@ -32,7 +45,7 @@ function steer(root: HTMLElement, dir: Direction): boolean {
   let to: HTMLElement | undefined = others[nearest(from.getBoundingClientRect(), others.map((el) => el.getBoundingClientRect()), dir)];
   // The main menu goes round.
   if (!to && column) to = dir === 'down' ? others[0] : others.at(-1);
-  if (!to) return false;
+  if (!to) return scroll(root, dir);
   const group = to.closest('[role="radiogroup"]');
   if (to.role === 'radio' && group) {
     if (group.contains(from)) to.click();
@@ -50,7 +63,8 @@ export interface Steering {
   /** Whatever starts the menu: the title moment takes every key. */
   anyKey: (() => void) | null;
   back: () => void;
-  play: () => void;
+  /** The P key, where there is a battle to start. */
+  play?: () => void;
 }
 
 /** Keyboard and gamepad for everything under `root`. Returns which of the two was used last. */
@@ -60,14 +74,16 @@ export function useSteering(root: RefObject<HTMLElement | null>, { anyKey, back,
   const press = () => {
     if (anyKey) return anyKey();
     const active = document.activeElement;
-    if (!root.current) return;
-    if (active instanceof HTMLElement && root.current.contains(active) && active.matches(REACHABLE)) active.click();
-    else lit(root.current)?.click();
+    const scope = dialogOver() ?? root.current;
+    if (!scope) return;
+    if (active instanceof HTMLElement && scope.contains(active) && active.matches(REACHABLE)) active.click();
+    else lit(scope)?.click();
   };
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !root.current) return;
     const at = e.target as HTMLElement;
-    const inside = at === document.body || root.current.contains(at);
+    const over = dialogOver();
+    const inside = at === document.body || root.current.contains(at) || over?.contains(at);
     if (!inside) return;
     setDevice('keys');
     if (anyKey) {
@@ -78,18 +94,23 @@ export function useSteering(root: RefObject<HTMLElement | null>, { anyKey, back,
     const dir = ARROWS[e.key];
     if (dir) {
       if ((dir === 'left' || dir === 'right') && (isTextEntry(at) || at.matches('select, input[type="range"]'))) return;
-      if (steer(root.current, dir)) {
+      if (steer(over ?? root.current, dir)) {
         e.preventDefault();
         // A radio's own arrow keys would move the choice a second time.
         e.stopPropagation();
       }
     } else if (e.key === 'Escape') {
+      // A dialog closes itself; what is being typed is let go of first.
+      if (over) return;
+      if (isTextEntry(at)) return at.blur();
       e.preventDefault();
       back();
+    } else if (over) {
+      return;
     } else if ((e.key === 'Enter' || e.key === ' ') && at === document.body && !e.repeat) {
       e.preventDefault();
       press();
-    } else if (letterKey(e) === 'p' && !e.repeat && !isTextEntry(at) && getProfileSnapshot().prefs.letterShortcuts) {
+    } else if (play && letterKey(e) === 'p' && !e.repeat && !isTextEntry(at) && getProfileSnapshot().prefs.letterShortcuts) {
       e.preventDefault();
       play();
     }
@@ -99,9 +120,11 @@ export function useSteering(root: RefObject<HTMLElement | null>, { anyKey, back,
     setDevice('pad');
     if (!root.current) return;
     if (anyKey) return anyKey();
+    const over = dialogOver();
     if (what === 'confirm') press();
-    else if (what === 'back') back();
-    else steer(root.current, what);
+    else if (what !== 'back') steer(over ?? root.current, what);
+    else if (over) over.dispatchEvent(new Event('cancel', { cancelable: true }));
+    else back();
   });
 
   useEffect(() => {
