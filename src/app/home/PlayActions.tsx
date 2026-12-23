@@ -11,6 +11,7 @@ import PlayButton from '@/app/components/PlayButton';
 import LaunchButton from '@/app/components/LaunchButton';
 import { useHistory } from '@/app/identity/useProfile';
 import { fallInto } from '@/app/earth/stage';
+import { warmBattle } from '@/app/earth/warm';
 import { useBattlePlan } from './useBattlePlan';
 
 /**
@@ -20,12 +21,13 @@ import { useBattlePlan } from './useBattlePlan';
  */
 export default function PlayActions() {
   const router = useRouter();
-  const { nation, rivals } = useBattlePlan();
+  const { nation, rivals, battlefield } = useBattlePlan();
   const history = useHistory();
   const offline = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot).status === 'closed';
   const [starting, setStarting] = useState(false);
   // cacheComponents keeps this route mounted but hidden: the cleanup runs then, so the button is live again on return.
   useEffect(() => () => setStarting(false), []);
+  useEffect(() => warmBattle(battlefield), [battlefield]);
   const onlineFirst = !offline && history.some((e) => e.result === 'win');
   const name = getCountry(nation).name;
   return (

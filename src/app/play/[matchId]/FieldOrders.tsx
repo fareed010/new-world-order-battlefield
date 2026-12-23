@@ -576,7 +576,7 @@ export default function FieldOrders({
     ? `Your funds stop without one. ${prereqHeldText('refinery')}`
     : refineryPre
     ? `Your funds stop without one. Build ${withArticle(refineryPre.name)} first, then the Ore Refinery.`
-    : 'Your funds stop without one. Press Build: the green outline is a good spot next to ore.';
+    : 'Your funds stop without one. Press Build: it goes up next to ore.';
   // Playtest 9: funds piled up to $23,000 while one War Factory trained. A large bank once the army is
   // under way gets a way to spend it: a second War Factory, else a batch of tanks.
   const armyStep = STEPS.findIndex((x) => x.key === 'army');
@@ -700,22 +700,20 @@ export default function FieldOrders({
     if (wantBtn && want && !building(want) && overloads(want) && buildable('power_plant'))
       return `Build a Power Plant first: ${withArticle(wantBtn.name)} uses ${-wantBtn.power} power and you have ${Math.max(0, powerSpare ?? 0)} spare. Press Build.`;
     if (want && !building(want) && overloads(want) && baseHeld && !building('power_plant')) return `${s.why} It would put the base on low power: ask ${dutyHolder(baseHeld)} for a Power Plant first.`;
-    // The step's own BUILD button arms placement directly (playtest 5: the text sent players to the sidebar).
+    // The step's own Build button puts the building up in one press; its build card lets the player pick the ground.
     const pick = stepBuild(i) && onBuild ? 'Press Build' : 'Pick its build card';
-    // Playtest 9: BUILD starts every structure's ghost on a valid suggested spot (the turret's faces the enemy).
     if (s.structure === 'gun_turret')
       return stepBuild(i) && onBuild
-        ? `${s.why} Press Build: the green outline faces the enemy. ${touch ? 'Tap' : 'Click'} it to build.`
+        ? `${s.why} Press Build: it goes up facing the enemy.`
         : `${s.why} ${pick}, then ${touch ? 'tap' : 'click'} on the side facing the enemy.`;
     // Playtest 5: a refinery placed on the far side of the base sent its harvester on a long detour.
-    // Polish loop 43: BUILD starts the ghost on the best ore-ward spot and the ghost shows the trip.
     if (s.structure === 'refinery')
       return stepBuild(i) && onBuild
-        ? `${s.why} Press Build: the green outline is a good spot next to ore. ${touch ? 'Tap' : 'Click'} it to build (a short trip means faster income).`
+        ? `${s.why} Press Build: it goes up next to ore (a short trip means faster income).`
         : `${s.why} ${pick}, then ${touch ? 'tap' : 'click'} between your base and the nearest ore field (short harvester trips).`;
     if (s.structure)
       return stepBuild(i) && onBuild
-        ? `${s.why} Press Build: the green outline is a free spot. ${touch ? 'Tap' : 'Click'} it to build.`
+        ? `${s.why} Press Build: it goes up at your base.`
         : `${s.why} ${pick}, then ${touch ? 'tap' : 'click'} near your base.`;
     // Playtest 8: '4/5 ready' beside a tanks-only line read as if the infantry did not count. They do.
     // Playtest 10: 'Infantry from the Barracks count too' beside a locked AFTER WAR FACTORY read as an

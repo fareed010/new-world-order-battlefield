@@ -886,7 +886,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   // The Gun Turret step says it does not stop tanks.
   const turret = render([btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 1 }), btn('refinery', { owned: 2 }), btn('barracks', { owned: 1 }), btn('gun_turret')], { armyCount: 0 });
   check(/Tanks shrug it off/.test(turret), 'field orders: the Gun Turret step warns that tanks shrug it off');
-  check(/Press Build: the green outline faces the enemy/.test(turret), 'field orders: the turret BUILD starts on a suggested spot');
+  check(/Press Build: it goes up facing the enemy/.test(turret), 'field orders: the turret step says where Build puts it');
 }
 
 
@@ -1068,7 +1068,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
 // --- Playtest 10: source-level guards for phone HUD fixes without a DOM harness ---
 {
   const gc = readFileSync(join(__dirname, '..', '..', 'GameCanvas.tsx'), 'utf8');
-  check(/newcomer && !touch && !narrow && !hud\.placing/.test(gc), 'controls card: never auto-opens on a phone-sized screen or during a placement');
+  check(!/toggleControls\(true/.test(gc), 'controls card: opens only when the player asks for it');
   const sheet = readFileSync(join(__dirname, '..', '..', 'hud', 'BuildSheet.tsx'), 'utf8');
   check(/role="status"\s*className=\{`h-7 shrink-0 truncate/.test(sheet), 'build sheet: the message line always holds a fixed one-line slot (the cards never jump)');
   check(/touch && \(hud\.placing \|\| hud\.powerTargeting\) \? 'hidden'/.test(gc) && /hud\.placing \|\| hud\.powerTargeting \? 1 : 2/.test(gc), 'phone: aiming a power hides the orders and keeps one alert chip');
@@ -1411,7 +1411,6 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(showsSkirmishResult(rerender!), 'skirmish: after the battlefield unmounts (Back, reload) the result card shows');
   const canvasSrc = readFileSync(join(__dirname, '..', '..', 'GameCanvas.tsx'), 'utf8');
   check(/holdSkirmishMounted\(config\.matchId\)/.test(canvasSrc), 'game canvas: holds its skirmish as mounted');
-  check(/if \(narrow && controlsDocked\) ctrl\.toggleControls\(false\);/.test(canvasSrc), 'game canvas: a resize into the narrow layout closes the docked Controls card');
   g.sessionStorage = prev;
 }
 

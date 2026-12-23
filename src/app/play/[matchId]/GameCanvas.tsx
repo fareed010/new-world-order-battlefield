@@ -28,7 +28,6 @@ import { aimText, nationNotices } from './game/notices';
 import OperationGoal from './hud/OperationGoal';
 import { CAMPAIGN } from '@/config/campaign';
 import ControlsCard from './ControlsCard';
-import { controlsSeen } from '@/lib/controlsSeen';
 import { learnedChoice, simpleControls, simpleControlsOn } from '@/lib/simpleControls';
 import { fieldOrders, fieldOrdersMount, usedOrdersChoice } from '@/lib/fieldOrders';
 import { getGameController, type HudSnapshot } from './game/controller';
@@ -87,13 +86,6 @@ export interface GameCanvasProps {
  * Canvas + sidebar for a running match. Loaded with next/dynamic({ ssr: false }) from PlayClient.
  * The Simulation / LockstepLoop live in GameController (plain TS), never in React state.
  */
-/** Seconds into a match before a newcomer's one-time Controls card opens. */
-const CONTROLS_AUTO_OPEN_S = 5;
-/** The auto-opened (docked) Controls card closes itself after this long on screen... */
-const CONTROLS_DOCKED_MAX_S = 45;
-/** ...or once an order has been given, but not before it has been up this long. */
-const CONTROLS_DOCKED_MIN_S = 8;
-
 /** Backing plate for the left HUD column's status lines (same look as the alert chips). */
 const HUD_CHIP = 'w-fit max-w-[calc(100vw-1rem)] short:max-w-[calc(50vw-0.75rem)] border border-[var(--line)] bg-[var(--panel)] px-2.5 py-1 leading-snug';
 /**
@@ -104,6 +96,8 @@ const HUD_CHIP = 'w-fit max-w-[calc(100vw-1rem)] short:max-w-[calc(50vw-0.75rem)
 const HUD_CHIP_COLUMN = 'w-fit max-w-[min(17rem,calc(100vw-1rem))] whitespace-normal border border-[var(--line)] bg-[var(--panel)] px-2.5 py-1 leading-snug';
 /** How long a new commander is told how to select something. */
 const FIRST_CLICK_LESSON_S = 60;
+/** On wide windows, with one notice at a time, the offer of a first ride leads for this long; the objective follows. */
+const RIDE_OFFER_FIRST_S = 20;
 
 /** Match clock as m:ss (e.g. 12:34). */
 function formatClock(seconds: number): string {
@@ -528,7 +522,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const riding = hud.view?.kind === 'third' || hud.view?.kind === 'first';
   const hudFolded = !!hud.view && (finished ? holding && ctrl.finaleMs > 0 : riding || hud.view.kind === 'globe' || hud.view.opening);
   // A card or dialog over the battlefield needs the mouse a ridden unit holds.
-  const modalUp = backConfirmShown || connectionLost || showDefeat || (finished && !dismissedResults) || !!forfeit || chatOpen || hud.desyncTick !== null || (hud.controlsOpen && !hud.controlsDocked);
+  const modalUp = backConfirmShown || connectionLost || showDefeat || (finished && !dismissedResults) || !!forfeit || chatOpen || hud.desyncTick !== null || hud.controlsOpen;
   const firstRide = !hudFolded && !finished && !modalUp && !sheetOpen && !hud.placing && !hud.localDefeated ? (hud.view?.firstRide ?? null) : null;
   useEffect(() => {
     ctrl.views.suspend(modalUp);
@@ -547,10 +541,6 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       root.removeProperty('--hud-toast-right');
     };
   }, [drawerBesideToasts]);
-  useEffect(() => {
-    ctrl.setControlsCovered(drawerBesideToasts);
-    return () => ctrl.setControlsCovered(false);
-  }, [ctrl, drawerBesideToasts]);
   // Esc on the Results / Defeat card means 'View battlefield' / 'Keep watching' (capture phase, before
   // the battlefield's own Esc), unless the Leave dialog is up (that one wins).
   const resultsShown = finished && !dismissedResults;
@@ -839,11 +829,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   };
   /** Field orders BUILD (again: cancel). A refinery's ghost starts on the best ore-ward spot. */
   const buildFromOrders = (id: string) => {
-    if (ctrl.placingType === id) ctrl.cancelPlacement();
-    else {
-      ctrl.startPlacement(id, true);
-      if (ctrl.placingType === id) ctrl.setDeckOpen(false);
-    }
+    if (ctrl.placingType === id) return ctrl.cancelPlacement();
+    ctrl.buildFromOrders(id);
+    if (ctrl.placingType === id) ctrl.setDeckOpen(false);
   };
   // Polish loop 58: repeat build keeps back the price of the structure Field Orders shows.
   const repeatGoal = showOrders && !finished && !hud.localDefeated ? ordersNext : null;
@@ -903,44 +891,6 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     document.addEventListener('visibilitychange', apply);
     return () => document.removeEventListener('visibilitychange', apply);
   }, [tabTitle, dangerAlert, titleAlertable]);
-  // Newcomers get the Controls card once per device, a few seconds in. Not on touch screens: there it
-  // covers the base while the player is already tapping, and the touch hint chip plus Field orders
-  // already teach the gestures (the '?' button still opens it).
-  // Playtest 10: an emulated phone reported no coarse pointer, and the card opened mid-placement over
-  // the green outline the orders asked the player to tap. Phone-sized screens never get it, and it
-  // waits while a placement is armed.
-  const autoControls =
-    newcomer && !touch && !narrow && !hud.placing && !finished && !hud.localDefeated && !hud.catchUp && hud.elapsedSeconds >= CONTROLS_AUTO_OPEN_S;
-  // The auto-opened card is a small essentials card docked in the bottom-right corner of the
-  // battlefield, clear of the base and the build ground around it, so the newcomer can keep building
-  // while reading it; '?' / F1 opens the full card centred as before.
-  useEffect(() => {
-    if (!autoControls || controlsSeen.get()) return;
-    controlsSeen.set(true);
-    ctrl.toggleControls(true, true);
-  }, [autoControls, ctrl]);
-  // The docked card closes itself once it has done its job (polish loop 34: it stayed over the
-  // battlefield for minutes, a third tutorial layer beside Field orders and the hint chip): after the
-  // first order (given at least a few seconds after it opened) or ~45 s on screen. A full card opened
-  // with ? / F1 is not docked and stays until closed.
-  const dockedAt = useRef<number | null>(null);
-  const controlsDocked = hud.controlsDocked;
-  // Polish loop 67: phone-sized screens never get the docked card, also after a resize or rotation into
-  // the narrow layout.
-  useEffect(() => {
-    if (narrow && controlsDocked) ctrl.toggleControls(false);
-  }, [narrow, controlsDocked, ctrl]);
-  const elapsedS = hud.elapsedSeconds;
-  const orderGiven = hud.orderGiven;
-  useEffect(() => {
-    if (!controlsDocked) {
-      dockedAt.current = null;
-      return;
-    }
-    if (dockedAt.current === null) dockedAt.current = elapsedS;
-    const shown = elapsedS - dockedAt.current;
-    if (shown >= CONTROLS_DOCKED_MAX_S || (orderGiven && shown >= CONTROLS_DOCKED_MIN_S)) ctrl.toggleControls(false);
-  }, [controlsDocked, elapsedS, orderGiven, ctrl]);
   // A void battle (relay restart) with friends in it: Regroup reopens the room for the same commanders.
   const voidLeader = !isSkirmish && hud.connectionGone ? voidRegroupLeader(config.seats, seatId) : null;
   const voidLeaderName = voidLeader ? (config.seats?.find((s) => s.id === voidLeader)?.name ?? 'your host') : null;
@@ -965,11 +915,12 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
 
   const aim = aimText(hud, touch);
   // Without a touch screen (that one has its briefing chip): the objective once at the start, then how to give the
-  // first order. One thing at a time, and not while the docked Controls card teaches the full set.
+  // first order. One thing at a time.
+  const offerS = !narrow && firstRide ? RIDE_OFFER_FIRST_S : 0;
   const lesson =
-    touch || finished || hud.localDefeated
+    touch || finished || hud.localDefeated || hud.elapsedSeconds < offerS
       ? null
-      : hud.elapsedSeconds < MISSION_SECONDS
+      : hud.elapsedSeconds < offerS + MISSION_SECONDS
         ? missionText(hud.enemyDirection, hud.enemyDirections)
         : !newcomer || hud.orderGiven || hud.controlsOpen || aim
           ? null
@@ -1430,12 +1381,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         )}
         </div>
         {/* Playtest 12: the first-run card stayed undimmed over the Leave dialog and the 'Skirmish left' report. */}
-        {/* The Players drawer and pinned offers need the docked card's corner: it steps aside until they close. */}
-        {hud.controlsOpen && !(hud.controlsDocked && (drawerBesideToasts || menuOpen || hudFolded)) && !finished && !showDefeat && !connectionLost && !forfeit && !backConfirmShown && (
+        {hud.controlsOpen && !finished && !showDefeat && !connectionLost && !forfeit && !backConfirmShown && (
           <ControlsCard
             touch={touch}
             comms={!isSkirmish}
-            docked={hud.controlsDocked}
             pause={isSkirmish}
             diplomacy
             simple={simple}

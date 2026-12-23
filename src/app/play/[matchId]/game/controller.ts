@@ -247,8 +247,6 @@ const REPEAT_CHECK_MS = 500;
 const REPEAT_QUEUE_LENGTH = 2;
 /** Ticks a repeat BUILD_UNIT is given to land (input delay plus relay latency) before that producer is topped up again. */
 const REPEAT_SETTLE_TICKS = 40;
-/** A newcomer is asked to build first; after this long the ride is offered all the same. */
-const FIRST_RIDE_AT_LATEST_S = 40;
 /** A structure refused for funds (startPlacement) is saved for by repeat for this many ticks (polish loop 58). */
 const REPEAT_REFUSAL_HOLD_TICKS = TICK_RATE_HZ * 45;
 
@@ -643,8 +641,6 @@ export interface HudSnapshot {
   roleHint: string | null;
   /** The Controls reference card is open ('?' / F1, or the sidebar '?' button). */
   controlsOpen: boolean;
-  /** The card was opened automatically for a newcomer: it docks in a corner instead of the centre. */
-  controlsDocked: boolean;
   /**
    * Living combat units (armed, not harvesters / MCV) the local nation has trained this match, starting
    * units excluded: Field orders' "train units" step (a ticked step stays ticked).
@@ -1113,7 +1109,6 @@ export class GameController {
   private lastTouchMs = -Infinity;
   /** Controls reference card (UI flag only). */
   private controlsOpen = false;
-  private controlsDocked = false;
   /** Called when a UI flag the HUD shows changes outside the HUD refresh (e.g. a hotkey). */
   private uiListener: (() => void) | null = null;
   /** Client-only destruction effects and hit flashes (presentation; pruned every frame). */
@@ -1252,7 +1247,6 @@ export class GameController {
         return this.minimapOpen();
       },
       buildNext: () => this.buildNext(),
-      baseBegun: () => this.baseBegun(),
       release: (unitId) => {
         if (this.sim.state.phase === 'running' && !this.catchingUp) this.loop.issue({ type: 'RELEASE_UNIT', unitId });
       },
@@ -2766,12 +2760,6 @@ export class GameController {
     const next = this.orderBuild ?? this.repeatGoal;
     if (next) this.pickDeckCard(next);
     else this.stepDeck();
-  }
-
-  private baseBegun(): boolean {
-    const own = this.sim.state.entities.filter((e) => e.kind === 'structure' && e.ownerId === this.localNationId && e.hp > 0);
-    const yard = own.some((e) => this.sim.getStructureDef(e)?.role === 'construction');
-    return !yard || own.length > 1 || this.sim.tick > FIRST_RIDE_AT_LATEST_S * this.sim.config.tickRateHz;
   }
 
   /** Y while riding: the ridden unit flies to the front, or to `near` (where the last one fell). */
@@ -4580,7 +4568,7 @@ export class GameController {
     const k = letterKey(ev) ?? normKey(ev.key);
     this.mouse.shift = ev.shiftKey;
     // The full Controls card lies over whatever view is open: Esc puts it away and nothing else, a change of view too.
-    const card = this.controlsOpen && !this.controlsDocked;
+    const card = this.controlsOpen;
     if (card && k === 'escape') {
       this.toggleControls(false);
       ev.preventDefault();
@@ -4601,8 +4589,6 @@ export class GameController {
       return;
     }
     if (k === 'escape') {
-      // The newcomer's docked card is not modal (polish loop 49): Esc cancels the armed action the hint
-      // chip names, then closes the card.
       if (this.pingArmed) this.armPing(false);
       else if (this.plainMoveArmed) this.armPlainMove(false);
       else if (this.attackMoveArmed) this.attackMoveArmed = false;
@@ -4610,7 +4596,6 @@ export class GameController {
       else if (this.placement) this.cancelPlacement();
       else if (this.mode !== 'normal') this.exitCursorMode();
       else if (this.deckPassing) this.releaseDeck();
-      else if (this.controlsOpen && !this.controlsCovered) this.toggleControls(false);
       else this.selection.clear();
       this.uiListener?.();
       ev.preventDefault();
@@ -4746,23 +4731,11 @@ export class GameController {
     this.notice(`Game speed ${next / 100}x`);
   }
 
-  /**
-   * Open / close (default: flip) the Controls reference card. Polish loop 52: with the newcomer's
-   * docked card up, the default (? / F1, the sidebar '?') opens the full card, as the docked card
-   * says; it closed it. Docking never shrinks a full card that is already open.
-   */
-  toggleControls(open = !this.controlsOpen || this.controlsDocked, docked = false): void {
-    const nextDocked = open && docked && (!this.controlsOpen || this.controlsDocked);
-    if (this.controlsOpen === open && this.controlsDocked === nextDocked) return;
+  /** Open / close (default: flip) the Controls reference card. */
+  toggleControls(open = !this.controlsOpen): void {
+    if (this.controlsOpen === open) return;
     this.controlsOpen = open;
-    this.controlsDocked = nextDocked;
     this.uiListener?.();
-  }
-
-  /** The Players drawer or a pinned offer has the docked card's corner: Esc must not close a card nobody sees. */
-  private controlsCovered = false;
-  setControlsCovered(covered: boolean): void {
-    this.controlsCovered = covered;
   }
 
   /** The HUD listens for UI flags changed by hotkeys (shown at once, not on the next refresh). */
@@ -5732,16 +5705,38 @@ export class GameController {
     return spot;
   }
 
-  /** From a unit there is no ground to point at: the building goes up at the suggested spot. */
-  private placeAtBase(typeId: string): void {
+  /** One press and the building goes up at the suggested spot: Field orders' Build, and every card from a unit, where there is no ground to point at. */
+  placeAtBase(typeId: string): void {
     const me = this.sim.findPlayer(this.localNationId);
     const def = me?.techTree.structures[typeId];
     if (!me || !def) return;
+    if (!mayPlaceStructure(this.roles, def)) return this.refuse(this.heldByText(structureDuty(def)));
+    if (this.pausedNow) return this.explainUnavailable(this.pausedRefusal());
     if (me.credits < def.cost) return this.explainUnavailable(`Need $${(def.cost - me.credits).toLocaleString('en-US')} more for ${def.name}`);
     const spot = this.suggestedSpot(def);
     if (!spot) return this.explainUnavailable(`No room for ${withArticle(def.name)} at your base: place it from the command view`);
     if (this.issue({ type: 'BUILD_STRUCTURE', structureTypeId: typeId, position: spot })) this.notice(`${def.name} going up at your base`);
   }
+
+  /**
+   * Field orders' Build: one press and the building goes up at the suggested spot. Where that spot is contested or
+   * there is none, the player picks the ground instead.
+   */
+  buildFromOrders(typeId: string): void {
+    const last = this.orderedBuild;
+    if (last?.typeId === typeId && this.sim.tick - last.tick < TICK_RATE_HZ) return;
+    this.startPlacement(typeId, true);
+    const p = this.placement;
+    if (p?.typeId !== typeId || !p.suggest) return;
+    const { x, y } = p.suggest;
+    if (this.hostilesNear(x + (p.w >> 1), y + (p.h >> 1), CONTESTED_HOSTILE_TILES)) return;
+    this.cancelPlacement();
+    if (!this.issue({ type: 'BUILD_STRUCTURE', structureTypeId: typeId, position: { x, y } })) return;
+    this.orderedBuild = { typeId, tick: this.sim.tick };
+    this.notice(`${this.sim.findPlayer(this.localNationId)?.techTree.structures[typeId]?.name ?? 'Building'} going up at your base`);
+  }
+  /** The latest of them: a double-click is one order. */
+  private orderedBuild: { typeId: string; tick: number } | null = null;
 
   /**
    * Arm placement of `typeId`. `suggest` (Field orders BUILD): the ghost starts on a valid suggested
@@ -7263,7 +7258,6 @@ export class GameController {
       powersHeldBy: powerGate.heldBy,
       roleHint,
       controlsOpen: this.controlsOpen,
-      controlsDocked: this.controlsDocked,
       armyCount: this.trainedArmyCount(),
       ...(() => {
         const army = this.ownCommandableUnits((e) => this.isCombatUnit(e));

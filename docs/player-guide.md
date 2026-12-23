@@ -43,9 +43,9 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
 1. **Start.** Press **Play vs AI**. The camera comes down from space to your base. The line at the top says what wins the
    match and where the enemy headquarters is.
 2. **Follow Field orders** (bottom left). It names one building at a time: Power Plant, Ore Refinery, Barracks, Gun Turret,
-   War Factory. Press its **Build** button and a green outline appears on a good spot; click it to build. A red outline
-   means it cannot stand there.
-3. **Drive something.** Once your first building is up, a prompt offers you a unit: press **V**. **WASD** drives, the mouse
+   War Factory. Press its **Build** button and it goes up on a good spot. To pick the ground yourself, use its build card:
+   a red outline means it cannot stand there.
+3. **Drive something.** From the start a prompt offers you a unit: press **V**. **WASD** drives, the mouse
    aims, a click fires, **Q** is the unit's ability. **E** moves you to the next unit and **Esc** takes you back above.
 4. **Keep the base growing from the driver's seat.** **B** puts up the building your base needs next, **Z** opens all the
    build cards, and your income carries on.

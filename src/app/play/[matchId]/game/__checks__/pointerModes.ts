@@ -35,11 +35,8 @@
  * - Simple controls: a double-click or Ctrl + click on the ground is a plain move; touch: MOVE arms one.
  * - a Field orders refinery BUILD starts the ghost on an ore-ward spot; the refinery ghost shows its ore trip.
  * Polish loop 49:
- * - Esc with the newcomer's docked Controls card open cancels an armed placement first (the full card
- *   opened with ? / F1 still closes first);
  * - the red ATTACK marker on a structure lands on its middle tile, not its north corner.
  * Polish loop 52:
- * - ? / F1 and the sidebar '?' turn the newcomer's docked Controls card into the full card (they closed it);
  * - the wipe counter names only a damaging power (Germany with only a yard: not Emergency Repair);
  * - a new one-tap ATTACK clears the last wipe's lesson;
  * - while the base field runs dry, a refinery BUILD starts the ghost by fresh ore, not the dry field.
@@ -94,7 +91,6 @@ type Priv = {
   pick(sx: number, sy: number): Entity | null;
   commandAt(sx: number, sy: number, queue: boolean, attackMove?: boolean): void;
   controlsOpen: boolean;
-  controlsDocked: boolean;
 };
 type SimPriv = {
   footprintError: (p: PlayerState, x: number, y: number, w: number, h: number, ignoreId: number) => string | null;
@@ -1099,41 +1095,34 @@ async function main() {
     c.cancelPlacement();
   }
 
-  // --- Polish 49: Esc and the newcomer's docked Controls card ---
+  // --- Esc and the Controls card ---
   {
-    const esc = () => p.onKeyDown({ key: 'Escape', code: 'Escape', target: null, shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, preventDefault() {} });
+    const key = (k: string) => p.onKeyDown({ key: k, code: k === '?' ? 'Slash' : k, target: null, shiftKey: k === '?', metaKey: false, ctrlKey: false, altKey: false, preventDefault() {} });
     me.credits = Math.max(me.credits, 5000);
-    c.cancelPlacement();
-    c.toggleControls(false);
-    c.toggleControls(true, true);
-    c.startPlacement('power_plant');
-    check(c.placingType === 'power_plant' && p.controlsOpen && p.controlsDocked, 'setup: docked card open while placing');
-    esc();
-    check(c.placingType === null && p.controlsOpen, `Esc with the docked card cancels the placement first (placing ${c.placingType}, card ${p.controlsOpen})`);
-    esc();
-    check(!p.controlsOpen, 'a second Esc closes the docked card');
     c.toggleControls(true);
     c.startPlacement('power_plant');
-    esc();
-    check(!p.controlsOpen && c.placingType === 'power_plant', 'Esc closes the full Controls card first');
-    c.cancelPlacement();
+    key('Escape');
+    check(!p.controlsOpen && c.placingType === 'power_plant', 'Esc closes the Controls card first');
+    key('Escape');
+    check(c.placingType === null, 'a second Esc cancels the placement');
+    key('?');
+    check(p.controlsOpen, '? opens the Controls card');
+    key('?');
+    check(!p.controlsOpen, '? again closes it');
   }
 
-  // --- Polish 52: ? / F1 and the sidebar '?' open the full card from the docked one (they closed it) ---
+  // --- First minute: Field orders' Build is one press, and a double-click is one order ---
   {
-    c.toggleControls(false);
-    c.toggleControls(true, true);
-    check(p.controlsOpen && p.controlsDocked, 'setup: docked card open');
-    c.toggleControls();
-    check(p.controlsOpen && !p.controlsDocked, `the sidebar '?' turns the docked card into the full card (open ${p.controlsOpen}, docked ${p.controlsDocked})`);
-    c.toggleControls(true, true);
-    check(p.controlsOpen && !p.controlsDocked, 'the auto-open does not shrink a full card to the docked one');
-    c.toggleControls(false);
-    c.toggleControls(true, true);
-    p.onKeyDown({ key: '?', code: 'Slash', target: null, shiftKey: true, metaKey: false, ctrlKey: false, altKey: false, preventDefault() {} });
-    check(p.controlsOpen && !p.controlsDocked, `? with the docked card opens the full card (open ${p.controlsOpen}, docked ${p.controlsDocked})`);
-    p.onKeyDown({ key: '?', code: 'Slash', target: null, shiftKey: true, metaKey: false, ctrlKey: false, altKey: false, preventDefault() {} });
-    check(!p.controlsOpen, '? again closes the full card');
+    const first = new GameController({ ...cfg, matchId: 'SKIRMISH-ONEPRESS' }, 'me', []);
+    first.sim.step([]);
+    first.setViewSize(1600, 900);
+    const sent: { type: string; position?: { x: number; y: number } }[] = [];
+    (first as unknown as { issue(cmd: { type: string }): boolean }).issue = (cmd) => (sent.push(cmd), true);
+    first.buildFromOrders('power_plant');
+    first.buildFromOrders('power_plant');
+    check(sent.length === 1 && sent[0].type === 'BUILD_STRUCTURE' && first.placingType === null, `one press on Build is one order and arms nothing (${sent.length} sent, placing ${first.placingType})`);
+    check(Object.keys(sent[0]?.position ?? {}).join() === 'x,y', 'the order carries a plain position');
+    first.dispose();
   }
 
   // --- Polish 52: the wipe counter names only a power that damages defences ---

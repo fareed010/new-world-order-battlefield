@@ -28,7 +28,7 @@ const BATTLE_ZOOM = { wide: 1.5, phone: 1.15 } as const;
 /** Below this the wheel climbs faster: there is nothing to see on the way up. */
 const HIGH_ZOOM = 0.45;
 
-const DESCENT_MS = 4200;
+const DESCENT_MS = 3000;
 const ORBIT_MS = 2600;
 const RETURN_MS = 2200;
 
@@ -133,8 +133,6 @@ export interface ViewHost {
   stepBuild(): void;
   /** B: put up the building the base needs next, from the seat. */
   buildNext(): void;
-  /** A newcomer may be asked to ride: the first building is under way, or nothing can be built. */
-  baseBegun(): boolean;
   /** The build cards are up. */
   building(): boolean;
   /** A gamepad's button on the build cards. */
@@ -582,7 +580,7 @@ export class ViewControl {
 
   /** The unit a player who has never ridden one is asked to take, from the command view; null = nothing to ask. */
   firstRide(): Entity | null {
-    if (!this.battle || !this.commanding || hasRidden.get() || this.host.sim.state.phase !== 'running' || !this.host.baseBegun()) return null;
+    if (!this.battle || !this.commanding || hasRidden.get() || this.host.sim.state.phase !== 'running') return null;
     const units = this.host.driveable().filter((e) => this.host.sim.getUnitDef(e)?.weapon);
     const same = units.find((e) => e.id === this.offered);
     if (same) return same;

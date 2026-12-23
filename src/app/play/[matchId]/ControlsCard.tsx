@@ -146,7 +146,6 @@ const COMMS_KEYS: ReadonlyArray<readonly [string, string]> = [
 export default function ControlsCard({
   touch,
   comms = false,
-  docked = false,
   pause = false,
   diplomacy = true,
   simple = false,
@@ -156,15 +155,13 @@ export default function ControlsCard({
 }: {
   touch: boolean;
   comms?: boolean;
-  /** Auto-opened for a newcomer: a small card in the bottom-right corner (phones: above the touch chips). */
-  docked?: boolean;
   /** The match can be paused (skirmish): list the P key (touch: the PAUSE button). */
   pause?: boolean;
   /** The match has diplomacy (alliance modes): list the B key. Off in a free-for-all (playtest 5: B did nothing). */
   diplomacy?: boolean;
   /** Simple controls are on (desktop): left-click gives orders. */
   simple?: boolean;
-  /** What wins this battle, when an operation says so. */
+  /** What wins this battle, when an operation says so (else: the usual). */
   goal?: string;
   /** Desktop: flip the Simple controls setting (a toggle on the card). */
   onSimpleChange?: (on: boolean) => void;
@@ -176,39 +173,12 @@ export default function ControlsCard({
   const keys = relabel(KEYS.filter(([k]) => (pause || (k !== 'P' && k !== '[ / ]')) && (diplomacy || k !== 'B')));
   const mac = useIsMac();
   const mouse = mouseRows(simple, mac);
-  // Docked (auto-opened for a newcomer): a small essentials card in the bottom-right corner, clear of
-  // the base and the ground around it where the first buildings go; '?' / F1 opens the full card.
-  const place = docked
-    ? // Phones: above the touch chip cluster (the dock: selection, powers, Army to Build),
-      // which reaches about 11 rem up from the bottom (playtest 6: the card hid Pause and half of Base).
-      'bottom-[11.5rem] right-3 max-h-[calc(100%-13rem)] w-[min(17rem,calc(100%-1.5rem))] overflow-y-auto sm:bottom-3 sm:max-h-[calc(100%-1.5rem)] wide:bottom-auto wide:top-[72px] wide:max-h-[calc(100%-400px)]'
-    : 'left-1/2 top-1/2 max-h-[calc(100%-1.5rem)] w-[min(46rem,calc(100%-1.5rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto';
-  const essentials: ReadonlyArray<readonly [string, string]> = [
-    ['Click', 'Select'],
-    ['Drag', 'Box-select'],
-    simple ? ['Click ground', 'Attack-move'] : ['Right-click', 'Move or attack'],
-    [armyKey, 'Select all combat units'],
-    ['V', 'Drive a unit yourself'],
-    ['H', 'Centre on base'],
-    ['? / F1', 'All controls'],
-    ['Win', goal ?? 'Destroy every enemy building and MCV'],
-  ];
-  // The docked card is narrow (17rem): touch gets short essentials too, not the full touch column.
-  const touchEssentials: ReadonlyArray<readonly [string, string]> = [
-    ['Drag', 'Move the map'],
-    ['Pinch', 'Zoom'],
-    ['Tap unit', 'Select it'],
-    ['Tap ground', 'Attack-move'],
-    ['Army button', 'Select all combat units'],
-    ['Menu', 'All controls, sound and settings'],
-    ['Win', goal ?? 'Destroy every enemy building and MCV'],
-  ];
   return (
     <section
       role="dialog"
       aria-labelledby="controls-title"
       onClick={onClose}
-      className={`pointer-events-auto absolute ${place} z-20 cursor-pointer rounded-sm border border-[#1f2a36] border-t-2 border-t-[#2dd4bf] bg-[#0d131a]/95 px-4 py-3 text-slate-200 shadow-2xl`}
+      className="pointer-events-auto absolute left-1/2 top-1/2 z-20 max-h-[calc(100%-1.5rem)] w-[min(46rem,calc(100%-1.5rem))] -translate-x-1/2 -translate-y-1/2 cursor-pointer overflow-y-auto rounded-sm border border-[#1f2a36] border-t-2 border-t-[#2dd4bf] bg-[#0d131a]/95 px-4 py-3 text-slate-200 shadow-2xl"
     >
       <div className="flex items-center justify-between gap-2">
         <h2 id="controls-title" className="text-[12px] font-semibold text-[#2dd4bf]">
@@ -223,9 +193,7 @@ export default function ControlsCard({
         </button>
       </div>
       <div className="mt-2 flex flex-col gap-4 sm:flex-row">
-        {docked ? (
-          <Column title="Essentials" rows={touch ? touchEssentials : essentials} />
-        ) : touch ? (
+        {touch ? (
           <Column
             title="Touch"
             rows={[...TOUCH, ...(pause ? ([['Pause button', 'Pause / resume (skirmish)']] as const) : []), ...(comms ? COMMS_TOUCH : [])]}
@@ -237,14 +205,11 @@ export default function ControlsCard({
           </>
         )}
       </div>
-      {/* Polish loop 41: the full card says how to win too (the docked essentials have a Win row). */}
-      {!docked && (
-        <p className="mt-3 text-[12px] leading-snug text-[#e6edf3]">
-          <span className="mr-2 text-[12px] text-[#f2b544]">Win</span>
-          {WIN_ROW_TEXT}
-        </p>
-      )}
-      {!touch && !docked && onSimpleChange && (
+      <p className="mt-3 text-[12px] leading-snug text-[#e6edf3]">
+        <span className="mr-2 text-[12px] text-[#f2b544]">Win</span>
+        {goal ?? WIN_ROW_TEXT}
+      </p>
+      {!touch && onSimpleChange && (
         <button
           type="button"
           role="switch"
