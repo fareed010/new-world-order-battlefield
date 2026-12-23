@@ -22,6 +22,9 @@ const FIRST_FOV = 58;
 const THIRD_SIGHT_FOV = 27;
 const FIRST_SIGHT_FOV = 15;
 
+/** Circling the end of a match: room above a roof, and how many tiles the camera rises for each tile nearer to a building. */
+const CIRCLE_CLEAR = 0.8;
+const CIRCLE_CLIMB = 1.6;
 /** Seconds a flight between two views takes, on the picture's own clock: slow when the match ends (toOrbit), then fast. */
 const FLIGHT_S = { toUnit: 0.95, betweenUnits: 0.6, toCommand: 0.9, eye: 0.42, toOrbit: 0.6, fromOrbit: 1.6 } as const;
 /** How fast the command camera catches up with panning and zooming (per second). */
@@ -225,14 +228,28 @@ class Rig implements CameraRig {
     view.focusZ = this.z;
   }
 
-  /** Round a place at a steady height over it, never through a hill. */
-  private circle({ view }: Frame, { x, z, yaw, reach, rise }: NonNullable<Frame['view']['orbit']>): void {
+  /** Round a place at a steady height over it, never through a hill or a building that still stands beside it. */
+  private circle(frame: Frame, { x, z, yaw, reach, rise }: NonNullable<Frame['view']['orbit']>): void {
     const ground = this.floor(x, z);
     this.at.set(x + Math.cos(yaw) * reach, ground + rise, z + Math.sin(yaw) * reach);
-    this.at.y = Math.max(this.at.y, this.floor(this.at.x, this.at.z) + 1.5);
+    this.at.y = Math.max(this.at.y, this.floor(this.at.x, this.at.z) + 1.5, this.overBuildings(frame));
     this.aimAt(this.ahead.set(x, ground + 0.7, z));
-    view.focusX = x;
-    view.focusZ = z;
+    frame.view.focusX = x;
+    frame.view.focusZ = z;
+  }
+
+  /** Height that clears the buildings round the camera. It rises on the way to one, so that the camera climbs over instead of jumping. */
+  private overBuildings(frame: Frame): number {
+    let least = -Infinity;
+    const b = this.roof;
+    for (const list of [frame.structures, frame.remembered]) {
+      for (const e of list) {
+        this.block(e, e.x / SUBTILES_PER_TILE, e.y / SUBTILES_PER_TILE, b);
+        const away = Math.hypot(Math.max(b.x0 - this.at.x, 0, this.at.x - b.x1), Math.max(b.z0 - this.at.z, 0, this.at.z - b.z1));
+        least = Math.max(least, b.top + CIRCLE_CLEAR - away * CIRCLE_CLIMB);
+      }
+    }
+    return least;
   }
 
   private aimAt(target: Vector3): void {

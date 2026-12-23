@@ -1,4 +1,5 @@
-/** Riding past every house and wall of a map, looking every way: the camera never comes so near to one that it is cut open. */
+/** Riding past every house and wall of a map, looking every way: the camera never comes so near to one that it is cut open.
+ *  Circling the last explosion of a match: it passes over the buildings that still stand there. */
 
 import assert from 'node:assert/strict';
 import { PerspectiveCamera, Texture, Triangle, Vector3, type BufferAttribute, type Mesh } from 'three';
@@ -96,5 +97,31 @@ for (const id of ['gbr', 'irn', 'jpn'] as const) {
   assert.equal(cuts.with, 0, `${id}: the camera cuts into a house or a wall`);
   assert(cuts.without > 0, `${id}: nothing here would catch a camera that ignores walls`);
   furniture.dispose();
+}
+{
+  // A won operation leaves the rest of the rival base standing round the Construction Yard that fell.
+  const tall = 5;
+  const terrain = { waterLevel: -100, heightAt: () => 0 };
+  const rig = create({ terrain, modules: { structures: { heightOf: () => tall } } } as unknown as ModuleContext);
+  const camera = new PerspectiveCamera();
+  const orbit = { x: 40, z: 40, yaw: 0, reach: 7.5, rise: 4 };
+  const view = { mode: 'command', followId: null, lookYaw: 0, lookPitch: 0, sight: 0, focusX: 0, focusZ: 0, altitude: 0, globeBlend: 0, orbit };
+  const at = [[46, 38], [38, 46], [31, 39]];
+  const structures = at.map(([x, y], id) => ({ id, typeId: 'power_plant', x: x * 256, y: y * 256, tileW: 3, tileH: 3 }));
+  const frame = { view, camera, cam: { x: 0, y: 0, zoom: 1, viewW: 1600, viewH: 900 }, dt: 0.016, reducedMotion: true, units: [], structures, remembered: [] } as unknown as Frame;
+  let was: number | null = null;
+  let over = 0;
+  for (let a = 0; a < 720; a++) {
+    orbit.yaw = (a * Math.PI) / 360;
+    rig.update(frame);
+    const { x, y, z } = camera.position;
+    if (at.some(([x0, z0]) => x > x0 && x < x0 + 3 && z > z0 && z < z0 + 3)) {
+      over++;
+      assert(y > tall + 0.5, `end of a match: the camera is in a building at height ${y.toFixed(1)}`);
+    }
+    assert(was === null || Math.abs(y - was) < 0.15, 'end of a match: the camera jumps over a building');
+    was = y;
+  }
+  assert(over > 100, 'end of a match: the circle meets no building');
 }
 console.log('walls: ok');
