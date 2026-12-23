@@ -15,6 +15,7 @@
  * driven without a driver, more graphics memory than agreed, a draw call the driver refuses, or an enemy handed to the 3D view that none of the nation's own eyes can see.
  * Not part of check:all. Takes one of the two browser slots of `npm run shot`.
  */
+import { inputDelayFor } from '../server/relay';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import net from 'node:net';
@@ -353,17 +354,23 @@ async function comeBack(a: Player, b: Player): Promise<void> {
   await a.page.keyboard.press('Escape');
 }
 
-/** One line gets worse for good: the match plans further ahead and keeps its pace. */
+/**
+ * One line gets worse for good: the match plans far enough ahead for its round trip and keeps its pace. A slow PING of the
+ * page that just came back may have raised the delay already, so what counts is what the line needs, not that it rose.
+ */
 async function worsen(a: Player, b: Player): Promise<void> {
   const before = await a.probe((p) => p.inputDelay());
+  said(`before the line of ${b.name} gets worse, commands take ${before} ticks`);
   b.line.delayMs += WORSE_MS;
-  await until('the match to plan further ahead', async () => (await a.probe((p) => p.inputDelay())) > before, 9000);
+  const needed = inputDelayFor([2 * b.line.delayMs]);
+  await until(`the match to plan ${needed} ticks ahead instead of ${before}`, async () => (await a.probe((p) => p.inputDelay())) >= needed, 9000);
   await sleep(2500);
   await a.probe((p) => p.measure());
   await sleep(4000);
   const { hz } = await a.probe((p) => p.measured());
   const [da, db] = await Promise.all([a, b].map((p) => p.probe((q) => q.inputDelay())));
   said(`${b.name}'s line got ${WORSE_MS} ms worse: commands take ${da} ticks instead of ${before}, ${hz.toFixed(1)} ticks/s`);
+  check(Math.min(da, db) >= needed, `the pages plan ${da} and ${db} ticks ahead where the line needs ${needed}`);
   check(hz > TICK_HZ * LEAST_PACE, `the match runs at ${hz.toFixed(1)} ticks a second after a line got worse`);
   check(Math.abs(da - db) <= 1, `the pages plan ${da} and ${db} ticks ahead`);
 }
