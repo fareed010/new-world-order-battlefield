@@ -39,31 +39,31 @@ export default function OperationGoal({ campaignId, ctrl, riding = false, onDone
       <h2 className="font-semibold text-[var(--text-strong)]">Operation {op.codename}</h2>
       <p className="text-[var(--text)]">{op.objective}</p>
       {status && (
-        <p className="mt-0.5 flex items-center justify-between gap-2 tabular-nums text-[var(--text-muted)]">
-          {goalProgress(status)}
+        <p className="mt-0.5 flex flex-wrap items-center justify-between gap-x-2 tabular-nums text-[var(--text-muted)]">
+          <span className="whitespace-nowrap">{goalProgress(status)}</span>
           {site && (
-            <button
-              type="button"
-              className="ml-auto min-h-6 shrink-0 px-1 font-semibold text-[var(--accent)] underline-offset-4 hover:underline pointer-coarse:min-h-11"
-              onClick={() => {
-                ctrl.takeGoalSite(site);
-                onDone?.();
-              }}
-            >
-              Send army
-            </button>
-          )}
-          {site && (
-            <button
-              type="button"
-              className="min-h-6 shrink-0 px-1 text-[var(--accent)] underline-offset-4 hover:underline pointer-coarse:min-h-11"
-              onClick={() => {
-                ctrl.showGoalSite({ x: Math.floor(site.x / SUBTILES_PER_TILE), y: Math.floor(site.y / SUBTILES_PER_TILE) }, BASE_STRUCTURES[site.typeId as keyof typeof BASE_STRUCTURES].name);
-                onDone?.();
-              }}
-            >
-              Show me
-            </button>
+            <span className="ml-auto flex shrink-0 gap-2">
+              <button
+                type="button"
+                className="min-h-6 px-1 font-semibold text-[var(--accent)] underline-offset-4 hover:underline pointer-coarse:min-h-11"
+                onClick={() => {
+                  ctrl.takeGoalSite(site);
+                  onDone?.();
+                }}
+              >
+                Send army
+              </button>
+              <button
+                type="button"
+                className="min-h-6 shrink-0 px-1 text-[var(--accent)] underline-offset-4 hover:underline pointer-coarse:min-h-11"
+                onClick={() => {
+                  ctrl.showGoalSite({ x: Math.floor(site.x / SUBTILES_PER_TILE), y: Math.floor(site.y / SUBTILES_PER_TILE) }, BASE_STRUCTURES[site.typeId as keyof typeof BASE_STRUCTURES].name);
+                  onDone?.();
+                }}
+              >
+                Show me
+              </button>
+            </span>
           )}
         </p>
       )}
