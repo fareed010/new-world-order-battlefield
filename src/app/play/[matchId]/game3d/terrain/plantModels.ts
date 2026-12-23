@@ -271,9 +271,13 @@ export function plantGeometry(plant: Plant): [BufferGeometry, BufferGeometry] {
   }
 }
 
-/** One tuft; `dry` picks the straw-coloured cell in the shader. */
+/** Single cards of grass, each numbered in `sprig`: the shader sows every one on a spot of its own. */
 export function grassGeometry(): BufferGeometry {
-  return clumpOfCards(CELL.grass, 4, 1, 1, 0.42, 8);
+  const cards = 4;
+  const geometry = clumpOfCards(CELL.grass, cards, 1, 1, 0.3, 8);
+  const { count } = geometry.attributes.position;
+  geometry.setAttribute('sprig', floats(Array.from({ length: count }, (_, v) => Math.floor((v * cards) / count)), 1));
+  return geometry;
 }
 /** Columns to add to a grass uv for the dry tuft. */
 export const DRY_GRASS_SHIFT = (CELL.dryGrass - CELL.grass) / 4;

@@ -259,6 +259,7 @@ export class Flora {
         vertexHead: /* glsl */ `
           attribute vec2 leaf;
           attribute vec2 slot;
+          attribute float sprig;
           varying vec4 vBlade;
           varying float vSeen;
           varying vec3 vAt;
@@ -281,14 +282,15 @@ export class Flora {
           uv_vertex: '@',
           beginnormal_vertex: /* glsl */ `
             vec2 cell = slot + ${side.toFixed(1)} * floor((cameraPosition.xz / ${spacing.toFixed(4)} - slot) / ${side.toFixed(1)} + 0.5);
-            float r1 = hash12(cell);
-            float r2 = hash12(cell + 71.3);
-            float r3 = hash12(cell + 13.7);
-            float r4 = hash12(cell + 37.1);
-            vec2 at = (cell + vec2(r1, r2) * 1.6 - 0.3) * ${spacing.toFixed(4)};
+            vec2 grain = cell + sprig * vec2(17.3, 9.1);
+            float r1 = hash12(grain);
+            float r2 = hash12(grain + 71.3);
+            float r3 = hash12(grain + 13.7);
+            float r4 = hash12(grain + 37.1);
+            vec2 at = (cell + vec2(r3, r1) * 1.6 - 0.3) * ${spacing.toFixed(4)};
             // Tufts crowd round older ones, some close and some hardly.
-            vec2 family = floor(at * 2.3);
-            vec2 root = (family + 0.2 + 0.6 * vec2(hash12(family + 5.0), hash12(family + 23.0))) / 2.3;
+            vec2 family = floor(at * 5.3);
+            vec2 root = (family + 0.2 + 0.6 * vec2(hash12(family + 5.0), hash12(family + 23.0))) / 5.3;
             vec4 use = texture2D(uUse, nodeUv(at, uNodes));
             float cropped = step(0.09, use.g);
             at = mix(at, root, (1.0 - cropped) * r4 * 0.45 * hash12(family + 41.0));
@@ -316,29 +318,29 @@ export class Flora {
               tone = 0.82 + 0.36 * vnoise(at * 0.35 + 40.0);
             }
             lush *= (1.0 - smoothstep(0.2, 0.6, info.b)) * (1.0 - smoothstep(0.02, 0.2, info.g));
-            lush *= smoothstep(0.55, 0.66, 1.0 - use.r);
+            lush *= smoothstep(0.55, 0.66, 1.0 - texture2D(uUse, nodeUv(at, uNodes)).r);
             lush *= 1.0 - smoothstep(0.1, 0.35, texture2D(uScars, nodeUv(at, uNodes)).r);
             lush *= step(0.0, at.x) * step(0.0, at.y) * step(at.x, uSize.x) * step(at.y, uSize.y);
             float level = ground(at);
             vec3 toEye = cameraPosition - vec3(at.x, level, at.y);
             float away = length(toEye);
             // The meadow thins out tuft by tuft and sinks into the ground's own picture of it, so it has no edge.
-            float last = ${((side * spacing) / 2 - 0.4).toFixed(2)} * mix(0.62, 1.0, r4);
+            float last = ${((side * spacing) / 2 - 0.4).toFixed(2)} * mix(0.62, 1.0, fract(r4 * 9.0));
             float near = 1.0 - smoothstep(${((side * spacing) * 0.12).toFixed(2)}, ${((side * spacing) * 0.42).toFixed(2)}, away);
             // From straight above a tuft is only the edges of its cards. Snow lies over the short grass; only taller tufts stand out of it.
-            float grow = step(r3, lush * (1.0 - 0.55 * uSnow)) * (1.0 - smoothstep(last * 0.78, last, away)) * step(0.08, info.r) * (1.0 - smoothstep(0.42, 0.78, toEye.y / away));
+            float grow = step(r4, lush * (1.0 - 0.55 * uSnow)) * (1.0 - smoothstep(last * 0.78, last, away)) * step(0.08, info.r) * (1.0 - smoothstep(0.42, 0.78, toEye.y / away));
             // Tall in the heart of a drift, down to turf at its edge.
-            float heart = smoothstep(0.0, 0.6, lush - r3) * thick;
-            float seedy = step(0.82, r4 + 0.45 * arid) * step(0.25, thick);
-            float h = mix(0.05, 0.095, r2) + heart * mix(0.01, 0.085, r2 * r2) + seedy * mix(0.02, 0.06, r1);
-            vec2 spread = vec2(mix(0.09, 0.19, r1 * r1) * mix(1.0, 0.72, seedy));
-            float turn = r1 * 6.2832;
+            float heart = smoothstep(0.0, 0.6, lush - r4) * thick;
+            float seedy = step(0.88, fract(r4 * 23.0) + 0.4 * arid) * step(0.25, thick);
+            float h = mix(0.035, 0.075, r2) + heart * mix(0.0, 0.085, r2 * r2) + seedy * mix(0.02, 0.06, r1);
+            vec2 spread = vec2(mix(0.07, 0.13, r1) * mix(1.0, 0.72, seedy));
+            float turn = r2 * 6.2832;
             if (cropped > 0.5) {
               h = mix(0.09, 0.108, r2) * tall;
               seedy = crop == 0 || crop == 5 ? 1.0 : 0.0;
               // Along its row one plant runs into the next.
-              spread = vec2(0.2, 0.085);
-              turn = along + (r1 - 0.5) * 0.35;
+              spread = vec2(0.13, 0.085);
+              turn = along + (r2 - 0.5) * 0.35;
             }
             h *= (1.0 - 0.3 * uSnow) * grow;
             spread *= grow;
@@ -348,7 +350,7 @@ export class Flora {
             // All lean a little one way, each family its own.
             vec2 lean = vec2(hash12(family + 3.0), hash12(family + 9.0)) - 0.5;
             float gust = sin(uTime * 2.1 + at.x * 0.9 + at.y * 0.6) * 0.6 + sin(uTime * 4.7 + at.x * 2.9) * 0.25 + 0.5;
-            blade.xz += (uWind * gust * 0.5 + lean * 0.7) * blade.y * position.y;
+            blade.xz += (uWind * gust * 0.5 + lean * 0.5) * blade.y * position.y;
             blade += vec3(at.x, level, at.y);
             // Lit as the slope it grows on.
             vec3 objectNormal = normalize(vec3(level - ground(at + vec2(0.2, 0.0)), 0.2, level - ground(at + vec2(0.0, 0.2))) + vec3(normal.x, 0.0, normal.z) * 0.05 * near);
@@ -377,7 +379,7 @@ export class Flora {
             // Its blades part at the foot, so that it grows out of the ground instead of standing on it with a straight edge.
             diffuseColor.a *= smoothstep(0.0, 0.24, vBlade.x + (shade - 1.0) * 0.12);
             // The colour of the ground it grows on, a little its own close by and none of it from afar.
-            vec3 hue = vSoil * mix(vec3(1.0), mix(vec3(0.84, 0.92, 0.78), vec3(1.2, 1.12, 0.98), vBlade.z), vBlade.w);
+            vec3 hue = vSoil * mix(vec3(1.12), mix(vec3(1.0, 1.08, 0.92), vec3(1.42, 1.34, 1.16), vBlade.z), vBlade.w);
             if (vCrop < 0.5) hue = mix(hue, vec3(0.36, 0.29, 0.13), vBlade.y * smoothstep(0.35, 0.8, vBlade.x) * 0.45 * vBlade.w);
             else if (vCrop > 3.5 && vCrop < 4.5) hue = mix(hue, vec3(0.62, 0.48, 0.02), smoothstep(0.35, 0.7, vBlade.x));
             float depth = vCrop > 0.5 ? 0.6 : 0.8;
