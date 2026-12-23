@@ -183,6 +183,8 @@ class DaySky implements Module3D {
     private readonly ctx: ModuleContext,
     private fixedHour: number | null,
     private fixedWeather: WeatherKind | null = null,
+    /** Snow that lies whatever the weather, 0..1. */
+    private readonly lying = 0,
   ) {
     const { scene, quality, renderer, camera, env } = ctx;
     env.windX = WIND.x;
@@ -272,6 +274,7 @@ class DaySky implements Module3D {
     const { ctx, weather } = this;
     if (this.fixedWeather || ctx.seed === null) settled(this.fixedWeather ?? 'clear', weather);
     else weatherAt(ctx.mapId, ctx.seed, seconds, weather);
+    weather.lying = Math.max(weather.lying, this.lying);
     ctx.env.rain = weather.rain;
     ctx.env.wet = Math.max(weather.wet, weather.lying);
     ctx.env.snow = weather.lying;
@@ -487,10 +490,11 @@ export function create(ctx: ModuleContext): Module3D {
   return new DaySky(ctx, null);
 }
 
-const at =
-  (hour: number, weather: WeatherKind | null = null): ModuleFactory<'sky'> =>
+/** A sky that stands still at one hour, in one kind of weather, over snow that lies or none: for showcases and the main menu. */
+export const at =
+  (hour: number, weather: WeatherKind | null = null, lying = 0): ModuleFactory<'sky'> =>
   (ctx) =>
-    new DaySky(ctx, hour, weather);
+    new DaySky(ctx, hour, weather, lying);
 
 /** The same sky with the clock held: `?module=sky,terrain,structures,units&scene=dusk`. */
 export const scenes: Readonly<Record<string, ModuleFactory<'sky'>>> = { dawn: at(6.1), morning: at(8.5), noon: at(12), dusk: at(18), night: at(23), overcast: at(11, 'overcast'), rain: at(14, 'rain'), snow: at(10, 'snow'), dust: at(15, 'dust'), rainy_night: at(23, 'rain') };
