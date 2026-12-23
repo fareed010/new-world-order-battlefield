@@ -104,6 +104,7 @@ import { checkAirlift } from './airlift';
 import { checkRaids } from './raids';
 import { checkNavies } from './navies';
 import { checkMapEvents } from './mapEvents';
+import { checkObjectives } from './objectives';
 
 if (process.argv.includes('--record-golden')) {
   recordGolden();
@@ -399,6 +400,7 @@ const PARTS: readonly (readonly [string, () => void])[] = [
   ['duels', () => checkDuels()],
   ['standRoom', checkStandRoom],
   ['mapEvents', checkMapEvents],
+  ['objectives', checkObjectives],
   ['airlift', checkAirlift],
   ['raids', checkRaids],
   ['navies', checkNavies],

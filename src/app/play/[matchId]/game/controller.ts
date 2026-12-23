@@ -2990,9 +2990,10 @@ export class GameController {
     const st = this.sim.state;
     const d = this.lastStructureDeath;
     let to: { x: number; y: number } | null = null;
-    if (d && this.sim.findPlayer(d.ownerId)?.defeated) to = { x: d.x / SUBTILES_PER_TILE, y: d.y / SUBTILES_PER_TILE };
+    const goalMet = this.sim.objectiveStatus?.met ?? false;
+    if (d && (goalMet || this.sim.findPlayer(d.ownerId)?.defeated)) to = { x: d.x / SUBTILES_PER_TILE, y: d.y / SUBTILES_PER_TILE };
     else {
-      const loser = st.players.find((p) => p.defeated && ((st.winnerMask >> p.index) & 1) === 0 && p.id !== this.localNationId) ?? st.players.find((p) => p.defeated);
+      const loser = st.players.find((p) => p.defeated && ((st.winnerMask >> p.index) & 1) === 0 && p.id !== this.localNationId) ?? st.players.find((p) => p.defeated || (goalMet && p.id === this.localNationId));
       if (loser) to = { x: loser.spawn.x + 0.5, y: loser.spawn.y + 0.5 };
     }
     if (to && this.views.battle && !reducedMotionNow()) return this.startFinale(this.views.battle, to);
@@ -6617,9 +6618,17 @@ export class GameController {
     }
   }
 
-  /** Map pings received in the last PING_TTL_MS (online only; never sim state). */
+  /** The place an operation's goal asks for, marked like a map ping (offline). */
+  private goalPing: MapPingEntry | null = null;
+  showGoalSite({ x, y }: TilePos, name: string): void {
+    this.goalPing = { type: 'MAP_PING', x, y, name, fromId: this.localSeatId, channel: 'all', serverTime: 0, receivedAt: performance.now() };
+    this.centerOnTile(x + 0.5, y + 0.5);
+  }
+
+  /** Map pings received in the last PING_TTL_MS (never sim state). */
   private livePings(now: number): MapPingEntry[] {
-    if (this.offline) return [];
+    const { goalPing } = this;
+    if (this.offline) return goalPing && now - goalPing.receivedAt < PING_TTL_MS ? [goalPing] : [];
     return getRelay()
       .getSnapshot()
       .pings.filter((p) => now - p.receivedAt < PING_TTL_MS);
@@ -6627,7 +6636,7 @@ export class GameController {
 
   /** The latest map ping received this match (Space can jump there; online only). */
   private latestPing(): MapPingEntry | null {
-    if (this.offline) return null;
+    if (this.offline) return this.goalPing;
     return getRelay().getSnapshot().pings.at(-1) ?? null;
   }
 

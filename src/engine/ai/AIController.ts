@@ -36,6 +36,7 @@ import {
   AI_PARTNER_JOIN_MIN_UNITS,
   AI_PLACEMENT_RADIUS_TILES,
   AI_PROPOSE_FROM_THINK,
+  AI_CONTEST_INTERVAL_TICKS,
   AI_RAID_DUE_TICK,
   AI_RAID_INTERVAL_TICKS,
   AI_RAID_ROAD_PERCENT,
@@ -52,6 +53,7 @@ import type { LocalCommand } from '../LockstepLoop';
 import { Navy } from './Navy';
 import { HASH_SEED, finalizeHash, hashInt, isqrt } from '../math';
 import { Mulberry32 } from '../prng';
+import type { MapEvent } from '../mapEvents';
 import type { Simulation } from '../Simulation';
 import { SUBTILES_PER_TILE as S, entityCenter, isTerrainPassable, type Entity, type PlayerState } from '../types';
 
@@ -96,6 +98,11 @@ const RESERVE_RELAX_TICKS = 2400;
 const SHELLING_MEMORY_TICKS = 100;
 /** Most structures an AI repairs at once (SIM_VERSION 37). */
 const AI_MAX_REPAIRS = 2;
+
+/** Where the squad goes: an event on the map, or a building held against its nation. */
+type SquadErrand = Pick<MapEvent, 'id' | 'x' | 'y' | 'endTick' | 'crates'> & { kind: MapEvent['kind'] | 'hold' };
+/** Errands to held buildings are numbered from here, clear of every event's id. */
+const FIRST_HOLD_ERRAND = 1_000_000;
 
 export class AIController {
   /** The seat this controller commands as (commands carry it as playerId). */
@@ -1081,13 +1088,25 @@ export class AIController {
     return this.armyOf(own).filter((u) => !this.attackers.has(u.id) && !this.squad.has(u.id) && !this.raiders.has(u.id));
   }
 
+  /** A building a rival holds to win (MatchConfig.objective), as a place for the squad to go; a new squad every so often. */
+  private contestedGoal(): SquadErrand | null {
+    const { sim } = this;
+    const goal = sim.objectiveStatus?.goal;
+    if (goal?.kind !== 'hold' || !sim.isHostile(this.nationId, goal.nationId)) return null;
+    const site = sim.state.entities.find((e) => e.typeId === goal.structureId && e.hp > 0 && sim.isAllied(e.ownerId, goal.nationId));
+    if (!site) return null;
+    const { tick } = sim.state;
+    const turn = Math.floor(tick / AI_CONTEST_INTERVAL_TICKS);
+    return { id: FIRST_HOLD_ERRAND + turn, x: Math.floor(site.x / S) + site.tileW, y: Math.floor(site.y / S), endTick: Number.MAX_SAFE_INTEGER, kind: 'hold', crates: [] };
+  }
+
   /**
    * Prizes on the map (MatchConfig.mapEvents): a few home units go for the current event, and come home when it
    * is over. Returns the army without them. No RNG, so matches without events are untouched.
    */
   private sendSquad(army: Entity[], out: LocalCommand[]): Entity[] {
     const { mapEvents, tick } = this.sim.state;
-    const event = mapEvents.find((e) => e.overTick < 0);
+    const event: SquadErrand | undefined = this.contestedGoal() ?? mapEvents.find((e) => e.overTick < 0);
     const size = this.profile.eventSquad;
     if (!event && this.squad.size === 0) return army;
     const alive = new Set(army.map((u) => u.id));

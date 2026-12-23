@@ -22,7 +22,8 @@ import { difficultyLevels } from '@/config/aiLabels';
 import { BLOCS, NONALIGNED_PARTNERS, blocOf } from '@/config/blocs';
 import { fairSeed } from '@/app/play/[matchId]/game3d/sky/weather';
 import { isDayTime, isWeather, seedFor, type Conditions } from './battleConditions';
-import { campaignProgress, withWin } from './campaign';
+import { CAMPAIGN } from '@/config/campaign';
+import { campaignProgress, matchObjective, withWin } from './campaign';
 import { MAP_CATALOG, RANDOM_MAP_ID, WORLD_MAP_ID, getMapCatalogEntry, isMapId, type MapId } from '@/config/maps/catalog';
 import { aiDisplayName } from '@/shared/aiNames';
 import { TICK_RATE_HZ, isAIDifficultyId, type BlocId, type CountryId, type DiplomacyMode, type MatchConfig, type PlayerId } from '@/shared/types';
@@ -471,6 +472,7 @@ export function createSkirmish(setup: SkirmishSetup, first = false): SkirmishSes
   const { players, bots } = skirmishPlayers(setup, plan);
   const opponents = setup.opponents.slice(0, skirmishAiSeats(setup.mapId));
   const partners = plan.nations.filter((n) => n.kind === 'partner').map((n) => setup.partners![n.row]);
+  const goal = CAMPAIGN.find((op) => op.id === setup.operation?.campaignId)?.goal;
   const session: SkirmishSession = {
     playerId: HUMAN_PLAYER_ID,
     bots,
@@ -487,6 +489,7 @@ export function createSkirmish(setup: SkirmishSetup, first = false): SkirmishSes
       airlift: true,
       raids: true,
       navies: true,
+      ...(goal ? { objective: matchObjective(goal, HUMAN_PLAYER_ID) } : {}),
     },
   };
   try {

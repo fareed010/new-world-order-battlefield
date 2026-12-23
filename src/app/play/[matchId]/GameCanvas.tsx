@@ -23,6 +23,8 @@ import ServiceAwards from './ServiceAwards';
 import { defeatTip, highlightCards, personalChallenge } from './game/highlights';
 import ResultsOverlay, { type ResultAction } from './ResultsOverlay';
 import FieldOrders from './FieldOrders';
+import OperationGoal from './hud/OperationGoal';
+import { CAMPAIGN } from '@/config/campaign';
 import ControlsCard from './ControlsCard';
 import { controlsSeen } from '@/lib/controlsSeen';
 import { learnedChoice, simpleControls, simpleControlsOn } from '@/lib/simpleControls';
@@ -1027,6 +1029,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     />
   ) : null;
 
+  const campaignId = skirmishSetup?.operation?.campaignId;
+
   const allianceActions: AllianceActions = {
     onPropose: (id) => ctrl.proposeAlliance(id),
     onRespond: (from, accept) => ctrl.respondAlliance(from, accept),
@@ -1074,7 +1078,12 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           <FirstRide name={firstRide} views={ctrl.views} narrow={narrow} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
         )}
         {hudFolded && !finished && !hud.view?.opening && !hud.localDefeated && !connectionLost && !forfeit && !backConfirmShown && (
-          <RideHud hud={hud} ctrl={ctrl} riding={riding} narrow={narrow} touch={touch} order={order} onPointerUp={refocusBattlefield} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
+          <RideHud ownGoal={!!campaignId} hud={hud} ctrl={ctrl} riding={riding} narrow={narrow} touch={touch} order={order} onPointerUp={refocusBattlefield} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
+        )}
+        {campaignId && hudFolded && riding && !narrow && !finished && !hud.view?.opening && !hud.view?.fallen && !hud.localDefeated && !connectionLost && !forfeit && !backConfirmShown && (
+          <div className="absolute right-3 top-[64px] z-[6]">
+            <OperationGoal campaignId={campaignId} ctrl={ctrl} riding />
+          </div>
         )}
         {/* The command HUD folds away on a unit, over the globe and during the descent; kept mounted, so nothing in it resets. */}
         <div className={hudFolded ? 'hidden' : 'contents'}>
@@ -1087,6 +1096,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           // Between the top row and the bottom edge; on wide windows above the command bar.
           style={narrow ? { top: 60, bottom: 8, left: 8, right: 8 } : { top: 72, bottom: stacked ? 356 : 216, left: 12, right: '50%', marginRight: 220 }}
         >
+          {campaignId && !finished && !hud.localDefeated && !aimingTouch && !(narrow && hud.placing) && (
+            <OperationGoal campaignId={campaignId} ctrl={ctrl} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
+          )}
           {/* Every status line sits on a plate: bare text is unreadable over grass and beach terrain. */}
           {/* Hostile superweapons the player has seen: their charge countdown (polish loop 47). Tap: go to the site. */}
           {/* Unseen sites (siteId null) show too; the chip then has nowhere to go and says so. */}
@@ -1499,6 +1511,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             pause={isSkirmish}
             diplomacy
             simple={simple}
+            goal={CAMPAIGN.find((op) => op.id === campaignId)?.objective}
             onSimpleChange={(on) => simpleControls.set(on)}
             onClose={() => ctrl.toggleControls(false)}
           />

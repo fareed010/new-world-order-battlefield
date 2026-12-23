@@ -3,9 +3,9 @@
  * any nation. Kept on this device only. Framework-free.
  */
 import { blocOf } from '@/config/blocs';
-import { CAMPAIGN, type CampaignOperation } from '@/config/campaign';
+import { CAMPAIGN, type CampaignOperation, type OperationGoal } from '@/config/campaign';
 import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
-import type { CountryId } from '@/shared/types';
+import { TICK_RATE_HZ, type CountryId, type MatchObjective, type PlayerId } from '@/shared/types';
 import { isObject, localStore } from './localStore';
 import type { SkirmishSetup } from './skirmish';
 
@@ -42,6 +42,13 @@ export function campaignRivals(op: CampaignOperation, nation: CountryId): Countr
   const mine = blocOf(nation);
   const across = others.filter((id) => blocOf(id) !== mine);
   return [...from(across, op.turn), ...from(others.filter((id) => !across.includes(id)), op.turn)].slice(0, op.rivals);
+}
+
+/** An operation's goal as the simulation judges it for `nationId`. */
+export function matchObjective(goal: OperationGoal, nationId: PlayerId): MatchObjective {
+  if (goal.kind === 'destroy') return { nationId, ...goal };
+  const { minutes, ...rest } = goal;
+  return { nationId, ...rest, ticks: minutes * 60 * TICK_RATE_HZ };
 }
 
 export function campaignSetup(op: CampaignOperation, nation: CountryId, playerName: string): SkirmishSetup {

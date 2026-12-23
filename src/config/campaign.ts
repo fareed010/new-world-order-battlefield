@@ -7,6 +7,12 @@ import type { DayTime } from '@/lib/battleConditions';
 import type { AIDifficultyId, CountryId } from '@/shared/types';
 import type { MapId } from './maps/catalog';
 
+/** What wins an operation besides defeating every rival, in minutes; the simulation judges it (MatchConfig.objective). */
+export type OperationGoal =
+  | { kind: 'survive'; minutes: number }
+  | { kind: 'hold'; structureId: 'border_checkpoint' | 'oil_derrick'; count: number; minutes: number }
+  | { kind: 'destroy'; role: 'construction' };
+
 export interface CampaignOperation {
   id: string;
   codename: string;
@@ -17,6 +23,8 @@ export interface CampaignOperation {
   opening: string;
   /** What to do. */
   objective: string;
+  /** Absent = only defeating every rival wins. */
+  goal?: OperationGoal;
   difficulty: AIDifficultyId;
   /** How many nations oppose you. */
   rivals: number;
@@ -26,7 +34,7 @@ export interface CampaignOperation {
   partner?: CountryId;
   /** Supply drops, satellites and convoys. */
   mapEvents: boolean;
-  /** A win within this many minutes earns the star. */
+  /** A win within this many minutes earns the star; less than the goal's own time means defeating every rival. */
   starMinutes: number;
 }
 
@@ -38,7 +46,8 @@ export const CAMPAIGN: readonly CampaignOperation[] = [
     weather: 'clear',
     time: 'day',
     opening: 'You land alone, with open ground on every side and ore far apart.',
-    objective: 'Build a base and defeat the one rival.',
+    objective: 'Destroy the rival Construction Yard.',
+    goal: { kind: 'destroy', role: 'construction' },
     difficulty: 'easy',
     rivals: 1,
     turn: 0,
@@ -52,13 +61,14 @@ export const CAMPAIGN: readonly CampaignOperation[] = [
     weather: 'rain',
     time: 'day',
     opening: 'Brazil fights beside you from the first minute.',
-    objective: 'Defeat the rival together with your ally.',
+    objective: 'Hold a Border Checkpoint for 7 minutes in all. Your ally counts too.',
+    goal: { kind: 'hold', structureId: 'border_checkpoint', count: 1, minutes: 7 },
     difficulty: 'easy',
     rivals: 1,
     turn: 1,
     partner: 'brazil',
     mapEvents: true,
-    starMinutes: 15,
+    starMinutes: 10,
   },
   {
     id: 'lantern-strait',
@@ -67,12 +77,13 @@ export const CAMPAIGN: readonly CampaignOperation[] = [
     weather: 'clear',
     time: 'night',
     opening: 'A night landing on a narrow island chain. Lamps give every base away.',
-    objective: 'Find the rival in the dark and defeat it.',
+    objective: 'Survive for 15 minutes.',
+    goal: { kind: 'survive', minutes: 15 },
     difficulty: 'medium',
     rivals: 1,
     turn: 2,
     mapEvents: true,
-    starMinutes: 20,
+    starMinutes: 14,
   },
   {
     id: 'grey-channel',
@@ -81,12 +92,13 @@ export const CAMPAIGN: readonly CampaignOperation[] = [
     weather: 'overcast',
     time: 'day',
     opening: 'Three nations land on one island. Nobody is allied.',
-    objective: 'Be the last of the three.',
+    objective: 'Hold 2 Border Checkpoints at once, for 5 minutes in all.',
+    goal: { kind: 'hold', structureId: 'border_checkpoint', count: 2, minutes: 5 },
     difficulty: 'medium',
     rivals: 2,
     turn: 0,
     mapEvents: true,
-    starMinutes: 25,
+    starMinutes: 12,
   },
   {
     id: 'stone-bridges',
@@ -95,7 +107,8 @@ export const CAMPAIGN: readonly CampaignOperation[] = [
     weather: 'snow',
     time: 'day',
     opening: 'Two against two in the snow, with Germany on your side.',
-    objective: 'Defeat both allied rivals. The river fords decide who gets through.',
+    objective: 'Destroy every rival Construction Yard. The river fords decide who gets through.',
+    goal: { kind: 'destroy', role: 'construction' },
     difficulty: 'medium',
     rivals: 2,
     turn: 1,
@@ -110,12 +123,13 @@ export const CAMPAIGN: readonly CampaignOperation[] = [
     weather: 'dust',
     time: 'evening',
     opening: 'A dust storm at sunset. No supply drops or convoys: you have what you mine.',
-    objective: 'Outproduce and defeat the rival.',
+    objective: 'Hold an Oil Derrick for 8 minutes in all.',
+    goal: { kind: 'hold', structureId: 'oil_derrick', count: 1, minutes: 8 },
     difficulty: 'normal',
     rivals: 1,
     turn: 1,
     mapEvents: false,
-    starMinutes: 25,
+    starMinutes: 15,
   },
   {
     id: 'white-steppe',
@@ -124,12 +138,13 @@ export const CAMPAIGN: readonly CampaignOperation[] = [
     weather: 'snow',
     time: 'night',
     opening: 'Four nations, a long front, snow and little light.',
-    objective: 'Outlast all three rivals.',
+    objective: 'Survive for 20 minutes.',
+    goal: { kind: 'survive', minutes: 20 },
     difficulty: 'normal',
     rivals: 3,
     turn: 0,
     mapEvents: true,
-    starMinutes: 35,
+    starMinutes: 18,
   },
   {
     id: 'full-circle',
@@ -138,7 +153,7 @@ export const CAMPAIGN: readonly CampaignOperation[] = [
     weather: 'clear',
     time: 'day',
     opening: 'All five nations start at home, with the whole Earth between them.',
-    objective: 'Win the world war.',
+    objective: 'Win the world war: defeat all four rivals.',
     difficulty: 'normal',
     rivals: 4,
     turn: 0,

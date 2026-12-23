@@ -127,6 +127,8 @@ export const TERRITORY_INTERVAL_TICKS = 10;
 
 /** ownerId of neutral (uncaptured) tech buildings. Never a valid player id. */
 export const NEUTRAL_OWNER_ID = '';
+/** A hostile ground unit within this many tiles of a held building stops the clock of a hold goal (objective.ts). */
+export const HOLD_CONTEST_TILES = 3;
 /** Most nations in one match (SimState.winnerMask is a 16-bit nation mask). */
 export const MAX_NATIONS = 16;
 

@@ -255,6 +255,9 @@ export const AI_ALLY_SURPLUS_CREDITS = 3000;
 /** The AI flies a unit to its attack only with this many times the price of an Airlift in the bank. */
 export const AI_AIRLIFT_RESERVE = 4;
 
+/** While a rival holds a building to win (MatchConfig.objective), an AI sends another squad to it this often. */
+export const AI_CONTEST_INTERVAL_TICKS = (MINUTE * 3) / 2;
+
 /**
  * Early raids (MatchConfig.raids, SIM_VERSION 84): each AI nation's first raid leaves in time to arrive about now, and
  * each later one this much after the one before. On the world map nobody fought the player for eight minutes.

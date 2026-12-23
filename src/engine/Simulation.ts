@@ -85,6 +85,7 @@ import {
 import { isMiningStructure, structureDuty, unitDuty } from '@/config/roles';
 import { airliftRefusal, airliftUnit, landingSpot } from './airlift';
 import { MapEvents, type MapEventNews } from './mapEvents';
+import { Objective, validObjective, type ObjectiveStatus } from './objective';
 import { placeTechSites } from './techSites';
 import { VETERANCY_RANKS, rankForKills } from '@/config/veterancy';
 import { ABILITIES, ABILITY_IDS, CRUSH_RADIUS, DRIVEN_BONUS, abilityOf, crushes } from '@/config/driving';
@@ -320,6 +321,7 @@ export class Simulation {
   private powerEvents: PowerEvent[] = [];
   /** Only with MatchConfig.mapEvents. */
   private readonly mapEvents: MapEvents | null = null;
+  private readonly objective: Objective | null = null;
   private readonly pathfinder: Pathfinder;
   /** Static terrain connectivity per movement domain (computed once at map load; -1 = not traversable). */
   private readonly groundComp: Int32Array;
@@ -480,6 +482,13 @@ export class Simulation {
       );
       this.st.mapEvents = this.mapEvents.active;
     }
+    const goal = validObjective(config.objective, (id) => this.playersById.has(id));
+    if (goal) this.objective = new Objective({ state: this.st, isAllied: (a, b) => this.isAllied(a, b), isHostile: (a, b) => this.isHostile(a, b) }, goal);
+  }
+
+  /** The match's special goal and how far it is, or null when only defeating every rival wins. */
+  get objectiveStatus(): ObjectiveStatus | null {
+    return this.objective?.status ?? null;
   }
 
   /** What happened with the events on the map after `sinceTick`, for announcements. Render only. */
@@ -1614,6 +1623,7 @@ export class Simulation {
       if (z.superweaponTicks !== undefined) h = hashInt(hashInt(h, 0x5357), z.superweaponTicks); // SIM_VERSION 74; only when set
     }
     if (this.mapEvents) h = this.mapEvents.hash(h); // SIM_VERSION 81; only in matches with events
+    if (this.objective) h = this.objective.hash(h); // SIM_VERSION 87; only in matches with an objective
     const zones = finalizeHash(h);
     h = HASH_SEED;
     h = hashInt(h, st.entities.length);
@@ -5433,12 +5443,21 @@ export class Simulation {
     // the match goes on until the notice ends (the two then fight) or one side is defeated.
     const oneGroup = alive.every((p) => p.allianceId === alive[0].allianceId && (alive.length < 2 || p.leaveAtTick < 0));
     if (alive.length === 0 || oneGroup) {
-      st.phase = 'finished';
-      let mask = 0;
-      if (alive.length > 0) for (const p of st.players) if (p.allianceId === alive[0].allianceId) mask |= 1 << p.index;
-      st.winnerMask = mask;
-      st.winnerId = this.winnerFromMask(mask);
+      this.finish(alive.length > 0 ? alive[0].allianceId : null);
+      return;
     }
+    const nation = this.objective && this.playersById.get(this.objective.status.goal.nationId);
+    if (nation && this.objective?.update(nation)) this.finish(nation.allianceId);
+  }
+
+  /** Ends the match with a win for one alliance, or a draw. */
+  private finish(allianceId: number | null): void {
+    const { st } = this;
+    let mask = 0;
+    for (const p of st.players) if (p.allianceId === allianceId) mask |= 1 << p.index;
+    st.phase = 'finished';
+    st.winnerMask = mask;
+    st.winnerId = this.winnerFromMask(mask);
   }
 
   /**

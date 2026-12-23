@@ -316,8 +316,10 @@ export const PARKED_HOLD_MS = 45_000;
  * 86: (globe loop 62) the war at sea (MatchConfig.navies): ships are cheaper and stronger (FLEET_MODIFIERS), and on the World, Japan and United Kingdom maps AI nations
  *     from Regular up build a Naval Yard and a fleet, attack along the coast and land troops by transport. Matches
  *     without the setting play as before.
+ * 87: (globe loop 79) goals (MatchConfig.objective): one nation can also win by surviving, by holding buildings or by
+ *     destroying a kind of building. Matches without one play as before.
  */
-export const SIM_VERSION = 86;
+export const SIM_VERSION = 87;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -829,6 +831,15 @@ export interface BlocPreview {
   solo: CountryId[];
 }
 
+/** A goal that wins the match for one nation and its allies, besides defeating every rival (src/engine/objective.ts). */
+export type MatchObjective = { nationId: PlayerId } & (
+  | { kind: 'survive'; ticks: number }
+  /** The nation and its allies hold at least `count` such buildings, no hostile unit beside them, for `ticks` in all. */
+  | { kind: 'hold'; structureId: string; count: number; ticks: number }
+  /** No hostile nation has a building of this role left. */
+  | { kind: 'destroy'; role: 'construction' }
+);
+
 /** Final, immutable setup every client needs to start an identical simulation. */
 export interface MatchConfig {
   matchId: string;
@@ -873,6 +884,8 @@ export interface MatchConfig {
    * the sea matters (src/config/ai.ts, AI_NAVAL_MAPS). Absent = no, as in every match before SIM_VERSION 86.
    */
   navies?: boolean;
+  /** A goal that wins besides defeating every rival. Absent = none, as in every match before SIM_VERSION 87. */
+  objective?: MatchObjective;
   /**
    * Seats (design (a)): who may issue commands for which nation. Validated identically by every sim
    * (invalid entries are dropped, see Simulation). Every nation left without a valid seat gets an

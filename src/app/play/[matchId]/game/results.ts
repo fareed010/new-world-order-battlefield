@@ -16,6 +16,7 @@ import type { Simulation } from '@/engine';
 import { BLOCS } from '@/config/blocs';
 import type { PlayerState } from '@/engine/types';
 import type { PlayerId } from '@/shared/types';
+import { goalWonText } from './operationGoal';
 
 export type ResultTone = 'win' | 'loss' | 'neutral';
 
@@ -96,6 +97,7 @@ export function finishedCopy(sim: Simulation, localNationId: PlayerId, legacyWin
   const winners = st.players.filter((p) => isWinnerIndex(st.winnerMask, p.index));
   const won = !!me && isWinnerIndex(st.winnerMask, me.index);
   if (winners.length === 0) return { title: 'Draw', tone: 'neutral', body: 'No commander survived.', eliminated: false };
+  const goal = won && sim.objectiveStatus?.met ? goalWonText(sim.objectiveStatus) : null;
   // Every beaten nation was abandoned (all its commanders left): say so, nothing was "eliminated".
   const beaten = st.players.filter((p) => !isWinnerIndex(st.winnerMask, p.index));
   const allLeft = beaten.length > 0 && beaten.every((p) => p.abandonedAtTick >= 0);
@@ -103,7 +105,7 @@ export function finishedCopy(sim: Simulation, localNationId: PlayerId, legacyWin
   const why = !won && me ? lossReason(me) : '';
   if (winners.length === 1) {
     return won
-      ? { title: 'Victory', tone: 'win', body: allLeft ? 'Your opponents abandoned the battle.' : 'All enemy forces have been eliminated.', eliminated: false }
+      ? { title: 'Victory', tone: 'win', body: goal ? goal : allLeft ? 'Your opponents abandoned the battle.' : 'All enemy forces have been eliminated.', eliminated: false }
       : { title: 'Defeat', tone: 'loss', body: `${why}${legacyWinnerName ?? winners[0].name} controls the battlefield.`, eliminated: false };
   }
   const allied = `Allied victory: ${winnerNames(sim).join(', ')}`;
@@ -111,7 +113,7 @@ export function finishedCopy(sim: Simulation, localNationId: PlayerId, legacyWin
   if (me.defeated) {
     return { title: 'Allied victory', tone: 'win', body: `${allied}. Your nation was eliminated, but your alliance held the field.`, eliminated: true };
   }
-  return { title: 'Allied victory', tone: 'win', body: `${allied}. ${allLeft ? 'The opposing commanders abandoned the battle.' : 'All enemy forces have been eliminated.'}`, eliminated: false };
+  return { title: 'Allied victory', tone: 'win', body: `${allied}. ${goal ? goal : allLeft ? 'The opposing commanders abandoned the battle.' : 'All enemy forces have been eliminated.'}`, eliminated: false };
 }
 
 /**
