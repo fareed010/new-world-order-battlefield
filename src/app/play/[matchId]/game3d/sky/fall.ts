@@ -24,7 +24,7 @@ interface Style {
 const STYLES: Readonly<Record<Kind, Style>> = {
   rain: { velocity: [1.5, -11, 1.1], length: 0.4, width: 0.0052, sway: 0, alpha: 0.33, tint: [1.6, 1.66, 1.72] },
   snow: { velocity: [0.5, -0.95, 0.36], length: 0, width: 0.013, sway: 0.16, alpha: 0.85, tint: [1.75, 1.8, 1.9] },
-  dust: { velocity: [4.6, -0.12, 3.3], length: 0.22, width: 0.006, sway: 0.1, alpha: 0.32, tint: [1.15, 1.05, 0.9] },
+  dust: { velocity: [7.4, -0.15, 5.35], length: 0.1, width: 0.007, sway: 0.16, alpha: 0.5, tint: [1.35, 1.2, 0.95] },
 };
 
 const VERTEX = /* glsl */ `

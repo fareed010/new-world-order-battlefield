@@ -127,3 +127,11 @@ export const CLEAR_AIR = 0.0052;
 export function hazeOf(w: Readonly<Weather>): number {
   return CLEAR_AIR * (1 + 0.9 * w.rain + 1.1 * w.snow + 2.2 * w.dust + 0.2 * w.cloud);
 }
+
+/**
+ * A dust storm at eye level: a wall that closes the view about `wall` tiles away, thin within the sight of units, and
+ * gusts that run past before it, each hiding at most `gust` of what is behind it for a moment.
+ */
+export const STORM = { wall: 22, gust: 0.17 } as const;
+/** Share of a thing `far` tiles away that the wall hides. */
+export const wallOf = (far: number): number => 1 - Math.exp(-((far / STORM.wall) ** 4));

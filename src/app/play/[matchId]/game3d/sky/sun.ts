@@ -4,23 +4,21 @@ import { Color, MathUtils, Vector3 } from 'three';
 
 /** Local hour a match starts at when nothing else is said. */
 export const FIRST_HOUR = 9;
-/** Real seconds per local hour, by day and by night: nights pass quickly. */
-const DAY_HOUR_S = 150;
-const NIGHT_HOUR_S = 50;
-const DAWN = 5;
-const DUSK = 19;
-const DAY_S = (DUSK - DAWN) * DAY_HOUR_S;
-const CYCLE_S = DAY_S + (24 - DUSK + DAWN) * NIGHT_HOUR_S;
+/** Real seconds the first local hour of a match takes. */
+const HOUR_S = 150;
+/** The parts of a day, each up to an hour (past midnight counted on) the sun or moon nears but never reaches. */
+const PARTS = [
+  { from: 5, last: 16.9 },
+  { from: 17, last: 18.4 },
+  { from: 19, last: 27.5 },
+] as const;
 
-/** Seconds from dawn to a local hour. */
-function sinceDawn(hour: number): number {
-  return hour >= DAWN && hour < DUSK ? (hour - DAWN) * DAY_HOUR_S : DAY_S + ((hour - DUSK + 24) % 24) * NIGHT_HOUR_S;
-}
-
-/** Local hour after `seconds` of a match that began at `start`. */
+/** Local hour after `seconds` of a match that began at `start`: a battle by night, by day or at sunset stays one. */
 export function hourAt(seconds: number, start = FIRST_HOUR): number {
-  const s = (seconds + sinceDawn(start)) % CYCLE_S;
-  return s < DAY_S ? DAWN + s / DAY_HOUR_S : (DUSK + (s - DAY_S) / NIGHT_HOUR_S) % 24;
+  const from = start < PARTS[0].from ? start + 24 : start;
+  const { last } = PARTS.findLast((p) => from >= p.from) ?? PARTS[0];
+  const left = Math.max(0.01, last - from);
+  return (from + left * (1 - Math.exp(-seconds / (HOUR_S * left)))) % 24;
 }
 
 const LATITUDE = MathUtils.degToRad(36);

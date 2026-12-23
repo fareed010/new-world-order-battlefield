@@ -53,12 +53,24 @@ const WIND = { x: 0.55, z: 0.4 };
 const GROUND_BOUNCE = 0.2;
 /** Brightest a clear sky gets, so noon does not wash out next to sunlit ground. */
 const SKY_LEVEL = 0.34;
-/** How strongly the white glare near the horizon is held back. */
+/** How strongly the white glare near the horizon is held back, and where the glow round the sun levels off. */
 const SOFTEN = 0.55;
+const SHOULDER = 0.6;
+const SHOULDER_BEND = 1.3;
+/** Brightness of the sun's own disc in a clear sky. */
+const DISC = 7;
+/** Without a step anywhere, or the glow of a low sun would show an edge. The dome does the same (DOME_END). */
+function soften(peak: number): number {
+  const shown = peak / (1 + SOFTEN * peak);
+  const over = Math.max(0, shown - SHOULDER);
+  return Math.min(shown, SHOULDER) + over / (1 + SHOULDER_BEND * over);
+}
 const MOON = new Color(0.5, 0.64, 1);
 /** A closed sky and blown sand at noon. */
 const OVERCAST = new Color(0.5, 0.54, 0.6);
-const SAND = new Color(0.66, 0.47, 0.27);
+const SAND = new Color(0.44, 0.235, 0.07);
+/** Sunlight that has come through blown sand. */
+const SANDY_SUN = new Color(1, 0.6, 0.28);
 /** Lightning: one chance in every slot of this many seconds, and how fast a flash dies away. */
 const STORM_S = 13;
 const FLASH_S = 0.22;
@@ -72,12 +84,19 @@ uniform sampler2D tBands;
 uniform vec4 lowHaze; // colour, and how far the view is at eye level
 uniform vec3 lowGlow;
 uniform vec4 shut; // closed sky: colour, and how closed
-uniform float lowDrift;`;
+uniform float lowDrift;
+uniform vec3 warm; // colour of the sunlight, its strongest part 1`;
 /** The film-friendly sky, and bands of haze low in it, so land and sky meet in depth and not on a line. */
 const DOME_END = /* glsl */ `
-  vec3 c = min( gl_FragColor.rgb, vec3( 40.0 ) ) * fade;
+  vec3 c = max( gl_FragColor.rgb, 0.0 );
+  // Only the disc is ever this bright. Cloud before it dims it step by step until it is gone.
+  float disc = smoothstep( 9.0, 15.0, log2( 1.0 + max( c.r, max( c.g, c.b ) ) ) );
+  c *= fade;
   float peak = max( c.r, max( c.g, c.b ) );
-  if ( peak < 8.0 ) c /= 1.0 + ${SOFTEN.toFixed(3)} * peak;
+  float shown = peak / ( 1.0 + ${SOFTEN.toFixed(3)} * peak ), over = max( shown - ${SHOULDER.toFixed(3)}, 0.0 );
+  c *= ( min( shown, ${SHOULDER.toFixed(3)} ) + over / ( 1.0 + ${SHOULDER_BEND.toFixed(3)} * over ) ) / max( peak, 1e-5 );
+  c *= mix( vec3( 1.0 ), warm, 0.75 * smoothstep( 0.0, 0.8, over ) );
+  c += warm * ${DISC.toFixed(1)} * disc * disc * min( fade * 4.0, 1.0 );
   vec3 way = normalize( vWorldPosition - cameraPosition );
   float up = max( way.y, 0.0 );
   if ( shut.a > 0.0 ) {
@@ -129,7 +148,7 @@ class DaySky implements Module3D {
   private readonly lamps: Lamps;
   private readonly bloom: UnrealBloomPass | null;
   private readonly fade = { value: 1 };
-  private readonly low = { fade: this.fade, tBands: { value: this.noise }, lowHaze: { value: new Vector4() }, lowGlow: { value: new Color() }, lowDrift: { value: 0 }, shut: { value: new Vector4() } };
+  private readonly low = { fade: this.fade, tBands: { value: this.noise }, lowHaze: { value: new Vector4() }, lowGlow: { value: new Color() }, lowDrift: { value: 0 }, warm: { value: new Color(1, 1, 1) }, shut: { value: new Vector4() } };
   private readonly sunDir = new Vector3();
   private readonly lit = new Vector3();
   private readonly probed = new Vector3();
@@ -272,7 +291,7 @@ class DaySky implements Module3D {
       // One light: it is dark when the sun hands over to the moon opposite.
       if (up > -0.03) {
         env.sunDirection.copy(sun);
-        sunColor(up, this.sun.color);
+        sunColor(up, this.sun.color).lerp(this.tint.copy(SANDY_SUN).multiplyScalar(this.sun.color.r), 0.75 * this.weather.dust);
         this.sun.intensity = 4.6 * sunlight * (1 - 0.8 * shut);
       } else {
         env.sunDirection.copy(sun).negate();
@@ -281,6 +300,8 @@ class DaySky implements Module3D {
         this.sun.color.copy(MOON);
         this.sun.intensity = 2.1 * moonlight * (1 - 0.1 * shut);
       }
+      sunColor(up, this.low.warm.value);
+      this.low.warm.value.multiplyScalar(1 / this.low.warm.value.r);
       airColor(AIR, up, 0.35, 0.3 * up, this.tint);
       this.skyScale = Math.min(1, SKY_LEVEL / (this.tint.r * 0.3 + this.tint.g * 0.5 + this.tint.b * 0.2));
       this.sun.position.copy(env.sunDirection);
@@ -292,7 +313,7 @@ class DaySky implements Module3D {
       if (this.air) this.air.clouds.z = 0.75 * Math.max(sunlight, 0.3 * moonlight) * (1 - 0.8 * shut);
       const { cloud, dust } = this.weather;
       this.closed.copy(OVERCAST).lerp(SAND, dust / Math.max(1e-3, dust + cloud)).multiplyScalar(0.1 + 0.9 * day);
-      this.low.shut.value.set(this.closed.r / this.skyScale, this.closed.g / this.skyScale, this.closed.b / this.skyScale, Math.min(0.97, Math.max(cloud, dust * 0.9)));
+      this.low.shut.value.set(this.closed.r / this.skyScale, this.closed.g / this.skyScale, this.closed.b / this.skyScale, Math.min(0.97, Math.max(cloud, dust * 0.97)));
     }
     if (bake && (sun.angleTo(this.probed) >= PROBE_STEP || Math.abs(shut - this.castProbed) >= CAST_PROBE_STEP)) this.bakeLight();
   }
@@ -359,13 +380,13 @@ class DaySky implements Module3D {
     this.look.y = 0;
     this.look.normalize();
     airColor(AIR, this.sunDir.y, 0.05, this.look.dot(this.sunDir) * 0.8, this.haze.color).multiplyScalar(this.skyScale);
-    const { r, g, b } = this.haze.color;
-    this.haze.color.multiplyScalar(1 / (1 + SOFTEN * Math.max(r, g, b)));
+    const glare = Math.max(1e-5, this.haze.color.r, this.haze.color.g, this.haze.color.b);
+    this.haze.color.multiplyScalar(soften(glare) / glare);
     const night = this.night.material.uniforms.amount.value as number;
     this.haze.color.r += 0.03 * night;
     this.haze.color.g += 0.045 * night;
     this.haze.color.b += 0.075 * night;
-    this.haze.color.lerp(this.tint.copy(this.closed).multiplyScalar(0.92), 0.9 * this.low.shut.value.w);
+    this.haze.color.lerp(this.tint.copy(this.closed).multiplyScalar(0.92), Math.max(0.9, this.weather.dust) * this.low.shut.value.w);
     this.haze.density = (1 - space) * (hazeOf(weather) / (1 + view.altitude * 0.06));
     const flash = frame.reducedMotion || weather.rain < 0.6 ? 0 : this.lightning(seconds) * (1 - space);
     this.ctx.scene.environmentIntensity = MathUtils.lerp(2, 0.8, env.daylight) * (1 + NIGHT_LIFT * this.lift);

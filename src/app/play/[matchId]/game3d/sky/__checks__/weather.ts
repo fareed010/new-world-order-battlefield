@@ -6,7 +6,8 @@ import { Color } from 'three';
 import { luminance, meter, unseenGain } from '../grade';
 import './farLand';
 import './order';
-import { WEATHERS, hazeOf, settled, spell, startHour, weatherAt, type Weather } from '../weather';
+import { hourAt } from '../sun';
+import { STORM, WEATHERS, hazeOf, settled, spell, startHour, wallOf, weatherAt, type Weather } from '../weather';
 
 const blank = (): Weather => ({ cloud: 0, rain: 0, snow: 0, dust: 0, wet: 0, lying: 0 });
 const MAPS = ['aus', 'jpn', 'deu', 'usa', 'gbr', 'bra', 'rus', 'chn', 'irn', 'world', 'random'];
@@ -19,6 +20,19 @@ for (let seed = 0; seed < 2000; seed++) {
   if (h > 19 || h < 5) night++;
 }
 assert(starts.size >= 8 && night > 200 && night < 700, `start hours vary, some at night (${starts.size} hours, ${night} of 2000 at night)`);
+
+// A battle by night, by day or at sunset stays one, however long it lasts, and its clock never jumps.
+const part = (h: number) => (h >= 19 || h < 5 ? 'night' : h >= 17 ? 'evening' : 'day');
+for (const start of starts) {
+  let was = start;
+  for (let s = 0; s <= 3 * 3600; s += 5) {
+    const h = hourAt(s, start);
+    assert.equal(part(h), part(start), `a match from ${start}:00 has ${h.toFixed(1)}:00 after ${s} s`);
+    const step = (h - was + 24) % 24;
+    assert(step < 0.05, `from ${start}:00 the clock jumps by ${step.toFixed(2)} hours at ${s} s`);
+    was = h;
+  }
+}
 
 for (const map of MAPS) {
   const seen = new Set<string>();
@@ -43,9 +57,11 @@ for (const map of MAPS) {
 // An enemy at the far end of the best sight on the field keeps nearly all of its contrast in any weather.
 const sight = Math.max(...Object.values(BASE_UNITS).map((u) => u.sightTiles));
 for (const kind of WEATHERS) {
-  const lost = 1 - Math.exp(-((hazeOf(settled(kind, blank())) * sight) ** 2));
+  const w = settled(kind, blank());
+  const lost = 1 - Math.exp(-((hazeOf(w) * sight) ** 2)) * (1 - w.dust * wallOf(sight));
   assert(lost < 0.08, `${kind} hides ${(lost * 100).toFixed(1)}% of an enemy ${sight} tiles away`);
 }
+assert(wallOf(STORM.wall * 1.5) > 0.98, 'a dust storm closes the view');
 console.log(`weather check passed (${MAPS.length} maps, sight ${sight} tiles)`);
 
 // The grade: a white sheet in the open as measured in the running sky, [light, daylight, how closed the sky is].

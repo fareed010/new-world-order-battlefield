@@ -21,6 +21,7 @@ import {
 } from 'three';
 import { FullScreenQuad, Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { LAMP_SLOTS, type Lamps } from './lamps';
+import { STORM } from './weather';
 
 const VERTEX = /* glsl */ `
 varying vec2 vUv;
@@ -241,7 +242,10 @@ void main() {
         // Sand runs over the ground in streamers.
         vec2 q = vec2( dot( w.xz, vec2( 0.81, 0.586 ) ), dot( w.xz, vec2( -0.586, 0.81 ) ) );
         float stream = texture2D( tNoise, vec2( q.x / 34.0 - time * 0.13, q.y / 5.0 ) ).r * texture2D( tNoise, vec2( q.x / 13.0 - time * 0.3, q.y / 2.6 + 0.4 ) ).r;
-        color.rgb = mix( color.rgb, haze, smoothstep( 0.27, 0.5, stream ) * weather.w * low * land * 0.34 * smoothstep( 1.0, 5.0, away ) * open * ( 1.0 - 0.7 * hidden ) * mix( 0.5, 1.0, layer.w ) );
+        // From above, whole sheets of it cross the field under what stands there.
+        float sheet = texture2D( tNoise, vec2( q.x - time * 5.0, q.y ) / vec2( 61.0, 23.0 ) ).r * 0.62 + texture2D( tNoise, vec2( q.x - time * 7.0, q.y ) / vec2( 17.0, 7.0 ) + 0.3 ).r * 0.38;
+        float blown = max( 0.45 * smoothstep( 0.24, 0.48, stream ), 0.5 * smoothstep( 0.44, 0.68, sheet ) * ( 1.0 - layer.w ) );
+        color.rgb = mix( color.rgb, haze * mix( vec3( 0.8, 0.68, 0.52 ), vec3( 1.0 ), layer.w ), blown * weather.w * mix( 0.3, 1.0, smoothstep( 0.16, 0.05, up ) ) * mix( 1.0, land, layer.w ) * smoothstep( 1.0, 5.0, away ) * open * ( 1.0 - 0.7 * hidden ) );
       }
       if ( lamps > 0 ) {
         float own = grey( color.rgb );
@@ -282,6 +286,30 @@ void main() {
       vec3 known = max( mix( vec3( grey( color.rgb ) ), color.rgb, 1.45 ), 0.0 ) * min( 1.0, grey( unseen ) * 1.3 );
       color.rgb = mix( color.rgb, mix( color.rgb * unseen, known, smoothstep( 0.08, 0.46, sight ) ), hidden );
     }
+  }
+  // A dust storm: gusts that run past near the ground, and behind them a wall of dust.
+  if ( weather.w * layer.w > 0.01 ) {
+    vec3 eye = cameraWorld[ 3 ].xyz, way = ( cameraWorld * vec4( p, 1.0 ) ).xyz - eye;
+    float far = length( way );
+    way /= far;
+    float clear = 1.0, bulk = 0.5, d = 1.6;
+    for ( int i = 0; i < 7; i ++ ) {
+      if ( d > far ) break;
+      vec3 at = eye + way * d;
+      float up = max( at.y - textureLod( ground, at.xz / size, 0.0 ).r, 0.0 );
+      vec2 q = vec2( dot( at.xz, vec2( 0.81, 0.586 ) ) - time * 4.6, dot( at.xz, vec2( -0.586, 0.81 ) ) ) + up * vec2( 0.9, 1.3 );
+      float puff = textureLod( tNoise, q / vec2( 29.0, 17.0 ), 0.0 ).r * 0.6 + textureLod( tNoise, ( q - vec2( time * 1.7, 0.0 ) ) / vec2( 8.3, 4.9 ) + 0.37, 0.0 ).r * 0.4;
+      float thick = smoothstep( 0.4, 0.68, puff ) * exp( -up * 0.3 ) * smoothstep( 0.0, 0.4 * d, far - d );
+      clear *= 1.0 - thick * ( d < 9.0 ? GUST : 0.42 );
+      bulk = mix( bulk, puff, thick );
+      d *= 1.68;
+    }
+    float wall = far / WALL;
+    wall *= wall;
+    // The sky brings its own.
+    float hides = 1.0 - clear * ( depth < 0.999999 ? exp( -wall * wall ) : 1.0 );
+    float s = max( dot( way, sun ), 0.0 );
+    color.rgb = mix( color.rgb, haze * ( 0.45 + 1.1 * bulk ) + glow * 0.3 * pow( s, 6.0 ), hides * weather.w * layer.w );
   }
   // Beams in the air, denser in rain, snow and dust.
   if ( lamps > 0 ) {
@@ -365,7 +393,7 @@ export class AirPass extends Pass {
       : null;
     this.composite = new ShaderMaterial({
       ...NO_FILTER,
-      defines: withOcclusion ? { OCCLUSION: '', LAMPS: LAMP_SLOTS } : { LAMPS: LAMP_SLOTS },
+      defines: { LAMPS: LAMP_SLOTS, WALL: STORM.wall.toFixed(1), GUST: STORM.gust.toFixed(3), ...(withOcclusion ? { OCCLUSION: '' } : {}) },
       vertexShader: VERTEX,
       fragmentShader: COMPOSITE,
       uniforms: {
