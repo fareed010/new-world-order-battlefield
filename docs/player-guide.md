@@ -8,23 +8,24 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
 
 ## 1. Getting into a match
 
-- **Choose your nation** (home page): click it on the globe or in the row below. It is remembered, and both
-  play buttons use it.
-- **Choose a battlefield** (home page, **Battlefield** tab): click a country on the globe or a name below it. Until you
-  pick another it is your nation's homeland. The panel beside it shows terrain, climate and rivals.
-- **Play vs AI**: one click into an offline battle there, your nation against one AI nation, a different one after each
+- **The main menu** opens on your nation's forward base. **PLAY** starts a battle at once, and the line under it says
+  which. Every other page lies over the same scene. Mouse, touch, arrow keys with Enter and Esc, or a gamepad all work.
+- **Choose your nation** (**Nation**): it is remembered, the base behind the menu becomes its own, and every way to play uses it.
+- **Choose a battlefield** (**Nation**, **Battlefield** tab): the camera lifts to the Earth. Click a country there or its name
+  in the panel. Until you pick another it is your nation's homeland. The panel shows terrain, climate and rivals.
+- **PLAY** (or press P): one press into an offline battle there, your nation against one AI nation, a different one after each
   battle. On World War you face the other four. The AI starts at Recruit.
-- **Quick match** (or press P): online. It finds an open briefing (a lobby) or starts one and takes you to the
+- **Quick match** (**Multiplayer**): online. It finds an open briefing (a lobby) or starts one and takes you to the
   room with your nation. If another commander already leads that nation you get the next free one.
-- **Custom skirmish** (under "More ways to play", or `/skirmish`): pick the nation, the map and how strong the
+- **Custom battle**: pick the nation, the map, the weather and how strong the
   opponents are. Alliances, more AI nations and partner nations are under **Advanced**. It remembers your last setup.
-- **Daily operation** (home page): a one-click skirmish that changes every UTC day: a superpower against an AI
-  superpower from the other starting bloc. The home page also ticks each of the five superpowers you have won with.
-- **Campaign** (home page, **Campaign** tab): eight linked operations around the Earth, from a first landing in Australia to a
+- **Daily operation** (the card at the lower right): a one-click battle that changes every UTC day: a superpower against an AI
+  superpower from the other starting bloc. After a battle the card also offers a rematch.
+- **Campaign**: eight linked operations around the Earth, from a first landing in Australia to a
   world war, led by whichever nation you have chosen. Each has its own map, weather, hour, start and objective. Winning
   one opens the next, at any difficulty: after a defeat you can take the same operation on with an easier AI. A quick
   win earns a star. The globe shows the route and how far you are. Progress is kept on this device.
-- **Play with friends / Join with a code** (under "More ways to play"): a private room. When you
+- **Play with friends / Join with a code** (**Multiplayer**): a private room. When you
   invite, choose **Same team** (friends join your nation and share its roles; an AI opponent joins with them if
   there is no other nation yet) or **Versus** (they lead their own nation). Friends who type the code lead their own nation.
   The host can list the room publicly on `/matches`.

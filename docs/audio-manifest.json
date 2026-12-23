@@ -207,7 +207,7 @@
       "kind": "sfx",
       "file": "public/audio/sfx/ui_deploy.mp3",
       "prompt": "Synthesised by scripts/buildUiSounds.ts. A main breaker: the latch lifts, the bar slams home, the cabinet settles.",
-      "trigger": "A battle launches: START_MATCH arrives in the lobby, Start skirmish, or Play vs AI on Home.",
+      "trigger": "A battle launches: START_MATCH arrives in the lobby, Start battle, or Play vs AI on Home.",
       "priority": 3,
       "notes": ""
     },

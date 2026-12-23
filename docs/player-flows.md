@@ -37,7 +37,7 @@ Scores are 1-5.
 - the visual rules;
 - REGROUP as phase 2.
 
-Where A and B differ on where the lobby sits, B wins: the lobby stays outside the tab shell, because its bottom CommandBar would collide with the phone TabBar.
+Where A and B differ on where the lobby sits, B wins: the lobby stays outside the menus' layout, because its CommandBar needs the bottom edge.
 
 ---
 
@@ -57,7 +57,7 @@ Every call below is a decision made under the user's delegation. Code comments a
 | D8 | **Invite links.** The short link is `/join/CODE`; the existing `/lobby?code=CODE` also works and takes the same path. With a profile, the page shows "Joining briefing CODE… Cancel" for 1.5 s and then auto-joins. On a first visit it shows one card with the generated call sign (editable) and "Join briefing", which is 1 click. A **Same team** link adds `?team=<nation>` and seats the friend in that nation (else the host's, else their own pick); without it (**Versus**), and for typed codes, friends lead their own nation. | |
 | D9 | **Relay down means PLAY plays offline.** The PLAY label becomes "Play vs AI" and starts Play vs AI right away: the selected nation, `random` map and one AI. No toast: the button already says so. When the relay was not known to be down, a toast offers it instead. Home's Quick match never switches to a skirmish; it offers one in the toast, since Play vs AI is beside it. | It never dead-ends. |
 | D10 | **Friends are local name pins.** There is no presence (no ids). "Invite" copies or shares your room link and shows a toast that names the friend. Hints from feed names are out of scope. | Honest about what we can know. |
-| D11 | **Navigation.** The tabs are Home `/`, Matches `/matches`, Profile `/profile` and Settings `/settings`. Home is where you play; `/play` stays for old links and lights Home, as `/skirmish` does. The game and the lobby room are outside the tab shell; the lobby keeps its TopBar plus an "HQ" link. | Full-screen game. The lobby CommandBar sits where a TabBar would be. |
+| D11 | **One game, every screen.** Home `/` is the main menu; every other page lies over the same scene in the same frame: a big title, an arrow and `Esc` back, a dark panel. There is no website navigation bar. Old addresses keep working. The lobby keeps its own bar, with "Briefing" and the way back at its left; the match has none of this. | It must feel like a game from the first second. |
 | D12 | **Visual language.** See section 9. Amber `--cta` marks only the single primary action per screen. Teal `--accent` marks active, focus and selection. Panels are squared with `bf-ticks` corners. Nothing is rounded past `rounded-sm`. There are no bright fills or bounce animations, and no emoji. | |
 | D13 | **QUICK_PLAY matching is atomic on the relay** (B), not list-then-join on the client (A). | No races, and one round trip. |
 | D14 | **Results history** is written once per matchId by the play page, from the outcome the engine already reports. Records are capped at 100. | |
@@ -89,17 +89,17 @@ Also required:
 
 ## 3. Routes
 
-There is one route group, `src/app/(hub)/`. Its layout renders the shell. Moving pages into the group changes no URLs.
+There is one route group, `src/app/(hub)/`. Its layout holds the scene behind the menus. Moving pages into the group changes no URLs.
 
 | Route | File | Purpose |
 |---|---|---|
-| `/` | `src/app/(hub)/page.tsx` (moved from `src/app/page.tsx`) | Home (section 6.1): globe nation picker and the two play buttons. |
+| `/` | `src/app/(hub)/page.tsx` | The main menu (section 6.1). Its panels have addresses: `/#campaign`, `/#multiplayer`, `/#nation`, `/#battlefield`. |
 | `/play` | `src/app/(hub)/play/page.tsx` (new) | Play hub: Quick play, Browse matches, Create briefing, Join with code, Skirmish vs AI. A static segment beside `/play/[matchId]`; the App Router resolves static segments first. |
 | `/matches` | `src/app/(hub)/matches/page.tsx` (new) | Discovery grid of listed open rooms, plus "Live battles" (the read-only feed list moved from HomeLive). |
 | `/profile` | `src/app/(hub)/profile/page.tsx` (new) | Identity, service record, history, contacts. |
 | `/settings` | `src/app/(hub)/settings/page.tsx` (new) | Identity, audio mixer, gameplay preferences, local data. |
-| `/skirmish` | `src/app/(hub)/skirmish/page.tsx` (moved) | Custom skirmish setup. Defaults come from the profile. |
-| `/join/[code]` | `src/app/join/[code]/page.tsx` (new, in the hub frame: nav + TabBar) | Invite landing (D8). |
+| `/skirmish` | `src/app/(hub)/skirmish/page.tsx` (moved) | Custom battle. Defaults come from the profile. |
+| `/join/[code]` | `src/app/join/[code]/page.tsx` (in the menus' frame, `HubFrame`) | Invite landing (D8). |
 | `/lobby` | `src/app/lobby/page.tsx` (unchanged location) | The room. With no room and no `?code`, it redirects client-side to `/play`. With `?code=`, it runs the InviteLanding behaviour. |
 | `/play/[matchId]` | unchanged | The game: no shell, redesigned results. |
 
@@ -283,18 +283,20 @@ React state holds only UI and profile data. Game state stays in the engine, as t
 ## 6. Pages and component tree (+ new, ~ changed)
 
 ```
-src/app/(hub)/layout.tsx                 + <div class="briefing hub"> SkipLink, AppNav, <main id="content">, TabBar, ToastHost, InviteWatcher
-src/app/shell/navItems.ts                + [{href,label,icon,match(pathname)}] for the 5 tabs (single source)
-src/app/shell/AppNav.tsx                 + desktop/tablet top bar (>= md)
-src/app/shell/NavLink.tsx                + aria-current, teal 2px underline
-src/app/shell/TabBar.tsx                 + phone bottom bar (< md)
-src/app/shell/NavIcons.tsx               + 5 squared line icons (1.5px stroke, square caps, no fills)
+src/app/(hub)/layout.tsx                 + SkipLink, Backdrop (the scene), StorageNotice, <main id="content">
+src/app/menu/MainMenu.tsx                + the main menu and its panels (CampaignPanel, MultiplayerPanel, NationPanel, MissionCard)
+src/app/menu/Backdrop.tsx                + the picture behind every menu page; asks menu/stage.ts for the live scene
+src/app/menu/stage.ts                    + the one live scene: how much of it is wanted, and the way into a battle
+src/app/menu/chrome.tsx                  + Plate (insignia, call sign, rank, uplink) and the key hints
+src/app/menu/useSteering.ts              + arrow keys, Enter, Esc and a gamepad on every menu page
+src/app/shell/Screen.tsx                 + the frame of every other page: title, way back, panel; CardScreen for a single card
+src/app/shell/Section.tsx                + one matter on such a page, under its heading
+src/app/shell/HubFrame.tsx               + the same frame for /join, the 404 page and the dead ends of /play/<code>
 src/app/shell/UplinkPill.tsx             + wraps lobby/shell/UplinkStatus logic: "Uplink 42 ms" / "Offline"
 src/app/shell/IdentityChip.tsx           + Insignia + call sign; popover: rename, "Edit insignia" -> /profile
-src/app/shell/NavPlayButton.tsx          + compact amber PLAY in AppNav on all hub pages except /
 src/app/shell/InviteWatcher.tsx          + toasts: "<name> joined your briefing" while you host a waiting room (relay store diff)
 src/app/toasts/toastStore.ts             + framework-free store (moved from lobby showToast/dismissToast); max 3; 4 s default; actions
-src/app/toasts/ToastHost.tsx             + stack; bottom-right desktop, above TabBar on phone; aria-live="polite"
+src/app/toasts/ToastHost.tsx             + stack; under the plate in the menus, at the top in the lobby; aria-live="polite"
 src/app/lobby/ui/Toast.tsx               ~ becomes the item renderer
 src/app/lobby/useLobbyActions.ts         ~ re-export showToast from toastStore; name from profile
 src/app/identity/Insignia.tsx            + SVG from emblemParts(); sizes 20/32/64/128; NationEmblem stroke style
@@ -304,11 +306,7 @@ src/app/identity/useProfile.ts           + useSyncExternalStore over lib/profile
 src/app/components/MatchCard.tsx         + section 6.3
 src/app/components/PlayButton.tsx        + section 7.1 state machine
 src/app/components/MapThumb.tsx          + small MapPreview wrapper; 'random' -> hatched "Procedural theatre" plate
-src/app/home/GlobePicker.tsx             + Globe.tsx as the nation picker (hit test in globePick.ts); a still frame if prefers-reduced-motion
-src/app/home/NationRow.tsx               + the same choice as five radio buttons; NationDossier.tsx describes the selected one
-src/app/home/PlayActions.tsx             + Play vs AI and Quick match
 src/app/home/ContinueCard.tsx            + priority: live match session (rts.match) "Rejoin battle" > rts.lastRoom waiting "Back to briefing CODE" > last skirmish "Rematch"
-src/app/home/MoreWays.tsx                + folded: Play with friends · Browse matches · Custom skirmish · Join with a code · SquadStrip
 src/app/home/OpenMatchesStrip.tsx        + first 2 MatchCards, hidden when none are open + "All matches"
 src/app/home/SquadStrip.tsx              + pinned then recent (max 6): Insignia, name, "Invite" (copies link if in a room, else creates a private room then copies)
 src/app/home/HomeLive.tsx                ~ feed ticker stays; battlefield list -> /matches "Live battles"; link "N open briefings"
@@ -321,7 +319,7 @@ src/app/audio/AudioMixer.tsx             + extracted body of the popover; shared
 src/app/audio/AudioSettingsButton.tsx    ~ restyled (section 9.3)
 src/app/join/[code]/page.tsx             + InviteLanding (D8)
 src/app/lobby/LobbyClient.tsx            ~ no-room/no-code -> router.replace('/play'); ?code -> InviteLanding behaviour; uses profile name
-src/app/lobby/shell/TopBar.tsx           ~ leading "HQ" link (ConfirmDialog if in room); host Public/Invite-only switch; Invite button
+src/app/lobby/shell/TopBar.tsx           ~ leading "Briefing" with the way back, also Esc (ConfirmDialog if in room); host Public/Invite-only switch; Invite button
 src/app/lobby/room/InviteSheet.tsx       + copy link (/join/CODE), navigator.share when available, pinned+recent rows "Copy invite", host "List in Matches"
 src/app/lobby/room/QuickPlayWait.tsx     + searching banner + D7 countdown
 src/app/lobby/room/CommandBar.tsx        ~ one primary action; says why Ready was lost; quick-play rooms show only READY/UNREADY + Leave
@@ -345,21 +343,15 @@ Nothing new goes in `src/engine`. Nation names, colours and flags come from `src
 
 ### 6.1 Home `/`
 
-One question per area: which nation, and which of two buttons. Everything else is folded away or below the fold.
+A main menu, not a page: a live scene, a few large words, and one panel at a time over it.
 
-- **GlobePicker + NationRow:** the real Earth (`src/app/earth`) fills the first screen behind the panels, small pictures first and sharp ones after. It turns to the selected nation, with the rival in red and the ways to the battlefield. The row has two tabs, Your nation and Battlefield; the open one is what a click on the globe picks. The globe is a pointer shortcut, the row is the same choice for keyboards and screen readers. Without WebGL2, with graphics set to 2D or with data saving on, the flat globe (`Globe.tsx`) stands in. A live line ("3 battles live, 12 online") shows only while there is something live.
-- **NationDossier:** name, tagline, two passives, the unique unit and the superweapon.
-- **BattlePlan:** the battlefield Play vs AI starts on (the nation's homeland until another is picked), its terrain and climate, and the rivals (`src/lib/battlefieldChoice.ts`).
-- **PlayActions:** "Play vs AI" (`<Nation>` vs 1 `<level>` AI, or 4 in a World War) and "Quick match" (`<Nation>` vs real players). They never swap places. Amber marks Play vs AI until the first win, or while the relay is down, then Quick match.
-- **OpenMatchesStrip:** at most two rooms, only when some are open.
-- **MoreWays** (folded): Play with friends, Browse matches, Custom skirmish, Join with a code, SquadStrip.
-- **The fall:** every skirmish started here or from `/skirmish` lets the Earth leave the page, fill the window and fly to the battlefield while the match loads; it fades once the match's own globe stands in the same place (`earth/stage.ts`, `useEarthLanding.ts`). Not with reduced motion.
-- **DailyOperation:** one line with Launch and Customise.
-- **Below the fold:** WarToday (feed, tallies) only when there is news, then `#nations` (the nation cards in `page.tsx`; each opens `/skirmish` with that nation, a partner card with that partner beside you).
-
-**Desktop (md and up).** Dossier, buttons and MoreWays on the left; globe, row and daily operation on the right, in one screen. On short screens the buttons move to the top.
-
-**Phone.** Globe (232 px), row, dossier. The two buttons are docked above the TabBar, and toasts sit above them. Held sideways (at most 520 px high), the two buttons and the dossier stand left of a small globe and the row, and the TabBar is one line of 44 px.
+- **The scene** (`src/app/menu/scene`): the forward base of the selected nation in low sun. A still of it is there with the first paint; on a desktop the live one fades in over it. Phones and tablets, Medium and Low graphics chosen by hand, data saving, reduced motion and browsers without WebGL2 keep the still. A machine that cannot keep the scene moving goes back to the still for a week.
+- **The title moment:** on a first visit only, the logo and "Press any key".
+- **The words:** PLAY with what it starts (nation, rival, battlefield), then Campaign, Multiplayer, Custom battle, Nation, Profile and Settings. PLAY and `P` start a battle against the AI at once; quick match is the main action of Multiplayer.
+- **Panels** over the scene, each with an address: Campaign, Multiplayer (quick match, open matches, a room code, a room of your own), Nation and Battlefield. `Esc`, B on a gamepad and the browser's Back close them.
+- **The Earth** (`src/app/earth`) takes the scene's place while Campaign, Battlefield or Custom battle is open: the camera lifts from the base, then the globe is there, turned to the battlefield, with the rival in red. A click on it is a shortcut; the same choices are buttons in the panel. The scene and the Earth never stand on the graphics card together.
+- **The mission card**, lower right: the daily operation, and what can be continued (a rematch, the last squad, a room you were in).
+- **Into battle** (`menu/stage.ts`, `earth/stage.ts`): from the menu the camera climbs away from the base until the match shows the Earth it falls to; from an open globe that globe flies to the battlefield while the match loads. Not with reduced motion.
 
 ### 6.2 Play hub `/play`
 
@@ -526,26 +518,23 @@ There is no toast in game except REGROUP_OFFER (phase 2), which reads "VIPER-27 
 
 ## 8. Navigation
 
-**Desktop (≥ md, 768 px).** AppNav is sticky and 56 px tall, with a `--panel-solid` background and a 1 px `--line` bottom hairline.
-- **Left:** the wordmark "FRONTLINE COMMAND", mono 13 px, 0.2em tracking.
-- **Centre:** 4 NavLinks, 14 px semibold sans. The active link gets a 2 px `--accent` underline, brighter text and `aria-current="page"`.
-- **Right:** NavPlayButton (all hub pages except `/`, `/play` and `/skirmish`, which have their own amber button), UplinkPill, IdentityChip and AudioSettingsButton.
+**The main menu** leads everywhere; every other page leads back.
+- **Upper left:** the page's title with an arrow before it. The arrow, `Esc` and a gamepad's B go back: Matches to Multiplayer, every other page to the main menu. `Esc` first closes an open dialog or lets go of a text field.
+- **Upper right:** the plate with insignia, call sign and rank (linked to `/profile`), and the uplink's dot.
+- **Bottom edge:** what the keys or the gamepad's buttons do, and the sound switch. A touch screen shows no hints; its sound switch is in the plate.
+- **Keys:** arrows move the glow to the nearest item that way and scroll where there is none, Enter chooses, `P` plays from the main menu, `M` switches the sound.
+- **The panel:** Settings, Play and the main menu's panels take the left half and leave the scene in sight; Profile and Matches take the width, and the scene holds still under them; Custom battle has the Earth at its right.
 
-**Phone (< md).**
-- **Top strip** (48 px): wordmark, UplinkPill (dot only) and the Insignia 24 px linked to `/profile`. The audio control moves to Settings, and a small speaker sits in the strip.
-- **TabBar** is fixed at the bottom: 64 px plus `env(safe-area-inset-bottom)`, a `--panel-solid` background and a top hairline.
-  - It has 4 equal cells, each with a 22 px icon and a 12 px label.
-  - The active cell gets a teal 2 px top hairline and brighter text.
-- **Main** gets `padding-bottom: calc(64px + env(safe-area-inset-bottom))`.
+**Phone.** Upright, a page takes the whole screen over the dimmed still, and Custom battle stands under its globe. Held sideways it is laid out like a desktop.
 
 **Accessibility.**
 - "Skip to content" is the first focusable element.
-- Both bars are `<nav aria-label="Primary">`. Only one is in the a11y tree at a time (`hidden md:flex` / `md:hidden`).
+- Each page has one `h1`, its title. The main menu's words are a `<nav>`.
 - Focus rings are a 2 px `--accent` outline with a 2 px offset.
 - Every target is ≥ 44 px on phone.
 - `P` shortcut: `aria-keyshortcuts="P"` on PlayButton.
 
-Lobby and join pages have no tabs. The game has no nav.
+The lobby has its own bar. The game has none of this.
 
 ---
 
@@ -607,7 +596,7 @@ The panel body becomes `AudioMixer.tsx`, rendered by both the popover and `/sett
 1. **Relay fixes.** `server/address.ts` and KICK trust (4.2); `minNations` plus the protocol bump to 24 (4.1); model.ts. Add cases K1-K7, M1-M2.
 2. **Listing and quick play on the relay** (4.3): types, relay, checks L1-L14; client API (4.4).
 3. **Local data libs** (section 5) and the toast store move.
-4. **Shell:** route group, AppNav, TabBar, IdentityChip, ToastHost and InviteWatcher; move `/` and `/skirmish` into `(hub)`; audio restyle and AudioMixer.
+4. **Shell:** route group, the shared frame, IdentityChip, ToastHost and InviteWatcher; move `/` and `/skirmish` into `(hub)`; audio restyle and AudioMixer.
 5. **Launcher, PlayHub, PlayButton and quickPlay**; offline fallback.
 6. **Matches page and MatchCard.**
 7. **Lobby changes:** QuickPlayWait and D7, CommandBar, InviteSheet, HQ link, Public switch, `/join/[code]` and the redirect of the entry screen.
@@ -644,7 +633,7 @@ Steps:
 5. `/join/CODE` with a profile auto-joins; in a fresh profile it takes 1 click.
 6. Stop the relay (your own PID): PLAY → Play vs AI starts.
 7. Results: Rematch and Play again work; `/profile` shows the incremented stats and the history row; pinning a squadmate puts them in Contacts.
-8. A phone viewport of 390x844: the TabBar is visible on hub pages and hidden in the lobby and game; nothing is covered by it; the audio popover has the new look.
+8. A phone viewport of 390x844: every menu page fills the screen with its title and the way back in sight; nothing covers its main action; the audio popover has the new look.
 
 Screenshots to save: home desktop and phone, play hub, matches (empty and with a card), lobby quick-play alone with the countdown, profile, settings, the audio popover, and results.
 
