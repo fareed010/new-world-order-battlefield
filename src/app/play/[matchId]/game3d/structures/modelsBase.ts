@@ -73,9 +73,9 @@ export function constructionYard(k: Kit): void {
   // Fabrication hall across the back.
   const ridge = shed(k, -0.28, -0.88, 2.2, 1.0, 0.74, 0.2, P.steelTan, P.steelRoof);
   k.at(-0.28, 0, -0.38, 0, () => {
-    k.box(0.42, Y, 0.004, 0.72, 0.56, 0.01, P.black);
+    k.box(0.42, Y, 0.004, 0.72, 0.56, 0.01, P.hall);
     rollDoor(k, 0.42, 0.72, 0.56, 'raised');
-    k.box(-0.62, Y, 0.004, 0.86, 0.56, 0.01, P.black);
+    k.box(-0.62, Y, 0.004, 0.86, 0.56, 0.01, P.hall);
     for (const x of [-1.05, -0.62, -0.19]) k.box(x, Y, 0.02, 0.05, 0.62, 0.05, P.yellow);
     k.box(-0.62, Y + 0.56, 0.02, 0.92, 0.06, 0.05, P.team);
     digits(k, '01', 0.42, Y + 0.635, 0.1, P.markBlack);

@@ -344,7 +344,8 @@ const WINDOW = /* glsl */ `
         stPane *= shard;
         room = mix(room * 0.35, room, shard);
       }
-      stBase = mix(room, vec3(0.05, 0.056, 0.06), frame);
+      // By night what is not lit inside is black behind the glass.
+      stBase = mix(room * (1.0 - 0.8 * uNight), vec3(0.05, 0.056, 0.06), frame);
       stRough = mix(0.5, 0.06 + 0.12 * dust, stPane);
       stRoom = own > 0.42 ? glow * mix(vec3(1.0, 0.66, 0.32), vec3(0.75, 0.88, 1.0), step(0.86, own)) * (0.55 + 0.5 * own) : vec3(0.02);
       #if NUM_DIR_LIGHTS > 0
@@ -359,6 +360,44 @@ const WINDOW = /* glsl */ `
       #endif
       stBase *= 0.55 + 0.45 * smoothstep(0.0, 0.03, size.y - q.y);
     }
+  }
+`;
+
+/** An open door drawn on one rectangle: the ray is followed to the floor, walls and roof of the hall behind it, under rows of strip lights. */
+const HALL = /* glsl */ `
+  if (stHall) {
+    vec3 right = vec3(stN.z, 0.0, -stN.x);
+    vec3 eye = inverseTransformDirection(-normalize(vViewPosition), viewMatrix);
+    vec3 ray = vec3(dot(eye, right), eye.y, max(-dot(eye, stN), 0.03)) + 0.00001;
+    vec3 high = vec3(vSpan.zw + vec2(0.16, 0.05), 0.8);
+    vec3 low = vec3(-high.x, -vSpan.w, 0.0);
+    vec3 far = (mix(low, high, step(0.0, ray)) - vec3(vTexUv.zw, 0.0)) / ray;
+    float run = min(far.x, min(far.y, far.z));
+    vec3 at = vec3(vTexUv.zw, 0.0) + ray * run;
+    float tall = (at.y - low.y) / (high.y - low.y);
+    vec3 room = vec3(0.3, 0.3, 0.28);
+    float lamp = 0.0;
+    if (run == far.y) {
+      room = ray.y > 0.0 ? vec3(0.1) : vec3(0.2, 0.19, 0.17);
+      // Two rows of tubes under the roof, a painted lane on the floor.
+      vec2 tube = vec2(abs(abs(at.x) - high.x * 0.5), abs(fract(at.z * 3.75) - 0.5));
+      if (ray.y > 0.0) lamp = step(tube.x, 0.02) * step(tube.y, 0.33);
+      else if (abs(abs(at.x) - high.x * 0.62) < 0.012) room = vec3(0.42, 0.3, 0.05);
+    } else {
+      float along = run == far.x ? at.z : at.x;
+      // Racks along the walls, stocked anyhow, below a painted dado and the ribs of the cladding.
+      room *= 0.82 + 0.18 * step(0.12, fract(along * 9.0));
+      float cell = floor(along * 13.0);
+      float shelf = floor(tall * 9.0);
+      if (tall < 0.45) room = fract(tall * 9.0) < 0.13 || fract(along * 3.25) < 0.05 ? vec3(0.05, 0.08, 0.13) : vec3(0.26, 0.2, 0.13) * (0.12 + stHash(vec3(cell, shelf, vMat.w)));
+    }
+    room *= 0.8 + 0.3 * stPatch;
+    stRoom = room * vec3(1.0, 0.74, 0.42) * (0.45 + 0.55 * tall) + lamp * vec3(2.6, 2.2, 1.6);
+    stInside = 1.0;
+    // Daylight falls in at the door.
+    stBase = room * (0.05 + 0.8 * exp(-at.z * 5.0));
+    stRough = 0.95;
+    stMetal = 0.0;
   }
 `;
 
@@ -419,6 +458,7 @@ const COLOUR = /* glsl */ `
   bool stLamp = stKind == 2 || stKind == 3;
   bool stWall = abs(stN.y) < 0.5;
   bool stWindow = stKind == ${KIND.window} && gl_FrontFacing;
+  bool stHall = stKind == ${KIND.hall} && gl_FrontFacing;
   vec3 stPos = vLocal + vSeed.x * vec3(3.1, 0.0, 5.7);
 
   // Weather: broad patches, rain streaks down walls, dirt near the ground, stains on hard standing.
@@ -428,11 +468,14 @@ const COLOUR = /* glsl */ `
   float stPane = 0.0;
   vec3 stRoom = vec3(0.0);
   vec3 stSide = vec3(0.0);
+  // The same for a hall behind an open door.
+  float stInside = 0.0;
   // Relief the photos do not have: rounded edges, chips.
   float stLift = 0.0;
   float stPixel = max(length(dFdx(vLocal)), length(dFdy(vLocal)));
   ${WINDOW}
-  if (!stLamp && !stGlass && !stWindow) {
+  ${HALL}
+  if (!stLamp && !stGlass && !stWindow && !stHall) {
     stBase *= 0.8 + 0.34 * stPatch;
     // Each piece came from its own batch and weathered its own way.
     if (stKind != 6) stBase *= 0.92 + 0.16 * stHash(vec3(vMat.w, vMat.w * 0.37, 2.0));
@@ -488,6 +531,7 @@ const COLOUR = /* glsl */ `
     stMetal *= 1.0 - soot;
     stLit *= 1.0 - soot;
     stPane *= 1.0 - soot;
+    stInside *= 1.0 - soot;
     stRoom *= 1.0 - soot;
   }
 
@@ -559,13 +603,16 @@ const LIGHTS = /* glsl */ `
       float face = clamp(dot(stN, d * inversesqrt(r2)) * 0.8 + 0.2, 0.0, 1.0);
       sum += L.w * face / (0.05 + r2 * 2.2) * smoothstep(1.5, 0.2, sqrt(r2));
     }
-    reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.0, 0.82, 0.58) * sum * stGlow * 0.55 * stShade;
+    // A camera that sees the yard does not burn out the wall under the lamp.
+    sum /= 1.0 + 0.55 * sum;
+    reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.0, 0.76, 0.48) * sum * stGlow * 0.55 * stShade;
   }
   if (stPane > 0.0) {
     // Double glazing: two panes mirror more than the one the light model knows.
     reflectedLight.indirectSpecular *= 1.0 + 1.6 * stPane;
-    totalEmissiveRadiance += stRoom * stPane * stGlow;
+    totalEmissiveRadiance += stRoom * stPane * stGlow * 2.2;
   }
+  if (stInside > 0.0) totalEmissiveRadiance += stRoom * stInside * stLit * (0.35 + 0.15 * uNight);
   if (stGlass) {
     float pick = stHash(vec3(vMat.w, vSeed.x * 91.0, floor(vMat.w * 0.37)));
     totalEmissiveRadiance += (pick > 0.42 ? mix(vec3(1.0, 0.66, 0.32), vec3(0.75, 0.88, 1.0), step(0.86, pick)) * (0.5 + pick * 0.7) : vec3(0.02)) * stGlow;

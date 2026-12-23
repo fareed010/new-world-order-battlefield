@@ -28,6 +28,8 @@ export const PAINT = {
   grey: surface('paint', '#7c8183'),
   dark: surface('paint', '#33373a'),
   black: surface('paint', '#191b1c'),
+  /** The inside of a hall seen through its open door: a box as big as the door, drawn by the shader. */
+  hall: surface('flat', '#1c1e1f', { kind: 'hall' }),
   pale: surface('paint', '#c6c8c4'),
   /** The same without scratches, for small curved ends. */
   enamel: surface('flat', '#c6c8c4'),

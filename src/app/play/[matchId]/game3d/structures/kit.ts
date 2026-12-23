@@ -58,7 +58,7 @@ export const REPEAT: Readonly<Record<LayerName, number>> = {
 };
 
 /** How the shader treats a surface. */
-export const KIND = { solid: 0, glass: 1, lamp: 2, beacon: 3, decal: 4, fence: 5, ground: 6, metal: 7, raw: 8, bay: 9, weld: 10, window: 11 } as const;
+export const KIND = { solid: 0, glass: 1, lamp: 2, beacon: 3, decal: 4, fence: 5, ground: 6, metal: 7, raw: 8, bay: 9, weld: 10, window: 11, hall: 12 } as const;
 export type KindName = keyof typeof KIND;
 
 /**
