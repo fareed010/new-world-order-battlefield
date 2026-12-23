@@ -44,6 +44,18 @@ export default function OperationGoal({ campaignId, ctrl, riding = false, onDone
           {site && (
             <button
               type="button"
+              className="ml-auto min-h-6 shrink-0 px-1 font-semibold text-[var(--accent)] underline-offset-4 hover:underline pointer-coarse:min-h-11"
+              onClick={() => {
+                ctrl.takeGoalSite(site);
+                onDone?.();
+              }}
+            >
+              Send army
+            </button>
+          )}
+          {site && (
+            <button
+              type="button"
               className="min-h-6 shrink-0 px-1 text-[var(--accent)] underline-offset-4 hover:underline pointer-coarse:min-h-11"
               onClick={() => {
                 ctrl.showGoalSite({ x: Math.floor(site.x / SUBTILES_PER_TILE), y: Math.floor(site.y / SUBTILES_PER_TILE) }, BASE_STRUCTURES[site.typeId as keyof typeof BASE_STRUCTURES].name);

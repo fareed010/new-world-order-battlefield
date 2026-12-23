@@ -25,6 +25,9 @@ import { proxy, config as proxyConfig } from '@/proxy';
 import path, { join } from 'node:path';
 import { createElement, type ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import type { OperationGoal } from '@/config/campaign';
+import { matchObjective } from '@/lib/campaign';
+import { goalOrder, goalWinText } from '../operationGoal';
 import FieldOrders, { ARMY_WAIT_TEXT, POWER_LOW_UNDERWAY, FACTORY_WAIT_HINT, HARVESTER2_TEXT, HARVESTER_IN_PRODUCTION, REFINERY2_TEXT, RECALL_WHY, REPEAT_WHY, UNDERWAY_PREFIX, attackUnderwayShortText, attackUnderwayText } from '../../FieldOrders';
 import type { HudStructureButton, HudUnitButton } from '../controller';
 import { BuildCard, CARD_HEIGHT_CLASS } from '../../hud/BuildDeck';
@@ -653,6 +656,15 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(/Attack \(7\/16\)/.test(seven) && /Train 5 Light Tanks/.test(seven), 'field orders: 7 live units show the amber Attack (7/16) with Train 5 (at most 5 a tap)');
   const twelve = render({ attackArmyCount: 18 });
   check(/>Attack</.test(twelve) && !/\/16\)/.test(twelve), 'field orders: strength 16+ shows the plain Attack');
+  // An operation's own goal takes the attack order's place.
+  const status = (goal: OperationGoal, count: number) => ({ goal: matchObjective(goal, 'p1'), ticks: 0, count, met: false });
+  const operation = (goal: OperationGoal, count: number) => render({ attackArmyCount: 18, goalOrder: goalOrder(status(goal, count)), winText: goalWinText(status(goal, count)) });
+  const survive = operation({ kind: 'survive', minutes: 15 }, 0);
+  check(/Keep your army home and hold out: 15:00 to go/.test(survive) && !/>Attack</.test(survive), 'field orders: a goal of surviving does not send the army away');
+  const checkpoints: OperationGoal = { kind: 'hold', structureId: 'border_checkpoint', count: 2, minutes: 4 };
+  check(/Take and hold 2 Border Checkpoints/.test(operation(checkpoints, 1)) && /Guard 2 Border Checkpoints: 4:00 to go/.test(operation(checkpoints, 2)), 'field orders: a goal of holding says take, then guard');
+  const yards = operation({ kind: 'destroy', role: 'construction' }, 2);
+  check(/>Attack</.test(yards) && /Destroy every rival Construction Yard to win/.test(yards) && !/enemy building/.test(yards), 'field orders: a goal of destroying Construction Yards says so');
   // Playtest 12: 29 Riflemen and 4 Light Tanks (33 units) read as ready and died to one repaired Gun
   // Turret on Recruit. The ready check measures strength (a Light Tank 1.4, a Rifleman 0.1).
   {

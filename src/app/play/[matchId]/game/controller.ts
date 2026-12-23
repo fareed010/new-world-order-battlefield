@@ -183,6 +183,8 @@ import { FLING_WINDOW_MS, decayFling, flingVelocity, type TouchSample } from './
 const FINISH_PAN_MS = 900;
 /** Most weapon fx kept at once (the newest win). */
 const SHOT_FX_CAP = 240;
+/** Units this close to a building held for an operation's goal stay there as its guards. */
+const GOAL_GUARD_TILES = 4;
 /** A sent SELL that has not run after this many ticks (a dropped submission) stops blocking the structure. */
 const SELL_PENDING_MAX_TICKS = 200;
 /** Tiles around each own refinery whose ore counts as the base field (HudSnapshot.baseOre). */
@@ -6626,6 +6628,31 @@ export class GameController {
   showGoalSite({ x, y }: TilePos, name: string): void {
     this.goalPing = { type: 'MAP_PING', x, y, name, fromId: this.localSeatId, channel: 'all', serverTime: 0, receivedAt: performance.now() };
     this.centerOnTile(x + 0.5, y + 0.5);
+  }
+
+  /**
+   * An operation's one-tap order to take a building it must hold: the Engineer goes in where one is needed (trained
+   * first if there is none), and the army goes along, all but the guards beside a building already held.
+   */
+  takeGoalSite(site: Readonly<Entity>): void {
+    const { sim } = this;
+    const near = (e: Readonly<Entity>, to: Readonly<Entity>) => Math.hypot(e.x - to.x, e.y - to.y) <= GOAL_GUARD_TILES * SUBTILES_PER_TILE;
+    const held = sim.state.entities.filter((e) => e.typeId === site.typeId && e.hp > 0 && sim.isAllied(e.ownerId, this.localNationId));
+    const army = this.ownCommandableUnits((e) => this.isCombatUnit(e) && e.layer !== 'air' && !e.naval && !held.some((h) => near(e, h)));
+    const at = { x: Math.max(0, Math.floor(site.x / SUBTILES_PER_TILE) - 1), y: Math.floor(site.y / SUBTILES_PER_TILE) };
+    const name = sim.getStructureDef(site)?.name ?? 'building';
+    if (sim.isEngineerCapturable(site)) {
+      const [engineer] = this.ownCommandableUnits((e) => !!sim.getUnitDef(e)?.canCapture);
+      if (!engineer) {
+        this.notice(`Only an Engineer can take the ${name}: train one at the Barracks`);
+        if (!sim.state.entities.some((e) => e.ownerId === this.localNationId && e.productionQueue.includes('engineer'))) this.queueUnitSpread('engineer', 1);
+        return;
+      }
+      if (!this.issue({ type: 'ATTACK', unitIds: [engineer.id], targetId: site.id })) return;
+    } else if (!army.length) return this.notice('No free unit to send: train some first');
+    if (army.length) this.issue({ type: 'MOVE', unitIds: army.slice(0, MAX_UNITS_PER_COMMAND).map((e) => e.id), target: at, attackMove: true });
+    this.markers.push({ tx: at.x, ty: at.y, color: ATTACK_MOVE_COLOR, bornMs: performance.now() });
+    this.notice(`Sent to take the ${name}: ${[sim.isEngineerCapturable(site) ? 'an Engineer' : null, army.length ? `${army.length} unit${army.length === 1 ? '' : 's'}` : null].filter(Boolean).join(' and ')}`);
   }
 
   /** Map pings received in the last PING_TTL_MS (never sim state). */

@@ -33,6 +33,7 @@ import { fieldOrders, fieldOrdersMount, usedOrdersChoice } from '@/lib/fieldOrde
 import { getGameController, type HudSnapshot } from './game/controller';
 import { parkedNotice, slowNotice, waitingNotice } from './game/waitingNotice';
 import type { MatchStatsRow } from './game/results';
+import { goalOrder, goalWinText } from './game/operationGoal';
 import { MISSION_SECONDS, TOUCH_TIP_TEXT, connectionLostCopy, desyncCopy, missionShortText, missionText, spaceAlertTarget } from './game/hudText';
 import MatchStats from './MatchStats';
 import HudErrorBoundary from './HudErrorBoundary';
@@ -997,6 +998,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         ordersUsed();
         ctrl.toggleRepeat(id);
       }}
+      goalOrder={goalOrder(ctrl.sim.objectiveStatus)}
+      winText={goalWinText(ctrl.sim.objectiveStatus)}
       onAttack={() => {
         ordersUsed();
         ctrl.attackWithArmy(true);

@@ -151,7 +151,7 @@ check(Object.keys(bad).length === 0, `invalid query fields are all ignored (${JS
   const faster = withWin(progress, CAMPAIGN[0].id, 300);
   check(hasStar(CAMPAIGN[0], faster) && withWin(faster, CAMPAIGN[0].id, 900)[CAMPAIGN[0].id] === 300, 'the best time stays');
   check(withWin({}, 'no-such-operation', 1)['no-such-operation'] === undefined, 'an unknown operation is not recorded');
-  check(wonCount(progress) === 8 && campaignLine(CAMPAIGN[0].id, 300, faster) === 'Star earned: won within 20 minutes. Campaign: 8 of 8 operations won.', 'the results card counts the campaign');
+  check(wonCount(progress) === 8 && campaignLine(CAMPAIGN[0].id, 300, faster) === `Star earned: won within ${CAMPAIGN[0].starMinutes} minutes. Campaign: 8 of 8 operations won.`, 'the results card counts the campaign');
 }
 
 if (failures) {

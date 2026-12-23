@@ -209,6 +209,8 @@ export default function FieldOrders({
   onBuild,
   onTrain,
   onToggleRepeat,
+  goalOrder = null,
+  winText,
   onAttack,
   onDeployMcv,
   onShowHarvester,
@@ -257,6 +259,10 @@ export default function FieldOrders({
   onTrain?: (unitTypeId: string, producerId: EntityId | null, count: number) => void;
   /** Repeat on / off for a unit type (the build card's ↻): the surplus row's 'Keep training' (polish loop 61). */
   onToggleRepeat?: (unitTypeId: string) => void;
+  /** An operation won by holding or surviving: its order takes the place of the final attack order. */
+  goalOrder?: { text: string; why: string } | null;
+  /** What wins, where that is not defeating every rival. */
+  winText?: string;
   /** One-tap ATTACK for the final order: the whole army attack-moves to the enemy it names. */
   onAttack?: () => void;
   /** One-tap Deploy for the no-yard order while an MCV is on the field (it stops first if moving). */
@@ -397,7 +403,7 @@ export default function FieldOrders({
   // Playtest 11: sized by the enemy defences seen so far (an 18-unit push died to 7 Gun Turrets).
   const readyAt = attackReadyUnits(enemyDefences, wipedPushMax, enemyArmySeen);
   const strength = attackArmyStrength ?? force;
-  const smallForce = next === -1 && !armyHeld && !rebuild && !attackRunning && strength < readyAt;
+  const smallForce = next === -1 && !goalOrder && !armyHeld && !rebuild && !attackRunning && strength < readyAt;
   const [confirmAttack, setConfirmAttack] = useState(false);
   useEffect(() => {
     if (!confirmAttack) return;
@@ -668,13 +674,15 @@ export default function FieldOrders({
       </button>
     );
   }
-  const attack = armyHeld && next === -1 && !attackRunning
+  const attack = goalOrder && !rebuild && !attackRunning
+    ? goalOrder.text
+    : armyHeld && next === -1 && !attackRunning
     ? waitingForText(armyHeld, enemyDirection && enemyDirection !== 'near your base' ? `lead the attack to the ${enemyDirection}` : 'lead the attack')
     : rebuild
     ? REBUILD_ARMY_TEXT
     : attackRunning && attackUnderway
       ? attackUnderwayText(attackUnderway.live, attackUnderway.sent, enemyDirection, enemyBuildingsKnown, enemyRemnantsOnly)
-      : attackOrderText(enemyDirection, touch, simple, enemyRemnantsOnly, !!onAttack, armyKey);
+      : attackOrderText(enemyDirection, touch, simple, enemyRemnantsOnly, !!onAttack, armyKey, winText);
   const canBuildMcv = owned('war_factory') > 0 && owned('tech_center') > 0;
   const mcvJob = mcv === 'field' ? 'deploy the MCV' : mcv === 'queued' ? 'deploy the MCV once it rolls out' : canBuildMcv ? 'build an MCV and deploy it' : null;
   const yardShort = mcvHeld && mcvJob ? waitingForText(mcvHeld, mcvJob) : null;
@@ -946,7 +954,7 @@ export default function FieldOrders({
         Pull back ({attackUnderway.live}/{attackUnderway.sent})
       </button>
     ) : null
-  ) : next === -1 && onAttack && !armyHeld ? (
+  ) : next === -1 && !goalOrder && onAttack && !armyHeld ? (
       force > 0 && smallForce ? (
         <button
           type="button"
@@ -989,7 +997,7 @@ export default function FieldOrders({
     ) : null;
   // Polish loop 58: before the enemy base has been seen, one tap sends a scout so its turrets show.
   const scoutAction =
-    enemyDefences === null && next === -1 && !rebuild && !attackRunning && force > 0 && onScout ? (
+    enemyDefences === null && next === -1 && !goalOrder && !rebuild && !attackRunning && force > 0 && onScout ? (
       <button type="button" onClick={onScout} className={amberClass} title="Send one fast unit to see the enemy base and its defences">
         Scout
       </button>
@@ -1020,10 +1028,10 @@ export default function FieldOrders({
                 ? ARMY_WAIT_TEXT
                 : stepText(next);
   // Phones, collapsed: the one-tap attack order in a form that fits two lines with its win rule.
-  const oneTapOrder = next === -1 && !armyHeld && !rebuild && !attackRunning && !enemyRemnantsOnly && !!onAttack;
+  const oneTapOrder = next === -1 && !goalOrder && !armyHeld && !rebuild && !attackRunning && !enemyRemnantsOnly && !!onAttack;
   const phoneText =
     !expanded && shownText === attack && oneTapOrder
-      ? ATTACK_ORDER_SHORT_TEXT
+      ? winText ? `Press Attack. ${winText}` : ATTACK_ORDER_SHORT_TEXT
       : !expanded && shownText === attack && attackRunning && attackUnderway
         ? attackUnderwayShortText(attackUnderway.live, attackUnderway.sent, enemyDirection, enemyRemnantsOnly)
         : shownText;
@@ -1254,6 +1262,7 @@ export default function FieldOrders({
               {attack}
               {rebuild && <span className="block text-[11px] font-normal text-[#7b8a99]">{rebuildWhy}</span>}
               {attackRunning && <span className={`block text-[11px] font-normal ${recallShown ? 'text-[#f2b544]' : 'text-[#7b8a99]'}`}>{runningWhy}</span>}
+              {goalOrder && !rebuild && !attackRunning && <span className="block text-[11px] font-normal text-[#7b8a99]">{goalOrder.why}</span>}
               {smallForce && <span className="block text-[11px] font-normal text-[#f2b544]">{smallForceHint}.</span>}
               {armyHeld && !attackRunning && <span className="block text-[11px] font-normal text-[#7b8a99]">{advice}</span>}
               {(attackAction || keepTrainAction || scoutAction) && (
