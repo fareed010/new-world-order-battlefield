@@ -216,6 +216,9 @@ check('a newer schema is still read: unknown fields ignored', () => {
   eq(msg.schema, 9, 'the stamp is kept');
   assert(!('mood' in msg.event) && !('futureStat' in msg.stats), 'unknown fields dropped');
   eq(describe(msg.event).rest, "destroyed Ben (Russia)'s Power Plant", 'renders');
+  eq(describe({ ...msg.event, kind: 'structure_captured', structureType: 'refinery' }).rest, 'captured an Ore Refinery', 'article before a vowel');
+  eq(describe({ ...msg.event, actor: null }).rest, 'lost a Power Plant', 'article before a consonant');
+  eq(describe({ ...msg.event, kind: 'structure_captured', structureType: undefined }).rest, 'captured a structure', 'unknown building');
 });
 
 check('down-conversion: a schema 1 subscriber gets exactly the original shape', () => {

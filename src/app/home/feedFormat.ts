@@ -7,6 +7,7 @@
 import { getCountry, isCountryId } from '@/config/countries';
 import { BASE_STRUCTURES, isBaseStructureId } from '@/config/structures';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
+import { withArticle } from '@/lib/article';
 import type { FeedBattle, FeedEvent, FeedPlayer } from '@/shared/types';
 
 export const NEUTRAL = '#9AA7B6';
@@ -64,7 +65,11 @@ export function commanderCount(p: FeedPlayer): number | 'ai' | null {
 }
 
 function structureName(id: string | undefined): string {
-  return id && isBaseStructureId(id) ? BASE_STRUCTURES[id].name : 'a structure';
+  return id && isBaseStructureId(id) ? BASE_STRUCTURES[id].name : 'structure';
+}
+
+function aStructure(id: string | undefined): string {
+  return withArticle(structureName(id));
 }
 
 /** One feed line: lead (bold), rest, and the colour of the nation it is about. */
@@ -80,9 +85,9 @@ export function describe(e: FeedEvent): { lead: string; rest: string; color: str
     case 'structure_destroyed':
       return e.actor
         ? { lead: who(e.actor), rest: `destroyed ${who(e.target)}'s ${structureName(e.structureType)}`, color }
-        : { lead: who(e.target), rest: `lost a ${structureName(e.structureType)}`, color };
+        : { lead: who(e.target), rest: `lost ${aStructure(e.structureType)}`, color };
     case 'structure_captured':
-      return { lead: who(e.actor), rest: `captured a ${structureName(e.structureType)}`, color };
+      return { lead: who(e.actor), rest: `captured ${aStructure(e.structureType)}`, color };
     case 'superweapon_fired': {
       const c = e.actor?.countryId && isCountryId(e.actor.countryId) ? getCountry(e.actor.countryId) : null;
       return { lead: who(e.actor), rest: `fired ${c ? c.superweapon.name : 'a superweapon'}`, color };

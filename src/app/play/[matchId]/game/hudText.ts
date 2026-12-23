@@ -3,13 +3,7 @@ import { nationOfSeat, type MatchConfig, type PlayerId } from '@/shared/types';
 import type { DamageClass } from '@/config/units';
 import { COUNTER_HINT } from './matchup';
 
-/** Names said with a vowel first: 'Airfield', and letters read out one by one, as in 'MCV' ('SAM' is a word). */
-const VOWEL_FIRST = /^(?:[AEIOaeio]|[Uu](?!ni|[A-Z])|[FHLMNRSX][^AEIOUa-z\s]+(?![A-Za-z]))/;
-
-/** "an Airfield", "a Radar Dome", "an MCV": a name with its indefinite article. Every such text goes through here. */
-export function withArticle(name: string): string {
-  return `${VOWEL_FIRST.test(name) ? 'an' : 'a'} ${name}`;
-}
+export { withArticle } from '@/lib/article';
 
 const COMPASS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'] as const;
 
