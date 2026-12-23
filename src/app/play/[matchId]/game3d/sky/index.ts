@@ -65,10 +65,15 @@ function soften(peak: number): number {
   const over = Math.max(0, shown - SHOULDER);
   return Math.min(shown, SHOULDER) + over / (1 + SHOULDER_BEND * over);
 }
-const MOON = new Color(0.5, 0.64, 1);
+const MOON = new Color(0.42, 0.6, 1);
+/** Low quality has no grade that takes the colour out of the night, so there the moon is bluer. */
+const MOON_PLAIN = new Color(0.2, 0.46, 1);
+const WHITE = new Color(1, 1, 1);
 /** A closed sky and blown sand at noon. */
 const OVERCAST = new Color(0.5, 0.54, 0.6);
 const SAND = new Color(0.44, 0.235, 0.07);
+/** What is left of either at midnight: the moon behind it. */
+const CLOSED_NIGHT = new Color(0.025, 0.038, 0.074);
 /** Sunlight that has come through blown sand. */
 const SANDY_SUN = new Color(1, 0.6, 0.28);
 /** Lightning: one chance in every slot of this many seconds, and how fast a flash dies away. */
@@ -76,7 +81,7 @@ const STORM_S = 13;
 const FLASH_S = 0.22;
 
 /** How much brighter the light of the sky is at midnight in the view from above. */
-const NIGHT_LIFT = 1.1;
+const NIGHT_LIFT = 0.25;
 
 const DOME_HEAD = /* glsl */ `
 uniform float fade;
@@ -116,14 +121,15 @@ varying vec3 vDirection;
 uniform vec3 moon;
 uniform float amount;
 uniform float stars;
+uniform vec3 cold;
 float hash( vec3 p ) { p = fract( p * vec3( 0.1031, 0.1030, 0.0973 ) ); p += dot( p, p.yzx + 33.33 ); return fract( ( p.x + p.y ) * p.z ); }
 void main() {
   vec3 d = normalize( vDirection );
   float up = clamp( d.y, 0.0, 1.0 );
-  vec3 c = mix( vec3( 0.040, 0.058, 0.095 ), vec3( 0.010, 0.017, 0.042 ), sqrt( up ) );
+  vec3 c = mix( vec3( 0.040, 0.058, 0.095 ), vec3( 0.010, 0.017, 0.042 ), sqrt( up ) ) * mix( 1.0, 0.45, stars ) * cold;
   vec3 cell = d * 160.0, id = floor( cell );
   float seed = hash( id );
-  float star = seed > 0.985 ? smoothstep( 0.32, 0.0, length( fract( cell ) - 0.5 ) ) * pow( ( seed - 0.985 ) / 0.015, 3.0 ) : 0.0;
+  float star = seed > 0.985 ? smoothstep( 0.42, 0.0, length( fract( cell ) - 0.5 ) ) * pow( ( seed - 0.985 ) / 0.015, 3.0 ) : 0.0;
   c += star * vec3( 0.9, 0.95, 1.0 ) * stars * smoothstep( 0.0, 0.25, d.y );
   float m = dot( d, moon );
   c += stars * ( vec3( 2.2, 2.3, 2.4 ) * smoothstep( 0.99985, 0.9999, m ) + vec3( 0.10, 0.13, 0.2 ) * pow( max( m, 0.0 ), 90.0 ) );
@@ -212,7 +218,7 @@ class DaySky implements Module3D {
         blending: AdditiveBlending,
         depthWrite: false,
         fog: false,
-        uniforms: { moon: { value: new Vector3() }, amount: { value: 0 }, stars: { value: 1 } },
+        uniforms: { moon: { value: new Vector3() }, amount: { value: 0 }, stars: { value: 1 }, cold: { value: quality === 'low' ? new Vector3(0.55, 0.9, 1.35) : new Vector3(1, 1, 1) } },
         vertexShader: 'varying vec3 vDirection;\nvoid main() { vDirection = position; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); gl_Position.z = gl_Position.w; }',
         fragmentShader: NIGHT_FRAGMENT,
       }),
@@ -297,8 +303,8 @@ class DaySky implements Module3D {
         env.sunDirection.copy(sun).negate();
         env.sunDirection.y = Math.max(0.25, env.sunDirection.y);
         env.sunDirection.normalize();
-        this.sun.color.copy(MOON);
-        this.sun.intensity = 2.1 * moonlight * (1 - 0.1 * shut);
+        this.sun.color.copy(this.air ? MOON : MOON_PLAIN);
+        this.sun.intensity = 1.9 * moonlight * (1 - 0.4 * shut);
       }
       sunColor(up, this.low.warm.value);
       this.low.warm.value.multiplyScalar(1 / this.low.warm.value.r);
@@ -312,7 +318,7 @@ class DaySky implements Module3D {
       this.air?.setSun(env.sunDirection);
       if (this.air) this.air.clouds.z = 0.75 * Math.max(sunlight, 0.3 * moonlight) * (1 - 0.8 * shut);
       const { cloud, dust } = this.weather;
-      this.closed.copy(OVERCAST).lerp(SAND, dust / Math.max(1e-3, dust + cloud)).multiplyScalar(0.1 + 0.9 * day);
+      this.closed.copy(OVERCAST).lerp(SAND, (dust / Math.max(1e-3, dust + cloud)) * (0.35 + 0.65 * day)).multiply(this.tint.copy(CLOSED_NIGHT).lerp(WHITE, day));
       this.low.shut.value.set(this.closed.r / this.skyScale, this.closed.g / this.skyScale, this.closed.b / this.skyScale, Math.min(0.97, Math.max(cloud, dust * 0.97)));
     }
     if (bake && (sun.angleTo(this.probed) >= PROBE_STEP || Math.abs(shut - this.castProbed) >= CAST_PROBE_STEP)) this.bakeLight();
@@ -383,13 +389,14 @@ class DaySky implements Module3D {
     const glare = Math.max(1e-5, this.haze.color.r, this.haze.color.g, this.haze.color.b);
     this.haze.color.multiplyScalar(soften(glare) / glare);
     const night = this.night.material.uniforms.amount.value as number;
-    this.haze.color.r += 0.03 * night;
-    this.haze.color.g += 0.045 * night;
-    this.haze.color.b += 0.075 * night;
     this.haze.color.lerp(this.tint.copy(this.closed).multiplyScalar(0.92), Math.max(0.9, this.weather.dust) * this.low.shut.value.w);
+    // The night sky shines on through cloud and dust, so land in the haze must have its light too.
+    this.haze.color.r += 0.014 * night;
+    this.haze.color.g += 0.022 * night;
+    this.haze.color.b += 0.042 * night;
     this.haze.density = (1 - space) * (hazeOf(weather) / (1 + view.altitude * 0.06));
     const flash = frame.reducedMotion || weather.rain < 0.6 ? 0 : this.lightning(seconds) * (1 - space);
-    this.ctx.scene.environmentIntensity = MathUtils.lerp(2, 0.8, env.daylight) * (1 + NIGHT_LIFT * this.lift);
+    this.ctx.scene.environmentIntensity = MathUtils.lerp(2.5, 0.8, env.daylight) * (1 + NIGHT_LIFT * this.lift);
     this.openLight(night);
     // Metered before the lightning, which is there to be seen.
     const { exposure, sky } = meter(this.open, env.daylight, this.shut, 1 - this.mist.amount, space, this.metered);
@@ -416,6 +423,7 @@ class DaySky implements Module3D {
       this.air.layer.w = eyeLevel;
       const { air } = this;
       air.weather.set(weather.wet, weather.lying, weather.rain, weather.dust).multiplyScalar(1 - space);
+      air.night.value = (1 - env.daylight) * (1 - space);
       air.time.value = this.time % 600;
     }
     this.lamps.update(frame, (1 - MathUtils.smoothstep(this.ctx.env.daylight, 0.12, 0.6)) * (1 - space), this.time);

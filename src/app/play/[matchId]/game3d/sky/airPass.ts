@@ -85,6 +85,7 @@ uniform float time;
 uniform vec4 weather; // water on the ground, snow on the ground, rain, sand in the air
 uniform vec3 lit; // what a white sheet lying in the open looks like now
 uniform vec3 zenith;
+uniform float night; // 0 = day, 1 = night
 uniform vec3 unseen; // light on the picture of unexplored country
 uniform int lamps;
 uniform vec4 lampAt[ LAMPS ];
@@ -111,6 +112,13 @@ float airTo( float rise, float far ) {
   return 1.0 - exp( -layer.z * far * exp( -max( cameraWorld[ 3 ].y - layer.x, 0.0 ) / layer.y ) * mean );
 }
 float grey( vec3 c ) { return dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ); }
+// The eye sees little colour by moonlight: greens and browns go, sides keep their red and blue, and whatever shines by itself stays.
+vec3 moonlit( vec3 c ) {
+  float most = max( c.r, max( c.g, c.b ) ), own = grey( c );
+  float vivid = smoothstep( 0.45, 0.7, ( max( c.r, c.b ) - c.g ) / max( most, 1e-4 ) );
+  float shines = smoothstep( 0.9, 1.8, own / max( grey( lit ), 1e-4 ) );
+  return mix( c, own * vec3( 0.62, 0.95, 1.6 ), 0.6 * night * ( 1.0 - vivid ) * ( 1.0 - shines ) );
+}
 float cell( vec2 p ) { vec3 q = fract( p.xyx * 0.1031 ); q += dot( q, q.yzx + 33.33 ); return fract( ( q.x + q.y ) * q.z ); }
 // The surface at this pixel, from the nearer neighbour on each side.
 vec3 facing( vec3 p ) {
@@ -188,6 +196,7 @@ void main() {
     float away = length( toEye );
     // Nor what the player holds in his hands.
     open *= smoothstep( 0.35, 0.7, away );
+    vec3 shone = vec3( 0.0 );
     if ( open > 0.0 && ( weather.x + weather.y + weather.w > 0.01 || lamps > 0 ) ) {
       toEye /= away;
       vec3 n = facing( p );
@@ -235,7 +244,7 @@ void main() {
         float body = smoothstep( 0.14, 0.2, up ) * smoothstep( 0.75, 0.55, up );
         float cover = smoothstep( 1.06 - weather.y * 0.46, 1.2 - weather.y * 0.46, spots + 0.35 * rest - 0.05 ) * rest * land * mix( 1.0, 0.2, body );
         float shade = clamp( grey( color.rgb ) / ( grey( lit ) * 0.15 + 1e-4 ), 0.38, 1.0 );
-        vec3 snow = lit * mix( vec3( 0.4, 0.5, 0.68 ), vec3( 0.68, 0.71, 0.76 ), shade ) * shade * ( 0.86 + 0.2 * spots );
+        vec3 snow = lit * mix( vec3( 0.4, 0.5, 0.68 ), vec3( 0.68, 0.71, 0.76 ), shade ) * shade * ( 0.86 + 0.2 * spots ) * mix( 1.0, 0.5, night );
         color.rgb = mix( color.rgb, snow * mix( 1.0, 0.5, hidden ), cover * 0.92 * clear );
       }
       if ( weather.w > 0.01 ) {
@@ -267,9 +276,10 @@ void main() {
         // However many shine on one spot, it is lit and not bleached.
         sum /= 1.0 + grey( sum ) * 0.55;
         spark /= 1.0 + grey( spark ) * 0.5;
-        color.rgb += ( skin * sum + spark * ( 0.25 * weather.x + 2.2 * pool ) ) * open;
+        shone = ( skin * sum + spark * ( 0.25 * weather.x + 2.2 * pool ) ) * open;
       }
     }
+    color.rgb = moonlit( color.rgb ) + shone;
     if ( layer.w > 0.0 ) {
       vec3 way = w - cameraWorld[ 3 ].xyz;
       float far = length( way );
@@ -363,6 +373,8 @@ export class AirPass extends Pass {
   /** What the picture of unexplored country is multiplied by. */
   readonly unseen = new Color(1, 1, 1);
   readonly time = { value: 0 };
+  /** 0 by day, 1 by night. */
+  readonly night = { value: 0 };
   private readonly pixel = new Vector2();
   private readonly sun = new Vector3(0, 1, 0);
   private occluding = true;
@@ -415,6 +427,7 @@ export class AirPass extends Pass {
         projection: { value: camera.projectionMatrix },
         pixel: { value: this.pixel },
         time: this.time,
+        night: this.night,
         weather: { value: this.weather },
         lit: { value: this.lit },
         zenith: { value: this.zenith },

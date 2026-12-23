@@ -7,7 +7,7 @@
 import { MathUtils, type Color } from 'three';
 
 /** What a white sheet in the open should come to in the view from above, by night and by day. */
-const AIM_NIGHT = 0.66;
+const AIM_NIGHT = 0.4;
 const AIM_DAY = 1.12;
 /** Added while the sun is low: level ground gets little of a light that still fills the sky. */
 const AIM_LOW_SUN = 0.35;
@@ -35,7 +35,7 @@ export interface Metered {
 
 /** Exposure and sky light for a white sheet of colour `open`; `above` = 1 in the view from above, 0 at eye level; `space` = 1 at the globe, which has its own light. */
 export function meter(open: Readonly<Color>, daylight: number, shut: number, above: number, space: number, out: Metered): Metered {
-  const plain = MathUtils.lerp(1.75 + 0.15 * shut, 0.95 + 0.38 * shut, daylight);
+  const plain = MathUtils.lerp(1.45 + 0.15 * shut, 0.95 + 0.38 * shut, daylight);
   const level = Math.max(1e-4, plain * luminance(open));
   const aim = MathUtils.lerp(AIM_NIGHT, AIM_DAY, daylight) + AIM_LOW_SUN * 4 * daylight * (1 - daylight);
   const metered = Math.pow(aim / level, PULL);

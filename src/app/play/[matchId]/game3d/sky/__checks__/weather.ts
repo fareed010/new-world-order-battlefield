@@ -65,18 +65,25 @@ assert(wallOf(STORM.wall * 1.5) > 0.98, 'a dust storm closes the view');
 console.log(`weather check passed (${MAPS.length} maps, sight ${sight} tiles)`);
 
 // The grade: a white sheet in the open as measured in the running sky, [light, daylight, how closed the sky is].
-const HOURS = { noon: [1.5, 1, 0], morning: [0.6, 1, 0], sunset: [0.43, 0.6, 0], twilight: [0.055, 0.15, 0], night: [0.41, 0, 0], wetNoon: [0.65, 1, 1], wetNight: [0.5, 0, 1] } as const;
+const HOURS = { noon: [1.5, 1, 0], morning: [0.6, 1, 0], sunset: [0.43, 0.6, 0], twilight: [0.055, 0.15, 0], night: [0.3, 0, 0], wetNoon: [0.65, 1, 1], wetNight: [0.27, 0, 1] } as const;
 const shown = (hour: keyof typeof HOURS, above: number) => {
   const [light, daylight, shut] = HOURS[hour];
   const { exposure, sky } = meter(new Color(light, light, light), daylight, shut, above, 0, { exposure: 1, sky: 1 });
   assert(exposure < 5, `${hour}: fires and lamps would blind (exposure ${exposure.toFixed(1)})`);
   return light * sky * exposure;
 };
-for (const night of ['night', 'wetNight'] as const) {
-  for (const day of ['noon', 'morning', 'sunset', 'wetNoon'] as const) assert(shown(night, 1) < 0.85 * shown(day, 1), `from above ${night} is as bright as ${day}`);
+const DARK = ['twilight', 'night', 'wetNight'] as const;
+const LIGHT = ['noon', 'morning', 'sunset', 'wetNoon'] as const;
+// From above, night is at a glance not day, and still no black hole: a third to a half of the light of any day.
+for (const dark of DARK) {
+  for (const day of LIGHT) {
+    const share = shown(dark, 1) / shown(day, 1);
+    assert(share < 0.5, `from above ${dark} looks like a dull ${day} (${share.toFixed(2)} of its light)`);
+    assert(share > 0.33, `from above ${dark} is a black hole next to ${day} (${share.toFixed(2)} of its light)`);
+  }
 }
-const all = (Object.keys(HOURS) as (keyof typeof HOURS)[]).map((h) => shown(h, 1));
-assert(Math.max(...all) < 2.6 * Math.min(...all), `from above no hour is a black hole or a glare (${all.map((v) => v.toFixed(2)).join(', ')})`);
+const lights = LIGHT.map((h) => shown(h, 1));
+assert(Math.max(...lights) < 1.5 * Math.min(...lights), `from above no hour of the day glares or is gloomy (${lights.map((v) => v.toFixed(2)).join(', ')})`);
 assert.equal(shown('noon', 0), 1.5 * 0.95, 'at eye level daylight is left as it falls');
 assert(shown('twilight', 0) > 0.18, 'twilight at eye level is dark but not black');
 const gain = (light: number, daylight: number) => luminance(unseenGain(new Color(light, light, light), daylight, new Color()));

@@ -96,7 +96,7 @@ export class Lamps {
     const x = e.x / SUBTILES_PER_TILE + e.tileW * (0.5 + 0.5 * sx);
     const z = e.y / SUBTILES_PER_TILE + e.tileH * (0.5 + 0.5 * sz);
     const y = Math.max(this.ctx.terrain.heightAt(x, z), this.ctx.terrain.waterLevel) + 1.15;
-    this.put(from, to, x, y, z, 2.6 + Math.max(e.tileW, e.tileH) * 0.6, 0, -1, 0, ROUND, 1.15 * dark, 0.86 * dark, 0.52 * dark, 0.5);
+    this.put(from, to, x, y, z, 2.6 + Math.max(e.tileW, e.tileH) * 0.6, 0, -1, 0, ROUND, 2.3 * dark, 1.6 * dark, 0.85 * dark, 0.4);
   }
 
   /** 1 on the move, 0 when it has been parked for a while. */
@@ -124,7 +124,7 @@ export class Lamps {
     const l = Math.hypot(1, down);
     // Its own beam would hang as a white veil right before the eyes of whoever sits behind it.
     const own = frame.view.mode === 'first' && e.id === frame.view.followId;
-    const k = on * dark * (flies ? 5 : 3.6);
+    const k = on * dark * (flies ? 7 : 5.5);
     this.put(from, this.limit, p.x + cy * ahead, p.y + (flies ? 0 : Math.max(0.12, size.height * 0.42)) + Math.sin(p.pitch) * ahead, p.z + sy * ahead, flies ? 8 : 7, cy / l, down / l, sy / l, BEAM, 1.0 * k, 0.92 * k, 0.74 * k, own ? 0 : air);
   }
 
@@ -144,7 +144,7 @@ export class Lamps {
       const burn = Math.min(1, age / 0.7) * Math.min(1, (FLARE_S - age) / 3) * (0.92 + 0.08 * Math.sin(time * 23) * Math.sin(time * 9.1));
       const x = f.x + this.ctx.env.windX * 0.12 * age + Math.sin(time * 0.9) * 0.25;
       const z = f.z + this.ctx.env.windZ * 0.12 * age + Math.cos(time * 0.8) * 0.25;
-      const k = 8 * burn * dark;
+      const k = 5 * burn * dark;
       this.put(0, BRIEF, x, f.y - age * 0.2, z, 15, 0, -1, 0, ROUND, k, k * 0.8, k * 0.56, 1);
     }
     for (let i = fx.shots.length - 1; i >= 0; i--) {
