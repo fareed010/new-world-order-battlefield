@@ -32,7 +32,8 @@ export default function RideHud({ ownGoal, hud, ctrl, riding, narrow, touch, ord
       >
         {!cornered && <RideSuperweapons hud={hud} />}
         {!fallen && <NoticeSlot hud={hud} ctrl={ctrl} touch={touch} spaceId={spaceAlertTarget(hud.alerts)?.id} aimWarning={null} lesson={lesson} offer={null} place="w-full" compact={narrow} onDone={onDone} />}
-        {!cornered && !fallen && <OrderLine hud={hud} order={order} pad={!!view?.pad} riding={riding} />}
+        {/* A phone has room above its buttons for two lines: the countdown comes before the order. */}
+        {!cornered && !fallen && !(narrow && hud.enemySuperweapons.length > 0) && <OrderLine hud={hud} order={order} pad={!!view?.pad} riding={riding} />}
       </div>
       {cornered && <RideQueue hud={hud} order={order} pad={view.pad} />}
       {view && !fallen && !touch && (
