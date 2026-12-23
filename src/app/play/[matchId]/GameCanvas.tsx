@@ -1016,6 +1016,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   ) : null;
 
   const campaignId = skirmishSetup?.operation?.campaignId;
+  /** On a unit or over the globe: the notices are RideHud's to show. */
+  const rideHudUp = hudFolded && !finished && !hud.view?.opening && !hud.localDefeated && !connectionLost && !forfeit && !backConfirmShown;
 
   const allianceActions: AllianceActions = {
     onPropose: (id) => ctrl.proposeAlliance(id),
@@ -1063,7 +1065,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         {narrow && firstRide && (
           <FirstRide name={firstRide} views={ctrl.views} narrow={narrow} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
         )}
-        {hudFolded && !finished && !hud.view?.opening && !hud.localDefeated && !connectionLost && !forfeit && !backConfirmShown && (
+        {rideHudUp && (
           <RideHud ownGoal={!!campaignId} hud={hud} ctrl={ctrl} riding={riding} narrow={narrow} touch={touch} order={order} onPointerUp={refocusBattlefield} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
         )}
         {campaignId && hudFolded && riding && !narrow && !finished && !hud.view?.opening && !hud.view?.fallen && !hud.localDefeated && !connectionLost && !forfeit && !backConfirmShown && (
@@ -1529,7 +1531,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           )}
           {/* Paused: the refusal hint sits right under the banner (the left HUD column is behind it on phones). */}
           {/* Wide windows with the command HUD up say it in the notice slot. */}
-          {hud.roleHint && !hud.view?.fallen && (narrow ? hud.paused && !finished : hudFolded || finished || hud.localDefeated) && (
+          {hud.roleHint && !hud.view?.fallen && !rideHudUp && (narrow ? hud.paused && !finished : hudFolded || finished || hud.localDefeated) && (
             <span
               role="status"
               className="max-w-full rounded-sm border border-amber-400/60 bg-[var(--panel-solid)] px-3 py-1 text-center text-[13px] text-amber-200 shadow-lg"

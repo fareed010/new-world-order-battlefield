@@ -38,7 +38,7 @@ export function planAirlift(sim: Simulation, nation: PlayerId, seat: PlayerId, u
   const to = near ?? frontOf(sim, nation);
   if (!to) return no('no front yet', 'No front to fly to yet: drive there, or press Esc, then Y, and pick a place');
   const spot = landingSpot(sim, nation, to);
-  if (!spot) return no('no safe landing', 'No safe place to land near the front');
+  if (!spot) return no('no safe landing', 'No safe place to land near the front. Press Esc, then Y: green ground is where it can land');
   if (unit && !canFly(sim, unit, spot)) return no('already near', `The front is less than ${AIRLIFT.minTiles} tiles away: drive there`);
   const why = airliftRefusal(sim, nation, seat, spot);
   if (why) return no('nobody can fly', why);
@@ -48,4 +48,49 @@ export function planAirlift(sim: Simulation, nation: PlayerId, seat: PlayerId, u
 /** A kind of unit the Airlift takes at all: armed, and it goes by land. */
 export function canBeLifted(sim: Simulation, e: Entity): boolean {
   return e.hp > 0 && e.transportId === null && e.layer !== 'air' && !e.naval && !!sim.getUnitDef(e)?.weapon;
+}
+
+const SCAN_MS = 2;
+
+/**
+ * Every tile the Airlift could land on now, for the picture while it is aimed. Asked of the same rule that judges
+ * the click, nearest to `from` first and a little before each picture, round and round.
+ */
+export class LandingGround {
+  /** 0 = not asked yet, 1 = yes, 2 = no. */
+  readonly tiles: Uint8Array;
+  readonly width: number;
+  private readonly order: Uint32Array;
+  private next = 0;
+
+  constructor(private readonly sim: Simulation, private readonly nation: PlayerId, private readonly seat: PlayerId, from: TilePos) {
+    const { width, height } = sim.state;
+    this.width = width;
+    this.tiles = new Uint8Array(width * height);
+    const far = (i: number) => (i % width - from.x) ** 2 + (Math.floor(i / width) - from.y) ** 2;
+    this.order = Uint32Array.from({ length: width * height }, (_, i) => i).sort((a, b) => far(a) - far(b));
+  }
+
+  /** Ask on for up to `ms`, at most once round. */
+  scan(ms = SCAN_MS): void {
+    const until = performance.now() + ms;
+    for (let n = 0; n < this.order.length; n++) {
+      const i = this.order[this.next];
+      this.next = (this.next + 1) % this.order.length;
+      this.tiles[i] = airliftRefusal(this.sim, this.nation, this.seat, { x: i % this.width, y: Math.floor(i / this.width) }) === null ? 1 : 2;
+      if (n % 16 === 15 && performance.now() >= until) return;
+    }
+  }
+
+  /** The tile nearest `to` that works, as far as asked. */
+  nearest(to: TilePos): TilePos | null {
+    let best = -1;
+    let least = Infinity;
+    for (let i = 0; i < this.tiles.length; i++) {
+      if (this.tiles[i] !== 1) continue;
+      const d = (i % this.width - to.x) ** 2 + (Math.floor(i / this.width) - to.y) ** 2;
+      if (d < least) [best, least] = [i, d];
+    }
+    return best < 0 ? null : { x: best % this.width, y: Math.floor(best / this.width) };
+  }
 }

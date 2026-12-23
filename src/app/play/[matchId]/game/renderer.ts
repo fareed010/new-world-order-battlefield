@@ -65,6 +65,8 @@ export interface PowerGhost {
   radiusTiles: number;
   kind: string;
   valid: boolean;
+  /** Why not, in a few words. */
+  why?: string;
   /** Own buildings or units are inside the blast (a damaging power): the ring turns amber and firing asks twice. */
   friendly?: boolean;
   /** The amber ring's label (default 'YOUR BASE IN BLAST'). */
@@ -242,6 +244,8 @@ export interface RenderInput {
   /** Normal mode: the order a click on the hovered target / tile would give (cursor feedback). */
   orderHover?: OrderHover | null;
   powerGhost?: PowerGhost | null;
+  /** The Airlift is aimed: 1 for each tile it can land on, and the nearest such tile when the aim is on none. */
+  landing?: { tiles: Uint8Array; width: number; nearest: { x: number; y: number } | null } | null;
   dragRect: { x0: number; y0: number; x1: number; y1: number } | null;
   markers: readonly Marker[];
   /** Recent destructions (explosions; scorch marks for structures). */
@@ -2968,29 +2972,82 @@ function drawDecor(inp: RenderInput, item: DrawItem): void {
   inp.ctx.drawImage(spr.canvas, p.x - m.ax * z, p.y - m.ay * z, m.w * z, m.h * z);
 }
 
-/** Draw one frame. The context must be in CSS-pixel space (setTransform(dpr,0,0,dpr,0,0)). */
-/** The aimed power's circle, amber with a warning over the player's own base. */
+const LANDING_COLOR = '#4ade80';
+/** Tiles in one piece of the tint: short enough to lie on a slope. */
+const TINT_RUN = 3;
+
+/** Green ground where the Airlift can land, and the way to the nearest of it from an aim that cannot. */
+function drawLandingGround(inp: RenderInput): void {
+  const { landing, ctx, cam, powerGhost: aim } = inp;
+  if (!landing) return;
+  const { tiles, width, nearest } = landing;
+  const shown = (p: { x: number; y: number }) => p.x > -80 && p.y > -80 && p.x < cam.viewW + 80 && p.y < cam.viewH + 80;
+  ctx.save();
+  ctx.fillStyle = 'rgba(74,222,128,0.26)';
+  ctx.beginPath();
+  for (let i = 0; i < tiles.length; ) {
+    if (tiles[i] !== 1) {
+      i++;
+      continue;
+    }
+    const x = i % width;
+    const y = Math.floor(i / width);
+    let n = 1;
+    while (n < TINT_RUN && x + n < width && tiles[i + n] === 1) n++;
+    i += n;
+    const a = gridToScreen(cam, x, y);
+    if (!shown(a)) continue;
+    const [b, c, d] = [gridToScreen(cam, x + n, y), gridToScreen(cam, x + n, y + 1), gridToScreen(cam, x, y + 1)];
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.lineTo(c.x, c.y);
+    ctx.lineTo(d.x, d.y);
+    ctx.closePath();
+  }
+  ctx.fill();
+  if (nearest && aim) {
+    const from = gridToScreen(cam, aim.x + 0.5, aim.y + 0.5);
+    const to = gridToScreen(cam, nearest.x + 0.5, nearest.y + 0.5);
+    ctx.strokeStyle = LANDING_COLOR;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    ctx.moveTo(from.x, from.y);
+    ctx.lineTo(to.x, to.y);
+    ctx.stroke();
+    ctx.restore();
+    drawPowerCircle(inp, nearest.x, nearest.y, 1, LANDING_COLOR, false);
+    return;
+  }
+  ctx.restore();
+}
+
+/** A word on a plate over a circle on the ground. */
+function drawCircleLabel(inp: RenderInput, x: number, y: number, radiusTiles: number, label: string, color: string): void {
+  const { ctx } = inp;
+  const c = gridToScreen(inp.cam, x + 0.5, y + 0.5);
+  const ry = radiusTiles * 16 * Math.SQRT2 * inp.cam.zoom * stretchY(inp.cam);
+  ctx.save();
+  ctx.font = 'bold 12px ui-monospace, monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'bottom';
+  const w = ctx.measureText(label).width + 10;
+  ctx.fillStyle = 'rgba(0,0,0,0.75)';
+  ctx.fillRect(c.x - w / 2, c.y - ry - 22, w, 18);
+  ctx.fillStyle = color;
+  ctx.fillText(label, c.x, c.y - ry - 6);
+  ctx.restore();
+}
+
+/** The aimed power's circle, amber with a warning over the player's own base, red with the reason where it cannot go. */
 function drawPowerGhost(inp: RenderInput): void {
+  drawLandingGround(inp);
   if (inp.powerGhost) {
     const pg = inp.powerGhost;
     const friendly = pg.valid && pg.friendly === true;
     drawPowerCircle(inp, pg.x, pg.y, pg.radiusTiles, friendly ? FRIENDLY_FIRE_COLOR : pg.valid ? powerColor(pg.kind) : '#f87171', !friendly);
-    if (friendly) {
-      const c = gridToScreen(inp.cam, pg.x + 0.5, pg.y + 0.5);
-      const ry = pg.radiusTiles * 16 * Math.SQRT2 * inp.cam.zoom * stretchY(inp.cam);
-      const ctx = inp.ctx;
-      ctx.save();
-      ctx.font = 'bold 12px ui-monospace, monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'bottom';
-      const label = pg.friendlyLabel ?? 'YOUR BASE IN BLAST';
-      const w = ctx.measureText(label).width + 10;
-      ctx.fillStyle = 'rgba(0,0,0,0.75)';
-      ctx.fillRect(c.x - w / 2, c.y - ry - 22, w, 18);
-      ctx.fillStyle = FRIENDLY_FIRE_COLOR;
-      ctx.fillText(label, c.x, c.y - ry - 6);
-      ctx.restore();
-    }
+    if (friendly) drawCircleLabel(inp, pg.x, pg.y, pg.radiusTiles, pg.friendlyLabel ?? 'YOUR BASE IN BLAST', FRIENDLY_FIRE_COLOR);
+    else if (pg.why) drawCircleLabel(inp, pg.x, pg.y, pg.radiusTiles, pg.why, '#fca5a5');
   }
 }
 
@@ -3011,6 +3068,7 @@ function drawDragRect(inp: RenderInput): void {
   }
 }
 
+/** Draw one frame. The context must be in CSS-pixel space (setTransform(dpr,0,0,dpr,0,0)). */
 export function renderFrame(inp: RenderInput): void {
   const { ctx, cam, sim } = inp;
   const st = sim.state;

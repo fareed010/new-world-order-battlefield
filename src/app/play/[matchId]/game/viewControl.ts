@@ -12,6 +12,7 @@ import { getAudio } from '@/app/audio/engine';
 import { bearingOf } from './driveHud';
 import { DECK_PAD, PadReader, curve, type DeckPadAct } from './gamepad';
 import { hullLow, sightOf } from './gunHud';
+import { KeyLessons, type Lesson } from './keyLessons';
 import { hasRidden } from './graphics';
 import { focusOffset, gridToWorld, worldToGrid, type Camera } from './iso';
 import { CONTROL_GRACE_TICKS, Pilot, turnBetween, type PilotHost, type PilotMode } from './pilot';
@@ -75,7 +76,9 @@ const DEAF_MS = 1500;
 export interface Landmark {
   x: number;
   y: number;
+  /** On the compass, and inside a sentence ("drive to ..."). */
   label: string;
+  name: string;
   color: string;
   far: boolean;
   /** Which name stays where two would touch, and which one to drive to first: the higher. */
@@ -92,12 +95,7 @@ export interface CompassMark {
   weight: number;
 }
 
-/** A compass name inside a sentence. */
-export function placeName(label: string): string {
-  return label === label.toUpperCase() ? `the ${label.toLowerCase().replace('hq', 'HQ')}` : label;
-}
-
-const courseTo = (at: Course): Course => ({ x: at.x, y: at.y, label: placeName(at.label), kind: at.kind });
+const courseTo = (l: Landmark): Course => ({ x: l.x, y: l.y, label: l.name, kind: l.kind });
 
 /** A place this far (radians) off the look is not the one meant when the unit is told to drive on by itself. */
 const COURSE_ANGLE = 0.6;
@@ -144,6 +142,8 @@ export interface ViewHost {
   landmarks(): readonly Landmark[];
   /** Where the latest attack or event is, or null. */
   alertPlace(): Course | null;
+  /** An alert about something worse than the fight of unit `of` is up. */
+  graver(of: Entity): boolean;
   sees(e: Readonly<Entity>): boolean;
   selectedUnits(): Entity[];
   /** Every own unit this seat may drive, in id order. */
@@ -217,6 +217,7 @@ export class ViewControl {
   /** The whole map in place of the surroundings (with radar). */
   wholeMap = false;
   private helped: { tick: number; unit: Entity | null } = { tick: -1, unit: null };
+  readonly lessons = new KeyLessons();
   private offered: EntityId | null = null;
   private deafUntil = -Infinity;
   private suspended = false;
@@ -608,13 +609,13 @@ export class ViewControl {
     if (unit) this.enter(unit);
   }
 
-  /** Another own armed unit under fire (null = none, or it is this one). */
+  /** Another own armed unit under fire (null = none, it is this one, or a graver alert is up: G answers what is shown). */
   trouble(): Entity | null {
     const { sim } = this.host;
     const p = this.pilot;
     if (!p) return null;
     if (this.helped.tick !== sim.tick) this.helped = { tick: sim.tick, unit: inTrouble(sim, this.host.driveable().filter((e) => e.id !== p.unitId), p.drive.x, p.drive.z) };
-    return this.helped.unit;
+    return this.helped.unit && !this.host.graver(this.helped.unit) ? this.helped.unit : null;
   }
 
   /** G: into the unit under fire that needs it most, else over to the latest attack. */
@@ -647,7 +648,8 @@ export class ViewControl {
       const off = Math.abs(turnBetween(p.lookYaw, Math.atan2(l.y - p.drive.z, l.x - p.drive.x)));
       if (off < least) [best, least] = [l, off];
     }
-    return best ?? this.goal();
+    const to = best ?? this.goal();
+    return to && courseTo(to);
   }
 
   /** What is most worth going to: an attack on the own side, else whatever is nearest. */
@@ -668,18 +670,21 @@ export class ViewControl {
   toggleCourse(): void {
     if (this.course && this.pilot) {
       this.selfDrive.stop(this.pilot);
+      this.learn('course');
       return this.host.notice('You have the wheel');
     }
     const to = this.courseAhead();
-    if (to) this.driveTo(to);
-    else this.host.notice('Nowhere known to drive to yet');
+    if (to) {
+      this.driveTo(to);
+      this.learn('course');
+    } else this.host.notice('Nowhere known to drive to yet');
   }
 
   /** Send the ridden unit to a place and stay in it: look round, shoot and build on the way. */
   driveTo(at: Course): void {
     const p = this.pilot;
     if (!p?.unit || this.fallen || this.suspended) return;
-    if (!this.selfDrive.start(p, courseTo(at))) return;
+    if (!this.selfDrive.start(p, at)) return;
     this.lookedMs = 0;
     this.host.changed();
   }
@@ -716,6 +721,7 @@ export class ViewControl {
   toggleMap(): void {
     if (!this.wholeMap && !this.host.mapReady()) return;
     this.wholeMap = !this.wholeMap;
+    if (this.wholeMap) this.learn('map');
     this.host.changed();
   }
 
@@ -791,6 +797,10 @@ export class ViewControl {
     if (driven) this.release(driven.id);
   }
 
+  private learn(lesson: Lesson, amount?: number): void {
+    this.lessons.used(lesson, this.onPad, performance.now(), amount);
+  }
+
   /** Before each picture: moves the flight and the pilot along, and tells the 3D view where to look from. */
   frame(nowMs: number, dtMs: number, alpha: number): void {
     const { battle, pilot } = this;
@@ -806,6 +816,7 @@ export class ViewControl {
       return;
     }
     pilot.frame(dtMs / 1000, alpha);
+    if (pilot.ahead || pilot.side) this.learn('drive', dtMs / 1000);
     if (this.course && nowMs - this.lookedMs > COURSE_LOOK_S * 1000 && !pilot.trigger && !pilot.sight)
       pilot.turn(turnBetween(pilot.lookYaw, pilot.drive.yaw) * (1 - Math.exp((-dtMs / 1000) * COURSE_LOOK_RATE)), 0);
     view.lookYaw = pilot.lookYaw;
@@ -837,6 +848,7 @@ export class ViewControl {
     const { hit, kill } = p.gunnery.landed(nowMs);
     if (p.firedMs > told.fired) {
       told.fired = p.firedMs;
+      if (p.trigger) this.learn('fire');
       this.rumble(0.25 + 0.75 * p.firedForce, 60 + 120 * p.firedForce);
     }
     const died = kill !== null && kill.atMs > told.kill;
@@ -897,7 +909,9 @@ export class ViewControl {
     const k = dt * this.sightTurn(p) * grip;
     p.turn(curve(pad.look.x) * PAD_TURN.yaw * k, -curve(pad.look.y) * PAD_TURN.pitch * k);
     p.trigger = pad.turned('fire') ?? p.trigger;
-    p.sight = pad.turned('sight') ?? p.sight;
+    const sight = pad.turned('sight');
+    if (sight) this.learn('sight');
+    p.sight = sight ?? p.sight;
     this.applyInput();
     if (pad.pressed('map')) this.toggleMap();
     if (this.host.building()) {
@@ -911,9 +925,16 @@ export class ViewControl {
     if (pad.pressed('course')) this.toggleCourse();
     for (const { order } of SQUAD_ORDERS) if (pad.pressed(order)) this.command(order);
     if (pad.pressed('alert')) this.help();
-    else if (pad.pressed('next')) this.next();
-    else if (pad.pressed('view')) this.cycle();
-    else if (pad.pressed('command')) this.leave();
+    else if (pad.pressed('next')) {
+      this.learn('next');
+      this.next();
+    } else if (pad.pressed('view')) {
+      this.learn('view');
+      this.cycle();
+    } else if (pad.pressed('command')) {
+      this.learn('command');
+      this.leave();
+    }
   }
 
   /** Bearings for the compass: the nearest enemies in sight, home, trouble at home, and the enemy's base. */
@@ -1016,12 +1037,20 @@ export class ViewControl {
       this.applyInput();
     } else if (ev.repeat) return true;
     else if (ev.key === 'Escape') {
-      if (!this.host.closeBuild()) this.leave();
+      if (!this.host.closeBuild()) {
+        this.learn('command');
+        this.leave();
+      }
     } else if (ev.key === 'Tab') this.toggleMap();
     else if (letter === 'z') this.host.stepBuild();
     else if (letter === 'b') this.host.buildNext();
-    else if (letter === 'v') this.cycle();
-    else if (letter === 'e') this.next(ev.shiftKey);
+    else if (letter === 'v') {
+      this.learn('view');
+      this.cycle();
+    } else if (letter === 'e') {
+      this.learn('next');
+      this.next(ev.shiftKey);
+    }
     else if (letter === 'o') this.toggleGlobe();
     else if (letter === 'q') this.useAbility();
     else if (ev.code === 'Space') p.trigger = true;
@@ -1030,7 +1059,11 @@ export class ViewControl {
     else if (letter === 'r') this.toggleCourse();
     else if (ARMY_KEYS.has(letter)) this.host.notice('Orders to the army work from the command view (Esc)');
     // Sound, pause, help, speed, and the unit's own deploy and unload work from here too.
-    else return false;
+    else {
+      if (letter === 'f') this.learn('deploy');
+      else if (letter === 'u') this.learn('unload');
+      return false;
+    }
     ev.preventDefault();
     return true;
   }
@@ -1055,7 +1088,8 @@ export class ViewControl {
   /** The ridden unit's ability (Q). */
   useAbility(): void {
     const p = this.pilot;
-    if (!p || this.fallen || this.suspended || p.useAbility()) return;
+    if (!p || this.fallen || this.suspended) return;
+    if (p.useAbility()) return this.learn('ability');
     const a = p.ability();
     if (a) this.host.notice(`${a.def.name}: ready in ${Math.ceil(a.wait)} s`);
   }
@@ -1090,7 +1124,10 @@ export class ViewControl {
     if (this.fallen) return true;
     this.lock();
     if (ev.button === 0) p.trigger = true;
-    else if (ev.button === 2) p.sight = true;
+    else if (ev.button === 2) {
+      p.sight = true;
+      this.learn('sight');
+    }
     return true;
   }
 

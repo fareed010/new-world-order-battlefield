@@ -111,7 +111,7 @@ export default function WideHud({
             lesson={lesson}
             offer={offer}
             // Centred, or beside the open Players drawer where the window is too narrow for both.
-            place={stacked && playersOpen ? 'right-[376px]' : 'left-1/2 -translate-x-1/2'}
+            place={`absolute top-[72px] w-[min(420px,34vw)] ${stacked && playersOpen ? 'right-[376px]' : 'left-1/2 -translate-x-1/2'}`}
             onDone={onNoticeDone}
           />
         </HudErrorBoundary>

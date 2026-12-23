@@ -2,7 +2,7 @@ import type { HudSnapshot } from './controller';
 import { remnantLiveText, remnantText } from './hudText';
 
 /**
- * What the command view tells the player at one moment. Everything that wants to be read goes through here and one
+ * What the command view, the globe and a ridden unit tell the player at one moment. Everything that wants to be read goes through here and one
  * notice comes out, so notices can never pile up over the battlefield.
  */
 
@@ -12,6 +12,8 @@ export const NOTICE_ORDER = [
   'answer',
   /** The player's own base is gone and a clock runs. */
   'last_stand',
+  /** On a unit: another own unit is being shot at and a key takes the player there. Not given while something graver is told of. */
+  'help',
   'danger',
   /** An alliance is breaking up. */
   'break',

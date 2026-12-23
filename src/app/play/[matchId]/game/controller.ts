@@ -107,12 +107,12 @@ import { claimMuteKey, letterKey } from '@/app/audio/muteKey';
 import { isTextEntry } from '@/app/audio/textEntry';
 import { clampCamera, clearRect, focusOffset, gridToScreen, gridToWorld, homeCameraY, screenToGrid, screenToTile, screenToWorld, stretchY, worldToGrid, type Camera, type Insets, type Point } from './iso';
 import type { BattleView } from '../game3d/BattleView';
-import { canBeLifted, hasAirlift, planAirlift } from './airliftPlan';
+import { LandingGround, canBeLifted, hasAirlift, planAirlift } from './airliftPlan';
 import { drawDriveHud, drawRideMarker } from './driveHud';
 import { damageNumbers } from './graphics';
 import { UnitMarks } from './unitMarks';
 import { TacMap } from './tacMap';
-import { CHOICE_MS, placeName, ViewControl, type Landmark, type ViewKind } from './viewControl';
+import { CHOICE_MS, ViewControl, type Landmark, type ViewKind } from './viewControl';
 import type { Course } from './selfDrive';
 import type { RideOption } from './rideChoice';
 import type { SquadOrder } from './squad';
@@ -530,6 +530,8 @@ export interface HudSnapshot {
     /** The Airlift for the ridden unit: where it goes, and its price or what it waits for (`wait` in seconds). */
     airlift: { ready: boolean; to: string; note: string; wait: number } | null;
     wholeMap: boolean;
+    /** The key of the whole map is still to be learned. */
+    mapHint: boolean;
     /** The attack alert about the ridden unit itself, which needs no pointing out. */
     ownAlert: number | null;
   } | null;
@@ -715,6 +717,8 @@ const UNIT_ALERT_KINDS: ReadonlySet<string> = new Set(['units_attack']);
 const HUD_ALERTS = 3;
 /** An attack within this many tiles of the ridden unit is its own fight. */
 const OWN_FIGHT_TILES = 5;
+/** An alert this near a unit in trouble is about that unit's fight. */
+const HELP_FIGHT_TILES = 10;
 /** A place picked on the map this near (tiles) to a known enemy base is an attack on it. */
 const PICKED_ENEMY_TILES = 10;
 /** Minimap ring at the latest attacked spot. */
@@ -1034,6 +1038,8 @@ export class GameController {
   private baseOrePeak = 0;
   /** The 'ore running low' alert fired for the current low spell (re-arms once ore is plentiful again). */
   private oreLowWarned = false;
+  /** The same for 'used up'. */
+  private oreDryWarned = false;
   /**
    * Field orders' DEPLOY MCV drove the MCV to open ground (playtest 10: in the base it failed with 'No
    * room'): it deploys once it stops there, whatever is selected by then. `moved`: it has left `sinceTick`'s spot.
@@ -1257,6 +1263,7 @@ export class GameController {
       },
       landmarks: () => this.landmarks(),
       alertPlace: () => this.alertPlace(),
+      graver: (of) => this.graverAlert(of),
       sees: (e) => isEntityVisibleTo(this.sim, this.viewVisibility(), this.localNationId, e),
       selectedUnits: () => this.selectedOwnUnits(),
       driveable: () => this.ownCommandableUnits(() => true),
@@ -2151,6 +2158,7 @@ export class GameController {
     this.updateCursor(orderHover);
     this.views.frame(now, dt, this.loop.renderAlpha);
     if (battle) this.finale?.step(now, battle.view);
+    const powerGhost = this.powerGhost();
     const input: RenderInput = {
       ctx,
       dpr: this.dpr,
@@ -2168,7 +2176,8 @@ export class GameController {
       placement: this.currentGhost(),
       toolHover: this.toolHover(),
       orderHover,
-      powerGhost: this.powerGhost(),
+      powerGhost,
+      landing: this.landingGround(powerGhost),
       dragRect: this.drag?.active ? this.drag : null,
       markers: this.markers,
       deathFx: this.deathFx,
@@ -2234,7 +2243,7 @@ export class GameController {
     if (cache.tick >= 0 && tick >= cache.tick && tick - cache.tick < 10) return cache.marks;
     const marks: Landmark[] = [];
     const yard = this.sim.state.entities.find((e) => e.hp > 0 && e.ownerId === this.localNationId && e.kind === 'structure' && this.sim.getStructureDef(e)?.role === 'construction');
-    if (yard) marks.push({ x: yard.x / SUBTILES_PER_TILE + yard.tileW / 2, y: yard.y / SUBTILES_PER_TILE + yard.tileH / 2, label: 'BASE', color: '#7ef0c1', far: false, weight: 1, kind: 'home' });
+    if (yard) marks.push({ x: yard.x / SUBTILES_PER_TILE + yard.tileW / 2, y: yard.y / SUBTILES_PER_TILE + yard.tileH / 2, label: 'BASE', name: 'your base', color: '#7ef0c1', far: false, weight: 1, kind: 'home' });
     const pilot = this.views.pilot;
     let seen: { x: number; y: number } | null = null;
     let nearest = Infinity;
@@ -2245,13 +2254,13 @@ export class GameController {
       if (d < nearest) [seen, nearest] = [at, d];
     }
     const { tile, remnants } = this.enemyDirection();
-    if (seen) marks.push({ x: seen.x, y: seen.y, label: 'ENEMY', color: '#ff6b5e', far: true, weight: 3, kind: 'enemy' });
-    if (tile && (!seen || Math.hypot(tile.x - seen.x, tile.y - seen.y) > 12)) marks.push({ x: tile.x + 0.5, y: tile.y + 0.5, label: remnants ? 'LAST ENEMIES' : 'ENEMY HQ', color: '#ff6b5e', far: true, weight: 4, kind: 'enemy' });
+    if (seen) marks.push({ x: seen.x, y: seen.y, label: 'ENEMY', name: 'the enemy', color: '#ff6b5e', far: true, weight: 3, kind: 'enemy' });
+    if (tile && (!seen || Math.hypot(tile.x - seen.x, tile.y - seen.y) > 12)) marks.push({ x: tile.x + 0.5, y: tile.y + 0.5, ...(remnants ? { label: 'LAST ENEMIES', name: 'the last enemies' } : { label: 'ENEMY HQ', name: 'the enemy HQ' }), color: '#ff6b5e', far: true, weight: 4, kind: 'enemy' });
     const a = this.latestPlacedAlert(ATTACK_ALERT_KINDS);
-    if (a && performance.now() - a.atMs < COMPASS_ALERT_MS) marks.push({ x: a.tileX! + 0.5, y: a.tileY! + 0.5, label: 'UNDER ATTACK', color: '#f2b544', far: true, weight: 5, kind: 'fight' });
+    if (a && performance.now() - a.atMs < COMPASS_ALERT_MS) marks.push({ x: a.tileX! + 0.5, y: a.tileY! + 0.5, label: 'UNDER ATTACK', name: 'the attack', color: '#f2b544', far: true, weight: 5, kind: 'fight' });
     const event = currentMapEvent(this.sim);
     const spot = event && eventTile(event, pilot ? { x: pilot.drive.x, y: pilot.drive.z } : event);
-    if (event && spot) marks.push({ x: spot.x + 0.5, y: spot.y + 0.5, label: MAP_EVENTS[event.kind].name.toUpperCase(), color: EVENT_COLOR, far: true, weight: 2, kind: event.kind === 'supply' ? 'crate' : 'place' });
+    if (event && spot) marks.push({ x: spot.x + 0.5, y: spot.y + 0.5, label: MAP_EVENTS[event.kind].name.toUpperCase(), name: `the ${MAP_EVENTS[event.kind].name}`, color: EVENT_COLOR, far: true, weight: 2, kind: event.kind === 'supply' ? 'crate' : 'place' });
     this.landmarkCache = { tick, marks };
     return marks;
   }
@@ -2264,10 +2273,19 @@ export class GameController {
     return a && a.tileX !== null && a.tileY !== null ? this.placeOf(a, a.tileX, a.tileY) : null;
   }
 
+  /** A danger is told of that is neither the ridden unit's own fight nor that of `of`. */
+  private graverAlert(of: Entity): boolean {
+    const own = this.alertOnRider()?.id;
+    return this.hudAlerts().some((h) => {
+      const a = h.tone === 'danger' && h.id !== own ? this.audio.alerts.find((x) => x.id === h.id) : undefined;
+      return !!a && a.tileX !== null && a.tileY !== null && Math.hypot(a.tileX + 0.5 - of.x / SUBTILES_PER_TILE, a.tileY + 0.5 - of.y / SUBTILES_PER_TILE) > HELP_FIGHT_TILES;
+    });
+  }
+
   /** An alert's place, named: an event on the map is where its nearest prize is now. */
   private placeOf(a: MatchAlert, x: number, y: number): Course {
     const event = a.kind === 'event_prize' ? currentMapEvent(this.sim) : null;
-    if (!event) return { x: x + 0.5, y: y + 0.5, label: 'the attack', kind: 'fight' };
+    if (!event) return { x: x + 0.5, y: y + 0.5, ...(a.kind === 'ore_low' ? { label: 'fresh ore', kind: 'place' } : ATTACK_ALERT_KINDS.has(a.kind) || UNIT_ALERT_KINDS.has(a.kind) || a.kind === 'major_attack' ? { label: 'the attack', kind: 'fight' } : { label: 'the place of the alert', kind: 'place' }) };
     const p = this.views.pilot?.drive;
     const at = eventTile(event, p ? { x: p.x, y: p.z } : event);
     return { x: at.x + 0.5, y: at.y + 0.5, label: `the ${MAP_EVENTS[event.kind].name}`, kind: event.kind === 'supply' ? 'crate' : 'place' };
@@ -2280,7 +2298,7 @@ export class GameController {
     return p && a && Math.hypot(a.tileX! + 0.5 - p.drive.x, a.tileY! + 0.5 - p.drive.z) < OWN_FIGHT_TILES ? a : null;
   }
 
-  private rideHud(): Pick<NonNullable<HudSnapshot['view']>, 'firstRide' | 'squad' | 'trouble' | 'fallen' | 'airlift' | 'wholeMap' | 'ownAlert'> {
+  private rideHud(): Pick<NonNullable<HudSnapshot['view']>, 'firstRide' | 'squad' | 'trouble' | 'fallen' | 'airlift' | 'wholeMap' | 'mapHint' | 'ownAlert'> {
     const { views, sim } = this;
     const p = views.pilot;
     const nameOf = (e: Entity | null) => (e ? (sim.getUnitDef(e)?.name ?? e.typeId) : null);
@@ -2292,6 +2310,7 @@ export class GameController {
       fallen: p && views.fallen ? { name: p.name, options: views.fallen.options, ms: CHOICE_MS, airlift: nameOf(this.flightBack()) } : null,
       airlift: this.rideAirlift(),
       wholeMap: views.wholeMap,
+      mapHint: views.lessons.shown('map', views.onPad, performance.now()) > 0,
       ownAlert: this.alertOnRider()?.id ?? null,
     };
   }
@@ -2368,7 +2387,8 @@ export class GameController {
       touch,
       marks: this.views.compass(),
       mayDrive: !!unit && this.canCommand(unit),
-      course: this.views.course ? { label: this.views.course.label, on: true } : ((to) => to && { label: placeName(to.label), on: false })(this.views.courseAhead()),
+      course: this.views.course ? { label: this.views.course.label, on: true } : ((to) => to && { label: to.label, on: false })(this.views.courseAhead()),
+      lessons: this.views.lessons,
       nextName: next ? (this.sim.getUnitDef(next)?.name ?? null) : null,
       unitMarks: this.unitMarks.marks,
       nationId: this.localNationId,
@@ -2621,7 +2641,7 @@ export class GameController {
     // tap position); a tap on the circle fires.
     if (this.touchInput) this.mouse.inside = false;
     this.audio.targeting();
-    if (powerId === AIRLIFT.id) this.notice(`Airlift, ${AIRLIFT.cost} credits: pick explored ground outside enemy borders`);
+    if (powerId === AIRLIFT.id) this.notice(`Airlift, ${AIRLIFT.cost} credits: ${this.touchInput ? 'tap' : 'click'} green ground to land there`);
     else if (this.strikeIntel().length) this.notice(this.touchInput ? 'Enemy HQ is marked in red (last intel): tap Enemy HQ to look there, or scout first' : 'Enemy HQ is marked in red (last intel): scout it first, or strike what you can see');
   }
 
@@ -2807,6 +2827,16 @@ export class GameController {
     return `${name} launched`;
   }
 
+  /** While the Airlift is aimed: where it can land. */
+  private landing: LandingGround | null = null;
+
+  private landingGround(ghost: PowerGhost | null): RenderInput['landing'] {
+    if (this.powerTarget !== AIRLIFT.id) return (this.landing = null);
+    this.landing ??= new LandingGround(this.sim, this.localNationId, this.localSeatId, ghost ?? screenToTile(this.cam, this.cam.viewW / 2, this.cam.viewH / 2));
+    this.landing.scan();
+    return { tiles: this.landing.tiles, width: this.landing.width, nearest: ghost && !ghost.valid ? this.landing.nearest(ghost) : null };
+  }
+
   private powerGhost(): PowerGhost | null {
     if (!this.mouse.inside) return null;
     return this.powerGhostAt(this.mouse.x, this.mouse.y);
@@ -2819,12 +2849,14 @@ export class GameController {
     if (!def) return null;
     const t = screenToTile(this.cam, sx, sy);
     if (!this.inMap(t)) return null;
+    const why = this.powerRefusal(def.kind, t.x, t.y);
     return {
       x: t.x,
       y: t.y,
       radiusTiles: def.radiusTiles,
       kind: def.kind,
-      valid: this.powerRefusal(def.kind, t.x, t.y) === null,
+      valid: why === null,
+      why: why?.split(':')[0],
       ...this.friendlyGhost(def.kind, t.x, t.y, def.radiusTiles),
     };
   }
@@ -2878,7 +2910,8 @@ export class GameController {
     const g = this.powerGhostAt(sx, sy);
     if (!g || !g.valid) {
       // Keep aiming, and say why on screen (the refusal blip alone is silent while sound is muted).
-      this.refuse(g ? (this.powerRefusal(g.kind, g.x, g.y) ?? 'Cannot target there') : 'Pick a spot on the map');
+      const why = g ? (this.powerRefusal(g.kind, g.x, g.y) ?? 'Cannot target there') : 'Pick a spot on the map';
+      this.refuse(g && this.landing?.nearest(g) ? `${why}. The nearest place that works is marked` : why);
       this.uiListener?.();
       return;
     }
@@ -3173,17 +3206,19 @@ export class GameController {
     const ore = this.baseOre(this.steadyIncomePerMin());
     if (!ore) return;
     if (!ore.low) {
-      if (ore.secondsLeft !== null && ore.secondsLeft >= 2 * ORE_LOW_SECONDS) this.oreLowWarned = false;
+      if (ore.secondsLeft !== null && ore.secondsLeft >= 2 * ORE_LOW_SECONDS) this.oreLowWarned = this.oreDryWarned = false;
       return;
     }
-    if (this.oreLowWarned) return;
+    const dry = ore.credits === 0;
+    if (dry ? this.oreDryWarned : this.oreLowWarned) return;
     this.oreLowWarned = true;
+    this.oreDryWarned = dry;
     const me = this.sim.findPlayer(this.localNationId);
     const id = me ? Object.keys(me.techTree.structures).find((k) => me.techTree.structures[k].role === 'refinery' && me.techTree.structures[k].buildable) : undefined;
     const vis = this.sim.getVisibility(this.localNationId);
     const spot = id ? refinerySpot(this.sim, this.localNationId, id, (u) => isEntityVisibleTo(this.sim, vis, this.localNationId, u), this.refineryOpts(true)) : null;
     const min = ore.secondsLeft !== null && ore.secondsLeft > 0 ? Math.max(1, Math.round(ore.secondsLeft / 60)) : null;
-    this.audio.oreLow(spot, min !== null ? `Ore near your base runs out in ~${min} min: expand to fresh ore` : undefined);
+    this.audio.oreLow(spot, dry ? 'Ore near your base is used up: expand to fresh ore' : min !== null ? `Ore near your base runs out in ~${min} min: expand to fresh ore` : undefined);
   }
 
   /**

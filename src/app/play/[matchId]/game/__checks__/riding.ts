@@ -8,6 +8,8 @@
 
 import { SUBTILES_PER_TILE as S, type Entity, type LocalCommand, type MapEvent } from '@/engine';
 import type { MatchConfig } from '@/shared/types';
+import { airliftRefusal } from '@/engine/airlift';
+import { LandingGround } from '../airliftPlan';
 import type { BattleView } from '../../game3d/BattleView';
 
 const g = globalThis as unknown as Record<string, unknown>;
@@ -431,6 +433,22 @@ async function main(): Promise<void> {
     check(views.pilot?.unitId === ridden.id && Math.abs(ridden.y / S - y) <= 2, `Y does not fly the ridden unit to where the last one fell (${ridden.y / S} for ${y})`);
     check(Math.abs(dearer.y / S - home.y) < 8, 'a dearer unit flew instead of the ridden one');
     check(before - me.credits === 300, `the flight cost ${before - me.credits}`);
+
+    // The green ground while the Airlift is aimed is what the click is judged by, and an aim off it is shown the way.
+    {
+      const slot = me.techTree.supportPowers.findIndex((p) => p.kind === 'airlift');
+      const wait = me.powerCooldowns[slot];
+      me.powerCooldowns[slot] = 0;
+      const field = new LandingGround(sim, 'me', 'me', { x: home.x, y });
+      field.scan(Infinity);
+      const wrong = [...field.tiles].findIndex((v, i) => (v === 1) !== (airliftRefusal(sim, 'me', 'me', { x: i % field.width, y: Math.floor(i / field.width) }) === null));
+      check(wrong < 0 && field.tiles.includes(1) && field.tiles.includes(2), `the green ground is wrong at tile ${wrong}`);
+      const near = field.nearest({ x: home.x, y: home.y });
+      check(near && field.tiles[near.y * field.width + near.x] === 1, 'no way is shown from a refused spot to one that works');
+      me.powerCooldowns[slot] = wait;
+    }
+    // What R offers reads as a sentence, whatever the compass calls it.
+    for (const l of (c as unknown as { landmarks(): { label: string; name: string }[] }).landmarks()) check(/^(the|your) /.test(l.name) && l.name !== `the ${l.label.toLowerCase()}` || l.label === 'ENEMY', `R says "drive to ${l.name}"`);
 
     // Lost again far from home: the choice offers a flight back there, and Y (or Start) flies another unit with its player.
     const airlift = () => c.buildHudSnapshot().view!.airlift;

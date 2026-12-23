@@ -2,14 +2,14 @@
 
 import { MCV_UNIT_ID, type Entity, type Simulation } from '@/engine';
 import { TICK_RATE_HZ, type PlayerId } from '@/shared/types';
+import { COMPASS_SPAN, offLook, placeNames, type PlacedName } from './compassNames';
 import { PAD } from './gamepad';
 import { drawCrosshair, drawHits, drawLead, drawLowHull, drawSight, drawSplash, drawThreats, recordText, type GunHudInput } from './gunHud';
 import { DIM, FONT, HOSTILE, INK, PANEL, READY, SHADOW, WARN, line, text } from './hudInk';
+import type { KeyLessons, Lesson } from './keyLessons';
 import type { UnitMarks } from './unitMarks';
 import type { CompassMark } from './viewControl';
 
-/** Compass strip: degrees shown to each side, and its width. */
-const COMPASS_SPAN = 62;
 /** Room the compact view buttons take in the top right corner. */
 const SWITCH_W = 212;
 /** Room the full ones take. */
@@ -24,6 +24,8 @@ export interface DriveHudInput extends GunHudInput {
   pad: boolean;
   /** Bearings (degrees) worth knowing: enemies in sight, the bases, an attack. */
   marks: readonly CompassMark[];
+  /** Keys the player knows by now are not named any more. */
+  lessons: KeyLessons;
   unitMarks: UnitMarks;
   nationId: PlayerId;
   /** Units aboard. */
@@ -134,7 +136,7 @@ function drawCompass({ ctx, w, pilot, marks }: DriveHudInput): void {
   const height = 30;
   const heading = bearingOf(pilot.lookYaw);
   const at = (bearing: number): number | null => {
-    const d = ((bearing - heading + 540) % 360) - 180;
+    const d = offLook(bearing, heading);
     return Math.abs(d) <= COMPASS_SPAN ? cx + (d / COMPASS_SPAN) * (width / 2) : null;
   };
   ctx.fillStyle = PANEL;
@@ -174,48 +176,30 @@ function drawCompass({ ctx, w, pilot, marks }: DriveHudInput): void {
   ctx.lineTo(cx - 5, y - 5);
   ctx.lineTo(cx + 5, y - 5);
   ctx.fill();
-  drawPlaces(ctx, marks, x0, width, y + height + 17, heading, at);
+  ctx.font = `600 11px ${FONT}`;
+  // On a small window the notices begin where a second row would stand.
+  drawPlaces(ctx, placeNames(marks, heading, x0, width, small ? 1 : 2, (s) => ctx.measureText(s).width), y + height + 17);
 }
 
-/** Names under the strip: beside its ends for what lies off it, with an arrow the way to turn; a name with no room is left out. */
-function drawPlaces(ctx: CanvasRenderingContext2D, marks: readonly CompassMark[], x0: number, width: number, y: number, heading: number, at: (bearing: number) => number | null): void {
-  const taken: (readonly [number, number])[][] = [[], []];
-  const turned = { left: false, right: false };
-  const say = (m: CompassMark) => (m.tiles === null ? m.label : `${m.label} ${m.tiles}`);
-  ctx.font = `600 11px ${FONT}`;
-  for (const m of [...marks].sort((a, b) => b.weight - a.weight)) {
-    if (!m.label) continue;
-    const x = at(m.bearing);
-    if (x === null) {
-      // Off the strip: an arrow at the end that leads to it, below a name already there.
-      const side = ((m.bearing - heading + 540) % 360) - 180 < 0 ? 'left' : 'right';
-      if (turned[side]) continue;
-      turned[side] = true;
-      const wide = ctx.measureText(say(m)).width;
-      const from = side === 'left' ? x0 : x0 + width;
-      const d = side === 'left' ? 1 : -1;
-      const [l, r] = side === 'left' ? [from, from + wide + 20] : [from - wide - 20, from];
-      const row = taken.findIndex((t) => t.every(([a, b]) => r < a || l > b));
-      if (row < 0) continue;
-      taken[row].push([l, r]);
-      const top = y + row * 13;
-      ctx.globalAlpha = 0.72;
-      ctx.fillStyle = m.color;
-      ctx.beginPath();
-      ctx.moveTo(from, top);
-      ctx.lineTo(from + 8 * d, top - 5);
-      ctx.lineTo(from + 8 * d, top + 5);
-      ctx.fill();
-      text(ctx, say(m), from + 13 * d, top, m.color, 11, side);
-      ctx.globalAlpha = 1;
+/** Names under the strip, with an arrow the way to turn for what lies off it. */
+function drawPlaces(ctx: CanvasRenderingContext2D, names: readonly PlacedName[], y: number): void {
+  for (const { mark, text: name, left, right, row, side } of names) {
+    const top = y + row * 13;
+    if (!side) {
+      text(ctx, name, (left + right) / 2, top, mark.color, 11);
       continue;
     }
-    const half = ctx.measureText(say(m)).width / 2 + 5;
-    const mid = Math.max(x0 + half, Math.min(x0 + width - half, x));
-    const row = taken.findIndex((r) => r.every(([a, b]) => mid + half < a || mid - half > b));
-    if (row < 0) continue;
-    taken[row].push([mid - half, mid + half]);
-    text(ctx, say(m), mid, y + row * 13, m.color, 11);
+    const from = side === 'left' ? left : right;
+    const d = side === 'left' ? 1 : -1;
+    ctx.globalAlpha = 0.72;
+    ctx.fillStyle = mark.color;
+    ctx.beginPath();
+    ctx.moveTo(from, top);
+    ctx.lineTo(from + 8 * d, top - 5);
+    ctx.lineTo(from + 8 * d, top + 5);
+    ctx.fill();
+    text(ctx, name, from + 13 * d, top, mark.color, 11, side);
+    ctx.globalAlpha = 1;
   }
 }
 
@@ -279,45 +263,53 @@ function drawAbility({ ctx, w, h, pilot, pad }: DriveHudInput): void {
   ctx.fillRect(x + 14, y + 33, (width - 26) * Math.max(0, Math.min(1, share)), 4);
 }
 
-function drawKeys({ ctx, w, h, sim, pilot, mayDrive, nextName, course, cargo, pad }: DriveHudInput, unit: Entity): void {
+/** The keys the player has yet to learn; each fades once it has been used, and the line with the last. */
+function drawKeys({ ctx, w, h, sim, pilot, mayDrive, nextName, course, cargo, pad, lessons, nowMs }: DriveHudInput, unit: Entity): void {
   const armed = !!sim.getUnitDef(unit)?.weapon;
   const k = pad
     ? { drive: 'Left stick', look: 'Right stick', fire: `aim, ${PAD.fire.name} to fire`, sight: PAD.sight.name, ability: PAD.ability.name, view: PAD.view.name, course: PAD.course.name, next: PAD.next.name, out: PAD.command.name }
     : { drive: 'WASD', look: 'Mouse', fire: 'aim, click to fire', sight: 'Right button', ability: 'Q', view: 'V', course: 'R', next: 'E', out: 'Esc' };
-  const keys: (readonly [string, string])[] = [
-    ...(mayDrive ? ([[k.drive, 'drive'], [k.look, armed ? k.fire : 'look']] as const) : []),
-    ...(armed ? ([[k.sight, 'sight']] as const) : []),
-    ...(mayDrive && pilot.ability() ? ([[k.ability, pilot.ability()!.def.hint]] as const) : []),
-    [k.view, pilot.mode === 'third' ? 'first person' : 'third person'],
-    ...(unit.typeId === MCV_UNIT_ID ? ([['F', 'deploy']] as const) : []),
-    ...(cargo ? ([['U', `unload ${cargo}`]] as const) : []),
-    ...(mayDrive && course ? ([[k.course, course.on ? 'take the wheel' : `drive to ${course.label}`]] as const) : []),
-    ...(nextName ? ([[k.next, `next: ${nextName}`]] as const) : []),
-    [k.out, 'command'],
+  const ability = mayDrive ? pilot.ability() : null;
+  const all: (readonly [Lesson, string, string] | null)[] = [
+    mayDrive ? ['drive', k.drive, 'drive'] : null,
+    mayDrive ? (armed ? ['fire', k.look, k.fire] : ['drive', k.look, 'look']) : null,
+    armed ? ['sight', k.sight, 'sight'] : null,
+    ability ? ['ability', k.ability, ability.def.hint] : null,
+    ['view', k.view, pilot.mode === 'third' ? 'first person' : 'third person'],
+    unit.typeId === MCV_UNIT_ID ? ['deploy', 'F', 'deploy'] : null,
+    cargo ? ['unload', 'U', `unload ${cargo}`] : null,
+    mayDrive && course ? ['course', k.course, course.on ? 'take the wheel' : `drive to ${course.label}`] : null,
+    nextName ? ['next', k.next, `next: ${nextName}`] : null,
+    ['command', k.out, 'command'],
   ];
   const gap = 16;
-  ctx.font = `600 12px ${FONT}`;
-  const widths = keys.map(([k]) => ctx.measureText(k).width);
-  ctx.font = `500 12px ${FONT}`;
-  const labels = keys.map(([, l]) => ctx.measureText(l).width);
-  const room = (n: number) => keys.slice(0, n).reduce((a, _, i) => a + widths[i] + 6 + labels[i] + gap, -gap);
+  const keys = all.flatMap((e) => {
+    const alpha = e ? lessons.shown(e[0], pad, nowMs) : 0;
+    if (!e || alpha <= 0) return [];
+    ctx.font = `600 12px ${FONT}`;
+    const key = ctx.measureText(e[1]).width;
+    ctx.font = `500 12px ${FONT}`;
+    return [{ name: e[1], does: e[2], alpha, key, wide: key + 6 + ctx.measureText(e[2]).width + gap }];
+  });
+  const room = () => keys.reduce((a, e) => a + e.wide, -gap);
   // The view buttons at the top show their own keys, so those go first; how to shoot goes last.
   for (const known of [k.view, k.out, k.sight, k.look]) {
-    if (room(keys.length) <= w - 540) break;
-    const i = keys.findIndex(([key]) => key === known);
-    if (i < 0) continue;
-    for (const list of [keys, widths, labels]) list.splice(i, 1);
+    if (room() <= w - 540) break;
+    const i = keys.findIndex((e) => e.name === known);
+    if (i >= 0) keys.splice(i, 1);
   }
-  const total = room(keys.length);
-  if (total > w - 540) return;
+  const total = room();
+  if (!keys.length || total > w - 540) return;
   let x = w / 2 - total / 2;
   const y = h - 26;
+  ctx.globalAlpha = Math.max(...keys.map((e) => e.alpha));
   ctx.fillStyle = PANEL;
   ctx.fillRect(x - 12, y - 13, total + 24, 26);
-  keys.forEach(([k, l], i) => {
-    text(ctx, k, x, y, READY, 12, 'left');
-    x += widths[i] + 6;
-    text(ctx, l, x, y, DIM, 12, 'left', 500);
-    x += labels[i] + gap;
-  });
+  for (const e of keys) {
+    ctx.globalAlpha = e.alpha;
+    text(ctx, e.name, x, y, READY, 12, 'left');
+    text(ctx, e.does, x + e.key + 6, y, DIM, 12, 'left', 500);
+    x += e.wide;
+  }
+  ctx.globalAlpha = 1;
 }

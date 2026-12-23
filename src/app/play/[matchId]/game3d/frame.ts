@@ -31,6 +31,7 @@ export const RENDER_INPUT_HOMES: Readonly<Record<keyof WorldInput, string>> = {
   toolHover: 'overlay.toolHover',
   orderHover: 'overlay.orderHover',
   powerGhost: 'overlay.powerGhost',
+  landing: 'the 2D overlay: the green ground while the Airlift is aimed',
   dragRect: 'overlay.dragRect',
   markers: 'overlay.markers',
   deathFx: 'fx.deaths',

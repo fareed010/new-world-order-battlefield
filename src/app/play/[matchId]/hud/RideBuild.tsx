@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import type { GameController, HudSnapshot } from '../game/controller';
 import { DECK_TABS, cursorCard, deckCards } from '../game/buildDeck';
+import { ORE_LOW_SECONDS, oreLeftText } from '../game/hudText';
 import { PAD } from '../game/gamepad';
 import { DeckCards, DeckTabs } from './BuildDeck';
 import { DECK_W } from './hudLayout';
@@ -17,6 +18,11 @@ function underWay(hud: HudSnapshot): { id: string; name: string; left: number }[
       return done === null ? [] : [{ id: c.item.id, name: c.item.name, left: Math.ceil((1 - done) * (c.item.buildSeconds ?? 0) * slow) }];
     })
     .sort((a, b) => a.left - b.left);
+}
+
+/** The field at the base is used up, or will be soon. */
+function oreShort(ore: HudSnapshot['baseOre']): ore is NonNullable<HudSnapshot['baseOre']> {
+  return !!ore?.low && (ore.credits === 0 || (ore.secondsLeft !== null && ore.secondsLeft < ORE_LOW_SECONDS));
 }
 
 export interface RideOrder {
@@ -37,9 +43,20 @@ export function OrderLine({ hud, order, pad, riding }: { hud: HudSnapshot; order
   );
 }
 
+/** Enemy superweapons and their countdown. */
+export function RideSuperweapons({ hud }: { hud: HudSnapshot }) {
+  return hud.enemySuperweapons.map((w) => (
+    <p key={w.key} role="status" className="flex min-h-7 items-center gap-2 border border-[var(--err)] bg-black/75 px-2.5 text-[12px] font-medium leading-tight text-[var(--text-strong)]">
+      Enemy {w.name}
+      <span className="font-mono tabular-nums text-[var(--err)]">{w.ready ? 'READY' : clock(w.secondsLeft)}</span>
+    </p>
+  ));
+}
+
 /** Money and the queues in the corner of a ridden unit's view; Z opens the cards. */
 export function RideQueue({ hud, order, pad }: { hud: HudSnapshot; order: RideOrder | null; pad: boolean }) {
   const queue = underWay(hud);
+  const ore = hud.baseOre;
   return (
     <div className="pointer-events-none absolute left-4 top-3 z-[6] flex flex-col items-start gap-1 text-[13px]">
       <p className="flex h-9 items-center gap-3 border border-[var(--line)] bg-black/65 px-3">
@@ -48,6 +65,8 @@ export function RideQueue({ hud, order, pad }: { hud: HudSnapshot; order: RideOr
           <KeyCap k={pad ? PAD.build.name : 'Z'} /> Build
         </span>
       </p>
+      <RideSuperweapons hud={hud} />
+      {oreShort(ore) && <p className="flex h-6 items-center bg-black/70 px-2.5 text-[12px] font-medium text-[var(--warn)]">{oreLeftText(ore.secondsLeft ?? Infinity, ore.credits)}</p>}
       <OrderLine hud={hud} order={order} pad={pad} riding />
       {queue.slice(0, 3).map((b) => (
         <p key={b.id} className="flex h-6 items-center gap-2 bg-black/60 px-2.5 text-[12px] text-[var(--text)]">
