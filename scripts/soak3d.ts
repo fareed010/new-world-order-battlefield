@@ -27,9 +27,10 @@ const SPEED = Number(flag('speed') ?? 10);
 const ONLY = flag('only');
 const SHOTS = flag('shots');
 const MATCHES = [
-  { map: 'deu', country: 'usa', ai: 'russia:easy' },
-  { map: 'irn', country: 'iran', ai: 'usa:easy,china:easy' },
-  { map: 'rus', country: 'russia', ai: 'china:easy,usa:easy,iran:easy' },
+  { map: 'deu', country: 'usa', ai: 'russia:easy', partners: '' },
+  { map: 'irn', country: 'iran', ai: 'usa:easy,china:easy', partners: '' },
+  // Four nations, two against two: alone against three, the AI wins two matches in three and some last over 40 minutes.
+  { map: 'rus', country: 'russia', ai: 'usa:easy,united_kingdom:easy', partners: 'china:hard' },
 ].filter((m) => !ONLY || ONLY.split(',').includes(m.map));
 const MATCH_LIMIT_MS = 170_000;
 /** Seconds on a unit, then over the battlefield. */
@@ -132,7 +133,7 @@ async function drive(tab: Tab, seconds: number): Promise<Set<string>> {
 
 async function play(tab: Tab, m: (typeof MATCHES)[number]): Promise<void> {
   const { page } = tab;
-  const query = new URLSearchParams({ country: m.country, map: m.map, ai: m.ai, mode: 'ffa' }).toString();
+  const query = new URLSearchParams({ country: m.country, map: m.map, ai: m.ai, ...(m.partners ? { partners: m.partners, mode: 'locked' } : { mode: 'ffa' }) }).toString();
   await page.evaluate(`next.router.push(${JSON.stringify(`/skirmish?${query}`)})`);
   await page.getByRole('button', { name: 'Start skirmish' }).click({ timeout: 20_000 });
   await until(`the battlefield of ${m.map}`, () => tab.soak((s) => s.landed()), 40_000);
