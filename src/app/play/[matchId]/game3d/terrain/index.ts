@@ -248,6 +248,6 @@ export async function create(ctx: ModuleContext): Promise<Terrain> {
     furniture: await part(() => new Furniture(field, cover, living, places, shared, quality, seed)),
     built: places.homes.built,
     craters,
-    textures: [detail.albedo, detail.relief, heights, shape, splat, macro, abroad, use, ...(around ? [around] : [])],
+    textures: [detail.albedo, detail.relief, heights, shape, splat, macro, abroad, use, shared.uNoise.value, ...(around ? [around] : [])],
   });
 }

@@ -7,6 +7,7 @@ import { NODES_PER_TILE, WATER_LEVEL, type Heightfield, type NodeArea } from './
 import { SEAM_GLSL } from './ore';
 import { LAYERS, NODE_UV_GLSL, NOISE_GLSL, ORE_GLSL, ROCK_LAYER, TILE_GLSL, patchMaterial, patchShader, rgb, type DetailTextures, type SharedUniforms } from './shading';
 
+const SNOW_LAYER = LAYERS.length - 1;
 const CHUNK_TILES = 16;
 const CHUNK = CHUNK_TILES * NODES_PER_TILE;
 const STRIDES = [1, 2, 4, 8, 16];
@@ -318,8 +319,13 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
     uSand: { value: rgb(climate.sand) },
     uRock: { value: rgb(climate.rock) },
   };
-  const means = LAYERS.map((l) => `vec3(${l.mean.map((v) => v.toFixed(4)).join(', ')})`).join(', ');
-  const list = (key: 'tiles' | 'roughness') => LAYERS.map((l) => l[key].toFixed(3)).join(', ');
+  /**
+   * The same lines for every layer but snow, `#` its number. Written out, with plain variables: arrays indexed in a loop live in
+   * memory on many graphics cards, and cost more there than all the textures.
+   */
+  const each = (code: string) => LAYERS.slice(0, -1).map((l, i) => code.replaceAll('SCALE', l.tiles.toFixed(3)).replaceAll('ROUGH', l.roughness.toFixed(3)).replaceAll('MEAN', mean(i)).replaceAll('#', String(i))).join('\n');
+  const mean = (i: number) => `vec3(${LAYERS[i].mean.map((v) => v.toFixed(4)).join(', ')})`;
+  const snowLayer = LAYERS[SNOW_LAYER];
   patchMaterial(material, 'ground', (shader) =>
     patchShader(shader, uniforms, {
       vertexHead: 'varying vec3 vGround;',
@@ -336,9 +342,8 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
         uniform vec3 uArid;
         uniform vec3 uSand;
         uniform vec3 uRock;
-        const vec3 MEAN[${LAYERS.length}] = vec3[](${means});
-        const float SCALE[${LAYERS.length}] = float[](${list('tiles')});
-        const float ROUGH[${LAYERS.length}] = float[](${list('roughness')});
+        // How far under the strongest layer another one still shows.
+        const float EDGE_BLEND = 0.22;
         ${TILE_GLSL}
         ${NODE_UV_GLSL}
         ${NOISE_GLSL}
@@ -362,15 +367,20 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           return b - a;
         }
         // One material seen from above: a fine and a coarse copy, so the repeat never shows. rgb = colour over mean, a = height.
-        vec4 layerTop(int i, vec2 p, vec2 dx, vec2 dy, float far, out vec2 bump) {
-          float s = SCALE[i];
+        vec4 layerTop(float i, float s, vec3 mean, vec2 p, vec2 dx, vec2 dy, float far, out vec2 bump) {
           vec2 q = mat2(0.83, 0.56, -0.56, 0.83) * p * 0.31 + 0.37;
-          vec3 near = textureGrad(uAlbedo, vec3(p * s, float(i)), dx * s, dy * s).rgb;
-          vec3 wide = textureGrad(uAlbedo, vec3(q * s, float(i)), dx * s * 0.31, dy * s * 0.31).rgb;
-          vec3 nh = textureGrad(uRelief, vec3(p * s, float(i)), dx * s, dy * s).rgb;
-          vec3 nw = textureGrad(uRelief, vec3(q * s, float(i)), dx * s * 0.31, dy * s * 0.31).rgb;
-          bump = mix(nh.xy, nw.xy, 0.25 + 0.6 * far) * 2.0 - 1.0;
-          return vec4(mix(near, wide, 0.35 + 0.5 * far) / MEAN[i], mix(nh.z, nw.z, 0.3 + 0.5 * far));
+          vec3 wide = textureGrad(uAlbedo, vec3(q * s, i), dx * s * 0.31, dy * s * 0.31).rgb;
+          vec3 nw = textureGrad(uRelief, vec3(q * s, i), dx * s * 0.31, dy * s * 0.31).rgb;
+          // From afar the fine copy is a flat tone.
+          if (far >= 0.75) {
+            bump = nw.xy * 2.0 - 1.0;
+            return vec4(wide / mean, nw.z);
+          }
+          vec3 near = textureGrad(uAlbedo, vec3(p * s, i), dx * s, dy * s).rgb;
+          vec3 nh = textureGrad(uRelief, vec3(p * s, i), dx * s, dy * s).rgb;
+          float k = far / 0.75;
+          bump = mix(nh.xy, nw.xy, 0.25 + 0.75 * k) * 2.0 - 1.0;
+          return vec4(mix(near, wide, 0.35 + 0.65 * k) / mean, mix(nh.z, nw.z, 0.3 + 0.7 * k));
         }
       `,
       fragment: {
@@ -404,7 +414,7 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           macro = mix(vec3(dot(macro, vec3(0.3, 0.6, 0.1))), macro, 1.18) * 0.92;
           macro = mix(local, macro, trust);
 
-          float w[${LAYERS.length}];
+          float w0, w1, w2, w3, w4;
           float scar = texture2D(uScars, nuv).r;
           scar = smoothstep(0.12, 0.8, scar + (patches - 0.5) * 0.35 * step(0.01, scar));
           // Dug ground: seams of ore where any is left, spoil round it and where all is gone.
@@ -412,43 +422,48 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           float ore = smoothstep(0.03, 0.3, oreLeft(tileInfo.g) + (patches - 0.5) * 0.12);
           float bare = smoothstep(0.35, 0.9, tileInfo.b);
           float arid = smoothstep(0.36, 0.64, dryness + (patches - 0.5) * 0.45);
-          w[3] = smoothstep(0.25, 0.7, splat.g + (patches - 0.5) * 0.3);
+          w3 = smoothstep(0.25, 0.7, splat.g + (patches - 0.5) * 0.3);
           // Snow thins out over drifts and tussocks instead of ending at a line.
-          float drift = vnoise(P * 0.8 + 11.0) * 0.34 + vnoise(P * 2.6) * 0.3 + vnoise(P * 9.0) * 0.22 + vnoise(P * 27.0) * 0.14;
-          float snow = smoothstep(0.02, 0.66, splat.b * 1.62 - drift * 0.95) * (1.0 - 0.75 * w[3] * smoothstep(0.96, 0.8, N.y));
-          w[5] = 0.0;
-          w[4] = smoothstep(0.25, 0.7, splat.r + (patches - 0.5) * 0.4) * (1.0 - w[3]);
+          float drift = splat.b > 0.0 ? vnoise(P * 0.8 + 11.0) * 0.34 + vnoise(P * 2.6) * 0.3 + vnoise(P * 9.0) * 0.22 + vnoise(P * 27.0) * 0.14 : 0.0;
+          float snow = splat.b <= 0.0 ? 0.0 : smoothstep(0.02, 0.66, splat.b * 1.62 - drift * 0.95) * (1.0 - 0.75 * w3 * smoothstep(0.96, 0.8, N.y));
+          w4 = smoothstep(0.25, 0.7, splat.r + (patches - 0.5) * 0.4) * (1.0 - w3);
           float soil = smoothstep(0.63, 0.83, vnoise(P * 0.55 + 7.0) * 0.6 + patches * 0.45);
           soil = max(max(soil * 0.8, bare * 0.85), max(dug * (1.0 - ore), scar) * 0.95);
           // Banks of mud, broad on one side and narrow on the other.
           float river = smoothstep(0.08, 0.4, tileInfo.a);
-          float mud = river * smoothstep(mix(0.12, 0.5, vnoise(P * 0.7 + 21.0)), 0.0, shoreDist + (patches - 0.5) * 0.22);
+          float mud = river <= 0.0 ? 0.0 : river * smoothstep(mix(0.12, 0.5, vnoise(P * 0.7 + 21.0)), 0.0, shoreDist + (patches - 0.5) * 0.22);
           soil = max(soil, mud);
           snow *= 1.0 - mud * 0.85;
           snow *= (1.0 - scar) * (1.0 - dug * 0.85);
-          w[4] *= 1.0 - dug;
-          w[3] = max(w[3], ore * 0.95);
-          float open = max(0.0, 1.0 - max(w[3], w[4]));
-          w[1] = open * soil;
-          w[2] = open * (1.0 - soil) * arid;
-          w[0] = open * (1.0 - soil) * (1.0 - arid);
+          w4 *= 1.0 - dug;
+          w3 = max(w3, ore * 0.95);
+          float open = max(0.0, 1.0 - max(w3, w4));
+          w1 = open * soil;
+          w2 = open * (1.0 - soil) * arid;
+          w0 = open * (1.0 - soil) * (1.0 - arid);
 
-          vec4 L[${LAYERS.length}];
-          vec2 B[${LAYERS.length}];
           float peak = 0.0;
-          for (int i = 0; i < ${LAYERS.length - 1}; i++) {
-            L[i] = vec4(0.0);
-            B[i] = vec2(0.0);
-            if (w[i] < 0.02) { w[i] = 0.0; continue; }
-            L[i] = layerTop(i, P, dPx, dPy, far, B[i]);
-            w[i] += (L[i].a - 0.5) * 0.45 * min(1.0, w[i] * 5.0) * (1.0 - far * 0.6);
-            peak = max(peak, w[i]);
-          }
+          // Its relief moves a weight by this much at most: a layer that even so stays under the strongest one's edge is never seen.
+          float least = 0.0;
+          ${each(`
+            vec4 L# = vec4(0.0);
+            vec2 B# = vec2(0.0);
+            float sway# = 0.225 * min(1.0, w# * 5.0) * (1.0 - far * 0.6);
+            least = max(least, w# - sway#);
+          `)}
+          ${each(`
+            if (w# < 0.02 || w# + sway# <= least - EDGE_BLEND) w# = 0.0;
+            else {
+              L# = layerTop(#.0, SCALE, MEAN, P, dPx, dPy, far, B#);
+              w# += (L#.a - 0.5) * 2.0 * sway#;
+              peak = max(peak, w#);
+            }
+          `)}
           // Rock faces: the same material projected from the sides.
-          vec3 rockBump = vec3(B[${ROCK_LAYER}].x, 0.0, -B[${ROCK_LAYER}].y);
+          vec3 rockBump = vec3(B${ROCK_LAYER}.x, 0.0, -B${ROCK_LAYER}.y);
           float wall = smoothstep(0.93, 0.72, N.y);
-          if (w[${ROCK_LAYER}] > 0.0 && wall > 0.0) {
-            float s = SCALE[${ROCK_LAYER}];
+          if (w${ROCK_LAYER} > 0.0 && wall > 0.0) {
+            float s = ${LAYERS[ROCK_LAYER].tiles.toFixed(3)};
             vec3 dx3 = dFdx(vGround) * s;
             vec3 dy3 = dFdy(vGround) * s;
             vec3 q = vGround * s;
@@ -459,8 +474,8 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
             vec3 cz = textureGrad(uAlbedo, vec3(q.xy, ${ROCK_LAYER}.0), dx3.xy, dy3.xy).rgb;
             vec3 nx = textureGrad(uRelief, vec3(q.zy, ${ROCK_LAYER}.0), dx3.zy, dy3.zy).rgb;
             vec3 nz = textureGrad(uRelief, vec3(q.xy, ${ROCK_LAYER}.0), dx3.xy, dy3.xy).rgb;
-            vec3 face = (cx * side.x + cz * side.y) / MEAN[${ROCK_LAYER}];
-            L[${ROCK_LAYER}].rgb = mix(L[${ROCK_LAYER}].rgb, face, wall);
+            vec3 face = (cx * side.x + cz * side.y) / ${mean(ROCK_LAYER)};
+            L${ROCK_LAYER}.rgb = mix(L${ROCK_LAYER}.rgb, face, wall);
             vec3 faceBump = vec3(0.0, nx.y * 2.0 - 1.0, nx.x * 2.0 - 1.0) * side.x + vec3(nz.x * 2.0 - 1.0, nz.y * 2.0 - 1.0, 0.0) * side.y;
             rockBump = mix(rockBump, faceBump, wall);
           }
@@ -470,24 +485,28 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           vec3 bump = vec3(0.0);
           float rough = 0.0;
           float detailLight = 0.0;
-          for (int i = 0; i < ${LAYERS.length - 1}; i++) {
-            float k = max(0.0, w[i] - peak + 0.22);
-            if (w[i] <= 0.0 || k <= 0.0) continue;
-            vec3 base = i == 0 ? mix(mix(uGrass, uArid * vec3(0.72, 0.8, 0.55), smoothstep(0.35, 0.9, dryness) * 0.6), macro, 0.5)
-              : i == 1 ? mix(mix(uGrass, uArid, 0.2 + 0.6 * arid), macro, 0.35) * 0.62
-              : i == 2 ? mix(uArid, macro, 0.6)
-              : i == 3 ? mix(uRock, macro, 0.3)
-              : mix(uSand, macro, 0.12);
-            vec3 detail = L[i].rgb;
-            if (i == 3) detail *= mix(0.55, 1.25, smoothstep(0.25, 0.75, L[i].a));
-            // The photos' own hues stay as small variations around the map's colour.
-            detail = mix(vec3(dot(detail, vec3(0.33))), detail, i == 0 ? 0.45 : 0.7);
-            color += base * detail * k;
-            detailLight += dot(detail, vec3(0.33)) * k;
-            bump += (i == ${ROCK_LAYER} ? rockBump * 1.7 : vec3(B[i].x, 0.0, -B[i].y) * (i >= 4 ? 0.45 : 0.85)) * k;
-            rough += ROUGH[i] * k;
-            total += k;
-          }
+          vec3 base0 = mix(mix(uGrass, uArid * vec3(0.72, 0.8, 0.55), smoothstep(0.35, 0.9, dryness) * 0.6), macro, 0.5);
+          vec3 base1 = mix(mix(uGrass, uArid, 0.2 + 0.6 * arid), macro, 0.35) * 0.62;
+          vec3 base2 = mix(uArid, macro, 0.6);
+          vec3 base3 = mix(uRock, macro, 0.3) * mix(0.55, 1.25, smoothstep(0.25, 0.75, L3.a));
+          vec3 base4 = mix(uSand, macro, 0.12);
+          vec3 bump0 = vec3(B0.x, 0.0, -B0.y) * 0.85;
+          vec3 bump1 = vec3(B1.x, 0.0, -B1.y) * 0.85;
+          vec3 bump2 = vec3(B2.x, 0.0, -B2.y) * 0.85;
+          vec3 bump3 = rockBump * 1.7;
+          vec3 bump4 = vec3(B4.x, 0.0, -B4.y) * 0.45;
+          ${each(`
+            if (w# > 0.0 && w# > peak - EDGE_BLEND) {
+              float k = w# - peak + EDGE_BLEND;
+              // The photos' own hues stay as small variations around the map's colour.
+              float grey = dot(L#.rgb, vec3(0.33));
+              color += base# * mix(vec3(grey), L#.rgb, #.0 < 0.5 ? 0.45 : 0.7) * k;
+              detailLight += grey * k;
+              bump += bump# * k;
+              rough += ROUGH * k;
+              total += k;
+            }
+          `)}
           color /= total;
           float relief = clamp(dot(bump, bump) / (total * total), 0.0, 1.0);
           bump /= total;
@@ -496,8 +515,7 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           // Large soft patches break up open country.
           color *= 0.84 + 0.32 * vnoise(P * 0.23 + 3.0);
           // Layers in the rock.
-          float strata = vnoise(vec2(vGround.y * 7.0 + vnoise(P * 0.8) * 2.0, 3.7));
-          color *= mix(1.0, 0.7 + 0.58 * strata, w[3] > 0.0 ? wall : 0.0);
+          if (w3 > 0.0 && wall > 0.0) color *= mix(1.0, 0.7 + 0.58 * vnoise(vec2(vGround.y * 7.0 + vnoise(P * 0.8) * 2.0, 3.7)), wall);
           vec4 use = texture2D(uUse, nuv);
           // Fields: rows of a crop, and the wheel marks of whoever tends them.
           float tilled = smoothstep(0.05, 0.13, use.g + (patches - 0.5) * 0.08) * (1.0 - bare) * (1.0 - dug);
@@ -555,12 +573,12 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           // Snow lies over all of it: thin where the ground shows through, deep where it is smooth.
           if (snow > 0.01) {
             vec2 snowBump;
-            vec4 grain = layerTop(5, P, dPx, dPy, far, snowBump);
+            vec4 grain = layerTop(${SNOW_LAYER}.0, ${snowLayer.tiles.toFixed(3)}, ${mean(SNOW_LAYER)}, P, dPx, dPy, far, snowBump);
             float cover = snow * smoothstep(0.0, 0.5, snow * 1.4 - 0.35 * dot(color, vec3(1.0)) + (grain.a - 0.5) * 0.3 * (1.0 - far));
             vec3 pack = mix(vec3(0.56, 0.63, 0.75), vec3(0.76, 0.79, 0.84), smoothstep(0.2, 0.8, vnoise(P * 0.45 + 5.0) * 0.6 + patches * 0.4));
             color = mix(color, pack * mix(vec3(1.0), grain.rgb, 0.35), cover);
             bump = mix(bump, vec3(snowBump.x, 0.0, -snowBump.y) * 0.45, cover);
-            rough = mix(rough, ROUGH[5], cover);
+            rough = mix(rough, ${snowLayer.roughness.toFixed(3)}, cover);
             snow = cover;
           }
           // Open seams: bands of dark and rusty rock with threads of gold, wider from afar so the field still shines.
@@ -582,7 +600,8 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
             color = mix(color, vec3(0.8, 0.42, 0.09), crumbs * 0.6);
           }
           // Plates of dried mud in dry country.
-          float cracked = arid * open * (1.0 - soil) * smoothstep(0.56, 0.7, vnoise(P * 0.31 + 53.0) * 0.8 + patches * 0.2) * smoothstep(0.95, 0.985, N.y) * smoothstep(16.0, 6.0, eyeDist);
+          float cracked = arid * open * (1.0 - soil) * smoothstep(0.95, 0.985, N.y) * smoothstep(16.0, 6.0, eyeDist);
+          if (cracked > 0.01) cracked *= smoothstep(0.56, 0.7, vnoise(P * 0.31 + 53.0) * 0.8 + patches * 0.2);
           if (cracked > 0.01) {
             float edge = min(crackle(P * 8.0 + patches * 0.9), crackle(P * 21.0) * 1.8 + 0.05) + (vnoise(P * 47.0) - 0.5) * 0.05;
             color *= mix(1.0, mix(0.42, 1.06, smoothstep(0.015, 0.075, edge)), cracked);
@@ -595,8 +614,9 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           }
           // Rain stands in the hollows of bare, level ground where the country is green.
           float damp = smoothstep(0.55, 0.3, dryness) * max(soil * (1.0 - ore), dug * 0.8) * smoothstep(0.988, 0.997, N.y) * (1.0 - mud);
-          float puddle = max(damp * (1.0 - 0.7 * tilled) * smoothstep(0.6, 0.66, vnoise(P * 1.15 + 71.0) * 0.72 + vnoise(P * 4.1 + 9.0) * 0.28 - relief * 0.05), paddy) * (1.0 - snow);
-          float moist = damp * smoothstep(0.48, 0.64, vnoise(P * 1.15 + 71.0) * 0.72 + vnoise(P * 4.1 + 9.0) * 0.28);
+          float hollow = damp > 0.0 ? vnoise(P * 1.15 + 71.0) * 0.72 + vnoise(P * 4.1 + 9.0) * 0.28 : 0.0;
+          float puddle = max(damp * (1.0 - 0.7 * tilled) * smoothstep(0.6, 0.66, hollow - relief * 0.05), paddy) * (1.0 - snow);
+          float moist = damp * smoothstep(0.48, 0.64, hollow);
           color *= (1.0 - 0.4 * moist) * (1.0 - 0.45 * puddle);
           bump *= 1.0 - puddle;
           rough = mix(mix(rough, 0.6, moist * 0.7), 0.05, puddle);

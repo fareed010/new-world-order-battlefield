@@ -140,6 +140,11 @@ export class Flora {
       float turned = abs(dot(placeTurn(facing), toEye)) / max(length(toEye), 0.001);
       return mix(pivot, p, smoothstep(0.06, 0.26, turned));
     }
+    // What sheds its leaves stands in bare twigs on snowy ground: its leaf cards show the atlas's twigs.
+    float winter() { return step(2.0, pose.y) * max(mod(floor(pose.y), 2.0), step(0.5, uSnow)); }
+    vec2 dressed(vec2 uv) {
+      return uv.y < 0.5 && uv.x > 0.25 && uv.x < 0.5 ? uv + vec2(0.5 * winter(), 0.0) : uv;
+    }
     vec3 plantPoint(vec3 p) {
       vec3 v = placeTurn(p) * place.w;
       if (pose.z < 0.0) {
@@ -160,33 +165,35 @@ export class Flora {
         vertexHead: Flora.vertexHead,
         vertex: {
           beginnormal_vertex: 'vec3 objectNormal = placeTurn(normal);',
-          begin_vertex: 'vec3 transformed = plantPoint(turnedAway(position));\nvAt = transformed;\nvTree = standing(place.xz);\nvLeaf = leaf;\nvLook = vec4(fract(pose.y), mod(floor(pose.y), 2.0), tileData(place.xz).r, step(2.0, pose.y));',
+          begin_vertex: 'vec3 transformed = plantPoint(turnedAway(position));\nvAt = transformed;\nvTree = standing(place);\nvLeaf = leaf;\nvLook = vec4(fract(pose.y), mod(floor(pose.y), 2.0), tileData(place.xz).r, winter());',
+          uv_vertex: '@\nvMapUv = dressed(vMapUv);',
         },
         fragmentHead: `varying vec2 vLeaf;\nvarying float vTree;\nvarying vec4 vLook;\nvarying vec3 vAt;\nuniform vec3 uSun;\n${TILE_GLSL}`,
         fragment: {
           map_fragment: /* glsl */ `
             @
             ${leafAlpha(0.08)}
-            float wood = step(0.5, vMapUv.y) * step(0.5, vMapUv.x) * step(vMapUv.x, 0.75);
-            float stand = mix(unveiled(vAt), vTree, wood);
-            if (stand < 1.0) {
-              // From the half on nothing is left: a few leaves in the way are worse than none.
-              float left = smoothstep(0.45, 1.0, stand) - clump(vAt);
-              diffuseColor.a *= smoothstep(0.0, 1.0, 0.5 + left / max(fwidth(left), 0.001));
-            }
+            if (vTree <= sieve() * 0.98) discard;
+            // Thin twigs would break up into dots.
+            diffuseColor.a *= 1.0 + 0.7 * vLook.w * step(0.001, vLeaf.x);
             // Every plant its own green: darker, yellower or duller.
             diffuseColor.rgb *= mix(vec3(0.44, 0.78, 0.4), vec3(0.84, 1.02, 0.46), vLook.x);
-            // What sheds its leaves stands thin and brown in the snow.
-            float bare = vLook.w * uSnow * step(0.001, vLeaf.x);
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.13, 0.085, 0.05) * (0.7 + 0.6 * vLook.x), bare * 0.9);
-            diffuseColor.a *= 1.0 - 0.5 * bare * smoothstep(0.3, 0.7, fract(sin(dot(floor(vMapUv * 60.0), vec2(12.99, 78.23))) * 43758.5));
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.1, 0.07, 0.048) * (0.7 + 0.6 * vLook.x), vLook.w * step(0.001, vLeaf.x) * 0.85);
             diffuseColor.rgb *= 0.35 + 0.65 * vLeaf.y;
           `,
           normal_fragment_begin: 'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;',
           lights_physical_fragment: /* glsl */ `
-            {
-              float cap = max(vLook.y, uSnow * 0.4 * (1.0 - vLook.w)) * smoothstep(0.15, 0.7, dot(normal, viewMatrix[1].xyz) + vLeaf.y * 0.45 - 0.25);
-              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.84, 0.9), cap * 0.85);
+            float snowed = max(vLook.y, uSnow * 0.7);
+            if (snowed > 0.0) {
+              // Snow lies in pads on top of what faces up, needles showing through it, none on the undersides; twigs carry a dusting.
+              vec3 card = cross(dFdx(vViewPosition), dFdy(vViewPosition));
+              // A sliver of a card has no side to it.
+              card *= sign(dot(card, vViewPosition)) / max(length(card), 1e-12);
+              float above = smoothstep(-0.12, 0.3, dot(card, viewMatrix[1].xyz));
+              float tone = smoothstep(0.03, 0.14, sampledDiffuseColor.g);
+              float lies = vLeaf.y * 0.55 + dot(normal, viewMatrix[1].xyz) * 0.3 + tone * 0.55 - clump(vAt * 2.7) * 0.75;
+              float cap = snowed * above * smoothstep(0.1, 0.65, lies) * (1.0 - 0.6 * vLook.w);
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.66, 0.71, 0.79) * (0.6 + 0.4 * vLeaf.y), cap * 0.85);
             }
             ${MATT_GLSL}
           `,
@@ -211,7 +218,7 @@ export class Flora {
     patchMaterial(depth, 'plant-depth', (shader) =>
       patchShader(shader, this.shared, {
         vertexHead: Flora.vertexHead,
-        vertex: { begin_vertex: 'vec3 transformed = plantPoint(position);' },
+        vertex: { begin_vertex: 'vec3 transformed = plantPoint(position);', uv_vertex: '@\nvMapUv = dressed(vMapUv);' },
         fragment: { map_fragment: `@\n${leafAlpha(0.08)}` },
       }),
     );
@@ -309,7 +316,8 @@ export class Flora {
             if (cropped > 0.5) h = mix(0.085, 0.115, r2) * tall * grow;
             float turn = r1 * 6.2832;
             vec3 transformed = vec3(cos(turn) * position.x - sin(turn) * position.z, position.y, sin(turn) * position.x + cos(turn) * position.z);
-            float spread = mix(0.12, 0.19, r1) * grow;
+            // Alone on bare ground a tuft is narrow and upright; in a meadow they spread into each other.
+            float spread = mix(0.12, 0.19, r1) * mix(0.55, 1.0, smoothstep(0.25, 0.7, lush)) * grow;
             transformed *= vec3(spread, h, spread);
             float gust = sin(uTime * 2.1 + at.x * 0.9 + at.y * 0.6) * 0.6 + sin(uTime * 4.7 + at.x * 2.9) * 0.25 + 0.5;
             transformed.xz += uWind * gust * transformed.y * position.y * 0.5;
@@ -334,6 +342,8 @@ export class Flora {
             // A blade seen along its edge thins out before it shows as a flat card.
             diffuseColor.a *= smoothstep(0.04, 0.3, abs(dot(normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), normalize(vViewPosition))));
             float shade = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)) / 0.085;
+            // Its blades part at the foot, so that it grows out of the ground instead of standing on it with a straight edge.
+            diffuseColor.a *= smoothstep(0.0, 0.24, vBlade.x + (shade - 1.0) * 0.12);
             // The meadow's own colour from the satellite picture, so tufts belong to the ground they stand on.
             float leafy = smoothstep(0.0, 0.03, vSoil.g - vSoil.b) * smoothstep(-0.05, 0.02, vSoil.g - vSoil.r);
             vec3 hue = mix(mix(mix(uGrass * 1.15, vSoil * vec3(0.9, 1.1, 0.7), leafy * 0.5), uArid * vec3(0.7, 0.78, 0.45), vBlade.w), mix(vec3(0.33, 0.28, 0.1), uArid, 0.15), vBlade.y);

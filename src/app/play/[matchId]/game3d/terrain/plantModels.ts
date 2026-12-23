@@ -88,6 +88,30 @@ class Builder {
     return this;
   }
 
+  /**
+   * A bough: a card folded along its middle, its two sides hanging by `fold` (their slope). Boughs lie level, so at eye level a
+   * flat one is seen along its edge and is not there; a folded one shows a side from everywhere.
+   */
+  bough(cell: number, root: V3, dir: V3, face: V3, w: number, l: number, droop: number, fold: number, parts: number, shade: (p: V3) => { n: V3; light: number }, sway: number): this {
+    const side = unit(cross(dir, face));
+    const half = w / 2 / Math.hypot(1, fold);
+    let before: number[] | null = null;
+    for (let k = 0; k <= parts; k++) {
+      const t = k / parts;
+      const mid = add(root, dir, l * t);
+      mid[1] -= droop * l * t * t;
+      const row = [-1, 0, 1].map((e) => {
+        const p = add(add(mid, side, e * half), face, -Math.abs(e) * half * fold);
+        const s = shade(p);
+        // Each side takes some of its own slope, or the fold would not show in the light.
+        return this.vertex(p, unit(add(s.n, side, e * 0.35)), cell, e / 2 + 0.5, 1 - t, sway * (0.3 + 0.7 * t), s.light * (e ? 1 : 0.82));
+      });
+      if (before) for (const c of [0, 1]) this.index.push(before[c], before[c + 1], row[c], before[c + 1], row[c + 1], row[c]);
+      before = row;
+    }
+    return this;
+  }
+
   build(): BufferGeometry {
     const g = new BufferGeometry();
     g.setAttribute('position', floats(this.position, 3));
@@ -103,16 +127,19 @@ class Builder {
 
 const { lerp } = MathUtils;
 
-/** A spruce: whorls of hanging boughs, longest at the foot, that let the trunk and the sky show between them. */
+/** A spruce: whorls of hanging boughs, longest at the foot, whose sides droop, so that the tree is as full at eye level as from above. */
 function conifer(detail: number): BufferGeometry {
   const rnd = randomFrom(11);
   const b = new Builder().tube([[0, -0.08, 0], [0.004, 0.35, 0], [0.012, 0.96, 0]], [0.026, 0.015, 0.002], detail ? 6 : 3, 0.6);
-  const whorls = detail ? 17 : 6;
+  const whorls = detail ? 16 : 4;
+  // The boughs of a whorl start at different heights, up to the next one, or the tree would be a comb.
+  const gap = 0.8 / whorls;
   for (let k = 0; k < whorls; k++) {
-    const f = k / (whorls - 1);
+    // From afar the leader is all there is to see of the top.
+    const f = k / (detail ? whorls - 1 : whorls);
     const y = lerp(0.1, 0.9, Math.pow(f, 0.92));
     const reach = lerp(0.31, 0.055, Math.pow(f, 0.9)) * (0.9 + rnd() * 0.2);
-    const each = detail ? (f < 0.6 ? 7 : 5) : f < 0.5 ? 5 : 3;
+    const each = detail ? (f < 0.6 ? 6 : 5) : f < 0.3 ? 4 : 3;
     const from = rnd() * 6.283;
     for (let s = 0; s < each; s++) {
       const a = from + ((s + (rnd() - 0.5) * 0.5) / each) * Math.PI * 2;
@@ -124,14 +151,11 @@ function conifer(detail: number): BufferGeometry {
         const r = Math.hypot(p[0], p[2]);
         return { n: unit([p[0] * 2.2, 0.24, p[2] * 2.2]), light: 0.16 + 0.72 * Math.min(1, r / (reach + 0.01)) * (0.75 + 0.25 * f) };
       };
-      const w = l * (detail ? 0.78 : 1.15);
+      const w = l * (detail ? 0.78 : 1.3);
       const face = unit([-Math.cos(a) * lift, 1, -Math.sin(a) * lift]);
-      b.card(CELL.fir, [Math.cos(a) * 0.006, y + (rnd() - 0.5) * 0.025, Math.sin(a) * 0.006], dir, face, w, l * 1.1, 0.34 * (1 - f * 0.6), detail ? 2 : 1, shade, 0.3 + f * 0.4);
-      // Twigs hang below the bough, so it has body from the side.
-      if (detail && f < 0.85) {
-        const side: V3 = [-Math.sin(a), 0, Math.cos(a)];
-        b.card(CELL.fir, [Math.cos(a) * 0.01, y - 0.012, Math.sin(a) * 0.01], dir, side, l * 0.42, l * 0.98, 0.38 * (1 - f * 0.6), 2, shade, 0.3 + f * 0.4);
-      }
+      b.bough(CELL.fir, [Math.cos(a) * 0.006, y + (((s * 2) % each) / each - 0.5) * gap + (rnd() - 0.5) * 0.02, Math.sin(a) * 0.006], dir, face, w, l * 1.1, 0.34 * (1 - f * 0.6), detail ? 0.75 : 0.95, detail ? 2 : 1, shade, 0.3 + f * 0.4);
+      // Twigs hang below the lower boughs, so they have body from the side.
+      if (detail && f < 0.7) b.card(CELL.fir, [Math.cos(a) * 0.01, y - 0.012, Math.sin(a) * 0.01], dir, [-Math.sin(a), 0, Math.cos(a)], l * 0.5, l, 0.3, 1, shade, 0.3 + f * 0.4);
     }
   }
   // The leader, and a thin core that keeps the tree from falling apart at a distance.
@@ -196,14 +220,14 @@ function palm(detail: number): BufferGeometry {
     0.95,
   );
   const top = bend(1);
-  const fronds = detail ? 22 : 10;
+  const fronds = detail ? 22 : 8;
   for (let k = 0; k < fronds; k++) {
     const a = k * 2.399963;
     const lift = lerp(1.3, -0.35, k / fronds) + (rnd() - 0.5) * 0.2;
     const dir = unit([Math.cos(a), lift, Math.sin(a)]);
     const l = 0.36 + rnd() * 0.1;
     const shade = (p: V3) => ({ n: unit([(p[0] - top[0]) * 0.9, 0.5, (p[2] - top[2]) * 0.9]), light: 0.6 + 0.4 * lerp(0.4, 1, (lift + 0.1) / 1.05) });
-    b.card(CELL.frond, top, dir, unit(cross(dir, [-Math.sin(a), 0, Math.cos(a)])), detail ? 0.17 : 0.28, l, 0.45 + rnd() * 0.4, detail ? 5 : 3, shade, 0.7);
+    b.bough(CELL.frond, top, dir, unit(cross([-Math.sin(a), 0, Math.cos(a)], dir)), detail ? 0.19 : 0.3, l, 0.45 + rnd() * 0.4, 0.55, detail ? 5 : 2, shade, 0.7);
   }
   return b.build();
 }

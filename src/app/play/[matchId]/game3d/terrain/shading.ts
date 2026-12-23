@@ -71,6 +71,8 @@ export interface SharedUniforms {
   uAtEyeLevel: { value: number };
   /** Snow lying on the ground, 0..1. */
   uSnow: { value: number };
+  /** Random values for `vnoise`. */
+  uNoise: { value: Texture };
 }
 
 export function sharedUniforms(width: number, height: number, tiles: Texture, heights: Texture, macro: Texture, charted: boolean, abroad: Texture, around: Texture | null, scars: Texture, use: Texture, paving: number): SharedUniforms {
@@ -95,6 +97,7 @@ export function sharedUniforms(width: number, height: number, tiles: Texture, he
     uMist: { value: new Color(0, 0, 0) },
     uAtEyeLevel: { value: 0 },
     uSnow: { value: 0 },
+    uNoise: { value: noiseTexture() },
   };
 }
 
@@ -136,6 +139,7 @@ vec3 satellite(vec2 p) {
   vec2 inset = min(p, uSize - p);
   float inside = smoothstep(0.0, ${EDGE.toFixed(1)}, min(inset.x, inset.y));
   vec3 own = textureLod(uMacro, p / uSize, 0.0).rgb;
+  if (inside >= 1.0) return own;
   vec3 wide = textureLod(uAround, (p / uSize + (uAroundSpan - 1.0) * 0.5) / uAroundSpan, 0.0).rgb;
   return mix(own, mix(wide, own, inside), uCharted);
 }
@@ -159,6 +163,7 @@ vec3 chart(vec2 p) {
 }
 // Foreign country: there to see, not to play on.
 vec3 foreign(vec3 color, vec2 p) {
+  if (uAtEyeLevel >= 1.0) return color;
   float k = texture2D(uAbroad, p / uSize).r * (1.0 - uAtEyeLevel);
   return mix(color, mix(vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), color, 0.55) * 0.6, k);
 }
@@ -169,6 +174,8 @@ float formOf(vec3 normal, float tone) {
 vec3 fogOfWar(vec3 color, float seen, vec2 p, float form) {
   // Off the map there is nothing to discover: the picture from above, the country itself from eye level.
   float beyond = smoothstep(0.0, ${PAD.toFixed(1)}, offMap(p));
+  // In plain sight, as most of a picture is, nothing below changes anything.
+  if (seen >= 0.95 && beyond <= 0.0) return color;
   vec3 unknown = chart(p) * form;
   vec3 far = mix(unknown, color, uAtEyeLevel);
   float grey = dot(color, vec3(0.2126, 0.7152, 0.0722));
@@ -179,13 +186,22 @@ vec3 fogOfWar(vec3 color, float seen, vec2 p, float form) {
   return mix(mix(mix(unknown, uMist, uAtEyeLevel), color, smoothstep(0.08, 0.46, seen)), far, beyond);
 }
 vec3 fogOfWar(vec3 color, float seen, vec2 p) { return fogOfWar(color, seen, p, 1.0); }
-// Wood goes or stays by the whole tree: one whose trunk, at foot, stands between the eye and the unit it rides with is gone.
-float standing(vec2 foot) {
+// How much a plant leaves free of the line from the eye to a point: 0 = its crown hides it. foot = where it stands and how tall.
+float clearOf(vec4 foot, vec3 end) {
+  vec3 way = end - cameraPosition;
+  float t = clamp(dot(foot.xz - cameraPosition.xz, way.xz) / max(dot(way.xz, way.xz), 0.01), 0.0, 1.0);
+  float gap = distance(foot.xz, cameraPosition.xz + way.xz * t);
+  float reach = 0.06 + 0.32 * foot.w;
+  float over = cameraPosition.y + way.y * t - foot.y - foot.w;
+  return max(max(smoothstep(reach, reach + 0.06, gap), smoothstep(0.0, 0.06, over)), smoothstep(0.96, 1.0, t));
+}
+// A plant goes or stays as a whole: one that lost only the leaves in the way would be a bare pole.
+float standing(vec4 foot) {
   if (uRider.w < 0.5) return 1.0;
-  vec2 way = uRider.xz - cameraPosition.xz;
-  float t = dot(foot - cameraPosition.xz, way) / max(dot(way, way), 0.01);
-  float gap = distance(foot, cameraPosition.xz + way * clamp(t, 0.0, 1.0));
-  return max(smoothstep(0.24, 0.36, gap), smoothstep(0.9, 1.05, t));
+  float left = clearOf(foot, uRider.xyz);
+  // An eye inside a crown sees nothing else.
+  left = min(left, smoothstep(0.14, 0.2, distance(foot.xz, cameraPosition.xz) - 0.32 * foot.w));
+  return uQuarry.w > 0.0 ? min(left, mix(1.0, clearOf(foot, uQuarry.xyz), uQuarry.w)) : left;
 }
 // How much of a wall is left at a world point: it thins out within reach of an eye that follows a unit, and where it hides
 // that unit. An eye inside the unit sees every wall whole.
@@ -197,27 +213,15 @@ float wallLeft(vec3 at, float reach) {
   float left = min(smoothstep(reach * 1.4, reach * 2.2, distance(at, cameraPosition)), max(smoothstep(0.2, 0.4, gap), smoothstep(0.8, 0.95, t)));
   return mix(1.0, left, smoothstep(0.3, 0.55, length(way)));
 }
-// How much of a leaf at a world point is left standing: nothing right before the eye, and a gap towards the unit it rides with.
-float unveiled(vec3 at) {
-  if (uRider.w < 0.5) return 1.0;
-  float near = smoothstep(0.55, 1.5, distance(at, cameraPosition));
-  vec3 way = uRider.xyz - cameraPosition;
-  float t = dot(at - cameraPosition, way) / max(dot(way, way), 0.01);
-  float gap = distance(at, cameraPosition + way * clamp(t, 0.0, 1.0));
-  float beyond = smoothstep(1.0, 1.35, t);
-  float left = min(near, max(smoothstep(0.34, 0.75, gap), beyond));
-  if (uQuarry.w > 0.0) {
-    way = uQuarry.xyz - cameraPosition;
-    t = dot(at - cameraPosition, way) / max(dot(way, way), 0.01);
-    gap = distance(at, cameraPosition + way * clamp(t, 0.0, 1.0));
-    left = min(left, mix(1.0, max(smoothstep(0.3, 0.8, gap), smoothstep(1.0, 1.1, t)), uQuarry.w));
-  }
-  return left;
-}
 #define sieve() ( fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))))
 `;
 
+/** Lattice of `noiseTexture`, in cells: the noise repeats after so many. */
+const NOISE_CELLS = 256;
+
+/** Needs `uNoise`: one look-up a call instead of four hashes, which matters where a pixel asks for a dozen of them. */
 export const NOISE_GLSL = /* glsl */ `
+uniform sampler2D uNoise;
 float hash12(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * 0.1031);
   q += dot(q, q.yzx + 33.33);
@@ -227,9 +231,27 @@ float vnoise(vec2 p) {
   vec2 i = floor(p);
   vec2 f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x), f.y);
+  return textureLod(uNoise, (i + f + 0.5) / ${NOISE_CELLS.toFixed(1)}, 0.0).r;
 }
 `;
+
+/** One random value per lattice cell; the card's own filter runs between them. Half floats: bytes would show as steps close up. */
+function noiseTexture(): DataTexture {
+  const fract = (v: number) => v - Math.floor(v);
+  const data = new Uint16Array(NOISE_CELLS * NOISE_CELLS);
+  for (let y = 0; y < NOISE_CELLS; y++)
+    for (let x = 0; x < NOISE_CELLS; x++) {
+      // hash12 of the cell.
+      const [a, b] = [fract(x * 0.1031), fract(y * 0.1031)];
+      const d = a * (b + 33.33) + b * (a + 33.33) + a * (a + 33.33);
+      data[y * NOISE_CELLS + x] = DataUtils.toHalfFloat(fract((a + b + 2 * d) * (a + d)));
+    }
+  const texture = new DataTexture(data, NOISE_CELLS, NOISE_CELLS, RedFormat, HalfFloatType);
+  texture.magFilter = texture.minFilter = LinearFilter;
+  texture.wrapS = texture.wrapT = RepeatWrapping;
+  texture.needsUpdate = true;
+  return uploadOnce(texture);
+}
 
 /** Put GLSL around the standard material's own chunks. A chunk that three no longer has is an error, not a silent no-op. */
 export function patchShader(
