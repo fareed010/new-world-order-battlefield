@@ -8,7 +8,7 @@ import type { SuperweaponDefinition } from '@/config/countries';
 import { STRIKE_WARNING_S } from '../shotPath';
 import { explode, fountain, shockwave, skirt } from './blasts';
 import { BORDER, POOL, TARGET, WAVE } from './marks';
-import { FLAT, PUFF, SPARK } from './particles';
+import { FLAT, PILLAR, PUFF, SPARK } from './particles';
 import { between, rand, spread } from './random';
 import type { Stage } from './stage';
 
@@ -137,7 +137,7 @@ const orbitalLance: Effect = (st, x, z, radius) => {
     skirt(st, x, z, radius * 1.1, 0.6);
     // The melt goes on boiling: white steam out of a glowing pit.
     for (let i = st.many(46); i > 0; i--) {
-      const s = st.seed(PUFF, x + spread() * radius * 0.6, y + 0.1, z + spread() * radius * 0.6, between(2.5, 4.5), radius * 0.2, radius * between(0.5, 0.95));
+      const s = st.seed(PILLAR, x + spread() * radius * 0.6, y + 0.1, z + spread() * radius * 0.6, between(2.5, 4.5), radius * 0.2, radius * between(0.5, 0.95));
       s.delay = 1 + rand() * 6;
       s.vy = between(0.8, 2);
       s.drag = 0.7;
@@ -221,7 +221,7 @@ function tsarHit(st: Stage, x: number, y: number, z: number, radius: number, k: 
       const up = rand() ** 1.6;
       const flat = Math.sqrt(1 - up * up);
       const v = radius * 7.5;
-      const s = st.seed(PUFF, x, y + 0.5 * k, z, between(0.55, 0.95), 1.2 * k, 2.6 * k);
+      const s = st.seed(PILLAR, x, y + 0.5 * k, z, between(0.55, 0.95), 1.2 * k, 2.6 * k);
       s.vx = Math.cos(a) * flat * v;
       s.vz = Math.sin(a) * flat * v;
       s.vy = up * v * 0.75;
@@ -238,7 +238,7 @@ function tsarHit(st: Stage, x: number, y: number, z: number, radius: number, k: 
   for (let i = 0; i < cap; i++) {
     const a = rand() * TAU;
     const ring = Math.sqrt(between(0.06, 1));
-    const s = st.seed(PUFF, x + Math.cos(a) * ring * k * 0.8, y + between(0.4, 1.6) * k, z + Math.sin(a) * ring * k * 0.8, between(8.5, 13), 1.1 * k, between(1.7, 2.9) * k);
+    const s = st.seed(PILLAR, x + Math.cos(a) * ring * k * 0.8, y + between(0.4, 1.6) * k, z + Math.sin(a) * ring * k * 0.8, between(8.5, 13), 1.1 * k, between(1.7, 2.9) * k);
     s.delay = rand() * 0.35;
     s.vx = Math.cos(a) * ring * between(2, 3.2) * k;
     s.vz = Math.sin(a) * ring * between(2, 3.2) * k;
@@ -263,7 +263,7 @@ function tsarHit(st: Stage, x: number, y: number, z: number, radius: number, k: 
   for (let i = 0; i < stem; i++) {
     const a = rand() * TAU;
     const r = between(0.1, 0.8) * k;
-    const s = st.seed(PUFF, x + Math.cos(a) * r * 2.6, y + 0.3, z + Math.sin(a) * r * 2.6, between(5, 9.5), 0.65 * k, between(0.95, 1.7) * k);
+    const s = st.seed(PILLAR, x + Math.cos(a) * r * 2.6, y + 0.3, z + Math.sin(a) * r * 2.6, between(5, 9.5), 0.65 * k, between(0.95, 1.7) * k);
     s.delay = 0.12 + (i / stem) * 3;
     s.vx = -Math.cos(a) * r * 1.7;
     s.vz = -Math.sin(a) * r * 1.7;
@@ -331,7 +331,7 @@ const airdrop =
     const flare = st.many(70);
     for (let i = 0; i < flare; i++) {
       const y = st.ground(x, z);
-      const s = st.seed(PUFF, x + spread() * 0.1, y + 0.05, z + spread() * 0.1, between(2.4, 4.2), 0.08, between(0.5, 0.95));
+      const s = st.seed(PILLAR, x + spread() * 0.1, y + 0.05, z + spread() * 0.1, between(2.4, 4.2), 0.08, between(0.5, 0.95));
       s.delay = (i / flare) * 6.5;
       s.vy = between(0.9, 1.7);
       s.vx = spread() * 0.25;
@@ -379,7 +379,7 @@ const ambush: Effect = (st, x, z, radius) => {
     const px = x + Math.cos(a) * r;
     const pz = z + Math.sin(a) * r;
     const y = st.ground(px, pz);
-    const s = st.seed(PUFF, px, y + 0.1, pz, between(2.6, 5), 0.25, between(0.7, 1.3));
+    const s = st.seed(PILLAR, px, y + 0.1, pz, between(2.6, 5), 0.25, between(0.7, 1.3));
     s.delay = rand() * 0.7;
     s.vy = between(0.4, 1.3);
     s.vx = Math.cos(a) * 0.5;
@@ -601,7 +601,7 @@ export class Field {
     for (let i = this.due(dt, 30 * area * st.density); i > 0; i--) {
       this.pick();
       const y = st.ground(this.px, this.pz);
-      const s = st.seed(PUFF, this.px - (wx / w) * 0.8, y + between(0, 1.5), this.pz - (wz / w) * 0.8, between(2.4, 4.2), 0.8, between(1.7, 2.8));
+      const s = st.seed(PILLAR, this.px - (wx / w) * 0.8, y + between(0, 1.5), this.pz - (wz / w) * 0.8, between(2.4, 4.2), 0.8, between(1.7, 2.8));
       s.shade = between(0.7, 1.05);
       s.vx = (wx / w) * between(1, 2.4);
       s.vz = (wz / w) * between(1, 2.4);
@@ -653,7 +653,7 @@ export class Field {
       const px = this.x + Math.cos(a) * r + (rand() + rand() - 1) * wide * 1.7;
       const pz = this.z + Math.sin(a) * r + (rand() + rand() - 1) * wide;
       const y = st.ground(px, pz);
-      const s = st.seed(PUFF, px, y + 0.06, pz, between(0.35, 0.95), wide * between(0.4, 0.75), wide * between(0.3, 0.9));
+      const s = st.seed(PILLAR, px, y + 0.06, pz, between(0.35, 0.95), wide * between(0.4, 0.75), wide * between(0.3, 0.9));
       s.vy = between(0.7, 2.6) * (0.6 + wide);
       s.vx = spread() * 0.25;
       s.vz = spread() * 0.25;
@@ -694,7 +694,7 @@ export class Field {
     for (let i = this.due(dt, 17 * area * st.density) + (this.started ? 0 : st.many(26 * area)); i > 0; i--) {
       this.pick(1.15);
       const y = st.ground(this.px, this.pz);
-      const s = st.seed(PUFF, this.px, y + high + spread() * 0.6, this.pz, between(2.2, 3.8), 1, between(1.5, 2.3));
+      const s = st.seed(PILLAR, this.px, y + high + spread() * 0.6, this.pz, between(2.2, 3.8), 1, between(1.5, 2.3));
       s.vx = -(this.pz - this.z) * 0.22;
       s.vz = (this.px - this.x) * 0.22;
       s.drag = 0.1;

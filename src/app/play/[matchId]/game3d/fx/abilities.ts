@@ -7,6 +7,8 @@ import { PUFF, SPARK } from './particles';
 import { between, rand, spread } from './random';
 import type { Stage } from './stage';
 
+/** A smoke screen is meant to be seen, from above too: haze keeps most of its thickness there. */
+const SCREEN_HAZE = 0.7;
 /** Puffs, sparks or flares a second. */
 const RATE = { smoke: 26, sprint: 9, dash: 24, siege: 3, flares: 11, repair: 16 } as const;
 const RING_EVERY_S = 1;
@@ -50,7 +52,7 @@ export class AbilityFx {
           const r = ridden ? between(0.7, 1.2) : between(0.25, 0.8);
           const v = fresh ? between(0.8, 1.8) : between(0.1, 0.3);
           const thin = ridden ? 0.55 : 1;
-          st.smoke(x + Math.cos(a) * r, y + between(0.02, 0.25) * thin, z + Math.sin(a) * r, Math.cos(a) * v, between(0.1, 0.35) * thin, Math.sin(a) * v, 0.2 * thin, between(0.5, 0.9) * thin, between(1.4, 2.4) * thin, between(0.62, 0.8), 0.6 * thin, 0, ridden ? 0.03 : 0.16);
+          st.smoke(x + Math.cos(a) * r, y + between(0.02, 0.25) * thin, z + Math.sin(a) * r, Math.cos(a) * v, between(0.1, 0.35) * thin, Math.sin(a) * v, 0.2 * thin, between(0.5, 0.9) * thin, between(1.4, 2.4) * thin, between(0.62, 0.8), 0.6 * thin, 0, ridden ? 0.03 : 0.16, ridden ? 0 : SCREEN_HAZE);
         }
         return;
       }

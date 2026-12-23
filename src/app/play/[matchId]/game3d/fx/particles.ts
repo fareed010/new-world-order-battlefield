@@ -35,6 +35,8 @@ export const GLOW = 2;
 export const FLAT = 3;
 /** Clouds lit from below by something far away: as large as it likes, and the haze does not dim it. */
 export const CLOUDLIT = 4;
+/** Billows that are the event itself, as a big weapon's cloud: as a puff, but as thick from above as from the ground. */
+export const PILLAR = 5;
 /** A flat thing smaller than this (tiles) is a leaf or a flake: it tumbles as it falls and comes to rest on `ground`. */
 export const LEAF = 0.06;
 
@@ -42,8 +44,6 @@ export const LEAF = 0.06;
 const THIN = 0.28;
 /** The same of haze, which is thin to begin with. */
 const THIN_HAZE = 0.85;
-/** End sizes (tiles) between which a cloud counts as a big weapon's. */
-const GRAND = { from: 2.4, to: 3.6 } as const;
 
 /** The next particle to be written; fill it in and call `emit`. */
 export interface Seed {
@@ -106,7 +106,8 @@ void main() {
   p.y += aShape.w * ( age - run ) / k;
   vec3 v = aMove.xyz * slow + vec3( 0.0, aShape.w * run, 0.0 );
   p.xz += wind * aMore.z * ( age - ( 1.0 - exp( -1.5 * age ) ) / 1.5 );
-  float kind = aLook.x;
+  bool stands = aLook.x == ${PILLAR}.0;
+  float kind = stands ? 0.0 : aLook.x;
   float size = mix( aShape.x, aShape.y, kind == 1.0 ? t : 1.0 - ( 1.0 - t ) * ( 1.0 - t ) );
   if ( kind == 1.0 ) p.y = max( p.y, aLook.w + size );
   vec2 corner = position.xy;
@@ -155,11 +156,10 @@ void main() {
   if ( kind == 2.0 ) fade *= smoothstep( 0.3, 1.5, away );
   if ( kind == 1.0 ) fade *= smoothstep( 0.25, 1.1, away );
   if ( kind == 3.0 && size < ${LEAF} ) fade *= smoothstep( 0.5, 1.6, away );
-  if ( kind == 0.0 && above > 0.0 ) {
-    // Seen from above a cloud lies over the units it hides: once the fire in it is out it thins and goes early. The
-    // clouds of big weapons are the event itself and stay.
+  if ( kind == 0.0 && ! stands && above > 0.0 ) {
+    // Seen from above a cloud lies over the units it hides: once the fire in it is out it thins and goes early.
     float burning = smoothstep( 0.3, 0.6, aMore.x * ( 1.0 - t ) );
-    float plain = above * ( 1.0 - burning ) * ( 1.0 - smoothstep( ${GRAND.from.toFixed(1)}, ${GRAND.to.toFixed(1)}, aShape.y ) );
+    float plain = above * ( 1.0 - burning );
     fade *= 1.0 - plain * ( 1.0 - mix( ${THIN}, ${THIN_HAZE}, aLit.w ) * ( 1.0 - smoothstep( 0.2, 0.75, t ) ) );
   }
   vTint = vec4( aTint.rgb, aTint.a * fade );
