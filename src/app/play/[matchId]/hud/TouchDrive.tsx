@@ -102,11 +102,11 @@ export default function TouchDrive({ view, views, onBuild }: { view: NonNullable
           </button>
         )}
       </div>
-      {view.squad.count > 0 && (
+      {(view.squad.count > 0 || view.squad.away > 0) && (
         <div role="group" aria-label={`Squad of ${view.squad.count}`} className="absolute -top-[108px] left-0 flex gap-2 short:-top-12 short:left-auto short:right-0">
-          {SQUAD_ORDERS.map((o) => (
+          {SQUAD_ORDERS.filter((o) => view.squad.count > 0 || o.order === 'follow').map((o) => (
             <button key={o.order} type="button" aria-label={`Squad: ${o.label}`} aria-pressed={view.squad.order === o.order} onClick={() => views.command(o.order)} className={`${FLAT} ${view.squad.order === o.order ? 'border-[var(--accent)] text-[var(--accent)]' : 'border-white/40'}`}>
-              {o.short}
+              {o.order === 'follow' && view.squad.away > 0 && (view.squad.order === 'follow' || !view.squad.count) ? `Call ${view.squad.away}` : o.short}
             </button>
           ))}
         </div>

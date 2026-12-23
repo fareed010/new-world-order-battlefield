@@ -18,6 +18,10 @@ export const SQUAD_ORDERS: readonly { order: SquadOrder; label: string; short: s
 /** Tiles from the leader within which units belong to the squad; those already under orders stay in it for longer. */
 export const SQUAD_REACH = 9;
 const SQUAD_KEEP = 30;
+/** Whoever comes from farther away than SQUAD_KEEP is told where the leader is only when he has moved this far: a long road is not found anew at every step. */
+const FAR_RENEW_TILES = 8;
+/** At most this many units follow one leader. */
+export const CALL_ALL = 40;
 /** How far behind and beside the leader the two halves of the squad walk, clear of the camera's place at its back, how far that place moves before it is told again, and how often at most. */
 const BEHIND = 0.9;
 const BESIDE = 1.9;
@@ -53,6 +57,10 @@ const far = (e: Entity, x: number, z: number) => Math.hypot(e.x / SUBTILES_PER_T
 export class Squad {
   order: SquadOrder | null = null;
   readonly ids = new Set<EntityId>();
+  /** Called from afar and still on the road: part of the squad at any distance. */
+  private readonly coming = new Set<EntityId>();
+  private farX = -99;
+  private farZ = -99;
   private followAfter = false;
   private targetId: EntityId | null = null;
   private saidTick = 0;
@@ -63,7 +71,14 @@ export class Squad {
 
   /** Who would hear an order now: armed units near the leader, and those already under orders. */
   members(lead: Leader): Entity[] {
-    return this.able(lead).filter((e) => far(e, lead.x, lead.z) <= (this.ids.has(e.id) ? SQUAD_KEEP : SQUAD_REACH));
+    return this.able(lead).filter((e) => this.coming.has(e.id) || far(e, lead.x, lead.z) <= (this.ids.has(e.id) ? SQUAD_KEEP : SQUAD_REACH));
+  }
+
+  /** Idle armed units of the leader's own kind (land, air or sea) that are too far away to hear an order but would come. */
+  away(lead: Leader): Entity[] {
+    const self = this.host.sim.getEntity(lead.unitId);
+    if (!self) return [];
+    return this.able(lead).filter((e) => e.order === 'idle' && e.layer === self.layer && e.naval === self.naval && !this.coming.has(e.id) && far(e, lead.x, lead.z) > (this.ids.has(e.id) ? SQUAD_KEEP : SQUAD_REACH));
   }
 
   /** Every other armed unit that could take an order, wherever it is. */
@@ -100,15 +115,16 @@ export class Squad {
   /** Call idle armed units from farther away to follow, the nearest first; whoever already follows stays. Returns how many follow. */
   call(lead: Leader, reach: number, most: number): number {
     const { sim } = this.host;
-    const self = sim.getEntity(lead.unitId);
-    if (!self) return 0;
     const near = this.members(lead);
     const here = near.filter((e) => this.ids.has(e.id) || e.order === 'idle');
-    const more = this.able(lead)
-      .filter((e) => !near.includes(e) && e.order === 'idle' && e.layer === self.layer && e.naval === self.naval && far(e, lead.x, lead.z) <= reach)
+    const more = this.away(lead)
+      .filter((e) => far(e, lead.x, lead.z) <= reach)
       .sort((a, b) => far(a, lead.x, lead.z) - far(b, lead.x, lead.z) || a.id - b.id);
-    const units = [...here, ...more.slice(0, Math.max(0, most - here.length))];
+    const called = more.slice(0, Math.max(0, most - here.length));
+    const units = [...here, ...called];
+    this.farX = -99;
     if (!units.length || !this.march(units, lead, true)) return 0;
+    for (const e of called) if (far(e, lead.x, lead.z) > SQUAD_KEEP) this.coming.add(e.id);
     this.order = 'follow';
     this.targetId = null;
     this.saidTick = sim.tick;
@@ -120,6 +136,10 @@ export class Squad {
   /** After every tick: keep up with the leader, and fall in again once the attack is over. */
   afterStep(lead: Leader): void {
     const { sim } = this.host;
+    for (const id of this.coming) {
+      const e = sim.getEntity(id);
+      if (!e || e.hp <= 0 || far(e, lead.x, lead.z) <= SQUAD_KEEP) this.coming.delete(id);
+    }
     if (!this.order || this.order === 'hold') return;
     const since = sim.tick - this.saidTick;
     if (this.order === 'attack') {
@@ -150,6 +170,7 @@ export class Squad {
     this.followAfter = false;
     this.targetId = null;
     this.ids.clear();
+    this.coming.clear();
   }
 
   private attackOver(lead: Leader): boolean {
@@ -169,7 +190,9 @@ export class Squad {
     const [x, z] = behind(lead);
     [this.goalX, this.goalZ] = [x, z];
     const near = units.filter((e) => far(e, lead.x, lead.z) <= STRAGGLER);
-    const late = units.filter((e) => !near.includes(e));
+    const renewFar = spoken || Math.hypot(x - this.farX, z - this.farZ) >= FAR_RENEW_TILES;
+    if (renewFar) [this.farX, this.farZ] = [x, z];
+    const late = units.filter((e) => !near.includes(e) && (renewFar || !this.coming.has(e.id)));
     let sent = false;
     for (const [group, attackMove] of [[near, true], [late, false]] as const) {
       const wings = this.wings(group, lead);

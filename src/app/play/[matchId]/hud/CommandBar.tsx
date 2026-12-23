@@ -79,7 +79,7 @@ export function SelectionButtons({ hud, actions: a }: { hud: HudSnapshot; action
 
 /**
  * What is selected and what it can do, as words with their keys. The last two buttons (Army, Base)
- * never move. `orders` is the next-step line above it.
+ * never move. `orders` is the next-step line above them.
  */
 export default function CommandBar({ hud, orders, actions: a }: { hud: HudSnapshot; orders?: ReactNode; actions: CommandActions }) {
   const armyKey = useArmyKey();
@@ -113,10 +113,9 @@ export default function CommandBar({ hud, orders, actions: a }: { hud: HudSnapsh
           ))}
         </div>
       )}
-      <section aria-label="Commands" className={PANEL}>
-        {orders && <div className="relative border-b border-[var(--line)]">{orders}</div>}
-        {/* Folded with nothing to say; the buttons stand on the bottom edge and never move. */}
-        <div className={`${sel.count || info ? 'flex' : 'hidden'} h-[50px] items-center gap-3 overflow-hidden px-2.5`}>
+      {/* The orders and their buttons stand on the bottom edge: what is selected opens above them and never moves them. */}
+      <section aria-label="Commands" className={`${PANEL} relative`}>
+        <div className={`${sel.count || info ? 'flex' : 'hidden'} h-[50px] items-center gap-3 overflow-hidden border-b border-[var(--line)] px-2.5`}>
           {sel.iconId && <HardwareIcon id={sel.iconId} className="h-7 w-14 text-[var(--text-strong)]" />}
           <div className="min-w-0 flex-1">
             <div className="flex items-baseline gap-2">
@@ -137,6 +136,7 @@ export default function CommandBar({ hud, orders, actions: a }: { hud: HudSnapsh
             )}
           </div>
         </div>
+        {orders && <div>{orders}</div>}
         <div role="toolbar" aria-label="Commands for the selection" className="flex gap-1 border-t border-[var(--line)] p-1.5 [&>button]:h-[46px] [&>button]:flex-1 [&>button]:flex-col [&>button]:gap-0.5 [&>button]:px-1">
           <SelectionButtons hud={hud} actions={a} />
           <HudButton icon="cmd_army" label="Army" k={armyKey} onClick={a.onArmy} title={`Select every combat unit (${armyKey})`} />

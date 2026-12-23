@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import type { GameController, HudSnapshot } from '../game/controller';
 import { DECK_TABS, cursorCard, deckCards } from '../game/buildDeck';
 import { ORE_LOW_SECONDS, oreLeftText } from '../game/hudText';
+import type { OrderTold } from '../FieldOrders';
 import { PAD } from '../game/gamepad';
 import { DeckCards, DeckTabs } from './BuildDeck';
 import { DECK_W } from './hudLayout';
@@ -25,20 +26,17 @@ function oreShort(ore: HudSnapshot['baseOre']): ore is NonNullable<HudSnapshot['
   return !!ore?.low && (ore.credits === 0 || (ore.secondsLeft !== null && ore.secondsLeft < ORE_LOW_SECONDS));
 }
 
-export interface RideOrder {
-  text: string;
-  build: string | null;
-}
+export type RideOrder = OrderTold;
 
-/** The order the command view shows, in its own words; B puts up the building it asks for. */
+/** The order the command view shows, in its own words; B does what it asks for. */
 export function OrderLine({ hud, order, pad, riding }: { hud: HudSnapshot; order: RideOrder | null; pad: boolean; riding: boolean }) {
   const rising = hud.structures.some((s) => s.id === 'power_plant' && s.constructing !== null);
   // Folded orders still leave low power to be told of.
   const text = order?.text ?? (hud.lowPower ? (rising ? 'Power low: Power Plant under construction…' : 'Power low: build a Power Plant') : null);
   if (!text) return null;
   return (
-    <p role="status" className={`flex min-h-8 max-w-[340px] items-center gap-2 border bg-black/70 px-2.5 py-1 text-[13px] font-medium leading-tight ${hud.lowPower ? 'border-[var(--warn)] text-[var(--warn)]' : order?.build ? 'border-[var(--cta)] text-[var(--text-strong)]' : 'border-[var(--line)] text-[var(--text)]'}`}>
-      {order?.build && riding && !pad && <KeyCap k="B" className="shrink-0 text-[var(--cta)]" />} {text}
+    <p role="status" className={`flex min-h-8 max-w-[340px] items-center gap-2 border bg-black/70 px-2.5 py-1 text-[13px] font-medium leading-tight ${hud.lowPower ? 'border-[var(--warn)] text-[var(--warn)]' : order?.build || order?.train ? 'border-[var(--cta)] text-[var(--text-strong)]' : 'border-[var(--line)] text-[var(--text)]'}`}>
+      {(order?.build || order?.train) && riding && !pad && <KeyCap k="B" className="shrink-0 text-[var(--cta)]" />} {text}
     </p>
   );
 }

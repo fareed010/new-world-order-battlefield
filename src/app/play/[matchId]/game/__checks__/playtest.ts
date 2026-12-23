@@ -23,6 +23,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { NextRequest } from 'next/server';
 import { proxy, config as proxyConfig } from '@/proxy';
 import path, { join } from 'node:path';
+import { raisable, wayOut } from '../wayOut';
 import { createElement, type ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { OperationGoal } from '@/config/campaign';
@@ -486,10 +487,37 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
       btn('barracks', { name: 'Barracks' }),
       btn('war_factory', { name: 'War Factory', available: false, reason: 'Requires Barracks' }),
     ],
-    { harvesters: 0, touch: false },
+    { harvesters: 0, touch: false, refineryRoom: false },
   );
   check(lost.includes('No harvester: build a Barracks, then a War Factory to replace it'), 'field orders: no harvester with the War Factory locked names the Barracks first');
   check(/Build<span class="sr-only"> Barracks<\/span>/.test(lost), 'field orders: no harvester offers BUILD for the Barracks');
+  // Loop 100: broke. A line without a button is no order: stop spending, then sell, then go for broke.
+  const poor = (over: Partial<ComponentProps<typeof FieldOrders>>, own: Partial<HudStructureButton> = {}) =>
+    renderToStaticMarkup(
+      createElement(FieldOrders, {
+        harvesters: 2, armyCount: 5, radar: 'online', enemyDirection: 'east', touch: false, credits: 1004, attackArmyCount: 4,
+        onBuild: () => {}, onTrain: () => {}, onSell: () => {}, onAttack: () => {}, onCancelQueues: () => {},
+        structures: [
+          btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 2, cost: 800 }), btn('barracks', { owned: 1 }), btn('gun_turret', { owned: 1 }), btn('war_factory', { owned: 1, cost: 2000 }),
+          btn('refinery', { name: 'Ore Refinery', cost: 1840, available: false, reason: 'Insufficient funds', ...own }),
+        ],
+        ...over,
+      }),
+    );
+  const stuck = poor({ harvesters: 0, structures: [btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 2, cost: 800 }), btn('refinery', { owned: 1, name: 'Ore Refinery', cost: 2000, available: false, reason: 'Insufficient funds' }), btn('war_factory', { name: 'War Factory', cost: 2000, available: false, reason: 'Insufficient funds' })], credits: 320 });
+  check(/No income and only \$320: an Ore Refinery costs \$2,000/.test(stuck) && /Sell<span class="sr-only"> a building for cash/.test(stuck), 'field orders: broke without harvester or War Factory, no way out is offered');
+  const fresh = poor({ harvesters: 0, structures: [btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 2 }), btn('refinery', { owned: 1, name: 'Ore Refinery' }), btn('war_factory', { name: 'War Factory' })], credits: 5000 });
+  check(/build an Ore Refinery, it brings one/.test(fresh) && /Build<span class="sr-only"> Ore Refinery/.test(fresh), 'field orders: without a War Factory the refinery and its own harvester are not named');
+  check(wayOut(1840, 1004, 17, 2000) === 'cancel' && wayOut(1840, 1004, 0, 2000) === 'sell' && wayOut(1840, 1004, 0, 500) === 'attack', 'broke: the ways out come in the wrong order');
+  check(raisable([{ id: 'construction_yard', cost: 3000, owned: 1 }, { id: 'radar', cost: 1000, owned: 1 }, { id: 'gun_turret', cost: 600, owned: 2 }]) === 1100, 'broke: what selling brings is reckoned wrongly');
+  // Enemy warships by the base: the orders answer them.
+  const ready = [btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 2 }), btn('refinery', { owned: 2 }), btn('barracks', { owned: 1 }), btn('gun_turret', { owned: 1 }), btn('war_factory', { owned: 1 }), btn('radar', { owned: 1 })];
+  const sea = poor({ warships: { theirs: 3, ours: 0 }, structures: [...ready, btn('naval_yard', { name: 'Naval Yard' })] });
+  check(/Enemy warships off your base: build a Naval Yard/.test(sea) && /Build<span class="sr-only"> Naval Yard/.test(sea), 'field orders: warships off the base, no Naval Yard asked for');
+  const destroyer = { ...rifle, id: 'destroyer', name: 'Destroyer', warhead: 'he_shell' as const, cost: 1600 };
+  const answer = poor({ warships: { theirs: 3, ours: 0 }, structures: [...ready, btn('naval_yard', { owned: 1 })], yardUnits: [destroyer] });
+  check(/train 4 Destroyers/.test(answer), 'field orders: with a Naval Yard warships are not answered with Destroyers');
+  check(!/warships/.test(poor({ warships: { theirs: 1, ours: 2 }, structures: ready })), 'field orders: warships outnumbered by ours still take the orders over');
 }
 
 // --- Playtest 7: Field Orders power, stalled harvester; the one-tap ATTACK marches together -----
@@ -623,6 +651,10 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   // The follow camera watches the front, not the empty middle.
   const f = followFocus([{ x: 60, y: 10, firing: false }, { x: 61, y: 11, firing: false }, { x: 20, y: 10, firing: false }, { x: 22, y: 10, firing: false }], { x: 70, y: 10 }, 8);
   check(!!f && f.x > 59 && f.x < 62, `follow: centres on the lead group (${JSON.stringify(f)})`);
+  // Loop 100: two riflemen ahead of eleven tanks are not the army.
+  const body = [...Array(11).keys()].map((i) => ({ x: 20 + (i % 4), y: 10 + Math.floor(i / 4), firing: false }));
+  const mass = followFocus([{ x: 50, y: 10, firing: false }, { x: 51, y: 10, firing: false }, ...body], { x: 70, y: 10 }, 8);
+  check(!!mass && mass.x < 26, `follow: two stragglers in front take the camera from the army (${JSON.stringify(mass)})`);
   const fire = followFocus([{ x: 60, y: 10, firing: false }, { x: 20, y: 10, firing: true }], { x: 70, y: 10 }, 8);
   check(!!fire && fire.x === 20, 'follow: a fight comes first');
 }
@@ -974,7 +1006,8 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(!/Pull back/.test(winning) && !winning.includes(RECALL_WHY), 'field orders: an attack that is winning reads as lost');
   check(!losingFight(9, 28, 12, 0) && !losingFight(9, 28, 12, 6), 'losing: a force stronger than what is left against it is losing');
   check(losingFight(9, 28, 12, 20) && losingFight(9, 28, 12, null), 'losing: outgunned, or shot at from the fog, is not losing');
-  check(!losingFight(20, 28, 12, 20), 'losing: most of the force is alive');
+  // Loop 100: a newcomer's 34 units were 18 before the way back was offered.
+  check(!losingFight(22, 28, 12, 20) && losingFight(25, 34, 12, 20), 'losing: most of the force is alive, or the way back comes too late');
   check(losingFight(9, 28, 12, 10, true) && !losingFight(9, 28, 12, 8, true), 'losing: the word flickers, or is never taken back');
   // Polish loop 51: base ore running low puts expanding first, in the opening too (as an extra row).
   const opening = done.filter((b) => b.id !== 'radar');

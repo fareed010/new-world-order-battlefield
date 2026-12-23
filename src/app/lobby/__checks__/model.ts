@@ -59,6 +59,8 @@ import { ROOM_DIPLOMACY_SETTINGS } from '@/shared/types';
 import { aiDisplayName } from '@/shared/aiNames';
 import { difficultyLevels } from '@/config/aiLabels';
 import { SKIRMISH_MODES } from '@/lib/skirmish';
+import { AI_NAVAL_MAPS } from '@/config/ai';
+import { nextChallenge } from '@/lib/skirmish';
 import { defaultSkirmishDifficulty, defaultVsAiDifficulty, type HistoryEntry, type MatchResult } from '@/lib/history';
 
 let failures = 0;
@@ -365,6 +367,13 @@ for (let seats = 1; seats <= 4; seats++) {
   /** Newest-first history with these results. */
   const hist = (...results: MatchResult[]): HistoryEntry[] =>
     results.map((result, i) => ({ id: `m${i}`, at: 0, mode: 'online', mapId: 'random', countryId: 'usa', result, durationS: 60, opponents: [], squad: [] }));
+  // Loop 100: the first Regular after a Recruit win is not fought where nations meet at sea; later levels may be.
+  for (const mapId of ['usa', 'aus', 'random'] as const) {
+    const won = { playerName: '', countryId: 'usa' as const, mapId, opponents: [{ countryId: 'china' as const, difficulty: 'easy' as const }] };
+    const next = nextChallenge(won, () => true);
+    check(next.opponents[0].difficulty === 'medium' && !AI_NAVAL_MAPS.includes(next.mapId) && next.mapId !== mapId, `after Recruit in ${mapId}: ${next.opponents[0].difficulty} in ${next.mapId}`);
+  }
+  check(nextChallenge({ playerName: '', countryId: 'usa', mapId: 'usa', opponents: [{ countryId: 'china', difficulty: 'medium' }] }, () => true).mapId === 'gbr', 'after Regular the sea maps come up again');
   check(defaultVsAiDifficulty([]) === 'easy', 'first match: Easy');
   check(defaultVsAiDifficulty(hist('abandoned')) === 'easy', 'abandoned only: still Easy');
   check(defaultVsAiDifficulty(hist('win')) === 'medium', 'a newcomer gets Medium');

@@ -4,6 +4,7 @@ import { useEffect, useState, type PointerEvent } from 'react';
 import type { EntityId } from '@/shared/types';
 import type { HudStructureButton, HudUnitButton, RadarStatus } from './game/controller';
 import { useArmyKey } from './useArmyKey';
+import { raisable, wayOut, wayOutText } from './game/wayOut';
 import { DERRICK_ENROUTE_TEXT, DERRICK_ORDER_TEXT, DERRICK_ORDER_WHY, type DerrickOrder } from './game/derrick';
 import { MCV_UNIT_ID } from '@/engine/constants';
 import { type AttackUnderway, ATTACK_ORDER_SHORT_TEXT, LOW_INCOME_PER_MIN, attackReadyUnits, mostlyInfantry, shownStrength, smallForceText, strengthTrainCount, REBUILD_ARMY_TEXT, SURPLUS_CREDITS, rebuildArmyWhy, armyTrainCount, surplusTrainCount, uncommittedCredits, attackOrderText, expandGoalText, expandNoRoomWhy, heldLateGoal, nextLateGoal, noYardOrder, pluralUnit, withArticle, dutyHolder, waitingForText, seatAdvice } from './game/hudText';
@@ -16,6 +17,9 @@ export const POWER_LOW_UNDERWAY = 'Power low: Power Plant under construction…'
 /** Shown ahead of every step while a refinery stands with no harvester (income has stopped). */
 const NO_HARVESTER_TRAIN = 'No harvester: train one at the War Factory';
 const NO_HARVESTER_FACTORY = 'No harvester: build a War Factory to replace it';
+/** Without a War Factory a new refinery is the short way back to income: it brings its own harvester. */
+export const NO_HARVESTER_REFINERY = 'No harvester: build an Ore Refinery, it brings one';
+export const WARSHIPS_TEXT = 'Enemy warships off your base';
 /** Playtest 9: the refinery (ticked off long ago) was razed and the orders moved on to a second Power Plant. */
 export const NO_REFINERY = 'No income: rebuild your Ore Refinery';
 
@@ -50,6 +54,10 @@ export function attackUnderwayShortText(live: number, sent: number, enemyDirecti
   if (remnants) return `Hunting their last units${where}: ${live} of ${sent} left`;
   return `Attacking${where}: ${live} of ${sent} units in`;
 }
+/** While the army draws together short of the enemy: tanks that stand still then are waiting, not stuck. */
+export function gatheringText(live: number): string {
+  return `Army gathering short of the enemy: ${live} ${live === 1 ? 'unit' : 'units'}. Those in front wait for the rest`;
+}
 /** The Field Orders 'Keep training' (Repeat) button's title (polish loop 61). */
 export const REPEAT_WHY = 'Repeat: every War Factory keeps building it while the money lasts.';
 export const ATTACK_UNDERWAY_WHY = 'Your army is on its way in. Keep training: new units join the next attack once this one is over.';
@@ -83,11 +91,18 @@ interface OrdersState {
   earlierDone: boolean;
 }
 
+/** What a rider is told, and what B then does: put a building up, or queue units. */
+export interface OrderTold {
+  text: string;
+  build: string | null;
+  train: { unitId: string; count: number } | null;
+}
+
 /** Passes the order on screen on; gone (and the order with it) while the panel is folded. */
-function TellOrder({ text, build, onOrder }: { text: string; build: string | null; onOrder: (order: { text: string; build: string | null } | null) => void }) {
+function TellOrder({ text, build, unitId, count, onOrder }: { text: string; build: string | null; unitId: string | null; count: number; onOrder: (order: OrderTold | null) => void }) {
   useEffect(() => {
-    onOrder(text ? { text, build } : null);
-  }, [text, build, onOrder]);
+    onOrder(text ? { text, build, train: !build && unitId && count > 0 ? { unitId, count } : null } : null);
+  }, [text, build, unitId, count, onOrder]);
   useEffect(() => () => onOrder(null), [onOrder]);
   return null;
 }
@@ -215,6 +230,9 @@ export default function FieldOrders({
   onDeployMcv,
   onShowHarvester,
   onSell,
+  onCancelQueues,
+  warships = null,
+  yardUnits = [],
   onNextStructure,
   onOrder,
   onPointerUp,
@@ -250,6 +268,12 @@ export default function FieldOrders({
   onShowHarvester?: () => void;
   /** Arm sell mode (the stalled harvester's one-tap fix: sell a building walling it in). */
   onSell?: () => void;
+  /** Empty the unit queues and stop every Repeat (broke, with units still waiting to spend the last money). */
+  onCancelQueues?: () => void;
+  /** HudSnapshot.warships: enemy warships near the own base, and the own ones. */
+  warships?: { theirs: number; ours: number } | null;
+  /** The Naval Yard's unit buttons (what answers warships). */
+  yardUnits?: readonly HudUnitButton[];
   /** One-tap Build for the current step's structure (starts placement). */
   onBuild?: (structureId: string) => void;
   /**
@@ -270,7 +294,7 @@ export default function FieldOrders({
   /** The structure the current order asks for while it can be built now (its build card is highlighted), else null. */
   onNextStructure?: (structureId: string | null) => void;
   /** The line on screen and the building it asks for; null while the orders are folded away. Riders are told the same. */
-  onOrder?: (order: { text: string; build: string | null } | null) => void;
+  onOrder?: (order: OrderTold | null) => void;
   /** Pointer released on the panel: the play page hands focus back to the battlefield (Space / Enter never re-fire Build / Train). */
   onPointerUp?: (e: PointerEvent) => void;
   armyCount: number;
@@ -556,8 +580,14 @@ export default function FieldOrders({
       : null;
   // Playtest 10: the harvester cost more than the bank and income was $0: the only way out is selling.
   const harvesterBroke = !!harvesterButton && !harvesterQueued && !harvesterButton.available && harvesterButton.reason === 'Insufficient funds' && owned('war_factory') > 0;
+  /** No factory to train one in: a refinery costs no more, needs less and brings a harvester. */
+  const refineryBtn = structures.find((x) => x.id === 'refinery');
+  const short = (b: HudStructureButton | undefined) => (b && b.permitted && !b.available && b.reason === 'Insufficient funds' && !building(b.id) ? b : null);
+  const harvesterByRefinery = noHarvester && !harvesterQueued && !noYard && owned('war_factory') === 0 && !building('war_factory') && refineryRoom !== false && !!(buildable('refinery') ?? short(refineryBtn));
   const harvesterText = harvesterQueued
     ? HARVESTER_IN_PRODUCTION
+    : harvesterByRefinery
+    ? NO_HARVESTER_REFINERY
     : harvesterBroke && harvesterButton
     ? baseHeld
       ? `No harvester and too little money: ${waitingForText(baseHeld, 'sell a building')}`
@@ -566,7 +596,7 @@ export default function FieldOrders({
     : structureHeld('war_factory') ? `No harvester: ${waitingForText(structureHeld('war_factory'), `build ${factoryPrereq ? `${withArticle(factoryPrereq)}, then ` : ''}a War Factory`)}` : factoryPrereq ? `No harvester: build ${withArticle(factoryPrereq)}, then a War Factory to replace it` : NO_HARVESTER_FACTORY;
   // No harvester to train: BUILD the War Factory, or what it waits for, in one tap.
   const harvesterBuild = noHarvester && !harvesterQueued && !harvesterButton?.available && owned('war_factory') === 0
-    ? (buildable('war_factory') ?? (factoryPrereq ? buildable(structures.find((x) => x.name === factoryPrereq)?.id) : null))
+    ? ((harvesterByRefinery ? buildable('refinery') : null) ?? buildable('war_factory') ?? (factoryPrereq ? buildable(structures.find((x) => x.name === factoryPrereq)?.id) : null))
     : null;
   const stalled = !noHarvester && harvestersStalled > 0;
   // Playtest 9 (phone): the refinery step stays ticked, so a razed refinery (income $0) left the order
@@ -575,8 +605,15 @@ export default function FieldOrders({
   const refineryBuild = noRefinery ? (buildable('refinery') ?? prereqOf('refinery')?.id ?? null) : null;
   const refineryPre = noRefinery && !buildable('refinery') ? prereqOf('refinery') : null;
   const refineryHeld = structureHeld('refinery');
-  const refineryLine = refineryHeld ? `No income: ${waitingForText(refineryHeld, 'rebuild the Ore Refinery')}` : NO_REFINERY;
-  const refineryHint = refineryHeld
+  // Loop 100: 'rebuild your Ore Refinery' stood there without a button while 17 queued tanks spent the last money.
+  const brokeFor = noYard || baseHeld ? null : noRefinery ? short(refineryBtn) : noHarvester && !harvesterQueued && owned('war_factory') === 0 && !harvesterBuild ? (short(refineryBtn) ?? short(factoryBtn)) : null;
+  const queuedUnits = units.reduce((n, u) => n + u.queued, 0);
+  const way = brokeFor ? wayOut(brokeFor.cost, credits, onCancelQueues ? queuedUnits : 0, raisable(structures)) : null;
+  const brokeText = brokeFor && way ? wayOutText(way, withArticle(brokeFor.name), brokeFor.cost, credits, queuedUnits) : null;
+  const refineryLine = brokeText ? brokeText.text : refineryHeld ? `No income: ${waitingForText(refineryHeld, 'rebuild the Ore Refinery')}` : NO_REFINERY;
+  const refineryHint = brokeText
+    ? brokeText.why
+    : refineryHeld
     ? `Your funds stop without one. ${advice}`
     : !refineryBuild && prereqHeldText('refinery')
     ? `Your funds stop without one. ${prereqHeldText('refinery')}`
@@ -681,7 +718,9 @@ export default function FieldOrders({
     : rebuild
     ? REBUILD_ARMY_TEXT
     : attackRunning && attackUnderway
-      ? attackUnderwayText(attackUnderway.live, attackUnderway.sent, enemyDirection, enemyBuildingsKnown, enemyRemnantsOnly)
+      ? attackUnderway.gathering
+        ? gatheringText(attackUnderway.live)
+        : attackUnderwayText(attackUnderway.live, attackUnderway.sent, enemyDirection, enemyBuildingsKnown, enemyRemnantsOnly)
       : attackOrderText(enemyDirection, touch, simple, enemyRemnantsOnly, !!onAttack, armyKey, winText);
   const canBuildMcv = owned('war_factory') > 0 && owned('tech_center') > 0;
   const mcvJob = mcv === 'field' ? 'deploy the MCV' : mcv === 'queued' ? 'deploy the MCV once it rolls out' : canBuildMcv ? 'build an MCV and deploy it' : null;
@@ -838,7 +877,23 @@ export default function FieldOrders({
   const stalledHint = `Funds stop until it reaches ore. If your buildings wall it in, ${baseHeld ? `ask ${dutyHolder(baseHeld)} to sell` : `press Sell and ${touch ? 'tap' : 'click'}`} one in the way; ${
     refineryRoom === false && mcvHeld ? `if the ore nearby is used up, ask ${dutyHolder(mcvHeld)} to take an MCV to fresh ore.` : refineryRoom !== false && structureHeld('refinery') ? `if the ore nearby is used up, ask ${dutyHolder(structureHeld('refinery'))} for a Refinery by fresh ore.` : refineryRoom === false ? `if the ore nearby is used up: ${expandNoRoomWhy(mcv === 'field').replace(/^No fresh ore in reach of your base\. (.)/, (_m, c: string) => c.toLowerCase())}` : 'if the ore nearby is used up, build a Refinery by fresh ore.'
   }`;
-  const harvesterAction = harvesterQueued ? (
+  const wayAction =
+    way === 'cancel' ? (
+      <button type="button" onClick={onCancelQueues} className={actionClass} title="Empties every unit queue and stops Keep training">
+        Cancel {queuedUnits} queued
+      </button>
+    ) : way === 'sell' && onSell ? (
+      <button type="button" onClick={onSell} className={actionClass} title={`Sell mode: ${touch ? 'tap' : 'click'} a building you can spare`}>
+        Sell<span className="sr-only"> a building for cash</span>
+      </button>
+    ) : way === 'attack' && onAttack && force > 0 && !armyHeld ? (
+      <button type="button" onClick={onAttack} className={actionClass} title="Send your whole army">
+        Attack
+      </button>
+    ) : null;
+  const harvesterAction = wayAction ? (
+      wayAction
+    ) : harvesterQueued ? (
       <button type="button" disabled className={`${actionClass} cursor-not-allowed opacity-60`} title="Your harvester is in the War Factory queue">
         Training… 1 queued
       </button>
@@ -861,7 +916,9 @@ export default function FieldOrders({
       </button>
     ) : null;
   const refineryAction =
-    refineryBuild && onBuild ? (
+    wayAction ? (
+      wayAction
+    ) : refineryBuild && onBuild ? (
       <button type="button" onClick={() => onBuild(refineryBuild)} className={actionClass}>
         Build<span className="sr-only"> {structures.find((x) => x.id === refineryBuild)?.name}</span>
       </button>
@@ -1002,6 +1059,29 @@ export default function FieldOrders({
         Scout
       </button>
     ) : null;
+  // Loop 100: the UK base burned under a veteran fleet while the orders asked for riflemen. Ships answer ships.
+  const shipsNear = !!warships && warships.theirs > warships.ours && !noYard;
+  const warship = priciest(yardUnits);
+  const shipsQueued = yardUnits.reduce((n, u) => (u.matchup !== null ? n + u.queued : n), 0);
+  const shipsWanted = shipsNear && warship && warships ? Math.max(0, Math.min(5, warships.theirs - warships.ours + 1 - shipsQueued)) : 0;
+  const shipsBuild = shipsNear && !warship && owned('naval_yard') === 0 ? (buildable('naval_yard') ?? buildable('missile_emplacement')) : null;
+  const shipsText = !shipsNear ? '' : `${WARSHIPS_TEXT}: ${
+    building('naval_yard')
+      ? 'Naval Yard under construction…'
+      : warship
+        ? shipsWanted > 0 ? `train ${shipsWanted} ${pluralUnit(warship.name, shipsWanted)}` : `${shipsQueued} on the way`
+        : shipsBuild === 'missile_emplacement' ? 'build a Missile Emplacement by the shore' : 'build a Naval Yard to answer them'
+  }`;
+  const shipsWhy = 'Tanks cannot follow them out to sea. Keep your army off the shore until you have ships of your own.';
+  const shipsAction = !shipsNear ? null : warship && onTrain ? (
+    <button type="button" disabled={shipsWanted === 0} onClick={() => onTrain(warship.id, warship.producerId, shipsWanted)} className={`${actionClass} ${shipsWanted === 0 ? 'cursor-not-allowed opacity-60' : ''}`} title={`$${warship.cost} each`}>
+      {shipsWanted === 0 ? 'Training…' : `Train ${shipsWanted} ${pluralUnit(warship.name, shipsWanted)}`}
+    </button>
+  ) : shipsBuild && onBuild ? (
+    <button type="button" onClick={() => onBuild(shipsBuild)} className={actionClass}>
+      Build<span className="sr-only"> {structures.find((x) => x.id === shipsBuild)?.name}</span>
+    </button>
+  ) : null;
   // The low-power alert's own one-tap BUILD (playtest 7: it was the only urgent alert without one).
   const powerBuild = lowPower && !noYard ? buildable('power_plant') : null;
   /** The build this seat can start for the late goal, named (a seat without the army leads with it). */
@@ -1011,11 +1091,13 @@ export default function FieldOrders({
     : noRefinery
       ? refineryLine
       : noHarvester
-      ? harvesterText
+      ? (brokeText?.text ?? harvesterText)
       : stalled
         ? HARVESTER_STALLED
         : lowPower
           ? powerLowText
+          : shipsNear
+          ? shipsText
           : next === -1
             ? (armyHeld && !attackRunning && lateBuildText) || attack
             : orePhone && lateGoal
@@ -1033,22 +1115,22 @@ export default function FieldOrders({
     !expanded && shownText === attack && oneTapOrder
       ? winText ? `Press Attack. ${winText}` : ATTACK_ORDER_SHORT_TEXT
       : !expanded && shownText === attack && attackRunning && attackUnderway
-        ? attackUnderwayShortText(attackUnderway.live, attackUnderway.sent, enemyDirection, enemyRemnantsOnly)
+        ? attackUnderway.gathering ? gatheringText(attackUnderway.live) : attackUnderwayShortText(attackUnderway.live, attackUnderway.sent, enemyDirection, enemyRemnantsOnly)
         : shownText;
   // Phones: the army step carries its count on the line itself, and tapping the line shows the step's
   // 'why' (the desktop list's hint). Playtest 5: phone players never saw progress or guidance.
-  const phoneProgress = !noYard && !noRefinery && !noHarvester && !stalled && !lowPower && !orePhone && next >= 0 && STEPS[next].key === 'army' ? ` · ${Math.min(armyCount, ARMY_GOAL)}/${ARMY_GOAL} trained` : '';
-  const phoneHint = noYard ? deploy : noRefinery ? refineryHint : stalled ? stalledHint : noHarvester || lowPower ? (lowPower ? baseHeld : harvesterHeld) ? advice : null : rebuild ? rebuildWhy : attackRunning ? runningWhy : smallForce ? `${smallForceHint}.` : next === -1 ? ([armyHeld ? advice : null, spareMcv ? `${SPARE_MCV_TEXT}: ${SPARE_MCV_WHY}` : null, lateGoal ? `Next goal: ${lateText}. ${latePowerFirst ? (latePowerText ?? 'Build a Power Plant first: it needs more power than you have spare.') : lateWhy}` : null, surplus ? `${surplusText}. ${surplusWhy}` : null].filter(Boolean).join(' ') || null) : orePhone && lateWhy ? `Ore near your base is running out. ${lateWhy}` : hint(next);
+  const phoneProgress = !shipsNear && !noYard && !noRefinery && !noHarvester && !stalled && !lowPower && !orePhone && next >= 0 && STEPS[next].key === 'army' ? ` · ${Math.min(armyCount, ARMY_GOAL)}/${ARMY_GOAL} trained` : '';
+  const phoneHint = noYard ? deploy : noRefinery ? refineryHint : brokeText ? brokeText.why : shipsNear && !noHarvester && !stalled && !lowPower ? shipsWhy : stalled ? stalledHint : noHarvester || lowPower ? (lowPower ? baseHeld : harvesterHeld) ? advice : null : rebuild ? rebuildWhy : attackRunning ? runningWhy : smallForce ? `${smallForceHint}.` : next === -1 ? ([armyHeld ? advice : null, spareMcv ? `${SPARE_MCV_TEXT}: ${SPARE_MCV_WHY}` : null, lateGoal ? `Next goal: ${lateText}. ${latePowerFirst ? (latePowerText ?? 'Build a Power Plant first: it needs more power than you have spare.') : lateWhy}` : null, surplus ? `${surplusText}. ${surplusWhy}` : null].filter(Boolean).join(' ') || null) : orePhone && lateWhy ? `Ore near your base is running out. ${lateWhy}` : hint(next);
   // Phones, small force (playtest 8): the Train shortcut sits beside the amber ATTACK on a row of its
   // own; on one line the confirm label squeezed the order text to 12 px.
-  const phoneArmyRow = !noYard && !noRefinery && !noHarvester && !stalled && !lowPower && smallForce && !!attackAction;
+  const phoneArmyRow = !shipsNear && !noYard && !noRefinery && !noHarvester && !stalled && !lowPower && smallForce && !!attackAction;
   // Playtest 10: with ATTACK, SURPLUS, SPARE MCV and NEXT GOAL all up the panel grew to ~480 px over
   // the west third of the battlefield. Only the first of these extra rows keeps its explanation; the
   // others are one line with their button (the explanation moves to the hover title).
   const surplusShown = surplus && (!!surplusAction || (next === -1 && !armyHeld && !rebuild && !smallForce));
   // Playtest 13 re-run (phone): the army step showed only 'Training… 5 queued' while $30k piled up;
   // the desktop list offers the surplus War Factory there, so the phone line carries it too.
-  const phoneStepSurplus = surplusShown && !!surplusAction && next >= 0 && STEPS[next]?.key === 'army' && !lowPower && !orePhone;
+  const phoneStepSurplus = !shipsNear && surplusShown && !!surplusAction && next >= 0 && STEPS[next]?.key === 'army' && !lowPower && !orePhone;
   const goalShown = !!lateGoal && !noYard;
   // Polish loop 68: the free Engineer and the Oil Derrick were never mentioned. An optional row once the
   // first Power Plant stands; it goes once the derrick is taken or no Engineer is left.
@@ -1077,11 +1159,40 @@ export default function FieldOrders({
       Hide<span className="sr-only"> field orders</span>
     </button>
   );
-  const shownOrder = noYard || stalled ? null : noRefinery ? refineryBuild : noHarvester ? harvesterBuild : orePhone && !lowPower ? lateBuild : shownBuild;
+  const seaFirst = shipsNear && !noRefinery && !noHarvester && !lowPower;
+  const shownOrder = noYard || stalled || brokeText ? null : noRefinery ? refineryBuild : noHarvester ? harvesterBuild : seaFirst ? shipsBuild : orePhone && !lowPower ? lateBuild : shownBuild;
+  // Loop 100: B went quiet for a rider once the orders turned from buildings to units. It trains them too.
+  const finalOrder = shownText === attack && !rebuild;
+  const riderTrain: { unit: HudUnitButton; count: number } | null =
+    noYard || noRefinery || stalled || brokeText || lowPower
+      ? null
+      : noHarvester
+        ? harvesterUnit && { unit: harvesterUnit, count: 1 }
+        : seaFirst
+          ? warship && { unit: warship, count: shipsWanted }
+          : harvesterStep
+            ? harvesterStep.available && harvesterStep.queued === 0 ? { unit: harvesterStep, count: 1 } : null
+            : trainUnit && trainCount > 0
+              ? { unit: trainUnit, count: trainCount }
+              : finalOrder && surplusUnit && surplusCount > 0
+                ? { unit: surplusUnit, count: surplusCount }
+                : finalOrder && keepTrainUnit && keepTrainCount > 0
+                  ? { unit: keepTrainUnit, count: keepTrainCount }
+                  : null;
+  const riderBuild = finalOrder && surplusBuild ? surplusBuild : finalOrder && riderTrain ? null : shownOrder;
+  // The attack order is about buttons a rider does not have: they lead it themselves.
+  const riderText = !finalOrder
+    ? shownText
+    : attackUnderway?.gathering
+      ? attack
+      : surplusBuild
+        ? `Money to spare: build ${withArticle(structures.find((x) => x.id === surplusBuild)?.name ?? '')}`
+        : riderTrain
+          ? `${riderTrain.unit === surplusUnit ? 'Money to spare: train' : 'Train'} ${riderTrain.count} ${pluralUnit(riderTrain.unit.name, riderTrain.count)}`
+          : (lateBuildText ?? '');
   return (
     <>
-      {/* The attack order is about buttons a rider does not have: they lead it themselves. */}
-      {onOrder && <TellOrder text={shownText === attack && !rebuild ? (lateBuildText ?? '') : shownText} build={shownOrder} onOrder={onOrder} />}
+      {onOrder && <TellOrder text={riderText} build={riderBuild} unitId={riderTrain?.unit.id ?? null} count={riderTrain?.count ?? 0} onOrder={onOrder} />}
       {/* Phones (narrow or short, as GameCanvas's `narrow`): the current step only, one line. */}
       <section
         aria-label="Field orders"
@@ -1126,6 +1237,8 @@ export default function FieldOrders({
             ? harvesterAction
             : stalled
               ? stalledActions
+              : shipsNear && !lowPower
+              ? shipsAction
               : next === -1 && !lowPower && attackAction
               ? rebuild && surplusShown && surplusAction
                 ? (
@@ -1184,9 +1297,13 @@ export default function FieldOrders({
         )}
         {noHarvester && (
           <p role="status" className="mt-1.5 border-l-2 border-[#f87171] pl-2 text-[12px] font-semibold leading-snug text-[#f87171]">
-            {harvesterText}
+            {brokeText?.text ?? harvesterText}
             <span className="block text-[11px] font-normal text-[#7b8a99]">
-              {harvesterQueued
+              {brokeText
+                ? brokeText.why
+                : harvesterByRefinery
+                ? 'You have no War Factory to train one in. A new refinery comes with its own harvester.'
+                : harvesterQueued
                 ? 'It rolls out of the War Factory and starts harvesting on its own: no need to sell anything.'
                 : harvesterBroke && !baseHeld
                 ? `Income is stopped. Press Sell and ${touch ? 'tap' : 'click'} a building you can spare (a Gun Turret or a Barracks)${harvesterHeld ? `: ${dutyHolder(harvesterHeld)} trains the harvester` : ', then train the harvester'}.`
@@ -1214,6 +1331,13 @@ export default function FieldOrders({
             {powerLowText}
             <span className="block text-[11px] font-normal text-[#7b8a99]">Production and repairs run at half speed, turrets and emplacements fire at half rate, and the radar is off until power is back.</span>
             {powerBuild && onBuild && <span className="mt-1 block">{actionButton(powerBuild, 'Power Plant', false)}</span>}
+          </p>
+        )}
+        {shipsNear && (
+          <p role="status" className="mt-1.5 border-l-2 border-[#f87171] pl-2 text-[12px] font-semibold leading-snug text-[#f87171]">
+            {shipsText}
+            <span className="block text-[11px] font-normal text-[#7b8a99]">{shipsWhy}</span>
+            {shipsAction && <span className="mt-1 block">{shipsAction}</span>}
           </p>
         )}
         <ol className="mt-1.5 flex flex-col gap-1">

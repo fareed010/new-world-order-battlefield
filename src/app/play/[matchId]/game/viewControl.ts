@@ -18,7 +18,7 @@ import { focusOffset, gridToWorld, worldToGrid, type Camera } from './iso';
 import { CONTROL_GRACE_TICKS, Pilot, turnBetween, type PilotHost, type PilotMode } from './pilot';
 import { afterLoss, bestRide, inTrouble, type RideOption } from './rideChoice';
 import { SelfDrive, type Course, type PlaceKind } from './selfDrive';
-import { SQUAD_ORDERS, Squad, type SquadOrder } from './squad';
+import { CALL_ALL, SQUAD_ORDERS, Squad, type SquadOrder } from './squad';
 
 export type ViewKind = 'globe' | 'command' | PilotMode;
 
@@ -694,6 +694,15 @@ export class ViewControl {
     const p = this.pilot;
     if (!p?.unit || this.fallen || this.suspended) return;
     const target = p.sighted.entity ?? p.lead.entity;
+    // Told to follow once more, or with nobody near: the idle army comes too, wherever it stands.
+    if (order === 'follow' && (this.squad.order === 'follow' || !this.squad.members(p.drive).length)) {
+      const more = this.squad.away(p.drive).length;
+      const all = more ? this.squad.call(p.drive, Infinity, CALL_ALL) : 0;
+      if (all) {
+        this.host.notice(`${Math.min(more, all)} more ${more === 1 ? 'unit is' : 'units are'} coming to you: ${all} in your squad`);
+        return this.host.changed();
+      }
+    }
     const n = this.squad.give(order, p.drive, order === 'attack' ? target : null, p.drive.aim);
     if (!n) return this.host.notice(this.squad.members(p.drive).length ? 'Your squad cannot do that now' : 'No armed units near you to order');
     const who = n === 1 ? '1 unit' : `${n} units`;

@@ -18,6 +18,7 @@
 
 import type { AIDifficulty, SkirmishBot } from '@/engine';
 import { PLAYABLE_COUNTRY_IDS, getCountry, isCountryId, isPlayableCountryId } from '@/config/countries';
+import { AI_NAVAL_MAPS } from '@/config/ai';
 import { difficultyLevels } from '@/config/aiLabels';
 import { BLOCS, NONALIGNED_PARTNERS, blocOf } from '@/config/blocs';
 import { fairSeed } from '@/app/play/[matchId]/game3d/sky/weather';
@@ -455,14 +456,24 @@ export function skirmishPlayers(setup: SkirmishSetup, plan: SkirmishPlan): { pla
 }
 
 /** The next battlefield with room for everyone in this setup: a new challenge is fought somewhere else. */
-export function nextBattlefield(setup: SkirmishSetup): MapId {
+export function nextBattlefield(setup: SkirmishSetup, dryLand = false): MapId {
   const seats = setup.opponents.length + (setup.partners?.length ?? 0);
   const at = MAP_CATALOG.findIndex((m) => m.id === setup.mapId);
   for (let i = 1; i <= MAP_CATALOG.length; i++) {
     const m = MAP_CATALOG[(at + i) % MAP_CATALOG.length];
-    if (m.id !== RANDOM_MAP_ID && m.id !== WORLD_MAP_ID && m.maxPlayers > seats) return m.id;
+    if (m.id !== RANDOM_MAP_ID && m.id !== WORLD_MAP_ID && m.maxPlayers > seats && !(dryLand && AI_NAVAL_MAPS.includes(m.id))) return m.id;
   }
   return MAP_CATALOG[at]?.id ?? RANDOM_MAP_ID;
+}
+
+/**
+ * After a win: every rival one level up, on another map. The first Regular is not fought where nations meet at sea: a
+ * stand-in for a newcomer who had beaten Recruit won 1 of 12 battles there and 34 of 42 on the other maps.
+ */
+export function nextChallenge(setup: SkirmishSetup, isRival: (row: number) => boolean): SkirmishSetup {
+  const opponents = setup.opponents.map((o, i) => (isRival(i) ? { ...o, difficulty: stepDifficulty(o.difficulty, 1) } : o));
+  const dryLand = opponents.some((o, i) => isRival(i) && o.difficulty === 'medium');
+  return { ...setup, operation: undefined, opponents, mapId: nextBattlefield(setup, dryLand) };
 }
 
 /** Build a skirmish session (seats clamped to the map's spawn count) and store it. A player's `first` is fought by day in clear weather, unless they wished for something else. */

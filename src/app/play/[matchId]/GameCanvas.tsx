@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { nationOfSeat, type MatchConfig, type PlayerId } from '@/shared/types';
 import type { SkirmishBot } from '@/engine';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
-import { clearSkirmish, holdSkirmishMounted, loadSkirmish, markSkirmishFinished, nextBattlefield, skirmishEndedCard, pinSkirmishCountries, planSkirmish, skirmishDiplomacyLabel, skirmishOpponentNationId, skirmishSetupQuery, startingAllies, stepDifficulty, type SkirmishSetup } from '@/lib/skirmish';
+import { clearSkirmish, holdSkirmishMounted, loadSkirmish, markSkirmishFinished, nextChallenge, skirmishEndedCard, pinSkirmishCountries, planSkirmish, skirmishDiplomacyLabel, skirmishOpponentNationId, skirmishSetupQuery, startingAllies, stepDifficulty, type SkirmishSetup } from '@/lib/skirmish';
 import { operationResultLines } from '@/app/home/operations';
 import { campaignProgress, followingBattle } from '@/lib/campaign';
 import { getRelay, type RegroupFailure } from '@/lib/relayClient';
@@ -22,7 +22,7 @@ import MatchHighlights from './MatchHighlights';
 import ServiceAwards from './ServiceAwards';
 import { defeatTip, highlightCards, personalChallenge } from './game/highlights';
 import ResultsOverlay, { type ResultAction } from './ResultsOverlay';
-import FieldOrders from './FieldOrders';
+import FieldOrders, { type OrderTold } from './FieldOrders';
 import SuperweaponTimers from './hud/SuperweaponTimers';
 import { aimText, nationNotices } from './game/notices';
 import OperationGoal from './hud/OperationGoal';
@@ -154,7 +154,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const [diplomacyOpen, setDiplomacyOpen] = useState(false);
   // Field orders: the structure the current order asks for (the sidebar rings its tile). UI only.
   const [ordersNext, setOrdersNext] = useState<string | null>(null);
-  const [order, setOrder] = useState<{ text: string; build: string | null } | null>(null);
+  const [order, setOrder] = useState<OrderTold | null>(null);
   const [openDiplomacy] = useState(() => () => setDiplomacyOpen(true));
   // The wide HUD pins offers; in a small window the open Players drawer shows them, and a toast would cover it.
   useDiplomacyToasts(ctrl, openDiplomacy, !narrow || diplomacyOpen);
@@ -688,7 +688,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const allianceAlive = !finished && !!hud.defeatCopy?.eliminated;
   const easierSetup = skirmishSetup && lost && !allianceAlive && enemyRows.some((o) => o.difficulty !== 'easy') ? stepRows(skirmishSetup, -1) : null;
   const following = skirmishSetup && finished && hud.isWinner ? followingBattle(skirmishSetup, campaignProgress.get()) : null;
-  const harderSetup = skirmishSetup && !skirmishSetup.operation?.campaignId && finished && hud.isWinner && enemyRows.some((o) => o.difficulty !== 'hard') ? { ...stepRows(skirmishSetup, 1), mapId: nextBattlefield(skirmishSetup) } : null;
+  const harderSetup = skirmishSetup && !skirmishSetup.operation?.campaignId && finished && hud.isWinner && enemyRows.some((o) => o.difficulty !== 'hard') ? nextChallenge(skirmishSetup, isEnemyRow) : null;
   const DIFF_LABEL = AI_DIFFICULTY_LABEL;
   const uniformDifficulty = (opps: ReadonlyArray<{ difficulty: keyof typeof DIFF_LABEL }>) =>
     opps.length > 0 && opps.every((o) => o.difficulty === opps[0].difficulty) ? DIFF_LABEL[opps[0].difficulty] : null;
@@ -845,7 +845,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // Polish loop 58: repeat build keeps back the price of the structure Field Orders shows.
   const repeatGoal = showOrders && !finished && !hud.localDefeated ? ordersNext : null;
   useEffect(() => {
-    ctrl.setRepeatGoal(repeatGoal, order?.build ?? null);
+    ctrl.setRepeatGoal(repeatGoal, order);
   }, [ctrl, repeatGoal, order]);
   // Simple controls (desktop): left-click on the ground / an enemy gives orders. Newcomers start with it on.
   const simple = !touch && simpleControlsOn(simpleChoice, newcomer);
@@ -955,6 +955,12 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       harvestersStalled={hud.harvestersStalled}
       onShowHarvester={() => ctrl.showStalledHarvester()}
       onSell={() => ctrl.armSell()}
+      onCancelQueues={() => {
+        ordersUsed();
+        ctrl.cancelQueues();
+      }}
+      warships={hud.warships}
+      yardUnits={hud.unitGroups.filter((g) => g.producerType === 'naval_yard').flatMap((g) => g.units)}
       radar={hud.radar}
       enemyDirection={hud.enemyDirection}
       enemyRemnantsOnly={hud.enemyRemnantsOnly}
@@ -1759,7 +1765,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         {forfeit && (
           <ResultsOverlay
             title="Skirmish left"
-            tone="loss"
+            tone={forfeit.counted ? 'loss' : 'neutral'}
             body={
               forfeit.counted
                 ? 'You left the battle: it counts as a loss. Here is how it stood.'

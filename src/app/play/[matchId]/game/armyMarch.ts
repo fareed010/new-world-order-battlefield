@@ -66,8 +66,9 @@ export function anyArrived(units: readonly MarchPoint[], gather: MarchPoint): bo
 
 /**
  * The point the 'following army' camera centres on: the fighting units if any fired lately, else the
- * unit nearest the march's target (the front), widened to the centre of every unit within `radius`
- * of that anchor. Playtest 7: the centre of the whole army was empty ground between the lead tanks
+ * front of the main body (the unit nearest the march's target among those with at least half as many
+ * others around them as the thickest group has), widened to the centre of every unit within `radius`
+ * of that anchor. Two riflemen who walk ahead of the tanks are not the army. Playtest 7: the centre of the whole army was empty ground between the lead tanks
  * and the trailing infantry.
  */
 export function followFocus(units: ReadonlyArray<MarchPoint & { firing: boolean }>, target: MarchPoint | null, radius: number): MarchPoint | null {
@@ -76,9 +77,12 @@ export function followFocus(units: ReadonlyArray<MarchPoint & { firing: boolean 
   let anchor: MarchPoint;
   if (firing.length) anchor = centre(firing);
   else if (target) {
+    const around = units.map((u) => units.reduce((n, o) => ((o.x - u.x) ** 2 + (o.y - u.y) ** 2 <= radius * radius ? n + 1 : n), 0));
+    const most = Math.max(...around);
     let best = units[0];
     let bd = Infinity;
-    for (const u of units) {
+    for (const [i, u] of units.entries()) {
+      if (around[i] * 2 < most) continue;
       const d = (u.x - target.x) ** 2 + (u.y - target.y) ** 2;
       if (d < bd) {
         bd = d;
@@ -102,7 +106,7 @@ function centre(ps: readonly MarchPoint[]): MarchPoint {
 }
 
 /** The go-in leg never holds a band back longer than this (seconds of match time). */
-export const GO_IN_MAX_DELAY_S = 30;
+export const GO_IN_MAX_DELAY_S = 10;
 /** Speed bands closer than this (ticks) go in together. */
 export const GO_IN_BAND_MERGE_TICKS = 10;
 

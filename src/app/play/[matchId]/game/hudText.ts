@@ -17,10 +17,12 @@ export interface AttackUnderway {
   live: number;
   sent: number;
   losing: boolean;
+  /** Still drawing together: the leaders stand and wait. */
+  gathering?: boolean;
 }
 
-/** An attack may be called lost once this share or less of the force is left. */
-export const RECALL_AT_SHARE = 0.6;
+/** An attack may be called lost once this share or less of the force is left. At 0.6 a newcomer's 34 units were 18 before the way back was offered. */
+export const RECALL_AT_SHARE = 0.75;
 /** Once called lost, a fight must turn this far before the word is taken back. */
 const LOSING_HOLD = 1.3;
 

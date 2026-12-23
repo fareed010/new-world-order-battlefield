@@ -302,6 +302,8 @@ export interface HudSnapshot {
   credits: number;
   /** Harvest income over the last 60 s of game time, in credits per minute (null for the first 10 s). */
   incomePerMin: number | null;
+  /** Enemy warships seen near the own base, and the own warships; null while none is near. */
+  warships?: { theirs: number; ours: number } | null;
   /**
    * While income is low (below LOW_INCOME_PER_MIN): whether a refinery fits anywhere in reach of ore
    * (placementHint.refinerySpot). Null otherwise. Playtest 9 re-run: with every field near the base
@@ -521,7 +523,8 @@ export interface HudSnapshot {
     /** The unit a newcomer is asked to take over, until they have ridden one. */
     firstRide: string | null;
     /** On a unit: the armed units near it and what they are doing. */
-    squad: { count: number; order: SquadOrder | null };
+    /** On a unit: the armed units near it, what they are doing, and how many idle ones farther off would come. */
+    squad: { count: number; order: SquadOrder | null; away: number };
     /** Another own unit under fire that G goes to. */
     trouble: { name: string; hull: number; tiles: number } | null;
     /** The ridden unit was lost: where to go next, and how long there is to choose. */
@@ -725,6 +728,9 @@ const PICKED_ENEMY_TILES = 10;
 const ALERT_RING_MS = 3_000;
 /** Enemies this near (tiles) to a unit of the one-tap ATTACK are in the fight with it. */
 const FIGHT_TILES = 12;
+/** Enemy warships this near a building of the base are told of, for this long after they were last seen. */
+const WARSHIP_TILES = 12;
+const WARSHIPS_HOLD_TICKS = 20 * TICK_RATE_HZ;
 /** How long an attack stays marked on a driver's compass. */
 const COMPASS_ALERT_MS = 20_000;
 /** Attack-move marker (red) vs a plain move (green). */
@@ -1192,6 +1198,7 @@ export class GameController {
   private repeatGoal: string | null = null;
   /** The building the line of Field Orders on screen asks for; B puts it up from the seat. */
   private orderBuild: string | null = null;
+  private orderTrain: { unitId: string; count: number } | null = null;
   private fundsRefusal: { typeId: string; tick: number } | null = null;
   private repeatSavingFor: string | null = null;
   /** The player left this skirmish (endLocally): paused for good, keys ignored. */
@@ -1674,6 +1681,22 @@ export class GameController {
     }
     this.stopRepeatOnCancel(unitTypeId, producerId);
     if (this.issue({ type: 'CANCEL_QUEUE_ITEM', producerId, index, unitTypeId })) this.audio.unitCancelled();
+  }
+
+  /** Broke: nothing in the queues of this seat's factories spends the last money, and no Repeat fills them again. */
+  cancelQueues(): void {
+    this.repeatTypes.clear();
+    let n = 0;
+    for (const p of this.sim.state.entities) {
+      if (p.kind !== 'structure' || p.hp <= 0 || p.ownerId !== this.localNationId) continue;
+      for (let index = p.productionQueue.length - 1; index >= 0; index--) {
+        if (!mayCancelQueueItem(this.sim, this.localSeatId, p, index)) continue;
+        if (this.issue({ type: 'CANCEL_QUEUE_ITEM', producerId: p.id, index, unitTypeId: p.productionQueue[index] })) n++;
+      }
+    }
+    if (!n) return this.audio.invalidAction();
+    this.audio.unitCancelled();
+    this.notice(`${n} queued ${n === 1 ? 'unit' : 'units'} cancelled`);
   }
 
   // -------------------------------------------------------------------------
@@ -2305,7 +2328,7 @@ export class GameController {
     const hurt = p?.unit ? views.trouble() : null;
     return {
       firstRide: nameOf(views.firstRide()),
-      squad: { count: p?.unit ? views.squad.members(p.drive).length : 0, order: views.squad.order },
+      squad: { count: p?.unit ? views.squad.members(p.drive).length : 0, order: views.squad.order, away: p?.unit ? views.squad.away(p.drive).length : 0 },
       trouble: p && hurt ? { name: nameOf(hurt)!, hull: hurt.hp / hurt.maxHp, tiles: Math.round(Math.hypot(hurt.x / SUBTILES_PER_TILE - p.drive.x, hurt.y / SUBTILES_PER_TILE - p.drive.z)) } : null,
       fallen: p && views.fallen ? { name: p.name, options: views.fallen.options, ms: CHOICE_MS, airlift: nameOf(this.flightBack()) } : null,
       airlift: this.rideAirlift(),
@@ -2781,8 +2804,9 @@ export class GameController {
     this.uiListener?.();
   }
 
-  /** The building Field orders ask for next, put up at the base without leaving the unit. */
+  /** What Field orders ask for next, put up at the base or queued without leaving the unit. */
   private buildNext(): void {
+    if (!this.orderBuild && this.orderTrain) return this.queueUnitSpread(this.orderTrain.unitId, this.orderTrain.count);
     const next = this.orderBuild ?? this.repeatGoal;
     if (next) this.pickDeckCard(next);
     else this.stepDeck();
@@ -3240,6 +3264,8 @@ export class GameController {
     const b = this.harvestSamples.at(-1);
     const hz = this.config.tickRateHz > 0 ? this.config.tickRateHz : 20;
     if (!a || !b || b.tick - a.tick < 10 * hz) return null;
+    // The last minute's harvest says nothing of the next once the refineries or the harvesters are gone.
+    if (!this.harvesterCount() || !this.sim.state.entities.some((e) => e.kind === 'structure' && e.hp > 0 && e.complete && e.ownerId === this.localNationId && this.sim.getStructureDef(e)?.role === 'refinery')) return 0;
     return Math.round(((b.harvested - a.harvested) * 60 * hz) / (b.tick - a.tick));
   }
 
@@ -3660,7 +3686,7 @@ export class GameController {
     if (!this.march && !this.goIn && !(this.attackPush && !this.attackPush.manual) && live.every((e) => e.order === 'idle')) return null;
     const sent = this.attackGroup.length;
     this.attackLosing = losingFight(live.length, sent, this.fightingStrength(live), this.strengthAgainst(live), this.attackLosing);
-    return { live: live.length, sent, losing: this.attackLosing };
+    return { live: live.length, sent, losing: this.attackLosing, gathering: !!this.march };
   }
 
   /** The last word on the one-tap ATTACK (losingFight): it changes only when the fight clearly turns. */
@@ -5202,6 +5228,25 @@ export class GameController {
     return n;
   }
 
+  private warshipsSeen = { tick: -WARSHIPS_HOLD_TICKS, theirs: 0 };
+
+  /** HudSnapshot.warships: remembered for a while, since a ship that slips back into the fog comes again. */
+  private warshipsNearBase(): { theirs: number; ours: number } | null {
+    const { sim } = this;
+    const { tick } = sim.state;
+    const vis = this.viewVisibility();
+    const reach = WARSHIP_TILES * SUBTILES_PER_TILE;
+    const ships = sim.state.entities.filter((e) => e.naval && this.isCombatUnit(e) && e.hp > 0);
+    if (!ships.length) return null;
+    const base = sim.state.entities.filter((e) => e.kind === 'structure' && e.hp > 0 && e.ownerId === this.localNationId).map(entityCenter);
+    const theirs = ships.filter(
+      (e) => relationOf(sim, this.localNationId, e.ownerId) === 'enemy' && base.some((b) => Math.abs(b.x - e.x) <= reach && Math.abs(b.y - e.y) <= reach) && isEntityVisibleTo(sim, vis, this.localNationId, e),
+    ).length;
+    if (theirs > 0) this.warshipsSeen = { tick, theirs };
+    if (tick - this.warshipsSeen.tick >= WARSHIPS_HOLD_TICKS) return null;
+    return { theirs: this.warshipsSeen.theirs, ours: ships.filter((e) => e.ownerId === this.localNationId).length };
+  }
+
   private isCombatUnit(e: Entity): boolean {
     return e.kind === 'unit' && e.typeId !== MCV_UNIT_ID && !(e.cargoCapacity > 0) && !!this.sim.getUnitDef(e)?.weapon;
   }
@@ -6154,9 +6199,10 @@ export class GameController {
   }
 
   /** The structure Field Orders currently shows (null: none / hidden); repeat keeps its price back. */
-  setRepeatGoal(structureId: string | null, orderBuild: string | null = null): void {
+  setRepeatGoal(structureId: string | null, order: { build: string | null; train: { unitId: string; count: number } | null } | null = null): void {
     this.repeatGoal = structureId;
-    this.orderBuild = orderBuild;
+    this.orderBuild = order?.build ?? null;
+    this.orderTrain = order?.train ?? null;
   }
 
   /**
@@ -7243,6 +7289,7 @@ export class GameController {
       elapsedSeconds: Math.max(0, Math.floor((this.finishTick ?? st.tick) / (this.config.tickRateHz > 0 ? this.config.tickRateHz : 20))),
       credits: this.finalCredits ?? me?.credits ?? 0,
       incomePerMin: income,
+      warships: this.warshipsNearBase(),
       refineryRoom: this.refineryRoom(income),
       lastAttackLost: this.lastAttackLost,
       wipedPushMax: this.wipedPushMax,

@@ -293,6 +293,8 @@ export const STEADY_AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
  * ten behind an army of 20: its cap now grows sooner and a second War Factory follows its build order, so the money
  * becomes units, and those follow a wave instead of standing at home. With digging slower it needs a third harvester: two
  * won 3 of 30 matches against Seasoned, four won 20. Recruit stays as gentle as it was.
+ * SIM_VERSION 92: Regular keeps two warships instead of three and lands nobody. With three, a stand-in for a newcomer who
+ * had beaten Recruit won 1 of 15 battles in Britain and 6 of 15 in Japan, against 34 of 42 on the maps without a fleet.
  */
 export const LASTING_AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
   easy: STEADY_AI_DIFFICULTIES.easy,
@@ -302,6 +304,8 @@ export const LASTING_AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = 
     maxArmyCeiling: 40,
     extraHarvesters: 1,
     reinforce: { units: 3, intervalTicks: MINUTE / 2 },
+    fleetSize: 2,
+    landingUnits: 0,
     buildOrder: [...STEADY_AI_DIFFICULTIES.medium.buildOrder, 'war_factory'],
   },
   normal: { ...STEADY_AI_DIFFICULTIES.normal, reinforce: { units: 3, intervalTicks: MINUTE / 2 } },

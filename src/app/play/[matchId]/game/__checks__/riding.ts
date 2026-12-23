@@ -195,6 +195,30 @@ async function main(): Promise<void> {
   press('3');
   run(3);
   check(views.squad.order === 'hold' && mate.holdPosition, 'hold here does not hold');
+  // Loop 100: told to follow once more, whoever stands idle far away comes too, and stays called on the whole road.
+  place(distant, bx + 2, by - 13);
+  const far = spawn('light_tank', bx + 40, by + 3);
+  run(1);
+  const away = (e: Entity) => Math.hypot(e.x - lead.x, e.y - lead.y) / S;
+  const road = away(far);
+  press('1');
+  run(3);
+  check(!views.squad.ids.has(far.id), 'the first follow me already calls the whole army');
+  press('1');
+  run(3);
+  check(views.squad.ids.has(far.id) && views.squad.ids.has(distant.id) && views.squad.away(views.pilot!.drive).length === 0, 'follow me, told twice, does not call the idle army');
+  run(500);
+  check(away(far) < road - 10 && views.squad.ids.has(far.id), `a unit called from ${road.toFixed(0)} tiles away is still ${away(far).toFixed(0)} away`);
+  far.hp = 0;
+  press('3');
+  run(3);
+  views.squad.dismiss();
+  distant.order = 'idle';
+  distant.path = [];
+  place(distant, bx + 2, by - 13);
+  place(lead, bx + 9, by + 3);
+  views.pilot!.drive.x = bx + 9;
+  run(1);
 
   // R: the unit drives on by itself with its player in the seat, and gives the wheel back when steered.
   place(lead, bx + 2, by + 3);
@@ -496,12 +520,24 @@ async function main(): Promise<void> {
   }
 
   // B builds what the order on screen asks for, not what the orders save for.
-  c.setRepeatGoal('refinery', 'power_plant');
+  c.setRepeatGoal('refinery', { build: 'power_plant', train: null });
   const [plantsNow, picked] = [plants(), views.pilot];
   sim.getPlayer('me').credits = 5000;
   press('b');
   run(3);
   check(!!picked && plants() === plantsNow + 1, 'B does not build what the order on screen asks for');
+  // Loop 100: once the orders ask for units, B queues them.
+  const me = sim.getPlayer('me');
+  const barracks = (sim as unknown as { placeStructure(...args: unknown[]): Entity }).placeStructure(me, me.techTree.structures.barracks, home.x + 8, home.y + 8, true);
+  run(1);
+  c.setRepeatGoal('refinery', { build: null, train: { unitId: 'rifleman', count: 3 } });
+  press('b');
+  run(3);
+  check(barracks.productionQueue.length === 3 && !!views.pilot, `B queues ${barracks.productionQueue.length} units where the order asks for 3`);
+  // Broke with a full queue: one press empties it.
+  c.cancelQueues();
+  run(3);
+  check(barracks.productionQueue.length === 0, 'cancelling the queues leaves units in them');
 
   c.dispose();
   if (failures) process.exit(1);

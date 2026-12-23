@@ -334,8 +334,10 @@ export const PARKED_HOLD_MS = 45_000;
  * 91: (globe loop 94) ore that lasts (MatchConfig.lastingOre): every start has the same, larger amount of ore near it,
  *     dug a little more slowly, and AI nations from Regular up spend what they earn and send fresh units after a wave
  *     that is still fighting (LASTING_AI_DIFFICULTIES). Matches without the setting play as before.
+ * 92: (globe loop 100) where ore lasts, a Regular AI keeps two warships instead of three and lands no troops: its fleet
+ *     decided nearly every match in Britain. Every other level and older matches play as before.
  */
-export const SIM_VERSION = 91;
+export const SIM_VERSION = 92;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

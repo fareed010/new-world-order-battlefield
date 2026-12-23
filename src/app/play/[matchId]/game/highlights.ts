@@ -163,7 +163,7 @@ export function highlightCards(h: Highlights): HighlightCard[] {
     out.push({
       label: 'Your driven kills',
       value: String(h.driven),
-      detail: h.driven ? 'from the driver’s seat' : h.drove ? 'you drove, but the gun stayed quiet' : 'take the wheel of any unit yourself',
+      detail: h.driven ? 'from the driver’s seat' : h.drove ? 'you drove, but finished nobody off' : 'take the wheel of any unit yourself',
     });
   }
   return out;

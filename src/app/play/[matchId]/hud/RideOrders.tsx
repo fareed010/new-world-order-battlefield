@@ -12,18 +12,20 @@ type View = NonNullable<HudSnapshot['view']>;
 
 /** What the units around the ridden one can be told, with its keys. Gone while nobody is near. */
 export function SquadOrders({ view }: { view: View }) {
-  const { count, order } = view.squad;
+  const { count, order, away } = view.squad;
   const keyOf = (o: (typeof SQUAD_ORDERS)[number], i: number) => (view.pad ? PAD[o.order].name : String(i + 1));
-  if (!count) return null;
+  if (!count && !away) return null;
+  /** Follow me, told once more, brings whoever stands idle elsewhere. */
+  const calls = away > 0 && (!count || order === 'follow');
   return (
     <div role="group" aria-label="Squad orders" className="min-w-[184px] border border-[var(--line)] bg-black/60 py-1 text-[13px] leading-6">
       <p className="px-2.5 text-[12px] text-[var(--text-muted)]">
         Squad <span className="font-mono font-semibold text-[var(--text-strong)]">{count}</span>
       </p>
-      {SQUAD_ORDERS.map((o, i) => (
+      {SQUAD_ORDERS.filter((o) => count > 0 || o.order === 'follow').map((o, i) => (
         <p key={o.order} aria-current={order === o.order || undefined} className={`flex items-center gap-2 border-l-2 px-2 ${order === o.order ? 'border-[var(--accent)] font-medium text-[var(--text-strong)]' : 'border-transparent text-[var(--text)]'}`}>
           <KeyCap k={keyOf(o, i)} className="text-[var(--accent)]" />
-          {o.label}
+          {calls && o.order === 'follow' ? `Call ${away} more` : o.label}
         </p>
       ))}
     </div>
