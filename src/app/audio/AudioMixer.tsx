@@ -34,8 +34,8 @@ export function SpeakerIcon({ muted, className }: { muted: boolean; className?: 
 
 /**
  * The comms mix: one hairline-separated row per bus (mute toggle, mono label, readout, slider).
- * For the audio popover (/settings has rows of its own). Colours are literal (the popover also opens over the
- * in-game HUD, outside the .briefing token scope); they match the briefing tokens.
+ * For the audio popover (/settings has rows of its own). Colours are the tokens of globals.css (the popover also opens over the
+ * in-game HUD).
  */
 export default function AudioMixer({ idPrefix, header = true, label = 'Volume' }: { idPrefix?: string; header?: boolean; label?: string }) {
   const s = useAudioSettings();
@@ -47,20 +47,20 @@ export default function AudioMixer({ idPrefix, header = true, label = 'Volume' }
   // say so, and the Master row says why and offers to turn sound on.
   const masterOff = s.master.muted || s.master.volume === 0;
   return (
-    <div className="text-left font-sans normal-case tracking-normal text-[#e2e8f0]">
+    <div className="text-left font-sans normal-case tracking-normal text-[var(--text)]">
       {header && (
-        <div className="flex items-center justify-between border-b border-[#1f2a36] px-3 py-2">
-          <span className="text-[13px] font-semibold text-[#94a3b8]">{label}</span>
+        <div className="flex items-center justify-between border-b border-[var(--line)] px-3 py-2">
+          <span className="text-[13px] font-semibold text-[var(--text-muted)]">{label}</span>
           <button
             type="button"
             onClick={resetAudioSettings}
-            className="min-h-9 px-1 pointer-coarse:min-h-10 pointer-coarse:min-w-10 text-[14px] text-[#94a3b8] hover:text-[#f8fafc]"
+            className="min-h-9 px-1 pointer-coarse:min-h-10 pointer-coarse:min-w-10 text-[14px] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
           >
             Reset
           </button>
         </div>
       )}
-      <ul className="flex flex-col divide-y divide-[#1f2a36]">
+      <ul className="flex flex-col divide-y divide-[var(--line)]">
         {BUS_IDS.map((id) => {
           const b = s[id];
           const pct = Math.round(b.volume * 100);
@@ -79,22 +79,22 @@ export default function AudioMixer({ idPrefix, header = true, label = 'Volume' }
                 aria-label={`Mute ${BUS_LABELS[id].name}`}
                 title={b.muted ? `Unmute ${BUS_LABELS[id].name}` : `Mute ${BUS_LABELS[id].name}`}
                 onClick={() => updateBus(id, { muted: !b.muted })}
-                className={`flex h-9 w-9 pointer-coarse:h-10 pointer-coarse:w-10 shrink-0 items-center justify-center rounded-sm border transition-colors duration-150 ${silenced ? 'opacity-50' : ''} ${
-                  off ? 'border-[#f2b544] text-[#f2b544]' : 'border-[#2a3846] text-[#94a3b8] hover:border-[var(--accent)] hover:text-[#f8fafc]'
+                className={`flex h-9 w-9 pointer-coarse:h-10 pointer-coarse:w-10 shrink-0 items-center justify-center border transition-colors duration-150 ${silenced ? 'opacity-50' : ''} ${
+                  off ? 'border-[var(--cta)] text-[var(--cta)]' : 'border-[var(--line-strong)] text-[var(--text-muted)] hover:border-[var(--accent)] hover:text-[var(--text-strong)]'
                 }`}
               >
                 <SpeakerIcon muted={off} className="h-4 w-4" />
               </button>
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline justify-between gap-2">
-                  <label htmlFor={inputId} className="text-[13px] font-semibold text-[#f8fafc]">
+                  <label htmlFor={inputId} className="text-[13px] font-semibold text-[var(--text-strong)]">
                     {BUS_LABELS[id].name}
                   </label>
-                  <span className="text-[13px] tabular-nums text-[#94a3b8]" aria-hidden>
+                  <span className="text-[13px] tabular-nums text-[var(--text-muted)]" aria-hidden>
                     {b.muted ? 'Muted' : silenced ? `${pct}%, silent` : `${pct}%`}
                   </span>
                 </div>
-                <span id={`${inputId}-hint`} className="block truncate text-[12px] text-[#94a3b8]">
+                <span id={`${inputId}-hint`} className="block truncate text-[12px] text-[var(--text-muted)]">
                   {BUS_LABELS[id].hint}
                 </span>
                 <input
@@ -113,14 +113,14 @@ export default function AudioMixer({ idPrefix, header = true, label = 'Volume' }
                 />
               </div>
               {id === 'master' && masterOff && (
-                <div className="mt-1.5 flex w-full items-center justify-between gap-2 border border-[#f2b544]/40 bg-[#f2b544]/10 px-2 py-1">
-                  <span id={`${pid}-master-off`} className="text-[12px] leading-snug text-[#f2b544]">
+                <div className="mt-1.5 flex w-full items-center justify-between gap-2 border border-[color-mix(in_srgb,var(--cta)_40%,transparent)] bg-[color-mix(in_srgb,var(--cta)_10%,transparent)] px-2 py-1">
+                  <span id={`${pid}-master-off`} className="text-[12px] leading-snug text-[var(--cta)]">
                     Master is {b.muted ? 'muted' : 'at 0'}: the channels below are silent.
                   </span>
                   <button
                     type="button"
                     onClick={() => updateBus('master', b.volume === 0 ? { muted: false, volume: DEFAULT_SETTINGS.master.volume } : { muted: false })}
-                    className="min-h-9 shrink-0 rounded-sm border border-[#f2b544] px-2 pointer-coarse:min-h-10 text-[13px] font-semibold text-[#f2b544] hover:bg-[#f2b544]/15"
+                    className="min-h-9 shrink-0 border border-[var(--cta)] px-2 pointer-coarse:min-h-10 text-[13px] font-semibold text-[var(--cta)] hover:bg-[color-mix(in_srgb,var(--cta)_15%,transparent)]"
                   >
                     Turn sound on
                   </button>
@@ -138,28 +138,28 @@ export default function AudioMixer({ idPrefix, header = true, label = 'Volume' }
         aria-labelledby={`${pid}-bg-label`}
         aria-describedby={`${pid}-bg-hint`}
         onClick={() => setPlayInBackground(!background)}
-        className="flex w-full cursor-pointer items-start gap-2.5 border-t border-[#1f2a36] px-3 py-2.5 text-left"
+        className="flex w-full cursor-pointer items-start gap-2.5 border-t border-[var(--line)] px-3 py-2.5 text-left"
       >
         <span
           aria-hidden
-          className={`relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-sm border transition-colors ${
-            background ? 'border-[var(--accent)] bg-[var(--accent)]' : 'border-[#2a3846] bg-[#0d131a]'
+          className={`relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center border transition-colors ${
+            background ? 'border-[var(--accent)] bg-[var(--accent)]' : 'border-[var(--line-strong)] bg-[var(--panel-solid)]'
           }`}
         >
           <span
-            className={`absolute h-3 w-3 rounded-[1px] transition-transform duration-[120ms] ${
-              background ? 'translate-x-[1.125rem] bg-[#04131a]' : 'translate-x-1 bg-[#94a3b8]'
+            className={`absolute h-3 w-3 transition-transform duration-[120ms] ${
+              background ? 'translate-x-[1.125rem] bg-[var(--on-accent)]' : 'translate-x-1 bg-[var(--text-muted)]'
             }`}
           />
         </span>
         <span className="min-w-0">
-          <span id={`${pid}-bg-label`} className="block text-[13px] font-semibold text-[#f8fafc]">
+          <span id={`${pid}-bg-label`} className="block text-[13px] font-semibold text-[var(--text-strong)]">
             Play in background
-            <span className="ml-2 font-normal text-[#94a3b8]" aria-hidden>
+            <span className="ml-2 font-normal text-[var(--text-muted)]" aria-hidden>
               {background ? 'On' : 'Off'}
             </span>
           </span>
-          <span id={`${pid}-bg-hint`} className="block text-[12px] leading-snug text-[#94a3b8]">
+          <span id={`${pid}-bg-hint`} className="block text-[12px] leading-snug text-[var(--text-muted)]">
             Keep sound on while you use another window. Off: the game goes quiet until you return.
           </span>
         </span>

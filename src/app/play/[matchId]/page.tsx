@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import { pageMetadata } from '@/lib/pageMetadata';
 import { Suspense } from 'react';
 import PlayClient from './PlayClient';
+import { figureFont } from './hud/font';
+import './hud/hud.css';
 
 export const metadata: Metadata = pageMetadata('Battle', 'Command your forces in a live lockstep match.', {
   robots: { index: false, follow: false },
@@ -9,8 +11,8 @@ export const metadata: Metadata = pageMetadata('Battle', 'Command your forces in
 
 function PlayFallback() {
   return (
-    <div className="flex h-full items-center justify-center text-sm text-teal-300/70">
-      Establishing battlefield uplink…
+    <div className="flex h-full items-center justify-center">
+      <span className="hud-fact">Establishing battlefield uplink…</span>
     </div>
   );
 }
@@ -22,7 +24,7 @@ function PlayFallback() {
  */
 export default function PlayPage() {
   return (
-    <div className="fixed inset-0 bg-black text-slate-200">
+    <div className={`${figureFont.variable} fixed inset-0 bg-[var(--bg)] text-[var(--text)]`}>
       <Suspense fallback={<PlayFallback />}>
         <PlayClient />
       </Suspense>

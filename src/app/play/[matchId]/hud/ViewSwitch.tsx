@@ -1,7 +1,7 @@
 import type { HudSnapshot } from '../game/controller';
 import { PAD } from '../game/gamepad';
 import type { ViewControl } from '../game/viewControl';
-import { KeyCap, PANEL } from './ui';
+import { HudTab } from './ui';
 
 const VIEWS = [
   { id: 'globe', label: 'Globe', short: 'Globe', k: 'O', pad: '' },
@@ -25,25 +25,10 @@ export default function ViewSwitch({ view, views, compact = false, column = fals
   const next = view.kind === 'third' ? 'first' : 'third';
   const keyOf = (v: (typeof VIEWS)[number]) => ((v.id === 'third' || v.id === 'first') && v.id !== next ? '' : view.pad ? v.pad : v.k);
   return (
-    <div role="group" aria-label="View" className={`${PANEL} flex p-1 ${column ? 'flex-col' : compact ? '' : 'h-11 items-center pointer-coarse:h-[52px]'}`}>
-      {VIEWS.slice(0, watching ? 2 : undefined).map((v) => {
-        const on = view.kind === v.id;
-        return (
-          <button
-            key={v.id}
-            type="button"
-            aria-pressed={on}
-            aria-label={v.label}
-            onClick={() => go(v.id)}
-            className={`flex items-center justify-center gap-1.5 whitespace-nowrap font-medium leading-none transition-colors duration-150 ${compact ? 'h-11 w-12 text-[12px]' : 'h-9 px-2.5 text-[13px] pointer-coarse:h-11'} ${
-              on ? 'bg-[color-mix(in_srgb,var(--accent)_22%,transparent)] text-[var(--text-strong)]' : 'text-[var(--text)] hover:bg-[var(--panel-raised)] hover:text-[var(--text-strong)]'
-            }`}
-          >
-            {compact ? v.short : v.label}
-            {!compact && keyOf(v) && <KeyCap k={keyOf(v)} />}
-          </button>
-        );
-      })}
+    <div role="group" aria-label="View" className={`flex gap-0.5 ${column ? 'flex-col' : ''}`}>
+      {VIEWS.slice(0, watching ? 2 : undefined).map((v) => (
+        <HudTab key={v.id} label={compact ? v.short : v.label} k={compact ? undefined : keyOf(v)} chosen={view.kind === v.id} aria-label={v.label} onClick={() => go(v.id)} className={compact ? 'h-11 w-[54px] px-0' : 'h-11'} />
+      ))}
     </div>
   );
 }

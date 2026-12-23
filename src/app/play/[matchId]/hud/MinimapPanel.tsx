@@ -3,7 +3,7 @@
 import { useRef, type PointerEvent, type RefObject } from 'react';
 import type { HudSnapshot } from '../game/controller';
 import { MINIMAP_W } from './hudLayout';
-import { PANEL } from './ui';
+import { HudFact, HudLabel, PANEL } from './ui';
 
 /** The minimap. Without radar it folds to a line, just as wide, that says what switches it on: the row beside it never moves. */
 export default function MinimapPanel({
@@ -27,11 +27,11 @@ export default function MinimapPanel({
     return [ev.clientX - r.left, ev.clientY - r.top, r.width] as const;
   };
   return (
-    <div className={`${PANEL} relative shrink-0 p-1`} style={{ width: MINIMAP_W }}>
+    <div className={`${PANEL} relative shrink-0 p-[3px]`} style={{ width: MINIMAP_W }}>
       <canvas
         ref={canvasRef}
         aria-label="Minimap"
-        className={`block w-full touch-none bg-black ${hud.minimapOpen ? 'cursor-pointer' : 'hidden'}`}
+        className={`block w-full touch-none bg-[var(--bg)] ${hud.minimapOpen ? 'cursor-pointer' : 'hidden'}`}
         style={{ aspectRatio: '2 / 1' }}
         onContextMenu={(ev) => ev.preventDefault()}
         onPointerDown={(ev) => {
@@ -53,9 +53,9 @@ export default function MinimapPanel({
         onPointerCancel={() => (dragging.current = false)}
       />
       {!hud.minimapOpen && (
-        <button type="button" onClick={() => onPoint(0, 0, 1, false)} className="flex w-full flex-col items-center justify-center py-1 text-center pointer-coarse:min-h-11">
-          <span className={`text-[13px] font-medium ${hud.radar === 'low_power' ? 'text-[var(--err)]' : 'text-[var(--text-muted)]'}`}>Minimap offline</span>
-          <span className="text-[12px] text-[var(--text-dim)]">{hud.radar === 'low_power' ? 'Low power: build a Power Plant' : 'Build a Radar Dome to switch it on'}</span>
+        <button type="button" onClick={() => onPoint(0, 0, 1, false)} className="flex h-[42px] w-full flex-col items-center justify-center gap-1 text-center">
+          <HudLabel tone={hud.radar === 'low_power' ? 'err' : undefined}>Minimap offline</HudLabel>
+          <HudFact>{hud.radar === 'low_power' ? 'Low power: build a Power Plant' : 'Build a Radar Dome to switch it on'}</HudFact>
         </button>
       )}
     </div>

@@ -8,13 +8,13 @@ import { DECK_TABS, cardUsable, deckCards, deckTabOf, deckTabUsable, type DeckCa
 import { unitCardGestures } from '../game/hudText';
 import { useIsMac } from '../useMedia';
 import { DECK_W } from './hudLayout';
-import { KeyCap, PANEL, clock } from './ui';
+import { Figure, HudButton, HudFact, HudLabel, HudTab, KeyCap, PANEL, POPOVER, clock, type Tone } from './ui';
 
 /** Every card is this tall whatever it says, so no card moves between seeing it and clicking it. */
-export const CARD_HEIGHT_CLASS = 'h-[104px]';
+export const CARD_HEIGHT_CLASS = 'h-[116px]';
 
 /** Names too long for a card; the tooltip has the full one. */
-const CARD_NAME: Readonly<Record<string, string>> = { mcv: 'MCV (mobile base)' };
+const CARD_NAME: Readonly<Record<string, string>> = { mcv: 'MCV (base)' };
 
 /** The one line under the name: what this card is doing or what it needs, in words. */
 export function cardStatus(c: DeckCard, credits: number, lowPower: boolean): { text: string; tone: 'plain' | 'bad' | 'busy' | 'warn' } {
@@ -31,7 +31,7 @@ export function cardStatus(c: DeckCard, credits: number, lowPower: boolean): { t
   return { text: clock((c.item.buildSeconds ?? 0) * slow), tone: 'plain' };
 }
 
-const STATUS_TONE = { plain: 'text-[var(--text-muted)]', bad: 'text-[var(--err)]', busy: 'text-[var(--accent)]', warn: 'text-[var(--warn)]' } as const;
+const STATUS_TONE: Record<ReturnType<typeof cardStatus>['tone'], Tone> = { plain: 'dim', bad: 'err', busy: 'main', warn: 'warn' };
 
 export function BuildCard({
   card,
@@ -79,15 +79,6 @@ export function BuildCard({
     if (hold.current) clearTimeout(hold.current);
     hold.current = null;
   };
-  const edge = active
-    ? 'border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_18%,var(--panel-raised))]'
-    : needed
-      ? 'border-[var(--cta)] ring-1 ring-[var(--cta)] bg-[color-mix(in_srgb,var(--cta)_12%,var(--panel-raised))]'
-      : next && (usable || poor)
-        ? 'border-[var(--cta)] bg-[var(--panel-raised)] hover:bg-[var(--line)]'
-        : usable || poor
-          ? 'border-[var(--line-strong)] bg-[var(--panel-raised)] hover:bg-[var(--line)]'
-          : 'border-[var(--line)] bg-[var(--panel-solid)]';
   return (
     <div className="relative" onPointerEnter={(e) => e.pointerType === 'mouse' && onDetail(true)} onPointerLeave={() => onDetail(false)}>
       <button
@@ -119,25 +110,34 @@ export function BuildCard({
           if (e.ctrlKey && e.button === 0) onRepeat?.();
           else onCancel?.();
         }}
-        className={`relative flex w-full flex-col overflow-hidden border px-1.5 py-1 text-left transition-colors duration-150 ${CARD_HEIGHT_CLASS} ${cursor ? 'outline outline-[3px] outline-offset-[-1px] outline-[var(--text-strong)]' : ''} ${usable ? '' : 'cursor-not-allowed'} ${edge}`}
+        data-active={active || undefined}
+        data-needed={needed || undefined}
+        data-next={(next && (usable || poor)) || undefined}
+        data-poor={poor || undefined}
+        data-cursor={cursor || undefined}
+        className={`hud-card relative overflow-hidden ${CARD_HEIGHT_CLASS}`}
       >
-        <span className="flex h-4 w-full shrink-0 items-center justify-between font-mono text-[12px] font-semibold tabular-nums leading-none">
+        <span className="flex h-[18px] w-full shrink-0 items-center justify-between">
           <span className="flex items-center gap-1">
-            {armed && !cursor && <KeyCap k={String(n)} className="text-[var(--accent)]" />}
-            {count > 0 && <span className="bg-[var(--accent)] px-1 leading-4 text-[var(--on-accent)]">×{count}</span>}
+            {armed && !cursor && <KeyCap k={String(n)} className={active ? '' : 'text-[var(--cta)]'} />}
+            {count > 0 && <Figure size="s" tone="main">×{count}</Figure>}
           </span>
-          <span className={poor ? 'text-[var(--err)]' : usable ? 'text-[var(--text-strong)]' : 'text-[var(--text-dim)]'}>${item.cost.toLocaleString('en-US')}</span>
+          <Figure size="s" tone={poor ? 'err' : undefined}>
+            ${item.cost.toLocaleString('en-US')}
+          </Figure>
         </span>
-        <HardwareIcon id={item.id} className={`mx-auto h-7 w-14 ${card.kind === 'unit' ? 'pointer-coarse:ml-0' : ''} ${usable || poor ? 'text-[var(--text-strong)]' : 'text-[var(--text-dim)] opacity-70'}`} />
+        <HardwareIcon id={item.id} className={`${card.kind === 'unit' ? '-ml-1 pointer-coarse:h-7 pointer-coarse:w-14' : 'mx-auto'} h-8 w-16 ${usable || poor ? '' : 'opacity-60'}`} />
         <span className={`mt-auto w-full ${card.kind === 'unit' && (usable || count > 0 || repeat) ? 'pointer-coarse:pr-9' : ''}`}>
-          <span className={`line-clamp-2 text-[12px] font-medium leading-[13px] ${usable || poor ? 'text-[var(--text-strong)]' : 'text-[var(--text-muted)]'}`}>{CARD_NAME[item.id] ?? item.name}</span>
-          <span className={`line-clamp-2 text-[11px] leading-[12px] tabular-nums ${STATUS_TONE[status.tone]}`}>{status.text}</span>
+          <HudLabel className="line-clamp-2 text-[16px] leading-[14px] tracking-[0.02em]">{CARD_NAME[item.id] ?? item.name}</HudLabel>
+          <HudFact tone={STATUS_TONE[status.tone]} className="mt-0.5 line-clamp-2 leading-[13px] tracking-[0.01em]">
+            {status.text}
+          </HudFact>
         </span>
-        {progress !== null && <span aria-hidden className="absolute bottom-0 left-0 h-[3px] bg-[var(--accent)]" style={{ width: `${Math.round(progress * 100)}%` }} />}
+        {progress !== null && <span aria-hidden className="hud-card-work" style={{ width: `${Math.round(progress * 100)}%` }} />}
       </button>
       {card.kind === 'unit' && (usable || count > 0 || repeat) && (
         // On touch both stay up while the card is usable: one appearing under a thumb would take the next tap.
-        <span className={`absolute right-0.5 top-5 ${count > 0 || repeat ? 'flex' : 'hidden pointer-coarse:flex'} flex-col gap-0.5 pointer-coarse:bottom-0 pointer-coarse:right-0 pointer-coarse:top-auto pointer-coarse:gap-0`}>
+        <span className={`absolute right-1.5 top-6 ${count > 0 || repeat ? 'flex' : 'hidden pointer-coarse:flex'} flex-col gap-0.5 pointer-coarse:bottom-0 pointer-coarse:right-0 pointer-coarse:top-auto pointer-coarse:gap-0`}>
           {onRepeat && (
             <button
               type="button"
@@ -146,7 +146,7 @@ export function BuildCard({
               aria-label={`Keep training ${item.name}`}
               title={repeat ? `Keeps training ${item.name}. Click to stop.` : `Keep training ${item.name} while you have the money`}
               onClick={onRepeat}
-              className={`flex h-5 w-5 items-center justify-center border text-[12px] leading-none pointer-coarse:h-11 pointer-coarse:w-11 ${repeat ? 'border-[var(--ok)] bg-[var(--ok)] text-black' : 'border-[var(--line-strong)] bg-[var(--panel-solid)] text-[var(--text-muted)] hover:text-[var(--text-strong)]'}`}
+              className="hud-corner"
             >
               ↻
             </button>
@@ -158,7 +158,7 @@ export function BuildCard({
             aria-label={`Cancel one ${item.name}`}
             title={`Cancel one ${item.name}`}
             onClick={onCancel}
-            className={`h-5 w-5 items-center justify-center border border-[var(--line-strong)] bg-[var(--panel-solid)] text-[13px] leading-none pointer-coarse:h-11 pointer-coarse:w-11 ${onCancel ? 'flex text-[var(--text-muted)] hover:border-[var(--err)] hover:text-[var(--err)]' : 'hidden text-[var(--text-dim)] pointer-coarse:flex'}`}
+            className={`hud-corner ${onCancel ? '' : 'hidden pointer-coarse:flex'}`}
           >
             −
           </button>
@@ -191,12 +191,12 @@ export function CardDetail({ card, hud, touch = false, className }: { card: Deck
     if (cardUsable(card)) lines.push({ text: unitCardGestures(touch, mac), cls: 'text-[var(--text-dim)]' });
   }
   return (
-    <div role="tooltip" className={`${PANEL} pointer-events-none absolute bg-[var(--panel-solid)] p-3 text-[13px] leading-[18px] ${className}`}>
+    <div role="tooltip" className={`${POPOVER} pointer-events-none absolute p-3.5 text-[13px] leading-[18px] ${className}`}>
       <div className="flex items-baseline justify-between gap-3">
-        <strong className="text-[14px] font-semibold text-[var(--text-strong)]">{item.name}</strong>
-        <span className="shrink-0 font-mono text-[13px] tabular-nums">
+        <HudLabel className="text-[21px]">{item.name}</HudLabel>
+        <Figure size="s" className="shrink-0">
           ${item.cost.toLocaleString('en-US')} · {clock(item.buildSeconds ?? 0)}
-        </span>
+        </Figure>
       </div>
       <p className="mt-1 text-[var(--text-muted)]">{item.description}</p>
       {lines.map((l) => (
@@ -214,32 +214,33 @@ export function DeckTabs({ hud, nextId, onTab }: { hud: HudSnapshot; nextId: str
   const { open, tab } = hud.deck;
   const nextTab = nextId ? deckTabOf(hud, nextId) : null;
   return (
-    <div role="tablist" aria-label="Build categories" className="flex min-w-0 flex-1">
+    <div role="tablist" aria-label="Build categories" className="flex min-w-0 flex-1 gap-0.5">
       {DECK_TABS.map((t) => {
         const usable = deckTabUsable(hud, t.id);
         const busy = deckCards(hud, t.id).reduce((n, c) => n + (c.kind === 'structure' ? c.item.constructingCount : c.item.queued), 0);
         const on = open && tab === t.id;
         return (
-          <button
+          <HudTab
             key={t.id}
-            type="button"
             role="tab"
-            aria-selected={on}
+            label={t.label}
+            chosen={on}
             onClick={() => onTab(t.id)}
             title={usable ? undefined : `${t.label}: another commander's job`}
-            className={`relative flex min-w-0 flex-auto items-center justify-center gap-1 border-b-2 px-1 text-[13px] transition-colors duration-150 ${
-              on ? 'border-[var(--accent)] text-[var(--text-strong)]' : 'border-transparent text-[var(--text-muted)] hover:text-[var(--text-strong)]'
-            } ${usable ? '' : 'opacity-60'}`}
+            className={`h-full flex-auto gap-1 px-1.5 max-[480px]:px-1 max-[480px]:text-[15px] max-[480px]:tracking-[0.01em] ${usable ? '' : 'opacity-60'}`}
           >
-            {!usable && <Glyph id="lock" className="h-3 w-3" />}
-            <span className="truncate">{t.label}</span>
-            {busy > 0 && <span className="font-mono text-[11px] tabular-nums text-[var(--accent)]">{busy}</span>}
+            {!usable && <Glyph id="lock" className="h-3.5 w-3.5" />}
+            {busy > 0 && (
+              <Figure size="s" className={on ? 'text-inherit' : 'text-[var(--cta)]'}>
+                {busy}
+              </Figure>
+            )}
             {nextTab === t.id && !on && (
-              <span className="absolute right-1 top-1 h-1.5 w-1.5 bg-[var(--cta)]">
+              <span className="h-2 w-2 shrink-0 bg-[var(--cta)]">
                 <span className="sr-only">Next step is here</span>
               </span>
             )}
-          </button>
+          </HudTab>
         );
       })}
     </div>
@@ -289,7 +290,7 @@ export function DeckCards({
 
 /**
  * Everything a nation can build, in five fixed tabs that never scroll. Z opens it and gives it the
- * number keys (the teal frame says so); Esc or a click on the map folds it and gives them back to control groups.
+ * number keys (the caps on the cards say so); Esc or a click on the map folds it and gives them back to control groups.
  * The Build button opens it to stay.
  */
 export default function BuildDeck({
@@ -308,30 +309,26 @@ export default function BuildDeck({
   onTab: (tab: DeckTab) => void;
 }) {
   const [detail, setDetail] = useState<string | null>(null);
-  const { open, armed, tab } = hud.deck;
+  const { open, tab } = hud.deck;
   const shown = open ? deckCards(hud, tab).find((c) => c.item.id === detail) : undefined;
   return (
     <section aria-label="Build" className="relative" style={{ width: DECK_W }}>
       {shown && <CardDetail card={shown} hud={hud} className="bottom-full right-0 mb-2 w-[340px]" />}
-      <div className={`${PANEL} ${armed ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]' : ''}`}>
-        <div className="flex h-9 items-stretch border-b border-[var(--line)] pointer-coarse:h-[45px]">
-          <button
-            type="button"
+      <div className="flex flex-col gap-0.5">
+        <div className="flex h-10 items-stretch gap-0.5 pointer-coarse:h-[45px]">
+          <HudButton
+            label="Build"
+            k="Z"
+            tone="main"
             onClick={() => onOpen(!open)}
             aria-expanded={open}
-            aria-keyshortcuts="Z"
             title={open ? 'Fold the build cards' : 'Open the build cards and keep them open (Z or a tab: until you click the map)'}
-            className="flex shrink-0 items-center gap-1.5 border-r border-[var(--line)] px-2.5 text-[13px] font-semibold text-[var(--cta)] hover:bg-[var(--panel-raised)]"
-          >
-            Build <KeyCap k="Z" />
-            <span aria-hidden className={`text-[11px] ${open ? '' : 'rotate-180'}`}>
-              ▾
-            </span>
-          </button>
+            className="h-full shrink-0 text-[20px]"
+          />
           <DeckTabs hud={hud} nextId={nextId} onTab={onTab} />
         </div>
         {open && (
-          <div role="tabpanel" aria-label={DECK_TABS.find((t) => t.id === tab)?.label} className="grid min-h-[230px] grid-cols-5 content-start gap-1.5 p-2">
+          <div role="tabpanel" aria-label={DECK_TABS.find((t) => t.id === tab)?.label} className={`${PANEL} grid min-h-[250px] grid-cols-5 content-start gap-1 p-1.5`}>
             <DeckCards hud={hud} nextId={nextId} onPick={onPick} onCancel={onCancel} onRepeat={onRepeat} onDetail={setDetail} />
           </div>
         )}

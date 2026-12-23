@@ -388,7 +388,7 @@ map for your side).
 | Tap ↻ on a unit card | Keep training it (repeat) |
 | Hold a build card | Read what it does |
 
-The top row shows funds, power, the clock, **Players** and **Menu**. The bottom row holds the buttons below;
+The top row shows funds, power, the clock, **Players** (two figures and the number of nations left) and **Menu** (three bars). The bottom row holds the buttons below;
 what you have selected, and what it can do, appears just above it.
 
 | Button | Action |
@@ -400,4 +400,4 @@ what you have selected, and what it can do, appears just above it.
 | Chat / Ping | Online only: open the chat (tap the channel to switch); ping a spot for your side |
 | Build | Opens the build cards over the lower half of the screen (the right half when the phone is sideways), with **Repair** and **Sell**. It closes when you pick a structure, so you can see where to place it |
 | Move / Attack / Stop / Deploy | Orders for the selected units: move without fighting, attack-move, hold position, unpack an MCV |
-| Menu | Sound, all controls, game speed (skirmish) and leaving the match |
+| Menu | Sound, all controls, game speed (skirmish), graphics, damage numbers and leaving the match |

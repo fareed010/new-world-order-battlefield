@@ -56,9 +56,9 @@
   --cta: #f2b544;
   --cta-hover: #ffd27a;
   --on-cta: #1a1204;
-  /* Teal: selected or focused in the battle. */
-  --accent: #2dd4bf;
-  --on-accent: #04131a;
+  /* What is chosen or focused wears the same amber, in the menus and in the battle. */
+  --accent: var(--cta);
+  --on-accent: var(--on-cta);
   /* Green: OK or yours. */
   --ok: #4ade80;
   /* Orange: caution, or an ally that is leaving. */
@@ -76,14 +76,20 @@
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   /* The game's own lettering: menus, deployment, results. */
   --display: var(--font-menu), system-ui, sans-serif;
-  /* The one slant of the logo's bars, on everything that is lit. */
+  /* The one slant of the logo's bars, on everything that is lit; the small one for buttons in a row. */
   --slant: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
-}
-
-/* The menus know one colour for what is lit: the amber of PLAY. Teal belongs to the battle. */
-.briefing {
-  --accent: var(--cta);
-  --on-accent: var(--on-cta);
+  --slant-s: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%);
+  /* What menus and battle are made of: the dark plate, the wash that lifts a button off it, the brown of a focused
+     row, the pale plate of a chosen tab, the steel of a key cap, and the dark letters on all that is bright. */
+  --plate: rgba(8, 11, 14, 0.92);
+  --wash: rgba(207, 214, 221, 0.1);
+  --wash-hover: rgba(207, 214, 221, 0.22);
+  --lit: #5a4113;
+  --bone: #e9e5da;
+  --steel: #cfd6dd;
+  --ink: #14110a;
+  /* The dark behind words and popovers that lie over the battle. */
+  --shade: rgba(0, 0, 0, 0.6);
 }
 
 html {
@@ -104,7 +110,7 @@ body {
 }
 
 /*
- * Mixer slider (docs/player-flows.md 9.3): a 2 px hairline track, the filled part in the accent teal
+ * Mixer slider (docs/player-flows.md 9.3): a 2 px hairline track, the filled part in the accent colour
  * (--fill set inline), and a 10x14 rectangular thumb. App-wide (not scoped to .briefing) because the
  * audio popover also opens over the in-game HUD. Native input[type=range] keeps keyboard and AT support.
  */
@@ -169,26 +175,6 @@ body {
   opacity: 0.4;
 }
 
-/* Match HUD: Funds change chip and figure pulse (polish loop 44). Off with reduced motion (the OS
-   setting unless Settings forces motion on, or forced by Settings); the chip then just shows and hides. */
-@keyframes funds-pop {
-  0% { transform: scale(1.12); }
-  100% { transform: scale(1); }
-}
-@keyframes funds-chip {
-  0% { opacity: 0; transform: translateY(4px); }
-  15% { opacity: 1; transform: none; }
-  75% { opacity: 1; }
-  100% { opacity: 0; }
-}
-.funds-pop { animation: funds-pop 450ms ease-out; transform-origin: right center; }
-.funds-chip { animation: funds-chip 1400ms ease-out forwards; }
-@media (prefers-reduced-motion: reduce) {
-  html:not([data-motion='full']) .funds-pop,
-  html:not([data-motion='full']) .funds-chip { animation: none; }
-}
-html[data-motion='reduce'] .funds-pop,
-html[data-motion='reduce'] .funds-chip { animation: none; }
 /* Victory / defeat banner (polish loop 44). */
 /* The time left to choose the next unit after a loss. */
 @keyframes ride-choice {

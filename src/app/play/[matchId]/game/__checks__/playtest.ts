@@ -1664,9 +1664,9 @@ check(/short of the enemy/.test(marchGoInText(16, false, false)) && /^Under fire
     const t = shape(card, name.endsWith('short'));
     check(t.fixed && t.clamps === 2, `build card (${name}): fixed height, name and status each held to two lines (${JSON.stringify(t)})`);
   }
-  // The fixed height covers the tallest content: borders, padding, price row, picture, two name lines, two status lines.
+  // The fixed height covers the tallest content: padding, price row, picture, two name lines, two status lines and the space between.
   const height = Number(/^h-\[(\d+)px\]$/.exec(CARD_HEIGHT_CLASS)?.[1] ?? 0);
-  check(height >= 2 + 8 + 16 + 28 + 2 * 13 + 2 * 12 - 4, `build card: the height fits the tallest state (${height})`);
+  check(height >= 10 + 18 + 32 + 2 * 14 + 2 + 2 * 13, `build card: the height fits the tallest state (${height})`);
   const touchCard = (over: Partial<HudUnitButton>) =>
     renderToStaticMarkup(createElement(BuildCard, { card: { kind: 'unit', item: unit(over) }, n: 1, armed: false, active: false, next: false, needed: false, credits: 5000, lowPower: false, onPick: noop, onCancel: over.queued ? noop : undefined, onRepeat: noop, onDetail: noop }));
   for (const [name, html] of [['idle', touchCard({})], ['queued', touchCard({ queued: 2, cancellable: 2 })]] as const)

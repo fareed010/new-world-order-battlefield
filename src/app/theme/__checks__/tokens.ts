@@ -52,6 +52,21 @@ atLeast(hex('--line-strong'), '--line-strong (clickable borders)', 3);
 atLeast(hex('--line-control'), '--line-control (clickable borders)', 3);
 atLeast(hex('--on-cta'), '--on-cta', 4.5, ['--cta', '--cta-hover']);
 atLeast(hex('--on-accent'), '--on-accent', 4.5, ['--accent']);
+atLeast(hex('--ink'), '--ink', 4.5, ['--cta', '--cta-hover', '--bone', '--steel', '--ok']);
+atLeast(hex('--text-strong'), '--text-strong', 4.5, ['--lit']);
+/** An rgba() token laid over an opaque colour. */
+function over(name: string, base: string): string {
+  const [r, g, b, a] = (tokens.get(name) ?? '').match(/[\d.]+/g)?.map(Number) ?? [];
+  return `#${[r, g, b].map((c, i) => Math.round(c * a + parseInt(base.slice(1 + 2 * i, 3 + 2 * i), 16) * (1 - a)).toString(16).padStart(2, '0')).join('')}`;
+}
+// The battle's plates let a little of the world through: at worst sunlit snow, with a button on the plate.
+const plate = over('--plate', '#ffffff');
+const button = over('--wash', plate);
+for (const [where, on, names] of [
+  ['the plate over snow', plate, ['--text', '--text-strong', '--text-muted', '--text-dim', '--cta', '--ok', '--warn', '--err', '--info']],
+  ['a button over snow', button, ['--text', '--text-strong', '--text-muted', '--cta', '--ok', '--warn', '--err']],
+] as const)
+  for (const t of names) need(contrast(hex(t), on) >= 4.5, `${t} on ${where} (${on}) is ${contrast(hex(t), on).toFixed(2)}:1, needs 4.5:1`);
 for (const s of ['warn', 'err', 'info']) atLeast(hex(`--${s}`), `--${s}`, 4.5, [`--${s}-bg`]);
 
 for (const m of briefing.matchAll(/(--[\w-]+):/g)) need(!tokens.has(m[1]), `briefing.css redefines ${m[1]}: change it in globals.css :root`);
@@ -80,7 +95,8 @@ for (const id of ids) {
   need(hasOwnMark(id), `${id} has no emblem in components/NationEmblem.tsx`);
   if (!c) continue;
   atLeast(c, `${id} accent`, 4.5);
-  need(apart(hue(c), hue(hex('--accent'))) >= 30, `${id} accent is too close to the selection teal`);
+  // A choice is a lit plate and a nation is its emblem, so they need no hue between them; the same colour would still mislead.
+  for (const t of ['--cta', '--err', '--ok', '--warn', '--info']) need(c.toLowerCase() !== hex(t).toLowerCase(), `${id} accent is the ${t} colour, which has a meaning of its own`);
   for (const other of ids) {
     if (other > id && NATION_ACCENTS[other]) need(apart(hue(c), hue(NATION_ACCENTS[other])) >= 30, `${id} and ${other} accents are too alike`);
   }

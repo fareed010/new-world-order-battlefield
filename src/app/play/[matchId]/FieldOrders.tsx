@@ -704,7 +704,7 @@ export default function FieldOrders({
         onPointerUp={onPointerUp}
         aria-label={urgent ? 'Show field orders (urgent advice)' : 'Show field orders'}
         className={`pointer-events-auto w-fit rounded-none border bg-black/75 px-2 py-0.5 text-[12px] font-semibold min-h-[24px] pointer-coarse:min-h-11 ${
-          urgent ? 'border-[#f2b544]/70 text-[#f2b544] motion-safe:animate-pulse' : 'border-slate-700/70 text-[#2dd4bf] hover:text-[#e6edf3]'
+          urgent ? 'border-[#f2b544]/70 text-[#f2b544] motion-safe:animate-pulse' : 'border-slate-700/70 text-[var(--cta)] hover:text-[#e6edf3]'
         }`}
       >
         Orders ›
@@ -772,12 +772,11 @@ export default function FieldOrders({
     if (s.key === 'radar' && minimapInDrawer) return `${s.why} Tap Map to see it.`;
     return s.why;
   };
-  const actionClass =
-    'shrink-0 rounded-sm border border-[#2dd4bf]/60 bg-[#2dd4bf]/15 px-2 text-[12px] font-semibold text-[#2dd4bf] hover:bg-[#2dd4bf]/25 min-h-[24px] pointer-coarse:min-h-11';
+  const orderClass = 'hud-btn h-8 pointer-coarse:h-11';
   const harvesterStepAction =
     harvesterStep && onTrain ? (
       harvesterStep.queued > 0 ? (
-        <button type="button" disabled className={`${actionClass} cursor-not-allowed opacity-60`} title="Your harvester is in the War Factory queue">
+        <button type="button" disabled data-tone="go" className={`${orderClass} cursor-not-allowed opacity-60`} title="Your harvester is in the War Factory queue">
           Training… 1 queued
         </button>
       ) : (
@@ -785,29 +784,27 @@ export default function FieldOrders({
           type="button"
           disabled={!harvesterStep.available}
           onClick={() => onTrain(harvesterStep.id, harvesterStep.producerId, 1)}
-          className={`${actionClass} ${harvesterStep.available ? '' : 'cursor-not-allowed opacity-60'}`}
+          data-tone="go" className={`${orderClass} ${harvesterStep.available ? '' : 'cursor-not-allowed opacity-60'}`}
           title={harvesterStep.available ? `Train ${withArticle(harvesterStep.name)} ($${harvesterStep.cost})` : (harvesterStep.reason ?? `Train ${withArticle(harvesterStep.name)}`)}
         >
           Train<span className="sr-only"> {harvesterStep.name}</span>
         </button>
       )
     ) : null;
-  const attackClass =
-    'shrink-0 rounded-sm border border-[#f87171]/70 bg-[#f87171]/15 px-2 text-[12px] font-semibold text-[#f87171] hover:bg-[#f87171]/25 min-h-[24px] pointer-coarse:min-h-11';
   const actionButton = (build: string | null, label: string, allowTrain: boolean) =>
     build && onBuild ? (
-      <button type="button" onClick={() => onBuild(build)} className={actionClass}>
+      <button type="button" onClick={() => onBuild(build)} data-tone="go" className={orderClass}>
         Build<span className="sr-only"> {label}</span>
       </button>
     ) : trainUnit && onTrain && allowTrain && trainCount === 0 ? (
-      <button type="button" disabled className={`${actionClass} cursor-not-allowed opacity-60`} title="Enough units are queued for this step">
+      <button type="button" disabled data-tone="go" className={`${orderClass} cursor-not-allowed opacity-60`} title="Enough units are queued for this step">
         Training… {queuedArmy} queued
       </button>
     ) : trainUnit && onTrain && allowTrain ? (
       <button
         type="button"
         onClick={() => onTrain(trainUnit.id, trainUnit.producerId, trainCount)}
-        className={actionClass}
+        data-tone="go" className={orderClass}
         title={trainCount > 1 ? `Train ${trainCount} ${pluralUnit(trainUnit.name, trainCount)} ($${trainUnit.cost} each)` : `Train ${withArticle(trainUnit.name)} ($${trainUnit.cost})`}
       >
         {/* The unit is on the button (playtest 6: 'TRAIN ×5' did not say what it trains). Playtest 12: after
@@ -827,7 +824,7 @@ export default function FieldOrders({
   const waitChip = (i: number) => {
     const w = waitFor(i);
     return w ? (
-      <button type="button" disabled className={`${actionClass} cursor-not-allowed opacity-60`} title={`Unlocks once your ${w} is built`}>
+      <button type="button" disabled data-tone="go" className={`${orderClass} cursor-not-allowed opacity-60`} title={`Unlocks once your ${w} is built`}>
         After {w}
       </button>
     ) : null;
@@ -840,7 +837,7 @@ export default function FieldOrders({
         type="button"
         disabled={mcvDeploying}
         onClick={onDeployMcv}
-        className={`${actionClass} ${mcvDeploying ? 'cursor-not-allowed opacity-60' : ''}`}
+        data-tone="go" className={`${orderClass} ${mcvDeploying ? 'cursor-not-allowed opacity-60' : ''}`}
         title={noYard ? 'Your MCV stops and unpacks into a Construction Yard (F)' : 'Drives your MCV to open ground by fresh ore and unpacks it there'}
       >
         {mcvDeploying ? 'MCV on its way' : 'Deploy MCV'}
@@ -850,7 +847,7 @@ export default function FieldOrders({
         type="button"
         disabled={!mcvUnit.available}
         onClick={() => onTrain(mcvUnit.id, mcvUnit.producerId, 1)}
-        className={`${actionClass} ${mcvUnit.available ? '' : 'cursor-not-allowed opacity-60'}`}
+        data-tone="go" className={`${orderClass} ${mcvUnit.available ? '' : 'cursor-not-allowed opacity-60'}`}
         title={mcvUnit.available ? `Train ${withArticle(mcvUnit.name)} ($${mcvUnit.cost.toLocaleString('en-US')})` : (mcvUnit.reason ?? `Train ${withArticle(mcvUnit.name)}`)}
       >
         Train MCV
@@ -861,12 +858,12 @@ export default function FieldOrders({
     stalled && (onShowHarvester || stalledSell) ? (
       <span className="flex gap-1.5">
         {onShowHarvester && (
-          <button type="button" onClick={onShowHarvester} className={actionClass} title="Centre the view on the idle harvester">
+          <button type="button" onClick={onShowHarvester} data-tone="go" className={orderClass} title="Centre the view on the idle harvester">
             Show
           </button>
         )}
         {stalledSell && (
-          <button type="button" onClick={stalledSell} className={actionClass} title={`Sell mode: ${touch ? 'tap' : 'click'} a building that walls the harvester in`}>
+          <button type="button" onClick={stalledSell} data-tone="go" className={orderClass} title={`Sell mode: ${touch ? 'tap' : 'click'} a building that walls the harvester in`}>
             Sell<span className="sr-only"> a building in the way</span>
           </button>
         )}
@@ -879,39 +876,39 @@ export default function FieldOrders({
   }`;
   const wayAction =
     way === 'cancel' ? (
-      <button type="button" onClick={onCancelQueues} className={actionClass} title="Empties every unit queue and stops Keep training">
+      <button type="button" onClick={onCancelQueues} data-tone="go" className={orderClass} title="Empties every unit queue and stops Keep training">
         Cancel {queuedUnits} queued
       </button>
     ) : way === 'sell' && onSell ? (
-      <button type="button" onClick={onSell} className={actionClass} title={`Sell mode: ${touch ? 'tap' : 'click'} a building you can spare`}>
+      <button type="button" onClick={onSell} data-tone="go" className={orderClass} title={`Sell mode: ${touch ? 'tap' : 'click'} a building you can spare`}>
         Sell<span className="sr-only"> a building for cash</span>
       </button>
     ) : way === 'attack' && onAttack && force > 0 && !armyHeld ? (
-      <button type="button" onClick={onAttack} className={actionClass} title="Send your whole army">
+      <button type="button" onClick={onAttack} data-tone="go" className={orderClass} title="Send your whole army">
         Attack
       </button>
     ) : null;
   const harvesterAction = wayAction ? (
       wayAction
     ) : harvesterQueued ? (
-      <button type="button" disabled className={`${actionClass} cursor-not-allowed opacity-60`} title="Your harvester is in the War Factory queue">
+      <button type="button" disabled data-tone="go" className={`${orderClass} cursor-not-allowed opacity-60`} title="Your harvester is in the War Factory queue">
         Training… 1 queued
       </button>
     ) : harvesterUnit && onTrain ? (
       <button
         type="button"
         onClick={() => onTrain(harvesterUnit.id, harvesterUnit.producerId, 1)}
-        className={actionClass}
+        data-tone="go" className={orderClass}
         title={`Train ${withArticle(harvesterUnit.name)} ($${harvesterUnit.cost})`}
       >
         Train<span className="sr-only"> {harvesterUnit.name}</span>
       </button>
     ) : harvesterBroke && onSell && !baseHeld ? (
-      <button type="button" onClick={onSell} className={actionClass} title={`Sell mode: ${touch ? 'tap' : 'click'} a building you can spare`}>
+      <button type="button" onClick={onSell} data-tone="go" className={orderClass} title={`Sell mode: ${touch ? 'tap' : 'click'} a building you can spare`}>
         Sell<span className="sr-only"> a building for cash</span>
       </button>
     ) : harvesterBuild && onBuild && !noYard ? (
-      <button type="button" onClick={() => onBuild(harvesterBuild)} className={actionClass}>
+      <button type="button" onClick={() => onBuild(harvesterBuild)} data-tone="go" className={orderClass}>
         Build<span className="sr-only"> {structures.find((x) => x.id === harvesterBuild)?.name}</span>
       </button>
     ) : null;
@@ -919,12 +916,10 @@ export default function FieldOrders({
     wayAction ? (
       wayAction
     ) : refineryBuild && onBuild ? (
-      <button type="button" onClick={() => onBuild(refineryBuild)} className={actionClass}>
+      <button type="button" onClick={() => onBuild(refineryBuild)} data-tone="go" className={orderClass}>
         Build<span className="sr-only"> {structures.find((x) => x.id === refineryBuild)?.name}</span>
       </button>
     ) : null;
-  const amberClass =
-    'shrink-0 rounded-sm border border-[#f2b544]/70 bg-[#f2b544]/15 px-2 text-[12px] font-semibold text-[#f2b544] hover:bg-[#f2b544]/25 min-h-[24px] pointer-coarse:min-h-11';
   // Polish loop 61: with every queue full, or two War Factories or more, a capped Train batch left
   // money piling up beside a greyed-out button. Repeat keeps every factory building instead.
   // Playtest 13: $33k unspent at the win: each 'Train Heavy Tanks' tap queued only 5. A bank this big
@@ -932,11 +927,11 @@ export default function FieldOrders({
   const bigBank = uncommittedCredits(credits, units) - goalSaving >= 3 * SURPLUS_CREDITS;
   const repeatAction = (u: HudUnitButton, count: number) =>
     !onToggleRepeat ? null : u.repeat ? (
-      <button type="button" disabled className={`${amberClass} cursor-not-allowed opacity-60`} title={`${REPEAT_WHY} Turn it off on the unit's build card.`}>
+      <button type="button" disabled data-tone="main" className={`${orderClass} cursor-not-allowed opacity-60`} title={`${REPEAT_WHY} Turn it off on the unit's build card.`}>
         Repeat on<span className="sr-only">: {pluralUnit(u.name, 2)} training</span>
       </button>
     ) : count === 0 || factories >= 2 || bigBank ? (
-      <button type="button" onClick={() => onToggleRepeat(u.id)} className={amberClass} title={REPEAT_WHY}>
+      <button type="button" onClick={() => onToggleRepeat(u.id)} data-tone="main" className={orderClass} title={REPEAT_WHY}>
         Keep training {pluralUnit(u.name, 2)}
       </button>
     ) : null;
@@ -953,7 +948,7 @@ export default function FieldOrders({
       type="button"
       disabled={surplusCount === 0}
       onClick={() => onTrain(surplusUnit.id, surplusUnit.producerId, surplusCount)}
-      className={`${actionClass} ${surplusCount === 0 ? 'cursor-not-allowed opacity-60' : ''}`}
+      data-tone="go" className={`${orderClass} ${surplusCount === 0 ? 'cursor-not-allowed opacity-60' : ''}`}
       title={
         surplusCount === 0
           ? `${queuedArmy} queued: each starts when the one before it finishes`
@@ -967,7 +962,7 @@ export default function FieldOrders({
   // the phone copy names what it builds.
   const phoneSurplusAction =
     surplusBuild && onBuild ? (
-      <button type="button" onClick={() => onBuild(surplusBuild)} className={actionClass} title={surplusText}>
+      <button type="button" onClick={() => onBuild(surplusBuild)} data-tone="go" className={orderClass} title={surplusText}>
         {`Build ${surplusFactoryPower ? 'Power Plant' : 'War Factory'}`}
       </button>
     ) : (
@@ -981,7 +976,7 @@ export default function FieldOrders({
         type="button"
         disabled={keepTrainCount === 0}
         onClick={() => onTrain(keepTrainUnit.id, keepTrainUnit.producerId, keepTrainCount)}
-        className={`${actionClass} ${keepTrainCount === 0 ? 'cursor-not-allowed opacity-60' : ''}`}
+        data-tone="go" className={`${orderClass} ${keepTrainCount === 0 ? 'cursor-not-allowed opacity-60' : ''}`}
         title={
           keepTrainCount === 0
             ? `${queuedArmy} queued: they join the next attack`
@@ -1007,7 +1002,7 @@ export default function FieldOrders({
     actionButton(null, REBUILD_ARMY_TEXT, true)
   ) : attackRunning ? (
     recallShown && attackUnderway ? (
-      <button type="button" onClick={onRecall} className={amberClass} title={`${RECALL_WHY}${touch ? '' : ' (Shift+E)'}`}>
+      <button type="button" onClick={onRecall} data-tone="main" className={orderClass} title={`${RECALL_WHY}${touch ? '' : ' (Shift+E)'}`}>
         Pull back ({attackUnderway.live}/{attackUnderway.sent})
       </button>
     ) : null
@@ -1023,7 +1018,7 @@ export default function FieldOrders({
             setConfirmAttack(false);
             onAttack();
           }}
-          className={amberClass}
+          data-tone="main" className={orderClass}
           title={smallForceHint}
         >
           {/* Playtest 13 (phone): 'MOSTLY INFANTRY? TAP AGAIN' (210 px) pushed TRAINING off the panel's left edge: short labels. */}
@@ -1043,11 +1038,11 @@ export default function FieldOrders({
             : `Attack (${shownStrength(strength)}/${readyAt})`}
         </button>
       ) : force > 0 ? (
-        <button type="button" onClick={onAttack} className={attackClass} title="Send your whole army: it attack-moves there and fights on the way">
+        <button type="button" onClick={onAttack} data-tone="go" className={orderClass} title="Send your whole army: it attack-moves there and fights on the way">
           Attack
         </button>
       ) : (
-        <button type="button" disabled className={`${attackClass} cursor-not-allowed opacity-50`} title="Train units first">
+        <button type="button" disabled data-tone="go" className={`${orderClass} cursor-not-allowed opacity-50`} title="Train units first">
           Train units first
         </button>
       )
@@ -1055,7 +1050,7 @@ export default function FieldOrders({
   // Polish loop 58: before the enemy base has been seen, one tap sends a scout so its turrets show.
   const scoutAction =
     enemyDefences === null && next === -1 && !goalOrder && !rebuild && !attackRunning && force > 0 && onScout ? (
-      <button type="button" onClick={onScout} className={amberClass} title="Send one fast unit to see the enemy base and its defences">
+      <button type="button" onClick={onScout} data-tone="main" className={orderClass} title="Send one fast unit to see the enemy base and its defences">
         Scout
       </button>
     ) : null;
@@ -1074,11 +1069,11 @@ export default function FieldOrders({
   }`;
   const shipsWhy = 'Tanks cannot follow them out to sea. Keep your army off the shore until you have ships of your own.';
   const shipsAction = !shipsNear ? null : warship && onTrain ? (
-    <button type="button" disabled={shipsWanted === 0} onClick={() => onTrain(warship.id, warship.producerId, shipsWanted)} className={`${actionClass} ${shipsWanted === 0 ? 'cursor-not-allowed opacity-60' : ''}`} title={`$${warship.cost} each`}>
+    <button type="button" disabled={shipsWanted === 0} onClick={() => onTrain(warship.id, warship.producerId, shipsWanted)} data-tone="go" className={`${orderClass} ${shipsWanted === 0 ? 'cursor-not-allowed opacity-60' : ''}`} title={`$${warship.cost} each`}>
       {shipsWanted === 0 ? 'Training…' : `Train ${shipsWanted} ${pluralUnit(warship.name, shipsWanted)}`}
     </button>
   ) : shipsBuild && onBuild ? (
-    <button type="button" onClick={() => onBuild(shipsBuild)} className={actionClass}>
+    <button type="button" onClick={() => onBuild(shipsBuild)} data-tone="go" className={orderClass}>
       Build<span className="sr-only"> {structures.find((x) => x.id === shipsBuild)?.name}</span>
     </button>
   ) : null;
@@ -1197,9 +1192,9 @@ export default function FieldOrders({
       <section
         aria-label="Field orders"
         onPointerUp={onPointerUp}
-        className={dock ? `flex min-h-11 items-center gap-2 px-2.5 py-1 text-[13px] leading-snug text-[var(--text-strong)] ${phoneArmyRow || phoneStepSurplus ? 'flex-wrap' : ''}` : `pointer-events-auto flex ${phoneArmyRow || phoneStepSurplus || expanded ? 'flex-wrap' : ''} max-w-[calc(100vw-1rem)] items-center gap-2 border border-[var(--line)] border-l-2 border-l-[#2dd4bf] bg-[var(--panel)] px-2 py-1 text-[13px] leading-snug text-slate-200 sm:hidden short:flex`}
+        className={dock ? `flex min-h-11 items-center gap-2 px-2.5 py-1 text-[13px] leading-snug text-[var(--text-strong)] ${phoneArmyRow || phoneStepSurplus ? 'flex-wrap' : ''}` : `pointer-events-auto flex ${phoneArmyRow || phoneStepSurplus || expanded ? 'flex-wrap' : ''} max-w-[calc(100vw-1rem)] items-center gap-2 border border-[var(--line)] border-l-2 border-l-[var(--cta)] bg-[var(--panel)] px-2 py-1 text-[13px] leading-snug text-slate-200 sm:hidden short:flex`}
       >
-        <span className="text-[12px] font-semibold text-[#2dd4bf]">Orders</span>
+        <span className="hud-label text-[var(--cta)]">Orders</span>
         {/* Tap the line to read it whole with its hint (the final attack order does not fit one phone line).
             Collapsed it may wrap to two lines (playtest 7: 'Train 5 combat unit…' beside TRAIN 5 RIFLEMEN). */}
         {/* The clamp sits on an inner span (playtest 8: on the 40 px touch button a clamped 2-line text
@@ -1215,7 +1210,7 @@ export default function FieldOrders({
         >
           <span className={expanded ? 'whitespace-normal' : 'line-clamp-2 break-words'}>
             {phoneText}
-            {phoneProgress && <span className="font-mono text-[#2dd4bf]">{phoneProgress}</span>}
+            {phoneProgress && <span className="tabular-nums text-[var(--cta)]">{phoneProgress}</span>}
           </span>
           {expanded && phoneHint && <span className="block text-[11px] text-[#7b8a99]">{phoneHint}</span>}
         </button>
@@ -1254,7 +1249,7 @@ export default function FieldOrders({
                 // match it: reinforcements (they join the next attack, as the line's hint says) come first,
                 // and the goal's BUILD, which names what it builds, only when there is nothing to train.
                 (keepTrainAction ?? (lateBuild && onBuild && !expandNoRoom && !lowPower ? (
-                  <button type="button" onClick={() => onBuild(lateBuild)} className={actionClass} title={lateText || undefined}>
+                  <button type="button" onClick={() => onBuild(lateBuild)} data-tone="go" className={orderClass} title={lateText || undefined}>
                     Build {structures.find((x) => x.id === lateBuild)?.name ?? ''}
                   </button>
                 ) : null))
@@ -1279,11 +1274,11 @@ export default function FieldOrders({
         className={
           dock
             ? `pointer-events-auto absolute bottom-full left-0 mb-2 max-h-[calc(100vh-20rem)] w-[20rem] overflow-y-auto border border-[var(--line)] bg-[var(--panel-solid)] px-3 py-2.5 ${listOpen ? '' : 'hidden'}`
-            : 'pointer-events-auto hidden w-[17rem] max-w-[calc(100vw-1.5rem)] shrink-0 rounded-sm border border-[#1f2a36] border-l-2 border-l-[#2dd4bf] bg-[#0d131a]/90 px-3 py-2.5 text-slate-200 sm:block short:hidden'
+            : 'pointer-events-auto hidden w-[17rem] max-w-[calc(100vw-1.5rem)] shrink-0 rounded-sm border border-[#1f2a36] border-l-2 border-l-[var(--cta)] bg-[#0d131a]/90 px-3 py-2.5 text-slate-200 sm:block short:hidden'
         }
       >
         <div className="flex items-center justify-between gap-2">
-          <h2 id="orders-title" className="text-[12px] font-semibold text-[#2dd4bf]">
+          <h2 id="orders-title" className="text-[12px] font-semibold text-[var(--cta)]">
             Field orders
           </h2>
           {hideButton}
@@ -1345,7 +1340,7 @@ export default function FieldOrders({
               the west of the base. They fold into one line. */}
           {next === -1 && done.every(Boolean) && (
             <li className="flex gap-2 text-[12px] leading-snug text-[#7b8a99]">
-              <span aria-hidden className="mt-[3px] flex h-3 w-3 shrink-0 items-center justify-center border border-[#2dd4bf] text-[9px] text-[#2dd4bf]">
+              <span aria-hidden className="mt-[3px] flex h-3 w-3 shrink-0 items-center justify-center border border-[var(--cta)] text-[9px] text-[var(--cta)]">
                 ✓
               </span>
               <span>Opening complete ({STEPS.length} of {STEPS.length} steps)</span>
@@ -1360,7 +1355,7 @@ export default function FieldOrders({
               <li key={s.key} className={`flex gap-2 text-[12px] leading-snug ${current && !ok ? 'text-[#e6edf3]' : 'text-[#7b8a99]'}`}>
                 <span
                   aria-hidden
-                  className={`mt-[3px] flex h-3 w-3 shrink-0 items-center justify-center border text-[9px] ${ok ? 'border-[#2dd4bf] text-[#2dd4bf]' : current ? 'border-[#f2b544]' : going ? 'border-[#2dd4bf]/60 text-[#2dd4bf]' : 'border-[#2a3846]'}`}
+                  className={`mt-[3px] flex h-3 w-3 shrink-0 items-center justify-center border text-[9px] ${ok ? 'border-[var(--cta)] text-[var(--cta)]' : current ? 'border-[#f2b544]' : going ? 'border-[var(--cta)]/60 text-[var(--cta)]' : 'border-[#2a3846]'}`}
                 >
                   {ok ? '✓' : going ? <span className="motion-safe:animate-pulse">…</span> : ''}
                 </span>
@@ -1402,13 +1397,13 @@ export default function FieldOrders({
           {derrickShown && (
             <li className={extraClass('derrick')} title={fullRow('derrick') ? undefined : DERRICK_ORDER_WHY}>
               <span className="min-w-0">
-                <span className="text-[12px] font-semibold text-[#2dd4bf]">Optional</span>
+                <span className="text-[12px] font-semibold text-[var(--cta)]">Optional</span>
                 <span className="block font-semibold">{derrick === 'enroute' ? DERRICK_ENROUTE_TEXT : DERRICK_ORDER_TEXT}</span>
               </span>
               {fullRow('derrick') && <span className="block text-[11px] text-[#7b8a99]">{DERRICK_ORDER_WHY}</span>}
               {derrick === 'open' && onCaptureDerrick && (
                 <span className={fullRow('derrick') ? 'mt-1 block' : 'shrink-0'}>
-                  <button type="button" onClick={onCaptureDerrick} className={actionClass} title="Selects your Engineer and sends it to the nearest Oil Derrick">
+                  <button type="button" onClick={onCaptureDerrick} data-tone="go" className={orderClass} title="Selects your Engineer and sends it to the nearest Oil Derrick">
                     Capture
                   </button>
                 </span>
@@ -1428,12 +1423,12 @@ export default function FieldOrders({
           {spareMcv && (
             <li className={extraClass('mcv')} title={fullRow('mcv') ? undefined : SPARE_MCV_WHY}>
               <span className="min-w-0">
-                <span className="text-[12px] font-semibold text-[#2dd4bf]">Spare MCV</span>
+                <span className="text-[12px] font-semibold text-[var(--cta)]">Spare MCV</span>
                 <span className="block font-semibold">{SPARE_MCV_TEXT}</span>
               </span>
               {fullRow('mcv') && <span className="block text-[11px] text-[#7b8a99]">{SPARE_MCV_WHY}</span>}
               <span className={fullRow('mcv') ? 'mt-1 block' : 'shrink-0'}>
-                <button type="button" onClick={onDeployMcv} className={actionClass} title="Drives your MCV to open ground by fresh ore and unpacks it there">
+                <button type="button" onClick={onDeployMcv} data-tone="go" className={orderClass} title="Drives your MCV to open ground by fresh ore and unpacks it there">
                   Deploy MCV
                 </button>
               </span>
@@ -1442,7 +1437,7 @@ export default function FieldOrders({
           {goalShown && lateGoal && (
             <li className={extraClass('goal')} title={fullRow('goal') || goalState ? undefined : goalWhy}>
               <span className="min-w-0">
-                <span className="text-[12px] font-semibold text-[#2dd4bf]">Next goal</span>
+                <span className="text-[12px] font-semibold text-[var(--cta)]">Next goal</span>
                 <span className="block font-semibold">{lateText}</span>
               </span>
               {fullRow('goal') && <span className="block text-[11px] text-[#7b8a99]">{goalState ?? goalWhy}</span>}

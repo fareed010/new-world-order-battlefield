@@ -6,7 +6,7 @@ import NationEmblem from '@/app/components/NationEmblem';
 import { nationAccent } from '@/app/theme/nations';
 import type { HudSnapshot } from '../game/controller';
 import { ORE_LOW_SECONDS, oreLeftText, powerLineText, trackFunds, type FundsTrack } from '../game/hudText';
-import { PANEL, clock } from './ui';
+import { Figure, HudFact, Meter, STRIP, Ticker, clock, edge } from './ui';
 
 const LOW_POWER = 'Low power: production and construction run at half speed, defences fire at half rate, radar is offline';
 
@@ -17,75 +17,73 @@ export default function ResourceBar({ hud, nationId, matchLabel, compact = false
   const max = Math.max(hud.powerProduced, hud.powerConsumed, 1);
   const ore = hud.baseOre;
   const oreShown = !!ore && ore.secondsLeft !== null && (ore.low || ore.secondsLeft < 2 * ORE_LOW_SECONDS);
+  const oreLow = oreShown && ore.low;
+  const income = `+$${(hud.incomePerMin ?? 0).toLocaleString('en-US')}`;
   if (compact)
     return (
-      <div className={`${PANEL} flex h-11 min-w-0 items-stretch border-t-2 text-[11px] leading-[13px]`} style={{ borderTopColor: nationAccent(nationId) }}>
+      <div className={`${STRIP} flex h-11 min-w-0 items-center gap-2.5 pl-6 pr-4`} style={edge(nationAccent(nationId))}>
         {!hud.localDefeated && (
           <>
-            <div className="relative flex w-[92px] flex-col justify-center border-r border-[var(--line)] px-2">
+            <div className="relative flex w-[72px] flex-col gap-0.5">
               <Funds credits={hud.credits} quiet={!!hud.catchUp} compact />
-              <span className={`truncate ${oreShown && ore.low ? 'text-[var(--warn)]' : 'text-[var(--text-muted)]'}`}>
-                {oreShown && ore.low ? 'Ore running out' : hud.incomePerMin === null ? 'Funds' : `+$${hud.incomePerMin.toLocaleString('en-US')}/min`}
-              </span>
+              <HudFact tone={oreLow ? 'warn' : undefined} className="truncate">
+                {oreLow ? 'Ore is low' : hud.incomePerMin === null ? 'Funds' : `${income}/min`}
+              </HudFact>
             </div>
-            <div className="flex w-[84px] flex-col justify-center border-r border-[var(--line)] px-2">
-              <span className="font-mono text-[14px] font-semibold leading-[18px] tabular-nums text-[var(--text-strong)]">
+            <div className="flex w-[62px] flex-col gap-0.5">
+              <Figure tone={hud.lowPower ? 'err' : undefined}>
                 {hud.powerConsumed}/{hud.powerProduced}
-              </span>
-              <span className={`truncate ${hud.lowPower ? 'font-semibold text-[var(--err)]' : 'text-[var(--text-muted)]'}`}>{hud.lowPower ? 'Low power' : hud.powerProduced === 0 ? 'No power' : 'Power OK'}</span>
+              </Figure>
+              <HudFact tone={hud.lowPower ? 'err' : undefined} className="truncate">
+                {hud.lowPower ? 'Low power' : hud.powerProduced === 0 ? 'No power' : 'Power'}
+              </HudFact>
             </div>
           </>
         )}
-        <div className="flex w-[56px] flex-col justify-center px-2">
-          <span className="font-mono text-[14px] font-semibold leading-[18px] tabular-nums text-[var(--text-strong)]">{clock(hud.elapsedSeconds)}</span>
-          <span className="truncate text-[var(--text-muted)]">{hud.speedPct !== 100 ? `${hud.speedPct / 100}x` : 'Time'}</span>
+        <div className="flex w-[40px] flex-col gap-0.5">
+          <Figure>{clock(hud.elapsedSeconds)}</Figure>
+          <HudFact className="truncate">{hud.speedPct !== 100 ? `${hud.speedPct / 100}x` : 'Time'}</HudFact>
         </div>
       </div>
     );
   return (
-    <div className={`${PANEL} flex h-[52px] items-stretch border-t-2`} style={{ borderTopColor: nationAccent(nationId) }}>
-      <div className="flex w-11 items-center justify-center border-r border-[var(--line)]" title={`${hud.countryName}: ${hud.passiveDetail}`}>
-        <NationEmblem nation={nationId} size={26} />
+    <div className={`${STRIP} flex h-[56px] items-center gap-3.5 pl-6 pr-5`} style={edge(nationAccent(nationId))}>
+      <div className="flex items-center" title={`${hud.countryName}: ${hud.passiveDetail}`}>
+        <NationEmblem nation={nationId} size={28} />
         <span className="sr-only">{hud.countryName}</span>
       </div>
       {!hud.localDefeated && (
         <>
-          <div className="flex w-[186px] flex-col justify-center border-r border-[var(--line)] px-2.5">
+          <div className="flex w-[138px] flex-col gap-0.5" title={oreShown ? `${oreLeftText(ore.secondsLeft!, ore.credits)}. Expand to fresh ore before it runs out.` : 'Harvest income over the last minute'}>
             <Funds credits={hud.credits} quiet={!!hud.catchUp} />
-            <div
-              className={`truncate text-[12px] leading-[14px] ${oreShown && ore.low ? 'text-[var(--warn)]' : 'text-[var(--text-muted)]'}`}
-              title={oreShown ? `${oreLeftText(ore.secondsLeft!, ore.credits)}. Expand to fresh ore before it runs out.` : 'Harvest income over the last minute'}
-            >
-              {oreShown && ore.low ? (
-                ore.credits === 0 ? 'Ore nearby is used up' : `Ore left: about ${Math.max(1, Math.round(ore.secondsLeft! / 60))} min`
-              ) : hud.incomePerMin === null ? (
-                'Income: measuring'
-              ) : (
-                <>
-                  <span className="font-mono tabular-nums">+${hud.incomePerMin.toLocaleString('en-US')}</span> a minute
-                </>
-              )}
-            </div>
+            <HudFact tone={oreLow ? 'warn' : undefined} className="truncate">
+              {oreLow
+                ? ore.credits === 0
+                  ? 'Ore nearby is used up'
+                  : `Ore left: about ${Math.max(1, Math.round(ore.secondsLeft! / 60))} min`
+                : hud.incomePerMin === null
+                  ? 'Income: measuring'
+                  : `${income} a minute`}
+            </HudFact>
           </div>
-          <div className="flex w-[186px] flex-col justify-center gap-1 border-r border-[var(--line)] px-2.5" title={hud.lowPower ? LOW_POWER : `Power ${power.grid}${power.pending ? `, ${power.pending}` : ''}`}>
-            <div className="flex items-center gap-1.5 leading-none">
-              <Glyph id="power" className={`h-4 w-4 ${hud.lowPower ? 'text-[var(--err)]' : 'text-[var(--ok)]'}`} />
-              <span className="font-mono text-[14px] font-semibold tabular-nums text-[var(--text-strong)]">
+          <div className="flex w-[146px] flex-col gap-[5px]" title={hud.lowPower ? LOW_POWER : `Power ${power.grid}${power.pending ? `, ${power.pending}` : ''}`}>
+            <div className="flex items-center gap-1.5">
+              <Glyph id="power" className={`-ml-0.5 h-[18px] w-[18px] ${hud.lowPower ? 'text-[var(--err)]' : 'text-[var(--ok)]'}`} />
+              <Figure className="text-[24px]">
+                <span className="sr-only">Power </span>
                 {hud.powerConsumed}/{hud.powerProduced}
-              </span>
-              <span aria-hidden className="relative ml-auto h-1.5 w-14 bg-[var(--line)]">
-                <span className={`absolute inset-y-0 left-0 ${hud.lowPower ? 'bg-[var(--err)]' : 'bg-[var(--ok)]'}`} style={{ width: `${(Math.min(hud.powerConsumed, hud.powerProduced) / max) * 100}%` }} />
-              </span>
+              </Figure>
+              <Meter share={Math.min(hud.powerConsumed, hud.powerProduced) / max} tone={hud.lowPower ? 'err' : 'ok'} className="ml-auto w-14" />
             </div>
-            <div className={`truncate text-[12px] leading-[14px] ${hud.lowPower ? 'font-semibold text-[var(--err)]' : 'text-[var(--text-muted)]'}`}>
-              {hud.lowPower ? 'Low power: half speed' : power.pending ? power.pending : hud.powerProduced === 0 ? 'No power yet' : `Power OK, ${spare} spare`}
-            </div>
+            <HudFact tone={hud.lowPower ? 'err' : undefined} className="truncate">
+              {hud.lowPower ? 'Low power: half speed' : hud.powerPending ? `${hud.powerPending > 0 ? '+' : '−'}${Math.abs(hud.powerPending)} when it is built` : hud.powerProduced === 0 ? 'No power yet' : `${spare} to spare`}
+            </HudFact>
           </div>
         </>
       )}
-      <div className="flex w-[84px] flex-col justify-center px-2.5" title={matchLabel}>
-        <span className="font-mono text-[14px] font-semibold leading-[18px] tabular-nums text-[var(--text-strong)]">{clock(hud.elapsedSeconds)}</span>
-        <span className="truncate text-[12px] leading-[14px] text-[var(--text-muted)]">{hud.speedPct !== 100 ? `Speed ${hud.speedPct / 100}x` : matchLabel}</span>
+      <div className="flex w-[46px] flex-col gap-[5px]" title={matchLabel}>
+        <Figure className="text-[24px]">{clock(hud.elapsedSeconds)}</Figure>
+        <HudFact className="truncate">{hud.speedPct !== 100 ? `Speed ${hud.speedPct / 100}x` : 'Time'}</HudFact>
       </div>
     </div>
   );
@@ -103,15 +101,15 @@ function Funds({ credits, quiet, compact = false }: { credits: number; quiet: bo
     return () => clearTimeout(t);
   }, [chip]);
   return (
-    <div className={`flex items-baseline gap-2 ${compact ? 'leading-[18px]' : 'leading-[26px]'}`}>
-      <span className={`font-mono ${compact ? 'text-[15px]' : 'text-[24px]'} font-semibold tabular-nums text-[var(--text-strong)]`}>
-        <span className="sr-only">Funds </span>${credits.toLocaleString('en-US')}
-      </span>
+    <div className="flex items-baseline gap-2">
+      <Figure size={compact ? 'm' : 'l'}>
+        <span className="sr-only">Funds </span>$<Ticker value={credits} />
+      </Figure>
       {chip && (
-        <span key={chip.n} aria-hidden className={`funds-chip ${compact ? 'absolute left-2 top-full bg-[var(--panel-solid)] px-1' : ''} font-mono text-[12px] font-semibold tabular-nums ${chip.delta > 0 ? 'text-[var(--ok)]' : 'text-[var(--err)]'}`}>
+        <Figure size="s" tone={chip.delta > 0 ? 'ok' : 'err'} key={chip.n} aria-hidden className={`hud-chip ${compact ? 'absolute left-0 top-full bg-[var(--panel-solid)] px-1.5 py-0.5' : ''}`}>
           {chip.delta > 0 ? '+' : '−'}
           {Math.abs(chip.delta).toLocaleString('en-US')}
-        </span>
+        </Figure>
       )}
     </div>
   );

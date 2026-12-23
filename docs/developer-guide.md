@@ -44,6 +44,7 @@ commands do. The full contract, with the drawing budget, is [loops/00-contract.m
 - `pacing.ts` lowers the drawing effort when frames come slowly. `BattleView.ts` is what `GameController` draws through.
 - **2D fallback:** `useBattleWorld.ts` keeps the 2D canvas (`game/renderer.ts`) without WebGL2, when 3D cannot be built, or
   when the player picks 2D. The HUD and orders work on both, so try a HUD or input change in both.
+- The HUD over both is built from one kit, `hud/ui.tsx`; the note at the top of `hud/hud.css` says how to build a part.
 - Work on one module at a time in `/dev3d` (development only; parameters in `src/app/dev3d/params.ts`) and take pictures
   with `npm run shot`. In a match, the console has `window.__game`.
 

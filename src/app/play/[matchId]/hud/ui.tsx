@@ -1,13 +1,97 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+/** The HUD's kit: how each part is meant to be used stands at the top of hud.css. */
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
 import Glyph from '@/app/components/icons/Glyph';
+import { reducedMotionNow } from '@/app/shell/motion';
 
-/** The one panel surface of the desktop HUD: about 90% solid, no blur (frame rate and legibility). */
-export const PANEL = 'pointer-events-auto border border-[var(--line)] bg-[var(--panel)] text-[var(--text)]';
+/** A flat dark plate: maps, lists, anything large. */
+export const PANEL = 'hud-panel';
+/** The same with nothing shining through: popovers and tooltips. */
+export const POPOVER = 'hud-panel hud-solid';
+/** One slanted dark bar. Not clipped, so a popover may hang on it. */
+export const STRIP = 'hud-strip';
+/** The left end of a STRIP or HudNote in a colour of its own. */
+export const edge = (color: string) => ({ '--edge': color }) as CSSProperties;
 
-/** A key hint. Touch screens have no keys to press, so they never show one. */
+export type Tone = 'main' | 'ok' | 'warn' | 'err' | 'dim';
+type Text = { tone?: Tone; className?: string; children: ReactNode } & Pick<HTMLAttributes<HTMLSpanElement>, 'title' | 'id' | 'aria-hidden'>;
+
+/** A number. Its digits keep their width, so it does not jitter while it changes. */
+export function Figure({ size = 'm', tone, className = '', children, ...rest }: Text & { size?: 'l' | 'm' | 's' }) {
+  return (
+    <span data-size={size} data-tone={tone} className={`hud-figure ${className}`} {...rest}>
+      {children}
+    </span>
+  );
+}
+
+/** A heading or a name, in capitals. */
+export function HudLabel({ tone, className = '', children, ...rest }: Text) {
+  return (
+    <span data-tone={tone} className={`hud-label ${className}`} {...rest}>
+      {children}
+    </span>
+  );
+}
+
+/** A short line of fact under a figure or a name. */
+export function HudFact({ tone, className = '', children, ...rest }: Text) {
+  return (
+    <span data-tone={tone} className={`hud-fact ${className}`} {...rest}>
+      {children}
+    </span>
+  );
+}
+
+const TONE_COLOR: Record<Tone, string> = { main: 'var(--cta)', ok: 'var(--ok)', warn: 'var(--warn)', err: 'var(--err)', dim: 'var(--text-dim)' };
+
+/** A sentence to the player on a plate; the edge says how much it matters. */
+export function HudNote({ tone = 'dim', className = '', children, ...rest }: { tone?: Tone; className?: string; children: ReactNode } & Pick<HTMLAttributes<HTMLDivElement>, 'role' | 'title' | 'id' | 'aria-label'>) {
+  return (
+    <div className={`hud-note ${className}`} style={edge(TONE_COLOR[tone])} {...rest}>
+      {children}
+    </div>
+  );
+}
+
+/** A level from 0 to 1. Decorative: its number stands beside it. */
+export function Meter({ share, tone = 'main', className = 'w-16' }: { share: number; tone?: Tone; className?: string }) {
+  const style = { '--level': `${Math.round(Math.max(0, Math.min(1, share)) * 100)}%`, '--tone': TONE_COLOR[tone] } as CSSProperties;
+  return <span aria-hidden className={`hud-meter ${className}`} style={style} />;
+}
+
+const TICK_MS = 350;
+
+/** A whole number that runs to its new value. It writes its own text: React only hears of the value, never of the steps. */
+export function Ticker({ value }: { value: number }) {
+  const at = useRef<HTMLSpanElement>(null);
+  const shown = useRef(value);
+  const [first] = useState(value);
+  useEffect(() => {
+    const el = at.current;
+    const from = shown.current;
+    if (!el) return;
+    const write = (n: number) => {
+      shown.current = n;
+      el.textContent = n.toLocaleString('en-US');
+    };
+    if (from === value || reducedMotionNow()) return write(value);
+    const t0 = performance.now();
+    let id = 0;
+    const step = (now: number) => {
+      const k = Math.max(0, Math.min(1, (now - t0) / TICK_MS));
+      write(Math.round(from + (value - from) * (1 - (1 - k) ** 3)));
+      if (k < 1) id = requestAnimationFrame(step);
+    };
+    id = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(id);
+  }, [value]);
+  return <span ref={at}>{first.toLocaleString('en-US')}</span>;
+}
+
+/** A key hint: a pale cap with dark letters (a text colour class colours the cap). Touch screens never show one. */
 export function KeyCap({ k, className = '' }: { k: string; className?: string }) {
   return (
-    <kbd aria-hidden className={`inline-flex h-4 min-w-4 items-center justify-center border border-current px-0.5 font-mono text-[11px] font-semibold leading-none opacity-80 pointer-coarse:hidden ${className}`}>
+    <kbd aria-hidden className={`hud-key ${className}`}>
       {k}
     </kbd>
   );
@@ -19,15 +103,11 @@ export function clock(seconds: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-const TONE = {
-  plain: 'border-[var(--line-strong)] text-[var(--text)] hover:bg-[var(--panel-raised)] hover:text-[var(--text-strong)]',
-  main: 'border-[var(--cta)] text-[var(--cta)] hover:bg-[color-mix(in_srgb,var(--cta)_14%,transparent)]',
-  danger: 'border-[var(--err)] text-[var(--err)] hover:bg-[color-mix(in_srgb,var(--err)_14%,transparent)]',
-} as const;
+type Press = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'>;
 
 /**
- * A HUD button: icon, words, key. `on` is the armed or open state (teal). A control another seat holds
- * stays visible, dimmed, and its tooltip says who holds it.
+ * A HUD button: icon, words, key. A control another seat holds stays visible, dimmed (`off`), and its tooltip says who
+ * holds it.
  */
 export function HudButton({
   icon,
@@ -37,6 +117,7 @@ export function HudButton({
   tone = 'plain',
   off = false,
   iconOnly = false,
+  stack = false,
   className = '',
   children,
   ...rest
@@ -44,29 +125,37 @@ export function HudButton({
   icon?: string;
   label: string;
   k?: string;
+  /** Armed, open or switched on. */
   on?: boolean;
-  tone?: keyof typeof TONE;
+  /** `go` is the next step and stands alone on the screen; `main` is a step worth taking; `ready` flashes once. */
+  tone?: 'plain' | 'go' | 'main' | 'ready' | 'danger';
   /** Not usable now: dimmed, still answers a click with the reason. */
   off?: boolean;
   /** The label is for screen readers only. */
   iconOnly?: boolean;
+  /** The icon stands over the words. */
+  stack?: boolean;
   children?: ReactNode;
-} & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'>) {
+} & Press) {
   return (
-    <button
-      type="button"
-      aria-disabled={off || undefined}
-      aria-keyshortcuts={k}
-      className={`flex h-9 min-w-0 items-center justify-center gap-1.5 border px-2 text-[13px] font-medium leading-none transition-colors duration-150 pointer-coarse:h-11 ${
-        on ? 'border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_18%,transparent)] text-[var(--text-strong)]' : off ? 'cursor-not-allowed border-[var(--line)] text-[var(--text-dim)]' : TONE[tone]
-      } ${className}`}
-      {...rest}
-    >
-      {icon && <Glyph id={icon} className="h-4 w-4" />}
-      <span className={iconOnly ? 'sr-only' : 'flex min-w-0 max-w-full items-center gap-1'}>
-        <span className="truncate">{label}</span>
+    <button type="button" aria-disabled={off || undefined} aria-keyshortcuts={k} data-on={on || undefined} data-tone={tone === 'plain' ? undefined : tone} data-stack={stack || undefined} className={`hud-btn ${className}`} {...rest}>
+      {icon && <Glyph id={icon} className="h-[18px] w-[18px]" />}
+      <span className="flex min-w-0 max-w-full items-center gap-1.5">
+        <span className={iconOnly ? 'sr-only' : 'truncate'}>{label}</span>
         {k && <KeyCap k={k} />}
       </span>
+      {children}
+    </button>
+  );
+}
+
+/** One of a few of which one is always chosen. In a `tablist` give it role="tab"; elsewhere it says so by being pressed. */
+export function HudTab({ label, k, chosen, className = '', children, ...rest }: { label: string; k?: string; chosen: boolean; children?: ReactNode } & Press) {
+  const says = rest.role === 'tab' ? { 'aria-selected': chosen } : { 'aria-pressed': chosen };
+  return (
+    <button type="button" className={`hud-btn hud-tab ${className}`} {...says} {...rest}>
+      <span className="truncate">{label}</span>
+      {k && <KeyCap k={k} />}
       {children}
     </button>
   );

@@ -26,7 +26,8 @@ export default function AudioSettingsButton({
   mutedLabelClassName,
 }: {
   placement?: 'below-end' | 'above-start' | 'above-end';
-  variant?: 'default' | 'hud';
+  /** `hud`: a button of the battle (hud/hud.css) with its words; `hud-icon`: the speaker alone. */
+  variant?: 'default' | 'hud' | 'hud-icon';
   className?: string;
   /** Overrides when the default variant's text label shows (e.g. the crowded desktop nav). */
   labelClassName?: string;
@@ -81,10 +82,10 @@ export default function AudioSettingsButton({
         ? 'left-0 bottom-full mb-2'
         : 'right-0 bottom-full mb-2';
 
-  const trigger =
-    variant === 'hud'
-      ? 'h-9 w-full gap-1.5 border border-[var(--line-strong)] px-2 text-[13px] font-medium text-[var(--text)] hover:bg-[var(--panel-raised)] pointer-coarse:h-11'
-      : 'h-9 min-w-9 gap-1.5 rounded-sm border border-[#1f2a36] bg-[rgba(13,19,26,0.85)] px-2 text-[13px] hover:border-[var(--accent)] hover:text-[#f8fafc]';
+  const inBattle = variant !== 'default';
+  const trigger = inBattle
+    ? `hud-btn ${variant === 'hud' ? 'w-full justify-start' : 'h-11'}`
+    : `inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors pointer-coarse:min-h-10 pointer-coarse:min-w-10 h-9 min-w-9 gap-1.5 border border-[var(--line)] bg-[rgba(13,19,26,0.85)] px-2 text-[13px] hover:border-[var(--accent)] hover:text-[var(--text-strong)] ${allMuted ? 'text-[var(--cta)]' : 'text-[var(--text-muted)]'}`;
 
   return (
     <div
@@ -125,11 +126,11 @@ export default function AudioSettingsButton({
           if (!open) dismissToastKey('sound-toggle');
           setOpen((o) => !o);
         }}
-        className={`inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors pointer-coarse:min-h-10 pointer-coarse:min-w-10 ${trigger} ${variant === 'hud' ? '' : allMuted ? 'text-[var(--cta)]' : 'text-[#94a3b8]'}`}
+        className={trigger}
       >
-        <SpeakerIcon muted={allMuted} className={variant === 'hud' ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
-        {variant === 'hud' ? (
-          <span>{allMuted ? 'Sound off' : 'Sound on'}</span>
+        <SpeakerIcon muted={allMuted} className={inBattle ? 'h-[18px] w-[18px]' : 'h-4 w-4'} />
+        {inBattle ? (
+          <span className={variant === 'hud-icon' ? 'sr-only' : ''}>{allMuted ? 'Sound off' : 'Sound on'}</span>
         ) : (
           <span className={(allMuted ? mutedLabelClassName : undefined) ?? labelClassName ?? (allMuted ? 'hidden sm:inline' : 'hidden md:inline')}>{allMuted ? 'Sound off' : 'Sound on'}</span>
         )}
@@ -140,7 +141,7 @@ export default function AudioSettingsButton({
           id={panelId}
           role="dialog"
           aria-label="Audio settings"
-          className={`bf-ticks absolute z-50 w-72 rounded-sm border border-[#1f2a36] bg-[#0d131a] shadow-md shadow-black/40 ${pos}`}
+          className={`bf-ticks absolute z-50 w-72 border border-[var(--line)] bg-[var(--panel-solid)] shadow-md shadow-black/40 ${pos}`}
         >
           {/* Playtest 9: on a phone (no M key) the speaker turned sound on in one tap but the next tap
               opened this mix, so muting again meant finding the small Master toggle. One tap here. */}
@@ -151,7 +152,7 @@ export default function AudioSettingsButton({
                 updateBus('master', { muted: true });
                 close(true);
               }}
-              className="flex min-h-[40px] w-full items-center gap-2 border-b border-[#1f2a36] px-3 text-[14px] font-semibold text-[#f8fafc] hover:bg-[#16202b]"
+              className="flex min-h-[40px] w-full items-center gap-2 border-b border-[var(--line)] px-3 text-[14px] font-semibold text-[var(--text-strong)] hover:bg-[var(--panel-raised)]"
             >
               <SpeakerIcon muted className="h-4 w-4" />
               Turn sound off
@@ -159,7 +160,7 @@ export default function AudioSettingsButton({
           )}
           <AudioMixer idPrefix={panelId} />
           {/* Playtest 11: 'Sound starts off. Unmute Master' stayed while sound was on. */}
-          <p className="border-t border-[#1f2a36] px-3 py-2 text-[11px] leading-snug text-[#94a3b8]">
+          <p className="border-t border-[var(--line)] px-3 py-2 text-[11px] leading-snug text-[var(--text-muted)]">
             {allMuted ? 'Sound is off. Unmute Master to hear it' : 'Sound is on. Mute Master to silence it'}
             {(letterShortcuts || muteKeyClaimed()) && <span className="pointer-coarse:hidden"> (or press M)</span>}. Saved on this device.
           </p>

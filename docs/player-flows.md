@@ -542,16 +542,16 @@ The lobby has its own bar. The game has none of this.
 
 - One token set for menus and match: `:root` in `src/app/globals.css`. `.briefing` (`src/app/lobby/briefing.css`) only adds the menu page background. `src/app/theme/__checks__/tokens.ts` checks contrast, a single definition per token, and that every `var()` resolves.
 - `--line` edges static panels. `--line-strong` edges anything clickable and reaches 3:1 on every surface.
-- Nation accents and `NationEmblem` marks live in `src/app/theme/nations.ts` and `src/app/components/NationEmblem.tsx`. They colour the emblem, a HUD frame hairline and the loading screen, never units, the minimap or a status.
-- Fonts are the existing ones. Words are sans, sentence case. Mono is for numbers, timers, codes and keys. Screens not yet redesigned still use the older mono uppercase labels.
+- Nation accents and `NationEmblem` marks live in `src/app/theme/nations.ts` and `src/app/components/NationEmblem.tsx`. They colour the emblem, the left end of the funds bar and the loading screen, never units, the minimap or a status.
+- Names, labels and numbers wear the menu's condensed face (`--display`); whole sentences are Geist. In the battle, numbers use the same letters with digits of one width.
+- The battle's parts (buttons, tabs, plates, figures, key caps) come from `play/[matchId]/hud/ui.tsx`; how to use them stands at the top of `hud/hud.css`, and `hud/__checks__/look.ts` fails when a HUD file brings its own colours, corners or letters.
 
 ### 9.2 Rules
 
-- **Amber:** one primary action per screen.
-- **Teal:** active, focus and selected.
+- **Amber:** the next step, one per screen, and whatever is armed, focused or switched on. The pale plate marks the one chosen of a few (tabs, views, speeds).
 - **Green, sky, orange, red:** yours or OK, ally or information, caution or a leaving ally, enemy or danger.
 - **Neutral slate:** everything else.
-- **Shapes:** squared panels, `rounded-sm` at most, 1 px hairlines, corner ticks on hero panels.
+- **Shapes:** dark plates; whatever can be pressed is slanted, large surfaces are square.
 - **Effects:** no gradients beyond the existing subtle panel vignette, no drop-shadow glows, no bounce or scale-pop animations. Transitions are 120-160 ms opacity or translate and are disabled under reduced motion.
 - **Imagery:** our sprites, NationEmblem, MapPreview and the globe only.
 

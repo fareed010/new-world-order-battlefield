@@ -1,0 +1,400 @@
+/*
+ * How to build a HUD part. The battle wears the main menu's lettering, slant and amber.
+ *
+ * 1. Take the parts from hud/ui.tsx; write no button, key cap or number of your own.
+ *      Surface   PANEL  a flat dark plate: maps, lists, popovers, anything large
+ *                STRIP  one slanted dark bar; --edge={colour} paints its left end (whose, or how bad)
+ *      Press     HudButton  tone: plain | go (THE next step, one on a screen) | main (a step worth taking) | ready | danger
+ *                           on = armed or switched on; off = not now, still answers a press with the reason;
+ *                           stack = icon over word; iconOnly = the word is for screen readers
+ *                HudTab     one of a few, always one chosen (views, build categories, speeds)
+ *      Read      Figure     a number: size l | m | s, tone; digits keep their width
+ *                Ticker     a whole number that runs to its new value (money)
+ *                Meter      a level from 0 to 1 in slanted blocks
+ *                HudLabel   a heading or name, HudFact a short line under it, HudNote a sentence on a plate
+ *                KeyCap     a key; its text colour is the colour of the cap; touch screens never show it
+ *      Over the bare world, with no plate: add `hud-bare`.
+ * 2. Colour comes from the tokens in globals.css and says one thing: --cta the choice and the next step, --ok health and
+ *    ready, --warn caution, --err danger and enemies, --info time running. A nation's colour only says whose something is.
+ * 3. Numbers and names in the display face (15 px or more, it is narrow); whole sentences in the text face, 12 px or more.
+ * 4. A state is an attribute (data-on, data-tone), never a second set of colour classes. Tailwind classes are for place and
+ *    size: this file is in the components layer, so any of them wins over it.
+ * 5. Nothing per frame through React, no blur, no movement that carries the only information (it stops with reduced motion).
+ *    A slanted part is clipped, so nothing may hang out of it: hang a popover on a wrapper, or on a STRIP (not clipped).
+ * hud/__checks__/look.ts holds 2 and 3.
+ */
+@layer theme, base, components, utilities;
+
+@layer components {
+  /* Surfaces. */
+  .hud-panel {
+    pointer-events: auto;
+    border: 1px solid transparent;
+    background: var(--plate);
+    color: var(--text);
+  }
+  .hud-solid {
+    background: var(--panel-solid);
+    box-shadow: 0 8px 28px var(--shade);
+  }
+  .hud-strip {
+    pointer-events: auto;
+    position: relative;
+    isolation: isolate;
+    color: var(--text);
+  }
+  .hud-strip::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    clip-path: var(--slant);
+    background: linear-gradient(90deg, var(--edge, transparent) 0 14px, transparent 14px), var(--plate);
+  }
+
+  /* Reading. Extra Condensed has no digits of one width; the same letters at 56% of Saira's own width do. */
+  .hud-figure {
+    font: 700 20px / 1 var(--font-figure), var(--display);
+    font-stretch: 56%;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    color: var(--text-strong);
+  }
+  .hud-figure[data-size='l'] {
+    font-size: 32px;
+  }
+  .hud-figure[data-size='s'] {
+    font-size: 17px;
+  }
+  .hud-label {
+    font: 700 17px / 1.05 var(--display);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-strong);
+  }
+  .hud-fact {
+    font: 500 15px / 1.05 var(--font-figure), var(--display);
+    font-stretch: 56%;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.03em;
+    color: var(--text-muted);
+  }
+  :is(.hud-figure, .hud-label, .hud-fact, .hud-note)[data-tone='main'] {
+    color: var(--cta);
+  }
+  :is(.hud-figure, .hud-label, .hud-fact)[data-tone='ok'] {
+    color: var(--ok);
+  }
+  :is(.hud-figure, .hud-label, .hud-fact)[data-tone='warn'] {
+    color: var(--warn);
+  }
+  :is(.hud-figure, .hud-label, .hud-fact)[data-tone='err'] {
+    color: var(--err);
+  }
+  :is(.hud-figure, .hud-label, .hud-fact)[data-tone='dim'] {
+    color: var(--text-muted);
+  }
+  .hud-bare {
+    text-shadow: 0 1px 2px var(--shade), 0 0 6px var(--shade);
+  }
+  .hud-note {
+    pointer-events: auto;
+    padding: 9px 16px 10px 14px;
+    border-left: 5px solid var(--edge, var(--steel));
+    background: var(--plate);
+    font-size: 14px;
+    line-height: 1.35;
+    color: var(--text-strong);
+  }
+  .hud-meter {
+    --blocks: repeating-linear-gradient(105deg, black 0 5px, transparent 6px 8px);
+    display: block;
+    height: 10px;
+    mask: var(--blocks);
+    background: linear-gradient(90deg, var(--tone, var(--cta)) var(--level), var(--wash-hover) var(--level));
+  }
+  .hud-key {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 4px;
+    background: currentColor;
+    font: 700 14px / 1 var(--display);
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--steel);
+    -webkit-text-fill-color: var(--ink);
+  }
+  @media (pointer: coarse) {
+    .hud-key {
+      display: none;
+    }
+  }
+
+  /* Pressing. */
+  .hud-btn {
+    --bar: transparent;
+    --bar-w: 0px;
+    --foot: transparent;
+    --face: var(--wash);
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-width: 0;
+    height: 36px;
+    padding: 0 14px;
+    clip-path: var(--slant-s);
+    background:
+      linear-gradient(90deg, var(--bar) 0 var(--bar-w), transparent var(--bar-w)),
+      linear-gradient(0deg, var(--foot) 0 3px, transparent 3px),
+      linear-gradient(var(--face), var(--face)),
+      var(--plate);
+    pointer-events: auto;
+    user-select: none;
+    font: 700 17px / 1 var(--display);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: var(--text-strong);
+    cursor: pointer;
+    transition: color 120ms, translate 120ms var(--ease);
+  }
+  .hud-btn[data-stack] {
+    flex-direction: column;
+    gap: 5px;
+    height: 48px;
+    padding: 0 8px;
+  }
+  @media (pointer: coarse) {
+    .hud-btn {
+      height: 44px;
+    }
+  }
+  .hud-btn:hover {
+    --face: var(--wash-hover);
+  }
+  .hud-btn[data-tone='main'] {
+    --bar: var(--cta);
+    --bar-w: 11px;
+    padding-left: 20px;
+    color: var(--cta);
+  }
+  .hud-btn[data-stack][data-tone='main'] {
+    --bar: transparent;
+    --foot: var(--cta);
+    padding-left: 8px;
+  }
+  .hud-btn[data-tone='ready'] {
+    --foot: var(--ok);
+  }
+  .hud-btn[data-tone='danger'] {
+    --foot: var(--err);
+    color: var(--err);
+  }
+  .hud-btn[data-tone='danger']:hover {
+    --face: color-mix(in srgb, var(--err) 26%, transparent);
+    color: var(--text-strong);
+  }
+  .hud-btn:is([data-on], [data-tone='go']) {
+    --face: var(--cta);
+    color: var(--ink);
+  }
+  .hud-btn:is([data-on], [data-tone='go']):hover {
+    --face: var(--cta-hover);
+  }
+  .hud-tab:is([aria-selected='true'], [aria-pressed='true']) {
+    --face: var(--bone);
+    color: var(--ink);
+  }
+  .hud-tab:is([aria-selected='false'], [aria-pressed='false']) {
+    color: var(--text);
+  }
+  .hud-btn[aria-disabled='true'] {
+    --foot: transparent;
+    --face: transparent;
+    color: var(--text-dim);
+    cursor: not-allowed;
+  }
+  /* The keys stand on it: the menu's lit row. */
+  .hud-btn:focus-visible {
+    --bar: var(--cta);
+    --bar-w: 11px;
+    --face: var(--lit);
+    outline: none;
+    color: var(--text-strong);
+  }
+  .hud-btn:is([data-on], [data-tone='go'], [aria-selected='true'], [aria-pressed='true']):focus-visible {
+    --bar: var(--ink);
+    --face: var(--cta-hover);
+    color: var(--ink);
+  }
+  .hud-btn:not([aria-disabled='true']):active {
+    --face: var(--cta-hover);
+    color: var(--ink);
+    translate: 0 1px;
+    transition: none;
+  }
+  /* On a bright face every word and cap follows the button. */
+  .hud-btn:is([data-on], [data-tone='go'], [aria-selected='true'], :active:not([aria-disabled='true'])) .hud-key,
+  .hud-tab[aria-pressed='true'] .hud-key {
+    color: var(--ink);
+    -webkit-text-fill-color: var(--bone);
+  }
+
+  /* A build card: the thing itself is what you look at; name, price and one line of state around it. */
+  .hud-card {
+    --bar: transparent;
+    --face: var(--wash);
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    padding: 5px 9px 5px 12px;
+    clip-path: var(--slant-s);
+    background:
+      linear-gradient(90deg, var(--bar) 0 9px, transparent 9px),
+      linear-gradient(var(--face), var(--face)),
+      var(--panel-solid);
+    text-align: left;
+    color: var(--text-strong);
+    cursor: pointer;
+  }
+  .hud-card:hover {
+    --face: var(--wash-hover);
+  }
+  .hud-card[aria-disabled='true'] {
+    cursor: not-allowed;
+    color: var(--text-muted);
+  }
+  .hud-card[aria-disabled='true']:not([data-poor]) {
+    --face: transparent;
+  }
+  .hud-card[data-next] {
+    --bar: var(--cta);
+  }
+  .hud-card[data-needed] {
+    --bar: var(--cta);
+    --face: var(--lit);
+  }
+  .hud-card:is(:focus-visible, [data-cursor]) {
+    --bar: var(--cta);
+    --face: var(--lit);
+    outline: none;
+  }
+  .hud-card:is([data-active], :active:not([aria-disabled='true'])) {
+    --face: var(--cta);
+    color: var(--ink);
+  }
+  .hud-card :is(.hud-label, .hud-figure:not([data-tone])),
+  .hud-card:is([data-active], :active:not([aria-disabled='true'])) :is(.hud-figure, .hud-fact)[class] {
+    color: inherit;
+  }
+  .hud-card-work {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 4px;
+    background: var(--cta);
+  }
+  .hud-corner {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    background: var(--panel-solid);
+    background-image: linear-gradient(var(--wash-hover), var(--wash-hover));
+    font-size: 15px;
+    line-height: 1;
+    color: var(--text-strong);
+  }
+  .hud-corner:is(:hover, :focus-visible) {
+    outline: none;
+    background: var(--cta);
+    color: var(--ink);
+  }
+  .hud-corner[aria-pressed='true'] {
+    background: var(--ok);
+    color: var(--ink);
+  }
+  .hud-corner:disabled {
+    background: var(--panel-solid);
+    color: var(--text-dim);
+  }
+  @media (pointer: coarse) {
+    .hud-corner {
+      width: 44px;
+      height: 44px;
+      font-size: 18px;
+    }
+  }
+
+  /* Once: what was waited for is there. */
+  .hud-btn[data-tone='ready']::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: var(--ok);
+    opacity: 0;
+    animation: hud-flash 700ms ease-out;
+  }
+  /* What just came in or went out. */
+  .hud-chip {
+    animation: hud-chip 1400ms ease-out forwards;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html:not([data-motion='full']) .hud-btn[data-tone='ready']::after,
+    html:not([data-motion='full']) .hud-chip {
+      animation: none;
+    }
+    html:not([data-motion='full']) .hud-btn {
+      translate: none;
+      transition: none;
+    }
+  }
+  html[data-motion='reduce'] .hud-btn[data-tone='ready']::after,
+  html[data-motion='reduce'] .hud-chip {
+    animation: none;
+  }
+  html[data-motion='reduce'] .hud-btn {
+    translate: none;
+    transition: none;
+  }
+  @media (forced-colors: active) {
+    :is(.hud-btn, .hud-card, .hud-corner):focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+    .hud-btn:is([data-on], [aria-selected='true'], [aria-pressed='true']) {
+      border: 2px solid Highlight;
+    }
+  }
+}
+
+@keyframes hud-flash {
+  0% {
+    opacity: 0.85;
+  }
+}
+@keyframes hud-chip {
+  0% {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  12% {
+    opacity: 1;
+    transform: none;
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
