@@ -82,6 +82,8 @@ const FLASH_S = 0.22;
 
 /** How much brighter the light of the sky is at midnight in the view from above. */
 const NIGHT_LIFT = 0.25;
+/** Exposure of a snowy night at low quality, as a share of that of a bare one. */
+const SNOW_LENS = 0.55;
 
 const DOME_HEAD = /* glsl */ `
 uniform float fade;
@@ -400,7 +402,8 @@ class DaySky implements Module3D {
     this.openLight(night);
     // Metered before the lightning, which is there to be seen.
     const { exposure, sky } = meter(this.open, env.daylight, this.shut, 1 - this.mist.amount, space, this.metered);
-    this.ctx.renderer.toneMappingExposure = exposure;
+    // Snow throws back all the light there is. The air pass dims it by moonlight; without that pass the lens has to.
+    this.ctx.renderer.toneMappingExposure = this.air ? exposure : exposure * MathUtils.lerp(1, SNOW_LENS, weather.lying * (1 - env.daylight) * (1 - space));
     if (sky > 1) {
       this.ctx.scene.environmentIntensity *= sky;
       this.openLight(night);

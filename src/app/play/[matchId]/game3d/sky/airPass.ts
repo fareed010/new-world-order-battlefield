@@ -258,7 +258,8 @@ void main() {
       }
       if ( lamps > 0 ) {
         float own = grey( color.rgb );
-        vec3 skin = color.rgb / ( own + grey( lit ) * 0.1 ) * 0.17;
+        // Dark paint stays darker than pale paint in a beam, or a lit hull would lose its shape.
+        vec3 skin = color.rgb / ( own + grey( lit ) * 0.4 ) * 0.3;
         vec3 sum = vec3( 0.0 ), spark = vec3( 0.0 );
         for ( int i = 0; i < LAMPS; i ++ ) {
           if ( i >= lamps ) break;
