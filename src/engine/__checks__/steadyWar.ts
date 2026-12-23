@@ -1,7 +1,7 @@
 /**
  * The steadier war (globe loop 77, SIM_VERSION 88; MatchConfig.steadyWar, STEADY_AI_DIFFICULTIES):
  * - Recruit makes one big attack, which arrives together about nine minutes in, and a player who only follows the
- *   taught opening with six units at home lives through it with the Construction Yard standing;
+ *   taught opening with six units at home lives through it with the Construction Yard standing (all settings of a new match);
  * - a harvester earns less than before, and exactly as before without the setting;
  * - two sims with their own AIs agree, the AIs' private state included;
  * - every level holds its superweapon as long as the older table says, which the HUD reads.
@@ -41,7 +41,7 @@ class Match {
   readonly sim: Simulation;
   private readonly ais: AIController[];
 
-  constructor(countryId: string, steadyWar: boolean) {
+  constructor(countryId: string, steadyWar: boolean, lastingOre = false) {
     const config: MatchConfig = {
       matchId: 'STEADY',
       matchSeed: 1,
@@ -52,6 +52,7 @@ class Match {
       airlift: true,
       raids: true,
       ...(steadyWar ? { steadyWar: true } : {}),
+      ...(lastingOre ? { longGuns: true, spacing: true, lastingOre: true } : {}),
     };
     this.sim = new Simulation(config);
     const newcomer = new AIController(this.sim, 'n-0', 'easy');
@@ -84,7 +85,7 @@ export function checkSteadyWar(): void {
 
   const seen: string[] = [];
   for (const country of ['usa', 'russia', 'iran']) {
-    const match = new Match(country, true);
+    const match = new Match(country, true, true);
     let most = 0;
     let at = 0;
     while (match.sim.tick < MINUTE * 12) {
