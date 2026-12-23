@@ -16,6 +16,7 @@ import { hasRidden } from './graphics';
 import { focusOffset, gridToWorld, worldToGrid, type Camera } from './iso';
 import { CONTROL_GRACE_TICKS, Pilot, turnBetween, type PilotHost, type PilotMode } from './pilot';
 import { afterLoss, bestRide, inTrouble, type RideOption } from './rideChoice';
+import { SelfDrive, type Course, type PlaceKind } from './selfDrive';
 import { SQUAD_ORDERS, Squad, type SquadOrder } from './squad';
 
 export type ViewKind = 'globe' | 'command' | PilotMode;
@@ -79,13 +80,7 @@ export interface Landmark {
   far: boolean;
   /** Which name stays where two would touch, and which one to drive to first: the higher. */
   weight: number;
-}
-
-/** A place the ridden unit drives to by itself. */
-export interface Course {
-  x: number;
-  y: number;
-  label: string;
+  kind: PlaceKind;
 }
 
 export interface CompassMark {
@@ -102,14 +97,16 @@ export function placeName(label: string): string {
   return label === label.toUpperCase() ? `the ${label.toLowerCase().replace('hq', 'HQ')}` : label;
 }
 
+const courseTo = (at: Course): Course => ({ x: at.x, y: at.y, label: placeName(at.label), kind: at.kind });
+
 /** A place this far (radians) off the look is not the one meant when the unit is told to drive on by itself. */
 const COURSE_ANGLE = 0.6;
-/** It has arrived this near (tiles), and takes the wheel again this many ticks after its player's last shot. */
-const COURSE_NEAR = 3;
-const COURSE_RESUME_TICKS = 20;
 /** Seconds without a look around after which the view turns with the road, and how fast it does. */
 const COURSE_LOOK_S = 1.5;
 const COURSE_LOOK_RATE = 1.6;
+
+/** The ridden unit counts as under attack for this long after a hit. */
+const UNDER_FIRE_S = 5;
 
 /** The Airlift goes back to where the last unit fell for this long. */
 const FELL_RECENTLY_MS = 90_000;
@@ -215,9 +212,7 @@ export class ViewControl {
   /** The ridden unit was lost: where to go next, the first one by itself when the time is up. */
   fallen: { fromMs: number; untilMs: number; options: readonly RideOption[] } | null = null;
   readonly squad: Squad;
-  /** The ridden unit drives there by itself; steering takes the wheel back. */
-  course: Course | null = null;
-  private courseTick = 0;
+  private readonly selfDrive: SelfDrive;
   private lookedMs = 0;
   /** The whole map in place of the surroundings (with radar). */
   wholeMap = false;
@@ -231,6 +226,19 @@ export class ViewControl {
 
   constructor(private readonly host: ViewHost) {
     this.squad = new Squad({ sim: host.sim, driveable: () => host.driveable(), order: (cmd, spoken) => host.order(cmd, spoken) });
+    this.selfDrive = new SelfDrive({
+      sim: host.sim,
+      nationId: host.nationId,
+      squad: this.squad,
+      lag: () => host.lag(),
+      order: (cmd, spoken) => host.order(cmd, spoken),
+      home: () => {
+        const base = host.landmarks().find((l) => l.kind === 'home');
+        return base ? courseTo(base) : null;
+      },
+      notice: (text) => host.notice(text),
+      changed: () => host.changed(),
+    });
     this.pilotHost = {
       sim: host.sim,
       seatId: host.seatId,
@@ -245,6 +253,11 @@ export class ViewControl {
   private release(id: EntityId): void {
     this.releasedTick = this.host.sim.tick;
     this.host.release(id);
+  }
+
+  /** The ridden unit drives there by itself; steering takes the wheel back. */
+  get course(): Course | null {
+    return this.selfDrive.course;
   }
 
   get kind(): ViewKind {
@@ -402,7 +415,7 @@ export class ViewControl {
     was?.release();
     this.land();
     this.fallen = null;
-    this.course = null;
+    this.selfDrive.course = null;
     this.pilot = new Pilot(this.pilotHost, this.battle, unit, mode, this.battle.aim);
     this.told.low = hullLow(unit);
     if (was) this.pilot.lookPitch = was.lookPitch;
@@ -478,7 +491,7 @@ export class ViewControl {
     this.squad.dismiss();
     this.host.closeBuild();
     this.pilot = null;
-    this.fallen = this.course = null;
+    this.fallen = this.selfDrive.course = null;
     this.held.clear();
     this.stick = this.look = null;
     this.wheel = 0;
@@ -612,9 +625,16 @@ export class ViewControl {
       return this.host.notice(`You now have the ${this.pilot?.name}`);
     }
     const at = this.host.alertPlace();
-    if (!at) return this.host.notice('No attack or event to go to right now');
+    if (!at) return this.host.notice(this.underFire() ? 'You are the one under attack: no other unit needs you' : 'No other attack or event to go to right now');
     if (this.pilot) this.driveTo(at);
     else this.toCommand(at);
+  }
+
+  /** The ridden unit was hit a moment ago. */
+  private underFire(): boolean {
+    const { sim } = this.host;
+    const u = this.pilot?.unit;
+    return !!u && u.lastHitTick > 0 && sim.tick - u.lastHitTick <= UNDER_FIRE_S * sim.config.tickRateHz;
   }
 
   /** The place R drives to from here: the one the player looks at, else the weightiest. */
@@ -637,8 +657,8 @@ export class ViewControl {
     let best: Landmark | null = null;
     let least = Infinity;
     for (const l of this.host.landmarks()) {
-      if (l.label === 'BASE') continue;
-      const d = l.label === 'UNDER ATTACK' ? 0 : Math.hypot(l.x - p.drive.x, l.y - p.drive.z);
+      if (l.kind === 'home') continue;
+      const d = l.kind === 'fight' ? 0 : Math.hypot(l.x - p.drive.x, l.y - p.drive.z);
       if (d < least) [best, least] = [l, d];
     }
     return best;
@@ -646,8 +666,8 @@ export class ViewControl {
 
   /** R: the unit drives on by itself, or the player takes the wheel back. */
   toggleCourse(): void {
-    if (this.course) {
-      this.stopCourse();
+    if (this.course && this.pilot) {
+      this.selfDrive.stop(this.pilot);
       return this.host.notice('You have the wheel');
     }
     const to = this.courseAhead();
@@ -659,57 +679,9 @@ export class ViewControl {
   driveTo(at: Course): void {
     const p = this.pilot;
     if (!p?.unit || this.fallen || this.suspended) return;
-    this.course = { x: at.x, y: at.y, label: placeName(at.label) };
-    if (!this.sendOff()) {
-      this.course = null;
-      return;
-    }
+    if (!this.selfDrive.start(p, courseTo(at))) return;
     this.lookedMs = 0;
-    this.host.notice(`Driving to ${at.label} by itself: steer to take over`);
     this.host.changed();
-  }
-
-  private sendOff(): boolean {
-    const p = this.pilot;
-    const { course } = this;
-    if (!p || !course) return false;
-    const { width, height } = this.host.sim.state;
-    const target = { x: Math.max(0, Math.min(width - 1, Math.floor(course.x))), y: Math.max(0, Math.min(height - 1, Math.floor(course.y))) };
-    p.release();
-    this.courseTick = this.host.sim.tick;
-    return this.host.order({ type: 'MOVE', unitIds: [p.unitId], target }, true);
-  }
-
-  private stopCourse(): void {
-    const p = this.pilot;
-    if (!this.course || !p) return;
-    this.course = null;
-    if (!p.driving) this.host.order({ type: 'STOP', unitIds: [p.unitId] }, false);
-    this.host.changed();
-  }
-
-  /** On its way by itself: there yet, taken over, or to be sent on after a stop to shoot. */
-  private followCourse(p: Pilot): void {
-    const { course } = this;
-    const u = p.unit;
-    if (!course || !u) return;
-    if (Math.hypot(p.ahead, p.side) >= 0.2) {
-      this.course = null;
-      this.host.changed();
-      return;
-    }
-    const left = Math.hypot(course.x - u.x / SUBTILES_PER_TILE, course.y - u.y / SUBTILES_PER_TILE);
-    if (left <= COURSE_NEAR) {
-      this.host.notice(`Arrived at ${course.label}. You have the wheel`);
-      return this.stopCourse();
-    }
-    const { tick } = this.host.sim;
-    if (p.trigger || p.sight) this.courseTick = tick;
-    else if (tick - this.courseTick > COURSE_RESUME_TICKS + this.host.lag() && (p.driving || u.order === 'idle')) {
-      // Standing still on its own orders long after it was sent: as near as the ground allows.
-      if (!p.driving && u.lastFireTick < this.courseTick - 200 && left < 8) return this.stopCourse();
-      this.sendOff();
-    }
   }
 
   /** An order to the units around the ridden one. */
@@ -759,7 +731,7 @@ export class ViewControl {
       return;
     }
     if (p.afterStep(nowMs)) {
-      this.followCourse(p);
+      this.selfDrive.afterStep(p);
       this.squad.afterStep(p.drive);
       return;
     }

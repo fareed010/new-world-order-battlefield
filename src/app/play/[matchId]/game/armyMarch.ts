@@ -133,10 +133,29 @@ export function goInBands(units: ReadonlyArray<{ id: number; speed: number }>, d
  * The notice when the march goes in. Playtest 13 (phone): hit by a probe at its own base, the army
  * regrouped on its own centre and a few seconds later read 'Army gathered', as if it had reached the
  * standoff point short of the enemy. After a regroup it says that instead.
+ * `together`: how many of the `n` really stand side by side. Only they attack together; it used to name the
+ * whole army while one tank stood at the front alone.
  */
-export function marchGoInText(n: number, underFire: boolean, regrouped: boolean): string {
-  const units = `${n} unit${n === 1 ? '' : 's'}`;
-  if (underFire) return `Under fire: all ${units} attacking now`;
-  if (regrouped) return `Regrouped after contact: ${units} attacking together`;
-  return `Army gathered short of the enemy: ${units} attacking together`;
+export function marchGoInText(n: number, underFire: boolean, regrouped: boolean, together = n): string {
+  const count = `${n} unit${n === 1 ? '' : 's'}`;
+  if (underFire) return n === 1 ? 'Under fire: your 1 unit attacking now' : `Under fire: all ${count} attacking now`;
+  const how = n === 1 ? '1 unit attacking' : together >= n ? `${count} attacking together` : `${together} of ${count} attacking, the rest still on the way`;
+  return `${regrouped ? 'Regrouped after contact' : 'Army gathered short of the enemy'}: ${how}`;
+}
+
+/** The unit with the most others within GATHER_RADIUS_TILES: the middle of the main body, not of the gaps in a column. */
+export function centreOfMost(units: readonly MarchPoint[]): MarchPoint | null {
+  let best: MarchPoint | null = null;
+  let most = 0;
+  for (const u of units) {
+    const n = countNear(units, u);
+    if (n > most) [best, most] = [u, n];
+  }
+  return best;
+}
+
+/** How many units are within GATHER_RADIUS_TILES of a point. */
+export function countNear(units: readonly MarchPoint[], at: MarchPoint | null): number {
+  if (!at) return 0;
+  return units.filter((u) => (u.x - at.x) ** 2 + (u.y - at.y) ** 2 <= GATHER_RADIUS_TILES * GATHER_RADIUS_TILES).length;
 }

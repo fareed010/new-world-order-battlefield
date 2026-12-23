@@ -6,7 +6,7 @@
  * choice after a loss is the player's.
  */
 
-import { SUBTILES_PER_TILE as S, type Entity, type LocalCommand } from '@/engine';
+import { SUBTILES_PER_TILE as S, type Entity, type LocalCommand, type MapEvent } from '@/engine';
 import type { MatchConfig } from '@/shared/types';
 import type { BattleView } from '../../game3d/BattleView';
 
@@ -197,16 +197,134 @@ async function main(): Promise<void> {
   // R: the unit drives on by itself with its player in the seat, and gives the wheel back when steered.
   place(lead, bx + 2, by + 3);
   run(2);
-  views.driveTo({ x: bx + 9.5, y: by + 3.5, label: 'the test' });
+  views.driveTo({ x: bx + 9.5, y: by + 3.5, label: 'the test', kind: 'place' });
   run(12);
   check(views.pilot?.unitId === lead.id && views.course !== null && lead.order === 'move', 'the unit does not drive on by itself');
   press('w');
   run(3);
   check(views.course === null && lead.drive?.throttle === 1, 'steering does not take the wheel back');
   keys.onKeyUp(event('w'));
-  views.driveTo({ x: bx + 9.5, y: by + 3.5, label: 'the test' });
+  views.driveTo({ x: bx + 9.5, y: by + 3.5, label: 'the test', kind: 'place' });
   run(160);
   check(views.course === null && Math.hypot(lead.x / S - bx - 9.5, lead.y / S - by - 3.5) < 4, 'the unit does not arrive by itself, or never says so');
+
+  // Driving itself with sense: alone it stops short of the enemy, with idle units about it waits for them and goes in
+  // with them, stops to fire, pulls back when badly hit, and ends on the crate it was sent to.
+  {
+    // With a picture after every tick, as in play: the squad follows the unit as it is shown.
+    const run = (n: number) => {
+      for (let k = 0; k < n; k++) {
+        loop.stepAvailable(1);
+        views.frame(performance.now(), 50, 1);
+      }
+    };
+    const said = () => (c as unknown as { hint: { text: string } | null }).hint?.text ?? '';
+    const enemy = sim.getPlayer('ai');
+    const west = bx + 30 < 62;
+    const far = west ? bx + 30 : bx - 30;
+    const at = { x: far + 0.5, y: by + 3.5, label: 'ENEMY', kind: 'enemy' as const };
+    const toGo = (e: Entity) => Math.hypot(e.x / S - at.x, e.y / S - at.y);
+    const clear = () => {
+      for (const e of sim.state.entities) if (e.kind === 'unit' && e !== lead && e !== mate && e !== distant && e.typeId !== 'mcv') e.hp = 0;
+      views.squad.dismiss();
+      run(2);
+    };
+    const seat = () => {
+      place(lead, bx + 0.5, by + 3.5);
+      lead.hp = lead.maxHp;
+      run(3);
+    };
+    const aside = [mate, distant].map((e) => ({ e, x: e.x / S, y: e.y / S }));
+    for (const { e } of aside) place(e, bx < 32 ? 61.5 : 2.5, by < 32 ? 61.5 : 2.5);
+    clear();
+    seat();
+    views.driveTo(at);
+    check(/stopping short/.test(said()), `alone it sets off saying "${said()}"`);
+    let closest = Infinity;
+    for (let i = 0; i < 600 && views.course; i++) {
+      run(1);
+      closest = Math.min(closest, toGo(lead));
+    }
+    check(!views.course && closest > 11 && closest < 15 && /Stopped short/.test(said()), `alone it goes to ${closest.toFixed(1)} tiles from the enemy: "${said()}"`);
+
+    seat();
+    const mates = [0, 1, 2].map((i) => spawn('light_tank', bx + (west ? -11 : 11), by + 1 + i * 2));
+    run(2);
+    views.driveTo(at);
+    check(/^Waiting for 3 units/.test(said()), `it does not wait for the squad: "${said()}"`);
+    run(20);
+    check(toGo(lead) > 28, 'it sets off before the squad is there');
+    const foes = [0].map((i) => {
+      const f = (sim as unknown as { spawnUnitNear(a: unknown, b: unknown, near: Entity): Entity }).spawnUnitNear(enemy, enemy.techTree.units['heavy_tank'] ?? enemy.techTree.units['main_battle_tank'] ?? enemy.techTree.units['light_tank'], lead);
+      place(f, far + 0.5, by + 3.5 + i);
+      return f;
+    });
+    for (let i = 0; i < 900 && lead.order !== 'attack' && views.course; i++) run(1);
+    const beside = mates.filter((m) => m.hp > 0 && Math.hypot(m.x - lead.x, m.y - lead.y) / S < 10).length;
+    check(lead.order === 'attack' && beside >= 2, `it meets the enemy with ${beside} of 3 beside it, on "${lead.order}"`);
+    run(3);
+    check(/Enemy in range/.test(said()), `it does not say it stopped to fire: "${said()}"`);
+    const reach = sim.getUnitDef(lead)!.weapon!.rangeTiles;
+    for (let i = 0; i < 60; i++) {
+      lead.hp = lead.maxHp;
+      foes[0].hp = foes[0].maxHp;
+      run(1);
+    }
+    check(toGo(lead) > reach - 2, `it drives into the enemy (${toGo(lead).toFixed(1)} tiles, range ${reach})`);
+
+    // Badly hit: home, without a stop to shoot. The yard is the base.
+    if (!sim.state.entities.some((e) => e.ownerId === 'me' && e.kind === 'structure')) c.deployMcvNow();
+    for (let i = 0; i < 30; i++) {
+      lead.hp = lead.maxHp;
+      foes[0].hp = foes[0].maxHp;
+      run(1);
+    }
+    lead.hp = Math.floor(lead.maxHp * 0.3);
+    lead.lastHitTick = sim.tick;
+    foes[0].hp = 0;
+    const from = toGo(lead);
+    run(2);
+    check(/^Hull at .*pulling back/.test(said()) && views.course?.kind === 'home', `badly hit it says "${said()}"`);
+    run(60);
+    check(toGo(lead) > from + 2, 'badly hit it does not turn back');
+    if (views.course) views.toggleCourse();
+
+    // The crate it was sent to, not a spot beside it.
+    clear();
+    seat();
+    const crate = { x: bx + 8, y: by + 3, takenBy: null as string | null, takenTick: 0 };
+    const other = { x: bx + 9, y: by + 8, takenBy: null as string | null, takenTick: 0 };
+    const events = sim.state.mapEvents as MapEvent[];
+    events.push({ id: 99, kind: 'supply', x: bx + 8, y: by + 5, announcedTick: sim.tick, startTick: sim.tick, endTick: sim.tick + 9999, overTick: -1, crates: [crate, other], route: [], truckIds: [], trucksSent: 0, holderId: null, contested: false, progress: 0 });
+    views.driveTo({ x: crate.x + 0.5, y: crate.y + 0.5, label: 'the Supply drop', kind: 'crate' });
+    let taken = false;
+    for (let i = 0; i < 400 && views.course; i++) {
+      // The match has no events of its own, so the crate is taken here by the rule of mapEvents.ts.
+      if (Math.hypot(lead.x / S - crate.x - 0.5, lead.y / S - crate.y - 0.5) <= 1.25) [crate.takenBy, taken] = ['me', true];
+      run(1);
+    }
+    check(taken && /^Crate collected/.test(said()), `it does not finish on its crate: "${said()}"`);
+    crate.takenBy = null;
+    seat();
+    views.driveTo({ x: crate.x + 0.5, y: crate.y + 0.5, label: 'the Supply drop', kind: 'crate' });
+    run(5);
+    crate.takenBy = 'ai';
+    run(2);
+    check(Math.floor(views.course?.y ?? 0) === other.y, 'a crate somebody else took does not send it on to the next');
+    other.takenBy = 'ai';
+    run(2);
+    check(!views.course && /crates are gone/.test(said()), `with every crate gone it says "${said()}"`);
+    events.length = 0;
+
+    // G while the ridden unit is the one being shot at.
+    lead.hp = lead.maxHp;
+    lead.lastHitTick = sim.tick;
+    press('g');
+    check(!/^No /.test(said()), `under fire itself, G says "${said()}"`);
+    seat();
+    for (const { e, x, y } of aside) place(e, x, y);
+    clear();
+  }
 
   // Build from the seat: the card's number puts the building up at the base, and Esc closes the cards, not the ride.
   const plants = () => sim.state.entities.filter((e) => e.ownerId === 'me' && e.typeId === 'power_plant').length;
@@ -369,7 +487,7 @@ async function main(): Promise<void> {
 
   c.dispose();
   if (failures) process.exit(1);
-  console.log('riding check passed (hand-back after a pause and a reload, idle units, E and held keys, a lost unit and the choice after it, dialogs, the squad, building from the seat, a unit in trouble, the Airlift)');
+  console.log('riding check passed (self-driving: alone, with a squad, badly hit, to a crate; hand-back after a pause and a reload, idle units, E and held keys, a lost unit and the choice after it, dialogs, the squad, building from the seat, a unit in trouble, the Airlift)');
   process.exit(0);
 }
 

@@ -1,0 +1,292 @@
+/**
+ * The ridden unit drives on by itself while its player looks round, shoots and builds. It goes for the enemy with
+ * the squad or stops short of it alone, fights from weapon range, pulls back when badly hit, and ends on the very
+ * crate it was sent to. Only ordinary MOVE and STOP commands go out. Pure TypeScript, no DOM and no three.
+ */
+
+import { SUBTILES_PER_TILE, type Entity, type LocalCommand, type Simulation, type SupplyCrate } from '@/engine';
+import type { PlayerId } from '@/shared/types';
+import { currentMapEvent } from './mapEventMarks';
+import type { Pilot } from './pilot';
+import type { Squad } from './squad';
+
+/** What a place is, for whoever drives there: it decides whether to fight on the way, gather first, and where to stop. */
+export type PlaceKind = 'home' | 'enemy' | 'fight' | 'crate' | 'place';
+
+/** A place the ridden unit drives to by itself. */
+export interface Course {
+  x: number;
+  y: number;
+  label: string;
+  kind: PlaceKind;
+}
+
+export interface SelfDriveHost {
+  readonly sim: Simulation;
+  readonly nationId: PlayerId;
+  readonly squad: Squad;
+  lag(): number;
+  order(cmd: LocalCommand, spoken: boolean): boolean;
+  /** The own base, or null once it is gone. */
+  home(): Course | null;
+  notice(text: string): void;
+  changed(): void;
+}
+
+/** Arrived this near (tiles); a base is a building, so nobody stands in its middle; a crate is taken from this near. */
+const NEAR: Readonly<Record<PlaceKind, number>> = { place: 3, home: 5, fight: 5, enemy: 4, crate: 1.2 };
+/** A unit without a squad goes no nearer to the enemy than this (tiles): out of reach of turrets. */
+export const ALONE_STANDOFF = 14;
+/** Fewer than this many others are no squad to attack with. */
+const COMPANY = 2;
+/** Idle armed units this near (tiles) are called along to the enemy, at most this many. */
+const CALL_REACH = 24;
+const CALL_MOST = 8;
+/** The squad is together with this share of it this near (tiles), and torn apart with less than half within the wider ring. */
+const TOGETHER_SHARE = 0.75;
+const TOGETHER_TILES = 6;
+const TORN_TILES = 10;
+/** Seconds spent waiting for the squad to come up, before setting off and on the way, and between two waits. */
+const GATHER_S = 20;
+const WAIT_S = 10;
+/** Pulls back below this share of the hull when it was hit in the last seconds, unless it is home already (tiles). */
+const RETREAT_HULL = 0.4;
+const HIT_S = 3;
+const HOME_TILES = 10;
+/** It takes the wheel again this many ticks after its player's last shot. */
+const RESUME_TICKS = 20;
+/** Sent on this often without getting any nearer: this is as near as the ground allows. */
+const FUTILE_SENDS = 4;
+
+type Phase = 'gather' | 'go' | 'wait' | 'retreat';
+
+const units = (n: number) => `${n} ${n === 1 ? 'unit' : 'units'}`;
+const away = (e: Entity, x: number, y: number) => Math.hypot(e.x / SUBTILES_PER_TILE - x, e.y / SUBTILES_PER_TILE - y);
+
+export class SelfDrive {
+  course: Course | null = null;
+  private phase: Phase = 'go';
+  private phaseTick = 0;
+  private startTick = 0;
+  private sentTick = 0;
+  /** No waiting for the squad before this tick: it did not come up last time. */
+  private waitFrom = 0;
+  private company = false;
+  private toldFight = false;
+  private nearest = Infinity;
+  private futile = 0;
+
+  constructor(private readonly host: SelfDriveHost) {}
+
+  /** Set off; false when it stays where it is, with the reason said. */
+  start(p: Pilot, at: Course): boolean {
+    const { sim, squad } = this.host;
+    const u = p.unit;
+    if (!u) return false;
+    const armed = !!sim.getUnitDef(u)?.weapon;
+    this.course = { ...at };
+    this.startTick = sim.tick;
+    this.toldFight = false;
+    this.waitFrom = 0;
+    this.company = false;
+    if (at.kind === 'enemy' && armed) {
+      if (squad.order === null || squad.order === 'follow') squad.call(p.drive, CALL_REACH, CALL_MOST);
+      const { all, near } = this.party(u);
+      this.company = squad.order !== 'hold' && all >= COMPANY;
+      if (this.company && !this.together(all, near)) {
+        this.enter('gather');
+        p.release();
+        this.host.order({ type: 'STOP', unitIds: [u.id] }, false);
+        this.host.notice(`Waiting for ${units(all)} to come along to ${at.label}: steer to take over`);
+        return true;
+      }
+      if (!this.company && away(u, at.x, at.y) <= ALONE_STANDOFF) {
+        this.course = null;
+        this.host.notice('Too near the enemy to go in alone: bring a squad, or steer yourself');
+        return false;
+      }
+    }
+    if (!this.go(p)) {
+      this.course = null;
+      return false;
+    }
+    this.host.notice(
+      this.company
+        ? this.goingText(u)
+        : at.kind === 'enemy' && armed
+          ? `No squad near: driving up to ${at.label} and stopping short of it. Steer to take over`
+          : `Driving to ${at.label} by itself: steer to take over`,
+    );
+    return true;
+  }
+
+  /** The player takes the wheel back; a unit still on its way stops. */
+  stop(p: Pilot): void {
+    if (!this.course) return;
+    this.course = null;
+    if (!p.driving) this.host.order({ type: 'STOP', unitIds: [p.unitId] }, false);
+    this.host.changed();
+  }
+
+  /** After every tick. */
+  afterStep(p: Pilot): void {
+    const u = p.unit;
+    if (!this.course || !u) return;
+    if (Math.hypot(p.ahead, p.side) >= 0.2) {
+      this.course = null;
+      this.host.changed();
+      return;
+    }
+    if (this.phase !== 'retreat' && this.mustPullBack(p, u)) return;
+    if (this.course.kind === 'crate' && this.crateDone(p, u)) return;
+    const { sim } = this.host;
+    const { course } = this;
+    const left = away(u, course.x, course.y);
+    if (this.phase === 'gather' || this.phase === 'wait') return this.awaitSquad(p, u, left);
+
+    const fighting = u.order === 'attack';
+    if (fighting && !this.toldFight && this.fights(u)) {
+      this.toldFight = true;
+      this.host.notice('Enemy in range: stopping to fire. Steer to take over');
+    }
+    const alone = course.kind === 'enemy' && !this.company && !!sim.getUnitDef(u)?.weapon;
+    if (alone && left <= ALONE_STANDOFF) return this.finish(p, `Stopped short of ${course.label}: alone is no way in. You have the wheel`);
+    if (left <= NEAR[course.kind] && !fighting && course.kind !== 'crate') return this.finish(p, `${this.phase === 'retreat' ? 'Back at' : 'Arrived at'} ${course.label}. You have the wheel`);
+    if (this.company && !fighting && this.tornApart(u) && sim.tick >= this.waitFrom) {
+      this.enter('wait');
+      this.host.order({ type: 'STOP', unitIds: [u.id] }, false);
+      return;
+    }
+    if (p.trigger || p.sight) this.sentTick = sim.tick;
+    else if (sim.tick - this.sentTick > RESUME_TICKS + this.host.lag() && (p.driving || u.order === 'idle') && left > NEAR[course.kind]) {
+      this.futile = left < this.nearest - 0.5 ? 0 : this.futile + 1;
+      this.nearest = Math.min(this.nearest, left);
+      if (this.futile >= FUTILE_SENDS) return this.finish(p, `This is as near to ${course.label} as the ground allows. You have the wheel`);
+      this.send(p);
+    }
+  }
+
+  private ticks(s: number): number {
+    return s * this.host.sim.config.tickRateHz;
+  }
+
+  private enter(phase: Phase): void {
+    this.phase = phase;
+    this.phaseTick = this.host.sim.tick;
+  }
+
+  private go(p: Pilot, phase: Phase = 'go'): boolean {
+    this.enter(phase);
+    this.nearest = Infinity;
+    this.futile = 0;
+    return this.send(p);
+  }
+
+  /** Armed units fight what they meet on the way to a fight, an enemy or a crate: the simulation stops them at weapon range. */
+  private fights(u: Entity): boolean {
+    const kind = this.course?.kind;
+    return this.phase !== 'retreat' && (kind === 'enemy' || kind === 'fight' || kind === 'crate') && !!this.host.sim.getUnitDef(u)?.weapon;
+  }
+
+  private send(p: Pilot): boolean {
+    const u = p.unit;
+    const { course } = this;
+    if (!u || !course) return false;
+    const { width, height } = this.host.sim.state;
+    const target = { x: Math.max(0, Math.min(width - 1, Math.floor(course.x))), y: Math.max(0, Math.min(height - 1, Math.floor(course.y))) };
+    p.release();
+    this.sentTick = this.host.sim.tick;
+    return this.host.order({ type: 'MOVE', unitIds: [u.id], target, attackMove: this.fights(u) }, true);
+  }
+
+  private finish(p: Pilot, text: string): void {
+    this.host.notice(text);
+    this.stop(p);
+  }
+
+  /** The squad's living members, and how many of them are within `tiles`. */
+  private party(u: Entity, tiles = TOGETHER_TILES): { all: number; near: number } {
+    let all = 0;
+    let near = 0;
+    for (const id of this.host.squad.ids) {
+      const e = this.host.sim.getEntity(id);
+      if (!e || e.hp <= 0 || e.id === u.id || e.transportId !== null) continue;
+      all++;
+      if (away(e, u.x / SUBTILES_PER_TILE, u.y / SUBTILES_PER_TILE) <= tiles) near++;
+    }
+    return { all, near };
+  }
+
+  private together(all: number, near: number): boolean {
+    return near >= Math.ceil(all * TOGETHER_SHARE);
+  }
+
+  private tornApart(u: Entity): boolean {
+    const { all, near } = this.party(u, TORN_TILES);
+    return near < all / 2;
+  }
+
+  private goingText(u: Entity): string {
+    const { all, near } = this.party(u);
+    const late = all - near;
+    return `Moving on ${this.course?.label} with ${units(near)} beside you${late ? `, ${late} still catching up` : ''}`;
+  }
+
+  private awaitSquad(p: Pilot, u: Entity, left: number): void {
+    const { all, near } = this.party(u);
+    const waited = this.host.sim.tick - this.phaseTick;
+    const first = this.phase === 'gather';
+    if (!this.together(all, near) && waited < this.ticks(first ? GATHER_S : WAIT_S)) return;
+    if (!this.together(all, near)) this.waitFrom = this.host.sim.tick + this.ticks(WAIT_S);
+    if (first && near < COMPANY) {
+      this.company = false;
+      if (left <= ALONE_STANDOFF) return this.finish(p, 'Nobody came: too near the enemy to go in alone. You have the wheel');
+    }
+    if (!this.go(p)) return this.stop(p);
+    if (first) this.host.notice(this.company ? this.goingText(u) : `Nobody came: driving up to ${this.course?.label} and stopping short of it`);
+  }
+
+  /** Badly hit, or the squad it went in with is gone: home, without stopping to shoot. */
+  private mustPullBack(p: Pilot, u: Entity): boolean {
+    const { sim } = this.host;
+    if (this.course?.kind === 'home' || u.lastHitTick <= this.startTick || sim.tick - u.lastHitTick > this.ticks(HIT_S)) return false;
+    const hurt = u.hp < u.maxHp * RETREAT_HULL;
+    if (!hurt && !(this.company && this.party(u, TORN_TILES).all === 0)) return false;
+    const home = this.host.home();
+    if (home && away(u, home.x, home.y) <= HOME_TILES) return false;
+    const why = hurt ? `Hull at ${Math.max(1, Math.round((u.hp / u.maxHp) * 100))}%` : 'Your squad is lost';
+    if (!home) {
+      this.finish(p, `${why} and no base to go back to: you have the wheel`);
+      return true;
+    }
+    this.course = home;
+    this.company = false;
+    if (this.go(p, 'retreat')) this.host.notice(`${why}: pulling back to ${home.label}. Steer to take over`);
+    else this.stop(p);
+    this.host.changed();
+    return true;
+  }
+
+  /** On a crate: finished once this unit has it; one somebody else took sends it on to the next. */
+  private crateDone(p: Pilot, u: Entity): boolean {
+    const { sim, nationId } = this.host;
+    const { course } = this;
+    if (!course) return true;
+    const on = (c: SupplyCrate) => c.x === Math.floor(course.x) && c.y === Math.floor(course.y);
+    const crate = sim.state.mapEvents.findLast((e) => e.crates.some(on))?.crates.find(on);
+    const event = currentMapEvent(sim);
+    if (crate && crate.takenBy === null && event?.crates.includes(crate)) return false;
+    if (crate?.takenBy === nationId && away(u, course.x, course.y) <= 2) {
+      this.finish(p, 'Crate collected. You have the wheel');
+      return true;
+    }
+    const next = (event?.crates ?? []).filter((c) => c.takenBy === null).sort((a, b) => away(u, a.x, a.y) - away(u, b.x, b.y))[0];
+    if (!next) {
+      this.finish(p, 'The crates are gone. You have the wheel');
+      return true;
+    }
+    this.course = { ...course, x: next.x + 0.5, y: next.y + 0.5 };
+    if (!this.go(p)) this.stop(p);
+    return true;
+  }
+}

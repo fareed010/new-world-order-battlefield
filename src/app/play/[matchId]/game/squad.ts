@@ -63,11 +63,13 @@ export class Squad {
 
   /** Who would hear an order now: armed units near the leader, and those already under orders. */
   members(lead: Leader): Entity[] {
+    return this.able(lead).filter((e) => far(e, lead.x, lead.z) <= (this.ids.has(e.id) ? SQUAD_KEEP : SQUAD_REACH));
+  }
+
+  /** Every other armed unit that could take an order, wherever it is. */
+  private able(lead: Leader): Entity[] {
     const { sim } = this.host;
-    return this.host.driveable().filter((e) => {
-      if (e.id === lead.unitId || e.hp <= 0 || e.transportId !== null || e.drive || e.typeId === MCV_UNIT_ID || e.cargoCapacity > 0 || !sim.getUnitDef(e)?.weapon) return false;
-      return far(e, lead.x, lead.z) <= (this.ids.has(e.id) ? SQUAD_KEEP : SQUAD_REACH);
-    });
+    return this.host.driveable().filter((e) => e.id !== lead.unitId && e.hp > 0 && e.transportId === null && !e.drive && e.typeId !== MCV_UNIT_ID && e.cargoCapacity <= 0 && !!sim.getUnitDef(e)?.weapon);
   }
 
   /** Give an order; returns how many units took it (0 = nobody near, or nothing may be sent now). */
@@ -89,6 +91,26 @@ export class Squad {
     this.followAfter = order === 'attack' && (this.order === 'follow' || (this.order === 'attack' && this.followAfter));
     this.order = order;
     this.targetId = order === 'attack' ? (target?.id ?? null) : null;
+    this.saidTick = sim.tick;
+    this.ids.clear();
+    for (const e of units) this.ids.add(e.id);
+    return units.length;
+  }
+
+  /** Call idle armed units from farther away to follow, the nearest first; whoever already follows stays. Returns how many follow. */
+  call(lead: Leader, reach: number, most: number): number {
+    const { sim } = this.host;
+    const self = sim.getEntity(lead.unitId);
+    if (!self) return 0;
+    const near = this.members(lead);
+    const here = near.filter((e) => this.ids.has(e.id) || e.order === 'idle');
+    const more = this.able(lead)
+      .filter((e) => !near.includes(e) && e.order === 'idle' && e.layer === self.layer && e.naval === self.naval && far(e, lead.x, lead.z) <= reach)
+      .sort((a, b) => far(a, lead.x, lead.z) - far(b, lead.x, lead.z) || a.id - b.id);
+    const units = [...here, ...more.slice(0, Math.max(0, most - here.length))];
+    if (!units.length || !this.march(units, lead, true)) return 0;
+    this.order = 'follow';
+    this.targetId = null;
     this.saidTick = sim.tick;
     this.ids.clear();
     for (const e of units) this.ids.add(e.id);

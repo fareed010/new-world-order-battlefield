@@ -100,7 +100,7 @@ import { nextStallBanner, parkedSeatForfeits, type StallBanner } from './waiting
 import { RELATION_COLORS, leavingSecondsLeft, relationOf, rightClickOrder, seesAsOwn, type Relation } from './relations';
 import { VETERANCY_RANKS, describeRank } from '@/config/veterancy';
 import { HARVESTER_IDLE_TICKS, MatchAudio, alertPluralText, type AlertTone, type MatchAlert } from './matchAudio';
-import { GATHER_RADIUS_TILES, GO_IN_MAX_DELAY_S, anyArrived, followFocus, gatherPoint, gatherReady, goInBands, marchGoInText } from './armyMarch';
+import { GATHER_RADIUS_TILES, GO_IN_MAX_DELAY_S, anyArrived, centreOfMost, countNear, followFocus, gatherPoint, gatherReady, goInBands, marchGoInText } from './armyMarch';
 import { getAudio } from '@/app/audio/engine';
 import { getAudioSettings, toggleMasterMute } from '@/app/audio/settings';
 import { claimMuteKey, letterKey } from '@/app/audio/muteKey';
@@ -112,7 +112,8 @@ import { drawDriveHud, drawRideMarker } from './driveHud';
 import { damageNumbers } from './graphics';
 import { UnitMarks } from './unitMarks';
 import { TacMap } from './tacMap';
-import { CHOICE_MS, placeName, ViewControl, type Course, type Landmark, type ViewKind } from './viewControl';
+import { CHOICE_MS, placeName, ViewControl, type Landmark, type ViewKind } from './viewControl';
+import type { Course } from './selfDrive';
 import type { RideOption } from './rideChoice';
 import type { SquadOrder } from './squad';
 import { cardUsable, cursorCard, deckCards, deckTabOf, missingStructure, moveCursor, nextDeckTab, type DeckTab } from './buildDeck';
@@ -712,6 +713,8 @@ const UNIT_ALERT_KINDS: ReadonlySet<string> = new Set(['units_attack']);
 const HUD_ALERTS = 3;
 /** An attack within this many tiles of the ridden unit is its own fight. */
 const OWN_FIGHT_TILES = 5;
+/** A place picked on the map this near (tiles) to a known enemy base is an attack on it. */
+const PICKED_ENEMY_TILES = 10;
 /** Minimap ring at the latest attacked spot. */
 const ALERT_RING_MS = 3_000;
 /** Enemies this near (tiles) to a unit of the one-tap ATTACK are in the fight with it. */
@@ -2229,7 +2232,7 @@ export class GameController {
     if (cache.tick >= 0 && tick >= cache.tick && tick - cache.tick < 10) return cache.marks;
     const marks: Landmark[] = [];
     const yard = this.sim.state.entities.find((e) => e.hp > 0 && e.ownerId === this.localNationId && e.kind === 'structure' && this.sim.getStructureDef(e)?.role === 'construction');
-    if (yard) marks.push({ x: yard.x / SUBTILES_PER_TILE + yard.tileW / 2, y: yard.y / SUBTILES_PER_TILE + yard.tileH / 2, label: 'BASE', color: '#7ef0c1', far: false, weight: 1 });
+    if (yard) marks.push({ x: yard.x / SUBTILES_PER_TILE + yard.tileW / 2, y: yard.y / SUBTILES_PER_TILE + yard.tileH / 2, label: 'BASE', color: '#7ef0c1', far: false, weight: 1, kind: 'home' });
     const pilot = this.views.pilot;
     let seen: { x: number; y: number } | null = null;
     let nearest = Infinity;
@@ -2240,13 +2243,13 @@ export class GameController {
       if (d < nearest) [seen, nearest] = [at, d];
     }
     const { tile, remnants } = this.enemyDirection();
-    if (seen) marks.push({ x: seen.x, y: seen.y, label: 'ENEMY', color: '#ff6b5e', far: true, weight: 3 });
-    if (tile && (!seen || Math.hypot(tile.x - seen.x, tile.y - seen.y) > 12)) marks.push({ x: tile.x + 0.5, y: tile.y + 0.5, label: remnants ? 'LAST ENEMIES' : 'ENEMY HQ', color: '#ff6b5e', far: true, weight: 4 });
+    if (seen) marks.push({ x: seen.x, y: seen.y, label: 'ENEMY', color: '#ff6b5e', far: true, weight: 3, kind: 'enemy' });
+    if (tile && (!seen || Math.hypot(tile.x - seen.x, tile.y - seen.y) > 12)) marks.push({ x: tile.x + 0.5, y: tile.y + 0.5, label: remnants ? 'LAST ENEMIES' : 'ENEMY HQ', color: '#ff6b5e', far: true, weight: 4, kind: 'enemy' });
     const a = this.latestPlacedAlert(ATTACK_ALERT_KINDS);
-    if (a && performance.now() - a.atMs < COMPASS_ALERT_MS) marks.push({ x: a.tileX! + 0.5, y: a.tileY! + 0.5, label: 'UNDER ATTACK', color: '#f2b544', far: true, weight: 5 });
+    if (a && performance.now() - a.atMs < COMPASS_ALERT_MS) marks.push({ x: a.tileX! + 0.5, y: a.tileY! + 0.5, label: 'UNDER ATTACK', color: '#f2b544', far: true, weight: 5, kind: 'fight' });
     const event = currentMapEvent(this.sim);
     const spot = event && eventTile(event, pilot ? { x: pilot.drive.x, y: pilot.drive.z } : event);
-    if (event && spot) marks.push({ x: spot.x + 0.5, y: spot.y + 0.5, label: MAP_EVENTS[event.kind].name.toUpperCase(), color: EVENT_COLOR, far: true, weight: 2 });
+    if (event && spot) marks.push({ x: spot.x + 0.5, y: spot.y + 0.5, label: MAP_EVENTS[event.kind].name.toUpperCase(), color: EVENT_COLOR, far: true, weight: 2, kind: event.kind === 'supply' ? 'crate' : 'place' });
     this.landmarkCache = { tick, marks };
     return marks;
   }
@@ -2262,10 +2265,10 @@ export class GameController {
   /** An alert's place, named: an event on the map is where its nearest prize is now. */
   private placeOf(a: MatchAlert, x: number, y: number): Course {
     const event = a.kind === 'event_prize' ? currentMapEvent(this.sim) : null;
-    if (!event) return { x: x + 0.5, y: y + 0.5, label: 'the attack' };
+    if (!event) return { x: x + 0.5, y: y + 0.5, label: 'the attack', kind: 'fight' };
     const p = this.views.pilot?.drive;
     const at = eventTile(event, p ? { x: p.x, y: p.z } : event);
-    return { x: at.x + 0.5, y: at.y + 0.5, label: `the ${MAP_EVENTS[event.kind].name}` };
+    return { x: at.x + 0.5, y: at.y + 0.5, label: `the ${MAP_EVENTS[event.kind].name}`, kind: event.kind === 'supply' ? 'crate' : 'place' };
   }
 
   /** The latest attack, when it is the one the ridden unit is in. */
@@ -2725,7 +2728,8 @@ export class GameController {
     if (!this.minimapOpen()) return this.radarOfflineRefusal();
     const t = this.minimapTile(mx, my, cssW);
     if (!this.inMap(t)) return;
-    this.views.driveTo({ x: t.x + 0.5, y: t.y + 0.5, label: 'the place you picked' });
+    const atEnemy = this.landmarks().some((l) => l.kind === 'enemy' && Math.hypot(l.x - t.x - 0.5, l.y - t.y - 0.5) <= PICKED_ENEMY_TILES);
+    this.views.driveTo({ x: t.x + 0.5, y: t.y + 0.5, label: 'the place you picked', kind: atEnemy ? 'enemy' : 'place' });
     if (this.views.course) this.views.toggleMap();
   }
 
@@ -3730,7 +3734,7 @@ export class GameController {
     if (!sent) return;
     this.goIn = later.length ? { target: m.target, bands: later, ids: live.map((e) => e.id), hp: new Map(live.map((e) => [e.id, e.hp])) } : null;
     this.markers.push({ tx: m.target.x, ty: m.target.y, color: ATTACK_MOVE_COLOR, bornMs: performance.now() });
-    this.notice(marchGoInText(live.length, hit && !m.regrouped, !!m.regrouped));
+    this.notice(marchGoInText(live.length, hit && !m.regrouped, !!m.regrouped, countNear(pts, centreOfMost(pts))));
   }
 
   /** See advanceMarch: pull a strung-out march together on its centre, then go in from there. */
@@ -3761,7 +3765,7 @@ export class GameController {
     m.hp = new Map(live.map((e) => [e.id, e.hp]));
     m.regrouped = true;
     this.markers.push({ tx: rally.x, ty: rally.y, color: '#86efac', bornMs: performance.now() });
-    this.notice(`Under fire: regrouping ${live.length} units, then attacking together`);
+    this.notice(`Army under fire: ${live.length} units pulling together before they attack`);
   }
 
   /**

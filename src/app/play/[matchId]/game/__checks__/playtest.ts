@@ -11,7 +11,7 @@ import { strikeReportText } from '../matchAudio';
 import { createSkirmish, holdSkirmishMounted, loadSkirmish, markSkirmishFinished, showsSkirmishResult, skirmishEndedCard } from '@/lib/skirmish';
 import { buildHistoryEntry } from '../matchRecord';
 import { STALL_BANNER_HOLD_MS, STALL_BANNER_SHOW_MS, nextStallBanner, parkedNotice, parkedSeatForfeits, waitingNotice, type StallBanner } from '../waitingNotice';
-import { GATHER_IDLE_GRACE_S, GATHER_STANDOFF_TILES, GATHER_WAIT_S, followFocus, gatherPoint, gatherReady, goInBands, marchGoInText } from '../armyMarch';
+import { GATHER_IDLE_GRACE_S, GATHER_STANDOFF_TILES, GATHER_WAIT_S, centreOfMost, countNear, followFocus, gatherPoint, gatherReady, goInBands, marchGoInText } from '../armyMarch';
 import { voidRegroupLeader } from '@/lib/quickPlay';
 import { attackEffect } from '../matchup';
 import { TOUCH, mouseRows } from '../../ControlsCard';
@@ -1462,6 +1462,8 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
 }
 // Issue 6: after a regroup the go-in notice does not claim the army gathered short of the enemy.
 check(/^Regrouped after contact/.test(marchGoInText(16, false, true)) && !/gathered/.test(marchGoInText(16, false, true)), 'playtest 13: a regrouped march says it regrouped, not that it gathered');
+check(/3 of 14 units attacking, the rest/.test(marchGoInText(14, false, false, 3)) && !/together/.test(marchGoInText(14, false, false, 3)) && !/together/.test(marchGoInText(1, false, false)), 'march: only units side by side attack together');
+check(countNear([{ x: 0, y: 0 }, { x: 2, y: 0 }, { x: 30, y: 0 }], centreOfMost([{ x: 30, y: 0 }, { x: 0, y: 0 }, { x: 2, y: 0 }])) === 2, 'march: the main body is counted, not the column');
 check(/short of the enemy/.test(marchGoInText(16, false, false)) && /^Under fire/.test(marchGoInText(3, true, false)), 'playtest 13: the standoff gather and under-fire notices');
 // Issue 8: alert chips hold while paused.
 {
