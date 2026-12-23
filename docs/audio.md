@@ -140,6 +140,7 @@ The script decodes each file again and fails on a peak at or above -1 dBFS, a DC
 The loudness of the world and the music includes the ducking under a script that talks far more than a match does. What keeps the balance, all in `engine.ts`:
 
 - While a line plays, alerts drop by 6 dB, the battlefield by 12 dB and the music by 11 dB, starting 90 ms before the first word. Sounds of the battlefield go through the `world` output, alerts through `sfx`: a new sound belongs on the one that fits.
+- A major attack in sight of the base has no line of its own: the announcer says the first word of `enemy_superweapon_detected`, "Warning." (cut at 0.74 s, in the pause), and the notice says who and from where.
 - The voice is lifted by 4 dB around 3 kHz, and five lines recorded quieter than the rest are brought level.
 - `ui_error`, `ui_notify`, `ui_power_ready` and `ui_confirm` are raised by 3 to 6 dB and `construction_complete` by 2 dB; in a barrage they were under the guns.
 - Battle music is raised by 5 dB; the menu loop is unchanged.

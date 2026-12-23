@@ -132,8 +132,15 @@ export type UiSfxId = Extract<SfxId, `ui_${string}`>;
 const NAMED_CUES: ReadonlySet<UiSfxId> = new Set<UiSfxId>(['ui_deploy', 'ui_power_ready', 'ui_unready', 'ui_alliance_broken']);
 const NOTIFY_HOLD_MS = 300;
 
+/** 'warning': the first word of a line that opens with it, for a danger that has no line of its own. */
+export type SpokenId = VoiceId | 'warning';
+/** `endS`: in the pause after the word. */
+const WARNING_WORD = { from: 'enemy_superweapon_detected', endS: 0.74 } as const satisfies { from: VoiceId; endS: number };
+/** The recorded line that a spoken one is taken from. */
+const recordingOf = (id: SpokenId): VoiceId => (id === 'warning' ? WARNING_WORD.from : id);
+
 /** Min ms between two plays of the same voice line. */
-const VOICE_REPEAT_MS: Partial<Record<VoiceId, number>> = {
+const VOICE_REPEAT_MS: Partial<Record<SpokenId, number>> = {
   base_under_attack: 25_000,
   harvester_under_attack: 25_000,
   low_power: 20_000,
@@ -324,7 +331,7 @@ class Looper {
 // ---------------------------------------------------------------------------
 
 interface QueuedLine {
-  id: VoiceId;
+  id: SpokenId;
   priority: number;
   atMs: number;
 }
@@ -362,7 +369,7 @@ export class AudioEngine {
 
   private voiceQueue: QueuedLine[] = [];
   private speaking = false;
-  private lastVoice = new Map<VoiceId, number>();
+  private lastVoice = new Map<SpokenId, number>();
 
   private scene: MusicScene = 'off';
   private sceneLooper: Looper | null = null;
@@ -801,14 +808,14 @@ export class AudioEngine {
   // -------------------------------------------------------------------------
 
   /** Queue an announcer line. Throttled per line; stale low-priority lines are dropped. */
-  say(id: VoiceId): void {
+  say(id: SpokenId): void {
     if (!this.running) return;
     const nowMs = performance.now();
     const last = this.lastVoice.get(id);
     if (last !== undefined && nowMs - last < (VOICE_REPEAT_MS[id] ?? DEFAULT_VOICE_REPEAT_MS)) return;
     if (this.voiceQueue.some((q) => q.id === id)) return;
     this.lastVoice.set(id, nowMs);
-    this.voiceQueue.push({ id, priority: AUDIO_ASSETS[id].priority, atMs: nowMs });
+    this.voiceQueue.push({ id, priority: AUDIO_ASSETS[recordingOf(id)].priority, atMs: nowMs });
     this.voiceQueue.sort((a, b) => a.priority - b.priority || a.atMs - b.atMs);
     if (this.voiceQueue.length > VOICE_QUEUE_MAX) this.voiceQueue.length = VOICE_QUEUE_MAX;
     this.pumpVoice();
@@ -829,7 +836,8 @@ export class AudioEngine {
       return;
     }
     this.speaking = true;
-    void this.load(next.id).then((buf) => {
+    const recording = recordingOf(next.id);
+    void this.load(recording).then((buf) => {
       const ctx = this.ctx;
       const dest = this.voiceIn;
       const stale = performance.now() - next.atMs > (VOICE_STALE_MS[next.priority] ?? 3000) + 1500;
@@ -839,7 +847,7 @@ export class AudioEngine {
         return;
       }
       if (!buf) {
-        this.fallback(next.id, 'voice');
+        this.fallback(recording, 'voice');
         setTimeout(() => {
           this.speaking = false;
           this.pumpVoice();
@@ -849,7 +857,7 @@ export class AudioEngine {
       const src = ctx.createBufferSource();
       src.buffer = buf;
       const g = ctx.createGain();
-      g.gain.value = VOICE_GAIN[next.id] ?? 1;
+      g.gain.value = VOICE_GAIN[recording] ?? 1;
       src.connect(g).connect(dest);
       this.setDuck(true);
       src.onended = () => {
@@ -860,7 +868,7 @@ export class AudioEngine {
           this.pumpVoice();
         }, 180);
       };
-      src.start(ctx.currentTime + VOICE_LEAD_S);
+      src.start(ctx.currentTime + VOICE_LEAD_S, 0, next.id === 'warning' ? WARNING_WORD.endS : undefined);
     });
   }
 

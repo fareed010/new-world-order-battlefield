@@ -25,7 +25,7 @@ import { applyPct, getCountry, isCountryId } from '@/config/countries';
 import { VETERANCY_RANKS } from '@/config/veterancy';
 import { MATCH_PRELOAD, getAudio, type ScreenPos } from '@/app/audio/engine';
 import type { SfxId } from '@/app/audio/catalog';
-import { holdAlertsForPause, pluralUnit } from './hudText';
+import { compassName, holdAlertsForPause, pluralUnit } from './hudText';
 
 /** Map a subtile position to the current screen (camera) position. */
 export type ScreenOf = (subX: number, subY: number, air: boolean) => ScreenPos;
@@ -110,6 +110,7 @@ interface SeenPlayer {
 export type AlertKind =
   | 'base_attack'
   | 'enemy_sighted'
+  | 'major_attack'
   | 'units_attack'
   | 'harvester_attack'
   | 'low_power'
@@ -153,6 +154,7 @@ export interface MatchAlert {
 const ALERT_TEXT: Record<AlertKind, { text: string; tone: AlertTone }> = {
   base_attack: { text: 'Base under attack', tone: 'danger' },
   enemy_sighted: { text: 'Enemy forces approaching', tone: 'danger' },
+  major_attack: { text: 'Major attack approaching', tone: 'danger' },
   units_attack: { text: 'Units under attack', tone: 'warn' },
   harvester_attack: { text: 'Harvester under attack', tone: 'danger' },
   low_power: { text: 'Low power: build a Power Plant', tone: 'warn' },
@@ -208,6 +210,11 @@ const THREAT_RADIUS_TILES = 10;
 const THREAT_MIN_UNITS = 2;
 /** 'enemy_sighted' at most once per this window. */
 const SIGHTED_THROTTLE_MS = 30_000;
+/** This many hostile combat units in sight within so many tiles of the base, nearer to it than to their own start, are a major attack. */
+const MAJOR_MIN_UNITS = 5;
+const MAJOR_RADIUS_TILES = 20;
+/** One that slips in and out of sight, or arrives in parts, is announced once: only after this long without one is the next new. */
+const MAJOR_QUIET_MS = 45_000;
 /** 'ally_attack' at most once per this window per ally. */
 const ALLY_ATTACK_THROTTLE_MS = 45_000;
 /** An own harvester finding no reachable ore for this many ticks raises 'harvester_idle' (once per stall). */
@@ -299,6 +306,8 @@ export class MatchAudio {
   /** Visible hostile combat units near the base last update, and when 'enemy_sighted' last fired. */
   private threatCount = 0;
   private sightedAtMs = -Infinity;
+  /** When a major attack was last in sight. */
+  private majorAtMs = -Infinity;
   /** Last 'ally_attack' per allied nation (throttle). */
   private allyAttackAtMs = new Map<PlayerId, number>();
   /** Last time an own non-harvester unit lost hp. */
@@ -526,7 +535,7 @@ export class MatchAudio {
     let ownUnitHit = false;
     let unitHitAt: { x: number; y: number } | null = null;
     /** Visible hostile combat units (weapon; not harvesters / MCVs) and own structure centres. */
-    const hostiles: { x: number; y: number }[] = [];
+    const hostiles: { x: number; y: number; ownerId: PlayerId }[] = [];
     const ownStructures: { x: number; y: number }[] = [];
     let defenceFiredAt: { x: number; y: number } | null = null;
     /** An allied nation's structure took damage this tick (the first seen per ally). */
@@ -545,7 +554,7 @@ export class MatchAudio {
         units.set(e.id, { ownerId: e.ownerId, rank: e.rank, x: e.x, y: e.y, air, audible, harvestState: e.harvestState, harvester: e.cargoCapacity > 0, cargo: e.cargo, targetId: e.targetId });
         if (me && !allied(e.ownerId) && e.ownerId !== NEUTRAL_OWNER_ID && e.cargoCapacity === 0 && tileVisible(e.x, e.y)) {
           const def = sim.getUnitDef(e);
-          if (def?.weapon && e.typeId !== MCV_UNIT_ID) hostiles.push({ x: e.x, y: e.y });
+          if (def?.weapon && e.typeId !== MCV_UNIT_ID) hostiles.push({ x: e.x, y: e.y, ownerId: e.ownerId });
         }
         if (audible) this.trackHit(e, seenHp, first);
         if (!first && e.lastFireTick > prevTick && (e.lastFireTargetId !== null || e.lastFireAim)) {
@@ -979,6 +988,19 @@ export class MatchAudio {
       threat++;
       threatAt ??= h;
     }
+    const major = this.majorAttack(hostiles, ownStructures);
+    if (major) {
+      if (!first && nowMs - this.majorAtMs >= MAJOR_QUIET_MS) {
+        // It says all that 'enemy_sighted' would.
+        this.sightedAtMs = nowMs;
+        this.alert('major_attack', major.x, major.y, nowMs, major.text);
+        fx.push(() => {
+          audio.playSfx('alarm');
+          audio.say('warning');
+        });
+      }
+      this.majorAtMs = nowMs;
+    }
     // Raised when a force closes in, or (playtest 4) as soon as an own defence opens fire: the alert
     // came seconds after the turrets were already shooting when the attackers arrived one at a time.
     const closing = this.threatCount < THREAT_MIN_UNITS && threat >= THREAT_MIN_UNITS;
@@ -1038,6 +1060,35 @@ export class MatchAudio {
     for (const p of st.players) this.players.set(p.id, snapPlayer(p));
     // The end-of-match tick plays only the sting and the result line.
     if (!endedNow) for (const f of fx) f();
+  }
+
+  /** The large force in sight that closes on the base: where it is and what to say of it. Null without one. */
+  private majorAttack(hostiles: readonly { x: number; y: number; ownerId: PlayerId }[], base: readonly { x: number; y: number }[]): { x: number; y: number; text: string } | null {
+    if (hostiles.length < MAJOR_MIN_UNITS || !base.length) return null;
+    const r = MAJOR_RADIUS_TILES * SUBTILES_PER_TILE;
+    const starts = new Map(this.sim.state.players.map((p) => [p.id, p.spawn]));
+    let [n, x, y, bx, by] = [0, 0, 0, 0, 0];
+    const owners = new Set<PlayerId>();
+    for (const h of hostiles) {
+      let near = Infinity;
+      let gate = base[0];
+      for (const o of base) {
+        const d = Math.hypot(h.x - o.x, h.y - o.y);
+        if (d < near) [near, gate] = [d, o];
+      }
+      const start = starts.get(h.ownerId);
+      if (near > r || (start && Math.hypot(h.x - start.x * SUBTILES_PER_TILE, h.y - start.y * SUBTILES_PER_TILE) < near)) continue;
+      n++;
+      x += h.x;
+      y += h.y;
+      bx += gate.x;
+      by += gate.y;
+      owners.add(h.ownerId);
+    }
+    if (n < MAJOR_MIN_UNITS) return null;
+    const [only] = owners;
+    const nation = owners.size === 1 ? this.sim.findPlayer(only) : undefined;
+    return { x: x / n, y: y / n, text: `${nation ? `${countryName(nation.countryId)}: major` : 'Major'} attack from the ${compassName(x - bx, y - by)}` };
   }
 
   private structureVisible(e: Entity, vis: Uint8Array, W: number, H: number): boolean {

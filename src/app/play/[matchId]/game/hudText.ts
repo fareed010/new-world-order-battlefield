@@ -715,7 +715,7 @@ export function spaceAlertTarget<T extends { tone: string; placed: boolean }>(ch
 }
 
 /** Combat alerts, most urgent first: one chip stands for all of them (see mergeCombatAlerts). */
-const COMBAT_ALERT_KINDS: readonly string[] = ['base_attack', 'harvester_attack', 'units_attack', 'enemy_sighted'];
+const COMBAT_ALERT_KINDS: readonly string[] = ['base_attack', 'major_attack', 'harvester_attack', 'units_attack', 'enemy_sighted'];
 
 /**
  * Playtest 7 (phone): 'Units under attack', 'Base under attack' and 'Enemy forces approaching' stacked

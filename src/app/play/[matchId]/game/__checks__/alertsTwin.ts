@@ -8,6 +8,7 @@
  *   harvester says income stopped (polish 26);
  * - two visible hostile combat units near the base give 'Enemy forces approaching' (polish 13),
  *   once per throttle window; an own combat unit taking fire gives 'Units under attack'.
+ * - loop 97: five or more of them within 20 tiles give '<Nation>: major attack from the <direction>' and a spoken warning.
  * - playtest 5: an allied nation's structure hit gives 'Ally <Nation> under attack' (throttled), and
  *   its defeat 'Ally <Nation> defeated' with a place; an enemy's defeat an info line.
  * - polish loop 36: an own unit ranking up gives '<Name> promoted to <Rank>' at the unit and a
@@ -128,6 +129,41 @@ if (unit) {
     step(3);
     check(audio.alerts.filter((a) => a.kind === 'enemy_sighted').length === 1, 'not repeated while they stay');
   }
+}
+
+// Loop 97: a large force in sight of the base is a major attack, told once by voice and with its direction.
+{
+  const sM = new Simulation({ ...config, matchId: 'ALERTS-MAJOR' });
+  const aM = new MatchAudio(sM, 'n-a', 'n-a', () => ({ x: 0, y: 0, viewW: 1, viewH: 1 }));
+  const said: string[] = [];
+  const engine = getAudio();
+  const say = engine.say;
+  engine.say = (id) => void said.push(id);
+  const spawn = (sM as unknown as { spawnUnitNear: (p: unknown, def: unknown, near: unknown) => Entity }).spawnUnitNear;
+  const foe = sM.state.players.find((p) => p.id === 'n-b')!;
+  const [home, away] = ['n-a', 'n-b'].map((id) => sM.state.entities.find((e) => e.ownerId === id && e.kind === 'structure')!);
+  const force = Array.from({ length: 6 }, () => spawn.call(sM, foe, foe.techTree.units.light_tank ?? Object.values(foe.techTree.units).find((u) => u.weapon), away));
+  const vis = sM.getVisibility('n-a');
+  const place = (n: number) => {
+    sM.step([]);
+    // Lined up south of the base, 12 tiles off, in sight.
+    for (const [i, f] of force.entries()) {
+      [f.x, f.y] = i < n ? [home.x + (i - 2) * SUBTILES_PER_TILE, home.y + 12 * SUBTILES_PER_TILE] : [away.x, away.y];
+      if (i < n) vis[Math.floor(f.y / SUBTILES_PER_TILE) * sM.state.width + Math.floor(f.x / SUBTILES_PER_TILE)] = Visibility.Visible;
+    }
+    aM.update();
+  };
+  const major = () => aM.alerts.filter((a) => a.kind === 'major_attack');
+  place(0);
+  place(4);
+  check(major().length === 0, 'four units are no major attack');
+  place(6);
+  check(major().length === 1 && major()[0].text === 'Germany: major attack from the south' && major()[0].tone === 'danger' && major()[0].tileX !== null, `major attack line (${aM.alerts.map((a) => a.text).join(' | ')})`);
+  check(said.filter((id) => id === 'warning').length === 1, `the announcer warns (${said.join()})`);
+  place(0);
+  place(6);
+  check(major().length === 1 && major()[0].count === 1 && said.filter((id) => id === 'warning').length === 1, 'told once while it slips in and out of sight');
+  engine.say = say;
 }
 
 // Own combat unit hit: 'Units under attack' (warn).
