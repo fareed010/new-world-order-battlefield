@@ -8,6 +8,7 @@ import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import { TICK_RATE_HZ, type EntityId, type PlayerId } from '@/shared/types';
 import type { Aftermath, DeathFx, Frame, GuidedPose, ModuleContext, ModuleFactory, Quality, UnitAnchors, UnitPose, UnitVisuals } from '../contract';
 import { breathe, inSlices, offThread } from '../offthread';
+import { pointOnUnit } from '../unitPoint';
 import { UnitBatch, type Drawn } from './batch';
 import { camoIndex } from './camo';
 import { Debris, type Source } from './debris';
@@ -53,6 +54,15 @@ const FLARE_REST_S = 5;
 /** How fast a helicopter's station moves over to where it lands, and back, in tiles per second; and how long after a shot it stays up. */
 const APPROACH = 0.9;
 const GUNS_COLD_S = 6;
+/**
+ * A pilot looks out into open sky: friends keep out of a circle this wide that lies this far before the nose, so that a
+ * squadron falls in behind and beside. How far they may leave their stations for that, how fast, and how fast they come back, in tiles (per second).
+ */
+const PILOT = { room: 1.7, ahead: 1.1, most: 3.2, rate: 2.6, back: 1.2 } as const;
+/** Friends this near to a rider, in tiles, may go farther from their places to clear his view. */
+const ESCORTS = 1.6;
+/** Nothing is drawn nearer to a rider's eye than this, in tiles; one that was left out returns only when it is a little farther off. */
+export const NEAR_SPACE = { ground: 0.1, air: 0.28, again: 1.3 } as const;
 /** How strongly outlines show whose a unit is: from high above, and at eye level. */
 const EDGE = { above: 0.5, eye: 0.22 } as const;
 
@@ -63,6 +73,7 @@ export interface NavalAnchors extends UnitAnchors {
 
 interface Held extends Drawn {
   id: EntityId;
+  typeId: string;
   batch: UnitBatch;
   /** Where the simulation last had it, in tiles, and its health. */
   x: number;
@@ -72,6 +83,8 @@ interface Held extends Drawn {
   flared: number;
   /** When it next looks round for an enemy, in seconds. */
   looks: number;
+  /** Left out of the picture, because it fills the rider's near space. */
+  tooNear: boolean;
   /** Helicopters only. */
   landing: Landing | null;
   /** Whoever goes on foot, wheels or tracks. */
@@ -112,6 +125,9 @@ export class Units implements UnitVisuals {
   private readonly shown = new WeakSet<object>();
   /** Pixels a tile covers at one tile's distance, this frame. */
   private pxAtOne = 0;
+  /** The unit somebody looks out of, and where his eye is. */
+  private rider: Held | null = null;
+  private readonly riderEye = new Vector3();
   private frameNo = 0;
   private disposed = false;
 
@@ -216,6 +232,11 @@ export class Units implements UnitVisuals {
     this.batch(typeId);
   }
 
+  /** Whether a unit was left out of the last picture for filling the rider's near space. */
+  tooNear(id: EntityId): boolean {
+    return this.held.get(id)?.tooNear ?? false;
+  }
+
   /** The animation state of a unit in sight, for the showcase scenes. */
   rig(id: EntityId): UnitRig | undefined {
     return this.held.get(id)?.rig;
@@ -246,7 +267,8 @@ export class Units implements UnitVisuals {
     this.shared.edge.value.set(MathUtils.lerp(EDGE.above, EDGE.eye, eyeLevel) * (1 - night * 0.6), eyeLevel);
     this.wrecks.begin();
 
-    this.placeAll(frame);
+    this.rider = null;
+    this.placeAll(frame, inside);
 
     for (let i = 0; i < frame.units.length; i++) {
       const e = frame.units[i];
@@ -258,6 +280,12 @@ export class Units implements UnitVisuals {
         this.spread(h, e, frame);
       }
       rig.update(e, frame, ctx, this.whereDrawn);
+    }
+    if (this.rider) this.lookOut(this.rider, frame.view.lookYaw);
+    for (let i = 0; i < frame.units.length; i++) {
+      const e = frame.units[i];
+      const h = this.rows[i];
+      const { rig } = h;
       if (rig.flight?.breaking && h.id % 2 === 0) this.flare(h, frame);
       const { model } = rig;
       h.nation = this.nation(e.ownerId, frame);
@@ -271,8 +299,9 @@ export class Units implements UnitVisuals {
       if (h.inside && frame.view.sight > 0) continue;
       if (h.inside) readInstruments(frame, e, rig, Math.max(ctx.terrain.waterLevel, ctx.terrain.heightAt(rig.pose.x, rig.pose.z)), model.turret !== null && model.eyeOn === undefined);
       h.grow = 1 + above * ((model.motion === 'foot' ? GROW.foot : GROW.machine) - 1);
-      const seen = this.inPicture(h);
+      let seen = this.inPicture(h);
       if (seen === null) continue;
+      if (inside !== null && !h.inside && this.fillsNearSpace(h)) seen = false;
       h.team = this.team(frame.colorOf(e.ownerId));
       h.damage = 1 - Math.max(0, e.hp) / Math.max(1, e.maxHp);
       h.load = e.cargoCapacity > 0 ? e.cargo / e.cargoCapacity : 0;
@@ -320,7 +349,7 @@ export class Units implements UnitVisuals {
   }
 
   /** Give everybody on the ground a place of its own before anybody is drawn, and guns something to watch. */
-  private placeAll(frame: Frame): void {
+  private placeAll(frame: Frame, inside: EntityId | null): void {
     const { rows, room, formation } = this;
     formation.begin();
     rows.length = frame.units.length;
@@ -329,19 +358,20 @@ export class Units implements UnitVisuals {
       const e = frame.units[i];
       const h = this.hold(e);
       rows[i] = h;
+      if (e.id === inside) this.rider = h;
       h.foe = frame.relationOf(e.ownerId) === 'enemy';
       const { rig } = h;
       const held = steered(e, frame);
       if (rig.flight) continue;
       const placed = held || !!this.ctx.modules.structures?.guide?.(e.id, exit);
       const first = rig.seenFrame === 0;
-      const most = h.foe ? MOST.enemy : e.naval ? MOST.ship : MOST.friend;
+      const most = h.foe ? MOST.enemy : e.naval ? MOST.ship : this.escorts(e, inside) ? MOST.escort : e.order === 'harvest' ? MOST.harvester : MOST.friend;
       if (h.march) {
-        h.march.see(e, rig, most, placed, frame.dt);
+        h.march.see(e, rig, most, placed || e.order === 'harvest', frame.dt);
         if (first) rig.pose.yaw = e.heading * HEADING_YAW;
         formation.add(h.march, first);
       }
-      room.add(e, rig, h.batch.body, most, placed, first, h.march);
+      room.add(e, rig, h.batch.body, most, placed, first, h.march, e.id === inside);
       if (frame.nowMs * 0.001 >= h.looks) {
         h.looks = frame.nowMs * 0.001 + LOOK_ROUND_S * (0.8 + rig.seed * 0.4);
         rig.watches = held ? null : this.nearestFoe(e, frame);
@@ -349,6 +379,12 @@ export class Units implements UnitVisuals {
     }
     formation.update(frame.dt, frame.state);
     room.settle(frame.dt, frame.state);
+  }
+
+  /** Whether it is so near to the unit somebody looks out of that it may have to make way. */
+  private escorts(e: Entity, inside: EntityId | null): boolean {
+    const rider = inside === null || inside === e.id ? undefined : this.held.get(inside);
+    return rider !== undefined && rider.rig.seenFrame >= this.frameNo - 1 && Math.abs(e.x / SUBTILES_PER_TILE - rider.rig.pose.x) < ESCORTS && Math.abs(e.y / SUBTILES_PER_TILE - rider.rig.pose.z) < ESCORTS;
   }
 
   /** The enemy in sight that the simulation will let it shoot at next: the nearest its weapon can hit. */
@@ -405,11 +441,18 @@ export class Units implements UnitVisuals {
       return;
     }
     const was = Math.hypot(rig.asideX, rig.asideZ);
+    const { rider } = this;
+    const pilot = rider && rider !== h && rider.rig.flight && rider.rig.airborne > 0.5 && !h.foe ? rider : null;
     let [px, pz] = [0, 0];
     /** Heights taken by aircraft it would touch. */
     let taken = 0;
     for (const o of this.held.values()) {
       if (o === h || o.rig.flight === null || o.rig.berth || o.rig.seenFrame < this.frameNo - 1) continue;
+      // Behind and beside a pilot there is a rule of its own.
+      if (o === pilot) {
+        taken |= 1 << o.rig.layer;
+        continue;
+      }
       const room = own + o.rig.model.radius * o.rig.model.scale;
       if (o.id < h.id && Math.hypot(rig.pose.x - o.rig.pose.x, rig.pose.z - o.rig.pose.z) < room * CROSSING) taken |= 1 << o.rig.layer;
       const [dx, dz] = [x + rig.asideX - o.x - o.rig.asideX, z + rig.asideZ - o.z - o.rig.asideZ];
@@ -427,11 +470,28 @@ export class Units implements UnitVisuals {
       break;
     }
     const { dt } = frame;
+    if (pilot) {
+      const { pose } = pilot.rig;
+      const [dx, dz] = [rig.pose.x - pose.x - Math.cos(pose.yaw) * PILOT.ahead, rig.pose.z - pose.z - Math.sin(pose.yaw) * PILOT.ahead];
+      const d = Math.max(0.01, Math.hypot(dx, dz));
+      const short = PILOT.room + own - d;
+      if (short > -0.3) {
+        const step = Math.min(PILOT.rate, Math.max(0, short) * PILOT.rate * 1.5) * dt;
+        rig.asideX += (dx / d) * step + px * ROOM_RATE * dt;
+        rig.asideZ += (dz / d) * step + pz * ROOM_RATE * dt;
+        const far = Math.hypot(rig.asideX, rig.asideZ);
+        if (far > PILOT.most) {
+          rig.asideX *= PILOT.most / far;
+          rig.asideZ *= PILOT.most / far;
+        }
+        return;
+      }
+    }
     const back = Math.exp(-(px || pz ? 0.15 : 0.9) * dt);
     rig.asideX = rig.asideX * back + px * ROOM_RATE * dt;
     rig.asideZ = rig.asideZ * back + pz * ROOM_RATE * dt;
     const far = Math.hypot(rig.asideX, rig.asideZ);
-    const most = Math.max(STATION[rig.flight!.kind], was - APPROACH * dt);
+    const most = Math.max(STATION[rig.flight!.kind], was - PILOT.back * dt);
     if (far > most) {
       rig.asideX *= most / far;
       rig.asideZ *= most / far;
@@ -447,6 +507,29 @@ export class Units implements UnitVisuals {
     if (h.inside || this.frustum.intersectsSphere(this.ball)) return true;
     this.ball.radius = r + SHADOW_MARGIN;
     return this.frustum.intersectsSphere(this.ball) ? false : null;
+  }
+
+  /** Find the eye of whoever looks out of a unit. */
+  private lookOut({ rig, typeId }: Held, lookYaw: number): void {
+    const a = this.anchors(typeId);
+    if (!a) return void this.riderEye.set(rig.pose.x, rig.pose.y + 0.5, rig.pose.z);
+    const turn = a.eyeOn === 'head' ? lookYaw - rig.pose.yaw : rig.pose.turretYaw;
+    pointOnUnit(a.eye, a.eyeOn === 'hull' ? null : a.turretPivot, turn, 0, rig.pose, this.riderEye);
+  }
+
+  /** Whether a unit comes nearer than NEAR_SPACE to the eye that looks out of another. */
+  private fillsNearSpace(h: Held): boolean {
+    const { pose, model, flight } = h.rig;
+    const { body } = h.batch;
+    const eye = this.riderEye;
+    const [dx, dz] = [eye.x - pose.x, eye.z - pose.z];
+    const [c, s] = [Math.cos(pose.yaw), Math.sin(pose.yaw)];
+    const along = Math.max(0, Math.abs(dx * c + dz * s - body.ahead) - body.long);
+    const across = Math.max(0, Math.abs(dz * c - dx * s) - body.wide);
+    const over = Math.max(0, pose.y - eye.y, eye.y - pose.y - model.eye[1] * model.scale * 1.08);
+    const room = (flight ? NEAR_SPACE.air : NEAR_SPACE.ground) * (h.tooNear ? NEAR_SPACE.again : 1);
+    h.tooNear = along * along + across * across + over * over < room * room;
+    return h.tooNear;
   }
 
   /** Level of detail for what `inPicture` measured. */
@@ -497,7 +580,7 @@ export class Units implements UnitVisuals {
     // A unit that comes back into sight starts afresh where it is now, not where it was lost.
     if (!h || h.rig.seenFrame < this.frameNo - 1) {
       const batch = this.batch(e.typeId);
-      h = { id: e.id, foe: false, batch, x: 0, z: 0, hp: e.hp, flared: -100, looks: 0, landing: batch.model.motion === 'helicopter' ? new Landing() : null, march: e.naval || e.layer === 'air' ? null : new March(), rig: new UnitRig(batch.model, e.id), team: 0, nation: 0, damage: 0, load: 0, light: 0, inside: false, grow: 1 };
+      h = { id: e.id, typeId: e.typeId, foe: false, batch, x: 0, z: 0, hp: e.hp, flared: -100, looks: 0, tooNear: false, landing: batch.model.motion === 'helicopter' ? new Landing() : null, march: e.naval || e.layer === 'air' ? null : new March(), rig: new UnitRig(batch.model, e.id), team: 0, nation: 0, damage: 0, load: 0, light: 0, inside: false, grow: 1 };
       this.held.set(e.id, h);
     }
     return h;

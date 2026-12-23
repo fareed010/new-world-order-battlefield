@@ -220,7 +220,7 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
   };
 
   const place = (frame: Frame) => {
-    if (inside) return sit(frame);
+    if (inside) return;
     if (real.modules.camera) return;
     const first = entities[0];
     const follow = single && (act === 'move' || (act === 'course' && !q.has('far')));
@@ -278,6 +278,7 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
       place(frame);
       if (age !== null) for (const e of entities) units.rig(e.id)?.shoot(Number(age) - frame.dt);
       units.update(view);
+      if (inside) sit(frame);
     },
     dispose() {
       units.dispose();

@@ -14,6 +14,7 @@ import { checkCrowd } from './crowd';
 import { checkFlight } from './flight';
 import { checkFormation } from './formation';
 import { checkFooting, checkMotion } from './motion';
+import { checkRider } from './rider';
 import { checkStance } from './stance';
 import { checkWreck } from './wrecks';
 
@@ -138,6 +139,7 @@ for (const [id, unit] of types) {
 checkFlight();
 checkCrowd();
 checkFormation();
+checkRider();
 console.log(`units: ${types.size} models sound`);
 // The units module opens a message port of its own (offthread.ts), which would keep this process waiting.
 process.exit(0);

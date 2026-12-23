@@ -20,9 +20,10 @@ export interface Body {
 
 /**
  * Farthest a unit is drawn from its simulated place, in tiles. A driver aims at the enemy he sees, and the simulation
- * gives the shot to whoever stands within AIM_BODY_RADIUS and AIM_ASSIST (engine/constants.ts) of that line.
+ * gives the shot to whoever stands within AIM_BODY_RADIUS and AIM_ASSIST (engine/constants.ts) of that line. `escort`:
+ * friends round the unit a player looks out of, who clear his view.
  */
-export const MOST = { friend: 0.75, enemy: 0.58, ship: 1.3 } as const;
+export const MOST = { friend: 0.75, enemy: 0.58, ship: 1.3, harvester: 1.1, escort: 1.5 } as const;
 /** How fast one falls in, per second of the way. */
 const FALL_IN = 2.2;
 /** A hull keeps this much water under it, in tiles, and where along and across it that is felt, as shares of its half length and width. */
@@ -32,6 +33,8 @@ const KEEL = [[0.95, 0], [0.5, 1], [0.5, -1], [-0.5, 1], [-0.5, -1], [-0.95, 0]]
 const SHORE = 0.12;
 /** Air left between two, in tiles: nearer than this they no longer drift back to their places. */
 const GAP = 0.05;
+/** The same round a unit somebody looks out of: his windows stay clear. */
+const RIDER_GAP = { foot: 0.3, machine: 0.26 } as const;
 /** The same between two soldiers: room to lie down beside each other. */
 const SPACING = 0.17;
 /** Seconds a soldier forgoes that after a hull came near: then every bit of ground counts. */
@@ -59,6 +62,7 @@ class Place {
   cos = 1;
   sin = 0;
   foot = false;
+  ridden = false;
   /** 0 = stays where it is. */
   gives = 1;
   most = 0;
@@ -93,7 +97,7 @@ export class Room {
   }
 
   /** `held`: it stays where the simulation has it and the others make room. `first`: it was not in sight before. */
-  add(e: Readonly<Entity>, rig: UnitRig, body: Body, most: number, held: boolean, first: boolean, march: March | null): void {
+  add(e: Readonly<Entity>, rig: UnitRig, body: Body, most: number, held: boolean, first: boolean, march: March | null, ridden: boolean): void {
     const p = (this.places[this.count] ??= new Place());
     this.count++;
     const { model } = rig;
@@ -108,8 +112,9 @@ export class Room {
     p.cos = Math.cos(yaw);
     p.sin = Math.sin(yaw);
     p.foot = model.motion === 'foot';
+    p.ridden = ridden;
     p.moving = e.x !== e.prevX || e.y !== e.prevY;
-    p.gives = held ? 0 : p.moving || p.foot ? 1 : STANDS;
+    p.gives = held || ridden ? 0 : p.moving || p.foot ? 1 : STANDS;
     p.most = most;
     p.march = march;
     p.onX = ((e.x - e.prevX) / SUBTILES_PER_TILE) * SOON_TICKS;
@@ -201,10 +206,11 @@ export class Room {
 
   /** Push two apart the shortest way out: along or across one of the hulls. */
   private part(a: Place, b: Place): void {
-    // Two in one formation have a place each.
-    if (a.march && b.march && a.march.leader === b.march.leader && (a.march.joined || b.march.joined) && a.march.placed && b.march.placed) return;
+    const rider = a.ridden || b.ridden;
+    // Two in one formation have a place each, but a rider's windows come first.
+    if (!rider && a.march && b.march && a.march.leader === b.march.leader && (a.march.joined || b.march.joined) && a.march.placed && b.march.placed) return;
     const mixed = a.foot !== b.foot;
-    const gap = a.foot && b.foot && a.rig.hemmed <= 0 && b.rig.hemmed <= 0 ? SPACING : GAP;
+    const gap = rider ? RIDER_GAP[a.foot && b.foot ? 'foot' : 'machine'] : a.foot && b.foot && a.rig.hemmed <= 0 && b.rig.hemmed <= 0 ? SPACING : GAP;
     // Half of the way ahead goes to the length, the other half moves the middle.
     const [la, lb] = [mixed && !a.foot && a.moving ? AHEAD / 2 : 0, mixed && !b.foot && b.moving ? AHEAD / 2 : 0];
     const reach = (mixed ? AHEAD + 1 : 0) + a.body.long + Math.abs(a.body.ahead) + b.body.long + Math.abs(b.body.ahead) + gap * 2;

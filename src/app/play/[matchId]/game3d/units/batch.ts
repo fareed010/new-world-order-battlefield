@@ -55,7 +55,8 @@ function bodyOf({ motion, scale }: UnitModel, g: BufferGeometry): Body {
   const { position, aInfo } = g.attributes;
   let [back, front, wide] = [Infinity, -Infinity, 0];
   for (let i = 0; i < position.count; i++) {
-    if (ALOFT.has(aInfo.getX(i))) continue;
+    // A walker's cab reaches out over its feet on every side.
+    if (motion !== 'walker' && ALOFT.has(aInfo.getX(i))) continue;
     back = Math.min(back, position.getX(i));
     front = Math.max(front, position.getX(i));
     wide = Math.max(wide, Math.abs(position.getZ(i)));
