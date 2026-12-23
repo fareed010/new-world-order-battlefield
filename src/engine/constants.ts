@@ -110,6 +110,13 @@ export const CHASE_REPATH_TICKS = 10;
 export const STAND_ROOM: Readonly<Record<UnitCategory, number>> = { infantry: 90, vehicle: 220, naval: 240, aircraft: 230 };
 export const STAND_SEARCH_TILES = 4;
 /**
+ * SIM_VERSION 90 (MatchConfig.spacing, src/engine/spacing.ts), in subtiles: a path tile counts as reached this near its
+ * centre, which also keeps hulls off walls; how far a standing unit gives way per tick; and how much overlap is let be.
+ */
+export const PATH_BOX = 64;
+export const SPACING_REST_STEP = 12;
+export const SPACING_SLACK = 6;
+/**
  * Polish loop 41 (SIM_VERSION 51): the most deferrable A* searches (a MOVE leg's first path, a chase
  * path, a chase refresh) the whole sim runs in one tick, in unit id order; the rest wait a tick. A
  * 200-unit order used to run 200 full searches in one tick (a 100-480 ms hitch on every peer).

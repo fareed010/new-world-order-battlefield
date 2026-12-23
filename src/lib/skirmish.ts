@@ -491,6 +491,7 @@ export function createSkirmish(setup: SkirmishSetup, first = false): SkirmishSes
       navies: true,
       steadyWar: true,
       longGuns: true,
+      spacing: true,
       ...(goal ? { objective: matchObjective(goal, HUMAN_PLAYER_ID) } : {}),
     },
   };

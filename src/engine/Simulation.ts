@@ -149,6 +149,7 @@ import {
   TERRITORY_INTERVAL_TICKS,
   TRANSPORT_PICKUP_SEARCH_TILES,
   TRANSPORT_REACH_TILES,
+  PATH_BOX,
   PATH_MAX_EXPANSIONS,
   PATH_SEARCHES_PER_TICK,
   UNLOAD_TICKS,
@@ -159,6 +160,7 @@ import { HASH_SEED, clampInt, finalizeHash, hashInt, hashString, isqrt } from '.
 import { Pathfinder, computeComponents } from './pathfinding';
 import { AIM_ONE, activeAbility, aimMiss, coverBetween, coverOf, drivePose, driveSpeed, facingOfHeading, fliesOver, handWeapon, hullsInWay, keepOff, turnHeading, headingCos, headingOf, headingSin, stepDrive, TRIG_ONE, type Cover, type DriveAim } from './drive';
 import { Mulberry32 } from './prng';
+import { Spacing } from './spacing';
 import {
   Terrain,
   isTerrainBuildable,
@@ -324,6 +326,8 @@ export class Simulation {
   /** Only with MatchConfig.mapEvents. */
   private readonly mapEvents: MapEvents | null = null;
   private readonly objective: Objective | null = null;
+  /** Only with MatchConfig.spacing. */
+  private readonly spacing: Spacing | null = null;
   private readonly pathfinder: Pathfinder;
   /** Static terrain connectivity per movement domain (computed once at map load; -1 = not traversable). */
   private readonly groundComp: Int32Array;
@@ -359,6 +363,15 @@ export class Simulation {
         : generateMap(this.prng, MAP_WIDTH, MAP_HEIGHT);
     const n = map.width * map.height;
     this.pathfinder = new Pathfinder(map.width, map.height);
+    if (config.spacing === true) {
+      this.spacing = new Spacing({
+        width: map.width,
+        height: map.height,
+        passable: (e, i) => this.passFor(e)(i),
+        fixed: (e) => this.isDriven(e) || (e.order === 'harvest' && (e.harvestState === 'harvesting' || e.harvestState === 'unloading')),
+        mayStandAt: (e, x, y) => this.keepsRange(e, x, y),
+      });
+    }
     this.groundComp = computeComponents(map.width, map.height, (i) => isTerrainPassable(map.tiles[i]));
     this.waterComp = computeComponents(map.width, map.height, (i) => isTerrainNavigable(map.tiles[i]));
     this.pathMaxExpansions = Math.max(PATH_MAX_EXPANSIONS, n);
@@ -1417,6 +1430,7 @@ export class Simulation {
     this.updateVeterancyHeal();
     this.updateTechBuildings();
     this.updateUnits();
+    this.spacing?.update(st.entities);
     this.updateDefences();
     this.updateZones();
     this.mapEvents?.update();
@@ -3864,6 +3878,8 @@ export class Simulation {
   private moveAlongPath(e: Entity, speed: number): boolean {
     const W = this.st.width;
     if (e.pathIndex >= e.path.length) return true;
+    const loose = this.spacing !== null && e.layer !== 'air';
+    if (loose) while (e.pathIndex < e.path.length - 1 && this.nearPathTile(e, e.path[e.pathIndex])) e.pathIndex++;
     let ti = e.path[e.pathIndex];
     if (e.layer !== 'air' && !this.passFor(e)(ti) && ti !== Math.floor(e.y / S) * W + Math.floor(e.x / S)) {
       // Path blocked by a new structure: repath to the destination.
@@ -3872,8 +3888,12 @@ export class Simulation {
       if (e.pathIndex >= e.path.length) return true;
       ti = e.path[e.pathIndex];
     }
-    const gx = (ti % W) * S + HALF;
-    const gy = Math.floor(ti / W) * S + HALF;
+    let gx = (ti % W) * S + HALF;
+    let gy = Math.floor(ti / W) * S + HALF;
+    if (loose && e.pathIndex < e.path.length - 1) {
+      gx = clampInt(e.x, gx - PATH_BOX, gx + PATH_BOX);
+      gy = clampInt(e.y, gy - PATH_BOX, gy + PATH_BOX);
+    }
     const dx = gx - e.x;
     const dy = gy - e.y;
     const dist = isqrt(dx * dx + dy * dy);
@@ -3887,6 +3907,22 @@ export class Simulation {
     }
     this.face(e, dx, dy);
     return e.pathIndex >= e.path.length;
+  }
+
+  /** SIM_VERSION 90: near enough to a path tile's centre to go on to the next, so units side by side need not file through it. */
+  private nearPathTile(e: Entity, ti: number): boolean {
+    const W = this.st.width;
+    return Math.abs(e.x - (ti % W) * S - HALF) <= PATH_BOX && Math.abs(e.y - Math.floor(ti / W) * S - HALF) <= PATH_BOX;
+  }
+
+  /** SIM_VERSION 90: a unit moved to (x, y) still reaches the target it is firing at, if it has one in range now. */
+  private keepsRange(e: Entity, x: number, y: number): boolean {
+    const t = e.order === 'attack' && e.targetId !== null ? this.byId.get(e.targetId) : undefined;
+    const w = t && this.getUnitDef(e)?.weapon;
+    if (!t || !w) return true;
+    const reach = (w.rangeTiles * S + HALF) ** 2;
+    const p = this.closestPoint(t, x, y);
+    return (p.x - x) ** 2 + (p.y - y) ** 2 <= reach || this.distSq(e, t) > reach;
   }
 
   /** Turns e towards (dx, dy); (0, 0) keeps its direction. */
@@ -4700,7 +4736,7 @@ export class Simulation {
     const here = Math.floor(e.y / S) * W + Math.floor(e.x / S);
     switch (e.harvestState) {
       case 'seek': {
-        const oreTile = this.findNearestOre(here);
+        const oreTile = this.findNearestOre(here, this.harvesterTiles(e));
         if (oreTile === -1) {
           if (e.cargo > 0) e.harvestState = 'return';
           else {
@@ -4834,7 +4870,9 @@ export class Simulation {
     const ex = Math.floor(e.x / S);
     const ey = Math.floor(e.y / S);
     const here = ey * W + ex;
-    if (this.adjacentToRect(here, ref) && this.passable(here)) {
+    const taken = this.harvesterTiles(e);
+    const busy = (c: { x: number; y: number }) => (taken.has(c.y * W + c.x) ? 1 : 0);
+    if (this.adjacentToRect(here, ref) && this.passable(here) && !taken.has(here)) {
       this.setPath(e, { x: ex, y: ey });
       return true;
     }
@@ -4855,7 +4893,7 @@ export class Simulation {
       this.setPath(e, { x: Math.floor(c.x / S), y: Math.floor(c.y / S) });
       return false;
     }
-    cands.sort((a, b) => a.d - b.d || a.order - b.order);
+    cands.sort((a, b) => busy(a) - busy(b) || a.d - b.d || a.order - b.order);
     const stamp = this.bfsStamp;
     for (const c of cands) {
       // BFS and A* share the 8-dir no-corner-cut rule and A* may expand the whole map, so a tile the
@@ -4988,12 +5026,24 @@ export class Simulation {
     return false;
   }
 
-  /** BFS over passable tiles (8-dir, no corner cutting) for the nearest tile with ore. */
-  private findNearestOre(start: number): number {
+  /** SIM_VERSION 90 (MatchConfig.spacing): the tiles other harvesters dig or unload on, or are on their way to. */
+  private harvesterTiles(e: Entity): ReadonlySet<number> {
+    const taken = new Set<number>();
+    if (!this.spacing) return taken;
+    for (const o of this.st.entities) {
+      if (o === e || o.kind !== 'unit' || o.hp <= 0 || o.order !== 'harvest' || o.transportId !== null) continue;
+      if (o.harvestState === 'harvesting' || o.harvestState === 'unloading') taken.add(this.tileOf(o));
+      else if ((o.harvestState === 'to_ore' || o.harvestState === 'to_refinery') && o.pathGoal !== -1) taken.add(o.pathGoal);
+    }
+    return taken;
+  }
+
+  /** BFS over passable tiles (8-dir, no corner cutting) for the nearest tile with ore, leaving out `taken`. */
+  private findNearestOre(start: number, taken: ReadonlySet<number>): number {
     const st = this.st;
     const W = st.width;
     const H = st.height;
-    const hasOre = (i: number) => st.tiles[i] === Terrain.Ore && st.ore[i] > 0;
+    const hasOre = (i: number) => st.tiles[i] === Terrain.Ore && st.ore[i] > 0 && !taken.has(i);
     if (hasOre(start)) return start;
     this.bfsStamp = (this.bfsStamp + 1) >>> 0;
     if (this.bfsStamp === 0) {

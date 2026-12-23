@@ -37,8 +37,9 @@
  * 37 (globe loop 62): MatchConfig.navies.
  * 38 (globe loop 77): MatchConfig.steadyWar.
  * 39 (globe loop 78): MatchConfig.longGuns.
+ * 40 (globe loop 93): MatchConfig.spacing.
  */
-export const PROTOCOL_VERSION = 39;
+export const PROTOCOL_VERSION = 40;
 
 /** Default disconnect grace: a dropped seat is held this long for REJOIN before SEAT_LEFT (server/relay.ts). */
 export const DISCONNECT_GRACE_MS = 15_000;
@@ -326,8 +327,11 @@ export const PARKED_HOLD_MS = 45_000;
  * 89: (globe loop 78) longer guns (MatchConfig.longGuns, LONG_GUNS): every weapon reaches a tile further, and a gun
  *     that fires straight four more in a player's own hands, weaker with distance and weakest on buildings. Matches
  *     without the setting play as before.
+ * 90: (globe loop 93) one place per vehicle (MatchConfig.spacing, src/engine/spacing.ts): ground units and ships no
+ *     longer stand or drive inside each other, and each harvester digs and unloads on a tile of its own. Matches
+ *     without the setting play as before.
  */
-export const SIM_VERSION = 89;
+export const SIM_VERSION = 90;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -902,6 +906,8 @@ export interface MatchConfig {
    * hits further still, with less effect (aimedPct). Absent = no, as in every match before SIM_VERSION 89.
    */
   longGuns?: boolean;
+  /** Ground units and ships keep apart (src/engine/spacing.ts). Absent = no, as in every match before SIM_VERSION 90. */
+  spacing?: boolean;
   /** A goal that wins besides defeating every rival. Absent = none, as in every match before SIM_VERSION 87. */
   objective?: MatchObjective;
   /**
