@@ -5,7 +5,7 @@ import type { HudSnapshot } from '../game/controller';
 import { MINIMAP_W } from './hudLayout';
 import { PANEL } from './ui';
 
-/** The minimap. Without radar the same box says what switches it on, so the row beside it never moves. */
+/** The minimap. Without radar it folds to a line, just as wide, that says what switches it on: the row beside it never moves. */
 export default function MinimapPanel({
   hud,
   canvasRef,
@@ -31,7 +31,7 @@ export default function MinimapPanel({
       <canvas
         ref={canvasRef}
         aria-label="Minimap"
-        className={`block w-full touch-none bg-black ${hud.minimapOpen ? 'cursor-pointer' : 'invisible'}`}
+        className={`block w-full touch-none bg-black ${hud.minimapOpen ? 'cursor-pointer' : 'hidden'}`}
         style={{ aspectRatio: '2 / 1' }}
         onContextMenu={(ev) => ev.preventDefault()}
         onPointerDown={(ev) => {
@@ -53,7 +53,7 @@ export default function MinimapPanel({
         onPointerCancel={() => (dragging.current = false)}
       />
       {!hud.minimapOpen && (
-        <button type="button" onClick={() => onPoint(0, 0, 1, false)} className="absolute inset-1 flex flex-col items-center justify-center gap-1 bg-[var(--bg)] text-center">
+        <button type="button" onClick={() => onPoint(0, 0, 1, false)} className="flex w-full flex-col items-center justify-center py-1 text-center pointer-coarse:min-h-11">
           <span className={`text-[13px] font-medium ${hud.radar === 'low_power' ? 'text-[var(--err)]' : 'text-[var(--text-muted)]'}`}>Minimap offline</span>
           <span className="text-[12px] text-[var(--text-dim)]">{hud.radar === 'low_power' ? 'Low power: build a Power Plant' : 'Build a Radar Dome to switch it on'}</span>
         </button>

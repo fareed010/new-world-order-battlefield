@@ -92,7 +92,7 @@ export default function CommandBar({ hud, orders, actions: a }: { hud: HudSnapsh
       </section>
     );
   }
-  const info = sel.lockedUnits > 0 && sel.lockedHeldBy ? `For info only. ${sel.lockedHeldBy}` : (sel.hint ?? (sel.count === 0 ? 'Click a unit or building, or drag a box around several.' : null));
+  const info = sel.lockedUnits > 0 && sel.lockedHeldBy ? `For info only. ${sel.lockedHeldBy}` : (sel.hint ?? null);
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       {hud.groups.length > 0 && (
@@ -115,7 +115,8 @@ export default function CommandBar({ hud, orders, actions: a }: { hud: HudSnapsh
       )}
       <section aria-label="Commands" className={PANEL}>
         {orders && <div className="relative border-b border-[var(--line)]">{orders}</div>}
-        <div className="flex h-[50px] items-center gap-3 overflow-hidden px-2.5">
+        {/* Folded with nothing to say; the buttons stand on the bottom edge and never move. */}
+        <div className={`${sel.count || info ? 'flex' : 'hidden'} h-[50px] items-center gap-3 overflow-hidden px-2.5`}>
           {sel.iconId && <HardwareIcon id={sel.iconId} className="h-7 w-14 text-[var(--text-strong)]" />}
           <div className="min-w-0 flex-1">
             <div className="flex items-baseline gap-2">

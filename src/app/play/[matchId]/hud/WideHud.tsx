@@ -1,24 +1,24 @@
 'use client';
 
-import { useEffect, type PointerEvent, type ReactNode, type RefObject } from 'react';
+import type { PointerEvent, ReactNode, RefObject } from 'react';
 import type { GameController, HudSnapshot } from '../game/controller';
-import { breakNotices, type PendingOffer } from '../game/diplomacy';
+import type { PendingOffer } from '../game/diplomacy';
 import HudErrorBoundary from '../HudErrorBoundary';
 import { useMedia } from '../useMedia';
-import AlertSlot from './AlertSlot';
 import BuildDeck from './BuildDeck';
 import CommandBar from './CommandBar';
 import MinimapPanel from './MinimapPanel';
+import NoticeSlot from './NoticeSlot';
 import OfferPins from './OfferPins';
 import PlayersDrawer, { type AllianceActions } from './PlayersDrawer';
 import PowerRail from './PowerRail';
 import ResourceBar from './ResourceBar';
 import TopActions from './TopActions';
-import { DECK_FOLD_QUERY, DECK_W, HUD_GAP, MINIMAP_W, STACK_QUERY } from './hudLayout';
+import { DECK_W, HUD_GAP, MINIMAP_W, STACK_QUERY } from './hudLayout';
 
 /**
  * The match HUD on wide windows, over a battlefield that fills the screen: funds and power top left,
- * alerts top centre, players and menu top right, minimap and commands bottom left, powers and build
+ * one notice at a time top centre, players and menu top right, minimap and commands bottom left, powers and build
  * cards bottom right. Each region has its own error boundary, so one that fails leaves the rest.
  */
 export default function WideHud({
@@ -42,7 +42,11 @@ export default function WideHud({
   onMenu,
   inert,
   lost,
-  prompted,
+  touch,
+  aimWarning,
+  lesson,
+  offer,
+  onNoticeDone,
   onPointerUp,
 }: {
   hud: HudSnapshot;
@@ -69,15 +73,15 @@ export default function WideHud({
   inert: boolean;
   /** Seat lost: the battle goes on without this player. */
   lost: boolean;
-  /** The offer to drive a unit holds the top centre: alerts stand under it. */
-  prompted: boolean;
+  touch: boolean;
+  /** For the notice slot: see NoticeSlot. */
+  aimWarning: string | null;
+  lesson: string | null;
+  offer: string | null;
+  onNoticeDone: () => void;
   onPointerUp: (e: PointerEvent) => void;
 }) {
-  const fold = useMedia(DECK_FOLD_QUERY);
   const stacked = useMedia(STACK_QUERY);
-  useEffect(() => {
-    ctrl.setDeckAutoFold(fold);
-  }, [ctrl, fold]);
   const over = hud.phase === 'finished';
   const commanding = !over && !hud.localDefeated;
   const minimap = (
@@ -97,12 +101,20 @@ export default function WideHud({
         </HudErrorBoundary>
       </div>
       {commanding && (
-        // Centred, or beside the open Players drawer where the window is too narrow for both.
-        <div className={`absolute ${prompted ? 'top-[136px]' : 'top-[72px]'} flex w-[min(420px,34vw)] justify-center ${stacked && playersOpen ? 'right-[376px]' : 'left-1/2 -translate-x-1/2'}`}>
-          <HudErrorBoundary>
-            <AlertSlot alerts={hud.alerts} breaks={breakNotices(hud.diplomacy?.leave.leavingInS ?? null, hud.players)} spaceId={spaceAlertId} onGo={(id) => ctrl.jumpToAlert(id)} />
-          </HudErrorBoundary>
-        </div>
+        <HudErrorBoundary>
+          <NoticeSlot
+            hud={hud}
+            ctrl={ctrl}
+            touch={touch}
+            spaceId={spaceAlertId}
+            aimWarning={aimWarning}
+            lesson={lesson}
+            offer={offer}
+            // Centred, or beside the open Players drawer where the window is too narrow for both.
+            place={stacked && playersOpen ? 'right-[376px]' : 'left-1/2 -translate-x-1/2'}
+            onDone={onNoticeDone}
+          />
+        </HudErrorBoundary>
       )}
       <div className="absolute right-3 top-3 z-30">
         <HudErrorBoundary>

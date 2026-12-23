@@ -1,0 +1,85 @@
+import type { HudSnapshot } from './controller';
+import { remnantLiveText, remnantText } from './hudText';
+
+/**
+ * What the command view tells the player at one moment. Everything that wants to be read goes through here and one
+ * notice comes out, so notices can never pile up over the battlefield.
+ */
+
+/** Most urgent first. */
+export const NOTICE_ORDER = [
+  /** The answer to what the player did this second (a refusal, a switch). It is gone in three seconds. */
+  'answer',
+  /** The player's own base is gone and a clock runs. */
+  'last_stand',
+  'danger',
+  /** An alliance is breaking up. */
+  'break',
+  /** What the next click does. */
+  'aim',
+  'warn',
+  /** Another nation is about to drop out. */
+  'nation',
+  /** How to win, how to give the first order. */
+  'lesson',
+  'info',
+  /** The offer to drive a unit. */
+  'offer',
+] as const;
+
+export type NoticeKind = (typeof NOTICE_ORDER)[number];
+
+/** The one notice to show: the most urgent; of two equal ones, the first given. */
+export function topNotice<T extends { kind: NoticeKind }>(notices: readonly T[]): T | null {
+  let top: T | null = null;
+  for (const n of notices) if (!top || NOTICE_ORDER.indexOf(n.kind) < NOTICE_ORDER.indexOf(top.kind)) top = n;
+  return top;
+}
+
+type AimState = Pick<HudSnapshot, 'placing' | 'cursorMode' | 'attackMoveArmed' | 'moveArmed' | 'pingArmed' | 'powerTargeting'> & { powers: readonly { id: string; name: string }[] };
+
+/** What the next click does while an order, a tool or a power is armed; null with nothing armed. */
+export function aimText(hud: AimState, touch: boolean): string | null {
+  if (hud.placing) return touch ? 'Placing: tap the outline to build, or tap elsewhere to move it' : 'Placing structure: left-click to build, right-click / Esc to cancel';
+  if (hud.cursorMode === 'repair') return touch ? 'Repair: tap a damaged structure' : 'Repair mode: click a damaged structure to start/stop repairs, right-click / Esc to exit';
+  if (hud.cursorMode === 'sell') return touch ? 'Sell: tap a structure' : 'Sell mode: click a structure to sell it, right-click / Esc to exit';
+  if (hud.attackMoveArmed) return touch ? 'Attack-move: tap a destination' : 'Attack-move: left-click a destination, right-click / Esc to cancel';
+  if (hud.moveArmed) return touch ? 'Move: tap a spot: units go there without stopping to fight' : 'Move: click a spot: units go there without stopping to fight';
+  if (hud.pingArmed) return touch ? 'Ping: tap a spot' : 'Ping: click a spot, right-click / Esc to cancel';
+  if (hud.powerTargeting) {
+    const name = hud.powers.find((p) => p.id === hud.powerTargeting)?.name ?? 'Power';
+    return `${name}: ${touch ? 'tap to aim, tap the circle to fire' : 'left-click a target, right-click / Esc to cancel'}`;
+  }
+  return null;
+}
+
+export interface NationNotice {
+  key: string;
+  kind: 'last_stand' | 'nation';
+  text: string;
+  /** For screen readers: without the seconds, which would be read out every second. */
+  live: string;
+}
+
+/** Nations on a clock: left by every commander, or without a building. */
+export function nationNotices(hud: Pick<HudSnapshot, 'players' | 'remnants'>): NationNotice[] {
+  const out: NationNotice[] = [];
+  for (const r of hud.remnants) {
+    const p = hud.players.find((x) => x.id === r.id);
+    const name = p?.countryName || p?.name || 'Enemy';
+    if (r.self)
+      out.push({
+        key: `remnant-${r.id}`,
+        kind: 'last_stand',
+        text: r.hasMcv ? `Your base is gone: deploy your MCV within ${r.surrenderInS}s or surrender` : `Your base is gone: you surrender in ${r.surrenderInS}s`,
+        live: remnantLiveText(null, r),
+      });
+    else out.push({ key: `remnant-${r.id}`, kind: 'nation', text: remnantText(name, r), live: remnantLiveText(name, r) });
+  }
+  for (const p of hud.players) {
+    if (p.abandonedInS === null || p.relation === 'self') continue;
+    const end = p.relation === 'ally' ? 'leaves the field' : 'forfeits';
+    out.push({ key: `abandon-${p.id}`, kind: 'nation', text: `${p.countryName} abandoned · ${end} in ${p.abandonedInS}s`, live: `${p.countryName} abandoned: ${end} soon` });
+  }
+  return out;
+}

@@ -5,8 +5,8 @@
 
 /** Below this the match uses the phone HUD (hud/Phone*.tsx). Pairs with the `wide:` variant in globals.css. */
 export const NARROW_QUERY = '(max-width: 1023px), (max-height: 599px)';
-/** Below this the deck stays folded until used. */
-export const DECK_FOLD_QUERY = '(max-width: 1359px)';
+/** Below this the top row has no room for the views' long names. */
+export const TIGHT_QUERY = '(max-width: 1359px)';
 /** Below this the command bar stacks above the minimap: beside it there is no room left next to the deck. */
 export const STACK_QUERY = '(max-width: 1279px)';
 

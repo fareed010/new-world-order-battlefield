@@ -52,6 +52,9 @@ export default function PowerRail({
             ? `${p.name}: build ${withArticle(p.requires)} first`
             : `${p.name} is ready in ${clock(p.secondsLeft)}${p.slowed ? ' (low power: charging at half speed)' : ''}`;
         const usable = ready || aiming;
+        // Only what can be used now is spelled out; a power on its way is its picture, key and clock.
+        const folded = !compact && !usable;
+        const waits = folded && !(p.permitted && p.online);
         return (
           <button
             key={p.id}
@@ -63,7 +66,7 @@ export default function PowerRail({
             aria-keyshortcuts={keyCap}
             aria-label={`${p.name}: ${status}`}
             title={`${p.name}${p.superweapon ? ' (superweapon)' : ''}\n${p.description}\n${usable ? `Press ${keyCap} or click, then click a target. Right-click or Esc cancels.` : why}`}
-            className={`${PANEL} relative flex h-11 ${tight ? 'min-w-0 max-w-[182px] flex-1' : 'w-[182px]'} items-center gap-1.5 overflow-hidden px-1.5 text-left transition-colors duration-150 ${
+            className={`${PANEL} relative flex h-11 ${folded ? 'w-auto' : tight ? 'min-w-0 max-w-[182px] flex-1' : 'w-[182px]'} items-center gap-1.5 overflow-hidden px-1.5 text-left transition-colors duration-150 ${
               aiming
                 ? 'border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_18%,var(--panel-solid))]'
                 : ready
@@ -74,10 +77,10 @@ export default function PowerRail({
             <Glyph id={p.superweapon ? 'superweapon' : p.id} className={`h-5 w-5 ${usable ? 'text-[var(--text-strong)]' : 'text-[var(--text-dim)]'}`} />
             <span className="min-w-0 flex-1">
               <span className="flex items-center gap-1">
-                <span className={`min-w-0 flex-1 truncate text-[13px] font-medium leading-[16px] ${usable ? 'text-[var(--text-strong)]' : 'text-[var(--text-muted)]'}`}>{p.superweapon && !tight ? p.name : powerShortName(p)}</span>
+                <span className={`${folded ? 'sr-only' : ''} min-w-0 flex-1 truncate text-[13px] font-medium leading-[16px] ${usable ? 'text-[var(--text-strong)]' : 'text-[var(--text-muted)]'}`}>{p.superweapon && !tight ? p.name : powerShortName(p)}</span>
                 <KeyCap k={keyCap} className={usable ? 'text-[var(--text)]' : 'text-[var(--text-dim)]'} />
               </span>
-              <span className={`block truncate text-[12px] leading-[14px] tabular-nums ${aiming ? 'text-[var(--accent)]' : ready ? 'text-[var(--ok)]' : p.slowed ? 'text-[var(--warn)]' : 'text-[var(--text-muted)]'}`}>{status}</span>
+              <span className={`${waits ? 'sr-only' : 'block'} truncate text-[12px] leading-[14px] tabular-nums ${aiming ? 'text-[var(--accent)]' : ready ? 'text-[var(--ok)]' : p.slowed ? 'text-[var(--warn)]' : 'text-[var(--text-muted)]'}`}>{status}</span>
             </span>
             {p.online && !p.ready && <span aria-hidden className="absolute bottom-0 left-0 h-0.5 bg-[var(--info)]" style={{ width: `${Math.round(p.progress * 100)}%` }} />}
           </button>

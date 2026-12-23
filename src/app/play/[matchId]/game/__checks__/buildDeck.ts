@@ -94,13 +94,17 @@ check('lock' in GLYPH_SHAPES && 'cmd_attack' in GLYPH_SHAPES, 'command glyphs ex
   press(ctrl, 'z', 'KeyZ');
   check(snap().deck.tab === nextDeckTab(snap(), 'structures') && snap().deck.tab !== 'structures', 'Z again moves to the next tab');
   press(ctrl, 'Escape', 'Escape');
-  check(!snap().deck.armed && snap().deck.open, 'Esc gives the digits back and leaves the deck open');
+  check(!snap().deck.armed && !snap().deck.open, 'Esc gives the digits back and folds the deck');
 
-  ctrl.setDeckAutoFold(true);
-  check(!snap().deck.open, 'a window too small to keep it open starts folded');
+  ctrl.setDeckTab('infantry');
+  check(snap().deck.open, 'a tab opens the deck');
+  press(ctrl, 'Escape', 'Escape');
+  check(!snap().deck.open, 'and Esc folds it again');
+  ctrl.setDeckOpen(true);
   press(ctrl, 'z', 'KeyZ');
   press(ctrl, 'Escape', 'Escape');
-  check(!snap().deck.open, 'there the deck folds again with Esc');
+  check(!snap().deck.armed && snap().deck.open, 'opened with its own button it stays, whatever Esc gives back');
+  ctrl.setDeckOpen(false);
 }
 
 {

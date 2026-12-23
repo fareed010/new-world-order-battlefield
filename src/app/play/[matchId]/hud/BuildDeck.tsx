@@ -289,7 +289,8 @@ export function DeckCards({
 
 /**
  * Everything a nation can build, in five fixed tabs that never scroll. Z opens it and gives it the
- * number keys (the teal frame says so); Esc or a click on the map gives them back to control groups.
+ * number keys (the teal frame says so); Esc or a click on the map folds it and gives them back to control groups.
+ * The Build button opens it to stay.
  */
 export default function BuildDeck({
   hud,
@@ -319,7 +320,7 @@ export default function BuildDeck({
             onClick={() => onOpen(!open)}
             aria-expanded={open}
             aria-keyshortcuts="Z"
-            title={open ? 'Fold the build cards' : 'Open the build cards (Z)'}
+            title={open ? 'Fold the build cards' : 'Open the build cards and keep them open (Z or a tab: until you click the map)'}
             className="flex shrink-0 items-center gap-1.5 border-r border-[var(--line)] px-2.5 text-[13px] font-semibold text-[var(--cta)] hover:bg-[var(--panel-raised)]"
           >
             Build <KeyCap k="Z" />

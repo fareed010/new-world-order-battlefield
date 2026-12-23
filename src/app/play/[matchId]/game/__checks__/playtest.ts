@@ -1345,8 +1345,8 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(/if the ore nearby is used up: drive your MCV to a field with ore/.test(stalled) && !/build a Refinery by fresh ore/.test(stalled), 'field orders: no refinery room: the stalled harvester line says to drive the MCV, as the Expand goal does');
   // Issue 6: a held AI superweapon says when it can strike; once free, that it can strike any moment.
   check(enemySuperweaponReadyText(720) === 'Expect a strike from 12:00' && /any moment/.test(enemySuperweaponReadyText(null)), 'enemy superweapon chip: ready says when it can fire');
-  const gc = readFileSync(join(__dirname, '..', '..', 'GameCanvas.tsx'), 'utf8');
-  check(/enemySuperweaponReadyText\(w\.holdUntilSeconds\)/.test(gc), 'enemy superweapon chip: renders the strike warning');
+  const timers = readFileSync(join(__dirname, '..', '..', 'hud', 'SuperweaponTimers.tsx'), 'utf8');
+  check(/enemySuperweaponReadyText\(w\.holdUntilSeconds\)/.test(timers), 'enemy superweapon chip: renders the strike warning');
   // Issue 8 (phone): the emulated mousemove of a HUD chip tap never moves the placement outline.
   const ctrlSrc = readFileSync(join(__dirname, '..', 'controller.ts'), 'utf8');
   check(/onWin\('mousemove', \(ev\) => \{\s*if \(!ghost\(\)\) this\.onMouseMove\(ev\);/.test(ctrlSrc), 'controller: emulated (post-touch) mousemove is ignored, so a HUD chip tap keeps the placement outline');

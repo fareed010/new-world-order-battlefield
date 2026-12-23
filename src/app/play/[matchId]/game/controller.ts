@@ -935,9 +935,9 @@ export class GameController {
   /** Group number per entity, for the on-canvas badge. */
   private readonly groupOfEntity = new Map<EntityId, number>();
   private minimapCanvas: HTMLCanvasElement | null = null;
-  private deckOpen = true;
-  /** Fold the deck again once its keys are released (windows too narrow to keep it open). */
-  private deckAutoFold = false;
+  private deckOpen = false;
+  /** The player opened the deck to stay: a click on the map leaves it open. */
+  private deckPinned = false;
   /** Z: the number keys pick build cards instead of control groups. */
   private deckArmed = false;
   private deckTab: DeckTab = 'structures';
@@ -1240,7 +1240,11 @@ export class GameController {
       lag: () => this.loop.lag,
       order: (cmd, spoken) => (spoken ? this.issue(cmd) : this.canSend() && gateCommand(this.sim, this.localSeatId, this.localNationId, cmd) === null && this.loop.issue(cmd)),
       stepBuild: () => this.stepDeck(),
-      closeBuild: () => this.releaseDeck(),
+      closeBuild: () => {
+        const keys = this.deckArmed;
+        this.releaseDeck();
+        return keys;
+      },
       building: () => this.deckArmed,
       padBuild: (act) => this.padDeck(act),
       mapReady: () => {
@@ -2657,17 +2661,17 @@ export class GameController {
   // Build deck (desktop)
   // -------------------------------------------------------------------------
 
-  /** Open or fold the deck. Folding also hands the number keys back to control groups. */
+  /** Open the deck and keep it open, or fold it. Folding also hands the number keys back to control groups. */
   setDeckOpen(open: boolean): void {
     this.deckOpen = open;
+    this.deckPinned = open;
     if (!open) this.deckArmed = false;
     this.uiListener?.();
   }
 
-  setDeckAutoFold(on: boolean): void {
-    this.deckAutoFold = on;
-    if (!this.deckArmed) this.deckOpen = !on;
-    this.uiListener?.();
+  /** Opened in passing (Z, or one of its tabs): it folds with Esc or the next click on the map. */
+  private get deckPassing(): boolean {
+    return this.deckArmed || (this.deckOpen && !this.deckPinned);
   }
 
   setDeckTab(tab: DeckTab): void {
@@ -2685,11 +2689,11 @@ export class GameController {
     this.uiListener?.();
   }
 
-  /** The number keys go back to control groups. */
+  /** The number keys go back to control groups, and a deck opened in passing folds. */
   releaseDeck(): boolean {
-    if (!this.deckArmed) return false;
+    if (!this.deckPassing) return false;
     this.deckArmed = false;
-    if (this.deckAutoFold) this.deckOpen = false;
+    if (!this.deckPinned) this.deckOpen = false;
     this.uiListener?.();
     return true;
   }
@@ -4605,7 +4609,7 @@ export class GameController {
       else if (this.powerTarget) this.powerTarget = null;
       else if (this.placement) this.cancelPlacement();
       else if (this.mode !== 'normal') this.exitCursorMode();
-      else if (this.deckArmed) this.releaseDeck();
+      else if (this.deckPassing) this.releaseDeck();
       else if (this.controlsOpen && !this.controlsCovered) this.toggleControls(false);
       else this.selection.clear();
       this.uiListener?.();
