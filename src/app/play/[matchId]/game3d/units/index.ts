@@ -8,7 +8,7 @@ import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import { TICK_RATE_HZ, type EntityId, type PlayerId } from '@/shared/types';
 import type { Aftermath, DeathFx, Frame, GuidedPose, ModuleContext, ModuleFactory, Quality, UnitAnchors, UnitPose, UnitVisuals } from '../contract';
 import { breathe, inSlices, offThread } from '../offthread';
-import { pointOnUnit } from '../unitPoint';
+import { lookTurn, pointOnUnit } from '../unitPoint';
 import { UnitBatch, type Drawn } from './batch';
 import { camoIndex } from './camo';
 import { Debris, type Source } from './debris';
@@ -208,6 +208,8 @@ export class Units implements UnitVisuals {
     const h = this.held.get(id);
     if (!h || h.rig.seenFrame !== this.frameNo) return false;
     Object.assign(out, h.rig.pose);
+    out.turretYaw = h.rig.gunYaw;
+    out.barrelPitch = h.rig.gunPitch;
     // The muzzle of a kneeling or lying soldier is that much lower.
     out.y -= h.rig.sunk * h.rig.model.scale;
     out.pitch += h.rig.swayPitch;
@@ -281,7 +283,7 @@ export class Units implements UnitVisuals {
       }
       rig.update(e, frame, ctx, this.whereDrawn);
     }
-    if (this.rider) this.lookOut(this.rider, frame.view.lookYaw);
+    if (this.rider) this.lookOut(this.rider, frame.view);
     for (let i = 0; i < frame.units.length; i++) {
       const e = frame.units[i];
       const h = this.rows[i];
@@ -510,10 +512,11 @@ export class Units implements UnitVisuals {
   }
 
   /** Find the eye of whoever looks out of a unit. */
-  private lookOut({ rig, typeId }: Held, lookYaw: number): void {
+  private readonly gaze = new Vector3();
+  private lookOut({ rig, typeId }: Held, { lookYaw }: Frame['view']): void {
     const a = this.anchors(typeId);
     if (!a) return void this.riderEye.set(rig.pose.x, rig.pose.y + 0.5, rig.pose.z);
-    const turn = a.eyeOn === 'head' ? lookYaw - rig.pose.yaw : rig.pose.turretYaw;
+    const turn = a.eyeOn === 'head' ? lookYaw - rig.pose.yaw : lookTurn(this.gaze.set(Math.cos(lookYaw), 0, Math.sin(lookYaw)), rig.pose);
     pointOnUnit(a.eye, a.eyeOn === 'hull' ? null : a.turretPivot, turn, 0, rig.pose, this.riderEye);
   }
 

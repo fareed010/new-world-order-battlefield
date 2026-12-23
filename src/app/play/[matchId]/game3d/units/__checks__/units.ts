@@ -15,6 +15,7 @@ import { checkFlight } from './flight';
 import { checkFormation } from './formation';
 import { checkFooting, checkMotion } from './motion';
 import { checkRider } from './rider';
+import { checkSightline } from './sightline';
 import { checkStance } from './stance';
 import { checkWreck } from './wrecks';
 
@@ -140,6 +141,7 @@ checkFlight();
 checkCrowd();
 checkFormation();
 checkRider();
+checkSightline();
 console.log(`units: ${types.size} models sound`);
 // The units module opens a message port of its own (offthread.ts), which would keep this process waiting.
 process.exit(0);

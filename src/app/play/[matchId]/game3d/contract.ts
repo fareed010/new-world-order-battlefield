@@ -244,6 +244,7 @@ export interface UnitPose {
   pitch: number;
   roll: number;
   /** Turret yaw relative to the hull, and barrel elevation. */
+  /** Where the gun points. Whoever looks out of the turret sees it under his look instead: lookTurn() in unitPoint.ts. */
   turretYaw: number;
   barrelPitch: number;
 }
@@ -272,6 +273,8 @@ export interface UnitVisuals extends Module3D {
   pose(id: EntityId, out: UnitPose): boolean;
   /** Bounding radius and height of a type's model in tiles, for picking and rings on the ground. */
   sizeOf(typeId: string): { readonly radius: number; readonly height: number } | undefined;
+  /** Half the length and width of a type's hull, and how far its middle lies before the unit's, in tiles. */
+  bodyOf?(typeId: string): { readonly long: number; readonly wide: number; readonly ahead: number };
 }
 
 /** Where a building shows a unit on its way out of it. */

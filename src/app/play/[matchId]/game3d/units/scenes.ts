@@ -7,7 +7,7 @@
  *
  * With bare=1 the scene sets the camera: `turn` (degrees around, 0 = from the front), `tilt` (degrees above), `far` (tiles),
  * `up` (height looked at), `side` (shift right).
- * `inside=1`: from inside one unit, looking `aim` degrees off the bow and `pitch` degrees up (`sight=1`: through its sight).
+ * `inside=1`: from inside one unit, looking `aim` degrees off the bow and `pitch` degrees up (`sight=1`: through its sight); `at`: where its target stands, if not there).
  * `low=1|2` (under fire, holding), `slope=0.3` (ground rising away). `act=move|course|fire|hit|die|aim|idle` (course: a loop with bends, a corner and a turn about; hit: pieces fly off; die: again every `every` ticks; with module=units,sky,fx also the fire), `rate=40` (ticks between shots), `aim=60` (degrees off the bow, with fire or aim), `hp=0.4`, `nation=iran`, `age=0.05` (seconds since the shot, held still).
  */
 
@@ -16,7 +16,7 @@ import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import { COUNTRIES, COUNTRY_IDS } from '@/config/countries';
 import { BASE_UNITS, type UnitDefinition } from '@/config/units';
 import type { DeathFx, Frame, ModuleContext, UnitPose, UnitVisuals, ViewState } from '../contract';
-import { pointOnUnit } from '../unitPoint';
+import { lookTurn, pointOnUnit } from '../unitPoint';
 import { Units } from './index';
 import { MODELS } from './models';
 import { noiseTexture } from './noise';
@@ -133,7 +133,7 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
   });
   // Something in front of each unit to aim at.
   const targets = new Map(entities.map((e) => {
-    const yaw = (e.facing * Math.PI) / 4 + MathUtils.degToRad(num('aim', 0));
+    const yaw = (e.facing * Math.PI) / 4 + MathUtils.degToRad(num('at', num('aim', 0)));
     return [-e.id, { ...e, id: -e.id, layer: 'ground', x: e.x + Math.cos(yaw) * 5 * SUBTILES_PER_TILE, prevX: e.x + Math.cos(yaw) * 5 * SUBTILES_PER_TILE, y: e.y + Math.sin(yaw) * 5 * SUBTILES_PER_TILE, prevY: e.y + Math.sin(yaw) * 5 * SUBTILES_PER_TILE } as Entity];
   }));
   const sim = {
@@ -201,6 +201,7 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
   const inside = single && q.get('inside') === '1';
   const eyes: ViewState = { mode: 'first', followId: 1, lookYaw: 0, lookPitch: MathUtils.degToRad(num('pitch', 0)), sight: num('sight', 0), focusX: CENTRE, focusZ: CENTRE, altitude: 1, globeBlend: 0 };
   const seat: UnitPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, turretYaw: 0, barrelPitch: 0 };
+  const gaze = new Vector3();
   /** As the camera module sits in a unit. */
   const sit = ({ camera, view: out }: Frame) => {
     const a = units.anchors(name);
@@ -208,7 +209,7 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
     const look = seat.yaw + MathUtils.degToRad(num('aim', 0));
     eyes.lookYaw = look;
     const head = a.eyeOn === 'head';
-    pointOnUnit(a.eye, a.eyeOn === 'hull' ? null : a.turretPivot, head ? look - seat.yaw : seat.turretYaw, head ? eyes.lookPitch : 0, seat, camera.position);
+    pointOnUnit(a.eye, a.eyeOn === 'hull' ? null : a.turretPivot, head ? look - seat.yaw : lookTurn(gaze.set(Math.cos(look), Math.tan(eyes.lookPitch), Math.sin(look)), seat), head ? eyes.lookPitch : 0, seat, camera.position);
     camera.fov = eyes.sight > 0 ? 15 : 58;
     camera.near = num('near', 0.03);
     camera.far = 900;

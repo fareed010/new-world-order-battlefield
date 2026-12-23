@@ -7,6 +7,7 @@ import { MathUtils, Vector3 } from 'three';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import { TICK_RATE_HZ } from '@/shared/types';
 import type { Frame, GuidedPose, ModuleContext, Terrain, UnitPose } from '../contract';
+import { lookTurn } from '../unitPoint';
 import { Flight, LAYERS, flyerOf } from './flight';
 import type { Berth } from './landing';
 import type { Clip, UnitModel } from './models/model';
@@ -19,6 +20,8 @@ const AIR_HEIGHT = 1.6;
 /** A gun stays on its last target this long, then swings home. */
 const HOLD_AIM_S = 2.5;
 const FADE_S = 0.18;
+/** Seconds in which the turret comes under the look of somebody who climbs into its hatch. */
+const SIT_S = 0.25;
 /** Radians per step of Entity.heading. */
 export const HEADING_YAW = TAU / 256;
 
@@ -168,6 +171,11 @@ export class UnitRig {
   private lastZ = 0;
   /** Tiles per second along the hull, as drawn; and as the follower wants it. */
   speed = 0;
+  /** Where the gun really points. The turret is drawn there too, except for whoever looks out of its hatch: see sit(). */
+  gunYaw = 0;
+  gunPitch = 0;
+  /** 0 = nobody looks out of the hatch, 1 = the turret is drawn under the look. */
+  private seated = 0;
   private drive = 0;
   /** Way the unit is going, in radians; null when it stands. */
   private travel: number | null = null;
@@ -299,6 +307,7 @@ export class UnitRig {
     else if (model.motion === 'ship' || model.motion === 'hover') this.float(frame, ctx);
     else this.stand(frame, ctx, was);
     if (guided && guided.y !== null) pose.y = guided.y;
+    this.sit(e, frame);
     if (model.skeleton) this.step(dx, dz, dt, aiming, frame.reducedMotion);
     this.fresh = false;
   }
@@ -455,23 +464,23 @@ export class UnitRig {
     } else if (watched && model.turret && !model.eyeOn) {
       // Somebody looks out of its hatch without steering it: the turret comes round with the look, or its lid would be in the way.
       yaw = turnTo(pose.yaw, frame.view.lookYaw);
-      pitch = clamp(frame.view.lookPitch, degToRad(model.elevation[0]), degToRad(model.elevation[1])) - pose.pitch * Math.cos(yaw) - pose.roll * Math.sin(yaw);
+      pitch = clamp(frame.view.lookPitch, degToRad(model.elevation[0]), degToRad(model.elevation[1])) - pose.pitch * Math.cos(yaw) + pose.roll * Math.sin(yaw);
     } else if (this.quiet > 5 && model.turret && !frame.reducedMotion) {
       // A bored gunner scans the horizon.
       yaw = Math.sin(frame.nowMs * 0.00022 + this.seed * 40) * 0.5 * clamp((this.quiet - 5) / 3, 0, 1);
     }
     if (this.fresh) {
-      pose.turretYaw = yaw;
-      pose.barrelPitch = pitch;
+      this.gunYaw = yaw;
+      this.gunPitch = pitch;
     } else {
       // Shots leave with the simulation's clock: a gun they find on its way whips round.
       const late = aiming && this.sinceFire < 0.4 && frame.drive === null;
       const rate = (twists ? 9 : 3.4) * (late ? 4 : 1);
-      const step = turnTo(pose.turretYaw, yaw);
+      const step = turnTo(this.gunYaw, yaw);
       const own = frame.drive !== null || (watched && !aiming);
       const k = 1 - Math.exp(-(own || late ? 22 : 8) * frame.dt);
-      pose.turretYaw += own ? step * k : clamp(step * k, -rate * frame.dt, rate * frame.dt);
-      pose.barrelPitch = lerp(pose.barrelPitch, pitch, k);
+      this.gunYaw += own ? step * k : clamp(step * k, -rate * frame.dt, rate * frame.dt);
+      this.gunPitch = lerp(this.gunPitch, pitch, k);
     }
     if (this.shouldered) {
       const { lookYaw, lookPitch } = frame.view;
@@ -483,9 +492,11 @@ export class UnitRig {
       this.lookYaw = lookYaw;
       this.lookPitch = lookPitch;
       const pace = frame.reducedMotion ? 0 : clamp(Math.abs(this.speed) * 2, 0, 1);
-      pose.turretYaw = turnTo(pose.yaw, lookYaw) - this.lagYaw + Math.sin(this.walked * TAU) * 0.016 * pace;
-      pose.barrelPitch = lookPitch - this.lagPitch;
+      this.gunYaw = turnTo(pose.yaw, lookYaw) - this.lagYaw + Math.sin(this.walked * TAU) * 0.016 * pace;
+      this.gunPitch = lookPitch - this.lagPitch;
     } else this.lookYaw = null;
+    pose.turretYaw = this.gunYaw;
+    pose.barrelPitch = this.gunPitch;
     const t = this.sinceFire;
     this.recoil = t < 0.05 ? (t / 0.05) * model.recoil : t < 0.65 ? (1 - (t - 0.05) / 0.6) ** 2 * model.recoil : 0;
   }
@@ -494,8 +505,8 @@ export class UnitRig {
   private kick(): void {
     // Pushes the spring below to a peak of about `kick` degrees.
     const k = degToRad(this.model.kick) * 17;
-    this.pitchV += Math.cos(this.pose.turretYaw) * k;
-    this.rollV -= Math.sin(this.pose.turretYaw) * k;
+    this.pitchV += Math.cos(this.gunYaw) * k;
+    this.rollV -= Math.sin(this.gunYaw) * k;
   }
 
   private roll(dx: number, dz: number, dt: number): void {
@@ -522,6 +533,25 @@ export class UnitRig {
       this.swayRoll += this.rollV * h;
     }
   }
+
+  /**
+   * Whoever looks out of the hatch turns with the turret, so it is drawn under the look, whatever the gun is busy with:
+   * a gun that swings to an enemy behind would carry lid and roof into the picture.
+   */
+  private sit(e: Entity, frame: Frame): void {
+    const { model, pose } = this;
+    const { view } = frame;
+    if (!model.turret || model.eyeOn) return;
+    const inside = view.mode === 'first' && view.followId === e.id;
+    this.seated = frame.reducedMotion || this.fresh ? (inside ? 1 : 0) : clamp(this.seated + (inside ? frame.dt : -frame.dt) / SIT_S, 0, 1);
+    if (this.seated === 0) return;
+    const flat = Math.cos(view.lookPitch);
+    const yaw = lookTurn(this.look.set(Math.cos(view.lookYaw) * flat, Math.sin(view.lookPitch), Math.sin(view.lookYaw) * flat), pose);
+    const pitch = frame.drive?.unitId === e.id ? this.gunPitch : clamp(view.lookPitch - pose.pitch * Math.cos(yaw) + pose.roll * Math.sin(yaw), degToRad(model.elevation[0]), degToRad(model.elevation[1]));
+    pose.turretYaw = this.gunYaw + turnTo(this.gunYaw, yaw) * this.seated;
+    pose.barrelPitch = lerp(this.gunPitch, pitch, this.seated);
+  }
+  private readonly look = new Vector3();
 
   private stand(frame: Frame, ctx: ModuleContext, was: number): void {
     const { model, pose } = this;

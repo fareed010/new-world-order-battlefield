@@ -23,6 +23,14 @@ export function pointOnUnit(at: Readonly<Vector3>, pivot: Readonly<Vector3> | nu
   );
 }
 
+/** How far a turret on a hull that leans as `p` does has to turn for its gun to lie under a look in direction `dir`. */
+export function lookTurn(dir: Readonly<Vector3>, p: Readonly<UnitPose>): number {
+  const [cy, sy, cp, sp, cr, sr] = [Math.cos(p.yaw), Math.sin(p.yaw), Math.cos(p.pitch), Math.sin(p.pitch), Math.cos(p.roll), Math.sin(p.roll)];
+  const ahead = dir.x * cy * cp + dir.y * sp + dir.z * sy * cp;
+  const right = dir.x * (-sy * cr + cy * sp * sr) - dir.y * cp * sr + dir.z * (cy * cr + sy * sp * sr);
+  return Math.atan2(right, ahead);
+}
+
 /** Most a gunner in a hatch straightens up, in tiles. */
 const STRETCH = 0.09;
 
