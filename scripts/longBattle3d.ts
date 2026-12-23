@@ -5,6 +5,7 @@
  *     --costs                      also what each step of Auto (game3d/pacing.ts) and each part of the picture saves the
  *                                  graphics card, in the largest battle; the rate is not judged then
  *     --map=rus --seed=1 --minutes=15 --size=1440x810 --quality=auto
+ *     --cpu=4                      a processor this many times slower (Chrome's throttle), as on a weak laptop
  *     --shots=dir                  a picture of every minute
  *
  * Four hard AIs fight. Between the minutes of the match the simulation runs as fast as it can; at each full minute
@@ -26,6 +27,7 @@ const SEED = Number(flag('seed') ?? 1);
 const MINUTES = Number(flag('minutes') ?? 15);
 const [WIDTH, HEIGHT] = (flag('size') ?? '1440x810').split('x').map(Number);
 const QUALITY = flag('quality') ?? 'auto';
+const CPU = Number(flag('cpu') ?? 1);
 const SHOTS = flag('shots');
 const COSTS = process.argv.includes('--costs');
 const TICKS_PER_MINUTE = 1200;
@@ -59,12 +61,17 @@ async function main(): Promise<void> {
       await sleep(3000);
       const quality = await ask<string>(page, 'begin()');
       let lowest = Infinity;
+      const cdp = await page.context().newCDPSession(page);
+      const slowBy = (rate: number) => cdp.send('Emulation.setCPUThrottlingRate', { rate });
       for (let minute = 1; minute <= MINUTES; minute++) {
         const s = await ask<ReturnType<LongBattle['state']> & { finished: boolean }>(page, `skipTo(${minute * TICKS_PER_MINUTE})`);
         if (s.finished) throw new Error(`the match ended after ${(s.tick / TICKS_PER_MINUTE).toFixed(1)} minutes: choose another --seed`);
         await ask(page, 'stand()');
-        await sleep(1200);
+        await slowBy(CPU);
+        // On a slow processor Auto needs a few windows to find its step.
+        await sleep(CPU > 1 ? 6000 : 1200);
         const p = await ask<Awaited<ReturnType<LongBattle['watch']>>>(page, 'watch(3000)');
+        await slowBy(1);
         lowest = Math.min(lowest, p.fps);
         console.log(`${String(minute).padStart(2)} min  ${String(p.fps).padStart(3)} fps (95% of frames within ${p.p95} ms, worst ${p.worst}), ${s.units} units, ${p.near} near the camera, step ${p.step} of Auto (${quality}), ${p.drawCalls} calls, ${(p.triangles / 1e6).toFixed(2)} M triangles, script ${p.cpuMs} ms`);
         if (!COSTS && p.fps < LEAST_FPS) faults.push(`minute ${minute}: ${p.fps} frames a second`);

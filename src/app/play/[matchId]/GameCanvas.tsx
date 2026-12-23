@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { startTransition, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { nationOfSeat, type MatchConfig, type PlayerId } from '@/shared/types';
 import type { SkirmishBot } from '@/engine';
@@ -186,16 +186,24 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     }
     ctrl.retain();
     const detach = ctrl.attach(canvas);
-    const refresh = () => {
-      setHud(ctrl.buildHudSnapshot());
+    const showHud = () => setHud(ctrl.buildHudSnapshot());
+    const drawMinimaps = () => {
       if (minimapRef.current) ctrl.drawMinimap(minimapRef.current);
       // Drawn last, so the controller's minimap redraw on a jump goes to this one while it is shown.
       if (obsMinimapRef.current) ctrl.drawMinimap(obsMinimapRef.current);
     };
-    refresh();
-    const id = setInterval(refresh, HUD_INTERVAL_MS);
+    showHud();
+    drawMinimaps();
+    // On a slow machine a whole HUD at once holds the battle up for several frames, four times a second. As a transition
+    // React makes it in slices between frames, and the minimap has its turn half a period later.
+    let hudNext = true;
+    const id = setInterval(() => {
+      if (hudNext) startTransition(showHud);
+      else drawMinimaps();
+      hudNext = !hudNext;
+    }, HUD_INTERVAL_MS / 2);
     // Hotkey-driven UI flags (e.g. the Controls card) show at once, not on the next HUD refresh.
-    const offUi = ctrl.onUiChange(() => setHud(ctrl.buildHudSnapshot()));
+    const offUi = ctrl.onUiChange(showHud);
     return () => {
       clearInterval(id);
       offUi();
