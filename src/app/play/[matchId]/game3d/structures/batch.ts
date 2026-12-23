@@ -158,6 +158,8 @@ export interface ModelSpec {
   readonly w: number;
   readonly d: number;
   readonly build: (k: Kit) => void;
+  /** Thin or passing things that no camera is kept out of: they stand aside for a rider's view (sight.ts). */
+  readonly parts?: 'cut' | 'whole';
 }
 
 export class Batch {
@@ -180,7 +182,7 @@ export class Batch {
     this.muzzles = kit.muzzles;
     this.chimneys = kit.chimneys;
     this.fires = kit.fires;
-    this.materials = typeMaterials(kit, shared);
+    this.materials = typeMaterials(kit, shared, spec.parts);
     this.base = { fit: UNMOVED, w: spec.w, d: spec.d, shade: shadeLayer };
     const core = Kit.geometry(kit.core);
     if (!core) throw new Error('empty structure model');

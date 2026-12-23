@@ -25,6 +25,7 @@ import { chunk, roofWreck, scrap, wreckage } from './modelsRuin';
 import { Ruins } from './ruins';
 import { launches, lineup, nations, night, ruins, stages } from './scenes';
 import { FLIGHT_S, flownFar } from './silo';
+import { Parting } from './sight';
 import { Smoke } from './smoke';
 import { CLEAR_S, Threat, chargeLeft, siloOpen, type Post } from './threat';
 import { SurfaceTextures, shadeTexture } from './textures';
@@ -94,6 +95,7 @@ export class Structures implements StructureVisuals {
   readonly ready: Promise<void>;
   private readonly houses = {} as Record<BaseStructureId, House>;
   private readonly eye = new Eye();
+  private readonly parting = new Parting();
   private readonly scaffold: Batch;
   private readonly crane: Batch;
   private readonly wreckage: Shape;
@@ -141,13 +143,15 @@ export class Structures implements StructureVisuals {
       uStyles: { value: styleTexture() },
       uNight: { value: 0 },
       uTime: { value: 0 },
+      uSightEnd: { value: this.parting.end },
+      uSightRoom: { value: this.parting.room },
     };
     const props = [
-      { w: 1, d: 1, build: scaffoldBay },
-      { w: 1, d: 1, build: siteCrane },
+      { w: 1, d: 1, build: scaffoldBay, parts: 'cut' as const },
+      { w: 1, d: 1, build: siteCrane, parts: 'cut' as const },
       { w: 1, d: 1, build: roofWreck },
       { w: 1, d: 1, build: chunk },
-      ...LIFE_MODELS,
+      ...LIFE_MODELS.map((m) => ({ ...m, parts: 'whole' as const })),
     ];
     const reliefs = MODEL_IDS.map((id, i): Relief => {
       const { w, d } = modelOf(id);
@@ -254,6 +258,7 @@ export class Structures implements StructureVisuals {
     this.shared.uTime.value = frame.reducedMotion ? 0 : this.seconds;
     this.frustum.setFromProjectionMatrix(this.view.multiplyMatrices(frame.camera.projectionMatrix, frame.camera.matrixWorldInverse));
     this.eye.set(frame.camera, frame.viewH);
+    this.parting.update(frame, this.ctx.modules.units);
     for (const b of this.all) b.begin();
     this.smoke.begin(frame.camera.position);
     for (const u of frame.units) {

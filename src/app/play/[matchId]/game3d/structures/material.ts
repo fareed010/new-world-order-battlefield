@@ -4,7 +4,7 @@
  * tables; all copies share one GPU program.
  */
 
-import { DoubleSide, MeshDepthMaterial, MeshStandardMaterial, Vector4, type DataArrayTexture, type DataTexture, type IUniform, type WebGLProgramParametersWithUniforms } from 'three';
+import { DoubleSide, MeshDepthMaterial, MeshStandardMaterial, Vector4, type Vector2, type DataArrayTexture, type DataTexture, type IUniform, type WebGLProgramParametersWithUniforms } from 'three';
 import { MAX_WOUNDS } from './damage';
 import { EDGE_REACH, KIND, LAYER, LAYER_COUNT, MAX_LAMPS, MAX_PARTS, MOTION, REPEAT, ROLE, type Kit, type LayerName } from './kit';
 import { AWAY, BARREL_UP, FLIGHT_S, HOP, KICK, MECHANISMS, THRUST } from './silo';
@@ -23,6 +23,9 @@ export interface SharedUniforms {
   uNight: IUniform<number>;
   /** Seconds, for blinking lights. */
   uTime: IUniform<number>;
+  /** What a rider needs clear (sight.ts, Parting). */
+  uSightEnd: IUniform<Vector4>;
+  uSightRoom: IUniform<Vector2>;
 }
 
 /** Contact shade layers and styles share one number per instance: shade + style * STYLE_STEP. */
@@ -236,11 +239,28 @@ uniform highp sampler2D uScars;
 ${NOISE}
 `;
 
+const PART_HEAD = /* glsl */ `
+uniform float uParts;
+uniform vec4 uSightEnd;
+uniform vec2 uSightRoom;
+/** How much of something at \`at\` in view space, \`wide\` to each side, is there: 0 or less = nothing, 1 or more = all. */
+float stKeep(vec3 at, float wide) {
+  if (uSightRoom.x <= 0.0) return 1.0;
+  float keep = (length(at) - wide) / uSightRoom.x;
+  if (uSightEnd.w > 0.0) {
+    float along = clamp(dot(at, uSightEnd.xyz) / max(dot(uSightEnd.xyz, uSightEnd.xyz), 1e-5), 0.0, 1.0);
+    keep = min(keep, (distance(at, uSightEnd.xyz * along) - wide) / mix(uSightRoom.y, uSightEnd.w, along));
+  }
+  return (keep - 1.0) * 3.0;
+}
+`;
+
 const SURFACE_HEAD = /* glsl */ `
 uniform sampler2DArray uSurface;
 uniform sampler2DArray uShade;
 uniform float uNight;
 uniform float uTime;
+${PART_HEAD}
 uniform vec4 uLamps[${MAX_LAMPS}];
 flat varying vec4 vSpan; // footprint, half the size of the face
 varying vec3 vLocalNormal;
@@ -371,8 +391,20 @@ const WEAR = /* glsl */ `
     }
 `;
 
+/** Height of the middle of a worker or a forklift, and how far it reaches to each side. */
+const [CREW_MIDDLE, CREW_WIDTH] = ['0.13', '0.06'];
+
+/** What parts for a rider thins out over a third of the room it leaves; its shadow stays. */
+const PART = /* glsl */ `
+  if (uParts > 0.5) {
+    float keep = uParts > 1.5 ? vSeed.w : stKeep(-vViewPosition, 0.0);
+    if (keep < fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;
+  }
+`;
+
 /** Replaces map_fragment: colour, wear, damage. */
 const COLOUR = /* glsl */ `
+  ${PART}
   ${CUTS}
   float stLit = vState.z;
   float stDamage = vState.y;
@@ -584,7 +616,8 @@ export interface TypeMaterials {
   shadow: MeshDepthMaterial;
 }
 
-export function typeMaterials(kit: Kit, shared: SharedUniforms): TypeMaterials {
+/** `parts`: how it stands aside for a rider's view, cut open where it is in the way or all of it at once. */
+export function typeMaterials(kit: Kit, shared: SharedUniforms, parts?: 'cut' | 'whole'): TypeMaterials {
   const partA = Array.from({ length: MAX_PARTS }, () => new Vector4());
   const partB = Array.from({ length: MAX_PARTS }, () => new Vector4());
   kit.parts.forEach((p, i) => {
@@ -593,13 +626,13 @@ export function typeMaterials(kit: Kit, shared: SharedUniforms): TypeMaterials {
   });
   const lamps = Array.from({ length: MAX_LAMPS }, () => new Vector4(0, 0, 0, 0));
   kit.lamps.forEach((l, i) => lamps[i].set(l.at.x, l.at.y, l.at.z, l.power));
-  const own = { uPartA: { value: partA }, uPartB: { value: partB }, uLamps: { value: lamps } };
+  const own = { uPartA: { value: partA }, uPartB: { value: partB }, uLamps: { value: lamps }, uParts: { value: parts === 'whole' ? 2 : parts ? 1 : 0 } };
 
   const surface = new MeshStandardMaterial({ side: DoubleSide });
   surface.onBeforeCompile = (s: WebGLProgramParametersWithUniforms) => {
     Object.assign(s.uniforms, shared, own);
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\n${VERTEX_HEAD}\nvarying vec3 vLocalNormal;\nvarying vec4 vPaint;\nflat varying vec4 vSeed;\nflat varying vec4 vSpan;`)
+      .replace('#include <common>', `#include <common>\n${VERTEX_HEAD}\n${PART_HEAD}\nvarying vec3 vLocalNormal;\nvarying vec4 vPaint;\nflat varying vec4 vSeed;\nflat varying vec4 vSpan;`)
       .replace(
         '#include <beginnormal_vertex>',
         `vec3 stPosition = position;
@@ -611,7 +644,7 @@ export function typeMaterials(kit: Kit, shared: SharedUniforms): TypeMaterials {
         vLocal = stPosition;
         vLocalNormal = objectNormal;
         vPaint = aTint.a > 0.99 ? vec4(iTeam.rgb, 1.0) : vec4(stTint, 0.0);
-        vSeed = vec4(iClock.z, mod(iClock.w, ${STYLE_STEP}.0), iAnim.z, 0.0);
+        vSeed = vec4(iClock.z, mod(iClock.w, ${STYLE_STEP}.0), iAnim.z, uParts > 1.5 ? stKeep((modelViewMatrix * (instanceMatrix * vec4(0.0, ${CREW_MIDDLE}, 0.0, 1.0))).xyz, ${CREW_WIDTH}) : 1.0);
         ${VARYINGS}
         vSpan = vec4(floor(iFit.w / 8.0), mod(iFit.w, 8.0), stHalf);`,
       )
