@@ -12,6 +12,10 @@ export { CLIMB_S };
 const SLOW_FPS = 45;
 /** Frames drawn before anybody sees one: first shadows, last textures. */
 const SETTLE_FRAMES = 4;
+/** Most pixels drawn, whatever the screen: a wide Retina window would take more graphics memory than the front page may use. */
+const MAX_PIXELS = 3_500_000;
+/** World3D draws at most this many a CSS pixel at 'high'. */
+const DENSITY = 1.5;
 /** Without these there is no picture. */
 const NEEDED = ['terrain', 'units', 'sky', 'camera'] as const;
 
@@ -21,17 +25,29 @@ export class Live {
   readonly shown: Promise<void>;
   private readonly cast: Cast;
   private readonly pacer = new Pacer(SLOW_FPS);
+  /** What the world fills: on a large screen smaller than the container, and stretched over it. */
+  private readonly sheet = document.createElement('div');
+  private readonly fitter = new ResizeObserver(() => this.fit());
   private camera: MenuCamera | null = null;
   private raf = 0;
   private settled = -1;
   private held = true;
   private resolve: () => void = () => {};
 
-  constructor(container: HTMLElement, nation: MenuNation, reducedMotion: boolean, lost: () => void) {
+  constructor(
+    readonly container: HTMLElement,
+    nation: MenuNation,
+    reducedMotion: boolean,
+    lost: () => void,
+  ) {
     const poster = POSTERS[nation];
+    this.sheet.style.cssText = 'position:absolute;left:0;top:0;transform-origin:0 0;';
+    container.append(this.sheet);
+    this.fit();
+    this.fitter.observe(container);
     this.cast = new Cast(nation, poster, reducedMotion);
     const world = new World3D({
-      container,
+      container: this.sheet,
       mapId: poster.map,
       state: this.cast.sim.state,
       quality: 'high',
@@ -73,6 +89,15 @@ export class Live {
     this.resume();
   }
 
+  private fit(): void {
+    const { clientWidth, clientHeight } = this.container;
+    const density = Math.min(window.devicePixelRatio || 1, DENSITY);
+    const stretch = Math.max(1, Math.sqrt((clientWidth * clientHeight * density ** 2) / MAX_PIXELS));
+    const { style } = this.sheet;
+    style.width = style.height = `${100 / stretch}%`;
+    style.transform = stretch > 1 ? `scale(${stretch})` : '';
+  }
+
   private readonly draw = (now: number): void => {
     this.raf = requestAnimationFrame(this.draw);
     this.world.render(this.cast.frame(now, this.held));
@@ -101,6 +126,8 @@ export class Live {
 
   dispose(): void {
     this.pause();
+    this.fitter.disconnect();
     this.world.dispose();
+    this.sheet.remove();
   }
 }

@@ -142,9 +142,8 @@ class Scene implements MenuScene {
     this.live = null;
     this.picture = 'still';
     if (!live) return;
-    const box = live.world.canvas.parentElement;
     live.dispose();
-    box?.remove();
+    live.container.remove();
   }
 
   setNation(nation: MenuNation): void {
