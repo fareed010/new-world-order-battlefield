@@ -85,6 +85,8 @@ export interface DifficultyProfile {
   superweaponFromTick: number;
   /** Extra harvesters per refinery beyond the free one. */
   extraHarvestersPerRefinery: number;
+  /** Extra harvesters whatever the number of refineries, once one stands. Absent = none. */
+  extraHarvesters?: number;
   usePowers: boolean;
   /**
    * As a partner AI (allied with a live human-led nation), the army cap a banked surplus lifts maxArmy
@@ -104,6 +106,11 @@ export interface DifficultyProfile {
   push?: { tick: number; gatherTicks: number; units: number };
   /** Waves are waveSize units; the rest of a large army stays home. Absent = everything but a small guard goes. */
   measuredWaves?: boolean;
+  /**
+   * While a wave is out, home units beyond the size of the next wave follow it, at most `units` every `intervalTicks`.
+   * Absent = none.
+   */
+  reinforce?: { units: number; intervalTicks: number };
   /** Build order (structure ids by role-independent id; skipped if not in the tech tree). */
   buildOrder: readonly string[];
 }
@@ -281,8 +288,29 @@ export const STEADY_AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
   hard: { ...AI_DIFFICULTIES.hard, firstWave: 8, waveGrowth: 5, maxWave: 36, waveIntervalTicks: (MINUTE * 3) / 2, measuredWaves: true },
 };
 
+/**
+ * The same levels where ore lasts (MatchConfig.lastingOre, SIM_VERSION 91). A Regular banked $15,000-22,000 by minute
+ * ten behind an army of 20: its cap now grows sooner and a second War Factory follows its build order, so the money
+ * becomes units, and those follow a wave instead of standing at home. With digging slower it needs a third harvester: two
+ * won 3 of 30 matches against Seasoned, four won 20. Recruit stays as gentle as it was.
+ */
+export const LASTING_AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
+  easy: STEADY_AI_DIFFICULTIES.easy,
+  medium: {
+    ...STEADY_AI_DIFFICULTIES.medium,
+    maxArmyGrowth: 6,
+    maxArmyCeiling: 40,
+    extraHarvesters: 1,
+    reinforce: { units: 3, intervalTicks: MINUTE / 2 },
+    buildOrder: [...STEADY_AI_DIFFICULTIES.medium.buildOrder, 'war_factory'],
+  },
+  normal: { ...STEADY_AI_DIFFICULTIES.normal, reinforce: { units: 3, intervalTicks: MINUTE / 2 } },
+  hard: { ...STEADY_AI_DIFFICULTIES.hard, reinforce: { units: 5, intervalTicks: MINUTE / 2 } },
+};
+
 /** The profiles a match with these settings plays by. */
-export function aiProfiles(config: { steadyWar?: boolean }): Record<AIDifficulty, DifficultyProfile> {
+export function aiProfiles(config: { steadyWar?: boolean; lastingOre?: boolean }): Record<AIDifficulty, DifficultyProfile> {
+  if (config.lastingOre === true) return LASTING_AI_DIFFICULTIES;
   return config.steadyWar === true ? STEADY_AI_DIFFICULTIES : AI_DIFFICULTIES;
 }
 

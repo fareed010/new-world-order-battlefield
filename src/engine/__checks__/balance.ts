@@ -5,6 +5,8 @@
  *   npm run balance -- --maps=deu,usa --seeds=1,2 --levels=medium,normal
  *   npm run balance -- --versus=normal,hard               the first level against the second, nations mirrored
  *
+ *   npm run balance -- --without=lastingOre               play without a setting, to see what it changes
+ *
  * A report, not a pass/fail check: `npm run check:all` does not run it. Each pair plays every map and seed twice
  * with the seats swapped, so a good spawn helps both nations equally. Matches run with a skirmish's settings
  * (airlift, map events, early raids) and stop at --minutes (default 30), counted as undecided and half a win each.
@@ -25,6 +27,8 @@ interface Duel {
   countries: [string, string];
   levels: [AIDifficulty, AIDifficulty];
   minutes: number;
+  /** Match settings left out. */
+  without: string[];
 }
 interface Result extends Duel {
   /** Seat that won, or -1 at the time limit. */
@@ -49,7 +53,9 @@ function play(duel: Duel): Result {
     steadyWar: true,
     longGuns: true,
     spacing: true,
+    lastingOre: true,
   };
+  for (const key of duel.without) if (!Reflect.deleteProperty(config, key)) throw new Error(`cannot leave out ${key}`);
   const sim = new Simulation(config);
   const ais = config.players.map((p, i) => new AIController(sim, p.id, duel.levels[i], new Set()));
   while (sim.state.phase !== 'finished' && sim.tick < duel.minutes * MINUTE) {
@@ -70,14 +76,15 @@ function schedule(): Duel[] {
   const minutes = Number(flag('minutes', '30'));
   const nations = list('nations', PLAYABLE_COUNTRY_IDS.join());
   const versus = list('versus', '').map(level);
+  const without = list('without', '');
   for (const mapId of list('maps', 'random,deu,usa,gbr,irn')) {
     for (const seed of list('seeds', '1').map(Number)) {
       if (versus.length === 2) {
-        for (const c of nations) for (const levels of [[versus[0], versus[1]], [versus[1], versus[0]]] as [AIDifficulty, AIDifficulty][]) out.push({ mapId, seed, countries: [c, c], levels, minutes });
+        for (const c of nations) for (const levels of [[versus[0], versus[1]], [versus[1], versus[0]]] as [AIDifficulty, AIDifficulty][]) out.push({ mapId, seed, countries: [c, c], levels, minutes, without });
         continue;
       }
       for (const l of list('levels', 'normal').map(level)) {
-        for (const a of nations) for (const b of nations) if (a !== b) out.push({ mapId, seed, countries: [a, b], levels: [l, l], minutes });
+        for (const a of nations) for (const b of nations) if (a !== b) out.push({ mapId, seed, countries: [a, b], levels: [l, l], minutes, without });
       }
     }
   }

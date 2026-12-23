@@ -104,6 +104,7 @@ import { checkAirlift } from './airlift';
 import { checkRaids } from './raids';
 import { checkNavies } from './navies';
 import { checkSteadyWar } from './steadyWar';
+import { checkLastingOre } from './lastingOre';
 import { checkLongGuns } from './longGuns';
 import { checkSpacing } from './spacing';
 import { checkMapEvents } from './mapEvents';
@@ -410,6 +411,7 @@ const PARTS: readonly (readonly [string, () => void])[] = [
   ['steadyWar', checkSteadyWar],
   ['longGuns', checkLongGuns],
   ['spacing', checkSpacing],
+  ['lastingOre', checkLastingOre],
   ['longGunDuels', () => checkDuels(40, true)],
   ['attackMoveTurnsAround', checkAttackMoveTurnsAround],
   ['placementHint', checkPlacementHint],

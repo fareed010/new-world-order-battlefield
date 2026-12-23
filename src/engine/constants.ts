@@ -48,6 +48,14 @@ export const HARVEST_AMOUNT = 1;
 export const HARVEST_INTERVAL_TICKS = 4;
 /** The same with MatchConfig.steadyWar: about three harvesters, not two, keep one War Factory busy. */
 export const STEADY_HARVEST_INTERVAL_TICKS = 12;
+/**
+ * MatchConfig.lastingOre: ore units within HOME_ORE_REACH_TILES of every nation's start ($60,000), and the digging pace.
+ * Four harvesters emptied the $25,000-30,000 there by minute six, and income halved. With more ore at the old pace it
+ * doubled instead, which suited nations with dear units (Russia 79%, China 21%): slower digging keeps the sum and evens it out.
+ */
+export const HOME_ORE_LASTING = 2400;
+export const HOME_ORE_REACH_TILES = 16;
+export const LASTING_HARVEST_INTERVAL_TICKS = 22;
 export const UNLOAD_TICKS = 10;
 /** Retry delay when a harvester has no ore or no refinery. */
 export const HARVEST_RETRY_TICKS = 40;

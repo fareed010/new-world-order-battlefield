@@ -82,6 +82,41 @@ export function loadMapDefinition(def: MapDefinition): GeneratedMap {
   return { width, height, tiles, ore, spawns };
 }
 
+/**
+ * MatchConfig.lastingOre: scales the ore within `reach` tiles of every start in use up to `total` units, so that home
+ * fields last and no start has more than another. A tile near two starts belongs to the nearer (ties: the first). A
+ * start with more already keeps it; one with none gets none.
+ */
+export function enrichHomeOre(map: Pick<GeneratedMap, 'width' | 'ore'>, starts: readonly { x: number; y: number }[], reach: number, total: number): void {
+  const { width, ore } = map;
+  const homes: number[][] = starts.map(() => []);
+  for (let i = 0; i < ore.length; i++) {
+    if (ore[i] === 0) continue;
+    const x = i % width;
+    const y = (i - x) / width;
+    let owner = -1;
+    let bestD = Infinity;
+    starts.forEach((s, k) => {
+      const dx = Math.abs(s.x - x);
+      const dy = Math.abs(s.y - y);
+      const d = dx * dx + dy * dy;
+      if (Math.max(dx, dy) <= reach && d < bestD) [bestD, owner] = [d, k];
+    });
+    if (owner >= 0) homes[owner].push(i);
+  }
+  for (const tiles of homes) {
+    const before = tiles.reduce((n, i) => n + ore[i], 0);
+    if (before === 0 || before >= total) continue;
+    let left = total;
+    for (const i of tiles) {
+      const share = Math.floor((ore[i] * total) / before);
+      ore[i] = Math.min(65535, share);
+      left -= share;
+    }
+    for (let k = 0; k < left; k++) ore[tiles[k % tiles.length]]++;
+  }
+}
+
 /** Integer square root (floor), no floating point. */
 function isqrt(n: number): number {
   let r = 0;

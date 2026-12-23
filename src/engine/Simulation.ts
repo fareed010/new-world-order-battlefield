@@ -129,6 +129,9 @@ import {
   CHASE_REPATH_TICKS,
   STAND_ROOM,
   STEADY_HARVEST_INTERVAL_TICKS,
+  LASTING_HARVEST_INTERVAL_TICKS,
+  HOME_ORE_LASTING,
+  HOME_ORE_REACH_TILES,
   STAND_SEARCH_TILES,
   CREDITS_PER_ORE,
   FOG_UPDATE_INTERVAL_TICKS,
@@ -154,7 +157,7 @@ import {
   PATH_SEARCHES_PER_TICK,
   UNLOAD_TICKS,
 } from './constants';
-import { generateMap, loadMapDefinition } from './map';
+import { enrichHomeOre, generateMap, loadMapDefinition } from './map';
 import { assignSpawns, getMapDefinition, isMapId, RANDOM_MAP_ID } from '@/config/maps';
 import { HASH_SEED, clampInt, finalizeHash, hashInt, hashString, isqrt } from './math';
 import { Pathfinder, computeComponents } from './pathfinding';
@@ -326,6 +329,8 @@ export class Simulation {
   /** Only with MatchConfig.mapEvents. */
   private readonly mapEvents: MapEvents | null = null;
   private readonly objective: Objective | null = null;
+  /** Ticks a harvester digs for one HARVEST_AMOUNT. */
+  private readonly harvestInterval: number;
   /** Only with MatchConfig.spacing. */
   private readonly spacing: Spacing | null = null;
   private readonly pathfinder: Pathfinder;
@@ -363,6 +368,7 @@ export class Simulation {
         : generateMap(this.prng, MAP_WIDTH, MAP_HEIGHT);
     const n = map.width * map.height;
     this.pathfinder = new Pathfinder(map.width, map.height);
+    this.harvestInterval = config.lastingOre === true ? LASTING_HARVEST_INTERVAL_TICKS : config.steadyWar === true ? STEADY_HARVEST_INTERVAL_TICKS : HARVEST_INTERVAL_TICKS;
     if (config.spacing === true) {
       this.spacing = new Spacing({
         width: map.width,
@@ -404,6 +410,7 @@ export class Simulation {
     const sorted = [...config.players].sort((a, b) => a.slot - b.slot || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     const nations = sorted.filter((p, i) => p.id !== NEUTRAL_OWNER_ID && sorted.findIndex((o) => o.id === p.id) === i);
     const spawnOf = assignSpawns(map.spawns, nations);
+    if (config.lastingOre === true) enrichHomeOre(map, nations.map((_, i) => map.spawns[spawnOf[i]]), HOME_ORE_REACH_TILES, HOME_ORE_LASTING);
     sorted.forEach((p, index) => {
       if (this.playersById.has(p.id) || p.id === NEUTRAL_OWNER_ID) return; // duplicate / reserved id: ignore
       const countryId = isCountryId(p.countryId) ? p.countryId : PLAYABLE_COUNTRY_IDS[0]; // unknown id: the first playable country (M4.1)
@@ -4755,7 +4762,7 @@ export class Simulation {
         const h2 = Math.floor(e.y / S) * W + Math.floor(e.x / S);
         if (st.tiles[h2] === Terrain.Ore && st.ore[h2] > 0) {
           e.harvestState = 'harvesting';
-          e.harvestTimer = this.config.steadyWar === true ? STEADY_HARVEST_INTERVAL_TICKS : HARVEST_INTERVAL_TICKS;
+          e.harvestTimer = this.harvestInterval;
         } else {
           e.harvestState = 'seek';
         }
@@ -4767,7 +4774,7 @@ export class Simulation {
           return;
         }
         if (--e.harvestTimer > 0) return;
-        e.harvestTimer = this.config.steadyWar === true ? STEADY_HARVEST_INTERVAL_TICKS : HARVEST_INTERVAL_TICKS;
+        e.harvestTimer = this.harvestInterval;
         const take = Math.min(HARVEST_AMOUNT, st.ore[here], e.cargoCapacity - e.cargo);
         st.ore[here] -= take;
         e.cargo += take;

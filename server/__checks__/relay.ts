@@ -3447,7 +3447,7 @@ test('globe loop 28: a room with map events starts a match with them', 2, (relay
   pick(a, 'usa');
   pick(b, 'russia');
   const start = readyAll([a, b]);
-  eq([start.mapEvents, start.airlift, start.raids, start.navies, start.steadyWar, start.longGuns, start.spacing], [true, true, true, true, true, true, true], 'the start config asks for them, gives everyone the Airlift, and lets AI nations raid early, go to sea and play the even levels, with longer guns and room between units');
+  eq([start.mapEvents, start.airlift, start.raids, start.navies, start.steadyWar, start.longGuns, start.spacing, start.lastingOre], [true, true, true, true, true, true, true, true], 'the start config asks for them, gives everyone the Airlift, and lets AI nations raid early, go to sea and play the even levels, with longer guns, room between units and ore that lasts');
 });
 
 test("M2.9: partnerMode setting: default 'off' (no partnerIds at start, today's shape); toggling unreadies", 2, (relay) => {
@@ -4457,13 +4457,13 @@ test('polish 12: SUBMIT_COMMANDS is paced by the wall clock; the tick log is bou
   const d = config.inputDelayTicks;
   const ids = Array.from({ length: 45 }, (_, k) => k + 1);
   const big = Array.from({ length: MAX_COMMANDS_PER_TICK }, (_, i) => ({ type: 'MOVE', seq: i, unitIds: ids, target: { x: 4, y: 5 } }));
-  const flood = (from: number) => {
-    for (let tick = from; tick < d + 2000; tick++) {
+  const flood = (from: number, ticks: number) => {
+    for (let tick = from; tick < from + ticks; tick++) {
       a.send({ type: 'SUBMIT_COMMANDS', tick, commands: big });
       b.send({ type: 'SUBMIT_COMMANDS', tick, commands: [] });
     }
   };
-  flood(d);
+  flood(d, 2000);
   let stats = relay.tickLogStats(config.matchId)!;
   // Polish 17: early submissions are held (up to MAX_LEAD_TICKS ahead), not refused; the broadcast
   // stops at the match clock plus PACE_SLACK_TICKS (2).
@@ -4476,7 +4476,8 @@ test('polish 12: SUBMIT_COMMANDS is paced by the wall clock; the tick log is bou
   for (let step = 0; step < 200; step++) {
     clock.t += 50;
     paceTimers.run();
-    flood(relay.tickLogStats(config.matchId)!.nextTick);
+    // More than three times what the lead window takes.
+    flood(relay.tickLogStats(config.matchId)!.nextTick, 200);
   }
   stats = relay.tickLogStats(config.matchId)!;
   eq(stats.nextTick, d + 200 + 3, '10 s later, 200 more ticks flow (the held ones included)');

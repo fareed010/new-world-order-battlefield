@@ -139,6 +139,8 @@ export class AIController {
   /** Those of it still at home, by id: the slowest leave first, so that all arrive at pushTick together. */
   private readonly pushers = new Set<number>();
   private pushTarget: PlayerId = '';
+  /** Sim tick fresh units last followed a wave (DifficultyProfile.reinforce); -1 = never. */
+  private lastReinforceTick = -1;
   /** Attack waves launched so far (SIM_VERSION 24): waves take turns between the hostile nations. */
   private wavesSent = 0;
   /** Sim tick a partner AI last sent spare units to a human ally's fight (-1 = never; SIM_VERSION 43). */
@@ -241,6 +243,8 @@ export class AIController {
       h = hashInt(hashInt(hashInt(h, 0x5055), this.pushTick), this.pushers.size);
       for (const id of [...this.pushers].sort((a, b) => a - b)) h = hashInt(h, id);
     }
+    // SIM_VERSION 91; only once units have followed a wave.
+    if (this.lastReinforceTick >= 0) h = hashInt(hashInt(h, 0x5246), this.lastReinforceTick);
     // SIM_VERSION 86; only once a navy has sailed.
     h = this.navy.digest(h);
     // Polish loop 67, only once any is seen: runs before then hash as before.
@@ -799,7 +803,7 @@ export class AIController {
     }
     // Credits not yet committed to a harvester queued in this think (two factories never share them).
     let budget = me.credits;
-    const wantHarvesters = refineries * (1 + this.profile.extraHarvestersPerRefinery);
+    const wantHarvesters = refineries * (1 + this.profile.extraHarvestersPerRefinery) + (refineries ? (this.profile.extraHarvesters ?? 0) : 0);
     const { nextId, reserve } = this.reserve(me, own);
     // Credits above the reserve not yet committed in this think (SIM_VERSION 30): every unit queued
     // below spends from it, so several idle factories together cannot eat the reserve.
@@ -1390,6 +1394,7 @@ export class AIController {
         this.waveSize = Math.min(this.profile.maxWave, this.waveSize + this.profile.waveGrowth);
       }
     }
+    if (!defending && !push && this.pushers.size === 0) this.reinforceWave(me, army, launched, out);
     // A partner AI joins its human ally's fight away from the ally's base (SIM_VERSION 43; playtest 7:
     // the player's pushes died alone while 60 partner units idled at home).
     if (!defending && partner && (this.lastJoinTick < 0 || sim.tick - this.lastJoinTick >= AI_PARTNER_JOIN_INTERVAL_TICKS)) {
@@ -1463,6 +1468,27 @@ export class AIController {
       if ((cx - yx) ** 2 + (cy - yy) ** 2 <= r * r) out.push(e);
     }
     return out;
+  }
+
+  /** Home units beyond the size of the next wave follow the one that is out, to where its foremost unit fights. */
+  private reinforceWave(me: PlayerState, army: Entity[], launched: Set<number>, out: LocalCommand[]): void {
+    const { reinforce } = this.profile;
+    const { tick } = this.sim;
+    if (!reinforce || (this.lastReinforceTick >= 0 && tick - this.lastReinforceTick < reinforce.intervalTicks)) return;
+    const fromHome = (u: Entity) => (u.x - me.spawn.x * S) ** 2 + (u.y - me.spawn.y * S) ** 2;
+    let lead: Entity | null = null;
+    for (const u of army) if (u.layer !== 'air' && this.attackers.has(u.id) && !launched.has(u.id) && (!lead || fromHome(u) > fromHome(lead))) lead = u;
+    if (!lead || fromHome(lead) <= (BASE_RADIUS_TILES * S) ** 2) return;
+    const home = army.filter((u) => !this.attackers.has(u.id));
+    const spare = Math.min(reinforce.units, home.length - this.waveSize);
+    if (spare <= 0) return;
+    const ids = home.slice(0, spare).map((u) => u.id);
+    for (const id of ids) {
+      this.attackers.add(id);
+      launched.add(id);
+    }
+    out.push({ type: 'MOVE', unitIds: ids, target: { x: Math.floor(lead.x / S), y: Math.floor(lead.y / S) }, attackMove: true });
+    this.lastReinforceTick = tick;
   }
 
   /**
