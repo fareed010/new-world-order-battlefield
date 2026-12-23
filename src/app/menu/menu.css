@@ -453,7 +453,7 @@ html:not([data-menu-seen]) .menu[data-stage='boot'] .menu-logo {
 }
 .menu[data-stage='title'] .menu-shade,
 html:not([data-menu-seen]) .menu[data-stage='boot'] .menu-shade {
-  background: radial-gradient(ellipse 60% 50% at 50% 42%, rgba(6, 8, 10, 0.72), rgba(6, 8, 10, 0.3)), linear-gradient(0deg, rgba(6, 8, 10, 0.8), transparent 40%);
+  background: radial-gradient(ellipse 50% 40% at 50% 34%, rgba(6, 8, 10, 0.6), rgba(6, 8, 10, 0.12)), linear-gradient(0deg, rgba(6, 8, 10, 0.86) 6%, rgba(6, 8, 10, 0.6) 24%, transparent 46%);
 }
 html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   display: none;
@@ -743,7 +743,7 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
     background: linear-gradient(0deg, rgba(6, 8, 10, 0.7) 0%, rgba(6, 8, 10, 0.5) 52%, rgba(6, 8, 10, 0.4) 66%, transparent 84%), linear-gradient(180deg, rgba(6, 8, 10, 0.6) 0%, transparent 22%);
   }
   .menu-list::before {
-    background: rgba(6, 8, 10, 0.5);
+    background: rgba(6, 8, 10, 0.62);
   }
   .menu-item {
     min-height: 44px;

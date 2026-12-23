@@ -30,6 +30,7 @@ import MissionCard from './MissionCard';
 import MultiplayerPanel from './MultiplayerPanel';
 import { BattlefieldPanel, NationPanel } from './NationPanel';
 import { closePanel, openPanel, usePanel } from './panels';
+import { isMenuNation } from './scene/posters';
 import { useSteering } from './useSteering';
 
 type ItemId = 'play' | 'campaign' | 'multiplayer' | 'custom' | 'nation' | 'profile' | 'settings';
@@ -112,7 +113,7 @@ export default function MainMenu() {
       }}
     >
       <MenuMusic />
-      <Backdrop nation={hydrated ? nation : null} earth={panel === 'battlefield' || panel === 'campaign' ? panel : null} />
+      <Backdrop nation={hydrated && isMenuNation(nation) ? nation : null} earth={panel === 'battlefield' || panel === 'campaign' ? panel : null} />
       <div className="menu-front" inert={panel !== null}>
         <h1 className="menu-logo">
           <Logo />

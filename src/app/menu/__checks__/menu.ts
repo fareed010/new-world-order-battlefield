@@ -2,10 +2,14 @@
  * The main menu's pure parts, run by `npm run test:relay`: which item the arrow keys and the gamepad go to, what a gamepad's
  * state means, which addresses open a panel, and what the boot script finds before the first paint.
  */
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import vm from 'node:vm';
 import { PROFILE_KEY } from '@/lib/profile';
-import { MENU_BOOT_SCRIPT } from '../boot';
+import { MENU_BOOT_SCRIPT, stillOf } from '../boot';
 import { panelOf } from '../panels';
+import { MENU_NATIONS } from '../scene/posters';
+import { TALL_MEDIA, stillUrl } from '../scene/stills';
 import { nearest, readPad, type Box, type Direction } from '../steer';
 
 let failures = 0;
@@ -68,6 +72,14 @@ eq(boot({}, '#join').seen, false, 'any other hash does');
 eq(boot({ 'rts.menu.seen': 'true', [PROFILE_KEY]: '{"favouriteNation":"iran"}' }), { seen: true, wide: 'url(/menu/iran-wide.webp)' }, 'a later visit gets the menu and its nation');
 eq(boot({ [PROFILE_KEY]: '{"favouriteNation":"x)"}' }).wide, null, 'an unknown nation is never put into an address');
 eq(boot({ [PROFILE_KEY]: '{broken' }), { seen: false, wide: null }, 'a broken profile breaks nothing');
+
+// The script and the stylesheet spell the stills' addresses out: the same ones as the scene's, and the files are there.
+for (const n of MENU_NATIONS) {
+  eq(boot({ [PROFILE_KEY]: JSON.stringify({ favouriteNation: n }) }).wide, stillOf(n, 'wide'), `${n}: the boot script's picture`);
+  for (const shape of ['wide', 'tall'] as const) eq(existsSync(path.join('public', stillUrl(n, shape))), true, `${n}: ${shape} still`);
+}
+const css = readFileSync(path.join(__dirname, '../menu.css'), 'utf8');
+eq(css.includes(`@media ${TALL_MEDIA}`), true, 'the tall still takes over where the scene composes tall');
 
 console.log(`menu: ${passed} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

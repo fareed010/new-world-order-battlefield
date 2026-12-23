@@ -5,6 +5,9 @@
 import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
 import { localStore } from '@/lib/localStore';
 import { PROFILE_KEY } from '@/lib/profile';
+import type { StillShape } from './scene/poster';
+import type { MenuNation } from './scene/posters';
+import { stillUrl } from './scene/stills';
 
 export const PANELS = ['campaign', 'multiplayer', 'nation', 'battlefield'] as const;
 export type PanelId = (typeof PANELS)[number];
@@ -14,8 +17,8 @@ const SEEN_KEY = 'rts.menu.seen';
 /** The title moment has been shown on this device. */
 export const menuSeen = localStore<boolean>(SEEN_KEY, () => false, (raw) => (typeof raw === 'boolean' ? raw : null));
 
-type StillShape = 'wide' | 'tall';
-export const stillOf = (nation: string, shape: StillShape): string => `url(/menu/${nation}-${shape}.webp)`;
+/** A nation's still as menu.css takes it. */
+export const stillOf = (nation: MenuNation, shape: StillShape): string => `url(${stillUrl(nation, shape)})`;
 
 /** `menu-seen` skips the title moment; the two pictures are what menu.css shows until React knows the nation. */
 export const MENU_BOOT_SCRIPT = `try{var h=document.documentElement,n=JSON.parse(localStorage.getItem(${JSON.stringify(PROFILE_KEY)})||"{}").favouriteNation;if(localStorage.getItem(${JSON.stringify(SEEN_KEY)})==="true"||${JSON.stringify(PANELS)}.indexOf(location.hash.slice(1))>=0)h.dataset.menuSeen="";if(${JSON.stringify(PLAYABLE_NATION_ORDER)}.indexOf(n)>=0){h.style.setProperty("--still-wide","url(/menu/"+n+"-wide.webp)");h.style.setProperty("--still-tall","url(/menu/"+n+"-tall.webp)")}}catch(e){}`;
