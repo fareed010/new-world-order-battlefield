@@ -19,7 +19,7 @@ import { Terrain as Tile, type Entity } from '@/engine';
 import type { Frame, Quality } from '../contract';
 import { PLANTS, type Climate, type Plant } from './climate';
 import type { Cover } from './cover';
-import { surfaceAt } from './beds';
+import { surfaceAt } from './rock';
 import { NODES_PER_TILE, PAD, type Heightfield, type NodeArea } from './heightfield';
 import { clamp01, fbm, noise2, randomFrom, smoothstep } from './noise';
 import { DRY_GRASS_SHIFT, grassGeometry, plantGeometry } from './plantModels';

@@ -11,7 +11,6 @@ import { SunLightShadow } from 'three/examples/jsm/lights/SunLightShadow.js';
 import { loadMapDefinition } from '@/engine/map';
 import { getMapDefinition } from '@/config/maps';
 import type { Frame } from '../../contract';
-import { cutBeds } from '../beds';
 import { climateOf } from '../climate';
 import { buildCover } from '../cover';
 import { Crags } from '../crags';
@@ -24,6 +23,7 @@ import { livingOf } from '../living';
 import { Ore } from '../ore';
 import { planCountry, settle } from '../places';
 import { syntheticRelief } from '../relief';
+import { carveAll } from '../rock';
 import { sharedUniforms } from '../shading';
 import { Stones } from '../stones';
 import type { TileTexture } from '../tileTexture';
@@ -48,7 +48,7 @@ for (const id of ['rus', 'bra', 'world'] as const) {
   const grid = { width, height, tiles: homes.tiles, spawns };
   const relief = syntheticRelief(id, grid);
   const field = new Heightfield(grid, relief, 1);
-  const beds = cutBeds(field, 1);
+  const rock = carveAll(field, 1);
   const climate = climateOf(id);
   const cover = buildCover(field, climate, relief, null, 1);
   const living = livingOf(id);
@@ -58,7 +58,7 @@ for (const id of ['rus', 'bra', 'world'] as const) {
   const shared = sharedUniforms(width, height, blank, blank, blank, true, blank, blank, blank, blank, 0);
   const ground = new Ground(field, climate, shared, { detail: { albedo: layers, relief: layers }, splat: blank, shape: blank });
   const flora = new Flora(field, climate, cover, shared, blank, blank, 'medium', 1, abroad, places, living.bounds === 'hedge');
-  const crags = new Crags(field, climate, shared, { detail: { albedo: layers, relief: layers }, splat: blank }, beds, 1);
+  const crags = new Crags(field, climate, shared, { detail: { albedo: layers, relief: layers }, splat: blank }, rock, 1);
   const stones = new Stones(field, climate, cover, shared, layers, 'medium', 1);
   const ore = new Ore(field, shared, 'medium', 1);
   const furniture = new Furniture(field, cover, living, places, shared, 'medium', 1);
@@ -93,7 +93,7 @@ for (const id of ['rus', 'bra', 'world'] as const) {
       let [triangles, calls] = [0, 0];
       const draw = (mesh: Mesh) => {
         const g = mesh.geometry as InstancedBufferGeometry;
-        const count = Math.min(g.drawRange.count, (g.index ?? g.attributes.position).count);
+        const count = Math.min(g.drawRange.count, (g.index ?? g.attributes.position).count - g.drawRange.start);
         if (!count) return;
         triangles += (count / 3) * (g.isInstancedBufferGeometry ? g.instanceCount : 1);
         calls++;

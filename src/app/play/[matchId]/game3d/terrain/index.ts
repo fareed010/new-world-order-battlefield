@@ -7,7 +7,7 @@ import { COUNTRY_MAP_IDS, type CountryMapId } from '@/config/maps/catalog';
 import type { Frame, ModuleContext, RayHit, Terrain } from '../contract';
 import { breathe, offThread } from '../offthread';
 import { climateOf } from './climate';
-import { crestAt } from './beds';
+import { crestAt } from './rock';
 import { Crags } from './crags';
 import { Craters } from './craters';
 import { landTexture, macroTexture, pictureTexture, nodeTexture, reshade } from './cover';
@@ -207,7 +207,7 @@ export async function create(ctx: ModuleContext): Promise<Terrain> {
     loadDetail(quality, anisotropy),
     loadFoliage(anisotropy),
   ]);
-  const { imagery, borders, cover, beds, country: places } = ground;
+  const { imagery, borders, cover, rock, country: places } = ground;
   const { field, relief } = revive(job, ground);
   await breathe();
 
@@ -241,7 +241,7 @@ export async function create(ctx: ModuleContext): Promise<Terrain> {
     hinterland: await part(() => new Hinterland(field, relief, climate, shared, detail)),
     tracks: await part(() => new Tracks(field, shared, places.homes.built)),
     flora: await part(() => new Flora(field, climate, cover, shared, atlas, splat, quality, seed, borders.abroad, places, living.bounds === 'hedge')),
-    crags: await part(() => new Crags(field, climate, shared, { detail, splat }, beds, seed)),
+    crags: await part(() => new Crags(field, climate, shared, { detail, splat }, rock, seed)),
     stones: await part(() => new Stones(field, climate, cover, shared, detail.albedo, quality, seed)),
     ore: await part(() => new Ore(field, shared, quality, seed)),
     litter: await part(() => new Litter(field, climate, shared, splat, quality)),

@@ -4,7 +4,7 @@
  *
  * Heights are nodes on a regular grid (NODES_PER_TILE per tile) that reaches PAD tiles beyond the map; from
  * there the hinterland (hinterland.ts) carries on. Every query reads the same triangles the mesh draws, except on
- * crags, where beds.ts draws beds of rock round them.
+ * crags, where rock.ts carves the rock that is drawn.
  */
 
 import type { Vector3 } from 'three';
@@ -22,8 +22,8 @@ const MAX_GRADE = 0.23;
 const SEABED = -1.7;
 const RIVERBED = -0.42;
 const FORDBED = -0.075;
-/** Share of rock where the beds of beds.ts end. Drivable ground has less. */
-export const BED_RIM = 0.5;
+/** Share of rock where the rock of rock.ts ends. Drivable ground has less. */
+export const ROCK_RIM = 0.5;
 /** Tiles over which the ground round a building runs out into the open country. */
 const BANK = 2.1;
 
@@ -75,8 +75,9 @@ export class Heightfield {
   readonly mass: Float32Array;
   /** How much of that is broken rock heaped against the walls. */
   readonly scree: Float32Array;
-  /** Top of the rock that beds.ts put at each node; -Infinity where there is none. */
-  readonly tread: Float32Array;
+  /** Lowest and highest top of the rock that rock.ts carved between each node and the next ones; -Infinity where there is none. */
+  readonly rockLow: Float32Array;
+  readonly rockHigh: Float32Array;
   readonly beach: Float32Array;
   /** 1 in and beside a river, and in and beside a ford, fading out with distance. */
   readonly river: Float32Array;
@@ -106,7 +107,8 @@ export class Heightfield {
     this.rock = new Float32Array(n);
     this.mass = new Float32Array(n);
     this.scree = new Float32Array(n);
-    this.tread = new Float32Array(n).fill(-Infinity);
+    this.rockLow = new Float32Array(n).fill(-Infinity);
+    this.rockHigh = new Float32Array(n).fill(-Infinity);
     this.beach = new Float32Array(n);
     this.river = new Float32Array(n);
     this.ford = new Float32Array(n);
@@ -367,10 +369,10 @@ export class Heightfield {
     return false;
   }
 
-  /** Height of a node of the ground mesh. Under the beds of beds.ts it stays down, or its slopes would stick out of their faces. */
+  /** Height of a node of the ground mesh. Under the rock of rock.ts it stays down, or its slopes would stick out of their faces. */
   groundUnder(node: number): number {
     const h = this.heights[node];
-    return this.rock[node] > BED_RIM ? Math.min(h, Math.max(0.03, h - this.mass[node] + this.scree[node])) : h;
+    return this.rock[node] > ROCK_RIM ? Math.min(h, Math.max(0.03, h - this.mass[node] + this.scree[node])) : h;
   }
 
   /** 0 where the walls come down to the open ground, 1 where they are buried in what fell off them. */
@@ -385,7 +387,7 @@ export class Heightfield {
     return smoothstep(-0.12, 0.5 + 0.2 * fan, cover) * smoothstep(0, 0.06, cover) * (0.07 + 0.42 * fan + 0.03 * noise2(x * 4.1, z * 4.1, this.seed + 17));
   }
 
-  /** Height of the rock itself: a wall, and a crest broken into blocks and gaps. beds.ts cuts it into beds. */
+  /** Height of the rock itself: a wall, and a crest broken into blocks and gaps. rock.ts carves it. */
   private crag(x: number, z: number, cover: number): number {
     if (cover < 0) return 0;
     const { seed } = this;

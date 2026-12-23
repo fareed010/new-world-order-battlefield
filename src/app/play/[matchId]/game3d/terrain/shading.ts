@@ -312,10 +312,10 @@ export async function loadDetail(quality: Quality, anisotropy: number): Promise<
   return { albedo, relief };
 }
 
-/** Node heights for vertex shaders and water depth (linear filtering, half floats). */
+/** Node heights of the ground mesh, which stays low under crags, for vertex shaders and water depth (linear filtering, half floats). */
 export function heightTexture(field: Heightfield): DataTexture {
   const data = new Uint16Array(field.heights.length);
-  for (let i = 0; i < data.length; i++) data[i] = DataUtils.toHalfFloat(field.heights[i]);
+  for (let i = 0; i < data.length; i++) data[i] = DataUtils.toHalfFloat(field.groundUnder(i));
   const texture = new DataTexture(data, field.nx, field.nz, RedFormat, HalfFloatType);
   texture.magFilter = texture.minFilter = LinearFilter;
   texture.wrapS = texture.wrapT = ClampToEdgeWrapping;
@@ -325,7 +325,7 @@ export function heightTexture(field: Heightfield): DataTexture {
 
 export function reheight(field: Heightfield, { i0, j0, i1, j1 }: NodeArea, texture: DataTexture): void {
   const data = texture.image.data as Uint16Array;
-  for (let j = j0; j <= j1; j++) for (let p = j * field.nx + i0; p <= j * field.nx + i1; p++) data[p] = DataUtils.toHalfFloat(field.heights[p]);
+  for (let j = j0; j <= j1; j++) for (let p = j * field.nx + i0; p <= j * field.nx + i1; p++) data[p] = DataUtils.toHalfFloat(field.groundUnder(p));
   texture.needsUpdate = true;
 }
 
@@ -344,7 +344,7 @@ vec2 nodeUv(vec2 p, vec2 texels) {
 }
 `;
 
-/** Height of the drawn ground in a vertex shader, as Heightfield.heightAt. Needs `uHeights`. */
+/** Height of the ground mesh in a vertex shader. Needs `uHeights`. */
 export const GROUND_GLSL = /* glsl */ `
 uniform sampler2D uHeights;
 float node(ivec2 c) { return texelFetch(uHeights, c, 0).r; }

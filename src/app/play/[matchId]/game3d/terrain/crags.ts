@@ -1,17 +1,19 @@
-/** The beds of rock cut in beds.ts, as meshes. */
+/** The rock carved in rock.ts, as meshes. */
 
 import { BufferAttribute, BufferGeometry, Group, Mesh, MeshStandardMaterial, Vector2, type Texture } from 'three';
-import { CHUNK, bedded, type Beds } from './beds';
 import type { Climate } from './climate';
-import { BED_RIM, type Heightfield, type NodeArea } from './heightfield';
+import { ROCK_RIM, type Heightfield, type NodeArea } from './heightfield';
+import { BEND, CHUNK, carve, fineness, type Rock } from './rock';
 import { LAYERS, NODE_UV_GLSL, NOISE_GLSL, ROCK_LAYER, TILE_GLSL, patchMaterial, patchShader, rgb, type DetailTextures, type SharedUniforms } from './shading';
 
-function geometryOf({ position, normal, look, faces }: Beds): BufferGeometry {
+function geometryOf({ position, normal, look, index, shown }: Rock): BufferGeometry {
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(position, 3));
   g.setAttribute('normal', new BufferAttribute(normal, 4, true));
   g.setAttribute('look', new BufferAttribute(look, 4, true));
-  g.userData.faces = faces;
+  g.setIndex(new BufferAttribute(index, 1));
+  g.userData.shown = shown;
+  g.setDrawRange(0, shown);
   g.computeBoundingSphere();
   return g;
 }
@@ -21,22 +23,24 @@ export class Crags {
   private readonly meshes = new Map<number, Mesh<BufferGeometry, MeshStandardMaterial>>();
   private readonly material: MeshStandardMaterial;
   private readonly across: number;
+  private readonly fine: number;
 
-  constructor(private readonly field: Heightfield, climate: Climate, shared: SharedUniforms, textures: { detail: DetailTextures; splat: Texture }, beds: readonly (Beds | null)[], private readonly seed: number) {
+  constructor(private readonly field: Heightfield, climate: Climate, shared: SharedUniforms, textures: { detail: DetailTextures; splat: Texture }, rock: readonly (Rock | null)[], private readonly seed: number) {
     this.across = Math.ceil(field.grid.width / CHUNK);
     this.material = cragMaterial(field, climate, shared, textures);
-    beds.forEach((b, key) => this.place(key, b));
+    this.fine = fineness(field);
+    rock.forEach((r, key) => this.place(key, r));
   }
 
-  private place(key: number, beds: Beds | null): void {
+  private place(key: number, rock: Rock | null): void {
     const old = this.meshes.get(key);
     old?.geometry.dispose();
-    if (!beds) {
+    if (!rock) {
       if (old) this.object.remove(old);
       this.meshes.delete(key);
       return;
     }
-    const geometry = geometryOf(beds);
+    const geometry = geometryOf(rock);
     if (old) {
       old.geometry = geometry;
       return;
@@ -44,20 +48,20 @@ export class Crags {
     const mesh = new Mesh(geometry, this.material);
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
-    // Shadows are drawn from the sides turned away from the sun, which treads never are.
-    mesh.onBeforeShadow = () => mesh.geometry.setDrawRange(0, mesh.geometry.userData.faces);
-    mesh.onAfterShadow = () => mesh.geometry.setDrawRange(0, Infinity);
+    // Behind the triangles that are seen lie the fewer ones that throw the shadow.
+    mesh.onBeforeShadow = () => mesh.geometry.setDrawRange(mesh.geometry.userData.shown, Infinity);
+    mesh.onAfterShadow = () => mesh.geometry.setDrawRange(0, mesh.geometry.userData.shown);
     this.meshes.set(key, mesh);
     this.object.add(mesh);
   }
 
-  /** Cut the beds again where the ground under them moved. */
+  /** Carve the rock again where the ground under them moved. */
   settle({ i0, j0, i1, j1 }: NodeArea): void {
     const { field } = this;
     for (const key of [...this.meshes.keys()]) {
       const [x, z] = [(key % this.across) * CHUNK, Math.floor(key / this.across) * CHUNK];
       if (field.nodeX(i0) > x + CHUNK || field.nodeX(i1) < x || field.nodeX(j0) > z + CHUNK || field.nodeX(j1) < z) continue;
-      if (touchesRock(field, { i0, j0, i1, j1 })) this.place(key, bedded(field, key % this.across, Math.floor(key / this.across), this.seed));
+      if (touchesRock(field, { i0, j0, i1, j1 })) this.place(key, carve(field, key % this.across, Math.floor(key / this.across), this.seed, this.fine));
     }
   }
 
@@ -68,7 +72,7 @@ export class Crags {
 }
 
 function touchesRock({ nx, rock }: Heightfield, { i0, j0, i1, j1 }: NodeArea): boolean {
-  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (rock[j * nx + i] > BED_RIM) return true;
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (rock[j * nx + i] > ROCK_RIM) return true;
   return false;
 }
 
@@ -93,43 +97,56 @@ function cragMaterial(field: Heightfield, climate: Climate, shared: SharedUnifor
         ${TILE_GLSL}
         ${NODE_UV_GLSL}
         ${NOISE_GLSL}
+        const vec3 MEAN = vec3(${mean.map((v) => v.toFixed(4)).join(', ')});
+        vec3 triplanar(sampler2DArray t, vec3 q, vec3 k) {
+          return texture(t, vec3(q.zy, ${ROCK_LAYER}.0)).rgb * k.x + texture(t, vec3(q.xz, ${ROCK_LAYER}.0)).rgb * k.y + texture(t, vec3(q.xy, ${ROCK_LAYER}.0)).rgb * k.z;
+        }
       `,
       fragment: {
         map_fragment: /* glsl */ `
           vec3 face = normalize(vFace);
           vec3 k = pow(abs(face), vec3(4.0));
           k /= k.x + k.y + k.z;
-          vec3 q = vAt * ${(tiles * 1.5).toFixed(3)};
-          vec3 stone = texture(uAlbedo, vec3(q.zy, ${ROCK_LAYER}.0)).rgb * k.x + texture(uAlbedo, vec3(q.xz, ${ROCK_LAYER}.0)).rgb * k.y + texture(uAlbedo, vec3(q.xy, ${ROCK_LAYER}.0)).rgb * k.z;
-          stone /= vec3(${mean.map((v) => v.toFixed(4)).join(', ')});
+          // Grain, and the same picture three times as large for cracks and blocks.
+          vec3 q = vAt * ${(tiles * 1.6).toFixed(3)};
+          vec3 w = vAt.yzx * ${(tiles * 0.52).toFixed(3)} + 0.37;
+          vec3 grain = triplanar(uAlbedo, q, k) / MEAN;
+          vec3 broad = triplanar(uAlbedo, w, k.yzx) / MEAN;
+          vec3 stone = grain * mix(vec3(1.0), broad, 0.6);
           vec3 rx = texture(uRelief, vec3(q.zy, ${ROCK_LAYER}.0)).rgb;
           vec3 ry = texture(uRelief, vec3(q.xz, ${ROCK_LAYER}.0)).rgb;
           vec3 rz = texture(uRelief, vec3(q.xy, ${ROCK_LAYER}.0)).rgb;
           vec3 dent = vec3(0.0, rx.y * 2.0 - 1.0, rx.x * 2.0 - 1.0) * k.x + vec3(ry.x * 2.0 - 1.0, 0.0, 1.0 - ry.y * 2.0) * k.y + vec3(rz.x * 2.0 - 1.0, rz.y * 2.0 - 1.0, 0.0) * k.z;
+          vec3 bx = texture(uRelief, vec3(w.zy, ${ROCK_LAYER}.0)).rgb;
+          vec3 by = texture(uRelief, vec3(w.xz, ${ROCK_LAYER}.0)).rgb;
+          vec3 bz = texture(uRelief, vec3(w.xy, ${ROCK_LAYER}.0)).rgb;
+          // w is the world turned by one axis; turn its dents back.
+          dent += 0.9 * (vec3(0.0, bx.y * 2.0 - 1.0, bx.x * 2.0 - 1.0) * k.y + vec3(by.x * 2.0 - 1.0, 0.0, 1.0 - by.y * 2.0) * k.z + vec3(bz.x * 2.0 - 1.0, bz.y * 2.0 - 1.0, 0.0) * k.x).zxy;
           float pit = rx.z * k.x + ry.z * k.y + rz.z * k.z;
           vec3 land = satellite(vAt.xz);
           land *= 0.5 / max(0.5, max(land.r, max(land.g, land.b)));
-          vec3 stoneColor = mix(uRock, land, 0.25) * mix(vec3(dot(stone, vec3(0.33))), stone, 0.7) * mix(0.6, 1.2, smoothstep(0.25, 0.75, pit));
-          // Thin layers inside each bed, stained where water runs down; treads gather dust.
+          vec3 stoneColor = mix(uRock, land, 0.25) * mix(vec3(dot(stone, vec3(0.33))), stone, 0.7) * mix(0.62, 1.18, smoothstep(0.25, 0.75, pit));
           float upright = 1.0 - k.y;
-          float layer = vnoise(vec2(vLook.w * 5.0 + vLook.y * 97.0 + vnoise(vAt.xz * 1.3) * 1.2, (vAt.x - vAt.z) * 0.6));
-          stoneColor *= mix(1.0, 0.62 + 0.72 * layer, upright * 0.9);
-          // Partings between beds, worn open in places.
-          stoneColor *= 1.0 - 0.45 * upright * smoothstep(0.14, 0.02, vLook.w) * smoothstep(0.3, 0.6, vnoise(vAt.xz * 2.7 + vLook.y * 31.0));
-          stoneColor *= mix(1.0, 0.7 + 0.6 * vnoise(vec2((vAt.x + vAt.z * 0.7) * 5.0, vAt.y * 0.8)), upright * 0.6);
-          // Beds of their own stone: dark shale, pale limestone, rusty sandstone, each fading along its length.
-          float own = clamp(vLook.y + (vnoise(vAt.xz * 0.7) - 0.5) * 0.5, 0.0, 1.0);
-          stoneColor *= mix(vec3(0.66, 0.65, 0.66), vec3(1.32, 1.27, 1.18), own);
-          stoneColor *= mix(vec3(1.0), vec3(1.18, 0.86, 0.66), vLook.z * 0.75);
-          stoneColor = mix(stoneColor, land * 0.9, (1.0 - upright) * 0.35 * smoothstep(0.35, 0.7, vnoise(vAt.xz * 2.3)));
-          float corner = smoothstep(0.1, 0.8, vLook.x);
-          stoneColor *= mix(0.42, 1.0, corner);
+          // Beds, bent as the rock is: bands of pale and dark, fine layers where the rock is bedded at all.
+          float level = vAt.y - (vLook.w - 0.5) * ${(2 * BEND).toFixed(1)};
+          float along = vnoise(vAt.xz * 1.1);
+          stoneColor *= mix(vec3(0.76, 0.75, 0.76), vec3(1.24, 1.2, 1.12), mix(0.5, clamp(vLook.y + (along - 0.5) * 0.3, 0.0, 1.0), 0.35 + 0.65 * vLook.z));
+          float layer = vnoise(vec2(level * 17.0 + along * 2.0, (vAt.x - vAt.z) * 0.7));
+          stoneColor *= mix(1.0, 0.72 + 0.56 * layer, upright * vLook.z * 0.8);
+          // Rust in patches, dark streaks where water runs down, dust and turf on what lies level.
+          float rust = smoothstep(0.5, 0.85, vnoise(vec2(level * 1.6, (vAt.x + vAt.z) * 0.45)));
+          stoneColor *= mix(vec3(1.0), vec3(1.16, 0.88, 0.69), rust * 0.7);
+          float wet = smoothstep(0.55, 0.85, vnoise(vec2((vAt.x + vAt.z * 0.7) * 5.0, vAt.y * 0.7)) * (0.7 + 0.6 * vnoise(vAt.xz * 0.9 + 7.0)));
+          stoneColor *= 1.0 - 0.38 * wet * upright;
+          stoneColor = mix(stoneColor, land * 0.9, smoothstep(0.7, 0.93, face.y) * 0.6 * smoothstep(0.3, 0.65, vnoise(vAt.xz * 2.3)));
+          float corner = smoothstep(0.02, 0.85, vLook.x);
+          stoneColor *= mix(0.5, 1.0, corner);
           float lying = smoothstep(0.35, 0.75, face.y);
           float snow = clamp(texture2D(uSplat, nodeUv(vAt.xz, uNodes)).b * 1.7 - vnoise(vAt.xz * 3.1) * 0.5, 0.0, 1.0) * lying;
           stoneColor = mix(stoneColor, vec3(0.7, 0.75, 0.82), snow);
           diffuseColor.rgb = stoneColor;
         `,
-        normal_fragment_begin: 'vec3 normal = normalize((viewMatrix * vec4(normalize(face + dent * 1.7 * (1.0 - 0.8 * snow)), 0.0)).xyz);\nvec3 nonPerturbedNormal = normal;',
+        normal_fragment_begin: 'vec3 normal = normalize((viewMatrix * vec4(normalize(face + dent * 1.3 * (1.0 - 0.8 * snow)), 0.0)).xyz);\nvec3 nonPerturbedNormal = normal;',
         normal_fragment_maps: '',
         lights_physical_fragment: '@\nmaterial.specularF90 = 0.22;',
         aomap_fragment: 'reflectedLight.indirectDiffuse *= mix(0.5, 1.0, corner);\nreflectedLight.indirectSpecular *= mix(0.3, 1.0, corner);',
