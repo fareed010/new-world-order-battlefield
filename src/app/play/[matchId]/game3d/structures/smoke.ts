@@ -23,10 +23,15 @@ import {
   type Camera,
 } from 'three';
 import type { Environment, Quality } from '../contract';
+import { Sight } from './sight';
 
 const CAPACITY: Readonly<Record<Quality, number>> = { low: 500, medium: 1200, high: 2400 };
 const PUFFS: Readonly<Record<Quality, number>> = { low: 7, medium: 11, high: 16 };
 const NOISE_SIZE = 128;
+/** Columns that may stand at full strength together; the more there are beyond this, the thinner each one is. */
+export const MOST_COLUMNS = 10;
+/** How strong each of `n` columns may be. */
+export const crowded = (n: number): number => Math.min(1, MOST_COLUMNS / Math.max(1, n));
 
 /** Four soft cauliflower sprites side by side, density in red. */
 function puffTexture(): DataTexture {
@@ -86,7 +91,12 @@ void main() {
   vPuffUv = vec2((clamp(c.x * 0.5 + 0.5, 0.01, 0.99) + sprite) * 0.25, c.y * 0.5 + 0.5);
   vLook = iLook.xyz;
   vec4 mvPosition = modelViewMatrix * vec4(iPlace.xyz, 1.0);
-  mvPosition.xy += r * iPlace.w * (iLook.z > 0.0 ? vec2(0.62, 1.0) : vec2(1.0));
+  // Right in front of the eye it thins out rather than filling the screen.
+  float away = length(mvPosition.xyz);
+  vLook.x *= iLook.z > 0.0 ? smoothstep(iPlace.w * 0.8, iPlace.w * 3.0 + 0.5, away) : smoothstep(iPlace.w * 0.25, iPlace.w * 1.1 + 0.3, away);
+  // Fire and dust hang on walls: they are drawn a little before them, so that no wall cuts a puff in half.
+  if (iLook.z > 0.0 || (iLook.z < -0.5 && iLook.z > -1.5)) mvPosition.xyz *= 1.0 - min(iPlace.w * (iLook.z > 0.0 ? 0.2 : 0.6) / max(0.01, away), 0.3);
+  mvPosition.xy += r * iPlace.w * (iLook.z > 0.0 ? vec2(0.75, 1.1) : vec2(1.0));
   vSide = r;
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
@@ -105,10 +115,12 @@ varying vec3 vLook;
 void main() {
   float d = texture2D(uPuff, vPuffUv).r;
   if (vLook.z > 0.0) {
-    // Flame: white-hot core to deep red rim, added to what is behind it.
-    float t = clamp(d * 1.5 * vLook.x, 0.0, 1.0);
-    vec3 fire = mix(vec3(0.9, 0.12, 0.01), vec3(1.0, 0.62, 0.16), smoothstep(0.25, 0.8, t)) * t * t * 1.5 * vLook.z;
-    gl_FragColor = vec4(fire, t * 0.25);
+    // A tongue, wide at the foot and pointed: white-hot core to deep red rim, added to what is behind it.
+    float up = vSide.y * 0.5 + 0.5;
+    float tongue = 1.0 - smoothstep(0.1, 1.0, abs(vSide.x + 0.3 * (d - 0.5)) / max(0.05, 1.0 - 0.75 * up * up));
+    float t = clamp(d * d * 1.7 * tongue * vLook.x, 0.0, 1.0);
+    vec3 fire = mix(vec3(1.0, 0.13, 0.01), vec3(1.0, 0.5, 0.09), smoothstep(0.3, 0.95, t)) * t * 1.5 * vLook.z;
+    gl_FragColor = vec4(fire, t * 0.45);
   } else {
     float a = d * vLook.x;
     if (a < 0.004) discard;
@@ -139,7 +151,11 @@ export class Smoke {
   readonly puffs: number;
   private readonly texture = puffTexture();
   private readonly sun = new Vector3();
+  /** Where units are, for smoke to stand aside. */
+  readonly sight = new Sight();
   private n = 0;
+  private columns = 0;
+  private share = 1;
 
   constructor(quality: Quality) {
     this.capacity = CAPACITY[quality];
@@ -169,8 +185,11 @@ export class Smoke {
     this.mesh.renderOrder = 5;
   }
 
-  begin(): void {
+  begin(eye: Readonly<Vector3>): void {
     this.n = 0;
+    this.share = crowded(this.columns);
+    this.columns = 0;
+    this.sight.begin(eye);
   }
 
   /** One puff. `heat` above 0 makes it a flame; a dye goes there too (`dyed`). `turn`: sprite 0..3 plus a turn 0..1. */
@@ -191,10 +210,13 @@ export class Smoke {
 
   /**
    * A column rising from (x, y, z). `time` is its own clock in seconds, `strength` 0..1 its density,
-   * `shade` the smoke's grey, `rise` its speed and `life` the seconds a puff lasts.
+   * `shade` the smoke's grey, `rise` its speed, `life` the seconds a puff lasts and `grow` how much wider it gets.
    */
-  column(x: number, y: number, z: number, size: number, time: number, strength: number, shade: number, rise: number, life: number, windX: number, windZ: number, seed: number): void {
+  column(x: number, y: number, z: number, size: number, time: number, strength: number, shade: number, rise: number, life: number, windX: number, windZ: number, seed: number, grow = 3.1): void {
     const n = this.puffs;
+    this.columns++;
+    const lean = life * 0.55;
+    strength *= this.share * this.sight.through(x, y, z, x + windX * lean, y + rise * life * 0.7, z + windZ * lean, size * (0.5 + grow * 0.35));
     for (let k = 0; k < n; k++) {
       const phase = time / life + k / n + seed;
       const age = fract(phase);
@@ -209,7 +231,7 @@ export class Smoke {
         x + windX * drift + (a - 0.5) * spread,
         y + rise * t * (1 - 0.3 * age) + size * 0.2,
         z + windZ * drift + (b - 0.5) * spread,
-        size * (0.75 + age * 3.1),
+        size * (0.75 + age * grow),
         alpha,
         shade * (1 + age * 0.35),
         0,
@@ -232,9 +254,28 @@ export class Smoke {
     }
   }
 
+  /** The one column over a damaged building: thin and quick to rise, it marks the place and hides nothing. `r` = radius of the hole. */
+  mark(x: number, y: number, z: number, r: number, hurt: number, time: number, windX: number, windZ: number, seed: number): void {
+    this.column(x, y, z, 0.1 + r * 0.45, time, 0.45 + hurt * 0.35, 0.1, 0.95, 3.4, windX * 0.7, windZ * 0.7, seed, 2.2);
+  }
+
+  /** Dust and grit running down a wall from a hole at height `drop` over the ground, out along (ox, oz). */
+  crumble(x: number, y: number, z: number, ox: number, oz: number, drop: number, size: number, time: number, strength: number, seed: number): void {
+    const n = 7;
+    for (let k = 0; k < n; k++) {
+      const phase = time / 1.1 + k / n + seed;
+      const age = fract(phase);
+      const id = Math.floor(phase) * 5.3 + k * 4.7 + seed * 43;
+      const [a, b] = [fract(Math.sin(id * 12.9898) * 43758.5453), fract(Math.sin(id * 78.233) * 12543.123)];
+      const out = size * (0.15 + age * age * 1.5);
+      const aside = (a - 0.5) * size * (1 + age);
+      this.puff(x + ox * out - oz * aside, y - drop * Math.min(1, age * age * 1.6) + size * age * 0.5, z + oz * out + ox * aside, size * (0.35 + age * 1.1), strength * Math.min(1, age * 7) * (1 - age), 0.62 + b * 0.2, dyed('dust'), Math.floor(a * 4) + b * 0.999);
+    }
+  }
+
   /** Licking flames around a point. */
   flames(x: number, y: number, z: number, size: number, time: number, strength: number, seed: number): void {
-    const n = 9;
+    const n = 11;
     for (let k = 0; k < n; k++) {
       const phase = time * (1.3 + (k % 3) * 0.22) + k / n + seed;
       const age = fract(phase);
@@ -242,15 +283,20 @@ export class Smoke {
       const [a, b] = [fract(Math.sin(id * 12.9898) * 43758.5453), fract(Math.sin(id * 78.233) * 12543.123)];
       this.puff(
         x + (a - 0.5) * size * 1.5 * (1 - age * 0.5),
-        y + size * (0.15 + age * 1.5),
+        y + size * (0.15 + age * (0.8 + b)),
         z + (b - 0.5) * size * 1.5 * (1 - age * 0.5),
-        size * (0.95 - age * 0.55),
+        size * (0.95 - age * 0.55) * (0.6 + 0.8 * fract(a * 7.7)),
         strength * Math.sin(Math.PI * Math.sqrt(age)),
         1,
         1,
         Math.floor(a * 4) + fract(b * 0.12 + 0.94) * 0.999,
       );
     }
+  }
+
+  /** Puffs drawn this frame. */
+  get count(): number {
+    return this.n;
   }
 
   end(env: Environment, camera: Camera): void {

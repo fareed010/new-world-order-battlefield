@@ -7,7 +7,7 @@
  */
 import { COUNTRIES } from '@/config/countries';
 import { BASE_STRUCTURES, type StructureDefinition } from '@/config/structures';
-import type { Mesh } from 'three';
+import { Vector3, type Mesh } from 'three';
 import type { Frame, ModuleContext } from '../../contract';
 import { Earthworks, SUNK } from '../earthworks';
 import type { Yard } from '../life';
@@ -19,6 +19,8 @@ import { STANDS, STYLES, roofFits, standFit, styleAt } from '../nations';
 import { FORK, worker, workerClose } from '../modelsLife';
 import { wreckage } from '../modelsRuin';
 import { SETTLED } from '../ruins';
+import { gap } from '../sight';
+import { Smoke } from '../smoke';
 import { EXITS, ROUTES, Track, deckOf } from '../routes';
 import { SHAFT, siloWorks } from '../modelsSilo';
 import { FLIGHT_S, MECHANISMS, PLAIN, RISE, SEAT, flownFar, fly } from '../silo';
@@ -292,6 +294,44 @@ for (const [id, spots] of [
   };
   check(watch([foe(1, 8), foe(2, 5), foe(3, 2, { ownerId: 'c' }), foe(4, 3, { layer: 'air' })]) === 2, 'a gun turret does not watch the nearest enemy it can hit');
   check(watch([foe(1, 12)]) === null, 'a gun turret is alarmed by an enemy far out of range');
+}
+
+// A base in ruins and tanks in its streets: what smokes there leaves every tank in plain sight, from above and from the
+// side, and one burning building still has a column to be found by.
+{
+  const smoke = new Smoke('high');
+  const eyes = [new Vector3(8, 14, 24), new Vector3(8, 0.6, -3)];
+  const tanks = Array.from({ length: 25 }, (_, i) => [1.5 + (i % 5) * 3, 1.5 + Math.floor(i / 5) * 3]);
+  /** Share of the light from a point that the smoke lets through to the eye. */
+  const clear = (eye: Vector3, x: number, y: number, z: number): number => {
+    const { iPlace, iLook } = smoke.mesh.geometry.attributes;
+    let left = 1;
+    for (let i = 0; i < smoke.count; i++) {
+      const [px, py, pz, size] = [iPlace.getX(i), iPlace.getY(i), iPlace.getZ(i), iPlace.getW(i)];
+      const off = gap(eye.x, eye.y, eye.z, x, y, z, px, py, pz, px, py, pz);
+      if (off < size && iLook.getZ(i) <= 0) left *= 1 - iLook.getX(i) * (1 - off / size);
+    }
+    return left;
+  };
+  const burn = (eye: Vector3, buildings: number, watched: boolean, time: number) => {
+    smoke.begin(eye);
+    if (watched) for (const [x, z] of tanks) smoke.sight.watch(x, 0.2, z);
+    for (let i = 0; i < buildings; i++) smoke.mark((i % 5) * 3, 0.9, Math.floor(i / 5) * 3, 0.4, 1, time, 0.5, 0.3, i * 0.17);
+  };
+  for (const eye of eyes) {
+    burn(eye, 25, true, 0);
+    let worst = 1;
+    for (let t = 1; t < 7; t += 0.7) {
+      burn(eye, 25, true, t);
+      for (const [x, z] of tanks) worst = Math.min(worst, clear(eye, x, 0.2, z));
+    }
+    check(worst > 0.7, `smoke of a burning base hides a tank: only ${(worst * 100).toFixed(0)} % of it comes through`);
+  }
+  burn(eyes[0], 1, false, 0);
+  burn(eyes[0], 1, false, 5);
+  const column = Math.min(...[1.2, 1.5, 1.8, 2.1].map((y) => clear(eyes[0], 0.15, y, 0.1)));
+  check(column < 0.7, `a burning building has no column to be found by: ${(column * 100).toFixed(0)} % of the light behind it comes through`);
+  smoke.dispose();
 }
 
 if (failures.length) {

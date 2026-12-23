@@ -47,7 +47,9 @@ const DOORS_AHEAD_S = 1.2;
 
 /** Damage from which the holes smoke, and from which they burn. */
 const SMOKE_AT = 0.34;
-const FIRE_AT = 0.5;
+const FIRE_AT = 0.42;
+/** A wall sheds dust for this long after a hit, in seconds. */
+const DUST_S = 1.6;
 /** A blow counts for a hole that opens within this long of it, in seconds. */
 const BLOW_S = 1.5;
 /** Weapons with at least this splash, in tiles, come down on roofs. */
@@ -250,7 +252,12 @@ export class Structures implements StructureVisuals {
     this.frustum.setFromProjectionMatrix(this.view.multiplyMatrices(frame.camera.projectionMatrix, frame.camera.matrixWorldInverse));
     this.eye.set(frame.camera, frame.viewH);
     for (const b of this.all) b.begin();
-    this.smoke.begin();
+    this.smoke.begin(frame.camera.position);
+    for (const u of frame.units) {
+      if (u.layer !== 'ground' || u.transportId !== null) continue;
+      const [x, z] = [u.x / SUBTILES_PER_TILE, u.y / SUBTILES_PER_TILE];
+      if (this.inView(this.at.set(x, this.ctx.terrain.heightAt(x, z) + 0.2, z), 0.5)) this.smoke.sight.watch(this.at.x, this.at.y, this.at.z);
+    }
     this.earth.begin();
     this.scars.begin();
     this.threat.begin(frame, this.seconds);
@@ -624,17 +631,23 @@ export class Structures implements StructureVisuals {
         this.smoke.column(b.x + c.at.x, b.y + c.at.y, b.z + c.at.z, c.size, time, (c.steam ? 0.34 : 0.4) * b.rate, c.steam ? 0.92 : 0.5, 0.34, c.steam ? 3.6 : 4.4, windX * 0.5, windZ * 0.5, look.seed + i * 0.37);
       }
     }
-    if (!e.complete || look.damage < SMOKE_AT) return;
-    const hurt = (look.damage - SMOKE_AT) / (1 - SMOKE_AT);
+    if (!e.complete || !b.wounds.length) return;
+    const shed = frame.reducedMotion ? 0 : clamp01(1 - b.blowS / DUST_S);
+    const hurt = clamp01((look.damage - SMOKE_AT) / (1 - SMOKE_AT));
+    // Fire and holes tell how badly it is hurt. One thin column marks it from afar, off the highest hole, clear of the street.
+    let top: Wound | null = null;
     for (let i = 0; i < b.wounds.length; i++) {
       const w = b.wounds[i];
       if (w.r < 0.05) continue;
-      // Smoke leaves at the top of a hole, a little outside the wall.
+      if (!top || w.y > top.y) top = w;
       const out = w.roof ? 0 : w.r * 0.45;
       const [x, y, z] = [b.x + w.x + w.ox * out, b.y + w.y, b.z + w.z + w.oz * out];
-      if (i % 2 === 0) this.smoke.column(x, y + (w.roof ? 0 : w.r * 0.5), z, 0.16 + w.r * (0.4 + hurt * 0.5), time, 0.35 + hurt * 0.6, 0.1, 0.5, 4.5, windX * 0.7, windZ * 0.7, look.seed + i * 0.21);
-      if (look.damage > FIRE_AT + i * 0.07) this.smoke.flames(x, y - w.r * (w.roof ? 0.25 : 0.55), z, w.r * (0.5 + hurt * 0.35), time, 1, look.seed + i * 0.43);
+      if (shed > 0 && !w.roof) this.smoke.crumble(x, y, z, w.ox, w.oz, w.y, 0.12 + w.r * 0.8, time, 0.5 * shed, look.seed + i * 0.29);
+      if (look.damage > FIRE_AT + i * 0.07) this.smoke.flames(x, y - w.r * (w.roof ? 0.25 : 0.55), z, w.r * (0.75 + hurt * 0.55), time, 1, look.seed + i * 0.43);
     }
+    if (!top || look.damage < SMOKE_AT) return;
+    const out = top.roof ? 0 : top.r * 0.45;
+    this.smoke.mark(b.x + top.x + top.ox * out, b.y + top.y + (top.roof ? 0 : top.r * 0.5), b.z + top.z + top.oz * out, top.r, hurt, time, windX, windZ, look.seed);
   }
 
   // -------------------------------------------------------------------------

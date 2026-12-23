@@ -368,7 +368,7 @@ export class Ruins {
     const burn = clamp01(1 - (age - COLLAPSE_S) / BURN_S);
     const smoulder = clamp01(1 - age / (COLLAPSE_S + RUBBLE_S * 0.8));
     const y = b.y - r.settle;
-    if (smoulder > 0) smoke.column(b.x, y + 0.08, b.z, 0.2 * width, time, 0.25 + smoulder * 0.4, 0.13, 0.4, 4.5, windX * 0.7, windZ * 0.7, seed);
+    if (smoulder > 0) smoke.column(b.x, y + 0.08, b.z, 0.12 * width, time, 0.15 + smoulder * 0.3, 0.13, 0.8, 3.6, windX * 0.7, windZ * 0.7, seed, 2.4);
     const hearths = 1 + Math.round(width);
     for (let i = 0; i < hearths; i++) {
       const left = burn - i * 0.12;
