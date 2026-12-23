@@ -283,6 +283,23 @@ void shadeUnit(inout vec3 c) {
     float streak = texture2D(uNoise, vec2(uv.x * 0.9, uv.y * 0.07) + seed).a;
     c *= 1.0 - 0.3 * smoothstep(0.55, 0.9, streak) * (1.0 - a.y);
   }
+  if (painted) {
+    // Beside it: rough cast steel, sanded where crews walk, scratched, and mud thrown up and dried.
+    float close = 1.0 - smoothstep(0.007, 0.024, px);
+    if (close > 0.0) {
+      vec4 iron = texture2D(uNoise, uv * 3.7 + seed * 5.0);
+      float tread = smoothstep(0.7, 0.95, n.y);
+      unitHeight += (iron.b * 0.7 + grain.b * 0.3 - 0.5) * mix(0.006, 0.011, tread) * close;
+      c *= 1.0 + (iron.b - 0.5) * mix(0.16, 0.34, tread) * close;
+      float scratch = smoothstep(0.7, 0.82, texture2D(uNoise, vec2(uv.x * 0.45 + uv.y * 0.12, uv.y * 5.3) + seed).b) * smoothstep(0.48, 0.66, grime.a);
+      c = mix(c, vec3(0.3, 0.28, 0.25), 0.4 * scratch * close);
+      unitMetal = mix(unitMetal, 0.5, 0.4 * scratch * close);
+      float mud = smoothstep(0.6, 0.72, grime.r * 0.45 + iron.a * 0.4 + grain.a * 0.15) * (1.0 - smoothstep(0.8, 1.9, vObj.y));
+      c = mix(c, uTones[nation * 4 + 3] * 0.42, 0.7 * mud * close);
+      unitRough = mix(unitRough, 0.96, mud * close);
+      unitHeight += mud * 0.004 * close;
+    }
+  }
   if (painted || finish == ${FINISH.team}) {
     // Paint chipped off the edges, down to primer and bright steel.
     float chip = vPaint.a * smoothstep(0.5, 0.66, grain.b * 0.5 + grain.a * 0.25 + grime.r * 0.3 - 0.02);
@@ -302,7 +319,7 @@ void shadeUnit(inout vec3 c) {
   // Road dust: thick near the ground, a film on what faces up.
   if (finish != ${FINISH.teamLight} && finish != ${FINISH.headLamp} && uLook.w > 0.0) {
     float low = 1.0 - smoothstep(0.0, uLook.w, vObj.y + (grime.a - 0.5) * uLook.w);
-    float film = 0.16 * smoothstep(0.35, 1.0, n.y) * smoothstep(0.3, 0.8, grime.r);
+    float film = 0.26 * smoothstep(0.35, 1.0, n.y) * smoothstep(0.3, 0.8, grime.r);
     float dust = clamp(low * (0.3 + 0.5 * grime.a) + film, 0.0, 0.8);
     if (finish == ${FINISH.glass}) dust *= 0.35;
     if (finish == ${FINISH.plain}) dust *= 0.65;

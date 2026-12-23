@@ -28,7 +28,7 @@ void main() {
   c = max( mix( vec3( dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) ), c, saturation ), 0.0 );
   c *= mix( shadows, lights, bright );
   // The menu: the left on a wide screen, the lower part on a tall one.
-  float open = mix( smoothstep( 0.14, 0.58, vUv.x ), smoothstep( 0.2, 0.64, vUv.y ), tall );
+  float open = mix( smoothstep( 0.14, 0.58, vUv.x ), smoothstep( 0.3, 0.6, vUv.y ), tall );
   // Bright sky and snow sink further than the dark ground, which keeps its shapes.
   float lum = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
   float shade = mix( 0.2, 1.0, open ) / ( 1.0 + lum * 2.6 * ( 1.0 - open ) );

@@ -19,6 +19,8 @@ export interface Actor {
   /** Where it drives, one place after the other and from the last back to the first, at `speed` tiles a second. */
   route?: readonly Spot[];
   speed?: number;
+  /** Only in the wide picture: above a tall one stands the logo. */
+  wide?: true;
   /** Where its gun points, instead of straight ahead. */
   aims?: Spot;
 }
@@ -77,3 +79,7 @@ export function coverFov(shot: Shot, shape: StillShape, aspect: number): number 
   if (aspect <= w / h) return shot.fov;
   return (Math.atan((Math.tan((shot.fov * Math.PI) / 360) * (w / h)) / aspect) * 360) / Math.PI;
 }
+
+/** Who and what is in the picture of this shape: the sky of a tall one is the logo's, without aircraft or flags. */
+export const composed = (poster: Poster, shape: StillShape): Poster =>
+  shape === 'wide' ? poster : { ...poster, actors: poster.actors.filter((a) => !a.wide), flags: [] };

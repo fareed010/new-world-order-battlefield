@@ -20,6 +20,11 @@ const TURN = 256;
 /** Tiles before the end of a leg at which a driver steers for the next one. */
 const CORNER = 0.45;
 const NOTHING: readonly never[] = [];
+const FIRST_MS = 1000;
+/** What passes with every frame drawn before anybody sees one. */
+const REHEARSED_MS = 1000 / 60;
+/** How the picture's time goes: not at all, by the frame while it is got ready, or as fast as ours. */
+export type Pace = 'still' | 'rehearsing' | 'live';
 
 /** From the picture's frame to the map, in tiles. */
 export function placer({ origin, yaw }: Pick<Poster, 'origin' | 'yaw'>): (spot: Spot) => { x: number; z: number } {
@@ -56,6 +61,8 @@ export class Cast {
   private readonly drivers: Driver[] = [];
   private lastMs = -1;
   private owedMs = 0;
+  /** The picture's own time: it starts at the same moment every time, so the first picture is always the still's. */
+  private clockMs = FIRST_MS;
 
   constructor(nation: MenuNation, poster: Poster, reducedMotion: boolean) {
     const sim = new Simulation({
@@ -161,13 +168,15 @@ export class Cast {
     }
   }
 
-  /** The picture as it is now. `held`: nobody moves off yet, so that it is still the one of the still. */
-  frame(nowMs: number, held: boolean): WorldInput {
-    this.owedMs += this.lastMs < 0 || held ? 0 : Math.min(MOST_BEHIND_MS, nowMs - this.lastMs);
+  /** The picture as it is now. Until it is live nobody moves off, so that it is still the one of the still. */
+  frame(nowMs: number, pace: Pace): WorldInput {
+    const passed = pace === 'live' && this.lastMs >= 0 ? Math.min(MOST_BEHIND_MS, nowMs - this.lastMs) : 0;
     this.lastMs = nowMs;
+    this.clockMs += pace === 'rehearsing' ? REHEARSED_MS : passed;
+    this.owedMs += passed;
     for (; this.owedMs >= TICK_MS; this.owedMs -= TICK_MS) this.step();
     this.input.alpha = this.owedMs / TICK_MS;
-    this.input.nowMs = nowMs;
+    this.input.nowMs = this.clockMs;
     return this.input;
   }
 }

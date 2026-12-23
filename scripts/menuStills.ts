@@ -58,7 +58,7 @@ async function main(): Promise<void> {
         page.on('console', (m) => (m.type() === 'error' || m.type() === 'warning') && !/404|GPU stall|preload/.test(m.text()) && console.log(`  ${m.text().slice(0, 400)}`));
         page.on('pageerror', (e) => console.log(`  uncaught: ${e.message}`));
         await ignoreHotUpdates(page);
-        await page.goto(`${ORIGIN}/menu/scene?nation=${nation}`, { waitUntil: 'load', timeout: 60_000 });
+        await page.goto(`${ORIGIN}/menu/scene?nation=${nation}&posed=1`, { waitUntil: 'load', timeout: 60_000 });
         const t0 = Date.now();
         await page.waitForFunction('window.__menuScene', undefined, { timeout: 60_000 });
         const got = await page.evaluate('window.__menuScene.ready');

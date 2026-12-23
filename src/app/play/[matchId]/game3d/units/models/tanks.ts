@@ -162,6 +162,20 @@ export const heavyTank: UnitModel = {
     cable(k, [[2.5, deck - 0.02, 1.3], [1.2, deck + 0.03, 1.55], [-1.2, deck + 0.03, 1.58], [-2.9, deck + 0.03, 1.5]]);
     tools(k, [-1.4, deck + 0.04, -1.52], -1);
     ammoBox(k, [0.7, deck, -1.55]);
+    // The crew's own armour on the front plate: spare track links on a bar, a tow rope, a net tied down.
+    k.fine(() =>
+      k.at([2.98, deck - 0.09, 0], () => {
+        k.paint('gun').box(0.05, 0.05, 2.3, 0.01, [0.02, 0.02, 0]);
+        for (let i = 0; i < 7; i++) {
+          const z = -0.99 + i * 0.33;
+          k.paint('gun').box(0.3, 0.07, 0.29, 0.015, [0, 0.07, z]);
+          k.paint('rubber').box(0.13, 0.05, 0.22, 0.012, [0, 0.12, z]);
+          k.paint('rust').both((s) => k.cyl(0.025, 0.31, 'z', 6, [s * 0.16, 0.07, z]));
+        }
+      }, 0, 0, -0.115),
+    );
+    k.fine(() => roll(k, [2.42, deck + 0.09, -1.0], 0.95, 0.13));
+    cable(k, [[3.5, deck - 0.12, 1.05], [2.6, deck + 0.01, 1.32], [2.3, deck + 0.02, 0.85], [2.65, deck, 0.62], [2.72, deck, 1.0]], 0.026);
 
     k.on('turret', [0.1, deck, 0], () => {
       k.paint('dark').cyl(1.12, 0.12, 'y', 28, [0.1, deck + 0.03, 0]);

@@ -31,6 +31,8 @@ export interface MenuSceneOptions {
   reducedMotion: boolean;
   /** Something covers it from the start: the live scene waits for resume(). */
   paused?: boolean;
+  /** The live scene never moves on from the picture of the still: for the script that takes the stills. */
+  posed?: boolean;
   /** Called before the live scene is built: whatever else is on the graphics card has to go. */
   makeRoom?: () => void;
   /** This machine cannot keep the live scene moving; its still has taken over for good. */
@@ -55,7 +57,7 @@ export interface MenuScene {
 }
 
 const SWING_MS = 780;
-const FADE_IN_MS = 1100;
+const FADE_IN_MS = 600;
 const CLEAR_MS = 700;
 /** How far the picture slides while the camera swings, as a share of the screen. It is drawn that much larger, so no edge shows. */
 const SLIDE = 7;
@@ -73,6 +75,8 @@ class Scene implements MenuScene {
   private capable: boolean;
   /** The picture in front: its still, with the live scene over it. */
   private layer: HTMLDivElement;
+  /** The live scene coming up over its still. */
+  private dawning: Animation | null = null;
   /** Read by the workbench's scripts. */
   live: Live | null = null;
   view: MenuView = 'base';
@@ -156,9 +160,10 @@ class Scene implements MenuScene {
       await live.shown;
       if (over()) return;
       this.picture = 'live';
-      await box.animate([{ opacity: 0 }, { opacity: 1 }], { duration: FADE_IN_MS, easing: 'ease-in-out', fill: 'forwards' }).finished;
+      this.dawning = box.animate([{ opacity: 0 }, { opacity: 1 }], { duration: FADE_IN_MS, easing: 'ease-in-out', fill: 'forwards' });
+      await this.dawning.finished;
       if (over()) return;
-      live.hold(false);
+      live.hold(this.options.posed ?? false);
       this.settle('live');
     } catch (e) {
       if (!over()) this.giveUp(e);
@@ -228,6 +233,8 @@ class Scene implements MenuScene {
     if (view === 'globe') {
       const { live } = this;
       if (live && this.picture === 'live') {
+        // Whole at once: the still under it would stay behind as a ghost.
+        this.dawning?.finish();
         live.hold(false);
         live.climb(true);
         this.resume();

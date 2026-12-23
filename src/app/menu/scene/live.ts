@@ -5,6 +5,7 @@ import { Cast } from './cast';
 import { ALL_MODULES, World3D } from '@/app/play/[matchId]/game3d/World3D';
 import { EFFORTS, Pacer } from '@/app/play/[matchId]/game3d/pacing';
 import { GradePass } from './grade';
+import { composed, shapeFor } from './poster';
 import { POSTERS, type MenuNation } from './posters';
 
 export { CLIMB_S };
@@ -23,6 +24,8 @@ export type Lost = 'graphics' | 'slow';
 const MAX_PIXELS = 3_500_000;
 /** World3D draws at most this many a CSS pixel at 'high'. */
 const DENSITY = 1.5;
+/** The fewest: grass, wires and rifles fall apart into stairs on a screen with one, so there a larger picture is drawn smaller. */
+const LEAST_DENSITY = 1.4;
 /** Without these there is no picture. */
 const NEEDED = ['terrain', 'units', 'sky', 'camera'] as const;
 
@@ -32,7 +35,7 @@ export class Live {
   readonly shown: Promise<void>;
   private readonly cast: Cast;
   private readonly pacer = new Pacer(SLOW_FPS);
-  /** What the world fills: on a large screen smaller than the container, and stretched over it. */
+  /** What the world fills: on a large screen smaller than the container and stretched over it, on a coarse one larger and drawn together. */
   private readonly sheet = document.createElement('div');
   private readonly fitter = new ResizeObserver(() => this.fit());
   private camera: MenuCamera | null = null;
@@ -49,7 +52,7 @@ export class Live {
     reducedMotion: boolean,
     private readonly lost: (why: Lost) => void,
   ) {
-    const poster = POSTERS[nation];
+    const poster = composed(POSTERS[nation], shapeFor(container.clientWidth / Math.max(1, container.clientHeight)));
     this.sheet.style.cssText = 'position:absolute;left:0;top:0;transform-origin:0 0;';
     container.append(this.sheet);
     this.fit();
@@ -101,15 +104,16 @@ export class Live {
   private fit(): void {
     const { clientWidth, clientHeight } = this.container;
     const density = Math.min(window.devicePixelRatio || 1, DENSITY);
-    const stretch = Math.max(1, Math.sqrt((clientWidth * clientHeight * density ** 2) / MAX_PIXELS));
+    const drawn = Math.max(density, LEAST_DENSITY);
+    const stretch = (density / drawn) * Math.max(1, Math.sqrt((clientWidth * clientHeight * drawn ** 2) / MAX_PIXELS));
     const { style } = this.sheet;
     style.width = style.height = `${100 / stretch}%`;
-    style.transform = stretch > 1 ? `scale(${stretch})` : '';
+    style.transform = stretch !== 1 ? `scale(${stretch})` : '';
   }
 
   private readonly draw = (now: number): void => {
     this.raf = requestAnimationFrame(this.draw);
-    this.world.render(this.cast.frame(now, this.held));
+    this.world.render(this.cast.frame(now, !this.held ? 'live' : this.settled >= 0 && this.settled < SETTLE_FRAMES ? 'rehearsing' : 'still'));
     if (this.settled >= 0 && this.settled < SETTLE_FRAMES && ++this.settled === SETTLE_FRAMES) this.resolve();
     if (this.pacer.frame(now, this.settled === SETTLE_FRAMES)) this.world.setEffort(this.pacer.effort);
     this.judge(now);
@@ -128,7 +132,7 @@ export class Live {
     if (slow) this.lost('slow');
   }
 
-  /** `still`: the camera stays where the picture was taken from. */
+  /** `still`: the picture stays the one of the still, to the frame. */
   hold(still: boolean): void {
     this.held = still;
     if (this.camera) this.camera.still = still;

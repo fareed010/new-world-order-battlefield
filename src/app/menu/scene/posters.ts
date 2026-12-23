@@ -14,6 +14,7 @@ const patrol = (ahead: number, right: number): Actor => ({
   turn: 225,
   route: [[ahead + 0.5, right - 1.6], [ahead + 3, right - 2.4], [ahead + 5, right + 0.8], [ahead + 2.6, right + 1.8], [ahead, right]],
   speed: 0.4,
+  wide: true,
 });
 
 export const POSTERS: Readonly<Record<MenuNation, Poster>> = {
@@ -32,7 +33,7 @@ export const POSTERS: Readonly<Record<MenuNation, Poster>> = {
       { type: 'heavy_tank', at: [3.3, 1.75], turn: 208 },
       { type: 'rifleman', at: [2.05, -0.02], turn: 205 },
       { type: 'rifleman', at: [2.3, 0.1], turn: 150 },
-      { type: 'talon_vtol', at: [10, 4.4], turn: 215, route: [[4, 1.5], [2, -6], [12, -9], [20, 2]], speed: 1.6 },
+      { type: 'talon_vtol', at: [10, 4.4], turn: 215, route: [[4, 1.5], [2, -6], [12, -9], [20, 2]], speed: 1.6, wide: true },
       { type: 'recon_buggy', at: [5.2, -1.2], turn: 90, route: [[5.2, 0.6], [6.2, 1], [6.4, -4], [5.4, -4]], speed: 0.6 },
       patrol(6.6, 0.75),
     ],
@@ -45,7 +46,7 @@ export const POSTERS: Readonly<Record<MenuNation, Poster>> = {
     flags: [{ at: [3.3, -0.12], high: 0.8 }],
     flashes: [-24, 4],
     wide: { eye: [0, 0, 0.17], look: [1.5, 0.04, 0.17], fov: 35 },
-    tall: { eye: [-0.55, 0.2, 0.24], look: [1.4, 0.42, 0.02], fov: 58 },
+    tall: { eye: [-0.55, 0.2, 0.24], look: [1.4, 0.42, -0.5], fov: 58 },
   },
   // Evening on the road to the front, one tank behind the other.
   china: {
@@ -76,7 +77,7 @@ export const POSTERS: Readonly<Record<MenuNation, Poster>> = {
     flags: [{ at: [3.5, -0.15], high: 1.02 }],
     flashes: [-26, 2],
     wide: { eye: [0, 0, 0.2], look: [1.5, 0.04, 0.3], fov: 34 },
-    tall: { eye: [-0.55, 0.2, 0.24], look: [1.4, 0.42, 0.05], fov: 58 },
+    tall: { eye: [-0.55, 0.2, 0.24], look: [1.4, 0.42, -0.22], fov: 58 },
   },
   // A village in the hills as the sun comes up.
   united_kingdom: {
@@ -105,7 +106,7 @@ export const POSTERS: Readonly<Record<MenuNation, Poster>> = {
     flags: [{ at: [3.3, -0.12], high: 0.8 }],
     flashes: [-26, 2],
     wide: { eye: [0, 0, 0.2], look: [1.5, 0.04, 0.3], fov: 34 },
-    tall: { eye: [-0.55, 0.2, 0.26], look: [1.4, 0.42, 0.05], fov: 58 },
+    tall: { eye: [-0.55, 0.2, 0.26], look: [1.4, 0.42, -0.22], fov: 58 },
   },
   // Rocket launchers in the snow.
   russia: {
@@ -135,7 +136,7 @@ export const POSTERS: Readonly<Record<MenuNation, Poster>> = {
     flags: [{ at: [3.4, -0.5], high: 0.8 }],
     flashes: [-26, 2],
     wide: { eye: [0, 0, 0.2], look: [1.5, 0.04, 0.3], fov: 35 },
-    tall: { eye: [-0.55, 0.2, 0.24], look: [1.4, 0.42, 0.05], fov: 58 },
+    tall: { eye: [-0.55, 0.2, 0.24], look: [1.4, 0.42, -0.22], fov: 58 },
   },
   // Dawn on the plateau.
   iran: {
@@ -164,6 +165,6 @@ export const POSTERS: Readonly<Record<MenuNation, Poster>> = {
     flags: [{ at: [3.4, -0.5], high: 0.8 }],
     flashes: [-26, 2],
     wide: { eye: [0, 0, 0.2], look: [1.5, 0.04, 0.3], fov: 35 },
-    tall: { eye: [-0.55, 0.2, 0.24], look: [1.4, 0.42, 0.05], fov: 58 },
+    tall: { eye: [-0.55, 0.2, 0.24], look: [1.4, 0.42, -0.22], fov: 58 },
   },
 };

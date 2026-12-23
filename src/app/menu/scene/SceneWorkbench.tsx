@@ -18,7 +18,7 @@ export default function SceneWorkbench() {
     const nation = q.get('nation') ?? 'usa';
     if (!isMenuNation(nation)) throw new Error(`nation=${nation}: not one of the menu's`);
     Object.assign(POSTERS[nation], JSON.parse(q.get('patch') ?? '{}'));
-    const scene = createMenuScene(host.current!, { nation, quality: q.get('live') === '0' ? 'medium' : 'high', reducedMotion: q.get('motion') === 'reduced' });
+    const scene = createMenuScene(host.current!, { nation, quality: q.get('live') === '0' ? 'medium' : 'high', reducedMotion: q.get('motion') === 'reduced', posed: q.get('posed') === '1' });
     window.__menuScene = scene;
     return () => scene.dispose();
   }, []);
