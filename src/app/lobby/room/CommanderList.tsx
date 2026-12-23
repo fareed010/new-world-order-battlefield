@@ -13,12 +13,12 @@ export default function CommanderList({ lobby }: { lobby: LobbyState }) {
   const others = lobby.players.filter((p) => p.id !== lobby.hostId);
   return (
     <>
-      {others.length === 0 && <p className="text-[13px] text-[var(--text-muted)]">Nobody else is here yet.</p>}
-      <ul className="flex flex-col divide-y divide-[var(--line)]">
+      {others.length === 0 && <p className="menu-empty">Nobody else is here yet.</p>}
+      <ul className="menu-options">
         {others.map((p) => (
-          <li key={p.id} className="flex min-h-[52px] items-center gap-3">
+          <li key={p.id} className="menu-entry">
             <span className="min-w-0 flex-1 text-[14px]">
-              <span className="break-words font-semibold text-[var(--text-strong)]">{p.name}</span>{' '}
+              <span className="menu-entry-name break-words">{p.name}</span>{' '}
               <span className="text-[13px] text-[var(--text-muted)]">{p.countryId ? countryName(p.countryId) : 'No nation yet'}</span>
             </span>
             <Button size="sm" variant="danger" onClick={() => setAsking(p)}>

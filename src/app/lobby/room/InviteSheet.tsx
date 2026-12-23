@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { LobbyPlayer, LobbyState } from '@/shared/types';
-import { copyInvite, inviteUrl, shareInvite, takeInviteSheetRequest, type InviteMode } from '@/lib/invite';
+import { copyInvite, shareInvite, takeInviteSheetRequest, type InviteMode } from '@/lib/invite';
 import { relayStore } from '@/lib/relayClient';
 import Insignia from '@/app/identity/Insignia';
 import { useContacts } from '@/app/identity/useProfile';
@@ -12,7 +12,7 @@ import { countryName, minNations, nationCount, teamInviteBlock } from '../model'
 import Segmented from '../ui/Segmented';
 import Sheet from '../ui/Sheet';
 import Button from '../ui/Button';
-import Switch from '../ui/Switch';
+import { Toggle } from '@/app/menu/controls';
 import { lobbyActions } from '../useLobbyActions';
 
 // Open state shared by every Invite button and the auto-open after Play with friends.
@@ -77,13 +77,12 @@ function InviteBody({ lobby, self, initial }: { lobby: LobbyState; self: LobbyPl
   const people = [...contacts.pinned.map((p) => p.name), ...contacts.recent.map((r) => r.name)]
     .filter((n, i, all) => all.findIndex((x) => x.toLowerCase() === n.toLowerCase()) === i && !inRoom.has(n.toLowerCase()))
     .slice(0, 8);
-  const url = typeof window === 'undefined' ? '' : inviteUrl(code, team);
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
   return (
       <div className="flex flex-col gap-4">
         {full && (
           <p className="border-l-2 border-[var(--warn)] bg-[var(--warn-bg)] px-3 py-2 text-[14px] text-[var(--text-strong)]">
-            This room is full ({lobby.players.length} of {lobby.settings.maxPlayers}).{isHost ? ' Raise Max commanders in Room settings to fit more.' : ''}
+            This room is full ({lobby.players.length} of {lobby.settings.maxPlayers}).{isHost ? ' Raise Commanders in all, in Room settings.' : ''}
           </p>
         )}
         <Segmented<InviteMode>
@@ -102,31 +101,20 @@ function InviteBody({ lobby, self, initial }: { lobby: LobbyState; self: LobbyPl
             { value: 'versus', label: 'Versus', description: 'They lead a nation of their own.' },
           ]}
         />
-        <div className="flex flex-col gap-2">
-          <label htmlFor="invite-link" className="text-[13px] font-semibold text-[var(--text-muted)]">
-            {mode === 'team' ? 'Same team link' : 'Versus link'}
-          </label>
-          <input
-            id="invite-link"
-            readOnly
-            value={url}
-            onFocus={(e) => e.currentTarget.select()}
-            onCopy={sent}
-            className="min-h-[44px] rounded-sm border border-[var(--line-strong)] bg-[var(--panel-solid)] px-3 font-mono text-[13px] text-[var(--text-strong)]"
-          />
-          <div className="flex gap-2">
-            <Button variant="primary" className="flex-1" onClick={() => copy()}>
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" size="lg" className="flex-1" onClick={() => copy()}>
               Copy link
             </Button>
             {canShare && (
               <Button
-                className="flex-1"
                 onClick={() => {
                   void shareInvite(code, team);
                   sent();
                 }}
+                className="min-h-[62px]"
               >
-                Share…
+                Share
               </Button>
             )}
           </div>
@@ -137,43 +125,33 @@ function InviteBody({ lobby, self, initial }: { lobby: LobbyState; self: LobbyPl
                 : 'A match needs two nations: ask the host to add an AI opponent.'}
             </p>
           )}
-          <p className="text-[13px] text-[var(--text-muted)]">
-            Room code <span className="font-mono tracking-[0.2em] text-[var(--text-strong)]">{code}</span>. Friends who type it lead their own nation.
+          <p className="flex items-baseline gap-3 text-[14px] text-[var(--text)]">
+            Or read out the code <b className="menu-code">{code}</b>
           </p>
         </div>
 
-        {isHost ? (
-          <div className="flex flex-col gap-0.5 border-t border-[var(--line)] pt-3">
-            <Switch id="invite-listed" checked={lobby.settings.listed} onChange={(v) => lobbyActions.setListed(v)} label="List in Matches" describedBy="invite-listed-help" />
-            <p id="invite-listed-help" className="text-xs text-[var(--text-muted)]">
-              {lobby.settings.listed ? 'Public: anyone can join from Matches (the code is never shown there).' : 'Invite only: people need your link or code.'}
-            </p>
-          </div>
-        ) : (
-          <p className="border-t border-[var(--line)] pt-3 text-xs text-[var(--text-muted)]">
-            {lobby.settings.listed ? 'This room is public in Matches.' : 'This room is invite only.'}
-          </p>
+        {isHost && (
+          <Toggle id="invite-listed" label="Open to everyone" note="Anyone in Multiplayer can join" value={lobby.settings.listed} onChange={(v) => lobbyActions.setListed(v)} />
         )}
 
         {people.length > 0 && (
-          <div className="flex flex-col gap-1.5 border-t border-[var(--line)] pt-3">
-            <span className="text-[13px] font-semibold text-[var(--text-muted)]">Your squad</span>
-            <ul className="flex flex-col divide-y divide-[var(--line)] border border-[var(--line)]">
+          <div className="flex flex-col gap-2">
+            <h3 className="menu-label">Squad</h3>
+            <ul className="menu-options">
               {people.map((name) => (
-                <li key={name} className="flex items-center gap-2.5 px-3 py-1.5">
-                  <Insignia callSign={name} size={24} />
-                  <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--text-strong)]">{name}</span>
+                <li key={name} className="menu-entry">
+                  <Insignia callSign={name} size={32} />
+                  <span className="menu-entry-name min-w-0 flex-1 truncate">{name}</span>
                   <button
                     type="button"
                     onClick={() => copy(name)}
-                    className="min-h-[40px] px-2 text-[13px] text-[var(--accent)] hover:underline"
+                    className="menu-act menu-act-small"
                   >
                     Copy invite<span className="sr-only"> for {name}</span>
                   </button>
                 </li>
               ))}
             </ul>
-            <p className="text-[11px] text-[var(--text-dim)]">No accounts: send the link yourself, any way you like.</p>
           </div>
         )}
       </div>

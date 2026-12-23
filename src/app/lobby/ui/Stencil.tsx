@@ -13,7 +13,7 @@ export default function Stencil({
   className?: string;
 }) {
   return (
-    <Tag id={id} className={`text-[13px] font-semibold text-[var(--text-muted)] ${className}`}>
+    <Tag id={id} className={`menu-label ${className}`}>
       {children}
     </Tag>
   );

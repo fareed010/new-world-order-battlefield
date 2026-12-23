@@ -45,23 +45,23 @@ export default function ConfirmDialog({
         e.preventDefault();
         onCancel();
       }}
-      className="m-auto w-[min(92vw,420px)] rounded-sm border border-[var(--line-strong)] bg-[var(--panel-solid)] p-5 text-[var(--text)]"
+      className="menu-ask m-auto w-[min(92vw,520px)] p-7"
     >
       {open && (
         <div className="flex flex-col gap-4">
-          <h2 id="confirm-title" className="text-lg font-semibold text-[var(--text-strong)]">
+          <h2 id="confirm-title">
             {title}
           </h2>
           {body && (
-            <p id="confirm-body" className="text-sm text-[var(--text-muted)]">
+            <p id="confirm-body" className="text-[15px] leading-snug text-[var(--text)]">
               {body}
             </p>
           )}
-          <div className="flex flex-wrap justify-end gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button ref={cancelRef} variant="secondary" onClick={onCancel}>
               {cancelLabel}
             </Button>
-            <Button variant={danger ? 'danger' : 'primary'} onClick={onConfirm}>
+            <Button variant={danger ? 'danger' : 'secondary'} onClick={onConfirm}>
               {confirmLabel}
             </Button>
           </div>

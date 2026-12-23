@@ -15,10 +15,10 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
   in the panel. Until you pick another it is your nation's homeland. The panel shows terrain, climate and rivals.
 - **PLAY** (or press P): one press into an offline battle there, your nation against one AI nation, a different one after each
   battle. On World War you face the other four. The AI starts at Recruit.
-- **Quick match** (**Multiplayer**): online. It finds an open briefing (a lobby) or starts one and takes you to the
+- **Quick match** (**Multiplayer**): online. It finds an open room or starts one and takes you to the
   room with your nation. If another commander already leads that nation you get the next free one.
 - **Custom battle**: pick the nation, the map, the weather and how strong the
-  opponents are. Alliances, more AI nations and partner nations are under **Advanced**. It remembers your last setup.
+  opponents are. Alliances, more AI nations and partner nations unfold below. It remembers your last setup.
 - **Daily operation** (the card at the lower right): a one-click battle that changes every UTC day: a superpower against an AI
   superpower from the other starting bloc. After a battle the card also offers a rematch.
 - **Campaign**: eight linked operations around the Earth, from a first landing in Australia to a
@@ -28,7 +28,7 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
 - **Play with friends / Join with a code** (**Multiplayer**): a private room. When you
   invite, choose **Same team** (friends join your nation and share its roles; an AI opponent joins with them if
   there is no other nation yet) or **Versus** (they lead their own nation). Friends who type the code lead their own nation.
-  The host can list the room publicly on `/matches`.
+  The code stands large at the top of the room. The host can open the room to everyone in Multiplayer.
 - In a room you see your nation with its four roles, the other nations and the chat. Press **Ready up**; the match
   starts when everyone is ready and enough nations have joined (AI nations count). If something changes after you
   were ready, the room says what and the button reads **Ready again**.
@@ -118,7 +118,7 @@ treasury and one army, and split four roles:
 
 - Default split by seat count: 1 seat holds all four; 2 seats: President + Chief of Defence / Premier + Mining
   Command; 3 seats: President + Mining Command / Premier / Chief of Defence; 4 seats: one role each.
-- In the lobby each role has a card with its job and its holder. Press **Take** to choose one (stand down first if you
+- In a room each role has a row with its job and its holder. Press **Take** to choose one (stand down first if you
   are ready); roles nobody chose are assigned automatically, to the seat with the fewest. While others in your nation
   have claimed nothing, you may claim at most your share (4 divided by the seats in the nation, rounded up). "Mining
   Command alone is a light role."

@@ -620,7 +620,7 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   color: #c3ccd6;
 }
 /* What is typed: large, on a dark plate, with the amber edge while it is being written. */
-.menu :is(input.menu-field, .menu-field) {
+:is(.menu, .lobby) :is(input.menu-field, .menu-field) {
   height: 46px;
   padding: 0 18px;
   border: 0;
@@ -631,20 +631,20 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   text-transform: uppercase;
   color: #fff;
 }
-.menu .menu-field:focus {
+:is(.menu, .lobby) .menu-field:focus {
   outline: none;
   border-color: var(--cta);
   background: #2b210e;
 }
-.menu .menu-field::placeholder {
+:is(.menu, .lobby) .menu-field::placeholder {
   color: #8b97a3;
 }
-.menu .menu-field-code {
+:is(.menu, .lobby) .menu-field-code {
   width: 9.4rem;
   letter-spacing: 0.24em;
   text-align: center;
 }
-.menu .menu-act-small {
+:is(.menu, .lobby) .menu-act-small {
   min-height: 44px;
   padding: 0 18px;
   font-size: 19px;
@@ -813,32 +813,32 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   padding-left: 38px;
 }
 /* An amber bar is lit already: brighter, with a dark edge, and a step to the side. */
-.menu :is(.menu-big, .menu-launch):focus-visible {
+:is(.menu, .lobby) :is(.menu-big, .menu-launch):focus-visible {
   outline: none;
   background: #fff1cf;
   box-shadow: inset 26px 0 0 #14110a;
   padding-left: 44px;
 }
 /* The choices of a panel wear the menu's lettering, its slant and its amber. */
-.menu [role='radio'] {
+:is(.menu, .lobby) [role='radio'] {
   border: 0;
   border-radius: 0;
   clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%);
   background: rgba(207, 214, 221, 0.11);
   font-family: var(--display);
 }
-.menu [role='radio']:hover {
+:is(.menu, .lobby) [role='radio']:hover {
   background: rgba(207, 214, 221, 0.24);
 }
-.menu [role='radio'][aria-checked='true'] {
+:is(.menu, .lobby) [role='radio'][aria-checked='true'] {
   background: linear-gradient(0deg, var(--cta) 0 5px, transparent 5px), rgba(242, 181, 68, 0.28);
 }
-.menu [role='radio']:focus-visible {
+:is(.menu, .lobby) [role='radio']:focus-visible {
   outline: none;
   background: linear-gradient(0deg, #fff 0 5px, transparent 5px), #7a5716;
 }
-.menu [role='radio'],
-.menu [role='radio'] span:not(:has(*)) {
+:is(.menu, .lobby) [role='radio'],
+:is(.menu, .lobby) [role='radio'] span:not(:has(*)) {
   font-size: 18px;
   letter-spacing: 0.02em;
 }
@@ -1036,7 +1036,7 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   color: var(--text-muted);
 }
 .menu-big,
-.menu-panel .menu-quick {
+:is(.menu-panel, .menu-message) .menu-quick {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -1052,7 +1052,7 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   text-align: left;
 }
 .menu-big:hover,
-.menu-panel .menu-quick:hover {
+:is(.menu-panel, .menu-message) .menu-quick:hover {
   background: var(--cta-hover);
 }
 .menu-big-plain {
@@ -1131,11 +1131,24 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   overflow: hidden auto;
 }
 
-/* The briefing's top edge and what dims the picture under it (lobby/shell). */
+/* The room (lobby): the same letters and bars round the Earth. */
+.lobby {
+  --edge: clamp(12px, 3vw, 44px);
+  --foot: 40px;
+}
+.lobby :is(.rounded-sm, .rounded) {
+  border-radius: 0;
+}
 .menu-topbar {
   position: sticky;
   top: 0;
   z-index: 30;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 10px;
+  height: 60px;
+  padding: 0 var(--edge);
   background: linear-gradient(180deg, rgba(6, 8, 10, 0.94) 60%, rgba(6, 8, 10, 0.72));
 }
 .menu-topbar-title {
@@ -1145,15 +1158,135 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   gap: 4px;
   min-width: 44px;
   min-height: 44px;
-  font: 700 38px / 1 var(--display);
-  letter-spacing: 0.02em;
+  margin-left: -6px;
+  font: 700 46px / 1 var(--display);
+  letter-spacing: 0.01em;
   text-transform: uppercase;
   color: var(--text-strong);
+}
+/* The code, to be read out to a friend. */
+.menu-code {
+  min-height: 44px;
+  font: 700 46px / 1 var(--display);
+  letter-spacing: 0.07em;
+  color: var(--cta);
+}
+.menu-code:hover {
+  color: var(--cta-hover);
+}
+.menu-code:disabled {
+  color: #8b97a3;
 }
 .menu-dim {
   position: fixed;
   inset: 0;
-  background: rgba(6, 8, 10, 0.66);
+  background: rgba(6, 8, 10, 0.5);
+}
+.lobby-plate {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px 16px 16px;
+  background: rgba(7, 9, 11, 0.88);
+}
+.lobby-plate > .menu-options,
+.lobby-plate .menu-entry {
+  margin-inline: 0;
+}
+.lobby .menu-entry {
+  padding-inline: 16px 14px;
+}
+.menu-word-small {
+  font: 700 21px / 1.1 var(--display);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.lobby .menu-hints {
+  position: static;
+  flex-shrink: 0;
+}
+@media (max-width: 63.99rem), (max-height: 759px), (hover: none) {
+  .lobby .menu-hints {
+    display: none;
+  }
+}
+@media (max-height: 499px) {
+  .lobby-go {
+    min-width: 260px;
+    min-height: 48px;
+    font-size: 26px;
+  }
+}
+.lobby-bar {
+  margin-inline: calc(-1 * var(--edge));
+  background: linear-gradient(0deg, rgba(5, 7, 9, 0.97) 70%, rgba(5, 7, 9, 0.84));
+}
+.lobby-go {
+  min-width: 360px;
+  min-height: 62px;
+  font-size: 34px;
+}
+.lobby .menu-act {
+  white-space: nowrap;
+}
+.lobby [role='radio'] .menu-entry-name {
+  font-size: 25px;
+}
+.lobby [role='radio'] .lobby-note {
+  font: 400 14px / 1.35 var(--font-sans, sans-serif);
+  letter-spacing: 0;
+}
+/* A drawer over the page. */
+.lobby-drawer {
+  color: var(--text);
+  background: #0a0d10;
+  border: 0;
+  border-left: 5px solid var(--cta);
+}
+.lobby-drawer-title {
+  font: 700 46px / 1 var(--display);
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  color: #fff;
+}
+.menu-ask {
+  color: var(--text);
+  background: #0a0d10;
+  border: 0;
+  border-left: 6px solid var(--cta);
+}
+.menu-ask h2 {
+  font: 700 38px / 1 var(--display);
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  color: #fff;
+}
+.menu-act-danger {
+  background: #ffb0a5;
+}
+.menu-act-bare {
+  background: none;
+  color: #c3ccd6;
+}
+@media (max-width: 47.99rem) {
+  .menu-topbar {
+    height: 52px;
+    gap: 4px;
+  }
+  .menu-code {
+    font-size: 36px;
+  }
+  .lobby-go {
+    min-width: 0;
+    padding-inline: 16px;
+    font-size: 27px;
+    min-height: 56px;
+  }
+  .lobby-drawer {
+    border-left: 0;
+    border-top: 5px solid var(--cta);
+  }
 }
 
 /* From the press until the battle's page is there. */
@@ -1542,5 +1675,20 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
 @keyframes menu-breathe {
   50% {
     opacity: 0.7;
+  }
+}
+
+/* Six tabs on a phone held sideways. */
+@media (max-height: 499px) {
+  .menu-tabs:has(> :nth-child(5)) button {
+    padding: 0 3px;
+    font-size: 17px;
+    letter-spacing: 0.01em;
+  }
+}
+/* A tablet held upright has the height for the scene, not the width. */
+@media (min-width: 48rem) and (max-aspect-ratio: 1/1) {
+  [data-screen='half'] > .menu-panel {
+    width: min(700px, 74vw);
   }
 }

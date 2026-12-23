@@ -189,9 +189,9 @@ export default function RoomScreen({
       type="button"
       aria-expanded={full}
       onClick={() => setFull((f) => !f)}
-      className="min-h-[44px] self-start text-[14px] font-semibold text-[var(--accent)] hover:underline"
+      className="menu-act menu-act-small menu-act-plain mb-2 self-start"
     >
-      {full ? 'Back to the simple view' : 'Show map, alliances and nation details'}
+      {full ? 'Fewer details' : 'All details'}
     </button>
   );
 
@@ -203,9 +203,9 @@ export default function RoomScreen({
             {quick && alone && self && <QuickPlayWait lobby={lobby} self={self} frozen={frozen} />}
             {/* Polish loop 62: 'Add AI & deploy' started the match on a map, mode and AI level the host never saw. */}
             <div className="flex min-h-11 items-center gap-3 text-[14px] text-[var(--text)]">
-              <p className="min-w-0 flex-1">{quick || (!alone && lobby.settings.aiNations.length === 0) ? roomRulesLine(lobby.settings) : roomSummaryLine(lobby.settings, defaultVsAiDifficulty(loadHistory()))}</p>
+              <p className="menu-word-small min-w-0 flex-1 text-white">{quick || (!alone && lobby.settings.aiNations.length === 0) ? roomRulesLine(lobby.settings) : roomSummaryLine(lobby.settings, defaultVsAiDifficulty(loadHistory()))}</p>
               {isHost && (
-                <Button size="sm" onClick={() => setSheet(true)} disabled={frozen}>
+                <Button size="sm" className="menu-act-plain" onClick={() => setSheet(true)} disabled={frozen}>
                   Room settings
                 </Button>
               )}
@@ -213,10 +213,8 @@ export default function RoomScreen({
             <CommandChain lobby={lobby} self={self} pending={pending} canInvite={connected && !frozen} />
             {!quick && alone && (
               // Playtest 12: the one next step for a host on their own.
-              <p className="text-[14px] text-[var(--text-muted)]">
-                {blockers.some((b) => b.id === 'nations')
-                  ? 'On your own? Press Add AI & deploy. Playing with friends? Invite them, then Ready up.'
-                  : 'Deploy vs AI starts the battle now. Playing with friends? Invite them and wait until they join.'}
+              <p className="text-[14px] text-[var(--text)]">
+                {blockers.some((b) => b.id === 'nations') ? 'Add AI & deploy starts at once. Or invite friends first.' : 'Deploy vs AI starts at once. Or invite friends first.'}
               </p>
             )}
             {toggle}
@@ -231,7 +229,7 @@ export default function RoomScreen({
             />
           {isPhone ? (
             <details className="group min-w-0">
-              <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between rounded-sm border border-[var(--line)] bg-[var(--panel)] px-3 text-[13px] font-semibold text-[var(--text-muted)] [&::-webkit-details-marker]:hidden">
+              <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between menu-word-small bg-[rgba(7,9,11,0.88)] px-4 text-white [&::-webkit-details-marker]:hidden">
                 <span>Comms{chat.some((m) => m.fromId !== null) ? ` (${chat.filter((m) => m.fromId !== null).length})` : ''}</span>
                 <span aria-hidden className="text-[var(--accent)]">
                   <span className="group-open:hidden">Open +</span>
@@ -243,7 +241,7 @@ export default function RoomScreen({
               </div>
             </details>
           ) : (
-            <div className="flex min-h-[320px] min-w-0 flex-1 flex-col">
+            <div className="flex min-h-[260px] min-w-0 flex-1 flex-col">
               <CommsPanel chat={chat} lobby={lobby} self={self} visible connected={connected && !frozen} />
             </div>
           )}
@@ -262,7 +260,7 @@ export default function RoomScreen({
         <div
           role="tablist"
           aria-label="Room sections"
-          className="sticky top-[52px] z-20 -mx-3 -mt-4 mb-3 flex border-b border-[var(--line)] bg-[rgba(4,7,11,0.94)] px-3 backdrop-blur"
+          className="sticky top-[52px] z-20 -mx-3 mb-3 mt-2 flex bg-[rgba(5,7,9,0.95)] px-3"
         >
           {TABS.map((t, i) => (
             <button
@@ -279,7 +277,7 @@ export default function RoomScreen({
               tabIndex={tab === t ? 0 : -1}
               onKeyDown={(e) => onTabKey(e, i)}
               onClick={() => changeTab(t)}
-              className={`flex min-h-[44px] flex-1 items-center justify-center gap-1.5 text-[13px] font-semibold capitalize ${
+              className={`flex min-h-[44px] flex-1 items-center justify-center menu-word-small gap-1.5 ${
                 tab === t ? 'text-[var(--text-strong)] shadow-[inset_0_-2px_0_var(--accent)]' : 'text-[var(--text-muted)]'
               }`}
             >

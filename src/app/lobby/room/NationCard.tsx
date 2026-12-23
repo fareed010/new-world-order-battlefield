@@ -203,7 +203,7 @@ export default function NationCard({
 
   return (
     <li
-      className={`overflow-hidden rounded-sm border bg-[var(--panel)] ${
+      className={`overflow-hidden border-l-[5px] bg-[rgba(207,214,221,0.07)] ${
         n.isMine ? 'border-[color-mix(in_srgb,var(--accent)_45%,transparent)]' : 'border-[var(--line)]'
       } ${variant === 'pinned' ? 'bf-ticks' : ''}`}
     >
@@ -215,12 +215,13 @@ export default function NationCard({
           aria-expanded={expanded}
           aria-controls={bodyId}
           onClick={onToggle}
+          data-fold
           className="bf-inset-focus flex min-h-16 min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left"
         >
           <NationEmblem nation={n.countryId} color={markColor} size={30} dim={!!n.ai} />
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="flex flex-wrap items-center gap-2">
-              <span className="whitespace-nowrap text-[17px] font-semibold text-[var(--text-strong)] sm:text-[18px]">{n.name}</span>
+              <span className="menu-entry-name whitespace-nowrap">{n.name}</span>
               {n.slot !== null && <SlotGlyph slot={n.slot} label />}
               {n.ai?.projectedSlot !== null && n.ai?.projectedSlot !== undefined && (
                 <SlotGlyph slot={n.ai.projectedSlot} hollow label={`Projected slot ${n.ai.projectedSlot + 1}`} />

@@ -8,7 +8,8 @@ import { getProfileSnapshot } from '@/lib/profile';
 import { adjust, nearest, readPad, type Direction } from './steer';
 
 const ARROWS: Readonly<Record<string, Direction>> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
-const REACHABLE = 'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), summary';
+/** Not the skip links: they are for Tab, and unseen until it reaches them. */
+const REACHABLE = 'button:not(:disabled), a[href]:not([href^="#"]), input:not(:disabled), select:not(:disabled), summary';
 /** A held stick repeats after the first of these, then every second one, ms. */
 const REPEAT_MS = [380, 130] as const;
 
@@ -65,7 +66,8 @@ export type Device = 'keys' | 'pad';
 export interface Steering {
   /** Whatever starts the menu: the title moment takes every key. */
   anyKey: (() => void) | null;
-  back: () => void;
+  /** Without it the page answers Esc itself, and a gamepad's B is pressed as Esc. */
+  back?: () => void;
   /** The P key, where there is a battle to start. */
   play?: () => void;
 }
@@ -105,7 +107,7 @@ export function useSteering(root: RefObject<HTMLElement | null>, { anyKey, back,
       }
     } else if (e.key === 'Escape') {
       // A dialog closes itself; what is being typed is let go of first.
-      if (over) return;
+      if (over || !back) return;
       if (isTextEntry(at)) return at.blur();
       e.preventDefault();
       back();
@@ -130,7 +132,8 @@ export function useSteering(root: RefObject<HTMLElement | null>, { anyKey, back,
       if (!adjust(document.activeElement, what)) steer(over ?? root.current, what);
     }
     else if (over) over.dispatchEvent(new Event('cancel', { cancelable: true }));
-    else back();
+    else if (back) back();
+    else document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
   });
 
   useEffect(() => {

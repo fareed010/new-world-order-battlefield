@@ -8,7 +8,6 @@ import ConfirmDialog from '../ui/ConfirmDialog';
 import { useDismiss } from '../ui/useDismiss';
 import UplinkStatus from './UplinkStatus';
 import RoomCodeChip from './RoomCodeChip';
-import { openInviteSheet } from '../room/InviteSheet';
 import { lobbyActions } from '../useLobbyActions';
 import AudioSettingsButton from '@/app/audio/AudioSettingsButton';
 import { isTextEntry } from '@/app/audio/textEntry';
@@ -16,8 +15,8 @@ import IdentityChip from '@/app/shell/IdentityChip';
 
 /**
  * The briefing's top edge, as on every menu page: a big title with the way back to HQ (Esc too; it asks first while in a
- * room), link status, the host's
- * Public / Invite-only switch, room code + Invite, and Leave room (in a ⋯ menu on phones).
+ * room), the room's code + Invite, link status, the host's
+ * Open-to-all switch, and Leave room (in a ⋯ menu on phones).
  * Outside a room (the /join invite landing, the lobby before a seat) it carries the call-sign
  * chip, so a friend arriving by invite link can set their name before joining (playtest 9).
  */
@@ -44,8 +43,8 @@ export default function TopBar({
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     if (e.key !== 'Escape' || e.defaultPrevented) return;
     if (e.target instanceof HTMLElement && isTextEntry(e.target)) return e.target.blur();
-    // What is open over the room closes first, by its own Esc.
-    if ([...document.querySelectorAll('dialog[open], [role="dialog"], button[aria-expanded="true"][aria-controls], button[aria-expanded="true"][aria-haspopup]')].some((el) => el.getClientRects().length > 0)) return;
+    // What is open over the room closes first, by its own Esc; an unfolded nation lies in the page and stays.
+    if ([...document.querySelectorAll('dialog[open], [role="dialog"], button[aria-expanded="true"][aria-controls]:not([data-fold]), button[aria-expanded="true"][aria-haspopup]')].some((el) => el.getClientRects().length > 0)) return;
     // Or the browser takes the same press to close the question it opens.
     e.preventDefault();
     if (room) setHq(true);
@@ -61,7 +60,7 @@ export default function TopBar({
   const Title = room ? 'h1' : 'div';
   return (
     <header className="menu-topbar">
-      <div className={`mx-auto flex h-[52px] w-full max-w-[1360px] items-center px-2 sm:gap-3 sm:px-6 ${room ? 'gap-2' : 'gap-1'}`}>
+      <div className={`flex w-full items-center sm:gap-4 ${room ? 'gap-2' : 'gap-1'}`}>
         <Title className="contents">
           <Link
             href="/"
@@ -80,6 +79,7 @@ export default function TopBar({
             <span className={room ? 'max-sm:sr-only' : undefined}>Room</span>
           </Link>
         </Title>
+        {room && <RoomCodeChip code={room.code} offline={offline} />}
         <span className="flex-1" />
         <UplinkStatus status={status} pingMs={pingMs} />
         {/* Outside a room (the /join landing) the order and labels match the menus' plate (menu/chrome.tsx): the
@@ -104,31 +104,19 @@ export default function TopBar({
                 aria-label="List in Matches"
                 onClick={() => lobbyActions.setListed(!room.listed)}
                 title={room.listed ? 'Listed in Matches: anyone can join' : 'Invite only: link or code needed'}
-                className={`hidden min-h-[36px] whitespace-nowrap rounded-sm border px-2.5 text-[13px] font-semibold md:block ${
-                  room.listed ? 'border-[var(--accent)] text-[var(--accent)]' : 'border-[var(--line-strong)] text-[var(--text-muted)] hover:text-[var(--text-strong)]'
-                }`}
+                className={`hidden menu-word-small min-h-[44px] whitespace-nowrap px-2 md:block ${room.listed ? 'text-[var(--cta)]' : 'text-[#c3ccd6] hover:text-white'}`}
               >
-                <span aria-hidden>{room.listed ? 'Public' : 'Invite only'}</span>
+                <span aria-hidden>{room.listed ? 'Open to all' : 'Invite only'}</span>
               </button>
             ) : (
-              <span className="hidden text-[13px] text-[var(--text-dim)] md:inline">
-                {room.listed ? 'Public' : 'Invite only'}
+              <span className="menu-word-small hidden text-[#c3ccd6] md:inline">
+                {room.listed ? 'Open to all' : 'Invite only'}
               </span>
             )}
-            <RoomCodeChip code={room.code} offline={offline} />
-            <button
-              type="button"
-              onClick={() => openInviteSheet()}
-              disabled={offline}
-              title={offline ? 'Offline: invite once the uplink is back' : undefined}
-              className="hidden min-h-[36px] rounded-sm border border-[var(--accent)] px-3 text-[13px] font-bold text-[var(--accent)] hover:bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent lg:block"
-            >
-              Invite
-            </button>
             <button
               type="button"
               onClick={() => setConfirm(true)}
-              className="hidden min-h-[44px] whitespace-nowrap rounded-sm px-3 text-sm text-[var(--text-muted)] hover:text-[var(--text-strong)] sm:block"
+              className="menu-word-small hidden min-h-[44px] whitespace-nowrap px-2 text-[#c3ccd6] hover:text-white sm:block"
             >
               Leave room
             </button>
@@ -146,20 +134,8 @@ export default function TopBar({
               {menu && (
                 <div
                   id="topbar-menu"
-                  className="absolute right-0 top-12 z-40 w-44 rounded-sm border border-[var(--line-strong)] bg-[var(--panel-solid)] p-1 shadow-xl"
+                  className="menu-word-small absolute right-0 top-12 z-40 w-56 bg-[#0a0d10] p-1 shadow-xl"
                 >
-                  <button
-                    type="button"
-                    autoFocus
-                    disabled={offline}
-                    onClick={() => {
-                      setMenu(false);
-                      openInviteSheet();
-                    }}
-                    className="min-h-[44px] w-full rounded-sm px-3 text-left text-sm text-[var(--text-strong)] hover:bg-[var(--panel-raised)] disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    {offline ? 'Invite (offline)' : 'Invite'}
-                  </button>
                   {room.isHost && (
                     <button
                       type="button"
@@ -169,9 +145,9 @@ export default function TopBar({
                         setMenu(false);
                         lobbyActions.setListed(!room.listed);
                       }}
-                      className="min-h-[44px] w-full rounded-sm px-3 text-left text-sm text-[var(--text-strong)] hover:bg-[var(--panel-raised)]"
+                      className="min-h-[44px] w-full rounded-sm px-3 text-left text-[var(--text-strong)] hover:bg-[var(--panel-raised)]"
                     >
-                      {room.listed ? 'Make invite only' : 'List in Matches'}
+                      {room.listed ? 'Make invite only' : 'Open to all'}
                     </button>
                   )}
                   <button
@@ -180,7 +156,7 @@ export default function TopBar({
                       setMenu(false);
                       setConfirm(true);
                     }}
-                    className="min-h-[44px] w-full rounded-sm px-3 text-left text-sm text-[var(--err)] hover:bg-[var(--err-bg)]"
+                    className="min-h-[44px] w-full rounded-sm px-3 text-left text-[var(--err)] hover:bg-[var(--err-bg)]"
                   >
                     Leave room
                   </button>

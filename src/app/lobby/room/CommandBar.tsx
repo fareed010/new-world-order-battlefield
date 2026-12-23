@@ -59,7 +59,7 @@ export default function CommandBar({
     case 'no-nation':
       summary = <span>Choose a nation to take a seat</span>;
       primary = (
-        <Button variant="primary" size="lg" onClick={onPrimary} className="w-full sm:w-auto">
+        <Button variant="primary" size="lg" onClick={onPrimary} className="flex-1 sm:flex-none">
           Choose a nation
         </Button>
       );
@@ -74,7 +74,7 @@ export default function CommandBar({
       );
       if (soloFix) {
         primary = (
-          <Button variant="primary" size="lg" onClick={() => onFix(soloFix.target)} title={soloFix.label} className="w-full sm:w-auto">
+          <Button variant="primary" size="lg" onClick={() => onFix(soloFix.target)} title={soloFix.label} className="flex-1 sm:flex-none">
             {soloFix.short}
           </Button>
         );
@@ -87,7 +87,7 @@ export default function CommandBar({
         break;
       }
       primary = (
-        <Button id="ready" variant="primary" size="lg" busy={pending} busyText="Readying…" onClick={onPrimary} className="w-full sm:w-auto">
+        <Button id="ready" variant="primary" size="lg" busy={pending} busyText="Readying…" onClick={onPrimary} className="flex-1 sm:flex-none">
           {readyLabel}
         </Button>
       );
@@ -107,7 +107,7 @@ export default function CommandBar({
         </span>
       );
       primary = (
-        <Button id="ready" variant="outline" size="lg" busy={pending} busyText="Standing down…" onClick={onPrimary} className="w-full sm:w-auto">
+        <Button id="ready" variant="outline" size="lg" busy={pending} busyText="Standing down…" onClick={onPrimary} className="flex-1 sm:flex-none">
           Stand down
         </Button>
       );
@@ -133,7 +133,7 @@ export default function CommandBar({
         // only undoes progress (polish loop 62).
         const fix = firstOther.fix;
         primary = (
-          <Button variant="primary" size="lg" onClick={() => onFix(fix.target)} title={fix.label} className="w-full sm:w-auto">
+          <Button variant="primary" size="lg" onClick={() => onFix(fix.target)} title={fix.label} className="flex-1 sm:flex-none">
             {fix.short}
           </Button>
         );
@@ -144,7 +144,7 @@ export default function CommandBar({
         );
       } else {
         primary = (
-          <Button id="ready" variant="outline" size="lg" busy={pending} onClick={onPrimary} className="w-full sm:w-auto">
+          <Button id="ready" variant="outline" size="lg" busy={pending} onClick={onPrimary} className="flex-1 sm:flex-none">
             Stand down
           </Button>
         );
@@ -153,7 +153,7 @@ export default function CommandBar({
     case 'reconnecting':
       summary = <span className="text-[var(--warn)]">Reconnecting…</span>;
       primary = (
-        <Button variant="secondary" size="lg" unavailable className="w-full sm:w-auto">
+        <Button variant="secondary" size="lg" unavailable className="flex-1 sm:flex-none">
           Waiting for link
         </Button>
       );
@@ -161,7 +161,7 @@ export default function CommandBar({
     case 'deploying':
       summary = <span>Deploying…</span>;
       primary = (
-        <Button variant="primary" size="lg" unavailable className="w-full sm:w-auto">
+        <Button variant="primary" size="lg" unavailable className="flex-1 sm:flex-none">
           Deploying
         </Button>
       );
@@ -174,9 +174,9 @@ export default function CommandBar({
       tabIndex={-1}
       role="region"
       aria-label="Your status"
-      className="sticky bottom-0 z-30 border-t focus:outline-none border-[var(--line)] bg-[rgba(4,7,11,0.94)] backdrop-blur"
+      className="lobby-bar sticky bottom-0 z-30 focus:outline-none"
     >
-      <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-2 px-3 pb-[max(8px,env(safe-area-inset-bottom))] pt-2 sm:px-6">
+      <div className="flex w-full flex-col gap-2 px-[var(--edge)] pb-[max(8px,env(safe-area-inset-bottom))] pt-2">
         {/* Always mounted, so a screen reader hears the text arrive. */}
         <p role="status" className={notice && sub === 'not-ready' ? 'border-l-2 border-[var(--warn)] bg-[var(--warn-bg)] px-3 py-2 text-[14px] text-[var(--text-strong)]' : 'sr-only'}>
           {notice && sub === 'not-ready' ? (
@@ -186,14 +186,14 @@ export default function CommandBar({
           ) : null}
         </p>
         <AnchoredError anchor="ready" sub={sub} />
-        <div className="flex flex-col gap-2 min-[400px]:flex-row min-[400px]:items-center">
+        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
           <div ref={checklistRef} className="relative flex min-w-0 flex-1 items-center gap-2">
             <button
               type="button"
               aria-expanded={open}
               aria-controls="start-checklist"
               onClick={() => setOpen((o) => !o)}
-              className="flex min-h-[44px] min-w-0 items-center gap-2 rounded-sm px-1 text-left text-[14px] font-semibold text-[var(--text)] hover:text-[var(--text-strong)]"
+              className="flex min-h-[44px] min-w-0 items-center gap-2 menu-word-small text-left text-[#dfe4ea] hover:text-white"
             >
               <span aria-live="polite" className="min-w-0 truncate">
                 {summary}
@@ -206,7 +206,7 @@ export default function CommandBar({
             {open && (
               <div
                 id="start-checklist"
-                className="absolute bottom-full left-0 z-40 mb-2 w-[min(92vw,380px)] rounded-sm border border-[var(--line-strong)] bg-[var(--panel-solid)] p-3 shadow-2xl"
+                className="absolute bottom-full left-0 z-40 mb-2 w-[min(92vw,380px)] border-l-[5px] border-[var(--cta)] bg-[#0a0d10] p-4 shadow-2xl"
               >
                 <StartChecklist
                   autoFocus

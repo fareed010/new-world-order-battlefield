@@ -37,7 +37,7 @@ export default function SeatPlacard({
   const base = 'flex min-h-[56px] items-center gap-2 rounded-sm px-3 py-2';
   if (seat.kind === 'open')
     return (
-      <li className={`${base} border border-dashed border-[var(--line-strong)] text-sm text-[var(--text-muted)]`}>
+      <li className={`${base} bg-[rgba(207,214,221,0.05)] text-sm text-[var(--text-muted)]`}>
         <span aria-hidden>○</span> Open seat
       </li>
     );
@@ -80,7 +80,7 @@ export default function SeatPlacard({
             the status group move to the next line, the name stays whole. */}
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           {seat.slot >= 0 && <SlotGlyph slot={seat.slot} />}
-          <span className="min-w-0 break-words text-sm font-semibold text-[var(--text-strong)]">{p.name}</span>
+          <span className="menu-entry-name min-w-0 break-words">{p.name}</span>
           {seat.isMe && <Badge tone="info">You</Badge>}
           {isHost && <Badge tone="cta">Host</Badge>}
           <span className="ml-auto flex items-center gap-2">

@@ -121,11 +121,11 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
   const autoFailed = counting && left <= 0 && autoTried && !deployed;
 
   return (
-    <section aria-labelledby="qp-title" className="bf-ticks flex flex-col gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] p-4">
+    <section aria-labelledby="qp-title" className="lobby-plate">
       <div className="flex items-center gap-3">
         {/* Uplink lost (frozen): nobody can find this briefing, so it stops claiming to search (playtest 9). */}
         <span aria-hidden className={`h-2 w-2 ${frozen ? 'bg-[var(--warn)]' : 'bf-pulse bg-[var(--accent)]'}`} />
-        <h2 id="qp-title" className="text-[13px] font-semibold text-[var(--text-strong)]">
+        <h2 id="qp-title" className="menu-name">
           {frozen ? 'Search paused' : squad ? 'Waiting for your squad' : 'Searching for commanders'}
         </h2>
         {!frozen && (
@@ -134,12 +134,12 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
           </span>
         )}
       </div>
-      <p className="text-sm text-[var(--text-muted)]">
+      <p className="text-[14px] text-[var(--text)]">
         {frozen
           ? 'Uplink lost: nobody can find this room until it reconnects. The search resumes on its own.'
           : squad
-          ? 'Your squad from the last battle can join this room. Others pressing Play can land here too. Start against the AI whenever you like.'
-          : 'This room is listed in Matches. Others pressing Play land here. You can also start now against the AI.'}
+          ? 'Your squad can join this room, and so can others. Start against the AI whenever you like.'
+          : 'Everyone in Multiplayer sees this room. You can also start now against the AI.'}
       </p>
       {counting && left > 0 && (
         <div className="flex flex-wrap items-center gap-3 border border-[var(--cta)] px-3 py-2 text-sm text-[var(--text-strong)]">
@@ -154,7 +154,7 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
           <button
             type="button"
             onClick={setKeepWaiting}
-            className="min-h-[40px] px-2 text-[13px] text-[var(--accent)] hover:underline"
+            className="menu-act menu-act-small menu-act-plain"
           >
             Keep waiting
           </button>
@@ -166,7 +166,7 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
           <button
             type="button"
             onClick={setKeepWaiting}
-            className="min-h-[40px] px-2 text-[13px] text-[var(--accent)] hover:underline"
+            className="menu-act menu-act-small menu-act-plain"
           >
             Keep waiting
           </button>
@@ -178,7 +178,7 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
           onClick={() => deploy()}
           disabled={!canDeploy || deployed}
           aria-describedby={!self.countryId ? 'qp-nation-hint' : undefined}
-          className="min-h-[52px] flex-1 rounded-sm bg-[var(--cta)] px-4 text-[13px] font-bold text-[var(--on-cta)] hover:bg-[var(--cta-hover)] disabled:opacity-50"
+          className="menu-act menu-act-main flex-1"
         >
           {deployed ? 'Deploying…' : 'Deploy vs AI now'}
         </button>
@@ -186,7 +186,7 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
           type="button"
           onClick={() => openInviteSheet('versus')}
           disabled={frozen}
-          className="min-h-[52px] rounded-sm border border-[var(--line-strong)] px-4 text-[13px] font-semibold text-[var(--text-strong)] hover:border-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50"
+          className="menu-act"
         >
           Invite a friend
         </button>
@@ -194,7 +194,7 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
           <button
             type="button"
             onClick={setKeepWaiting}
-            className="min-h-[52px] px-3 text-[13px] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+            className="menu-act menu-act-bare"
           >
             Keep waiting
           </button>

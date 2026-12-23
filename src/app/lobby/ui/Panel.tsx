@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import Stencil from './Stencil';
 
-/** Framed briefing panel with corner ticks and an optional stencil header. */
+/** A dark plate of the room with an optional heading. */
 export default function Panel({
   title,
   titleId,
@@ -22,7 +22,7 @@ export default function Panel({
   return (
     <Tag
       aria-labelledby={labelledBy ?? (title && titleId ? titleId : undefined)}
-      className={`bf-ticks flex flex-col gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] p-3 sm:p-4 ${className}`}
+      className={`lobby-plate ${className}`}
     >
       {(title || actions) && (
         <div className="flex min-h-6 flex-wrap items-center justify-between gap-2">

@@ -77,9 +77,10 @@ function ServiceFile() {
       <Mastery />
       <Choice<CountryId | null>
         label="Favourite nation"
+        note={!profile.favouriteNation && mostPlayed ? getCountry(mostPlayed).name : undefined}
         value={profile.favouriteNation}
         onChange={(favouriteNation) => saveProfile({ favouriteNation })}
-        options={[{ value: null, label: mostPlayed ? `Most played: ${getCountry(mostPlayed).name}` : 'Most played' }, ...PLAYABLE_NATION_ORDER.map((value) => ({ value, label: getCountry(value).name }))]}
+        options={[{ value: null, label: 'Most played' }, ...PLAYABLE_NATION_ORDER.map((value) => ({ value, label: getCountry(value).name }))]}
       />
     </>
   );

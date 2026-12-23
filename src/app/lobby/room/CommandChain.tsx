@@ -32,40 +32,25 @@ function blocked(o: ClaimOption): string | null {
 }
 
 function RoleCard({ option: o, claimedMask, shared, standDown, pending }: { option: ClaimOption; claimedMask: number; shared: boolean; standDown: boolean; pending: boolean }) {
-  const { icon, job, also } = ROLE_JOBS[o.bit];
+  const { icon, job } = ROLE_JOBS[o.bit];
   const why = blocked(o);
-  const chosen = o.mine || o.takenBy !== null;
   return (
-    <li className={`flex min-w-0 flex-col gap-2 rounded-sm border p-3 ${o.holderIsMe ? 'border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_6%,transparent)]' : 'border-[var(--line-strong)] bg-[var(--panel-raised)]'}`}>
-      <h3 className="flex items-center gap-2 text-[15px] font-semibold leading-tight text-[var(--text-strong)]">
-        <Glyph id={icon} className="h-5 w-5 text-[var(--text-muted)]" />
-        {o.title}
-      </h3>
-      <p className="text-[13px] leading-snug text-[var(--text)]">
-        {job} <span className="text-[var(--text-muted)]">{also}</span>
-      </p>
-      <div className="mt-auto flex flex-col gap-2 pt-1">
-        <p className="min-w-0 text-[13px]">
-          <span className={`break-words font-semibold ${o.holderIsMe ? 'text-[var(--accent)]' : 'text-[var(--text-strong)]'}`}>{o.holderIsMe ? 'You' : (o.holder ?? 'Nobody yet')}</span>
-          {shared && <span className="text-[var(--text-muted)]"> · {chosen ? 'chosen' : 'auto-assigned'}</span>}
+    <li className="menu-entry">
+      <Glyph id={icon} className="h-6 w-6 shrink-0 text-[var(--cta)]" />
+      <div className="min-w-0 flex-1">
+        <h3 className="menu-entry-name">{o.title}</h3>
+        <p className="text-[13px] leading-snug text-[var(--text)]">
+          {job}
+          {shared && why && <span className="text-[var(--text-muted)]"> {why}.</span>}
         </p>
-        {shared &&
-          (why ? (
-            <p className="flex min-h-11 items-center text-[13px] text-[var(--text-muted)]">{why}</p>
-          ) : (
-            <Button
-              size="sm"
-              variant={o.mine ? 'ghost' : 'secondary'}
-              unavailable={standDown || pending}
-              aria-describedby={standDown ? 'roles-help' : undefined}
-              onClick={() => lobbyActions.claimRoles(claimedMask ^ o.bit)}
-              className="w-full"
-            >
-              {o.mine ? 'Give up' : o.holderIsMe ? 'Keep' : 'Take'}
-              <span className="sr-only"> {o.title}</span>
-            </Button>
-          ))}
       </div>
+      <span className={`max-w-[9rem] shrink-0 truncate text-[13px] ${o.holderIsMe ? 'text-[var(--cta)]' : 'text-[var(--text)]'}`}>{o.holderIsMe ? 'You' : (o.holder ?? 'Nobody')}</span>
+      {shared && !why && (
+        <Button size="sm" variant={o.mine ? 'ghost' : 'secondary'} unavailable={standDown || pending} aria-describedby={standDown ? 'roles-help' : undefined} onClick={() => lobbyActions.claimRoles(claimedMask ^ o.bit)}>
+          {o.mine ? 'Give up' : o.holderIsMe ? 'Keep' : 'Take'}
+          <span className="sr-only"> {o.title}</span>
+        </Button>
+      )}
     </li>
   );
 }
@@ -87,8 +72,8 @@ export default function CommandChain({ lobby, self, pending, canInvite }: { lobb
 
   if (!self || !id)
     return (
-      <section aria-labelledby="my-nation" className="flex flex-col gap-1 rounded-sm border border-[var(--line-strong)] bg-[var(--panel)] p-4">
-        <h2 id="my-nation" className="text-[20px] font-bold text-[var(--text-strong)]">
+      <section aria-labelledby="my-nation" className="lobby-plate">
+        <h2 id="my-nation" className="menu-name">
           Choose a nation
         </h2>
         <p className="text-[14px] text-[var(--text-muted)]">Lead a free one, or join a commander to share theirs.</p>
@@ -99,18 +84,17 @@ export default function CommandChain({ lobby, self, pending, canInvite }: { lobb
   const shared = seats.length > 1;
   const block = teamInviteBlock(lobby, self);
   return (
-    <section aria-labelledby="my-nation" className="flex flex-col gap-4 rounded-sm border border-[var(--line)] bg-[var(--panel)] p-4" style={{ borderTop: `2px solid ${nationAccent(id)}` }}>
+    <section aria-labelledby="my-nation" className="lobby-plate" style={{ borderLeft: `6px solid ${nationAccent(id)}` }}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-        <NationEmblem nation={id} size={36} />
+        <NationEmblem nation={id} size={52} />
         <div className="min-w-0 flex-1">
-          <h2 id="my-nation" ref={title} tabIndex={-1} className="text-[22px] font-bold leading-tight text-[var(--text-strong)] focus:outline-none">
+          <h2 id="my-nation" ref={title} tabIndex={-1} className="menu-name focus:outline-none">
             {getCountry(id).name}
           </h2>
-          <p className="text-[13px] text-[var(--text-muted)]">Your nation{shared ? `, shared by ${seats.length} commanders` : ''}</p>
         </div>
         {!block && canInvite && (
           <Button variant="secondary" size="sm" onClick={() => openInviteSheet('team')}>
-            Invite a teammate
+            Add teammate
           </Button>
         )}
       </div>
@@ -119,9 +103,9 @@ export default function CommandChain({ lobby, self, pending, canInvite }: { lobb
         {seats.map((p) => {
           const st = SEAT_STATE[seatStatus(p)];
           return (
-            <li key={p.id} className="flex min-w-0 items-center gap-2 rounded-sm border border-[var(--line)] px-2.5 py-1.5 text-[13px]">
-              <Insignia callSign={p.name} emblem={p.id === self.id ? profile.emblem : null} size={24} />
-              <span className="min-w-0 break-words font-semibold text-[var(--text-strong)]">{p.name}</span>
+            <li key={p.id} className="flex min-w-0 flex-1 items-center gap-2.5 whitespace-nowrap text-[13px]">
+              <Insignia callSign={p.name} emblem={p.id === self.id ? profile.emblem : null} size={32} />
+              <span className="menu-entry-name min-w-0 truncate">{p.name}</span>
               {p.id === self.id && <span className="text-[var(--accent)]">You</span>}
               {p.id === lobby.hostId && <span className="text-[var(--text-muted)]">Host</span>}
               <span className={`whitespace-nowrap ${st.tone}`}>
@@ -134,16 +118,16 @@ export default function CommandChain({ lobby, self, pending, canInvite }: { lobb
       </ul>
 
       <div id="claim-roles" className="flex flex-col gap-2">
-        <p id="roles-help" className="text-[13px] text-[var(--text-muted)]">
+        <p id="roles-help" className="text-[13px] text-[var(--text)]">
           {!shared ? (
-            'You hold all four roles. When a teammate joins, you share them.'
+            'You command it all. A teammate shares the jobs.'
           ) : self.ready ? (
-            <span className="font-semibold text-[var(--text)]">You are ready. Stand down first to change roles.</span>
+            <span className="font-semibold text-[var(--text)]">Stand down to change jobs.</span>
           ) : (
-            'Take the roles you want. The rest are shared out automatically.'
+            'Take the jobs you want; the rest are shared out.'
           )}
         </p>
-        <ul aria-label="Roles" className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-2">
+        <ul aria-label="Roles" className="menu-options">
           {claimOptions(lobby, self).map((o) => (
             <RoleCard key={o.bit} option={o} claimedMask={self.claimedRoles} shared={shared} standDown={self.ready} pending={pending} />
           ))}

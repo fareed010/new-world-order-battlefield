@@ -729,7 +729,7 @@ export function roomSummaryLine(settings: RoomSettings, deployDifficulty: string
   // Playtest 13: with no AI nations 'AI: Regular' read as an AI already coming.
   const ai = settings.aiNations.length
     ? `AI: ${[...new Set(settings.aiNations.map((n) => aiDifficultyLabel(n.difficulty)))].join('/')}`
-    : `${aiDifficultyLabel(deployDifficulty)} AI if you deploy alone`;
+    : `${aiDifficultyLabel(deployDifficulty)} AI if alone`;
   return `${getMapCatalogEntry(settings.mapId).name} · ${DIPLOMACY_LABELS[settings.diplomacy]} · ${ai}`;
 }
 

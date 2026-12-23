@@ -60,26 +60,26 @@ export default function Sheet({
         e.preventDefault();
         onClose();
       }}
-      className="m-0 mt-auto max-h-[88dvh] w-full max-w-none overflow-hidden rounded-t-sm border border-[var(--line-strong)] bg-[var(--panel-solid)] p-0 text-[var(--text)] sm:ml-auto sm:mr-0 sm:mt-0 sm:h-dvh sm:max-h-dvh sm:w-[440px] sm:rounded-none sm:rounded-l-sm"
+      className="lobby-drawer m-0 mt-auto max-h-[88dvh] w-full max-w-none overflow-hidden p-0 sm:ml-auto sm:mr-0 sm:mt-0 sm:h-dvh sm:max-h-dvh sm:w-[520px]"
     >
       {open && (
         <div className="flex max-h-[88dvh] flex-col sm:h-dvh sm:max-h-dvh">
-          <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] px-4 py-3">
-            <h2 id={titleId} className="text-[13px] font-semibold text-[var(--text-muted)]">
+          <div className="flex items-center justify-between gap-3 px-6 pb-2 pt-5 max-sm:px-4 max-sm:pt-3">
+            <h2 id={titleId} className="lobby-drawer-title">
               {title}
             </h2>
             <button
               type="button"
               onClick={onClose}
-              className="flex h-11 w-11 items-center justify-center rounded-sm text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+              className="flex h-11 w-11 items-center justify-center text-[20px] text-[var(--cta)] hover:text-white"
             >
               <span aria-hidden>✕</span>
               <span className="sr-only">Close {title}</span>
             </button>
           </div>
           {/* relative: screen-reader-only text inside must not stretch the dialog itself. */}
-          <div className="relative min-h-0 flex-1 overflow-y-auto px-4 py-4">{children}</div>
-          {footer && <div className="border-t border-[var(--line)] px-4 py-3 pb-[max(12px,env(safe-area-inset-bottom))] text-xs text-[var(--text-muted)]">{footer}</div>}
+          <div className="relative min-h-0 flex-1 overflow-y-auto px-6 py-3 max-sm:px-4">{children}</div>
+          {footer && <div className="px-6 py-3 pb-[max(12px,env(safe-area-inset-bottom))] text-[13px] max-sm:px-4 text-[var(--text-muted)]">{footer}</div>}
         </div>
       )}
     </dialog>

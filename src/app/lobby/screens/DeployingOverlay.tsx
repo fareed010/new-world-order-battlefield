@@ -13,7 +13,7 @@ import { slotOrder, projectedAiSlots, countryName, deployRelation, me } from '..
 const RELATION_WORD = { self: 'You', ally: 'Ally', enemy: 'Enemy' } as const;
 
 /**
- * Full-screen "DEPLOYING" while /play loads. Focus moves to its heading. Playtest 13: each nation
+ * Full-screen "Deploying" while /play loads. Focus moves to its heading. Playtest 13: each nation
  * wears the colour it will have in the match (you green / ally blue / enemy red, or team colours
  * with your nation first), not its raw lobby slot colour.
  */
@@ -43,35 +43,36 @@ export default function DeployingOverlay({ lobby, playerId }: { lobby: LobbyStat
     );
   };
   return (
-    <div className="bf-fade fixed inset-0 z-50 flex items-center justify-center bg-[rgba(4,7,11,0.96)] p-6">
-      <div className="flex w-full max-w-md flex-col gap-4 text-center">
-        <h1 ref={ref} tabIndex={-1} className="font-mono text-2xl font-semibold tracking-[0.3em] text-[var(--cta)] outline-none">
-          DEPLOYING
+    <div className="bf-fade fixed inset-0 z-50 flex items-center bg-[rgba(4,6,8,0.72)] px-[var(--edge)]">
+      <div className="lobby-plate w-full max-w-xl">
+        <h1 ref={ref} tabIndex={-1} className="lobby-drawer-title outline-none">
+          Deploying
         </h1>
-        {lobby && <p className="text-[var(--text-muted)]">{getMapCatalogEntry(lobby.settings.mapId).name}</p>}
-        <ul className="flex flex-col gap-2 text-left">
+        {lobby && <p className="menu-entry-says">{getMapCatalogEntry(lobby.settings.mapId).name}</p>}
+        <ul className="menu-options">
           {nations.map((n) => (
-            <li key={n.countryId} className="flex items-center gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] px-3 py-2">
-              <NationEmblem nation={n.countryId} size={24} />
-              <span className="flex-1 font-semibold text-[var(--text-strong)]">{countryName(n.countryId)}</span>
+            <li key={n.countryId} className="menu-entry">
+              <NationEmblem nation={n.countryId} size={30} />
+              <span className="menu-entry-name flex-1">{countryName(n.countryId)}</span>
               {mark(n.countryId, n.slot)}
-              <span className="font-mono text-xs text-[var(--text-muted)]">
-                {n.seats} {n.seats === 1 ? 'commander' : 'commanders'}
-              </span>
+              {n.seats > 1 && <span className="text-[13px] text-[var(--text)]">{n.seats} commanders</span>}
             </li>
           ))}
           {ai.map(([id, slot]) => (
-            <li key={id} className="flex items-center gap-3 rounded-sm border border-dashed border-[var(--line-strong)] px-3 py-2">
-              <NationEmblem nation={id} size={24} dim />
-              <span className="flex-1 text-[var(--text)]">{countryName(id)}</span>
+            <li key={id} className="menu-entry">
+              <NationEmblem nation={id} size={30} />
+              <span className="menu-entry-name flex-1">{countryName(id)}</span>
               {mark(id, slot)}
-              <span className="font-mono text-xs text-[var(--ai)]">AI</span>
+              <span className="menu-entry-says">AI</span>
             </li>
           ))}
         </ul>
-        <p role="status" className="text-[13px] text-[var(--text-muted)]">
+        <p role="status" className="sr-only">
           Loading battlefield…
         </p>
+        <div aria-hidden className="deploying-bar">
+          <i />
+        </div>
       </div>
     </div>
   );

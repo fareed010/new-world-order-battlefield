@@ -44,7 +44,7 @@ function SoundButton({ className, children }: { className: string; children?: Re
 }
 
 /** What the keys or the gamepad's buttons do here, along the bottom edge. */
-export function Hints({ device, canGoBack }: { device: Device; canGoBack: boolean }) {
+export function Hints({ device, canGoBack, sound = true }: { device: Device; canGoBack: boolean; /** Off where the page has the switch elsewhere. */ sound?: boolean }) {
   const pad = device === 'pad';
   return (
     <div className="menu-hints">
@@ -59,9 +59,11 @@ export function Hints({ device, canGoBack }: { device: Device; canGoBack: boolea
           <kbd>{pad ? 'B' : 'Esc'}</kbd> Back
         </span>
       )}
-      <SoundButton className="menu-hints-sound">
-        <kbd aria-hidden>M</kbd>
-      </SoundButton>
+      {sound && (
+        <SoundButton className="menu-hints-sound">
+          <kbd aria-hidden>M</kbd>
+        </SoundButton>
+      )}
     </div>
   );
 }

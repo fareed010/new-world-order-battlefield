@@ -25,21 +25,21 @@ export default function NationList({ nations, lobby, self, pending, target }: { 
     else lobbyActions.selectCountry(n.countryId);
   };
   return (
-    <section aria-labelledby="nations-title" className="flex flex-col gap-2 rounded-sm border border-[var(--line)] bg-[var(--panel)] p-3">
-      <h2 id="nations-title" className="text-[15px] font-semibold text-[var(--text-strong)]">
+    <section aria-labelledby="nations-title" className="lobby-plate">
+      <h2 id="nations-title" className="menu-label">
         {self?.countryId ? 'Other nations' : 'Nations'}
       </h2>
       {self?.ready && <p className="text-[13px] text-[var(--text-muted)]">Stand down first to change nation.</p>}
-      <ul className="flex flex-col divide-y divide-[var(--line)]">
+      <ul className="menu-options">
         {others.map((n) => {
           const reason = !n.join.ok && n.join.reason !== 'MINE' && n.join.reason !== 'READY' && n.join.reason !== 'AI_CONTROLLED' ? JOIN_REASON_COPY[n.join.reason](n.seatCap) : null;
           const label = n.seatCount > 0 ? 'Join team' : self?.countryId ? 'Switch' : 'Lead';
           return (
-            <li key={n.countryId} className="flex flex-col py-1.5">
-              <div className="flex min-h-11 items-center gap-2.5">
-                <NationEmblem nation={n.countryId} size={22} />
+            <li key={n.countryId}>
+              <div className="menu-entry">
+                <NationEmblem nation={n.countryId} size={24} />
                 <div className="min-w-0 flex-1 text-[13px] leading-snug">
-                  <p className="text-[14px] font-semibold text-[var(--text-strong)]">{n.name}</p>
+                  <p className="menu-entry-name">{n.name}</p>
                   {n.ai ? (
                     <p className="text-[var(--ai)]">AI · {aiDifficultyLabel(n.ai.difficulty)}</p>
                   ) : n.seatCount > 0 ? (
@@ -65,7 +65,7 @@ export default function NationList({ nations, lobby, self, pending, target }: { 
                     id={`join-${n.countryId}`}
                     data-join-available="true"
                     size="sm"
-                    variant={self?.countryId ? 'secondary' : 'outline'}
+                    className={self?.countryId ? 'menu-act-plain' : ''}
                     disabled={pending && target !== n.countryId}
                     busy={pending && target === n.countryId}
                     onClick={() => go(n)}

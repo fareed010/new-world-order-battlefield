@@ -61,7 +61,7 @@ function Composer({
           disabled={disabled}
           placeholder={disabled ? 'Comms offline' : `Message ${label}`}
           autoComplete="off"
-          className="min-h-[44px] min-w-0 flex-1 rounded-sm border border-[var(--line-strong)] bg-[var(--panel-solid)] px-3 text-[16px] text-[var(--text-strong)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] disabled:opacity-60 sm:text-sm"
+          className="min-h-[44px] min-w-0 flex-1 border-b-[3px] border-[rgba(207,214,221,0.5)] bg-[rgba(2,4,6,0.72)] px-3 text-[16px] text-[var(--text-strong)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] disabled:opacity-60 sm:text-sm"
         />
         <Button type="submit" variant="secondary" unavailable={off || !draft.trim()}>
           Send
@@ -148,7 +148,7 @@ export default function CommsPanel({
   const disabledTab = (c: ChannelVM) => c.key !== 'all' && !self?.countryId;
 
   return (
-    <Panel title="Comms" titleId="comms-title" className="h-full min-h-[280px]">
+    <Panel title="Comms" titleId="comms-title" className="h-full min-h-0">
       <div className="flex flex-wrap items-center gap-1">
         <div role="tablist" aria-label="Channels" className="flex flex-wrap items-center gap-1">
           {tabs.map((c, i) => {
@@ -266,7 +266,7 @@ export default function CommsPanel({
               if (!bottom) setIdWhenScrolledUp(lastId);
             }
           }}
-          className="flex min-h-[160px] flex-1 flex-col gap-1 overflow-y-auto rounded-sm border border-[var(--line)] bg-[var(--panel-solid)] p-2 text-sm [scrollbar-width:thin] lg:max-h-none"
+          className="flex min-h-[72px] flex-1 flex-col gap-1 overflow-y-auto bg-[rgba(2,4,6,0.5)] p-2 text-sm [scrollbar-width:thin] lg:max-h-none"
           style={{ maxHeight: 'min(60dvh, 520px)' }}
         >
           {lines.length === 0 && (

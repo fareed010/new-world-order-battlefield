@@ -435,7 +435,7 @@ for (let seats = 1; seats <= 4; seats++) {
   check(lostRoomOffer(null, held.hostId) === null && lostRoomOffer(held, null)?.settings === null, 'lostRoomOffer: nothing held, nothing offered; no seat id, no reopen');
   // Polish loop 62: the solo host's room shows the map, the mode and the AI level it would deploy with.
   const line = roomSummaryLine(held.settings, 'normal');
-  check(held.settings.aiNations.length === 0 ? line.endsWith(' · Seasoned AI if you deploy alone') : line.includes(' · AI: '), `room summary line: with no AI nations the level is a condition, not 'AI: Seasoned' (${line})`);
+  check(held.settings.aiNations.length === 0 ? line.endsWith(' · Seasoned AI if alone') : line.includes(' · AI: '), `room summary line: with no AI nations the level is a condition, not 'AI: Seasoned' (${line})`);
   const withAi = roomSummaryLine({ ...held.settings, aiNations: [{ countryId: 'germany', difficulty: 'easy' }, { countryId: 'russia', difficulty: 'hard' }] } as typeof held.settings, 'normal');
   check(withAi.endsWith('AI: Recruit/Ruthless'), `room summary uses the room's AI levels (${withAi})`);
   check(difficultyLevels(['normal', 'normal']) === 'Seasoned' && difficultyLevels(['easy', 'hard', 'easy']) === 'Recruit/Ruthless', 'difficulty levels: distinct labels in roster order');

@@ -1,7 +1,9 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import Backdrop from '@/app/menu/Backdrop';
+import { Hints } from '@/app/menu/chrome';
+import { useSteering } from '@/app/menu/useSteering';
 import LiveRegion from '../ui/LiveRegion';
 
 /** Header, main area, the optional sticky CommandBar and live regions (toasts: the app-wide ToastHost). */
@@ -27,8 +29,10 @@ export default function LobbyShell({
   /** Room screens: on desktop the page is exactly one viewport tall and the columns scroll. */
   fill?: boolean;
 }) {
+  const root = useRef<HTMLDivElement>(null);
+  const device = useSteering(root, { anyKey: null });
   return (
-    <div className={`relative flex min-h-dvh flex-1 flex-col ${fill ? 'lg:h-dvh lg:max-h-dvh lg:overflow-hidden' : ''}`}>
+    <div ref={root} className={`lobby relative flex min-h-dvh flex-1 flex-col ${fill ? 'lg:h-dvh lg:max-h-dvh lg:overflow-hidden' : ''}`}>
       <nav aria-label="Skip links" className="contents">
         <a
           href="#lobby-main"
@@ -58,11 +62,12 @@ export default function LobbyShell({
         tabIndex={-1}
         inert={inert || undefined}
         aria-disabled={inert || undefined}
-        className={`relative mx-auto flex w-full max-w-[1360px] flex-1 flex-col px-3 pb-4 sm:px-6 focus:outline-none ${backdrop ? 'pointer-events-none pt-[176px] *:pointer-events-auto lg:pt-4' : 'pt-4'} ${fill ? 'lg:min-h-0 lg:pb-0' : ''} ${inert ? 'opacity-50' : ''}`}
+        className={`relative mx-auto flex w-full flex-1 flex-col px-[var(--edge)] pb-4 focus:outline-none ${backdrop ? 'pointer-events-none pt-[176px] *:pointer-events-auto lg:pt-4' : 'pt-4'} ${fill ? 'lg:min-h-0 lg:pb-0' : ''} ${inert ? 'opacity-50' : ''}`}
       >
         {children}
       </main>
       {commandBar}
+      <Hints device={device} canGoBack sound={false} />
       <LiveRegion />
     </div>
   );

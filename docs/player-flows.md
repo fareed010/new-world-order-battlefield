@@ -319,12 +319,12 @@ src/app/audio/AudioMixer.tsx             + extracted body of the popover; shared
 src/app/audio/AudioSettingsButton.tsx    ~ restyled (section 9.3)
 src/app/join/[code]/page.tsx             + InviteLanding (D8)
 src/app/lobby/LobbyClient.tsx            ~ no-room/no-code -> router.replace('/play'); ?code -> InviteLanding behaviour; uses profile name
-src/app/lobby/shell/TopBar.tsx           ~ leading "Briefing" with the way back, also Esc (ConfirmDialog if in room); host Public/Invite-only switch; Invite button
+src/app/lobby/shell/TopBar.tsx           ~ leading "Room" with the way back, then the code + Invite, also Esc (ConfirmDialog if in room); host Open to all / Invite only switch
 src/app/lobby/room/InviteSheet.tsx       + copy link (/join/CODE), navigator.share when available, pinned+recent rows "Copy invite", host "List in Matches"
 src/app/lobby/room/QuickPlayWait.tsx     + searching banner + D7 countdown
 src/app/lobby/room/CommandBar.tsx        ~ one primary action; says why Ready was lost; quick-play rooms show only READY/UNREADY + Leave
 src/app/lobby/room/StartChecklist.tsx    ~ uses lobby.minNations; host action "Add AI opponent and deploy"
-src/app/lobby/screens/RoomScreen.tsx     ~ every room opens on the simple view (CommandChain, NationList, Comms); "Show map, alliances and nation details" opens the full board
+src/app/lobby/screens/RoomScreen.tsx     ~ every room opens on the simple view (CommandChain, NationList, Comms); "All details" opens the full board
 src/app/lobby/screens/EntryScreen.tsx    ~ removed from routing (kept components JoinByCodeForm, CreateRoomCard reused by PlayHub)
 src/app/lobby/model.ts                   ~ minNations typed
 src/app/play/[matchId]/ResultsOverlay.tsx + extracted from GameCanvas.tsx 158-195 (section 6.6)
@@ -353,14 +353,14 @@ A main menu, not a page: a live scene, a few large words, and one panel at a tim
 - **The mission card**, lower right: the daily operation, and what can be continued (a rematch, the last squad, a room you were in).
 - **Into battle** (`menu/stage.ts`, `earth/stage.ts`): from the menu the camera climbs away from the base until the match shows the Earth it falls to; from an open globe that globe flies to the battlefield while the match loads. Not with reduced motion.
 
-### 6.2 Play hub `/play`
+### 6.2 Multiplayer `/play`
 
-- PlayButton (same component).
-- **Mode tiles,** 2x2 on desktop and a stack on phone. Each tile is a squared panel with an icon, title and one line of copy:
-  - "Browse matches" → `/matches`;
-  - "Create briefing" → expands an inline CreateBriefingCard (map, mode, seats, "List in Matches" off), then Create → `/lobby`;
-  - "Join with code" → inline JoinByCodeForm;
-  - "Skirmish vs AI" → primary "Quick skirmish" (1 click, profile defaults, straight to `/play/<id>`), secondary "Customise" → `/skirmish`.
+The same panel as **Multiplayer** in the main menu, on a page of its own (`menu/MultiplayerPanel.tsx`, `playhub/PlayHub.tsx`):
+
+- "Create room" (`#entry-create`) → a private room in the mode chosen, then `/lobby`; every rule can be changed there, in Room settings.
+- "Join with code": the code typed large, then Join.
+- The open rooms, and "All matches" → `/matches`.
+- **Quick match** is the amber bar at the foot.
 
 ### 6.3 Matches `/matches`
 
@@ -385,24 +385,22 @@ A main menu, not a page: a live scene, a few large words, and one panel at a tim
 
 ### 6.4 Profile `/profile`
 
-- **DogTag panel:** Insignia 128 px, call sign (inline rename), "Edit insignia" (InsigniaEditor in a Sheet), and a "Commissioned <date>" line.
-- **ServiceRecord:** Matches, Wins, Win rate, Current streak and Best streak as mono stat cells, plus "Favourite nation" with its NationEmblem and name from config.
-  - With zero matches: "No service record yet. PLAY to start one."
-- **Driver rank and Medals** (`src/lib/career.ts`, `rts.career.v1`): rank from driven kills, mastery per unit type, and every medal with what it takes. The results card shows only what the battle added.
-- **HistoryTable:** the last 20 entries, with columns result (WIN / LOSS / DRAW stencil, coloured teal/amber/neutral; a left battle reads FORFEIT in amber when it counts as a loss, LEFT EARLY in neutral when it does not), nation, map, mode, duration and opponents. Phones show a 2-line row layout instead.
-- **Contacts:** tabs Recent and Pinned. Each row has Insignia (call-sign-only), name, last nation and last seen, and the actions Pin/Unpin, "Copy invite" and Remove.
-  - "Copy invite" when not in a room creates a private room first. It confirms with "Create a private briefing and copy the link?" and then copies.
-- **Privacy note:** "Stored on this device only." A link goes to Settings → Local data.
+The parts are tabs, and the open one is in the URL's hash (`profile/parts.ts`):
+
+- **Service:** the insignia, the call sign and the rank from driven kills; battles, wins, win rate and runs as large numbers; the medals (`src/lib/career.ts`, `rts.career.v1`), struck or still to earn, with what each takes; the units driven; the favourite nation. The results card shows only what the battle added.
+- **Insignia:** the mark and its parts.
+- **Battles:** the last 20, won, lost, drawn, forfeited or left early.
+- **Contacts:** recent and pinned commanders with Pin/Unpin, "Copy invite" and Remove.
+  - "Copy invite" when not in a room asks first, creates a private room and then copies.
+
+Everything is kept on this device only.
 
 ### 6.5 Settings `/settings`
 
-- **Identity:** call sign, plus the insignia editor shortcut.
-- **Audio:** AudioMixer, the same component as the popover.
-- **Gameplay:**
-  - Auto-ready in quick play (on);
-  - Auto-deploy vs AI when alone (on);
-  - Reduced motion (System / On / Off).
-- **Local data:** export JSON (download), "Clear history", "Clear contacts" and "Reset everything" (each with ConfirmDialog). The export downloads locally; nothing is uploaded.
+Tabs again (`settings/parts.ts`), each a list of full-width rows; left and right change a row, also on a gamepad:
+
+- **Audio**, **Graphics**, **Gameplay** (auto-ready in quick play, auto-deploy vs AI when alone), **Controls** and **Commander**.
+- **Data:** export (a download; nothing is uploaded), clear history, clear contacts and reset everything, each asking first.
 
 ### 6.6 Results overlay (`/play/[matchId]`)
 
@@ -454,16 +452,16 @@ errors: RATE_LIMITED → toast "Hold on a second" (button disabled 2 s); PROTOCO
 - **Another human joins:** a toast "<name> joined" and an audio cue (existing UI bus). The countdown is cancelled. The match starts when all are ready, as now.
 - **The host leaves:** host transfer as today. The new host's client takes over D7 duties.
 
-### 7.3 Custom briefing
+### 7.3 A room of your own
 
-PlayHub's "Create briefing" → CREATE_ROOM with `listed` taken from the switch → `/lobby`. The room opens on the simple view, for host and invited guests alike:
+"Create room" → CREATE_ROOM, invite only → `/lobby`. The room wears the menus' frame: its code large at the top beside the one Invite button (a press on the code copies it), slanted rows, and the amber bar at the foot. Arrow keys, Esc and a gamepad work as in the menus. The room opens on the simple view, for host and invited guests alike:
 
-- **CommandChain:** my nation, its commanders (Ready / Not ready / Offline) and four role cards: what the role does, who holds it, and Take / Keep / Give up, or why not.
+- **CommandChain:** my nation, its commanders (Ready / Not ready / Offline) and four role rows: what the role does, who holds it, and Take / Keep / Give up, or why not.
 - **NationList:** every other nation, with Join team, Switch or Lead.
 - **Comms**, and the CommandBar with one main action.
-- "Show map, alliances and nation details" opens the full briefing.
+- "All details" opens the full nation board, the map and the start positions.
 - **Room settings** (host) holds every host tool: map, alliances, seats, AI, remove a commander, start positions, close nation.
-- **InviteSheet** asks Same team or Versus first. After the host's Same team invite, one AI opponent joins together with the friend when the room has only one nation, because a match needs two. (Added at the invite, a host who readied up early started without the friend.) Play with friends opens it once; Create briefing does not.
+- **InviteSheet** asks Same team or Versus first, then offers Copy link, Share and the code to read out. After the host's Same team invite, one AI opponent joins together with the friend when the room has only one nation, because a match needs two. (Added at the invite, a host who readied up early started without the friend.) It opens only when asked for.
 - **Losing Ready:** when the relay clears it (a setting, a role or a start position changed), the CommandBar says what changed, a cue plays and the button reads "Ready again".
 
 ### 7.4 Invite link (D8)

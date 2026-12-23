@@ -61,7 +61,7 @@ export default function Segmented<T extends string>({
       aria-label={label}
       aria-labelledby={labelledBy}
       aria-disabled={disabled || undefined}
-      className={layout === 'row' ? 'flex flex-wrap gap-1 rounded-sm border border-[var(--line)] bg-[var(--panel-solid)] p-1' : 'grid gap-2'}
+      className={layout === 'row' ? 'flex flex-wrap gap-[5px]' : 'grid gap-2'}
     >
       {options.map((o, i) => {
         const checked = o.value === value;
@@ -97,16 +97,16 @@ export default function Segmented<T extends string>({
           >
             {layout === 'card' ? (
               <>
-                <span className="flex w-full items-center justify-between gap-2 text-sm font-semibold text-[var(--text-strong)]">
-                  {o.label}
+                <span className="flex w-full items-center justify-between gap-2 ">
+                  <span className="menu-entry-name">{o.label}</span>
                   {checked && (
                     <span aria-hidden className="text-[var(--accent)]">
                       ✓
                     </span>
                   )}
                 </span>
-                {o.description && <span className="text-xs leading-snug text-[var(--text-muted)]">{o.description}</span>}
-                {off && o.disabledReason && <span className="text-xs text-[var(--warn)]">{o.disabledReason}</span>}
+                {o.description && <span className="lobby-note text-[var(--text)]">{o.description}</span>}
+                {off && o.disabledReason && <span className="lobby-note text-[var(--warn)]">{o.disabledReason}</span>}
               </>
             ) : (
               o.label
