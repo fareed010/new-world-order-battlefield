@@ -45,7 +45,7 @@ export default function PowerRail({
         const keyCap = powerKey(p, i);
         const aiming = targeting === p.id;
         const ready = p.ready && p.permitted;
-        const status = aiming ? (compact ? 'Pick a target' : 'Click a target') : !p.permitted ? (p.heldBy ?? 'President only') : p.ready ? 'Ready' : !p.online ? `Needs ${!tight ? p.requires : p.superweapon ? 'a site' : requiresTileLabel(p.requires)}` : clock(p.secondsLeft);
+        const status = aiming ? (compact ? 'Pick a target' : 'Click a target') : !p.permitted ? (p.heldBy ?? 'President only') : p.ready ? 'Ready' : !p.online ? `${compact ? 'No' : 'Needs'} ${!tight ? p.requires : p.superweapon ? 'site' : requiresTileLabel(p.requires)}` : clock(p.secondsLeft);
         const why = !p.permitted
           ? (p.heldBy ?? 'Only your President fires powers')
           : !p.online && !p.ready
