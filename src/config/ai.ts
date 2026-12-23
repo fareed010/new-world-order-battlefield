@@ -97,6 +97,13 @@ export interface DifficultyProfile {
    * guards allied bases near its own and joins its human ally's fights, so the player leads the push.
    */
   partnerWaves: boolean;
+  /**
+   * One big attack (STEADY_AI_DIFFICULTIES): at `tick` the waves pause while up to `units` gather (raising maxArmy for
+   * as long), at most for `gatherTicks`; then the slowest leave first, so that all arrive together. Absent = none.
+   */
+  push?: { tick: number; gatherTicks: number; units: number };
+  /** Waves are waveSize units; the rest of a large army stays home. Absent = everything but a small guard goes. */
+  measuredWaves?: boolean;
   /** Build order (structure ids by role-independent id; skipped if not in the tech tree). */
   buildOrder: readonly string[];
 }
@@ -244,6 +251,40 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     raidUnits: 4,
   },
 };
+
+/**
+ * The four levels in even steps (MatchConfig.steadyWar, SIM_VERSION 87; the table above stays for older configs).
+ * A player who only follows the taught opening lost no building to Recruit in 20 minutes, and everything to Seasoned
+ * in 7, because Seasoned's second wave was its whole army; Ruthless won only half its matches against Seasoned.
+ */
+export const STEADY_AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
+  easy: {
+    ...AI_DIFFICULTIES.easy,
+    heavyArmorFromTick: MINUTE * 7,
+    push: { tick: (MINUTE * 13) / 2, gatherTicks: MINUTE * 3, units: 16 },
+  },
+  medium: {
+    ...AI_DIFFICULTIES.medium,
+    waveGrowth: 2,
+    measuredWaves: true,
+    maxArmyCeiling: 36,
+  },
+  normal: {
+    ...AI_DIFFICULTIES.normal,
+    firstWave: 6,
+    waveIntervalTicks: (MINUTE * 3) / 2,
+    measuredWaves: true,
+    maxArmy: 20,
+    maxArmyGrowth: 6,
+    maxArmyCeiling: 50,
+  },
+  hard: { ...AI_DIFFICULTIES.hard, firstWave: 8, waveGrowth: 5, maxWave: 36, waveIntervalTicks: (MINUTE * 3) / 2, measuredWaves: true },
+};
+
+/** The profiles a match with these settings plays by. */
+export function aiProfiles(config: { steadyWar?: boolean }): Record<AIDifficulty, DifficultyProfile> {
+  return config.steadyWar === true ? STEADY_AI_DIFFICULTIES : AI_DIFFICULTIES;
+}
 
 /**
  * An AI allied with a human-led nation (a skirmish partner AI) that has finished its build order and

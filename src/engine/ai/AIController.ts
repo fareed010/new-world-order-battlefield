@@ -30,7 +30,7 @@ import {
   AI_ALLY_SURPLUS_CREDITS,
   AI_BASE_RADIUS_TILES,
   AI_DEFENCE_OFFSET_TILES,
-  AI_DIFFICULTIES,
+  aiProfiles,
   AI_PARTNER_HOME_GUARD,
   AI_PARTNER_JOIN_INTERVAL_TICKS,
   AI_PARTNER_JOIN_MIN_UNITS,
@@ -133,6 +133,11 @@ export class AIController {
   private navalSite = { think: -1, found: false };
   /** Sim tick the last attack wave was launched (-1 = none yet). */
   private lastWaveTick = -1;
+  /** When the one big attack (DifficultyProfile.push) arrives; -1 = it has not gathered yet. */
+  private pushTick = -1;
+  /** Those of it still at home, by id: the slowest leave first, so that all arrive at pushTick together. */
+  private readonly pushers = new Set<number>();
+  private pushTarget: PlayerId = '';
   /** Attack waves launched so far (SIM_VERSION 24): waves take turns between the hostile nations. */
   private wavesSent = 0;
   /** Sim tick a partner AI last sent spare units to a human ally's fight (-1 = never; SIM_VERSION 43). */
@@ -179,7 +184,8 @@ export class AIController {
     this.playerId = seatId;
     const nation = sim.nationOfSeat(seatId) ?? sim.findPlayer(seatId);
     this.nationId = nation?.id ?? seatId;
-    this.profile = Object.hasOwn(AI_DIFFICULTIES, difficulty) ? AI_DIFFICULTIES[difficulty] : AI_DIFFICULTIES.normal;
+    const profiles = aiProfiles(sim.config);
+    this.profile = Object.hasOwn(profiles, difficulty) ? profiles[difficulty] : profiles.normal;
     const slot = nation?.slot ?? 0;
     const order = sim.findSeat(seatId)?.order ?? 0;
     const seed = sim.config.matchSeed;
@@ -228,6 +234,11 @@ export class AIController {
       h = hashInt(h, this.sim.state.players.findIndex((p) => p.id === this.raidTarget));
       for (const p of this.sim.state.players) h = hashInt(h, this.raided.has(p.id) ? 1 : 0);
       for (const id of [...this.raiders].sort((a, b) => a - b)) h = hashInt(h, id);
+    }
+    // SIM_VERSION 88; only once the big attack has gathered.
+    if (this.pushTick >= 0) {
+      h = hashInt(hashInt(hashInt(h, 0x5055), this.pushTick), this.pushers.size);
+      for (const id of [...this.pushers].sort((a, b) => a - b)) h = hashInt(h, id);
     }
     // SIM_VERSION 86; only once a navy has sailed.
     h = this.navy.digest(h);
@@ -823,6 +834,9 @@ export class AIController {
       const steps = Math.floor((this.sim.tick - this.profile.firstAttackTick) / (TICK_RATE_HZ * 120));
       maxArmy = Math.min(this.profile.maxArmyCeiling, maxArmy + steps * this.profile.maxArmyGrowth);
     }
+    // The one big attack gathers beyond the usual caps.
+    const push = this.gatheringPush(me);
+    if (push) maxArmy = Math.max(maxArmy, push.units + 2);
     const buyBest = this.profile.surplusBuysBest && me.credits >= AI_ALLY_SURPLUS_CREDITS;
     const maxRange = this.profile.maxUnitRangeTiles;
     // Recruit's early probes are light (SIM_VERSION 55): no tanks before heavyArmorFromTick.
@@ -886,7 +900,7 @@ export class AIController {
         }
       }
       if (broke) continue;
-      if (!surplus && this.profile.capArmyAtWave && this.homeArmy(own).length >= this.waveSize) continue;
+      if (!surplus && !push && this.profile.capArmyAtWave && this.homeArmy(own).length >= this.waveSize) continue;
       // A surplus lifts the cap only to partnerMaxArmy (SIM_VERSION 49; playtest 8: a Recruit partner
       // fielded 72+ units and won matches on its own).
       const cap = surplus ? (maxArmy > 0 && this.profile.partnerMaxArmy > 0 ? Math.max(maxArmy, this.profile.partnerMaxArmy) : 0) : maxArmy;
@@ -1184,6 +1198,12 @@ export class AIController {
     return { order, late: mine.length ? 0 : 1 };
   }
 
+  /** Ticks a unit needs, as an AI reckons it, from this nation's start to another's. */
+  private travelTicks(me: PlayerState, to: PlayerState, u: Entity): number {
+    const line = isqrt((to.spawn.x - me.spawn.x) ** 2 + (to.spawn.y - me.spawn.y) ** 2) * S;
+    return Math.floor((line * AI_RAID_ROAD_PERCENT) / (100 * Math.max(1, this.sim.getUnitDef(u)?.speed ?? 0)));
+  }
+
   private launchRaid(me: PlayerState, army: Entity[], out: LocalCommand[]): void {
     const sim = this.sim;
     const opening = this.raidersToGo === 0;
@@ -1193,13 +1213,12 @@ export class AIController {
     const target = order.find((p) => (opening ? !this.raided.has(p.id) : p.id === this.raidTarget));
     if (!target) return;
     const speed = (u: Entity) => Math.max(1, sim.getUnitDef(u)?.speed ?? 0);
-    const line = isqrt((target.spawn.x - me.spawn.x) ** 2 + (target.spawn.y - me.spawn.y) ** 2) * S;
     const due = AI_RAID_DUE_TICK + (sent + late) * AI_RAID_INTERVAL_TICKS;
     const party = army
       .filter((u) => !this.attackers.has(u.id) && !this.squad.has(u.id) && !this.raiders.has(u.id) && u.layer !== 'air' && !u.drive && (u.order === 'idle' || u.order === 'move'))
       .sort((a, b) => speed(b) - speed(a) || a.id - b.id)
       .slice(0, opening ? this.profile.raidUnits : this.raidersToGo)
-      .filter((u) => sim.tick + Math.floor((line * AI_RAID_ROAD_PERCENT) / (100 * speed(u))) >= due);
+      .filter((u) => sim.tick + this.travelTicks(me, target, u) >= due);
     if (!party.length) return;
     if (opening) {
       // The last raid's survivors fight on with the waves.
@@ -1213,6 +1232,19 @@ export class AIController {
     this.raidersToGo -= party.length;
     this.raidSince = sim.tick;
     out.push({ type: 'MOVE', unitIds: party.map((u) => u.id), target: { x: target.spawn.x, y: target.spawn.y }, attackMove: true });
+  }
+
+  /**
+   * The level's one big attack (DifficultyProfile.push) and the nation it is for, while it gathers; null before and
+   * after. Every nation gets it from the hostile AI nearest to it alone (raidPlan), players first. Partners that send
+   * no waves of their own make none.
+   */
+  private gatheringPush(me: PlayerState): { units: number; due: boolean; victim: PlayerState } | null {
+    const { push, partnerWaves } = this.profile;
+    const { tick } = this.sim;
+    if (!push || this.pushTick >= 0 || tick < push.tick || (!partnerWaves && this.alliedWithHuman(me))) return null;
+    const { order, late } = this.raidPlan(me);
+    return late || !order.length ? null : { units: push.units, due: tick >= push.tick + push.gatherTicks, victim: order[0] };
   }
 
   private manageArmy(me: PlayerState, own: Entity[], yard: Entity | null, out: LocalCommand[]): void {
@@ -1299,8 +1331,33 @@ export class AIController {
     const launched = new Set<number>();
     // Attack waves (not while defending the base).
     const home = army.filter((u) => !this.attackers.has(u.id));
+    const push = this.gatheringPush(me);
+    if (push && !defending && home.length && (push.due || home.length >= push.units)) {
+      const party = home.slice(0, push.units);
+      for (const u of party) this.pushers.add(u.id);
+      this.pushTick = sim.tick + Math.max(...party.map((u) => this.travelTicks(me, push.victim, u)));
+      this.pushTarget = push.victim.id;
+    }
+    if (this.pushers.size) {
+      for (const id of [...this.pushers]) if (!alive.has(id)) this.pushers.delete(id);
+      const victim = sim.findPlayer(this.pushTarget);
+      const leaving = victim ? home.filter((u) => this.pushers.has(u.id) && sim.tick + this.travelTicks(me, victim, u) >= this.pushTick) : [];
+      const target = leaving.length ? this.waveTarget(me, enemies.filter((e) => e.ownerId === this.pushTarget), leaving) : null;
+      if (target) {
+        const ids = leaving.map((u) => u.id);
+        for (const id of ids) {
+          this.pushers.delete(id);
+          this.attackers.add(id);
+          launched.add(id);
+        }
+        out.push({ type: 'MOVE', unitIds: ids, target: this.centerOf(target), attackMove: true });
+        this.lastWaveTick = sim.tick;
+      } else if (!victim || victim.defeated || !sim.isHostile(me.id, victim.id)) this.pushers.clear();
+    }
     const waveReady =
       !defending &&
+      !push &&
+      this.pushers.size === 0 &&
       sim.tick >= this.profile.firstAttackTick && (this.lastWaveTick < 0 || sim.tick - this.lastWaveTick >= this.profile.waveIntervalTicks);
     // A partner AI (SIM_VERSION 43) sends everything but a small home guard: its surplus army
     // otherwise piled up at home while waves of 3-6 trickled out.
@@ -1313,7 +1370,7 @@ export class AIController {
         ? MAX_UNITS_PER_COMMAND
         : partner
           ? Math.max(this.waveSize, home.length - AI_PARTNER_HOME_GUARD)
-          : this.wavesSent === 0
+          : this.wavesSent === 0 || this.profile.measuredWaves
             ? this.waveSize
             : Math.max(this.waveSize, Math.min(this.profile.maxWave, home.length - AI_PARTNER_HOME_GUARD));
       const wave = home.slice(0, Math.min(take, MAX_UNITS_PER_COMMAND));

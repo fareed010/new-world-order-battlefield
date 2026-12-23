@@ -103,6 +103,7 @@ import { checkStandRoom } from './standRoom';
 import { checkAirlift } from './airlift';
 import { checkRaids } from './raids';
 import { checkNavies } from './navies';
+import { checkSteadyWar } from './steadyWar';
 import { checkMapEvents } from './mapEvents';
 import { checkObjectives } from './objectives';
 
@@ -404,6 +405,7 @@ const PARTS: readonly (readonly [string, () => void])[] = [
   ['airlift', checkAirlift],
   ['raids', checkRaids],
   ['navies', checkNavies],
+  ['steadyWar', checkSteadyWar],
   ['attackMoveTurnsAround', checkAttackMoveTurnsAround],
   ['placementHint', checkPlacementHint],
   ['rallyAttack', checkRallyAttack],

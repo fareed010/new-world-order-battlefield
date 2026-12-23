@@ -29,10 +29,10 @@ export function difficultyLevels(ids: readonly string[]): string {
  * Ruthless still promising the 2½-minute rush that loop 57 retuned away.
  */
 export const AI_DIFFICULTY_HINT: Readonly<Record<AIDifficultyId, string>> = {
-  easy: 'Two raiders at about 3 minutes. Slow decisions, a small probe of infantry and light vehicles after about 4½ minutes, then small waves (tanks only from about 9 minutes), no support powers.',
+  easy: 'Two raiders at about 3 minutes. Slow decisions, a small probe of infantry and light vehicles after about 4½ minutes, then small waves (tanks only from about 7 minutes) and one big attack at about 9 minutes. No support powers.',
   medium: 'Two raiders at about 3 minutes, first attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers. With partners, waves take turns between you and them.',
-  normal: 'Three raiders at about 3 minutes, first attack around 4 minutes, waves grow each minute, uses support powers, superweapon strikes from about 12 minutes.',
-  hard: 'Four raiders at about 3 minutes, first attack around 4 minutes, bigger waves every minute, quicker decisions, more harvesters, spends its bank on its best units, uses powers and superweapon.',
+  normal: 'Three raiders at about 3 minutes, first attack around 4 minutes, then bigger waves every 1½ minutes, uses support powers, superweapon strikes from about 12 minutes.',
+  hard: 'Four raiders at about 3 minutes, first attack around 4 minutes, much bigger waves every 1½ minutes, quicker decisions, more harvesters, spends its bank on its best units, uses powers and superweapon.',
 };
 
 /** The level's help for an AI that starts on the player's side (playtest 5: a partner ally read as an attacker). */

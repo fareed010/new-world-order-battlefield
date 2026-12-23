@@ -35,8 +35,9 @@
  * 35 (globe loop 45): MatchConfig.airlift.
  * 36 (globe loop 46): MatchConfig.raids.
  * 37 (globe loop 62): MatchConfig.navies.
+ * 38 (globe loop 77): MatchConfig.steadyWar.
  */
-export const PROTOCOL_VERSION = 37;
+export const PROTOCOL_VERSION = 38;
 
 /** Default disconnect grace: a dropped seat is held this long for REJOIN before SEAT_LEFT (server/relay.ts). */
 export const DISCONNECT_GRACE_MS = 15_000;
@@ -318,8 +319,11 @@ export const PARKED_HOLD_MS = 45_000;
  *     without the setting play as before.
  * 87: (globe loop 79) goals (MatchConfig.objective): one nation can also win by surviving, by holding buildings or by
  *     destroying a kind of building. Matches without one play as before.
+ * 88: (globe loop 77) the steadier war (MatchConfig.steadyWar): harvesters dig more slowly, the four AI levels come in
+ *     even steps (STEADY_AI_DIFFICULTIES), and Recruit makes one big attack that arrives together about nine minutes
+ *     in. Matches without the setting play as before.
  */
-export const SIM_VERSION = 87;
+export const SIM_VERSION = 88;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -884,6 +888,11 @@ export interface MatchConfig {
    * the sea matters (src/config/ai.ts, AI_NAVAL_MAPS). Absent = no, as in every match before SIM_VERSION 86.
    */
   navies?: boolean;
+  /**
+   * The steadier war: harvesters dig more slowly (STEADY_HARVEST_INTERVAL_TICKS), so income is about what the factories
+   * can spend, and AI levels follow STEADY_AI_DIFFICULTIES. Absent = no, as in every match before SIM_VERSION 88.
+   */
+  steadyWar?: boolean;
   /** A goal that wins besides defeating every rival. Absent = none, as in every match before SIM_VERSION 87. */
   objective?: MatchObjective;
   /**

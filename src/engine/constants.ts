@@ -46,6 +46,8 @@ export const HARVESTER_CAPACITY = 20;
 /** Ore units taken per harvest action. */
 export const HARVEST_AMOUNT = 1;
 export const HARVEST_INTERVAL_TICKS = 4;
+/** The same with MatchConfig.steadyWar: about three harvesters, not two, keep one War Factory busy. */
+export const STEADY_HARVEST_INTERVAL_TICKS = 12;
 export const UNLOAD_TICKS = 10;
 /** Retry delay when a harvester has no ore or no refinery. */
 export const HARVEST_RETRY_TICKS = 40;

@@ -128,6 +128,7 @@ import {
   MAX_QUEUED_PER_SEAT,
   CHASE_REPATH_TICKS,
   STAND_ROOM,
+  STEADY_HARVEST_INTERVAL_TICKS,
   STAND_SEARCH_TILES,
   CREDITS_PER_ORE,
   FOG_UPDATE_INTERVAL_TICKS,
@@ -4712,7 +4713,7 @@ export class Simulation {
         const h2 = Math.floor(e.y / S) * W + Math.floor(e.x / S);
         if (st.tiles[h2] === Terrain.Ore && st.ore[h2] > 0) {
           e.harvestState = 'harvesting';
-          e.harvestTimer = HARVEST_INTERVAL_TICKS;
+          e.harvestTimer = this.config.steadyWar === true ? STEADY_HARVEST_INTERVAL_TICKS : HARVEST_INTERVAL_TICKS;
         } else {
           e.harvestState = 'seek';
         }
@@ -4724,7 +4725,7 @@ export class Simulation {
           return;
         }
         if (--e.harvestTimer > 0) return;
-        e.harvestTimer = HARVEST_INTERVAL_TICKS;
+        e.harvestTimer = this.config.steadyWar === true ? STEADY_HARVEST_INTERVAL_TICKS : HARVEST_INTERVAL_TICKS;
         const take = Math.min(HARVEST_AMOUNT, st.ore[here], e.cargoCapacity - e.cargo);
         st.ore[here] -= take;
         e.cargo += take;

@@ -186,9 +186,9 @@ and Gunboats escort them against aircraft. Your own ships are cheaper and strong
 
 | Level | How it plays |
 |---|---|
-| Recruit | Slow decisions, a small probe after about 4½ minutes, then small waves, no support powers. Keeps a small army and builds one Gun Turret. |
+| Recruit | Slow decisions, a small probe after about 4½ minutes, then small waves and one big attack at about 9 minutes, no support powers. Keeps a small army and builds one Gun Turret. |
 | Regular | First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers. |
-| Seasoned | First attack around 4 minutes, waves grow each minute, uses support powers, superweapon strikes from about 12 minutes. |
+| Seasoned | First attack around 4 minutes, then bigger waves every 1½ minutes, uses support powers, superweapon strikes from about 12 minutes. |
 | Ruthless | Seasoned's timing with quicker decisions, more harvesters, bigger waves, and a bank spent on its best units; uses powers and its superweapon from the start. |
 
 An AI on your side helps defend allied bases near its own and sends its waves at your enemies.
@@ -272,7 +272,7 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | G | Attack-move |
 | E | Attack with your army (the Field orders Attack) |
 | Shift + E | Pull the attack back to base (the Field orders Pull back, once the attack is losing) |
-| Z | Build cards: number keys pick (again: next tab) (Esc or a click on the map gives 1-9 back to control groups) |
+| Z | Build cards: number keys pick (again: next tab) (Esc or a click on the map folds them and gives 1-9 back to control groups; the **Build** button opens them to stay) |
 | J / K / L | Aim a support power, or the superweapon (L) |
 | Y | Airlift: a unit to a place you pick; riding: you, to the front or back to where you fell |
 | T | Aim the next ready power (superweapon first) (T again: the next one) |

@@ -489,6 +489,7 @@ export function createSkirmish(setup: SkirmishSetup, first = false): SkirmishSes
       airlift: true,
       raids: true,
       navies: true,
+      steadyWar: true,
       ...(goal ? { objective: matchObjective(goal, HUMAN_PLAYER_ID) } : {}),
     },
   };
