@@ -42,3 +42,17 @@ export const AI_ALLY_HINT: Readonly<Record<AIDifficultyId, string>> = {
   normal: 'Your ally: sends growing waves at your enemies from about 4 minutes, uses support powers, superweapon strikes from about 12 minutes.',
   hard: 'Your ally: attacks your enemies from about 4 minutes with big waves, more harvesters, uses powers and superweapon.',
 };
+
+/** The same in a few words, for a row of the menus. */
+export const AI_DIFFICULTY_BRIEF: Readonly<Record<AIDifficultyId, string>> = {
+  easy: 'Slow to act, with small attacks',
+  medium: 'Steady waves, no support powers',
+  normal: 'Growing waves, powers and a superweapon',
+  hard: 'Early raids, big armies, no mercy',
+};
+export const AI_ALLY_BRIEF: Readonly<Record<AIDifficultyId, string>> = {
+  easy: 'Holds its base and follows your attacks',
+  medium: 'Sends steady waves at your enemies',
+  normal: 'Growing waves, powers and a superweapon',
+  hard: 'Attacks early, with everything it has',
+};
