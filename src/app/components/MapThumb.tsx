@@ -17,7 +17,7 @@ export default function MapThumb({ mapId, className = '', compact = false }: { m
       <div
         role="img"
         aria-label={name}
-        className={`flex flex-col items-center justify-center gap-1 bg-[repeating-linear-gradient(135deg,rgba(45,212,191,0.07)_0_6px,transparent_6px_12px)] ${className}`}
+        className={`flex flex-col items-center justify-center gap-1 bg-[repeating-linear-gradient(135deg,color-mix(in_srgb,var(--accent)_7%,transparent)_0_6px,transparent_6px_12px)] ${className}`}
       >
         <svg aria-hidden viewBox="0 0 48 48" width={compact ? 20 : 28} height={compact ? 20 : 28} className="text-[var(--accent)] opacity-70">
           <circle cx="24" cy="24" r="11" fill="none" stroke="currentColor" strokeWidth="1.5" />

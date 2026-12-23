@@ -4,7 +4,7 @@ import { useId } from 'react';
 import { BUS_IDS, DEFAULT_SETTINGS, resetAudioSettings, setPlayInBackground, updateBus, type BusId } from './settings';
 import { useAudioSettings, usePlayInBackground } from './useAudioSettings';
 
-const LABELS: Record<BusId, { name: string; hint: string }> = {
+export const BUS_LABELS: Record<BusId, { name: string; hint: string }> = {
   master: { name: 'Master', hint: 'Everything' },
   music: { name: 'Music', hint: 'Menu and battle tracks' },
   sfx: { name: 'Effects', hint: 'Weapons, explosions, base' },
@@ -34,7 +34,7 @@ export function SpeakerIcon({ muted, className }: { muted: boolean; className?: 
 
 /**
  * The comms mix: one hairline-separated row per bus (mute toggle, mono label, readout, slider).
- * Shared by the audio popover and /settings. Colours are literal (the popover also opens over the
+ * For the audio popover (/settings has rows of its own). Colours are literal (the popover also opens over the
  * in-game HUD, outside the .briefing token scope); they match the briefing tokens.
  */
 export default function AudioMixer({ idPrefix, header = true, label = 'Volume' }: { idPrefix?: string; header?: boolean; label?: string }) {
@@ -71,16 +71,16 @@ export default function AudioMixer({ idPrefix, header = true, label = 'Volume' }
             <li
               key={id}
               data-silenced={silenced ? 'true' : undefined}
-              className={`flex flex-wrap items-center gap-x-2.5 py-2 pr-3 transition-opacity duration-150 ${id === 'master' ? 'border-l-2 border-l-[#2dd4bf] pl-2.5' : 'pl-3'}`}
+              className={`flex flex-wrap items-center gap-x-2.5 py-2 pr-3 transition-opacity duration-150 ${id === 'master' ? 'border-l-2 border-l-[var(--accent)] pl-2.5' : 'pl-3'}`}
             >
               <button
                 type="button"
                 aria-pressed={b.muted}
-                aria-label={`Mute ${LABELS[id].name}`}
-                title={b.muted ? `Unmute ${LABELS[id].name}` : `Mute ${LABELS[id].name}`}
+                aria-label={`Mute ${BUS_LABELS[id].name}`}
+                title={b.muted ? `Unmute ${BUS_LABELS[id].name}` : `Mute ${BUS_LABELS[id].name}`}
                 onClick={() => updateBus(id, { muted: !b.muted })}
                 className={`flex h-9 w-9 pointer-coarse:h-10 pointer-coarse:w-10 shrink-0 items-center justify-center rounded-sm border transition-colors duration-150 ${silenced ? 'opacity-50' : ''} ${
-                  off ? 'border-[#f2b544] text-[#f2b544]' : 'border-[#2a3846] text-[#94a3b8] hover:border-[#2dd4bf] hover:text-[#f8fafc]'
+                  off ? 'border-[#f2b544] text-[#f2b544]' : 'border-[#2a3846] text-[#94a3b8] hover:border-[var(--accent)] hover:text-[#f8fafc]'
                 }`}
               >
                 <SpeakerIcon muted={off} className="h-4 w-4" />
@@ -88,14 +88,14 @@ export default function AudioMixer({ idPrefix, header = true, label = 'Volume' }
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline justify-between gap-2">
                   <label htmlFor={inputId} className="text-[13px] font-semibold text-[#f8fafc]">
-                    {LABELS[id].name}
+                    {BUS_LABELS[id].name}
                   </label>
                   <span className="text-[13px] tabular-nums text-[#94a3b8]" aria-hidden>
                     {b.muted ? 'Muted' : silenced ? `${pct}%, silent` : `${pct}%`}
                   </span>
                 </div>
                 <span id={`${inputId}-hint`} className="block truncate text-[12px] text-[#94a3b8]">
-                  {LABELS[id].hint}
+                  {BUS_LABELS[id].hint}
                 </span>
                 <input
                   id={inputId}
@@ -143,7 +143,7 @@ export default function AudioMixer({ idPrefix, header = true, label = 'Volume' }
         <span
           aria-hidden
           className={`relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-sm border transition-colors ${
-            background ? 'border-[#2dd4bf] bg-[#2dd4bf]' : 'border-[#2a3846] bg-[#0d131a]'
+            background ? 'border-[var(--accent)] bg-[var(--accent)]' : 'border-[#2a3846] bg-[#0d131a]'
           }`}
         >
           <span

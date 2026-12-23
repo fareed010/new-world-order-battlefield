@@ -6,7 +6,7 @@ import LobbySkeleton from './LobbySkeleton';
 import './briefing.css';
 import '../menu/menu.css';
 
-export const metadata: Metadata = pageMetadata('Lobby', 'Open or join a briefing, take a seat in a nation, claim your roles and get ready.', {
+export const metadata: Metadata = pageMetadata('Lobby', 'Open or join a room, take a seat in a nation, claim your roles and get ready.', {
   robots: { index: false, follow: false },
 });
 

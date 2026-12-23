@@ -6,6 +6,7 @@
 import type { PlayableCountryId } from '@/config/countries';
 import { battlefieldAt, ownerOf } from '@/config/maps/battlefields';
 import { COUNTRY_MAP_IDS, WORLD_MAP_ID, getMapCatalogEntry } from '@/config/maps/catalog';
+import { matchup } from '@/lib/matchup';
 import { loadSkirmish } from '@/lib/skirmish';
 import { hasWebGL2 } from '@/app/play/[matchId]/game3d/webgl';
 import { reducedMotionNow } from '@/app/shell/motion';
@@ -155,13 +156,24 @@ function overBattlefield(mapId: string): (out: EarthSeat) => void {
 const matchIn = (url: string) => decodeURIComponent(/^\/play\/([^/?]+)/.exec(url)?.[1] ?? '');
 
 /** The layer over every page in which the menus' picture goes on while the page changes. */
-function openLayer(words: string): { layer: HTMLElement; caption: HTMLElement } {
+function openLayer(now: string, mapId: string | undefined, url: string): { layer: HTMLElement; caption: HTMLElement } {
   const layer = document.createElement('div');
   layer.className = 'fixed inset-0 z-[70] overflow-hidden';
-  const caption = document.createElement('p');
+  const battle = loadSkirmish(matchIn(url));
+  // As menu/Deploying.tsx has it.
+  const caption = document.createElement('div');
   caption.setAttribute('role', 'status');
-  caption.className = 'pointer-events-none absolute inset-x-0 bottom-[9vh] text-center text-[15px] font-semibold text-slate-200 [text-shadow:0_1px_6px_#000]';
-  caption.textContent = words;
+  caption.className = 'deploying';
+  const lines = { now, to: mapId ? getMapCatalogEntry(mapId).name : '', who: battle ? matchup(battle.config.players, battle.playerId) : '' };
+  for (const [line, words] of Object.entries(lines)) {
+    const p = caption.appendChild(document.createElement('p'));
+    p.className = `deploying-${line}`;
+    p.textContent = words;
+  }
+  const bar = caption.appendChild(document.createElement('div'));
+  bar.className = 'deploying-bar';
+  bar.ariaHidden = 'true';
+  bar.append(document.createElement('i'));
   document.body.appendChild(layer);
   return { layer, caption };
 }
@@ -172,7 +184,7 @@ export function fallInto(url: string, onlineMap?: string): string {
   const mapId = onlineMap ?? loadSkirmish(matchId)?.config.mapId;
   if (!mapId || !view || !ready || !place || fall || reducedMotionNow()) return url;
   const from = place.box.getBoundingClientRect();
-  const { layer, caption } = openLayer(mapId === WORLD_MAP_ID ? 'The whole Earth at war' : `Descending to ${getMapCatalogEntry(mapId).name}`);
+  const { layer, caption } = openLayer('Deploying', mapId, url);
   layer.style.background = '#020409';
   layer.dataset.earthFall = mapId;
   const seat = overBattlefield(mapId);
@@ -199,7 +211,7 @@ let ascent: Ascent | null = null;
 export function climbInto(url: string, climb: (layer: HTMLElement) => Promise<void>, onLost: () => void): void {
   const matchId = matchIn(url);
   const mapId = loadSkirmish(matchId)?.config.mapId;
-  const { layer, caption } = openLayer(mapId ? `Deploying to ${getMapCatalogEntry(mapId).name}` : 'Deploying');
+  const { layer, caption } = openLayer('Deploying', mapId, url);
   layer.dataset.climb = matchId;
   const dark = document.createElement('div');
   dark.className = 'absolute inset-0 bg-[#05080c]';

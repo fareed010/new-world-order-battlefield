@@ -28,17 +28,17 @@ export default function SkirmishEnded({
     <div className="h-full overflow-y-auto">
       <HubFrame>
         <ErrorCard
-          kicker="Skirmish over"
-          title={finished ? `${RESULT_TITLE[finished.result]} · Skirmish ended` : 'Skirmish ended'}
+          kicker="Against the AI"
+          title={finished ? RESULT_TITLE[finished.result] : 'Battle over'}
           tone="warn"
           actions={
             <>
               <Link href={finished ? setupHref : '/skirmish'} className={errorBtn.primary}>
-                {finished ? 'Same setup' : 'New skirmish'}
+                {finished ? 'Fight it again' : 'New battle'}
               </Link>
               {finished && (
                 <Link href="/skirmish" className={errorBtn.outline}>
-                  New skirmish
+                  New battle
                 </Link>
               )}
               <HqLink />
@@ -47,10 +47,10 @@ export default function SkirmishEnded({
         >
           <p>
             {finished
-              ? `This battle is over: ${finished.result === 'win' ? 'you won' : finished.result === 'loss' ? 'you were defeated' : 'it ended in a draw'} after ${clock(finished.durationS)}. It is on your service record. Open the same setup again, or start a new one.`
+              ? `${finished.result === 'win' ? 'You won' : finished.result === 'loss' ? 'You were defeated' : 'Nobody won'} after ${clock(finished.durationS)}. It is on your service record.`
               : left
-                ? 'You left this skirmish. Start a new one from the skirmish setup.'
-                : 'This skirmish is no longer available in this tab. Start a new one from the skirmish setup.'}
+                ? 'You left this battle. Set up a new one whenever you like.'
+                : 'This battle is no longer in this tab. Set up a new one whenever you like.'}
           </p>
         </ErrorCard>
       </HubFrame>

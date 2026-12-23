@@ -6,9 +6,6 @@
 .menu {
   --edge: clamp(16px, 5vw, 104px);
   --foot: 44px;
-  --display: var(--font-menu, var(--font-geist-sans)), system-ui, sans-serif;
-  /* The one slant of the logo's bars, on everything that is lit. */
-  --slant: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
   position: fixed;
   inset: 0;
   z-index: 45;
@@ -75,7 +72,7 @@
   position: relative;
   min-height: 100dvh;
   display: grid;
-  grid-template: 'logo plate' auto '. .' minmax(12px, 1fr) 'list mission' auto / minmax(0, auto) minmax(0, 1fr);
+  grid-template: 'logo plate' auto '. .' minmax(12px, 1fr) 'list mission' auto / minmax(0, auto) minmax(280px, 1fr);
   align-items: end;
   gap: 0 24px;
   padding: clamp(18px, 5vh, 56px) var(--edge) calc(var(--foot) + clamp(8px, 3vh, 32px));
@@ -138,6 +135,7 @@
   text-transform: uppercase;
   letter-spacing: 0.035em;
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
+  white-space: nowrap;
 }
 .menu-note {
   padding-top: 0.2em;
@@ -152,24 +150,30 @@
   z-index: -1;
   inset: 2px 0 2px -22px;
   clip-path: var(--slant);
-  background:
-    linear-gradient(90deg, var(--cta) 0 7px, rgba(242, 181, 68, 0.34) 7px, rgba(242, 181, 68, 0) 100%),
-    linear-gradient(90deg, rgba(6, 8, 10, 0.55) 60%, transparent);
+  background: linear-gradient(90deg, var(--cta) 0 18px, transparent 18px), linear-gradient(0deg, var(--cta) 0 3px, transparent 3px), linear-gradient(90deg, #6b4c14, #3a2a0e);
   opacity: 0;
   transform: translateX(-26px);
   transition: opacity 120ms, transform 180ms var(--ease);
 }
+/* The light is the focus: it follows the keys, the pointer and the gamepad. */
 .menu-item[data-lit='true'] {
+  color: var(--cta-hover);
+  transform: translateX(26px);
+}
+.menu-item[data-lit='true'] .menu-note {
   color: #fff;
-  transform: translateX(22px);
 }
 .menu-item[data-lit='true']::before {
   opacity: 1;
   transform: none;
 }
 .menu .menu-item:focus-visible {
-  outline: 2px solid var(--cta);
-  outline-offset: -2px;
+  outline: none;
+}
+@media (forced-colors: active) {
+  .menu :focus-visible {
+    outline: 2px solid Highlight !important;
+  }
 }
 .menu-play {
   flex-direction: column;
@@ -182,9 +186,6 @@
   font-size: clamp(72px, 17vh, 200px);
   line-height: 0.8;
   letter-spacing: 0.01em;
-}
-.menu-play[data-lit='true'] .menu-word {
-  color: var(--cta-hover);
 }
 .menu-plan {
   display: flex;
@@ -251,6 +252,7 @@
   font: 700 24px / 1 var(--display);
   letter-spacing: 0.05em;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 .menu-plate-rank {
   font: 500 18px / 1.1 var(--display);
@@ -261,19 +263,32 @@
   display: none;
 }
 
-/* Lower right: the mission. */
+/* Lower right, close to the edge: a line each, so that the machine behind stays in sight. */
 .menu-missions {
   grid-area: mission;
   justify-self: end;
   display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: min(340px, 100%);
+  flex-flow: row wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: 100%;
+}
+.menu-op {
+  position: relative;
+  min-width: 0;
 }
 .menu-mission {
-  padding: 14px 18px 12px;
-  background: rgba(8, 11, 14, 0.84);
-  border-left: 5px solid var(--cta);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 46px;
+  padding: 0 24px 0 26px;
+  clip-path: var(--slant);
+  background: linear-gradient(90deg, var(--cta) 0 15px, transparent 15px), rgba(8, 11, 14, 0.88);
+  text-align: left;
+  white-space: nowrap;
 }
 .menu-label {
   font: 700 18px / 1.1 var(--display);
@@ -287,61 +302,72 @@
   text-transform: uppercase;
   color: #fff;
 }
-.menu-mission-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 7px;
-  margin-top: 3px;
-  font-size: 14px;
-  line-height: 1.35;
+.menu-mission .menu-name {
+  font-size: 26px;
 }
-.menu-mission-do {
+.menu-name-long {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.menu-op-done {
+  font: 700 18px / 1 var(--display);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ok);
+}
+.menu-op[data-open] .menu-arrow {
+  rotate: -90deg;
+}
+.menu-op-more {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  min-width: 100%;
+  padding: 14px 20px 16px 26px;
+  background: rgba(8, 11, 14, 0.94);
+  border-left: 5px solid var(--cta);
+  white-space: nowrap;
+}
+.menu-op-line {
   display: flex;
   align-items: center;
-  gap: 16px;
-  margin-top: 8px;
+  gap: 8px;
+  font: 500 22px / 1.35 var(--display);
+  letter-spacing: 0.03em;
 }
-.menu-mission-go,
-.menu-continue-do {
-  font: 700 24px / 1 var(--display);
+.menu-op-line i {
+  color: var(--cta);
+  font-style: normal;
+}
+.menu-op-do {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.menu-op-go {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 24px;
+  clip-path: var(--slant);
+  background: rgba(207, 214, 221, 0.2);
+  font: 700 23px / 1 var(--display);
   letter-spacing: 0.05em;
   text-transform: uppercase;
 }
-.menu-mission-go {
-  min-height: 44px;
-  padding: 0 28px;
-  clip-path: var(--slant);
-  background: #e9e5da;
+/* Everything slanted lights up the same way: a solid amber plate, dark words. */
+.menu :is(.menu-mission, .menu-op-go, .menu-tabs button, .menu-plate-me, .menu-chip, .menu-row, .menu-back):focus-visible,
+.menu :is(.menu-mission, .menu-op-go, .menu-chip, .menu-row):hover {
+  outline: none;
+  background: var(--cta);
   color: #14110a;
 }
-.menu-mission-go:hover,
-.menu-mission-go:focus-visible {
-  background: var(--cta);
+.menu :is(.menu-mission, .menu-op-go, .menu-plate-me, .menu-chip, .menu-row):is(:focus-visible, :hover) * {
+  color: inherit;
 }
-.menu-continue {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  min-height: 46px;
-  padding: 10px 18px;
-  text-align: left;
-  background: rgba(8, 11, 14, 0.84);
-  border-left: 5px solid #cfd6dd;
-}
-.menu-continue:hover {
-  border-color: var(--cta);
-}
-.menu-continue-do {
-  flex-shrink: 0;
-}
-.menu-continue-what {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 13px;
-  color: #c3ccd6;
+.menu :is(.menu-mission, .menu-plate-me):is(:focus-visible, :hover) .menu-arrow {
+  background: #14110a;
 }
 .menu-link {
   display: inline-flex;
@@ -448,7 +474,7 @@ html:not([data-menu-seen]) .menu[data-stage='boot'] .menu-logo {
 }
 .menu[data-stage='title'] .menu-shade,
 html:not([data-menu-seen]) .menu[data-stage='boot'] .menu-shade {
-  background: radial-gradient(ellipse 50% 40% at 50% 34%, rgba(6, 8, 10, 0.6), rgba(6, 8, 10, 0.12)), linear-gradient(0deg, rgba(6, 8, 10, 0.86) 6%, rgba(6, 8, 10, 0.6) 24%, transparent 46%);
+  background: radial-gradient(ellipse 46% 34% at 50% 34%, rgba(6, 8, 10, 0.78), rgba(6, 8, 10, 0.5) 55%, transparent), linear-gradient(0deg, rgba(6, 8, 10, 0.86) 6%, rgba(6, 8, 10, 0.6) 24%, transparent 46%);
 }
 html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   display: none;
@@ -536,6 +562,13 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   display: flex;
   gap: 4px;
   margin-top: 10px;
+  padding-right: 20px;
+}
+/* Four and more share the width. */
+.menu-tabs:has(> :nth-child(4)) button {
+  flex: 1 1 auto;
+  padding: 0 8px;
+  font-size: 21px;
 }
 .menu-tabs button {
   min-height: 44px;
@@ -555,37 +588,356 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   background: #e9e5da;
   color: #14110a;
 }
-/* Lit from inside: an outline outside a slanted shape would be cut off. */
-.menu :is(.menu-tabs button, .menu-big, .menu-mission-go, .menu-plate-me):focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -4px;
+.menu-tabs button[aria-pressed='true']:focus-visible {
+  box-shadow: inset 0 -5px 0 #14110a;
 }
-.menu .menu-mission-go:focus-visible,
-.menu .menu-big:focus-visible,
-.menu .menu-tabs button[aria-pressed='true']:focus-visible {
-  outline-color: #14110a;
+/* Something listed: as a row, but the row itself does nothing. */
+.menu-entry {
+  display: flex;
+  align-items: center;
+  gap: 6px 14px;
+  min-height: 56px;
+  padding: 6px 22px 7px 20px;
+  clip-path: var(--slant);
+  background: rgba(207, 214, 221, 0.09);
 }
-/* The choices of a panel wear the menu's lettering and its amber. */
-.menu-panel [role='radio'] {
-  border-radius: 0;
-  border-color: rgba(207, 214, 221, 0.3);
-  background: rgba(207, 214, 221, 0.06);
+.menu-entry-name {
+  font: 700 23px / 1.1 var(--display);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #fff;
 }
-.menu-panel [role='radio']:hover {
-  border-color: #cfd6dd;
+.menu-entry-says {
+  flex-shrink: 0;
+  font: 700 21px / 1 var(--display);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--cta);
 }
-.menu-panel [role='radio'][aria-checked='true'] {
+.menu-empty {
+  font-size: 15px;
+  line-height: 1.4;
+  color: #c3ccd6;
+}
+/* What is typed: large, on a dark plate, with the amber edge while it is being written. */
+.menu :is(input.menu-field, .menu-field) {
+  height: 46px;
+  padding: 0 18px;
+  border: 0;
+  border-bottom: 3px solid rgba(207, 214, 221, 0.5);
+  background: rgba(2, 4, 6, 0.72);
+  font: 700 27px / 1 var(--display);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #fff;
+}
+.menu .menu-field:focus {
+  outline: none;
   border-color: var(--cta);
-  background: rgba(242, 181, 68, 0.2);
-  box-shadow: inset 0 -4px 0 var(--cta);
+  background: #2b210e;
 }
-.menu-panel [role='radio'] {
+.menu .menu-field::placeholder {
+  color: #8b97a3;
+}
+.menu .menu-field-code {
+  width: 9.4rem;
+  letter-spacing: 0.24em;
+  text-align: center;
+}
+.menu .menu-act-small {
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: 19px;
+}
+/* The profile: the mark on its plate, the numbers, the medals. */
+.menu-badge {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 152px;
+  height: 152px;
+  background: radial-gradient(circle at 50% 38%, #46525d, #171d22 72%);
+  box-shadow: inset 0 0 0 1px rgba(207, 214, 221, 0.4), inset 0 0 0 5px rgba(6, 8, 10, 0.75);
+}
+.menu-meter {
+  height: 14px;
+  margin: 5px 0 3px;
+  --blocks: repeating-linear-gradient(105deg, #000 0 8px, transparent 9px 12px);
+  mask: var(--blocks);
+  background: linear-gradient(90deg, var(--cta) var(--fill), rgba(207, 214, 221, 0.3) var(--fill));
+}
+.menu-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.menu-stats > div {
+  flex: 1 1 84px;
+  display: flex;
+  flex-direction: column-reverse;
+  padding: 8px 18px;
+  clip-path: var(--slant);
+  background: rgba(207, 214, 221, 0.1);
+}
+.menu-stats dt {
+  font: 500 17px / 1.1 var(--display);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #c3ccd6;
+}
+.menu-stats dd {
+  font: 700 38px / 1 var(--display);
+}
+.menu-medals {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
+}
+.menu-medals button {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  padding: 10px 0 8px;
+  background: rgba(207, 214, 221, 0.08);
+}
+.menu-medals button[aria-pressed='true'] {
+  background: linear-gradient(0deg, var(--cta) 0 4px, transparent 4px), rgba(207, 214, 221, 0.16);
+}
+.menu-medals button:focus-visible {
+  outline: none;
+  background: linear-gradient(0deg, var(--cta) 0 4px, transparent 4px), #5a4113;
+}
+/* The list of keys and gestures. */
+.menu-keys h3 {
+  font: 700 18px / 1.1 var(--display);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--cta);
+}
+.menu-keys :is(dl, dt) {
+  font-size: 14px;
+}
+.menu-keys dt {
+  font-weight: 600;
+  color: #fff;
+}
+.menu-keys dd {
+  color: #c3ccd6;
+}
+/* A dead end, an invitation, an error: what happened in large letters, and where to go. */
+.menu-message {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(620px, 100%);
+  margin: auto 0;
+  padding: 26px 34px 30px;
+  border-left: 6px solid var(--cta);
+  background: rgba(7, 9, 11, 0.93);
+}
+.menu-message[data-tone='err'] {
+  border-color: var(--err);
+}
+.menu-message :is(h1, .menu-message-title) {
+  font: 700 clamp(40px, 7vh, 66px) / 0.95 var(--display);
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+}
+.menu-message-text {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 16px;
+  line-height: 1.45;
+  color: #dfe4ea;
+}
+/* A single action inside a panel or on a card; the amber bar at the foot stays the main one. */
+.menu-act {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  padding: 0 28px;
+  clip-path: var(--slant);
+  background: #e9e5da;
+  font: 700 23px / 1 var(--display);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #14110a;
+  cursor: pointer;
+}
+.menu-act-main {
+  background: var(--cta);
+}
+.menu-act-plain {
+  background: rgba(207, 214, 221, 0.2);
+  color: #fff;
+}
+.menu-act:is([aria-disabled='true'], :disabled) {
+  opacity: 0.55;
+}
+.menu-act:hover {
+  background: var(--cta-hover);
+  color: #14110a;
+}
+.menu-act:focus-visible {
+  outline: none;
+  background: linear-gradient(90deg, #14110a 0 14px, transparent 14px), var(--cta-hover);
+  color: #14110a;
+  padding-left: 38px;
+}
+/* An amber bar is lit already: brighter, with a dark edge, and a step to the side. */
+.menu :is(.menu-big, .menu-launch):focus-visible {
+  outline: none;
+  background: #fff1cf;
+  box-shadow: inset 26px 0 0 #14110a;
+  padding-left: 44px;
+}
+/* The choices of a panel wear the menu's lettering, its slant and its amber. */
+.menu [role='radio'] {
+  border: 0;
+  border-radius: 0;
+  clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%);
+  background: rgba(207, 214, 221, 0.11);
   font-family: var(--display);
 }
-.menu-panel [role='radio'],
-.menu-panel [role='radio'] span:not(:has(*)) {
+.menu [role='radio']:hover {
+  background: rgba(207, 214, 221, 0.24);
+}
+.menu [role='radio'][aria-checked='true'] {
+  background: linear-gradient(0deg, var(--cta) 0 5px, transparent 5px), rgba(242, 181, 68, 0.28);
+}
+.menu [role='radio']:focus-visible {
+  outline: none;
+  background: linear-gradient(0deg, #fff 0 5px, transparent 5px), #7a5716;
+}
+.menu [role='radio'],
+.menu [role='radio'] span:not(:has(*)) {
   font-size: 18px;
   letter-spacing: 0.02em;
+}
+/* A row of a panel: what it is at the left, how it stands at the right, and the whole of it lights up. */
+.menu-option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 22px 6px 20px;
+  clip-path: var(--slant);
+  background: rgba(207, 214, 221, 0.09);
+  text-align: left;
+  cursor: pointer;
+}
+.menu-options {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.menu-option:hover {
+  background: rgba(207, 214, 221, 0.2);
+}
+.menu-option:focus-visible,
+.menu-option:has(:focus-visible) {
+  outline: none;
+  background: linear-gradient(90deg, var(--cta) 0 15px, transparent 15px), #5a4113;
+  padding-left: 30px;
+}
+.menu-option-name {
+  flex: 1;
+  min-width: 0;
+  font: 700 23px / 1.05 var(--display);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #fff;
+}
+.menu-option-name label {
+  cursor: inherit;
+}
+.menu-option small {
+  display: block;
+  margin-top: 2px;
+  font: 400 13px / 1.3 var(--font-geist-sans), sans-serif;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #c3ccd6;
+}
+.menu-option[data-danger] .menu-option-name > span {
+  color: #ff9d8f;
+}
+.menu-option-value {
+  flex-shrink: 0;
+  display: grid;
+  grid-auto-flow: column;
+  align-items: center;
+  gap: 2px;
+  font: 700 23px / 1 var(--display);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--cta);
+}
+.menu-option-value b {
+  min-width: 104px;
+  text-align: center;
+}
+.menu-option-value i {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 40px;
+}
+.menu-option-value i::before {
+  content: '';
+  width: 10px;
+  height: 16px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.menu-option-value i[data-step='-1']::before {
+  rotate: 180deg;
+}
+.menu-option-input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.menu-option-level {
+  position: relative;
+  flex-shrink: 0;
+  width: clamp(120px, 40%, 240px);
+  height: 40px;
+}
+.menu-option-level::before {
+  content: '';
+  position: absolute;
+  inset: 11px 0;
+  --blocks: repeating-linear-gradient(105deg, #000 0 8px, transparent 9px 12px);
+  mask: var(--blocks);
+  background: linear-gradient(90deg, var(--cta) var(--fill), rgba(207, 214, 221, 0.32) var(--fill));
+}
+.menu-option-level[data-off]::before {
+  background: rgba(207, 214, 221, 0.32);
+}
+.menu-option-level input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.menu-option-says {
+  width: 58px;
+  text-align: right;
+  font: 700 22px / 40px var(--display);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--cta);
 }
 .menu-arrow {
   width: 9px;
@@ -627,9 +979,9 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   align-items: center;
   gap: 7px;
   min-height: 36px;
-  padding: 0 11px;
-  border: 1px solid rgba(207, 214, 221, 0.35);
-  background: rgba(207, 214, 221, 0.06);
+  padding: 0 16px;
+  clip-path: var(--slant);
+  background: rgba(207, 214, 221, 0.13);
   font: 500 18px / 1.05 var(--display);
   letter-spacing: 0.03em;
 }
@@ -654,11 +1006,6 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   letter-spacing: 0;
   text-transform: none;
   color: var(--text-muted);
-}
-.menu-chip:hover,
-.menu-row:hover {
-  border-color: var(--cta);
-  color: var(--cta-hover);
 }
 .menu-big,
 .menu-panel .menu-quick {
@@ -777,11 +1124,6 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   padding: 12px var(--edge) 20px;
   overflow: hidden auto;
 }
-.menu-card h1 {
-  font: 700 40px / 1 var(--display);
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-}
 
 /* The briefing's top edge and what dims the picture under it (lobby/shell). */
 .menu-topbar {
@@ -797,7 +1139,7 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   gap: 4px;
   min-width: 44px;
   min-height: 44px;
-  font: 700 38px / 1 var(--font-menu, var(--font-geist-sans)), sans-serif;
+  font: 700 38px / 1 var(--display);
   letter-spacing: 0.02em;
   text-transform: uppercase;
   color: var(--text-strong);
@@ -813,21 +1155,36 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   position: fixed;
   z-index: 4;
   inset: 0;
-  display: grid;
-  place-content: center;
-  text-align: center;
   background: #020409;
   animation: menu-fade 360ms ease-in both;
 }
-.menu-curtain p:first-child {
-  font: 500 26px / 1.2 var(--display);
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: var(--cta);
+
+/* Upright and wider than a phone: the lines of the missions below the words, not beside them. */
+@media (max-aspect-ratio: 85/100) and (min-width: 48rem) {
+  .menu-front {
+    grid-template: 'logo plate' auto '. .' minmax(12px, 1fr) 'list list' auto 'mission mission' auto / minmax(0, auto) minmax(0, 1fr);
+    row-gap: 14px;
+  }
+  .menu-missions {
+    justify-self: start;
+  }
+  .menu-op-more {
+    right: auto;
+    left: 0;
+  }
 }
-.menu-curtain p:last-child {
-  font: 700 clamp(56px, 12vh, 120px) / 1 var(--display);
-  text-transform: uppercase;
+/* The words' darkness begins under the machine. */
+@media (max-aspect-ratio: 85/100) {
+  .menu-shade {
+    background: linear-gradient(0deg, rgba(6, 8, 10, 0.72) 0%, rgba(6, 8, 10, 0.56) 42%, transparent 60%), linear-gradient(180deg, rgba(6, 8, 10, 0.7) 0%, transparent 16%);
+  }
+  .menu-list::before {
+    display: none;
+  }
+  .menu[data-stage='title'] .menu-shade,
+  html:not([data-menu-seen]) .menu[data-stage='boot'] .menu-shade {
+    background: linear-gradient(180deg, rgba(6, 8, 10, 0.86) 0%, rgba(6, 8, 10, 0.66) 15%, transparent 27%), linear-gradient(0deg, rgba(6, 8, 10, 0.86) 6%, rgba(6, 8, 10, 0.5) 30%, transparent 52%);
+  }
 }
 
 /* A phone held upright: one column, the picture above the words. */
@@ -846,13 +1203,7 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   }
   .menu[data-stage='title'] .menu-logo,
   html:not([data-menu-seen]) .menu[data-stage='boot'] .menu-logo {
-    transform: translate(calc(50vw - var(--edge) - 50%), 20vh) scale(1.7);
-  }
-  .menu-shade {
-    background: linear-gradient(0deg, rgba(6, 8, 10, 0.7) 0%, rgba(6, 8, 10, 0.5) 52%, rgba(6, 8, 10, 0.4) 66%, transparent 84%), linear-gradient(180deg, rgba(6, 8, 10, 0.6) 0%, transparent 22%);
-  }
-  .menu-list::before {
-    background: rgba(6, 8, 10, 0.62);
+    transform: translate(calc(50vw - var(--edge) - 50%), 5vh) scale(1.7);
   }
   .menu-item {
     min-height: 44px;
@@ -883,27 +1234,26 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   }
   .menu-missions {
     width: 100%;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 6px;
   }
   .menu-mission {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    padding: 10px 14px;
+    width: 100%;
+    min-height: 44px;
   }
-  .menu-mission > * {
-    grid-column: 1;
+  .menu-mission > :nth-child(2) {
+    flex: 1;
+    max-width: none;
   }
-  .menu-mission-line svg {
-    display: none;
+  .menu-op-more {
+    left: 0;
+    right: 0;
   }
-  .menu-mission .menu-name {
-    font-size: 28px;
-  }
-  .menu-mission-do {
-    grid-area: 1 / 2 / span 4;
-    flex-direction: column;
-    gap: 0;
-    margin: 0;
+  /* The machine in the strip that a panel leaves. */
+  .menu-backdrop[data-panel] {
+    transform: translateY(-13dvh);
+    transition: transform 320ms var(--ease);
   }
   .menu-panel {
     inset: 30dvh 0 0;
@@ -924,6 +1274,27 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   }
   .menu-tabs {
     margin-top: 4px;
+  }
+  .menu-tabs:has(> :nth-child(5)) {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .menu-badge {
+    width: 116px;
+    height: 116px;
+  }
+  .menu-badge > span {
+    scale: 0.75;
+  }
+  .menu-option,
+  .menu-entry {
+    padding-inline: 16px 14px;
+  }
+  .menu-option-value b {
+    min-width: 84px;
+  }
+  .menu-message {
+    padding: 20px 22px 24px;
   }
   .menu-earth-box,
   .menu[data-screen='earth'] .menu-earth-box {
@@ -971,6 +1342,14 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
     grid-column: 1 / -1;
     margin: 0;
   }
+  .menu-plan {
+    flex-wrap: nowrap;
+    font-size: clamp(15px, 2.7vw, 20px);
+    white-space: nowrap;
+  }
+  .menu-item .menu-note {
+    display: none;
+  }
   .menu-play .menu-word {
     font-size: 68px;
   }
@@ -987,18 +1366,26 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   .menu-word {
     font-size: 27px;
   }
+  /* In the sky, clear of the machine. */
   .menu-missions {
-    width: min(290px, 100%);
+    grid-area: 2 / 2 / 4 / 3;
+    align-self: start;
+    flex-direction: column;
+    align-items: flex-end;
+    margin-top: 8px;
     gap: 6px;
   }
   .menu-mission {
-    padding: 8px 14px 6px;
+    min-height: 44px;
+    padding-right: 18px;
+    gap: 10px;
   }
   .menu-mission .menu-name {
-    font-size: 27px;
+    font-size: 23px;
   }
-  .menu-mission-do {
-    margin-top: 4px;
+  .menu-op-more {
+    top: calc(100% + 6px);
+    bottom: auto;
   }
   .menu-panel {
     width: 58vw;
@@ -1022,6 +1409,10 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
     padding: 0 16px;
     font-size: 19px;
   }
+  .menu-tabs:has(> :nth-child(4)) {
+    position: static;
+    margin-top: 2px;
+  }
   .menu-panel-foot {
     padding-block: 4px 6px;
   }
@@ -1039,6 +1430,9 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   }
 }
 @media (max-width: 47.99rem), (max-height: 520px) {
+  .menu-option:has(.menu-option-level) small {
+    display: none;
+  }
   .menu-hints {
     display: none;
   }
@@ -1066,6 +1460,44 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
 @media (max-width: 47.99rem) {
   .menu-plate-text {
     display: none;
+  }
+}
+/* A short phone: the smaller words in pairs, so that everything stands on one screen. */
+@media (max-width: 47.99rem) and (min-height: 521px) and (max-height: 740px) {
+  .menu-list {
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: start;
+    gap: 0 14px;
+  }
+  .menu-play {
+    grid-column: 1 / -1;
+  }
+  .menu-front {
+    row-gap: 8px;
+  }
+  .menu-play .menu-word {
+    font-size: 76px;
+  }
+  .menu-item {
+    padding-right: 14px;
+  }
+  .menu-word {
+    font-size: 28px;
+  }
+  .menu-item .menu-note {
+    display: none;
+  }
+}
+@media (max-width: 359px) {
+  .menu-logo {
+    width: 40vw;
+  }
+  .menu-word {
+    font-size: 25px;
+  }
+  .menu-label {
+    font-size: 16px;
   }
 }
 

@@ -38,6 +38,19 @@ export function nearest(from: Box, boxes: readonly Box[], dir: Direction): numbe
   return best;
 }
 
+/** Steps a slider or a list to the left or right, as its own arrow keys do. False for anything else. */
+export function adjust(el: Element | null, dir: Direction): boolean {
+  if (dir !== 'left' && dir !== 'right') return false;
+  if (el instanceof HTMLInputElement && el.type === 'range') {
+    if (dir === 'right') el.stepUp();
+    else el.stepDown();
+  } else if (el instanceof HTMLSelectElement) {
+    el.selectedIndex = Math.min(el.length - 1, Math.max(0, el.selectedIndex + (dir === 'right' ? 1 : -1)));
+  } else return false;
+  for (const type of ['input', 'change']) el.dispatchEvent(new Event(type, { bubbles: true }));
+  return true;
+}
+
 /** One reading of a standard gamepad. */
 export interface PadState {
   direction: Direction | null;

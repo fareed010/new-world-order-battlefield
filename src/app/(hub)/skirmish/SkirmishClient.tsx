@@ -102,7 +102,7 @@ const blocName = (id: string | null) => BLOCS.find((b) => b.id === id)?.name ?? 
 
 /** A selectable tile: teal while chosen. */
 const tile = (on: boolean) =>
-  `rounded-sm border transition-colors duration-150 ${on ? 'border-[var(--accent)] bg-[rgba(45,212,191,0.10)] text-[var(--text-strong)]' : 'border-[var(--line-strong)] bg-[var(--panel-raised)] text-[var(--text)] enabled:hover:border-[var(--accent)]'}`;
+  `rounded-sm border transition-colors duration-150 ${on ? 'border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] text-[var(--text-strong)]' : 'border-[var(--line-strong)] bg-[var(--panel-raised)] text-[var(--text)] enabled:hover:border-[var(--accent)]'}`;
 
 /** How an AI nation starts relative to the player (the plan preview), as a small badge. */
 function StartBadge({ n, mode, mySide }: { n: SkirmishPlanNation; mode: SkirmishMode; mySide: string | null }) {

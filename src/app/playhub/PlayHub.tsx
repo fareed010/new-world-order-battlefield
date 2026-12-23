@@ -4,55 +4,39 @@ import Link from 'next/link';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import type { RoomSettings } from '@/shared/types';
+import { getCountry } from '@/config/countries';
 import { relayStore } from '@/lib/relayClient';
-import { awaitReopen, createPrivateBriefing, joinAndSeat, rematchUrl } from '@/lib/quickPlay';
+import { awaitReopen, createPrivateBriefing, joinAndSeat } from '@/lib/quickPlay';
 import { requestInviteSheet } from '@/lib/invite';
 import PlayButton from '@/app/components/PlayButton';
 import ContinueCard from '@/app/home/ContinueCard';
+import { HomeLive } from '@/app/home/HomeLive';
+import OpenMatchesStrip from '@/app/home/OpenMatchesStrip';
+import SquadStrip from '@/app/home/SquadStrip';
+import { useNationChoice } from '@/app/home/useNationChoice';
 import CreateRoomCard from '@/app/lobby/screens/CreateRoomCard';
 import JoinByCodeForm from '@/app/lobby/screens/JoinByCodeForm';
-import NationPrimer from '@/app/lobby/screens/NationPrimer';
-import MenuMusic from '@/app/audio/MenuMusic';
-import Section from '@/app/shell/Section';
-import { showToast } from '@/app/toasts/toastStore';
 import { lobbyActions, useLobbySession } from '@/app/lobby/useLobbyActions';
-import { useProfile } from '@/app/identity/useProfile';
-import { lastSkirmishSummary } from '@/lib/skirmish';
+import { showToast } from '@/app/toasts/toastStore';
 import { useJoinByCode } from './useJoinByCode';
 
-/**
- * Shown on Join / Create briefing while the relay is unreachable (they need it; a skirmish does not).
- * Short on purpose: the one full message, with its Play vs AI action, is the offline notice above the
- * tiles (playtest 8: the same sentence showed under both forms and again as a toast).
- */
+/** Under Join and Create while the relay is unreachable: they need it. The notice above says the rest. */
 const OFFLINE_REASON = 'Needs the uplink: see the notice above.';
 
-function Tile({ id, title, copy, children }: { id: string; title: string; copy: string; children: React.ReactNode }) {
-  return (
-    <Section id={id} title={title}>
-      <p className="text-[14px] text-[var(--text-muted)]">{copy}</p>
-      {children}
-    </Section>
-  );
-}
-
-/** /play (docs/player-flows.md 6.2): PLAY, then four ways in. */
-export default function PlayHub({ initialCode = '' }: { initialCode?: string }) {
+/**
+ * Against real players (docs/player-flows.md 6.2), in the main menu's panel and on /play alike: rooms open now, a friend's
+ * code, a room of your own. QUICK MATCH stands at the panel's foot (QuickMatch below).
+ */
+export default function PlayHub() {
   const router = useRouter();
   const relay = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
   const [creating, setCreating] = useState(false);
   const { joining, joinError, join, offlineToast } = useJoinByCode();
-  const [createOpen, setCreateOpen] = useState(false);
   const { lostRoom } = useLobbySession();
-  // Polish loop 62: Quick skirmish replays the last setup, whose AI level may have stepped up: say which.
-  const last = useProfile().lastSkirmish;
-  const lastCopy = last?.ai.length
-    ? `Last: ${lastSkirmishSummary(last, { levels: true })}. One click.`
-    : null;
   const connected = relay.status !== 'closed';
-  // Already holding a briefing (the Continue card above says so): the create form starts folded.
+  /** Seated in a room already (the line above says so): a second one would leave it. */
   const holding = relay.lobby?.phase === 'waiting';
-  /** Join / Create briefing pressed while offline: point at the one offline notice instead of repeating it. */
+  /** Join or Create pressed while offline: point at the one offline notice instead of repeating it. */
   const showOfflineNotice = () => {
     const el = document.getElementById('playhub-offline');
     if (!el) return offlineToast();
@@ -111,14 +95,12 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
 
   return (
     <>
-      <MenuMusic />
-      <PlayButton shortcut />
       <ContinueCard rematch={false} />
       {lostRoom && (
         <div
           id="playhub-lost-room"
           role="status"
-          className="flex flex-col gap-3 rounded-sm border border-[var(--warn)]/60 bg-[var(--panel)] p-4 sm:flex-row sm:items-center"
+          className="flex flex-col gap-3 border-l-[5px] border-[var(--warn)] bg-[var(--warn-bg)] p-4 sm:flex-row sm:items-center"
         >
           <div className="flex flex-1 flex-col gap-1">
             <p className="text-[13px] font-semibold text-[var(--warn)]">Room lost</p>
@@ -128,7 +110,7 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
                 ? 'Reopen it with the same settings and code: your invite link works again.'
                 : awaiting === lostRoom.code
                   ? `Waiting for the host to reopen ${lostRoom.code}…`
-                  : 'Press Play or ask your host for a new invite.'}
+                  : 'Press Quick match, or ask your host for a new invite.'}
             </p>
           </div>
           <div className="flex gap-2">
@@ -141,7 +123,7 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
                   lobbyActions.clearLostRoom();
                   if (settings) void create(settings, code);
                 }}
-                className="min-h-[44px] flex-1 rounded-sm bg-[var(--cta)] px-4 text-[14px] font-bold text-[var(--on-cta)] hover:bg-[var(--cta-hover)] disabled:opacity-60 sm:flex-none"
+                className="menu-act"
               >
                 {creating ? 'Reopening…' : 'Reopen room'}
               </button>
@@ -149,7 +131,7 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
             <button
               type="button"
               onClick={() => lobbyActions.clearLostRoom()}
-              className="min-h-[44px] rounded-sm border border-[var(--line-strong)] px-4 text-[14px] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+              className="menu-act menu-act-plain"
             >
               Dismiss
             </button>
@@ -161,110 +143,49 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
           id="playhub-offline"
           role="status"
           tabIndex={-1}
-          className="flex flex-col gap-1 rounded-sm border border-[var(--warn)]/60 bg-[var(--panel)] p-4 outline-none focus:ring-2 focus:ring-[var(--warn)]"
+          className="flex flex-col gap-1 border-l-[5px] border-[var(--warn)] bg-[var(--warn-bg)] p-4 outline-none focus:ring-2 focus:ring-[var(--warn)]"
         >
           <p className="text-[13px] font-semibold text-[var(--warn)]">Uplink offline</p>
-          {/* No button of its own (playtest 10: PLAY vs AI above, this and Quick skirmish were three
-              stacked buttons doing the same thing): the hero PLAY already starts the offline skirmish. */}
           <p className="text-[13px] text-[var(--text-muted)]">
-            Can&apos;t reach HQ right now, so joining and opening briefings are paused. Play vs AI above starts a skirmish offline.
+            No answer from HQ right now. Rooms wait until it is back; PLAY in the main menu starts a battle against the AI without it.
           </p>
         </div>
       )}
-      {/* items-start: an open briefing form never stretches its neighbour into a tall empty tile. */}
-      <div className="@container">
-        <div className="grid grid-cols-1 items-start gap-x-5 gap-y-6 @min-[540px]:grid-cols-2">
-          <Tile id="browse" title="Browse matches" copy="Open briefings other commanders listed. Pick one and join.">
-            {/* Offline it reads as paused (the list needs the uplink); still a link: Matches explains why. */}
-            <Link
-              href="/matches"
-              className={`flex min-h-[44px] items-center justify-center rounded-sm border text-[14px] font-semibold ${
-                connected ? 'border-[var(--accent)] text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]' : 'border-[var(--line-strong)] text-[var(--text-muted)] hover:text-[var(--text-strong)]'
-              }`}
-            >
-              See open matches
-            </Link>
-          </Tile>
-          <Tile id="skirmish" title="Skirmish vs AI" copy={lastCopy ? `Offline, against computer commanders. ${lastCopy}` : 'Offline, against computer commanders. One rival, one click.'}>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => router.push(rematchUrl())}
-                className="min-h-[44px] flex-1 rounded-sm border border-[var(--accent)] text-[14px] font-semibold text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]"
-              >
-                Quick skirmish
-              </button>
-              <Link
-                href="/skirmish"
-                className="flex min-h-[44px] items-center rounded-sm border border-[var(--line-strong)] px-4 text-[14px] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
-              >
-                Customise
-              </Link>
-            </div>
-          </Tile>
-          <Tile id="join" title="Join with code" copy="A friend's 5-character room code, or their invite link.">
-            <JoinByCodeForm
-              labelledBy="join-title"
-              initialCode={initialCode}
-              disabled={!connected}
-              unavailableReason={OFFLINE_REASON}
-              onUnavailable={showOfflineNotice}
-              busy={joining}
-              error={joinError}
-              onJoin={(code, team) => void join(code, team)}
-            />
-          </Tile>
-          {/* Opens in its own cell (playtest 11: going full width moved it to a new row, leaving a hole beside Join). */}
-          <Tile id="create" title="Create briefing" copy="Your own room: map, mode, seats and AI. Invite only unless you list it.">
-            {createOpen && !holding ? (
-              <CreateRoomCard
-                disabled={!connected}
-                unavailableReason={OFFLINE_REASON}
-                onUnavailable={showOfflineNotice}
-                busy={creating}
-                onCreate={(s) => void create(s)}
-                primary={false}
-              />
-            ) : holding ? (
-              // Polish loop 67: already hosting a waiting briefing, the form never opened and the click did
-              // nothing visible. Lead back to that briefing instead.
-              <button
-                type="button"
-                onClick={() => router.push('/lobby')}
-                className="min-h-[44px] rounded-sm border border-[var(--accent)] text-[14px] font-semibold text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]"
-              >
-                Back to briefing {relay.lobby?.matchId}
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  aria-expanded={false}
-                  aria-disabled={!connected}
-                  onClick={() => {
-                    // Polish loop 67: offline it looked fully active and opened a form that could not create.
-                    if (!connected) return showOfflineNotice();
-                    setCreateOpen(true);
-                    // The button unmounts: move focus to the form's first control instead of dropping it to <body>.
-                    requestAnimationFrame(() => {
-                      document.querySelector<HTMLElement>('#create input, #create select, #create button, #create [tabindex="0"]')?.focus({ preventScroll: true });
-                      // Bring the form's Create briefing button into view (the least scroll that shows it).
-                      document.getElementById('entry-create')?.scrollIntoView({ block: 'nearest' });
-                    });
-                  }}
-                  className={`min-h-[44px] rounded-sm border text-[14px] font-semibold ${
-                    connected ? 'border-[var(--line-strong)] text-[var(--text-strong)] hover:border-[var(--accent)]' : 'border-[var(--line-strong)] text-[var(--text-muted)] hover:text-[var(--text-strong)]'
-                  }`}
-                >
-                  Set up a briefing
-                </button>
-                {!connected && <p className="min-h-4 text-xs text-[var(--warn)]">{OFFLINE_REASON}</p>}
-              </>
-            )}
-          </Tile>
-        </div>
-      </div>
-      <NationPrimer />
+      <OpenMatchesStrip />
+      <section id="join" aria-labelledby="join-title">
+        <h2 id="join-title" className="menu-label mb-2">
+          Join with a code
+        </h2>
+        <JoinByCodeForm
+          labelledBy="join-title"
+          initialCode=""
+          disabled={!connected}
+          unavailableReason={OFFLINE_REASON}
+          onUnavailable={showOfflineNotice}
+          busy={joining}
+          error={joinError}
+          onJoin={(code, team) => void join(code, team)}
+        />
+      </section>
+      {!holding && (
+        <section id="create" aria-labelledby="create-title">
+          <h2 id="create-title" className="menu-label mb-2">
+            Your own room
+          </h2>
+          <CreateRoomCard disabled={!connected} unavailableReason={OFFLINE_REASON} onUnavailable={showOfflineNotice} busy={creating} onCreate={(settings) => void create(settings)} />
+        </section>
+      )}
+      <SquadStrip />
+      <HomeLive />
+      <Link href="/matches" className="menu-link self-start">
+        All matches and live battles
+      </Link>
     </>
   );
+}
+
+/** The panel's amber bar: into the best open room, for the nation chosen in the menu. */
+export function QuickMatch() {
+  const [nation] = useNationChoice();
+  return <PlayButton nation={getCountry(nation).name} />;
 }

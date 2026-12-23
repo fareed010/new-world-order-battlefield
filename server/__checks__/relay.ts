@@ -421,7 +421,7 @@ test('CHECK_CODE (playtest 6): OPEN, ROOM_NOT_FOUND, ROOM_FULL, WRONG_PHASE; no 
   // A LIST_MATCHES token per check (a burst of 3): a fresh connection for the later ones.
   eq(check(v, ` ${code.toLowerCase()} `), `${code}:OPEN`, 'open room (code normalised)');
   // Playtest 11: the invite card says who invites and to what.
-  eq(v.ofType('CODE_STATUS').at(-1)!.briefing, { hostName: 'Host', mapId: host.lastLobby().settings.mapId, humans: 1, maxPlayers: 2, aiNations: 0 }, 'OPEN carries the briefing');
+  eq(v.ofType('CODE_STATUS').at(-1)!.briefing, { hostName: 'Host', mapId: host.lastLobby().settings.mapId, humans: 1, maxPlayers: 2, aiNations: 0 }, 'OPEN carries the room');
   eq(host.lastLobby().players.length, 1, 'checking takes no seat');
   eq(check(v, 'ZZZZZ'), 'ZZZZZ:ROOM_NOT_FOUND', 'unknown code');
   join(new TestClient(relay), code);
@@ -3109,7 +3109,7 @@ test('polish 16: a seat whose grace expires after the finish can still REGROUP f
   const fresh = new TestClient(relay);
   fresh.send({ type: 'REGROUP', matchId: config.matchId, seat, token: tokens[2] });
   eq(fresh.errors(), [], 'the expired seat still regroups with its token');
-  eq(fresh.lastLobby().phase, 'waiting', 'into a fresh briefing');
+  eq(fresh.lastLobby().phase, 'waiting', 'into a fresh room');
 }, { ...PROD_ABUSE, ...NO_PACING });
 
 test('playtest 5: a seat released mid-match whose battle then ended is told so and offered the squad regroup', 3, (relay) => {
@@ -3207,7 +3207,7 @@ const lobbyRejoin = (matchId: string, seat: string, token: string) => ({
   submittedThrough: -1,
 });
 
-test('polish 28: a lone host whose link blips in the briefing keeps the room, its code, its nation and host rights', 2, (relay) => {
+test('polish 28: a lone host whose link blips in the room keeps the room, its code, its nation and host rights', 2, (relay) => {
   clock.t = 1_000_000;
   const host = new TestClient(relay);
   const token = host.ofType('WELCOME')[0].reconnectToken;
@@ -3239,7 +3239,7 @@ test('polish 28: a lone host whose link blips in the briefing keeps the room, it
   eq(back.ofType('START_MATCH').length, 1, 'the returned host starts the match');
 }, PROD_ABUSE);
 
-test('polish 28: an away seat holds the start; once its grace runs out it leaves the briefing', 2, (relay) => {
+test('polish 28: an away seat holds the start; once its grace runs out it leaves the room', 2, (relay) => {
   clock.t = 1_000_000;
   const host = new TestClient(relay);
   create(host, 'Host');
@@ -3258,7 +3258,7 @@ test('polish 28: an away seat holds the start; once its grace runs out it leaves
   host.close();
   clock.t += DISCONNECT_GRACE_MS;
   relay.heartbeat();
-  eq(relay.roomCount, 0, 'an empty briefing is gone after the last grace');
+  eq(relay.roomCount, 0, 'an empty room is gone after the last grace');
 }, PROD_ABUSE);
 
 test('playtest 6: QUICK_PLAY after a reload takes the held seat back; it never seats a copy next to its own ghost', 2, (relay) => {
@@ -4167,7 +4167,7 @@ test('L12: QUICK_PLAY ignores private rooms, prefers quick rooms, falls back to 
   const k3 = new TestClient(relay, '10.4.0.4');
   quickPlay(k3, 'K third');
   eq(k3.lastLobby().matchId, customRoom, 'the kicked address falls back to the custom listed room once its host picked a nation');
-  eq(relay.roomCount, 3, 'no new room while a listed briefing has a free seat');
+  eq(relay.roomCount, 3, 'no new room while a listed room has a free seat');
   eq(custom.lastLobby().players.length, 2, 'the custom host sees the quick player join');
 });
 
@@ -4326,7 +4326,7 @@ test('polish 20: REGROUP after a quick-play match opens a private room; a strang
   a.send({ type: 'REGROUP' });
   eq(a.errors(), [], 'no error');
   const fresh = a.lastLobby();
-  eq([fresh.phase, fresh.settings.listed, fresh.settings.quickPlay], ['waiting', false, false], 'a private squad briefing');
+  eq([fresh.phase, fresh.settings.listed, fresh.settings.quickPlay], ['waiting', false, false], 'a private squad room');
   const stranger = new TestClient(relay, '10.22.0.3');
   quickPlay(stranger, 'Stranger');
   assert(stranger.lastLobby().matchId !== fresh.matchId, 'QUICK_PLAY does not take a squad seat');
@@ -4369,7 +4369,7 @@ test('polish 13: a seat whose socket dropped after the finish regroups from a fr
   fresh.send({ type: 'REGROUP', matchId: config.matchId, seat, token: tokens[0] });
   eq(fresh.errors(), [], 'the old seat token re-attaches the connection');
   const lobby = fresh.lastLobby();
-  eq([lobby.phase, lobby.hostId, lobby.players.map((p) => p.name)], ['waiting', fresh.id, ['S0']], 'a fresh briefing under the old call sign');
+  eq([lobby.phase, lobby.hostId, lobby.players.map((p) => p.name)], ['waiting', fresh.id, ['S0']], 'a fresh room under the old call sign');
   eq(b.ofType('REGROUP_OFFER').map((o) => [o.code, o.name]), [[lobby.matchId, 'S0']], 'squadmates are offered it');
 }, { disconnectGraceMs: DISCONNECT_GRACE_MS });
 
@@ -4756,7 +4756,7 @@ test('polish 68: a seat released by the stall loop keeps its token: REJOIN learn
   const fresh = new TestClient(relay);
   fresh.send({ type: 'REGROUP', matchId: config.matchId, seat, token });
   eq(fresh.errors(), [], 'the released seat regroups with its token');
-  eq(fresh.lastLobby().phase, 'waiting', 'into a fresh briefing');
+  eq(fresh.lastLobby().phase, 'waiting', 'into a fresh room');
 }, { ...PROD_ABUSE, ...NO_PACING, ...quiet });
 
 // --- Polish loop 18 ---
@@ -5335,7 +5335,7 @@ test('polish 26: a solo seat against AI whose socket dropped after the finish ca
   back.send({ type: 'REGROUP', matchId: config.matchId, seat, token });
   eq(back.errors(), [], 'regroup from the stub');
   const lobby = back.lastLobby();
-  eq([lobby.phase, lobby.settings.aiNations?.map((n) => n.countryId)], ['waiting', ['china']], 'a fresh briefing with the saved settings');
+  eq([lobby.phase, lobby.settings.aiNations?.map((n) => n.countryId)], ['waiting', ['china']], 'a fresh room with the saved settings');
   clock.t += 11 * 60_000;
   relay.sweep();
   const late = new TestClient(relay);
@@ -5775,7 +5775,7 @@ test('polish 30: solo rooms with an instant match_over cannot flood the feed wit
   assert(kinds.length <= cap, `at most ${cap} feed events from one address in 30 s, got ${kinds.length} (${kinds.filter((k) => k === 'match_won').length} match_won)`);
 }, { ...PROD_ABUSE, tallyMinMatchTicks: 0 });
 
-test('polish 30: KICK of a briefing seat in its reconnect grace bans its address too', 2, (relay) => {
+test('polish 30: KICK of a room seat in its reconnect grace bans its address too', 2, (relay) => {
   clock.t = 1_000_000;
   const host = new TestClient(relay, '10.0.0.1');
   create(host);
@@ -6272,7 +6272,7 @@ test('polish 67: after a restart and a reopen under the old code, a guest REJOIN
       [['REJOIN_FAILED', true, false]],
       'the guest is told the battle is gone (void / reopen flow), not away too long',
     );
-    eq(host2.lastLobby().players.length, 1, 'the reopened briefing is untouched');
+    eq(host2.lastLobby().players.length, 1, 'the reopened room is untouched');
   } finally {
     fresh.dispose();
   }

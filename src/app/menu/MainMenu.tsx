@@ -17,13 +17,13 @@ import { cancelQuickPlay, isBusy, playVsAiUrl, quickPlayStore } from '@/lib/quic
 import { menuSeen, type PanelId } from './boot';
 import CampaignPanel from './CampaignPanel';
 import { Hints, Plate } from './chrome';
-import { menuFont } from './font';
 import { useLaunch } from './launch';
 import Logo from './Logo';
 import MenuEarth from './MenuEarth';
 import MissionCard from './MissionCard';
 import MultiplayerPanel from './MultiplayerPanel';
 import { BattlefieldPanel, NationPanel } from './NationPanel';
+import { Deploying } from './Deploying';
 import { closePanel, openPanel, usePanel } from './panels';
 import { useHydrated } from './useHydrated';
 import { useSteering, type Device } from './useSteering';
@@ -63,6 +63,12 @@ export default function MainMenu() {
     else if (from) root.current.querySelector<HTMLElement>(`[data-item="${ITEM_OF[from]}"]`)?.focus({ preventScroll: true });
   }, [panel]);
 
+  // From the title, and back from a page: the keys start at the lit word.
+  useEffect(() => {
+    const at = document.activeElement;
+    if (stage === 'menu' && !panel && at?.contains(root.current)) root.current?.querySelector<HTMLElement>('[data-lit="true"]')?.focus({ preventScroll: true });
+  }, [stage, panel]);
+
   const enter = () => menuSeen.set(true);
   const play = () => flight.launch(playVsAiUrl);
   const device = useSteering(root, {
@@ -98,7 +104,7 @@ export default function MainMenu() {
       data-menu
       data-stage={stage}
       data-panel={panel ?? undefined}
-      className={`menu ${menuFont.variable}`}
+      className="menu"
       onFocus={(e) => setLit(((e.target as HTMLElement).dataset.item as ItemId | undefined) ?? null)}
       onBlur={(e) => {
         if (!e.relatedTarget) setLit(((e.target as HTMLElement).dataset.item as ItemId | undefined) ?? 'play');
@@ -154,9 +160,8 @@ export default function MainMenu() {
       {panel === 'battlefield' && <BattlefieldPanel {...flight} />}
       <Hints device={device} canGoBack={panel !== null} />
       {flight.to !== null && (
-        <div role="status" className="menu-curtain">
-          <p>Deploying</p>
-          <p>{flight.to}</p>
+        <div className="menu-curtain">
+          <Deploying to={flight.to} who={flight.who} />
         </div>
       )}
     </div>

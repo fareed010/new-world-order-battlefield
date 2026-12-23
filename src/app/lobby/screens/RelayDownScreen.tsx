@@ -2,13 +2,8 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import Panel from '../ui/Panel';
+import { ErrorCard, HqLink, errorBtn } from '@/app/shell/ErrorCard';
 import { PLAY_VS_AI } from '@/lib/quickPlay';
-
-// The hub's offline buttons (/matches 'Uplink offline'): uppercase mono, CTA first, outlined secondaries.
-const BTN = 'flex min-h-[44px] items-center justify-center rounded-sm px-4 text-[13px] font-semibold';
-const BTN_PRIMARY = `${BTN} bg-[var(--cta)] font-bold text-[var(--on-cta)] hover:bg-[var(--cta-hover)]`;
-const BTN_SECONDARY = `${BTN} border border-[var(--line-strong)] text-[var(--text-strong)] hover:border-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-55`;
 
 /** How long Retry shows "Retrying…" before the screen says the network is still unreachable. */
 const RETRY_FEEDBACK_MS = 1200;
@@ -18,8 +13,7 @@ const RETRY_FEEDBACK_MS = 1200;
  * shows "Retrying…" for a moment, then "Still unreachable (attempt N)" if this screen is still up (a
  * successful reconnect replaces the screen). `context` names what the player was trying to do, e.g.
  * the invite code, so an invite link does not lose its meaning. Wording and buttons match the hub's
- * offline states ('Uplink offline', PLAY vs AI, Retry); "Back to HQ" is the way out, since
- * these screens sit outside the hub navigation.
+ * offline states ('Uplink offline', PLAY vs AI, Retry).
  */
 export default function RelayDownScreen({
   onRetry,
@@ -49,34 +43,32 @@ export default function RelayDownScreen({
   };
   const working = busy || retrying;
   return (
-    <div className="flex flex-1 items-center justify-center py-12">
-      <Panel className="w-full max-w-[480px]" as="section" labelledBy="relay-down-title">
-        <p className="text-[13px] font-semibold text-[var(--warn)]">Uplink offline</p>
-        <h1 id="relay-down-title" className="text-xl font-semibold text-[var(--text-strong)] sm:text-2xl">
-          {context ?? "Can't reach HQ"}
-        </h1>
-        <p className="text-sm text-[var(--text-muted)]">HQ is not answering right now. Your call sign is saved.</p>
-        <div className="flex flex-wrap gap-2">
+    <ErrorCard
+      kicker="Uplink offline"
+      title={context ?? "Can't reach HQ"}
+      tone="warn"
+      actions={
+        <>
           {onOffline ? (
-            <button type="button" data-sfx="deploy" onClick={onOffline} className={BTN_PRIMARY}>
+            <button type="button" data-sfx="deploy" onClick={onOffline} className={errorBtn.primary}>
               {PLAY_VS_AI}
             </button>
           ) : (
-            <Link href="/skirmish" className={BTN_PRIMARY}>
+            <Link href="/skirmish" className={errorBtn.primary}>
               {PLAY_VS_AI}
             </Link>
           )}
-          <button type="button" onClick={retry} disabled={working} aria-busy={working || undefined} className={BTN_SECONDARY}>
+          <button type="button" onClick={retry} disabled={working} aria-busy={working || undefined} className={errorBtn.outline}>
             {working ? 'Retrying…' : 'Retry'}
           </button>
-          <Link href="/" className={BTN_SECONDARY}>
-            Back to HQ
-          </Link>
-        </div>
-        <p role="status" aria-live="polite" className="min-h-4 text-[13px] text-[var(--text-dim)]">
-          {working ? 'Calling HQ…' : attempts > 0 ? `Still unreachable · attempt ${attempts}` : ''}
-        </p>
-      </Panel>
-    </div>
+          <HqLink />
+        </>
+      }
+    >
+      <p>HQ is not answering right now. Your call sign is saved.</p>
+      <p role="status" aria-live="polite" className="min-h-5">
+        {working ? 'Calling HQ…' : attempts > 0 ? `Still unreachable · attempt ${attempts}` : ''}
+      </p>
+    </ErrorCard>
   );
 }

@@ -3,7 +3,6 @@
 import { useRef, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { Hints, Plate } from '@/app/menu/chrome';
-import { menuFont } from '@/app/menu/font';
 import Logo from '@/app/menu/Logo';
 import Panel, { Back } from '@/app/menu/Panel';
 import { useSteering } from '@/app/menu/useSteering';
@@ -14,7 +13,7 @@ function Overlay({ size, back, earth, children }: { size: string; back: string; 
   const router = useRouter();
   const device = useSteering(root, { anyKey: null, back: () => router.push(back) });
   return (
-    <div ref={root} data-menu data-screen={size} className={`menu ${menuFont.variable}`}>
+    <div ref={root} data-menu data-screen={size} className="menu">
       {earth}
       <div className="menu-shade" />
       {children}

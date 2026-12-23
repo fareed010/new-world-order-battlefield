@@ -250,9 +250,8 @@ async function brief(a: Player, b: Player): Promise<void> {
   await Promise.all([a.page.goto(`${ORIGIN}/play`, { waitUntil: 'domcontentloaded' }), b.page.goto(`${ORIGIN}/play`, { waitUntil: 'domcontentloaded' })]);
   const create = a.page.locator('#entry-create');
   // A click before the page has woken up does nothing.
-  await until('the briefing form', async () => (await create.isVisible()) || void (await a.page.getByRole('button', { name: 'Set up a briefing' }).click({ timeout: 1000 }).catch(() => undefined)));
-  await create.click({ timeout: 5000 });
-  await a.page.waitForURL('**/lobby**');
+  await create.waitFor({ timeout: 10_000 });
+  await until('the lobby', async () => a.page.url().includes('/lobby') || void (await create.click({ timeout: 1000 }).catch(() => undefined)));
   const code = await until('a room code', () => a.line.room);
   await b.page.goto(`${ORIGIN}/join/${code}`, { waitUntil: 'domcontentloaded' });
   await b.page.waitForURL('**/lobby**');
@@ -265,7 +264,7 @@ async function brief(a: Player, b: Player): Promise<void> {
   // The relay picks the match's input delay from the pings the pages report.
   await sleep(2500);
   for (const p of [a, b]) await p.page.locator('#ready').click({ timeout: 10_000 });
-  said(`both ready in briefing ${code}`);
+  said(`both ready in room ${code}`);
 }
 
 async function duel(a: Player, b: Player): Promise<void> {
@@ -413,7 +412,7 @@ const GRAPHICS_MB = 440;
 const HANDOVER_MB = 560;
 
 async function weigh(p: Player): Promise<void> {
-  await until(`the Earth of the briefing to leave ${p.name}'s page`, () => p.page.evaluate<boolean>(`!document.querySelector('[data-earth-fall]')`), 5000);
+  await until(`the Earth of the room to leave ${p.name}'s page`, () => p.page.evaluate<boolean>(`!document.querySelector('[data-earth-fall]')`), 5000);
   const { now, peak, largest } = await p.page.evaluate('({ now: __graphicsMemory.now(), peak: __graphicsMemory.peak(), largest: __graphicsMemory.largest(6) })') as { now: number; peak: number; largest: string[] };
   said(`${p.name} keeps ${now} MB on the graphics card, ${peak} MB at most on the way`);
   if (peak > HANDOVER_MB) faults.push(`${p.name} had ${peak} MB on the graphics card on the way into the battle, more than ${HANDOVER_MB}`);

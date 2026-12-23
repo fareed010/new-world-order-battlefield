@@ -38,7 +38,7 @@ export default function Toast({ toast }: { toast: ToastMsg }) {
                   a.onClick();
                 }}
                 className={`min-h-[36px] rounded-sm border px-3 text-[13px] font-semibold ${
-                  i === 0 ? 'border-[var(--accent)] text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]' : 'border-[var(--line-strong)] text-[var(--text-muted)] hover:text-[var(--text-strong)]'
+                  i === 0 ? 'border-[var(--accent)] text-[var(--accent)] hover:bg-[color-mix(in_srgb,var(--accent)_8%,transparent)]' : 'border-[var(--line-strong)] text-[var(--text-muted)] hover:text-[var(--text-strong)]'
                 }`}
               >
                 {a.label}

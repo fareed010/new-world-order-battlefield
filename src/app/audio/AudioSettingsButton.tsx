@@ -84,7 +84,7 @@ export default function AudioSettingsButton({
   const trigger =
     variant === 'hud'
       ? 'h-9 w-full gap-1.5 border border-[var(--line-strong)] px-2 text-[13px] font-medium text-[var(--text)] hover:bg-[var(--panel-raised)] pointer-coarse:h-11'
-      : 'h-9 min-w-9 gap-1.5 rounded-sm border border-[#1f2a36] bg-[rgba(13,19,26,0.85)] px-2 text-[13px] hover:border-[#2dd4bf] hover:text-[#f8fafc]';
+      : 'h-9 min-w-9 gap-1.5 rounded-sm border border-[#1f2a36] bg-[rgba(13,19,26,0.85)] px-2 text-[13px] hover:border-[var(--accent)] hover:text-[#f8fafc]';
 
   return (
     <div

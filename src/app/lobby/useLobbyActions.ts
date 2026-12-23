@@ -283,7 +283,7 @@ function onMessage(msg: ServerMessage) {
         msg.code === 'ROOM_NOT_FOUND'
           ? {
               title: 'Room lost',
-              body: `${lostCode ? `Room ${lostCode}` : 'Your room'} closed while the link was down (HQ may have restarted). Start a new briefing or press Play.`,
+              body: `${lostCode ? `Room ${lostCode}` : 'Your room'} closed while the link was down (HQ may have restarted). Start a new room or press Play.`,
               tone: 'warning',
               durationMs: 10_000,
             }

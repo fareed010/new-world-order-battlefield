@@ -2,8 +2,8 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 /**
- * Error / 404 card in the hub's briefing look (needs a `.briefing` ancestor for its tokens). Shared by
- * the hub error boundary (inside the menus' frame), the root error boundary and the 404 page.
+ * A dead end or an error in the menus' look (menu/menu.css, under a `.briefing` ancestor for its tokens): the error
+ * boundaries, the 404 page, an invitation that failed and the battles that are over.
  */
 export function ErrorCard({
   kicker,
@@ -13,35 +13,27 @@ export function ErrorCard({
   actions,
 }: {
   kicker: string;
-  title: string;
+  title: ReactNode;
   tone: 'err' | 'warn';
   children: ReactNode;
   actions: ReactNode;
 }) {
   return (
-    <div role={tone === 'err' ? 'alert' : undefined} className="flex flex-1 items-center justify-center p-6">
-      <section className="bf-ticks w-[min(32rem,100%)] rounded-sm border border-[var(--line)] bg-[var(--panel)] p-8 text-center text-sm text-[var(--text)] shadow-2xl">
-        <div className={`text-[12px] ${tone === 'err' ? 'text-[var(--err)]' : 'text-[var(--warn)]'}`}>
-          {kicker}
-        </div>
-        <h1 className="mt-2 text-2xl font-bold text-[var(--text-strong)]">{title}</h1>
-        <div className="mt-4 text-[var(--text-muted)]">{children}</div>
-        <div className="mt-6 flex flex-wrap justify-center gap-2">{actions}</div>
-      </section>
-    </div>
+    <section role={tone === 'err' ? 'alert' : undefined} data-tone={tone} className="menu-message">
+      <p className="menu-label">{kicker}</p>
+      <h1>{title}</h1>
+      <div className="menu-message-text">{children}</div>
+      <div className="flex flex-wrap gap-2">{actions}</div>
+    </section>
   );
 }
 
-const BTN = 'flex min-h-[44px] items-center rounded-sm px-4 text-[14px] font-semibold';
-export const errorBtn = {
-  primary: `${BTN} bg-[var(--cta)] text-[var(--on-cta)] hover:bg-[var(--cta-hover)]`,
-  outline: `${BTN} border border-[var(--line-strong)] bg-[var(--panel-raised)] text-[var(--text-strong)] hover:border-[var(--accent)]`,
-};
+export const errorBtn = { primary: 'menu-act menu-act-main', outline: 'menu-act menu-act-plain' };
 
 export function HqLink({ primary = false }: { primary?: boolean }) {
   return (
     <Link href="/" className={primary ? errorBtn.primary : errorBtn.outline}>
-      Back to HQ
+      Main menu
     </Link>
   );
 }

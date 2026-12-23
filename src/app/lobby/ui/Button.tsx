@@ -9,7 +9,7 @@ const VARIANTS: Record<ButtonVariant, string> = {
     'bg-[var(--cta)] text-[var(--on-cta)] font-semibold hover:bg-[var(--cta-hover)] border border-transparent',
   secondary:
     'border border-[var(--line-strong)] bg-[var(--panel-raised)] text-[var(--text-strong)] hover:border-[var(--accent)]',
-  outline: 'border border-[var(--accent)] text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)] font-semibold',
+  outline: 'border border-[var(--accent)] text-[var(--accent)] hover:bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] font-semibold',
   ghost: 'border border-transparent text-[var(--text-muted)] hover:text-[var(--text-strong)] hover:bg-[rgba(148,163,184,0.08)]',
   danger: 'border border-[var(--err-line)] bg-[var(--err-bg)] text-[var(--err)] hover:border-[var(--err)] font-semibold',
 };

@@ -5,7 +5,7 @@ import { getAudio } from '@/app/audio/engine';
 import { letterKey } from '@/app/audio/muteKey';
 import { isTextEntry } from '@/app/audio/textEntry';
 import { getProfileSnapshot } from '@/lib/profile';
-import { nearest, readPad, type Direction } from './steer';
+import { adjust, nearest, readPad, type Direction } from './steer';
 
 const ARROWS: Readonly<Record<string, Direction>> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 const REACHABLE = 'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), summary';
@@ -30,6 +30,9 @@ function scroll(root: HTMLElement, dir: Direction): boolean {
 /** The item that glows although the focus is nowhere. */
 const lit = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[data-lit="true"]')].find(shown) ?? null;
 
+/** The place of a control on the screen: a row's slider stands for the whole row. */
+const placeOf = (el: HTMLElement) => (el.closest('.menu-option') ?? el).getBoundingClientRect();
+
 /** Moves the focus over what is on the screen. In a group of radios it chooses as it goes. False when nothing lies there. */
 function steer(root: HTMLElement, dir: Direction): boolean {
   const all = [...root.querySelectorAll<HTMLElement>(REACHABLE)].filter(shown);
@@ -42,7 +45,7 @@ function steer(root: HTMLElement, dir: Direction): boolean {
   const upright = dir === 'up' || dir === 'down';
   const column = upright ? from.closest('[data-column]') : null;
   const others = all.filter((el) => el !== from && (!column || column.contains(el)));
-  let to: HTMLElement | undefined = others[nearest(from.getBoundingClientRect(), others.map((el) => el.getBoundingClientRect()), dir)];
+  let to: HTMLElement | undefined = others[nearest(placeOf(from), others.map(placeOf), dir)];
   // The main menu goes round.
   if (!to && column) to = dir === 'down' ? others[0] : others.at(-1);
   if (!to) return scroll(root, dir);
@@ -83,8 +86,9 @@ export function useSteering(root: RefObject<HTMLElement | null>, { anyKey, back,
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !root.current) return;
     const at = e.target as HTMLElement;
     const over = dialogOver();
-    const inside = at === document.body || root.current.contains(at) || over?.contains(at);
-    if (!inside) return;
+    // A click beside everything, or the skip link, leaves the focus on what the menu stands in.
+    const nowhere = at.contains(root.current) && at !== root.current;
+    if (!nowhere && !root.current.contains(at) && !over?.contains(at)) return;
     setDevice('keys');
     if (anyKey) {
       if (e.repeat || e.key === 'Shift' || e.key === 'Tab') return;
@@ -107,7 +111,7 @@ export function useSteering(root: RefObject<HTMLElement | null>, { anyKey, back,
       back();
     } else if (over) {
       return;
-    } else if ((e.key === 'Enter' || e.key === ' ') && at === document.body && !e.repeat) {
+    } else if ((e.key === 'Enter' || e.key === ' ') && nowhere && !e.repeat) {
       e.preventDefault();
       press();
     } else if (play && letterKey(e) === 'p' && !e.repeat && !isTextEntry(at) && getProfileSnapshot().prefs.letterShortcuts) {
@@ -122,7 +126,9 @@ export function useSteering(root: RefObject<HTMLElement | null>, { anyKey, back,
     if (anyKey) return anyKey();
     const over = dialogOver();
     if (what === 'confirm') press();
-    else if (what !== 'back') steer(over ?? root.current, what);
+    else if (what !== 'back') {
+      if (!adjust(document.activeElement, what)) steer(over ?? root.current, what);
+    }
     else if (over) over.dispatchEvent(new Event('cancel', { cancelable: true }));
     else back();
   });

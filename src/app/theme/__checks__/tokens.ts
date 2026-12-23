@@ -68,7 +68,7 @@ const defined = new Set(sources.flatMap(([, s]) => [...s.matchAll(/(--[\w-]+)['"
 for (const [f, s] of sources) {
   // A fallback, var(--x, y), is allowed to be undefined. Font variables come from next/font.
   for (const m of s.matchAll(/var\((--[\w-]+)\)/g)) {
-    if (!m[1].startsWith('--font-geist')) need(defined.has(m[1]), `${f}: ${m[1]} is not defined in globals.css`);
+    if (!m[1].startsWith('--font-')) need(defined.has(m[1]), `${f}: ${m[1]} is not defined in globals.css`);
   }
 }
 

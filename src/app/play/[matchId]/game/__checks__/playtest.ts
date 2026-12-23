@@ -597,7 +597,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     ];
     check(regroupOfferCopy({ seats }, 'a', 'IRON-99').title === 'IRON-99 wants a rematch', 'regroup offer: an opponent offers a rematch (playtest 9)');
     check(!/squad/i.test(regroupOfferCopy({ seats }, 'a', 'IRON-99').body), 'regroup offer: an opponent is not "squad" (playtest 9)');
-    check(regroupOfferCopy({ seats }, 'a', 'WOLF-3').body === 'Same squad, new briefing.', 'regroup offer: a squadmate regroups the squad');
+    check(regroupOfferCopy({ seats }, 'a', 'WOLF-3').body === 'Same squad, new room.', 'regroup offer: a squadmate regroups the squad');
   }
   check(!/destroyed/.test(remnantText('Iran', { units: 4, surrenderInS: 120, hasMcv: true })), 'remnant chip: a packed-up base (MCV) is not "destroyed" (playtest 9)');
   check(remnantText('Iran', { units: 1, surrenderInS: 30, hasMcv: false }) === 'Iran: base destroyed · surrenders in 30s (1 unit on map)', 'remnant chip: no MCV left');
@@ -766,7 +766,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(/handleMuteKey/.test(ge) && /toggleMasterMute/.test(ge) && !/rgba\(244,63,94/.test(ge), 'global-error: keeps M and a sound button, hub-card styling');
   check(/handleMuteKey\(e\)/.test(read('audio', 'AudioBinder.tsx')), 'AudioBinder and global-error share one M handler');
   const hub = read('playhub', 'PlayHub.tsx');
-  check(/id="playhub-offline"/.test(hub) && (hub.match(/onUnavailable=\{showOfflineNotice\}/g) ?? []).length === 2, 'play hub: one offline notice; Join / Create briefing point at it');
+  check(/id="playhub-offline"/.test(hub) && (hub.match(/onUnavailable=\{showOfflineNotice\}/g) ?? []).length === 2, 'play hub: one offline notice; Join / Create room point at it');
   const sk = read('(hub)', 'skirmish', 'SkirmishClient.tsx');
   const guard = sk.indexOf('if (seedKey() !== seededFrom.current) return;');
   check(guard > 0 && guard < sk.indexOf('window.history.replaceState('), 'skirmish: a nation picked on Home is not overwritten by the old URL when the kept-alive page is shown again');
@@ -1073,9 +1073,6 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   // 12. Phone selection chip: only the ✕ clears.
   const dockSrc = readFileSync(join(__dirname, '..', '..', 'hud', 'PhoneDock.tsx'), 'utf8');
   check((dockSrc.match(/onClick=\{a\.onClear\}/g) ?? []).length === 1 && /aria-label="Clear selection" className="flex h-11 w-11/.test(dockSrc), 'phone selection: the info is not a clear button; the ✕ is (44x44)');
-  // 3. Know the nations has an expand cue.
-  const primer = readFileSync(join(__dirname, '..', '..', '..', '..', 'lobby', 'screens', 'NationPrimer.tsx'), 'utf8');
-  check(/Show \{nations\} nations \+/.test(primer) && /\[&::-webkit-details-marker\]:hidden/.test(primer), 'Know the nations: the summary draws its own open cue');
   // 4 / 9. Field Orders: no surplus while saving for the shown goal; one Train; compact extra rows.
   const btn = (id: string, over: Partial<HudStructureButton> = {}): HudStructureButton => ({
     id, name: id, description: '', cost: 500, available: true, footprint: '2x2', power: 0, defence: null,
@@ -1125,9 +1122,8 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const app = join(__dirname, '..', '..', '..', '..');
   const read = (...p: string[]) => readFileSync(join(app, ...p), 'utf8');
   const hub = read('playhub', 'PlayHub.tsx');
-  const notice = hub.slice(hub.indexOf('id="playhub-offline"'), hub.indexOf('items-start'));
-  check(notice.length > 0 && !/<button/.test(notice), 'play hub: the offline notice has no second Play vs AI button (the hero PLAY is the one)');
-  check(/connected \? 'border-\[var\(--accent\)\]/.test(hub), 'play hub: Open Matches reads as paused while offline');
+  const notice = hub.slice(hub.indexOf('id="playhub-offline"'), hub.indexOf('<OpenMatchesStrip />'));
+  check(notice.length > 0 && !/<button/.test(notice), 'play hub: the offline notice has no second Play vs AI button (the main menu PLAY is the one)');
   check(/<Screen title="Profile"/.test(read('(hub)', 'profile', 'page.tsx')), 'profile: a visible Profile title like Play / Matches / Settings');
   check(/<StorageNotice \/>/.test(read('(hub)', 'layout.tsx')) && /<StorageNotice \/>/.test(read('join', '[code]', 'JoinClient.tsx')), 'blocked storage: the hub and the invite landing say settings will not be kept');
   // Playtest 13: /join wore the lobby TopBar (its header jumped).
@@ -1138,7 +1134,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   // Playtest 13: Play and Matches say you still hold a briefing (only Home did).
   check(/<ContinueCard rematch=\{false\} \/>/.test(hub) && /<ContinueCard rematch=\{false\} \/>/.test(read('matches', 'MatchesClient.tsx')), 'Play and Matches show the waiting-briefing card');
   // Playtest 13: Create briefing opens the room on the roster and Ready up, not under the invite sheet.
-  check(/createPrivateBriefing\(settings, [^\n]*invite: false/.test(hub) && /invite: false/.test(read('matches', 'MatchesClient.tsx')), 'Create briefing does not auto-open the invite sheet');
+  check(/createPrivateBriefing\(settings, [^\n]*invite: false/.test(hub) && /invite: false/.test(read('matches', 'MatchesClient.tsx')), 'Create room does not auto-open the invite sheet');
   // Playtest 13: a lone host gets Add AI & deploy before Ready up, and no amber warning beside it.
   {
     const bar = read('lobby', 'room', 'CommandBar.tsx');
@@ -1219,16 +1215,13 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const app = join(__dirname, '..', '..', '..', '..');
   const read = (...p: string[]) => readFileSync(join(app, ...p), 'utf8');
   const hub = read('playhub', 'PlayHub.tsx');
-  check(!/col-span/.test(hub), 'play hub: an open Create briefing stays in its cell (no full-width row leaving a hole beside Join)');
-  check(/getElementById\('entry-create'\)\?\.scrollIntoView\(\{ block: 'nearest' \}\)/.test(hub), 'play hub: opening the form scrolls just enough to show Create briefing');
-  // Polish loop 67: Set up a briefing did nothing while hosting one, and looked active while offline.
-  check(/\) : holding \? \(/.test(hub) && /Back to briefing \{relay\.lobby\?\.matchId\}/.test(hub) && /router\.push\('\/lobby'\)/.test(hub), 'play hub: while hosting a briefing the create tile leads back to it');
-  check(/if \(!connected\) return showOfflineNotice\(\);/.test(hub) && /\{!connected && <p[^>]*>\{OFFLINE_REASON\}<\/p>\}/.test(hub) && /aria-disabled=\{!connected\}/.test(hub), 'play hub: offline, Set up a briefing reads as paused, says why, and points at the notice');
+  // Polish loop 67: Set up a briefing did nothing while hosting one. The Continue line leads back to it instead.
+  check(/\{!holding && \(\s*<section id="create"/.test(hub), 'play hub: no second room while seated in one');
   // Playtest 12: the create button said "Open briefing", next to "Open briefings" (joinable rooms) and "Open matches".
   const createCard = read('lobby', 'screens/CreateRoomCard.tsx');
   // Polish loop 62: no second 'create-title' heading inside the Create briefing tile.
   check(!/id="create-title"/.test(createCard) && /aria-labelledby="create-title"/.test(createCard), 'create card: labelled by the tile heading, no duplicate create-title id');
-  check(/\n\s*Create briefing\n\s*<\/Button>/.test(createCard) && !/Open (a )?briefing\b(?!s)/.test(createCard.replace(/\/\*[\s\S]*?\*\/|\{\/\*[\s\S]*?\*\/\}/g, '')), 'create card: the button says Create briefing, never the ambiguous Open briefing');
+  check(/'Creating…' : 'Create room'\}/.test(createCard), 'create card: the button says Create room, never the ambiguous Open room');
   const joinForm = read('lobby', 'screens/JoinByCodeForm.tsx');
   const short = joinForm.slice(joinForm.indexOf('const tooShort'), joinForm.indexOf('const valid'));
   check(/setTried\(true\)/.test(short) && /inputRef\.current\?\.focus\(\)/.test(short) && !/: setTried\(true\)\)|return setTried\(true\)/.test(joinForm), 'join code: a too-short submit puts focus back in the code box');
@@ -1403,7 +1396,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const room = read('lobby', 'screens', 'RoomScreen.tsx');
   check(/const \[full, setFull\] = useState\(false\)/.test(room) && !/collapsible/.test(room), 'lobby: every room (invite guests too) starts on the simple roster');
   const top = read('lobby', 'shell', 'TopBar.tsx');
-  check(/onLeave\?\.\('\/'\)/.test(top) && /room\?\.alone/.test(top), 'lobby: Leave for HQ goes to HQ, and a solo host is told the briefing closes');
+  check(/onLeave\?\.\('\/'\)/.test(top) && /room\?\.alone/.test(top), 'lobby: Leave for HQ goes to HQ, and a solo host is told the room closes');
   check(/<LeaveForPlay to=\{leaveTo\} \/>/.test(read('lobby', 'LobbyClient.tsx')), 'lobby: the no-room redirect follows where Leave asked to go');
   const sk = read('(hub)', 'skirmish', 'SkirmishClient.tsx');
   check(/window\.history\.replaceState\(null, '', `\/skirmish\?\$\{stateQuery\}`\)/.test(sk), 'skirmish setup: the URL follows the choices on the page');

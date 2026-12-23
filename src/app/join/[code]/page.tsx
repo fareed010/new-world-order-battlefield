@@ -4,7 +4,7 @@ import { Suspense } from 'react';
 import '../../lobby/briefing.css';
 import JoinClient from './JoinClient';
 
-export const metadata: Metadata = pageMetadata('Join briefing', 'You were invited to a Frontline Command briefing.', {
+export const metadata: Metadata = pageMetadata('Join room', 'You were invited to a Frontline Command room.', {
   // Invite links are pasted into public chats: the short-lived room pages stay out of search results.
   robots: { index: false, follow: false },
 });

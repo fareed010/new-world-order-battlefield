@@ -20,7 +20,7 @@ const cases: [string, boolean][] = [
   ],
   // Playtest 12: a CSS order class made Tab reach SOUND OFF before the call sign it sits after.
   ['headers never reorder items with CSS order (Tab must follow the visual order)', ![topBar, chrome].some((s) => /(^|[\s"'`:])order-/.test(s))],
-  ['TopBar: its way back is named after what it shows, "Briefing"', /aria-label=\{room \? 'Briefing: back to HQ[^']*' : 'Briefing: back to HQ'\}/.test(topBar)],
+  ['TopBar: its way back is named after what it shows, "Room"', /aria-label=\{room \? 'Room: back to HQ[^']*' : 'Room: back to HQ'\}/.test(topBar)],
   ['TopBar: Esc asks before it leaves a room', /if \(room\) setHq\(true\);\s*else router\.push\('\/'\);/.test(topBar)],
   ['lobby uplink uses the hub square dot, not the round glyph', !/[●◌⊘]/.test(uplink) && /h-2 w-2 shrink-0/.test(uplink)],
   ['lobby uplink never dials the relay itself', !/getRelay|keepUplink|connect\(/.test(uplink)],

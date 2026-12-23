@@ -291,9 +291,9 @@ async function main() {
     assert(!('code' in result) && result.kind === 'moved', `regroup after a post-finish drop moves the sender (got ${JSON.stringify(result)})`);
     await settle();
     const snap2 = a.getSnapshot();
-    assert(snap2.lobby?.phase === 'waiting' && !snap2.match, 'a is in the new briefing');
+    assert(snap2.lobby?.phase === 'waiting' && !snap2.match, 'a is in the new room');
     assert(snap2.playerId !== seat && snap2.lobby.hostId === snap2.playerId, 'moving on adopts the fresh connection id');
-    assert(b.getSnapshot().regroupOffer?.code === snap2.lobby.matchId, "the squadmate is offered a's briefing");
+    assert(b.getSnapshot().regroupOffer?.code === snap2.lobby.matchId, "the squadmate is offered a's room");
   });
 
   await test('polish 26: a post-finish drop still gets the squad offer after the last squadmate regrouped', async () => {
@@ -312,9 +312,9 @@ async function main() {
     assert(!('code' in moved) && moved.kind === 'moved', `b moves (got ${JSON.stringify(moved)})`);
     await settle();
     const code = b.getSnapshot().lobby?.matchId;
-    assert(code !== undefined && a.getSnapshot().regroupOffer?.code === code, `a is offered b's briefing (got ${JSON.stringify(a.getSnapshot().regroupOffer)})`);
+    assert(code !== undefined && a.getSnapshot().regroupOffer?.code === code, `a is offered b's room (got ${JSON.stringify(a.getSnapshot().regroupOffer)})`);
     const result = await a.regroup(500).catch((f: RegroupFailure) => f);
-    assert('kind' in result && result.kind === 'offer' && result.code === code, `a's own Regroup lands on b's briefing (got ${JSON.stringify(result)})`);
+    assert('kind' in result && result.kind === 'offer' && result.code === code, `a's own Regroup lands on b's room (got ${JSON.stringify(result)})`);
   });
 
   await test('regroup before the relay confirms the result rejects with WRONG_PHASE', async () => {
@@ -364,8 +364,8 @@ async function main() {
     assert(!('code' in result) && result.kind === 'moved', `regroup moves the sender (got ${JSON.stringify(result)})`);
     await settle();
     const snap = a.getSnapshot();
-    assert(snap.lobby?.phase === 'waiting' && !snap.match, 'a is in the new briefing');
-    assert(snap.lastError === null, `no error in the new briefing (got ${snap.lastError?.code} ${snap.lastError?.message})`);
+    assert(snap.lobby?.phase === 'waiting' && !snap.match, 'a is in the new room');
+    assert(snap.lastError === null, `no error in the new room (got ${snap.lastError?.code} ${snap.lastError?.message})`);
   });
 
   await test('a refused regroup keeps lockstep traffic flowing', async () => {
@@ -409,9 +409,9 @@ async function main() {
     assert(!leaked(), 'the held submission was released by an unrelated error');
     await settle();
     const snap = a.getSnapshot();
-    assert(snap.lobby?.phase === 'waiting' && !snap.match, 'a moved to a waiting briefing');
-    assert(!leaked(), 'the old match submission reached the new briefing');
-    assert(snap.lastError?.code !== 'WRONG_PHASE', `WRONG_PHASE in the new briefing (${snap.lastError?.message})`);
+    assert(snap.lobby?.phase === 'waiting' && !snap.match, 'a moved to a waiting room');
+    assert(!leaked(), 'the old match submission reached the new room');
+    assert(snap.lastError?.code !== 'WRONG_PHASE', `WRONG_PHASE in the new room (${snap.lastError?.message})`);
   });
 
   await test('polish 49: a refused JOIN_ROOM (tagged re) releases the held lockstep traffic', async () => {
@@ -640,13 +640,13 @@ async function main() {
     assert(snap.lastError?.code === 'REJOIN_FAILED' && snap.lastError.matchEnded === true, `told the battle ended (got ${JSON.stringify(snap.lastError)})`);
     assert(snap.endedAway === matchId && snap.status === 'open' && snap.playerId, `stays online (status ${snap.status}, endedAway ${snap.endedAway})`);
     const offered = await b.regroup().catch((f: RegroupFailure) => { throw new Error(`b regroup: ${f.code} ${f.message}`); });
-    assert(offered.kind === 'moved', 'b opens the regroup briefing');
+    assert(offered.kind === 'moved', 'b opens the regroup room');
     const code = b.getSnapshot().lobby!.matchId;
     await settle();
     snap = a2.getSnapshot();
     assert(snap.regroupOffer?.code === code, `the released seat gets b's regroup offer (got ${JSON.stringify(snap.regroupOffer)})`);
     const r = await a2.regroup().catch((f: RegroupFailure) => { throw new Error(`a2 regroup: ${f.code} ${f.message}`); });
-    assert(r.kind === 'offer' && r.code === code, `Regroup answers with the squad's briefing (got ${JSON.stringify(r)})`);
+    assert(r.kind === 'offer' && r.code === code, `Regroup answers with the squad's room (got ${JSON.stringify(r)})`);
     // No parking (polish loop 33: a parked seat still votes, so b alone could not end the battle).
   }, { now: () => now, parkedHoldMs: 0 });
 
@@ -695,11 +695,11 @@ async function main() {
     assert(snap.lastError?.code === 'REJOIN_FAILED' && snap.lastError.matchEnded === true, `told the battle ended (got ${JSON.stringify(snap.lastError)})`);
     assert(snap.endedAway === matchId && snap.status === 'open' && snap.playerId === ownId, `keeps the open connection's id (got ${snap.playerId}, want ${ownId})`);
     const offered = await b.regroup().catch((f: RegroupFailure) => { throw new Error(`b regroup: ${f.code} ${f.message}`); });
-    assert(offered.kind === 'moved', 'b opens the regroup briefing');
+    assert(offered.kind === 'moved', 'b opens the regroup room');
     const code = b.getSnapshot().lobby!.matchId;
     await settle();
     const r = await a2.regroup().catch((f: RegroupFailure) => { throw new Error(`a2 regroup: ${f.code} ${f.message}`); });
-    assert(r.kind === 'offer' && r.code === code, `Regroup answers with the squad's briefing (got ${JSON.stringify(r)})`);
+    assert(r.kind === 'offer' && r.code === code, `Regroup answers with the squad's room (got ${JSON.stringify(r)})`);
     assert(socketOf(a2) === sock, 'Regroup did not open a second socket');
     snap = a2.getSnapshot();
     assert(snap.playerId === ownId, 'id unchanged after Regroup');
@@ -802,7 +802,7 @@ async function main() {
     assert(a.getSnapshot().status === 'open' && a.getSnapshot().lastError === null, `open, no error (got ${a.getSnapshot().lastError?.code})`);
   });
 
-  await test('polish loop 52: a briefing REJOIN refused with SEAT_IN_USE is retried, not turned into a second seat', async (relay) => {
+  await test('polish loop 52: a room REJOIN refused with SEAT_IN_USE is retried, not turned into a second seat', async (relay) => {
     const a = client();
     const b = client();
     await a.connect();
@@ -814,7 +814,7 @@ async function main() {
     await settle();
     const seat = a.getSnapshot().playerId!;
     const token = a.seatToken()!;
-    assert(seat && token && a.getSnapshot().lobby?.phase === 'waiting', 'setup: a holds a waiting briefing seat with a token');
+    assert(seat && token && a.getSnapshot().lobby?.phase === 'waiting', 'setup: a holds a waiting room seat with a token');
     socketOf(a).blackhole = true; // the phone left Wi-Fi: half-open, the relay still counts it alive
     const a2 = client();
     const errors: string[] = [];
@@ -1097,16 +1097,16 @@ async function main() {
     assert(!(result as { failed?: unknown }).failed, `regroup failed on an unrelated error: ${JSON.stringify(result)}`);
     assert((result as { kind?: string }).kind === 'moved', `regroup moved (${JSON.stringify(result)})`);
     const lobby = a.getSnapshot().lobby;
-    assert(lobby?.phase === 'waiting' && a.isSquadBriefing(lobby.matchId), 'the new briefing is a squad room');
+    assert(lobby?.phase === 'waiting' && a.isSquadBriefing(lobby.matchId), 'the new room is a squad room');
   });
 
-  await test('polish 62: PLAY while hosting a waiting briefing asks first and sends no QUICK_PLAY until confirmed', async () => {
+  await test('polish 62: PLAY while hosting a waiting room asks first and sends no QUICK_PLAY until confirmed', async () => {
     const relay = getRelay();
     await relay.connect();
     relay.createRoom('Host');
     await settle();
     const code = relay.getSnapshot().lobby?.matchId;
-    assert(code && relay.getSnapshot().lobby?.phase === 'waiting', 'hosting a waiting briefing');
+    assert(code && relay.getSnapshot().lobby?.phase === 'waiting', 'hosting a waiting room');
     const sent: string[] = [];
     const realSend = relay.send.bind(relay);
     relay.send = ((m: ClientMessage) => {
@@ -1118,12 +1118,12 @@ async function main() {
     await quickPlay((url) => navigated.push(url));
     await settle();
     assert(!sent.includes('QUICK_PLAY') && !sent.includes('LEAVE_ROOM'), `nothing sent before the player chose (${sent})`);
-    assert(relay.getSnapshot().lobby?.matchId === code, 'still in the briefing');
+    assert(relay.getSnapshot().lobby?.matchId === code, 'still in the room');
     const toast = toastStore.getSnapshot().find((t) => t.key === 'leave-briefing');
-    assert(toast && toast.title.includes(code), `a toast names the briefing (${toast?.title})`);
-    toast.actions!.find((a) => a.label === 'Back to briefing')!.onClick();
-    assert(navigated.join() === '/lobby', `Back to briefing goes to the lobby (${navigated})`);
-    assert(!sent.includes('QUICK_PLAY'), 'Back to briefing sends no QUICK_PLAY');
+    assert(toast && toast.title.includes(code), `a toast names the room (${toast?.title})`);
+    toast.actions!.find((a) => a.label === 'Back to room')!.onClick();
+    assert(navigated.join() === '/lobby', `Back to room goes to the lobby (${navigated})`);
+    assert(!sent.includes('QUICK_PLAY'), 'Back to room sends no QUICK_PLAY');
     toast.actions!.find((a) => a.label === 'Leave and quick play')!.onClick();
     await settle(80);
     assert(sent.includes('LEAVE_ROOM') && sent.includes('QUICK_PLAY'), `confirming leaves then quick plays (${sent})`);
@@ -1132,13 +1132,13 @@ async function main() {
     relay.disconnect();
   });
 
-  await test('polish 69: Join on a card or a code while hosting a waiting briefing asks first and sends no JOIN until confirmed', async () => {
+  await test('polish 69: Join on a card or a code while hosting a waiting room asks first and sends no JOIN until confirmed', async () => {
     const relay = getRelay();
     await relay.connect();
     relay.createRoom('Host', { listed: true });
     await settle();
     const own = relay.getSnapshot().lobby;
-    assert(own?.phase === 'waiting', 'hosting a waiting briefing');
+    assert(own?.phase === 'waiting', 'hosting a waiting room');
     assert(typeof own.listingId === 'string' && own.listingId.length > 0, `members see their room's listingId (${own.listingId})`);
     const other = client();
     await other.connect();
@@ -1155,13 +1155,13 @@ async function main() {
     const navigated: string[] = [];
     let left = 0;
     dismissAllToasts();
-    assert(!askBeforeJoinLeaves({ code: own.matchId.toLowerCase() }, (u) => navigated.push(u), () => left++), 'the held briefing\'s own code never asks');
-    assert(!askBeforeJoinLeaves({ listingId: own.listingId! }, (u) => navigated.push(u), () => left++), 'the held briefing\'s own card never asks');
+    assert(!askBeforeJoinLeaves({ code: own.matchId.toLowerCase() }, (u) => navigated.push(u), () => left++), 'the held room\'s own code never asks');
+    assert(!askBeforeJoinLeaves({ listingId: own.listingId! }, (u) => navigated.push(u), () => left++), 'the held room\'s own card never asks');
     assert(askBeforeJoinLeaves({ code: otherCode }, (u) => navigated.push(u), () => left++), 'another code asks first');
     await settle();
     assert(!sent.includes('JOIN_ROOM') && !sent.includes('LEAVE_ROOM'), `nothing sent before the player chose (${sent})`);
     const toast = toastStore.getSnapshot().find((t) => t.key === 'leave-briefing');
-    assert(toast && toast.title.includes(own.matchId), `a toast names the briefing (${toast?.title})`);
+    assert(toast && toast.title.includes(own.matchId), `a toast names the room (${toast?.title})`);
     dismissAllToasts();
     assert(askBeforeJoinLeaves({ listingId: 'AAAAAAAA' }, (u) => navigated.push(u), () => left++), 'another card asks first');
     const t2 = toastStore.getSnapshot().find((t) => t.key === 'leave-briefing')!;

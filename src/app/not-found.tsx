@@ -5,7 +5,7 @@ import { ErrorCard, HqLink, errorBtn } from './shell/ErrorCard';
 
 export const metadata: Metadata = { title: 'Not found' };
 
-/** Unknown URLs (and notFound()): the menus' frame around a briefing-style card, with a way back. */
+/** Unknown URLs (and notFound()): the menus' frame around a card, with a way back. */
 export default function NotFound() {
   return (
     <HubFrame>
@@ -15,14 +15,14 @@ export default function NotFound() {
         tone="warn"
         actions={
           <>
-            <Link href="/play" className={errorBtn.primary}>
-              Play
+            <HqLink primary />
+            <Link href="/play" className={errorBtn.outline}>
+              Multiplayer
             </Link>
-            <HqLink />
           </>
         }
       >
-        <p>There is nothing at this address. Check the link, or pick up from HQ.</p>
+        <p>There is nothing at this address. Check the link, or go on from the main menu.</p>
       </ErrorCard>
     </HubFrame>
   );

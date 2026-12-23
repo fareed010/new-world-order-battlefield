@@ -54,7 +54,7 @@ export default function RoleClaimer({
                 onClick={() => !off && !pending && onClaim(claimedMask ^ o.bit)}
                 className={`flex min-h-[52px] flex-col items-start justify-center rounded-sm border px-3 py-2 text-left transition-colors ${
                   o.mine
-                    ? 'border-[var(--accent)] bg-[rgba(45,212,191,0.08)]'
+                    ? 'border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_8%,transparent)]'
                     : 'border-[var(--line-strong)] bg-[var(--panel-raised)] hover:border-[var(--accent)]'
                 } ${off ? 'cursor-not-allowed opacity-55 hover:border-[var(--line-strong)]' : ''}`}
               >

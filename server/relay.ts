@@ -3082,7 +3082,7 @@ export function createRelay(options: RelayOptions): Relay {
         if (typeof msg.listingId !== 'string' || !LISTING_ID_RE.test(msg.listingId))
           return fail(ws, 'BAD_MESSAGE', 'JOIN_LISTED needs a listingId');
         const room = listings.get(msg.listingId);
-        const gone = () => fail(ws, 'LISTING_GONE', 'That briefing just filled or closed');
+        const gone = () => fail(ws, 'LISTING_GONE', 'That room just filled or closed');
         if (!room || !openListing(room)) return gone();
         if (client.room === room) return broadcastLobby(room);
         if (isKicked(room, client)) return fail(ws, 'KICKED', 'The host removed you from this room');
@@ -3114,7 +3114,7 @@ export function createRelay(options: RelayOptions): Relay {
                 lastTick: -1,
                 submittedThrough: -1,
               } as Extract<ClientMessage, { type: 'REJOIN' }>;
-              return rejoinLobby(client, heldRoom, rejoinMsg, () => fail(ws, 'REJOIN_FAILED', 'That briefing seat is gone: press PLAY again'));
+              return rejoinLobby(client, heldRoom, rejoinMsg, () => fail(ws, 'REJOIN_FAILED', 'That room seat is gone: press PLAY again'));
             }
           }
         }

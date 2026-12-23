@@ -222,14 +222,14 @@ export default function PlayClient() {
         <div className="h-full overflow-y-auto">
           <HubFrame>
             <ErrorCard
-              kicker="Battle not found here"
+              kicker="Multiplayer"
               // Playtest 12: 'Not your battle' accused the player of a typo or a stale link.
               title={seatLink ? 'Battle not in this tab' : 'Battle not found'}
               tone="warn"
               actions={
                 <>
                   <Link href="/play" className={errorBtn.primary}>
-                    Play
+                    Multiplayer
                   </Link>
                   <Link href="/play#join" className={errorBtn.outline}>
                     Enter a code
@@ -258,8 +258,8 @@ export default function PlayClient() {
                   To join friends, ask for their invite link or room code; running battles cannot be joined.
                 </p>
               )}
-              <Link href="/matches" className="mt-3 inline-block text-[13px] text-[var(--accent)] underline-offset-4 hover:underline">
-                Open matches
+              <Link href="/matches" className="menu-link">
+                Open rooms
               </Link>
             </ErrorCard>
           </HubFrame>
@@ -313,7 +313,7 @@ export default function PlayClient() {
   if (seedHint !== null && Number(seedHint) !== live.matchSeed) {
     return (
       <Screen kicker="Link out of date" title="Match mismatch" tone="warn">
-        <p>The link&apos;s seed does not match the running match. Go back to HQ and open the battle from your briefing.</p>
+        <p>The link&apos;s seed does not match the running match. Go back to HQ and open the battle from your room.</p>
       </Screen>
     );
   }
@@ -323,7 +323,7 @@ export default function PlayClient() {
   const nationId = nationOfSeat(live, playerId);
   if (!live.players.some((p) => p.id === nationId)) {
     return (
-      <Screen kicker="Battle not found here" title="Not in this match" tone="warn">
+      <Screen kicker="Multiplayer" title="Not in this match" tone="warn">
         <p>This connection is not one of the players in match {live.matchId}.</p>
       </Screen>
     );
@@ -452,7 +452,7 @@ function LoadingResult({ matchId }: { matchId: string }) {
     getRelay().restoreSeat(matchId);
   }, [matchId]);
   return (
-    <div role="status" aria-live="polite" className="flex h-full items-center justify-center text-sm text-teal-300/70">
+    <div role="status" aria-live="polite" className="flex h-full items-center justify-center text-sm text-[#c3ccd6]">
       Loading after-action report…
     </div>
   );
@@ -460,8 +460,8 @@ function LoadingResult({ matchId }: { matchId: string }) {
 
 function LoadingBriefing() {
   return (
-    <div role="status" className="flex h-full items-center justify-center text-sm text-teal-300/70">
-      Moving to briefing…
+    <div role="status" className="flex h-full items-center justify-center text-sm text-[#c3ccd6]">
+      Moving to room…
     </div>
   );
 }
@@ -509,7 +509,7 @@ function Screen({
               {newBattle && (
                 <>
                   <Link href="/play" className={extraPrimary ? errorBtn.outline : errorBtn.primary}>
-                    Play
+                    Multiplayer
                   </Link>
                   <Link href="/play#join" className={errorBtn.outline}>
                     Enter a code

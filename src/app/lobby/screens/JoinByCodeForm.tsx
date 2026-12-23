@@ -3,7 +3,6 @@
 import { useId, useRef, useState } from 'react';
 import type { CountryId } from '@/shared/types';
 import { parseTeam } from '@/lib/invite';
-import Button from '../ui/Button';
 import AnchoredError from '../ui/AnchoredError';
 
 const clean = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
@@ -107,28 +106,26 @@ export default function JoinByCodeForm({
           maxLength={5}
           pattern="[A-Z0-9]{5}"
           placeholder="CODE"
-          className="min-h-[44px] w-[8.5rem] rounded-sm border border-[var(--line-strong)] bg-[var(--panel-solid)] px-3 text-center font-mono text-xl uppercase tracking-[0.3em] text-[var(--text-strong)] placeholder:text-[var(--text-dim)] focus:border-[var(--accent)]"
+          className="menu-field menu-field-code"
         />
-        <Button
+        <button
           type="submit"
-          variant={autoFocus ? 'primary' : 'secondary'}
-          className="flex-1 text-[13px]"
           // A short code still submits (Enter or click) so the inline error below can explain it.
-          unavailable={disabled}
-          onUnavailable={() => (valid ? onUnavailable?.() : tooShort())}
-          busy={busy}
-          busyText={`Joining ${code}…`}
+          disabled={busy}
+          aria-disabled={disabled || undefined}
+          aria-busy={busy || undefined}
           autoFocus={autoFocus}
           aria-describedby={!valid ? hintId : undefined}
+          className="menu-act"
         >
-          Join briefing
-        </Button>
+          {busy ? 'Joining…' : 'Join room'}
+        </button>
       </div>
       {/* Always one line tall, so the panel never jumps when the code completes. */}
       <p
         id={hintId}
         role={showError || refused ? 'alert' : undefined}
-        className={`min-h-4 text-xs ${showError || refused ? 'text-[#f87171]' : disabled && unavailableReason ? 'text-[var(--warn)]' : 'text-[var(--text-muted)]'}`}
+        className={`min-h-5 text-[13px] ${showError || refused ? 'text-[#f87171]' : disabled && unavailableReason ? 'text-[var(--warn)]' : 'text-[var(--text-muted)]'}`}
       >
         {showError
           ? `Codes are 5 characters: ${5 - code.length} more to go.`
@@ -137,8 +134,8 @@ export default function JoinByCodeForm({
             : disabled && unavailableReason
             ? unavailableReason
             : valid
-              ? `Ready: Join briefing ${code}.`
-              : 'Enter the 5-character room code.'}
+              ? `Ready: Join room ${code}.`
+              : 'Five letters or digits, from the host.'}
       </p>
       <AnchoredError anchor="entry-join" />
     </form>

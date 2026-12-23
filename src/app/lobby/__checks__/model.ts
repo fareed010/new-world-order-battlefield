@@ -355,7 +355,7 @@ for (let seats = 1; seats <= 4; seats++) {
 
 // --- playtest 4 batch 3: one alliance-mode vocabulary; AI call signs, not "AI 1 (easy)" ---
 {
-  check(DIPLOMACY_LABELS.off === 'Free-for-all' && DIPLOMACY_LABELS.blocs === 'Starting blocs' && DIPLOMACY_LABELS.locked === 'Locked blocs', 'room labels match Create briefing');
+  check(DIPLOMACY_LABELS.off === 'Free-for-all' && DIPLOMACY_LABELS.blocs === 'Starting blocs' && DIPLOMACY_LABELS.locked === 'Locked blocs', 'room labels match Create room');
   const sk = (id: string) => SKIRMISH_MODES.find((m) => m.id === id)?.label;
   check(sk('ffa') === DIPLOMACY_LABELS.off && sk('open') === DIPLOMACY_LABELS.open && sk('blocs') === DIPLOMACY_LABELS.blocs && sk('locked') === DIPLOMACY_LABELS.locked, 'Skirmish uses the same mode names');
   check(aiDisplayName(1, 'easy') === 'Bastion · Recruit AI' && aiDisplayName(2, 'hard', true) === 'Ironside · Ruthless partner AI', `AI call signs (${aiDisplayName(1, 'easy')})`);
@@ -521,9 +521,8 @@ for (let seats = 1; seats <= 4; seats++) {
   const ffa = lastSkirmishSummary({ ...blocs, mode: 'ffa' });
   check(!/partner|Free-for-all/.test(ffa) && /^Iran vs 2 AI · /.test(ffa), `summary: free-for-all drops partners and the mode (${ffa})`);
   const appDir = path.join(__dirname, '..', '..');
-  const hub = readFileSync(path.join(appDir, 'playhub', 'PlayHub.tsx'), 'utf8');
   const cont = readFileSync(path.join(appDir, 'home', 'ContinueCard.tsx'), 'utf8');
-  check(/lastSkirmishSummary\(last, \{ levels: true \}\)/.test(hub) && /lastSkirmishSummary\(/.test(cont) && !/last\.ai\.length/.test(hub), 'Play hub and Continue card build the line with lastSkirmishSummary');
+  check(/lastSkirmishSummary\(/.test(cont), 'the Continue line is built with lastSkirmishSummary');
 }
 
 // --- Redesign step 5: a Ready the relay takes away is explained --------------------------------------

@@ -2,9 +2,7 @@
 
 import { useState } from 'react';
 import type { RoomSettings } from '@/shared/types';
-import Button from '../ui/Button';
-import Segmented from '../ui/Segmented';
-import Switch from '../ui/Switch';
+import { Choice } from '@/app/menu/controls';
 import AnchoredError from '../ui/AnchoredError';
 import { coopAiNation } from '../model';
 import { selectedNation } from '@/lib/nationChoice';
@@ -24,8 +22,8 @@ function presetSettings(p: Preset): Partial<RoomSettings> {
 }
 
 /**
- * Open a new room with a preset and the "List in Matches" switch (off by default: custom briefings are
- * invite-only, docs/player-flows.md D5). `primary` = the screen's amber action.
+ * Open a room of your own: how it is fought and who can find it (docs/player-flows.md D5: friends only at first). The host can
+ * change both, and everything else, in the room.
  */
 export default function CreateRoomCard({
   disabled,
@@ -33,61 +31,57 @@ export default function CreateRoomCard({
   onUnavailable,
   busy,
   onCreate,
-  primary = true,
 }: {
   disabled: boolean;
   /** Why opening is unavailable while `disabled` (e.g. the uplink is offline): shown under the button. */
   unavailableReason?: string;
-  /** Create briefing was clicked while `disabled`: e.g. toast the reason. */
+  /** Create was pressed while `disabled`: e.g. toast the reason. */
   onUnavailable?: () => void;
   busy: boolean;
   onCreate: (settings: Partial<RoomSettings>) => void;
-  primary?: boolean;
 }) {
   const [preset, setPreset] = useState<Preset>('ffa');
   const [listed, setListed] = useState(false);
   return (
-    // Labelled by the Play hub's 'Create briefing' tile heading (polish loop 62: a second h2 with the
-    // same id made aria-labelledby ambiguous and repeated the title).
-    <div className="flex flex-col gap-3" role="group" aria-labelledby="create-title">
-      <Segmented<Preset>
-        label="Room type"
-        layout="card"
+    <div role="group" aria-labelledby="create-title" className="menu-options">
+      <Choice<Preset>
+        label="Mode"
         value={preset}
         onChange={setPreset}
         options={[
-          { value: 'ffa', label: 'Free-for-all', description: 'Every nation for itself.' },
-          { value: 'blocs', label: 'Starting blocs', description: 'Nations start in their bloc; alliances can change.' },
-          { value: 'coop', label: 'Co-op vs AI', description: 'Share your nation with friends (Same team invite) against one AI nation.' },
+          { value: 'ffa', label: 'Free-for-all' },
+          { value: 'blocs', label: 'Alliances' },
+          { value: 'coop', label: 'Co-op vs AI' },
         ]}
       />
-      <div className="flex flex-col gap-0.5">
-        <Switch id="create-listed" checked={listed} onChange={setListed} label="List in Matches" describedBy="create-listed-help" />
-        <p id="create-listed-help" className="text-xs text-[var(--text-muted)]">
-          {listed ? 'Anyone can find and join it from Matches. The room code stays private.' : 'Invite only: people join with your link or code.'}
-        </p>
-      </div>
-      <Button
+      <Choice<boolean>
+        id="create-listed"
+        label="Open to"
+        value={listed}
+        onChange={setListed}
+        options={[
+          { value: false, label: 'Friends' },
+          { value: true, label: 'Everyone' },
+        ]}
+      />
+      <button
         id="entry-create"
-        variant={primary ? 'primary' : 'outline'}
-        size="lg"
-        unavailable={disabled}
-        onUnavailable={onUnavailable}
+        type="button"
+        data-sfx="confirm"
+        aria-disabled={disabled || busy}
         aria-describedby={disabled && unavailableReason ? 'create-unavailable' : undefined}
-        busy={busy}
-        busyText="Creating…"
-        onClick={() => onCreate({ ...presetSettings(preset), listed })}
-        className="text-[13px]"
+        onClick={() => {
+          if (disabled) return onUnavailable?.();
+          if (!busy) onCreate({ ...presetSettings(preset), listed });
+        }}
+        className="menu-act self-start"
       >
-        {/* A verb that cannot be read as "Open briefings" (rooms you can join) or "Open matches" (browse): playtest 12. */}
-        Create briefing
-      </Button>
-      {disabled && unavailableReason ? (
+        {busy ? 'Creating…' : 'Create room'}
+      </button>
+      {disabled && unavailableReason && (
         <p id="create-unavailable" className="text-xs text-[var(--warn)]">
           {unavailableReason}
         </p>
-      ) : (
-        <p className="text-xs text-[var(--text-muted)]">The host can change every setting in the room.</p>
       )}
       <AnchoredError anchor="entry-create" />
     </div>

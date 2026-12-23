@@ -143,9 +143,9 @@ async function main() {
     assert.equal(letterKey({ key: "з", code: "KeyP" }), "p");
     const { readFileSync } = await import("node:fs");
     const canvas = readFileSync(new URL("../../play/[matchId]/GameCanvas.tsx", import.meta.url), "utf8");
-    const play = readFileSync(new URL("../../components/PlayButton.tsx", import.meta.url), "utf8");
+    const play = readFileSync(new URL("../../menu/useSteering.ts", import.meta.url), "utf8");
     assert.ok(canvas.includes("letterKey(ev) !== 'b'"), "GameCanvas: B uses letterKey");
-    assert.ok(play.includes("letterKey(e) === 'p'"), "PlayButton: P uses letterKey");
+    assert.ok(play.includes("letterKey(e) === 'p'"), "the menu: P uses letterKey");
   });
 
   await check("muted by default: unlock() fetches no music and no menu set until sound is turned on (polish 54)", async () => {

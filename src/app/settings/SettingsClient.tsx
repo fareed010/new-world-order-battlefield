@@ -10,18 +10,21 @@ import { fieldOrders, fieldOrdersOn } from '@/lib/fieldOrders';
 import { clearContacts, CONTACTS_KEY } from '@/lib/contacts';
 import { CAREER_KEY, career } from '@/lib/career';
 import { CAMPAIGN_KEY, campaignProgress } from '@/lib/campaign';
-import AudioMixer from '@/app/audio/AudioMixer';
+import { BUS_IDS, DEFAULT_SETTINGS, resetAudioSettings, setPlayInBackground, updateBus } from '@/app/audio/settings';
+import { BUS_LABELS } from '@/app/audio/AudioMixer';
+import { useAudioSettings, usePlayInBackground } from '@/app/audio/useAudioSettings';
 import CallSignInput from '@/app/identity/CallSignInput';
 import Insignia from '@/app/identity/Insignia';
 import { useHistory, useProfile } from '@/app/identity/useProfile';
 import ConfirmDialog from '@/app/lobby/ui/ConfirmDialog';
-import Segmented from '@/app/lobby/ui/Segmented';
-import Switch from '@/app/lobby/ui/Switch';
-import Section from '@/app/shell/Section';
+import { Choice, Level, Order, Toggle } from '@/app/menu/controls';
+import { usePart } from '@/app/menu/parts';
 import { showToast } from '@/app/toasts/toastStore';
+import { GRAPHICS_CHOICES, damageNumbers, graphics, type GraphicsChoice } from '@/app/play/[matchId]/game/graphics';
 import { Column, KEYS, TOUCH, mouseRows } from '@/app/play/[matchId]/ControlsCard';
 import { useArmyKey } from '@/app/play/[matchId]/useArmyKey';
 import { useIsMac } from '@/app/play/[matchId]/useMedia';
+import { SETTINGS_PARTS, type SettingsPart } from './parts';
 
 /** Newcomer: fewer than NEWCOMER_MATCHES *finished* operations (abandoned tries do not count), as in-match. */
 function useNewcomer(): boolean {
@@ -34,39 +37,132 @@ function useSimpleControlsOn(): boolean {
   return simpleControlsOn(choice, useNewcomer());
 }
 
-/** In-match Field orders (the opening build checklist); newcomers start with it on. */
-function FieldOrdersSwitch() {
-  const choice = useSyncExternalStore(fieldOrders.subscribe, fieldOrders.get, () => fieldOrders.initial);
-  const on = fieldOrdersOn(choice, useNewcomer());
+function Audio() {
+  const s = useAudioSettings();
+  const background = usePlayInBackground();
+  const silent = s.master.muted || s.master.volume === 0;
   return (
-    <Switch
-      id="pref-field-orders"
-      checked={on}
-      onChange={(v) => fieldOrders.set(v)}
-      label="Show field orders (the opening build checklist in battle)"
-    />
+    <div className="menu-options">
+      {BUS_IDS.map((id) => {
+        const bus = s[id];
+        const off = bus.muted || bus.volume === 0;
+        return (
+          <Level
+            key={id}
+            id={`audio-${id}`}
+            label={BUS_LABELS[id].name}
+            note={id === 'master' && silent ? 'All of it is silent' : BUS_LABELS[id].hint}
+            value={Math.round(bus.volume * 100)}
+            off={off}
+            onChange={(v) => updateBus(id, { volume: v / 100, muted: false })}
+            onOff={() => updateBus(id, bus.volume === 0 ? { muted: false, volume: DEFAULT_SETTINGS[id].volume } : { muted: !bus.muted })}
+          />
+        );
+      })}
+      <Toggle id="pref-background" label="Play in background" note="Sound goes on while you use another window" value={background} onChange={setPlayInBackground} />
+      <Order label="Default levels" onClick={resetAudioSettings} />
+    </div>
   );
 }
 
-/**
- * A mouse-only setting: shown only where a mouse or trackpad exists (CSS any-pointer, so no hydration
- * flip). Touch-only devices get a one-line note instead, since a tap already gives orders there.
- */
-function SimpleControlsSwitch() {
-  const on = useSimpleControlsOn();
+const GRAPHICS_NAME: Record<GraphicsChoice, string> = { auto: 'Auto', high: 'High', medium: 'Medium', low: 'Low', '2d': 'Flat map' };
+const GRAPHICS_NOTE: Record<GraphicsChoice, string> = {
+  auto: 'Fits the picture to this device',
+  high: 'Every shadow, spark and blade of grass',
+  medium: 'Shadows and full effects',
+  low: 'Fewer effects, for a steady picture',
+  '2d': 'The battlefield as a map, without 3D',
+};
+
+function Graphics() {
+  const choice = useSyncExternalStore(graphics.subscribe, graphics.get, () => graphics.initial);
+  const { reducedMotion } = useProfile().prefs;
+  return (
+    <div className="menu-options">
+      <Choice<GraphicsChoice>
+        id="pref-graphics"
+        label="Picture quality"
+        note={GRAPHICS_NOTE[choice]}
+        value={choice}
+        options={GRAPHICS_CHOICES.map((value) => ({ value, label: GRAPHICS_NAME[value] }))}
+        onChange={(v) => graphics.set(v)}
+      />
+      <Choice<'system' | 'on' | 'off'>
+        id="pref-reduced-motion"
+        label="Calm camera"
+        note="No sways, shakes or flights of the camera"
+        value={reducedMotion}
+        options={[
+          { value: 'system', label: 'As device' },
+          { value: 'on', label: 'On' },
+          { value: 'off', label: 'Off' },
+        ]}
+        onChange={(v) => saveProfile({ prefs: { reducedMotion: v } })}
+      />
+    </div>
+  );
+}
+
+function Gameplay() {
+  const { prefs } = useProfile();
+  const newcomer = useNewcomer();
+  const orders = useSyncExternalStore(fieldOrders.subscribe, fieldOrders.get, () => fieldOrders.initial);
+  const numbers = useSyncExternalStore(damageNumbers.subscribe, damageNumbers.get, () => damageNumbers.initial);
+  return (
+    <div className="menu-options">
+      <Toggle id="pref-field-orders" label="Field orders" note="What to build first, step by step in battle" value={fieldOrdersOn(orders, newcomer)} onChange={(v) => fieldOrders.set(v)} />
+      <Toggle id="pref-damage-numbers" label="Damage numbers" note="They rise from what the unit you drive hits" value={numbers} onChange={(v) => damageNumbers.set(v)} />
+      <Toggle id="pref-autoready" label="Ready at once" note="In a quick match" value={prefs.autoReadyQuickPlay} onChange={(v) => saveProfile({ prefs: { autoReadyQuickPlay: v } })} />
+      <Toggle id="pref-autodeploy" label="AI when nobody comes" note="A quick match starts against the AI after 55 seconds" value={prefs.autoDeployAlone} onChange={(v) => saveProfile({ prefs: { autoDeployAlone: v } })} />
+    </div>
+  );
+}
+
+function Controls() {
+  const { prefs } = useProfile();
+  // The list follows the Simple controls switch (playtest 4: it always showed classic rows).
+  const simple = useSimpleControlsOn();
+  // The select-army key by what the keyboard prints (AZERTY: A), as the in-match controls card shows it.
+  const armyKey = useArmyKey();
+  const mac = useIsMac();
   return (
     <>
+      {/* Only where there is a mouse or a trackpad, and keys: a tap gives orders already. */}
       <div className="hidden any-pointer-fine:block">
-        <Switch
-          id="pref-simple-controls"
-          checked={on}
-          onChange={(v) => simpleControls.set(v)}
-          label="Simple controls: left-click the ground or an enemy to give orders"
-        />
+        <div className="menu-options">
+        <Toggle id="pref-simple-controls" label="Simple controls" note="A left click gives orders too" value={simple} onChange={(v) => simpleControls.set(v)} />
+        <Toggle id="pref-letter-shortcuts" label="Letter keys in menus" note="P plays, M turns the sound on or off" value={prefs.letterShortcuts} onChange={(v) => saveProfile({ prefs: { letterShortcuts: v } })} />
+        </div>
       </div>
-      <p className="text-[13px] text-[var(--text-muted)] any-pointer-fine:hidden">
-        On touch, tap the ground or an enemy to give orders.
-      </p>
+      {/* The mouse's long key labels need the full width (playtest 3); a touch screen lists its own gestures first (playtest 9). */}
+      <div className="menu-keys grid gap-x-8 gap-y-6 md:grid-cols-2">
+        <div className="hidden md:col-span-2 any-pointer-fine:block">
+          <Column title={simple ? 'Mouse, simple controls' : 'Mouse'} rows={mouseRows(simple, mac)} />
+        </div>
+        <div className="hidden any-pointer-fine:block">
+          <Column title="Keys" rows={KEYS.map(([k, v]) => [k === 'Q' ? armyKey : k, v] as const)} />
+        </div>
+        <div className="pointer-coarse:order-first">
+          <Column title="Touch" rows={TOUCH} />
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Commander() {
+  const profile = useProfile();
+  return (
+    <>
+      <div className="flex items-end gap-5">
+        <Insignia callSign={profile.callSign} emblem={profile.emblem} size={64} />
+        <div className="min-w-0 flex-1">
+          <CallSignInput value={profile.callSign} onCommit={(callSign) => saveProfile({ callSign })} />
+        </div>
+      </div>
+      <Link href="/profile#insignia" className="menu-act self-start">
+        Change insignia
+      </Link>
     </>
   );
 }
@@ -78,7 +174,7 @@ const DANGER_COPY: Record<Exclude<Danger, null>, { title: string; body: string; 
   all: { title: 'Reset everything?', body: 'History, contacts, the campaign and your profile are removed. You get a new call sign.', label: 'Reset everything' },
 };
 
-function exportLocalData() {
+function backUpRecord() {
   const data: Record<string, unknown> = {};
   for (const key of [PROFILE_KEY, HISTORY_KEY, CAREER_KEY, CONTACTS_KEY, CAMPAIGN_KEY]) {
     try {
@@ -91,135 +187,22 @@ function exportLocalData() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'frontline-command-local-data.json';
+  a.download = 'frontline-command-record.json';
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** /settings (docs/player-flows.md 6.5): identity, audio, gameplay and local data. */
-export default function SettingsClient() {
-  use(browser('Settings are stored on this device.'));
-  const profile = useProfile();
-  // The Controls reference follows the Simple controls switch (playtest 4: it always showed classic rows).
-  const simpleOn = useSimpleControlsOn();
+function Data() {
   const [danger, setDanger] = useState<Danger>(null);
-  // The select-army key by what the keyboard prints (AZERTY: A), as the in-match controls card shows it.
-  const armyKey = useArmyKey();
-  const mac = useIsMac();
-  const dangerBtn =
-    'min-h-[44px] rounded-sm border border-[var(--line-strong)] px-3 text-[14px] font-semibold text-[var(--text-muted)] hover:border-[var(--err)] hover:text-[var(--err)]';
   return (
     <>
-      <Section title="Identity" id="identity">
-        <div className="flex items-center gap-3">
-          <Insignia callSign={profile.callSign} emblem={profile.emblem} size={48} />
-          <div className="min-w-0 flex-1">
-            <CallSignInput value={profile.callSign} onCommit={(callSign) => saveProfile({ callSign })} />
-          </div>
-        </div>
-        <Link href="/profile" className="inline-flex min-h-10 items-center self-start text-[14px] text-[var(--accent)] hover:underline">
-          Edit insignia →
-        </Link>
-      </Section>
-
-      <Section title="Audio" id="audio">
-        <div className="border border-[var(--line)] bg-[var(--panel-solid)]">
-          <AudioMixer idPrefix="settings-audio" label="Volume" />
-        </div>
-      </Section>
-
-      <Section title="Gameplay" id="gameplay">
-        <Switch
-          id="pref-autoready"
-          checked={profile.prefs.autoReadyQuickPlay}
-          onChange={(v) => saveProfile({ prefs: { autoReadyQuickPlay: v } })}
-          label="Auto-ready in quick play"
-        />
-        <Switch
-          id="pref-autodeploy"
-          checked={profile.prefs.autoDeployAlone}
-          onChange={(v) => saveProfile({ prefs: { autoDeployAlone: v } })}
-          label="Auto-deploy vs AI when alone (55 s)"
-        />
-        <SimpleControlsSwitch />
-        <FieldOrdersSwitch />
-        {/* Keyboard-only: touch-only devices skip it (playtest 12), as Simple controls above. */}
-        <div className="hidden any-pointer-fine:block">
-          <Switch
-            id="pref-letter-shortcuts"
-            checked={profile.prefs.letterShortcuts}
-            onChange={(v) => saveProfile({ prefs: { letterShortcuts: v } })}
-            label="Single-key shortcuts outside battle (P to play, M for sound)"
-          />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <span className="text-sm font-semibold text-[var(--text-strong)]">Reduced motion</span>
-          <Segmented<'system' | 'on' | 'off'>
-            label="Reduced motion"
-            size="sm"
-            value={profile.prefs.reducedMotion}
-            onChange={(reducedMotion) => saveProfile({ prefs: { reducedMotion } })}
-            options={[
-              { value: 'system', label: 'System' },
-              { value: 'on', label: 'On' },
-              { value: 'off', label: 'Off' },
-            ]}
-          />
-        </div>
-      </Section>
-
-      <Section title="Controls" id="controls">
-        <p className="hidden text-[13px] text-[var(--text-muted)] any-pointer-fine:block">In battle, press ? or F1 (or open Menu, then All controls) to see the list.</p>
-        <p className="text-[13px] text-[var(--text-muted)] any-pointer-fine:hidden">In battle, open Menu, then All controls, to see the list.</p>
-        <details className="group">
-          <summary className="flex min-h-11 cursor-pointer list-none items-center text-[14px] font-semibold text-[var(--accent)] hover:underline [&::-webkit-details-marker]:hidden">
-            <span className="group-open:hidden">Show all controls +</span>
-            <span className="hidden group-open:inline">Hide controls −</span>
-          </summary>
-          {/* Two columns at most: three squeezed every description onto one word per line (playtest 3). The
-              mouse column spans the full width: its long key labels left its descriptions 2-3 lines each.
-              Touch-only devices list only their gestures (playtest 12: the mouse and key tables made the
-              phone page very long). */}
-          <div className="grid gap-x-6 gap-y-5 md:grid-cols-2">
-            <div className="hidden md:col-span-2 any-pointer-fine:block">
-              <Column title={simpleOn ? 'Mouse (Simple controls)' : 'Mouse'} rows={mouseRows(simpleOn, mac)} />
-            </div>
-            <div className="hidden any-pointer-fine:block">
-              <Column title="Keys" rows={KEYS.map(([k, v]) => [k === 'Q' ? armyKey : k, v] as const)} />
-            </div>
-            {/* Touch devices list their own gestures first, not after about 40 mouse and key rows (playtest 9). */}
-            <div className="pointer-coarse:order-first">
-              <Column title="Touch" rows={TOUCH} />
-            </div>
-          </div>
-        </details>
-      </Section>
-
-      <Section title="Local data" id="local-data">
-        <p className="text-sm text-[var(--text-muted)]">
-          Your profile, match history and contacts live in this browser only. Nothing is uploaded; only your call sign is shown to
-          players in a briefing.
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={exportLocalData}
-            className="min-h-[44px] rounded-sm border border-[var(--accent)] px-3 text-[14px] font-semibold text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]"
-          >
-            Export JSON
-          </button>
-          <button type="button" className={dangerBtn} onClick={() => setDanger('history')}>
-            Clear history
-          </button>
-          <button type="button" className={dangerBtn} onClick={() => setDanger('contacts')}>
-            Clear contacts
-          </button>
-          <button type="button" className={dangerBtn} onClick={() => setDanger('all')}>
-            Reset everything
-          </button>
-        </div>
-      </Section>
-
+      <p className="text-[14px] text-[var(--text-muted)]">Your record lives in this browser only. Other players see your call sign, nothing else.</p>
+      <div className="menu-options">
+        <Order label="Back up record" note="Saves a file with your battles, medals and campaign" onClick={backUpRecord} />
+        <Order label="Clear contacts" danger onClick={() => setDanger('contacts')} />
+        <Order label="Clear battles" note="Rank and medals too" danger onClick={() => setDanger('history')} />
+        <Order label="Reset everything" danger onClick={() => setDanger('all')} />
+      </div>
       <ConfirmDialog
         open={danger !== null}
         title={danger ? DANGER_COPY[danger].title : ''}
@@ -235,9 +218,18 @@ export default function SettingsClient() {
           if (danger === 'all') campaignProgress.reset();
           if (danger === 'all') resetProfile();
           setDanger(null);
-          showToast({ title: 'Local data cleared', tone: 'ok' });
+          showToast({ title: 'Done: cleared on this device', tone: 'ok' });
         }}
       />
     </>
   );
+}
+
+const PART: Record<SettingsPart, () => React.ReactNode> = { audio: Audio, graphics: Graphics, gameplay: Gameplay, controls: Controls, commander: Commander, data: Data };
+
+/** /settings (docs/player-flows.md 6.5): one part at a time, chosen by the tabs over the panel. */
+export default function SettingsClient() {
+  use(browser('Settings are stored on this device.'));
+  const Open = PART[usePart(SETTINGS_PARTS)];
+  return <Open />;
 }

@@ -28,7 +28,7 @@ export default function CampaignRadios({ labelledBy }: { labelledBy: string }) {
             {...radio(i)}
             onClick={() => lookAtOperation(op.id)}
             className={`flex min-h-[72px] min-w-0 flex-col items-center justify-center gap-1 rounded-sm border px-1 py-2 transition-colors duration-150 ${
-              on ? 'border-[var(--accent)] bg-[rgba(45,212,191,0.10)]' : 'border-[var(--line-strong)] bg-[var(--panel)] hover:border-[var(--accent)]'
+              on ? 'border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_10%,transparent)]' : 'border-[var(--line-strong)] bg-[var(--panel)] hover:border-[var(--accent)]'
             }`}
           >
             <span className={`text-[16px] font-bold leading-none ${won ? 'text-[var(--ok)]' : open ? 'text-[var(--text-strong)]' : 'text-[var(--text-muted)]'}`}>

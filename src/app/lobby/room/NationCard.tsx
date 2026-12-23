@@ -204,7 +204,7 @@ export default function NationCard({
   return (
     <li
       className={`overflow-hidden rounded-sm border bg-[var(--panel)] ${
-        n.isMine ? 'border-[rgba(45,212,191,0.45)]' : 'border-[var(--line)]'
+        n.isMine ? 'border-[color-mix(in_srgb,var(--accent)_45%,transparent)]' : 'border-[var(--line)]'
       } ${variant === 'pinned' ? 'bf-ticks' : ''}`}
     >
       {expanded && <div aria-hidden className="h-0.5" style={{ background: markColor, opacity: 0.6 }} />}

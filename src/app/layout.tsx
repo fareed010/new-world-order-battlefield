@@ -9,6 +9,7 @@ import { MENU_BOOT_SCRIPT } from "./menu/boot";
 import { PROFILE_KEY } from "@/lib/profile";
 import { SITE_URL } from "@/lib/siteUrl";
 import { geistMono, geistSans } from "./fonts";
+import { menuFont } from "./menu/font";
 
 const DESCRIPTION = "Real-time strategy in the browser: pick a nation, build a base, outmaneuver your rivals.";
 
@@ -34,7 +35,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} ${menuFont.variable} h-full antialiased`}
       // The boot scripts may set data-motion, data-menu-seen and the menu's picture before hydration.
       suppressHydrationWarning
     >

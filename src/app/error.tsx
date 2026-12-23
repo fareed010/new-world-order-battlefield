@@ -1,6 +1,7 @@
 'use client';
 
 import './lobby/briefing.css';
+import './menu/menu.css';
 import ErrorBoundaryView from './shell/ErrorBoundaryView';
 
 /**
@@ -10,7 +11,7 @@ import ErrorBoundaryView from './shell/ErrorBoundaryView';
  */
 export default function ErrorPage({ error, retry }: { error: unknown; retry: () => void }) {
   return (
-    <div className="briefing flex min-h-dvh flex-1 flex-col">
+    <div className="briefing flex min-h-dvh flex-1 flex-col justify-center p-6">
       <ErrorBoundaryView error={error} retry={retry} />
     </div>
   );

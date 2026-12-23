@@ -52,7 +52,7 @@ export async function copyInvite(code: string, friend?: string, opts: { quietFai
 export async function shareInvite(code: string, team: CountryId | null = null): Promise<void> {
   if (typeof navigator.share === 'function') {
     try {
-      await navigator.share({ title: 'Frontline Command briefing', url: inviteUrl(code, team) });
+      await navigator.share({ title: 'Frontline Command room', url: inviteUrl(code, team) });
       return;
     } catch {
       /* cancelled or unavailable: fall back to copying */

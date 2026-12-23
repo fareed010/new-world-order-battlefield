@@ -20,7 +20,7 @@ function timeOf(ms: number): string {
 
 const TAG_TONE = {
   all: 'border-[var(--line-strong)] text-[var(--text-muted)]',
-  nation: 'border-[rgba(45,212,191,0.45)] text-[var(--accent)]',
+  nation: 'border-[color-mix(in_srgb,var(--accent)_45%,transparent)] text-[var(--accent)]',
   dm: 'border-[rgba(251,191,36,0.45)] text-[var(--warn)]',
 } as const;
 

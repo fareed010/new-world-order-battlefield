@@ -20,6 +20,7 @@ const nextConfig: NextConfig = {
     return [
       { source: "/terrain/:file*", headers: kept },
       { source: "/geo/:file*", headers: kept },
+      { source: "/menu/:file*", headers: kept },
     ];
   },
   turbopack: {

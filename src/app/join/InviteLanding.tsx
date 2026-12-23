@@ -12,20 +12,19 @@ import { profileExistedAtLoad, saveProfile } from '@/lib/profile';
 import type { CodeBriefing, ErrorCode } from '@/shared/types';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import PlayButton from '@/app/components/PlayButton';
+import { Fact } from '@/app/menu/Panel';
 import CallSignInput from '@/app/identity/CallSignInput';
 import Insignia from '@/app/identity/Insignia';
 import { useProfile } from '@/app/identity/useProfile';
 import RemovedScreen from '@/app/lobby/screens/RemovedScreen';
 import RelayDownScreen from '@/app/lobby/screens/RelayDownScreen';
-import Panel from '@/app/lobby/ui/Panel';
 
-const FAILURE_LINK =
-  'flex min-h-[44px] items-center justify-center border border-[var(--line)] text-[13px] text-[var(--text)] hover:border-[var(--accent)]';
+const FAILURE_LINK = 'menu-act menu-act-plain';
 
-/** Under PLAY on every invite-failure card: retype the code, or browse the open briefings. */
+/** Under QUICK MATCH on every card of a failed invite: retype the code, or see the open rooms. */
 function FailureLinks() {
   return (
-    <div className="grid grid-cols-2 gap-2">
+    <div className="flex flex-wrap gap-2">
       <Link href="/play#join" className={FAILURE_LINK}>
         Enter a code
       </Link>
@@ -46,9 +45,9 @@ const BACKGROUND_RETRY_MAX_MS = 10_000;
 /**
  * The invite landing (docs/player-flows.md D8, 7.4) for /join/CODE and /lobby?code=CODE. With a
  * profile from an earlier visit it auto-joins after 1.5 s (Cancel stops it); on a first visit it shows
- * one card: the generated call sign (editable) and Join briefing. Seats per D6, then /lobby. Before that
+ * one card: the generated call sign (editable) and Join room. Seats per D6, then /lobby. Before that
  * card it asks the relay whether the code is open (CHECK_CODE): an unknown, started or full briefing is
- * reported at once instead of after Join briefing (playtest 6).
+ * reported at once instead of after Join room (playtest 6).
  */
 export default function InviteLanding({ rawCode, rawTeam = null }: { rawCode: string; rawTeam?: string | null }) {
   const router = useRouter();
@@ -58,7 +57,7 @@ export default function InviteLanding({ rawCode, rawTeam = null }: { rawCode: st
   /** A "Same team" link: the nation to share with whoever sent it. */
   const team = parseTeam(rawTeam);
   const [phase, setPhase] = useState<Phase>(() => (profileExistedAtLoad() ? 'countdown' : 'checking'));
-  /** Who invites and what the briefing is (CHECK_CODE), for the Join briefing card; null when unknown. */
+  /** Who invites and what the briefing is (CHECK_CODE), for the Join room card; null when unknown. */
   const [briefing, setBriefing] = useState<CodeBriefing | null>(null);
   const started = useRef(false);
   /**
@@ -69,7 +68,7 @@ export default function InviteLanding({ rawCode, rawTeam = null }: { rawCode: st
   const live = useRef(false);
   const attempt = useRef(0);
   /**
-   * Join briefing was pressed while a cancelled join was still finishing (awaitJoin cannot tell two
+   * Join room was pressed while a cancelled join was still finishing (awaitJoin cannot tell two
    * joins apart, so joins stay serialized): it starts as soon as that one ends (polish loop 54).
    */
   const queued = useRef(false);
@@ -127,7 +126,7 @@ export default function InviteLanding({ rawCode, rawTeam = null }: { rawCode: st
   };
 
   /**
-   * Stop a join in flight: it is undone if it still lands, and the player gets the Join briefing card
+   * Stop a join in flight: it is undone if it still lands, and the player gets the Join room card
    * (a new join is queued until the cancelled one has finished: `started` stays set until then).
    */
   const cancelJoin = () => {
@@ -177,18 +176,17 @@ export default function InviteLanding({ rawCode, rawTeam = null }: { rawCode: st
     // eslint-disable-next-line react-hooks/exhaustive-deps -- join is stable for this code
   }, [valid, phase]);
 
-  const wrap = (children: React.ReactNode) => <div className="mx-auto flex w-full max-w-[480px] flex-1 flex-col justify-center gap-4 py-10">{children}</div>;
-
+  
   if (!valid)
-    return wrap(
-      <Panel labelledBy="invite-broken">
-        <h1 id="invite-broken" className="text-xl font-semibold text-[var(--text-strong)]">
-          That invite link is broken.
+    return (
+      <section aria-labelledby="invite-broken" className="menu-message">
+        <h1 id="invite-broken">
+          Broken invite
         </h1>
-        <p className="text-sm text-[var(--text-muted)]">Room codes are 5 characters. Ask for a new link, or press Play to find or start a briefing.</p>
+        <p className="menu-message-text">Room codes are 5 characters. Ask for a new link, or take a quick match.</p>
         <PlayButton />
         <FailureLinks />
-      </Panel>,
+      </section>
     );
 
   if (typeof phase === 'object') {
@@ -198,45 +196,42 @@ export default function InviteLanding({ rawCode, rawTeam = null }: { rawCode: st
       return (
         <RelayDownScreen context={`Can't reach HQ to join ${code}`} onRetry={() => void retryJoin()} onOffline={() => router.push(playVsAiUrl())} />
       );
-    return wrap(
-      <Panel labelledBy="invite-closed">
-        <h1 id="invite-closed" className="text-xl font-semibold text-[var(--text-strong)]">
+    return (
+      <section aria-labelledby="invite-closed" className="menu-message">
+        <h1 id="invite-closed">
           {e === 'ROOM_NOT_FOUND'
-            ? `No briefing with code ${code}.`
+            ? `No room ${code}`
             : e === 'WRONG_PHASE'
-              ? 'That briefing already deployed.'
+              ? 'Already in battle'
               : e === 'ROOM_FULL'
-                ? 'That briefing is full.'
-                : 'Could not join that briefing.'}
+                ? 'Room full'
+                : 'Could not join'}
         </h1>
-        <p className="text-sm text-[var(--text-muted)]">
-          {e === 'ROOM_NOT_FOUND' ? 'Check the code, or ask for a new link. ' : ''}Play finds or starts a briefing for you instead.
+        <p className="menu-message-text">
+          {e === 'ROOM_NOT_FOUND' ? 'Check the code, or ask for a new link. ' : ''}A quick match finds or opens another one.
         </p>
         <PlayButton />
         {/* Same pair as the broken-link card: a mistyped code is the likely cause (playtest 5). */}
         <FailureLinks />
-      </Panel>,
+      </section>
     );
   }
 
   if (phase === 'first')
-    return wrap(
-      <Panel labelledBy="invite-first">
-        <p className="text-[13px] font-semibold text-[var(--accent)]">Invitation · briefing {code}</p>
-        <h1 id="invite-first" className="text-2xl font-bold tracking-tight text-[var(--text-strong)]">
-          You have been called up.
+    return (
+      <section aria-labelledby="invite-first" className="menu-message">
+        <p className="menu-label">Invitation · room {code}</p>
+        <h1 id="invite-first">
+          You are called up
         </h1>
         {/* Playtest 11: the card said nothing about who invited you or to what. */}
         {briefing && (
-          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-y border-[var(--line)] py-2 text-sm">
-            <dt className="text-[13px] text-[var(--text-muted)]">Host</dt>
-            <dd className="min-w-0 truncate text-[var(--text-strong)]">{briefing.hostName}</dd>
-            <dt className="text-[13px] text-[var(--text-muted)]">Map</dt>
-            <dd className="text-[var(--text-strong)]">{getMapCatalogEntry(briefing.mapId).name}</dd>
-            <dt className="text-[13px] text-[var(--text-muted)]">Players</dt>
-            <dd className="text-[var(--text-strong)]">
+          <dl className="menu-facts">
+            <Fact term="Host">{briefing.hostName}</Fact>
+            <Fact term="Battlefield">{getMapCatalogEntry(briefing.mapId).name}</Fact>
+            <Fact term="Players">
               {briefing.humans} of {briefing.maxPlayers} commanders{briefing.aiNations > 0 ? ` · ${briefing.aiNations} AI ${briefing.aiNations === 1 ? 'nation' : 'nations'}` : ''}
-            </dd>
+            </Fact>
           </dl>
         )}
         {team && (
@@ -256,37 +251,37 @@ export default function InviteLanding({ rawCode, rawTeam = null }: { rawCode: st
         <button
           type="button"
           onClick={() => void join()}
-          className="min-h-[56px] rounded-sm bg-[var(--cta)] text-[15px] font-bold text-[var(--on-cta)] hover:bg-[var(--cta-hover)]"
+          data-sfx="deploy"
+          className="menu-big"
         >
-          Join briefing
+          <span className="menu-big-label">Join room</span>
         </button>
         {/* Playtest 11: after Cancel the card had no way back but the logo. */}
-        <Link href="/" className={FAILURE_LINK}>
-          Not now · Back to HQ
+        <Link href="/" className={`${FAILURE_LINK} self-start`}>
+          Not now
         </Link>
-        <p className="text-xs text-[var(--text-muted)]">Your call sign is stored on this device only. You can change it any time.</p>
-      </Panel>,
+      </section>
     );
 
-  return wrap(
-    <div role="status" aria-live="polite" className="bf-ticks flex flex-col items-center gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] p-6 text-center">
-      <span aria-hidden className="bf-pulse h-2 w-2 bg-[var(--accent)]" />
-      <p className="text-[13px] font-semibold text-[var(--text-strong)]">
-        {phase === 'checking' ? `Checking briefing ${code}…` : `Joining briefing ${code}…`}
+  return (
+    <div role="status" aria-live="polite" className="menu-message">
+      <p className="menu-label">Invitation</p>
+      <p className="menu-message-title bf-pulse">
+        {phase === 'checking' ? `Checking room ${code}…` : `Joining room ${code}…`}
       </p>
-      {phase !== 'checking' && <p className="text-xs text-[var(--text-muted)]">as {profile.callSign}{team ? `, same team in ${getCountry(team).name}` : ''}</p>}
+      {phase !== 'checking' && <p className="menu-message-text">as {profile.callSign}{team ? `, same team in ${getCountry(team).name}` : ''}</p>}
       {(phase === 'countdown' || phase === 'joining') && (
         <button
           type="button"
           // Cancel during the countdown runs the first visit's code check (playtest 7): it opens the
           // link (the header said LINKING… forever on a socket never asked for) and reports a closed
-          // or full briefing before the Join briefing card.
+          // or full briefing before the Join room card.
           onClick={() => (phase === 'joining' ? cancelJoin() : setPhase('checking'))}
-          className="min-h-[44px] px-3 text-[13px] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+          className="menu-act menu-act-plain self-start"
         >
           Cancel
         </button>
       )}
-    </div>,
+    </div>
   );
 }

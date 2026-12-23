@@ -424,7 +424,7 @@ export function hasSquadmates(match: Pick<MatchConfig, 'seats'> | null, me: Play
 export function regroupOfferCopy(match: Pick<MatchConfig, 'seats'> | null, me: PlayerId | null, name: string): { title: string; body: string } {
   const from = match?.seats?.find((s) => s.name === name && s.id !== me);
   const squad = !!from && !!me && !!match && from.nationId === nationOfSeat(match, me);
-  return squad ? { title: `${name} is regrouping`, body: 'Same squad, new briefing.' } : { title: `${name} wants a rematch`, body: 'Same commanders, new briefing.' };
+  return squad ? { title: `${name} is regrouping`, body: 'Same squad, new room.' } : { title: `${name} wants a rematch`, body: 'Same commanders, new room.' };
 }
 
 /**
@@ -451,7 +451,7 @@ export function connectionLostCopy(
   // the player had no way back to the squad): 'regroup' offers Regroup next to Play again. Playtest 11:
   // the card gave no result; the relay now says how it ended for this nation.
   if (endedAway) {
-    const regroupLine = 'Regroup to rejoin your squad in a new briefing.';
+    const regroupLine = 'Regroup to rejoin your squad in a new room.';
     if (seen) {
       if (endedOutcome === 'loss') return { title: 'Defeat', body: `Your side lost this battle. ${regroupLine}`, action: 'regroup' };
       if (endedOutcome === 'win') return { title: 'Victory', body: `Your side won this battle. ${regroupLine}`, action: 'regroup' };

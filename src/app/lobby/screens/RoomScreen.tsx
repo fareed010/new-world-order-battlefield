@@ -153,7 +153,7 @@ export default function RoomScreen({
 
   const tabLabel: Record<Tab, string> = {
     nations: 'Nations',
-    briefing: briefDot ? 'Briefing, updated' : 'Briefing',
+    briefing: briefDot ? 'Battle plan, updated' : 'Battle plan',
     comms: commsUnread.length ? `Comms, ${commsUnread.length} unread` : 'Comms',
   };
 
@@ -283,7 +283,7 @@ export default function RoomScreen({
                 tab === t ? 'text-[var(--text-strong)] shadow-[inset_0_-2px_0_var(--accent)]' : 'text-[var(--text-muted)]'
               }`}
             >
-              {t}
+              {t === 'briefing' ? 'Battle plan' : t}
               {t === 'briefing' && briefDot && <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />}
               {t === 'comms' && commsUnread.length > 0 && (
                 <span

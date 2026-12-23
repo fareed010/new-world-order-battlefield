@@ -85,12 +85,12 @@ export default function Segmented<T extends string>({
                 ? // Grow to share the row, but never shrink below the label (wrapped rows stay readable).
                   `min-h-[44px] flex-[1_0_auto] whitespace-nowrap rounded-sm px-3 text-[13px] font-semibold transition-colors ${size === 'sm' ? 'min-w-[64px]' : ''} ${
                     checked
-                      ? 'bg-[rgba(45,212,191,0.12)] text-[var(--accent)] shadow-[inset_0_0_0_1px_var(--accent)]'
+                      ? 'bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-[var(--accent)] shadow-[inset_0_0_0_1px_var(--accent)]'
                       : 'text-[var(--text-muted)] hover:text-[var(--text-strong)]'
                   } ${off ? 'cursor-not-allowed opacity-50' : ''}`
                 : `flex min-h-[44px] flex-col items-start gap-0.5 rounded-sm border p-3 text-left transition-colors ${
                     checked
-                      ? 'border-[var(--accent)] bg-[rgba(45,212,191,0.07)]'
+                      ? 'border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_7%,transparent)]'
                       : 'border-[var(--line-strong)] bg-[var(--panel-raised)] hover:border-[var(--accent)]'
                   } ${off ? 'cursor-not-allowed opacity-50' : ''}`
             }

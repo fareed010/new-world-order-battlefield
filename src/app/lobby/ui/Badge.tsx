@@ -7,7 +7,7 @@ const TONES: Record<BadgeTone, string> = {
   warn: 'text-[var(--warn)] border-[color-mix(in_srgb,var(--warn)_40%,transparent)] bg-[var(--warn-bg)]',
   err: 'text-[var(--err)] border-[var(--err-line)] bg-[var(--err-bg)]',
   info: 'text-[var(--info)] border-[rgba(125,211,252,0.35)] bg-[var(--info-bg)]',
-  accent: 'text-[var(--accent)] border-[rgba(45,212,191,0.4)] bg-[rgba(45,212,191,0.08)]',
+  accent: 'text-[var(--accent)] border-[color-mix(in_srgb,var(--accent)_40%,transparent)] bg-[color-mix(in_srgb,var(--accent)_8%,transparent)]',
   slate: 'text-[var(--text-muted)] border-[var(--line-strong)] bg-[var(--panel-raised)]',
   ai: 'text-[var(--ai)] border-[var(--line-strong)] bg-[var(--panel-raised)]',
   closed: 'text-[var(--closed)] border-[rgba(165,180,252,0.35)] bg-[rgba(165,180,252,0.06)]',

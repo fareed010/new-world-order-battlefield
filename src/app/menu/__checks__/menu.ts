@@ -28,9 +28,10 @@ const screen: Record<string, Box> = {
   campaign: box(72, 478, 182, 44),
   multiplayer: box(72, 522, 181, 44),
   settings: box(72, 698, 135, 44),
-  rematch: box(1028, 506, 340, 46),
-  launch: box(1051, 686, 119, 44),
-  customise: box(1186, 686, 66, 44),
+  rematch: box(782, 696, 280, 46),
+  daily: box(1070, 696, 298, 46),
+  launch: box(1101, 640, 110, 44),
+  customise: box(1219, 640, 130, 44),
   plate: box(1136, 40, 200, 56),
 };
 const go = (from: string, dir: Direction): string | null => {
@@ -40,11 +41,12 @@ const go = (from: string, dir: Direction): string | null => {
 eq(go('play', 'down'), 'campaign', 'down from PLAY');
 eq(go('campaign', 'up'), 'play', 'up from CAMPAIGN');
 eq(go('campaign', 'down'), 'multiplayer', 'down from CAMPAIGN');
-eq(go('settings', 'right'), 'launch', 'right from SETTINGS reaches the mission');
+eq(go('settings', 'right'), 'rematch', 'right from SETTINGS reaches what can be continued');
+eq(go('rematch', 'right'), 'daily', 'and then the daily operation');
 eq(go('launch', 'right'), 'customise', 'right along the mission');
 eq(go('customise', 'left'), 'launch', 'and back');
-eq(go('launch', 'up'), 'rematch', 'up to what can be continued');
-eq(go('launch', 'left'), 'settings', 'left to the menu');
+eq(go('daily', 'up'), 'launch', 'up into the operation');
+eq(go('rematch', 'left'), 'settings', 'left to the menu');
 eq(go('settings', 'down'), null, 'nothing below the last word');
 
 const pad = (pressed: number[], axes = [0, 0]) => readPad({ axes, buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: pressed.includes(i) })) });
@@ -56,22 +58,28 @@ eq([pad([0]).confirm, pad([9]).confirm, pad([1]).back], [true, true, true], 'A a
 
 eq(['#campaign', '#battlefield', '#join', ''].map(panelOf), ['campaign', 'battlefield', null, null], 'addresses that open a panel');
 
-function boot(stored: Record<string, string>, hash = '') {
+function boot(stored: Record<string, string>, hash = '', { pathname = '/profile', tall = false } = {}) {
   const style: Record<string, string> = {};
   const dataset: Record<string, string> = {};
+  const link: { href: string | null } = { href: null };
+  let fetched: string | null = null;
   vm.runInNewContext(MENU_BOOT_SCRIPT, {
     localStorage: { getItem: (k: string) => stored[k] ?? null },
-    location: { hash },
-    document: { documentElement: { dataset, style: { setProperty: (k: string, v: string) => (style[k] = v) } } },
+    location: { hash, pathname },
+    matchMedia: (q: string) => ({ matches: q === TALL_MEDIA && tall }),
+    document: { createElement: () => link, head: { append: () => (fetched = link.href) }, documentElement: { dataset, style: { setProperty: (k: string, v: string) => (style[k] = v) } } },
   });
-  return { seen: 'menuSeen' in dataset, wide: style['--still-wide'] ?? null };
+  return { seen: 'menuSeen' in dataset, wide: style['--still-wide'] ?? null, fetched };
 }
-eq(boot({}), { seen: false, wide: null }, 'a first visit gets the title moment');
+eq(boot({}), { seen: false, wide: null, fetched: null }, 'a first visit gets the title moment');
 eq(boot({}, '#campaign').seen, true, 'a link to a panel does not');
 eq(boot({}, '#join').seen, false, 'any other hash does');
-eq(boot({ 'rts.menu.seen': 'true', [PROFILE_KEY]: '{"favouriteNation":"iran"}' }), { seen: true, wide: 'url(/menu/iran-wide.webp)' }, 'a later visit gets the menu and its nation');
+eq(boot({ 'rts.menu.seen': 'true', [PROFILE_KEY]: '{"favouriteNation":"iran"}' }), { seen: true, wide: 'url(/menu/iran-wide.webp)', fetched: null }, 'a later visit gets the menu and its nation');
 eq(boot({ [PROFILE_KEY]: '{"favouriteNation":"x)"}' }).wide, null, 'an unknown nation is never put into an address');
-eq(boot({ [PROFILE_KEY]: '{broken' }), { seen: false, wide: null }, 'a broken profile breaks nothing');
+eq(boot({ [PROFILE_KEY]: '{broken' }), { seen: false, wide: null, fetched: null }, 'a broken profile breaks nothing');
+
+eq(boot({ [PROFILE_KEY]: '{"favouriteNation":"iran"}' }, '', { pathname: '/', tall: true }).fetched, '/menu/iran-tall.webp', 'the front page fetches its picture ahead');
+eq(boot({}, '', { pathname: '/' }).fetched, '/menu/usa-wide.webp', 'the first nation without a profile');
 
 // The script and the stylesheet spell the stills' addresses out: the same ones as the scene's, and the files are there.
 for (const n of MENU_NATIONS) {

@@ -64,7 +64,7 @@ export default function InviteWatcher() {
     if (!path.startsWith('/play/')) return go();
     const id = showToast({
       key: `deployed-${m.matchId}`,
-      title: 'Your briefing deployed',
+      title: 'Your room deployed',
       body: 'The other commanders are waiting for you.',
       tone: 'info',
       durationMs: 0,
@@ -94,7 +94,7 @@ export default function InviteWatcher() {
     if (!prev || prev.room !== lobby.matchId) return;
     const iHost = lobby.hostId === snap.playerId;
     for (const [id, name] of names) {
-      if (!prev.names.has(id)) showToast({ title: `${name} joined ${iHost ? 'your' : 'the'} briefing`, tone: 'ok', silent: location.pathname.startsWith('/lobby') });
+      if (!prev.names.has(id)) showToast({ title: `${name} joined ${iHost ? 'your' : 'the'} room`, tone: 'ok', silent: location.pathname.startsWith('/lobby') });
     }
     for (const [id, name] of prev.names) {
       if (!names.has(id)) showToast({ title: `${name} left`, tone: 'info', silent: location.pathname.startsWith('/lobby') });

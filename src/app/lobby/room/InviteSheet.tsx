@@ -151,7 +151,7 @@ function InviteBody({ lobby, self, initial }: { lobby: LobbyState; self: LobbyPl
           </div>
         ) : (
           <p className="border-t border-[var(--line)] pt-3 text-xs text-[var(--text-muted)]">
-            {lobby.settings.listed ? 'This briefing is public in Matches.' : 'This briefing is invite only.'}
+            {lobby.settings.listed ? 'This room is public in Matches.' : 'This room is invite only.'}
           </p>
         )}
 

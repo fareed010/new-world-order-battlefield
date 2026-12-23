@@ -37,11 +37,11 @@ export function useContinue(rematch: boolean): Continue | null {
     };
   } else if (snap.lobby?.phase === 'waiting') {
     const code = snap.lobby.matchId;
-    return { kicker: 'Briefing waiting', title: `Room ${code} · ${snap.lobby.players.length} commander${snap.lobby.players.length === 1 ? '' : 's'}`, action: `Back to briefing`, go: () => router.push('/lobby') };
+    return { kicker: 'Room waiting', title: `Room ${code} · ${snap.lobby.players.length} commander${snap.lobby.players.length === 1 ? '' : 's'}`, action: `Back to room`, go: () => router.push('/lobby') };
   } else if (rematch && profile.lastSkirmish) {
     // Partner AIs and the alliance mode too (playtest 4: "Iran vs 1 AI" hid a partner and the mode).
     return {
-      kicker: 'Last skirmish',
+      kicker: 'Last battle',
       title: lastSkirmishSummary(profile.lastSkirmish),
       action: 'Rematch',
       go: () => router.push(leaveFor(rematchUrl())),
@@ -55,16 +55,16 @@ export default function ContinueCard({ rematch = true }: { rematch?: boolean }) 
   const line = useContinue(rematch);
   if (!line) return null;
   return (
-    <section aria-label="Continue" data-continue={line.kicker} className="flex items-center gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] px-3 py-2.5">
+    <section aria-label="Continue" data-continue={line.kicker} className="menu-entry">
       <div className="min-w-0 flex-1">
-        <p className="text-[12px] text-[var(--accent)]">{line.kicker}</p>
-        <p className="truncate text-sm font-semibold text-[var(--text-strong)]">{line.title}</p>
+        <p className="menu-label">{line.kicker}</p>
+        <p className="menu-entry-name truncate">{line.title}</p>
       </div>
       <button
         type="button"
         data-sfx={line.sfx}
         onClick={line.go}
-        className="min-h-[44px] shrink-0 rounded-sm border border-[var(--accent)] px-3 text-[13px] font-semibold text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]"
+        className="menu-act"
       >
         {line.action}
       </button>

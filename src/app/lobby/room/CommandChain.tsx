@@ -36,7 +36,7 @@ function RoleCard({ option: o, claimedMask, shared, standDown, pending }: { opti
   const why = blocked(o);
   const chosen = o.mine || o.takenBy !== null;
   return (
-    <li className={`flex min-w-0 flex-col gap-2 rounded-sm border p-3 ${o.holderIsMe ? 'border-[var(--accent)] bg-[rgba(45,212,191,0.06)]' : 'border-[var(--line-strong)] bg-[var(--panel-raised)]'}`}>
+    <li className={`flex min-w-0 flex-col gap-2 rounded-sm border p-3 ${o.holderIsMe ? 'border-[var(--accent)] bg-[color-mix(in_srgb,var(--accent)_6%,transparent)]' : 'border-[var(--line-strong)] bg-[var(--panel-raised)]'}`}>
       <h3 className="flex items-center gap-2 text-[15px] font-semibold leading-tight text-[var(--text-strong)]">
         <Glyph id={icon} className="h-5 w-5 text-[var(--text-muted)]" />
         {o.title}

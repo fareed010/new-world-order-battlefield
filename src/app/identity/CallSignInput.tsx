@@ -36,7 +36,7 @@ export default function CallSignInput({
   };
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-[13px] font-semibold text-[var(--text-muted)]">
+      <label htmlFor={id} className="menu-label">
         {label}
       </label>
       <div className="flex gap-2">
@@ -63,7 +63,7 @@ export default function CallSignInput({
           autoComplete="nickname"
           spellCheck={false}
           aria-describedby={`${id}-help`}
-          className="min-h-[44px] min-w-0 flex-1 rounded-sm border border-[var(--line-strong)] bg-[var(--panel-solid)] px-3 font-mono text-[16px] uppercase tracking-[0.08em] text-[var(--text-strong)] focus:border-[var(--accent)]"
+          className="menu-field min-w-0 flex-1"
         />
         <button
           type="button"
@@ -71,7 +71,7 @@ export default function CallSignInput({
             setDraft(null);
             onCommit(generateCallSign());
           }}
-          className="min-h-[44px] rounded-sm border border-[var(--line-strong)] px-3 text-[14px] text-[var(--text-muted)] hover:border-[var(--accent)] hover:text-[var(--text-strong)]"
+          className="menu-act menu-act-plain"
         >
           New
         </button>
@@ -84,8 +84,8 @@ export default function CallSignInput({
         </p>
       ) : (
         !compact && (
-          <p id={`${id}-help`} className="text-xs text-[var(--text-muted)]">
-            Shown to others in a briefing. Stored on this device only. Do not use your real name.
+          <p id={`${id}-help`} className="text-[13px] text-[var(--text-muted)]">
+            Other players see it. Not your real name.
           </p>
         )
       )}

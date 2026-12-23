@@ -114,7 +114,7 @@ export default function MapPreview({ mapId, markers, label }: { mapId: string; m
       <div
         role="img"
         aria-label={label}
-        className="flex aspect-[16/10] w-full flex-col items-center justify-center gap-2 rounded-sm border border-dashed border-[var(--line-strong)] bg-[radial-gradient(circle_at_50%_50%,rgba(45,212,191,0.10),transparent_65%)] p-6 text-center"
+        className="flex aspect-[16/10] w-full flex-col items-center justify-center gap-2 rounded-sm border border-dashed border-[var(--line-strong)] bg-[radial-gradient(circle_at_50%_50%,color-mix(in_srgb,var(--accent)_10%,transparent),transparent_65%)] p-6 text-center"
       >
         <svg aria-hidden viewBox="0 0 48 48" width="44" height="44" className="text-[var(--accent)] opacity-80">
           <circle cx="24" cy="24" r="20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeDasharray="3 4" />

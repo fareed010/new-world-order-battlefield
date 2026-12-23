@@ -16,17 +16,35 @@ const LOOK: Record<MedalId, { ribbon: [string, string]; device: string }> = {
   five_fronts: { ribbon: ['#3f6b3a', '#d9e2ea'], device: 'M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM5 12h14M12 5c-4 4-4 10 0 14M12 5c4 4 4 10 0 14' },
 };
 
-/** A medal on its ribbon; an unearned one is only its outline. */
+/** A medal on its ribbon: struck in gold, or still blank steel. */
 export default function Medal({ id, earned = true, size = 40 }: { id: MedalId; earned?: boolean; size?: number }) {
   const { ribbon, device } = LOOK[id];
+  const [metal, rim, glint] = earned ? [['#ffe9ae', '#d09a35', '#7c5312'], '#3f2a08', '#fff6da'] : [['#8d99a5', '#55616d', '#2c343c'], '#12171c', '#aeb9c4'];
+  const face = `medal-${id}-${earned ? 'gold' : 'steel'}`;
+  const [edge, middle] = earned ? ribbon : ['#333c45', '#48535e'];
+  const struck = { d: device, strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
   return (
     <svg aria-hidden width={size} height={size * 1.4} viewBox="0 0 40 56" className="shrink-0" fill="none">
-      <path d="M10 1h20v17l-10 7-10-7Z" fill={earned ? ribbon[0] : 'none'} stroke={earned ? '#0b1016' : '#3a4a5a'} />
-      {earned && <path d="M16.5 1h7v21.5L20 25l-3.5-2.5Z" fill={ribbon[1]} />}
-      <circle cx="20" cy="38" r="16" fill={earned ? '#8a6420' : 'none'} stroke={earned ? '#0b1016' : '#3a4a5a'} />
-      {earned && <circle cx="20" cy="37.3" r="14.5" fill="#d9a441" />}
-      {earned && <circle cx="20" cy="37.7" r="12.3" fill="#b98228" />}
-      <path d={device} transform="translate(20 37.7) scale(1.25) translate(-12 -12)" stroke={earned ? '#fff1cc' : '#4d5f70'} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      <defs>
+        <linearGradient id={face} x1="0.15" y1="0" x2="0.85" y2="1">
+          <stop offset="0" stopColor={metal[0]} />
+          <stop offset="0.5" stopColor={metal[1]} />
+          <stop offset="1" stopColor={metal[2]} />
+        </linearGradient>
+      </defs>
+      <path d="M10 1h20v17l-10 7-10-7Z" fill={edge} stroke="#0b1016" />
+      <path d="M16.5 1h7v21.5L20 25l-3.5-2.5Z" fill={middle} />
+      <path d="M10 1h20v3H10Z" fill="#000" fillOpacity="0.28" />
+      <circle cx="20" cy="38" r="16.5" fill={rim} />
+      <circle cx="20" cy="38" r="15.6" fill={`url(#${face})`} />
+      {/* The dished face: lit from the other side. */}
+      <circle cx="20" cy="38" r="12.4" fill={`url(#${face})`} transform="rotate(180 20 38)" />
+      <circle cx="20" cy="38" r="12.4" stroke={rim} strokeOpacity="0.55" strokeWidth="0.8" />
+      <g transform="translate(20 38) scale(1.2) translate(-12 -12)">
+        <path {...struck} stroke={glint} strokeOpacity={earned ? 0.95 : 0.35} transform="translate(0.5 0.6)" />
+        <path {...struck} stroke={earned ? '#5a3a08' : '#20272e'} />
+      </g>
+      <path d="M8 31a14 14 0 0 1 15-7.2" stroke={glint} strokeOpacity={earned ? 0.75 : 0.3} strokeWidth="1.2" strokeLinecap="round" />
     </svg>
   );
 }

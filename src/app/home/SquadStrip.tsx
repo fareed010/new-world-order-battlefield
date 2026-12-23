@@ -35,26 +35,25 @@ export default function SquadStrip() {
   };
   return (
     <section aria-labelledby="squad-title" className="flex flex-col gap-2">
-      <h2 id="squad-title" className="text-[16px] font-semibold text-[var(--text-strong)]">
+      <h2 id="squad-title" className="menu-label">
         Squad
       </h2>
-      <ul className="flex flex-col divide-y divide-[var(--line)] border border-[var(--line)] bg-[var(--panel)]">
+      <ul className="menu-options">
         {people.map((name) => (
-          <li key={name} className="flex items-center gap-2.5 px-3 py-1.5">
-            <Insignia callSign={name} size={24} />
-            <span className="min-w-0 flex-1 truncate font-mono text-[12px] uppercase tracking-[0.08em] text-[var(--text-strong)]">{name}</span>
+          <li key={name} className="menu-entry">
+            <Insignia callSign={name} size={32} />
+            <span className="min-w-0 flex-1 truncate menu-entry-name">{name}</span>
             <button
               type="button"
               disabled={busy}
               onClick={() => void invite(name)}
-              className="min-h-[40px] px-2 text-[14px] text-[var(--accent)] hover:underline disabled:opacity-50"
+              className="menu-act"
             >
-              Invite<span className="sr-only"> {name}</span>
+              Copy invite<span className="sr-only"> {name}</span>
             </button>
           </li>
         ))}
       </ul>
-      <p className="text-[11px] text-[var(--text-dim)]">Names stay on this device. Invites are links you send yourself.</p>
     </section>
   );
 }

@@ -11,13 +11,10 @@ import { isMenuNation } from './scene/posters';
 import { directScene, showScene, type SceneUse } from './stage';
 import { useHydrated } from './useHydrated';
 
-/** Pages whose panel leaves nearly nothing of the scene to see. */
-const WIDE = ['/matches', '/profile'];
-
 function useOf(path: string, panel: PanelId | null): SceneUse {
   if (path === '/skirmish' || (path === '/' && (panel === 'battlefield' || panel === 'campaign'))) return 'earth';
   // A battle's own dead ends (/play/CODE) and the lobby want no more than a picture.
-  return WIDE.includes(path) || path.startsWith('/play/') || path === '/lobby' ? 'covered' : 'live';
+  return path.startsWith('/play/') || path === '/lobby' ? 'covered' : 'live';
 }
 
 /**
@@ -29,7 +26,8 @@ export default function Backdrop() {
   const host = useRef<HTMLDivElement>(null);
   const hydrated = useHydrated();
   const path = usePathname() ?? '/';
-  const use = useOf(path, usePanel());
+  const panel = usePanel();
+  const use = useOf(path, panel);
   const [nation] = useNationChoice();
   const calm = useReducedMotion();
   const choice = useSyncExternalStore(graphics.subscribe, graphics.get, () => graphics.initial);
@@ -43,7 +41,7 @@ export default function Backdrop() {
   useEffect(() => (hydrated && host.current ? showScene(host.current, choice) : undefined), [hydrated, choice, calm]);
 
   return (
-    <div aria-hidden data-use={use} className="menu-backdrop">
+    <div aria-hidden data-use={use} data-panel={(path === '/' && panel) || undefined} className="menu-backdrop">
       <div className="menu-still" />
       <div ref={host} className="menu-scene" />
     </div>

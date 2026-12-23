@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import Section from '@/app/shell/Section';
 import { getFeed, type FeedSnapshot } from '@/lib/feedClient';
 import type { FeedBattle, FeedEventKind, FeedPlayer } from '@/shared/types';
 import { NEUTRAL, battleLine, commanderCount, commanderLabel, describe, nationOf, sideName, theatreName, winnersOf } from './feedFormat';
@@ -87,9 +86,9 @@ export function HomeLive() {
       <p ref={announcer} aria-live="polite" className="sr-only" />
       {news.length > 0 && (
         <section aria-labelledby="feed-title" className="flex min-w-0 flex-col gap-1.5">
-          <h3 id="feed-title" className="menu-label">
+          <h2 id="feed-title" className="menu-label">
             Live from the front
-          </h3>
+          </h2>
           <ol className="flex flex-col divide-y divide-[var(--line)]">
             {news.map((e) => {
               const d = describe(e);
@@ -120,31 +119,32 @@ export function LiveBattles() {
   const now = useNow(snap.clockOffsetMs);
   const battles = snap.battles.filter((b) => b.phase !== 'lobby');
   return (
-    <Section id="live-battles" title="Live battles">
+    <section aria-labelledby="live-battles-title" className="flex flex-col gap-2">
+      <h2 id="live-battles-title" className="menu-label">
+        Live battles
+      </h2>
       {battles.length === 0 ? (
-        <EmptyState status={snap.status} what="No battles running right now." />
+        <p className="menu-empty">{snap.status === 'live' ? 'The front is quiet.' : snap.status === 'connecting' ? 'Calling the front…' : 'No news from the front: HQ does not answer.'}</p>
       ) : (
-        <ul className="grid grid-cols-1 gap-2 md:grid-cols-2 lg:grid-cols-3">
+        <ul className="menu-options">
           {battles.slice(0, 9).map((b) => {
             const line = battleLine(b, now);
             return (
-              <li key={b.id} className="flex flex-col gap-2 rounded-sm border border-[var(--line)] bg-[var(--panel)] px-3 py-2.5">
-                <span className="flex items-center gap-3">
-                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="font-semibold text-[var(--text-strong)]">{theatreName(b.mapId)}</span>
-                    <span className="truncate text-xs text-[var(--text-muted)]">{line.detail}</span>
-                  </span>
-                  <span className="text-[13px]" style={{ color: line.tone }}>
-                    {line.badge}
-                  </span>
+              <li key={b.id} className="menu-entry">
+                <div className="min-w-0 flex-1">
+                  <p className="menu-entry-name truncate">{theatreName(b.mapId)}</p>
+                  <p className="truncate text-[13px] text-[var(--text-muted)]">{line.detail}</p>
+                  <BattleSides battle={b} />
+                </div>
+                <span className="menu-entry-says" style={{ color: line.tone }}>
+                  {line.badge}
                 </span>
-                <BattleSides battle={b} />
               </li>
             );
           })}
         </ul>
       )}
-    </Section>
+    </section>
   );
 }
 
@@ -156,7 +156,7 @@ function BattleSides({ battle }: { battle: FeedBattle }) {
   const won = new Set(battle.phase === 'finished' ? winnersOf(battle.winners, battle.winner).map((w) => `${w.countryId}|${w.name}`) : []);
   if (battle.players.length === 0) return null;
   return (
-    <ul aria-label="Nations" className="flex flex-wrap gap-1.5">
+    <ul aria-label="Nations" className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
       {battle.players.map((p: FeedPlayer, i) => {
         const color = nationOf(p)?.color ?? NEUTRAL;
         const count = commanderCount(p);
@@ -166,7 +166,7 @@ function BattleSides({ battle }: { battle: FeedBattle }) {
           <li
             key={`${p.countryId ?? 'x'}-${i}`}
             title={title}
-            className={`flex max-w-full items-center gap-1.5 rounded-sm border px-1.5 py-0.5 text-[11px] ${winner ? 'border-[var(--accent)] text-[var(--text-strong)]' : 'border-[var(--line)] text-[var(--text-muted)]'}`}
+            className={`flex max-w-full items-center gap-1.5 text-[13px] ${winner ? 'text-[var(--text-strong)]' : 'text-[var(--text-muted)]'}`}
           >
             <span aria-hidden className="h-1.5 w-1.5 shrink-0 rotate-45" style={{ background: color }} />
             <span className="truncate font-semibold">{sideName(p)}</span>
@@ -186,10 +186,4 @@ function BattleSides({ battle }: { battle: FeedBattle }) {
       })}
     </ul>
   );
-}
-
-function EmptyState({ status, what }: { status: FeedSnapshot['status']; what: string }) {
-  const text =
-    status === 'live' ? what : status === 'connecting' ? 'Connecting to the relay…' : 'The live feed is offline. Retrying…';
-  return <p className="rounded-sm border border-dashed border-[var(--line)] bg-[var(--panel-solid)] px-4 py-5 text-sm text-[var(--text-muted)]">{text}</p>;
 }

@@ -8,6 +8,7 @@ import { getMapCatalogEntry } from '@/config/maps/catalog';
 import { clearSkirmish, holdSkirmishMounted, loadSkirmish, markSkirmishFinished, nextChallenge, skirmishEndedCard, pinSkirmishCountries, planSkirmish, skirmishDiplomacyLabel, skirmishOpponentNationId, skirmishSetupQuery, startingAllies, stepDifficulty, type SkirmishSetup } from '@/lib/skirmish';
 import { operationResultLines } from '@/app/home/operations';
 import { campaignProgress, followingBattle } from '@/lib/campaign';
+import { matchup } from '@/lib/matchup';
 import { getRelay, type RegroupFailure } from '@/lib/relayClient';
 import { joinAndSeat, quickPlay, quickPlayStore, isBusy, regroupVoidBattle, startSkirmish, voidRegroupLeader } from '@/lib/quickPlay';
 import { showToast } from '@/app/toasts/toastStore';
@@ -1489,7 +1490,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
 
         <LoadingScreen
           active={hud.artLoading && !hud.catchUp && (!fromEarth || restoring) && !connectionLost}
-          to={{ ...destinationOf(config.mapId, localCountryId), seconds: hud.elapsedSeconds, seed: config.matchSeed }}
+          to={{ ...destinationOf(config.mapId, localCountryId), who: matchup(config.players, nationOfSeat(config, seatId) ?? seatId), seconds: hud.elapsedSeconds, seed: config.matchSeed }}
           space={graphicsChoice !== '2d'}
           doing={restoring ? 'Graphics were reset, restoring 3D…' : undefined}
         />

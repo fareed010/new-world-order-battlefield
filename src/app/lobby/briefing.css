@@ -47,19 +47,19 @@
     linear-gradient(var(--t), var(--t)) bottom right / 2px 8px no-repeat;
 }
 
-/* Map table: felt with a faint 32 px grid and a teal frame glow. */
+/* Map table: felt with a faint 32 px grid and a glow round it. */
 .briefing .bf-table {
   background-color: var(--table);
   background-image:
-    linear-gradient(rgba(45, 212, 191, 0.06) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(45, 212, 191, 0.06) 1px, transparent 1px);
+    linear-gradient(color-mix(in srgb, var(--accent) 6%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--accent) 6%, transparent) 1px, transparent 1px);
   background-size: 32px 32px;
-  box-shadow: 0 0 0 1px rgba(45, 212, 191, 0.35), 0 0 24px rgba(45, 212, 191, 0.08);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent), 0 0 24px color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 /* Optional radar sweep over the map table. */
 .briefing .bf-sweep {
-  background: conic-gradient(from 0deg, rgba(45, 212, 191, 0.12), transparent 18%);
+  background: conic-gradient(from 0deg, color-mix(in srgb, var(--accent) 12%, transparent), transparent 18%);
   animation: bf-sweep 4s linear infinite;
   mix-blend-mode: screen;
 }

@@ -6,22 +6,19 @@ import { relayStore } from '@/lib/relayClient';
 import { roomList } from '@/lib/roomList';
 import { PLAY_VS_AI, createPrivateBriefing, playVsAiUrl } from '@/lib/quickPlay';
 import MatchCard from '@/app/components/MatchCard';
-import PlayButton from '@/app/components/PlayButton';
 import { useJoinListed } from '@/app/components/useJoinListed';
-import { LiveBattles } from '@/app/home/HomeLive';
+import { HomeLive, LiveBattles } from '@/app/home/HomeLive';
 import ContinueCard from '@/app/home/ContinueCard';
+import { Order } from '@/app/menu/controls';
 import MatchFilters, { type Filters } from './MatchFilters';
 
-const secondary =
-  'min-h-[44px] rounded-sm border border-[var(--line-strong)] px-4 text-[14px] font-semibold text-[var(--text-strong)] hover:border-[var(--accent)]';
-
-/** /matches (docs/player-flows.md 6.3): listed open briefings as cards, then the live battles. */
+/** /matches (docs/player-flows.md 6.3): the open rooms, then the battles being fought. */
 export default function MatchesClient() {
   const router = useRouter();
   const list = useSyncExternalStore(roomList.subscribe, roomList.getSnapshot, roomList.getServerSnapshot);
   const relay = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
   const { busy, join, mine } = useJoinListed();
-  // Polish loop 69: already waiting in a briefing, the empty state leads back to it (Create would ask to leave it).
+  // Polish loop 69: already waiting in a room, the empty state leads back to it (Create would ask to leave it).
   const holding = relay.lobby?.phase === 'waiting';
   const [filters, setFilters] = useState<Filters>({ mode: 'all', mapId: 'all', hasRoom: true });
   const [creating, setCreating] = useState(false);
@@ -31,77 +28,57 @@ export default function MatchesClient() {
       (filters.mapId === 'all' || m.mapId === filters.mapId) &&
       (!filters.hasRoom || m.humans < m.maxPlayers),
   );
+  const create = async () => {
+    setCreating(true);
+    // A listed room: commanders find it here; Invite is one press away in the room.
+    const code = await createPrivateBriefing({ listed: true }, (url) => router.push(url), { invite: false });
+    setCreating(false);
+    if (code) router.push('/lobby');
+  };
 
   return (
     <>
-      <p className="text-[14px] text-[var(--text-muted)]" aria-live="polite">
-        {list.status === 'ready' ? `${shown.length ? `${shown.length} shown · refreshes` : 'Refreshes'} every 5 s` : list.status === 'offline' ? 'Uplink offline' : 'Scanning…'}
-      </p>
       <ContinueCard rematch={false} />
-      {list.matches.length > 0 && <MatchFilters value={filters} onChange={setFilters} />}
-
-      {list.status === 'offline' ? (
-        <div className="flex min-h-[148px] flex-col items-start gap-3 border border-dashed border-[var(--line)] p-6">
-          <p className="text-[15px] font-semibold text-[var(--text-strong)]">Uplink offline.</p>
+      <section aria-labelledby="open-rooms" className="flex flex-col gap-2">
+        <h2 id="open-rooms" className="menu-label">
+          Open rooms
+        </h2>
+        {list.matches.length > 0 && <MatchFilters value={filters} onChange={setFilters} />}
+        <p aria-live="polite" className={shown.length > 0 ? 'sr-only' : 'menu-empty'}>
+          {list.status === 'offline'
+            ? 'No answer from HQ. Rooms come back when it does.'
+            : list.status === 'loading'
+              ? 'Looking for rooms…'
+              : shown.length === 0
+                ? list.matches.length > 0
+                  ? 'No room like that right now.'
+                  : 'Nobody is waiting. Open a room, or take a quick match.'
+                : `${shown.length} ${shown.length === 1 ? 'room' : 'rooms'}`}
+        </p>
+        {shown.length > 0 && (
+          <ul className="menu-options">
+            {shown.map((m) => (
+              <li key={m.listingId}>
+                <MatchCard match={m} myPing={relay.pingMs} busy={busy === m.listingId} mine={mine(m.listingId)} onJoin={() => void join(m.listingId)} />
+              </li>
+            ))}
+          </ul>
+        )}
+        {list.status === 'offline' ? (
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              data-sfx="deploy"
-              onClick={() => router.push(playVsAiUrl())}
-              className="min-h-[44px] rounded-sm bg-[var(--cta)] px-4 text-[14px] font-semibold text-[var(--on-cta)] hover:bg-[var(--cta-hover)]"
-            >
+            <button type="button" onClick={() => roomList.refresh()} className="menu-act">
+              Try again
+            </button>
+            <button type="button" data-sfx="deploy" onClick={() => router.push(playVsAiUrl())} className="menu-act menu-act-plain">
               {PLAY_VS_AI}
             </button>
-            <button type="button" onClick={() => roomList.refresh()} className={secondary}>
-              Retry
-            </button>
           </div>
-        </div>
-      ) : list.status === 'loading' ? (
-        <ul aria-label="Loading briefings" className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-          {/* One row of card-height placeholders (most of the time there are 0-3 rooms), so the page
-              below does not jump up by several hundred px when the list arrives. */}
-          {['', 'hidden md:block', 'hidden lg:block'].map((vis, i) => (
-            <li key={i} aria-hidden className={`bf-pulse h-[148px] rounded-sm border border-[var(--line)] bg-[var(--panel)] ${vis}`} />
-          ))}
-        </ul>
-      ) : shown.length === 0 ? (
-        // min-h matches the loading placeholders (148px), so Live battles below does not jump up when the list lands.
-        <div className="flex min-h-[148px] flex-col items-start gap-3 border border-dashed border-[var(--line)] p-6">
-          <p className="text-[15px] font-semibold text-[var(--text-strong)]">No open briefings{list.matches.length ? ' match these filters' : ''}.</p>
-          <div className="flex w-full max-w-[520px] flex-col gap-2 sm:flex-row">
-            <div className="flex-1">
-              <PlayButton variant="compact" className="h-11 w-full justify-center" />
-            </div>
-            <button
-              type="button"
-              disabled={creating}
-              onClick={async () => {
-                if (holding) return router.push('/lobby');
-                setCreating(true);
-                const code = await createPrivateBriefing({ listed: true }, (url) => router.push(url), { invite: false });
-                setCreating(false);
-                if (!code) return;
-                // A listed room: commanders find it in Matches; Invite is one tap away in the room.
-                router.push('/lobby');
-              }}
-              className={secondary}
-            >
-              {holding ? 'Back to briefing' : creating ? 'Creating…' : 'Create briefing'}
-            </button>
-          </div>
-        </div>
-      ) : (
-        <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-          {shown.map((m) => (
-            <li key={m.listingId}>
-              <MatchCard match={m} myPing={relay.pingMs} busy={busy === m.listingId} mine={mine(m.listingId)} onJoin={() => void join(m.listingId)} />
-            </li>
-          ))}
-        </ul>
-      )}
-
+        ) : holding ? null : (
+          <Order label={creating ? 'Creating…' : 'Open a room'} note="Anyone can join it" disabled={creating} onClick={() => void create()} />
+        )}
+      </section>
       <LiveBattles />
+      <HomeLive />
     </>
   );
 }

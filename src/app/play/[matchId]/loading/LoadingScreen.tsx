@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { Deploying } from '@/app/menu/Deploying';
 import { reducedMotionNow } from '@/app/shell/motion';
 
 const FADE_MS = 650;
@@ -10,6 +11,8 @@ const MAX_PIXEL_RATIO = 1.5;
 export interface Destination {
   /** Where the battle is, in words and on the Earth (degrees). */
   readonly name: string;
+  /** Who fights whom. */
+  readonly who?: string;
   readonly lon: number;
   readonly lat: number;
   /** Seconds the match has run, and its seed: together the time of day. */
@@ -17,10 +20,8 @@ export interface Destination {
   readonly seed: number;
 }
 
-const degrees = (v: number, [plus, minus]: string) => `${Math.abs(v).toFixed(1)}° ${v < 0 ? minus : plus}`;
-
 /** Covers the battlefield while it is being built: the Earth, coming closer. Fades into the match when `active` ends. */
-export function LoadingScreen({ active, to, space, doing = 'Deploying to the battlefield…' }: { active: boolean; to: Destination; space: boolean; doing?: string }) {
+export function LoadingScreen({ active, to, space, doing }: { active: boolean; to: Destination; space: boolean; doing?: string }) {
   const host = useRef<HTMLDivElement>(null);
   const [gone, setGone] = useState(!active);
   if (active && gone) setGone(false);
@@ -61,16 +62,9 @@ export function LoadingScreen({ active, to, space, doing = 'Deploying to the bat
       className={`fixed inset-0 z-50 overflow-hidden bg-[#05080c] transition-opacity duration-[650ms] motion-reduce:transition-none ${active ? '' : 'pointer-events-none opacity-0'}`}
     >
       <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" aria-hidden />
-      <div role="status" aria-live="polite" className="absolute inset-x-0 bottom-[9vh] px-6 text-center [text-shadow:0_2px_12px_rgb(0_0_0/0.9)]">
-        <div className="text-3xl font-bold text-white sm:text-5xl">{to.name}</div>
-        <div className="mt-2 font-mono text-xs tabular-nums text-slate-300">
-          {degrees(lat, 'NS')} {degrees(lon, 'EW')}
-        </div>
-        <div className="mt-4 text-sm text-teal-200">{doing}</div>
-        <div aria-hidden className="mx-auto mt-3 h-0.5 w-48 overflow-hidden rounded-full bg-white/15">
-          <div className="h-full w-1/3 rounded-full bg-teal-300 motion-safe:animate-[loading-sweep_1.4s_ease-in-out_infinite]" />
-        </div>
-      </div>
+      <Deploying to={to.name} who={to.who}>
+        {doing}
+      </Deploying>
     </div>
   );
 }

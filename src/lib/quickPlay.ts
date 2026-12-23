@@ -147,10 +147,10 @@ async function seat(lobby: LobbyState, autoReady: boolean, team: CountryId | nul
  * Anything else (rate limit, update, timeout) stays a toast.
  */
 export function joinCodeErrorCopy(code: ErrorCode | 'TIMEOUT' | 'OFFLINE', roomCode: string): string | null {
-  if (code === 'ROOM_NOT_FOUND') return `No briefing with code ${roomCode}. Check the code: the briefing may also have closed.`;
-  if (code === 'ROOM_FULL' || code === 'LISTING_GONE') return `Briefing ${roomCode} is full or just closed.`;
-  if (code === 'WRONG_PHASE') return `Briefing ${roomCode} already deployed: its match has started.`;
-  if (code === 'KICKED') return `The host removed you from briefing ${roomCode}. You cannot rejoin it.`;
+  if (code === 'ROOM_NOT_FOUND') return `No room with code ${roomCode}. Check the code: the room may also have closed.`;
+  if (code === 'ROOM_FULL' || code === 'LISTING_GONE') return `Room ${roomCode} is full or just closed.`;
+  if (code === 'WRONG_PHASE') return `Room ${roomCode} already deployed: its match has started.`;
+  if (code === 'KICKED') return `The host removed you from room ${roomCode}. You cannot rejoin it.`;
   return null;
 }
 
@@ -162,13 +162,13 @@ export function joinErrorToast(code: ErrorCode | 'TIMEOUT') {
   } else if (code === 'PROTOCOL_MISMATCH' || code === 'VERSION_MISMATCH') {
     showToast({ title: 'Update available', body: 'Reload to get the latest version.', tone: 'warning', actions: [{ label: 'Reload', onClick: () => location.reload() }] });
   } else if (code === 'LISTING_GONE' || code === 'ROOM_FULL') {
-    showToast({ title: 'That briefing just filled or closed', tone: 'info', key: 'gone' });
+    showToast({ title: 'That room just filled or closed', tone: 'info', key: 'gone' });
   } else if (code === 'ROOM_NOT_FOUND') {
-    showToast({ title: 'No briefing with that code', body: 'Check the 5-character code. The briefing may also have closed.', tone: 'info', key: 'gone' });
+    showToast({ title: 'No room with that code', body: 'Check the 5-character code. The room may also have closed.', tone: 'info', key: 'gone' });
   } else if (code === 'WRONG_PHASE') {
-    showToast({ title: 'That briefing already deployed', body: 'Its match has started. Play finds another one.', tone: 'info', key: 'gone' });
+    showToast({ title: 'That room already deployed', body: 'Its match has started. Play finds another one.', tone: 'info', key: 'gone' });
   } else if (code === 'KICKED') {
-    showToast({ title: 'Removed from that briefing', body: 'The host removed you. You cannot rejoin it.', tone: 'warning' });
+    showToast({ title: 'Removed from that room', body: 'The host removed you. You cannot rejoin it.', tone: 'warning' });
   } else if (code === 'TIMEOUT') {
     showToast({ title: 'HQ did not answer', body: 'Try again in a moment.', tone: 'warning' });
   }
@@ -217,7 +217,7 @@ export function startSkirmish(setup: SkirmishSetup): string {
   const lobby = relay.getSnapshot().lobby;
   if (lobby?.phase === 'waiting') {
     relay.leaveRoom();
-    showToast({ title: `Left briefing ${lobby.matchId} to start a skirmish`, tone: 'info' });
+    showToast({ title: `Left room ${lobby.matchId} to start a skirmish`, tone: 'info' });
   }
   if (!setup.oneOff) saveSetup(setup);
   // Every new skirmish starts at 1x (playtest 8: a rematch at 2x; playtest 10: a fresh skirmish from the
@@ -258,10 +258,10 @@ function confirmLeaveBriefing(lobby: LobbyState, navigate: (url: string) => void
   const n = lobby.players.length;
   showToast({
     key: 'leave-briefing',
-    title: `You are in briefing ${lobby.matchId} (${n} ${n === 1 ? 'commander' : 'commanders'})`,
+    title: `You are in room ${lobby.matchId} (${n} ${n === 1 ? 'commander' : 'commanders'})`,
     tone: 'info',
     actions: [
-      { label: 'Back to briefing', onClick: () => navigate('/lobby') },
+      { label: 'Back to room', onClick: () => navigate('/lobby') },
       {
         label: leaveLabel,
         onClick: () => {

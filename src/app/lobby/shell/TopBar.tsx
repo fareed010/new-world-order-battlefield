@@ -12,7 +12,6 @@ import { openInviteSheet } from '../room/InviteSheet';
 import { lobbyActions } from '../useLobbyActions';
 import AudioSettingsButton from '@/app/audio/AudioSettingsButton';
 import { isTextEntry } from '@/app/audio/textEntry';
-import { menuFont } from '@/app/menu/font';
 import IdentityChip from '@/app/shell/IdentityChip';
 
 /**
@@ -61,7 +60,7 @@ export default function TopBar({
   // The other screens of the lobby have a heading of their own.
   const Title = room ? 'h1' : 'div';
   return (
-    <header className={`menu-topbar ${menuFont.variable}`}>
+    <header className="menu-topbar">
       <div className={`mx-auto flex h-[52px] w-full max-w-[1360px] items-center px-2 sm:gap-3 sm:px-6 ${room ? 'gap-2' : 'gap-1'}`}>
         <Title className="contents">
           <Link
@@ -71,14 +70,14 @@ export default function TopBar({
               e.preventDefault();
               setHq(true);
             }}
-            aria-label={room ? 'Briefing: back to HQ (leaves this briefing)' : 'Briefing: back to HQ'}
+            aria-label={room ? 'Room: back to HQ (leaves this room)' : 'Room: back to HQ'}
             className="menu-topbar-title"
           >
             <svg aria-hidden viewBox="0 0 24 24" width="24" height="24">
               <path d="M15 4 7 12l8 8" fill="none" stroke="var(--cta)" strokeWidth="3" />
             </svg>
             {/* A room's bar needs the space on a phone. */}
-            <span className={room ? 'max-sm:sr-only' : undefined}>Briefing</span>
+            <span className={room ? 'max-sm:sr-only' : undefined}>Room</span>
           </Link>
         </Title>
         <span className="flex-1" />
@@ -122,7 +121,7 @@ export default function TopBar({
               onClick={() => openInviteSheet()}
               disabled={offline}
               title={offline ? 'Offline: invite once the uplink is back' : undefined}
-              className="hidden min-h-[36px] rounded-sm border border-[var(--accent)] px-3 text-[13px] font-bold text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent lg:block"
+              className="hidden min-h-[36px] rounded-sm border border-[var(--accent)] px-3 text-[13px] font-bold text-[var(--accent)] hover:bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent lg:block"
             >
               Invite
             </button>
@@ -193,8 +192,8 @@ export default function TopBar({
       </div>
       <ConfirmDialog
         open={confirm}
-        title="Leave this briefing?"
-        body={room?.alone ? 'You are the only one here, so the briefing closes and its invite link stops working.' : 'Your seat and role claims are released.'}
+        title="Leave this room?"
+        body={room?.alone ? 'You are the only one here, so the room closes and its invite link stops working.' : 'Your seat and role claims are released.'}
         confirmLabel="Leave"
         cancelLabel="Stay"
         danger
@@ -206,11 +205,11 @@ export default function TopBar({
       />
       <ConfirmDialog
         open={hq}
-        title="Leave this briefing for HQ?"
+        title="Leave this room for HQ?"
         body={
           room?.alone
-            ? 'You are the only one here, so the briefing closes and its invite link stops working.'
-            : 'Your seat is released. You can rejoin with the invite link while the briefing is open.'
+            ? 'You are the only one here, so the room closes and its invite link stops working.'
+            : 'Your seat is released. You can rejoin with the invite link while the room is open.'
         }
         confirmLabel="Leave for HQ"
         cancelLabel="Stay"

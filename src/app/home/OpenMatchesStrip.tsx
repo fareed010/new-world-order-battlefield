@@ -17,12 +17,12 @@ export default function OpenMatchesStrip() {
   const open = list.matches.filter((m) => m.humans < m.maxPlayers);
   return (
     <section aria-labelledby="open-title" className="flex flex-col gap-2">
-      <h3 id="open-title" className="menu-label">
-        Open matches
-      </h3>
-      {open.length === 0 && <p className="text-[14px] text-[var(--text-muted)]">{list.status === 'offline' ? 'No link to HQ. Trying again…' : 'None right now. Quick match opens one for others to join.'}</p>}
+      <h2 id="open-title" className="menu-label">
+        Open rooms
+      </h2>
+      {open.length === 0 && <p className="menu-empty">{list.status === 'offline' ? 'No link to HQ. Trying again…' : 'Nobody is waiting. Quick match opens a room for others to join.'}</p>}
       {open.slice(0, CARDS).map((m) => (
-        <MatchCard compact key={m.listingId} match={m} myPing={relay.pingMs} busy={busy === m.listingId} mine={mine(m.listingId)} onJoin={() => void join(m.listingId)} />
+        <MatchCard key={m.listingId} match={m} myPing={relay.pingMs} busy={busy === m.listingId} mine={mine(m.listingId)} onJoin={() => void join(m.listingId)} />
       ))}
     </section>
   );
