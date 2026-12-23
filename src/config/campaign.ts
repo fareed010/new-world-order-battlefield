@@ -26,6 +26,8 @@ export interface CampaignOperation {
   /** Absent = only defeating every rival wins. */
   goal?: OperationGoal;
   difficulty: AIDifficultyId;
+  /** The ally's level; absent = the rivals'. */
+  partnerDifficulty?: AIDifficultyId;
   /** How many nations oppose you. */
   rivals: number;
   /** Which of the possible rivals comes first, so that they take turns. */
@@ -34,7 +36,7 @@ export interface CampaignOperation {
   partner?: CountryId;
   /** Supply drops, satellites and convoys. */
   mapEvents: boolean;
-  /** A win within this many minutes earns the star; less than the goal's own time means defeating every rival. */
+  /** A win within this many minutes earns the star; less than the time to survive means defeating every rival. */
   starMinutes: number;
 }
 
@@ -52,7 +54,7 @@ export const CAMPAIGN: readonly CampaignOperation[] = [
     rivals: 1,
     turn: 0,
     mapEvents: true,
-    starMinutes: 20,
+    starMinutes: 12,
   },
   {
     id: 'green-canopy',
@@ -61,14 +63,14 @@ export const CAMPAIGN: readonly CampaignOperation[] = [
     weather: 'rain',
     time: 'day',
     opening: 'Brazil fights beside you from the first minute.',
-    objective: 'Hold a Border Checkpoint for 7 minutes in all. Your ally counts too.',
-    goal: { kind: 'hold', structureId: 'border_checkpoint', count: 1, minutes: 7 },
+    objective: "Hold 2 Border Checkpoints at once, for 7 minutes in all. Your ally's count too.",
+    goal: { kind: 'hold', structureId: 'border_checkpoint', count: 2, minutes: 7 },
     difficulty: 'easy',
     rivals: 1,
     turn: 1,
     partner: 'brazil',
     mapEvents: true,
-    starMinutes: 10,
+    starMinutes: 9,
   },
   {
     id: 'lantern-strait',
@@ -79,11 +81,11 @@ export const CAMPAIGN: readonly CampaignOperation[] = [
     opening: 'A night landing on a narrow island chain. Lamps give every base away.',
     objective: 'Survive for 15 minutes.',
     goal: { kind: 'survive', minutes: 15 },
-    difficulty: 'medium',
+    difficulty: 'easy',
     rivals: 1,
     turn: 2,
     mapEvents: true,
-    starMinutes: 14,
+    starMinutes: 11,
   },
   {
     id: 'grey-channel',
@@ -92,13 +94,13 @@ export const CAMPAIGN: readonly CampaignOperation[] = [
     weather: 'overcast',
     time: 'day',
     opening: 'Three nations land on one island. Nobody is allied.',
-    objective: 'Hold 2 Border Checkpoints at once, for 5 minutes in all.',
-    goal: { kind: 'hold', structureId: 'border_checkpoint', count: 2, minutes: 5 },
+    objective: 'Hold 2 Border Checkpoints at once, for 4 minutes in all.',
+    goal: { kind: 'hold', structureId: 'border_checkpoint', count: 2, minutes: 4 },
     difficulty: 'medium',
     rivals: 2,
     turn: 0,
     mapEvents: true,
-    starMinutes: 12,
+    starMinutes: 8,
   },
   {
     id: 'stone-bridges',
@@ -109,12 +111,13 @@ export const CAMPAIGN: readonly CampaignOperation[] = [
     opening: 'Two against two in the snow, with Germany on your side.',
     objective: 'Destroy every rival Construction Yard. The river fords decide who gets through.',
     goal: { kind: 'destroy', role: 'construction' },
-    difficulty: 'medium',
+    difficulty: 'easy',
+    partnerDifficulty: 'normal',
     rivals: 2,
     turn: 1,
     partner: 'germany',
     mapEvents: true,
-    starMinutes: 25,
+    starMinutes: 12,
   },
   {
     id: 'dry-wind',
@@ -125,7 +128,7 @@ export const CAMPAIGN: readonly CampaignOperation[] = [
     opening: 'A dust storm at sunset. No supply drops or convoys: you have what you mine.',
     objective: 'Hold an Oil Derrick for 8 minutes in all.',
     goal: { kind: 'hold', structureId: 'oil_derrick', count: 1, minutes: 8 },
-    difficulty: 'normal',
+    difficulty: 'medium',
     rivals: 1,
     turn: 1,
     mapEvents: false,
@@ -144,7 +147,7 @@ export const CAMPAIGN: readonly CampaignOperation[] = [
     rivals: 3,
     turn: 0,
     mapEvents: true,
-    starMinutes: 18,
+    starMinutes: 20,
   },
   {
     id: 'full-circle',
@@ -154,10 +157,10 @@ export const CAMPAIGN: readonly CampaignOperation[] = [
     time: 'day',
     opening: 'All five nations start at home, with the whole Earth between them.',
     objective: 'Win the world war: defeat all four rivals.',
-    difficulty: 'normal',
+    difficulty: 'easy',
     rivals: 4,
     turn: 0,
     mapEvents: true,
-    starMinutes: 45,
+    starMinutes: 20,
   },
 ];

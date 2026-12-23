@@ -1,15 +1,20 @@
 /**
  * Plays operations of the campaign headless to their end, each in its own process.
  *
- *   npx tsx scripts/playCampaign.ts                                  all eight as the USA
+ *   npx tsx scripts/playCampaign.ts                                  all eight once
+ *   npx tsx scripts/playCampaign.ts --seeds=5 --level=easy            each with five seeds, one per nation
  *   npx tsx scripts/playCampaign.ts first-light dry-wind --nation=iran --level=hard --seed=2
  *
  * An AI of --level (default normal) stands in for the player; where the goal is to hold buildings, a few of its units are
- * sent to them and kept there. Prints who won, when, how far the goal was and why the match ended. A report, not a check.
+ * sent to them and kept there, and where it is to survive, its army stays home (--sally: it goes out to defeat the rivals,
+ * the way to a star given for less than the time to survive). Prints each battle, then per operation how often and how
+ * fast it was won. A report, not a check.
  */
 import { fork } from 'node:child_process';
+import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { CAMPAIGN } from '../src/config/campaign';
+import { PLAYABLE_NATION_ORDER } from '../src/config/countryFacts';
 import { AIController, type AIDifficulty } from '../src/engine/ai/AIController';
 import type { LocalCommand } from '../src/engine/LockstepLoop';
 import { Simulation } from '../src/engine/Simulation';
@@ -74,35 +79,81 @@ class Holder {
   }
 }
 
-function play(id: string): string {
+const HOME_TILES = 22;
+
+/** For a goal of surviving: the AI's orders without those that send units far from home, as the goal asks of a player. */
+function staysHome(sim: Simulation, me: string, orders: LocalCommand[]): LocalCommand[] {
+  const { spawn } = sim.getPlayer(me);
+  return orders.filter((c) => {
+    if (c.type !== 'ATTACK' && c.type !== 'MOVE') return true;
+    const target = c.type === 'ATTACK' ? sim.getEntity(c.targetId) : null;
+    const at = c.type === 'MOVE' ? c.target : target && { x: target.x / SUBTILES_PER_TILE, y: target.y / SUBTILES_PER_TILE };
+    return !at || Math.hypot(at.x - spawn.x, at.y - spawn.y) <= HOME_TILES;
+  });
+}
+
+interface Result {
+  id: string;
+  won: boolean;
+  seconds: number;
+  line: string;
+}
+
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
+function play(id: string, nation: CountryId, seed: number): Result {
   const op = CAMPAIGN.find((o) => o.id === id);
   if (!op) throw new Error(`No operation ${id}: ${CAMPAIGN.map((o) => o.id).join(', ')}`);
   const level = flag('level', 'normal');
   if (!isAIDifficultyId(level)) throw new Error(`Unknown AI level: ${level}`);
-  const { config, bots, playerId } = createSkirmish(campaignSetup(op, flag('nation', 'usa') as CountryId, 'Test'));
-  const sim = new Simulation({ ...config, matchSeed: Number(flag('seed', '1')) });
+  const { config, bots, playerId } = createSkirmish(campaignSetup(op, nation, 'Test'));
+  const sim = new Simulation({ ...config, matchSeed: seed });
   const ais = [{ playerId, difficulty: level as AIDifficulty }, ...bots].map((b) => new AIController(sim, b.playerId, b.difficulty, new Set([playerId])));
   const goal = sim.objectiveStatus?.goal;
   const holder = goal?.kind === 'hold' ? new Holder(sim, playerId, goal.structureId, goal.count) : null;
+  const lead = (own: LocalCommand[]) => (holder ? holder.orders(own) : goal?.kind === 'survive' && !process.argv.includes('--sally') ? staysHome(sim, playerId, own) : own);
   while (sim.state.phase !== 'finished' && sim.tick < LIMIT_MINUTES * 60 * TICK_RATE_HZ) {
     const commands = ais.flatMap((ai) => {
       const own = ai.update();
-      return (holder && ai.playerId === playerId ? holder.orders(own) : own).map((c, seq) => ({ ...c, playerId: ai.playerId, tick: sim.tick + 1, seq }) as GameCommand);
+      return (ai.playerId === playerId ? lead(own) : own).map((c, seq) => ({ ...c, playerId: ai.playerId, tick: sim.tick + 1, seq }) as GameCommand);
     });
     sim.step(commands.sort(compareCommands));
   }
-  const s = Math.floor(sim.tick / TICK_RATE_HZ);
+  const seconds = Math.floor(sim.tick / TICK_RATE_HZ);
   const status = sim.objectiveStatus;
   const won = ((sim.state.winnerMask >> sim.getPlayer(playerId).index) & 1) === 1;
   const how = sim.state.phase !== 'finished' ? 'time limit' : won ? (status?.met ? 'goal met' : 'every rival defeated') : 'lost';
   const progress = status ? (status.goal.kind === 'destroy' ? `${status.count} targets left` : `${Math.floor(status.ticks / TICK_RATE_HZ)} of ${status.goal.ticks / TICK_RATE_HZ} s`) : 'no goal';
-  return `${op.codename.padEnd(15)} ${how.padEnd(20)} ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}  ${progress}  (${op.objective})`;
+  return { id, won, seconds, line: `${op.codename.padEnd(15)} ${nation.padEnd(8)} seed ${seed}  ${how.padEnd(20)} ${clock(seconds)}  ${progress}` };
+}
+
+/** One line per operation: how often it was won, how fast, and how often with the star. */
+function summary(id: string, results: readonly Result[]): string {
+  const op = CAMPAIGN.find((o) => o.id === id)!;
+  const times = results.filter((r) => r.won).map((r) => r.seconds).sort((a, b) => a - b);
+  const stars = times.filter((s) => s <= op.starMinutes * 60).length;
+  return `${op.codename.padEnd(15)} won ${times.length} of ${results.length}, star (${op.starMinutes} min) ${stars}  wins at ${times.map(clock).join(' ') || '-'}`;
 }
 
 const self = fileURLToPath(import.meta.url);
-if (process.send) process.send(play(process.argv[2]), () => process.exit(0));
+if (process.send) process.send(play(process.argv[2], process.argv[3] as CountryId, Number(process.argv[4])), () => process.exit(0));
 else {
   const named = process.argv.slice(2).filter((a) => !a.startsWith('--'));
   const flags = process.argv.slice(2).filter((a) => a.startsWith('--'));
-  for (const id of named.length ? named : CAMPAIGN.map((o) => o.id)) fork(self, [id, ...flags]).on('message', (line) => console.log(line));
+  const ids = named.length ? named : CAMPAIGN.map((o) => o.id);
+  const first = Number(flag('seed', '1'));
+  const battles = Array.from({ length: Number(flag('seeds', '1')) }, (_, i) => ids.map((id) => [id, flag('nation', PLAYABLE_NATION_ORDER[i % PLAYABLE_NATION_ORDER.length]), String(first + i)])).flat();
+  const results: Result[] = [];
+  const next = (): void => {
+    const battle = battles.shift();
+    if (!battle) return;
+    fork(self, [...battle, ...flags])
+      .on('message', (r: Result) => {
+        results.push(r);
+        console.log(r.line);
+      })
+      .on('exit', next);
+  };
+  for (let i = 0; i < Math.max(1, availableParallelism() - 3); i++) next();
+  process.on('exit', () => console.log(`\n${ids.map((id) => summary(id, results.filter((r) => r.id === id))).join('\n')}`));
 }

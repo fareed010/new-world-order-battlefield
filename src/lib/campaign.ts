@@ -58,7 +58,7 @@ export function campaignSetup(op: CampaignOperation, nation: CountryId, playerNa
     mapId: op.mapId,
     opponents: campaignRivals(op, nation).map((countryId) => ({ countryId, difficulty: op.difficulty })),
     mode: op.partner ? 'locked' : 'ffa',
-    ...(op.partner ? { partners: [{ countryId: op.partner, difficulty: op.difficulty }] } : {}),
+    ...(op.partner ? { partners: [{ countryId: op.partner, difficulty: op.partnerDifficulty ?? op.difficulty }] } : {}),
     weather: op.weather,
     time: op.time,
     mapEvents: op.mapEvents,
