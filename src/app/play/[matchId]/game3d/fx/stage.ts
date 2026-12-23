@@ -17,6 +17,8 @@ const LIGHTS: Readonly<Record<Quality, number>> = { low: 0, medium: 2, high: 3 }
 /** How near the line of aim (tiles, on top of its own size) an enemy counts as aimed at, and how fast smoke parts before him. */
 const AIM_SLACK = 0.5;
 const PART_S = 0.25;
+/** Seconds smoke takes to thin when the player leaves his unit for the view from above, and back. */
+const RISE_S = 0.8;
 /** Most light all blasts together throw on the land. */
 const BLAZE = { night: 5, day: 22 } as const;
 /** Snow thrown up. */
@@ -98,6 +100,7 @@ export class Stage {
       clearAt: { value: new Vector4(0, 0, 1, 0) },
       clearing: { value: 0 },
       riderAt: { value: new Vector4() },
+      above: { value: 1 },
     };
     this.soft = quality !== 'low';
     this.shimmer = this.soft && !this.calm ? new Shimmer(ctx.camera, ctx.sceneDepth) : null;
@@ -186,7 +189,7 @@ export class Stage {
     s.x = x;
     s.y = y;
     s.z = z;
-    s.vx = s.vy = s.vz = s.delay = s.drag = s.lift = s.spin = s.heat = s.stretch = s.wind = s.fadeIn = s.warm = 0;
+    s.vx = s.vy = s.vz = s.delay = s.drag = s.lift = s.spin = s.heat = s.stretch = s.wind = s.fadeIn = s.warm = s.soft = 0;
     s.shade = 1;
     s.wear = 0.6;
     s.life = life;
@@ -251,7 +254,7 @@ export class Stage {
   }
 
   /** Smoke of one grey level drifting up on the wind. */
-  smoke(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, grow: number, life: number, grey: number, alpha: number, heat = 0, lift = 0.5): void {
+  smoke(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, grow: number, life: number, grey: number, alpha: number, heat = 0, lift = 0.5, soft = 0): void {
     const s = this.seed(PUFF, x, y, z, life, size, grow);
     s.vx = vx;
     s.vy = vy;
@@ -265,6 +268,7 @@ export class Stage {
     // A little heat only lights it at birth; a lot makes it burn.
     if (heat >= 0.6) s.heat = heat;
     else s.warm = heat * 1.5;
+    s.soft = soft;
     s.wind = 0.8;
     s.fadeIn = 0.06;
     s.spin = spread() * 0.35;
@@ -296,6 +300,7 @@ export class Stage {
       s.lift = 0.12;
       s.wind = 0.5;
       s.alpha = alpha;
+      s.soft = water ? 0.3 : 0.6;
       s.shade = this.shadeOn(Math.cos(a), 0.5, Math.sin(a));
       if (water) s.r = s.g = s.b = 0.85;
       else {
@@ -464,6 +469,9 @@ export class Stage {
     // Drawn with one sample, the scene writes this very texture: then it must not even be bound.
     this.sight.sceneDepth.value = this.soft ? this.ctx.sceneDepth : null;
     this.sight.canvas.value.set(frame.viewW * frame.dpr, frame.viewH * frame.dpr);
+    const { above } = this.sight;
+    const aim = this.riding ? 0 : 1;
+    above.value = frame.dt === 0 ? aim : MathUtils.clamp(above.value + (Math.sign(aim - above.value) * frame.dt) / RISE_S, 0, 1);
     this.part(frame);
     if (this.shimmer) {
       const { x, y, z } = this.sight.clearAt.value;
@@ -565,7 +573,7 @@ export class Stage {
     const dz = b.at.z - b.was.z;
     const run = Math.hypot(dx, dy, dz);
     if (run < 1e-4) return;
-    const step = (b.trail === 'rocket' ? 0.09 : b.trail === 'burning' ? 0.12 : b.trail === 'shell' ? 0.08 : b.trail === 'contrail' ? 0.13 : 0.12) / this.density;
+    const step = (b.trail === 'rocket' ? 0.09 : b.trail === 'burning' ? 0.12 : b.trail === 'shell' ? 0.06 : b.trail === 'contrail' ? 0.1 : 0.07) / this.density;
     b.owed += run / step;
     const n = Math.min(60, Math.floor(b.owed));
     b.owed -= Math.floor(b.owed);
@@ -574,11 +582,11 @@ export class Stage {
       const x = b.was.x + dx * k;
       const y = b.was.y + dy * k;
       const z = b.was.z + dz * k;
-      if (b.trail === 'rocket') this.smoke(x, y, z, spread() * 0.12, spread() * 0.1, spread() * 0.12, 0.035 * b.size, between(0.16, 0.28) * b.size, between(0.7, 1.5) * b.size, 0.78, 0.5, 0.35);
-      else if (b.trail === 'shell') this.smoke(x, y, z, 0, 0, 0, 0.025, 0.09, 0.45, 0.7, 0.2);
-      else if (b.trail === 'contrail') this.smoke(x, y, z, 0, 0, 0, 0.05, 0.2, 1.5, 0.9, 0.1);
+      if (b.trail === 'rocket') this.smoke(x, y, z, spread() * 0.12, spread() * 0.1, spread() * 0.12, 0.06 * b.size, between(0.18, 0.3) * b.size, between(0.7, 1.5) * b.size, 0.78, 0.42, 0.35, 0.5, 0.75);
+      else if (b.trail === 'shell') this.smoke(x, y, z, 0, 0, 0, 0.04, 0.1, 0.45, 0.7, 0.2, 0, 0.5, 1);
+      else if (b.trail === 'contrail') this.smoke(x, y, z, 0, 0, 0, 0.08, 0.22, 1.5, 0.9, 0.1, 0, 0.5, 1);
       else if (b.trail === 'burning') this.smoke(x, y, z, spread() * 0.3, spread() * 0.3, spread() * 0.3, 0.12, between(0.4, 0.75), between(1.2, 2.4), 0.09, 0.7, 0.85);
-      else this.smoke(x, y, z, 0, 0, 0, 0.04 * b.size, 0.14 * b.size, 0.8, 0.2, 0.45, 0.4);
+      else this.smoke(x, y, z, 0, 0, 0, 0.05 * b.size, 0.16 * b.size, 0.8, 0.2, 0.4, 0.4, 0.5, 0.9);
     }
     if (b.trail === 'rocket') this.glow(b.at.x - dx * 0.3, b.at.y - dy * 0.3, b.at.z - dz * 0.3, 0.22 * b.size, 0.05, 7, 3.4, 1.1);
   };

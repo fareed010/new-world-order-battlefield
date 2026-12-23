@@ -38,6 +38,13 @@ export const CLOUDLIT = 4;
 /** A flat thing smaller than this (tiles) is a leaf or a flake: it tumbles as it falls and comes to rest on `ground`. */
 export const LEAF = 0.06;
 
+/** Share of its thickness that burnt-out smoke keeps when seen from above. */
+const THIN = 0.28;
+/** The same of haze, which is thin to begin with. */
+const THIN_HAZE = 0.85;
+/** End sizes (tiles) between which a cloud counts as a big weapon's. */
+const GRAND = { from: 2.4, to: 3.6 } as const;
+
 /** The next particle to be written; fill it in and call `emit`. */
 export interface Seed {
   x: number;
@@ -77,13 +84,16 @@ export interface Seed {
   warm: number;
   /** Puffs: how far it is eaten away by the end, 0..1. */
   wear: number;
+  /** Puffs: 0 = a billow with a shape of its own, 1 = haze without edges that runs together with its neighbours. */
+  soft: number;
 }
 
 const VERTEX = /* glsl */ `
 attribute vec4 aPlace; attribute vec4 aMove; attribute vec4 aShape; attribute vec4 aTint; attribute vec4 aLook; attribute vec4 aMore; attribute vec4 aLit;
 uniform float time;
+uniform float above;
 uniform vec2 wind; uniform vec3 sunView; uniform mat4 lastView;
-varying vec2 vUv; varying vec2 vTile; varying vec4 vTint; varying vec4 vState; varying float vAbove; varying float vDepth; varying vec3 vSun; varying vec2 vUp; varying vec3 vLit; varying vec4 vLast; varying vec4 vNow;
+varying vec2 vUv; varying vec2 vTile; varying vec4 vTint; varying vec4 vState; varying float vAbove; varying float vDepth; varying vec3 vSun; varying vec2 vUp; varying vec4 vLit; varying vec4 vLast; varying vec4 vNow;
 void main() {
   float age = time - aPlace.w;
   float t = age / aMove.w;
@@ -137,7 +147,7 @@ void main() {
   // The sun and the sky as the turned picture sees them.
   vSun = vec3( sunView.x * turn.x + sunView.y * turn.y, sunView.y * turn.x - sunView.x * turn.y, sunView.z );
   vUp = vec2( turn.y, turn.x );
-  vLit = vec3( aLit.x, aLit.y * exp( -age * 3.4 ), aLit.z );
+  vLit = vec4( aLit.x, aLit.y * exp( -age * 3.4 ), aLit.z, aLit.w );
   vLast = lastView * vec4( p, 1.0 );
   float fade = smoothstep( 0.0, max( aMore.w, 0.0001 ), t ) * ( kind == 0.0 || kind == 3.0 ? 1.0 - smoothstep( 0.5, 1.0, t ) : ( 1.0 - t ) * ( 1.0 - t * 0.5 ) );
   // Smoke right in front of the eye thins out rather than filling the screen.
@@ -145,6 +155,13 @@ void main() {
   if ( kind == 2.0 ) fade *= smoothstep( 0.3, 1.5, away );
   if ( kind == 1.0 ) fade *= smoothstep( 0.25, 1.1, away );
   if ( kind == 3.0 && size < ${LEAF} ) fade *= smoothstep( 0.5, 1.6, away );
+  if ( kind == 0.0 && above > 0.0 ) {
+    // Seen from above a cloud lies over the units it hides: once the fire in it is out it thins and goes early. The
+    // clouds of big weapons are the event itself and stay.
+    float burning = smoothstep( 0.3, 0.6, aMore.x * ( 1.0 - t ) );
+    float plain = above * ( 1.0 - burning ) * ( 1.0 - smoothstep( ${GRAND.from.toFixed(1)}, ${GRAND.to.toFixed(1)}, aShape.y ) );
+    fade *= 1.0 - plain * ( 1.0 - mix( ${THIN}, ${THIN_HAZE}, aLit.w ) * ( 1.0 - smoothstep( 0.2, 0.75, t ) ) );
+  }
   vTint = vec4( aTint.rgb, aTint.a * fade );
   vState = vec4( kind, t, aMore.x, size );
   vec4 mv = viewMatrix * vec4( p, 1.0 );
@@ -157,7 +174,7 @@ uniform sampler2D puffs; uniform sampler2D sceneDepth; uniform vec2 canvas;
 uniform vec3 sunLight; uniform vec3 skyLight;
 uniform vec3 fogColor; uniform float fogDensity;
 uniform vec3 lastLens; uniform vec4 clearAt; uniform float clearing; uniform vec4 riderAt;
-varying vec2 vUv; varying vec2 vTile; varying vec4 vTint; varying vec4 vState; varying float vAbove; varying float vDepth; varying vec3 vSun; varying vec2 vUp; varying vec3 vLit; varying vec4 vLast; varying vec4 vNow;
+varying vec2 vUv; varying vec2 vTile; varying vec4 vTint; varying vec4 vState; varying float vAbove; varying float vDepth; varying vec3 vSun; varying vec2 vUp; varying vec4 vLit; varying vec4 vLast; varying vec4 vNow;
 vec3 glow( float h ) {
   // Black body from dull red through orange to yellow-white.
   return vec3( 5.2, 1.15, 0.1 ) * pow( h, 2.2 ) + vec3( 4.5, 5.6, 2.1 ) * pow( h, 6.0 );
@@ -201,6 +218,8 @@ void main() {
   float dense = low.g;
   float worn = t * t * vLit.z;
   float body = smoothstep( worn, worn + 0.32 + 0.4 * t, dense );
+  float even = ( 1.0 - r2 ) * ( 1.0 - r2 );
+  if ( kind == 0.0 ) body = mix( body, even * ( 0.55 + 0.6 * low.b ), vLit.w );
   // Foam is a lace of bubbles that opens up as it spreads; leaves (tiny) stay whole.
   if ( kind == 3.0 ) body = vState.w > ${LEAF} ? smoothstep( 0.3 - 0.14 * t, 0.62 - 0.1 * t, low.b ) * ( 1.0 - r2 ) : 1.0 - smoothstep( 0.8, 1.0, abs( vUv.y ) / max( 0.02, 0.5 * ( 1.0 - vUv.x * vUv.x ) ) );
   float alpha = vTint.a * body * smoothstep( 0.0, 1.0, vAbove );
@@ -218,6 +237,8 @@ void main() {
   else {
     vec4 sides = vec4( texture2D( puffs, at ).rgb, low.r );
     float mean = dot( sides, vec4( 0.25 ) );
+    sides = mix( sides, vec4( 0.35 + 0.35 * mean ), vLit.w );
+    dense = mix( dense, 0.5, vLit.w );
     // Seen with the sun behind the viewer it is bright all over; against the sun only its thin rims glow.
     float ahead = vSun.z > 0.0 ? 0.3 + 0.75 * mean : ( 1.0 - dense ) * 1.5 + 0.1;
     float lit = from( vSun.xy, sides ) + vSun.z * vSun.z * ahead;
@@ -242,15 +263,15 @@ export type AirUniforms = Record<'time' | 'wind' | 'sunView' | 'sunLight' | 'sky
  * Where a cloud ends softly and where it opens. `sceneDepth` is the picture before this one: its depth is free to
  * read, and `lastView` finds the same place in it. `lastLens`: two terms of that picture's projection, and 1 when
  * the depth may be read. `clearAt`: a place on the canvas (pixels), radius and distance of what the player aims at;
- * `riderAt`: the same of the unit the player drives.
+ * `riderAt`: the same of the unit the player drives. `above`: 1 where the player looks down on the battle, 0 where he is in it.
  */
-export type SightUniforms = Record<'canvas' | 'sceneDepth' | 'lastView' | 'lastLens' | 'clearAt' | 'clearing' | 'riderAt', IUniform>;
+export type SightUniforms = Record<'canvas' | 'sceneDepth' | 'lastView' | 'lastLens' | 'clearAt' | 'clearing' | 'riderAt' | 'above', IUniform>;
 
 export class Particles {
   readonly mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>;
   /** Resolves once the clouds' picture is in. */
   readonly ready: Promise<void>;
-  readonly next: Seed = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, delay: 0, life: 1, size: 1, grow: 1, drag: 0, lift: 0, r: 1, g: 1, b: 1, alpha: 1, kind: PUFF, spin: 0, ground: 0, heat: 0, stretch: 0, wind: 0, fadeIn: 0, shade: 1, warm: 0, wear: 0.6 };
+  readonly next: Seed = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, delay: 0, life: 1, size: 1, grow: 1, drag: 0, lift: 0, r: 1, g: 1, b: 1, alpha: 1, kind: PUFF, spin: 0, ground: 0, heat: 0, stretch: 0, wind: 0, fadeIn: 0, shade: 1, warm: 0, wear: 0.6, soft: 0 };
   private readonly buffer: InstancedInterleavedBuffer;
   private readonly data: Float32Array;
   private readonly puffs = new Texture();
@@ -348,6 +369,7 @@ export class Particles {
     d[i + 24] = s.shade;
     d[i + 25] = s.warm;
     d[i + 26] = s.wear;
+    d[i + 27] = s.soft;
     this.until = Math.max(this.until, d[i + 3] + s.life);
     this.used = Math.max(this.used, this.head + 1);
     this.head = (this.head + 1) % this.capacity;

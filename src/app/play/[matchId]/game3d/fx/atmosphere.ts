@@ -112,6 +112,7 @@ export class Atmosphere {
     p.alpha = (upper ? VEIL_ALPHA.high : VEIL_ALPHA.low) * (0.45 + 0.55 * h) * (1 - 0.5 * env.rain);
     p.fadeIn = 0.35;
     p.wear = 0.75;
+    p.soft = 0.8;
     p.spin = spread() * 0.07;
     p.ground = ground - 0.1;
     st.emit();

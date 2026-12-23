@@ -2,15 +2,19 @@
 
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import type { EntityId } from '@/shared/types';
-import { facingYaw, type Frame, type UnitPose } from '../contract';
+import { facingYaw, type Frame, type UnitPose, type UnitVisuals } from '../contract';
 import { PUFF } from './particles';
 import { between, rand, spread } from './random';
 import type { Stage } from './stage';
 
 export type Build = 'infantry' | 'wheels' | 'tracks' | 'ship' | 'aircraft';
 
+type Hull = ReturnType<NonNullable<UnitVisuals['bodyOf']>>;
+
 export interface Mover {
   build: Build;
+  /** Half its length and width, and how far its middle lies before the unit's. */
+  hull: Hull;
   x: number;
   y: number;
   z: number;
@@ -25,10 +29,14 @@ export interface Mover {
   seenAt: number;
 }
 
+/** Until the units module is there. */
+const PLAIN: Hull = { long: 0.35, wide: 0.17, ahead: 0 };
 const MARK_STEP = 0.3;
 const TRACK_LIFE = 45;
 /** Seconds a unit that vanished is remembered, so its death can be drawn as what it was. */
 const REMEMBER_S = 1.5;
+/** Puffs of dust a vehicle leaves on each tile. */
+const DUST_PER_TILE = 7;
 /** Vehicles this near to a riding player's eye (tiles) share their dust. */
 const CROWD_TILES = 9;
 /** Tiles from the eye beyond which small dust is not worth drawing. */
@@ -85,7 +93,7 @@ export class Movers {
       }
       let m = this.movers.get(e.id);
       if (!m) {
-        m = { build: this.buildOf(frame, e), x: p.x, y: p.y, z: p.z, yaw: p.yaw, speed: 0, markX: p.x, markZ: p.z, driven: 0, owed: 0, seenAt: now };
+        m = { build: this.buildOf(frame, e), hull: units?.bodyOf?.(e.typeId) ?? PLAIN, x: p.x, y: p.y, z: p.z, yaw: p.yaw, speed: 0, markX: p.x, markZ: p.z, driven: 0, owed: 0, seenAt: now };
         this.movers.set(e.id, m);
       }
       const run = Math.hypot(p.x - m.x, p.z - m.z);
@@ -128,6 +136,7 @@ export class Movers {
     const { x, z } = m;
     const cx = Math.cos(m.yaw);
     const cz = Math.sin(m.yaw);
+    const { long, wide, ahead } = m.hull;
     if (m.build === 'aircraft') {
       if (near && !st.calm && rand() < dt * 26 * st.density) this.wash(m);
       return;
@@ -135,16 +144,27 @@ export class Movers {
     if (m.build === 'infantry' || m.speed < 0.15) return;
     if (m.build === 'ship') {
       if (!near) return;
-      m.owed += run * 13 * st.density;
+      const y = st.ground(x, z);
+      // A broad craft has more foam behind it, not larger bubbles.
+      const size = Math.min(wide, 0.25);
+      m.owed += run * 22 * st.density;
       for (; m.owed >= 1; m.owed--) {
         const side = rand() < 0.5 ? 1 : -1;
-        const back = between(-0.1, 0.42);
-        const wx = x - cx * back - cz * side * 0.13;
-        const wz = z - cz * back + cx * side * 0.13;
-        st.foam(wx, st.ground(x, z), wz, 0.07, between(0.25, 0.5), between(1.6, 3.6), 0.62);
+        // Most of it is churned up behind the stern, the rest runs back along the sides.
+        const astern = rand() < 0.6;
+        const along = ahead + long * (astern ? between(-1, -0.72) : between(-0.9, 0.7));
+        const out = side * wide * (astern ? rand() * 0.8 : between(0.95, 1.15));
+        st.foam(x + cx * along - cz * out, y, z + cz * along + cx * out, size * 0.4, size * between(0.9, 1.9), between(1.8, 3.6), astern ? 0.55 : 0.35);
       }
-      // White water at the bow.
-      if (rand() < dt * 12 * st.density) st.smoke(x + cx * 0.45, st.ground(x, z) + 0.05, z + cz * 0.45, spread() * 0.5, 0.5, spread() * 0.5, 0.04, 0.16, 0.5, 0.95, 0.45);
+      // White water thrown to both sides of the bow.
+      const thrown = dt * 26 * st.density * Math.min(1, m.speed);
+      if (rand() < thrown) {
+        const side = rand() < 0.5 ? 1 : -1;
+        const along = ahead + long * between(0.86, 0.98);
+        const out = side * wide * 0.35;
+        const v = side * between(0.25, 0.6);
+        st.smoke(x + cx * along - cz * out, y + 0.03, z + cz * along + cx * out, cx * m.speed * 0.5 - cz * v, between(0.3, 0.6), cz * m.speed * 0.5 + cx * v, wide * 0.2, wide * between(0.5, 0.9), between(0.4, 0.7), 0.95, 0.45, 0, -0.9, 0.5);
+      }
       return;
     }
     const water = st.isWater(x, z);
@@ -157,17 +177,20 @@ export class Movers {
       m.markZ = z;
     }
     if (!near) return;
-    m.owed += run * (m.build === 'tracks' ? 7 : 5.5) * st.density;
+    // Close enough together that they run into one band of haze; fewer of them are thicker.
+    m.owed += run * DUST_PER_TILE * st.density;
+    const thick = 1 / Math.sqrt(st.density);
     for (; m.owed >= 1; m.owed--) {
       const side = rand() < 0.5 ? 1 : -1;
-      const wx = x - cx * 0.3 - cz * side * 0.14;
-      const wz = z - cz * 0.3 + cx * side * 0.14;
+      const wx = x - cx * long * 0.9 - cz * side * wide * 0.7 * rand();
+      const wz = z - cz * long * 0.9 + cx * side * wide * 0.7 * rand();
       const y = st.ground(wx, wz);
       const c = st.dustAt(wx, wz);
-      const s = st.seed(PUFF, wx, y + 0.1, wz, between(1, 2.3) * (0.4 + 0.6 * dusty), 0.09, between(0.35, 0.72) * (0.3 + 0.7 * dusty));
+      const s = st.seed(PUFF, wx, y + 0.1, wz, between(1.5, 2.9) * (0.4 + 0.6 * dusty), 0.16, between(0.5, 0.8) * (0.3 + 0.7 * dusty));
+      s.soft = 1;
       s.vx = -cx * m.speed * 0.25 + spread() * 0.25;
       s.vz = -cz * m.speed * 0.25 + spread() * 0.25;
-      s.vy = between(0.15, 0.5);
+      s.vy = between(0.08, 0.3);
       s.drag = 1.8;
       s.lift = 0.1;
       s.wind = 0.6;
@@ -175,9 +198,9 @@ export class Movers {
       s.r = c.r * 1.4;
       s.g = c.g * 1.42;
       s.b = c.b * 1.5;
-      s.alpha = Math.min(0.5, 0.2 + m.speed * 0.12) * (0.35 + 0.65 * dusty) * (1 - 0.8 * st.ctx.env.wet);
-      s.fadeIn = 0.12;
-      s.spin = spread() * 0.6;
+      s.alpha = Math.min(0.5, 0.24 + m.speed * 0.1) * thick * (0.35 + 0.65 * dusty) * (1 - 0.8 * st.ctx.env.wet);
+      s.fadeIn = 0.15;
+      s.spin = spread() * 0.3;
       s.ground = y - 0.12;
       st.emit();
     }
@@ -208,6 +231,7 @@ export class Movers {
     s.b = water ? 0.96 : c.b;
     s.alpha = (water ? 0.035 : 0.24 * (1 - 0.7 * st.ctx.env.wet)) / Math.max(1, high * 0.7);
     s.fadeIn = 0.15;
+    s.soft = 0.8;
     s.ground = y - 0.05;
     st.emit();
   }
