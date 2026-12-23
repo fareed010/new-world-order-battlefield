@@ -5,7 +5,7 @@ A web-based multiplayer Real-Time Strategy (RTS) game inspired by Command & Conq
 # Tech Stack & Deployment Architecture
 
 - **Frontend & UI:** Next.js (App Router), TypeScript, Tailwind CSS. Hosted on Vercel.
-- **Game Rendering:** HTML5 Canvas (2D Isometric via PixiJS or 2D Canvas API). Must be dynamically imported with `{ ssr: false }`.
+- **Game Rendering:** three.js (WebGL2): a real 3D Earth with command, third-person and first-person views, in `/src/app/play/[matchId]/game3d`. The 2D canvas renderer (`game/renderer.ts`) is the fallback for browsers without WebGL2. Must be dynamically imported with `{ ssr: false }`. Rules for 3D work: `docs/loops/00-contract.md`.
 - **Multiplayer Relay Server:** Standalone Node.js WebSocket server (`ws`) in `/server` (deployed separately from Vercel on Fly.io/Railway).
 - **Networking Model:** Deterministic Lockstep. Clients only transmit player commands (e.g., `MOVE`, `BUILD`, `ATTACK`) stamped with a simulation tick, never raw unit coordinates.
 
@@ -19,6 +19,7 @@ A web-based multiplayer Real-Time Strategy (RTS) game inspired by Command & Conq
 # Directory Structure
 
 - `/src/app` - Next.js pages (`/lobby`, `/play/[matchId]`) and HUD components.
+- `/src/app/play/[matchId]/game3d` - 3D world modules (terrain, units, structures, effects, sky, globe, camera). They draw the simulation and never feed values back into it.
 - `/src/engine` - Pure TS deterministic simulation, pathfinding, and command queue.
 - `/src/config` - Country definitions, unit stats, and building blueprints.
 - `/src/shared` - Shared TypeScript interfaces for WebSocket command payloads (used by both frontend and `/server`).
@@ -29,3 +30,4 @@ A web-based multiplayer Real-Time Strategy (RTS) game inspired by Command & Conq
 - `npm run dev` - Starts Next.js frontend
 - `npm run server` - Starts standalone WebSocket server (via `tsx watch server/index.ts`)
 - `npm run typecheck` - Run `tsc --noEmit` across both frontend and server before finishing any task.
+- `npm run check:all` - Typecheck, lint, engine and relay checks in parallel (about a minute). Run before every commit.
