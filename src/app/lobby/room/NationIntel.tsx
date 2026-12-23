@@ -126,7 +126,7 @@ export default function NationIntel({ countryId }: { countryId: CountryId }) {
 function Stat({ label, value }: { label: string; value: string | number }) {
   return (
     <div className="flex flex-col">
-      <dt className="text-[11px] uppercase tracking-wider text-[var(--text-muted)]">{label}</dt>
+      <dt className="text-[13px] text-[var(--text-muted)]">{label}</dt>
       <dd className="text-[var(--text-strong)]">{value}</dd>
     </div>
   );

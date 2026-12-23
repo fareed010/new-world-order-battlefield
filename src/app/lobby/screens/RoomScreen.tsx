@@ -203,7 +203,7 @@ export default function RoomScreen({
             {quick && alone && self && <QuickPlayWait lobby={lobby} self={self} frozen={frozen} />}
             {/* Polish loop 62: 'Add AI & deploy' started the match on a map, mode and AI level the host never saw. */}
             <div className="flex min-h-11 items-center gap-3 text-[14px] text-[var(--text)]">
-              <p className="min-w-0 flex-1">{quick ? roomRulesLine(lobby.settings) : roomSummaryLine(lobby.settings, defaultVsAiDifficulty(loadHistory()))}</p>
+              <p className="min-w-0 flex-1">{quick || (!alone && lobby.settings.aiNations.length === 0) ? roomRulesLine(lobby.settings) : roomSummaryLine(lobby.settings, defaultVsAiDifficulty(loadHistory()))}</p>
               {isHost && (
                 <Button size="sm" onClick={() => setSheet(true)} disabled={frozen}>
                   Room settings

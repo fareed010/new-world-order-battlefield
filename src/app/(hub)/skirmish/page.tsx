@@ -8,7 +8,7 @@ export const metadata: Metadata = pageMetadata('Skirmish', 'Single-player battle
 export default function SkirmishPage() {
   return (
     <div className="flex flex-1 flex-col text-slate-200">
-      <Suspense fallback={<p className="p-8 font-mono text-xs uppercase tracking-[0.14em] text-[var(--text-muted)]">Loading setup…</p>}>
+      <Suspense fallback={<p className="p-8 text-xs text-[var(--text-muted)]">Loading setup…</p>}>
         <SkirmishClient />
       </Suspense>
     </div>

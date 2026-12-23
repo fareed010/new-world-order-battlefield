@@ -1034,8 +1034,8 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(/restarted/.test(connectionLostCopy('REJOIN_FAILED').body), 'connection lost: an unexplained refusal keeps the cautious copy');
   // 10. Profile: a left battle says whether it counted.
   const left1: HistoryEntry = { id: 'skirmish-a', endedAt: 0, mode: 'skirmish', result: 'abandoned', durationS: 90, countryId: 'usa', mapId: 'm', opponents: [] } as unknown as HistoryEntry;
-  check(historyResultLabel(left1).label === 'LEFT EARLY' && historyResultLabel(left1).tone === 'dim', 'profile: a skirmish left early reads LEFT EARLY');
-  check(historyResultLabel({ ...left1, durationS: 1200 }).label === 'FORFEIT' && historyResultLabel({ ...left1, durationS: 1200 }).tone === 'loss', 'profile: a skirmish left late reads FORFEIT (a loss)');
+  check(historyResultLabel(left1).label === 'Left early' && historyResultLabel(left1).tone === 'dim', 'profile: a skirmish left early reads LEFT EARLY');
+  check(historyResultLabel({ ...left1, durationS: 1200 }).label === 'Forfeit' && historyResultLabel({ ...left1, durationS: 1200 }).tone === 'loss', 'profile: a skirmish left late reads FORFEIT (a loss)');
   // 11. The multi-train toast names the queue total when some were queued already.
   check(queuedToastText(4, 'Light Tank', 0) === 'Queued 4 Light Tanks' && queuedToastText(4, 'Light Tank', 4) === 'Queued 4 Light Tanks (8 in the queue)', 'train toast: names the queue total');
   // 12. Phone selection chip: only the ✕ clears.

@@ -112,7 +112,7 @@ function NationCard({ id }: { id: (typeof HOME_NATION_ORDER)[number] }) {
       </dl>
       <p className="text-xs leading-relaxed text-slate-300">{f.terrain}</p>
       <div className="flex flex-col gap-1.5 border-t border-[#1F2A36] pt-2">
-        <span className="text-[10px] uppercase tracking-[0.14em] text-slate-400">In game</span>
+        <span className="text-[12px] text-slate-400">In game</span>
         <span className="text-[13px] font-semibold text-slate-100">
           {c.passives.map((p) => p.name).join(' · ')}
           {unique ? ` · ${unique}` : ''}
@@ -128,7 +128,7 @@ function NationCard({ id }: { id: (typeof HOME_NATION_ORDER)[number] }) {
             href={`/skirmish?country=${id}`}
             // The whole card is the tap target (::after); the chip itself is also 40px tall so it reads
             // as a button and passes a touch-size audit on its own (playtest 8: 52x15).
-            className="ml-auto inline-flex min-h-10 items-center rounded-sm border border-[var(--accent)]/50 px-3 font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--accent)] outline-none after:absolute after:inset-0 after:content-['']"
+            className="ml-auto inline-flex min-h-10 items-center rounded-sm border border-[var(--accent)]/50 px-3 text-[13px] text-[var(--accent)] outline-none after:absolute after:inset-0 after:content-['']"
           >
             Play<span className="sr-only"> {c.name}</span> →
           </Link>
@@ -138,7 +138,7 @@ function NationCard({ id }: { id: (typeof HOME_NATION_ORDER)[number] }) {
           // still sets partners apart.
           <Link
             href={partnerSkirmishHref(id)}
-            className="ml-auto inline-flex min-h-10 items-center rounded-sm border border-slate-500 px-3 font-mono text-[10px] uppercase tracking-[0.14em] text-slate-200 outline-none after:absolute after:inset-0 after:content-['']"
+            className="ml-auto inline-flex min-h-10 items-center rounded-sm border border-slate-500 px-3 text-[13px] text-slate-200 outline-none after:absolute after:inset-0 after:content-['']"
           >
             Fight beside<span className="sr-only"> {c.name}</span> →
           </Link>

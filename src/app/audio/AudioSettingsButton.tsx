@@ -84,7 +84,7 @@ export default function AudioSettingsButton({
   const trigger =
     variant === 'hud'
       ? 'h-9 w-full gap-1.5 border border-[var(--line-strong)] px-2 text-[13px] font-medium text-[var(--text)] hover:bg-[var(--panel-raised)] pointer-coarse:h-11'
-      : 'h-9 min-w-9 gap-1.5 rounded-sm border border-[#1f2a36] bg-[rgba(13,19,26,0.85)] px-2 font-mono text-[11px] uppercase tracking-[0.14em] text-[#94a3b8] hover:border-[#2dd4bf] hover:text-[#f8fafc]';
+      : 'h-9 min-w-9 gap-1.5 rounded-sm border border-[#1f2a36] bg-[rgba(13,19,26,0.85)] px-2 text-[13px] hover:border-[#2dd4bf] hover:text-[#f8fafc]';
 
   return (
     <div
@@ -125,7 +125,7 @@ export default function AudioSettingsButton({
           if (!open) dismissToastKey('sound-toggle');
           setOpen((o) => !o);
         }}
-        className={`inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors pointer-coarse:min-h-10 pointer-coarse:min-w-10 ${trigger}`}
+        className={`inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors pointer-coarse:min-h-10 pointer-coarse:min-w-10 ${trigger} ${variant === 'hud' ? '' : allMuted ? 'text-[var(--cta)]' : 'text-[#94a3b8]'}`}
       >
         <SpeakerIcon muted={allMuted} className={variant === 'hud' ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
         {variant === 'hud' ? (
@@ -151,7 +151,7 @@ export default function AudioSettingsButton({
                 updateBus('master', { muted: true });
                 close(true);
               }}
-              className="flex min-h-[40px] w-full items-center gap-2 border-b border-[#1f2a36] px-3 font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-[#f8fafc] hover:bg-[#16202b]"
+              className="flex min-h-[40px] w-full items-center gap-2 border-b border-[#1f2a36] px-3 text-[14px] font-semibold text-[#f8fafc] hover:bg-[#16202b]"
             >
               <SpeakerIcon muted className="h-4 w-4" />
               Turn sound off

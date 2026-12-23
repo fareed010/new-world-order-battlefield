@@ -113,7 +113,7 @@ export function HomeLive() {
   return (
     <section aria-labelledby="feed-title" className="flex min-w-0 flex-col gap-3 rounded-sm bg-[rgba(8,12,16,0.82)] p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="feed-title" className="font-mono text-[12px] font-semibold uppercase tracking-[0.18em] text-[var(--text-muted)]">
+        <h2 id="feed-title" className="text-[16px] font-semibold text-[var(--text-strong)]">
           Live from the front
         </h2>
         <LiveBadge status={snap.status} battles={stats?.battlesInProgress ?? 0} fronts={fronts} />
@@ -121,7 +121,7 @@ export function HomeLive() {
       {/* Announces only rare news (a win, a draw, a superweapon), at most every 30 s: see useFeedAnnouncer. */}
       <p ref={announcer} aria-live="polite" className="sr-only" />
       {snap.events.length === 0 ? (
-        <EmptyState status={snap.status} what="No battle news yet. PLAY and your battle shows up here." />
+        <EmptyState status={snap.status} what="No battle news yet. Play a match and it shows up here." />
       ) : (
         <ol className="flex flex-col divide-y divide-[var(--line)] border border-[var(--line)] bg-[var(--panel-solid)]">
           {snap.events.slice(0, 6).map((e, i) => {
@@ -136,13 +136,13 @@ export function HomeLive() {
                 <span className="min-w-0 flex-1 text-[13px] leading-snug text-[var(--text)]">
                   <strong className="font-semibold text-[var(--text-strong)]">{d.lead}</strong> {d.rest}
                 </span>
-                <span className="hidden whitespace-nowrap font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-dim)] sm:inline">{theatreName(e.mapId)}</span>
+                <span className="hidden whitespace-nowrap text-[12px] text-[var(--text-dim)] sm:inline">{theatreName(e.mapId)}</span>
               </li>
             );
           })}
         </ol>
       )}
-      <Link href="/matches" className="inline-flex items-center self-start pointer-coarse:min-h-10 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent)] hover:underline">
+      <Link href="/matches" className="inline-flex items-center self-start pointer-coarse:min-h-10 text-[14px] text-[var(--accent)] hover:underline">
         {/* openLobbies counts private rooms too, so it is worded as activity, not as joinable briefings. */}
         {open > 0 ? `${open} lobb${open === 1 ? 'y' : 'ies'} forming worldwide · Browse matches →` : 'Browse matches →'}
       </Link>
@@ -161,10 +161,10 @@ export function NationTally() {
   return (
     <section aria-labelledby="nation-tally-title" className="flex flex-col border border-[var(--line)] bg-[var(--panel-solid)]">
       <div className="flex items-baseline justify-between gap-2 border-b border-[var(--line)] px-3 py-2">
-        <h2 id="nation-tally-title" className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-muted)]">
+        <h2 id="nation-tally-title" className="text-[16px] font-semibold text-[var(--text-strong)]">
           Nations at war
         </h2>
-        <span aria-hidden="true" className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-dim)]">
+        <span aria-hidden="true" className="text-[12px] text-[var(--text-dim)]">
           Now · Battles · Wins today
         </span>
       </div>
@@ -236,10 +236,10 @@ export function BlocRivalry() {
   return (
     <section aria-labelledby="bloc-rivalry-title" className="flex flex-col gap-2.5 border border-[var(--line)] bg-[var(--panel-solid)] px-3 py-2.5">
       <div className="flex items-baseline justify-between gap-2">
-        <h2 id="bloc-rivalry-title" className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-muted)]">
+        <h2 id="bloc-rivalry-title" className="text-[16px] font-semibold text-[var(--text-strong)]">
           Bloc rivalry today
         </h2>
-        <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-dim)]">Nation wins</span>
+        <span className="text-[12px] text-[var(--text-dim)]">Nation wins</span>
       </div>
       <div className="grid grid-cols-2 gap-3">
         {side(a, ta, false)}
@@ -272,7 +272,7 @@ export function LiveBattles() {
   const battles = snap.battles.filter((b) => b.phase !== 'lobby');
   return (
     <section aria-labelledby="live-battles" className="flex flex-col gap-3">
-      <h2 id="live-battles" className="font-mono text-[12px] font-semibold uppercase tracking-[0.18em] text-[var(--text-muted)]">
+      <h2 id="live-battles" className="text-[16px] font-semibold text-[var(--text-strong)]">
         Live battles
       </h2>
       {battles.length === 0 ? (
@@ -288,7 +288,7 @@ export function LiveBattles() {
                     <span className="font-semibold text-[var(--text-strong)]">{theatreName(b.mapId)}</span>
                     <span className="truncate text-xs text-[var(--text-muted)]">{line.detail}</span>
                   </span>
-                  <span className="font-mono text-[11px] uppercase tracking-[0.12em]" style={{ color: line.tone }}>
+                  <span className="text-[13px]" style={{ color: line.tone }}>
                     {line.badge}
                   </span>
                 </span>
@@ -325,13 +325,13 @@ function BattleSides({ battle }: { battle: FeedBattle }) {
             <span aria-hidden className="h-1.5 w-1.5 shrink-0 rotate-45" style={{ background: color }} />
             <span className="truncate font-semibold">{sideName(p)}</span>
             {count !== null && (
-              <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--text-dim)]">
+              <span className="shrink-0 text-[12px] text-[var(--text-dim)]">
                 <span aria-hidden>{count === 'ai' ? 'AI' : `×${count}`}</span>
                 <span className="sr-only">{count === 'ai' ? ' AI-held' : ` ${count === 1 ? 'commander' : 'commanders'}: ${commanderLabel(p)}`}</span>
               </span>
             )}
             {winner && (
-              <span className="shrink-0 font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--accent)]">
+              <span className="shrink-0 text-[12px] text-[var(--accent)]">
                 won
               </span>
             )}
@@ -345,7 +345,7 @@ function BattleSides({ battle }: { battle: FeedBattle }) {
 function LiveBadge({ status, battles, fronts }: { status: FeedSnapshot['status']; battles: number; fronts: number }) {
   if (status !== 'live') {
     return (
-      <span className="inline-flex items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">
+      <span className="inline-flex items-center gap-2 text-[13px] font-semibold text-[var(--text-muted)]">
         <span className="h-2 w-2 bg-slate-500" />
         {status === 'connecting' ? 'Connecting to the front…' : 'Live feed offline'}
       </span>
@@ -354,14 +354,14 @@ function LiveBadge({ status, battles, fronts }: { status: FeedSnapshot['status']
   // No battles: a calm steady dot, not the red pulsing LIVE alarm.
   if (battles === 0)
     return (
-      <span className="inline-flex items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--text-muted)]">
+      <span className="inline-flex items-center gap-2 text-[13px] font-semibold text-[var(--text-muted)]">
         <span className="h-2 w-2 bg-[var(--accent)]" />
         Quiet on all fronts
       </span>
     );
   const text = `Live · ${battles} ${battles === 1 ? 'battle' : 'battles'}${fronts > 1 ? ` on ${fronts} fronts` : ''}`;
   return (
-    <span className="inline-flex items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[#F7A6AC]">
+    <span className="inline-flex items-center gap-2 text-[13px] font-semibold text-[#F7A6AC]">
       <span className="bf-pulse h-2 w-2 bg-[#F0525A]" />
       {text}
     </span>

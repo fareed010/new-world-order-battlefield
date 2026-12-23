@@ -726,10 +726,10 @@ export function settingsSummary(settings: RoomSettings): string[] {
  * nations' levels when it has some, else the level 'Add AI & deploy' would pick (`deployDifficulty`).
  */
 export function roomSummaryLine(settings: RoomSettings, deployDifficulty: string): string {
-  // Playtest 13: with no AI nations 'AI: Regular' read as an AI already coming (Room orders said AI: 0).
+  // Playtest 13: with no AI nations 'AI: Regular' read as an AI already coming.
   const ai = settings.aiNations.length
     ? `AI: ${[...new Set(settings.aiNations.map((n) => aiDifficultyLabel(n.difficulty)))].join('/')}`
-    : `No AI (Add AI & deploy: ${aiDifficultyLabel(deployDifficulty)})`;
+    : `${aiDifficultyLabel(deployDifficulty)} AI if you deploy alone`;
   return `${getMapCatalogEntry(settings.mapId).name} · ${DIPLOMACY_LABELS[settings.diplomacy]} · ${ai}`;
 }
 

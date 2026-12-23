@@ -13,7 +13,7 @@ import ContinueCard from '@/app/home/ContinueCard';
 import MatchFilters, { type Filters } from './MatchFilters';
 
 const secondary =
-  'min-h-[44px] rounded-sm border border-[var(--line-strong)] px-4 font-mono text-[12px] font-semibold uppercase tracking-[0.16em] text-[var(--text-strong)] hover:border-[var(--accent)]';
+  'min-h-[44px] rounded-sm border border-[var(--line-strong)] px-4 text-[14px] font-semibold text-[var(--text-strong)] hover:border-[var(--accent)]';
 
 /** /matches (docs/player-flows.md 6.3): listed open briefings as cards, then the live battles. */
 export default function MatchesClient() {
@@ -36,16 +36,15 @@ export default function MatchesClient() {
     <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-5 px-4 py-6 md:px-8 md:py-10">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--accent)]">Open briefings</p>
           <h1 className="text-3xl font-bold tracking-tight text-[var(--text-strong)]">Matches</h1>
         </div>
         {/* Fixed width, right-aligned on wide screens: "Scanning…" -> "N shown · …" must not move it (layout shift). */}
-        <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-dim)] sm:w-[24em] sm:text-right" aria-live="polite">
-          {list.status === 'ready' ? `${shown.length} shown · refreshes every 5 s` : list.status === 'offline' ? 'Uplink offline' : 'Scanning…'}
+        <p className="text-[13px] text-[var(--text-dim)] sm:w-[24em] sm:text-right" aria-live="polite">
+          {list.status === 'ready' ? `${shown.length ? `${shown.length} shown · refreshes` : 'Refreshes'} every 5 s` : list.status === 'offline' ? 'Uplink offline' : 'Scanning…'}
         </p>
       </div>
       <ContinueCard rematch={false} />
-      <MatchFilters value={filters} onChange={setFilters} />
+      {list.matches.length > 0 && <MatchFilters value={filters} onChange={setFilters} />}
 
       {list.status === 'offline' ? (
         <div className="flex min-h-[148px] flex-col items-start gap-3 border border-dashed border-[var(--line)] p-6">

@@ -74,7 +74,7 @@ export default function HostSettingsSheet({ open, onClose, lobby }: { open: bool
               label: m.name,
               description: (
                 <>
-                  {m.blurb} <span className="whitespace-nowrap tabular-nums">{m.maxPlayers} spawns.</span>
+                  {m.blurb} <span className="whitespace-nowrap tabular-nums">Up to {m.maxPlayers} nations.</span>
                 </>
               ),
               disabled: m.maxPlayers < nations,

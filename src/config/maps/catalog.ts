@@ -27,7 +27,7 @@ export interface MapCatalogEntry {
 }
 
 export const MAP_CATALOG: readonly MapCatalogEntry[] = Object.freeze([
-  { id: RANDOM_MAP_ID, name: 'Procedural Theatre', maxPlayers: 8, width: 64, height: 64, blurb: 'Procedural 64×64 field, rocks and ponds, central ore.' },
+  { id: RANDOM_MAP_ID, name: 'Random map', maxPlayers: 8, width: 64, height: 64, blurb: 'A new field every match: rocks, ponds and ore in the middle.' },
   { id: 'aus', name: 'Australia', maxPlayers: 4, width: 128, height: 128, blurb: 'Vast outback, long coastlines, ore far apart.' },
   { id: 'jpn', name: 'Japan', maxPlayers: 4, width: 128, height: 128, blurb: 'Narrow island chain, tight fronts and beaches.' },
   { id: 'deu', name: 'Germany', maxPlayers: 4, width: 128, height: 128, blurb: 'Compact heartland split by river fords.' },

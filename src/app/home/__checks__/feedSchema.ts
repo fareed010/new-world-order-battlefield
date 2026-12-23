@@ -40,7 +40,7 @@ function eq<T>(actual: T, expected: T, msg: string): void {
 check('polish 58: maps named after a nation read as a theatre on every live surface', () => {
   eq(theatreName('chn'), 'China theatre', 'China map');
   eq(theatreName('usa'), 'United States theatre', 'United States map');
-  eq(theatreName('random'), 'Procedural Theatre', 'a name already ending in theatre is kept');
+  eq(theatreName('random'), 'Random map', 'the random map is no theatre');
   for (const f of ['HomeLive.tsx', 'Globe.tsx', 'ContinueCard.tsx']) {
     const src = readFileSync(join(__dirname, '..', f), 'utf8');
     assert(!/getMapCatalogEntry\([^)]*\)\.name/.test(src), `${f} shows a bare catalog map name (use theatreName)`);

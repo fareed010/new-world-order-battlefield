@@ -35,14 +35,14 @@ export default function UplinkPill({ dotOnly = false, labelFrom }: { dotOnly?: b
   return (
     <span
       title={latency}
-      className={`relative flex shrink-0 items-center gap-2 whitespace-nowrap font-mono text-[11px] uppercase tracking-[0.12em] ${s.tone}`}
+      className={`relative flex shrink-0 items-center gap-2 whitespace-nowrap text-[13px] ${s.tone}`}
     >
       {/* Phones offline: the word alone (no square), so the strip still fits at 375 px. */}
       {!(dotOnly && offline) && <span aria-hidden className={`h-2 w-2 shrink-0 ${s.dot}`} />}
       {/* An outage always shows its word, even on phones / narrow headers: a bare red square reads
           like a recording dot (playtest 6). Healthy states may stay dot-only. */}
       {offline ? (
-        <span aria-hidden className={dotOnly ? 'text-[10px] tracking-[0.04em]' : ''}>
+        <span aria-hidden className={dotOnly ? 'text-[12px]' : ''}>
           {s.word}
         </span>
       ) : (

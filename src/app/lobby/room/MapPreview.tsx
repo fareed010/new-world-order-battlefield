@@ -121,7 +121,7 @@ export default function MapPreview({ mapId, markers, label }: { mapId: string; m
           <circle cx="24" cy="24" r="11" fill="none" stroke="currentColor" strokeWidth="1.5" />
           <path d="M24 2v8M24 38v8M2 24h8M38 24h8" stroke="currentColor" strokeWidth="1.5" />
         </svg>
-        <span className="text-sm font-semibold text-[var(--text-strong)]">Procedural field</span>
+        <span className="text-sm font-semibold text-[var(--text-strong)]">Random map</span>
         <span className="max-w-[16rem] text-[13px] text-[var(--text-muted)]">
           Terrain and spawns are generated from the match seed when the match starts.
         </span>

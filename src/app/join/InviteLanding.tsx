@@ -185,7 +185,7 @@ export default function InviteLanding({ rawCode, rawTeam = null }: { rawCode: st
         <h1 id="invite-broken" className="text-xl font-semibold text-[var(--text-strong)]">
           That invite link is broken.
         </h1>
-        <p className="text-sm text-[var(--text-muted)]">Room codes are 5 characters. Ask for a new link, or press PLAY to find or start a briefing.</p>
+        <p className="text-sm text-[var(--text-muted)]">Room codes are 5 characters. Ask for a new link, or press Play to find or start a briefing.</p>
         <PlayButton />
         <FailureLinks />
       </Panel>,
@@ -210,7 +210,7 @@ export default function InviteLanding({ rawCode, rawTeam = null }: { rawCode: st
                 : 'Could not join that briefing.'}
         </h1>
         <p className="text-sm text-[var(--text-muted)]">
-          {e === 'ROOM_NOT_FOUND' ? 'Check the code, or ask for a new link. ' : ''}PLAY finds or starts a briefing for you instead.
+          {e === 'ROOM_NOT_FOUND' ? 'Check the code, or ask for a new link. ' : ''}Play finds or starts a briefing for you instead.
         </p>
         <PlayButton />
         {/* Same pair as the broken-link card: a mistyped code is the likely cause (playtest 5). */}

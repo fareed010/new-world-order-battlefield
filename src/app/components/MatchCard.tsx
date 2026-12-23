@@ -71,7 +71,7 @@ export default function MatchCard({
           onClick={onJoin}
           disabled={busy}
           aria-describedby={titleId}
-          className="min-h-[44px] shrink-0 rounded-sm border border-[var(--cta)] px-4 font-mono text-[12px] font-semibold uppercase tracking-[0.18em] text-[var(--text-strong)] hover:bg-[var(--cta)] hover:text-[var(--on-cta)] focus-visible:bg-[var(--cta)] focus-visible:text-[var(--on-cta)] disabled:opacity-60"
+          className="min-h-[44px] shrink-0 rounded-sm border border-[var(--cta)] px-4 text-[14px] font-semibold text-[var(--text-strong)] hover:bg-[var(--cta)] hover:text-[var(--on-cta)] focus-visible:bg-[var(--cta)] focus-visible:text-[var(--on-cta)] disabled:opacity-60"
         >
           {mine ? 'Back' : busy ? 'Joining…' : 'Join'}
         </button>
@@ -82,9 +82,9 @@ export default function MatchCard({
       <MapThumb mapId={match.mapId} className="h-28 border-b border-[var(--line)]" />
       <div className="flex flex-1 flex-col gap-2 p-3">
         <div className="flex items-center gap-2">
-          <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-muted)]">{mode}</span>
-          {match.quickPlay && <span className="border border-[var(--accent)] px-1 font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--accent)]">Quick</span>}
-          {mine && <span className="border border-[var(--accent)] px-1 font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--accent)]">Your briefing</span>}
+          <span className="text-[13px] font-semibold text-[var(--text-muted)]">{mode}</span>
+          {match.quickPlay && <span className="border border-[var(--accent)] px-1 text-[12px] text-[var(--accent)]">Quick</span>}
+          {mine && <span className="border border-[var(--accent)] px-1 text-[12px] text-[var(--accent)]">Your briefing</span>}
           <span className="flex-1" />
           <span className="font-mono text-[11px] text-[var(--text-dim)]">{age(match.ageS)}</span>
         </div>
@@ -127,7 +127,7 @@ export default function MatchCard({
           onClick={onJoin}
           disabled={busy}
           aria-describedby={titleId}
-          className="mt-auto min-h-[44px] rounded-sm border border-[var(--line-strong)] font-mono text-[12px] font-semibold uppercase tracking-[0.18em] text-[var(--text-strong)] transition-colors duration-150 group-hover:border-[var(--cta)] group-hover:bg-[var(--cta)] group-hover:text-[var(--on-cta)] group-focus-within:border-[var(--cta)] group-focus-within:bg-[var(--cta)] group-focus-within:text-[var(--on-cta)] disabled:opacity-60"
+          className="mt-auto min-h-[44px] rounded-sm border border-[var(--line-strong)] text-[14px] font-semibold text-[var(--text-strong)] transition-colors duration-150 group-hover:border-[var(--cta)] group-hover:bg-[var(--cta)] group-hover:text-[var(--on-cta)] group-focus-within:border-[var(--cta)] group-focus-within:bg-[var(--cta)] group-focus-within:text-[var(--on-cta)] disabled:opacity-60"
         >
           {mine ? 'Back to briefing' : busy ? 'Joining…' : 'Join'}
         </button>

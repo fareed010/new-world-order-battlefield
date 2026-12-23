@@ -19,7 +19,7 @@ export default function Toast({ toast }: { toast: ToastMsg }) {
       className={`bf-fade pointer-events-auto flex w-full items-start gap-3 rounded-sm border border-[var(--line-strong)] border-l-2 bg-[var(--panel-solid)] px-3 py-2.5 shadow-md shadow-black/40 ${tone.line}`}
     >
       <div className="min-w-0 flex-1 text-sm">
-        <p className={`text-[12px] font-semibold ${tone.text}`}>{tone.tag}</p>
+        <p className={toast.tone === 'ok' || toast.tone === 'info' ? 'sr-only' : `text-[12px] font-semibold ${tone.text}`}>{tone.tag}</p>
         <p className="font-semibold text-[var(--text-strong)]">{toast.title}</p>
         {(toast.body || toast.endsAt) && (
           <p className="text-[13px] text-[var(--text)]">

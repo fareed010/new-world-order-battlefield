@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { describePassive, getCountry, getCountryTechTree, isCountryId } from '@/config/countries';
 import type { CountryId } from '@/shared/types';
 import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
-import { MAP_CATALOG, RANDOM_MAP_ID, WORLD_MAP_ID, getMapCatalogEntry, type MapId } from '@/config/maps/catalog';
+import { MAP_CATALOG, WORLD_MAP_ID, getMapCatalogEntry, type MapId } from '@/config/maps/catalog';
 import { MAP_CLIMATE, homelandOf } from '@/config/maps/battlefields';
 import WarEarth, { type EarthMode } from '@/app/earth/WarEarth';
 import { fallInto } from '@/app/earth/stage';
@@ -435,7 +435,7 @@ export default function SkirmishClient() {
             <div className="flex gap-1">
               {(['battlefield', 'nation'] as const).map((m) => (
                 <button key={m} type="button" aria-pressed={picking === m} onClick={() => setPicking(m)} className={`min-h-9 px-3 text-[13px] pointer-coarse:min-h-11 ${tile(picking === m)}`}>
-                  {m === 'nation' ? 'Click your nation' : 'Click a battlefield'}
+                  {m === 'nation' ? 'Pick your nation' : 'Pick a battlefield'}
                 </button>
               ))}
             </div>
@@ -450,7 +450,7 @@ export default function SkirmishClient() {
             onBattlefield={selectMap}
           />
           <p className="mb-3 text-[13px] leading-snug text-[var(--text)]">
-            <span className="font-semibold text-[var(--text-strong)]">{map.name}.</span> {map.blurb} {MAP_CLIMATE[map.id]}. <span className="whitespace-nowrap tabular-nums text-[var(--text-muted)]">{map.maxPlayers} spawns.</span>
+            <span className="font-semibold text-[var(--text-strong)]">{map.name}.</span> {map.blurb} {MAP_CLIMATE[map.id]}. <span className="whitespace-nowrap tabular-nums text-[var(--text-muted)]">Up to {map.maxPlayers} nations.</span>
           </p>
           <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Map">
             {MAP_CATALOG.map((m, i) => (
@@ -466,14 +466,10 @@ export default function SkirmishClient() {
               >
                 <MapThumb mapId={m.id} compact className="h-11 w-11 shrink-0 rounded-sm border border-[var(--line)]" />
                 <span className="flex min-w-0 flex-1 flex-col items-start">
-                  {/* Small labels stay at 4.5:1 or better on the card (playtest 6). */}
-                  <span className="text-[12px] text-[var(--text-muted)]">
-                    {m.id === RANDOM_MAP_ID ? 'Field' : 'Theatre'}
-                  </span>
                   {/* Wraps onto a second line on narrow phones rather than spilling past the tile (playtest 5). */}
                   <span className="max-w-full text-sm font-semibold leading-tight [overflow-wrap:anywhere]">{m.name}</span>
-                  <span className="font-mono text-[12px] text-[var(--text-muted)]">
-                    {m.width}×{m.height} · {m.maxPlayers}p
+                  <span className="text-[12px] tabular-nums text-[var(--text-muted)]">
+                    {m.maxPlayers} nations · {m.width}×{m.height}
                   </span>
                 </span>
               </button>

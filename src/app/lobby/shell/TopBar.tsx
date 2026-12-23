@@ -71,8 +71,8 @@ export default function TopBar({
         {!room && <IdentityChip />}
         {!room && (
           <AudioSettingsButton
-            labelClassName="hidden text-[10px] tracking-[0.06em] min-[375px]:inline"
-            mutedLabelClassName="hidden text-[10px] tracking-[0.06em] min-[375px]:inline"
+            labelClassName="hidden text-[12px] min-[375px]:inline"
+            mutedLabelClassName="hidden text-[12px] min-[375px]:inline"
           />
         )}
         {room && <AudioSettingsButton />}

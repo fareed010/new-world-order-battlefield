@@ -36,7 +36,7 @@ export default function CallSignInput({
   };
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">
+      <label htmlFor={id} className="text-[13px] font-semibold text-[var(--text-muted)]">
         {label}
       </label>
       <div className="flex gap-2">
@@ -71,7 +71,7 @@ export default function CallSignInput({
             setDraft(null);
             onCommit(generateCallSign());
           }}
-          className="min-h-[44px] rounded-sm border border-[var(--line-strong)] px-3 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-muted)] hover:border-[var(--accent)] hover:text-[var(--text-strong)]"
+          className="min-h-[44px] rounded-sm border border-[var(--line-strong)] px-3 text-[14px] text-[var(--text-muted)] hover:border-[var(--accent)] hover:text-[var(--text-strong)]"
         >
           New
         </button>

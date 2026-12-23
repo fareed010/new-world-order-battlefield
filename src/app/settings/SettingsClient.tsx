@@ -73,7 +73,7 @@ function SimpleControlsSwitch() {
 function Panel({ title, id, children }: { title: string; id: string; children: React.ReactNode }) {
   return (
     <section id={id} aria-labelledby={`${id}-title`} className="bf-ticks flex scroll-mt-20 flex-col gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] p-4">
-      <h2 id={`${id}-title`} className="font-mono text-[12px] font-semibold uppercase tracking-[0.18em] text-[var(--text-muted)]">
+      <h2 id={`${id}-title`} className="text-[16px] font-semibold text-[var(--text-strong)]">
         {title}
       </h2>
       {children}
@@ -117,7 +117,7 @@ export default function SettingsClient() {
   const armyKey = useArmyKey();
   const mac = useIsMac();
   const dangerBtn =
-    'min-h-[44px] rounded-sm border border-[var(--line-strong)] px-3 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)] hover:border-[var(--err)] hover:text-[var(--err)]';
+    'min-h-[44px] rounded-sm border border-[var(--line-strong)] px-3 text-[14px] font-semibold text-[var(--text-muted)] hover:border-[var(--err)] hover:text-[var(--err)]';
   return (
     <div className="mx-auto flex w-full max-w-[760px] flex-col gap-4 px-4 py-6 md:px-8 md:py-10">
       <h1 className="text-3xl font-bold tracking-tight text-[var(--text-strong)]">Settings</h1>
@@ -129,14 +129,14 @@ export default function SettingsClient() {
             <CallSignInput value={profile.callSign} onCommit={(callSign) => saveProfile({ callSign })} />
           </div>
         </div>
-        <Link href="/profile" className="self-start font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent)] hover:underline">
+        <Link href="/profile" className="inline-flex min-h-10 items-center self-start text-[14px] text-[var(--accent)] hover:underline">
           Edit insignia →
         </Link>
       </Panel>
 
       <Panel title="Audio" id="audio">
         <div className="border border-[var(--line)] bg-[var(--panel-solid)]">
-          <AudioMixer idPrefix="settings-audio" label="Comms mix" />
+          <AudioMixer idPrefix="settings-audio" label="Volume" />
         </div>
       </Panel>
 
@@ -181,24 +181,30 @@ export default function SettingsClient() {
       </Panel>
 
       <Panel title="Controls" id="controls">
-        <p className="hidden text-[13px] text-[var(--text-muted)] any-pointer-fine:block">In battle, press ? or F1 (or open Menu, then All controls) to see this card.</p>
-        <p className="text-[13px] text-[var(--text-muted)] any-pointer-fine:hidden">In battle, open Menu, then All controls, to see this card.</p>
-        {/* Two columns at most: three squeezed every description onto one word per line (playtest 3). The
-            mouse column spans the full width: its long key labels left its descriptions 2-3 lines each.
-            Touch-only devices list only their gestures (playtest 12: the mouse and key tables made the
-            phone page very long). */}
-        <div className="grid gap-x-6 gap-y-5 md:grid-cols-2">
-          <div className="hidden md:col-span-2 any-pointer-fine:block">
-            <Column title={simpleOn ? 'Mouse (Simple controls)' : 'Mouse'} rows={mouseRows(simpleOn, mac)} />
+        <p className="hidden text-[13px] text-[var(--text-muted)] any-pointer-fine:block">In battle, press ? or F1 (or open Menu, then All controls) to see the list.</p>
+        <p className="text-[13px] text-[var(--text-muted)] any-pointer-fine:hidden">In battle, open Menu, then All controls, to see the list.</p>
+        <details className="group">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center text-[14px] font-semibold text-[var(--accent)] hover:underline [&::-webkit-details-marker]:hidden">
+            <span className="group-open:hidden">Show all controls +</span>
+            <span className="hidden group-open:inline">Hide controls −</span>
+          </summary>
+          {/* Two columns at most: three squeezed every description onto one word per line (playtest 3). The
+              mouse column spans the full width: its long key labels left its descriptions 2-3 lines each.
+              Touch-only devices list only their gestures (playtest 12: the mouse and key tables made the
+              phone page very long). */}
+          <div className="grid gap-x-6 gap-y-5 md:grid-cols-2">
+            <div className="hidden md:col-span-2 any-pointer-fine:block">
+              <Column title={simpleOn ? 'Mouse (Simple controls)' : 'Mouse'} rows={mouseRows(simpleOn, mac)} />
+            </div>
+            <div className="hidden any-pointer-fine:block">
+              <Column title="Keys" rows={KEYS.map(([k, v]) => [k === 'Q' ? armyKey : k, v] as const)} />
+            </div>
+            {/* Touch devices list their own gestures first, not after about 40 mouse and key rows (playtest 9). */}
+            <div className="pointer-coarse:order-first">
+              <Column title="Touch" rows={TOUCH} />
+            </div>
           </div>
-          <div className="hidden any-pointer-fine:block">
-            <Column title="Keys" rows={KEYS.map(([k, v]) => [k === 'Q' ? armyKey : k, v] as const)} />
-          </div>
-          {/* Touch devices list their own gestures first, not after about 40 mouse and key rows (playtest 9). */}
-          <div className="pointer-coarse:order-first">
-            <Column title="Touch" rows={TOUCH} />
-          </div>
-        </div>
+        </details>
       </Panel>
 
       <Panel title="Local data" id="local-data">
@@ -210,7 +216,7 @@ export default function SettingsClient() {
           <button
             type="button"
             onClick={exportLocalData}
-            className="min-h-[44px] rounded-sm border border-[var(--accent)] px-3 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]"
+            className="min-h-[44px] rounded-sm border border-[var(--accent)] px-3 text-[14px] font-semibold text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]"
           >
             Export JSON
           </button>

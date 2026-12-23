@@ -7,7 +7,7 @@ export const metadata: Metadata = pageMetadata('Profile', 'Your call sign, insig
 
 export default function ProfilePage() {
   return (
-    <Suspense fallback={<p className="p-8 font-mono text-xs uppercase tracking-[0.14em] text-[var(--text-muted)]">Loading service record…</p>}>
+    <Suspense fallback={<p className="p-8 text-xs text-[var(--text-muted)]">Loading service record…</p>}>
       <ProfileClient />
     </Suspense>
   );

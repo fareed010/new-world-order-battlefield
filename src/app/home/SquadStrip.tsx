@@ -35,7 +35,7 @@ export default function SquadStrip() {
   };
   return (
     <section aria-labelledby="squad-title" className="flex flex-col gap-2">
-      <h2 id="squad-title" className="font-mono text-[12px] font-semibold uppercase tracking-[0.18em] text-[var(--text-muted)]">
+      <h2 id="squad-title" className="text-[16px] font-semibold text-[var(--text-strong)]">
         Squad
       </h2>
       <ul className="flex flex-col divide-y divide-[var(--line)] border border-[var(--line)] bg-[var(--panel)]">
@@ -47,7 +47,7 @@ export default function SquadStrip() {
               type="button"
               disabled={busy}
               onClick={() => void invite(name)}
-              className="min-h-[40px] px-2 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--accent)] hover:underline disabled:opacity-50"
+              className="min-h-[40px] px-2 text-[14px] text-[var(--accent)] hover:underline disabled:opacity-50"
             >
               Invite<span className="sr-only"> {name}</span>
             </button>

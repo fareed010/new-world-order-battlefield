@@ -10,7 +10,7 @@ import { useProfile } from './useProfile';
 function Labeled({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">{label}</span>
+      <span className="text-[13px] font-semibold text-[var(--text-muted)]">{label}</span>
       {children}
     </div>
   );
@@ -54,14 +54,14 @@ export default function InsigniaEditor() {
             <button
               type="button"
               onClick={() => saveProfile({ emblem: { seed: profile.emblem.seed + 1, frame: undefined, device: undefined, tone: undefined, sprite: undefined } })}
-              className="min-h-[44px] rounded-sm border border-[var(--accent)] px-3 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]"
+              className="min-h-[44px] rounded-sm border border-[var(--accent)] px-3 text-[14px] font-semibold text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]"
             >
               Regenerate
             </button>
             <button
               type="button"
               onClick={() => saveProfile({ emblem: { seed: 0, frame: undefined, device: undefined, tone: undefined, sprite: undefined } })}
-              className="min-h-[44px] rounded-sm px-3 font-mono text-[11px] uppercase tracking-[0.14em] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+              className="min-h-[44px] rounded-sm px-3 text-[14px] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
             >
               Standard
             </button>
@@ -87,7 +87,7 @@ export default function InsigniaEditor() {
         />
       </Labeled>
       <fieldset className="flex flex-col gap-1.5">
-        <legend className="mb-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">Tone</legend>
+        <legend className="mb-1.5 text-[13px] font-semibold text-[var(--text-muted)]">Tone</legend>
         {/* One even row of swatches at any width (a wrapped 8th swatch sat alone on its own line). */}
         <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${CAMO_TONES.length}, minmax(0, 2.75rem))` }}>
           {CAMO_TONES.map((c, i) => (

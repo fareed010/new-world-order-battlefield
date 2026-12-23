@@ -6,7 +6,7 @@
  */
 import { getCountry, isCountryId } from '@/config/countries';
 import { BASE_STRUCTURES, isBaseStructureId } from '@/config/structures';
-import { getMapCatalogEntry } from '@/config/maps/catalog';
+import { RANDOM_MAP_ID, getMapCatalogEntry } from '@/config/maps/catalog';
 import { withArticle } from '@/lib/article';
 import type { FeedBattle, FeedEvent, FeedPlayer } from '@/shared/types';
 
@@ -20,7 +20,7 @@ const MAX_NAMED_COMMANDERS = 2;
  */
 export function theatreName(mapId: string): string {
   const name = getMapCatalogEntry(mapId).name;
-  return /theatre$/i.test(name) ? name : `${name} theatre`;
+  return mapId === RANDOM_MAP_ID ? name : `${name} theatre`;
 }
 
 export function nationOf(p: FeedPlayer | null): { name: string; color: string } | null {

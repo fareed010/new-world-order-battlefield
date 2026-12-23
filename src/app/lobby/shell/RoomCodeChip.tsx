@@ -23,7 +23,7 @@ export default function RoomCodeChip({ code, offline = false }: { code: string; 
   const why = offline ? 'Offline: invite once the uplink is back' : undefined;
   return (
     <div className="flex items-center gap-0.5 rounded-sm border border-[var(--line)] bg-[var(--panel-solid)] pl-2">
-      <span className="hidden pr-1 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)] sm:inline">Room</span>
+      <span className="hidden pr-1 text-[13px] font-semibold text-[var(--text-muted)] sm:inline">Room</span>
       {/* Spelled out for screen readers (an aria-label on a span is ignored; polish loop 64). */}
       <span className="sr-only">Room code {code.split('').join(' ')}</span>
       <span aria-hidden className="font-mono text-[16px] font-semibold tracking-[0.3em] text-[var(--text-strong)] max-sm:tracking-[0.2em] sm:text-[20px]">

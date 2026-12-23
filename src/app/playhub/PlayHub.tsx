@@ -34,7 +34,7 @@ function Tile({ id, title, copy, children }: { id: string; title: string; copy: 
       className="bf-ticks flex scroll-mt-20 flex-col gap-3 rounded-sm border border-[var(--line)] bg-[var(--panel)] p-4"
     >
       <div>
-        <h2 id={`${id}-title`} className="font-mono text-[12px] font-semibold uppercase tracking-[0.18em] text-[var(--text-strong)]">
+        <h2 id={`${id}-title`} className="text-[16px] font-semibold text-[var(--text-strong)]">
           {title}
         </h2>
         <p className="mt-0.5 text-[13px] text-[var(--text-muted)]">{copy}</p>
@@ -121,7 +121,6 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
     <div className="mx-auto flex w-full max-w-[960px] flex-col gap-5 px-4 py-6 md:px-8 md:py-10">
       <MenuMusic />
       <div className="flex flex-col gap-1">
-        <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--accent)]">Operations</p>
         <h1 className="text-3xl font-bold tracking-tight text-[var(--text-strong)]">Play</h1>
       </div>
       <PlayButton shortcut />
@@ -133,14 +132,14 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
           className="flex flex-col gap-3 rounded-sm border border-[var(--warn)]/60 bg-[var(--panel)] p-4 sm:flex-row sm:items-center"
         >
           <div className="flex flex-1 flex-col gap-1">
-            <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--warn)]">Room lost</p>
+            <p className="text-[13px] font-semibold text-[var(--warn)]">Room lost</p>
             <p className="text-[13px] text-[var(--text-muted)]">
               Room {lostRoom.code} closed while the link was down (HQ may have restarted).{' '}
               {lostRoom.settings
                 ? 'Reopen it with the same settings and code: your invite link works again.'
                 : awaiting === lostRoom.code
                   ? `Waiting for the host to reopen ${lostRoom.code}…`
-                  : 'Press PLAY or ask your host for a new invite.'}
+                  : 'Press Play or ask your host for a new invite.'}
             </p>
           </div>
           <div className="flex gap-2">
@@ -153,7 +152,7 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
                   lobbyActions.clearLostRoom();
                   if (settings) void create(settings, code);
                 }}
-                className="min-h-[44px] flex-1 rounded-sm bg-[var(--cta)] px-4 font-mono text-[12px] font-bold uppercase tracking-[0.16em] text-[var(--on-cta)] hover:bg-[var(--cta-hover)] disabled:opacity-60 sm:flex-none"
+                className="min-h-[44px] flex-1 rounded-sm bg-[var(--cta)] px-4 text-[14px] font-bold text-[var(--on-cta)] hover:bg-[var(--cta-hover)] disabled:opacity-60 sm:flex-none"
               >
                 {creating ? 'Reopening…' : 'Reopen room'}
               </button>
@@ -161,7 +160,7 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
             <button
               type="button"
               onClick={() => lobbyActions.clearLostRoom()}
-              className="min-h-[44px] rounded-sm border border-[var(--line-strong)] px-4 font-mono text-[12px] uppercase tracking-[0.16em] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+              className="min-h-[44px] rounded-sm border border-[var(--line-strong)] px-4 text-[14px] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
             >
               Dismiss
             </button>
@@ -175,11 +174,11 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
           tabIndex={-1}
           className="flex flex-col gap-1 rounded-sm border border-[var(--warn)]/60 bg-[var(--panel)] p-4 outline-none focus:ring-2 focus:ring-[var(--warn)]"
         >
-          <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--warn)]">Uplink offline</p>
+          <p className="text-[13px] font-semibold text-[var(--warn)]">Uplink offline</p>
           {/* No button of its own (playtest 10: PLAY vs AI above, this and Quick skirmish were three
               stacked buttons doing the same thing): the hero PLAY already starts the offline skirmish. */}
           <p className="text-[13px] text-[var(--text-muted)]">
-            Can&apos;t reach HQ right now, so joining and opening briefings are paused. PLAY vs AI above starts a skirmish offline.
+            Can&apos;t reach HQ right now, so joining and opening briefings are paused. Play vs AI above starts a skirmish offline.
           </p>
         </div>
       )}
@@ -189,11 +188,11 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
           {/* Offline it reads as paused (the list needs the uplink); still a link: Matches explains why. */}
           <Link
             href="/matches"
-            className={`flex min-h-[44px] items-center justify-center rounded-sm border font-mono text-[12px] font-semibold uppercase tracking-[0.16em] ${
+            className={`flex min-h-[44px] items-center justify-center rounded-sm border text-[14px] font-semibold ${
               connected ? 'border-[var(--accent)] text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]' : 'border-[var(--line-strong)] text-[var(--text-muted)] hover:text-[var(--text-strong)]'
             }`}
           >
-            Open Matches
+            See open matches
           </Link>
         </Tile>
         <Tile id="skirmish" title="Skirmish vs AI" copy={lastCopy ? `Offline, against computer commanders. ${lastCopy}` : 'Offline, against computer commanders. One rival, one click.'}>
@@ -201,13 +200,13 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
             <button
               type="button"
               onClick={() => router.push(rematchUrl())}
-              className="min-h-[44px] flex-1 rounded-sm border border-[var(--accent)] font-mono text-[12px] font-semibold uppercase tracking-[0.16em] text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]"
+              className="min-h-[44px] flex-1 rounded-sm border border-[var(--accent)] text-[14px] font-semibold text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]"
             >
               Quick skirmish
             </button>
             <Link
               href="/skirmish"
-              className="flex min-h-[44px] items-center rounded-sm border border-[var(--line-strong)] px-4 font-mono text-[12px] uppercase tracking-[0.16em] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+              className="flex min-h-[44px] items-center rounded-sm border border-[var(--line-strong)] px-4 text-[14px] text-[var(--text-muted)] hover:text-[var(--text-strong)]"
             >
               Customise
             </Link>
@@ -242,7 +241,7 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
             <button
               type="button"
               onClick={() => router.push('/lobby')}
-              className="min-h-[44px] rounded-sm border border-[var(--accent)] font-mono text-[12px] font-semibold uppercase tracking-[0.16em] text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]"
+              className="min-h-[44px] rounded-sm border border-[var(--accent)] text-[14px] font-semibold text-[var(--accent)] hover:bg-[rgba(45,212,191,0.08)]"
             >
               Back to briefing {relay.lobby?.matchId}
             </button>
@@ -263,7 +262,7 @@ export default function PlayHub({ initialCode = '' }: { initialCode?: string }) 
                     document.getElementById('entry-create')?.scrollIntoView({ block: 'nearest' });
                   });
                 }}
-                className={`min-h-[44px] rounded-sm border font-mono text-[12px] font-semibold uppercase tracking-[0.16em] ${
+                className={`min-h-[44px] rounded-sm border text-[14px] font-semibold ${
                   connected ? 'border-[var(--line-strong)] text-[var(--text-strong)] hover:border-[var(--accent)]' : 'border-[var(--line-strong)] text-[var(--text-muted)] hover:text-[var(--text-strong)]'
                 }`}
               >

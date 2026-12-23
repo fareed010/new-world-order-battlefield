@@ -138,8 +138,8 @@ export default function QuickPlayWait({ lobby, self, frozen }: { lobby: LobbySta
         {frozen
           ? 'Uplink lost: nobody can find this briefing until it reconnects. The search resumes on its own.'
           : squad
-          ? 'Your squad from the last battle can join this briefing. Others pressing PLAY can land here too. Start against the AI whenever you like.'
-          : 'This briefing is listed in Matches. Others pressing PLAY land here. You can also start now against the AI.'}
+          ? 'Your squad from the last battle can join this briefing. Others pressing Play can land here too. Start against the AI whenever you like.'
+          : 'This briefing is listed in Matches. Others pressing Play land here. You can also start now against the AI.'}
       </p>
       {counting && left > 0 && (
         <div className="flex flex-wrap items-center gap-3 border border-[var(--cta)] px-3 py-2 text-sm text-[var(--text-strong)]">

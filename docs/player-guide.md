@@ -199,7 +199,7 @@ The host (or your skirmish setup) picks the theatre. A map needs one spawn per n
 
 | Map | Size | Spawns | Character |
 |---|---|---|---|
-| Procedural Theatre (random) | 64×64 | 8 | Rocks, ponds and central ore; new every match. |
+| Random map (random) | 64×64 | 8 | Rocks, ponds and central ore; new every match. |
 | Australia | 128×128 | 4 | Vast outback, long coastlines, ore far apart. |
 | Japan | 128×128 | 4 | Narrow island chain, tight fronts and beaches. |
 | Germany | 128×128 | 4 | Compact heartland split by river fords. |
@@ -211,7 +211,7 @@ The host (or your skirmish setup) picks the theatre. A map needs one spawn per n
 | Iran | 128×128 | 6 | Rugged plateau ringed by ranges, gulf coast to the south. |
 | World War | 224×128 | 8 | The whole Earth. Nations start at home; armies cross at the real straits. |
 
-A five-nation match needs World War, Russia, China, Iran or the Procedural Theatre. Every map has neutral tech buildings
+A five-nation match needs World War, Russia, China, Iran or the random map. Every map has neutral tech buildings
 (Oil Derrick, Field Hospital, Radar Tower) that engineers capture, and Border Checkpoints that widen your
 territory while your ground units hold them.
 

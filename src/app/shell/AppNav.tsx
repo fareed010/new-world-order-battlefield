@@ -80,7 +80,7 @@ export default function AppNav() {
         </Link>
         {/* Sound starts off: say so on phones too ("Sound off", from 375px). "Sound on" keeps its word as well
             (playtest 10: after one tap the button went icon-only, so the state was no longer readable). */}
-        <AudioSettingsButton labelClassName="hidden text-[10px] tracking-[0.06em] min-[375px]:inline" mutedLabelClassName="hidden text-[10px] tracking-[0.06em] min-[375px]:inline" />
+        <AudioSettingsButton labelClassName="hidden text-[12px] min-[375px]:inline" mutedLabelClassName="hidden text-[12px] min-[375px]:inline" />
       </div>
     </header>
   );

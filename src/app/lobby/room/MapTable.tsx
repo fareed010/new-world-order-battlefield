@@ -18,7 +18,7 @@ export default function MapTable({ mapId, markers }: { mapId: string; markers: M
         <MapPreview mapId={mapId} markers={markers} label={label} />
       </div>
       <p className="text-xs text-[var(--text-muted)]">
-        {map.blurb} <span className="whitespace-nowrap tabular-nums">{map.maxPlayers} spawns.</span>
+        {map.blurb} <span className="whitespace-nowrap tabular-nums">Up to {map.maxPlayers} nations.</span>
       </p>
       <ul className="flex flex-col gap-1 text-xs" aria-label="Spawns">
         {markers.map((m) => (

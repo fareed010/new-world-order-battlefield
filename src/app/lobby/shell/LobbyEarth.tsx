@@ -42,7 +42,7 @@ export default function LobbyEarth({ lobby, playerId, frozen }: { lobby: LobbySt
         onNation={join}
         onBattlefield={() => undefined}
       />
-      <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-b from-transparent to-[var(--bg)] lg:hidden" />
+      <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-b from-transparent to-[var(--bg)] to-75% lg:hidden" />
       <div className={`pointer-events-none absolute inset-0 mx-auto grid w-full max-w-[1360px] gap-4 px-3 sm:px-6 lg:pb-[76px] lg:pt-[60px] ${ROOM_COLUMNS}`}>
         <div ref={box} className="min-w-0 lg:col-start-2 lg:my-auto lg:aspect-square lg:max-h-full" />
       </div>

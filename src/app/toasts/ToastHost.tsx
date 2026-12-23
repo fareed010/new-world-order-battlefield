@@ -27,8 +27,9 @@ export default function ToastHost() {
   const inGame = pathname.startsWith('/play/');
   // Home docks its two play buttons above the tab bar on phones (PlayActions): stay above them.
   const phone = inLobby ? 'top-[60px]' : pathname === '/' ? 'bottom-[calc(164px+env(safe-area-inset-bottom))] short:max-md:bottom-[calc(72px+env(safe-area-inset-bottom))]' : 'bottom-[calc(72px+env(safe-area-inset-bottom))]';
-  // Desktop: bottom right, lifted above the lobby's CommandBar so it never covers Ready.
-  const place = `inset-x-0 items-center px-3 ${phone} md:inset-x-auto md:right-5 md:w-[380px] md:items-stretch md:px-0 ${top ? 'md:top-5 md:bottom-auto' : `${inLobby ? 'md:bottom-24' : 'md:bottom-5'} md:top-auto`}`;
+  // Desktop: bottom right; in the lobby over the Earth between the columns, above the CommandBar: at the right it
+  // covered the chat box.
+  const place = `inset-x-0 items-center px-3 ${phone} md:w-[380px] ${inLobby ? 'md:inset-x-0 md:mx-auto' : 'md:inset-x-auto md:right-5'} md:items-stretch md:px-0 ${top ? 'md:top-5 md:bottom-auto' : `${inLobby ? 'md:bottom-24' : 'md:bottom-5'} md:top-auto`}`;
   // In a match the bottom edge holds the commands at every size, so toasts go under the top row: across
   // an upright phone, on the left of a sideways one (its Build sheet is on the right), and on a wide
   // window beside the Players drawer when that is open (--hud-toast-right, set by GameCanvas).

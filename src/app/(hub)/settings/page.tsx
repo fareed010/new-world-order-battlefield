@@ -7,7 +7,7 @@ export const metadata: Metadata = pageMetadata('Settings', 'Call sign, audio mix
 
 export default function SettingsPage() {
   return (
-    <Suspense fallback={<p className="p-8 font-mono text-xs uppercase tracking-[0.14em] text-[var(--text-muted)]">Loading settings…</p>}>
+    <Suspense fallback={<p className="p-8 text-xs text-[var(--text-muted)]">Loading settings…</p>}>
       <SettingsClient />
     </Suspense>
   );

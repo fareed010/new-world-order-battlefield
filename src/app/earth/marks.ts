@@ -22,7 +22,8 @@ export function layOutNames(view: EarthView, layer: HTMLElement, edge = Infinity
     let shown = view.screenOf([Number(lon), Number(lat)], point);
     if (shown) {
       const [w, h] = [el.offsetWidth, el.offsetHeight];
-      const left = point.x + w > edge;
+      // Neither side has room on a narrow phone: the side that cuts off less.
+      const left = point.x + w > edge && point.x + 9 - w > edge - point.x - w;
       const x0 = left ? point.x + 9 - w : point.x - 9;
       const box = { x0, x1: x0 + w + GAP, y0: point.y - h / 2, y1: point.y + h / 2 + GAP };
       shown = !taken.some((t) => box.x0 < t.x1 && box.x1 > t.x0 && box.y0 < t.y1 && box.y1 > t.y0);

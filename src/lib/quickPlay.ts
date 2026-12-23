@@ -166,7 +166,7 @@ export function joinErrorToast(code: ErrorCode | 'TIMEOUT') {
   } else if (code === 'ROOM_NOT_FOUND') {
     showToast({ title: 'No briefing with that code', body: 'Check the 5-character code. The briefing may also have closed.', tone: 'info', key: 'gone' });
   } else if (code === 'WRONG_PHASE') {
-    showToast({ title: 'That briefing already deployed', body: 'Its match has started. PLAY finds another one.', tone: 'info', key: 'gone' });
+    showToast({ title: 'That briefing already deployed', body: 'Its match has started. Play finds another one.', tone: 'info', key: 'gone' });
   } else if (code === 'KICKED') {
     showToast({ title: 'Removed from that briefing', body: 'The host removed you. You cannot rejoin it.', tone: 'warning' });
   } else if (code === 'TIMEOUT') {
@@ -519,7 +519,7 @@ export async function createPrivateBriefing(
     showToast({
       key: 'offline-play',
       title: 'Uplink offline',
-      body: 'Could not reach HQ. Try again, or PLAY vs AI.',
+      body: 'Could not reach HQ. Try again, or play vs AI.',
       tone: 'warning',
       actions: [{ label: PLAY_VS_AI, onClick: () => go(playVsAiUrl()) }],
     });

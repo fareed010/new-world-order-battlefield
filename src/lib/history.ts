@@ -193,10 +193,10 @@ export function countsForStats(e: HistoryEntry): boolean {
  * the record, 'dim' when it does not count.
  */
 export function historyResultLabel(e: HistoryEntry): { label: string; tone: 'win' | 'loss' | 'draw' | 'dim' } {
-  if (e.result === 'win') return { label: e.allies?.length ? 'ALLIED WIN' : 'WIN', tone: 'win' };
-  if (e.result === 'loss') return { label: 'LOSS', tone: 'loss' };
-  if (e.result === 'draw') return { label: 'DRAW', tone: 'draw' };
-  return countsForStats(e) ? { label: 'FORFEIT', tone: 'loss' } : { label: 'LEFT EARLY', tone: 'dim' };
+  if (e.result === 'win') return { label: e.allies?.length ? 'Allied win' : 'Win', tone: 'win' };
+  if (e.result === 'loss') return { label: 'Loss', tone: 'loss' };
+  if (e.result === 'draw') return { label: 'Draw', tone: 'draw' };
+  return countsForStats(e) ? { label: 'Forfeit', tone: 'loss' } : { label: 'Left early', tone: 'dim' };
 }
 
 /** Stats over newest-first entries. Streaks count consecutive wins (counted abandoned matches break them; draws too). */

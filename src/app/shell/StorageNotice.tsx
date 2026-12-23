@@ -13,7 +13,7 @@ export default function StorageNotice() {
   const blocked = useSyncExternalStore(never, storageBlocked, () => false);
   if (!blocked) return null;
   return (
-    <p role="status" className="border-b border-[var(--warn)]/50 bg-[var(--panel)] px-4 py-2 text-center font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--warn)]">
+    <p role="status" className="border-b border-[var(--warn)]/50 bg-[var(--panel)] px-4 py-2 text-center text-[13px] text-[var(--warn)]">
       Your browser is blocking storage: call sign and sound settings won&apos;t be saved.
     </p>
   );
