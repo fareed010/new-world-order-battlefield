@@ -182,7 +182,7 @@ vec3 fogOfWar(vec3 color, float seen, vec2 p, float form) {
   vec3 unknown = chart(p) * form;
   vec3 far = mix(unknown, color, uAtEyeLevel);
   float grey = dot(color, vec3(0.2126, 0.7152, 0.0722));
-  vec3 explored = mix(vec3(grey), color, 0.3) * mix(vec3(0.42, 0.45, 0.5), vec3(0.72, 0.76, 0.82), uAtEyeLevel);
+  vec3 explored = mix(vec3(grey), color, mix(0.3, 0.72, uAtEyeLevel)) * mix(vec3(0.42, 0.45, 0.5), vec3(0.82, 0.85, 0.89), uAtEyeLevel);
   // From above never darker than what nobody has seen, or a black line would run between the two.
   explored = max(explored, unknown * (1.0 - uAtEyeLevel));
   color = mix(explored, color, smoothstep(0.55, 0.95, seen));

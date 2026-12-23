@@ -1,6 +1,6 @@
 /**
  * Country nobody has seen, for the views at eye level: the lie of the land, which every map tells, and nothing that
- * stands on it. Hills and plains are drawn bare, drained of colour and behind a haze that thickens with distance, with
+ * stands on it. Hills and plains are drawn bare, in the colours the satellite sees and behind a haze that thickens with distance, with
  * thin mist lying in the hollows. Each line of sight is followed to where it meets the land; where the player has seen
  * that land, the scene stays as it is. Everything here is made before the first tick: heights at the start of the match, the satellite
  * picture and the tiles the player has explored. So no crater, clearing or building there can show.
@@ -115,7 +115,7 @@ void main() {
   vec3 n = normalize( vec3( -rise.x, 0.72, -rise.y ) );
 
   vec3 soil = mix( vec3( 0.15, 0.145, 0.115 ), min( textureLod( uPicture, p.xz / uSize, 2.0 ).rgb, vec3( 0.32 ) ), uPictured );
-  soil = mix( vec3( dot( soil, vec3( 0.2126, 0.7152, 0.0722 ) ) ), soil, 0.5 ) * ( 0.6 + 0.5 * broad + 0.45 * rough );
+  soil = max( mix( vec3( dot( soil, vec3( 0.2126, 0.7152, 0.0722 ) ) ), soil, mix( 1.0, 1.35, uPictured ) ), 0.0 ) * ( 0.6 + 0.5 * broad + 0.45 * rough );
   soil = mix( soil, vec3( 0.55, 0.58, 0.63 ), uSnow * 0.8 * smoothstep( 0.6, 0.9, n.y ) );
   soil = mix( soil, vec3( 0.045, 0.06, 0.07 ), sea );
   float open = clamp( 1.0 - 0.3 * land.g, 0.5, 1.15 );
@@ -132,7 +132,7 @@ void main() {
   vec3 body = mix( uBody, uHaze, sea * 0.6 );
   c = mix( c, body * ( 0.86 + 0.2 * puff ) + glow * 0.5, mist );
   // Air: some from where the known land ends, and range after range paler.
-  float air = 1.0 - 0.88 * exp( -t / 85.0 );
+  float air = 1.0 - 0.96 * exp( -t / 150.0 );
   c = mix( c, mix( body, uHaze, smoothstep( 25.0, 130.0, t ) ) + glow, air );
 
   // Just before the ground that is drawn there, and behind whatever stands on ground in sight.

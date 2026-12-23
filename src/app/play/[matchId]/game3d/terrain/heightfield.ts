@@ -25,7 +25,10 @@ const FORDBED = -0.075;
 /** Share of rock where the rock of rock.ts ends. Drivable ground has less. */
 export const ROCK_RIM = 0.5;
 /** Tiles over which the ground round a building runs out into the open country. */
-const BANK = 2.1;
+const BANK = 3.2;
+/** Yards this many tiles apart or less are laid out on one level, with no more earth than MOST_FILL moved up or down for it. */
+const YARD_GAP = 2;
+const MOST_FILL = 0.7;
 
 export interface ReliefSource {
   /** Elevation at a map point as 0 (lowlands) .. 1 (highest ground of the map). */
@@ -237,7 +240,7 @@ export class Heightfield {
         if (shore[p] <= 0) continue;
         const x = this.nodeX(i);
         let h = this.openHeight(relief, x, z);
-        for (const s of sites) h = lerp(s.h, h, smoothstep(5.5, 11, Math.hypot(x - s.x, z - s.z)));
+        for (const s of sites) h = lerp(s.h, h, smoothstep(9, 18, Math.hypot(x - s.x, z - s.z)));
         land[p] = Math.max(0.05, h);
       }
     }
@@ -296,10 +299,6 @@ export class Heightfield {
         }
         sum += h;
         n++;
-        if (this.isBuilt(this.nodeX(i), this.nodeX(j))) {
-          shared.sum += h;
-          shared.n++;
-        }
         low = Math.min(low, h);
         high = Math.max(high, h);
       }
@@ -312,8 +311,16 @@ export class Heightfield {
       claim();
       return null;
     }
-    // Yards that touch share one level where the difference is small, as a base would be laid out.
-    const level = shared.n && Math.abs(shared.sum / shared.n - sum / n) < 0.3 ? shared.sum / shared.n : sum / n;
+    // A yard takes the level of those beside it, or comes as near to it as MOST_FILL lets it, as a base would be laid out.
+    const beside = YARD_GAP * NODES_PER_TILE;
+    for (let j = Math.max(0, at(z) - beside); j <= Math.min(nz - 1, at(z + d) + beside); j++)
+      for (let i = Math.max(0, at(x) - beside); i <= Math.min(nx - 1, at(x + w) + beside); i++)
+        if (heights[j * nx + i] >= WATER_LEVEL && this.isBuilt(this.nodeX(i), this.nodeX(j))) {
+          shared.sum += heights[j * nx + i];
+          shared.n++;
+        }
+    const own = sum / n;
+    const level = shared.n ? own + Math.min(MOST_FILL, Math.max(-MOST_FILL, shared.sum / shared.n - own)) : own;
     const reach = Math.ceil(BANK * NODES_PER_TILE);
     const area = { i0: Math.max(0, at(x) - reach), j0: Math.max(0, at(z) - reach), i1: Math.min(nx - 1, at(x + w) + reach), j1: Math.min(nz - 1, at(z + d) + reach) };
     for (let j = area.j0; j <= area.j1; j++)

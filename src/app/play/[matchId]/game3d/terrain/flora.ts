@@ -328,7 +328,7 @@ export class Flora {
             float last = ${((side * spacing) / 2 - 0.4).toFixed(2)} * mix(0.62, 1.0, fract(r4 * 9.0));
             float near = 1.0 - smoothstep(${((side * spacing) * 0.12).toFixed(2)}, ${((side * spacing) * 0.42).toFixed(2)}, away);
             // From straight above a tuft is only the edges of its cards. Snow lies over the short grass; only taller tufts stand out of it.
-            float grow = step(r4, lush * (1.0 - 0.55 * uSnow)) * (1.0 - smoothstep(last * 0.78, last, away)) * step(0.08, info.r) * (1.0 - smoothstep(0.42, 0.78, toEye.y / away));
+            float grow = step(r4, lush * (1.0 - 0.8 * uSnow)) * (1.0 - smoothstep(last * 0.78, last, away)) * step(0.08, info.r) * (1.0 - smoothstep(0.42, 0.78, toEye.y / away));
             // Tall in the heart of a drift, down to turf at its edge.
             float heart = smoothstep(0.0, 0.6, lush - r4) * thick;
             float seedy = step(0.88, fract(r4 * 23.0) + 0.4 * arid) * step(0.25, thick);
@@ -343,7 +343,8 @@ export class Flora {
               turn = along + (r2 - 0.5) * 0.35;
             }
             h *= (1.0 - 0.3 * uSnow) * grow;
-            spread *= grow;
+            // Buried to the tips: a few dry stalks stand out of the snow, not whole cushions.
+            spread *= grow * (1.0 - 0.5 * uSnow);
             // Blades of a low tuft stand up as those of a tall one do, or it would lie flat and be seen along its edge.
             vec2 flat2 = position.xz * spread * mix(1.0, clamp(h / 0.12, 0.45, 1.0), position.y);
             vec3 blade = vec3(cos(turn) * flat2.x - sin(turn) * flat2.y, position.y * h, sin(turn) * flat2.x + cos(turn) * flat2.y);
@@ -384,8 +385,9 @@ export class Flora {
             else if (vCrop > 3.5 && vCrop < 4.5) hue = mix(hue, vec3(0.62, 0.48, 0.02), smoothstep(0.35, 0.7, vBlade.x));
             float depth = vCrop > 0.5 ? 0.6 : 0.8;
             diffuseColor.rgb = hue * mix(1.0, clamp(shade, 0.4, 1.8), depth * mix(0.35, 0.8, vBlade.w)) * mix(1.0, mix(0.66, 1.36, clamp(vBlade.x, 0.0, 1.0)), mix(0.4, 1.0, vBlade.w));
-            // Frosted from the root up, the rest bleached by the cold.
-            diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.72, 0.76, 0.82), vec3(0.24, 0.21, 0.12), smoothstep(0.15, 0.75, vBlade.x)), uSnow * 0.85);
+            // Bleached by the cold; the snow round the root covers it instead of whitening it, which showed as scraps of paper.
+            diffuseColor.a *= mix(1.0, smoothstep(0.1, 0.45, vBlade.x), uSnow);
+            diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.3, 0.28, 0.22), vec3(0.34, 0.29, 0.17), vBlade.x), uSnow * 0.85);
           `,
           normal_fragment_begin: 'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;',
           lights_physical_fragment: MATT_GLSL,
