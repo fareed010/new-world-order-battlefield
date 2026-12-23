@@ -223,7 +223,7 @@ const heaps = [wreckage, scrap].map((build) => {
     inView: () => true,
     chunk: { add: () => {} },
     smoke: { flames: () => {}, column: () => {} },
-    scars: { row: (gaps: Wound[], piece: { y1: number }, _glow: number, _swell = 1, ruin = 0) => (ruin > 0 && (cut = { gaps, top: piece.y1 }), 1) },
+    scars: { row: (gaps: Wound[], piece: { y1: number }, _glow: number, ...[, ruin = 0]: number[]) => (ruin > 0 && (cut = { gaps, top: piece.y1 }), 1) },
     earthworks: () => {},
     done: () => {},
   } as unknown as RuinParts;

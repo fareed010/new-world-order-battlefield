@@ -188,9 +188,11 @@ const CUTS = /* glsl */ `
     vec4 more = texelFetch(uScars, ivec2(${MAX_WOUNDS + 1}, row), 0);
     float rag = stNoise(vLocal * 9.0 + 5.0) * 0.65 + stNoise(vLocal * 27.0) * 0.35 - 0.5;
     vec3 cut = vLocal + rag * vec3(0.3, 0.3, -0.3);
-    if (cut.x < box.x || cut.z < box.y || cut.x >= box.z || cut.z >= box.w || vLocal.y < more.x) discard;
-    float top = more.y;
     stRuin = more.w;
+    // Of a ruin only the floor is broken away along the edge of the yard: a wall that stands there is whole.
+    if ((stRuin <= 0.0 || vLocal.y < 0.07) && (cut.x < box.x || cut.z < box.y || cut.x >= box.z || cut.z >= box.w)) discard;
+    if (vLocal.y < more.x) discard;
+    float top = more.y;
     if (stRuin > 0.0) {
       // Walls broken off low, here and there higher, most often at the corners.
       vec2 out2 = abs(vLocal.xz) / box.zw;
