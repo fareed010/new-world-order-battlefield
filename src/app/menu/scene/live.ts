@@ -3,14 +3,12 @@
 import { CLIMB_S, cameraModule, type MenuCamera } from './camera';
 import { Cast } from './cast';
 import { ALL_MODULES, World3D } from '@/app/play/[matchId]/game3d/World3D';
-import { EFFORTS, Pacer } from '@/app/play/[matchId]/game3d/pacing';
+import { EFFORTS, Pacer, type Effort } from '@/app/play/[matchId]/game3d/pacing';
 import { GradePass } from './grade';
 import { composed, shapeFor } from './poster';
 import { POSTERS, type MenuNation } from './posters';
 
 export { CLIMB_S };
-/** Below this the picture gives way: the menu over it has to answer at once. */
-const SLOW_FPS = 45;
 /** Frames drawn before anybody sees one: first shadows, last textures. */
 const SETTLE_FRAMES = 4;
 /** With every saving made and still under so many frames a second for so long, the still is the better picture. */
@@ -20,12 +18,32 @@ const STALL_MS = 250;
 
 /** Why a scene that was up is over. */
 export type Lost = 'graphics' | 'slow';
-/** Most pixels drawn, whatever the screen: a wide Retina window would take more graphics memory than the front page may use. */
-const MAX_PIXELS = 3_500_000;
-/** World3D draws at most this many a CSS pixel at 'high'. */
-const DENSITY = 1.5;
-/** The fewest: grass, wires and rifles fall apart into stairs on a screen with one, so there a larger picture is drawn smaller. */
-const LEAST_DENSITY = 1.4;
+/** Pixels World3D draws a CSS pixel at 'high', at most. */
+const WORLD_DENSITY = 1.5;
+
+/** `light` is for phones: less in the picture, fewer pixels and half the frames, for the graphics memory and the battery. */
+export type SceneForm = 'full' | 'light';
+
+const FORMS: Record<
+  SceneForm,
+  {
+    /** What modules leave out from the start. The quality itself is one for both: at another the woods grow in other places, and a tree stood before the lens. */
+    lighten: Effort['lighten'];
+    /** Most pixels drawn, whatever the screen: a wide Retina window would take more graphics memory than the front page may use. */
+    pixels: number;
+    /** The most a CSS pixel. */
+    density: number;
+    /** The fewest: grass, wires and rifles fall apart into stairs on a screen with one, so there a larger picture is drawn smaller. */
+    least: number;
+    /** Below this the picture gives way: the menu over it has to answer at once. */
+    slowFps: number;
+    /** Most frames a second. */
+    cap: number | null;
+  }
+> = {
+  full: { lighten: 0, pixels: 3_500_000, density: 1.5, least: 1.4, slowFps: 45, cap: null },
+  light: { lighten: 2, pixels: 600_000, density: 1.25, least: 1, slowFps: 27, cap: 30 },
+};
 /** Without these there is no picture. */
 const NEEDED = ['terrain', 'units', 'sky', 'camera'] as const;
 
@@ -34,7 +52,8 @@ export class Live {
   /** Its first frames are drawn. Rejects when it cannot be shown. */
   readonly shown: Promise<void>;
   private readonly cast: Cast;
-  private readonly pacer = new Pacer(SLOW_FPS);
+  private readonly pacer: Pacer;
+  private drawnMs = -Infinity;
   /** What the world fills: on a large screen smaller than the container and stretched over it, on a coarse one larger and drawn together. */
   private readonly sheet = document.createElement('div');
   private readonly fitter = new ResizeObserver(() => this.fit());
@@ -49,9 +68,11 @@ export class Live {
   constructor(
     readonly container: HTMLElement,
     nation: MenuNation,
+    private readonly form: SceneForm,
     reducedMotion: boolean,
     private readonly lost: (why: Lost) => void,
   ) {
+    this.pacer = new Pacer(FORMS[form].slowFps);
     const poster = composed(POSTERS[nation], shapeFor(container.clientWidth / Math.max(1, container.clientHeight)));
     this.sheet.style.cssText = 'position:absolute;left:0;top:0;transform-origin:0 0;';
     container.append(this.sheet);
@@ -95,7 +116,10 @@ export class Live {
       void world.ready.then(() => {
         const missing = NEEDED.find((n) => !world.modules[n]);
         if (missing) reject(new Error(`the menu scene has no ${missing}`));
-        else this.settled = 0;
+        else {
+          world.setEffort(this.effort);
+          this.settled = 0;
+        }
       });
     });
     this.resume();
@@ -103,9 +127,10 @@ export class Live {
 
   private fit(): void {
     const { clientWidth, clientHeight } = this.container;
-    const density = Math.min(window.devicePixelRatio || 1, DENSITY);
-    const drawn = Math.max(density, LEAST_DENSITY);
-    const stretch = (density / drawn) * Math.max(1, Math.sqrt((clientWidth * clientHeight * drawn ** 2) / MAX_PIXELS));
+    const form = FORMS[this.form];
+    const device = window.devicePixelRatio || 1;
+    const drawn = Math.max(Math.min(device, form.density), form.least);
+    const stretch = (Math.min(device, WORLD_DENSITY) / drawn) * Math.max(1, Math.sqrt((clientWidth * clientHeight * drawn ** 2) / form.pixels));
     const { style } = this.sheet;
     style.width = style.height = `${100 / stretch}%`;
     style.transform = stretch !== 1 ? `scale(${stretch})` : '';
@@ -113,11 +138,20 @@ export class Live {
 
   private readonly draw = (now: number): void => {
     this.raf = requestAnimationFrame(this.draw);
+    const { cap } = FORMS[this.form];
+    // A little early counts: screens do not tick to the millisecond.
+    if (cap && now - this.drawnMs < 1000 / cap - 4) return;
+    this.drawnMs = now;
     this.world.render(this.cast.frame(now, !this.held ? 'live' : this.settled >= 0 && this.settled < SETTLE_FRAMES ? 'rehearsing' : 'still'));
     if (this.settled >= 0 && this.settled < SETTLE_FRAMES && ++this.settled === SETTLE_FRAMES) this.resolve();
-    if (this.pacer.frame(now, this.settled === SETTLE_FRAMES)) this.world.setEffort(this.pacer.effort);
+    if (this.pacer.frame(now, this.settled === SETTLE_FRAMES, cap)) this.world.setEffort(this.effort);
     this.judge(now);
   };
+
+  private get effort(): Effort {
+    const { effort } = this.pacer;
+    return effort.lighten < FORMS[this.form].lighten ? { ...effort, lighten: FORMS[this.form].lighten } : effort;
+  }
 
   private judge(now: number): void {
     if (this.pacer.step < EFFORTS.length - 1) return void (this.last = null);

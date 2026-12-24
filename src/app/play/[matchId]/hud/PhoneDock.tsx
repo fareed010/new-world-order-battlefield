@@ -1,6 +1,7 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useSyncExternalStore, type ReactNode } from 'react';
+import { leftHanded } from '@/lib/leftHanded';
 import HardwareIcon from '@/app/components/icons/HardwareIcon';
 import type { HudSnapshot } from '../game/controller';
 import { conditionText, showTouchRallyHint } from '../game/hudText';
@@ -41,6 +42,7 @@ export default function PhoneDock({
   actions: PhoneDockActions;
 }) {
   const sel = hud.selection;
+  const left = useSyncExternalStore(leftHanded.subscribe, leftHanded.get, () => leftHanded.initial);
   /** No army or base of their own to command: defeated, or a seat with no role left. */
   const observing = hud.localDefeated || hud.seat.spectator;
   const key = 'h-12 max-w-[72px] flex-1 px-0.5 pointer-coarse:h-12';
@@ -72,14 +74,14 @@ export default function PhoneDock({
           )}
         </section>
       )}
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-1.5 short:grid-cols-[minmax(0,19rem)_minmax(0,1fr)_auto]">
+      <div className={`grid gap-1.5 ${left ? 'grid-cols-[auto_minmax(0,1fr)] short:grid-cols-[auto_minmax(0,1fr)_minmax(0,19rem)] short:max-[760px]:grid-cols-[auto_minmax(0,1fr)_minmax(0,15rem)]' : 'grid-cols-[minmax(0,1fr)_auto] short:grid-cols-[minmax(0,19rem)_minmax(0,1fr)_auto] short:max-[760px]:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_auto]'}`}>
         {!observing && hud.powers.length > 0 && (
           <div className="col-span-2 short:order-2 short:col-span-1 short:self-end">
             <PowerRail powers={hud.powers} targeting={hud.powerTargeting} onSelect={a.onPower} onExplain={a.onExplain} compact />
           </div>
         )}
         {!aiming && (
-          <div role="toolbar" aria-label="Battlefield" className="flex min-w-0 gap-0.5 short:order-1">
+          <div role="toolbar" aria-label="Battlefield" className={`flex min-w-0 gap-0.5 ${left ? 'order-3' : 'short:order-1'}`}>
             {hud.localDefeated ? (
               <HudButton label="Go to the fighting" tone="main" onClick={a.onWatchFront} className="h-12 pointer-coarse:h-12" />
             ) : observing ? null : (
@@ -93,7 +95,7 @@ export default function PhoneDock({
           </div>
         )}
         {!aiming && !observing && (
-          <HudButton label="Build" tone="main" onClick={a.onBuild} aria-expanded={hud.deck.open} aria-controls={SHEET_ID} className="h-12 w-[96px] text-[24px] pointer-coarse:h-12 short:order-3" />
+          <HudButton label="Build" tone="main" onClick={a.onBuild} aria-expanded={hud.deck.open} aria-controls={SHEET_ID} className={`h-12 w-[96px] text-[24px] pointer-coarse:h-12 ${left ? 'order-2 short:order-1' : 'short:order-3'}`} />
         )}
       </div>
     </div>

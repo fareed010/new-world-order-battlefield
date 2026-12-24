@@ -8,6 +8,7 @@
  *     --map=deu --country=usa --enemy=russia --seed=1 --helper=medium
  *     --minutes=25                                     of play, after which a match is left
  *     --before                                         by the rules before bigger fights (MatchConfig.bigFights off)
+ *     --size=1440x810                                  of the window
  *     --shots=dir                                      JPEG pictures of the largest fights and of the seat
  *
  * An AI of --helper builds and commands for the player; the driver (playMatch3dProbe.ts) keeps with the army, holds his
@@ -33,6 +34,7 @@ const HELPER = flag('helper') ?? 'medium';
 const MINUTES = Number(flag('minutes') ?? 25);
 const OLD = process.argv.includes('--before');
 const SHOTS = flag('shots');
+const SIZE = (flag('size') ?? '1440x810').split('x').map(Number);
 const DECIDE_MS = 100;
 /** A fight this large is gone to, and again once it has grown by a quarter. */
 const WORTH_SEEING = 8;
@@ -42,7 +44,7 @@ const mean = (a: readonly number[]) => (a.length ? a.reduce((x, y) => x + y) / a
 
 async function playOne(browser: Browser, level: string, view: string, faults: string[]): Promise<void> {
   const name = `${level}-${view}`;
-  const page = await browser.newPage({ viewport: { width: 1440, height: 810 } });
+  const page = await browser.newPage({ viewport: { width: SIZE[0], height: SIZE[1] } });
   page.on('pageerror', (e) => faults.push(`${name}: ${e.message}`));
   await ignoreHotUpdates(page);
   await page.addInitScript('globalThis.__name = (f) => f');
@@ -80,6 +82,7 @@ async function playOne(browser: Browser, level: string, view: string, faults: st
       if (r.fight < WORTH_SEEING) seen = 0;
       if (r.fight >= Math.max(WORTH_SEEING, seen * 1.25)) {
         seen = r.fight;
+        await ask(page, 'look()');
         await page.keyboard.press('Space');
         await sleep(1300);
         const look = await ask<Framed>(page, 'framed()');
@@ -120,7 +123,8 @@ async function playOne(browser: Browser, level: string, view: string, faults: st
   faults.push(...failures.map((f) => `${name}: ${f} switched off`));
   const list = (a: readonly number[]) => a.map((n) => n ?? 0).join(' ');
   console.log(`${name}: ${r.finished ? (r.won ? 'won' : 'lost') : 'still going'} at ${r.minute.toFixed(1)} min; largest fight per two minutes ${list(r.largest)}; armies ${list(r.own)} v ${list(r.enemy)}; lost ${r.lost}, destroyed ${r.destroyed}; bank ${r.bank}`);
-  if (looks.length) console.log(`  ${looks.length} fights gone to: ${Math.round(100 * mean(looks.map((l) => l.inView)))}% of their units clear of the panels, soldiers ${mean(looks.map((l) => l.footPx)).toFixed(0)} px, vehicles ${mean(looks.map((l) => l.machinePx)).toFixed(0)} px, at worst ${Math.round(100 * Math.min(...looks.map((l) => l.inView)))}% and ${Math.min(...looks.map((l) => l.footPx || 99))} px; slow frames ${Math.round(100 * mean(looks.map((l) => l.slow)))}%`);
+  const others = looks.filter((l) => l.same < 0.5);
+  if (looks.length) console.log(`  ${looks.length} fights gone to${others.length ? ` (to another than the largest: ${others.map((l) => `${l.chosen} units, not ${l.units}`).join(', ')})` : ', each the largest'}: ${Math.round(100 * mean(looks.map((l) => l.inView)))}% of their units clear of the panels, soldiers ${mean(looks.map((l) => l.footPx)).toFixed(0)} px, vehicles ${mean(looks.map((l) => l.machinePx)).toFixed(0)} px, at worst ${Math.round(100 * Math.min(...looks.map((l) => l.inView)))}% and ${Math.min(...looks.map((l) => l.footPx || 99))} px; slow frames ${Math.round(100 * mean(looks.map((l) => l.slow)))}%`);
   for (const d of r.rides) console.log(`  ${d.typeId}: ${d.life.toFixed(0)} s from the first shot (${d.contact.toFixed(0)} in contact), ${d.kills} kills, ${d.fell ? 'fell' : 'alive'}, lowest ${d.lowest}%, won back ${d.regained.toFixed(0)}% (${d.mended} times from under a half), ${d.shells} shells announced, cover shown ${d.cover.toFixed(0)} s`);
   await page.close();
 }

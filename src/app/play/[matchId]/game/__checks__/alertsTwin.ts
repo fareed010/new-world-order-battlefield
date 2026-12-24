@@ -96,6 +96,16 @@ if (unit) {
   check(lost && lost.tone === 'danger' && lost.tileX !== null, 'unit lost line with a tile');
 }
 
+// A long fight: the count is of the last while, not of everything since it began.
+{
+  const s = new Simulation({ ...config, matchId: 'ALERTS-LONG' });
+  const a = new MatchAudio(s, 'n-a', 'n-a', () => ({ x: 0, y: 0, viewW: 1, viewH: 1 }));
+  const raise = (a as unknown as { alert(kind: string, x: number, y: number, nowMs: number): void }).alert.bind(a);
+  for (let i = 0; i < 80; i++) raise('unit_lost', 0, 0, 1000 * i);
+  const told = a.alerts.filter((x) => x.kind === 'unit_lost');
+  check(told.length === 1 && told[0].text === '20 units lost', `eighty losses in eighty seconds are told as the last twenty (${told.map((x) => x.text).join(' | ')})`);
+}
+
 // The last harvester is lost (polish 26): its own line says income stopped, with a tile.
 {
   // The nation starts without a refinery: hand it a harvester first (seen for a frame).

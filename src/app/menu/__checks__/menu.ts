@@ -7,6 +7,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { PROFILE_KEY } from '@/lib/profile';
 import { MENU_BOOT_SCRIPT, stillOf } from '../boot';
+import { sceneForm, type Machine } from '../form';
 import { panelOf } from '../panels';
 import { MENU_NATIONS } from '../scene/posters';
 import { TALL_MEDIA, stillUrl } from '../scene/stills';
@@ -88,6 +89,14 @@ for (const n of MENU_NATIONS) {
 }
 const css = readFileSync(path.join(__dirname, '../menu.css'), 'utf8');
 eq(css.includes(`@media ${TALL_MEDIA}`), true, 'the tall still takes over where the scene composes tall');
+
+const phone: Machine = { touch: true, cores: 8, memoryGb: 8, slow: false };
+const formOf = (choice: Parameters<typeof sceneForm>[0], changes: Partial<Machine> = {}) => sceneForm(choice, { ...phone, ...changes });
+eq(formOf('auto'), 'light', 'a good phone has the scene live in its light form');
+eq(formOf('auto', { touch: false, memoryGb: undefined, cores: 4 }), 'full', 'a desktop has it in full');
+eq([formOf('auto', { memoryGb: undefined, cores: 6 }), formOf('auto', { memoryGb: undefined, cores: 2 })], ['light', null], 'without word of the memory the cores decide');
+eq([{ memoryGb: 2 }, { cores: 4 }, { cores: undefined, memoryGb: undefined }, { network: '3g' }, { saveData: true }, { slow: true }].map((c) => formOf('auto', c)), [null, null, null, null, null, null], 'a small, old, metered or slow phone keeps the still');
+eq([formOf('high'), formOf('medium'), formOf('low'), formOf('2d')], ['full', null, null, null], 'a choice of graphics is kept');
 
 console.log(`menu: ${passed} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

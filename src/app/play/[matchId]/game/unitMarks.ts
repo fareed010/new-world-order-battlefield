@@ -37,6 +37,8 @@ export interface MarkInput {
   aiming: ReadonlySet<EntityId>;
   alpha: number;
   nowMs: number;
+  /** The canvas is drawn this much larger than CSS px (HUD_SCALE); w and h are in its own units. */
+  scale: number;
   sees(e: Readonly<Entity>): boolean;
 }
 
@@ -79,7 +81,7 @@ export class UnitMarks {
       const a = want > was ? Math.min(want, was + step) : Math.max(want, was - step);
       this.shown.set(e.id, a);
       if (a <= 0.02 || !eyes.markAt(x, z, base + height + 0.12, this.at)) continue;
-      const { x: sx, y: sy } = this.at;
+      const [sx, sy] = [this.at.x / inp.scale, this.at.y / inp.scale];
       if (sx < -20 || sy < -20 || sx > w + 20 || sy > h + 20) continue;
       const edge = 1 - Math.max(0, far / (enemy ? REACH.enemy : REACH.friend) - 0.8) * 4;
       ctx.globalAlpha = a * edge * (enemy ? 0.95 : 0.7);
@@ -91,7 +93,7 @@ export class UnitMarks {
       if (!inp.aiming.has(s.id)) continue;
       const [x, z] = [s.x / SUBTILES_PER_TILE + s.tileW / 2, s.y / SUBTILES_PER_TILE + s.tileH / 2];
       if (!eyes.markAt(x, z, eyes.roofOf(s.typeId) + 0.12, this.at)) continue;
-      const { x: sx, y: sy } = this.at;
+      const [sx, sy] = [this.at.x / inp.scale, this.at.y / inp.scale];
       if (sx < -20 || sy < -20 || sx > w + 20 || sy > h + 20) continue;
       ctx.globalAlpha = this.covered(x, eyes.heightAt(x, z) + eyes.roofOf(s.typeId) * 0.9, z, s) ? 0.5 : 0.95;
       triangle(ctx, sx, sy, 8, HOSTILE);

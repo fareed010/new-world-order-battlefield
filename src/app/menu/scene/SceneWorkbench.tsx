@@ -10,7 +10,7 @@ declare global {
   }
 }
 
-/** `patch`: JSON laid over the nation's poster, to try another place, hour or lens without touching the file. */
+/** `patch`: JSON laid over the nation's poster, to try another place, hour or lens without touching the file. `form=light`: as phones draw it. */
 export default function SceneWorkbench() {
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -18,7 +18,7 @@ export default function SceneWorkbench() {
     const nation = q.get('nation') ?? 'usa';
     if (!isMenuNation(nation)) throw new Error(`nation=${nation}: not one of the menu's`);
     Object.assign(POSTERS[nation], JSON.parse(q.get('patch') ?? '{}'));
-    const scene = createMenuScene(host.current!, { nation, quality: q.get('live') === '0' ? 'medium' : 'high', reducedMotion: q.get('motion') === 'reduced', posed: q.get('posed') === '1' });
+    const scene = createMenuScene(host.current!, { nation, form: q.get('live') === '0' ? null : q.get('form') === 'light' ? 'light' : 'full', reducedMotion: q.get('motion') === 'reduced', posed: q.get('posed') === '1' });
     window.__menuScene = scene;
     return () => scene.dispose();
   }, []);

@@ -10,9 +10,8 @@
  * `host` is a positioned element (it is filled). It is not a canvas: every nation is a world and a canvas of its own.
  */
 
-import type { Quality } from '@/app/play/[matchId]/game3d/contract';
 import { hasWebGL2 } from '@/app/play/[matchId]/game3d/webgl';
-import type { Live } from './live';
+import type { Live, SceneForm } from './live';
 import { shapeFor } from './poster';
 import { MENU_NATIONS, type MenuNation } from './posters';
 import { stillUrl } from './stills';
@@ -20,14 +19,16 @@ import { stillUrl } from './stills';
 export { MENU_NATIONS, isMenuNation, type MenuNation } from './posters';
 export { TALL_MEDIA, emblemUrl, stillUrl } from './stills';
 
+export type { SceneForm } from './live';
+
 export type MenuView = 'base' | 'globe';
 /** What is on the screen. */
 export type MenuPicture = 'live' | 'still';
 
 export interface MenuSceneOptions {
   nation: MenuNation;
-  /** As graphicsQuality() gives it; only 'high' is live. Null = the player chose 2D. */
-  quality: Quality | null;
+  /** How the live scene is drawn; null = only its still. */
+  form: SceneForm | null;
   reducedMotion: boolean;
   /** Something covers it from the start: the live scene waits for resume(). */
   paused?: boolean;
@@ -94,11 +95,11 @@ class Scene implements MenuScene {
     host: HTMLElement,
     private readonly options: MenuSceneOptions,
   ) {
-    const { nation, quality, reducedMotion } = options;
+    const { nation, form, reducedMotion } = options;
     this.nation = nation;
     this.paused = options.paused ?? false;
     this.calm = reducedMotion;
-    this.capable = quality === 'high' && !reducedMotion && hasWebGL2();
+    this.capable = form !== null && !reducedMotion && hasWebGL2();
     this.root.setAttribute('aria-hidden', 'true');
     this.root.style.cssText = `${FILL}overflow:hidden;pointer-events:none;`;
     this.root.dataset.menuScene = nation;
@@ -134,11 +135,12 @@ class Scene implements MenuScene {
   /** The live scene over the still in front, if this machine shows one, `after` so many milliseconds. */
   private async bring(after: number): Promise<void> {
     const { turn, layer, nation } = this;
+    const { form } = this.options;
     const over = () => turn !== this.turn || this.disposed;
     const drawn = (layer.firstElementChild as HTMLImageElement).decode().catch(() => undefined);
     await Promise.all([drawn, wait(after)]);
     if (over()) return;
-    if (!this.capable) return this.settle('still');
+    if (!this.capable || !form) return this.settle('still');
     this.due = this.paused;
     if (this.due) return;
     const box = document.createElement('div');
@@ -148,7 +150,7 @@ class Scene implements MenuScene {
       if (over()) return;
       this.options.makeRoom?.();
       layer.append(box);
-      const live = new Live(box, nation, this.calm, (why) => {
+      const live = new Live(box, nation, form, this.calm, (why) => {
         if (this.live !== live) return;
         this.giveUp(why);
         if (why !== 'slow') return;

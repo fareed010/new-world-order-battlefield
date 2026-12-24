@@ -52,7 +52,7 @@ export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['Click / drag (globe)', 'Fly down to that place or army / turn the Earth'],
   ['B', 'Players and diplomacy'],
   ['H', 'Centre on base'],
-  ['Space', 'Show the whole fight of the latest alert'],
+  ['Space', 'Show the largest fight, whole (none: go to the latest alert)'],
   ['WASD / arrows', 'Pan the map'],
   ['P', 'Pause (skirmish)'],
   ['[ / ]', 'Game speed (skirmish)'],
@@ -90,6 +90,18 @@ export const SIMPLE_MOUSE: ReadonlyArray<readonly [string, string]> = [
 export function mouseRows(simple: boolean, mac = false): ReadonlyArray<readonly [string, string]> {
   const rows = simple ? [...SIMPLE_MOUSE, ...MOUSE.filter(([k]) => k !== 'Right-click')] : MOUSE;
   return rows.map(([k, v]) => [k.replace('Ctrl / Cmd', modKey(mac)), v] as const);
+}
+/** What needs the 3D battlefield, and how the rest reads without it. */
+const ONLY_3D = /\(riding\)|\(globe\)|^[VO]$|^3rd/;
+const FLAT_WORDS: Readonly<Record<string, string>> = {
+  'Pinch / mouse wheel': 'Zoom',
+  Pinch: 'Zoom (two fingers also pan)',
+  Space: 'Go to the latest alert',
+  Y: 'Airlift: a unit to a place you pick',
+};
+/** The rows that hold on the flat map (no WebGL2, or 2D chosen). */
+export function flatRows(rows: ReadonlyArray<readonly [string, string]>): ReadonlyArray<readonly [string, string]> {
+  return rows.filter(([k]) => !ONLY_3D.test(k)).map(([k, v]) => [k, FLAT_WORDS[k] ?? v] as const);
 }
 /** Touch reference (phones / tablets). */
 export const TOUCH: ReadonlyArray<readonly [string, string]> = [
@@ -204,7 +216,7 @@ function basics(tab: ControlsTab, touch: boolean, simple: boolean, armyKey: stri
         ['E', 'Attack with the army'],
         ['G', 'Attack-move'],
         ['X', 'Hold position'],
-        ['Space', 'Show the fight'],
+        ['Space', 'Show the largest fight'],
         ['H', 'Your base'],
         ['WASD', 'Move the map'],
         ['V', 'Drive a unit'],
@@ -232,6 +244,7 @@ export default function ControlsCard({
   pause = false,
   diplomacy = true,
   simple = false,
+  flat = false,
   start = 'command',
   goal,
   onSimpleChange,
@@ -245,6 +258,8 @@ export default function ControlsCard({
   diplomacy?: boolean;
   /** Simple controls are on (desktop): left-click gives orders. */
   simple?: boolean;
+  /** The battle is drawn as a flat map: nothing to ride and no globe. */
+  flat?: boolean;
   /** The tab for what the player was doing. */
   start?: ControlsTab;
   /** What wins this battle, when an operation says so (else: the usual). */
@@ -258,7 +273,7 @@ export default function ControlsCard({
   const card = useRef<HTMLElement>(null);
   const armyKey = useArmyKey();
   const mac = useIsMac();
-  const tabs = TABS.filter((t) => !touch || t.id !== 'pad');
+  const tabs = TABS.filter((t) => (!touch || t.id !== 'pad') && (!flat || t.id === 'command' || t.id === 'build'));
 
   const onKey = useEffectEvent((ev: KeyboardEvent) => {
     ev.stopPropagation();
@@ -301,7 +316,8 @@ export default function ControlsCard({
   const riding = [...byPlace(mouseRows(simple, mac)).riding, ...byPlace(keys).riding];
   const rest: Rows =
     tab === 'command' ? field.filter(([k]) => !BUILDS.test(k)) : tab === 'build' ? field.filter(([k]) => BUILDS.test(k)) : touch || tab === 'pad' ? [] : riding.filter(([k]) => k !== 'Gamepad');
-  const rows = all && rest.length ? rest : basics(tab, touch, simple, armyKey);
+  const listed = all && rest.length ? rest : basics(tab, touch, simple, armyKey);
+  const rows = flat ? flatRows(listed) : listed;
   return (
     <div className="absolute inset-0 z-40 flex items-center justify-center bg-[var(--shade)] p-2" onClick={onClose}>
       <section ref={card} data-controls role="dialog" aria-modal="true" aria-labelledby="controls-title" onClick={(e) => e.stopPropagation()} className={`${POPOVER} flex max-h-full w-[min(54rem,100%)] flex-col border-l-[6px] border-l-[var(--cta)]`}>

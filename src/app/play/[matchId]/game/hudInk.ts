@@ -26,32 +26,29 @@ export const RIM = { hit: 'rgb(190,24,14)', dying: 'rgb(170,16,10)', none: 'rgba
 export const DISC = { ground: '#0a0f12', lookFrom: 'rgba(233,229,218,0.34)', lookTo: 'rgba(233,229,218,0.02)' } as const;
 export const VEIL = ['rgba(0,0,0,0)', 'rgba(0,0,0,0.75)'] as const;
 
-/** `label`: names and words, in capitals; `fact`: what stands beside them; `figure`: numbers. */
+/** `label`: names and words, in capitals; `fact`: what stands beside them; `figure`: numbers, a cell for each digit (Safari sets no width of a variable font on a canvas). */
 export type Face = 'label' | 'fact' | 'figure';
-const STYLE: Readonly<Record<Face, string>> = { label: '700', fact: '500', figure: '700 extra-condensed' };
+const STYLE: Readonly<Record<Face, string>> = { label: '700', fact: '500', figure: '700' };
 
-let families: Readonly<Record<Face, string>> | null = null;
+let family: string | null = null;
 const fonts = new Map<string, string>();
 const cells = new Map<string, number>();
 
 /** The menu's lettering, as the page's fonts module named it; measured widths go when a font file arrives. */
-function familiesOf(canvas: HTMLCanvasElement | undefined): Readonly<Record<Face, string>> {
-  if (families) return families;
-  const plain = { label: 'sans-serif', fact: 'sans-serif', figure: 'sans-serif' };
-  if (typeof document === 'undefined' || !canvas?.isConnected) return plain;
-  const css = getComputedStyle(canvas);
-  const [menu, figure] = [css.getPropertyValue('--font-menu').trim(), css.getPropertyValue('--font-figure').trim()];
-  if (!menu || !figure) return plain;
+function familyOf(canvas: HTMLCanvasElement | undefined): string {
+  if (family) return family;
+  const menu = typeof document === 'undefined' || !canvas?.isConnected ? '' : getComputedStyle(canvas).getPropertyValue('--font-menu').trim();
+  if (!menu) return 'sans-serif';
   document.fonts?.addEventListener('loadingdone', () => cells.clear());
-  return (families = { label: `${menu}, sans-serif`, fact: `${menu}, sans-serif`, figure: `${figure}, sans-serif` });
+  return (family = `${menu}, sans-serif`);
 }
 
 /** Every word on a canvas is set with this, so that none falls back to a typewriter's letters. */
 export function setFont(ctx: CanvasRenderingContext2D, face: Face, px: number): void {
-  const family = familiesOf(ctx.canvas)[face];
-  const id = `${face}${px}${family.length}`;
+  const of = familyOf(ctx.canvas);
+  const id = `${face}${px}${of.length}`;
   let font = fonts.get(id);
-  if (!font) fonts.set(id, (font = `${STYLE[face]} ${px}px ${family}`));
+  if (!font) fonts.set(id, (font = `${STYLE[face]} ${px}px ${of}`));
   ctx.font = font;
 }
 

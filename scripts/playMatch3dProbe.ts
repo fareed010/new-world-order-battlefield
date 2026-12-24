@@ -31,7 +31,7 @@ export interface Report {
   fallen: boolean;
   /** A tank of the player's waits for a driver. */
   tank: boolean;
-  /** Units that fired or were hit in the last five seconds and are one fight; the largest in every two minutes. */
+  /** Units in sight that fired or were hit in the last five seconds and are one fight with some of the player's; the largest in every two minutes. */
   fight: number;
   largest: number[];
   own: number[];
@@ -51,6 +51,10 @@ export interface Framed {
   units: number;
   /** Share of the fight in the part of the view that no panel covers. */
   inView: number;
+  /** Units in the fight the game chose to show. */
+  chosen: number;
+  /** Share of it that is also in the fight the game chose to show; under a half it went to another one. */
+  same: number;
   footPx: number;
   machinePx: number;
   /** Share of the frames of the last second that took over 25 ms. */
@@ -74,6 +78,9 @@ export interface PlayProbe {
   /** Select the best tank to drive, so that V takes it. */
   pick(): void;
   drive(play: Play): Hands;
+  /** Before Space: remembers the largest fight as it is, and runs the clock at real time so that it is still that one when the view arrives. */
+  look(): void;
+  /** What the view shows of that fight; the clock runs fast again. */
   framed(): Framed;
 }
 
@@ -102,10 +109,35 @@ export function installPlay({ seed, old }: { seed: number; old: boolean }): void
   const armed = (g: GameController) => g.sim.state.entities.filter((e) => e.kind === 'unit' && e.hp > 0 && e.transportId === null && g.sim.getUnitDef(e)?.weapon);
   const TANKS = ['heavy_tank', 'light_tank'];
   const FIGHT = 9;
+  const LINK = 6;
+
+  /** The largest fight in sight that some of the player's units are in. */
+  const largestNow = (g: GameController): Entity[] => {
+    const { sim } = g;
+    const vis = sim.getVisibility(g.localNationId);
+    const rest = new Set(armed(g).filter((e) => Math.max(e.lastFireTick, e.lastHitTick) > Math.max(0, sim.tick - 100) && (e.ownerId === g.localNationId || vis[Math.floor(e.y / S) * sim.state.width + Math.floor(e.x / S)] === 2)));
+    let most: Entity[] = [];
+    // Whoever is near, or shoots or is shot at by, one of a fight belongs to it.
+    for (const first of rest) {
+      rest.delete(first);
+      const one = [first];
+      for (let i = 0; i < one.length; i++)
+        for (const o of rest)
+          if (far(one[i], o) <= LINK || (o.lastFireTargetId === one[i].id && o.lastFireTick > sim.tick - 100) || (one[i].lastFireTargetId === o.id && one[i].lastFireTick > sim.tick - 100)) {
+            rest.delete(o);
+            one.push(o);
+          }
+      if (one.length > most.length && one.some((o) => o.ownerId === g.localNationId)) most = one;
+    }
+    return most;
+  };
 
   let watched: GameController | null = null;
   let lookedTick = -1;
   let fight: Entity[] = [];
+  let asked: number[] = [];
+  let shown: number[] = [];
+  let fast = 100;
   let ride: (Ride & { id: number; met: number; kills0: number; hurt: boolean; share: number; seen: Set<number> }) | null = null;
   const rides: Ride[] = [];
   const largest: number[] = [];
@@ -154,12 +186,7 @@ export function installPlay({ seed, old }: { seed: number; old: boolean }): void
     }
     for (const e of units) alive.set(e.id, e.ownerId === g.localNationId);
     if (Math.floor(sim.tick / 40) !== Math.floor((sim.tick - step) / 40)) {
-      const busy = units.filter((e) => Math.max(e.lastFireTick, e.lastHitTick) > Math.max(0, sim.tick - 100));
-      fight = [];
-      for (const e of busy) {
-        const near = busy.filter((o) => far(e, o) <= FIGHT);
-        if (near.length > fight.length && near.some((o) => o.ownerId === g.localNationId)) fight = near;
-      }
+      fight = largestNow(g);
       const k = Math.floor(sim.tick / (TICKS * 120));
       largest[k] = Math.max(largest[k] ?? 0, fight.length);
       own[k] = units.filter((e) => e.ownerId === g.localNationId).length;
@@ -218,7 +245,14 @@ export function installPlay({ seed, old }: { seed: number; old: boolean }): void
       const submit = transport.submit.bind(transport);
       let seq = 1_000_000;
       transport.submit = (tick, commands) => submit(tick, [...commands, ...mine.update().map((c) => ({ ...c, seq: seq++ }) as GameCommandInput)]);
-      loop._speedPct = speed * 100;
+      fast = speed * 100;
+      loop._speedPct = fast;
+      const { views } = g;
+      const frame = views.frameFight.bind(views);
+      views.frameFight = (f) => {
+        shown = (f as readonly { id?: number }[]).flatMap((u) => u.id ?? []);
+        frame(f);
+      };
       watched = g;
       lookedTick = g.sim.tick;
     },
@@ -334,22 +368,29 @@ export function installPlay({ seed, old }: { seed: number; old: boolean }): void
       hands.smoke = play === 'careful' && threat && u.lastHitTick > sim.tick - 30 && share < 0.8 && p.ability()?.wait === 0;
       return hands;
     },
+    look: () => {
+      asked = largestNow(need()).map((e) => e.id);
+      shown = [];
+      (need().loop as unknown as { _speedPct: number })._speedPct = 100;
+    },
     framed: () => {
       const g = need();
+      (g.loop as unknown as { _speedPct: number })._speedPct = fast;
       const battle = g.views.battle!;
       const { sim } = g;
       const { clientWidth: W, clientHeight: H } = battle.world.canvas;
       const px = { foot: [] as number[], machine: [] as number[] };
-      const here = fight.filter((e) => e.hp > 0);
+      const here = asked.flatMap((id) => sim.getEntity(id) ?? []).filter((e) => e.hp > 0);
+      const { insets } = g.cam;
       let inView = 0;
       for (const e of here) {
         const at = battle.toScreen(e.x / S, e.y / S);
-        if (at.x > 0 && at.x < W && at.y > 66 && at.y < H - 110) inView++;
+        if (at.x > 0 && at.x < W && at.y > (insets?.top ?? 0) && at.y < H - (insets?.bottom ?? 0)) inView++;
         const size = battle.unitSize(e.typeId);
         if (size) px[sim.getUnitDef(e)?.category === 'infantry' ? 'foot' : 'machine'].push(size.height * battle.pxPerTile(e.x / S, e.y / S));
       }
       const middle = (a: number[]) => Math.round(a.sort((x, y) => x - y)[a.length >> 1] ?? 0);
-      return { units: here.length, inView: here.length ? inView / here.length : 0, footPx: middle(px.foot), machinePx: middle(px.machine), slow: gaps.filter((t) => t > 25).length / Math.max(1, gaps.length) };
+      return { units: here.length, inView: here.length ? inView / here.length : 0, chosen: shown.length, same: here.filter((e) => shown.includes(e.id)).length / Math.max(1, here.length), footPx: middle(px.foot), machinePx: middle(px.machine), slow: gaps.filter((t) => t > 25).length / Math.max(1, gaps.length) };
     },
   };
   (window as unknown as { __play: PlayProbe }).__play = api;

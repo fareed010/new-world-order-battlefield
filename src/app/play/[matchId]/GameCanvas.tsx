@@ -175,6 +175,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const large = useMedia(LARGE_QUERY);
   const huge = useMedia(HUGE_QUERY);
   const scale = huge ? HUD_SCALE.huge : large ? HUD_SCALE.large : HUD_SCALE.normal;
+  /** Under the thumbs of a large touch screen everything keeps its size. */
+  const rideScale = touch ? 1 : scale;
+  useEffect(() => {
+    ctrl.setRideScale(rideScale);
+  }, [ctrl, rideScale]);
   const wideInsets = useMemo(() => ({ ...HUD_INSETS, top: HUD_INSETS.top * scale, bottom: HUD_INSETS.bottom * scale }), [scale]);
   const restInsets = !narrow ? wideInsets : sideways ? PHONE_SIDEWAYS_INSETS : PHONE_INSETS;
   // Before attach, so the first frame already centres the base in the part of the view the HUD leaves clear.
@@ -1085,16 +1090,21 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         <HudErrorBoundary>
         {hud.view && !hud.view.opening && (finished ? dismissedResults : !hud.localDefeated) && !connectionLost && !forfeit && !backConfirmShown && !(narrow && mapOpen && !riding && !hudFolded) && (
           // On a phone the open map stands where these buttons do.
-          <div inert={hud.controlsOpen} style={{ zoom: narrow || riding ? 1 : scale }} className={`absolute z-[6] ${narrow ? (riding ? 'right-2 top-2 z-20' : 'right-2 top-1/2 -translate-y-1/2 short:top-[42%]') : riding ? 'right-3 top-3' : tight ? 'left-[max(50%,620px)] top-3 -translate-x-1/2 max-[1159px]:z-[4] max-[1159px]:left-auto max-[1159px]:right-3 max-[1159px]:top-[68px] max-[1159px]:translate-x-0' : 'left-[max(50%,696px)] top-3 -translate-x-1/2'}`}>
+          <div inert={hud.controlsOpen} style={{ zoom: narrow ? 1 : riding ? rideScale : scale }} className={`absolute z-[6] ${narrow ? (riding ? 'right-2 top-2 z-20' : 'right-2 top-1/2 -translate-y-1/2 short:top-[42%]') : riding ? 'right-3 top-3' : tight ? 'left-[max(50%,620px)] top-3 -translate-x-1/2 max-[1159px]:z-[4] max-[1159px]:left-auto max-[1159px]:right-3 max-[1159px]:top-[68px] max-[1159px]:translate-x-0' : 'left-[max(50%,696px)] top-3 -translate-x-1/2'}`}>
             <ViewSwitch view={hud.view} views={ctrl.views} compact={narrow || tight} column={narrow && !riding} watching={finished} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
           </div>
         )}
         {touch && riding && hud.view && !hud.view.fallen && !hud.deck.armed && !finished && <TouchDrive view={hud.view} views={ctrl.views} onBuild={() => ctrl.stepDeck()} />}
+        {rideHudUp && !riding && (
+          <div data-keep className={`pointer-events-none absolute z-[6] ${narrow ? 'left-2 top-2' : 'left-3 top-3'}`} style={{ zoom: narrow ? 1 : scale }}>
+            <ResourceBar hud={hud} nationId={localCountryId} matchLabel={isSkirmish ? 'Skirmish' : `Op ${config.matchId}`} compact={narrow} />
+          </div>
+        )}
         {rideHudUp && (
-          <RideHud ownGoal={!!campaignId} hud={hud} ctrl={ctrl} riding={riding} narrow={narrow} touch={touch} order={order} onPointerUp={refocusBattlefield} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
+          <RideHud scale={rideScale} ownGoal={!!campaignId} hud={hud} ctrl={ctrl} riding={riding} narrow={narrow} touch={touch} order={order} onPointerUp={refocusBattlefield} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
         )}
         {campaignId && hudFolded && riding && !narrow && !finished && !hud.view?.opening && !hud.view?.fallen && !hud.localDefeated && !connectionLost && !forfeit && !backConfirmShown && (
-          <div className="absolute right-3 top-[64px] z-[6]">
+          <div className="absolute right-3 top-[64px] z-[6]" style={{ zoom: rideScale }}>
             <OperationGoal campaignId={campaignId} ctrl={ctrl} riding />
           </div>
         )}
@@ -1387,6 +1397,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             pause={isSkirmish}
             diplomacy
             simple={simple}
+            flat={!hud.view}
             start={riding ? (hud.view?.pad ? 'pad' : 'riding') : hud.deck.armed || sheetOpen ? 'build' : 'command'}
             goal={CAMPAIGN.find((op) => op.id === campaignId)?.objective}
             onSimpleChange={(on) => simpleControls.set(on)}

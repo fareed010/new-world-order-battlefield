@@ -21,10 +21,13 @@ export function rememberEffort(choice: GraphicsChoice, hadToGiveWay: boolean): v
   if (choice === 'auto' && hadToGiveWay) struggled.set(Date.now());
 }
 
+/** A battle on Auto was too much for this device in the last week. */
+export const strugglesInBattle = () => Date.now() - struggled.get() < REMEMBER_MS;
+
 /** The 3D quality to build, or null for the 2D battlefield. Phones, tablets and machines that struggled start low. */
 export function graphicsQuality(choice: GraphicsChoice, touchScreen: boolean): Quality | null {
   if (choice === '2d') return null;
-  if (choice === 'auto') return touchScreen || Date.now() - struggled.get() < REMEMBER_MS ? 'low' : 'medium';
+  if (choice === 'auto') return touchScreen || strugglesInBattle() ? 'low' : 'medium';
   return choice;
 }
 

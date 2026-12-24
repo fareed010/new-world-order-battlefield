@@ -1,6 +1,6 @@
 'use client';
 
-import type { PointerEvent } from 'react';
+import type { CSSProperties, PointerEvent } from 'react';
 import type { GameController, HudSnapshot } from '../game/controller';
 import { MISSION_SECONDS, missionText, spaceAlertTarget } from '../game/hudText';
 import { PAD } from '../game/gamepad';
@@ -16,16 +16,17 @@ import { HudFact, KeyCap } from './ui';
  * a time (NoticeSlot), an enemy superweapon's countdown and what the base needs, each in its own place; and on a unit
  * the squad's orders, the build queue and cards, the whole map (Tab, with radar) and the choice after a loss.
  */
-export default function RideHud({ ownGoal, hud, ctrl, riding, narrow, touch, order, onPointerUp, onDone }: { /** An operation shows its own goal. */ ownGoal: boolean; hud: HudSnapshot; ctrl: GameController; riding: boolean; narrow: boolean; touch: boolean; /** What Field orders ask for now. */ order: RideOrder | null; onPointerUp: (e: PointerEvent) => void; onDone: () => void }) {
+export default function RideHud({ scale, ownGoal, hud, ctrl, riding, narrow, touch, order, onPointerUp, onDone }: { /** HUD_SCALE for this window. */ scale: number; /** An operation shows its own goal. */ ownGoal: boolean; hud: HudSnapshot; ctrl: GameController; riding: boolean; narrow: boolean; touch: boolean; /** What Field orders ask for now. */ order: RideOrder | null; onPointerUp: (e: PointerEvent) => void; onDone: () => void }) {
   const view = riding ? hud.view : null;
   const fallen = view?.fallen ?? null;
   const mapShown = !!view?.wholeMap && hud.minimapOpen && !fallen;
   const building = !!view && !fallen && hud.deck.armed;
   const lesson = riding && !ownGoal && hud.elapsedSeconds < MISSION_SECONDS * 3 ? missionText(hud.enemyDirection, hud.enemyDirections) : null;
+  const round = 2 * tacMapPlace(window.innerWidth / scale, window.innerHeight / scale, false).r + 4;
   // Under the funds in the corner; without those, over the notices.
   const cornered = !!view && !fallen && !narrow;
   return (
-    <>
+    <div className="pointer-events-none absolute inset-0" style={{ zoom: scale, '--zoom': scale } as CSSProperties}>
       <div
         data-hud="ride"
         data-keep
@@ -39,7 +40,9 @@ export default function RideHud({ ownGoal, hud, ctrl, riding, narrow, touch, ord
       </div>
       {cornered && <RideQueue hud={hud} order={order} pad={view.pad} />}
       {view && !fallen && !touch && (
-        <div data-keep className={`pointer-events-none absolute z-[6] flex flex-col items-start gap-2 short:gap-1 ${narrow ? 'bottom-3 left-3' : 'bottom-4 left-4'}`}>
+        <div data-keep className={`pointer-events-none absolute z-[6] flex flex-col items-start gap-2 short:flex-row-reverse short:items-end ${narrow ? 'bottom-3 left-3' : 'bottom-4 left-4'}`}>
+          {/* A low window has room for them beside the map, not over it. */}
+          <div className="contents short:flex short:flex-col short:items-start short:gap-1">
           {view.airlift && <AirliftCall airlift={view.airlift} pad={view.pad} views={ctrl.views} onDone={onDone} />}
           {/* With the build cards open the number keys are theirs. */}
           <SquadOrders view={view} waits={building} />
@@ -49,17 +52,18 @@ export default function RideHud({ ownGoal, hud, ctrl, riding, narrow, touch, ord
               <HudFact className="text-[17px] text-[var(--text)]">{mapShown ? 'Close up' : 'Whole map'}</HudFact>
             </span>
           )}
+          </div>
           {mapShown ? (
             <RideMap ctrl={ctrl} touch={false} />
           ) : (
             // The round map of the surroundings is drawn on the battlefield's canvas (game/tacMap.ts).
-            <div aria-hidden style={{ height: 2 * tacMapPlace(window.innerWidth, window.innerHeight, false).r + 4 }} />
+            <div aria-hidden style={{ width: round, height: round }} />
           )}
         </div>
       )}
       {touch && mapShown && !building && <RideMap ctrl={ctrl} touch />}
       {building && <RideBuild hud={hud} ctrl={ctrl} narrow={narrow} pad={view.pad} />}
       {fallen && <AfterLoss fallen={fallen} pad={!!view?.pad} views={ctrl.views} onDone={onDone} />}
-    </>
+    </div>
   );
 }

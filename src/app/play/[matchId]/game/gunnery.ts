@@ -12,11 +12,14 @@ import { closeness, flightS, passing, type Pass } from '../game3d/shotPath';
 export type HitSide = 'flank' | 'rear' | null;
 
 export interface HitNote {
+  targetId: EntityId;
   x: number;
   z: number;
   /** Height over the ground, in tiles. */
   up: number;
   amount: number;
+  /** Together with the hits on the same target just before it: one number that grows, not a pile of them. */
+  total: number;
   side: HitSide;
   /** The armour took most of it. */
   weak: boolean;
@@ -47,6 +50,8 @@ export interface Threat {
 
 /** Kills this soon after one another count as one chain. */
 const CHAIN_MS = 9000;
+/** Hits on one target this soon after one another add up. */
+const STREAM_MS = 900;
 const KEEP_MS = 2600;
 const MOST = 12;
 /** Share of the weapon's own damage below which a hit counts as weak. */
@@ -154,7 +159,7 @@ export class Gunnery {
       if (!w.soldier || Math.hypot(w.x - ux, w.z - uz) > 1 || (this.host.sim.getEntity(id)?.hp ?? 0) > 0) continue;
       this.killed++;
       this.watched.delete(id);
-      push(this.hits, { x: w.x, z: w.z, up: w.up, amount: w.hp, side: null, weak: false, kill: true, atMs: nowMs });
+      this.hit(id, { x: w.x, z: w.z, up: w.up, amount: w.hp, side: null, weak: false, kill: true, atMs: nowMs });
       this.kill(w.name, nowMs);
     }
   }
@@ -186,7 +191,7 @@ export class Gunnery {
         const along = ((w.x - ux) * Math.cos(a) + (w.z - uz) * Math.sin(a)) / d;
         side = along > REAR ? 'rear' : along >= -REAR ? 'flank' : null;
       }
-      push(this.hits, { x: w.x, z: w.z, up: w.up, amount, side, weak: !dead && direct && amount < weapon.damage * WEAK, kill, atMs: lands });
+      this.hit(id, { x: w.x, z: w.z, up: w.up, amount, side, weak: !dead && direct && amount < weapon.damage * WEAK, kill, atMs: lands });
       if (kill) this.kill(w.name, lands);
     }
   }
@@ -200,6 +205,11 @@ export class Gunnery {
       all += (e.kind === 'structure' ? sim.getStructureDef(e)?.weapon : sim.getUnitDef(e)?.weapon)?.damage ?? 0;
     }
     return damage / all;
+  }
+
+  private hit(targetId: EntityId, note: Omit<HitNote, 'targetId' | 'total'>): void {
+    const last = this.hits.findLast((h) => h.targetId === targetId);
+    push(this.hits, { ...note, targetId, total: note.amount + (last && note.atMs - last.atMs < STREAM_MS ? last.total : 0) });
   }
 
   private kill(name: string, atMs: number): void {

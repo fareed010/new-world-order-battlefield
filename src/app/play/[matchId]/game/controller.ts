@@ -145,7 +145,7 @@ import { ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, type RoleMask } from '@/shar
 import { structureDuty, unitDuty } from '@/config/roles';
 import { AI_DIFFICULTIES } from '@/config/ai';
 import { mcvDeploySpot, nearestOreTrip, nearestValidSpot, refinerySpot, structureSpot, type RefinerySpotOpts, type SpotLean } from '@/engine/placementHint';
-import { fightAt, fightNear, ownFight, type Fighter } from './fightFrame';
+import { fightAt, fightNear, fightersOf, largestFight, ownFight, type Fighter } from './fightFrame';
 import { compassName, losingFight, withArticle, ENEMY_ARMY_SEEN_SECONDS, LOW_INCOME_PER_MIN, mostlyInfantry, alertShown, attackReadyUnits, collapseAlerts, shownStrength, unitStrength, ORE_LOW_SECONDS, attackCounterText, attackLostReason, type AttackKiller, type AttackUnderway, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pingEdgeArrow, pluralUnit, queuedToastText, spaceAlertTarget, spreadQueue, stackAlerts } from './hudText';
 import {
   COMPLETE_FX_MS,
@@ -259,10 +259,11 @@ const REPEAT_QUEUE_LENGTH = 2;
 /** Ticks a repeat BUILD_UNIT is given to land (input delay plus relay latency) before that producer is topped up again. */
 const REPEAT_SETTLE_TICKS = 40;
 /** Whoever fired within this time is in the fight that Space and a double press on an alert show whole. */
-const FIGHTING_TICKS = TICK_RATE_HZ * 6;
 /** How slowly the followed army's view comes after it, on the march and in a fight (time constants). */
 const FOLLOW_MS = 350;
 const FOLLOW_FIGHT_MS = 1100;
+/** The followed army's fight is measured anew this often. */
+const FOLLOW_LOOK_MS = 250;
 const DOUBLE_PRESS_MS = 500;
 /** A structure refused for funds (startPlacement) is saved for by repeat for this many ticks (polish loop 58). */
 const REPEAT_REFUSAL_HOLD_TICKS = TICK_RATE_HZ * 45;
@@ -1028,6 +1029,8 @@ export class GameController {
   /** Until when (performance.now) a second E sends a small force (below ATTACK_READY_UNITS). */
   private attackConfirmUntil = 0;
   /** Where the follow left the view, to know when the player moves it. `before`: the zoom it goes back to after a fight; null once the player chose his own. */
+  /** The view of the followed army's fight, looked for anew a few times a second. */
+  private followFight: { atMs: number; view: ReturnType<ViewControl['fightView']> } = { atMs: -Infinity, view: null };
   private followCam: { x: number; y: number; zoom: number; before: number | null } | null = null;
   /**
    * The followed army was wiped out: the camera returns to base at `atMs` unless the player moved it
@@ -2404,8 +2407,9 @@ export class GameController {
 
   /** What stands on the screen of a ridden unit: the HUD's own parts, and what its canvas draws. */
   private rideBoxes(now: number): Box[] {
-    const { viewW: w, viewH: h } = this.cam;
-    return [...this.hudBoxes.at(now), ...driveBoxes(w, h, this.touchInput || window.matchMedia('(pointer: coarse)').matches)];
+    const s = this.rideScale;
+    const drawn = driveBoxes(this.cam.viewW / s, this.cam.viewH / s, this.touchInput || window.matchMedia('(pointer: coarse)').matches);
+    return [...this.hudBoxes.at(now), ...drawn.map((b) => ({ x0: b.x0 * s, y0: b.y0 * s, x1: b.x1 * s, y1: b.y1 * s }))];
   }
 
   private drawPilot(ctx: CanvasRenderingContext2D, now: number): void {
@@ -2418,11 +2422,14 @@ export class GameController {
     if (unit) this.seatWatch.update(this.sim, unit, (e) => isEntityVisibleTo(this.sim, vis, this.localNationId, e), (x, y) => vis[y * this.sim.state.width + x] === 2);
     const next = this.views.nextUnit();
     const touch = this.touchInput || window.matchMedia('(pointer: coarse)').matches;
+    const scale = this.rideScale;
+    const [w, h] = [this.cam.viewW / scale, this.cam.viewH / scale];
     drawDriveHud({
       ctx,
       dpr: this.dpr,
-      w: this.cam.viewW,
-      h: this.cam.viewH,
+      scale,
+      w,
+      h,
       sim: this.sim,
       pilot,
       nowMs: now,
@@ -2439,8 +2446,13 @@ export class GameController {
       alpha: this.loop.renderAlpha,
       cargo: unit ? this.sim.passengersOf(unit.id).length : 0,
       explored: (x, z) => this.explored(x, z),
-      markAt: (x, z, up, out) => battle.markAt(x, z, up, out),
-      pxPerTile: (x, z) => battle.pxPerTile(x, z),
+      markAt: (x, z, up, out) => {
+        const ahead = battle.markAt(x, z, up, out);
+        out.x /= scale;
+        out.y /= scale;
+        return ahead;
+      },
+      pxPerTile: (x, z) => battle.pxPerTile(x, z) / scale,
       heightAt: (x, z) => battle.heightAt(x, z),
       fov: battle.world.camera.fov,
       pad: this.views.onPad,
@@ -2452,7 +2464,7 @@ export class GameController {
     });
     if (!unit || (this.views.wholeMap && this.minimapOpen())) return;
     this.tacMap.draw({
-      ctx, w: this.cam.viewW, h: this.cam.viewH, touch, sim: this.sim, pilot, nationId: this.localNationId, alpha: this.loop.renderAlpha, nowMs: now,
+      ctx, w, h, touch, sim: this.sim, pilot, nationId: this.localNationId, alpha: this.loop.renderAlpha, nowMs: now,
       visibility: this.viewVisibility(),
       remembered: this.memory.values(),
       landmarks: this.landmarks(),
@@ -3948,10 +3960,12 @@ export class GameController {
     });
     const f = followFocus(pts, (this.march?.gathering ? this.march.line : null) ?? this.attackTarget, FOLLOW_CLUSTER_TILES);
     if (!f) return;
+    const now = performance.now();
     const last = this.followCam;
     const before = last ? (this.cam.zoom === last.zoom ? last.before : null) : this.cam.zoom;
     // Once shots are exchanged, both lines belong in the picture, clear of the bars.
-    const fight = pts.some((p) => p.firing) ? this.views.fightView(ownFight(this.fighters(), f)) : null;
+    if (now - this.followFight.atMs > FOLLOW_LOOK_MS) this.followFight = { atMs: now, view: pts.some((p) => p.firing) ? this.views.fightView(ownFight(this.fighters(), f)) : null };
+    const fight = this.followFight.view;
     const k = last === null ? 1 : Math.min(1, dtMs / (fight ? FOLLOW_FIGHT_MS : FOLLOW_MS));
     if (before !== null) this.cam.zoom += ((fight?.zoom ?? before) - this.cam.zoom) * k;
     const w = fight ? gridToWorld(fight.x, fight.y) : gridToWorld(f.x, f.y);
@@ -3984,6 +3998,12 @@ export class GameController {
     this.cam.x = x - off.x;
     this.cam.y = y - off.y;
     clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
+  }
+
+  /** How much larger than CSS px the picture over a ridden unit is drawn: 1, or HUD_SCALE on a large screen. */
+  private rideScale = 1;
+  setRideScale(scale: number): void {
+    this.rideScale = scale;
   }
 
   /** Screen px the HUD panels cover along each edge (see clampCamera, jumpCamera and the edge arrows). */
@@ -4659,15 +4679,15 @@ export class GameController {
       // The Field orders ATTACK: the whole army attack-moves on the enemy.
       this.attackWithArmy();
     } else if (k === ' ') {
-      // Fly over the fight of the alert the HUD's first 'Click or Space: go there' chip names, or over the largest fight there is to see;
-      // to a place where nobody fights only while there is none.
+      // Fly over the largest fight there is to see, the player's own first (the HUD's 'Space: go there' chip names it when it has an alert);
+      // to the place of an alert only while nobody fights.
       // A map ping newer than that alert wins (playtest 10: an ally's ping off-screen could not be found).
       const chip = this.spaceChip();
       const a = chip ? (this.audio.alerts.find((x) => x.id === chip.id) ?? null) : this.latestPlacedAlert();
       const ping = this.latestPing();
       if (ping && (!a || ping.receivedAt > a.atMs)) this.centerOnTile(ping.x + 0.5, ping.y + 0.5);
-      else if (chip) this.jumpToAlert(chip.id, true);
       else if (this.frameFightAt(null)) this.wipeReturn = null;
+      else if (chip) this.jumpToAlert(chip.id, true);
       else if (a) this.jumpToAlert(a.id, true);
       else this.notice('No alerts yet (Space jumps to the latest one)');
       ev.preventDefault();
@@ -4828,7 +4848,7 @@ export class GameController {
     if (!a || a.tileX === null || a.tileY === null || !this.views.battle || this.views.pilot) return chip;
     const at = this.placeOf(a, a.tileX, a.tileY);
     const all = this.fighters();
-    const fight = fightNear(all, at);
+    const fight = largestFight(all);
     return !fight.length || fightAt(all, at).some((f) => fight.includes(f)) ? chip : null;
   }
 
@@ -4841,26 +4861,8 @@ export class GameController {
     return true;
   }
 
-  /** Every unit in sight that takes part in a fight: it fired or was hit a moment ago, is shot at, or is an armed enemy with such a one in reach. */
   private fighters(): Fighter[] {
-    const { sim, localNationId } = this;
-    const vis = this.viewVisibility();
-    const lately = (tick: number) => tick >= 0 && sim.tick - tick < FIGHTING_TICKS;
-    const seen = sim.state.entities.filter((e) => e.kind === 'unit' && e.hp > 0 && e.transportId === null && isEntityVisibleTo(sim, vis, localNationId, e));
-    const shotAt = new Set(seen.flatMap((e) => (lately(e.lastFireTick) && e.lastFireTargetId !== null ? [e.lastFireTargetId] : [])));
-    const all = new Map<EntityId, Fighter>();
-    const add = (e: Entity) => all.set(e.id, { x: e.x / SUBTILES_PER_TILE, y: e.y / SUBTILES_PER_TILE, firing: lately(e.lastFireTick), mine: e.ownerId === localNationId });
-    for (const e of seen) if (lately(e.lastFireTick) || lately(e.lastHitTick) || shotAt.has(e.id)) add(e);
-    const mine = [...all.values()].filter((f) => f.mine);
-    for (const e of seen) {
-      const reach = all.has(e.id) || relationOf(sim, localNationId, e.ownerId) !== 'enemy' ? undefined : sim.getUnitDef(e)?.weapon?.rangeTiles;
-      if (reach !== undefined && mine.some((f) => Math.hypot(f.x - e.x / SUBTILES_PER_TILE, f.y - e.y / SUBTILES_PER_TILE) <= reach + 1)) add(e);
-    }
-    for (const e of seen) {
-      const f = all.get(e.id);
-      if (f?.firing && e.lastFireTargetId !== null) f.foe = all.get(e.lastFireTargetId);
-    }
-    return [...all.values()];
+    return fightersOf(this.sim, this.viewVisibility(), this.localNationId);
   }
 
   /**

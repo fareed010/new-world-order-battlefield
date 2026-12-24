@@ -57,6 +57,18 @@ const before = foe.hp;
 tick({ type: 'FIRE_AT', unitId: me.id, aim: foe.id });
 for (let i = 0; i < 5 && !guns.hits.length; i++) tick();
 check(guns.hits.length === 1 && guns.hits[0].amount === before - foe.hp, `the number is the damage done (${guns.hits[0]?.amount}, ${before - foe.hp})`);
+check(guns.hits[0]?.total === guns.hits[0]?.amount, 'a first hit is told alone');
+{
+  // A second one at once grows the number, and one long after starts anew.
+  const hit = (guns as unknown as { hit(id: number, note: object): void }).hit.bind(guns);
+  const note = guns.hits[0];
+  hit(9999, { ...note, amount: 5, atMs: now });
+  hit(9999, { ...note, amount: 7, atMs: now + 300 });
+  hit(9998, { ...note, amount: 4, atMs: now + 300 });
+  hit(9999, { ...note, amount: 6, atMs: now + 2000 });
+  check(guns.hits.slice(-4).map((h) => h.total).join() === '5,12,4,6', `quick hits on one target add up (${guns.hits.slice(-4).map((h) => h.total)})`);
+  guns.hits.length = 1;
+}
 check(guns.hits[0]?.side === 'rear', `a shot along its heading is a rear hit (${guns.hits[0]?.side})`);
 check(guns.hits[0]?.atMs > now, 'the hit is told when the shot lands, not when it leaves');
 const second = put('n-1', 'harvester', 42, 40, 128);

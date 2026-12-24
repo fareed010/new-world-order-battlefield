@@ -15,7 +15,7 @@ import { followFocus, goInBands } from '../armyMarch';
 import { assaultText } from '../assault';
 import { voidRegroupLeader } from '@/lib/quickPlay';
 import { attackEffect } from '../matchup';
-import { TOUCH, mouseRows } from '../../ControlsCard';
+import { KEYS, TOUCH, flatRows, mouseRows } from '../../ControlsCard';
 import { unitCardGestures, powerLineText } from '../hudText';
 import { orderHoverLabel, shotFxLifetime } from '../renderer';
 import robots from '../../../../robots';
@@ -1255,6 +1255,9 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     check(!rows.some((k) => k.includes('ctrl / cmd')), `controls card shows one modifier key (mac ${mac})`);
   }
   check(mouseRows(false, true).some(([k]) => k.startsWith('⌘ + click a build card')) && mouseRows(false, false).some(([k]) => k.startsWith('Ctrl + click a build card')), 'repeat row names ⌘ on Apple, Ctrl elsewhere');
+  const flat = [...flatRows(KEYS), ...flatRows(mouseRows(false)), ...flatRows(TOUCH)];
+  const only3d = flat.filter(([k, v]) => /globe|riding|\bride\b|\bdrive\b|person|whole fight/i.test(`${k} ${v}`));
+  check(flat.length > 30 && only3d.length === 0, `the flat map lists nothing it cannot do (${only3d.map(([k, v]) => `${k}: ${v}`).join(' | ')})`);
   const touchKeys = TOUCH.map(([k]) => k.toLowerCase());
   for (const g of gestures(unitCardGestures(true, false)))
     check(touchKeys.some((k) => k.includes(g.replace(/ again$/, '')) && k.includes('unit card')), `controls card (touch) names the build-card gesture "${g}"`);

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { leftHanded } from '@/lib/leftHanded';
 import AudioSettingsButton from '@/app/audio/AudioSettingsButton';
 import { SKIRMISH_SPEEDS_PCT } from '@/engine/LockstepLoop';
 import type { HudSnapshot } from '../game/controller';
@@ -38,6 +39,7 @@ export default function TopActions({
   const [menu, setMenu] = useState(false);
   const picture = useSyncExternalStore(graphics.subscribe, graphics.get, () => graphics.initial);
   const numbers = useSyncExternalStore(damageNumbers.subscribe, damageNumbers.get, () => damageNumbers.initial);
+  const left = useSyncExternalStore(leftHanded.subscribe, leftHanded.get, () => leftHanded.initial);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     onMenu?.(menu);
@@ -109,6 +111,13 @@ export default function TopActions({
               </HudFact>
               <HudTab label="Off" chosen={!numbers} onClick={() => damageNumbers.set(false)} />
               <HudTab label="On" chosen={numbers} onClick={() => damageNumbers.set(true)} />
+            </div>
+            <div role="group" aria-labelledby="hand-label" className="hidden items-center gap-0.5 pointer-coarse:flex">
+              <HudFact id="hand-label" className="flex-1">
+                Fire with the
+              </HudFact>
+              <HudTab label="Left" chosen={left} aria-label="Fire with the left thumb" onClick={() => leftHanded.set(true)} />
+              <HudTab label="Right" chosen={!left} aria-label="Fire with the right thumb" onClick={() => leftHanded.set(false)} />
             </div>
             <HudButton label={leaveLabel} tone="danger" className="mt-1.5" onClick={pick(onLeave)} />
             <p className="mt-1.5 text-[12px] leading-snug text-[var(--text-dim)]">

@@ -20,7 +20,7 @@ export default function RideMap({ ctrl, touch }: { ctrl: GameController; touch: 
   if (!touch)
     // As large as it can be beside the crosshair.
     return (
-      <div className={`${PANEL} pointer-events-none w-[min(46vw,88vh)] p-[3px]`}>
+      <div className={`${PANEL} pointer-events-none w-[calc(min(46vw,88vh)/var(--zoom,1))] p-[3px]`}>
         <canvas ref={map} aria-label="Map" className="block w-full bg-[var(--bg)]" style={{ aspectRatio: '2 / 1' }} />
       </div>
     );

@@ -149,6 +149,8 @@ export interface MatchAlert {
   firstAtMs: number;
   /** Occurrences merged into this entry (e.g. "3 units ready"). */
   count: number;
+  /** Those occurrences, oldest first: a count tells of the last while (ALERT_COUNT_MS), not of a whole battle. */
+  told: { atMs: number; count: number }[];
 }
 
 const ALERT_TEXT: Record<AlertKind, { text: string; tone: AlertTone }> = {
@@ -202,6 +204,8 @@ export function alertPluralText(kind: string, n: number): string | null {
 }
 /** A repeat of the same alert within this window refreshes the existing entry instead of adding one. */
 const ALERT_MERGE_MS = 6_000;
+/** A counted alert that goes on for long counts what happened within this window. */
+const ALERT_COUNT_MS = 20_000;
 const ALERT_BUFFER = 12;
 
 /** Hostile combat units within this many tiles of an own structure count as an approaching force. */
@@ -362,8 +366,9 @@ export class MatchAudio {
     const last = this.alertLog.findLast((a) => a.kind === kind && (plural !== undefined || a.text === own));
     if (last && nowMs - last.atMs < ALERT_MERGE_MS) {
       last.atMs = nowMs;
-      last.count += count;
-      if (plural) last.text = plural(last.count);
+      last.told = [...last.told.filter((t) => nowMs - t.atMs < ALERT_COUNT_MS), { atMs: nowMs, count }];
+      last.count = last.told.reduce((n, t) => n + t.count, 0);
+      if (plural) last.text = last.count > 1 ? plural(last.count) : own;
       if (tileX !== null) {
         last.tileX = tileX;
         last.tileY = tileY;
@@ -372,7 +377,7 @@ export class MatchAudio {
     }
     const { tone } = ALERT_TEXT[kind];
     const shown = count > 1 && plural ? plural(count) : own;
-    this.alertLog.push({ id: this.nextAlertId++, kind, text: shown, tone, tileX, tileY, atMs: nowMs, firstAtMs: nowMs, count });
+    this.alertLog.push({ id: this.nextAlertId++, kind, text: shown, tone, tileX, tileY, atMs: nowMs, firstAtMs: nowMs, count, told: [{ atMs: nowMs, count }] });
     if (this.alertLog.length > ALERT_BUFFER) this.alertLog.shift();
   }
 

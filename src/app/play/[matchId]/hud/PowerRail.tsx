@@ -68,22 +68,22 @@ export default function PowerRail({
             title={`${p.name}${p.superweapon ? ' (superweapon)' : ''}\n${p.description}\n${usable ? `Press ${keyCap} or click, then click a target. Right-click or Esc cancels.` : why}`}
             data-on={aiming || undefined}
             data-tone={ready && !aiming ? 'ready' : undefined}
-            className={`hud-btn h-11 ${folded ? 'w-auto px-3' : `${tight ? 'min-w-0 max-w-[182px] flex-1' : 'w-[182px]'} px-3 max-[480px]:gap-0.5 max-[480px]:px-1.5 short:gap-1 short:px-1.5`} justify-start text-left`}
+            className={`hud-btn h-11 ${folded ? 'w-auto px-3' : `${tight ? 'min-w-0 max-w-[182px] flex-1' : 'w-[182px]'} px-3 max-[480px]:gap-0.5 max-[480px]:px-1.5 short:gap-1 short:px-1.5 short:max-[760px]:pl-2.5`} justify-start text-left`}
           >
-            <Glyph id={p.superweapon ? 'superweapon' : p.id} className="h-[22px] w-[22px] max-[480px]:h-[18px] max-[480px]:w-[18px] short:h-[18px] short:w-[18px]" />
+            <Glyph id={p.superweapon ? 'superweapon' : p.id} className="h-[22px] w-[22px] max-[480px]:h-[18px] max-[480px]:w-[18px] short:h-[18px] short:w-[18px] short:max-[760px]:hidden" />
             <span className="min-w-0 flex-1">
-              <HudLabel className={`${folded ? 'sr-only' : 'block truncate'} text-inherit max-[480px]:text-[15px] max-[480px]:tracking-normal short:text-[15px] ${aiming ? '' : 'short:max-[740px]:sr-only'}`}>{p.superweapon && !tight ? p.name : powerShortName(p)}</HudLabel>
+              <HudLabel className={`${folded ? 'sr-only' : 'block truncate'} text-inherit max-[480px]:text-[15px] max-[480px]:tracking-normal short:text-[15px]`}>{p.superweapon && !tight ? p.name : powerShortName(p)}</HudLabel>
               {folded && !waits ? (
                 <Figure size="s" className="text-inherit">
                   {status}
                 </Figure>
               ) : (
-                <HudFact tone={aiming ? undefined : ready ? 'ok' : p.slowed ? 'warn' : undefined} className={`${waits ? 'sr-only' : 'block truncate'} ${!aiming && !usable && !p.online ? 'short:max-[740px]:sr-only' : ''} normal-case max-[480px]:tracking-normal short:tracking-normal ${aiming ? 'text-inherit' : ''}`}>
+                <HudFact tone={aiming ? undefined : ready ? 'ok' : p.slowed ? 'warn' : undefined} className={`${waits ? 'sr-only' : 'block truncate'} normal-case max-[480px]:tracking-normal short:tracking-normal ${aiming ? 'text-inherit' : ''}`}>
                   {status}
                 </HudFact>
               )}
             </span>
-            <KeyCap k={keyCap} className={`${usable ? '' : 'text-[var(--text-dim)]'} max-[480px]:hidden`} />
+            <KeyCap k={keyCap} className={`${usable ? '' : 'text-[var(--text-dim)]'} max-[480px]:hidden ${compact ? 'short:hidden' : ''}`} />
             {p.online && !p.ready && <span aria-hidden className="absolute bottom-0 left-0 h-[3px] bg-[var(--info)]" style={{ width: `${Math.round(p.progress * 100)}%` }} />}
           </button>
         );

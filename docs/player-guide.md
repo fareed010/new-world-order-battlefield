@@ -299,7 +299,7 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | Click / drag (globe) | Fly down to that place or army / turn the Earth |
 | B | Players and diplomacy |
 | H | Centre on base |
-| Space | Show the whole fight of the latest alert, or the largest fight once that one is over |
+| Space | Show the largest fight, whole (none: go to the latest alert) |
 | WASD / arrows | Pan the map |
 | P | Pause (skirmish) |
 | [ / ] | Game speed (skirmish) |
@@ -353,7 +353,7 @@ How armies fight: units choose different targets, keep their distance and spread
 half a minute or more. Telling several units to shoot at one target still wins the fight. A vehicle takes 20% less from
 a straight shot into its front and 40% more into its rear, whoever fires; artillery shells and warship guns make no difference.
 
-Watching a fight from above: **Space**, or a second press on the alert, flies to a view of all of it. Your units stand on a green
+Watching a fight from above: **Space** flies to a view of the largest one your units are in, and a second press on an alert to that alert's own. A fight too wide for the screen is shown where most of it is. Your units stand on a green
 ring, allies between blue brackets and enemies on a red diamond with a red triangle over them. An army of more than eight on the attack
 is not left selected, so the fight is not hidden under its marks: **Q** selects it again. Trees duck around units and
 under the pointer. Black smoke over burning wrecks and distant thunder tell you from afar where a battle is.
@@ -431,4 +431,4 @@ beside what it can do. The view buttons (**Globe**, **Cmd**, **3rd**, **1st**) s
 | Chat / Ping | Online only: open the chat (tap the channel to switch); ping a spot for your side |
 | Build | Opens the build cards over the lower half of the screen (the right half when the phone is sideways), with **Repair** and **Sell**. It closes when you pick a structure, so you can see where to place it |
 | Move / Attack / Stop / Deploy | Orders for the selected units: move without fighting, attack-move, hold position, unpack an MCV |
-| Menu | Sound, all controls, game speed (skirmish), graphics, damage numbers and leaving the match |
+| Menu | Sound, all controls, game speed (skirmish), graphics, damage numbers, which thumb fires (left-handed: the stick, the build button and the fire button change sides) and leaving the match |

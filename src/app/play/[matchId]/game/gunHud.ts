@@ -16,6 +16,10 @@ const HIT_MS = 260;
 const KILL_MS = 620;
 const NUMBER_MS = 1100;
 const FEED_MS = 2600;
+/** Damage numbers at once. */
+const MOST_NUMBERS = 3;
+/** They end below the words over the crosshair (who aims at the driver). */
+const NUMBERS_TOP = -112;
 const READY_MS = 280;
 const THREAT_MS = 1500;
 const NEAR_MS = 700;
@@ -458,22 +462,29 @@ export function drawSplash(inp: GunHudInput, unit: Entity): void {
 export function drawHits(inp: GunHudInput): void {
   const { ctx, w, h, pilot, nowMs } = inp;
   const { hits, kills } = pilot.gunnery;
-  if (inp.numbers)
-    for (let i = 0; i < hits.length; i++) {
+  if (inp.numbers) {
+    const told: number[] = [];
+    let top = Infinity;
+    for (let i = hits.length - 1; i >= 0 && told.length < MOST_NUMBERS; i--) {
       const n = hits[i];
       const t = (nowMs - n.atMs) / NUMBER_MS;
-      if (t < 0 || t >= 1 || !inp.markAt(n.x, n.z, n.up, spot)) continue;
+      // One number for each target: the newest, with what came just before it.
+      if (t < 0 || t >= 1 || told.includes(n.targetId) || !inp.markAt(n.x, n.z, n.up, spot)) continue;
       const rise = inp.reducedMotion ? 16 : 16 + 40 * (1 - (1 - t) ** 2);
       const pop = inp.reducedMotion ? 1 : 1 + 0.35 * Math.max(0, 1 - t * 7);
-      // Beside the crosshair, not on it.
-      const x = Math.max(w / 2 + 62, spot.x + 26) + (i % 3) * 7;
-      const y = Math.max(h / 2 - 90, Math.min(spot.y, h / 2)) - rise;
+      // Beside the crosshair, not on it, and each over the one before.
+      const x = Math.max(w / 2 + 62, spot.x + 26);
+      const y = Math.min(top - (n.side || n.weak ? 50 : 32), Math.max(h / 2 + NUMBERS_TOP + 56, Math.min(spot.y, h / 2)) - rise);
+      if (y < h / 2 + NUMBERS_TOP) break;
+      told.push(n.targetId);
+      top = y;
       ctx.globalAlpha = Math.min(1, (1 - t) * 2.4);
-      figure(ctx, `${n.amount}`, x, y, n.kill ? HOSTILE : n.side === 'rear' ? WARN : n.weak ? DIM : INK, Math.round((n.side === 'rear' || n.kill ? 32 : n.weak ? 20 : 26) * pop));
+      figure(ctx, `${n.total}`, x, y, n.kill ? HOSTILE : n.side === 'rear' ? WARN : n.weak ? DIM : INK, Math.round((n.side === 'rear' || n.kill ? 32 : n.weak ? 20 : 26) * pop));
       const note = n.side === 'rear' ? 'REAR HIT' : n.side === 'flank' ? 'FLANK' : n.weak ? 'ARMOUR HELD' : '';
       if (note) text(ctx, note, x, y + 21, n.side === 'rear' ? WARN : INK, 16, 'left');
       ctx.globalAlpha = 1;
     }
+  }
 
   const last = kills.findLast((k) => k.atMs <= nowMs);
   if (!last || nowMs - last.atMs > FEED_MS) return;
@@ -674,7 +685,8 @@ export function drawLowHull({ ctx, w, h, touch, sim, nowMs, reducedMotion }: Gun
   const beat = reducedMotion ? 0.5 : 0.5 + 0.5 * Math.cos((nowMs % 900) / 900 * TAU);
   rim(ctx, w, h, 'dying', 0.24 + 0.24 * beat);
   const soldier = sim.getUnitDef(unit)?.category === 'infantry';
-  const y = touch && h > w ? h / 2 + 68 : h - 92;
+  // A low window has the squad and the keys along its lower edge.
+  const y = touch && h > w ? h / 2 + 68 : h < 500 ? h / 2 + 72 : h - 92;
   ctx.globalAlpha = 0.7 + 0.3 * beat;
   text(ctx, soldier ? 'BADLY WOUNDED' : 'HULL CRITICAL', w / 2, y, HOSTILE, 30);
   ctx.globalAlpha = 1;

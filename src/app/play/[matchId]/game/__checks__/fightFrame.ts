@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { SUBTILES_PER_TILE as S, Simulation, Terrain, type Entity } from '@/engine';
 import { PX_PER_TILE, clearRect, commandPitch, type Camera } from '../iso';
-import { fightAt, fightNear, frameOf, type Fighter } from '../fightFrame';
+import { fightAt, fightNear, frameOf, largestFight, type Fighter } from '../fightFrame';
 import { SeatWatch, nearestCover } from '../seatWatch';
 
 const cam = (viewW: number, viewH: number, zoom = 1.65): Camera => ({ x: 0, y: 0, zoom, viewW, viewH, insets: { left: 12, right: 12, top: 70, bottom: 110 } });
@@ -48,6 +48,25 @@ for (const [w, h] of [[1440, 810], [1920, 1080], [390, 844]] as const)
   }
 assert.equal(frameOf([{ x: 5, y: 5 }, { x: 6, y: 5 }], cam(1440, 810), limits).zoom, limits.max, 'a small fight is not looked at from nearer than the limit');
 assert.equal(frameOf([{ x: 5, y: 5 }, { x: 90, y: 5 }], cam(1440, 810), limits).zoom, limits.min);
+
+// A fight too large for the screen: its fullest part, never the empty middle between two halves.
+for (const [w, h, limit] of [[1440, 810, limits], [390, 844, onPhone], [844, 390, limits]] as const) {
+  const crowd = Array.from({ length: 24 }, (_, i) => ({ x: 30 + (i % 6), y: 30 + Math.floor(i / 6) }));
+  const stragglers = Array.from({ length: 8 }, (_, i) => ({ x: 40 + i * 6, y: 40 + i * 6 }));
+  const c = { ...cam(w, h), insets: { left: 0, right: 0, top: 56, bottom: 116 } };
+  const f = frameOf([...crowd, ...stragglers], c, limit);
+  const r = clearRect(c);
+  const seen = [...crowd, ...stragglers].filter((p) => Math.abs((p.x - f.x - (p.y - f.y)) * Math.SQRT1_2) * PX_PER_TILE * f.zoom < (r.x1 - r.x0) / 2 && Math.abs((p.x - f.x + p.y - f.y) * Math.SQRT1_2) * PX_PER_TILE * f.zoom * Math.sin(commandPitch(f.zoom)) < (r.y1 - r.y0) / 2);
+  assert(seen.length >= 0.7 * 32, `${w}x${h}: ${seen.length} of 32 units of a stretched fight are in the picture`);
+}
+
+// Space goes to the largest fight of the player's own, not to a larger one of others, nor to a small one where the last alert was.
+{
+  const line = (x: number, n: number, mine: boolean): Fighter[] => Array.from({ length: n }, (_, i) => ({ x, y: 20 + i, firing: true, mine }));
+  const [small, large, others] = [[...line(10, 1, true), ...line(12, 1, false)], [...line(50, 4, true), ...line(54, 4, false)], line(90, 12, false)];
+  assert.deepEqual(new Set(largestFight([...small, ...others, ...large])), new Set(large));
+  assert.deepEqual(new Set(largestFight([...small, ...others])), new Set(small));
+}
 
 const sim = new Simulation({
   matchId: 'SEAT', matchSeed: 3, tickRateHz: 20, inputDelayTicks: 1, mapId: 'random', bigFights: true,

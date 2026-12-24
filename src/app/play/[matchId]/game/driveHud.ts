@@ -22,6 +22,8 @@ const POINTS: readonly (readonly [number, string])[] = [[0, 'N'], [45, 'NE'], [9
 
 export interface DriveHudInput extends GunHudInput {
   dpr: number;
+  /** Large screens draw all of it this much larger; w, h, markAt and pxPerTile are in units of that size. */
+  scale: number;
   /** The last input came from a gamepad: name its buttons. */
   pad: boolean;
   /** Bearings (degrees) worth knowing: enemies in sight, the bases, an attack. */
@@ -54,7 +56,7 @@ export function bearingOf(yaw: number): number {
 
 export function drawDriveHud(inp: DriveHudInput): void {
   const { ctx, w, h, pilot, sim } = inp;
-  ctx.setTransform(inp.dpr, 0, 0, inp.dpr, 0, 0);
+  ctx.setTransform(inp.dpr * inp.scale, 0, 0, inp.dpr * inp.scale, 0, 0);
   ctx.clearRect(0, 0, w, h);
   const unit = pilot.unit;
   ctx.save();
@@ -65,7 +67,7 @@ export function drawDriveHud(inp: DriveHudInput): void {
     ctx.restore();
     return;
   }
-  inp.unitMarks.draw({ ctx, w, h, sim, nationId: inp.nationId, riddenId: unit.id, aiming: inp.watch.aiming, alpha: inp.alpha, nowMs: inp.nowMs, sees: inp.sees });
+  inp.unitMarks.draw({ ctx, w, h, sim, nationId: inp.nationId, riddenId: unit.id, aiming: inp.watch.aiming, alpha: inp.alpha, nowMs: inp.nowMs, scale: inp.scale, sees: inp.sees });
   const armed = pilot.weaponOf(unit) !== null;
   if (armed) drawSplash(inp, unit);
   if (pilot.mode === 'first' && pilot.sight) drawSight(inp, unit);

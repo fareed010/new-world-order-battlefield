@@ -6,6 +6,7 @@ import { browser } from 'react-dom';
 import { resetProfile, saveProfile, PROFILE_KEY } from '@/lib/profile';
 import { clearHistory, finishedCount, HISTORY_KEY, NEWCOMER_MATCHES } from '@/lib/history';
 import { simpleControls, simpleControlsOn } from '@/lib/simpleControls';
+import { leftHanded } from '@/lib/leftHanded';
 import { fieldOrders, fieldOrdersOn } from '@/lib/fieldOrders';
 import { clearContacts, CONTACTS_KEY } from '@/lib/contacts';
 import { CAREER_KEY, career } from '@/lib/career';
@@ -21,7 +22,7 @@ import { Choice, Level, Order, Toggle } from '@/app/menu/controls';
 import { usePart } from '@/app/menu/parts';
 import { showToast } from '@/app/toasts/toastStore';
 import { GRAPHICS_CHOICES, damageNumbers, graphics, type GraphicsChoice } from '@/app/play/[matchId]/game/graphics';
-import { Column, KEYS, TOUCH, mouseRows } from '@/app/play/[matchId]/ControlsCard';
+import { Column, KEYS, TOUCH, flatRows, mouseRows } from '@/app/play/[matchId]/ControlsCard';
 import { useArmyKey } from '@/app/play/[matchId]/useArmyKey';
 import { useIsMac } from '@/app/play/[matchId]/useMedia';
 import { SETTINGS_PARTS, type SettingsPart } from './parts';
@@ -125,8 +126,16 @@ function Controls() {
   // The select-army key by what the keyboard prints (AZERTY: A), as the in-match controls card shows it.
   const armyKey = useArmyKey();
   const mac = useIsMac();
+  const left = useSyncExternalStore(leftHanded.subscribe, leftHanded.get, () => leftHanded.initial);
+  const picture = useSyncExternalStore(graphics.subscribe, graphics.get, () => graphics.initial);
+  const listed = (rows: Parameters<typeof flatRows>[0]) => (picture === '2d' ? flatRows(rows) : rows);
   return (
     <>
+      <div className="hidden any-pointer-coarse:block">
+        <div className="menu-options">
+          <Toggle id="pref-left-handed" label="Left-handed" note="On a touch screen: fire with the left thumb, drive with the right" value={left} onChange={(v) => leftHanded.set(v)} />
+        </div>
+      </div>
       {/* Only where there is a mouse or a trackpad, and keys: a tap gives orders already. */}
       <div className="hidden any-pointer-fine:block">
         <div className="menu-options">
@@ -137,13 +146,13 @@ function Controls() {
       {/* The mouse's long key labels need the full width (playtest 3); a touch screen lists its own gestures first (playtest 9). */}
       <div className="menu-keys grid gap-x-8 gap-y-6 md:grid-cols-2">
         <div className="hidden md:col-span-2 any-pointer-fine:block">
-          <Column title={simple ? 'Mouse, simple controls' : 'Mouse'} rows={mouseRows(simple, mac)} />
+          <Column title={simple ? 'Mouse, simple controls' : 'Mouse'} rows={listed(mouseRows(simple, mac))} />
         </div>
         <div className="hidden any-pointer-fine:block">
-          <Column title="Keys" rows={KEYS.map(([k, v]) => [k === 'Q' ? armyKey : k, v] as const)} />
+          <Column title="Keys" rows={listed(KEYS).map(([k, v]) => [k === 'Q' ? armyKey : k, v] as const)} />
         </div>
         <div className="pointer-coarse:order-first">
-          <Column title="Touch" rows={TOUCH} />
+          <Column title="Touch" rows={listed(TOUCH)} />
         </div>
       </div>
     </>

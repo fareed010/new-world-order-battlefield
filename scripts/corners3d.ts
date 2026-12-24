@@ -9,7 +9,7 @@
  *   snow   a snowy night, low graphics, reduced motion: no flights, a readable picture; the player leaves from a unit
  *   night  the same sky on medium graphics, with the flight down
  *   lost   the graphics card is taken away on the way in, on a unit, and once more at once; 3D comes back when asked for
- *   small  phones and a small window: no button of the battle covers another, is cut short or leaves the screen
+ *   small  phones and a small window, for either hand: no button of the battle covers another, is cut short or leaves the screen
  *   orders the line of Field orders after an attack lost everybody, on a desktop: its words stay wide enough to read
  *   fall   the nation falls while its player rides, with the fire and drive keys held, and the others fight on
  *
@@ -118,6 +118,8 @@ function misfits(): string[] {
     const r = a.getBoundingClientRect();
     if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) out.push(`${name(a)} leaves the screen`);
     if (a.tagName === 'BUTTON' && a.scrollWidth > a.clientWidth + 2) out.push(`${name(a)} is cut short`);
+    const cut = [...a.querySelectorAll<HTMLElement>('*')].find((w) => w.clientWidth > 1 && w.scrollWidth > w.clientWidth + 1 && getComputedStyle(w).textOverflow === 'ellipsis');
+    if (cut) out.push(`"${cut.textContent}" on ${name(a)} is cut short`);
     for (const b of things.slice(i + 1)) {
       if (a.contains(b) || b.contains(a)) continue;
       const q = b.getBoundingClientRect();
@@ -357,29 +359,35 @@ const CASES: Record<string, Case> = {
       await t.start({ map: 'deu', ai: 'russia:easy' });
       await t.until('the battlefield', (s) => s.drawing && s.tick > 5 && !s.opening && !s.away, 60_000);
       await t.run(arm);
-      for (const [width, height] of sizes) {
-        const at = `${width}x${height}`;
-        await t.page.setViewportSize({ width, height });
-        await fits(`command, ${at}`);
-        if (width < 1000) {
-          await press(/^Army/);
-          await fits(`an army selected, ${at}`);
-          await press('Map');
-          await fits(`the map open, ${at}`);
-          await t.shot(`map-${at}`);
-          await press('Map');
+      for (const hand of ['', ' left-handed']) {
+        await t.page.setViewportSize({ width: 844, height: 390 });
+        await press('Menu');
+        await press(`Fire with the ${hand ? 'left' : 'right'} thumb`);
+        await press('Menu');
+        for (const [width, height] of sizes) {
+          const at = `${width}x${height}${hand}`;
+          await t.page.setViewportSize({ width, height });
+          await fits(`command, ${at}`);
+          if (width < 1000) {
+            await press(/^Army/);
+            await fits(`an army selected, ${at}`);
+            await press('Map');
+            await fits(`the map open, ${at}`);
+            await t.shot(`map-${at.replace(' ', '-')}`);
+            await press('Map');
+          }
+          await t.page.keyboard.press('v');
+          await t.until('a ride', (s) => s.riding !== null && s.mode === 'third', 5000);
+          await fits(`riding, ${at}`);
+          if (width < 1000) {
+            await press('Whole map');
+            await fits(`the whole map while riding, ${at}`);
+            await t.shot(`ride-map-${at.replace(' ', '-')}`);
+            await press('Close');
+          }
+          await t.page.keyboard.press('Escape');
+          await t.until('the command view', (s) => s.riding === null && !s.away, 8000);
         }
-        await t.page.keyboard.press('v');
-        await t.until('a ride', (s) => s.riding !== null && s.mode === 'third', 5000);
-        await fits(`riding, ${at}`);
-        if (width < 1000) {
-          await press('Whole map');
-          await fits(`the whole map while riding, ${at}`);
-          await t.shot(`ride-map-${at}`);
-          await press('Close');
-        }
-        await t.page.keyboard.press('Escape');
-        await t.until('the command view', (s) => s.riding === null && !s.away, 8000);
       }
     },
   },
