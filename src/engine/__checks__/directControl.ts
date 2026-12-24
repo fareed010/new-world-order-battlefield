@@ -80,8 +80,11 @@ export class Field {
     this.priv.updateFog();
     return u;
   }
+  structure(p: PlayerState, typeId: string, tx: number, ty: number): Entity {
+    return this.priv.placeStructure(p, p.techTree.structures[typeId], tx, ty, true);
+  }
   wall(p: PlayerState, tx: number, ty: number): Entity {
-    return this.priv.placeStructure(p, p.techTree.structures['power_plant'], tx, ty, true);
+    return this.structure(p, 'power_plant', tx, ty);
   }
   step(...cmds: [string, Body][]): void {
     this.sim.step(cmds.map(([playerId, c]) => ({ ...c, playerId, tick: this.sim.tick + 1, seq: this.seq++ }) as unknown as GameCommand));

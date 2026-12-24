@@ -5,7 +5,7 @@
  *   npm run fights                      with the rules of a new match, about half a minute
  *   npm run fights -- --before          the same fights without MatchConfig.bigFights
  *   npm run fights -- --seeds=12        more fights of each kind (default 6)
- *   npm run fights -- --only=fights     only 'fights', 'driver' or 'matches'
+ *   npm run fights -- --only=fights     only 'fights', 'driver', 'matches' or 'rides'
  *
  * A report, not a check: bigFights.ts holds a few of these numbers to their bounds. Same seed, same numbers.
  */
@@ -90,6 +90,11 @@ export class Battle {
 
   army(side: 0 | 1): Entity[] {
     return this.sim.state.entities.filter((e) => e.kind === 'unit' && e.hp > 0 && e.ownerId === this.sides[side].id);
+  }
+
+  goal(): { x: number; y: number } {
+    const { width: W, height: H } = this.sim.state;
+    return { x: (W >> 1) * S + S * 4, y: (H >> 1) * S };
   }
 
   /** Attack-move to where the other army came from. */
@@ -195,6 +200,15 @@ const DECIDE_EVERY = 5;
 /** The battle keeps its size by reinforcements from behind. */
 const REINFORCE_TICKS = 100;
 
+/** What a driver knows of the battle. */
+interface Field {
+  sim: Simulation;
+  army(side: 0 | 1): Entity[];
+  below(n: number): number;
+  /** Where he looks for the enemy while he sees none. */
+  goal(me: Entity): { x: number; y: number };
+}
+
 /**
  * Careful play by simple rules a person follows: front to the nearest enemy and at the end of its own reach, smoke when
  * hit, behind a rock when a third of the hull is gone and there is one near, out of contact with a third left, and back
@@ -207,7 +221,7 @@ class Driver {
   private quietSince = 0;
   private lowest = 0;
 
-  orders(b: Battle, me: Entity, play: Play): Body[] {
+  orders(b: Field, me: Entity, play: Play): Body[] {
     const { sim } = b;
     const { state } = sim;
     const vis = sim.getVisibility(me.ownerId);
@@ -220,7 +234,10 @@ class Driver {
     const wobble = b.below(17) - 8;
     if (!near) {
       if (play === 'careful' && this.away && !this.mended(b, me, false)) go(null, 0);
-      else go((headingOf((state.width >> 1) * S + S * 4 - me.x || 1, (state.height >> 1) * S - me.y) + wobble) & 255, 1);
+      else {
+        const to = b.goal(me);
+        go((headingOf(to.x - me.x || 1, to.y - me.y) + wobble) & 255, 1);
+      }
       out.push({ type: 'FIRE_AT', unitId: me.id, aim: null });
       return out;
     }
@@ -262,7 +279,7 @@ class Driver {
   }
 
   /** The nearest place within three tiles where rock stands between it and the enemy, or null. */
-  private behind(b: Battle, me: Entity, foe: { x: number; y: number }): { x: number; y: number } | null {
+  private behind(b: Field, me: Entity, foe: { x: number; y: number }): { x: number; y: number } | null {
     const { state } = b.sim;
     let best: { x: number; y: number } | null = null;
     for (let dy = -3; dy <= 3; dy++) {
@@ -278,7 +295,7 @@ class Driver {
   }
 
   /** Mended, or nothing has mended it for twenty seconds out of contact. */
-  private mended(b: Battle, me: Entity, contact: boolean): boolean {
+  private mended(b: Field, me: Entity, contact: boolean): boolean {
     const { tick } = b.sim;
     if (contact || me.hp > this.lowest) this.quietSince = tick;
     this.lowest = me.hp;
@@ -357,8 +374,16 @@ export class AIMatch {
     this.ais = config.players.map((p) => new AIController(this.sim, p.id, level, new Set()));
   }
 
-  step(): void {
-    this.sim.step(this.ais.flatMap((ai) => ai.update().map((c, seq) => ({ ...c, playerId: ai.playerId, tick: this.sim.tick + 1, seq }) as GameCommand)).sort(compareCommands));
+  /** `orders`: what a player of the first nation does himself, with the unit he drives out of his AI's hands. */
+  step(orders: readonly Body[] = [], ridden = -1): void {
+    this.sim.step(
+      this.ais
+        .flatMap((ai, i) => {
+          const own = ai.update().map((c) => ('unitIds' in c && i === 0 ? { ...c, unitIds: c.unitIds.filter((id) => id !== ridden) } : c));
+          return [...own.filter((c) => !('unitIds' in c) || c.unitIds.length), ...(i ? [] : orders)].map((c, seq) => ({ ...c, playerId: ai.playerId, tick: this.sim.tick + 1, seq }) as GameCommand);
+        })
+        .sort(compareCommands),
+    );
   }
 
   digest(): string {
@@ -390,14 +415,53 @@ export function match(seed: number, mapId: string, level: AIDifficulty, bigFight
   return out;
 }
 
+/** Ticks into a match from which somebody rides, and without contact until he takes another unit. */
+const RIDES_FROM = TICK_RATE_HZ * 240;
+const RIDE_PATIENCE = TICK_RATE_HZ * 60;
+const RIDE_LIMIT = TICK_RATE_HZ * 600;
+
+/** Whole matches between two AI nations, one with a player who rides its foremost tank, and the next when that is lost: each ride that met the enemy. */
+export function rides(seed: number, mapId: string, level: AIDifficulty, play: Play, bigFights: boolean, minutes = 20): DriveResult[] {
+  const m = new AIMatch(seed, mapId, level, bigFights);
+  const { sim } = m;
+  const rng = new Mulberry32(seed * 7919 + 13);
+  const ids = m.ais.map((ai) => ai.playerId);
+  const armed = (side: 0 | 1) => sim.state.entities.filter((e) => e.kind === 'unit' && e.layer === 'ground' && e.hp > 0 && e.ownerId === ids[side] && !!sim.getUnitDef(e)?.weapon);
+  const theirs = (me: { x: number; y: number }) => sim.state.entities.filter((e) => e.ownerId === ids[1] && e.hp > 0).reduce<Entity | null>((a, e) => (!a || tiles(me, e) < tiles(me, a) ? e : a), null);
+  const field: Field = { sim, army: armed, below: (n) => rng.nextU32() % n, goal: (me) => theirs(me) ?? me };
+  const out: DriveResult[] = [];
+  let ride: { me: Entity; driver: Driver; from: number; met: number; near: number; kills: number } | null = null;
+  const end = (fell: boolean) => {
+    if (ride && ride.met >= 0) out.push({ life: seconds(sim.tick - ride.met), inFight: seconds(ride.near), fell, kills: ride.me.kills - ride.kills });
+    ride = null;
+  };
+  while (sim.state.phase !== 'finished' && sim.tick < minutes * 60 * TICK_RATE_HZ) {
+    if (!ride && sim.tick >= RIDES_FROM && sim.tick % 20 === 0) {
+      const tanks = armed(0).filter((e) => (e.typeId === 'light_tank' || e.typeId === 'heavy_tank') && e.hp === e.maxHp && sim.tick - e.lastHitTick > 100);
+      const at = (e: Entity) => tiles(e, theirs(e) ?? e);
+      const me = tanks.sort((a, b) => at(a) - at(b) || a.id - b.id)[0];
+      if (me) ride = { me, driver: new Driver(), from: sim.tick, met: -1, near: 0, kills: me.kills };
+    }
+    const now = ride;
+    m.step(now && play !== 'auto' && sim.tick % DECIDE_EVERY === 0 ? now.driver.orders(field, now.me, play) : [], now && play !== 'auto' ? now.me.id : -1);
+    if (!now) continue;
+    if (now.met < 0 && (now.me.lastHitTick === sim.tick || now.me.lastFireTick === sim.tick)) now.met = sim.tick;
+    if (now.met >= 0 && armed(1).some((e) => tiles(e, now.me) <= FIGHT_TILES)) now.near++;
+    if (now.me.hp <= 0) end(true);
+    else if (now.met >= 0 ? sim.tick - now.met > RIDE_LIMIT : sim.tick - now.from > RIDE_PATIENCE) end(false);
+  }
+  end(false);
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Report
 // ---------------------------------------------------------------------------
 
-type Job = { kind: 'fight'; seed: number; size: number; focus: boolean } | { kind: 'driver'; seed: number; play: Play } | { kind: 'match'; seed: number; mapId: string; level: AIDifficulty };
-type Done = Job & { result: FightResult | DriveResult | MatchResult };
+type Job = { kind: 'fight'; seed: number; size: number; focus: boolean } | { kind: 'driver'; seed: number; play: Play } | { kind: 'match'; seed: number; mapId: string; level: AIDifficulty } | { kind: 'rides'; seed: number; mapId: string; level: AIDifficulty; play: Play };
+type Done = Job & { result: FightResult | DriveResult | MatchResult | DriveResult[] };
 
-const run = (j: Job, big: boolean) => (j.kind === 'fight' ? fight(j.seed, j.size, big, j.focus) : j.kind === 'driver' ? driven(j.seed, j.play, big) : match(j.seed, j.mapId, j.level, big));
+const run = (j: Job, big: boolean) => (j.kind === 'fight' ? fight(j.seed, j.size, big, j.focus) : j.kind === 'driver' ? driven(j.seed, j.play, big) : j.kind === 'rides' ? rides(j.seed, j.mapId, j.level, j.play, big) : match(j.seed, j.mapId, j.level, big));
 const flag = (name: string, fallback: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1] ?? fallback;
 export const middle = (v: readonly number[], q = 0.5) => [...v].sort((a, b) => a - b)[Math.min(v.length - 1, Math.floor(v.length * q))] ?? 0;
 const mean = (v: readonly number[]) => v.reduce((a, b) => a + b, 0) / Math.max(1, v.length);
@@ -430,6 +494,8 @@ async function main(): Promise<void> {
   const only = flag('only', '');
   const jobs: Job[] = [];
   if (!only || only === 'matches') for (const level of ['easy', 'medium', 'normal'] as const) for (const mapId of ['random', 'usa', 'deu']) jobs.push({ kind: 'match', seed: 1, mapId, level });
+  if (!only || only === 'rides')
+    for (const play of ['careful', 'auto', 'careless'] as const) for (const level of ['easy', 'medium'] as const) for (const mapId of ['random', 'usa', 'deu']) for (const seed of seeds) jobs.push({ kind: 'rides', seed, mapId, level, play });
   if (!only || only === 'driver') for (const play of ['careful', 'auto', 'careless'] as const) for (let k = 1; k <= seeds.length * 4; k++) jobs.push({ kind: 'driver', seed: k, play });
   if (!only || only === 'fights') {
     for (const size of [20, 12, 6]) for (const seed of seeds) jobs.push({ kind: 'fight', seed, size, focus: false });
@@ -454,6 +520,14 @@ async function main(): Promise<void> {
     if (!d.length) continue;
     const life = d.map((r) => r.life);
     console.log(`tank in a lasting 12v12, ${play.padEnd(8)}: lives ${middle(life).toFixed(0)} s (mean ${mean(life).toFixed(0)}, quarters ${middle(life, 0.25).toFixed(0)}-${middle(life, 0.75).toFixed(0)}), ${middle(d.map((r) => r.inFight)).toFixed(0)} s of it near the enemy, fell in ${d.filter((r) => r.fell).length} of ${d.length}, ${mean(d.map((r) => r.kills)).toFixed(1)} kills`);
+  }
+  for (const level of ['easy', 'medium'] as const) {
+    for (const play of ['careful', 'auto', 'careless'] as const) {
+      const d = of<DriveResult[]>((j) => j.kind === 'rides' && j.play === play && j.level === level).flat();
+      if (!d.length) continue;
+      const life = d.map((r) => r.life);
+      console.log(`${level.padEnd(6)} matches, front tank, ${play.padEnd(8)}: ${d.length} rides live ${middle(life).toFixed(0)} s after the first shot (quarters ${middle(life, 0.25).toFixed(0)}-${middle(life, 0.75).toFixed(0)}), ${Math.round((100 * life.filter((v, i) => d[i].fell && v < 10).length) / life.length)}% end within 10 s, ${mean(d.map((r) => r.kills)).toFixed(1)} kills`);
+    }
   }
   for (const level of ['easy', 'medium', 'normal'] as const) {
     const m = of<MatchResult>((j) => j.kind === 'match' && j.level === level);

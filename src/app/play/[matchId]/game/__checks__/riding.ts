@@ -131,6 +131,26 @@ async function main(): Promise<void> {
   run(20);
   check(!sim.drivenUnitOf('me'), 'a unit driven before a reload is never handed back');
 
+  // Hurt and out of the fight, the unit is mended with nobody at the keys (MatchConfig.bigFights).
+  {
+    const match = new GameController({ ...config, matchId: 'MENDS', bigFights: true }, 'me', []);
+    match.views.mount(battle);
+    const inner = (match as unknown as { loop: { stepAvailable(n: number): number } }).loop;
+    const m = match.sim;
+    const me = m.getPlayer('me');
+    const hurt = (m as unknown as { spawnUnitNear(a: unknown, b: unknown, near: Entity): Entity }).spawnUnitNear(me, me.techTree.units['light_tank'], m.state.entities.find((e) => e.ownerId === 'me')!);
+    inner.stepAvailable(1);
+    hurt.hp = hurt.maxHp >> 1;
+    hurt.lastHitTick = m.tick;
+    match.views.enter(hurt);
+    for (let i = 0; i < 30 * 20; i++) inner.stepAvailable(1);
+    check(hurt.hp > hurt.maxHp * 0.6, `after 30 s without a key the hull is at ${Math.round((100 * hurt.hp) / hurt.maxHp)}% of the 50% it had`);
+    for (let i = 0; i < 60 * 20 && hurt.hp < hurt.maxHp; i++) inner.stepAvailable(1);
+    for (let i = 0; i < 20; i++) inner.stepAvailable(1);
+    check(hurt.hp === hurt.maxHp && !m.drivenUnitOf('me'), 'a whole unit nobody steers is not given back to itself');
+    match.dispose();
+  }
+
   // The unit falls: the view stays a moment, then goes on to the next armed one; E and V do nothing silly.
   let attacks = 0;
   c.attackWithArmy = () => void attacks++;
@@ -138,6 +158,7 @@ async function main(): Promise<void> {
   tank.hp = 0;
   run(1);
   check(views.pilot && views.mourning, 'the view is thrown out the moment its unit falls');
+  check(/^Hit from out of sight/.test(views.fallen?.last.cause ?? '') && /^You lasted 0:0\d and destroyed nothing/.test(views.fallen?.last.ride ?? ''), `the loss screen says ${JSON.stringify(views.fallen?.last)}`);
   press('v');
   check(views.mourning && c.cursorMode === 'normal', 'V does something while the unit falls');
   press('e');
@@ -219,6 +240,29 @@ async function main(): Promise<void> {
   place(lead, bx + 9, by + 3);
   views.pilot!.drive.x = bx + 9;
   run(1);
+
+  // Whoever shoots at the leader is answered by the squad that follows him, which then falls in again.
+  {
+    place(lead, bx + 2, by + 3);
+    place(mate, bx + 1, by + 5);
+    views.pilot!.drive.x = bx + 2;
+    views.pilot!.drive.z = by + 3;
+    mate.hp = mate.maxHp;
+    press('1');
+    run(3);
+    const sniper = (sim as unknown as { spawnUnitNear(a: unknown, b: unknown, near: Entity): Entity }).spawnUnitNear(sim.getPlayer('ai'), sim.getPlayer('ai').techTree.units['light_tank'], lead);
+    place(sniper, bx + 8, by + 3);
+    sniper.lastFireTargetId = lead.id;
+    lead.lastHitTick = sniper.lastFireTick = sim.tick;
+    run(3);
+    check(mate.order === 'attack' && mate.targetId === sniper.id && !mate.autoTarget && views.squad.order === 'follow', `the squad leaves its leader alone under fire (${mate.order}, ${views.squad.order})`);
+    sniper.hp = 0;
+    run(25);
+    check(mate.order !== 'attack' && gap() < 5, 'the squad does not fall in again after the answer');
+    views.squad.dismiss();
+    for (const e of [lead, mate]) Object.assign(e, { hp: e.maxHp, lastHitTick: -1 });
+    run(2);
+  }
 
   // R: the unit drives on by itself with its player in the seat, and gives the wheel back when steered.
   place(lead, bx + 2, by + 3);
@@ -433,6 +477,7 @@ async function main(): Promise<void> {
   run(1);
   const options = views.fallen?.options ?? [];
   check(options.length === 2 && new Set(options.map((o) => o.id)).size === 2, 'the choice after a loss is not the units left');
+  check(options[0]?.id === mate.id && options[0].why === 'Fresh', `the way on by itself after a loss is ${options[0]?.name} (${options[0]?.why})`);
   press('2');
   check(views.mourning, 'a key pressed as the unit fell already chose');
   await new Promise((r) => setTimeout(r, 500));
@@ -442,6 +487,7 @@ async function main(): Promise<void> {
   // Y: the ridden unit flies back to where the last one fell, its player with it.
   {
     const ridden = views.pilot!.unit!;
+    ridden.lastHitTick = -1;
     const me = sim.getPlayer('me');
     const land = sim.groundRegionAt(home.x, home.y + 4);
     const rows = Array.from({ length: sim.state.height }, (_, i) => i).filter((i) => Math.abs(i - home.y) >= 22 && sim.groundRegionAt(home.x, i) === land);

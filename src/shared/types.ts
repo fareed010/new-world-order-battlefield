@@ -343,8 +343,12 @@ export const PARKED_HOLD_MS = 45_000;
  * 94: (globe loop 111) with bigFights a Regular AI brings up to three guns that fire in an arc from minute eight, and
  *     Seasoned decides more quickly and sends no trickle after a wave; every nation's bonuses changed by a few percent, so
  *     that they are even at Regular as well. Older matches play as before.
+ * 95: (globe loop 112) with bigFights heavy shells are aimed ahead of a moving driver, also those fired by hand at the ground
+ *     beside him; repair waits for the driver too; AI nations finish a
+ *     beaten rival with everything they have; Seasoned and Ruthless attack every two minutes with larger armies. Older matches
+ *     play as before.
  */
-export const SIM_VERSION = 94;
+export const SIM_VERSION = 95;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

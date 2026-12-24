@@ -37,7 +37,7 @@ import { getGameController, type HudSnapshot } from './game/controller';
 import { parkedNotice, slowNotice, waitingNotice } from './game/waitingNotice';
 import type { MatchStatsRow } from './game/results';
 import { goalOrder, goalWinText } from './game/operationGoal';
-import { MISSION_SECONDS, TOUCH_TIP_TEXT, connectionLostCopy, desyncCopy, missionShortText, missionText, spaceAlertTarget } from './game/hudText';
+import { MISSION_SECONDS, TOUCH_TIP_TEXT, connectionLostCopy, desyncCopy, missionShortText, missionText } from './game/hudText';
 import MatchStats from './MatchStats';
 import HudErrorBoundary from './HudErrorBoundary';
 import SkirmishEnded from './SkirmishEnded';
@@ -672,7 +672,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     navigateAway(exitHref);
   };
   // The chip Space jumps to (the controller's Space key uses the same pick): only it says 'or Space'.
-  const spaceAlertId = spaceAlertTarget(hud.alerts)?.id;
+  const spaceAlertId = hud.spaceAlert ?? undefined;
   // The Build sheet's fixed message line: why the last tap did nothing, else the newest alert.
   const sheetAlert = hud.alerts[0];
   const sheetMessage = hud.roleHint ? { text: hud.roleHint, tone: 'warn' as const } : sheetAlert ? { text: sheetAlert.text, tone: sheetAlert.tone } : null;
@@ -969,11 +969,12 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       attackArmyCount={hud.attackArmyCount}
       attackArmyStrength={hud.attackArmyStrength}
       attackArmyInfantry={hud.attackArmyInfantry}
-      attackArmySiege={hud.attackArmySiege}
+      armyMix={hud.armyMix}
       harvesters={hud.harvesters}
       harvestersStalled={hud.harvestersStalled}
       onShowHarvester={() => ctrl.showStalledHarvester()}
       onSell={() => ctrl.armSell()}
+      onGiveUp={guardBack ? () => setBackConfirm(true) : undefined}
       onCancelQueues={() => {
         ordersUsed();
         ctrl.cancelQueues();

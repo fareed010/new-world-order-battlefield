@@ -55,7 +55,28 @@ export function inTrouble(sim: Simulation, units: readonly Entity[], x: number, 
   return best;
 }
 
-/** Up to three different armed units to go on with after a loss: the nearest, one under fire, the strongest. */
+/** A fresh tank this near (tiles) to where the last unit fell is still at the front. */
+const FRONT_TILES = 24;
+/** Hull (share) below which a unit is no fresh start, and tiles that count as much as a hundred credits of price. */
+const FRESH_HULL = 0.6;
+const TILES_PER_100 = 2;
+
+/** The best tank near the front that nobody shoots at: the way on by itself is not into the fire that ended the last ride. */
+function fresh(sim: Simulation, units: readonly Entity[], x: number, y: number): Entity | null {
+  const since = sim.tick - UNDER_FIRE_S * sim.config.tickRateHz;
+  const aimed = new Set(sim.state.entities.flatMap((e) => (e.targetId !== null && (e.kind === 'structure' || e.order === 'attack') ? [e.targetId] : [])));
+  let best: Entity | null = null;
+  let most = -Infinity;
+  for (const e of units) {
+    const def = sim.getUnitDef(e);
+    if (def?.category !== 'vehicle' || e.layer !== 'ground' || e.hp < e.maxHp * FRESH_HULL || e.lastHitTick >= since || aimed.has(e.id) || distance(e, x, y) > FRONT_TILES) continue;
+    const worth = def.cost / 100 - distance(e, x, y) / TILES_PER_100;
+    if (worth > most) [best, most] = [e, worth];
+  }
+  return best;
+}
+
+/** Up to three different armed units to go on with after a loss: a fresh tank at the front, the nearest, one under fire, the strongest. */
 export function afterLoss(sim: Simulation, units: readonly Entity[], x: number, y: number, squad: ReadonlySet<EntityId>): RideOption[] {
   let left = units.filter((e) => e.hp > 0 && e.transportId === null && sim.getUnitDef(e)?.weapon);
   const out: RideOption[] = [];
@@ -64,11 +85,12 @@ export function afterLoss(sim: Simulation, units: readonly Entity[], x: number, 
     left = left.filter((o) => o !== e);
     out.push({ id: e.id, typeId: e.typeId, name: sim.getUnitDef(e)?.name ?? e.typeId, why, hull: e.hp / e.maxHp, tiles: Math.round(distance(e, x, y)) });
   };
+  take(fresh(sim, left, x, y), 'Fresh');
   const near = bestRide(sim, left, x, y);
   take(near, near && squad.has(near.id) ? 'Your squad' : 'Closest');
   take(inTrouble(sim, left, x, y), 'Under fire');
   const price = (e: Entity) => sim.getUnitDef(e)?.cost ?? 0;
-  take(left.reduce<Entity | null>((a, e) => (!a || price(e) > price(a) ? e : a), null), 'Strongest');
+  if (out.length < 3) take(left.reduce<Entity | null>((a, e) => (!a || price(e) > price(a) ? e : a), null), 'Strongest');
   if (out.length < 3) take(bestRide(sim, left, x, y), 'Also near');
   return out;
 }

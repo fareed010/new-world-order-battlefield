@@ -5,9 +5,9 @@
 
 import type { UnitDefinition } from '@/config/units';
 import { VETERANCY_RANKS } from '@/config/veterancy';
-import { SUBTILES_PER_TILE, type Entity, type IncomingShell, type Simulation } from '@/engine';
+import { SUBTILES_PER_TILE, entityCenter, type Entity, type IncomingShell, type Simulation } from '@/engine';
 import { TICK_RATE_HZ } from '@/shared/types';
-import { CTA, DIM, HOSTILE, INK, OPTICS, READY, RIM, SHADOW, VEIL, WARN, figure, line, text } from './hudInk';
+import { CTA, DIM, HOSTILE, PLATE, INK, OPTICS, READY, RIM, SHADOW, VEIL, WARN, figure, line, text } from './hudInk';
 import type { Point } from './iso';
 import type { CoverSpot } from './seatWatch';
 import { turnBetween, type Pilot, type Vec3 } from './pilot';
@@ -538,7 +538,8 @@ export function drawAimers({ ctx, w, h, pilot }: GunHudInput, unit: Entity, aime
   const at = Math.min(w, h) * 0.24;
   line(ctx, HOSTILE, 3, () => {
     for (const e of aimers) {
-      const a = turnBetween(pilot.lookYaw, Math.atan2(e.y - unit.y, e.x - unit.x)) - Math.PI / 2;
+      const c = entityCenter(e);
+      const a = turnBetween(pilot.lookYaw, Math.atan2(c.y - unit.y, c.x - unit.x)) - Math.PI / 2;
       if (Math.abs(a + Math.PI / 2) < AHEAD) continue;
       ctx.moveTo(w / 2 + Math.cos(a - 0.05) * at, h / 2 + Math.sin(a - 0.05) * at);
       ctx.arc(w / 2, h / 2, at, a - 0.05, a + 0.05);
@@ -564,6 +565,15 @@ export function drawCover(inp: GunHudInput, unit: Entity, at: CoverSpot): void {
       ctx.lineTo(tx - ox * 8 + oy * 10, ty - oy * 8 - ox * 10);
     });
   }
+  // A dark shield under the green one, for grass and foliage.
+  ctx.fillStyle = PLATE;
+  ctx.beginPath();
+  ctx.moveTo(x - 13, y - 15);
+  ctx.lineTo(x + 13, y - 15);
+  ctx.lineTo(x + 13, y + 1);
+  ctx.lineTo(x, y + 15);
+  ctx.lineTo(x - 13, y + 1);
+  ctx.fill();
   line(ctx, READY, 2.5, () => {
     ctx.moveTo(x - 8, y - 10);
     ctx.lineTo(x + 8, y - 10);
@@ -576,19 +586,49 @@ export function drawCover(inp: GunHudInput, unit: Entity, at: CoverSpot): void {
   ctx.globalAlpha = 1;
 }
 
+/** The line over the crosshair where danger is named. */
+const dangerY = ({ h }: GunHudInput) => h / 2 - Math.min(146, h * 0.2);
+/** Fewer guns than this ahead are an ordinary fight. */
+const GUNS_AHEAD = 3;
+
+/** Before contact, how many guns the unit drives in front of; in it, how many aim at it, and that there is no cover. */
+export function drawDanger(inp: GunHudInput, { aimers, ahead, bare, shells }: { aimers: readonly Entity[]; ahead: number; bare: boolean; shells: readonly IncomingShell[] }): void {
+  if (shells.length) return;
+  const { ctx, w } = inp;
+  if (bare) text(ctx, `${aimers.length} AIM AT YOU, NO COVER: BACK OFF`, w / 2, dangerY(inp), HOSTILE, 22);
+  else if (aimers.length >= GUNS_AHEAD) text(ctx, `${aimers.length} AIM AT YOU`, w / 2, dangerY(inp), HOSTILE, 22);
+  else if (ahead >= GUNS_AHEAD && ahead > aimers.length) text(ctx, `${ahead} GUNS REACH YOU AHEAD`, w / 2, dangerY(inp), WARN, 22);
+}
+
+/** What did it, still in sight: a mark over it. The loss screen names it, and keeps the middle to itself. */
+export function drawKiller({ ctx, w, h, markAt }: GunHudInput, killer: Entity): void {
+  const c = entityCenter(killer);
+  if (!markAt(c.x / SUBTILES_PER_TILE, c.y / SUBTILES_PER_TILE, killer.kind === 'structure' ? 1.6 : 0.9, spot)) return;
+  const { x, y } = spot;
+  if (Math.abs(x - w / 2) < Math.min(360, w / 2) && y > h * 0.18 && y < h * 0.65) return;
+  line(ctx, HOSTILE, 3, () => {
+    ctx.moveTo(x - 9, y - 12);
+    ctx.lineTo(x, y);
+    ctx.lineTo(x + 9, y - 12);
+  });
+}
+
 /** A shell on its way to the player: the ground it will burst on, closing in as it comes, and what to do. */
 export function drawIncoming(inp: GunHudInput, unit: Entity, shells: readonly IncomingShell[]): void {
   const { ctx, sim } = inp;
   let under = false;
+  const [vx, vy] = [unit.x - unit.prevX, unit.y - unit.prevY];
   for (const s of shells) {
     const [x, z] = [s.x / SUBTILES_PER_TILE, s.y / SUBTILES_PER_TILE];
     const come = Math.min(1, Math.max(0, (sim.tick + inp.alpha - s.firedTick) / Math.max(1, s.landTick - s.firedTick)));
-    under ||= Math.hypot(unit.x - s.x, unit.y - s.y) <= s.radiusTiles * SUBTILES_PER_TILE;
+    // Where it is by then, if it goes on like this.
+    const left = s.landTick - sim.tick;
+    under ||= Math.hypot(unit.x + vx * left - s.x, unit.y + vy * left - s.y) <= s.radiusTiles * SUBTILES_PER_TILE;
     onGround(inp, x, z, s.radiusTiles, HOSTILE, 2.5);
     onGround(inp, x, z, s.radiusTiles * (1 - come), WARN, 2);
   }
   // Between the wedges that point at shooters and the damage numbers over the target.
-  if (under) text(ctx, 'SHELL INCOMING: MOVE', inp.w / 2, inp.h / 2 - Math.min(146, inp.h * 0.2), WARN, 24);
+  if (under) text(ctx, vx || vy ? 'SHELL INCOMING: TURN' : 'SHELL INCOMING: MOVE', inp.w / 2, dangerY(inp), WARN, 24);
 }
 
 function onGround(inp: GunHudInput, x: number, z: number, r: number, color: string, width: number): void {

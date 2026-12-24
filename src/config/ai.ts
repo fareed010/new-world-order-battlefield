@@ -115,6 +115,8 @@ export interface DifficultyProfile {
    * Absent = none.
    */
   reinforce?: { units: number; intervalTicks: number };
+  /** Sends everything at a rival that earns nothing any more and has far fewer units (AI_FINISH_TIMES). Absent = no. */
+  finishes?: true;
   /** Build order (structure ids by role-independent id; skipped if not in the tech tree). */
   buildOrder: readonly string[];
 }
@@ -334,6 +336,7 @@ export const BIG_AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
   },
   medium: {
     ...LASTING_AI_DIFFICULTIES.medium,
+    finishes: true,
     firstWave: 8,
     waveGrowth: 5,
     maxWave: 32,
@@ -347,7 +350,10 @@ export const BIG_AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
   normal: {
     // Without fresh units trickling after a wave: they wait and attack with the next one.
     ...STEADY_AI_DIFFICULTIES.normal,
+    finishes: true,
     thinkIntervalTicks: 15,
+    // A wave every 90 s went at the defences before the next army stood: with two minutes it beats Regular in 64% of 90 matches, not in half.
+    waveIntervalTicks: MINUTE * 2,
     firstWave: 10,
     waveGrowth: 5,
     maxWave: 40,
@@ -356,14 +362,16 @@ export const BIG_AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     maxArmyCeiling: 72,
   },
   hard: {
-    ...LASTING_AI_DIFFICULTIES.hard,
+    // As Seasoned: nobody trickles after a wave.
+    ...STEADY_AI_DIFFICULTIES.hard,
+    finishes: true,
+    waveIntervalTicks: MINUTE * 2,
     firstWave: 12,
     waveGrowth: 8,
     maxWave: 50,
     maxArmy: 50,
     maxArmyGrowth: 15,
     maxArmyCeiling: 90,
-    reinforce: { units: 8, intervalTicks: MINUTE / 2 },
   },
 };
 
@@ -374,6 +382,10 @@ export const AI_FORM_UP_ABREAST = 9;
 /** It goes once so many percent are there, or this long after the slowest should have been. */
 export const AI_FORM_UP_READY_PCT = 80;
 export const AI_FORM_UP_PATIENCE_TICKS = TICK_RATE_HZ * 10;
+
+/** An army this many times as large as that of a rival without income goes to finish it, whoever is at home every so often. */
+export const AI_FINISH_TIMES = 3;
+export const AI_FINISH_INTERVAL_TICKS = MINUTE / 2;
 
 /** The profiles a match with these settings plays by. */
 export function aiProfiles(config: { steadyWar?: boolean; lastingOre?: boolean; bigFights?: boolean }): Record<AIDifficulty, DifficultyProfile> {

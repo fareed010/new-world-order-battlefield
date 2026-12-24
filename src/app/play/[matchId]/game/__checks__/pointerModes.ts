@@ -47,6 +47,7 @@ import type { Entity, PlayerState } from '@/engine/types';
 import { ROLE_MILITARY, ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT } from '@/shared/roles';
 import { RALLY_FLAG_COLOR } from '../renderer';
 import { gridToScreen } from '../iso';
+import { Assault } from '../assault';
 import { attackCounterText, type AttackKiller } from '../hudText';
 import { refinerySpot } from '@/engine/placementHint';
 
@@ -1060,17 +1061,17 @@ async function main() {
     key('e');
     const army = sim.state.entities.filter((e) => e.ownerId === 'me' && e.kind === 'unit' && e.hp > 0 && sim.getUnitDef(e)?.weapon);
     check(army.length > 0 && army.every((u) => c.selection.has(u.id)), 'E selects the army for the ATTACK');
-    check(/Attacking with|Gathering/.test(hintText()), `E sends the army in (hint: ${hintText()})`);
-    // Playtest 9: a mixed army (fast buggy, slow riflemen) marches to the gather point in speed bands,
-    // the slowest first, so the buggy does not reach the enemy alone at the head of a column.
-    const pg = p as unknown as { goIn: { bands: { ids: number[]; atTick: number }[] } | null; march: { gather: unknown } | null };
+    check(/Attacking with|forming a line/.test(hintText()), `E sends the army in (hint: ${hintText()})`);
+    // Playtest 9, loop 112: a mixed army (fast buggy, slow riflemen) leaves for its line slowest first, so the buggy does not reach the enemy alone at the head of a column.
+    const pg = p as unknown as { march: { groups: { ids: number[]; leaves: number; sent: boolean }[] } | null };
     const fast = me.techTree.unitIds.find((id) => me.techTree.units[id].weapon && me.techTree.units[id].speed >= 40 && me.techTree.units[id].category === 'vehicle');
     check(!!fast, 'setup: a fast armed vehicle type');
     const buggy = sp.spawnUnitNear(me, me.techTree.units[fast!], yard);
     p.hint = null;
     c.attackWithArmy(true);
     if (pg.march) {
-      check(!!pg.goIn && pg.goIn.bands.some((b) => b.ids.includes(buggy.id)), `gather leg: the fast ${fast} waits for a later band (${JSON.stringify(pg.goIn?.bands)})`);
+      const group = pg.march.groups.find((g) => g.ids.includes(buggy.id));
+      check(!!group && !group.sent && group.leaves > sim.tick, `the fast ${fast} leaves after the slow ones (${JSON.stringify(group)})`);
     } else check(false, `setup: the army gathers first (hint: ${hintText()})`);
   }
 
@@ -1304,7 +1305,7 @@ async function main() {
       if (army.length < 2) check(false, 'setup: Iran starts with two armed units');
       else {
         ap2.attackGroup = army.map((u) => u.id);
-        ap2.march = { ids: [], target: { x: 0, y: 0 }, gather: { x: 0, y: 0 }, firstArrivalS: null, startS: 0, hp: new Map() };
+        ap2.march = new Assault({ sim: ic.sim, nationId: 'me', order: () => true, strength: () => 1 }, army.map((u) => u.id), { x: 0, y: 0 });
         ap2.following = true;
         cmds.length = 0;
         ic.recallArmy();
@@ -1343,45 +1344,36 @@ async function main() {
           `a new ATTACK clears the last wipe's lesson (group ${ap2.attackGroup.length}, lost ${ap2.lastAttackLost})`,
         );
         ic.recallArmy();
-        // Playtest 12: hit while strung out, the march regroups on its centre (the lead falls back) instead
-        // of sending everyone at the enemy at once; a second hit waits for the regroup.
+        // Loop 112: struck on the way to its line, whoever still waits to leave goes at once, and nobody falls back.
         {
           type MP = {
-            march: { ids: number[]; target: { x: number; y: number }; gather: { x: number; y: number }; firstArrivalS: number | null; startS: number; hp: Map<number, number>; regrouped?: true } | null;
-            goIn: unknown;
+            march: unknown;
             attackGroup: number[];
             attackPush: { idleSinceTick: number | null; resumes: number; manual: boolean } | null;
             advanceMarch(): void;
             advanceAttackPush(): void;
           };
           const mp = ip as unknown as MP;
-          const [lead, tail] = army;
-          const far = { x: ic.sim.state.width - 2, y: ic.sim.state.height - 2 };
-          const lx = lead.x;
-          const ly = lead.y;
-          // The lead is 12 tiles nearer the target than the tail.
-          lead.x = Math.min((ic.sim.state.width - 3) * S, tail.x + 12 * S);
-          lead.y = Math.min((ic.sim.state.height - 3) * S, tail.y + 12 * S);
-          mp.march = { ids: army.map((u) => u.id), target: far, gather: far, firstArrivalS: null, startS: 0, hp: new Map(army.map((u) => [u.id, u.hp])) };
-          mp.goIn = null;
-          mp.attackGroup = army.map((u) => u.id);
-          const leadHp = lead.hp;
-          lead.hp = leadHp - 1;
+          const lead = army[0];
+          const { width, height } = ic.sim.state;
+          const target = { x: lead.x > (width * S) / 2 ? 2 : width - 3, y: lead.y > (height * S) / 2 ? 2 : height - 3 };
+          const march = new Assault({ sim: ic.sim, nationId: 'me', order: (cmd) => (ip as unknown as { issue(c: unknown): boolean }).issue(cmd), strength: () => 1 }, army.map((u) => u.id), target);
+          march.begin();
+          const { groups } = march as unknown as { groups: { ids: number[]; leaves: number; sent: boolean }[] };
+          check(march.gathering && groups.length > 0, 'setup: the army forms a line');
+          const late = groups[groups.length - 1];
+          Object.assign(late, { leaves: ic.sim.tick + 1000, sent: false });
+          mp.march = march;
           cmds.length = 0;
           mp.advanceMarch();
-          const moves = cmds.filter((m) => m.type === 'MOVE') as unknown as { unitIds: number[]; attackMove: boolean; target: { x: number; y: number } }[];
-          const back = moves.find((m) => m.unitIds.includes(lead.id));
-          check(
-            !!mp.march?.regrouped && moves.length > 0 && moves.every((m) => m.target.x !== far.x || m.target.y !== far.y) && !!back && back.attackMove === false,
-            `march hit: regroups on its centre, the lead falls back, nobody goes at the target yet (sent ${JSON.stringify(moves)})`,
-          );
-          lead.hp = leadHp - 2;
-          cmds.length = 0;
+          check(!cmds.some((m) => m.type === 'MOVE'), 'march: a group leaves before its time');
+          const hitTick = lead.lastHitTick;
+          (march as unknown as { startTick: number }).startTick = ic.sim.tick - 1;
+          lead.lastHitTick = ic.sim.tick;
           mp.advanceMarch();
-          check(cmds.length === 0 && !!mp.march, `march hit again while regrouping: it waits for the regroup (sent ${JSON.stringify(cmds)})`);
-          lead.hp = leadHp;
-          lead.x = lx;
-          lead.y = ly;
+          const moves = cmds.filter((m) => m.type === 'MOVE') as unknown as { unitIds: number[]; attackMove: boolean }[];
+          check(moves.length === 1 && moves[0].attackMove && late.ids.every((id) => moves[0].unitIds.includes(id)), `march hit: the rest comes up at once, nobody falls back (sent ${JSON.stringify(moves)})`);
+          lead.lastHitTick = hitTick;
           mp.march = null;
           // An idle ATTACK force short of the enemy is sent on (playtest 12: it sat by an outpost for 3 minutes).
           for (const u of army) {

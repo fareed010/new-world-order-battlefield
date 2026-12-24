@@ -1,0 +1,256 @@
+/**
+ * Field Orders' one-tap ATTACK on its way: the army forms a line across its road, out of the enemy's reach, tanks in front
+ * and artillery behind, and goes in once most of its strength stands there. The slowest leave first, so that the quick ones
+ * do not wait alone near the enemy. Struck on the way, those who are there fight and the rest come up to them: to fall back
+ * under fire cost more than it saved. Everything goes out as ordinary MOVE orders. Pure TypeScript: the controller and the headless checks run the same march.
+ */
+
+import { isTilePassable, SUBTILES_PER_TILE as S, type Entity, type LocalCommand, type Simulation } from '@/engine';
+import { arcs } from '@/config/driving';
+import type { EntityId, PlayerId, TilePos } from '@/shared/types';
+import { goInBands } from './armyMarch';
+
+/** The front row stands this many tiles short of the target: out of reach of turrets and artillery. */
+export const LINE_TILES = 20;
+/** Units go to places in groups of this many, a group every GROUP_ROOM tiles along the line and from row to row. */
+const GROUP = 4;
+const GROUP_ROOM = 3;
+/** Groups side by side: a small army stands in one row, a large one gets as broad as this. */
+const ABREAST = 7;
+/** Within so many tiles of its place a unit has arrived. */
+const ARRIVED = 4.5;
+/** It goes in once this share of its strength is in place. */
+export const READY_SHARE = 0.8;
+/** A road is reckoned this much longer than the straight line, and this long (seconds) is added before the wait ends anyway. */
+const ROAD = 1.35;
+const PATIENCE_S = 20;
+/** Until its orders have reached a unit it still reads as idle. */
+const SETTLE_S = 2;
+/** A blow counts for this long (seconds). */
+const QUIET_S = 4;
+/** Longest that the quick ones are held back on the last stretch (seconds). */
+const GO_IN_HOLD_S = 14;
+
+export interface AssaultHost {
+  readonly sim: Simulation;
+  readonly nationId: PlayerId;
+  /** Queue one order; false = it may not be sent now. */
+  order(cmd: LocalCommand): boolean;
+  /** What a unit counts for (unitStrength). */
+  strength(e: Entity): number;
+}
+
+/** It goes in, with `together` of its `of` units in place; `struck`: on the way there it was fired on. */
+export interface AssaultNews {
+  together: number;
+  of: number;
+  struck: boolean;
+}
+
+/** What the player reads when it goes in. */
+export function assaultText({ together, of, struck }: AssaultNews): string {
+  const how = of === 1 ? '1 unit attacking' : together >= of ? `${of} units attacking together` : `${together} of ${of} units attacking, the rest close behind`;
+  return `${struck ? 'Line formed under fire' : 'Line formed'}: ${how}`;
+}
+
+interface Group {
+  ids: EntityId[];
+  at: TilePos;
+  leaves: number;
+  sent: boolean;
+}
+
+const far = (e: Entity, p: { x: number; y: number }) => Math.hypot(e.x / S - p.x - 0.5, e.y / S - p.y - 0.5);
+const middleOf = (es: readonly Entity[]) => ({ x: es.reduce((n, e) => n + e.x, 0) / es.length / S - 0.5, y: es.reduce((n, e) => n + e.y, 0) / es.length / S - 0.5 });
+
+export class Assault {
+  /** 'forming' = on the way to the line or waiting in it; 'in' = the last stretch, still sending groups; null = all are sent. */
+  phase: 'forming' | 'in' | null = null;
+  /** Middle of the line it forms. */
+  line: TilePos | null = null;
+  private ids: EntityId[];
+  private groups: Group[] = [];
+  private startTick = 0;
+  private until = 0;
+  private struck = false;
+
+  constructor(private readonly host: AssaultHost, ids: readonly EntityId[], readonly target: TilePos) {
+    this.ids = [...ids];
+  }
+
+  get gathering(): boolean {
+    return this.phase === 'forming';
+  }
+
+  /** Sends the army on its way. False = no order went out. */
+  begin(): boolean {
+    const army = this.living();
+    if (!army.length) return false;
+    this.form(army, LINE_TILES);
+    if (!this.groups.length) this.goIn(army);
+    return this.release();
+  }
+
+  /** The player gave these units orders of their own. */
+  drop(ids: ReadonlySet<EntityId>): void {
+    this.ids = this.ids.filter((id) => !ids.has(id));
+    for (const g of this.groups) g.ids = g.ids.filter((id) => !ids.has(id));
+    this.groups = this.groups.filter((g) => g.ids.length);
+    if (!this.ids.length) this.phase = null;
+  }
+
+  /** After every tick. */
+  step(): AssaultNews | null {
+    if (!this.phase) return null;
+    const { sim } = this.host;
+    const army = this.living();
+    if (!army.length) {
+      this.phase = null;
+      return null;
+    }
+    const struck = army.filter((e) => e.lastHitTick > this.startTick && sim.tick - e.lastHitTick < this.ticks(QUIET_S));
+    if (this.phase === 'in') {
+      if (struck.length) for (const g of this.groups) g.leaves = 0;
+      this.release();
+      if (this.groups.every((g) => g.sent)) this.phase = null;
+      return null;
+    }
+    // Shot at, nobody waits for his turn to leave.
+    if (struck.length) for (const g of this.groups) g.leaves = 0;
+    this.release();
+    this.struck ||= struck.length > 0;
+    if (sim.tick - this.startTick < this.ticks(SETTLE_S)) return null;
+    const placed = army.filter((e) => this.inPlace(e));
+    const ready = this.weight(placed) >= this.weight(army) * READY_SHARE;
+    const stuck = army.every((e) => e.order === 'idle') && this.groups.every((g) => g.sent);
+    if (!ready && !stuck && sim.tick < this.until) return null;
+    this.goIn(army);
+    this.release();
+    return { together: placed.length, of: army.length, struck: this.struck };
+  }
+
+  private ticks(seconds: number): number {
+    return seconds * this.host.sim.config.tickRateHz;
+  }
+
+  private living(): Entity[] {
+    const { sim, nationId } = this.host;
+    return this.ids.map((id) => sim.getEntity(id)).filter((e): e is Entity => !!e && e.hp > 0 && e.ownerId === nationId && e.transportId === null);
+  }
+
+  private weight(es: readonly Entity[]): number {
+    return es.reduce((n, e) => n + (this.host.strength(e) * e.hp) / e.maxHp, 0);
+  }
+
+  private speed(e: Entity): number {
+    return this.host.sim.getUnitDef(e)?.speed ?? 0;
+  }
+
+  private inPlace(e: Entity): boolean {
+    const g = this.groups.find((o) => o.ids.includes(e.id));
+    // Whoever fights beside his place is there.
+    return !!g && g.sent && far(e, g.at) <= (e.order === 'attack' ? ARRIVED * 2 : ARRIVED);
+  }
+
+  /** Tanks, then the rest, then whatever shoots in an arc; ships and aircraft keep to themselves. */
+  private rank(e: Entity): number {
+    const def = this.host.sim.getUnitDef(e);
+    if (def?.weapon && arcs(def.weapon)) return 3;
+    return def?.armorClass === 'heavy' ? 0 : def?.category === 'infantry' ? 2 : 1;
+  }
+
+  /** Every group's place in a line this many tiles short of the target, across the way there; none if the army is as near already. */
+  private form(army: readonly Entity[], back: number): void {
+    const { sim } = this.host;
+    const ground = army.filter((e) => e.layer !== 'air' && !e.naval);
+    this.groups = [];
+    this.startTick = sim.tick;
+    if (ground.length < 2) return;
+    const from = middleOf(ground);
+    const [dx, dy] = [from.x - this.target.x, from.y - this.target.y];
+    const len = Math.hypot(dx, dy);
+    if (len < back + ARRIVED * 1.5) return;
+    this.layOut(army, { x: this.target.x + (dx * back) / len, y: this.target.y + (dy * back) / len }, dx / len, dy / len);
+  }
+
+  /** The groups' places round `front`, with (ux, uy) pointing back the way the army comes from. */
+  private layOut(army: readonly Entity[], front: { x: number; y: number }, ux: number, uy: number): void {
+    const { sim } = this.host;
+    const lead = army.find((e) => e.layer !== 'air' && !e.naval);
+    if (!lead) return;
+    const start = { x: Math.floor(lead.x / S), y: Math.floor(lead.y / S) };
+    const across = (e: Entity) => -(e.x / S - front.x) * uy + (e.y / S - front.y) * ux;
+    const groups: Group[] = [];
+    let row = 0;
+    const kinds = new Map<string, Entity[]>();
+    // Of one rank and one speed, so that a group stays together.
+    for (const e of army) {
+      const own = e.layer === 'air' ? 'air' : e.naval ? 'sea' : `${this.rank(e)}`;
+      kinds.set(own, [...(kinds.get(own) ?? []), e]);
+    }
+    for (const kind of [...kinds.keys()].sort()) {
+      const units = kinds.get(kind)!;
+      const lone = kind === 'air' || kind === 'sea';
+      const size = lone ? units.length : GROUP;
+      const many = Math.ceil(units.length / size);
+      for (let done = 0; done < many; row++) {
+        const n = Math.min(ABREAST, many - done);
+        // Whoever stands farther to one side takes that side: nobody crosses the others' way.
+        const next = units.slice(done * size, (done + n) * size).sort((a, b) => across(a) - across(b) || a.id - b.id);
+        for (let k = 0; k < n; k++) {
+          const side = (k - (n - 1) / 2) * GROUP_ROOM;
+          const at = this.openNear({ x: Math.round(front.x + ux * row * GROUP_ROOM - uy * side), y: Math.round(front.y + uy * row * GROUP_ROOM + ux * side) }, start, lone);
+          const ids = next.slice(k * size, (k + 1) * size).map((e) => e.id);
+          if (at && ids.length) groups.push({ ids, at, leaves: 0, sent: false });
+        }
+        done += n;
+      }
+    }
+    this.groups = groups;
+    this.line = { x: Math.round(front.x), y: Math.round(front.y) };
+    // Everybody arrives together: each leaves as much later as it is quicker.
+    const road = (g: Group) => {
+      const units = g.ids.map((id) => sim.getEntity(id)!);
+      return Math.max(...units.map((e) => (far(e, g.at) * ROAD * S) / Math.max(1, this.speed(e))));
+    };
+    const longest = Math.max(0, ...groups.map(road));
+    for (const g of groups) g.leaves = sim.tick + Math.round(longest - road(g));
+    this.until = sim.tick + Math.round(longest * ROAD) + this.ticks(PATIENCE_S);
+    this.phase = 'forming';
+  }
+
+  private openNear(at: TilePos, start: TilePos, any: boolean): TilePos | null {
+    const { sim } = this.host;
+    const { width, height } = sim.state;
+    for (let r = 0; r <= 6; r++)
+      for (let y = at.y - r; y <= at.y + r; y++)
+        for (let x = at.x - r; x <= at.x + r; x++) {
+          if (Math.max(Math.abs(x - at.x), Math.abs(y - at.y)) !== r || x < 0 || y < 0 || x >= width || y >= height) continue;
+          if (any || (isTilePassable(sim.state, x, y) && sim.sameGroundRegion(start, { x, y }))) return { x, y };
+        }
+    return null;
+  }
+
+  /** The last stretch, all to one place: the quick ones a little later. */
+  private goIn(army: readonly Entity[]): void {
+    const { sim } = this.host;
+    const from = middleOf(army);
+    const bands = goInBands(army.map((e) => ({ id: e.id, speed: this.speed(e) })), Math.hypot(from.x - this.target.x, from.y - this.target.y) * S);
+    this.groups = bands.map((b) => ({ ids: b.ids, at: this.target, leaves: sim.tick + Math.min(b.delayTicks, this.ticks(GO_IN_HOLD_S)), sent: false }));
+    this.startTick = sim.tick;
+    this.phase = 'in';
+  }
+
+  /** Orders for the groups whose time has come. */
+  private release(): boolean {
+    const { sim } = this.host;
+    let any = false;
+    for (const g of this.groups) {
+      if (g.sent || g.leaves > sim.tick) continue;
+      const ids = g.ids.filter((id) => (sim.getEntity(id)?.hp ?? 0) > 0);
+      g.sent = !ids.length || this.host.order({ type: 'MOVE', unitIds: ids, target: g.at, attackMove: true });
+      any ||= g.sent && ids.length > 0;
+    }
+    return any;
+  }
+}

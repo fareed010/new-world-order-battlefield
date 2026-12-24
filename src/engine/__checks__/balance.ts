@@ -131,7 +131,7 @@ function report(title: string, results: Result[], sideOf: (r: Result, seat: numb
   const ticks = results.map((r) => r.tick).sort((a, b) => a - b);
   const inTime = results.filter((r) => r.winner >= 0 && r.tick >= 10 * MINUTE && r.tick <= 18 * MINUTE).length;
   const undecided = results.filter((r) => r.winner < 0).length;
-  console.log(`${title}: ${results.length} matches, median ${quantile(ticks, 0.5).toFixed(1)} min (10%-90%: ${quantile(ticks, 0.1).toFixed(1)}-${quantile(ticks, 0.9).toFixed(1)}), ${Math.round((100 * inTime) / results.length)}% in 10-18 min, ${undecided} undecided`);
+  console.log(`${title}: ${results.length} matches, median ${quantile(ticks, 0.5).toFixed(1)} min (10%-90%: ${quantile(ticks, 0.1).toFixed(1)}-${quantile(ticks, 0.9).toFixed(1)}), ${Math.round((100 * inTime) / results.length)}% in 10-18 min, ${Math.round((100 * ticks.filter((t) => t > 20 * MINUTE).length) / results.length)}% longer than 20 min, ${undecided} undecided`);
   for (const [name, { won, played }] of [...table].sort((a, b) => b[1].won / b[1].played - a[1].won / a[1].played)) {
     // One standard error of a fair coin: smaller gaps from 50% are noise.
     console.log(`  ${name.padEnd(16)} ${String(Math.round((100 * won) / played)).padStart(3)}%  (${won}/${played}, noise +-${Math.round(50 / Math.sqrt(played))})`);

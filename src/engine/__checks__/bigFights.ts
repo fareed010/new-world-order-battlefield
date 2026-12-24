@@ -5,7 +5,9 @@
  * - a tank driven with care lasts at least three times as long in a lasting 12v12 as the 84 s it did before, one driven
  *   straight in still falls;
  * - a vehicle's front takes less than its flank, its rear more, whoever fires; an enemy who comes close is backed away from;
- * - a heavy shell at a driven unit is announced (SimState.incoming), misses one that drives on and hits one that stays;
+ * - a heavy shell at a driven unit is announced (SimState.incoming), also one fired by hand at the ground beside it; it misses
+ *   one that turns and hits one that stays or just drives on; guns that fire in an arc leave a moving driver for other targets;
+ * - a defence that aims at a driven unit is named on every side of its footprint;
  * - a driven unit mends by itself only out of contact, one that nobody drives never;
  * - a Regular's attack forms up first, larger than before, and two sims with their own AIs agree, private state included;
  * - a Regular brings a few guns that fire in an arc, never before their minute and never more than its profile says;
@@ -108,18 +110,19 @@ function checkStandOff(): void {
 }
 
 function checkShells(): void {
-  /** Ticks until the driven tank is hit by the gun; null = by none of its first three shells. */
-  const shelled = (big: boolean, moving: boolean): { announced: number; hit: number } => {
+  type Course = 'stays' | 'straight' | 'turns';
+  /** Tick of the first shell at the driven tank, and of its first hit; -1 = none before that shell and the next have landed. */
+  const shelled = (big: boolean, course: Course, byHand = false): { announced: number; hit: number } => {
     const f = field(big);
     const tank = f.unit(f.b, 'light_tank', 20, 40);
     const gun = f.unit(f.a, 'artillery', 28, 40);
     // Somebody unarmed who sees the tank for the gun.
     f.unit(f.a, 'engineer', 22, 42);
-    f.drive(tank, 64, moving ? 1 : 0, 'n-1');
+    f.drive(tank, 64, course === 'stays' ? 0 : 1, 'n-1');
+    if (byHand) f.step(['n-0', { type: 'FIRE_AT', unitId: gun.id, aim: { x: tank.x, y: tank.y + S } }]);
     let announced = -1;
-    for (let i = 0; i < 230; i++) {
-      // Round in a circle, so that it stays in reach.
-      if (moving && i % 5 === 0) f.drive(tank, (64 + i) & 255, 1, 'n-1');
+    for (let i = 0; i < 120 && (announced < 0 || f.sim.tick <= announced + BIG_FIGHTS.shellTicks); i++) {
+      if (course === 'turns' && announced > 0) f.drive(tank, 192, 1, 'n-1');
       else f.run(1);
       const [shell] = f.sim.state.incoming;
       if (shell && announced < 0) {
@@ -131,10 +134,47 @@ function checkShells(): void {
     }
     return { announced, hit: -1 };
   };
-  const [stays, drives, old] = [shelled(true, false), shelled(true, true), shelled(false, true)];
-  assert(stays.announced > 0 && stays.hit - stays.announced === BIG_FIGHTS.shellTicks, `a tank that stays was warned at ${stays.announced} and hit at ${stays.hit}`);
-  assert(drives.announced > 0 && drives.hit < 0, `a tank that drives on was hit at ${drives.hit}`);
+  for (const course of ['stays', 'straight'] as const) {
+    const r = shelled(true, course);
+    assert(r.announced > 0 && r.hit - r.announced === BIG_FIGHTS.shellTicks, `a tank that ${course} was warned at ${r.announced} and hit at ${r.hit}`);
+  }
+  const turns = shelled(true, 'turns');
+  assert(turns.announced > 0 && turns.hit < 0, `a tank that turned round under the shell was hit at ${turns.hit}`);
+  const [aimed, old] = [shelled(true, 'stays', true), shelled(false, 'straight')];
+  assert(aimed.announced > 0 && aimed.hit - aimed.announced === BIG_FIGHTS.shellTicks, `fired by hand beside a tank: warned at ${aimed.announced}, hit at ${aimed.hit}`);
   assert(old.announced < 0 && old.hit > 0, 'an older match has slow shells');
+
+  // A driver who moves is no bait: with a tank beside him, the guns shoot at that.
+  const f = field();
+  const bait = f.unit(f.b, 'light_tank', 22, 40);
+  const other = f.unit(f.b, 'light_tank', 20, 42);
+  const guns = [38, 40, 42].map((y) => f.unit(f.a, 'artillery', 28, y));
+  f.unit(f.a, 'engineer', 23, 43);
+  f.drive(bait, 0, -1, 'n-1');
+  f.run(12);
+  assert(guns.every((g) => g.targetId !== bait.id) && guns.some((g) => g.targetId === other.id), 'artillery turns on the driver who moves');
+}
+
+/** A defence reaches as far on every side of its footprint, and the mark on whoever aims at the player goes as far as it does. */
+function checkDefenceAim(): void {
+  const f = field();
+  const posts = Object.values(f.a.techTree.structures).filter((d) => d.weapon?.targets.includes('ground'));
+  const type = posts.reduce((a, b) => (b.footprint.w * b.footprint.h > a.footprint.w * a.footprint.h ? b : a));
+  assert(type.footprint.w >= 2, 'no defence of 2x2 to look at');
+  const reach = type.weapon!.rangeTiles;
+  const post = f.structure(f.a, type.id, 40, 40);
+  const [w, h] = [post.tileW, post.tileH];
+  for (const [x, y] of [[40 - reach, 40], [40 + w - 1 + reach, 40], [40, 40 - reach], [40, 40 + h - 1 + reach]]) {
+    const tank = f.unit(f.b, 'light_tank', x, y);
+    tank.hp = tank.maxHp = 1_000_000;
+    f.drive(tank, 0, 0, 'n-1');
+    f.run(40);
+    assert(post.targetId === tank.id && post.lastFireTick > 0, `a ${type.name} leaves the tank at ${x},${y} alone`);
+    const aiming = aimedBy(f.sim.state, tank, (e) => (e.kind === 'structure' ? f.sim.getStructureDef(e) : f.sim.getUnitDef(e))?.weapon?.rangeTiles ?? 0, () => true);
+    assert(aiming.includes(post), `a ${type.name} fires at the tank at ${x},${y} without a mark`);
+    tank.hp = 0;
+    f.run(2);
+  }
 }
 
 function checkRepair(): void {
@@ -152,6 +192,7 @@ function checkRepair(): void {
     return tank.hp - (tank.maxHp >> 1);
   };
   assert(mended(true, true, null) > 0, 'a driven tank out of contact does not mend');
+  assert(mended(true, true, null) <= Math.ceil(200 / BIG_FIGHTS.repair.everyTicks) * 5, 'it mends before its driver has kept his seat for a while');
   assert(mended(true, true, 100) === 0, 'it mends under fire');
   assert(mended(true, false, null) === 0, 'a tank nobody drives mends');
   assert(mended(false, true, null) === 0, 'it mends in an older match');
@@ -213,6 +254,7 @@ export function checkBigFights(): void {
   checkSides();
   checkStandOff();
   checkShells();
+  checkDefenceAim();
   checkRepair();
   checkSharedFire();
   console.log(`bigFights: ${checkFights()}; ${checkDriver()}; ${checkMatches()}`);

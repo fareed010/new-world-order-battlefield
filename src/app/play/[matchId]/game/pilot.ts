@@ -39,7 +39,7 @@ const REAIM_SUBTILES = 24;
 export const CONTROL_GRACE_TICKS = 6;
 /** Hands on the controls say so again after this many ticks without a change, so a lost connection can be told from a held key. */
 const REPEAT_TICKS = 20;
-/** Seconds without a key, a shot or the sight after which the unit looks after itself again. */
+/** Seconds without a key, a shot or the sight after which the unit looks after itself again: at once shooting back, or resting while its crew mends it. */
 const IDLE_RELEASE_S = 4;
 
 /** The middle of an aircraft over its lowest point, in tiles. */
@@ -313,14 +313,21 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     // own orders and shoots back by itself.
     const wants = this.abilityAsked || this.trigger || this.sight || Math.hypot(this.ahead, this.side) >= 0.2;
     if (wants) this.inputTick = sim.tick;
+    const idle = sim.tick - this.inputTick > IDLE_RELEASE_S * sim.config.tickRateHz;
     if (!this.driving) {
-      if (wants) this.driving = this.takeControls();
-    } else if (sim.tick - this.inputTick > IDLE_RELEASE_S * sim.config.tickRateHz) this.release();
+      if (wants || (idle && this.rests(u))) this.driving = this.takeControls();
+    } else if (idle && !this.rests(u)) this.release();
     else this.steerUnit(u);
     if (this.driving) this.aimGun(u);
     if (this.abilityAsked && this.driving && this.host.send({ type: 'USE_ABILITY', unitId: u.id })) this.abilityAsked = false;
     this.predict(u);
     return true;
+  }
+
+  /** Hurt, out of the fight and without orders of its own: it stays in the player's hands, because only a unit with a driver is mended. */
+  private rests(u: Entity): boolean {
+    const { sim } = this.host;
+    return !!sim.config.bigFights && u.hp < u.maxHp && (u.drive !== null || u.order === 'idle') && sim.tick - Math.max(u.lastHitTick, u.lastFireTick) > IDLE_RELEASE_S * sim.config.tickRateHz;
   }
 
   private steerUnit(u: Entity): void {

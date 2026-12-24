@@ -6,7 +6,7 @@
 import { SUBTILES_PER_TILE, type Entity, type Simulation } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
 import { drawnAt, type DrawnPlace } from './drawnAt';
-import { DIM, HOSTILE, INFO, READY, SHADOW, WARN, line } from './hudInk';
+import { DIM, HOSTILE, INFO, READY, SHADOW, WARN, line, text } from './hudInk';
 import { meetsBox, type PilotEyes } from './pilot';
 import { relationOf } from './relations';
 import type { Point } from './iso';
@@ -87,11 +87,22 @@ export class UnitMarks {
       triangle(ctx, sx, sy, aims ? 8 : enemy ? 6.5 : 4, COLOR[rel as keyof typeof COLOR] ?? DIM);
       if (aims) line(ctx, HOSTILE, 2, () => corners(ctx, sx, sy - 6, 14));
     }
+    for (const s of this.walls) {
+      if (!inp.aiming.has(s.id)) continue;
+      const [x, z] = [s.x / SUBTILES_PER_TILE + s.tileW / 2, s.y / SUBTILES_PER_TILE + s.tileH / 2];
+      if (!eyes.markAt(x, z, eyes.roofOf(s.typeId) + 0.12, this.at)) continue;
+      const { x: sx, y: sy } = this.at;
+      if (sx < -20 || sy < -20 || sx > w + 20 || sy > h + 20) continue;
+      ctx.globalAlpha = this.covered(x, eyes.heightAt(x, z) + eyes.roofOf(s.typeId) * 0.9, z, s) ? 0.5 : 0.95;
+      triangle(ctx, sx, sy, 8, HOSTILE);
+      line(ctx, HOSTILE, 2, () => corners(ctx, sx, sy - 6, 14));
+      text(ctx, (sim.getStructureDef(s)?.name ?? s.typeId).toUpperCase(), sx, sy - 34, HOSTILE, 17);
+    }
     ctx.globalAlpha = 1;
     if (this.shown.size > 200) this.shown.clear();
   }
 
-  private covered(x: number, y: number, z: number): boolean {
+  private covered(x: number, y: number, z: number, but?: Entity): boolean {
     const { eye } = this.eyes;
     const d = this.dir;
     d.x = x - eye.x;
@@ -104,6 +115,7 @@ export class UnitMarks {
     d.z /= length;
     if (this.eyes.groundToward(d, length - BODY) !== null) return true;
     for (const s of this.walls) {
+      if (s === but) continue;
       const x0 = s.x / SUBTILES_PER_TILE;
       const z0 = s.y / SUBTILES_PER_TILE;
       const y0 = this.eyes.heightAt(x0 + s.tileW / 2, z0 + s.tileH / 2);

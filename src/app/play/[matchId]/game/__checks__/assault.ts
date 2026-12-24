@@ -1,0 +1,39 @@
+/** Field orders' Attack arrives as an army, not as a column, and a player who only does what they say beats Recruit. Run by test:relay. */
+import assert from 'node:assert/strict';
+import { NO_ARMY, nextToTrain, type TrainOption } from '../armyAdvice';
+import { sendArmy } from './assaultField';
+import { Follower } from './follower';
+
+const middle = (ns: readonly number[]) => [...ns].sort((a, b) => a - b)[ns.length >> 1];
+
+// What to train: tanks first, then what the army lacks; nothing while only soldiers can be paid for beside a factory.
+{
+  const unit = (id: string, cost: number, warhead: string, infantry = false, available = true): TrainOption => ({ id, cost, warhead, infantry, available });
+  const all = [unit('rifleman', 75, 'small_arms', true), unit('rocket_trooper', 225, 'ap_rocket', true), unit('recon_buggy', 375, 'small_arms'), unit('light_tank', 525, 'cannon'), unit('heavy_tank', 900, 'cannon'), unit('artillery', 675, 'he_shell')];
+  const poor = all.map((u) => ({ ...u, available: u.infantry }));
+  const pick = (options: TrainOption[], mix: Partial<typeof NO_ARMY>, rich = false, factory = true) => nextToTrain(options, { ...NO_ARMY, ...mix }, { rich, factory })?.id ?? null;
+  assert.equal(pick(all, {}), 'light_tank');
+  assert.equal(pick(all, {}, true), 'heavy_tank');
+  assert.equal(pick(all, { tank: 4000 }), 'rocket_trooper');
+  assert.equal(pick(all, { tank: 4000, rocket: 1300, foot: 500 }), 'artillery');
+  assert.equal(pick(poor, { tank: 1000 }), null, 'saving for a tank, it asks for riflemen');
+  assert.equal(pick(all.filter((u) => u.infantry), { foot: 100 }, false, false), 'rocket_trooper', 'without a factory there is nothing to wait for');
+}
+
+const said: string[] = [];
+// Between the first and the last tenth of the army at the enemy's base: 31-38 s before the line (loop 112), 11-18 s with it.
+for (const [level, size, after] of [['easy', 40, 8], ['easy', 60, 10], ['medium', 40, 8], ['medium', 60, 10]] as const) {
+  const runs = [1, 2, 3].map((seed) => sendArmy({ seed, mapId: 'usa', level, size, after }));
+  const gap = middle(runs.map((r) => r.gap));
+  assert(runs.every((r) => r.arrived >= 5) && gap >= 0 && gap <= 25, `${size} units against ${level} reach the base over ${runs.map((r) => r.gap.toFixed(0)).join(', ')} s`);
+  assert(runs.every((r) => r.together >= 0.5), `${size} units against ${level} go in with ${runs.map((r) => Math.round(100 * r.together)).join(', ')}% in line`);
+  if (level === 'easy') assert(middle(runs.map((r) => r.left)) >= size / 2, `${size} units lose to Recruit's base`);
+  said.push(`${size} at ${level} ${gap.toFixed(0)} s`);
+}
+
+const seeds = [1, 2, 3, 4, 5];
+const nations = ['usa', 'russia', 'china', 'iran', 'united_kingdom'] as const;
+const won = seeds.filter((seed) => new Follower({ seed, level: 'easy', mapId: seed & 1 ? 'usa' : 'deu', nation: nations[seed - 1], enemy: nations[seed % 5], minutes: 25, pace: 15 }).run().won);
+assert(won.length >= 4, `a player who follows Field orders beats Recruit in ${won.length} of ${seeds.length} matches`);
+
+console.log(`assault: first to last tenth ${said.join(', ')}; Field orders beat Recruit in ${won.length} of ${seeds.length}`);

@@ -24,5 +24,5 @@ export function wayOutText(way: WayOut, what: string, need: number, credits: num
   const text = `No income and only ${money(credits)}: ${what} costs ${money(need)}`;
   if (way === 'cancel') return { text, why: `${queued} ${queued === 1 ? 'unit' : 'units'} in your queues would spend what is left. Cancel them first: the one being built is refunded.` };
   if (way === 'sell') return { text, why: `Selling pays half a building's price. Sell what you can spare, such as the Tech Center, the Radar Dome or a Barracks, until you have ${money(need)}.` };
-  return { text: `No income, and selling would not pay for ${what}`, why: 'Send everything you have while it still stands: take the enemy Construction Yard before the enemy takes yours.' };
+  return { text: `No income, and selling would not pay for ${what}`, why: 'Send everything you have while it still stands: take the enemy Construction Yard before the enemy takes yours. Or give up and start again.' };
 }

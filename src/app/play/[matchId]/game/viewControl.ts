@@ -18,6 +18,7 @@ import { hasRidden } from './graphics';
 import { focusOffset, gridToWorld, worldToGrid, type Camera } from './iso';
 import { CONTROL_GRACE_TICKS, Pilot, turnBetween, type PilotHost, type PilotMode } from './pilot';
 import { afterLoss, bestRide, inTrouble, type RideOption } from './rideChoice';
+import { RideRecord, type LastRide } from './lastRide';
 import { SelfDrive, type Course, type PlaceKind } from './selfDrive';
 import { frameOf } from './fightFrame';
 import { CALL_ALL, SQUAD_ORDERS, Squad, type SquadOrder } from './squad';
@@ -30,7 +31,7 @@ const NEAREST_ZOOM = 3.6;
 /** Zoom the battle opens at, and comes back to from orbit or from a unit. */
 const BATTLE_ZOOM = { wide: 1.65, phone: 1.2 } as const;
 /** Limits of a view that frames a fight, as shares of that, and how long the flight to it takes: at least, and more per tile. */
-const FRAME = { min: 0.62, max: 1.15, ms: 420, perTile: 14, most: 1100 } as const;
+const FRAME = { min: 0.7, max: 1.15, ms: 420, perTile: 14, most: 1100 } as const;
 /** Below this the wheel climbs faster: there is nothing to see on the way up. */
 const HIGH_ZOOM = 0.45;
 
@@ -70,8 +71,8 @@ const COMPASS_ENEMIES = 6;
 const COMPASS_REACH = 18;
 
 /** How long the view stays where the ridden unit fell: while the player chooses what is next, or with nothing to choose. */
-export const CHOICE_MS = 4500;
-const FALLEN_MS = 1500;
+export const CHOICE_MS = 6500;
+const FALLEN_MS = 3000;
 /** A click or key meant for the unit that has just fallen is not a choice. */
 const CHOICE_DEAF_MS = 450;
 /** After the view was thrown out of a unit, keys and clicks meant for that unit do nothing for this long. */
@@ -216,7 +217,8 @@ export class ViewControl {
   private readonly pilotHost: PilotHost;
   private releasedTick = -Infinity;
   /** The ridden unit was lost: where to go next, the first one by itself when the time is up. */
-  fallen: { fromMs: number; untilMs: number; options: readonly RideOption[] } | null = null;
+  fallen: { fromMs: number; untilMs: number; options: readonly RideOption[]; last: LastRide } | null = null;
+  private record: RideRecord | null = null;
   readonly squad: Squad;
   private readonly selfDrive: SelfDrive;
   private lookedMs = 0;
@@ -232,7 +234,7 @@ export class ViewControl {
   private upNext: { tick: number; from: EntityId; unit: Entity | null } | null = null;
 
   constructor(private readonly host: ViewHost) {
-    this.squad = new Squad({ sim: host.sim, driveable: () => host.driveable(), order: (cmd, spoken) => host.order(cmd, spoken) });
+    this.squad = new Squad({ sim: host.sim, driveable: () => host.driveable(), order: (cmd, spoken) => host.order(cmd, spoken), sees: (e) => host.sees(e) });
     this.selfDrive = new SelfDrive({
       sim: host.sim,
       nationId: host.nationId,
@@ -424,6 +426,7 @@ export class ViewControl {
     this.fallen = null;
     this.selfDrive.course = null;
     this.pilot = new Pilot(this.pilotHost, this.battle, unit, mode, this.battle.aim);
+    this.record = new RideRecord(this.host.sim, unit.id, (e) => this.host.sees(e));
     this.told.low = hullLow(unit);
     if (was) this.pilot.lookPitch = was.lookPitch;
     if (was) this.squad.handOver(was.unitId, unit.id);
@@ -457,6 +460,12 @@ export class ViewControl {
     if (this.away) this.returnTo(at);
     else this.goOver(at);
     this.host.changed();
+  }
+
+  /** Where the command view stands over such a fight; null while it is elsewhere, or with no fight. */
+  fightView(fight: readonly { x: number; y: number }[]): { x: number; y: number; zoom: number } | null {
+    if (!this.battle || this.away || this.pilot || fight.length < 2) return null;
+    return frameOf(fight, this.host.cam, { min: this.battleZoom * FRAME.min, max: this.battleZoom * FRAME.max });
   }
 
   /** Over a whole fight, as near as it fits. */
@@ -770,6 +779,7 @@ export class ViewControl {
       return;
     }
     if (p.afterStep(nowMs)) {
+      this.record?.afterStep();
       this.selfDrive.afterStep(p);
       this.squad.afterStep(p.drive);
       return;
@@ -781,8 +791,9 @@ export class ViewControl {
       return;
     }
     this.fellAt = { ms: performance.now(), tile: { x: Math.floor(p.drive.x), y: Math.floor(p.drive.z) } };
+    const last = (this.record ?? new RideRecord(sim, p.unitId, (e) => this.host.sees(e))).fell();
     const options = afterLoss(sim, this.host.driveable(), p.drive.x, p.drive.z, this.squad.ids);
-    this.fallen = { fromMs: performance.now(), untilMs: nowMs + (options.length ? CHOICE_MS : FALLEN_MS), options };
+    this.fallen = { fromMs: performance.now(), untilMs: nowMs + (options.length ? CHOICE_MS : FALLEN_MS), options, last };
     this.host.closeBuild();
     // The choice can be clicked.
     this.unlock();

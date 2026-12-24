@@ -75,6 +75,10 @@ export function AfterLoss({ fallen, pad, views, onDone }: { pad: boolean; fallen
   return (
     <section aria-label="Choose where to go next" className="absolute inset-x-3 top-[20%] z-30 mx-auto max-w-[680px] text-center short:top-[60px]">
       <h2 className="hud-label hud-bare text-[clamp(28px,5vw,52px)] leading-none text-[var(--err)] short:text-[28px]">{fallen.name} lost</h2>
+      <p className="mt-2 short:mt-0.5">
+        <HudFact className="hud-bare block text-[21px] text-[var(--text-strong)] short:text-[17px]">{fallen.cause}</HudFact>
+        <HudFact className="hud-bare block text-[18px] text-[var(--text-strong)] short:text-[16px]">{fallen.ride}</HudFact>
+      </p>
       {options.length > 0 && (
         <>
           <p className="hud-label hud-bare mb-3 mt-2 text-[21px] short:mb-1.5 short:mt-0.5">Where to next?</p>

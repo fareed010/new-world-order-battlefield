@@ -10,6 +10,7 @@
  *   night  the same sky on medium graphics, with the flight down
  *   lost   the graphics card is taken away on the way in, on a unit, and once more at once; 3D comes back when asked for
  *   small  phones and a small window: no button of the battle covers another, is cut short or leaves the screen
+ *   orders the line of Field orders after an attack lost everybody, on a desktop: its words stay wide enough to read
  *   fall   the nation falls while its player rides, with the fire and drive keys held, and the others fight on
  *
  * An error on the page fails the case. Not part of check:all. Takes one of the two browser slots of `npm run shot`.
@@ -89,7 +90,7 @@ function arm(): void {
   const [hx, hy] = [Math.floor(home.x / 256), Math.floor(home.y / 256)];
   const buildings = all(me.techTree.structures);
   // Three Power Plants: the radar goes off when power runs low.
-  for (const d of ['power_plant', 'power_plant', 'power_plant', 'refinery', 'barracks', 'war_factory', 'radar'].flatMap((id) => buildings.find((b) => b.id === id) ?? []))
+  for (const d of ['power_plant', 'power_plant', 'power_plant', 'refinery', 'refinery', 'barracks', 'war_factory', 'radar', 'gun_turret'].flatMap((id) => buildings.find((b) => b.id === id) ?? []))
     place: for (let r = 4; r < 14; r++)
       for (let dy = -r; dy <= r; dy++)
         for (let dx = -r; dx <= r; dx++)
@@ -124,6 +125,26 @@ function misfits(): string[] {
     }
   });
   return out;
+}
+
+/** The army leaves with Attack and is destroyed on the way, with money in the bank: the most buttons the orders ever have. */
+function sendArmy(): void {
+  (window as { __game?: GameController }).__game?.attackWithArmy(true);
+}
+function loseArmy(): void {
+  const g = (window as { __game?: GameController }).__game;
+  if (!g) return;
+  const sim = g.sim as unknown as { damage(t: Entity, n: number, source: null, by: null, ignoreArmor: boolean): void };
+  g.sim.getPlayer(g.localNationId!).credits = 60_000;
+  for (const id of (g as unknown as { attackGroup: number[] }).attackGroup) {
+    const e = g.sim.getEntity(id);
+    if (e && e.hp > 0) sim.damage(e, 1e7, null, null, true);
+  }
+}
+
+/** Width (px) of the sentence in the line of Field orders. */
+function orderWidth(): number {
+  return document.querySelector('[aria-label="Field orders"] button[aria-expanded]')?.getBoundingClientRect().width ?? 0;
 }
 
 /** The live WebGL2 canvas of the battle loses its context, as when the driver restarts. */
@@ -360,6 +381,34 @@ const CASES: Record<string, Case> = {
         await t.page.keyboard.press('Escape');
         await t.until('the command view', (s) => s.riding === null && !s.away, 8000);
       }
+    },
+  },
+  orders: {
+    graphics: 'low',
+    async play(t) {
+      await t.page.setViewportSize({ width: 1440, height: 810 });
+      await t.start({ map: 'deu', ai: 'russia:easy' });
+      await t.until('the battlefield', (s) => s.drawing && s.tick > 5 && !s.opening && !s.away, 60_000);
+      await t.run(arm);
+      await sleep(600);
+      const words = async (what: string) => {
+        for (const [width, height] of [[1440, 810], [1280, 720], [1024, 768]] as const) {
+          await t.page.setViewportSize({ width, height });
+          await sleep(700);
+          const wide = (await t.run(orderWidth)) as number;
+          said(`orders: ${what}, ${width}x${height}: ${wide.toFixed(0)} px of words`);
+          check(wide >= 200, `${what}, ${width}x${height}: the order has ${wide.toFixed(0)} px for its words`);
+          const wrong = (await t.run(misfits)) as string[];
+          check(!wrong.length, `${what}, ${width}x${height}: ${wrong.join('; ')}`);
+          await t.shot(`${what.replaceAll(' ', '-')}-${width}`);
+        }
+      };
+      await words('an army ready');
+      await t.run(sendArmy);
+      await sleep(1500);
+      await t.run(loseArmy);
+      await sleep(1000);
+      await words('the army lost');
     },
   },
   fall: {

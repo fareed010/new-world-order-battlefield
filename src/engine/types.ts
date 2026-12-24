@@ -89,6 +89,8 @@ export interface DriveOrders {
   heardTick: number;
   /** Ticks it has stood still, counted up to DRIVEN_BONUS.steadyTicks (steady aim). */
   stillTicks: number;
+  /** Tick on which the seat took this unit (MatchConfig.bigFights; hashed when set). */
+  sinceTick?: number;
 }
 
 /** The last use of a unit's ability. It works only while driven; the wait for the next use stays with the unit. */

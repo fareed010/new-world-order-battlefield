@@ -1,10 +1,10 @@
 /** The picture over the third- and first-person views: crosshair, sight, target, hull, reload and compass. */
 
-import { MCV_UNIT_ID, type Entity, type Simulation } from '@/engine';
+import { MCV_UNIT_ID, mendsIn, type Entity, type Simulation } from '@/engine';
 import { TICK_RATE_HZ, type EntityId, type PlayerId } from '@/shared/types';
 import { COMPASS_SPAN, offLook, placeNames, type PlacedName } from './compassNames';
 import { PAD } from './gamepad';
-import { drawAimers, drawCover, drawIncoming, drawCrosshair, drawHits, drawLead, drawLowHull, drawSight, drawSplash, drawThreats, recordText, type GunHudInput } from './gunHud';
+import { drawAimers, drawCover, drawDanger, drawKiller, drawIncoming, drawCrosshair, drawHits, drawLead, drawLowHull, drawSight, drawSplash, drawThreats, recordText, type GunHudInput } from './gunHud';
 import { BONE, CTA, DARK, DIM, HOSTILE, INK, READY, SHADOW, WARN, figure, key, keyWidth, line, meter, plate, setFont, shadeBand, text } from './hudInk';
 import type { Box } from '../game3d/hudBoxes';
 import type { KeyLessons, Lesson } from './keyLessons';
@@ -32,6 +32,8 @@ export interface DriveHudInput extends GunHudInput {
   lessons: KeyLessons;
   unitMarks: UnitMarks;
   watch: SeatWatch;
+  /** What ended the ride, while the player chooses the next. */
+  killer: Entity | null;
   nationId: PlayerId;
   /** Units aboard. */
   cargo: number;
@@ -59,6 +61,7 @@ export function drawDriveHud(inp: DriveHudInput): void {
   ctx.textBaseline = 'middle';
   ctx.lineCap = 'round';
   if (!unit) {
+    if (inp.killer && inp.sees(inp.killer)) drawKiller(inp, inp.killer);
     ctx.restore();
     return;
   }
@@ -69,6 +72,7 @@ export function drawDriveHud(inp: DriveHudInput): void {
   drawAimers(inp, unit, inp.watch.aimers);
   if (inp.watch.cover && inp.mayDrive) drawCover(inp, unit, inp.watch.cover);
   if (inp.watch.shells.length) drawIncoming(inp, unit, inp.watch.shells);
+  drawDanger(inp, inp.watch);
   drawThreats(inp);
   drawLowHull(inp, unit, wayOut(inp));
   if (armed) drawLead(inp);
@@ -88,7 +92,8 @@ export function drawDriveHud(inp: DriveHudInput): void {
 /** What saves a unit whose hull is nearly gone. */
 function wayOut({ sim, pilot, touch, pad, mayDrive }: DriveHudInput): string {
   const a = mayDrive ? pilot.ability() : null;
-  return a && a.wait <= 0 && a.def.speedPct > 0 ? `${touch ? 'Ability' : pad ? PAD.ability.name : 'Q'}: ${a.def.name}, then break off` : sim.config.bigFights ? 'Break off: out of the fight the crew mends it' : 'Break off and get repaired at your base';
+  const mends = sim.config.bigFights ? 'the crew mends it' : 'get repaired at your base';
+  return a && a.wait <= 0 && a.def.speedPct > 0 ? `${touch ? 'Ability' : pad ? PAD.ability.name : 'Q'}: ${a.def.name}, then get clear: ${mends}` : sim.config.bigFights ? 'Break off: out of the fight the crew mends it' : 'Break off and get repaired at your base';
 }
 
 /** A pointer over a unit that asks to be ridden: its key on an amber plate, bobbing. */
@@ -291,7 +296,10 @@ function drawVitals({ ctx, h, w, touch }: DriveHudInput, unit: Entity, sim: Simu
   const room = right - left - wide - (small ? 8 : 64);
   const long = ctx.measureText(name).width;
   text(ctx, name, right, y + (small || !def?.weapon ? 25 : 16), INK, long > room ? Math.max(12, Math.floor((19 * room) / long)) : 19, 'right');
-  if (!small && def?.weapon) text(ctx, recordText(unit), right - 2, y + 35, unit.kills ? CTA : DIM, 16, 'right', 'fact');
+  const mends = sim.config.bigFights ? mendsIn(unit, sim.tick) : null;
+  const repair = mends === null ? null : mends > 0 ? `MENDS IN ${Math.ceil(mends / sim.config.tickRateHz)}` : 'MENDING';
+  if (repair) text(ctx, repair, right - 2, y + (small ? 40 : 35), mends ? WARN : READY, small ? 14 : 17, 'right');
+  else if (!small && def?.weapon) text(ctx, recordText(unit), right - 2, y + 35, unit.kills ? CTA : DIM, 16, 'right', 'fact');
   meter(ctx, left - 4, y + VITALS_H - 18, width - 36, 10, share, color, felt.hull);
 }
 

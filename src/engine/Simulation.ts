@@ -1732,6 +1732,7 @@ export class Simulation {
         else if (typeof d.aim === 'number') h = hashInt(hashInt(h, 1), d.aim);
         else h = hashInt(hashInt(hashInt(h, 2), d.aim.x), d.aim.y);
         h = hashInt(hashInt(h, d.heardTick), d.stillTicks);
+        if (d.sinceTick !== undefined) h = hashInt(hashInt(h, 0x5349), d.sinceTick); // SIM_VERSION 95
       }
       // SIM_VERSION 79; only once used.
       if (e.ability) h = hashInt(hashInt(hashInt(hashInt(h, 0x4142), ABILITY_IDS.indexOf(e.ability.id)), e.ability.untilTick), e.ability.readyTick);
@@ -2333,7 +2334,7 @@ export class Simulation {
     }
     for (const o of this.st.entities) if (o.drive?.seatIndex === seatIndex) this.releaseUnit(o);
     this.clearOrders(e);
-    e.drive = { seatIndex, throttle: 0, fracX: 0, fracY: 0, aim: null, heardTick: this.st.tick, stillTicks: 0 };
+    e.drive = { seatIndex, throttle: 0, fracX: 0, fracY: 0, aim: null, heardTick: this.st.tick, stillTicks: 0, ...(this.big ? { sinceTick: this.st.tick } : {}) };
     return e.drive;
   }
 
@@ -4173,7 +4174,9 @@ export class Simulation {
   private targetScore(e: Entity, t: Entity, dSq: number): number {
     const aiming = (this.aimers.get(t.id) ?? 0) - (e.order === 'attack' && e.targetId === t.id ? 1 : 0);
     const crowd = Math.max(0, aiming - BIG_FIGHTS.shareFree) * BIG_FIGHTS.shareStep;
-    return isqrt(dSq) + crowd + (this.inSmoke(t) ? BIG_FIGHTS.smokeStep : 0) + (this.threatens(t, e.layer) ? 0 : BIG_FIGHTS.unarmedStep);
+    const w = this.getUnitDef(e)?.weapon;
+    const moving = t.drive && t.drive.throttle !== 0 && w && arcs(w) ? BIG_FIGHTS.movingStep : 0;
+    return isqrt(dSq) + crowd + moving + (this.inSmoke(t) ? BIG_FIGHTS.smokeStep : 0) + (this.threatens(t, e.layer) ? 0 : BIG_FIGHTS.unarmedStep);
   }
 
   private inSmoke(t: Entity): boolean {
@@ -4521,12 +4524,21 @@ export class Simulation {
     }
   }
 
-  /** SIM_VERSION 93: a heavy shell at a driven unit takes its time and bursts where the unit stood when it was fired. */
+  /** SIM_VERSION 93: a heavy shell at a driven unit takes its time. SIM_VERSION 95: it is aimed ahead on the unit's course. */
   private lobShell(e: Entity, t: Entity, w: Weapon, onlySeen: boolean): void {
-    const { tick } = this.st;
-    const damage = applyPct(this.startShot(e, w, null, { x: t.x, y: t.y }), this.longShotPct(w, this.distSq(e, t), false));
+    const lead = BIG_FIGHTS.shellTicks * BIG_FIGHTS.shellLeadPct;
+    const at = {
+      x: clampInt(t.x + Math.trunc(((t.x - t.prevX) * lead) / 100), 0, this.st.width * S - 1),
+      y: clampInt(t.y + Math.trunc(((t.y - t.prevY) * lead) / 100), 0, this.st.height * S - 1),
+    };
+    const damage = applyPct(this.startShot(e, w, null, at), this.longShotPct(w, this.distSq(e, t), false));
     this.revealShooter(e, t);
-    this.st.incoming.push({ x: t.x, y: t.y, radiusTiles: Math.max(1, w.splashTiles), firedTick: tick, landTick: tick + BIG_FIGHTS.shellTicks, ownerId: e.ownerId, sourceId: e.id, targetId: t.id, damage, warhead: w.warhead, onlySeen });
+    this.launch(e, w, at, t, damage, onlySeen);
+  }
+
+  private launch(e: Entity, w: Weapon, { x, y }: { x: number; y: number }, t: Entity, damage: number, onlySeen: boolean): void {
+    const { tick } = this.st;
+    this.st.incoming.push({ x, y, radiusTiles: Math.max(1, w.splashTiles), firedTick: tick, landTick: tick + BIG_FIGHTS.shellTicks, ownerId: e.ownerId, sourceId: e.id, targetId: t.id, damage, warhead: w.warhead, onlySeen });
   }
 
   private landShells(): void {
@@ -4578,6 +4590,13 @@ export class Simulation {
   private fireAtGround(e: Entity, w: Weapon, x: number, y: number): void {
     const dmg = applyPct(this.startShot(e, w, null, { x, y }), this.longShotPct(w, (x - e.x) ** 2 + (y - e.y) ** 2, false));
     if (w.splashTiles <= 0 || !w.targets.includes('ground')) return;
+    // SIM_VERSION 95: aimed at the ground beside a driver, a heavy shell is as slow as one aimed at him.
+    const driven = this.big && arcs(w) ? this.st.entities.find((o) => o.drive && this.inSplash(e, o, { ...w, splashTiles: Math.max(1, w.splashTiles) }, x, y, 'ground')) : undefined;
+    if (driven) {
+      this.revealShooter(e, driven);
+      this.launch(e, w, { x, y }, driven, dmg, true);
+      return;
+    }
     for (const o of this.st.entities) {
       if (!this.inSplash(e, o, w, x, y, 'ground') || this.isTechStructure(o) || !this.seenBy(e.ownerId, o)) continue;
       this.revealShooter(e, o);

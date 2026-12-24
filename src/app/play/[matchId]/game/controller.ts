@@ -100,7 +100,9 @@ import { nextStallBanner, parkedSeatForfeits, type StallBanner } from './waiting
 import { RELATION_COLORS, leavingSecondsLeft, relationOf, rightClickOrder, seesAsOwn, type Relation } from './relations';
 import { VETERANCY_RANKS, describeRank } from '@/config/veterancy';
 import { HARVESTER_IDLE_TICKS, MatchAudio, alertPluralText, type AlertTone, type MatchAlert } from './matchAudio';
-import { GATHER_RADIUS_TILES, GO_IN_MAX_DELAY_S, anyArrived, centreOfMost, countNear, followFocus, gatherPoint, gatherReady, goInBands, marchGoInText } from './armyMarch';
+import { followFocus } from './armyMarch';
+import { armyMix, type ArmyMix } from './armyAdvice';
+import { Assault, assaultText } from './assault';
 import { getAudio } from '@/app/audio/engine';
 import { getAudioSettings, toggleMasterMute } from '@/app/audio/settings';
 import { claimMuteKey, letterKey } from '@/app/audio/muteKey';
@@ -143,7 +145,7 @@ import { ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, type RoleMask } from '@/shar
 import { structureDuty, unitDuty } from '@/config/roles';
 import { AI_DIFFICULTIES } from '@/config/ai';
 import { mcvDeploySpot, nearestOreTrip, nearestValidSpot, refinerySpot, structureSpot, type RefinerySpotOpts, type SpotLean } from '@/engine/placementHint';
-import { fightAt, fightNear, type Fighter } from './fightFrame';
+import { fightAt, fightNear, ownFight, type Fighter } from './fightFrame';
 import { compassName, losingFight, withArticle, ENEMY_ARMY_SEEN_SECONDS, LOW_INCOME_PER_MIN, mostlyInfantry, alertShown, attackReadyUnits, collapseAlerts, shownStrength, unitStrength, ORE_LOW_SECONDS, attackCounterText, attackLostReason, type AttackKiller, type AttackUnderway, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pingEdgeArrow, pluralUnit, queuedToastText, spaceAlertTarget, spreadQueue, stackAlerts } from './hudText';
 import {
   COMPLETE_FX_MS,
@@ -258,6 +260,9 @@ const REPEAT_QUEUE_LENGTH = 2;
 const REPEAT_SETTLE_TICKS = 40;
 /** Whoever fired within this time is in the fight that Space and a double press on an alert show whole. */
 const FIGHTING_TICKS = TICK_RATE_HZ * 6;
+/** How slowly the followed army's view comes after it, on the march and in a fight (time constants). */
+const FOLLOW_MS = 350;
+const FOLLOW_FIGHT_MS = 1100;
 const DOUBLE_PRESS_MS = 500;
 /** A structure refused for funds (startPlacement) is saved for by repeat for this many ticks (polish loop 58). */
 const REPEAT_REFUSAL_HOLD_TICKS = TICK_RATE_HZ * 45;
@@ -270,6 +275,7 @@ export interface HudUnitButton {
   matchup: string | null;
   /** The weapon's warhead id ('cannon' marks a main battle line unit for Field orders); null when unarmed. */
   warhead: string | null;
+  infantry?: boolean;
   /** A refinery's free unit (the harvester): Field orders' "replace your harvester" Train. */
   harvester: boolean;
   cost: number;
@@ -542,7 +548,7 @@ export interface HudSnapshot {
     trouble: { name: string; hull: number; tiles: number } | null;
     /** The ridden unit was lost: where to go next, and how long there is to choose. */
     /** `airlift`: the unit that can fly back to that place at once. */
-    fallen: { name: string; options: readonly RideOption[]; ms: number; airlift: string | null } | null;
+    fallen: { name: string; cause: string; ride: string; options: readonly RideOption[]; ms: number; airlift: string | null } | null;
     /** The Airlift for the ridden unit: where it goes, and its price or what it waits for (`wait` in seconds). */
     airlift: { ready: boolean; to: string; note: string; wait: number } | null;
     wholeMap: boolean;
@@ -582,6 +588,8 @@ export interface HudSnapshot {
   defeatCopy: ResultsCopy | null;
   /** Visual alerts (newest first, at most HUD_ALERTS, each shown alertVisibleMs): the on-screen twin of the voice cues. */
   /** `placed`: the alert has a spot on the map (jumpToAlert centres on it). */
+  /** The alert Space goes to, if any: the others are gone to by a click. */
+  spaceAlert: number | null;
   alerts: { id: number; text: string; tone: AlertTone; placed: boolean }[];
   /** Attack-move armed (G): the next left-click orders an attack-move. */
   attackMoveArmed: boolean;
@@ -676,8 +684,8 @@ export interface HudSnapshot {
   attackArmyStrength: number;
   /** How many of them are infantry (playtest 13: 8 Light Tanks + 6 Riflemen were told 'Mostly infantry'). */
   attackArmyInfantry: number;
-  /** How many of them fire siege shells (the he_shell warhead: Artillery and its kin), playtest 13. */
-  attackArmySiege: number;
+  /** Money in each kind of unit, those in the queues included: Field orders train what the army lacks. */
+  armyMix: ArmyMix;
   /**
    * The local nation's living harvesters (units of a refinery's free-unit type, aboard or not): Field
    * orders warns when a refinery stands with none (income has stopped).
@@ -870,19 +878,8 @@ const SPEND_LOG_MAX = 8;
 const ROLE_HINT_MS = 3_000;
 /** A wiped one-tap attack's lesson stays longer than a passing hint (playtest 7 re-run: 3 s in the middle of a fight was easy to miss). */
 const ATTACK_WIPED_HINT_MS = 9_000;
-/** A one-tap ATTACK gathering short of the enemy (see GameController.march). */
-interface MarchState {
-  ids: EntityId[];
-  target: TilePos;
-  gather: TilePos;
-  firstArrivalS: number | null;
-  startS: number;
-  hp: Map<EntityId, number>;
-  /** Playtest 12: already pulled together once under fire (later hits wait for the regroup). */
-  regrouped?: true;
-}
-/** Playtest 12: a march regrouping under fire goes in after this long at most (seconds of match time). */
-const MARCH_REGROUP_MAX_S = 20;
+/** An army larger than this is no longer selected once it is on its way. */
+const ARMY_MARKS_MOST = 8;
 /** The one-tap ATTACK's force idle this long (seconds of match time) is sent on to the enemy (attackPush)... */
 const ATTACK_IDLE_RESUME_S = 4;
 /** ...at most this many times per ATTACK. */
@@ -1008,11 +1005,8 @@ export class GameController {
   private attackLastHit = new Map<EntityId, string>();
   private attackKillerInfo = new Map<string, Omit<AttackKiller, 'count'>>();
   private following = false;
-  /**
-   * A one-tap ATTACK still gathering short of the enemy (playtest 7: tanks raced ahead and the army
-   * died piecemeal): its units, the real target, the gather point, and when the first unit arrived.
-   */
-  private march: MarchState | null = null;
+  /** The one-tap ATTACK until its last group has gone in (assault.ts): it forms a line short of the enemy first. */
+  private march: Assault | null = null;
   /**
    * The one-tap ATTACK's force stood idle short of the enemy (playtest 12: 9 units sat by a neutral
    * outpost for three minutes under 'Following army'): since which tick, and how often it was sent on
@@ -1027,19 +1021,14 @@ export class GameController {
     /** Enemy buildings standing at the last resume: fewer since means the push is getting somewhere. */
     buildingsAtResume?: number;
   } | null = null;
-  /**
-   * The march's go-in leg still releasing its faster units (polish loop 41: buggies and tanks hit the
-   * base well before the infantry): bands of units that move once the sim reaches `atTick`. Under
-   * fire (a unit of the army lost or hurt) every band goes at once.
-   */
-  private goIn: { target: TilePos; bands: { ids: EntityId[]; atTick: number }[]; ids: EntityId[]; hp: Map<EntityId, number> } | null = null;
   /** The target of the last one-tap ATTACK (the follow camera watches the units nearest it). */
   private attackTarget: TilePos | null = null;
   /** Set while the march itself issues its orders (a player's own order drops its units from it). */
   private marchIssuing = false;
   /** Until when (performance.now) a second E sends a small force (below ATTACK_READY_UNITS). */
   private attackConfirmUntil = 0;
-  private followCam: { x: number; y: number } | null = null;
+  /** Where the follow left the view, to know when the player moves it. `before`: the zoom it goes back to after a fight; null once the player chose his own. */
+  private followCam: { x: number; y: number; zoom: number; before: number | null } | null = null;
   /**
    * The followed army was wiped out: the camera returns to base at `atMs` unless the player moved it
    * first (playtest 10, phone: the view stayed parked on empty fog at the enemy border for a minute).
@@ -2350,7 +2339,7 @@ export class GameController {
       firstRide: nameOf(views.firstRide()),
       squad: { count: p?.unit ? views.squad.members(p.drive).length : 0, order: views.squad.order, away: p?.unit ? views.squad.away(p.drive).length : 0 },
       trouble: p && hurt ? { name: nameOf(hurt)!, hull: hurt.hp / hurt.maxHp, tiles: Math.round(Math.hypot(hurt.x / SUBTILES_PER_TILE - p.drive.x, hurt.y / SUBTILES_PER_TILE - p.drive.z)) } : null,
-      fallen: p && views.fallen ? { name: p.name, options: views.fallen.options, ms: CHOICE_MS, airlift: nameOf(this.flightBack()) } : null,
+      fallen: p && views.fallen ? { name: p.name, cause: views.fallen.last.cause, ride: views.fallen.last.ride, options: views.fallen.options, ms: CHOICE_MS, airlift: nameOf(this.flightBack()) } : null,
       airlift: this.rideAirlift(),
       wholeMap: views.wholeMap,
       mapHint: views.lessons.shown('map', views.onPad, performance.now()) > 0,
@@ -2445,6 +2434,7 @@ export class GameController {
       nextName: next ? (this.sim.getUnitDef(next)?.name ?? null) : null,
       unitMarks: this.unitMarks.marks,
       watch: this.seatWatch,
+      killer: this.views.fallen ? (this.sim.getEntity(this.views.fallen.last.killerId ?? -1) ?? null) : null,
       nationId: this.localNationId,
       alpha: this.loop.renderAlpha,
       cargo: unit ? this.sim.passengersOf(unit.id).length : 0,
@@ -3716,10 +3706,10 @@ export class GameController {
     const live = this.liveAttackGroup();
     if (!live.length) return null;
     // An idle force the push will send on again (attackPush) is still under way.
-    if (!this.march && !this.goIn && !(this.attackPush && !this.attackPush.manual) && live.every((e) => e.order === 'idle')) return null;
+    if (!this.march && !(this.attackPush && !this.attackPush.manual) && live.every((e) => e.order === 'idle')) return null;
     const sent = this.attackGroup.length;
     this.attackLosing = losingFight(live.length, sent, this.fightingStrength(live), this.strengthAgainst(live), this.attackLosing);
-    return { live: live.length, sent, losing: this.attackLosing, gathering: !!this.march };
+    return { live: live.length, sent, losing: this.attackLosing, gathering: !!this.march?.gathering };
   }
 
   private fight(): 'base' | 'army' | null {
@@ -3786,94 +3776,28 @@ export class GameController {
       if (typeof document !== 'undefined' && document.hidden) getAudio().clearVoiceQueue();
     }
     this.advanceMarch();
-    this.advanceGoIn();
     this.advanceAttackPush();
     this.noticeAttackWiped();
     if (!this.catchingUp) this.watchBaseOre();
   }
 
-  /** A gathering one-tap ATTACK goes in once the army has gathered (see march). */
+  /** The next orders of an ATTACK on its way (see march). */
   private advanceMarch(): void {
     const m = this.march;
     if (!m || this.catchingUp || this.pausedNow || this.sim.state.phase !== 'running') return;
-    const live: Entity[] = [];
-    for (const id of m.ids) {
-      const e = this.sim.getEntity(id);
-      if (e && e.hp > 0 && e.ownerId === this.localNationId && e.transportId === null) live.push(e);
-    }
-    if (!live.length) {
-      this.march = null;
-      return;
-    }
-    const nowS = this.sim.state.tick / this.config.tickRateHz;
-    const pts = live.map((e) => ({ x: e.x / SUBTILES_PER_TILE, y: e.y / SUBTILES_PER_TILE, idle: e.order === 'idle' }));
-    if (m.firstArrivalS === null && anyArrived(pts, m.gather)) m.firstArrivalS = nowS;
-    // Playtest 8: shelled from the fog on the way to the gather point, the column kept filing toward it
-    // and died in 20 s. Under fire (a unit lost or hurt) the whole army goes in at once and fights.
-    const hit = m.ids.some((id) => (this.sim.getEntity(id)?.hp ?? 0) <= 0) || live.some((e) => e.hp < (m.hp.get(e.id) ?? e.hp));
-    // Playtest 12: under fire with the column strung out, 'everyone in at once' sent the fast Light
-    // Tanks into the turrets alone, the Heavies trailing in single file. The first hit pulls the army
-    // together on its own centre (units ahead of it fall back, the rest attack-move in), then it goes in
-    // from there in speed bands. Hits during that regroup wait for it (at most MARCH_REGROUP_MAX_S).
-    if (hit && !m.regrouped && live.length > 1) {
-      this.regroupMarch(m, live, pts, nowS);
-      return;
-    }
-    const regroupOver = !!m.regrouped && nowS - m.startS >= MARCH_REGROUP_MAX_S;
-    if (!(hit && !m.regrouped) && !regroupOver && !gatherReady(pts, m.gather, m.firstArrivalS, nowS, m.startS)) return;
-    this.march = null;
-    // Polish loop 41: in speed bands, so the army arrives together (under fire: everyone at once).
-    let cx = 0;
-    let cy = 0;
-    for (const p of pts) {
-      cx += p.x;
-      cy += p.y;
-    }
-    const distSub = Math.hypot(m.target.x + 0.5 - cx / pts.length, m.target.y + 0.5 - cy / pts.length) * SUBTILES_PER_TILE;
-    const bands = hit && !m.regrouped
-      ? [{ ids: live.map((e) => e.id), delayTicks: 0 }]
-      : goInBands(live.map((e) => ({ id: e.id, speed: this.sim.getUnitDef(e)?.speed ?? 0 })), distSub);
-    const tick = this.sim.state.tick;
-    const first = bands[0];
-    const later = bands.slice(1).map((b) => ({ ids: b.ids, atTick: tick + Math.min(b.delayTicks, GO_IN_MAX_DELAY_S * this.config.tickRateHz) }));
-    this.marchIssuing = true;
-    const sent = this.issue({ type: 'MOVE', unitIds: first.ids, target: m.target, attackMove: true });
-    this.marchIssuing = false;
-    if (!sent) return;
-    this.goIn = later.length ? { target: m.target, bands: later, ids: live.map((e) => e.id), hp: new Map(live.map((e) => [e.id, e.hp])) } : null;
+    const news = m.step();
+    if (!m.phase) this.march = null;
+    if (!news) return;
     this.markers.push({ tx: m.target.x, ty: m.target.y, color: ATTACK_MOVE_COLOR, bornMs: performance.now() });
-    this.notice(marchGoInText(live.length, hit && !m.regrouped, !!m.regrouped, countNear(pts, centreOfMost(pts))));
+    this.notice(assaultText(news));
   }
 
-  /** See advanceMarch: pull a strung-out march together on its centre, then go in from there. */
-  private regroupMarch(m: MarchState, live: Entity[], pts: { x: number; y: number }[], nowS: number): void {
-    let cx = 0;
-    let cy = 0;
-    for (const p of pts) {
-      cx += p.x;
-      cy += p.y;
-    }
-    const { width, height } = this.sim.state;
-    const rally = { x: Math.max(0, Math.min(width - 1, Math.floor(cx / pts.length))), y: Math.max(0, Math.min(height - 1, Math.floor(cy / pts.length))) };
-    const toTarget = (x: number, y: number) => Math.hypot(x - m.target.x, y - m.target.y);
-    const rallyD = toTarget(rally.x + 0.5, rally.y + 0.5);
-    // Ahead of the centre (nearer the enemy): fall back without stopping to trade shots alone.
-    const ahead = live.filter((_, i) => toTarget(pts[i].x, pts[i].y) < rallyD - GATHER_RADIUS_TILES / 2).map((e) => e.id);
-    const aheadSet = new Set(ahead);
-    const rest = live.filter((e) => !aheadSet.has(e.id)).map((e) => e.id);
+  /** An order of the attack itself, not of the player's. */
+  private issueMarch(cmd: LocalCommand): boolean {
     this.marchIssuing = true;
-    const sentBack = ahead.length ? this.issue({ type: 'MOVE', unitIds: ahead, target: rally, attackMove: false }) : true;
-    const sentIn = rest.length ? this.issue({ type: 'MOVE', unitIds: rest, target: rally, attackMove: true }) : true;
+    const sent = this.issue(cmd);
     this.marchIssuing = false;
-    if (!sentBack && !sentIn) return;
-    this.goIn = null;
-    m.gather = rally;
-    m.firstArrivalS = null;
-    m.startS = nowS;
-    m.hp = new Map(live.map((e) => [e.id, e.hp]));
-    m.regrouped = true;
-    this.markers.push({ tx: rally.x, ty: rally.y, color: '#86efac', bornMs: performance.now() });
-    this.notice(`Army under fire: ${live.length} units pulling together before they attack`);
+    return sent;
   }
 
   /**
@@ -3883,7 +3807,7 @@ export class GameController {
    */
   private advanceAttackPush(): void {
     const p = this.attackPush;
-    if (!p || p.manual || this.march || this.goIn || this.catchingUp || this.pausedNow) return;
+    if (!p || p.manual || this.march || this.catchingUp || this.pausedNow) return;
     if (!this.attackGroup.length || this.finishTick !== null || this.sim.state.phase !== 'running') return;
     const live = this.liveAttackGroup();
     if (!live.length) return;
@@ -3912,9 +3836,7 @@ export class GameController {
       }
       const near = this.nearestEnemyBuilding({ x: cx / idle.length, y: cy / idle.length }) ?? this.enemyDirection().tile;
       if (!near || !this.inMap(near)) return;
-      this.marchIssuing = true;
-      this.issue({ type: 'MOVE', unitIds: idle.map((e) => e.id), target: near, attackMove: true });
-      this.marchIssuing = false;
+      this.issueMarch({ type: 'MOVE', unitIds: idle.map((e) => e.id), target: near, attackMove: true });
       return;
     }
     p.partIdleSinceTick = null;
@@ -3939,40 +3861,12 @@ export class GameController {
       this.uiListener?.();
       return;
     }
-    this.marchIssuing = true;
-    const sent = this.issue({ type: 'MOVE', unitIds: live.map((e) => e.id), target: { x: tile.x, y: tile.y }, attackMove: true });
-    this.marchIssuing = false;
+    const sent = this.issueMarch({ type: 'MOVE', unitIds: live.map((e) => e.id), target: { x: tile.x, y: tile.y }, attackMove: true });
     if (!sent) return;
     p.resumes++;
     this.attackTarget = { x: tile.x, y: tile.y };
     this.markers.push({ tx: tile.x, ty: tile.y, color: ATTACK_MOVE_COLOR, bornMs: performance.now() });
     this.notice(`Army pushing on: ${n} attacking the enemy base`);
-  }
-
-  /** Release the go-in leg's waiting bands on time, or all at once under fire (see goIn). */
-  private advanceGoIn(): void {
-    const g = this.goIn;
-    if (!g || this.catchingUp || this.pausedNow || this.sim.state.phase !== 'running') return;
-    const hit = g.ids.some((id) => {
-      const e = this.sim.getEntity(id);
-      return !e || e.hp <= 0 || e.hp < (g.hp.get(id) ?? e.hp);
-    });
-    const tick = this.sim.state.tick;
-    const due = hit ? g.bands : g.bands.filter((b) => b.atTick <= tick);
-    if (!due.length) return;
-    g.bands = hit ? [] : g.bands.filter((b) => b.atTick > tick);
-    if (!g.bands.length) this.goIn = null;
-    const ids: EntityId[] = [];
-    for (const b of due) {
-      for (const id of b.ids) {
-        const e = this.sim.getEntity(id);
-        if (e && e.hp > 0 && e.ownerId === this.localNationId && e.transportId === null) ids.push(id);
-      }
-    }
-    if (!ids.length) return;
-    this.marchIssuing = true;
-    this.issue({ type: 'MOVE', unitIds: ids, target: g.target, attackMove: true });
-    this.marchIssuing = false;
   }
 
   /**
@@ -3992,7 +3886,6 @@ export class GameController {
     this.lastAttackLostToDefences = killers[0]?.kind === 'structure';
     this.attackGroup = [];
     this.march = null;
-    this.goIn = null;
     // Still riding along (the camera is where the follow left it): head home once the notice has landed.
     if (this.following && this.followCam && this.cam.x === this.followCam.x && this.cam.y === this.followCam.y)
       this.wipeReturn = { atMs: performance.now() + WIPE_RETURN_DELAY_MS, cam: { x: this.cam.x, y: this.cam.y } };
@@ -4053,17 +3946,22 @@ export class GameController {
       const c = entityCenter(e);
       return { x: c.x / SUBTILES_PER_TILE, y: c.y / SUBTILES_PER_TILE, firing: e.lastFireTick > 0 && e.lastFireTick >= recent };
     });
-    const f = followFocus(pts, this.march?.gather ?? this.attackTarget, FOLLOW_CLUSTER_TILES);
+    const f = followFocus(pts, (this.march?.gathering ? this.march.line : null) ?? this.attackTarget, FOLLOW_CLUSTER_TILES);
     if (!f) return;
-    const w = gridToWorld(f.x, f.y);
+    const last = this.followCam;
+    const before = last ? (this.cam.zoom === last.zoom ? last.before : null) : this.cam.zoom;
+    // Once shots are exchanged, both lines belong in the picture, clear of the bars.
+    const fight = pts.some((p) => p.firing) ? this.views.fightView(ownFight(this.fighters(), f)) : null;
+    const k = last === null ? 1 : Math.min(1, dtMs / (fight ? FOLLOW_FIGHT_MS : FOLLOW_MS));
+    if (before !== null) this.cam.zoom += ((fight?.zoom ?? before) - this.cam.zoom) * k;
+    const w = fight ? gridToWorld(fight.x, fight.y) : gridToWorld(f.x, f.y);
     // Phones: the top HUD stack covers the upper part of the view, so the front sits a little low.
-    const lift = this.cam.viewW < 640 ? (this.cam.viewH * 0.08) / this.cam.zoom : 0;
-    const k = this.followCam === null ? 1 : Math.min(1, dtMs / 350);
+    const lift = !fight && this.cam.viewW < 640 ? (this.cam.viewH * 0.08) / this.cam.zoom : 0;
     const off = focusOffset(this.cam);
     this.cam.x += (w.x - off.x - this.cam.x) * k;
     this.cam.y += (w.y - off.y - lift - this.cam.y) * k;
     clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
-    this.followCam = { x: this.cam.x, y: this.cam.y };
+    this.followCam = { x: this.cam.x, y: this.cam.y, zoom: this.cam.zoom, before };
   }
 
   /** Drop dead entities and enemy entities the local player can no longer see. */
@@ -4761,16 +4659,17 @@ export class GameController {
       // The Field orders ATTACK: the whole army attack-moves on the enemy.
       this.attackWithArmy();
     } else if (k === ' ') {
-      // Fly over the fight, or to the place, of the alert the HUD's first 'Click or Space: go there' chip names (the same spot a click
-      // on it goes to); with no chip on screen (faded), the latest alert that has a place.
+      // Fly over the fight of the alert the HUD's first 'Click or Space: go there' chip names, or over the largest fight there is to see;
+      // to a place where nobody fights only while there is none.
       // A map ping newer than that alert wins (playtest 10: an ally's ping off-screen could not be found).
-      const chip = spaceAlertTarget(this.hudAlerts());
+      const chip = this.spaceChip();
       const a = chip ? (this.audio.alerts.find((x) => x.id === chip.id) ?? null) : this.latestPlacedAlert();
       const ping = this.latestPing();
       if (ping && (!a || ping.receivedAt > a.atMs)) this.centerOnTile(ping.x + 0.5, ping.y + 0.5);
       else if (chip) this.jumpToAlert(chip.id, true);
+      else if (this.frameFightAt(null)) this.wipeReturn = null;
       else if (a) this.jumpToAlert(a.id, true);
-      else if (!this.frameFightAt(null)) this.notice('No alerts yet (Space jumps to the latest one)');
+      else this.notice('No alerts yet (Space jumps to the latest one)');
       ev.preventDefault();
     }
   }
@@ -4916,35 +4815,52 @@ export class GameController {
     const a = this.audio.alerts.find((x) => x.id === id);
     if (!a || a.tileX === null || a.tileY === null) return;
     const at = this.placeOf(a, a.tileX, a.tileY);
-    if (whole && this.frameFightAt(at, at.kind === 'fight' || a.kind === 'unit_lost')) return;
+    if (whole && this.frameFightAt(at)) return;
     // Whoever is on a unit stays in the seat: it drives there.
     if (this.views.pilot?.unit) this.views.driveTo(at);
     else this.views.toCommand(at);
   }
 
-  /**
-   * Fly to a view of the whole fight at a place, or, with `elsewhere`, of another one when nobody fights there now. False when
-   * there is none, or the player is on a unit.
-   */
-  private frameFightAt(at: { x: number; y: number } | null, elsewhere = true): boolean {
+  /** The alert that Space goes to: none while the only fight to see is not the one it tells of. */
+  private spaceChip(): HudSnapshot['alerts'][number] | null {
+    const chip = spaceAlertTarget(this.hudAlerts());
+    const a = chip && this.audio.alerts.find((x) => x.id === chip.id);
+    if (!a || a.tileX === null || a.tileY === null || !this.views.battle || this.views.pilot) return chip;
+    const at = this.placeOf(a, a.tileX, a.tileY);
+    const all = this.fighters();
+    const fight = fightNear(all, at);
+    return !fight.length || fightAt(all, at).some((f) => fight.includes(f)) ? chip : null;
+  }
+
+  /** Fly to a view of the whole fight at a place, or of the largest one when nobody fights there now. False when there is none, or the player is on a unit. */
+  private frameFightAt(at: { x: number; y: number } | null): boolean {
     if (!this.views.battle || this.views.pilot) return false;
-    const { sim, localNationId } = this;
-    const vis = this.viewVisibility();
-    const fighters = new Map<EntityId, Fighter>();
-    for (const e of sim.state.entities) {
-      if (e.kind !== 'unit' || e.hp <= 0 || e.transportId !== null || !isEntityVisibleTo(sim, vis, localNationId, e)) continue;
-      const firing = e.lastFireTick >= 0 && sim.tick - e.lastFireTick < FIGHTING_TICKS;
-      if (firing || relationOf(sim, localNationId, e.ownerId) === 'enemy') fighters.set(e.id, { x: e.x / SUBTILES_PER_TILE, y: e.y / SUBTILES_PER_TILE, firing });
-    }
-    for (const [id, f] of fighters) {
-      const target = f.firing ? sim.getEntity(id)?.lastFireTargetId : null;
-      if (target !== null && target !== undefined) f.foe = fighters.get(target);
-    }
-    const all = [...fighters.values()];
-    const fight = elsewhere || !at ? fightNear(all, at) : fightAt(all, at);
+    const fight = fightNear(this.fighters(), at);
     if (fight.length < 2) return false;
     this.views.frameFight(fight);
     return true;
+  }
+
+  /** Every unit in sight that takes part in a fight: it fired or was hit a moment ago, is shot at, or is an armed enemy with such a one in reach. */
+  private fighters(): Fighter[] {
+    const { sim, localNationId } = this;
+    const vis = this.viewVisibility();
+    const lately = (tick: number) => tick >= 0 && sim.tick - tick < FIGHTING_TICKS;
+    const seen = sim.state.entities.filter((e) => e.kind === 'unit' && e.hp > 0 && e.transportId === null && isEntityVisibleTo(sim, vis, localNationId, e));
+    const shotAt = new Set(seen.flatMap((e) => (lately(e.lastFireTick) && e.lastFireTargetId !== null ? [e.lastFireTargetId] : [])));
+    const all = new Map<EntityId, Fighter>();
+    const add = (e: Entity) => all.set(e.id, { x: e.x / SUBTILES_PER_TILE, y: e.y / SUBTILES_PER_TILE, firing: lately(e.lastFireTick), mine: e.ownerId === localNationId });
+    for (const e of seen) if (lately(e.lastFireTick) || lately(e.lastHitTick) || shotAt.has(e.id)) add(e);
+    const mine = [...all.values()].filter((f) => f.mine);
+    for (const e of seen) {
+      const reach = all.has(e.id) || relationOf(sim, localNationId, e.ownerId) !== 'enemy' ? undefined : sim.getUnitDef(e)?.weapon?.rangeTiles;
+      if (reach !== undefined && mine.some((f) => Math.hypot(f.x - e.x / SUBTILES_PER_TILE, f.y - e.y / SUBTILES_PER_TILE) <= reach + 1)) add(e);
+    }
+    for (const e of seen) {
+      const f = all.get(e.id);
+      if (f?.firing && e.lastFireTargetId !== null) f.foe = all.get(e.lastFireTargetId);
+    }
+    return [...all.values()];
   }
 
   /**
@@ -5268,10 +5184,10 @@ export class GameController {
     return n;
   }
 
-  private siegeCount(units: readonly Entity[]): number {
-    let n = 0;
-    for (const u of units) if (this.sim.getUnitDef(u)?.weapon?.warhead === 'he_shell') n++;
-    return n;
+  private trainedMix(army: readonly Entity[]): ArmyMix {
+    const defs = this.sim.findPlayer(this.localNationId)?.techTree.units ?? {};
+    const queued = this.sim.state.entities.flatMap((e) => (e.kind === 'structure' && e.hp > 0 && e.ownerId === this.localNationId ? e.productionQueue : []));
+    return armyMix([...army.map((e) => e.typeId), ...queued].flatMap((id) => (defs[id]?.weapon ? [{ cost: defs[id].cost, warhead: defs[id].weapon.warhead, infantry: defs[id].category === 'infantry' }] : [])));
   }
 
   private infantryCount(units: readonly Entity[]): number {
@@ -5459,42 +5375,32 @@ export class GameController {
     this.disarmPointer('attackMove');
     this.attackMoveArmed = false;
     this.selectArmy();
-    const units = this.selectedOwnUnits();
+    const units = this.selectedOwnUnits().slice(0, MAX_UNITS_PER_COMMAND);
     if (!units.length) return;
-    const ids = units.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id);
-    // Playtest 7: gather short of the enemy first, then go in together (the order text promises it).
-    let cx = 0;
-    let cy = 0;
-    for (const u of units) {
-      cx += u.x / SUBTILES_PER_TILE;
-      cy += u.y / SUBTILES_PER_TILE;
-    }
-    const gather = gatherPoint({ x: cx / units.length, y: cy / units.length }, tile);
-    const first = gather && this.inMap(gather) ? gather : null;
-    // Playtest 9: one MOVE to the gather point strung the army out in a long column, and the lead tank
-    // met the enemy alone. The gather leg goes in speed bands too (the slowest first), so the army
-    // reaches the gather point together; a hit on the way still sends everyone at once.
-    const legTarget = first ?? { x: tile.x, y: tile.y };
-    const distSub = Math.hypot(legTarget.x + 0.5 - cx / units.length, legTarget.y + 0.5 - cy / units.length) * SUBTILES_PER_TILE;
-    const legUnits = units.slice(0, MAX_UNITS_PER_COMMAND);
-    const bands = goInBands(legUnits.map((u) => ({ id: u.id, speed: this.sim.getUnitDef(u)?.speed ?? 0 })), distSub);
-    const now = this.sim.state.tick;
-    const later = bands.slice(1).map((b) => ({ ids: b.ids, atTick: now + Math.min(b.delayTicks, GO_IN_MAX_DELAY_S * this.config.tickRateHz) }));
-    this.marchIssuing = true;
-    const sent = this.issue({ type: 'MOVE', unitIds: bands[0]?.ids ?? ids, target: legTarget, attackMove: true });
-    this.marchIssuing = false;
-    if (!sent) return;
-    this.goIn = later.length ? { target: legTarget, bands: later, ids, hp: new Map(legUnits.map((u) => [u.id, u.hp])) } : null;
-    this.march = first
-      ? { ids, target: { x: tile.x, y: tile.y }, gather: first, firstArrivalS: null, startS: this.sim.state.tick / this.config.tickRateHz, hp: new Map(units.map((u) => [u.id, u.hp])) }
-      : null;
+    const march = new Assault(
+      {
+        sim: this.sim,
+        nationId: this.localNationId,
+        order: (cmd) => this.issueMarch(cmd),
+        strength: (e) => this.armyStrength([e]),
+      },
+      units.map((u) => u.id),
+      { x: tile.x, y: tile.y },
+    );
+    if (!march.begin()) return;
+    this.audio.unitOrder();
+    this.orderGiven = true;
+    this.march = march.phase ? march : null;
     this.attackTarget = { x: tile.x, y: tile.y };
+    const first = march.gathering ? march.line : null;
     const mark = first ?? tile;
     this.markers.push({ tx: mark.x, ty: mark.y, color: ATTACK_MOVE_COLOR, bornMs: performance.now() });
     // The camera rides along with the army (playtest 6: the whole battle, and the win, went unseen on
     // phones); any camera move hands control back, and the HUD chip follows again.
-    this.attackGroup = units.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id);
-    this.attackGroupStrength = this.armyStrength(units.slice(0, MAX_UNITS_PER_COMMAND));
+    this.attackGroup = units.map((u) => u.id);
+    this.attackGroupStrength = this.armyStrength(units);
+    // Rings, health bars and routes of a whole army lie over the fight it is sent to; the attack is followed without them.
+    if (units.length > ARMY_MARKS_MOST) this.selection.clear();
     this.attackPush = { idleSinceTick: null, resumes: 0, manual: false };
     this.attackLosing = false;
     this.attackLastHit.clear();
@@ -5507,7 +5413,7 @@ export class GameController {
     this.toggleFollowArmy(true);
     this.followArmy(0);
     const n = `${units.length} unit${units.length === 1 ? '' : 's'}`;
-    this.notice(first ? `Gathering ${n} short of the enemy, then attacking together: the camera follows them` : `Attacking with ${n}: the camera follows them`);
+    this.notice(first ? `${n} forming a line short of the enemy, then attacking together: the camera follows them` : `Attacking with ${n}: the camera follows them`);
     this.uiListener?.();
   }
 
@@ -5546,12 +5452,9 @@ export class GameController {
       x: Math.max(0, Math.min(width - 1, Math.floor(d > out ? hx + ((cx - hx) * out) / d : hx))),
       y: Math.max(0, Math.min(height - 1, Math.floor(d > out ? hy + ((cy - hy) * out) / d : hy + out))),
     };
-    this.marchIssuing = true;
-    const sent = this.issue({ type: 'MOVE', unitIds: live.map((u) => u.id), target, attackMove: false });
-    this.marchIssuing = false;
+    const sent = this.issueMarch({ type: 'MOVE', unitIds: live.map((u) => u.id), target, attackMove: false });
     if (!sent) return;
     this.march = null;
-    this.goIn = null;
     this.attackGroup = [];
     this.attackLastHit.clear();
     this.following = false;
@@ -5711,18 +5614,10 @@ export class GameController {
       this.attackPush.manual = true;
     // A player's own order to marching units takes them out of the march (it never overrides it).
     if (this.march && !this.marchIssuing && 'unitIds' in cmd && Array.isArray(cmd.unitIds)) {
-      const taken = new Set<EntityId>(cmd.unitIds as EntityId[]);
-      this.march.ids = this.march.ids.filter((id) => !taken.has(id));
-      if (!this.march.ids.length) this.march = null;
+      this.march.drop(new Set<EntityId>(cmd.unitIds as EntityId[]));
+      if (!this.march.phase) this.march = null;
     }
-    // Likewise for the go-in leg's waiting bands.
-    if (this.goIn && !this.marchIssuing && 'unitIds' in cmd && Array.isArray(cmd.unitIds)) {
-      const taken = new Set<EntityId>(cmd.unitIds as EntityId[]);
-      for (const b of this.goIn.bands) b.ids = b.ids.filter((id) => !taken.has(id));
-      this.goIn.bands = this.goIn.bands.filter((b) => b.ids.length > 0);
-      if (!this.goIn.bands.length) this.goIn = null;
-    }
-    if (UNIT_ORDER_COMMANDS.has(cmd.type)) {
+    if (!this.marchIssuing && UNIT_ORDER_COMMANDS.has(cmd.type)) {
       this.audio.unitOrder();
       this.orderGiven = true;
     }
@@ -7183,6 +7078,7 @@ export class GameController {
           description: def.description,
           matchup: def.weapon ? (WARHEAD_MATCHUP[def.weapon.warhead] ?? null) : null,
           warhead: def.weapon ? def.weapon.warhead : null,
+          infantry: def.category === 'infantry',
           harvester: this.harvesterTypeIds(me).has(def.id),
           cost: def.cost,
           buildSeconds: Math.ceil(def.buildTimeTicks / hz),
@@ -7451,6 +7347,7 @@ export class GameController {
       cursorMode: this.mode,
       sfxMuted: this.soundMuted,
       alerts: this.hudAlerts(),
+      spaceAlert: this.spaceChip()?.id ?? null,
       attackMoveArmed: this.attackMoveArmed,
       pingArmed: this.pingArmed,
       moveArmed: this.plainMoveArmed,
@@ -7484,7 +7381,7 @@ export class GameController {
       armyCount: this.trainedArmyCount(),
       ...(() => {
         const army = this.ownCommandableUnits((e) => this.isCombatUnit(e));
-        return { attackArmyCount: army.length, attackArmyStrength: this.armyStrength(army), attackArmyInfantry: this.infantryCount(army), attackArmySiege: this.siegeCount(army) };
+        return { attackArmyCount: army.length, attackArmyStrength: this.armyStrength(army), attackArmyInfantry: this.infantryCount(army), armyMix: this.trainedMix(army) };
       })(),
       harvesters: this.harvesterCount(),
       harvestersStalled: this.stalledHarvesters(),

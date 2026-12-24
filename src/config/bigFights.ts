@@ -31,6 +31,8 @@ export const BIG_FIGHTS = {
   shareStep: 224,
   smokeStep: 1024,
   unarmedStep: 512,
+  /** A gun that fires in an arc sees a moving driven unit this much farther away (subtiles). */
+  movingStep: 1024,
   /** So many go after somebody who shoots at them from out of their reach; the rest stay in the fight they are in. */
   answerMost: 4,
   /** A vehicle on its own orders backs away from an armed enemy nearer than this share of its reach, front to him. */
@@ -38,8 +40,11 @@ export const BIG_FIGHTS = {
   /** More room between units that stand and fire, and how far they step for it: a line, not a clump. */
   standRoomPct: 135,
   standSearchTiles: 5,
-  /** A heavy shell aimed at a unit somebody drives is this long in the air: it lands where the unit stood (SimState.incoming). */
+  /**
+   * A heavy shell aimed at a unit somebody drives is this long in the air (SimState.incoming). It is aimed so far ahead on the
+   * unit's present course, percent of the way it makes by then: it misses whoever turns or brakes, not whoever just drives on. */
   shellTicks: 28,
-  /** Field repair: a driven unit that was not hit and did not fire for quietTicks mends by itself. */
+  shellLeadPct: 85,
+  /** Field repair: a unit that was not hit, did not fire and kept its driver for quietTicks mends by itself. */
   repair: { quietTicks: 160, everyTicks: 10, permille: 10 },
 } as const;

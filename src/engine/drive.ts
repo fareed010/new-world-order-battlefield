@@ -358,9 +358,16 @@ export function driveSpeed(unit: Pick<Entity, 'drive' | 'ability'>, speed: numbe
   return a ? Math.floor((speed * a.speedPct) / 100) : speed;
 }
 
-/** The driven unit is out of contact and mends by itself (MatchConfig.bigFights): not hit and not firing for a while. */
-export function mendsAlone(unit: Pick<Entity, 'drive' | 'hp' | 'maxHp' | 'lastHitTick' | 'lastFireTick'>, tick: number): boolean {
-  return unit.drive !== null && unit.hp < unit.maxHp && tick - Math.max(unit.lastHitTick, unit.lastFireTick) >= BIG_FIGHTS.repair.quietTicks;
+type Mending = Pick<Entity, 'drive' | 'hp' | 'maxHp' | 'lastHitTick' | 'lastFireTick'>;
+
+/** Ticks until the driven unit mends by itself (MatchConfig.bigFights): not hit, not firing and with the same driver for a while. 0 = it does; null = whole, or nobody drives it. */
+export function mendsIn(unit: Mending, tick: number): number | null {
+  if (!unit.drive || unit.hp >= unit.maxHp) return null;
+  return Math.max(0, Math.max(unit.lastHitTick, unit.lastFireTick, unit.drive.sinceTick ?? -1) + BIG_FIGHTS.repair.quietTicks - tick);
+}
+
+export function mendsAlone(unit: Mending, tick: number): boolean {
+  return mendsIn(unit, tick) === 0;
 }
 
 /** The side of a vehicle that a shot over (dx, dy) subtiles meets: with its heading = into the rear, across it = the flank. */
@@ -372,10 +379,11 @@ export function sideHit(heading: number, dx: number, dy: number): 'front' | 'fla
 
 /**
  * The hostile units and defences that aim at `unit` and can reach it now, nearest first; `seen` leaves out those its nation
- * does not see. For the player at its controls (render only).
+ * does not see. A defence reaches from the nearest point of its footprint, as in the simulation. For the player at its controls (render only).
  */
 export function aimedBy(state: SimState, unit: Readonly<Entity>, reachTiles: (e: Entity) => number, seen: (e: Entity) => boolean): Entity[] {
-  const far = (e: Entity) => (e.x - unit.x) ** 2 + (e.y - unit.y) ** 2;
+  const near = (from: number, size: number, to: number) => clampInt(to, from, from + Math.max(0, size * S - 1));
+  const far = (e: Entity) => (e.kind === 'structure' ? (near(e.x, e.tileW, unit.x) - unit.x) ** 2 + (near(e.y, e.tileH, unit.y) - unit.y) ** 2 : (e.x - unit.x) ** 2 + (e.y - unit.y) ** 2);
   return state.entities
     .filter((e) => (e.drive ? e.drive.aim : e.kind === 'structure' || e.order === 'attack' ? e.targetId : null) === unit.id && e.hp > 0 && e.ownerId !== unit.ownerId && far(e) <= ((reachTiles(e) + 1) * S) ** 2 && seen(e))
     .sort((a, b) => far(a) - far(b) || a.id - b.id);

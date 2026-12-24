@@ -7,6 +7,7 @@ import { useArmyKey } from './useArmyKey';
 import { raisable, wayOut, wayOutText } from './game/wayOut';
 import { DERRICK_ENROUTE_TEXT, DERRICK_ORDER_TEXT, DERRICK_ORDER_WHY, type DerrickOrder } from './game/derrick';
 import { MCV_UNIT_ID } from '@/engine/constants';
+import { NO_ARMY, nextToTrain, type ArmyMix } from './game/armyAdvice';
 import { type AttackUnderway, ATTACK_ORDER_SHORT_TEXT, LOW_INCOME_PER_MIN, attackReadyUnits, mostlyInfantry, shownStrength, smallForceText, strengthTrainCount, REBUILD_ARMY_TEXT, SURPLUS_CREDITS, rebuildArmyWhy, armyTrainCount, surplusTrainCount, uncommittedCredits, attackOrderText, expandGoalText, expandNoRoomWhy, heldLateGoal, nextLateGoal, noYardOrder, pluralUnit, withArticle, dutyHolder, waitingForText, seatAdvice } from './game/hudText';
 
 const ORDER_CLASS = 'hud-btn h-8 pointer-coarse:h-11';
@@ -197,7 +198,7 @@ export default function FieldOrders({
   attackArmyCount,
   attackArmyStrength,
   attackArmyInfantry = 0,
-  attackArmySiege = 0,
+  armyMix = NO_ARMY,
   harvesters = 1,
   harvestersStalled = 0,
   radar,
@@ -241,6 +242,7 @@ export default function FieldOrders({
   onDeployMcv,
   onShowHarvester,
   onSell,
+  onGiveUp,
   onCancelQueues,
   warships = null,
   yardUnits = [],
@@ -279,6 +281,8 @@ export default function FieldOrders({
   onShowHarvester?: () => void;
   /** Arm sell mode (the stalled harvester's one-tap fix: sell a building walling it in). */
   onSell?: () => void;
+  /** Asks whether to end the match as a defeat. */
+  onGiveUp?: () => void;
   /** Empty the unit queues and stop every Repeat (broke, with units still waiting to spend the last money). */
   onCancelQueues?: () => void;
   /** HudSnapshot.warships: enemy warships near the own base, and the own ones. */
@@ -322,8 +326,8 @@ export default function FieldOrders({
   attackArmyStrength?: number;
   /** HudSnapshot.attackArmyInfantry: the not-ready line blames infantry only when most of the force is (playtest 13). */
   attackArmyInfantry?: number;
-  /** HudSnapshot.attackArmySiege: siege guns (Artillery) in the force, so the defence counter trains a mix. */
-  attackArmySiege?: number;
+  /** HudSnapshot.armyMix: money in each kind of unit, so that Train offers what the army lacks. */
+  armyMix?: ArmyMix;
   radar: RadarStatus;
   /** Power use above output: production runs at half speed, defences fire at half rate and the radar is off. */
   lowPower?: boolean;
@@ -552,14 +556,17 @@ export default function FieldOrders({
   const priciest = (list: readonly HudUnitButton[]) =>
     list.filter((u) => u.available && u.permitted && u.matchup !== null).reduce<HudUnitButton | null>((best, u) => (!best || u.cost > best.cost ? u : best), null);
   const richPick = credits >= SURPLUS_CREDITS ? (priciest(factoryUnits.filter((u) => u.warhead === 'cannon')) ?? factoryPick) : factoryPick;
-  // Playtest 13: after a push fell to Gun Turret fire the advice said 'Bring artillery' while the one
-  // Train offered Light Tanks, the unit just wiped. Against defences (that wipe, or more than two seen)
-  // the Train adds siege guns (he_shell: Artillery and its kin) until they are about a third of the force.
   const siegeUnit = cheapest(factoryUnits.filter((u) => u.warhead === 'he_shell'));
-  const queuedSiege = factoryUnits.reduce((n, u) => (u.warhead === 'he_shell' ? n + u.queued : n), 0);
   const queuedCombat = units.reduce((n, u) => (u.matchup !== null && !u.harvester ? n + u.queued : n), 0);
   const defencesAhead = lastAttackLostToDefences || (enemyDefences ?? 0) > 2;
-  const siegePick = defencesAhead && siegeUnit && (attackArmySiege + queuedSiege) * 3 <= force + queuedCombat ? siegeUnit : null;
+  // Tanks first, then rockets, artillery and a few riflemen: one cheap unit over and over fell to the first turret.
+  const inFactory = new Set(factoryUnits.map((u) => u.id));
+  const mixed = nextToTrain(
+    units.flatMap((u) => (u.warhead !== null && !u.harvester && (inFactory.has(u.id) || u.infantry) ? [{ id: u.id, cost: u.cost, warhead: u.warhead, infantry: !!u.infantry, available: u.available && u.permitted }] : [])),
+    armyMix,
+    { rich: credits >= SURPLUS_CREDITS, factory: owned('war_factory') > 0 },
+  );
+  const mixPick = units.find((u) => u.id === mixed?.id) ?? null;
   const awaitFactory = !factoryPick && building('war_factory');
   // A refinery with no harvester earns nothing (its free harvester comes once): say so and offer one.
   const noHarvester = owned('refinery') > 0 && harvesters === 0;
@@ -567,7 +574,7 @@ export default function FieldOrders({
   // price and income stayed at $0. The harvester comes first: no army Train until one is back.
   const trainUnit =
     !noHarvester && !armyHeld && ((next >= 0 && STEPS[next].key === 'army') || rebuild || smallForce)
-      ? ((rebuild || smallForce ? (siegePick ?? richPick) : factoryPick) ?? (awaitFactory ? null : cheapest(units)))
+      ? (rebuild || smallForce ? (awaitFactory ? factoryPick : mixPick) : (factoryPick ?? (awaitFactory ? null : cheapest(units))))
       : null;
   // The army step's Train queues what the step still needs (counting combat units already queued),
   // up to 5 per tap (the sim's MAX_BUILD_COUNT; the controller trims it to the queue room).
@@ -842,6 +849,12 @@ export default function FieldOrders({
   };
   // Playtest 13: 'Build an MCV at your War Factory' was text only; the MCV hid at the end of the sidebar.
   const mcvUnit = (noYard || expandNoRoom) && mcv === 'none' ? (units.find((u) => u.id === MCV_UNIT_ID && u.permitted) ?? null) : null;
+  // Nothing left that could win the match: the way out is said here, not looked for in the menu.
+  const giveUp = onGiveUp ? (
+    <button type="button" onClick={onGiveUp} data-tone="main" className={ORDER_CLASS} title="Ends the match as a defeat. You are asked once more.">
+      Give up
+    </button>
+  ) : null;
   const deployAction =
     (noYard || expandNoRoom) && mcv === 'field' && onDeployMcv && !mcvHeld ? (
       <button
@@ -863,6 +876,8 @@ export default function FieldOrders({
       >
         Train MCV
       </button>
+    ) : noYard && mcv !== 'field' && owned('war_factory') === 0 ? (
+      giveUp
     ) : null;
   const stalledSell = baseHeld ? undefined : onSell;
   const stalledActions =
@@ -894,10 +909,15 @@ export default function FieldOrders({
       <button type="button" onClick={onSell} data-tone="go" className={ORDER_CLASS} title={`Sell mode: ${touch ? 'tap' : 'click'} a building you can spare`}>
         Sell<span className="sr-only"> a building for cash</span>
       </button>
-    ) : way === 'attack' && onAttack && force > 0 && !armyHeld ? (
-      <button type="button" onClick={onAttack} data-tone="go" className={ORDER_CLASS} title="Send your whole army">
-        Attack
-      </button>
+    ) : way === 'attack' ? (
+      <span className="flex gap-1.5">
+        {onAttack && force > 0 && !armyHeld && (
+          <button type="button" onClick={onAttack} data-tone="go" className={ORDER_CLASS} title="Send your whole army">
+            Attack
+          </button>
+        )}
+        {giveUp}
+      </span>
     ) : null;
   const harvesterAction = wayAction ? (
       wayAction
@@ -1227,7 +1247,7 @@ export default function FieldOrders({
       <section
         aria-label="Field orders"
         onPointerUp={onPointerUp}
-        className={dock ? `flex min-h-11 items-center gap-2 px-3 py-1 text-[14px] leading-snug text-[var(--text-strong)] ${phoneArmyRow || phoneStepSurplus ? 'flex-wrap' : ''}` : `pointer-events-auto flex ${phoneArmyRow || phoneStepSurplus || expanded ? 'flex-wrap' : ''} max-w-[calc(100vw-1rem)] items-center gap-2 short:max-w-[calc(100vw-5rem)] border-l-[6px] border-[var(--cta)] bg-[var(--plate)] py-1 pl-2.5 pr-2 text-[14px] leading-snug text-[var(--text-strong)] sm:hidden short:flex`}
+        className={dock ? `flex min-h-11 items-center gap-2 px-3 py-1 text-[14px] leading-snug text-[var(--text-strong)] flex-wrap` : `pointer-events-auto flex ${phoneArmyRow || phoneStepSurplus || expanded ? 'flex-wrap' : ''} max-w-[calc(100vw-1rem)] items-center gap-2 short:max-w-[calc(100vw-5rem)] border-l-[6px] border-[var(--cta)] bg-[var(--plate)] py-1 pl-2.5 pr-2 text-[14px] leading-snug text-[var(--text-strong)] sm:hidden short:flex`}
       >
         <span className="hud-label text-[var(--cta)]">Orders</span>
         {/* Tap the line to read it whole with its hint (the final attack order does not fit one phone line).
@@ -1241,7 +1261,7 @@ export default function FieldOrders({
           onClick={() => setExpanded(dock ? !listOpen : !expanded)}
           // Playtest 13: expanded beside one wide button the text ran in an 82 px column, 15 lines tall.
           // Expanded, it keeps most of the row and the buttons wrap below it.
-          className={`flex flex-1 flex-col justify-center text-left pointer-coarse:min-h-11 ${expanded ? 'min-w-[45%]' : phoneArmyRow ? 'min-w-0 short:min-w-[12rem]' : 'min-w-0'}`}
+          className={`flex flex-1 flex-col justify-center text-left pointer-coarse:min-h-11 ${dock ? 'min-w-[14rem]' : expanded ? 'min-w-[45%]' : phoneArmyRow ? 'min-w-0 short:min-w-[12rem]' : 'min-w-0'}`}
         >
           <span data-tone={fight === 'base' && fightText ? 'err' : undefined} className={expanded ? 'whitespace-normal' : 'hud-label line-clamp-2 break-words leading-[18px] tracking-[0.02em]'}>
             {phoneText}

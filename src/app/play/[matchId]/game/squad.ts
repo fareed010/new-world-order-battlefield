@@ -33,6 +33,8 @@ const STRAGGLER = 6;
 const HOLD_NEAR = 4;
 /** A target this far from the leader has got away: the squad lets it go. */
 const CHASE = 16;
+/** Whoever shot at the leader this lately (ticks) is answered by the squad that follows him. */
+const ANSWER_TICKS = 60;
 /** An order has reached every unit by then. */
 const SETTLE_TICKS = 20;
 
@@ -42,6 +44,7 @@ export interface SquadHost {
   driveable(): Entity[];
   /** Queue an order. `spoken` = given by the player just now, not a renewal. */
   order(cmd: LocalCommand, spoken: boolean): boolean;
+  sees(e: Readonly<Entity>): boolean;
 }
 
 /** The ridden unit as it is shown: place in tiles, look and hull as world yaw. */
@@ -62,6 +65,8 @@ export class Squad {
   private farX = -99;
   private farZ = -99;
   private followAfter = false;
+  /** The one the squad answers for its leader while it follows. */
+  private answering: EntityId | null = null;
   private targetId: EntityId | null = null;
   private saidTick = 0;
   private goalX = 0;
@@ -105,6 +110,7 @@ export class Squad {
     if (!sent) return 0;
     this.followAfter = order === 'attack' && (this.order === 'follow' || (this.order === 'attack' && this.followAfter));
     this.order = order;
+    this.answering = null;
     this.targetId = order === 'attack' ? (target?.id ?? null) : null;
     this.saidTick = sim.tick;
     this.ids.clear();
@@ -148,6 +154,7 @@ export class Squad {
       if (this.followAfter) this.give('follow', lead, null, lead);
       return;
     }
+    if (this.answer(lead)) return;
     if (since < RENEW_TICKS) return;
     const [x, z] = behind(lead);
     if (Math.hypot(x - this.goalX, z - this.goalZ) < RENEW_TILES) return;
@@ -156,6 +163,34 @@ export class Squad {
     this.saidTick = sim.tick;
     // Whoever is shooting at something close by finishes that first.
     this.march(units.filter((e) => e.order !== 'attack' || far(e, lead.x, lead.z) > STRAGGLER), lead, false);
+  }
+
+  /** Whoever hits the leader is shot at by all of the squad that can hurt it, until it is gone; true while they do. */
+  private answer(lead: Leader): boolean {
+    const { sim } = this.host;
+    const self = sim.getEntity(lead.unitId);
+    if (!self) return false;
+    const shooting = (e: Entity | undefined): e is Entity => !!e && e.hp > 0 && far(e, lead.x, lead.z) <= CHASE && this.host.sees(e) && sim.tick - e.lastFireTick <= ANSWER_TICKS;
+    const now = this.answering === null ? undefined : sim.getEntity(this.answering);
+    if (shooting(now)) return true;
+    const was = this.answering !== null;
+    this.answering = null;
+    if (self.lastHitTick >= 0 && sim.tick - self.lastHitTick <= ANSWER_TICKS) {
+      const able = this.members(lead).filter((e) => this.ids.has(e.id));
+      const foe = sim.state.entities
+        .filter((e) => e.lastFireTargetId === self.id && sim.isHostile(self.ownerId, e.ownerId) && shooting(e))
+        .sort((a, b) => far(a, lead.x, lead.z) - far(b, lead.x, lead.z) || a.id - b.id)
+        .find((e) => able.some((u) => sim.canEngage(u, e)));
+      const units = foe ? able.filter((u) => sim.canEngage(u, foe)) : [];
+      if (foe && this.say({ type: 'ATTACK', unitIds: idsOf(units), targetId: foe.id }, false)) {
+        this.answering = foe.id;
+        this.saidTick = sim.tick;
+        return true;
+      }
+    }
+    // Back to the leader, wherever he is by now.
+    if (was) this.goalX = this.goalZ = -99;
+    return false;
   }
 
   /** The player went to another unit: the one just left falls in, and the squad goes on with its new leader. */
@@ -168,7 +203,7 @@ export class Squad {
   dismiss(): void {
     this.order = null;
     this.followAfter = false;
-    this.targetId = null;
+    this.targetId = this.answering = null;
     this.ids.clear();
     this.coming.clear();
   }

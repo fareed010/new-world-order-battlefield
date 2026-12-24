@@ -31,6 +31,8 @@ import {
   AI_BASE_RADIUS_TILES,
   AI_DEFENCE_OFFSET_TILES,
   AI_FORM_UP_ABREAST,
+  AI_FINISH_INTERVAL_TICKS,
+  AI_FINISH_TIMES,
   AI_FORM_UP_LEAST,
   AI_FORM_UP_PATIENCE_TICKS,
   AI_FORM_UP_READY_PCT,
@@ -1390,8 +1392,19 @@ export class AIController {
     // A partner AI (SIM_VERSION 43) sends everything but a small home guard: its surplus army
     // otherwise piled up at home while waves of 3-6 trickled out.
     const partner = this.alliedWithHuman(me);
+    const beaten = !defending && !partner && !push && !this.forming && home.length ? this.beatenRival(enemies, army) : null;
+    const last = beaten && this.waveTarget(me, enemies.filter((e) => e.ownerId === beaten), home);
+    if (last) {
+      const ids = home.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id);
+      for (const id of ids) {
+        this.attackers.add(id);
+        launched.add(id);
+      }
+      out.push({ type: 'MOVE', unitIds: ids, target: this.centerOf(last), attackMove: true });
+      this.lastWaveTick = sim.tick;
+    }
     // A Recruit partner sends no waves of its own (SIM_VERSION 49): it defends and joins its ally's fights.
-    if (waveReady && home.length >= this.waveSize && !(partner && !this.profile.partnerWaves)) {
+    if (!last && waveReady && home.length >= this.waveSize && !(partner && !this.profile.partnerWaves)) {
       // After the first wave (kept at firstWave so a new player meets a small one), a large home army
       // goes out too (SIM_VERSION 54), up to maxWave, keeping a small home guard.
       const take = this.profile.waveTakesAll
@@ -1534,6 +1547,22 @@ export class AIController {
     this.forming = { places, target, until: sim.tick + road + AI_FORM_UP_PATIENCE_TICKS };
     for (const [id, spot] of places) out.push({ type: 'MOVE', unitIds: [id], target: spot, attackMove: true });
     return true;
+  }
+
+  /** A rival that this army outnumbers AI_FINISH_TIMES over and that earns nothing any more (DifficultyProfile.finishes), the weakest first. */
+  private beatenRival(enemies: Entity[], army: Entity[]): PlayerId | null {
+    if (!this.profile.finishes || army.length < this.profile.firstWave || this.lastWaveTick < 0 || this.sim.tick - this.lastWaveTick < AI_FINISH_INTERVAL_TICKS) return null;
+    const rivals = new Map<PlayerId, { armed: number; refinery: boolean; harvester: boolean }>();
+    for (const e of enemies) {
+      const r = rivals.get(e.ownerId) ?? { armed: 0, refinery: false, harvester: false };
+      rivals.set(e.ownerId, r);
+      if (e.kind === 'structure') r.refinery ||= this.sim.getStructureDef(e)?.role === 'refinery';
+      else if (e.cargoCapacity > 0) r.harvester = true;
+      else if (this.sim.getUnitDef(e)?.weapon) r.armed++;
+    }
+    let best: PlayerId | null = null;
+    for (const [id, r] of rivals) if (!(r.refinery && r.harvester) && r.armed * AI_FINISH_TIMES <= army.length && (best === null || r.armed < rivals.get(best)!.armed)) best = id;
+    return best;
   }
 
   /** The wave that formed up attacks: enough of it is in place, it waited long enough, or the enemy came to it. */

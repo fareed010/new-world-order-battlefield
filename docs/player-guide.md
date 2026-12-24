@@ -51,8 +51,10 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
 4. **Keep the base growing from the driver's seat.** **B** puts up the building your base needs next, **Z** opens all the
    build cards, and your income carries on.
 5. **Train five combat units**, more if you can pay for them. Shift + click a card queues five.
-6. **Attack.** When Field orders shows **Attack**, press it (or **E** in the command view): your army gathers, then goes in
-   together. The numbers on the button compare your strength with what is advised. Ride along with **V**.
+6. **Attack.** When Field orders shows **Attack**, press it (or **E** in the command view): your army forms a line outside
+   the enemy's reach, then goes in together. The numbers on the button compare your strength with what is advised: his defences
+   and every army of his you have seen count. Train tanks first, then the rocket troops and artillery the orders ask for. Ride
+   along with **V**.
 7. **Win** by destroying every enemy building and MCV.
 
 ### Four ways to look at the war
@@ -190,11 +192,14 @@ and Gunboats escort them against aircraft. Your own ships are cheaper and strong
 |---|---|
 | Recruit | Slow decisions, a small probe after about 4½ minutes, then small waves and one big attack at about 9 minutes, no support powers. Keeps a modest army and builds one Gun Turret. |
 | Regular | First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers. From about 8 minutes up to three artillery pieces come with them. |
-| Seasoned | First attack around 4 minutes, then bigger waves every 1½ minutes, uses support powers, superweapon strikes from about 12 minutes. |
+| Seasoned | First attack around 4 minutes, then bigger waves every 2 minutes, uses support powers, superweapon strikes from about 12 minutes. |
 | Ruthless | Seasoned's timing with quicker decisions, more harvesters, bigger waves, and a bank spent on its best units; uses powers and its superweapon from the start. |
 
 Before a larger attack the AI's units gather in a line some way short of you, tanks in front and artillery behind, and then
 come together. Shell or raid that line while it forms, or use the time to set up your own.
+
+From Regular up, an AI whose rival has no income left and a much smaller army goes in with everything it has. If nothing can
+bring your income back, Field orders offers **Attack** and **Give up**.
 
 An AI on your side helps defend allied bases near its own and sends its waves at your enemies.
 
@@ -349,7 +354,8 @@ half a minute or more. Telling several units to shoot at one target still wins t
 a straight shot into its front and 40% more into its rear, whoever fires; artillery shells and warship guns make no difference.
 
 Watching a fight from above: **Space**, or a second press on the alert, flies to a view of all of it. Your units stand on a green
-ring, allies between blue brackets and enemies on a red diamond with a red triangle over them. Trees duck around units and
+ring, allies between blue brackets and enemies on a red diamond with a red triangle over them. An army of more than eight on the attack
+is not left selected, so the fight is not hidden under its marks: **Q** selects it again. Trees duck around units and
 under the pointer. Black smoke over burning wrecks and distant thunder tell you from afar where a battle is.
 
 Fighting well from the driver's seat: hit a vehicle in its flank (+15%) or rear (+45%); its hull turns slower than
@@ -369,19 +375,22 @@ where it will be when your shot lands; holding on the circle counts as holding o
 whoever is hitting you, thin orange ones at a near miss. When the hull is critical, break off.
 
 Who aims at you: brackets stand round the triangle of every enemy in sight that aims at you, and thin red dashes on the ring
-point at those beside and behind you. When two or more do, or your hull is low, a green shield marks the nearest ground they cannot
+point at those beside and behind you. Turrets and missile sites are named. Before anybody fires, a line says how many
+guns ahead reach you, and "NO COVER: BACK OFF" when several aim at you in the open. When two or more do, or your hull is low, a green shield marks the nearest ground they cannot
 hit, with the distance in tiles, if there is any within seven; when it is behind you, an arrow beside the shield points there. A shell on its way to you draws a red circle where it will land.
 
 Staying alive in there: keep your front to the enemy and other tanks beside you, so that they draw some of the fire. Artillery and
-warship shells aimed at you take about a second and a half to land, where you were when they were fired: drive on and they miss.
+warship shells aimed at you take about a second and a half to land, and are aimed ahead of you on your present course: turn or
+brake and they miss, drive straight on and they hit. Standing still, any way will do.
 Smoke halves the damage and makes enemies look for another target. Pull back at a third of your health: eight seconds without being hit
-or firing, and the crew mends 2% a second. Standing still in the open, or driving straight in, still ends quickly.
+or firing, and the crew mends 2% a second, with or without your hands on the keys. The hull panel counts down to it. Standing still in the open, or driving straight in, still ends quickly.
 You are still the general in there. Armed units within 9 tiles are your squad: **1** has them follow you, **2** attack
-what you aim at (or go where you point), after which they fall in again if they were following, and **3** hold here. The round map shows the
+what you aim at (or go where you point), after which they fall in again if they were following, and **3** hold here. Following, they also answer whoever shoots at you. The round map shows the
 ground around you, ahead always up; the squad under orders has a white ring. With radar, **Tab** shows the whole map.
 On both maps the green diamond is your base, a red one is where an enemy started, and a white ring marks who is being hit.
 **Z** opens the build cards and the number keys pick: buildings go up at a good spot in your base, units join the
-queue. **G** puts you in another of your units that is under fire. When yours is lost, choose one of up to three to go on with
+queue. **G** puts you in another of your units that is under fire. When yours is lost, the screen says what hit it and from where, how long you lasted
+and what you destroyed; choose one of up to three to go on with
 (**1-3**); after 4.5 seconds the first one is taken for you. **Esc** goes back to the command view.
 
 Online matches add **Enter** (chat; Tab switches between nation, allies and all) and **Alt + click** (ping the
