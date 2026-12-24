@@ -114,9 +114,9 @@ view, the results or anything that lives as long as a match.
 changes to what is drawn or to `pacing.ts`; with `-- --costs` it lists what each step of Auto and each part of the picture
 saves. It waits until no other browser test runs, but other programs that use the graphics card still count against it.
 
-`npm run test:corners` plays the corners that ordinary play seldom reaches, in about a minute: no WebGL2, a snowy night
-on low graphics with reduced motion, a graphics card lost while loading and on a unit, the nation's fall on a unit, and
-leaving from one. Run it after touching how a match starts, ends or falls back to 2D (`-- --only=lost` picks a case).
+`npm run test:corners` plays the corners that ordinary play seldom reaches, in about two minutes: no WebGL2, a snowy night
+on low graphics with reduced motion, a graphics card lost while loading and on a unit, the nation's fall on a unit, leaving from one, and
+five small screens on which no button may cover another. Run it after touching how a match starts, ends or falls back to 2D, or where the battle's buttons stand (`-- --only=lost` picks a case).
 
 `npm run test:online3d` takes just under a minute. Two real browsers and an AI nation play one 3D match through the real relay over a line with 150 to 200 ms delay
 each way: they drive, shoot, one falls, one page reloads, one line is cut, an alliance forms and wins. It fails

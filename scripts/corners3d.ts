@@ -9,6 +9,7 @@
  *   snow   a snowy night, low graphics, reduced motion: no flights, a readable picture; the player leaves from a unit
  *   night  the same sky on medium graphics, with the flight down
  *   lost   the graphics card is taken away on the way in, on a unit, and once more at once; 3D comes back when asked for
+ *   small  phones and a small window: no button of the battle covers another, is cut short or leaves the screen
  *   fall   the nation falls while its player rides, with the fire and drive keys held, and the others fight on
  *
  * An error on the page fails the case. Not part of check:all. Takes one of the two browser slots of `npm run shot`.
@@ -69,6 +70,60 @@ function fell(): void {
   if (!g) return;
   const sim = g.sim as unknown as { damage(t: Entity, n: number, source: null, by: null, ignoreArmor: boolean): void };
   for (const e of [...g.sim.state.entities]) if (e.ownerId === g.localNationId && e.hp > 0) sim.damage(e, 1e7, null, null, true);
+}
+
+/** The player's nation gets a base with radar and an army, so that the HUD has everything to show. */
+function arm(): void {
+  const g = (window as { __game?: GameController }).__game;
+  if (!g) return;
+  type Def = { id: string; footprint: { w: number; h: number } };
+  const sim = g.sim as unknown as {
+    footprintError(p: unknown, x: number, y: number, w: number, h: number): string | null;
+    placeStructure(p: unknown, d: Def, x: number, y: number, complete: boolean): Entity;
+    spawnUnitNear(p: unknown, d: Def, near: Entity): Entity;
+  };
+  const me = g.sim.findPlayer(g.localNationId);
+  const home = g.sim.state.entities.find((e) => e.kind === 'structure' && e.ownerId === g.localNationId);
+  if (!me || !home) return;
+  const all = (of: unknown) => (of instanceof Map ? [...of.values()] : Object.values(of as object)) as Def[];
+  const [hx, hy] = [Math.floor(home.x / 256), Math.floor(home.y / 256)];
+  const buildings = all(me.techTree.structures);
+  // Three Power Plants: the radar goes off when power runs low.
+  for (const d of ['power_plant', 'power_plant', 'power_plant', 'refinery', 'barracks', 'war_factory', 'radar'].flatMap((id) => buildings.find((b) => b.id === id) ?? []))
+    place: for (let r = 4; r < 14; r++)
+      for (let dy = -r; dy <= r; dy++)
+        for (let dx = -r; dx <= r; dx++)
+          if (sim.footprintError(me, hx + dx - 1, hy + dy - 1, d.footprint.w + 2, d.footprint.h + 2) === null) {
+            sim.placeStructure(me, d, hx + dx, hy + dy, true);
+            break place;
+          }
+  for (const d of all(me.techTree.units).filter((u) => ['light_tank', 'rifleman', 'rocket_trooper', 'artillery'].includes(u.id))) for (let i = 0; i < 3; i++) sim.spawnUnitNear(me, d, home);
+}
+
+/** Buttons that cover each other, are cut short or stand off the screen; an open sheet may cover what is under it. */
+function misfits(): string[] {
+  const seen = (e: Element) => {
+    const r = e.getBoundingClientRect();
+    return r.width > 1 && r.height > 1 && !e.closest('[inert]') && getComputedStyle(e).visibility !== 'hidden';
+  };
+  const scrolls = (e: Element) => {
+    for (let p = e.parentElement; p; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowY)) return true;
+    return false;
+  };
+  const name = (e: Element) => (e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 30);
+  const out: string[] = [];
+  const things = [...document.querySelectorAll('button, canvas[aria-label^="Map"], canvas[aria-label="Minimap"]')].filter((e) => seen(e) && !scrolls(e));
+  things.forEach((a, i) => {
+    const r = a.getBoundingClientRect();
+    if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) out.push(`${name(a)} leaves the screen`);
+    if (a.tagName === 'BUTTON' && a.scrollWidth > a.clientWidth + 2) out.push(`${name(a)} is cut short`);
+    for (const b of things.slice(i + 1)) {
+      if (a.contains(b) || b.contains(a)) continue;
+      const q = b.getBoundingClientRect();
+      if (Math.min(r.right, q.right) - Math.max(r.left, q.left) > 2 && Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top) > 2) out.push(`${name(a)} and ${name(b)} are on top of each other`);
+    }
+  });
+  return out;
 }
 
 /** The live WebGL2 canvas of the battle loses its context, as when the driver restarts. */
@@ -156,6 +211,7 @@ interface Case {
   graphics: string;
   still?: boolean;
   noWebGL?: boolean;
+  touch?: boolean;
   play(t: Tab): Promise<void>;
 }
 
@@ -265,6 +321,47 @@ const CASES: Record<string, Case> = {
       await t.shot('2-back');
     },
   },
+  small: {
+    graphics: 'low',
+    touch: true,
+    async play(t) {
+      const fits = async (what: string) => {
+        await sleep(600);
+        const wrong = (await t.run(misfits)) as string[];
+        check(!wrong.length, `${what}: ${wrong.join('; ')}`);
+      };
+      const press = (name: string | RegExp) => t.page.getByRole('button', { name, exact: true }).last().click({ timeout: 5000 });
+      const sizes = [[844, 390], [667, 375], [390, 844], [360, 740], [1024, 768]] as const;
+      await t.page.setViewportSize({ width: 844, height: 390 });
+      await t.start({ map: 'deu', ai: 'russia:easy' });
+      await t.until('the battlefield', (s) => s.drawing && s.tick > 5 && !s.opening && !s.away, 60_000);
+      await t.run(arm);
+      for (const [width, height] of sizes) {
+        const at = `${width}x${height}`;
+        await t.page.setViewportSize({ width, height });
+        await fits(`command, ${at}`);
+        if (width < 1000) {
+          await press(/^Army/);
+          await fits(`an army selected, ${at}`);
+          await press('Map');
+          await fits(`the map open, ${at}`);
+          await t.shot(`map-${at}`);
+          await press('Map');
+        }
+        await t.page.keyboard.press('v');
+        await t.until('a ride', (s) => s.riding !== null && s.mode === 'third', 5000);
+        await fits(`riding, ${at}`);
+        if (width < 1000) {
+          await press('Whole map');
+          await fits(`the whole map while riding, ${at}`);
+          await t.shot(`ride-map-${at}`);
+          await press('Close');
+        }
+        await t.page.keyboard.press('Escape');
+        await t.until('the command view', (s) => s.riding === null && !s.away, 8000);
+      }
+    },
+  },
   fall: {
     graphics: 'medium',
     async play(t) {
@@ -300,7 +397,7 @@ const CASES: Record<string, Case> = {
 };
 
 async function open(browser: Browser, name: string, c: Case): Promise<Tab> {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: c.still ? 'reduce' : 'no-preference' });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: c.still ? 'reduce' : 'no-preference', hasTouch: c.touch, isMobile: c.touch });
   const page = await context.newPage();
   await ignoreHotUpdates(page);
   // No relay: a skirmish needs none, and a refused connection is not a fault of the page.
