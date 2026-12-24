@@ -27,6 +27,8 @@ const COUNT_FROM = 30;
 const COVER_UP = 0.35;
 /** Whoever aims at the player from this near to where he looks (radians) is marked on his own. */
 const AHEAD = 0.5;
+/** A ring on the ground leaves out what lies this much (tiles) over or under its middle. */
+const STEEP = 0.8;
 const CHAIN_NAMES = ['', '', 'DOUBLE KILL', 'TRIPLE KILL', 'QUAD KILL', 'RAMPAGE'];
 const TAU = Math.PI * 2;
 const GLASS = OPTICS.glass;
@@ -589,11 +591,14 @@ export function drawIncoming(inp: GunHudInput, unit: Entity, shells: readonly In
 }
 
 function onGround(inp: GunHudInput, x: number, z: number, r: number, color: string, width: number): void {
+  const level = inp.heightAt(x, z);
   line(inp.ctx, color, width, () => {
     let pen = false;
     for (let i = 0; i <= 28; i++) {
       const a = (i / 28) * TAU;
-      const seen = inp.markAt(x + Math.cos(a) * r, z + Math.sin(a) * r, 0.05, spot);
+      const [px, pz] = [x + Math.cos(a) * r, z + Math.sin(a) * r];
+      // Not up the side of a rock: near the camera that draws a line across the sky.
+      const seen = Math.abs(inp.heightAt(px, pz) - level) < STEEP && inp.markAt(px, pz, 0.05, spot);
       if (seen && pen) inp.ctx.lineTo(spot.x, spot.y);
       else if (seen) inp.ctx.moveTo(spot.x, spot.y);
       pen = seen;
