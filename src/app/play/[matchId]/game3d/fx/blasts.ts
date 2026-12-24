@@ -1,6 +1,6 @@
 /** Explosions, weapon fire and wrecks. */
 
-import { PUFF } from './particles';
+import { PILLAR, PUFF } from './particles';
 import { WAVE } from './marks';
 import { between, rand, spread } from './random';
 import type { Stage } from './stage';
@@ -108,6 +108,7 @@ export function explode(st: Stage, x: number, y: number, z: number, s: number, l
   if (fireball && !air && !water && smoke >= 0.6) smoulder(st, x, y, z, s);
   if (earth && !water) fountain(st, x, y, z, s);
   if (scorch > 0 && !air) st.scorch(x, z, s * 1.35, scorch);
+  st.sheen(x, z, s * 5, 0.3 + s * 0.2, 0.62, 0.31, 0.11);
   if (st.calm) return;
   for (let i = 0; i < Math.round(debris * (0.5 + st.density * 0.5)); i++) {
     const a = rand() * TAU;
@@ -178,15 +179,17 @@ export function skirt(st: Stage, x: number, z: number, s: number, alpha: number)
 
 /** Clods and dust thrown up in a fan. */
 export function fountain(st: Stage, x: number, y: number, z: number, s: number): void {
-  const n = st.many(16);
+  // From a height the earth in the air is all one sees of a shell: there it is thrown higher, and does not thin out.
+  const { aloft } = st;
+  const n = st.many(16 + 8 * aloft);
   const c = st.dustAt(x, z);
   for (let i = 0; i < n; i++) {
     const a = rand() * Math.PI * 2;
     const out = rand() * s * 1.6;
-    const p = st.seed(PUFF, x, y, z, between(0.8, 1.7), s * 0.16, s * between(0.4, 0.85));
+    const p = st.seed(aloft > 0.5 ? PILLAR : PUFF, x, y, z, between(0.8, 1.7), s * (0.16 + 0.06 * aloft), s * between(0.4, 0.85) * (1 + 0.3 * aloft));
     p.vx = Math.cos(a) * out;
     p.vz = Math.sin(a) * out;
-    p.vy = between(2.5, 6.5) * Math.sqrt(s);
+    p.vy = between(2.5, 6.5) * Math.sqrt(s) * (1 + 0.2 * aloft);
     p.drag = 1.4;
     p.lift = -4.5;
     const k = between(0.35, 0.8);
@@ -202,7 +205,11 @@ export function fountain(st: Stage, x: number, y: number, z: number, s: number):
 
 /** Flash, smoke and light at a gun. `s` = about the flash length in tiles. */
 export function muzzle(st: Stage, x: number, y: number, z: number, dx: number, dy: number, dz: number, s: number, big: boolean): void {
+  // Guns are drawn larger from a height, and so are their flashes.
+  s *= 1 + 0.35 * st.aloft;
   if (!st.calm) {
+    if (big) st.sheen(x + dx * s * 0.8, z + dz * s * 0.8, s * 2.6, 0.16, 0.85, 0.5, 0.2);
+    else if (rand() < 0.6) st.sheen(x + dx * s, z + dz * s, s * 3, 0.09, 0.5, 0.29, 0.11);
     st.glow(x + dx * s * 0.3, y + dy * s * 0.3, z + dz * s * 0.3, s * (big ? 1 : 0.7), 0.06, 9, 5, 1.7);
     // A tongue of flame, and for big guns two more out of the brake.
     st.tracer(x, y, z, x + dx * s, y + dy * s, z + dz * s, s / 0.06, s * 0.9, s * 0.13, 11, 6.4, 2.4);
@@ -213,7 +220,7 @@ export function muzzle(st: Stage, x: number, y: number, z: number, dx: number, d
       st.light(x + dx * 0.3, y + 0.2, z + dz * 0.3, 5, 9 * s, 0.13, 1, 0.68, 0.34);
     }
   }
-  const n = st.many(big ? 9 : 2);
+  const n = big ? st.many(9) : st.few(2);
   for (let i = 0; i < n; i++) {
     const v = between(0.5, 3.4) * s * 2;
     st.smoke(x + dx * 0.05, y, z + dz * 0.05, dx * v + spread() * s * 0.7, dy * v + spread() * s * 0.5, dz * v + spread() * s * 0.7, s * 0.14, s * between(0.45, 0.8), between(0.5, 1.3), 0.62, big ? 0.42 : 0.22, big ? 0.3 : 0);

@@ -6,8 +6,8 @@ import type { Frame, ModuleContext, Quality } from '../contract';
 import { SOUND_SPEED } from '../shotPath';
 import { Beams } from './beams';
 import { Bodies, type Body } from './bodies';
-import { GroundMarks, SCORCH, TrackMarks } from './marks';
-import { FLAT, GLOW, PUFF, Particles, SPARK, type AirUniforms, type Seed, type SightUniforms } from './particles';
+import { GroundMarks, Scars, TrackMarks } from './marks';
+import { FLAT, GLOW, PUFF, PILLAR, Particles, SHEEN, SPARK, type AirUniforms, type Seed, type SightUniforms } from './particles';
 import { between, rand, spread } from './random';
 import { Shimmer } from './shimmer';
 
@@ -25,6 +25,14 @@ const BLAZE = { night: 5, day: 22 } as const;
 const POWDER = new Color(0.8, 0.84, 0.9);
 /** From a unit's own eyes the air is kept clear this deep, in tiles. */
 const FIRST_CLEAR = 6;
+/** Times as long as a blast says does its scorch stay on the ground: a battlefield is still one minutes later. */
+const SCAR_STAYS = 11;
+/** Particles alive at once, as a share of all there is room for, from which small things make way for large ones, and how few of them stay. */
+const CROWDED = { from: 0.3, to: 0.75, least: 0.3 } as const;
+/** Particles live about this long. */
+const USUAL_LIFE_S = 1.6;
+/** Columns of smoke that stand over a battle at full thickness; more share it. */
+const COLUMNS = 9;
 /** Trauma to picture shift; strong shakes grow faster than weak ones. */
 const SHAKE_SHIFT = 0.045;
 
@@ -50,6 +58,8 @@ export class Stage {
   readonly particles: Particles;
   readonly marks: GroundMarks;
   readonly tracks: TrackMarks;
+  /** Burnt ground, which stays far longer than the other marks. */
+  readonly scars: Scars;
   readonly beams: Beams;
   readonly bodies: Bodies;
   readonly tint = new Color();
@@ -106,11 +116,12 @@ export class Stage {
     this.shimmer = this.soft && !this.calm ? new Shimmer(ctx.camera, ctx.sceneDepth) : null;
     this.particles = new Particles(PARTICLES[quality], this.air, this.sight);
     this.marks = new GroundMarks(quality === 'low' ? 48 : 96, this.air, terrain);
+    this.scars = new Scars(quality === 'low' ? 60 : 160, this.air, terrain);
     this.tracks = new TrackMarks(quality === 'low' ? 1024 : 4096, this.air, terrain);
     this.beams = new Beams(24, this.air);
     this.bodies = new Bodies((x, z) => this.ground(x, z));
     if (this.soft) ctx.veils.push(this.particles.mesh);
-    this.object.add(this.tracks.mesh, this.marks.mesh, this.bodies.object, this.particles.mesh, this.beams.mesh);
+    this.object.add(this.tracks.mesh, this.scars.mesh, this.marks.mesh, this.bodies.object, this.particles.mesh, this.beams.mesh);
     // Always present and dark when idle: adding a light later would rebuild every shader.
     for (let i = 0; i < LIGHTS[quality]; i++) {
       const light = new PointLight(0xffffff, 0, 1, 2);
@@ -202,6 +213,7 @@ export class Stage {
   }
 
   emit(): void {
+    this.busy++;
     this.particles.emit(this.now);
   }
 
@@ -332,18 +344,71 @@ export class Stage {
     }
   }
 
-  /** A streak of light flying from one point to another. */
+  /** How many of `n` to make of something small, a rifle bullet's dust or its sparks: the fewer, the more is going on. */
+  few(n: number): number {
+    return Math.max(1, Math.round(n * this.density * this.spare));
+  }
+
+  /** Light that a flash throws on the ground, `size` tiles each way. */
+  sheen(x: number, z: number, size: number, life: number, r: number, g: number, b: number): void {
+    if (this.calm || !this.soft) return;
+    // The brighter the day, the less of it shows.
+    const k = 1 - 0.6 * this.ctx.env.daylight;
+    const s = this.seed(SHEEN, x, this.ground(x, z) + 0.05, z, life, size, size);
+    s.r = r * k;
+    s.g = g * k;
+    s.b = b * k;
+    this.emit();
+  }
+
+  /** Black smoke standing over something that burns, `s` = the size of the fire in tiles; it marks a battle from far away. Call every frame. */
+  column(x: number, y: number, z: number, s: number, dt: number): void {
+    this.columns++;
+    if (rand() >= dt * 1.7 * this.density * Math.min(1, COLUMNS / Math.max(1, this.columnsWere)) || !this.inView(x, y + 3, z, 7)) return;
+    // Low over a fight it must not hide who is in it; from high above it is the sign that there is one: larger, thicker, and grey enough to stand out from dark ground.
+    const high = this.aloft * MathUtils.smoothstep(this.ctx.camera.position.y - y, 12, 28);
+    const p = this.seed(PILLAR, x + spread() * s * 0.4, y + s * 1.4, z + spread() * s * 0.4, between(6.5, 9.5), s * (0.9 + 1.2 * high), Math.min(1.9 + high, s * between(3.4, 4.8) * (1 + 0.9 * high)));
+    p.vy = between(1, 1.35) * (1 + 0.7 * high);
+    p.vx = spread() * 0.08;
+    p.vz = spread() * 0.08;
+    p.drag = 0.22;
+    p.lift = 0.05;
+    p.wind = 0.55;
+    p.r = p.g = p.b = between(0.035, 0.085) + 0.07 * high;
+    p.alpha = MathUtils.lerp(0.5, 0.2 + 0.6 * high, this.aloft) * (1 - 0.4 * this.ctx.env.rain);
+    p.warm = 1.2;
+    p.fadeIn = 0.08;
+    p.wear = 0.7;
+    p.spin = spread() * 0.25;
+    p.shade = 0.8;
+    p.ground = y - 1;
+    this.emit();
+  }
+  private columns = 0;
+  private columnsWere = 0;
+
+  /** 1 while the player looks down on the battle, 0 on a unit; what is on its way between them in between. */
+  get aloft(): number {
+    return this.sight.above.value as number;
+  }
+
+  /** Share of small effects there is room for. */
+  private spare = 1;
+  private busy = 0;
+
+  /** A streak of light flying from one point to another. Seen from a height it is thicker and longer, or nobody would see it. */
   tracer(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, speed: number, length: number, width: number, r: number, g: number, b: number, delay = 0): number {
     const dx = x1 - x0;
     const dy = y1 - y0;
     const dz = z1 - z0;
     const distance = Math.max(0.01, Math.hypot(dx, dy, dz));
     const life = distance / speed;
-    const s = this.seed(SPARK, x0, y0, z0, life, width, width);
+    const weight = 1 + 1.3 * this.aloft;
+    const s = this.seed(SPARK, x0, y0, z0, life, width * weight, width * weight);
     s.vx = dx / life;
     s.vy = dy / life;
     s.vz = dz / life;
-    s.stretch = Math.min(length, distance) / speed;
+    s.stretch = Math.min(length * (1 + 0.5 * this.aloft), distance) / speed;
     s.r = r * 1.6;
     s.g = g * 1.6;
     s.b = b * 1.6;
@@ -428,7 +493,7 @@ export class Stage {
   }
 
   scorch(x: number, z: number, radius: number, life: number, ember = 0.6): void {
-    if (!this.isWater(x, z)) this.marks.add(SCORCH, this.now, x, z, radius, life, ember, 0, 0, 0.88);
+    if (!this.isWater(x, z)) this.scars.burn(this.now, x, z, radius, life * SCAR_STAYS, ember);
   }
 
   /** Run something later on the effect clock. */
@@ -443,6 +508,12 @@ export class Stage {
 
   begin(frame: Frame, now: number): void {
     this.now = now;
+    this.columnsWere = this.columns;
+    this.columns = 0;
+    // `busy` counts every birth and forgets it at the pace particles die: what is in the air now.
+    const load = this.busy / this.particles.capacity;
+    this.spare = 1 - (1 - CROWDED.least) * MathUtils.smoothstep(load, CROWDED.from, CROWDED.to);
+    this.busy *= Math.exp(-frame.dt / USUAL_LIFE_S);
     const { camera } = frame;
     const { env, scene } = this.ctx;
     if (this.shifted) {
@@ -537,6 +608,7 @@ export class Stage {
     this.bodies.update(now, frame.dt, this.leaveTrail);
     this.particles.flush(now);
     this.shimmer?.end(now);
+    this.scars.trim(now);
     this.marks.trim(now);
     this.tracks.trim(now);
     let sum = 0;
@@ -594,6 +666,7 @@ export class Stage {
   dispose(): void {
     this.shimmer?.dispose();
     this.particles.dispose();
+    this.scars.dispose();
     this.marks.dispose();
     this.tracks.dispose();
     this.beams.dispose();

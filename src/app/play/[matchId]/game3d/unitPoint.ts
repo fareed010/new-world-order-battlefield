@@ -14,6 +14,8 @@ export function pointOnUnit(at: Readonly<Vector3>, pivot: Readonly<Vector3> | nu
     y = pivot.y + dx * sn + dy * cn;
     z = pivot.z + ahead * st + dz * ct;
   }
+  const grown = p.scale ?? 1;
+  [x, y, z] = [x * grown, y * grown, z * grown];
   const [cy, sy, cp, sp, cr, sr] = [Math.cos(p.yaw), Math.sin(p.yaw), Math.cos(p.pitch), Math.sin(p.pitch), Math.cos(p.roll), Math.sin(p.roll)];
   const [ux, uz] = [-cy * sp, -sy * sp];
   return out.set(

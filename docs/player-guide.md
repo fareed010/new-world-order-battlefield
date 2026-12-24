@@ -294,7 +294,7 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | Click / drag (globe) | Fly down to that place or army / turn the Earth |
 | B | Players and diplomacy |
 | H | Centre on base |
-| Space | Jump to latest alert |
+| Space | Show the whole fight of the latest alert |
 | WASD / arrows | Pan the map |
 | P | Pause (skirmish) |
 | [ / ] | Game speed (skirmish) |
@@ -348,6 +348,10 @@ How armies fight: units choose different targets, keep their distance and spread
 half a minute or more. Telling several units to shoot at one target still wins the fight. A vehicle takes 20% less from
 a straight shot into its front and 40% more into its rear, whoever fires; artillery shells and warship guns make no difference.
 
+Watching a fight from above: **Space**, or a second press on the alert, flies to a view of all of it. Your units stand on a green
+ring, allies between blue brackets and enemies on a red diamond with a red triangle over them. Trees duck around units and
+under the pointer. Black smoke over burning wrecks and distant thunder tell you from afar where a battle is.
+
 Fighting well from the driver's seat: hit a vehicle in its flank (+15%) or rear (+45%); its hull turns slower than
 its gun. Stand still for a second until the brackets close round the crosshair (+12%). Your own
 aim carries a straight-firing gun further than the unit shoots on its own orders (a tank: 10 tiles, not 6), but a long shot
@@ -363,6 +367,10 @@ What the picture over the crosshair says: a white cross is a hit, a yellow one a
 number is the damage done (turn the numbers off in the Menu). The ring closes as the gun reloads. A circle beside a moving target is
 where it will be when your shot lands; holding on the circle counts as holding on the target. Red wedges point at
 whoever is hitting you, thin orange ones at a near miss. When the hull is critical, break off.
+
+Who aims at you: brackets stand round the triangle of every enemy in sight that aims at you, and thin red dashes on the ring
+point at those beside and behind you. When two or more do, or your hull is low, a green shield marks the nearest ground they cannot
+hit, with the distance in tiles, if there is any within seven. A shell on its way to you draws a red circle where it will land.
 
 Staying alive in there: keep your front to the enemy and other tanks beside you, so that they draw some of the fire. Artillery and
 warship shells aimed at you take about a second and a half to land, where you were when they were fired: drive on and they miss.

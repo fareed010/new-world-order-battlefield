@@ -245,6 +245,8 @@ export interface RenderInput {
   toolHover?: ToolHover | null;
   /** Normal mode: the order a click on the hovered target / tile would give (cursor feedback). */
   orderHover?: OrderHover | null;
+  /** The point of the ground under the mouse, in tiles; null without one. */
+  cursor?: { x: number; y: number } | null;
   powerGhost?: PowerGhost | null;
   /** The Airlift is aimed: 1 for each tile it can land on, and the nearest such tile when the aim is on none. */
   landing?: { tiles: Uint8Array; width: number; nearest: { x: number; y: number } | null } | null;
@@ -3182,6 +3184,26 @@ let wholeMap: ViewArea | null = null;
 const RING_FROM = -0.08 * Math.PI;
 const RING_TO = 1.08 * Math.PI;
 
+/** The near side of a diamond, and the start of its far one. */
+function diamondPath(ctx: CanvasRenderingContext2D, at: Point, rx: number, ry: number): void {
+  const [wide, deep] = [rx * 1.12, ry * 1.12];
+  ctx.moveTo(at.x - wide * 0.72, at.y - deep * 0.28);
+  ctx.lineTo(at.x - wide, at.y);
+  ctx.lineTo(at.x, at.y + deep);
+  ctx.lineTo(at.x + wide, at.y);
+  ctx.lineTo(at.x + wide * 0.72, at.y - deep * 0.28);
+}
+
+const BRACKET = 0.17 * Math.PI;
+
+function bracketPath(ctx: CanvasRenderingContext2D, at: Point, rx: number, ry: number): void {
+  for (let i = 0; i < 4; i++) {
+    const middle = (i + 0.5) * (Math.PI / 2);
+    ctx.moveTo(at.x + Math.cos(middle - BRACKET) * rx, at.y + Math.sin(middle - BRACKET) * ry);
+    ctx.ellipse(at.x, at.y, rx, ry, 0, middle - BRACKET, middle + BRACKET);
+  }
+}
+
 function drawGroundRing(inp: RenderInput, e: Entity, at: Point, box: ScreenBox, selected: boolean): void {
   const { ctx, cam } = inp;
   const rel = relationOf(inp.sim, inp.localNationId, e.ownerId);
@@ -3195,16 +3217,27 @@ function drawGroundRing(inp: RenderInput, e: Entity, at: Point, box: ScreenBox, 
   };
   ctx.save();
   ctx.lineCap = 'round';
-  const w = selected ? 2 : 1;
-  const strength = selected ? 0.95 : 0.55;
-  ctx.globalAlpha = strength;
-  if (selected) {
-    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-    ctx.lineWidth = w + 1.6;
-    arc(RING_FROM, RING_TO);
+  const w = selected ? 2.2 : 1.6;
+  const strength = selected ? 0.95 : 0.8;
+  // Every side has a shape of its own as well as a colour: enemies stand on a diamond, allies in four brackets, own units in a ring.
+  const around = rel === 'enemy' ? diamondPath : rel === 'ally' ? bracketPath : null;
+  if (around) {
+    ctx.beginPath();
+    around(ctx, at, rx, ry);
   }
+  ctx.globalAlpha = strength * 0.45;
+  ctx.strokeStyle = '#000';
+  ctx.lineWidth = w + 1.6;
+  if (around) ctx.stroke();
+  else arc(RING_FROM, RING_TO);
+  ctx.globalAlpha = strength;
   ctx.strokeStyle = color;
   ctx.lineWidth = w;
+  if (around) {
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
   if (rel === 'leaving') arc(-Math.PI / 2, -Math.PI / 2 + leavingFraction(leavingTicksLeft(inp.sim, inp.localNationId, e.ownerId) ?? 0) * Math.PI * 2);
   else {
     arc(RING_FROM, RING_TO);

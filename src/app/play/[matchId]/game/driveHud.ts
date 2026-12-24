@@ -4,12 +4,13 @@ import { MCV_UNIT_ID, type Entity, type Simulation } from '@/engine';
 import { TICK_RATE_HZ, type EntityId, type PlayerId } from '@/shared/types';
 import { COMPASS_SPAN, offLook, placeNames, type PlacedName } from './compassNames';
 import { PAD } from './gamepad';
-import { drawCrosshair, drawHits, drawLead, drawLowHull, drawSight, drawSplash, drawThreats, recordText, type GunHudInput } from './gunHud';
+import { drawAimers, drawCover, drawIncoming, drawCrosshair, drawHits, drawLead, drawLowHull, drawSight, drawSplash, drawThreats, recordText, type GunHudInput } from './gunHud';
 import { BONE, CTA, DARK, DIM, HOSTILE, INK, READY, SHADOW, WARN, figure, key, keyWidth, line, meter, plate, setFont, shadeBand, text } from './hudInk';
 import type { Box } from '../game3d/hudBoxes';
 import type { KeyLessons, Lesson } from './keyLessons';
 import type { Pilot } from './pilot';
 import { tacMapPlace } from './tacMap';
+import type { SeatWatch } from './seatWatch';
 import type { UnitMarks } from './unitMarks';
 import type { CompassMark } from './viewControl';
 
@@ -30,6 +31,7 @@ export interface DriveHudInput extends GunHudInput {
   /** Keys the player knows by now are not named any more. */
   lessons: KeyLessons;
   unitMarks: UnitMarks;
+  watch: SeatWatch;
   nationId: PlayerId;
   /** Units aboard. */
   cargo: number;
@@ -60,10 +62,13 @@ export function drawDriveHud(inp: DriveHudInput): void {
     ctx.restore();
     return;
   }
-  inp.unitMarks.draw({ ctx, w, h, sim, nationId: inp.nationId, riddenId: unit.id, alpha: inp.alpha, nowMs: inp.nowMs, sees: inp.sees });
+  inp.unitMarks.draw({ ctx, w, h, sim, nationId: inp.nationId, riddenId: unit.id, aiming: inp.watch.aiming, alpha: inp.alpha, nowMs: inp.nowMs, sees: inp.sees });
   const armed = pilot.weaponOf(unit) !== null;
   if (armed) drawSplash(inp, unit);
   if (pilot.mode === 'first' && pilot.sight) drawSight(inp, unit);
+  drawAimers(inp, unit, inp.watch.aimers);
+  if (inp.watch.cover && inp.mayDrive) drawCover(inp, inp.watch.cover);
+  if (inp.watch.shells.length) drawIncoming(inp, unit, inp.watch.shells);
   drawThreats(inp);
   drawLowHull(inp, unit, wayOut(inp));
   if (armed) drawLead(inp);

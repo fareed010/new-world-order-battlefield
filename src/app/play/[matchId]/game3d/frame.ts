@@ -30,6 +30,7 @@ export const RENDER_INPUT_HOMES: Readonly<Record<keyof WorldInput, string>> = {
   placement: 'overlay.placement',
   toolHover: 'overlay.toolHover',
   orderHover: 'overlay.orderHover',
+  cursor: 'overlay.cursor',
   powerGhost: 'overlay.powerGhost',
   landing: 'the 2D overlay: the green ground while the Airlift is aimed',
   dragRect: 'overlay.dragRect',
@@ -87,7 +88,7 @@ export class FrameBuilder implements Frame {
     zones: this.zones,
     powers: this.powers,
   };
-  readonly overlay: OverlayState = { placement: null, toolHover: null, orderHover: null, powerGhost: null, dragRect: null, markers: NONE };
+  readonly overlay: OverlayState = { placement: null, toolHover: null, orderHover: null, cursor: null, powerGhost: null, dragRect: null, markers: NONE };
 
   private input!: WorldInput;
   private lastMs = -1;
@@ -135,6 +136,7 @@ export class FrameBuilder implements Frame {
     o.placement = input.placement;
     o.toolHover = input.toolHover ?? null;
     o.orderHover = input.orderHover ?? null;
+    o.cursor = input.cursor ?? null;
     o.powerGhost = input.powerGhost ?? null;
     o.dragRect = input.dragRect;
     o.markers = input.markers;

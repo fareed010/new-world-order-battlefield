@@ -43,6 +43,7 @@ export class BattleView implements GroundProjection {
   private readonly spot = new Vector3();
   private readonly pose: UnitPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, turretYaw: 0, barrelPitch: 0 };
   private readonly hit: RayHit = { x: 0, y: 0, z: 0, distance: 0 };
+  private readonly size = { radius: 0, height: 0 };
   readonly eye = new Vector3();
   readonly look = new Vector3();
   /** Where the driven unit's gun points; the pilot writes it. */
@@ -169,7 +170,13 @@ export class BattleView implements GroundProjection {
   }
 
   unitSize(typeId: string): { radius: number; height: number } | null {
-    return this.world.modules.units?.sizeOf(typeId) ?? null;
+    const { units } = this.world.modules;
+    const life = units?.sizeOf(typeId);
+    if (!life) return null;
+    const grown = units?.growOf?.(typeId) ?? 1;
+    this.size.radius = life.radius * grown;
+    this.size.height = life.height * grown;
+    return this.size;
   }
 
   roofOf(typeId: string): number {

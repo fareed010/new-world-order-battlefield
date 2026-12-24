@@ -153,7 +153,7 @@ export class Flora {
         v.xz += uWind * (gust + flutter) * leaf.x * p.y * 0.075 * place.w;
       }
       // Woods nobody has seen are not there to be seen.
-      return (v * step(0.08, tileData(place.xz).r)) + place.xyz;
+      return (v * step(0.08, tileData(place.xz).r) * ducked(place)) + place.xyz;
     }
   `;
 

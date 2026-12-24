@@ -64,7 +64,7 @@ export function watch(typeId: string, count: number, fights: boolean, foe: boole
   camera.lookAt(10, 0, 10);
   camera.updateMatrixWorld();
   const frame = {
-    dt: DT, alpha: 0, nowMs: 0, drive: null, reducedMotion: false, state: { tick: 0 }, units: list, viewH: 900, dpr: 1, camera, view: { mode: 'command', followId: null },
+    dt: DT, alpha: 0, nowMs: 0, drive: null, reducedMotion: false, state: { tick: 0 }, units: list, viewH: 900, dpr: 1, camera, view: { mode: 'command', followId: null, focusX: 0, focusZ: 0 },
     structures: [], fx: { shots: [], deaths: [] }, sees: () => true, relationOf: () => (foe ? 'enemy' : 'self'), colorOf: () => '#ffffff', sim: { getEntity: () => target, findPlayer: () => undefined, getUnitDef: () => undefined },
   };
   const [px, zoom] = [60, 1];
@@ -138,7 +138,7 @@ function checkLanding(): void {
   for (let z = 7; z < 9; z++) for (let x = 9; x < 12; x++) structureGrid[z * width + x] = 50;
   const camera = new PerspectiveCamera();
   const frame = {
-    dt: DT, alpha: 0, nowMs: 0, drive: null as unknown, reducedMotion: false, state: { tick: 0, width, height: width, tiles: new Uint8Array(width * width), structureGrid }, units: all, structures: [airfield], viewH: 900, dpr: 1, camera, view: { mode: 'command', followId: null },
+    dt: DT, alpha: 0, nowMs: 0, drive: null as unknown, reducedMotion: false, state: { tick: 0, width, height: width, tiles: new Uint8Array(width * width), structureGrid }, units: all, structures: [airfield], viewH: 900, dpr: 1, camera, view: { mode: 'command', followId: null, focusX: 0, focusZ: 0 },
     fx: { shots: [], deaths: [] }, sees: () => true, seesPoint: () => true, relationOf: () => 'self', colorOf: () => '#ffffff', sim: { getEntity: (id: number) => all.find((e) => e.id === id), findPlayer: () => undefined, getUnitDef: () => ({ producedBy: 'airfield' }) },
   };
   const view = viewOf(units, heightAt);

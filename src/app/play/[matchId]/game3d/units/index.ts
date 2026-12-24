@@ -3,11 +3,12 @@
  * kit.ts builds geometry, models/ describes the machines, rig.ts moves them, batch.ts and shader.ts draw them.
  */
 
-import { Frustum, Group, MathUtils, Matrix4, Sphere, Vector2, Vector3 } from 'three';
+import { Frustum, Group, MathUtils, Matrix4, Sphere, Vector3 } from 'three';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import { TICK_RATE_HZ, type EntityId, type PlayerId } from '@/shared/types';
 import type { Aftermath, DeathFx, Frame, GuidedPose, ModuleContext, ModuleFactory, Quality, UnitAnchors, UnitPose, UnitVisuals } from '../contract';
 import { breathe, inSlices, offThread } from '../offthread';
+import { drawnScale } from '../drawnScale';
 import { lookTurn, pointOnUnit } from '../unitPoint';
 import { UnitBatch, type Drawn } from './batch';
 import { camoIndex } from './camo';
@@ -31,8 +32,8 @@ import { Wrecks, type Cause } from './wrecks';
 const LOD_PX: Readonly<Record<Quality, readonly [number, number]>> = { low: [200, 48], medium: [150, 34], high: [110, 26] };
 /** How far outside the picture a unit may stand and still throw a shadow into it, in tiles. */
 const SHADOW_MARGIN = 2.5;
-/** From high above, soldiers and machines are drawn up to this much larger than life, between these camera heights over the ground in tiles. */
-const GROW = { foot: 1.5, machine: 1.2, from: 9, to: 24 } as const;
+/** Seconds in which units go over to life size when the player gets on one, and back. */
+const GROW_S = 0.7;
 /** Frames a rig outlives the last sight of its unit. */
 const FORGET_FRAMES = 30;
 /** Share of its health a unit must lose at once for pieces to come off, and how far from a death its unit may stand, in tiles. */
@@ -64,7 +65,10 @@ const ESCORTS = 1.6;
 /** Nothing is drawn nearer to a rider's eye than this, in tiles; one that was left out returns only when it is a little farther off. */
 export const NEAR_SPACE = { ground: 0.1, air: 0.28, again: 1.3 } as const;
 /** How strongly outlines show whose a unit is: from high above, and at eye level. */
-const EDGE = { above: 0.5, eye: 0.22 } as const;
+const EDGE = { above: 0.85, eye: 0.22 } as const;
+
+/** Seen from above, paint gives off this much light of its own, so that camouflage does not do its work on the player; on pale sand and snow none, where dark stands out. */
+const LIFT = { day: 0.36, night: 0.16 } as const;
 
 /** UnitAnchors plus where a vessel cuts and churns the water (bow, then stern), in model space. */
 export interface NavalAnchors extends UnitAnchors {
@@ -129,13 +133,15 @@ export class Units implements UnitVisuals {
   private rider: Held | null = null;
   private readonly riderEye = new Vector3();
   private frameNo = 0;
+  /** Times life size this frame, and how far the player is from the ground's own view of things: 0 on a unit, 1 above them all. */
+  private readonly grown = { foot: 1, machine: 1, aloft: 1 };
   private disposed = false;
 
   constructor(
     private readonly ctx: ModuleContext,
     noise = noiseTexture(),
   ) {
-    this.shared = { noise, time: { value: 0 }, edge: { value: new Vector2() } };
+    this.shared = { noise, time: { value: 0 }, edge: { value: new Vector3() } };
     this.room = new Room(ctx.terrain);
     this.debris = new Debris(ctx, this.shared);
     this.object.add(this.debris.object, this.flares.object);
@@ -211,7 +217,8 @@ export class Units implements UnitVisuals {
     out.turretYaw = h.rig.gunYaw;
     out.barrelPitch = h.rig.gunPitch;
     // The muzzle of a kneeling or lying soldier is that much lower.
-    out.y -= h.rig.sunk * h.rig.model.scale;
+    out.y -= h.rig.sunk * h.rig.model.scale * h.grow;
+    out.scale = h.grow;
     out.pitch += h.rig.swayPitch;
     out.roll += h.rig.swayRoll;
     return true;
@@ -222,6 +229,10 @@ export class Units implements UnitVisuals {
     const model = MODELS[typeId];
     if (!s && model) this.sizes.set(typeId, (s = { radius: model.radius * model.scale, height: model.eye[1] * model.scale * 1.08 }));
     return s;
+  }
+
+  growOf(typeId: string): number {
+    return MODELS[typeId]?.motion === 'foot' ? this.grown.foot : this.grown.machine;
   }
 
   /** The box a type's hull stands in. */
@@ -262,11 +273,12 @@ export class Units implements UnitVisuals {
     const eye = camera.position;
     this.pxAtOne = (frame.viewH * Math.min(frame.dpr, 1.5) * camera.projectionMatrix.elements[5]) / 2;
     const inside = frame.view.mode === 'first' ? frame.view.followId : null;
-    const above = frame.view.mode === 'command' ? MathUtils.smoothstep(eye.y - ctx.terrain.waterLevel, GROW.from, GROW.to) : 0;
+    this.growAll(frame);
     const night = 1 - ctx.env.daylight;
+    const pale = Math.max(ctx.terrain.dryness ?? 0, ctx.env.snow);
     const eyeLevel = frame.view.mode === 'command' ? 0 : 1;
     // By night the light is low and the same glow says more.
-    this.shared.edge.value.set(MathUtils.lerp(EDGE.above, EDGE.eye, eyeLevel) * (1 - night * 0.6), eyeLevel);
+    this.shared.edge.value.set(MathUtils.lerp(EDGE.above, EDGE.eye, eyeLevel) * (1 - night * 0.6), eyeLevel, this.grown.aloft * MathUtils.lerp(LIFT.day * (1 - pale), LIFT.night, night));
     this.wrecks.begin();
 
     this.rider = null;
@@ -300,7 +312,7 @@ export class Units implements UnitVisuals {
       if (e.id === frame.view.followId && frame.view.mode !== 'command') h.batch.board();
       if (h.inside && frame.view.sight > 0) continue;
       if (h.inside) readInstruments(frame, e, rig, Math.max(ctx.terrain.waterLevel, ctx.terrain.heightAt(rig.pose.x, rig.pose.z)), model.turret !== null && model.eyeOn === undefined);
-      h.grow = 1 + above * ((model.motion === 'foot' ? GROW.foot : GROW.machine) - 1);
+      h.grow = model.motion === 'foot' ? this.grown.foot : this.grown.machine;
       let seen = this.inPicture(h);
       if (seen === null) continue;
       if (inside !== null && !h.inside && this.fillsNearSpace(h)) seen = false;
@@ -334,6 +346,20 @@ export class Units implements UnitVisuals {
     for (const b of this.batches.values()) b.flush();
     this.debris.update(frame);
     if (this.frameNo % FORGET_FRAMES === 0) for (const [id, h] of this.held) if (this.frameNo - h.rig.seenFrame > FORGET_FRAMES) this.held.delete(id);
+  }
+
+  /** Life size for whoever is among them; larger for whoever looks down. The climb of the camera and the time since the change both ease it, so nothing jumps. */
+  private growAll(frame: Frame): void {
+    const { grown } = this;
+    const { terrain } = this.ctx;
+    const { mode, focusX, focusZ } = frame.view;
+    const looksDown = mode === 'command' || mode === 'globe' ? 1 : 0;
+    const step = this.frameNo === 1 || frame.reducedMotion ? 1 : frame.dt / GROW_S;
+    grown.aloft = MathUtils.clamp(grown.aloft + Math.sign(looksDown - grown.aloft) * step, 0, 1);
+    const height = frame.camera.position.y - Math.max(terrain.waterLevel, terrain.heightAt(focusX, focusZ));
+    const k = MathUtils.smoothstep(grown.aloft, 0, 1);
+    grown.foot = 1 + (drawnScale(true, height) - 1) * k;
+    grown.machine = 1 + (drawnScale(false, height) - 1) * k;
   }
 
   /** Where a unit was last drawn, while it is in sight. */
@@ -544,6 +570,12 @@ export class Units implements UnitVisuals {
 
   private readonly showWreck = (d: Drawn): void => {
     const h = d as Held;
+    const { model, pose } = h.rig;
+    const { terrain } = this.ctx;
+    h.grow = model.motion === 'foot' ? this.grown.foot : this.grown.machine;
+    // What lies on its side is that much thicker as well.
+    const up = pose.y - Math.max(terrain.waterLevel, terrain.heightAt(pose.x, pose.z));
+    h.lift = (h.grow - 1) * MathUtils.clamp(up, 0, model.radius * model.scale);
     const seen = this.inPicture(h);
     if (seen !== null) h.batch.add(h, this.detail(this.ctx.camera.position, WRECK_CARE), seen);
   };
@@ -573,9 +605,9 @@ export class Units implements UnitVisuals {
     return best;
   }
 
-  private source({ rig, nation }: Drawn): Source {
+  private source({ rig, nation, grow }: Drawn): Source {
     const { model, pose } = rig;
-    return { motion: model.motion, scale: model.scale, radius: model.radius * model.scale, nation, x: pose.x, y: pose.y, z: pose.z };
+    return { motion: model.motion, scale: model.scale * grow, radius: model.radius * model.scale * grow, nation, x: pose.x, y: pose.y, z: pose.z };
   }
 
   private hold(e: Entity): Held {
@@ -583,7 +615,7 @@ export class Units implements UnitVisuals {
     // A unit that comes back into sight starts afresh where it is now, not where it was lost.
     if (!h || h.rig.seenFrame < this.frameNo - 1) {
       const batch = this.batch(e.typeId);
-      h = { id: e.id, typeId: e.typeId, foe: false, batch, x: 0, z: 0, hp: e.hp, flared: -100, looks: 0, tooNear: false, landing: batch.model.motion === 'helicopter' ? new Landing() : null, march: batch.model.motion === 'foot' ? new March() : null, rig: new UnitRig(batch.model, e.id), team: 0, nation: 0, damage: 0, load: 0, light: 0, inside: false, grow: 1 };
+      h = { id: e.id, typeId: e.typeId, foe: false, batch, x: 0, z: 0, hp: e.hp, flared: -100, looks: 0, tooNear: false, landing: batch.model.motion === 'helicopter' ? new Landing() : null, march: batch.model.motion === 'foot' ? new March() : null, rig: new UnitRig(batch.model, e.id), team: 0, nation: 0, damage: 0, load: 0, light: 0, inside: false, grow: 1, lift: 0 };
       this.held.set(e.id, h);
     }
     return h;

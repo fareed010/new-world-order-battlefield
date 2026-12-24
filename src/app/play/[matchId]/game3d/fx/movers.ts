@@ -63,6 +63,12 @@ export class Movers {
     return best;
   }
 
+  /** Whether somebody is seen this near to a spot now. */
+  near(x: number, z: number, room: number): boolean {
+    for (const m of this.movers.values()) if (m.seenAt === this.st.now && Math.hypot(m.x - x, m.z - z) < room) return true;
+    return false;
+  }
+
   private buildOf(frame: Frame, e: Entity): Build {
     if (e.layer === 'air') return 'aircraft';
     if (e.naval) return 'ship';
@@ -90,6 +96,7 @@ export class Movers {
         p.z = (e.prevY + (e.y - e.prevY) * frame.alpha) / SUBTILES_PER_TILE;
         p.y = st.ground(p.x, p.z) + (e.layer === 'air' ? 1.6 : 0);
         p.yaw = facingYaw(e.facing);
+        p.scale = 1;
       }
       let m = this.movers.get(e.id);
       if (!m) {
@@ -113,7 +120,7 @@ export class Movers {
       const own = riding && e.id === frame.view.followId;
       const close = riding && Math.hypot(p.x - eye.x, p.z - eye.z) < CROWD_TILES;
       this.leave(m, run, frame.dt, near, own ? 0.2 : close ? 0.6 * share : 1);
-      if (near && m.build !== 'infantry') this.damage(e, m, frame.dt);
+      if (near && m.build !== 'infantry') this.damage(e, m, frame.dt, p.scale ?? 1);
     }
     const roofs = st.ctx.modules.structures;
     for (let i = 0; i < frame.structures.length; i++) {
@@ -236,9 +243,9 @@ export class Movers {
     st.emit();
   }
 
-  private damage(e: Entity, m: Mover, dt: number): void {
+  private damage(e: Entity, m: Mover, dt: number, grown: number): void {
     const health = e.hp / e.maxHp;
-    if (health < 0.5) burn(this.st, m.x - Math.cos(m.yaw) * 0.18, m.y + 0.26, m.z - Math.sin(m.yaw) * 0.18, health < 0.25 ? 0.2 : 0.12, dt, health < 0.25);
+    if (health < 0.5) burn(this.st, m.x - Math.cos(m.yaw) * 0.18 * grown, m.y + 0.26 * grown, m.z - Math.sin(m.yaw) * 0.18 * grown, (health < 0.25 ? 0.2 : 0.12) * grown, dt, health < 0.25);
   }
 
   clear(): void {

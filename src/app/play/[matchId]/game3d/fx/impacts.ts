@@ -101,7 +101,7 @@ function chips(st: Stage, x: number, y: number, z: number, dx: number, dz: numbe
 /** A bullet striking; `s` = 1 for a rifle's. */
 export function bulletHit(st: Stage, x: number, y: number, z: number, dx: number, dz: number, s: number, surface: Surface): void {
   if (surface === 'steel' || surface === 'plate' || surface === 'air') {
-    st.sparks(x, y, z, 6 * s, 2 * s, 0.3, 0.5);
+    st.sparks(x, y, z, st.few(6 * s) / st.density, 2 * s, 0.3, 0.5);
     st.glow(x, y, z, 0.1 * s, 0.05, 6, 3.6, 1.5);
     if (surface !== 'steel') st.smoke(x, y, z, -dx * 0.4, 0.2, -dz * 0.4, 0.03, 0.12 * s, 0.4, 0.5, 0.25);
     return;
@@ -111,7 +111,7 @@ export function bulletHit(st: Stage, x: number, y: number, z: number, dx: number
   const c = st.dustAt(x, z);
   const [r, g, b] = stone ? [0.5, 0.48, 0.45] : [c.r, c.g, c.b];
   const floor = st.ground(x, z) - 0.05;
-  const n = st.many(4);
+  const n = st.few(4);
   // Earth jumps straight up in a spurt; a wall puffs back at whoever shot.
   for (let i = 0; i < n; i++) {
     const p = st.seed(PUFF, x + spread() * 0.05, y, z + spread() * 0.05, between(0.35, 0.9), 0.03 * s, between(0.12, 0.24) * s);

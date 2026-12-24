@@ -5,10 +5,11 @@
 
 import type { UnitDefinition } from '@/config/units';
 import { VETERANCY_RANKS } from '@/config/veterancy';
-import { SUBTILES_PER_TILE, type Entity, type Simulation } from '@/engine';
+import { SUBTILES_PER_TILE, type Entity, type IncomingShell, type Simulation } from '@/engine';
 import { TICK_RATE_HZ } from '@/shared/types';
 import { CTA, DIM, HOSTILE, INK, OPTICS, READY, RIM, SHADOW, VEIL, WARN, figure, line, text } from './hudInk';
 import type { Point } from './iso';
+import type { CoverSpot } from './seatWatch';
 import { turnBetween, type Pilot, type Vec3 } from './pilot';
 
 const HIT_MS = 260;
@@ -24,6 +25,8 @@ const RING = 27;
 const COUNT_FROM = 30;
 /** Height (tiles) of the mark where cover stops the shot. */
 const COVER_UP = 0.35;
+/** Whoever aims at the player from this near to where he looks (radians) is marked on his own. */
+const AHEAD = 0.5;
 const CHAIN_NAMES = ['', '', 'DOUBLE KILL', 'TRIPLE KILL', 'QUAD KILL', 'RAMPAGE'];
 const TAU = Math.PI * 2;
 const GLASS = OPTICS.glass;
@@ -439,20 +442,11 @@ export function drawLead(inp: GunHudInput): void {
 
 /** Round a shell's aim point: the ground its burst covers. */
 export function drawSplash(inp: GunHudInput, unit: Entity): void {
-  const { ctx, pilot, sim } = inp;
+  const { pilot, sim } = inp;
   const splash = sim.getUnitDef(unit)?.weapon?.splashTiles ?? 0;
   const { aim } = pilot.drive;
   if (splash <= 0 || (!pilot.sighted.entity && !inp.explored(aim.x, aim.z)) || pilot.sighted.range > 24) return;
-  line(ctx, pilot.sighted.inRange ? HOSTILE : WARN, 1.8, () => {
-    let pen = false;
-    for (let i = 0; i <= 28; i++) {
-      const a = (i / 28) * TAU;
-      const seen = inp.markAt(aim.x + Math.cos(a) * splash, aim.z + Math.sin(a) * splash, 0.05, spot);
-      if (seen && pen) ctx.lineTo(spot.x, spot.y);
-      else if (seen) ctx.moveTo(spot.x, spot.y);
-      pen = seen;
-    }
-  });
+  onGround(inp, aim.x, aim.z, splash, pilot.sighted.inRange ? HOSTILE : WARN, 1.8);
 }
 
 // ---------------------------------------------------------------------------
@@ -533,6 +527,66 @@ export function drawThreats({ ctx, w, h, pilot, nowMs, reducedMotion }: GunHudIn
   }
   ctx.globalAlpha = 1;
   if (blow > 0.02) rim(ctx, w, h, 'hit', blow * (reducedMotion ? 0.3 : 0.55));
+}
+
+/** Where those who aim at the player stand: a thin dash each on the ring that blows light up, for whoever is not in the picture. */
+export function drawAimers({ ctx, w, h, pilot }: GunHudInput, unit: Entity, aimers: readonly Entity[]): void {
+  if (!aimers.length) return;
+  const at = Math.min(w, h) * 0.24;
+  line(ctx, HOSTILE, 3, () => {
+    for (const e of aimers) {
+      const a = turnBetween(pilot.lookYaw, Math.atan2(e.y - unit.y, e.x - unit.x)) - Math.PI / 2;
+      if (Math.abs(a + Math.PI / 2) < AHEAD) continue;
+      ctx.moveTo(w / 2 + Math.cos(a - 0.05) * at, h / 2 + Math.sin(a - 0.05) * at);
+      ctx.arc(w / 2, h / 2, at, a - 0.05, a + 0.05);
+    }
+  });
+}
+
+/** A place on the ground that no one who aims at the player can hit. */
+export function drawCover(inp: GunHudInput, at: CoverSpot): void {
+  const { ctx } = inp;
+  if (!inp.markAt(at.x, at.y, COVER_UP, spot)) return;
+  const [x, y] = [spot.x, spot.y];
+  if (x < 40 || x > inp.w - 40 || y < 100 || y > inp.h - 100) return;
+  ctx.globalAlpha = 0.9;
+  line(ctx, READY, 2.5, () => {
+    ctx.moveTo(x - 8, y - 10);
+    ctx.lineTo(x + 8, y - 10);
+    ctx.lineTo(x + 8, y - 1);
+    ctx.lineTo(x, y + 8);
+    ctx.lineTo(x - 8, y - 1);
+    ctx.closePath();
+  });
+  text(ctx, `COVER ${Math.max(1, Math.round(at.away))}`, x, y - 23, READY, 17);
+  ctx.globalAlpha = 1;
+}
+
+/** A shell on its way to the player: the ground it will burst on, closing in as it comes, and what to do. */
+export function drawIncoming(inp: GunHudInput, unit: Entity, shells: readonly IncomingShell[]): void {
+  const { ctx, sim } = inp;
+  let under = false;
+  for (const s of shells) {
+    const [x, z] = [s.x / SUBTILES_PER_TILE, s.y / SUBTILES_PER_TILE];
+    const come = Math.min(1, Math.max(0, (sim.tick + inp.alpha - s.firedTick) / Math.max(1, s.landTick - s.firedTick)));
+    under ||= Math.hypot(unit.x - s.x, unit.y - s.y) <= s.radiusTiles * SUBTILES_PER_TILE;
+    onGround(inp, x, z, s.radiusTiles, HOSTILE, 2.5);
+    onGround(inp, x, z, s.radiusTiles * (1 - come), WARN, 2);
+  }
+  if (under) text(ctx, 'SHELL INCOMING: MOVE', inp.w / 2, inp.h / 2 - 104, WARN, 24);
+}
+
+function onGround(inp: GunHudInput, x: number, z: number, r: number, color: string, width: number): void {
+  line(inp.ctx, color, width, () => {
+    let pen = false;
+    for (let i = 0; i <= 28; i++) {
+      const a = (i / 28) * TAU;
+      const seen = inp.markAt(x + Math.cos(a) * r, z + Math.sin(a) * r, 0.05, spot);
+      if (seen && pen) inp.ctx.lineTo(spot.x, spot.y);
+      else if (seen) inp.ctx.moveTo(spot.x, spot.y);
+      pen = seen;
+    }
+  });
 }
 
 const rims = new Map<keyof typeof RIM, { w: number; h: number; paint: CanvasGradient }>();

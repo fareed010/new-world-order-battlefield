@@ -19,6 +19,7 @@ import { WATER_LEVEL, type Heightfield, type NodeArea } from './heightfield';
 import { Litter } from './litter';
 import { livingOf } from './living';
 import { Ore } from './ore';
+import { Parting } from './parting';
 import { uploadOnce, heightTexture, loadDetail, reheight, sharedUniforms, type SharedUniforms } from './shading';
 import { Stones } from './stones';
 import { revive, survey, type SurveyJob } from './survey';
@@ -43,6 +44,7 @@ interface Parts {
   /** 1 on tiles with a house. */
   built: Uint8Array;
   craters: Craters;
+  parting: Parting;
   shape: DataTexture;
   textures: Texture[];
 }
@@ -64,12 +66,14 @@ class Battlefield implements Terrain {
   readonly object = new Group();
   readonly waterLevel = WATER_LEVEL;
   readonly picture?: Texture;
+  readonly dryness: number;
 
   constructor(
     private readonly ctx: ModuleContext,
     private readonly parts: Parts,
   ) {
     const { ground, water, hinterland, tracks, flora, crags, stones, ore, litter, furniture } = parts;
+    this.dryness = climateOf(ctx.mapId).dry;
     if (parts.shared.uCharted.value) this.picture = parts.shared.uMacro.value;
     this.object.add(ground.object, water.object, hinterland.object, tracks.object, flora.object, crags.object, stones.object, ore.object, furniture.object);
     if (litter.object) this.object.add(litter.object);
@@ -121,6 +125,7 @@ class Battlefield implements Terrain {
     const { focusX, focusZ } = frame.view;
     shared.uRider.value.set(focusX, this.heightAt(focusX, focusZ) + 0.2, focusZ, riding);
     this.partLeaves(frame);
+    this.parts.parting.update(frame);
     tiles.update(frame);
     const sites = tiles.takeSites();
     const buildingsAppeared = sites.length > 0;
@@ -184,8 +189,8 @@ class Battlefield implements Terrain {
   }
 
   dispose(): void {
-    const { tiles, ground, water, hinterland, tracks, flora, crags, stones, ore, litter, craters, furniture, textures } = this.parts;
-    for (const part of [tiles, ground, water, hinterland, tracks, flora, crags, stones, ore, litter, craters, furniture, ...textures]) part.dispose();
+    const { tiles, ground, water, hinterland, tracks, flora, crags, stones, ore, litter, craters, parting, furniture, textures } = this.parts;
+    for (const part of [tiles, parting, ground, water, hinterland, tracks, flora, crags, stones, ore, litter, craters, furniture, ...textures]) part.dispose();
   }
 }
 
@@ -225,8 +230,10 @@ export async function create(ctx: ModuleContext): Promise<Terrain> {
   abroad.wrapS = abroad.wrapT = ClampToEdgeWrapping;
   abroad.needsUpdate = true;
   const craters = new Craters(field, seed);
+  const parting = new Parting(state.width, state.height);
   const use = uploadOnce(landTexture(field, places.use));
   const shared = sharedUniforms(state.width, state.height, tiles.texture, heights, macro, imagery.satellite !== null, abroad, around, craters.texture, use, PAVING[living.road]);
+  shared.uParted.value = parting.texture;
   /** One part at a time, with a pause before each. */
   const part = async <T>(make: () => T): Promise<T> => {
     await breathe();
@@ -249,6 +256,7 @@ export async function create(ctx: ModuleContext): Promise<Terrain> {
     furniture: await part(() => new Furniture(field, cover, living, places, shared, quality, seed)),
     built: places.homes.built,
     craters,
+    parting,
     textures: [detail.albedo, detail.relief, heights, shape, splat, macro, abroad, use, shared.uNoise.value, ...(around ? [around] : [])],
   });
 }

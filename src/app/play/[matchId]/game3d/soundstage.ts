@@ -38,6 +38,11 @@ const RICOCHET_CHANCE = 0.3;
 /** Pauses between shots from this long (ticks) are a reload one hears, so long (ticks) before the gun is ready. */
 const RELOAD_FROM = { reload: 28, breech: 18 } as const;
 const RELOAD_LEAD = { reload: 15, breech: 17 } as const;
+/**
+ * A battle too far off for its single shots to be heard rolls like thunder: from this far beyond the near field (tiles),
+ * once the guns there have done `least` (a tank round is about 0.6, forgotten in `forget` seconds), and no closer than `every` seconds.
+ */
+const THUNDER = { from: 16, least: 1.1, forget: 2.5, every: [1.1, 2.6], gain: 0.34 } as const;
 /** A quicker hand weapon gets a fresh magazine once in so many bursts. */
 const MAGAZINE = 8;
 
@@ -95,6 +100,9 @@ export class Soundstage {
   private bursts = 0;
   private ownId: EntityId | null = null;
 
+  /** Guns at work far off: how much, and where on the whole. */
+  private readonly thunder = { power: 0, x: 0, z: 0, ms: 0, nextMs: 0 };
+
   constructor(private readonly world: SoundstageWorld) {}
 
   update(frame: Frame, flying: boolean): void {
@@ -108,12 +116,14 @@ export class Soundstage {
     }
     const live = nowMs - this.tickMs < STILL_MS && frame.state.phase === 'running';
     if (!audio.worldAudible) {
+      this.thunder.power = 0;
       this.silence();
       this.shotMs = nowMs;
       return;
     }
     const own = riding && view.followId !== null ? (frame.sim.getEntity(view.followId) ?? null) : null;
     this.shots(frame, own, riding);
+    this.roll(nowMs);
     this.reload(frame, own);
     if (live) this.footsteps(frame, own);
     if (nowMs - this.lastMs < EVERY_MS) return;
@@ -320,6 +330,7 @@ export class Soundstage {
     } else {
       // A bigger shell, a deeper and louder burst.
       const size = Math.min(1, s.damage / 90);
+      this.far(bx, bz, size);
       audio.playInWorld('explosion_small', bx, bz, up, { delayS: flight, gain: 0.35 + 0.55 * size, rate: 1.3 - 0.45 * size });
     }
     // The whistle is over just as the shell lands.
@@ -333,6 +344,34 @@ export class Soundstage {
     // Past the ear: how near its path comes, and where.
     const p = passing(ax, az, bx, bz, ear.x, ear.z, this.pass);
     if (p.along > 0.15 && p.miss < CRACK_WITHIN) audio.playInWorld('crack', p.x, p.z, 0.4, { delayS: flight * p.along });
+  }
+  /** A burst somewhere: if it is far off it adds to the thunder there. */
+  private far(x: number, z: number, size: number): void {
+    const { ear, thunder } = this;
+    if (Math.hypot(x - ear.x, z - ear.z) - ear.near < THUNDER.from) return;
+    thunder.power += size;
+    const share = size / thunder.power;
+    thunder.x += (x - thunder.x) * share;
+    thunder.z += (z - thunder.z) * share;
+  }
+
+  /** Low and dull, from where it comes, never two rolls at once. */
+  private roll(nowMs: number): void {
+    const { thunder, ear, audio } = this;
+    thunder.power *= Math.exp(-Math.max(0, nowMs - thunder.ms) / 1000 / THUNDER.forget);
+    thunder.ms = nowMs;
+    if (thunder.power < THUNDER.least || nowMs < thunder.nextMs) return;
+    const [least, most] = THUNDER.every;
+    thunder.nextMs = nowMs + (least + Math.random() * (most - least)) * 1000;
+    const [dx, dz] = [thunder.x - ear.x, thunder.z - ear.z];
+    const away = Math.max(1, Math.hypot(dx, dz) - ear.near);
+    audio.playSfx('explosion_large', {
+      bus: 'world',
+      gain: THUNDER.gain * Math.min(1, 0.45 + thunder.power * 0.12) * Math.min(1, 45 / away),
+      pan: Math.max(-1, Math.min(1, ((dx * ear.rightX + dz * ear.rightZ) / Math.hypot(dx, dz)) * 0.8)),
+      cutoffHz: 260,
+      rate: 0.5 + Math.random() * 0.14,
+    });
   }
   private readonly pass: Pass = { x: 0, z: 0, miss: 0, along: 0 };
 

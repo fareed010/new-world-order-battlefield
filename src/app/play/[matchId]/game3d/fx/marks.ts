@@ -16,8 +16,9 @@ import type { Terrain } from '../contract';
 import type { AirUniforms } from './particles';
 
 const STRIDE = 12;
+/** Vertices along one side of a mark, and of a scar, which is smaller and stays longer. */
 const GRID = 17;
-const VERTS = GRID * GRID;
+const SCAR_GRID = 11;
 /** Clearance over the ground, in tiles. */
 const LIFT = 0.025;
 
@@ -187,7 +188,8 @@ class MarkMesh {
   }
 }
 
-function gridIndex(count: number): BufferAttribute {
+function gridIndex(count: number, GRID: number): BufferAttribute {
+  const VERTS = GRID * GRID;
   const index = new Uint32Array(count * (GRID - 1) * (GRID - 1) * 6);
   let n = 0;
   for (let c = 0; c < count; c++) {
@@ -207,20 +209,22 @@ export class GroundMarks extends MarkMesh {
     count: number,
     air: AirUniforms,
     private readonly terrain: () => Terrain,
+    private readonly grid = GRID,
+    renderOrder = 6,
   ) {
-    super(count, VERTS, gridIndex(count), air, FRAGMENT, 6);
+    super(count, grid * grid, gridIndex(count, grid), air, FRAGMENT, renderOrder);
   }
 
   add(kind: number, now: number, x: number, z: number, radius: number, life: number, r: number, g: number, b: number, alpha: number): void {
     const terrain = this.terrain();
-    const d = this.data;
+    const { data: d, grid } = this;
     // Wide rings span bumps between their vertices: they float a little higher.
-    const lift = LIFT + (kind === SCORCH ? 0.012 : 0.09) * ((2 * radius) / (GRID - 1));
+    const lift = LIFT + (kind === SCORCH ? 0.012 : 0.09) * ((2 * radius) / (grid - 1));
     let o = this.claim(now, life);
-    for (let j = 0; j < GRID; j++) {
-      for (let i = 0; i < GRID; i++) {
-        const u = (i / (GRID - 1)) * 2 - 1;
-        const v = (j / (GRID - 1)) * 2 - 1;
+    for (let j = 0; j < grid; j++) {
+      for (let i = 0; i < grid; i++) {
+        const u = (i / (grid - 1)) * 2 - 1;
+        const v = (j / (grid - 1)) * 2 - 1;
         const px = x + u * radius;
         const pz = z + v * radius;
         d[o] = px;
@@ -238,6 +242,34 @@ export class GroundMarks extends MarkMesh {
         o += STRIDE;
       }
     }
+  }
+}
+
+/** Scorches: many, for minutes. Where the ground is burnt already nothing is laid over it, so that a long fight does not use them up on one spot. */
+export class Scars extends GroundMarks {
+  /** Of each one laid: x, z, radius, and when it has faded by half. */
+  private readonly laid: Float32Array;
+  private next = 0;
+
+  constructor(
+    private readonly most: number,
+    air: AirUniforms,
+    terrain: () => Terrain,
+  ) {
+    super(most, air, terrain, SCAR_GRID, 5.5);
+    this.laid = new Float32Array(most * 4);
+  }
+
+  burn(now: number, x: number, z: number, radius: number, life: number, ember: number): void {
+    const { laid } = this;
+    for (let i = 0; i < laid.length; i += 4) if (laid[i + 3] > now && laid[i + 2] >= radius * 0.85 && Math.hypot(laid[i] - x, laid[i + 1] - z) < laid[i + 2] * 0.4) return;
+    const o = this.next * 4;
+    this.next = (this.next + 1) % this.most;
+    laid[o] = x;
+    laid[o + 1] = z;
+    laid[o + 2] = radius;
+    laid[o + 3] = now + life * 0.6;
+    this.add(SCORCH, now, x, z, radius, life, ember, 0, 0, 0.88);
   }
 }
 

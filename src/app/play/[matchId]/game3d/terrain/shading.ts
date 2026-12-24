@@ -66,6 +66,8 @@ export interface SharedUniforms {
   uRider: { value: Vector4 };
   /** The enemy in the driver's sights (xyz), and how far the leaves before it have parted (0..1). */
   uQuarry: { value: Vector4 };
+  /** How far trees have ducked for the player who looks down on them, per tile (parting.ts). */
+  uParted: { value: Texture | null };
   /** What lies under the fog of war looks like: a faded map from above, mist from eye level (0..1). */
   uMist: { value: Color };
   uAtEyeLevel: { value: number };
@@ -96,6 +98,7 @@ export function sharedUniforms(width: number, height: number, tiles: Texture, he
     uPaving: { value: paving },
     uRider: { value: new Vector4() },
     uQuarry: { value: new Vector4() },
+    uParted: { value: null },
     uMist: { value: new Color(0, 0, 0) },
     uAtEyeLevel: { value: 0 },
     uSnow: { value: 0 },
@@ -120,6 +123,7 @@ uniform float uAroundSpan;
 uniform float uCharted;
 uniform vec4 uRider;
 uniform vec4 uQuarry;
+uniform sampler2D uParted;
 const vec3 UNSEEN = vec3(0.009, 0.0125, 0.0185);
 // Quadratic B-spline over the tile grid: round-edged fog instead of diamonds.
 vec4 tileData(vec2 p) {
@@ -205,6 +209,12 @@ float standing(vec4 foot) {
   // An eye inside a crown sees nothing else.
   left = min(left, smoothstep(0.14, 0.2, distance(foot.xz, cameraPosition.xz) - 0.32 * foot.w));
   return uQuarry.w > 0.0 ? min(left, mix(1.0, clearOf(foot, uQuarry.xyz), uQuarry.w)) : left;
+}
+// How much of its height a plant keeps while the player looks down: trees duck for whoever is among them, and what grows no
+// higher than a soldier stays as it is. See-through ones would be a cloud of dots over him.
+float ducked(vec4 foot) {
+  float open = texture2D(uParted, foot.xz / uSize).r * (1.0 - uAtEyeLevel);
+  return 1.0 - open * (1.0 - clamp(0.27 / foot.w, 0.0, 1.0));
 }
 // How much of a wall is left at a world point: it thins out within reach of an eye that follows a unit, and where it hides
 // that unit. An eye inside the unit sees every wall whole.

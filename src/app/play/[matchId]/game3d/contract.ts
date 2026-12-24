@@ -117,6 +117,8 @@ export interface OverlayState {
   placement: PlacementGhost | null;
   toolHover: ToolHover | null;
   orderHover: OrderHover | null;
+  /** The point of the ground under the mouse, in tiles. */
+  cursor: { x: number; y: number } | null;
   powerGhost: PowerGhost | null;
   dragRect: { x0: number; y0: number; x1: number; y1: number } | null;
   markers: readonly Marker[];
@@ -211,6 +213,8 @@ export interface Terrain extends Module3D {
   raycast(origin: Readonly<Vector3>, direction: Readonly<Vector3>, out: RayHit, maxDistance?: number): boolean;
   /** Y of the water surface. */
   readonly waterLevel: number;
+  /** How dry, and so how pale, the country is on average, 0..1; absent = green. */
+  readonly dryness?: number;
   /** The satellite picture lying over the map exactly, if there is one. */
   readonly picture?: Texture;
 }
@@ -247,6 +251,8 @@ export interface UnitPose {
   /** Where the gun points. Whoever looks out of the turret sees it under his look instead: lookTurn() in unitPoint.ts. */
   turretYaw: number;
   barrelPitch: number;
+  /** Times life size it is drawn, about its place on the ground; absent = life size. */
+  scale?: number;
 }
 
 /**
@@ -271,8 +277,10 @@ export interface UnitVisuals extends Module3D {
   anchors(typeId: string): UnitAnchors | undefined;
   /** Pose drawn this frame, written to `out`; false when the unit is not drawn. */
   pose(id: EntityId, out: UnitPose): boolean;
-  /** Bounding radius and height of a type's model in tiles, for picking and rings on the ground. */
+  /** Life-size bounding radius and height of a type's model in tiles; times `growOf` for picking and rings on the ground. */
   sizeOf(typeId: string): { readonly radius: number; readonly height: number } | undefined;
+  /** Times life size the type is drawn this frame: more than 1 from a height (drawnScale.ts). */
+  growOf?(typeId: string): number;
   /** Half the length and width of a type's hull, and how far its middle lies before the unit's, in tiles. */
   bodyOf?(typeId: string): { readonly long: number; readonly wide: number; readonly ahead: number };
 }

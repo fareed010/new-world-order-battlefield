@@ -19,6 +19,7 @@ import { focusOffset, gridToWorld, worldToGrid, type Camera } from './iso';
 import { CONTROL_GRACE_TICKS, Pilot, turnBetween, type PilotHost, type PilotMode } from './pilot';
 import { afterLoss, bestRide, inTrouble, type RideOption } from './rideChoice';
 import { SelfDrive, type Course, type PlaceKind } from './selfDrive';
+import { frameOf } from './fightFrame';
 import { CALL_ALL, SQUAD_ORDERS, Squad, type SquadOrder } from './squad';
 
 export type ViewKind = 'globe' | 'command' | PilotMode;
@@ -27,7 +28,9 @@ export type ViewKind = 'globe' | 'command' | PilotMode;
 const FLAT_ZOOM = { min: 0.5, max: 2 } as const;
 const NEAREST_ZOOM = 3.6;
 /** Zoom the battle opens at, and comes back to from orbit or from a unit. */
-const BATTLE_ZOOM = { wide: 1.5, phone: 1.15 } as const;
+const BATTLE_ZOOM = { wide: 1.65, phone: 1.2 } as const;
+/** Limits of a view that frames a fight, as shares of that, and how long the flight to it takes: at least, and more per tile. */
+const FRAME = { min: 0.62, max: 1.15, ms: 420, perTile: 14, most: 1100 } as const;
 /** Below this the wheel climbs faster: there is nothing to see on the way up. */
 const HIGH_ZOOM = 0.45;
 
@@ -177,6 +180,8 @@ interface Flight {
   over: { x: number; y: number } | null;
   /** Ground point it leaves from, to drift from there to `over` as the view widens. */
   start?: { x: number; y: number };
+  /** From one place over the battlefield to another, evenly. */
+  level?: boolean;
   opening: boolean;
 }
 
@@ -401,7 +406,7 @@ export class ViewControl {
     const k = t * t * t * (t * (t * 6 - 15) + 10);
     this.host.cam.zoom = f.from * (f.to / f.from) ** k;
     if (!f.start || !f.over) return this.goOver(f.over);
-    const wide = (1 / this.host.cam.zoom - 1 / f.from) / (1 / f.to - 1 / f.from);
+    const wide = f.level ? k : (1 / this.host.cam.zoom - 1 / f.from) / (1 / f.to - 1 / f.from);
     this.host.centerOnTile(f.start.x + (f.over.x - f.start.x) * wide, f.start.y + (f.over.y - f.start.y) * wide);
   }
 
@@ -451,6 +456,21 @@ export class ViewControl {
     this.leave();
     if (this.away) this.returnTo(at);
     else this.goOver(at);
+    this.host.changed();
+  }
+
+  /** Over a whole fight, as near as it fits. */
+  frameFight(fight: readonly { x: number; y: number }[]): void {
+    const { cam } = this.host;
+    if (!this.battle || this.away || this.pilot) {
+      const { x, y } = frameOf(fight, cam, { min: 1, max: 1 });
+      return this.toCommand({ x, y });
+    }
+    const { x, y, zoom } = frameOf(fight, cam, { min: this.battleZoom * FRAME.min, max: this.battleZoom * FRAME.max });
+    const start = this.middle();
+    const far = Math.hypot(x - start.x, y - start.y);
+    this.flight = { from: cam.zoom, to: zoom, startMs: performance.now(), ms: Math.min(FRAME.most, FRAME.ms + far * FRAME.perTile), over: { x, y }, start, level: true, opening: false };
+    if (this.host.reducedMotion()) this.land();
     this.host.changed();
   }
 
@@ -523,6 +543,8 @@ export class ViewControl {
 
   /** Moves the view over the Earth by pixels; false where the battlefield's own panning applies. */
   panGlobe(dx: number, dy: number): boolean {
+    // Whoever moves the view himself on the way to a fight has it at once.
+    if ((dx || dy) && this.flight?.level) this.flight = null;
     if (!this.battle?.overGlobe) return false;
     if (this.flight) return true;
     const { cam, sim } = this.host;

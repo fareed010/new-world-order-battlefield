@@ -28,8 +28,10 @@ export interface Drawn {
   light: number;
   /** The camera looks out of it. */
   inside: boolean;
-  /** Times life size. */
+  /** Times life size, about its place on the ground. */
   grow: number;
+  /** Tiles it is raised by for that, when it does not stand on its feet. */
+  lift: number;
 }
 
 /** A model's triangles without its rotor blur, and that blur alone (null: none). */
@@ -173,7 +175,7 @@ class Layer {
     m[o + 9] = -uy * sr * scale;
     m[o + 10] = (cy * cr - uz * sr) * scale;
     m[o + 12] = x;
-    m[o + 13] = y;
+    m[o + 13] = y + d.lift;
     m[o + 14] = z;
     m[o + 15] = 1;
     const [a, b, c, e] = this.extras;

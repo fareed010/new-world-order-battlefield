@@ -14,7 +14,7 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * Math.max(0, Math
 /** How steeply the 3D command view looks down (radians) at a zoom: low and close, or high and flat. */
 export function commandPitch(zoom: number): number {
   const steps = Math.log2(Math.max(zoom, 1e-3));
-  const deg = steps >= 0 ? lerp(50, 38, steps) : steps > -1.5 ? lerp(50, 56, -steps / 1.5) : lerp(56, 89, (-steps - 1.5) / 2.2);
+  const deg = steps >= 0 ? lerp(50, 40, steps) : steps > -1.5 ? lerp(50, 56, -steps / 1.5) : lerp(56, 89, (-steps - 1.5) / 2.2);
   return (deg * Math.PI) / 180;
 }
 

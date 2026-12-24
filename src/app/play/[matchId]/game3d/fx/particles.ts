@@ -37,6 +37,8 @@ export const FLAT = 3;
 export const CLOUDLIT = 4;
 /** Billows that are the event itself, as a big weapon's cloud: as a puff, but as thick from above as from the ground. */
 export const PILLAR = 5;
+/** Light lying on the ground, as a gun's flash throws it. */
+export const SHEEN = 6;
 /** A flat thing smaller than this (tiles) is a leaf or a flake: it tumbles as it falls and comes to rest on `ground`. */
 export const LEAF = 0.06;
 
@@ -136,6 +138,8 @@ void main() {
     float tilt = sin( turnover ) * 1.4 * loose;
     p += vec3( q.x, q.y * sin( tilt ), q.y * cos( tilt ) ) * size;
   } else if ( kind == 3.0 ) p += vec3( q.x, 0.0, q.y ) * size;
+  // Towards the eye by some of its size, or the next rise of the ground would cut it off.
+  else if ( kind == ${SHEEN}.0 ) p += vec3( q.x, 0.0, q.y ) * size + toEye / away * min( size * 0.45, away * 0.3 );
   else {
     // Light stands off the ground it glows over, so the ground does not cut it in half.
     if ( kind == 2.0 ) p += toEye / away * min( size * 0.8, away * 0.5 );
@@ -205,6 +209,11 @@ void main() {
   if ( kind == 2.0 ) {
     float g = 1.0 - r2;
     gl_FragColor = vec4( vTint.rgb * vTint.a * ( g * g * g * 0.35 + pow( g, 14.0 ) ) * ( 1.0 - haze ), 0.0 );
+    return;
+  }
+  if ( kind == ${SHEEN}.0 ) {
+    float g = 1.0 - r2;
+    gl_FragColor = vec4( vTint.rgb * vTint.a * g * g * ( 0.25 + 0.75 * g * g ) * ( 1.0 - haze ), 0.0 );
     return;
   }
   if ( kind == 4.0 ) {

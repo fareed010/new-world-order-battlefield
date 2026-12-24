@@ -24,7 +24,7 @@ export function checkWreck(id: string, model: UnitModel): void {
     const rig = new UnitRig(model, round + 1);
     const floor = naval ? 0 : GROUND;
     Object.assign(rig.pose, { x: 10, y: floor + (air ? 1.6 : 0), z: 10, yaw: round });
-    const drawn: Drawn = { rig, team: 0, nation: 0, foe: false, damage: 1, load: 0, light: 0, inside: false, grow: 1 };
+    const drawn: Drawn = { rig, team: 0, nation: 0, foe: false, damage: 1, load: 0, light: 0, inside: false, grow: 1, lift: 0 };
     wrecks.add(drawn, round % 2 ? { warhead: 'cannon', dx: 1, dz: 0 } : null, frame);
     let blasts = 0;
     const at = new Map<number, Vector3>();

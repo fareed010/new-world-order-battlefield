@@ -12,7 +12,7 @@
  *   iD  packed team colour, camouflage index (+ FOE), seed 0..1, marking light 0..1 (wreck: glowing heat, -1 = not burnt)
  */
 
-import { DoubleSide, MeshBasicMaterial, MeshDepthMaterial, MeshStandardMaterial, Vector3, type DataTexture, type IUniform, type Vector2, type WebGLProgramParametersWithUniforms } from 'three';
+import { DoubleSide, MeshBasicMaterial, MeshDepthMaterial, MeshStandardMaterial, Vector3, type DataTexture, type IUniform, type WebGLProgramParametersWithUniforms } from 'three';
 import { CAMO_COUNT, camoUniforms } from './camo';
 import { instrumentUniforms, INSTRUMENT_GLSL } from './instruments';
 import { FINISH, HELM_TILT, PART } from './kit';
@@ -188,7 +188,7 @@ uniform vec3 uShapes[${CAMO_COUNT}];
 uniform vec4 uLook;
 uniform float uTime;
 /** How strongly outlines carry a colour, and whether it is the enemy's red (1, at eye level) or the nation's (0). */
-uniform vec2 uEdge;
+uniform vec3 uEdge;
 float unitRough, unitMetal, unitOpen, unitHeight;
 vec3 unitGlow;
 ${INSTRUMENT_GLSL}
@@ -382,10 +382,11 @@ void shadeUnit(inout vec3 c) {
 #ifndef UNIT_DISSOLVES
   if (!wreck) {
     // Outlines catch the colour of their side; the marking panels are retroreflective cloth.
-    float rim = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 4.0) * mix(0.3, 1.0, smoothstep(0.02, 0.14, px));
-    vec3 side = mix(vTeam.rgb, foe ? vec3(1.0, 0.07, 0.03) : vTeam.rgb * 0.25, uEdge.y);
+    float rim = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), mix(2.6, 4.0, uEdge.y)) * mix(0.3, 1.0, smoothstep(0.02, 0.14, px));
+    vec3 side = mix(foe ? mix(vTeam.rgb, vec3(1.0, 0.1, 0.05), 0.5) : vTeam.rgb, foe ? vec3(1.0, 0.07, 0.03) : vTeam.rgb * 0.25, uEdge.y);
     unitGlow += side * rim * uEdge.x;
     if (finish == ${FINISH.team}) unitGlow += vTeam.rgb * uEdge.x * 0.4;
+    unitGlow += (c + 0.03) * uEdge.z;
   }
 #endif
 }
@@ -440,7 +441,8 @@ const { tones, shapes } = camoUniforms();
 export interface SharedUniforms {
   noise: DataTexture;
   time: IUniform<number>;
-  edge: IUniform<Vector2>;
+  /** Strength of outlines, 1 = at eye level, and how much light paint gives off by itself. */
+  edge: IUniform<Vector3>;
 }
 
 export function unitMaterials(shared: SharedUniforms, input: UnitShaderInput): UnitMaterials {

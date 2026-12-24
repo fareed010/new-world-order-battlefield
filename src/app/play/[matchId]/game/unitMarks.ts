@@ -6,7 +6,7 @@
 import { SUBTILES_PER_TILE, type Entity, type Simulation } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
 import { drawnAt, type DrawnPlace } from './drawnAt';
-import { DIM, HOSTILE, INFO, READY, SHADOW, WARN } from './hudInk';
+import { DIM, HOSTILE, INFO, READY, SHADOW, WARN, line } from './hudInk';
 import { meetsBox, type PilotEyes } from './pilot';
 import { relationOf } from './relations';
 import type { Point } from './iso';
@@ -33,6 +33,8 @@ export interface MarkInput {
   sim: Simulation;
   nationId: PlayerId;
   riddenId: EntityId;
+  /** Who aims at the ridden unit: their marks are larger and framed. */
+  aiming: ReadonlySet<EntityId>;
   alpha: number;
   nowMs: number;
   sees(e: Readonly<Entity>): boolean;
@@ -81,7 +83,9 @@ export class UnitMarks {
       if (sx < -20 || sy < -20 || sx > w + 20 || sy > h + 20) continue;
       const edge = 1 - Math.max(0, far / (enemy ? REACH.enemy : REACH.friend) - 0.8) * 4;
       ctx.globalAlpha = a * edge * (enemy ? 0.95 : 0.7);
-      triangle(ctx, sx, sy, enemy ? 6.5 : 4, COLOR[rel as keyof typeof COLOR] ?? DIM);
+      const aims = enemy && inp.aiming.has(e.id);
+      triangle(ctx, sx, sy, aims ? 8 : enemy ? 6.5 : 4, COLOR[rel as keyof typeof COLOR] ?? DIM);
+      if (aims) line(ctx, HOSTILE, 2, () => corners(ctx, sx, sy - 6, 14));
     }
     ctx.globalAlpha = 1;
     if (this.shown.size > 200) this.shown.clear();
@@ -107,6 +111,16 @@ export class UnitMarks {
       if (t !== null && t < length - BODY) return true;
     }
     return false;
+  }
+}
+
+/** Two brackets round a mark. */
+function corners(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  for (const d of [-1, 1]) {
+    ctx.moveTo(x + d * (r - 5), y - r);
+    ctx.lineTo(x + d * r, y - r);
+    ctx.lineTo(x + d * r, y + r);
+    ctx.lineTo(x + d * (r - 5), y + r);
   }
 }
 

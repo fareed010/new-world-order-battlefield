@@ -107,7 +107,6 @@ export class Wrecks {
     const { rig } = drawn;
     const { model } = rig;
     drawn.inside = false;
-    drawn.grow = 1;
     rig.recoil = 0;
     const w: Wreck = { drawn, model, age: 0, life: LIFE.machine * between(0.8, 1.15), solid: 1, burnt: true, plan: [], move: null, turret: null, fire: 0, fireAt: [0, model.swayY * 1.2, 0], jetUntil: 0, checkAt: 1 };
     this.list.push(w);
@@ -147,7 +146,7 @@ export class Wrecks {
 
   /** A blast at a place on the model. */
   private blast(w: Wreck, at: P3, size: number, kind: 'blast' | 'crash' = 'blast'): void {
-    const p = this.at(w.drawn.rig, w.model, at);
+    const p = this.at(w.drawn.rig, w.model, at, w.drawn.grow);
     this.tell(kind, p[0], p[1], p[2], size);
   }
 
@@ -546,9 +545,10 @@ export class Wrecks {
   }
 
   /** World place of a point of the model. */
-  private at(rig: UnitRig, model: UnitModel, p: P3): P3 {
+  private at(rig: UnitRig, model: UnitModel, p: P3, grow = 1): P3 {
     const [x, y, z] = offset(rig, p);
-    return [rig.pose.x + x * model.scale, rig.pose.y + y * model.scale, rig.pose.z + z * model.scale];
+    const scale = model.scale * grow;
+    return [rig.pose.x + x * scale, rig.pose.y + y * scale, rig.pose.z + z * scale];
   }
 
   private floor(x: number, z: number): number {
@@ -598,9 +598,9 @@ export class Wrecks {
         continue;
       }
       if (w.fire > 0.02) {
-        const p = this.at(rig, w.model, w.fireAt);
+        const p = this.at(rig, w.model, w.fireAt, w.drawn.grow);
         const dies = clamp((w.life - w.age) / 8, 0, 1);
-        if (dies > 0) this.tell('fire', p[0], p[1], p[2], w.fire * (0.35 + 0.65 * dies));
+        if (dies > 0) this.tell('fire', p[0], p[1], p[2], w.fire * w.drawn.grow * (0.35 + 0.65 * dies));
         if (w.age < w.jetUntil) this.tell('jet', p[0], p[1] + 0.03, p[2], w.model.radius * w.model.scale * (0.5 + 0.5 * Math.min(1, w.age)));
       }
       const heat = w.burnt ? Math.max(0, 1 - w.age / COOL_S) : -1;

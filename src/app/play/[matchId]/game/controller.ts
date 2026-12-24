@@ -113,6 +113,7 @@ import { HudBoxes, type Box } from '../game3d/hudBoxes';
 import { meets } from './keepOut';
 import { CTA, HOSTILE, PLATE, READY, WARN, setFont } from './hudInk';
 import { damageNumbers } from './graphics';
+import { SeatWatch } from './seatWatch';
 import { UnitMarks } from './unitMarks';
 import { TacMap } from './tacMap';
 import { CHOICE_MS, ViewControl, type Landmark, type ViewKind } from './viewControl';
@@ -142,6 +143,7 @@ import { ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, type RoleMask } from '@/shar
 import { structureDuty, unitDuty } from '@/config/roles';
 import { AI_DIFFICULTIES } from '@/config/ai';
 import { mcvDeploySpot, nearestOreTrip, nearestValidSpot, refinerySpot, structureSpot, type RefinerySpotOpts, type SpotLean } from '@/engine/placementHint';
+import { fightAt } from './fightFrame';
 import { compassName, losingFight, withArticle, ENEMY_ARMY_SEEN_SECONDS, LOW_INCOME_PER_MIN, mostlyInfantry, alertShown, attackReadyUnits, collapseAlerts, shownStrength, unitStrength, ORE_LOW_SECONDS, attackCounterText, attackLostReason, type AttackKiller, type AttackUnderway, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pingEdgeArrow, pluralUnit, queuedToastText, spaceAlertTarget, spreadQueue, stackAlerts } from './hudText';
 import {
   COMPLETE_FX_MS,
@@ -254,6 +256,9 @@ const REPEAT_CHECK_MS = 500;
 const REPEAT_QUEUE_LENGTH = 2;
 /** Ticks a repeat BUILD_UNIT is given to land (input delay plus relay latency) before that producer is topped up again. */
 const REPEAT_SETTLE_TICKS = 40;
+/** Whoever fired within this time is in the fight that Space and a double press on an alert show whole. */
+const FIGHTING_TICKS = TICK_RATE_HZ * 6;
+const DOUBLE_PRESS_MS = 500;
 /** A structure refused for funds (startPlacement) is saved for by repeat for this many ticks (polish loop 58). */
 const REPEAT_REFUSAL_HOLD_TICKS = TICK_RATE_HZ * 45;
 
@@ -2210,6 +2215,7 @@ export class GameController {
       placement: this.currentGhost(),
       toolHover: this.toolHover(),
       orderHover,
+      cursor: battle && this.views.commanding && this.mouse.inside && !this.mouse.overHud ? battle.toGrid(this.mouse.x, this.mouse.y) : null,
       powerGhost,
       landing: this.landingGround(powerGhost),
       dragRect: this.drag?.active ? this.drag : null,
@@ -2267,6 +2273,7 @@ export class GameController {
   private readonly tacMap = new TacMap();
   private readonly hudBoxes = new HudBoxes();
   private unitMarks: { of: BattleView; marks: UnitMarks } | null = null;
+  private readonly seatWatch = new SeatWatch();
   private landmarkCache: { tick: number; marks: Landmark[] } = { tick: -1, marks: [] };
 
   /**
@@ -2418,6 +2425,8 @@ export class GameController {
     if (!pilot || !battle) return;
     if (this.unitMarks?.of !== battle) this.unitMarks = { of: battle, marks: new UnitMarks(battle) };
     const unit = pilot.unit;
+    const vis = this.viewVisibility();
+    if (unit) this.seatWatch.update(this.sim, unit, (e) => isEntityVisibleTo(this.sim, vis, this.localNationId, e), (x, y) => vis[y * this.sim.state.width + x] === 2);
     const next = this.views.nextUnit();
     const touch = this.touchInput || window.matchMedia('(pointer: coarse)').matches;
     drawDriveHud({
@@ -2435,6 +2444,7 @@ export class GameController {
       lessons: this.views.lessons,
       nextName: next ? (this.sim.getUnitDef(next)?.name ?? null) : null,
       unitMarks: this.unitMarks.marks,
+      watch: this.seatWatch,
       nationId: this.localNationId,
       alpha: this.loop.renderAlpha,
       cargo: unit ? this.sim.passengersOf(unit.id).length : 0,
@@ -4751,15 +4761,15 @@ export class GameController {
       // The Field orders ATTACK: the whole army attack-moves on the enemy.
       this.attackWithArmy();
     } else if (k === ' ') {
-      // Jump to the alert the HUD's first 'Click or Space: go there' chip names (the same spot a click
+      // Fly over the fight, or to the place, of the alert the HUD's first 'Click or Space: go there' chip names (the same spot a click
       // on it goes to); with no chip on screen (faded), the latest alert that has a place.
       // A map ping newer than that alert wins (playtest 10: an ally's ping off-screen could not be found).
       const chip = spaceAlertTarget(this.hudAlerts());
       const a = chip ? (this.audio.alerts.find((x) => x.id === chip.id) ?? null) : this.latestPlacedAlert();
       const ping = this.latestPing();
       if (ping && (!a || ping.receivedAt > a.atMs)) this.centerOnTile(ping.x + 0.5, ping.y + 0.5);
-      else if (chip) this.jumpToAlert(chip.id);
-      else if (a) this.centerOnTile(a.tileX! + 0.5, a.tileY! + 0.5);
+      else if (chip) this.jumpToAlert(chip.id, true);
+      else if (a) this.jumpToAlert(a.id, true);
       else this.notice('No alerts yet (Space jumps to the latest one)');
       ev.preventDefault();
     }
@@ -4893,10 +4903,18 @@ export class GameController {
   }
 
   /** Centre the camera on an alert's spot (clicking / tapping an alert, the twin of Space). */
-  jumpToAlert(id: number): void {
+  /** When and which alert was last pressed: a second press shows all of its fight. */
+  private alertPressed = { id: -1, ms: -Infinity };
+
+  /** `whole`: over all of the fight that goes on there, as near as it fits into the view. */
+  jumpToAlert(id: number, whole = false): void {
+    const now = performance.now();
+    if (this.alertPressed.id === id && now - this.alertPressed.ms < DOUBLE_PRESS_MS) whole = true;
+    this.alertPressed = { id, ms: now };
     const a = this.audio.alerts.find((x) => x.id === id);
     if (!a || a.tileX === null || a.tileY === null) return;
     const at = this.placeOf(a, a.tileX, a.tileY);
+    if (whole && this.frameFightAt(at)) return;
     // Whoever is on a unit stays in the seat: it drives there.
     if (this.views.pilot?.unit) this.views.driveTo(at);
     else this.views.toCommand(at);
@@ -4907,6 +4925,23 @@ export class GameController {
    * Warn alerts count too (polish loop 28): 'Units under attack' and 'Ally base under attack' have a
    * spot, and the alert chips already offer them as 'go there'.
    */
+  /** Fly to a view of the whole fight at a place; false when nobody fights there now, or the player is on a unit. */
+  private frameFightAt(at: { x: number; y: number }): boolean {
+    if (!this.views.battle || this.views.pilot) return false;
+    const { sim, localNationId } = this;
+    const vis = this.viewVisibility();
+    const fighters: { x: number; y: number }[] = [];
+    for (const e of sim.state.entities) {
+      if (e.kind !== 'unit' || e.hp <= 0 || e.transportId !== null || !isEntityVisibleTo(sim, vis, localNationId, e)) continue;
+      const foe = relationOf(sim, localNationId, e.ownerId) === 'enemy';
+      if (foe || (e.lastFireTick >= 0 && sim.tick - e.lastFireTick < FIGHTING_TICKS)) fighters.push({ x: e.x / SUBTILES_PER_TILE, y: e.y / SUBTILES_PER_TILE });
+    }
+    const fight = fightAt(fighters, at);
+    if (fight.length < 2) return false;
+    this.views.frameFight(fight);
+    return true;
+  }
+
   private latestPlacedAlert(kinds?: ReadonlySet<string>): MatchAlert | null {
     let best: MatchAlert | null = null;
     for (const a of this.audio.alerts) {

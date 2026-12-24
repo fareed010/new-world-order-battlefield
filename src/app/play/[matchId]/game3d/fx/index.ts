@@ -185,7 +185,8 @@ class BattleFx implements Module3D {
     this.surface = this.surfaceOf(frame, target);
     this.onUnit = !!target && !!units?.pose(s.targetId, this.pose);
     if (this.onUnit) {
-      this.to.set(this.pose.x + spread() * 0.12, this.pose.y + 0.18, this.pose.z + spread() * 0.12);
+      const grown = this.pose.scale ?? 1;
+      this.to.set(this.pose.x + spread() * 0.12 * grown, this.pose.y + 0.18 * grown, this.pose.z + spread() * 0.12 * grown);
       return;
     }
     this.to.set(x, this.stage.ground(x, z) + (s.toUp > 14 ? s.toUp / UP_PX_PER_TILE : 0.15), z);
@@ -416,8 +417,10 @@ class BattleFx implements Module3D {
       const f = this.fires[i];
       if (st.now >= f.until) continue;
       this.fires[n++] = f;
-      if (!frame.seesPoint(f.x, f.z) || !st.inView(f.x, f.y, f.z, 4)) continue;
+      if (!frame.seesPoint(f.x, f.z)) continue;
       const left = (f.until - st.now) / (f.until - f.born);
+      if (left > 0.25) st.column(f.x, f.y, f.z, f.size * (0.5 + 0.5 * left), frame.dt);
+      if (!st.inView(f.x, f.y, f.z, 4)) continue;
       burn(st, f.x, f.y, f.z, f.size * (0.5 + 0.5 * left), frame.dt * (0.4 + 0.6 * left), left > 0.3);
     }
     this.fires.length = n;
@@ -457,8 +460,10 @@ class BattleFx implements Module3D {
     }
     if (st.now < ring.at) return;
     ring.at = st.now + 0.55;
-    if (z.powerId === MUZZLE_REVEAL_ID) st.marks.add(TARGET, st.now, x, y, 0.9, 0.8, 3, 0.35, 0.3, 0.8);
-    else st.marks.add(BORDER, st.now, x, y, z.radiusTiles, 1.1, 0.25, 0.9, 1.5, 0.6);
+    // Whoever fired out of the fog and is in sight needs no pointing at.
+    if (z.powerId === MUZZLE_REVEAL_ID) {
+      if (!this.movers.near(x, y, 1.2)) st.marks.add(TARGET, st.now, x, y, 0.7, 0.8, 3, 0.35, 0.3, 0.7);
+    } else st.marks.add(BORDER, st.now, x, y, z.radiusTiles, 1.1, 0.25, 0.9, 1.5, 0.6);
   }
 
   private order(m: Marker): void {

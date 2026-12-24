@@ -118,6 +118,10 @@ view, the results or anything that lives as long as a match.
 changes to what is drawn or to `pacing.ts`; with `-- --costs` it lists what each step of Auto and each part of the picture
 saves. It waits until no other browser test runs, but other programs that use the graphics card still count against it.
 
+`npm run test:fight` stages the same fight in the command view at three screen sizes, at dusk, at night, in snow and in the
+desert, and prints how large units are, how much of them trees hide, how far they stand out and what the picture costs
+(`-- --out=dir` keeps the pictures). Run it before and after changes to how a battle looks from above.
+
 `npm run test:corners` plays the corners that ordinary play seldom reaches, in about two minutes: no WebGL2, a snowy night
 on low graphics with reduced motion, a graphics card lost while loading and on a unit, the nation's fall on a unit, leaving from one, and
 five small screens on which no button may cover another. Run it after touching how a match starts, ends or falls back to 2D, or where the battle's buttons stand (`-- --only=lost` picks a case).

@@ -7,11 +7,15 @@ import { PUFF } from './particles';
 import { between, rand, spread } from './random';
 import type { Stage } from './stage';
 
+/** A fire this large (tiles) stands out by its smoke. */
+const COLUMN_FROM = 0.14;
+
 export function playAftermath(st: Stage, a: Readonly<Aftermath>, dt: number): void {
   const { x, y, z, size: s } = a;
   switch (a.kind) {
     case 'fire':
       if (st.inView(x, y, z, 4)) burn(st, x, y, z, s, dt, true);
+      if (s > COLUMN_FROM) st.column(x, y, z, s, dt);
       return;
     case 'jet':
       return jet(st, x, y, z, s, dt);
