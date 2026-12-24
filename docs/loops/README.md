@@ -150,8 +150,10 @@ scored the game since.
 - From the command view a fight is small, and trees hide infantry.
 - Trips to the front are long and empty when the Airlift is not ready.
 - Hunting down the last buildings is slow. Money piles up against Recruit.
-- All nations share one light-tank model. The first-person rifle and closed cabs are crude. Distant crags are flat, some
-  hulls overlap slightly, some crates float, and snow falls on Iran if you choose it.
+- Tanks, riflemen, rocket troops and engineers differ by nation; every other vehicle, ship and aircraft is one model for
+  all. Closed cabs are crude. Distant crags are flat, some hulls overlap slightly, and snow falls on Iran if you choose it.
+- Seen from the ground, a battle of five nations draws up to 357 calls and 1.93 M triangles, over the contract's 350 and
+  1.5 M; from the command view it stays inside both.
 - The riding HUD can cover part of a fight.
 - The ground budget is nearly used up: 1,101,000 of 1,150,000 triangles on the World War map, so more detail there needs savings first.
 - The code for windows exists twice (`glazing.ts` for houses, `structures/material.ts` for bases) and should become one.

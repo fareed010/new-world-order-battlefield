@@ -342,6 +342,7 @@ export function railRing(k: Kit, x: number, y: number, z: number, w: number, d: 
 export function ladder(k: Kit, x: number, y0: number, y1: number): void {
   k.detail(() => {
     for (const s of [-1, 1]) k.bar([x + s * 0.025, y0, 0.03], [x + s * 0.025, y1, 0.03], 0.004, P.yellow);
+    for (const y of [y0 + 0.06, y1 - 0.08]) k.box(x, y, 0.014, 0.05, 0.008, 0.03, P.yellow, { bottom: true });
     for (let y = y0 + 0.03; y < y1; y += 0.04) k.bar([x - 0.025, y, 0.03], [x + 0.025, y, 0.03], 0.003, P.yellow);
   });
 }

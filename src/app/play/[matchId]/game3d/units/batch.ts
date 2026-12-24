@@ -1,10 +1,11 @@
 /**
- * All units of one type, drawn with one instanced mesh per level of detail, each throwing the shadow of the next
- * coarser one. A layer's buffer holds the units it shows first and those it only casts for after them; the instance
+ * All units of one shape (a type as one army builds it), drawn with one instanced mesh per level of detail, each
+ * throwing the shadow of the next coarser one, and into wide shadow maps that of the coarsest. A layer's buffer holds the units it shows first and those it only casts for after them; the instance
  * count is raised for the shadow pass alone.
  */
 
 import { BufferAttribute, BufferGeometry, Group, InstancedBufferAttribute, InstancedMesh } from 'three';
+import { castersIn, isWide, reachOf } from '../casters';
 import { FINISH, Kit, PART, type Lod } from './kit';
 import type { UnitModel } from './models/model';
 import type { UnitRig } from './rig';
@@ -52,8 +53,15 @@ const SOLDIER = 0.55;
 const ALOFT: ReadonlySet<number> = new Set([PART.turret, PART.mount, PART.barrel, PART.rotorMain, PART.rotorTail, PART.radar]);
 
 /** The box a model's hull stands in. */
-function bodyOf({ motion, scale }: UnitModel, g: BufferGeometry): Body {
+function bodyOf({ motion, scale, hull }: UnitModel, g: BufferGeometry): Body {
   if (motion === 'foot') return { long: SOLDIER * scale, wide: SOLDIER * scale, ahead: 0 };
+  // In the precision vertices are stored with, so that a stated hull and a measured one are the same number.
+  const [back, front, wide] = (hull ?? measured(motion, g)).map(Math.fround);
+  return { long: ((front - back) / 2) * scale, wide: wide * scale, ahead: ((front + back) / 2) * scale };
+}
+
+/** How far a model's hull reaches back, ahead and to the side. */
+export function measured(motion: UnitModel['motion'], g: BufferGeometry): [number, number, number] {
   const { position, aInfo } = g.attributes;
   let [back, front, wide] = [Infinity, -Infinity, 0];
   for (let i = 0; i < position.count; i++) {
@@ -63,18 +71,21 @@ function bodyOf({ motion, scale }: UnitModel, g: BufferGeometry): Body {
     front = Math.max(front, position.getX(i));
     wide = Math.max(wide, Math.abs(position.getZ(i)));
   }
-  return { long: ((front - back) / 2) * scale, wide: wide * scale, ahead: ((front + back) / 2) * scale };
+  return [back, front, wide];
 }
 
 class Layer {
   mesh!: InstancedMesh;
   private haze: InstancedMesh | null = null;
   private readonly faces: { solid: BufferAttribute; blur: BufferAttribute | null };
-  /** Units drawn, and further ones that only cast a shadow. */
+  /** Units drawn, further ones that only cast a shadow, and those that cast it only into wide shadow maps. */
   readonly shown: Drawn[] = [];
   readonly shades: Drawn[] = [];
+  readonly wide: Drawn[] = [];
+  private readonly reach: number;
   private seen = 0;
   private cast = 0;
+  private castWide = 0;
   private extras: InstancedBufferAttribute[] = [];
 
   constructor(
@@ -83,6 +94,7 @@ class Layer {
     private readonly materials: UnitMaterials,
   ) {
     this.faces = parted(base);
+    this.reach = reachOf(base);
     this.allocate(START_CAPACITY);
   }
 
@@ -103,8 +115,8 @@ class Layer {
     mesh.receiveShadow = !this.base.userData.roofed;
     mesh.frustumCulled = false;
     mesh.matrixAutoUpdate = false;
-    mesh.onBeforeShadow = () => {
-      mesh.count = this.cast;
+    mesh.onBeforeShadow = (_renderer, _object, _camera, sun) => {
+      mesh.count = castersIn(sun, mesh.instanceMatrix.array, isWide(sun) ? this.castWide : this.cast, () => this.reach);
     };
     mesh.onAfterShadow = () => {
       mesh.count = this.seen;
@@ -135,14 +147,18 @@ class Layer {
     this.haze = null;
   }
 
-  flush(castsOwn: boolean, scale: number): void {
-    const { shown, shades } = this;
-    const total = shown.length + shades.length;
+  /** `casts`: which shadow maps it is drawn into. */
+  flush(casts: 'none' | 'narrow' | 'all', scale: number): void {
+    const { shown, shades, wide } = this;
+    const narrow = shown.length + shades.length;
+    const total = narrow + wide.length;
     if (total > this.mesh.instanceMatrix.count) this.allocate(Math.max(total, this.mesh.instanceMatrix.count * 2));
     for (let i = 0; i < shown.length; i++) this.write(i, shown[i], scale);
     for (let i = 0; i < shades.length; i++) this.write(shown.length + i, shades[i], scale);
+    for (let i = 0; i < wide.length; i++) this.write(narrow + i, wide[i], scale);
     this.seen = this.mesh.count = shown.length;
-    this.cast = castsOwn ? total : 0;
+    this.cast = casts === 'none' ? 0 : narrow;
+    this.castWide = casts === 'all' ? total : 0;
     this.mesh.visible = total > 0;
     if (this.haze) {
       this.haze.count = this.seen;
@@ -152,7 +168,7 @@ class Layer {
       upload(this.mesh.instanceMatrix, total);
       for (const a of this.extras) upload(a, total);
     }
-    shown.length = shades.length = 0;
+    shown.length = shades.length = wide.length = 0;
   }
 
   private write(i: number, d: Drawn, lifeSize: number): void {
@@ -227,11 +243,15 @@ export class UnitBatch {
       this.board();
       this.own!.shown.push(d);
       this.nearShadow.shades.push(d);
+      this.layers[2].wide.push(d);
       return;
     }
     if (!onScreen) return void this.layers[2].shades.push(d);
     this.layers[lod].shown.push(d);
-    if (lod === 0) this.nearShadow.shades.push(d);
+    if (lod === 0) {
+      this.nearShadow.shades.push(d);
+      this.layers[2].wide.push(d);
+    }
     if (lod === 1) this.layers[2].shades.push(d);
   }
 
@@ -242,11 +262,11 @@ export class UnitBatch {
 
   flush(): void {
     const { scale } = this.model;
-    this.own?.flush(false, scale);
-    this.layers[0].flush(false, scale);
-    this.nearShadow.flush(true, scale);
-    this.layers[1].flush(false, scale);
-    this.layers[2].flush(true, scale);
+    this.own?.flush('none', scale);
+    this.layers[0].flush('none', scale);
+    this.nearShadow.flush('narrow', scale);
+    this.layers[1].flush('none', scale);
+    this.layers[2].flush('all', scale);
   }
 
   dispose(): void {

@@ -257,8 +257,10 @@ void shadeUnit(inout vec3 c) {
 
   // Which plane this surface mostly lies in.
   vec2 uv = a.y > max(a.x, a.z) ? vObj.xz : a.x > a.z ? vObj.zy : vObj.xy;
-  vec4 grime = texture2D(uNoise, uv * 0.31 + seed);
-  vec4 grain = texture2D(uNoise, uv * 1.7 + seed * 3.0);
+  // How far off decides how fine it is read, not the reading's own slope, which leaps where one plane gives way to the next.
+  float far = log2(max(px, 1e-6) * 180.0);
+  vec4 grime = textureLod(uNoise, uv * 0.31 + seed, far - 1.69);
+  vec4 grain = textureLod(uNoise, uv * 1.7 + seed * 3.0, far + 0.77);
   float lit = unitOpen;
 
   if (finish <= ${FINISH.teamLight} || (finish >= ${FINISH.plain} && finish != ${FINISH.instrument})) {
@@ -312,7 +314,9 @@ void shadeUnit(inout vec3 c) {
     float weave = sin(uv.x * 900.0) * sin(uv.y * 900.0);
     float near = 1.0 - smoothstep(0.0008, 0.0025, px);
     c *= 1.0 + weave * 0.12 * near;
-    vec4 fold = texture2D(uNoise, uv * vec2(1.6, 0.9) + seed);
+    // Read from all three sides: a seam between two readings would crease the cloth along a dotted line.
+    vec3 share = n * n;
+    vec4 fold = texture2D(uNoise, vObj.zy * vec2(1.6, 0.9) + seed) * share.x + texture2D(uNoise, vObj.xy * vec2(1.6, 0.9) + seed) * share.z + texture2D(uNoise, vObj.xz * vec2(1.6, 0.9) + seed) * share.y;
     unitHeight += (fold.r * 0.022 + fold.a * 0.008) * (1.0 - smoothstep(0.004, 0.02, px));
     c *= 0.82 + 0.36 * fold.r;
   }
@@ -382,7 +386,7 @@ void shadeUnit(inout vec3 c) {
 #ifndef UNIT_DISSOLVES
   if (!wreck) {
     // Outlines catch the colour of their side; the marking panels are retroreflective cloth.
-    float rim = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), mix(2.6, 4.0, uEdge.y)) * mix(0.3, 1.0, smoothstep(0.02, 0.14, px));
+    float rim = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), mix(2.6, 4.0, uEdge.y)) * mix(0.14, 1.0, smoothstep(0.02, 0.14, px));
     vec3 side = mix(foe ? mix(vTeam.rgb, vec3(1.0, 0.1, 0.05), 0.5) : vTeam.rgb, foe ? vec3(1.0, 0.07, 0.03) : vTeam.rgb * 0.25, uEdge.y);
     unitGlow += side * rim * uEdge.x;
     if (finish == ${FINISH.team}) unitGlow += vTeam.rgb * uEdge.x * 0.4;

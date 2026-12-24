@@ -3,7 +3,7 @@
 import { BufferAttribute, BufferGeometry } from 'three';
 import { buildModel } from './batch';
 import type { Lod } from './kit';
-import { FALLBACK_MODEL, MODELS } from './models';
+import { modelOf } from './models';
 
 const LODS: readonly Lod[] = [0, 1, 2];
 
@@ -16,17 +16,17 @@ export interface Shape {
   readonly index: PlainAttribute | null;
   readonly attributes: Readonly<Record<string, PlainAttribute>>;
 }
-/** Per type, one shape per level of detail. */
+/** Per shape (models/index.ts), one geometry per level of detail. */
 export type Forged = Readonly<Record<string, readonly Shape[]>>;
 
 const plain = ({ array, itemSize, normalized }: PlainAttribute): PlainAttribute => ({ array, itemSize, normalized });
 
-export function forge(typeIds: readonly string[]): Forged {
+export function forge(shapes: readonly string[]): Forged {
   return Object.fromEntries(
-    typeIds.map((id) => [
+    shapes.map((id) => [
       id,
       LODS.map((lod) => {
-        const g = buildModel(MODELS[id] ?? FALLBACK_MODEL, lod);
+        const g = buildModel(modelOf(id), lod);
         return { index: g.index && plain(g.index), attributes: Object.fromEntries(Object.entries(g.attributes).map(([name, a]) => [name, plain(a as BufferAttribute)])) };
       }),
     ]),

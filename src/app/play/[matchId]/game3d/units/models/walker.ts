@@ -89,7 +89,7 @@ export const raijinWalker: UnitModel = {
       k.paint('team').box(0.7, 0.24, 0.015, 0, [0.2, 3.08, s * 1.678]);
     }));
     k.on('barrel', [0, 0, 0], () => k.both((s) => {
-      k.paint('gun').cyl(0.11, 1.9, 'x', 14, [1.9, 3.05, s * 1.42], 0.09);
+      k.paint('gun').cyl(0.11, 2.15, 'x', 14, [1.775, 3.05, s * 1.42], 0.09);
       k.mid(() => {
         k.pipe(0.15, 0.08, 0.3, 'x', 14, [2.85, 3.05, s * 1.42]);
         // Coil prongs either side of the bore glow with the nation's light.

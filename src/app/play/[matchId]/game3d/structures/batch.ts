@@ -1,6 +1,7 @@
 /** Instanced drawing of one model: its core and its near-camera details, sharing per-instance state. */
 
 import { DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, type BufferGeometry, type Matrix4, type MeshStandardMaterial, type Vector3 } from 'three';
+import { castersIn, isWide, reachOf } from '../casters';
 import { FITTED, Kit, LEVELS, type Chimney, type Fit, type Level, type Part, type Vent } from './kit';
 import { STYLE_STEP, typeMaterials, type SharedUniforms, type TypeMaterials } from './material';
 
@@ -31,8 +32,6 @@ export interface Look {
 }
 
 const FIRST_CAPACITY = 16;
-/** Tiles across a shadow map from which on small things in it are thinner than its texels. */
-const WIDE_SHADOW = 32;
 /** What an instance is there for: to be seen, or to throw the shadow of a finer model, in every shadow map or only in wide ones. */
 const CAST = { seen: 0, always: 1, wide: 2 } as const;
 type Cast = (typeof CAST)[keyof typeof CAST];
@@ -56,14 +55,23 @@ class Layer {
   /** Nothing in it is wide enough to see in a wide shadow map. */
   slight = false;
   castsShadow = true;
+  private readonly span: number;
 
   constructor(
     private readonly geometry: BufferGeometry,
     private readonly materials: TypeMaterials,
     private readonly parent: Group,
   ) {
+    this.span = reachOf(geometry);
     this.mesh = this.build();
   }
+
+  /** How far instance `i` gets from its origin, stretched and set aside as it is. */
+  private readonly reach = (i: number): number => {
+    const [fit, size] = [this.geometry.attributes.iFit.array, this.geometry.attributes.iSize.array];
+    const o = i * 4;
+    return this.span * Math.max(size[o], size[o + 1], size[o + 2]) + Math.hypot(fit[o], fit[o + 1], fit[o + 2]);
+  };
 
   private build(): InstancedMesh<BufferGeometry, MeshStandardMaterial> {
     for (const name of STATE) {
@@ -81,8 +89,8 @@ class Layer {
       mesh.count = this.ends[0];
     };
     mesh.onBeforeShadow = (_renderer, _object, _camera, sun) => {
-      const wide = 2 / sun.projectionMatrix.elements[0] > WIDE_SHADOW;
-      mesh.count = wide ? (this.slight ? 0 : this.ends[2]) : this.ends[1];
+      const most = isWide(sun) ? (this.slight ? 0 : this.ends[2]) : this.ends[1];
+      mesh.count = castersIn(sun, mesh.instanceMatrix.array, most, this.reach);
     };
     this.parent.add(mesh);
     return mesh;

@@ -1,6 +1,7 @@
 /** What a unit model is: how to build it, where its working parts are, and how it moves. Lengths in metres. */
 
 import type { DataTexture } from 'three';
+import type { Army } from '../armies';
 import type { UnitMotion } from '../../contract';
 import type { Kit, P3 } from '../kit';
 import type { UnitLook } from '../shader';
@@ -86,5 +87,12 @@ export interface UnitModel {
   /** Where the bow cuts and the screws churn, for wakes. */
   wake?: readonly P3[];
   skeleton?: Skeleton;
+  /** The extent of the hull that others keep clear of, in metres: back, front, half the width. Without it the model is measured. */
+  hull?: readonly [number, number, number];
   build(k: Kit): void;
+  /**
+   * How each army builds this type, where they differ. Only the shape can: everything the game goes by is in the
+   * fields above and the same for all.
+   */
+  armies?: Readonly<Record<Army, (k: Kit) => void>>;
 }

@@ -202,6 +202,7 @@ export const dingoRaider: UnitModel = {
       k.paint('camo').both((s) => {
         for (const x of [wf, wr]) k.arch(x, r, r + 0.13, s * 0.7, s * 1.18, 8, 172, 0.045);
         k.box(1.6, 0.07, 0.24, 0.02, [0.05, 0.68, s * 1.02]);
+        for (const x of [-0.5, 0.6]) k.box(0.08, 0.3, 0.1, 0.01, [x, 0.82, s * 0.94]);
       });
       k.paint('gun').bar([[2.2, 0.7, -0.7], [2.62, 0.74, -0.7], [2.58, 1.3, -0.5], [2.58, 1.3, 0.5], [2.62, 0.74, 0.7], [2.2, 0.7, 0.7]], 0.045, 8);
       k.box(0.12, 0.2, 1.7, 0.03, [2.42, 0.78, 0]);
@@ -238,6 +239,7 @@ export const dingoRaider: UnitModel = {
     });
     k.on('mount', [0, 0, 0], () => {
       k.outside(() => sight(k, [-0.55, 2.62, 0], 0.26, 0.2, 0.24, 'base'));
+      k.paint('gun').cyl(0.07, 0.7, 'z', 12, [-0.6, 2.52, 0]);
       k.both((s) => {
         k.paint('camo').box(0.95, 0.36, 0.36, 0.03, [-0.4, 2.58, s * 0.36]);
         k.mid(() => {
@@ -296,6 +298,7 @@ function cab(k: Kit, x: number, floor: number, length: number, half: number, hei
         k.box(0.06, 0.4, 0.2, 0.03, [x + 0.15, floor + height * 0.74, s * (half + 0.22)]);
         k.bar([[x + 0.11, y0 - 0.02, s * half * 0.5], [at(y1 - 0.15) + 0.06, y1 - 0.15, s * half * 0.3]], 0.01);
         k.box(0.36, 0.05, 0.16, 0.01, [x - 0.5, floor - 0.32, s * (half - 0.02)]);
+        for (const t of [-0.14, 0.14]) k.box(0.03, 0.26, 0.05, 0.005, [x - 0.5 + t, floor - 0.2, s * (half - 0.06)]);
         k.box(0.16, 0.03, 0.03, 0.005, [x - length * 0.46, floor + height * 0.4, s * (half + 0.02)]);
         k.bar([[x - 0.18, floor + 0.2, s * (half + 0.04)], [x - 0.18, floor + height * 0.9, s * (half + 0.04)]], 0.014);
       });
@@ -351,11 +354,14 @@ export const volnaBattery: UnitModel = {
       k.paint('camo').box(1.5, 1.1, 2.5, 0.07, [2.05, 1.75, 0]);
       k.both((s) => {
         k.paint('base').cyl(0.34, 1.3, 'x', 18, [-0.2, 0.98, s * 1.12]);
+        k.paint('dark').box(0.9, 0.14, 0.4, 0.02, [-0.2, 1.02, s * 0.66]);
         k.fine(() => k.paint('gun').torus(0.345, 0.02, 'x', [-0.55, 0.98, s * 1.12], 18).torus(0.345, 0.02, 'x', [0.15, 0.98, s * 1.12], 18));
         k.paint('camo').box(3.6, 0.06, 0.56, 0.02, [-3.05, 1.45, s * 1.2]);
         k.paint('gun').box(0.2, 0.95, 0.2, 0.03, [-5.05, 0.95, s * 1.05]);
         k.fine(() => k.paint('gun').cyl(0.22, 0.05, 'y', 14, [-5.05, 0.45, s * 1.05]));
       });
+      // What carries the launcher, and the beams that carry mudguards and jacks.
+      k.paint('dark').box(1.9, 0.34, 1.0, 0.03, [-2.6, 1.34, 0]).box(0.14, 0.06, 2.0, 0.01, [-3.05, 1.45, 0]).box(0.18, 0.18, 2.0, 0.02, [-5.0, 1.1, 0]);
       grille(k, [2.05, 2.31, 0], 1.1, 1.8, 10);
       k.paint('rust').cyl(0.09, 0.8, 'y', 12, [1.2, 2.2, 1.1]);
     });
@@ -378,6 +384,7 @@ export const volnaBattery: UnitModel = {
           k.box(0.12, 1.3, 0.05, 0.01, [x, 2.75, 1.03]).box(0.12, 1.3, 0.05, 0.01, [x, 2.75, -1.03]);
           k.box(0.12, 0.05, 2.1, 0.01, [x, 3.38, 0]).box(0.12, 0.05, 2.1, 0.01, [x, 2.12, 0]);
         }
+        for (const x of [-4.6, -2.6, -0.6]) for (const y of [2.55, 2.95]) k.box(0.06, 0.05, 2.02, 0.005, [x, y, 0]);
         k.box(4.2, 0.12, 0.24, 0.02, [-2.4, 2.1, 0.5]).box(4.2, 0.12, 0.24, 0.02, [-2.4, 2.1, -0.5]);
       });
       k.paint('team').box(0.5, 0.012, 1.95, 0, [-2.1, 3.36, 0]);
@@ -413,11 +420,14 @@ export const zagrosBattery: UnitModel = {
       k.paint('base').cyl(0.24, 0.4, 'x', 14, [1.35, 1.75, 0.55]);
       k.both((s) => {
         k.paint('base').box(1.5, 0.5, 0.5, 0.08, [0.35, 0.92, s * 1.02]);
+        k.paint('dark').box(1.0, 0.14, 0.36, 0.02, [0.35, 1.0, s * 0.63]);
         k.fine(() => k.paint('gun').box(0.05, 0.53, 0.53, 0.01, [0.0, 0.92, s * 1.02]).box(0.05, 0.53, 0.53, 0.01, [0.7, 0.92, s * 1.02]));
         k.paint('camo').box(3.0, 0.05, 0.54, 0.02, [-2.5, 1.36, s * 1.14]);
         k.paint('gun').box(0.18, 0.85, 0.18, 0.03, [-4.2, 0.9, s * 1.0]);
         k.fine(() => k.paint('gun').cyl(0.2, 0.05, 'y', 14, [-4.2, 0.46, s * 1.0]));
       });
+      // What carries the launcher, and the beams that carry mudguards and jacks.
+      k.paint('dark').box(1.8, 0.3, 1.0, 0.03, [-2.0, 1.27, 0]).box(0.14, 0.06, 1.9, 0.01, [-2.5, 1.36, 0]).box(0.16, 0.16, 1.9, 0.02, [-4.16, 1.04, 0]);
       k.paint('rust').cyl(0.08, 0.7, 'y', 12, [1.7, 2.35, -1.0]);
     });
     k.both((s) => tailLamp(k, [-4.32, 1.2, s * 0.85]));
@@ -658,7 +668,7 @@ export const mcv: UnitModel = {
       k.paint('camo').box(0.85, 0.95, 2.6, 0.06, [2.55, 1.92, 0]);
       cable(k, [[1.0, 1.75, 1.3], [-0.5, 1.78, 1.46], [-2.0, 1.75, 1.46]], 0.035);
     });
-    k.both((s) => tailLamp(k, [-5.66, 1.55, s * 1.1]));
+    k.both((s) => tailLamp(k, [-5.61, 1.55, s * 1.1]));
     k.both((s) => k.paint('team').box(1.5, 0.42, 0.012, 0, [-2.5, 2.55, s * 1.447]));
     k.outside(() => k.paint('team').box(0.9, 0.012, 2.0, 0, [4.2, 3.057, 0]));
     k.both((s) => k.paint('team').box(1.0, 0.012, 0.7, 0, [-0.7, 3.483, s * 0.7]));

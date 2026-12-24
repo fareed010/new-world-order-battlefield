@@ -87,6 +87,7 @@ export function radar(k: Kit): void {
     k.bar([px, y + 0.29, pz - 0.15], [px, y + 0.29, pz + 0.15], 0.03, P.dark, 8);
     k.at(px + 0.12, y + 0.34, pz, 0, () => dish(k, 0.46, P.pale, 0.3));
     k.box(px - 0.24, y + 0.18, pz, 0.12, 0.13, 0.17, P.dark, { bevel: 0.01 });
+    k.bar([px, y + 0.27, pz], [px - 0.24, y + 0.25, pz], 0.026, P.grey, 8);
   });
   // Radome on its drum.
   k.lathe(0.3, -0.52, [[0.2, roof], [0.2, roof + 0.13], [0.23, roof + 0.13], [0.23, roof + 0.16], [0.23, roof + 0.16], [0, roof + 0.16]], P.panelDark, 16);
@@ -103,7 +104,8 @@ export function radar(k: Kit): void {
     k.bar([0.78, Y + y, -0.72], [0.78 + Math.cos(a) * 0.12, Y + y, -0.72 + Math.sin(a) * 0.12], 0.05, P.white, 10);
   }
   for (const a of [0, 2.1, 4.2]) k.box(0.78 + Math.cos(a) * 0.07, Y + 1.56, -0.72 + Math.sin(a) * 0.07, 0.03, 0.16, 0.03, P.white);
-  k.bar([0.78, Y + 1.7, -0.72], [0.78, Y + 1.95, -0.72], 0.008, P.galvanised);
+  k.box(0.78, Y + 1.69, -0.72, 0.1, 0.014, 0.1, P.red);
+  k.bar([0.78, Y + 1.69, -0.72], [0.78, Y + 1.95, -0.72], 0.008, P.galvanised);
   k.box(0.78, Y + 1.94, -0.72, 0.025, 0.03, 0.025, P.beacon);
   // Generator and cable trench.
   k.box(-0.56, Y, 0.62, 0.42, 0.2, 0.22, P.steelOlive);
@@ -424,7 +426,7 @@ export function hospital(k: Kit): void {
     });
   }
   // Rooftop helipad.
-  k.lathe(-0.66, -0.36, [[0.3, roof + 0.05], [0.36, roof + 0.08], [0.36, roof + 0.11], [0.36, roof + 0.11], [0, roof + 0.11]], P.concreteDark, 24);
+  k.lathe(-0.66, -0.36, [[0.24, roof], [0.24, roof + 0.05], [0.24, roof + 0.05], [0.36, roof + 0.08], [0.36, roof + 0.11], [0.36, roof + 0.11], [0, roof + 0.11]], P.concreteDark, 24);
   stencil(k, 'plusH', [-0.66 - 0.28, roof + 0.118, -0.36 + 0.28], [0.56, 0, 0], [0, 0, -0.56], P.mark, 0.125, 0.25);
   k.detail(() => {
     for (let i = 0; i < 8; i++) k.box(-0.66 + Math.cos((i * Math.PI) / 4) * 0.34, roof + 0.11, -0.36 + Math.sin((i * Math.PI) / 4) * 0.34, 0.02, 0.014, 0.02, P.lamp);
@@ -509,6 +511,7 @@ export function radarTower(k: Kit): void {
     k.bar([ax, y + 0.1, az], [ax + 0.26, y + 0.12, az], 0.01, P.dark);
     k.box(ax + 0.27, y + 0.09, az, 0.05, 0.06, 0.16, P.dark);
     k.box(ax - 0.17, y + 0.06, az, 0.12, 0.13, 0.2, P.grey, { bevel: 0.01 });
+    k.bar([ax, y + 0.12, az], [ax - 0.17, y + 0.12, az], 0.024, P.grey, 8);
   });
   k.box(x + 0.34, top + 0.13, z + 0.34, 0.025, 0.03, 0.025, P.beacon);
   k.box(x - 0.34, top + 0.13, z + 0.34, 0.025, 0.03, 0.025, P.beacon);

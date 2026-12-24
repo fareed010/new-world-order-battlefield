@@ -13,7 +13,8 @@ import { pointOnUnit } from '../../unitPoint';
 import { Units } from '../index';
 import { buildModel } from '../batch';
 import { PART } from '../kit';
-import { MODELS } from '../models';
+import { ARMIES } from '../armies';
+import { MODELS, modelOf, shapeOf } from '../models';
 
 const DT = 1 / 20;
 /** Whatever lies farther off than this is the end of a barrel or a bow, not something before the eye. In tiles. */
@@ -36,23 +37,27 @@ export function checkSightline(): void {
   let looks = 0;
   for (const [typeId, model] of Object.entries(MODELS)) {
     if (!model.turret || model.eyeOn) continue;
-    const own = buildModel(model, 0, true);
-    const [pos, info, index] = [own.getAttribute('position'), own.getAttribute('aInfo'), own.getIndex()!];
     const eye = new Vector3(...model.eye);
     const pivot = new Vector3(...model.turret);
     // The eye may go round the turret, so every face near its circle counts.
     const [ring, height] = [Math.hypot(eye.x - pivot.x, eye.z - pivot.z), eye.y];
     const reach = (NEAR + 0.1) / model.scale;
-    const faces: { turns: boolean; corners: [Vector3, Vector3, Vector3]; ball: Sphere }[] = [];
-    for (let i = 0; i < index.count; i += 3) {
-      const part = info.getX(index.getX(i));
-      if (part === PART.rotorMain) continue;
-      const turns = part === PART.turret || part === PART.mount || part === PART.barrel;
-      const corners = [0, 1, 2].map((k) => new Vector3().fromBufferAttribute(pos, index.getX(i + k))) as [Vector3, Vector3, Vector3];
-      const near = corners.some((c) => Math.abs(c.y - height) < reach && Math.min(c.distanceTo(eye), Math.abs(Math.hypot(c.x - pivot.x, c.z - pivot.z) - ring)) < reach);
-      if (near) faces.push({ turns, corners, ball: new Sphere().setFromPoints(corners) });
-    }
-    own.dispose();
+    /** What is near the eye in the shape each army builds. They all move alike, so one look tries every one. */
+    const shapes = [...new Set(ARMIES.map((army) => shapeOf(typeId, army)))].map((shape) => {
+      const faces: { turns: boolean; corners: [Vector3, Vector3, Vector3]; ball: Sphere }[] = [];
+      const own = buildModel(modelOf(shape), 0, true);
+      const [pos, info, index] = [own.getAttribute('position'), own.getAttribute('aInfo'), own.getIndex()!];
+      for (let i = 0; i < index.count; i += 3) {
+        const part = info.getX(index.getX(i));
+        if (part === PART.rotorMain) continue;
+        const turns = part === PART.turret || part === PART.mount || part === PART.barrel;
+        const corners = [0, 1, 2].map((k) => new Vector3().fromBufferAttribute(pos, index.getX(i + k))) as [Vector3, Vector3, Vector3];
+        const near = corners.some((c) => Math.abs(c.y - height) < reach && Math.min(c.distanceTo(eye), Math.abs(Math.hypot(c.x - pivot.x, c.z - pivot.z) - ring)) < reach);
+        if (near) faces.push({ turns, corners, ball: new Sphere().setFromPoints(corners) });
+      }
+      own.dispose();
+      return { shape, faces };
+    });
     const air = model.motion === 'helicopter';
     const afloat = model.motion === 'ship';
     for (const slope of air || afloat ? [0] : [0, SLOPE]) {
@@ -88,7 +93,7 @@ export function checkSightline(): void {
           units.update(frame as unknown as Frame);
           rig.update(frame as unknown as Frame);
         }
-        looks++;
+        looks += shapes.length;
         const drawn = units.rig(1)!.pose;
         const zero = new Vector3();
         pointOnUnit(zero, null, 0, 0, drawn, o);
@@ -101,27 +106,29 @@ export function checkSightline(): void {
         const back = inv.setFromAxisAngle(new Vector3(0, 1, 0), drawn.turretYaw);
         const about = (v: Vector3) => v.sub(pivot).applyQuaternion(back).add(pivot);
         const fromTurret = about(from.clone());
-        let blocked: string | null = null;
         const middle = intoHull(camera.getWorldDirection(new Vector3()), new Vector3());
         const middleTurret = middle.clone().applyQuaternion(back);
-        // Only what is within reach and touches the narrow cone round the middle of the picture.
-        const ahead = faces.filter(({ turns, ball: { center, radius } }) => {
-          const [at, along] = turns ? [fromTurret, middleTurret] : [from, middle];
-          q.copy(center).sub(at);
-          const [far, forth] = [q.length(), q.dot(along)];
-          return (far - radius) * model.scale < NEAR && Math.sqrt(Math.max(0, far * far - forth * forth)) < radius + Math.max(0, forth + radius) * 0.09;
-        });
-        if (ahead.length === 0) continue;
-        for (const side of [-0.05, 0, 0.05]) for (const up of [-0.05, 0, 0.05]) {
-          const to = intoHull(new Vector3(side, up, -1).normalize().applyQuaternion(camera.quaternion), new Vector3());
-          const toTurret = to.clone().applyQuaternion(back);
-          for (const f of ahead) {
-            ray.set(f.turns ? fromTurret : from, f.turns ? toTurret : to);
-            if (blocked || !ray.intersectTriangle(...f.corners, true, hit) || hit.distanceTo(ray.origin) * model.scale > NEAR) continue;
-            blocked = `${f.turns ? 'turret' : 'hull'} at ${hit.toArray().map((v) => v.toFixed(2)).join(', ')}`;
+        for (const { shape, faces } of shapes) {
+          // Only what is within reach and touches the narrow cone round the middle of the picture.
+          const ahead = faces.filter(({ turns, ball: { center, radius } }) => {
+            const [at, along] = turns ? [fromTurret, middleTurret] : [from, middle];
+            q.copy(center).sub(at);
+            const [far, forth] = [q.length(), q.dot(along)];
+            return (far - radius) * model.scale < NEAR && Math.sqrt(Math.max(0, far * far - forth * forth)) < radius + Math.max(0, forth + radius) * 0.09;
+          });
+          if (ahead.length === 0) continue;
+          let blocked: string | null = null;
+          for (const side of [-0.05, 0, 0.05]) for (const up of [-0.05, 0, 0.05]) {
+            const to = intoHull(new Vector3(side, up, -1).normalize().applyQuaternion(camera.quaternion), new Vector3());
+            const toTurret = to.clone().applyQuaternion(back);
+            for (const f of ahead) {
+              ray.set(f.turns ? fromTurret : from, f.turns ? toTurret : to);
+              if (blocked || !ray.intersectTriangle(...f.corners, true, hit) || hit.distanceTo(ray.origin) * model.scale > NEAR) continue;
+              blocked = `${f.turns ? 'turret' : 'hull'} at ${hit.toArray().map((v) => v.toFixed(2)).join(', ')}`;
+            }
           }
+          if (blocked) found.push(`${shape}, ${c.name}, slope ${slope}, looking ${Math.round((yaw * 180) / Math.PI)} degrees round and ${pitch}: ${blocked}`);
         }
-        if (blocked) found.push(`${typeId}, ${c.name}, slope ${slope}, looking ${Math.round((yaw * 180) / Math.PI)} degrees round and ${pitch}: ${blocked}`);
       }
       units.dispose();
     }

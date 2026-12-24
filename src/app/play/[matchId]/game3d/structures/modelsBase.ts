@@ -124,7 +124,7 @@ export function constructionYard(k: Kit): void {
     for (const sz of [-0.09, 0.09]) k.box(gx, gy, gz + sz, 2.42, 0.1, 0.045, P.yellow);
     cab(k, gx + 0.92, gy - 0.17, gz + 0.17, 0.16, 0.18, 0.13);
     k.box(gx - 0.35, gy + 0.09, gz, 0.26, 0.07, 0.26, P.dark);
-    for (const s of [-0.04, 0.04]) k.bar([gx - 0.35 + s, gy + 0.08, gz], [gx - 0.35 + s, Y + 0.5, gz], 0.004, P.black);
+    for (const s of [-0.04, 0.04]) k.bar([gx - 0.35 + s, gy + 0.1, gz], [gx - 0.35 + s, Y + 0.5, gz], 0.004, P.black);
     k.box(gx - 0.35, Y + 0.44, gz, 0.13, 0.07, 0.05, P.yellow);
     // Slung precast wall panel.
     for (const s of [-1, 1]) k.bar([gx - 0.35, Y + 0.45, gz], [gx - 0.35 + s * 0.24, Y + 0.34, gz], 0.004, P.black);
@@ -140,7 +140,7 @@ export function constructionYard(k: Kit): void {
   k.at(0, 0.21, 0, 0, () => container(k, 1.18, -0.19, 0.04, P.rust));
   for (let r = 0; r < 3; r++) for (let i = 0; i < 4 - r; i++) k.bar([0.45 + i * 0.09 + r * 0.045, Y + 0.045 + r * 0.075, 0.55], [0.45 + i * 0.09 + r * 0.045, Y + 0.045 + r * 0.075, 1.15], 0.042, P.concrete, 10);
   for (let i = 0; i < 4; i++) k.box(-0.8, Y + i * 0.05, 1.05, 0.7, 0.035, 0.32, i % 2 ? P.panel : P.concrete);
-  for (let i = 0; i < 5; i++) k.box(-0.1, Y + i * 0.022, 0.18, 0.62, 0.012, 0.02 + i * 0.03, P.rust);
+  for (let i = 0; i < 5; i++) k.box(-0.1, Y + i * 0.0125, 0.18, 0.62, 0.012, 0.02 + i * 0.03, P.rust);
   crates(k, 1.15, 0.5, 0.3);
   drums(k, 1.3, 0.78, 4, P.grey);
   hazardGround(k, 0.14, -0.24, 0.76, 0.06);
@@ -677,7 +677,7 @@ export function navalYard(k: Kit): void {
     lattice(k, cx, Y + 0.53, cz, 0.5, 0.22, 0.2, 3, P.yellow, 0.014);
     k.moving('slew', [cx, 0, cz], [0.6, 0.22, 0, Math.PI], () => {
       const y = Y + 1.06;
-      k.box(cx - 0.02, y - 0.02, cz, 0.26, 0.05, 0.26, P.dark);
+      k.box(cx - 0.02, y - 0.035, cz, 0.26, 0.09, 0.26, P.dark);
       for (const s of [-0.06, 0.06]) {
         k.bar([cx - 0.36, y + 0.06, cz + s], [cx + 1.12, y + 0.06, cz + s], 0.018, P.yellow);
         k.bar([cx - 0.36, y + 0.2, cz + s], [cx + 0.7, y + 0.2, cz + s], 0.014, P.yellow);
@@ -689,6 +689,7 @@ export function navalYard(k: Kit): void {
       k.box(cx + 0.8, y - 0.01, cz, 0.12, 0.05, 0.16, P.dark);
       k.bar([cx + 0.8, y, cz], [cx + 0.8, Y + 0.45, cz], 0.005, P.black);
       k.box(cx + 0.8, Y + 0.38, cz, 0.06, 0.07, 0.05, P.yellow);
+      k.bar([cx + 1.1, y + 0.09, cz - 0.06], [cx + 1.1, y + 0.09, cz + 0.06], 0.012, P.yellow);
       k.box(cx + 1.1, y + 0.1, cz, 0.02, 0.025, 0.02, P.beacon);
     });
     container(k, 1.14, 1.2, Math.PI / 2, P.team);
@@ -785,6 +786,7 @@ export function airfield(k: Kit): void {
   // Rearming trolleys and windsock.
   for (const z of [0.1, 0.3, 0.5]) {
     k.box(1.16, Y + 0.04, z, 0.34, 0.02, 0.12, P.olive, { bottom: true });
+    for (const s of [-1, 1]) k.bar([1.16 + s * 0.12, Y + 0.022, z - 0.066], [1.16 + s * 0.12, Y + 0.022, z + 0.066], 0.022, P.dark, 8);
     for (const s of [-1, 1]) k.bar([1.02, Y + 0.085, z + s * 0.03], [1.3, Y + 0.085, z + s * 0.03], 0.022, P.white, 8, 0.012);
   }
   k.bar([1.36, Y, 0.86], [1.36, Y + 0.5, 0.86], 0.01, P.pale, 6);

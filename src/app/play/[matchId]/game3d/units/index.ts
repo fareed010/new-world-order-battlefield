@@ -10,6 +10,7 @@ import type { Aftermath, DeathFx, Frame, GuidedPose, ModuleContext, ModuleFactor
 import { breathe, inSlices, offThread } from '../offthread';
 import { drawnScale } from '../drawnScale';
 import { lookTurn, pointOnUnit } from '../unitPoint';
+import { ARMIES, armyOf, type Army } from './armies';
 import { UnitBatch, type Drawn } from './batch';
 import { camoIndex } from './camo';
 import { Debris, type Source } from './debris';
@@ -20,14 +21,15 @@ import { Landing } from './landing';
 import { readInstruments } from './instruments';
 import type { Lod } from './kit';
 import { forge, geometryOf, type Shape } from './forge';
-import { FALLBACK_MODEL, MODELS } from './models';
-import type { UnitModel } from './models/model';
+import { MODELS, modelOf, shapeOf } from './models';
 import { noiseTexture } from './noise';
 import { HEADING_YAW, UnitRig } from './rig';
 import { MOST, Room, type Body } from './room';
 import { unitMaterials, type SharedUniforms } from './shader';
 import { Wrecks, type Cause } from './wrecks';
 
+/** Workers that build the models. */
+const SMITHS = 4;
 /** Smallest radius on screen, in pixels, that gets the close-up and the middle model. */
 const LOD_PX: Readonly<Record<Quality, readonly [number, number]>> = { low: [200, 48], medium: [150, 34], high: [110, 26] };
 /** How far outside the picture a unit may stand and still throw a shadow into it, in tiles. */
@@ -75,8 +77,15 @@ export interface NavalAnchors extends UnitAnchors {
   readonly wake?: readonly Readonly<Vector3>[];
 }
 
+/** What a player's country paints and builds its machines like. */
+interface Nation {
+  camo: number;
+  army: Army;
+}
+
 interface Held extends Drawn {
   id: EntityId;
+  ownerId: PlayerId;
   typeId: string;
   batch: UnitBatch;
   /** Where the simulation last had it, in tiles, and its health. */
@@ -110,7 +119,7 @@ export class Units implements UnitVisuals {
   private readonly anchorsOf = new Map<string, NavalAnchors>();
   private readonly sizes = new Map<string, { radius: number; height: number }>();
   private readonly teams = new Map<string, number>();
-  private readonly nations = new Map<PlayerId, number>();
+  private readonly nations = new Map<PlayerId, Nation>();
   private readonly unknown = new Set<string>();
   private readonly frustum = new Frustum();
   private readonly viewProjection = new Matrix4();
@@ -149,40 +158,40 @@ export class Units implements UnitVisuals {
     this.ready = this.prepare();
   }
 
-  /** Build the types this match can field: in two workers, then put together with pauses between them. */
+  /** Build what this match can field: in workers, then put together with pauses between them. */
   private async prepare(): Promise<void> {
-    const types = new Set<string>();
-    for (const p of this.ctx.state.players) for (const id of p.techTree.unitIds) types.add(id);
-    const halves: string[][] = [[], []];
-    [...types].forEach((id, i) => halves[i % 2].push(id));
-    const forged = await Promise.all(halves.map((ids) => offThread(() => new Worker(new URL('./forge.worker.ts', import.meta.url), { type: 'module' }), ids, forge)));
+    const shapes = new Set<string>();
+    for (const p of this.ctx.state.players) for (const id of p.techTree.unitIds) shapes.add(shapeOf(id, armyOf(p.countryId)));
+    const shares: string[][] = Array.from({ length: SMITHS }, () => []);
+    [...shapes].forEach((shape, i) => shares[i % SMITHS].push(shape));
+    const forged = await Promise.all(shares.filter((ids) => ids.length > 0).map((ids) => offThread(() => new Worker(new URL('./forge.worker.ts', import.meta.url), { type: 'module' }), ids, forge)));
     await inSlices(
       forged.flatMap((f) => Object.entries(f)),
       ([id, shapes]) => {
-        if (!this.disposed) this.batch(id, shapes);
+        if (!this.disposed) this.shape(id, shapes);
       },
     );
   }
 
-  private model(typeId: string): UnitModel {
-    const m = MODELS[typeId];
-    if (m) return m;
-    if (!this.unknown.has(typeId)) console.error(`[units] no model for "${typeId}": add it to units/models/index.ts`);
-    this.unknown.add(typeId);
-    return FALLBACK_MODEL;
+  private batch(typeId: string, army: Army = 'usa'): UnitBatch {
+    if (!MODELS[typeId] && !this.unknown.has(typeId)) {
+      console.error(`[units] no model for "${typeId}": add it to units/models/index.ts`);
+      this.unknown.add(typeId);
+    }
+    return this.shape(shapeOf(typeId, army));
   }
 
-  private batch(typeId: string, shapes?: readonly Shape[]): UnitBatch {
-    let b = this.batches.get(typeId);
+  private shape(name: string, shapes?: readonly Shape[]): UnitBatch {
+    let b = this.batches.get(name);
     if (!b) {
-      const model = this.model(typeId);
+      const model = modelOf(name);
       const [t, u] = [model.turret ?? [0, 0, 0], model.trunnion];
       b = new UnitBatch(
         model,
         unitMaterials(this.shared, { scale: model.scale, turret: new Vector3(...t), trunnion: new Vector3(...u), swayY: model.swayY, look: model.look, bones: model.skeleton?.bones ?? null, foot: model.motion === 'foot' }),
         shapes?.map(geometryOf),
       );
-      this.batches.set(typeId, b);
+      this.batches.set(name, b);
       this.object.add(b.object);
     }
     return b;
@@ -235,14 +244,21 @@ export class Units implements UnitVisuals {
     return MODELS[typeId]?.motion === 'foot' ? this.grown.foot : this.grown.machine;
   }
 
-  /** The box a type's hull stands in. */
+  /** The box a type's hull stands in; the same for every army's. */
   bodyOf(typeId: string): Body {
-    return this.batch(typeId).body;
+    return this.anyBatch(typeId).body;
+  }
+  private anyBatch(typeId: string): UnitBatch {
+    for (const army of ARMIES) {
+      const b = this.batches.get(shapeOf(typeId, army));
+      if (b) return b;
+    }
+    return this.batch(typeId);
   }
 
   /** Build a type before its first unit appears. */
-  warm(typeId: string): void {
-    this.batch(typeId);
+  warm(typeId: string, countryId?: string): void {
+    this.batch(typeId, armyOf(countryId));
   }
 
   /** Whether a unit was left out of the last picture for filling the rider's near space. */
@@ -302,7 +318,7 @@ export class Units implements UnitVisuals {
       const { rig } = h;
       if (rig.flight?.breaking && h.id % 2 === 0) this.flare(h, frame);
       const { model } = rig;
-      h.nation = this.nation(e.ownerId, frame);
+      h.nation = this.nation(e.ownerId, frame).camo;
       if (h.hp - e.hp > e.maxHp * CHIPPED && !frame.reducedMotion) this.debris.throw(this.source(h), 1 + Math.round(Math.min(3, ((h.hp - e.hp) / e.maxHp) * 9)), 1);
       h.hp = e.hp;
       h.x = e.x / SUBTILES_PER_TILE;
@@ -384,7 +400,7 @@ export class Units implements UnitVisuals {
     room.begin();
     for (let i = 0; i < rows.length; i++) {
       const e = frame.units[i];
-      const h = this.hold(e);
+      const h = this.hold(e, frame);
       rows[i] = h;
       if (e.id === inside) this.rider = h;
       h.foe = frame.relationOf(e.ownerId) === 'enemy';
@@ -610,13 +626,17 @@ export class Units implements UnitVisuals {
     return { motion: model.motion, scale: model.scale * grow, radius: model.radius * model.scale * grow, nation, x: pose.x, y: pose.y, z: pose.z };
   }
 
-  private hold(e: Entity): Held {
+  private hold(e: Entity, frame: Frame): Held {
     let h = this.held.get(e.id);
     // A unit that comes back into sight starts afresh where it is now, not where it was lost.
     if (!h || h.rig.seenFrame < this.frameNo - 1) {
-      const batch = this.batch(e.typeId);
-      h = { id: e.id, typeId: e.typeId, foe: false, batch, x: 0, z: 0, hp: e.hp, flared: -100, looks: 0, tooNear: false, landing: batch.model.motion === 'helicopter' ? new Landing() : null, march: batch.model.motion === 'foot' ? new March() : null, rig: new UnitRig(batch.model, e.id), team: 0, nation: 0, damage: 0, load: 0, light: 0, inside: false, grow: 1, lift: 0 };
+      const batch = this.batch(e.typeId, this.nation(e.ownerId, frame).army);
+      h = { id: e.id, ownerId: e.ownerId, typeId: e.typeId, foe: false, batch, x: 0, z: 0, hp: e.hp, flared: -100, looks: 0, tooNear: false, landing: batch.model.motion === 'helicopter' ? new Landing() : null, march: batch.model.motion === 'foot' ? new March() : null, rig: new UnitRig(batch.model, e.id), team: 0, nation: 0, damage: 0, load: 0, light: 0, inside: false, grow: 1, lift: 0 };
       this.held.set(e.id, h);
+    }
+    if (h.ownerId !== e.ownerId) {
+      h.ownerId = e.ownerId;
+      h.batch = this.batch(e.typeId, this.nation(e.ownerId, frame).army);
     }
     return h;
   }
@@ -627,9 +647,12 @@ export class Units implements UnitVisuals {
     return v;
   }
 
-  private nation(id: PlayerId, frame: Frame): number {
+  private nation(id: PlayerId, frame: Frame): Nation {
     let v = this.nations.get(id);
-    if (v === undefined) this.nations.set(id, (v = camoIndex(frame.sim.findPlayer(id)?.countryId ?? '')));
+    if (v === undefined) {
+      const country = frame.sim.findPlayer(id)?.countryId;
+      this.nations.set(id, (v = { camo: camoIndex(country ?? ''), army: armyOf(country) }));
+    }
     return v;
   }
 
@@ -650,7 +673,7 @@ export async function create(ctx: ModuleContext): Promise<UnitVisuals> {
   return new Units(ctx, noise);
 }
 
-/** /dev3d showcases: `lineup`, `formation`, `march`, and one per unit type (`scene=heavy_tank`). See scenes.ts. */
+/** /dev3d showcases: `lineup`, `armies`, `formation`, `march`, and one per unit type (`scene=heavy_tank`). See scenes.ts. */
 export const scenes: Readonly<Record<string, ModuleFactory<'units'>>> = Object.fromEntries(
-  ['lineup', 'formation', 'march', ...Object.keys(MODELS)].map((name) => [name, async (ctx: ModuleContext) => (await import('./scenes')).showcase(ctx, name)]),
+  ['lineup', 'armies', 'formation', 'march', ...Object.keys(MODELS)].map((name) => [name, async (ctx: ModuleContext) => (await import('./scenes')).showcase(ctx, name)]),
 );

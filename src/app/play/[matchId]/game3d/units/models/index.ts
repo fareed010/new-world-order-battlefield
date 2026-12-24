@@ -1,12 +1,15 @@
 /** Every unit type's model. A new unit in `src/config` needs an entry here; __checks__/units.ts says which is missing. */
 
+import type { Army } from '../armies';
 import { attackHelicopter, talonVtol } from './aircraft';
 import { engineer, highlandRanger, jadeGuard, rifleman, rocketTrooper } from './infantry';
 import { destroyer, gunboat, hoverTransport, riverMonitor } from './naval';
 import type { UnitModel } from './model';
 import { raijinWalker } from './walker';
 import { dingoRaider, harvester, mcv, reconBuggy, volnaBattery, zagrosBattery } from './wheeled';
-import { artillery, bastionTank, heavyTank, lightTank } from './tanks';
+import { lightTank } from './lightTanks';
+import { heavyTank } from './mainTanks';
+import { artillery, bastionTank } from './tanks';
 
 export const MODELS: Readonly<Record<string, UnitModel>> = {
   rifleman,
@@ -35,3 +38,20 @@ export const MODELS: Readonly<Record<string, UnitModel>> = {
 
 /** Stands in for a type without a model, so a unit is never invisible. */
 export const FALLBACK_MODEL = lightTank;
+
+const NATIONAL = '@';
+/** What one drawn shape goes by: the type, and the army that builds it where armies differ (`light_tank@russia`). */
+export const shapeOf = (typeId: string, army: Army): string => ((MODELS[typeId] ?? FALLBACK_MODEL).armies ? `${typeId}${NATIONAL}${army}` : typeId);
+
+const national = new Map<string, UnitModel>();
+/** The model of a shape: its type's, with that army's build. */
+export function modelOf(shape: string): UnitModel {
+  let m = national.get(shape);
+  if (!m) {
+    const [typeId, army] = shape.split(NATIONAL) as [string, Army | undefined];
+    const base = MODELS[typeId] ?? FALLBACK_MODEL;
+    m = army && base.armies ? { ...base, build: base.armies[army] } : base;
+    national.set(shape, m);
+  }
+  return m;
+}

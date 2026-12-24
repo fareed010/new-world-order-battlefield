@@ -2,6 +2,7 @@
  * Showcases for /dev3d. They feed made-up units through the real module, on flat ground with the sea level with it.
  *
  *   /dev3d?module=units,sky&bare=1&scene=lineup             every type in rows (`only=naval` etc. for one category)
+ *   /dev3d?module=units,sky&bare=1&scene=armies             what each army builds its own way, one column per army (`only=heavy_tank,rifleman`, `gap=` tiles between columns)
  *   /dev3d?module=units,sky&bare=1&scene=heavy_tank         one type
  *   /dev3d?module=units,sky&bare=1&scene=formation          200 parked units (`n=` for another number); `march`: on the move
  *
@@ -17,6 +18,7 @@ import { COUNTRIES, COUNTRY_IDS } from '@/config/countries';
 import { BASE_UNITS, type UnitDefinition } from '@/config/units';
 import type { DeathFx, Frame, ModuleContext, UnitPose, UnitVisuals, ViewState } from '../contract';
 import { lookTurn, pointOnUnit } from '../unitPoint';
+import { ARMIES } from './armies';
 import { Units } from './index';
 import { MODELS } from './models';
 import { noiseTexture } from './noise';
@@ -79,6 +81,20 @@ function lineup(only: string | null): Extra[] {
   return out.map((e) => ({ ...e, z: e.z - mid }));
 }
 
+/** One column per army: tanks behind, soldiers before them. */
+function armies(only: string | null, gap: number): Extra[] {
+  const own = Object.keys(MODELS).filter((t) => MODELS[t].armies && (!only || only.split(',').includes(t)));
+  const out: Extra[] = [];
+  let z = 0;
+  for (const types of [own.filter((t) => categories.get(t) === 'infantry'), ...own.filter((t) => categories.get(t) !== 'infantry').map((t) => [t])]) {
+    if (!types.length) continue;
+    ARMIES.forEach((army, i) => types.forEach((typeId, j) => out.push({ id: out.length + 1, typeId, x: (i - 2) * gap + (j - (types.length - 1) / 2) * 0.32, z, facing: 2, nation: COUNTRY_IDS.indexOf(army) })));
+    z -= types.length > 1 || categories.get(types[0]) === 'infantry' ? 0.9 : 1.25;
+  }
+  const mid = Math.min(...out.map((e) => e.z)) / 2;
+  return out.map((e) => ({ ...e, z: e.z - mid }));
+}
+
 function formation(n: number): Extra[] {
   const mix = ['rifleman', 'rifleman', 'heavy_tank', 'light_tank', 'rocket_trooper', 'recon_buggy', 'artillery', 'rifleman', 'light_tank', 'zagros_battery', 'attack_helicopter', 'jade_guard'];
   const cols = Math.ceil(Math.sqrt(n * 1.6));
@@ -104,6 +120,8 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
     ? [{ id: 1, typeId: name, x: 0, z: 0, facing: 0, nation: nationParam >= 0 ? nationParam : (homes.get(name) ?? COUNTRY_IDS.indexOf('iran')), hp: num('hp', 1) }]
     : name === 'lineup'
       ? lineup(q.get('only'))
+      : name === 'armies'
+      ? armies(q.get('only'), num('gap', 1.2))
       : formation(num('n', 200));
 
   const flat = {
@@ -228,7 +246,7 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
     const [cx, cz] = follow ? [(first.prevX + (first.x - first.prevX) * (view?.alpha ?? 1)) / SUBTILES_PER_TILE, (first.prevY + (first.y - first.prevY) * (view?.alpha ?? 1)) / SUBTILES_PER_TILE] : [CENTRE, CENTRE];
     const r = single ? single.radius * single.scale : 6;
     const foot = single?.motion === 'foot' || single?.motion === 'walker';
-    const far = num('far', single ? r * (foot ? 3.7 : 3) : name === 'lineup' ? 13 : 18);
+    const far = num('far', single ? r * (foot ? 3.7 : 3) : name === 'lineup' ? 13 : name === 'armies' ? 11 : 18);
     const turn = MathUtils.degToRad(num('turn', single ? 38 : 90));
     const tilt = MathUtils.degToRad(num('tilt', single ? 18 : 32));
     const air = single && (single.motion === 'jet' || single.motion === 'helicopter') ? 1.6 : 0;
@@ -247,7 +265,7 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
   return {
     object,
     ready: units.ready.then(() => {
-      for (const t of new Set(list.map((l) => l.typeId))) units.warm(t);
+      for (const l of list) units.warm(l.typeId, COUNTRY_IDS[l.nation]);
     }),
     anchors: (t) => units.anchors(t),
     get aftermath() {

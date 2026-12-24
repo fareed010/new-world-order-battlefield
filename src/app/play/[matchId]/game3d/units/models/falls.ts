@@ -11,10 +11,12 @@ function letGo({ handR, handL, ...p }: Loose): Pose {
   const [yaw, pitch, roll] = p.weaponTurn;
   const back = new Quaternion().setFromEuler(new Euler(roll, -yaw, pitch, 'YZX')).invert();
   const grip = (hand: P3): P3 => new Vector3(...hand).sub(new Vector3(...p.weapon)).applyQuaternion(back).toArray();
-  return { ...p, gripR: grip(handR), gripL: grip(handL) };
+  return { ...p, gripR: grip(handR), gripL: grip(handL), limp: 1 };
 }
 
 const mix3 = (a: P3, b: P3, t: number): P3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+const limp = (p: Pose) => p.limp ?? 0;
 
 /** Part of the way from one pose to another. */
 export function between(a: Pose, b: Pose, t: number): Pose {
@@ -31,6 +33,9 @@ export function between(a: Pose, b: Pose, t: number): Pose {
     footL: mix3(a.footL, b.footL, t),
     toeR: a.toeR + (b.toeR - a.toeR) * t,
     toeL: a.toeL + (b.toeL - a.toeL) * t,
+    graspR: a.graspR ?? b.graspR,
+    graspL: a.graspL ?? b.graspL,
+    limp: limp(a) + (limp(b) - limp(a)) * t,
     elbows: (a.elbows ?? 0) + ((b.elbows ?? 0) - (a.elbows ?? 0)) * t,
   };
 }

@@ -1,56 +1,24 @@
-/** Foot soldiers: one body, five kits. 1.8 m tall, facing +X, right hand on +Z. */
+/** Foot soldiers: one body, five trades, a kit for each army (gear.ts, firearms.ts). 1.8 m tall, facing +X, right hand on +Z. */
 
 import type { Vector3 } from 'three';
-import type { Kit, P3 } from '../kit';
+import { ARMIES, type Army } from '../armies';
+import type { Kit, P3, PaintName } from '../kit';
 import type { Loading, UnitModel } from './model';
+import { chain, joint, oval, rigid, wrap } from './cloth';
 import { between, falls } from './falls';
-import { BONE, RUN_STEP, WALK_STEP, bakeSkeleton, type Figure, type Pose } from './skeleton';
+import { breachingBar, launcher, marksmanRifle, rifle, rotaryCannon } from './firearms';
+import { STYLE, head, vest, type Outfit } from './gear';
+import { BONE, HELD, RUN_STEP, WALK_STEP, bakeSkeleton, type Figure, type Grasp, type Pose } from './skeleton';
 
 /** Larger than life beside vehicles (0.108), so soldiers read from the command view. */
 const SOLDIER_SCALE = 0.15;
 
 const FIGURE: Figure = { hip: [0, 0.94, 0.095], knee: 0.51, ankle: 0.095, shoulder: [-0.01, 1.43, 0.195], elbow: 1.145, wrist: 0.885, waist: 1.04, palm: 0.05, neck: [0, 1.5, 0], weapon: [0.55, 1.2, 0], kneeBend: 1 };
 
-type Weights = (p: Vector3) => readonly [number, number, number, number];
-const rigid = (b: number): Weights => () => [b, 0, 0, 0];
-/** Bone `a` above height y, `b` below it, blended over 2w. */
-const joint = (a: number, b: number, y: number, w: number): Weights => (p) => [a, b, Math.min(1, Math.max(0, (y + w - p.y) / (2 * w))), 0];
-/** A chain down a limb: three bones with two joints. */
-const chain = (a: number, b: number, y1: number, w1: number, c: number, y2: number, w2: number): Weights => (p) => (p.y > (y1 + y2) / 2 ? joint(a, b, y1, w1)(p) : joint(b, c, y2, w2)(p));
-
-interface Outfit {
-  /** 1 = regular; thicker limbs and torso for the armoured guard. */
-  bulk: number;
-  helmet: 'combat' | 'boonie' | 'shield';
-  pack: 'assault' | 'rockets' | 'tools' | 'ammo' | 'none';
-  vest: 'carrier' | 'hivis' | 'plates' | 'cape';
-  weapon: (k: Kit) => void;
-}
-
-const oval = (k: Kit, x: number, y: number, z: number, rx: number, rz: number, n: number, wrinkle = 0): P3[] =>
-  Array.from({ length: k.lod === 0 ? n : k.lod === 1 ? 7 : 4 }, (_, i, ): P3 => {
-    const a = (i / (k.lod === 0 ? n : k.lod === 1 ? 7 : 4)) * Math.PI * 2;
-    const w = 1 + wrinkle * Math.sin(a * 3 + y * 90) * (k.lod === 0 ? 1 : 0);
-    return [x + Math.sin(a) * rx * w, y, z + Math.cos(a) * rz * w];
-  });
-
-/**
- * A curved sheet round an upright axis at (x, z): radii `rx` ahead and `rz` to the side at its foot, times `top` at its
- * head, between two angles in degrees (0 = ahead, 90 = right). Lenses, plates, pads and patches that hug what they sit on.
- */
-function wrap(k: Kit, x: number, z: number, y0: number, y1: number, rx: number, rz: number, from: number, to: number, thick: number, top = 1): void {
-  const n = Math.max(2, Math.ceil((to - from) / (k.lod === 0 ? 16 : 45)));
-  k.loft(Array.from({ length: n + 1 }, (_, i): P3[] => {
-    const a = ((from + ((to - from) * i) / n) * Math.PI) / 180;
-    const at = (out: number, y: number, s: number): P3 => [x + Math.cos(a) * (rx * s + out), y, z + Math.sin(a) * (rz * s + out)];
-    const rim = k.lod === 0 ? Math.min(0.012, (y1 - y0) * 0.2) : 0;
-    return k.lod === 0 ? [at(0, y1, top), at(thick, y1 - rim, top), at(thick, y0 + rim, 1), at(0, y0, 1)] : [at(thick, y1, top), at(thick, y0, 1), at(0, (y0 + y1) / 2, (1 + top) / 2 - 0.05)];
-  }), { smooth: true });
-}
-
 function body(k: Kit, o: Outfit): void {
   const b = o.bulk;
   const n = 16;
+  const { gear, gloves, mask, knees } = STYLE[o.army];
   // Legs.
   k.both((s) => {
     const [thigh, shin, foot] = s > 0 ? [BONE.thighR, BONE.shinR, BONE.footR] : [BONE.thighL, BONE.shinL, BONE.footL];
@@ -70,7 +38,7 @@ function body(k: Kit, o: Outfit): void {
     });
     // The pad sits on the shin, or it would fold with the knee.
     k.bones(rigid(shin), 0, () => k.mid(() => {
-      k.paint('dark').ellipsoid(0.03, 0.062, 0.05, [0.079 * b, 0.487, z], 12);
+      k.paint(knees).ellipsoid(0.03, 0.062, 0.05, [0.079 * b, 0.487, z], 12);
       k.fine(() => {
         k.paint('webbing');
         wrap(k, 0.004, z, 0.4, 0.575, 0.076 * b, 0.072 * b, -72, 72, 0.012);
@@ -114,7 +82,7 @@ function body(k: Kit, o: Outfit): void {
   // Head.
   k.bones(joint(BONE.head, BONE.chest, 1.51, 0.03), 1, () => {
     // A scarf in loose folds, up into the mask: no bare neck.
-    k.paint(o.helmet === 'shield' ? 'dark' : 'webbing').loft([[1.455, 0.092, 0.102], [1.485, 0.1, 0.106], [1.51, 0.085, 0.086], [1.53, 0.089, 0.088], [1.555, 0.076, 0.072], [1.6, 0.066, 0.062]].filter((_, i) => k.lod === 0 || i % 2 === 1).map(([y, rx, rz]) => oval(k, 0.004, y, 0, rx, rz, 14, 0.05)), { smooth: true });
+    k.paint(o.helmet === 'shield' ? 'dark' : mask).loft([[1.455, 0.092, 0.102], [1.485, 0.1, 0.106], [1.51, 0.085, 0.086], [1.53, 0.089, 0.088], [1.555, 0.076, 0.072], [1.6, 0.066, 0.062]].filter((_, i) => k.lod === 0 || i % 2 === 1).map(([y, rx, rz]) => oval(k, 0.004, y, 0, rx, rz, 14, 0.05)), { smooth: true });
   });
   k.bones(rigid(BONE.head), 1, () => head(k, o));
   });
@@ -138,302 +106,58 @@ function body(k: Kit, o: Outfit): void {
     k.bones(rigid(fore), 1, () => {
       k.mid(() => {
         if (o.vest === 'plates') k.paint('camo').box(0.1, 0.2, 0.1, 0.025, [x - 0.01, 1.02, z + s * 0.015]);
-        else k.paint('webbing').ellipsoid(0.034, 0.062, 0.05, [x - 0.044, 1.115, z], 12);
-        // Glove cuff.
-        k.fine(() => k.paint('dark').loft([0.945, 0.935, 0.895, 0.885].map((y, i) => oval(k, x, y, z, i % 3 ? 0.047 : 0.042, i % 3 ? 0.044 : 0.039, 12)), { smooth: true }));
+        else k.paint(gear).ellipsoid(0.034, 0.062, 0.05, [x - 0.044, 1.115, z], 12);
+        // The gauntlet of the glove, its strap, and a watch on the left wrist.
+        k.fine(() => {
+          k.paint(gloves).loft([[0.955, 0.04], [0.95, 0.0475], [0.925, 0.0455], [0.9, 0.039], [0.885, 0.034], [0.872, 0.034]].map(([y, r]) => oval(k, x, y, z, r, r * 0.92, 14, 0.02)), { smooth: true });
+          k.paint('polymer').loft([[0.916, 0.0455], [0.915, 0.047], [0.9, 0.0425], [0.899, 0.041]].map(([y, r]) => oval(k, x, y, z, r, r * 0.92, 14)));
+        });
       });
-      k.fine(() => s < 0 && k.paint('dark').box(0.05, 0.035, 0.03, 0.008, [x, 0.935, z + s * 0.034]));
+      k.fine(() => s < 0 && k.paint('polymer').loft([[0.972, 0.044], [0.971, 0.0475], [0.955, 0.0475], [0.954, 0.044]].map(([y, r]) => oval(k, x, y, z, r, r, 14))).box(0.034, 0.03, 0.012, 0.004, [x, 0.963, z + s * 0.05]).paint('glass').box(0.025, 0.021, 0.002, 0, [x, 0.963, z + s * 0.0565]));
     });
-    k.bones(rigid(hand), 1, () => {
-      // A gloved fist closed around a grip.
-      k.paint('boot2').box(0.075, 0.09, 0.05, 0.02, [x + 0.005, 0.855, z]);
-      k.mid(() => k.box(0.06, 0.05, 0.055, 0.02, [x + 0.032, 0.815, z]));
-      k.fine(() => {
-        for (let i = 0; i < 4; i++) k.box(0.05, 0.02, 0.018, 0.006, [x + 0.045, 0.845 - i * 0.021, z - s * 0.026]);
-        k.bar([[x + 0.02, 0.88, z - s * 0.028], [x + 0.055, 0.86, z - s * 0.036]], 0.011, 6);
-      });
-    });
+    k.bones(rigid(hand), 1, () => glove(k, x, z, s, gloves, s > 0 && o.pack !== 'tools' && o.pack !== 'ammo'));
   });
 
-  k.bones(rigid(BONE.weapon), 1, () => k.at(FIGURE.weapon, () => o.weapon(k)));
+  k.bones(rigid(BONE.weapon), 1, () => k.at(FIGURE.weapon, () => o.weapon(k, o.army)));
 }
 
-function vest(k: Kit, o: Outfit): void {
-  const b = o.bulk;
-  const front = 0.128 * b;
-  if (o.vest === 'cape') {
-    // Shaggy camouflage cape: strips in uneven rows.
-    k.paint('cloth');
-    const rows = k.lod === 0 ? 7 : k.lod === 1 ? 3 : 1;
-    const around = k.lod === 0 ? 20 : k.lod === 1 ? 9 : 5;
-    k.loft([1.5, 1.42, 1.25, 1.05].map((y, i) => oval(k, -0.03, y, 0, [0.07, 0.14, 0.165, 0.175][i], [0.09, 0.225, 0.23, 0.22][i], 18, 0.05)), { smooth: true });
-    for (let r = 0; r < rows; r++)
-      for (let i = 0; i < around; i++) {
-        const a = Math.PI * 0.28 + ((i + (r % 2) * 0.5) / around) * Math.PI * 1.44;
-        const seed = Math.sin(i * 12.9 + r * 78.2) * 43758.5;
-        const j = seed - Math.floor(seed);
-        const y = 1.46 - r * 0.065;
-        const flare = 0.1 + Math.min(1, r / 2) * 0.09;
-        k.at([Math.cos(a) * (flare + 0.02) - 0.02, y, Math.sin(a) * (flare + 0.06)], () => k.paint(j > 0.6 ? 'canvas' : 'cloth').box(0.012, 0.11 + j * 0.07, 0.035 + j * 0.02, 0, [0, -0.05, 0]), 0, -a, 0.25 + j * 0.4);
-      }
-    k.mid(() => k.paint('webbing').box(0.05, 0.12, 0.2, 0.015, [front + 0.005, 1.15, 0]));
-    k.paint('team').at([-0.215, 1.3, 0], () => k.box(0.012, 0.14, 0.2, 0), 0, 0, 0.1);
-    return;
-  }
-  const hivis = o.vest === 'hivis';
-  const heavy = o.vest === 'plates';
-  const plate = heavy ? 'camo' : hivis ? 'team' : 'webbing';
-  // Front and back plates, cummerbund, shoulder straps.
-  k.paint(plate);
-  wrap(k, 0.004, 0, 1.11, 1.425, 0.128 * b, 0.19 * b, -50, 50, heavy ? 0.045 : 0.026, 0.95);
-  wrap(k, 0.004, 0, 1.11, 1.44, 0.128 * b, 0.19 * b, 128, 232, heavy ? 0.045 : 0.026, 0.95);
-  k.mid(() => {
-    k.paint(hivis ? 'webbing' : plate === 'camo' ? 'webbing' : plate).loft([1.09, 1.1, 1.22, 1.23].map((y, i) => oval(k, 0.003, y, 0, (i % 3 ? 0.137 : 0.128) * b, (i % 3 ? 0.187 : 0.178) * b, 18)));
-    k.both((s) => k.loft(([[front + 0.004, 1.37], [front - 0.018, 1.45], [0.045, 1.497], [-0.045, 1.5], [-front + 0.004, 1.455], [-front - 0.012, 1.38]] as const).map(([x, y], i): P3[] => {
-      const [ox, oy] = [(i - 2.5) * -0.006, i === 0 || i === 5 ? 0.004 : 0.014];
-      return [[x, y, s * 0.1 - 0.03], [x, y, s * 0.1 + 0.03], [x + ox, y + oy, s * 0.1 + 0.03], [x + ox, y + oy, s * 0.1 - 0.03]];
-    }), { smooth: true }));
-    if (heavy) {
-      // Layered abdomen and collar.
-      k.paint('camo').box(0.06, 0.1, 0.24, 0.02, [front - 0.005, 1.08, 0]);
-      k.loft([1.44, 1.45, 1.52, 1.53].map((y, i) => oval(k, -0.005, y, 0, (i % 3 ? 0.115 : 0.105), (i % 3 ? 0.135 : 0.125), 16)));
-      k.box(0.05, 0.11, 0.08, 0.02, [0.04, 0.9, 0.17]).box(0.05, 0.11, 0.08, 0.02, [0.04, 0.9, -0.17]);
+/** A gloved hand closed round something that runs along X in front of its palm (HELD); with `trigger` the first finger lies straight. */
+function glove(k: Kit, x: number, z: number, s: 1 | -1, paint: PaintName, trigger: boolean): void {
+  const [cy, cz] = [FIGURE.wrist - HELD.below, z - s * HELD.before];
+  k.paint(paint);
+  if (k.lod > 0) return void k.box(0.085, 0.085, 0.034, 0, [x + 0.002, 0.846, z]).box(0.08, 0.034, 0.05, 0, [x + 0.004, cy - 0.026, cz]);
+  // Back of the hand and palm, thicker at the heel and over the knuckles.
+  k.loft([[0.892, 0.03, 0.022, 0], [0.876, 0.036, 0.021, 0], [0.852, 0.043, 0.0195, 0.002], [0.828, 0.0445, 0.0175, 0.003], [0.812, 0.042, 0.014, 0.002], [0.805, 0.036, 0.008, 0]].map(([y, rx, rz, out]) => oval(k, x + 0.001, y, z + s * out, rx, rz, 16)), { smooth: true });
+  /** Points round what is held: 0 degrees is at the palm, 90 below, 180 on the far side. */
+  const round = (r: number, from: number, to: number, at: number, n: number): P3[] =>
+    Array.from({ length: n + 1 }, (_, i): P3 => {
+      const a = ((from + ((to - from) * i) / n) * Math.PI) / 180;
+      return [at, cy - Math.sin(a) * r, cz + s * Math.cos(a) * r];
+    });
+  for (let i = 0; i < 4; i++) {
+    const at = x + 0.0325 - i * 0.0212;
+    const thick = [0.0112, 0.0116, 0.0112, 0.0098][i];
+    if (i === 0 && trigger) {
+      k.bar([[at, cy + 0.004, z], [at + 0.001, cy - 0.024, z - s * 0.003], [at + 0.003, cy - 0.05, z - s * 0.012], [at + 0.003, cy - 0.068, z - s * 0.024]], thick, 9, thick * 0.82).ellipsoid(thick * 0.84, thick * 0.9, thick * 0.84, [at + 0.003, cy - 0.069, z - s * 0.025], 8);
+      continue;
     }
-  });
-  k.mid(() => {
-    if (!heavy) {
-      // Three magazine pouches, radio, admin pouch, medical kit.
-      k.paint('webbing');
-      for (let i = 0; i < 3; i++) k.at([front + 0.042 - Math.abs(i - 1) * 0.012, 1.155, (i - 1) * 0.084], () => k.box(0.042, 0.14, 0.074, 0.012).box(0.05, 0.035, 0.078, 0.01, [0.001, 0.062, 0]), 0, (1 - i) * 0.24, 0);
-      k.fine(() => {
-        k.box(0.03, 0.075, 0.13, 0.01, [front + 0.036, 1.32, 0.02]);
-        for (let i = 0; i < 2; i++) wrap(k, 0.004, 0, 1.262 + i * 0.13, 1.272 + i * 0.13, 0.153 * b, 0.215 * b, -46, 46, 0.004);
-      });
-      k.paint('dark').box(0.045, 0.15, 0.065, 0.012, [0.07, 1.19, -0.2 * b]);
-      k.bar([[0.07, 1.26, -0.2 * b], [0.05, 1.5, -0.215 * b]], 0.005, 4);
-      k.paint('webbing').box(0.09, 0.12, 0.05, 0.015, [-0.02, 1.15, 0.2 * b]);
-    }
-    k.fine(() => {
-      if (hivis) {
-        k.paint('white').box(0.006, 0.03, 0.26, 0, [front + 0.026, 1.36, 0]).box(0.006, 0.03, 0.27, 0, [-front - 0.024, 1.36, 0]);
-      }
-      // Sling, hose, chest light.
-      k.paint('dark').bar([[front + 0.02, 1.42, -0.12], [front + 0.047, 1.38, -0.05], [front + 0.06, 1.28, 0.05], [0.13, 1.15, 0.165]], 0.009, 5);
-      k.paint('tan').bar([[-0.1, 1.42, -0.09], [0.0, 1.5, -0.1], [0.1, 1.42, -0.09]], 0.009, 5);
-    });
-  });
-  const back = -front - 0.03;
-  if (o.pack === 'assault') {
-    k.paint('canvas').box(0.13, 0.32, 0.25, 0.045, [back - 0.06, 1.27, 0]);
-    k.mid(() => {
-      k.box(0.06, 0.17, 0.19, 0.03, [back - 0.14, 1.21, 0]);
-      k.fine(() => {
-        k.paint('leather').both((s) => k.box(0.005, 0.3, 0.018, 0, [back - 0.128, 1.29, s * 0.085]));
-        k.paint('webbing').both((s) => k.box(0.1, 0.13, 0.045, 0.015, [back - 0.05, 1.2, s * 0.14]));
-      });
-      k.paint('canvas').cyl(0.05, 0.3, 'z', 12, [back - 0.07, 1.46, 0]);
-    });
-    k.paint('team').box(0.012, 0.12, 0.17, 0, [back - (k.lod === 2 ? 0.13 : 0.173), 1.23, 0]);
-    k.box(0.09, 0.012, 0.2, 0, [back - 0.06, k.lod === 2 ? 1.44 : 1.514, 0]);
-  } else if (o.pack === 'rockets') {
-    k.paint('canvas').box(0.12, 0.34, 0.25, 0.04, [back - 0.05, 1.24, 0]);
-    k.both((s) => {
-      k.paint('base').cyl(0.055, 0.72, 'y', 14, [back - 0.12, 1.32, s * 0.075]);
-      k.mid(() => k.paint('dark').cyl(0.058, 0.05, 'y', 14, [back - 0.12, 1.67, s * 0.075]).cyl(0.058, 0.05, 'y', 14, [back - 0.12, 0.98, s * 0.075]));
-      k.paint('team').cyl(0.057, 0.12, 'y', 12, [back - 0.12, 1.5, s * 0.075]);
-    });
-  } else if (o.pack === 'tools') {
-    k.paint('yellow').box(0.15, 0.36, 0.28, 0.03, [back - 0.07, 1.25, 0]);
-    k.mid(() => {
-      k.paint('dark').box(0.02, 0.04, 0.28, 0.005, [back - 0.15, 1.33, 0]).box(0.02, 0.04, 0.28, 0.005, [back - 0.15, 1.16, 0]);
-      k.paint('steel').cyl(0.018, 0.66, 'y', 8, [back - 0.08, 1.42, 0.16]).cyl(0.018, 0.6, 'y', 8, [back - 0.03, 1.4, 0.16]);
-      k.box(0.05, 0.05, 0.05, 0.01, [back - 0.08, 1.76, 0.16]);
-      k.paint('rust').torus(0.1, 0.018, 'z', [back - 0.07, 1.23, -0.165], 18);
-      k.paint('wood').cyl(0.016, 0.7, 'y', 8, [back - 0.1, 1.42, -0.1]);
-    });
-  } else if (o.pack === 'ammo') {
-    k.paint('camo').box(0.2, 0.44, 0.36, 0.04, [back - 0.1, 1.22, 0]);
-    k.mid(() => {
-      k.paint('gun').cyl(0.085, 0.38, 'y', 16, [back - 0.15, 1.22, -0.22]);
-      k.paint('dark').box(0.05, 0.26, 0.26, 0.02, [back - 0.21, 1.22, 0]);
-      // Feed chute round to the gun.
-      k.paint('brass').bar([[back - 0.08, 1.02, 0.2], [-0.05, 0.92, 0.29], [0.16, 0.95, 0.3], [0.3, 1.03, 0.2]], 0.028, 8);
-    });
-    k.paint('team').box(0.012, 0.14, 0.28, 0, [back - (k.lod === 2 ? 0.205 : 0.24), 1.32, 0]);
-    k.box(0.14, 0.012, 0.28, 0, [back - 0.1, 1.445, 0]);
+    // The hand under a handguard leaves the rail on top of it free.
+    const line = round(0.0345, 28, s > 0 ? 236 - i * 5 : 178 - i * 4, at, 9);
+    k.bar(line, thick, 9, thick * 0.84);
+    k.ellipsoid(thick * 0.86, thick * 0.86, thick * 0.86, line[line.length - 1], 8);
+    // Seams at the joints.
+    k.as('polymer', () => [2, 5].forEach((j) => k.bar([line[j], [0, 1, 2].map((c) => line[j][c] + (line[j + 1][c] - line[j][c]) * 0.12) as unknown as P3], thick * 1.05, 9)));
   }
-  k.mid(() => k.paint('teamLight').ellipsoid(0.016, 0.02, 0.016, [back + 0.0, 1.5, -0.1], 8));
-}
-
-function head(k: Kit, o: Outfit): void {
-  const y = 1.635;
-  const shield = o.helmet === 'shield';
-  // A knitted mask over everything but the eyes, and those behind a lens.
-  k.mid(() => {
-    k.paint('dark').ellipsoid(0.09, 0.122, 0.077, [0.008, y, 0], 18);
-    if (shield) return;
-    k.fine(() => k.ellipsoid(0.034, 0.04, 0.042, [0.064, y - 0.064, 0], 12).loft([[0.105, 0.018, 0.008], [0.119, -0.018, 0.017], [0.106, -0.036, 0.02]].map(([x, up, w]): P3[] => [[x - 0.03, y + up, -w * 1.5], [x, y + up, -w * 0.5], [x, y + up, w * 0.5], [x - 0.03, y + up, w * 1.5]]), { smooth: true }));
-    k.paint('dark');
-    wrap(k, 0.008, 0, y - 0.013, y + 0.047, 0.088, 0.079, -80, 80, 0.012);
-    k.paint('glass');
-    wrap(k, 0.008, 0, y - 0.006, y + 0.04, 0.097, 0.086, -62, 62, 0.009);
-  });
-  if (o.helmet === 'boonie') {
-    k.paint('cloth').lathe([[0.205, -0.012], [0.21, -0.004], [0.12, 0.018], [0.108, 0.085], [0.095, 0.1], [0.01, 0.106]], 'y', 22, [0, y + 0.055, 0]);
-    k.mid(() => k.paint('team').lathe([[0.121, 0.018], [0.119, 0.048], [0.112, 0.048], [0.114, 0.018]], 'y', 22, [0, y + 0.055, 0], true));
-    k.fine(() => {
-      for (let i = 0; i < 16; i++) {
-        const a = (i / 16) * Math.PI * 2;
-        k.at([Math.cos(a) * 0.17, y + 0.045, Math.sin(a) * 0.17], () => k.paint(i % 3 ? 'cloth' : 'canvas').box(0.008, 0.07, 0.03, 0, [0, -0.03, 0]), 0, -a, 0.35);
-      }
-    });
-    k.far(() => k.paint('team').box(0.13, 0.012, 0.13, 0, [0, y + 0.165, 0]));
-    return;
-  }
-  const shell = o.pack === 'tools' ? 'white' : 'cloth';
-  k.paint(shell);
-  if (k.lod === 2) return void k.ellipsoid(0.14, 0.15, 0.125, [0, y + 0.02, 0], 14).paint('team').box(0.2, 0.03, 0.15, 0, [0, y + 0.16, 0]);
-  const [long, wide] = shield ? [0.146, 0.13] : [0.137, 0.12];
-  k.ellipsoid(long, 0.118, wide, [-0.006, y + 0.05, 0], 22, 0.47, 1);
-  // The shell comes down over the ears and the nape, with a rolled rim.
-  wrap(k, -0.006, 0, y - 0.03, y + 0.052, long - 0.008, wide - 0.008, 78, 282, 0.01, 0.98);
-  k.fine(() => {
-    k.paint('dark').bar(Array.from({ length: 25 }, (_, i): P3 => {
-      const a = (i / 24) * Math.PI * 2;
-      const back = Math.min(1, Math.max(0, (0.32 - Math.cos(a)) / 0.24));
-      return [-0.006 + Math.cos(a) * (long - 0.001), y + 0.042 - back * 0.071, Math.sin(a) * (wide - 0.001)];
-    }), 0.005, 5);
-  });
-  // An elastic band round the shell and a stripe over the crown, in the player's colour.
-  k.paint('team');
-  wrap(k, -0.006, 0, y + 0.066, y + 0.09, long - 0.003, wide - 0.003, 0, 360, 0.004, 0.965);
-  k.scaled([1, 0.118 / long, 1], () => k.arch(-0.006, (y + 0.05) / (0.118 / long), long - 0.002, -0.026, 0.026, 30, 150, 0.004));
-  k.paint('dark');
-  k.both((s) => k.ellipsoid(0.034, 0.042, 0.02, [0.0, y - 0.018, s * 0.088], 12));
-  if (shield) {
-    k.paint('glass').ellipsoid(0.128, 0.105, 0.112, [0.018, y - 0.012, 0], 18, 0.12, 0.7);
-    k.fine(() => k.paint('camo').torus(0.13, 0.012, 'y', [0.0, y + 0.03, 0], 24));
-  } else {
-    k.fine(() => {
-      // Chin strap, microphone, night-vision mount and its counterweight.
-      k.both((s) => k.bar([[0.03, y - 0.0, s * 0.092], [0.055, y - 0.08, s * 0.062], [0.075, y - 0.106, 0]], 0.006, 5));
-      k.bar([[0.02, y - 0.03, -0.1], [0.07, y - 0.055, -0.085], [0.108, y - 0.062, -0.035]], 0.0045, 5).ellipsoid(0.012, 0.009, 0.014, [0.112, y - 0.062, -0.026], 8);
-      if (o.pack === 'tools') return headband(k, y);
-      k.at([0.122, y + 0.095, 0], () => k.box(0.016, 0.045, 0.042, 0.005), 0, 0, 0.45);
-      k.both((s) => k.box(0.09, 0.016, 0.01, 0.003, [0, y + 0.045, s * (wide - 0.001)]));
-      k.paint('webbing').box(0.022, 0.05, 0.08, 0.009, [-long + 0.002, y + 0.03, 0]);
-    });
-  }
-}
-
-function headband(k: Kit, y: number): void {
-  k.paint('dark').torus(0.13, 0.008, 'y', [-0.004, y + 0.06, 0], 24);
-  k.paint('headLamp').cyl(0.022, 0.03, 'x', 12, [0.135, y + 0.07, 0]);
-}
-
-// ---------------------------------------------------------------------------
-// Weapons: the origin is the top of the rear grip, +X the muzzle
-// ---------------------------------------------------------------------------
-
-function rifle(k: Kit): void {
-  k.paint('gun');
-  if (k.lod === 2) return void k.box(0.82, 0.055, 0.035, 0, [0.14, 0.03, 0]);
-  k.box(0.23, 0.06, 0.04, 0.008, [0.04, 0.035, 0]);
-  k.box(0.25, 0.048, 0.046, 0.01, [0.27, 0.042, 0]);
-  k.cyl(0.0095, 0.2, 'x', 8, [0.48, 0.042, 0]).cyl(0.014, 0.05, 'x', 8, [0.585, 0.042, 0]);
-  k.cyl(0.016, 0.14, 'x', 10, [-0.13, 0.04, 0]);
-  k.box(0.13, 0.095, 0.034, 0.012, [-0.215, 0.02, 0]);
-  k.at([-0.015, -0.045, 0], () => k.box(0.036, 0.1, 0.028, 0.01), 0, 0, -0.3);
-  k.bones(rigid(BONE.loose), 1, () => k.at([0.085, -0.06, 0], () => k.box(0.055, 0.15, 0.022, 0.006), 0, 0, 0.18));
-  k.box(0.06, 0.02, 0.03, 0.006, [0.04, 0.08, 0]);
-  k.fine(() => {
-    k.paint('dark').box(0.3, 0.012, 0.022, 0.002, [0.13, 0.071, 0]);
-    k.outside(() => {
-      k.cyl(0.026, 0.085, 'x', 14, [0.045, 0.108, 0]);
-      k.paint('glass').cyl(0.021, 0.004, 'x', 14, [0.09, 0.108, 0]);
-    });
-    // Its wearer looks through the tube.
-    k.within(() => k.lathe([[0.022, -0.035], [0.026, -0.035], [0.026, 0.035], [0.022, 0.035], [0.022, -0.035]], 'x', 24, [0.045, 0.112, 0], true));
-    k.paint('gun').at([0.24, -0.02, 0], () => k.box(0.026, 0.085, 0.024, 0.008), 0, 0, 0.12);
-    k.box(0.06, 0.028, 0.024, 0.006, [0.33, 0.045, 0.034]).box(0.03, 0.05, 0.014, 0.003, [0.37, 0.085, 0]);
-    k.torus(0.022, 0.004, 'z', [0.026, -0.008, 0], 12);
-    k.bar([[-0.05, 0.05, 0.03], [-0.02, 0.05, 0.03]], 0.006, 5);
-  });
-}
-
-function marksmanRifle(k: Kit): void {
-  k.paint('gun');
-  if (k.lod === 2) return void k.box(1.25, 0.055, 0.035, 0, [0.3, 0.03, 0]);
-  k.box(0.32, 0.065, 0.042, 0.01, [0.08, 0.03, 0]);
-  k.paint('camo').box(0.36, 0.05, 0.05, 0.012, [0.4, 0.036, 0]);
-  k.paint('gun').cyl(0.0125, 0.42, 'x', 10, [0.72, 0.045, 0]).cyl(0.024, 0.22, 'x', 12, [0.94, 0.045, 0]);
-  k.paint('camo').box(0.27, 0.05, 0.036, 0.012, [-0.2, 0.03, 0]).box(0.04, 0.12, 0.04, 0.012, [-0.33, 0.01, 0]).box(0.14, 0.035, 0.032, 0.01, [-0.21, 0.075, 0]);
-  k.paint('gun').at([-0.02, -0.045, 0], () => k.box(0.036, 0.1, 0.028, 0.01), 0, 0, -0.25);
-  k.box(0.08, 0.08, 0.026, 0.006, [0.1, -0.03, 0]);
-  k.paint('dark').cyl(0.019, 0.26, 'x', 14, [0.07, 0.115, 0]).cyl(0.032, 0.09, 'x', 16, [0.22, 0.115, 0], 0.034).cyl(0.027, 0.06, 'x', 14, [-0.08, 0.115, 0]);
-  k.fine(() => {
-    k.paint('glass').cyl(0.028, 0.004, 'x', 14, [0.267, 0.115, 0]);
-    k.paint('dark').box(0.03, 0.04, 0.03, 0.005, [0.01, 0.08, 0]).box(0.03, 0.04, 0.03, 0.005, [0.14, 0.08, 0]);
-    k.cyl(0.014, 0.05, 'y', 10, [0.06, 0.145, 0]).cyl(0.014, 0.05, 'z', 10, [0.06, 0.115, 0.03]);
-    k.both((s) => k.bar([[0.55, 0.01, s * 0.02], [0.36, -0.015, s * 0.04]], 0.008, 6));
-    k.bones(rigid(BONE.loose), 1, () => k.paint('steel').bar([[-0.02, 0.045, 0.02], [-0.03, 0.03, 0.06]], 0.006, 6).ellipsoid(0.011, 0.011, 0.011, [-0.03, 0.03, 0.064], 8));
-  });
-}
-
-function launcher(k: Kit): void {
-  if (k.lod === 2) return void k.paint('base').cyl(0.075, 1.2, 'x', 12, [-0.06, 0.12, 0]);
-  k.paint('base').cyl(0.062, 1.0, 'x', 18, [-0.03, 0.12, 0]);
-  k.paint('dark').pipe(0.07, 0.056, 0.09, 'x', 18, [0.5, 0.12, 0]);
-  k.lathe([[0.062, 0], [0.066, -0.05], [0.09, -0.16], [0.082, -0.16], [0.05, -0.04]], 'x', 18, [-0.52, 0.12, 0]);
-  k.outside(() => k.paint('dark').box(0.2, 0.12, 0.09, 0.015, [0.08, 0.14, -0.1]).box(0.09, 0.05, 0.05, 0.01, [-0.05, 0.16, -0.1]));
-  // Up close the sight is an open frame on the tube.
-  k.within(() => {
-    k.paint('dark').box(0.12, 0.03, 0.03, 0.006, [0.14, 0.15, -0.072]).box(0.05, 0.045, 0.04, 0.008, [0.1, 0.17, -0.1]);
-    k.torus(0.03, 0.005, 'x', [0.2, 0.19, -0.1], 24).bar([[0.2, 0.16, -0.1], [0.19, 0.145, -0.08]], 0.007, 6);
-  });
-  k.paint('dark');
-  k.at([0, -0.01, 0], () => k.box(0.034, 0.13, 0.03, 0.01), 0, 0, -0.2);
-  k.at([0.25, -0.01, 0], () => k.box(0.034, 0.12, 0.03, 0.01), 0, 0, -0.1);
-  k.fine(() => {
-    k.outside(() => k.paint('glass').cyl(0.03, 0.006, 'x', 14, [0.183, 0.15, -0.1]));
-    k.bones(rigid(BONE.loose), 1, () => {
-      k.paint('base').lathe([[0.02, -0.3], [0.03, -0.12], [0.054, -0.06], [0.056, 0.0], [0.034, 0.12], [0.007, 0.17]], 'x', 18, [0.58, 0.12, 0]);
-      k.paint('yellow').cyl(0.0565, 0.014, 'x', 18, [0.572, 0.12, 0]);
-    });
-    k.paint('webbing').cyl(0.066, 0.16, 'x', 16, [-0.24, 0.12, 0]);
-    k.paint('yellow').cyl(0.0635, 0.02, 'x', 18, [0.36, 0.12, 0]);
-    k.paint('gun').box(0.36, 0.02, 0.02, 0.004, [0.1, 0.055, 0]);
-    k.paint('dark').bar([[0.4, 0.06, 0.03], [0.05, -0.12, 0.05], [-0.4, 0.06, 0.03]], 0.009, 5);
-  });
-}
-
-/** Breaching bar: fork, shaft, adze and spike. */
-function breachingBar(k: Kit): void {
-  k.paint('steel').cyl(0.014, 0.78, 'x', 10, [0.22, 0.0, 0]);
-  k.mid(() => {
-    k.paint('steel').box(0.1, 0.012, 0.05, 0.004, [-0.2, 0.0, 0]).box(0.035, 0.11, 0.02, 0.005, [0.6, 0.05, 0]).box(0.02, 0.02, 0.09, 0.005, [0.6, 0.0, 0.05]);
-    k.paint('yellow').cyl(0.018, 0.14, 'x', 10, [0.0, 0.0, 0]).cyl(0.018, 0.14, 'x', 10, [0.32, 0.0, 0]);
-  });
-}
-
-/** Six-barrelled cannon carried at the hip. */
-function rotaryCannon(k: Kit): void {
-  k.paint('gun');
-  if (k.lod === 2) return void k.cyl(0.07, 1.0, 'x', 8, [0.35, -0.02, 0]);
-  k.box(0.34, 0.15, 0.15, 0.03, [0.06, -0.03, 0]);
-  k.cyl(0.075, 0.12, 'x', 18, [0.28, -0.03, 0]);
-  const barrels = k.lod === 0 ? 6 : 3;
-  for (let i = 0; i < barrels; i++) {
-    const a = (i / barrels) * Math.PI * 2;
-    k.bones(rigid(BONE.loose), 1, () => k.cyl(0.0155, 0.58, 'x', 8, [0.6, -0.03 + Math.sin(a) * 0.045, Math.cos(a) * 0.045]));
-  }
-  k.bones(rigid(BONE.loose), 1, () => k.cyl(0.068, 0.03, 'x', 18, [0.56, -0.03, 0]).cyl(0.066, 0.04, 'x', 18, [0.84, -0.03, 0]));
-  k.fine(() => {
-    k.paint('base').box(0.22, 0.1, 0.1, 0.02, [0.04, -0.04, 0.11]);
-    k.paint('gun').bar([[0.2, 0.05, 0], [0.2, 0.14, 0], [0.34, 0.14, 0], [0.34, 0.03, 0]], 0.014, 7);
-    k.bar([[-0.1, 0.0, 0], [-0.2, 0.03, 0], [-0.2, -0.09, 0], [-0.1, -0.08, 0]], 0.014, 7);
-    k.paint('brass').box(0.05, 0.05, 0.12, 0.01, [0.1, -0.04, 0.17]);
-  });
+  // Thumb over the top, its ball on the heel of the hand.
+  k.ellipsoid(0.02, 0.026, 0.019, [x + 0.03, 0.868, z - s * 0.008], 10);
+  const thumb: P3[] = s > 0
+    ? [[x + 0.034, 0.872, z - 0.006], [x + 0.047, 0.862, z - 0.028], [x + 0.05, 0.846, z - 0.052], [x + 0.046, 0.828, z - 0.067]]
+    : [[x + 0.03, 0.87, z + 0.008], [x + 0.05, 0.868, z + 0.024], [x + 0.072, 0.861, z + 0.036], [x + 0.088, 0.851, z + 0.044]];
+  k.bar(thumb, 0.0138, 9, 0.0108).ellipsoid(0.011, 0.011, 0.011, thumb[3], 8);
+  // A moulded guard over the knuckles and a patch on the back.
+  k.paint('polymer');
+  for (let i = 0; i < 4; i++) k.ellipsoid(0.0095, 0.0115, 0.007, [x + 0.0325 - i * 0.0212, 0.822, z + s * 0.0185], 8);
+  k.box(0.05, 0.026, 0.006, 0.003, [x, 0.854, z + s * 0.0205]);
 }
 
 // ---------------------------------------------------------------------------
@@ -447,6 +171,8 @@ interface Hold {
 interface Drill {
   gripR: P3;
   gripL: P3;
+  graspR: Grasp;
+  graspL: Grasp;
   /** Weapon at rest, carried at the run, and aimed. */
   rest: Hold;
   carry: Hold;
@@ -496,7 +222,8 @@ const STAND = -0.07;
 const KNEEL = -0.42;
 
 function skeleton(d: Drill): ReturnType<typeof bakeSkeleton> {
-  const grips = { gripR: d.gripR, gripL: d.gripL };
+  const grasps = { graspR: d.graspR, graspL: d.graspL };
+  const grips = { gripR: d.gripR, gripL: d.gripL, ...grasps };
   const gait = (step: typeof RUN_STEP, run: boolean, stoop = 0) => (t: number): Pose => {
     const bob = run ? 0.035 * wave(2 * t, 0.12) - 0.05 - stoop : 0.018 * wave(2 * t, 0.2) - 0.02;
     const swing = wave(t, 0.2) * (run ? 0.24 : 0.12);
@@ -572,14 +299,16 @@ function skeleton(d: Drill): ReturnType<typeof bakeSkeleton> {
   const held = (breath: number, kick: number, c: Change = {}): Pose => {
     const [at, turn] = [plus(plus(EYE, d.view.at), c.at ?? [0, 0, 0]), c.turn ?? [0, 0, 0]];
     return {
-      hips: [0, -0.02, 0],
-      hipTurn: [0.35, 0, 0],
-      chest: [0.5, -0.16 + kick * 0.6, 0],
+      // Leaning into it with the left shoulder ahead, or the hand would not reach the handguard.
+      hips: [0.1, -0.02, 0],
+      hipTurn: [0.5, 0, 0],
+      chest: [0.85, -0.3 + kick * 0.6, 0],
       head: [0, 0, 0],
       weapon: [at[0] - kick * 1.6, at[1] + breath + kick * 0.25, at[2] + breath * 0.6],
       weaponTurn: [d.view.turn[0] + turn[0] + kick * 0.25, d.view.turn[1] + turn[1] + breath * 0.8 + kick * 1.7, d.view.turn[2] + turn[2] - kick * 0.8],
       gripR: c.gripR ?? d.gripR,
       gripL: c.gripL ?? d.gripL,
+      ...grasps,
       ...(c.loose ? { loose: { ...c.loose, axisY: -0.03 } } : {}),
       footR: [-0.2, 0.1, 0.17],
       footL: [0.2, 0.095, -0.12],
@@ -622,9 +351,18 @@ function skeleton(d: Drill): ReturnType<typeof bakeSkeleton> {
   return { ...baked, sinks, ...(loading ? { loading } : {}) };
 }
 
+/** Round a pistol grip from behind; the left hand round an upright grip, and under a handguard. */
+const TRIGGER: Grasp = { points: [0.93, -0.36, -0.05], faces: [0.05, 0, -1] };
+const UPRIGHT: Grasp = { points: [0.93, -0.36, 0.05], faces: [0.05, 0, 1] };
+const CRADLE: Grasp = { points: [0.2, 0.25, 0.94], faces: [-0.1, 0.96, -0.24] };
+/** Both hands on a bar, palms up. */
+const BAR_R: Grasp = { points: [0.25, 0.3, -0.9], faces: [0, 1, 0.3] };
+
 const RIFLE_DRILL: Drill = {
-  gripR: [-0.02, -0.05, 0.01],
-  gripL: [0.22, -0.02, -0.01],
+  gripR: [-0.036, -0.046, 0],
+  gripL: [0.262, 0.036, -0.002],
+  graspR: TRIGGER,
+  graspL: CRADLE,
   rest: { at: [0.2, 1.13, 0.1], turn: [-0.85, -0.55, 0.1] },
   carry: { at: [0.2, 1.14, 0.13], turn: [-0.95, 0.3, 0.1] },
   aim: { at: [0.235, 1.445, 0.1], turn: [0, 0, 0] },
@@ -642,7 +380,7 @@ const RIFLE_DRILL: Drill = {
       const hand = during(t, 0.04, 0.2, 0.68, 0.86);
       const knock = during(t, 0.62, 0.66, 0.67, 0.76);
       const by: P3 = [POUCH[0] * away, POUCH[1] * away, POUCH[2] * away];
-      return { at: [0.03 * tilt, 0.075 * tilt + knock * 0.018, 0.02 * tilt], turn: [-0.18 * tilt, 0.3 * tilt + knock * 0.05, 0.75 * tilt], gripL: mix([0.22, -0.02, -0.01], plus([0.1, -0.12, 0], by), hand), loose: { by } };
+      return { at: [0.03 * tilt, 0.075 * tilt + knock * 0.018, 0.02 * tilt], turn: [-0.18 * tilt, 0.3 * tilt + knock * 0.05, 0.75 * tilt], gripL: mix([0.262, 0.036, -0.002], plus([0.125, -0.13, 0], by), hand), loose: { by } };
     },
   },
   shots: 3,
@@ -650,7 +388,9 @@ const RIFLE_DRILL: Drill = {
   fireSeconds: 0.55,
 };
 
-function soldier(o: Outfit, d: Drill, muzzle: P3, eye: P3 = EYE): UnitModel {
+/** `army`: the one nation that fields them; without it every army has its own kit for the trade. */
+function soldier(o: Omit<Outfit, 'army'>, d: Drill, muzzle: P3, army?: Army): UnitModel {
+  const wears = (a: Army) => (k: Kit) => body(k, { ...o, army: a });
   return {
     scale: SOLDIER_SCALE,
     motion: 'foot',
@@ -661,7 +401,7 @@ function soldier(o: Outfit, d: Drill, muzzle: P3, eye: P3 = EYE): UnitModel {
     recoil: 0,
     kick: 0,
     muzzles: [muzzle],
-    eye,
+    eye: EYE,
     eyeOn: 'head',
     crouch: d.kneels ? 0.42 : 0.07,
     boom: [0.85, 0.36],
@@ -670,7 +410,8 @@ function soldier(o: Outfit, d: Drill, muzzle: P3, eye: P3 = EYE): UnitModel {
     radius: 1.15,
     look: { blotch: 0.13, panel: 0.4, panelStrength: 0, dust: 0.42 },
     skeleton: skeleton(d),
-    build: (k) => body(k, o),
+    build: wears(army ?? 'usa'),
+    ...(army ? {} : { armies: Object.fromEntries(ARMIES.map((a) => [a, wears(a)])) as Record<Army, (k: Kit) => void> }),
   };
 }
 
@@ -680,8 +421,9 @@ export const rocketTrooper = soldier(
   { bulk: 1, helmet: 'combat', pack: 'rockets', vest: 'carrier', weapon: launcher },
   {
     ...RIFLE_DRILL,
-    gripR: [0, -0.05, 0],
-    gripL: [0.25, -0.05, 0],
+    gripR: [-0.008, 0, 0],
+    gripL: [0.242, 0, 0],
+    graspL: UPRIGHT,
     rest: { at: [0.17, 1.33, 0.19], turn: [-0.08, 0.28, 0] },
     carry: { at: [0.18, 1.3, 0.2], turn: [-0.1, 0.22, 0] },
     aim: { at: [0.2, 1.42, 0.17], turn: [0, 0, 0] },
@@ -700,7 +442,7 @@ export const rocketTrooper = soldier(
         const out = 1 - step(t, 0.56, 0.72);
         const by: P3 = [0.26 * out + (POUCH[0] - 0.1) * down, POUCH[1] * down, POUCH[2] * down - 0.02 * out];
         const hand = during(t, 0.02, 0.2, 0.76, 0.96);
-        return { at: [-0.13 * tilt, 0.04 * tilt, -0.02 * tilt], turn: [-0.42 * tilt, 0.3 * tilt, -0.15 * tilt], gripL: mix([0.25, -0.05, 0], plus([0.56, 0.06, -0.02], by), hand), loose: { by } };
+        return { at: [-0.13 * tilt, 0.04 * tilt, -0.02 * tilt], turn: [-0.42 * tilt, 0.3 * tilt, -0.15 * tilt], gripL: mix([0.242, 0, 0], plus([0.56, 0.06, -0.02], by), hand), loose: { by } };
       },
     },
     shots: 1,
@@ -710,7 +452,7 @@ export const rocketTrooper = soldier(
   [0.74, 1.12, 0.17],
 );
 
-export const engineer = soldier({ bulk: 1, helmet: 'combat', pack: 'tools', vest: 'hivis', weapon: breachingBar }, { ...RIFLE_DRILL, loading: undefined, prone: undefined, view: { at: [0.26, -0.26, 0.16], turn: [-0.5, 0.45, 0] }, gripR: [0, 0, 0], gripL: [0.32, 0, 0], rest: { at: [0.2, 1.0, 0.18], turn: [-1.0, 0.35, 0] }, carry: { at: [0.2, 1.05, 0.18], turn: [-1.0, 0.4, 0] } }, [0.6, 1.2, 0]);
+export const engineer = soldier({ bulk: 1, helmet: 'combat', pack: 'tools', vest: 'hivis', weapon: breachingBar }, { ...RIFLE_DRILL, loading: undefined, prone: undefined, view: { at: [0.26, -0.26, 0.16], turn: [-0.5, 0.45, 0] }, gripR: [0, 0, 0], gripL: [0.32, 0, 0], graspR: BAR_R, rest: { at: [0.2, 1.0, 0.18], turn: [-1.0, 0.35, 0] }, carry: { at: [0.2, 1.05, 0.18], turn: [-1.0, 0.4, 0] } }, [0.6, 1.2, 0]);
 
 export const jadeGuard: UnitModel = {
   ...soldier(
@@ -718,7 +460,8 @@ export const jadeGuard: UnitModel = {
     {
       ...RIFLE_DRILL,
       gripR: [-0.19, -0.03, 0],
-      gripL: [0.27, 0.13, 0],
+      gripL: [0.25, -0.15, 0],
+      graspL: UPRIGHT,
       rest: { at: [0.2, 1.0, 0.24], turn: [-0.22, -0.32, 0] },
       carry: { at: [0.2, 1.02, 0.24], turn: [-0.2, -0.12, 0] },
       aim: { at: [0.18, 1.08, 0.22], turn: [0, 0, 0] },
@@ -731,13 +474,14 @@ export const jadeGuard: UnitModel = {
       fireSeconds: 0.8,
     },
     [1.05, 1.0, 0.22],
+    'china',
   ),
   scale: SOLDIER_SCALE * 1.08,
 };
 
 export const highlandRanger = soldier(
   { bulk: 1, helmet: 'boonie', pack: 'none', vest: 'cape', weapon: marksmanRifle },
-  { ...RIFLE_DRILL, gripL: [0.26, 0.005, 0], rest: { at: [0.17, 1.1, 0.13], turn: [-0.95, -0.35, 0.1] }, carry: { at: [0.17, 1.12, 0.14], turn: [-1.05, 0.35, 0.1] }, kneels: true, shots: 1, kick: 0.045, fireSeconds: 0.8,
+  { ...RIFLE_DRILL, gripR: [-0.032, -0.05, 0], gripL: [0.3, 0.02, 0], rest: { at: [0.17, 1.1, 0.13], turn: [-0.95, -0.35, 0.1] }, carry: { at: [0.17, 1.12, 0.14], turn: [-1.05, 0.35, 0.1] }, kneels: true, shots: 1, kick: 0.045, fireSeconds: 0.8,
     view: { at: [0.33, -0.21, 0.11], turn: [-0.045, 0.02, 0] },
     // Hand to the bolt, back, forward, and to the grip again.
     loading: {
@@ -747,9 +491,10 @@ export const highlandRanger = soldier(
       pose: (t) => {
         const by: P3 = [-0.1 * during(t, 0.3, 0.46, 0.52, 0.68), 0, 0];
         const tilt = during(t, 0.05, 0.25, 0.7, 0.95);
-        return { at: [0, -0.01 * tilt, 0], turn: [0.03 * tilt, 0.07 * tilt, -0.22 * tilt], gripR: mix([-0.02, -0.05, 0.01], plus([-0.03, 0.03, 0.065], by), during(t, 0.04, 0.26, 0.72, 0.94)), loose: { by } };
+        return { at: [0, -0.01 * tilt, 0], turn: [0.03 * tilt, 0.07 * tilt, -0.22 * tilt], gripR: mix([-0.032, -0.05, 0], plus([-0.03, 0.03, 0.065], by), during(t, 0.04, 0.26, 0.72, 0.94)), loose: { by } };
       },
     },
   },
   [1.28, 1.07, 0.1],
+  'united_kingdom',
 );

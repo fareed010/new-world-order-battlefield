@@ -137,6 +137,7 @@ export const gunboat: UnitModel = {
       k.both((s) => {
         k.paint('navalDark').box(0.75, 1.5, 0.05, 0.03, [-0.6, 2.65, s * 2.12]);
         k.paint('white').cyl(0.32, 1.1, 'x', 16, [-2.6, 4.0, s * 1.6]);
+        k.paint('navalDark').box(0.7, 0.16, 0.44, 0.02, [-2.6, 3.67, s * 1.6]);
         k.fine(() => {
           k.paint('dark').both((t) => k.torus(0.325, 0.02, 'x', [-2.6 + t * 0.3, 4.0, s * 1.6], 16));
           k.paint('yellow').torus(0.34, 0.08, 'z', [1.6, 3.0, s * 2.12], 18);
@@ -152,10 +153,11 @@ export const gunboat: UnitModel = {
       k.on('radar', [-1.1, 7.75, 0], () => k.paint('white').box(0.18, 0.22, 2.0, 0.04, [-1.1, 7.85, 0]), 0.045);
       k.paint('white').ellipsoid(0.42, 0.5, 0.42, [-1.1, 7.1, 1.1], 14).ellipsoid(0.3, 0.36, 0.3, [-1.1, 7.05, -1.15], 12);
       k.paint('headLamp').cyl(0.2, 0.05, 'x', 14, [3.05, 5.5, 0.9]);
-      k.paint('gun').cyl(0.22, 0.3, 'x', 14, [2.87, 5.5, 0.9]);
+      k.paint('gun').cyl(0.22, 0.3, 'x', 14, [2.87, 5.5, 0.9]).cyl(0.06, 0.2, 'y', 10, [2.55, 5.27, 0.9]).bar([[2.55, 5.3, 0.9], [2.8, 5.5, 0.9]], 0.05, 8);
+      k.paint('naval').cyl(0.09, 0.3, 'y', 12, [-1.1, 7.66, 0]);
     });
-    aerial(k, [-1.2, 7.1, 0.6], 3);
-    aerial(k, [-1.2, 7.1, -0.6], 3);
+    aerial(k, [-1.15, 7.05, 0.6], 3);
+    aerial(k, [-1.15, 7.05, -0.6], 3);
     k.on('turret', [7.4, 2.2, 0], () => {
       k.paint('navalDark').cyl(1.0, 0.3, 'y', 22, [7.4, 2.3, 0]);
       const g0: P2[] = [[8.4, 0.5], [8.4, -0.5], [7.9, -0.95], [6.4, -0.9], [6.2, -0.6], [6.2, 0.6], [6.4, 0.9], [7.9, 0.95]];
@@ -228,6 +230,7 @@ export const riverMonitor: UnitModel = {
       k.paint('camo').stack([{ y: 1.62, ring: low }, { y: 2.3, ring: low }, { y: 3.35, ring: top }], 0.06);
       hatch(k, 5.0, 3.35, 0.75, 0.42, 7);
       hatch(k.paint('camo'), 5.0, 3.35, -0.75, 0.4, 3);
+      k.mid(() => k.paint('gun').cyl(0.05, 0.4, 'y', 10, [5.3, 3.52, 0.75]));
       machineGun(k, [5.3, 3.95, 0.75], 2.1);
       sight(k, [6.3, 3.3, -0.6], 0.6, 0.45, 0.5);
       basket(k, [[3.2, 2.2, 1.5], [2.3, 2.2, 1.2], [2.3, 2.2, -1.2], [3.2, 2.2, -1.5]], 0.6);
@@ -268,7 +271,7 @@ export const riverMonitor: UnitModel = {
     aerial(k, [-2.4, 5.0, -1.0], 3.2);
     k.paint('team').box(1.6, 0.02, 2.2, 0, [-1.3, 5.02, 0]);
     k.both((s) => k.paint('team').box(1.8, 0.5, 0.03, 0, [-6.1, 1.62, s * 2.6]));
-    beacon(k, [-2.0, 7.95, 0], 3.2);
+    beacon(k, [-2.0, 7.9, 0], 3.2);
   },
 };
 
@@ -421,7 +424,7 @@ export const destroyer: UnitModel = {
     });
     k.both((s) => k.paint('team').plate([[7.9, 0.45, s * 0.43], [6.6, 0.42, s * 0.665], [6.5, 0.72, s * 0.82], [7.85, 0.76, s * 0.63]], 0.045));
     k.paint('team').box(1.2, 0.012, 0.9, 0, [-3.98, 1.775, 0]);
-    beacon(k, [1.3, 4.85, 0], 1.0);
+    beacon(k, [1.3, 4.8, 0], 1.0);
     k.both((s) => k.paint('teamLight').ellipsoid(0.05, 0.05, 0.05, [2.7, 2.32, s * 1.28], 8));
   },
 };
@@ -496,6 +499,7 @@ export const hoverTransport: UnitModel = {
         // Rudders behind the duct.
         k.paint('team');
         for (const dz of [-0.9, 0.9]) k.box(0.9, 3.9, 0.09, 0.02, [px - 1.5, py, pz + dz]);
+        k.paint('naval').both((t) => k.box(1.2, 0.09, 1.98, 0.02, [px - 1.35, py + t * 1.96, pz]));
       });
     });
     k.both((s) => {
@@ -528,13 +532,13 @@ export const hoverTransport: UnitModel = {
         k.paint('dark');
         for (let i = 0; i < 9; i++) for (let j = 0; j < 4; j++) k.box(0.22, 0.02, 0.22, 0, [8 - i * 2, 2.26, (j - 1.5) * 1.5]);
       });
-      basket(k, [[8.2, 3.95, 3.7], [8.2, 3.95, 5.9]], 0.9);
+      basket(k, [[7.8, 3.92, 3.75], [8.15, 3.92, 3.75], [8.15, 3.92, 5.45], [7.8, 3.92, 5.5]], 0.9);
     });
     aerial(k, [3.6, 6.5, 5.4], 3);
     k.both((s) => k.paint('team').box(3.2, 0.75, 0.05, 0, [-3.6, 3.15, s * 6.03]));
     k.outside(() => k.paint('team').box(2.4, 0.03, 1.3, 0, [5.0, 6.52, 4.8]));
     k.paint('team').box(3.0, 0.03, 1.6, 0, [-6.0, 3.93, -4.75]).box(1.2, 0.03, 1.6, 0, [-8.4, 3.93, 4.75]);
-    beacon(k, [4.4, 8.85, 4.8], 3.2);
+    beacon(k, [4.4, 8.8, 4.8], 3.2);
     beacon(k, [6.4, 5.5, -4.7], 2.6);
   },
 };

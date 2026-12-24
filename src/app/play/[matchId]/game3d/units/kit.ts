@@ -90,6 +90,20 @@ export const PAINTS = {
   heat: paint(0x2a1a14, 0.6, 0.3, 0, FINISH.heat),
   blur: paint(0x14161a, 0.7, 0, 0, FINISH.blur),
   brass: paint(0xa07b35, 0.35, 0.7),
+  /** What small arms, gloves and straps are made of, whatever the camouflage. */
+  polymer: paint(0x26282a, 0.62, 0.02),
+  sand: paint(0x8d7a58, 0.66, 0.02),
+  olive: paint(0x474b34, 0.68, 0.02),
+  walnut: paint(0x54391f, 0.55, 0),
+  phosphate: paint(0x2b2d30, 0.5, 0.45),
+  glove: paint(0x2f3029, 0.86, 0, 0, FINISH.cloth),
+  gloveTan: paint(0x7d6a4a, 0.86, 0, 0, FINISH.cloth),
+  scarf: paint(0xb3a17c, 0.96, 0, 0, FINISH.cloth),
+  lens: paint(0x3a1a08, 0.08, 0, 0, FINISH.glass),
+  /** Painted over with the uniform's camouflage; without the cast grain and panel joints of armour. */
+  issue: paint(0x5e5d47, 0.7, 0.05, 0.75),
+  stripe: paint(0xb98f1c, 0.6, 0),
+  drum: paint(0x5e5d47, 0.6, 0.15, 0.85, FINISH.paint),
   instrument: paint(0x0a0c0d, 0.35, 0, 0, FINISH.instrument),
 } satisfies Record<string, Paint>;
 export type PaintName = keyof typeof PAINTS;

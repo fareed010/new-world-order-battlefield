@@ -9,6 +9,7 @@ import { COUNTRIES } from '@/config/countries';
 import { BASE_STRUCTURES, type StructureDefinition } from '@/config/structures';
 import { Vector3, type Mesh } from 'three';
 import type { Frame, ModuleContext } from '../../contract';
+import { adrift, describe } from '../../units/__checks__/adrift';
 import { Earthworks, SUNK } from '../earthworks';
 import type { Yard } from '../life';
 import { MAX_WOUNDS, heightOn, suffer, type Blow, type Relief, type Wound } from '../damage';
@@ -30,6 +31,10 @@ const MAX_CORE = 6500;
 const MAX_DETAIL = 8000;
 /** Moving and hanging parts (crane jibs, turret barrels) may swing this far over the edge, in tiles. */
 const OVERHANG = 0.12;
+
+/** Pieces farther than this from everything else, in tiles, hang in the air; the slab with its painted lines ends at `SLAB`. */
+const AIR = 0.008;
+const SLAB = 0.07;
 
 /** Room somebody on a round needs to each side, how tall they are, and how near a doorway walls do not count. */
 const BODY = { worker: 0.03, forklift: 0.07 } as const;
@@ -90,6 +95,8 @@ for (const id of MODEL_IDS) {
       out = Math.max(out, Math.abs(position[i]) - model.w / 2, Math.abs(position[i + 2]) - model.d / 2);
     }
   }
+  const loose = adrift([...k.core.position, ...k.fine.position], null, AIR, (p) => p.lo[1] < SLAB);
+  check(loose.length === 0, `${id}: ${loose.length} pieces hang in the air: ${loose.slice(0, 4).map(describe).join('; ')}`);
   check(out <= OVERHANG, `${id}: reaches ${out.toFixed(2)} tiles outside its ${model.w}x${model.d} footprint`);
   check(lowest <= -1, `${id}: no foundation below the ground, it would float on a slope`);
   check(k.core.position.length / 9 <= MAX_CORE, `${id}: ${k.core.position.length / 9} core triangles (at most ${MAX_CORE})`);

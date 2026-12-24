@@ -31,6 +31,12 @@ export interface Figure {
 /** Radians: yaw to the right, pitch nose up, roll right side down. */
 type Turn = readonly [yaw: number, pitch: number, roll: number];
 
+/** How a hand closes on what it holds, in the weapon's own space: where the hand points from the wrist, and what its palm faces. */
+export interface Grasp {
+  points: P3;
+  faces: P3;
+}
+
 export interface Pose {
   /** Hip centre moved from standing, and turned. */
   hips: P3;
@@ -43,6 +49,11 @@ export interface Pose {
   /** Grips along the weapon, from its rear grip. */
   gripR: P3;
   gripL: P3;
+  /** Without one, a hand goes on straight from its forearm. */
+  graspR?: Grasp;
+  graspL?: Grasp;
+  /** How far the hands have let go: 0 = closed on the grips, 1 = limp. */
+  limp?: number;
   /** The part of the weapon that comes away in the hand or turns (magazine, rocket, bolt, barrels): moved along the weapon, and rolled about its long axis at a height. */
   loose?: { by: P3; roll?: number; axisY?: number };
   /** Ankles in the unit's space, and foot pitch. */
@@ -80,6 +91,18 @@ function along(a: Vector3, b: Vector3, front: Vector3): Quaternion {
 
 const PROPPED = new Vector3();
 
+/** Middle of what a closed hand holds, on a figure with its arms down: this far below the wrist, and in front of the palm. */
+export const HELD = { below: 0.056, before: 0.036 } as const;
+
+/** Turn of a hand that hangs down with its thumb ahead (right: palm to the left) into a grasp. */
+function closed({ points, faces }: Grasp, right: boolean): Quaternion {
+  const down = new Vector3(...points).normalize();
+  const palm = new Vector3(...faces).addScaledVector(down, -down.dot(PROPPED.set(...faces))).normalize();
+  const z = palm.multiplyScalar(right ? -1 : 1);
+  const y = down.negate();
+  return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(new Vector3().crossVectors(y, z), y, z));
+}
+
 function solve(f: Figure, p: Pose): Matrix4[] {
   const out: Matrix4[] = [];
   const hipTurn = rotation(p.hipTurn);
@@ -103,8 +126,14 @@ function solve(f: Figure, p: Pose): Matrix4[] {
     const pole = new Vector3(-0.35, -1, s * 0.75).applyQuaternion(chestTurn).lerp(PROPPED.set(-0.15, -1, s * 0.45), p.elbows ?? 0);
     // The palm, not the wrist, closes on the grip.
     const target = grip.clone();
+    const grasp = right ? p.graspR : p.graspL;
+    const hand = grasp && weaponTurn.clone().multiply(closed(grasp, right));
+    const limp = p.limp ?? 0;
     let arm = bend(shoulder, target, f.shoulder[1] - f.elbow, f.elbow - f.wrist, pole);
-    for (let i = 0; i < 4; i++) {
+    if (hand) {
+      target.add(new Vector3(0, HELD.below, s * HELD.before).applyQuaternion(hand));
+      arm = bend(shoulder, target, f.shoulder[1] - f.elbow, f.elbow - f.wrist, pole);
+    } else for (let i = 0; i < 4; i++) {
       target.copy(grip).addScaledVector(arm.end.clone().sub(arm.mid).normalize(), -f.palm);
       arm = bend(shoulder, target, f.shoulder[1] - f.elbow, f.elbow - f.wrist, pole);
     }
@@ -114,7 +143,7 @@ function solve(f: Figure, p: Pose): Matrix4[] {
     out[u] = rigid(shoulder, along(shoulder, arm.mid, front), [f.shoulder[0], f.shoulder[1], z]);
     const fore = along(arm.mid, arm.end, front);
     out[l] = rigid(arm.mid, fore, [f.shoulder[0], f.elbow, z]);
-    out[h] = rigid(arm.end, fore, [f.shoulder[0], f.wrist, z]);
+    out[h] = rigid(arm.end, hand ? hand.slerp(fore, limp) : fore, [f.shoulder[0], f.wrist, z]);
 
     const hip = new Vector3(f.hip[0], f.hip[1], f.hip[2] * s).applyMatrix4(out[BONE.pelvis]);
     const ankle = new Vector3(...(right ? p.footR : p.footL));
