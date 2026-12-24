@@ -489,7 +489,8 @@ export function drawHits(inp: GunHudInput): void {
     row += 32;
   }
   const { streak } = pilot.gunnery;
-  if (streak > 1) text(ctx, `${streak} kills this ride`, w / 2, row, INK, 19, 'center', 'fact');
+  // The place belongs to the warning while the hull is about to go.
+  if (streak > 1 && !(pilot.unit && hullLow(pilot.unit))) text(ctx, `${streak} kills this ride`, w / 2, row, INK, 19, 'center', 'fact');
   ctx.globalAlpha = 1;
 }
 

@@ -86,9 +86,9 @@ export function drawDriveHud(inp: DriveHudInput): void {
 }
 
 /** What saves a unit whose hull is nearly gone. */
-function wayOut({ pilot, touch, pad, mayDrive }: DriveHudInput): string {
+function wayOut({ sim, pilot, touch, pad, mayDrive }: DriveHudInput): string {
   const a = mayDrive ? pilot.ability() : null;
-  return a && a.wait <= 0 && a.def.speedPct > 0 ? `${touch ? 'Ability' : pad ? PAD.ability.name : 'Q'}: ${a.def.name}, then break off` : 'Break off and get repaired at your base';
+  return a && a.wait <= 0 && a.def.speedPct > 0 ? `${touch ? 'Ability' : pad ? PAD.ability.name : 'Q'}: ${a.def.name}, then break off` : sim.config.bigFights ? 'Break off: out of the fight the crew mends it' : 'Break off and get repaired at your base';
 }
 
 /** A pointer over a unit that asks to be ridden: its key on an amber plate, bobbing. */
