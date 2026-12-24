@@ -8,11 +8,14 @@
  * - a heavy shell at a driven unit is announced (SimState.incoming), misses one that drives on and hits one that stays;
  * - a driven unit mends by itself only out of contact, one that nobody drives never;
  * - a Regular's attack forms up first, larger than before, and two sims with their own AIs agree, private state included;
+ * - a Regular brings a few guns that fire in an arc, never before their minute and never more than its profile says;
  * - a newcomer lives through Recruit's big attack; without the setting none of it happens.
  * The full numbers: npm run fights
  */
 
-import { COUNTRY_IDS, getCountryTechTree } from '@/config/countries';
+import { BIG_AI_DIFFICULTIES } from '@/config/ai';
+import { COUNTRY_IDS, LONG_GUNS, getCountryTechTree } from '@/config/countries';
+import { arcs } from '@/config/driving';
 import { BIG_FIGHTS } from '@/config/bigFights';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
 import type { AIController } from '../ai/AIController';
@@ -184,7 +187,28 @@ function checkMatches(): string {
   return `largest fight between two Regulars in ten minutes ${before} -> ${now} units`;
 }
 
+function checkSiege(): void {
+  const siege = BIG_AI_DIFFICULTIES.medium.siege;
+  assert(siege, 'a Regular has no siege guns');
+  const m = new AIMatch(1, 'usa', 'medium', true);
+  let most = 0;
+  while (m.sim.tick < siege.fromTick + 20 * 60 * 4 && m.sim.state.phase !== 'finished') {
+    m.step();
+    if (m.sim.tick % 20) continue;
+    for (const p of m.sim.state.players) {
+      const guns = m.sim.state.entities.filter((e) => {
+        const w = e.kind === 'unit' && e.hp > 0 && e.ownerId === p.id ? m.sim.getUnitDef(e)?.weapon : null;
+        return w && arcs(w) && w.rangeTiles > BIG_AI_DIFFICULTIES.medium.maxUnitRangeTiles + LONG_GUNS.rangeTiles;
+      }).length;
+      assert(m.sim.tick >= siege.fromTick || guns === 0, `a Regular has a siege gun at tick ${m.sim.tick}`);
+      most = Math.max(most, guns);
+    }
+  }
+  assert(most >= 1 && most <= siege.most, `a Regular had ${most} siege guns at once, its profile says ${siege.most}`);
+}
+
 export function checkBigFights(): void {
+  checkSiege();
   checkTrees();
   checkSides();
   checkStandOff();

@@ -75,11 +75,11 @@ support powers. Traits rest on geography, economy and industry only (background 
 
 | Nation | Traits | Unique unit | Superweapon | Support powers |
 |---|---|---|---|---|
-| United States | Air Dominance (aircraft cost -15%, damage +20%); Rapid Construction (structures build 15% faster, cost -12%) | Talon VTOL (jet that hits ground and air) | Orbital Lance (heavy strike on a small area) | Airstrike, Recon Drone |
-| China | Manufacturing Scale (infantry cost -20%, train 20% faster); Standardised Kit (Rifleman HP 140, structure cost -4%) | Jade Guard (armoured shock infantry) | Rally Call (airdrops an infantry company) | Paratrooper Drop, Recon Drone |
-| United Kingdom | Naval Tradition (naval HP +20%, build 15% faster); Intelligence Network (all units sight +1, damage +18%) | Highland Ranger (long-range marksman, good against vehicles too) | Tempest Salvo (cruise-missile strike on a wide zone) | Recon Drone, Paratrooper Drop |
-| Russia | Winter Hardened (infantry HP +5%, vehicle armour +5); Heavy Industry (power +25%, structure cost -5%, build time +10%) | Volna Rocket Battery (replaces Artillery) | Northern Bombardment (the heaviest strike, long charge) | Airstrike, Paratrooper Drop |
-| Iran | Energy Reserves (power +15%, ore yield +3%); Steel and Vehicle Industry (vehicle cost -5%) | Zagros Rocket Battery (replaces Artillery) | Plateau Dust Front (a dust field that damages everything inside it) | Recon Drone, Emergency Repair |
+| United States | Air Dominance (aircraft cost -15%, damage +20%); Rapid Construction (structures build 15% faster, cost -16%) | Talon VTOL (jet that hits ground and air) | Orbital Lance (heavy strike on a small area) | Airstrike, Recon Drone |
+| China | Manufacturing Scale (infantry cost -18%, train 20% faster); Standardised Kit (Rifleman HP 140, structure cost -4%) | Jade Guard (armoured shock infantry) | Rally Call (airdrops an infantry company) | Paratrooper Drop, Recon Drone |
+| United Kingdom | Naval Tradition (naval HP +20%, build 15% faster); Intelligence Network (all units sight +1, damage +17%) | Highland Ranger (long-range marksman, good against vehicles too) | Tempest Salvo (cruise-missile strike on a wide zone) | Recon Drone, Paratrooper Drop |
+| Russia | Winter Hardened (infantry HP +10%, vehicle armour +5); Heavy Industry (power +25%, structure cost -5%, build time +10%) | Volna Rocket Battery (replaces Artillery) | Northern Bombardment (the heaviest strike, long charge) | Airstrike, Paratrooper Drop |
+| Iran | Energy Reserves (power +15%, ore yield +4%); Steel and Vehicle Industry (vehicle cost -6%) | Zagros Rocket Battery (replaces Artillery) | Plateau Dust Front (a dust field that damages everything inside it) | Recon Drone, Emergency Repair |
 
 **Partner countries.** Germany, Japan, Australia and Brazil are not playable, but they take part in two ways:
 - **Partner grant** (online rooms with "Partners" on): your nation's President picks one small bonus in the
@@ -189,7 +189,7 @@ and Gunboats escort them against aircraft. Your own ships are cheaper and strong
 | Level | How it plays |
 |---|---|
 | Recruit | Slow decisions, a small probe after about 4½ minutes, then small waves and one big attack at about 9 minutes, no support powers. Keeps a modest army and builds one Gun Turret. |
-| Regular | First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers. |
+| Regular | First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers. From about 8 minutes up to three artillery pieces come with them. |
 | Seasoned | First attack around 4 minutes, then bigger waves every 1½ minutes, uses support powers, superweapon strikes from about 12 minutes. |
 | Ruthless | Seasoned's timing with quicker decisions, more harvesters, bigger waves, and a bank spent on its best units; uses powers and its superweapon from the start. |
 
@@ -294,7 +294,7 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | Click / drag (globe) | Fly down to that place or army / turn the Earth |
 | B | Players and diplomacy |
 | H | Centre on base |
-| Space | Show the whole fight of the latest alert |
+| Space | Show the whole fight of the latest alert, or the largest fight once that one is over |
 | WASD / arrows | Pan the map |
 | P | Pause (skirmish) |
 | [ / ] | Game speed (skirmish) |
@@ -370,7 +370,7 @@ whoever is hitting you, thin orange ones at a near miss. When the hull is critic
 
 Who aims at you: brackets stand round the triangle of every enemy in sight that aims at you, and thin red dashes on the ring
 point at those beside and behind you. When two or more do, or your hull is low, a green shield marks the nearest ground they cannot
-hit, with the distance in tiles, if there is any within seven. A shell on its way to you draws a red circle where it will land.
+hit, with the distance in tiles, if there is any within seven; when it is behind you, an arrow beside the shield points there. A shell on its way to you draws a red circle where it will land.
 
 Staying alive in there: keep your front to the enemy and other tanks beside you, so that they draw some of the fire. Artillery and
 warship shells aimed at you take about a second and a half to land, where you were when they were fired: drive on and they miss.

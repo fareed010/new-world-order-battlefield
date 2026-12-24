@@ -67,7 +67,7 @@ export function drawDriveHud(inp: DriveHudInput): void {
   if (armed) drawSplash(inp, unit);
   if (pilot.mode === 'first' && pilot.sight) drawSight(inp, unit);
   drawAimers(inp, unit, inp.watch.aimers);
-  if (inp.watch.cover && inp.mayDrive) drawCover(inp, inp.watch.cover);
+  if (inp.watch.cover && inp.mayDrive) drawCover(inp, unit, inp.watch.cover);
   if (inp.watch.shells.length) drawIncoming(inp, unit, inp.watch.shells);
   drawThreats(inp);
   drawLowHull(inp, unit, wayOut(inp));

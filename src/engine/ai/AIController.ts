@@ -52,7 +52,9 @@ import {
   type DifficultyProfile,
 } from '@/config/ai';
 import { LONG_GUNS } from '@/config/countries';
+import { arcs } from '@/config/driving';
 import { AIRLIFT } from '@/config/supportPowers';
+import type { WeaponDefinition } from '@/config/units';
 import { airliftRefusal, airliftUnit, landingSpot, onOwnLand } from '../airlift';
 import { MCV_UNIT_ID, MAX_UNITS_PER_COMMAND, NEUTRAL_OWNER_ID, PROPOSAL_TTL } from '../constants';
 import type { LocalCommand } from '../LockstepLoop';
@@ -857,6 +859,11 @@ export class AIController {
     if (push) maxArmy = Math.max(maxArmy, push.units + 2);
     const buyBest = this.profile.surplusBuysBest && me.credits >= AI_ALLY_SURPLUS_CREDITS;
     const maxRange = this.profile.maxUnitRangeTiles && this.profile.maxUnitRangeTiles + (this.sim.config.longGuns === true ? LONG_GUNS.rangeTiles : 0);
+    const { siege } = this.profile;
+    const isSiege = (w: WeaponDefinition | null | undefined) => !!w && arcs(w) && w.rangeTiles > maxRange;
+    // Those being built count, so that two War Factories do not order one each for the last place.
+    let siegeLeft = siege && maxRange > 0 && this.sim.tick >= siege.fromTick ? siege.most : 0;
+    if (siegeLeft > 0) for (const e of own) for (const id of e.kind === 'unit' ? [e.typeId] : e.productionQueue) if (isSiege(tree.units[id]?.weapon)) siegeLeft--;
     // Recruit's early probes are light (SIM_VERSION 55): no tanks before heavyArmorFromTick.
     const heavyOk = this.sim.tick >= this.profile.heavyArmorFromTick;
     // A collapsed economy spends only on the harvester (SIM_VERSION 59): sale money went to infantry.
@@ -926,7 +933,7 @@ export class AIController {
       // Easy keeps to units a newcomer's turret and starting army can answer (SIM_VERSION 42).
       const combat = options.filter(
         (b) =>
-          b.def.weapon && spendable >= b.def.cost && (maxRange === 0 || b.def.weapon.rangeTiles <= maxRange) && (heavyOk || b.def.armorClass !== 'heavy'),
+          b.def.weapon && spendable >= b.def.cost && (maxRange === 0 || b.def.weapon.rangeTiles <= maxRange || (siegeLeft > 0 && isSiege(b.def.weapon))) && (heavyOk || b.def.armorClass !== 'heavy'),
       );
       if (!combat.length) continue;
       if (buyBest) {
@@ -950,6 +957,7 @@ export class AIController {
         }
       }
       out.push({ type: 'BUILD_UNIT', producerId: prod.id, unitTypeId: pick.def.id });
+      if (isSiege(pick.def.weapon)) siegeLeft--;
       spendable -= pick.def.cost;
     }
   }

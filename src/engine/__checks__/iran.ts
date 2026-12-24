@@ -46,7 +46,7 @@ function checkSpec(): void {
   eq('colour', c.color, '#84cc16');
   eq('passive names', c.passives.map((p) => p.name), ['Energy Reserves', 'Steel and Vehicle Industry']);
   // The ore yield was 105 before MatchConfig.bigFights and still is in matches without it.
-  for (const [economy, harvestYieldPct] of [[c.economy, 103], [EARLIER_COUNTRIES.iran?.economy, 105]] as const) {
+  for (const [economy, harvestYieldPct] of [[c.economy, 104], [EARLIER_COUNTRIES.iran?.economy, 105]] as const) {
     eq('economy', economy, { startingCredits: 10000, harvestYieldPct, structureCostPct: 100, structureBuildTimePct: 100, powerOutputPct: 115 });
   }
   eq('support powers', c.supportPowers, ['recon_drone', 'emergency_repair']);

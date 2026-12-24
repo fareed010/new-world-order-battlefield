@@ -122,6 +122,11 @@ saves. It waits until no other browser test runs, but other programs that use th
 desert, and prints how large units are, how much of them trees hide, how far they stand out and what the picture costs
 (`-- --out=dir` keeps the pictures). Run it before and after changes to how a battle looks from above.
 
+`npm run test:play` plays whole matches at Recruit, Regular and Seasoned, from above (Space to every large fight) and from the seat of
+a tank driven with the keys, in about 25 minutes, and prints the size of the fights, each ride's length and kills, and the result. Run
+it after changes to the rules of a fight or to an AI level; `-- --before` plays by the rules before bigger fights, `-- --shots=dir` keeps
+pictures. The driver is a script: compare his numbers with each other, not with a person's.
+
 `npm run test:corners` plays the corners that ordinary play seldom reaches, in about two minutes: no WebGL2, a snowy night
 on low graphics with reduced motion, a graphics card lost while loading and on a unit, the nation's fall on a unit, leaving from one, and
 five small screens on which no button may cover another. Run it after touching how a match starts, ends or falls back to 2D, or where the battle's buttons stand (`-- --only=lost` picks a case).

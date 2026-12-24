@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { SUBTILES_PER_TILE as S, Simulation, Terrain, type Entity } from '@/engine';
 import { PX_PER_TILE, clearRect, commandPitch, type Camera } from '../iso';
-import { fightAt, frameOf } from '../fightFrame';
+import { fightAt, fightNear, frameOf, type Fighter } from '../fightFrame';
 import { SeatWatch, nearestCover } from '../seatWatch';
 
 const cam = (viewW: number, viewH: number, zoom = 1.65): Camera => ({ x: 0, y: 0, zoom, viewW, viewH, insets: { left: 12, right: 12, top: 70, bottom: 110 } });
@@ -15,6 +15,20 @@ const onPhone = { min: 0.74, max: 1.38 };
   const other = { x: 90, y: 20 };
   assert.deepEqual(fightAt([...chain, other], { x: 20, y: 20 }), chain, 'a line of units in touch with one another is one fight');
   assert.equal(fightAt([other], { x: 20, y: 20 }).length, 0);
+}
+
+// Two lines that shoot at each other from ten tiles are one fight; an alert whose fight is over leads to one that goes on.
+{
+  const foes: Fighter[] = [0, 1, 2].map((i) => ({ x: 40, y: 20 + i * 2, firing: true }));
+  const mine: Fighter[] = [0, 1, 2].map((i) => ({ x: 28, y: 20 + i * 2, firing: true, foe: foes[i] }));
+  const skirmish: Fighter[] = [{ x: 90, y: 60, firing: true }, { x: 92, y: 60 }];
+  const parked: Fighter[] = [{ x: 60, y: 90 }, { x: 61, y: 90 }];
+  const all = [...skirmish, ...parked, ...mine, ...foes];
+  assert.deepEqual(new Set(fightAt(all, { x: 26, y: 20 })), new Set([...mine, ...foes]), 'both lines are in the fight');
+  assert.equal(fightNear(all, { x: 90, y: 60 }).length, 2, 'a fight at the place of the alert comes first');
+  assert.equal(fightNear(all, { x: 60, y: 90 }).length, 6, 'nobody shoots there: the largest fight instead');
+  assert.equal(fightNear(all, null).length, 6);
+  assert.equal(fightNear(parked, { x: 60, y: 90 }).length, 0, 'units that stand about are no fight');
 }
 
 // All of a fight is in the picture, whichever way it lies and whatever the screen.

@@ -69,6 +69,10 @@ export interface DifficultyProfile {
    */
   maxUnitRangeTiles: number;
   /**
+   * Beyond maxUnitRangeTiles after all: guns that fire in an arc, at most so many kept, from this tick on. Absent = none.
+   */
+  siege?: { fromTick: number; most: number };
+  /**
    * No heavy-armour combat unit (armorClass 'heavy': tanks) is queued before this sim tick; 0 = no
    * limit. Playtest 9 (SIM_VERSION 55): a Recruit probe led by a tank shrugged off the Gun Turret
    * (small arms) and 11 Riflemen that Field Orders' opening gives a newcomer, then razed the base by
@@ -337,17 +341,19 @@ export const BIG_AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     maxArmyGrowth: 12,
     maxArmyCeiling: 60,
     reinforce: { units: 6, intervalTicks: (MINUTE * 3) / 4 },
+    siege: { fromTick: MINUTE * 8, most: 3 },
     partnerMaxArmy: 60,
   },
   normal: {
-    ...LASTING_AI_DIFFICULTIES.normal,
+    // Without fresh units trickling after a wave: they wait and attack with the next one.
+    ...STEADY_AI_DIFFICULTIES.normal,
+    thinkIntervalTicks: 15,
     firstWave: 10,
     waveGrowth: 5,
     maxWave: 40,
     maxArmy: 36,
     maxArmyGrowth: 12,
     maxArmyCeiling: 72,
-    reinforce: { units: 6, intervalTicks: MINUTE / 2 },
   },
   hard: {
     ...LASTING_AI_DIFFICULTIES.hard,

@@ -543,13 +543,24 @@ export function drawAimers({ ctx, w, h, pilot }: GunHudInput, unit: Entity, aime
   });
 }
 
-/** A place on the ground that no one who aims at the player can hit. */
-export function drawCover(inp: GunHudInput, at: CoverSpot): void {
-  const { ctx } = inp;
-  if (!inp.markAt(at.x, at.y, COVER_UP, spot)) return;
-  const [x, y] = [spot.x, spot.y];
-  if (x < 40 || x > inp.w - 40 || y < 100 || y > inp.h - 100) return;
+/** A place on the ground that no one who aims at the player can hit; out of the picture, mostly behind him, the way there from the crosshair. */
+export function drawCover(inp: GunHudInput, unit: Entity, at: CoverSpot): void {
+  const { ctx, w, h, pilot } = inp;
+  const seen = inp.markAt(at.x, at.y, COVER_UP, spot) && spot.x >= 40 && spot.x <= w - 40 && spot.y >= 100 && spot.y <= h - 100;
+  let { x, y } = spot;
   ctx.globalAlpha = 0.9;
+  if (!seen) {
+    const a = turnBetween(pilot.lookYaw, Math.atan2(at.y - unit.y / SUBTILES_PER_TILE, at.x - unit.x / SUBTILES_PER_TILE)) - Math.PI / 2;
+    const [ox, oy] = [Math.cos(a), Math.sin(a)];
+    const r = Math.min(w, h) * 0.24;
+    [x, y] = [w / 2 + ox * (r - 44), h / 2 + oy * (r - 44)];
+    line(ctx, READY, 3, () => {
+      const [tx, ty] = [w / 2 + ox * (r - 12), h / 2 + oy * (r - 12)];
+      ctx.moveTo(tx - ox * 8 - oy * 10, ty - oy * 8 + ox * 10);
+      ctx.lineTo(tx, ty);
+      ctx.lineTo(tx - ox * 8 + oy * 10, ty - oy * 8 - ox * 10);
+    });
+  }
   line(ctx, READY, 2.5, () => {
     ctx.moveTo(x - 8, y - 10);
     ctx.lineTo(x + 8, y - 10);
@@ -573,7 +584,8 @@ export function drawIncoming(inp: GunHudInput, unit: Entity, shells: readonly In
     onGround(inp, x, z, s.radiusTiles, HOSTILE, 2.5);
     onGround(inp, x, z, s.radiusTiles * (1 - come), WARN, 2);
   }
-  if (under) text(ctx, 'SHELL INCOMING: MOVE', inp.w / 2, inp.h / 2 - 104, WARN, 24);
+  // Between the wedges that point at shooters and the damage numbers over the target.
+  if (under) text(ctx, 'SHELL INCOMING: MOVE', inp.w / 2, inp.h / 2 - Math.min(146, inp.h * 0.2), WARN, 24);
 }
 
 function onGround(inp: GunHudInput, x: number, z: number, r: number, color: string, width: number): void {

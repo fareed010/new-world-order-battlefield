@@ -24,6 +24,7 @@
     "check:all": "tsx scripts/checkAll.ts",
     "shot": "tsx scripts/shot.ts",
     "test:fight": "tsx scripts/fightStills.ts",
+    "test:play": "tsx scripts/playMatch3d.ts",
     "docs:check": "tsx scripts/checkDocs.ts",
     "preflight": "tsx scripts/preflight.ts",
     "sprites:manifest": "node scripts/build-sprite-manifest.mjs",

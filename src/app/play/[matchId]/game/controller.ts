@@ -143,7 +143,7 @@ import { ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, type RoleMask } from '@/shar
 import { structureDuty, unitDuty } from '@/config/roles';
 import { AI_DIFFICULTIES } from '@/config/ai';
 import { mcvDeploySpot, nearestOreTrip, nearestValidSpot, refinerySpot, structureSpot, type RefinerySpotOpts, type SpotLean } from '@/engine/placementHint';
-import { fightAt } from './fightFrame';
+import { fightAt, fightNear, type Fighter } from './fightFrame';
 import { compassName, losingFight, withArticle, ENEMY_ARMY_SEEN_SECONDS, LOW_INCOME_PER_MIN, mostlyInfantry, alertShown, attackReadyUnits, collapseAlerts, shownStrength, unitStrength, ORE_LOW_SECONDS, attackCounterText, attackLostReason, type AttackKiller, type AttackUnderway, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pingEdgeArrow, pluralUnit, queuedToastText, spaceAlertTarget, spreadQueue, stackAlerts } from './hudText';
 import {
   COMPLETE_FX_MS,
@@ -4770,7 +4770,7 @@ export class GameController {
       if (ping && (!a || ping.receivedAt > a.atMs)) this.centerOnTile(ping.x + 0.5, ping.y + 0.5);
       else if (chip) this.jumpToAlert(chip.id, true);
       else if (a) this.jumpToAlert(a.id, true);
-      else this.notice('No alerts yet (Space jumps to the latest one)');
+      else if (!this.frameFightAt(null)) this.notice('No alerts yet (Space jumps to the latest one)');
       ev.preventDefault();
     }
   }
@@ -4902,11 +4902,13 @@ export class GameController {
     };
   }
 
-  /** Centre the camera on an alert's spot (clicking / tapping an alert, the twin of Space). */
   /** When and which alert was last pressed: a second press shows all of its fight. */
   private alertPressed = { id: -1, ms: -Infinity };
 
-  /** `whole`: over all of the fight that goes on there, as near as it fits into the view. */
+  /**
+   * Go to an alert's spot (clicking / tapping an alert, the twin of Space). `whole`: over all of the fight that goes on there,
+   * as near as it fits into the view; when that one is over, over the largest that still goes on.
+   */
   jumpToAlert(id: number, whole = false): void {
     const now = performance.now();
     if (this.alertPressed.id === id && now - this.alertPressed.ms < DOUBLE_PRESS_MS) whole = true;
@@ -4914,10 +4916,35 @@ export class GameController {
     const a = this.audio.alerts.find((x) => x.id === id);
     if (!a || a.tileX === null || a.tileY === null) return;
     const at = this.placeOf(a, a.tileX, a.tileY);
-    if (whole && this.frameFightAt(at)) return;
+    if (whole && this.frameFightAt(at, at.kind === 'fight' || a.kind === 'unit_lost')) return;
     // Whoever is on a unit stays in the seat: it drives there.
     if (this.views.pilot?.unit) this.views.driveTo(at);
     else this.views.toCommand(at);
+  }
+
+  /**
+   * Fly to a view of the whole fight at a place, or, with `elsewhere`, of another one when nobody fights there now. False when
+   * there is none, or the player is on a unit.
+   */
+  private frameFightAt(at: { x: number; y: number } | null, elsewhere = true): boolean {
+    if (!this.views.battle || this.views.pilot) return false;
+    const { sim, localNationId } = this;
+    const vis = this.viewVisibility();
+    const fighters = new Map<EntityId, Fighter>();
+    for (const e of sim.state.entities) {
+      if (e.kind !== 'unit' || e.hp <= 0 || e.transportId !== null || !isEntityVisibleTo(sim, vis, localNationId, e)) continue;
+      const firing = e.lastFireTick >= 0 && sim.tick - e.lastFireTick < FIGHTING_TICKS;
+      if (firing || relationOf(sim, localNationId, e.ownerId) === 'enemy') fighters.set(e.id, { x: e.x / SUBTILES_PER_TILE, y: e.y / SUBTILES_PER_TILE, firing });
+    }
+    for (const [id, f] of fighters) {
+      const target = f.firing ? sim.getEntity(id)?.lastFireTargetId : null;
+      if (target !== null && target !== undefined) f.foe = fighters.get(target);
+    }
+    const all = [...fighters.values()];
+    const fight = elsewhere || !at ? fightNear(all, at) : fightAt(all, at);
+    if (fight.length < 2) return false;
+    this.views.frameFight(fight);
+    return true;
   }
 
   /**
@@ -4925,23 +4952,6 @@ export class GameController {
    * Warn alerts count too (polish loop 28): 'Units under attack' and 'Ally base under attack' have a
    * spot, and the alert chips already offer them as 'go there'.
    */
-  /** Fly to a view of the whole fight at a place; false when nobody fights there now, or the player is on a unit. */
-  private frameFightAt(at: { x: number; y: number }): boolean {
-    if (!this.views.battle || this.views.pilot) return false;
-    const { sim, localNationId } = this;
-    const vis = this.viewVisibility();
-    const fighters: { x: number; y: number }[] = [];
-    for (const e of sim.state.entities) {
-      if (e.kind !== 'unit' || e.hp <= 0 || e.transportId !== null || !isEntityVisibleTo(sim, vis, localNationId, e)) continue;
-      const foe = relationOf(sim, localNationId, e.ownerId) === 'enemy';
-      if (foe || (e.lastFireTick >= 0 && sim.tick - e.lastFireTick < FIGHTING_TICKS)) fighters.push({ x: e.x / SUBTILES_PER_TILE, y: e.y / SUBTILES_PER_TILE });
-    }
-    const fight = fightAt(fighters, at);
-    if (fight.length < 2) return false;
-    this.views.frameFight(fight);
-    return true;
-  }
-
   private latestPlacedAlert(kinds?: ReadonlySet<string>): MatchAlert | null {
     let best: MatchAlert | null = null;
     for (const a of this.audio.alerts) {

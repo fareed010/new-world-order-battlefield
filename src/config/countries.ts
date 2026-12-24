@@ -227,7 +227,7 @@ export const COUNTRIES = {
       {
         name: 'Rapid Construction',
         description: 'Prefab bases go up fast and for less.',
-        economy: { structureBuildTimePct: 85, structureCostPct: 88 },
+        economy: { structureBuildTimePct: 85, structureCostPct: 84 },
       },
     ],
     exclusiveUnits: [
@@ -342,7 +342,7 @@ export const COUNTRIES = {
         name: 'Manufacturing Scale',
         description: 'High-volume production makes infantry cheap and quick to field.',
         unitModifiers: [
-          { label: 'Infantry cost -20%', scope: { categories: ['infantry'] }, stat: 'cost', pct: 80 },
+          { label: 'Infantry cost -18%', scope: { categories: ['infantry'] }, stat: 'cost', pct: 82 },
           { label: 'Infantry train 20% faster', scope: { categories: ['infantry'] }, stat: 'buildTimeTicks', pct: 80 },
         ],
       },
@@ -474,7 +474,7 @@ export const COUNTRIES = {
         description: 'Every unit spots a little further and aims at the weak points.',
         unitModifiers: [
           { label: 'All units sight +1', scope: {}, stat: 'sightTiles', flat: 1 },
-          { label: 'All units damage +18%', scope: {}, stat: 'weapon.damage', pct: 118 },
+          { label: 'All units damage +17%', scope: {}, stat: 'weapon.damage', pct: 117 },
         ],
       },
     ],
@@ -650,7 +650,7 @@ export const COUNTRIES = {
         name: 'Winter Hardened',
         description: 'Everything on the ground takes more punishment.',
         unitModifiers: [
-          { label: 'Infantry HP +5%', scope: { categories: ['infantry'] }, stat: 'hp', pct: 105 },
+          { label: 'Infantry HP +10%', scope: { categories: ['infantry'] }, stat: 'hp', pct: 110 },
           { label: 'Vehicle armor +5', scope: { categories: ['vehicle'] }, stat: 'armor', flat: 5 },
         ],
       },
@@ -709,12 +709,12 @@ export const COUNTRIES = {
       {
         name: 'Energy Reserves',
         description: 'Plentiful energy powers the base and pays for every load of ore.',
-        economy: { powerOutputPct: 115, harvestYieldPct: 103 },
+        economy: { powerOutputPct: 115, harvestYieldPct: 104 },
       },
       {
         name: 'Steel and Vehicle Industry',
         description: 'Domestic steel mills and car plants keep vehicles cheap.',
-        unitModifiers: [{ label: 'Vehicle cost -5%', scope: { categories: ['vehicle'] }, stat: 'cost', pct: 95 }],
+        unitModifiers: [{ label: 'Vehicle cost -6%', scope: { categories: ['vehicle'] }, stat: 'cost', pct: 94 }],
       },
     ],
     exclusiveUnits: [
@@ -787,19 +787,6 @@ export const EARLIER_COUNTRIES: Readonly<Partial<Record<PlayableCountryId, Count
         ],
       },
       COUNTRIES.china.passives[1],
-    ],
-  }),
-  russia: country({
-    ...COUNTRIES.russia,
-    passives: [
-      {
-        ...COUNTRIES.russia.passives[0],
-        unitModifiers: [
-          { label: 'Infantry HP +10%', scope: { categories: ['infantry'] }, stat: 'hp', pct: 110 },
-          { label: 'Vehicle armor +5', scope: { categories: ['vehicle'] }, stat: 'armor', flat: 5 },
-        ],
-      },
-      COUNTRIES.russia.passives[1],
     ],
   }),
   iran: country({

@@ -340,8 +340,11 @@ export const PARKED_HOLD_MS = 45_000;
  * 93: (globe loop 109) bigger fights (MatchConfig.bigFights, src/config/bigFights.ts): larger armies that split their fire,
  *     keep their distance and hold a line, front armour, AI attacks that form up first, and for a driven unit heavy shells
  *     that can be dodged and field repair out of contact. Matches without the setting play as before.
+ * 94: (globe loop 111) with bigFights a Regular AI brings up to three guns that fire in an arc from minute eight, and
+ *     Seasoned decides more quickly and sends no trickle after a wave; every nation's bonuses changed by a few percent, so
+ *     that they are even at Regular as well. Older matches play as before.
  */
-export const SIM_VERSION = 93;
+export const SIM_VERSION = 94;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

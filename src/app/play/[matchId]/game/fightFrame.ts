@@ -9,8 +9,16 @@ const FILL = 0.94;
 const REACH = 9;
 const NEXT = 5.5;
 
-/** Those of `units` that belong to the fight at `at`: near it, or near another who does. */
-export function fightAt<T extends Point>(units: readonly T[], at: Point): T[] {
+/** A unit in or near a fight. */
+export interface Fighter extends Point {
+  /** Whom it shoots at: two lines that fire at each other are one fight, however far apart they stand. */
+  foe?: Fighter;
+  /** It fired a moment ago. */
+  firing?: boolean;
+}
+
+/** Those of `units` that belong to the fight at `at`: near it, near another who does, or in a duel with one. */
+export function fightAt<T extends Fighter>(units: readonly T[], at: Point): T[] {
   const rest = new Set(units);
   const fight: T[] = [];
   const near = (p: Point, room: number) => {
@@ -20,9 +28,32 @@ export function fightAt<T extends Point>(units: readonly T[], at: Point): T[] {
       fight.push(u);
     }
   };
+  const join = (u: T | undefined) => {
+    if (u && rest.delete(u)) fight.push(u);
+  };
   near(at, REACH);
-  for (let i = 0; i < fight.length; i++) near(fight[i], NEXT);
+  for (let i = 0; i < fight.length; i++) {
+    const one = fight[i];
+    near(one, NEXT);
+    for (const u of [...rest]) if (u === one.foe || u.foe === one) join(u);
+  }
   return fight;
+}
+
+/** The fight at `at`; where nobody shoots any more, the one with the most guns firing anywhere. Empty = no fight at all. */
+export function fightNear<T extends Fighter>(units: readonly T[], at: Point | null): T[] {
+  const guns = (fight: readonly T[]) => fight.filter((u) => u.firing).length;
+  const here = at ? fightAt(units, at) : [];
+  if (guns(here)) return here;
+  let best: T[] = [];
+  const seen = new Set<T>();
+  for (const u of units) {
+    if (!u.firing || seen.has(u)) continue;
+    const fight = fightAt(units, u);
+    for (const f of fight) seen.add(f);
+    if (guns(fight) > guns(best)) best = fight;
+  }
+  return best;
 }
 
 /** Middle of the points, and the zoom at which all of them fit into the part of the view no panel covers. */

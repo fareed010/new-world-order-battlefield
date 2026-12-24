@@ -33,8 +33,9 @@ import { canonicalJson, fnv1a32 } from '@/shared/contentHash';
  * Re-recorded in globe loop 61 (SIM_VERSION 85): the balance pass on the five playable nations.
  */
 const STATS_FINGERPRINT = '96e6dfb7';
-/** The same for matches with MatchConfig.bigFights (SIM_VERSION 93), whose nations and trees have numbers of their own. */
-const BIG_STATS_FINGERPRINT = '1a2219ae';
+/** The same for matches with MatchConfig.bigFights (SIM_VERSION 93), whose nations and trees have numbers of their own.
+ * Re-recorded in globe loop 111 (SIM_VERSION 94): bonuses of all five nations. */
+const BIG_STATS_FINGERPRINT = '0cbfdf75';
 
 const TEXT_FIELDS = new Set(['name', 'description', 'tagline', 'passiveName']);
 
