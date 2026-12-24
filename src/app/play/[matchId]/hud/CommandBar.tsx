@@ -6,7 +6,8 @@ import type { HudSnapshot } from '../game/controller';
 import { conditionText } from '../game/hudText';
 import { useArmedConfirm } from '../useArmedConfirm';
 import { useArmyKey } from '../useArmyKey';
-import { Figure, HudButton, HudFact, HudLabel, HudNote, KeyCap, PANEL, STRIP } from './ui';
+import SelectionTiles from './SelectionTiles';
+import { Figure, HudButton, HudLabel, HudNote, KeyCap, PANEL, STRIP } from './ui';
 
 export const CONDITION_TONE = { healthy: 'text-[var(--ok)]', building: 'text-[var(--cta)]', damaged: 'text-[var(--warn)]', critical: 'text-[var(--err)]' } as const;
 const SELL_CONFIRM_S = 4;
@@ -24,6 +25,8 @@ export interface SelectionActions {
 }
 
 export interface CommandActions extends SelectionActions {
+  /** Keep only one kind of what is selected. */
+  onKeep: (typeId: string) => void;
   onGroup: (n: number) => void;
   onArmy: () => void;
   onBase: () => void;
@@ -123,25 +126,23 @@ export default function CommandBar({ hud, orders, actions: a }: { hud: HudSnapsh
       <section aria-label="Commands" className="flex flex-col gap-1">
         {(sel.count > 0 || info) && (
           <div className={`${STRIP} flex h-[50px] items-center gap-3 overflow-hidden pl-5 pr-6`}>
-            {sel.iconId && <HardwareIcon id={sel.iconId} className="h-7 w-14 text-[var(--text-strong)]" />}
-            <div className="min-w-0 flex-1">
+            {sel.types.length > 0 && <SelectionTiles sel={sel} onKeep={a.onKeep} />}
+            {sel.types.length === 0 && sel.iconId && <HardwareIcon id={sel.iconId} className="h-7 w-14 text-[var(--text-strong)]" />}
+            {(sel.types.length === 0 || info) && <div className={`min-w-0 ${sel.types.length > 1 ? 'max-w-[34%]' : 'flex-1'}`}>
+              {sel.types.length === 0 && (
               <div className="flex items-baseline gap-2.5">
                 <HudLabel className={info ? 'truncate' : 'line-clamp-2 leading-[18px]'} title={sel.label || undefined}>
                   {sel.label || 'Nothing selected'}
                 </HudLabel>
                 {sel.condition && <span className={`hud-fact shrink-0 first-letter:uppercase ${CONDITION_TONE[sel.condition]}`}>{conditionText(sel)}</span>}
-                {sel.rankName && (
-                  <HudFact className="shrink-0">
-                    {sel.rankName}, {sel.kills} {sel.kills === 1 ? 'kill' : 'kills'}
-                  </HudFact>
-                )}
               </div>
+              )}
               {info && (
-                <div className="mt-0.5 truncate text-[12px] leading-[15px] text-[var(--text-muted)]" title={info}>
+                <div className={`text-[12px] leading-[15px] text-[var(--text-muted)] ${sel.types.length ? 'line-clamp-2' : 'mt-0.5 truncate'}`} title={info}>
                   {info}
                 </div>
               )}
-            </div>
+            </div>}
           </div>
         )}
         {orders && <div className={PANEL}>{orders}</div>}

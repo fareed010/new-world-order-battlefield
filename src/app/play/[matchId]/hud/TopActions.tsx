@@ -53,6 +53,7 @@ export default function TopActions({
       e.preventDefault();
       e.stopPropagation();
       setMenu(false);
+      root.current?.querySelector('button')?.focus();
     };
     window.addEventListener('pointerdown', onDown);
     window.addEventListener('keydown', onKey, true);

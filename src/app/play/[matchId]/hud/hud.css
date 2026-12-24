@@ -10,7 +10,7 @@
  *                HudTab     one of a few, always one chosen (views, build categories, speeds)
  *      Read      Figure     a number: size l | m | s, tone; digits keep their width
  *                Ticker     a whole number that runs to its new value (money)
- *                Meter      a level from 0 to 1 in slanted blocks
+ *                Meter      a level from 0 to 1 in slanted blocks (SelectionTiles: what is selected)
  *                HudLabel   a heading or name, HudFact a short line under it, HudNote a sentence on a plate
  *                KeyCap     a key; its text colour is the colour of the cap; touch screens never show it
  *      Over the bare world, with no plate: add `hud-bare`.
@@ -104,8 +104,8 @@
     padding: 9px 16px 10px 14px;
     border-left: 5px solid var(--edge, var(--steel));
     background: var(--plate);
-    font-size: 14px;
-    line-height: 1.35;
+    font: 600 18px / 1.12 var(--display);
+    letter-spacing: 0.02em;
     color: var(--text-strong);
   }
   .hud-meter {
@@ -249,6 +249,31 @@
     -webkit-text-fill-color: var(--bone);
   }
 
+  /* One kind of the selected units: picture and number over their hull. */
+  .hud-tile {
+    --face: var(--wash);
+    position: relative;
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    justify-content: center;
+    gap: 5px;
+    min-width: 56px;
+    max-width: 104px;
+    height: 44px;
+    padding: 0 8px 0 9px;
+    background: var(--face);
+    color: var(--text-strong);
+    cursor: pointer;
+  }
+  .hud-tile:hover {
+    --face: var(--wash-hover);
+  }
+  .hud-tile:is(:focus-visible, :active) {
+    --face: var(--lit);
+    outline: none;
+  }
+
   /* A build card: the thing itself is what you look at; name, price and one line of state around it. */
   .hud-card {
     --bar: transparent;
@@ -275,6 +300,10 @@
   }
   .hud-card[aria-disabled='true']:not([data-poor]) {
     --face: transparent;
+  }
+  /* Not enough money yet is no danger: it only steps back. */
+  .hud-card[data-poor] {
+    color: var(--text-muted);
   }
   .hud-card[data-next] {
     --bar: var(--cta);

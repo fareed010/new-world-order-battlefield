@@ -48,7 +48,10 @@ export default function WideHud({
   offer,
   onNoticeDone,
   onPointerUp,
+  scale,
 }: {
+  /** HUD_SCALE for this window. */
+  scale: number;
   hud: HudSnapshot;
   ctrl: GameController;
   nationId: string;
@@ -94,7 +97,7 @@ export default function WideHud({
     />
   );
   return (
-    <div data-hud="wide" className={`pointer-events-none absolute inset-0 z-[5] ${lost ? 'opacity-40 grayscale' : inert ? 'opacity-40' : ''}`} inert={inert || lost} onPointerUp={onPointerUp}>
+    <div data-hud="wide" className={`pointer-events-none absolute inset-0 z-[5] ${lost ? 'opacity-40 grayscale' : inert ? 'opacity-40' : ''}`} style={{ zoom: scale }} inert={inert || lost} onPointerUp={onPointerUp}>
       <div className="absolute left-3 top-3">
         <HudErrorBoundary>
           <ResourceBar hud={hud} nationId={nationId} matchLabel={matchLabel} />
@@ -163,6 +166,7 @@ export default function WideHud({
               hud={hud}
               orders={commanding ? orders : null}
               actions={{
+                onKeep: (typeId) => ctrl.keepType(typeId),
                 onGroup: (n) => ctrl.recallGroup(n),
                 onArmy: () => ctrl.selectArmy(true),
                 onBase: () => ctrl.centerOnHome(),

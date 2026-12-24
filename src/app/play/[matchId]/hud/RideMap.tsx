@@ -7,7 +7,7 @@ import { HudButton, HudLabel, PANEL, POPOVER } from './ui';
 const REDRAW_MS = 250;
 
 /** The whole map over a ridden unit's view. On a touch screen a tap on it sends the unit there. */
-export default function RideMap({ ctrl, touch, narrow }: { ctrl: GameController; touch: boolean; narrow: boolean }) {
+export default function RideMap({ ctrl, touch }: { ctrl: GameController; touch: boolean }) {
   const map = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const draw = () => {
@@ -18,13 +18,14 @@ export default function RideMap({ ctrl, touch, narrow }: { ctrl: GameController;
     return () => clearInterval(id);
   }, [ctrl]);
   if (!touch)
+    // As large as it can be beside the crosshair.
     return (
-      <div className={`${PANEL} pointer-events-none p-[3px] ${narrow ? 'w-[220px]' : 'w-[280px]'}`}>
+      <div className={`${PANEL} pointer-events-none w-[min(46vw,88vh)] p-[3px]`}>
         <canvas ref={map} aria-label="Map" className="block w-full bg-[var(--bg)]" style={{ aspectRatio: '2 / 1' }} />
       </div>
     );
   return (
-    <section aria-label="Whole map" className={`${POPOVER} absolute inset-x-2 top-[66px] z-30 mx-auto max-w-[560px] short:max-w-[min(440px,52vw)]`}>
+    <section aria-label="Whole map" className={`${POPOVER} absolute inset-x-2 top-[66px] z-30 mx-auto max-w-[560px] short:max-w-[min(440px,52vw,calc(200vh-410px))]`}>
       <header className="flex h-[50px] items-center pl-4 pr-1">
         <HudLabel className="min-w-0 flex-1 truncate">Tap a place to drive there</HudLabel>
         <HudButton label="Close" onClick={() => ctrl.views.toggleMap()} />

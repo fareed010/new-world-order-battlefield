@@ -1,6 +1,6 @@
 'use client';
 
-import { startTransition, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { nationOfSeat, type MatchConfig, type PlayerId } from '@/shared/types';
 import type { SkirmishBot } from '@/engine';
@@ -63,7 +63,7 @@ import { useBattleWorld } from './useBattleWorld';
 import { useEarthLanding } from './useEarthLanding';
 import type { Insets } from './game/iso';
 import { breakNotices, pendingOffers } from './game/diplomacy';
-import { HUD_INSETS, NARROW_QUERY, PHONE_INSETS, PHONE_SIDEWAYS_INSETS, STACK_QUERY, TIGHT_QUERY } from './hud/hudLayout';
+import { HUD_INSETS, HUD_SCALE, HUGE_QUERY, LARGE_QUERY, NARROW_QUERY, PHONE_INSETS, PHONE_SIDEWAYS_INSETS, STACK_QUERY, TIGHT_QUERY } from './hud/hudLayout';
 import { useDiplomacyToasts } from './useDiplomacyToasts';
 import { useMedia } from './useMedia';
 import { useReducedMotion } from '@/app/shell/useReducedMotion';
@@ -94,6 +94,8 @@ export interface GameCanvasProps {
  * The Simulation / LockstepLoop live in GameController (plain TS), never in React state.
  */
 /** How wide a status line of the left HUD column may be. */
+/** How long the touch briefing stands before the first order takes its place, s. */
+const BRIEFING_S = 14;
 const HUD_CHIP = 'w-fit max-w-[calc(100vw-1rem)] short:max-w-[calc(50vw-0.75rem)]';
 /**
  * A HUD chip held to the left column's width (the Field orders panel, 17rem). Playtest 8: HUD_CHIP's
@@ -170,7 +172,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const simpleChoice = useSyncExternalStore(simpleControls.subscribe, simpleControls.get, () => simpleControls.initial);
   const ordersChoice = useSyncExternalStore(fieldOrders.subscribe, fieldOrders.get, () => fieldOrders.initial);
 
-  const restInsets = !narrow ? HUD_INSETS : sideways ? PHONE_SIDEWAYS_INSETS : PHONE_INSETS;
+  const large = useMedia(LARGE_QUERY);
+  const huge = useMedia(HUGE_QUERY);
+  const scale = huge ? HUD_SCALE.huge : large ? HUD_SCALE.large : HUD_SCALE.normal;
+  const wideInsets = useMemo(() => ({ ...HUD_INSETS, top: HUD_INSETS.top * scale, bottom: HUD_INSETS.bottom * scale }), [scale]);
+  const restInsets = !narrow ? wideInsets : sideways ? PHONE_SIDEWAYS_INSETS : PHONE_INSETS;
   // Before attach, so the first frame already centres the base in the part of the view the HUD leaves clear.
   useEffect(() => {
     ctrl.setInsets(restInsets);
@@ -951,6 +957,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               ? 'Click a unit or building, or drag a box around several'
               : null;
 
+  /** A touch screen's first words: what wins and how to move. The orders take their place. */
+  const briefing = touch && !touchTipClosed && !hud.orderGiven && !hud.controlsOpen && !hud.placing && hud.cursorMode === 'normal' && !hud.powerTargeting && hud.elapsedSeconds < BRIEFING_S && !(sideways && mapOpen);
+
   const fieldOrdersPanel = showOrders && !finished && !hud.localDefeated ? (
     <FieldOrders
       structures={hud.structures}
@@ -986,6 +995,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       lastAttackLostReason={hud.lastAttackLostReason ?? null}
       lastAttackLostToDefences={hud.lastAttackLostToDefences ?? false}
       attackUnderway={hud.attackUnderway ?? null}
+      fight={hud.fight ?? null}
       onRecall={() => ctrl.recallArmy()}
       oreLow={hud.baseOre?.low ?? false}
       mcv={hud.mcv}
@@ -1059,7 +1069,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   }
 
   return (
-    <div className="fixed inset-0 flex select-none overflow-hidden bg-[var(--bg)] text-[var(--text)]">
+    <div data-results={resultsUp || undefined} className="fixed inset-0 flex select-none overflow-hidden bg-[var(--bg)] text-[var(--text)]">
       <div className="relative min-w-0 flex-1">
         {/* The 3D battlefield; the canvas above it takes the input and draws the markings (or the 2D battlefield). */}
         <div ref={worldRef} aria-hidden className="absolute inset-0" />
@@ -1072,8 +1082,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
 
         {/* A render error in a HUD piece stays here (canvas and seat survive), not in app/error.tsx. */}
         <HudErrorBoundary>
-        {hud.view && !hud.view.opening && (finished ? dismissedResults : !hud.localDefeated) && !connectionLost && !forfeit && !backConfirmShown && (
-          <div className={`absolute z-[6] ${narrow ? (riding ? 'right-2 top-2 z-20' : 'right-2 top-1/2 -translate-y-1/2 short:top-[42%]') : riding ? 'right-3 top-3' : tight ? 'left-[max(50%,620px)] top-3 -translate-x-1/2 max-[1159px]:z-[4] max-[1159px]:left-auto max-[1159px]:right-3 max-[1159px]:top-[68px] max-[1159px]:translate-x-0' : 'left-[max(50%,696px)] top-3 -translate-x-1/2'}`}>
+        {hud.view && !hud.view.opening && (finished ? dismissedResults : !hud.localDefeated) && !connectionLost && !forfeit && !backConfirmShown && !(narrow && mapOpen && !riding && !hudFolded) && (
+          // On a phone the open map stands where these buttons do.
+          <div inert={hud.controlsOpen} style={{ zoom: narrow || riding ? 1 : scale }} className={`absolute z-[6] ${narrow ? (riding ? 'right-2 top-2 z-20' : 'right-2 top-1/2 -translate-y-1/2 short:top-[42%]') : riding ? 'right-3 top-3' : tight ? 'left-[max(50%,620px)] top-3 -translate-x-1/2 max-[1159px]:z-[4] max-[1159px]:left-auto max-[1159px]:right-3 max-[1159px]:top-[68px] max-[1159px]:translate-x-0' : 'left-[max(50%,696px)] top-3 -translate-x-1/2'}`}>
             <ViewSwitch view={hud.view} views={ctrl.views} compact={narrow || tight} column={narrow && !riding} watching={finished} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
           </div>
         )}
@@ -1093,9 +1104,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             Field orders sit above every chip that comes and goes (polish loop 33: a 'Structure online'
             alert or the placing chip moved its BUILD button under the cursor). */}
         <div
+          inert={hud.controlsOpen}
           className="pointer-events-none absolute flex flex-col items-start gap-2"
           // Between the top row and the bottom edge; on wide windows above the command bar.
-          style={narrow ? { top: 60, bottom: 8, left: 8, right: 8 } : { top: 72, bottom: stacked ? 356 : 216, left: 12, right: '50%', marginRight: 220 }}
+          style={narrow ? { top: 60, bottom: 8, left: 8, right: 8 } : { top: 72, bottom: stacked ? 356 : 216, left: 12, right: '50%', marginRight: 220, zoom: scale }}
         >
           {!finished && !aimingTouch && <SuperweaponTimers hud={hud} ctrl={ctrl} touch={touch} fold={!narrow} />}
           {campaignId && !finished && !hud.localDefeated && !aimingTouch && !(narrow && hud.placing) && (
@@ -1107,12 +1119,12 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           {narrow && fieldOrdersPanel && (
             // Playtest 10 (phone): aiming a support power, the orders, banner, CANCEL and alerts left under half
             // the map to aim in. The orders step aside then too.
-            <div className={touch && (hud.placing || hud.powerTargeting) ? 'hidden' : sheetOpen && sideways ? 'max-w-[calc(50vw-1rem)]' : 'contents'}>
+            <div className={(touch && (hud.placing || hud.powerTargeting)) || briefing || (hud.fight === 'base' && hud.alerts.length > 0) ? 'hidden' : sheetOpen && sideways ? 'max-w-[calc(50vw-1rem)]' : 'contents'}>
             {fieldOrdersPanel}
             </div>
           )}
 
-          <div className="flex flex-col items-start gap-1 text-[13px]">
+          <div data-keep className="flex flex-col items-start gap-1 text-[13px]">
             {/* On wide windows the notice slot says these, one at a time (hud/NoticeSlot.tsx). */}
             {narrow && aim && <HudNote tone="main" className={HUD_CHIP}>{aim}</HudNote>}
             {narrow && placingPowerWarning && (
@@ -1150,12 +1162,13 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                   <span aria-hidden>{n.text}</span>
                 </HudNote>
               ))}
-            {/* Visual twin of the voice alerts (works with sound off). Phones: at most two, one while
-                placing or aiming, so the map stays clear. */}
+            {/* Visual twin of the voice alerts (works with sound off). Phones: one, and how many
+                more there are, so the map stays clear. */}
             {narrow && !finished && !hud.localDefeated && (
               <AlertSlot
                 compact
-                alerts={hud.alerts.slice(0, hud.placing || hud.powerTargeting ? 1 : 2)}
+                alerts={hud.alerts.slice(0, 1)}
+                more={hud.alerts.length - 1}
                 breaks={breakNotices(hud.diplomacy?.leave.leavingInS ?? null, hud.players)}
                 spaceId={spaceAlertId}
                 onGo={(id) => ctrl.jumpToAlert(id)}
@@ -1178,11 +1191,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 card. It closes with its X, after the first order, and while the Controls card is open.
                 Polish loop 48: one briefing chip (short objective over a short tip, one X) as wide as the
                 screen allows; the separate objective and 17rem tip chips stacked to ~27% of a 390x844 phone. */}
-            {touch && !touchTipClosed && !hud.orderGiven && !hud.controlsOpen && !hud.placing && hud.cursorMode === 'normal' && !hud.powerTargeting && hud.elapsedSeconds < (sideways ? 30 : 90) && !(sideways && mapOpen) && (
+            {briefing && (
               // Playtest 10 (844x390): the 40 px X made a one-line chip two lines tall with the X sitting low.
               // Centred, with negative margins so the touch target no longer sets the chip's height.
               <HudNote tone="main" className={`flex items-center gap-1 ${HUD_CHIP}`}>
-                <span className="flex flex-col py-0.5">
+                <span className="hud-label flex flex-col gap-1 py-0.5">
                   {/* Stays as long as the briefing chip (playtest 11: it went after ~5 s, often while a toast covered it). */}
                   {!finished && !hud.localDefeated && (
                     <span role="status" className="text-[var(--cta)]">
@@ -1233,7 +1246,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               <HudButton label={hud.armyFollow === 'following' ? 'Following army' : 'Watch army'} on={hud.armyFollow === 'following'} aria-pressed={hud.armyFollow === 'following'} onClick={() => ctrl.toggleFollowArmy()} />
             )}
             </div>
-            {narrow && firstRide && <FirstRide name={firstRide} views={ctrl.views} narrow onDone={() => canvasRef.current?.focus({ preventScroll: true })} />}
+            {narrow && firstRide && hud.selection.count === 0 && hud.alerts.length === 0 && !briefing && <FirstRide name={firstRide} views={ctrl.views} narrow onDone={() => canvasRef.current?.focus({ preventScroll: true })} />}
             {phoneHud && (
               <div className={`w-full ${sheetOpen ? 'invisible short:visible' : ''}`}>
                 <PhoneDock
@@ -1250,6 +1263,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                     />
                   }
                   actions={{
+                    onKeep: (typeId) => ctrl.keepType(typeId),
                     onArmy: () => ctrl.selectArmy(true),
                     onBase: () => ctrl.centerOnHome(),
                     onMove: () => ctrl.armPlainMove(),
@@ -1283,7 +1297,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           <div
             data-hud="phone"
             className={connectionLost ? 'opacity-40 grayscale' : backConfirmShown || forfeit ? 'opacity-40' : ''}
-            inert={connectionLost || backConfirmShown || !!forfeit}
+            inert={connectionLost || backConfirmShown || !!forfeit || hud.controlsOpen}
             onPointerUp={refocusBattlefield}
           >
             <div className="pointer-events-none absolute inset-x-2 top-2 z-30 flex justify-between gap-1">
@@ -1331,6 +1345,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         )}
         {!narrow && (
           <WideHud
+            scale={scale}
             touch={touch}
             aimWarning={placingPowerWarning}
             lesson={lesson}
@@ -1357,7 +1372,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             onLeave={guardBack ? () => setBackConfirm(true) : leave}
             leaveLabel={isSkirmish ? 'Leave skirmish' : 'Leave match'}
             onMenu={setMenuOpen}
-            inert={backConfirmShown || !!forfeit}
+            inert={backConfirmShown || !!forfeit || hud.controlsOpen}
             lost={connectionLost && !finished}
             onPointerUp={refocusBattlefield}
           />
@@ -1371,6 +1386,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             pause={isSkirmish}
             diplomacy
             simple={simple}
+            start={riding ? (hud.view?.pad ? 'pad' : 'riding') : hud.deck.armed || sheetOpen ? 'build' : 'command'}
             goal={CAMPAIGN.find((op) => op.id === campaignId)?.objective}
             onSimpleChange={(on) => simpleControls.set(on)}
             onClose={() => ctrl.toggleControls(false)}

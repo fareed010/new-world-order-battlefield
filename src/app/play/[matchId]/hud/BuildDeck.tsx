@@ -17,21 +17,21 @@ export const CARD_HEIGHT_CLASS = 'h-[116px]';
 const CARD_NAME: Readonly<Record<string, string>> = { mcv: 'MCV (base)' };
 
 /** The one line under the name: what this card is doing or what it needs, in words. */
-export function cardStatus(c: DeckCard, credits: number, lowPower: boolean): { text: string; tone: 'plain' | 'bad' | 'busy' | 'warn' } {
+export function cardStatus(c: DeckCard, credits: number, lowPower: boolean): { text: string; tone: 'plain' | 'busy' | 'warn' } {
   const slow = lowPower ? 2 : 1;
   const left = (frac: number) => clock(Math.ceil((1 - frac) * (c.item.buildSeconds ?? 0) * slow));
   if (c.item.heldBy) return { text: c.item.heldBy, tone: 'plain' };
   if (c.kind === 'structure' && c.item.constructing !== null) return { text: `Building ${left(c.item.constructing)}`, tone: 'busy' };
-  if (c.kind === 'unit' && c.item.waitingForFunds) return { text: 'Waiting for funds', tone: 'bad' };
+  if (c.kind === 'unit' && c.item.waitingForFunds) return { text: 'Waiting for funds', tone: 'warn' };
   if (c.kind === 'unit' && c.item.repeat && c.item.repeatSavingFor) return { text: `Saving for ${c.item.repeatSavingFor}`, tone: 'warn' };
   if (c.kind === 'unit' && c.item.progress !== null) return { text: `Training ${left(c.item.progress)}`, tone: 'busy' };
   if (c.kind === 'unit' && c.item.queued > 0) return { text: 'In the queue', tone: 'busy' };
-  if (c.item.reason === 'Insufficient funds') return { text: `Need $${Math.max(1, c.item.cost - credits).toLocaleString('en-US')} more`, tone: 'bad' };
+  if (c.item.reason === 'Insufficient funds') return { text: `Need $${Math.max(1, c.item.cost - credits).toLocaleString('en-US')} more`, tone: 'plain' };
   if (!c.item.available) return { text: (c.item.reason ?? 'Unavailable').replace(/^Requires /, 'Needs '), tone: 'plain' };
   return { text: clock((c.item.buildSeconds ?? 0) * slow), tone: 'plain' };
 }
 
-const STATUS_TONE: Record<ReturnType<typeof cardStatus>['tone'], Tone> = { plain: 'dim', bad: 'err', busy: 'main', warn: 'warn' };
+const STATUS_TONE: Record<ReturnType<typeof cardStatus>['tone'], Tone> = { plain: 'dim', busy: 'main', warn: 'warn' };
 
 export function BuildCard({
   card,
@@ -122,11 +122,11 @@ export function BuildCard({
             {armed && !cursor && <KeyCap k={String(n)} className={active ? '' : 'text-[var(--cta)]'} />}
             {count > 0 && <Figure size="s" tone="main">×{count}</Figure>}
           </span>
-          <Figure size="s" tone={poor ? 'err' : undefined}>
+          <Figure size="s">
             ${item.cost.toLocaleString('en-US')}
           </Figure>
         </span>
-        <HardwareIcon id={item.id} className={`${card.kind === 'unit' ? '-ml-1 pointer-coarse:h-7 pointer-coarse:w-14' : 'mx-auto'} h-8 w-16 ${usable || poor ? '' : 'opacity-60'}`} />
+        <HardwareIcon id={item.id} className={`${card.kind === 'unit' ? '-ml-1 pointer-coarse:h-7 pointer-coarse:w-14' : 'mx-auto'} h-8 w-16 ${poor || !usable ? 'opacity-60' : ''}`} />
         <span className={`mt-auto w-full ${card.kind === 'unit' && (usable || count > 0 || repeat) ? 'pointer-coarse:pr-9' : ''}`}>
           <HudLabel className="line-clamp-2 text-[16px] leading-[14px] tracking-[0.02em]">{CARD_NAME[item.id] ?? item.name}</HudLabel>
           <HudFact tone={STATUS_TONE[status.tone]} className="mt-0.5 line-clamp-2 leading-[13px] tracking-[0.01em]">
@@ -173,6 +173,7 @@ export function CardDetail({ card, hud, touch = false, className }: { card: Deck
   const mac = useIsMac();
   const { item } = card;
   const status = cardStatus(card, hud.credits, hud.lowPower);
+  const poor = item.reason === 'Insufficient funds';
   const balance = hud.powerProduced - hud.powerConsumed + hud.powerPending;
   const lines: { text: string; cls?: string }[] = [];
   if (card.kind === 'structure') {
@@ -204,7 +205,7 @@ export function CardDetail({ card, hud, touch = false, className }: { card: Deck
           {l.text}
         </p>
       ))}
-      {!cardUsable(card) && <p className={`mt-1 font-medium ${status.tone === 'bad' ? 'text-[var(--err)]' : 'text-[var(--cta)]'}`}>{status.text}</p>}
+      {!cardUsable(card) && <p className={`mt-1 font-medium ${poor ? 'text-[var(--text-strong)]' : 'text-[var(--cta)]'}`}>{status.text}</p>}
     </div>
   );
 }
@@ -227,7 +228,7 @@ export function DeckTabs({ hud, nextId, onTab }: { hud: HudSnapshot; nextId: str
             chosen={on}
             onClick={() => onTab(t.id)}
             title={usable ? undefined : `${t.label}: another commander's job`}
-            className={`h-full flex-auto gap-1 px-1.5 max-[480px]:px-1 max-[480px]:text-[15px] max-[480px]:tracking-[0.01em] ${usable ? '' : 'opacity-60'}`}
+            className={`h-full flex-auto gap-1 px-1.5 max-[480px]:px-1 max-[480px]:text-[15px] max-[480px]:tracking-[0.01em] short:max-[760px]:px-0.5 short:max-[760px]:text-[15px] short:max-[760px]:tracking-normal ${usable ? '' : 'opacity-60'}`}
           >
             {!usable && <Glyph id="lock" className="h-3.5 w-3.5" />}
             {busy > 0 && (

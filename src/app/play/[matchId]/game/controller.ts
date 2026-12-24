@@ -108,7 +108,9 @@ import { isTextEntry } from '@/app/audio/textEntry';
 import { clampCamera, clearRect, focusOffset, gridToScreen, gridToWorld, homeCameraY, screenToGrid, screenToTile, screenToWorld, stretchY, worldToGrid, type Camera, type Insets, type Point } from './iso';
 import type { BattleView } from '../game3d/BattleView';
 import { LandingGround, canBeLifted, hasAirlift, planAirlift } from './airliftPlan';
-import { drawDriveHud, drawRideMarker } from './driveHud';
+import { drawDriveHud, drawRideMarker, driveBoxes } from './driveHud';
+import { HudBoxes, type Box } from '../game3d/hudBoxes';
+import { meets } from './keepOut';
 import { CTA, HOSTILE, PLATE, READY, WARN, setFont } from './hudInk';
 import { damageNumbers } from './graphics';
 import { UnitMarks } from './unitMarks';
@@ -159,6 +161,7 @@ import {
   minimapLayout,
   prewarmUnitArt,
   renderFrame,
+  FULL_HEALTH,
   renderMinimap,
   renderMinimapOffline,
   type CompleteFx,
@@ -316,6 +319,8 @@ export interface HudSnapshot {
    * through the assault): units alive of those sent. Null when no attack is running.
    */
   attackUnderway?: AttackUnderway | null;
+  /** Shots are falling on the nation's buildings or on its army, now or a moment ago. */
+  fight?: 'base' | 'army' | null;
   /** Units in the last one-tap ATTACK force that was wiped out (0: none): Field orders' rebuild lesson. */
   lastAttackLost?: number;
   /** The strength of the biggest one-tap ATTACK force wiped out this match (0: none): the next push asks for more. */
@@ -401,6 +406,8 @@ export interface HudSnapshot {
     label: string;
     /** Type id of the most numerous selected type (its silhouette), or null. */
     iconId: string | null;
+    /** What is in it, the most numerous kind first (empty for a single building). `share`: hull left, in twentieths; `hurt`: how many are nearly gone. */
+    types: { id: string; name: string; count: number; share: number; hurt: number }[];
     /** A selected unit this seat commands is armed (Attack-move applies). */
     canAttackMove: boolean;
     /** One own building selected: what Repair and Sell would do to it. */
@@ -714,6 +721,9 @@ const REMNANT_REFRESH_MS = 250;
 /** The placement ghost snaps to a valid spot this many tiles from the pointer (playtest 9). */
 const GHOST_SNAP_TILES = 2;
 /** Alerts the minimap rings (the base or a harvester is being hit). */
+/** A fight is over this long after its last hit; a stray shot at one unit is none. */
+const FIGHT_FRESH_TICKS = 6 * TICK_RATE_HZ;
+const FIGHT_UNITS = 3;
 const ATTACK_ALERT_KINDS: ReadonlySet<string> = new Set(['base_attack', 'harvester_attack']);
 const UNIT_ALERT_KINDS: ReadonlySet<string> = new Set(['units_attack']);
 
@@ -2217,10 +2227,11 @@ export class GameController {
     if (battle) {
       battle.render(input, pilot?.driving ? pilot.drive : null);
       if (!this.artReady) this.worldLoaded(now);
-      if (pilot) {
+      // The battle over, a ridden unit has nothing more to tell.
+      if (pilot && this.finishTick === null) {
         this.drawPilot(ctx, now);
         drawCrossingNames(ctx, this.dpr, this.cam, this.crossings, 1, { x: pilot.drive.x, y: pilot.drive.z, markAt: (x, y, up, out) => battle.markAt(x, y, up, out) });
-        drawMapEvents(ctx, this.dpr, this.cam, this.sim, this.localNationId, { x: pilot.drive.x, y: pilot.drive.z });
+        if (!this.views.mourning) drawMapEvents(ctx, this.dpr, this.cam, this.sim, this.localNationId, { x: pilot.drive.x, y: pilot.drive.z }, this.rideBoxes(now));
       }
       else if (this.views.commanding && !this.finalePlaying) renderOverlay(input);
       else {
@@ -2244,7 +2255,7 @@ export class GameController {
     this.drawRemnants(ctx, now);
     this.drawPings(ctx, now);
     this.drawStrikeIntel(ctx, now);
-    if (this.views.kind !== 'globe') drawMapEvents(ctx, this.dpr, this.cam, this.sim, this.localNationId, null);
+    if (this.views.kind !== 'globe') drawMapEvents(ctx, this.dpr, this.cam, this.sim, this.localNationId, null, this.hudBoxes.at(now));
     this.drawFirstRide(ctx, now);
   }
 
@@ -2254,6 +2265,7 @@ export class GameController {
   }
 
   private readonly tacMap = new TacMap();
+  private readonly hudBoxes = new HudBoxes();
   private unitMarks: { of: BattleView; marks: UnitMarks } | null = null;
   private landmarkCache: { tick: number; marks: Landmark[] } = { tick: -1, marks: [] };
 
@@ -2372,6 +2384,8 @@ export class GameController {
     if (!u) return;
     const a = this.loop.renderAlpha;
     const p = gridToScreen(this.cam, (u.prevX + (u.x - u.prevX) * a) / SUBTILES_PER_TILE, (u.prevY + (u.y - u.prevY) * a) / SUBTILES_PER_TILE);
+    const at: Box = { x0: p.x - 34, y0: p.y - 34 * this.cam.zoom - 50, x1: p.x + 34, y1: p.y - 34 * this.cam.zoom };
+    if (at.y0 < 0 || this.hudBoxes.at(now).some((b) => meets(b, at))) return;
     drawRideMarker(ctx, this.dpr, p.x, p.y - 34 * this.cam.zoom, this.touchInput || window.matchMedia('(pointer: coarse)').matches ? 'DRIVE' : 'V', reducedMotionNow() ? 0 : now);
   }
 
@@ -2390,6 +2404,12 @@ export class GameController {
     if (this.catchingUp || this.sim.tick > OPENING_BEFORE_TICK) this.views.skipOpening();
     else this.views.open(now + this.openingHoldMs);
     this.uiListener?.();
+  }
+
+  /** What stands on the screen of a ridden unit: the HUD's own parts, and what its canvas draws. */
+  private rideBoxes(now: number): Box[] {
+    const { viewW: w, viewH: h } = this.cam;
+    return [...this.hudBoxes.at(now), ...driveBoxes(w, h, this.touchInput || window.matchMedia('(pointer: coarse)').matches)];
   }
 
   private drawPilot(ctx: CanvasRenderingContext2D, now: number): void {
@@ -2426,6 +2446,7 @@ export class GameController {
       pad: this.views.onPad,
       numbers: damageNumbers.get(),
       reducedMotion: reducedMotionNow(),
+      mapOpen: this.views.wholeMap && this.minimapOpen(),
       sees: (e) => isEntityVisibleTo(this.sim, this.viewVisibility(), this.localNationId, e),
       colorOf: this.colorOf,
     });
@@ -2665,7 +2686,8 @@ export class GameController {
     // tap position); a tap on the circle fires.
     if (this.touchInput) this.mouse.inside = false;
     this.audio.targeting();
-    if (powerId === AIRLIFT.id) this.notice(`Airlift, ${AIRLIFT.cost} credits: ${this.touchInput ? 'tap' : 'click'} green ground to land there`);
+    // A touch screen has it in the one line that says what the next tap does (aimText).
+    if (powerId === AIRLIFT.id && !this.touchInput) this.notice(`Airlift, $${AIRLIFT.cost}: click green ground to land there`);
     else if (this.strikeIntel().length) this.notice(this.touchInput ? 'Enemy HQ is marked in red (last intel): tap Enemy HQ to look there, or scout first' : 'Enemy HQ is marked in red (last intel): scout it first, or strike what you can see');
   }
 
@@ -3015,7 +3037,7 @@ export class GameController {
     if (tool === 'repair') {
       if (!mayRepair(this.sim, this.roles, e)) return { id: e.id, kind: 'repair', valid: false, label: this.heldByText(repairDuty(this.sim, e)) };
       const valid = e.complete && (e.repairing || e.hp < e.maxHp);
-      const label = !e.complete ? 'Under construction' : e.repairing ? 'Stop repair' : valid ? 'Repair' : 'Full health';
+      const label = !e.complete ? 'Under construction' : e.repairing ? 'Stop repair' : valid ? 'Repair' : FULL_HEALTH;
       return { id: e.id, kind: 'repair', valid, label };
     }
     if ((this.roles & SELL_DUTY) === 0) return { id: e.id, kind: 'sell', valid: false, label: this.heldByText(SELL_DUTY) };
@@ -3688,6 +3710,18 @@ export class GameController {
     const sent = this.attackGroup.length;
     this.attackLosing = losingFight(live.length, sent, this.fightingStrength(live), this.strengthAgainst(live), this.attackLosing);
     return { live: live.length, sent, losing: this.attackLosing, gathering: !!this.march };
+  }
+
+  private fight(): 'base' | 'army' | null {
+    if (this.finishTick !== null) return null;
+    const { tick, entities } = this.sim.state;
+    let hurt = 0;
+    for (const e of entities) {
+      if (e.ownerId !== this.localNationId || e.hp <= 0 || tick - e.lastHitTick > FIGHT_FRESH_TICKS) continue;
+      if (e.kind === 'structure') return 'base';
+      if (this.isCombatUnit(e)) hurt++;
+    }
+    return hurt >= FIGHT_UNITS || (hurt > 0 && this.attackGroup.length > 0) ? 'army' : null;
   }
 
   /** The last word on the one-tap ATTACK (losingFight): it changes only when the fight clearly turns. */
@@ -5507,6 +5541,30 @@ export class GameController {
     this.uiListener?.();
   }
 
+  /** Keeps only one kind of what is selected. */
+  keepType(typeId: string): void {
+    const before = new Set(this.selection);
+    for (const id of before) if (this.sim.getEntity(id)?.typeId !== typeId) this.selection.delete(id);
+    if (this.selection.size !== before.size) this.cueSelection(before);
+    this.uiListener?.();
+  }
+
+  private selectionTypes(units: readonly Entity[]): HudSnapshot['selection']['types'] {
+    const by = new Map<string, { id: string; name: string; count: number; hp: number; maxHp: number; hurt: number }>();
+    for (const e of units) {
+      if (e.kind !== 'unit') continue;
+      const t = by.get(e.typeId) ?? { id: e.typeId, name: this.sim.getUnitDef(e)?.name ?? e.typeId, count: 0, hp: 0, maxHp: 0, hurt: 0 };
+      t.count++;
+      t.hp += Math.max(0, e.hp);
+      t.maxHp += e.maxHp;
+      if (hpCondition(e.hp / e.maxHp) === 'critical') t.hurt++;
+      by.set(e.typeId, t);
+    }
+    return [...by.values()]
+      .sort((a, b) => b.count - a.count || (a.name < b.name ? -1 : 1))
+      .map(({ id, name, count, hp, maxHp, hurt }) => ({ id, name, count, hurt, share: Math.ceil((hp / Math.max(1, maxHp)) * 20) / 20 }));
+  }
+
   /** Double-click / double-tap a unit: select every own unit of that type on screen. */
   selectSameTypeOnScreen(typeId: string): void {
     const same = this.ownCommandableUnits((e) => {
@@ -6417,7 +6475,7 @@ export class GameController {
     // (viewVisibility), radar or not.
     if (!this.minimapOpen()) {
       renderMinimapOffline(canvas, this.sim.state, window.devicePixelRatio || 1);
-      this.drawEnemyStarts(canvas);
+      this.drawMinimapBases(canvas);
       this.drawMinimapNorth(canvas);
       this.drawMinimapRemnants(canvas);
       this.drawAlertRing(canvas);
@@ -6438,6 +6496,7 @@ export class GameController {
       pilot && { x: pilot.drive.x, y: pilot.drive.z, yaw: pilot.lookYaw },
     );
     drawMinimapCrossings(canvas, this.sim.state, this.cam, this.crossings, window.devicePixelRatio || 1);
+    this.drawMinimapBases(canvas);
     this.drawMinimapNorth(canvas);
     this.drawMinimapRemnants(canvas);
     // Strike aimed (playtest 8): the enemy starts the fog hides, as on the offline minimap.
@@ -6456,35 +6515,35 @@ export class GameController {
     return out;
   }
 
-  /** Radar offline: dimmed diamonds at the enemy start locations ("last known intel"). Display only. */
-  private drawEnemyStarts(canvas: HTMLCanvasElement): void {
-    const starts = this.enemyStarts();
-    if (!starts.length) return;
+  /**
+   * The bases, large enough to find at a glance: the own yards in green, and in red where each enemy started, which
+   * everybody knows from the outset (Field orders name the way there).
+   */
+  private drawMinimapBases(canvas: HTMLCanvasElement): void {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const dpr = window.devicePixelRatio || 1;
     const L = minimapLayout(this.sim.state, canvas.clientWidth || 256);
-    const s = L.k * dpr;
-    const r = 5 * dpr;
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.strokeStyle = 'rgba(248,113,113,0.55)';
-    ctx.fillStyle = 'rgba(248,113,113,0.18)';
-    ctx.lineWidth = Math.max(1, dpr);
-    for (const t of starts) {
-      const gx = t.x + 0.5;
-      const gy = t.y + 0.5;
-      const mx = ((gx - gy) * 32 - L.minX) * s;
-      const my = (gx + gy) * 16 * s;
+    const r = Math.max(5, Math.min(9, L.width / 60));
+    const mark = (tx: number, ty: number, color: string) => {
+      ctx.setTransform(dpr, 0, 0, dpr, ((tx - ty) * 32 - L.minX) * L.k * dpr, (tx + ty) * 16 * L.k * dpr);
       ctx.beginPath();
-      ctx.moveTo(mx, my - r);
-      ctx.lineTo(mx + r, my);
-      ctx.lineTo(mx, my + r);
-      ctx.lineTo(mx - r, my);
+      for (const [x, y] of [[0, -r], [r, 0], [0, r], [-r, 0]]) ctx.lineTo(x, y);
       ctx.closePath();
-      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = PLATE;
       ctx.stroke();
-    }
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+      ctx.fillStyle = color;
+      ctx.fillRect(-r * 0.3, -r * 0.3, r * 0.6, r * 0.6);
+    };
+    ctx.save();
+    for (const e of this.sim.state.entities)
+      if (e.hp > 0 && e.ownerId === this.localNationId && e.kind === 'structure' && this.sim.getStructureDef(e)?.role === 'construction') mark(e.x / SUBTILES_PER_TILE + e.tileW / 2, e.y / SUBTILES_PER_TILE + e.tileH / 2, READY);
+    for (const p of this.sim.state.players)
+      if (p.id !== this.localNationId && !p.defeated && p.baseLostAtTick < 0 && relationOf(this.sim, this.localNationId, p.id) === 'enemy') mark(p.spawn.x + 0.5, p.spawn.y + 0.5, HOSTILE);
     ctx.restore();
   }
 
@@ -6636,7 +6695,7 @@ export class GameController {
     ctx.strokeStyle = `rgba(${rgb},${(1 - phase) * 0.9 + 0.1})`;
     ctx.lineWidth = 2 * dpr;
     ctx.beginPath();
-    ctx.arc(mx, my, (4 + phase * 8) * dpr, 0, Math.PI * 2);
+    ctx.arc(mx, my, (5 + phase * Math.max(9, L.width / 30)) * dpr, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
@@ -7305,6 +7364,7 @@ export class GameController {
       enemyBuildingsKnown: this.knownEnemyBuildings(),
       baseOre: this.baseOre(this.steadyIncomePerMin()),
       attackUnderway: this.attackUnderway(),
+      fight: this.fight(),
       powerProduced: me?.powerProduced ?? 0,
       powerConsumed: me?.powerConsumed ?? 0,
       powerPending: me ? this.pendingPower(me) : 0,
@@ -7394,6 +7454,7 @@ export class GameController {
         count: sel.length,
         label,
         iconId: sel.length ? mostCommonType(own.length ? own : sel).typeId : null,
+        types: this.selectionTypes(own.length ? own : sel),
         canAttackMove: this.armedSelection(),
         building: this.hudBuilding(),
         condition,

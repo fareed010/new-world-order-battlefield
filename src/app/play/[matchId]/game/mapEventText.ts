@@ -40,7 +40,10 @@ export function mapEventLabel(e: MapEvent, tick: number, me: PlayerId, nameOf: (
     const left = e.crates.filter((c) => c.takenBy === null).length;
     return { title, detail: `${left} ${left === 1 ? 'crate' : 'crates'} left` };
   }
-  if (e.kind === 'convoy') return { title, detail: `${e.truckIds.length + MAP_EVENTS.convoy.trucks - e.trucksSent} trucks left` };
+  if (e.kind === 'convoy') {
+    const left = e.truckIds.length + MAP_EVENTS.convoy.trucks - e.trucksSent;
+    return { title, detail: `${left} ${left === 1 ? 'truck' : 'trucks'} left` };
+  }
   if (e.contested) return { title, detail: 'contested' };
   if (e.kind === 'satellite') return { title, detail: holder ? `${holder} ${Math.floor((e.progress * 100) / MAP_EVENTS.satellite.captureTicks)}%` : MAP_EVENTS.satellite.goal };
   return { title, detail: `${holder ? `pays ${holder}` : MAP_EVENTS.zone.goal} · ${seconds(e.endTick - tick)} s` };

@@ -1,4 +1,5 @@
 import type { HudSnapshot } from './controller';
+import { AIRLIFT } from '@/config/supportPowers';
 import { remnantLiveText, remnantText } from './hudText';
 
 /**
@@ -49,6 +50,7 @@ export function aimText(hud: AimState, touch: boolean): string | null {
   if (hud.moveArmed) return touch ? 'Move: tap a spot: units go there without stopping to fight' : 'Move: click a spot: units go there without stopping to fight';
   if (hud.pingArmed) return touch ? 'Ping: tap a spot' : 'Ping: click a spot, right-click / Esc to cancel';
   if (hud.powerTargeting) {
+    if (hud.powerTargeting === AIRLIFT.id && touch) return `Airlift, $${AIRLIFT.cost}: tap green ground, tap again to land`;
     const name = hud.powers.find((p) => p.id === hud.powerTargeting)?.name ?? 'Power';
     return `${name}: ${touch ? 'tap to aim, tap the circle to fire' : 'left-click a target, right-click / Esc to cancel'}`;
   }

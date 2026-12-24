@@ -10,6 +10,11 @@ export const TIGHT_QUERY = '(max-width: 1359px)';
 /** Below this the command bar stacks above the minimap: beside it there is no room left next to the deck. */
 export const STACK_QUERY = '(max-width: 1279px)';
 
+/** Large screens are looked at from as far away: there the command HUD grows with them. */
+export const LARGE_QUERY = '(min-width: 1800px) and (min-height: 950px)';
+export const HUGE_QUERY = '(min-width: 2400px) and (min-height: 1250px)';
+export const HUD_SCALE = { normal: 1, large: 1.2, huge: 1.5 } as const;
+
 export const HUD_GAP = 12;
 export const MINIMAP_W = 240;
 export const DECK_W = 560;

@@ -6,8 +6,10 @@ import { COMPASS_SPAN, offLook, placeNames, type PlacedName } from './compassNam
 import { PAD } from './gamepad';
 import { drawCrosshair, drawHits, drawLead, drawLowHull, drawSight, drawSplash, drawThreats, recordText, type GunHudInput } from './gunHud';
 import { BONE, CTA, DARK, DIM, HOSTILE, INK, READY, SHADOW, WARN, figure, key, keyWidth, line, meter, plate, setFont, shadeBand, text } from './hudInk';
+import type { Box } from '../game3d/hudBoxes';
 import type { KeyLessons, Lesson } from './keyLessons';
 import type { Pilot } from './pilot';
+import { tacMapPlace } from './tacMap';
 import type { UnitMarks } from './unitMarks';
 import type { CompassMark } from './viewControl';
 
@@ -23,6 +25,8 @@ export interface DriveHudInput extends GunHudInput {
   pad: boolean;
   /** Bearings (degrees) worth knowing: enemies in sight, the bases, an attack. */
   marks: readonly CompassMark[];
+  /** The whole map lies over the lower left. */
+  mapOpen: boolean;
   /** Keys the player knows by now are not named any more. */
   lessons: KeyLessons;
   unitMarks: UnitMarks;
@@ -72,7 +76,7 @@ export function drawDriveHud(inp: DriveHudInput): void {
   drawVitals(inp, unit, sim, felt);
   // On a touch screen its button says the same.
   if (inp.mayDrive && !inp.touch) drawAbility(inp, felt);
-  if (!inp.touch) drawKeys(inp, unit);
+  if (!inp.touch && !inp.mapOpen) drawKeys(inp, unit);
   ctx.restore();
 }
 
@@ -247,6 +251,20 @@ function drawBlocked({ ctx, w, h, touch, pilot, nowMs, reducedMotion }: DriveHud
 const panelOf = (w: number, h: number) => (w < 640 ? { x: w - 178, width: 170 } : h < 500 ? { x: w - 224, width: 216 } : { x: w - 276, width: 260 });
 const VITALS_H = 66;
 const ABILITY_H = 42;
+
+/** Where this HUD writes, for whoever else would write over the battlefield. */
+export function driveBoxes(w: number, h: number, touch: boolean): Box[] {
+  const { x, width } = panelOf(w, h);
+  const map = tacMapPlace(w, h, touch);
+  const [top, bottom] = touch ? [66, 66 + VITALS_H] : [h - VITALS_H - ABILITY_H - 20, h];
+  return [
+    { x0: 0, y0: 0, x1: w, y1: 88 },
+    { x0: x, y0: top, x1: x + width, y1: bottom },
+    { x0: map.x - map.r, y0: map.y - map.r, x1: map.x + map.r, y1: map.y + map.r },
+    // The crosshair, the name over it and the range beside it.
+    { x0: w / 2 - 120, y0: h / 2 - 84, x1: w / 2 + 120, y1: h / 2 + 70 },
+  ];
+}
 
 const hullColor = (share: number) => (share > 0.6 ? READY : share > 0.3 ? WARN : HOSTILE);
 

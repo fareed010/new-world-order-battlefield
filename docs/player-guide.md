@@ -262,7 +262,8 @@ the match history in Settings clears them too.
 
 ## 9. Controls
 
-Press **?** or **F1** in a match for this card. Touch devices get their own gestures (see *Touch* below). On desktop the setting
+Press **?** or **F1** in a match for the Controls card. It opens on the tab for what you are doing (Command, Build, Riding or Gamepad) with
+the dozen keys you need; **Every key** there lists the rest. Touch devices get their own gestures (see *Touch* below). On desktop the setting
 "Simple controls" (on for newcomers; switch it in `/settings` or on the card) lets a left-click give orders: on the
 ground it is an attack-move (armed units fight what they meet on the way), on an enemy an attack; a right-click on
 the ground deselects. Tapping the ground on touch is an attack-move too. The tables below are the classic controls
@@ -359,6 +360,7 @@ whoever is hitting you, thin orange ones at a near miss. When the hull is critic
 You are still the general in there. Armed units within 9 tiles are your squad: **1** has them follow you, **2** attack
 what you aim at (or go where you point), after which they fall in again if they were following, and **3** hold here. The round map shows the
 ground around you, ahead always up; the squad under orders has a white ring. With radar, **Tab** shows the whole map.
+On both maps the green diamond is your base, a red one is where an enemy started, and a white ring marks who is being hit.
 **Z** opens the build cards and the number keys pick: buildings go up at a good spot in your base, units join the
 queue. **G** puts you in another of your units that is under fire. When yours is lost, choose one of up to three to go on with
 (**1-3**); after 4.5 seconds the first one is taken for you. **Esc** goes back to the command view.
@@ -389,7 +391,8 @@ map for your side).
 | Hold a build card | Read what it does |
 
 The top row shows funds, power, the clock, **Players** (two figures and the number of nations left) and **Menu** (three bars). The bottom row holds the buttons below;
-what you have selected, and what it can do, appears just above it.
+what you have selected appears just above it, one tile for each kind with how many there are and their health (tap a tile to keep only that kind),
+beside what it can do. The view buttons (**Globe**, **Cmd**, **3rd**, **1st**) step aside while the minimap is open.
 
 | Button | Action |
 |---|---|

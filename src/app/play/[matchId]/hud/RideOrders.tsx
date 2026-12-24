@@ -6,34 +6,42 @@ import { PAD } from '../game/gamepad';
 import { withArticle } from '../game/hudText';
 import { SQUAD_ORDERS } from '../game/squad';
 import type { ViewControl } from '../game/viewControl';
+import { hullTone } from './SelectionTiles';
 import { Figure, HudButton, HudFact, HudLabel, KeyCap, Meter, clock } from './ui';
 
 type View = NonNullable<HudSnapshot['view']>;
 
 /** What the units around the ridden one can be told, with its keys. Gone while nobody is near. */
-export function SquadOrders({ view }: { view: View }) {
+export function SquadOrders({ view, waits = false }: { view: View; /** Its keys do something else now. */ waits?: boolean }) {
   const { count, order, away } = view.squad;
   const keyOf = (o: (typeof SQUAD_ORDERS)[number], i: number) => (view.pad ? PAD[o.order].name : String(i + 1));
   if (!count && !away) return null;
   /** Follow me, told once more, brings whoever stands idle elsewhere. */
   const calls = away > 0 && (!count || order === 'follow');
   return (
-    <div role="group" aria-label="Squad orders" className="hud-fade min-w-[224px] py-1.5 pl-3 pr-10">
-      <p className="mb-0.5 flex items-baseline gap-2">
+    <div role="group" aria-label="Squad orders" className={`hud-fade min-w-[224px] py-1.5 pl-3 pr-10 short:flex short:items-center short:gap-3 short:py-0.5 ${waits ? 'opacity-45' : ''}`}>
+      <p className="mb-0.5 flex items-baseline gap-2 short:mb-0">
         <HudFact className="text-[17px]">Squad</HudFact>
         <Figure>{count}</Figure>
       </p>
       {SQUAD_ORDERS.filter((o) => count > 0 || o.order === 'follow').map((o, i) => (
         <p key={o.order} aria-current={order === o.order || undefined} className={`flex h-[26px] items-center gap-2 ${order === o.order ? 'text-[var(--cta)]' : 'text-[var(--steel)]'}`}>
-          <KeyCap k={keyOf(o, i)} className="text-inherit" />
-          <HudLabel tone={order === o.order ? 'main' : undefined}>{calls && o.order === 'follow' ? `Call ${away} more` : o.label}</HudLabel>
+          {!waits && <KeyCap k={keyOf(o, i)} className="text-inherit" />}
+          <HudLabel tone={order === o.order ? 'main' : undefined}>
+            {calls && o.order === 'follow' ? (
+              `Call ${away} more`
+            ) : (
+              <>
+                <span className="short:hidden">{o.label}</span>
+                <span className="hidden short:inline">{o.short}</span>
+              </>
+            )}
+          </HudLabel>
         </p>
       ))}
     </div>
   );
 }
-
-const hullTone = (share: number) => (share > 0.6 ? 'ok' : share > 0.3 ? 'warn' : 'err');
 
 /** The Airlift for the ridden unit: where it goes and what it costs, or what it still waits for. */
 export function AirliftCall({ airlift, pad, views, onDone }: { airlift: NonNullable<View['airlift']>; pad: boolean; views: ViewControl; onDone: () => void }) {
@@ -107,7 +115,7 @@ export function TroubleCall({ trouble, pad, views, touch, onDone }: { trouble: N
         views.help();
         onDone();
       }}
-      className="h-10 max-w-full pl-6 pr-5 text-[var(--text-strong)] [--bar-w:12px] [--bar:var(--err)]"
+      className="h-10 max-w-full pl-6 pr-5 pointer-coarse:h-11 pointer-coarse:pr-3 text-[var(--text-strong)] [--bar-w:12px] [--bar:var(--err)]"
     >
       {!touch && <KeyCap k={pad ? PAD.alert.name : 'G'} className="text-[var(--cta)]" />}
       <HudFact className="shrink-0 normal-case pointer-coarse:hidden">
@@ -139,7 +147,7 @@ export function FirstRide({ name, views, narrow, onDone }: { name: string; views
         </HudLabel>
         <HudFact className="block truncate normal-case">
           <span className="pointer-coarse:hidden">Esc brings you back here</span>
-          <span className="hidden pointer-coarse:inline">Tap to get in. Map brings you back</span>
+          <span className="hidden pointer-coarse:inline">Tap to get in. Command brings you back</span>
         </HudFact>
       </span>
     </button>

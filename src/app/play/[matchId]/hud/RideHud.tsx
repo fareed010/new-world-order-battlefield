@@ -4,6 +4,7 @@ import type { PointerEvent } from 'react';
 import type { GameController, HudSnapshot } from '../game/controller';
 import { MISSION_SECONDS, missionText, spaceAlertTarget } from '../game/hudText';
 import { PAD } from '../game/gamepad';
+import { tacMapPlace } from '../game/tacMap';
 import NoticeSlot from './NoticeSlot';
 import RideBuild, { OrderLine, RideQueue, RideSuperweapons, type RideOrder } from './RideBuild';
 import { AfterLoss, AirliftCall, SquadOrders } from './RideOrders';
@@ -27,6 +28,7 @@ export default function RideHud({ ownGoal, hud, ctrl, riding, narrow, touch, ord
     <>
       <div
         data-hud="ride"
+        data-keep
         className={`pointer-events-none absolute z-[6] flex flex-col gap-1 ${narrow ? 'left-2 top-[72px] w-[min(300px,calc(100%-12.25rem))] items-start' : `left-1/2 w-[min(420px,40vw)] -translate-x-1/2 items-center ${riding ? 'top-[90px]' : 'top-[68px]'}`}`}
         onPointerUp={onPointerUp}
       >
@@ -37,9 +39,10 @@ export default function RideHud({ ownGoal, hud, ctrl, riding, narrow, touch, ord
       </div>
       {cornered && <RideQueue hud={hud} order={order} pad={view.pad} />}
       {view && !fallen && !touch && (
-        <div className={`pointer-events-none absolute z-[6] flex flex-col items-start gap-2 ${narrow ? 'bottom-3 left-3' : 'bottom-4 left-4'}`}>
+        <div data-keep className={`pointer-events-none absolute z-[6] flex flex-col items-start gap-2 short:gap-1 ${narrow ? 'bottom-3 left-3' : 'bottom-4 left-4'}`}>
           {view.airlift && <AirliftCall airlift={view.airlift} pad={view.pad} views={ctrl.views} onDone={onDone} />}
-          <SquadOrders view={view} />
+          {/* With the build cards open the number keys are theirs. */}
+          <SquadOrders view={view} waits={building} />
           {hud.minimapOpen && (mapShown || view.mapHint) && (
             <span className="hud-fade -mb-1 flex h-7 items-center gap-1.5 whitespace-nowrap pl-2 pr-8">
               <KeyCap k={view.pad ? PAD.map.name : 'Tab'} />
@@ -47,14 +50,14 @@ export default function RideHud({ ownGoal, hud, ctrl, riding, narrow, touch, ord
             </span>
           )}
           {mapShown ? (
-            <RideMap ctrl={ctrl} touch={false} narrow={narrow} />
+            <RideMap ctrl={ctrl} touch={false} />
           ) : (
             // The round map of the surroundings is drawn on the battlefield's canvas (game/tacMap.ts).
-            <div aria-hidden className={narrow ? 'h-[126px]' : 'h-[188px]'} />
+            <div aria-hidden style={{ height: 2 * tacMapPlace(window.innerWidth, window.innerHeight, false).r + 4 }} />
           )}
         </div>
       )}
-      {touch && mapShown && !building && <RideMap ctrl={ctrl} touch narrow={narrow} />}
+      {touch && mapShown && !building && <RideMap ctrl={ctrl} touch />}
       {building && <RideBuild hud={hud} ctrl={ctrl} narrow={narrow} pad={view.pad} />}
       {fallen && <AfterLoss fallen={fallen} pad={!!view?.pad} views={ctrl.views} onDone={onDone} />}
     </>

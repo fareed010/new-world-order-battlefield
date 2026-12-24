@@ -20,6 +20,7 @@ export default function AlertSlot({
   onGo,
   onPointerUp,
   compact = false,
+  more = 0,
   goKey = 'Space',
   goId = spaceId,
 }: {
@@ -31,10 +32,19 @@ export default function AlertSlot({
   onPointerUp?: (e: PointerEvent) => void;
   /** Phones: on the left, and only a warning is large. */
   compact?: boolean;
+  /** Others that are not shown: a number on the first. */
+  more?: number;
   /** The key that goes to an alert, and the alert it goes to (default: Space, spaceId). */
   goKey?: string;
   goId?: number;
 }) {
+  const others = (i: number) =>
+    i === 0 && more > 0 ? (
+      <Figure size="s" className="shrink-0">
+        +{more}
+        <span className="sr-only"> more</span>
+      </Figure>
+    ) : null;
   return (
     <div role="status" aria-live="polite" className={`flex w-full max-w-[420px] flex-col gap-1 ${compact ? 'items-start short:max-w-[calc(50vw-0.75rem)]' : 'items-center'}`} onPointerUp={onPointerUp}>
       {breaks.map((b) => (
@@ -57,12 +67,14 @@ export default function AlertSlot({
           return (
             <Bar key={a.id} tone={tone} lead={lead} className={wide}>
               {a.text}
+              {others(i)}
             </Bar>
           );
         const key = a.id === goId ? goKey : undefined;
         return (
-          <BarButton key={a.id} tone={tone} lead={lead} className={wide} onClick={() => onGo(a.id)} aria-keyshortcuts={key}>
-            <span className="min-w-0 flex-1">{a.text}</span>
+          <BarButton key={a.id} tone={tone} lead={lead} className={`${wide} ${compact ? 'hud-bar-tight' : ''}`} onClick={() => onGo(a.id)} aria-keyshortcuts={key}>
+            <span className={`min-w-0 ${compact ? 'grow basis-[9.5rem]' : 'flex-1'}`}>{a.text}</span>
+            {others(i)}
             <HudLabel className="flex shrink-0 items-center gap-1.5">
               Go there
               {key && <KeyCap k={key} />}

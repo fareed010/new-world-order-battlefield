@@ -34,10 +34,11 @@ export function OrderLine({ hud, order, pad, riding }: { hud: HudSnapshot; order
   const rising = hud.structures.some((s) => s.id === 'power_plant' && s.constructing !== null);
   // Folded orders still leave low power to be told of.
   const text = order?.text ?? (hud.lowPower ? (rising ? 'Power low: Power Plant under construction…' : 'Power low: build a Power Plant') : null);
-  if (!text) return null;
-  const asks = !!(order?.build || order?.train);
+  // The warning above it says so already, and goes there.
+  if (!text || (order?.fight && hud.alerts.length > 0)) return null;
+  const asks = !order?.fight && !!(order?.build || order?.train);
   return (
-    <p role="status" style={edge(hud.lowPower ? 'var(--warn)' : asks ? 'var(--cta)' : 'var(--steel)')} className={`${STRIP} flex min-h-9 max-w-[360px] items-center gap-2.5 py-1.5 pl-6 pr-5 text-[14px] font-medium leading-tight text-[var(--text-strong)]`}>
+    <p role="status" style={edge(hud.lowPower ? 'var(--warn)' : asks ? 'var(--cta)' : 'var(--steel)')} className={`${STRIP} flex min-h-9 max-w-[360px] items-center gap-2.5 hud-label py-1.5 pl-6 pr-5 leading-[18px]`}>
       {asks && riding && !pad && <KeyCap k="B" className="text-[var(--cta)]" />}
       <span>{text}</span>
     </p>
@@ -58,7 +59,7 @@ export function RideQueue({ hud, order, pad }: { hud: HudSnapshot; order: RideOr
   const queue = underWay(hud);
   const ore = hud.baseOre;
   return (
-    <div className="pointer-events-none absolute left-3 top-3 z-[6] flex flex-col items-start gap-1">
+    <div data-keep className="pointer-events-none absolute left-3 top-3 z-[6] flex flex-col items-start gap-1">
       <p className={`${STRIP} flex h-11 items-center gap-4 pl-5 pr-6`}>
         <Figure className="text-[28px]">
           $<Ticker value={hud.credits} />
@@ -113,7 +114,7 @@ export default function RideBuild({ hud, ctrl, narrow, pad }: { hud: HudSnapshot
     el.querySelector(`[data-build-card="${cursor}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [ctrl, cursor]);
   return (
-    <section aria-label="Build" className={`${POPOVER} absolute z-30 ${narrow ? 'inset-x-0 bottom-0 flex h-[min(56%,460px)] flex-col short:left-1/2 short:h-[calc(100%-60px)]' : 'bottom-[140px] right-4'}`} style={narrow ? undefined : { width: DECK_W }}>
+    <section aria-label="Build" data-keep className={`${POPOVER} absolute z-30 ${narrow ? 'inset-x-0 bottom-0 flex h-[min(56%,460px)] flex-col short:left-1/2 short:h-[calc(100%-60px)]' : 'bottom-[140px] right-4'}`} style={narrow ? undefined : { width: DECK_W }}>
       <header className="flex h-12 shrink-0 items-center gap-3 pl-4 pr-1.5">
         <h2 className="hud-label text-[22px] text-[var(--cta)]">Build</h2>
         <Figure className="text-[22px]">${hud.credits.toLocaleString('en-US')}</Figure>

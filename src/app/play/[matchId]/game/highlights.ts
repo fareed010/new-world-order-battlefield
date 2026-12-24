@@ -158,12 +158,11 @@ export function highlightCards(h: Highlights): HighlightCard[] {
   const out: HighlightCard[] = [];
   if (h.best) out.push({ label: 'Best kill', value: h.best.victim, detail: doer(h.best) });
   if (h.longest && h.longest.tiles > 1) out.push({ label: 'Longest shot', value: `${h.longest.tiles} tiles`, detail: `${h.longest.victim}, ${doer(h.longest)}` });
-  // A match without a single kill has no highlights to show.
-  if (out.length || h.driven) {
+  if (h.driven) {
     out.push({
       label: 'Your driven kills',
       value: String(h.driven),
-      detail: h.driven ? 'from the driver’s seat' : h.drove ? 'you drove, but finished nobody off' : 'take the wheel of any unit yourself',
+      detail: 'from the driver’s seat',
     });
   }
   return out;

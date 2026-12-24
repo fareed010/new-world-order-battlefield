@@ -513,6 +513,7 @@ export class ViewControl {
   /** Straight to a view on a unit: the ridden one, the best of the selected ones, else the best near the view. */
   ride(mode: PilotMode): void {
     if (this.pilot) return this.setMode(mode);
+    if (this.host.sim.state.phase === 'finished') return;
     if (!this.battle) return this.host.notice('Third and first person need the 3D battlefield (Menu: Graphics)');
     const { x, y } = this.middle();
     const unit = this.bestRide(this.host.selectedUnits(), x, y) ?? this.firstRide() ?? this.bestRide(this.host.driveable(), x, y);

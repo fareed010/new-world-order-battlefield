@@ -49,7 +49,7 @@ export interface TacMapInput {
 
 /** Middle and radius of the map on the canvas. */
 export function tacMapPlace(w: number, h: number, touch: boolean): { x: number; y: number; r: number } {
-  if (!touch) return w < 640 ? { x: 74, y: h - 74, r: 62 } : { x: 108, y: h - 108, r: 92 };
+  if (!touch) return w < 640 || h < 600 ? { x: 74, y: h - 74, r: 62 } : { x: 108, y: h - 108, r: 92 };
   return h < 500 ? { x: w - 304, y: 110, r: 44 } : { x: w - 62, y: 244, r: 54 };
 }
 

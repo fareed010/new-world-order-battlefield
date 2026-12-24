@@ -61,6 +61,12 @@ export function gatheringText(live: number): string {
   return `Army gathering short of the enemy: ${live} ${live === 1 ? 'unit' : 'units'}. Those in front wait for the rest`;
 }
 /** The Field Orders 'Keep training' (Repeat) button's title (polish loop 61). */
+export const BASE_FIGHT_TEXT = 'Your base is under attack';
+export const ARMY_FIGHT_TEXT = 'Your army is in a fight';
+/** A force still too small: the line says what the bright Train beside it is for. */
+export function buildUpText(readyAt: number): string {
+  return `Build up to strength ${readyAt}, then attack`;
+}
 export const REPEAT_WHY = 'Repeat: every War Factory keeps building it while the money lasts.';
 export const ATTACK_UNDERWAY_WHY = 'Your army is on its way in. Keep training: new units join the next attack once this one is over.';
 export const RECALL_WHY = 'Losing this fight: bring the survivors home to repair and regroup.';
@@ -98,13 +104,15 @@ export interface OrderTold {
   text: string;
   build: string | null;
   train: { unitId: string; count: number } | null;
+  /** The line tells of a fight: what B does waits unnamed. */
+  fight: boolean;
 }
 
 /** Passes the order on screen on; gone (and the order with it) while the panel is folded. */
-function TellOrder({ text, build, unitId, count, onOrder }: { text: string; build: string | null; unitId: string | null; count: number; onOrder: (order: OrderTold | null) => void }) {
+function TellOrder({ text, build, unitId, count, fight, onOrder }: { text: string; fight: boolean; build: string | null; unitId: string | null; count: number; onOrder: (order: OrderTold | null) => void }) {
   useEffect(() => {
-    onOrder(text ? { text, build, train: !build && unitId && count > 0 ? { unitId, count } : null } : null);
-  }, [text, build, unitId, count, onOrder]);
+    onOrder(text ? { text, build, train: !build && unitId && count > 0 ? { unitId, count } : null, fight } : null);
+  }, [text, build, unitId, count, fight, onOrder]);
   useEffect(() => () => onOrder(null), [onOrder]);
   return null;
 }
@@ -195,6 +203,7 @@ export default function FieldOrders({
   radar,
   enemyDirection,
   enemyRemnantsOnly = false,
+  fight = null,
   touch,
   minimapInDrawer = false,
   simple = false,
@@ -327,6 +336,8 @@ export default function FieldOrders({
   enemyDirection: string | null;
   /** Every enemy left has lost its base: the final order points at its last units. */
   enemyRemnantsOnly?: boolean;
+  /** HudSnapshot.fight: shots are falling on the base or on the army. The line is about that, and what to build waits. */
+  fight?: 'base' | 'army' | null;
   touch: boolean;
   /** Phones: the minimap opens from the Map button, not on the battlefield. */
   minimapInDrawer?: boolean;
@@ -1106,26 +1117,48 @@ export default function FieldOrders({
                 : stepText(next);
   // Phones, collapsed: the one-tap attack order in a form that fits two lines with its win rule.
   const oneTapOrder = next === -1 && !goalOrder && !armyHeld && !rebuild && !attackRunning && !enemyRemnantsOnly && !!onAttack;
+  /** The fight takes the line, but not from a base that cannot build or fire at full rate. */
+  const fightText =
+    !fight || noYard || expanded || (fight === 'base' && lowPower)
+      ? null
+      : fight === 'base'
+        ? BASE_FIGHT_TEXT
+        : attackUnderway && attackUnderway.live > 0
+          ? attackUnderway.gathering ? gatheringText(attackUnderway.live) : attackUnderwayShortText(attackUnderway.live, attackUnderway.sent, enemyDirection, enemyRemnantsOnly)
+          : ARMY_FIGHT_TEXT;
+  /** The way out of a fight that is being lost, whatever else is still to be built. */
+  const fightAction =
+    attackUnderway?.losing && onRecall ? (
+      <button type="button" onClick={onRecall} data-tone="go" className={ORDER_CLASS} title={`${RECALL_WHY}${touch ? '' : ' (Shift+E)'}`}>
+        Pull back
+      </button>
+    ) : null;
   const phoneText =
-    !expanded && shownText === attack && oneTapOrder
-      ? winText ? `Press Attack. ${winText}` : ATTACK_ORDER_SHORT_TEXT
+    fightText !== null
+      ? fightText
+      : !expanded && shownText === attack && oneTapOrder
+      ? smallForce ? buildUpText(readyAt) : (winText ?? ATTACK_ORDER_SHORT_TEXT)
       : !expanded && shownText === attack && attackRunning && attackUnderway
         ? attackUnderway.gathering ? gatheringText(attackUnderway.live) : attackUnderwayShortText(attackUnderway.live, attackUnderway.sent, enemyDirection, enemyRemnantsOnly)
         : shownText;
   // Phones: the army step carries its count on the line itself, and tapping the line shows the step's
   // 'why' (the desktop list's hint). Playtest 5: phone players never saw progress or guidance.
-  const phoneProgress = !shipsNear && !noYard && !noRefinery && !noHarvester && !stalled && !lowPower && !orePhone && next >= 0 && STEPS[next].key === 'army' ? ` · ${Math.min(armyCount, ARMY_GOAL)}/${ARMY_GOAL} trained` : '';
+  const phoneProgress = !fightText && !shipsNear && !noYard && !noRefinery && !noHarvester && !stalled && !lowPower && !orePhone && next >= 0 && STEPS[next].key === 'army' ? ` · ${Math.min(armyCount, ARMY_GOAL)}/${ARMY_GOAL} trained` : '';
   const phoneHint = noYard ? deploy : noRefinery ? refineryHint : brokeText ? brokeText.why : shipsNear && !noHarvester && !stalled && !lowPower ? shipsWhy : stalled ? stalledHint : noHarvester || lowPower ? (lowPower ? baseHeld : harvesterHeld) ? advice : null : rebuild ? rebuildWhy : attackRunning ? runningWhy : smallForce ? `${smallForceHint}.` : next === -1 ? ([armyHeld ? advice : null, spareMcv ? `${SPARE_MCV_TEXT}: ${SPARE_MCV_WHY}` : null, lateGoal ? `Next goal: ${lateText}. ${latePowerFirst ? (latePowerText ?? 'Build a Power Plant first: it needs more power than you have spare.') : lateWhy}` : null, surplus ? `${surplusText}. ${surplusWhy}` : null].filter(Boolean).join(' ') || null) : orePhone && lateWhy ? `Ore near your base is running out. ${lateWhy}` : hint(next);
   // Phones, small force (playtest 8): the Train shortcut sits beside the amber ATTACK on a row of its
   // own; on one line the confirm label squeezed the order text to 12 px.
-  const phoneArmyRow = !shipsNear && !noYard && !noRefinery && !noHarvester && !stalled && !lowPower && smallForce && !!attackAction;
+  const armyRow = !fightText && !shipsNear && !noYard && !noRefinery && !noHarvester && !stalled && !lowPower && smallForce && !!attackAction;
   // Playtest 10: with ATTACK, SURPLUS, SPARE MCV and NEXT GOAL all up the panel grew to ~480 px over
   // the west third of the battlefield. Only the first of these extra rows keeps its explanation; the
   // others are one line with their button (the explanation moves to the hover title).
   const surplusShown = surplus && (!!surplusAction || (next === -1 && !armyHeld && !rebuild && !smallForce));
   // Playtest 13 re-run (phone): the army step showed only 'Training… 5 queued' while $30k piled up;
   // the desktop list offers the surplus War Factory there, so the phone line carries it too.
-  const phoneStepSurplus = !shipsNear && surplusShown && !!surplusAction && next >= 0 && STEPS[next]?.key === 'army' && !lowPower && !orePhone;
+  const stepSurplus = !fightText && !shipsNear && surplusShown && !!surplusAction && next >= 0 && STEPS[next]?.key === 'army' && !lowPower && !orePhone;
+  /** A phone shows one button on the line until the line is opened: what money to spare buys, else Train. */
+  const phoneAlone = dock || expanded || !(armyRow || stepSurplus) ? null : surplusShown && phoneSurplusAction ? phoneSurplusAction : actionButton(null, 'combat units', true);
+  const phoneArmyRow = armyRow && !phoneAlone;
+  const phoneStepSurplus = stepSurplus && !phoneAlone;
   const goalShown = !!lateGoal && !noYard;
   // Polish loop 68: the free Engineer and the Oil Derrick were never mentioned. An optional row once the
   // first Power Plant stands; it goes once the derrick is taken or no Engineer is left.
@@ -1176,7 +1209,9 @@ export default function FieldOrders({
                   : null;
   const riderBuild = finalOrder && surplusBuild ? surplusBuild : finalOrder && riderTrain ? null : shownOrder;
   // The attack order is about buttons a rider does not have: they lead it themselves.
-  const riderText = !finalOrder
+  const riderText = fightText
+    ? fightText
+    : !finalOrder
     ? shownText
     : attackUnderway?.gathering
       ? attack
@@ -1187,7 +1222,7 @@ export default function FieldOrders({
           : (lateBuildText ?? '');
   return (
     <>
-      {onOrder && <TellOrder text={riderText} build={riderBuild} unitId={riderTrain?.unit.id ?? null} count={riderTrain?.count ?? 0} onOrder={onOrder} />}
+      {onOrder && <TellOrder fight={!!fightText} text={riderText} build={riderBuild} unitId={riderTrain?.unit.id ?? null} count={riderTrain?.count ?? 0} onOrder={onOrder} />}
       {/* Phones (narrow or short, as GameCanvas's `narrow`): the current step only, one line. */}
       <section
         aria-label="Field orders"
@@ -1208,13 +1243,17 @@ export default function FieldOrders({
           // Expanded, it keeps most of the row and the buttons wrap below it.
           className={`flex flex-1 flex-col justify-center text-left pointer-coarse:min-h-11 ${expanded ? 'min-w-[45%]' : phoneArmyRow ? 'min-w-0 short:min-w-[12rem]' : 'min-w-0'}`}
         >
-          <span className={expanded ? 'whitespace-normal' : 'line-clamp-2 break-words'}>
+          <span data-tone={fight === 'base' && fightText ? 'err' : undefined} className={expanded ? 'whitespace-normal' : 'hud-label line-clamp-2 break-words leading-[18px] tracking-[0.02em]'}>
             {phoneText}
             {phoneProgress && <span className="hud-figure text-[18px] text-[var(--cta)]">{phoneProgress}</span>}
           </span>
           {expanded && phoneHint && <span className="block text-[12px] text-[var(--text-muted)]">{phoneHint}</span>}
         </button>
-        {phoneArmyRow ? (
+        {fightText ? (
+          fightAction
+        ) : phoneAlone ? (
+          phoneAlone
+        ) : phoneArmyRow ? (
           <>
             {hideButton}
             <span className="flex w-full flex-wrap justify-end gap-0.5 short:w-auto [&>button]:pr-2.5 [&>button]:tracking-[0.02em]">
@@ -1266,7 +1305,7 @@ export default function FieldOrders({
                   </>
                 )
               : ((!lowPower ? harvesterStepAction : null) ?? actionButton(shownBuild, shownText, !lowPower) ?? (!lowPower && next >= 0 ? waitChip(next) : null))}
-        {!phoneArmyRow && !phoneStepSurplus && hideButton}
+        {!phoneArmyRow && !phoneStepSurplus && (dock || expanded) && hideButton}
       </section>
       <section
         aria-labelledby="orders-title"

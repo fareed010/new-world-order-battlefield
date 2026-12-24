@@ -7,6 +7,7 @@
 import { Color, DataTexture, NearestFilter, RedFormat, Vector3, type Object3D } from 'three';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import type { PlayerId } from '@/shared/types';
+import { HudBoxes } from '../hudBoxes';
 import type { Frame, ShotFx, StrikeFx } from '../contract';
 import { UNKNOWN_CODE, basesOf, chartClaims, muster, rankOf, type Arm, type Army, type Base, type Muster } from './armies';
 import { Glows } from './glows';
@@ -73,6 +74,7 @@ export class War {
   private labels: Label[] = [];
   private armies: Army[] = [];
   private bases: Base[] = [];
+  private readonly hud = new HudBoxes();
   private readonly marks: Mark[] = [];
   private readonly flags: Flag[] = [];
   private readonly fights: Fight[] = [];
@@ -103,9 +105,10 @@ export class War {
     this.object = this.glows.mesh;
     this.canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;display:none';
     this.canvas.setAttribute('aria-hidden', 'true');
+    this.canvas.dataset.marks = '';
     if (host) {
       host.appendChild(this.canvas);
-      this.font = getComputedStyle(host).fontFamily || this.font;
+      this.font = getComputedStyle(host).getPropertyValue('--display') || this.font;
     }
     this.ready = loadNames(this.abort.signal).then(
       (names) => {
@@ -333,6 +336,8 @@ export class War {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, viewW, viewH);
     marks.length = boxes.length = 0;
+    // No name is written under the HUD.
+    for (const b of this.hud.at(nowMs)) boxes.push(b.x0, b.y0, b.x1, b.y1);
 
     // Blast rings of strikes.
     for (const l of this.launches) {
@@ -411,12 +416,12 @@ export class War {
     this.boxes.push(x - 12, y - 12, x + 12, y + 12);
     if (!named) return;
     const text = own ? 'Your base' : `${frame.sim.findPlayer(b.ownerId)?.techTree.country.name ?? 'Enemy'} base`;
-    ctx.font = `600 12px ${this.font}`;
+    ctx.font = `700 18px ${this.font}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    this.lettering(text, x, y + 12, '#f4f7fb', 3);
-    const half = ctx.measureText(text).width / 2;
-    this.boxes.push(x - half, y + 10, x + half, y + 27);
+    this.lettering(text.toUpperCase(), x, y + 12, '#f4f7fb', 3);
+    const half = ctx.measureText(text.toUpperCase()).width / 2;
+    this.boxes.push(x - half, y + 10, x + half, y + 32);
   }
 
   /** A flag on a staff planted where the army stands: arm of service, how many, and pips for its strength. */
@@ -426,7 +431,7 @@ export class War {
     const size = 11 + rank * 1.6;
     const color = frame.colorOf(a.ownerId);
     const count = units > 1 ? String(units) : '';
-    ctx.font = `700 ${Math.round(size * 0.95)}px ${this.font}`;
+    ctx.font = `700 ${Math.round(size * 1.3)}px ${this.font}`;
     const wide = size * 1.7 + (count ? ctx.measureText(count).width + size * 0.45 : 0);
     const tall = size * 1.5;
     let top = y - size * 1.1 - tall;
@@ -450,7 +455,7 @@ export class War {
     ctx.fill();
 
     ctx.beginPath();
-    ctx.roundRect(left, top, wide, tall, 4);
+    slanted(ctx, left, top, wide, tall);
     ctx.fillStyle = 'rgba(6,11,18,0.84)';
     ctx.fill();
     ctx.save();
@@ -487,13 +492,14 @@ export class War {
       const sea = name.kind === 'sea';
       const crossing = name.kind === 'crossing';
       const room = name.across * perRadian;
-      let wanted = room > 26 || crossing ? 1 : 0;
+      let wanted = room > (sea ? 40 : 34) || crossing ? 1 : 0;
       if (wanted || l.shown > 0.01) at.at(name.lon, name.lat, 0, spot);
       if (!wanted && l.shown <= 0.01) continue;
-      const size = crossing ? 10 : Math.round(Math.min(sea ? 17 : 15, Math.max(sea ? 11 : 10.5, room * 0.13)));
-      ctx.font = `${sea ? 'italic 500' : crossing ? '500' : '600'} ${size}px ${this.font}`;
-      ctx.letterSpacing = sea ? '1.5px' : crossing ? '0px' : '0.6px';
-      const wide = ctx.measureText(name.text).width;
+      const size = crossing ? 15 : Math.round(Math.min(sea ? 22 : 21, Math.max(15, room * 0.17)));
+      ctx.font = `${sea ? '500' : '700'} ${size}px ${this.font}`;
+      ctx.letterSpacing = sea ? '2px' : '0.8px';
+      const words = name.text.toUpperCase();
+      const wide = ctx.measureText(words).width;
       // Written in full only where the ground holds it, or nearly.
       if (!crossing && wide > room * (sea ? 1.05 : 1.45)) wanted = 0;
       if (spot.shown < 0.75 || spot.x < -60 || spot.y < -20 || spot.x > viewW + 60 || spot.y > viewH + 20) wanted = 0;
@@ -501,9 +507,9 @@ export class War {
       for (let i = 0; wanted && i < boxes.length; i += 4) if (x0 < boxes[i + 2] && x1 > boxes[i] && y0 < boxes[i + 3] && y1 > boxes[i + 1]) wanted = 0;
       if (wanted) boxes.push(x0, y0, x1, y1);
       l.shown += (wanted - l.shown) * ease;
-      ctx.globalAlpha = names * l.shown * spot.shown * (sea ? 0.72 : crossing ? 0.8 : 0.88);
+      ctx.globalAlpha = names * l.shown * spot.shown * (crossing ? 0.9 : 1);
       if (ctx.globalAlpha < 0.01) continue;
-      this.lettering(name.text, spot.x, spot.y, sea ? '#a9d2ee' : crossing ? '#ffe2a8' : '#f1f4f8', sea ? 2 : 3);
+      this.lettering(words, spot.x, spot.y, sea ? '#c4e3f7' : crossing ? '#ffe2a8' : '#f1f4f8', sea ? 2 : 3);
     }
     ctx.letterSpacing = '0px';
   }
@@ -524,6 +530,16 @@ export class War {
     this.glows.dispose();
     this.claims.dispose();
   }
+}
+
+/** The slant of the HUD's plates. */
+function slanted(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void {
+  const s = h * 0.22;
+  ctx.moveTo(x + s, y);
+  ctx.lineTo(x + w, y);
+  ctx.lineTo(x + w - s, y + h);
+  ctx.lineTo(x, y + h);
+  ctx.closePath();
 }
 
 function star(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {

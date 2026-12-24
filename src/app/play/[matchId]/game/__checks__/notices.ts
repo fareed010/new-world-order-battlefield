@@ -1,4 +1,6 @@
 /** However much happens at once, the command view of a wide window and a ridden unit show one notice: the most urgent. */
+import type { Box } from '../../game3d/hudBoxes';
+import { meets, roomFor } from '../keepOut';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createElement } from 'react';
@@ -92,6 +94,23 @@ for (const [width, rows] of [[420, 2], [147, 1]])
     }
 check(!clash, `compass names: ${clash}`);
 check(!lost, `the compass leaves out the attack at ${lost}`);
+
+// Words on the battlefield find the nearest free place, or are not written.
+{
+  const screen = { x0: 0, y0: 0, x1: 400, y1: 300 };
+  const want = { x0: 100, y0: 100, x1: 200, y1: 130 };
+  const same = (a: Box | null, b: Box) => !!a && a.x0 === b.x0 && a.y0 === b.y0;
+  check(same(roomFor(want, [], screen, 150), want), 'a free place is not taken as it is');
+  const panel = { x0: 0, y0: 90, x1: 250, y1: 140 };
+  const moved = roomFor(want, [panel], screen, 150);
+  check(!!moved && !meets(moved, panel) && moved.y1 <= panel.y0, 'words do not move off the panel, up being nearest');
+  const second = { x0: 0, y0: 40, x1: 250, y1: 89 };
+  const past = roomFor(want, [panel, second], screen, 150);
+  check(!!past && !meets(past, panel) && !meets(past, second), 'words land on the next panel');
+  check(roomFor(want, [screen], screen, 150) === null, 'words are written although nothing is free');
+  const edge = roomFor({ x0: -40, y0: 280, x1: 60, y1: 310 }, [], screen, 150);
+  check(!!edge && edge.x0 >= 0 && edge.y1 <= 300, 'words leave the screen');
+}
 
 // Key hints of a ridden unit: gone for good once used, on a gamepad apart from the keys.
 const lessons = new KeyLessons();

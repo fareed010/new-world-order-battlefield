@@ -63,6 +63,12 @@
     min-height: 46px;
     font-size: 23px;
   }
+  /* In a phone's narrow column what to do about it goes under the words. */
+  .hud-bar-tight[data-lead] {
+    flex-wrap: wrap;
+    row-gap: 2px;
+    font-size: 19px;
+  }
   .hud-bar[data-tone='err'] {
     --face: color-mix(in srgb, var(--err) 24%, transparent);
   }
@@ -125,6 +131,54 @@
     height: 18px;
   }
 
+  /* The same, large: a dozen to a tab of the Controls card. */
+  .hud-control {
+    display: grid;
+    grid-template-columns: 116px minmax(0, 1fr);
+    align-items: center;
+    gap: 14px;
+    min-height: 38px;
+    border-bottom: 1px solid var(--wash);
+    font: 700 20px / 1.05 var(--display);
+    letter-spacing: 0.03em;
+  }
+  .hud-controls-all .hud-control {
+    grid-template-columns: minmax(0, 11fr) minmax(0, 12fr);
+    min-height: 32px;
+    font-size: 18px;
+    padding-block: 3px;
+  }
+  .hud-controls-all .hud-key {
+    height: 24px;
+    font-size: 16px;
+  }
+  .hud-control dt {
+    flex-wrap: wrap;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    text-align: right;
+    text-transform: uppercase;
+    color: var(--cta);
+  }
+  .hud-control dd {
+    color: var(--text-strong);
+  }
+  .hud-control .hud-key {
+    height: 26px;
+    min-width: 26px;
+    padding: 0 7px;
+    font-size: 18px;
+  }
+  @media (max-height: 520px) {
+    .hud-control {
+      grid-template-columns: 92px minmax(0, 1fr);
+      min-height: 30px;
+      font-size: 18px;
+    }
+  }
+
   /* What is typed: as in the menus, with the amber edge of writing. */
   .hud-field {
     min-width: 0;
@@ -160,7 +214,7 @@
     text-align: center;
   }
   .hud-finale-word {
-    font: 700 clamp(64px, 21vh, 210px) / 0.84 var(--display);
+    font: 700 clamp(48px, min(21vh, 26vw), 210px) / 0.84 var(--display);
     letter-spacing: 0.02em;
     text-transform: uppercase;
     text-shadow: 0 4px 30px var(--shade);
@@ -174,6 +228,10 @@
     background: linear-gradient(90deg, var(--plate) 27vw, var(--shade));
     color: var(--text);
     user-select: text;
+  }
+  /* What the picture behind it is marked with would be read as part of the report. */
+  [data-results] [data-marks] {
+    visibility: hidden;
   }
   .hud-results-front {
     display: flex;
@@ -198,13 +256,13 @@
     scrollbar-width: thin;
   }
   .hud-results-word {
-    font: 700 clamp(60px, 15vh, 132px) / 0.86 var(--display);
+    font: 700 clamp(48px, min(15vh, 10.4vw), 132px) / 0.86 var(--display);
     letter-spacing: 0.01em;
     text-transform: uppercase;
     color: var(--word);
   }
   .hud-results-word[data-long] {
-    font-size: clamp(42px, 8.5vh, 72px);
+    font-size: clamp(38px, min(8.5vh, 5.6vw), 72px);
     line-height: 0.94;
   }
   .hud-results-word:focus {
@@ -330,6 +388,12 @@
       overflow: visible;
       border: 0;
     }
+    .hud-results-word {
+      font-size: clamp(48px, min(15vh, 28vw), 132px);
+    }
+    .hud-results-word[data-long] {
+      font-size: clamp(38px, 13vw, 72px);
+    }
     .hud-results-more {
       padding: 10px 10px 24px;
       overflow: visible;
@@ -340,15 +404,51 @@
   }
   @media (max-height: 520px) {
     .hud-results-acts {
-      margin-top: 0;
-      padding-top: 10px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      position: sticky;
+      bottom: 0;
+      margin-block: auto 0;
+      padding-block: 8px 10px;
+      background: var(--panel-solid);
+    }
+    .hud-results {
+      grid-template-columns: minmax(290px, 38vw) minmax(0, 1fr);
+    }
+    .hud-results-front {
+      padding-bottom: 0;
+    }
+    .hud-results-front > :is(.hud-label:first-child, .hud-fact) {
+      display: none;
+    }
+    .hud-results-acts > .hud-btn {
+      padding-inline: 10px 8px;
+      font-size: 17px;
+      line-height: 1;
     }
     .hud-results-acts > .hud-btn[data-tone='go'] {
+      grid-column: 1 / -1;
       min-height: 52px;
+      padding-inline: 20px;
       font-size: 28px;
     }
     .hud-title {
       font-size: 32px;
+    }
+  }
+  /* A tall screen is looked at from as far away: the same share of it for the words. */
+  @media (min-height: 1000px) and (min-width: 1600px) {
+    [data-controls] {
+      zoom: 1.3;
+    }
+    :is(.hud-results-front, .hud-results-more) > :not(.hud-results-word) {
+      zoom: 1.2;
+    }
+    .hud-results-word {
+      font-size: clamp(132px, 8.6vw, 220px);
+    }
+    .hud-results-word[data-long] {
+      font-size: clamp(72px, 5vw, 130px);
     }
   }
   @media (forced-colors: active) {

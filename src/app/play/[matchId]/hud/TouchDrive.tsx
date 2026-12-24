@@ -85,7 +85,8 @@ export default function TouchDrive({ view, views, onBuild }: { view: NonNullable
           </div>
         )}
       </div>
-      <div className="absolute -top-14 left-0 flex gap-1">
+      {/* Held sideways, the whole map stands where these are. */}
+      <div className={`absolute -top-14 left-0 flex gap-1 ${view.wholeMap ? 'short:hidden' : ''}`}>
         <HudButton label="Next unit" onClick={() => views.next()} />
         <HudButton label="Build" tone="main" onClick={onBuild} />
         {view.airlift && (
@@ -101,7 +102,7 @@ export default function TouchDrive({ view, views, onBuild }: { view: NonNullable
         )}
       </div>
       {(view.squad.count > 0 || view.squad.away > 0) && (
-        <div role="group" aria-label={`Squad of ${view.squad.count}`} className="absolute -top-[108px] left-0 flex gap-1 short:-top-12 short:left-auto short:right-0">
+        <div role="group" aria-label={`Squad of ${view.squad.count}`} className={`absolute -top-[108px] left-0 flex gap-1 short:-top-12 short:left-auto short:right-0 ${view.wholeMap ? 'short:hidden' : ''}`}>
           {SQUAD_ORDERS.filter((o) => view.squad.count > 0 || o.order === 'follow').map((o) => (
             <HudButton
               key={o.order}

@@ -113,7 +113,7 @@ export function HudButton({
   icon,
   label,
   k,
-  on = false,
+  on,
   tone = 'plain',
   off = false,
   iconOnly = false,
@@ -138,7 +138,7 @@ export function HudButton({
   children?: ReactNode;
 } & Press) {
   return (
-    <button type="button" aria-disabled={off || undefined} aria-keyshortcuts={k} data-on={on || undefined} data-tone={tone === 'plain' ? undefined : tone} data-stack={stack || undefined} className={`hud-btn ${className}`} {...rest}>
+    <button type="button" aria-disabled={off || undefined} aria-pressed={rest['aria-expanded'] === undefined && !rest.role ? on : undefined} aria-keyshortcuts={k} data-on={on || undefined} data-tone={tone === 'plain' ? undefined : tone} data-stack={stack || undefined} className={`hud-btn ${className}`} {...rest}>
       {icon && <Glyph id={icon} className="h-[18px] w-[18px]" />}
       <span className="flex min-w-0 max-w-full items-center gap-1.5">
         <span className={iconOnly ? 'sr-only' : 'truncate'}>{label}</span>

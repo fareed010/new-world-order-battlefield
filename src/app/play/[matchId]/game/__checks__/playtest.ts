@@ -29,7 +29,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { OperationGoal } from '@/config/campaign';
 import { matchObjective } from '@/lib/campaign';
 import { goalOrder, goalWinText } from '../operationGoal';
-import FieldOrders, { ARMY_WAIT_TEXT, POWER_LOW_UNDERWAY, FACTORY_WAIT_HINT, HARVESTER2_TEXT, HARVESTER_IN_PRODUCTION, REFINERY2_TEXT, RECALL_WHY, REPEAT_WHY, UNDERWAY_PREFIX, attackUnderwayShortText, attackUnderwayText } from '../../FieldOrders';
+import FieldOrders, { ARMY_WAIT_TEXT, BASE_FIGHT_TEXT, buildUpText, POWER_LOW_UNDERWAY, FACTORY_WAIT_HINT, HARVESTER2_TEXT, HARVESTER_IN_PRODUCTION, REFINERY2_TEXT, RECALL_WHY, REPEAT_WHY, UNDERWAY_PREFIX, attackUnderwayShortText, attackUnderwayText } from '../../FieldOrders';
 import type { HudStructureButton, HudUnitButton } from '../controller';
 import { BuildCard, CARD_HEIGHT_CLASS } from '../../hud/BuildDeck';
 import type { DeckCard } from '../buildDeck';
@@ -576,11 +576,21 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(/to win/.test(oneTap) && /to win/.test(attackOrderText('north', false, true, false, true)), 'field orders: the one-tap ATTACK order says how to win');
   {
     // Playtest 10 (phone): the collapsed strip clamps to two lines (~90 chars at 390 px); the win rule must fit in them.
-    check(ATTACK_ORDER_SHORT_TEXT.length <= 56 && /Attack/.test(ATTACK_ORDER_SHORT_TEXT) && /to win/.test(ATTACK_ORDER_SHORT_TEXT), 'field orders: the phone one-tap order fits two lines with the win rule');
+    check(ATTACK_ORDER_SHORT_TEXT.length <= 40 && !/press/i.test(ATTACK_ORDER_SHORT_TEXT) && /to win/.test(ATTACK_ORDER_SHORT_TEXT), 'field orders: the one-tap order gives the win rule on one line and leaves its button to speak for itself');
     const t = attackOrderText('north-west', true, false, false, true);
     check(t.indexOf('to win') < t.indexOf('gathers first'), `field orders: the one-tap order gives the win rule before the gather note (${t})`);
     // The phone strip renders the short form while collapsed (render() is the desktop+phone markup).
-    check(oneTap.includes(ATTACK_ORDER_SHORT_TEXT), 'field orders: the collapsed phone strip shows the short one-tap order');
+    const line = (over: Record<string, unknown>) => render(done, { onAttack: () => {}, onTrain: () => {}, ...over }).split('aria-labelledby')[0];
+    const ready = line({ attackArmyCount: 18 });
+    check(ready.includes(ATTACK_ORDER_SHORT_TEXT) && (ready.match(/data-tone="go"/g) ?? []).length === 1 && />Attack</.test(ready), 'field orders: with an army ready the line gives the win rule and Attack alone is bright');
+    // The sentence said 'Press Attack' while Train was the bright button.
+    const early = line({ attackArmyCount: 5 });
+    check(early.includes(buildUpText(16)) && !early.includes(ATTACK_ORDER_SHORT_TEXT), 'field orders: with a small force the line says to build up first');
+    // In a fight the orders do not talk of money and buildings.
+    const base = line({ attackArmyCount: 18, fight: 'base', credits: 90000 });
+    check(base.includes(BASE_FIGHT_TEXT) && !/data-tone="go"/.test(base), 'field orders: with the base under fire the line says so, with nothing to build');
+    const push = render(done.filter((b) => b.id !== 'radar'), { onAttack: () => {}, onTrain: () => {}, onRecall: () => {}, fight: 'army', attackUnderway: { live: 6, sent: 12, losing: true } }).split('aria-labelledby')[0];
+    check(/Attacking east: 6 of 12 units in/.test(push) && />\s*Pull back\s*</.test(push) && !/Build a Radar/.test(push), 'field orders: a push that is being lost offers the way back even with a step still open');
   }
   check(missionText('north-east') === 'Objective: destroy every enemy building and MCV. Enemy HQ: north-east.', 'mission line: objective and enemy HQ direction');
   check(missionText(null) === 'Objective: destroy every enemy building and MCV.', 'mission line: no direction when unknown');
@@ -728,7 +738,9 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   }
   // Phones: the small-force Train shortcut sits beside the amber ATTACK, on its own row.
   const phone = render({ attackArmyCount: 5, touch: true }).split('aria-labelledby')[0];
-  check(/flex-wrap/.test(phone) && /Train 5 Light Tanks/.test(phone) && /Attack \(5\/16\)/.test(phone), 'field orders: phone small force has Train and the amber Attack on a row');
+  check(/Train 5 Light Tanks/.test(phone) && !/Attack \(5\/16\)/.test(phone) && (phone.match(/data-tone="go"/g) ?? []).length === 1, 'field orders: a phone with a small force shows one button, Train, until the line is opened');
+  const dock = render({ attackArmyCount: 5, dock: true }).split('aria-labelledby')[0];
+  check(/Train 5 Light Tanks/.test(dock) && /Attack \(5\/16\)/.test(dock), 'field orders: the wide line has both Train and the amber Attack (5/16)');
   // Playtest 8: the spare starting MCV is suggested once the opening is done (not when there is none).
   const spare = render({ attackArmyCount: 20, mcv: 'field', onDeployMcv: () => {} });
   check(spare.includes('Deploy your spare MCV') && />Deploy MCV</.test(spare), 'field orders: a spare MCV on the field is suggested with Deploy MCV');
@@ -741,7 +753,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(!render({ attackArmyCount: 20, mcv: 'field', mcvDeploying: true, onDeployMcv: () => {} }).includes('spare MCV'), 'field orders: the spare-MCV row goes once DEPLOY MCV sent it (playtest 12)');
   // Playtest 8 (phone): the 2-line clamp sits on an inner span, not on the 40 px touch button.
   const phoneLine = render({ attackArmyCount: 20, touch: true }).split('aria-labelledby')[0];
-  check(!/<button[^>]*line-clamp-2/.test(phoneLine) && /<span class="line-clamp-2 break-words">/.test(phoneLine), 'field orders: phone order clamp is on an inner span');
+  check(!/<button[^>]*line-clamp-2/.test(phoneLine) && /<span class="hud-label line-clamp-2 [^"]*">/.test(phoneLine), 'field orders: phone order clamp is on an inner span');
 }
 
 // --- Polish 38: the play page's reconnect copy follows the resume window (grace + parked hold) ---
@@ -1112,7 +1124,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(!/toggleControls\(true/.test(gc), 'controls card: opens only when the player asks for it');
   const sheet = readFileSync(join(__dirname, '..', '..', 'hud', 'BuildSheet.tsx'), 'utf8');
   check(/role="status"\s*className=\{`h-7 shrink-0 truncate/.test(sheet), 'build sheet: the message line always holds a fixed one-line slot (the cards never jump)');
-  check(/touch && \(hud\.placing \|\| hud\.powerTargeting\) \? 'hidden'/.test(gc) && /hud\.placing \|\| hud\.powerTargeting \? 1 : 2/.test(gc), 'phone: aiming a power hides the orders and keeps one alert chip');
+  check(gc.includes("(touch && (hud.placing || hud.powerTargeting)) || briefing ||") && /hud\.alerts\.slice\(0, 1\)/.test(gc), 'phone: aiming a power hides the orders; one alert chip at a time');
   const mini = readFileSync(join(__dirname, '..', '..', 'hud', 'MinimapPanel.tsx'), 'utf8');
   check(/onClick=\{\(\) => onPoint\(0, 0, 1, false\)\}/.test(mini), 'minimap: a click on it while offline says why it does not work');
 }

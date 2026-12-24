@@ -6,6 +6,7 @@ import type { HudSnapshot } from '../game/controller';
 import { conditionText, showTouchRallyHint } from '../game/hudText';
 import { SelectionButtons, CONDITION_TONE, type CommandActions } from './CommandBar';
 import PowerRail from './PowerRail';
+import SelectionTiles from './SelectionTiles';
 import { SHEET_ID } from './BuildSheet';
 import { HudButton, HudFact, HudLabel, PANEL } from './ui';
 
@@ -43,19 +44,23 @@ export default function PhoneDock({
   /** No army or base of their own to command: defeated, or a seat with no role left. */
   const observing = hud.localDefeated || hud.seat.spectator;
   const key = 'h-12 max-w-[72px] flex-1 px-0.5 pointer-coarse:h-12';
-  const note = sel.lockedUnits > 0 && sel.lockedHeldBy ? sel.lockedHeldBy : showTouchRallyHint(hud) ? 'Tap open ground to set a rally point' : (sel.hint ?? (sel.rankName ? `${sel.rankName}, ${sel.kills} kills` : null));
+  const note = sel.lockedUnits > 0 && sel.lockedHeldBy ? sel.lockedHeldBy : showTouchRallyHint(hud) ? 'Tap open ground to set a rally point' : (sel.hint ?? null);
   return (
-    <div className="flex w-full flex-col gap-1.5">
+    <div data-keep className="flex w-full flex-col gap-1.5">
       {!aiming && mapOpen && <div className={hud.deck.open ? 'self-end short:self-start' : 'self-end'}>{map}</div>}
       {!aiming && !observing && sel.count > 0 && (
-        <section aria-label="Selection" className={`${PANEL} w-full max-w-[30rem] short:flex short:w-fit ${hud.deck.open ? 'short:max-w-[calc(50%-4px)]' : 'short:max-w-full'}`}>
-          <div role="status" className="flex h-11 min-w-0 items-center gap-2 pl-2 short:h-auto short:min-h-[52px]">
-            {sel.iconId && <HardwareIcon id={sel.iconId} className="h-6 w-11 short:hidden text-[var(--text-strong)]" />}
-            <span className="min-w-0 flex-1">
-              <HudLabel className={note ? 'block truncate' : 'line-clamp-2 leading-[17px]'}>{sel.label || `${sel.count} selected`}</HudLabel>
-              {note && <HudFact className="block truncate">{note}</HudFact>}
-            </span>
-            {sel.condition && <span className={`hud-fact shrink-0 first-letter:uppercase ${CONDITION_TONE[sel.condition]}`}>{conditionText(sel)}</span>}
+        // Held sideways the build cards take half the screen, and what was selected before them waits.
+        <section aria-label="Selection" className={`${PANEL} w-full max-w-[30rem] short:flex short:w-fit short:max-w-full ${hud.deck.open ? 'short:hidden' : ''}`}>
+          <div role="status" className="flex h-12 min-w-0 items-center gap-2 pl-2 short:h-auto short:min-h-[52px] short:min-w-[150px]">
+            {sel.types.length > 0 && <SelectionTiles sel={sel} onKeep={a.onKeep} narrow />}
+            {sel.types.length === 0 && sel.iconId && <HardwareIcon id={sel.iconId} className="h-6 w-11 short:hidden text-[var(--text-strong)]" />}
+            {(sel.types.length === 0 || (note && sel.types.length === 1)) && (
+              <span className={`min-w-0 flex-1 ${sel.types.length ? 'max-w-[45%] short:hidden' : ''}`}>
+                {sel.types.length === 0 && <HudLabel className={note ? 'block truncate' : 'line-clamp-2 leading-[17px]'}>{sel.label || `${sel.count} selected`}</HudLabel>}
+                {note && <HudFact className={sel.types.length ? 'line-clamp-2' : 'block truncate'}>{note}</HudFact>}
+              </span>
+            )}
+            {sel.types.length === 0 && sel.condition && <span className={`hud-fact shrink-0 first-letter:uppercase ${CONDITION_TONE[sel.condition]}`}>{conditionText(sel)}</span>}
             <button type="button" onClick={a.onClear} aria-label="Clear selection" className="flex h-11 w-11 shrink-0 items-center justify-center text-[var(--text-muted)] active:text-[var(--cta)] short:h-full">
               <span aria-hidden>✕</span>
             </button>
@@ -88,7 +93,7 @@ export default function PhoneDock({
           </div>
         )}
         {!aiming && !observing && (
-          <HudButton label="Build" tone="go" onClick={a.onBuild} aria-expanded={hud.deck.open} aria-controls={SHEET_ID} className="h-12 w-[96px] text-[24px] pointer-coarse:h-12 short:order-3" />
+          <HudButton label="Build" tone="main" onClick={a.onBuild} aria-expanded={hud.deck.open} aria-controls={SHEET_ID} className="h-12 w-[96px] text-[24px] pointer-coarse:h-12 short:order-3" />
         )}
       </div>
     </div>

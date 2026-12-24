@@ -5,7 +5,7 @@ import { HudTab } from './ui';
 
 const VIEWS = [
   { id: 'globe', label: 'Globe', short: 'Globe', k: 'O', pad: '' },
-  { id: 'command', label: 'Command', short: 'Map', k: 'Esc', pad: PAD.command.name },
+  { id: 'command', label: 'Command', short: 'Cmd', k: 'Esc', pad: PAD.command.name },
   { id: 'third', label: 'Third person', short: '3rd', k: 'V', pad: PAD.view.name },
   { id: 'first', label: 'First person', short: '1st', k: 'V', pad: PAD.view.name },
 ] as const;
@@ -25,7 +25,7 @@ export default function ViewSwitch({ view, views, compact = false, column = fals
   const next = view.kind === 'third' ? 'first' : 'third';
   const keyOf = (v: (typeof VIEWS)[number]) => ((v.id === 'third' || v.id === 'first') && v.id !== next ? '' : view.pad ? v.pad : v.k);
   return (
-    <div role="group" aria-label="View" className={`flex gap-0.5 ${column ? 'flex-col' : ''}`}>
+    <div role="group" aria-label="View" data-keep className={`flex gap-0.5 ${column ? 'flex-col' : ''}`}>
       {VIEWS.slice(0, watching ? 2 : undefined).map((v) => (
         <HudTab key={v.id} label={compact ? v.short : v.label} k={compact ? undefined : keyOf(v)} chosen={view.kind === v.id} aria-label={v.label} onClick={() => go(v.id)} className={compact ? 'h-11 w-[54px] px-0' : 'h-11'} />
       ))}

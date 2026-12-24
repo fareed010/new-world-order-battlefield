@@ -1,10 +1,12 @@
 'use client';
 
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { PAD } from './game/gamepad';
 import { useArmyKey } from './useArmyKey';
 import { WIN_ROW_TEXT, modKey } from './game/hudText';
 import { useIsMac } from './useMedia';
 import { derrickIncomePerMin } from './game/derrick';
-import { HudButton, HudLabel, KeyCap, POPOVER } from './hud/ui';
+import { HudButton, HudLabel, HudTab, KeyCap, POPOVER } from './hud/ui';
 
 /** Mouse / keyboard reference (desktop). Lines stay under six words. */
 export const MOUSE: ReadonlyArray<readonly [string, string]> = [
@@ -155,7 +157,6 @@ export function Column({ title, rows, caps = false }: { title: string; rows: Row
 }
 
 const RIDING = ' (riding)';
-const GLOBE = '(globe)';
 /** What is pressed on a ridden unit apart from what is pressed over the battlefield. */
 function byPlace(rows: Rows): { field: Rows; riding: Rows } {
   return { field: rows.filter(([k]) => !k.endsWith(RIDING)), riding: rows.filter(([k]) => k.endsWith(RIDING)).map(([k, v]) => [k.slice(0, -RIDING.length), v] as const) };
@@ -173,13 +174,65 @@ const COMMS_KEYS: ReadonlyArray<readonly [string, string]> = [
   ['Alt + click', 'Ping the map'],
 ];
 
-/** Controls reference card ('?' / F1, or Menu, All controls); touch devices get their own gestures. Any click on it, or Esc, closes it. */
+export type ControlsTab = 'command' | 'build' | 'riding' | 'pad';
+const TABS: readonly { id: ControlsTab; label: string }[] = [
+  { id: 'command', label: 'Command' },
+  { id: 'build', label: 'Build' },
+  { id: 'riding', label: 'Riding' },
+  { id: 'pad', label: 'Gamepad' },
+];
+
+/** What is needed to play, a dozen to a tab; the whole list is under "Every key". */
+function basics(tab: ControlsTab, touch: boolean, simple: boolean, armyKey: string): Rows {
+  if (touch)
+    switch (tab) {
+      case 'command':
+        return [['Drag', 'Move the map'], ['Pinch', 'Zoom, out to the globe'], ['Tap unit', 'Select'], ['Tap ground', 'Send them'], ['Tap enemy', 'Attack'], ['Hold, drag', 'Box select'], ['Hold', 'Deselect'], ['Army', 'All combat units'], ['3rd', 'Drive a unit']];
+      case 'build':
+        return [['Tap card', 'Choose it'], ['Tap map', 'Show the spot'], ['Tap again', 'Build there'], ['−', 'Cancel one'], ['↻', 'Keep training'], ['Hold card', 'Read about it']];
+      default:
+        return [['Left stick', 'Drive'], ['Drag', 'Aim'], ['Fire', 'Shoot'], ['Sight', 'Zoom in'], ['Next unit', 'Change unit'], ['Whole map', 'Pick a place'], ['Cmd', 'Back to command']];
+    }
+  switch (tab) {
+    case 'command':
+      return [
+        ...((simple
+          ? [['Click', 'Select, send, attack'], ['Double-click', 'Move, no fighting'], ['Right-click', 'Deselect']]
+          : [['Click', 'Select'], ['Right-click', 'Move, attack']]) as Rows),
+        ['Drag', 'Box select'],
+        [armyKey, 'Whole army'],
+        ['E', 'Attack with the army'],
+        ['G', 'Attack-move'],
+        ['X', 'Hold position'],
+        ['Space', 'Go to the alert'],
+        ['H', 'Your base'],
+        ['WASD', 'Move the map'],
+        ['V', 'Drive a unit'],
+        ['O', 'Globe'],
+      ];
+    case 'build':
+      return [['Z', 'Build cards'], ['1-9', 'Pick a card'], ['Click', 'Place it'], ['Shift + click', 'Place more, queue 5'], ['Right-click', 'Cancel one'], ['F', 'Deploy the MCV'], ['R', 'Repair'], ['N', 'Sell'], ['J / K / L', 'Support powers'], ['Y', 'Airlift'], ['T', 'Next ready power']];
+    case 'riding':
+      return [['WASD', 'Drive'], ['Mouse', 'Aim'], ['Click', 'Fire'], ['Right button', 'Sight'], ['Q', 'Ability'], ['E', 'Next unit'], ['1 / 2 / 3', 'Follow, attack, hold'], ['G', 'Go to the fight'], ['B', 'Build what is needed'], ['Tab', 'Whole map'], ['V', 'First, third person'], ['Esc', 'Back to command']];
+    case 'pad':
+      return [['Left stick', 'Drive'], ['Right stick', 'Aim'], [PAD.fire.name, 'Fire'], [PAD.sight.name, 'Sight'], [PAD.ability.name, 'Ability'], [PAD.next.name, 'Next unit'], [PAD.view.name, 'First, third person'], [PAD.command.name, 'Back to command'], [PAD.alert.name, 'Go to the fight'], [PAD.course.name, 'Drive on'], [PAD.map.name, 'Whole map'], ['D-pad', 'Squad, build']];
+  }
+}
+
+/** What is only about cards, sites and powers. */
+const BUILDS = /card|structure|rally|derrick|^Shift \+ click$|^[ZFRNTY]$|^J \/ K/;
+
+/**
+ * How to play, opened with '?', F1 or the Menu: one tab for what the player is doing now, a dozen large keys on it. The
+ * battlefield behind it waits: the keys are the card's until it closes, and then go back to where they were.
+ */
 export default function ControlsCard({
   touch,
   comms = false,
   pause = false,
   diplomacy = true,
   simple = false,
+  start = 'command',
   goal,
   onSimpleChange,
   onClose,
@@ -192,67 +245,115 @@ export default function ControlsCard({
   diplomacy?: boolean;
   /** Simple controls are on (desktop): left-click gives orders. */
   simple?: boolean;
+  /** The tab for what the player was doing. */
+  start?: ControlsTab;
   /** What wins this battle, when an operation says so (else: the usual). */
   goal?: string;
   /** Desktop: flip the Simple controls setting (a toggle on the card). */
   onSimpleChange?: (on: boolean) => void;
   onClose: () => void;
 }) {
-  // The select-army key by what the keyboard prints (AZERTY: A; polish loop 39).
+  const [tab, setTab] = useState<ControlsTab>(start);
+  const [all, setAll] = useState(false);
+  const card = useRef<HTMLElement>(null);
   const armyKey = useArmyKey();
-  const relabel = (rows: ReadonlyArray<readonly [string, string]>) => rows.map(([k, v]) => [k === 'Q' ? armyKey : k, v] as const);
-  const keys = relabel(KEYS.filter(([k]) => (pause || (k !== 'P' && k !== '[ / ]')) && (diplomacy || k !== 'B')));
   const mac = useIsMac();
-  const mouse = mouseRows(simple, mac);
-  const of = byPlace(comms ? [...keys, ...COMMS_KEYS] : keys);
-  const ofMouse = byPlace(mouse);
+  const tabs = TABS.filter((t) => !touch || t.id !== 'pad');
+
+  const onKey = useEffectEvent((ev: KeyboardEvent) => {
+    ev.stopPropagation();
+    if (ev.key === 'Escape' || ev.key === '?' || ev.key === 'F1') {
+      ev.preventDefault();
+      if (!ev.repeat) onClose();
+      return;
+    }
+    const buttons = [...(card.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])];
+    const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    const side = ev.key === 'ArrowRight' ? 1 : ev.key === 'ArrowLeft' ? -1 : 0;
+    if (side && buttons[at]?.role === 'tab') {
+      const to = tabs[(tabs.findIndex((t) => t.id === tab) + side + tabs.length) % tabs.length];
+      setTab(to.id);
+      card.current?.querySelector<HTMLElement>(`[data-tab="${to.id}"]`)?.focus();
+      ev.preventDefault();
+    }
+    if (ev.key !== 'Tab' || !buttons.length) return;
+    ev.preventDefault();
+    buttons[(at + (ev.shiftKey ? buttons.length - 1 : 1) + buttons.length) % buttons.length].focus();
+  });
+  useEffect(() => {
+    const from = document.activeElement;
+    const listen = (ev: KeyboardEvent) => onKey(ev);
+    window.addEventListener('keydown', listen, true);
+    card.current?.querySelector<HTMLElement>('[data-close]')?.focus({ preventScroll: true });
+    return () => {
+      window.removeEventListener('keydown', listen, true);
+      const back = from instanceof HTMLElement && from.isConnected && from !== document.body ? from : document.querySelector<HTMLElement>('canvas[aria-label="Battlefield"]');
+      // The HUD behind the card may still be inert as this runs.
+      requestAnimationFrame(() => back?.focus({ preventScroll: true }));
+    };
+  }, []);
+
+  const relabel = (rows: Rows) => rows.map(([k, v]) => [k === 'Q' ? armyKey : k, v] as const);
+  const keys = relabel(KEYS.filter(([k]) => (pause || (k !== 'P' && k !== '[ / ]')) && (diplomacy || k !== 'B')));
+  const field = touch
+    ? [...TOUCH, ...(pause ? ([['Pause button', 'Pause / resume (skirmish)']] as const) : []), ...(comms ? COMMS_TOUCH : [])]
+    : [...byPlace(mouseRows(simple, mac)).field, ...byPlace(keys).field, ...(comms ? COMMS_KEYS : [])];
+  const riding = [...byPlace(mouseRows(simple, mac)).riding, ...byPlace(keys).riding];
+  const rest: Rows =
+    tab === 'command' ? field.filter(([k]) => !BUILDS.test(k)) : tab === 'build' ? field.filter(([k]) => BUILDS.test(k)) : touch || tab === 'pad' ? [] : riding.filter(([k]) => k !== 'Gamepad');
+  const rows = all && rest.length ? rest : basics(tab, touch, simple, armyKey);
   return (
-    <section
-      role="dialog"
-      aria-labelledby="controls-title"
-      onClick={onClose}
-      className={`${POPOVER} absolute left-1/2 top-1/2 z-40 flex max-h-[calc(100%-1.5rem)] w-[min(76rem,calc(100%-1.5rem))] -translate-x-1/2 -translate-y-1/2 cursor-pointer flex-col border-l-[6px] border-l-[var(--cta)] ${touch ? 'max-w-[34rem]' : ''}`}
-    >
-      <div className="flex shrink-0 items-center gap-3 py-2 pl-5 pr-2">
-        <h2 id="controls-title" className="hud-title flex-1">
-          Controls
-        </h2>
-        <HudButton label="Close" k={touch ? undefined : 'Esc'} onClick={onClose} aria-label="Close controls" />
-      </div>
-      <div className="min-h-0 overflow-y-auto px-5 pb-4 [scrollbar-width:thin]">
-        <p className="mb-4 text-[15px] leading-snug text-[var(--text-strong)]">
-          <HudLabel tone="main" className="mr-2.5">
-            Win
-          </HudLabel>
-          {goal ?? WIN_ROW_TEXT}
-        </p>
-        {!touch && onSimpleChange && (
-          <HudButton
-            role="switch"
-            aria-checked={simple}
-            label="Simple controls"
-            className="mb-4 w-full justify-start"
-            onClick={(e) => {
-              e.stopPropagation();
-              onSimpleChange(!simple);
-            }}
-          >
-            <span className="min-w-0 flex-1 truncate text-left font-sans text-[13px] font-normal normal-case tracking-normal text-[var(--text)] max-sm:sr-only">Left-click the ground or an enemy to give orders</span>
-            <HudLabel tone={simple ? 'main' : 'dim'} className="ml-auto">
-              {simple ? 'On' : 'Off'}
-            </HudLabel>
-          </HudButton>
-        )}
-        {touch ? (
-          <Column title="Touch" rows={[...TOUCH, ...(pause ? ([['Pause button', 'Pause / resume (skirmish)']] as const) : []), ...(comms ? COMMS_TOUCH : [])]} />
-        ) : (
-          <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
-            <Column title="Mouse" rows={[...ofMouse.field, ...of.field.filter(([k]) => k.endsWith(GLOBE))]} />
-            <Column title="Keys" rows={of.field.filter(([k]) => !k.endsWith(GLOBE))} caps />
-            <Column title="On a unit" rows={[...ofMouse.riding, ...of.riding]} caps />
+    <div className="absolute inset-0 z-40 flex items-center justify-center bg-[var(--shade)] p-2" onClick={onClose}>
+      <section ref={card} data-controls role="dialog" aria-modal="true" aria-labelledby="controls-title" onClick={(e) => e.stopPropagation()} className={`${POPOVER} flex max-h-full w-[min(54rem,100%)] flex-col border-l-[6px] border-l-[var(--cta)]`}>
+        <div className="flex shrink-0 items-center gap-3 py-2 pl-5 pr-2 short:py-1">
+          <h2 id="controls-title" className="hud-title flex-1">
+            Controls
+          </h2>
+          <HudButton data-close label="Close" k={touch ? undefined : 'Esc'} onClick={onClose} aria-label="Close controls" />
+        </div>
+        <div role="tablist" aria-label="Controls for" className="flex h-11 shrink-0 gap-0.5 px-3">
+          {tabs.map((t) => (
+            <HudTab key={t.id} role="tab" data-tab={t.id} tabIndex={tab === t.id ? 0 : -1} label={t.label} chosen={tab === t.id} onClick={() => setTab(t.id)} className="h-full flex-1 px-1 text-[20px] max-[480px]:text-[18px]" />
+          ))}
+        </div>
+        <div role="tabpanel" aria-label={TABS.find((t) => t.id === tab)?.label} className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-4 pt-3 [scrollbar-width:thin] short:pb-2 short:pt-2">
+          {tab === 'command' && (
+            <p className="hud-label mb-3 flex items-baseline gap-2.5 text-[19px] short:mb-1.5 short:text-[17px]">
+              <HudLabel tone="main" className="text-[length:inherit]">
+                Win
+              </HudLabel>
+              {goal ?? WIN_ROW_TEXT}
+            </p>
+          )}
+          <dl className={`grid gap-x-8 ${all && rest.length ? 'hud-controls-all' : ''} ${rows.length > 6 ? 'grid-flow-row md:grid-flow-col md:grid-cols-2 md:[grid-template-rows:repeat(var(--rows),auto)] short:grid-flow-col short:grid-cols-2 short:[grid-template-rows:repeat(var(--rows),auto)]' : ''}`} style={{ '--rows': Math.ceil(rows.length / 2) } as React.CSSProperties}>
+            {rows.map(([k, v]) => (
+              <div key={k} className="hud-control">
+                <dt>
+                  {touch ? (
+                    k
+                  ) : (
+                    <>
+                      <span className="sr-only">{k}</span>
+                      <Caps keys={k} />
+                    </>
+                  )}
+                </dt>
+                <dd>{v}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="mt-3 flex flex-wrap gap-1 short:mt-1.5">
+            {!touch && onSimpleChange && tab === 'command' && (
+              <HudButton role="switch" aria-checked={simple} label="Left-click gives orders" className="flex-1 justify-start" onClick={() => onSimpleChange(!simple)}>
+                <HudLabel tone={simple ? 'main' : 'dim'} className="ml-auto">
+                  {simple ? 'On' : 'Off'}
+                </HudLabel>
+              </HudButton>
+            )}
+            {rest.length > 0 && <HudButton label={all ? 'Fewer' : touch ? 'Everything' : 'Every key'} aria-expanded={all} onClick={() => setAll(!all)} />}
           </div>
-        )}
-      </div>
-    </section>
+        </div>
+      </section>
+    </div>
   );
 }

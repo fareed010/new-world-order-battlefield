@@ -20,6 +20,7 @@ import type { EntityId, PlayerId, TilePos } from '@/shared/types';
 import { setFont } from './hudInk';
 import { FOG_COLORS, TERRAIN_COLORS, hpColor, initials, shade } from './colors';
 import type { FogMemory } from './fogMemory';
+import { MinimapGround, hex } from './minimapGround';
 import { MEDIUM_ORE_TRIP_TILES, SHORT_ORE_TRIP_TILES } from '@/engine/placementHint';
 import { ALLY_RING_COLOR, LEAVING_RING_COLOR, RELATION_COLORS, drawsBorder, leavingFraction, leavingTicksLeft, relationOf, seesAsOwn, structurePip, territoryFriendship, type Relation } from './relations';
 import { AIR_UP, type DrawnPlace } from './drawnAt';
@@ -1760,7 +1761,9 @@ function drawStructureOverlay(inp: RenderInput, item: DrawItem, box: ScreenBox, 
   ctx.restore();
 }
 
-const toolHoverColor = (hover: ToolHover): string => (!hover.valid ? '#f87171' : hover.kind === 'repair' ? '#4ade80' : '#fbbf24');
+/** Nothing to repair is good news, not a refusal. */
+export const FULL_HEALTH = 'Full health';
+const toolHoverColor = (hover: ToolHover): string => (hover.label === FULL_HEALTH ? '#cfd6dd' : !hover.valid ? '#f87171' : hover.kind === 'repair' ? '#4ade80' : '#fbbf24');
 
 /** Where a structure's bar row (middle of its top edge, width) and its repair badge go, in screen px. */
 interface BarPlace {
@@ -3299,6 +3302,10 @@ function drawGhostBlock(inp: RenderInput, view: GroundProjection, g: PlacementGh
 // Minimap (diamond, same projection scaled down)
 // ---------------------------------------------------------------------------
 
+let minimapGround: MinimapGround | null = null;
+/** A unit hit this recently wears a white ring. */
+const HIT_BLIP_TICKS = 16;
+
 export interface MinimapLayout {
   /** CSS size of the minimap canvas. */
   width: number;
@@ -3361,70 +3368,20 @@ export function renderMinimap(
   // grid -> minimap device px: mx = ((tx - ty) * 32 - minX) * k * dpr ; my = (tx + ty) * 16 * k * dpr
   const s = L.k * dpr;
   ctx.setTransform(32 * s, 16 * s, -32 * s, 16 * s, -L.minX * s, 0);
-  const unitDots: { gx: number; gy: number; color: string }[] = [];
+  const unitDots: { gx: number; gy: number; color: string; own: boolean; hit: boolean }[] = [];
 
-  const buckets: string[] = [
-    TERRAIN_COLORS.grass[1],
-    TERRAIN_COLORS.rock,
-    TERRAIN_COLORS.water,
-    TERRAIN_COLORS.oreMid,
-    TERRAIN_COLORS.beach,
-    TERRAIN_COLORS.river,
-    TERRAIN_COLORS.ford,
-  ];
-  const MINIMAP_BUCKET: Readonly<Record<number, number>> = {
-    [Terrain.Rock]: 1,
-    [Terrain.Water]: 2,
-    [Terrain.Ore]: 3,
-    [Terrain.Beach]: 4,
-    [Terrain.River]: 5,
-    [Terrain.Ford]: 6,
-  };
-  const terrIdx = (t: number) => MINIMAP_BUCKET[t] ?? 0;
-  for (let b = 0; b < buckets.length; b++) {
-    ctx.beginPath();
-    for (let y = 0; y < st.height; y++) {
-      for (let x = 0; x < st.width; x++) {
-        const i = y * st.width + x;
-        if (vis[i] !== Visibility.Unexplored && terrIdx(st.tiles[i]) === b) ctx.rect(x, y, 1, 1);
-      }
-    }
-    ctx.fillStyle = buckets[b];
-    ctx.fill();
-  }
-  // Territory borders (explored tiles only): tiles on the edge of a player's territory.
-  const owners = sim.getTerritory().owners;
-  if (owners.length) {
-    const W = st.width;
-    const own = (x: number, y: number) => (x < 0 || y < 0 || x >= W || y >= st.height ? 0 : owners[y * W + x]);
-    // Hostile-only borders, as on the main view: no edge between two allies' territories.
-    const friends = territoryFriendship(sim);
-    const edge = (k: number, x: number, y: number) => drawsBorder(friends, k, own(x, y));
-    for (let k = 1; k <= st.players.length; k++) {
-      ctx.beginPath();
-      let any = false;
-      for (let y = 0; y < st.height; y++) {
-        for (let x = 0; x < W; x++) {
-          if (owners[y * W + x] !== k || vis[y * W + x] === Visibility.Unexplored) continue;
-          if (!edge(k, x + 1, y) && !edge(k, x - 1, y) && !edge(k, x, y + 1) && !edge(k, x, y - 1)) continue;
-          ctx.rect(x, y, 1, 1);
-          any = true;
-        }
-      }
-      if (any) {
-        ctx.fillStyle = colorOf(st.players[k - 1].id);
-        ctx.fill();
-      }
-    }
-  }
-  ctx.beginPath();
-  for (let y = 0; y < st.height; y++) {
-    for (let x = 0; x < st.width; x++) {
-      if (vis[y * st.width + x] === Visibility.Explored) ctx.rect(x, y, 1, 1);
-    }
-  }
-  ctx.fillStyle = FOG_COLORS.mist;
-  ctx.fill();
+  // Hostile-only borders, as on the main view: no edge between two allies' territories.
+  const { owners } = sim.getTerritory();
+  const friends = territoryFriendship(sim);
+  const nations = st.players.map((p) => hex(colorOf(p.id)));
+  const own = (x: number, y: number) => (x < 0 || y < 0 || x >= st.width || y >= st.height ? 0 : owners[y * st.width + x]);
+  minimapGround ??= new MinimapGround();
+  const ground = minimapGround.paint(st, vis, (i, x, y) => {
+    const k = owners.length ? owners[i] : 0;
+    return k && (drawsBorder(friends, k, own(x + 1, y)) || drawsBorder(friends, k, own(x - 1, y)) || drawsBorder(friends, k, own(x, y + 1)) || drawsBorder(friends, k, own(x, y - 1))) ? nations[k - 1] : null;
+  });
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(ground, 0, 0);
 
   for (const e of st.entities) {
     if (e.hp <= 0 || e.transportId !== null) continue;
@@ -3438,9 +3395,11 @@ export function renderMinimap(
     } else {
       if (!isEntityVisibleTo(sim, vis, localNationId, e)) continue;
       // Collected and drawn as round screen-space dots on top of structures (below).
-      unitDots.push({ gx: e.x / SUBTILES_PER_TILE, gy: e.y / SUBTILES_PER_TILE, color: colorOf(e.ownerId) });
+      unitDots.push({ gx: e.x / SUBTILES_PER_TILE, gy: e.y / SUBTILES_PER_TILE, color: colorOf(e.ownerId), own: seesAsOwn(sim, localNationId, e.ownerId), hit: st.tick - e.lastHitTick < HIT_BLIP_TICKS });
     }
   }
+  // The enemy's on top: they are what the map is looked at for.
+  unitDots.sort((a, b) => Number(b.own) - Number(a.own));
 
   // Enemy structures as last seen (memory is refreshed with current vision before this call; it never
   // holds allied structures).
@@ -3451,7 +3410,7 @@ export function renderMinimap(
 
   // Unit dots in the owning player's faction color, outlined so they stand out over same-colored bases.
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const dotR = Math.max(1.6, Math.min(3, L.k * 40));
+  const dotR = Math.max(2.3, Math.min(4.5, L.width / 125));
   for (const d of unitDots) {
     const mx = ((d.gx - d.gy) * 32 - L.minX) * L.k;
     const my = (d.gx + d.gy) * 16 * L.k;
@@ -3459,8 +3418,14 @@ export function renderMinimap(
     ctx.arc(mx, my, dotR, 0, Math.PI * 2);
     ctx.fillStyle = d.color;
     ctx.fill();
-    ctx.lineWidth = 0.75;
-    ctx.strokeStyle = 'rgba(0,0,0,0.85)';
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(0,0,0,0.9)';
+    ctx.stroke();
+    if (!d.hit) continue;
+    ctx.beginPath();
+    ctx.arc(mx, my, dotR + 2, 0, Math.PI * 2);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#fff';
     ctx.stroke();
   }
 

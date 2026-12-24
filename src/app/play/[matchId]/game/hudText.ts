@@ -164,7 +164,7 @@ export function attackOrderText(
  * at 390 px). Playtest 10: the long form ended in an ellipsis before the win rule; tapping the strip
  * still shows the long form with the HQ direction.
  */
-export const ATTACK_ORDER_SHORT_TEXT = 'Press Attack. Destroy every enemy building to win.';
+export const ATTACK_ORDER_SHORT_TEXT = 'Destroy every enemy building to win';
 
 /**
  * Trained combat units for a strong push (polish loop 37): the one-tap ATTACK stays amber and asks

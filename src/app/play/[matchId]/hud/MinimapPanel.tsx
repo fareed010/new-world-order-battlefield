@@ -27,7 +27,7 @@ export default function MinimapPanel({
     return [ev.clientX - r.left, ev.clientY - r.top, r.width] as const;
   };
   return (
-    <div className={`${PANEL} relative shrink-0 p-[3px]`} style={{ width: MINIMAP_W }}>
+    <div data-keep className={`${PANEL} relative shrink-0 p-[3px]`} style={{ width: MINIMAP_W }}>
       <canvas
         ref={canvasRef}
         aria-label="Minimap"

@@ -168,7 +168,7 @@ export default function PlayersDrawer({
         <h2 id="players-title" className="hud-title text-[30px]">
           Players
         </h2>
-        <HudButton icon="close" iconOnly label="Close players" onClick={onClose} className="h-9" />
+        <HudButton icon="close" iconOnly label="Close players" onClick={onClose} className="h-9 pointer-coarse:h-11" />
       </header>
       {d && <YourAlliance d={d} allies={allies} fallen={hud.localDefeated} modeLabel={modeLabel} actions={actions} />}
       <ul aria-label="Players" className="flex shrink-0 flex-col gap-1 px-2">

@@ -106,7 +106,7 @@ function Funds({ credits, quiet, compact = false }: { credits: number; quiet: bo
         <span className="sr-only">Funds </span>$<Ticker value={credits} />
       </Figure>
       {chip && (
-        <Figure size="s" tone={chip.delta > 0 ? 'ok' : 'err'} key={chip.n} aria-hidden className={`hud-chip ${compact ? 'absolute left-0 top-full bg-[var(--panel-solid)] px-1.5 py-0.5' : ''}`}>
+        <Figure size="s" tone={chip.delta > 0 ? 'ok' : 'dim'} key={chip.n} aria-hidden className={`hud-chip ${compact ? 'absolute -right-1 bottom-0 bg-[var(--panel-solid)] pl-1.5' : ''}`}>
           {chip.delta > 0 ? '+' : '−'}
           {Math.abs(chip.delta).toLocaleString('en-US')}
         </Figure>
