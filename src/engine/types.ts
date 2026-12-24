@@ -11,7 +11,7 @@
 
 import type { BlocId, CountryId, DiplomacyMode, EntityId, PartnerId, PlayerId, SeatKind, TilePos, UnitTypeId } from '@/shared/types';
 import type { CountryTechTree } from '@/config/countries';
-import type { TargetLayer, UnitCategory } from '@/config/units';
+import type { TargetLayer, UnitCategory, WarheadId } from '@/config/units';
 import { SUBTILES_PER_TILE } from '@/config/units';
 import type { AbilityId } from '@/config/driving';
 import type { DriveAim } from './drive';
@@ -283,6 +283,27 @@ export interface PowerEvent {
   tick: number;
 }
 
+/**
+ * A heavy shell in the air (MatchConfig.bigFights), aimed at a unit somebody drives: it bursts where that unit stood. Whoever
+ * sees that place may be shown it; that it exists says nothing about where the gun is, so its owner must not be named.
+ */
+export interface IncomingShell {
+  /** Subtiles. */
+  x: number;
+  y: number;
+  radiusTiles: number;
+  firedTick: number;
+  landTick: number;
+  ownerId: PlayerId;
+  sourceId: EntityId;
+  /** The driven unit it was aimed at. */
+  targetId: EntityId;
+  damage: number;
+  warhead: WarheadId;
+  /** Fired by hand: its burst spares what the shooter's nation does not see. */
+  onlySeen: boolean;
+}
+
 // ---------------------------------------------------------------------------
 // Players / state
 // ---------------------------------------------------------------------------
@@ -416,6 +437,8 @@ export interface SimState {
   readonly pairCooldownUntil: Int32Array;
   /** What is going on on the map right now (src/engine/mapEvents.ts); always empty without MatchConfig.mapEvents. */
   readonly mapEvents: readonly MapEvent[];
+  /** Heavy shells on their way to driven units, oldest first; always empty without MatchConfig.bigFights. */
+  readonly incoming: readonly IncomingShell[];
 }
 
 export type { MapEvent, MapEventNews, SupplyCrate } from './mapEvents';

@@ -30,6 +30,11 @@ import {
   AI_ALLY_SURPLUS_CREDITS,
   AI_BASE_RADIUS_TILES,
   AI_DEFENCE_OFFSET_TILES,
+  AI_FORM_UP_ABREAST,
+  AI_FORM_UP_LEAST,
+  AI_FORM_UP_PATIENCE_TICKS,
+  AI_FORM_UP_READY_PCT,
+  AI_FORM_UP_TILES,
   aiProfiles,
   AI_PARTNER_HOME_GUARD,
   AI_PARTNER_JOIN_INTERVAL_TICKS,
@@ -132,6 +137,8 @@ export class AIController {
   private readonly buildOrder: readonly string[];
   /** Whether there was a place for a Naval Yard, and the think that looked. */
   private navalSite = { think: -1, found: false };
+  /** The wave that is forming up (MatchConfig.bigFights): the place of each unit by id, what it will attack, and until when it waits. */
+  private forming: { places: Map<number, TilePos>; target: TilePos; until: number } | null = null;
   /** Sim tick the last attack wave was launched (-1 = none yet). */
   private lastWaveTick = -1;
   /** When the one big attack (DifficultyProfile.push) arrives; -1 = it has not gathered yet. */
@@ -245,6 +252,12 @@ export class AIController {
     }
     // SIM_VERSION 91; only once units have followed a wave.
     if (this.lastReinforceTick >= 0) h = hashInt(hashInt(h, 0x5246), this.lastReinforceTick);
+    // SIM_VERSION 93; only while a wave forms up.
+    if (this.forming) {
+      const { places, target, until } = this.forming;
+      h = hashInt(hashInt(hashInt(hashInt(hashInt(h, 0x464c), target.x), target.y), until), places.size);
+      for (const [id, p] of [...places].sort((a, b) => a[0] - b[0])) h = hashInt(hashInt(hashInt(h, id), p.x), p.y);
+    }
     // SIM_VERSION 86; only once a navy has sailed.
     h = this.navy.digest(h);
     // Polish loop 67, only once any is seen: runs before then hash as before.
@@ -1359,8 +1372,10 @@ export class AIController {
         this.lastWaveTick = sim.tick;
       } else if (!victim || victim.defeated || !sim.isHostile(me.id, victim.id)) this.pushers.clear();
     }
+    this.sendFormed(army, launched, out);
     const waveReady =
       !defending &&
+      !this.forming &&
       !push &&
       this.pushers.size === 0 &&
       sim.tick >= this.profile.firstAttackTick && (this.lastWaveTick < 0 || sim.tick - this.lastWaveTick >= this.profile.waveIntervalTicks);
@@ -1388,13 +1403,13 @@ export class AIController {
         }
         // Attack-move toward the target (SIM_VERSION 37): an explicit ATTACK on one building never
         // answered fire, so a wave walked into the defenders and died shooting the building.
-        out.push({ type: 'MOVE', unitIds: ids, target: this.centerOf(target), attackMove: true });
+        if (!this.formUp(wave, this.centerOf(target), out)) out.push({ type: 'MOVE', unitIds: ids, target: this.centerOf(target), attackMove: true });
         this.lastWaveTick = sim.tick;
         this.wavesSent++;
         this.waveSize = Math.min(this.profile.maxWave, this.waveSize + this.profile.waveGrowth);
       }
     }
-    if (!defending && !push && this.pushers.size === 0) this.reinforceWave(me, army, launched, out);
+    if (!defending && !push && !this.forming && this.pushers.size === 0) this.reinforceWave(me, army, launched, out);
     // A partner AI joins its human ally's fight away from the ally's base (SIM_VERSION 43; playtest 7:
     // the player's pushes died alone while 60 partner units idled at home).
     if (!defending && partner && (this.lastJoinTick < 0 || sim.tick - this.lastJoinTick >= AI_PARTNER_JOIN_INTERVAL_TICKS)) {
@@ -1468,6 +1483,72 @@ export class AIController {
       if ((cx - yx) ** 2 + (cy - yy) ** 2 <= r * r) out.push(e);
     }
     return out;
+  }
+
+  /**
+   * SIM_VERSION 93: the wave first gathers in a line across its way, short of the target: tanks in front, artillery behind.
+   * False = no room for one, or it is as near already.
+   */
+  private formUp(wave: Entity[], target: TilePos, out: LocalCommand[]): boolean {
+    const sim = this.sim;
+    const ground = wave.filter((u) => u.layer !== 'air');
+    if (sim.config.bigFights !== true || ground.length < AI_FORM_UP_LEAST) return false;
+    const lead = { x: Math.floor(ground[0].x / S), y: Math.floor(ground[0].y / S) };
+    const dx = lead.x - target.x;
+    const dy = lead.y - target.y;
+    const len = isqrt(dx * dx + dy * dy);
+    if (len < AI_FORM_UP_TILES * 2) return false;
+    const taken = new Set<number>();
+    const W = sim.state.width;
+    const at = (back: number, side: number): TilePos | null => {
+      const x = target.x + Math.trunc((dx * back - dy * side) / len);
+      const y = target.y + Math.trunc((dy * back + dx * side) / len);
+      if (x < 0 || y < 0 || x >= W || y >= sim.state.height) return null;
+      const spot = this.nearestOpen({ x, y }, SPREAD_RADIUS_TILES, taken);
+      return spot && sim.sameGroundRegion(lead, spot) ? spot : null;
+    };
+    const rank = (u: Entity) => {
+      const def = sim.getUnitDef(u);
+      return (def?.weapon?.rangeTiles ?? 0) > AI_FORM_UP_TILES / 2 ? 2 : def?.armorClass === 'heavy' ? 0 : 1;
+    };
+    const places = new Map<number, TilePos>();
+    ground.sort((a, b) => rank(a) - rank(b) || a.id - b.id);
+    for (let k = 0; k < ground.length; k++) {
+      const col = k % AI_FORM_UP_ABREAST;
+      const spot = at(AI_FORM_UP_TILES + 2 * Math.floor(k / AI_FORM_UP_ABREAST), (col & 1 ? 1 : -1) * ((col + 1) >> 1) * 2);
+      if (!spot) continue;
+      taken.add(spot.y * W + spot.x);
+      places.set(ground[k].id, spot);
+    }
+    if (places.size * 2 < ground.length) return false;
+    const slowest = Math.min(...ground.map((u) => Math.max(1, sim.getUnitDef(u)?.speed ?? 1)));
+    const road = Math.floor((len * S * AI_RAID_ROAD_PERCENT) / (100 * slowest));
+    this.forming = { places, target, until: sim.tick + road + AI_FORM_UP_PATIENCE_TICKS };
+    for (const [id, spot] of places) out.push({ type: 'MOVE', unitIds: [id], target: spot, attackMove: true });
+    return true;
+  }
+
+  /** The wave that formed up attacks: enough of it is in place, it waited long enough, or the enemy came to it. */
+  private sendFormed(army: Entity[], launched: Set<number>, out: LocalCommand[]): void {
+    if (!this.forming) return;
+    const { places, target, until } = this.forming;
+    const { tick } = this.sim;
+    const wave = army.filter((u) => this.attackers.has(u.id) && (places.has(u.id) || u.layer === 'air'));
+    const line = wave.filter((u) => places.has(u.id));
+    const there = line.filter((u) => {
+      const p = places.get(u.id)!;
+      return Math.max(Math.abs(Math.floor(u.x / S) - p.x), Math.abs(Math.floor(u.y / S) - p.y)) <= 3;
+    }).length;
+    const met = line.filter((u) => u.order === 'attack').length;
+    if (line.length && tick < until && there * 100 < line.length * AI_FORM_UP_READY_PCT && met * 3 < line.length) {
+      for (const u of wave) launched.add(u.id);
+      return;
+    }
+    this.forming = null;
+    // Whoever is in a fight goes on with it, the others come up beside him.
+    const ids = [...this.attackers].filter((id) => wave.some((u) => u.id === id && u.order !== 'attack')).sort((a, b) => a - b);
+    for (const u of wave) launched.add(u.id);
+    if (ids.length) out.push({ type: 'MOVE', unitIds: ids.slice(0, MAX_UNITS_PER_COMMAND), target, attackMove: true });
   }
 
   /** Home units beyond the size of the next wave follow the one that is out, to where its foremost unit fights. */

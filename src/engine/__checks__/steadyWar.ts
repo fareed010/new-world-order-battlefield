@@ -41,7 +41,7 @@ class Match {
   readonly sim: Simulation;
   private readonly ais: AIController[];
 
-  constructor(countryId: string, steadyWar: boolean, lastingOre = false) {
+  constructor(countryId: string, steadyWar: boolean, newMatch = false) {
     const config: MatchConfig = {
       matchId: 'STEADY',
       matchSeed: 1,
@@ -52,7 +52,7 @@ class Match {
       airlift: true,
       raids: true,
       ...(steadyWar ? { steadyWar: true } : {}),
-      ...(lastingOre ? { longGuns: true, spacing: true, lastingOre: true } : {}),
+      ...(newMatch ? { longGuns: true, spacing: true, lastingOre: true, bigFights: true } : {}),
     };
     this.sim = new Simulation(config);
     const newcomer = new AIController(this.sim, 'n-0', 'easy');

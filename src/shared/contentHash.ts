@@ -16,12 +16,13 @@
  */
 
 import { SIM_VERSION } from './types';
-import { COUNTRIES, FLEET_MODIFIERS, LONG_GUNS, PARTNER_GRANTS, PARTNER_GRANT_VALUE_CLASS } from '@/config/countries';
+import { COUNTRIES, EARLIER_COUNTRIES, FLEET_MODIFIERS, LONG_GUNS, PARTNER_GRANTS, PARTNER_GRANT_VALUE_CLASS } from '@/config/countries';
 import { BASE_UNITS, MAX_ARMOR, SUBTILES_PER_TILE, WARHEAD_VS } from '@/config/units';
 import { BASE_STRUCTURES, MAP_TECH_BUILDINGS } from '@/config/structures';
 import { SUPPORT_POWERS } from '@/config/supportPowers';
 import { VETERANCY_RANKS } from '@/config/veterancy';
 import { ABILITIES, DRIVEN_BONUS } from '@/config/driving';
+import * as BIG_FIGHT_CONFIG from '@/config/bigFights';
 import * as MAP_EVENT_CONFIG from '@/config/mapEvents';
 import { ALL_ROLES, COMMAND_ROLE_MASK, DEFAULT_ROLE_SPLITS, MAX_SEATS_PER_NATION, ROLE_ORDER, VACANT_ROLE_IDLE } from './roles';
 import { DUTY_TABLES } from '@/config/roles';
@@ -34,6 +35,8 @@ import * as AI_CONFIG from '@/config/ai';
 export interface ContentTables {
   simVersion: number;
   countries: unknown;
+  /** Nations of matches without MatchConfig.bigFights, where they differed. */
+  earlierCountries: unknown;
   baseUnits: unknown;
   /** Global unit constants the stat resolution / movement depend on. */
   unitLimits: unknown;
@@ -57,6 +60,8 @@ export interface ContentTables {
   fleetModifiers: unknown;
   /** What MatchConfig.longGuns does to every weapon. */
   longGuns: unknown;
+  /** What MatchConfig.bigFights does (src/config/bigFights.ts). */
+  bigFights: unknown;
   /** Country map data, one digest per map (src/config/maps/catalog.ts MAP_CONTENT_DIGESTS). */
   mapDigests: unknown;
   /** Every exported engine constant (economy, radii, intervals, diplomacy timers...). */
@@ -70,6 +75,7 @@ export function currentContentTables(): ContentTables {
   return {
     simVersion: SIM_VERSION,
     countries: COUNTRIES,
+    earlierCountries: EARLIER_COUNTRIES,
     baseUnits: BASE_UNITS,
     unitLimits: { maxArmor: MAX_ARMOR, subtilesPerTile: SUBTILES_PER_TILE, warheadVs: WARHEAD_VS },
     baseStructures: BASE_STRUCTURES,
@@ -92,6 +98,7 @@ export function currentContentTables(): ContentTables {
     partnerGrants: { grants: PARTNER_GRANTS, domestic: DOMESTIC_GRANT, valueClass: PARTNER_GRANT_VALUE_CLASS },
     fleetModifiers: FLEET_MODIFIERS,
     longGuns: LONG_GUNS,
+    bigFights: { ...BIG_FIGHT_CONFIG },
     mapDigests: MAP_CONTENT_DIGESTS,
     engineConstants: { ...ENGINE_CONSTANTS },
     // The whole module, like the engine constants: a newly added export cannot be left out.

@@ -88,7 +88,8 @@ import { MapEvents, type MapEventNews } from './mapEvents';
 import { Objective, validObjective, type ObjectiveStatus } from './objective';
 import { placeTechSites } from './techSites';
 import { VETERANCY_RANKS, rankForKills } from '@/config/veterancy';
-import { ABILITIES, ABILITY_IDS, CRUSH_RADIUS, DRIVEN_BONUS, abilityOf, aimedPct, crushes } from '@/config/driving';
+import { BIG_FIGHTS } from '@/config/bigFights';
+import { ABILITIES, ABILITY_IDS, CRUSH_RADIUS, DRIVEN_BONUS, abilityOf, aimedPct, crushes, arcs } from '@/config/driving';
 import { AIRLIFT, type PowerEffect } from '@/config/supportPowers';
 import {
   AUTO_ACQUIRE_INTERVAL_TICKS,
@@ -161,7 +162,7 @@ import { enrichHomeOre, generateMap, loadMapDefinition } from './map';
 import { assignSpawns, getMapDefinition, isMapId, RANDOM_MAP_ID } from '@/config/maps';
 import { HASH_SEED, clampInt, finalizeHash, hashInt, hashString, isqrt } from './math';
 import { Pathfinder, computeComponents } from './pathfinding';
-import { AIM_ONE, activeAbility, aimMiss, coverBetween, coverOf, drivePose, driveSpeed, facingOfHeading, fliesOver, handWeapon, hullsInWay, keepOff, turnHeading, headingCos, headingOf, headingSin, stepDrive, TRIG_ONE, type Cover, type DriveAim } from './drive';
+import { AIM_ONE, activeAbility, mendsAlone, sideHit, aimMiss, coverBetween, coverOf, drivePose, driveSpeed, facingOfHeading, fliesOver, handWeapon, hullsInWay, keepOff, turnHeading, headingCos, headingOf, headingSin, stepDrive, TRIG_ONE, type Cover, type DriveAim } from './drive';
 import { Mulberry32 } from './prng';
 import { Spacing } from './spacing';
 import {
@@ -173,6 +174,7 @@ import {
   type DiplomacyBlock,
   type Entity,
   type HarvestState,
+  type IncomingShell,
   type LeaveBlock,
   type MapEvent,
   type MatchPhase,
@@ -227,6 +229,7 @@ interface MutableSimState {
   proposalExpiry: Int32Array;
   pairCooldownUntil: Int32Array;
   mapEvents: readonly MapEvent[];
+  incoming: IncomingShell[];
 }
 
 export interface BuildableStructureInfo {
@@ -333,6 +336,10 @@ export class Simulation {
   private readonly harvestInterval: number;
   /** Only with MatchConfig.spacing. */
   private readonly spacing: Spacing | null = null;
+  /** MatchConfig.bigFights. */
+  private readonly big: boolean;
+  /** Units of all nations aiming at each entity, counted anew at the start of updateUnits (not state). */
+  private readonly aimers = new Map<EntityId, number>();
   private readonly pathfinder: Pathfinder;
   /** Static terrain connectivity per movement domain (computed once at map load; -1 = not traversable). */
   private readonly groundComp: Int32Array;
@@ -369,6 +376,7 @@ export class Simulation {
     const n = map.width * map.height;
     this.pathfinder = new Pathfinder(map.width, map.height);
     this.harvestInterval = config.lastingOre === true ? LASTING_HARVEST_INTERVAL_TICKS : config.steadyWar === true ? STEADY_HARVEST_INTERVAL_TICKS : HARVEST_INTERVAL_TICKS;
+    this.big = config.bigFights === true;
     if (config.spacing === true) {
       this.spacing = new Spacing({
         width: map.width,
@@ -405,6 +413,7 @@ export class Simulation {
       proposalExpiry: new Int32Array(0),
       pairCooldownUntil: new Int32Array(0),
       mapEvents: [],
+      incoming: [],
     };
 
     const sorted = [...config.players].sort((a, b) => a.slot - b.slot || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -416,7 +425,7 @@ export class Simulation {
       const countryId = isCountryId(p.countryId) ? p.countryId : PLAYABLE_COUNTRY_IDS[0]; // unknown id: the first playable country (M4.1)
       // Partner grant (backlog M2.9): any known partner value is merged; absent / null / unknown = none.
       const partnerId = isPartnerId(p.partnerId) ? p.partnerId : null;
-      const tree = getCountryTechTree(countryId, partnerId, config.navies === true, config.longGuns === true);
+      const tree = getCountryTechTree(countryId, partnerId, config.navies === true, config.longGuns === true, this.big);
       const techTree = config.airlift === true ? { ...tree, supportPowers: [...tree.supportPowers, AIRLIFT] } : tree;
       const spawn = map.spawns[spawnOf[nations.indexOf(p)]];
       const player: PlayerState = {
@@ -1439,6 +1448,7 @@ export class Simulation {
     this.updateUnits();
     this.spacing?.update(st.entities);
     this.updateDefences();
+    this.landShells();
     this.updateZones();
     this.mapEvents?.update();
     this.removeDead();
@@ -1647,6 +1657,11 @@ export class Simulation {
     }
     if (this.mapEvents) h = this.mapEvents.hash(h); // SIM_VERSION 81; only in matches with events
     if (this.objective) h = this.objective.hash(h); // SIM_VERSION 87; only in matches with an objective
+    // SIM_VERSION 93; only while shells are in the air.
+    for (const s of st.incoming) {
+      h = hashInt(hashInt(hashInt(hashInt(h, 0x5348), s.x), s.y), s.landTick);
+      h = hashInt(hashInt(hashInt(h, s.sourceId), s.targetId), s.damage);
+    }
     const zones = finalizeHash(h);
     h = HASH_SEED;
     h = hashInt(h, st.entities.length);
@@ -2404,6 +2419,8 @@ export class Simulation {
     const throttle = braked || speed <= 0 ? 0 : drive.throttle;
     const heal = activeAbility(e, tick)?.heal;
     if (heal && (e.ability!.untilTick - tick) % heal.everyTicks === 0) this.tickFieldRepair(e, heal);
+    const { everyTicks, permille } = BIG_FIGHTS.repair;
+    if (this.big && tick % everyTicks === 0 && mendsAlone(e, tick)) e.hp = Math.min(e.maxHp, e.hp + Math.max(1, Math.floor((e.maxHp * permille) / 1000)));
     const from = drivePose(e);
     let pose = stepDrive(this.st, e, from, speed, null, throttle);
     const moves = pose.x !== from.x || pose.y !== from.y;
@@ -3942,6 +3959,10 @@ export class Simulation {
   private updateUnits(): void {
     const list = this.st.entities;
     this.pathBudget = PATH_SEARCHES_PER_TICK;
+    if (this.big) {
+      this.aimers.clear();
+      for (const e of list) if (e.kind === 'unit' && e.order === 'attack' && e.targetId !== null) this.aimers.set(e.targetId, (this.aimers.get(e.targetId) ?? 0) + 1);
+    }
     for (let i = 0; i < list.length; i++) {
       const e = list[i];
       if (e.kind !== 'unit') continue;
@@ -4000,9 +4021,7 @@ export class Simulation {
         // SIM_VERSION 52: drop the leg's path, so tickAttack searches towards the target at once
         // instead of walking the leg until its chase-refresh slot (a SIM 51 regression).
         this.clearPath(e);
-        e.order = 'attack';
-        e.targetId = t.id;
-        e.autoTarget = true;
+        this.aimAt(e, t);
         this.tickAttack(e, def);
         return;
       }
@@ -4120,6 +4139,7 @@ export class Simulation {
     const guardReach = (def.sightTiles + GUARD_LEASH_EXTRA_TILES) * S + reach;
     let best: Entity | null = null;
     let bestD = 0;
+    let bestScore = 0;
     for (const t of this.st.entities) {
       if (t.hp <= 0 || !this.isHostile(e.ownerId, t.ownerId) || !def.weapon.targets.includes(t.layer) || this.isTechStructure(t) || t.transportId !== null) continue;
       // A defeated nation's inert husks are not worth an auto-target (an explicit ATTACK still works).
@@ -4139,12 +4159,36 @@ export class Simulation {
         const c = this.closestPoint(t, e.x, e.y);
         if (!vis || vis[Math.floor(c.y / S) * W + Math.floor(c.x / S)] !== 2) continue;
       }
-      if ((!best || d < bestD) && this.clearShot(e, t, def.weapon)) {
+      const score = this.big ? this.targetScore(e, t, d) : 0;
+      if ((!best || score < bestScore || (score === bestScore && d < bestD)) && this.clearShot(e, t, def.weapon)) {
         best = t;
         bestD = d;
+        bestScore = score;
       }
     }
     return best;
+  }
+
+  /** SIM_VERSION 93: how good a target t is for e at this squared distance, lower is better (BIG_FIGHTS.shareFree). */
+  private targetScore(e: Entity, t: Entity, dSq: number): number {
+    const aiming = (this.aimers.get(t.id) ?? 0) - (e.order === 'attack' && e.targetId === t.id ? 1 : 0);
+    const crowd = Math.max(0, aiming - BIG_FIGHTS.shareFree) * BIG_FIGHTS.shareStep;
+    return isqrt(dSq) + crowd + (this.inSmoke(t) ? BIG_FIGHTS.smokeStep : 0) + (this.threatens(t, e.layer) ? 0 : BIG_FIGHTS.unarmedStep);
+  }
+
+  private inSmoke(t: Entity): boolean {
+    return activeAbility(t, this.st.tick) === ABILITIES.smoke;
+  }
+
+  /** Points e's gun at t, on e's own account. */
+  private aimAt(e: Entity, t: Entity): void {
+    if (this.big) {
+      if (e.order === 'attack' && e.targetId !== null) this.aimers.set(e.targetId, (this.aimers.get(e.targetId) ?? 1) - 1);
+      this.aimers.set(t.id, (this.aimers.get(t.id) ?? 0) + 1);
+    }
+    e.order = 'attack';
+    e.targetId = t.id;
+    e.autoTarget = true;
   }
 
   /** The tile an entity's centre is on (y * width + x). */
@@ -4164,9 +4208,7 @@ export class Simulation {
     if (!def.weapon || (this.st.tick + e.id) % AUTO_ACQUIRE_INTERVAL_TICKS !== 0) return;
     const best = this.acquireTarget(e, def, e.holdPosition);
     if (best) {
-      e.order = 'attack';
-      e.targetId = best.id;
-      e.autoTarget = true;
+      this.aimAt(e, best);
       // SIM_VERSION 71: keep an existing post, so the post does not creep forward a fight at a time.
       if (e.guardTile === -1) e.guardTile = this.tileOf(e);
       this.tickAttack(e, def);
@@ -4222,6 +4264,16 @@ export class Simulation {
     // A driver behind rock or a building: come round it for a clear shot, as if out of range.
     const reach = w.rangeTiles * S + HALF;
     const hits = d <= reach * reach && this.clearShot(e, t, w);
+    // SIM_VERSION 93: a target of its own choosing that got away, or is in smoke, is left for one it can hit now.
+    if (this.big && e.autoTarget && (!hits || this.inSmoke(t)) && (this.st.tick + e.id) % AUTO_ACQUIRE_INTERVAL_TICKS === 0) {
+      const other = this.acquireTarget(e, def, true);
+      if (other && other !== t) {
+        this.clearPath(e);
+        this.aimAt(e, other);
+        this.tickAttack(e, def);
+        return;
+      }
+    }
     // Holding position (STOP): an auto target that moved out of weapon range is let go, never chased.
     if (e.holdPosition && e.autoTarget) {
       if (!hits) {
@@ -4261,6 +4313,7 @@ export class Simulation {
         this.face(e, c.x - e.x, c.y - e.y);
         // SIM_VERSION 79: the gun is on it at once, a vehicle's hull (the sides a driver aims for) follows slowly.
         if (def.category === 'vehicle') e.heading = turnHeading(hull, e.heading, Math.max(1, def.speed >> HULL_TURN_SHIFT));
+        if (this.big && def.category === 'vehicle') this.standOff(e, def, t, d, reach);
       }
       if (e.cooldown === 0) this.fire(e, t, w);
       return;
@@ -4299,6 +4352,16 @@ export class Simulation {
     this.moveAlongPath(e, def.speed);
   }
 
+  /** SIM_VERSION 93: a vehicle backs away from an armed enemy who came too close, its front to him (BIG_FIGHTS.standOffPct). */
+  private standOff(e: Entity, def: ResolvedUnit, t: Entity, dSq: number, reach: number): void {
+    if (e.holdPosition || e.layer === 'air' || t.kind !== 'unit' || !this.threatens(t, e.layer)) return;
+    const least = Math.floor((reach * BIG_FIGHTS.standOffPct) / 100);
+    if (dSq >= least * least || sideHit(e.heading, e.x - t.x, e.y - t.y) !== 'front') return;
+    const pose = stepDrive(this.st, e, { x: e.x, y: e.y, heading: e.heading, fracX: 0, fracY: 0 }, def.speed, null, -1);
+    e.x = pose.x;
+    e.y = pose.y;
+  }
+
   /**
    * SIM_VERSION 82: an attacker that stopped to fire inside another unit takes the nearest free tile it can
    * still hit `t` from (within STAND_SEARCH_TILES): a dozen tanks sent at one building stood in one spot. Of
@@ -4308,7 +4371,8 @@ export class Simulation {
     const W = this.st.width;
     const H = this.st.height;
     const near: { x: number; y: number; gap: number }[] = [];
-    const span = (STAND_SEARCH_TILES + 2) * S;
+    const search = this.big ? BIG_FIGHTS.standSearchTiles : STAND_SEARCH_TILES;
+    const span = (search + 2) * S;
     let crowded = false;
     for (const o of this.st.entities) {
       if (o === e || o.kind !== 'unit' || o.hp <= 0 || o.transportId !== null || o.layer !== e.layer) continue;
@@ -4317,7 +4381,8 @@ export class Simulation {
       if (!claims && (o.path.length > 0 || o.needsPath || (o.drive && o.drive.throttle !== 0))) continue;
       const x = claims ? (o.standTile % W) * S + HALF : o.x;
       const y = claims ? Math.floor(o.standTile / W) * S + HALF : o.y;
-      const gap = Math.floor((STAND_ROOM[e.category!] + STAND_ROOM[o.category!]) / 2);
+      const room = Math.floor((STAND_ROOM[e.category!] + STAND_ROOM[o.category!]) / 2);
+      const gap = this.big ? applyPct(room, BIG_FIGHTS.standRoomPct) : room;
       near.push({ x, y, gap });
       const yields = !claims && o.order === 'attack' && !o.holdPosition && o.id > e.id;
       if (!yields && (x - e.x) ** 2 + (y - e.y) ** 2 < gap * gap) crowded = true;
@@ -4331,8 +4396,8 @@ export class Simulation {
     const cy = Math.floor(start / W);
     let best = -1;
     let bestD = 0;
-    for (let y = Math.max(0, cy - STAND_SEARCH_TILES); y <= Math.min(H - 1, cy + STAND_SEARCH_TILES); y++) {
-      for (let x = Math.max(0, cx - STAND_SEARCH_TILES); x <= Math.min(W - 1, cx + STAND_SEARCH_TILES); x++) {
+    for (let y = Math.max(0, cy - search); y <= Math.min(H - 1, cy + search); y++) {
+      for (let x = Math.max(0, cx - search); x <= Math.min(W - 1, cx + search); x++) {
         const i = y * W + x;
         if (e.layer !== 'air' && (!pass(i) || comp[i] !== comp[start])) continue;
         const px = x * S + HALF;
@@ -4349,7 +4414,7 @@ export class Simulation {
     if (best === -1 || !this.takePathSearch()) return;
     this.setPath(e, { x: best % W, y: Math.floor(best / W) });
     // Behind a wall it is no step aside.
-    if (e.path.length === 0 || e.path.length > 2 * STAND_SEARCH_TILES) this.clearPath(e);
+    if (e.path.length === 0 || e.path.length > 2 * search) this.clearPath(e);
     else e.standTile = best;
   }
 
@@ -4438,17 +4503,45 @@ export class Simulation {
 
   /** `onlySeen` (a driven unit): the splash too spares what the shooter's nation does not see. */
   private fire(e: Entity, t: Entity, w: Weapon, onlySeen = false): void {
+    if (this.big && t.drive && t.layer === 'ground' && arcs(w)) {
+      this.lobShell(e, t, w, onlySeen);
+      return;
+    }
     const dmg = applyPct(this.startShot(e, w, t.id, null), this.longShotPct(w, this.distSq(e, t), t.kind === 'structure'));
     this.revealShooter(e, t);
     const direct = this.warheadDamage(dmg, w, t);
     const duel = !e.drive && t.drive && e.category === 'infantry' && t.category === 'infantry';
-    this.damage(t, e.drive ? applyPct(applyPct(direct, this.handPct(e, w, t)), this.facingDamagePct(e, t)) : duel ? applyPct(direct, DRIVEN_BONUS.duelTakenPct) : direct, e);
+    const side = e.drive || (this.big && !arcs(w)) ? this.facingDamagePct(e, t) : 100;
+    this.damage(t, e.drive ? applyPct(applyPct(direct, this.handPct(e, w, t)), side) : duel ? applyPct(direct, DRIVEN_BONUS.duelTakenPct) : applyPct(direct, side), e);
     if (w.splashTiles <= 0) return;
     const c = this.centerOf(t);
     const layer = t.layer;
     for (const o of this.st.entities) {
       if (o !== t && this.inSplash(e, o, w, c.x, c.y, layer) && (!onlySeen || this.seenBy(e.ownerId, o))) this.damage(o, this.warheadDamage(dmg, w, o), e);
     }
+  }
+
+  /** SIM_VERSION 93: a heavy shell at a driven unit takes its time and bursts where the unit stood when it was fired. */
+  private lobShell(e: Entity, t: Entity, w: Weapon, onlySeen: boolean): void {
+    const { tick } = this.st;
+    const damage = applyPct(this.startShot(e, w, null, { x: t.x, y: t.y }), this.longShotPct(w, this.distSq(e, t), false));
+    this.revealShooter(e, t);
+    this.st.incoming.push({ x: t.x, y: t.y, radiusTiles: Math.max(1, w.splashTiles), firedTick: tick, landTick: tick + BIG_FIGHTS.shellTicks, ownerId: e.ownerId, sourceId: e.id, targetId: t.id, damage, warhead: w.warhead, onlySeen });
+  }
+
+  private landShells(): void {
+    const { st } = this;
+    if (!st.incoming.length || st.incoming[0].landTick > st.tick) return;
+    for (const s of st.incoming) {
+      if (s.landTick > st.tick) continue;
+      const r = s.radiusTiles * S;
+      for (const o of st.entities) {
+        if (o.hp <= 0 || o.layer !== 'ground' || o.transportId !== null || !this.isHostile(s.ownerId, o.ownerId) || (s.onlySeen && !this.seenBy(s.ownerId, o))) continue;
+        const p = this.closestPoint(o, s.x, s.y);
+        if ((p.x - s.x) ** 2 + (p.y - s.y) ** 2 <= r * r) this.damage(o, this.warheadDamage(s.damage, s, o), this.byId.get(s.sourceId) ?? null, s.ownerId);
+      }
+    }
+    st.incoming = st.incoming.filter((s) => s.landTick > st.tick);
   }
 
   /** What is left of a shot over this distance, percent: only a player's own long shots lose any of it. */
@@ -4471,12 +4564,11 @@ export class Simulation {
   /** A driver who gets round a vehicle hits it harder: percent by the side of t that e's shot meets. */
   private facingDamagePct(e: Entity, t: Entity): number {
     if (t.kind !== 'unit' || t.layer !== 'ground' || t.naval || (this.getUnitDef(t)?.armorClass ?? 'none') === 'none') return 100;
-    const dx = t.x - e.x;
-    const dy = t.y - e.y;
-    // How far the shot runs along t's own heading: with it = into the rear, across it = into the flank.
-    const along = dx * headingCos(t.heading) + dy * headingSin(t.heading);
-    const quarter = Math.floor((isqrt(dx * dx + dy * dy) * TRIG_ONE * 7) / 10);
-    return along > quarter ? DRIVEN_BONUS.rearDamagePct : along >= -quarter ? DRIVEN_BONUS.flankDamagePct : 100;
+    const side = sideHit(t.heading, t.x - e.x, t.y - e.y);
+    const hand = side === 'rear' ? DRIVEN_BONUS.rearDamagePct : side === 'flank' ? DRIVEN_BONUS.flankDamagePct : 100;
+    if (!this.big) return hand;
+    const plate = side === 'rear' ? BIG_FIGHTS.rearDamagePct : side === 'flank' ? BIG_FIGHTS.flankDamagePct : BIG_FIGHTS.frontDamagePct;
+    return e.drive && hand > 100 ? hand : plate;
   }
 
   /**
@@ -4536,7 +4628,7 @@ export class Simulation {
   }
 
   /** A shot's damage against t scaled by the weapon's warhead for t's class (config WARHEAD_VS; integer percent). */
-  private warheadDamage(dmg: number, w: NonNullable<ResolvedUnit['weapon']>, t: Entity): number {
+  private warheadDamage(dmg: number, w: Pick<Weapon, 'warhead'>, t: Entity): number {
     const cls: DamageClass = t.kind === 'structure' ? (this.getStructureDef(t)?.armorClass ?? 'structure') : (this.getUnitDef(t)?.armorClass ?? 'none');
     const table = hasOwn(WARHEAD_VS, w.warhead) ? WARHEAD_VS[w.warhead] : null;
     const hit = table ? applyPct(dmg, table[cls]) : dmg;
@@ -4663,6 +4755,8 @@ export class Simulation {
       return false;
     }
     if (!this.canEngage(u, src)) return false;
+    // SIM_VERSION 93: enough of them go after a gun out of reach already.
+    if (this.big && (this.aimers.get(src.id) ?? 0) >= BIG_FIGHTS.answerMost && this.distSq(u, src) > (w.rangeTiles * S + HALF) ** 2) return false;
     // Holding position (STOP): answer fire only from where it stands.
     if (u.holdPosition) {
       const r = w.rangeTiles * S + HALF;
@@ -4676,9 +4770,9 @@ export class Simulation {
     // 53: also the chase path of a dropped auto target, which it otherwise followed for up to
     // CHASE_REPATH_TICKS away from whoever shoots it.
     this.clearPath(u);
-    u.order = 'attack';
-    u.targetId = src.id;
-    u.autoTarget = true;
+    // SIM_VERSION 93: with the attacker in reach, the whole squad does not have to answer the same gun.
+    const near = this.big && this.distSq(u, src) <= (w.rangeTiles * S + HALF) ** 2 ? this.acquireTarget(u, def, true) : null;
+    this.aimAt(u, near ?? src);
     u.retaliateUntil = this.st.tick + RETALIATE_TICKS;
     return true;
   }

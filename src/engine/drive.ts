@@ -8,6 +8,7 @@
 
 import type { EntityId, PlayerId } from '@/shared/types';
 import { ABILITIES, HULL_RADIUS, arcs, drivenWeapon, type AbilityDefinition } from '@/config/driving';
+import { BIG_FIGHTS } from '@/config/bigFights';
 import type { WeaponDefinition } from '@/config/units';
 import { DRIVE_BODY_RADIUS } from './constants';
 import { clampInt, isqrt } from './math';
@@ -355,6 +356,29 @@ export function activeAbility(unit: Pick<Entity, 'drive' | 'ability'>, tick: num
 export function driveSpeed(unit: Pick<Entity, 'drive' | 'ability'>, speed: number, tick: number): number {
   const a = activeAbility(unit, tick);
   return a ? Math.floor((speed * a.speedPct) / 100) : speed;
+}
+
+/** The driven unit is out of contact and mends by itself (MatchConfig.bigFights): not hit and not firing for a while. */
+export function mendsAlone(unit: Pick<Entity, 'drive' | 'hp' | 'maxHp' | 'lastHitTick' | 'lastFireTick'>, tick: number): boolean {
+  return unit.drive !== null && unit.hp < unit.maxHp && tick - Math.max(unit.lastHitTick, unit.lastFireTick) >= BIG_FIGHTS.repair.quietTicks;
+}
+
+/** The side of a vehicle that a shot over (dx, dy) subtiles meets: with its heading = into the rear, across it = the flank. */
+export function sideHit(heading: number, dx: number, dy: number): 'front' | 'flank' | 'rear' {
+  const along = dx * headingCos(heading) + dy * headingSin(heading);
+  const quarter = Math.floor((isqrt(dx * dx + dy * dy) * TRIG_ONE * 7) / 10);
+  return along > quarter ? 'rear' : along >= -quarter ? 'flank' : 'front';
+}
+
+/**
+ * The hostile units and defences that aim at `unit` and can reach it now, nearest first; `seen` leaves out those its nation
+ * does not see. For the player at its controls (render only).
+ */
+export function aimedBy(state: SimState, unit: Readonly<Entity>, reachTiles: (e: Entity) => number, seen: (e: Entity) => boolean): Entity[] {
+  const far = (e: Entity) => (e.x - unit.x) ** 2 + (e.y - unit.y) ** 2;
+  return state.entities
+    .filter((e) => (e.drive ? e.drive.aim : e.kind === 'structure' || e.order === 'attack' ? e.targetId : null) === unit.id && e.hp > 0 && e.ownerId !== unit.ownerId && far(e) <= ((reachTiles(e) + 1) * S) ** 2 && seen(e))
+    .sort((a, b) => far(a) - far(b) || a.id - b.id);
 }
 
 const hastened = new WeakMap<object, Map<number, unknown>>();

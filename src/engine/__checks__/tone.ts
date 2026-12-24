@@ -14,7 +14,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { COUNTRIES, COUNTRY_IDS, PARTNER_GRANTS, getCountryTechTree } from '@/config/countries';
+import { COUNTRIES, COUNTRY_IDS, EARLIER_COUNTRIES, PARTNER_GRANTS, getCountryTechTree } from '@/config/countries';
 import { SUPPORT_POWERS } from '@/config/supportPowers';
 import { DOMESTIC_GRANT } from '@/config/blocs';
 import { canonicalJson, fnv1a32 } from '@/shared/contentHash';
@@ -33,6 +33,8 @@ import { canonicalJson, fnv1a32 } from '@/shared/contentHash';
  * Re-recorded in globe loop 61 (SIM_VERSION 85): the balance pass on the five playable nations.
  */
 const STATS_FINGERPRINT = '96e6dfb7';
+/** The same for matches with MatchConfig.bigFights (SIM_VERSION 93), whose nations and trees have numbers of their own. */
+const BIG_STATS_FINGERPRINT = '1a2219ae';
 
 const TEXT_FIELDS = new Set(['name', 'description', 'tagline', 'passiveName']);
 
@@ -97,10 +99,13 @@ function walk(dir: string, out: string[]): void {
 }
 
 function checkStatsUnchanged(): void {
-  const trees = Object.fromEntries([...COUNTRY_IDS].sort().map((id) => [id, getCountryTechTree(id)]));
-  const got = fnv1a32(canonicalJson(stripText({ countries: COUNTRIES, trees })));
-  if (got !== STATS_FINGERPRINT) {
-    fail(`country stats changed (fingerprint ${got}, expected ${STATS_FINGERPRINT}); M4.3 rewords text only`);
+  for (const [bigFights, countries, want] of [
+    [false, { ...COUNTRIES, ...EARLIER_COUNTRIES }, STATS_FINGERPRINT],
+    [true, COUNTRIES, BIG_STATS_FINGERPRINT],
+  ] as const) {
+    const trees = Object.fromEntries([...COUNTRY_IDS].sort().map((id) => [id, getCountryTechTree(id, null, false, false, bigFights)]));
+    const got = fnv1a32(canonicalJson(stripText({ countries, trees })));
+    if (got !== want) fail(`country stats changed (bigFights ${bigFights}: fingerprint ${got}, expected ${want}); M4.3 rewords text only`);
   }
 }
 

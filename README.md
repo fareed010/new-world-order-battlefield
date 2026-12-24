@@ -38,6 +38,7 @@ all.
 | `npm run lint` | ESLint. |
 | `npm run test:determinism` | Engine checks: the golden fixed-seed hashes, every map, alliances, diplomacy, roles, AI, remnants and more. |
 | `npm run test:relay` | Relay checks with fake sockets, the lobby model, feed schema, homepage, audio, HUD checks and the docs check. |
+| `npm run fights` | Set-piece fights without a browser: 6v6 to 20v20, a tank driven well and badly in a lasting battle, and how large the fights of AI matches get (`--before`: without `MatchConfig.bigFights`; `--only=fights`, `driver` or `matches`; `--seeds=12`). A report, not a check; half a minute. |
 | `npm run balance` | AI-vs-AI duels between every pair of nations on several maps, side by side: win rates and match length (`--maps=deu,usa`, `--seeds=1,2`, `--levels=medium,hard`, `--versus=normal,hard`, `--by-map`). A report, not a check; a minute or two. |
 | `npm run check:all` | Typecheck, lint, test:determinism and test:relay as parallel processes: the same checks in under a minute (`--times`, `--only=det`, `--jobs=4`). One run at a time per machine; a second one queues. |
 | `npm run shot` | Screenshot a page in headless Chrome, e.g. `npm run shot -- '/dev3d?map=irn&view=third&t=120' out.png` (`--size=WxH`, `--wait=ms`, `--eval=js`). `/dev3d` is the 3D workbench (development only); its URL parameters are listed in `src/app/dev3d/params.ts`. |

@@ -75,11 +75,11 @@ support powers. Traits rest on geography, economy and industry only (background 
 
 | Nation | Traits | Unique unit | Superweapon | Support powers |
 |---|---|---|---|---|
-| United States | Air Dominance (aircraft cost -10%, damage +15%); Rapid Construction (structures build 15% faster, cost -8%) | Talon VTOL (jet that hits ground and air) | Orbital Lance (heavy strike on a small area) | Airstrike, Recon Drone |
-| China | Manufacturing Scale (infantry cost -15%, train 20% faster); Standardised Kit (Rifleman HP 140, structure cost -4%) | Jade Guard (armoured shock infantry) | Rally Call (airdrops an infantry company) | Paratrooper Drop, Recon Drone |
-| United Kingdom | Naval Tradition (naval HP +20%, build 15% faster); Intelligence Network (all units sight +1, damage +15%) | Highland Ranger (long-range marksman, good against vehicles too) | Tempest Salvo (cruise-missile strike on a wide zone) | Recon Drone, Paratrooper Drop |
-| Russia | Winter Hardened (infantry HP +10%, vehicle armour +5); Heavy Industry (power +25%, structure cost -5%, build time +10%) | Volna Rocket Battery (replaces Artillery) | Northern Bombardment (the heaviest strike, long charge) | Airstrike, Paratrooper Drop |
-| Iran | Energy Reserves (power +15%, ore yield +5%); Steel and Vehicle Industry (vehicle cost -8%) | Zagros Rocket Battery (replaces Artillery) | Plateau Dust Front (a dust field that damages everything inside it) | Recon Drone, Emergency Repair |
+| United States | Air Dominance (aircraft cost -15%, damage +20%); Rapid Construction (structures build 15% faster, cost -12%) | Talon VTOL (jet that hits ground and air) | Orbital Lance (heavy strike on a small area) | Airstrike, Recon Drone |
+| China | Manufacturing Scale (infantry cost -20%, train 20% faster); Standardised Kit (Rifleman HP 140, structure cost -4%) | Jade Guard (armoured shock infantry) | Rally Call (airdrops an infantry company) | Paratrooper Drop, Recon Drone |
+| United Kingdom | Naval Tradition (naval HP +20%, build 15% faster); Intelligence Network (all units sight +1, damage +18%) | Highland Ranger (long-range marksman, good against vehicles too) | Tempest Salvo (cruise-missile strike on a wide zone) | Recon Drone, Paratrooper Drop |
+| Russia | Winter Hardened (infantry HP +5%, vehicle armour +5); Heavy Industry (power +25%, structure cost -5%, build time +10%) | Volna Rocket Battery (replaces Artillery) | Northern Bombardment (the heaviest strike, long charge) | Airstrike, Paratrooper Drop |
+| Iran | Energy Reserves (power +15%, ore yield +3%); Steel and Vehicle Industry (vehicle cost -5%) | Zagros Rocket Battery (replaces Artillery) | Plateau Dust Front (a dust field that damages everything inside it) | Recon Drone, Emergency Repair |
 
 **Partner countries.** Germany, Japan, Australia and Brazil are not playable, but they take part in two ways:
 - **Partner grant** (online rooms with "Partners" on): your nation's President picks one small bonus in the
@@ -188,10 +188,13 @@ and Gunboats escort them against aircraft. Your own ships are cheaper and strong
 
 | Level | How it plays |
 |---|---|
-| Recruit | Slow decisions, a small probe after about 4½ minutes, then small waves and one big attack at about 9 minutes, no support powers. Keeps a small army and builds one Gun Turret. |
+| Recruit | Slow decisions, a small probe after about 4½ minutes, then small waves and one big attack at about 9 minutes, no support powers. Keeps a modest army and builds one Gun Turret. |
 | Regular | First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers. |
 | Seasoned | First attack around 4 minutes, then bigger waves every 1½ minutes, uses support powers, superweapon strikes from about 12 minutes. |
 | Ruthless | Seasoned's timing with quicker decisions, more harvesters, bigger waves, and a bank spent on its best units; uses powers and its superweapon from the start. |
+
+Before a larger attack the AI's units gather in a line some way short of you, tanks in front and artillery behind, and then
+come together. Shell or raid that line while it forms, or use the time to set up your own.
 
 An AI on your side helps defend allied bases near its own and sends its waves at your enemies.
 
@@ -341,6 +344,10 @@ With Simple controls on (units or a factory selected):
 | Shift + click ground | Queue waypoints |
 | Right-click ground | Deselect |
 
+How armies fight: units choose different targets, keep their distance and spread into a line, so two equal armies fight for
+half a minute or more. Telling several units to shoot at one target still wins the fight. A vehicle takes 20% less from
+a straight shot into its front and 40% more into its rear, whoever fires; artillery shells and warship guns make no difference.
+
 Fighting well from the driver's seat: hit a vehicle in its flank (+15%) or rear (+45%); its hull turns slower than
 its gun. Stand still for a second until the brackets close round the crosshair (+12%). Your own
 aim carries a straight-firing gun further than the unit shoots on its own orders (a tank: 10 tiles, not 6), but a long shot
@@ -357,6 +364,10 @@ number is the damage done (turn the numbers off in the Menu). The ring closes as
 where it will be when your shot lands; holding on the circle counts as holding on the target. Red wedges point at
 whoever is hitting you, thin orange ones at a near miss. When the hull is critical, break off.
 
+Staying alive in there: keep your front to the enemy and other tanks beside you, so that they draw some of the fire. Artillery and
+warship shells aimed at you take about a second and a half to land, where you were when they were fired: drive on and they miss.
+Smoke halves the damage and makes enemies look for another target. Pull back at a third of your health: eight seconds without being hit
+or firing, and the crew mends 2% a second. Standing still in the open, or driving straight in, still ends quickly.
 You are still the general in there. Armed units within 9 tiles are your squad: **1** has them follow you, **2** attack
 what you aim at (or go where you point), after which they fall in again if they were following, and **3** hold here. The round map shows the
 ground around you, ahead always up; the squad under orders has a white ring. With radar, **Tab** shows the whole map.

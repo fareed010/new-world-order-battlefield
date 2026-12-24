@@ -58,7 +58,7 @@ import { TICK_RATE_HZ, compareCommands, type GameCommand, type MatchConfig } fro
 import { SUBTILES_PER_TILE as S } from '@/config/units';
 import { FOG_UPDATE_INTERVAL_TICKS } from '../constants';
 import { Simulation } from '../Simulation';
-import { AI_BASE_RADIUS_TILES, AI_DIFFICULTIES, LASTING_AI_DIFFICULTIES } from '@/config/ai';
+import { AI_BASE_RADIUS_TILES, AI_DIFFICULTIES, BIG_AI_DIFFICULTIES } from '@/config/ai';
 import { AI_ALLY_HINT, AI_DIFFICULTY_HINT } from '@/config/aiLabels';
 import { AIController } from '../ai/AIController';
 import { Terrain, isTerrainPassable, type Entity, type PlayerState } from '../types';
@@ -672,8 +672,8 @@ function checkDifficultyHintsMatchProfiles(): void {
   const minutes = (s: string) => (s.endsWith('½') ? Number(s.slice(0, -1)) + 0.5 : Number(s));
   const fmt = (ticks: number) => `${ticks / MIN} min`;
   for (const id of Object.keys(AI_DIFFICULTIES) as (keyof typeof AI_DIFFICULTIES)[]) {
-    // The hints describe new matches, which all have MatchConfig.lastingOre.
-    const prof = LASTING_AI_DIFFICULTIES[id];
+    // The hints describe new matches, which all have MatchConfig.bigFights.
+    const prof = BIG_AI_DIFFICULTIES[id];
     for (const [kind, hint] of [['enemy', AI_DIFFICULTY_HINT[id]], ['ally', AI_ALLY_HINT[id]]] as const) {
       const where = `${id} ${kind} hint "${hint}"`;
       const first = /(?:attack|attacks|probe|waves)\b[^.]*?\b(?:around|about) (\d+½?) minutes/i.exec(hint);

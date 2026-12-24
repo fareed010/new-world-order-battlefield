@@ -39,8 +39,9 @@
  * 39 (globe loop 78): MatchConfig.longGuns.
  * 40 (globe loop 93): MatchConfig.spacing.
  * 41 (globe loop 94): MatchConfig.lastingOre.
+ * 42 (globe loop 109): MatchConfig.bigFights.
  */
-export const PROTOCOL_VERSION = 41;
+export const PROTOCOL_VERSION = 42;
 
 /** Default disconnect grace: a dropped seat is held this long for REJOIN before SEAT_LEFT (server/relay.ts). */
 export const DISCONNECT_GRACE_MS = 15_000;
@@ -336,8 +337,11 @@ export const PARKED_HOLD_MS = 45_000;
  *     that is still fighting (LASTING_AI_DIFFICULTIES). Matches without the setting play as before.
  * 92: (globe loop 100) where ore lasts, a Regular AI keeps two warships instead of three and lands no troops: its fleet
  *     decided nearly every match in Britain. Every other level and older matches play as before.
+ * 93: (globe loop 109) bigger fights (MatchConfig.bigFights, src/config/bigFights.ts): larger armies that split their fire,
+ *     keep their distance and hold a line, front armour, AI attacks that form up first, and for a driven unit heavy shells
+ *     that can be dodged and field repair out of contact. Matches without the setting play as before.
  */
-export const SIM_VERSION = 92;
+export const SIM_VERSION = 93;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -919,6 +923,11 @@ export interface MatchConfig {
    * follow LASTING_AI_DIFFICULTIES. Absent = no, as in every match before SIM_VERSION 91.
    */
   lastingOre?: boolean;
+  /**
+   * Bigger fights (src/config/bigFights.ts): more and tougher units, fire split between targets, distance kept, front armour,
+   * and AI levels that follow BIG_AI_DIFFICULTIES. Absent = no, as in every match before SIM_VERSION 93.
+   */
+  bigFights?: boolean;
   /** A goal that wins besides defeating every rival. Absent = none, as in every match before SIM_VERSION 87. */
   objective?: MatchObjective;
   /**

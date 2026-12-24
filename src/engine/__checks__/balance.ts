@@ -54,6 +54,7 @@ function play(duel: Duel): Result {
     longGuns: true,
     spacing: true,
     lastingOre: true,
+    bigFights: true,
   };
   for (const key of duel.without) if (!Reflect.deleteProperty(config, key)) throw new Error(`cannot leave out ${key}`);
   const sim = new Simulation(config);

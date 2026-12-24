@@ -312,8 +312,66 @@ export const LASTING_AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = 
   hard: { ...STEADY_AI_DIFFICULTIES.hard, reinforce: { units: 5, intervalTicks: MINUTE / 2 } },
 };
 
+/**
+ * The same levels in bigger fights (MatchConfig.bigFights, SIM_VERSION 93), where an army costs less and trains faster: about
+ * twice the units by the middle of a match, in waves that form up before they attack (AI_FORM_UP_TILES).
+ */
+export const BIG_AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
+  easy: {
+    ...LASTING_AI_DIFFICULTIES.easy,
+    firstWave: 5,
+    waveGrowth: 3,
+    maxWave: 16,
+    maxArmy: 18,
+    maxArmyGrowth: 3,
+    maxArmyCeiling: 27,
+    push: { tick: (MINUTE * 13) / 2, gatherTicks: MINUTE * 3, units: 26 },
+    partnerMaxArmy: 22,
+  },
+  medium: {
+    ...LASTING_AI_DIFFICULTIES.medium,
+    firstWave: 8,
+    waveGrowth: 5,
+    maxWave: 32,
+    maxArmy: 28,
+    maxArmyGrowth: 12,
+    maxArmyCeiling: 60,
+    reinforce: { units: 6, intervalTicks: (MINUTE * 3) / 4 },
+    partnerMaxArmy: 60,
+  },
+  normal: {
+    ...LASTING_AI_DIFFICULTIES.normal,
+    firstWave: 10,
+    waveGrowth: 5,
+    maxWave: 40,
+    maxArmy: 36,
+    maxArmyGrowth: 12,
+    maxArmyCeiling: 72,
+    reinforce: { units: 6, intervalTicks: MINUTE / 2 },
+  },
+  hard: {
+    ...LASTING_AI_DIFFICULTIES.hard,
+    firstWave: 12,
+    waveGrowth: 8,
+    maxWave: 50,
+    maxArmy: 50,
+    maxArmyGrowth: 15,
+    maxArmyCeiling: 90,
+    reinforce: { units: 8, intervalTicks: MINUTE / 2 },
+  },
+};
+
+/** A wave of at least AI_FORM_UP_LEAST gathers in a line this far (tiles) from its target, so many abreast, and attacks together. */
+export const AI_FORM_UP_TILES = 15;
+export const AI_FORM_UP_LEAST = 4;
+export const AI_FORM_UP_ABREAST = 9;
+/** It goes once so many percent are there, or this long after the slowest should have been. */
+export const AI_FORM_UP_READY_PCT = 80;
+export const AI_FORM_UP_PATIENCE_TICKS = TICK_RATE_HZ * 10;
+
 /** The profiles a match with these settings plays by. */
-export function aiProfiles(config: { steadyWar?: boolean; lastingOre?: boolean }): Record<AIDifficulty, DifficultyProfile> {
+export function aiProfiles(config: { steadyWar?: boolean; lastingOre?: boolean; bigFights?: boolean }): Record<AIDifficulty, DifficultyProfile> {
+  if (config.bigFights === true) return BIG_AI_DIFFICULTIES;
   if (config.lastingOre === true) return LASTING_AI_DIFFICULTIES;
   return config.steadyWar === true ? STEADY_AI_DIFFICULTIES : AI_DIFFICULTIES;
 }

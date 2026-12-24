@@ -16,6 +16,7 @@ import {
   BASE_STRUCTURES,
   type StructureDefinition,
 } from './structures';
+import { ARMY_MODIFIERS, BIG_FIGHTS } from './bigFights';
 import { arcs } from './driving';
 import { SUPPORT_POWERS, type SupportPowerDefinition, type SupportPowerId } from './supportPowers';
 import {
@@ -219,14 +220,14 @@ export const COUNTRIES = {
         name: 'Air Dominance',
         description: 'Cheaper, deadlier aircraft.',
         unitModifiers: [
-          { label: 'Aircraft cost -10%', scope: { categories: ['aircraft'] }, stat: 'cost', pct: 90 },
-          { label: 'Aircraft damage +15%', scope: { categories: ['aircraft'] }, stat: 'weapon.damage', pct: 115 },
+          { label: 'Aircraft cost -15%', scope: { categories: ['aircraft'] }, stat: 'cost', pct: 85 },
+          { label: 'Aircraft damage +20%', scope: { categories: ['aircraft'] }, stat: 'weapon.damage', pct: 120 },
         ],
       },
       {
         name: 'Rapid Construction',
         description: 'Prefab bases go up fast and for less.',
-        economy: { structureBuildTimePct: 85, structureCostPct: 92 },
+        economy: { structureBuildTimePct: 85, structureCostPct: 88 },
       },
     ],
     exclusiveUnits: [
@@ -341,7 +342,7 @@ export const COUNTRIES = {
         name: 'Manufacturing Scale',
         description: 'High-volume production makes infantry cheap and quick to field.',
         unitModifiers: [
-          { label: 'Infantry cost -15%', scope: { categories: ['infantry'] }, stat: 'cost', pct: 85 },
+          { label: 'Infantry cost -20%', scope: { categories: ['infantry'] }, stat: 'cost', pct: 80 },
           { label: 'Infantry train 20% faster', scope: { categories: ['infantry'] }, stat: 'buildTimeTicks', pct: 80 },
         ],
       },
@@ -473,7 +474,7 @@ export const COUNTRIES = {
         description: 'Every unit spots a little further and aims at the weak points.',
         unitModifiers: [
           { label: 'All units sight +1', scope: {}, stat: 'sightTiles', flat: 1 },
-          { label: 'All units damage +15%', scope: {}, stat: 'weapon.damage', pct: 115 },
+          { label: 'All units damage +18%', scope: {}, stat: 'weapon.damage', pct: 118 },
         ],
       },
     ],
@@ -649,7 +650,7 @@ export const COUNTRIES = {
         name: 'Winter Hardened',
         description: 'Everything on the ground takes more punishment.',
         unitModifiers: [
-          { label: 'Infantry HP +10%', scope: { categories: ['infantry'] }, stat: 'hp', pct: 110 },
+          { label: 'Infantry HP +5%', scope: { categories: ['infantry'] }, stat: 'hp', pct: 105 },
           { label: 'Vehicle armor +5', scope: { categories: ['vehicle'] }, stat: 'armor', flat: 5 },
         ],
       },
@@ -708,12 +709,12 @@ export const COUNTRIES = {
       {
         name: 'Energy Reserves',
         description: 'Plentiful energy powers the base and pays for every load of ore.',
-        economy: { powerOutputPct: 115, harvestYieldPct: 105 },
+        economy: { powerOutputPct: 115, harvestYieldPct: 103 },
       },
       {
         name: 'Steel and Vehicle Industry',
         description: 'Domestic steel mills and car plants keep vehicles cheap.',
-        unitModifiers: [{ label: 'Vehicle cost -8%', scope: { categories: ['vehicle'] }, stat: 'cost', pct: 92 }],
+        unitModifiers: [{ label: 'Vehicle cost -5%', scope: { categories: ['vehicle'] }, stat: 'cost', pct: 95 }],
       },
     ],
     exclusiveUnits: [
@@ -759,6 +760,69 @@ export const COUNTRIES = {
 } as const satisfies Record<string, CountryDefinition>;
 
 export type PlayableCountryId = keyof typeof COUNTRIES;
+
+/** Nations as they were before MatchConfig.bigFights, for matches without it (older configs replay exactly). */
+export const EARLIER_COUNTRIES: Readonly<Partial<Record<PlayableCountryId, CountryDefinition>>> = {
+  usa: country({
+    ...COUNTRIES.usa,
+    passives: [
+      {
+        ...COUNTRIES.usa.passives[0],
+        unitModifiers: [
+          { label: 'Aircraft cost -10%', scope: { categories: ['aircraft'] }, stat: 'cost', pct: 90 },
+          { label: 'Aircraft damage +15%', scope: { categories: ['aircraft'] }, stat: 'weapon.damage', pct: 115 },
+        ],
+      },
+      { ...COUNTRIES.usa.passives[1], economy: { structureBuildTimePct: 85, structureCostPct: 92 } },
+    ],
+  }),
+  china: country({
+    ...COUNTRIES.china,
+    passives: [
+      {
+        ...COUNTRIES.china.passives[0],
+        unitModifiers: [
+          { label: 'Infantry cost -15%', scope: { categories: ['infantry'] }, stat: 'cost', pct: 85 },
+          { label: 'Infantry train 20% faster', scope: { categories: ['infantry'] }, stat: 'buildTimeTicks', pct: 80 },
+        ],
+      },
+      COUNTRIES.china.passives[1],
+    ],
+  }),
+  russia: country({
+    ...COUNTRIES.russia,
+    passives: [
+      {
+        ...COUNTRIES.russia.passives[0],
+        unitModifiers: [
+          { label: 'Infantry HP +10%', scope: { categories: ['infantry'] }, stat: 'hp', pct: 110 },
+          { label: 'Vehicle armor +5', scope: { categories: ['vehicle'] }, stat: 'armor', flat: 5 },
+        ],
+      },
+      COUNTRIES.russia.passives[1],
+    ],
+  }),
+  iran: country({
+    ...COUNTRIES.iran,
+    passives: [
+      { ...COUNTRIES.iran.passives[0], economy: { powerOutputPct: 115, harvestYieldPct: 105 } },
+      { ...COUNTRIES.iran.passives[1], unitModifiers: [{ label: 'Vehicle cost -8%', scope: { categories: ['vehicle'] }, stat: 'cost', pct: 92 }] },
+    ],
+  }),
+  united_kingdom: country({
+    ...COUNTRIES.united_kingdom,
+    passives: [
+      COUNTRIES.united_kingdom.passives[0],
+      {
+        ...COUNTRIES.united_kingdom.passives[1],
+        unitModifiers: [
+          { label: 'All units sight +1', scope: {}, stat: 'sightTiles', flat: 1 },
+          { label: 'All units damage +15%', scope: {}, stat: 'weapon.damage', pct: 115 },
+        ],
+      },
+    ],
+  }),
+};
 
 /**
  * Partner grants by partner country (design (e) table). Kept beside COUNTRIES rather than in the
@@ -994,6 +1058,7 @@ function deepFreeze<T>(obj: T): T {
 deepFreeze(BASE_UNITS);
 deepFreeze(BASE_STRUCTURES);
 deepFreeze(COUNTRIES);
+deepFreeze(EARLIER_COUNTRIES);
 deepFreeze(PARTNER_GRANTS);
 deepFreeze(DOMESTIC_GRANT);
 
@@ -1031,7 +1096,7 @@ function longDefence({ description }: StructureDefinition, w: WeaponDefinition):
   return { weapon, description: description.replace(`within ${w.rangeTiles} tiles`, `within ${weapon.rangeTiles} tiles`) };
 }
 
-/** Keyed `${countryId}|${partnerId ?? ''}|${navies}|${longGuns}` (design (e)). */
+/** Keyed `${countryId}|${partnerId ?? ''}|${navies}|${longGuns}|${bigFights}` (design (e)). */
 const techTreeCache = new Map<string, CountryTechTree>();
 
 /**
@@ -1052,18 +1117,19 @@ const techTreeCache = new Map<string, CountryTechTree>();
  *
  * `navies` (MatchConfig.navies) runs FLEET_MODIFIERS after those; `longGuns` (MatchConfig.longGuns) then lengthens
  * every weapon (LONG_GUNS), and a unit sees at least as far as it shoots if it did before.
+ * `bigFights` (MatchConfig.bigFights) reads COUNTRIES as it is now (without: EARLIER_COUNTRIES first), runs ARMY_MODIFIERS on armed units last and strengthens armed structures.
  *
  * Result is deep-frozen and cached; callers must not mutate it.
  * Throws on unknown country or partner, or on overrides/starting units that reference unknown units.
  */
-export function getCountryTechTree(countryId: CountryId, partnerId: PartnerId | null = null, navies = false, longGuns = false): CountryTechTree {
+export function getCountryTechTree(countryId: CountryId, partnerId: PartnerId | null = null, navies = false, longGuns = false, bigFights = false): CountryTechTree {
   if (!isCountryId(countryId)) throw new Error(`Unknown country: ${countryId}`);
   if (partnerId !== null && !isPartnerId(partnerId)) throw new Error(`Unknown partner: ${partnerId}`);
-  const key = `${countryId}|${partnerId ?? ''}|${navies}|${longGuns}`;
+  const key = `${countryId}|${partnerId ?? ''}|${navies}|${longGuns}|${bigFights}`;
   const cached = techTreeCache.get(key);
   if (cached) return cached;
 
-  const c: CountryDefinition = COUNTRIES[countryId];
+  const c: CountryDefinition = (bigFights ? undefined : EARLIER_COUNTRIES[countryId]) ?? COUNTRIES[countryId];
   const grant = partnerId === null ? null : getPartnerGrant(partnerId);
   const economy: EconomyModifiers = { ...c.economy };
   if (grant) {
@@ -1116,9 +1182,14 @@ export function getCountryTechTree(countryId: CountryId, partnerId: PartnerId | 
     }
   }
 
+  if (bigFights) {
+    for (const mod of ARMY_MODIFIERS) for (const [id, u] of units) if (u.weapon && inScope(u, mod.scope)) units.set(id, applyModifier(u, mod));
+  }
+
   // 6. structures
   const structures: Record<StructureTypeId, ResolvedStructure> = {};
-  for (const s of Object.values(BASE_STRUCTURES) as StructureDefinition[]) {
+  for (const base of Object.values(BASE_STRUCTURES) as StructureDefinition[]) {
+    const s = bigFights && base.weapon ? { ...base, weapon: { ...base.weapon, damage: applyPct(base.weapon.damage, BIG_FIGHTS.defenceDamagePct) } } : base;
     structures[s.id] = {
       ...s,
       cost: Math.max(0, applyPct(s.cost, economy.structureCostPct)),

@@ -1786,6 +1786,7 @@ export function createRelay(options: RelayOptions): Relay {
       longGuns: true,
       spacing: true,
       lastingOre: true,
+      bigFights: true,
     };
     // The role mirror starts from the seats exactly as every sim validates them (the relay built
     // them: unique ids, partitioned roles), in the sim's id order.
