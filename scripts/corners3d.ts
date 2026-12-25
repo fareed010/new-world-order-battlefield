@@ -39,6 +39,8 @@ interface Seen {
   drawing: boolean;
   riding: number | null;
   mode: string | null;
+  /** The view has begun its way in. */
+  opened: boolean;
   opening: boolean;
   away: boolean;
   phase: string;
@@ -62,6 +64,7 @@ function look(): Seen | null {
     drawing: (battle?.world as unknown as { stage?: string } | undefined)?.stage === 'drawing',
     riding: pilot?.unitId ?? null,
     mode: pilot?.mode ?? null,
+    opened: (g.views as unknown as { opened: boolean }).opened,
     opening: g.views.opening,
     away: g.views.away,
     phase: g.sim.state.phase,
@@ -104,6 +107,14 @@ function arm(): void {
             break place;
           }
   for (const d of all(me.techTree.units).filter((u) => ['light_tank', 'rifleman', 'rocket_trooper', 'artillery'].includes(u.id))) for (let i = 0; i < 3; i++) sim.spawnUnitNear(me, d, home);
+}
+
+/** A supply drop is announced now, beside the base: whether one falls while the screen is measured is luck otherwise. */
+function announce(): void {
+  const g = (window as { __game?: GameController }).__game;
+  const home = g?.sim.state.entities.find((e) => e.kind === 'structure' && e.ownerId === g.localNationId);
+  const audio = (g as unknown as { audio?: { alert(kind: string, x: number, y: number, nowMs: number, text: string): void } } | undefined)?.audio;
+  if (home) audio?.alert('event_prize', home.x, home.y, performance.now(), 'Supply drop in 15 s: drive over the crates');
 }
 
 /** Buttons that cover each other, are cut short or stand off the screen; an open sheet may cover what is under it. */
@@ -190,6 +201,13 @@ class Tab {
   async start(query: Record<string, string>): Promise<void> {
     await this.page.goto(`${ORIGIN}/skirmish?${new URLSearchParams({ country: 'usa', mode: 'ffa', ...query })}`, { waitUntil: 'load' });
     await this.page.getByRole('button', { name: 'Start battle' }).click({ timeout: 20_000 });
+  }
+
+  /** Shift lands at once. The flight begins a frame after the world is drawn, and a press before that skips nothing. */
+  async skipFlight(): Promise<void> {
+    await this.until('the battlefield', (s) => s.drawing && s.opened, 40_000);
+    await this.page.keyboard.press('Shift');
+    await this.until('the base', (s) => !s.opening, 1500);
   }
 
   async ride(): Promise<Seen> {
@@ -299,8 +317,7 @@ const CASES: Record<string, Case> = {
     graphics: 'medium',
     async play(t) {
       await t.start({ map: 'rus', ai: 'china:easy', weather: 'snow', time: 'night' });
-      await t.until('the battlefield', (s) => s.drawing, 40_000);
-      await t.page.keyboard.press('Shift');
+      await t.skipFlight();
       await t.until('the base', (s) => !s.opening);
       await sleep(800);
       await t.readable('the base');
@@ -377,6 +394,7 @@ const CASES: Record<string, Case> = {
             await press(/^Army/);
             await fits(`an army selected, ${at}`);
             await press('Map');
+            await t.run(announce);
             await fits(`the map open, ${at}`);
             await t.shot(`map-${at.replace(' ', '-')}`);
             await press('Map');
@@ -390,6 +408,8 @@ const CASES: Record<string, Case> = {
           }
           if (width < 1000) {
             await press('Whole map');
+            await t.run(announce);
+            await t.page.getByRole('button', { name: /^Supply drop in/ }).first().waitFor({ timeout: 3000 });
             await fits(`the whole map while riding, ${at}`);
             await t.shot(`ride-map-${at.replace(' ', '-')}`);
             await press('Close');
@@ -432,8 +452,7 @@ const CASES: Record<string, Case> = {
     graphics: 'medium',
     async play(t) {
       await t.start({ map: 'deu', ai: 'russia:easy,china:easy' });
-      await t.until('the battlefield', (s) => s.drawing, 40_000);
-      await t.page.keyboard.press('Shift');
+      await t.skipFlight();
       await t.until('the base', (s) => !s.opening);
       await t.ride();
       await t.page.keyboard.down('w');

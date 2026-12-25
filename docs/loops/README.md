@@ -191,6 +191,7 @@ The same stand-in in 80 battles at Regular and Seasoned, seeds 7501-7502 on Germ
 | Support powers lie unused | Fixed: one that helps the attack now gets a button. The stand-in used 86 in the 80 battles |
 | A badly hit driver drives home, or takes the army with him | Fixed: he falls back behind it, it fights on, and R leads back |
 | Saving orders are cut on an upright phone | Fixed: 20 of 228 pairs of name and button were cut at 390 px, now none |
+| On a phone the open map hides a warning while riding, or a warning pushes the buttons off a low screen | Fixed, found by `test:corners`, which now always shows a notice there |
 | Nothing says that a match is lost | Fixed: after two minutes without income, army or money |
 | Trees, smoke and buildings hide the driven tank | Eased: crowns near the camera shrink, and fire close to the eye is thinned. First-person woods look much as before |
 | Nations' armies look alike | Partly: Russia and Iran bring more rocket batteries. The lists of Britain and the United States are as before |

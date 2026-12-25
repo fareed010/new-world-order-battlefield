@@ -8,7 +8,7 @@ import { tacMapPlace } from '../game/tacMap';
 import NoticeSlot from './NoticeSlot';
 import RideBuild, { OrderLine, RideQueue, RideSuperweapons, type RideOrder } from './RideBuild';
 import { AfterLoss, AirliftCall, SquadOrders } from './RideOrders';
-import RideMap from './RideMap';
+import RideMap, { BELOW_MAP } from './RideMap';
 import { HudFact, KeyCap } from './ui';
 
 /**
@@ -31,7 +31,7 @@ export default function RideHud({ scale, ownGoal, hud, ctrl, riding, narrow, tou
       <div
         data-hud="ride"
         data-keep
-        className={`pointer-events-none absolute z-[6] flex flex-col gap-1 ${narrow ? 'left-2 top-[72px] w-[min(300px,calc(100%-12.25rem))] items-start short:w-[196px]' : `left-1/2 w-[min(420px,40vw)] -translate-x-1/2 items-center ${riding ? 'top-[90px]' : 'top-[68px]'}`}`}
+        className={`pointer-events-none absolute z-[6] flex flex-col gap-1 ${narrow ? `left-2 ${touch && mapShown && !building ? `${BELOW_MAP} short:top-[72px]` : 'top-[72px]'} w-[min(300px,calc(100%-12.25rem))] items-start short:w-[196px]` : `left-1/2 w-[min(420px,40vw)] -translate-x-1/2 items-center ${riding ? 'top-[90px]' : 'top-[68px]'}`}`}
         onPointerUp={onPointerUp}
       >
         {!cornered && <RideSuperweapons hud={hud} />}

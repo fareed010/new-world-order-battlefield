@@ -48,8 +48,9 @@ export default function PhoneDock({
   const key = 'h-12 max-w-[72px] flex-1 px-0.5 pointer-coarse:h-12';
   const note = sel.lockedUnits > 0 && sel.lockedHeldBy ? sel.lockedHeldBy : showTouchRallyHint(hud) ? 'Tap open ground to set a rally point' : (sel.hint ?? null);
   return (
-    <div data-keep className="flex w-full flex-col gap-1.5">
-      {!aiming && mapOpen && <div className={hud.deck.open ? 'self-end short:self-start' : 'self-end'}>{map}</div>}
+    <div data-keep className="relative flex w-full flex-col gap-1.5">
+      {/* Held sideways it stands beside the notices, so that one more of them does not push the buttons off the screen. */}
+      {!aiming && mapOpen && <div className={hud.deck.open ? 'self-end short:self-start' : 'self-end short:absolute short:bottom-full short:right-0 short:mb-1.5'}>{map}</div>}
       {!aiming && !observing && sel.count > 0 && (
         // Held sideways the build cards take half the screen, and what was selected before them waits.
         <section aria-label="Selection" className={`${PANEL} w-full max-w-[30rem] short:flex short:w-fit short:max-w-full ${hud.deck.open ? 'short:hidden' : ''}`}>
