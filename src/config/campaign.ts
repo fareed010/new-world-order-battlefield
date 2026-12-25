@@ -96,7 +96,7 @@ export const CAMPAIGN: readonly CampaignOperation[] = [
     opening: 'Three nations land on one island. Nobody is allied.',
     objective: 'Hold 2 Border Checkpoints at once, for 4 minutes in all.',
     goal: { kind: 'hold', structureId: 'border_checkpoint', count: 2, minutes: 4 },
-    difficulty: 'medium',
+    difficulty: 'easy',
     rivals: 2,
     turn: 0,
     mapEvents: true,

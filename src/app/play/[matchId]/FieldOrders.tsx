@@ -6,6 +6,7 @@ import type { HudStructureButton, HudUnitButton, RadarStatus } from './game/cont
 import { useArmyKey } from './useArmyKey';
 import { raisable, wayOut, wayOutText } from './game/wayOut';
 import { DERRICK_ENROUTE_TEXT, DERRICK_ORDER_TEXT, DERRICK_ORDER_WHY, type DerrickOrder } from './game/derrick';
+import type { GoalOrder } from './game/operationGoal';
 import { MCV_UNIT_ID } from '@/engine/constants';
 import { NO_ARMY, nextToTrain, type ArmyMix } from './game/armyAdvice';
 import { type AttackUnderway, ATTACK_ORDER_SHORT_TEXT, LOW_INCOME_PER_MIN, attackReadyUnits, mostlyInfantry, shownStrength, smallForceText, strengthTrainCount, REBUILD_ARMY_TEXT, SURPLUS_CREDITS, rebuildArmyWhy, armyTrainCount, surplusTrainCount, uncommittedCredits, attackOrderText, expandGoalText, expandNoRoomWhy, heldLateGoal, nextLateGoal, noYardOrder, pluralUnit, withArticle, dutyHolder, waitingForText, seatAdvice } from './game/hudText';
@@ -63,10 +64,12 @@ export function gatheringText(live: number): string {
 }
 /** The Field Orders 'Keep training' (Repeat) button's title (polish loop 61). */
 export const BASE_FIGHT_TEXT = 'Your base is under attack';
+/** Fewer than this change nothing at the base. */
+const DEFENDERS_WORTH_CALLING = 3;
 export const ARMY_FIGHT_TEXT = 'Your army is in a fight';
 /** A force still too small: the line says what the bright Train beside it is for. */
-export function buildUpText(readyAt: number): string {
-  return `Build up to strength ${readyAt}, then attack`;
+export function buildUpText(readyAt: number, then = 'attack'): string {
+  return `Build up to strength ${readyAt}, then ${then}`;
 }
 export const REPEAT_WHY = 'Repeat: every War Factory keeps building it while the money lasts.';
 export const ATTACK_UNDERWAY_WHY = 'Your army is on its way in. Keep training: new units join the next attack once this one is over.';
@@ -205,6 +208,8 @@ export default function FieldOrders({
   enemyDirection,
   enemyRemnantsOnly = false,
   fight = null,
+  defenders = 0,
+  onDefend,
   touch,
   minimapInDrawer = false,
   simple = false,
@@ -299,7 +304,7 @@ export default function FieldOrders({
   /** Repeat on / off for a unit type (the build card's ↻): the surplus row's 'Keep training' (polish loop 61). */
   onToggleRepeat?: (unitTypeId: string) => void;
   /** An operation won by holding or surviving: its order takes the place of the final attack order. */
-  goalOrder?: { text: string; why: string } | null;
+  goalOrder?: GoalOrder | null;
   /** What wins, where that is not defeating every rival. */
   winText?: string;
   /** One-tap ATTACK for the final order: the whole army attack-moves to the enemy it names. */
@@ -342,6 +347,9 @@ export default function FieldOrders({
   enemyRemnantsOnly?: boolean;
   /** HudSnapshot.fight: shots are falling on the base or on the army. The line is about that, and what to build waits. */
   fight?: 'base' | 'army' | null;
+  /** HudSnapshot.defenders: units elsewhere that one press calls to the base under fire. */
+  defenders?: number;
+  onDefend?: () => void;
   touch: boolean;
   /** Phones: the minimap opens from the Map button, not on the battlefield. */
   minimapInDrawer?: boolean;
@@ -444,7 +452,9 @@ export default function FieldOrders({
   // Playtest 11: sized by the enemy defences seen so far (an 18-unit push died to 7 Gun Turrets).
   const readyAt = attackReadyUnits(enemyDefences, wipedPushMax, enemyArmySeen);
   const strength = attackArmyStrength ?? force;
-  const smallForce = next === -1 && !goalOrder && !armyHeld && !rebuild && !attackRunning && strength < readyAt;
+  /** Too light to go anywhere: train first, whatever the operation asks for. */
+  const light = next === -1 && !armyHeld && !rebuild && !attackRunning && strength < readyAt;
+  const smallForce = light && !goalOrder;
   const [confirmAttack, setConfirmAttack] = useState(false);
   useEffect(() => {
     if (!confirmAttack) return;
@@ -573,8 +583,8 @@ export default function FieldOrders({
   // Playtest 10: with no harvester the army TRAIN buttons spent the last funds below the harvester's
   // price and income stayed at $0. The harvester comes first: no army Train until one is back.
   const trainUnit =
-    !noHarvester && !armyHeld && ((next >= 0 && STEPS[next].key === 'army') || rebuild || smallForce)
-      ? (rebuild || smallForce ? (awaitFactory ? factoryPick : mixPick) : (factoryPick ?? (awaitFactory ? null : cheapest(units))))
+    !noHarvester && !armyHeld && ((next >= 0 && STEPS[next].key === 'army') || rebuild || light)
+      ? (rebuild || light ? (awaitFactory ? factoryPick : mixPick) : (factoryPick ?? (awaitFactory ? null : cheapest(units))))
       : null;
   // The army step's Train queues what the step still needs (counting combat units already queued),
   // up to 5 per tap (the sim's MAX_BUILD_COUNT; the controller trims it to the queue room).
@@ -582,7 +592,7 @@ export default function FieldOrders({
   // 0 once the queue covers the step: the button turns into a disabled "Training… n queued".
   const queuedStrength = units.reduce((n, u) => (u.matchup !== null && !u.harvester ? n + u.queued * (u.strength ?? 1) : n), 0);
   const trainCount =
-    smallForce || rebuild
+    light || rebuild
       ? strengthTrainCount(readyAt, strength, queuedStrength, trainUnit?.strength ?? 1)
       : armyTrainCount(ARMY_GOAL, armyCount, queuedArmy);
   const harvesterButton = noHarvester ? (units.find((u) => u.harvester) ?? null) : null;
@@ -677,7 +687,7 @@ export default function FieldOrders({
   // Playtest 13 (phone): with a small force the capped Train turned into 'Training… 5 queued' and the
   // bank piled to $96k with no way to spend it. That row's Train stays the only Train, but the surplus
   // row still offers a War Factory (or its Power Plant), or Keep training (Repeat) on the same unit.
-  const armyRowTrain = smallForce || rebuild;
+  const armyRowTrain = light || rebuild;
   const surplusUnit =
     surplus && !armyHeld && !surplusBuild && !keepTrainUnit && owned('war_factory') > 0 && STEPS[next]?.key !== 'army'
       ? armyRowTrain
@@ -731,7 +741,7 @@ export default function FieldOrders({
     );
   }
   const attack = goalOrder && !rebuild && !attackRunning
-    ? goalOrder.text
+    ? (light && goalOrder.then ? buildUpText(readyAt, goalOrder.then) : goalOrder.text)
     : armyHeld && next === -1 && !attackRunning
     ? waitingForText(armyHeld, enemyDirection && enemyDirection !== 'near your base' ? `lead the attack to the ${enemyDirection}` : 'lead the attack')
     : rebuild
@@ -1152,6 +1162,10 @@ export default function FieldOrders({
       <button type="button" onClick={onRecall} data-tone="go" className={ORDER_CLASS} title={`${RECALL_WHY}${touch ? '' : ' (Shift+E)'}`}>
         Pull back
       </button>
+    ) : fight === 'base' && defenders >= DEFENDERS_WORTH_CALLING && onDefend ? (
+      <button type="button" onClick={onDefend} data-tone="go" className={ORDER_CLASS} title="Calls every fighting unit elsewhere to where the shots fall">
+        Defend ({defenders})
+      </button>
     ) : null;
   const phoneText =
     fightText !== null
@@ -1167,11 +1181,11 @@ export default function FieldOrders({
   const phoneHint = noYard ? deploy : noRefinery ? refineryHint : brokeText ? brokeText.why : shipsNear && !noHarvester && !stalled && !lowPower ? shipsWhy : stalled ? stalledHint : noHarvester || lowPower ? (lowPower ? baseHeld : harvesterHeld) ? advice : null : rebuild ? rebuildWhy : attackRunning ? runningWhy : smallForce ? `${smallForceHint}.` : next === -1 ? ([armyHeld ? advice : null, spareMcv ? `${SPARE_MCV_TEXT}: ${SPARE_MCV_WHY}` : null, lateGoal ? `Next goal: ${lateText}. ${latePowerFirst ? (latePowerText ?? 'Build a Power Plant first: it needs more power than you have spare.') : lateWhy}` : null, surplus ? `${surplusText}. ${surplusWhy}` : null].filter(Boolean).join(' ') || null) : orePhone && lateWhy ? `Ore near your base is running out. ${lateWhy}` : hint(next);
   // Phones, small force (playtest 8): the Train shortcut sits beside the amber ATTACK on a row of its
   // own; on one line the confirm label squeezed the order text to 12 px.
-  const armyRow = !fightText && !shipsNear && !noYard && !noRefinery && !noHarvester && !stalled && !lowPower && smallForce && !!attackAction;
+  const armyRow = !fightText && !shipsNear && !noYard && !noRefinery && !noHarvester && !stalled && !lowPower && light && (!!attackAction || !!goalOrder);
   // Playtest 10: with ATTACK, SURPLUS, SPARE MCV and NEXT GOAL all up the panel grew to ~480 px over
   // the west third of the battlefield. Only the first of these extra rows keeps its explanation; the
   // others are one line with their button (the explanation moves to the hover title).
-  const surplusShown = surplus && (!!surplusAction || (next === -1 && !armyHeld && !rebuild && !smallForce));
+  const surplusShown = surplus && (!!surplusAction || (next === -1 && !armyHeld && !rebuild && !light));
   // Playtest 13 re-run (phone): the army step showed only 'Training… 5 queued' while $30k piled up;
   // the desktop list offers the surplus War Factory there, so the phone line carries it too.
   const stepSurplus = !fightText && !shipsNear && surplusShown && !!surplusAction && next >= 0 && STEPS[next]?.key === 'army' && !lowPower && !orePhone;
@@ -1324,7 +1338,7 @@ export default function FieldOrders({
                     </span>
                   </>
                 )
-              : ((!lowPower ? harvesterStepAction : null) ?? actionButton(shownBuild, shownText, !lowPower) ?? (!lowPower && next >= 0 ? waitChip(next) : null))}
+              : ((!lowPower ? harvesterStepAction : null) ?? actionButton(shownBuild, next === -1 && lateText ? lateText : shownText, !lowPower) ?? (!lowPower && next >= 0 ? waitChip(next) : null))}
         {!phoneArmyRow && !phoneStepSurplus && (dock || expanded) && hideButton}
       </section>
       <section
@@ -1443,9 +1457,9 @@ export default function FieldOrders({
               {goalOrder && !rebuild && !attackRunning && <span className="block text-[12px] font-normal text-[var(--text-muted)]">{goalOrder.why}</span>}
               {smallForce && <span className="block text-[12px] font-normal text-[var(--warn)]">{smallForceHint}.</span>}
               {armyHeld && !attackRunning && <span className="block text-[12px] font-normal text-[var(--text-muted)]">{advice}</span>}
-              {(attackAction || keepTrainAction || scoutAction) && (
+              {(attackAction || keepTrainAction || scoutAction || light) && (
                 <span className="mt-1 flex flex-wrap gap-1.5">
-                  {smallForce && actionButton(null, 'combat units', true)}
+                  {light && actionButton(null, 'combat units', true)}
                   {keepTrainAction}
                   {attackAction}
                   {scoutAction}

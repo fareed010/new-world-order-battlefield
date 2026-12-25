@@ -1,5 +1,7 @@
 /** How an operation's goal reads during the battle and on the results card. Pure. */
+import type { Simulation } from '@/engine';
 import type { ObjectiveStatus } from '@/engine/objective';
+import { SUBTILES_PER_TILE, type Entity } from '@/engine/types';
 import { BASE_STRUCTURES } from '@/config/structures';
 import { TICK_RATE_HZ } from '@/shared/types';
 
@@ -17,15 +19,32 @@ export function goalProgress({ goal, ticks, count }: ObjectiveStatus): string {
   return `${goal.count > 1 ? `${count} of ${goal.count} held` : 'Not held'}, ${left}`;
 }
 
+export interface GoalOrder {
+  text: string;
+  why: string;
+  /** What follows once the army is large enough, where the goal asks to go somewhere. */
+  then?: string;
+}
+
 /** The last field order in an operation whose goal is not an attack on the rivals; null where attacking them is the goal. */
-export function goalOrder(status: ObjectiveStatus | null): { text: string; why: string } | null {
+export function goalOrder(status: ObjectiveStatus | null): GoalOrder | null {
   if (!status || status.goal.kind === 'destroy') return null;
   const { goal, count } = status;
   if (goal.kind === 'survive') return { text: `Keep your army home and hold out: ${goalProgress(status)}`, why: 'Your army and turrets are stronger together. Defeating every rival wins sooner.' };
   const { name } = BASE_STRUCTURES[goal.structureId as keyof typeof BASE_STRUCTURES];
   const sites = goal.count > 1 ? `${goal.count} ${name}s` : `the ${name}`;
   if (count >= goal.count) return { text: `Guard ${sites}: ${clock(goal.ticks - status.ticks)} to go`, why: 'The clock stops while an enemy unit stands beside one. Keep tanks there.' };
-  return { text: `Take and hold ${sites}`, why: 'Press Send army in the operation panel. Defeating every rival wins too.' };
+  return { text: `Take and hold ${sites}`, why: 'Press Send army in the operation panel. Defeating every rival wins too.', then: `take ${sites}` };
+}
+
+/** Where the goal is to hold buildings, the one to take next: the nearest to the nation's start that no friend holds; null while enough are held. */
+export function nextGoalSite(sim: Simulation, nationId: string): Readonly<Entity> | null {
+  const status = sim.objectiveStatus;
+  const me = sim.findPlayer(nationId);
+  if (status?.goal.kind !== 'hold' || status.count >= status.goal.count || !me) return null;
+  const { structureId } = status.goal;
+  const away = (e: Readonly<Entity>) => Math.hypot(e.x / SUBTILES_PER_TILE - me.spawn.x, e.y / SUBTILES_PER_TILE - me.spawn.y);
+  return sim.state.entities.filter((e) => e.typeId === structureId && e.hp > 0 && !sim.isAllied(e.ownerId, me.id)).sort((a, b) => away(a) - away(b))[0] ?? null;
 }
 
 /** What the attack order says wins, in an operation won by destroying one kind of building. */

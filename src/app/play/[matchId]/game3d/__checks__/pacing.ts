@@ -30,6 +30,15 @@ assert.equal(slow.step, 1, 'a slow machine was not helped within three seconds')
 run(slow, t, 30, () => 33);
 assert.equal(slow.step, EFFORTS.length - 1);
 
+// A 60 Hz screen shows a late frame one beat later: 43 frames a second are more prompt frames than late ones.
+const beats = new Pacer(48);
+let beat = 0;
+run(beats, 0, 6, () => (beat++ % 5 < 3 ? 16.7 : 33.4));
+assert.ok(beats.step > 0, '43 frames a second passed for 60');
+const rareBeats = new Pacer(48);
+run(rareBeats, 0, 60, () => (beat++ % 8 ? 16.7 : 33.4));
+assert.equal(rareBeats.step, 0, 'one late frame in eight lowered the picture');
+
 // A step up that proves too much is tried again ever more rarely: no flicker between two steps.
 const torn = new Pacer(42);
 let changes = 0;

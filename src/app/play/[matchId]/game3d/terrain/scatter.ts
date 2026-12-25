@@ -1,6 +1,7 @@
 /**
  * Many copies of a two-level model standing on the ground. Copies are kept by map cell; whenever the camera
- * has moved, the ones it can see are packed into two instance buffers, near and far.
+ * has moved, the ones it can see are packed into two instance buffers, near and far, the nearest cells first: a shadow map
+ * of the ground before the eye then needs only the first of them.
  */
 
 import {
@@ -17,12 +18,17 @@ import {
   type BufferGeometry,
   type Material,
 } from 'three';
+import { copiesIn, reachOf } from '../casters';
 import type { Frame } from '../contract';
 
 const CELL = 8;
 const FLOATS = 8;
 /** Extra reach of a cell's bounds: tall crowns, and shadows thrown into view. */
 const MARGIN = 3.5;
+/** Copies of this share of the largest one's size are drawn close up as far off as that; smaller ones the nearer, the smaller they are. */
+const LARGE = 0.6;
+/** A copy that would be this many pixels across is not drawn. */
+const SPECK_PX = 1.3;
 
 /** Per copy: x, y, z, scale, yaw, look (kind-specific), time felled (-1 = standing), direction it fell. */
 export class Placements {
@@ -64,6 +70,7 @@ interface Level {
   mesh: Mesh<InstancedBufferGeometry, Material>;
   place: InstancedBufferAttribute;
   pose: InstancedBufferAttribute;
+  count: number;
 }
 
 interface Joined {
@@ -104,6 +111,14 @@ function joined(a: BufferGeometry, b: BufferGeometry): Joined {
   };
 }
 
+/** How far a model's farthest corner is from its foot. */
+function spanOf(g: BufferGeometry): number {
+  const p = g.attributes.position;
+  let far = 0;
+  for (let i = 0; i < p.count; i++) far = Math.max(far, Math.hypot(p.getX(i), p.getY(i), p.getZ(i)));
+  return far;
+}
+
 export class Scatter {
   readonly object = new Group();
   readonly count: number;
@@ -114,7 +129,13 @@ export class Scatter {
   private readonly levels: Level[];
   private readonly across: number;
   private readonly hidden: Uint8Array;
+  /** The cells in view, each as its distance in whole tiles times the number of cells, plus its own number. */
+  private readonly inView: Float64Array;
   private stale = true;
+  private seenFov = 0;
+  /** Size of the largest copy, and how far the model reaches at size 1. */
+  private largest = 0;
+  private readonly reach: number;
   private readonly frustum = new Frustum();
   private readonly matrix = new Matrix4();
   private readonly seenFrom = new Vector3(Infinity, 0, 0);
@@ -139,7 +160,11 @@ export class Scatter {
     const cells = this.across * Math.ceil(mapH / CELL);
     const cellOf = (k: number) => this.cellAt(data[k * FLOATS], data[k * FLOATS + 2]);
     this.start = new Int32Array(cells + 1);
-    for (let k = 0; k < count; k++) this.start[cellOf(k) + 1]++;
+    for (let k = 0; k < count; k++) {
+      this.start[cellOf(k) + 1]++;
+      this.largest = Math.max(this.largest, data[k * FLOATS + 3]);
+    }
+    this.reach = spanOf(models[1]);
     for (let c = 0; c < cells; c++) this.start[c + 1] += this.start[c];
     const next = this.start.slice();
     this.data = new Float32Array(data.length);
@@ -148,6 +173,7 @@ export class Scatter {
       for (let f = 0; f < FLOATS; f++) this.data[at * FLOATS + f] = data[k * FLOATS + f];
     }
     this.hidden = new Uint8Array(count);
+    this.inView = new Float64Array(cells);
     for (let c = 0; c < cells; c++) {
       let low = Infinity;
       let high = -Infinity;
@@ -160,7 +186,8 @@ export class Scatter {
       this.spheres.push(new Sphere(new Vector3(x, (low + high) / 2, z), Math.hypot(CELL / 2, CELL / 2, (high - low) / 2) + MARGIN));
     }
     const both = joined(models[0], models[1]);
-    this.levels = models.map((_, level) => {
+    this.levels = models.map((model, level) => {
+      const reach = reachOf(model);
       const geometry = new InstancedBufferGeometry();
       for (const [name, attribute] of Object.entries(both.attributes)) geometry.setAttribute(name, attribute);
       geometry.setIndex(both.index);
@@ -176,10 +203,18 @@ export class Scatter {
       mesh.castShadow = level === 0 || farShadows;
       mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
-      mesh.onBeforeShadow = () => geometry.setDrawRange(both.shadows[level].start, both.shadows[level].count);
-      mesh.onAfterShadow = () => geometry.setDrawRange(both.ranges[level].start, both.ranges[level].count);
+      const drawn: Level = { mesh, place, pose, count: 0 };
+      mesh.onBeforeShadow = (_renderer, _object, _camera, sun) => {
+        const n = copiesIn(sun, place.array, drawn.count, reach);
+        geometry.instanceCount = n;
+        geometry.setDrawRange(both.shadows[level].start, n ? both.shadows[level].count : 0);
+      };
+      mesh.onAfterShadow = () => {
+        geometry.instanceCount = drawn.count;
+        geometry.setDrawRange(both.ranges[level].start, both.ranges[level].count);
+      };
       this.object.add(mesh);
-      return { mesh, place, pose };
+      return drawn;
     });
   }
 
@@ -250,14 +285,16 @@ export class Scatter {
     }
   }
 
-  update({ camera }: Frame): void {
+  update({ camera, viewH }: Frame): void {
     camera.getWorldDirection(this.along);
-    if (!this.stale && this.seenFrom.distanceToSquared(camera.position) < 0.09 && this.along.dot(this.seenAlong) > 0.9998) return;
+    if (!this.stale && this.seenFrom.distanceToSquared(camera.position) < 0.09 && this.along.dot(this.seenAlong) > 0.9998 && Math.abs(camera.fov - this.seenFov) < 0.5) return;
     this.stale = false;
     this.seenFrom.copy(camera.position);
+    this.seenFov = camera.fov;
     this.seenAlong.copy(this.along);
     this.frustum.setFromProjectionMatrix(this.matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-    const { data, hidden, levels } = this;
+    const { data, hidden, levels, inView } = this;
+    const all = this.spheres.length;
     const eye = camera.position;
     let near = 0;
     let far = 0;
@@ -266,19 +303,30 @@ export class Scatter {
     const farPlace = levels[1].place.array;
     const farPose = levels[1].pose.array;
     const near2 = this.nearReach * this.nearReach;
-    for (let c = 0; c < this.spheres.length; c++) {
-      const from = this.start[c];
-      const to = this.start[c + 1];
-      if (from === to) continue;
+    // Squares of what a copy's size is multiplied by: for how near it is drawn close up, and for how far off it is drawn at all.
+    const close = 1 / (this.largest * LARGE) ** 2;
+    const pxAtOne = viewH / (2 * Math.tan((camera.fov * Math.PI) / 360));
+    const visible = ((2 * this.reach * pxAtOne) / SPECK_PX) ** 2;
+    let cells = 0;
+    for (let c = 0; c < all; c++) {
+      if (this.start[c] === this.start[c + 1]) continue;
       const sphere = this.spheres[c];
-      if (sphere.center.distanceTo(eye) - sphere.radius > this.farReach || !this.frustum.intersectsSphere(sphere)) continue;
-      for (let k = from; k < to; k++) {
+      const off = sphere.center.distanceTo(eye);
+      if (off - sphere.radius <= this.farReach && this.frustum.intersectsSphere(sphere)) inView[cells++] = Math.floor(off) * all + c;
+    }
+    inView.subarray(0, cells).sort();
+    for (let i = 0; i < cells; i++) {
+      const c = inView[i] % all;
+      for (let k = this.start[c]; k < this.start[c + 1]; k++) {
         if (hidden[k]) continue;
         const p = k * FLOATS;
         const dx = data[p] - eye.x;
         const dy = data[p + 1] - eye.y;
         const dz = data[p + 2] - eye.z;
-        const isNear = dx * dx + dy * dy + dz * dz < near2;
+        const away2 = dx * dx + dy * dy + dz * dz;
+        const size2 = data[p + 3] * data[p + 3];
+        if (away2 > visible * size2) continue;
+        const isNear = away2 < near2 * Math.min(1, close * size2);
         const at = (isNear ? near++ : far++) * 4;
         const place = isNear ? nearPlace : farPlace;
         const pose = isNear ? nearPose : farPose;
@@ -294,7 +342,7 @@ export class Scatter {
 
   private upload(level: Level, count: number): void {
     level.mesh.visible = count > 0;
-    level.mesh.geometry.instanceCount = count;
+    level.mesh.geometry.instanceCount = level.count = count;
     if (!count) return;
     for (const attribute of [level.place, level.pose]) {
       attribute.clearUpdateRanges();

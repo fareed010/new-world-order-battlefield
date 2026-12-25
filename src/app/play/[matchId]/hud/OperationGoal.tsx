@@ -4,16 +4,8 @@ import { CAMPAIGN } from '@/config/campaign';
 import { BASE_STRUCTURES } from '@/config/structures';
 import { SUBTILES_PER_TILE } from '@/config/units';
 import type { GameController } from '../game/controller';
-import { goalProgress, goalShare } from '../game/operationGoal';
+import { goalProgress, goalShare, nextGoalSite } from '../game/operationGoal';
 import { HudButton, HudFact, HudLabel, Meter, STRIP, edge } from './ui';
-
-/** The building to take next: the one nearest the player's start that no friend holds. */
-function nextSite({ sim, localNationId }: GameController, typeId: string) {
-  const me = sim.findPlayer(localNationId);
-  if (!me) return null;
-  const away = (e: { x: number; y: number }) => Math.hypot(e.x / SUBTILES_PER_TILE - me.spawn.x, e.y / SUBTILES_PER_TILE - me.spawn.y);
-  return sim.state.entities.filter((e) => e.typeId === typeId && e.hp > 0 && !sim.isAllied(e.ownerId, me.id)).sort((a, b) => away(a) - away(b))[0] ?? null;
-}
 
 /** The operation's name, its goal and how far it is, for as long as the battle lasts. */
 export default function OperationGoal({ campaignId, ctrl, riding = false, onDone }: { campaignId: string; ctrl: GameController; riding?: boolean; onDone?: () => void }) {
@@ -29,8 +21,7 @@ export default function OperationGoal({ campaignId, ctrl, riding = false, onDone
       </p>
     );
   }
-  const held = status?.goal.kind === 'hold' ? status.goal.structureId : null;
-  const site = held ? nextSite(ctrl, held) : null;
+  const site = nextGoalSite(ctrl.sim, ctrl.localNationId);
   return (
     <section
       aria-label="Operation"

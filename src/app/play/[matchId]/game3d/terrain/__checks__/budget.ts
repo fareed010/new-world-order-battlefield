@@ -28,7 +28,7 @@ import { sharedUniforms } from '../shading';
 import { Stones } from '../stones';
 import type { TileTexture } from '../tileTexture';
 
-const MOST_TRIANGLES = 1_150_000;
+const MOST_TRIANGLES = 980_000;
 const MOST_CALLS = 260;
 const FOV = 45;
 const shadow = new SunLightShadow();
@@ -104,7 +104,7 @@ for (const id of ['rus', 'bra', 'world'] as const) {
           if (!o.frustumCulled || seen.intersectsObject(o)) draw(o);
           for (let cascade = 0; o.castShadow && cascade < 2; cascade++) {
             if (o.frustumCulled && !shadow.getFrustum(cascade).intersectsObject(o)) continue;
-            const none = [null, null, null, null, null, null, null] as unknown as Parameters<Mesh['onBeforeShadow']>;
+            const none = [null, null, null, shadow.getCamera(cascade), null, null, null] as unknown as Parameters<Mesh['onBeforeShadow']>;
             o.onBeforeShadow(...none);
             draw(o);
             o.onAfterShadow(...none);

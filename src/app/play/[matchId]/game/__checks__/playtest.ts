@@ -700,6 +700,12 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(/Keep your army home and hold out: 15:00 to go/.test(survive) && !/>Attack</.test(survive), 'field orders: a goal of surviving does not send the army away');
   const checkpoints: OperationGoal = { kind: 'hold', structureId: 'border_checkpoint', count: 2, minutes: 4 };
   check(/Take and hold 2 Border Checkpoints/.test(operation(checkpoints, 1)) && /Guard 2 Border Checkpoints: 4:00 to go/.test(operation(checkpoints, 2)), 'field orders: a goal of holding says take, then guard');
+  const few = render({ attackArmyCount: 7, goalOrder: goalOrder(status(checkpoints, 0)) });
+  check(/Build up to strength 20, then take 2 Border Checkpoints/.test(few) && /Train 5 Light Tanks/.test(few) && !/>Attack/.test(few), 'field orders: too few to take the goal train first');
+  const fewGuards = render({ attackArmyCount: 7, goalOrder: goalOrder(status(checkpoints, 2)) });
+  check(/Guard 2 Border Checkpoints/.test(fewGuards) && /Train 5 Light Tanks/.test(fewGuards), 'field orders: too few to guard the goal still train');
+  const raided = (defenders: number) => render({ attackArmyCount: 22, fight: 'base', defenders, onDefend: () => {} }).split('aria-labelledby')[0];
+  check(/Defend \(9\)/.test(raided(9)) && !/Defend/.test(raided(0)), 'field orders: a base under fire calls home the units that are away, and asks for nobody when all are there');
   const yards = operation({ kind: 'destroy', role: 'construction' }, 2);
   check(/>Attack</.test(yards) && /Destroy every rival Construction Yard to win/.test(yards) && !/enemy building/.test(yards), 'field orders: a goal of destroying Construction Yards says so');
   // Playtest 12: 29 Riflemen and 4 Light Tanks (33 units) read as ready and died to one repaired Gun

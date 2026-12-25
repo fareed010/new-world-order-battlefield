@@ -31,7 +31,7 @@ export interface BattleViewOptions {
 /** Beyond this much of the Earth, the ground is a picture: nothing on it can be pointed at. */
 const GLOBE_FROM = 0.4;
 /** Below this the picture gives way. Whoever asks for High wants every frame the screen shows. */
-const SLOW_FPS: Readonly<Record<Quality, number>> = { low: 42, medium: 42, high: 48 };
+const SLOW_FPS = 48;
 /** Farthest ground point the crosshair looks for, in tiles. */
 const AIM_REACH = 60;
 
@@ -55,7 +55,7 @@ export class BattleView implements GroundProjection {
 
   constructor(opts: BattleViewOptions) {
     this.world = new World3D(opts);
-    this.pacer = new Pacer(SLOW_FPS[opts.quality]);
+    this.pacer = new Pacer(SLOW_FPS);
     this.ready = this.world.ready.then(() => {
       this.loaded = true;
       if (this.world.failures.has('terrain') || this.world.failures.has('camera')) opts.onFailed();

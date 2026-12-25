@@ -55,7 +55,9 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
    the enemy's reach, then goes in together. The numbers on the button compare your strength with what is advised: his defences
    and every army of his you have seen count. Train tanks first, then the rocket troops and artillery the orders ask for. Ride
    along with **V**.
-7. **Win** by destroying every enemy building and MCV.
+7. **Defend.** When the base is under fire and your army stands elsewhere, Field orders shows **Defend**: one press calls every
+   fighting unit home.
+8. **Win** by destroying every enemy building and MCV.
 
 ### Four ways to look at the war
 

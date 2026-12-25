@@ -8,6 +8,9 @@
  *     --map=deu --country=usa --enemy=russia --seed=1 --helper=medium
  *     --minutes=25                                     of play, after which a match is left
  *     --before                                         by the rules before bigger fights (MatchConfig.bigFights off)
+ *     --online --rival=iran                            two pages through a relay of their own, the first of the --views on one and the second
+ *                                                      on the other, against each other and an AI --enemy of each level, at real time
+ *     --delay=40 --jitter=20                           one-way, ms, of both lines
  *     --size=1440x810                                  of the window
  *     --shots=dir                                      JPEG pictures of the largest fights and of the seat
  *
@@ -18,7 +21,11 @@
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright-core';
+import type { AIDifficulty } from '../src/config/ai';
+import type { CountryId } from '../src/shared/types';
 import { GPU_ARGS, ORIGIN, ensureServer, ignoreHotUpdates, sleep } from './devServer';
+import { installProbe } from './online3dProbe';
+import { Line, brief, freePort, hashes, startRelay, type Guest } from './onlineLine';
 import { installPlay, type Framed, type Hands, type Report } from './playMatch3dProbe';
 import { acquireLock } from './processLock';
 
@@ -33,6 +40,10 @@ const SEED = Number(flag('seed') ?? 1);
 const HELPER = flag('helper') ?? 'medium';
 const MINUTES = Number(flag('minutes') ?? 25);
 const OLD = process.argv.includes('--before');
+const ONLINE = process.argv.includes('--online');
+const RIVAL = flag('rival') ?? 'iran';
+const DELAY_MS = Number(flag('delay') ?? 40);
+const JITTER_MS = Number(flag('jitter') ?? 20);
 const SHOTS = flag('shots');
 const SIZE = (flag('size') ?? '1440x810').split('x').map(Number);
 const DECIDE_MS = 100;
@@ -42,21 +53,65 @@ const WORTH_SEEING = 8;
 const ask = <T>(page: Page, run: string) => page.evaluate(`window.__play.${run}`) as Promise<T>;
 const mean = (a: readonly number[]) => (a.length ? a.reduce((x, y) => x + y) / a.length : 0);
 
-async function playOne(browser: Browser, level: string, view: string, faults: string[]): Promise<void> {
-  const name = `${level}-${view}`;
+async function open(browser: Browser, name: string, faults: string[]): Promise<Page> {
   const page = await browser.newPage({ viewport: { width: SIZE[0], height: SIZE[1] } });
   page.on('pageerror', (e) => faults.push(`${name}: ${e.message}`));
   await ignoreHotUpdates(page);
   await page.addInitScript('globalThis.__name = (f) => f');
-  await page.addInitScript(installPlay, { seed: SEED, old: OLD });
+  await page.addInitScript(installPlay, { seed: ONLINE ? null : SEED, old: OLD });
+  return page;
+}
+
+async function skirmish(browser: Browser, level: string, view: string, faults: string[]): Promise<void> {
+  const name = `${level}-${view}`;
+  const page = await open(browser, name, faults);
   await page.routeWebSocket(/^ws:\/\/localhost:8080/, () => undefined);
   const query = new URLSearchParams({ country: COUNTRY, map: MAP, ai: `${ENEMY}:${level}`, mode: 'ffa' });
   await page.goto(`${ORIGIN}/skirmish?${query}`, { waitUntil: 'load' });
   await page.getByRole('button', { name: 'Start battle' }).click({ timeout: 60_000 });
+  await play(page, name, view, SPEED, faults);
+  await page.close();
+}
+
+/** A whole match of two people and an AI nation: one commands from above, the other drives. */
+async function online(browser: Browser, level: string, faults: string[]): Promise<void> {
+  const port = await freePort();
+  const relay = await startRelay(port);
+  try {
+    const guests: (Guest & { name: string; view: string })[] = [];
+    for (const [i, nation] of [COUNTRY, RIVAL].entries()) {
+      const view = VIEWS[i % VIEWS.length];
+      const name = `${level}-online-${nation}-${view}`;
+      const page = await open(browser, name, faults);
+      await page.addInitScript(installProbe);
+      const line = new Line(name, port, DELAY_MS, JITTER_MS);
+      await line.attach(page);
+      guests.push({ page, line, nation: nation as CountryId, name, view });
+    }
+    const compared = hashes.compared;
+    await brief(guests[0], guests[1], { mapId: MAP, mapEvents: true, aiNations: [{ countryId: ENEMY as CountryId, difficulty: level as AIDifficulty }] });
+    await Promise.all(guests.map(({ page, name, view }) => play(page, name, view, 1, faults)));
+    for (const { page, name, line } of guests) {
+      const fog = await page.evaluate<{ looks: number; leaks: string[] }>('window.__probe.fog()');
+      faults.push(...fog.leaks.map((l) => `${name}: fog: ${l}`), ...line.errors.map((e) => `${name}: ${e}`));
+      console.log(`  ${name}: ${fog.looks} looks for enemies drawn in the fog, ${fog.leaks.length} found; ${line.connections} connection`);
+      await page.close();
+    }
+    faults.push(...hashes.faults.splice(0));
+    console.log(`  ${hashes.compared - compared} state hashes compared`);
+    hashes.bySeat.clear();
+  } finally {
+    relay.child.kill();
+  }
+}
+
+/** One player's match from the landing to its end, with this player's hands. */
+async function play(page: Page, name: string, view: string, speed: number, faults: string[]): Promise<void> {
   await page.waitForFunction('window.__play.landed()', undefined, { timeout: 90_000 });
   await sleep(3000);
   await page.keyboard.press('Shift');
-  await ask(page, `begin(${JSON.stringify(HELPER)}, ${SPEED})`);
+  await ask(page, `begin(${JSON.stringify(HELPER)}, ${speed})`);
+  const [startedAt, from] = [Date.now(), (await ask<Report>(page, 'report()')).minute];
 
   const taken = new Map<string, number>();
   const shot = async (what: string, most: number) => {
@@ -77,7 +132,7 @@ async function playOne(browser: Browser, level: string, view: string, faults: st
   let r: Report;
   for (;;) {
     r = await ask<Report>(page, 'report()');
-    if (r.finished || r.minute >= MINUTES) break;
+    if (r.finished || r.beaten || r.minute >= MINUTES) break;
     if (view === 'command') {
       if (r.fight < WORTH_SEEING) seen = 0;
       if (r.fight >= Math.max(WORTH_SEEING, seen * 1.25)) {
@@ -115,18 +170,18 @@ async function playOne(browser: Browser, level: string, view: string, faults: st
     }
   }
   await hold([]);
-  if (r.finished) {
+  const pace = (r.minute - from) / ((Date.now() - startedAt) / 60_000);
+  if (r.finished || r.beaten) {
     await sleep(4000);
     await shot('end', 1);
   }
   const failures = await page.evaluate<string[]>('[...(window.__game?.views.battle?.world.failures.keys() ?? [])]');
   faults.push(...failures.map((f) => `${name}: ${f} switched off`));
   const list = (a: readonly number[]) => a.map((n) => n ?? 0).join(' ');
-  console.log(`${name}: ${r.finished ? (r.won ? 'won' : 'lost') : 'still going'} at ${r.minute.toFixed(1)} min; largest fight per two minutes ${list(r.largest)}; armies ${list(r.own)} v ${list(r.enemy)}; lost ${r.lost}, destroyed ${r.destroyed}; bank ${r.bank}`);
+  console.log(`${name}: ${r.won ? 'won' : r.finished || r.beaten ? 'lost' : 'still going'} at ${r.minute.toFixed(1)} min; largest fight per two minutes ${list(r.largest)}; armies ${list(r.own)} v ${list(r.enemy)}; lost ${r.lost}, destroyed ${r.destroyed}; bank ${r.bank}; ${pace.toFixed(2)} times real time`);
   const others = looks.filter((l) => l.same < 0.5);
   if (looks.length) console.log(`  ${looks.length} fights gone to${others.length ? ` (to another than the largest: ${others.map((l) => `${l.chosen} units, not ${l.units}`).join(', ')})` : ', each the largest'}: ${Math.round(100 * mean(looks.map((l) => l.inView)))}% of their units clear of the panels, soldiers ${mean(looks.map((l) => l.footPx)).toFixed(0)} px, vehicles ${mean(looks.map((l) => l.machinePx)).toFixed(0)} px, at worst ${Math.round(100 * Math.min(...looks.map((l) => l.inView)))}% and ${Math.min(...looks.map((l) => l.footPx || 99))} px; slow frames ${Math.round(100 * mean(looks.map((l) => l.slow)))}%`);
   for (const d of r.rides) console.log(`  ${d.typeId}: ${d.life.toFixed(0)} s from the first shot (${d.contact.toFixed(0)} in contact), ${d.kills} kills, ${d.fell ? 'fell' : 'alive'}, lowest ${d.lowest}%, won back ${d.regained.toFixed(0)}% (${d.mended} times from under a half), ${d.shells} shells announced, cover shown ${d.cover.toFixed(0)} s`);
-  await page.close();
 }
 
 async function main(): Promise<void> {
@@ -137,7 +192,10 @@ async function main(): Promise<void> {
     await ensureServer();
     const browser = await chromium.launch({ channel: 'chrome', headless: true, args: GPU_ARGS });
     try {
-      for (const level of LEVELS) for (const view of VIEWS) await playOne(browser, level, view, faults);
+      for (const level of LEVELS) {
+        if (ONLINE) await online(browser, level, faults);
+        else for (const view of VIEWS) await skirmish(browser, level, view, faults);
+      }
     } finally {
       await browser.close();
     }

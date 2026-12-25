@@ -27,6 +27,8 @@ export interface Report {
   minute: number;
   finished: boolean;
   won: boolean;
+  /** The player's nation is beaten, while others may play on. */
+  beaten: boolean;
   riding: string | null;
   fallen: boolean;
   /** A tank of the player's waits for a driver. */
@@ -72,7 +74,7 @@ export type Play = 'careful' | 'careless';
 
 export interface PlayProbe {
   landed(): boolean;
-  /** An AI of this level builds and commands for the player; the clock runs at `speed` times real time. */
+  /** An AI of this level builds and commands for the player; the clock runs at `speed` times real time (1 online, where the relay keeps the time). */
   begin(level: AIDifficulty, speed: number): void;
   report(): Report;
   /** Select the best tank to drive, so that V takes it. */
@@ -84,12 +86,13 @@ export interface PlayProbe {
   framed(): Framed;
 }
 
-export function installPlay({ seed, old }: { seed: number; old: boolean }): void {
+export function installPlay({ seed, old }: { seed: number | null; old: boolean }): void {
   const S = 256;
   const TICKS = 20;
   const real = crypto.getRandomValues.bind(crypto);
-  // One number is asked for at a time only for the match and its seed: the same match every time.
-  crypto.getRandomValues = ((a: Uint32Array) => (a instanceof Uint32Array && a.length === 1 ? a.fill(seed) : real(a))) as typeof crypto.getRandomValues;
+  // One number is asked for at a time only for the match and its seed: the same match every time. Online (null) the relay picks
+  // the seed, and Next numbers its page loads this way: two loads with one number never finish.
+  if (seed !== null) crypto.getRandomValues = ((a: Uint32Array) => (a instanceof Uint32Array && a.length === 1 ? a.fill(seed) : real(a))) as typeof crypto.getRandomValues;
 
   if (old) {
     // The same match by the rules before bigger fights.
@@ -238,13 +241,22 @@ export function installPlay({ seed, old }: { seed: number; old: boolean }): void
     landed: () => (game()?.views.battle?.world as unknown as { stage?: string } | undefined)?.stage === 'drawing',
     begin: (level, speed) => {
       const g = need();
-      const loop = g.loop as unknown as { _speedPct: number; transport: LockstepTransport & { bots: AIController[] } };
+      const loop = g.loop as unknown as { _speedPct: number; transport: LockstepTransport & { bots?: AIController[] } };
       const { transport } = loop;
-      const Ai = transport.bots[0].constructor as typeof AIController;
+      const Ai = (transport.bots ?? (g.loop.ai as unknown as { bots: AIController[] }).bots)[0].constructor as typeof AIController;
       const mine = new Ai(g.sim, g.localNationId, level);
-      const submit = transport.submit.bind(transport);
-      let seq = 1_000_000;
-      transport.submit = (tick, commands) => submit(tick, [...commands, ...mine.update().map((c) => ({ ...c, seq: seq++ }) as GameCommandInput)]);
+      if (transport.bots) {
+        const submit = transport.submit.bind(transport);
+        let seq = 1_000_000;
+        transport.submit = (tick, commands) => submit(tick, [...commands, ...mine.update().map((c) => ({ ...c, seq: seq++ }) as GameCommandInput)]);
+      } else {
+        // Online its orders go to the relay like the player's own.
+        const stepped = g.loop.onStepped;
+        g.loop.onStepped = (tick, ran) => {
+          stepped?.(tick, ran);
+          for (const c of mine.update()) g.loop.issue(c);
+        };
+      }
       fast = speed * 100;
       loop._speedPct = fast;
       const { views } = g;
@@ -260,14 +272,15 @@ export function installPlay({ seed, old }: { seed: number; old: boolean }): void
       const g = need();
       const { sim } = g;
       const finished = sim.state.phase === 'finished';
-      if (finished) closeRide(sim.tick, false);
       const me = sim.findPlayer(g.localNationId)!;
+      if (finished || me.defeated) closeRide(sim.tick, false);
       const u = g.views.mourning ? undefined : g.views.pilot?.unit;
       const seat = seatOf(g);
       return {
         minute: sim.tick / TICKS / 60,
         finished,
         won: finished && (sim.state.winnerMask & (1 << me.index)) !== 0,
+        beaten: me.defeated,
         riding: u?.typeId ?? null,
         fallen: g.views.mourning,
         tank: armed(g).some((e) => e.ownerId === me.id && TANKS.includes(e.typeId)),

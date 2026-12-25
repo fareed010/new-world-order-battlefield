@@ -3,7 +3,6 @@
 import {
   DoubleSide,
   Group,
-  InstancedBufferAttribute,
   InstancedBufferGeometry,
   LinearFilter,
   LinearMipmapLinearFilter,
@@ -17,6 +16,7 @@ import {
 } from 'three';
 import { Terrain as Tile, type Entity } from '@/engine';
 import type { Frame, Quality } from '../contract';
+import { Carpet } from './carpet';
 import { PLANTS, type Climate, type Plant } from './climate';
 import type { Cover } from './cover';
 import { surfaceAt } from './rock';
@@ -91,6 +91,7 @@ export class Flora {
   private readonly grass: Mesh<InstancedBufferGeometry, MeshStandardMaterial> | null;
   private readonly disposables: { dispose(): void }[] = [];
   private first = true;
+  private meadow: Carpet | null = null;
 
   constructor(
     private readonly field: Heightfield,
@@ -243,8 +244,7 @@ export class Flora {
       const j = Math.floor(rnd() * (i + 1));
       for (let c = 0; c < 2; c++) [slots[i * 2 + c], slots[j * 2 + c]] = [slots[j * 2 + c], slots[i * 2 + c]];
     }
-    geometry.setAttribute('slot', new InstancedBufferAttribute(slots, 2));
-    geometry.instanceCount = side * side;
+    this.meadow = new Carpet(geometry, slots, side, spacing);
     const material = new MeshStandardMaterial({ map: atlas, alphaTest: 0.35, side: DoubleSide, roughness: 0.8, metalness: 0 });
     material.alphaToCoverage = true;
     const uniforms = {
@@ -405,7 +405,7 @@ export class Flora {
 
   /** Draw only this share of the grass. */
   thin(share: number): void {
-    if (this.grass) this.grass.geometry.instanceCount = Math.round(this.grass.geometry.attributes.slot.count * share);
+    this.meadow?.thin(share);
   }
 
   settle({ i0, j0, i1, j1 }: NodeArea): void {
@@ -429,7 +429,10 @@ export class Flora {
       for (const k of this.kinds) k.scatter.fell(x, z, k.crush, now);
     }
     for (const k of this.kinds) k.scatter.update(frame);
-    if (this.grass) this.grass.visible = camera.position.y - this.field.heightAt(camera.position.x, camera.position.z) < GRASS_CEILING;
+    if (!this.grass) return;
+    const ground = this.field.heightAt(camera.position.x, camera.position.z);
+    this.grass.visible = camera.position.y - ground < GRASS_CEILING;
+    if (this.grass.visible) this.meadow?.pick(camera, ground);
   }
 
   /** A blast throws down what stands round it, away from it, and leaves nothing in the crater. */

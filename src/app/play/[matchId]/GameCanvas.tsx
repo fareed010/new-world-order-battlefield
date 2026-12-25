@@ -1002,6 +1002,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       lastAttackLostToDefences={hud.lastAttackLostToDefences ?? false}
       attackUnderway={hud.attackUnderway ?? null}
       fight={hud.fight ?? null}
+      defenders={hud.defenders ?? 0}
+      onDefend={() => {
+        ordersUsed();
+        ctrl.defendBase();
+      }}
       onRecall={() => ctrl.recallArmy()}
       oreLow={hud.baseOre?.low ?? false}
       mcv={hud.mcv}

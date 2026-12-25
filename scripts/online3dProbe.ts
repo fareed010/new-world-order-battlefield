@@ -78,6 +78,8 @@ export function installProbe(): void {
     if (sim.tick > lookedTick + 10) eyes = [];
     lookedTick = sim.tick;
     const me = g.localNationId;
+    // Whoever took a satellite sees the whole map for a while.
+    if (sim.mapIntelUntil(me) >= sim.tick - 8) return;
     eyes = eyes.filter((e) => e.tick > sim.tick - 8);
     for (const e of sim.state.entities)
       if (e.hp > 0 && e.ownerId !== '' && friends(sim, me, e.ownerId)) {

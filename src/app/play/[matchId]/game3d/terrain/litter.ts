@@ -1,7 +1,8 @@
 /** Small stones on bare ground: a square of them that slides along under the camera, like the grass. */
 
-import { IcosahedronGeometry, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshStandardMaterial, Vector2, type Texture } from 'three';
+import { IcosahedronGeometry, InstancedBufferGeometry, Mesh, MeshStandardMaterial, Vector2, type Texture } from 'three';
 import type { Frame, Quality } from '../contract';
+import { Carpet } from './carpet';
 import type { Climate } from './climate';
 import type { Heightfield } from './heightfield';
 import { randomFrom } from './noise';
@@ -14,6 +15,7 @@ const CEILING = 4;
 
 export class Litter {
   readonly object: Mesh<InstancedBufferGeometry, MeshStandardMaterial> | null = null;
+  private readonly carpet: Carpet | null = null;
 
   constructor(private readonly field: Heightfield, climate: Climate, shared: SharedUniforms, splat: Texture, quality: Quality) {
     const side = SIDE[quality];
@@ -35,8 +37,7 @@ export class Litter {
     geometry.setAttribute('normal', model.attributes.normal);
     const slots = new Float32Array(side * side * 2);
     for (let i = 0; i < side * side; i++) slots.set([i % side, Math.floor(i / side)], i * 2);
-    geometry.setAttribute('slot', new InstancedBufferAttribute(slots, 2));
-    geometry.instanceCount = side * side;
+    this.carpet = new Carpet(geometry, slots, side, SPACING);
     const material = new MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
     const uniforms = { ...shared, uSplat: { value: splat }, uNodes: { value: new Vector2(field.nx, field.nz) }, uRock: { value: rgb(climate.rock) }, uArid: { value: rgb(climate.arid) } };
     const half = (side * SPACING) / 2;
@@ -89,7 +90,10 @@ export class Litter {
   }
 
   update({ camera }: Frame): void {
-    if (this.object) this.object.visible = camera.position.y - this.field.heightAt(camera.position.x, camera.position.z) < CEILING;
+    if (!this.object) return;
+    const ground = this.field.heightAt(camera.position.x, camera.position.z);
+    this.object.visible = camera.position.y - ground < CEILING;
+    if (this.object.visible) this.carpet?.pick(camera, ground);
   }
 
   dispose(): void {

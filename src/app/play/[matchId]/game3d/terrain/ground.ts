@@ -12,7 +12,7 @@ const CHUNK_TILES = 16;
 const CHUNK = CHUNK_TILES * NODES_PER_TILE;
 const STRIDES = [1, 2, 4, 8, 16];
 /** Largest height error on screen, in pixels, before a chunk takes a finer level. */
-const MAX_ERROR_PX = 3.6;
+const MAX_ERROR_PX = 5;
 /** Largest height error, in tiles, of the ground as it throws shadows: a shadow's edge hides more than the eye does. */
 const SHADOW_ERROR = 0.07;
 const SHADOW_ERROR_FAR = 0.0025;

@@ -193,6 +193,9 @@ const FINISH_PAN_MS = 900;
 const SHOT_FX_CAP = 240;
 /** Units this close to a building held for an operation's goal stay there as its guards. */
 const GOAL_GUARD_TILES = 4;
+/** A unit farther than this from a building under fire is no help to it; once called it has so long to get there before it is asked again. */
+const DEFEND_FROM_TILES = 12;
+const CALLED_HOME_TICKS = 25 * TICK_RATE_HZ;
 /** A sent SELL that has not run after this many ticks (a dropped submission) stops blocking the structure. */
 const SELL_PENDING_MAX_TICKS = 200;
 /** Tiles around each own refinery whose ore counts as the base field (HudSnapshot.baseOre). */
@@ -333,6 +336,8 @@ export interface HudSnapshot {
   attackUnderway?: AttackUnderway | null;
   /** Shots are falling on the nation's buildings or on its army, now or a moment ago. */
   fight?: 'base' | 'army' | null;
+  /** While shots fall on the base: fighting units too far away to help that can be called home (defendBase). */
+  defenders?: number;
   /** Units in the last one-tap ATTACK force that was wiped out (0: none): Field orders' rebuild lesson. */
   lastAttackLost?: number;
   /** The strength of the biggest one-tap ATTACK force wiped out this match (0: none): the next push asks for more. */
@@ -3726,14 +3731,47 @@ export class GameController {
 
   private fight(): 'base' | 'army' | null {
     if (this.finishTick !== null) return null;
+    if (this.structureUnderFire()) return 'base';
     const { tick, entities } = this.sim.state;
     let hurt = 0;
     for (const e of entities) {
       if (e.ownerId !== this.localNationId || e.hp <= 0 || tick - e.lastHitTick > FIGHT_FRESH_TICKS) continue;
-      if (e.kind === 'structure') return 'base';
-      if (this.isCombatUnit(e)) hurt++;
+      if (e.kind === 'unit' && this.isCombatUnit(e)) hurt++;
     }
     return hurt >= FIGHT_UNITS || (hurt > 0 && this.attackGroup.length > 0) ? 'army' : null;
+  }
+
+  private structureUnderFire(): Entity | null {
+    const { tick, entities } = this.sim.state;
+    return entities.find((e) => e.kind === 'structure' && e.ownerId === this.localNationId && e.hp > 0 && tick - e.lastHitTick <= FIGHT_FRESH_TICKS && !this.sim.isTechStructure(e)) ?? null;
+  }
+
+  private defenders(): number {
+    const site = this.finishTick === null ? this.structureUnderFire() : null;
+    return site ? this.awayFrom(site).length : 0;
+  }
+
+  /** Defenders called home are on their way until this tick. */
+  private calledHomeUntil = 0;
+
+  /** Own ground units that stand too far from a building under fire to help it. An attack under way is not called off. */
+  private awayFrom(site: Readonly<Entity>): Entity[] {
+    if (this.attackGroup.length || this.sim.tick < this.calledHomeUntil) return [];
+    const far = DEFEND_FROM_TILES * SUBTILES_PER_TILE;
+    return this.ownCommandableUnits((e) => this.isCombatUnit(e) && e.layer !== 'air' && !e.naval && e.id !== this.views.pilot?.unit?.id && Math.hypot(e.x - site.x, e.y - site.y) > far);
+  }
+
+  /** Field orders' one tap while the base is under fire: every fighting unit elsewhere comes to where the shots fall. */
+  defendBase(): void {
+    const site = this.structureUnderFire();
+    const away = site ? this.awayFrom(site) : [];
+    if (!site || !away.length) return this.notice('Your units are already there');
+    const target = { x: Math.max(0, Math.floor(site.x / SUBTILES_PER_TILE) - 1), y: Math.floor(site.y / SUBTILES_PER_TILE) };
+    if (!this.issueMarch({ type: 'MOVE', unitIds: away.slice(0, MAX_UNITS_PER_COMMAND).map((e) => e.id), target, attackMove: true })) return;
+    this.calledHomeUntil = this.sim.tick + CALLED_HOME_TICKS;
+    this.markers.push({ tx: target.x, ty: target.y, color: ATTACK_MOVE_COLOR, bornMs: performance.now() });
+    this.notice(`${away.length} ${away.length === 1 ? 'unit' : 'units'} on the way to defend the base`);
+    this.uiListener?.();
   }
 
   /** The last word on the one-tap ATTACK (losingFight): it changes only when the fight clearly turns. */
@@ -7308,6 +7346,7 @@ export class GameController {
       baseOre: this.baseOre(this.steadyIncomePerMin()),
       attackUnderway: this.attackUnderway(),
       fight: this.fight(),
+      defenders: this.defenders(),
       powerProduced: me?.powerProduced ?? 0,
       powerConsumed: me?.powerConsumed ?? 0,
       powerPending: me ? this.pendingPower(me) : 0,

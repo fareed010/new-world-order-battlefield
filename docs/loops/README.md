@@ -152,10 +152,10 @@ scored the game since.
 - Hunting down the last buildings is slow. Money piles up against Recruit.
 - Tanks, riflemen, rocket troops and engineers differ by nation; every other vehicle, ship and aircraft is one model for
   all. Closed cabs are crude. Distant crags are flat, some hulls overlap slightly, and snow falls on Iran if you choose it.
-- Seen from the ground, a battle of five nations draws up to 357 calls and 1.93 M triangles, over the contract's 350 and
-  1.5 M; from the command view it stays inside both.
+- Seen from the ground, a battle of five nations draws up to 298 calls and 1.47 M triangles, just inside the contract's
+  350 and 1.5 M; more detail there needs savings first.
 - The riding HUD can cover part of a fight.
-- The ground budget is nearly used up: 1,101,000 of 1,150,000 triangles on the World War map, so more detail there needs savings first.
+- The ground budget is nearly used up: about 950,000 of 980,000 triangles on the World War map, so more detail there needs savings first.
 - The code for windows exists twice (`glazing.ts` for houses, `structures/material.ts` for bases) and should become one.
 - Speed was measured on one Mac. No weak laptop and no real phone was tried.
 - Nothing is deployed. Protocol and simulation differ from the last release, so relay and site must go out together

@@ -4,7 +4,7 @@
  *   npm run test:long              needs Chrome; about four minutes
  *     --costs                      also what each step of Auto (game3d/pacing.ts) and each part of the picture saves the
  *                                  graphics card, in the largest battle; the rate is not judged then
- *     --map=rus --seed=2 --minutes=15 --size=1440x810 --quality=auto
+ *     --map=rus --seed=1 --minutes=15 --size=1440x810 --quality=auto
  *     --cpu=4                      a processor this many times slower (Chrome's throttle), as on a weak laptop
  *     --shots=dir                  a picture of every minute
  *
@@ -23,7 +23,7 @@ import { acquireLock } from './processLock';
 
 const flag = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const MAP = flag('map') ?? 'rus';
-const SEED = Number(flag('seed') ?? 2);
+const SEED = Number(flag('seed') ?? 1);
 const MINUTES = Number(flag('minutes') ?? 15);
 const [WIDTH, HEIGHT] = (flag('size') ?? '1440x810').split('x').map(Number);
 const QUALITY = flag('quality') ?? 'auto';

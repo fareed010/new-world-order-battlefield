@@ -1,7 +1,8 @@
 /**
  * How much of the picture a machine is asked to draw. It gives way in steps while frames come too slowly and
  * takes a step back when they have been quick for a while. Loading stalls are not slowness: a window counts by
- * its middle frame, and it takes two slow windows in a row.
+ * its frames without the slowest tenth, and it takes two slow windows in a row. The middle frame alone would not do: a
+ * screen shows a late frame one beat later, so 42 frames a second are mostly frames that were in time.
  */
 
 export interface Effort {
@@ -33,6 +34,7 @@ const WINDOW_MS = 1200;
 /** Frames further apart than this are a hidden tab or a stall: the window starts over. */
 const HITCH_MS = 250;
 const SLOW_WINDOWS = 2;
+const USUAL_SHARE = 0.9;
 /** Share of a capped rate that still counts as keeping up with it. */
 const CAP_SLACK = 0.8;
 /** Quick windows before a step back up. Each time that turns out too much soon after, the next wait is three times as long. */
@@ -86,7 +88,8 @@ export class Pacer {
     if (this.span < WINDOW_MS) return false;
     this.judgedMs += this.span;
     if (this.step >= STRUGGLE_STEP) this.struggledMs += this.span;
-    const middle = this.gaps.sort((a, b) => a - b)[this.gaps.length >> 1];
+    const usual = this.gaps.sort((a, b) => a - b).slice(0, Math.ceil(this.gaps.length * USUAL_SHARE));
+    const pace = usual.reduce((sum, g) => sum + g, 0) / usual.length;
     this.gaps.length = this.span = 0;
     if (this.sinceRaise !== null && ++this.sinceRaise > HELD_WINDOWS) {
       this.sinceRaise = null;
@@ -94,7 +97,7 @@ export class Pacer {
     }
     // Held to less than a quick machine shows, the frames tell only of slowness.
     const held = cap !== null && cap * CAP_SLACK < this.slowFps;
-    if (middle > 1000 / (held ? cap * CAP_SLACK : this.slowFps)) {
+    if (pace > 1000 / (held ? cap * CAP_SLACK : this.slowFps)) {
       this.quick = 0;
       if (++this.slow < SLOW_WINDOWS || this.step === EFFORTS.length - 1) return false;
       this.slow = 0;

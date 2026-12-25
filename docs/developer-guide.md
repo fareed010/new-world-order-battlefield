@@ -111,7 +111,8 @@ not a check). Run it after changes to `src/config` or the AI: 45-55% per nation 
 they get (a report; `bigFights` in the determinism checks holds the bounds). Run it with and without `-- --before` after
 changes to `src/config/bigFights.ts`, and with and without `-- --without=finalRules` after changes to `src/config/finalRules.ts`.
 `npm run standin` has a player who only follows Field orders play skirmishes at every level, and prints how many he wins and how
-much money lies unused.
+much money lies unused. With `-- --campaign` (or `--campaign=dry-wind,grey-channel`) he plays the operations instead, and presses
+Send army where the goal is to hold buildings. Run it after changes to `src/config/campaign.ts` or to what Field orders say.
 
 `npm run test:soak` plays three whole matches in one tab, in about five minutes. Run it after changes to the 3D
 view, the results or anything that lives as long as a match.
@@ -127,7 +128,8 @@ desert, and prints how large units are, how much of them trees hide, how far the
 `npm run test:play` plays whole matches at Recruit, Regular and Seasoned, from above (Space to every large fight) and from the seat of
 a tank driven with the keys, in about 25 minutes, and prints the size of the fights, each ride's length and kills, and the result. Run
 it after changes to the rules of a fight or to an AI level; `-- --before` plays by the rules before bigger fights, `-- --shots=dir` keeps
-pictures. The driver is a script: compare his numbers with each other, not with a person's.
+pictures. `-- --online --country=usa --rival=iran --enemy=china` plays the match in two browsers through a relay of its own, at real
+speed over a slow line, and fails if the two games differ or one shows what fog hides. The driver is a script: compare his numbers with each other, not with a person's.
 
 `npm run test:corners` plays the corners that ordinary play seldom reaches, in about two minutes: no WebGL2, a snowy night
 on low graphics with reduced motion, a graphics card lost while loading and on a unit, the nation's fall on a unit, leaving from one, and
