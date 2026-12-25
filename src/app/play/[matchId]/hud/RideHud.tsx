@@ -2,7 +2,7 @@
 
 import type { CSSProperties, PointerEvent } from 'react';
 import type { GameController, HudSnapshot } from '../game/controller';
-import { MISSION_SECONDS, missionText, spaceAlertTarget } from '../game/hudText';
+import { MISSION_SECONDS, missionShortText, missionText, spaceAlertTarget } from '../game/hudText';
 import { PAD } from '../game/gamepad';
 import { tacMapPlace } from '../game/tacMap';
 import NoticeSlot from './NoticeSlot';
@@ -21,16 +21,17 @@ export default function RideHud({ scale, ownGoal, hud, ctrl, riding, narrow, tou
   const fallen = view?.fallen ?? null;
   const mapShown = !!view?.wholeMap && hud.minimapOpen && !fallen;
   const building = !!view && !fallen && hud.deck.armed;
-  const lesson = riding && !ownGoal && hud.elapsedSeconds < MISSION_SECONDS * 3 ? missionText(hud.enemyDirection, hud.enemyDirections) : null;
+  const lesson = riding && !ownGoal && hud.elapsedSeconds < MISSION_SECONDS * 3 ? (narrow ? missionShortText : missionText)(hud.enemyDirection, hud.enemyDirections) : null;
   const round = 2 * tacMapPlace(window.innerWidth / scale, window.innerHeight / scale, false).r + 4;
   // Under the funds in the corner; without those, over the notices.
   const cornered = !!view && !fallen && !narrow;
+  // On a phone held sideways the notices end where the danger warning may begin (NOTICES_W in game/gunHud.ts).
   return (
     <div className="pointer-events-none absolute inset-0" style={{ zoom: scale, '--zoom': scale } as CSSProperties}>
       <div
         data-hud="ride"
         data-keep
-        className={`pointer-events-none absolute z-[6] flex flex-col gap-1 ${narrow ? 'left-2 top-[72px] w-[min(300px,calc(100%-12.25rem))] items-start' : `left-1/2 w-[min(420px,40vw)] -translate-x-1/2 items-center ${riding ? 'top-[90px]' : 'top-[68px]'}`}`}
+        className={`pointer-events-none absolute z-[6] flex flex-col gap-1 ${narrow ? 'left-2 top-[72px] w-[min(300px,calc(100%-12.25rem))] items-start short:w-[196px]' : `left-1/2 w-[min(420px,40vw)] -translate-x-1/2 items-center ${riding ? 'top-[90px]' : 'top-[68px]'}`}`}
         onPointerUp={onPointerUp}
       >
         {!cornered && <RideSuperweapons hud={hud} />}

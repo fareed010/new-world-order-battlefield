@@ -46,6 +46,11 @@ interface Seen {
   locked: boolean;
 }
 
+/** Where the notices end on the right; 0 = there are none. Sent to the page as source. */
+function noticeEnd(): number {
+  return Math.max(0, ...[...document.querySelectorAll('[data-hud="notice"] > *')].map((e) => e.getBoundingClientRect().right));
+}
+
 /** Sent to the page as source: it may use nothing outside itself. */
 function look(): Seen | null {
   const g = (window as { __game?: GameController }).__game;
@@ -379,6 +384,10 @@ const CASES: Record<string, Case> = {
           await t.page.keyboard.press('v');
           await t.until('a ride', (s) => s.riding !== null && s.mode === 'third', 5000);
           await fits(`riding, ${at}`);
+          if (height < 500) {
+            const end = (await t.run(noticeEnd)) as number;
+            check(end <= 204, `riding, ${at}: a notice reaches ${end.toFixed(0)} px, over the danger warning`);
+          }
           if (width < 1000) {
             await press('Whole map');
             await fits(`the whole map while riding, ${at}`);

@@ -23,6 +23,8 @@ export class WayClear {
   private readonly eye = new Vector3();
   /** How far the unit is from the eye. */
   private reach = 0;
+  private from = 0;
+  private to = 1;
   private readonly points = LOOKED_FOR.map(() => new Vector3());
 
   /** Nobody is looked after: everything fades back in. */
@@ -61,19 +63,25 @@ export class WayClear {
     let hidden = 0;
     for (const p of this.points) {
       const [px, pz] = [p.x - eye.x, p.z - eye.z];
-      const [vx, vy, vz] = [px * c + pz * s, p.y - eye.y, pz * c - px * s];
-      let [from, to] = [0, 1];
-      for (const [at, v, lo, hi] of [[ex, vx, -long, long], [ey, vy, -room, height + room], [ez, vz, -wide, wide]]) {
-        if (Math.abs(v) < 1e-6) {
-          if (at < lo || at > hi) to = -1;
-          continue;
-        }
-        const [a, b] = [(lo - at) / v, (hi - at) / v];
-        from = Math.max(from, Math.min(a, b));
-        to = Math.min(to, Math.max(a, b));
-      }
-      if (from <= to && ++hidden >= HIDDEN) return true;
+      this.from = 0;
+      this.to = 1;
+      this.cut(ex, px * c + pz * s, -long, long);
+      this.cut(ey, p.y - eye.y, -room, height + room);
+      this.cut(ez, pz * c - px * s, -wide, wide);
+      if (this.from <= this.to && ++hidden >= HIDDEN) return true;
     }
     return false;
+  }
+
+  /** Keeps of the line from the eye (its part `from` to `to`) what lies between two sides of the hull, along one axis. */
+  private cut(at: number, v: number, lo: number, hi: number): void {
+    if (Math.abs(v) < 1e-6) {
+      if (at < lo || at > hi) this.to = -1;
+      return;
+    }
+    const a = (lo - at) / v;
+    const b = (hi - at) / v;
+    this.from = Math.max(this.from, Math.min(a, b));
+    this.to = Math.min(this.to, Math.max(a, b));
   }
 }
