@@ -190,7 +190,7 @@ export const ATTACK_ORDER_SHORT_TEXT = 'Destroy every enemy building to win';
  * Enough to go, but no more: from Seasoned up half of such attacks lose most of the army (`npm run standin`), so the line says
  * so, and what to do about it: units trained while the army gathers follow it (Assault.join).
  */
-export const EVEN_FIGHT_TEXT = 'Ready for an even fight: attack and train more behind it';
+export const EVEN_FIGHT_TEXT = 'An even fight: attack, and train more behind it';
 const CLEAR_EDGE = 1.35;
 export function evenFight(strength: number, readyAt: number, level: AIDifficultyId | null, worn = 0): boolean {
   return (level === 'normal' || level === 'hard') && worn === 0 && strength < readyAt * CLEAR_EDGE;

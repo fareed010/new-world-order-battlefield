@@ -52,12 +52,13 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
    build cards, and your income carries on.
 5. **Train five combat units**, more if you can pay for them. Shift + click a card queues five.
 6. **Attack.** When Field orders shows **Attack**, press it (or **E** in the command view): your army moves up from line to line,
-   the last one outside the enemy's reach, then goes in together. The numbers on the button compare your strength with what is advised: his defences
+   the last one outside the enemy's reach, then goes in together. Units you train while it gathers follow it. The numbers on the button compare your strength with what is advised: his defences
    and every army of his you have seen count, a higher level asks for more, and what he has just lost lowers it. Train tanks first, then the rocket troops and artillery the orders ask for. Ride
-   along with **V**.
+   along with **V**. "An even fight" means that this level has about as much as you: go, but keep training. While it fights, a
+   ready support power that helps it gets a button of its own: Airstrike on what stands in its way, Emergency Repair, Paratrooper Drop.
 7. **Defend.** When the base is under fire and your army stands elsewhere, Field orders shows **Defend**: one press calls every
    fighting unit home. It does the same for a harvester under fire. Units caught in a fight without orders get **Attack** and
-   **Pull back**.
+   **Pull back**. After pulling back, **Attack** stays quiet until the army is home or clearly stronger.
 8. **Win** by destroying every enemy building and MCV.
 
 ### Four ways to look at the war
@@ -205,7 +206,8 @@ From Regular up, an AI goes in with everything it has when its rival has lacked 
 and has no more units than it, when its rival has no income left and a much smaller army, or, from
 minute 9 on, when it clearly outnumbers the rival's army and defences together. The longer the war, the smaller the lead it
 asks for. While you still earn and hold your ground behind Gun Turrets, you can come back. If nothing can
-bring your income back, Field orders offers **Attack** and **Give up**. An AI also goes in with everything once a rival has
+bring your income back, Field orders offers **Attack** and **Give up**; after two minutes without income, army or money for a unit it says
+that the battle is lost. An AI also goes in with everything once a rival has
 neither a harvester nor a building left that trains units, as soon as it is a little stronger than what he has left.
 
 An AI on your side helps defend allied bases near its own and sends its waves at your enemies.
@@ -400,8 +402,10 @@ Smoke halves the damage and makes enemies look for another target. Pull back at 
 or firing, and the crew mends 2% a second, with or without your hands on the keys. The hull panel counts down to it. Standing still in the open, or driving straight in, still ends quickly.
 With no enemy in sight within 13 tiles, not hit and not firing for five seconds, a tank, soldier or ship you drive goes 70% faster ("ROAD SPEED" in the hull panel),
 so the way back to the fight is short.
+**R** drives there by itself. Until your army is ready for the enemy HQ it offers a map event, a neutral building or a look-out. Badly hit on the
+way, your crew falls back behind the army and mends the hull; those who follow you fight on, and **R** takes you back to them.
 You are still the general in there. Armed units within 9 tiles are your squad: **1** has them follow you, **2** attack
-what you aim at (or go where you point), after which they fall in again if they were following, and **3** hold here. Following, they also answer whoever shoots at you. The round map shows the
+what you aim at (or go where you point), after which they fall in again if they were following, and **3** hold here. Call the units of an attack under way with **1** and you lead it. Following, they also answer whoever shoots at you. The round map shows the
 ground around you, ahead always up; the squad under orders has a white ring. With radar, **Tab** shows the whole map.
 On both maps the green diamond is your base, a red one is where an enemy started, and a white ring marks who is being hit.
 **Z** opens the build cards and the number keys pick: buildings go up at a good spot in your base, units join the

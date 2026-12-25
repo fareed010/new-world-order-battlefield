@@ -464,6 +464,27 @@ async function main(): Promise<void> {
     views.toggleCourse();
     check(views.course?.kind === 'enemy', 'R does not lead back to the attack');
     if (views.course) views.toggleCourse();
+
+    // Those who follow it fight on where it left them; and whoever takes another unit is not sent on the first one's way.
+    seat();
+    lead.hp = lead.maxHp;
+    for (const u of host) u.hp = u.maxHp;
+    views.command('follow');
+    views.driveTo(at);
+    run(4);
+    check(views.squad.order === 'follow', 'nobody follows the unit that is to be hit');
+    lead.hp = Math.floor(lead.maxHp * 0.3);
+    lead.lastHitTick = sim.tick;
+    run(1);
+    check(/pulling back behind your army/.test(said()) && views.squad.order === 'attack', `it falls back and those who follow turn round with it (${views.squad.order}): "${said()}"`);
+    for (let i = 0; i < 900 && views.course; i++) run(1);
+    lead.hp = lead.maxHp;
+    run(2);
+    const kept = views as unknown as { selfDrive: { wayBack: unknown } };
+    check(kept.selfDrive.wayBack, 'the way back is gone before anybody left the seat');
+    views.leave();
+    check(!kept.selfDrive.wayBack, 'the way back outlives the ride');
+    views.enter(lead);
     for (const u of host) u.hp = 0;
     clear();
 

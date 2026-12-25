@@ -82,6 +82,8 @@ export class Assault {
   private struck = false;
   /** The line it forms is the one it goes in from. */
   private last = true;
+  /** Where the line stands, which way is back from it, how far its ends are from the middle, and how many groups have joined there. */
+  private shape: { front: { x: number; y: number }; ux: number; uy: number; half: number; start: TilePos; joined: number } | null = null;
   /** How far from the target (tiles) it formed the line before. */
   private lastLen = Infinity;
 
@@ -128,10 +130,20 @@ export class Assault {
     return come;
   }
 
-  /** To the rear of the line. */
+  /** To both ends of the line, in groups with places of their own, tanks farther in front. */
   private callUp(units: readonly Entity[]): boolean {
-    const rear = this.groups.at(-1)?.at;
-    return !!rear && units.length > 0 && this.host.order({ type: 'MOVE', unitIds: units.map((e) => e.id), target: rear, attackMove: true });
+    const { shape } = this;
+    if (!shape) return false;
+    const { front, ux, uy, half, start } = shape;
+    const come = [...units].sort((a, b) => this.rank(a) - this.rank(b) || a.id - b.id);
+    let any = false;
+    for (let i = 0; i < come.length; i += GROUP, shape.joined++) {
+      const side = (half + GROUP_ROOM * (1 + (shape.joined >> 1) % 2)) * (shape.joined % 2 ? -1 : 1);
+      const back = GROUP_ROOM * (shape.joined >> 2);
+      const at = this.openNear({ x: Math.round(front.x + ux * back - uy * side), y: Math.round(front.y + uy * back + ux * side) }, start, false) ?? this.groups.at(-1)?.at;
+      if (at && this.host.order({ type: 'MOVE', unitIds: come.slice(i, i + GROUP).map((e) => e.id), target: at, attackMove: true })) any = true;
+    }
+    return any;
   }
 
   /** The player gave these units orders of their own. */
@@ -224,6 +236,7 @@ export class Assault {
     const { sim } = this.host;
     const ground = army.filter((e) => e.layer !== 'air' && !e.naval);
     this.groups = [];
+    this.shape = null;
     this.startTick = sim.tick;
     if (ground.length < 2) return;
     const from = middleOf(ground);
@@ -246,6 +259,7 @@ export class Assault {
     const across = (e: Entity) => -(e.x / S - front.x) * uy + (e.y / S - front.y) * ux;
     const groups: Group[] = [];
     let row = 0;
+    let broadest = 1;
     const kinds = new Map<string, Entity[]>();
     // Of one rank and one speed, so that a group stays together.
     for (const e of army) {
@@ -259,6 +273,7 @@ export class Assault {
       const many = Math.ceil(units.length / size);
       for (let done = 0; done < many; row++) {
         const n = Math.min(ABREAST, many - done);
+        broadest = Math.max(broadest, n);
         // Whoever stands farther to one side takes that side: nobody crosses the others' way.
         const next = units.slice(done * size, (done + n) * size).sort((a, b) => across(a) - across(b) || a.id - b.id);
         for (let k = 0; k < n; k++) {
@@ -271,6 +286,7 @@ export class Assault {
       }
     }
     this.groups = groups;
+    this.shape = { front, ux, uy, half: ((broadest - 1) / 2) * GROUP_ROOM, start, joined: 0 };
     this.line = { x: Math.round(front.x), y: Math.round(front.y) };
     // Everybody arrives together: each leaves as much later as it is quicker.
     const road = (g: Group) => {

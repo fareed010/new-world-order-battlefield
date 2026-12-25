@@ -177,9 +177,26 @@ The stand-in presses only what Field orders show. 120 battles, seeds 6201-6203, 
 After it, on 2026-12-26 with simulation 97: `check:all` 128 of 128 parts, `build`, `test:online3d` and `test:corners` pass. A squad of 71
 in third person holds 60 fps on this Mac. `test:soak`, `test:long` and `test:sound` were not run again.
 
-## What still falls short
+## Loop 113: third review
 
-- **Nobody has played it.** Difficulty was tuned with scripts that stand in for a newcomer, and Regular is far too easy for them (97% won).
+The same stand-in in 80 battles at Regular and Seasoned, seeds 7501-7502 on Germany, Britain, Iran and Russia, before and after this review.
+
+| Finding | State |
+|---|---|
+| Regular is too easy | **Not on target.** The stand-in wins 35 of 40 (36 before). It is described as the gentle level it is |
+| Seasoned | The stand-in wins 29 of 40 (21 before) |
+| Field orders send an army to its death | Eased: first attacks that lose two thirds or more went from 61% to 34%. Attacks that are being won are no longer called off |
+| Equal nations win by starting place | Eased: the first two nations start at places measured in mirror duels, 40-62% for the first over all levels together. Single levels go as low as 25% (Britain) and 30% (Japan) |
+| Units trained during an attack arrive one by one | Fixed: they join the ends of the line while it gathers |
+| Support powers lie unused | Fixed: one that helps the attack now gets a button. The stand-in used 86 in the 80 battles |
+| A badly hit driver drives home, or takes the army with him | Fixed: he falls back behind it, it fights on, and R leads back |
+| Saving orders are cut on an upright phone | Fixed: 20 of 228 pairs of name and button were cut at 390 px, now none |
+| Nothing says that a match is lost | Fixed: after two minutes without income, army or money |
+| Trees, smoke and buildings hide the driven tank | Eased: crowns near the camera shrink, and fire close to the eye is thinned. First-person woods look much as before |
+| Nations' armies look alike | Partly: Russia and Iran bring more rocket batteries. The lists of Britain and the United States are as before |
+
+
+- **Nobody has played it.** Difficulty was tuned with scripts that stand in for a newcomer, and Regular is far too easy for them (88-95% won).
 - A driven tank in the middle of a group fight still dies fast, and tanks trade fire at point-blank range.
 - From the command view a fight is small, and trees hide infantry.
 - Trips to the front are long and empty when the Airlift is not ready.

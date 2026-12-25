@@ -150,6 +150,11 @@ export class SelfDrive {
     return true;
   }
 
+  /** Another unit, or none, is in the player's hands. */
+  forget(): void {
+    this.course = this.rejoin = null;
+  }
+
   /** The player takes the wheel back; a unit still on its way stops. */
   stop(p: Pilot): void {
     if (!this.course) return;
@@ -299,6 +304,9 @@ export class SelfDrive {
       this.toldMended = false;
       this.course = cover;
       this.company = this.withArmy = false;
+      // Those who follow him do not leave the fight with him: they come after it, when it is over where he was.
+      const { squad } = this.host;
+      if (squad.order === 'follow') squad.give('attack', p.drive, null, { x: p.drive.x, z: p.drive.z });
       if (this.go(p, 'retreat')) this.host.notice(`Hull at ${Math.max(1, Math.round((u.hp / u.maxHp) * 100))}%: pulling back behind your army. Steer to take over`);
       else this.stop(p);
       this.host.changed();
@@ -335,12 +343,17 @@ export class SelfDrive {
 
   /** Where R leads after it fell back behind the army; null once its player went elsewhere. */
   get wayBack(): Course | null {
-    return this.course ? null : this.rejoin;
+    return this.course || this.isOver(this.rejoin) ? null : this.rejoin;
+  }
+
+  /** It leads to an event that has ended. */
+  private isOver(to: Course | null): boolean {
+    return to?.eventId !== undefined && currentMapEvent(this.host.sim)?.id !== to.eventId;
   }
 
   private watchMending(p: Pilot, u: Entity): void {
     // Driven off by hand, the offer is over.
-    if (Math.hypot(p.ahead, p.side) >= 0.2) this.rejoin = null;
+    if (Math.hypot(p.ahead, p.side) >= 0.2 || this.isOver(this.rejoin)) this.rejoin = null;
     else if (!this.toldMended && u.hp >= u.maxHp * MENDED) {
       this.toldMended = true;
       this.host.notice(`Hull mended. R: back to ${this.rejoin!.label}`);

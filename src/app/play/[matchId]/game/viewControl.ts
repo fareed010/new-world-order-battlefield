@@ -448,7 +448,7 @@ export class ViewControl {
     was?.release();
     this.land();
     this.fallen = null;
-    this.selfDrive.course = null;
+    this.selfDrive.forget();
     this.pilot = new Pilot(this.pilotHost, this.battle, unit, mode, this.battle.aim);
     this.record = new RideRecord(this.host.sim, unit.id, (e) => this.host.sees(e));
     this.told.low = hullLow(unit);
@@ -555,7 +555,8 @@ export class ViewControl {
     this.leads = false;
     this.host.closeBuild();
     this.pilot = null;
-    this.fallen = this.selfDrive.course = null;
+    this.fallen = null;
+    this.selfDrive.forget();
     this.held.clear();
     this.stick = this.look = null;
     this.wheel = 0;

@@ -14,6 +14,8 @@ export interface Warmth {
   /** What the scene is drawn into: programs differ between it and the screen. */
   readonly target: WebGLRenderTarget;
   readonly passes: readonly Pass[];
+  /** Drawn by themselves over the picture (ModuleContext.veils), some of them long after the first one. */
+  readonly veils: readonly Object3D[];
   /** True once there is nobody left to warm up for. */
   readonly over: () => boolean;
 }
@@ -21,7 +23,7 @@ export interface Warmth {
 /** Longest wait for the driver's compiler; what is not ready by then is waited for when it is drawn. */
 const COMPILE_MS = 8000;
 
-type Compiler = Omit<Warmth, 'passes'>;
+type Compiler = Omit<Warmth, 'passes' | 'veils'>;
 
 /** Programs of what is drawn alone, away from the lights and the haze of the scene: into a shadow map, a probe or a post pass. */
 async function compileApart({ renderer, camera, target, over }: Compiler, meshes: readonly (readonly [Mesh, Material])[]): Promise<unknown> {
@@ -55,7 +57,7 @@ export async function compileModule(to: Compiler, object: Object3D): Promise<voi
 const SHADOW_SIDE = { [FrontSide]: BackSide, [BackSide]: FrontSide, [DoubleSide]: DoubleSide } as const;
 
 export async function warmUp(to: Warmth): Promise<void> {
-  const { renderer, scene, camera, target, passes, over } = to;
+  const { renderer, scene, camera, target, passes, veils, over } = to;
   const seen = new Set<Material>();
   const drawn: Mesh[] = [];
   const apart: [Mesh, Material][] = [];
@@ -76,6 +78,7 @@ export async function warmUp(to: Warmth): Promise<void> {
     drawn.push(mesh);
     if (mesh.castShadow && !customDepthMaterial) apart.push([mesh, new MeshDepthMaterial({ side: material.shadowSide ?? SHADOW_SIDE[material.side] })]);
   });
+  for (const v of veils) if (v instanceof Mesh && v.material instanceof Material) apart.push([v, v.material]);
   const triangle = new BufferGeometry();
   for (const m of passes.flatMap(materialsOf)) apart.push([new Mesh(triangle), m]);
   const compiled: Promise<unknown>[] = [];

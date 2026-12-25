@@ -5,7 +5,7 @@
  * - A building the line names has its button there as soon as the money for it is banked.
  * - With money that nothing waits for and a building that trains, there is always something bright to press.
  */
-import FieldOrders, { IDLE_CREDITS } from '../../FieldOrders';
+import FieldOrders, { IDLE_CREDITS, savingRoom, savingText } from '../../FieldOrders';
 import { BASE_STRUCTURES, type StructureDefinition } from '@/config/structures';
 import { BASE_UNITS, type UnitDefinition } from '@/config/units';
 import { leadUnitOf } from '@/config/leadUnits';
@@ -76,6 +76,14 @@ function look(state: State, over: Record<string, unknown> = {}): { told: Record<
   return { told: panel.told, line: panel.line, shown: panel.shown, buttons, bright: buttons.filter((b) => b.tone === 'go') };
 }
 const offers = (r: { buttons: Pressable[] }, what: RegExp) => r.buttons.some((b) => what.test(b.label));
+
+// Review 3: beside 'Train 5 Rocket Troopers' a phone 390 px wide leaves 108 px, where long names lost their price.
+{
+  const room = (name: string) => savingRoom(savingText(name, 3000, 900, undefined, true))?.minWidth ?? 0;
+  check(room('Barracks') <= 108 && room('Power Plant') <= 108, 'a short name pushes the button to a line of its own');
+  check(['Border Checkpoint', 'Attack Helicopter', 'Mobile Construction Vehicle'].every((n) => room(n) > 108), 'a long name stays beside the button and is cut');
+  check(savingRoom('An even fight: attack') === null, 'a line without a price is laid out as one');
+}
 
 // The faults of review round 2, each as it stood on the screen.
 const usa = { leadUnit: leadUnitOf('usa'), attackArmyCount: 25, attackArmyStrength: 25, wipedPushMax: 40 };

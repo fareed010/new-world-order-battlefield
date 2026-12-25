@@ -106,6 +106,7 @@ Four browser tests are not part of these; they need Chrome and the dev server.
 
 `npm run balance` plays AI-vs-AI duels between every pair of nations and prints win rates and match length (a report,
 not a check). Run it after changes to `src/config` or the AI: 45-55% per nation and 10-18 minutes are the aim.
+With `-- --mirror` both sides are the same nation, so it shows what each starting place of a map is worth.
 
 `npm run fights` stages equal armies, a tank driven well and badly, and AI matches, and prints how long fights last and how large
 they get (a report; `bigFights` in the determinism checks holds the bounds). Run it with and without `-- --before` after

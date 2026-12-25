@@ -336,7 +336,7 @@ export class World3D {
     }
   }
 
-  private warmth(): Omit<Parameters<typeof warmUp>[0], 'passes'> {
+  private warmth(): Omit<Parameters<typeof warmUp>[0], 'passes' | 'veils'> {
     const { renderer, scene, camera } = this;
     return { renderer, scene, camera, target: this.picture.target, over: () => this.disposed || this.stage === 'drawing' };
   }
@@ -346,7 +346,7 @@ export class World3D {
     if (this.stage !== 'waking') return;
     if (this.awake < MODULE_NAMES.length) return this.updateModule(MODULE_NAMES[this.awake++], frame);
     this.stage = 'warming';
-    warmUp({ ...this.warmth(), passes: this.composer.passes })
+    warmUp({ ...this.warmth(), passes: this.composer.passes, veils: this.picture.veils })
       .catch((e) => console.error('[world3d] warming up:', e))
       .then(() => {
         this.stage = 'drawing';

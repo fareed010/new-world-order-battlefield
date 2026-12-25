@@ -159,11 +159,11 @@ deploy was made then, and none is recorded since).
 
 ### Waiting for the next release
 
-The code on 2026-12-23. The protocol and the content differ from the baseline above, so the relay and Vercel deploy
+The code on 2026-12-26. The protocol and the content differ from the baseline above, so the relay and Vercel deploy
 together (section 5). Preflight prints the values that count on the day.
 
 | Value | Next |
 |---|---|
-| Protocol | 41 |
-| Simulation | 92 |
+| Protocol | 43 |
+| Simulation | 100 |
 | Feed schema | 2 |

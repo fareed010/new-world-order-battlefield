@@ -62,6 +62,8 @@ export interface StandInResult extends Battle {
   pullbacks: number;
   /** Times it sent part of the army to an event on the map. */
   aims: number;
+  /** Support powers used for an attack. */
+  powers: number;
   /** What became of each attack: see AttackLog. */
   sent: AttackLog[];
   /** Units trained, by type. */
@@ -139,7 +141,7 @@ export async function playOrders(b: Battle): Promise<StandInResult> {
     const spare = ['gun_turret', 'barracks', 'radar', 'war_factory'].map((id) => sim.state.entities.find((e) => e.ownerId === me && e.typeId === id && e.complete && e.hp > 0)).find(Boolean);
     if (spare) inside.issue({ type: 'SELL', structureId: spare.id });
   };
-  const out: StandInResult = { ...b, won: false, star: false, decided: false, minute: 0, bank: [], own: [], theirs: [], attacks: 0, pullbacks: 0, aims: 0, sent: [], trained: {} };
+  const out: StandInResult = { ...b, won: false, star: false, decided: false, minute: 0, bank: [], own: [], theirs: [], attacks: 0, pullbacks: 0, aims: 0, powers: 0, sent: [], trained: {} };
   const weigh = (e: { typeId: string; kind: string }, owner: string) => {
     const tree = sim.findPlayer(owner)?.techTree;
     const unit = e.kind === 'unit' ? tree?.units[e.typeId] : undefined;
@@ -202,6 +204,7 @@ export async function playOrders(b: Battle): Promise<StandInResult> {
       onAttack: () => { out.attacks++; watch(attackReadyUnits(hud.enemyDefences ?? null, hud.wipedPushMax, hud.enemyArmySeen, hud.enemyLevel, hud.enemyWorn)); ctrl.attackWithArmy(true); },
       onRecall: () => { out.pullbacks++; ctrl.recallArmy(); },
       onPressOn: () => ctrl.pressOn(),
+      onAttackPower: () => { out.powers++; ctrl.usePowerForAttack(); },
       onSideAim: () => { out.aims++; ctrl.goForEvent(); },
       onScout: () => { scouted = clock; ctrl.scoutEnemy(); },
       onDeployMcv: () => ctrl.deployMcvNow(),
@@ -274,7 +277,7 @@ async function main(): Promise<void> {
     };
     child.on('message', (r: StandInResult) => {
       done.push(r);
-      if (process.argv.includes('--verbose')) console.log(`${r.operation ?? r.level} ${r.mapId} seed ${r.seed} ${r.nation} v ${r.rival}: ${r.won ? 'won' : r.decided ? 'lost' : 'undecided'} at ${r.minute.toFixed(1)}, ${r.attacks} attacks, ${r.pullbacks} pulled back, ${r.aims} side aims; bank ${r.bank.join(' ')}; armies ${r.own.join(' ')} v ${r.theirs.join(' ')}; attacks ${r.sent.map((a) => `${a.minute.toFixed(1)}: ${a.units} (${a.strength}, asked ${a.asked}) v ${a.theirs}, left ${a.left}, razed ${a.razed}`).join(' | ')}; trained ${Object.entries(r.trained).map(([id, n]) => `${n} ${id}`).join(', ')}`);
+      if (process.argv.includes('--verbose')) console.log(`${r.operation ?? r.level} ${r.mapId} seed ${r.seed} ${r.nation} v ${r.rival}: ${r.won ? 'won' : r.decided ? 'lost' : 'undecided'} at ${r.minute.toFixed(1)}, ${r.attacks} attacks, ${r.pullbacks} pulled back, ${r.aims} side aims, ${r.powers} powers; bank ${r.bank.join(' ')}; armies ${r.own.join(' ')} v ${r.theirs.join(' ')}; attacks ${r.sent.map((a) => `${a.minute.toFixed(1)}: ${a.units} (${a.strength}, asked ${a.asked}) v ${a.theirs}, left ${a.left}, razed ${a.razed}`).join(' | ')}; trained ${Object.entries(r.trained).map(([id, n]) => `${n} ${id}`).join(', ')}`);
       next();
     });
     child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`stand-in worker exited with ${code}`))));

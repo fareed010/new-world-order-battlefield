@@ -105,6 +105,7 @@ import { HARVESTER_IDLE_TICKS, MatchAudio, alertPluralText, type AlertTone, type
 import { followFocus } from './armyMarch';
 import { armyMix, type ArmyMix } from './armyAdvice';
 import { SideParty, partyFor, sideAim, type SideAim } from './sideAim';
+import { attackPower, type AttackPower } from './attackPower';
 import { leadUnitOf, type LeadUnit } from '@/config/leadUnits';
 import { Assault, assaultText } from './assault';
 import { getAudio } from '@/app/audio/engine';
@@ -361,6 +362,8 @@ export interface HudSnapshot {
   enemyWorn?: number;
   /** The event on the map that part of the army could go for now, with one press. */
   sideAim?: SideAim | null;
+  /** A ready support power that helps the attack under way now: Field orders offer it as one press. */
+  attackPower?: AttackPower | null;
   /** What this nation leads its attacks with, where that is not its tanks. */
   leadUnit?: LeadUnit | null;
   /** What killed that force and the counter ('mostly to Heavy Tank fire (14 lost)… <counter>'), or null when unknown. */
@@ -4088,6 +4091,25 @@ export class GameController {
     return units.length ? { event, units } : null;
   }
 
+  /** HudSnapshot.attackPower. */
+  private attackPowerNow(): AttackPower | null {
+    if (!this.attackGroup.length || this.finishTick !== null || (this.roles & POWER_DUTY) === 0) return null;
+    const vis = this.viewVisibility();
+    return attackPower(this.sim, this.localNationId, this.liveAttackGroup(), (e) => isEntityVisibleTo(this.sim, vis, this.localNationId, e), this.sim.getVisibility(this.localNationId));
+  }
+
+  /** Field orders' one press for it. */
+  usePowerForAttack(): void {
+    if (this.pausedNow) return this.explainUnavailable(this.pausedRefusal());
+    const p = this.attackPowerNow();
+    if (!p) return this.notice('Nothing there to use it on now');
+    if (!this.issue({ type: 'USE_POWER', powerId: p.id, target: p.target })) return;
+    this.audio.powerFired();
+    this.notice(`${this.launchNotice(p.id, p.name)}: ${p.why.replace(/^./, (c) => c.toLowerCase())}`);
+    this.markers.push({ tx: p.target.x, ty: p.target.y, color: '#f472b6', bornMs: performance.now() });
+    this.uiListener?.();
+  }
+
   /** HudSnapshot.sideAim. */
   private sideAimNow(): SideAim | null {
     const me = this.sim.findPlayer(this.localNationId);
@@ -7678,6 +7700,7 @@ export class GameController {
       enemyLevel: this.enemyLevel(),
       enemyWorn: this.enemyWorn(),
       sideAim: this.sideAimNow(),
+      attackPower: this.attackPowerNow(),
       leadUnit: leadUnitOf(me?.countryId),
       lastAttackLostReason: this.lastAttackLostReason,
       lastAttackLostToDefences: this.lastAttackLostToDefences,

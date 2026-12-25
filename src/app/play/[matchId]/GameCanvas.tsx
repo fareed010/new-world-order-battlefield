@@ -985,6 +985,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       onSell={() => ctrl.armSell()}
       onSellSpare={(id) => ctrl.sellSpare(id)}
       sideAim={hud.sideAim}
+      attackPower={hud.attackPower}
+      onAttackPower={() => {
+        ordersUsed();
+        ctrl.usePowerForAttack();
+      }}
       onSideAim={() => {
         ordersUsed();
         ctrl.goForEvent();

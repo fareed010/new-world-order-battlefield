@@ -11,6 +11,7 @@ import { MCV_UNIT_ID } from '@/engine/constants';
 import type { LeadUnit } from '@/config/leadUnits';
 import { NO_ARMY, enoughFoot, nextToTrain, type ArmyMix } from './game/armyAdvice';
 import type { SideAim } from './game/sideAim';
+import type { AttackPower } from './game/attackPower';
 import { type AttackUnderway, ATTACK_ORDER_SHORT_TEXT, EVEN_FIGHT_TEXT, evenFight, LOW_INCOME_PER_MIN, attackReadyUnits, mostlyInfantry, shownStrength, smallForceText, strengthTrainCount, REBUILD_ARMY_TEXT, SURPLUS_CREDITS, rebuildArmyWhy, armyTrainCount, surplusTrainCount, uncommittedCredits, attackOrderText, expandGoalText, expandNoRoomWhy, heldLateGoal, isRebuildGoal, nextLateGoal, noYardOrder, pluralUnit, withArticle, dutyHolder, waitingForText, seatAdvice } from './game/hudText';
 
 const ORDER_CLASS = 'hud-btn h-8 pointer-coarse:h-11';
@@ -79,7 +80,7 @@ export function buildUpText(readyAt: number, then = 'attack'): string {
   return `Build up to strength ${readyAt}, then ${then}`;
 }
 export const REPEAT_WHY = 'Repeat: every War Factory keeps building it while the money lasts.';
-export const ATTACK_UNDERWAY_WHY = 'Your army is on its way in. Keep training: new units join the next attack once this one is over.';
+export const ATTACK_UNDERWAY_WHY = 'Your army is on its way in. Keep training: new units follow it while it gathers, later ones join the next attack.';
 /** From this share of the advised strength on, the money goes into the building that trains the nation's best unit: tanks one after another would never leave enough for it. */
 const SAVE_FROM_SHARE = 0.35;
 export function savingText(name: string, cost: number, credits: number, order = `Build ${withArticle(name)}`, brief = false): string {
@@ -87,20 +88,27 @@ export function savingText(name: string, cost: number, credits: number, order = 
   if (brief && credits < cost) return `${name}: $${Math.floor(credits).toLocaleString('en-US')} / $${cost.toLocaleString('en-US')}`;
   return credits < cost ? `Save for ${withArticle(name)}: $${Math.floor(credits).toLocaleString('en-US')} of $${cost.toLocaleString('en-US')}` : order;
 }
+/** Widest letter (px) of the phone's line on average. */
+const PHONE_LETTER = 7;
+/** Name and price of a phone's saving line take a line each, and neither may be cut: with less room than this the button goes below. */
+export function savingRoom(text: string): { minWidth: number } | null {
+  const [, name, price] = /^(.+:) (\$[\d,]+ \/ \$[\d,]+)$/.exec(text) ?? [];
+  return name && price ? { minWidth: Math.max(name.length, price.length) * PHONE_LETTER } : null;
+}
 /** From this much money that nothing waits for, the line always has something bright to spend it on. */
 export const IDLE_CREDITS = 2500;
 /** Fewer than this share of the advised strength, with no way to build again: giving up is offered. */
 const LOST_SHARE = 0.5;
-/** No income, no army and no money for a single unit for this long (seconds): the match is lost, and the orders say so. */
-const BEATEN_SECONDS = 120;
-const BEATEN_TEXT = 'This battle is lost: no income, no army and no money for a unit';
 /** An army on its way home is sent out again only when it is this much stronger than asked for. */
 const CLEARLY_STRONGER = 1.3;
 /** With so many units behind the player's own, he leads the attack himself. */
 const LED_UNITS = 8;
 /** What a base with money and no factory left can still put up, first things first. */
 const LAST_STAND = ['gun_turret', 'barracks', 'refinery', 'power_plant'] as const;
-export const homewardText = (n: number) => `${n} ${n === 1 ? 'unit' : 'units'} on the way home to repair: attack again once they are there`;
+export const homewardText = (n: number) => `${n} ${n === 1 ? 'unit' : 'units'} on the way home: attack once they are there`;
+/** No income, no army and no money for a single unit for this long (seconds): the match is lost, and the orders say so. */
+const BEATEN_SECONDS = 120;
+const BEATEN_TEXT = 'This battle is lost: no income, no army and no money for a unit';
 /** What comes in within so many seconds counts as money for the units queued now. */
 const SOON_S = 45;
 /** Buttons side by side on the wide line. */
@@ -298,6 +306,8 @@ export default function FieldOrders({
   enemyWorn = 0,
   leadUnit = null,
   sideAim = null,
+  attackPower = null,
+  onAttackPower,
   onSideAim,
   lastAttackLostReason = null,
   lastAttackLostToDefences = false,
@@ -342,6 +352,9 @@ export default function FieldOrders({
   /** HudSnapshot.sideAim: the event on the map, for part of the army while the rest grows. */
   sideAim?: SideAim | null;
   onSideAim?: () => void;
+  /** HudSnapshot.attackPower: a ready support power that helps the attack now. */
+  attackPower?: AttackPower | null;
+  onAttackPower?: () => void;
   /** HudSnapshot.lastAttackLostReason: what killed that force and its counter (the rebuild order repeats it). */
   lastAttackLostReason?: string | null;
   /** HudSnapshot.lastAttackLostToDefences: the wipe's counter said 'bring artillery', so the rebuild Train offers it. */
@@ -1213,8 +1226,8 @@ export default function FieldOrders({
         data-tone="go" className={ORDER_CLASS}
         title={
           keepTrainCount === 0
-            ? `${queuedArmy} queued: they join the next attack`
-            : `Train ${keepTrainCount} ${pluralUnit(keepTrainUnit.name, keepTrainCount)} ($${keepTrainUnit.cost} each): they join the next attack`
+            ? `${queuedArmy} queued: they follow the army while it gathers`
+            : `Train ${keepTrainCount} ${pluralUnit(keepTrainUnit.name, keepTrainCount)} ($${keepTrainUnit.cost} each): they follow the army while it gathers`
         }
       >
         Train {pluralUnit(keepTrainUnit.name, 2)}
@@ -1370,6 +1383,13 @@ export default function FieldOrders({
         Pull back
       </button>
     ) : null;
+  /** Ready and of use to the attack this moment: before more units, which come too late for it. */
+  const powerAction =
+    attackPower && onAttackPower && attackUnderway && attackUnderway.live > 0 ? (
+      <button key="power" type="button" onClick={onAttackPower} data-tone="go" className={ORDER_CLASS} title={attackPower.why}>
+        {attackPower.name}
+      </button>
+    ) : null;
   /** Nothing can be built again: what stands goes in, however strong it is. */
   const yardButtons: LineItem[] = [
     deployAction,
@@ -1388,6 +1408,7 @@ export default function FieldOrders({
         Defend ({defenders})
       </button>
     ),
+    powerAction,
     reinforce,
     !attackUnderway?.losing && recallAction,
     ...(!attackUnderway && engaged > 0 && withYou === 0 && fight === 'army' && onRecall && onPressOn
@@ -1478,7 +1499,7 @@ export default function FieldOrders({
     if (stalled) return [...stalledButtons, next === -1 && !light ? armyAction : trainExtra];
     if (shipsNear && !lowPower) return [losing && attackAction, shipsAction, urgentBuild, trainExtra, armyAction];
     if (lowPower) return [actionButton(powerBuild, 'Power Plant', false), losing && attackAction, trainExtra, armyAction];
-    if (attackRunning) return [losing && attackAction, urgentBuild, reinforce, !losing && attackAction, goalBuild, ...besides];
+    if (attackRunning) return [losing && attackAction, powerAction, urgentBuild, reinforce, !losing && attackAction, goalBuild, ...besides];
     if (next === -1) {
       if (driedUp) return [lastAttack, attackRunning ? null : scoutAction, ...besides];
       if (light || rebuild) return [urgentBuild, aimAction, trainAction, idleMoney && (namedSurplus ?? goalBuild), armyAction, scoutAction, goalBuild, ...besides, (!trainUnit || trainCount === 0) && trainExtra];
@@ -1562,6 +1583,7 @@ export default function FieldOrders({
   const bright = wide.find((b) => b.props['data-tone'] === 'go' && !b.props.disabled);
   /** A phone has room for one button until its line is opened: what money to spare buys before more units. A fight without a clear answer shows two. */
   const spending = !fightText && surplusShown && (light || (next >= 0 && STEPS[next].key === 'army')) ? wide.find((b) => b.props.title === namedSurplus?.props.title && !b.props.disabled) : undefined;
+  const saving = dock || expanded ? null : savingRoom(phoneText);
   const lineButtons = dock || expanded ? wide : spending ? [spending] : bright ? [bright] : wide.slice(0, fightText ? 2 : 1);
   return (
     <>
@@ -1570,7 +1592,7 @@ export default function FieldOrders({
       <section
         aria-label="Field orders"
         onPointerUp={onPointerUp}
-        className={dock ? `flex min-h-11 items-center gap-2 px-3 py-1 text-[14px] leading-snug text-[var(--text-strong)] flex-wrap` : `pointer-events-auto flex ${expanded ? 'flex-wrap' : ''} max-w-[calc(100vw-1rem)] items-center gap-2 short:max-w-[calc(100vw-5rem)] border-l-[6px] border-[var(--cta)] bg-[var(--plate)] py-1 pl-2.5 pr-2 text-[14px] leading-snug text-[var(--text-strong)] sm:hidden short:flex`}
+        className={dock ? `flex min-h-11 items-center gap-2 px-3 py-1 text-[14px] leading-snug text-[var(--text-strong)] flex-wrap` : `pointer-events-auto flex ${expanded ? 'flex-wrap' : saving ? 'flex-wrap' : ''} max-w-[calc(100vw-1rem)] items-center gap-2 short:max-w-[calc(100vw-5rem)] border-l-[6px] border-[var(--cta)] bg-[var(--plate)] py-1 pl-2.5 pr-2 text-[14px] leading-snug text-[var(--text-strong)] sm:hidden short:flex`}
       >
         <span className="hud-label text-[var(--cta)]">Orders</span>
         {/* Tap the line to read it whole with its hint (the final attack order does not fit one phone line).
@@ -1585,6 +1607,7 @@ export default function FieldOrders({
           // Playtest 13: expanded beside one wide button the text ran in an 82 px column, 15 lines tall.
           // Expanded, it keeps most of the row and the buttons wrap below it.
           className={`flex flex-1 flex-col justify-center text-left pointer-coarse:min-h-11 ${dock ? 'min-w-[14rem]' : expanded ? 'min-w-[45%]' : 'min-w-0'}`}
+          style={saving ?? undefined}
         >
           <span data-tone={fight === 'base' && fightText ? 'err' : undefined} className={expanded ? 'whitespace-normal' : 'hud-label line-clamp-2 break-words leading-[18px] tracking-[0.02em]'}>
             {phoneText}
@@ -1594,7 +1617,7 @@ export default function FieldOrders({
         </button>
         {expanded && hideButton}
         {dock && hideButton}
-        {lineButtons.length > 1 ? <span className={dock ? 'ml-auto flex flex-wrap justify-end gap-1.5' : 'flex w-full flex-wrap justify-end gap-1.5'}>{lineButtons}</span> : lineButtons}
+        {lineButtons.length > 1 ? <span className={dock ? 'ml-auto flex flex-wrap justify-end gap-1.5' : 'flex w-full flex-wrap justify-end gap-1.5'}>{lineButtons}</span> : saving && lineButtons.length ? <span className="ml-auto">{lineButtons}</span> : lineButtons}
       </section>
       <section
         aria-labelledby="orders-title"
