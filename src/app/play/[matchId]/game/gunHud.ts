@@ -7,7 +7,9 @@ import type { UnitDefinition } from '@/config/units';
 import { VETERANCY_RANKS } from '@/config/veterancy';
 import { SUBTILES_PER_TILE, entityCenter, type Entity, type IncomingShell, type Simulation } from '@/engine';
 import { TICK_RATE_HZ } from '@/shared/types';
-import { CTA, DIM, HOSTILE, PLATE, INK, OPTICS, READY, RIM, SHADOW, VEIL, WARN, figure, line, text } from './hudInk';
+import { CTA, DIM, HOSTILE, PLATE, INK, OPTICS, READY, RIM, SHADOW, VEIL, WARN, figure, line, setFont, text } from './hudInk';
+import type { Box } from '../game3d/hudBoxes';
+import { SIDEWAYS_H, tacMapBox } from './tacMap';
 import type { Point } from './iso';
 import type { CoverSpot } from './seatWatch';
 import { turnBetween, type Pilot, type Vec3 } from './pilot';
@@ -20,6 +22,8 @@ const FEED_MS = 2600;
 const MOST_NUMBERS = 3;
 /** They end below the words over the crosshair (who aims at the driver). */
 const NUMBERS_TOP = -112;
+/** Room a damage number takes beside the round map of a phone held sideways. */
+const NUMBER_W = 36;
 const READY_MS = 280;
 const THREAT_MS = 1500;
 const NEAR_MS = 700;
@@ -465,6 +469,7 @@ export function drawHits(inp: GunHudInput): void {
   if (inp.numbers) {
     const told: number[] = [];
     let top = Infinity;
+    const map = inp.touch && h < SIDEWAYS_H ? tacMapBox(w, h) : null;
     for (let i = hits.length - 1; i >= 0 && told.length < MOST_NUMBERS; i--) {
       const n = hits[i];
       const t = (nowMs - n.atMs) / NUMBER_MS;
@@ -473,7 +478,8 @@ export function drawHits(inp: GunHudInput): void {
       const rise = inp.reducedMotion ? 16 : 16 + 40 * (1 - (1 - t) ** 2);
       const pop = inp.reducedMotion ? 1 : 1 + 0.35 * Math.max(0, 1 - t * 7);
       // Beside the crosshair, not on it, and each over the one before.
-      const x = Math.max(w / 2 + 62, spot.x + 26);
+      const beside = Math.max(w / 2 + 62, spot.x + 26);
+      const x = map && beside < map.x1 ? Math.min(beside, map.x0 - NUMBER_W) : beside;
       const y = Math.min(top - (n.side || n.weak ? 50 : 32), Math.max(h / 2 + NUMBERS_TOP + 56, Math.min(spot.y, h / 2)) - rise);
       if (y < h / 2 + NUMBERS_TOP) break;
       told.push(n.targetId);
@@ -490,7 +496,7 @@ export function drawHits(inp: GunHudInput): void {
   if (!last || nowMs - last.atMs > FEED_MS) return;
   const t = nowMs - last.atMs;
   // Clear of the unit itself, which stands below the crosshair when seen from behind.
-  const y = inp.touch && h > w ? h / 2 - 140 : pilot.mode === 'third' ? Math.min(h * 0.79, h - 150) : h / 2 + Math.min(150, h * 0.19);
+  const y = inp.touch && h > w ? h / 2 - 112 : pilot.mode === 'third' ? Math.min(h * 0.79, h - 150) : h / 2 + Math.min(150, h * 0.19);
   ctx.globalAlpha = Math.min(1, (FEED_MS - t) / 400);
   const pop = inp.reducedMotion ? 1 : 1 + 0.3 * Math.max(0, 1 - t / 160);
   text(ctx, `${last.name.toUpperCase()} DESTROYED`, w / 2, y, HOSTILE, Math.round(28 * pop));
@@ -597,18 +603,65 @@ export function drawCover(inp: GunHudInput, unit: Entity, at: CoverSpot): void {
   ctx.globalAlpha = 1;
 }
 
-/** The line over the crosshair where danger is named. */
-const dangerY = ({ h }: GunHudInput) => h / 2 - Math.min(146, h * 0.2);
+/** Height of the letters on one line, and on each of two; at least so much on a low screen. */
+const DANGER_PX = { one: 22, two: 19, least: 17 } as const;
+/** What the compass and its names, and the target's name and hull, take over the crosshair of a phone held sideways. */
+const COMPASS_END = 70;
+const TARGET_FROM = 76;
+/** The notices of a phone end about here. */
+const NOTICES_W = 204;
+
+/**
+ * Where danger is named, over the crosshair: the first of the wordings (each one or more lines) that fits beside the round
+ * map, as near the middle as that leaves room. `measure`: the width of a line at so many pixels.
+ */
+export function dangerPlace(w: number, h: number, touch: boolean, wordings: readonly (readonly string[])[], measure: (s: string, px: number) => number): { lines: readonly string[]; px: number; x: number; y: number; box: Box } {
+  const sideways = touch && h < SIDEWAYS_H;
+  const y = sideways ? (COMPASS_END + h / 2 - TARGET_FROM) / 2 : h / 2 - Math.min(touch ? 142 : 146, h * 0.2);
+  const two = sideways ? Math.max(DANGER_PX.least, Math.min(DANGER_PX.two, Math.floor((h / 2 - TARGET_FROM - COMPASS_END) / 2))) : DANGER_PX.two;
+  const size = (lines: readonly string[]) => (lines.length > 1 ? two : DANGER_PX.one);
+  const tall = (lines: readonly string[]) => lines.length * size(lines);
+  let [x0, x1] = [8, w - 8];
+  if (touch) {
+    const map = tacMapBox(w, h);
+    const most = Math.max(...wordings.map(tall));
+    if (y + most / 2 > map.y0 && y - most / 2 < map.y1) x1 = map.x0 - 6;
+    if (sideways) x0 = NOTICES_W;
+  }
+  const widest = (lines: readonly string[], px: number) => Math.max(...lines.map((s) => measure(s, px)));
+  const lines = wordings.find((l) => widest(l, size(l)) <= x1 - x0) ?? wordings[wordings.length - 1];
+  let px: number = size(lines);
+  while (px > 13 && widest(lines, px) > x1 - x0) px--;
+  const half = widest(lines, px) / 2;
+  const x = Math.max(x0 + half, Math.min(x1 - half, w / 2));
+  return { lines, px, x, y, box: { x0: x - half, y0: y - tall(lines) / 2, x1: x + half, y1: y + tall(lines) / 2 } };
+}
+
+/** The same, shorter each time, for what a phone has room for. */
+export const DANGER = {
+  bare: (n: number) => [[`${n} AIM AT YOU, NO COVER: BACK OFF`], [`${n} AIM AT YOU: BACK OFF`], [`${n} AIM AT YOU`, 'BACK OFF']],
+  aimed: (n: number) => [[`${n} AIM AT YOU`]],
+  ahead: (n: number) => [[`${n} GUNS REACH YOU AHEAD`], [`${n} GUNS REACH`, 'YOU AHEAD']],
+  shell: (todo: 'TURN' | 'MOVE') => [[`SHELL INCOMING: ${todo}`], ['SHELL INCOMING', todo]],
+} as const;
+
+function sayDanger({ ctx, w, h, touch }: GunHudInput, wordings: readonly (readonly string[])[], color: string): void {
+  const { lines, px, x, y } = dangerPlace(w, h, touch, wordings, (s, size) => {
+    setFont(ctx, 'label', size);
+    return ctx.measureText(s).width;
+  });
+  lines.forEach((s, i) => text(ctx, s, x, y + (i - (lines.length - 1) / 2) * px, color, px));
+}
+
 /** Fewer guns than this ahead are an ordinary fight. */
 const GUNS_AHEAD = 3;
 
 /** Before contact, how many guns the unit drives in front of; in it, how many aim at it, and that there is no cover. */
 export function drawDanger(inp: GunHudInput, { aimers, ahead, bare, shells }: { aimers: readonly Entity[]; ahead: number; bare: boolean; shells: readonly IncomingShell[] }): void {
   if (shells.length) return;
-  const { ctx, w } = inp;
-  if (bare) text(ctx, `${aimers.length} AIM AT YOU, NO COVER: BACK OFF`, w / 2, dangerY(inp), HOSTILE, 22);
-  else if (aimers.length >= GUNS_AHEAD) text(ctx, `${aimers.length} AIM AT YOU`, w / 2, dangerY(inp), HOSTILE, 22);
-  else if (ahead >= GUNS_AHEAD && ahead > aimers.length) text(ctx, `${ahead} GUNS REACH YOU AHEAD`, w / 2, dangerY(inp), WARN, 22);
+  if (bare) sayDanger(inp, DANGER.bare(aimers.length), HOSTILE);
+  else if (aimers.length >= GUNS_AHEAD) sayDanger(inp, DANGER.aimed(aimers.length), HOSTILE);
+  else if (ahead >= GUNS_AHEAD && ahead > aimers.length) sayDanger(inp, DANGER.ahead(ahead), WARN);
 }
 
 /** What did it, still in sight: a mark over it. The loss screen names it, and keeps the middle to itself. */
@@ -626,7 +679,7 @@ export function drawKiller({ ctx, w, h, markAt }: GunHudInput, killer: Entity): 
 
 /** A shell on its way to the player: the ground it will burst on, closing in as it comes, and what to do. */
 export function drawIncoming(inp: GunHudInput, unit: Entity, shells: readonly IncomingShell[]): void {
-  const { ctx, sim } = inp;
+  const { sim } = inp;
   let under = false;
   const [vx, vy] = [unit.x - unit.prevX, unit.y - unit.prevY];
   for (const s of shells) {
@@ -639,7 +692,7 @@ export function drawIncoming(inp: GunHudInput, unit: Entity, shells: readonly In
     onGround(inp, x, z, s.radiusTiles * (1 - come), WARN, 2);
   }
   // Between the wedges that point at shooters and the damage numbers over the target.
-  if (under) text(ctx, vx || vy ? 'SHELL INCOMING: TURN' : 'SHELL INCOMING: MOVE', inp.w / 2, dangerY(inp), WARN, 24);
+  if (under) sayDanger(inp, DANGER.shell(vx || vy ? 'TURN' : 'MOVE'), WARN);
 }
 
 function onGround(inp: GunHudInput, x: number, z: number, r: number, color: string, width: number): void {

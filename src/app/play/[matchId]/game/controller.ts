@@ -890,8 +890,13 @@ const ARMY_MARKS_MOST = 8;
 const ATTACK_IDLE_RESUME_S = 4;
 /** ...at most this many times per ATTACK. */
 const ATTACK_MAX_RESUMES = 3;
+/** Build cards opened within this many seconds of a shot were opened in the fight, and stay. */
+const DECK_CALM_S = 5;
 /** After a followed attack is wiped out, the camera heads home this long after the notice. */
 const WIPE_RETURN_DELAY_MS = 2_500;
+/** An army called back is home when this share of it stands within so many tiles of the place it was sent to. */
+const HOME_SHARE = 0.75;
+const HOME_TILES = 9;
 /** Second click on the last Construction Yard in sell mode must come within this window. */
 const SELL_YARD_CONFIRM_MS = 3_000;
 /** The sell tool's first click on the last Construction Yard (a second click within SELL_YARD_CONFIRM_MS sells it). */
@@ -970,6 +975,8 @@ export class GameController {
   private deckPinned = false;
   /** Z: the number keys pick build cards instead of control groups. */
   private deckArmed = false;
+  /** When it got them in peace: a fight that starts later takes them back (foldDeckUnderFire). Null = opened in the fight. */
+  private deckPeaceTick: number | null = null;
   private deckTab: DeckTab = 'structures';
   private deckCursor: string | null = null;
   /** Cards side by side in the cards over a ridden unit's view, as laid out. */
@@ -1011,6 +1018,8 @@ export class GameController {
   private attackLastHit = new Map<EntityId, string>();
   private attackKillerInfo = new Map<string, Omit<AttackKiller, 'count'>>();
   private following = false;
+  /** An army called back (recallArmy) until it is home: the camera may ride along with it as with an attack. */
+  private retreat: { ids: EntityId[]; home: TilePos; sinceTick: number; /** Where the view last stood over it: it stays with those it is with. */ seen: { x: number; y: number } | null } | null = null;
   /** The one-tap ATTACK until its last group has gone in (assault.ts): it forms a line short of the enemy first. */
   private march: Assault | null = null;
   /**
@@ -1212,6 +1221,7 @@ export class GameController {
   /** The building the line of Field Orders on screen asks for; B puts it up from the seat. */
   private orderBuild: string | null = null;
   private orderTrain: { unitId: string; count: number } | null = null;
+  private orderDefend = false;
   private fundsRefusal: { typeId: string; tick: number } | null = null;
   private repeatSavingFor: string | null = null;
   /** The player left this skirmish (endLocally): paused for good, keys ignored. */
@@ -1264,7 +1274,11 @@ export class GameController {
       canvas: () => this.canvas,
       send: (cmd) => this.canSend() && gateCommand(this.sim, this.localSeatId, this.localNationId, cmd) === null && this.loop.issue(cmd),
       lag: () => this.loop.lag,
-      order: (cmd, spoken) => (spoken ? this.issue(cmd) : this.canSend() && gateCommand(this.sim, this.localSeatId, this.localNationId, cmd) === null && this.loop.issue(cmd)),
+      order: (cmd, spoken) => {
+        const sent = spoken ? this.issue(cmd, 'squad') : this.canSend() && gateCommand(this.sim, this.localSeatId, this.localNationId, cmd) === null && this.loop.issue(cmd);
+        if (sent && 'unitIds' in cmd) this.leaveAttack(cmd.unitIds as EntityId[]);
+        return sent;
+      },
       stepBuild: () => this.stepDeck(),
       closeBuild: () => {
         const keys = this.deckArmed;
@@ -1287,6 +1301,11 @@ export class GameController {
       sees: (e) => isEntityVisibleTo(this.sim, this.viewVisibility(), this.localNationId, e),
       selectedUnits: () => this.selectedOwnUnits(),
       driveable: () => this.ownCommandableUnits(() => true),
+      attackers: () => {
+        const units = this.liveAttackGroup().filter((e) => this.canCommand(e));
+        const front = units.length ? followFocus(this.marchPoints(units), this.attackTarget, FOLLOW_CLUSTER_TILES) : null;
+        return front && { units, front };
+      },
       airlift: (unitId, near) => this.airliftRidden(unitId, near),
       flightBack: () => this.flightBack(),
       select: (id) => {
@@ -2766,6 +2785,7 @@ export class GameController {
   stepDeck(): void {
     if (this.sim.findPlayer(this.localNationId)?.defeated || this.finishTick !== null) return;
     if (this.deckArmed) this.deckTab = nextDeckTab(this.buildHudSnapshot(), this.deckTab);
+    else this.deckPeaceTick = this.riderShot() > this.sim.tick - DECK_CALM_S * TICK_RATE_HZ ? null : this.sim.tick;
     this.deckOpen = true;
     this.deckArmed = true;
     this.uiListener?.();
@@ -2778,6 +2798,18 @@ export class GameController {
     if (!this.deckPinned) this.deckOpen = false;
     this.uiListener?.();
     return true;
+  }
+
+  /** In a seat, build cards opened in peace fold at the first shot, taken or given: 1, 2, 3 are the squad's then. */
+  private foldDeckUnderFire(): void {
+    if (!this.deckArmed || this.deckPeaceTick === null || this.riderShot() <= this.deckPeaceTick) return;
+    if (this.releaseDeck()) this.notice('Build cards closed: you are in a fight. Z opens them');
+  }
+
+  /** Tick of the ridden unit's last shot, taken or given. */
+  private riderShot(): number {
+    const u = this.views.pilot?.unit;
+    return u ? Math.max(u.lastHitTick > 0 ? u.lastHitTick : -Infinity, u.lastFireTick > 0 ? u.lastFireTick : -Infinity) : -Infinity;
   }
 
   /** Number key `n` while the deck owns the digits. */
@@ -2844,12 +2876,13 @@ export class GameController {
     this.uiListener?.();
   }
 
-  /** What Field orders ask for next, put up at the base or queued without leaving the unit. */
+  /** What Field orders ask for next, put up at the base or queued without leaving the unit; with the base under fire, the army called to it. */
   private buildNext(): void {
+    if (this.orderDefend) return this.defendBase();
     if (!this.orderBuild && this.orderTrain) return this.queueUnitSpread(this.orderTrain.unitId, this.orderTrain.count);
     const next = this.orderBuild ?? this.repeatGoal;
     if (next) this.pickDeckCard(next);
-    else this.stepDeck();
+    else this.notice('Nothing to order right now: Z opens the build cards');
   }
 
   /** Y while riding: the ridden unit flies to the front, or to `near` (where the last one fell). */
@@ -3709,12 +3742,44 @@ export class GameController {
 
   /** Live units of the last one-tap ATTACK. */
   private liveAttackGroup(): Entity[] {
+    return this.liveOf(this.attackGroup);
+  }
+
+  /** Whom the camera rides along with: the attack, or the army on its way home. */
+  private followed(): Entity[] {
+    return this.retreat ? this.liveOf(this.retreat.ids) : this.liveAttackGroup();
+  }
+
+  private liveOf(ids: readonly EntityId[]): Entity[] {
     const out: Entity[] = [];
-    for (const id of this.attackGroup) {
+    for (const id of ids) {
       const e = this.sim.getEntity(id);
       if (e && e.hp > 0 && e.ownerId === this.localNationId && e.transportId === null) out.push(e);
     }
     return out;
+  }
+
+  /** The attack is over, or its units are not its own any more. */
+  private endAttack(): void {
+    this.attackGroup = [];
+    this.attackPush = null;
+    this.march = null;
+    this.following = false;
+    this.followCam = null;
+    this.uiListener?.();
+  }
+
+  /** These units belong to the player's squad, or were called elsewhere: the attack goes on without them, if anyone is left. */
+  private leaveAttack(ids: readonly EntityId[]): void {
+    const gone = new Set(ids);
+    if (this.retreat?.ids.some((id) => gone.has(id))) this.retreat.ids = this.retreat.ids.filter((id) => !gone.has(id));
+    if (!this.attackGroup.some((id) => gone.has(id))) return;
+    this.march?.drop(gone);
+    if (!this.march?.phase) this.march = null;
+    this.attackGroupStrength = Math.max(0, this.attackGroupStrength - this.armyStrength(this.liveAttackGroup().filter((e) => gone.has(e.id))));
+    this.attackGroup = this.attackGroup.filter((id) => !gone.has(id));
+    // The one the player sits in is his own too.
+    if (!this.liveAttackGroup().some((e) => e.id !== this.views.pilot?.unitId)) this.endAttack();
   }
 
   /** HudSnapshot.attackUnderway: the one-tap ATTACK's force is marching, gathering or fighting. */
@@ -3754,11 +3819,13 @@ export class GameController {
   /** Defenders called home are on their way until this tick. */
   private calledHomeUntil = 0;
 
-  /** Own ground units that stand too far from a building under fire to help it. An attack under way is not called off. */
+  /** Own ground units that stand too far from a building under fire to help it. Whoever is busy with an attack is not called off. */
   private awayFrom(site: Readonly<Entity>): Entity[] {
-    if (this.attackGroup.length || this.sim.tick < this.calledHomeUntil) return [];
+    if (this.sim.tick < this.calledHomeUntil) return [];
+    const goesOn = !!this.march || (!!this.attackPush && !this.attackPush.manual);
+    const busy = new Set(this.liveAttackGroup().flatMap((e) => (goesOn || e.order !== 'idle' ? [e.id] : [])));
     const far = DEFEND_FROM_TILES * SUBTILES_PER_TILE;
-    return this.ownCommandableUnits((e) => this.isCombatUnit(e) && e.layer !== 'air' && !e.naval && e.id !== this.views.pilot?.unit?.id && Math.hypot(e.x - site.x, e.y - site.y) > far);
+    return this.ownCommandableUnits((e) => this.isCombatUnit(e) && e.layer !== 'air' && !e.naval && !busy.has(e.id) && e.id !== this.views.pilot?.unit?.id && Math.hypot(e.x - site.x, e.y - site.y) > far);
   }
 
   /** Field orders' one tap while the base is under fire: every fighting unit elsewhere comes to where the shots fall. */
@@ -3767,7 +3834,11 @@ export class GameController {
     const away = site ? this.awayFrom(site) : [];
     if (!site || !away.length) return this.notice('Your units are already there');
     const target = { x: Math.max(0, Math.floor(site.x / SUBTILES_PER_TILE) - 1), y: Math.floor(site.y / SUBTILES_PER_TILE) };
-    if (!this.issueMarch({ type: 'MOVE', unitIds: away.slice(0, MAX_UNITS_PER_COMMAND).map((e) => e.id), target, attackMove: true })) return;
+    const unitIds = away.slice(0, MAX_UNITS_PER_COMMAND).map((e) => e.id);
+    if (!this.issueMarch({ type: 'MOVE', unitIds, target, attackMove: true })) return;
+    this.leaveAttack(unitIds);
+    // A squad told to follow would turn round again at its leader's next step.
+    if (unitIds.some((id) => this.views.squad.ids.has(id))) this.views.squad.dismiss();
     this.calledHomeUntil = this.sim.tick + CALLED_HOME_TICKS;
     this.markers.push({ tx: target.x, ty: target.y, color: ATTACK_MOVE_COLOR, bornMs: performance.now() });
     this.notice(`${away.length} ${away.length === 1 ? 'unit' : 'units'} on the way to defend the base`);
@@ -3802,14 +3873,14 @@ export class GameController {
   }
 
   private armyFollowState(): 'following' | 'idle' | null {
-    if (!this.attackGroup.length || this.finishTick !== null) return null;
-    if (this.following) return 'following';
-    return this.liveAttackGroup().length ? 'idle' : null;
+    if (this.finishTick !== null) return null;
+    if (!this.followed().length) return null;
+    return this.following ? 'following' : 'idle';
   }
 
   /** Follow / stop following the one-tap ATTACK's army (the HUD chip). */
   toggleFollowArmy(on = !this.following): void {
-    this.following = on && this.liveAttackGroup().length > 0;
+    this.following = on && this.followed().length > 0;
     this.followCam = null;
     this.uiListener?.();
   }
@@ -3828,6 +3899,8 @@ export class GameController {
     this.advanceMarch();
     this.advanceAttackPush();
     this.noticeAttackWiped();
+    this.watchRetreat();
+    this.foldDeckUnderFire();
     if (!this.catchingUp) this.watchBaseOre();
   }
 
@@ -3857,12 +3930,19 @@ export class GameController {
    */
   private advanceAttackPush(): void {
     const p = this.attackPush;
-    if (!p || p.manual || this.march || this.catchingUp || this.pausedNow) return;
+    if (!p || this.march || this.catchingUp || this.pausedNow) return;
     if (!this.attackGroup.length || this.finishTick !== null || this.sim.state.phase !== 'running') return;
     const live = this.liveAttackGroup();
     if (!live.length) return;
     const tick = this.sim.state.tick;
     const idle = live.filter((e) => e.order === 'idle');
+    if (p.manual) {
+      // What the player told them to do is done: they are an army standing by.
+      if (idle.length < live.length) p.idleSinceTick = null;
+      else if (p.idleSinceTick === null) p.idleSinceTick = tick;
+      else if (tick - p.idleSinceTick >= ATTACK_IDLE_RESUME_S * this.config.tickRateHz) this.endAttack();
+      return;
+    }
     if (idle.length < live.length) {
       p.idleSinceTick = null;
       // Playtest 12: 58 Riflemen stood on empty grass for minutes while a few shot at a far building,
@@ -3903,10 +3983,7 @@ export class GameController {
     if (p.buildingsAtResume !== undefined && buildings < p.buildingsAtResume) p.resumes = 0;
     p.buildingsAtResume = buildings;
     if (!tile || !this.inMap(tile) || p.resumes >= ATTACK_MAX_RESUMES) {
-      this.attackPush = null;
-      this.attackGroup = [];
-      this.following = false;
-      this.followCam = null;
+      this.endAttack();
       this.notice(tile ? `Attack stalled: ${n} waiting. Train more, then press Attack to push on` : `Attack over: ${n} standing by`, ATTACK_WIPED_HINT_MS);
       this.uiListener?.();
       return;
@@ -3957,6 +4034,32 @@ export class GameController {
     this.centerOnHome();
   }
 
+  /** An army called back is home once most of it stands there, or nobody is on the way any more. */
+  private watchRetreat(): void {
+    const r = this.retreat;
+    if (!r) return;
+    const live = this.liveOf(r.ids);
+    const near = live.filter((e) => Math.hypot(e.x / SUBTILES_PER_TILE - r.home.x, e.y / SUBTILES_PER_TILE - r.home.y) <= HOME_TILES);
+    const settled = this.sim.tick - r.sinceTick > TICK_RATE_HZ;
+    if (live.length && near.length < live.length * HOME_SHARE && !(settled && live.every((e) => e.order === 'idle'))) return;
+    this.retreat = null;
+    if (!this.following) return;
+    this.following = false;
+    // Nobody came home: the view does.
+    if (!live.length && this.followCam && this.cam.x === this.followCam.x && this.cam.y === this.followCam.y) this.wipeReturn = { atMs: performance.now() + WIPE_RETURN_DELAY_MS, cam: { x: this.cam.x, y: this.cam.y } };
+    this.followCam = null;
+    this.uiListener?.();
+  }
+
+  /** Units in tiles, with who fired lately: what followFocus looks at. */
+  private marchPoints(units: readonly Entity[]): { x: number; y: number; firing: boolean }[] {
+    const recent = this.sim.state.tick - 3 * this.config.tickRateHz;
+    return units.map((e) => {
+      const c = entityCenter(e);
+      return { x: c.x / SUBTILES_PER_TILE, y: c.y / SUBTILES_PER_TILE, firing: e.lastFireTick > 0 && e.lastFireTick >= recent };
+    });
+  }
+
   /** Ease the camera after the followed army's centre (see attackGroup). */
   private followArmy(dtMs: number): void {
     if (!this.following) return;
@@ -3967,11 +4070,11 @@ export class GameController {
       this.uiListener?.();
       return;
     }
-    const live = this.liveAttackGroup();
+    const live = this.followed();
     if (!live.length || this.finishTick !== null) {
       this.following = false;
       this.followCam = null;
-      if (!live.length) this.attackGroup = [];
+      if (!live.length && !this.retreat) this.attackGroup = [];
       this.uiListener?.();
       return;
     }
@@ -3991,13 +4094,11 @@ export class GameController {
     // The front, not the whole army's centre (playtest 7: empty ground between the lead tanks and the
     // trailing infantry): the units that fired lately, else the one nearest the target, and the units
     // around it.
-    const recent = this.sim.state.tick - 3 * this.config.tickRateHz;
-    const pts = live.map((e) => {
-      const c = entityCenter(e);
-      return { x: c.x / SUBTILES_PER_TILE, y: c.y / SUBTILES_PER_TILE, firing: e.lastFireTick > 0 && e.lastFireTick >= recent };
-    });
-    const f = followFocus(pts, (this.march?.gathering ? this.march.line : null) ?? this.attackTarget, FOLLOW_CLUSTER_TILES);
+    const pts = this.marchPoints(live);
+    // An army on its way home strings out: the view keeps to the part it is with.
+    const f = this.retreat ? followFocus(this.retreat.seen ? pts.map((p) => ({ ...p, firing: false })) : pts, this.retreat.seen ?? this.retreat.home, FOLLOW_CLUSTER_TILES) : followFocus(pts, (this.march?.gathering ? this.march.line : null) ?? this.attackTarget, FOLLOW_CLUSTER_TILES);
     if (!f) return;
+    if (this.retreat) this.retreat.seen = { x: f.x, y: f.y };
     const now = performance.now();
     const last = this.followCam;
     const before = last ? (this.cam.zoom === last.zoom ? last.before : null) : this.cam.zoom;
@@ -5450,6 +5551,7 @@ export class GameController {
     this.lastAttackLostReason = null;
     this.lastAttackLostToDefences = false;
     this.following = false;
+    this.retreat = null;
     this.toggleFollowArmy(true);
     this.followArmy(0);
     const n = `${units.length} unit${units.length === 1 ? '' : 's'}`;
@@ -5494,11 +5596,13 @@ export class GameController {
     };
     const sent = this.issueMarch({ type: 'MOVE', unitIds: live.map((u) => u.id), target, attackMove: false });
     if (!sent) return;
-    this.march = null;
-    this.attackGroup = [];
     this.attackLastHit.clear();
-    this.following = false;
-    this.followCam = null;
+    // The way home is watched like the way out, unless the player looks at something in the base or sits in a unit.
+    const seen = screenToTile(this.cam, this.cam.viewW / 2, this.cam.viewH / 2);
+    const watch = !this.views.pilot && !this.views.away && (this.following || Math.hypot(seen.x - hx, seen.y - hy) > HOME_TILES * 2);
+    this.endAttack();
+    this.retreat = { ids: live.map((u) => u.id), home: target, sinceTick: this.sim.tick, seen: null };
+    this.toggleFollowArmy(watch);
     this.markers.push({ tx: target.x, ty: target.y, color: '#86efac', bornMs: performance.now() });
     this.notice(`Pulling back ${live.length} ${live.length === 1 ? 'unit' : 'units'} to base: repair and regroup there`);
     this.uiListener?.();
@@ -5634,7 +5738,7 @@ export class GameController {
    * the sim would drop on role grounds is not sent, and the HUD shows who holds the role instead.
    * Returns true when the command was queued.
    */
-  private issue(cmd: LocalCommand): boolean {
+  private issue(cmd: LocalCommand, by: 'player' | 'squad' = 'player'): boolean {
     if (this.sim.state.phase !== 'running') return false;
     // Replaying history: the submissions it would ride on are not sent (the relay already has them).
     if (this.catchingUp) return false;
@@ -5649,9 +5753,13 @@ export class GameController {
       return false;
     }
     if (!this.loop.issue(cmd)) return false;
-    // A player's own order to the ATTACK's units: they are the player's now (no automatic push on).
-    if (this.attackPush && !this.marchIssuing && 'unitIds' in cmd && Array.isArray(cmd.unitIds) && (cmd.unitIds as EntityId[]).some((id) => this.attackGroup.includes(id)))
-      this.attackPush.manual = true;
+    // A player's own order to the ATTACK's units: a target or a place to fight for is still the attack, without the
+    // automatic push on; anything else takes them out of it.
+    if (by === 'player' && !this.marchIssuing && 'unitIds' in cmd && Array.isArray(cmd.unitIds)) {
+      const ids = cmd.unitIds as EntityId[];
+      if (cmd.type !== 'ATTACK' && !(cmd.type === 'MOVE' && cmd.attackMove)) this.leaveAttack(ids);
+      else if (this.attackPush && ids.some((id) => this.attackGroup.includes(id))) this.attackPush.manual = true;
+    }
     // A player's own order to marching units takes them out of the march (it never overrides it).
     if (this.march && !this.marchIssuing && 'unitIds' in cmd && Array.isArray(cmd.unitIds)) {
       this.march.drop(new Set<EntityId>(cmd.unitIds as EntityId[]));
@@ -5831,16 +5939,18 @@ export class GameController {
   }
 
   /** One press and the building goes up at the suggested spot: Field orders' Build, and every card from a unit, where there is no ground to point at. */
-  placeAtBase(typeId: string): void {
+  placeAtBase(typeId: string, at: TilePos | null = null): void {
     const me = this.sim.findPlayer(this.localNationId);
     const def = me?.techTree.structures[typeId];
     if (!me || !def) return;
     if (!mayPlaceStructure(this.roles, def)) return this.refuse(this.heldByText(structureDuty(def)));
     if (this.pausedNow) return this.explainUnavailable(this.pausedRefusal());
     if (me.credits < def.cost) return this.explainUnavailable(`Need $${(def.cost - me.credits).toLocaleString('en-US')} more for ${def.name}`);
-    const spot = this.suggestedSpot(def);
+    const spot = at ?? this.suggestedSpot(def);
     if (!spot) return this.explainUnavailable(`No room for ${withArticle(def.name)} at your base: place it from the command view`);
-    if (this.issue({ type: 'BUILD_STRUCTURE', structureTypeId: typeId, position: spot })) this.notice(`${def.name} going up at your base`);
+    if (!this.issue({ type: 'BUILD_STRUCTURE', structureTypeId: typeId, position: spot })) return;
+    this.orderedBuild = { typeId, tick: this.sim.tick };
+    this.notice(`${def.name} going up at your base`);
   }
 
   /**
@@ -5887,6 +5997,8 @@ export class GameController {
     this.disarmPointer('placement');
     const refinery = def.role === 'refinery';
     const spot = suggest || refinery || this.touchInput ? this.suggestedSpot(def) : null;
+    // The player watches his army fight: the building goes up by itself rather than take the view home.
+    if (spot && this.attackUnderway() && !this.spotInView(spot, def.footprint.w, def.footprint.h, refinery).seen) return this.placeAtBase(typeId, spot);
     this.placement = { typeId, w: def.footprint.w, h: def.footprint.h, refinery, suggest: spot };
     this.ghostCache = this.ghostTile = null;
     // Touch: no ghost until the first tap, so a stale tap position never builds on the next tap.
@@ -5910,6 +6022,12 @@ export class GameController {
    * and the ore line ran off-screen).
    */
   private frameSuggestion(spot: TilePos, w: number, h: number, refinery: boolean): void {
+    const { seen, x, y } = this.spotInView(spot, w, h, refinery);
+    if (!seen) this.centerOnTile(x, y);
+  }
+
+  /** Whether a suggested spot can be seen and pressed where the view stands, and the middle of what belongs in the picture. */
+  private spotInView(spot: TilePos, w: number, h: number, refinery: boolean): { seen: boolean; x: number; y: number } {
     const pts: { x: number; y: number }[] = [
       { x: spot.x, y: spot.y },
       { x: spot.x + w, y: spot.y },
@@ -5934,7 +6052,7 @@ export class GameController {
     // Playtest 9 re-run: a Power Plant suggestion sat inside the margins but under the Field orders
     // panel, so the click meant for the ghost landed on the panel (3 tries). A spot a HUD panel covers
     // counts as out of view.
-    if (!inView || this.hudCovers([...pts, { x: spot.x + w / 2, y: spot.y + h / 2 }])) this.centerOnTile(cx, cy);
+    return { seen: inView && !this.hudCovers([...pts, { x: spot.x + w / 2, y: spot.y + h / 2 }]), x: cx, y: cy };
   }
 
   /** Whether a HUD element that takes clicks (a panel, a button) sits over any of these tile points. */
@@ -6238,10 +6356,11 @@ export class GameController {
   }
 
   /** The structure Field Orders currently shows (null: none / hidden); repeat keeps its price back. */
-  setRepeatGoal(structureId: string | null, order: { build: string | null; train: { unitId: string; count: number } | null } | null = null): void {
+  setRepeatGoal(structureId: string | null, order: { build: string | null; train: { unitId: string; count: number } | null; defend?: number } | null = null): void {
     this.repeatGoal = structureId;
     this.orderBuild = order?.build ?? null;
     this.orderTrain = order?.train ?? null;
+    this.orderDefend = !!order?.defend;
   }
 
   /**

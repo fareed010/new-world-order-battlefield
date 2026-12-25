@@ -10,7 +10,9 @@ import type { GameCommand } from '@/shared/types';
 import { closeness, passing } from '../../game3d/shotPath';
 import { PadReader, stickOf, type PadLike } from '../gamepad';
 import { Gunnery } from '../gunnery';
-import { sightOf } from '../gunHud';
+import { driveBoxes } from '../driveHud';
+import { DANGER, dangerPlace, sightOf } from '../gunHud';
+import { tacMapBox } from '../tacMap';
 import { Pilot, type PilotEyes } from '../pilot';
 
 let failures = 0;
@@ -183,6 +185,22 @@ check(pad.turned('fire') === null, 'a held trigger is pressed once');
 pad.read(null);
 check(pad.turned('fire') === false && pad.drive.y === 0, 'an unplugged pad lets go of everything');
 check(Math.abs(Math.hypot(stickOf(1, 1).x, stickOf(1, 1).y) - 1) < 1e-9, 'a stick in the corner is not faster');
+
+// On phones the warning of danger is read whole: beside the round map, under the compass, over the target's name.
+for (const [w, h] of [[390, 844], [844, 390], [360, 640], [360, 780], [430, 932], [667, 375], [740, 360], [932, 430]]) {
+  const [compass, hull, , middle] = driveBoxes(w, h, true);
+  const over = [tacMapBox(w, h), hull, { ...middle, y0: h / 2 - 76 }, { ...compass, y1: 70 }];
+  // The HUD's lettering at its widest (measured in the browser: 0.40 of its height a letter).
+  const measure = (s: string, px: number) => s.length * px * 0.42;
+  for (const [name, wordings] of Object.entries({ bare: DANGER.bare(12), aimed: DANGER.aimed(12), ahead: DANGER.ahead(12), shell: DANGER.shell('MOVE') })) {
+    const { box, lines, px } = dangerPlace(w, h, true, wordings, measure);
+    check(box.x0 >= 0 && box.x1 <= w && !over.some((o) => box.x0 < o.x1 && o.x0 < box.x1 && box.y0 < o.y1 && o.y0 < box.y1), `${w}x${h}: '${lines.join(' / ')}' at ${[box.x0, box.y0, box.x1, box.y1].map(Math.round)} is covered`);
+    check(px >= 17, `${w}x${h}: '${lines.join(' / ')}' is ${px} px small`);
+    check(name !== 'bare' || lines.join(' ').includes('BACK OFF'), `${w}x${h}: the warning lost its advice`);
+  }
+  const map = tacMapBox(w, h);
+  check(map.x1 <= w + 6 && (map.x1 <= hull.x0 || map.y0 >= hull.y1), `${w}x${h}: the round map touches the hull panel`);
+}
 
 if (failures) process.exit(1);
 console.log('gunnery check passed (damage numbers, sides, kills, incoming fire, near misses, lead, sights, gamepad)');

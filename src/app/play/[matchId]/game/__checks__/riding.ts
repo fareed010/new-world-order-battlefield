@@ -10,6 +10,7 @@ import { SUBTILES_PER_TILE as S, type Entity, type LocalCommand, type MapEvent }
 import type { MatchConfig } from '@/shared/types';
 import { airliftRefusal } from '@/engine/airlift';
 import { LandingGround } from '../airliftPlan';
+import { frontRide } from '../rideChoice';
 import type { BattleView } from '../../game3d/BattleView';
 
 const g = globalThis as unknown as Record<string, unknown>;
@@ -590,6 +591,53 @@ async function main(): Promise<void> {
   press('b');
   run(3);
   check(barracks.productionQueue.length === 3 && !!views.pilot, `B queues ${barracks.productionQueue.length} units where the order asks for 3`);
+  // The base under fire and an army elsewhere: B calls it home.
+  {
+    const cc = c as unknown as { defendBase(): void };
+    const real = cc.defendBase;
+    let called = 0;
+    cc.defendBase = () => void called++;
+    c.setRepeatGoal(null, { build: 'power_plant', train: null, defend: 4 });
+    press('b');
+    cc.defendBase = real;
+    check(called === 1, 'B with the base under fire does not call the army');
+  }
+
+  // With nothing asked for, B leaves the cards shut; opened in peace they fold at the first shot, opened in a fight they stay.
+  {
+    const deck = () => c.buildHudSnapshot().deck.armed;
+    const seat = views.pilot!.unit!;
+    [seat.lastHitTick, seat.lastFireTick] = [-1, -1];
+    c.setRepeatGoal(null, { build: null, train: null });
+    press('b');
+    check(!deck(), 'B with nothing to order opens the build cards');
+    const fold = () => (c as unknown as { foldDeckUnderFire(): void }).foldDeckUnderFire();
+    press('z');
+    fold();
+    check(deck(), 'the build cards fold without a shot');
+    run(2);
+    seat.lastHitTick = sim.tick;
+    fold();
+    check(!deck(), 'the build cards stay open over a fight that starts');
+    press('z');
+    run(2);
+    seat.lastHitTick = sim.tick;
+    fold();
+    check(deck(), 'build cards opened in a fight fold at the next shot');
+    press('Escape');
+    seat.lastHitTick = -1;
+  }
+
+  // V into an attack: a sound tank near its front, not the soldier or the wreck beside it.
+  {
+    const at = { x: home.x, y: home.y + 6 };
+    const army = [spawn('rifleman', at.x, at.y), spawn('light_tank', at.x + 1, at.y), spawn('light_tank', at.x + 4, at.y), spawn('light_tank', at.x + 20, at.y)];
+    army[1].hp = Math.round(army[1].maxHp * 0.2);
+    check(frontRide(sim, army, at) === army[2], 'the seat in an attack is not the sound tank near its front');
+    check(frontRide(sim, army.slice(0, 1), at) === army[0], 'an attack of soldiers has no seat');
+    for (const e of army) e.hp = 0;
+  }
+
   // Broke with a full queue: one press empties it.
   c.cancelQueues();
   run(3);

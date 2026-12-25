@@ -1003,6 +1003,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       attackUnderway={hud.attackUnderway ?? null}
       fight={hud.fight ?? null}
       defenders={hud.defenders ?? 0}
+      withYou={hud.view?.squad.order === 'follow' ? hud.view.squad.count : 0}
       onDefend={() => {
         ordersUsed();
         ctrl.defendBase();

@@ -67,6 +67,8 @@ export const BASE_FIGHT_TEXT = 'Your base is under attack';
 /** Fewer than this change nothing at the base. */
 const DEFENDERS_WORTH_CALLING = 3;
 export const ARMY_FIGHT_TEXT = 'Your army is in a fight';
+/** ...and it is the one that follows the player's own unit. */
+export const withYouText = (n: number) => `With you: ${n} ${n === 1 ? 'unit' : 'units'}`;
 /** A force still too small: the line says what the bright Train beside it is for. */
 export function buildUpText(readyAt: number, then = 'attack'): string {
   return `Build up to strength ${readyAt}, then ${then}`;
@@ -110,13 +112,15 @@ export interface OrderTold {
   train: { unitId: string; count: number } | null;
   /** The line tells of a fight: what B does waits unnamed. */
   fight: boolean;
+  /** The base is under fire and this many units elsewhere would come: B calls them. */
+  defend?: number;
 }
 
 /** Passes the order on screen on; gone (and the order with it) while the panel is folded. */
-function TellOrder({ text, build, unitId, count, fight, onOrder }: { text: string; fight: boolean; build: string | null; unitId: string | null; count: number; onOrder: (order: OrderTold | null) => void }) {
+function TellOrder({ text, build, unitId, count, fight, defend, onOrder }: { text: string; fight: boolean; defend: number; build: string | null; unitId: string | null; count: number; onOrder: (order: OrderTold | null) => void }) {
   useEffect(() => {
-    onOrder(text ? { text, build, train: !build && unitId && count > 0 ? { unitId, count } : null, fight } : null);
-  }, [text, build, unitId, count, fight, onOrder]);
+    onOrder(text ? { text, build, train: !build && unitId && count > 0 ? { unitId, count } : null, fight, defend } : null);
+  }, [text, build, unitId, count, fight, defend, onOrder]);
   useEffect(() => () => onOrder(null), [onOrder]);
   return null;
 }
@@ -209,6 +213,7 @@ export default function FieldOrders({
   enemyRemnantsOnly = false,
   fight = null,
   defenders = 0,
+  withYou = 0,
   onDefend,
   touch,
   minimapInDrawer = false,
@@ -349,6 +354,8 @@ export default function FieldOrders({
   fight?: 'base' | 'army' | null;
   /** HudSnapshot.defenders: units elsewhere that one press calls to the base under fire. */
   defenders?: number;
+  /** Units that follow the one the player drives. */
+  withYou?: number;
   onDefend?: () => void;
   touch: boolean;
   /** Phones: the minimap opens from the Map button, not on the battlefield. */
@@ -1155,14 +1162,15 @@ export default function FieldOrders({
         ? BASE_FIGHT_TEXT
         : attackUnderway && attackUnderway.live > 0
           ? attackUnderway.gathering ? gatheringText(attackUnderway.live) : attackUnderwayShortText(attackUnderway.live, attackUnderway.sent, enemyDirection, enemyRemnantsOnly)
-          : ARMY_FIGHT_TEXT;
+          : withYou > 0 ? withYouText(withYou) : ARMY_FIGHT_TEXT;
+  const canDefend = !!fightText && fight === 'base' && defenders >= DEFENDERS_WORTH_CALLING && !!onDefend;
   /** The way out of a fight that is being lost, whatever else is still to be built. */
   const fightAction =
     attackUnderway?.losing && onRecall ? (
       <button type="button" onClick={onRecall} data-tone="go" className={ORDER_CLASS} title={`${RECALL_WHY}${touch ? '' : ' (Shift+E)'}`}>
         Pull back
       </button>
-    ) : fight === 'base' && defenders >= DEFENDERS_WORTH_CALLING && onDefend ? (
+    ) : canDefend ? (
       <button type="button" onClick={onDefend} data-tone="go" className={ORDER_CLASS} title="Calls every fighting unit elsewhere to where the shots fall">
         Defend ({defenders})
       </button>
@@ -1256,7 +1264,7 @@ export default function FieldOrders({
           : (lateBuildText ?? '');
   return (
     <>
-      {onOrder && <TellOrder fight={!!fightText} text={riderText} build={riderBuild} unitId={riderTrain?.unit.id ?? null} count={riderTrain?.count ?? 0} onOrder={onOrder} />}
+      {onOrder && <TellOrder fight={!!fightText} defend={canDefend ? defenders : 0} text={riderText} build={riderBuild} unitId={riderTrain?.unit.id ?? null} count={riderTrain?.count ?? 0} onOrder={onOrder} />}
       {/* Phones (narrow or short, as GameCanvas's `narrow`): the current step only, one line. */}
       <section
         aria-label="Field orders"

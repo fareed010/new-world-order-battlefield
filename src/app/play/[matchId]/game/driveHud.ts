@@ -10,7 +10,7 @@ import { BONE, CTA, DARK, DIM, HOSTILE, INK, READY, SHADOW, WARN, figure, key, k
 import type { Box } from '../game3d/hudBoxes';
 import type { KeyLessons, Lesson } from './keyLessons';
 import type { Pilot } from './pilot';
-import { tacMapPlace } from './tacMap';
+import { tacMapBox, tacMapPlace } from './tacMap';
 import type { SeatWatch } from './seatWatch';
 import type { UnitMarks } from './unitMarks';
 import type { CompassMark } from './viewControl';
@@ -75,8 +75,8 @@ export function drawDriveHud(inp: DriveHudInput): void {
   drawAimers(inp, unit, inp.watch.aimers);
   if (inp.watch.cover && inp.mayDrive) drawCover(inp, unit, inp.watch.cover);
   if (inp.watch.shells.length) drawIncoming(inp, unit, inp.watch.shells);
-  drawDanger(inp, inp.watch);
   drawThreats(inp);
+  drawDanger(inp, inp.watch);
   drawLowHull(inp, unit, wayOut(inp));
   if (armed) drawLead(inp);
   drawCrosshair(inp, unit);
@@ -273,7 +273,7 @@ export function driveBoxes(w: number, h: number, touch: boolean): Box[] {
   return [
     { x0: 0, y0: 0, x1: w, y1: 88 },
     { x0: x, y0: top, x1: x + width, y1: bottom },
-    { x0: map.x - map.r, y0: map.y - map.r, x1: map.x + map.r, y1: map.y + map.r },
+    touch ? tacMapBox(w, h) : { x0: map.x - map.r, y0: map.y - map.r, x1: map.x + map.r, y1: map.y + map.r },
     // The crosshair, the name over it and the range beside it.
     { x0: w / 2 - 120, y0: h / 2 - 84, x1: w / 2 + 120, y1: h / 2 + 70 },
   ];

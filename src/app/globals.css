@@ -213,7 +213,9 @@ html[data-motion='reduce'] .outcome-in { animation: none; }
   color: var(--cta);
 }
 .deploying-to {
-  font: 700 clamp(60px, 15vh, 170px) / 0.86 var(--display);
+  /* Its longest word always fits the screen: no letter of the face is wider than this share of its height. */
+  font: 700 min(clamp(60px, 15vh, 170px), calc((100vw - 48px) / (var(--letters, 7) * 0.46))) / 0.86 var(--display);
+  text-wrap: balance;
 }
 .deploying-who {
   min-height: 1.2em;

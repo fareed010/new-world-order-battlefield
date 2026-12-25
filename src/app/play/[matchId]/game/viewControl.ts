@@ -17,11 +17,15 @@ import { KeyLessons, type Lesson } from './keyLessons';
 import { hasRidden } from './graphics';
 import { focusOffset, gridToWorld, worldToGrid, type Camera } from './iso';
 import { CONTROL_GRACE_TICKS, Pilot, turnBetween, type PilotHost, type PilotMode } from './pilot';
-import { afterLoss, bestRide, inTrouble, type RideOption } from './rideChoice';
+import { hasWebGL2 } from '../game3d/webgl';
+import { afterLoss, bestRide, frontRide, inTrouble, isTank, type RideOption } from './rideChoice';
 import { RideRecord, type LastRide } from './lastRide';
 import { SelfDrive, type Course, type PlaceKind } from './selfDrive';
 import { frameOf } from './fightFrame';
 import { CALL_ALL, SQUAD_ORDERS, Squad, type SquadOrder } from './squad';
+
+/** Why there is no such view: switched off by the player, or beyond this browser. */
+const without3D = (what: string) => (hasWebGL2() ? `${what} the 3D battlefield (Menu: Graphics)` : 'This browser cannot show the 3D battlefield');
 
 export type ViewKind = 'globe' | 'command' | PilotMode;
 
@@ -156,6 +160,8 @@ export interface ViewHost {
   selectedUnits(): Entity[];
   /** Every own unit this seat may drive, in id order. */
   driveable(): Entity[];
+  /** The one-tap ATTACK under way: its units, and where its front is (tiles). */
+  attackers(): { units: Entity[]; front: { x: number; y: number } } | null;
   /** Fly the ridden unit to the front, or to `near` when given. */
   airlift(unitId: EntityId, near: TilePos | null): void;
   /** The unit the Airlift can take back to where the last one fell, or null. */
@@ -390,7 +396,7 @@ export class ViewControl {
 
   toggleGlobe(): void {
     const { cam } = this.host;
-    if (!this.battle) return this.host.notice('The globe needs the 3D battlefield (Menu: Graphics)');
+    if (!this.battle) return this.host.notice(without3D('The globe needs'));
     this.leave();
     const up = !this.battle.overGlobe;
     if (!up) this.returnTo(null);
@@ -421,7 +427,7 @@ export class ViewControl {
 
   /** Take the player to a unit. Looking on is free; driving needs the seat's right to command it. */
   enter(unit: Entity, mode: PilotMode = 'third'): void {
-    if (!this.battle) return this.host.notice('Third and first person need the 3D battlefield');
+    if (!this.battle) return this.host.notice(without3D('Third and first person need'));
     if (this.pilot?.unitId === unit.id) return this.setMode(mode);
     const was = this.pilot;
     was?.release();
@@ -546,9 +552,9 @@ export class ViewControl {
   ride(mode: PilotMode): void {
     if (this.pilot) return this.setMode(mode);
     if (this.host.sim.state.phase === 'finished') return;
-    if (!this.battle) return this.host.notice('Third and first person need the 3D battlefield (Menu: Graphics)');
+    if (!this.battle) return this.host.notice(without3D('Third and first person need'));
     const { x, y } = this.middle();
-    const unit = this.bestRide(this.host.selectedUnits(), x, y) ?? this.firstRide() ?? this.bestRide(this.host.driveable(), x, y);
+    const unit = this.bestRide(this.host.selectedUnits(), x, y) ?? this.firstRide() ?? this.attackRide() ?? this.bestRide(this.host.driveable(), x, y);
     if (!unit) return this.host.notice('No unit to ride yet: train one first');
     this.enter(unit, mode);
   }
@@ -631,13 +637,22 @@ export class ViewControl {
   /** The unit a player who has never ridden one is asked to take, from the command view; null = nothing to ask. */
   firstRide(): Entity | null {
     if (!this.battle || !this.commanding || hasRidden.get() || this.host.sim.state.phase !== 'running') return null;
-    const units = this.host.driveable().filter((e) => this.host.sim.getUnitDef(e)?.weapon);
+    const { sim } = this.host;
+    const units = this.host.driveable().filter((e) => sim.getUnitDef(e)?.weapon);
     const same = units.find((e) => e.id === this.offered);
-    if (same) return same;
+    const front = this.attackRide();
+    // An army on the attack has better seats than the soldier or the scout car offered before.
+    if (same && (!front || isTank(sim, same) || !isTank(sim, front))) return same;
     const { x, y } = this.middle();
-    const unit = this.bestRide(units, x, y);
+    const unit = front ?? this.bestRide(units, x, y);
     this.offered = unit?.id ?? null;
     return unit;
+  }
+
+  /** The best seat in the army that is attacking: a sound tank near its front. */
+  private attackRide(): Entity | null {
+    const army = this.host.attackers();
+    return army && frontRide(this.host.sim, army.units, army.front);
   }
 
   takeFirstRide(): void {

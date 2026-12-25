@@ -1311,9 +1311,18 @@ async function main() {
         ic.recallArmy();
         const mv = cmds.find((m) => m.type === 'MOVE') as unknown as { unitIds: number[]; attackMove: boolean; target: { x: number; y: number } } | undefined;
         check(
-          !!mv && mv.attackMove === false && mv.unitIds.length === army.length && ap2.attackGroup.length === 0 && ap2.march === null && !ap2.following,
-          `recall: one plain MOVE home for the survivors, the march and follow end (sent ${JSON.stringify(cmds)})`,
+          !!mv && mv.attackMove === false && mv.unitIds.length === army.length && ap2.attackGroup.length === 0 && ap2.march === null && ap2.following,
+          `recall: one plain MOVE home for the survivors, the march ends and the view goes home with them (sent ${JSON.stringify(cmds)})`,
         );
+        {
+          const rp = ip as unknown as { retreat: { ids: number[] } | null; watchRetreat(): void; attackPush: unknown };
+          rp.watchRetreat();
+          const near = army.every((u) => Math.hypot(u.x / S - mv!.target.x, u.y / S - mv!.target.y) <= 9);
+          check((rp.retreat === null) === near, 'recall: the view leaves the army before it is home, or stays with it there');
+          for (const u of army) [u.x, u.y] = [mv!.target.x * S, mv!.target.y * S];
+          rp.watchRetreat();
+          check(rp.retreat === null && !ap2.following, 'recall: the view still follows an army that is home');
+        }
         if (mv) check(!ic.sim.state.entities.some((e) => e.kind === 'structure' && e.ownerId === 'me' && e.x <= mv.target.x * S && mv.target.x * S < e.x + e.tileW * S && e.y <= mv.target.y * S && mv.target.y * S < e.y + e.tileH * S), 'recall: the target is outside the yard footprint');
         // Killers: a wipe names the last visible shooter of each lost unit; a fogged one is 'in the fog'.
         const enemy = ic.sim.state.entities.find((e) => e.ownerId === 'ai' && e.kind === 'structure' && e.hp > 0)!;
@@ -1419,6 +1428,68 @@ async function main() {
           ic.recallArmy();
         }
       }
+    }
+
+    // Review round 1: an attack whose units the player took over held them back while the base burned, and its text went on.
+    {
+      type RP = {
+        attackGroup: number[]; attackPush: { manual: boolean } | null; march: unknown; following: boolean; calledHomeUntil: number;
+        defenders(): number; attackUnderway(): { gathering: boolean } | null; issue(c: unknown, by?: string): boolean; leaveAttack(ids: number[]): void; advanceAttackPush(): void; spotInView(): { seen: boolean };
+      };
+      const rp = ip as unknown as RP;
+      const { width, height } = ic.sim.state;
+      const mine = ic.sim.state.entities.filter((e) => e.ownerId === 'me' && e.kind === 'unit' && e.hp > 0 && !!ic.sim.getUnitDef(e)?.weapon);
+      const base = ic.sim.state.entities.find((e) => e.ownerId === 'me' && e.kind === 'structure' && e.hp > 0)!;
+      const were = mine.map((u) => [u.x, u.y]);
+      const away = { x: base.x > (width * S) / 2 ? 3 : width - 4, y: base.y > (height * S) / 2 ? 3 : height - 4 };
+      for (const u of mine) [u.x, u.y, u.order] = [away.x * S, away.y * S, 'move'];
+      const hit = base.lastHitTick;
+      const ids = mine.map((u) => u.id);
+      const start = (manual: boolean) => {
+        rp.attackGroup = [...ids];
+        rp.attackPush = { idleSinceTick: null, resumes: 0, manual } as never;
+        rp.march = null;
+        rp.calledHomeUntil = 0;
+      };
+      base.lastHitTick = ic.sim.tick;
+      start(false);
+      check(rp.defenders() === 0, 'Defend calls off an attack that goes on');
+      // The squad's order, as the seat gives it.
+      rp.march = new Assault({ sim: ic.sim, nationId: 'me', order: () => true, strength: () => 1 }, ids, { x: 0, y: 0 });
+      (rp.march as { phase: string }).phase = 'forming';
+      check(rp.attackUnderway()?.gathering, 'setup: the army gathers');
+      const took = (ic.views as unknown as { host: { order(cmd: unknown, spoken: boolean): boolean } }).host.order({ type: 'MOVE', unitIds: ids, target: away, attackMove: true }, true);
+      check(took && rp.attackGroup.length === 0 && rp.attackUnderway() === null, `a squad order leaves the units in the attack (${rp.attackGroup.length} still in it)`);
+      check(rp.defenders() === ids.length, `after attack, squad order and a hit on the base Defend offers ${rp.defenders()} of ${ids.length}`);
+      start(false);
+      rp.leaveAttack(ids.slice(1));
+      check(rp.attackGroup.join() === `${ids[0]}`, 'a squad of some units ends the attack of the others');
+      // By hand to a new target: still an attack, until they stand idle.
+      start(false);
+      rp.issue({ type: 'MOVE', unitIds: ids, target: away, attackMove: true });
+      check(rp.attackPush?.manual && rp.defenders() === 0, 'an attack-move by hand ends the attack');
+      for (const u of mine) u.order = 'idle';
+      check(rp.defenders() === ids.length, 'idle units of an attack taken over by hand are not offered to defend');
+      const now = ic.sim.state.tick;
+      rp.advanceAttackPush();
+      (ic.sim.state as { tick: number }).tick = now + 5 * 20;
+      rp.advanceAttackPush();
+      (ic.sim.state as { tick: number }).tick = now;
+      check(rp.attackGroup.length === 0, 'an army standing by after an attack by hand still counts as attacking');
+      // Build during an attack: up it goes, and the view stays with the army.
+      for (const u of mine) u.order = 'move';
+      start(false);
+      base.lastHitTick = hit;
+      ic.sim.getPlayer('me').credits = 9000;
+      ic.centerOnTile(away.x, away.y);
+      const view = { ...ic.cam };
+      cmds.length = 0;
+      ic.buildFromOrders('power_plant');
+      ic.buildFromOrders('power_plant');
+      check(cmds.filter((m) => m.type === 'BUILD_STRUCTURE').length === 1 && ic.placingType === null, `Build during an attack: one press, one building (sent ${JSON.stringify(cmds)})`);
+      check(ic.cam.x === view.x && ic.cam.y === view.y, 'Build during an attack takes the view home');
+      rp.leaveAttack(ids);
+      mine.forEach((u, i) => ([u.x, u.y, u.order] = [were[i][0], were[i][1], 'idle']));
     }
 
     // Polish loop 51: the base ore forecast (ore near own refineries / income) warns once before it runs dry.

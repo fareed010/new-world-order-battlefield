@@ -42,6 +42,24 @@ export function bestRide(sim: Simulation, units: readonly Entity[], x: number, y
   return best;
 }
 
+/** Tiles that a hull shot away counts for, and a unit that is no tank, when a seat near the front of an attack is chosen. */
+const FRONT_HULL_TILES = 24;
+const FRONT_NO_TANK_TILES = 10;
+
+export function isTank(sim: Simulation, e: Entity): boolean {
+  const def = sim.getUnitDef(e);
+  return def?.category === 'vehicle' && def.weapon?.warhead === 'cannon';
+}
+
+/** A seat in an attacking army: a sound tank near its front; whatever else has wheels or tracks, then a soldier, only without one. */
+export function frontRide(sim: Simulation, units: readonly Entity[], front: { x: number; y: number }): Entity | null {
+  const armed = units.filter((e) => e.hp > 0 && e.transportId === null && sim.getUnitDef(e)?.weapon);
+  const vehicles = armed.filter((e) => sim.getUnitDef(e)?.category === 'vehicle' && e.layer === 'ground');
+  if (!vehicles.length) return bestRide(sim, armed, front.x, front.y);
+  const cost = (e: Entity) => distance(e, front.x, front.y) + (1 - e.hp / e.maxHp) * FRONT_HULL_TILES + (isTank(sim, e) ? 0 : FRONT_NO_TANK_TILES);
+  return vehicles.reduce((a, b) => (cost(b) < cost(a) ? b : a));
+}
+
 /** The armed unit under fire that needs its player most: near, and close to falling. */
 export function inTrouble(sim: Simulation, units: readonly Entity[], x: number, y: number): Entity | null {
   const since = sim.tick - UNDER_FIRE_S * sim.config.tickRateHz;

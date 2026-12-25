@@ -35,12 +35,13 @@ export function OrderLine({ hud, order, pad, riding }: { hud: HudSnapshot; order
   // Folded orders still leave low power to be told of.
   const text = order?.text ?? (hud.lowPower ? (rising ? 'Power low: Power Plant under construction…' : 'Power low: build a Power Plant') : null);
   // The warning above it says so already, and goes there.
-  if (!text || (order?.fight && hud.alerts.length > 0)) return null;
-  const asks = !order?.fight && !!(order?.build || order?.train);
+  const defend = order?.defend ?? 0;
+  if (!text || (order?.fight && !defend && hud.alerts.length > 0)) return null;
+  const asks = defend > 0 || (!order?.fight && !!(order?.build || order?.train));
   return (
     <p role="status" style={edge(hud.lowPower ? 'var(--warn)' : asks ? 'var(--cta)' : 'var(--steel)')} className={`${STRIP} flex min-h-9 max-w-[360px] items-center gap-2.5 hud-label py-1.5 pl-6 pr-5 leading-[18px]`}>
       {asks && riding && !pad && <KeyCap k="B" className="text-[var(--cta)]" />}
-      <span>{text}</span>
+      <span>{defend > 0 ? `Call ${defend} units to defend your base` : text}</span>
     </p>
   );
 }

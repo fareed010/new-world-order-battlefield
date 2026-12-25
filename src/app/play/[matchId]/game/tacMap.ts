@@ -5,6 +5,7 @@
 
 import { NEUTRAL_OWNER_ID, SUBTILES_PER_TILE, Terrain, type Entity, type Simulation } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
+import type { Box } from '../game3d/hudBoxes';
 import type { RememberedStructure } from './fogMemory';
 import { BONE, DISC, HOSTILE, INFO, INK, PLATE, READY, SHADOW, WARN, DIM, text } from './hudInk';
 import type { Pilot } from './pilot';
@@ -50,7 +51,19 @@ export interface TacMapInput {
 /** Middle and radius of the map on the canvas. */
 export function tacMapPlace(w: number, h: number, touch: boolean): { x: number; y: number; r: number } {
   if (!touch) return w < 640 || h < 600 ? { x: 74, y: h - 74, r: 62 } : { x: 108, y: h - 108, r: 92 };
-  return h < 500 ? { x: w - 304, y: 110, r: 44 } : { x: w - 62, y: 244, r: 54 };
+  return h < SIDEWAYS_H ? { x: w - 276, y: 120, r: 44 } : { x: w - 62, y: 194, r: 54 };
+}
+
+/** A touch screen lower than this is a phone held sideways. */
+export const SIDEWAYS_H = 500;
+/** What stands out over the rim, and the name of the button under it (hud/TouchDrive.tsx). */
+const RIM = 6;
+const NAME_H = 14;
+
+/** All that the map covers on a touch screen, its button's name with it. */
+export function tacMapBox(w: number, h: number): Box {
+  const { x, y, r } = tacMapPlace(w, h, true);
+  return { x0: x - r - RIM, y0: y - r - RIM, x1: x + r + RIM, y1: y + r + NAME_H };
 }
 
 export class TacMap {

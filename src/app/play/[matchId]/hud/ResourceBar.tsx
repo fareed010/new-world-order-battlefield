@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import Glyph from '@/app/components/icons/Glyph';
 import NationEmblem from '@/app/components/NationEmblem';
 import { nationAccent } from '@/app/theme/nations';
@@ -24,11 +24,12 @@ export default function ResourceBar({ hud, nationId, matchLabel, compact = false
       <div className={`${STRIP} flex h-11 min-w-0 items-center gap-2.5 pl-6 pr-4`} style={edge(nationAccent(nationId))}>
         {!hud.localDefeated && (
           <>
-            <div className="relative flex w-[72px] flex-col gap-0.5">
-              <Funds credits={hud.credits} quiet={!!hud.catchUp} compact />
-              <HudFact tone={oreLow ? 'warn' : undefined} className="truncate">
-                {oreLow ? 'Ore is low' : hud.incomePerMin === null ? 'Funds' : `${income}/min`}
-              </HudFact>
+            <div className="flex w-[72px] flex-col gap-0.5">
+              <Funds credits={hud.credits} quiet={!!hud.catchUp}>
+                <HudFact tone={oreLow ? 'warn' : undefined} className="truncate">
+                  {oreLow ? 'Ore is low' : hud.incomePerMin === null ? 'Funds' : `${income}/min`}
+                </HudFact>
+              </Funds>
             </div>
             <div className="flex w-[62px] flex-col gap-0.5">
               <Figure tone={hud.lowPower ? 'err' : undefined}>
@@ -89,8 +90,8 @@ export default function ResourceBar({ hud, nationId, matchLabel, compact = false
   );
 }
 
-/** The balance, with a chip for what just came in or went out (a payout is visible with sound off). */
-function Funds({ credits, quiet, compact = false }: { credits: number; quiet: boolean; compact?: boolean }) {
+/** The balance, with what just came in or went out (a payout is visible with sound off): beside it, or for its moment in place of the line under it (`children`). */
+function Funds({ credits, quiet, children }: { credits: number; quiet: boolean; children?: ReactNode }) {
   const [track, setTrack] = useState<FundsTrack>({ prev: credits, quiet, chip: null });
   const next = trackFunds(track, credits, quiet);
   if (next !== track) setTrack(next);
@@ -100,17 +101,31 @@ function Funds({ credits, quiet, compact = false }: { credits: number; quiet: bo
     const t = setTimeout(() => setTrack((s) => (s.chip === chip ? { ...s, chip: null } : s)), 1400);
     return () => clearTimeout(t);
   }, [chip]);
+  const change = chip && (
+    <Figure size="s" tone={chip.delta > 0 ? 'ok' : 'dim'} key={chip.n} aria-hidden className="hud-chip">
+      {chip.delta > 0 ? '+' : '−'}
+      {Math.abs(chip.delta).toLocaleString('en-US')}
+    </Figure>
+  );
+  const balance = (
+    <Figure size={children ? 'm' : 'l'}>
+      <span className="sr-only">Funds </span>$<Ticker value={credits} />
+    </Figure>
+  );
+  if (children)
+    return (
+      <>
+        {balance}
+        <span className="grid h-4 items-end">
+          <span className={`[grid-area:1/1] flex min-w-0 ${chip ? 'opacity-0' : ''}`}>{children}</span>
+          {chip && <span className="[grid-area:1/1] -translate-y-[3px]">{change}</span>}
+        </span>
+      </>
+    );
   return (
     <div className="flex items-baseline gap-2">
-      <Figure size={compact ? 'm' : 'l'}>
-        <span className="sr-only">Funds </span>$<Ticker value={credits} />
-      </Figure>
-      {chip && (
-        <Figure size="s" tone={chip.delta > 0 ? 'ok' : 'dim'} key={chip.n} aria-hidden className={`hud-chip ${compact ? 'absolute -right-1 bottom-0 bg-[var(--panel-solid)] pl-1.5' : ''}`}>
-          {chip.delta > 0 ? '+' : '−'}
-          {Math.abs(chip.delta).toLocaleString('en-US')}
-        </Figure>
-      )}
+      {balance}
+      {change}
     </div>
   );
 }

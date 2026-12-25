@@ -10,6 +10,7 @@ import { matchup } from '@/lib/matchup';
 import { loadSkirmish } from '@/lib/skirmish';
 import { hasWebGL2 } from '@/app/play/[matchId]/game3d/webgl';
 import { reducedMotionNow } from '@/app/shell/motion';
+import { longestWord } from '@/app/menu/Deploying';
 import { graphics, graphicsQuality } from '@/app/play/[matchId]/game/graphics';
 import type { EarthSeat } from '@/app/play/[matchId]/game3d/contract';
 import type { EarthView, Frame } from '@/app/play/[matchId]/game3d/globe/EarthView';
@@ -169,6 +170,7 @@ function openLayer(now: string, mapId: string | undefined, url: string): { layer
     const p = caption.appendChild(document.createElement('p'));
     p.className = `deploying-${line}`;
     p.textContent = words;
+    if (line === 'to') p.style.setProperty('--letters', `${longestWord(words)}`);
   }
   const bar = caption.appendChild(document.createElement('div'));
   bar.className = 'deploying-bar';
