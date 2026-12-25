@@ -82,6 +82,8 @@ export function installProbe(): void {
     // Whoever took a satellite sees the whole map for a while, and until the map of what is seen is drawn anew after it.
     if (sim.mapIntelUntil(me) >= 0) wholeMapTick = sim.tick;
     if (sim.tick - wholeMapTick <= 8) return;
+    // A defeated nation that shares no living nation's sight looks on, and sees the whole map (GameController.observerReveal).
+    if (nation(sim, me)?.defeated && !sim.state.players.some((p) => p.id !== me && !p.defeated && sim.sharesVision(p.id, me))) return;
     eyes = eyes.filter((e) => e.tick > sim.tick - 8);
     for (const e of sim.state.entities)
       if (e.hp > 0 && e.ownerId !== '' && friends(sim, me, e.ownerId)) {
