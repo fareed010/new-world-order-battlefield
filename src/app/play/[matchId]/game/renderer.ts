@@ -3204,7 +3204,25 @@ function bracketPath(ctx: CanvasRenderingContext2D, at: Point, rx: number, ry: n
   }
 }
 
-function drawGroundRing(inp: RenderInput, e: Entity, at: Point, box: ScreenBox, selected: boolean): void {
+/** Rings nearer to each other than this share of their widths make a tangle; from this many neighbours on, idle ones are drawn faint. */
+const TANGLED = 0.75;
+const TANGLE_OF = 3;
+const FAINT_RING = 0.3;
+/** Side of a cell in which rings are counted, in pixels. */
+const RING_CELL = 48;
+const ringCells = new Map<number, number>();
+const ringCell = (x: number, y: number): number => Math.floor(x / RING_CELL) * 4096 + Math.floor(y / RING_CELL);
+
+/** How strongly an own unit's ring shows: one that only waits in a crowd steps back, so that those with something to do stand out. */
+function ringStrength(inp: RenderInput, e: Entity, at: Point, box: ScreenBox, selected: boolean): number {
+  if (selected || e.ownerId !== inp.localNationId || e.order !== 'idle' || e.targetId !== null || inp.sim.state.tick - e.lastHitTick < HIT_BLIP_TICKS) return 1;
+  const reach = Math.max(1, Math.ceil((Math.max(16, box.w * 1.24) * TANGLED) / RING_CELL));
+  let near = -1;
+  for (let i = -reach; i <= reach; i++) for (let j = -reach; j <= reach; j++) near += ringCells.get(ringCell(at.x + i * RING_CELL, at.y + j * RING_CELL)) ?? 0;
+  return 1 - (1 - FAINT_RING) * Math.min(1, Math.max(0, (near - 1) / (TANGLE_OF - 1)));
+}
+
+function drawGroundRing(inp: RenderInput, e: Entity, at: Point, box: ScreenBox, selected: boolean, share: number): void {
   const { ctx, cam } = inp;
   const rel = relationOf(inp.sim, inp.localNationId, e.ownerId);
   const rx = Math.max(8, box.w * 0.62);
@@ -3218,7 +3236,7 @@ function drawGroundRing(inp: RenderInput, e: Entity, at: Point, box: ScreenBox, 
   ctx.save();
   ctx.lineCap = 'round';
   const w = selected ? 2.2 : 1.6;
-  const strength = selected ? 0.95 : 0.8;
+  const strength = (selected ? 0.95 : 0.8) * share;
   // Every side has a shape of its own as well as a colour: enemies stand on a diamond, allies in four brackets, own units in a ring.
   const around = rel === 'enemy' ? diamondPath : rel === 'ally' ? bracketPath : null;
   if (around) {
@@ -3293,14 +3311,22 @@ export function renderOverlay(inp: RenderInput): void {
   const range = (frameView = wholeMapView(cam, sim.state));
   drawOrderLines(inp);
   for (const e of sim.state.entities) if (e.kind === 'structure' && e.hp > 0 && entityVisible(inp, e)) drawStructureMarks(inp, view, e);
+  const shown: { e: Entity; at: ReturnType<typeof unitOnScreen> }[] = [];
+  ringCells.clear();
   for (const e of sim.state.entities) {
     if (e.kind !== 'unit' || e.hp <= 0 || !entityVisible(inp, e)) continue;
     const p = lerpPosition(e, inp.alpha);
     const at = unitOnScreen(cam, e, p.x / SUBTILES_PER_TILE, p.y / SUBTILES_PER_TILE);
     const { box } = at;
     if (!screenBoxInView(range, box.x, box.y, box.x + box.w, box.y + box.h, 20)) continue;
-    drawGroundRing(inp, e, at.ground, box, inp.selection.has(e.id));
-    drawUnitOverlay(inp, e, box, at.body.x, inp.selection.has(e.id), false);
+    shown.push({ e, at });
+    const cell = ringCell(at.ground.x, at.ground.y);
+    ringCells.set(cell, (ringCells.get(cell) ?? 0) + 1);
+  }
+  for (const { e, at } of shown) {
+    const selected = inp.selection.has(e.id);
+    drawGroundRing(inp, e, at.ground, at.box, selected, ringStrength(inp, e, at.ground, at.box, selected));
+    drawUnitOverlay(inp, e, at.box, at.body.x, selected, false);
   }
   drawPromoteFx(inp);
   drawIncomeFx(inp);

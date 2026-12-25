@@ -9,6 +9,7 @@ import { raijinWalker } from './walker';
 import { dingoRaider, harvester, mcv, reconBuggy, volnaBattery, zagrosBattery } from './wheeled';
 import { lightTank } from './lightTanks';
 import { heavyTank } from './mainTanks';
+import { BUGGY, HAULER, HOWITZER, fitted } from './national';
 import { artillery, bastionTank } from './tanks';
 
 export const MODELS: Readonly<Record<string, UnitModel>> = {
@@ -20,15 +21,15 @@ export const MODELS: Readonly<Record<string, UnitModel>> = {
   light_tank: lightTank,
   heavy_tank: heavyTank,
   bastion_tank: bastionTank,
-  artillery,
-  recon_buggy: reconBuggy,
+  artillery: fitted(artillery, HOWITZER),
+  recon_buggy: fitted(reconBuggy, BUGGY),
   dingo_raider: dingoRaider,
   volna_battery: volnaBattery,
   zagros_battery: zagrosBattery,
   attack_helicopter: attackHelicopter,
   talon_vtol: talonVtol,
   raijin_walker: raijinWalker,
-  harvester,
+  harvester: fitted(harvester, HAULER),
   mcv,
   gunboat,
   river_monitor: riverMonitor,

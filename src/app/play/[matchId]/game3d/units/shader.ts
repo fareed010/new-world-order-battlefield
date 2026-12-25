@@ -35,6 +35,7 @@ uniform vec3 uTurret;
 uniform vec3 uTrunnion;
 uniform float uSwayY;
 uniform float uHelm;
+uniform vec3 uEdge;
 #ifdef UNIT_BONES
 uniform highp sampler2D uBones;
 #endif
@@ -148,6 +149,11 @@ void moveParts(inout vec3 p, inout vec3 n) {
     n = n * k + cross(column, n) * s + column * dot(column, n) * (1.0 - k);
   }
   if (part == ${PART.track}) p += aRig.xyz * fract((p.z < 0.0 ? iB.x : iB.y) / aRig.w);
+  // From high above, a rotor at speed is a haze with one thin pair of blades in it: whole ones lie over the base like black beams.
+  if (part == ${PART.rotorMain} && uEdge.y < 0.5 && iB.z < 0.5) {
+    vec2 blade = p.xz - aRig.xz;
+    if (max(abs(blade.x), abs(blade.y)) > 0.9 && int(aInfo.y + 0.5) != ${FINISH.blur}) p.xz = aRig.xz + (abs(blade.x) > abs(blade.y) ? blade * vec2(0.98, 0.34) : vec2(0.0));
+  }
   if (part == ${PART.rotorMain} || part == ${PART.radar}) {
     float a = iA.w * aRig.w;
     turnAbout(p.x, p.z, aRig.x, aRig.z, a);
@@ -389,7 +395,7 @@ void shadeUnit(inout vec3 c) {
     float rim = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), mix(2.6, 4.0, uEdge.y)) * mix(0.14, 1.0, smoothstep(0.02, 0.14, px));
     vec3 side = mix(foe ? mix(vTeam.rgb, vec3(1.0, 0.1, 0.05), 0.5) : vTeam.rgb, foe ? vec3(1.0, 0.07, 0.03) : vTeam.rgb * 0.25, uEdge.y);
     unitGlow += side * rim * uEdge.x;
-    if (finish == ${FINISH.team}) unitGlow += vTeam.rgb * uEdge.x * 0.4;
+    if (finish == ${FINISH.team}) unitGlow += vTeam.rgb * mix(0.42, 0.09, uEdge.y);
     unitGlow += (c + 0.03) * uEdge.z;
   }
 #endif

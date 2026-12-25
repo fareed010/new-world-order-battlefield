@@ -66,11 +66,11 @@ const PILOT = { room: 1.7, ahead: 1.1, most: 3.2, rate: 2.6, back: 1.2 } as cons
 const ESCORTS = 1.6;
 /** Nothing is drawn nearer to a rider's eye than this, in tiles; one that was left out returns only when it is a little farther off. */
 export const NEAR_SPACE = { ground: 0.1, air: 0.28, again: 1.3 } as const;
-/** How strongly outlines show whose a unit is: from high above, and at eye level. */
-const EDGE = { above: 0.85, eye: 0.22 } as const;
+/** How strongly outlines show whose a unit is: from high above, and at eye level. Rings, bars and the marking panels say it too; more than this dyes the camouflage. */
+const EDGE = { above: 0.24, eye: 0.22 } as const;
 
 /** Seen from above, paint gives off this much light of its own, so that camouflage does not do its work on the player; on pale sand and snow none, where dark stands out. */
-const LIFT = { day: 0.36, night: 0.16 } as const;
+const LIFT = { day: 0.3, night: 0.16 } as const;
 
 /** UnitAnchors plus where a vessel cuts and churns the water (bow, then stern), in model space. */
 export interface NavalAnchors extends UnitAnchors {

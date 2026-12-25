@@ -150,7 +150,8 @@ scored the game since.
 - From the command view a fight is small, and trees hide infantry.
 - Trips to the front are long and empty when the Airlift is not ready.
 - Hunting down the last buildings is slow. Money piles up against Recruit.
-- Tanks, riflemen, rocket troops and engineers differ by nation; every other vehicle, ship and aircraft is one model for
+- Tanks, riflemen, rocket troops and engineers differ by nation, and scout buggy, harvester and artillery carry each
+  nation's own fittings on one shared body; every other vehicle, ship and aircraft is one model for
   all. Closed cabs are crude. Distant crags are flat, some hulls overlap slightly, and snow falls on Iran if you choose it.
 - Seen from the ground, a battle of five nations draws up to 298 calls and 1.47 M triangles, just inside the contract's
   350 and 1.5 M; more detail there needs savings first.
