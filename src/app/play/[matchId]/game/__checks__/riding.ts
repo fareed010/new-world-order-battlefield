@@ -503,6 +503,16 @@ async function main(): Promise<void> {
     check(views.pilot?.unitId === ridden.id && Math.abs(ridden.y / S - y) <= 2, `Y does not fly the ridden unit to where the last one fell (${ridden.y / S} for ${y})`);
     check(Math.abs(dearer.y / S - home.y) < 8, 'a dearer unit flew instead of the ridden one');
     check(before - me.credits === 300, `the flight cost ${before - me.credits}`);
+    {
+      // Whoever lands looks at the enemy, and so does his unit.
+      const foes = (c as unknown as { landmarks(): { x: number; y: number; kind: string }[] }).landmarks().filter((l) => l.kind === 'enemy');
+      const { pilot } = views;
+      const ways = foes.map((l) => Math.atan2(l.y - ridden.y / S, l.x - ridden.x / S));
+      const off = (yaw: number) => Math.min(...ways.map((w) => Math.abs(Math.atan2(Math.sin(yaw - w), Math.cos(yaw - w)))));
+      check(foes.length > 0 && off(pilot!.lookYaw) < 0.1, `after the flight the look is ${off(pilot!.lookYaw).toFixed(2)} radians off the enemy`);
+      run(20);
+      check(off((ridden.heading * Math.PI) / 128) < 0.2, `after the flight the unit faces ${off((ridden.heading * Math.PI) / 128).toFixed(2)} radians past the enemy`);
+    }
 
     // The green ground while the Airlift is aimed is what the click is judged by, and an aim off it is shown the way.
     {

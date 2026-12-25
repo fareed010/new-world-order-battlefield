@@ -52,6 +52,9 @@ interface Parts {
 const PAVING = { dirt: 0, gravel: 1, asphalt: 2 } as const;
 /** Brightness of unexplored country seen from the ground, against the haze on the horizon. */
 const MIST = 0.72;
+/** Crowns part before the crosshair this far out at most, and at least, in tiles. */
+const GAZE_TILES = 9;
+const GAZE_LEAST = 5;
 /** An enemy this near (tiles) and this close to the line of aim has the leaves part before it. */
 const QUARRY_TILES = 14;
 const QUARRY_OFF = 0.8;
@@ -125,6 +128,7 @@ class Battlefield implements Terrain {
     const { focusX, focusZ } = frame.view;
     shared.uRider.value.set(focusX, this.heightAt(focusX, focusZ) + 0.2, focusZ, riding);
     this.partLeaves(frame);
+    this.clearGaze(frame);
     this.parts.parting.update(frame);
     tiles.update(frame);
     const sites = tiles.takeSites();
@@ -143,6 +147,23 @@ class Battlefield implements Terrain {
     litter.update(frame);
     furniture.update(frame, tiles, buildingsAppeared);
   }
+
+  /** Crowns part before whatever the crosshair rests on, so that in the woods a driver sees friends and enemies ahead of him. */
+  private clearGaze({ view, drive, camera, dt }: Frame): void {
+    const at = this.parts.shared.uGaze.value;
+    const seated = view.mode === 'third' || view.mode === 'first';
+    at.w += ((seated ? 1 : 0) - at.w) * (1 - Math.exp(-5 * dt));
+    if (at.w < 0.01) at.w = 0;
+    if (!seated) return;
+    const eye = camera.position;
+    const flat = Math.cos(view.lookPitch);
+    const far = drive && drive.unitId === view.followId ? Math.hypot(drive.aim.x - eye.x, drive.aim.y - eye.y, drive.aim.z - eye.z) : GAZE_TILES;
+    this.gaze += (Math.min(GAZE_TILES, Math.max(GAZE_LEAST, far)) - this.gaze) * (1 - Math.exp(-5 * dt));
+    at.x = eye.x + Math.cos(view.lookYaw) * flat * this.gaze;
+    at.y = eye.y + Math.sin(view.lookPitch) * this.gaze;
+    at.z = eye.z + Math.sin(view.lookYaw) * flat * this.gaze;
+  }
+  private gaze = 0;
 
   /** Leaves part before an enemy the player sees and aims at, as they do before the own unit. */
   private partLeaves(frame: Frame): void {

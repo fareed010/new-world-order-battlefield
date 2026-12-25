@@ -116,7 +116,10 @@ void main() {
 
   vec3 soil = mix( vec3( 0.15, 0.145, 0.115 ), min( textureLod( uPicture, p.xz / uSize, 2.0 ).rgb, vec3( 0.32 ) ), uPictured );
   soil = max( mix( vec3( dot( soil, vec3( 0.2126, 0.7152, 0.0722 ) ) ), soil, mix( 1.0, 1.35, uPictured ) ), 0.0 ) * ( 0.6 + 0.5 * broad + 0.45 * rough );
-  soil = mix( soil, vec3( 0.55, 0.58, 0.63 ), uSnow * 0.8 * smoothstep( 0.6, 0.9, n.y ) );
+  // Bare rock where it is steep, in beds; snow lies on its ledges too, only thinner.
+  float bed = textureLod( uNoise, vec2( land.r * 0.23, ( p.x + p.z ) / 60.0 ), blur ).r;
+  soil = mix( soil, vec3( 0.17, 0.163, 0.152 ) * ( 0.55 + 0.5 * rough + 0.5 * bed ), 0.85 * smoothstep( 0.72, 0.45, n.y ) * ( 1.0 - sea ) );
+  soil = mix( soil, vec3( 0.55, 0.58, 0.63 ), uSnow * 0.85 * smoothstep( 0.42, 0.78, n.y + 0.9 * ( rough - 0.5 ) + 0.5 * ( bed - 0.5 ) ) );
   soil = mix( soil, vec3( 0.045, 0.06, 0.07 ), sea );
   float open = clamp( 1.0 - 0.3 * land.g, 0.5, 1.15 );
   vec3 c = soil * ( uShade * open * ( 0.6 + 0.4 * n.y ) + uLight * max( dot( n, uSun ), 0.0 ) );

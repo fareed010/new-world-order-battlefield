@@ -262,6 +262,18 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     this.lookPitch = clamp(this.lookPitch + pitch, limit.min, limit.max);
   }
 
+  /** Bring the look back along a course and to its usual height, by this share of the way. */
+  level(share: number, yaw: number): void {
+    this.turn(turnBetween(this.lookYaw, yaw) * share, (START_PITCH[this.mode] - this.lookPitch) * share);
+  }
+
+  /** Turn look and hull to a direction at once. */
+  face(yaw: number): void {
+    this.level(1, yaw);
+    this.turnTo = headingOfYaw(yaw);
+  }
+  private turnTo: number | null = null;
+
   /** The look with the last shot's kick in it. */
   get shownPitch(): number {
     return this.lookPitch + this.kick;
@@ -311,7 +323,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     }
     // Until the player takes over, and again once the hands have been off for a while, the unit follows its
     // own orders and shoots back by itself.
-    const wants = this.abilityAsked || this.trigger || this.sight || Math.hypot(this.ahead, this.side) >= 0.2;
+    const wants = this.abilityAsked || this.turnTo !== null || this.trigger || this.sight || Math.hypot(this.ahead, this.side) >= 0.2;
     if (wants) this.inputTick = sim.tick;
     const idle = sim.tick - this.inputTick > IDLE_RELEASE_S * sim.config.tickRateHz;
     if (!this.driving) {
@@ -336,6 +348,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     let { heading } = this.sent;
     const throttle = s ? s.throttle : 0;
     if (s) heading = s.heading;
+    else if (this.turnTo !== null) heading = this.turnTo;
     else if (sim.tick - this.facedTick >= FACE_EVERY_TICKS) {
       // Standing: the body follows the look (a tank only swings its turret, and that is drawn anyway).
       const to = headingOfYaw(this.lookYaw);
@@ -348,6 +361,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     this.saidTick = sim.tick;
     this.sent = { tick: sim.tick + this.host.lag(), heading, throttle };
     this.inputs.push(this.sent);
+    this.turnTo = null;
   }
 
   /** What has a turret, and every ship, stays as it is parked. */

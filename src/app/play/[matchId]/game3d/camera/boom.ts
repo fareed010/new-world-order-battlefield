@@ -33,6 +33,8 @@ const STEP = 0.08;
 /** The camera keeps this far off a wall behind it. */
 const SKIN = 0.1;
 const SHORTEST = 0.35;
+/** Another unit pulls the camera no nearer than this: from here it looks over that unit instead (clearOfHulls), with its own still before it. */
+const OVER_HULLS = 1.1;
 
 export function insideBlock(b: Block, x: number, y: number, z: number): boolean {
   return y < b.top && x > b.x0 - SKIN && x < b.x1 + SKIN && z > b.z0 - SKIN && z < b.z1 + SKIN;
@@ -87,7 +89,7 @@ export function reachPastHulls(pivot: Point3, dir: Point3, length: number, hulls
     for (let d = STEP; d < reach + STEP; d += STEP) {
       const at = Math.min(d, reach);
       if (!insideHull(h, pivot.x - dir.x * at, pivot.y - dir.y * at, pivot.z - dir.z * at)) continue;
-      reach = Math.max(Math.min(SHORTEST, length), at - STEP);
+      reach = Math.max(Math.min(OVER_HULLS, length), at - STEP);
       break;
     }
   }

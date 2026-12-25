@@ -107,6 +107,9 @@ const COURSE_ANGLE = 0.6;
 /** Seconds without a look around after which the view turns with the road, and how fast it does. */
 const COURSE_LOOK_S = 1.5;
 const COURSE_LOOK_RATE = 1.6;
+/** Nobody drives this many tiles in a tick: he was flown. Enemies in sight this near are what he turns to. */
+const LEAP_TILES = 3;
+const FOE_NEAR = 24;
 
 /** The ridden unit counts as under attack for this long after a hit. */
 const UNDER_FIRE_S = 5;
@@ -779,6 +782,7 @@ export class ViewControl {
       return;
     }
     if (p.afterStep(nowMs)) {
+      this.landed(p);
       this.record?.afterStep();
       this.selfDrive.afterStep(p);
       this.squad.afterStep(p.drive);
@@ -801,6 +805,30 @@ export class ViewControl {
     this.applyInput();
     this.host.changed();
   }
+
+  /** Set down somewhere else by the Airlift, the unit and its rider turn to the nearest enemy in sight, or else to where the enemy is known to be. */
+  private landed(p: Pilot): void {
+    const u = p.unit;
+    if (!u) return;
+    const was = this.stood;
+    this.stood = { id: u.id, x: u.x, y: u.y };
+    if (was?.id !== u.id || Math.hypot(u.x - was.x, u.y - was.y) < LEAP_TILES * SUBTILES_PER_TILE) return;
+    const { sim, nationId } = this.host;
+    const [x, z] = [u.x / SUBTILES_PER_TILE, u.y / SUBTILES_PER_TILE];
+    let to: { x: number; y: number } | null = null;
+    let least = FOE_NEAR;
+    const nearer = (at: { x: number; y: number }) => {
+      const d = Math.hypot(at.x - x, at.y - z);
+      if (d < least) [to, least] = [at, d];
+    };
+    for (const e of sim.state.entities) if (e.hp > 0 && e.transportId === null && sim.isHostile(nationId, e.ownerId) && !sim.isTechStructure(e) && this.host.sees(e)) nearer({ x: (e.x / SUBTILES_PER_TILE) + (e.kind === 'structure' ? e.tileW / 2 : 0), y: (e.y / SUBTILES_PER_TILE) + (e.kind === 'structure' ? e.tileH / 2 : 0) });
+    if (!to) {
+      least = Infinity;
+      for (const l of this.host.landmarks()) if (l.kind === 'enemy') nearer(l);
+    }
+    if (to) p.face(Math.atan2((to as { y: number }).y - z, (to as { x: number }).x - x));
+  }
+  private stood: { id: EntityId; x: number; y: number } | null = null;
 
   private takeOver(id: EntityId): void {
     const unit = this.host.driveable().find((e) => e.id === id);
@@ -862,7 +890,7 @@ export class ViewControl {
     pilot.frame(dtMs / 1000, alpha);
     if (pilot.ahead || pilot.side) this.learn('drive', dtMs / 1000);
     if (this.course && nowMs - this.lookedMs > COURSE_LOOK_S * 1000 && !pilot.trigger && !pilot.sight)
-      pilot.turn(turnBetween(pilot.lookYaw, pilot.drive.yaw) * (1 - Math.exp((-dtMs / 1000) * COURSE_LOOK_RATE)), 0);
+      pilot.level(1 - Math.exp((-dtMs / 1000) * COURSE_LOOK_RATE), pilot.drive.yaw);
     view.lookYaw = pilot.lookYaw;
     view.lookPitch = pilot.shownPitch;
     view.sight = pilot.sight ? (pilot.mode === 'first' ? this.sightStrength(pilot) : 1) : 0;

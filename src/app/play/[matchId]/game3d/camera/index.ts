@@ -41,6 +41,13 @@ const LEAST_GAP = 0.04;
 const STILE = 0.2;
 /** The models' own boom frames the unit tightly; this keeps all of it above the bottom of the picture. */
 const BOOM = { length: 1.35, height: 0.8 } as const;
+/**
+ * The driven unit stays in the picture however the player looks. Looking up, the camera stays behind it instead of sinking into the ground, and
+ * goes down until the unit's roof is no farther below the middle of the picture than `roof` (share of half its height). Where the ground or another
+ * hull stops it, it comes as near as `nearest` tiles until that share is `near`; what is still missing to `edge` the picture widens by.
+ */
+const KEEP = { roof: 0.55, near: 0.62, edge: 0.8, widest: 66, nearest: 0.5, step: 0.12, ease: 9 } as const;
+const ROOF = 0.3;
 /** What another unit's bounding circle leaves for its body: half its length and half its width. */
 const BODY = { long: 0.85, wide: 0.45 } as const;
 /** Nothing solid comes nearer to a rider's eye than this. */
@@ -90,6 +97,9 @@ class Rig implements CameraRig {
   private readonly floorAt = (x: number, z: number): number => this.floor(x, z);
   private readonly solidAt = (x: number, z: number): number => this.solid(x, z);
   private sight = 0;
+  private readonly back = new Vector3();
+  /** Degrees the picture is widened by to keep the unit in it. */
+  private widened = 0;
   private snapNext = true;
   private orbiting = false;
   // Eased copy of the logical camera.
@@ -304,16 +314,66 @@ class Rig implements CameraRig {
     this.toPivot.divideScalar(-aside || 1);
     this.pivot.copy(this.body).addScaledVector(this.toPivot, -boomReach(this.body, this.toPivot, aside, this.blocks, this.blockCount, this.floorAt, 0, this.solidAt));
 
-    const free = boomReach(this.pivot, this.dir, boom, this.blocks, this.blockCount, this.floorAt, undefined, this.solidAt);
-    const open = Math.min(free, reachPastHulls(this.pivot, this.dir, boom, this.hulls, this.hullCount));
+    const level = Math.min(view.lookPitch, 0);
+    this.back.set(Math.cos(view.lookYaw) * Math.cos(level), Math.sin(level), Math.sin(view.lookYaw) * Math.cos(level));
+    const free = boomReach(this.pivot, this.back, boom, this.blocks, this.blockCount, this.floorAt, undefined, this.solidAt);
+    const roof = p.y + (unit ? (this.ctx.modules.units!.sizeOf(unit.typeId)?.height ?? ROOF) : ROOF);
+    const open = this.downhill(Math.min(free, reachPastHulls(this.pivot, this.back, boom, this.hulls, this.hullCount)), view.lookPitch, roof);
     // In at once when a wall is in the way, quickly for a passing unit, and out again gently.
     if (snap || this.reach === 0) this.reach = open;
     else this.reach = Math.min(free, this.reach + (open - this.reach) * (1 - Math.exp((open < this.reach ? -22 : -4) * dt)));
-    this.at.copy(this.pivot).addScaledVector(this.dir, feel.shove - this.reach);
+    this.at.copy(this.pivot).addScaledVector(this.back, feel.shove - this.reach);
     this.at.y += feel.lift * 0.8;
+    this.goDown(view.lookPitch, roof);
     this.at.y = Math.max(clearOfHulls(this.hulls, this.hullCount, this.at.x, this.at.y, this.at.z), this.floor(this.at.x, this.at.z));
-    this.fov = MathUtils.lerp(THIRD_FOV, THIRD_SIGHT_FOV, this.sight) + feel.fov;
+    const widen = this.missing(view.lookPitch, roof);
+    this.widened += (widen - this.widened) * (snap ? 1 : 1 - Math.exp(-KEEP.ease * dt));
+    this.fov = MathUtils.lerp(THIRD_FOV + this.widened, THIRD_SIGHT_FOV, this.sight) + feel.fov;
     this.lookOut(p.roll * Math.cos(view.lookYaw - p.yaw) * handling.leanThird);
+  }
+
+  /** How far before the camera the unit is, along the look on the ground. */
+  private ahead2d(): number {
+    const { dir, pose: p, at } = this;
+    return Math.max(0.05, ((p.x - at.x) * dir.x + (p.z - at.z) * dir.z) / Math.hypot(dir.x, dir.z));
+  }
+
+  /** With rising ground at the unit's back the camera would climb it until only the view beyond the unit is left: the reach from which its roof still shows. */
+  private downhill(reach: number, pitch: number, roof: number): number {
+    const { pivot, back, hulls, hullCount } = this;
+    const flat = Math.hypot(back.x, back.z);
+    const most = Math.tan(Math.atan(KEEP.near * Math.tan(MathUtils.degToRad(THIRD_FOV / 2))) - pitch);
+    let best = Math.min(reach, KEEP.nearest);
+    let least = Infinity;
+    for (let d = reach; d > KEEP.nearest; d -= KEEP.step) {
+      const [x, z] = [pivot.x - back.x * d, pivot.z - back.z * d];
+      const low = Math.max(this.floor(x, z), roof + d * flat * most);
+      const over = (clearOfHulls(hulls, hullCount, x, low, z) - roof) / (d * flat) - most;
+      if (over < 0.01) return d;
+      if (over >= least) continue;
+      least = over;
+      best = d;
+    }
+    return best;
+  }
+
+  /** Lower the camera until the unit's roof is inside the picture, unless that would end in a building. */
+  private goDown(pitch: number, roof: number): void {
+    const { at } = this;
+    const below = Math.atan(KEEP.roof * Math.tan(MathUtils.degToRad(THIRD_FOV / 2)));
+    const most = roof + this.ahead2d() * Math.tan(below - pitch);
+    if (at.y <= most) return;
+    const y = at.y;
+    at.y = MathUtils.lerp(Math.max(most, this.solid(at.x, at.z)), y, this.sight);
+    for (let i = 0; i < this.blockCount; i++) if (insideBlock(this.blocks[i], at.x, at.y, at.z)) at.y = y;
+  }
+
+  /** Degrees the picture has to widen by for the roof to be in it. */
+  private missing(pitch: number, roof: number): number {
+    const below = pitch + Math.atan2(this.at.y - roof, this.ahead2d());
+    if (below <= 0) return 0;
+    const half = Math.atan(Math.tan(Math.min(below, 1.2)) / KEEP.edge);
+    return MathUtils.clamp(MathUtils.radToDeg(half) * 2 - THIRD_FOV, 0, KEEP.widest - THIRD_FOV);
   }
 
   /** Turn the camera along the look, leaning by `lean` and shaken by the ride. */

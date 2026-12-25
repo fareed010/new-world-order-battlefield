@@ -124,4 +124,36 @@ for (const id of ['gbr', 'irn', 'jpn'] as const) {
   }
   assert(over > 100, 'end of a match: the circle meets no building');
 }
+{
+  // However far up or down the rider looks, alone or in a crowd, on level ground or with a hill at his back, the roof of his unit stays in the picture.
+  // (With a hull close behind on higher ground there is no place for the camera from which it could for a look at the sky.)
+  const roof = 0.3;
+  const size = { radius: 0.45, height: roof };
+  const anchors = { muzzles: [], eye: new Vector3(0.12, 0.34, 0), boomLength: 1.8, boomHeight: 0.65, hasTurret: true, motion: 'tracked', eyeOn: 'turret', turretPivot: new Vector3() };
+  const crowd = Array.from({ length: 24 }, (_, i) => ({ id: i + 2, typeId: 'tank', x: 40 + (i % 5) * 0.85 - 1.7, z: 40 + Math.floor(i / 5) * 0.5 - 1 })).filter((o) => Math.hypot(o.x - 40, o.z - 40) > 0.4);
+  const at = new Vector3();
+  for (const [name, slope, others, up] of [['alone', 0, [], 0.5], ['in a crowd', 0, crowd, 0.5], ['before a hill', 0.3, [], 0.5], ['in a crowd before a hill', 0.3, crowd, 0.2]] as const) {
+    const heightAt = (x: number) => (40 - x) * slope;
+    const poseOf = (id: number) => others.find((o) => o.id === id) ?? { x: 40, z: 40 };
+    const units = {
+      pose: (id: number, out: { x: number }) => !!Object.assign(out, { yaw: 0, pitch: 0, roll: 0, turretYaw: 0, barrelPitch: 0 }, { x: poseOf(id).x, z: poseOf(id).z, y: heightAt(poseOf(id).x) }),
+      anchors: () => anchors,
+      sizeOf: () => size,
+    };
+    const rig = create({ terrain: { waterLevel: -100, heightAt }, modules: { units } } as unknown as ModuleContext);
+    const camera = new PerspectiveCamera(50, 16 / 9);
+    const view = { mode: 'third', followId: 1, lookYaw: 0, lookPitch: 0, sight: 0, focusX: 0, focusZ: 0, altitude: 0, globeBlend: 0 };
+    const frame = { view, camera, cam: { x: 0, y: 0, zoom: 1, viewW: 1600, viewH: 900 }, dt: 0.016, nowMs: 0, reducedMotion: true, units: others.map((o) => ({ ...o, x: o.x * 256, y: o.z * 256 })), structures: [], remembered: [], sim: { getEntity: () => ({ id: 1, typeId: 'tank', lastFireTick: 0 }), getUnitDef: () => undefined }, fx: { hits: new Map(), shots: [], deaths: [], strikes: [] } } as unknown as Frame;
+    let lowest = 1;
+    let widest = 0;
+    for (view.lookPitch = -1.05; view.lookPitch <= up; view.lookPitch += 0.05) {
+      rig.update(frame);
+      at.set(40, heightAt(40) + roof, 40).project(camera);
+      lowest = Math.min(lowest, at.y);
+      widest = Math.max(widest, camera.fov);
+    }
+    console.log(`${name}: the roof is never lower than ${lowest.toFixed(2)} (-1 = bottom of the picture), view at most ${widest.toFixed(0)} degrees`);
+    assert(lowest > -0.85, `${name}: the driven unit leaves the picture`);
+  }
+}
 console.log('walls: ok');

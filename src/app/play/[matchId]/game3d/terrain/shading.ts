@@ -66,6 +66,8 @@ export interface SharedUniforms {
   uRider: { value: Vector4 };
   /** The enemy in the driver's sights (xyz), and how far the leaves before it have parted (0..1). */
   uQuarry: { value: Vector4 };
+  /** Where the crosshair rests (xyz), near enough for crowns to matter, and how far those in the middle of the view have parted (0..1). */
+  uGaze: { value: Vector4 };
   /** How far trees have ducked for the player who looks down on them, per tile (parting.ts). */
   uParted: { value: Texture | null };
   /** What lies under the fog of war looks like: a faded map from above, mist from eye level (0..1). */
@@ -98,6 +100,7 @@ export function sharedUniforms(width: number, height: number, tiles: Texture, he
     uPaving: { value: paving },
     uRider: { value: new Vector4() },
     uQuarry: { value: new Vector4() },
+    uGaze: { value: new Vector4() },
     uParted: { value: null },
     uMist: { value: new Color(0, 0, 0) },
     uAtEyeLevel: { value: 0 },
@@ -123,6 +126,7 @@ uniform float uAroundSpan;
 uniform float uCharted;
 uniform vec4 uRider;
 uniform vec4 uQuarry;
+uniform vec4 uGaze;
 uniform sampler2D uParted;
 const vec3 UNSEEN = vec3(0.009, 0.0125, 0.0185);
 // Quadratic B-spline over the tile grid: round-edged fog instead of diamonds.
@@ -202,12 +206,23 @@ float clearOf(vec4 foot, vec3 end) {
   float over = cameraPosition.y + way.y * t - foot.y - foot.w;
   return max(max(smoothstep(reach, reach + 0.06, gap), smoothstep(0.0, 0.06, over)), smoothstep(0.96, 1.0, t));
 }
+// The same for the middle of the view, which widens with distance: 0 = the crown stands before what is round the crosshair.
+float besideGaze(vec4 foot) {
+  vec3 way = uGaze.xyz - cameraPosition;
+  float reach = max(length(way.xz), 0.1);
+  float along = dot(foot.xz - cameraPosition.xz, way.xz) / reach;
+  float gap = distance(foot.xz, cameraPosition.xz + way.xz / reach * along);
+  float wide = 0.3 * foot.w + 0.09 * along;
+  float over = cameraPosition.y + way.y * along / reach - 0.07 * along - foot.y - foot.w;
+  return max(max(smoothstep(wide, wide + 0.1 + 0.05 * along, gap), smoothstep(-0.05, 0.05, over)), max(step(along, 0.0), smoothstep(reach - 0.5, reach, along)));
+}
 // A plant goes or stays as a whole: one that lost only the leaves in the way would be a bare pole.
 float standing(vec4 foot) {
   if (uRider.w < 0.5) return 1.0;
   float left = clearOf(foot, uRider.xyz);
   // An eye inside a crown sees nothing else.
   left = min(left, smoothstep(0.14, 0.2, distance(foot.xz, cameraPosition.xz) - 0.32 * foot.w));
+  if (uGaze.w > 0.0) left = min(left, mix(1.0, besideGaze(foot), uGaze.w));
   return uQuarry.w > 0.0 ? min(left, mix(1.0, clearOf(foot, uQuarry.xyz), uQuarry.w)) : left;
 }
 // How much of its height a plant keeps while the player looks down: trees duck for whoever is among them, and what grows no
