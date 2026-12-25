@@ -164,6 +164,33 @@ const usa = { leadUnit: leadUnitOf('usa'), attackArmyCount: 25, attackArmyStreng
   check(/(Train \d+|[Bb]uild an? )/.test(String(seat.told?.text)) && /3 of 30 units there/.test(String(seat.told?.status)) && !/forming/.test(String(seat.told?.text)), `the seat is told "${seat.told?.text}" with "${seat.told?.status}"`);
 }
 
+{
+  // Review 3: $9,300 in the bank, the base overrun, and nothing bright to press.
+  const razed: Record<string, number>[] = [{ refinery: 0 }, { war_factory: 0, refinery: 0 }, { barracks: 0, refinery: 0 }, { war_factory: 0, barracks: 0 }, { war_factory: 0, barracks: 0, refinery: 0 }, { power_plant: 1, radar: 0 }];
+  for (const loss of razed) for (const harvesters of [0, 2]) for (const fight of ['base', 'harvester', 'army']) for (const strength of [0, 12, 60]) for (const credits of [2600, 9300]) {
+    const r = look({ owned: { ...OPENING, ...loss }, credits, more: { harvesters, fight, attackArmyCount: strength, attackArmyStrength: strength } });
+    check(r.bright.length === 1, `$${credits} in a fight and nothing to press: ${JSON.stringify({ loss, harvesters, fight, strength })} "${r.line}" [${r.buttons.map((b) => `${b.label}/${b.tone}`).join(', ')}]`);
+  }
+  // A power station is a step to something: it is asked for only when that needs it, and says so.
+  const spare = look({ owned: OPENING, credits: 4000, spare: 85, more: usa });
+  check(!offers(spare, /Power Plant/), `85 power to spare and a Power Plant asked for: ${spare.line}`);
+  for (const credits of [2600, 6000, 30000]) for (const power of [0, 5, 40, 85, 95]) for (const owned of [OPENING, { ...OPENING, airfield: 1 }, { ...OPENING, airfield: 1, tech_center: 1 }]) {
+    const r = look({ owned, credits, spare: power, more: usa });
+    const plant = r.buttons.find((b) => /^Build Power Plant/.test(b.label));
+    if (plant) check(/ for /.test(plant.label) || /Power Plant/.test(r.line), `a Power Plant with no reason, ${power} to spare: ${plant.label} "${r.line}"`);
+  }
+  // The seat: during an attack, and with the army behind the driver, B's plate names what the line has there.
+  const attack = { attackArmyCount: 30, attackArmyStrength: 30, onOrder: () => undefined };
+  const during = look({ owned: OPENING, credits: 6000, more: { ...attack, attackUnderway: { live: 30, sent: 30, losing: false }, fight: 'army' } });
+  check(/^Train \d+ /.test(String(during.told?.text)) && during.told?.unitId === 'light_tank' && offers(during, /^Train .*Light Tank/), `an attack runs, the seat is told "${during.told?.text}" and the line has ${during.buttons.map((b) => b.label).join(', ')}`);
+  const onTheWay = look({ owned: OPENING, credits: 9000, more: { ...attack, attackUnderway: { live: 30, sent: 30, losing: false, gathering: true } } });
+  check(/^Train \d+ Light Tanks/.test(String(onTheWay.told?.text)) && /Light Tank/.test(String(onTheWay.bright[0]?.label)), `an attack on its way, the seat is told "${onTheWay.told?.text}" and the line has ${onTheWay.bright[0]?.label}`);
+  const leading = look({ owned: OPENING, credits: 6000, more: { ...attack, withYou: 20 } });
+  check(/(Train \d+|[Bb]uild an?) /.test(String(leading.told?.text)) && !!(leading.told?.unitId ?? leading.told?.build), `he leads the army and the seat is told "${leading.told?.text}"`);
+  const ready = look({ owned: { ...OPENING, airfield: 1, tech_center: 1 }, credits: 300, more: { ...attack, attackArmyStrength: 90 } });
+  check(ready.told?.ready === 'call', `an army that is ready, and the seat is told ${JSON.stringify(ready.told)}`);
+}
+
 // The opening: the line that names a building says what is missing while it is too dear, and what trains is told once.
 {
   const start = (state: State) => {

@@ -11,7 +11,7 @@ import { closeness, passing } from '../../game3d/shotPath';
 import { PadReader, stickOf, type PadLike } from '../gamepad';
 import { Gunnery } from '../gunnery';
 import { driveBoxes } from '../driveHud';
-import { DANGER, NUMBER_HALF, dangerPlace, numbersEnd, sightOf } from '../gunHud';
+import { DANGER, NUMBER_HALF, RANGE_HALF, dangerPlace, numbersEnd, numbersFrom, sightOf } from '../gunHud';
 import { tacMapBox } from '../tacMap';
 import { Pilot, type PilotEyes } from '../pilot';
 
@@ -199,8 +199,16 @@ for (const [w, h] of [[390, 844], [844, 390], [360, 640], [360, 780], [430, 932]
     check(numbersEnd(w, h, true) - NUMBER_HALF >= box.y1 && numbersEnd(w, h, true) < h / 2 - 40, `${w}x${h}: a damage number rises to ${numbersEnd(w, h, true)}, over '${lines.join(' / ')}' that ends at ${box.y1}`);
     check(name !== 'bare' || lines.join(' ').includes('BACK OFF'), `${w}x${h}: the warning lost its advice`);
   }
+  for (const noted of [false, true]) check(numbersFrom(h, noted) >= numbersEnd(w, h, true), `${w}x${h}: a damage number starts at ${numbersFrom(h, noted)}, over the place where it ends`);
   const map = tacMapBox(w, h);
   check(map.x1 <= w + 6 && (map.x1 <= hull.x0 || map.y0 >= hull.y1), `${w}x${h}: the round map touches the hull panel`);
+}
+
+// Review 3: 'FLANK' stood over the range beside the crosshair.
+for (const [w, h] of [[390, 844], [844, 390], [360, 640], [667, 375], [1024, 600], [1366, 768], [1920, 1080], [2560, 1440]]) {
+  const top = h / 2 - RANGE_HALF;
+  check(numbersFrom(h, true) + 21 + 9 <= top, `${w}x${h}: the word under a damage number is over the range`);
+  check(numbersFrom(h, false) + NUMBER_HALF <= top, `${w}x${h}: a damage number is over the range`);
 }
 
 if (failures) process.exit(1);

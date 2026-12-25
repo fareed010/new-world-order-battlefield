@@ -49,6 +49,7 @@ import {
   type LockstepTransport,
   airliftRefusal,
   type MapEvent,
+  isTilePassable,
 } from '@/engine';
 import { AIRLIFT } from '@/config/supportPowers';
 import { WORLD_MAP_ID } from '@/config/maps/catalog';
@@ -126,7 +127,8 @@ import type { Course } from './selfDrive';
 import type { RideOption } from './rideChoice';
 import type { SquadOrder } from './squad';
 import { cardUsable, cursorCard, deckCards, deckTabOf, missingStructure, moveCursor, nextDeckTab, type DeckTab } from './buildDeck';
-import type { DeckPadAct } from './gamepad';
+import { PAD, type DeckPadAct } from './gamepad';
+import { mapEventLine } from './mapEventText';
 import {
   POWER_DUTY,
   RALLY_DUTY,
@@ -343,6 +345,8 @@ export interface HudSnapshot {
   fight?: 'base' | 'harvester' | 'army' | null;
   /** Units in a fight far from home that nobody leads (0 = none): Field orders ask whether they attack or pull back. */
   engaged?: number;
+  /** Units called back that are not home yet (0 = none): a new attack waits for them. */
+  comingHome?: number;
   /** While shots fall on the base: fighting units too far away to help that can be called home (defendBase). */
   defenders?: number;
   /** Units in the last one-tap ATTACK force that was wiped out (0: none): Field orders' rebuild lesson. */
@@ -770,10 +774,16 @@ const UNIT_ALERT_KINDS: ReadonlySet<string> = new Set(['units_attack']);
 const HUD_ALERTS = 3;
 /** An attack within this many tiles of the ridden unit is its own fight. */
 const OWN_FIGHT_TILES = 5;
+const CAMERA_FOLLOWS = ': the camera follows them';
 /** An alert this near a unit in trouble is about that unit's fight. */
 const HELP_FIGHT_TILES = 10;
 /** A place picked on the map this near (tiles) to a known enemy base is an attack on it. */
 const PICKED_ENEMY_TILES = 10;
+/** A place this near (tiles) is no outing any more, and how far round the middle of the way open ground is looked for. */
+const OUTING_NEAR = 6;
+const OUTING_SEARCH = 14;
+/** An attack under which a building fell this lately is getting somewhere. */
+const RAZING_TICKS = 15 * TICK_RATE_HZ;
 /** Minimap ring at the latest attacked spot. */
 const ALERT_RING_MS = 3_000;
 /** Enemies this near (tiles) to a unit of the one-tap ATTACK are in the fight with it. */
@@ -1329,6 +1339,9 @@ export class GameController {
         if (this.sim.state.phase === 'running' && !this.catchingUp) this.loop.issue({ type: 'RELEASE_UNIT', unitId });
       },
       landmarks: () => this.landmarks(),
+      outing: () => this.outing(),
+      ended: (eventId) => this.eventEnd(eventId),
+      driveKey: () => (this.touchInput || window.matchMedia('(pointer: coarse)').matches ? null : this.views.onPad ? PAD.course.name : 'R'),
       alertPlace: () => this.alertPlace(),
       graver: (of) => this.graverAlert(of),
       sees: (e) => isEntityVisibleTo(this.sim, this.viewVisibility(), this.localNationId, e),
@@ -2346,13 +2359,14 @@ export class GameController {
       if (d < nearest) [seen, nearest] = [at, d];
     }
     const { tile, remnants } = this.enemyDirection();
-    if (seen) marks.push({ x: seen.x, y: seen.y, label: 'ENEMY', name: 'the enemy', color: HOSTILE, far: true, weight: 3, kind: 'enemy' });
-    if (tile && (!seen || Math.hypot(tile.x - seen.x, tile.y - seen.y) > 12)) marks.push({ x: tile.x + 0.5, y: tile.y + 0.5, ...(remnants ? { label: 'LAST ENEMIES', name: 'the last enemies' } : { label: 'ENEMY HQ', name: 'the enemy HQ' }), color: HOSTILE, far: true, weight: 4, kind: 'enemy' });
+    const early = !!pilot && !remnants && !this.attackGroup.length && this.armyStrength(this.ownCommandableUnits((e) => this.isCombatUnit(e))) < this.readyAt();
+    if (seen) marks.push({ x: seen.x, y: seen.y, label: 'ENEMY', name: 'the enemy', color: HOSTILE, far: true, weight: 3, kind: 'enemy', early });
+    if (tile && (!seen || Math.hypot(tile.x - seen.x, tile.y - seen.y) > 12)) marks.push({ x: tile.x + 0.5, y: tile.y + 0.5, ...(remnants ? { label: 'LAST ENEMIES', name: 'the last enemies' } : { label: 'ENEMY HQ', name: 'the enemy HQ' }), color: HOSTILE, far: true, weight: 4, kind: 'enemy', early });
     const a = this.latestPlacedAlert(ATTACK_ALERT_KINDS);
     if (a && performance.now() - a.atMs < COMPASS_ALERT_MS) marks.push({ x: a.tileX! + 0.5, y: a.tileY! + 0.5, label: 'UNDER ATTACK', name: 'the attack', color: WARN, far: true, weight: 5, kind: 'fight' });
     const event = currentMapEvent(this.sim);
     const spot = event && eventTile(event, pilot ? { x: pilot.drive.x, y: pilot.drive.z } : event);
-    if (event && spot) marks.push({ x: spot.x + 0.5, y: spot.y + 0.5, label: MAP_EVENTS[event.kind].name.toUpperCase(), name: `the ${MAP_EVENTS[event.kind].name}`, color: EVENT_COLOR, far: true, weight: 2, kind: event.kind === 'supply' ? 'crate' : 'place' });
+    if (event && spot) marks.push({ x: spot.x + 0.5, y: spot.y + 0.5, label: MAP_EVENTS[event.kind].name.toUpperCase(), name: `the ${MAP_EVENTS[event.kind].name}`, color: EVENT_COLOR, far: true, weight: 2, kind: event.kind === 'supply' ? 'crate' : 'place', eventId: event.id });
     this.landmarkCache = { tick, marks };
     return marks;
   }
@@ -2380,7 +2394,44 @@ export class GameController {
     if (!event) return { x: x + 0.5, y: y + 0.5, ...(a.kind === 'ore_low' ? { label: 'fresh ore', kind: 'place' } : ATTACK_ALERT_KINDS.has(a.kind) || UNIT_ALERT_KINDS.has(a.kind) || a.kind === 'major_attack' ? { label: 'the attack', kind: 'fight' } : { label: 'the place of the alert', kind: 'place' }) };
     const p = this.views.pilot?.drive;
     const at = eventTile(event, p ? { x: p.x, y: p.z } : event);
-    return { x: at.x + 0.5, y: at.y + 0.5, label: `the ${MAP_EVENTS[event.kind].name}`, kind: event.kind === 'supply' ? 'crate' : 'place' };
+    return { x: at.x + 0.5, y: at.y + 0.5, label: `the ${MAP_EVENTS[event.kind].name}`, kind: event.kind === 'supply' ? 'crate' : 'place', eventId: event.id };
+  }
+
+  /** How an event on the map ended, as the alert tells it. */
+  private eventEnd(eventId: number): string {
+    const news = this.sim.getMapEventNews(-1).findLast((n) => n.eventId === eventId && n.what === 'over');
+    const line = news && mapEventLine(news, this.localNationId, (id) => this.sim.findPlayer(id)?.name ?? id);
+    return line ? line.text : 'It is over';
+  }
+
+  /** ViewHost.outing: the nearest neutral building known on the own half of the map, else a look-out halfway to the enemy; null once there. */
+  private outing(): Course | null {
+    const u = this.views.pilot?.unit;
+    const home = this.sim.findPlayer(this.localNationId)?.spawn;
+    const { tile } = this.enemyDirection();
+    if (!u || !home || !tile || u.naval) return null;
+    const [ux, uy] = [u.x / SUBTILES_PER_TILE, u.y / SUBTILES_PER_TILE];
+    const start = { x: Math.floor(ux), y: Math.floor(uy) };
+    const open = (x: number, y: number) => u.layer === 'air' || (isTilePassable(this.sim.state, x, y) && this.sim.sameGroundRegion(start, { x, y }));
+    let best: Course | null = null;
+    let least = Infinity;
+    for (const m of this.memory.values()) {
+      if (m.ownerId !== NEUTRAL_OWNER_ID || !this.sim.isTechStructure(m)) continue;
+      const at = { x: m.x / SUBTILES_PER_TILE + m.tileW / 2, y: m.y / SUBTILES_PER_TILE + m.tileH / 2 };
+      const d = Math.hypot(at.x - ux, at.y - uy);
+      if (d <= OUTING_NEAR || d >= least || Math.hypot(at.x - home.x, at.y - home.y) > Math.hypot(at.x - tile.x, at.y - tile.y)) continue;
+      const name = this.sim.getStructureDef(m)?.name;
+      if (name) [best, least] = [{ ...at, label: `the ${name}`, kind: 'place' }, d];
+    }
+    if (best) return best;
+    const mid = { x: Math.round((home.x + tile.x) / 2), y: Math.round((home.y + tile.y) / 2) };
+    for (let r = 0; r <= OUTING_SEARCH; r++)
+      for (let y = mid.y - r; y <= mid.y + r; y++)
+        for (let x = mid.x - r; x <= mid.x + r; x++) {
+          if (Math.max(Math.abs(x - mid.x), Math.abs(y - mid.y)) !== r || !this.inMap({ x, y }) || !open(x, y)) continue;
+          return Math.hypot(x - ux, y - uy) <= OUTING_NEAR ? null : { x: x + 0.5, y: y + 0.5, label: 'the look-out halfway to the enemy', kind: 'place' };
+        }
+    return null;
   }
 
   /** The latest attack, when it is the one the ridden unit is in. */
@@ -2493,7 +2544,7 @@ export class GameController {
       touch,
       marks: this.views.compass(),
       mayDrive: !!unit && this.canCommand(unit),
-      course: this.views.course ? { label: this.views.course.label, on: true } : ((to) => to && { label: to.label, on: false })(this.views.courseAhead()),
+      course: this.views.course ? { label: this.views.course.label, on: true } : ((to) => to && { label: to.early ? `${to.label}, too strong yet` : to.label, on: false })(this.views.courseAhead()),
       lessons: this.views.lessons,
       nextName: next ? (this.sim.getUnitDef(next)?.name ?? null) : null,
       unitMarks: this.unitMarks.marks,
@@ -2913,8 +2964,12 @@ export class GameController {
   private buildNext(): void {
     if (this.orderDefend) return this.defendBase();
     if (!this.orderBuild && this.orderTrain) return this.queueUnitSpread(this.orderTrain.unitId, this.orderTrain.count);
-    const next = this.orderBuild ?? this.repeatGoal;
-    if (next) this.pickDeckCard(next);
+    if (this.orderBuild) return this.pickDeckCard(this.orderBuild);
+    // What the orders save for is told, never bought: the line on screen does not name it as B's.
+    const me = this.sim.findPlayer(this.localNationId);
+    const goal = this.repeatGoal ? me?.techTree.structures[this.repeatGoal] : undefined;
+    const missing = me && goal ? goal.cost - me.credits : 0;
+    if (goal && missing > 0) this.notice(`Saving for ${withArticle(goal.name)}: $${missing.toLocaleString('en-US')} more`);
     else this.notice('Nothing to order right now: Z opens the build cards');
   }
 
@@ -3823,7 +3878,8 @@ export class GameController {
     // An idle force the push will send on again (attackPush) is still under way.
     if (!this.march && !(this.attackPush && !this.attackPush.manual) && live.every((e) => e.order === 'idle')) return null;
     const sent = this.attackGroup.length;
-    this.attackLosing = losingFight(live.length, sent, this.fightingStrength(live), this.strengthAgainst(live), this.attackLosing, this.attackGroupStrength);
+    const razing = this.sim.tick - this.razed.tick < RAZING_TICKS;
+    this.attackLosing = losingFight(live.length, sent, this.fightingStrength(live), this.strengthAgainst(live), this.attackLosing, this.attackGroupStrength, razing);
     return { live: live.length, sent, losing: this.attackLosing, gathering: !!this.march?.gathering, onTheWay: !!this.march?.onTheWay, inLine: this.march?.inLine ?? 0, struck: this.march?.underFire ?? false };
   }
 
@@ -3929,6 +3985,14 @@ export class GameController {
     this.uiListener?.();
   }
 
+  /** Buildings this nation has brought down, and when the last one fell. */
+  private razed = { count: 0, tick: -Infinity };
+
+  private watchRazed(): void {
+    const count = this.sim.findPlayer(this.localNationId)?.structuresKilled ?? 0;
+    if (count > this.razed.count) this.razed = { count, tick: this.sim.tick };
+  }
+
   /** The last word on the one-tap ATTACK (losingFight): it changes only when the fight clearly turns. */
   private attackLosing = false;
 
@@ -3980,6 +4044,7 @@ export class GameController {
       // so a backlog of announcer lines does not play at once when the player comes back.
       if (typeof document !== 'undefined' && document.hidden) getAudio().clearVoiceQueue();
     }
+    this.watchRazed();
     this.advanceMarch();
     if (this.party && !this.catchingUp && !this.pausedNow && this.sim.state.phase === 'running' && !this.party.step()) this.party = null;
     this.advanceAttackPush();
@@ -5624,6 +5689,11 @@ export class GameController {
     this.notice(`Scouting: ${this.sim.getUnitDef(best)?.name ?? 'a unit'} heads for the enemy base`);
   }
 
+  /** The strength a push needs now, as Field orders ask for it. */
+  private readyAt(): number {
+    return attackReadyUnits(this.knownEnemyDefences(), this.wipedPushMax, this.enemyArmyStrength(), this.enemyLevel(), this.enemyWorn());
+  }
+
   /**
    * Field orders' ATTACK (the final order's one tap): select every combat unit and attack-move them
    * to the target the order names (the nearest enemy HQ start, or the nearest enemy remnant), then
@@ -5638,7 +5708,7 @@ export class GameController {
     if (!army.length) return this.selectArmy(); // says where to build some
     const { tile } = this.enemyDirection();
     if (!tile || !this.inMap(tile)) return this.notice('No enemy to attack');
-    const readyAt = attackReadyUnits(this.knownEnemyDefences(), this.wipedPushMax, this.enemyArmyStrength(), this.enemyLevel(), this.enemyWorn());
+    const readyAt = this.readyAt();
     const strength = this.armyStrength(army);
     if (strength < readyAt && !confirmed) {
       const now = performance.now();
@@ -5685,7 +5755,7 @@ export class GameController {
     this.toggleFollowArmy(true);
     this.followArmy(0);
     const n = `${units.length} unit${units.length === 1 ? '' : 's'}`;
-    this.notice(first ? `${n} ${march.onTheWay ? 'moving up in line' : 'forming a line short of the enemy'}, then attacking together: the camera follows them` : `Attacking with ${n}: the camera follows them`);
+    this.notice(first ? `${n} ${march.onTheWay ? 'moving up in line' : 'forming a line short of the enemy'}, then attacking together${CAMERA_FOLLOWS}` : `Attacking with ${n}${CAMERA_FOLLOWS}`);
     this.uiListener?.();
   }
 
@@ -7575,7 +7645,8 @@ export class GameController {
     const lockedMcv = lockedUnits.find((e) => e.typeId === MCV_UNIT_ID && e.order === 'idle');
     const lockedTransports = this.selectedLoadedTransports(false);
     const roleHint = this.hint && performance.now() - this.hint.atMs <= (this.hint.ms ?? ROLE_HINT_MS) ? this.hint.text : null;
-    if (!roleHint) this.hint = null;
+    // From a seat no camera follows them.
+    if (!roleHint || (this.views.pilot && roleHint.endsWith(CAMERA_FOLLOWS))) this.hint = null;
 
     // Alliance victory: every nation in winnerMask won (winnerId is only the lowest-index winner).
     const winners = st.players.filter((p) => ((st.winnerMask >> p.index) & 1) === 1);
@@ -7601,6 +7672,7 @@ export class GameController {
       attackUnderway: this.attackUnderway(),
       fight: this.fight(),
       engaged: this.engaged().length,
+      comingHome: this.retreat ? this.liveOf(this.retreat.ids).length : 0,
       defenders: this.defenders(),
       powerProduced: me?.powerProduced ?? 0,
       powerConsumed: me?.powerConsumed ?? 0,

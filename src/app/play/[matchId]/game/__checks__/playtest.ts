@@ -608,7 +608,9 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     check(early.includes(buildUpText(20)) && !early.includes(ATTACK_ORDER_SHORT_TEXT), 'field orders: with a small force the line says to build up first');
     // In a fight the orders do not talk of money and buildings.
     const base = line({ attackArmyCount: 22, fight: 'base', credits: 90000 });
-    check(base.includes(BASE_FIGHT_TEXT) && !/>Build /.test(base), 'field orders: with the base under fire the line says so, with nothing to build');
+    check(base.includes(BASE_FIGHT_TEXT) && !/>Build (?!gun_turret)/.test(base) && />Build gun_turret</.test(base), 'field orders: with the base under fire and nothing to train the line offers a turret, and no other building');
+    const thin = line({ attackArmyCount: 22, fight: 'base', credits: 2000 });
+    check(thin.includes(BASE_FIGHT_TEXT) && !/>Build /.test(thin), 'field orders: with the base under fire and no money to spare the line says so, with nothing to build');
     const ore = line({ attackArmyCount: 22, fight: 'harvester', defenders: 12, onDefend: () => {} });
     check(ore.includes(HARVESTER_FIGHT_TEXT) && />Defend \(12\)</.test(ore), 'field orders: a harvester under fire offers no defence');
     const lost = line({ attackArmyCount: 22, fight: 'army', engaged: 9, onRecall: () => {}, onPressOn: () => {} });
@@ -1057,6 +1059,12 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(losingFight(26, 28, 12, 20, false, 20) && !losingFight(26, 28, 18, 20, false, 20), 'losing: burning hulls count only once they are lost');
   check(losingFight(2, 42, 2, 0, true) && !losingFight(2, 42, 2, 0), 'losing: with two of 42 left the way back loses its colour because they see nobody');
   check(losingFight(9, 28, 12, 10, true) && !losingFight(9, 28, 12, 8, true), 'losing: the word flickers, or is never taken back');
+  // Review 3: 'Pull back' lit up with 46 of 58 units alive, at 65% strength, because the shooter stood in the fog.
+  check(!losingFight(46, 58, 65, null, false, 100), 'losing: 46 of 58 alive and a shooter nobody sees reads as lost');
+  check(!losingFight(30, 58, 40, 60, false, 100, true) && losingFight(30, 58, 40, 60, false, 100) && losingFight(20, 58, 40, 60, false, 100, true), 'losing: an attack under whose fire buildings fall is called off, or one with most of it gone is not');
+  // ... and Attack was bright four seconds after it.
+  const homeward = render(done, { attackArmyCount: 46, attackArmyStrength: 22, comingHome: 46, units: [tank], factoryUnits: [tank], credits: 500, onAttack: () => {} });
+  check(/46 units on the way home/.test(homeward) && !/data-tone="go"[^>]*>Attack/.test(homeward) && /data-tone="main"[^>]*>Attack/.test(homeward), 'field orders: an army called back is sent out again before it is home');
   // Polish loop 51: base ore running low puts expanding first, in the opening too (as an extra row).
   const opening = done.filter((b) => b.id !== 'radar');
   const early = render(opening, { radar: 'no_radar', attackArmyCount: 6, oreLow: true, units: [tank], factoryUnits: [tank] });
@@ -1527,7 +1535,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const yardLost = render(noYard, { mcv: 'none', units: [mcvUnit] });
   check(/Build an MCV at your War Factory/.test(yardLost) && />Train MCV<\/button>/.test(yardLost), 'playtest 13: no yard and no MCV: the order offers TRAIN MCV');
   const poorYard = render(noYard, { mcv: 'none', credits: 900, units: [{ ...mcvUnit, available: false, reason: 'Insufficient funds' }], onAttack: () => {}, attackArmyCount: 8 }).split('aria-labelledby')[0];
-  check(/Save for an MCV: \$900 of \$3,000/.test(poorYard) && !/>Train MCV/.test(poorYard) && />Attack</.test(poorYard), 'no yard and an MCV too dear: the line says what is saved for and lets the army attack');
+  check(/>MCV: \$900 \/ \$3,000</.test(poorYard) && !/>Train MCV/.test(poorYard) && />Attack</.test(poorYard), 'no yard and an MCV too dear: the line says what is saved for and lets the army attack');
   // Issue 4: the army step waiting for the War Factory says so plainly; the count reads 'trained'.
   const opening = [btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 2 }), btn('refinery', { owned: 2 }), btn('barracks', { owned: 1 }), btn('gun_turret', { owned: 1 })];
   const wfGoing = render([...opening, btn('war_factory', { constructingCount: 1, constructing: 0.3 })], { touch: true, units: [unit({ id: 'rifleman', name: 'Rifleman', warhead: 'small_arms', cost: 100 })], factoryUnits: [] });

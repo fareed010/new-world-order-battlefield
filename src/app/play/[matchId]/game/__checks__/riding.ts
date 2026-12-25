@@ -391,6 +391,54 @@ async function main(): Promise<void> {
     check(toGo(lead) > from + 2, 'badly hit it does not turn back');
     if (views.course) views.toggleCourse();
 
+    // Review 3: R drove on to an event that was over, and to an enemy base no army was ready for.
+    {
+      clear();
+      seat();
+      const events = sim.state.mapEvents as MapEvent[];
+      const over = { id: 98, kind: 'satellite', x: Math.round(at.x), y: Math.round(at.y), announcedTick: sim.tick, startTick: sim.tick, endTick: sim.tick + 9999, overTick: -1, crates: [], route: [], truckIds: [], trucksSent: 0, holderId: null, progress: 0, contested: false } as unknown as MapEvent;
+      events.push(over);
+      views.driveTo({ x: at.x, y: at.y, label: 'the satellite', kind: 'place', eventId: 98 });
+      run(10);
+      check(!!views.course, 'it stops for an event that is still on');
+      over.overTick = sim.tick;
+      run(3);
+      check(!views.course && /over/i.test(said()), `an event that is over leaves the unit driving there: "${said()}"`);
+      events.pop();
+      const marks = (c as unknown as { landmarkCache: { tick: number }; landmarks(): { x: number; y: number; kind: string; early?: boolean }[] });
+      marks.landmarkCache.tick = -99;
+      const base = marks.landmarks().find((l) => l.kind === 'enemy');
+      check(base?.early, 'with one tank the enemy base is not marked as too strong');
+      const { pilot } = views;
+      // V starts with a look at the enemy: that is no wish to go there.
+      pilot!.lookYaw = Math.atan2(base!.y - lead.y / S, base!.x - lead.x / S);
+      const offer = views.courseAhead() as { label: string; kind: string } | null;
+      check(offer && offer.kind !== 'enemy', `with one tank R offers ${offer?.label}`);
+      const host = c as unknown as { outing(): unknown };
+      const { outing } = host;
+      host.outing = () => null;
+      const last = views.courseAhead() as { kind: string; early?: boolean } | null;
+      check(last && (last.kind !== 'enemy' || last.early), 'with nowhere else to go R does not name the danger');
+      host.outing = outing;
+    }
+
+    // ... and an attack whose units its driver calls is his: its line went on about nobody.
+    {
+      clear();
+      seat();
+      const army = Array.from({ length: 12 }, (_, i) => spawn('light_tank', bx + (i % 4), by + 5 + Math.floor(i / 4)));
+      run(3);
+      (c as unknown as { startAttack(...a: unknown[]): unknown }).startAttack(army, { x: Math.round(at.x), y: Math.round(at.y) });
+      run(4);
+      const running = () => c.buildHudSnapshot().attackUnderway;
+      check(!!running(), 'no attack to call units from');
+      views.command('follow');
+      run(4);
+      check(!running() && /army follows you/.test(said()) && views.squad.ids.size >= army.length - 1, `called from the attack: ${JSON.stringify(running())}, ${views.squad.ids.size} follow, "${said()}"`);
+      for (const u of army) u.hp = 0;
+      clear();
+    }
+
     // With the army round it: behind the army, out of the guns' reach, and R leads back to the attack.
     clear();
     seat();
@@ -724,6 +772,31 @@ async function main(): Promise<void> {
     check(frontRide(sim, army, at) === army[2], 'the seat in an attack is not the sound tank near its front');
     check(frontRide(sim, army.slice(0, 1), at) === army[0], 'an attack of soldiers has no seat');
     for (const e of army) e.hp = 0;
+  }
+
+  // Review 3: V with a dying soldier beside the view and whole tanks a few steps on.
+  {
+    views.leave();
+    for (const e of own()) if (e.typeId !== 'mcv') e.hp = 0;
+    const at = { x: home.x, y: home.y + 6 };
+    const soldier = spawn('rifleman', at.x, at.y);
+    (views as unknown as { offered: number | null }).offered = soldier.id;
+    soldier.hp = Math.max(1, Math.round(soldier.maxHp * 0.1));
+    const gun = spawn('artillery', at.x + 1, at.y);
+    const whole = spawn('light_tank', at.x + 4, at.y);
+    c.centerOnTile(at.x, at.y);
+    run(2);
+    // The keys rest for a moment after a loss, by the clock.
+    (views as unknown as { deafUntil: number }).deafUntil = 0;
+    press('v');
+    check(views.pilot?.unitId === whole.id, `with a whole tank four tiles off V takes the ${views.pilot?.unit?.typeId}`);
+    views.leave();
+    whole.hp = 0;
+    (views as unknown as { offered: number | null }).offered = null;
+    press('v');
+    check(views.pilot?.unitId === gun.id, `without a tank V takes the ${views.pilot?.unit?.typeId}, not the vehicle`);
+    views.leave();
+    for (const e of [soldier, gun]) e.hp = 0;
   }
 
   // Broke with a full queue: one press empties it.

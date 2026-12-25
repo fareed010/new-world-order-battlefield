@@ -39,16 +39,22 @@ const RECALL_AT_STRENGTH = 0.7;
 const LOSING_HOLD = 1.3;
 /** ...and with this share of the force or less left it is not: the few who are left see too little of the enemy to judge by. */
 const LOSING_FINAL_SHARE = 0.25;
+/** While his buildings fall, an attack with more than this share of its units alive is being won. */
+const WINNING_SHARE = 0.5;
 
 /**
  * Whether the one-tap ATTACK is losing: much of it is gone and what stands against it is stronger than what is
- * left (unitStrength by hull). Losses alone are no defeat: an army that took the base for them is winning.
- * `against` null: shot at by something nobody sees.
+ * left (unitStrength by hull). Losses alone are no defeat: an army that took the base for them is winning, and so is one
+ * under whose fire buildings fall (`razing`). `against` null: shot at by something nobody sees, which says nothing of its
+ * strength; only units lost count then, not burning hulls.
  */
-export function losingFight(live: number, sent: number, own: number, against: number | null, was = false, before = 0): boolean {
-  if (live > Math.ceil(sent * RECALL_AT_SHARE) && own > before * RECALL_AT_STRENGTH) return false;
+export function losingFight(live: number, sent: number, own: number, against: number | null, was = false, before = 0, razing = false): boolean {
+  const mostAlive = live > Math.ceil(sent * RECALL_AT_SHARE);
+  if (mostAlive && own > before * RECALL_AT_STRENGTH) return false;
+  if (razing && live > sent * WINNING_SHARE) return false;
   if (was && live <= sent * LOSING_FINAL_SHARE) return true;
-  return against === null || against * (was ? LOSING_HOLD : 1) > own;
+  if (against === null) return was || !mostAlive;
+  return against * (was ? LOSING_HOLD : 1) > own;
 }
 
 /**

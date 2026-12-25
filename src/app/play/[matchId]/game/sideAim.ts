@@ -20,6 +20,9 @@ const HOME_TIMES = 2;
 const ROAD = 1.35;
 /** So long (seconds) an event must still last when the party gets there. */
 const WORTH_S = 12;
+/** Hit this lately (seconds), a unit is in a fight; with so many of the army in one, nobody is sent away. */
+const FRESH_S = 6;
+const FIGHTING_MOST = 8;
 /** Its orders are looked at anew this often (ticks). */
 const EVERY = 10;
 
@@ -46,9 +49,15 @@ export interface SideAim {
 
 const tilesFrom = (u: Readonly<Entity>, p: TilePos) => Math.hypot(u.x / S - p.x - 0.5, u.y / S - p.y - 0.5);
 
-/** Who would go to `event`: the nearest vehicles, then soldiers; artillery stays. Empty when too few would stay at home or nobody gets there in time. */
+/** It shoots at somebody or was shot at a moment ago. */
+const fighting = (sim: Simulation, u: Readonly<Entity>) => u.order === 'attack' || (u.lastHitTick > 0 && sim.tick - u.lastHitTick < FRESH_S * TICK_RATE_HZ) || (u.lastFireTick > 0 && sim.tick - u.lastFireTick < FRESH_S * TICK_RATE_HZ);
+
+/** Who would go to `event`: the nearest vehicles, then soldiers; artillery stays, and whoever fights. Empty in a battle, when too few would stay at home or nobody gets there in time. */
 export function partyFor(sim: Simulation, event: MapEvent, army: readonly Entity[]): Entity[] {
+  const busy = new Set(army.filter((u) => fighting(sim, u)));
+  if (busy.size >= FIGHTING_MOST) return [];
   const fit = army.filter((u) => {
+    if (busy.has(u)) return false;
     const def = sim.getUnitDef(u);
     if (!def?.weapon || u.layer === 'air' || u.naval || u.drive || arcs(def.weapon)) return false;
     const ticks = (tilesFrom(u, event) * ROAD * S) / Math.max(1, def.speed);

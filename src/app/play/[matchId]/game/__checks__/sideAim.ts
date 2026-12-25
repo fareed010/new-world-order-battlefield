@@ -48,6 +48,14 @@ for (let seed = 1; seed <= 6; seed++) {
       assert(sideAim(event, sent.length, me.spawn).text.startsWith(MAP_EVENTS[event.kind].name), 'the order does not name the event');
       assert.equal(partyFor(sim, event, army.slice(0, 12)).length, 0, 'a small army is split');
       assert.equal(partyFor(sim, { ...event, endTick: sim.tick + 20 }, army).length, 0, 'they set off for an event that is over before they arrive');
+      // Review 3: 'Send 7 units' was bright while the army was in battle.
+      const orders = army.map((u) => u.order);
+      army.forEach((u, i) => (u.order = i < 8 && u.hp > 0 ? 'attack' : u.order));
+      assert.equal(partyFor(sim, event, army.filter((u) => u.hp > 0)).length, 0, 'units are sent away from a battle of eight');
+      army.forEach((u, i) => (u.order = orders[i]));
+      sent[0].order = 'attack';
+      assert(!partyFor(sim, event, army.filter((u) => u.hp > 0)).includes(sent[0]), 'a unit that fights is sent to an event');
+      sent[0].order = orders[army.indexOf(sent[0])];
       party = new SideParty(sim, (cmd) => (out.push(cmd), true), event.id, sent, sees);
       // The same party in the dark: it may go where the event is, never at a truck it does not see.
       blind = new SideParty(sim, (cmd) => (assert(cmd.type !== 'ATTACK', `units are sent at a truck in the fog (seed ${seed})`), true), event.id, sent, () => false);

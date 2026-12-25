@@ -19,6 +19,10 @@ export interface Course {
   y: number;
   label: string;
   kind: PlaceKind;
+  /** The event on the map it goes for: over, there is nothing left to drive to. */
+  eventId?: number;
+  /** An enemy base Field orders do not send the army to yet. */
+  early?: boolean;
 }
 
 export interface SelfDriveHost {
@@ -29,6 +33,8 @@ export interface SelfDriveHost {
   order(cmd: LocalCommand, spoken: boolean): boolean;
   /** The own base, or null once it is gone. */
   home(): Course | null;
+  /** How an event ended, in a sentence. */
+  ended(eventId: number): string;
   notice(text: string): void;
   changed(): void;
   /** The player's side sees it now. */
@@ -68,6 +74,8 @@ const COVER_BACK = 28;
 const MENDED = 0.9;
 /** It takes the wheel again this many ticks after its player's last shot. */
 const RESUME_TICKS = 20;
+/** An event that moved this far (tiles) from where it was driven to is driven after. */
+const FOLLOW_EVENT_TILES = 4;
 /** Sent on this often without getting any nearer: this is as near as the ground allows. */
 const FUTILE_SENDS = 4;
 
@@ -162,6 +170,7 @@ export class SelfDrive {
     }
     if (this.phase !== 'retreat' && this.mustPullBack(p, u)) return;
     if (this.course.kind === 'crate' && this.crateDone(p, u)) return;
+    if (this.course.eventId !== undefined && this.course.kind !== 'crate' && this.eventDone(p, this.course.eventId)) return;
     const { sim } = this.host;
     const { course } = this;
     const left = away(u, course.x, course.y);
@@ -261,7 +270,7 @@ export class SelfDrive {
   private goingText(u: Entity): string {
     const { all, near } = this.party(u);
     const late = all - near;
-    return `Moving on ${this.course?.label} with ${units(near)} beside you${late ? `, ${late} still catching up` : ''}`;
+    return `Moving on ${this.course?.label} with ${units(near)} beside you${late ? `, ${late} still catching up` : ''}${this.course?.early ? ': too few to win there yet' : ''}`;
   }
 
   private awaitSquad(p: Pilot, u: Entity, left: number): void {
@@ -307,6 +316,20 @@ export class SelfDrive {
     if (this.go(p, 'retreat')) this.host.notice(`${why}: pulling back to ${home.label}. Steer to take over`);
     else this.stop(p);
     this.host.changed();
+    return true;
+  }
+
+  /** The event is over: it stops there and says how it ended. One that drives away is followed. */
+  private eventDone(p: Pilot, eventId: number): boolean {
+    const { course } = this;
+    const event = currentMapEvent(this.host.sim);
+    if (event?.id !== eventId) {
+      this.finish(p, `${this.host.ended(eventId)}. You have the wheel`);
+      return true;
+    }
+    if (event.kind !== 'convoy' || !course || Math.hypot(event.x + 0.5 - course.x, event.y + 0.5 - course.y) < FOLLOW_EVENT_TILES) return false;
+    this.course = { ...course, x: event.x + 0.5, y: event.y + 0.5 };
+    if (!this.go(p)) this.stop(p);
     return true;
   }
 

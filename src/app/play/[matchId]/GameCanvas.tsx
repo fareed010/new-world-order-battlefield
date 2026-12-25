@@ -1023,6 +1023,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       }}
       onRecall={() => ctrl.recallArmy()}
       engaged={hud.engaged ?? 0}
+      comingHome={hud.comingHome ?? 0}
       onPressOn={() => ctrl.pressOn()}
       oreLow={hud.baseOre?.low ?? false}
       mcv={hud.mcv}

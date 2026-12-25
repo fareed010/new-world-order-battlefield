@@ -29,6 +29,13 @@ function oreShort(ore: HudSnapshot['baseOre']): ore is NonNullable<HudSnapshot['
 
 export type RideOrder = OrderTold;
 
+/** The army is strong enough: how whoever drives takes it to the enemy. A touch screen has a button for the call and none for the drive. */
+function readyText(ready: 'call' | 'lead', pad: boolean): string {
+  if (window.matchMedia('(pointer: coarse)').matches) return ready === 'call' ? 'Army ready: Follow, then lead it to the enemy HQ' : 'Army ready: lead it to the enemy HQ';
+  const [call, drive] = pad ? [PAD.follow.name, PAD.course.name] : ['1', 'R'];
+  return ready === 'call' ? `Army ready: ${call}, then ${drive} to the enemy HQ` : `Army ready: ${drive} to the enemy HQ`;
+}
+
 /** The order the command view shows, in its own words; B does what it asks for. */
 export function OrderLine({ hud, order, pad, riding }: { hud: HudSnapshot; order: RideOrder | null; pad: boolean; riding: boolean }) {
   const rising = hud.structures.some((s) => s.id === 'power_plant' && s.constructing !== null);
@@ -36,9 +43,10 @@ export function OrderLine({ hud, order, pad, riding }: { hud: HudSnapshot; order
   const text = order?.text ?? (hud.lowPower ? (rising ? 'Power low: Power Plant under construction…' : 'Power low: build a Power Plant') : null);
   // The warning above it says so already, and goes there.
   const defend = order?.defend ?? 0;
-  const status = order?.status ?? null;
-  if ((!text && !status) || (order?.fight && !defend && hud.alerts.length > 0)) return null;
-  const asks = defend > 0 || (!order?.fight && !!(order?.build || order?.train));
+  // Of a fight an alert above tells already.
+  const status = order?.fight && hud.alerts.length > 0 ? null : (order?.status ?? (order?.ready ? readyText(order.ready, pad) : null));
+  if (!text && !status && !defend) return null;
+  const asks = defend > 0 || !!(order?.build || order?.train);
   const plate = `${STRIP} flex max-w-[360px] items-center gap-2.5 hud-label py-1.5 pl-6 pr-5 leading-[18px]`;
   return (
     <>
@@ -47,7 +55,7 @@ export function OrderLine({ hud, order, pad, riding }: { hud: HudSnapshot; order
         {status}
       </p>
     )}
-    {text && <p role="status" style={edge(hud.lowPower ? 'var(--warn)' : asks ? 'var(--cta)' : 'var(--steel)')} className={`${plate} min-h-9`}>
+    {(text || defend > 0) && <p role="status" style={edge(hud.lowPower ? 'var(--warn)' : asks ? 'var(--cta)' : 'var(--steel)')} className={`${plate} min-h-9`}>
       {asks && riding && !pad && <KeyCap k="B" className="text-[var(--cta)]" />}
       <span>{defend > 0 ? `Call ${defend} units to defend your base` : text}</span>
     </p>}

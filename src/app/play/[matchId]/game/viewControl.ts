@@ -18,7 +18,7 @@ import { hasRidden } from './graphics';
 import { focusOffset, gridToWorld, worldToGrid, type Camera } from './iso';
 import { CONTROL_GRACE_TICKS, Pilot, turnBetween, type PilotHost, type PilotMode } from './pilot';
 import { hasWebGL2 } from '../game3d/webgl';
-import { afterLoss, bestRide, frontRide, inTrouble, isTank, type RideOption } from './rideChoice';
+import { afterLoss, bestRide, frontRide, goodSeat, inTrouble, type RideOption } from './rideChoice';
 import { RideRecord, type LastRide } from './lastRide';
 import { SelfDrive, type Course, type PlaceKind } from './selfDrive';
 import { frameOf } from './fightFrame';
@@ -93,6 +93,10 @@ export interface Landmark {
   /** Which name stays where two would touch, and which one to drive to first: the higher. */
   weight: number;
   kind: PlaceKind;
+  /** The event on the map, where it is one. */
+  eventId?: number;
+  /** The enemy's base while the army is too weak for it. */
+  early?: boolean;
 }
 
 export interface CompassMark {
@@ -104,10 +108,12 @@ export interface CompassMark {
   weight: number;
 }
 
-const courseTo = (l: Landmark): Course => ({ x: l.x, y: l.y, label: l.name, kind: l.kind });
+const courseTo = (l: Landmark): Course => ({ x: l.x, y: l.y, label: l.name, kind: l.kind, eventId: l.eventId, early: l.early });
 
 /** A place this far (radians) off the look is not the one meant when the unit is told to drive on by itself. */
 const COURSE_ANGLE = 0.6;
+/** A driver who calls this share of an attack leads it from then on. */
+const LEAD_SHARE = 0.5;
 /** Seconds without a look around after which the view turns with the road, and how fast it does. */
 const COURSE_LOOK_S = 1.5;
 const COURSE_LOOK_RATE = 1.6;
@@ -152,6 +158,12 @@ export interface ViewHost {
   release(unitId: EntityId): void;
   /** The own base, a base under attack, and what is known of the enemy's. */
   landmarks(): readonly Landmark[];
+  /** Somewhere worth a drive while the enemy base is too strong and nothing else is on: a neutral building, or a look-out. */
+  outing(): Course | null;
+  /** How an event on the map ended, in a sentence. */
+  ended(eventId: number): string;
+  /** The key that drives on by itself, or null on a touch screen. */
+  driveKey(): string | null;
   /** Where the latest attack or event is, or null. */
   alertPlace(): Course | null;
   /** An alert about something worse than the fight of unit `of` is up. */
@@ -254,6 +266,7 @@ export class ViewControl {
         const base = host.landmarks().find((l) => l.kind === 'home');
         return base ? courseTo(base) : null;
       },
+      ended: (id) => host.ended(id),
       notice: (text) => host.notice(text),
       changed: () => host.changed(),
       sees: (e) => host.sees(e),
@@ -529,6 +542,7 @@ export class ViewControl {
     if (!p) return;
     p.release();
     this.squad.dismiss();
+    this.leads = false;
     this.host.closeBuild();
     this.pilot = null;
     this.fallen = this.selfDrive.course = null;
@@ -554,7 +568,9 @@ export class ViewControl {
     if (this.host.sim.state.phase === 'finished') return;
     if (!this.battle) return this.host.notice(without3D('Third and first person need'));
     const { x, y } = this.middle();
-    const unit = this.bestRide(this.host.selectedUnits(), x, y) ?? this.firstRide() ?? this.attackRide() ?? this.seatNear(this.host.driveable(), x, y);
+    const picked = this.host.selectedUnits();
+    // One unit is a choice; of several the best seat is taken.
+    const unit = (picked.length > 1 ? this.seatNear(picked, x, y) : this.bestRide(picked, x, y)) ?? this.firstRide() ?? this.seat(x, y);
     if (!unit) return this.host.notice('No unit to ride yet: train one first');
     this.enter(unit, mode);
   }
@@ -640,11 +656,11 @@ export class ViewControl {
     const { sim } = this.host;
     const units = this.host.driveable().filter((e) => sim.getUnitDef(e)?.weapon);
     const same = units.find((e) => e.id === this.offered);
-    const front = this.attackRide();
-    // An army on the attack has better seats than the soldier or the scout car offered before.
-    if (same && (!front || isTank(sim, same) || !isTank(sim, front))) return same;
+    if (same && goodSeat(sim, same)) return same;
     const { x, y } = this.middle();
-    const unit = front ?? this.seatNear(units, x, y);
+    const best = this.seat(x, y);
+    // Offered while there was nothing better, the soldier and the scout car give way to the first whole tank.
+    const unit = same && !(best && goodSeat(sim, best)) ? same : best;
     this.offered = unit?.id ?? null;
     return unit;
   }
@@ -653,6 +669,16 @@ export class ViewControl {
   private attackRide(): Entity | null {
     const army = this.host.attackers();
     return army && frontRide(this.host.sim, army.units, army.front);
+  }
+
+  /** With nothing selected: a whole tank of the attack, else one near its front or near the view, before anything lesser. */
+  private seat(x: number, y: number): Entity | null {
+    const { sim } = this.host;
+    const front = this.attackRide();
+    if (front && goodSeat(sim, front)) return front;
+    const at = this.host.attackers()?.front ?? { x, y };
+    const near = this.seatNear(this.host.driveable(), at.x, at.y);
+    return front && !(near && goodSeat(sim, near)) ? front : near;
   }
 
   /** Without an attack: a sound tank near this place, a soldier only where nothing armed has wheels or tracks. */
@@ -703,13 +729,22 @@ export class ViewControl {
     let least = COURSE_ANGLE;
     for (const l of this.host.landmarks()) {
       const off = Math.abs(turnBetween(p.lookYaw, Math.atan2(l.y - p.drive.z, l.x - p.drive.x)));
-      if (off < least) [best, least] = [l, off];
+      if (off < least && !this.tooStrong(l)) [best, least] = [l, off];
     }
     const to = best ?? this.goal();
-    return to && courseTo(to);
+    if (to && !this.tooStrong(to)) return courseTo(to);
+    return this.host.outing() ?? (to && { ...courseTo(to), early: true });
   }
 
-  /** What is most worth going to: an attack on the own side, else whatever is nearest. */
+  /** The enemy's base, and no army for it yet; who leads an attack from his seat has one. */
+  private tooStrong(l: Landmark): boolean {
+    return !!l.early && !(this.leads && this.squad.ids.size > 0);
+  }
+
+  /** The player called an attack to follow him: it is his to lead. */
+  leads = false;
+
+  /** What is most worth going to: an attack on the own side, else whatever is nearest; an enemy that is too strong comes last. */
   private goal(): Landmark | null {
     const p = this.pilot;
     if (!p) return null;
@@ -717,7 +752,7 @@ export class ViewControl {
     let least = Infinity;
     for (const l of this.host.landmarks()) {
       if (l.kind === 'home') continue;
-      const d = l.kind === 'fight' ? 0 : Math.hypot(l.x - p.drive.x, l.y - p.drive.z);
+      const d = l.kind === 'fight' ? 0 : Math.hypot(l.x - p.drive.x, l.y - p.drive.z) + (this.tooStrong(l) ? 1000 : 0);
       if (d < least) [best, least] = [l, d];
     }
     return best;
@@ -751,6 +786,7 @@ export class ViewControl {
     const p = this.pilot;
     if (!p?.unit || this.fallen || this.suspended) return;
     const target = p.sighted.entity ?? p.lead.entity;
+    const attack = order === 'follow' ? (this.host.attackers()?.units ?? []).filter((e) => e.id !== p.unitId) : [];
     // Told to follow once more, or with nobody near: the idle army comes too, wherever it stands.
     if (order === 'follow' && (this.squad.order === 'follow' || !this.squad.members(p.drive).length)) {
       const more = this.squad.away(p.drive).length;
@@ -762,6 +798,14 @@ export class ViewControl {
     }
     const n = this.squad.give(order, p.drive, order === 'attack' ? target : null, p.drive.aim);
     if (!n) return this.host.notice(this.squad.members(p.drive).length ? 'Your squad cannot do that now' : 'No armed units near you to order');
+    const joined = attack.filter((e) => this.squad.ids.has(e.id)).length;
+    if (joined > 0 && joined >= attack.length * LEAD_SHARE) {
+      this.squad.enlist(attack, p.drive);
+      this.leads = true;
+      const key = this.host.driveKey();
+      this.host.notice(`The army follows you: ${key ? `${key} drives to the enemy` : 'lead it to the enemy'}`);
+      return this.host.changed();
+    }
     const who = n === 1 ? '1 unit' : `${n} units`;
     const { sim } = this.host;
     const name = target && ((target.kind === 'structure' ? sim.getStructureDef(target)?.name : sim.getUnitDef(target)?.name) ?? 'target');

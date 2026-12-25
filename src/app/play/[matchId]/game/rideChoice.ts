@@ -1,6 +1,7 @@
 /** Which unit to ride: the best one near a place, the one in trouble, and the choice after a loss. Pure TypeScript. */
 
 import { SUBTILES_PER_TILE, type Entity, type Simulation } from '@/engine';
+import { arcs } from '@/config/driving';
 import type { EntityId } from '@/shared/types';
 
 /** What a unit's kind counts for against its distance (tiles) when choosing one to ride: a soldier walks. */
@@ -42,21 +43,30 @@ export function bestRide(sim: Simulation, units: readonly Entity[], x: number, y
   return best;
 }
 
-/** Tiles that a hull shot away counts for, and a unit that is no tank, when a seat near the front of an attack is chosen. */
-const FRONT_HULL_TILES = 24;
-const FRONT_NO_TANK_TILES = 10;
+/** Tiles that a hull shot away counts for when a seat is chosen, one that is half gone, a vehicle that is no tank, and one that shoots in an arc and stands still for it. */
+const SEAT_TILES = { hull: 24, wreck: 60, noTank: 20, arcs: 60 } as const;
+const SOUND_HULL = 0.5;
 
 export function isTank(sim: Simulation, e: Entity): boolean {
   const def = sim.getUnitDef(e);
   return def?.category === 'vehicle' && def.weapon?.warhead === 'cannon';
 }
 
-/** A seat in an attacking army: a sound tank near its front; whatever else has wheels or tracks, then a soldier, only without one. */
+/** A tank with most of its hull: a seat nobody regrets. */
+export function goodSeat(sim: Simulation, e: Entity): boolean {
+  return isTank(sim, e) && e.hp >= e.maxHp * SOUND_HULL;
+}
+
+/** A seat near a place: a sound tank first; whatever else has wheels or tracks, artillery last of them, and a soldier only without one. */
 export function frontRide(sim: Simulation, units: readonly Entity[], front: { x: number; y: number }): Entity | null {
   const armed = units.filter((e) => e.hp > 0 && e.transportId === null && sim.getUnitDef(e)?.weapon);
   const vehicles = armed.filter((e) => sim.getUnitDef(e)?.category === 'vehicle' && e.layer === 'ground');
   if (!vehicles.length) return bestRide(sim, armed, front.x, front.y);
-  const cost = (e: Entity) => distance(e, front.x, front.y) + (1 - e.hp / e.maxHp) * FRONT_HULL_TILES + (isTank(sim, e) ? 0 : FRONT_NO_TANK_TILES);
+  const cost = (e: Entity) => {
+    const weapon = sim.getUnitDef(e)?.weapon;
+    const hull = e.hp / e.maxHp;
+    return distance(e, front.x, front.y) + (1 - hull) * SEAT_TILES.hull + (hull < SOUND_HULL ? SEAT_TILES.wreck : 0) + (isTank(sim, e) ? 0 : weapon && arcs(weapon) ? SEAT_TILES.arcs : SEAT_TILES.noTank);
+  };
   return vehicles.reduce((a, b) => (cost(b) < cost(a) ? b : a));
 }
 

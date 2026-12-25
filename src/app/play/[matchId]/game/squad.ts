@@ -141,6 +141,19 @@ export class Squad {
     return units.length;
   }
 
+  /** These come too, wherever they are and whatever they do: the rest of an army whose larger part follows already. */
+  enlist(units: readonly Entity[], lead: Leader): void {
+    const able = new Set(this.able(lead));
+    const more = units.filter((e) => able.has(e) && !this.ids.has(e.id));
+    if (this.order !== 'follow' || !more.length) return;
+    this.farX = -99;
+    if (!this.march(more, lead, true)) return;
+    for (const e of more) {
+      this.ids.add(e.id);
+      if (far(e, lead.x, lead.z) > SQUAD_KEEP) this.coming.add(e.id);
+    }
+  }
+
   /** After every tick: keep up with the leader, and fall in again once the attack is over. */
   afterStep(lead: Leader): void {
     const { sim } = this.host;

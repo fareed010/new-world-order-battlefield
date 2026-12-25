@@ -25,6 +25,10 @@ const NUMBERS_TOP = -112;
 /** Half the height of the largest number at its first moment, and how far one rises. */
 export const NUMBER_HALF = 18;
 const NUMBER_RISE = 56;
+/** Half the height of the range beside the crosshair, and of the word under a number, which stands this much lower. */
+export const RANGE_HALF = 13;
+const NOTE_HALF = 9;
+const NOTE_DROP = 21;
 /** Room a damage number takes beside the round map of a phone held sideways. */
 const NUMBER_W = 36;
 const READY_MS = 280;
@@ -484,14 +488,15 @@ export function drawHits(inp: GunHudInput): void {
       // Beside the crosshair, not on it, and each over the one before.
       const beside = Math.max(w / 2 + 62, spot.x + 26);
       const x = map && beside < map.x1 ? Math.min(beside, map.x0 - NUMBER_W) : beside;
-      const y = Math.min(top - (n.side || n.weak ? 50 : 32), Math.max(end + NUMBER_RISE, Math.min(spot.y, h / 2)) - rise);
+      const noted = !!n.side || n.weak;
+      const y = Math.min(top - (noted ? 50 : 32), Math.max(end + NUMBER_RISE, Math.min(spot.y, h / 2)) - rise, numbersFrom(h, noted));
       if (y < end) break;
       told.push(n.targetId);
       top = y;
       ctx.globalAlpha = Math.min(1, (1 - t) * 2.4);
       figure(ctx, `${n.total}`, x, y, n.kill ? HOSTILE : n.side === 'rear' ? WARN : n.weak ? DIM : INK, Math.round((n.side === 'rear' || n.kill ? 32 : n.weak ? 20 : 26) * pop));
       const note = n.side === 'rear' ? 'REAR HIT' : n.side === 'flank' ? 'FLANK' : n.weak ? 'ARMOUR HELD' : '';
-      if (note) text(ctx, note, x, y + 21, n.side === 'rear' ? WARN : INK, 16, 'left');
+      if (note) text(ctx, note, x, y + NOTE_DROP, n.side === 'rear' ? WARN : INK, 16, 'left');
       ctx.globalAlpha = 1;
     }
   }
@@ -533,7 +538,8 @@ export function drawThreats({ ctx, w, h, pilot, nowMs, reducedMotion }: GunHudIn
   for (const t of pilot.gunnery.threats) {
     const age = (nowMs - t.atMs) / (t.hit ? THREAT_MS : NEAR_MS);
     if (age < 0 || age >= 1) continue;
-    if (t.hit) blow = Math.max(blow, (1 - age * 3) * (0.35 + 0.65 * t.force));
+    // The red swells as the flash of the hit dies down: both at once would leave nothing to see by.
+    if (t.hit) blow = Math.max(blow, (1 - age * 3) * (0.35 + 0.65 * t.force) * Math.min(1, 0.3 + (nowMs - t.atMs) / 250));
     if (t.yaw === null) continue;
     const a = turnBetween(pilot.lookYaw, t.yaw) - Math.PI / 2;
     const half = (t.hit ? 0.17 + 0.1 * t.force : 0.1) * (t.exact ? 1 : 1.9);
@@ -645,6 +651,11 @@ export function dangerPlace(w: number, h: number, touch: boolean, wordings: read
 export function numbersEnd(w: number, h: number, touch: boolean): number {
   if (!touch) return h / 2 + NUMBERS_TOP;
   return dangerPlace(w, h, touch, [['', '']], () => 0).box.y1 + NUMBER_HALF;
+}
+
+/** How far down one may stand: over the range beside the crosshair, with its word if it has one. */
+export function numbersFrom(h: number, noted: boolean): number {
+  return h / 2 - RANGE_HALF - (noted ? NOTE_DROP + NOTE_HALF : NUMBER_HALF);
 }
 
 /** The same, shorter each time, for what a phone has room for. */
