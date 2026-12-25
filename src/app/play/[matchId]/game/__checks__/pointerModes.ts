@@ -1073,7 +1073,7 @@ async function main() {
     key('e');
     const army = sim.state.entities.filter((e) => e.ownerId === 'me' && e.kind === 'unit' && e.hp > 0 && sim.getUnitDef(e)?.weapon);
     check(army.length > 0 && army.every((u) => c.selection.has(u.id)), 'E selects the army for the ATTACK');
-    check(/Attacking with|forming a line/.test(hintText()), `E sends the army in (hint: ${hintText()})`);
+    check(/Attacking with|forming a line|moving up in line/.test(hintText()), `E sends the army in (hint: ${hintText()})`);
     // Playtest 9, loop 112: a mixed army (fast buggy, slow riflemen) leaves for its line slowest first, so the buggy does not reach the enemy alone at the head of a column.
     const pg = p as unknown as { march: { groups: { ids: number[]; leaves: number; sent: boolean }[] } | null };
     const fast = me.techTree.unitIds.find((id) => me.techTree.units[id].weapon && me.techTree.units[id].speed >= 40 && me.techTree.units[id].category === 'vehicle');

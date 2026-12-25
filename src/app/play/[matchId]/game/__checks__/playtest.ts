@@ -934,10 +934,10 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   // Polish loop 58: an unscouted base is not a base with no defences (Attack 10/10 went green unseen).
   check(attackReadyUnits(null) === 24, 'attack size: an unscouted enemy base asks for 24');
   // Review 1: 20 against a Regular base cost the whole army in 58 of 60 battles.
-  check(attackReadyUnits(1, 0, 0, 'medium') >= 40 && attackReadyUnits(1, 0, 0, 'normal') > attackReadyUnits(1, 0, 0, 'medium') && attackReadyUnits(1, 0, 0, 'easy') === 20, 'attack size: it does not grow with the level of the enemy');
+  check(attackReadyUnits(1, 0, 0, 'medium') >= 30 && attackReadyUnits(1, 0, 0, 'normal') > attackReadyUnits(1, 0, 0, 'medium') && attackReadyUnits(1, 0, 0, 'easy') === 20, 'attack size: it does not grow with the level of the enemy');
   // Review 2: an army that never reached the asked strength stood at home until its base fell.
   check(enemyWornBy(0, 0, 9) === 0 && enemyWornBy(0, 0, 11) > 0 && enemyWornBy(0, 0, 40) === enemyWornBy(0, 0, 13) && attackReadyUnits(1, 0, 0, 'medium', enemyWornBy(0, 0, 13)) <= 30, 'attack size: it does not fall with time, or falls without end');
-  check(attackReadyUnits(1, 0, 0, 'medium', enemyWornBy(20, 0)) <= attackReadyUnits(1, 0, 0, 'medium') - 20, 'attack size: a beaten wave of strength 20 opens no counter-attack');
+  check(attackReadyUnits(1, 0, 0, 'medium', enemyWornBy(20, 0)) <= Math.max(20, attackReadyUnits(1, 0, 0, 'medium') - 20), 'attack size: a beaten wave of strength 20 opens no counter-attack');
   check(attackReadyUnits(1, 0, 0, 'medium', 12) < attackReadyUnits(1, 0, 0, 'medium') && attackReadyUnits(1, 0, 0, 'medium', 99) === 20, 'attack size: a beaten enemy asks for as much as a fresh one, or for less than Recruit');
   // Review 1: the American airfield was asked for only once the army was complete, and the money for it was spent on tanks before.
   {

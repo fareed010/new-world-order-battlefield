@@ -69,11 +69,11 @@ function props({ owned, credits, queued = 0, repeat = false, spare = 200, more =
 }
 
 /** The opening done first, then the state asked for: what was ticked off stays ticked. */
-function look(state: State, over: Record<string, unknown> = {}): { told: Record<string, unknown> | null; line: string; buttons: Pressable[]; bright: Pressable[] } {
+function look(state: State, over: Record<string, unknown> = {}): { told: Record<string, unknown> | null; line: string; shown: string[]; buttons: Pressable[]; bright: Pressable[] } {
   const panel = new Panel(FieldOrders as (p: never) => unknown, false);
   panel.look(props({ owned: OPENING, credits: 500, more: { elapsedSeconds: 300 } }));
   const buttons = panel.look({ ...props(state), ...over });
-  return { told: panel.told, line: panel.line, buttons, bright: buttons.filter((b) => b.tone === 'go') };
+  return { told: panel.told, line: panel.line, shown: panel.shown, buttons, bright: buttons.filter((b) => b.tone === 'go') };
 }
 const offers = (r: { buttons: Pressable[] }, what: RegExp) => r.buttons.some((b) => what.test(b.label));
 
@@ -147,6 +147,22 @@ const usa = { leadUnit: leadUnitOf('usa'), attackArmyCount: 25, attackArmyStreng
   check(/(Train \d+|[Bb]uild an? )/.test(String(seat.told?.text)) && /3 of 30 units there/.test(String(seat.told?.status)) && !/forming/.test(String(seat.told?.text)), `the seat is told "${seat.told?.text}" with "${seat.told?.status}"`);
 }
 
+// The opening: the line that names a building says what is missing while it is too dear, and what trains is told once.
+{
+  const start = (state: State) => {
+    const panel = new Panel(FieldOrders as (p: never) => unknown, false);
+    panel.look(props(state));
+    return panel;
+  };
+  const early: Record<string, number> = { construction_yard: 1, power_plant: 1 };
+  const poor = start({ owned: early, credits: 300, more: { elapsedSeconds: 60, armyCount: 0 } });
+  check(/Save for an Ore Refinery: \$300 of/.test(poor.line), `the opening with too little money: ${poor.line}`);
+  const paid = start({ owned: early, credits: 5000, more: { elapsedSeconds: 60, armyCount: 0 } });
+  check(/Build an Ore Refinery/.test(paid.line) && paid.shown.length === 1, `the opening with the money: ${paid.line}`);
+  const army = start({ owned: { ...OPENING, refinery: 1, radar: 0 }, credits: 1500, queued: 5, more: { elapsedSeconds: 120, armyCount: 1 } });
+  check(new Set(army.shown).size === army.shown.length, `five tanks queued, the same button twice: ${army.shown.join(', ')}`);
+}
+
 // Every state, by what it is made of.
 const losses: Record<string, number>[] = [{}, { war_factory: 0 }, { barracks: 0 }, { war_factory: 0, barracks: 0 }, { radar: 0 }, { construction_yard: 0 }, { airfield: 1, tech_center: 1 }, { naval_yard: 1, war_factory: 2 }];
 const attacks = [null, { live: 9, sent: 12, losing: false }, { live: 3, sent: 12, losing: true }, { live: 9, sent: 12, losing: false, gathering: true }];
@@ -162,7 +178,7 @@ for (const loss of losses) for (const credits of [300, 1500, 2600, 6000, 30000])
       const r = look(state);
       const at = `${JSON.stringify({ loss, credits, strength, fight, spare, queued, nation, attack: attackUnderway?.live ?? 0, warships: !!warships })}: "${r.line}" [${r.buttons.map((b) => `${b.label}/${b.tone}`).join(', ')}]`;
       check(r.bright.length <= 1, `more than one bright button ${at}`);
-      check(new Set(r.buttons.map((b) => b.label)).size === r.buttons.length, `the same button twice ${at}`);
+      check(new Set(r.shown).size === r.shown.length, `the same button twice (${r.shown.join(', ')}) ${at}`);
       const named = /(?:^|: )(?:Re)?[Bb]uild (?:an?|your) (?:second )?([A-Z][a-z]+(?: [A-Z][a-z]+)*)/.exec(r.line.replace(/^Orders/, ''))?.[1];
       const site = named ? Object.values(STRUCTURES).find((d) => d.name === named) : undefined;
       if (site && site.cost <= credits && owned.construction_yard) check(offers(r, new RegExp(`^Build ${site.name}|^Build$`)), `no button for the building the line names ${at}`);

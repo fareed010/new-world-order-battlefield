@@ -156,9 +156,30 @@ scored the game since.
 | On an upright phone buttons hide the driven tank | Fixed: the camera stands farther back and lower there |
 | The guides' numbers lag behind the nations | Fixed: `docs:check` compares them with `countries.ts` |
 
+## Loop 113: second review
+
+The stand-in presses only what Field orders show. 120 battles, seeds 6201-6203, before and after the closing step of this review.
+
+| Finding | State |
+|---|---|
+| Regular is too easy | **Not on target.** The stand-in wins 97% (90% before the closing step). Wanted: 45-65%. More harvesters or larger waves for Regular brought it to 77% at best, and then Regular was as strong as Seasoned |
+| Field orders send an army to its death | Eased: the army goes from line to line. First attacks at Regular and Seasoned that lose two thirds or more: 68% before, 50% after |
+| The first big attack comes late | Eased: it is advised for a smaller army. Regular 9.5 to 8.4 minutes, Seasoned 11.0 to 9.9 |
+| Seasoned | The stand-in wins 63% (53% before); China wins 2 of 12 battles, Iran 11 of 12 |
+| Endless battles | None of these 120 is undecided, nor any of 80 in the campaign. An AI finishes a rival without income |
+| The army order names what cannot be bought, or shows a button twice | Fixed |
+| A party sent to a map event is ordered at trucks in the fog | Fixed |
+| On a phone the objective covers the danger warning | Fixed |
+| Friends, wrecks and trees hide the driven tank | Fixed: they fade out |
+| A large squad drives through itself | Eased: about 5 of 69 overlap on the move, more on a narrow shore |
+| The followed fight sits at the edge of the picture | Not reproduced: the army is in the middle, on two maps |
+
+After it, on 2026-12-26 with simulation 97: `check:all` 128 of 128 parts, `build`, `test:online3d` and `test:corners` pass. A squad of 71
+in third person holds 60 fps on this Mac. `test:soak`, `test:long` and `test:sound` were not run again.
+
 ## What still falls short
 
-- **Nobody has played it.** Difficulty was tuned with scripts that stand in for a newcomer, and Regular is still too easy for them.
+- **Nobody has played it.** Difficulty was tuned with scripts that stand in for a newcomer, and Regular is far too easy for them (97% won).
 - A driven tank in the middle of a group fight still dies fast, and tanks trade fire at point-blank range.
 - From the command view a fight is small, and trees hide infantry.
 - Trips to the front are long and empty when the Airlift is not ready.

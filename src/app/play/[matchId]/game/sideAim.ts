@@ -78,6 +78,8 @@ export class SideParty {
     private readonly order: (cmd: LocalCommand) => boolean,
     private readonly eventId: number,
     units: readonly Entity[],
+    /** Whether this nation sees it now. */
+    private readonly sees: (e: Entity) => boolean,
   ) {
     this.ids = new Set(units.map((u) => u.id));
     this.home = { x: Math.floor(units[0].x / S), y: Math.floor(units[0].y / S) };
@@ -133,9 +135,9 @@ export class SideParty {
     this.go(free.filter((u) => u.order === 'idle' && tilesFrom(u, event) > MAP_EVENTS.supply.scatterTiles + 1), event);
   }
 
-  /** Everybody at the nearest truck. False while none is on the road. */
+  /** Everybody at the nearest truck in sight. False while there is none: where the first truck is, every nation is told. */
   private hunt(event: MapEvent, units: Entity[]): boolean {
-    const trucks = event.truckIds.flatMap((id) => this.sim.getEntity(id) ?? []).filter((t) => t.hp > 0);
+    const trucks = event.truckIds.flatMap((id) => this.sim.getEntity(id) ?? []).filter((t) => t.hp > 0 && this.sees(t));
     if (!trucks.length) return false;
     const byTruck = new Map<EntityId, EntityId[]>();
     for (const u of units) {

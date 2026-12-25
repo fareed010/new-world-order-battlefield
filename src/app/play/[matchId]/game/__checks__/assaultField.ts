@@ -100,7 +100,8 @@ export function sendArmy({ seed, mapId, level, size, after, kinds = MIXED, march
     const theirs = sim.state.entities.filter((e) => e.ownerId === foe.id && e.hp > 0);
     for (const e of theirs) if (!foes.has(e.id)) foes.set(e.id, weigh(e));
     const base = theirs.filter((e) => e.kind === 'structure');
-    for (const e of live) if (!at.has(e.id) && base.some((b) => Math.hypot(b.x - e.x, b.y - e.y) <= AT_BASE * S)) at.set(e.id, sim.tick);
+    // Who forms a line on the way beside a building of his is not at the base yet.
+    if (!run.gathering) for (const e of live) if (!at.has(e.id) && base.some((b) => Math.hypot(b.x - e.x, b.y - e.y) <= AT_BASE * S)) at.set(e.id, sim.tick);
     // Whoever has nothing to do looks for the next building, as the controller has him do.
     const idle = live.filter((e) => e.order === 'idle');
     if (!run.gathering && sim.tick % 80 === 0 && idle.length && base.length) {

@@ -4,6 +4,7 @@ import { SUBTILES_PER_TILE as S, Simulation, type Entity, type LocalCommand } fr
 import { MAP_EVENTS } from '@/config/mapEvents';
 import { TICK_RATE_HZ, compareCommands, type GameCommand } from '@/shared/types';
 import { currentMapEvent } from '../mapEventMarks';
+import { isEntityVisibleTo } from '../renderer';
 import { PARTY_LEAST, SideParty, partyFor, sideAim } from '../sideAim';
 
 const said: string[] = [];
@@ -19,11 +20,13 @@ for (let seed = 1; seed <= 6; seed++) {
     sim.step(out.map((c, seq) => ({ ...c, playerId: 'me', tick: sim.tick + 1, seq }) as GameCommand).sort(compareCommands));
     out = [];
   };
+  const sees = (e: Entity) => isEntityVisibleTo(sim, sim.getVisibility('me'), 'me', e);
   const make = sim as unknown as { spawnUnitNear(p: typeof me, def: unknown, near: Entity): Entity };
   const home = sim.state.entities.find((e) => e.ownerId === 'me')!;
   const kinds = ['light_tank', 'rifleman', 'light_tank', 'artillery'];
   const army = Array.from({ length: 28 }, (_, k) => make.spawnUnitNear(me, me.techTree.units[kinds[k % 4]], home));
   let party: SideParty | null = null;
+  let blind = null as SideParty | null;
   let sent: Entity[] = [];
   let kind = '';
   let before = 0;
@@ -45,10 +48,12 @@ for (let seed = 1; seed <= 6; seed++) {
       assert(sideAim(event, sent.length, me.spawn).text.startsWith(MAP_EVENTS[event.kind].name), 'the order does not name the event');
       assert.equal(partyFor(sim, event, army.slice(0, 12)).length, 0, 'a small army is split');
       assert.equal(partyFor(sim, { ...event, endTick: sim.tick + 20 }, army).length, 0, 'they set off for an event that is over before they arrive');
-      party = new SideParty(sim, (cmd) => (out.push(cmd), true), event.id, sent);
+      party = new SideParty(sim, (cmd) => (out.push(cmd), true), event.id, sent, sees);
+      // The same party in the dark: it may go where the event is, never at a truck it does not see.
+      blind = new SideParty(sim, (cmd) => (assert(cmd.type !== 'ATTACK', `units are sent at a truck in the fog (seed ${seed})`), true), event.id, sent, () => false);
       kind = event.kind;
       before = me.credits;
-    } else if (party && !party.step()) {
+    } else if (party && (blind?.step(), !party.step())) {
       const won = me.credits - before;
       for (let i = 0; i < 90 * TICK_RATE_HZ; i++) step();
       const back = sent.filter((u) => u.hp > 0 && Math.hypot(u.x - home.x, u.y - home.y) <= 16 * S).length;

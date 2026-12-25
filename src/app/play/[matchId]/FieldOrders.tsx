@@ -61,8 +61,8 @@ export function attackUnderwayShortText(live: number, sent: number, enemyDirecti
   return `Attacking${where}: ${live} of ${sent} units in`;
 }
 /** While the army draws together short of the enemy: tanks that stand still then are waiting, not stuck. */
-export function gatheringText({ live, inLine = 0, struck = false }: AttackUnderway): string {
-  return `Army forming a line ${struck ? 'under fire' : 'short of the enemy'}: ${inLine} of ${live} ${live === 1 ? 'unit' : 'units'} there`;
+export function gatheringText({ live, inLine = 0, struck = false, onTheWay = false }: AttackUnderway): string {
+  return `Army ${onTheWay ? 'moving up in line' : 'forming a line'}${struck ? ' under fire' : onTheWay ? '' : ' short of the enemy'}: ${inLine} of ${live} ${live === 1 ? 'unit' : 'units'} there`;
 }
 /** The Field Orders 'Keep training' (Repeat) button's title (polish loop 61). */
 export const BASE_FIGHT_TEXT = 'Your base is under attack';
@@ -594,6 +594,11 @@ export default function FieldOrders({
     const b = structures.find((x) => x.id === stepStructure(i));
     return b && powerFirst(b.id) ? `Build a Power Plant: ${withArticle(b.name)} needs ${-b.power} power` : null;
   };
+  /** ...and while the money for it is still coming in. */
+  const stepSaveText = (i: number) => {
+    const b = noYard ? null : short(structures.find((x) => x.id === stepStructure(i)));
+    return b && savingText(b.name, b.cost, credits);
+  };
   const stepBuild = (i: number) => (noYard ? null : (powerFirst(stepStructure(i)) ?? buildable(stepStructure(i))));
   // After the checklist: the next build goal (Tech Center, Superweapon Site, a second Refinery).
   // Polish loop 51: the base field running out (a forecast, before income falls) puts expanding first,
@@ -951,7 +956,7 @@ export default function FieldOrders({
     ) : null;
   const trainButton = (unit: HudUnitButton, count: number) =>
     !onTrain ? null : count === 0 ? (
-      <button type="button" disabled data-tone="go" className={ORDER_CLASS} title="Enough units are queued">
+      <button key="training" type="button" disabled data-tone="go" className={ORDER_CLASS} title="Enough units are queued">
         Training… {queuedArmy} queued
       </button>
     ) : (
@@ -1309,7 +1314,7 @@ export default function FieldOrders({
               ? `${UNDERWAY_PREFIX} ${[...new Set(underwayNames)].join(' and ')}…`
               : STEPS[next].key === 'army' && awaitFactory && !trainUnit
                 ? ARMY_WAIT_TEXT
-                : stepPowerText(next) ?? stepText(next);
+                : stepPowerText(next) ?? stepSaveText(next) ?? stepText(next);
   // Phones, collapsed: the one-tap attack order in a form that fits two lines with its win rule.
   const oneTapOrder = next === -1 && !goalOrder && !armyHeld && !rebuild && !attackRunning && !enemyRemnantsOnly && !!onAttack;
   /** The fight takes the line, but not from a base that cannot build or fire at full rate. */

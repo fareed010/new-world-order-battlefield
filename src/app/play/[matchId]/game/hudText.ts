@@ -23,6 +23,8 @@ export interface AttackUnderway {
   losing: boolean;
   /** Still drawing together: the leaders stand and wait. */
   gathering?: boolean;
+  /** ...on the way: the next line is not yet the one before the enemy. */
+  onTheWay?: boolean;
   /** ...and so many stand in the line already. */
   inLine?: number;
   /** ...and it is being shot at. */
@@ -198,9 +200,10 @@ export const ATTACK_READY_STRENGTH = 20;
  * The same against each level (review 1): 20 was found against Recruit, and against Regular it cost the whole army in 58 of 60
  * battles that followed the orders. An army sent to a Regular base at minute 7 dies to the last unit at 20, loses or wins at 30
  * and keeps two thirds at 40 (`sendArmy`, two maps). Review 2: at 46 the first attack at Regular came after ten minutes, and
- * some armies never got there; EASE_FROM_MINUTE lowers it with time. `null`: people, and whoever's level is not known.
+ * some armies never got there; EASE_FROM_MINUTE lowers it with time. An army that moves up line by line (assault.ts) needs less: at
+ * 34 and 44 the stand-in wins as often against Seasoned as before at 42 and 54, and attacks a minute sooner. `null`: people, and whoever's level is not known.
  */
-export const READY_STRENGTH: Readonly<Record<AIDifficultyId, number>> = { easy: ATTACK_READY_STRENGTH, medium: 42, normal: 54, hard: 60 };
+export const READY_STRENGTH: Readonly<Record<AIDifficultyId, number>> = { easy: ATTACK_READY_STRENGTH, medium: 34, normal: 44, hard: 52 };
 const READY_UNKNOWN = 30;
 export function readyStrength(level: AIDifficultyId | null): number {
   return level ? READY_STRENGTH[level] : READY_UNKNOWN;

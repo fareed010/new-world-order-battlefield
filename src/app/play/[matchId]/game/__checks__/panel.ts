@@ -17,6 +17,8 @@ export class Panel {
   words = '';
   /** What it said on screen: the line, unless the whole list is open. */
   line = '';
+  /** Every button on screen, pressable or not. */
+  shown: string[] = [];
   /** What it passes on to the seat of a unit, where it does. */
   told: Props | null = null;
   constructor(private readonly component: (props: never) => unknown, private readonly list: boolean) {}
@@ -64,6 +66,7 @@ export class Panel {
     const text = (n: unknown): string => (Array.isArray(n) ? n.map(text).join('') : typeof n === 'string' || typeof n === 'number' ? String(n) : text2(n));
     const text2 = (n: unknown): string => (React.isValidElement(n) ? text((n.props as Props).children) : '');
     this.line = '';
+    this.shown = [];
     const walk = (n: unknown): void => {
       if (Array.isArray(n)) return n.forEach(walk);
       if (typeof n === 'string' || typeof n === 'number') this.line += n;
@@ -71,7 +74,9 @@ export class Panel {
       const p = n.props as Props;
       if (typeof p.onOrder === 'function' && 'status' in p) this.told = p;
       if (!this.list && String(p.className ?? '').split(' ').includes('hidden')) return;
-      if (n.type === 'button' && p['data-tone'] && !p.disabled && typeof p.onClick === 'function') out.push({ label: text(p.children).replace(/\s+/g, ' ').trim(), tone: String(p['data-tone']), press: p.onClick as () => void });
+      const label = n.type === 'button' && p['data-tone'] ? text(p.children).replace(/\s+/g, ' ').trim() : null;
+      if (label !== null) this.shown.push(label);
+      if (label !== null && !p.disabled && typeof p.onClick === 'function') out.push({ label, tone: String(p['data-tone']), press: p.onClick as () => void });
       walk(p.children);
     };
     walk(tree);

@@ -1,6 +1,7 @@
 /** Field orders' Attack arrives as an army, not as a column, and a player who only does what they say beats Recruit. Run by test:relay. */
 import assert from 'node:assert/strict';
 import { NO_ARMY, nextToTrain, type TrainOption } from '../armyAdvice';
+import { Assault, LINE_TILES } from '../assault';
 import { sendArmy, type StartMarch } from './assaultField';
 import { Follower } from './follower';
 
@@ -38,6 +39,32 @@ for (const [level, size, after] of [['easy', 40, 8], ['easy', 60, 10], ['medium'
   assert(runs.every((r) => r.together >= 0.5), `${size} units against ${level} go in with ${runs.map((r) => Math.round(100 * r.together)).join(', ')}% in line`);
   if (level === 'easy') assert(middle(runs.map((r) => r.left)) >= size / 2, `${size} units lose to Recruit's base`);
   said.push(`${size} at ${level} ${gap.toFixed(0)} s`);
+}
+
+// A long way goes from line to line, each nearer to the enemy than the one before; the last stands LINE_TILES short of him.
+{
+  const lines: number[] = [];
+  const watched: StartMarch = (host, ids, target) => {
+    const march = new Assault(host, ids, target);
+    const look = () => {
+      const d = march.gathering && march.line ? Math.hypot(march.line.x - target.x, march.line.y - target.y) : -1;
+      if (d >= 0 && d !== lines.at(-1)) lines.push(d);
+    };
+    return { begin: () => { const sent = march.begin(); look(); return sent; }, step: () => { const news = march.step(); look(); return news; }, get gathering() { return march.gathering; } };
+  };
+  sendArmy({ seed: 1, mapId: 'usa', level: 'easy', size: 40, after: 1, march: watched });
+  assert(lines.length >= 2 && lines.every((d, i) => i === 0 || d < lines[i - 1]) && Math.abs(lines.at(-1)! - LINE_TILES) <= 1, `the army forms lines ${lines.map((d) => d.toFixed(0)).join(', ')} tiles short of the enemy`);
+}
+
+// An army that a shore or a cliff holds where it is goes in all the same: it does not form the same line for ever.
+{
+  let went = false;
+  const held: StartMarch = (host, ids, target) => {
+    const march = new Assault({ ...host, order: () => true }, ids, target);
+    return { begin: () => march.begin(), step: () => { const news = march.step(); went ||= !!news; return news; }, get gathering() { return march.gathering; } };
+  };
+  sendArmy({ seed: 1, mapId: 'usa', level: 'easy', size: 12, after: 1, march: held });
+  assert(went, 'an army that comes no nearer forms its line again and again');
 }
 
 const seeds = [1, 2, 3, 4, 5];

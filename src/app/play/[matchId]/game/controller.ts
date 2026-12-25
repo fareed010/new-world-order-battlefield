@@ -3824,7 +3824,7 @@ export class GameController {
     if (!this.march && !(this.attackPush && !this.attackPush.manual) && live.every((e) => e.order === 'idle')) return null;
     const sent = this.attackGroup.length;
     this.attackLosing = losingFight(live.length, sent, this.fightingStrength(live), this.strengthAgainst(live), this.attackLosing, this.attackGroupStrength);
-    return { live: live.length, sent, losing: this.attackLosing, gathering: !!this.march?.gathering, inLine: this.march?.inLine ?? 0, struck: this.march?.underFire ?? false };
+    return { live: live.length, sent, losing: this.attackLosing, gathering: !!this.march?.gathering, onTheWay: !!this.march?.onTheWay, inLine: this.march?.inLine ?? 0, struck: this.march?.underFire ?? false };
   }
 
   /** A harvester that is being shot at. */
@@ -4019,7 +4019,7 @@ export class GameController {
   goForEvent(): void {
     const now = this.partyNow();
     if (!now) return this.notice('Nobody is free to go there now');
-    this.party = new SideParty(this.sim, (cmd) => this.issueMarch(cmd), now.event.id, now.units);
+    this.party = new SideParty(this.sim, (cmd) => this.issueMarch(cmd), now.event.id, now.units, (e) => isEntityVisibleTo(this.sim, this.viewVisibility(), this.localNationId, e));
     this.audio.unitOrder();
     this.orderGiven = true;
     this.markers.push({ tx: now.event.x, ty: now.event.y, color: ATTACK_MOVE_COLOR, bornMs: performance.now() });
@@ -5685,7 +5685,7 @@ export class GameController {
     this.toggleFollowArmy(true);
     this.followArmy(0);
     const n = `${units.length} unit${units.length === 1 ? '' : 's'}`;
-    this.notice(first ? `${n} forming a line short of the enemy, then attacking together: the camera follows them` : `Attacking with ${n}: the camera follows them`);
+    this.notice(first ? `${n} ${march.onTheWay ? 'moving up in line' : 'forming a line short of the enemy'}, then attacking together: the camera follows them` : `Attacking with ${n}: the camera follows them`);
     this.uiListener?.();
   }
 

@@ -51,8 +51,8 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
 4. **Keep the base growing from the driver's seat.** **B** puts up the building your base needs next, **Z** opens all the
    build cards, and your income carries on.
 5. **Train five combat units**, more if you can pay for them. Shift + click a card queues five.
-6. **Attack.** When Field orders shows **Attack**, press it (or **E** in the command view): your army forms a line outside
-   the enemy's reach, then goes in together. The numbers on the button compare your strength with what is advised: his defences
+6. **Attack.** When Field orders shows **Attack**, press it (or **E** in the command view): your army moves up from line to line,
+   the last one outside the enemy's reach, then goes in together. The numbers on the button compare your strength with what is advised: his defences
    and every army of his you have seen count, a higher level asks for more, and what he has just lost lowers it. Train tanks first, then the rocket troops and artillery the orders ask for. Ride
    along with **V**.
 7. **Defend.** When the base is under fire and your army stands elsewhere, Field orders shows **Defend**: one press calls every
@@ -194,14 +194,15 @@ and Gunboats escort them against aircraft. Your own ships are cheaper and strong
 | Level | How it plays |
 |---|---|
 | Recruit | Slow decisions, a small probe after about 4½ minutes, then small waves and one big attack at about 9 minutes, no support powers. Keeps a modest army and builds one Gun Turret. The place to learn: following Field orders wins. |
-| Regular | First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers. From about 7 minutes up to eight artillery pieces come with them. A script that follows Field orders to the letter wins about four battles in five: scout, keep Gun Turrets up, mix tanks with artillery, and attack when your army is the stronger one. |
+| Regular | First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers. From about 7 minutes up to eight artillery pieces come with them. A script that follows Field orders to the letter wins more than nine battles in ten: scout, keep Gun Turrets up, mix tanks with artillery, and attack when your army is the stronger one. |
 | Seasoned | First attack around 4 minutes, then bigger waves every 2 minutes, uses support powers, superweapon strikes from about 12 minutes. |
 | Ruthless | Seasoned's timing with quicker decisions, more harvesters, bigger waves, and a bank spent on its best units; uses powers and its superweapon from the start. Goes all in only with twice your army. |
 
 Before a larger attack the AI's units gather in a line some way short of you, tanks in front and artillery behind, and then
 come together. Shell or raid that line while it forms, or use the time to set up your own.
 
-From Regular up, an AI goes in with everything it has when its rival has no income left and a much smaller army, or, from
+From Regular up, an AI goes in with everything it has when its rival has lacked a refinery or a harvester for three minutes
+and has no more units than it, when its rival has no income left and a much smaller army, or, from
 minute 9 on, when it clearly outnumbers the rival's army and defences together. The longer the war, the smaller the lead it
 asks for. While you still earn and hold your ground behind Gun Turrets, you can come back. If nothing can
 bring your income back, Field orders offers **Attack** and **Give up**. An AI also goes in with everything once a rival has
