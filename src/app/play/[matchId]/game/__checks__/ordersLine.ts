@@ -143,6 +143,13 @@ const usa = { leadUnit: leadUnitOf('usa'), attackArmyCount: 25, attackArmyStreng
   check(!/battle is lost/.test(at(740).line), 'the two minutes do not start again');
 }
 {
+  // Review 3: attacks called ready lost two thirds of the army in most battles against Seasoned, and nothing said so.
+  const go = (strength: number, enemyLevel: string, enemyWorn = 0) => look({ owned: { ...OPENING, tech_center: 1 }, credits: 300, more: { attackArmyCount: strength, attackArmyStrength: strength, enemyLevel, enemyWorn } });
+  const even = go(47, 'normal');
+  check(/even fight/.test(even.line) && even.bright[0]?.label === 'Attack', `just enough against Seasoned: ${even.line}`);
+  for (const [r, what] of [[go(75, 'normal'), 'far more than enough'], [go(47, 'normal', 12), 'an enemy just beaten off'], [go(47, 'medium'), 'Regular']] as const) check(!/even fight/.test(r.line), `an even fight against ${what}: ${r.line}`);
+}
+{
   // Review 2: ten minutes of 'Build up to strength 46' with an army of twenty that stood at home.
   const sideAim = { text: 'Supply drop to the north: collect the crates (up to $2,500)', why: 'One press sends 8 units.', units: 8 };
   const some = { attackArmyCount: 26, attackArmyStrength: 22, sideAim };

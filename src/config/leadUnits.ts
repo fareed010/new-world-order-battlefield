@@ -23,9 +23,9 @@ const LEAD_UNITS: Readonly<Partial<Record<CountryId, LeadUnit>>> = {
     plan: 'Build an Airfield early and lead every attack with helicopters.',
     why: 'Your aircraft cost less and hit harder than anybody else’s, and Gun Turrets cannot reach them. Lead your attack with helicopters.',
   },
-  china: { unitId: 'jade_guard', plan: 'Send Jade Guard in numbers, with tanks beside them.' },
-  russia: { unitId: 'volna_battery', share: 25, plan: 'Hold with thick armour in front, and let Volna Batteries break the base from afar.' },
-  iran: { unitId: 'zagros_battery', share: 25, plan: 'Keep Zagros Batteries behind your tanks and shell every defence before you close in.' },
+  china: { unitId: 'jade_guard', share: 15, plan: 'Tanks in front take the fire, and Jade Guard beside them break the line.' },
+  russia: { unitId: 'volna_battery', share: 45, plan: 'Hold with thick armour in front, and let Volna Batteries break the base from afar.' },
+  iran: { unitId: 'zagros_battery', share: 45, plan: 'Keep Zagros Batteries behind your tanks and shell every defence before you close in.' },
   united_kingdom: { unitId: 'highland_ranger', share: 45, plan: 'Highland Rangers outrange most tanks. Send many, with a few tanks to take the fire.' },
 };
 

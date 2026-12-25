@@ -67,6 +67,37 @@ for (const [level, size, after] of [['easy', 40, 8], ['easy', 60, 10], ['medium'
   assert(went, 'an army that comes no nearer forms its line again and again');
 }
 
+// Units trained since the army left come up behind its line and go in with it; nobody waits for them.
+{
+  let called = 0;
+  let joined = 0;
+  let of = 0;
+  let there = 0;
+  const followed: StartMarch = (host, ids, target) => {
+    const march = new Assault(host, ids.slice(0, 20), target);
+    const late = ids.slice(20);
+    const units = () => late.map((id) => host.sim.getEntity(id)!).filter((e) => e && e.hp > 0);
+    return {
+      begin: () => march.begin(),
+      step: () => {
+        if (march.gathering && host.sim.tick % 100 === 0) {
+          called++;
+          joined += march.join(units()).length;
+        }
+        const news = march.step();
+        if (news) {
+          of = news.of;
+          there = units().filter((e) => march.line && Math.hypot(e.x / 256 - march.line.x, e.y / 256 - march.line.y) < 20).length;
+        }
+        return news;
+      },
+      get gathering() { return march.gathering; },
+    };
+  };
+  sendArmy({ seed: 1, mapId: 'deu', level: 'easy', size: 24, after: 1, march: followed });
+  assert(called > 1 && joined === 4 && of === 24 && there >= 3, `of 4 units trained since the army left ${joined} were called up, ${there} stand behind the line, and ${of} of 24 go in`);
+}
+
 const seeds = [1, 2, 3, 4, 5];
 const nations = ['usa', 'russia', 'china', 'iran', 'united_kingdom'] as const;
 const won = seeds.filter((seed) => new Follower({ seed, level: 'easy', mapId: seed & 1 ? 'usa' : 'deu', nation: nations[seed - 1], enemy: nations[seed % 5], minutes: 25, pace: 15 }).run().won);

@@ -11,7 +11,7 @@ import { MCV_UNIT_ID } from '@/engine/constants';
 import type { LeadUnit } from '@/config/leadUnits';
 import { NO_ARMY, enoughFoot, nextToTrain, type ArmyMix } from './game/armyAdvice';
 import type { SideAim } from './game/sideAim';
-import { type AttackUnderway, ATTACK_ORDER_SHORT_TEXT, LOW_INCOME_PER_MIN, attackReadyUnits, mostlyInfantry, shownStrength, smallForceText, strengthTrainCount, REBUILD_ARMY_TEXT, SURPLUS_CREDITS, rebuildArmyWhy, armyTrainCount, surplusTrainCount, uncommittedCredits, attackOrderText, expandGoalText, expandNoRoomWhy, heldLateGoal, isRebuildGoal, nextLateGoal, noYardOrder, pluralUnit, withArticle, dutyHolder, waitingForText, seatAdvice } from './game/hudText';
+import { type AttackUnderway, ATTACK_ORDER_SHORT_TEXT, EVEN_FIGHT_TEXT, evenFight, LOW_INCOME_PER_MIN, attackReadyUnits, mostlyInfantry, shownStrength, smallForceText, strengthTrainCount, REBUILD_ARMY_TEXT, SURPLUS_CREDITS, rebuildArmyWhy, armyTrainCount, surplusTrainCount, uncommittedCredits, attackOrderText, expandGoalText, expandNoRoomWhy, heldLateGoal, isRebuildGoal, nextLateGoal, noYardOrder, pluralUnit, withArticle, dutyHolder, waitingForText, seatAdvice } from './game/hudText';
 
 const ORDER_CLASS = 'hud-btn h-8 pointer-coarse:h-11';
 
@@ -1434,7 +1434,7 @@ export default function FieldOrders({
       : !expanded && shownText === attack && oneTapOrder && homeward && !smallForce
       ? homewardText(comingHome)
       : !expanded && shownText === attack && oneTapOrder
-      ? smallForce ? buildUpText(readyAt) : (winText ?? ATTACK_ORDER_SHORT_TEXT)
+      ? smallForce ? buildUpText(readyAt) : (winText ?? (evenFight(strength, readyAt, enemyLevel, enemyWorn) ? EVEN_FIGHT_TEXT : ATTACK_ORDER_SHORT_TEXT))
       : !expanded && shownText === attack && attackRunning && attackUnderway
         ? attackUnderway.gathering ? gatheringText(attackUnderway) : attackUnderwayShortText(attackUnderway.live, attackUnderway.sent, enemyDirection, enemyRemnantsOnly)
         : shownText;

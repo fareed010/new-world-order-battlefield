@@ -74,6 +74,8 @@ export class Assault {
   /** Middle of the line it forms. */
   line: TilePos | null = null;
   private ids: EntityId[];
+  /** Trained since the army left (join). */
+  private late: EntityId[] = [];
   private groups: Group[] = [];
   private startTick = 0;
   private until = 0;
@@ -115,8 +117,26 @@ export class Assault {
     return this.release();
   }
 
+  /**
+   * Units trained since the army left come up to the line it forms and go in with it. Nobody waits for them. Returns those
+   * who are on their way.
+   */
+  join(units: readonly Entity[]): Entity[] {
+    const come = this.gathering ? units.filter((e) => !this.ids.includes(e.id) && !this.late.includes(e.id)) : [];
+    if (!come.length || !this.callUp(come)) return [];
+    this.late.push(...come.map((e) => e.id));
+    return come;
+  }
+
+  /** To the rear of the line. */
+  private callUp(units: readonly Entity[]): boolean {
+    const rear = this.groups.at(-1)?.at;
+    return !!rear && units.length > 0 && this.host.order({ type: 'MOVE', unitIds: units.map((e) => e.id), target: rear, attackMove: true });
+  }
+
   /** The player gave these units orders of their own. */
   drop(ids: ReadonlySet<EntityId>): void {
+    this.late = this.late.filter((id) => !ids.has(id));
     this.ids = this.ids.filter((id) => !ids.has(id));
     for (const g of this.groups) g.ids = g.ids.filter((id) => !ids.has(id));
     this.groups = this.groups.filter((g) => g.ids.length);
@@ -152,12 +172,16 @@ export class Assault {
       this.form(army);
       if (this.groups.length) {
         this.release();
+        this.callUp(this.living(this.late));
         return null;
       }
     }
-    this.goIn(army);
+    this.ids.push(...this.late);
+    this.late = [];
+    const all = this.living();
+    this.goIn(all);
     this.release();
-    return { together: placed.length, of: army.length, struck: this.struck };
+    return { together: placed.length, of: all.length, struck: this.struck };
   }
 
   private hitLately(army: readonly Entity[]): Entity[] {
@@ -169,9 +193,9 @@ export class Assault {
     return seconds * this.host.sim.config.tickRateHz;
   }
 
-  private living(): Entity[] {
+  private living(ids: readonly EntityId[] = this.ids): Entity[] {
     const { sim, nationId } = this.host;
-    return this.ids.map((id) => sim.getEntity(id)).filter((e): e is Entity => !!e && e.hp > 0 && e.ownerId === nationId && e.transportId === null);
+    return ids.map((id) => sim.getEntity(id)).filter((e): e is Entity => !!e && e.hp > 0 && e.ownerId === nationId && e.transportId === null);
   }
 
   private weight(es: readonly Entity[]): number {

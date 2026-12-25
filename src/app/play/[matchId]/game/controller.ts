@@ -784,6 +784,8 @@ const OUTING_NEAR = 6;
 const OUTING_SEARCH = 14;
 /** An attack under which a building fell this lately is getting somewhere. */
 const RAZING_TICKS = 15 * TICK_RATE_HZ;
+/** So often the units trained since an attack set out are sent after it. */
+const FRESH_TICKS = 5 * TICK_RATE_HZ;
 /** Minimap ring at the latest attacked spot. */
 const ALERT_RING_MS = 3_000;
 /** Enemies this near (tiles) to a unit of the one-tap ATTACK are in the fight with it. */
@@ -4058,11 +4060,24 @@ export class GameController {
   private advanceMarch(): void {
     const m = this.march;
     if (!m || this.catchingUp || this.pausedNow || this.sim.state.phase !== 'running') return;
+    this.sendFresh(m);
     const news = m.step();
     if (!m.phase) this.march = null;
     if (!news) return;
     this.markers.push({ tx: m.target.x, ty: m.target.y, color: ATTACK_MOVE_COLOR, bornMs: performance.now() });
     this.notice(assaultText(news));
+  }
+
+  private freshTick = -Infinity;
+
+  /** What was trained since the army left follows it, as long as it still draws together. */
+  private sendFresh(m: Assault): void {
+    if (!m.gathering || this.sim.tick - this.freshTick < FRESH_TICKS || this.fight() === 'base') return;
+    this.freshTick = this.sim.tick;
+    const free = (e: Entity) => this.isCombatUnit(e) && e.order === 'idle' && e.id !== this.views.pilot?.unitId && !this.views.squad.ids.has(e.id) && !this.party?.has(e.id) && !this.attackGroup.includes(e.id);
+    const come = m.join(this.ownCommandableUnits(free).slice(0, MAX_UNITS_PER_COMMAND));
+    this.attackGroup.push(...come.map((e) => e.id));
+    this.attackGroupStrength += this.armyStrength(come);
   }
 
   /** Who would go to the event on the map now: units at hand that nobody leads. */
