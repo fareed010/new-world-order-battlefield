@@ -126,6 +126,23 @@ const usa = { leadUnit: leadUnitOf('usa'), attackArmyCount: 25, attackArmyStreng
 }
 
 {
+  // Review 3: a player with nothing left stood for over ten minutes until the enemy had shot every building.
+  const ruin = { owned: { construction_yard: 1, power_plant: 1, refinery: 1, barracks: 1 }, credits: 40 };
+  const panel = new Panel(FieldOrders as (p: never) => unknown, false);
+  const at = (elapsedSeconds: number, more: Record<string, unknown> = {}, credits = ruin.credits) => {
+    const buttons = panel.look(props({ ...ruin, credits, more: { harvesters: 0, attackArmyCount: 0, attackArmyStrength: 0, elapsedSeconds, ...more } }));
+    return { line: panel.line, bright: buttons.filter((b) => b.tone === 'go').map((b) => b.label) };
+  };
+  at(600);
+  check(!/battle is lost/.test(at(700).line), 'the battle is called lost at once');
+  const over = at(725);
+  check(/battle is lost/.test(over.line) && over.bright.join() === 'Give up', `two minutes with nothing: ${over.line} [${over.bright}]`);
+  const hit = at(730, { fight: 'base' });
+  check(/battle is lost/.test(hit.line) && hit.bright.join() === 'Give up', `and while the base is hit: ${hit.line}`);
+  check(!/battle is lost/.test(at(735, {}, 5000).line), 'the battle is called lost with money in the bank');
+  check(!/battle is lost/.test(at(740).line), 'the two minutes do not start again');
+}
+{
   // Review 2: ten minutes of 'Build up to strength 46' with an army of twenty that stood at home.
   const sideAim = { text: 'Supply drop to the north: collect the crates (up to $2,500)', why: 'One press sends 8 units.', units: 8 };
   const some = { attackArmyCount: 26, attackArmyStrength: 22, sideAim };

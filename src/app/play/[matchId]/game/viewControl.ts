@@ -698,6 +698,7 @@ export class ViewControl {
   courseAhead(): Course | null {
     const p = this.pilot;
     if (!p?.unit) return null;
+    if (this.selfDrive.wayBack) return this.selfDrive.wayBack;
     let best: Landmark | null = null;
     let least = COURSE_ANGLE;
     for (const l of this.host.landmarks()) {
@@ -729,7 +730,7 @@ export class ViewControl {
       this.learn('course');
       return this.host.notice('You have the wheel');
     }
-    const to = this.selfDrive.wayBack ?? this.courseAhead();
+    const to = this.courseAhead();
     if (to) {
       this.driveTo(to);
       this.learn('course');

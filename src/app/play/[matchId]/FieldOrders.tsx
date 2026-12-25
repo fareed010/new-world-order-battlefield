@@ -89,6 +89,9 @@ export function savingText(name: string, cost: number, credits: number, order = 
 export const IDLE_CREDITS = 2500;
 /** Fewer than this share of the advised strength, with no way to build again: giving up is offered. */
 const LOST_SHARE = 0.5;
+/** No income, no army and no money for a single unit for this long (seconds): the match is lost, and the orders say so. */
+const BEATEN_SECONDS = 120;
+const BEATEN_TEXT = 'This battle is lost: no income, no army and no money for a unit';
 /** What comes in within so many seconds counts as money for the units queued now. */
 const SOON_S = 45;
 /** Buttons side by side on the wide line. */
@@ -768,6 +771,11 @@ export default function FieldOrders({
   const queuedUnits = units.reduce((n, u) => n + u.queued, 0);
   const way = brokeFor ? wayOut(brokeCost, credits, onCancelQueues ? queuedUnits : 0, raisable(structures)) : null;
   const toSpare = way === 'sell' ? toSell(structures, brokeCost - credits) : harvesterSpare;
+  const noIncome = (ticked.has('refinery') && owned('refinery') === 0 && !building('refinery')) || (harvesters === 0 && !harvesterQueued);
+  const spentNow = noIncome && force === 0 && queuedUnits === 0 && mcv === 'none' && !armyHeld && !baseHeld && units.every((u) => !u.available || u.cost > credits);
+  const [spentSince, setSpentSince] = useState<number | null>(null);
+  if (spentNow !== (spentSince !== null)) setSpentSince(spentNow ? elapsedSeconds : null);
+  const beaten = !!onGiveUp && spentNow && spentSince !== null && elapsedSeconds - spentSince >= BEATEN_SECONDS;
   const mayAttack = !!onAttack && force > 0 && !armyHeld && !(attackUnderway && attackUnderway.live > 0);
   const lastPush = (way === 'sell' || (harvesterBroke && !baseHeld)) && mayAttack && strength >= readyAt * LAST_PUSH_SHARE && strength > enemyArmySeen;
   const wayText = brokeFor && way ? wayOutText(way, withArticle(brokeFor.name), brokeCost, credits, queuedUnits, toSpare?.name) : null;
@@ -1001,7 +1009,7 @@ export default function FieldOrders({
   const mcvUnit = (noYard || expandNoRoom) && mcv === 'none' ? (units.find((u) => u.id === MCV_UNIT_ID && u.permitted) ?? null) : null;
   // Nothing left that could win the match: the way out is said here, not looked for in the menu.
   const giveUp = onGiveUp ? (
-    <button type="button" onClick={onGiveUp} data-tone="main" className={ORDER_CLASS} title="Ends the match as a defeat. You are asked once more.">
+    <button type="button" onClick={onGiveUp} data-tone={beaten ? 'go' : 'main'} className={ORDER_CLASS} title="Ends the match as a defeat. You are asked once more.">
       Give up
     </button>
   ) : null;
@@ -1049,12 +1057,16 @@ export default function FieldOrders({
       Attack
     </button>
   );
-  const sellOut = toSpare && onSellSpare ? (
-    <span className="flex gap-1.5">
-      {lastPush && lastAttack}
-      <button type="button" onClick={() => onSellSpare(toSpare.id)} data-tone={lastPush ? 'main' : 'go'} className={ORDER_CLASS} title={`Sells one ${toSpare.name} for up to $${refundOf(toSpare).toLocaleString('en-US')}`}>
+  const sellOne =
+    toSpare && onSellSpare ? (
+      <button type="button" onClick={() => onSellSpare(toSpare.id)} data-tone={lastPush || beaten ? 'main' : 'go'} className={ORDER_CLASS} title={`Sells one ${toSpare.name} for up to $${refundOf(toSpare).toLocaleString('en-US')}`}>
         {`Sell ${toSpare.name}`}
       </button>
+    ) : null;
+  const sellOut = sellOne ? (
+    <span className="flex gap-1.5">
+      {lastPush && lastAttack}
+      {sellOne}
       {giveUp}
     </span>
   ) : null;
@@ -1376,7 +1388,9 @@ export default function FieldOrders({
       </button>
     ) : null;
   const phoneText =
-    fightText !== null
+    beaten
+      ? BEATEN_TEXT
+      : fightText !== null
       ? fightText
       : !expanded && aimAction && sideAim && !(urgentGoal && goalBuild)
       ? sideAim.text
@@ -1421,6 +1435,7 @@ export default function FieldOrders({
   const armyAction = rebuild ? null : attackAction;
   /** The buttons of the order on the line, in order of weight. */
   const orderButtons = (): LineItem[] => {
+    if (beaten) return [giveUp, sellOne];
     if (fightText) return fightButtons;
     if (noYard) return attackRunning ? [losing && attackAction, trainExtra, attackAction] : yardButtons;
     if (noRefinery) return [refineryAction];
