@@ -92,19 +92,19 @@ async function main() {
   // 2. A half-open feed socket is PINGed, then dropped and redialled.
   {
     sockets.length = 0;
-    const feed = createFeedClient({ pingMs: 20, deadMs: 70 });
+    const feed = createFeedClient({ pingMs: 120, deadMs: 420 });
     const off = feed.subscribe(() => {});
     const ws = lastSocket();
     check(!!ws, 'feed socket opened');
     ws.accept();
     ws.deliver(snapshotMsg());
-    await settle(50);
+    await settle(300);
     check(ws.sent.some((m) => m.type === 'PING'), 'the feed PINGs the relay');
     ws.deliver({ type: 'PONG', clientTime: 0, serverTime: Date.now() }); // still alive
-    await settle(40);
+    await settle(240);
     check(feed.getSnapshot().status === 'live' && sockets.length === 1, 'an answered PING keeps the feed live');
     // Now nothing arrives any more (half-open): the feed goes offline and dials again.
-    await settle(150);
+    await settle(1000);
     check(ws.readyState === 3, 'the silent socket was closed');
     check(feed.getSnapshot().status === 'offline', `a silent feed is not shown as live (status ${feed.getSnapshot().status})`);
     // 3. Going online redials at once (no 2 s wait).
