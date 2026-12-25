@@ -70,6 +70,7 @@ export function installProbe(): void {
   const fog = { looks: 0, seen: 0, hidden: 0, leaks: [] as string[] };
   let eyes: { tick: number; x: number; y: number; r: number }[] = [];
   let lookedTick = -1;
+  let wholeMapTick = -Infinity;
   const SLACK = 2;
   const checkFog = (g: GameController) => {
     const { sim } = g;
@@ -78,8 +79,9 @@ export function installProbe(): void {
     if (sim.tick > lookedTick + 10) eyes = [];
     lookedTick = sim.tick;
     const me = g.localNationId;
-    // Whoever took a satellite sees the whole map for a while.
-    if (sim.mapIntelUntil(me) >= sim.tick - 8) return;
+    // Whoever took a satellite sees the whole map for a while, and until the map of what is seen is drawn anew after it.
+    if (sim.mapIntelUntil(me) >= 0) wholeMapTick = sim.tick;
+    if (sim.tick - wholeMapTick <= 8) return;
     eyes = eyes.filter((e) => e.tick > sim.tick - 8);
     for (const e of sim.state.entities)
       if (e.hp > 0 && e.ownerId !== '' && friends(sim, me, e.ownerId)) {

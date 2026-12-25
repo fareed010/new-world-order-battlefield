@@ -31,8 +31,10 @@ const DELAY_MS = Number(flag('delay') ?? 150);
 const JITTER_MS = Number(flag('jitter') ?? 50);
 const WORSE_MS = Number(flag('worse') ?? 100);
 const SHOTS = flag('shots');
-/** The whole run, server start excluded. */
-const LIMIT_MS = 110_000;
+/** From both landings to the end; `--limit=` in seconds. */
+const LIMIT_MS = Number(flag('limit') ?? 110) * 1000;
+/** For both pages to load, start the match and land. */
+const LANDING_MS = 120_000;
 const TICK_HZ = 20;
 /** Of real time, while both play. */
 const LEAST_PACE = 0.9;
@@ -93,7 +95,12 @@ class Player {
 }
 
 const t0 = performance.now();
-const said = (text: string) => console.log(`${((performance.now() - t0) / 1000).toFixed(1).padStart(5)} s  ${text}`);
+/** The last thing that went well, for a run that takes too long. */
+let lastSaid = 'the start';
+const said = (text: string) => {
+  lastSaid = text;
+  console.log(`${((performance.now() - t0) / 1000).toFixed(1).padStart(5)} s  ${text}`);
+};
 
 async function duel(a: Player, b: Player): Promise<void> {
   const [ua, ub] = await Promise.all([a.ride(), b.ride()]);
@@ -255,11 +262,20 @@ async function main(): Promise<void> {
   const relay = await startRelay(port);
   let browser: Browser | null = null;
   const all: Player[] = [];
-  const guard = setTimeout(() => {
-    console.error(`gave up after ${LIMIT_MS / 1000} s`);
+  let late = false;
+  const giveUpAfter = (ms: number, what: string) => setTimeout(() => {
+    late = true;
+    faults.push(`${what} took more than ${ms / 1000} s; the last step that went well: ${lastSaid}`);
     relay.child.kill();
-    void Promise.race([browser?.close(), sleep(3000)]).finally(() => process.exit(1));
-  }, LIMIT_MS);
+    void browser?.close();
+    // A browser that does not close either.
+    setTimeout(() => {
+      console.error(`FAIL\n  ${faults.join('\n  ')}`);
+      process.exit(1);
+    }, 15_000).unref();
+  }, ms);
+  // How long the pages take to load says how busy the machine is, not how the match runs.
+  let guard = giveUpAfter(LANDING_MS, 'Loading both pages');
   try {
     browser = await chromium.launch({ channel: 'chrome', headless: true, args: GPU_ARGS });
     const a = await Player.create(browser, 'Russia', 'russia', port);
@@ -267,6 +283,8 @@ async function main(): Promise<void> {
     all.push(a, b);
     said(`both ready in room ${await brief(a, b, { mapId: 'world', diplomacy: 'open', mapEvents: false, aiNations: [{ countryId: 'china', difficulty: 'easy' }] })}`);
     await Promise.all([a.landed(), b.landed()]);
+    clearTimeout(guard);
+    guard = giveUpAfter(LIMIT_MS, 'The match after landing');
     said(`both landed; commands take ${await a.probe((p) => p.inputDelay())} ticks`);
     for (const p of all) await weigh(p);
     await duel(a, b);
@@ -277,8 +295,9 @@ async function main(): Promise<void> {
     for (const p of all) await checkFog(p);
     await win(ally, rival);
   } catch (e) {
-    faults.push(e instanceof Failure ? e.message : String(e instanceof Error ? e.stack : e));
-    for (const p of all) {
+    // With the browser closed under it, whatever was waited for fails too: that is not the fault.
+    if (!late) faults.push(e instanceof Failure ? e.message : String(e instanceof Error ? e.stack : e));
+    for (const p of late ? [] : all) {
       await p.shot('failed').catch(() => undefined);
       await checkFog(p).catch(() => undefined);
     }
