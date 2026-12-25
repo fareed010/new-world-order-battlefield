@@ -1620,6 +1620,12 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
     display: none;
   }
 }
+/* An upright phone: a page's title ends before the buttons at the upper right (58 px before it, 164 px of buttons; a letter is 0.41 of its height wide). */
+@media (max-width: 47.99rem) and (min-height: 521px) {
+  .menu:is([data-screen='half'], [data-screen='wide']) .menu-panel-title {
+    font-size: clamp(22px, calc((100vw - 222px) / (var(--letters) * 0.41)), 44px);
+  }
+}
 /* A short phone: the smaller words in pairs, so that everything stands on one screen. */
 @media (max-width: 47.99rem) and (min-height: 521px) and (max-height: 740px) {
   .menu-list {

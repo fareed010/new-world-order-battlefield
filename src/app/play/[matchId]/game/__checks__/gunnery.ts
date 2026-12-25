@@ -11,7 +11,7 @@ import { closeness, passing } from '../../game3d/shotPath';
 import { PadReader, stickOf, type PadLike } from '../gamepad';
 import { Gunnery } from '../gunnery';
 import { driveBoxes } from '../driveHud';
-import { DANGER, dangerPlace, sightOf } from '../gunHud';
+import { DANGER, NUMBER_HALF, dangerPlace, numbersEnd, sightOf } from '../gunHud';
 import { tacMapBox } from '../tacMap';
 import { Pilot, type PilotEyes } from '../pilot';
 
@@ -196,6 +196,7 @@ for (const [w, h] of [[390, 844], [844, 390], [360, 640], [360, 780], [430, 932]
     const { box, lines, px } = dangerPlace(w, h, true, wordings, measure);
     check(box.x0 >= 0 && box.x1 <= w && !over.some((o) => box.x0 < o.x1 && o.x0 < box.x1 && box.y0 < o.y1 && o.y0 < box.y1), `${w}x${h}: '${lines.join(' / ')}' at ${[box.x0, box.y0, box.x1, box.y1].map(Math.round)} is covered`);
     check(px >= 17, `${w}x${h}: '${lines.join(' / ')}' is ${px} px small`);
+    check(numbersEnd(w, h, true) - NUMBER_HALF >= box.y1 && numbersEnd(w, h, true) < h / 2 - 40, `${w}x${h}: a damage number rises to ${numbersEnd(w, h, true)}, over '${lines.join(' / ')}' that ends at ${box.y1}`);
     check(name !== 'bare' || lines.join(' ').includes('BACK OFF'), `${w}x${h}: the warning lost its advice`);
   }
   const map = tacMapBox(w, h);

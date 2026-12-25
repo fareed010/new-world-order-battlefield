@@ -42,6 +42,8 @@ const COMPANY = 2;
 /** Idle armed units this near (tiles) are called along to the enemy, at most this many. */
 const CALL_REACH = 24;
 const CALL_MOST = 8;
+/** Own armed units this near (tiles) are an army to drive in with, whether or not they follow. */
+const ARMY_REACH = 14;
 /** The squad is together with this share of it this near (tiles), and torn apart with less than half within the wider ring. */
 const TOGETHER_SHARE = 0.75;
 const TOGETHER_TILES = 6;
@@ -72,6 +74,8 @@ export class SelfDrive {
   /** No waiting for the squad before this tick: it did not come up last time. */
   private waitFrom = 0;
   private company = false;
+  /** Without a squad of its own, but in the middle of the army. */
+  private withArmy = false;
   private toldFight = false;
   private nearest = Infinity;
   private futile = 0;
@@ -88,7 +92,7 @@ export class SelfDrive {
     this.startTick = sim.tick;
     this.toldFight = false;
     this.waitFrom = 0;
-    this.company = false;
+    this.company = this.withArmy = false;
     if (at.kind === 'enemy' && armed) {
       if (squad.order === null || squad.order === 'follow') squad.call(p.drive, CALL_REACH, CALL_MOST);
       const { all, near } = this.party(u);
@@ -100,9 +104,10 @@ export class SelfDrive {
         this.host.notice(`Waiting for ${units(all)} to come along to ${at.label}: steer to take over`);
         return true;
       }
-      if (!this.company && away(u, at.x, at.y) <= ALONE_STANDOFF) {
+      this.withArmy = !this.company && this.armyNear(u) >= COMPANY;
+      if (!this.company && !this.withArmy && away(u, at.x, at.y) <= ALONE_STANDOFF) {
         this.course = null;
-        this.host.notice('Too near the enemy to go in alone: bring a squad, or steer yourself');
+        this.host.notice('Too near the enemy to go in alone: tell units to follow you first, or steer yourself');
         return false;
       }
     }
@@ -113,6 +118,8 @@ export class SelfDrive {
     this.host.notice(
       this.company
         ? this.goingText(u)
+        : this.withArmy
+          ? `Driving on ${at.label} with the army around you: steer to take over`
         : at.kind === 'enemy' && armed
           ? `No squad near: driving up to ${at.label} and stopping short of it. Steer to take over`
           : `Driving to ${at.label} by itself: steer to take over`,
@@ -149,7 +156,8 @@ export class SelfDrive {
       this.toldFight = true;
       this.host.notice('Enemy in range: stopping to fire. Steer to take over');
     }
-    const alone = course.kind === 'enemy' && !this.company && !!sim.getUnitDef(u)?.weapon;
+    this.withArmy &&= this.armyNear(u) >= COMPANY;
+    const alone = course.kind === 'enemy' && !this.company && !this.withArmy && !!sim.getUnitDef(u)?.weapon;
     if (alone && left <= ALONE_STANDOFF) return this.finish(p, `Stopped short of ${course.label}: alone is no way in. You have the wheel`);
     if (left <= NEAR[course.kind] && !fighting && course.kind !== 'crate') return this.finish(p, `${this.phase === 'retreat' ? 'Back at' : 'Arrived at'} ${course.label}. You have the wheel`);
     if (this.company && !fighting && this.tornApart(u) && sim.tick >= this.waitFrom) {
@@ -215,6 +223,13 @@ export class SelfDrive {
       if (away(e, u.x / SUBTILES_PER_TILE, u.y / SUBTILES_PER_TILE) <= tiles) near++;
     }
     return { all, near };
+  }
+
+  /** Other own armed units around it. */
+  private armyNear(u: Entity): number {
+    const { sim, nationId } = this.host;
+    const [x, y] = [u.x / SUBTILES_PER_TILE, u.y / SUBTILES_PER_TILE];
+    return sim.state.entities.filter((e) => e.ownerId === nationId && e.kind === 'unit' && e.hp > 0 && e.id !== u.id && e.transportId === null && !!sim.getUnitDef(e)?.weapon && away(e, x, y) <= ARMY_REACH).length;
   }
 
   private together(all: number, near: number): boolean {

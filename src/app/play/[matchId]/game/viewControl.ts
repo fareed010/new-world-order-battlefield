@@ -553,7 +553,7 @@ export class ViewControl {
     if (this.host.sim.state.phase === 'finished') return;
     if (!this.battle) return this.host.notice(without3D('Third and first person need'));
     const { x, y } = this.middle();
-    const unit = this.bestRide(this.host.selectedUnits(), x, y) ?? this.firstRide() ?? this.attackRide() ?? this.bestRide(this.host.driveable(), x, y);
+    const unit = this.bestRide(this.host.selectedUnits(), x, y) ?? this.firstRide() ?? this.attackRide() ?? this.seatNear(this.host.driveable(), x, y);
     if (!unit) return this.host.notice('No unit to ride yet: train one first');
     this.enter(unit, mode);
   }
@@ -643,7 +643,7 @@ export class ViewControl {
     // An army on the attack has better seats than the soldier or the scout car offered before.
     if (same && (!front || isTank(sim, same) || !isTank(sim, front))) return same;
     const { x, y } = this.middle();
-    const unit = front ?? this.bestRide(units, x, y);
+    const unit = front ?? this.seatNear(units, x, y);
     this.offered = unit?.id ?? null;
     return unit;
   }
@@ -652,6 +652,11 @@ export class ViewControl {
   private attackRide(): Entity | null {
     const army = this.host.attackers();
     return army && frontRide(this.host.sim, army.units, army.front);
+  }
+
+  /** Without an attack: a sound tank near this place, a soldier only where nothing armed has wheels or tracks. */
+  private seatNear(units: readonly Entity[], x: number, y: number): Entity | null {
+    return frontRide(this.host.sim, units, { x, y }) ?? this.bestRide(units, x, y);
   }
 
   takeFirstRide(): void {

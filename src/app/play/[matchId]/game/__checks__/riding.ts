@@ -333,6 +333,22 @@ async function main(): Promise<void> {
     }
     check(!views.course && closest > 11 && closest < 15 && /Stopped short/.test(said()), `alone it goes to ${closest.toFixed(1)} tiles from the enemy: "${said()}"`);
 
+    // Review round 2: in the middle of an army that is busy with its own attack it goes on with it, near the enemy too.
+    {
+      const near = far + (west ? -10 : 10);
+      place(lead, near + 0.5, by + 3.5);
+      views.driveTo(at);
+      check(!views.course && /tell units to follow/.test(said()), `10 tiles from the enemy and alone it says "${said()}"`);
+      const army = [0, 1, 2].map((i) => spawn('light_tank', near, by + 1 + i * 2));
+      for (const u of army) u.order = 'move';
+      views.squad.dismiss();
+      views.driveTo(at);
+      check(!!views.course && /with the army around you/.test(said()), `with the army around it says "${said()}"`);
+      run(40);
+      check(toGo(lead) < 9.5, `with the army it stays ${toGo(lead).toFixed(1)} tiles off`);
+      for (const u of army) u.hp = 0;
+      clear();
+    }
     seat();
     const mates = [0, 1, 2].map((i) => spawn('light_tank', bx + (west ? -11 : 11), by + 1 + i * 2));
     run(2);
@@ -589,6 +605,35 @@ async function main(): Promise<void> {
     check(now()?.losing, 'the rest of an army shot at from out of sight does not read as lost');
     (c as unknown as { attackGroup: number[] }).attackGroup = [];
     for (const e of all) e.hp = 0;
+  }
+
+  // Review round 2: soldiers in front of the view and a tank farther off: V takes the tank.
+  {
+    if (views.pilot) views.leave();
+    const others = own().filter((u) => u.typeId !== 'mcv').map((u) => ({ u, hp: u.hp }));
+    for (const o of others) o.u.hp = 0;
+    const crew = [spawn('rifleman', bx, by), spawn('rifleman', bx + 1, by), spawn('light_tank', bx + 24, by)];
+    c.clearSelection();
+    c.centerOnTile(bx, by);
+    views.ride('third');
+    check(views.pilot?.unit?.typeId === 'light_tank', `V beside two soldiers and with a tank 24 tiles off rides ${views.pilot?.unit?.typeId}`);
+    views.leave();
+    // Idle soldiers of the base are called to a building under fire a few tiles off; those that shoot are not.
+    const site = sim.state.entities.find((e) => e.kind === 'structure' && e.ownerId === 'me' && e.hp > 0) ?? null;
+    if (site) {
+      const cc = c as unknown as { defenders(): number; calledHomeUntil: number };
+      cc.calledHomeUntil = 0;
+      const [hitTick, wasTick] = [sim.tick, site.lastHitTick];
+      site.lastHitTick = hitTick;
+      for (const u of crew) [u.x, u.y, u.order, u.targetId] = [site.x + 7 * S, site.y, 'idle', null];
+      check(cc.defenders() === 3, `idle units 7 tiles from a building under fire: Defend offers ${cc.defenders()} of 3`);
+      for (const u of crew) u.targetId = site.id;
+      check(cc.defenders() === 0, 'units that shoot beside the building under fire are called to it');
+      site.lastHitTick = wasTick;
+    } else check(false, 'setup: a building for Defend');
+    for (const u of crew) u.hp = 0;
+    for (const o of others) o.u.hp = o.hp;
+    views.ride('third');
   }
 
   // B builds what the order on screen asks for, not what the orders save for.

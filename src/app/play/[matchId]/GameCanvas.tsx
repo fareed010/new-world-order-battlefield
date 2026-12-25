@@ -694,7 +694,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // (Easy -> Medium -> Normal -> Hard). Only opponent rows that started as enemies change (polish
   // loop 21): an AI that started allied with the player (bloc modes) keeps its difficulty, and is
   // neither "beaten" nor an "easier opponent" in the labels.
-  const lost = finished ? !hud.isWinner : hud.localDefeated;
+  const lost = finished ? !hud.isWinner : hud.localDefeated || !!forfeit?.counted;
   const startAllies = skirmishSetup ? startingAllies(config, nationOfSeat(config, seatId) ?? seatId) : null;
   const isEnemyRow = (i: number) => !startAllies?.has(skirmishOpponentNationId(i));
   const enemyRows = skirmishSetup ? skirmishSetup.opponents.filter((_, i) => isEnemyRow(i)) : [];
@@ -807,7 +807,13 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       <MatchHighlights cards={highlightCards(ctrl.highlights)} />
     </>
   ) : null;
-  const tip = hud.matchStats && (finished ? resultsTone === 'loss' : showDefeat && !allianceAlive) ? defeatTip(hud.matchStats.find((row) => row.isLocal), hud.matchStats, ctrl.highlights) : null;
+  const tip = hud.matchStats && (finished ? resultsTone === 'loss' : showDefeat && !allianceAlive) ? defeatTip(hud.matchStats.find((row) => row.isLocal), hud.matchStats, ctrl.highlights, hud.credits) : null;
+  const forfeitTip = forfeit?.counted ? defeatTip(forfeit.stats.find((row) => row.isLocal), forfeit.stats, ctrl.highlights, hud.credits) : null;
+  /** The same battle one level lower. */
+  const easierAction: ResultAction[] =
+    rematchEasier && easierSetup
+      ? [{ label: enemiesOf(easierSetup).every((o) => o.difficulty === 'easy') ? `Try ${AI_DIFFICULTY_LABEL.easy}` : 'Rematch, easier AI', onClick: rematchEasier, launches: true }]
+      : [];
   const heldFor = `${Math.floor(hud.elapsedSeconds / 60)}:${String(hud.elapsedSeconds % 60).padStart(2, '0')}`;
   const roster = humans.map((h) => ({ name: h.name, country: isCountryId(h.countryId) ? getCountry(h.countryId).name : '' }));
   const endActions = (watchLabel: string, onWatch: () => void): ResultAction[] =>
@@ -826,9 +832,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             ? [{ label: 'Next challenge', note: `${nextLabel ?? 'harder'} AI in ${getMapCatalogEntry(harderSetup!.mapId).name}`, onClick: rematchHarder, primary: true, launches: true }]
             : []),
           ...(rematch ? [{ label: 'Rematch', onClick: rematch, primary: !rematchHarder && !nextInCampaign, launches: true }] : []),
-          ...(rematchEasier && easierSetup
-            ? [{ label: enemiesOf(easierSetup).every((o) => o.difficulty === 'easy') ? `Rematch on ${AI_DIFFICULTY_LABEL.easy}` : 'Rematch, easier AI', onClick: rematchEasier, launches: true }]
-            : []),
+          ...easierAction,
           { label: 'Change setup', onClick: changeSetup },
           { label: watchLabel, onClick: onWatch },
           { label: 'Main menu', onClick: leave },
@@ -1679,19 +1683,21 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
 
         {forfeit && (
           <ResultsOverlay
-            title="Skirmish left"
+            title={forfeit.counted ? 'Defeat' : 'Skirmish left'}
             tone={forfeit.counted ? 'loss' : 'neutral'}
             body={
               forfeit.counted
-                ? 'You left the battle: it counts as a loss. Here is how it stood.'
+                ? 'You gave up the battle: it counts as a loss. Here is how it stood.'
                 : 'You left the battle early: not counted against your record. Here is how it stood.'
             }
             roster={roster}
             actions={[
               ...(rematch ? [{ label: 'Rematch', onClick: rematch, primary: true, launches: true }] : []),
+              ...easierAction,
               { label: 'Change setup', onClick: changeSetup, primary: !rematch },
               { label: 'Main menu', onClick: () => navigateAway(exitHref) },
             ]}
+            lead={forfeitTip && <p className={LEAD}>{forfeitTip}</p>}
           >
             {awards}
             <MatchStats rows={forfeit.stats} durationSeconds={forfeit.seconds} label="Left at" grouped={hud.statsGrouped} />

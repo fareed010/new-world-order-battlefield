@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { closePanel } from './panels';
 
 const chevron = (
@@ -43,7 +43,7 @@ export default function Panel({ title, level = 2, back = closePanel, tabs, foot,
   const Title = level === 1 ? 'h1' : 'h2';
   return (
     <section aria-labelledby="panel-title" className={`menu-panel ${className}`}>
-      <header className="menu-panel-head">
+      <header className="menu-panel-head" style={{ '--letters': title.length } as CSSProperties}>
         <Back to={back} />
         <Title id="panel-title" tabIndex={-1} className="menu-panel-title">
           {title}

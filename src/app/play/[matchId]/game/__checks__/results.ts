@@ -313,7 +313,9 @@ check(shownCommanders({ name: 'Alpha', commanders: ['Ana', 'Ben'] }).join() === 
   check(tallied?.kills === 1 && tallied.driven === 0 && log.result.tally.tiles === 0, 'tally: a kill nobody drove goes to the army alone');
   const row = matchStatsRows(sim, me.id, color, 1000);
   check(defeatTip({ ...row[0], structuresBuilt: 0 }, row, log.result).includes('Field orders'), 'tip: no building at all');
-  check(defeatTip({ ...row[0], structuresBuilt: 5, harvested: 1000 }, [row[0], { ...row[1], harvested: 9000 }], log.result).includes('refinery'), 'tip: out-earned');
+  check(defeatTip({ ...row[0], structuresBuilt: 5 }, row, log.result, 4000).includes('$4,000 sat unspent'), 'tip: money that was never spent');
+  check(defeatTip({ ...row[0], structuresBuilt: 5, structuresKilled: 0, unitsKilled: 2, unitsBuilt: 40 }, row, log.result).includes('press Attack'), 'tip: never attacked');
+  check(defeatTip({ ...row[0], structuresBuilt: 5, structuresKilled: 1, harvested: 1000 }, [row[0], { ...row[1], harvested: 9000 }], log.result).includes('refinery'), 'tip: out-earned');
 }
 
 // Loop 60: a unit really driven to a kill counts its road and its kill; the same unit flown by Airlift adds no road.

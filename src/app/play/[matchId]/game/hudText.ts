@@ -412,7 +412,7 @@ export function attackLostReason(killers: readonly AttackKiller[], counter: stri
  * was shown with no MCV anywhere). `mcv`: an own MCV on the field, one in a production queue, or
  * none; `canBuildMcv`: a War Factory and a Tech Center stand. Returns the long and the short line.
  */
-export function noYardOrder(mcv: 'field' | 'queued' | 'none', canBuildMcv: boolean, touch: boolean): { long: string; short: string } {
+export function noYardOrder(mcv: 'field' | 'queued' | 'none', canBuildMcv: boolean, touch: boolean, army = true, factory = false): { long: string; short: string } {
   if (mcv === 'field')
     return {
       long: touch ? 'No Construction Yard: tap DEPLOY MCV here to set up a new base.' : 'No Construction Yard: press DEPLOY MCV here (or select your MCV and press F).',
@@ -422,8 +422,8 @@ export function noYardOrder(mcv: 'field' | 'queued' | 'none', canBuildMcv: boole
   if (canBuildMcv)
     return { long: 'No Construction Yard: build an MCV at your War Factory, then deploy it.', short: 'Build an MCV at your War Factory' };
   return {
-    long: 'No Construction Yard and no MCV: nothing new can be built. Fight on with the units you have.',
-    short: 'No yard or MCV: fight on with your units',
+    long: `No Construction Yard and no MCV: nothing new can be built, so waiting does not help. ${factory ? 'An MCV would need a Tech Center. ' : ''}${army ? 'Attack with everything you have.' : 'Train what you still can and attack with it.'}`,
+    short: army ? 'No yard or MCV: attack with all you have' : 'No yard or MCV: train what you still can',
   };
 }
 
@@ -586,6 +586,9 @@ export function armyTrainCount(goal: number, ready: number, queued: number): num
   return Math.max(0, Math.min(5, goal - ready - queued));
 }
 
+/** A goal that puts back what the army is trained in. */
+export const isRebuildGoal = (key: string) => key === 'factory' || key === 'barracks';
+
 /** Gun Turrets asked for while the enemy army seen is stronger than the player's. */
 export const DEFEND_TURRETS = 4;
 
@@ -597,6 +600,20 @@ export const DEFEND_TURRETS = 4;
  * refineries on one drying field do not count as expanded.
  */
 export const LATE_GOALS: ReadonlyArray<{ key: string; structure: string; text: string; why: string; done: (owned: (id: string) => number, oreLow: boolean) => boolean }> = [
+  {
+    key: 'factory',
+    structure: 'war_factory',
+    text: 'Rebuild your War Factory',
+    why: 'Tanks and harvesters come from it, and the Tech Center needs one.',
+    done: (owned) => owned('war_factory') > 0,
+  },
+  {
+    key: 'barracks',
+    structure: 'barracks',
+    text: 'Rebuild your Barracks',
+    why: 'Infantry comes from it, and other buildings need one.',
+    done: (owned) => owned('barracks') > 0,
+  },
   {
     key: 'defend',
     structure: 'gun_turret',
@@ -639,11 +656,12 @@ export const LATE_GOALS: ReadonlyArray<{ key: string; structure: string; text: s
  * left). `incomeLow` (playtest 9: the base ore ran dry, income fell to $550/min, and the goal still
  * pushed a $5,000 superweapon): expanding comes first. `oreLow`: the base field is running out
  * (before income falls): expanding comes first and is not done until fresh ore is in reach.
+ * `producerLost`: a War Factory or Barracks that stood is gone: it comes back before all else.
  * `armyFirst`: the army is in a fight or still too small, so the superweapon's price goes into units. `outmatched`: the enemy army seen lately is stronger than the player's: defences come before anything else.
  */
-export function nextLateGoal(owned: (id: string) => number, exists: (id: string) => boolean, incomeLow = false, oreLow = false, outmatched = false, lead: LeadUnit | null = null, armyFirst = false): (typeof LATE_GOALS)[number] | null {
-  const open = LATE_GOALS.filter((g) => exists(g.structure) && !g.done(owned, oreLow) && (outmatched || g.key !== 'defend') && (g.key !== 'lead' || g.structure === lead?.structureId) && !(armyFirst && g.key === 'superweapon'));
-  if (open[0]?.key === 'defend') return open[0];
+export function nextLateGoal(owned: (id: string) => number, exists: (id: string) => boolean, incomeLow = false, oreLow = false, outmatched = false, lead: LeadUnit | null = null, armyFirst = false, producerLost = false): (typeof LATE_GOALS)[number] | null {
+  const open = LATE_GOALS.filter((g) => exists(g.structure) && !g.done(owned, oreLow) && (producerLost || !isRebuildGoal(g.key)) && (outmatched || g.key !== 'defend') && (g.key !== 'lead' || g.structure === lead?.structureId) && !(armyFirst && g.key === 'superweapon'));
+  if (open[0] && (open[0].key === 'defend' || isRebuildGoal(open[0].key))) return open[0];
   return (incomeLow || oreLow ? open.find((g) => g.key === 'expand') : undefined) ?? open[0] ?? null;
 }
 
@@ -666,7 +684,7 @@ export function heldLateGoal(
   oreLow: boolean,
   underway: (id: string) => boolean,
 ): (typeof LATE_GOALS)[number] | null {
-  if (!held || !pick || pick.key === held.key) return pick;
+  if (!held || !pick || pick.key === held.key || isRebuildGoal(pick.key)) return pick;
   const g = LATE_GOALS.find((x) => x.key === held.key);
   if (!g || !exists(g.structure) || g.done(owned, oreLow)) return pick;
   return underway(g.structure) || nowS - held.since < GOAL_HOLD_SECONDS ? g : pick;

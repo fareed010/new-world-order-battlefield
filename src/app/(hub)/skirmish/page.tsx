@@ -10,7 +10,8 @@ export default function SkirmishPage() {
   return (
     <Suspense
       fallback={
-        <Screen title="Custom battle">
+        // The Earth's place stays free, so that nothing moves once the page is there.
+        <Screen title="Custom battle" earth={<div className="menu-earth" />}>
           <p className="text-[14px] text-[var(--text-muted)]">Loading setup…</p>
         </Screen>
       }

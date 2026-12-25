@@ -1,0 +1,161 @@
+/**
+ * The orders line, in every state a base can be in: `npm run test:relay`.
+ *
+ * - One bright button at most, so that the next step is never in doubt.
+ * - A building the line names has its button there as soon as the money for it is banked.
+ * - With money that nothing waits for and a building that trains, there is always something bright to press.
+ */
+import FieldOrders, { IDLE_CREDITS } from '../../FieldOrders';
+import { BASE_STRUCTURES, type StructureDefinition } from '@/config/structures';
+import { BASE_UNITS, type UnitDefinition } from '@/config/units';
+import { leadUnitOf } from '@/config/leadUnits';
+import type { HudStructureButton, HudUnitButton } from '../controller';
+import { unitStrength, uncommittedCredits } from '../hudText';
+import { Panel, type Pressable } from './panel';
+
+const STRUCTURES: Readonly<Record<string, StructureDefinition>> = BASE_STRUCTURES;
+const UNITS: Readonly<Record<string, UnitDefinition>> = BASE_UNITS;
+
+let failed = 0;
+let passed = 0;
+function check(ok: boolean, what: string): void {
+  if (ok) return void passed++;
+  if (failed++ < 12) console.error(`  FAIL ${what}`);
+}
+
+const OPENING: Record<string, number> = { construction_yard: 1, power_plant: 2, refinery: 2, barracks: 1, gun_turret: 1, war_factory: 1, radar: 1 };
+const FOR_SALE = ['power_plant', 'refinery', 'barracks', 'gun_turret', 'war_factory', 'radar', 'airfield', 'tech_center', 'superweapon_site', 'naval_yard'];
+const TRAINED = ['rifleman', 'rocket_trooper', 'light_tank', 'heavy_tank', 'artillery', 'attack_helicopter', 'harvester', 'mcv', 'destroyer'];
+
+interface State {
+  owned: Record<string, number>;
+  credits: number;
+  queued?: number;
+  repeat?: boolean;
+  spare?: number;
+  more?: Record<string, unknown>;
+}
+
+function props({ owned, credits, queued = 0, repeat = false, spare = 200, more = {} }: State): Record<string, unknown> {
+  const has = (id: string) => (owned[id] ?? 0) > 0;
+  const lock = (needs: readonly string[], cost: number, names: (id: string) => string): Pick<HudStructureButton, 'available' | 'reason'> => {
+    if (!has('construction_yard') && needs.includes('construction_yard')) return { available: false, reason: 'Requires Construction Yard' };
+    const missing = needs.filter((id) => !has(id));
+    if (missing.length) return { available: false, reason: `Requires ${missing.map(names).join(', ')}` };
+    return cost > credits ? { available: false, reason: 'Insufficient funds' } : { available: true };
+  };
+  const nameOf = (id: string) => STRUCTURES[id].name;
+  const structures = FOR_SALE.map((id): HudStructureButton => {
+    const d = STRUCTURES[id];
+    return { id, name: d.name, description: '', cost: d.cost, footprint: '2x2', power: d.power, defence: null, constructing: null, constructingCount: 0, owned: owned[id] ?? 0, permitted: true, heldBy: null, ...lock(['construction_yard', ...d.prerequisites], d.cost, nameOf) };
+  });
+  const units = TRAINED.map((id): HudUnitButton => {
+    const d = UNITS[id];
+    const infantry = d.category === 'infantry';
+    return {
+      id, name: d.name, description: '', matchup: d.weapon ? 'x' : null, warhead: d.weapon?.warhead ?? null, harvester: id === 'harvester', infantry, cost: d.cost, producerId: null, exclusive: false,
+      strength: d.weapon ? unitStrength(d.cost, infantry) : 0, queued: id === 'light_tank' ? queued : 0, progress: null, waitingForFunds: false, repeat: repeat && !!d.weapon, permitted: true, heldBy: null, cancellable: 0,
+      ...lock([...new Set([d.producedBy, ...d.prerequisites])], d.cost, nameOf),
+    } as HudUnitButton;
+  });
+  const from = (id: string) => units.filter((u) => UNITS[u.id].producedBy === id);
+  const nothing = () => undefined;
+  return {
+    structures, units, factoryUnits: from('war_factory'), yardUnits: from('naval_yard'), credits, harvesters: 2, armyCount: 12, radar: has('radar') ? 'online' : 'no_radar', enemyDirection: 'north', refineryRoom: true,
+    powerSpare: spare, lowPower: spare < 0, mcv: 'none', enemyLevel: 'medium', enemyDefences: 3, touch: false, dock: true, simple: true, elapsedSeconds: 600,
+    onBuild: nothing, onTrain: nothing, onToggleRepeat: nothing, onDefend: nothing, onAttack: nothing, onRecall: nothing, onPressOn: nothing, onScout: nothing, onDeployMcv: nothing, onSell: nothing, onGiveUp: nothing, onCancelQueues: nothing, onShowHarvester: nothing,
+    ...more,
+  };
+}
+
+/** The opening done first, then the state asked for: what was ticked off stays ticked. */
+function look(state: State, over: Record<string, unknown> = {}): { told: Record<string, unknown> | null; line: string; buttons: Pressable[]; bright: Pressable[] } {
+  const panel = new Panel(FieldOrders as (p: never) => unknown, false);
+  panel.look(props({ owned: OPENING, credits: 500, more: { elapsedSeconds: 300 } }));
+  const buttons = panel.look({ ...props(state), ...over });
+  return { told: panel.told, line: panel.line, buttons, bright: buttons.filter((b) => b.tone === 'go') };
+}
+const offers = (r: { buttons: Pressable[] }, what: RegExp) => r.buttons.some((b) => what.test(b.label));
+
+// The faults of review round 2, each as it stood on the screen.
+const usa = { leadUnit: leadUnitOf('usa'), attackArmyCount: 25, attackArmyStrength: 25, wipedPushMax: 40 };
+{
+  const short = look({ owned: OPENING, credits: 4000, spare: 5, more: usa });
+  check(/Build a Power Plant: an Airfield needs 30 power/.test(short.line) && short.bright[0]?.label === 'Build Power Plant' && offers(short, /^Train/), `an Airfield without the power for it: ${short.line}`);
+  const ready = look({ owned: OPENING, credits: 1500, more: usa });
+  check(/Build an Airfield/.test(ready.line) && ready.bright[0]?.label === 'Build Airfield' && !offers(ready, /^Train/), `an Airfield that can be paid for: ${ready.line}`);
+  const saving = look({ owned: OPENING, credits: 700, more: usa });
+  check(/Save for an Airfield: \$700 of/.test(saving.line) && !offers(saving, /^Train/), `an Airfield being saved for: ${saving.line}`);
+  const rich = look({ owned: OPENING, credits: 13000, more: usa });
+  check(rich.bright[0]?.label === 'Build Airfield' && offers(rich, /^Train/), `$13,000 and an Airfield to build: ${rich.line}`);
+}
+{
+  const noYard: Record<string, number> = { ...OPENING, construction_yard: 0 };
+  const stranded = look({ owned: noYard, credits: 25308, more: { attackArmyCount: 82, attackArmyStrength: 53, wipedPushMax: 60 } });
+  check(/attack with all you have/.test(stranded.line) && stranded.bright[0]?.label === 'Attack' && offers(stranded, /^Train/) && !offers(stranded, /MCV|Give up/), `no yard, 82 units: ${stranded.line}`);
+  const few = look({ owned: noYard, credits: 300, more: { attackArmyCount: 4, attackArmyStrength: 4 } });
+  check(few.bright[0]?.label === 'Attack' && offers(few, /Give up/), `no yard, 4 units: ${few.line}`);
+}
+{
+  const lost = look({ owned: { ...OPENING, war_factory: 0 }, credits: 5000, more: { attackArmyCount: 10, attackArmyStrength: 10 } });
+  check(/Rebuild your War Factory/.test(lost.line) && lost.bright[0]?.label === 'Build War Factory', `War Factory gone: ${lost.line}`);
+  const both = look({ owned: { ...OPENING, war_factory: 0, barracks: 0 }, credits: 5000, more: { attackArmyCount: 10, attackArmyStrength: 10 } });
+  check(/Build a Barracks, then a War Factory/.test(both.line) && both.bright[0]?.label === 'Build Barracks', `War Factory and Barracks gone: ${both.line}`);
+  const poor = look({ owned: { ...OPENING, war_factory: 0 }, credits: 600, more: { attackArmyCount: 10, attackArmyStrength: 10 } });
+  check(/Save for a War Factory: \$600 of/.test(poor.line), `War Factory gone, no money: ${poor.line}`);
+}
+{
+  const sea = { warships: { theirs: 3, ours: 0 }, attackArmyCount: 10, attackArmyStrength: 10 };
+  const yard = look({ owned: OPENING, credits: 900, more: sea });
+  check(/save for a Naval Yard: \$900 of \$1,200/.test(yard.line) && offers(yard, /^Train/), `warships, no money for a yard: ${yard.line}`);
+  const ship = look({ owned: { ...OPENING, naval_yard: 1 }, credits: 900, more: sea });
+  check(/save for a Destroyer: \$900 of/.test(ship.line) && offers(ship, /^Train/), `warships, no money for a ship: ${ship.line}`);
+  const go = look({ owned: { ...OPENING, naval_yard: 1 }, credits: 6000, more: sea });
+  check(/^Train 4 Destroyers/.test(go.bright[0]?.label ?? '') && offers(go, /^Train .*(Tank|Trooper|Rifle)/), `warships and the money for ships: ${go.line}`);
+}
+
+{
+  const dry = look({ owned: { ...OPENING, tech_center: 1 }, credits: 225, more: { incomePerMin: 0, refineryRoom: false, attackArmyCount: 40, attackArmyStrength: 34, wipedPushMax: 38 } });
+  check(/No income left/.test(dry.line) && dry.bright[0]?.label === 'Attack', `no ore, no money, 34 of 46: ${dry.line}`);
+}
+{
+  // Seen in round 2: the way out went whenever the base was hit.
+  const broke: Record<string, number> = { ...OPENING, refinery: 0 };
+  const hopeless = look({ owned: { ...broke, power_plant: 0, war_factory: 0, radar: 0, gun_turret: 0, barracks: 0 }, credits: 100, more: { harvesters: 0, attackArmyCount: 2, attackArmyStrength: 1, fight: 'base' } });
+  check(offers(hopeless, /Give up/), `nothing left to win with and the base under fire: ${hopeless.line}`);
+}
+
+{
+  // B in a seat: its plate says what it does, and what the army is doing stands beside it.
+  const seat = look({ owned: OPENING, credits: 9000, more: { attackArmyCount: 30, attackArmyStrength: 30, attackUnderway: { live: 30, sent: 30, losing: false, gathering: true, inLine: 3 }, onOrder: () => undefined } });
+  check(/(Train \d+|[Bb]uild an? )/.test(String(seat.told?.text)) && /3 of 30 units there/.test(String(seat.told?.status)) && !/forming/.test(String(seat.told?.text)), `the seat is told "${seat.told?.text}" with "${seat.told?.status}"`);
+}
+
+// Every state, by what it is made of.
+const losses: Record<string, number>[] = [{}, { war_factory: 0 }, { barracks: 0 }, { war_factory: 0, barracks: 0 }, { radar: 0 }, { construction_yard: 0 }, { airfield: 1, tech_center: 1 }, { naval_yard: 1, war_factory: 2 }];
+const attacks = [null, { live: 9, sent: 12, losing: false }, { live: 3, sent: 12, losing: true }, { live: 9, sent: 12, losing: false, gathering: true }];
+let states = 0;
+for (const loss of losses) for (const credits of [300, 1500, 2600, 6000, 30000]) for (const strength of [0, 12, 60]) for (const attackUnderway of attacks) {
+  if (attackUnderway && !strength) continue;
+  for (const fight of [null, 'base', 'harvester', 'army']) for (const spare of [-10, 5, 200]) for (const queued of [0, 5, 10]) for (const nation of ['usa', 'russia'] as const) {
+    const sea = strength === 12 && !fight ? [null, { theirs: 2, ours: 0 }] : [null];
+    for (const warships of sea) {
+      states++;
+      const owned = { ...OPENING, ...loss };
+      const state = { owned, credits, queued, spare, repeat: queued > 5, more: { leadUnit: leadUnitOf(nation), attackArmyCount: strength, attackArmyStrength: strength, attackUnderway, fight, warships, defenders: fight === 'base' ? 6 : 0 } };
+      const r = look(state);
+      const at = `${JSON.stringify({ loss, credits, strength, fight, spare, queued, nation, attack: attackUnderway?.live ?? 0, warships: !!warships })}: "${r.line}" [${r.buttons.map((b) => `${b.label}/${b.tone}`).join(', ')}]`;
+      check(r.bright.length <= 1, `more than one bright button ${at}`);
+      check(new Set(r.buttons.map((b) => b.label)).size === r.buttons.length, `the same button twice ${at}`);
+      const named = /(?:^|: )(?:Re)?[Bb]uild (?:an?|your) (?:second )?([A-Z][a-z]+(?: [A-Z][a-z]+)*)/.exec(r.line.replace(/^Orders/, ''))?.[1];
+      const site = named ? Object.values(STRUCTURES).find((d) => d.name === named) : undefined;
+      if (site && site.cost <= credits && owned.construction_yard) check(offers(r, new RegExp(`^Build ${site.name}|^Build$`)), `no button for the building the line names ${at}`);
+      const works = owned.war_factory > 0 || owned.barracks > 0;
+      const idle = uncommittedCredits(credits, [{ queued, cost: UNITS.light_tank.cost }]);
+      if (works && idle >= IDLE_CREDITS) check(r.bright.length === 1, `$${idle} idle and nothing bright ${at}`);
+    }
+  }
+}
+
+console.log(`ordersLine: ${passed} passed, ${failed} failed, ${states} states`);
+if (failed) process.exit(1);

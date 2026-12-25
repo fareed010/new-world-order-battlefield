@@ -22,6 +22,9 @@ const FEED_MS = 2600;
 const MOST_NUMBERS = 3;
 /** They end below the words over the crosshair (who aims at the driver). */
 const NUMBERS_TOP = -112;
+/** Half the height of the largest number at its first moment, and how far one rises. */
+export const NUMBER_HALF = 18;
+const NUMBER_RISE = 56;
 /** Room a damage number takes beside the round map of a phone held sideways. */
 const NUMBER_W = 36;
 const READY_MS = 280;
@@ -469,6 +472,7 @@ export function drawHits(inp: GunHudInput): void {
   if (inp.numbers) {
     const told: number[] = [];
     let top = Infinity;
+    const end = numbersEnd(w, h, inp.touch);
     const map = inp.touch && h < SIDEWAYS_H ? tacMapBox(w, h) : null;
     for (let i = hits.length - 1; i >= 0 && told.length < MOST_NUMBERS; i--) {
       const n = hits[i];
@@ -480,8 +484,8 @@ export function drawHits(inp: GunHudInput): void {
       // Beside the crosshair, not on it, and each over the one before.
       const beside = Math.max(w / 2 + 62, spot.x + 26);
       const x = map && beside < map.x1 ? Math.min(beside, map.x0 - NUMBER_W) : beside;
-      const y = Math.min(top - (n.side || n.weak ? 50 : 32), Math.max(h / 2 + NUMBERS_TOP + 56, Math.min(spot.y, h / 2)) - rise);
-      if (y < h / 2 + NUMBERS_TOP) break;
+      const y = Math.min(top - (n.side || n.weak ? 50 : 32), Math.max(end + NUMBER_RISE, Math.min(spot.y, h / 2)) - rise);
+      if (y < end) break;
       told.push(n.targetId);
       top = y;
       ctx.globalAlpha = Math.min(1, (1 - t) * 2.4);
@@ -635,6 +639,12 @@ export function dangerPlace(w: number, h: number, touch: boolean, wordings: read
   const half = widest(lines, px) / 2;
   const x = Math.max(x0 + half, Math.min(x1 - half, w / 2));
   return { lines, px, x, y, box: { x0: x - half, y0: y - tall(lines) / 2, x1: x + half, y1: y + tall(lines) / 2 } };
+}
+
+/** How far up a damage number may go: a phone has the danger's words right over the crosshair. */
+export function numbersEnd(w: number, h: number, touch: boolean): number {
+  if (!touch) return h / 2 + NUMBERS_TOP;
+  return dangerPlace(w, h, touch, [['', '']], () => 0).box.y1 + NUMBER_HALF;
 }
 
 /** The same, shorter each time, for what a phone has room for. */

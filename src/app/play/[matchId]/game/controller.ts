@@ -196,6 +196,8 @@ const SHOT_FX_CAP = 240;
 const GOAL_GUARD_TILES = 4;
 /** A unit farther than this from a building under fire is no help to it; once called it has so long to get there before it is asked again. */
 const DEFEND_FROM_TILES = 12;
+/** From here on one that stands idle, with nothing to shoot at, is called too. */
+const DEFEND_IDLE_TILES = 5;
 const CALLED_HOME_TICKS = 25 * TICK_RATE_HZ;
 /** A sent SELL that has not run after this many ticks (a dropped submission) stops blocking the structure. */
 const SELL_PENDING_MAX_TICKS = 200;
@@ -3893,13 +3895,13 @@ export class GameController {
   /** Defenders called home are on their way until this tick. */
   private calledHomeUntil = 0;
 
-  /** Own ground units that stand too far from a building under fire to help it. Whoever is busy with an attack is not called off. */
+  /** Own units that stand too far from a building under fire to help it, or near it with nothing to shoot at. Whoever is busy with an attack is not called off. */
   private awayFrom(site: Readonly<Entity>): Entity[] {
     if (this.sim.tick < this.calledHomeUntil) return [];
     const goesOn = !!this.march || (!!this.attackPush && !this.attackPush.manual);
     const busy = new Set(this.liveAttackGroup().flatMap((e) => (goesOn || e.order !== 'idle' ? [e.id] : [])));
-    const far = DEFEND_FROM_TILES * SUBTILES_PER_TILE;
-    return this.ownCommandableUnits((e) => this.isCombatUnit(e) && e.layer !== 'air' && !e.naval && !busy.has(e.id) && e.id !== this.views.pilot?.unit?.id && Math.hypot(e.x - site.x, e.y - site.y) > far);
+    const from = (e: Readonly<Entity>) => (e.order === 'idle' && e.targetId === null ? DEFEND_IDLE_TILES : DEFEND_FROM_TILES) * SUBTILES_PER_TILE;
+    return this.ownCommandableUnits((e) => this.isCombatUnit(e) && !e.naval && !busy.has(e.id) && e.id !== this.views.pilot?.unit?.id && (e.layer !== 'air' || e.order === 'idle') && Math.hypot(e.x - site.x, e.y - site.y) > from(e));
   }
 
   /** Field orders' one tap while the base is under fire: every fighting unit elsewhere comes to where the shots fall. */

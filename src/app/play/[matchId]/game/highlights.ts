@@ -177,12 +177,17 @@ export function personalChallenge(h: Highlights): string {
   return goal === 1 ? 'Next challenge: get a kill from the driver’s seat.' : `Next challenge: ${goal} driven kills in one battle.`;
 }
 
+/** So much money at the end would have been an army. */
+const MONEY_ASLEEP = 2500;
+
 /** The one thing most likely to have changed the result, from how the two sides compare. */
-export function defeatTip(mine: MatchStatsRow | undefined, others: readonly MatchStatsRow[], h: Highlights): string {
+export function defeatTip(mine: MatchStatsRow | undefined, others: readonly MatchStatsRow[], h: Highlights, bank = 0): string {
   const foes = others.filter((r) => !r.isLocal && r.allianceId !== mine?.allianceId);
   const most = (key: 'harvested' | 'unitsBuilt') => Math.max(0, ...foes.map((r) => r[key]));
   if (mine) {
     if (mine.structuresBuilt === 0) return 'Tip: build from the first minute. Field orders names the next building and shows where it fits.';
+    if (bank >= MONEY_ASLEEP) return `Tip: $${Math.floor(bank).toLocaleString('en-US')} sat unspent. Keep every factory training: money in the bank does not fight.`;
+    if (mine.structuresKilled === 0 && mine.unitsKilled * 2 < mine.unitsBuilt) return 'Tip: their base was never hit. Right after you beat off a wave their army is small: press Attack then.';
     if (mine.harvested * 3 < most('harvested') * 2) return 'Tip: the enemy earned far more. A second refinery early pays for the whole army.';
     if (mine.unitsBuilt * 3 < most('unitsBuilt') * 2) return 'Tip: you were outnumbered. Keep the factories busy: money in the bank does not fight.';
     if (mine.unitsLost > mine.unitsKilled * 2) return 'Tip: units went in a few at a time. Gather them first and attack together.';

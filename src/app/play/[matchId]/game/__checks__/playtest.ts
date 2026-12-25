@@ -601,7 +601,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     check(early.includes(buildUpText(20)) && !early.includes(ATTACK_ORDER_SHORT_TEXT), 'field orders: with a small force the line says to build up first');
     // In a fight the orders do not talk of money and buildings.
     const base = line({ attackArmyCount: 22, fight: 'base', credits: 90000 });
-    check(base.includes(BASE_FIGHT_TEXT) && !/data-tone="go"/.test(base), 'field orders: with the base under fire the line says so, with nothing to build');
+    check(base.includes(BASE_FIGHT_TEXT) && !/>Build /.test(base), 'field orders: with the base under fire the line says so, with nothing to build');
     const ore = line({ attackArmyCount: 22, fight: 'harvester', defenders: 12, onDefend: () => {} });
     check(ore.includes(HARVESTER_FIGHT_TEXT) && />Defend \(12\)</.test(ore), 'field orders: a harvester under fire offers no defence');
     const lost = line({ attackArmyCount: 22, fight: 'army', engaged: 9, onRecall: () => {}, onPressOn: () => {} });
@@ -1417,7 +1417,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(marching.includes('Attacking west: 11 of 13 units in') && />Train Light Tanks<\/button>/.test(marching) && !/>Build [A-Z]/.test(marching), 'field orders (phone): attack line shows progress, its button reinforces (no unrelated BUILD)');
   // Issue 12 (phone): expanded, the text keeps most of the row and buttons wrap below.
   const src = readFileSync(join(__dirname, '..', '..', 'FieldOrders.tsx'), 'utf8');
-  check(/phoneArmyRow \|\| phoneStepSurplus \|\| expanded \? 'flex-wrap'/.test(src) && /expanded \? 'min-w-\[45%\]'/.test(src), 'field orders (phone): an expanded order wraps its buttons below the text');
+  check(/expanded \? 'flex-wrap'/.test(src) && /expanded \? 'min-w-\[45%\]'/.test(src), 'field orders (phone): an expanded order wraps its buttons below the text');
   // Issue 9 (phone): the attack row wraps and the confirm labels stay short.
   check(/flex w-full flex-wrap justify-end gap-1\.5/.test(src) && !/'Mostly infantry\? Tap again'/.test(src), 'field orders (phone): the Train / confirm / Scout row wraps, short confirm labels');
   // Issue 5: the stalled harvester line and the Expand goal agree when no refinery fits by fresh ore.
@@ -1516,7 +1516,8 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   ];
   const yardLost = render(noYard, { mcv: 'none', units: [mcvUnit] });
   check(/Build an MCV at your War Factory/.test(yardLost) && />Train MCV<\/button>/.test(yardLost), 'playtest 13: no yard and no MCV: the order offers TRAIN MCV');
-  check(/disabled=""[^>]*>Train MCV/.test(render(noYard, { mcv: 'none', units: [{ ...mcvUnit, available: false, reason: 'Insufficient funds' }] })), 'playtest 13: TRAIN MCV is disabled when it cannot be afforded');
+  const poorYard = render(noYard, { mcv: 'none', credits: 900, units: [{ ...mcvUnit, available: false, reason: 'Insufficient funds' }], onAttack: () => {}, attackArmyCount: 8 }).split('aria-labelledby')[0];
+  check(/Save for an MCV: \$900 of \$3,000/.test(poorYard) && !/>Train MCV/.test(poorYard) && />Attack</.test(poorYard), 'no yard and an MCV too dear: the line says what is saved for and lets the army attack');
   // Issue 4: the army step waiting for the War Factory says so plainly; the count reads 'trained'.
   const opening = [btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 2 }), btn('refinery', { owned: 2 }), btn('barracks', { owned: 1 }), btn('gun_turret', { owned: 1 })];
   const wfGoing = render([...opening, btn('war_factory', { constructingCount: 1, constructing: 0.3 })], { touch: true, units: [unit({ id: 'rifleman', name: 'Rifleman', warhead: 'small_arms', cost: 100 })], factoryUnits: [] });

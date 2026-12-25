@@ -6,21 +6,22 @@
  *   npm run standin -- --without=finalRules               play without a setting, to see what it changes
  *   npm run standin -- --campaign --seeds=1,2,3             the eight operations of the campaign, or --campaign=first-light,dry-wind
  *   npm run standin -- --log                              with one battle: every order pressed, with its time
+ *   npm run standin -- --list                             a player who keeps the whole list open, not only the line
  *
  * The real GameController and the real FieldOrders panel run without a page: every REACTION_S the stand-in looks at the
- * panel and presses its first bright button. It scouts when asked to, attacks when the panel says it is ready, pulls back when
+ * line on screen and presses its first bright button. It scouts when asked to, attacks when the panel says it is ready, pulls back when
  * offered, sends the army where an operation says to (its panel's own button), never drives a unit and never gives an order of its own. A report, not a check.
  */
 import { fork } from 'node:child_process';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import * as React from 'react';
 import type { AIDifficulty } from '@/config/ai';
 import { CAMPAIGN, type CampaignOperation } from '@/config/campaign';
 import { PLAYABLE_COUNTRY_IDS } from '@/config/countries';
 import type { SkirmishBot } from '@/engine';
 import { campaignSetup } from '@/lib/campaign';
 import { createSkirmish } from '@/lib/skirmish';
+import { Panel } from './panel';
 import { TICK_RATE_HZ, isAIDifficultyId, type CountryId, type MatchConfig } from '@/shared/types';
 
 const REACTION_S = 3;
@@ -44,6 +45,8 @@ interface Battle {
   operation: string | null;
   without: string[];
   log: boolean;
+  /** The whole list of orders is open; else only what the line shows can be pressed. */
+  list: boolean;
 }
 export interface StandInResult extends Battle {
   won: boolean;
@@ -73,77 +76,6 @@ export interface AttackLog {
   /** AFTERMATH_S later, or at the end: how many of them live, and how many buildings the enemy has lost. */
   left: number;
   razed: number;
-}
-
-type Props = Record<string, unknown>;
-interface Pressable {
-  label: string;
-  tone: string;
-  press: () => void;
-}
-
-/** React's hooks for one component called as a function, kept from one call to the next. */
-class Panel {
-  private cells: unknown[] = [];
-  private at = 0;
-  private dirty = false;
-  /** Everything it said when it was last looked at. */
-  words = '';
-  constructor(private readonly component: (props: never) => unknown) {}
-
-  private cell<T>(make: () => T): { value: T } {
-    const i = this.at++;
-    return (this.cells[i] ??= { value: make() }) as { value: T };
-  }
-
-  private readonly hooks = {
-    useState: (init: unknown) => {
-      const c = this.cell(() => (typeof init === 'function' ? (init as () => unknown)() : init));
-      return [c.value, (next: unknown) => {
-        const v = typeof next === 'function' ? (next as (old: unknown) => unknown)(c.value) : next;
-        if (!Object.is(v, c.value)) this.dirty = true;
-        c.value = v;
-      }];
-    },
-    useEffect: (run: () => void, deps?: unknown[]) => {
-      const c = this.cell<unknown[] | null>(() => null);
-      const old = c.value;
-      c.value = deps ?? [];
-      if (!old || !deps || deps.some((d, i) => !Object.is(d, old[i]))) this.after.push(run);
-    },
-  };
-  private after: (() => void)[] = [];
-
-  look(props: Props): Pressable[] {
-    const internals = (React as unknown as Record<string, { H: unknown }>).__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
-    let tree: unknown;
-    do {
-      this.dirty = false;
-      this.at = 0;
-      this.after = [];
-      const before = internals.H;
-      internals.H = this.hooks;
-      try {
-        tree = this.component(props as never);
-      } finally {
-        internals.H = before;
-      }
-    } while (this.dirty);
-    for (const run of this.after) run();
-    const out: Pressable[] = [];
-    const text = (n: unknown): string => (Array.isArray(n) ? n.map(text).join('') : typeof n === 'string' || typeof n === 'number' ? String(n) : text2(n));
-    const text2 = (n: unknown): string => (React.isValidElement(n) ? text((n.props as Props).children) : '');
-    const walk = (n: unknown): void => {
-      if (Array.isArray(n)) return n.forEach(walk);
-      if (!React.isValidElement(n)) return;
-      const p = n.props as Props;
-      if (n.type === 'button' && p['data-tone'] && !p.disabled && typeof p.onClick === 'function') out.push({ label: text(p.children).replace(/\s+/g, ' ').trim(), tone: String(p['data-tone']), press: p.onClick as () => void });
-      walk(p.children);
-    };
-    walk(tree);
-    this.words = text(tree);
-    return out;
-  }
 }
 
 function operationOf(id: string): CampaignOperation {
@@ -192,7 +124,7 @@ export async function playOrders(b: Battle): Promise<StandInResult> {
   const inside = ctrl as unknown as { frame(now: number): void; phone: { matches: boolean }; placement: { typeId: string; suggest: { x: number; y: number } | null } | null; issue(c: unknown): boolean };
   inside.phone = { matches: false };
   const { sim } = ctrl;
-  const panel = new Panel(FieldOrders as (props: never) => unknown);
+  const panel = new Panel(FieldOrders as (props: never) => unknown, b.list);
   let asked: string | null = null;
   const place = () => {
     const p = inside.placement;
@@ -303,7 +235,7 @@ const list = (name: string, fallback: string) => flag(name, fallback).split(',')
 function schedule(): Battle[] {
   const out: Battle[] = [];
   const nations = list('nations', PLAYABLE_COUNTRY_IDS.join());
-  const common = { without: list('without', ''), log: process.argv.includes('--log') };
+  const common = { without: list('without', ''), log: process.argv.includes('--log'), list: process.argv.includes('--list') };
   if (process.argv.some((a) => a === '--campaign' || a.startsWith('--campaign='))) {
     for (const id of list('campaign', CAMPAIGN.map((o) => o.id).join())) {
       const { mapId, difficulty: level } = operationOf(id);
