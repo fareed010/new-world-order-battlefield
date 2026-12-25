@@ -358,8 +358,9 @@ export const PARKED_HOLD_MS = 45_000;
  *     or no harvester for three minutes and has no more units than they do. Older matches play as before.
  * 98: (globe loop 113, third review) with the final rules the first two nations on the UK and USA maps start at places that are
  *     worth the same (MapDefinition.starts). Older matches start where they did.
+ * 99: (globe loop 113, third review) the same on the maps of Brazil, China, Japan and Russia.
  */
-export const SIM_VERSION = 98;
+export const SIM_VERSION = 99;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

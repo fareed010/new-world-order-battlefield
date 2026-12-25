@@ -1057,6 +1057,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   // Loop 100: a newcomer's 34 units were 18 before the way back was offered.
   check(!losingFight(22, 28, 12, 20) && losingFight(25, 34, 12, 20), 'losing: most of the force is alive, or the way back comes too late');
   check(losingFight(26, 28, 12, 20, false, 20) && !losingFight(26, 28, 18, 20, false, 20), 'losing: burning hulls count only once they are lost');
+  check(!losingFight(15, 30, 16, 1, false, 34) && !losingFight(15, 30, 16, 1, true, 34), 'losing: 15 of 30 left against a single unit are called back');
   check(losingFight(2, 42, 2, 0, true) && !losingFight(2, 42, 2, 0), 'losing: with two of 42 left the way back loses its colour because they see nobody');
   check(losingFight(9, 28, 12, 10, true) && !losingFight(9, 28, 12, 8, true), 'losing: the word flickers, or is never taken back');
   // Review 3: 'Pull back' lit up with 46 of 58 units alive, at 65% strength, because the shooter stood in the fog.
