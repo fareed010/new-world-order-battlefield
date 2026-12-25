@@ -208,7 +208,8 @@ export function installFight(seed: number): void {
       const { composer } = world as unknown as { composer: { render(dt: number): void } };
       const parts = (world.terrain as unknown as { parts: { flora: { object: Object3D } } }).parts;
       const { batches } = world.modules.units as unknown as { batches: Map<string, { object: Object3D }> };
-      const foot = [...batches].filter(([id]) => sim.findPlayer(localNationId)!.techTree.units[id]?.category === 'infantry').map(([, b]) => b.object);
+      const foot = [...batches].filter(([id]) => sim.findPlayer(localNationId)!.techTree.units[id.split('@')[0]]?.category === 'infantry').map(([, b]) => b.object);
+      if (px.foot.length && !foot.length) throw new Error('no batch of soldiers found: how does units/models/index.ts name shapes now?');
       const show = (on: boolean) => foot.forEach((o) => void (o.visible = on));
       const canvas = document.createElement('canvas');
       canvas.width = Math.round(W / 1);
