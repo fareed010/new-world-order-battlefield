@@ -256,6 +256,7 @@ export class ViewControl {
       },
       notice: (text) => host.notice(text),
       changed: () => host.changed(),
+      sees: (e) => host.sees(e),
     });
     this.pilotHost = {
       sim: host.sim,
@@ -728,7 +729,7 @@ export class ViewControl {
       this.learn('course');
       return this.host.notice('You have the wheel');
     }
-    const to = this.courseAhead();
+    const to = this.selfDrive.wayBack ?? this.courseAhead();
     if (to) {
       this.driveTo(to);
       this.learn('course');

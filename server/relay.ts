@@ -274,6 +274,8 @@ export interface RelayOptions {
    * clearTimeout; tests that drive a fake clock pass their own.
    */
   timers?: { set: (fn: () => void, ms: number) => unknown; clear: (handle: unknown) => void };
+  /** Which of the first two starting places the first nation of a room takes. Drawn by default: the host has no better side than his guest. */
+  drawStart?: () => 0 | 1;
   /** Timer for the repeating WAITING notice (polish loop 66). Defaults to setTimeout / clearTimeout. */
   waitingTimers?: { set: (fn: () => void, ms: number) => unknown; clear: (handle: unknown) => void };
   /**
@@ -732,6 +734,8 @@ interface FinishedStub {
   outcomes: Map<PlayerId, MatchOutcome>;
   /** The squad's regroup room, once someone regrouped. */
   regroupCode: string | null;
+  /** See Room.startsBefore, for that room. */
+  starts: ReadonlyMap<string, number>;
   settings: RoomSettings;
   /** Seat id -> player name (the offer's host name when the sender's own seat opens the room). */
   names: Map<PlayerId, string>;
@@ -895,6 +899,10 @@ interface Room {
   listingId: string | null;
   /** REGROUP (phase 2): the code of the room this finished match regrouped into. */
   regroupCode: string | null;
+  /** The starting place the room's first nation takes. */
+  firstStart: 0 | 1;
+  /** Regrouped after a match of two nations: where each commander (by name) started. They change sides. */
+  startsBefore: ReadonlyMap<string, number>;
 }
 
 interface AckRecord {
@@ -918,6 +926,7 @@ export function guard(label: string, fn: () => void): void {
 
 export function createRelay(options: RelayOptions): Relay {
   const MIN_NATIONS = options.minPlayers;
+  const drawStart = options.drawStart ?? (() => (randomInt(2) === 0 ? 0 : 1));
   const isPlayable = options.isPlayable ?? isPlayableCountryId;
   const log = options.log ?? ((line: string) => console.warn(line));
   const now = options.now ?? (() => Date.now());
@@ -1490,6 +1499,7 @@ export function createRelay(options: RelayOptions): Relay {
         finishedSeats: room.finishedSeats,
         outcomes: room.outcomes,
         regroupCode: room.regroupCode,
+        starts: startsOf(room),
         settings: room.lobby.settings,
         names: new Map(room.lobby.players.map((p) => [p.id, p.name] as const)),
         watchers: room.awayWatchers,
@@ -2699,6 +2709,8 @@ export function createRelay(options: RelayOptions): Relay {
       serial: roomSerial++,
       listingId: null,
       regroupCode: null,
+      firstStart: drawStart(),
+      startsBefore: new Map(),
     };
     rooms.set(matchId, room);
     addPlayer(room, client, name);
@@ -2921,8 +2933,16 @@ export function createRelay(options: RelayOptions): Relay {
     return a;
   }
 
+  /** Who started where, by name, in a match of two nations; empty after any other. */
+  function startsOf(room: Room): Map<string, number> {
+    const nations = room.config?.players ?? [];
+    if (nations.length !== 2) return new Map();
+    const slot = new Map(nations.map((n) => [n.id, n.slot] as const));
+    return new Map((room.config?.seats ?? []).filter((s) => s.kind === 'human').map((s) => [s.name, slot.get(s.nationId) ?? 0] as const));
+  }
+
   /** A fresh private briefing with a finished match's settings, opened by `client`. */
-  function openRegroupRoom(client: Client, name: string, settings: RoomSettings): Room {
+  function openRegroupRoom(client: Client, name: string, settings: RoomSettings, starts: ReadonlyMap<string, number>): Room {
     // The squad's briefing is private (a quick-play match's settings say listed + quickPlay, which would
     // hand its seats to the next QUICK_PLAY stranger); the host can still list it from the lobby.
     const fresh = newRoom(
@@ -2930,6 +2950,7 @@ export function createRelay(options: RelayOptions): Relay {
       name,
       createSettings({ ...settings, aiNations: settings.aiNations, listed: false }, { ...settings, listed: false, quickPlay: false }),
     );
+    fresh.startsBefore = starts;
     broadcastLobby(fresh);
     return fresh;
   }
@@ -2952,7 +2973,7 @@ export function createRelay(options: RelayOptions): Relay {
     if (existing && existing.lobby.phase === 'waiting') {
       return send(client.ws, { type: 'REGROUP_OFFER', code: existing.lobby.matchId, name: existing.lobby.players.find((p) => p.isHost)?.name ?? name });
     }
-    const fresh = openRegroupRoom(client, name, stub.settings);
+    const fresh = openRegroupRoom(client, name, stub.settings, stub.starts);
     stub.regroupCode = fresh.lobby.matchId;
     offerWatchers(stub.watchers, client, fresh.lobby.matchId, name);
   }
@@ -2967,7 +2988,7 @@ export function createRelay(options: RelayOptions): Relay {
     }
     const others = [...room.sockets.keys()].filter((id) => id !== client.id);
     // Leaving may destroy the finished room (the sender was its last socket): its stub then takes the code.
-    const fresh = openRegroupRoom(client, name, room.lobby.settings);
+    const fresh = openRegroupRoom(client, name, room.lobby.settings, startsOf(room));
     room.regroupCode = fresh.lobby.matchId;
     const stub = finishedStubs.get(room.lobby.matchId);
     if (stub) stub.regroupCode = fresh.lobby.matchId;
@@ -3267,10 +3288,11 @@ export function createRelay(options: RelayOptions): Relay {
           if (others.filter((p) => p.countryId === countryId).length >= room.lobby.settings.maxSeatsPerNation)
             return fail(ws, 'NATION_FULL', 'That nation has no free seat');
         } else {
-          // A new nation takes the lowest free spawn slot, if the map has one left.
+          // A new nation takes the lowest free spawn slot, if the map has one left; the first one a drawn side, or the other side than last time.
           const used = new Set(otherSlots.values());
           const spawns = getMapCatalogEntry(room.lobby.settings.mapId).maxPlayers;
-          slot = 0;
+          const before = room.startsBefore.get(me.name);
+          slot = used.size > 0 ? 0 : before === 0 ? 1 : before === 1 ? 0 : room.firstStart;
           while (used.has(slot)) slot++;
           // AI nations hold spawns too (they take the free slots at start).
           if (slot >= spawns || used.size + 1 + room.lobby.settings.aiNations.length > spawns)

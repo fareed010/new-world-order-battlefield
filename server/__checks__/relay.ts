@@ -192,7 +192,7 @@ function eq<T>(actual: T, expected: T, msg: string): void {
  * grace (a dropped socket leaves at once, as before) and no lobby token bucket (they send many lobby
  * mutations back to back). The M2.8 cases pass the production values explicitly (PROD_ABUSE).
  */
-const LEGACY_ABUSE: Partial<RelayOptions> = { disconnectGraceMs: 0, lobbyRateLimit: { capacity: 1e9, windowMs: 1 }, inboundLimit: null, listCacheMs: 0 };
+const LEGACY_ABUSE: Partial<RelayOptions> = { disconnectGraceMs: 0, lobbyRateLimit: { capacity: 1e9, windowMs: 1 }, inboundLimit: null, listCacheMs: 0, drawStart: () => 0 };
 /** Cases that drive hundreds of ticks synchronously (no wall clock passes): no tick pacing. */
 const NO_PACING: Partial<RelayOptions> = { tickPacing: false };
 
@@ -3093,6 +3093,21 @@ test('polish 16: a seat inside its grace can REJOIN after the others agreed matc
   eq(back.ticks().map((m) => m.tick), [d + 10, d + 11], 'and receives the ticks it missed');
   eq(relay.tickLogStats(config.matchId)!.ticks, 0, 'the log is dropped once nobody can need it');
 }, { ...PROD_ABUSE, ...NO_PACING });
+
+test('starting places: the first nation of a room starts where the draw says, and two rivals change sides when they regroup', 2, (relay) => {
+  const { cs, config } = startNations(relay, ['usa', 'germany']);
+  eq(config.players.map((p) => [p.countryId, p.slot]), [['germany', 0], ['usa', 1]], 'the host is drawn to the second place');
+  const d = config.inputDelayTicks;
+  advance(cs, d, d + 3);
+  for (const x of cs) x.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: config.players[0].id }] });
+  // The guest opens the next room and takes another nation: he still changes sides.
+  cs[1].send({ type: 'REGROUP' });
+  const code = cs[1].lastLobby().matchId;
+  cs[1].send({ type: 'SELECT_COUNTRY', countryId: 'china' });
+  join(cs[0], code);
+  cs[0].send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  eq(cs[1].lastLobby().players.map((p) => [p.countryId, p.slot]), [['china', 1], ['usa', 0]], 'they do not change sides');
+}, { ...NO_PACING, drawStart: () => 1 });
 
 test('polish 16: a seat whose grace expires after the finish can still REGROUP from a fresh connection', 3, (relay) => {
   clock.t = 1_000_000;

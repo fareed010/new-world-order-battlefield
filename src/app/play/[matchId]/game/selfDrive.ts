@@ -1,10 +1,10 @@
 /**
  * The ridden unit drives on by itself while its player looks round, shoots and builds. It goes for the enemy with
- * the squad or stops short of it alone, fights from weapon range, pulls back when badly hit, and ends on the very
+ * the squad or stops short of it alone, fights from weapon range, pulls back behind the army or home when badly hit, and ends on the very
  * crate it was sent to. Only ordinary MOVE and STOP commands go out. Pure TypeScript, no DOM and no three.
  */
 
-import { SUBTILES_PER_TILE, type Entity, type LocalCommand, type Simulation, type SupplyCrate } from '@/engine';
+import { SUBTILES_PER_TILE, isTilePassable, type Entity, type LocalCommand, type Simulation, type SupplyCrate } from '@/engine';
 import type { PlayerId } from '@/shared/types';
 import { currentMapEvent } from './mapEventMarks';
 import type { Pilot } from './pilot';
@@ -31,6 +31,8 @@ export interface SelfDriveHost {
   home(): Course | null;
   notice(text: string): void;
   changed(): void;
+  /** The player's side sees it now. */
+  sees(e: Entity): boolean;
 }
 
 /** Arrived this near (tiles); a base is a building, so nobody stands in its middle; a crate is taken from this near. */
@@ -55,6 +57,15 @@ const WAIT_S = 10;
 const RETREAT_HULL = 0.4;
 const HIT_S = 3;
 const HOME_TILES = 10;
+/** With this many own armed units within this reach (tiles) it falls back behind them, not to the base. */
+const COVER_UNITS = 4;
+const COVER_REACH = 20;
+/** Cover is this far (tiles) from every armed enemy in sight, at least so far back and no farther than this. */
+const COVER_CLEAR = 15;
+const COVER_LEAST = 8;
+const COVER_BACK = 28;
+/** Mended up to this share of the hull it says so. */
+const MENDED = 0.9;
 /** It takes the wheel again this many ticks after its player's last shot. */
 const RESUME_TICKS = 20;
 /** Sent on this often without getting any nearer: this is as near as the ground allows. */
@@ -79,11 +90,15 @@ export class SelfDrive {
   private toldFight = false;
   private nearest = Infinity;
   private futile = 0;
+  /** Where it was going when it fell back behind the army: R takes it there again. */
+  private rejoin: Course | null = null;
+  private toldMended = false;
 
   constructor(private readonly host: SelfDriveHost) {}
 
   /** Set off; false when it stays where it is, with the reason said. */
   start(p: Pilot, at: Course): boolean {
+    this.rejoin = null;
     const { sim, squad } = this.host;
     const u = p.unit;
     if (!u) return false;
@@ -138,6 +153,7 @@ export class SelfDrive {
   /** After every tick. */
   afterStep(p: Pilot): void {
     const u = p.unit;
+    if (!this.course && u && this.rejoin) this.watchMending(p, u);
     if (!this.course || !u) return;
     if (Math.hypot(p.ahead, p.side) >= 0.2) {
       this.course = null;
@@ -159,6 +175,7 @@ export class SelfDrive {
     this.withArmy &&= this.armyNear(u) >= COMPANY;
     const alone = course.kind === 'enemy' && !this.company && !this.withArmy && !!sim.getUnitDef(u)?.weapon;
     if (alone && left <= ALONE_STANDOFF) return this.finish(p, `Stopped short of ${course.label}: alone is no way in. You have the wheel`);
+    if (this.phase === 'retreat' && this.rejoin && left <= NEAR[course.kind]) return this.finish(p, `Behind your army: your crew mends the hull while nobody hits it. R: back to ${this.rejoin.label}`);
     if (left <= NEAR[course.kind] && !fighting && course.kind !== 'crate') return this.finish(p, `${this.phase === 'retreat' ? 'Back at' : 'Arrived at'} ${course.label}. You have the wheel`);
     if (this.company && !fighting && this.tornApart(u) && sim.tick >= this.waitFrom) {
       this.enter('wait');
@@ -267,6 +284,17 @@ export class SelfDrive {
     if (this.course?.kind === 'home' || u.lastHitTick <= this.startTick || sim.tick - u.lastHitTick > this.ticks(HIT_S)) return false;
     const hurt = u.hp < u.maxHp * RETREAT_HULL;
     if (!hurt && !(this.company && this.party(u, TORN_TILES).all === 0)) return false;
+    const cover = hurt ? this.cover(u) : null;
+    if (cover) {
+      this.rejoin = this.course;
+      this.toldMended = false;
+      this.course = cover;
+      this.company = this.withArmy = false;
+      if (this.go(p, 'retreat')) this.host.notice(`Hull at ${Math.max(1, Math.round((u.hp / u.maxHp) * 100))}%: pulling back behind your army. Steer to take over`);
+      else this.stop(p);
+      this.host.changed();
+      return true;
+    }
     const home = this.host.home();
     if (home && away(u, home.x, home.y) <= HOME_TILES) return false;
     const why = hurt ? `Hull at ${Math.max(1, Math.round((u.hp / u.maxHp) * 100))}%` : 'Your squad is lost';
@@ -280,6 +308,50 @@ export class SelfDrive {
     else this.stop(p);
     this.host.changed();
     return true;
+  }
+
+  /** Where R leads after it fell back behind the army; null once its player went elsewhere. */
+  get wayBack(): Course | null {
+    return this.course ? null : this.rejoin;
+  }
+
+  private watchMending(p: Pilot, u: Entity): void {
+    // Driven off by hand, the offer is over.
+    if (Math.hypot(p.ahead, p.side) >= 0.2) this.rejoin = null;
+    else if (!this.toldMended && u.hp >= u.maxHp * MENDED) {
+      this.toldMended = true;
+      this.host.notice(`Hull mended. R: back to ${this.rejoin!.label}`);
+    }
+  }
+
+  /** Out of every seen gun's reach on the far side of the army from the enemy; null without an army near or a way there. */
+  private cover(u: Entity): Course | null {
+    const { sim, nationId } = this.host;
+    const at = this.course;
+    if (!at) return null;
+    const tile = (e: Entity) => ({ x: e.x / SUBTILES_PER_TILE, y: e.y / SUBTILES_PER_TILE });
+    const own = tile(u);
+    const armed = (e: Entity) => e.hp > 0 && e.transportId === null && !!(e.kind === 'unit' ? sim.getUnitDef(e)?.weapon : sim.getStructureDef(e)?.weapon);
+    const near = sim.state.entities.filter((e) => e.id !== u.id && armed(e) && away(e, own.x, own.y) <= COVER_REACH + COVER_BACK);
+    const friends = near.filter((e) => e.kind === 'unit' && e.ownerId === nationId && away(e, own.x, own.y) <= COVER_REACH);
+    if (friends.length < COVER_UNITS) return null;
+    const foes = near.filter((e) => sim.isHostile(nationId, e.ownerId) && this.host.sees(e)).map(tile);
+    // Away from those who shoot; with nobody in sight, away from where it was going.
+    const front = foes.length ? { x: foes.reduce((n, f) => n + f.x, 0) / foes.length, y: foes.reduce((n, f) => n + f.y, 0) / foes.length } : at;
+    const len = Math.hypot(own.x - front.x, own.y - front.y) || 1;
+    const [ux, uy] = [(own.x - front.x) / len, (own.y - front.y) / len];
+    const start = { x: Math.floor(own.x), y: Math.floor(own.y) };
+    const { width, height } = sim.state;
+    for (let back = COVER_LEAST; back <= COVER_BACK; back += 2) {
+      for (const side of [0, 4, -4, 8, -8]) {
+        const spot = { x: Math.floor(own.x + ux * back - uy * side), y: Math.floor(own.y + uy * back + ux * side) };
+        if (spot.x < 0 || spot.y < 0 || spot.x >= width || spot.y >= height || !isTilePassable(sim.state, spot.x, spot.y)) continue;
+        if (u.layer !== 'air' && !u.naval && !sim.sameGroundRegion(start, spot)) continue;
+        if (foes.some((f) => Math.hypot(f.x - spot.x, f.y - spot.y) < COVER_CLEAR)) continue;
+        return { x: spot.x + 0.5, y: spot.y + 0.5, label: 'cover behind your army', kind: 'place' };
+      }
+    }
+    return null;
   }
 
   /** On a crate: finished once this unit has it; one somebody else took sends it on to the next. */

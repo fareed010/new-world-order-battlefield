@@ -141,7 +141,7 @@ function assert(cond: unknown, msg: string): asserts cond {
 let failures = 0;
 async function test(name: string, body: (relay: Relay) => Promise<void>, opts: Partial<RelayOptions> = {}): Promise<void> {
   store.clear();
-  const relay = createRelay({ minPlayers: 2, log: () => {}, ...opts });
+  const relay = createRelay({ minPlayers: 2, log: () => {}, drawStart: () => 0, ...opts });
   net.relay = relay;
   net.up = true;
   net.hang = false;

@@ -391,6 +391,34 @@ async function main(): Promise<void> {
     check(toGo(lead) > from + 2, 'badly hit it does not turn back');
     if (views.course) views.toggleCourse();
 
+    // With the army round it: behind the army, out of the guns' reach, and R leads back to the attack.
+    clear();
+    seat();
+    foes[0].hp = foes[0].maxHp;
+    place(foes[0], far + 0.5, by + 3.5);
+    lead.hp = lead.maxHp;
+    const flank = lead.x / S + (west ? -2 : 2);
+    const host = [0, 1, 2, 3].map((i) => spawn('light_tank', flank, by + 1 + i * 2));
+    for (const u of host) u.order = 'move';
+    views.driveTo(at);
+    run(4);
+    const line = toGo(lead);
+    lead.hp = Math.floor(lead.maxHp * 0.3);
+    lead.lastHitTick = sim.tick;
+    run(1);
+    check(/pulling back behind your army/.test(said()) && views.course?.kind === 'place', `in the middle of the army it says "${said()}"`);
+    for (let i = 0; i < 900 && views.course; i++) run(1);
+    const back = toGo(lead) - line;
+    check(!views.course && back > 2 && back < 30 && /^Behind your army/.test(said()), `it stops ${back.toFixed(1)} tiles behind the line and says "${said()}"`);
+    lead.hp = lead.maxHp;
+    run(2);
+    check(/^Hull mended\. R: back to/.test(said()), `with a whole hull it says "${said()}"`);
+    views.toggleCourse();
+    check(views.course?.kind === 'enemy', 'R does not lead back to the attack');
+    if (views.course) views.toggleCourse();
+    for (const u of host) u.hp = 0;
+    clear();
+
     // The crate it was sent to, not a spot beside it.
     clear();
     seat();
