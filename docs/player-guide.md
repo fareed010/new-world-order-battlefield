@@ -53,10 +53,11 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
 5. **Train five combat units**, more if you can pay for them. Shift + click a card queues five.
 6. **Attack.** When Field orders shows **Attack**, press it (or **E** in the command view): your army forms a line outside
    the enemy's reach, then goes in together. The numbers on the button compare your strength with what is advised: his defences
-   and every army of his you have seen count. Train tanks first, then the rocket troops and artillery the orders ask for. Ride
+   and every army of his you have seen count, a higher level asks for more, and what he has just lost lowers it. Train tanks first, then the rocket troops and artillery the orders ask for. Ride
    along with **V**.
 7. **Defend.** When the base is under fire and your army stands elsewhere, Field orders shows **Defend**: one press calls every
-   fighting unit home.
+   fighting unit home. It does the same for a harvester under fire. Units caught in a fight without orders get **Attack** and
+   **Pull back**.
 8. **Win** by destroying every enemy building and MCV.
 
 ### Four ways to look at the war
@@ -203,7 +204,8 @@ come together. Shell or raid that line while it forms, or use the time to set up
 From Regular up, an AI goes in with everything it has when its rival has no income left and a much smaller army, or, from
 minute 9 on, when it clearly outnumbers the rival's army and defences together. The longer the war, the smaller the lead it
 asks for. While you still earn and hold your ground behind Gun Turrets, you can come back. If nothing can
-bring your income back, Field orders offers **Attack** and **Give up**.
+bring your income back, Field orders offers **Attack** and **Give up**. An AI also goes in with everything once a rival has
+neither a harvester nor a building left that trains units, as soon as it is a little stronger than what he has left.
 
 An AI on your side helps defend allied bases near its own and sends its waves at your enemies.
 
@@ -290,7 +292,7 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | Q | Select all combat units |
 | G | Attack-move |
 | E | Attack with your army (the Field orders Attack) |
-| Shift + E | Pull the attack back to base (the Field orders Pull back, once the attack is losing) |
+| Shift + E | Pull the attack back to base (the Field orders Pull back: there during every attack, bright once it is being lost) |
 | Z | Build cards: number keys pick (again: next tab) (Esc or a click on the map folds them and gives 1-9 back to control groups; the **Build** button opens them to stay) |
 | J / K / L | Aim a support power, or the superweapon (L) |
 | Y | Airlift: a unit to a place you pick; riding: you, to the front or back to where you fell |

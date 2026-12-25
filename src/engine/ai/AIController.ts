@@ -1556,27 +1556,31 @@ export class AIController {
 
   /**
    * The weakest rival worth sending everybody at (DifficultyProfile.finishes): one that earns nothing any more and that this
-   * army outnumbers AI_FINISH_TIMES over or, SIM_VERSION 96, one that it outnumbers by pressShare with his defences counted in.
+   * army outnumbers AI_FINISH_TIMES over or, SIM_VERSION 96, one that it outnumbers by pressShare with his defences counted in,
+   * or by AI_PRESS_LEAST_PCT where he can train nothing any more.
    */
   private beatenRival(enemies: Entity[], army: Entity[]): PlayerId | null {
     const { finishes, firstWave } = this.profile;
     const press = this.pressShare();
     if (!finishes || army.length < (press ? AI_PRESS_LEAST_UNITS : firstWave) || this.lastWaveTick < 0 || this.sim.tick - this.lastWaveTick < AI_FINISH_INTERVAL_TICKS) return null;
-    const rivals = new Map<PlayerId, { armed: number; defences: number; refinery: boolean; harvester: boolean }>();
+    const rivals = new Map<PlayerId, { armed: number; defences: number; refinery: boolean; harvester: boolean; producer: boolean }>();
     for (const e of enemies) {
-      const r = rivals.get(e.ownerId) ?? { armed: 0, defences: 0, refinery: false, harvester: false };
+      const r = rivals.get(e.ownerId) ?? { armed: 0, defences: 0, refinery: false, harvester: false, producer: false };
       rivals.set(e.ownerId, r);
       if (e.kind === 'structure') {
         const def = this.sim.getStructureDef(e);
         r.refinery ||= def?.role === 'refinery';
         if (def?.weapon) r.defences++;
+        r.producer ||= e.complete && !!def?.productionQueue;
       } else if (e.cargoCapacity > 0) r.harvester = true;
       else if (this.sim.getUnitDef(e)?.weapon) r.armed++;
     }
     const broke = (r: { armed: number; refinery: boolean; harvester: boolean }) => army.length >= firstWave && !(r.refinery && r.harvester) && r.armed * AI_FINISH_TIMES <= army.length;
     const outnumbered = (r: { armed: number; defences: number }) => press > 0 && (r.armed + r.defences * AI_PRESS_DEFENCE_UNITS) * press <= army.length * 100;
+    // Without a harvester and without anything that trains one, he does not get stronger by being left alone.
+    const helpless = (r: { armed: number; defences: number; harvester: boolean; producer: boolean }) => press > 0 && !r.harvester && !r.producer && (r.armed + r.defences * AI_PRESS_DEFENCE_UNITS) * AI_PRESS_LEAST_PCT <= army.length * 100;
     let best: PlayerId | null = null;
-    for (const [id, r] of rivals) if ((broke(r) || outnumbered(r)) && (best === null || r.armed < rivals.get(best)!.armed)) best = id;
+    for (const [id, r] of rivals) if ((broke(r) || helpless(r) || outnumbered(r)) && (best === null || r.armed < rivals.get(best)!.armed)) best = id;
     return best;
   }
 

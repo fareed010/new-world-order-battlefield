@@ -1,13 +1,14 @@
 'use client';
 
-import { useEffect, useState, type PointerEvent } from 'react';
-import type { EntityId } from '@/shared/types';
+import { useEffect, useState, type PointerEvent, type ReactNode } from 'react';
+import type { AIDifficultyId, EntityId } from '@/shared/types';
 import type { HudStructureButton, HudUnitButton, RadarStatus } from './game/controller';
 import { useArmyKey } from './useArmyKey';
 import { raisable, wayOut, wayOutText } from './game/wayOut';
 import { DERRICK_ENROUTE_TEXT, DERRICK_ORDER_TEXT, DERRICK_ORDER_WHY, type DerrickOrder } from './game/derrick';
 import type { GoalOrder } from './game/operationGoal';
 import { MCV_UNIT_ID } from '@/engine/constants';
+import type { LeadUnit } from '@/config/leadUnits';
 import { NO_ARMY, nextToTrain, type ArmyMix } from './game/armyAdvice';
 import { type AttackUnderway, ATTACK_ORDER_SHORT_TEXT, LOW_INCOME_PER_MIN, attackReadyUnits, mostlyInfantry, shownStrength, smallForceText, strengthTrainCount, REBUILD_ARMY_TEXT, SURPLUS_CREDITS, rebuildArmyWhy, armyTrainCount, surplusTrainCount, uncommittedCredits, attackOrderText, expandGoalText, expandNoRoomWhy, heldLateGoal, nextLateGoal, noYardOrder, pluralUnit, withArticle, dutyHolder, waitingForText, seatAdvice } from './game/hudText';
 
@@ -59,14 +60,17 @@ export function attackUnderwayShortText(live: number, sent: number, enemyDirecti
   return `Attacking${where}: ${live} of ${sent} units in`;
 }
 /** While the army draws together short of the enemy: tanks that stand still then are waiting, not stuck. */
-export function gatheringText(live: number): string {
-  return `Army gathering short of the enemy: ${live} ${live === 1 ? 'unit' : 'units'}. Those in front wait for the rest`;
+export function gatheringText(live: number, inLine = 0): string {
+  return `Army forming a line out of range: ${inLine} of ${live} ${live === 1 ? 'unit' : 'units'} there`;
 }
 /** The Field Orders 'Keep training' (Repeat) button's title (polish loop 61). */
 export const BASE_FIGHT_TEXT = 'Your base is under attack';
 /** Fewer than this change nothing at the base. */
 const DEFENDERS_WORTH_CALLING = 3;
 export const ARMY_FIGHT_TEXT = 'Your army is in a fight';
+export const HARVESTER_FIGHT_TEXT = 'Your harvester is under attack';
+/** Nobody leads them: they stand where they are until told. */
+export const engagedText = (n: number) => `${n} of your units are in a fight without orders`;
 /** ...and it is the one that follows the player's own unit. */
 export const withYouText = (n: number) => `With you: ${n} ${n === 1 ? 'unit' : 'units'}`;
 /** A force still too small: the line says what the bright Train beside it is for. */
@@ -75,6 +79,7 @@ export function buildUpText(readyAt: number, then = 'attack'): string {
 }
 export const REPEAT_WHY = 'Repeat: every War Factory keeps building it while the money lasts.';
 export const ATTACK_UNDERWAY_WHY = 'Your army is on its way in. Keep training: new units join the next attack once this one is over.';
+const RECALL_ANYTIME = 'Bring the army home to repair and regroup.';
 export const RECALL_WHY = 'Losing this fight: bring the survivors home to repair and regroup.';
 
 /** Phones, while every open step is going up: 'Under construction: Power Plant and Radar Dome…'. */
@@ -212,6 +217,8 @@ export default function FieldOrders({
   enemyDirection,
   enemyRemnantsOnly = false,
   fight = null,
+  engaged = 0,
+  onPressOn,
   defenders = 0,
   withYou = 0,
   onDefend,
@@ -236,6 +243,9 @@ export default function FieldOrders({
   lastAttackLost = 0,
   wipedPushMax = 0,
   enemyArmySeen = 0,
+  enemyLevel = 'easy',
+  enemyWorn = 0,
+  leadUnit = null,
   lastAttackLostReason = null,
   lastAttackLostToDefences = false,
   attackUnderway = null,
@@ -269,6 +279,12 @@ export default function FieldOrders({
   wipedPushMax?: number;
   /** HudSnapshot.enemyArmySeen: strength of the enemy combat units seen recently (the next strong push outnumbers it). */
   enemyArmySeen?: number;
+  /** HudSnapshot.enemyLevel: how strong a push must be depends on it first of all. */
+  enemyLevel?: AIDifficultyId | null;
+  /** HudSnapshot.enemyWorn: his losses lower it. */
+  enemyWorn?: number;
+  /** HudSnapshot.leadUnit: the nation's own best buy, first in what Train offers. */
+  leadUnit?: LeadUnit | null;
   /** HudSnapshot.lastAttackLostReason: what killed that force and its counter (the rebuild order repeats it). */
   lastAttackLostReason?: string | null;
   /** HudSnapshot.lastAttackLostToDefences: the wipe's counter said 'bring artillery', so the rebuild Train offers it. */
@@ -351,7 +367,11 @@ export default function FieldOrders({
   /** Every enemy left has lost its base: the final order points at its last units. */
   enemyRemnantsOnly?: boolean;
   /** HudSnapshot.fight: shots are falling on the base or on the army. The line is about that, and what to build waits. */
-  fight?: 'base' | 'army' | null;
+  fight?: 'base' | 'harvester' | 'army' | null;
+  /** HudSnapshot.engaged: units in a fight far from home that nobody leads. */
+  engaged?: number;
+  /** Sends them on at the enemy base. */
+  onPressOn?: () => void;
   /** HudSnapshot.defenders: units elsewhere that one press calls to the base under fire. */
   defenders?: number;
   /** Units that follow the one the player drives. */
@@ -454,10 +474,10 @@ export default function FieldOrders({
   // 'ATTACK (8/10)' button, as if the attack had never started. While it runs, the order follows it.
   const attackRunning = next === -1 && !rebuild && !!attackUnderway && attackUnderway.live > 0;
   // Polish loop 51 (playtest 9: 28 units died in ~70 s with no way out offered): a losing push can be pulled back.
-  const recallShown = attackRunning && !!attackUnderway && !!onRecall && attackUnderway.losing;
-  const runningWhy = recallShown ? RECALL_WHY : ATTACK_UNDERWAY_WHY;
+  const losing = attackRunning && !!attackUnderway && !!onRecall && attackUnderway.losing;
+  const runningWhy = losing ? RECALL_WHY : ATTACK_UNDERWAY_WHY;
   // Playtest 11: sized by the enemy defences seen so far (an 18-unit push died to 7 Gun Turrets).
-  const readyAt = attackReadyUnits(enemyDefences, wipedPushMax, enemyArmySeen);
+  const readyAt = attackReadyUnits(enemyDefences, wipedPushMax, enemyArmySeen, enemyLevel, enemyWorn);
   const strength = attackArmyStrength ?? force;
   /** Too light to go anywhere: train first, whatever the operation asks for. */
   const light = next === -1 && !armyHeld && !rebuild && !attackRunning && strength < readyAt;
@@ -528,7 +548,7 @@ export default function FieldOrders({
   const canExpand = refineryRoom !== false || mcv !== 'none' || !!units.find((u) => u.id === MCV_UNIT_ID)?.available;
   const oreEarly = oreLowNow && canExpand && next > STEPS.findIndex((x) => x.key === 'war_factory');
   const exists = (id: string) => structures.some((x) => x.id === id);
-  const goalRaw = next === -1 || oreEarly ? nextLateGoal(owned, exists, incomeLow, oreLowNow, next === -1 && enemyArmySeen > strength) : null;
+  const goalRaw = next === -1 || oreEarly ? nextLateGoal(owned, exists, incomeLow, oreLowNow, next === -1 && enemyArmySeen > strength, leadUnit, (attackRunning || rebuild || light) && !building('superweapon_site')) : null;
   const goalPick = heldLateGoal(heldGoal, goalRaw, elapsedSeconds, owned, exists, oreLowNow, building);
   if ((goalPick?.key ?? null) !== (heldGoal?.key ?? null)) setHeldGoal(goalPick ? { key: goalPick.key, since: elapsedSeconds } : null);
   const lateGoal = next === -1 ? goalPick : goalPick?.key === 'expand' ? goalPick : null;
@@ -549,7 +569,8 @@ export default function FieldOrders({
   /** The late goal's lock text when another seat does it (no room by ore: the MCV's holder). */
   const lateHeld = !lateGoal ? null : expandNoRoom ? mcvHeld : structureHeld(lateGoal.structure);
   const latePowerText = baseHeld ? `It needs more power than you have spare. ${waitingForText(baseHeld, 'build a Power Plant first')}.` : null;
-  const lateWhy = lateGoal ? (latePrereqText ?? (expandNoRoom ? (mcvHeld ? 'No fresh ore in reach of your base.' : expandNoRoomWhy(mcv === 'field')) : lateGoal.why)) : null;
+  const goalWhyText = lateGoal?.key === 'lead' ? (leadUnit?.why ?? '') : (lateGoal?.why ?? '');
+  const lateWhy = lateGoal ? (latePrereqText ?? (expandNoRoom ? (mcvHeld ? 'No fresh ore in reach of your base.' : expandNoRoomWhy(mcv === 'field')) : goalWhyText)) : null;
   // The goal's headline: the expand goal names what to do now (no room: the MCV route, as its why and the
   // stalled-harvester notice say; two refineries already: not 'a second').
   const lateGoalText = !lateGoal ? '' : lateGoal.key === 'expand' ? expandGoalText(expandNoRoom, mcv === 'field', owned('refinery')) : lateGoal.text;
@@ -579,9 +600,9 @@ export default function FieldOrders({
   // Tanks first, then rockets, artillery and a few riflemen: one cheap unit over and over fell to the first turret.
   const inFactory = new Set(factoryUnits.map((u) => u.id));
   const mixed = nextToTrain(
-    units.flatMap((u) => (u.warhead !== null && !u.harvester && (inFactory.has(u.id) || u.infantry) ? [{ id: u.id, cost: u.cost, warhead: u.warhead, infantry: !!u.infantry, available: u.available && u.permitted }] : [])),
+    units.flatMap((u) => (u.warhead !== null && !u.harvester && (inFactory.has(u.id) || u.infantry || u.id === leadUnit?.unitId) ? [{ id: u.id, cost: u.cost, warhead: u.warhead, infantry: !!u.infantry, lead: u.id === leadUnit?.unitId, available: u.available && u.permitted }] : [])),
     armyMix,
-    { rich: credits >= SURPLUS_CREDITS, factory: owned('war_factory') > 0 },
+    { rich: credits >= SURPLUS_CREDITS, factory: owned('war_factory') > 0, defences: enemyDefences ?? 0 },
   );
   const mixPick = units.find((u) => u.id === mixed?.id) ?? null;
   const awaitFactory = !factoryPick && building('war_factory');
@@ -662,7 +683,8 @@ export default function FieldOrders({
   const armyStep = STEPS.findIndex((x) => x.key === 'army');
   // Playtest 10: 'Funds piling up: spend them' showed while saving for the $5,000 Superweapon Site the
   // Next goal asked for. Money the shown goal still needs is not surplus.
-  const goalSaving = lateGoal && lateButton && lateButton.permitted && !building(lateGoal.structure) ? lateButton.cost : 0;
+  // While the army fights, reinforcements come before the building.
+  const goalSaving = !attackRunning && lateGoal && lateButton && lateButton.permitted && !building(lateGoal.structure) ? lateButton.cost : 0;
   const surplus =
     !noYard &&
     !noRefinery &&
@@ -755,7 +777,7 @@ export default function FieldOrders({
     ? REBUILD_ARMY_TEXT
     : attackRunning && attackUnderway
       ? attackUnderway.gathering
-        ? gatheringText(attackUnderway.live)
+        ? gatheringText(attackUnderway.live, attackUnderway.inLine)
         : attackUnderwayText(attackUnderway.live, attackUnderway.sent, enemyDirection, enemyBuildingsKnown, enemyRemnantsOnly)
       : attackOrderText(enemyDirection, touch, simple, enemyRemnantsOnly, !!onAttack, armyKey, winText);
   const canBuildMcv = owned('war_factory') > 0 && owned('tech_center') > 0;
@@ -923,12 +945,15 @@ export default function FieldOrders({
         Cancel {queuedUnits} queued
       </button>
     ) : way === 'sell' && onSell ? (
-      <button type="button" onClick={onSell} data-tone="go" className={ORDER_CLASS} title={`Sell mode: ${touch ? 'tap' : 'click'} a building you can spare`}>
-        Sell<span className="sr-only"> a building for cash</span>
-      </button>
+      <span className="flex gap-1.5">
+        <button type="button" onClick={onSell} data-tone="go" className={ORDER_CLASS} title={`Sell mode: ${touch ? 'tap' : 'click'} a building you can spare`}>
+          Sell<span className="sr-only"> a building for cash</span>
+        </button>
+        {giveUp}
+      </span>
     ) : way === 'attack' ? (
       <span className="flex gap-1.5">
-        {onAttack && force > 0 && !armyHeld && (
+        {onAttack && force > 0 && !armyHeld && !(attackUnderway && attackUnderway.live > 0) && (
           <button type="button" onClick={onAttack} data-tone="go" className={ORDER_CLASS} title="Send your whole army">
             Attack
           </button>
@@ -1041,7 +1066,7 @@ export default function FieldOrders({
   const rebuildWhy =
     rebuildArmyWhy(lastAttackLost, lastAttackLostReason) +
     (lastAttackLostToDefences && siegeLocked && trainUnit ? ` ${siegeLocked.name} ${siegeLocked.reason?.replace(/^Requires /, 'needs a ')}: until then, bring more ${pluralUnit(trainUnit.name, 2)} than last time.` : '');
-  const smallForceHint = smallForceText(force, strength, readyAt, enemyDefences, attackArmyInfantry, enemyArmySeen);
+  const smallForceHint = smallForceText(force, strength, readyAt, enemyDefences, attackArmyInfantry, enemyArmySeen, enemyLevel);
   // Playtest 12: a big infantry army has the numbers but not the strength: the confirm says which.
   // Playtest 13: only when most of it is infantry (8 Light Tanks + 6 Riflemen read 'Mostly infantry?').
   const manyWeak = force >= readyAt;
@@ -1049,8 +1074,8 @@ export default function FieldOrders({
   const attackAction = rebuild ? (
     actionButton(null, REBUILD_ARMY_TEXT, true)
   ) : attackRunning ? (
-    recallShown && attackUnderway ? (
-      <button type="button" onClick={onRecall} data-tone="main" className={ORDER_CLASS} title={`${RECALL_WHY}${touch ? '' : ' (Shift+E)'}`}>
+    attackUnderway && onRecall ? (
+      <button type="button" onClick={onRecall} data-tone={losing ? 'go' : 'main'} className={ORDER_CLASS} title={`${losing ? RECALL_WHY : RECALL_ANYTIME}${touch ? '' : ' (Shift+E)'}`}>
         Pull back ({attackUnderway.live}/{attackUnderway.sent})
       </button>
     ) : null
@@ -1160,20 +1185,48 @@ export default function FieldOrders({
       ? null
       : fight === 'base'
         ? BASE_FIGHT_TEXT
+        : fight === 'harvester'
+        ? HARVESTER_FIGHT_TEXT
         : attackUnderway && attackUnderway.live > 0
-          ? attackUnderway.gathering ? gatheringText(attackUnderway.live) : attackUnderwayShortText(attackUnderway.live, attackUnderway.sent, enemyDirection, enemyRemnantsOnly)
-          : withYou > 0 ? withYouText(withYou) : ARMY_FIGHT_TEXT;
-  const canDefend = !!fightText && fight === 'base' && defenders >= DEFENDERS_WORTH_CALLING && !!onDefend;
+          ? attackUnderway.gathering ? gatheringText(attackUnderway.live, attackUnderway.inLine) : attackUnderwayShortText(attackUnderway.live, attackUnderway.sent, enemyDirection, enemyRemnantsOnly)
+          : withYou > 0 ? withYouText(withYou) : engaged > 0 ? engagedText(engaged) : ARMY_FIGHT_TEXT;
+  const canDefend = !!fightText && (fight === 'base' || fight === 'harvester') && defenders >= DEFENDERS_WORTH_CALLING && !!onDefend;
+  /** The way back is there for as long as an attack runs, and bright once it is being lost. */
+  const recallAction =
+    attackUnderway && attackUnderway.live > 0 && onRecall ? (
+      <button type="button" onClick={onRecall} data-tone={attackUnderway.losing ? 'go' : 'main'} className={ORDER_CLASS} title={`${attackUnderway.losing ? RECALL_WHY : RECALL_ANYTIME}${touch ? '' : ' (Shift+E)'}`}>
+        Pull back
+      </button>
+    ) : null;
+  /** The wide line has room for what joins the next attack beside the way back. */
+  const withReinforcements = (back: ReactNode) =>
+    dock && back && keepTrainAction ? (
+      <span className="flex gap-1.5">
+        {keepTrainAction}
+        {back}
+      </span>
+    ) : (
+      back
+    );
   /** The way out of a fight that is being lost, whatever else is still to be built. */
   const fightAction =
     attackUnderway?.losing && onRecall ? (
-      <button type="button" onClick={onRecall} data-tone="go" className={ORDER_CLASS} title={`${RECALL_WHY}${touch ? '' : ' (Shift+E)'}`}>
-        Pull back
-      </button>
+      recallAction
     ) : canDefend ? (
       <button type="button" onClick={onDefend} data-tone="go" className={ORDER_CLASS} title="Calls every fighting unit elsewhere to where the shots fall">
         Defend ({defenders})
       </button>
+    ) : attackUnderway && attackUnderway.live > 0 ? (
+      withReinforcements(recallAction)
+    ) : engaged > 0 && withYou === 0 && fight === 'army' && onRecall && onPressOn ? (
+      <span className="flex gap-1.5">
+        <button type="button" onClick={onPressOn} data-tone="main" className={ORDER_CLASS} title="They fight their way to the enemy base">
+          Attack
+        </button>
+        <button type="button" onClick={onRecall} data-tone="main" className={ORDER_CLASS} title="They come home to repair and regroup">
+          Pull back
+        </button>
+      </span>
     ) : null;
   const phoneText =
     fightText !== null
@@ -1181,7 +1234,7 @@ export default function FieldOrders({
       : !expanded && shownText === attack && oneTapOrder
       ? smallForce ? buildUpText(readyAt) : (winText ?? ATTACK_ORDER_SHORT_TEXT)
       : !expanded && shownText === attack && attackRunning && attackUnderway
-        ? attackUnderway.gathering ? gatheringText(attackUnderway.live) : attackUnderwayShortText(attackUnderway.live, attackUnderway.sent, enemyDirection, enemyRemnantsOnly)
+        ? attackUnderway.gathering ? gatheringText(attackUnderway.live, attackUnderway.inLine) : attackUnderwayShortText(attackUnderway.live, attackUnderway.sent, enemyDirection, enemyRemnantsOnly)
         : shownText;
   // Phones: the army step carries its count on the line itself, and tapping the line shows the step's
   // 'why' (the desktop list's hint). Playtest 5: phone players never saw progress or guidance.
@@ -1217,7 +1270,7 @@ export default function FieldOrders({
         : expandNoRoom
           ? lateWhy
           : latePrereqText;
-  const goalWhy = lateGoal ? `${lateGoal.why}${lateReason ? ` (${lateReason})` : ''}${prereqHeldText(lateGoal.structure) ? ` ${prereqHeldText(lateGoal.structure)}` : ''}` : '';
+  const goalWhy = lateGoal ? `${goalWhyText}${lateReason ? ` (${lateReason})` : ''}${prereqHeldText(lateGoal.structure) ? ` ${prereqHeldText(lateGoal.structure)}` : ''}` : '';
   const extraClass = (k: string) =>
     `mt-1.5 border-t border-[var(--wash-hover)] pt-2 text-[13px] leading-snug text-[var(--text-strong)] ${fullRow(k) ? '' : 'flex flex-wrap items-center justify-between gap-x-2 gap-y-1'}`;
   const hideButton = (
@@ -1323,7 +1376,7 @@ export default function FieldOrders({
                       {phoneSurplusAction}
                     </>
                   )
-                : attackAction
+                : attackRunning ? withReinforcements(attackAction) : attackAction
               : next === -1 && attackRunning
               ? // Playtest 11 (phone): the line says the attack is under way, so a bare BUILD beside it read
                 // as the attack's button. Playtest 13: BUILD POWER PLANT beside the attack line still did not
@@ -1461,7 +1514,7 @@ export default function FieldOrders({
             <li className="text-[14px] font-semibold leading-snug text-[var(--text-strong)]">
               {attack}
               {rebuild && <span className="block text-[12px] font-normal text-[var(--text-muted)]">{rebuildWhy}</span>}
-              {attackRunning && <span className={`block text-[12px] font-normal ${recallShown ? 'text-[var(--warn)]' : 'text-[var(--text-muted)]'}`}>{runningWhy}</span>}
+              {attackRunning && <span className={`block text-[12px] font-normal ${losing ? 'text-[var(--warn)]' : 'text-[var(--text-muted)]'}`}>{runningWhy}</span>}
               {goalOrder && !rebuild && !attackRunning && <span className="block text-[12px] font-normal text-[var(--text-muted)]">{goalOrder.why}</span>}
               {smallForce && <span className="block text-[12px] font-normal text-[var(--warn)]">{smallForceHint}.</span>}
               {armyHeld && !attackRunning && <span className="block text-[12px] font-normal text-[var(--text-muted)]">{advice}</span>}

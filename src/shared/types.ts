@@ -349,7 +349,8 @@ export const PARKED_HOLD_MS = 45_000;
  *     beaten rival with everything they have; Seasoned and Ruthless attack every two minutes with larger armies. Older matches
  *     play as before.
  * 96: (globe loop 113) the final rules (MatchConfig.finalRules, src/config/finalRules.ts): gunners need time to find the range
- *     of a unit somebody drives, a driven unit out of contact is quicker, AI nations finish a rival that is clearly beaten,
+ *     of a unit somebody drives, a driven unit out of contact is quicker, AI nations finish a rival that is clearly beaten
+ *     or can train nothing any more,
  *     a nation left with buildings that cannot bring it back starts the 45 s clock of a lost base, buildings take more damage
  *     from minute 14 on, home fields hold 1,900 a tile, and the nations' bonuses are even at Regular and at Seasoned. Matches
  *     without the setting play as before.

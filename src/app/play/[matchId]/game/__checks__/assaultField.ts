@@ -26,6 +26,7 @@ export interface Sent {
   march?: StartMarch;
   /** Leaves the enemies near the own base where they are: the army sets off out of a fight. */
   besieged?: boolean;
+  nation?: CountryId;
 }
 
 export interface Arrival {
@@ -46,8 +47,8 @@ const LASTS_S = 240;
 /** The army is at the base this near (tiles) to one of its buildings. */
 const AT_BASE = 10;
 
-export function sendArmy({ seed, mapId, level, size, after, kinds = MIXED, march, besieged = false }: Sent): Arrival {
-  const nations: CountryId[] = ['usa', 'russia'];
+export function sendArmy({ seed, mapId, level, size, after, kinds = MIXED, march, besieged = false, nation = 'usa' }: Sent): Arrival {
+  const nations: CountryId[] = [nation, 'russia'];
   const sim = new Simulation({
     matchId: 'ASSAULT', matchSeed: seed, tickRateHz: TICK_RATE_HZ, inputDelayTicks: 1, mapId,
     players: nations.map((countryId, i) => ({ id: `n-${i}`, name: `N${i}`, slot: i, countryId })),

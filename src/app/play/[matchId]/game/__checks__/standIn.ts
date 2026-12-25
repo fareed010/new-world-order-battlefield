@@ -27,6 +27,8 @@ const REACTION_S = 3;
 /** A second scout goes when the first has not come through after this long. */
 const SCOUT_AGAIN_S = 60;
 const FRAME_MS = 100;
+/** An attack is judged by what is left this long after it was sent. */
+const AFTERMATH_S = 240;
 /** Where the goal is to hold buildings it presses Send army once the panel says to take them, and again this long after. */
 const PARTY_AGAIN_S = 60;
 const SKIRMISH_RULES = { airlift: true, mapEvents: true, raids: true, navies: true, steadyWar: true, longGuns: true, spacing: true, lastingOre: true, bigFights: true, finalRules: true } as const;
@@ -55,6 +57,22 @@ export interface StandInResult extends Battle {
   theirs: number[];
   attacks: number;
   pullbacks: number;
+  /** What became of each attack: see AttackLog. */
+  sent: AttackLog[];
+  /** Units trained, by type. */
+  trained: Record<string, number>;
+}
+
+/** One press of Attack. Strengths as Field orders reckon them (unitStrength), `theirs` with the defences and whether seen or not. */
+export interface AttackLog {
+  minute: number;
+  units: number;
+  strength: number;
+  asked: number;
+  theirs: number;
+  /** AFTERMATH_S later, or at the end: how many of them live, and how many buildings the enemy has lost. */
+  left: number;
+  razed: number;
 }
 
 type Props = Record<string, unknown>;
@@ -165,6 +183,7 @@ export async function playOrders(b: Battle): Promise<StandInResult> {
   performance.now = () => clock;
   const { GameController } = await import('../controller');
   const { default: FieldOrders } = await import('../../FieldOrders');
+  const { attackReadyUnits, strengthOf, unitStrength } = await import('../hudText');
   const { goalOrder, goalWinText, nextGoalSite } = await import('../operationGoal');
   const op = b.operation === null ? null : operationOf(b.operation);
   const { config, bots, playerId: me } = op ? campaignBattle(op, b) : duel(b);
@@ -186,7 +205,31 @@ export async function playOrders(b: Battle): Promise<StandInResult> {
     const spare = ['gun_turret', 'barracks', 'radar', 'war_factory'].map((id) => sim.state.entities.find((e) => e.ownerId === me && e.typeId === id && e.complete && e.hp > 0)).find(Boolean);
     if (spare) inside.issue({ type: 'SELL', structureId: spare.id });
   };
-  const out: StandInResult = { ...b, won: false, star: false, decided: false, minute: 0, bank: [], own: [], theirs: [], attacks: 0, pullbacks: 0 };
+  const out: StandInResult = { ...b, won: false, star: false, decided: false, minute: 0, bank: [], own: [], theirs: [], attacks: 0, pullbacks: 0, sent: [], trained: {} };
+  const weigh = (e: { typeId: string; kind: string }, owner: string) => {
+    const tree = sim.findPlayer(owner)?.techTree;
+    const unit = e.kind === 'unit' ? tree?.units[e.typeId] : undefined;
+    const site = e.kind === 'structure' ? tree?.structures[e.typeId] : undefined;
+    return unit?.weapon ? strengthOf(unit) : site?.role === 'defense' ? unitStrength(site.cost, false) : 0;
+  };
+  const standing = () => sim.state.entities.filter((e) => e.kind === 'structure' && e.hp > 0 && sim.isHostile(me, e.ownerId)).length;
+  const watched: { log: AttackLog; ids: number[]; buildings: number; until: number }[] = [];
+  const judge = (all: boolean) => {
+    for (let i = watched.length - 1; i >= 0; i--) {
+      const w = watched[i];
+      if (!all && clock < w.until) continue;
+      w.log.left = w.ids.filter((id) => (sim.getEntity(id)?.hp ?? 0) > 0).length;
+      w.log.razed = Math.max(0, w.buildings - standing());
+      watched.splice(i, 1);
+    }
+  };
+  const watch = (asked: number) => {
+    const army = sim.state.entities.filter((e) => e.kind === 'unit' && e.ownerId === me && e.hp > 0 && weigh(e, me) > 0);
+    const total = (es: typeof army) => Math.round(es.reduce((n, e) => n + weigh(e, e.ownerId), 0));
+    const log: AttackLog = { minute: sim.tick / 1200, units: army.length, strength: total(army), asked, theirs: total(sim.state.entities.filter((e) => e.hp > 0 && sim.isHostile(me, e.ownerId))), left: 0, razed: 0 };
+    out.sent.push(log);
+    watched.push({ log, ids: army.map((e) => e.id), buildings: standing(), until: clock + AFTERMATH_S * 1000 });
+  };
   let next = 6 * 1000 + clock;
   let scouted = -Infinity;
   let sent = -Infinity;
@@ -194,6 +237,7 @@ export async function playOrders(b: Battle): Promise<StandInResult> {
   while (sim.state.phase !== 'finished' && sim.tick < last) {
     clock += FRAME_MS;
     inside.frame(clock);
+    judge(false);
     if (sim.tick % 2400 === 0 || sim.tick % 2400 === 1) {
       const k = Math.floor(sim.tick / 2400);
       const army = (counts: (owner: string) => boolean) => sim.state.entities.filter((e) => counts(e.ownerId) && e.kind === 'unit' && e.hp > 0 && sim.getUnitDef(e)?.weapon).length;
@@ -218,11 +262,12 @@ export async function playOrders(b: Battle): Promise<StandInResult> {
       winText: goalWinText(sim.objectiveStatus),
       touch: false, dock: true, simple: true, initialHidden: false,
       onBuild: (id: string) => { ctrl.buildFromOrders(id); place(); },
-      onTrain: (id: string, _producer: unknown, count: number) => ctrl.queueUnitSpread(id, count),
+      onTrain: (id: string, _producer: unknown, count: number) => { out.trained[id] = (out.trained[id] ?? 0) + count; ctrl.queueUnitSpread(id, count); },
       onToggleRepeat: (id: string) => ctrl.toggleRepeat(id),
       onDefend: () => ctrl.defendBase(),
-      onAttack: () => { out.attacks++; ctrl.attackWithArmy(true); },
+      onAttack: () => { out.attacks++; watch(attackReadyUnits(hud.enemyDefences ?? null, hud.wipedPushMax, hud.enemyArmySeen, hud.enemyLevel, hud.enemyWorn)); ctrl.attackWithArmy(true); },
       onRecall: () => { out.pullbacks++; ctrl.recallArmy(); },
+      onPressOn: () => ctrl.pressOn(),
       onScout: () => { scouted = clock; ctrl.scoutEnemy(); },
       onDeployMcv: () => ctrl.deployMcvNow(),
       onCaptureDerrick: () => ctrl.captureDerrick(),
@@ -239,11 +284,12 @@ export async function playOrders(b: Battle): Promise<StandInResult> {
       continue;
     }
     // Bright buttons first, in the order the panel shows them; then scouting, pulling back and Repeat. Never an attack it is warned about.
-    const pick = buttons.find((x) => /^Pull back/.test(x.label)) ?? buttons.find((x) => x.tone === 'go') ?? buttons.find((x) => (/^Scout/.test(x.label) && clock - scouted > SCOUT_AGAIN_S * 1000) || /^Keep training/.test(x.label));
+    const pick = buttons.find((x) => /^Pull back/.test(x.label) && x.tone === 'go') ?? buttons.find((x) => x.tone === 'go') ?? buttons.find((x) => (/^Scout/.test(x.label) && clock - scouted > SCOUT_AGAIN_S * 1000) || /^Keep training/.test(x.label));
     if (!pick) continue;
     if (b.log) console.log(`${(sim.tick / 1200).toFixed(1).padStart(5)} $${String(hud.credits).padStart(6)} army ${hud.attackArmyCount}  [${pick.label}]  ${buttons.filter((x) => x !== pick).map((x) => x.label).join(' | ')}`);
     pick.press();
   }
+  judge(true);
   out.minute = sim.tick / 1200;
   out.decided = sim.state.phase === 'finished';
   out.won = out.decided && ((sim.state.winnerMask >> sim.getPlayer(me).index) & 1) === 1;
@@ -289,7 +335,7 @@ async function main(): Promise<void> {
     };
     child.on('message', (r: StandInResult) => {
       done.push(r);
-      if (process.argv.includes('--verbose')) console.log(`${r.operation ?? r.level} ${r.mapId} seed ${r.seed} ${r.nation} v ${r.rival}: ${r.won ? 'won' : r.decided ? 'lost' : 'undecided'} at ${r.minute.toFixed(1)}, ${r.attacks} attacks, ${r.pullbacks} pulled back; bank ${r.bank.join(' ')}; armies ${r.own.join(' ')} v ${r.theirs.join(' ')}`);
+      if (process.argv.includes('--verbose')) console.log(`${r.operation ?? r.level} ${r.mapId} seed ${r.seed} ${r.nation} v ${r.rival}: ${r.won ? 'won' : r.decided ? 'lost' : 'undecided'} at ${r.minute.toFixed(1)}, ${r.attacks} attacks, ${r.pullbacks} pulled back; bank ${r.bank.join(' ')}; armies ${r.own.join(' ')} v ${r.theirs.join(' ')}; attacks ${r.sent.map((a) => `${a.minute.toFixed(1)}: ${a.units} (${a.strength}, asked ${a.asked}) v ${a.theirs}, left ${a.left}, razed ${a.razed}`).join(' | ')}; trained ${Object.entries(r.trained).map(([id, n]) => `${n} ${id}`).join(', ')}`);
       next();
     });
     child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`stand-in worker exited with ${code}`))));
@@ -308,6 +354,12 @@ async function main(): Promise<void> {
     const rs = done.filter((r) => r.level === level);
     line(level, rs);
     for (const key of ['nation', 'mapId'] as const) for (const v of [...new Set(rs.map((r) => r[key]))].sort()) line(`  ${v}`, rs.filter((r) => r[key] === v));
+  }
+  for (const [name, pick] of [['first', (r: StandInResult) => r.sent.slice(0, 1)], ['later', (r: StandInResult) => r.sent.slice(1)]] as const) {
+    const all = done.flatMap(pick);
+    if (!all.length) continue;
+    const share = (test: (a: AttackLog) => boolean) => `${Math.round((100 * all.filter(test).length) / all.length)}%`;
+    console.log(`${name} attacks: ${all.length} at ${middle(all.map((a) => a.minute)).toFixed(1)} min, strength ${middle(all.map((a) => a.strength))} v ${middle(all.map((a) => a.theirs))}; ${AFTERMATH_S / 60} min later ${middle(all.map((a) => Math.round((100 * a.left) / a.units)))}% live, two thirds or more lost in ${share((a) => a.left * 3 <= a.units)}, a building razed in ${share((a) => a.razed > 0)}`);
   }
   console.log(`${((Date.now() - t0) / 1000).toFixed(0)} s`);
 }

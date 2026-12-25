@@ -66,7 +66,7 @@ import {
   STOP_WAITING_AFTER_MS,
   CATCH_UP_STOP_WAITING_AFTER_MS,
   TICK_RATE_HZ,
-  isAIDifficultyId,
+  type AIDifficultyId, isAIDifficultyId,
   nationOfSeat,
   type DesyncMsg,
   type DiplomacyMode,
@@ -102,6 +102,7 @@ import { VETERANCY_RANKS, describeRank } from '@/config/veterancy';
 import { HARVESTER_IDLE_TICKS, MatchAudio, alertPluralText, type AlertTone, type MatchAlert } from './matchAudio';
 import { followFocus } from './armyMarch';
 import { armyMix, type ArmyMix } from './armyAdvice';
+import { leadUnitOf, type LeadUnit } from '@/config/leadUnits';
 import { Assault, assaultText } from './assault';
 import { getAudio } from '@/app/audio/engine';
 import { getAudioSettings, toggleMasterMute } from '@/app/audio/settings';
@@ -146,7 +147,7 @@ import { structureDuty, unitDuty } from '@/config/roles';
 import { AI_DIFFICULTIES } from '@/config/ai';
 import { mcvDeploySpot, nearestOreTrip, nearestValidSpot, refinerySpot, structureSpot, type RefinerySpotOpts, type SpotLean } from '@/engine/placementHint';
 import { fightAt, fightNear, fightersOf, largestFight, ownFight, type Fighter } from './fightFrame';
-import { compassName, losingFight, withArticle, ENEMY_ARMY_SEEN_SECONDS, LOW_INCOME_PER_MIN, mostlyInfantry, alertShown, attackReadyUnits, collapseAlerts, shownStrength, unitStrength, ORE_LOW_SECONDS, attackCounterText, attackLostReason, type AttackKiller, type AttackUnderway, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pingEdgeArrow, pluralUnit, queuedToastText, spaceAlertTarget, spreadQueue, stackAlerts } from './hudText';
+import { compassName, losingFight, withArticle, ENEMY_ARMY_SEEN_SECONDS, LOW_INCOME_PER_MIN, mostlyInfantry, alertShown, attackReadyUnits, collapseAlerts, shownStrength, unitStrength, strengthOf, enemyWornBy, WORN_SECONDS, ORE_LOW_SECONDS, attackCounterText, attackLostReason, type AttackKiller, type AttackUnderway, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pingEdgeArrow, pluralUnit, queuedToastText, spaceAlertTarget, spreadQueue, stackAlerts } from './hudText';
 import {
   COMPLETE_FX_MS,
   DEFENCE_MUZZLE_UP,
@@ -335,7 +336,9 @@ export interface HudSnapshot {
    */
   attackUnderway?: AttackUnderway | null;
   /** Shots are falling on the nation's buildings or on its army, now or a moment ago. */
-  fight?: 'base' | 'army' | null;
+  fight?: 'base' | 'harvester' | 'army' | null;
+  /** Units in a fight far from home that nobody leads (0 = none): Field orders ask whether they attack or pull back. */
+  engaged?: number;
   /** While shots fall on the base: fighting units too far away to help that can be called home (defendBase). */
   defenders?: number;
   /** Units in the last one-tap ATTACK force that was wiped out (0: none): Field orders' rebuild lesson. */
@@ -344,6 +347,12 @@ export interface HudSnapshot {
   wipedPushMax?: number;
   /** Strength (unitStrength summed) of enemy combat units seen in the last ENEMY_ARMY_SEEN_SECONDS (polish loop 67). */
   enemyArmySeen?: number;
+  /** The level of the AI nation whose base is the nearest (the ATTACK size starts from it); null for people. */
+  enemyLevel?: AIDifficultyId | null;
+  /** How much weaker the enemy is for what he lost lately (enemyWornBy): the ATTACK size falls by it. */
+  enemyWorn?: number;
+  /** What this nation leads its attacks with, where that is not its tanks. */
+  leadUnit?: LeadUnit | null;
   /** What killed that force and the counter ('mostly to Heavy Tank fire (14 lost)… <counter>'), or null when unknown. */
   lastAttackLostReason?: string | null;
   /** The last wiped push fell mostly to defence structures (its counter says 'bring artillery'; playtest 13). */
@@ -743,6 +752,11 @@ const GHOST_SNAP_TILES = 2;
 /** A fight is over this long after its last hit; a stray shot at one unit is none. */
 const FIGHT_FRESH_TICKS = 6 * TICK_RATE_HZ;
 const FIGHT_UNITS = 3;
+/** A fight farther than this from every own building is not a defence of the base; units this near to one that is hit are in it too. */
+const HOME_FIGHT_TILES = 16;
+const OWN_SQUAD_TILES = 9;
+/** An enemy last seen this lately before he fell, fell in sight. */
+const FALLEN_IN_SIGHT_TICKS = 20;
 const ATTACK_ALERT_KINDS: ReadonlySet<string> = new Set(['base_attack', 'harvester_attack']);
 const UNIT_ALERT_KINDS: ReadonlySet<string> = new Set(['units_attack']);
 
@@ -1235,6 +1249,7 @@ export class GameController {
   private readonly skirmishAiNations: ReadonlySet<PlayerId>;
   /** The superweapon hold (DifficultyProfile.superweaponFromTick) of each AI nation, skirmish bot or online AI seat. */
   private readonly aiSuperweaponFromTick = new Map<PlayerId, number>();
+  private readonly aiLevel = new Map<PlayerId, AIDifficultyId>();
   /** Replaying the relay's tick history after a page-reload rejoin (presentation hooks muted). */
   private catchingUp = false;
 
@@ -1246,9 +1261,17 @@ export class GameController {
     this.offline = !!bots;
     // Skirmish bots play through implicit seats; their nations' AI policy is shown in the Players drawer.
     this.skirmishAiNations = new Set((bots ?? []).map((b) => this.sim.nationOfSeat(b.playerId)?.id ?? b.playerId));
-    for (const b of bots ?? []) this.aiSuperweaponFromTick.set(this.sim.nationOfSeat(b.playerId)?.id ?? b.playerId, AI_DIFFICULTIES[b.difficulty]?.superweaponFromTick ?? 0);
-    for (const p of config.players)
-      if (p.control === 'ai') this.aiSuperweaponFromTick.set(p.id, AI_DIFFICULTIES[isAIDifficultyId(p.aiDifficulty) ? p.aiDifficulty : 'normal'].superweaponFromTick);
+    for (const b of bots ?? []) {
+      const id = this.sim.nationOfSeat(b.playerId)?.id ?? b.playerId;
+      this.aiLevel.set(id, b.difficulty);
+      this.aiSuperweaponFromTick.set(id, AI_DIFFICULTIES[b.difficulty]?.superweaponFromTick ?? 0);
+    }
+    for (const p of config.players) {
+      if (p.control !== 'ai') continue;
+      const level = isAIDifficultyId(p.aiDifficulty) ? p.aiDifficulty : 'normal';
+      this.aiLevel.set(p.id, level);
+      this.aiSuperweaponFromTick.set(p.id, AI_DIFFICULTIES[level].superweaponFromTick);
+    }
     const relay = getRelay();
     // Skirmish: an in-process host plays the relay's role and runs the AI seats.
     const transport: LockstepTransport = bots
@@ -3790,13 +3813,53 @@ export class GameController {
     // An idle force the push will send on again (attackPush) is still under way.
     if (!this.march && !(this.attackPush && !this.attackPush.manual) && live.every((e) => e.order === 'idle')) return null;
     const sent = this.attackGroup.length;
-    this.attackLosing = losingFight(live.length, sent, this.fightingStrength(live), this.strengthAgainst(live), this.attackLosing);
-    return { live: live.length, sent, losing: this.attackLosing, gathering: !!this.march?.gathering };
+    this.attackLosing = losingFight(live.length, sent, this.fightingStrength(live), this.strengthAgainst(live), this.attackLosing, this.attackGroupStrength);
+    return { live: live.length, sent, losing: this.attackLosing, gathering: !!this.march?.gathering, inLine: this.march?.inLine ?? 0 };
   }
 
-  private fight(): 'base' | 'army' | null {
+  /** A harvester that is being shot at. */
+  private harvesterUnderFire(): Entity | null {
+    const { tick, entities } = this.sim.state;
+    return entities.find((e) => e.kind === 'unit' && e.cargoCapacity > 0 && e.ownerId === this.localNationId && e.hp > 0 && e.lastHitTick > 0 && tick - e.lastHitTick <= FIGHT_FRESH_TICKS) ?? null;
+  }
+
+  /**
+   * Own units in a fight far from home that nobody leads: a squad whose driver left the seat, or units sent by hand. Field
+   * orders ask what they shall do. An attack under way and an army on its way home have their orders.
+   */
+  private engaged(): Entity[] {
+    if (this.finishTick !== null || this.attackGroup.length || this.retreat || this.views.pilot) return [];
+    const { tick, entities } = this.sim.state;
+    const homes = entities.filter((e) => e.kind === 'structure' && e.ownerId === this.localNationId && e.hp > 0);
+    const near = (a: Readonly<Entity>, b: Readonly<Entity>, tiles: number) => Math.hypot(a.x - b.x, a.y - b.y) <= tiles * SUBTILES_PER_TILE;
+    const away = this.ownCommandableUnits((e) => this.isCombatUnit(e) && !homes.some((h) => near(e, h, HOME_FIGHT_TILES)));
+    const hit = away.filter((e) => e.lastHitTick > 0 && tick - e.lastHitTick <= FIGHT_FRESH_TICKS);
+    const out = away.filter((e) => hit.some((h) => near(e, h, OWN_SQUAD_TILES)));
+    return out.length >= FIGHT_UNITS ? out : [];
+  }
+
+  /** Field orders' Attack for a squad in a fight that nobody leads: from here on it is an attack like any other. */
+  pressOn(): void {
+    const units = this.engaged().slice(0, MAX_UNITS_PER_COMMAND);
+    const { tile } = this.enemyDirection();
+    if (!units.length || !tile || !this.inMap(tile)) return this.notice('Your squad is out of the fight');
+    if (!this.issueMarch({ type: 'MOVE', unitIds: units.map((e) => e.id), target: tile, attackMove: true })) return;
+    this.attackGroup = units.map((e) => e.id);
+    this.attackGroupStrength = this.armyStrength(units);
+    this.attackPush = { idleSinceTick: null, resumes: 0, manual: false };
+    this.attackTarget = { x: tile.x, y: tile.y };
+    this.attackLosing = false;
+    this.attackLastHit.clear();
+    this.attackKillerInfo.clear();
+    this.markers.push({ tx: tile.x, ty: tile.y, color: ATTACK_MOVE_COLOR, bornMs: performance.now() });
+    this.notice(`${units.length} units attacking the enemy base`);
+    this.uiListener?.();
+  }
+
+  private fight(): 'base' | 'harvester' | 'army' | null {
     if (this.finishTick !== null) return null;
     if (this.structureUnderFire()) return 'base';
+    if (!this.attackGroup.length && !this.views.pilot && this.harvesterUnderFire()) return 'harvester';
     const { tick, entities } = this.sim.state;
     let hurt = 0;
     for (const e of entities) {
@@ -3812,7 +3875,7 @@ export class GameController {
   }
 
   private defenders(): number {
-    const site = this.finishTick === null ? this.structureUnderFire() : null;
+    const site = this.finishTick === null ? (this.structureUnderFire() ?? this.harvesterUnderFire()) : null;
     return site ? this.awayFrom(site).length : 0;
   }
 
@@ -3830,7 +3893,7 @@ export class GameController {
 
   /** Field orders' one tap while the base is under fire: every fighting unit elsewhere comes to where the shots fall. */
   defendBase(): void {
-    const site = this.structureUnderFire();
+    const site = this.structureUnderFire() ?? this.harvesterUnderFire();
     const away = site ? this.awayFrom(site) : [];
     if (!site || !away.length) return this.notice('Your units are already there');
     const target = { x: Math.max(0, Math.floor(site.x / SUBTILES_PER_TILE) - 1), y: Math.floor(site.y / SUBTILES_PER_TILE) };
@@ -3841,7 +3904,7 @@ export class GameController {
     if (unitIds.some((id) => this.views.squad.ids.has(id))) this.views.squad.dismiss();
     this.calledHomeUntil = this.sim.tick + CALLED_HOME_TICKS;
     this.markers.push({ tx: target.x, ty: target.y, color: ATTACK_MOVE_COLOR, bornMs: performance.now() });
-    this.notice(`${away.length} ${away.length === 1 ? 'unit' : 'units'} on the way to defend the base`);
+    this.notice(`${away.length} ${away.length === 1 ? 'unit' : 'units'} on the way to defend the ${site.kind === 'unit' ? 'harvester' : 'base'}`);
     this.uiListener?.();
   }
 
@@ -3853,7 +3916,7 @@ export class GameController {
     let n = 0;
     for (const e of es) {
       const def = e.kind === 'structure' ? this.sim.getStructureDef(e) : this.sim.getUnitDef(e);
-      if (def) n += (unitStrength(def.cost, e.category === 'infantry') * e.hp) / e.maxHp;
+      if (def) n += ((e.kind === 'structure' ? 2 * unitStrength(def.cost, false) : strengthOf(def as UnitDefinition)) * e.hp) / e.maxHp;
     }
     return n;
   }
@@ -5320,15 +5383,17 @@ export class GameController {
     let n = 0;
     for (const u of units) {
       const def = this.sim.getUnitDef(u);
-      if (def) n += unitStrength(def.cost, def.category === 'infantry');
+      if (def) n += strengthOf(def);
     }
     return n;
   }
 
   private trainedMix(army: readonly Entity[]): ArmyMix {
-    const defs = this.sim.findPlayer(this.localNationId)?.techTree.units ?? {};
+    const me = this.sim.findPlayer(this.localNationId);
+    const defs = me?.techTree.units ?? {};
+    const lead = leadUnitOf(me?.countryId)?.unitId;
     const queued = this.sim.state.entities.flatMap((e) => (e.kind === 'structure' && e.hp > 0 && e.ownerId === this.localNationId ? e.productionQueue : []));
-    return armyMix([...army.map((e) => e.typeId), ...queued].flatMap((id) => (defs[id]?.weapon ? [{ cost: defs[id].cost, warhead: defs[id].weapon.warhead, infantry: defs[id].category === 'infantry' }] : [])));
+    return armyMix([...army.map((e) => e.typeId), ...queued].flatMap((id) => (defs[id]?.weapon ? [{ cost: defs[id].cost, warhead: defs[id].weapon.warhead, infantry: defs[id].category === 'infantry', lead: id === lead }] : [])));
   }
 
   private infantryCount(units: readonly Entity[]): number {
@@ -5349,13 +5414,23 @@ export class GameController {
       if (e.hp <= 0 || !this.isCombatUnit(e) || e.ownerId === NEUTRAL_OWNER_ID) continue;
       if (relationOf(this.sim, this.localNationId, e.ownerId) !== 'enemy' || !isEntityVisibleTo(this.sim, vis, this.localNationId, e)) continue;
       const def = this.sim.getUnitDef(e);
-      if (def) this.seenEnemyArmy.set(e.id, { strength: unitStrength(def.cost, def.category === 'infantry'), tick });
+      if (def) this.seenEnemyArmy.set(e.id, { strength: strengthOf(def), tick });
     }
     const stale = ENEMY_ARMY_SEEN_SECONDS * TICK_RATE_HZ;
     for (const [id, seen] of this.seenEnemyArmy) {
       const e = this.sim.getEntity(id);
+      if ((!e || e.hp <= 0) && tick - seen.tick <= FALLEN_IN_SIGHT_TICKS) this.enemyFallen.push({ strength: seen.strength, tick });
       if (!e || e.hp <= 0 || tick - seen.tick > stale || tick < seen.tick) this.seenEnemyArmy.delete(id);
     }
+    while (this.enemyFallen.length && tick - this.enemyFallen[0].tick > WORN_SECONDS * TICK_RATE_HZ) this.enemyFallen.shift();
+  }
+
+  /** Enemy combat units that fell in sight in the last WORN_SECONDS. */
+  private readonly enemyFallen: { strength: number; tick: number }[] = [];
+
+  /** HudSnapshot.enemyWorn. */
+  private enemyWorn(): number {
+    return enemyWornBy(this.enemyFallen.reduce((n, f) => n + f.strength, 0), this.sim.findPlayer(this.localNationId)?.structuresKilled ?? 0);
   }
 
   /** HudSnapshot.enemyArmySeen: the remembered enemy army's strength (polish loop 67). */
@@ -5449,6 +5524,16 @@ export class GameController {
    * look at the army. Goes through the normal command path: formation slots, the attack-move marker
    * and the order blip as for G + click.
    */
+  /** HudSnapshot.enemyLevel: the level of the AI nation the ATTACK goes for (the nearest base); null for people. The last units of a lost base are no more than Recruit's. */
+  private enemyLevel(): AIDifficultyId | null {
+    const { remnants, tile } = this.enemyDirection();
+    if (remnants) return 'easy';
+    const me = this.sim.findPlayer(this.localNationId);
+    const at = tile && me ? this.sim.state.players.find((p) => p.id !== me.id && this.enemyBaseTile(p.id, me.spawn)?.x === tile.x && this.enemyBaseTile(p.id, me.spawn)?.y === tile.y) : undefined;
+    const levels = at ? [this.aiLevel.get(at.id)] : [...this.aiLevel].filter(([id]) => relationOf(this.sim, this.localNationId, id) === 'enemy').map(([, l]) => l);
+    return levels[0] ?? null;
+  }
+
   /**
    * Enemy defence structures in fog memory (seen, not seen destroyed): what a push walks into. Null
    * while no enemy building has been seen at all (polish loop 58): unscouted is not zero turrets.
@@ -5498,7 +5583,7 @@ export class GameController {
     if (!army.length) return this.selectArmy(); // says where to build some
     const { tile } = this.enemyDirection();
     if (!tile || !this.inMap(tile)) return this.notice('No enemy to attack');
-    const readyAt = attackReadyUnits(this.knownEnemyDefences(), this.wipedPushMax, this.enemyArmyStrength());
+    const readyAt = attackReadyUnits(this.knownEnemyDefences(), this.wipedPushMax, this.enemyArmyStrength(), this.enemyLevel(), this.enemyWorn());
     const strength = this.armyStrength(army);
     if (strength < readyAt && !confirmed) {
       const now = performance.now();
@@ -5566,7 +5651,7 @@ export class GameController {
    * the watched ATTACK (no wipe notice for it).
    */
   recallArmy(): void {
-    const live = this.liveAttackGroup();
+    const live = this.attackGroup.length ? this.liveAttackGroup() : this.engaged();
     if (!live.length || this.finishTick !== null) return this.notice('No attack under way to pull back');
     const me = this.sim.findPlayer(this.localNationId);
     if (!me) return;
@@ -7241,7 +7326,7 @@ export class GameController {
           harvester: this.harvesterTypeIds(me).has(def.id),
           cost: def.cost,
           buildSeconds: Math.ceil(def.buildTimeTicks / hz),
-          strength: unitStrength(def.cost, def.category === 'infantry'),
+          strength: strengthOf(def),
           available: available && !outReason,
           reason: outReason ?? reason,
           producerId,
@@ -7458,6 +7543,9 @@ export class GameController {
       lastAttackLost: this.lastAttackLost,
       wipedPushMax: this.wipedPushMax,
       enemyArmySeen: this.enemyArmyStrength(),
+      enemyLevel: this.enemyLevel(),
+      enemyWorn: this.enemyWorn(),
+      leadUnit: leadUnitOf(me?.countryId),
       lastAttackLostReason: this.lastAttackLostReason,
       lastAttackLostToDefences: this.lastAttackLostToDefences,
       enemyDefences: this.knownEnemyDefences(),
@@ -7465,6 +7553,7 @@ export class GameController {
       baseOre: this.baseOre(this.steadyIncomePerMin()),
       attackUnderway: this.attackUnderway(),
       fight: this.fight(),
+      engaged: this.engaged().length,
       defenders: this.defenders(),
       powerProduced: me?.powerProduced ?? 0,
       powerConsumed: me?.powerConsumed ?? 0,

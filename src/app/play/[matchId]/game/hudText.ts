@@ -1,5 +1,6 @@
 /** Small pure HUD wording helpers (no React), shared by HUD components and their checks. */
-import { nationOfSeat, type MatchConfig, type PlayerId } from '@/shared/types';
+import { nationOfSeat, type AIDifficultyId, type MatchConfig, type PlayerId } from '@/shared/types';
+import type { LeadUnit } from '@/config/leadUnits';
 import type { DamageClass } from '@/config/units';
 import { COUNTER_HINT } from './matchup';
 
@@ -22,10 +23,14 @@ export interface AttackUnderway {
   losing: boolean;
   /** Still drawing together: the leaders stand and wait. */
   gathering?: boolean;
+  /** ...and so many stand in the line already. */
+  inLine?: number;
 }
 
 /** An attack may be called lost once this share or less of the force is left. At 0.6 a newcomer's 34 units were 18 before the way back was offered. */
 export const RECALL_AT_SHARE = 0.75;
+/** ...or this share of its strength, wrecks counted for what is left of them: hulls burn before they are lost. */
+const RECALL_AT_STRENGTH = 0.7;
 /** Once called lost, a fight must turn this far before the word is taken back. */
 const LOSING_HOLD = 1.3;
 
@@ -34,8 +39,8 @@ const LOSING_HOLD = 1.3;
  * left (unitStrength by hull). Losses alone are no defeat: an army that took the base for them is winning.
  * `against` null: shot at by something nobody sees.
  */
-export function losingFight(live: number, sent: number, own: number, against: number | null, was = false): boolean {
-  if (live > Math.ceil(sent * RECALL_AT_SHARE)) return false;
+export function losingFight(live: number, sent: number, own: number, against: number | null, was = false, before = 0): boolean {
+  if (live > Math.ceil(sent * RECALL_AT_SHARE) && own > before * RECALL_AT_STRENGTH) return false;
   return against === null || against * (was ? LOSING_HOLD : 1) > own;
 }
 
@@ -184,31 +189,42 @@ export const ATTACK_READY_UNITS = 10;
  */
 export const ATTACK_READY_STRENGTH = 20;
 
+/**
+ * The same against each level (review 1): 20 was found against Recruit, and against Regular it cost the whole army in 58 of 60
+ * battles that followed the orders. An army sent to a Regular base at minute 7 dies to the last unit at 20, loses or wins at 30
+ * and keeps two thirds at 40 (`sendArmy`, two maps). `null`: people, and whoever's level is not known.
+ */
+export const READY_STRENGTH: Readonly<Record<AIDifficultyId, number>> = { easy: ATTACK_READY_STRENGTH, medium: 46, normal: 54, hard: 60 };
+const READY_UNKNOWN = 30;
+export function readyStrength(level: AIDifficultyId | null): number {
+  return level ? READY_STRENGTH[level] : READY_UNKNOWN;
+}
+
 /** Extra units asked for while no enemy building has been seen (polish loop 58): its turrets are unknown, not zero. */
 export const UNSCOUTED_EXTRA_UNITS = 4;
 
 /**
  * Units a strong push needs against `enemyDefences` known defence structures (playtest 11: a guided
  * 18-unit push died to 7 Gun Turrets on the easiest AI, and the lesson only came after the wipe).
- * Two more per defence past the first two, at most ATTACK_READY_CAP. `null`: the enemy base is unscouted, so a
- * cautious ATTACK_READY_STRENGTH + UNSCOUTED_EXTRA_UNITS (polish loop 58: 'Attack (10/10)' went green
+ * Two more per defence past the first two, at most DEFENCES_MOST. `null`: the enemy base is unscouted, so a
+ * cautious readyStrength + UNSCOUTED_EXTRA_UNITS (polish loop 58: 'Attack (10/10)' went green
  * against a base nobody had seen). Playtest 12: measured in strength (unitStrength), not head count;
  * `wipedPushMax` is the strength of the biggest wiped push.
  */
-export function attackReadyUnits(enemyDefences: number | null, wipedPushMax = 0, enemyArmySeen = 0): number {
-  const defences =
-    enemyDefences === null ? ATTACK_READY_STRENGTH + UNSCOUTED_EXTRA_UNITS : Math.min(ATTACK_READY_CAP, ATTACK_READY_STRENGTH + 2 * Math.max(0, enemyDefences - 2));
+export function attackReadyUnits(enemyDefences: number | null, wipedPushMax = 0, enemyArmySeen = 0, level: AIDifficultyId | null = 'easy', worn = 0): number {
+  const least = Math.max(ATTACK_READY_STRENGTH, readyStrength(level) - Math.floor(worn));
+  const defences = least + (enemyDefences === null ? UNSCOUTED_EXTRA_UNITS : Math.min(DEFENCES_MOST, 2 * Math.max(0, enemyDefences - 2)));
   // Playtest 12: after an 18-unit push was wiped, the orders asked for 'Attack (8/10)' again. A push
   // that size already failed: ask for more than the biggest one lost (capped).
-  const base = wipedPushMax > 0 ? Math.max(defences, Math.min(WIPED_PUSH_CAP, wipedPushMax + WIPED_PUSH_EXTRA)) : defences;
+  const base = wipedPushMax > 0 ? Math.max(defences, Math.min(least + ABOVE_LEVEL_MOST, wipedPushMax + WIPED_PUSH_EXTRA)) : defences;
   // Polish loop 67: 12 Light Tanks read 'Attack (16/16)' with 30+ enemy units on screen. Outnumber
   // the enemy army seen recently (capped like a wiped push).
-  return enemyArmySeen > 0 ? Math.max(base, seenReadyAt(enemyDefences, enemyArmySeen)) : base;
+  return enemyArmySeen > 0 ? Math.max(base, seenReadyAt(enemyDefences, enemyArmySeen, level)) : base;
 }
 
 /** The enemy army seen and its defences past the first two fight side by side, so both count. */
-function seenReadyAt(enemyDefences: number | null, enemyArmySeen: number): number {
-  return Math.min(WIPED_PUSH_CAP, armySeenReadyAt(enemyArmySeen) + 2 * Math.max(0, (enemyDefences ?? 0) - 2));
+function seenReadyAt(enemyDefences: number | null, enemyArmySeen: number, level: AIDifficultyId | null): number {
+  return Math.min(readyStrength(level) + ABOVE_LEVEL_MOST, armySeenReadyAt(enemyArmySeen) + 2 * Math.max(0, (enemyDefences ?? 0) - 2));
 }
 
 /** The strength asked for against `enemyArmySeen` (polish loop 67): a quarter more than the enemy army seen. */
@@ -233,9 +249,13 @@ export const ENEMY_ARMY_SEEN_SECONDS = 90;
 export function unitStrength(cost: number, infantry: boolean): number {
   return infantry ? cost / 1000 : cost / 500;
 }
+/** Soldiers with a cannon (Jade Guard) stand up to armour like a tank does, so they count in full. */
+export function strengthOf(def: { cost: number; category: string; weapon: { warhead: string } | null }): number {
+  return unitStrength(def.cost, def.category === 'infantry' && def.weapon?.warhead !== 'cannon');
+}
 
-/** At most this strength is asked for by known defences alone (a wiped push can ask for up to WIPED_PUSH_CAP). */
-export const ATTACK_READY_CAP = 32;
+/** Known defences alone ask for at most this much more than the level does. */
+const DEFENCES_MOST = 12;
 
 /** More than half the force is infantry (the not-ready line blames infantry only then; playtest 13). */
 export function mostlyInfantry(units: number, infantry: number): boolean {
@@ -261,10 +281,10 @@ export function strengthTrainCount(readyAt: number, strength: number, queuedStre
  * The small force's line (playtest 12): a big but infantry-heavy army is told why it is not ready (it
  * has the numbers, not the strength); a small one is told to train.
  */
-export function smallForceText(units: number, strength: number, readyAt: number, enemyDefences: number | null, infantry = units, enemyArmySeen = 0): string {
+export function smallForceText(units: number, strength: number, readyAt: number, enemyDefences: number | null, infantry = units, enemyArmySeen = 0, level: AIDifficultyId | null = 'easy'): string {
   const s = shownStrength(strength);
   // Polish loop 67: the enemy army seen sets the bar, so say so (not 'small force' against defences).
-  const armySets = enemyArmySeen > 0 && readyAt === seenReadyAt(enemyDefences, enemyArmySeen) && readyAt > attackReadyUnits(enemyDefences);
+  const armySets = enemyArmySeen > 0 && readyAt === seenReadyAt(enemyDefences, enemyArmySeen, level) && readyAt > attackReadyUnits(enemyDefences, 0, 0, level);
   if (armySets)
     return `Enemy army seen: about strength ${shownStrength(enemyArmySeen)}. Train up to strength ${readyAt} for a strong push`;
   if (units >= readyAt && mostlyInfantry(units, infantry))
@@ -276,10 +296,22 @@ export function smallForceText(units: number, strength: number, readyAt: number,
   return `Small force (strength ${s} of ${readyAt}): train tanks for a strong push`;
 }
 
+/**
+ * How much less a push needs after what the enemy has lost: what fell where the player saw it in the last WORN_SECONDS, and
+ * the buildings razed. Its attack broken, an enemy is weakest at home.
+ */
+export const WORN_SECONDS = 90;
+const WORN_FROM = 12;
+const WORN_PER_STRENGTH = 2;
+const WORN_PER_BUILDING = 3;
+export function enemyWornBy(fallen: number, razed: number): number {
+  return Math.max(0, fallen - WORN_FROM) * WORN_PER_STRENGTH + razed * WORN_PER_BUILDING;
+}
+
 /** After a wiped one-tap push, the next strong push is this many units bigger (playtest 12)... */
 export const WIPED_PUSH_EXTRA = 5;
-/** ...but never asks for more than this. */
-export const WIPED_PUSH_CAP = 40;
+/** ...but nothing asks for more than this above what the level does. */
+const ABOVE_LEVEL_MOST = 20;
 
 /** The Field Orders line while the enemy base is unscouted (polish loop 58). */
 export const UNSCOUTED_TEXT = 'Enemy base unscouted: expect turrets';
@@ -568,6 +600,13 @@ export const LATE_GOALS: ReadonlyArray<{ key: string; structure: string; text: s
     done: (owned) => owned('gun_turret') >= DEFEND_TURRETS,
   },
   {
+    key: 'lead',
+    structure: 'airfield',
+    text: 'Build an Airfield',
+    why: '',
+    done: (owned) => owned('airfield') > 0,
+  },
+  {
     key: 'tech_center',
     structure: 'tech_center',
     text: 'Build a Tech Center',
@@ -595,10 +634,10 @@ export const LATE_GOALS: ReadonlyArray<{ key: string; structure: string; text: s
  * left). `incomeLow` (playtest 9: the base ore ran dry, income fell to $550/min, and the goal still
  * pushed a $5,000 superweapon): expanding comes first. `oreLow`: the base field is running out
  * (before income falls): expanding comes first and is not done until fresh ore is in reach.
- * `outmatched`: the enemy army seen lately is stronger than the player's: defences come before anything else.
+ * `armyFirst`: the army is in a fight or still too small, so the superweapon's price goes into units. `outmatched`: the enemy army seen lately is stronger than the player's: defences come before anything else.
  */
-export function nextLateGoal(owned: (id: string) => number, exists: (id: string) => boolean, incomeLow = false, oreLow = false, outmatched = false): (typeof LATE_GOALS)[number] | null {
-  const open = LATE_GOALS.filter((g) => exists(g.structure) && !g.done(owned, oreLow) && (outmatched || g.key !== 'defend'));
+export function nextLateGoal(owned: (id: string) => number, exists: (id: string) => boolean, incomeLow = false, oreLow = false, outmatched = false, lead: LeadUnit | null = null, armyFirst = false): (typeof LATE_GOALS)[number] | null {
+  const open = LATE_GOALS.filter((g) => exists(g.structure) && !g.done(owned, oreLow) && (outmatched || g.key !== 'defend') && (g.key !== 'lead' || g.structure === lead?.structureId) && !(armyFirst && g.key === 'superweapon'));
   if (open[0]?.key === 'defend') return open[0];
   return (incomeLow || oreLow ? open.find((g) => g.key === 'expand') : undefined) ?? open[0] ?? null;
 }

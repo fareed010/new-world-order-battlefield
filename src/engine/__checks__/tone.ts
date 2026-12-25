@@ -36,8 +36,9 @@ const STATS_FINGERPRINT = '96e6dfb7';
 /** The same for matches with MatchConfig.bigFights (SIM_VERSION 93), whose nations and trees have numbers of their own.
  * Re-recorded in globe loop 111 (SIM_VERSION 94): bonuses of all five nations. */
 const BIG_STATS_FINGERPRINT = '0cbfdf75';
-/** The same for matches with MatchConfig.finalRules (SIM_VERSION 96). */
-const FINAL_STATS_FINGERPRINT = '01b621cd';
+/** The same for matches with MatchConfig.finalRules (SIM_VERSION 96).
+ * Re-recorded in globe loop 113, review 1 (SIM_VERSION 96, not yet released): British damage 113, Iranian vehicles 91, American buildings 86. */
+const FINAL_STATS_FINGERPRINT = 'a589fdd3';
 
 const TEXT_FIELDS = new Set(['name', 'description', 'tagline', 'passiveName']);
 

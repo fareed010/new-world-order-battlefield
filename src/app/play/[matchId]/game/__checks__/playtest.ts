@@ -30,7 +30,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { OperationGoal } from '@/config/campaign';
 import { matchObjective } from '@/lib/campaign';
 import { goalOrder, goalWinText } from '../operationGoal';
-import FieldOrders, { ARMY_WAIT_TEXT, BASE_FIGHT_TEXT, buildUpText, POWER_LOW_UNDERWAY, FACTORY_WAIT_HINT, HARVESTER2_TEXT, HARVESTER_IN_PRODUCTION, REFINERY2_TEXT, RECALL_WHY, REPEAT_WHY, UNDERWAY_PREFIX, attackUnderwayShortText, attackUnderwayText } from '../../FieldOrders';
+import FieldOrders, { ARMY_WAIT_TEXT, BASE_FIGHT_TEXT, HARVESTER_FIGHT_TEXT, engagedText, buildUpText, POWER_LOW_UNDERWAY, FACTORY_WAIT_HINT, HARVESTER2_TEXT, HARVESTER_IN_PRODUCTION, REFINERY2_TEXT, RECALL_WHY, REPEAT_WHY, UNDERWAY_PREFIX, attackUnderwayShortText, attackUnderwayText } from '../../FieldOrders';
 import type { HudStructureButton, HudUnitButton } from '../controller';
 import { BuildCard, CARD_HEIGHT_CLASS } from '../../hud/BuildDeck';
 import type { DeckCard } from '../buildDeck';
@@ -595,6 +595,10 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     // In a fight the orders do not talk of money and buildings.
     const base = line({ attackArmyCount: 22, fight: 'base', credits: 90000 });
     check(base.includes(BASE_FIGHT_TEXT) && !/data-tone="go"/.test(base), 'field orders: with the base under fire the line says so, with nothing to build');
+    const ore = line({ attackArmyCount: 22, fight: 'harvester', defenders: 12, onDefend: () => {} });
+    check(ore.includes(HARVESTER_FIGHT_TEXT) && />Defend \(12\)</.test(ore), 'field orders: a harvester under fire offers no defence');
+    const lost = line({ attackArmyCount: 22, fight: 'army', engaged: 9, onRecall: () => {}, onPressOn: () => {} });
+    check(lost.includes(engagedText(9)) && />Attack</.test(lost) && />Pull back</.test(lost), 'field orders: units in a fight that nobody leads are not asked for orders');
     const push = render(done.filter((b) => b.id !== 'radar'), { onAttack: () => {}, onTrain: () => {}, onRecall: () => {}, fight: 'army', attackUnderway: { live: 6, sent: 12, losing: true } }).split('aria-labelledby')[0];
     check(/Attacking east: 6 of 12 units in/.test(push) && />\s*Pull back\s*</.test(push) && !/Build a Radar/.test(push), 'field orders: a push that is being lost offers the way back even with a step still open');
   }
@@ -915,6 +919,9 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   }
   // Polish loop 58: an unscouted base is not a base with no defences (Attack 10/10 went green unseen).
   check(attackReadyUnits(null) === 24, 'attack size: an unscouted enemy base asks for 24');
+  // Review 1: 20 against a Regular base cost the whole army in 58 of 60 battles.
+  check(attackReadyUnits(1, 0, 0, 'medium') >= 40 && attackReadyUnits(1, 0, 0, 'normal') > attackReadyUnits(1, 0, 0, 'medium') && attackReadyUnits(1, 0, 0, 'easy') === 20, 'attack size: it does not grow with the level of the enemy');
+  check(attackReadyUnits(1, 0, 0, 'medium', 12) < attackReadyUnits(1, 0, 0, 'medium') && attackReadyUnits(1, 0, 0, 'medium', 99) === 20, 'attack size: a beaten enemy asks for as much as a fresh one, or for less than Recruit');
   // Playtest 12: after an 18-unit push was wiped, the orders asked for 'Attack (8/10)' again.
   check(attackReadyUnits(0, 18) === 23 && attackReadyUnits(7, 13) === 30 && attackReadyUnits(0, 60) === 40, 'attack size: more than the biggest wiped push (capped at 40)');
   // Polish loop 67: 12 Light Tanks (strength 16.8) read 'Attack (16/20)' with a 30-strength enemy army on screen.
@@ -981,8 +988,9 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const sw = btn('superweapon_site', { name: 'Superweapon Site', power: -200, constructing: 0.2, constructingCount: 1 });
   const building = render([...withTc, sw], { powerSpare: 110, attackArmyCount: 12 });
   check(/Build a Superweapon Site/.test(building) && /Under construction…/.test(building) && !/Build<span class="sr-only"> Power Plant/.test(building), 'field orders: a site under construction asks for no Power Plant (pending power counted once)');
-  const notYet = render([...withTc, { ...sw, constructing: null, constructingCount: 0 }], { powerSpare: 110, attackArmyCount: 12 });
+  const notYet = render([...withTc, { ...sw, constructing: null, constructingCount: 0 }], { powerSpare: 110, attackArmyCount: 22 });
   check(/Build a Power Plant first: a Superweapon Site uses 200 power and you have 110 spare/.test(notYet), 'field orders: before placing it, a short grid still asks for power first');
+  check(!/Superweapon/.test(render([...withTc, { ...sw, constructing: null, constructingCount: 0 }], { powerSpare: 300, attackArmyCount: 12 })), 'field orders: the price of a superweapon goes into the army while that is too small');
   // Issue 11: while the one-tap ATTACK runs, the order follows it (no 'press ATTACK', no live Attack (8/10)).
   const running = render(done, { attackArmyCount: 8, attackUnderway: { live: 8, sent: 10, losing: false }, units: [tank], factoryUnits: [tank], credits: 500 });
   check(running.includes(attackUnderwayText(8, 10, 'west')) && !/press Attack/.test(running) && !/Attack \(8\/10\)/.test(running) && !/>Attack</.test(running), 'field orders: attack under way replaces the ATTACK order and button');
@@ -1008,18 +1016,19 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const reason = attackLostReason(tanks, attackCounterText(tanks[0], null, null));
   const wiped = render(done, { attackArmyCount: 0, lastAttackLost: 28, lastAttackLostReason: reason, units: [tank], factoryUnits: [tank] });
   check(/fell mostly to Heavy Tank fire \(14 lost\)/.test(wiped) && /Rockets and tank guns beat armour/.test(wiped), 'field orders: the rebuild order repeats what killed the last push');
-  // Polish loop 51: a losing ATTACK offers Pull back (at 60% or less of the force left), not before.
+  // The way back is there during every attack, bright once it is being lost (review 1: it came with 5 of 42 units left).
   const losing = render(done, { attackArmyCount: 9, attackUnderway: { live: 9, sent: 28, losing: true }, onRecall: () => {}, units: [tank], factoryUnits: [tank], credits: 500 });
-  check(/>Pull back \(9\/28\)</.test(losing) && losing.includes(RECALL_WHY), 'field orders: a losing attack offers Pull back with its reason');
+  check(/data-tone="go"[^>]*>Pull back \(9\/28\)</.test(losing) && losing.includes(RECALL_WHY), 'field orders: a losing attack offers Pull back with its reason');
   const holding = render(done, { attackArmyCount: 20, attackUnderway: { live: 20, sent: 28, losing: false }, onRecall: () => {}, units: [tank], factoryUnits: [tank], credits: 500 });
-  check(!/Pull back/.test(holding), 'field orders: no Pull back while most of the force is alive');
+  check(/data-tone="main"[^>]*>Pull back \(20\/28\)</.test(holding) && !holding.includes(RECALL_WHY), 'field orders: Pull back is there, but not pressed on the player, while most of the force is alive');
   // Half the force spent on a base that is nearly gone is a victory, not 'Losing this fight'.
   const winning = render(done, { attackArmyCount: 9, attackUnderway: { live: 9, sent: 28, losing: false }, onRecall: () => {}, units: [tank], factoryUnits: [tank], credits: 500 });
-  check(!/Pull back/.test(winning) && !winning.includes(RECALL_WHY), 'field orders: an attack that is winning reads as lost');
+  check(!/data-tone="go"[^>]*>Pull back/.test(winning) && !winning.includes(RECALL_WHY), 'field orders: an attack that is winning reads as lost');
   check(!losingFight(9, 28, 12, 0) && !losingFight(9, 28, 12, 6), 'losing: a force stronger than what is left against it is losing');
   check(losingFight(9, 28, 12, 20) && losingFight(9, 28, 12, null), 'losing: outgunned, or shot at from the fog, is not losing');
   // Loop 100: a newcomer's 34 units were 18 before the way back was offered.
   check(!losingFight(22, 28, 12, 20) && losingFight(25, 34, 12, 20), 'losing: most of the force is alive, or the way back comes too late');
+  check(losingFight(26, 28, 12, 20, false, 20) && !losingFight(26, 28, 18, 20, false, 20), 'losing: burning hulls count only once they are lost');
   check(losingFight(9, 28, 12, 10, true) && !losingFight(9, 28, 12, 8, true), 'losing: the word flickers, or is never taken back');
   // Polish loop 51: base ore running low puts expanding first, in the opening too (as an extra row).
   const opening = done.filter((b) => b.id !== 'radar');

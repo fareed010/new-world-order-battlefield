@@ -82,6 +82,11 @@ export class Assault {
     return this.phase === 'forming';
   }
 
+  /** How many stand in the line it forms. */
+  get inLine(): number {
+    return this.gathering ? this.living().filter((e) => this.inPlace(e)).length : 0;
+  }
+
   /** Sends the army on its way. False = no order went out. */
   begin(): boolean {
     const army = this.living();

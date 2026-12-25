@@ -998,6 +998,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       lastAttackLost={hud.lastAttackLost ?? 0}
       wipedPushMax={hud.wipedPushMax ?? 0}
       enemyArmySeen={hud.enemyArmySeen ?? 0}
+      enemyLevel={hud.enemyLevel ?? null}
+      enemyWorn={hud.enemyWorn ?? 0}
+      leadUnit={hud.leadUnit ?? null}
       lastAttackLostReason={hud.lastAttackLostReason ?? null}
       lastAttackLostToDefences={hud.lastAttackLostToDefences ?? false}
       attackUnderway={hud.attackUnderway ?? null}
@@ -1009,6 +1012,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         ctrl.defendBase();
       }}
       onRecall={() => ctrl.recallArmy()}
+      engaged={hud.engaged ?? 0}
+      onPressOn={() => ctrl.pressOn()}
       oreLow={hud.baseOre?.low ?? false}
       mcv={hud.mcv}
       mcvDeploying={hud.mcvDeploying}

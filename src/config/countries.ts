@@ -227,7 +227,7 @@ export const COUNTRIES = {
       {
         name: 'Rapid Construction',
         description: 'Prefab bases go up fast and for less.',
-        economy: { structureBuildTimePct: 85, structureCostPct: 89 },
+        economy: { structureBuildTimePct: 85, structureCostPct: 86 },
       },
     ],
     exclusiveUnits: [
@@ -474,7 +474,7 @@ export const COUNTRIES = {
         description: 'Every unit spots a little further and aims at the weak points.',
         unitModifiers: [
           { label: 'All units sight +1', scope: {}, stat: 'sightTiles', flat: 1 },
-          { label: 'All units damage +16%', scope: {}, stat: 'weapon.damage', pct: 116 },
+          { label: 'All units damage +13%', scope: {}, stat: 'weapon.damage', pct: 113 },
         ],
       },
     ],
@@ -715,7 +715,7 @@ export const COUNTRIES = {
       {
         name: 'Steel and Vehicle Industry',
         description: 'Domestic steel mills and car plants keep vehicles cheap.',
-        unitModifiers: [{ label: 'Vehicle cost -10%', scope: { categories: ['vehicle'] }, stat: 'cost', pct: 90 }],
+        unitModifiers: [{ label: 'Vehicle cost -9%', scope: { categories: ['vehicle'] }, stat: 'cost', pct: 91 }],
       },
     ],
     exclusiveUnits: [
