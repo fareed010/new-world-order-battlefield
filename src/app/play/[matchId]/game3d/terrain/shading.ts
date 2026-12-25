@@ -59,6 +59,8 @@ export interface SharedUniforms {
   uAbroad: { value: Texture };
   /** Burnt and churned ground, per node (craters.ts). */
   uScars: { value: Texture };
+  /** Where shots and wrecks have burnt the grass off (singed.ts). */
+  uSinged: { value: Texture | null };
   /** Roads and fields, per node (places.ts), and how the roads are made: 0 dirt, 1 gravel, 2 asphalt. */
   uUse: { value: Texture };
   uPaving: { value: number };
@@ -68,6 +70,8 @@ export interface SharedUniforms {
   uQuarry: { value: Vector4 };
   /** Where the crosshair rests (xyz), near enough for crowns to matter, and how far those in the middle of the view have parted (0..1). */
   uGaze: { value: Vector4 };
+  /** Tiles kept free of tall crowns round a rider's eye, and round the unit he follows and the way to it. */
+  uElbow: { value: Vector2 };
   /** How far trees have ducked for the player who looks down on them, per tile (parting.ts). */
   uParted: { value: Texture | null };
   /** What lies under the fog of war looks like: a faded map from above, mist from eye level (0..1). */
@@ -96,11 +100,13 @@ export function sharedUniforms(width: number, height: number, tiles: Texture, he
     uAround: { value: around ?? macro },
     uAroundSpan: { value: around ? AROUND_SPAN : 1 },
     uScars: { value: scars },
+    uSinged: { value: null },
     uUse: { value: use },
     uPaving: { value: paving },
     uRider: { value: new Vector4() },
     uQuarry: { value: new Vector4() },
     uGaze: { value: new Vector4() },
+    uElbow: { value: new Vector2() },
     uParted: { value: null },
     uMist: { value: new Color(0, 0, 0) },
     uAtEyeLevel: { value: 0 },
@@ -127,6 +133,7 @@ uniform float uCharted;
 uniform vec4 uRider;
 uniform vec4 uQuarry;
 uniform vec4 uGaze;
+uniform vec2 uElbow;
 uniform sampler2D uParted;
 const vec3 UNSEEN = vec3(0.009, 0.0125, 0.0185);
 // Quadratic B-spline over the tile grid: round-edged fog instead of diamonds.
@@ -224,6 +231,12 @@ float standing(vec4 crown, float wide) {
   // An eye inside a crown sees nothing else, and nobody sees a unit inside one.
   left = min(left, smoothstep(0.14, 0.2, distance(crown.xz, cameraPosition.xz) - 0.32 * wide));
   left = min(left, smoothstep(0.0, 0.06, distance(crown.xz, uRider.xz) - 0.32 * wide));
+  // Nor may one beside the camera fill half the picture, or crowd the unit. Bushes stay: they hide nothing.
+  vec2 way = uRider.xz - cameraPosition.xz;
+  float along = clamp(dot(crown.xz - cameraPosition.xz, way) / max(dot(way, way), 0.01), 0.0, 1.0);
+  float edge = distance(crown.xz, cameraPosition.xz + way * along) - 0.32 * wide - uElbow.y;
+  edge = min(edge, distance(crown.xz, cameraPosition.xz) - 0.32 * wide - uElbow.x);
+  left = min(left, max(smoothstep(0.0, 0.25, edge), 1.0 - smoothstep(0.3, 0.5, wide)));
   if (uGaze.w > 0.0) left = min(left, mix(1.0, besideGaze(crown, wide), uGaze.w));
   return uQuarry.w > 0.0 ? min(left, mix(1.0, clearOf(crown, wide, uQuarry.xyz), uQuarry.w)) : left;
 }

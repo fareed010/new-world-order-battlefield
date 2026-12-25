@@ -10,6 +10,7 @@ import { climateOf } from './climate';
 import { crestAt } from './rock';
 import { Crags } from './crags';
 import { Craters } from './craters';
+import { Singed } from './singed';
 import { landTexture, macroTexture, pictureTexture, nodeTexture, reshade } from './cover';
 import { Flora, loadFoliage } from './flora';
 import { Furniture } from './furniture';
@@ -44,6 +45,7 @@ interface Parts {
   /** 1 on tiles with a house. */
   built: Uint8Array;
   craters: Craters;
+  singed: Singed;
   parting: Parting;
   shape: DataTexture;
   textures: Texture[];
@@ -55,6 +57,9 @@ const MIST = 0.72;
 /** Crowns part before the crosshair this far out at most, and at least, in tiles. */
 const GAZE_TILES = 9;
 const GAZE_LEAST = 5;
+/** Tiles free of tall crowns round a rider's eye, and round his unit as he follows it; more in a window shorter than this, where the controls take up much of the picture. */
+const ELBOW = { first: { eye: 0.35, unit: 0 }, third: { eye: 1.5, unit: 0.35 }, short: { eye: 1.7, unit: 0.6 } } as const;
+const SHORT_PX = 500;
 /** An enemy this near (tiles) and this close to the line of aim has the leaves part before it. */
 const QUARRY_TILES = 14;
 const QUARRY_OFF = 0.8;
@@ -80,6 +85,10 @@ class Battlefield implements Terrain {
     if (parts.shared.uCharted.value) this.picture = parts.shared.uMacro.value;
     this.object.add(ground.object, water.object, hinterland.object, tracks.object, flora.object, crags.object, stones.object, ore.object, furniture.object);
     if (litter.object) this.object.add(litter.object);
+  }
+
+  singe(x: number, z: number, radius: number): void {
+    this.parts.singed.burn(x, z, radius);
   }
 
   heightAt(x: number, z: number): number {
@@ -127,6 +136,8 @@ class Battlefield implements Terrain {
     shared.uMist.value.copy(env.mist).multiplyScalar(MIST);
     const { focusX, focusZ } = frame.view;
     shared.uRider.value.set(focusX, this.heightAt(focusX, focusZ) + 0.2, focusZ, riding);
+    const elbow = frame.view.mode === 'first' ? ELBOW.first : frame.viewH < SHORT_PX ? ELBOW.short : ELBOW.third;
+    shared.uElbow.value.set(elbow.eye, elbow.unit);
     this.partLeaves(frame);
     this.clearGaze(frame);
     this.parts.parting.update(frame);
@@ -210,8 +221,8 @@ class Battlefield implements Terrain {
   }
 
   dispose(): void {
-    const { tiles, ground, water, hinterland, tracks, flora, crags, stones, ore, litter, craters, parting, furniture, textures } = this.parts;
-    for (const part of [tiles, parting, ground, water, hinterland, tracks, flora, crags, stones, ore, litter, craters, furniture, ...textures]) part.dispose();
+    const { tiles, ground, water, hinterland, tracks, flora, crags, stones, ore, litter, craters, singed, parting, furniture, textures } = this.parts;
+    for (const part of [tiles, parting, ground, water, hinterland, tracks, flora, crags, stones, ore, litter, craters, singed, furniture, ...textures]) part.dispose();
   }
 }
 
@@ -252,9 +263,11 @@ export async function create(ctx: ModuleContext): Promise<Terrain> {
   abroad.needsUpdate = true;
   const craters = new Craters(field, seed);
   const parting = new Parting(state.width, state.height);
+  const singed = new Singed(state.width, state.height);
   const use = uploadOnce(landTexture(field, places.use));
   const shared = sharedUniforms(state.width, state.height, tiles.texture, heights, macro, imagery.satellite !== null, abroad, around, craters.texture, use, PAVING[living.road]);
   shared.uParted.value = parting.texture;
+  shared.uSinged.value = singed.texture;
   /** One part at a time, with a pause before each. */
   const part = async <T>(make: () => T): Promise<T> => {
     await breathe();
@@ -277,6 +290,7 @@ export async function create(ctx: ModuleContext): Promise<Terrain> {
     furniture: await part(() => new Furniture(field, cover, living, places, shared, quality, seed)),
     built: places.homes.built,
     craters,
+    singed,
     parting,
     textures: [detail.albedo, detail.relief, heights, shape, splat, macro, abroad, use, shared.uNoise.value, ...(around ? [around] : [])],
   });

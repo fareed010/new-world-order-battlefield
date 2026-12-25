@@ -20,6 +20,7 @@ import { CONTROL_GRACE_TICKS, Pilot, turnBetween, type PilotHost, type PilotMode
 import { hasWebGL2 } from '../game3d/webgl';
 import { afterLoss, bestRide, frontRide, goodSeat, inTrouble, type RideOption } from './rideChoice';
 import { RideRecord, type LastRide } from './lastRide';
+import { openLook } from './openLook';
 import { SelfDrive, type Course, type PlaceKind } from './selfDrive';
 import { frameOf } from './fightFrame';
 import { CALL_ALL, SQUAD_ORDERS, Squad, type SquadOrder } from './squad';
@@ -460,8 +461,8 @@ export class ViewControl {
     if (!hasRidden.get()) hasRidden.set(true);
     // The first look goes to where something is up, not to wherever the unit was parked.
     const { x, z } = this.pilot.drive;
-    const up = this.nearestFoe(x, z) ?? (was ? null : this.goal());
-    if (up) this.pilot.lookYaw = Math.atan2(up.y - z, up.x - x);
+    const up = this.nearestFoe(x, z) ?? (was ? null : this.firstLook(unit));
+    this.pilot.lookYaw = openLook(this.host.sim.state, x, z, up ? Math.atan2(up.y - z, up.x - x) : this.pilot.lookYaw, up ? Math.hypot(up.x - x, up.y - z) : Infinity);
     this.ridden.add(unit.id);
     this.host.select(unit.id);
     // A key still down belongs to the unit just left: it must be pressed again to steer this one.
@@ -469,6 +470,15 @@ export class ViewControl {
     this.applyInput();
     if (!this.suspended) this.lock();
     this.host.changed();
+  }
+
+  /** Where something is up: for a unit of an attack its target, unless there is a fight close by. */
+  private firstLook(unit: Entity): { x: number; y: number } | null {
+    const to = this.goal();
+    if (!to || to.kind === 'enemy' || !this.host.attackers()?.units.includes(unit)) return to;
+    const away = (l: Landmark) => Math.hypot(l.x - unit.x / SUBTILES_PER_TILE, l.y - unit.y / SUBTILES_PER_TILE);
+    if (to.kind === 'fight' && away(to) < FOE_NEAR) return to;
+    return this.host.landmarks().filter((l) => l.kind === 'enemy').sort((a, b) => away(a) - away(b))[0] ?? to;
   }
 
   /** Over the globe, or on the way there or back. */

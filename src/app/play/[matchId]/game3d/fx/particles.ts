@@ -47,6 +47,12 @@ const THIN = 0.28;
 /** The same of haze, which is thin to begin with. */
 const THIN_HAZE = 0.85;
 
+/**
+ * Clouds and flashes near the eye of whoever looks out of a unit: `least` of their thickness up to `from` tiles, all of it at
+ * `to`, and no brighter than `bright` right at the eye, as bright as they are at `dazzles`.
+ */
+const CLOSE = { least: '0.06', from: '0.5', to: '2.6', bright: '0.7', dazzles: '4.0' } as const;
+
 /** The next particle to be written; fill it in and call `emit`. */
 export interface Seed {
   x: number;
@@ -93,7 +99,7 @@ export interface Seed {
 const VERTEX = /* glsl */ `
 attribute vec4 aPlace; attribute vec4 aMove; attribute vec4 aShape; attribute vec4 aTint; attribute vec4 aLook; attribute vec4 aMore; attribute vec4 aLit;
 uniform float time;
-uniform float above;
+uniform float above; uniform float inside;
 uniform vec2 wind; uniform vec3 sunView; uniform mat4 lastView;
 varying vec2 vUv; varying vec2 vTile; varying vec4 vTint; varying vec4 vState; varying float vAbove; varying float vDepth; varying vec3 vSun; varying vec2 vUp; varying vec4 vLit; varying vec4 vLast; varying vec4 vNow;
 void main() {
@@ -158,6 +164,8 @@ void main() {
   // Smoke right in front of the eye thins out rather than filling the screen.
   if ( kind == 0.0 ) fade *= smoothstep( size * 0.25, size * 1.1 + 0.3, away );
   if ( kind == 2.0 ) fade *= smoothstep( 0.3, 1.5, away );
+  // Out of a unit's own eyes a burst on its hull is many bright clouds one behind the other: near ones hardly show, or they would be all there is.
+  if ( inside > 0.0 && ( kind == 0.0 || kind == 2.0 || kind == ${SHEEN}.0 ) ) fade *= mix( ${CLOSE.least}, 1.0, smoothstep( ${CLOSE.from}, ${CLOSE.to}, away - size * 0.3 ) );
   if ( kind == 1.0 ) fade *= smoothstep( 0.25, 1.1, away );
   if ( kind == 3.0 && size < ${LEAF} ) fade *= smoothstep( 0.5, 1.6, away );
   if ( kind == 0.0 && ! stands && above > 0.0 ) {
@@ -177,7 +185,7 @@ const FRAGMENT = /* glsl */ `
 uniform sampler2D puffs; uniform sampler2D sceneDepth; uniform vec2 canvas;
 uniform vec3 sunLight; uniform vec3 skyLight;
 uniform vec3 fogColor; uniform float fogDensity;
-uniform vec3 lastLens; uniform vec4 clearAt; uniform float clearing; uniform vec4 riderAt;
+uniform vec3 lastLens; uniform vec4 clearAt; uniform float clearing; uniform vec4 riderAt; uniform float inside;
 varying vec2 vUv; varying vec2 vTile; varying vec4 vTint; varying vec4 vState; varying float vAbove; varying float vDepth; varying vec3 vSun; varying vec2 vUp; varying vec4 vLit; varying vec4 vLast; varying vec4 vNow;
 vec3 glow( float h ) {
   // Black body from dull red through orange to yellow-white.
@@ -262,6 +270,7 @@ void main() {
     h = clamp( h, 0.0, 1.05 );
     color = color * ( 1.0 - min( 1.0, h * 1.5 ) ) + glow( h ) * ( 1.0 - haze );
   }
+  if ( inside > 0.0 ) color = min( color, vec3( mix( ${CLOSE.bright}, 12.0, smoothstep( 1.0, ${CLOSE.dazzles}, vDepth ) ) ) );
   gl_FragColor = vec4( color * alpha, alpha );
 }`;
 
@@ -272,9 +281,10 @@ export type AirUniforms = Record<'time' | 'wind' | 'sunView' | 'sunLight' | 'sky
  * Where a cloud ends softly and where it opens. `sceneDepth` is the picture before this one: its depth is free to
  * read, and `lastView` finds the same place in it. `lastLens`: two terms of that picture's projection, and 1 when
  * the depth may be read. `clearAt`: a place on the canvas (pixels), radius and distance of what the player aims at;
- * `riderAt`: the same of the unit the player drives. `above`: 1 where the player looks down on the battle, 0 where he is in it.
+ * `riderAt`: the same of the unit the player drives. `above`: 1 where the player looks down on the battle, 0 where he is in it;
+ * `inside`: 1 while he looks out of a unit's own eyes.
  */
-export type SightUniforms = Record<'canvas' | 'sceneDepth' | 'lastView' | 'lastLens' | 'clearAt' | 'clearing' | 'riderAt' | 'above', IUniform>;
+export type SightUniforms = Record<'canvas' | 'sceneDepth' | 'lastView' | 'lastLens' | 'clearAt' | 'clearing' | 'riderAt' | 'above' | 'inside', IUniform>;
 
 export class Particles {
   readonly mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>;

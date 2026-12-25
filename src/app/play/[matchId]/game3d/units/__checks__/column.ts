@@ -1,6 +1,6 @@
 /**
  * Thirty vehicles on the march, sent by the real simulation and drawn by the real module: round a corner, through a gap
- * one tile wide and to rest, hulls are hardly ever drawn inside each other.
+ * one tile wide and to rest, hulls are hardly ever drawn inside each other: life size close by, and larger as from above.
  */
 
 import assert from 'node:assert/strict';
@@ -18,8 +18,11 @@ const DT = 1 / (TICK_RATE_HZ * FRAMES_PER_TICK);
 const MIX = ['light_tank', 'heavy_tank', 'light_tank', 'recon_buggy'];
 /** Boxes that share less than this, in tiles, only brush: corners and track guards are cut away inside them. */
 const BRUSH = 0.04;
-/** Pairs in each other at a time, on average: a few still brush where thirty squeeze into one gap. Without braking, in ranks: 0.8 and 1.4. */
-const MOST_PAIRS = 0.2;
+/**
+ * Camera height over the ground, and pairs in each other at a time, on average: a few still brush where thirty squeeze into one gap.
+ * Close by without braking, in ranks: 0.8 and 1.4. From above with room for life-size hulls only: 3.5 and 5.9.
+ */
+const VIEWS = { close: { height: 2, most: 0.2 }, above: { height: 11, most: 1.5 } } as const;
 /** Average speed, in tiles per second, at which hulls slip sideways instead of rolling. */
 const SLIDE = 0.03;
 
@@ -47,7 +50,7 @@ const ROUTES = {
   gap: { wall: true, target: { x: 56, y: 30 } },
 } as const;
 
-function march(route: keyof typeof ROUTES): { share: number; deepest: number; worst: string; slide: number; seconds: number } {
+function march(route: keyof typeof ROUTES, height: number): { share: number; deepest: number; worst: string; slide: number; seconds: number } {
   const { wall, target } = ROUTES[route];
   const f = new Field(undefined, { spacing: true });
   const { state } = f.sim;
@@ -56,7 +59,7 @@ function march(route: keyof typeof ROUTES): { share: number; deepest: number; wo
   f.step(['n-0', { type: 'MOVE', unitIds: list.map((u) => u.id), target }]);
   const ground = { heightAt: () => 0, normalAt: (_x: number, _z: number, out: Vector3) => out.set(0, 1, 0), waterLevel: -1 };
   const camera = new PerspectiveCamera();
-  camera.position.set(40, 60, 70);
+  camera.position.set(40, height, 40);
   camera.lookAt(40, 0, 30);
   camera.updateMatrixWorld();
   const units = new Units({ terrain: ground, modules: {}, state, env: { daylight: 1 }, quality: 'low', camera, veils: [] } as unknown as ModuleContext);
@@ -65,6 +68,12 @@ function march(route: keyof typeof ROUTES): { share: number; deepest: number; wo
     fx: { shots: [], deaths: [] }, sees: () => true, relationOf: () => 'self', colorOf: () => '#ffffff', sim: f.sim,
   };
   const boxes = list.map((e: Entity): Box => ({ x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, turretYaw: 0, barrelPitch: 0, ...units.bodyOf(e.typeId) }));
+  /** As it is drawn. */
+  const large = (i: number): Box => {
+    const k = units.growOf(list[i].typeId);
+    const b = boxes[i];
+    return { ...b, long: b.long * k, wide: b.wide * k, ahead: b.ahead * k };
+  };
   let [pairs, looks, deepest, worst, slide, slid, ticks] = [0, 0, 0, '', 0, 0, 0];
   for (let rest = 0; rest < 3 * TICK_RATE_HZ && ticks < 4000; ticks++) {
     f.run(1);
@@ -79,7 +88,7 @@ function march(route: keyof typeof ROUTES): { share: number; deepest: number; wo
       looks++;
       boxes.forEach((b, i) => (slide += Math.abs((b.z - was[i][1]) * Math.cos(b.yaw) - (b.x - was[i][0]) * Math.sin(b.yaw)), slid++));
       for (let i = 0; i < list.length; i++) for (let j = 0; j < i; j++) {
-        const d = depth(boxes[i], boxes[j]);
+        const d = depth(large(i), large(j));
         if (d <= BRUSH) continue;
         pairs++;
         if (d > deepest) [deepest, worst] = [d, `${list[i].typeId} ${list[i].order} at ${(list[i].x / S).toFixed(1)}, ${(list[i].y / S).toFixed(1)} and ${list[j].typeId} ${list[j].order}, ${(ticks / TICK_RATE_HZ).toFixed(1)} s`];
@@ -91,11 +100,11 @@ function march(route: keyof typeof ROUTES): { share: number; deepest: number; wo
 }
 
 export function checkColumn(): void {
-  for (const route of Object.keys(ROUTES) as (keyof typeof ROUTES)[]) {
-    const m = march(route);
-    const say = `column, ${route}: ${m.share.toFixed(2)} pairs of hulls in each other at a time, ${m.deepest.toFixed(2)} tiles at most (${m.worst}), sliding ${m.slide.toFixed(3)} tiles a second, ${m.seconds.toFixed(0)} s`;
+  for (const route of Object.keys(ROUTES) as (keyof typeof ROUTES)[]) for (const [view, { height, most }] of Object.entries(VIEWS)) {
+    const m = march(route, height);
+    const say = `column, ${route}, ${view}: ${m.share.toFixed(2)} pairs of hulls in each other at a time, ${m.deepest.toFixed(2)} tiles at most (${m.worst}), sliding ${m.slide.toFixed(3)} tiles a second, ${m.seconds.toFixed(0)} s`;
     if (process.env.VERBOSE) console.log(say);
-    assert.ok(m.share < MOST_PAIRS, `${say}: see brake() in room.ts`);
+    assert.ok(m.share < most, `${say}: see brake() in room.ts`);
     assert.ok(m.slide < SLIDE, `${say}: see brake() in room.ts`);
   }
 }

@@ -11,6 +11,8 @@ import {
   OneFactor,
   OneMinusSrcAlphaFactor,
   ShaderMaterial,
+  Vector2,
+  type Texture,
 } from 'three';
 import type { Terrain } from '../contract';
 import type { AirUniforms } from './particles';
@@ -36,6 +38,9 @@ const VERTEX = /* glsl */ `
 attribute vec3 aAt; attribute vec4 aFace; attribute float aKind; attribute vec4 aTint;
 uniform float time;
 varying vec2 vUv; varying float vKind; varying float vT; varying float vAge; varying vec4 vTint; varying float vDepth; varying vec2 vWorld;
+#ifdef BARES
+varying vec2 vLens;
+#endif
 void main() {
   float age = time - aFace.z;
   vT = age / aFace.w; vAge = age;
@@ -45,6 +50,9 @@ void main() {
   vec4 mv = viewMatrix * vec4( aAt, 1.0 );
   vDepth = -mv.z;
   gl_Position = projectionMatrix * mv;
+  #ifdef BARES
+  vLens = vec2( projectionMatrix[ 2 ][ 2 ], projectionMatrix[ 3 ][ 2 ] );
+  #endif
 }`;
 
 const NOISE = /* glsl */ `
@@ -58,6 +66,9 @@ const FRAGMENT = /* glsl */ `
 ${NOISE}
 uniform vec3 fogColor; uniform float fogDensity; uniform vec3 sunLight; uniform vec3 skyLight;
 varying vec2 vUv; varying float vKind; varying float vT; varying float vAge; varying vec4 vTint; varying float vDepth; varying vec2 vWorld;
+#ifdef BARES
+uniform sampler2D sceneDepth; uniform vec2 canvas; varying vec2 vLens;
+#endif
 void main() {
   float r = length( vUv );
   float haze = exp( -fogDensity * fogDensity * vDepth * vDepth );
@@ -71,9 +82,12 @@ void main() {
     float core = 1.0 - smoothstep( 0.12, 0.42, edge );
     float fade = 1.0 - smoothstep( 0.6, 1.0, vT );
     vec3 soot = mix( vec3( 0.055, 0.045, 0.038 ), vec3( 0.022 ), core ) * ( 0.7 + n * 0.8 ) * ( sunLight + skyLight );
-    c = vec4( soot, 1.0 ) * burnt * vTint.a * fade * smoothstep( 1.0, 0.86, r );
     float cooling = vTint.r * exp( -vAge * 0.55 );
-    c.rgb += vec3( 2.4, 0.42, 0.04 ) * core * cooling * smoothstep( 0.5, 0.78, noise( vWorld * 19.0 + vAge * 0.15 ) * 0.5 + noise( vWorld * 57.0 ) * 0.5 );
+    // Embers lie in soot: nothing of the ground shows between them, or snow would turn them pink.
+    c = vec4( soot, 1.0 ) * burnt * mix( vTint.a, 1.0, core ) * fade * smoothstep( 1.0, 0.86, r );
+    // They go out from their edges inwards, each from yellow in its middle to a dark red rim.
+    float hot = core * smoothstep( 0.86 - 0.36 * cooling, 1.1 - 0.2 * cooling, noise( vWorld * 19.0 + vAge * 0.15 ) * 0.5 + noise( vWorld * 57.0 ) * 0.5 );
+    c.rgb += ( vec3( 1.7, 0.3, 0.012 ) * hot + vec3( 2.2, 1.5, 0.2 ) * hot * hot ) * smoothstep( 0.0, 0.12, cooling );
   } else if ( vKind < 1.5 ) {
     float front = 1.0 - ( 1.0 - vT ) * ( 1.0 - vT );
     float d = r - front * 0.94;
@@ -91,6 +105,11 @@ void main() {
     float g = max( 0.0, 1.0 - r );
     c = vec4( vTint.rgb * g * g * vTint.a * ( 1.0 - vT ), 0.0 );
   }
+  #ifdef BARES
+  // Not through what stands before it.
+  float seen = vLens.y / ( texture2D( sceneDepth, gl_FragCoord.xy / canvas ).r * 2.0 - 1.0 + vLens.x );
+  if ( seen < vDepth - 0.1 ) discard;
+  #endif
   if ( c.a + c.r + c.g + c.b < 0.003 ) discard;
   c.rgb = mix( fogColor * c.a, c.rgb, haze );
   gl_FragColor = c;
@@ -250,14 +269,38 @@ export class Scars extends GroundMarks {
   /** Of each one laid: x, z, radius, and when it has faded by half. */
   private readonly laid: Float32Array;
   private next = 0;
+  /** Drawn into the cover of the picture (ModuleContext.veils): the snow painted over the ground leaves burnt places bare. */
+  readonly bare: Mesh<BufferGeometry, ShaderMaterial>;
 
   constructor(
     private readonly most: number,
     air: AirUniforms,
     terrain: () => Terrain,
+    sceneDepth: Texture,
   ) {
     super(most, air, terrain, SCAR_GRID, 5.5);
     this.laid = new Float32Array(most * 4);
+    const material = this.mesh.material.clone();
+    material.defines = { BARES: '' };
+    material.uniforms = { ...air, sceneDepth: { value: sceneDepth }, canvas: { value: new Vector2(1, 1) } };
+    material.depthTest = false;
+    this.bare = new Mesh(this.mesh.geometry, material);
+    this.bare.frustumCulled = false;
+    this.bare.visible = false;
+    this.bare.onBeforeRender = (renderer) => {
+      const target = renderer.getRenderTarget();
+      if (target) material.uniforms.canvas.value.set(target.width, target.height);
+    };
+  }
+
+  /** After `trim`; `snow` lies on the ground, 0..1. */
+  thaw(snow: number): void {
+    this.bare.visible = this.mesh.visible && snow > 0.01;
+  }
+
+  override dispose(): void {
+    super.dispose();
+    this.bare.material.dispose();
   }
 
   burn(now: number, x: number, z: number, radius: number, life: number, ember: number): void {

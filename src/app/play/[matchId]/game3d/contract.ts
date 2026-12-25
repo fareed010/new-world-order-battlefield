@@ -211,6 +211,8 @@ export interface Terrain extends Module3D {
   normalAt(x: number, z: number, out: Vector3): Vector3;
   /** First ground hit along a unit direction, written to `out`; false when it misses. */
   raycast(origin: Readonly<Vector3>, direction: Readonly<Vector3>, out: RayHit, maxDistance?: number): boolean;
+  /** Fire has been at the ground here: no grass stands on it any more. */
+  singe?(x: number, z: number, radius: number): void;
   /** Y of the water surface. */
   readonly waterLevel: number;
   /** How dry, and so how pale, the country is on average, 0..1; absent = green. */

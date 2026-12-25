@@ -54,12 +54,16 @@ const INSIDE = 0.05;
 const TURNS = 0.06;
 /** Rounds in which units that come into sight on one spot find their places before anybody sees them. */
 const FIRST_ROUNDS = 6;
+/** Machines drawn larger than life for whoever looks down take up that much more ground, up to this many times life size. */
+const GROWS = 1.4;
 /** Whoever stands gives way less than whoever drives past. */
 const STANDS = 0.3;
 
 class Place {
   rig!: UnitRig;
   body!: Body;
+  /** Times life size it takes up. */
+  size = 1;
   id = 0;
   x = 0;
   z = 0;
@@ -89,6 +93,8 @@ class Place {
 /** What is left each frame of the way to a place that has walls or water on it now. */
 const WALLED = 0.9;
 const SOON_TICKS = 8;
+/** Times as far ahead for a machine drawn larger than life. */
+const LATER = 2;
 
 const slope = new Vector3();
 
@@ -98,8 +104,11 @@ export class Room {
   private readonly places: Place[] = [];
   private count = 0;
   private anyFirst = false;
+  private grown = 1;
 
-  begin(): void {
+  /** `grown`: times life size machines are drawn. */
+  begin(grown = 1): void {
+    this.grown = Math.min(GROWS, grown);
     this.count = 0;
     this.anyFirst = false;
   }
@@ -112,6 +121,7 @@ export class Room {
     const yaw = first ? e.heading * HEADING_YAW : rig.pose.yaw;
     p.rig = rig;
     p.body = body;
+    p.size = rig.model.motion === 'foot' || e.naval ? 1 : this.grown;
     p.id = e.id;
     p.x = e.x / SUBTILES_PER_TILE;
     p.z = e.y / SUBTILES_PER_TILE;
@@ -124,7 +134,7 @@ export class Room {
     p.ridden = ridden;
     p.moving = e.x !== e.prevX || e.y !== e.prevY;
     p.gives = held || ridden ? 0 : p.moving || p.foot ? 1 : STANDS;
-    p.most = most;
+    p.most = most === MOST.enemy ? most : most * p.size;
     p.march = march;
     p.onX = ((e.x - e.prevX) / SUBTILES_PER_TILE) * SOON_TICKS;
     p.onZ = ((e.y - e.prevY) / SUBTILES_PER_TILE) * SOON_TICKS;
@@ -149,8 +159,8 @@ export class Room {
       p.rig.jamRight = p.rig.jamLeft = false;
       // From here on as it is drawn, and no longer as it is bound.
       if (p.foot || p.first) continue;
-      p.x = p.rig.pose.x + p.cos * p.body.ahead;
-      p.z = p.rig.pose.z + p.sin * p.body.ahead;
+      p.x = p.rig.pose.x + p.cos * p.body.ahead * p.size;
+      p.z = p.rig.pose.z + p.sin * p.body.ahead * p.size;
     }
     for (let i = 1; i < count; i++) {
       const a = places[i];
@@ -159,7 +169,7 @@ export class Room {
         const b = places[j];
         if (b.foot || b.first) continue;
         const [dx, dz] = [b.x - a.x, b.z - a.z];
-        const reach = a.body.long + b.body.long + BRAKES;
+        const reach = a.body.long * a.size + b.body.long * b.size + BRAKES;
         if (dx > reach || dx < -reach || dz > reach || dz < -reach) continue;
         const now = overlap(a, b, dx, dz);
         if (now > INSIDE) continue;
@@ -224,9 +234,10 @@ export class Room {
     }
   }
 
-  /** Whether it can stand that far aside, now and in a moment. */
-  private free({ x, z, onX, onZ }: Place, asideX: number, asideZ: number, map: Readonly<MapState>): boolean {
-    return isOpen(map, x + asideX, z + asideZ) && isOpen(map, x + asideX + onX, z + asideZ + onZ);
+  /** Whether it can stand that far aside, now and in a moment; what takes up more than its size goes farther aside and needs longer to come back. */
+  private free({ x, z, onX, onZ, size }: Place, asideX: number, asideZ: number, map: Readonly<MapState>): boolean {
+    const [sx, sz] = [x + asideX, z + asideZ];
+    return isOpen(map, sx, sz) && isOpen(map, sx + onX, sz + onZ) && (size === 1 || isOpen(map, sx + onX * LATER, sz + onZ * LATER));
   }
 
   /** Push a ship off the ground its hull would lie on, down the slope of it. */
@@ -258,7 +269,9 @@ export class Room {
     const gap = rider ? RIDER_GAP[a.foot && b.foot ? 'foot' : 'machine'] : a.foot && b.foot && a.rig.hemmed <= 0 && b.rig.hemmed <= 0 ? SPACING : GAP;
     // Half of the way ahead goes to the length, the other half moves the middle.
     const [la, lb] = [mixed && !a.foot && a.moving ? AHEAD / 2 : 0, mixed && !b.foot && b.moving ? AHEAD / 2 : 0];
-    const reach = (mixed ? AHEAD + 1 : 0) + a.body.long + Math.abs(a.body.ahead) + b.body.long + Math.abs(b.body.ahead) + gap * 2;
+    // Soldiers have room enough beside a machine as large as life: more would press them into walls.
+    const [sa, sb] = mixed ? [1, 1] : [a.size, b.size];
+    const reach = (mixed ? AHEAD + 1 : 0) + (a.body.long + Math.abs(a.body.ahead)) * sa + (b.body.long + Math.abs(b.body.ahead)) * sb + gap * 2;
     let dx = b.x + b.rig.asideX - a.x - a.rig.asideX;
     if (dx > reach || dx < -reach) return;
     let dz = b.z + b.rig.asideZ - a.z - a.rig.asideZ;
@@ -268,15 +281,15 @@ export class Room {
       dx += b.lagX - a.lagX;
       dz += b.lagZ - a.lagZ;
     }
-    dx += b.cos * (b.body.ahead + lb) - a.cos * (a.body.ahead + la);
-    dz += b.sin * (b.body.ahead + lb) - a.sin * (a.body.ahead + la);
+    dx += b.cos * (b.body.ahead * sb + lb) - a.cos * (a.body.ahead * sa + la);
+    dz += b.sin * (b.body.ahead * sb + lb) - a.sin * (a.body.ahead * sa + la);
     let least = Infinity;
     let [ux, uz] = [0, 0];
     for (let k = 0; k < 4; k++) {
       const o = k < 2 ? a : b;
       const [x, z] = k % 2 ? [o.cos, o.sin] : [-o.sin, o.cos];
       const along = dx * x + dz * z;
-      const deep = half(a, la, x, z) + half(b, lb, x, z) + gap - Math.abs(along);
+      const deep = half(a, sa, la, x, z) + half(b, sb, lb, x, z) + gap - Math.abs(along);
       if (deep <= 0) return;
       if (deep >= least) continue;
       least = deep;
@@ -309,7 +322,7 @@ function overlap(a: Place, b: Place, dx: number, dz: number): number {
   for (let k = 0; k < 4; k++) {
     const o = k < 2 ? a : b;
     const [x, z] = k % 2 ? [o.cos, o.sin] : [-o.sin, o.cos];
-    least = Math.min(least, half(a, 0, x, z) + half(b, 0, x, z) - Math.abs(dx * x + dz * z));
+    least = Math.min(least, half(a, a.size, 0, x, z) + half(b, b.size, 0, x, z) - Math.abs(dx * x + dz * z));
   }
   return least;
 }
@@ -333,7 +346,7 @@ const behind = (p: Place): number => p.lagX * p.lagX + p.lagZ * p.lagZ;
 /** How far a hull may still roll, from its overlap with another now and BRAKES farther on. */
 const clearAhead = (now: number, then: number): number => (then <= 0 || then <= now ? Infinity : now >= 0 ? 0 : (-now / (then - now)) * BRAKES);
 
-/** Half of what a body measures along a direction. */
-function half(p: Place, longer: number, x: number, z: number): number {
-  return (p.body.long + longer) * Math.abs(p.cos * x + p.sin * z) + p.body.wide * Math.abs(p.cos * z - p.sin * x);
+/** Half of what a body, `size` times as large as life, measures along a direction. */
+function half(p: Place, size: number, longer: number, x: number, z: number): number {
+  return (p.body.long * size + longer) * Math.abs(p.cos * x + p.sin * z) + p.body.wide * size * Math.abs(p.cos * z - p.sin * x);
 }

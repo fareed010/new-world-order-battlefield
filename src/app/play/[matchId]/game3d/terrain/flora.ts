@@ -287,6 +287,7 @@ export class Flora {
           varying vec3 vSoil;
           varying float vCrop;
           uniform sampler2D uScars;
+          uniform sampler2D uSinged;
           uniform sampler2D uUse;
         `,
         vertex: {
@@ -330,7 +331,7 @@ export class Flora {
             }
             lush *= (1.0 - smoothstep(0.2, 0.6, info.b)) * (1.0 - smoothstep(0.02, 0.2, info.g));
             lush *= smoothstep(0.55, 0.66, 1.0 - texture2D(uUse, nodeUv(at, uNodes)).r);
-            lush *= 1.0 - smoothstep(0.1, 0.35, texture2D(uScars, nodeUv(at, uNodes)).r);
+            lush *= 1.0 - smoothstep(0.1, 0.35, max(texture2D(uScars, nodeUv(at, uNodes)).r, texture2D(uSinged, at / uSize).r));
             lush *= step(0.0, at.x) * step(0.0, at.y) * step(at.x, uSize.x) * step(at.y, uSize.y);
             float level = ground(at);
             vec3 toEye = cameraPosition - vec3(at.x, level, at.y);
@@ -359,13 +360,16 @@ export class Flora {
             // Blades of a low tuft stand up as those of a tall one do, or it would lie flat and be seen along its edge.
             vec2 flat2 = position.xz * spread * mix(1.0, clamp(h / 0.12, 0.45, 1.0), position.y);
             vec3 blade = vec3(cos(turn) * flat2.x - sin(turn) * flat2.y, position.y * h, sin(turn) * flat2.x + cos(turn) * flat2.y);
+            // Its foot follows the slope and stands a little in the ground, or a card on a hillside would end in a straight edge over it.
+            vec2 steep = vec2(ground(at + vec2(0.2, 0.0)) - level, ground(at + vec2(0.0, 0.2)) - level) / 0.2;
+            blade.y += dot(steep, blade.xz) - 0.12 * h;
             // All lean a little one way, each family its own.
             vec2 lean = vec2(hash12(family + 3.0), hash12(family + 9.0)) - 0.5;
             float gust = sin(uTime * 2.1 + at.x * 0.9 + at.y * 0.6) * 0.6 + sin(uTime * 4.7 + at.x * 2.9) * 0.25 + 0.5;
             blade.xz += (uWind * gust * 0.5 + lean * 0.5) * blade.y * position.y;
             blade += vec3(at.x, level, at.y);
             // Lit as the slope it grows on.
-            vec3 objectNormal = normalize(vec3(level - ground(at + vec2(0.2, 0.0)), 0.2, level - ground(at + vec2(0.0, 0.2))) + vec3(normal.x, 0.0, normal.z) * 0.05 * near);
+            vec3 objectNormal = normalize(vec3(-steep.x, 1.0, -steep.y) + vec3(normal.x, 0.0, normal.z) * 0.25 * near);
             vec3 picture = satellite(at);
             vec3 land = countryside(picture, mix(textureLod(uMacro, at / uSize, 4.5).rgb, picture, smoothstep(0.0, 1.0, offMap(at))), mix(uGrass, uArid, smoothstep(0.3, 0.75, cover.a)));
             vSoil = mix(turfColor(land, uGrass, uArid, cover.a), dustColor(land, uArid), arid) * broadPatches(at) * (1.0 - 0.2 * thick * (1.0 - arid));
@@ -389,7 +393,8 @@ export class Flora {
             diffuseColor.a *= smoothstep(0.04, 0.3, abs(dot(normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), normalize(vViewPosition))));
             float shade = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)) / 0.085;
             // Its blades part at the foot, so that it grows out of the ground instead of standing on it with a straight edge.
-            diffuseColor.a *= smoothstep(0.0, 0.24, vBlade.x + (shade - 1.0) * 0.12);
+            float foot = 0.1 + 0.08 * sin(vMapUv.x * 230.0) + 0.06 * sin(vMapUv.x * 97.0 + vBlade.z * 6.0);
+            diffuseColor.a *= smoothstep(foot, foot + 0.24, vBlade.x + (shade - 1.0) * 0.12);
             // The colour of the ground it grows on, a little its own close by and none of it from afar.
             vec3 hue = vSoil * mix(vec3(1.12), mix(vec3(1.0, 1.08, 0.92), vec3(1.42, 1.34, 1.16), vBlade.z), vBlade.w);
             if (vCrop < 0.5) hue = mix(hue, vec3(0.36, 0.29, 0.13), vBlade.y * smoothstep(0.35, 0.8, vBlade.x) * 0.45 * vBlade.w);

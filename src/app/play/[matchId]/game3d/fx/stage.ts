@@ -111,16 +111,17 @@ export class Stage {
       clearing: { value: 0 },
       riderAt: { value: new Vector4() },
       above: { value: 1 },
+      inside: { value: 0 },
     };
     this.soft = quality !== 'low';
     this.shimmer = this.soft && !this.calm ? new Shimmer(ctx.camera, ctx.sceneDepth) : null;
     this.particles = new Particles(PARTICLES[quality], this.air, this.sight);
     this.marks = new GroundMarks(quality === 'low' ? 48 : 96, this.air, terrain);
-    this.scars = new Scars(quality === 'low' ? 60 : 160, this.air, terrain);
+    this.scars = new Scars(quality === 'low' ? 60 : 160, this.air, terrain, ctx.sceneDepth);
     this.tracks = new TrackMarks(quality === 'low' ? 1024 : 4096, this.air, terrain);
     this.beams = new Beams(24, this.air);
     this.bodies = new Bodies((x, z) => this.ground(x, z));
-    if (this.soft) ctx.veils.push(this.particles.mesh);
+    if (this.soft) ctx.veils.push(this.scars.bare, this.particles.mesh);
     this.object.add(this.tracks.mesh, this.scars.mesh, this.marks.mesh, this.bodies.object, this.particles.mesh, this.beams.mesh);
     // Always present and dark when idle: adding a light later would rebuild every shader.
     for (let i = 0; i < LIGHTS[quality]; i++) {
@@ -493,7 +494,9 @@ export class Stage {
   }
 
   scorch(x: number, z: number, radius: number, life: number, ember = 0.6): void {
-    if (!this.isWater(x, z)) this.scars.burn(this.now, x, z, radius, life * SCAR_STAYS, ember);
+    if (this.isWater(x, z)) return;
+    this.scars.burn(this.now, x, z, radius, life * SCAR_STAYS, ember);
+    this.ctx.terrain.singe?.(x, z, radius);
   }
 
   /** Run something later on the effect clock. */
@@ -541,6 +544,7 @@ export class Stage {
     this.sight.sceneDepth.value = this.soft ? this.ctx.sceneDepth : null;
     this.sight.canvas.value.set(frame.viewW * frame.dpr, frame.viewH * frame.dpr);
     const { above } = this.sight;
+    this.sight.inside.value = frame.view.mode === 'first' ? 1 : 0;
     const aim = this.riding ? 0 : 1;
     above.value = frame.dt === 0 ? aim : MathUtils.clamp(above.value + (Math.sign(aim - above.value) * frame.dt) / RISE_S, 0, 1);
     this.part(frame);
@@ -609,6 +613,7 @@ export class Stage {
     this.particles.flush(now);
     this.shimmer?.end(now);
     this.scars.trim(now);
+    this.scars.thaw(this.ctx.env.snow);
     this.marks.trim(now);
     this.tracks.trim(now);
     let sum = 0;
