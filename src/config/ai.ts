@@ -121,6 +121,8 @@ export interface DifficultyProfile {
   pressPct?: number;
   /** It never goes all in with less than this share. Absent = AI_PRESS_LEAST_PCT. */
   pressLeastPct?: number;
+  /** With finishes: also at a rival that has earned nothing for AI_STARVED_TICKS and has no more units. Absent = no. */
+  starves?: true;
   /** Build order (structure ids by role-independent id; skipped if not in the tech tree). */
   buildOrder: readonly string[];
 }
@@ -386,9 +388,9 @@ export const BIG_AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
  */
 export const FINAL_AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
   easy: { ...BIG_AI_DIFFICULTIES.easy },
-  medium: { ...BIG_AI_DIFFICULTIES.medium, pressPct: 200, siege: { fromTick: MINUTE * 7, most: 8 } },
-  normal: { ...BIG_AI_DIFFICULTIES.normal, pressPct: 200 },
-  hard: { ...BIG_AI_DIFFICULTIES.hard, pressPct: 200, pressLeastPct: 200, extraHarvesters: 2, thinkIntervalTicks: 7 },
+  medium: { ...BIG_AI_DIFFICULTIES.medium, starves: true, pressPct: 200, siege: { fromTick: MINUTE * 7, most: 8 } },
+  normal: { ...BIG_AI_DIFFICULTIES.normal, starves: true, pressPct: 200 },
+  hard: { ...BIG_AI_DIFFICULTIES.hard, starves: true, pressPct: 200, pressLeastPct: 200, extraHarvesters: 2, thinkIntervalTicks: 7 },
 };
 
 /** A wave of at least AI_FORM_UP_LEAST gathers in a line this far (tiles) from its target, so many abreast, and attacks together. */
@@ -410,6 +412,9 @@ export const AI_PRESS_LEAST_PCT = 110;
 /** Never with fewer than this; and one of his defences counts as so many units. */
 export const AI_PRESS_LEAST_UNITS = 6;
 export const AI_PRESS_DEFENCE_UNITS = 2;
+
+/** DifficultyProfile.starves: a rival without a refinery or a harvester for so long is finished. */
+export const AI_STARVED_TICKS = MINUTE * 3;
 
 /** The profiles a match with these settings plays by. */
 export function aiProfiles(config: { steadyWar?: boolean; lastingOre?: boolean; bigFights?: boolean; finalRules?: boolean }): Record<AIDifficulty, DifficultyProfile> {

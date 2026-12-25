@@ -42,6 +42,7 @@ import {
   AI_PRESS_FROM_TICK,
   AI_PRESS_LEAST_PCT,
   AI_PRESS_LEAST_UNITS,
+  AI_STARVED_TICKS,
   aiProfiles,
   AI_PARTNER_HOME_GUARD,
   AI_PARTNER_JOIN_INTERVAL_TICKS,
@@ -150,6 +151,8 @@ export class AIController {
   private forming: { places: Map<number, TilePos>; target: TilePos; until: number } | null = null;
   /** Sim tick the last attack wave was launched (-1 = none yet). */
   private lastWaveTick = -1;
+  /** Rivals that earn nothing (DifficultyProfile.starves), and the tick that was first seen. */
+  private readonly starved = new Map<PlayerId, number>();
   /** When the one big attack (DifficultyProfile.push) arrives; -1 = it has not gathered yet. */
   private pushTick = -1;
   /** Those of it still at home, by id: the slowest leave first, so that all arrive at pushTick together. */
@@ -230,6 +233,7 @@ export class AIController {
     h = hashInt(h, this.savingSince);
     h = hashInt(h, this.lastJoinTick);
     h = hashInt(h, this.offerEndsTick);
+    for (const [id, tick] of [...this.starved].sort((a, b) => (a[0] < b[0] ? -1 : 1))) h = hashInt(hashInt(h, 0x5354 + (this.sim.findPlayer(id)?.index ?? -1)), tick);
     const attackers = [...this.attackers].sort((a, b) => a - b);
     h = hashInt(h, attackers.length);
     for (const id of attackers) h = hashInt(h, id);
@@ -1397,6 +1401,7 @@ export class AIController {
     // A partner AI (SIM_VERSION 43) sends everything but a small home guard: its surplus army
     // otherwise piled up at home while waves of 3-6 trickled out.
     const partner = this.alliedWithHuman(me);
+    this.watchStarved(enemies);
     const beaten = !defending && !partner && !push && !this.forming && home.length ? this.beatenRival(enemies, army) : null;
     const last = beaten && this.waveTarget(me, enemies.filter((e) => e.ownerId === beaten), home);
     if (last) {
@@ -1557,7 +1562,8 @@ export class AIController {
   /**
    * The weakest rival worth sending everybody at (DifficultyProfile.finishes): one that earns nothing any more and that this
    * army outnumbers AI_FINISH_TIMES over or, SIM_VERSION 96, one that it outnumbers by pressShare with his defences counted in,
-   * or by AI_PRESS_LEAST_PCT where he can train nothing any more.
+   * or by AI_PRESS_LEAST_PCT where he can train nothing any more. SIM_VERSION 97: also one without an income for
+   * AI_STARVED_TICKS that has no more units than this army.
    */
   private beatenRival(enemies: Entity[], army: Entity[]): PlayerId | null {
     const { finishes, firstWave } = this.profile;
@@ -1579,9 +1585,23 @@ export class AIController {
     const outnumbered = (r: { armed: number; defences: number }) => press > 0 && (r.armed + r.defences * AI_PRESS_DEFENCE_UNITS) * press <= army.length * 100;
     // Without a harvester and without anything that trains one, he does not get stronger by being left alone.
     const helpless = (r: { armed: number; defences: number; harvester: boolean; producer: boolean }) => press > 0 && !r.harvester && !r.producer && (r.armed + r.defences * AI_PRESS_DEFENCE_UNITS) * AI_PRESS_LEAST_PCT <= army.length * 100;
+    // Without an income for so long he cannot replace what he loses: as many as he has are enough.
+    const starving = (id: PlayerId, r: { armed: number }) => this.sim.tick - (this.starved.get(id) ?? Infinity) >= AI_STARVED_TICKS && r.armed <= army.length;
     let best: PlayerId | null = null;
-    for (const [id, r] of rivals) if ((broke(r) || helpless(r) || outnumbered(r)) && (best === null || r.armed < rivals.get(best)!.armed)) best = id;
+    for (const [id, r] of rivals) if ((broke(r) || helpless(r) || outnumbered(r) || starving(id, r)) && (best === null || r.armed < rivals.get(best)!.armed)) best = id;
     return best;
+  }
+
+  /** Since when each rival has had no refinery or no harvester. */
+  private watchStarved(enemies: Entity[]): void {
+    if (!this.profile.starves) return;
+    const earns = new Map<PlayerId, number>();
+    for (const e of enemies) {
+      const part = e.kind === 'unit' ? (e.cargoCapacity > 0 ? 1 : 0) : this.sim.getStructureDef(e)?.role === 'refinery' ? 2 : 0;
+      earns.set(e.ownerId, (earns.get(e.ownerId) ?? 0) | part);
+    }
+    for (const id of [...this.starved.keys()]) if ((earns.get(id) ?? 3) === 3) this.starved.delete(id);
+    for (const [id, parts] of earns) if (parts !== 3 && !this.starved.has(id)) this.starved.set(id, this.sim.tick);
   }
 
   /** How many percent of a rival's strength is enough to go all in by now; 0 = it does not (DifficultyProfile.pressPct). */

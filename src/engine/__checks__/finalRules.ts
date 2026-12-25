@@ -10,7 +10,7 @@
  * - without the setting none of it happens.
  */
 
-import { AI_PRESS_FROM_TICK } from '@/config/ai';
+import { AI_PRESS_FROM_TICK, AI_STARVED_TICKS } from '@/config/ai';
 import { FINAL_RULES, siegePct } from '@/config/finalRules';
 import { REMNANT_SURRENDER_TICKS } from '../constants';
 import { rangedPct } from '../drive';
@@ -178,7 +178,7 @@ function checkNoWayBack(): void {
 
 function checkPress(): void {
   const [m, twin] = [new AIMatch(1, 'random', 'medium', true), new AIMatch(1, 'random', 'medium', true)];
-  type Mind = { beatenRival(enemies: Entity[], army: Entity[]): string | null; lastWaveTick: number };
+  type Mind = { beatenRival(enemies: Entity[], army: Entity[]): string | null; watchStarved(enemies: Entity[]): void; lastWaveTick: number };
   const mind = m.ais[0] as unknown as Mind;
   while (m.sim.tick < 20 * 60 * 5) {
     m.step();
@@ -200,6 +200,19 @@ function checkPress(): void {
   assert(says(2, AI_PRESS_FROM_TICK - 1) === null, 'it goes all in before its time');
   assert(says(2, AI_PRESS_FROM_TICK) === 'n-1', 'it leaves a rival alone that has two units left');
   assert(says(tanks.length, AI_PRESS_FROM_TICK) === null, 'it goes all in at an equal');
+  // The same equal without an income: three minutes later as many units as he has are enough.
+  const equal = tanks.slice(0, mine.length);
+  const poor = [...rest.filter((e) => m.sim.getStructureDef(e)?.role !== 'refinery'), ...equal];
+  const later = (gone: number, all: Entity[]) => {
+    (m.sim.state as { tick: number }).tick = AI_PRESS_FROM_TICK + gone;
+    mind.watchStarved(all);
+    return mind.beatenRival(all, mine);
+  };
+  const before = m.digest();
+  assert(later(0, poor) === null, 'it goes all in at an equal the moment his refinery falls');
+  assert(m.digest() !== before, 'since when a rival earns nothing is not part of the state that is compared');
+  assert(later(AI_STARVED_TICKS - 1, poor) === null && later(AI_STARVED_TICKS, poor) === 'n-1', 'it leaves an equal without an income alone after three minutes');
+  assert(later(AI_STARVED_TICKS, [...rest, ...equal]) === null && later(AI_STARVED_TICKS + 1, poor) === null, 'a refinery built again does not start the clock anew');
 }
 
 export function checkFinalRules(): void {

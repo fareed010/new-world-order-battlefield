@@ -161,6 +161,14 @@ async function main(): Promise<void> {
       });
       console.log(`  ${a.padEnd(16)}${cells.join('')}`);
     }
+    // A nation may be strong on one map and weak on another while the whole looks even. The first seat's share tells a better start from a better nation.
+    console.log('nation on map, %, and the first seat');
+    console.log(`  ${''.padEnd(16)}${ids.map((c) => c.slice(0, 7).padStart(8)).join('')}   seat 0`);
+    for (const [map, rs] of groups((r) => r.mapId)) {
+      const share = (all: readonly Result[], seatOf: (r: Result) => number) => String(Math.round((100 * all.reduce((n, r) => n + (r.winner < 0 ? 0.5 : r.winner === seatOf(r) ? 1 : 0), 0)) / all.length));
+      const cells = ids.map((c) => share(rs.filter((r) => r.countries.includes(c)), (r) => r.countries.indexOf(c)).padStart(8));
+      console.log(`  ${map.padEnd(16)}${cells.join('')}${share(rs, () => 0).padStart(9)}   (noise +-${Math.round(50 / Math.sqrt((rs.length * 2) / ids.length))})`);
+    }
   }
   console.log(`${((performance.now() - t0) / 1000).toFixed(0)} s`);
 }
