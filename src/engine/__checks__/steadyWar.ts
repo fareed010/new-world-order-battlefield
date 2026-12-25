@@ -52,7 +52,7 @@ class Match {
       airlift: true,
       raids: true,
       ...(steadyWar ? { steadyWar: true } : {}),
-      ...(newMatch ? { longGuns: true, spacing: true, lastingOre: true, bigFights: true } : {}),
+      ...(newMatch ? { longGuns: true, spacing: true, lastingOre: true, bigFights: true, finalRules: true } : {}),
     };
     this.sim = new Simulation(config);
     const newcomer = new AIController(this.sim, 'n-0', 'easy');

@@ -37,6 +37,11 @@ import {
   AI_FORM_UP_PATIENCE_TICKS,
   AI_FORM_UP_READY_PCT,
   AI_FORM_UP_TILES,
+  AI_PRESS_DEFENCE_UNITS,
+  AI_PRESS_EASE_PCT,
+  AI_PRESS_FROM_TICK,
+  AI_PRESS_LEAST_PCT,
+  AI_PRESS_LEAST_UNITS,
   aiProfiles,
   AI_PARTNER_HOME_GUARD,
   AI_PARTNER_JOIN_INTERVAL_TICKS,
@@ -1549,20 +1554,38 @@ export class AIController {
     return true;
   }
 
-  /** A rival that this army outnumbers AI_FINISH_TIMES over and that earns nothing any more (DifficultyProfile.finishes), the weakest first. */
+  /**
+   * The weakest rival worth sending everybody at (DifficultyProfile.finishes): one that earns nothing any more and that this
+   * army outnumbers AI_FINISH_TIMES over or, SIM_VERSION 96, one that it outnumbers by pressShare with his defences counted in.
+   */
   private beatenRival(enemies: Entity[], army: Entity[]): PlayerId | null {
-    if (!this.profile.finishes || army.length < this.profile.firstWave || this.lastWaveTick < 0 || this.sim.tick - this.lastWaveTick < AI_FINISH_INTERVAL_TICKS) return null;
-    const rivals = new Map<PlayerId, { armed: number; refinery: boolean; harvester: boolean }>();
+    const { finishes, firstWave } = this.profile;
+    const press = this.pressShare();
+    if (!finishes || army.length < (press ? AI_PRESS_LEAST_UNITS : firstWave) || this.lastWaveTick < 0 || this.sim.tick - this.lastWaveTick < AI_FINISH_INTERVAL_TICKS) return null;
+    const rivals = new Map<PlayerId, { armed: number; defences: number; refinery: boolean; harvester: boolean }>();
     for (const e of enemies) {
-      const r = rivals.get(e.ownerId) ?? { armed: 0, refinery: false, harvester: false };
+      const r = rivals.get(e.ownerId) ?? { armed: 0, defences: 0, refinery: false, harvester: false };
       rivals.set(e.ownerId, r);
-      if (e.kind === 'structure') r.refinery ||= this.sim.getStructureDef(e)?.role === 'refinery';
-      else if (e.cargoCapacity > 0) r.harvester = true;
+      if (e.kind === 'structure') {
+        const def = this.sim.getStructureDef(e);
+        r.refinery ||= def?.role === 'refinery';
+        if (def?.weapon) r.defences++;
+      } else if (e.cargoCapacity > 0) r.harvester = true;
       else if (this.sim.getUnitDef(e)?.weapon) r.armed++;
     }
+    const broke = (r: { armed: number; refinery: boolean; harvester: boolean }) => army.length >= firstWave && !(r.refinery && r.harvester) && r.armed * AI_FINISH_TIMES <= army.length;
+    const outnumbered = (r: { armed: number; defences: number }) => press > 0 && (r.armed + r.defences * AI_PRESS_DEFENCE_UNITS) * press <= army.length * 100;
     let best: PlayerId | null = null;
-    for (const [id, r] of rivals) if (!(r.refinery && r.harvester) && r.armed * AI_FINISH_TIMES <= army.length && (best === null || r.armed < rivals.get(best)!.armed)) best = id;
+    for (const [id, r] of rivals) if ((broke(r) || outnumbered(r)) && (best === null || r.armed < rivals.get(best)!.armed)) best = id;
     return best;
+  }
+
+  /** How many percent of a rival's strength is enough to go all in by now; 0 = it does not (DifficultyProfile.pressPct). */
+  private pressShare(): number {
+    const { pressPct, pressLeastPct = AI_PRESS_LEAST_PCT } = this.profile;
+    const since = this.sim.tick - AI_PRESS_FROM_TICK;
+    if (!pressPct || since < 0) return 0;
+    return Math.max(pressLeastPct, pressPct - AI_PRESS_EASE_PCT * Math.floor(since / (TICK_RATE_HZ * 60)));
   }
 
   /** The wave that formed up attacks: enough of it is in place, it waited long enough, or the enemy came to it. */

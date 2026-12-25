@@ -4,6 +4,7 @@
  *   npm run balance                                       Seasoned, all pairs, both seats, five maps, one seed
  *   npm run balance -- --maps=deu,usa --seeds=1,2 --levels=medium,normal
  *   npm run balance -- --versus=normal,hard               the first level against the second, nations mirrored
+ *   npm run balance -- --undecided                        also name the matches nobody won
  *
  *   npm run balance -- --without=lastingOre               play without a setting, to see what it changes
  *
@@ -55,6 +56,7 @@ function play(duel: Duel): Result {
     spacing: true,
     lastingOre: true,
     bigFights: true,
+    finalRules: true,
   };
   for (const key of duel.without) if (!Reflect.deleteProperty(config, key)) throw new Error(`cannot leave out ${key}`);
   const sim = new Simulation(config);
@@ -132,6 +134,7 @@ function report(title: string, results: Result[], sideOf: (r: Result, seat: numb
   const inTime = results.filter((r) => r.winner >= 0 && r.tick >= 10 * MINUTE && r.tick <= 18 * MINUTE).length;
   const undecided = results.filter((r) => r.winner < 0).length;
   console.log(`${title}: ${results.length} matches, median ${quantile(ticks, 0.5).toFixed(1)} min (10%-90%: ${quantile(ticks, 0.1).toFixed(1)}-${quantile(ticks, 0.9).toFixed(1)}), ${Math.round((100 * inTime) / results.length)}% in 10-18 min, ${Math.round((100 * ticks.filter((t) => t > 20 * MINUTE).length) / results.length)}% longer than 20 min, ${undecided} undecided`);
+  if (process.argv.includes('--undecided')) for (const r of results) if (r.winner < 0) console.log(`  undecided: ${r.mapId} seed ${r.seed} ${r.countries.join(' v ')}`);
   for (const [name, { won, played }] of [...table].sort((a, b) => b[1].won / b[1].played - a[1].won / a[1].played)) {
     // One standard error of a fair coin: smaller gaps from 50% are noise.
     console.log(`  ${name.padEnd(16)} ${String(Math.round((100 * won) / played)).padStart(3)}%  (${won}/${played}, noise +-${Math.round(50 / Math.sqrt(played))})`);

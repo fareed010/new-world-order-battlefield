@@ -85,7 +85,7 @@ export const SPARE_MCV_WHY = 'DEPLOY drives it to open ground by fresh ore: a se
 
 /** An order as a job for someone else: 'Build a Power Plant' -> 'build a Power Plant'. */
 function jobOf(text: string): string {
-  return text.replace(/^Expand: /, '').replace(/^./, (c) => c.toLowerCase());
+  return text.replace(/^(Expand|Their army is stronger): /, '').replace(/^./, (c) => c.toLowerCase());
 }
 
 interface OrdersState {
@@ -511,7 +511,7 @@ export default function FieldOrders({
   const canExpand = refineryRoom !== false || mcv !== 'none' || !!units.find((u) => u.id === MCV_UNIT_ID)?.available;
   const oreEarly = oreLowNow && canExpand && next > STEPS.findIndex((x) => x.key === 'war_factory');
   const exists = (id: string) => structures.some((x) => x.id === id);
-  const goalRaw = next === -1 || oreEarly ? nextLateGoal(owned, exists, incomeLow, oreLowNow) : null;
+  const goalRaw = next === -1 || oreEarly ? nextLateGoal(owned, exists, incomeLow, oreLowNow, next === -1 && enemyArmySeen > strength) : null;
   const goalPick = heldLateGoal(heldGoal, goalRaw, elapsedSeconds, owned, exists, oreLowNow, building);
   if ((goalPick?.key ?? null) !== (heldGoal?.key ?? null)) setHeldGoal(goalPick ? { key: goalPick.key, since: elapsedSeconds } : null);
   const lateGoal = next === -1 ? goalPick : goalPick?.key === 'expand' ? goalPick : null;

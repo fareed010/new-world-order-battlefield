@@ -117,6 +117,10 @@ export interface DifficultyProfile {
   reinforce?: { units: number; intervalTicks: number };
   /** Sends everything at a rival that earns nothing any more and has far fewer units (AI_FINISH_TIMES). Absent = no. */
   finishes?: true;
+  /** From AI_PRESS_FROM_TICK on also at a rival that still earns, once this army is so many percent of his. Absent = no. */
+  pressPct?: number;
+  /** It never goes all in with less than this share. Absent = AI_PRESS_LEAST_PCT. */
+  pressLeastPct?: number;
   /** Build order (structure ids by role-independent id; skipped if not in the tech tree). */
   buildOrder: readonly string[];
 }
@@ -375,6 +379,14 @@ export const BIG_AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
   },
 };
 
+/** The levels with MatchConfig.finalRules: nobody lets a beaten rival recover. */
+export const FINAL_AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
+  easy: { ...BIG_AI_DIFFICULTIES.easy },
+  medium: { ...BIG_AI_DIFFICULTIES.medium, pressPct: 200 },
+  normal: { ...BIG_AI_DIFFICULTIES.normal, pressPct: 200 },
+  hard: { ...BIG_AI_DIFFICULTIES.hard, pressPct: 200, pressLeastPct: 200, extraHarvesters: 2, thinkIntervalTicks: 7 },
+};
+
 /** A wave of at least AI_FORM_UP_LEAST gathers in a line this far (tiles) from its target, so many abreast, and attacks together. */
 export const AI_FORM_UP_TILES = 15;
 export const AI_FORM_UP_LEAST = 4;
@@ -386,9 +398,18 @@ export const AI_FORM_UP_PATIENCE_TICKS = TICK_RATE_HZ * 10;
 /** An army this many times as large as that of a rival without income goes to finish it, whoever is at home every so often. */
 export const AI_FINISH_TIMES = 3;
 export const AI_FINISH_INTERVAL_TICKS = MINUTE / 2;
+/** DifficultyProfile.pressPct counts from this tick on: a lucky first fight decides nothing. */
+export const AI_PRESS_FROM_TICK = MINUTE * 9;
+/** The longer the war, the sooner it goes all in: so many percent less every minute after that, never below AI_PRESS_LEAST_PCT. */
+export const AI_PRESS_EASE_PCT = 12;
+export const AI_PRESS_LEAST_PCT = 110;
+/** Never with fewer than this; and one of his defences counts as so many units. */
+export const AI_PRESS_LEAST_UNITS = 6;
+export const AI_PRESS_DEFENCE_UNITS = 2;
 
 /** The profiles a match with these settings plays by. */
-export function aiProfiles(config: { steadyWar?: boolean; lastingOre?: boolean; bigFights?: boolean }): Record<AIDifficulty, DifficultyProfile> {
+export function aiProfiles(config: { steadyWar?: boolean; lastingOre?: boolean; bigFights?: boolean; finalRules?: boolean }): Record<AIDifficulty, DifficultyProfile> {
+  if (config.finalRules === true) return FINAL_AI_DIFFICULTIES;
   if (config.bigFights === true) return BIG_AI_DIFFICULTIES;
   if (config.lastingOre === true) return LASTING_AI_DIFFICULTIES;
   return config.steadyWar === true ? STEADY_AI_DIFFICULTIES : AI_DIFFICULTIES;

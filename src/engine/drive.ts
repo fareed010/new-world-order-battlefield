@@ -9,6 +9,7 @@
 import type { EntityId, PlayerId } from '@/shared/types';
 import { ABILITIES, HULL_RADIUS, arcs, drivenWeapon, type AbilityDefinition } from '@/config/driving';
 import { BIG_FIGHTS } from '@/config/bigFights';
+import { FINAL_RULES } from '@/config/finalRules';
 import type { WeaponDefinition } from '@/config/units';
 import { DRIVE_BODY_RADIUS } from './constants';
 import { clampInt, isqrt } from './math';
@@ -354,8 +355,15 @@ export function activeAbility(unit: Pick<Entity, 'drive' | 'ability'>, tick: num
 
 /** A driven unit's speed at `tick`, from its type's speed. */
 export function driveSpeed(unit: Pick<Entity, 'drive' | 'ability'>, speed: number, tick: number): number {
-  const a = activeAbility(unit, tick);
-  return a ? Math.floor((speed * a.speedPct) / 100) : speed;
+  const pct = activeAbility(unit, tick)?.speedPct ?? 100;
+  const road = unit.drive?.road && pct > 0 ? FINAL_RULES.road.speedPct : 0;
+  return Math.floor((speed * Math.max(pct, road)) / 100);
+}
+
+/** How much of its damage a gunner on his own orders does to this driven unit, percent (MatchConfig.finalRules): less until he has its range. */
+export function rangedPct({ ranged }: { readonly ranged?: number }): number {
+  const { startPct, fullTicks } = FINAL_RULES.ranging;
+  return ranged === undefined ? 100 : startPct + Math.floor(((100 - startPct) * ranged) / fullTicks);
 }
 
 type Mending = Pick<Entity, 'drive' | 'hp' | 'maxHp' | 'lastHitTick' | 'lastFireTick'>;

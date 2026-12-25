@@ -91,6 +91,10 @@ export interface DriveOrders {
   stillTicks: number;
   /** Tick on which the seat took this unit (MatchConfig.bigFights; hashed when set). */
   sinceTick?: number;
+  /** How well its enemies have its range, 0..FINAL_RULES.ranging.fullTicks (MatchConfig.finalRules; hashed when set). */
+  ranged?: number;
+  /** It goes at road speed (MatchConfig.finalRules; hashed when set). */
+  road?: boolean;
 }
 
 /** The last use of a unit's ability. It works only while driven; the wait for the next use stays with the unit. */
@@ -249,6 +253,8 @@ export interface Entity {
   drive: DriveOrders | null;
   /** Null until its driver first uses its ability (SIM_VERSION 79). */
   ability: AbilityUse | null;
+  /** DriveOrders.ranged when its last driver left under fire: getting out and in again hides nobody (hashed when set). */
+  rangedBefore?: number;
 }
 
 /** A timed area effect left by a power (damage zone or temporary vision). */

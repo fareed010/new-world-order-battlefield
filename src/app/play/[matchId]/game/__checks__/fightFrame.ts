@@ -69,7 +69,7 @@ for (const [w, h, limit] of [[1440, 810, limits], [390, 844, onPhone], [844, 390
 }
 
 const sim = new Simulation({
-  matchId: 'SEAT', matchSeed: 3, tickRateHz: 20, inputDelayTicks: 1, mapId: 'random', bigFights: true,
+  matchId: 'SEAT', matchSeed: 3, tickRateHz: 20, inputDelayTicks: 1, mapId: 'random', bigFights: true, finalRules: true,
   players: ['usa', 'russia'].map((countryId, i) => ({ id: `n-${i}`, name: `N${i}`, slot: i, countryId })),
 });
 const { state } = sim;

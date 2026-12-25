@@ -89,6 +89,7 @@ import { Objective, validObjective, type ObjectiveStatus } from './objective';
 import { placeTechSites } from './techSites';
 import { VETERANCY_RANKS, rankForKills } from '@/config/veterancy';
 import { BIG_FIGHTS } from '@/config/bigFights';
+import { FINAL_RULES, siegePct } from '@/config/finalRules';
 import { ABILITIES, ABILITY_IDS, CRUSH_RADIUS, DRIVEN_BONUS, abilityOf, aimedPct, crushes, arcs } from '@/config/driving';
 import { AIRLIFT, type PowerEffect } from '@/config/supportPowers';
 import {
@@ -131,6 +132,7 @@ import {
   STAND_ROOM,
   STEADY_HARVEST_INTERVAL_TICKS,
   LASTING_HARVEST_INTERVAL_TICKS,
+  HOME_ORE_FINAL,
   HOME_ORE_LASTING,
   HOME_ORE_REACH_TILES,
   STAND_SEARCH_TILES,
@@ -162,7 +164,7 @@ import { enrichHomeOre, generateMap, loadMapDefinition } from './map';
 import { assignSpawns, getMapDefinition, isMapId, RANDOM_MAP_ID } from '@/config/maps';
 import { HASH_SEED, clampInt, finalizeHash, hashInt, hashString, isqrt } from './math';
 import { Pathfinder, computeComponents } from './pathfinding';
-import { AIM_ONE, activeAbility, mendsAlone, sideHit, aimMiss, coverBetween, coverOf, drivePose, driveSpeed, facingOfHeading, fliesOver, handWeapon, hullsInWay, keepOff, turnHeading, headingCos, headingOf, headingSin, stepDrive, TRIG_ONE, type Cover, type DriveAim } from './drive';
+import { AIM_ONE, activeAbility, mendsAlone, sideHit, aimMiss, coverBetween, coverOf, drivePose, driveSpeed, facingOfHeading, fliesOver, handWeapon, hullsInWay, keepOff, turnHeading, headingCos, headingOf, headingSin, rangedPct, stepDrive, TRIG_ONE, type Cover, type DriveAim } from './drive';
 import { Mulberry32 } from './prng';
 import { Spacing } from './spacing';
 import {
@@ -172,6 +174,7 @@ import {
   isTerrainPassable,
   hostileNations,
   type DiplomacyBlock,
+  type DriveOrders,
   type Entity,
   type HarvestState,
   type IncomingShell,
@@ -338,6 +341,8 @@ export class Simulation {
   private readonly spacing: Spacing | null = null;
   /** MatchConfig.bigFights. */
   private readonly big: boolean;
+  /** MatchConfig.finalRules. */
+  private readonly final: boolean;
   /** Units of all nations aiming at each entity, counted anew at the start of updateUnits (not state). */
   private readonly aimers = new Map<EntityId, number>();
   private readonly pathfinder: Pathfinder;
@@ -377,6 +382,7 @@ export class Simulation {
     this.pathfinder = new Pathfinder(map.width, map.height);
     this.harvestInterval = config.lastingOre === true ? LASTING_HARVEST_INTERVAL_TICKS : config.steadyWar === true ? STEADY_HARVEST_INTERVAL_TICKS : HARVEST_INTERVAL_TICKS;
     this.big = config.bigFights === true;
+    this.final = config.finalRules === true;
     if (config.spacing === true) {
       this.spacing = new Spacing({
         width: map.width,
@@ -419,13 +425,13 @@ export class Simulation {
     const sorted = [...config.players].sort((a, b) => a.slot - b.slot || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     const nations = sorted.filter((p, i) => p.id !== NEUTRAL_OWNER_ID && sorted.findIndex((o) => o.id === p.id) === i);
     const spawnOf = assignSpawns(map.spawns, nations);
-    if (config.lastingOre === true) enrichHomeOre(map, nations.map((_, i) => map.spawns[spawnOf[i]]), HOME_ORE_REACH_TILES, HOME_ORE_LASTING);
+    if (config.lastingOre === true) enrichHomeOre(map, nations.map((_, i) => map.spawns[spawnOf[i]]), HOME_ORE_REACH_TILES, config.finalRules === true ? HOME_ORE_FINAL : HOME_ORE_LASTING);
     sorted.forEach((p, index) => {
       if (this.playersById.has(p.id) || p.id === NEUTRAL_OWNER_ID) return; // duplicate / reserved id: ignore
       const countryId = isCountryId(p.countryId) ? p.countryId : PLAYABLE_COUNTRY_IDS[0]; // unknown id: the first playable country (M4.1)
       // Partner grant (backlog M2.9): any known partner value is merged; absent / null / unknown = none.
       const partnerId = isPartnerId(p.partnerId) ? p.partnerId : null;
-      const tree = getCountryTechTree(countryId, partnerId, config.navies === true, config.longGuns === true, this.big);
+      const tree = getCountryTechTree(countryId, partnerId, config.navies === true, config.longGuns === true, this.big, this.final);
       const techTree = config.airlift === true ? { ...tree, supportPowers: [...tree.supportPowers, AIRLIFT] } : tree;
       const spawn = map.spawns[spawnOf[nations.indexOf(p)]];
       const player: PlayerState = {
@@ -1733,7 +1739,9 @@ export class Simulation {
         else h = hashInt(hashInt(hashInt(h, 2), d.aim.x), d.aim.y);
         h = hashInt(hashInt(h, d.heardTick), d.stillTicks);
         if (d.sinceTick !== undefined) h = hashInt(hashInt(h, 0x5349), d.sinceTick); // SIM_VERSION 95
+        if (d.ranged !== undefined) h = hashInt(hashInt(hashInt(h, 0x524e), d.ranged), d.road ? 1 : 0); // SIM_VERSION 96
       }
+      if (e.rangedBefore !== undefined) h = hashInt(hashInt(h, 0x5242), e.rangedBefore); // SIM_VERSION 96
       // SIM_VERSION 79; only once used.
       if (e.ability) h = hashInt(hashInt(hashInt(hashInt(h, 0x4142), ABILITY_IDS.indexOf(e.ability.id)), e.ability.untilTick), e.ability.readyTick);
       h = hashInt(h, e.cargoCapacity);
@@ -2316,6 +2324,7 @@ export class Simulation {
   }
 
   private releaseUnit(e: Entity): void {
+    if (e.drive?.ranged) e.rangedBefore = e.drive.ranged;
     e.drive = null;
     this.clearOrders(e);
     if (this.harvesterTypes.has(e.typeId)) {
@@ -2334,7 +2343,9 @@ export class Simulation {
     }
     for (const o of this.st.entities) if (o.drive?.seatIndex === seatIndex) this.releaseUnit(o);
     this.clearOrders(e);
-    e.drive = { seatIndex, throttle: 0, fracX: 0, fracY: 0, aim: null, heardTick: this.st.tick, stillTicks: 0, ...(this.big ? { sinceTick: this.st.tick } : {}) };
+    const ranged = this.st.tick - e.lastHitTick < FINAL_RULES.ranging.quietTicks ? (e.rangedBefore ?? 0) : 0;
+    e.rangedBefore = undefined;
+    e.drive = { seatIndex, throttle: 0, fracX: 0, fracY: 0, aim: null, heardTick: this.st.tick, stillTicks: 0, ...(this.big ? { sinceTick: this.st.tick } : {}), ...(this.final ? { ranged, road: false } : {}) };
     return e.drive;
   }
 
@@ -2406,6 +2417,21 @@ export class Simulation {
     return si === undefined ? undefined : this.st.entities.find((e) => e.drive?.seatIndex === si);
   }
 
+  /** SIM_VERSION 96: how well the enemy has its range by now, and whether its road is clear (FINAL_RULES). */
+  private findRange(e: Entity, drive: DriveOrders): void {
+    const { tick } = this.st;
+    const { fullTicks, standingStep, underFireTicks, quietTicks } = FINAL_RULES.ranging;
+    const calm = tick - e.lastHitTick;
+    if (calm >= quietTicks) drive.ranged = 0;
+    else if (calm <= underFireTicks) drive.ranged = Math.min(fullTicks, (drive.ranged ?? 0) + (drive.throttle === 0 ? standingStep : 1));
+    const { road } = FINAL_RULES;
+    if (tick - Math.max(e.lastHitTick, e.lastFireTick) < road.quietTicks || e.layer === 'air') drive.road = false;
+    else if (tick % road.everyTicks === 0) {
+      const r = road.clearTiles * S;
+      drive.road = !this.st.entities.some((o) => o.hp > 0 && o.transportId === null && this.threatens(o, e.layer) && this.isHostile(e.ownerId, o.ownerId) && this.distSq(e, o) <= r * r && this.seenBy(e.ownerId, o));
+    }
+  }
+
   private tickDriven(e: Entity, def: ResolvedUnit): void {
     const drive = e.drive!;
     const { tick } = this.st;
@@ -2414,6 +2440,7 @@ export class Simulation {
       this.releaseUnit(e);
       return;
     }
+    if (this.final) this.findRange(e, drive);
     // The automatic brake: what the seat held counts again as soon as it speaks.
     const braked = silence >= DRIVE_SILENCE_TICKS;
     const speed = driveSpeed(e, def.speed, tick);
@@ -4665,8 +4692,9 @@ export class Simulation {
     // Defence in depth: another nation's damage never lands on a non-hostile (allied) target.
     if (byPlayer !== null && byPlayer !== t.ownerId && !this.isHostile(byPlayer, t.ownerId)) return;
     const wasAlive = t.hp > 0;
-    const through = ignoreArmor ? dmg : applyPct(dmg, 100 - t.armor);
-    t.hp -= Math.max(1, t.drive ? applyPct(through, DRIVEN_BONUS.damageTakenPct) : through);
+    const force = this.final && source && t.kind === 'structure' ? applyPct(dmg, siegePct(this.st.tick)) : dmg;
+    const through = ignoreArmor ? force : applyPct(force, 100 - t.armor);
+    t.hp -= Math.max(1, t.drive ? applyPct(applyPct(through, DRIVEN_BONUS.damageTakenPct), source?.kind === 'unit' && !source.drive ? rangedPct(t.drive) : 100) : through);
     t.lastHitTick = this.st.tick;
     if (wasAlive && t.hp > 0) {
       // Still standing: an idle unit (and its idle neighbours) answers a hostile unit's fire.
@@ -5583,7 +5611,7 @@ export class Simulation {
     for (const e of st.entities) {
       if (e.hp <= 0 || !this.isKeyEntity(e)) continue;
       counts.set(e.ownerId, (counts.get(e.ownerId) ?? 0) + 1);
-      if (e.kind === 'structure') based.add(e.ownerId);
+      if (e.kind === 'structure' && (!this.final || this.mayRecover(e))) based.add(e.ownerId);
       else if (e.typeId === MCV_UNIT_ID) mobile.add(e.ownerId);
     }
     for (const p of st.players) {
@@ -5625,6 +5653,17 @@ export class Simulation {
     }
     const nation = this.objective && this.playersById.get(this.objective.status.goal.nationId);
     if (nation && this.objective?.update(nation)) this.finish(nation.allianceId);
+  }
+
+  /**
+   * SIM_VERSION 96: this building can bring its nation back: a Construction Yard, the factory that builds an MCV, or a refinery
+   * that a harvester still serves. A nation left with others only counts as one that lost its base (updateVictory).
+   */
+  private mayRecover(e: Entity): boolean {
+    const role = this.getStructureDef(e)?.role;
+    if (role === 'construction') return true;
+    if (role === 'refinery') return this.st.entities.some((o) => o.ownerId === e.ownerId && o.hp > 0 && this.harvesterTypes.has(o.typeId));
+    return this.playersById.get(e.ownerId)?.techTree.units[MCV_UNIT_ID]?.producedBy === e.typeId;
   }
 
   /** Ends the match with a win for one alliance, or a draw. */

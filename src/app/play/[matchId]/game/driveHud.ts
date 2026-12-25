@@ -1,6 +1,7 @@
 /** The picture over the third- and first-person views: crosshair, sight, target, hull, reload and compass. */
 
 import { MCV_UNIT_ID, mendsIn, type Entity, type Simulation } from '@/engine';
+import { FINAL_RULES } from '@/config/finalRules';
 import { TICK_RATE_HZ, type EntityId, type PlayerId } from '@/shared/types';
 import { COMPASS_SPAN, offLook, placeNames, type PlacedName } from './compassNames';
 import { PAD } from './gamepad';
@@ -300,7 +301,11 @@ function drawVitals({ ctx, h, w, touch }: DriveHudInput, unit: Entity, sim: Simu
   text(ctx, name, right, y + (small || !def?.weapon ? 25 : 16), INK, long > room ? Math.max(12, Math.floor((19 * room) / long)) : 19, 'right');
   const mends = sim.config.bigFights ? mendsIn(unit, sim.tick) : null;
   const repair = mends === null ? null : mends > 0 ? `MENDS IN ${Math.ceil(mends / sim.config.tickRateHz)}` : 'MENDING';
-  if (repair) text(ctx, repair, right - 2, y + (small ? 40 : 35), mends ? WARN : READY, small ? 14 : 17, 'right');
+  const ranged = unit.drive?.ranged ?? 0;
+  if (ranged > 0 && (!repair || sim.tick - unit.lastHitTick <= FINAL_RULES.ranging.underFireTicks)) {
+    text(ctx, `${small ? 'RANGED' : 'THEY RANGE IN'} ${Math.floor((ranged * 100) / FINAL_RULES.ranging.fullTicks)}%`, right - 2, y + (small ? 40 : 35), HOSTILE, small ? 13 : 16, 'right');
+  } else if (unit.drive?.road && !repair) text(ctx, 'ROAD SPEED', right - 2, y + (small ? 40 : 35), READY, small ? 13 : 16, 'right');
+  else if (repair) text(ctx, repair, right - 2, y + (small ? 40 : 35), mends ? WARN : READY, small ? 14 : 17, 'right');
   else if (!small && def?.weapon) text(ctx, recordText(unit), right - 2, y + 35, unit.kills ? CTA : DIM, 16, 'right', 'fact');
   meter(ctx, left - 4, y + VITALS_H - 18, width - 36, 10, share, color, felt.hull);
 }

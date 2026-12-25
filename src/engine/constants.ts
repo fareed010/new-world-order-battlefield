@@ -54,6 +54,8 @@ export const STEADY_HARVEST_INTERVAL_TICKS = 12;
  * doubled instead, which suited nations with dear units (Russia 79%, China 21%): slower digging keeps the sum and evens it out.
  */
 export const HOME_ORE_LASTING = 2400;
+/** The same with MatchConfig.finalRules ($47,500): with 2400 the home fields fed two even armies for 17 minutes, and hardly a match was decided before. */
+export const HOME_ORE_FINAL = 1900;
 export const HOME_ORE_REACH_TILES = 16;
 export const LASTING_HARVEST_INTERVAL_TICKS = 22;
 export const UNLOAD_TICKS = 10;

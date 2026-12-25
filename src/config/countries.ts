@@ -220,14 +220,14 @@ export const COUNTRIES = {
         name: 'Air Dominance',
         description: 'Cheaper, deadlier aircraft.',
         unitModifiers: [
-          { label: 'Aircraft cost -15%', scope: { categories: ['aircraft'] }, stat: 'cost', pct: 85 },
-          { label: 'Aircraft damage +20%', scope: { categories: ['aircraft'] }, stat: 'weapon.damage', pct: 120 },
+          { label: 'Aircraft cost -25%', scope: { categories: ['aircraft'] }, stat: 'cost', pct: 75 },
+          { label: 'Aircraft damage +30%', scope: { categories: ['aircraft'] }, stat: 'weapon.damage', pct: 130 },
         ],
       },
       {
         name: 'Rapid Construction',
         description: 'Prefab bases go up fast and for less.',
-        economy: { structureBuildTimePct: 85, structureCostPct: 84 },
+        economy: { structureBuildTimePct: 85, structureCostPct: 89 },
       },
     ],
     exclusiveUnits: [
@@ -342,14 +342,14 @@ export const COUNTRIES = {
         name: 'Manufacturing Scale',
         description: 'High-volume production makes infantry cheap and quick to field.',
         unitModifiers: [
-          { label: 'Infantry cost -18%', scope: { categories: ['infantry'] }, stat: 'cost', pct: 82 },
+          { label: 'Infantry cost -12%', scope: { categories: ['infantry'] }, stat: 'cost', pct: 88 },
           { label: 'Infantry train 20% faster', scope: { categories: ['infantry'] }, stat: 'buildTimeTicks', pct: 80 },
         ],
       },
       {
         name: 'Standardised Kit',
         description: 'Standard-issue protective gear toughens riflemen; standard parts trim building costs.',
-        economy: { structureCostPct: 96 },
+        economy: { structureCostPct: 97 },
         unitOverrides: {
           rifleman: { hp: 140 },
         },
@@ -363,9 +363,9 @@ export const COUNTRIES = {
         category: 'infantry',
         producedBy: 'barracks',
         prerequisites: ['barracks', 'radar'],
-        cost: 600,
+        cost: 540,
         buildTimeTicks: 200,
-        hp: 220,
+        hp: 265,
         armor: 20,
         armorClass: 'light',
         speed: 13,
@@ -383,7 +383,7 @@ export const COUNTRIES = {
       radiusTiles: 2,
       units: [
         { unitTypeId: 'rifleman', count: 8 },
-        { unitTypeId: 'rocket_trooper', count: 4 },
+        { unitTypeId: 'rocket_trooper', count: 7 },
       ],
     },
     supportPowers: ['paratrooper_drop', 'recon_drone'],
@@ -474,7 +474,7 @@ export const COUNTRIES = {
         description: 'Every unit spots a little further and aims at the weak points.',
         unitModifiers: [
           { label: 'All units sight +1', scope: {}, stat: 'sightTiles', flat: 1 },
-          { label: 'All units damage +17%', scope: {}, stat: 'weapon.damage', pct: 117 },
+          { label: 'All units damage +16%', scope: {}, stat: 'weapon.damage', pct: 116 },
         ],
       },
     ],
@@ -488,12 +488,12 @@ export const COUNTRIES = {
         prerequisites: ['barracks', 'radar'],
         cost: 600,
         buildTimeTicks: 200,
-        hp: 150,
+        hp: 200,
         armor: 5,
         armorClass: 'none',
         speed: 14,
         sightTiles: 9,
-        weapon: { warhead: 'cannon', damage: 38, rangeTiles: 8, cooldownTicks: 28, targets: ['ground'], splashTiles: 0 },
+        weapon: { warhead: 'cannon', damage: 44, rangeTiles: 8, cooldownTicks: 28, targets: ['ground'], splashTiles: 0 },
       },
     ],
     superweapon: {
@@ -507,7 +507,7 @@ export const COUNTRIES = {
       damage: 2200,
       ignoresArmor: true,
     },
-    supportPowers: ['recon_drone', 'paratrooper_drop'],
+    supportPowers: ['airstrike', 'paratrooper_drop'],
     startingUnits: [
       { unitTypeId: 'mcv', count: 1 },
       { unitTypeId: 'rifleman', count: 3 },
@@ -650,14 +650,14 @@ export const COUNTRIES = {
         name: 'Winter Hardened',
         description: 'Everything on the ground takes more punishment.',
         unitModifiers: [
-          { label: 'Infantry HP +10%', scope: { categories: ['infantry'] }, stat: 'hp', pct: 110 },
+          { label: 'Infantry HP +6%', scope: { categories: ['infantry'] }, stat: 'hp', pct: 106 },
           { label: 'Vehicle armor +5', scope: { categories: ['vehicle'] }, stat: 'armor', flat: 5 },
         ],
       },
       {
         name: 'Heavy Industry',
         description: 'Cheap, power-rich bases that take longer to build.',
-        economy: { powerOutputPct: 125, structureCostPct: 95, structureBuildTimePct: 110 },
+        economy: { powerOutputPct: 125, structureCostPct: 89, structureBuildTimePct: 110 },
       },
     ],
     exclusiveUnits: [
@@ -708,13 +708,14 @@ export const COUNTRIES = {
     passives: [
       {
         name: 'Energy Reserves',
-        description: 'Plentiful energy powers the base and pays for every load of ore.',
-        economy: { powerOutputPct: 115, harvestYieldPct: 104 },
+        description: 'Plentiful energy powers the base, fuels the air force and pays for every load of ore.',
+        unitModifiers: [{ label: 'Aircraft cost -10%', scope: { categories: ['aircraft'] }, stat: 'cost', pct: 90 }],
+        economy: { powerOutputPct: 115, harvestYieldPct: 101 },
       },
       {
         name: 'Steel and Vehicle Industry',
         description: 'Domestic steel mills and car plants keep vehicles cheap.',
-        unitModifiers: [{ label: 'Vehicle cost -6%', scope: { categories: ['vehicle'] }, stat: 'cost', pct: 94 }],
+        unitModifiers: [{ label: 'Vehicle cost -10%', scope: { categories: ['vehicle'] }, stat: 'cost', pct: 90 }],
       },
     ],
     exclusiveUnits: [
@@ -750,7 +751,7 @@ export const COUNTRIES = {
       ignoresArmor: true,
       fieldStyle: 'dust',
     },
-    supportPowers: ['recon_drone', 'emergency_repair'],
+    supportPowers: ['airstrike', 'emergency_repair'],
     startingUnits: [
       { unitTypeId: 'mcv', count: 1 },
       { unitTypeId: 'rifleman', count: 3 },
@@ -761,19 +762,22 @@ export const COUNTRIES = {
 
 export type PlayableCountryId = keyof typeof COUNTRIES;
 
-/** Nations as they were before MatchConfig.bigFights, for matches without it (older configs replay exactly). */
-export const EARLIER_COUNTRIES: Readonly<Partial<Record<PlayableCountryId, CountryDefinition>>> = {
+const RANGER_RIFLE = COUNTRIES.united_kingdom.exclusiveUnits[0].weapon as WeaponDefinition;
+const RALLY_CALL = COUNTRIES.china.superweapon as Extract<SuperweaponDefinition, { kind: 'spawn' }>;
+
+/** Nations as they were with MatchConfig.bigFights and before MatchConfig.finalRules. */
+export const BIG_COUNTRIES = {
   usa: country({
     ...COUNTRIES.usa,
     passives: [
       {
         ...COUNTRIES.usa.passives[0],
         unitModifiers: [
-          { label: 'Aircraft cost -10%', scope: { categories: ['aircraft'] }, stat: 'cost', pct: 90 },
-          { label: 'Aircraft damage +15%', scope: { categories: ['aircraft'] }, stat: 'weapon.damage', pct: 115 },
+          { label: 'Aircraft cost -15%', scope: { categories: ['aircraft'] }, stat: 'cost', pct: 85 },
+          { label: 'Aircraft damage +20%', scope: { categories: ['aircraft'] }, stat: 'weapon.damage', pct: 120 },
         ],
       },
-      { ...COUNTRIES.usa.passives[1], economy: { structureBuildTimePct: 85, structureCostPct: 92 } },
+      { ...COUNTRIES.usa.passives[1], economy: { structureBuildTimePct: 85, structureCostPct: 84 } },
     ],
   }),
   china: country({
@@ -782,26 +786,100 @@ export const EARLIER_COUNTRIES: Readonly<Partial<Record<PlayableCountryId, Count
       {
         ...COUNTRIES.china.passives[0],
         unitModifiers: [
-          { label: 'Infantry cost -15%', scope: { categories: ['infantry'] }, stat: 'cost', pct: 85 },
+          { label: 'Infantry cost -18%', scope: { categories: ['infantry'] }, stat: 'cost', pct: 82 },
           { label: 'Infantry train 20% faster', scope: { categories: ['infantry'] }, stat: 'buildTimeTicks', pct: 80 },
         ],
       },
-      COUNTRIES.china.passives[1],
+      { ...COUNTRIES.china.passives[1], economy: { structureCostPct: 96 } },
+    ],
+    exclusiveUnits: [{ ...COUNTRIES.china.exclusiveUnits[0], cost: 600, hp: 220 }],
+    superweapon: {
+      ...RALLY_CALL,
+      units: [
+        { unitTypeId: 'rifleman', count: 8 },
+        { unitTypeId: 'rocket_trooper', count: 4 },
+      ],
+    },
+  }),
+  united_kingdom: country({
+    ...COUNTRIES.united_kingdom,
+    supportPowers: ['recon_drone', 'paratrooper_drop'],
+    passives: [
+      COUNTRIES.united_kingdom.passives[0],
+      {
+        ...COUNTRIES.united_kingdom.passives[1],
+        unitModifiers: [
+          { label: 'All units sight +1', scope: {}, stat: 'sightTiles', flat: 1 },
+          { label: 'All units damage +17%', scope: {}, stat: 'weapon.damage', pct: 117 },
+        ],
+      },
+    ],
+    exclusiveUnits: [{ ...COUNTRIES.united_kingdom.exclusiveUnits[0], hp: 150, weapon: { ...RANGER_RIFLE, damage: 38 } }],
+  }),
+  russia: country({
+    ...COUNTRIES.russia,
+    passives: [
+      {
+        ...COUNTRIES.russia.passives[0],
+        unitModifiers: [
+          { label: 'Infantry HP +10%', scope: { categories: ['infantry'] }, stat: 'hp', pct: 110 },
+          { label: 'Vehicle armor +5', scope: { categories: ['vehicle'] }, stat: 'armor', flat: 5 },
+        ],
+      },
+      { ...COUNTRIES.russia.passives[1], economy: { powerOutputPct: 125, structureCostPct: 95, structureBuildTimePct: 110 } },
     ],
   }),
   iran: country({
     ...COUNTRIES.iran,
     passives: [
-      { ...COUNTRIES.iran.passives[0], economy: { powerOutputPct: 115, harvestYieldPct: 105 } },
-      { ...COUNTRIES.iran.passives[1], unitModifiers: [{ label: 'Vehicle cost -8%', scope: { categories: ['vehicle'] }, stat: 'cost', pct: 92 }] },
+      { name: COUNTRIES.iran.passives[0].name, description: 'Plentiful energy powers the base and pays for every load of ore.', economy: { powerOutputPct: 115, harvestYieldPct: 104 } },
+      { ...COUNTRIES.iran.passives[1], unitModifiers: [{ label: 'Vehicle cost -6%', scope: { categories: ['vehicle'] }, stat: 'cost', pct: 94 }] },
+    ],
+    supportPowers: ['recon_drone', 'emergency_repair'],
+  }),
+} as const satisfies Partial<Record<PlayableCountryId, CountryDefinition>>;
+
+/** Nations as they were before MatchConfig.bigFights, for matches without it (older configs replay exactly). */
+export const EARLIER_COUNTRIES: Readonly<Partial<Record<PlayableCountryId, CountryDefinition>>> = {
+  usa: country({
+    ...BIG_COUNTRIES.usa,
+    passives: [
+      {
+        ...BIG_COUNTRIES.usa.passives[0],
+        unitModifiers: [
+          { label: 'Aircraft cost -10%', scope: { categories: ['aircraft'] }, stat: 'cost', pct: 90 },
+          { label: 'Aircraft damage +15%', scope: { categories: ['aircraft'] }, stat: 'weapon.damage', pct: 115 },
+        ],
+      },
+      { ...BIG_COUNTRIES.usa.passives[1], economy: { structureBuildTimePct: 85, structureCostPct: 92 } },
+    ],
+  }),
+  china: country({
+    ...BIG_COUNTRIES.china,
+    passives: [
+      {
+        ...BIG_COUNTRIES.china.passives[0],
+        unitModifiers: [
+          { label: 'Infantry cost -15%', scope: { categories: ['infantry'] }, stat: 'cost', pct: 85 },
+          { label: 'Infantry train 20% faster', scope: { categories: ['infantry'] }, stat: 'buildTimeTicks', pct: 80 },
+        ],
+      },
+      BIG_COUNTRIES.china.passives[1],
+    ],
+  }),
+  iran: country({
+    ...BIG_COUNTRIES.iran,
+    passives: [
+      { ...BIG_COUNTRIES.iran.passives[0], economy: { powerOutputPct: 115, harvestYieldPct: 105 } },
+      { ...BIG_COUNTRIES.iran.passives[1], unitModifiers: [{ label: 'Vehicle cost -8%', scope: { categories: ['vehicle'] }, stat: 'cost', pct: 92 }] },
     ],
   }),
   united_kingdom: country({
-    ...COUNTRIES.united_kingdom,
+    ...BIG_COUNTRIES.united_kingdom,
     passives: [
-      COUNTRIES.united_kingdom.passives[0],
+      BIG_COUNTRIES.united_kingdom.passives[0],
       {
-        ...COUNTRIES.united_kingdom.passives[1],
+        ...BIG_COUNTRIES.united_kingdom.passives[1],
         unitModifiers: [
           { label: 'All units sight +1', scope: {}, stat: 'sightTiles', flat: 1 },
           { label: 'All units damage +15%', scope: {}, stat: 'weapon.damage', pct: 115 },
@@ -1109,14 +1187,15 @@ const techTreeCache = new Map<string, CountryTechTree>();
  * Result is deep-frozen and cached; callers must not mutate it.
  * Throws on unknown country or partner, or on overrides/starting units that reference unknown units.
  */
-export function getCountryTechTree(countryId: CountryId, partnerId: PartnerId | null = null, navies = false, longGuns = false, bigFights = false): CountryTechTree {
+export function getCountryTechTree(countryId: CountryId, partnerId: PartnerId | null = null, navies = false, longGuns = false, bigFights = false, finalRules = false): CountryTechTree {
   if (!isCountryId(countryId)) throw new Error(`Unknown country: ${countryId}`);
   if (partnerId !== null && !isPartnerId(partnerId)) throw new Error(`Unknown partner: ${partnerId}`);
-  const key = `${countryId}|${partnerId ?? ''}|${navies}|${longGuns}|${bigFights}`;
+  const key = `${countryId}|${partnerId ?? ''}|${navies}|${longGuns}|${bigFights}|${finalRules}`;
   const cached = techTreeCache.get(key);
   if (cached) return cached;
 
-  const c: CountryDefinition = (bigFights ? undefined : EARLIER_COUNTRIES[countryId]) ?? COUNTRIES[countryId];
+  const big: Readonly<Partial<Record<PlayableCountryId, CountryDefinition>>> = BIG_COUNTRIES;
+  const c: CountryDefinition = (finalRules ? undefined : ((bigFights ? undefined : EARLIER_COUNTRIES[countryId]) ?? big[countryId])) ?? COUNTRIES[countryId];
   const grant = partnerId === null ? null : getPartnerGrant(partnerId);
   const economy: EconomyModifiers = { ...c.economy };
   if (grant) {

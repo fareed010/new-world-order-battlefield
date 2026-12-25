@@ -12,6 +12,9 @@ export function compassName(dx: number, dy: number): string {
   return COMPASS[(Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8];
 }
 
+/** Said once, when FINAL_RULES.longWar begins. */
+export const LONG_WAR_TEXT = 'A long war: from now on buildings break faster, more so every minute';
+
 /** The one-tap ATTACK on its way or in the fight. `losing`: see losingFight. */
 export interface AttackUnderway {
   live: number;
@@ -123,7 +126,7 @@ export function remnantText(name: string, r: { units: number; surrenderInS: numb
  * read once, not every second. `self`: the player's own nation.
  */
 export function remnantLiveText(name: string | null, r: { hasMcv: boolean }): string {
-  if (name === null) return r.hasMcv ? 'Your base is gone: deploy your MCV or surrender' : 'Your base is gone: you will surrender soon';
+  if (name === null) return r.hasMcv ? 'Your base is lost: deploy your MCV or surrender' : 'Your base is lost: you will surrender soon';
   return r.hasMcv ? `${name}: base packed up (MCV), surrenders unless it deploys` : `${name}: base destroyed, surrenders soon`;
 }
 
@@ -546,6 +549,9 @@ export function armyTrainCount(goal: number, ready: number, queued: number): num
   return Math.max(0, Math.min(5, goal - ready - queued));
 }
 
+/** Gun Turrets asked for while the enemy army seen is stronger than the player's. */
+export const DEFEND_TURRETS = 4;
+
 /**
  * After the opening checklist (playtest 6: the panel only offered ATTACK while funds piled up): the
  * next build goals, in order. `owned(id)` counts completed own structures of a base structure id;
@@ -554,6 +560,13 @@ export function armyTrainCount(goal: number, ready: number, queued: number): num
  * refineries on one drying field do not count as expanded.
  */
 export const LATE_GOALS: ReadonlyArray<{ key: string; structure: string; text: string; why: string; done: (owned: (id: string) => number, oreLow: boolean) => boolean }> = [
+  {
+    key: 'defend',
+    structure: 'gun_turret',
+    text: 'Their army is stronger: build Gun Turrets',
+    why: 'Let them come. Turrets and your army together stop an attack, and right after it their base is open.',
+    done: (owned) => owned('gun_turret') >= DEFEND_TURRETS,
+  },
   {
     key: 'tech_center',
     structure: 'tech_center',
@@ -582,9 +595,11 @@ export const LATE_GOALS: ReadonlyArray<{ key: string; structure: string; text: s
  * left). `incomeLow` (playtest 9: the base ore ran dry, income fell to $550/min, and the goal still
  * pushed a $5,000 superweapon): expanding comes first. `oreLow`: the base field is running out
  * (before income falls): expanding comes first and is not done until fresh ore is in reach.
+ * `outmatched`: the enemy army seen lately is stronger than the player's: defences come before anything else.
  */
-export function nextLateGoal(owned: (id: string) => number, exists: (id: string) => boolean, incomeLow = false, oreLow = false): (typeof LATE_GOALS)[number] | null {
-  const open = LATE_GOALS.filter((g) => exists(g.structure) && !g.done(owned, oreLow));
+export function nextLateGoal(owned: (id: string) => number, exists: (id: string) => boolean, incomeLow = false, oreLow = false, outmatched = false): (typeof LATE_GOALS)[number] | null {
+  const open = LATE_GOALS.filter((g) => exists(g.structure) && !g.done(owned, oreLow) && (outmatched || g.key !== 'defend'));
+  if (open[0]?.key === 'defend') return open[0];
   return (incomeLow || oreLow ? open.find((g) => g.key === 'expand') : undefined) ?? open[0] ?? null;
 }
 

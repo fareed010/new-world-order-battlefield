@@ -39,7 +39,7 @@ import { DERRICK_ENROUTE_TEXT, DERRICK_ORDER_TEXT, derrickIncomePerMin, derrickO
 import { Simulation as DerrickSim } from '@/engine';
 import { NEUTRAL_OWNER_ID as DERRICK_NEUTRAL } from '@/engine/constants';
 import { enemySuperweaponReadyText } from '../hudText';
-import { ALERT_VISIBLE_MS, holdAlertsForPause, alertShown, alertVisibleMs, collapseAlerts, showTouchRallyHint, ATTACK_ORDER_SHORT_TEXT, ORE_LOW_SECONDS, REBUILD_ARMY_TEXT, attackCounterText, attackLostReason, shownStrength, strengthTrainCount, unitStrength, oreLeftText, type AttackKiller, rebuildArmyWhy, TOUCH_TIP_TEXT, attackWipedText, missionShortText, missionText, regroupOfferCopy, remnantLiveText, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, attackReadyUnits, GOAL_HOLD_SECONDS, heldLateGoal, nextLateGoal, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, spreadQueue, pingEdgeArrow, queuedToastText, uncommittedCredits, compassName, losingFight, withArticle } from '../hudText';
+import { ALERT_VISIBLE_MS, holdAlertsForPause, alertShown, alertVisibleMs, collapseAlerts, showTouchRallyHint, ATTACK_ORDER_SHORT_TEXT, ORE_LOW_SECONDS, REBUILD_ARMY_TEXT, attackCounterText, attackLostReason, shownStrength, strengthTrainCount, unitStrength, oreLeftText, type AttackKiller, rebuildArmyWhy, TOUCH_TIP_TEXT, attackWipedText, missionShortText, missionText, regroupOfferCopy, remnantLiveText, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, attackReadyUnits, GOAL_HOLD_SECONDS, heldLateGoal, nextLateGoal, DEFEND_TURRETS, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, spreadQueue, pingEdgeArrow, queuedToastText, uncommittedCredits, compassName, losingFight, withArticle } from '../hudText';
 import { bearingOf } from '../driveHud';
 import ViewSwitch from '../../hud/ViewSwitch';
 
@@ -254,6 +254,9 @@ function check(cond: unknown, msg: string) {
   check(nextLateGoal(counts({ tech_center: 1, refinery: 2 }), all)?.key === 'superweapon', 'late goal: then the Superweapon Site');
   check(nextLateGoal(counts({ tech_center: 1, superweapon_site: 1, refinery: 2 }), all) === null, 'late goal: none left');
   check(nextLateGoal(counts({ refinery: 2 }), (id) => id !== 'tech_center')?.key === 'superweapon', 'late goal: skips a structure the nation lacks');
+  // Globe loop 113: a stronger enemy army seen asks for defences first, and only then.
+  check(nextLateGoal(counts({ gun_turret: 1 }), all, true, true, true)?.key === 'defend', 'late goal: outmatched, Gun Turrets first');
+  check(nextLateGoal(counts({ gun_turret: DEFEND_TURRETS }), all, false, false, true)?.key === 'tech_center', 'late goal: outmatched with turrets up goes on');
   // Playtest 9: with the base ore gone (income collapsed) expanding comes before the Tech Center too.
   check(nextLateGoal(counts({ refinery: 1 }), all, true)?.key === 'expand', 'late goal: low income puts expanding first');
   check(nextLateGoal(counts({ tech_center: 1, refinery: 2 }), all, true)?.key === 'superweapon', 'late goal: low income with two refineries falls through');

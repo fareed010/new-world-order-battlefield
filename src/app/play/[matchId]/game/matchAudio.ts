@@ -25,7 +25,8 @@ import { applyPct, getCountry, isCountryId } from '@/config/countries';
 import { VETERANCY_RANKS } from '@/config/veterancy';
 import { MATCH_PRELOAD, getAudio, type ScreenPos } from '@/app/audio/engine';
 import type { SfxId } from '@/app/audio/catalog';
-import { compassName, holdAlertsForPause, pluralUnit } from './hudText';
+import { FINAL_RULES } from '@/config/finalRules';
+import { LONG_WAR_TEXT, compassName, holdAlertsForPause, pluralUnit } from './hudText';
 
 /** Map a subtile position to the current screen (camera) position. */
 export type ScreenOf = (subX: number, subY: number, air: boolean) => ScreenPos;
@@ -733,6 +734,12 @@ export class MatchAudio {
       this.alert(line.call ? 'event_prize' : 'event_news', x, y, nowMs, line.text);
       if (line.call) fx.push(() => audio.playSfx('radar_online'));
       if (n.playerId === me!.id && n.credits > 0) this.fxSink?.income?.(x, y, n.credits);
+    }
+
+    // --- a long war (MatchConfig.finalRules) ---------------------------------
+    const { fromTick } = FINAL_RULES.longWar;
+    if (!first && sim.config.finalRules === true && prevTick < fromTick && st.tick >= fromTick && me && !me.defeated) {
+      this.alert('event_news', me.spawn.x * SUBTILES_PER_TILE, me.spawn.y * SUBTILES_PER_TILE, nowMs, LONG_WAR_TEXT);
     }
 
     // --- destroyed / sold -------------------------------------------------

@@ -40,8 +40,9 @@
  * 40 (globe loop 93): MatchConfig.spacing.
  * 41 (globe loop 94): MatchConfig.lastingOre.
  * 42 (globe loop 109): MatchConfig.bigFights.
+ * 43 (globe loop 113): MatchConfig.finalRules.
  */
-export const PROTOCOL_VERSION = 42;
+export const PROTOCOL_VERSION = 43;
 
 /** Default disconnect grace: a dropped seat is held this long for REJOIN before SEAT_LEFT (server/relay.ts). */
 export const DISCONNECT_GRACE_MS = 15_000;
@@ -347,8 +348,13 @@ export const PARKED_HOLD_MS = 45_000;
  *     beside him; repair waits for the driver too; AI nations finish a
  *     beaten rival with everything they have; Seasoned and Ruthless attack every two minutes with larger armies. Older matches
  *     play as before.
+ * 96: (globe loop 113) the final rules (MatchConfig.finalRules, src/config/finalRules.ts): gunners need time to find the range
+ *     of a unit somebody drives, a driven unit out of contact is quicker, AI nations finish a rival that is clearly beaten,
+ *     a nation left with buildings that cannot bring it back starts the 45 s clock of a lost base, buildings take more damage
+ *     from minute 14 on, home fields hold 1,900 a tile, and the nations' bonuses are even at Regular and at Seasoned. Matches
+ *     without the setting play as before.
  */
-export const SIM_VERSION = 95;
+export const SIM_VERSION = 96;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -935,6 +941,11 @@ export interface MatchConfig {
    * and AI levels that follow BIG_AI_DIFFICULTIES. Absent = no, as in every match before SIM_VERSION 93.
    */
   bigFights?: boolean;
+  /**
+   * The final rules (src/config/finalRules.ts): gunners need time to find a driver's range, a driven unit is quick on the road,
+   * and AI levels follow FINAL_AI_DIFFICULTIES. Absent = no, as in every match before SIM_VERSION 96.
+   */
+  finalRules?: boolean;
   /** A goal that wins besides defeating every rival. Absent = none, as in every match before SIM_VERSION 87. */
   objective?: MatchObjective;
   /**

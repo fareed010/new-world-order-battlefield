@@ -1,7 +1,7 @@
 /** Field orders' Attack arrives as an army, not as a column, and a player who only does what they say beats Recruit. Run by test:relay. */
 import assert from 'node:assert/strict';
 import { NO_ARMY, nextToTrain, type TrainOption } from '../armyAdvice';
-import { sendArmy } from './assaultField';
+import { sendArmy, type StartMarch } from './assaultField';
 import { Follower } from './follower';
 
 const middle = (ns: readonly number[]) => [...ns].sort((a, b) => a - b)[ns.length >> 1];
@@ -21,11 +21,20 @@ const middle = (ns: readonly number[]) => [...ns].sort((a, b) => a - b)[ns.lengt
 }
 
 const said: string[] = [];
-// Between the first and the last tenth of the army at the enemy's base: 31-38 s before the line (loop 112), 11-18 s with it.
+/** The attack as it was before loop 112: everybody by himself, in a column. */
+const column: StartMarch = (host, ids, target) => ({
+  gathering: false,
+  begin: () => (host.order({ type: 'MOVE', unitIds: [...ids], target, attackMove: true }), true),
+  step: () => null,
+});
+
+// Between the first and the last tenth of the army at the enemy's base. How long depends on what stands there (the nations'
+// bonuses of loop 113 give this base more), so the column that meets the same base is the measure: 31-53 s, the line 9-28 s.
 for (const [level, size, after] of [['easy', 40, 8], ['easy', 60, 10], ['medium', 40, 8], ['medium', 60, 10]] as const) {
   const runs = [1, 2, 3].map((seed) => sendArmy({ seed, mapId: 'usa', level, size, after }));
   const gap = middle(runs.map((r) => r.gap));
-  assert(runs.every((r) => r.arrived >= 5) && gap >= 0 && gap <= 25, `${size} units against ${level} reach the base over ${runs.map((r) => r.gap.toFixed(0)).join(', ')} s`);
+  const alone = middle([1, 2, 3].map((seed) => sendArmy({ seed, mapId: 'usa', level, size, after, march: column }).gap));
+  assert(runs.every((r) => r.arrived >= 5) && gap >= 0 && gap <= 30 && gap <= 0.75 * alone, `${size} units against ${level} reach the base over ${runs.map((r) => r.gap.toFixed(0)).join(', ')} s, in a column ${alone.toFixed(0)} s`);
   assert(runs.every((r) => r.together >= 0.5), `${size} units against ${level} go in with ${runs.map((r) => Math.round(100 * r.together)).join(', ')}% in line`);
   if (level === 'easy') assert(middle(runs.map((r) => r.left)) >= size / 2, `${size} units lose to Recruit's base`);
   said.push(`${size} at ${level} ${gap.toFixed(0)} s`);

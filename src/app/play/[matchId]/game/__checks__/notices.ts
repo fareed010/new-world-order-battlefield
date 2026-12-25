@@ -32,7 +32,7 @@ check(topNotice(twins)?.n === 1, 'of two equal notices the first given stands');
 
 const TEXT: Record<NoticeKind, string> = {
   answer: 'Airstrike is not ready yet',
-  last_stand: 'Your base is gone',
+  last_stand: 'Your base is lost',
   help: 'Light Tank under fire: take over',
   danger: 'Base under attack',
   break: 'Iran is leaving your alliance',

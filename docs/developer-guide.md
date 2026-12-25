@@ -109,7 +109,9 @@ not a check). Run it after changes to `src/config` or the AI: 45-55% per nation 
 
 `npm run fights` stages equal armies, a tank driven well and badly, and AI matches, and prints how long fights last and how large
 they get (a report; `bigFights` in the determinism checks holds the bounds). Run it with and without `-- --before` after
-changes to `src/config/bigFights.ts`.
+changes to `src/config/bigFights.ts`, and with and without `-- --without=finalRules` after changes to `src/config/finalRules.ts`.
+`npm run standin` has a player who only follows Field orders play skirmishes at every level, and prints how many he wins and how
+much money lies unused.
 
 `npm run test:soak` plays three whole matches in one tab, in about five minutes. Run it after changes to the 3D
 view, the results or anything that lives as long as a match.

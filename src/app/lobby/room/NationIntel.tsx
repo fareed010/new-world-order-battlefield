@@ -32,7 +32,7 @@ function superweaponDetail(sw: SuperweaponDefinition): string {
 /** Passives, exclusive units, superweapon, support powers and real-world facts of one nation. */
 export default function NationIntel({ countryId }: { countryId: CountryId }) {
   const country = getCountry(countryId);
-  const tree = getCountryTechTree(countryId, null, true, true, true);
+  const tree = getCountryTechTree(countryId, null, true, true, true, true);
   const facts = getCountryFacts(countryId);
   const exclusives = tree.unitIds.map((u) => tree.units[u]).filter((u) => u.exclusive);
   return (

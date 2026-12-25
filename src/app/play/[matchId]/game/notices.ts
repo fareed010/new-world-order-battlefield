@@ -75,7 +75,7 @@ export function nationNotices(hud: Pick<HudSnapshot, 'players' | 'remnants'>): N
       out.push({
         key: `remnant-${r.id}`,
         kind: 'last_stand',
-        text: r.hasMcv ? `Your base is gone: deploy your MCV within ${r.surrenderInS}s or surrender` : `Your base is gone: you surrender in ${r.surrenderInS}s`,
+        text: r.hasMcv ? `Your base is lost: deploy your MCV within ${r.surrenderInS}s or surrender` : `Your base is lost: you surrender in ${r.surrenderInS}s`,
         live: remnantLiveText(null, r),
       });
     else out.push({ key: `remnant-${r.id}`, kind: 'nation', text: remnantText(name, r), live: remnantLiveText(name, r) });

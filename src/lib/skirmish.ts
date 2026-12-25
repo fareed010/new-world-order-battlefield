@@ -505,6 +505,7 @@ export function createSkirmish(setup: SkirmishSetup, first = false): SkirmishSes
       spacing: true,
       lastingOre: true,
       bigFights: true,
+      finalRules: true,
       ...(goal ? { objective: matchObjective(goal, HUMAN_PLAYER_ID) } : {}),
     },
   };

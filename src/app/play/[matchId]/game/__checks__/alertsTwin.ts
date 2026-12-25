@@ -17,6 +17,8 @@
  *   a strike reports what it destroyed ('<Name> hit: destroyed ...', '<Country> <Name> hit your
  *   base: lost ...').
  */
+import { FINAL_RULES } from '@/config/finalRules';
+import { LONG_WAR_TEXT } from '../hudText';
 import { CREDITS_PER_ORE, SUBTILES_PER_TILE, Simulation, Visibility, entityCenter, type Entity } from '@/engine';
 import { applyPct, getCountry } from '@/config/countries';
 import type { GameCommand, MatchConfig } from '@/shared/types';
@@ -104,6 +106,21 @@ if (unit) {
   for (let i = 0; i < 80; i++) raise('unit_lost', 0, 0, 1000 * i);
   const told = a.alerts.filter((x) => x.kind === 'unit_lost');
   check(told.length === 1 && told[0].text === '20 units lost', `eighty losses in eighty seconds are told as the last twenty (${told.map((x) => x.text).join(' | ')})`);
+}
+
+// A long war (globe loop 113) is said once, when it begins, and only where the rule holds.
+for (const finalRules of [true, false]) {
+  const s = new Simulation({ ...config, matchId: 'ALERTS-WAR', ...(finalRules ? { finalRules } : {}) });
+  const a = new MatchAudio(s, 'n-a', 'n-a', () => ({ x: 0, y: 0, viewW: 1, viewH: 1 }));
+  const told: string[] = [];
+  (s.state as { tick: number }).tick = FINAL_RULES.longWar.fromTick - 3;
+  a.update();
+  for (let i = 0; i < 6; i++) {
+    s.step([]);
+    a.update();
+    told.push(...a.alerts.filter((x) => x.text === LONG_WAR_TEXT && !told.includes(x.text)).map((x) => x.text));
+  }
+  check(told.length === (finalRules ? 1 : 0) && a.alerts.filter((x) => x.text === LONG_WAR_TEXT).length === told.length, `long war with finalRules ${finalRules}: told ${told.length} times`);
 }
 
 // The last harvester is lost (polish 26): its own line says income stopped, with a tile.

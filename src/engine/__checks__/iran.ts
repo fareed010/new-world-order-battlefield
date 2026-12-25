@@ -15,7 +15,7 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { COUNTRIES, COUNTRY_IDS, EARLIER_COUNTRIES, PLAYABLE_COUNTRY_IDS, applyPct, getCountryTechTree, isPlayableCountryId } from '@/config/countries';
+import { BIG_COUNTRIES, COUNTRIES, COUNTRY_IDS, EARLIER_COUNTRIES, PLAYABLE_COUNTRY_IDS, applyPct, getCountryTechTree, isPlayableCountryId } from '@/config/countries';
 import { COUNTRY_FACTS, formatGdp, getCountryFacts } from '@/config/countryFacts';
 import { blocOf, eligiblePartners } from '@/config/blocs';
 import { BASE_UNITS } from '@/config/units';
@@ -45,11 +45,11 @@ function checkSpec(): void {
   eq('eligible partners', eligiblePartners('iran'), ['brazil', DOMESTIC_PARTNER]);
   eq('colour', c.color, '#84cc16');
   eq('passive names', c.passives.map((p) => p.name), ['Energy Reserves', 'Steel and Vehicle Industry']);
-  // The ore yield was 105 before MatchConfig.bigFights and still is in matches without it.
-  for (const [economy, harvestYieldPct] of [[c.economy, 104], [EARLIER_COUNTRIES.iran?.economy, 105]] as const) {
+  // The ore yield was 104 with MatchConfig.bigFights alone and 105 before it, and still is in such matches.
+  for (const [economy, harvestYieldPct] of [[c.economy, 101], [BIG_COUNTRIES.iran.economy, 104], [EARLIER_COUNTRIES.iran?.economy, 105]] as const) {
     eq('economy', economy, { startingCredits: 10000, harvestYieldPct, structureCostPct: 100, structureBuildTimePct: 100, powerOutputPct: 115 });
   }
-  eq('support powers', c.supportPowers, ['recon_drone', 'emergency_repair']);
+  eq('support powers', c.supportPowers, ['airstrike', 'emergency_repair']);
   eq('starting units', c.startingUnits, [
     { unitTypeId: 'mcv', count: 1 },
     { unitTypeId: 'rifleman', count: 3 },

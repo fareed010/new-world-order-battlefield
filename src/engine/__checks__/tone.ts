@@ -14,7 +14,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { COUNTRIES, COUNTRY_IDS, EARLIER_COUNTRIES, PARTNER_GRANTS, getCountryTechTree } from '@/config/countries';
+import { BIG_COUNTRIES, COUNTRIES, COUNTRY_IDS, EARLIER_COUNTRIES, PARTNER_GRANTS, getCountryTechTree } from '@/config/countries';
 import { SUPPORT_POWERS } from '@/config/supportPowers';
 import { DOMESTIC_GRANT } from '@/config/blocs';
 import { canonicalJson, fnv1a32 } from '@/shared/contentHash';
@@ -36,6 +36,8 @@ const STATS_FINGERPRINT = '96e6dfb7';
 /** The same for matches with MatchConfig.bigFights (SIM_VERSION 93), whose nations and trees have numbers of their own.
  * Re-recorded in globe loop 111 (SIM_VERSION 94): bonuses of all five nations. */
 const BIG_STATS_FINGERPRINT = '0cbfdf75';
+/** The same for matches with MatchConfig.finalRules (SIM_VERSION 96). */
+const FINAL_STATS_FINGERPRINT = '01b621cd';
 
 const TEXT_FIELDS = new Set(['name', 'description', 'tagline', 'passiveName']);
 
@@ -100,13 +102,14 @@ function walk(dir: string, out: string[]): void {
 }
 
 function checkStatsUnchanged(): void {
-  for (const [bigFights, countries, want] of [
-    [false, { ...COUNTRIES, ...EARLIER_COUNTRIES }, STATS_FINGERPRINT],
-    [true, COUNTRIES, BIG_STATS_FINGERPRINT],
+  for (const [rules, bigFights, finalRules, countries, want] of [
+    ['before', false, false, { ...COUNTRIES, ...BIG_COUNTRIES, ...EARLIER_COUNTRIES }, STATS_FINGERPRINT],
+    ['bigFights', true, false, { ...COUNTRIES, ...BIG_COUNTRIES }, BIG_STATS_FINGERPRINT],
+    ['finalRules', true, true, COUNTRIES, FINAL_STATS_FINGERPRINT],
   ] as const) {
-    const trees = Object.fromEntries([...COUNTRY_IDS].sort().map((id) => [id, getCountryTechTree(id, null, false, false, bigFights)]));
+    const trees = Object.fromEntries([...COUNTRY_IDS].sort().map((id) => [id, getCountryTechTree(id, null, false, false, bigFights, finalRules)]));
     const got = fnv1a32(canonicalJson(stripText({ countries, trees })));
-    if (got !== want) fail(`country stats changed (bigFights ${bigFights}: fingerprint ${got}, expected ${want}); M4.3 rewords text only`);
+    if (got !== want) fail(`country stats changed (${rules}: fingerprint ${got}, expected ${want}); M4.3 rewords text only`);
   }
 }
 

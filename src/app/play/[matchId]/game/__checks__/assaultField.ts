@@ -51,7 +51,7 @@ export function sendArmy({ seed, mapId, level, size, after, kinds = MIXED, march
   const sim = new Simulation({
     matchId: 'ASSAULT', matchSeed: seed, tickRateHz: TICK_RATE_HZ, inputDelayTicks: 1, mapId,
     players: nations.map((countryId, i) => ({ id: `n-${i}`, name: `N${i}`, slot: i, countryId })),
-    steadyWar: true, longGuns: true, spacing: true, lastingOre: true, bigFights: true,
+    steadyWar: true, longGuns: true, spacing: true, lastingOre: true, bigFights: true, finalRules: true,
   });
   const [me, foe] = [sim.getPlayer('n-0'), sim.getPlayer('n-1')];
   const ai = new AIController(sim, foe.id, level, new Set([me.id]));

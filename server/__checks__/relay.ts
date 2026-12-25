@@ -3447,7 +3447,7 @@ test('globe loop 28: a room with map events starts a match with them', 2, (relay
   pick(a, 'usa');
   pick(b, 'russia');
   const start = readyAll([a, b]);
-  eq([start.mapEvents, start.airlift, start.raids, start.navies, start.steadyWar, start.longGuns, start.spacing, start.lastingOre, start.bigFights], [true, true, true, true, true, true, true, true, true], 'the start config asks for them, gives everyone the Airlift, and lets AI nations raid early, go to sea and play the even levels, with longer guns, room between units, ore that lasts and bigger fights');
+  eq([start.mapEvents, start.airlift, start.raids, start.navies, start.steadyWar, start.longGuns, start.spacing, start.lastingOre, start.bigFights, start.finalRules], [true, true, true, true, true, true, true, true, true, true], 'the start config asks for them, gives everyone the Airlift, and lets AI nations raid early, go to sea and play the even levels, with longer guns, room between units, ore that lasts, bigger fights and the final rules');
 });
 
 test("M2.9: partnerMode setting: default 'off' (no partnerIds at start, today's shape); toggling unreadies", 2, (relay) => {
@@ -3465,7 +3465,7 @@ test("M2.9: partnerMode setting: default 'off' (no partnerIds at start, today's 
   const config = readyAll([a, b]);
   assert(config.players.every((p) => !('partnerId' in p)), "'off': the start config carries no partnerId");
   const sim = new Simulation(config);
-  assert(sim.state.players.every((p) => p.partnerId === null && grownFrom(p.techTree, getCountryTechTree(p.countryId, null, true, true, true))), "'off': partner-less trees");
+  assert(sim.state.players.every((p) => p.partnerId === null && grownFrom(p.techTree, getCountryTechTree(p.countryId, null, true, true, true, true))), "'off': partner-less trees");
 });
 
 test('M2.9: SELECT_PARTNER: PARTNER_INELIGIBLE (off, other bloc, no grant, unknown), President only, bad input', 3, (relay) => {
@@ -3554,7 +3554,7 @@ test('M2.9: start: picks and the domestic default become partnerIds; the sim mer
   );
   const sim = new Simulation(config);
   eq(
-    sim.state.players.map((p) => [p.countryId, p.partnerId, grownFrom(p.techTree, getCountryTechTree(p.countryId, p.partnerId, true, true, true))]),
+    sim.state.players.map((p) => [p.countryId, p.partnerId, grownFrom(p.techTree, getCountryTechTree(p.countryId, p.partnerId, true, true, true, true))]),
     [
       ['usa', 'australia', true],
       ['russia', 'domestic', true],

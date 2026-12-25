@@ -93,8 +93,8 @@ Sources for each claim (agreements are named by their published titles; no signa
 **Current traits and how they map to reality**
 | Trait | Real-world basis |
 |---|---|
-| Air Dominance (aircraft cost -15%, damage +20%) | Largest aerospace industry; major aircraft and engine exporter. |
-| Rapid Construction (structures build 15% faster, cost -16%) | Large construction and prefab and logistics capacity (loose fit). |
+| Air Dominance (aircraft cost -25%, damage +30%) | Largest aerospace industry; major aircraft and engine exporter. |
+| Rapid Construction (structures build 15% faster, cost -11%) | Large construction and prefab and logistics capacity (loose fit). |
 | Talon VTOL (unique unit) | Aerospace / VTOL R&D. |
 | Orbital Lance (superweapon) | Large space-launch sector (fictionalised). |
 | Airstrike, Recon Drone (support) | Air and UAV industry. |
@@ -114,8 +114,8 @@ Sources for each claim (agreements are named by their published titles; no signa
 **Current traits and how they map to reality**
 | Trait | Real-world basis |
 |---|---|
-| Manufacturing Scale (infantry -18% cost, train 20% faster) | High-volume manufacturing base. Framed as production capacity, not troop numbers (reworded in M4.3). |
-| Standardised Kit (rifleman HP 140, structures -4%) | Large construction and materials industry; standard-issue protective equipment (reworded in M4.3). |
+| Manufacturing Scale (infantry -12% cost, train 20% faster) | High-volume manufacturing base. Framed as production capacity, not troop numbers (reworded in M4.3). |
+| Standardised Kit (rifleman HP 140, structures -3%) | Large construction and materials industry; standard-issue protective equipment (reworded in M4.3). |
 | Jade Guard (unique infantry) | Fictional. |
 | Rally Call (superweapon) | Fictional. |
 | Paratrooper Drop, Recon Drone (support) | Recon Drone fits China's large UAV manufacturing sector. |
@@ -136,10 +136,10 @@ Sources for each claim (agreements are named by their published titles; no signa
 | Trait | Real-world basis |
 |---|---|
 | Naval Tradition (naval HP +20%, build 15% faster) | Island geography and a long naval history. |
-| Intelligence Network (all units sight +1, damage +17%) | Fictionalised. |
+| Intelligence Network (all units sight +1, damage +16%) | Fictionalised. |
 | Highland Ranger (marksman infantry) | Upland terrain of Scotland and Wales. |
 | Tempest Salvo (cruise missiles) | Aerospace and missile engineering (fictionalised). |
-| Recon Drone, Paratrooper Drop (support) | — |
+| Airstrike, Paratrooper Drop (support) | — |
 
 **Suggested tweaks**
 1. Add a small **economy** bonus, such as +500 starting credits, to reflect the large financial-services sector.
@@ -156,8 +156,8 @@ Sources for each claim (agreements are named by their published titles; no signa
 **Current traits and how they map to reality**
 | Trait | Real-world basis |
 |---|---|
-| Winter Hardened (infantry HP +10%, vehicle armor +5) | Harsh continental and subarctic climate. |
-| Heavy Industry (power +25%, structures -5% cost, +10% build time) | Energy exporter with a metals and heavy-industry base. |
+| Winter Hardened (infantry HP +6%, vehicle armor +5) | Harsh continental and subarctic climate. |
+| Heavy Industry (power +25%, structures -11% cost, +10% build time) | Energy exporter with a metals and heavy-industry base. |
 | Volna Rocket Battery (replaces Artillery) | Fictional. |
 | Northern Bombardment (superweapon) | Fictional. |
 | Airstrike, Paratrooper Drop (support) | — |
@@ -177,11 +177,11 @@ Sources for each claim (agreements are named by their published titles; no signa
 **Current traits and how they map to reality**
 | Trait | Real-world basis |
 |---|---|
-| Energy Reserves (power output +15%, ore yield +4%) | Very large proved oil and gas reserves (EIA). |
-| Steel and Vehicle Industry (vehicle cost -6%) | Top-ten steel producer (worldsteel 2024); vehicles are the largest manufacturing industry outside hydrocarbons. |
+| Energy Reserves (power output +15%, aircraft cost -10%, ore yield +1%) | Very large proved oil and gas reserves (EIA). |
+| Steel and Vehicle Industry (vehicle cost -10%) | Top-ten steel producer (worldsteel 2024); vehicles are the largest manufacturing industry outside hydrocarbons. |
 | Zagros Rocket Battery (replaces Artillery) | Fictional; named after the mountain range. |
 | Plateau Dust Front (superweapon) | Dust storms over the arid plateau, framed as a fictional weather and terrain effect. |
-| Recon Drone, Emergency Repair (support) | — |
+| Airstrike, Emergency Repair (support) | — |
 
 **Notes**
 1. GDP (~$434 B, ~$5,000 per capita) is from the same IMF Oct 2024 WEO vintage as the others.

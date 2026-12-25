@@ -4,7 +4,9 @@
  *
  *   npm run fights                      with the rules of a new match, about half a minute
  *   npm run fights -- --before          the same fights without MatchConfig.bigFights
+ *   npm run fights -- --without=finalRules   without that one setting
  *   npm run fights -- --seeds=12        more fights of each kind (default 6)
+ *   npm run fights -- --only=rides --from=home   rides in the tank furthest from the enemy, not the foremost
  *   npm run fights -- --only=fights     only 'fights', 'driver', 'matches' or 'rides'
  *
  * A report, not a check: bigFights.ts holds a few of these numbers to their bounds. Same seed, same numbers.
@@ -25,8 +27,14 @@ import { Terrain, isTilePassable, type Entity, type PlayerState } from '../types
 
 type Body = Record<string, unknown> & { type: string };
 
+/** Rides in the tank furthest from the enemy instead of the foremost: `--from=home`, for how long the way to the fight is. */
+const FROM_HOME = process.argv.includes('--from=home');
+/** Settings to leave out: `--without=finalRules`. */
+const WITHOUT = process.argv.find((a) => a.startsWith('--without='))?.split('=')[1].split(',') ?? [];
+
 /** The rules of a new match that matter here. */
-export const rules = (bigFights: boolean): Partial<MatchConfig> => ({ steadyWar: true, longGuns: true, spacing: true, lastingOre: true, ...(bigFights ? { bigFights: true } : {}) });
+export const rules = (bigFights: boolean): Partial<MatchConfig> =>
+  Object.fromEntries(['steadyWar', 'longGuns', 'spacing', 'lastingOre', ...(bigFights ? ['bigFights', 'finalRules'] : [])].filter((k) => !WITHOUT.includes(k)).map((k) => [k, true]));
 
 /** What a dozen units of an ordinary army are, in order; larger armies start over. */
 const ARMY = ['light_tank', 'rifleman', 'heavy_tank', 'rocket_trooper', 'light_tank', 'rifleman', 'light_tank', 'rocket_trooper', 'artillery', 'rifleman', 'heavy_tank', 'recon_buggy'] as const;
@@ -307,6 +315,8 @@ class Driver {
 }
 
 export interface DriveResult {
+  /** Seconds from taking the unit to its first shot given or taken (rides only). */
+  trip?: number;
   /** Seconds from the first shot at it, or by it, until it fell; the limit when it did not. */
   life: number;
   /** Those of them with an armed enemy within FIGHT_TILES. */
@@ -432,14 +442,14 @@ export function rides(seed: number, mapId: string, level: AIDifficulty, play: Pl
   const out: DriveResult[] = [];
   let ride: { me: Entity; driver: Driver; from: number; met: number; near: number; kills: number } | null = null;
   const end = (fell: boolean) => {
-    if (ride && ride.met >= 0) out.push({ life: seconds(sim.tick - ride.met), inFight: seconds(ride.near), fell, kills: ride.me.kills - ride.kills });
+    if (ride && ride.met >= 0) out.push({ trip: seconds(ride.met - ride.from), life: seconds(sim.tick - ride.met), inFight: seconds(ride.near), fell, kills: ride.me.kills - ride.kills });
     ride = null;
   };
   while (sim.state.phase !== 'finished' && sim.tick < minutes * 60 * TICK_RATE_HZ) {
     if (!ride && sim.tick >= RIDES_FROM && sim.tick % 20 === 0) {
       const tanks = armed(0).filter((e) => (e.typeId === 'light_tank' || e.typeId === 'heavy_tank') && e.hp === e.maxHp && sim.tick - e.lastHitTick > 100);
       const at = (e: Entity) => tiles(e, theirs(e) ?? e);
-      const me = tanks.sort((a, b) => at(a) - at(b) || a.id - b.id)[0];
+      const me = tanks.sort((a, b) => (FROM_HOME ? at(b) - at(a) : at(a) - at(b)) || a.id - b.id)[0];
       if (me) ride = { me, driver: new Driver(), from: sim.tick, met: -1, near: 0, kills: me.kills };
     }
     const now = ride;
@@ -526,7 +536,7 @@ async function main(): Promise<void> {
       const d = of<DriveResult[]>((j) => j.kind === 'rides' && j.play === play && j.level === level).flat();
       if (!d.length) continue;
       const life = d.map((r) => r.life);
-      console.log(`${level.padEnd(6)} matches, front tank, ${play.padEnd(8)}: ${d.length} rides live ${middle(life).toFixed(0)} s after the first shot (quarters ${middle(life, 0.25).toFixed(0)}-${middle(life, 0.75).toFixed(0)}), ${Math.round((100 * life.filter((v, i) => d[i].fell && v < 10).length) / life.length)}% end within 10 s, ${mean(d.map((r) => r.kills)).toFixed(1)} kills`);
+      console.log(`${level.padEnd(6)} matches, ${FROM_HOME ? 'rear' : 'front'} tank, ${play.padEnd(8)}: ${d.length} rides live ${middle(life).toFixed(0)} s after the first shot (quarters ${middle(life, 0.25).toFixed(0)}-${middle(life, 0.75).toFixed(0)}), ${Math.round((100 * life.filter((v, i) => d[i].fell && v < 10).length) / life.length)}% end within 10 s, ${mean(d.map((r) => r.kills)).toFixed(1)} kills, ${middle(d.map((r) => r.trip ?? 0)).toFixed(0)} s from taking the tank to the fight`);
     }
   }
   for (const level of ['easy', 'medium', 'normal'] as const) {
