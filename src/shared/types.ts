@@ -359,8 +359,10 @@ export const PARKED_HOLD_MS = 45_000;
  * 98: (globe loop 113, third review) with the final rules the first two nations on the UK and USA maps start at places that are
  *     worth the same (MapDefinition.starts). Older matches start where they did.
  * 99: (globe loop 113, third review) the same on the maps of Brazil, China, Japan and Russia.
+ * 100: (globe loop 113, third review) the USA map keeps its first starting places after all, and those of Japan and Russia are
+ *     others: measured with one duel to a seed, over 60 seeds and levels, the first place now wins 40-62% on each of the nine countries.
  */
-export const SIM_VERSION = 99;
+export const SIM_VERSION = 100;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

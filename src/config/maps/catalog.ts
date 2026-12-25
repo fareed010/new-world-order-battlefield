@@ -50,12 +50,12 @@ export const DEFAULT_MAP_ID: MapId = RANDOM_MAP_ID;
  */
 export const MAP_CONTENT_DIGESTS: Readonly<Record<CountryMapId, string>> = Object.freeze({
   aus: '3dce7c66',
-  jpn: '40d28929',
+  jpn: '2fb926fd',
   deu: '7223f2e2',
-  usa: 'e9bc0528',
+  usa: '1979de38',
   gbr: 'f7913ca0',
   bra: '10d47e24',
-  rus: '47e9228b',
+  rus: '4f236a11',
   chn: '10615a7b',
   irn: 'a2bc986e',
   world: 'c3952e19',

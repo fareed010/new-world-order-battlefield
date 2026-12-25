@@ -4,7 +4,7 @@
  *   npm run balance                                       Seasoned, all pairs, both seats, five maps, one seed
  *   npm run balance -- --maps=deu,usa --seeds=1,2 --levels=medium,normal
  *   npm run balance -- --versus=normal,hard               the first level against the second, nations mirrored
- *   npm run balance -- --mirror                           the same nation on both sides: what each starting place is worth
+ *   npm run balance -- --mirror [--duels=30]              the same nation on both sides: what each starting place is worth
  *   npm run balance -- --undecided                        also name the matches nobody won
  *
  *   npm run balance -- --without=lastingOre               play without a setting, to see what it changes
@@ -85,16 +85,21 @@ function schedule(): Duel[] {
   const without = list('without', '');
   const mirror = process.argv.includes('--mirror');
   for (const mapId of list('maps', 'random,deu,usa,gbr,irn')) {
+    if (mirror) {
+      // One duel to a seed: with one seed the same side wins whoever plays, so its duels say no more than one of them.
+      for (const l of list('levels', 'normal').map(level))
+        for (let k = 1; k <= Number(flag('duels', '30')); k++) {
+          const c = nations[k % nations.length];
+          out.push({ mapId, seed: 800 + k, countries: [c, c], levels: [l, l], minutes, swapped: k % 2 === 0, without });
+        }
+      continue;
+    }
     for (const seed of list('seeds', '1').map(Number)) {
       if (versus.length === 2) {
         for (const c of nations) for (const levels of [[versus[0], versus[1]], [versus[1], versus[0]]] as [AIDifficulty, AIDifficulty][]) out.push({ mapId, seed, countries: [c, c], levels, minutes, swapped: false, without });
         continue;
       }
       for (const l of list('levels', 'normal').map(level)) {
-        if (mirror) {
-          for (const c of nations) for (const swapped of [false, true]) out.push({ mapId, seed, countries: [c, c], levels: [l, l], minutes, swapped, without });
-          continue;
-        }
         for (const a of nations) for (const b of nations) if (a !== b) out.push({ mapId, seed, countries: [a, b], levels: [l, l], minutes, swapped: false, without });
       }
     }
@@ -154,12 +159,14 @@ const FAIR_START = [35, 65] as const;
 function reportStarts(results: Result[]): void {
   console.log('same nation on both sides: wins of the first starting place, %');
   for (const mapId of [...new Set(results.map((r) => r.mapId))].sort()) {
-    const cells = [...new Set(results.map((r) => r.levels[0]))].map((l) => {
-      const rs = results.filter((r) => r.mapId === mapId && r.levels[0] === l);
+    const here = results.filter((r) => r.mapId === mapId);
+    const cell = (name: string, rs: Result[], judged: boolean) => {
       const won = rs.reduce((n, r) => n + (r.winner < 0 ? 0.5 : (r.winner === 0) !== r.swapped ? 1 : 0), 0);
       const pct = Math.round((100 * won) / rs.length);
-      return `${l} ${String(pct).padStart(3)} (${won}/${rs.length}, noise +-${Math.round(50 / Math.sqrt(rs.length))})${pct < FAIR_START[0] || pct > FAIR_START[1] ? ' UNEVEN' : ''}`;
-    });
+      return `${name} ${String(pct).padStart(3)} (${won}/${rs.length}, noise +-${Math.round(50 / Math.sqrt(rs.length))})${judged && (pct < FAIR_START[0] || pct > FAIR_START[1]) ? ' UNEVEN' : ''}`;
+    };
+    // The level swings it both ways by where the first waves meet: the map is judged by all its duels together.
+    const cells = [...[...new Set(here.map((r) => r.levels[0]))].map((l) => cell(l, here.filter((r) => r.levels[0] === l), false)), cell('all', here, true)];
     console.log(`  ${mapId.padEnd(10)}${cells.join('   ')}`);
   }
 }
