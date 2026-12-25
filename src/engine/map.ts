@@ -2,7 +2,7 @@
  * Deterministic procedural map generation from the match seed (Mulberry32 only).
  */
 
-import { MAP_TILE_CHARS, type MapDefinition } from '@/config/maps/types';
+import { MAP_TILE_CHARS, type MapDefinition, type MapSpawn } from '@/config/maps/types';
 import type { TilePos } from '@/shared/types';
 import { BASE_CLEAR_RADIUS, MAX_SPAWNS } from './constants';
 import type { Mulberry32 } from './prng';
@@ -54,7 +54,7 @@ const CHAR_TO_TERRAIN: Readonly<Record<string, number>> = {
  * Build the engine grid from a static map definition (scripts/generateCountryMap.ts output).
  * Pure integer data; consumes no randomness. Ore tiles get their field's amountPerTile, scaled.
  */
-export function loadMapDefinition(def: MapDefinition): GeneratedMap {
+export function loadMapDefinition(def: MapDefinition, starts: readonly MapSpawn[] = def.spawns): GeneratedMap {
   const { width, height } = def;
   const tiles = new Uint8Array(width * height);
   const ore = new Uint16Array(width * height);
@@ -78,7 +78,7 @@ export function loadMapDefinition(def: MapDefinition): GeneratedMap {
     if (amt > 0) ore[i] = Math.min(65535, amt);
     else tiles[i] = Terrain.Grass;
   }
-  const spawns = [...def.spawns].sort((a, b) => a.slot - b.slot).map(({ x, y, home }) => ({ x, y, ...(home !== undefined && { home }) }));
+  const spawns = [...starts].sort((a, b) => a.slot - b.slot).map(({ x, y, home }) => ({ x, y, ...(home !== undefined && { home }) }));
   return { width, height, tiles, ore, spawns };
 }
 

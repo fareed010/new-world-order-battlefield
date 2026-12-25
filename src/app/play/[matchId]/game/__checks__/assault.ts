@@ -30,11 +30,11 @@ const column: StartMarch = (host, ids, target) => ({
 });
 
 // Between the first and the last tenth of the army at the enemy's base. How long depends on what stands there (the nations'
-// bonuses of loop 113 give this base more), so the column that meets the same base is the measure: 31-53 s, the line 9-28 s.
+// bonuses of loop 113 give this base more), so the column that meets the same base is the measure. On Germany, where the way is long.
 for (const [level, size, after] of [['easy', 40, 8], ['easy', 60, 10], ['medium', 40, 8], ['medium', 60, 10]] as const) {
-  const runs = [1, 2, 3].map((seed) => sendArmy({ seed, mapId: 'usa', level, size, after }));
+  const runs = [1, 2, 3].map((seed) => sendArmy({ seed, mapId: 'deu', level, size, after }));
   const gap = middle(runs.map((r) => r.gap));
-  const alone = middle([1, 2, 3].map((seed) => sendArmy({ seed, mapId: 'usa', level, size, after, march: column }).gap));
+  const alone = middle([1, 2, 3].map((seed) => sendArmy({ seed, mapId: 'deu', level, size, after, march: column }).gap));
   assert(runs.every((r) => r.arrived >= 5) && gap >= 0 && gap <= 30 && gap <= 0.75 * alone, `${size} units against ${level} reach the base over ${runs.map((r) => r.gap.toFixed(0)).join(', ')} s, in a column ${alone.toFixed(0)} s`);
   assert(runs.every((r) => r.together >= 0.5), `${size} units against ${level} go in with ${runs.map((r) => Math.round(100 * r.together)).join(', ')}% in line`);
   if (level === 'easy') assert(middle(runs.map((r) => r.left)) >= size / 2, `${size} units lose to Recruit's base`);
@@ -52,7 +52,7 @@ for (const [level, size, after] of [['easy', 40, 8], ['easy', 60, 10], ['medium'
     };
     return { begin: () => { const sent = march.begin(); look(); return sent; }, step: () => { const news = march.step(); look(); return news; }, get gathering() { return march.gathering; } };
   };
-  sendArmy({ seed: 1, mapId: 'usa', level: 'easy', size: 40, after: 1, march: watched });
+  sendArmy({ seed: 1, mapId: 'deu', level: 'easy', size: 40, after: 1, march: watched });
   assert(lines.length >= 2 && lines.every((d, i) => i === 0 || d < lines[i - 1]) && Math.abs(lines.at(-1)! - LINE_TILES) <= 1, `the army forms lines ${lines.map((d) => d.toFixed(0)).join(', ')} tiles short of the enemy`);
 }
 
@@ -63,7 +63,7 @@ for (const [level, size, after] of [['easy', 40, 8], ['easy', 60, 10], ['medium'
     const march = new Assault({ ...host, order: () => true }, ids, target);
     return { begin: () => march.begin(), step: () => { const news = march.step(); went ||= !!news; return news; }, get gathering() { return march.gathering; } };
   };
-  sendArmy({ seed: 1, mapId: 'usa', level: 'easy', size: 12, after: 1, march: held });
+  sendArmy({ seed: 1, mapId: 'deu', level: 'easy', size: 12, after: 1, march: held });
   assert(went, 'an army that comes no nearer forms its line again and again');
 }
 

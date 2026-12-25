@@ -161,7 +161,7 @@ import {
   UNLOAD_TICKS,
 } from './constants';
 import { enrichHomeOre, generateMap, loadMapDefinition } from './map';
-import { assignSpawns, getMapDefinition, isMapId, RANDOM_MAP_ID } from '@/config/maps';
+import { assignSpawns, getMapDefinition, isMapId, RANDOM_MAP_ID, startsOf } from '@/config/maps';
 import { HASH_SEED, clampInt, finalizeHash, hashInt, hashString, isqrt } from './math';
 import { Pathfinder, computeComponents } from './pathfinding';
 import { AIM_ONE, activeAbility, mendsAlone, sideHit, aimMiss, coverBetween, coverOf, drivePose, driveSpeed, facingOfHeading, fliesOver, handWeapon, hullsInWay, keepOff, turnHeading, headingCos, headingOf, headingSin, rangedPct, stepDrive, TRIG_ONE, type Cover, type DriveAim } from './drive';
@@ -376,7 +376,7 @@ export class Simulation {
     // Country maps are static data; anything else (incl. unknown ids) falls back to the seeded procedural map.
     const map =
       isMapId(config.mapId) && config.mapId !== RANDOM_MAP_ID
-        ? loadMapDefinition(getMapDefinition(config.mapId))
+        ? loadMapDefinition(getMapDefinition(config.mapId), startsOf(getMapDefinition(config.mapId), config.finalRules === true))
         : generateMap(this.prng, MAP_WIDTH, MAP_HEIGHT);
     const n = map.width * map.height;
     this.pathfinder = new Pathfinder(map.width, map.height);

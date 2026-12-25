@@ -2,7 +2,7 @@
 
 import { ClampToEdgeWrapping, DataTexture, Group, LinearFilter, LinearMipmapLinearFilter, RedFormat, type Texture, type Vector3 } from 'three';
 import { SUBTILES_PER_TILE } from '@/engine';
-import { getMapDefinition } from '@/config/maps';
+import { getMapDefinition, type MapDefinition } from '@/config/maps';
 import { COUNTRY_MAP_IDS, type CountryMapId } from '@/config/maps/catalog';
 import type { Frame, ModuleContext, RayHit, Terrain } from '../contract';
 import { breathe, offThread } from '../offthread';
@@ -232,6 +232,11 @@ function seedOf(mapId: string): number {
   return h & 0xffff;
 }
 
+/** Every place a nation may start at, in matches of today and in recorded ones. */
+function sitesOf(def: MapDefinition): MapDefinition['spawns'] {
+  return [...def.spawns, ...(def.starts ?? []).filter((s) => !def.spawns.some((o) => o.x === s.x && o.y === s.y))];
+}
+
 export async function create(ctx: ModuleContext): Promise<Terrain> {
   const { state, mapId, quality } = ctx;
   const country = (COUNTRY_MAP_IDS as readonly string[]).includes(mapId) ? (mapId as CountryMapId) : null;
@@ -239,7 +244,7 @@ export async function create(ctx: ModuleContext): Promise<Terrain> {
   const seed = seedOf(mapId);
   const climate = climateOf(mapId);
   const living = livingOf(mapId);
-  const job: SurveyJob = { mapId, map: { width: state.width, height: state.height, tiles: state.tiles }, real: country !== null, spawns: country ? getMapDefinition(country).spawns : [], climate, living, seed };
+  const job: SurveyJob = { mapId, map: { width: state.width, height: state.height, tiles: state.tiles }, real: country !== null, spawns: country ? sitesOf(getMapDefinition(country)) : [], climate, living, seed };
   const [ground, detail, atlas] = await Promise.all([
     offThread(() => new Worker(new URL('./survey.worker.ts', import.meta.url), { type: 'module' }), job, survey),
     loadDetail(quality, anisotropy),

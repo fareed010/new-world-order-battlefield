@@ -16,7 +16,7 @@
 
 import { PLAYABLE_COUNTRY_IDS } from '@/config/countries';
 import { MAP_GLOBE_LOCATIONS } from '@/config/countryFacts';
-import { COUNTRY_MAP_IDS, MAP_CONTENT_DIGESTS, WORLD_MAP_ID, assignSpawns, getMapCatalogEntry, getMapDefinition, type CountryMapId } from '@/config/maps';
+import { COUNTRY_MAP_IDS, MAP_CONTENT_DIGESTS, WORLD_MAP_ID, assignSpawns, getMapCatalogEntry, getMapDefinition, startsOf, type CountryMapId, type MapDefinition } from '@/config/maps';
 import { PASSABLE_MAP_TILES } from '@/config/maps/types';
 import { analyzeMapFairness, MAP_FAIRNESS_RULES, reachableFrom, validateMapDefinition } from '@/config/maps/validate';
 import { compareCommands, type GameCommand, type MatchConfig } from '@/shared/types';
@@ -50,7 +50,27 @@ function checkCatalogAndData(): void {
     if (problems.length) fail(`${id}: invalid map: ${problems.join('; ')}`);
     const fair = analyzeMapFairness(def);
     if (fair.problems.length) fail(`${id}: unfair map: ${fair.problems.join('; ')}`);
+    if (def.starts) checkStarts(id, def);
   }
+}
+
+/** The starting places of new matches keep every rule of `spawns`; a recorded match starts where it did. */
+function checkStarts(id: CountryMapId, def: MapDefinition): void {
+  const starts = startsOf(def, true);
+  if (starts !== def.starts || startsOf(def, false) !== def.spawns) fail(`${id}: startsOf mixes up new and older matches`);
+  if (starts.length !== def.spawns.length) fail(`${id}: ${starts.length} starts for ${def.spawns.length} spawns`);
+  // A base field belongs to whoever starts nearest to where its first owner did.
+  const nearest = (s: { x: number; y: number }) => starts.reduce((a, b) => ((b.x - s.x) ** 2 + (b.y - s.y) ** 2 < (a.x - s.x) ** 2 + (a.y - s.y) ** 2 ? b : a)).slot;
+  const owner = new Map(def.spawns.map((s) => [s.slot, nearest(s)] as const));
+  const moved: MapDefinition = { ...def, spawns: starts, oreFields: def.oreFields.map((o) => ({ ...o, nearSlot: o.nearSlot === null ? null : owner.get(o.nearSlot)! })) };
+  const problems = [...validateMapDefinition(moved), ...analyzeMapFairness(moved).problems];
+  if (problems.length) fail(`${id}: starts: ${problems.join('; ')}`);
+  const at = (finalRules: boolean) => {
+    const sim = new Simulation({ matchId: 'STARTS', matchSeed: 1, tickRateHz: 20, inputDelayTicks: 1, mapId: id, finalRules, players: [0, 1].map((i) => ({ id: `n-${i}`, name: `N${i}`, slot: i, countryId: 'usa' as const })) });
+    return sim.state.players.map((p) => `${p.spawn.x},${p.spawn.y}`).join(' ');
+  };
+  const want = (list: typeof starts) => [0, 1].map((i) => list.find((s) => s.slot === i)!).map((s) => `${s.x},${s.y}`).join(' ');
+  if (at(true) !== want(starts) || at(false) !== want(def.spawns)) fail(`${id}: a new match starts at ${at(true)}, an older one at ${at(false)}`);
 }
 
 function checkTheatres(): void {

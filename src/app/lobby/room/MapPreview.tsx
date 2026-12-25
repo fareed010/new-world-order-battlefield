@@ -61,8 +61,8 @@ export default function MapPreview({ mapId, markers, label }: { mapId: string; m
     let cancelled = false;
     void import('@/config/maps').then((m) => {
       const d = m.getMapDefinition(mapId as Parameters<typeof m.getMapDefinition>[0]);
-      cache.set(mapId, d);
-      if (!cancelled) setDef(d);
+      cache.set(mapId, { ...d, spawns: m.startsOf(d, true) });
+      if (!cancelled) setDef(cache.get(mapId)!);
     });
     return () => {
       cancelled = true;

@@ -82,6 +82,8 @@ export interface MapDefinition {
   /** `height` strings of `width` chars, row-major from the top (north). See MAP_TILE_CHARS. */
   rows: string[];
   spawns: MapSpawn[];
+  /** Where nations start with MatchConfig.finalRules, if not at `spawns` (startsOf): there two equal nations win as often. */
+  starts?: MapSpawn[];
   oreFields: MapOreField[];
   /** Named sea crossings (the world map). */
   crossings?: MapCrossing[];

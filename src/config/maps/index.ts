@@ -11,7 +11,7 @@
  * them with --balanced-ore.
  * The world map comes from scripts/generateWorldMap.ts.
  */
-import type { MapDefinition } from './types';
+import type { MapDefinition, MapSpawn } from './types';
 import type { CountryMapId } from './catalog';
 import aus from './aus.json';
 import bra from './bra.json';
@@ -43,4 +43,9 @@ const DEFINITIONS: Readonly<Record<CountryMapId, MapDefinition>> = {
 
 export function getMapDefinition(id: CountryMapId): MapDefinition {
   return DEFINITIONS[id];
+}
+
+/** The starting places of a match: every new one has MatchConfig.finalRules. */
+export function startsOf(def: MapDefinition, finalRules: boolean): MapSpawn[] {
+  return (finalRules && def.starts) || def.spawns;
 }
