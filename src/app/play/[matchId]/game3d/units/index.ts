@@ -22,10 +22,12 @@ import { readInstruments } from './instruments';
 import type { Lod } from './kit';
 import { forge, geometryOf, type Shape } from './forge';
 import { MODELS, modelOf, shapeOf } from './models';
+import type { UnitModel } from './models/model';
 import { noiseTexture } from './noise';
 import { HEADING_YAW, UnitRig } from './rig';
 import { MOST, Room, type Body } from './room';
 import { unitMaterials, type SharedUniforms } from './shader';
+import { WayClear } from './wayClear';
 import { Wrecks, type Cause } from './wrecks';
 
 /** Workers that build the models. */
@@ -104,6 +106,9 @@ interface Held extends Drawn {
   march: March | null;
 }
 
+/** Height of a model's roof, in tiles. */
+const heightOf = (model: UnitModel): number => model.eye[1] * model.scale * 1.08;
+
 /** It is exactly where somebody takes it. */
 const steered = (e: Entity, frame: Frame): boolean => e.transportId !== null || e.id === frame.drive?.unitId || !!e.drive;
 
@@ -141,6 +146,8 @@ export class Units implements UnitVisuals {
   /** The unit somebody looks out of, and where his eye is. */
   private rider: Held | null = null;
   private readonly riderEye = new Vector3();
+  private readonly way = new WayClear();
+  private dt = 0;
   private frameNo = 0;
   /** Times life size this frame, and how far the player is from the ground's own view of things: 0 on a unit, 1 above them all. */
   private readonly grown = { foot: 1, machine: 1, aloft: 1 };
@@ -236,7 +243,7 @@ export class Units implements UnitVisuals {
   sizeOf(typeId: string): { readonly radius: number; readonly height: number } | undefined {
     let s = this.sizes.get(typeId);
     const model = MODELS[typeId];
-    if (!s && model) this.sizes.set(typeId, (s = { radius: model.radius * model.scale, height: model.eye[1] * model.scale * 1.08 }));
+    if (!s && model) this.sizes.set(typeId, (s = { radius: model.radius * model.scale, height: heightOf(model) }));
     return s;
   }
 
@@ -264,6 +271,11 @@ export class Units implements UnitVisuals {
   /** Whether a unit was left out of the last picture for filling the rider's near space. */
   tooNear(id: EntityId): boolean {
     return this.held.get(id)?.tooNear ?? false;
+  }
+
+  /** How much of a unit was in the last picture: less than 1 where it stands between the player and the unit he rides. */
+  shareDrawn(id: EntityId): number {
+    return this.held.get(id)?.shown ?? 0;
   }
 
   /** The animation state of a unit in sight, for the showcase scenes. */
@@ -312,6 +324,10 @@ export class Units implements UnitVisuals {
       rig.update(e, frame, ctx, this.whereDrawn);
     }
     if (this.rider) this.lookOut(this.rider, frame.view);
+    this.dt = frame.dt;
+    const ridden = frame.view.mode === 'third' && frame.view.followId !== null ? this.held.get(frame.view.followId) : undefined;
+    if (ridden && ridden.rig.seenFrame === this.frameNo) this.way.watch(eye, ridden.rig.pose, ridden.batch.body, heightOf(ridden.rig.model));
+    else this.way.rest();
     for (let i = 0; i < frame.units.length; i++) {
       const e = frame.units[i];
       const h = this.rows[i];
@@ -330,7 +346,9 @@ export class Units implements UnitVisuals {
       if (h.inside) readInstruments(frame, e, rig, Math.max(ctx.terrain.waterLevel, ctx.terrain.heightAt(rig.pose.x, rig.pose.z)), model.turret !== null && model.eyeOn === undefined);
       h.grow = model.motion === 'foot' ? this.grown.foot : this.grown.machine;
       let seen = this.inPicture(h);
+      h.shown = h.foe || h === ridden ? 1 : this.way.fade(h.shown, rig.pose, h.batch.body, heightOf(model), frame.dt);
       if (seen === null) continue;
+      if (h.shown === 0) seen = false;
       if (inside !== null && !h.inside && this.fillsNearSpace(h)) seen = false;
       h.team = this.team(frame.colorOf(e.ownerId));
       h.damage = 1 - Math.max(0, e.hp) / Math.max(1, e.maxHp);
@@ -571,7 +589,7 @@ export class Units implements UnitVisuals {
     const [c, s] = [Math.cos(pose.yaw), Math.sin(pose.yaw)];
     const along = Math.max(0, Math.abs(dx * c + dz * s - body.ahead) - body.long);
     const across = Math.max(0, Math.abs(dz * c - dx * s) - body.wide);
-    const over = Math.max(0, pose.y - eye.y, eye.y - pose.y - model.eye[1] * model.scale * 1.08);
+    const over = Math.max(0, pose.y - eye.y, eye.y - pose.y - heightOf(model));
     const room = (flight ? NEAR_SPACE.air : NEAR_SPACE.ground) * (h.tooNear ? NEAR_SPACE.again : 1);
     h.tooNear = along * along + across * across + over * over < room * room;
     return h.tooNear;
@@ -592,8 +610,9 @@ export class Units implements UnitVisuals {
     // What lies on its side is that much thicker as well.
     const up = pose.y - Math.max(terrain.waterLevel, terrain.heightAt(pose.x, pose.z));
     h.lift = (h.grow - 1) * MathUtils.clamp(up, 0, model.radius * model.scale);
+    h.shown = this.way.fade(h.shown, pose, h.batch.body, heightOf(model), this.dt);
     const seen = this.inPicture(h);
-    if (seen !== null) h.batch.add(h, this.detail(this.ctx.camera.position, WRECK_CARE), seen);
+    if (seen !== null) h.batch.add(h, this.detail(this.ctx.camera.position, WRECK_CARE), seen && h.shown > 0);
   };
 
   /** The last shot at a unit, if the player saw both ends of it. */
@@ -631,7 +650,7 @@ export class Units implements UnitVisuals {
     // A unit that comes back into sight starts afresh where it is now, not where it was lost.
     if (!h || h.rig.seenFrame < this.frameNo - 1) {
       const batch = this.batch(e.typeId, this.nation(e.ownerId, frame).army);
-      h = { id: e.id, ownerId: e.ownerId, typeId: e.typeId, foe: false, batch, x: 0, z: 0, hp: e.hp, flared: -100, looks: 0, tooNear: false, landing: batch.model.motion === 'helicopter' ? new Landing() : null, march: batch.model.motion === 'foot' ? new March() : null, rig: new UnitRig(batch.model, e.id), team: 0, nation: 0, damage: 0, load: 0, light: 0, inside: false, grow: 1, lift: 0 };
+      h = { id: e.id, ownerId: e.ownerId, typeId: e.typeId, foe: false, batch, x: 0, z: 0, hp: e.hp, flared: -100, looks: 0, tooNear: false, landing: batch.model.motion === 'helicopter' ? new Landing() : null, march: batch.model.motion === 'foot' ? new March() : null, rig: new UnitRig(batch.model, e.id), team: 0, nation: 0, damage: 0, load: 0, light: 0, inside: false, grow: 1, lift: 0, shown: 1 };
       this.held.set(e.id, h);
     }
     if (h.ownerId !== e.ownerId) {

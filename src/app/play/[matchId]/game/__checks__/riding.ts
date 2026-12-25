@@ -11,6 +11,7 @@ import type { MatchConfig } from '@/shared/types';
 import { airliftRefusal } from '@/engine/airlift';
 import { LandingGround } from '../airliftPlan';
 import { frontRide } from '../rideChoice';
+import { Squad } from '../squad';
 import type { BattleView } from '../../game3d/BattleView';
 
 const g = globalThis as unknown as Record<string, unknown>;
@@ -235,6 +236,20 @@ async function main(): Promise<void> {
   press('3');
   run(3);
   views.squad.dismiss();
+  {
+    // A large squad gets several places to go to: sent to one or two, its tanks would drive into each other.
+    const tanks = Array.from({ length: 36 }, (_, i) => ({ ...mate, id: 9000 + i, x: (20 + (i % 6)) * S, y: (20 + Math.floor(i / 6)) * S, hp: 1, transportId: null, drive: undefined }) as unknown as Entity);
+    const sent: { to: string; units: number }[] = [];
+    const squad = new Squad({
+      sim: { getEntity: () => undefined, getUnitDef: () => ({ weapon: {} }), tick: 0, state: { width: 64, height: 64 } } as never,
+      driveable: () => tanks,
+      order: (cmd) => (cmd.type === 'MOVE' && sent.push({ to: `${cmd.target.x},${cmd.target.y}`, units: cmd.unitIds.length }), true),
+      sees: () => true,
+    });
+    const told = squad.give('follow', { unitId: 1, x: 23, z: 23, yaw: 0 }, null, { x: 23, z: 23 });
+    check(told === 36 && sent.reduce((n, o) => n + o.units, 0) === 36, `of 36 followers ${told} are told where to go, in orders for ${sent.map((o) => o.units).join(', ')}`);
+    check(new Set(sent.map((o) => o.to)).size === sent.length && sent.every((o) => o.units <= 7), `too many followers are sent to one place: ${sent.map((o) => `${o.units} to ${o.to}`).join('; ')}`);
+  }
   distant.order = 'idle';
   distant.path = [];
   place(distant, bx + 2, by - 13);

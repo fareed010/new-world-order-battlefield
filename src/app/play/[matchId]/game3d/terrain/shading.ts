@@ -197,33 +197,35 @@ vec3 fogOfWar(vec3 color, float seen, vec2 p, float form) {
   return mix(mix(mix(unknown, uMist, uAtEyeLevel), color, smoothstep(0.08, 0.46, seen)), far, beyond);
 }
 vec3 fogOfWar(vec3 color, float seen, vec2 p) { return fogOfWar(color, seen, p, 1.0); }
-// How much a plant leaves free of the line from the eye to a point: 0 = its crown hides it. foot = where it stands and how tall.
-float clearOf(vec4 foot, vec3 end) {
+// How much a crown leaves free of the line from the eye to a point: 0 = it hides it. crown = the middle of it on the ground
+// and how tall it is there; wide = the height of the whole plant, which tells how far it spreads.
+float clearOf(vec4 crown, float wide, vec3 end) {
   vec3 way = end - cameraPosition;
-  float t = clamp(dot(foot.xz - cameraPosition.xz, way.xz) / max(dot(way.xz, way.xz), 0.01), 0.0, 1.0);
-  float gap = distance(foot.xz, cameraPosition.xz + way.xz * t);
-  float reach = 0.06 + 0.32 * foot.w;
-  float over = cameraPosition.y + way.y * t - foot.y - foot.w;
+  float t = clamp(dot(crown.xz - cameraPosition.xz, way.xz) / max(dot(way.xz, way.xz), 0.01), 0.0, 1.0);
+  float gap = distance(crown.xz, cameraPosition.xz + way.xz * t);
+  float reach = 0.06 + 0.32 * wide;
+  float over = cameraPosition.y + way.y * t - crown.y - crown.w;
   return max(max(smoothstep(reach, reach + 0.06, gap), smoothstep(0.0, 0.06, over)), smoothstep(0.96, 1.0, t));
 }
 // The same for the middle of the view, which widens with distance: 0 = the crown stands before what is round the crosshair.
-float besideGaze(vec4 foot) {
+float besideGaze(vec4 crown, float wide) {
   vec3 way = uGaze.xyz - cameraPosition;
   float reach = max(length(way.xz), 0.1);
-  float along = dot(foot.xz - cameraPosition.xz, way.xz) / reach;
-  float gap = distance(foot.xz, cameraPosition.xz + way.xz / reach * along);
-  float wide = 0.3 * foot.w + 0.09 * along;
-  float over = cameraPosition.y + way.y * along / reach - 0.07 * along - foot.y - foot.w;
-  return max(max(smoothstep(wide, wide + 0.1 + 0.05 * along, gap), smoothstep(-0.05, 0.05, over)), max(step(along, 0.0), smoothstep(reach - 0.5, reach, along)));
+  float along = dot(crown.xz - cameraPosition.xz, way.xz) / reach;
+  float gap = distance(crown.xz, cameraPosition.xz + way.xz / reach * along);
+  float room = 0.3 * wide + 0.09 * along;
+  float over = cameraPosition.y + way.y * along / reach - 0.07 * along - crown.y - crown.w;
+  return max(max(smoothstep(room, room + 0.1 + 0.05 * along, gap), smoothstep(-0.05, 0.05, over)), max(step(along, 0.0), smoothstep(reach - 0.5, reach, along)));
 }
-// A plant goes or stays as a whole: one that lost only the leaves in the way would be a bare pole.
-float standing(vec4 foot) {
+// How much of a crown may be drawn while somebody rides a unit: 0 = it is in his way.
+float standing(vec4 crown, float wide) {
   if (uRider.w < 0.5) return 1.0;
-  float left = clearOf(foot, uRider.xyz);
-  // An eye inside a crown sees nothing else.
-  left = min(left, smoothstep(0.14, 0.2, distance(foot.xz, cameraPosition.xz) - 0.32 * foot.w));
-  if (uGaze.w > 0.0) left = min(left, mix(1.0, besideGaze(foot), uGaze.w));
-  return uQuarry.w > 0.0 ? min(left, mix(1.0, clearOf(foot, uQuarry.xyz), uQuarry.w)) : left;
+  float left = clearOf(crown, wide, uRider.xyz);
+  // An eye inside a crown sees nothing else, and nobody sees a unit inside one.
+  left = min(left, smoothstep(0.14, 0.2, distance(crown.xz, cameraPosition.xz) - 0.32 * wide));
+  left = min(left, smoothstep(0.0, 0.06, distance(crown.xz, uRider.xz) - 0.32 * wide));
+  if (uGaze.w > 0.0) left = min(left, mix(1.0, besideGaze(crown, wide), uGaze.w));
+  return uQuarry.w > 0.0 ? min(left, mix(1.0, clearOf(crown, wide, uQuarry.xyz), uQuarry.w)) : left;
 }
 // How much of its height a plant keeps while the player looks down: trees duck for whoever is among them, and what grows no
 // higher than a soldier stays as it is. See-through ones would be a cloud of dots over him.

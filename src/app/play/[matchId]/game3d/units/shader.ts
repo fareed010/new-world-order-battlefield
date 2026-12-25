@@ -9,7 +9,7 @@
  *   iA  turret yaw, barrel pitch, recoil in metres, rotor and radar angle   (soldiers: twist, aim pitch, how the ground rises ahead, and to the right)
  *   iB  distance rolled left, right, steering angle, load 0..1            (soldiers: clip row, clip row, mix, -)
  *   iC  hull sway: pitch, roll, heave in metres; damage 0..1, or for a wreck WRECK.* plus how solid it still is
- *   iD  packed team colour, camouflage index (+ FOE), seed 0..1, marking light 0..1 (wreck: glowing heat, -1 = not burnt)
+ *   iD  packed team colour, camouflage index (+ FOE, + FADED), seed 0..1, marking light 0..1 (wreck: glowing heat, -1 = not burnt)
  */
 
 import { DoubleSide, MeshBasicMaterial, MeshDepthMaterial, MeshStandardMaterial, Vector3, type DataTexture, type IUniform, type WebGLProgramParametersWithUniforms } from 'three';
@@ -21,6 +21,8 @@ import { FINISH, HELM_TILT, PART } from './kit';
 export const WRECK = { whole: 2, hull: 4, turret: 6 } as const;
 /** Added to the camouflage index of an enemy. */
 export const FOE = 32;
+/** Added to it for every sixteenth that has faded out of the player's way. */
+export const FADED = { each: 64, steps: 16 } as const;
 
 const VERTEX_PARS = /* glsl */ `
 attribute vec4 aColor;
@@ -232,6 +234,9 @@ void shadeUnit(inout vec3 c) {
 #endif
   float damage = vUnit.y;
   int nation = int(vUnit.z + 0.5);
+  int faded = nation / ${FADED.each};
+  nation -= faded * ${FADED.each};
+  if (faded > 0 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) < float(faded) / ${FADED.steps.toFixed(1)}) discard;
   bool foe = nation >= ${FOE};
   if (foe) nation -= ${FOE};
   bool wreck = damage > 1.5;

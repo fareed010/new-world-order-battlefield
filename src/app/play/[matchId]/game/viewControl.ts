@@ -443,12 +443,11 @@ export class ViewControl {
       this.ridden.clear();
       this.host.closeBuild();
     }
-    if (!hasRidden.get()) {
-      hasRidden.set(true);
-      // The first look goes to where something is up, not to wherever the unit was parked.
-      const goal = this.goal();
-      if (goal) this.pilot.lookYaw = Math.atan2(goal.y - this.pilot.drive.z, goal.x - this.pilot.drive.x);
-    }
+    if (!hasRidden.get()) hasRidden.set(true);
+    // The first look goes to where something is up, not to wherever the unit was parked.
+    const { x, z } = this.pilot.drive;
+    const up = this.nearestFoe(x, z) ?? (was ? null : this.goal());
+    if (up) this.pilot.lookYaw = Math.atan2(up.y - z, up.x - x);
     this.ridden.add(unit.id);
     this.host.select(unit.id);
     // A key still down belongs to the unit just left: it must be pressed again to steer this one.
@@ -828,8 +827,16 @@ export class ViewControl {
     const was = this.stood;
     this.stood = { id: u.id, x: u.x, y: u.y };
     if (was?.id !== u.id || Math.hypot(u.x - was.x, u.y - was.y) < LEAP_TILES * SUBTILES_PER_TILE) return;
-    const { sim, nationId } = this.host;
     const [x, z] = [u.x / SUBTILES_PER_TILE, u.y / SUBTILES_PER_TILE];
+    const away = (at: { x: number; y: number }) => Math.hypot(at.x - x, at.y - z);
+    const to = this.nearestFoe(x, z) ?? this.host.landmarks().filter((l) => l.kind === 'enemy').sort((a, b) => away(a) - away(b))[0];
+    if (to) p.face(Math.atan2(to.y - z, to.x - x));
+  }
+  private stood: { id: EntityId; x: number; y: number } | null = null;
+
+  /** The nearest enemy in sight, in tiles; null = none near. */
+  private nearestFoe(x: number, z: number): { x: number; y: number } | null {
+    const { sim, nationId } = this.host;
     let to: { x: number; y: number } | null = null;
     let least = FOE_NEAR;
     const nearer = (at: { x: number; y: number }) => {
@@ -837,13 +844,8 @@ export class ViewControl {
       if (d < least) [to, least] = [at, d];
     };
     for (const e of sim.state.entities) if (e.hp > 0 && e.transportId === null && sim.isHostile(nationId, e.ownerId) && !sim.isTechStructure(e) && this.host.sees(e)) nearer({ x: (e.x / SUBTILES_PER_TILE) + (e.kind === 'structure' ? e.tileW / 2 : 0), y: (e.y / SUBTILES_PER_TILE) + (e.kind === 'structure' ? e.tileH / 2 : 0) });
-    if (!to) {
-      least = Infinity;
-      for (const l of this.host.landmarks()) if (l.kind === 'enemy') nearer(l);
-    }
-    if (to) p.face(Math.atan2((to as { y: number }).y - z, (to as { x: number }).x - x));
+    return to;
   }
-  private stood: { id: EntityId; x: number; y: number } | null = null;
 
   private takeOver(id: EntityId): void {
     const unit = this.host.driveable().find((e) => e.id === id);

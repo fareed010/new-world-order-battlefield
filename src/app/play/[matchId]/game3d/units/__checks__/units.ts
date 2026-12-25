@@ -21,6 +21,7 @@ import { checkFooting, checkMotion } from './motion';
 import { checkRider } from './rider';
 import { checkSightline } from './sightline';
 import { checkStance } from './stance';
+import { checkWayClear } from './wayClear';
 import { checkWreck } from './wrecks';
 
 /** Most triangles a model may use close up, at middle distance and far away. */
@@ -177,6 +178,7 @@ checkColumn();
 checkFormation();
 checkRider();
 checkSightline();
+checkWayClear();
 console.log(`units: ${types.size} models sound, ${[...types.keys()].filter((id) => MODELS[id].armies).length} of them in ${ARMIES.length} national builds`);
 // The units module opens a message port of its own (offthread.ts), which would keep this process waiting.
 process.exit(0);

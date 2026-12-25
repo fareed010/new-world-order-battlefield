@@ -22,7 +22,7 @@ class Builder {
   private readonly uv: number[] = [];
   /** x = sway in the wind, y = light reaching this leaf. */
   private readonly leaf: number[] = [];
-  /** The point a card shrinks to and its flat side; zero for wood, which never does. */
+  /** The point a leaf shrinks to (wood: its own place), and the flat side of a card that also does when seen along its edge. */
   private readonly pivot: number[] = [];
   private readonly flat: number[] = [];
   private readonly index: number[] = [];
@@ -104,7 +104,7 @@ class Builder {
         const p = add(add(mid, side, e * half), face, -Math.abs(e) * half * fold);
         const s = shade(p);
         // Each side takes some of its own slope, or the fold would not show in the light.
-        return this.vertex(p, unit(add(s.n, side, e * 0.35)), cell, e / 2 + 0.5, 1 - t, sway * (0.3 + 0.7 * t), s.light * (e ? 1 : 0.82));
+        return this.vertex(p, unit(add(s.n, side, e * 0.35)), cell, e / 2 + 0.5, 1 - t, sway * (0.3 + 0.7 * t), s.light * (e ? 1 : 0.82), root);
       });
       if (before) for (const c of [0, 1]) this.index.push(before[c], before[c + 1], row[c], before[c + 1], row[c + 1], row[c]);
       before = row;

@@ -130,7 +130,6 @@ export class Flora {
     attribute vec3 facing;
     varying vec2 vLeaf;
     varying vec4 vLook;
-    varying float vTree;
     varying vec3 vAt;
     ${TILE_GLSL}
     ${PLACE_GLSL}
@@ -140,6 +139,19 @@ export class Flora {
       vec3 toEye = cameraPosition - (placeTurn(pivot) * place.w + place.xyz);
       float turned = abs(dot(placeTurn(facing), toEye)) / max(length(toEye), 0.001);
       return mix(pivot, p, smoothstep(0.06, 0.26, turned));
+    }
+    // How much of the plant may be drawn: of a felled one, wherever along its length something is in the way.
+    float inTheWay() {
+      if (pose.z < 0.0) return standing(place, place.w);
+      float t = clamp((uTime - pose.z) / 0.75, 0.0, 1.0);
+      vec4 fallen = vec4(cos(pose.w), 0.0, sin(pose.w), 0.0) * place.w * t * t;
+      vec4 crown = vec4(place.xyz, place.w * mix(1.0, 0.45, t * t));
+      return min(standing(crown + fallen * 0.35, place.w), min(standing(crown + fallen * 0.65, place.w), standing(crown + fallen * 0.95, place.w)));
+    }
+    // It goes leaf by leaf, each drawing back into its bough in its turn, while the whole of it shrinks: see-through it would be a screen of dots.
+    vec3 bared(vec3 p, float left) {
+      float turn = 0.6 * fract(sin(dot(pivot, vec3(12.99, 78.23, 37.72))) * 4375.85);
+      return mix(pivot, p, smoothstep(turn, turn + 0.4, left)) * smoothstep(0.0, 0.7, left);
     }
     // What sheds its leaves stands in bare twigs on snowy ground: its leaf cards show the atlas's twigs.
     float winter() { return step(2.0, pose.y) * max(mod(floor(pose.y), 2.0), step(0.5, uSnow)); }
@@ -166,15 +178,14 @@ export class Flora {
         vertexHead: Flora.vertexHead,
         vertex: {
           beginnormal_vertex: 'vec3 objectNormal = placeTurn(normal);',
-          begin_vertex: 'vec3 transformed = plantPoint(turnedAway(position));\nvAt = transformed;\nvTree = standing(place);\nvLeaf = leaf;\nvLook = vec4(fract(pose.y), mod(floor(pose.y), 2.0), tileData(place.xz).r, winter());',
+          begin_vertex: 'vec3 transformed = plantPoint(bared(turnedAway(position), inTheWay()));\nvAt = transformed;\nvLeaf = leaf;\nvLook = vec4(fract(pose.y), mod(floor(pose.y), 2.0), tileData(place.xz).r, winter());',
           uv_vertex: '@\nvMapUv = dressed(vMapUv);',
         },
-        fragmentHead: `varying vec2 vLeaf;\nvarying float vTree;\nvarying vec4 vLook;\nvarying vec3 vAt;\nuniform vec3 uSun;\n${TILE_GLSL}`,
+        fragmentHead: `varying vec2 vLeaf;\nvarying vec4 vLook;\nvarying vec3 vAt;\nuniform vec3 uSun;\n${TILE_GLSL}`,
         fragment: {
           map_fragment: /* glsl */ `
             @
             ${leafAlpha(0.08)}
-            if (vTree <= sieve() * 0.98) discard;
             // Thin twigs would break up into dots.
             diffuseColor.a *= 1.0 + 0.7 * vLook.w * step(0.001, vLeaf.x);
             // Every plant its own green: darker, yellower or duller.

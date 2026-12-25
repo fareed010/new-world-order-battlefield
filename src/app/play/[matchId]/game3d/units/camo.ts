@@ -25,7 +25,7 @@ const SCHEMES: Readonly<Record<PlayableCountryId, CamoScheme>> = {
   japan: { tones: [0x4f5c3c, 0x5d4632, 0x46533a], cover: [0.42, 0.08], pattern: 'blotch', dust: 0x7d6e55 },
   brazil: { tones: [0x4b5a33, 0x2f3a22, 0x6a5a36], cover: [0.4, 0.2], pattern: 'bands', dust: 0x8f5c3a },
   russia: { tones: [0x59634b, 0x8b8a70, 0x2f362c], cover: [0.28, 0.2], pattern: 'blotch', dust: 0x7f7460 },
-  iran: { tones: [0xb0976b, 0x82683f, 0x6d6a48], cover: [0.34, 0.16], pattern: 'digital', dust: 0xb59a72 },
+  iran: { tones: [0xa5865a, 0x3a2718, 0x5c4529], cover: [0.52, 0.24], pattern: 'bands', dust: 0xb59a72 },
 };
 
 export const CAMO_COUNT = COUNTRY_IDS.length;

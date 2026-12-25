@@ -10,7 +10,7 @@ import { FINISH, Kit, PART, type Lod } from './kit';
 import type { UnitModel } from './models/model';
 import type { UnitRig } from './rig';
 import type { Body } from './room';
-import { FOE, type UnitMaterials } from './shader';
+import { FADED, FOE, type UnitMaterials } from './shader';
 
 const START_CAPACITY = 32;
 const EXTRA = ['iA', 'iB', 'iC', 'iD'] as const;
@@ -33,6 +33,8 @@ export interface Drawn {
   grow: number;
   /** Tiles it is raised by for that, when it does not stand on its feet. */
   lift: number;
+  /** How much of it is drawn: 1 = all, less while it fades out of the player's way. */
+  shown: number;
 }
 
 /** A model's triangles without its rotor blur, and that blur alone (null: none). */
@@ -201,7 +203,7 @@ class Layer {
     if (boned) b.setXYZW(i, rig.rowA, rig.rowB, rig.rowMix, d.load);
     else b.setXYZW(i, rig.left, rig.right, rig.flight ? 1 - rig.rotor : rig.steer, d.load);
     c.setXYZW(i, rig.swayPitch, rig.swayRoll, rig.heave, d.damage);
-    e.setXYZW(i, d.team, d.nation + (d.foe ? FOE : 0), rig.seed, d.light);
+    e.setXYZW(i, d.team, d.nation + (d.foe ? FOE : 0) + FADED.each * Math.round((1 - d.shown) * FADED.steps), rig.seed, d.light);
   }
 
   dispose(): void {

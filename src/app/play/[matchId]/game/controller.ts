@@ -795,6 +795,8 @@ export function footprintUnexplored(vis: Uint8Array, width: number, height: numb
 
 /** The follow camera holds still this long after the mouse last moved over the battlefield. */
 const FOLLOW_POINTING_HOLD_MS = 1500;
+/** And this long when it rests on an object. No longer: in a battle somebody always passes under a mouse that was left there. */
+const FOLLOW_RESTING_HOLD_MS = 4000;
 /** The follow camera centres on the units within this many tiles of the army's front. */
 const FOLLOW_CLUSTER_TILES = 8;
 /** Classic controls: shown when a left-click on empty ground drops a unit selection. */
@@ -4153,13 +4155,13 @@ export class GameController {
     // Aiming a support power (playtest 11): the view holds still under the aim instead of sliding with the army.
     if (this.followCam && this.powerTarget) return;
     // Playtest 9: the view slid under a pointing cursor, so hovering or clicking a target was near
-    // impossible. While the mouse is moving over the battlefield or rests on an object, it holds still
-    // (still following: it resumes when the cursor leaves the map or rests on open ground).
+    // impossible. While the mouse is moving over the battlefield or has just come to rest on an object, it holds
+    // still (still following: it resumes soon after, or when the cursor leaves the map or rests on open ground).
     if (
       this.followCam &&
       this.mouse.inside &&
       !this.touchInput &&
-      (performance.now() - this.mouseMovedMs < FOLLOW_POINTING_HOLD_MS || this.pick(this.mouse.x, this.mouse.y))
+      (performance.now() - this.mouseMovedMs < FOLLOW_POINTING_HOLD_MS || (performance.now() - this.mouseMovedMs < FOLLOW_RESTING_HOLD_MS && this.pick(this.mouse.x, this.mouse.y)))
     ) {
       return;
     }

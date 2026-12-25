@@ -327,6 +327,18 @@ async function main() {
     f.mouseMovedMs = performance.now();
     f.followArmy(100);
     check(c.cam.x === at.x && c.cam.y === at.y && f.following, 'follow: a moving cursor over the battlefield holds the camera (still following)');
+    // Left on a unit, it holds for as long as a click takes, not for as long as somebody stands there.
+    const pick = (p as unknown as { pick: unknown }).pick;
+    Object.assign(p, { pick: () => unit });
+    f.mouseMovedMs = performance.now() - 2500;
+    f.followArmy(100);
+    check(c.cam.x === at.x && c.cam.y === at.y, 'follow: a cursor that has just come to rest on a unit holds the camera');
+    f.mouseMovedMs = performance.now() - 8000;
+    f.followArmy(100);
+    check(c.cam.x !== at.x && f.following, 'follow: a mouse left lying on the battlefield does not hold the camera for good');
+    Object.assign(p, { pick });
+    [c.cam.x, c.cam.y] = [at.x, at.y];
+    f.followCam = { ...at };
     f.mouseMovedMs = 0;
     p.mouse = { x: 0, y: 0, inside: false };
     f.followArmy(100);

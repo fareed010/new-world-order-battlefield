@@ -25,6 +25,8 @@ export const CALL_ALL = 40;
 /** How far behind and beside the leader the two halves of the squad walk, clear of the camera's place at its back, how far that place moves before it is told again, and how often at most. */
 const BEHIND = 0.9;
 const BESIDE = 1.9;
+/** Most units of a wing sent to one place, and how much farther behind and to the side the next ones go. */
+const RANK = { units: 7, behind: 1.8, beside: 0.9 } as const;
 const RENEW_TILES = 1.4;
 const RENEW_TICKS = 14;
 /** Farther behind than this a unit catches up without stopping to fight. */
@@ -233,8 +235,11 @@ export class Squad {
       const wings = this.wings(group, lead);
       for (const side of [0, 1] as const) {
         if (!wings[side].length) continue;
-        const out = side === 0 ? -BESIDE : BESIDE;
-        sent = this.move(wings[side], x - Math.sin(lead.yaw) * out, z + Math.cos(lead.yaw) * out, attackMove, spoken && !sent) || sent;
+        const [c, s] = [Math.cos(lead.yaw), Math.sin(lead.yaw)];
+        for (const { units: rank, back, out } of ranks(wings[side], lead)) {
+          const across = side === 0 ? -out : out;
+          sent = this.move(rank, x - c * back - s * across, z - s * back + c * across, attackMove, spoken && !sent) || sent;
+        }
       }
     }
     return sent;
@@ -257,6 +262,18 @@ export class Squad {
   private say(cmd: LocalCommand, spoken: boolean): boolean {
     return this.host.order(cmd, spoken);
   }
+}
+
+/** A wing in groups with a place each, the foremost units in front: sent to one place, a large one would drive into itself. */
+function ranks(wing: readonly Entity[], lead: Leader): { units: Entity[]; back: number; out: number }[] {
+  const ahead = (e: Entity) => (e.x / SUBTILES_PER_TILE - lead.x) * Math.cos(lead.yaw) + (e.y / SUBTILES_PER_TILE - lead.z) * Math.sin(lead.yaw);
+  const sorted = [...wing].sort((a, b) => ahead(b) - ahead(a) || a.id - b.id);
+  const n = Math.ceil(sorted.length / RANK.units);
+  return Array.from({ length: n }, (_, k) => ({
+    units: sorted.slice(Math.floor((k * sorted.length) / n), Math.floor(((k + 1) * sorted.length) / n)),
+    back: k * RANK.behind,
+    out: BESIDE + k * RANK.beside,
+  }));
 }
 
 function behind(lead: Leader): [number, number] {
