@@ -24,7 +24,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { NextRequest } from 'next/server';
 import { proxy, config as proxyConfig } from '@/proxy';
 import path, { join } from 'node:path';
-import { raisable, wayOut } from '../wayOut';
+import { raisable, toSell, wayOut } from '../wayOut';
 import { createElement, type ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { OperationGoal } from '@/config/campaign';
@@ -39,7 +39,7 @@ import { DERRICK_ENROUTE_TEXT, DERRICK_ORDER_TEXT, derrickIncomePerMin, derrickO
 import { Simulation as DerrickSim } from '@/engine';
 import { NEUTRAL_OWNER_ID as DERRICK_NEUTRAL } from '@/engine/constants';
 import { enemySuperweaponReadyText } from '../hudText';
-import { ALERT_VISIBLE_MS, holdAlertsForPause, alertShown, alertVisibleMs, collapseAlerts, showTouchRallyHint, ATTACK_ORDER_SHORT_TEXT, ORE_LOW_SECONDS, REBUILD_ARMY_TEXT, attackCounterText, attackLostReason, shownStrength, strengthTrainCount, unitStrength, oreLeftText, type AttackKiller, rebuildArmyWhy, TOUCH_TIP_TEXT, attackWipedText, missionShortText, missionText, regroupOfferCopy, remnantLiveText, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, attackReadyUnits, GOAL_HOLD_SECONDS, heldLateGoal, nextLateGoal, DEFEND_TURRETS, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, spreadQueue, pingEdgeArrow, queuedToastText, uncommittedCredits, compassName, losingFight, withArticle } from '../hudText';
+import { ALERT_VISIBLE_MS, holdAlertsForPause, alertShown, alertVisibleMs, collapseAlerts, showTouchRallyHint, ATTACK_ORDER_SHORT_TEXT, ORE_LOW_SECONDS, REBUILD_ARMY_TEXT, attackCounterText, attackLostReason, shownStrength, strengthTrainCount, unitStrength, oreLeftText, type AttackKiller, rebuildArmyWhy, TOUCH_TIP_TEXT, attackWipedText, missionShortText, missionText, regroupOfferCopy, remnantLiveText, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, attackReadyUnits, enemyWornBy, GOAL_HOLD_SECONDS, heldLateGoal, nextLateGoal, DEFEND_TURRETS, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, spreadQueue, pingEdgeArrow, queuedToastText, uncommittedCredits, compassName, losingFight, withArticle } from '../hudText';
 import { bearingOf } from '../driveHud';
 import ViewSwitch from '../../hud/ViewSwitch';
 
@@ -500,7 +500,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     renderToStaticMarkup(
       createElement(FieldOrders, {
         harvesters: 2, armyCount: 5, radar: 'online', enemyDirection: 'east', touch: false, credits: 1004, attackArmyCount: 4,
-        onBuild: () => {}, onTrain: () => {}, onSell: () => {}, onAttack: () => {}, onCancelQueues: () => {},
+        onBuild: () => {}, onTrain: () => {}, onSellSpare: () => {}, onAttack: () => {}, onCancelQueues: () => {},
         structures: [
           btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 2, cost: 800 }), btn('barracks', { owned: 1 }), btn('gun_turret', { owned: 1 }), btn('war_factory', { owned: 1, cost: 2000 }),
           btn('refinery', { name: 'Ore Refinery', cost: 1840, available: false, reason: 'Insufficient funds', ...own }),
@@ -508,21 +508,28 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
         ...over,
       }),
     );
-  const stuck = poor({ harvesters: 0, structures: [btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 2, cost: 800 }), btn('refinery', { owned: 1, name: 'Ore Refinery', cost: 2000, available: false, reason: 'Insufficient funds' }), btn('war_factory', { name: 'War Factory', cost: 2000, available: false, reason: 'Insufficient funds' })], credits: 320 });
-  check(/No income and only \$320: an Ore Refinery costs \$2,000/.test(stuck) && /Sell<span class="sr-only"> a building for cash/.test(stuck), 'field orders: broke without harvester or War Factory, no way out is offered');
+  const stuck = poor({ harvesters: 0, structures: [btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 2, cost: 800 }), btn('refinery', { owned: 1, name: 'Ore Refinery', cost: 2000, available: false, reason: 'Insufficient funds' }), btn('war_factory', { name: 'War Factory', cost: 2000, available: false, reason: 'Insufficient funds' })], credits: 620 });
+  check(/No income and only \$620: an Ore Refinery costs \$2,000/.test(stuck) && />Sell power_plant</.test(stuck), 'field orders: broke without harvester or War Factory, no way out is offered');
   const hopeless = poor({ harvesters: 0, onGiveUp: () => {}, structures: [btn('construction_yard', { owned: 1 }), btn('refinery', { owned: 1, name: 'Ore Refinery', cost: 2000, available: false, reason: 'Insufficient funds' }), btn('war_factory', { name: 'War Factory', cost: 2000, available: false, reason: 'Insufficient funds' })], credits: 20 });
   check(/>Give up<\/button>/.test(hopeless) && !/>Give up</.test(stuck), 'field orders: a base that nothing can bring back does not offer to give up, or one that can does');
-  const sellable = poor({ harvesters: 0, onGiveUp: () => {}, structures: [btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 2, cost: 800 }), btn('refinery', { owned: 1, name: 'Ore Refinery', cost: 2000, available: false, reason: 'Insufficient funds' }), btn('war_factory', { name: 'War Factory', cost: 2000, available: false, reason: 'Insufficient funds' })], credits: 320 });
-  check(/Sell<span/.test(sellable) && />Give up<\/button>/.test(sellable), 'field orders: whoever can only sell is not offered to give up as well');
+  const sellable = poor({ harvesters: 0, onGiveUp: () => {}, structures: [btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 2, cost: 800 }), btn('refinery', { owned: 1, name: 'Ore Refinery', cost: 2000, available: false, reason: 'Insufficient funds' }), btn('war_factory', { name: 'War Factory', cost: 2000, available: false, reason: 'Insufficient funds' })], credits: 620 });
+  check(/>Sell power_plant</.test(sellable) && />Give up<\/button>/.test(sellable), 'field orders: whoever can only sell is not offered to give up as well');
   // Review 1: 25 units stood for 27 minutes beside an enemy without an army, told to sell a building.
   const tanks = { harvesters: 0, onGiveUp: () => {}, credits: 313, attackArmyCount: 25, attackArmyStrength: 21, enemyLevel: 'medium' as const, enemyWorn: 12, enemyDefences: 0, factoryUnits: [], structures: [btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 2, cost: 800 }), btn('refinery', { owned: 1, name: 'Ore Refinery' }), btn('war_factory', { owned: 1 })], units: [{ id: 'harvester', name: 'Harvester', harvester: true, cost: 1200, available: false, reason: 'Insufficient funds', permitted: true, queued: 0 } as unknown as HudUnitButton] };
   const idle = poor(tanks);
-  check(/data-tone="go"[^>]*>\s*Attack\s*</.test(idle) && /data-tone="main"[^>]*>Sell</.test(idle) && />Give up</.test(idle), 'field orders: an army that can still win is left standing while a harvester cannot be paid');
+  check(/data-tone="go"[^>]*>\s*Attack\s*</.test(idle) && /data-tone="main"[^>]*>\s*Sell power_plant\s*</.test(idle) && />Give up</.test(idle), 'field orders: an army that can still win is left standing while a harvester cannot be paid');
   check(!/data-tone="go"[^>]*>\s*Attack\s*</.test(poor({ ...tanks, enemyArmySeen: 30 })) && !/data-tone="go"[^>]*>\s*Attack\s*</.test(poor({ ...tanks, attackArmyStrength: 8 })), 'field orders: broke, a weaker army is sent to its end');
   const fresh = poor({ harvesters: 0, structures: [btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 2 }), btn('refinery', { owned: 1, name: 'Ore Refinery' }), btn('war_factory', { name: 'War Factory' })], credits: 5000 });
   check(/build an Ore Refinery, it brings one/.test(fresh) && /Build<span class="sr-only"> Ore Refinery/.test(fresh), 'field orders: without a War Factory the refinery and its own harvester are not named');
   check(wayOut(1840, 1004, 17, 2000) === 'cancel' && wayOut(1840, 1004, 0, 2000) === 'sell' && wayOut(1840, 1004, 0, 500) === 'attack', 'broke: the ways out come in the wrong order');
-  check(raisable([{ id: 'construction_yard', cost: 3000, owned: 1 }, { id: 'radar', cost: 1000, owned: 1 }, { id: 'gun_turret', cost: 600, owned: 2 }]) === 1100, 'broke: what selling brings is reckoned wrongly');
+  const forSale = (...list: [string, number, number][]) => list.map(([id, cost, owned]) => ({ id, name: id, cost, owned }));
+  check(raisable(forSale(['construction_yard', 3000, 1], ['radar', 1000, 1], ['gun_turret', 600, 2])) === 1100, 'broke: what selling brings is reckoned wrongly');
+  // Review 2: an army of 60 was told to sell without a word of what, sold its producers and could not fight on with the money.
+  const base = forSale(['construction_yard', 3000, 1], ['power_plant', 800, 1], ['barracks', 500, 1], ['war_factory', 2000, 1], ['radar', 1000, 1], ['gun_turret', 600, 2]);
+  check(toSell(base, 250)?.id === 'gun_turret' && toSell(base, 400)?.id === 'radar' && toSell(base, 5000)?.id === 'radar', 'broke: not the cheapest building that pays for it is sold');
+  check(toSell(forSale(['construction_yard', 3000, 1], ['barracks', 500, 1], ['war_factory', 2000, 1]), 5000)?.id === 'barracks', 'broke: with nothing else to sell the Barracks does not go first');
+  for (const last of ['barracks', 'war_factory']) check(toSell(forSale(['construction_yard', 3000, 1], ['power_plant', 800, 1], [last, 2000, 1]), 5000) === null, `broke: the last building that trains an army is for sale (${last})`);
+  check(toSell(forSale(['refinery', 2000, 1], ['war_factory', 2000, 1]), 100, ['refinery', 'war_factory']) === null, 'broke: a harvester is paid for with its refinery or its factory');
   // Enemy warships by the base: the orders answer them.
   const ready = [btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 2 }), btn('refinery', { owned: 2 }), btn('barracks', { owned: 1 }), btn('gun_turret', { owned: 1 }), btn('war_factory', { owned: 1 }), btn('radar', { owned: 1 })];
   const sea = poor({ warships: { theirs: 3, ours: 0 }, structures: [...ready, btn('naval_yard', { name: 'Naval Yard' })] });
@@ -928,10 +935,13 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(attackReadyUnits(null) === 24, 'attack size: an unscouted enemy base asks for 24');
   // Review 1: 20 against a Regular base cost the whole army in 58 of 60 battles.
   check(attackReadyUnits(1, 0, 0, 'medium') >= 40 && attackReadyUnits(1, 0, 0, 'normal') > attackReadyUnits(1, 0, 0, 'medium') && attackReadyUnits(1, 0, 0, 'easy') === 20, 'attack size: it does not grow with the level of the enemy');
+  // Review 2: an army that never reached the asked strength stood at home until its base fell.
+  check(enemyWornBy(0, 0, 9) === 0 && enemyWornBy(0, 0, 11) > 0 && enemyWornBy(0, 0, 40) === enemyWornBy(0, 0, 13) && attackReadyUnits(1, 0, 0, 'medium', enemyWornBy(0, 0, 13)) <= 30, 'attack size: it does not fall with time, or falls without end');
+  check(attackReadyUnits(1, 0, 0, 'medium', enemyWornBy(20, 0)) <= attackReadyUnits(1, 0, 0, 'medium') - 20, 'attack size: a beaten wave of strength 20 opens no counter-attack');
   check(attackReadyUnits(1, 0, 0, 'medium', 12) < attackReadyUnits(1, 0, 0, 'medium') && attackReadyUnits(1, 0, 0, 'medium', 99) === 20, 'attack size: a beaten enemy asks for as much as a fresh one, or for less than Recruit');
   // Review 1: the American airfield was asked for only once the army was complete, and the money for it was spent on tanks before.
   {
-    const heli = { unitId: 'attack_helicopter', structureId: 'airfield', why: 'Lead with helicopters.' };
+    const heli = { unitId: 'attack_helicopter', structureId: 'airfield', plan: 'Build an Airfield early.', why: 'Lead with helicopters.' };
     const field = btn('airfield', { name: 'Airfield', cost: 2000, available: false, reason: 'Insufficient funds' });
     const at = (over: Partial<Parameters<typeof FieldOrders>[0]>, site = field) => render([...done, site], { units: [tank], factoryUnits: [tank], credits: 900, enemyLevel: 'medium', enemyDefences: 1, leadUnit: heli, attackArmyCount: 22, dock: true, onAttack: () => {}, onTrain: () => {}, ...over });
     check(at({}).includes(savingText('Airfield', 2000, 900)) && !/>\s*Train /.test(at({})), 'field orders: the money for the airfield goes into the next tank');
@@ -991,11 +1001,11 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     btn('radar', { owned: 1, name: 'Radar Dome' }),
   ];
   const render = (structures: HudStructureButton[], over: Record<string, unknown> = {}) =>
-    renderToStaticMarkup(createElement(FieldOrders, { harvesters: 2, structures, armyCount: 5, radar: 'online', enemyDirection: 'west', touch: false, onBuild: () => {}, onTrain: () => {}, onAttack: () => {}, onSell: () => {}, powerSpare: 200, ...over }));
+    renderToStaticMarkup(createElement(FieldOrders, { harvesters: 2, structures, armyCount: 5, radar: 'online', enemyDirection: 'west', touch: false, onBuild: () => {}, onTrain: () => {}, onAttack: () => {}, onSellSpare: () => {}, powerSpare: 200, ...over }));
   // Issue 2: no harvester, $1,130 against a $1,288 harvester: no army TRAIN, a SELL for cash instead.
   const broke = render(done, { harvesters: 0, credits: 1130, attackArmyCount: 3, units: [tank, harv], factoryUnits: [tank, harv] });
-  check(/No harvester and only \$1,130: sell a building to afford one \(\$1,288\)/.test(broke), 'field orders: no harvester and too poor says to sell for one');
-  check(/Sell<span class="sr-only"> a building for cash/.test(broke) && !/Train \d+ Light Tank/.test(broke), 'field orders: broke with no harvester offers SELL, never an army TRAIN');
+  check(/No harvester and only \$1,130: sell a gun_turret to afford one \(\$1,288\)/.test(broke), 'field orders: no harvester and too poor says to sell for one');
+  check(/>Sell gun_turret</.test(broke) && !/Train \d+ Light Tank/.test(broke), 'field orders: broke with no harvester offers SELL, never an army TRAIN');
   check(!/Build<span class="sr-only"> War Factory/.test(broke), 'field orders: with a War Factory standing it never offers another one for the harvester');
   const canAfford = render(done, { harvesters: 0, credits: 3000, attackArmyCount: 3, units: [tank, { ...harv, available: true, reason: undefined }], factoryUnits: [tank] });
   check(/No harvester: train one at the War Factory/.test(canAfford) && /Train<span class="sr-only"> Harvester/.test(canAfford) && !/Train \d+ Light Tank/.test(canAfford), 'field orders: no harvester with funds: TRAIN harvester, no army TRAIN');

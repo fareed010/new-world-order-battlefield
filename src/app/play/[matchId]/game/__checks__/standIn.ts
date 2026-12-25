@@ -60,6 +60,8 @@ export interface StandInResult extends Battle {
   theirs: number[];
   attacks: number;
   pullbacks: number;
+  /** Times it sent part of the army to an event on the map. */
+  aims: number;
   /** What became of each attack: see AttackLog. */
   sent: AttackLog[];
   /** Units trained, by type. */
@@ -137,7 +139,7 @@ export async function playOrders(b: Battle): Promise<StandInResult> {
     const spare = ['gun_turret', 'barracks', 'radar', 'war_factory'].map((id) => sim.state.entities.find((e) => e.ownerId === me && e.typeId === id && e.complete && e.hp > 0)).find(Boolean);
     if (spare) inside.issue({ type: 'SELL', structureId: spare.id });
   };
-  const out: StandInResult = { ...b, won: false, star: false, decided: false, minute: 0, bank: [], own: [], theirs: [], attacks: 0, pullbacks: 0, sent: [], trained: {} };
+  const out: StandInResult = { ...b, won: false, star: false, decided: false, minute: 0, bank: [], own: [], theirs: [], attacks: 0, pullbacks: 0, aims: 0, sent: [], trained: {} };
   const weigh = (e: { typeId: string; kind: string }, owner: string) => {
     const tree = sim.findPlayer(owner)?.techTree;
     const unit = e.kind === 'unit' ? tree?.units[e.typeId] : undefined;
@@ -200,11 +202,13 @@ export async function playOrders(b: Battle): Promise<StandInResult> {
       onAttack: () => { out.attacks++; watch(attackReadyUnits(hud.enemyDefences ?? null, hud.wipedPushMax, hud.enemyArmySeen, hud.enemyLevel, hud.enemyWorn)); ctrl.attackWithArmy(true); },
       onRecall: () => { out.pullbacks++; ctrl.recallArmy(); },
       onPressOn: () => ctrl.pressOn(),
+      onSideAim: () => { out.aims++; ctrl.goForEvent(); },
       onScout: () => { scouted = clock; ctrl.scoutEnemy(); },
       onDeployMcv: () => ctrl.deployMcvNow(),
       onCaptureDerrick: () => ctrl.captureDerrick(),
       onCancelQueues: () => ctrl.cancelQueues(),
       onSell: sell,
+      onSellSpare: (id: string) => ctrl.sellSpare(id),
       onNextStructure: (id: string | null) => { asked = id; },
     });
     ctrl.setRepeatGoal(asked, null);
@@ -228,6 +232,9 @@ export async function playOrders(b: Battle): Promise<StandInResult> {
   out.star = out.won && op !== null && out.minute <= op.starMinutes;
   return out;
 }
+
+/** A first attack after this many minutes is late. */
+const LATE_MINUTE = 9;
 
 const flag = (name: string, fallback: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1] ?? fallback;
 const list = (name: string, fallback: string) => flag(name, fallback).split(',').filter(Boolean);
@@ -267,7 +274,7 @@ async function main(): Promise<void> {
     };
     child.on('message', (r: StandInResult) => {
       done.push(r);
-      if (process.argv.includes('--verbose')) console.log(`${r.operation ?? r.level} ${r.mapId} seed ${r.seed} ${r.nation} v ${r.rival}: ${r.won ? 'won' : r.decided ? 'lost' : 'undecided'} at ${r.minute.toFixed(1)}, ${r.attacks} attacks, ${r.pullbacks} pulled back; bank ${r.bank.join(' ')}; armies ${r.own.join(' ')} v ${r.theirs.join(' ')}; attacks ${r.sent.map((a) => `${a.minute.toFixed(1)}: ${a.units} (${a.strength}, asked ${a.asked}) v ${a.theirs}, left ${a.left}, razed ${a.razed}`).join(' | ')}; trained ${Object.entries(r.trained).map(([id, n]) => `${n} ${id}`).join(', ')}`);
+      if (process.argv.includes('--verbose')) console.log(`${r.operation ?? r.level} ${r.mapId} seed ${r.seed} ${r.nation} v ${r.rival}: ${r.won ? 'won' : r.decided ? 'lost' : 'undecided'} at ${r.minute.toFixed(1)}, ${r.attacks} attacks, ${r.pullbacks} pulled back, ${r.aims} side aims; bank ${r.bank.join(' ')}; armies ${r.own.join(' ')} v ${r.theirs.join(' ')}; attacks ${r.sent.map((a) => `${a.minute.toFixed(1)}: ${a.units} (${a.strength}, asked ${a.asked}) v ${a.theirs}, left ${a.left}, razed ${a.razed}`).join(' | ')}; trained ${Object.entries(r.trained).map(([id, n]) => `${n} ${id}`).join(', ')}`);
       next();
     });
     child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`stand-in worker exited with ${code}`))));
@@ -286,6 +293,19 @@ async function main(): Promise<void> {
     const rs = done.filter((r) => r.level === level);
     line(level, rs);
     for (const key of ['nation', 'mapId'] as const) for (const v of [...new Set(rs.map((r) => r[key]))].sort()) line(`  ${v}`, rs.filter((r) => r[key] === v));
+  }
+  // By nation and map: a mean over both hides a pairing that is lost every time.
+  const duels = done.filter((r) => r.operation === null);
+  for (const level of [...new Set(duels.map((r) => r.level))]) {
+    const rs = duels.filter((r) => r.level === level);
+    const maps = [...new Set(rs.map((r) => r.mapId))].sort();
+    console.log(`${`${level}: won, and battles without an attack by minute ${LATE_MINUTE}`.padEnd(26)}\n  ${''.padEnd(16)}${maps.map((m) => m.padStart(12)).join('')}`);
+    for (const nation of [...new Set(rs.map((r) => r.nation))].sort())
+      console.log(`  ${nation.padEnd(16)}${maps.map((m) => {
+        const own = rs.filter((r) => r.nation === nation && r.mapId === m);
+        const late = own.filter((r) => r.minute > LATE_MINUTE && !(r.sent[0]?.minute <= LATE_MINUTE)).length;
+        return `${own.filter((r) => r.won).length}/${own.length}, ${late}`.padStart(12);
+      }).join('')}`);
   }
   for (const [name, pick] of [['first', (r: StandInResult) => r.sent.slice(0, 1)], ['later', (r: StandInResult) => r.sent.slice(1)]] as const) {
     const all = done.flatMap(pick);

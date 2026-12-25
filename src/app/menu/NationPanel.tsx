@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { AI_DIFFICULTY_LABEL } from '@/config/aiLabels';
 import { getCountry, getCountryTechTree, isPlayableCountryId } from '@/config/countries';
 import { FACTS_SOURCES, HOME_NATION_ORDER, formatGdp, getCountryFacts } from '@/config/countryFacts';
+import { leadUnitOf } from '@/config/leadUnits';
 import { MAP_CLIMATE } from '@/config/maps/battlefields';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import BattlefieldRadios from '@/app/earth/BattlefieldRadios';
@@ -57,6 +58,7 @@ export function NationPanel({ launch, to }: Launch) {
   const c = getCountry(id);
   const f = getCountryFacts(id);
   const unit = c.exclusiveUnits[0];
+  const lead = leadUnitOf(id);
   const superweapon = getCountryTechTree(id).superweapon;
   return (
     <Panel title="Nation" tabs={<Tabs open="nation" />} foot={<BigButton label="Play" note={`${c.name}, battlefield ${getMapCatalogEntry(battlefield).name}`} disabled={to !== null} onClick={() => launch(playVsAiUrl)} />}>
@@ -77,6 +79,11 @@ export function NationPanel({ launch, to }: Launch) {
         {unit && (
           <Strength mark={<HardwareIcon id={unit.id} className="h-[18px] w-9" />} title={unit.name}>
             {unit.description}
+          </Strength>
+        )}
+        {lead && (
+          <Strength mark={<span className="menu-arrow" />} title="Plan">
+            {lead.plan}
           </Strength>
         )}
         <Strength mark={<Glyph id="superweapon" className="h-5 w-5" />} title={superweapon.name}>

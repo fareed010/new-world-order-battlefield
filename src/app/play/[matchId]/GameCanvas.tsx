@@ -983,6 +983,12 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       harvestersStalled={hud.harvestersStalled}
       onShowHarvester={() => ctrl.showStalledHarvester()}
       onSell={() => ctrl.armSell()}
+      onSellSpare={(id) => ctrl.sellSpare(id)}
+      sideAim={hud.sideAim}
+      onSideAim={() => {
+        ordersUsed();
+        ctrl.goForEvent();
+      }}
       onGiveUp={guardBack ? () => setBackConfirm(true) : undefined}
       onCancelQueues={() => {
         ordersUsed();

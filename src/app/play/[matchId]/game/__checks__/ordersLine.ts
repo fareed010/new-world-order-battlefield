@@ -63,7 +63,7 @@ function props({ owned, credits, queued = 0, repeat = false, spare = 200, more =
   return {
     structures, units, factoryUnits: from('war_factory'), yardUnits: from('naval_yard'), credits, harvesters: 2, armyCount: 12, radar: has('radar') ? 'online' : 'no_radar', enemyDirection: 'north', refineryRoom: true,
     powerSpare: spare, lowPower: spare < 0, mcv: 'none', enemyLevel: 'medium', enemyDefences: 3, touch: false, dock: true, simple: true, elapsedSeconds: 600,
-    onBuild: nothing, onTrain: nothing, onToggleRepeat: nothing, onDefend: nothing, onAttack: nothing, onRecall: nothing, onPressOn: nothing, onScout: nothing, onDeployMcv: nothing, onSell: nothing, onGiveUp: nothing, onCancelQueues: nothing, onShowHarvester: nothing,
+    onBuild: nothing, onTrain: nothing, onToggleRepeat: nothing, onDefend: nothing, onAttack: nothing, onRecall: nothing, onPressOn: nothing, onScout: nothing, onDeployMcv: nothing, onSell: nothing, onSellSpare: nothing, onSideAim: nothing, onGiveUp: nothing, onCancelQueues: nothing, onShowHarvester: nothing,
     ...more,
   };
 }
@@ -123,6 +123,22 @@ const usa = { leadUnit: leadUnitOf('usa'), attackArmyCount: 25, attackArmyStreng
   const broke: Record<string, number> = { ...OPENING, refinery: 0 };
   const hopeless = look({ owned: { ...broke, power_plant: 0, war_factory: 0, radar: 0, gun_turret: 0, barracks: 0 }, credits: 100, more: { harvesters: 0, attackArmyCount: 2, attackArmyStrength: 1, fight: 'base' } });
   check(offers(hopeless, /Give up/), `nothing left to win with and the base under fire: ${hopeless.line}`);
+}
+
+{
+  // Review 2: ten minutes of 'Build up to strength 46' with an army of twenty that stood at home.
+  const sideAim = { text: 'Supply drop to the north: collect the crates (up to $2,500)', why: 'One press sends 8 units.', units: 8 };
+  const some = { attackArmyCount: 26, attackArmyStrength: 22, sideAim };
+  const go = look({ owned: OPENING, credits: 700, more: some });
+  check(/^Orders\W*Supply drop|Supply drop to the north/.test(go.line) && go.bright[0]?.label === 'Send 8 units' && offers(go, /^Train/), `an event for part of the army: ${go.line}`);
+  for (const [what, more] of [['the base is under fire', { fight: 'base', defenders: 6 }], ['the army is strong enough', { attackArmyStrength: 60 }], ['an attack is under way', { attackUnderway: { live: 20, sent: 26, losing: false } }], ['nothing earns', { harvesters: 0 }]] as const)
+    check(!offers(look({ owned: OPENING, credits: 700, more: { ...some, ...more } }), /^Send/), `units are sent away to an event while ${what}`);
+  // Review 2: 'Mostly infantry' stood above a bright 'Train 5 more Riflemen'.
+  const foot = { armyMix: { lead: 0, tank: 2500, rocket: 900, siege: 0, foot: 1500 }, attackArmyCount: 29, attackArmyStrength: 20, attackArmyInfantry: 24 };
+  check(offers(look({ owned: OPENING, credits: 2000, more: foot }), /^Train .*(Tank|Artillery)/) && !offers(look({ owned: OPENING, credits: 300, more: foot }), /^Train .*(Rifle|Trooper)/), 'an army that is mostly infantry is told to train more of it');
+  // Review 2: 'Save for an Airfield' could not be obeyed: five tanks in the queue had the money already.
+  const early = { ...usa, attackArmyCount: 6, attackArmyStrength: 6, incomePerMin: 600 };
+  check(offers(look({ owned: OPENING, credits: 700, more: early }), /^Train [12] /) && offers(look({ owned: { ...OPENING, airfield: 1 }, credits: 700, more: early }), /^Train 5 /), 'before the Airfield more tanks are queued than can be paid for soon');
 }
 
 {

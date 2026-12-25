@@ -17,8 +17,14 @@ const SHARES: ArmyMix = { lead: 45, tank: 66, rocket: 22, siege: 6, foot: 6 };
 const SIEGE_AT_DEFENCES = 22;
 /** From this many known defences on. */
 const MANY_DEFENCES = 4;
+/** From this share of the heads in an army on, soldiers are enough. */
+const FOOT_ENOUGH = 0.6;
 /** The first tanks come before anything else: money in tanks from which the others are asked for. */
 const TANKS_FIRST = 2000;
+
+export function enoughFoot(units: number, infantry: number): boolean {
+  return units > 0 && infantry >= units * FOOT_ENOUGH;
+}
 
 export function armyRole(warhead: WarheadId | string | null, infantry: boolean, lead = false): ArmyRole {
   if (lead) return 'lead';
@@ -48,8 +54,9 @@ export interface TrainOption {
 /**
  * The unit an army of this mix (with what is queued) lacks most, among those that can be queued now. Null while only
  * soldiers can be paid for though a factory stands: the money is saved for a tank. `rich`: the dearest tank, not the cheapest.
+ * `footEnough` (enoughFoot): no more soldiers, but the nation's lead unit may be one.
  */
-export function nextToTrain<T extends TrainOption>(options: readonly T[], mix: ArmyMix, { rich, factory, defences = 0 }: { rich: boolean; factory: boolean; defences?: number }): T | null {
+export function nextToTrain<T extends TrainOption>(options: readonly T[], mix: ArmyMix, { rich, factory, defences = 0, footEnough = false, leadShare = SHARES.lead }: { rich: boolean; factory: boolean; defences?: number; footEnough?: boolean; leadShare?: number }): T | null {
   const of = (role: ArmyRole) => options.filter((o) => o.available && armyRole(o.warhead, o.infantry, o.lead) === role);
   const cheapest = (list: readonly T[]) => list.reduce<T | null>((a, b) => (!a || b.cost < a.cost ? b : a), null);
   // A buggy is no tank: only a cannon holds the line, where one is to be had.
@@ -59,7 +66,12 @@ export function nextToTrain<T extends TrainOption>(options: readonly T[], mix: A
   const pick: Record<ArmyRole, T | null> = { lead: cheapest(of('lead')), tank, rocket: cheapest(of('rocket')), siege: cheapest(of('siege')), foot: cheapest(of('foot')) };
   if (!factory) return pick.rocket && mix.rocket < mix.foot * 2 ? pick.rocket : (pick.foot ?? pick.rocket);
   if (mix.tank + mix.lead < TANKS_FIRST) return tank ?? pick.lead;
-  const shares: ArmyMix = defences >= MANY_DEFENCES ? { ...SHARES, siege: SIEGE_AT_DEFENCES } : SHARES;
+  if (footEnough) {
+    pick.rocket = null;
+    pick.foot = null;
+    if (!tank) return null;
+  }
+  const shares: ArmyMix = { ...SHARES, lead: leadShare, siege: defences >= MANY_DEFENCES ? SIEGE_AT_DEFENCES : SHARES.siege };
   let best: ArmyRole | null = null;
   for (const role of Object.keys(shares) as ArmyRole[]) if (pick[role] && (!best || mix[role] * shares[best] < mix[best] * shares[role])) best = role;
   // Without the money for a tank, soldiers alone do not make the army stronger.

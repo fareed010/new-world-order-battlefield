@@ -197,9 +197,10 @@ export const ATTACK_READY_STRENGTH = 20;
 /**
  * The same against each level (review 1): 20 was found against Recruit, and against Regular it cost the whole army in 58 of 60
  * battles that followed the orders. An army sent to a Regular base at minute 7 dies to the last unit at 20, loses or wins at 30
- * and keeps two thirds at 40 (`sendArmy`, two maps). `null`: people, and whoever's level is not known.
+ * and keeps two thirds at 40 (`sendArmy`, two maps). Review 2: at 46 the first attack at Regular came after ten minutes, and
+ * some armies never got there; EASE_FROM_MINUTE lowers it with time. `null`: people, and whoever's level is not known.
  */
-export const READY_STRENGTH: Readonly<Record<AIDifficultyId, number>> = { easy: ATTACK_READY_STRENGTH, medium: 46, normal: 54, hard: 60 };
+export const READY_STRENGTH: Readonly<Record<AIDifficultyId, number>> = { easy: ATTACK_READY_STRENGTH, medium: 42, normal: 54, hard: 60 };
 const READY_UNKNOWN = 30;
 export function readyStrength(level: AIDifficultyId | null): number {
   return level ? READY_STRENGTH[level] : READY_UNKNOWN;
@@ -262,9 +263,9 @@ export function strengthOf(def: { cost: number; category: string; weapon: { warh
 /** Known defences alone ask for at most this much more than the level does. */
 const DEFENCES_MOST = 12;
 
-/** More than half the force is infantry (the not-ready line blames infantry only then; playtest 13). */
+/** More than two thirds of the force is infantry (the not-ready line blames infantry only then). The mix Field orders train is just over half of it by heads. */
 export function mostlyInfantry(units: number, infantry: number): boolean {
-  return infantry * 2 > units;
+  return infantry * 3 > units * 2;
 }
 
 /** The shown strength (whole points, rounded down so 9.8 never reads as a ready 10). */
@@ -306,11 +307,16 @@ export function smallForceText(units: number, strength: number, readyAt: number,
  * the buildings razed. Its attack broken, an enemy is weakest at home.
  */
 export const WORN_SECONDS = 90;
-const WORN_FROM = 12;
+const WORN_FROM = 10;
 const WORN_PER_STRENGTH = 2;
 const WORN_PER_BUILDING = 3;
-export function enemyWornBy(fallen: number, razed: number): number {
-  return Math.max(0, fallen - WORN_FROM) * WORN_PER_STRENGTH + razed * WORN_PER_BUILDING;
+/** From this minute on a push may be a little smaller every minute: an army that stands at home is worn down there, and the enemy's grows. */
+const EASE_FROM_MINUTE = 9;
+const EASE_PER_MINUTE = 4;
+const EASE_MOST = 16;
+export function enemyWornBy(fallen: number, razed: number, minute = 0): number {
+  const waited = Math.min(EASE_MOST, Math.max(0, minute - EASE_FROM_MINUTE) * EASE_PER_MINUTE);
+  return waited + Math.max(0, fallen - WORN_FROM) * WORN_PER_STRENGTH + razed * WORN_PER_BUILDING;
 }
 
 /** After a wiped one-tap push, the next strong push is this many units bigger (playtest 12)... */

@@ -48,6 +48,7 @@ import {
   type LocalCommand,
   type LockstepTransport,
   airliftRefusal,
+  type MapEvent,
 } from '@/engine';
 import { AIRLIFT } from '@/config/supportPowers';
 import { WORLD_MAP_ID } from '@/config/maps/catalog';
@@ -102,6 +103,7 @@ import { VETERANCY_RANKS, describeRank } from '@/config/veterancy';
 import { HARVESTER_IDLE_TICKS, MatchAudio, alertPluralText, type AlertTone, type MatchAlert } from './matchAudio';
 import { followFocus } from './armyMarch';
 import { armyMix, type ArmyMix } from './armyAdvice';
+import { SideParty, partyFor, sideAim, type SideAim } from './sideAim';
 import { leadUnitOf, type LeadUnit } from '@/config/leadUnits';
 import { Assault, assaultText } from './assault';
 import { getAudio } from '@/app/audio/engine';
@@ -353,6 +355,8 @@ export interface HudSnapshot {
   enemyLevel?: AIDifficultyId | null;
   /** How much weaker the enemy is for what he lost lately (enemyWornBy): the ATTACK size falls by it. */
   enemyWorn?: number;
+  /** The event on the map that part of the army could go for now, with one press. */
+  sideAim?: SideAim | null;
   /** What this nation leads its attacks with, where that is not its tanks. */
   leadUnit?: LeadUnit | null;
   /** What killed that force and the counter ('mostly to Heavy Tank fire (14 lost)… <counter>'), or null when unknown. */
@@ -1056,6 +1060,8 @@ export class GameController {
   } | null = null;
   /** The target of the last one-tap ATTACK (the follow camera watches the units nearest it). */
   private attackTarget: TilePos | null = null;
+  /** Units that Field orders sent to the event on the map. */
+  private party: SideParty | null = null;
   /** Set while the march itself issues its orders (a player's own order drops its units from it). */
   private marchIssuing = false;
   /** Until when (performance.now) a second E sends a small force (below ATTACK_READY_UNITS). */
@@ -3836,7 +3842,7 @@ export class GameController {
     const { tick, entities } = this.sim.state;
     const homes = entities.filter((e) => e.kind === 'structure' && e.ownerId === this.localNationId && e.hp > 0);
     const near = (a: Readonly<Entity>, b: Readonly<Entity>, tiles: number) => Math.hypot(a.x - b.x, a.y - b.y) <= tiles * SUBTILES_PER_TILE;
-    const away = this.ownCommandableUnits((e) => this.isCombatUnit(e) && !homes.some((h) => near(e, h, HOME_FIGHT_TILES)));
+    const away = this.ownCommandableUnits((e) => this.isCombatUnit(e) && !this.party?.has(e.id) && !homes.some((h) => near(e, h, HOME_FIGHT_TILES)));
     const hit = away.filter((e) => e.lastHitTick > 0 && tick - e.lastHitTick <= FIGHT_FRESH_TICKS);
     const out = away.filter((e) => hit.some((h) => near(e, h, OWN_SQUAD_TILES)));
     return out.length >= FIGHT_UNITS ? out : [];
@@ -3857,6 +3863,7 @@ export class GameController {
   /** From here on these units are the attack that Field orders tell of, count and can call back. */
   private startAttack(units: readonly Entity[], target: TilePos): void {
     this.attackGroup = units.map((u) => u.id);
+    this.party?.drop(this.attackGroup);
     this.attackGroupStrength = this.armyStrength(units);
     this.attackPush = { idleSinceTick: null, resumes: 0, manual: false };
     this.attackTarget = { x: target.x, y: target.y };
@@ -3913,6 +3920,7 @@ export class GameController {
     const unitIds = away.slice(0, MAX_UNITS_PER_COMMAND).map((e) => e.id);
     if (!this.issueMarch({ type: 'MOVE', unitIds, target, attackMove: true })) return;
     this.leaveAttack(unitIds);
+    this.party?.drop(unitIds);
     // A squad told to follow would turn round again at its leader's next step.
     if (unitIds.some((id) => this.views.squad.ids.has(id))) this.views.squad.dismiss();
     this.calledHomeUntil = this.sim.tick + CALLED_HOME_TICKS;
@@ -3973,6 +3981,7 @@ export class GameController {
       if (typeof document !== 'undefined' && document.hidden) getAudio().clearVoiceQueue();
     }
     this.advanceMarch();
+    if (this.party && !this.catchingUp && !this.pausedNow && this.sim.state.phase === 'running' && !this.party.step()) this.party = null;
     this.advanceAttackPush();
     this.noticeAttackWiped();
     this.watchRetreat();
@@ -3989,6 +3998,33 @@ export class GameController {
     if (!news) return;
     this.markers.push({ tx: m.target.x, ty: m.target.y, color: ATTACK_MOVE_COLOR, bornMs: performance.now() });
     this.notice(assaultText(news));
+  }
+
+  /** Who would go to the event on the map now: units at hand that nobody leads. */
+  private partyNow(): { event: MapEvent; units: Entity[] } | null {
+    const event = currentMapEvent(this.sim);
+    if (!event || this.party || this.attackGroup.length || this.retreat || this.finishTick !== null) return null;
+    const units = partyFor(this.sim, event, this.ownCommandableUnits((e) => this.isCombatUnit(e) && e.id !== this.views.pilot?.unitId && !this.views.squad.ids.has(e.id)));
+    return units.length ? { event, units } : null;
+  }
+
+  /** HudSnapshot.sideAim. */
+  private sideAimNow(): SideAim | null {
+    const me = this.sim.findPlayer(this.localNationId);
+    const now = me && this.partyNow();
+    return now ? sideAim(now.event, now.units.length, me.spawn) : null;
+  }
+
+  /** Field orders' one press for the event on the map: a party goes for it, the rest of the army stays. */
+  goForEvent(): void {
+    const now = this.partyNow();
+    if (!now) return this.notice('Nobody is free to go there now');
+    this.party = new SideParty(this.sim, (cmd) => this.issueMarch(cmd), now.event.id, now.units);
+    this.audio.unitOrder();
+    this.orderGiven = true;
+    this.markers.push({ tx: now.event.x, ty: now.event.y, color: ATTACK_MOVE_COLOR, bornMs: performance.now() });
+    this.notice(`${now.units.length} units on their way: ${MAP_EVENTS[now.event.kind].goal}`);
+    this.uiListener?.();
   }
 
   /** An order of the attack itself, not of the player's. */
@@ -5382,6 +5418,13 @@ export class GameController {
     if (this.mode !== 'sell') this.toggleCursorMode('sell');
   }
 
+  /** Field orders' way out of an empty treasury: sells one building of this type, the one that brings most. A second press waits for the first to be sold. */
+  sellSpare(typeId: string): void {
+    if (this.pendingSells.size) return;
+    const own = this.sim.state.entities.filter((e) => e.kind === 'structure' && e.ownerId === this.localNationId && e.typeId === typeId && e.complete && e.hp > 0);
+    if (own.length) this.applyToolTo(own.reduce((a, b) => (this.sim.sellValue(b) > this.sim.sellValue(a) ? b : a)), 'sell');
+  }
+
   private harvesterCount(): number {
     const me = this.sim.findPlayer(this.localNationId);
     if (!me) return 0;
@@ -5443,7 +5486,7 @@ export class GameController {
 
   /** HudSnapshot.enemyWorn. */
   private enemyWorn(): number {
-    return enemyWornBy(this.enemyFallen.reduce((n, f) => n + f.strength, 0), this.sim.findPlayer(this.localNationId)?.structuresKilled ?? 0);
+    return enemyWornBy(this.enemyFallen.reduce((n, f) => n + f.strength, 0), this.sim.findPlayer(this.localNationId)?.structuresKilled ?? 0, this.sim.tick / (60 * TICK_RATE_HZ));
   }
 
   /** HudSnapshot.enemyArmySeen: the remembered enemy army's strength (polish loop 67). */
@@ -5847,6 +5890,7 @@ export class GameController {
       if (cmd.type !== 'ATTACK' && !(cmd.type === 'MOVE' && cmd.attackMove)) this.leaveAttack(ids);
       else if (this.attackPush && ids.some((id) => this.attackGroup.includes(id))) this.attackPush.manual = true;
     }
+    if (!this.marchIssuing && 'unitIds' in cmd && Array.isArray(cmd.unitIds)) this.party?.drop(cmd.unitIds as EntityId[]);
     // A player's own order to marching units takes them out of the march (it never overrides it).
     if (this.march && !this.marchIssuing && 'unitIds' in cmd && Array.isArray(cmd.unitIds)) {
       this.march.drop(new Set<EntityId>(cmd.unitIds as EntityId[]));
@@ -7547,6 +7591,7 @@ export class GameController {
       enemyArmySeen: this.enemyArmyStrength(),
       enemyLevel: this.enemyLevel(),
       enemyWorn: this.enemyWorn(),
+      sideAim: this.sideAimNow(),
       leadUnit: leadUnitOf(me?.countryId),
       lastAttackLostReason: this.lastAttackLostReason,
       lastAttackLostToDefences: this.lastAttackLostToDefences,
