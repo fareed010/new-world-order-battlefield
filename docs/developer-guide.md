@@ -11,8 +11,8 @@ a change. Start with the [README](../README.md) for setup; the [docs index](READ
 | `src/config` | Data: countries, partner grants, blocs, units, structures, support powers, roles and duties, AI tables, veterancy, maps | Country stats and traits live only here. The simulation never branches on a country name. |
 | `src/shared` | Wire types and constants shared by the client and the relay (`types.ts`), roles (`roles.ts`), the content hash, the feed schema | Imported by both `src` and `server`. |
 | `server` | The standalone WebSocket relay (`relay.ts`, started by `index.ts`), the public feed (`feed.ts`) | Never imports `react` or `next`. Deployed separately from Vercel (Fly.io or Railway). |
-| `src/app` | Next.js pages: home, `/play`, `/matches`, `/profile`, `/settings`, `/skirmish`, `/lobby`, `/join/[code]`, the game at `/play/[matchId]` | React holds lobby and HUD state only, refreshed on a throttled pass (250 ms). The game is loaded with `ssr: false`. |
-| `src/app/play/[matchId]/game` | The match on the client: `controller.ts` (input, selection, orders), `viewControl.ts` and `pilot.ts` (globe, command view, riding), HUD text, and `renderer.ts`, the 2D battlefield | No React. |
+| `src/app` | Next.js pages: the main menu (`menu/`, with its live 3D scene in `menu/scene/`), `/play`, `/matches`, `/profile`, `/settings`, `/skirmish`, `/lobby`, `/join/[code]`, the game at `/play/[matchId]` | React holds lobby and HUD state only, refreshed on a throttled pass (250 ms). The game is loaded with `ssr: false`. |
+| `src/app/play/[matchId]/game` | The match on the client: `controller.ts` (input, selection, orders), `viewControl.ts` and `pilot.ts` (globe, command view, riding), Field orders (below), HUD text, and `renderer.ts`, the 2D battlefield | No React. |
 | `src/app/play/[matchId]/game3d` | The 3D battlefield, drawn with three.js (WebGL2) | See "The 3D battlefield" below. |
 | `src/lib` | Framework-free client helpers: relay client, feed client, profile, history, skirmish planning (`skirmish.ts`) | |
 
@@ -48,6 +48,23 @@ commands do. The full contract, with the drawing budget, is [loops/00-contract.m
 - Work on one module at a time in `/dev3d` (development only; parameters in `src/app/dev3d/params.ts`) and take pictures
   with `npm run shot`. In a match, the console has `window.__game`.
 
+### Field orders and the driver's seat
+
+Advice is client code. It reads the simulation, respects fog, and acts only through ordinary commands; the engine and the AI never read it.
+
+| File in `play/[matchId]` | What it decides |
+|---|---|
+| `FieldOrders.tsx` | The line on screen, the list behind it and the buttons, at most one of them bright. Riders get the same order on the B key |
+| `game/hudText.ts` | The strength advised for each level (`READY_STRENGTH`), and when an attack is being lost (`losingFight`) |
+| `game/armyAdvice.ts`, `src/config/leadUnits.ts` | What to train next, and each nation's lead unit and plan |
+| `game/assault.ts` | The march of an attack from line to line, and who joins it late |
+| `game/attackPower.ts`, `game/sideAim.ts` | The support power that helps an attack now; the party sent to a map event |
+| `game/wayOut.ts` | What to cancel or sell when broke |
+| `game/selfDrive.ts`, `game/squad.ts`, `game/rideChoice.ts` | R, the squad, and which unit V takes |
+
+`ordersLine.ts` in `game/__checks__` goes through thousands of states of the line: with money and a producer there is always something to press.
+`npm run standin` plays whole battles by pressing only what the line shows, so run it after a change to any of these.
+
 ## 2. Nations, seats, roles and alliances (engine model)
 
 The full design is [superpowers-design.md](superpowers-design.md); the step-by-step record is
@@ -68,7 +85,11 @@ The full design is [superpowers-design.md](superpowers-design.md); the step-by-s
 - **Skirmish modes** (`src/lib/skirmish.ts`, `planSkirmish`): `ffa` (the default, builds the legacy config byte
   for byte), `open`, `balanced`, `blocs`, `locked`. Online rooms use `RoomSettings.diplomacy`: `off` (default),
   `open`, `blocs`, `locked`.
-- **AI**: `src/config/ai.ts` holds four difficulty profiles, `easy`, `medium`, `normal` and `hard`. The AI issues
+- **Starting places**: a map's `spawns`, or its `starts` in matches with `finalRules` (Brazil, China, Japan, Russia, United Kingdom), where two equal
+  nations win about as often from either of the first two. The relay draws which of them a room's first nation takes, and swaps
+  them when two nations regroup after a match.
+- **AI**: `src/config/ai.ts` holds four difficulty profiles, `easy`, `medium`, `normal` and `hard`, once for each generation of rules;
+  `aiProfiles` picks the table, and new matches play by `FINAL_AI_DIFFICULTIES`. The AI issues
   ordinary commands through the same queue; online AI nations run on every client (LocalAIDriver) and are
   hashed in the `ai` part.
 
@@ -80,6 +101,12 @@ The full design is [superpowers-design.md](superpowers-design.md); the step-by-s
 | `SIM_CONTENT_HASH` | `src/shared/contentHash.ts` | Automatic: an FNV hash over `SIM_VERSION` and the config tables. Peers with different hashes cannot share a room (`VERSION_MISMATCH`). |
 | `PROTOCOL_VERSION` | `src/shared/types.ts` | The wire format between client and relay changes. Relay and Vercel must deploy together. |
 | `FEED_SCHEMA_VERSION` | `src/shared/types.ts` | The public feed gains a field. Additive only; see [feed-schema.md](feed-schema.md). |
+
+**Match settings.** A rule change never alters an old match: it goes behind an optional field of `MatchConfig`, absent = as before, and its numbers
+go into a file of their own in `src/config`. New matches carry all of them: `mapEvents` (if chosen), `airlift`, `raids`, `navies`, `steadyWar`, `longGuns`, `spacing`,
+`lastingOre`, `bigFights` (`bigFights.ts`) and `finalRules` (`finalRules.ts`: gunners who need time to find a driver's range, road speed,
+the long war; the nations' present bonuses, even starting places and AI levels depend on it too). A new setting has to be switched on in `src/lib/skirmish.ts` and `server/relay.ts`, and
+in the scripts that build a config of their own: `balance.ts`, `fights.ts`, `standIn.ts` and `/dev3d`. Hash new state only when it is set.
 
 **Golden baseline.** `src/engine/__checks__/golden.json` holds fixed-seed per-part hash sequences (3 seeds × 2
 configs, ticks 0..6000). `npm run test:determinism` asserts them on every run. Legacy free-for-all and skirmish
@@ -98,22 +125,25 @@ Run all five before finishing a change:
 | `npm run test:relay` | The relay with fake sockets (`server/__checks__`), the relay client, the lobby model, the feed schema, the home globe, audio, the in-game HUD checks, the 3D modules (import rules, fog, terrain budget, models), the release preflight rules (`scripts/__checks__/release.ts`), and the docs check (`scripts/checkDocs.ts`). |
 | `npm run build` | `next build` (runs `sprites:manifest` first). |
 
-While working, `npm run check:all` runs the first four side by side, in under a minute on a laptop with nothing else to
+While working, `npm run check:all` runs the first four side by side, in about a minute on a laptop with nothing else to
 do. It compiles the checks once (`scripts/checkBundle.ts`), keeps ESLint's result for unchanged files, and starts what took
 longest last time first; `-- --times` lists every part, `-- --only=det` runs some. The first run on a fresh clone takes longer.
 
-Four browser tests are not part of these; they need Chrome and the dev server.
+The reports and browser tests below are not part of these. The browser tests (`test:online3d`, `soak`, `long`, `corners`, `sound`, and the reports `test:play` and
+`test:fight`) need Chrome, and start the dev server when it is not running.
 
 `npm run balance` plays AI-vs-AI duels between every pair of nations and prints win rates and match length (a report,
-not a check). Run it after changes to `src/config` or the AI: 45-55% per nation and 10-18 minutes are the aim.
-With `-- --mirror` both sides are the same nation, so it shows what each starting place of a map is worth.
+not a check). Run it after changes to `src/config` or the AI: 45-55% per nation, 65-75% for a level against the one below (`-- --versus=normal,hard`) and 10-18 minutes are the aim.
+With `-- --mirror` both sides are the same nation, so it shows what each starting place of a map is worth. It plays one duel to a seed (`--duels=30`): the seed
+decides much of who wins, so more duels of one seed say little.
 
 `npm run fights` stages equal armies, a tank driven well and badly, and AI matches, and prints how long fights last and how large
 they get (a report; `bigFights` in the determinism checks holds the bounds). Run it with and without `-- --before` after
 changes to `src/config/bigFights.ts`, and with and without `-- --without=finalRules` after changes to `src/config/finalRules.ts`.
 `npm run standin` has a player who only follows Field orders play skirmishes at every level, and prints how many he wins and how
 much money lies unused. With `-- --campaign` (or `--campaign=dry-wind,grey-channel`) he plays the operations instead, and presses
-Send army where the goal is to hold buildings. Run it after changes to `src/config/campaign.ts` or to what Field orders say.
+Send army where the goal is to hold buildings. Run it after changes to `src/config/campaign.ts` or to what Field orders say. The aim at Regular is 45-65%; he wins far more (see
+[loops/README.md](loops/README.md)). Compare runs on the same seeds, and expect 40 battles to swing by several wins.
 
 `npm run test:soak` plays three whole matches in one tab, in about five minutes. Run it after changes to the 3D
 view, the results or anything that lives as long as a match.
@@ -136,7 +166,7 @@ speed over a slow line, and fails if the two games differ or one shows what fog 
 on low graphics with reduced motion, a graphics card lost while loading and on a unit, the nation's fall on a unit, leaving from one, and
 five small screens on which no button may cover another. Run it after touching how a match starts, ends or falls back to 2D, or where the battle's buttons stand (`-- --only=lost` picks a case).
 
-`npm run test:online3d` takes just under a minute. Two real browsers and an AI nation play one 3D match through the real relay over a line with 150 to 200 ms delay
+`npm run test:online3d` takes one to two minutes. Two real browsers and an AI nation play one 3D match through the real relay over a line with 150 to 200 ms delay
 each way: they drive, shoot, one falls, one page reloads, one line is cut, an alliance forms and wins. It fails
 on differing state hashes, a match slower than real time, a unit left driven, or an enemy drawn that the nation
 cannot see. Run it after touching the relay, the lockstep loop, direct control or fog (`-- --shots=dir` keeps pictures).
@@ -155,11 +185,12 @@ Before a release, follow that checklist.
 
 - **A country trait or unit:** edit `src/config/countries.ts`. The content hash changes by itself. Update
   [country-facts.md](country-facts.md) and the nations table in [player-guide.md](player-guide.md); the docs
-  check tells you what is missing. If stats move, re-record `STATS_FINGERPRINT` in
+  check tells you what is missing. Its lead unit and plan are in
+  `src/config/leadUnits.ts`; copy a changed plan into the guide's plan table by hand. If stats move, re-record `STATS_FINGERPRINT` in
   `src/engine/__checks__/tone.ts` with a note.
 - **A map:** generate with `npm run map:generate` (commands in `src/config/maps/index.ts`), add it to
   `src/config/maps/catalog.ts` and the map table in the player guide. `maps.ts` in test:determinism checks
-  reachability and fairness.
+  reachability and fairness, of `starts` as well. Measure the first two places with `npm run balance -- --mirror --maps=<id>`.
 - **A map event:** numbers in `src/config/mapEvents.ts`, rules in `src/engine/mapEvents.ts` (own random stream; hashed only
   when `MatchConfig.mapEvents` is set), picture in `game3d/fx/prizes.ts`. To see one: `/dev3d?events=1`, then
   `__battle.sim.mapEvents.announce('convoy')` in the console.

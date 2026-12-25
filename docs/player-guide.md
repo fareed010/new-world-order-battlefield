@@ -41,7 +41,7 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
 
 ### Your first ten minutes
 
-1. **Start.** Press **Play vs AI**. The camera comes down from space to your base. The line at the top says what wins the
+1. **Start.** Press **PLAY**. The camera comes down from space to your base. The line at the top says what wins the
    match and where the enemy headquarters is.
 2. **Follow Field orders** (bottom left). It names one building at a time: Power Plant, Ore Refinery, Barracks, Gun Turret,
    War Factory. Press its **Build** button and it goes up on a good spot. To pick the ground yourself, use its build card:
@@ -50,16 +50,21 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
    aims, a click fires, **Q** is the unit's ability. **E** moves you to the next unit and **Esc** takes you back above.
 4. **Keep the base growing from the driver's seat.** **B** puts up the building your base needs next, **Z** opens all the
    build cards, and your income carries on.
-5. **Train five combat units**, more if you can pay for them. Shift + click a card queues five.
+5. **Train five combat units**, more if you can pay for them. Shift + click a card queues five. Field orders then asks for a
+   second refinery and a Radar Dome, and for an army of several kinds that leans on your nation's best unit (section 2).
+   While it grows, **Send 7 units** (or as many as it says) sends part of it to the event on the map; they do the job and come home by themselves.
 6. **Attack.** When Field orders shows **Attack**, press it (or **E** in the command view): your army moves up from line to line,
-   the last one outside the enemy's reach, then goes in together. Units you train while it gathers follow it. The numbers on the button compare your strength with what is advised: his defences
-   and every army of his you have seen count, a higher level asks for more, and what he has just lost lowers it. Train tanks first, then the rocket troops and artillery the orders ask for. Ride
+   the last one outside the enemy's reach, then goes in together. Units you train while it gathers follow it. The numbers on the button compare your strength with what is advised:
+   to begin with 20 against Recruit, 34 against Regular, 44 against Seasoned and 52 against Ruthless. His defences and every army of his you have
+   seen raise it; what he has just lost lowers it, and so does time from minute 9 on. A light tank counts for about one, a rifleman for less than a tenth. **Scout** sends one
+   fast unit to look first. Train tanks first, then the rocket troops and artillery the orders ask for. Ride
    along with **V**. "An even fight" means that this level has about as much as you: go, but keep training. While it fights, a
    ready support power that helps it gets a button of its own: Airstrike on what stands in its way, Emergency Repair, Paratrooper Drop.
 7. **Defend.** When the base is under fire and your army stands elsewhere, Field orders shows **Defend**: one press calls every
    fighting unit home. It does the same for a harvester under fire. Units caught in a fight without orders get **Attack** and
    **Pull back**. After pulling back, **Attack** stays quiet until the army is home or clearly stronger.
-8. **Win** by destroying every enemy building and MCV.
+8. **Win** by destroying every enemy building and MCV. After a defeat, or a battle given up, the card gives one tip from what happened and
+   offers the same battle against an easier AI.
 
 ### Four ways to look at the war
 
@@ -86,6 +91,19 @@ support powers. Traits rest on geography, economy and industry only (background 
 | United Kingdom | Naval Tradition (naval HP +20%, build 15% faster); Intelligence Network (all units sight +1, damage +13%) | Highland Ranger (long-range marksman, good against vehicles too) | Tempest Salvo (cruise-missile strike on a wide zone) | Airstrike, Paratrooper Drop |
 | Russia | Winter Hardened (infantry HP +6%, vehicle armour +5); Heavy Industry (power +25%, structure cost -11%, build time +10%) | Volna Rocket Battery (replaces Artillery) | Northern Bombardment (the heaviest strike, long charge) | Airstrike, Paratrooper Drop |
 | Iran | Energy Reserves (power +15%, aircraft cost -10%, ore yield +1%); Steel and Vehicle Industry (vehicle cost -9%) | Zagros Rocket Battery (replaces Artillery) | Plateau Dust Front (a dust field that damages everything inside it) | Airstrike, Emergency Repair |
+
+**How each nation wins.** The Nation panel shows this plan, and Field orders trains the army for it:
+
+| Nation | Plan |
+|---|---|
+| United States | Build an Airfield early and lead every attack with helicopters. |
+| China | Tanks in front take the fire, and Jade Guard beside them break the line. |
+| United Kingdom | Highland Rangers outrange most tanks. Send many, with a few tanks to take the fire. |
+| Russia | Hold with thick armour in front, and let Volna Batteries break the base from afar. |
+| Iran | Keep Zagros Batteries behind your tanks and shell every defence before you close in. |
+
+Tanks, riflemen, rocket troopers and engineers look different in every nation, and so do the fittings of its scout buggies,
+harvesters and artillery.
 
 **Partner countries.** Germany, Japan, Australia and Brazil are not playable, but they take part in two ways:
 - **Partner grant** (online rooms with "Partners" on): your nation's President picks one small bonus in the
@@ -195,8 +213,8 @@ and Gunboats escort them against aircraft. Your own ships are cheaper and strong
 | Level | How it plays |
 |---|---|
 | Recruit | Slow decisions, a small probe after about 4½ minutes, then small waves and one big attack at about 9 minutes, no support powers. Keeps a modest army and builds one Gun Turret. The place to learn: following Field orders wins. |
-| Regular | First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers. From about 7 minutes up to eight artillery pieces come with them. A script that follows Field orders to the letter wins more than nine battles in ten: scout, keep Gun Turrets up, mix tanks with artillery, and attack when your army is the stronger one. |
-| Seasoned | First attack around 4 minutes, then bigger waves every 2 minutes, uses support powers, superweapon strikes from about 12 minutes. |
+| Regular | First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers. From about 7 minutes up to eight artillery pieces come with them. A gentle level: a script that only follows Field orders wins about nine battles in ten. Scout, keep Gun Turrets up, mix tanks with artillery, and attack when your army is the stronger one. |
+| Seasoned | A real step up from Regular. First attack around 4 minutes, then bigger waves every 2 minutes, uses support powers, superweapon strikes from about 12 minutes. |
 | Ruthless | Seasoned's timing with quicker decisions, more harvesters, bigger waves, and a bank spent on its best units; uses powers and its superweapon from the start. Goes all in only with twice your army. |
 
 Before a larger attack the AI's units gather in a line some way short of you, tanks in front and artillery behind, and then
@@ -229,6 +247,9 @@ The host (or your skirmish setup) picks the theatre. A map needs one spawn per n
 | China | 128×128 | 6 | Broad plateau west, river plains and a long eastern coast. |
 | Iran | 128×128 | 6 | Rugged plateau ringed by ranges, gulf coast to the south. |
 | World War | 224×128 | 8 | The whole Earth. Nations start at home; armies cross at the real straits. |
+
+Two nations of equal strength win about equally often from either of the first two starting places. In an online room the first nation's side is drawn, and
+two rivals who meet again in a new room after the match change sides.
 
 A five-nation match needs World War, Russia, China, Iran or the random map. Every map has neutral tech buildings
 (Oil Derrick, Field Hospital, Radar Tower) that engineers capture, and Border Checkpoints that widen your
@@ -402,6 +423,8 @@ Smoke halves the damage and makes enemies look for another target. Pull back at 
 or firing, and the crew mends 2% a second, with or without your hands on the keys. The hull panel counts down to it. Standing still in the open, or driving straight in, still ends quickly.
 With no enemy in sight within 13 tiles, not hit and not firing for five seconds, a tank, soldier or ship you drive goes 70% faster ("ROAD SPEED" in the hull panel),
 so the way back to the fight is short.
+**V** with nothing selected puts you in a sound tank near the fight, and in a soldier only when there is no vehicle. Trees, wrecks and friends
+that stand between you and your unit fade or draw in.
 **R** drives there by itself. Until your army is ready for the enemy HQ it offers a map event, a neutral building or a look-out. Badly hit on the
 way, your crew falls back behind the army and mends the hull; those who follow you fight on, and **R** takes you back to them.
 You are still the general in there. Armed units within 9 tiles are your squad: **1** has them follow you, **2** attack
@@ -411,7 +434,7 @@ On both maps the green diamond is your base, a red one is where an enemy started
 **Z** opens the build cards and the number keys pick: buildings go up at a good spot in your base, units join the
 queue. **G** puts you in another of your units that is under fire. When yours is lost, the screen says what hit it and from where, how long you lasted
 and what you destroyed; choose one of up to three to go on with
-(**1-3**); after 4.5 seconds the first one is taken for you. **Esc** goes back to the command view.
+(**1-3**); after 6.5 seconds the first one is taken for you. **Esc** goes back to the command view.
 
 Online matches add **Enter** (chat; Tab switches between nation, allies and all) and **Alt + click** (ping the
 map for your side).

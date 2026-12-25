@@ -1,6 +1,6 @@
-# The hundred loops: what was done, how it scored, what is still weak
+# Loops 1-120: what was done, how it scored, what is still weak
 
-Written at the end of loop 100, 2026-12-23. A loop is one piece of work with a written task, done by an AI agent and
+Written at the end of loop 100, 2026-12-23, and carried on to loop 120, 2026-12-26. A loop is one piece of work with a written task, done by an AI agent and
 committed with proof. The tasks are in the numbered files beside this one; the rules they shared are in
 [00-contract.md](00-contract.md). What each loop did is taken from its commits; the branch `feat/globe-3d` holds them all.
 
@@ -17,9 +17,13 @@ Fun / realism, out of 10. Reviewers changed from round to round, so differences 
 | 66 | 7 / 6.5 | 6.8 / 6.3 | 6 / 5 | no record |
 | 82 | 7.5 / 7 | 7.3 / 6.7 | 6.8 / 5.8 | no record |
 | 98 (review in loop 99) | 7.4 / 7 | 7 / 7 | 6.7 / 6.3 | 7 / 6.5 |
+| 116, first review | 7 / 8.5 | 7 / 7 | 7.5 / 7.8 | 7.5 / 8 |
+| 116, second review | 7.5 / 9 | 6 / 8 | 7.8 / 8.3 | 7.5 / 8.3 |
+| 116, third review | 8.5 / 9.2 | 7.6 / 8.7 | 8 / 8.8 | 7.6 / 8.4 |
 
-Realism rose slowly, fun has stood still near 7 since loop 82. Loop 100 answered findings of the last review, but nobody has
-scored the game since.
+From loop 116 on the second figure is for looks as a whole, and an experienced player who also ran whole matches by script takes the driver's place. No scores are
+on record for loops 101-112. Up to loop 100 fun stood still near 7; in the last three reviews both figures rose. The third found no blocker and one
+major, the uneven starting places. That and other findings were worked on afterwards, and nobody has scored the game since.
 
 ## What each loop did
 
@@ -125,6 +129,24 @@ scored the game since.
 | 98 | `check:all` under a minute with nothing dropped |
 | 99 | Review by newcomer, driver, art director and engineer: no blockers, thirteen majors |
 | 100 | Most of those majors, this summary, every suite and the production build |
+| 101 | A live scene behind the menu: each nation's forward base, with stills for weaker machines |
+| 102 | A main menu instead of a home page, for keys, mouse, touch and gamepad |
+| 103 | Every menu page part of the same game, and a camera that climbs from the base into battle |
+| 104 | One look for all menu pages: settings, service file, multiplayer, custom battle, the room |
+| 105 | The command view in the menu's look, built from one kit |
+| 106 | The same for riding and touch |
+| 107 | The same for results, players, controls, chat, alerts and lost connections |
+| 108 | A battle screen that is easier to read, and a check of its buttons on five small screens |
+| 109 | Bigger and longer battles; a careful tank driver survives them (`MatchConfig.bigFights`) |
+| 110 | Fights that read from above; a warning in the seat of who aims at you and where cover is |
+| 111 | Those fights tuned in whole matches at three levels |
+| 112 | The army goes in as one line, hulls mend out of the fight, and a loss says what caused it |
+| 113 | Decided matches end sooner, new drivers get time to learn, bonuses evened out (`MatchConfig.finalRules`) |
+| 114 | Tanks and infantry of its own for each of the five nations |
+| 115 | Space shows the largest fight; a riding screen that grows with the window; a light live menu for phones |
+| 116 | Orders that train and defend in goal operations; whole online matches as a test; a third less ground drawn |
+| 117-119 | Three rounds of blind review and repair: the three tables "Loop 113" below |
+| 120 | The guides, this summary and the final runs |
 
 ## Loop 100: the majors of the last review
 
@@ -141,7 +163,7 @@ scored the game since.
 | Grass in snow looks like torn paper | Fixed: a few dry stalks |
 | Steep earth mounds between buildings | Eased: neighbouring yards share a level; on a very steep site banks remain |
 | Driven tanks die within seconds | Partly: friends arrive sooner and pulling back is offered earlier. Their armour is unchanged |
-| Fights are tiny in the command view | **Not fixed** |
+| Fights are tiny in the command view | Not fixed in loop 100; larger armies and a clearer picture came with loops 109 and 110 |
 
 ## Loop 113: first review
 
@@ -196,12 +218,30 @@ The same stand-in in 80 battles at Regular and Seasoned, seeds 7501-7502 on Germ
 | Trees, smoke and buildings hide the driven tank | Eased: crowns near the camera shrink, and fire close to the eye is thinned. First-person woods look much as before |
 | Nations' armies look alike | Partly: Russia and Iran bring more rocket batteries. The lists of Britain and the United States are as before |
 
+## What still falls short
 
-- **Nobody has played it.** Difficulty was tuned with scripts that stand in for a newcomer, and Regular is far too easy for them (88-95% won).
-- A driven tank in the middle of a group fight still dies fast, and tanks trade fire at point-blank range.
-- From the command view a fight is small, and trees hide infantry.
-- Trips to the front are long and empty when the Airlift is not ready.
-- Hunting down the last buildings is slow. Money piles up against Recruit.
+**Difficulty and fairness**
+
+- **Nobody has played it.** Difficulty was tuned with scripts that stand in for a newcomer.
+- Regular is far too easy for whoever follows Field orders: about nine in ten battles won, wanted 45-65%. More harvesters, larger waves
+  or earlier artillery either did too little, made Regular as strong as Seasoned, or left China without a chance. It is now described as gentle.
+- Seasoned became easier with every improvement of the orders: from about half to nearly three quarters won by the stand-in. Nations differ there; China did worst in the second and third
+  reviews, before the last changes to its orders.
+- About a third of first attacks still lose two thirds or more of the army. An army shot at on its way does not close up, and artillery does not open the attack.
+- Starting places are even over all levels together, not at each level. `npm run balance -- --mirror` reports it; no check guards it.
+- Money still piles up in some campaign missions.
+
+**Commanding and driving**
+
+- All five nations still command alike: tanks are 40-48% of every army that Field orders trains.
+- **Defend** does not call back an attack that is under way. The nation's plan is not shown in the online room.
+- A tank driven straight in, or left standing in the open among several enemies, still dies fast. That is meant, but a newcomer learns it the hard way.
+- In a large squad some hulls still overlap, most on a narrow shore.
+- Woods in first person are dense, and vehicles that make way for the view fade through dots for a moment.
+- The retreat behind the army and the message that a battle is lost were proven only in checks without a browser.
+
+**Picture and speed**
+
 - Tanks, riflemen, rocket troops and engineers differ by nation, and scout buggy, harvester and artillery carry each
   nation's own fittings on one shared body; every other vehicle, ship and aircraft is one model for
   all. Closed cabs are crude. Distant crags are flat, some hulls overlap slightly, and snow falls on Iran if you choose it.

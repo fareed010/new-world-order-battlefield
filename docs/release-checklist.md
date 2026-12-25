@@ -114,9 +114,22 @@ They need Chrome and start the dev server themselves; run one at a time (what ea
 
 - [ ] `npm run test:online3d`: two browsers and an AI nation stay in step over a slow line.
 - [ ] `npm run test:soak`: three whole matches in one tab, without errors, stuck units or growing memory.
-- [ ] `npm run test:corners`: no WebGL2, a lost graphics card, leaving from a unit.
+- [ ] `npm run test:corners`: no WebGL2, a lost graphics card, leaving from a unit, phones on which nothing covers anything else.
 - [ ] `npm run test:long`: a large battle stays above 45 frames a second.
 - [ ] `npm run test:sound`: loudness and clipping. Listen as well.
+- [ ] `npm run test:play -- --online --rival=iran`: a whole online match in two browsers, at real speed (about twenty minutes). The state hashes agree
+      and nobody sees through the fog. Run it when rules, relay or fog changed.
+
+After a rule or AI change also read the reports `npm run balance` and `npm run standin` (what to aim for: [developer guide](developer-guide.md#4-checks)).
+They never fail a release; write down what misses its aim in [loops/README.md](loops/README.md).
+
+### A person plays
+
+Up to 2026-12-26 only scripts and AI reviewers have played this version, on one Mac.
+
+- [ ] Somebody who does not know the game plays Recruit and then Regular to the end. Regular is known to be gentle: say so if it bores.
+- [ ] A real phone, upright and sideways, for a whole battle; a weak laptop at Auto for ten minutes.
+- [ ] Two people play one online match and then meet again: they start on changed sides.
 
 ### Browser smoke tests
 
@@ -125,14 +138,14 @@ deployment). Clear the site's storage first.
 
 Desktop (a Chromium browser and Firefox or Safari):
 
-- [ ] Homepage loads: globe, nation cards, live feed (or an offline state when the relay is down), no console errors.
-- [ ] Skirmish: start a match against AI, build, train, attack, win or surrender; the results screen shows.
+- [ ] The main menu loads: the nation's base behind it (live, or a still), all items open, no console errors. Multiplayer says so when the relay is down.
+- [ ] PLAY: a battle against the AI starts; follow Field orders, ride a unit (V), attack, win or give up; the results screen shows, after a defeat with a tip.
 - [ ] The daily operation starts a match in one click.
 - [ ] Settings and profile pages open; audio settings change and persist.
 
 Phone (a real phone or device emulation, portrait and landscape):
 
-- [ ] The tab bar, the globe band and the nation picks fit; every target is easy to tap.
+- [ ] The main menu and its panels fit; every target is easy to tap.
 - [ ] A skirmish is playable with touch: select, move, build, use a support power.
 - [ ] Text does not overflow the HUD; the controls card is readable.
 
@@ -141,7 +154,7 @@ Online (two browsers or devices against the release relay):
 - [ ] Create a room, join it by invite link or code, pick nations, ready up and start.
 - [ ] Both clients stay in sync for several minutes of play (no desync banner).
 - [ ] Close one tab mid-match and reopen it within the disconnect grace: the seat rejoins.
-- [ ] Quick play matches two players; the match appears on the homepage feed and in `/matches`.
+- [ ] Quick match brings two players together; the match appears in `/matches`.
 - [ ] An outdated client (previous release, after a protocol bump) is refused with a version message.
 
 ## 7. Last release record
@@ -160,7 +173,7 @@ deploy was made then, and none is recorded since).
 ### Waiting for the next release
 
 The code on 2026-12-26. The protocol and the content differ from the baseline above, so the relay and Vercel deploy
-together (section 5). Preflight prints the values that count on the day.
+together (section 5). What is known to fall short is listed in [loops/README.md](loops/README.md). Preflight prints the values that count on the day.
 
 | Value | Next |
 |---|---|
