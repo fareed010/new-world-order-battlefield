@@ -45,6 +45,7 @@ const SCENES: Readonly<Record<string, Scene>> = {
   desert: { size: [1440, 810], map: 'irn', when: { weather: 'clear', time: 'day' }, at: [160] },
   far: { size: [1440, 810], map: 'rus', when: { weather: 'clear', time: 'day' }, at: [600], zoom: 0.5 },
   seat: { size: [1440, 810], map: 'rus', when: { weather: 'clear', time: 'day' }, at: [100, 160, 240, 320], seat: true },
+  upright: { size: [390, 844], map: 'rus', when: { weather: 'clear', time: 'day' }, at: [40, 100, 160, 240], touch: true, seat: true },
 };
 
 function rolls(): () => number {

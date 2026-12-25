@@ -25,14 +25,18 @@ export interface AttackUnderway {
   gathering?: boolean;
   /** ...and so many stand in the line already. */
   inLine?: number;
+  /** ...and it is being shot at. */
+  struck?: boolean;
 }
 
 /** An attack may be called lost once this share or less of the force is left. At 0.6 a newcomer's 34 units were 18 before the way back was offered. */
 export const RECALL_AT_SHARE = 0.75;
 /** ...or this share of its strength, wrecks counted for what is left of them: hulls burn before they are lost. */
 const RECALL_AT_STRENGTH = 0.7;
-/** Once called lost, a fight must turn this far before the word is taken back. */
+/** Once called lost, a fight must turn this far before the word is taken back... */
 const LOSING_HOLD = 1.3;
+/** ...and with this share of the force or less left it is not: the few who are left see too little of the enemy to judge by. */
+const LOSING_FINAL_SHARE = 0.25;
 
 /**
  * Whether the one-tap ATTACK is losing: much of it is gone and what stands against it is stronger than what is
@@ -41,6 +45,7 @@ const LOSING_HOLD = 1.3;
  */
 export function losingFight(live: number, sent: number, own: number, against: number | null, was = false, before = 0): boolean {
   if (live > Math.ceil(sent * RECALL_AT_SHARE) && own > before * RECALL_AT_STRENGTH) return false;
+  if (was && live <= sent * LOSING_FINAL_SHARE) return true;
   return against === null || against * (was ? LOSING_HOLD : 1) > own;
 }
 

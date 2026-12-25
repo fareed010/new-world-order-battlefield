@@ -123,7 +123,7 @@ saves. It waits until no other browser test runs, but other programs that use th
 
 `npm run test:fight` stages the same fight in the command view at three screen sizes, at dusk, at night, in snow and in the
 desert, and prints how large units are, how much of them trees hide, how far they stand out and what the picture costs
-(`-- --out=dir` keeps the pictures). Run it before and after changes to how a battle looks from above.
+(`-- --out=dir` keeps the pictures; `-- --only=upright` shows it from the seat on an upright phone). Run it before and after changes to how a battle looks from above.
 
 `npm run test:play` plays whole matches at Recruit, Regular and Seasoned, from above (Space to every large fight) and from the seat of
 a tank driven with the keys, in about 25 minutes, and prints the size of the fights, each ride's length and kills, and the result. Run

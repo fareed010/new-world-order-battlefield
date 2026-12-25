@@ -48,6 +48,11 @@ const BOOM = { length: 1.35, height: 0.8 } as const;
  */
 const KEEP = { roof: 0.55, near: 0.62, edge: 0.8, widest: 66, nearest: 0.5, step: 0.12, ease: 9 } as const;
 const ROOF = 0.3;
+/**
+ * An upright screen shows little to the sides and has buttons over its lower part. From this width a height on, fully so at `full`, the camera
+ * stands farther back by `back` and low enough that the unit's roof is `roof` below the middle: the unit then stands over the buttons.
+ */
+const UPRIGHT = { from: 1, full: 0.6, back: 1.5, roof: 0.16 } as const;
 /** What another unit's bounding circle leaves for its body: half its length and half its width. */
 const BODY = { long: 0.85, wide: 0.45 } as const;
 /** Nothing solid comes nearer to a rider's eye than this. */
@@ -98,6 +103,8 @@ class Rig implements CameraRig {
   private readonly solidAt = (x: number, z: number): number => this.solid(x, z);
   private sight = 0;
   private readonly back = new Vector3();
+  /** 0 on a wide screen, 1 on a phone held upright. */
+  private upright = 0;
   /** Degrees the picture is widened by to keep the unit in it. */
   private widened = 0;
   private snapNext = true;
@@ -303,7 +310,8 @@ class Rig implements CameraRig {
     }
 
     // Shorter at speed: the picture widens and the camera trails, but the unit keeps most of its size.
-    const boom = (anchors?.boomLength ?? 2) * BOOM.length * MathUtils.lerp(1, 0.72, this.sight) * (1 - 0.14 * Math.min(1, feel.pace));
+    this.upright = MathUtils.clamp((UPRIGHT.from - frame.camera.aspect) / (UPRIGHT.from - UPRIGHT.full), 0, 1);
+    const boom = (anchors?.boomLength ?? 2) * BOOM.length * MathUtils.lerp(1, UPRIGHT.back, this.upright) * MathUtils.lerp(1, 0.72, this.sight) * (1 - 0.14 * Math.min(1, feel.pace));
     // Over the right shoulder, so the unit never hides what the crosshair is on.
     this.side.copy(this.right).multiplyScalar(Math.min(0.3, boom * 0.14) * (1 + this.sight * 0.6));
     this.body.set(p.x, p.y + (anchors?.boomHeight ?? 0.8) * BOOM.height, p.z);
@@ -360,7 +368,7 @@ class Rig implements CameraRig {
   /** Lower the camera until the unit's roof is inside the picture, unless that would end in a building. */
   private goDown(pitch: number, roof: number): void {
     const { at } = this;
-    const below = Math.atan(KEEP.roof * Math.tan(MathUtils.degToRad(THIRD_FOV / 2)));
+    const below = Math.atan(MathUtils.lerp(KEEP.roof, UPRIGHT.roof, this.upright) * Math.tan(MathUtils.degToRad(THIRD_FOV / 2)));
     const most = roof + this.ahead2d() * Math.tan(below - pitch);
     if (at.y <= most) return;
     const y = at.y;

@@ -94,6 +94,12 @@ function needRow(doc: string, text: string, first: string, cells: readonly strin
   }
 }
 
+/** The percentages of a passive as the guides write them: tuning a nation moves them. */
+function bonusNumbers(p: CountryDefinition['passives'][number]): string[] {
+  const all = [...Object.entries(p.economy ?? {}).flatMap(([k, v]) => (k.endsWith('Pct') ? [v as number] : [])), ...(p.unitModifiers ?? []).flatMap((m) => (m.pct === undefined ? [] : [m.pct]))];
+  return all.map((n) => `${Math.abs(n - 100)}%`);
+}
+
 /** Ticks as players read them: whole minutes as "N min", otherwise "N s". */
 function duration(ticks: number): string {
   const s = ticks / TICK_RATE_HZ;
@@ -156,6 +162,8 @@ function checkPlayerGuide(): void {
   need(doc, t, `is defeated ${duration(ABANDON_GRACE)} later`, 'ABANDON_GRACE');
   // Superweapon charge: the common time, plus every playable nation's exception by name.
   const playable = PLAYABLE_COUNTRY_IDS.map((id) => COUNTRIES[id] as CountryDefinition);
+  for (const c of playable)
+    for (const p of c.passives) needRow(doc, t, c.name, bonusNumbers(p), `nations table (the numbers of ${p.name}, src/config/countries.ts)`);
   const counts = new Map<number, number>();
   for (const c of playable) counts.set(c.superweapon.chargeTicks, (counts.get(c.superweapon.chargeTicks) ?? 0) + 1);
   const common = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0][0];
@@ -180,7 +188,11 @@ function checkCountryFacts(): void {
   const t = read(doc);
   for (const c of allCountries) {
     if (!new RegExp(`^#{2,3} ${c.name} \\(\`${c.id}\`\\)$`, 'm').test(t)) problem(`${doc}: no section "${c.name} (\`${c.id}\`)"`);
-    for (const p of c.passives) need(doc, t, p.name, `${c.id} passive`);
+    for (const p of c.passives) {
+      need(doc, t, p.name, `${c.id} passive`);
+      const row = t.split('\n').find((l) => l.startsWith(`| ${p.name} (`));
+      for (const n of row ? bonusNumbers(p) : []) if (!row!.includes(n)) problem(`${doc}: row "${p.name}" lacks "${n}" (src/config/countries.ts)`);
+    }
     for (const u of c.exclusiveUnits) need(doc, t, u.name, `${c.id} unique unit`);
     need(doc, t, c.superweapon.name, `${c.id} superweapon`);
     const facts = COUNTRY_FACTS[c.id as keyof typeof COUNTRY_FACTS];

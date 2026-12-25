@@ -30,7 +30,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { OperationGoal } from '@/config/campaign';
 import { matchObjective } from '@/lib/campaign';
 import { goalOrder, goalWinText } from '../operationGoal';
-import FieldOrders, { ARMY_WAIT_TEXT, BASE_FIGHT_TEXT, HARVESTER_FIGHT_TEXT, engagedText, buildUpText, POWER_LOW_UNDERWAY, FACTORY_WAIT_HINT, HARVESTER2_TEXT, HARVESTER_IN_PRODUCTION, REFINERY2_TEXT, RECALL_WHY, REPEAT_WHY, UNDERWAY_PREFIX, attackUnderwayShortText, attackUnderwayText } from '../../FieldOrders';
+import FieldOrders, { ARMY_WAIT_TEXT, BASE_FIGHT_TEXT, HARVESTER_FIGHT_TEXT, engagedText, savingText, buildUpText, POWER_LOW_UNDERWAY, FACTORY_WAIT_HINT, HARVESTER2_TEXT, HARVESTER_IN_PRODUCTION, REFINERY2_TEXT, RECALL_WHY, REPEAT_WHY, UNDERWAY_PREFIX, attackUnderwayShortText, attackUnderwayText } from '../../FieldOrders';
 import type { HudStructureButton, HudUnitButton } from '../controller';
 import { BuildCard, CARD_HEIGHT_CLASS } from '../../hud/BuildDeck';
 import type { DeckCard } from '../buildDeck';
@@ -512,6 +512,13 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(/No income and only \$320: an Ore Refinery costs \$2,000/.test(stuck) && /Sell<span class="sr-only"> a building for cash/.test(stuck), 'field orders: broke without harvester or War Factory, no way out is offered');
   const hopeless = poor({ harvesters: 0, onGiveUp: () => {}, structures: [btn('construction_yard', { owned: 1 }), btn('refinery', { owned: 1, name: 'Ore Refinery', cost: 2000, available: false, reason: 'Insufficient funds' }), btn('war_factory', { name: 'War Factory', cost: 2000, available: false, reason: 'Insufficient funds' })], credits: 20 });
   check(/>Give up<\/button>/.test(hopeless) && !/>Give up</.test(stuck), 'field orders: a base that nothing can bring back does not offer to give up, or one that can does');
+  const sellable = poor({ harvesters: 0, onGiveUp: () => {}, structures: [btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 2, cost: 800 }), btn('refinery', { owned: 1, name: 'Ore Refinery', cost: 2000, available: false, reason: 'Insufficient funds' }), btn('war_factory', { name: 'War Factory', cost: 2000, available: false, reason: 'Insufficient funds' })], credits: 320 });
+  check(/Sell<span/.test(sellable) && />Give up<\/button>/.test(sellable), 'field orders: whoever can only sell is not offered to give up as well');
+  // Review 1: 25 units stood for 27 minutes beside an enemy without an army, told to sell a building.
+  const tanks = { harvesters: 0, onGiveUp: () => {}, credits: 313, attackArmyCount: 25, attackArmyStrength: 21, enemyLevel: 'medium' as const, enemyWorn: 12, enemyDefences: 0, factoryUnits: [], structures: [btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 2, cost: 800 }), btn('refinery', { owned: 1, name: 'Ore Refinery' }), btn('war_factory', { owned: 1 })], units: [{ id: 'harvester', name: 'Harvester', harvester: true, cost: 1200, available: false, reason: 'Insufficient funds', permitted: true, queued: 0 } as unknown as HudUnitButton] };
+  const idle = poor(tanks);
+  check(/data-tone="go"[^>]*>\s*Attack\s*</.test(idle) && /data-tone="main"[^>]*>Sell</.test(idle) && />Give up</.test(idle), 'field orders: an army that can still win is left standing while a harvester cannot be paid');
+  check(!/data-tone="go"[^>]*>\s*Attack\s*</.test(poor({ ...tanks, enemyArmySeen: 30 })) && !/data-tone="go"[^>]*>\s*Attack\s*</.test(poor({ ...tanks, attackArmyStrength: 8 })), 'field orders: broke, a weaker army is sent to its end');
   const fresh = poor({ harvesters: 0, structures: [btn('construction_yard', { owned: 1 }), btn('power_plant', { owned: 2 }), btn('refinery', { owned: 1, name: 'Ore Refinery' }), btn('war_factory', { name: 'War Factory' })], credits: 5000 });
   check(/build an Ore Refinery, it brings one/.test(fresh) && /Build<span class="sr-only"> Ore Refinery/.test(fresh), 'field orders: without a War Factory the refinery and its own harvester are not named');
   check(wayOut(1840, 1004, 17, 2000) === 'cancel' && wayOut(1840, 1004, 0, 2000) === 'sell' && wayOut(1840, 1004, 0, 500) === 'attack', 'broke: the ways out come in the wrong order');
@@ -922,6 +929,15 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   // Review 1: 20 against a Regular base cost the whole army in 58 of 60 battles.
   check(attackReadyUnits(1, 0, 0, 'medium') >= 40 && attackReadyUnits(1, 0, 0, 'normal') > attackReadyUnits(1, 0, 0, 'medium') && attackReadyUnits(1, 0, 0, 'easy') === 20, 'attack size: it does not grow with the level of the enemy');
   check(attackReadyUnits(1, 0, 0, 'medium', 12) < attackReadyUnits(1, 0, 0, 'medium') && attackReadyUnits(1, 0, 0, 'medium', 99) === 20, 'attack size: a beaten enemy asks for as much as a fresh one, or for less than Recruit');
+  // Review 1: the American airfield was asked for only once the army was complete, and the money for it was spent on tanks before.
+  {
+    const heli = { unitId: 'attack_helicopter', structureId: 'airfield', why: 'Lead with helicopters.' };
+    const field = btn('airfield', { name: 'Airfield', cost: 2000, available: false, reason: 'Insufficient funds' });
+    const at = (over: Partial<Parameters<typeof FieldOrders>[0]>, site = field) => render([...done, site], { units: [tank], factoryUnits: [tank], credits: 900, enemyLevel: 'medium', enemyDefences: 1, leadUnit: heli, attackArmyCount: 22, dock: true, onAttack: () => {}, onTrain: () => {}, ...over });
+    check(at({}).includes(savingText('Airfield', 2000, 900)) && !/>\s*Train /.test(at({})), 'field orders: the money for the airfield goes into the next tank');
+    check(/data-tone="go"[^>]*>Build[^/]*Airfield/.test(at({ credits: 2400 }, { ...field, available: true, reason: undefined })), 'field orders: with the money there the airfield is not built');
+    check(!/Save for/.test(at({ leadUnit: null })) && !/Save for/.test(at({ attackArmyCount: 6 })) && !/Save for/.test(at({ fight: 'army' })), 'field orders: money is saved for an airfield by whoever does not need one, or by an army too small or in a fight');
+  }
   // Playtest 12: after an 18-unit push was wiped, the orders asked for 'Attack (8/10)' again.
   check(attackReadyUnits(0, 18) === 23 && attackReadyUnits(7, 13) === 30 && attackReadyUnits(0, 60) === 40, 'attack size: more than the biggest wiped push (capped at 40)');
   // Polish loop 67: 12 Light Tanks (strength 16.8) read 'Attack (16/20)' with a 30-strength enemy army on screen.
@@ -1029,6 +1045,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   // Loop 100: a newcomer's 34 units were 18 before the way back was offered.
   check(!losingFight(22, 28, 12, 20) && losingFight(25, 34, 12, 20), 'losing: most of the force is alive, or the way back comes too late');
   check(losingFight(26, 28, 12, 20, false, 20) && !losingFight(26, 28, 18, 20, false, 20), 'losing: burning hulls count only once they are lost');
+  check(losingFight(2, 42, 2, 0, true) && !losingFight(2, 42, 2, 0), 'losing: with two of 42 left the way back loses its colour because they see nobody');
   check(losingFight(9, 28, 12, 10, true) && !losingFight(9, 28, 12, 8, true), 'losing: the word flickers, or is never taken back');
   // Polish loop 51: base ore running low puts expanding first, in the opening too (as an extra row).
   const opening = done.filter((b) => b.id !== 'radar');

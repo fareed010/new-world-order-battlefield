@@ -15,7 +15,7 @@
  * The full numbers: npm run fights
  */
 
-import { BIG_AI_DIFFICULTIES } from '@/config/ai';
+import { FINAL_AI_DIFFICULTIES } from '@/config/ai';
 import { COUNTRY_IDS, LONG_GUNS, getCountryTechTree } from '@/config/countries';
 import { arcs } from '@/config/driving';
 import { BIG_FIGHTS } from '@/config/bigFights';
@@ -229,7 +229,7 @@ function checkMatches(): string {
 }
 
 function checkSiege(): void {
-  const siege = BIG_AI_DIFFICULTIES.medium.siege;
+  const siege = FINAL_AI_DIFFICULTIES.medium.siege;
   assert(siege, 'a Regular has no siege guns');
   const m = new AIMatch(1, 'usa', 'medium', true);
   let most = 0;
@@ -239,7 +239,7 @@ function checkSiege(): void {
     for (const p of m.sim.state.players) {
       const guns = m.sim.state.entities.filter((e) => {
         const w = e.kind === 'unit' && e.hp > 0 && e.ownerId === p.id ? m.sim.getUnitDef(e)?.weapon : null;
-        return w && arcs(w) && w.rangeTiles > BIG_AI_DIFFICULTIES.medium.maxUnitRangeTiles + LONG_GUNS.rangeTiles;
+        return w && arcs(w) && w.rangeTiles > FINAL_AI_DIFFICULTIES.medium.maxUnitRangeTiles + LONG_GUNS.rangeTiles;
       }).length;
       assert(m.sim.tick >= siege.fromTick || guns === 0, `a Regular has a siege gun at tick ${m.sim.tick}`);
       most = Math.max(most, guns);

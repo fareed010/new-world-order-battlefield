@@ -80,11 +80,11 @@ support powers. Traits rest on geography, economy and industry only (background 
 
 | Nation | Traits | Unique unit | Superweapon | Support powers |
 |---|---|---|---|---|
-| United States | Air Dominance (aircraft cost -25%, damage +30%); Rapid Construction (structures build 15% faster, cost -11%) | Talon VTOL (jet that hits ground and air) | Orbital Lance (heavy strike on a small area) | Airstrike, Recon Drone |
+| United States | Air Dominance (aircraft cost -25%, damage +30%); Rapid Construction (structures build 15% faster, cost -12%) | Talon VTOL (jet that hits ground and air) | Orbital Lance (heavy strike on a small area) | Airstrike, Recon Drone |
 | China | Manufacturing Scale (infantry cost -12%, train 20% faster); Standardised Kit (Rifleman HP 140, structure cost -3%) | Jade Guard (armoured shock infantry) | Rally Call (airdrops an infantry company) | Paratrooper Drop, Recon Drone |
-| United Kingdom | Naval Tradition (naval HP +20%, build 15% faster); Intelligence Network (all units sight +1, damage +16%) | Highland Ranger (long-range marksman, good against vehicles too) | Tempest Salvo (cruise-missile strike on a wide zone) | Airstrike, Paratrooper Drop |
+| United Kingdom | Naval Tradition (naval HP +20%, build 15% faster); Intelligence Network (all units sight +1, damage +13%) | Highland Ranger (long-range marksman, good against vehicles too) | Tempest Salvo (cruise-missile strike on a wide zone) | Airstrike, Paratrooper Drop |
 | Russia | Winter Hardened (infantry HP +6%, vehicle armour +5); Heavy Industry (power +25%, structure cost -11%, build time +10%) | Volna Rocket Battery (replaces Artillery) | Northern Bombardment (the heaviest strike, long charge) | Airstrike, Paratrooper Drop |
-| Iran | Energy Reserves (power +15%, aircraft cost -10%, ore yield +1%); Steel and Vehicle Industry (vehicle cost -10%) | Zagros Rocket Battery (replaces Artillery) | Plateau Dust Front (a dust field that damages everything inside it) | Airstrike, Emergency Repair |
+| Iran | Energy Reserves (power +15%, aircraft cost -10%, ore yield +1%); Steel and Vehicle Industry (vehicle cost -9%) | Zagros Rocket Battery (replaces Artillery) | Plateau Dust Front (a dust field that damages everything inside it) | Airstrike, Emergency Repair |
 
 **Partner countries.** Germany, Japan, Australia and Brazil are not playable, but they take part in two ways:
 - **Partner grant** (online rooms with "Partners" on): your nation's President picks one small bonus in the
@@ -194,7 +194,7 @@ and Gunboats escort them against aircraft. Your own ships are cheaper and strong
 | Level | How it plays |
 |---|---|
 | Recruit | Slow decisions, a small probe after about 4½ minutes, then small waves and one big attack at about 9 minutes, no support powers. Keeps a modest army and builds one Gun Turret. The place to learn: following Field orders wins. |
-| Regular | First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers. From about 8 minutes up to three artillery pieces come with them. Following Field orders wins about half the time: scout, keep Gun Turrets up, mix tanks with artillery, and attack when your army is the stronger one. |
+| Regular | First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers. From about 7 minutes up to eight artillery pieces come with them. A script that follows Field orders to the letter wins about four battles in five: scout, keep Gun Turrets up, mix tanks with artillery, and attack when your army is the stronger one. |
 | Seasoned | First attack around 4 minutes, then bigger waves every 2 minutes, uses support powers, superweapon strikes from about 12 minutes. |
 | Ruthless | Seasoned's timing with quicker decisions, more harvesters, bigger waves, and a bank spent on its best units; uses powers and its superweapon from the start. Goes all in only with twice your army. |
 

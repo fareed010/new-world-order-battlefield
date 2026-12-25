@@ -152,6 +152,15 @@ for (const id of ['gbr', 'irn', 'jpn'] as const) {
       lowest = Math.min(lowest, at.y);
       widest = Math.max(widest, camera.fov);
     }
+    // On a phone held upright the unit stands over the buttons, which begin 0.41 of half the height below the middle.
+    camera.aspect = 390 / 844;
+    camera.updateProjectionMatrix();
+    for (view.lookPitch = -0.3; view.lookPitch <= 0.05; view.lookPitch += 0.05) {
+      rig.update(frame);
+      const top = at.set(40, heightAt(40) + roof, 40).project(camera).y;
+      const foot = at.set(40, heightAt(40), 40).project(camera).y;
+      if (view.lookPitch > -0.12) assert(name !== 'alone' || (top < 0 && foot > -0.45), `upright ${name}: looking ${view.lookPitch.toFixed(2)} the unit reaches from ${top.toFixed(2)} to ${foot.toFixed(2)}`);
+    }
     console.log(`${name}: the roof is never lower than ${lowest.toFixed(2)} (-1 = bottom of the picture), view at most ${widest.toFixed(0)} degrees`);
     assert(lowest > -0.85, `${name}: the driven unit leaves the picture`);
   }

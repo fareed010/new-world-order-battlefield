@@ -3814,7 +3814,7 @@ export class GameController {
     if (!this.march && !(this.attackPush && !this.attackPush.manual) && live.every((e) => e.order === 'idle')) return null;
     const sent = this.attackGroup.length;
     this.attackLosing = losingFight(live.length, sent, this.fightingStrength(live), this.strengthAgainst(live), this.attackLosing, this.attackGroupStrength);
-    return { live: live.length, sent, losing: this.attackLosing, gathering: !!this.march?.gathering, inLine: this.march?.inLine ?? 0 };
+    return { live: live.length, sent, losing: this.attackLosing, gathering: !!this.march?.gathering, inLine: this.march?.inLine ?? 0, struck: this.march?.underFire ?? false };
   }
 
   /** A harvester that is being shot at. */
@@ -3844,16 +3844,25 @@ export class GameController {
     const { tile } = this.enemyDirection();
     if (!units.length || !tile || !this.inMap(tile)) return this.notice('Your squad is out of the fight');
     if (!this.issueMarch({ type: 'MOVE', unitIds: units.map((e) => e.id), target: tile, attackMove: true })) return;
-    this.attackGroup = units.map((e) => e.id);
-    this.attackGroupStrength = this.armyStrength(units);
-    this.attackPush = { idleSinceTick: null, resumes: 0, manual: false };
-    this.attackTarget = { x: tile.x, y: tile.y };
-    this.attackLosing = false;
-    this.attackLastHit.clear();
-    this.attackKillerInfo.clear();
+    this.startAttack(units, tile);
     this.markers.push({ tx: tile.x, ty: tile.y, color: ATTACK_MOVE_COLOR, bornMs: performance.now() });
     this.notice(`${units.length} units attacking the enemy base`);
     this.uiListener?.();
+  }
+
+  /** From here on these units are the attack that Field orders tell of, count and can call back. */
+  private startAttack(units: readonly Entity[], target: TilePos): void {
+    this.attackGroup = units.map((u) => u.id);
+    this.attackGroupStrength = this.armyStrength(units);
+    this.attackPush = { idleSinceTick: null, resumes: 0, manual: false };
+    this.attackTarget = { x: target.x, y: target.y };
+    this.attackLosing = false;
+    this.attackLastHit.clear();
+    this.attackKillerInfo.clear();
+    // Polish loop 52: a new push makes the last wipe's lesson stale (Field orders' rebuild line kept it).
+    this.lastAttackLost = 0;
+    this.lastAttackLostReason = null;
+    this.lastAttackLostToDefences = false;
   }
 
   private fight(): 'base' | 'harvester' | 'army' | null {
@@ -5518,12 +5527,6 @@ export class GameController {
     this.centerOnTile(best.x, best.y);
   }
 
-  /**
-   * Field orders' ATTACK (the final order's one tap): select every combat unit and attack-move them
-   * to the target the order names (the nearest enemy HQ start, or the nearest enemy remnant), then
-   * look at the army. Goes through the normal command path: formation slots, the attack-move marker
-   * and the order blip as for G + click.
-   */
   /** HudSnapshot.enemyLevel: the level of the AI nation the ATTACK goes for (the nearest base); null for people. The last units of a lost base are no more than Recruit's. */
   private enemyLevel(): AIDifficultyId | null {
     const { remnants, tile } = this.enemyDirection();
@@ -5575,6 +5578,11 @@ export class GameController {
   }
 
   /**
+   * Field orders' ATTACK (the final order's one tap): select every combat unit and attack-move them
+   * to the target the order names (the nearest enemy HQ start, or the nearest enemy remnant), then
+   * look at the army. Goes through the normal command path: formation slots, the attack-move marker
+   * and the order blip as for G + click.
+   *
    * Polish loop 43: below attackReadyUnits the order asks twice (the E key sent 2 units to die with
    * no warning; the Field orders button already asked). `confirmed`: the caller already asked.
    */
@@ -5617,24 +5625,14 @@ export class GameController {
     this.audio.unitOrder();
     this.orderGiven = true;
     this.march = march.phase ? march : null;
-    this.attackTarget = { x: tile.x, y: tile.y };
     const first = march.gathering ? march.line : null;
     const mark = first ?? tile;
     this.markers.push({ tx: mark.x, ty: mark.y, color: ATTACK_MOVE_COLOR, bornMs: performance.now() });
-    // The camera rides along with the army (playtest 6: the whole battle, and the win, went unseen on
-    // phones); any camera move hands control back, and the HUD chip follows again.
-    this.attackGroup = units.map((u) => u.id);
-    this.attackGroupStrength = this.armyStrength(units);
+    this.startAttack(units, tile);
     // Rings, health bars and routes of a whole army lie over the fight it is sent to; the attack is followed without them.
     if (units.length > ARMY_MARKS_MOST) this.selection.clear();
-    this.attackPush = { idleSinceTick: null, resumes: 0, manual: false };
-    this.attackLosing = false;
-    this.attackLastHit.clear();
-    this.attackKillerInfo.clear();
-    // Polish loop 52: a new push makes the last wipe's lesson stale (Field orders' rebuild line kept it).
-    this.lastAttackLost = 0;
-    this.lastAttackLostReason = null;
-    this.lastAttackLostToDefences = false;
+    // The camera rides along with the army (playtest 6: the whole battle, and the win, went unseen on
+    // phones); any camera move hands control back, and the HUD chip follows again.
     this.following = false;
     this.retreat = null;
     this.toggleFollowArmy(true);

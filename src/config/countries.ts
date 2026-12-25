@@ -227,7 +227,7 @@ export const COUNTRIES = {
       {
         name: 'Rapid Construction',
         description: 'Prefab bases go up fast and for less.',
-        economy: { structureBuildTimePct: 85, structureCostPct: 86 },
+        economy: { structureBuildTimePct: 85, structureCostPct: 88 },
       },
     ],
     exclusiveUnits: [

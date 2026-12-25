@@ -143,9 +143,22 @@ scored the game since.
 | Driven tanks die within seconds | Partly: friends arrive sooner and pulling back is offered earlier. Their armour is unchanged |
 | Fights are tiny in the command view | **Not fixed** |
 
+## Loop 113: first review
+
+| Finding | State |
+|---|---|
+| Field orders send an army to its death against Regular | Eased: they ask for a larger army, and "Pull back" is offered in every attack that is being lost. The stand-in still loses two thirds or more of the army in about half its first attacks |
+| Regular is too hard, then too easy | **Not on target.** The scripted stand-in won 42% before the review and 88% after the new orders; with more enemy artillery 81% of the same 180 battles. Wanted: 45-65% |
+| Nations differ in difficulty against Regular | **Not on target.** The stand-in wins 61% with China, 64% with Russia, 81% with the United States and every battle with Iran and Britain. Between AIs the five are within 44-56% |
+| "Forming a line out of range" while shells fall | Fixed: the order says that the line is under fire |
+| Broke, with an army at hand | Fixed: the orders offer a last attack beside selling and giving up |
+| The American airfield never gets built | Fixed: the orders save for it from about a third of the advised army on |
+| On an upright phone buttons hide the driven tank | Fixed: the camera stands farther back and lower there |
+| The guides' numbers lag behind the nations | Fixed: `docs:check` compares them with `countries.ts` |
+
 ## What still falls short
 
-- **Nobody has played it.** Difficulty was tuned with scripts that stand in for a newcomer.
+- **Nobody has played it.** Difficulty was tuned with scripts that stand in for a newcomer, and Regular is still too easy for them.
 - A driven tank in the middle of a group fight still dies fast, and tanks trade fire at point-blank range.
 - From the command view a fight is small, and trees hide infantry.
 - Trips to the front are long and empty when the Airlift is not ready.
@@ -153,8 +166,9 @@ scored the game since.
 - Tanks, riflemen, rocket troops and engineers differ by nation, and scout buggy, harvester and artillery carry each
   nation's own fittings on one shared body; every other vehicle, ship and aircraft is one model for
   all. Closed cabs are crude. Distant crags are flat, some hulls overlap slightly, and snow falls on Iran if you choose it.
-- Seen from the ground, a battle of five nations draws up to 298 calls and 1.47 M triangles, just inside the contract's
-  350 and 1.5 M; more detail there needs savings first.
+- Seen from the ground, a battle of five nations on the World War map draws about 220 calls and 1.26 M triangles in a match. With the
+  whole map in sight, as during a satellite view, it is up to 318 calls and 1.53 M triangles: just over the contract's 1.5 M, so more
+  detail there needs savings first.
 - The riding HUD can cover part of a fight.
 - The ground budget is nearly used up: about 950,000 of 980,000 triangles on the World War map, so more detail there needs savings first.
 - The code for windows exists twice (`glazing.ts` for houses, `structures/material.ts` for bases) and should become one.

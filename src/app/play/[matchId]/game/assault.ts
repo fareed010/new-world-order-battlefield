@@ -87,6 +87,11 @@ export class Assault {
     return this.gathering ? this.living().filter((e) => this.inPlace(e)).length : 0;
   }
 
+  /** Somebody on the way there or in the line was hit a moment ago. */
+  get underFire(): boolean {
+    return this.gathering && this.hitLately(this.living()).length > 0;
+  }
+
   /** Sends the army on its way. False = no order went out. */
   begin(): boolean {
     const army = this.living();
@@ -113,7 +118,7 @@ export class Assault {
       this.phase = null;
       return null;
     }
-    const struck = army.filter((e) => e.lastHitTick > this.startTick && sim.tick - e.lastHitTick < this.ticks(QUIET_S));
+    const struck = this.hitLately(army);
     if (this.phase === 'in') {
       if (struck.length) for (const g of this.groups) g.leaves = 0;
       this.release();
@@ -132,6 +137,11 @@ export class Assault {
     this.goIn(army);
     this.release();
     return { together: placed.length, of: army.length, struck: this.struck };
+  }
+
+  private hitLately(army: readonly Entity[]): Entity[] {
+    const { tick } = this.host.sim;
+    return army.filter((e) => e.lastHitTick > this.startTick && tick - e.lastHitTick < this.ticks(QUIET_S));
   }
 
   private ticks(seconds: number): number {
