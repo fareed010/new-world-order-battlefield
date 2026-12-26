@@ -57,6 +57,8 @@ interface Result {
   purse: [number, number][];
   /** Munitions launched in each 2.5 minutes, both sides. */
   pace: number[];
+  /** Ballistic missiles in each salvo. */
+  salvos: number[];
   /** Neighbours that opened their bases to a side, and that took it back, both sides. */
   opened: number;
 }
@@ -82,6 +84,12 @@ const LEAST_WINS_PCT = 33;
 const LONGEST_WAIT_TICKS = 600;
 /** 'At the first minute it can': no more than this after the clock could have run out. */
 const EARLY_TICKS = 200;
+/** Missiles that hit a target within so long are one salvo. */
+const SALVO_TICKS = 200;
+/** `--check`: in fewer matches than this it may fall then. */
+const EARLY_STRAIT_PCT = 55;
+/** `--check`: the Defence Minister can decide on something for at least this share of the time. */
+const PURSE_LEAST_PCT = 25;
 const PURSE_FROM_TICK = 3_600;
 const PURSE_LOOK_TICKS = 100;
 const PACE_TICKS = 3_000;
@@ -108,7 +116,7 @@ function play(seed: number, weak: number): Result {
   let look = { x: 0, y: 0 };
   const desk =
     weak >= 0 && PRESS
-      ? new CrisisDesk({ sim, seatId: 'nobody', issue: (c) => (gateCommand(sim, 'nobody', sim.nationOfSeat('nobody')!.id, c) === null ? orders.push(c) > 0 : false), notice: () => {}, refuse: () => {}, place: () => {}, look: () => look, goTo: (at) => (look = at), cue: () => {} })
+      ? new CrisisDesk({ sim, seatId: 'nobody', issue: (c) => (gateCommand(sim, 'nobody', sim.nationOfSeat('nobody')!.id, c) === null ? orders.push(c) > 0 : false), notice: () => {}, refuse: () => {}, place: () => {}, look: () => look, goTo: (at) => (look = at), remove: () => {}, cue: () => {} })
       : null;
   look = desk?.home() ?? look;
   let launched = 0;
@@ -128,6 +136,7 @@ function play(seed: number, weak: number): Result {
   const purse: Result['purse'] = [[0, 0], [0, 0]];
   const pace: number[] = [];
   let opened = 0;
+  const salvos = new Map<string, number>();
   let since = 0;
   const kindOf = (side: number, id: string) => (kinds[side][id] ??= [0, 0]);
   const began = process.cpuUsage();
@@ -161,6 +170,9 @@ function play(seed: number, weak: number): Result {
         for (const f of v.flights) {
           if (!f.own || FLIGHTS[f.kind].damage === 0 || counted.has(f.id)) continue;
           counted.add(f.id);
+          // One record for each launcher: what is aimed at one target at one time is a salvo.
+          const salvo = `${side}/${f.targetId}/${Math.floor(f.arriveAt / SALVO_TICKS)}`;
+          if (f.kind === 'ballistic') salvos.set(salvo, (salvos.get(salvo) ?? 0) + f.launched);
           const e = sim.state.entities.find((o) => o.id === f.targetId);
           const name = (e && siteAt({ view: v }, e)?.id) ?? e?.typeId ?? 'other';
           shots[side][name] = (shots[side][name] ?? 0) + f.launched;
@@ -220,6 +232,7 @@ function play(seed: number, weak: number): Result {
     purse,
     pace: Array.from(pace, (n) => n ?? 0),
     opened,
+    salvos: [...salvos.values()],
   };
 }
 
@@ -265,7 +278,7 @@ function report(results: readonly Result[]): void {
   });
   const ms = full.reduce((n, r) => n + r.msPerTick, 0) / full.length;
   console.log(`crisis: ${full.length} matches on ${THEATRE}: ${count(full.map((r) => names[r.winner] ?? 'draw'))}; median ${minutes[minutes.length >> 1].toFixed(1)} min (${minutes[0].toFixed(1)} to ${minutes.at(-1)!.toFixed(1)})`);
-  console.log(`  ended by ${count(full.map((r) => r.reason))}; the loser lost most will by ${count(leading)}`);
+  console.log(`  ended by ${count(full.map((r) => r.reason))}; the loser lost most will by ${count(leading)}; will lost by ${WILL_CAUSES.join('/')}: ${names.map((n, i) => `${n} ${WILL_CAUSES.map((_, k) => Math.round(full.reduce((t, r) => t + r.lost[i][k], 0) / full.length)).join('/')}`).join(', ')}`);
   const had = (list: readonly string[], k: string) => list.filter((a) => a === k).length;
   const aims = [full.flatMap((r) => r.tried), full.flatMap((r) => r.aims)] as const;
   console.log(`  aims, of ${full.length} matches, chosen in / reached in: ${[...new Set(aims[0])].sort().map((k) => `${k} ${had(aims[0], k)}/${had(aims[1], k)}`).join(', ')}; ${Math.round(full.reduce((n, r) => n + r.launched, 0) / full.length)} launched and ${Math.round(full.reduce((n, r) => n + r.impacts, 0) / full.length)} arrived a match; ${ms.toFixed(2)} ms of processor a tick`);
@@ -287,9 +300,9 @@ function report(results: readonly Result[]): void {
   const earliest = AIM_COUNT_FROM_TICK + AIMS.strait.ticks + EARLY_TICKS;
   const fell = names.map((_, i) => full.filter((r) => r.strait[i] >= 0));
   const early = full.filter((r) => r.strait.some((t) => t >= 0 && t <= earliest));
-  console.log(`  the strait fell to ${names.map((n, i) => `${n} in ${pct(fell[i].length, full.length)}`).join(' and ')}, at the first minute it can in ${pct(early.length, full.length)}; the Defence Minister could pay for a battery ${names.map((n, i) => `${pct(sum(full, (r) => r.purse[i][1]), sum(full, (r) => r.purse[i][0]))} of the time (${n})`).join(' and ')}`);
+  console.log(`  the strait fell to ${names.map((n, i) => `${n} in ${pct(fell[i].length, full.length)}`).join(' and ')}, at the first minute it can in ${pct(early.length, full.length)} (${names.map((n, i) => `${n} ${pct(early.filter((r) => r.strait[i] >= 0 && r.strait[i] <= earliest).length, full.length)}`).join(', ')}); the Defence Minister could pay for a battery ${names.map((n, i) => `${pct(sum(full, (r) => r.purse[i][1]), sum(full, (r) => r.purse[i][0]))} of the time (${n})`).join(' and ')}`);
   const slots = Math.max(...full.map((r) => r.pace.length));
-  console.log(`  weapons launched in each 2.5 minutes, a match that gets there: ${Array.from({ length: slots }, (_, k) => full.filter((r) => r.ticks >= (k + 1) * PACE_TICKS)).map((rs, k) => (rs.length ? Math.round(sum(rs, (r) => r.pace[k] ?? 0) / rs.length) : '-')).join(', ')}; neighbours opened their bases ${(sum(full, (r) => r.opened) / full.length).toFixed(1)} times a match and closed them ${(sum(full, (r) => r.evicted[0] + r.evicted[1]) / full.length).toFixed(1)} times`);
+  console.log(`  weapons launched in each 2.5 minutes, a match that gets there: ${Array.from({ length: slots }, (_, k) => full.filter((r) => r.ticks >= (k + 1) * PACE_TICKS)).map((rs, k) => (rs.length ? Math.round(sum(rs, (r) => r.pace[k] ?? 0) / rs.length) : '-')).join(', ')}; ballistic missiles in a salvo ${average(full.flatMap((r) => r.salvos)).toFixed(1)} (6 or more in ${pct(full.flatMap((r) => r.salvos).filter((n) => n >= SALVO).length, full.flatMap((r) => r.salvos).length)}); neighbours opened their bases ${(sum(full, (r) => r.opened) / full.length).toFixed(1)} times a match and closed them ${(sum(full, (r) => r.evicted[0] + r.evicted[1]) / full.length).toFixed(1)} times`);
   if (WITHOUT) {
     const margin = (r: Result, side: number) => r.will[side] - r.will[1 - side];
     const dropsOf = (rs: readonly Result[]) => rs.map((r) => margin(full.find((f) => f.seed === r.seed)!, r.weak) - margin(r, r.weak));
@@ -319,6 +332,8 @@ function report(results: readonly Result[]): void {
       wrong.push(...lost);
       if (full.filter((r) => r.carrier < 100).length * 100 < full.length * CARRIER_HIT_PCT) wrong.push(`a carrier was hit in fewer than ${CARRIER_HIT_PCT}% of matches`);
       for (const side of getTheatre(THEATRE).sides) for (const a of side.aims) if (had(aims[0], `${a}:${side.countryId}`) >= AIM_CHOSEN && !had(aims[1], `${a}:${side.countryId}`)) wrong.push(`${side.countryId} never reached ${a}`);
+      if (early.length * 100 >= full.length * EARLY_STRAIT_PCT) wrong.push(`the strait fell at the first minute it can in ${EARLY_STRAIT_PCT}% of matches or more`);
+      for (const [i, n] of names.entries()) if (sum(full, (r) => r.purse[i][1]) * 100 < sum(full, (r) => r.purse[i][0]) * PURSE_LEAST_PCT) wrong.push(`the Defence Minister of ${n} could pay for a battery less than ${PURSE_LEAST_PCT}% of the time`);
       for (const [i, n] of names.entries()) if (full.filter((r) => r.winner === i).length * 100 < full.length * LEAST_WINS_PCT) wrong.push(`${n} won too few`);
     }
     if (PRESS && results.some((r) => r.weak >= 0 && r.ticks > 12_000 && r.lit[2] > LONGEST_WAIT_TICKS)) wrong.push(`nothing was lit for more than ${LONGEST_WAIT_TICKS / 20} s`);

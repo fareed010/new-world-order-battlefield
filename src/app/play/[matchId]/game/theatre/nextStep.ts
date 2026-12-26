@@ -2,12 +2,12 @@
  * The one best next step of a chair (docs/theatre-design.md, section 17): what a good bot would do now, in one sentence and one
  * press. It makes a newcomer useful in the first minute. Pure.
  */
-import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_PRESIDENT, CHAIR_SPECIAL, MONEY_ASK_CREDITS, AID_TIERS, ALERT, FLIGHTS, OPS, PACT, SERVICE_CHAIRS, SPOT, STOCK, chairIndex, grantNeeds, type FlightKind, type GrantLevel, type StockId } from '@/config/theatre';
+import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_PRESIDENT, CHAIR_SPECIAL, MONEY_ASK_CREDITS, AID_TIERS, ALERT, DEALS, ENVOY, FLIGHTS, GRANT_SLACK, OPS, PACT, SERVICE_CHAIRS, SPOT, chairIndex, grantNeeds, priceOf as stockPrice, type FlightKind, type GrantLevel, type StockId } from '@/config/theatre';
 import type { Entity, LocalCommand } from '@/engine';
 import type { TheatreOrder } from '@/engine/theatre/Theatre';
 import type { TilePos } from '@/shared/types';
 import { CHAIR_SHORT } from '@/lib/crisis';
-import { CHAIR_DECKS, FIRST_PANEL, buildersOf, cardOf, damaged, foeAt, priceOf, type Act, type PanelKind } from './decks';
+import { CHAIR_DECKS, FIRST_PANEL, buildersOf, cardOf, damaged, foeAt, priceOf, sweepAct, type Act, type PanelKind } from './decks';
 import type { ChairContext } from '@/engine/ai/cabinet';
 import { thinkGround } from '@/engine/ai/cabinet/ground';
 import { thinkAir } from '@/engine/ai/cabinet/air';
@@ -22,7 +22,7 @@ import { planStrike, type Strike, type StrikePart } from '@/engine/ai/cabinet/st
 import { Mulberry32 } from '@/engine/prng';
 import type { FlightView } from '@/engine/theatre/view';
 import { harmTo, planAttack } from './preview';
-import { FLIGHT_WORDS, countOf, defendersAt, distance, foeWords, isDown, launchers, middleOf, money, nameOf, placeName, purseOf, ready, refusal, share, tileOf, type Crisis, type Foe } from './view';
+import { FLIGHT_WORDS, countOf, defendersAt, distance, foeWords, isDown, launchers, middleOf, money, nameOf, placeName, purseOf, ready, refusal, share, tileOf, withThe, type Crisis, type Foe } from './view';
 import { ASK_WORDS } from './words';
 import { counters, describe, march, wishStep, wishes, type Wish } from './advice';
 
@@ -202,6 +202,27 @@ export function batterySpot(c: Crisis, typeId: string): { at: TilePos; base: Ent
   return null;
 }
 
+/** A host that is about to close its bases comes before anything else: what it asks for, an envoy, aid, or somebody who can still win it back. */
+function keepHosts(c: Crisis): NextStep | null {
+  const { view } = c;
+  const leaving = view.states.filter((s) => s.endsAt[c.side] >= 0 && s.grant[c.side] >= 2).sort((a, b) => a.endsAt[c.side] - b.endsAt[c.side]);
+  for (const s of leaving) {
+    const why = `${s.name}: it is about to close its bases`;
+    const missing = grantNeeds(view.def.states.find((q) => q.id === s.id)!, s.grant[c.side]) - GRANT_SLACK - s.standing[c.side];
+    const tier = AID_TIERS.findIndex((t) => t.standing >= missing);
+    const deal = view.deals.find((d) => d.stateId === s.id && DEALS[d.deal].yes > 0);
+    const site = view.def.sites.find((q) => q.stateId === s.id && q.owner === null);
+    const court = (chair: number): Wish | null => (site ? { chair, ask: 'court', target: site, what: `keep ${why}` } : null);
+    const go =
+      (deal && offer(c, `Pay ${why}`, { type: 'ACCEPT_DEAL', dealId: deal.id }, 'envoy')) ??
+      (view.tick + ENVOY.ticks < s.endsAt[c.side] && s.envoyAt < 0 ? offer(c, `Envoy to ${why}`, { type: 'ASK_STATE', stateId: s.id, act: 'envoy' }, 'envoy') : null) ??
+      offer(c, `Aid for ${why}`, { type: 'SEND_AID', stateId: s.id, tier: tier < 0 ? AID_TIERS.length - 1 : tier }, 'aid') ??
+      askOthers(c, [court(CHAIR_FINANCE), court(CHAIR_INTEL)]);
+    if (go) return go;
+  }
+  return null;
+}
+
 function president(c: Crisis): NextStep | null {
   const { view } = c;
   const aim = betterAim(botContext(c));
@@ -209,7 +230,7 @@ function president(c: Crisis): NextStep | null {
   // One press must never give a war away: to give in takes the panel.
   if (view.offer?.terms === 'demand') return offer(c, 'Refuse to give in: we go on', { type: 'ANSWER_PEACE', accept: false }, 'peace');
   if (view.offer) return open('Answer their offer of a truce', 'peace', 'peace');
-  return askOthers(c, counters(c)) ?? fromBot(c, thinkPresident) ?? teamwork(c);
+  return keepHosts(c) ?? askOthers(c, counters(c)) ?? fromBot(c, thinkPresident) ?? teamwork(c);
 }
 
 /** With this much in the treasury half of it goes to whoever has the least. */
@@ -221,6 +242,15 @@ function finance(c: Crisis): NextStep | null {
   if (asked && view.treasury >= 100) {
     const amount = Math.min(MONEY_ASK_CREDITS, view.treasury);
     return step(`Give ${CHAIR_SHORT[asked.forChair]} ${money(amount)}: they asked`, { type: 'GRANT_FUNDS', chair: asked.forChair, amount }, 'grant');
+  }
+  const keep = keepHosts(c);
+  if (keep) return keep;
+  // Launchers without missiles are the most expensive thing a side can own.
+  const side = view.def.sides[c.side];
+  const bare = side.arms.slice(0, 3).filter((id) => view.stock[id] === 0 && launchers(c, id).length > 0);
+  if (bare.length >= 2 && view.treasury >= GRANT_FROM && purseOf(c, CHAIR_AIR) < 6 * stockPrice(side, bare[0])) {
+    const amount = Math.min(5_000, Math.floor(view.treasury / 100) * 100);
+    return step(`Give the Air Forces ${money(amount)}: their stores are empty`, { type: 'GRANT_FUNDS', chair: CHAIR_AIR, amount }, 'grant');
   }
   if (view.states.filter((s) => s.pact[c.side]).length < PACT.most)
     for (const s of [...view.states].sort((a, b) => b.standing[c.side] - a.standing[c.side])) {
@@ -251,8 +281,7 @@ function defence(c: Crisis): NextStep | null {
   const purse = purseOf(c, CHAIR_DEFENCE);
   const tree = c.sim.findPlayer(c.nationId)?.techTree.structures;
   for (const id of ['sam_medium', 'sam_point'] as const) {
-    // A magazine refills from the same purse: some of it stays.
-    if (!tree || purse < tree[id].cost + 800) continue;
+    if (!tree || purse < tree[id].cost + 200) continue;
     const spot = batterySpot(c, id);
     if (spot) return step(`${tree[id].name} beside ${nameOf(c, spot.base)}`, { type: 'BUILD_STRUCTURE', structureTypeId: id, position: spot.at }, id);
   }
@@ -267,13 +296,46 @@ function sendUnits(c: Crisis, units: readonly Entity[], to: TilePos, text: strin
 
 /** Between the waves: the batteries of one place are made ready before anything flies there, another place each time. */
 function standBy(c: Crisis): NextStep | null {
-  if (c.view.alert || purseOf(c, CHAIR_DEFENCE) < STAND_BY_PURSE) return null;
+  if (c.view.alert || purseOf(c, CHAIR_DEFENCE) < OPS.alert.cost) return null;
   const guns = c.own.filter((e) => e.battery && e.battery.rounds > 0);
   const places = c.own.filter((e) => e.kind === 'structure' && (WORTH[e.typeId] ?? 0) >= 55 && e.complete && !isDown(e) && guns.some((g) => distance(tileOf(g), tileOf(e)) <= ALERT.withinTiles)).sort((a, b) => WORTH[b.typeId] - WORTH[a.typeId] || a.id - b.id);
   const next = places.length ? places[Math.floor(c.view.tick / ALERT.ticks) % Math.min(places.length, 6)] : null;
   return next && offer(c, `Ready the batteries at ${nameOf(c, next)}`, { type: 'RUN_OP', op: 'alert', target: middleOf(next) }, 'sam_medium');
 }
-const STAND_BY_PURSE = 400;
+
+/** Every other minute the step is a bold one: an attack over land, or a landing and what is still missing for it. */
+const BOLD_TICKS = 1_200;
+const BOLD_ARMY = 10;
+function boldMove(c: Crisis, land: readonly Entity[]): NextStep | null {
+  const attack = land.length >= BOLD_ARMY ? march(c, land.filter((e) => !e.load), true) : null;
+  if (attack) return step(attack.text, attack.order);
+  const card = cardOf(CHAIR_GROUND, 'landing_group')!;
+  const cost = priceOf(c, card) ?? 0;
+  if (!buildersOf(c, 'landing_group').length || c.own.some((e) => e.typeId === 'hover_transport')) return null;
+  const missing = cost - purseOf(c, CHAIR_GROUND);
+  if (missing <= 0) return press(c, `Order a landing on their coast, ${money(cost)}`, 'landing_group');
+  const ask = askMoney(c, cost);
+  return ask && { ...ask, text: `Ask for ${money(MONEY_ASK_CREDITS)} for a landing: ${money(missing)} of ${money(cost)} missing` };
+}
+
+/** Nobody goes alone: idle troops beside those that are sent go with them. */
+const TOGETHER = 6;
+const TOGETHER_TILES = 12;
+function together(c: Crisis, land: readonly Entity[], s: NextStep | null): NextStep | null {
+  const order = s?.act.do === 'command' ? s.act.cmds[0] : null;
+  if (!s || order?.type !== 'MOVE' || order.unitIds.length >= TOGETHER) return s;
+  const lead = land.find((e) => e.id === order.unitIds[0]);
+  if (!lead) return s;
+  const from = tileOf(lead);
+  const more = land
+    .filter((e) => !order.unitIds.includes(e.id) && !e.load && e.order === 'idle' && distance(tileOf(e), from) <= TOGETHER_TILES && c.sim.sameGroundRegion(tileOf(e), from))
+    .sort((a, b) => distance(tileOf(a), from) - distance(tileOf(b), from) || a.id - b.id)
+    .slice(0, TOGETHER - order.unitIds.length)
+    .map((e) => e.id);
+  if (!more.length) return s;
+  const all = { ...order, unitIds: [...order.unitIds, ...more] };
+  return step(describe(c, all)?.text ?? s.text, all, s.card);
+}
 
 /** With so many on the ground some of them can leave their posts. */
 const ARMY_READY = 18;
@@ -286,8 +348,10 @@ function ground(c: Crisis): NextStep | null {
     const go = sendUnits(c, near, asked.target, `${ASK_WORDS[asked.ask].short}: ${placeName(c, asked.target)}`);
     if (go) return go;
   }
+  const bold = Math.floor(c.view.tick / BOLD_TICKS) % 2 === 1 ? boldMove(c, land) : null;
+  if (bold) return bold;
   // A shore, a post, a host or a damaged base that nobody stands at.
-  const move = fromBot(c, thinkGround, ['BUILD_UNIT']);
+  const move = together(c, land, fromBot(c, thinkGround, ['BUILD_UNIT']));
   if (move) return move;
   // Beyond that an army is there to be used.
   const away = land.length >= ARMY_READY ? march(c, land.filter((e) => !e.load)) : null;
@@ -302,6 +366,18 @@ function ground(c: Crisis): NextStep | null {
   return (abroad.off(c) ? null : press(c, 'Order a landing group', 'landing_group')) ?? askMoney(c, buildersOf(c, 'rifleman').length ? 700 : (priceOf(c, abroad) ?? 700)) ?? teamwork(c);
 }
 
+/** Mines in a strait the own ships hold otherwise. */
+function clearStrait(c: Crisis): NextStep | null {
+  const lane = c.view.def.lanes[0];
+  const { forces } = c.view.lanes[0];
+  const act = forces[1 - c.side].ships <= forces[c.side].ships ? sweepAct(c) : null;
+  const cmd = act?.do === 'command' ? act.cmds[0] : null;
+  if (!act || cmd?.type !== 'MOVE') return null;
+  const ship = c.own.find((e) => e.id === cmd.unitIds[0]);
+  if (!ship || distance(tileOf(ship), cmd.target) <= 1 || (ship.moveTarget && distance(ship.moveTarget, cmd.target) <= 1)) return null;
+  return { text: `Sweep the mines in ${withThe(lane.name)}`, act, card: 'sweep' };
+}
+
 /** A ship with less strength than this goes home for repair, whoever calls. */
 const FIT = 0.5;
 
@@ -314,6 +390,8 @@ function navy(c: Crisis, hold: Aimed | null): NextStep | null {
   }
   const strike = attack(c, asked?.ask === 'strike' ? asked.target : null, hold);
   if (asked && strike) return strike;
+  const sweep = clearStrait(c);
+  if (sweep) return sweep;
   return (strike?.act.do === 'command' ? strike : null) ?? fromBot(c, thinkNavy) ?? press(c, 'Order a missile boat', 'missile_boat') ?? askMoney(c, 600) ?? teamwork(c) ?? strike;
 }
 
@@ -337,12 +415,13 @@ function air(c: Crisis, hold: Aimed | null): NextStep | null {
 const KEEP: readonly { item: StockId; least: number; lot: number }[] = [
   { item: 'drone', least: 6, lot: 6 },
   { item: 'cruise', least: 2, lot: 4 },
-  { item: 'ballistic', least: 2, lot: 2 },
+  { item: 'ballistic', least: 4, lot: 4 },
 ];
 function refillAir(c: Crisis): NextStep | null {
   const purse = purseOf(c, CHAIR_AIR);
-  for (const { item, least, lot } of KEEP) {
-    if (c.view.stock[item] >= least || purse < STOCK[item].cost * lot || !launchers(c, item).length) continue;
+  const { arms } = c.view.def.sides[c.side];
+  for (const { item, least, lot } of [...KEEP].sort((a, b) => arms.indexOf(a.item) - arms.indexOf(b.item))) {
+    if (c.view.stock[item] >= least || purse < stockPrice(c.view.def.sides[c.side], item) * lot || !launchers(c, item).length) continue;
     return step(`Buy ${countOf(lot, item)}: ${c.view.stock[item] ? `only ${c.view.stock[item]} in store` : 'the store is empty'}`, { type: 'BUY', item, count: lot }, 'buy');
   }
   return null;

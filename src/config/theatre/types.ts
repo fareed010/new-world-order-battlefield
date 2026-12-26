@@ -52,7 +52,7 @@ export const NEWS_KINDS = [
   'aircraft_lost', 'crew_down', 'crew_home', 'out_of_stock', 'sky_full', 'lane_closed', 'lane_open', 'mines_laid', 'mine_hit',
   'standing_down', 'grant_given', 'grant_ending', 'grant_lost', 'pact', 'aid', 'op_done', 'op_failed', 'aim_set', 'aim_known',
   'aim_done', 'peace_offer', 'peace_no', 'chair_taken', 'chair_bot', 'request', 'request_done', 'low_will', 'enemy_hosted', 'envoy_back',
-  'spy_caught', 'decoy_hit', 'rebuilt',
+  'spy_caught', 'decoy_hit', 'rebuilt', 'reserves',
 ] as const;
 export type NewsKind = (typeof NEWS_KINDS)[number];
 
@@ -88,6 +88,16 @@ export interface SideSpec {
   exports: readonly ExportSpec[];
   units: readonly { typeId: UnitTypeId; x: number; y: number; count: number }[];
   stock: Partial<Record<StockId, number>>;
+  /** What its bases, ships and launchers have loaded at the start, percent; what is not listed is full. */
+  startLoads?: Partial<Record<StockId, number>>;
+  /** What one costs this side, where that is not the usual price (STOCK). */
+  prices?: Partial<Record<StockId, number>>;
+  /** What its bots buy: the weapons this side fights with. */
+  arms: readonly StockId[];
+  /** Weapons that arrive from the depots of the homeland in the course of the war, by tick. */
+  reserves: readonly { tick: number; stock: Partial<Record<StockId, number>> }[];
+  /** What an aim is called where the usual words do not fit this side. */
+  aimWords?: Partial<Record<AimId, { name: string; short: string; how: string; done: string; not: string }>>;
   /** Money at the start by chair index; the Finance Minister's entry is the treasury. */
   purses: readonly number[];
   startGrants: readonly { stateId: string; level: GrantLevel }[];
@@ -103,6 +113,8 @@ export interface StateSpec {
   mapChar: string;
   /** It would rather speak for peace than lend its bases: these take so much more goodwill, and only such a state offers to mediate. */
   wary?: number;
+  /** It may change camps: it keeps a grant for a shorter time, and an ally's faults count in full. */
+  swing?: true;
 }
 
 export interface SiteSpec {

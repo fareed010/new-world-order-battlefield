@@ -10,6 +10,17 @@ export const CRISIS_MAX_PLAYERS = 16;
 
 export const INCOME_TICKS = 100;
 export const HOMELAND_INCOME = 150;
+/** The longer the war, the more of its economy works for it: what the homeland gives from each tick on. */
+export const WAR_ECONOMY: readonly { from: number; credits: number }[] = Object.freeze([
+  { from: 20_400, credits: 240 },
+  { from: 14_400, credits: 190 },
+  { from: 0, credits: HOMELAND_INCOME },
+]);
+/**
+ * Interceptors and repairs have a line of their own beside the purses: so much each payday, up to `most`. When it is empty the Defence
+ * purse pays, but never below `purseKeeps`: its Minister can always decide on something.
+ */
+export const UPKEEP = Object.freeze({ income: 70, start: 1_000, most: 2_000, purseKeeps: 700 });
 export const PACT_INCOME = 20;
 export const SUPPLY_INCOME = 30;
 /** A purse holds no more than this; what it would get beyond stays in the treasury. */
@@ -46,13 +57,13 @@ export const TIME_LIMIT_MARGIN = 50;
 
 /** What a loss takes from the will of who suffers it. Units: their cost / divisor, structures: / baseDivisor, at least 1, unless listed. */
 export const WILL = Object.freeze({
-  divisor: 120,
-  baseDivisor: 75,
-  byType: Object.freeze({ command_centre: 100, fleet_anchorage: 100, carrier: 140, sam_point: 1, sam_medium: 2, sam_long: 4 }) as Readonly<Record<string, number>>,
+  divisor: 150,
+  baseDivisor: 115,
+  byType: Object.freeze({ command_centre: 80, fleet_anchorage: 110, carrier: 180, sam_point: 1, sam_medium: 2, sam_long: 4 }) as Readonly<Record<string, number>>,
   /** A base lent by a neighbour is not the own soil: this share of its worth. */
-  lentPct: 20,
+  lentPct: 30,
   /** Each tenth of its strength that a carrier loses: everybody sees it burn. */
-  carrierTenth: 7,
+  carrierTenth: 10,
   aircraft: 10,
   raidHelo: 7,
   crewLost: 15,
@@ -62,7 +73,7 @@ export const WILL = Object.freeze({
   grantLost: 4,
   /** Every neighbour that opens its bases to the enemy takes this from a side, every `hostedTicks`, and `garrisoned` where his troops stand guard: the world takes sides. */
   hosted: 1,
-  garrisoned: 8,
+  garrisoned: 6,
   hostedTicks: 1_000,
   aimTaken: 113,
   aimReached: 100,
@@ -145,7 +156,9 @@ export function validShares(v: unknown): v is number[] {
 /** What a unit weighs in the fight for a sea lane. A lane is closed to a side while the enemy weighs at least LANE_CLOSE_WEIGHT there and more than it. */
 export const LANE_WEIGHTS: Readonly<Record<string, number>> = Object.freeze({ carrier: 3, destroyer: 3, submarine: 2, missile_boat: 1 });
 /** Each own minefield in it. */
-export const MINEFIELD_LANE_WEIGHT = 2;
+export const MINEFIELD_LANE_WEIGHT = 1;
+/** Mines and troops on the shore close a lane, but only ships hold it: time counts for whoever has ships of `own` weight there, while the enemy has none of `enemy` weight. A single boat stops the clock. */
+export const LANE_HOLD = Object.freeze({ own: 2, enemy: 1 });
 /** Ground troops on the shore, no further than `beyondTiles` from the lane: every `units` of them weigh 1, up to `most`. They tip a lane, but cannot close it alone. */
 export const SHORE = Object.freeze({ beyondTiles: 4, units: 2, most: 2 });
 export const LANE_CLOSE_WEIGHT = 3;

@@ -24,7 +24,7 @@ import {
 } from '@/config/theatre';
 import type { Entity, LocalCommand } from '@/engine';
 import type { StructureTypeId, TilePos, UnitTypeId } from '@/shared/types';
-import { countOf, distance, groundAt, isDown, launchers, middleOf, money, nameOf, placeName, purseOf, ready, refusal, secondsOf, share, withThe, type Crisis, type Foe } from './view';
+import { countOf, distance, groundAt, isDown, launchers, middleOf, money, nameOf, placeName, purseOf, ready, refusal, secondsOf, share, tileOf, withThe, type Crisis, type Foe } from './view';
 import { harmTo, harmWords, planAttack, planLines, type AttackPlan } from './preview';
 import { aimNow } from './aimNow';
 
@@ -38,6 +38,7 @@ export type Act =
   | { do: 'panel'; panel: PanelKind }
   | { do: 'look'; at: TilePos; ids?: number[] }
   | { do: 'mute'; name: string; seatId: string }
+  | { do: 'remove'; name: string; seatId: string }
   | { do: 'why'; text: string };
 
 export interface CrisisCard {
@@ -344,6 +345,8 @@ const opened = (id: string, label: string, picture: string, panel: PanelKind, li
 /** Peace can be spoken of from here on (section 13). */
 export const PEACE_FROM_TICK = PEACE.fromTick;
 
+/** What gets past even a long-range battery on alert; theatreFair.ts measures it. */
+const HYPERSONIC_HITS_PCT = 90;
 const HYPERSONIC: CrisisCard = {
   id: 'hypersonic',
   label: 'Hypersonic',
@@ -351,14 +354,14 @@ const HYPERSONIC: CrisisCard = {
   cost: null,
   line(c) {
     const left = c.view.hyperReadyAt - c.view.tick;
-    return left > 0 ? `Ready in ${secondsOf(left)} s` : 'One missile ready';
+    return left > 0 ? `Ready in ${secondsOf(left)} s` : `Ready, over ${HYPERSONIC_HITS_PCT}% hits`;
   },
   off: (c) => (c.view.hyperReadyAt > c.view.tick ? `Ready in ${secondsOf(c.view.hyperReadyAt - c.view.tick)} s` : null),
   press: (c) => (HYPERSONIC.off(c) ? why(HYPERSONIC.off(c)!) : { do: 'arm', card: 'hypersonic' }),
   aim: {
     ask: 'Choose an enemy base',
     radius: 2,
-    about: (c, at) => (foeAt(c, at, true) ? [{ text: placeName(c, at) }, { text: 'Almost nothing stops it' }] : [{ text: 'Choose an enemy base', bad: true }]),
+    about: (c, at) => (foeAt(c, at, true) ? [{ text: placeName(c, at) }, { text: `Hits in more than ${HYPERSONIC_HITS_PCT} of 100` }] : [{ text: 'Choose an enemy base', bad: true }]),
     fire(c, at) {
       const foe = foeAt(c, at, true);
       return foe ? command({ type: 'USE_POWER', powerId: 'hypersonic', target: middleOf(foe) }, `Hypersonic missile away, target ${withThe(nameOf(c, foe))}`) : why('Choose an enemy base');
@@ -389,6 +392,38 @@ const MINE_CARD: CrisisCard = {
 /** "40% done, 2 of 3"; breaking their forces is counted in one number. */
 const aimLine = (aim: { id: AimId; progress: number }, now: { short: string }) => (aim.id === 'disarm' ? `${now.short} destroyed` : `${Math.round(aim.progress)}% done, ${now.short}`);
 
+/** The mines in the strait a destroyer can go to, or the strait itself while none is in sight. */
+function sweepOrder(c: Crisis): { ship: Entity; at: TilePos } | null {
+  const lane = c.view.def.lanes[0];
+  const enemy = 1 - c.side;
+  if (!c.view.lanes[0].forces[enemy].fields) return null;
+  const ships = c.own.filter((e) => e.typeId === 'destroyer' && share(e) >= SWEEPS_FROM);
+  const near = (p: TilePos) => [...ships].sort((a, b) => distance(tileOf(a), p) - distance(tileOf(b), p) || a.id - b.id)[0];
+  const seen = c.view.minefields.filter((m) => m.side === enemy && distance(m, lane) <= lane.radius).sort((a, b) => distance(tileOf(near(a) ?? a), a) - distance(tileOf(near(b) ?? b), b) || a.id - b.id)[0];
+  const ship = near(seen ?? lane);
+  if (!ship) return null;
+  const at = seaBeside(c, seen ?? lane, MINES.sweepTiles - 1);
+  return at && { ship, at };
+}
+const SWEEPS_FROM = 0.4;
+const seaBeside = (c: Crisis, p: TilePos, r: number): TilePos | null => {
+  for (let d = r; d >= 1; d--) for (const [x, y] of [[0, d], [d, 0], [0, -d], [-d, 0]]) if (groundAt(c, { x: p.x + x, y: p.y + y }).kind === 'sea') return { x: p.x + x, y: p.y + y };
+  return null;
+};
+export const sweepAct = (c: Crisis): Act | null => {
+  const go = sweepOrder(c);
+  return go && command({ type: 'MOVE', unitIds: [go.ship.id], target: go.at }, `${nameOf(c, go.ship)} sweeps the strait`);
+};
+const SWEEP_CARD: CrisisCard = {
+  id: 'sweep',
+  label: 'Sweep mines',
+  picture: 'mines',
+  cost: null,
+  line: (c) => SWEEP_CARD.off(c) ?? `${c.view.lanes[0].forces[1 - c.side].fields} of theirs in the strait`,
+  off: (c) => (c.view.lanes[0].forces[1 - c.side].fields === 0 ? 'None in the strait' : sweepOrder(c) ? null : 'Needs a destroyer'),
+  press: (c) => (SWEEP_CARD.off(c) ? why(SWEEP_CARD.off(c)!) : sweepAct(c)!),
+};
+
 export const CHAIR_DECKS: Readonly<Record<number, readonly CrisisCard[]>> = {
   [CHAIR_PRESIDENT]: [
     opened('aim', 'War aim', 'aim', 'aims', (c) => (c.view.aim ? aimLine(c.view.aim, aimNow(c, c.view.aim.id)) : 'Not chosen')),
@@ -410,8 +445,9 @@ export const CHAIR_DECKS: Readonly<Record<number, readonly CrisisCard[]>> = {
     trained('missile_boat', 'Boat', CHAIR_NAVY),
     trained('destroyer', 'Destroyer', CHAIR_NAVY),
     trained('submarine', 'Submarine', CHAIR_NAVY),
-    flight('cruise_strike', 'Cruise strike', 'cruise', 'Choose an enemy base'),
+    flight('cruise_strike', 'Cruise', 'cruise', 'Choose an enemy base'),
     MINE_CARD,
+    SWEEP_CARD,
   ],
   [CHAIR_AIR]: [
     flight('drones', 'Drones', 'drone', 'Choose an enemy base'),

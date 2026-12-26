@@ -22,7 +22,7 @@ import { planAttack } from '../preview';
 import { movedShares, panelOf } from '../panels';
 import { crisisFor, middleOf } from '../view';
 import { GREAT_LOSS, WillToll } from '../toll';
-import { AIM_WORDS, CAUSE_WORDS, WHEEL_PHRASES } from '../words';
+import { AIM_WORDS, CAUSE_WORDS, WHEEL_PHRASES, aimWords } from '../words';
 
 let passed = 0;
 let failed = 0;
@@ -71,6 +71,7 @@ function table(side: 0 | 1, chair: number, later: Record<string, unknown> | null
     place: (id) => void placed.push(id),
     look: () => look,
     goTo: (at) => void (look = at),
+    remove: () => {},
     cue: () => {},
   });
   look = desk.home() ?? look;
@@ -224,6 +225,7 @@ check(movedShares([25, 25, 25, 25, 0, 0], 0, 1) === null && movedShares([20, 20,
   const at = (tick: number, hosts: number) => ({ ...c, view: { ...c.view, tick, states: c.view.states.map((s, i) => ({ ...s, grant: [i < hosts ? 2 : 0, 0] as never })) } });
   check(aimNow(at(4_000, 2), 'coalition').short === '2 of 3' && /1 more is needed/.test(aimNow(at(4_000, 2), 'coalition').full), `a coalition that lacks one: ${aimNow(at(4_000, 2), 'coalition').full}`);
   check(aimNow(at(4_000, 3), 'coalition').met && !aimNow(at(600, 3), 'coalition').met && aimNow(at(600, 3), 'coalition').short === 'from 22:00', `before time counts: ${aimNow(at(600, 3), 'coalition').short}`);
+  for (const s of DEF.sides) for (const a of AIM_IDS) check(aimWords(s, a).how.length > 10, `the words of ${a} for ${s.countryId}`);
   for (const a of AIM_IDS) check(aimNow(at(4_000, 1), a).short.length <= 13 && !/undefined/.test(aimNow(at(4_000, 1), a).full), `the state of ${a}`);
 }
 
@@ -407,7 +409,8 @@ for (const side of [0, 1] as const)
   ];
   const sim = new Simulation(matchConfigFor({ def: DEF, matchId: 'ASK', matchSeed: 1, tickRateHz: 20, inputDelayTicks: 1, people }));
   let rang = 0;
-  const desk = new CrisisDesk({ sim, seatId: 'me', issue: () => true, notice: () => {}, refuse: () => {}, place: () => {}, look: () => ({ x: 10, y: 10 }), goTo: () => {}, cue: (what) => void (what === 'request' && rang++) });
+  const removed: string[] = [];
+  const desk = new CrisisDesk({ sim, seatId: 'me', issue: () => true, notice: () => {}, refuse: () => {}, place: () => {}, look: () => ({ x: 10, y: 10 }), goTo: () => {}, remove: (id) => void removed.push(id), cue: (what) => void (what === 'request' && rang++) });
   const ask = (seq: number) => {
     sim.step([{ type: 'ASK_CHAIR', chair: CHAIR_AIR, ask: seq ? 'cover' : 'strike', target: { x: 120, y: 60 }, playerId: 'p2', tick: sim.state.tick + 1, seq } as GameCommand]);
     desk.afterStep(false, 20);
@@ -425,6 +428,12 @@ for (const side of [0, 1] as const)
   check(desk.now()!.view.requests.length === 1 && desk.hud()!.asked.length === 0 && rang === 1, 'a muted friend still rings');
   toggleMuted('Ben');
   delete page.window;
+  // One press never throws anybody out.
+  const out = panelOf(desk.now()!, 'cabinet').rows.flatMap((r) => (r.acts ?? []).flatMap((a) => (a.act.do === 'remove' ? [a.act] : [])));
+  desk.run(out[0]);
+  check(out.length === 1 && removed.length === 0, `one press removes: ${removed.join()}`);
+  desk.run(out[0]);
+  check(removed.join() === 'p2', `a second press asks the relay: ${removed.join()}`);
 }
 
 // A list keeps its order while it is open; with a weapon in hand it begins with what that weapon reaches.

@@ -20,9 +20,12 @@ import { isMuted, toggleMuted } from '@/lib/muted';
 import { reportOf, tallyKey, type CrisisReport } from './report';
 import { planAttack } from './preview';
 import { chairTitle, countOf, crisisFor, heldChairs, middleOf, money, nameOf, placeName, purseOf, ready, secondsOf, whoHolds, foeWords, withThe, type Crisis } from './view';
-import { AIM_WORDS, ASK_WORDS } from './words';
+import { ASK_WORDS, aimWords } from './words';
 import { aimNow } from './aimNow';
 import { ATTACKS, HostWatch, StrikeWatch, type Report } from './strikes';
+
+/** Somebody is removed by a second press within this time. */
+const REMOVE_AGAIN_MS = 6_000;
 
 export interface DeskHost {
   readonly sim: Simulation;
@@ -37,6 +40,8 @@ export interface DeskHost {
   look(): TilePos;
   /** Shows a place, and selects what is there. */
   goTo(at: TilePos, ids?: readonly number[]): void;
+  /** Asks the relay to take somebody out of the war. */
+  remove(seatId: PlayerId): void;
   /** Somebody spoke, or somebody wants an answer. */
   cue(what: 'talk' | 'request'): void;
 }
@@ -286,6 +291,7 @@ export class CrisisDesk {
     return this.now()?.view.flights ?? [];
   }
 
+  private removing: { seatId: PlayerId; at: number } | null = null;
   run(act: Act): boolean {
     switch (act.do) {
       case 'why':
@@ -302,6 +308,13 @@ export class CrisisDesk {
       case 'mute':
         toggleMuted(act.name, act.seatId);
         return true;
+      case 'remove': {
+        const sure = this.removing?.seatId === act.seatId && performance.now() - this.removing.at < REMOVE_AGAIN_MS;
+        this.removing = sure ? null : { seatId: act.seatId, at: performance.now() };
+        if (sure) this.host.remove(act.seatId);
+        this.host.notice(sure ? `Asked to remove ${act.name}` : `Press Remove again to ask that ${act.name} leaves this war`);
+        return true;
+      }
       case 'look':
         this.host.goTo(act.at, act.ids);
         return true;
@@ -546,7 +559,7 @@ export class CrisisDesk {
     const they = c.sim.state.players[1 - c.side]?.name ?? 'The enemy';
     this.banner = {
       id: ++this.lineId,
-      title: `${ours ? 'We' : they} ${AIM_WORDS[aim].done(ours ? 'their' : 'our')}`,
+      title: `${ours ? 'We' : they} ${aimWords(c.view.def.sides[ours ? c.side : 1 - c.side], aim).done(ours ? 'their' : 'our')}`,
       text: ours ? `Their will -${taken}%, our will +${won}%` : `Our will -${taken}%, their will +${won}%`,
       good: ours,
       bornMs: performance.now(),
@@ -649,13 +662,14 @@ export class CrisisDesk {
     const next: NextStep | null = this.steady.next(c);
     const now = performance.now();
     const { aim, foeAim } = view;
+    const words = aim && aimWords(view.def.sides[c.side], aim.id);
     if (!this.panel) this.rows = { key: '', ids: [] };
     return {
       side: c.side,
       countries: [view.def.sides[c.side].countryId, view.def.sides[1 - c.side].countryId],
       will: [view.will[c.side], view.will[1 - c.side]],
-      aim: aim ? { name: AIM_WORDS[aim.id].name, short: AIM_WORDS[aim.id].short, how: AIM_WORDS[aim.id].how, share: aim.progress / 100, counted: aim.id === 'disarm', now: aimNow(c, aim.id) } : null,
-      foeAim: foeAim ? { name: AIM_WORDS[foeAim.id].name, share: foeAim.progress / 100 } : null,
+      aim: aim && words ? { name: words.name, short: words.short, how: words.how, share: aim.progress / 100, counted: aim.id === 'disarm', now: aimNow(c, aim.id) } : null,
+      foeAim: foeAim ? { name: aimWords(view.def.sides[1 - c.side], foeAim.id).name, share: foeAim.progress / 100 } : null,
       secondsLeft: secondsOf(TIME_LIMIT_TICKS - view.tick),
       chair: this.chair,
       title: chairTitle(this.chair),

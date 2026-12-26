@@ -32,6 +32,7 @@
  * - skirmish modes: ffa legacy config, random/partner sides, blocs greyed on 4-spawn maps, balanced levelling, preview == sim, a balanced-blocs SkirmishHost scenario (skirmishModes.ts, backlog M4.5),
  * - AI: unengageable intruders, no-yard production, no self-strike (aiRules.ts, polish loop 13), spawn power off rock, saving for the superweapon site (polish loop 15),
  * - World Crisis, what the chairs decide: the limit on units (theatreChairs.ts, review round 1),
+ * - World Crisis, rules that keep a war open: who holds the strait, upkeep, debts, friends, reserves (theatreFair.ts, review round 2),
  * - theatre maps: catalog == data, reachability, fairness, naval access, 5-nation starts on distinct spawns on RUS/CHN/IRN (maps.ts, backlog M5.4),
  * - river banks: no formation slot across a river, harvesters keep to the refinery nearer on foot (riverBanks.ts, polish loop 25),
  *   MOVE onto / LOAD / UNLOAD at a narrow river keep to the group's bank (riverBanks.ts, polish loop 26),
@@ -64,6 +65,7 @@ import { Terrain } from '../types';
 import { checkGolden, recordGolden } from './golden';
 import { checkContentHash } from './contentHash';
 import { checkTheatreChairs } from './theatreChairs';
+import { checkTheatreFair } from './theatreFair';
 import { checkTheatreSeats } from './theatreSeats';
 import { checkTheatreStates } from './theatreStates';
 import { checkTheatreWar } from './theatreWar';
@@ -429,6 +431,7 @@ const PARTS: readonly (readonly [string, () => void])[] = [
   ['theatreWar', checkTheatreWar],
   ['theatreStates', checkTheatreStates],
   ['theatreChairs', checkTheatreChairs],
+  ['theatreFair', checkTheatreFair],
   ['golden', checkGolden],
 ];
 

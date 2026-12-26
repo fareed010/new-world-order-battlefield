@@ -62,9 +62,9 @@ export function pathLength(from: { x: number; y: number }, via: TilePos | null, 
 
 // --- loads -----------------------------------------------------------------------------------
 
-/** Gives a base, ship or launcher its loads: full at the start of the match, empty when it is made later. */
-export function armLoads(e: Entity, launches: Readonly<Partial<Record<FlightKind, number>>>, full: boolean): void {
-  e.load = FLIGHT_KINDS.map((k) => (full ? (launches[k] ?? 0) : 0));
+/** Gives a base, ship or launcher its loads: at the start of the match what its side has ready of each kind, percent, or all of it; null = none, when it is made later. */
+export function armLoads(e: Entity, launches: Readonly<Partial<Record<FlightKind, number>>>, ready: Readonly<Partial<Record<FlightKind, number>>> | null): void {
+  e.load = FLIGHT_KINDS.map((k) => (ready ? Math.ceil(((launches[k] ?? 0) * (ready[k] ?? 100)) / 100) : 0));
   e.loadAt = FLIGHT_KINDS.map(() => 0);
 }
 

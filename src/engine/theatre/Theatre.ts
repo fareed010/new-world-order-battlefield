@@ -5,12 +5,14 @@
 import {
   BUILD_GAP_TILES,
   CHAIR_AIR,
+  CHAIR_DEFENCE,
   CHAIR_FINANCE,
   CHAIR_GROUND,
   CHAIR_NAVY,
   FIRE_POLICIES,
   HYPERSONIC_POWER_ID,
   INCOME_TICKS,
+  STOCK_IDS,
   MAX_BOUGHT_STRUCTURES,
   PRIORITY_PCT,
   SUPPLY_REPAIR_TILES,
@@ -30,7 +32,7 @@ import { airDefence, armBattery, refillMagazines, type Intercept } from './airDe
 import { distSqTo, isDown, tileCentre, within, type Field, type TheatreHost } from './field';
 import { armLoads, arrivals, hypersonicRefusal, launch, launchHypersonic, moveFlights, planLaunch, reloadLoads } from './flights';
 import { layMines, minesRefusal, updateMines } from './mines';
-import { buy, buyRefusal, closedTo, grant, grantRefusal, incomeOf, laneWeights, payOut, type IncomeLine, type Sides } from './money';
+import { buy, buyRefusal, closedTo, grant, grantRefusal, incomeOf, laneForces, laneWeights, payOut, payUpkeep, upkeepFunds, type IncomeLine, type Sides } from './money';
 import { NewsLog, type TheatreNews } from './news';
 import { acceptDeal, dealRefusal, updateDeals } from './deals';
 import { decoysStruck, planOp, runOp, updateOps } from './ops';
@@ -108,7 +110,8 @@ export class Theatre implements Field {
   arm(e: Entity): void {
     const def = this.host.defOf(e);
     const full = this.tick < 0;
-    if (def?.launches) armLoads(e, def.launches, full);
+    const side = this.sideOf(e);
+    if (def?.launches) armLoads(e, def.launches, full ? ((side === -1 ? null : this.s.def.sides[side].startLoads) ?? {}) : null);
     if (def?.airDefence) armBattery(e, def.airDefence, full);
   }
 
@@ -181,6 +184,16 @@ export class Theatre implements Field {
     const i = chairIndex(duty);
     if (i < 0 || i === TREASURY_INDEX) p.credits -= amount;
     else this.s.sides[p.index].purses[i] -= amount;
+  }
+
+  /** Money to mend something of this duty with. What the Defence Minister looks after has a line of its own. */
+  repairFunds(p: PlayerState, duty: number): number {
+    return duty === CHAIR_DEFENCE ? upkeepFunds(this.s.sides[p.index]) : this.funds(p, duty);
+  }
+
+  chargeRepair(p: PlayerState, duty: number, amount: number): void {
+    if (duty === CHAIR_DEFENCE) payUpkeep(this.s.sides[p.index], amount);
+    else this.charge(p, duty, amount);
   }
 
   /** Whether the ground is another's than the side's own homeland. */
@@ -400,6 +413,7 @@ export class Theatre implements Field {
     if (phase !== 'running') return;
     dropOldRequests(this.s, tick);
     dropOldOffers(this);
+    this.reinforce();
     reloadLoads(this, this.toldEmpty);
     refillMagazines(this);
     moveFlights(this);
@@ -461,8 +475,22 @@ export class Theatre implements Field {
     });
   }
 
+  shipsIn(lane: number, side: SideIndex): number {
+    return laneForces(this.s.def.lanes[lane], this.host.state.entities, this.sides, this.s.minefields).ships[side];
+  }
+
+  /** What the homeland sends. */
+  private reinforce(): void {
+    for (const i of [0, 1] as const)
+      for (const r of this.s.def.sides[i].reserves) {
+        if (r.tick !== this.tick) continue;
+        STOCK_IDS.forEach((id, k) => (this.s.sides[i].stock[k] += r.stock[id] ?? 0));
+        this.tell(i, 0, 'reserves', { n: Object.values(r.stock).reduce((a, b) => a + b, 0) });
+      }
+  }
+
   private incomeOf(side: SideIndex): IncomeLine[] {
-    return incomeOf(this.s, side, (siteId) => {
+    return incomeOf(this.s, side, this.tick, (siteId) => {
       const e = this.host.entity(this.siteIds.get(siteId) ?? -1);
       return !!e && e.ownerId === this.sides[side].id && !isDown(e);
     });
@@ -503,7 +531,7 @@ export class Theatre implements Field {
     if (side !== 0 && side !== 1) return null;
     const known = this.views[side];
     if (known?.tick === tick) return known;
-    const view = buildView(this.s, side, tick, players[side].credits, seats, this.incomeOf(side), this.news.since(-1), this.ended !== null, this.host.state.entities.filter((e) => e.naval && this.sideOf(e) === side));
+    const view = buildView(this.s, side, tick, players[side].credits, seats, this.incomeOf(side), this.news.since(-1), this.ended !== null, this.host.state.entities.filter((e) => e.naval && this.sideOf(e) === side), this.s.def.lanes.map((l) => laneForces(l, this.host.state.entities, this.sides, this.s.minefields)));
     this.views[side] = view;
     return view;
   }

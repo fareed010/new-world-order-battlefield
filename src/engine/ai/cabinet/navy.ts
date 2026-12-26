@@ -1,5 +1,5 @@
 /** The Navy's program: one group holds the lane that matters, one stays with the carrier; damaged ships go home, and mines help the weaker. */
-import { AIM_COUNT_FROM_TICK, CHAIR_NAVY, LANE_WEIGHTS, MINES, STOCK, chairIndex } from '@/config/theatre';
+import { AIM_COUNT_FROM_TICK, CHAIR_NAVY, LANE_WEIGHTS, MINES, chairIndex, priceOf } from '@/config/theatre';
 import type { EntityId, TilePos } from '@/shared/types';
 import type { Entity } from '../../types';
 import { loadOf } from '../../theatre/flights';
@@ -16,6 +16,10 @@ const NAVY_REST_TICKS = 700;
 const JOIN_TICKS = 200;
 const SHIPS_WANTED = 9;
 const WORTH_PCT = 30;
+/** A group with this much of the strength it knows of in the lane goes in: it brings missiles, and fighters over it. */
+const RISK_PCT = 70;
+/** No mines in the first minutes: they would lie there before anybody could be in the lane. */
+const MINES_FROM_TICK = AIM_COUNT_FROM_TICK;
 /** Boats that go for a ship while the missiles keep it busy, and how far. */
 const PACK = 5;
 const PACK_TILES = 70;
@@ -66,7 +70,9 @@ function stations(ctx: ChairContext, ships: readonly Entity[]): void {
   const pack = packOf(ctx, ships);
   const group = ships.filter((s) => s !== carrier && s !== escort && !pack.includes(s));
   const wish = asked(view, CHAIR_NAVY, 'hold') ?? asked(view, CHAIR_NAVY, 'cover');
-  const seaAim = view.tick >= SORTIE_FROM_TICK && (plan.aim === 'strait' || plan.aim === 'blockade' || plan.aim === 'foothold');
+  // An enemy whose war may be about the strait is met there, whatever the own aim is.
+  const wanted = plan.aim === 'strait' || plan.aim === 'blockade' || plan.aim === 'foothold' || view.def.sides[1 - view.side].aims[0] === 'strait';
+  const seaAim = view.tick >= SORTIE_FROM_TICK && wanted;
   const income = view.def.sides[view.side].exports[0]?.laneId;
   // Whose trade goes through another lane guards that one, unless the strait is what the war is about or the enemy is taking it.
   const lane = seaAim || view.foeAim?.id === 'strait' ? view.def.lanes[0] : (view.def.lanes.find((l) => l.id === income) ?? view.def.lanes[0]);
@@ -74,9 +80,26 @@ function stations(ctx: ChairContext, ships: readonly Entity[]): void {
   // Together or not at all: the group gathers before it enters a lane the enemy may hold.
   const strength = group.reduce((n, s) => n + LANE_WEIGHTS[s.typeId], 0);
   const enemy = view.contacts.filter((c) => near(c, place, lane.radius + 4)).reduce((n, c) => n + (LANE_WEIGHTS[c.typeId] ?? 0), 0);
-  if (!wish && strength < enemy) return;
-  const late = group.filter((s) => idle(s) && !near(tileOf(s), place, Math.max(3, lane.radius - 2)));
+  if (!wish && strength * 100 < enemy * RISK_PCT) {
+    // A submarine slips in where the group cannot go: while it is there nobody's clock runs.
+    const subs = group.filter((s) => s.typeId === 'submarine' && idle(s) && !near(tileOf(s), place, lane.radius - 1));
+    if (seaAim) go(ctx, subs, place, lane.radius - 2, false);
+    return;
+  }
+  const cleared = sweep(ctx, group, place, lane.radius);
+  const late = group.filter((s) => s !== cleared && idle(s) && !near(tileOf(s), place, Math.max(3, lane.radius - 2)));
   go(ctx, late, place, 3, true);
+}
+
+/** A destroyer lies beside the nearest enemy minefield in the lane until it is gone. */
+function sweep(ctx: ChairContext, group: readonly Entity[], place: Readonly<TilePos>, radius: number): Entity | null {
+  const { view } = ctx;
+  const sweepers = group.filter((s) => s.typeId === 'destroyer');
+  const field = nearest(place, view.minefields.filter((m) => m.side !== view.side && near(m, place, radius)));
+  if (!field || !sweepers.length) return null;
+  const ship = nearest(field, sweepers.map((e) => ({ ...tileOf(e), e })))!.e;
+  if (idle(ship) && !near(tileOf(ship), field, MINES.sweepTiles - 1)) go(ctx, [ship], field, MINES.sweepTiles - 1, false);
+  return ship;
 }
 
 /** The boats that attack the ship a great strike is flying to. */
@@ -121,6 +144,7 @@ function strikes(ctx: ChairContext, ships: readonly Entity[]): void {
 /** Fields in the strait, when it is the aim or the enemy has closed it. */
 function mines(ctx: ChairContext, ships: readonly Entity[]): void {
   const { view, plan, rng } = ctx;
+  if (view.tick < MINES_FROM_TICK) return;
   if (plan.aim !== 'strait' && plan.aim !== 'blockade' && !view.lanes[0].closed[view.side]) return;
   const boats = ships.filter((s) => s.typeId === MINES.layer && idle(s));
   const lane = view.def.lanes[0];
@@ -136,7 +160,7 @@ function spend(ctx: ChairContext, ships: readonly Entity[]): void {
   const purse = view.purses[chairIndex(CHAIR_NAVY)];
   const { units } = sim.getPlayer(nationId).techTree;
   const launches = ships.some((s) => s.typeId === 'destroyer' || s.typeId === 'submarine');
-  if (launches && view.stock.cruise < 4 && purse >= STOCK.cruise.cost * 2) return ctx.issue({ type: 'BUY', item: 'cruise', count: 2 });
+  if (launches && view.stock.cruise < 4 && purse >= priceOf(view.def.sides[view.side], 'cruise') * 2) return ctx.issue({ type: 'BUY', item: 'cruise', count: 2 });
   if (ships.length >= SHIPS_WANTED) return;
   const next = ships.filter((s) => s.typeId === 'destroyer').length < 3 ? 'destroyer' : ships.filter((s) => s.typeId === 'submarine').length < 2 ? 'submarine' : 'missile_boat';
   const lane = view.def.lanes[0];

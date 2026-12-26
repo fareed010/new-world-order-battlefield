@@ -10,6 +10,7 @@ import {
   OP_IDS,
   STOCK_IDS,
   TREASURY_INDEX,
+  UPKEEP,
   WILL_CAUSES,
   WILL_START,
   type AimId,
@@ -182,6 +183,10 @@ export interface SideState {
   purses: number[];
   /** Percent of the income, in the order of SERVICE_CHAIRS. */
   shares: number[];
+  /** What is left of the line for interceptors and repairs. */
+  upkeep: number;
+  /** What it still owes a lender it could not pay. */
+  debt: number;
   /** In the order of STOCK_IDS. */
   stock: number[];
   /** The chair whose production is hurried, or 0. */
@@ -235,6 +240,8 @@ export interface StateState {
   pact: [boolean, boolean];
   /** The tick the grant ends, or -1 while nothing speaks against it. */
   endsAt: [number, number];
+  /** When its bases were opened to a side, or -1. */
+  givenAt: [number, number];
   /** Forces of a side whose base grant ended may still leave until this tick. */
   leaveBy: [number, number];
   /** Envoys sent so far, and when the one on the way arrives, or -1. */
@@ -248,6 +255,9 @@ export interface StateState {
   /** Standing taken for strikes on guests and flights without leave since the last whole minute. */
   grudge: [number, number];
 }
+
+/** Whether a side may use the bases of a state now: it was let in, and one of them stands. */
+export const isHost = (n: { readonly grant: readonly [GrantLevel, GrantLevel]; readonly rebuildAt: number }, side: SideIndex): boolean => n.grant[side] >= 2 && n.rebuildAt < 0;
 
 export interface ChairRequest {
   readonly id: number;
@@ -290,6 +300,8 @@ export function createTheatreState(def: TheatreDefinition, matchSeed: number): T
   const side = (i: 0 | 1): SideState => ({
     purses: def.sides[i].purses.map((n, chair) => (chair === TREASURY_INDEX ? 0 : n)),
     shares: [...DEFAULT_SHARES],
+    upkeep: UPKEEP.start,
+    debt: 0,
     stock: STOCK_IDS.map((id) => def.sides[i].stock[id] ?? 0),
     priority: 0,
     will: WILL_START,
@@ -327,7 +339,7 @@ export function createTheatreState(def: TheatreDefinition, matchSeed: number): T
     sides: [side(0), side(1)],
     states: def.states.map((s) => {
       const home: [number, number] = [start(s.standing[0]), start(s.standing[1])];
-      return { home, standing: [home[0], home[1]], grant: [grantOf(s.id, 0), grantOf(s.id, 1)], pact: [false, false], endsAt: [-1, -1], leaveBy: [0, 0], envoys: [0, 0], envoyAt: [-1, -1], aidAt: [-1, -1], warnAt: [-1, -1], grudge: [0, 0], rebuildAt: -1 };
+      return { home, standing: [home[0], home[1]], grant: [grantOf(s.id, 0), grantOf(s.id, 1)], pact: [false, false], endsAt: [-1, -1], givenAt: [grantOf(s.id, 0) >= 2 ? 0 : -1, grantOf(s.id, 1) >= 2 ? 0 : -1], leaveBy: [0, 0], envoys: [0, 0], envoyAt: [-1, -1], aidAt: [-1, -1], warnAt: [-1, -1], grudge: [0, 0], rebuildAt: -1 };
     }),
     closed: def.lanes.map(() => 0),
     requests: [],
@@ -362,14 +374,14 @@ export function hashTheatre(s: TheatreState, start: number, strHash: (s: string)
     all(p.willLost);
     all(p.bought);
     all(p.moneyAskAt);
-    all([FIRE_POLICIES.indexOf(p.policy), p.aim === null ? -1 : AIM_IDS.indexOf(p.aim), p.aimSetAt, p.aimDueAt, p.aimsDone, p.aimsKnown, p.strikeStart, p.strikeLost, p.hyperReadyAt, p.peaceAt, p.guardUntil, p.satelliteAt, p.aimMovedAt, p.carrierTenths, p.alert.x, p.alert.y, p.alert.untilTick]);
+    all([FIRE_POLICIES.indexOf(p.policy), p.aim === null ? -1 : AIM_IDS.indexOf(p.aim), p.aimSetAt, p.aimDueAt, p.aimsDone, p.aimsKnown, p.strikeStart, p.strikeLost, p.hyperReadyAt, p.peaceAt, p.guardUntil, p.satelliteAt, p.aimMovedAt, p.carrierTenths, p.alert.x, p.alert.y, p.alert.untilTick, p.upkeep, p.debt]);
     all(p.aimTicks);
     h = hashInt(h, p.contacts.length);
     for (const c of p.contacts) all([c.id, c.x, c.y, c.tick, c.hpPct, c.site ? 1 : 0]);
     h = hashInt(h, p.returning.length);
     for (const r of p.returning) all([STOCK_IDS.indexOf(r.item), r.count, r.readyAt]);
   }
-  for (const n of s.states) all([...n.home, ...n.standing, ...n.grant, n.pact[0] ? 1 : 0, n.pact[1] ? 1 : 0, ...n.endsAt, ...n.leaveBy, ...n.envoys, ...n.envoyAt, ...n.aidAt, ...n.warnAt, ...n.grudge, n.rebuildAt]);
+  for (const n of s.states) all([...n.home, ...n.standing, ...n.grant, n.pact[0] ? 1 : 0, n.pact[1] ? 1 : 0, ...n.endsAt, ...n.givenAt, ...n.leaveBy, ...n.envoys, ...n.envoyAt, ...n.aidAt, ...n.warnAt, ...n.grudge, n.rebuildAt]);
   all(s.closed);
   h = hashInt(h, s.requests.length);
   for (const r of s.requests) {

@@ -13,6 +13,7 @@ import {
   DISARM_PCT,
   EXPEL_STATES,
   GARRISON,
+  LANE_HOLD,
   LOW_WILL,
   PEACE,
   PEACE_TERMS,
@@ -32,7 +33,7 @@ import {
 import type { Entity } from '../types';
 import type { Field } from './field';
 import type { IncomeLine } from './money';
-import { SIDES, otherSide, type SideIndex, type SideState, type TheatreState } from './state';
+import { SIDES, isHost, otherSide, type SideIndex, type SideState, type TheatreState } from './state';
 import { garrisons } from './troops';
 
 export interface TheatreOutcome {
@@ -92,7 +93,7 @@ export function isolate(field: Field): void {
   const troops = garrisons(field);
   for (const side of SIDES) {
     const enemy = otherSide(side);
-    const weight = field.s.states.reduce((sum, n, i) => sum + (n.grant[enemy] < 2 ? 0 : troops[i][enemy] >= GARRISON.units ? WILL.garrisoned : WILL.hosted), 0);
+    const weight = field.s.states.reduce((sum, n, i) => sum + (!isHost(n, enemy) ? 0 : troops[i][enemy] >= GARRISON.units ? WILL.garrisoned : WILL.hosted), 0);
     if (weight) loseWill(field, side, 'politics', weight);
   }
 }
@@ -137,17 +138,17 @@ function holds(field: Field, side: SideIndex, aim: AimId, incomeOf: (side: SideI
   const enemy = otherSide(side);
   switch (aim) {
     case 'strait':
-      return (s.closed[0] & (1 << enemy)) !== 0;
+      return (s.closed[0] & (1 << enemy)) !== 0 && field.shipsIn(0, side) >= LANE_HOLD.own && field.shipsIn(0, enemy) < LANE_HOLD.enemy;
     case 'blockade': {
       const { now, full } = tradeOf(incomeOf(enemy));
       return now * 100 < full * BLOCKADE_PCT;
     }
     case 'coalition':
-      return s.states.filter((n) => n.grant[side] >= 2).length >= COALITION_STATES;
+      return s.states.filter((n) => isHost(n, side)).length >= COALITION_STATES;
     case 'foothold':
       return host.state.entities.some((e) => e.typeId === 'sea_post' && field.sideOf(e) === side);
     case 'expel':
-      return s.states.filter((n) => n.grant[enemy] >= 2).length <= EXPEL_STATES;
+      return s.states.filter((n) => isHost(n, enemy)).length <= EXPEL_STATES;
     case 'disarm':
       return false;
   }

@@ -12,6 +12,10 @@ export const grantNeeds = (spec: Pick<StateSpec, 'wary'>, level: GrantLevel): nu
 /** A grant holds until standing falls this far below what it needs; then it ends after GRANT_NOTICE_TICKS, unless the standing recovers. */
 export const GRANT_SLACK = 15;
 export const GRANT_NOTICE_TICKS = 1_200;
+/** Whatever happens, bases stay open this long after a state opened them, notice included; a state that may change camps keeps to it for `swing`. */
+export const GRANT_KEPT_TICKS = Object.freeze({ firm: 6_000, swing: 3_600 });
+/** What an ally that is no swing state holds against its guest counts for this much, percent. */
+export const FIRM_FAULT_PCT = 50;
 /** A state whose bases are all destroyed has built them again after this long. */
 export const REBUILD_TICKS = 3_600;
 /** Ground troops of a guest: with `units` of them in a state it feels safe. It bears `slack` more before it asks him to leave, and does not blame him for strikes on his bases there. */
@@ -73,10 +77,11 @@ export const DEALS: Readonly<Record<DealId, DealSpec>> = Object.freeze({
   upkeep: { chair: CHAIR_PRESIDENT, from: 'host', now: -400, later: 0, laterTicks: 0, yes: 6, no: -4, will: 0 },
   distance: { chair: CHAIR_PRESIDENT, from: 'other', now: 500, later: 0, laterTicks: 0, yes: -6, no: 0, will: 0 },
   mediate: { chair: CHAIR_PRESIDENT, from: 'wary', now: -300, later: 0, laterTicks: 0, yes: 3, no: 0, will: 8 },
-  loan: { chair: CHAIR_FINANCE, from: 'partner', now: 1_000, later: -1_250, laterTicks: 1_800, yes: 0, no: 0, will: 0 },
+  loan: { chair: CHAIR_FINANCE, from: 'partner', now: 1_000, later: -1_150, laterTicks: 1_800, yes: 0, no: 0, will: 0 },
   supplies: { chair: CHAIR_FINANCE, from: 'partner', now: -400, later: 600, laterTicks: 1_200, yes: 2, no: 0, will: 0 },
 });
 /** A side hears a new question to each of the two chairs this often, and may answer it for `openTicks`. */
 export const DEAL_TIMES = Object.freeze({ everyTicks: 500, openTicks: 400, fromTick: 300 });
-/** A debt nobody can pay costs this much standing. */
+/** Who cannot pay a debt when it is due loses this much standing and the pact with the lender; what is missing is taken from his income, at most this share of it, percent, until it is paid. */
 export const DEFAULT_COST = 8;
+export const DEBT_PCT = 50;

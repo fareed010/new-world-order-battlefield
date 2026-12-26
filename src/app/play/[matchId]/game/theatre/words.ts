@@ -1,5 +1,5 @@
 /** The words of World Crisis in the match: aims, requests, and what the news say. Read by the tone checks. */
-import { AIMS, BLOCKADE_PCT, COALITION_STATES, DISARM_PCT, EXPEL_STATES, WILL, type AimId, type AskId, type WillCause } from '@/config/theatre';
+import { AIMS, BLOCKADE_PCT, COALITION_STATES, DISARM_PCT, EXPEL_STATES, WILL, type AimId, type AskId, type SideSpec, type WillCause } from '@/config/theatre';
 import { MARK_TEXT, type QuickId } from '@/shared/talk';
 import type { MapMark } from '@/shared/types';
 
@@ -8,13 +8,19 @@ const NUMBERS = ['no', 'one', 'two', 'three', 'four', 'five', 'six'] as const;
 const held = (aim: AimId) => `${NUMBERS[Math.round(AIMS[aim].ticks / 1_200)]} minutes`;
 
 export const AIM_WORDS: Readonly<Record<AimId, { name: string; short: string; how: string; done: (whose: string) => string }>> = {
-  strait: { name: 'Close the strait', short: 'Strait', how: `Keep the Strait of Hormuz shut to them for ${held('strait')}`, done: () => 'closed the strait' },
+  strait: { name: 'Close the strait', short: 'Strait', how: `Keep the Strait of Hormuz shut to them, with your ships in it, for ${held('strait')}`, done: () => 'closed the strait' },
   disarm: { name: 'Break their strike forces', short: 'Disarm', how: `Destroy ${DISARM_PCT}% of their air bases, launchers and warships`, done: (whose) => `broke ${whose} strike forces` },
   blockade: { name: 'Cut off their trade', short: 'Blockade', how: `Hold their trade under ${BLOCKADE_PCT}% for ${held('blockade')}`, done: (whose) => `cut off ${whose} trade` },
   coalition: { name: 'Build a coalition', short: 'Coalition', how: `Have ${NUMBERS[COALITION_STATES]} neighbours open their bases to you for ${held('coalition')}`, done: () => 'built a coalition' },
   foothold: { name: 'Take a foothold', short: 'Foothold', how: `Hold a post on the strait for ${held('foothold')}`, done: () => 'took a foothold on the strait' },
   expel: { name: 'Push them out', short: 'Expel', how: `Leave them the bases of ${NUMBERS[EXPEL_STATES]} neighbours at most for ${held('expel')}`, done: (whose) => `closed the neighbours to ${whose} forces` },
 };
+
+/** The words of an aim for a side: its own where the usual ones do not fit it. */
+export function aimWords(side: Pick<SideSpec, 'aimWords'>, aim: AimId): (typeof AIM_WORDS)[AimId] {
+  const own = side.aimWords?.[aim];
+  return own ? { ...own, done: () => own.done } : AIM_WORDS[aim];
+}
 
 /** What an aim is worth: of the rules. */
 export const AIM_WORTH_WORDS = `takes ${Math.round(WILL.aimTaken / 10)}% of their will and gives you ${Math.round(WILL.aimReached / 10)}%`;

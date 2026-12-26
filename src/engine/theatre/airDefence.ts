@@ -10,13 +10,13 @@ import {
   PATROL,
   REFILL_QUIET_TICKS,
   REFILL_STEP_TICKS,
-  chairIndex,
   type BatteryId,
 } from '@/config/theatre';
 import type { EntityId } from '@/shared/types';
 import { SUBTILES_PER_TILE as S, entityCenter, type Entity } from '../types';
 import { distSqTo, works, type Field } from './field';
 import { aircraftLost, flightPosition } from './flights';
+import { payUpkeep, upkeepFunds } from './money';
 import { SIDES, type Flight, type SideIndex } from './state';
 
 /** One interceptor's end, for drawing. Never hashed. */
@@ -38,20 +38,18 @@ export function armBattery(e: Entity, id: BatteryId, full: boolean): void {
   e.battery = { rounds: full ? magazine : Math.floor((magazine * NEW_MAGAZINE_PCT) / 100), readyAt: 0, refillAt: 0 };
 }
 
-/** One round more for each battery that is short, while the Defence purse lasts, in id order. */
+/** One round more for each battery that is short, while there is money for upkeep, in id order. */
 export function refillMagazines(field: Field): void {
   const { tick, s, host } = field;
   if (tick % REFILL_STEP_TICKS !== 0) return;
-  const purse = chairIndex(CHAIR_DEFENCE);
   for (const e of host.state.entities) {
     if (!e.battery || !works(e)) continue;
     const id = host.defOf(e)?.airDefence;
     const side = field.sideOf(e);
     if (!id || side === -1) continue;
     const spec = BATTERIES[id];
-    const { purses } = s.sides[side];
-    if (e.battery.rounds >= spec.magazine || tick < e.battery.refillAt || purses[purse] < spec.roundCost) continue;
-    purses[purse] -= spec.roundCost;
+    if (e.battery.rounds >= spec.magazine || tick < e.battery.refillAt || upkeepFunds(s.sides[side]) < spec.roundCost) continue;
+    payUpkeep(s.sides[side], spec.roundCost);
     e.battery.rounds++;
     e.battery.refillAt = tick + spec.refillTicks;
   }
@@ -119,7 +117,7 @@ export function airDefence(field: Field, seen: (hit: Intercept) => void): void {
       b.rounds -= shots;
       b.readyAt = tick + spec.volleyTicks;
       b.refillAt = Math.max(b.refillAt, tick + REFILL_QUIET_TICKS);
-      shoot(e.id, t, shots, spec.chances[t.column] + (alarmed ? ALERT.morePct : 0));
+      shoot(e.id, t, shots, spec.chances[t.column] + (alarmed && FLIGHTS[t.f.kind].hitClass !== 'hypersonic' ? ALERT.morePct : 0));
     }
     for (const p of s.flights) {
       const guards = FLIGHTS[p.kind].guardsTiles;

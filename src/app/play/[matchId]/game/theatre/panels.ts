@@ -21,7 +21,10 @@ import {
   OPS_AT_ONCE,
   SERVICE_CHAIRS,
   STOCK_IDS,
+  DEBT_PCT,
+  UPKEEP,
   WILL_CAUSES,
+  priceOf as stockPrice,
   type FirePolicy,
   type StockId,
 } from '@/config/theatre';
@@ -33,7 +36,7 @@ import { TICK_RATE_HZ, type TilePos } from '@/shared/types';
 import { GRANT_WORDS, PEACE_FROM_TICK, armyFull, buildersOf, nextGrant, opsOf, type Act, type PanelKind } from './decks';
 import { targetsOf } from './nextStep';
 import { FLIGHT_WORDS, chairTitle, distance, groundAt, inLane, isDown, middleOf, money, nameOf, placeName, purseOf, refusal, secondsOf, share, sourcesFor, flightTicks, tileOf, withThe, type Crisis } from './view';
-import { AIM_WORDS, AIM_WORTH_WORDS, ASK_WORDS, CAUSE_WORDS } from './words';
+import { AIM_WORTH_WORDS, ASK_WORDS, CAUSE_WORDS, aimWords } from './words';
 import { lossPlace, percentOf, wordsOf, type Loss } from './toll';
 import { aimNow } from './aimNow';
 import { dealTerms, dealTitle } from './advice';
@@ -174,6 +177,8 @@ function budget(c: Crisis): Panel {
     rows: [
       ...dealRows(c, CHAIR_FINANCE),
       ...c.view.dues.map((d, i): Row => ({ id: `u${i}`, title: `${d.credits > 0 ? 'Supplies pay back' : 'Loan'}: ${withThe(c.view.def.states.find((s) => s.id === d.stateId)?.name ?? '')}`, note: `due in ${secondsOf(d.tick - c.view.tick)} s`, tone: 'dim', figure: `${d.credits > 0 ? '+' : '-'}${money(Math.abs(d.credits))}` })),
+      ...(c.view.debt > 0 ? [{ id: 'debt', title: 'Debt', note: `up to ${DEBT_PCT}% of the income goes there until it is paid`, figure: money(c.view.debt), tone: 'err' as const }] : []),
+      { id: 'upkeep', chair: CHAIR_DEFENCE, title: 'Interceptors and repairs', note: `gets ${money(UPKEEP.income)} every 5 s of its own, then the Defence purse pays`, figure: money(c.view.upkeep), tone: c.view.upkeep < UPKEEP.income ? 'warn' : 'dim' },
       { id: 'treasury', chair: CHAIR_FINANCE, title: 'Treasury', note: `keeps ${kept}% of what comes in`, figure: money(c.view.treasury), tone: 'main' },
       ...SERVICE_CHAIRS.map((chair, i): Row => {
         const s = c.view.shares[i];
@@ -323,7 +328,6 @@ function targets(c: Crisis): Panel {
   };
 }
 
-const STOCK_PRICE: Readonly<Record<StockId, number>> = { drone: 70, cruise: 260, ballistic: 420, strike_jet: 1_300, fighter: 1_100, recon_drone: 160 };
 const STOCK_BUYERS: Readonly<Record<StockId, number>> = { drone: CHAIR_AIR, cruise: CHAIR_AIR | CHAIR_NAVY, ballistic: CHAIR_AIR, strike_jet: CHAIR_AIR, fighter: CHAIR_AIR, recon_drone: CHAIR_AIR | CHAIR_INTEL };
 const LOTS: Readonly<Record<StockId, readonly number[]>> = { drone: [6, 12], cruise: [2, 4], ballistic: [2, 4], strike_jet: [1, 2], fighter: [1, 2], recon_drone: [1, 2] };
 
@@ -338,15 +342,16 @@ function stores(c: Crisis): Panel {
     rows: [
       ...STOCK_IDS.filter((id) => (STOCK_BUYERS[id] & c.chair) !== 0).map((id): Row => {
         const name = FLIGHT_WORDS[id][1];
+        const price = stockPrice(c.view.def.sides[c.side], id);
         return {
           id,
           title: name[0].toUpperCase() + name.slice(1),
-          note: `${money(STOCK_PRICE[id])} each`,
+          note: `${money(price)} each`,
           figure: String(c.view.stock[id]),
           acts: LOTS[id].map((n) => ({
             id: `n${n}`,
             label: `+${n}`,
-            off: purse < STOCK_PRICE[id] * n ? `Need ${money(STOCK_PRICE[id] * n - purse)} more` : null,
+            off: purse < price * n ? `Need ${money(price * n - purse)} more` : null,
             act: cmd({ type: 'BUY', item: id, count: n }, `Bought ${n} ${FLIGHT_WORDS[id][n === 1 ? 0 : 1]}`),
           })),
         };
@@ -397,20 +402,21 @@ acts: raid('sabotage', 'Sabotage', { type: 'RUN_OP', op: 'sabotage', targetId: e
 }
 
 function aims(c: Crisis): Panel {
-  const own = c.view.def.sides[c.side].aims;
+  const side = c.view.def.sides[c.side];
+  const own = side.aims;
   return {
     kind: 'aims',
     title: 'War aim',
-    note: c.view.foeAim ? `Theirs: ${AIM_WORDS[c.view.foeAim.id].name}, ${Math.round(c.view.foeAim.progress)}%` : `Reaching yours ${AIM_WORTH_WORDS}. Theirs is not known`,
+    note: c.view.foeAim ? `Theirs: ${aimWords(c.view.def.sides[1 - c.side], c.view.foeAim.id).name}, ${Math.round(c.view.foeAim.progress)}%` : `Reaching yours ${AIM_WORTH_WORDS}. Theirs is not known`,
     rows: AIM_IDS.filter((a) => own.includes(a)).map((a) => {
       const on = c.view.aim?.id === a;
       return {
         id: a,
-        title: AIM_WORDS[a].name,
-        note: on ? `${AIM_WORDS[a].how}. ${aimNow(c, a).full}` : AIM_WORDS[a].how,
+        title: aimWords(side, a).name,
+        note: on ? `${aimWords(side, a).how}. ${aimNow(c, a).full}` : aimWords(side, a).how,
         tone: on ? 'main' : 'dim',
         figure: on && a !== 'disarm' ? `${Math.round(c.view.aim!.progress)}%` : undefined,
-        acts: holds(c, CHAIR_PRESIDENT) && !on ? [{ id: 'set', label: 'Choose', tone: 'main' as const, act: cmd({ type: 'SET_AIM', aim: a }, `War aim: ${AIM_WORDS[a].name}`) }] : [],
+        acts: holds(c, CHAIR_PRESIDENT) && !on ? [{ id: 'set', label: 'Choose', tone: 'main' as const, act: cmd({ type: 'SET_AIM', aim: a }, `War aim: ${aimWords(side, a).name}`) }] : [],
       };
     }),
   };
@@ -454,9 +460,10 @@ const others = (c: Crisis): Row[] =>
       title: s.name,
       note: s.nationIndex === c.side ? 'on your side, without a chair' : `plays for ${c.sim.state.players[s.nationIndex]?.name ?? 'the enemy'}`,
       tone: 'dim',
-      acts: [muteAct(s.name, s.id)],
+      acts: [muteAct(s.name, s.id), removeAct(s.name, s.id)],
     }));
 const muteAct = (name: string, seatId: string): RowAct => ({ id: 'mute', label: isMuted(name, seatId) ? 'Unmute' : 'Mute', act: { do: 'mute', name, seatId } });
+const removeAct = (name: string, seatId: string): RowAct => ({ id: 'remove', label: 'Remove', act: { do: 'remove', name, seatId } });
 
 /** The eight chairs: who sits there, what is asked of them, and what one can do about it. */
 function cabinet(c: Crisis): Panel {
@@ -486,7 +493,7 @@ function cabinet(c: Crisis): Panel {
             : []
           : [
               { id: 'ask', label: ask ? ASK_WORDS[ask].button : 'Ask', off: no, act: cmd({ type: 'ASK_CHAIR', chair, ask: ask ?? 'cover', target: { ...c.look } }, `Asked ${CHAIR_SHORT[chair]}`) },
-              ...(q && !q.bot ? [muteAct(q.name, q.seatId)] : []),
+              ...(q && !q.bot ? [muteAct(q.name, q.seatId), removeAct(q.name, q.seatId)] : []),
               ...(q?.bot ? [{ id: 'take', label: 'Take', tone: 'main' as const, act: cmd({ type: 'CLAIM_VACANT_ROLE', role: chair }) }] : []),
             ],
       };

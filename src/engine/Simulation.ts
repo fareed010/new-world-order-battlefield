@@ -2458,6 +2458,10 @@ export class Simulation {
     return this.theatre ? this.theatre.funds(p, duty) : p.credits;
   }
 
+  private repairFunds(p: PlayerState, duty: RoleMask): number {
+    return this.theatre ? this.theatre.repairFunds(p, duty) : p.credits;
+  }
+
   /** Takes money for something of this duty; a negative amount gives it back. */
   private charge(p: PlayerState, duty: RoleMask, amount: number): void {
     if (this.theatre) this.theatre.charge(p, duty, amount);
@@ -3040,8 +3044,9 @@ export class Simulation {
       // exactly REPAIR_COST_PCT% of the structure cost, with no per-step rounding loss.
       const total = applyPct(def.cost, REPAIR_COST_PCT);
       const cost = Math.floor((total * (e.hp + heal)) / e.maxHp) - Math.floor((total * e.hp) / e.maxHp);
-      if (this.funds(p, structureDuty(def)) < cost) continue; // wait for funds, keep the order
-      this.charge(p, structureDuty(def), cost);
+      if (this.repairFunds(p, structureDuty(def)) < cost) continue; // wait for funds, keep the order
+      if (this.theatre) this.theatre.chargeRepair(p, structureDuty(def), cost);
+      else this.charge(p, structureDuty(def), cost);
       e.hp += heal;
       if (e.hp >= e.maxHp) {
         e.hp = e.maxHp;

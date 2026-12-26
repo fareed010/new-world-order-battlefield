@@ -384,8 +384,12 @@ export const PARKED_HOLD_MS = 45_000;
  *     are marked for the missiles; an aim can be changed after three minutes; no orders beyond the limit on units. The bots spread
  *     their strikes, save up for a carrier, change an aim that is stuck, and do not give up for the people on their side. Air
  *     defence stops more. Other matches play as before.
+ * 106: (review round 2) In a World Crisis ships hold the strait and mines only close it; interceptors and repairs have money of
+ *     their own, and an alert is free; the homeland sends more and more weapons, so the war grows; each side buys the weapons it
+ *     fights with; neighbours keep their bases open longer; debts are paid out of the income; hardly anything stops a hypersonic
+ *     missile. Other matches play as before.
  */
-export const SIM_VERSION = 105;
+export const SIM_VERSION = 106;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

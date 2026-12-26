@@ -6,8 +6,10 @@ import { may } from './court';
 import { asked, distSq, isUp, near, own, tileOf } from './field';
 import type { ChairContext } from './index';
 
-/** Kept for interceptors before anything else is paid. */
-const RESERVE = 500;
+/** Kept when a battery is bought. */
+const RESERVE = 300;
+/** While the line for upkeep holds this much, what is only damaged is mended too. */
+const MEND_FROM = 400;
 const BATTERIES_WANTED = 10;
 const NEAR_TILES = 7;
 const FIRST: Readonly<Record<AimId, number>> = { strait: CHAIR_NAVY, blockade: CHAIR_NAVY, disarm: CHAIR_AIR, expel: CHAIR_AIR, coalition: 0, foothold: CHAIR_GROUND };
@@ -31,7 +33,7 @@ export function thinkDefence(ctx: ChairContext): void {
 
   const broken = mine.filter((e) => e.kind === 'structure' && e.complete && !e.repairing && e.hp * 100 < e.maxHp * 85);
   const down = broken.filter((e) => !isUp(e));
-  const mend = down.length ? down : purse > RESERVE ? broken : [];
+  const mend = down.length ? down : view.upkeep > MEND_FROM ? broken : [];
   if (mend.length) issue({ type: 'REPAIR', structureIds: mend.slice(0, 3).map((e) => e.id), enabled: true });
   if (down.length === 0) buildUp(ctx, mine, purse);
 }

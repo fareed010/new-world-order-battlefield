@@ -25,7 +25,7 @@ import { CHAIR_SHORT } from '@/lib/crisis';
 import type { TilePos } from '@/shared/types';
 import { harmTo, lineTiles } from './preview';
 import { chairOf, countOf, distance, foeWords, groundAt, middleOf, money, nameOf, placeWords, refusal, tileOf, withThe, type Crisis, type Foe } from './view';
-import { AIM_WORDS } from './words';
+import { aimWords } from './words';
 
 export interface Advice {
   text: string;
@@ -66,7 +66,7 @@ export const dealTitle = (c: Crisis, d: DealView): string => DEAL_WORDS[d.deal](
 export function describe(c: Crisis, o: LocalCommand): Advice | null {
   switch (o.type) {
     case 'SET_AIM':
-      return { text: `${c.view.aim ? 'Change' : 'Set'} the war aim: ${AIM_WORDS[o.aim as AimId].name}`, card: 'aim' };
+      return { text: `${c.view.aim ? 'Change' : 'Set'} the war aim: ${aimWords(c.view.def.sides[c.side], o.aim as AimId).name}`, card: 'aim' };
     case 'ASK_STATE': {
       const s = stateName(c, o.stateId);
       if (o.act === 'envoy') return { text: `Send an envoy to ${s}`, card: 'envoy' };
@@ -242,7 +242,7 @@ export function wishes(c: Crisis, prey: number | null, sore: number | null): (Wi
  * What a large army can do: idle troops that stand together march on the nearest enemy base on his own soil, or else to the own
  * base with the fewest troops beside it. Never over the ground of a neighbour who did not open his bases: that costs goodwill everywhere.
  */
-export function march(c: Crisis, troops: readonly Entity[]): NextMarch | null {
+export function march(c: Crisis, troops: readonly Entity[], attacksOnly = false): NextMarch | null {
   const idle = troops.filter((e) => e.order === 'idle' && !e.drive);
   const mine = c.own.filter((e) => e.kind === 'structure' && e.complete);
   const crowd = (e: Entity) => troops.filter((t) => distance(tileOf(t), middleOf(e)) <= GROUP_TILES || (t.moveTarget && distance(t.moveTarget, middleOf(e)) <= GROUP_TILES)).length;
@@ -261,7 +261,7 @@ export function march(c: Crisis, troops: readonly Entity[]): NextMarch | null {
       best = { text: `${attacks ? `Attack ${withThe(nameOf(c, e))} with` : `Guard ${withThe(nameOf(c, e))} with`} ${ids.length}`, order: { type: 'MOVE', unitIds: ids, target: to, attackMove: true }, far };
     };
     for (const e of c.foes) if (e.kind === 'structure' && groundAt(c, tileOf(e)).kind === 'foe') look(e, true);
-    for (const e of bare) look(e, false);
+    if (!attacksOnly) for (const e of bare) look(e, false);
   }
   return best;
 }

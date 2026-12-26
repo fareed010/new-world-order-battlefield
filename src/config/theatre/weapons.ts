@@ -3,7 +3,7 @@
  * coming. Integers only: distances in tiles, speeds in subtiles a tick, times in ticks, chances in percent.
  */
 import { CHAIR_AIR, CHAIR_INTEL, CHAIR_NAVY } from './chairs';
-import type { BatteryId, FlightKind, StockId } from './types';
+import type { BatteryId, FlightKind, SideSpec, StockId } from './types';
 
 /** How an interceptor sees a flight: the columns of a battery's hit chances. */
 export const HIT_CLASSES = ['drone', 'cruise', 'ballistic', 'hypersonic', 'jet', 'helicopter'] as const;
@@ -83,6 +83,8 @@ export const STOCK: Readonly<Record<StockId, { cost: number; chairs: number }>> 
   fighter: { cost: 1_100, chairs: CHAIR_AIR },
   recon_drone: { cost: 160, chairs: CHAIR_AIR | CHAIR_INTEL },
 };
+/** What one costs this side. */
+export const priceOf = (side: Pick<SideSpec, 'prices'>, item: StockId): number => side.prices?.[item] ?? STOCK[item].cost;
 export const BUY_MAX_COUNT = 24;
 
 export interface BatterySpec {
@@ -102,7 +104,7 @@ export interface BatterySpec {
 export const BATTERIES: Readonly<Record<BatteryId, BatterySpec>> = {
   point: { name: 'Point defence', rangeTiles: 5, shots: 3, volleyTicks: 16, magazine: 40, roundCost: 20, refillTicks: 20, chances: [55, 40, 0, 0, 25, 50] },
   medium: { name: 'Medium battery', rangeTiles: 12, shots: 2, volleyTicks: 36, magazine: 16, roundCost: 80, refillTicks: 80, chances: [65, 60, 35, 0, 50, 60] },
-  long: { name: 'Long-range battery', rangeTiles: 22, shots: 2, volleyTicks: 20, magazine: 8, roundCost: 240, refillTicks: 160, chances: [0, 45, 75, 15, 55, 40] },
+  long: { name: 'Long-range battery', rangeTiles: 22, shots: 2, volleyTicks: 20, magazine: 8, roundCost: 240, refillTicks: 160, chances: [0, 45, 75, 2, 55, 40] },
 };
 /** No round is loaded this soon after a shot. */
 export const REFILL_QUIET_TICKS = 40;
@@ -154,7 +156,7 @@ export const MINES = Object.freeze({
   chancePct: 8,
   everyTicks: 20,
   sweepTiles: 3,
-  sweepTicks: 100,
+  sweepTicks: 40,
   seenTiles: 4,
   /** The unit that lays them. */
   layer: 'missile_boat',

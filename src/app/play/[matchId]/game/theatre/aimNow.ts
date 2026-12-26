@@ -1,5 +1,6 @@
 /** What an aim of the own side waits for at this moment, so that a bar that stands still says why. Pure. */
-import { AIM_COUNT_FROM_TICK, BLOCKADE_PCT, COALITION_STATES, DISARM_PCT, EXPEL_STATES, TIME_LIMIT_TICKS, type AimId } from '@/config/theatre';
+import { AIM_COUNT_FROM_TICK, BLOCKADE_PCT, COALITION_STATES, DISARM_PCT, EXPEL_STATES, LANE_HOLD, TIME_LIMIT_TICKS, type AimId } from '@/config/theatre';
+import { isHost, otherSide } from '@/engine/theatre/state';
 import { secondsOf, type Crisis } from './view';
 
 export interface AimNow {
@@ -14,20 +15,28 @@ export interface AimNow {
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 function stands(c: Crisis, aim: AimId): AimNow {
-  const enemy = 1 - c.side;
+  const enemy = otherSide(c.side);
   switch (aim) {
     case 'coalition': {
-      const n = c.view.states.filter((s) => s.grant[c.side] >= 2).length;
+      const n = c.view.states.filter((s) => isHost(s, c.side)).length;
       const left = COALITION_STATES - n;
       return { met: left <= 0, short: `${n} of ${COALITION_STATES}`, full: `${n} of ${COALITION_STATES} neighbours let you use their bases${left > 0 ? `, ${left} more ${left === 1 ? 'is' : 'are'} needed` : ''}` };
     }
     case 'expel': {
-      const hosts = c.view.states.flatMap((s) => (s.grant[enemy] >= 2 ? [s.name] : []));
+      const hosts = c.view.states.flatMap((s) => (isHost(s, enemy) ? [s.name] : []));
       return hosts.length > EXPEL_STATES ? { met: false, short: `${hosts.length} host them`, full: `${hosts.join(', ')} still host them` } : { met: true, short: hosts.length ? `${hosts.length} left` : 'none left', full: hosts.length ? `Only ${hosts.join(' and ')} ${hosts.length === 1 ? 'hosts' : 'host'} them` : 'No neighbour hosts them' };
     }
     case 'strait': {
-      const met = c.view.lanes[0]?.closed[enemy] ?? false;
-      return met ? { met, short: 'shut', full: 'It is shut to them' } : { met, short: 'still open', full: 'It is open to them: bring more ships, or lay mines' };
+      const lane = c.view.lanes[0];
+      const [own, foe] = [lane.forces[c.side], lane.forces[enemy]];
+      const enough = own.ships >= LANE_HOLD.own;
+      const met = lane.closed[enemy] && enough && foe.ships < LANE_HOLD.enemy;
+      const parts = [...(foe.ships ? [`ships ${foe.ships}`] : []), ...(foe.fields ? [`${foe.fields} ${foe.fields === 1 ? 'minefield' : 'minefields'}`] : []), ...(foe.more ? ['some unseen'] : [])];
+      const sums = `You ${own.weight}, they ${foe.weight}${parts.length ? `: ${parts.join(', ')}` : ''}`;
+      const words = c.view.def.sides[c.side].aimWords?.strait;
+      if (met) return { met, short: words ? 'in our hands' : 'shut', full: `${sums}. Time runs for you` };
+      const todo = !enough ? 'bring ships' : foe.ships >= LANE_HOLD.enemy ? 'drive their ships out' : foe.fields ? 'sweep their mines' : lane.closed[enemy] ? 'find the ship that hides there' : 'bring more ships';
+      return { met, short: words?.not ?? (lane.closed[enemy] ? 'contested' : 'still open'), full: `${sums}. To hold it, ${todo}` };
     }
     case 'foothold': {
       const met = c.own.some((e) => e.typeId === 'sea_post');

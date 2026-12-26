@@ -22,6 +22,7 @@ import {
   STATE_ACTS,
   STOCK,
   STOCK_IDS,
+  UPKEEP,
   WILL,
   WILL_CAUSES,
   chairIndex,
@@ -130,9 +131,10 @@ const RUNS = 400;
 const STATE_IDS = [...getTheatre('proving').states.map((s) => s.id), 'nowhere'];
 
 /** The rule itself, with nothing else in the world: batteries on one spot, one flight straight at it. */
-function through(kind: FlightKind, count: number, by: readonly BatteryId[], seed: number): number {
+function through(kind: FlightKind, count: number, by: readonly BatteryId[], seed: number, alert = false): number {
   const s = createTheatreState(getTheatre('proving'), seed);
   s.sides[1].policy = 'all';
+  if (alert) s.sides[1].alert = { x: 60, y: 0, untilTick: 1e9 };
   const from = 60 * S;
   const ticks = Math.ceil(from / FLIGHTS[kind].speed);
   const entities = by.map((id, i) => {
@@ -157,6 +159,13 @@ function through(kind: FlightKind, count: number, by: readonly BatteryId[], seed
   return f.count;
 }
 
+/** Percent of the President's missiles that get past a long-range battery on alert. */
+export function hypersonicThrough(): number {
+  let past = 0;
+  for (let i = 0; i < RUNS; i++) past += through('hypersonic', 1, ['long'], 7_919 * i + 1, true);
+  return Math.round((past * 100) / RUNS);
+}
+
 function checkAirDefence(): void {
   for (const { kind, count, by, left } of THROUGH) {
     let sum = 0;
@@ -164,14 +173,14 @@ function checkAirDefence(): void {
     const mean = sum / RUNS;
     check(Math.abs(mean - left) <= Math.max(0.35, left * 0.15), `${count} ${kind} against ${by.join(' + ')}: ${mean.toFixed(2)} get through, the table says ${left}`);
   }
-  // Magazines empty and fill again, paid by Defence.
+  // Magazines empty and fill again.
   const m = proving();
   const sam = m.one('sam_medium', IRAN);
   sam.battery!.rounds = 0;
+  const { upkeep } = m.view(IRAN);
   const purse = m.view(IRAN).purses[chairIndex(CHAIR_DEFENCE)];
   m.run(BATTERIES.medium.refillTicks * 4 - 20);
-  const spent = purse - m.view(IRAN).purses[chairIndex(CHAIR_DEFENCE)];
-  check(sam.battery!.rounds >= 3 && spent < sam.battery!.rounds * BATTERIES.medium.roundCost, 'rounds are loaded one by one');
+  check(sam.battery!.rounds >= 3 && m.view(IRAN).upkeep < upkeep + UPKEEP.income * 3 && m.view(IRAN).purses[chairIndex(CHAIR_DEFENCE)] > purse, 'rounds are loaded one by one, from the line for upkeep');
   sam.hp = Math.floor(sam.maxHp * 0.3);
   const rounds = sam.battery!.rounds;
   m.run(300);

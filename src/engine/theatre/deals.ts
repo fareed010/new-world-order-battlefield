@@ -9,6 +9,9 @@ import { move } from './states';
 
 const ASKED: readonly number[] = [CHAIR_PRESIDENT, CHAIR_FINANCE];
 
+/** Nobody lends to who has not paid back. */
+const owes = ({ s }: Field, side: SideIndex): boolean => s.sides[side].debt > 0 || s.dues.some((d) => d.side === side && d.credits < 0);
+
 /** Whether a state would come to a side with this now. */
 function comes(field: Field, side: SideIndex, id: DealId, i: number): boolean {
   const { s } = field;
@@ -18,7 +21,7 @@ function comes(field: Field, side: SideIndex, id: DealId, i: number): boolean {
     case 'host':
       return n.grant[side] >= 1;
     case 'partner':
-      return n.pact[side] && !s.dues.some((d) => d.side === side && d.state === i);
+      return n.pact[side] && !s.dues.some((d) => d.side === side && d.state === i) && !(DEALS[id].later < 0 && owes(field, side));
     case 'wary':
       return s.def.states[i].wary !== undefined && n.standing[side] >= 0;
     case 'other':
@@ -54,8 +57,12 @@ export function updateDeals(field: Field): void {
     for (const d of s.dues) {
       if (d.tick > tick) continue;
       const p = host.state.players[d.side];
-      if (p.credits + d.credits < 0) move(field, d.state, d.side, -DEFAULT_COST);
-      p.credits = Math.max(0, p.credits + d.credits);
+      p.credits += d.credits;
+      if (p.credits >= 0) continue;
+      s.sides[d.side].debt -= p.credits;
+      p.credits = 0;
+      s.states[d.state].pact[d.side] = false;
+      move(field, d.state, d.side, -DEFAULT_COST);
     }
     s.dues = s.dues.filter((d) => d.tick > tick);
   }
@@ -71,6 +78,7 @@ export function dealRefusal(field: Field, side: SideIndex, roles: number, dealId
   const d = field.s.deals.find((o) => o.id === dealId && o.side === side);
   if (!d) return 'They no longer ask';
   const spec = DEALS[d.deal];
+  if (spec.later < 0 && owes(field, side)) return 'You still owe money';
   if ((spec.chair & roles) === 0) return 'That is for another minister';
   return field.host.state.players[side].credits + spec.now < 0 ? 'Not enough in the treasury' : null;
 }

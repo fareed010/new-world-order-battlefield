@@ -222,15 +222,21 @@ Every 100 ticks (5 s), per side **(knob)**:
 
 | Source | Credits | Stops when |
 |---|---|---|
-| Homeland | 150 | never |
+| Homeland | 150; 190 from minute 12, 240 from minute 17 (`WAR_ECONOMY`) | never |
 | Each of three exports: Iran `oil_kharg`, `oil_abadan`, `oil_asaluyeh` (site and lane hormuz); USA three `Supply convoy` (no site, lane oman) | 25 | its site is down (section 8) or its lane is closed to this side |
 | Trade pact with a state | 20 | the state's lane is closed to this side, or its goodwill falls below 0 |
 | State at supply level | 30 | the grant ends |
 
-A lane is **closed to a side** while the enemy's weight in it is at least 3 and larger than the side's own. Weight: destroyer or carrier 3, submarine 2, missile boat 1, own minefield 2. Merchant ships are scenery: they turn back; nothing can target them.
+A lane is **closed to a side** while the enemy's weight in it is at least 3 and larger than the side's own. Weight: destroyer or carrier 3, submarine 2, missile boat 1, own minefield 1. Merchant ships are scenery: they turn back; nothing can target them.
+
+**Closed is not held.** Mines and troops on the shore help to close a lane, but the aim `strait` counts only while the side's own ships there weigh 2 or more and the enemy has none in it (`LANE_HOLD`): one boat or submarine stops the clock. The view carries what each side has there, as far as it is known (`lanes[].forces`).
+
+**Upkeep** (`UPKEEP`). Interceptors and repairs have a line of their own: 70 each payday beside the purses, 1,000 at the start, at most 2,000. When it is empty the Defence purse pays, but never below 700, so its Minister can always decide on something.
+
+**Each side's own way to fight** (`SideSpec`): `startLoads` (what is loaded at the start), `prices` (Iran pays 240 for a ballistic missile and 1,900 for a jet), `arms` (what its bots buy, best first), `reserves` (weapons the homeland sends at minutes 5, 10, 14 and 18, each wave larger; news `reserves`), `aimWords` (the strait is "Keep the strait open" for the USA).
 
 Payout: `SET_BUDGET { shares }`, **six** integers 0..100 whose sum is at most 100, order defence, ground, navy, air, special, intel. Each purse gets `floor(income * share / 100)`, the rest goes to the treasury (so any single slider can move without touching the others). Default `[16, 9, 13, 20, 6, 6]`. `GRANT_FUNDS { chair, amount }` moves
-100..5,000 from the treasury at once. A purse holds at most 12,000; the overflow stays in the treasury. Start: treasury 1,500, defence 3,500, special 1,500, each other service 1,000 **(knob)**. Iran's defence starts with 4,500: many bases over a wide country.
+100..5,000 from the treasury at once. A purse holds at most 12,000; the overflow stays in the treasury. Start: treasury 1,500, defence 3,500, special 1,500, each other service 1,000 **(knob)**. Iran has 1,800 more for its defence (many bases over a wide country) and 400 more for its navy (yards at the strait).
 
 `BUY { item, count }` (count 1..24) moves stock into the side's store at once, paid from the buyer's purse (who holds two chairs that may buy it pays from the fuller purse); the reload time of section 9 is the only delay. No deliveries, no lead times.
 
@@ -241,7 +247,7 @@ Payout: `SET_BUDGET { shares }`, **six** integers 0..100 whose sum is at most 10
 | `ballistic` | AIR | 420 | | `recon_drone` | AIR, INTEL | 160 |
 
 `cruise` and `recon_drone` have two chairs: the purse of the buyer's chair pays (the lower bit if it holds both); the store is shared.
-**Interceptors, mines and teams are never bought ahead.** A magazine refills by itself and each round is paid from the Defence purse as it is loaded (section 10); with no money there it stays empty, so "running out of interceptors" is an empty purse everybody can see. Mines and operations are paid when ordered.
+**Interceptors, mines and teams are never bought ahead.** A magazine refills by itself and each round is paid as it is loaded, from the upkeep and then from the Defence purse (section 10); with no money there it stays empty, so "running out of interceptors" is an empty purse everybody can see. Mines and operations are paid when ordered.
 
 ## 8. Forces on the map
 
@@ -340,10 +346,10 @@ Limits: 96 flights alive; at most 48 a side, so one side cannot fill the sky; be
 |---|---|---|---|---|---|---|---|
 | `point` | sam_point | 5 | 3 | 16 | 40 | 20 | 55, 40, 0, 0, 25, 50 |
 | `medium` | sam_medium, destroyer | 12 | 2 | 36 | 16 | 80 | 65, 60, 35, 0, 50, 60 |
-| `long` | sam_long, fleet_anchorage, carrier | 22 | 2 | 20 | 8 | 240 | 0, 45, 75, 15, 55, 40 |
+| `long` | sam_long, fleet_anchorage, carrier | 22 | 2 | 20 | 8 | 240 | 0, 45, 75, 2, 55, 40 |
 
 Recon drones count as drones, fighters as jets. Each tick, in entity id order, a battery whose volley is due and whose magazine is not empty picks the enemy flight that is tracked by its side, in range, allowed by the policy and has a chance above 0, with the soonest `legEnd`, ties by id. It fires
-`min(shots, count, magazine)` interceptors; each rolls once at once with the theatre's generator; hits lower `count`. A magazine refills one round per 20 / 80 / 160 ticks (point / medium / long), not within 40 ticks of a shot, each paid from the Defence purse; in id order while the money lasts. Magazines are full at the start; a battery that is bought comes with half of one (`Entity.battery`).
+`min(shots, count, magazine)` interceptors; each rolls once at once with the theatre's generator; hits lower `count`. A magazine refills one round per 20 / 80 / 160 ticks (point / medium / long), not within 40 ticks of a shot, each paid from the upkeep, then from the Defence purse; in id order while the money lasts. Magazines are full at the start; a battery that is bought comes with half of one (`Entity.battery`).
 
 `SET_FIRE_POLICY { policy }` (DEFENCE): `all`; `save` = long ignores drones, medium fires at them only while its magazine is more than half full; `hold` = only flights whose target is within 3 tiles of an own structure or ship. Default `save`.
 
@@ -407,10 +413,10 @@ The numbers are in `src/config/theatre/{states,ops}.ts`. Every state but Bahrain
 | `upkeep` | PRESIDENT | a state that granted something | -400 | | +6 / -4 | |
 | `distance` | PRESIDENT | one that granted nothing | +500 | | -6 / 0 | |
 | `mediate` | PRESIDENT | a wary one | -300 | | +3 / 0 | +8 |
-| `loan` | FINANCE | a trade partner | +1,000 | -1,250 after 1,800 ticks | 0 / 0 | |
+| `loan` | FINANCE | a trade partner | +1,000 | -1,150 after 1,800 ticks | 0 / 0 | |
 | `supplies` | FINANCE | a trade partner | -400 | +600 after 1,200 ticks | +2 / 0 | |
 
-A debt the treasury cannot pay takes what is there and costs 8 standing.
+A debt the treasury cannot pay takes what is there, costs 8 standing and the pact with the lender; what is missing (`SideState.debt`) is taken from the income, at most half of it, until it is paid. Who owes gets no new loan.
 
 **Changes to standing**, clamped, applied to the acting side:
 
@@ -425,9 +431,9 @@ A debt the treasury cannot pay takes what is there and costs 8 standing.
 | Trade pact running, each 600 ticks | +1 up to 60 | 0 |
 | Every 1,200 ticks | 1 towards its starting value | |
 
-Grants: when standing falls 15 below what a level needs, or the state gives the enemy a base, the grant ends 1,200 ticks later (news `grant_ending`; recovering cancels it) and falls to the highest level that still holds. When it falls below base level the sites return to the state, missiles there go back to the store and aircraft to the nearest own base, every structure of the side
+Bases stay open at least 6,000 ticks after a state opened them, 3,600 where it is a swing state (Qatar, Oman, Iraq); what the others hold against their guest counts half. Grants: when standing falls 15 below what a level needs, or the state gives the enemy a base, the grant ends 1,200 ticks later (news `grant_ending`; recovering cancels it) and falls to the highest level that still holds. When it falls below base level the sites return to the state, missiles there go back to the store and aircraft to the nearest own base, every structure of the side
 in the zone is sold at half price, and it costs 4 will. Ground units have 1,200 more ticks to go; those still there then are sent home at half price, and whoever comes later trespasses. Two sides may both have overflight until one gets a base. States never fight; their own sites cannot be targeted. A state with no
-base left ends its base grant at once and gives no new one; 3,600 ticks later it has built its bases again (news `rebuilt`). When a site changes hands its queue is emptied and refunded. The enemy is told when a state opens its bases (`enemy_hosted`).
+base left keeps its grant but does not count as a host (`isHost`) until it has built its bases again, 3,600 ticks later (news `rebuilt`); then they are the guest's again. When a site changes hands its queue is emptied and refunded. The enemy is told when a state opens its bases (`enemy_hosted`).
 
 **Troops** (`src/engine/theatre/troops.ts`, numbers in `states.ts`, `ops.ts` and `rules.ts`). What ground forces are for besides fighting; every line needs them on foot or wheels, not aboard:
 
@@ -454,13 +460,13 @@ export interface Operation { readonly id: number; readonly op: OpId; readonly si
 | `counter_spy` | INTEL | 300 | 100 | 100 | for 2,400 ticks enemy `influence` and `sabotage` have 35 less | |
 | `confirm` | INTEL | 80 | 60 | 90 | a known ship or launcher is marked for 600 ticks | nothing |
 | `guide` | SPECIAL | 40 | 60 | 95 | a base within 9 tiles of what a team watches is marked for 600 ticks | nothing |
-| `alert` | DEFENCE | 60 | 10 | 100 | for 600 ticks batteries within 14 tiles of the place fire at everything and hit 20 points more often; one place at a time | |
+| `alert` | DEFENCE | 0 | 10 | 100 | for 600 ticks batteries within 14 tiles of the place fire at everything and hit 20 points more often; one place at a time | |
 
 What is **marked** stays a fresh contact, missiles on their way follow it, and strikes do 25% more to it.
 
 Special Forces' three fly a `raid_helo` from the nearest own air base, carrier, forward base or anchorage; if it is shot down the operation fails. Each side runs at most 3 operations of each chair at once. Rolls happen at `endTick`. When `influence` or `sabotage` is found out, the enemy is told (`spy_caught`). What teams and satellites see are `TheatreState.watches`; false launchers are `decoys`, whose contacts have negative ids.
 **Mines:** `LAY_MINES { unitIds, target }`, NAVY: the nearest missile boat sails there and lays a field, 150 from the Navy purse when it is laid: `Minefield { id, side, x, y, left: 6 }`, radius 2, at most 10 a side, not within 4 tiles of a state's site. An enemy ship moving inside takes 260 damage with 8% chance each 20 ticks,
-`left` falls by one. A destroyer standing within 3 tiles removes one `left` every 100 ticks. Fields are visible to the enemy within 4 tiles of any ship.
+`left` falls by one. A destroyer standing within 3 tiles removes one `left` every 40 ticks. Fields are visible to the enemy within 4 tiles of any ship.
 
 ## 13. Winning
 
@@ -468,12 +474,12 @@ Special Forces' three fly a `raid_helo` from the nearest own air base, carrier, 
 
 | Event | Will |
 |---|---|
-| Unit or structure lost | a unit's cost / 120, a structure's cost or value / 75, at least 1, a base a neighbour lent a fifth of that; command_centre and fleet_anchorage 100; carrier 140, and 7 more for each tenth of its strength it loses; batteries only 1 / 2 / 4 (point / medium / long), or air defence would cost more will than it saves |
+| Unit or structure lost | a unit's cost / 150, a structure's cost or value / 115, at least 1, a base a neighbour lent 30% of that; command_centre 80, fleet_anchorage 110; carrier 180, and 10 more for each tenth of its strength it loses; batteries only 1 / 2 / 4 (point / medium / long), or air defence would cost more will than it saves |
 | A base sabotaged | -12 |
 | Aircraft lost | 10 each; helicopter with team 7 |
 | Crew rescued / not found | +25 / -15 |
 | Grant at base level lost because goodwill ran out | -4 |
-| A state gives the enemy its bases, every 1,000 ticks | -1, and -8 where at least 2 of his ground troops stand in it |
+| A state gives the enemy its bases, every 1,000 ticks | -1, and -6 where at least 2 of his ground troops stand in it |
 | War aim reached by the enemy | -113 |
 | Own war aim reached | +100 |
 | War weariness, every 200 ticks: from minute 12 / 17 / 21 | -2 / -5 / -8 |
@@ -485,7 +491,7 @@ until its progress reaches 50; then both sides are told it (news `aim_known`), s
 
 | `AimId` | Sides | Reached when |
 |---|---|---|
-| `strait` | both | the lane hormuz was closed to the enemy for 4,800 ticks in all |
+| `strait` | both | the lane hormuz was closed to the enemy and held by own ships alone (section 7) for 4,800 ticks in all |
 | `disarm` | both | 36% of the enemy's starting strike value is destroyed (air bases, missile garrisons, launchers, carriers, destroyers, anchorages, by cost or value; losses of later purchases count too) |
 | `blockade` | both | the enemy's income from exports and pacts is under 70% of what they would bring now with every site at work and every lane open, for 4,800 ticks in all |
 | `coalition` | both | 3 states at base level or more at once for 4,800 ticks in all |
@@ -560,11 +566,11 @@ largest attack 40 / 60 / 80 / 100% of what is loaded. Requests are always answer
 
 | Chair | Plan |
 |---|---|
-| President | Aim: scores each aim by feasibility (ships against known ships, hosts, what is so already counts 30; `disarm` by the pace of the enemy's losses so far) plus its progress and a seeded 0..29, so matches differ; changes it for 40 more. Envoys to the courted state; asks as soon as it may; warns the state that hosts the enemy and likes him least. Hypersonic at the best aim target. Accepts `truce` if its will is under 400 and lower by 100, `demand` if its will is under 120; offers `truce` when under 400 and behind by 200, `demand` when the enemy is under 120 |
+| President | Aim: scores each aim by feasibility (ships against known ships, hosts, what is so already counts 30; `disarm` by the pace of the enemy's losses so far) plus its progress and a seeded 0..29, so matches differ; changes it for 40 more, but never one that is 60% done. Envoys to the courted state; asks as soon as it may; warns the state that hosts the enemy and likes him least. Hypersonic at the best aim target. Accepts `truce` if its will is under 400 and lower by 100, `demand` if its will is under 120; offers `truce` when under 400 and behind by 200, `demand` when the enemy is under 120 |
 | Finance | Shares from a table per aim; +8 to the service with a live request; pacts wherever allowed; aid to the courted state when it wins the next grant or keeps the last one, or money lies idle |
-| Defence | Keeps money for one full refill of the magazines; repairs what is down first; batteries where the last impacts were; `save` until magazines are under a third, then `hold`; a forward base at the own base nearest the strait when nothing else makes launchers |
+| Defence | Keeps money for one full refill of the magazines; repairs what is down first; batteries where the last impacts were, while 300 are left after it; `save` until magazines are under a third, then `hold`; a forward base at the own base nearest the strait when nothing else makes launchers |
 | Ground | Holds the shore of the strait, posts and the states that opened their bases, and mends bases nearby, but only by ways that cross nobody's ground without leave; a landing group to a host nobody guards, to a post for `foothold`, or to retake one |
-| Navy | Two groups, which stay out of the strait for the first minute, since time counts from minute 3: one for the aim's lane, one with the carrier (kept 40 tiles from known launchers); mines for `strait` and `blockade`, and when the enemy has closed the strait; retreats to a naval base under 40% hp |
+| Navy | Two groups, which stay out of the strait for the first minute, since time counts from minute 3: one for the aim's lane, one with the carrier (kept 40 tiles from known launchers); mines for `strait` and `blockade`, and when the enemy has closed the strait; destroyers sweep what lies there; a submarine slips in where the group is too weak, which stops the enemy's clock; retreats to a naval base under 40% hp |
 | Air | Collects until an attack is expected to leak: picks the target by aim, estimates its known batteries, sends drones and missiles together (`withId`), else waits; a patrol over the carrier or Tehran; moves launchers 6-12 tiles after each launch |
 | Special | Rescue first; sabotage of the base worth most, more when the Air plan needs it; else `spot`. Never where a known battery reaches the way, or a helicopter was shot down in the last minute |
 | Intelligence | Satellite when asked; counter_spy after somebody was caught; in turn influence, in a state that hosts the enemy or the courted one, and trace while fewer than 2 launchers are known; decoys while money allows |

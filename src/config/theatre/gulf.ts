@@ -19,8 +19,8 @@ const START_MONEY: Readonly<Record<number, number>> = {
   [CHAIR_INTEL]: 1_000,
 };
 const PURSES = CHAIR_ORDER.map((chair) => START_MONEY[chair]);
-/** Many bases over a wide country: more to repair and to guard. */
-const IRAN_PURSES = CHAIR_ORDER.map((chair) => START_MONEY[chair] + (chair === CHAIR_DEFENCE ? 1_800 : 0));
+/** Many bases over a wide country: more to repair and to guard. And yards at the strait: boats that are lost there are soon replaced. */
+const IRAN_PURSES = CHAIR_ORDER.map((chair) => START_MONEY[chair] + (chair === CHAIR_DEFENCE ? 1_800 : chair === CHAIR_NAVY ? 400 : 0));
 
 const site = (owner: string | null, stateId: string | null) => (id: string, name: string, typeId: TheatreStructureId, x: number, y: number): SiteSpec => ({ id, name, typeId, x, y, owner, stateId });
 const iran = site('iran', null);
@@ -106,11 +106,11 @@ const SITES: readonly SiteSpec[] = [
 const STATES: readonly StateSpec[] = [
   { id: 'kwt', name: 'Kuwait', mapChar: 'k', standing: [45, 0], laneId: 'hormuz' },
   { id: 'bhr', name: 'Bahrain', mapChar: 'b', standing: [55, -20], laneId: 'hormuz' },
-  { id: 'qat', name: 'Qatar', mapChar: 'q', standing: [35, 22], laneId: 'hormuz' },
+  { id: 'qat', name: 'Qatar', mapChar: 'q', standing: [35, 22], laneId: 'hormuz', swing: true },
   { id: 'are', name: 'United Arab Emirates', mapChar: 'e', standing: [35, 5], laneId: 'hormuz' },
   { id: 'sau', name: 'Saudi Arabia', mapChar: 's', standing: [35, -10], laneId: 'gulf' },
-  { id: 'omn', name: 'Oman', mapChar: 'o', standing: [24, 24], laneId: 'oman', wary: 15 },
-  { id: 'irq', name: 'Iraq', mapChar: 'i', standing: [18, 33], laneId: 'gulf' },
+  { id: 'omn', name: 'Oman', mapChar: 'o', standing: [24, 24], laneId: 'oman', wary: 15, swing: true },
+  { id: 'irq', name: 'Iraq', mapChar: 'i', standing: [18, 33], laneId: 'gulf', swing: true },
   { id: 'pak', name: 'Pakistan', mapChar: 'p', standing: [10, 15], laneId: 'oman', wary: 20 },
   { id: 'afg', name: 'Afghanistan', mapChar: 'a', standing: [-10, 10], laneId: null },
   { id: 'tkm', name: 'Turkmenistan', mapChar: 't', standing: [0, 20], laneId: null },
@@ -126,11 +126,21 @@ const USA: SideSpec = {
     { typeId: 'carrier', x: 175, y: 157, count: 1 },
     { typeId: 'destroyer', x: 171, y: 154, count: 1 },
     { typeId: 'destroyer', x: 180, y: 154, count: 1 },
+    { typeId: 'destroyer', x: 168, y: 151, count: 2 },
     { typeId: 'destroyer', x: 89, y: 127, count: 1 },
     { typeId: 'submarine', x: 165, y: 148, count: 2 },
     { typeId: 'landing_group', x: 187, y: 163, count: 1 },
   ],
-  stock: { cruise: 12, strike_jet: 10, fighter: 8, recon_drone: 3, drone: 30 },
+  stock: { cruise: 6, strike_jet: 5, fighter: 8, recon_drone: 3, drone: 14 },
+  arms: ['strike_jet', 'cruise', 'drone', 'fighter', 'recon_drone'],
+  startLoads: { drone: 40, cruise: 50, strike_jet: 67 },
+  reserves: [
+    { tick: 6_000, stock: { cruise: 4, drone: 8 } },
+    { tick: 12_000, stock: { cruise: 6, drone: 12, strike_jet: 1 } },
+    { tick: 16_800, stock: { cruise: 9, drone: 16, strike_jet: 2 } },
+    { tick: 21_600, stock: { cruise: 13, drone: 24, strike_jet: 3 } },
+  ],
+  aimWords: { strait: { name: 'Keep the strait open', short: 'Strait', how: 'Hold the Strait of Hormuz with your ships, and nothing of theirs in it, for four minutes', done: 'kept the strait open', not: 'not ours yet' } },
   purses: PURSES,
   startGrants: [
     { stateId: 'bhr', level: 2 },
@@ -155,21 +165,30 @@ const IRAN: SideSpec = {
     { id: 'asaluyeh', name: 'Asaluyeh gas', credits: 25, siteId: 'oil_asaluyeh', laneId: 'hormuz' },
   ],
   units: [
-    { typeId: 'ballistic_launcher', x: 66, y: 57, count: 2 },
+    { typeId: 'ballistic_launcher', x: 66, y: 57, count: 3 },
     { typeId: 'drone_launcher', x: 68, y: 59, count: 1 },
-    { typeId: 'ballistic_launcher', x: 117, y: 84, count: 3 },
+    { typeId: 'ballistic_launcher', x: 117, y: 84, count: 4 },
     { typeId: 'drone_launcher', x: 119, y: 86, count: 1 },
-    { typeId: 'cruise_launcher', x: 157, y: 113, count: 2 },
+    { typeId: 'cruise_launcher', x: 157, y: 113, count: 3 },
     { typeId: 'drone_launcher', x: 159, y: 115, count: 1 },
     { typeId: 'missile_boat', x: 133, y: 131, count: 3 },
-    { typeId: 'missile_boat', x: 76, y: 106, count: 2 },
+    { typeId: 'missile_boat', x: 76, y: 106, count: 3 },
     { typeId: 'submarine', x: 141, y: 131, count: 1 },
     { typeId: 'submarine', x: 176, y: 147, count: 1 },
     ...garrison(60, 78),
     ...garrison(141, 119),
     ...garrison(92, 31),
   ],
-  stock: { ballistic: 20, cruise: 24, drone: 60, strike_jet: 8, fighter: 6, recon_drone: 4 },
+  stock: { ballistic: 30, cruise: 16, drone: 24, strike_jet: 0, fighter: 6, recon_drone: 4 },
+  arms: ['ballistic', 'drone', 'cruise', 'fighter', 'recon_drone'],
+  startLoads: { drone: 40, cruise: 75, strike_jet: 17 },
+  prices: { ballistic: 240, strike_jet: 1_900 },
+  reserves: [
+    { tick: 6_000, stock: { ballistic: 14, drone: 8 } },
+    { tick: 12_000, stock: { ballistic: 18, drone: 14, cruise: 6 } },
+    { tick: 16_800, stock: { ballistic: 20, drone: 20, cruise: 8 } },
+    { tick: 21_600, stock: { ballistic: 24, drone: 34, cruise: 12 } },
+  ],
   purses: IRAN_PURSES,
   startGrants: [
     { stateId: 'irq', level: 1 },

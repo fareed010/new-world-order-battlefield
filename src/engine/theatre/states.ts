@@ -10,9 +10,11 @@ import {
   CHAIR_PRESIDENT,
   DRIFT_TICKS,
   ENVOY,
+  FIRM_FAULT_PCT,
   FLIGHTS,
   GARRISON,
   grantNeeds,
+  GRANT_KEPT_TICKS,
   GRANT_NOTICE_TICKS,
   GRANT_SLACK,
   OFFENCE,
@@ -41,9 +43,10 @@ const GRANTS_STEP_TICKS = 20;
 
 // --- standing --------------------------------------------------------------------------------
 
-/** Moves a state's standing towards a side. The side hears of it when a loss takes it over a ten. */
-export function move(field: Field, i: number, side: SideIndex, by: number): void {
+/** Moves a state's standing towards a side. A firm ally that lends its bases forgives half. The side hears of it when a loss takes it over a ten. */
+export function move(field: Field, i: number, side: SideIndex, change: number): void {
   const n = field.s.states[i];
+  const by = change < 0 && n.grant[side] >= 2 && !field.s.def.states[i].swing ? -Math.ceil((-change * FIRM_FAULT_PCT) / 100) : change;
   const before = n.standing[side];
   n.standing[side] = clampInt(before + by, -STANDING_MAX, STANDING_MAX);
   if (by < 0 && Math.floor(n.standing[side] / 10) < Math.floor(before / 10)) field.tell(side, CHAIR_PRESIDENT, 'standing_down', { id: field.s.def.states[i].id, n: n.standing[side] });
@@ -167,6 +170,8 @@ function setGrant(field: Field, i: number, side: SideIndex, level: GrantLevel): 
   const before = n.grant[side];
   n.grant[side] = level;
   n.endsAt[side] = -1;
+  if (level < 2) n.givenAt[side] = -1;
+  else if (before < 2) n.givenAt[side] = field.tick;
   if (before < 2 && level >= 2) {
     openBases(field, i, side);
     field.tell(otherSide(side), CHAIR_INTEL, 'enemy_hosted', { id });
@@ -184,6 +189,7 @@ function watchGrants(field: Field): void {
     else if (tick >= n.rebuildAt) {
       field.rebuild(i);
       n.rebuildAt = -1;
+      for (const side of SIDES) if (n.grant[side] >= 2) openBases(field, i, side);
       field.tell(-1, CHAIR_PRESIDENT, 'rebuilt', { id: s.def.states[i].id });
     }
     for (const side of SIDES) {
@@ -192,8 +198,8 @@ function watchGrants(field: Field): void {
         field.tell(side, CHAIR_FINANCE, 'grant_lost', { id: s.def.states[i].id, n: n.grant[side] });
       }
       if (n.grant[side] === 0) continue;
-      if (n.grant[side] >= 2 && !hasBase(field, i)) setGrant(field, i, side, holds(n, s.def.states[i], side, 1) ? 1 : 0);
-      else if (holds(n, s.def.states[i], side, n.grant[side], troops[i][side])) n.endsAt[side] = -1;
+      if (holds(n, s.def.states[i], side, n.grant[side], troops[i][side])) n.endsAt[side] = -1;
+      else if (n.givenAt[side] >= 0 && tick + GRANT_NOTICE_TICKS < n.givenAt[side] + GRANT_KEPT_TICKS[s.def.states[i].swing ? 'swing' : 'firm'] && n.grant[otherSide(side)] < 2) continue;
       else if (n.endsAt[side] < 0) {
         n.endsAt[side] = tick + GRANT_NOTICE_TICKS;
         field.tell(side, CHAIR_PRESIDENT, 'grant_ending', { id: s.def.states[i].id });

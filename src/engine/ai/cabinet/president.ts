@@ -1,6 +1,7 @@
 /** The President's program: the war aim, the one strike that is his, and the word that ends the war. */
 import { AIM_CHANGE_TICKS, AIM_COUNT_FROM_TICK, AIM_STUCK_TICKS, CHAIR_PRESIDENT, COALITION_STATES, DEALS, EXPEL_STATES, LANE_WEIGHTS, PEACE, grantNeeds, type AimId } from '@/config/theatre';
 import { willOf } from '../../theatre/aims';
+import { isHost, otherSide, type SideIndex } from '../../theatre/state';
 import type { DealView } from '../../theatre/view';
 import { courted, may } from './court';
 import { own } from './field';
@@ -8,6 +9,8 @@ import type { ChairContext } from './index';
 
 /** Another aim must look this much better to be worth the change. */
 const CHANGE_GAIN = 40;
+/** From here on an aim is seen through. */
+const NEARLY_DONE_PCT = 60;
 /** Luck in the choice of an aim, so that wars differ. */
 const CHOICE_SPREAD = 30;
 /** What an aim that is stuck has lost of its promise. */
@@ -24,6 +27,8 @@ export function betterAim(ctx: ChairContext): AimId | null {
   const { view, rng } = ctx;
   const now = view.aim?.id ?? null;
   if (now !== null && view.tick - view.aimSetAt < AIM_CHANGE_TICKS) return null;
+  // What is nearly reached is not given up for a new beginning.
+  if ((view.aim?.progress ?? 0) >= NEARLY_DONE_PCT) return null;
   const scored = view.aims.filter((a) => a.progress < 100).map((a) => ({ aim: a.id, score: feasible(ctx, a.id) + a.progress + rng.nextInt(CHOICE_SPREAD) }));
   const stuck = now !== null && view.tick >= AIM_COUNT_FROM_TICK && view.tick - Math.max(view.aimMovedAt, view.aimSetAt) >= AIM_STUCK_TICKS;
   for (const a of scored) if (stuck && a.aim === now) a.score -= STUCK_LOSS;
@@ -48,18 +53,21 @@ const DISARM_FORECAST_FROM = 4_800;
 const DISARM_FORECAST_TO = 20_000;
 /** A neighbour this far from lending its bases will do so before time counts. */
 const NEARLY = 12;
+/** Money for keeping a distance is only taken from who is a stranger anyway: anybody warmer could still become a host, of either side. */
+const DISTANT = 3;
 /** What is so already counts towards an aim, which is worth more than any plan. */
 const HOLDS_NOW = 30;
 
 /** 0..100 or so: how near the aim is with what is there. */
 function feasible(ctx: ChairContext, aim: AimId): number {
   const { view } = ctx;
-  const [me, foe] = [view.side, 1 - view.side];
+  const me = view.side;
+  const foe = otherSide(me);
   const mine = own(ctx);
   const weight = (typeId: string) => (typeId === 'carrier' ? 0 : (LANE_WEIGHTS[typeId] ?? 0));
   const ships = Math.max(-10, Math.min(10, mine.reduce((n, e) => n + weight(e.typeId), 0) - view.contacts.reduce((n, c) => n + weight(c.typeId), 0)));
   const shut = view.lanes[0].closed[foe] ? HOLDS_NOW : 0;
-  const hosts = (side: number) => view.states.filter((n) => n.grant[side] >= 2).length;
+  const hosts = (side: SideIndex) => view.states.filter((n) => isHost(n, side)).length;
   /** Neighbours that host the side or are about to: at the start that says more than who hosts it already. */
   const willing = view.states.filter((n) => n.grant[me] >= 2 || (n.grant[foe] < 2 && n.standing[me] >= grantNeeds(view.def.states.find((s) => s.id === n.id)!, 2) - NEARLY)).length;
   switch (aim) {
@@ -86,7 +94,7 @@ export function agrees(ctx: ChairContext, d: DealView): boolean {
   const { view } = ctx;
   const spec = DEALS[d.deal];
   if (spec.chair !== CHAIR_PRESIDENT || !may(ctx, { type: 'ACCEPT_DEAL', dealId: d.id })) return false;
-  if (spec.yes < 0) return d.stateId !== courted(ctx, CHAIR_PRESIDENT)?.id && view.states.find((s) => s.id === d.stateId)!.standing[view.side] < 25;
+  if (spec.yes < 0) return d.stateId !== courted(ctx, CHAIR_PRESIDENT)?.id && view.states.find((s) => s.id === d.stateId)!.standing[view.side] < DISTANT;
   return view.treasury + spec.now >= 100;
 }
 

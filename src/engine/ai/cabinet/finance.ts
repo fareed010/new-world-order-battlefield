@@ -11,20 +11,21 @@ const REQUEST_BONUS = 8;
 const SURPLUS_GRANT = 500;
 /** Aid leaves this much for a service that asks. */
 const AID_KEEPS = 300;
-/** A service with this much unspent passes half of its share on to the others. */
-const RICH_PURSE = 3_000;
+/** A service with this much unspent, more than anything costs that is bought again and again, passes its share on: half to the one that has the least, the rest to all others. */
+const RICH_PURSE = 2_700;
 
-function spread(shares: readonly number[], rich: readonly boolean[]): number[] {
+function spread(shares: readonly number[], purses: readonly number[]): number[] {
+  const rich = purses.map((n) => n >= RICH_PURSE);
   const poor = rich.filter((r) => !r).length;
   if (poor === 0 || poor === rich.length) return [...shares];
-  const given = shares.reduce((n, s, i) => n + (rich[i] ? s - (s >> 1) : 0), 0);
-  return shares.map((s, i) => (rich[i] ? s >> 1 : s + Math.floor(given / poor)));
+  const given = shares.reduce((n, s, i) => n + (rich[i] ? s : 0), 0);
+  const poorest = purses.indexOf(Math.min(...purses));
+  return shares.map((s, i) => (rich[i] ? 0 : s + Math.floor((given - (given >> 1)) / poor) + (i === poorest ? given >> 1 : 0)));
 }
 
 export function thinkFinance(ctx: ChairContext): void {
   const { view, issue } = ctx;
-  const rich = SERVICE_CHAIRS.map((c) => view.purses[chairIndex(c)] >= RICH_PURSE);
-  const wanted = spread(budgetFor(new Set(view.requests.filter((r) => r.ask === 'money').map((r) => r.forChair))), rich);
+  const wanted = spread(budgetFor(new Set(view.requests.filter((r) => r.ask === 'money').map((r) => r.forChair))), SERVICE_CHAIRS.map((c) => view.purses[chairIndex(c)]));
   if (wanted.some((n, i) => n !== view.shares[i])) issue({ type: 'SET_BUDGET', shares: wanted });
 
   const deal = view.deals.find((d) => worthIt(ctx, d));

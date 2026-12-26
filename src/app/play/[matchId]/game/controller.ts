@@ -1351,6 +1351,7 @@ export class GameController {
           place: (typeId) => this.startPlacement(typeId, true),
           look: () => this.viewTile(),
           goTo: (at, ids) => this.goTo(at, ids),
+          remove: (seat) => void (this.offline || getRelay().send({ type: 'KICK', seat })),
           cue: (what) => getAudio().playUi(what === 'talk' ? 'ui_talk' : 'ui_request'),
         })
       : null;

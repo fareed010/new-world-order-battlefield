@@ -48,6 +48,8 @@ export interface Field {
   rebuild(state: number): void;
   /** Whether it is a base or battery that belongs to a neutral state, whoever uses it now. */
   isLent(e: Readonly<Entity>): boolean;
+  /** What the ships of a side in a lane weigh, by its index in def.lanes. */
+  shipsIn(lane: number, side: SideIndex): number;
   /** Takes will from a side, and may lift the other's. */
   loseWill(side: SideIndex, cause: WillCause, amount: number): void;
 }

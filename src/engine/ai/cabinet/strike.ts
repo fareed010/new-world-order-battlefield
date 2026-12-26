@@ -3,7 +3,7 @@
  * side's aim; what its known batteries are likely to stop is reckoned with the tables of section 10; and an attack waits until
  * enough of it would get through.
  */
-import { BATTERIES, FLIGHTS, HIT_CLASSES, STOCK, STOCK_IDS, STRIKE_TYPES, type AimId, type StockId } from '@/config/theatre';
+import { BATTERIES, FLIGHTS, HIT_CLASSES, LANE_WEIGHTS, STOCK_IDS, STRIKE_TYPES, priceOf, type AimId, type StockId } from '@/config/theatre';
 import { WARHEAD_VS } from '@/config/units';
 import type { EntityId, TilePos } from '@/shared/types';
 import { SUBTILES_PER_TILE as S, type Entity } from '../../types';
@@ -59,6 +59,13 @@ export const AIM_WORTH: Readonly<Record<AimId, (typeId: string) => number>> = {
   foothold: (t) => (['army_base', 'naval_base', 'missile_boat'].includes(t) ? 180 : 100),
   expel: (t) => (['air_base', 'forward_base', 'naval_base'].includes(t) ? 220 : 100),
 };
+/** Ships that keep the strait closed to the side: percent of their worth. */
+const BLOCKER_PCT = 250;
+function aimWorth(view: TheatreView, c: Readonly<Contact>): number {
+  const lane = view.def.lanes[0];
+  const usual = view.aim ? AIM_WORTH[view.aim.id](c.typeId) : 100;
+  return view.lanes[0].closed[view.side] && LANE_WEIGHTS[c.typeId] && near(c, lane, lane.radius) ? Math.max(usual, BLOCKER_PCT) : usual;
+}
 /** An order to a unit that is no longer where it was seen is wasted. */
 const MOVING_TICKS = 40;
 const HIDDEN_TICKS = 300;
@@ -72,6 +79,8 @@ const JETS_LOST_PCT = 30;
 const PLENTY = 5;
 /** Shares of what may be sent that are weighed against each other. */
 const SIZES = [25, 50, 100] as const;
+/** Batteries stop a few of these and not many: they go together, so many at least while there are launchers for it. */
+const SALVO: Readonly<Partial<Record<StockId, number>>> = { ballistic: 6 };
 const KINDS: readonly StockId[] = STOCK_IDS.filter((k) => FLIGHTS[k].damage > 0).sort((a, b) => FLIGHTS[a].speed - FLIGHTS[b].speed);
 
 function defOf(ctx: ChairContext, typeId: string) {
@@ -138,12 +147,15 @@ export function planStrike(ctx: ChairContext, sources: readonly Entity[], shareP
       const able = from.filter((s) => loadOf(s.e, kind) > 0 && distSq(s.at, c) <= reach);
       const loaded = able.reduce((n, s) => n + loadOf(s.e, kind), 0);
       const each = Math.floor((Math.floor((FLIGHTS[kind].damage * WARHEAD_VS.he_shell[cls]) / 100) * (100 - def.armor)) / 100);
-      return loaded > 0 ? [{ kind, each, max: Math.min(24, Math.max(1, Math.floor((loaded * sharePct) / 100))), sourceIds: able.slice(0, 12).map((s) => s.e.id), from: able[0].at }] : [];
+      const room = from.filter((s) => distSq(s.at, c) <= reach).reduce((n, s) => n + (s.e.load ? (techUnit(ctx, s.e.typeId)?.launches?.[kind] ?? 0) : 0), 0);
+      const least = Math.min(SALVO[kind] ?? 1, Math.max(1, room));
+      if (loaded < least) return [];
+      return loaded > 0 ? [{ kind, each, least, max: Math.min(24, Math.max(least, Math.floor((loaded * sharePct) / 100))), sourceIds: able.slice(0, 12).map((s) => s.e.id), from: able[0].at }] : [];
     });
     if (!kinds.length) continue;
-    const worth = Math.floor((willOf(c.typeId, def.cost, !moves) * (view.aim ? AIM_WORTH[view.aim.id](c.typeId) : 100) * (85 + rng.nextInt(31)) * freshness(ctx, targetKey(c)) * (isLent(ctx, c) ? LENT_WORTH_PCT : 100)) / 1_000_000);
+    const worth = Math.floor((willOf(c.typeId, def.cost, !moves) * aimWorth(view, c) * (85 + rng.nextInt(31)) * freshness(ctx, targetKey(c)) * (isLent(ctx, c) ? LENT_WORTH_PCT : 100)) / 1_000_000);
     for (const size of only.all ? [100] : SIZES) {
-      let parts = kinds.map((k) => ({ ...k, count: Math.max(1, Math.floor((k.max * size) / 100)) }));
+      let parts = kinds.map((k) => ({ ...k, count: Math.max(k.least, Math.floor((k.max * size) / 100)) }));
       let through = leak(parts, c, known);
       const j = parts.findIndex((p) => p.kind === 'strike_jet');
       if (j >= 0 && !only.all && 2 * (parts[j].count * 100 - through[j]) > parts[j].count * JETS_LOST_PCT) {
@@ -155,7 +167,7 @@ export function planStrike(ctx: ChairContext, sources: readonly Entity[], shareP
       const takesPct = Math.min(100, Math.floor((damage * 100) / hp));
       if (takesPct < leastPct) continue;
       const jets = parts.reduce((n, p, i) => n + (p.kind === 'strike_jet' ? 2 * (p.count * 100 - through[i]) : 0), 0);
-      const cost = parts.reduce((n, p) => n + (p.kind === 'strike_jet' ? 0 : p.count * Math.floor(STOCK[p.kind].cost / (view.stock[p.kind] >= p.count ? PLENTY : 1))), 0);
+      const cost = parts.reduce((n, p) => n + (p.kind === 'strike_jet' ? 0 : p.count * Math.floor(priceOf(view.def.sides[view.side], p.kind) / (view.stock[p.kind] >= p.count ? PLENTY : 1))), 0);
       const score = only.all ? takesPct + 1 : Math.floor(((worth * (takesPct >= 100 ? 130 : takesPct) - jets * JET_WORTH) * 100) / (cost + 900));
       if (score <= bestScore) continue;
       bestScore = score;

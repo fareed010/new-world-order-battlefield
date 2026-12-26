@@ -11,6 +11,7 @@ import {
   COUNTER_SPY,
   DECOY,
   DRIFT_TICKS,
+  FIRM_FAULT_PCT,
   ENVOY,
   GARRISON,
   GRANT_NEEDS,
@@ -40,6 +41,7 @@ import {
 } from '@/config/theatre';
 import { isDown } from '../theatre/field';
 import { laneWeights } from '../theatre/money';
+import { isHost } from '../theatre/state';
 import { envoyGain, overfly, struck } from '../theatre/states';
 import type { Theatre } from '../theatre/Theatre';
 import { guards } from '../theatre/troops';
@@ -170,7 +172,7 @@ function checkOffences(): void {
   check(all(1) === [50 - OFFENCE.struck.elsewhere, 50 - OFFENCE.struck.elsewhere, 50 - OFFENCE.struck.here].join() && all(0) === '50,50,50', `whoever hits a state that has nothing to do with it answers to all: ${all(1)}`);
   set(50);
   struck(theatre, 1, at(32, 68), true);
-  check(all(1) === `${50 - OFFENCE.guestStruck.here},50,50` && s.states[KWT].standing[0] === 50 - (OFFENCE.guestStruck.here * OFFENCE.guestStruck.userPct) / 100, 'a strike on a guest is held against both');
+  check(all(1) === `${50 - OFFENCE.guestStruck.here},50,50` && s.states[KWT].standing[0] === 50 - (OFFENCE.guestStruck.here * OFFENCE.guestStruck.userPct * FIRM_FAULT_PCT) / 10_000, 'a strike on a guest is held against both');
   for (let i = 0; i < 9; i++) struck(theatre, 1, at(32, 68), true);
   check(s.states[KWT].standing[1] === 50 - OFFENCE.mostAMinute, 'up to so much a minute');
   set(50);
@@ -198,6 +200,8 @@ function checkGrants(): void {
   const d = new Desk();
   const { s } = d;
   const omn = s.states[OMN];
+  // What friends bear for how long is asked in theatreFair.ts.
+  const release = () => (omn.givenAt[0] = -1);
   const base = d.site('omn_air');
   check(base.ownerId !== USA && d.refused('usa', ask('omn', 'overflight')), 'nothing for nothing');
   omn.standing[0] = GRANT_NEEDS[2];
@@ -229,6 +233,7 @@ function checkGrants(): void {
   check(own, 'and it may be built there');
   const level = () => d.view(USA).states[OMN].grant[0];
   const lost = () => d.view(USA).willLost[0][WILL_CAUSES.indexOf('politics')];
+  release();
   omn.standing[0] = GRANT_NEEDS[2] - GRANT_SLACK;
   d.run(40);
   check(omn.endsAt[0] > 0 && level() === 3, 'less than supply needs: a minute of notice');
@@ -248,7 +253,7 @@ function checkGrants(): void {
   k.site('kwt_air').hp = 0;
   k.site('kwt_sea').hp = 0;
   k.run(40);
-  check(k.s.states[KWT].grant[0] < 2 && k.refused('usa', ask('kwt', 'base')), 'a state without a base has none to give');
+  check(!isHost(k.s.states[KWT], 0) && k.refused('usa', ask('kwt', 'base')), 'a state without a base has none to give');
 }
 
 // --- operations ------------------------------------------------------------------------------
@@ -370,6 +375,7 @@ function checkTroops(): void {
   omn.standing[0] = 60;
   s.states.forEach((n, i) => i !== OMN && (n.grant[0] = 0));
   d.step([['usa', ask('omn', 'base')]]);
+  omn.givenAt[0] = -1;
   const politics = () => d.view(IRAN).willLost[1][WILL_CAUSES.indexOf('politics')];
   const hosts = () => s.states.filter((n) => n.grant[0] >= 2).length;
   const start = politics();

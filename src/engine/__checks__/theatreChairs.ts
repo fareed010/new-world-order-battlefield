@@ -1,5 +1,5 @@
 /** World Crisis: what each chair decides again and again (docs/theatre-design.md, sections 8 and 12), on the proving ground. */
-import { AIM_CHANGE_TICKS, AIM_COUNT_FROM_TICK, AIM_STUCK_TICKS, ALERT, CHAIR_GROUND, DEALS, DEFAULT_COST, GRANT_NEEDS, GRANT_SLACK, MARK, MAX_UNITS_PER_SIDE, chairIndex, getTheatre, grantNeeds, type DealId } from '@/config/theatre';
+import { AIM_CHANGE_TICKS, AIM_COUNT_FROM_TICK, AIM_STUCK_TICKS, ALERT, CHAIR_GROUND, DEALS, DEFAULT_COST, FIRM_FAULT_PCT, GRANT_NEEDS, GRANT_SLACK, MARK, MAX_UNITS_PER_SIDE, chairIndex, getTheatre, grantNeeds, type DealId } from '@/config/theatre';
 import type { ChairContext } from '../ai/cabinet';
 import { newPlan, plannedBy } from '../ai/cabinet/plan';
 import { betterAim, thinkPresident } from '../ai/cabinet/president';
@@ -81,7 +81,7 @@ function checkDeals(): void {
   ask('upkeep', 0);
   standing = s.states[0].standing[0];
   d.run(61);
-  check(s.states[0].standing[0] <= standing + DEALS.upkeep.no, 'a host that is not paid minds it');
+  check(s.states[0].standing[0] <= standing + Math.ceil((DEALS.upkeep.no * FIRM_FAULT_PCT) / 100), 'a host that is not paid minds it');
   s.states[0].standing[0] = GRANT_NEEDS[2] - GRANT_SLACK;
   ask('upkeep', 0);
   d.run(61);

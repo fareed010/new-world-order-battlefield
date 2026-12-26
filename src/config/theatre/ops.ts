@@ -24,7 +24,7 @@ export const OPS: Readonly<Record<OpId, OpSpec>> = Object.freeze({
   counter_spy: { chair: CHAIR_INTEL, cost: 300, ticks: 100, chancePct: 100 },
   confirm: { chair: CHAIR_INTEL, cost: 80, ticks: 60, chancePct: 90 },
   guide: { chair: CHAIR_SPECIAL, cost: 40, ticks: 60, chancePct: 95 },
-  alert: { chair: CHAIR_DEFENCE, cost: 60, ticks: 10, chancePct: 100 },
+  alert: { chair: CHAIR_DEFENCE, cost: 0, ticks: 10, chancePct: 100 },
 });
 /** Operations a chair may have under way. */
 export const OPS_AT_ONCE = 3;

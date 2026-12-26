@@ -1,10 +1,11 @@
 /** Income, purses and sea lanes of World Crisis (docs/theatre-design.md, section 7). */
 import {
   BUY_MAX_COUNT,
+  CHAIR_DEFENCE,
   CHAIR_ORDER,
+  DEBT_PCT,
   GRANT_MAX,
   GRANT_MIN,
-  HOMELAND_INCOME,
   LANE_CLOSE_WEIGHT,
   LANE_WEIGHTS,
   MINEFIELD_LANE_WEIGHT,
@@ -15,6 +16,9 @@ import {
   STOCK,
   STOCK_IDS,
   SUPPLY_INCOME,
+  UPKEEP,
+  WAR_ECONOMY,
+  priceOf,
   chairIndex,
   type LaneSpec,
   type StockId,
@@ -27,9 +31,20 @@ import { isTroop } from './troops';
 
 export type Sides = readonly [PlayerState, PlayerState];
 
+export interface LaneForces {
+  ships: [number, number];
+  /** Minefields and troops on the shore. */
+  others: [number, number];
+}
 /** How strong each side is in a lane. */
-export function laneWeights(lane: LaneSpec, entities: readonly Entity[], sides: Sides, minefields: TheatreState['minefields']): [number, number] {
-  const out: [number, number] = [0, 0];
+export const laneWeights = (lane: LaneSpec, entities: readonly Entity[], sides: Sides, minefields: TheatreState['minefields']): [number, number] => {
+  const { ships, others } = laneForces(lane, entities, sides, minefields);
+  return [ships[0] + others[0], ships[1] + others[1]];
+};
+
+export function laneForces(lane: LaneSpec, entities: readonly Entity[], sides: Sides, minefields: TheatreState['minefields']): LaneForces {
+  const ships: [number, number] = [0, 0];
+  const others: [number, number] = [0, 0];
   const r = lane.radius * S;
   const shore = (lane.radius + SHORE.beyondTiles) * S;
   const troops: [number, number] = [0, 0];
@@ -43,11 +58,11 @@ export function laneWeights(lane: LaneSpec, entities: readonly Entity[], sides: 
     if (i === null) continue;
     const away = (e.x - cx) ** 2 + (e.y - cy) ** 2;
     if (ashore && away <= shore * shore) troops[i]++;
-    else if (away <= r * r) out[i] += w;
+    else if (away <= r * r) ships[i] += w;
   }
-  for (const m of minefields) if ((m.x - lane.x) ** 2 + (m.y - lane.y) ** 2 <= lane.radius ** 2) out[m.side] += MINEFIELD_LANE_WEIGHT;
-  for (const i of SIDES) out[i] += Math.min(SHORE.most, Math.floor(troops[i] / SHORE.units));
-  return out;
+  for (const m of minefields) if ((m.x - lane.x) ** 2 + (m.y - lane.y) ** 2 <= lane.radius ** 2) others[m.side] += MINEFIELD_LANE_WEIGHT;
+  for (const i of SIDES) others[i] += Math.min(SHORE.most, Math.floor(troops[i] / SHORE.units));
+  return { ships, others };
 }
 
 /** A bit for each side the lane is closed to. */
@@ -69,10 +84,11 @@ export interface IncomeLine {
 }
 
 /** Where a side's money comes from right now. `works`: whether a site of that id stands and is not down. */
-export function incomeOf(s: TheatreState, side: 0 | 1, works: (siteId: string) => boolean): IncomeLine[] {
+export function incomeOf(s: TheatreState, side: 0 | 1, tick: number, works: (siteId: string) => boolean): IncomeLine[] {
+  const homeland = WAR_ECONOMY.find((w) => tick >= w.from)?.credits ?? 0;
   const spec = s.def.sides[side];
   const open = (laneId: string | null) => laneId === null || (s.closed[s.def.lanes.findIndex((l) => l.id === laneId)] & (1 << side)) === 0;
-  const lines: IncomeLine[] = [{ kind: 'homeland', id: spec.countryId, name: 'Homeland', credits: HOMELAND_INCOME, full: HOMELAND_INCOME }];
+  const lines: IncomeLine[] = [{ kind: 'homeland', id: spec.countryId, name: 'Homeland', credits: homeland, full: homeland }];
   for (const e of spec.exports) {
     const flows = open(e.laneId) && (e.siteId === null || works(e.siteId));
     lines.push({ kind: 'export', id: e.id, name: e.name, credits: flows ? e.credits : 0, full: e.credits });
@@ -95,9 +111,22 @@ function fill(side: SideState, chair: number, amount: number): number {
 /** Payday: each service its share, rounded down; the treasury gets the rest and whatever a full purse cannot hold. */
 export function payOut(side: SideState, p: PlayerState, income: number): void {
   side.income = income;
-  let rest = income;
-  SERVICE_CHAIRS.forEach((chair, i) => (rest -= fill(side, chair, Math.floor((income * side.shares[i]) / 100))));
+  side.upkeep = Math.min(UPKEEP.most, side.upkeep + UPKEEP.income);
+  const paid = Math.min(side.debt, Math.floor((income * DEBT_PCT) / 100));
+  side.debt -= paid;
+  const free = income - paid;
+  let rest = free;
+  SERVICE_CHAIRS.forEach((chair, i) => (rest -= fill(side, chair, Math.floor((free * side.shares[i]) / 100))));
   p.credits += rest;
+}
+
+/** What there is for interceptors and repairs: their own line, and of the Defence purse what its Minister can do without. */
+export const upkeepFunds = (side: Readonly<SideState>): number => side.upkeep + Math.max(0, side.purses[chairIndex(CHAIR_DEFENCE)] - UPKEEP.purseKeeps);
+/** Pays for them; the caller has asked upkeepFunds. */
+export function payUpkeep(side: SideState, amount: number): void {
+  const own = Math.min(side.upkeep, amount);
+  side.upkeep -= own;
+  side.purses[chairIndex(CHAIR_DEFENCE)] -= amount - own;
 }
 
 /** GRANT_FUNDS: why not, or null. */
@@ -127,12 +156,12 @@ export function buyRefusal(s: TheatreState, side: 0 | 1, roles: number, { item, 
   const from = buyer(purses, roles, item);
   if (from < 0) return 'Another service buys this';
   if (!Number.isInteger(count) || count < 1 || count > BUY_MAX_COUNT) return `Between 1 and ${BUY_MAX_COUNT}`;
-  return purses[from] < STOCK[item].cost * count ? 'Not enough in your purse' : null;
+  return purses[from] < priceOf(s.def.sides[side], item) * count ? 'Not enough in your purse' : null;
 }
 
 export function buy(s: TheatreState, side: 0 | 1, roles: number, cmd: Pick<BuyCommand, 'item' | 'count'>): void {
   if (buyRefusal(s, side, roles, cmd) !== null) return;
   const { purses } = s.sides[side];
-  purses[buyer(purses, roles, cmd.item)] -= STOCK[cmd.item].cost * cmd.count;
+  purses[buyer(purses, roles, cmd.item)] -= priceOf(s.def.sides[side], cmd.item) * cmd.count;
   s.sides[side].stock[STOCK_IDS.indexOf(cmd.item)] += cmd.count;
 }

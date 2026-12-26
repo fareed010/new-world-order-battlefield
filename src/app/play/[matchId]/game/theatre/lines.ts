@@ -4,7 +4,7 @@
  */
 import { CHAIR_FINANCE, CHAIR_TITLES, FLIGHTS, type AskId, type FlightKind, type NewsKind } from '@/config/theatre';
 import type { TheatreNews } from '@/engine/theatre/news';
-import { AIM_WORDS, ASK_WORDS } from './words';
+import { AIM_WORDS, ASK_WORDS, aimWords } from './words';
 import { chairOf, countOf, distance, foeWords, middleOf, placeWords, withThe, type Crisis, type Foe, type PlaceWords } from './view';
 
 /** What a sentence may be made of. */
@@ -81,14 +81,15 @@ const WAR: Partial<Record<NewsKind, Say>> = {
   peace_no: ({ ours }) => (ours ? 'We turned down their offer of peace.' : 'The enemy turned down our offer of peace.'),
   low_will: ({ ours, about }) => (ours ? 'Our people are losing the will to fight.' : `The people of ${about} are losing the will to fight.`),
   sky_full: () => 'Too much is in the air already.',
+  reserves: ({ n }) => `The homeland sends us ${n} more missiles, drones and jets.`,
   rebuilt: ({ about }) => `${about} has built its bases again.`,
 };
 
-function nameIn(c: Crisis, id: string): string {
+function nameIn(c: Crisis, id: string, whose: number): string {
   const { states, lanes, sides } = c.view.def;
   const named = states.find((s) => s.id === id)?.name ?? lanes.find((l) => l.id === id)?.name;
   if (named) return withThe(named);
-  if (id in AIM_WORDS) return AIM_WORDS[id as keyof typeof AIM_WORDS].name;
+  if (id in AIM_WORDS) return aimWords(sides[whose] ?? sides[c.side], id as keyof typeof AIM_WORDS).name;
   const side = sides.findIndex((s) => s.countryId === id);
   return side < 0 ? '' : withThe(c.sim.state.players[side]?.name ?? '');
 }
@@ -111,7 +112,7 @@ export function sentenceOf(c: Crisis, n: TheatreNews): string | null {
   const count = n.n ?? 1;
   const ours = n.kind === 'low_will' ? c.view.def.sides[c.side].countryId === id : n.side === -1 && n.n === c.side;
   const thing = n.x === undefined || n.y === undefined ? null : foundAt(c, { x: n.x, y: n.y });
-  return capital(say({ ...place, thing: thing && foeWords(c, thing), n: count, what: id in FLIGHTS ? countOf(count, id as FlightKind) : `${count}`, about: nameIn(c, id), ours, id, chair: n.chair }));
+  return capital(say({ ...place, thing: thing && foeWords(c, thing), n: count, what: id in FLIGHTS ? countOf(count, id as FlightKind) : `${count}`, about: nameIn(c, id, n.side === -1 ? (n.n ?? c.side) : c.side), ours, id, chair: n.chair }));
 }
 
 export interface CrisisLine {
