@@ -149,8 +149,8 @@ async function play(browser: Browser, port: number, all: Person[]): Promise<void
   said(`Cho is back after a reload at tick ${await cho.tick()}`);
 
   await ben.page.getByRole('button', { name: 'Menu', exact: true }).click();
-  await ben.page.getByRole('button', { name: 'Leave match' }).click();
-  await ben.page.getByRole('alertdialog').getByRole('button', { name: 'Leave match' }).click();
+  await ben.page.getByRole('button', { name: 'Leave the war' }).click();
+  await ben.page.getByRole('alertdialog').getByRole('button', { name: 'Leave the war' }).click();
   await until('a bot in the chair Ben left', () => ana.get<boolean>(`g.sim.theatreView(g.sim.state.players[1].id).chairs.find((c) => c.chair === ${CHAIR_NAVY}).bot`), 10_000);
   const at = await ana.tick();
   await until('the war to go on', async () => (await ana.tick()) > at + 100, 12_000);

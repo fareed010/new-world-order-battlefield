@@ -5,7 +5,7 @@
  * flights and operations in the view, the strip, the preview and the panels are filled.
  */
 import { AIM_IDS, CHAIR_AIR, CHAIR_SPECIAL, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_NAVY, CHAIR_ORDER, CHAIR_PRESIDENT, FLIGHTS, FLIGHT_KINDS, NEWS_KINDS, OP_IDS, WILL_CAUSES, getTheatre, matchConfigFor } from '@/config/theatre';
-import { Simulation, type LocalCommand } from '@/engine';
+import { Simulation, type Entity, type LocalCommand } from '@/engine';
 import { LocalAIDriver } from '@/engine/ai/LocalAIDriver';
 import { compareCommands, type GameCommand } from '@/shared/types';
 import { toggleMuted } from '@/lib/muted';
@@ -306,6 +306,19 @@ check(movedShares([25, 25, 25, 25, 0, 0], 0, 1) === null && movedShares([20, 20,
   check(lost?.what === 'Carrier lost' && lost.price === 'our will -14%' && lost.points >= GREAT_LOSS, `the price of a carrier: ${lost?.what}: ${lost?.price}`);
   check(panelOf(c, 'will', toll.worst).rows.some((r) => /Carrier lost/.test(r.title) && r.figure === '-14%'), 'the list of the will names it');
   check(!toll.step(after(c.own.filter((e) => e !== ship), [145, ...zero.slice(1)])).length, 'half a percent waits for more');
+}
+
+// And a great one stands in the middle of the screen.
+{
+  const t = table(0, CHAIR_NAVY);
+  t.run(60);
+  const entities = t.sim.state.entities as Entity[];
+  const at = entities.findIndex((e) => e.typeId === 'carrier' && e.ownerId === t.sim.nationOfSeat('me')!.id);
+  entities.splice(at, 1);
+  (t.sim as unknown as { theatre: { s: { sides: { willLost: number[] }[] } } }).theatre.s.sides[0].willLost[0] += 140;
+  t.run(21);
+  const banner = t.desk.hud()!.banner;
+  check(banner && /Carrier/.test(banner.title) && /Our will -1\d%/.test(banner.text) && !banner.good, `the banner of a carrier: ${banner?.title}: ${banner?.text}`);
 }
 
 // The lit step stays for eight seconds unless it is pressed or can no longer be done.
