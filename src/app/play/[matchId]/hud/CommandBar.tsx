@@ -71,8 +71,8 @@ export function SelectionButtons({ hud, actions: a, stack = false }: { hud: HudS
         </>
       ) : (
         <>
-          {hud.tools.repair ? held('Repair', 'cmd_repair', hud.tools.repair) : <HudButton stack={stack} icon="cmd_repair" label="Repair" k="R" on={hud.cursorMode === 'repair'} onClick={() => a.onTool('repair')} title="Click damaged buildings to repair them (R)" />}
-          {hud.tools.sell ? held('Sell', 'cmd_sell', hud.tools.sell) : <HudButton stack={stack} icon="cmd_sell" label="Sell" k="N" on={hud.cursorMode === 'sell'} onClick={() => a.onTool('sell')} title="Click buildings to sell them (N)" />}
+          {hud.crisis && hud.tools.repair ? null : hud.tools.repair ? held('Repair', 'cmd_repair', hud.tools.repair) : <HudButton stack={stack} icon="cmd_repair" label="Repair" k="R" on={hud.cursorMode === 'repair'} onClick={() => a.onTool('repair')} title="Click damaged buildings to repair them (R)" />}
+          {hud.crisis && hud.tools.sell ? null : hud.tools.sell ? held('Sell', 'cmd_sell', hud.tools.sell) : <HudButton stack={stack} icon="cmd_sell" label="Sell" k="N" on={hud.cursorMode === 'sell'} onClick={() => a.onTool('sell')} title="Click buildings to sell them (N)" />}
         </>
       )}
       {!sel.canDeploy && sel.deployHeldBy && held('Deploy', 'cmd_deploy', sel.deployHeldBy)}

@@ -6,8 +6,8 @@ import { nationOfSeat, type MatchConfig, type PlayerId } from '@/shared/types';
 import type { SkirmishBot } from '@/engine';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import { clearSkirmish, holdSkirmishMounted, loadSkirmish, markSkirmishFinished, nextChallenge, skirmishEndedCard, pinSkirmishCountries, planSkirmish, skirmishDiplomacyLabel, skirmishOpponentNationId, skirmishSetupQuery, startingAllies, stepDifficulty, type SkirmishSetup } from '@/lib/skirmish';
-import { startCrisis } from '@/lib/crisis';
-import { firstOffered } from '@/config/theatre';
+import { CRISIS_WIN, startCrisis } from '@/lib/crisis';
+import { CHAIR_PRESIDENT, firstOffered } from '@/config/theatre';
 import { operationResultLines } from '@/app/home/operations';
 import { campaignProgress, followingBattle } from '@/lib/campaign';
 import { matchup } from '@/lib/matchup';
@@ -54,6 +54,10 @@ import PhoneDock from './hud/PhoneDock';
 import ResourceBar from './hud/ResourceBar';
 import TopActions from './hud/TopActions';
 import WideHud from './hud/WideHud';
+import ChairDeck from './hud/crisis/ChairDeck';
+import CrisisTalk, { TalkBoard } from './hud/crisis/CrisisTalk';
+import CrisisTop, { Asked, Incoming } from './hud/crisis/CrisisTop';
+import SidePanel from './hud/crisis/SidePanel';
 import TouchDrive from './hud/TouchDrive';
 import ViewSwitch from './hud/ViewSwitch';
 import { INK } from './game/hudInk';
@@ -562,7 +566,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   useEffect(() => {
     ctrl.views.suspend(modalUp);
   }, [ctrl, modalUp]);
-  const diplomacyKeyOn = !hudFolded && !finished && !showDefeat && !connectionLost && !backConfirmShown;
+  const diplomacyKeyOn = !crisis && !hudFolded && !finished && !showDefeat && !connectionLost && !backConfirmShown;
   if (diplomacyOpen && (finished || showDefeat || connectionLost)) setDiplomacyOpen(false);
   // Open alliance offers stay pinned under the Players button; the open drawer shows them itself.
   const pinnedOffers = narrow || diplomacyOpen || finished || showDefeat || connectionLost || hud.localDefeated ? [] : pendingOffers(hud.nations);
@@ -1102,6 +1106,28 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   };
   // A President finds teammates' suggestions in the chat strip, with a button to the drawer.
   const openPlayersFromChat = hud.diplomacy?.canAct && hud.seat.shared ? openDiplomacy : undefined;
+  const goToTile = (at: { x: number; y: number }) => {
+    ctrl.centerOnTile(at.x + 0.5, at.y + 0.5);
+    canvasRef.current?.focus({ preventScroll: true });
+  };
+  const openCabinet = () => {
+    ctrl.crisis?.setPanel('cabinet');
+    ctrl.refreshHud();
+  };
+  const talkBoard = hud.crisis && hud.talkOpen ? (
+    <TalkBoard
+      ctrl={ctrl}
+      touch={touch}
+      onWrite={
+        commsOn
+          ? () => {
+              ctrl.setTalk(false);
+              setChatOpen(true);
+            }
+          : undefined
+      }
+    />
+  ) : null;
   const localCountryId = config.players.find((p) => p.id === ctrl.localNationId)?.countryId ?? '';
 
   if (skirmishEnded) {
@@ -1129,7 +1155,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
 
         {/* A render error in a HUD piece stays here (canvas and seat survive), not in app/error.tsx. */}
         <HudErrorBoundary>
-        {hud.view && !hud.view.opening && (finished ? dismissedResults : !hud.localDefeated) && !connectionLost && !forfeit && !backConfirmShown && !(narrow && mapOpen && !riding && !hudFolded) && (
+        {hud.view && !hud.view.opening && (finished ? dismissedResults : !hud.localDefeated) && !connectionLost && !forfeit && !backConfirmShown && !(narrow && (mapOpen || hud.talkOpen || hud.crisis?.panel) && !riding && !hudFolded) && (
           // On a phone the open map stands where these buttons do.
           <div inert={hud.controlsOpen} style={{ zoom: narrow ? 1 : riding ? rideScale : scale }} className={`absolute z-[6] ${narrow ? (riding ? 'right-2 top-2 z-20' : 'right-2 top-1/2 -translate-y-1/2 short:top-[42%]') : riding ? 'right-3 top-3' : tight ? 'left-[max(50%,620px)] top-3 -translate-x-1/2 max-[1159px]:z-[4] max-[1159px]:left-auto max-[1159px]:right-3 max-[1159px]:top-[68px] max-[1159px]:translate-x-0' : 'left-[max(50%,696px)] top-3 -translate-x-1/2'}`}>
             <ViewSwitch view={hud.view} views={ctrl.views} compact={narrow || tight} column={narrow && !riding} watching={finished} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
@@ -1138,7 +1164,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         {touch && riding && hud.view && !hud.view.fallen && !hud.deck.armed && !finished && <TouchDrive view={hud.view} views={ctrl.views} onBuild={() => ctrl.stepDeck()} />}
         {rideHudUp && !riding && (
           <div data-keep className={`pointer-events-none absolute z-[6] ${narrow ? 'left-2 top-2' : 'left-3 top-3'}`} style={{ zoom: narrow ? 1 : scale }}>
-            <ResourceBar hud={hud} nationId={localCountryId} matchLabel={matchLabel} compact={narrow} />
+            {hud.crisis ? <CrisisTop crisis={hud.crisis} compact={narrow} /> : <ResourceBar hud={hud} nationId={localCountryId} matchLabel={matchLabel} compact={narrow} />}
           </div>
         )}
         {rideHudUp && (
@@ -1176,6 +1202,17 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             </div>
           )}
 
+          {narrow && hud.crisis && !finished && (
+            <div data-keep className="flex w-full max-w-[28rem] flex-col gap-1">
+              <Incoming crisis={hud.crisis} onGo={goToTile} />
+              <Asked crisis={hud.crisis} onGo={goToTile} onChair={(chair) => ctrl.crisis?.setChair(chair)} />
+            </div>
+          )}
+          {hud.crisis?.panel && ctrl.crisis && !finished && (
+            <div data-keep className="flex min-h-0 w-full max-w-[380px] shrink">
+              <SidePanel panel={hud.crisis.panel} desk={ctrl.crisis} touch={touch} onChange={ctrl.refreshHud} />
+            </div>
+          )}
           <div data-keep className="flex flex-col items-start gap-1 text-[13px]">
             {/* On wide windows the notice slot says these, one at a time (hud/NoticeSlot.tsx). */}
             {narrow && aim && <HudNote tone="main" className={HUD_CHIP}>{aim}</HudNote>}
@@ -1271,11 +1308,16 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           <div className="mt-auto flex w-full flex-col items-start gap-2" onPointerUp={refocusBattlefield}>
             {/* Polish loop 53 (390x844): the floating chat input covered the touch buttons and powers; it
                 sits in this column, above everything else in it. */}
+            {hud.crisis && !finished && !(narrow && hud.crisis.panel) && (
+              <CrisisTalk crisis={hud.crisis} online={!isSkirmish} more={chatOpen} touch={touch} onGo={goToTile} onTalk={() => ctrl.setTalk(!hud.talkOpen)} />
+            )}
+            {narrow && talkBoard}
             {commsOn && (
               <div className={sheetOpen && !sideways ? 'absolute inset-x-0 bottom-[calc(min(52dvh,460px)-0.25rem)]' : 'contents'}>
               <CommsStrip
                 open={chatOpen}
                 touch={touch}
+                crisis={crisis ? { president: (hud.crisis?.held ?? []).includes(CHAIR_PRESIDENT) } : undefined}
                 hasAllies={() => ctrl.allyCountryIds().length > 0}
                 onAllyChat={(text) => ctrl.sendAllyChat(text)}
                 onOpenPlayers={openPlayersFromChat}
@@ -1300,7 +1342,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             </div>
             {narrow && firstRide && hud.selection.count === 0 && hud.alerts.length === 0 && !briefing && <FirstRide name={firstRide} views={ctrl.views} narrow onDone={() => canvasRef.current?.focus({ preventScroll: true })} />}
             {phoneHud && (
-              <div className={`w-full ${sheetOpen ? 'invisible short:visible' : ''}`}>
+              <div className={`flex w-full flex-col gap-1.5 ${sheetOpen ? 'invisible short:visible' : ''}`}>
+                {hud.crisis && ctrl.crisis && !hud.talkOpen && !hud.placing && (
+                  <ChairDeck crisis={hud.crisis} desk={ctrl.crisis} touch={touch} narrow onChange={ctrl.refreshHud} />
+                )}
                 <PhoneDock
                   hud={hud}
                   aiming={!!hud.powerTargeting}
@@ -1335,6 +1380,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                       setDiplomacyOpen(false);
                       ctrl.setDeckOpen(true);
                     },
+                    onTalk: crisis ? () => ctrl.setTalk(!hud.talkOpen) : undefined,
                     onPause: isSkirmish ? () => ctrl.togglePause() : undefined,
                     onChat: commsOn ? () => setChatOpen(true) : undefined,
                     onPing: commsOn ? () => ctrl.armPing() : undefined,
@@ -1353,12 +1399,13 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             onPointerUp={refocusBattlefield}
           >
             <div className="pointer-events-none absolute inset-x-2 top-2 z-30 flex justify-between gap-1">
-              <ResourceBar hud={hud} nationId={localCountryId} matchLabel={matchLabel} compact />
+              {hud.crisis ? <CrisisTop crisis={hud.crisis} compact /> : <ResourceBar hud={hud} nationId={localCountryId} matchLabel={matchLabel} compact />}
               <TopActions
                 hud={hud}
                 compact
                 playersOpen={diplomacyOpen}
                 onPlayers={() => {
+                  if (ctrl.crisis) return openCabinet();
                   ctrl.setDeckOpen(false);
                   setDiplomacyOpen((o) => !o);
                 }}
@@ -1395,6 +1442,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             )}
           </div>
         )}
+        {!narrow && talkBoard && !finished && (
+          <div className="absolute bottom-[230px] left-1/2 z-20 w-[min(520px,60vw)] -translate-x-1/2" style={{ zoom: scale }}>
+            {talkBoard}
+          </div>
+        )}
         {!narrow && (
           <WideHud
             scale={scale}
@@ -1411,8 +1463,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             orders={fieldOrdersPanel}
             nextId={repeatGoal}
             spaceAlertId={spaceAlertId}
-            playersOpen={diplomacyOpen}
+            playersOpen={diplomacyOpen || hud.crisis?.panel?.kind === 'cabinet'}
             onPlayers={(open) => {
+              if (ctrl.crisis) return openCabinet();
               setDiplomacyOpen(open);
               if (!open) canvasRef.current?.focus({ preventScroll: true });
             }}
@@ -1439,8 +1492,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             diplomacy
             simple={simple}
             flat={!hud.view}
-            start={riding ? (hud.view?.pad ? 'pad' : 'riding') : hud.deck.armed || sheetOpen ? 'build' : 'command'}
-            goal={CAMPAIGN.find((op) => op.id === campaignId)?.objective}
+            start={riding ? (hud.view?.pad ? 'pad' : 'riding') : !crisis && (hud.deck.armed || sheetOpen) ? 'build' : 'command'}
+            crisis={crisis}
+            goal={crisis ? CRISIS_WIN : CAMPAIGN.find((op) => op.id === campaignId)?.objective}
             onSimpleChange={(on) => simpleControls.set(on)}
             onClose={() => ctrl.toggleControls(false)}
           />

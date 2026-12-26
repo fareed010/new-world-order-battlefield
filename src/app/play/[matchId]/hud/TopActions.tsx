@@ -64,6 +64,7 @@ export default function TopActions({
       window.removeEventListener('keydown', onKey, true);
     };
   }, [menu]);
+  const crisis = hud.crisis !== null;
   const incoming = hud.diplomacy?.incoming ?? 0;
   const pick = (run: () => void) => () => {
     setMenu(false);
@@ -72,9 +73,9 @@ export default function TopActions({
   const alive = hud.players.filter((p) => !p.defeated).length;
   return (
     <div className="pointer-events-auto flex shrink-0 gap-0.5">
-      <HudButton icon="players" iconOnly className="h-11" label={incoming ? `Players: ${incoming} offer${incoming === 1 ? '' : 's'}` : `Players ${alive}`} title={compact ? undefined : 'Players and alliances (B)'} on={playersOpen} tone={incoming ? 'main' : 'plain'} aria-expanded={playersOpen} aria-keyshortcuts="B" onClick={onPlayers}>
+      <HudButton icon="players" iconOnly className="h-11" label={crisis ? 'Cabinet' : incoming ? `Players: ${incoming} offer${incoming === 1 ? '' : 's'}` : `Players ${alive}`} title={compact ? undefined : crisis ? 'Cabinet: who sits in which chair (B)' : 'Players and alliances (B)'} on={playersOpen} tone={incoming ? 'main' : 'plain'} aria-expanded={playersOpen} aria-keyshortcuts="B" onClick={onPlayers}>
         <Figure size="s" aria-hidden className="text-inherit">
-          {incoming ? `+${incoming}` : alive}
+          {crisis ? hud.crisis!.seals.filter((s) => !s.bot).length : incoming ? `+${incoming}` : alive}
         </Figure>
         {!compact && <KeyCap k="B" />}
       </HudButton>

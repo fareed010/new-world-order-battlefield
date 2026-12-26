@@ -34,6 +34,7 @@ import { SUPPORT_POWERS } from '@/config/supportPowers';
 import * as theatre from '@/config/theatre';
 import { QUICK_TEXT } from '@/shared/talk';
 import * as crisis from '@/lib/crisis';
+import * as crisisWords from '@/app/play/[matchId]/game/theatre/words';
 import { SKIRMISH_MODES, SKIRMISH_MODE_IDS } from '@/lib/skirmish';
 import { ROLE_TITLES, VACANT_ROLE_IDLE } from '@/shared/roles';
 import { FEED_SCHEMA_VERSION, STATE_HASH_PARTS, TICK_RATE_HZ } from '@/shared/types';
@@ -50,7 +51,7 @@ import {
   REMNANT_SURRENDER_TICKS,
 } from '@/engine/constants';
 import { DEFAULT_SETTINGS, BUS_IDS } from '@/app/audio/settings';
-import { KEYS, MOUSE, SIMPLE_MOUSE } from '@/app/play/[matchId]/ControlsCard';
+import { CRISIS_KEYS, KEYS, MOUSE, SIMPLE_MOUSE } from '@/app/play/[matchId]/ControlsCard';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const problems: string[] = [];
@@ -144,6 +145,7 @@ function checkPlayerGuide(): void {
   }
   for (const title of Object.values(ROLE_TITLES)) needRow(doc, t, title, [], 'roles table');
   for (const [k, v] of KEYS) needRow(doc, t, k, [v], 'keys table (ControlsCard KEYS)');
+  for (const [k, v] of CRISIS_KEYS) needRow(doc, t, k, [v], 'World Crisis keys table (ControlsCard CRISIS_KEYS)');
   for (const [k, v] of MOUSE) needRow(doc, t, k, [v], 'mouse table (ControlsCard MOUSE)');
   for (const [k, v] of SIMPLE_MOUSE) needRow(doc, t, k, [v], 'Simple controls table (ControlsCard SIMPLE_MOUSE)');
   // Playtest 6: a Simple-controls ground click is an attack-move, and "Shift + click unit" read as a
@@ -312,7 +314,7 @@ function checkTone(): void {
   const files = ['README.md', ...readdirSync(docsDir).filter((n) => n.endsWith('.md')).map((n) => `docs/${n}`)];
   for (const rel of files) scanTone(rel, read(rel));
   const config: string[] = [];
-  collectStrings({ COUNTRIES, PARTNER_GRANTS, DOMESTIC_GRANT, BLOCS, NONALIGNED_RATIONALE, COUNTRY_FACTS, SKIRMISH_MODES, SUPPORT_POWERS, QUICK_TEXT, theatre: { ...theatre }, crisis: { ...crisis } }, config);
+  collectStrings({ COUNTRIES, PARTNER_GRANTS, DOMESTIC_GRANT, BLOCS, NONALIGNED_RATIONALE, COUNTRY_FACTS, SKIRMISH_MODES, SUPPORT_POWERS, QUICK_TEXT, theatre: { ...theatre }, crisis: { ...crisis }, crisisWords: { ...crisisWords } }, config);
   if (config.length < 100) problem(`too few config strings scanned (${config.length})`);
   scanTone('config', config.join('\n'));
 }

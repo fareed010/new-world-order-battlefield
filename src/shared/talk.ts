@@ -15,6 +15,8 @@ export const QUICK_TEXT = {
   peace: 'Let us talk peace.',
   careful: 'Save interceptors.',
 } as const;
+/** What a mark on the map says (MAP_MARKS in shared/types). */
+export const MARK_TEXT = { look: 'Look here', attack: 'Strike here', defend: 'Defend this', danger: 'Danger', land: 'Land here' } as const;
 export type QuickId = keyof typeof QUICK_TEXT;
 
 export function isQuickId(v: unknown): v is QuickId {

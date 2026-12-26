@@ -18,14 +18,14 @@ export function channelLabel(c: ChatChannel | undefined): string {
   return 'Allies';
 }
 
-export type CommsTarget = 'nation' | 'allies' | 'all';
+export type CommsTarget = 'nation' | 'allies' | 'all' | 'presidents';
 
 /** The channels the input can send on, default (Enter) first: own nation's seats, then allies, then everyone. */
 export function commsTargets(squad: boolean, allies: boolean): CommsTarget[] {
   return [...(squad ? (['nation'] as const) : []), ...(allies ? (['allies'] as const) : []), 'all'];
 }
 
-const TARGET_LABEL: Record<CommsTarget, string> = { nation: 'Nation', allies: 'Allies', all: 'All' };
+const TARGET_LABEL: Record<CommsTarget, string> = { nation: 'Nation', allies: 'Allies', all: 'All', presidents: 'Presidents' };
 
 /**
  * In-match comms (online only): the last few chat lines and map pings, fading out, and a one-line
@@ -42,6 +42,7 @@ export default function CommsStrip({
   onAllyChat,
   onGoToPing,
   onOpenPlayers,
+  crisis,
 }: {
   open: boolean;
   onClose: () => void;
@@ -55,6 +56,8 @@ export default function CommsStrip({
   onGoToPing?: (x: number, y: number) => void;
   /** Given to a President with teammates: their alliance suggestions get a button that opens the Players drawer. */
   onOpenPlayers?: () => void;
+  /** World Crisis: the side's own talk shows the lines (hud/crisis/CrisisTalk), here is only the input. A President may speak to the other one. */
+  crisis?: { president: boolean };
 }) {
   const snap = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
   const [text, setText] = useState('');
@@ -64,7 +67,7 @@ export default function CommsStrip({
   const [now, setNow] = useState(() => Date.now());
 
   const squad = hasSquadmates(snap.match, snap.playerId);
-  const targets = commsTargets(squad, !!onAllyChat && hasAllies());
+  const targets = crisis ? [...(['nation', 'all'] as const), ...(crisis.president ? (['presidents'] as const) : [])] : commsTargets(squad, !!onAllyChat && hasAllies());
   // Picked channel (Tab or the channel chip cycles it); falls back to the default when it goes away.
   const [picked, setPicked] = useState<CommsTarget | null>(null);
   const target: CommsTarget = picked && targets.includes(picked) ? picked : targets[0];
@@ -78,12 +81,12 @@ export default function CommsStrip({
     if (to === 'allies' && onAllyChat) return onAllyChat(text) !== 'limited';
     const relay = getRelay();
     if (relay.chatRoom() < 1) return false;
-    relay.sendChat(text, to === 'nation' ? 'nation' : 'all');
+    relay.sendChat(text, to === 'nation' || to === 'presidents' ? to : 'all');
     return true;
   };
   const lines = snap.chat.slice(-VISIBLE_LINES);
   const fresh = (l: ChatLine) => now - l.receivedAt < LINE_VISIBLE_MS;
-  const shown = open ? lines : lines.filter(fresh);
+  const shown = crisis ? [] : open ? lines : lines.filter(fresh);
   const anyFresh = lines.some(fresh);
 
   // Tick once a second while something is still showing.

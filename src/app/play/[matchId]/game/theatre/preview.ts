@@ -1,0 +1,90 @@
+/** What an attack would mean before it is ordered: the way, whose sky it crosses, how long it takes and what waits there. Pure. */
+import type { FlightKind } from '@/config/theatre';
+import type { EntityId, TilePos } from '@/shared/types';
+import { FLIES_ABOVE, batteriesOf, defendersAt, distance, flightTicks, groundAt, middleOf, placeName, secondsOf, sourcesFor, type Crisis } from './view';
+
+/** Section 12: what flying through without leave costs. */
+export const TRESPASS_STANDING = 3;
+
+export interface AttackPlan {
+  kind: FlightKind;
+  to: TilePos;
+  place: string;
+  sourceIds: EntityId[];
+  /** Where each source stands. */
+  from: TilePos[];
+  count: number;
+  /** The most that could go. */
+  most: number;
+  seconds: number;
+  /** States crossed without leave. */
+  crosses: string[];
+  /** Standing it costs with each of them. */
+  costs: number;
+  /** Known batteries whose reach the way or the target touches. */
+  batteries: number;
+}
+
+/** The tiles a straight line passes, ends included. */
+export function lineTiles(a: TilePos, b: TilePos): TilePos[] {
+  const n = Math.max(1, Math.ceil(distance(a, b)));
+  return Array.from({ length: n + 1 }, (_, i) => ({ x: Math.round(a.x + ((b.x - a.x) * i) / n), y: Math.round(a.y + ((b.y - a.y) * i) / n) }));
+}
+
+/** `count` over the sources one at a time, as the simulation deals them. */
+function deal(ready: readonly number[], count: number): number[] {
+  const out = ready.map(() => 0);
+  let left = Math.min(count, ready.reduce((n, r) => n + r, 0));
+  for (let i = 0; left > 0; i = (i + 1) % ready.length)
+    if (out[i] < ready[i]) {
+      out[i]++;
+      left--;
+    }
+  return out;
+}
+
+export function planAttack(c: Crisis, kind: FlightKind, to: TilePos, count: number): AttackPlan | null {
+  const all = sourcesFor(c, kind, to);
+  if (!all.length) return null;
+  const most = Math.min(24, all.reduce((n, s) => n + s.ready, 0));
+  const want = Math.max(1, Math.min(count, most));
+  // The nearest alone if they can: the shortest warning.
+  let n = 0;
+  let sum = 0;
+  while (n < all.length && sum < want) sum += all[n++].ready;
+  const used = all.slice(0, n);
+  const dealt = deal(used.map((s) => s.ready), want);
+  const from = used.filter((_, i) => dealt[i] > 0).map((s) => middleOf(s.e));
+  const way = from.flatMap((f) => lineTiles(f, to));
+  const ends = groundAt(c, to);
+  const crosses = new Set<string>();
+  if (!FLIES_ABOVE.includes(kind))
+    for (const t of way) {
+      const g = groundAt(c, t);
+      if (g.kind === 'state' && c.view.states[g.index].grant[c.side] < 1 && !(ends.kind === 'state' && ends.index === g.index)) crosses.add(g.state.name);
+    }
+  return {
+    kind,
+    to,
+    place: placeName(c, to),
+    sourceIds: used.map((s) => s.e.id),
+    from,
+    count: want,
+    most,
+    seconds: secondsOf(flightTicks(kind, Math.max(...used.map((s) => s.tiles)))),
+    crosses: [...crosses],
+    costs: crosses.size ? TRESPASS_STANDING * from.length : 0,
+    batteries: batteriesOf(c).filter((b) => way.some((t) => distance(middleOf(b.e), t) <= b.reach)).length,
+  };
+}
+
+/** The plan in the words of its strip, the worst last. */
+export function planLines(p: AttackPlan): { text: string; bad?: boolean }[] {
+  return [
+    { text: `${p.seconds} s to ${p.place}` },
+    { text: p.batteries === 0 ? 'No known air defence' : `${p.batteries} known ${p.batteries === 1 ? 'battery' : 'batteries'} on the way`, bad: p.batteries > 1 },
+    ...(p.crosses.length ? [{ text: `Crosses ${p.crosses.join(', ')}: standing -${p.costs}`, bad: true }] : []),
+  ];
+}
+
+export { defendersAt };

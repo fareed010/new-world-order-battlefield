@@ -6,6 +6,8 @@ import type { PendingOffer } from '../game/diplomacy';
 import HudErrorBoundary from '../HudErrorBoundary';
 import { useMedia } from '../useMedia';
 import BuildDeck from './BuildDeck';
+import ChairDeck from './crisis/ChairDeck';
+import CrisisTop, { Asked, Incoming } from './crisis/CrisisTop';
 import CommandBar from './CommandBar';
 import MinimapPanel from './MinimapPanel';
 import NoticeSlot from './NoticeSlot';
@@ -15,6 +17,9 @@ import PowerRail from './PowerRail';
 import ResourceBar from './ResourceBar';
 import TopActions from './TopActions';
 import { DECK_W, HUD_GAP, MINIMAP_W, STACK_QUERY } from './hudLayout';
+
+/** Where the notices begin, by how many lines of World Crisis stand over them. */
+const WARNED = ['top-[72px]', 'top-[112px]', 'top-[150px]', 'top-[188px]', 'top-[226px]', 'top-[264px]', 'top-[302px]'];
 
 /**
  * The match HUD on wide windows, over a battlefield that fills the screen: funds and power top left,
@@ -85,6 +90,9 @@ export default function WideHud({
   onPointerUp: (e: PointerEvent) => void;
 }) {
   const stacked = useMedia(STACK_QUERY);
+  const lines = hud.crisis ? hud.crisis.incoming.length + Math.min(2, hud.crisis.asked.length) : 0;
+  /** What is on its way comes first: the notices stand under it. */
+  const warnings = WARNED[Math.min(lines, WARNED.length - 1)];
   const over = hud.phase === 'finished';
   const commanding = !over && !hud.localDefeated;
   const minimap = (
@@ -100,9 +108,17 @@ export default function WideHud({
     <div data-hud="wide" className={`pointer-events-none absolute inset-0 z-[5] ${lost ? 'opacity-40 grayscale' : inert ? 'opacity-40' : ''}`} style={{ zoom: scale }} inert={inert || lost} onPointerUp={onPointerUp}>
       <div className="absolute left-3 top-3">
         <HudErrorBoundary>
-          <ResourceBar hud={hud} nationId={nationId} matchLabel={matchLabel} />
+          {hud.crisis ? <CrisisTop crisis={hud.crisis} /> : <ResourceBar hud={hud} nationId={nationId} matchLabel={matchLabel} />}
         </HudErrorBoundary>
       </div>
+      {commanding && hud.crisis && (hud.crisis.incoming.length > 0 || hud.crisis.asked.length > 0) && (
+        <div className="absolute left-1/2 top-[72px] flex w-[min(420px,34vw)] -translate-x-1/2 flex-col gap-1.5">
+          <HudErrorBoundary>
+            <Incoming crisis={hud.crisis} onGo={(at) => ctrl.centerOnTile(at.x + 0.5, at.y + 0.5)} />
+            <Asked crisis={hud.crisis} onGo={(at) => ctrl.centerOnTile(at.x + 0.5, at.y + 0.5)} onChair={(chair) => ctrl.crisis?.setChair(chair)} />
+          </HudErrorBoundary>
+        </div>
+      )}
       {commanding && (
         <HudErrorBoundary>
           <NoticeSlot
@@ -114,7 +130,7 @@ export default function WideHud({
             lesson={lesson}
             offer={offer}
             // Centred, or beside the open Players drawer where the window is too narrow for both.
-            place={`absolute top-[72px] w-[min(420px,34vw)] ${stacked && playersOpen ? 'right-[376px]' : 'left-1/2 -translate-x-1/2'}`}
+            place={`absolute ${warnings} w-[min(420px,34vw)] ${stacked && playersOpen ? 'right-[376px]' : 'left-1/2 -translate-x-1/2'}`}
             onDone={onNoticeDone}
           />
         </HudErrorBoundary>
@@ -142,7 +158,7 @@ export default function WideHud({
           </HudErrorBoundary>
         </div>
       )}
-      {playersOpen && (
+      {playersOpen && !hud.crisis && (
         <div className="absolute right-3 top-[72px] z-20 flex max-h-[max(260px,calc(100%-400px))]">
           <HudErrorBoundary>
             <PlayersDrawer
@@ -185,7 +201,14 @@ export default function WideHud({
           </HudErrorBoundary>
         </div>
       </div>
-      {commanding && (
+      {commanding && hud.crisis && ctrl.crisis && (
+        <div className="absolute bottom-3 right-3" style={{ width: DECK_W }}>
+          <HudErrorBoundary>
+            <ChairDeck crisis={hud.crisis} desk={ctrl.crisis} touch={touch} onChange={ctrl.refreshHud} />
+          </HudErrorBoundary>
+        </div>
+      )}
+      {commanding && !hud.crisis && (
         <div className="absolute bottom-3 right-3 flex flex-col items-end gap-2">
           <HudErrorBoundary>
             <PowerRail powers={hud.powers} targeting={hud.powerTargeting} onSelect={(id) => ctrl.togglePowerTargeting(id)} onExplain={(text) => ctrl.explainUnavailable(text)} />

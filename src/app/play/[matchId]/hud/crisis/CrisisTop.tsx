@@ -1,0 +1,83 @@
+'use client';
+
+import NationEmblem from '@/app/components/NationEmblem';
+import { nationAccent } from '@/app/theme/nations';
+import { getCountry } from '@/config/countries';
+import type { CrisisHud } from '../../game/theatre/desk';
+import { Figure, HudButton, HudFact, HudLabel, Meter, STRIP, clock, edge } from '../ui';
+
+function Will({ countryId, will, aim, own, compact }: { countryId: string; will: number; aim: CrisisHud['aim']; own: boolean; compact: boolean }) {
+  const percent = Math.ceil(will / 10);
+  const tone = percent <= 25 ? 'err' : percent <= 50 ? 'warn' : own ? 'ok' : 'main';
+  const name = getCountry(countryId).name;
+  return (
+    <div className={`flex min-w-0 flex-col gap-[5px] ${compact ? 'w-[60px]' : 'w-[116px]'}`} title={`${name}: ${percent}% of the will to fight is left. At zero the war is lost.${aim ? ` War aim: ${aim.name}, ${Math.round(aim.share * 100)}%.` : ''}`}>
+      <div className="flex items-center gap-1.5">
+        <NationEmblem nation={countryId} size={compact ? 15 : 18} />
+        <Figure className={compact ? '' : 'text-[24px]'} tone={percent <= 25 ? 'err' : compact && percent <= 50 ? 'warn' : undefined}>
+          {percent}%
+        </Figure>
+        {!compact && <Meter share={will / 1000} tone={tone} className="ml-auto w-10" />}
+      </div>
+      <HudFact className="truncate">{aim ? `${aim.name} ${Math.round(aim.share * 100)}%` : own ? 'Your will' : compact ? 'Their will' : `Will of ${name}`}</HudFact>
+    </div>
+  );
+}
+
+/** What decides the war, always on the screen: both wills, the time that is left and the money of this chair. */
+export default function CrisisTop({ crisis, compact = false }: { crisis: CrisisHud; compact?: boolean }) {
+  const [own, foe] = crisis.countries;
+  return (
+    <div className={`${STRIP} flex items-center ${compact ? 'h-11 min-w-0 gap-2 pl-5 pr-3' : 'h-[56px] gap-3 pl-6 pr-4'}`} style={edge(nationAccent(own))}>
+      <Will countryId={own} will={crisis.will[0]} aim={crisis.aim} own compact={compact} />
+      <Will countryId={foe} will={crisis.will[1]} aim={crisis.foeAim} own={false} compact={compact} />
+      <div className={`flex min-w-0 flex-col gap-[5px] ${compact ? 'w-[62px]' : 'w-[100px]'}`} title="The money this chair can spend">
+        <Figure className={compact ? '' : 'text-[24px]'}>{crisis.purse}</Figure>
+        <HudFact className="truncate">{compact ? 'Purse' : crisis.treasury ? `Treasury ${crisis.treasury}` : 'Treasury'}</HudFact>
+      </div>
+      <div className={`flex flex-col gap-[5px] ${compact ? 'w-[38px]' : 'w-[46px]'}`} title="When the time is up, the side with more will wins">
+        <Figure className={compact ? '' : 'text-[24px]'}>{clock(crisis.secondsLeft)}</Figure>
+        <HudFact className="truncate">Left</HudFact>
+      </div>
+    </div>
+  );
+}
+
+/** What is on its way to the own side: what, how many, where and how soon. A press goes there. */
+export function Incoming({ crisis, onGo }: { crisis: CrisisHud; onGo: (at: { x: number; y: number }) => void }) {
+  if (!crisis.incoming.length) return null;
+  return (
+    <ul aria-label="Incoming" className="flex w-full flex-col gap-0.5">
+      {crisis.incoming.map((f) => (
+        <li key={f.id}>
+          <button type="button" onClick={() => onGo(f.at)} className="hud-note flex w-full items-center gap-2 text-left pointer-coarse:min-h-11" style={edge('var(--err)')}>
+            <HudLabel tone="err" className="shrink-0">
+              {f.what}
+            </HudLabel>
+            <span className="min-w-0 flex-1 truncate">to {f.place}</span>
+            <Figure tone="err">{f.seconds} s</Figure>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** What another chair or a friend asks of this player. */
+export function Asked({ crisis, onGo, onChair }: { crisis: CrisisHud; onGo: (at: { x: number; y: number }) => void; onChair: (chair: number) => void }) {
+  if (!crisis.asked.length) return null;
+  return (
+    <ul aria-label="Requests" className="flex w-full flex-col gap-0.5">
+      {crisis.asked.slice(0, 2).map((r) => (
+        <li key={r.id} className="hud-note flex items-center gap-2" style={edge('var(--cta)')}>
+          <span className="min-w-0 flex-1">{r.text}</span>
+          {r.at ? (
+            <HudButton label="Look" className="h-8 shrink-0 pointer-coarse:h-11" onClick={() => onGo(r.at!)} />
+          ) : (
+            r.chair !== crisis.chair && <HudButton label="Open" className="h-8 shrink-0 pointer-coarse:h-11" onClick={() => onChair(r.chair)} />
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}

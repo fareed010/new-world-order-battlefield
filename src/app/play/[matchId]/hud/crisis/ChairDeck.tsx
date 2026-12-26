@@ -1,0 +1,121 @@
+'use client';
+
+import ChairSeal from '@/app/components/icons/ChairSeal';
+import CrisisIcon from '@/app/components/icons/CrisisIcon';
+import { CHAIR_SHORT } from '@/lib/crisis';
+import type { CrisisHud, CrisisDesk } from '../../game/theatre/desk';
+import { Figure, HudButton, HudFact, HudLabel, HudNote, HudTab, KeyCap, PANEL } from '../ui';
+
+/** The eight chairs of the own side: who sits there, and who waits for an answer. A press opens the cabinet. */
+function CabinetStrip({ crisis, onOpen, touch }: { crisis: CrisisHud; onOpen: () => void; touch: boolean }) {
+  return (
+    <button type="button" onClick={onOpen} aria-label="Cabinet: who sits in which chair" title="Cabinet (B)" aria-keyshortcuts="B" className={`flex shrink-0 items-center ${touch ? 'h-11 gap-1.5 px-1.5' : 'h-8 gap-1 px-1'} hover:bg-[var(--wash-hover)]`}>
+      {crisis.seals.map((s) => (
+        <span key={s.chair} title={`${s.title}: ${s.who}`} className="relative">
+          <ChairSeal chair={s.chair} size={18} className={s.you ? 'text-[var(--cta)]' : s.bot ? 'text-[var(--text-dim)]' : 'text-[var(--ok)]'} />
+          {s.asked && <span aria-hidden className="absolute -right-0.5 -top-0.5 h-2 w-2 bg-[var(--cta)]" />}
+        </span>
+      ))}
+    </button>
+  );
+}
+
+/** The line over the cards while one is armed: what it asks for, what it would mean there, and how many. */
+function Armed({ armed, desk, touch }: { armed: NonNullable<CrisisHud['armed']>; desk: CrisisDesk; touch: boolean }) {
+  const tall = touch ? 'h-11' : 'h-8';
+  return (
+    <div role="status" className={`${PANEL} flex w-full flex-col gap-1.5 p-2 pl-3`}>
+      <div className="flex min-w-0 items-center gap-1.5">
+        <HudLabel tone="main" className="min-w-0 flex-1 truncate">
+          {armed.label}
+        </HudLabel>
+        {armed.count !== null && (
+          <>
+            <HudButton label="−" aria-label="One less" className={`${tall} w-9`} onClick={() => desk.addCount(-1)} />
+            <Figure className="w-7 text-center">{armed.count}</Figure>
+            <HudButton label="+" aria-label="One more" className={`${tall} w-9`} off={armed.count >= armed.most} onClick={() => desk.addCount(1)} />
+          </>
+        )}
+        {armed.aimed && <HudButton label="Go" tone="go" className={`${tall} px-4`} onClick={() => desk.confirm()} />}
+        <HudButton icon="close" iconOnly label="Cancel" className={tall} onClick={() => desk.disarm()} />
+      </div>
+      {armed.lines.length === 0 ? (
+        <HudFact>{armed.ask}</HudFact>
+      ) : (
+        <ul className="flex flex-wrap gap-x-4 gap-y-1">
+          {armed.lines.map((l) => (
+            <li key={l.text} className={`text-[13px] leading-snug ${l.bad ? 'text-[var(--err)]' : 'text-[var(--text-strong)]'}`}>
+              {l.text}
+            </li>
+          ))}
+        </ul>
+      )}
+      {armed.withOne && <HudButton label={armed.withOne.text} on={armed.withOne.on} className={`${tall} self-start`} onClick={() => desk.toggleWith()} />}
+    </div>
+  );
+}
+
+/**
+ * A chair's screen: its name, who else is in the cabinet, the one best next step, and at most six cards. Holding more than one
+ * chair, its tabs change between them.
+ */
+export default function ChairDeck({ crisis, desk, touch, narrow = false, onChange }: { crisis: CrisisHud; desk: CrisisDesk; touch: boolean; narrow?: boolean; onChange: () => void }) {
+  return (
+    <section aria-label={crisis.title} className="pointer-events-auto flex w-full flex-col gap-1.5" onClick={onChange}>
+      {crisis.armed && <Armed armed={crisis.armed} desk={desk} touch={touch} />}
+      {crisis.job && !crisis.armed && (
+        <HudNote role="status" tone="main" className="w-full">
+          {crisis.job}
+        </HudNote>
+      )}
+      <div className={`${PANEL} flex w-full flex-col gap-1.5 p-1.5`}>
+        <header className="flex min-w-0 items-center gap-2 pl-1.5 short:hidden">
+          <ChairSeal chair={crisis.chair} size={20} className="text-[var(--cta)]" />
+          <h2 className="hud-label min-w-0 flex-1 truncate text-[20px]">{narrow ? (CHAIR_SHORT[crisis.chair] ?? crisis.title) : crisis.title}</h2>
+          <CabinetStrip crisis={crisis} touch={touch} onOpen={() => desk.setPanel('cabinet')} />
+        </header>
+        {crisis.held.length > 1 && (
+          <div role="tablist" aria-label="Your chairs" className="flex gap-0.5 overflow-x-auto">
+            {crisis.held.map((chair) => (
+              <HudTab key={chair} role="tab" label={CHAIR_SHORT[chair]} chosen={chair === crisis.chair} onClick={() => desk.setChair(chair)} className="shrink-0" />
+            ))}
+          </div>
+        )}
+        {crisis.next && (
+          <HudButton icon="play" label={crisis.next.text} k="Z" tone="go" className={`w-full justify-start ${touch ? 'h-11' : 'h-9'}`} onClick={() => desk.doNext()} />
+        )}
+        <div className={`grid gap-1 ${narrow ? 'grid-cols-3 short:grid-cols-6' : 'grid-flow-col auto-cols-fr'}`}>
+          {crisis.cards.map((card, i) => (
+            <button
+              key={card.id}
+              type="button"
+              aria-disabled={card.off || undefined}
+              aria-pressed={card.armed}
+              aria-keyshortcuts={String(i + 1)}
+              title={`${card.label}: ${card.line}`}
+              data-active={card.armed || undefined}
+              data-next={card.next || undefined}
+              data-poor={card.off || undefined}
+              onClick={() => desk.press(card.id)}
+              className={`hud-card relative overflow-hidden ${narrow ? 'h-[62px]' : 'h-[104px]'}`}
+            >
+              <span className="flex h-[18px] w-full shrink-0 items-center justify-between">
+                <KeyCap k={String(i + 1)} />
+                {card.cost && (
+                  <Figure size="s" className="ml-auto">
+                    {card.cost}
+                  </Figure>
+                )}
+              </span>
+              <CrisisIcon id={card.picture} className={`mx-auto ${narrow ? 'hidden' : 'h-7 w-14'} ${card.off ? 'opacity-60' : ''}`} />
+              <span className="mt-auto w-full min-w-0">
+                <HudLabel className="line-clamp-1 text-[16px] leading-[16px] tracking-[0.02em]">{card.label}</HudLabel>
+                <HudFact className={`mt-0.5 leading-[13px] ${narrow ? 'line-clamp-1' : 'line-clamp-2'}`}>{card.line}</HudFact>
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}

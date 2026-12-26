@@ -78,6 +78,7 @@ import {
   type MatchOutcome,
   type PlayerId,
   type TilePos,
+  type MapMark,
 } from '@/shared/types';
 import {
   diplomacyEvents,
@@ -123,6 +124,11 @@ import { damageNumbers } from './graphics';
 import { SeatWatch } from './seatWatch';
 import { UnitMarks } from './unitMarks';
 import { TacMap } from './tacMap';
+import { CrisisDesk, type CrisisHud } from './theatre/desk';
+import { batterySpot } from './theatre/nextStep';
+import { purseOf } from './theatre/view';
+import { WHEEL_PHRASES, pingName } from './theatre/words';
+import { QUICK_TEXT, type QuickId } from '@/shared/talk';
 import { CHOICE_MS, ViewControl, type Landmark, type ViewKind } from './viewControl';
 import type { Course } from './selfDrive';
 import type { RideOption } from './rideChoice';
@@ -322,6 +328,9 @@ export interface HudUnitGroup {
 }
 
 export interface HudSnapshot {
+  /** World Crisis: everything its panels show. */
+  crisis: CrisisHud | null;
+  talkOpen: boolean;
   /** Whole seconds of match time (display only; the raw tick counter stays out of React state). */
   elapsedSeconds: number;
   credits: number;
@@ -974,6 +983,8 @@ export class GameController {
   readonly sim: Simulation;
   readonly loop: LockstepLoop;
   readonly config: MatchConfig;
+  /** World Crisis: the chairs, the cards and the side's talk (game/theatre). */
+  readonly crisis: CrisisDesk | null;
   /** This client's seat: the sender id on its commands. */
   readonly localSeatId: PlayerId;
   /** The nation the local seat commands: the owner id of its entities, fog and score. */
@@ -1310,6 +1321,18 @@ export class GameController {
     if (this.offline) this.loop.setSpeedPct(loadProfile().prefs.skirmishSpeedPct);
     this.dipPrev = takeDiplomacySnapshot(this.sim);
     this.loop.onStepped = (_tick, commands) => this.afterStep(commands);
+    this.crisis = config.theatre
+      ? new CrisisDesk({
+          sim: this.sim,
+          seatId: localSeatId,
+          issue: (cmd) => this.issue(cmd),
+          notice: (text) => this.notice(text),
+          refuse: (text) => this.explainUnavailable(text),
+          place: (typeId) => this.startPlacement(typeId, true),
+          look: () => this.viewTile(),
+          goTo: (at, ids) => this.goTo(at, ids),
+        })
+      : null;
     this.memory = new FogMemory(this.localNationId);
     this.highlightLog = new HighlightLog(this.sim, this.localNationId, localSeatId);
     this.views = new ViewControl({
@@ -1535,6 +1558,7 @@ export class GameController {
   private finalCredits: number | null = null;
 
   private afterStep(commands: readonly GameCommand[]): void {
+    this.crisis?.afterStep(this.catchingUp, this.config.tickRateHz > 0 ? this.config.tickRateHz : TICK_RATE_HZ);
     if (!this.catchingUp) this.views.afterStep(performance.now());
     if (this.pendingSells.size) this.settleSells(commands);
     if (this.pendingDeployId !== null) {
@@ -1570,6 +1594,7 @@ export class GameController {
       this.pingArmed = false;
       this.plainMoveArmed = false;
       this.powerTarget = null;
+      this.crisis?.disarm();
       this.cancelPlacement();
       if (this.mode !== 'normal') this.exitCursorMode();
     }
@@ -3162,6 +3187,7 @@ export class GameController {
    * attack-move) disarms the others, so the next click does what the HUD says it will.
    */
   private disarmPointer(keep: 'placement' | 'mode' | 'power' | 'attackMove' | 'ping' | 'move'): void {
+    this.crisis?.disarm();
     if (keep !== 'ping') this.pingArmed = false;
     if (keep !== 'move') this.plainMoveArmed = false;
     if (keep !== 'power') this.powerTarget = null;
@@ -4375,6 +4401,80 @@ export class GameController {
     });
   }
 
+  /** The tile in the middle of what the HUD leaves clear. */
+  private viewTile(): TilePos {
+    const r = clearRect(this.cam);
+    const t = screenToTile(this.cam, (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2);
+    const { width, height } = this.sim.state;
+    return { x: Math.max(0, Math.min(width - 1, t.x)), y: Math.max(0, Math.min(height - 1, t.y)) };
+  }
+
+  /** Shows a place and selects what stands there. */
+  private goTo(at: TilePos, ids?: readonly number[]): void {
+    this.centerOnTile(at.x + 0.5, at.y + 0.5);
+    if (!ids?.length) return;
+    this.selection.clear();
+    for (const id of ids) if (this.sim.getEntity(id)) this.selection.add(id);
+  }
+
+  /** A click on the battlefield while a card of a chair is armed. */
+  private aimCrisis(sx: number, sy: number, touch: boolean): boolean {
+    if (!this.crisis?.armedCard) return false;
+    const t = screenToTile(this.cam, sx, sy);
+    if (this.inMap(t)) this.crisis.aimAt(t, touch);
+    this.uiListener?.();
+    return true;
+  }
+
+  /** The keys World Crisis has of its own. */
+  private crisisKey(k: string): boolean {
+    const desk = this.crisis;
+    if (!desk) return false;
+    if (k === 'z') desk.doNext();
+    else if (k === 'b') desk.setPanel('cabinet');
+    else if (k === 'i') this.setTalk(!this.talkOpen);
+    else if (k === 'u' && !this.carriesSomebody()) desk.setPanel('states');
+    else return false;
+    return true;
+  }
+
+  private carriesSomebody(): boolean {
+    return this.sim.state.entities.some((e) => e.transportId !== null && this.selection.has(e.transportId));
+  }
+
+  /** The talk wheel, and the place its marks go to: under the pointer when it opened. */
+  private talkOpen = false;
+  private talkAt: TilePos | null = null;
+  setTalk(open: boolean): void {
+    if (open === this.talkOpen || (open && this.finishTick !== null)) return;
+    this.talkOpen = open;
+    if (open) {
+      const t = this.mouse.inside && !this.mouse.overHud && !this.touchInput ? screenToTile(this.cam, this.mouse.x, this.mouse.y) : null;
+      this.talkAt = t && this.inMap(t) ? t : this.viewTile();
+    }
+    this.uiListener?.();
+  }
+
+  /** A ready phrase to the own side: people read it, bots act on it. */
+  say(quick: QuickId): void {
+    const at = this.talkAt ?? this.viewTile();
+    this.setTalk(false);
+    if (this.offline) this.crisis?.tell('You', 0, QUICK_TEXT[quick]);
+    else getRelay().sendQuick(quick, 'nation');
+    this.crisis?.askFor(quick, at);
+    this.uiListener?.();
+  }
+
+  /** A mark with a meaning for the own side. */
+  markMap(mark: MapMark): void {
+    const at = this.talkAt ?? this.viewTile();
+    this.setTalk(false);
+    if (this.offline) this.goalPing = { type: 'MAP_PING', ...at, name: 'You', fromId: this.localSeatId, channel: 'nation', mark, serverTime: 0, receivedAt: performance.now() };
+    else getRelay().sendMapPing(at.x, at.y, 'nation', mark);
+    this.crisis?.askFor(mark, at);
+    this.uiListener?.();
+  }
+
   centerOnTile(tx: number, ty: number): void {
     const w = gridToWorld(tx, ty);
     this.jumpCamera(w.x, w.y);
@@ -4382,6 +4482,8 @@ export class GameController {
 
   /** Centre on the construction yard if any, else the spawn (off-centre in a map corner, see homeCameraY). */
   centerOnHome(): void {
+    const desk = this.crisis?.home();
+    if (desk) return this.centerOnBase(desk.x + 0.5, desk.y + 0.5);
     const me = this.sim.findPlayer(this.localNationId);
     if (!me) return this.centerOnTile(this.sim.state.width / 2, this.sim.state.height / 2);
     for (const e of this.sim.state.entities) {
@@ -4498,6 +4600,7 @@ export class GameController {
         this.firePingAt(p.x, p.y);
         return;
       }
+      if (this.aimCrisis(p.x, p.y, false)) return;
       if (this.powerTarget) {
         this.firePowerAt(p.x, p.y);
         return;
@@ -4527,6 +4630,10 @@ export class GameController {
       ev.preventDefault();
       if (this.pingArmed) {
         this.pingArmed = false;
+        this.uiListener?.();
+        return;
+      }
+      if (this.crisis?.disarm()) {
         this.uiListener?.();
         return;
       }
@@ -4572,6 +4679,7 @@ export class GameController {
     this.mouse.overHud = !!this.canvas && ev.target !== this.canvas;
     this.mouse.shift = ev.shiftKey;
     this.mouseMovedMs = performance.now();
+    if (this.crisis?.armedCard) this.crisis.hover(this.mouse.overHud ? null : screenToTile(this.cam, p.x, p.y));
     if (this.panDrag) {
       this.panCameraBy(this.panDrag.x - p.x, this.panDrag.y - p.y);
       this.panDrag = { x: p.x, y: p.y };
@@ -4815,6 +4923,7 @@ export class GameController {
       this.firePingAt(sx, sy);
       return;
     }
+    if (this.aimCrisis(sx, sy, true)) return;
     if (this.powerTarget) {
       // Like placement: the first tap shows the blast circle there, a tap on the shown circle fires at
       // its centre, a tap elsewhere moves it (polish loop 54: one imprecise tap spent a superweapon).
@@ -4944,7 +5053,13 @@ export class GameController {
     if (digit && !ev.metaKey && !altGr) {
       const n = Number(digit);
       if (ev.ctrlKey || ev.altKey) this.assignGroup(n);
-      else if (this.deckArmed) this.pickDeckSlot(n, ev.shiftKey);
+      else if (this.talkOpen) {
+        const phrase = WHEEL_PHRASES[n - 1];
+        if (phrase) this.say(phrase);
+      } else if (this.crisis && n <= 6) {
+        this.crisis.pressSlot(n);
+        this.uiListener?.();
+      } else if (this.deckArmed) this.pickDeckSlot(n, ev.shiftKey);
       else this.recallGroup(n, ev.timeStamp);
       ev.preventDefault();
       return;
@@ -4976,13 +5091,19 @@ export class GameController {
     }
     if (k === 'escape') {
       if (this.pingArmed) this.armPing(false);
+      else if (this.talkOpen) this.setTalk(false);
+      else if (this.crisis?.disarm()) this.uiListener?.();
       else if (this.plainMoveArmed) this.armPlainMove(false);
       else if (this.attackMoveArmed) this.attackMoveArmed = false;
       else if (this.powerTarget) this.powerTarget = null;
       else if (this.placement) this.cancelPlacement();
       else if (this.mode !== 'normal') this.exitCursorMode();
       else if (this.deckPassing) this.releaseDeck();
+      else if (this.crisis?.openPanel) this.crisis.setPanel(null);
       else this.selection.clear();
+      this.uiListener?.();
+      ev.preventDefault();
+    } else if (this.crisis && this.crisisKey(k)) {
       this.uiListener?.();
       ev.preventDefault();
     } else if (k === 'z') {
@@ -5124,6 +5245,9 @@ export class GameController {
     this.controlsOpen = open;
     this.uiListener?.();
   }
+
+  /** A press in a panel of World Crisis changed what it shows. */
+  refreshHud = (): void => this.uiListener?.();
 
   /** The HUD listens for UI flags changed by hotkeys (shown at once, not on the next refresh). */
   onUiChange(fn: () => void): () => void {
@@ -6158,8 +6282,16 @@ export class GameController {
   // Placement / production (called from the HUD)
   // -------------------------------------------------------------------------
 
+  /** What pays for it: the money of the nation, or in World Crisis the purse of the chair that builds. */
+  private fundsFor(def: ResolvedStructure): number {
+    const crisis = this.crisis?.now();
+    return crisis ? purseOf(crisis, structureDuty(def)) : (this.sim.findPlayer(this.localNationId)?.credits ?? 0);
+  }
+
   /** Where the game itself would put this building: ready to build on, by the ore, toward the enemy or behind the base. */
   private suggestedSpot(def: ResolvedStructure): TilePos | null {
+    const crisis = this.crisis?.now();
+    if (crisis) return batterySpot(crisis, def.id)?.at ?? null;
     const vis = this.sim.getVisibility(this.localNationId);
     const unitBlocks = (u: Readonly<Entity>) => isEntityVisibleTo(this.sim, vis, this.localNationId, u);
     let spot: TilePos | null = null;
@@ -6230,9 +6362,10 @@ export class GameController {
     if (this.pausedNow) return this.explainUnavailable(this.pausedRefusal());
     // Unaffordable: say how much is missing now, before a spot is picked (playtest 6: placement
     // started, and the refused click left the next ground click ordering the army).
-    if (me.credits < def.cost) {
+    const funds = this.fundsFor(def);
+    if (funds < def.cost) {
       this.fundsRefusal = { typeId, tick: this.sim.tick };
-      return this.explainUnavailable(`Need $${(def.cost - me.credits).toLocaleString('en-US')} more for ${def.name}`);
+      return this.explainUnavailable(`Need $${(def.cost - funds).toLocaleString('en-US')} more for ${def.name}`);
     }
     if (this.fundsRefusal?.typeId === typeId) this.fundsRefusal = null;
     this.disarmPointer('placement');
@@ -6319,6 +6452,7 @@ export class GameController {
    */
   cancelArmedAction(): void {
     if (this.pingArmed) this.pingArmed = false;
+    else if (this.crisis?.disarm()) this.uiListener?.();
     else if (this.plainMoveArmed) this.plainMoveArmed = false;
     else if (this.attackMoveArmed) this.attackMoveArmed = false;
     else if (this.powerTarget) this.powerTarget = null;
@@ -7181,7 +7315,7 @@ export class GameController {
         ctx.fill();
         ctx.stroke();
         ctx.restore();
-        const label = `${p.name} · Space`;
+        const label = `${pingName(p)} · Space`;
         const w = ctx.measureText(label).width + 14;
         const lx = Math.min(this.cam.viewW - w / 2 - 4, Math.max(w / 2 + 4, edge.x - Math.cos(edge.angle) * 26));
         const ly = Math.min(this.cam.viewH - 12, Math.max(20, edge.y - Math.sin(edge.angle) * 22));
@@ -7200,10 +7334,11 @@ export class GameController {
       ctx.stroke();
       ctx.globalAlpha = fade;
       ctx.fillStyle = PLATE;
-      const w = ctx.measureText(p.name).width + 14;
+      const label = pingName(p);
+      const w = ctx.measureText(label).width + 14;
       ctx.fillRect(c.x - w / 2, c.y - 35, w, 21);
       ctx.fillStyle = CTA;
-      ctx.fillText(p.name, c.x, c.y - 19);
+      ctx.fillText(label, c.x, c.y - 19);
       ctx.globalAlpha = 1;
     }
     ctx.restore();
@@ -7692,6 +7827,8 @@ export class GameController {
     const winners = st.players.filter((p) => ((st.winnerMask >> p.index) & 1) === 1);
     const winnerName = winners.length ? winners.map((p) => nameOf(p.id)).join(' & ') : null;
     return {
+      crisis: this.crisis?.hud() ?? null,
+      talkOpen: this.talkOpen,
       elapsedSeconds: Math.max(0, Math.floor((this.finishTick ?? st.tick) / (this.config.tickRateHz > 0 ? this.config.tickRateHz : 20))),
       credits: this.finalCredits ?? me?.credits ?? 0,
       incomePerMin: income,

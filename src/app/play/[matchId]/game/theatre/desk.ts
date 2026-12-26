@@ -1,0 +1,446 @@
+/**
+ * One person's desk in a World Crisis: the chair on the screen, the armed card, the open panel, the side's talk, and the one object
+ * the HUD draws from (docs/theatre-design.md, section 17). It reads the simulation and gives orders only through its host, the
+ * GameController, like every other order.
+ */
+import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_ORDER, CHAIR_PRESIDENT, CHAIR_SPECIAL, TIME_LIMIT_TICKS, WILL_START, chairIndex, firstOffered, type AskId } from '@/config/theatre';
+import type { LocalCommand, Simulation } from '@/engine';
+import { CHAIR_LINES, CHAIR_SHORT } from '@/lib/crisis';
+import type { MapMark, PlayerId, TilePos } from '@/shared/types';
+import type { QuickId } from '@/shared/talk';
+import { CHAIR_DECKS, FIRST_PANEL, cardOf, priceOf, type Act, type CrisisCard, type PanelKind } from './decks';
+import { LinePace, lineOf } from './lines';
+import { nextStep, type NextStep } from './nextStep';
+import { panelOf, type Panel } from './panels';
+import { toggleMuted } from '@/lib/muted';
+import { planAttack } from './preview';
+import { chairTitle, countOf, crisisFor, hasFlights, heldChairs, middleOf, money, placeName, purseOf, secondsOf, whoHolds, type Crisis, type FlightSeen } from './view';
+import { AIM_WORDS, ASK_WORDS } from './words';
+
+export interface DeskHost {
+  readonly sim: Simulation;
+  readonly seatId: PlayerId;
+  /** Sends one order; false when it was refused (the player has been told). */
+  issue(cmd: LocalCommand): boolean;
+  notice(text: string): void;
+  refuse(text: string): void;
+  /** Lets the player choose the ground for a building. */
+  place(typeId: string): void;
+  /** The tile the view stands on. */
+  look(): TilePos;
+  /** Shows a place, and selects what is there. */
+  goTo(at: TilePos, ids?: readonly number[]): void;
+}
+
+export interface CardHud {
+  id: string;
+  label: string;
+  picture: string;
+  cost: string | null;
+  line: string;
+  off: boolean;
+  armed: boolean;
+  next: boolean;
+}
+export interface SealHud {
+  chair: number;
+  title: string;
+  /** "Bot", "You" or the person's name. */
+  who: string;
+  bot: boolean;
+  you: boolean;
+  /** A request waits there. */
+  asked: boolean;
+}
+export interface LineHud {
+  id: number;
+  /** Who speaks; null for the war itself. */
+  who: string | null;
+  chair: number;
+  text: string;
+  at: TilePos | null;
+  bornMs: number;
+}
+export interface CrisisHud {
+  side: 0 | 1;
+  countries: readonly [string, string];
+  /** Own first: 0..1000. */
+  will: readonly [number, number];
+  aim: { name: string; share: number } | null;
+  foeAim: { name: string; share: number } | null;
+  secondsLeft: number;
+  /** The chair on the screen, and all the seat holds. */
+  chair: number;
+  title: string;
+  held: number[];
+  purse: string;
+  treasury: string | null;
+  cards: CardHud[];
+  next: { text: string } | null;
+  /** What the armed card asks for and what its place would mean. */
+  armed: { label: string; ask: string; lines: { text: string; bad?: boolean }[]; count: number | null; most: number; withOne: { text: string; on: boolean } | null; aimed: boolean } | null;
+  incoming: { id: number; what: string; place: string; seconds: number; at: TilePos }[];
+  /** What others ask of the chairs this person holds. */
+  asked: { id: number; text: string; at: TilePos | null; chair: number }[];
+  seals: SealHud[];
+  panel: Panel | null;
+  /** For eight seconds after taking a chair. */
+  job: string | null;
+  lines: LineHud[];
+}
+
+const HOMES: Readonly<Record<number, readonly string[]>> = {
+  [CHAIR_PRESIDENT]: ['command_centre'],
+  [CHAIR_DEFENCE]: ['command_centre'],
+  [CHAIR_FINANCE]: ['oil_terminal', 'command_centre'],
+  [CHAIR_GROUND]: ['army_base'],
+  [CHAIR_NAVY]: ['fleet_anchorage', 'naval_base'],
+  [CHAIR_AIR]: ['air_base', 'missile_garrison'],
+  [CHAIR_SPECIAL]: ['army_base', 'air_base'],
+  [CHAIR_INTEL]: ['early_radar', 'command_centre'],
+};
+const JOB_TICKS = 160;
+const KEPT_LINES = 40;
+/** Things that hit something when they arrive. */
+const ATTACKS = ['drone', 'cruise', 'ballistic', 'hypersonic', 'strike_jet', 'raid_helo'];
+
+/** What a mark or a phrase asks, and of whom: the first of these chairs that is not the asker's own. */
+const MEANS: Partial<Record<MapMark | QuickId, { ask: AskId; of: readonly number[] }>> = {
+  attack: { ask: 'strike', of: [CHAIR_AIR, CHAIR_NAVY] },
+  defend: { ask: 'cover', of: [CHAIR_DEFENCE, CHAIR_AIR, CHAIR_NAVY] },
+  cover: { ask: 'cover', of: [CHAIR_AIR, CHAIR_DEFENCE, CHAIR_NAVY] },
+  help: { ask: 'hold', of: [CHAIR_GROUND, CHAIR_NAVY] },
+  look: { ask: 'scout', of: [CHAIR_INTEL] },
+  enemy_here: { ask: 'scout', of: [CHAIR_INTEL] },
+  land: { ask: 'land', of: [CHAIR_GROUND] },
+  money: { ask: 'money', of: [CHAIR_FINANCE] },
+};
+
+export class CrisisDesk {
+  chair: number;
+  private armed: { id: string; count: number; withId: number | null } | null = null;
+  /** Touch: the tile tapped once, shown before the second tap. */
+  private tapped: TilePos | null = null;
+  private pointer: TilePos | null = null;
+  private panel: PanelKind | null = null;
+  private roles: number;
+  private jobUntil: number;
+  private readonly lines: LineHud[] = [];
+  private readonly pace = new LinePace();
+  private heardTick = -1;
+  private lineId = 0;
+  private shown: { key: string; at: Crisis } | null = null;
+
+  constructor(private readonly host: DeskHost) {
+    this.roles = this.seatRoles;
+    this.chair = firstOffered(this.roles);
+    this.jobUntil = JOB_TICKS;
+  }
+
+  private get seatRoles(): number {
+    return this.host.sim.findSeat(this.host.seatId)?.roles ?? 0;
+  }
+
+  /** Worked out once for a tick, a chair and a place of the view. */
+  now(): Crisis | null {
+    const look = this.host.look();
+    const key = `${this.host.sim.state.tick}/${this.chair}/${this.roles}/${look.x}/${look.y}`;
+    if (this.shown?.key !== key) {
+      const at = crisisFor(this.host.sim, this.host.seatId, this.chair, look);
+      this.shown = at && { key, at };
+    }
+    return this.shown?.at ?? null;
+  }
+
+  // --- pressing --------------------------------------------------------------------------------
+
+  get armedCard(): CrisisCard | null {
+    return (this.armed && cardOf(this.chair, this.armed.id)) || null;
+  }
+
+  press(id: string): void {
+    const c = this.now();
+    const card = cardOf(this.chair, id);
+    if (!c || !card) return;
+    if (this.armed?.id === id) {
+      this.disarm();
+      return;
+    }
+    this.run(card.press(c));
+  }
+
+  /** Keys 1-6. True when the key belongs to the deck. */
+  pressSlot(n: number): boolean {
+    const card = CHAIR_DECKS[this.chair]?.[n - 1];
+    if (card) this.press(card.id);
+    return n <= 6;
+  }
+
+  /** Z, or a press on the lit line. */
+  doNext(): void {
+    const c = this.now();
+    const s = c && nextStep(c);
+    if (s) this.run(s.act);
+    else this.host.notice('Nothing needs you this second: watch the front');
+  }
+
+  run(act: Act): boolean {
+    switch (act.do) {
+      case 'why':
+        this.host.refuse(act.text);
+        return false;
+      case 'panel':
+        this.disarm();
+        this.panel = this.panel === act.panel ? null : act.panel;
+        return true;
+      case 'place':
+        this.disarm();
+        this.host.place(act.typeId);
+        return true;
+      case 'mute':
+        toggleMuted(act.name);
+        return true;
+      case 'look':
+        this.host.goTo(act.at, act.ids);
+        return true;
+      case 'arm':
+        this.armed = { id: act.card, count: this.firstCount(act.card), withId: null };
+        this.tapped = act.at ?? null;
+        return true;
+      case 'command': {
+        const sent = act.cmds.every((cmd) => this.host.issue(cmd));
+        if (sent && act.said) this.host.notice(act.said);
+        return sent;
+      }
+    }
+  }
+
+  private firstCount(id: string): number {
+    const kind = cardOf(this.chair, id)?.aim?.flight;
+    return kind === 'drone' ? 6 : kind === 'recon_drone' ? 1 : 2;
+  }
+
+  /** One more or fewer in the armed attack. */
+  addCount(by: number): void {
+    if (this.armed) this.armed = { ...this.armed, count: Math.max(1, Math.min(24, this.armed.count + by)) };
+  }
+
+  /** "Arrive with the drones": on or off. */
+  toggleWith(): void {
+    const c = this.now();
+    if (!this.armed || !c) return;
+    const one = this.companion(c);
+    this.armed = { ...this.armed, withId: this.armed.withId === null && one ? one.id : null };
+  }
+
+  disarm(): boolean {
+    const was = this.armed !== null;
+    this.armed = null;
+    this.tapped = null;
+    return was;
+  }
+
+  /** The place under the mouse, for the line above the deck. */
+  hover(at: TilePos | null): void {
+    this.pointer = at;
+  }
+
+  /** A click on the battlefield while a card is armed. A first touch only shows what it would mean. True when it was for the desk. */
+  aimAt(at: TilePos, touch: boolean): boolean {
+    const card = this.armedCard;
+    const c = this.now();
+    if (!this.armed || !card?.aim || !c) return false;
+    if (touch && (!this.tapped || Math.max(Math.abs(this.tapped.x - at.x), Math.abs(this.tapped.y - at.y)) > 3)) {
+      this.tapped = at;
+      return true;
+    }
+    const to = touch && this.tapped ? this.tapped : at;
+    if (this.run(card.aim.fire(c, to, this.armed.count, this.armed.withId))) this.disarm();
+    return true;
+  }
+
+  /** The button that confirms a tapped place. */
+  confirm(): void {
+    if (this.tapped) this.aimAt(this.tapped, true);
+  }
+
+  setPanel(kind: PanelKind | null): void {
+    this.panel = this.panel === kind ? null : kind;
+  }
+  get openPanel(): PanelKind | null {
+    return this.panel;
+  }
+
+  /** A press on a row: with a weapon armed it is the target, else the view goes there. */
+  pressRow(at: TilePos | undefined, ids: readonly number[] | undefined, touch: boolean): void {
+    if (!at) return;
+    // On a phone the list lies over the place it leads to.
+    if (touch) this.panel = null;
+    if (this.armed) {
+      this.host.goTo(at);
+      this.aimAt(at, touch);
+    } else this.host.goTo(at, ids);
+  }
+
+  /** Where this chair's work is: its view starts there, and H goes back. */
+  home(): TilePos | null {
+    const c = this.now();
+    if (!c) return null;
+    const bases = c.own.filter((e) => e.kind === 'structure');
+    for (const typeId of HOMES[this.chair] ?? []) {
+      const e = bases.find((b) => b.typeId === typeId);
+      if (e) return middleOf(e);
+    }
+    return bases[0] ? middleOf(bases[0]) : null;
+  }
+
+  setChair(chair: number): void {
+    if ((this.roles & chair) === 0 || chair === this.chair) return;
+    this.sit(chair);
+  }
+
+  private sit(chair: number): void {
+    const open = this.panel !== null;
+    this.disarm();
+    this.chair = chair;
+    this.shown = null;
+    this.jobUntil = this.host.sim.state.tick + JOB_TICKS;
+    this.panel = open && chair ? FIRST_PANEL[chair] : null;
+  }
+
+  // --- talk ------------------------------------------------------------------------------------
+
+  /** The request a mark or a phrase stands for, sent to the chair it fits. Bots act on it, people see it on a card. */
+  askFor(what: MapMark | QuickId, at: TilePos): void {
+    const means = MEANS[what];
+    const c = this.now();
+    if (!means || !c) return;
+    const chair = means.of.find((o) => (this.roles & o) === 0 && c.sim.askRefusal(c.seatId, { chair: o, ask: means.ask }) === null);
+    if (chair) this.host.issue({ type: 'ASK_CHAIR', chair, ask: means.ask, target: at });
+  }
+
+  /** A line of the side's talk that nobody sent over the network. */
+  tell(who: string | null, chair: number, text: string, at: TilePos | null = null): void {
+    this.lines.push({ id: ++this.lineId, who, chair, text, at, bornMs: performance.now() });
+    if (this.lines.length > KEPT_LINES) this.lines.shift();
+  }
+
+  // --- a tick ----------------------------------------------------------------------------------
+
+  /** After every simulated tick; `quiet` while history is replayed: nothing is said about it. */
+  afterStep(quiet: boolean, hz: number): void {
+    const { sim } = this.host;
+    const { tick } = sim.state;
+    const roles = this.seatRoles;
+    if (roles !== this.roles) {
+      const gained = roles & ~this.roles;
+      this.roles = roles;
+      if (gained) this.sit(heldChairs(gained)[0]);
+      else if ((roles & this.chair) === 0) this.sit(firstOffered(roles));
+    }
+    const news = sim.getTheatreNews(this.heardTick);
+    if (!news.length) return;
+    this.heardTick = news[news.length - 1].tick;
+    if (quiet) return;
+    const c = this.now();
+    if (!c) return;
+    for (const n of news) {
+      if (n.side !== c.side && n.side !== -1) continue;
+      const line = lineOf(c, n);
+      if (line && this.pace.allow(line.chair, tick, hz)) this.tell(line.chair ? `${CHAIR_SHORT[line.chair]} (bot)` : null, line.chair, line.text, line.at);
+    }
+  }
+
+  // --- what the HUD draws ----------------------------------------------------------------------
+
+  private companion(c: Crisis): FlightSeen | null {
+    if (!hasFlights(c.view)) return null;
+    return c.view.flights.filter((f) => f.side === c.side && (f.phase === 'ready' || f.phase === 'out') && ATTACKS.includes(f.kind)).sort((a, b) => b.legEnd - a.legEnd)[0] ?? null;
+  }
+
+  private armedHud(c: Crisis): CrisisHud['armed'] {
+    const card = this.armedCard;
+    if (!this.armed || !card?.aim) return null;
+    const at = this.tapped ?? this.pointer;
+    const { flight } = card.aim;
+    const plan = flight && at ? planAttack(c, flight, at, this.armed.count) : null;
+    const other = flight && ATTACKS.includes(flight) ? this.companion(c) : null;
+    return {
+      label: flight ? countOf(plan?.count ?? this.armed.count, flight) : card.label,
+      ask: card.aim.ask,
+      lines: at ? card.aim.about(c, at) : [],
+      count: flight ? (plan?.count ?? this.armed.count) : null,
+      most: plan?.most ?? 24,
+      withOne: other ? { text: `Arrive with the ${countOf(other.count, other.kind)}`, on: this.armed.withId === other.id } : null,
+      aimed: this.tapped !== null,
+    };
+  }
+
+  private incoming(c: Crisis): CrisisHud['incoming'] {
+    if (!hasFlights(c.view)) return [];
+    const { tick } = c.view;
+    const groups = new Map<string, { id: number; kind: FlightSeen['kind']; count: number; end: number; at: TilePos }>();
+    for (const f of c.view.flights) {
+      if (f.side === c.side || f.phase !== 'out' || !ATTACKS.includes(f.kind)) continue;
+      const key = `${f.kind}/${f.target.x}/${f.target.y}`;
+      const g = groups.get(key);
+      if (g) {
+        g.count += f.count;
+        g.end = Math.min(g.end, f.legEnd);
+      } else groups.set(key, { id: f.id, kind: f.kind, count: f.count, end: f.legEnd, at: f.target });
+    }
+    return [...groups.values()]
+      .sort((a, b) => a.end - b.end)
+      .slice(0, 4)
+      .map((g) => ({ id: g.id, what: countOf(g.count, g.kind), place: placeName(c, g.at), seconds: secondsOf(g.end - tick), at: g.at }));
+  }
+
+  hud(): CrisisHud | null {
+    const c = this.now();
+    if (!c) return null;
+    const { view } = c;
+    const next: NextStep | null = nextStep(c);
+    const seen = (a: { id: keyof typeof AIM_WORDS; progress: number } | null | undefined) => (a ? { name: AIM_WORDS[a.id].name, share: a.progress / 100 } : null);
+    return {
+      side: c.side,
+      countries: [view.def.sides[c.side].countryId, view.def.sides[1 - c.side].countryId],
+      will: [view.will[c.side], view.will[1 - c.side]],
+      aim: seen(view.aim),
+      foeAim: seen(view.foeAim),
+      secondsLeft: secondsOf(TIME_LIMIT_TICKS - view.tick),
+      chair: this.chair,
+      title: chairTitle(this.chair),
+      held: heldChairs(this.roles),
+      purse: money(purseOf(c, this.chair)),
+      treasury: this.chair === CHAIR_FINANCE ? null : money(view.treasury),
+      cards: (CHAIR_DECKS[this.chair] ?? []).map((card) => {
+        const price = priceOf(c, card);
+        return { id: card.id, label: card.label, picture: card.picture, cost: price === null ? null : money(price), line: card.line(c), off: card.off(c) !== null, armed: this.armed?.id === card.id, next: next?.card === card.id };
+      }),
+      next: next && { text: next.text },
+      armed: this.armedHud(c),
+      incoming: this.incoming(c),
+      asked: view.requests
+        .filter((r) => (this.roles & r.chair) !== 0 && c.sim.state.seats[r.fromSeat]?.id !== c.seatId)
+        .map((r) => {
+          const from = c.sim.state.seats[r.fromSeat];
+          const by = r.forChair ? whoHolds(view, r.forChair) : (from?.name ?? 'Somebody');
+          return { id: r.id, chair: r.chair, text: `${by} ${ASK_WORDS[r.ask].ask}${r.ask === 'money' ? '' : ` ${placeName(c, r.target)}`}`, at: r.ask === 'money' ? null : r.target };
+        }),
+      seals: CHAIR_ORDER.map((chair) => {
+        const q = view.chairs.find((o) => o.chair === chair);
+        const you = (this.roles & chair) !== 0;
+        return { chair, title: chairTitle(chair), who: you ? 'You' : q && !q.bot ? q.name : 'Bot', bot: !you && (!q || q.bot), you, asked: view.requests.some((r) => r.chair === chair) };
+      }),
+      panel: this.panel && panelOf(c, this.panel),
+      job: view.tick < this.jobUntil && chairIndex(this.chair) >= 0 ? CHAIR_LINES[this.chair].first : null,
+      lines: this.lines.slice(-12),
+    };
+  }
+
+  /** The own side's will as a share, for sound and pictures. */
+  get willShare(): number {
+    const c = this.now();
+    return c ? c.view.will[c.side] / WILL_START : 1;
+  }
+}

@@ -51,7 +51,7 @@ import {
   type TickMsg,
   type WaitingMsg,
 } from '@/shared/types';
-import type { QuickId } from '@/shared/talk';
+import { MARK_TEXT, type QuickId } from '@/shared/talk';
 import { SIM_CONTENT_HASH, matchesContentHash } from '@/shared/contentHash';
 
 export type RelayStatus = 'idle' | 'connecting' | 'open' | 'closed';
@@ -1536,7 +1536,7 @@ export class RelayClient {
           id: -++this.localLineId,
           fromId: null,
           name: msg.name,
-          text: `${msg.name} marked the map${typeof msg.channel === 'object' ? ' for the alliance' : ''}`,
+          text: msg.mark && msg.mark !== 'look' ? `${msg.name}: ${MARK_TEXT[msg.mark].toLowerCase()}` : `${msg.name} marked the map${typeof msg.channel === 'object' ? ' for the alliance' : ''}`,
           serverTime: msg.serverTime,
           channel: msg.channel,
           pingAt: { x: msg.x, y: msg.y },

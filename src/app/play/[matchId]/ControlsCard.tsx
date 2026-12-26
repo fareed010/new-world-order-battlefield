@@ -71,6 +71,17 @@ export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['Tab (riding)', 'Whole map or close up (needs radar)'],
   ['Gamepad (riding)', 'Sticks drive and aim, RT fire, LT sight, A ability, X next, Y view, B back, LB help, RB drive on, Back whole map, Start Airlift, D-pad squad, D-pad left build'],
 ];
+/** World Crisis: the keys of its own. Where one of them is in KEYS too, this is what it does there. */
+export const CRISIS_KEYS: ReadonlyArray<readonly [string, string]> = [
+  ['1-6', 'Your cards: press one, then the place'],
+  ['Z', 'Do the next step that is lit'],
+  ['I', 'Talk to your side: 1-8 say a phrase, a mark goes under the pointer'],
+  ['B', 'Cabinet: ask a chair, or take one from a bot'],
+  ['U', 'Neighbours (with a loaded transport: unload)'],
+  ['7-9', 'Select group (twice: centre)'],
+];
+/** What a World Crisis does not have: Field orders, support powers, groups on 1-6. */
+const NOT_IN_CRISIS = /^(?:E|Shift \+ E|J \/ K \/ L|Y|T|1-9|Z|B|U)$/;
 /** Simple controls (setting): what changes in the mouse column. */
 export const SIMPLE_MOUSE: ReadonlyArray<readonly [string, string]> = [
   // Units selected. A ground click is an attack-move, not a plain move (playtest 6).
@@ -195,6 +206,12 @@ const TABS: readonly { id: ControlsTab; label: string }[] = [
 ];
 
 /** What is needed to play, a dozen to a tab; the whole list is under "Every key". */
+/** What a chair needs first. */
+const crisisBasics = (touch: boolean, comms: boolean): Rows =>
+  touch
+    ? [['Tap card', 'Choose it'], ['Tap map', 'See what it would mean'], ['Tap again', 'Send it'], ['Lit line', 'Do the next step'], ['Seals', 'The cabinet'], ['Talk', 'Phrases and marks'], ['Drag', 'Move the map'], ['Tap unit', 'Select'], ['3rd', 'Drive a unit']]
+    : [['1-6', 'Your cards'], ['Click', 'The place for it'], ['Z', 'Do what is lit'], ['B', 'Cabinet'], ['U', 'Neighbours'], ['I', 'Talk and mark'], ...(comms ? ([['Enter', 'Write (Tab: to whom)']] as const) : []), ['WASD', 'Move the map'], ['Wheel', 'Zoom, out to the globe'], ['V', 'Drive a unit'], ['H', 'Your base']];
+
 function basics(tab: ControlsTab, touch: boolean, simple: boolean, armyKey: string): Rows {
   if (touch)
     switch (tab) {
@@ -246,6 +263,7 @@ export default function ControlsCard({
   simple = false,
   flat = false,
   start = 'command',
+  crisis = false,
   goal,
   onSimpleChange,
   onClose,
@@ -262,6 +280,8 @@ export default function ControlsCard({
   flat?: boolean;
   /** The tab for what the player was doing. */
   start?: ControlsTab;
+  /** World Crisis has cards and talk of its own. */
+  crisis?: boolean;
   /** What wins this battle, when an operation says so (else: the usual). */
   goal?: string;
   /** Desktop: flip the Simple controls setting (a toggle on the card). */
@@ -273,7 +293,7 @@ export default function ControlsCard({
   const card = useRef<HTMLElement>(null);
   const armyKey = useArmyKey();
   const mac = useIsMac();
-  const tabs = TABS.filter((t) => (!touch || t.id !== 'pad') && (!flat || t.id === 'command' || t.id === 'build'));
+  const tabs = TABS.filter((t) => (!touch || t.id !== 'pad') && (!flat || t.id === 'command' || t.id === 'build') && (!crisis || t.id !== 'build'));
 
   const onKey = useEffectEvent((ev: KeyboardEvent) => {
     ev.stopPropagation();
@@ -309,14 +329,14 @@ export default function ControlsCard({
   }, []);
 
   const relabel = (rows: Rows) => rows.map(([k, v]) => [k === 'Q' ? armyKey : k, v] as const);
-  const keys = relabel(KEYS.filter(([k]) => (pause || (k !== 'P' && k !== '[ / ]')) && (diplomacy || k !== 'B')));
+  const keys = relabel([...(crisis ? CRISIS_KEYS : []), ...KEYS.filter(([k]) => !crisis || !NOT_IN_CRISIS.test(k))].filter(([k]) => (pause || (k !== 'P' && k !== '[ / ]')) && (diplomacy || k !== 'B')));
   const field = touch
     ? [...TOUCH, ...(pause ? ([['Pause button', 'Pause / resume (skirmish)']] as const) : []), ...(comms ? COMMS_TOUCH : [])]
     : [...byPlace(mouseRows(simple, mac)).field, ...byPlace(keys).field, ...(comms ? COMMS_KEYS : [])];
   const riding = [...byPlace(mouseRows(simple, mac)).riding, ...byPlace(keys).riding];
   const rest: Rows =
     tab === 'command' ? field.filter(([k]) => !BUILDS.test(k)) : tab === 'build' ? field.filter(([k]) => BUILDS.test(k)) : touch || tab === 'pad' ? [] : riding.filter(([k]) => k !== 'Gamepad');
-  const listed = all && rest.length ? rest : basics(tab, touch, simple, armyKey);
+  const listed = all && rest.length ? rest : crisis && tab === 'command' ? crisisBasics(touch, comms) : basics(tab, touch, simple, armyKey);
   const rows = flat ? flatRows(listed) : listed;
   return (
     <div className="absolute inset-0 z-40 flex items-center justify-center bg-[var(--shade)] p-2" onClick={onClose}>

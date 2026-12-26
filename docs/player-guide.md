@@ -439,6 +439,19 @@ and what you destroyed; choose one of up to three to go on with
 Online matches add **Enter** (chat; Tab switches between nation, allies and all) and **Alt + click** (ping the
 map for your side).
 
+### World Crisis
+
+World Crisis (the first entry of the main menu) has cards for your chair in place of the build deck. The other keys above stay, except those for Field orders and support powers.
+
+| Key | Action |
+|---|---|
+| 1-6 | Your cards: press one, then the place |
+| Z | Do the next step that is lit |
+| I | Talk to your side: 1-8 say a phrase, a mark goes under the pointer |
+| B | Cabinet: ask a chair, or take one from a bot |
+| U | Neighbours (with a loaded transport: unload) |
+| 7-9 | Select group (twice: centre) |
+
 ### Touch (phones and tablets)
 
 | Gesture | Action |

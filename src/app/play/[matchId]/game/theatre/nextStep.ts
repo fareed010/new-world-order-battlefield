@@ -1,0 +1,251 @@
+/**
+ * The one best next step of a chair (docs/theatre-design.md, section 17): what a good bot would do now, in one sentence and one
+ * press. It makes a newcomer useful in the first minute. Pure.
+ */
+import { AIM_IDS, CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_PRESIDENT, CHAIR_SPECIAL, MONEY_ASK_CREDITS, SERVICE_CHAIRS, STATE_ACTS, chairIndex, type FlightKind, type StateAct } from '@/config/theatre';
+import type { Entity, LocalCommand } from '@/engine';
+import type { TilePos } from '@/shared/types';
+import { CHAIR_SHORT } from '@/lib/crisis';
+import { OP_COST, STATE_NEEDS, buildersOf, cardOf, damaged, foeAt, nextGrant, priceOf, type Act, type PanelKind } from './decks';
+import { planAttack } from './preview';
+import { countOf, defendersAt, distance, hasFlights, hasOps, inLane, isDown, middleOf, money, nameOf, placeName, purseOf, ready, share, siteAt, tileOf, type Crisis } from './view';
+import { AIM_WORDS, ASK_WORDS } from './words';
+
+export interface NextStep {
+  text: string;
+  act: Act;
+  /** The card it belongs to is lit as well. */
+  card?: string;
+}
+
+const step = (text: string, cmd: LocalCommand, card?: string, said?: string): NextStep => ({ text, act: { do: 'command', cmds: [cmd], said }, card });
+const open = (text: string, panel: PanelKind, card?: string): NextStep => ({ text, act: { do: 'panel', panel }, card });
+
+/** What is worth hitting first: what launches, then what sees and guards, then the rest. */
+const WORTH: Readonly<Record<string, number>> = { missile_garrison: 90, air_base: 80, early_radar: 70, naval_base: 60, fleet_anchorage: 60, command_centre: 55, oil_terminal: 40, sam_medium: 35, sam_point: 25, army_base: 30, sam_long: 20 };
+
+/** The enemy's known bases, the best target first: by the aim, by what guards them, and how near they are. */
+export function targetsOf(c: Crisis): { e: Entity; guards: number; score: number }[] {
+  const aim = c.view.aim?.id;
+  const homes = c.own.filter((e) => e.kind === 'structure');
+  return c.foes
+    .map((e) => {
+      const at = middleOf(e);
+      const guards = defendersAt(c, at);
+      const near = homes.reduce((d, h) => Math.min(d, distance(middleOf(h), at)), 200);
+      const wanted = (aim === 'blockade' && e.typeId === 'oil_terminal') || (aim === 'disarm' && ['missile_garrison', 'air_base', 'fleet_anchorage'].includes(e.typeId)) || (aim === 'strait' && e.typeId === 'naval_base') ? 40 : 0;
+      return { e, guards, score: (WORTH[e.typeId] ?? 10) + wanted - guards * 15 - near / 8 };
+    })
+    .sort((a, b) => b.score - a.score || a.e.id - b.e.id);
+}
+
+/** A purse too small to do anything asks the treasury, if that is allowed now. */
+function askMoney(c: Crisis, cost: number): NextStep | null {
+  if (purseOf(c, c.chair) >= cost || (c.roles & CHAIR_FINANCE) !== 0) return null;
+  if (c.view.requests.some((r) => r.ask === 'money' && r.forChair === c.chair)) return null;
+  if (c.sim.askRefusal(c.seatId, { chair: CHAIR_FINANCE, ask: 'money' }) !== null) return null;
+  return step(`Ask the treasury for ${money(MONEY_ASK_CREDITS)}`, { type: 'ASK_CHAIR', chair: CHAIR_FINANCE, ask: 'money', target: { ...c.look } });
+}
+
+const request = (c: Crisis) => c.view.requests.find((r) => r.chair === c.chair);
+const press = (c: Crisis, text: string, id: string): NextStep | null => {
+  const card = cardOf(c.chair, id);
+  return card && !card.off(c) ? { text, act: card.press(c), card: id } : null;
+};
+
+/** The attack a chair can send now: at the asked place or the best target, with whatever gets through best. */
+function attack(c: Crisis, kinds: readonly FlightKind[], near: TilePos | null): NextStep | null {
+  if (!hasFlights(c.view)) return null;
+  const aims = near ? targetsOf(c).filter((t) => distance(middleOf(t.e), near) <= 8) : targetsOf(c);
+  for (const t of aims.slice(0, 6))
+    for (const kind of kinds) {
+      const want = kind === 'drone' ? 6 + 6 * t.guards : 2 + 2 * t.guards;
+      const at = middleOf(t.e);
+      const plan = planAttack(c, kind, at, want);
+      if (!plan || plan.count < Math.min(want, 12) || plan.costs > 0) continue;
+      const card = { drone: 'drones', cruise: c.chair === CHAIR_NAVY ? 'cruise_strike' : 'cruise', ballistic: 'ballistic', strike_jet: 'jets' }[kind as string];
+      return step(`Send ${countOf(plan.count, kind)} to ${nameOf(c, t.e)}`, { type: 'LAUNCH', sourceIds: plan.sourceIds, weapon: kind, count: plan.count, target: at, targetId: t.e.id }, card, `${countOf(plan.count, kind)} on the way`);
+    }
+  return null;
+}
+
+/** Ground for a battery beside the own base that matters most and is guarded least. */
+export function batterySpot(c: Crisis, typeId: string): { at: TilePos; base: Entity } | null {
+  const def = c.sim.findPlayer(c.nationId)?.techTree.structures[typeId];
+  if (!def) return null;
+  const guards = c.own.filter((e) => e.kind === 'structure' && c.sim.getStructureDef(e)?.airDefence);
+  const bases = c.own
+    .filter((e) => e.kind === 'structure' && WORTH[e.typeId] !== undefined && !c.sim.getStructureDef(e)?.airDefence)
+    .map((e) => ({ e, score: WORTH[e.typeId] - 40 * guards.filter((g) => distance(middleOf(g), middleOf(e)) <= 12).length }))
+    .sort((a, b) => b.score - a.score || a.e.id - b.e.id);
+  for (const { e } of bases.slice(0, 5)) {
+    const m = middleOf(e);
+    for (let r = 3; r <= 8; r++)
+      for (const [dx, dy] of [[-1, 0], [0, 1], [1, 0], [0, -1], [-1, 1], [1, 1], [1, -1], [-1, -1]]) {
+        const at = { x: m.x + dx * r, y: m.y + dy * r };
+        if (c.sim.canPlaceStructureIgnoringFunds(c.nationId, typeId, at)) return { at, base: e };
+      }
+  }
+  return null;
+}
+
+function president(c: Crisis): NextStep | null {
+  const { view } = c;
+  if (view.offer) return open('Answer their offer of peace', 'peace', 'peace');
+  if (hasFlights(view) && !view.aim) {
+    const aim = AIM_IDS.find((a) => view.def.sides[c.side].aims.includes(a));
+    if (aim) return step(`Set the war aim: ${AIM_WORDS[aim].name}`, { type: 'SET_AIM', aim }, 'aim');
+  }
+  if (hasFlights(view) && (view.hyperReadyAt ?? Infinity) <= view.tick) {
+    const t = targetsOf(c)[0];
+    if (t) return step(`Hypersonic strike on ${nameOf(c, t.e)}`, { type: 'USE_POWER', powerId: 'hypersonic', target: middleOf(t.e) }, 'hypersonic');
+  }
+  if (!hasOps(view)) return null;
+  // The neighbour nearest to its next yes.
+  const best = view.states
+    .map((s) => ({ s, act: nextGrant(s.grant[c.side]) }))
+    .filter((q): q is { s: (typeof view.states)[number]; act: StateAct } => q.act !== null && !(q.act === 'base' && q.s.grant[1 - c.side] >= 2))
+    .map((q) => ({ ...q, missing: STATE_NEEDS[q.act] - q.s.standing[c.side] }))
+    .sort((a, b) => a.missing - b.missing)[0];
+  if (!best) return null;
+  if (best.missing <= 0 && STATE_ACTS.includes(best.act)) {
+    const words = { overflight: 'let you fly over', base: 'open its bases', supply: 'supply your forces' }[best.act as string];
+    return step(`Ask ${best.s.name} to ${words}`, { type: 'ASK_STATE', stateId: best.s.id, act: best.act }, best.act === 'base' ? 'ask_base' : 'envoy');
+  }
+  return step(`Send an envoy to ${best.s.name}`, { type: 'ASK_STATE', stateId: best.s.id, act: 'envoy' }, 'envoy');
+}
+
+function finance(c: Crisis): NextStep | null {
+  const { view } = c;
+  const asked = view.requests.find((r) => r.chair === CHAIR_FINANCE && r.ask === 'money' && r.forChair !== 0);
+  if (asked && view.treasury >= 100) {
+    const amount = Math.min(MONEY_ASK_CREDITS, view.treasury);
+    return step(`Give ${CHAIR_SHORT[asked.forChair]} ${money(amount)}: they asked`, { type: 'GRANT_FUNDS', chair: asked.forChair, amount }, 'grant');
+  }
+  if (hasOps(view) && view.states.filter((s) => s.pact[c.side]).length < 6) {
+    const partner = view.states.filter((s) => !s.pact[c.side] && s.standing[c.side] >= 10).sort((a, b) => b.standing[c.side] - a.standing[c.side])[0];
+    if (partner) return step(`Trade with ${partner.name}`, { type: 'TRADE_PACT', stateId: partner.id, on: true }, 'trade');
+  }
+  if (view.treasury < 1_000) return null;
+  const poorest = [...SERVICE_CHAIRS].sort((a, b) => purseOf(c, a) - purseOf(c, b))[0];
+  const amount = Math.floor(view.treasury / 200) * 100;
+  return step(`Give ${CHAIR_SHORT[poorest]} ${money(amount)}: it has the least`, { type: 'GRANT_FUNDS', chair: poorest, amount: Math.min(5_000, amount) }, 'grant');
+}
+
+function defence(c: Crisis): NextStep | null {
+  const hurt = damaged(c).filter((e) => !e.repairing && share(e) < 0.9);
+  if (hurt.length) return step(hurt.length === 1 ? `Repair ${nameOf(c, hurt[0])}` : `Repair ${hurt.length} damaged places`, { type: 'REPAIR', structureIds: hurt.map((e) => e.id), enabled: true }, 'repair_all');
+  const purse = purseOf(c, CHAIR_DEFENCE);
+  const tree = c.sim.findPlayer(c.nationId)?.techTree.structures;
+  for (const id of ['sam_medium', 'sam_point'] as const) {
+    // A magazine refills from the same purse: some of it stays.
+    if (!tree || purse < tree[id].cost + 800) continue;
+    const spot = batterySpot(c, id);
+    if (spot) return step(`${tree[id].name} beside ${nameOf(c, spot.base)}`, { type: 'BUILD_STRUCTURE', structureTypeId: id, position: spot.at }, id);
+  }
+  return askMoney(c, 800);
+}
+
+function sendUnits(c: Crisis, units: readonly Entity[], to: TilePos, text: string): NextStep | null {
+  // Those that fight or are on their way there need no second order.
+  const away = units.filter((e) => distance(tileOf(e), to) > 5 && e.order !== 'attack' && !(e.moveTarget && distance(e.moveTarget, to) <= 12)).slice(0, 60);
+  return away.length ? step(text, { type: 'MOVE', unitIds: away.map((e) => e.id), target: { x: to.x, y: to.y }, attackMove: true }) : null;
+}
+
+function ground(c: Crisis): NextStep | null {
+  const asked = request(c);
+  const land = c.own.filter((e) => e.kind === 'unit' && !e.naval && e.layer === 'ground' && e.transportId === null && c.sim.getUnitDef(e)?.duty === CHAIR_GROUND);
+  if (asked && (asked.ask === 'hold' || asked.ask === 'land')) {
+    const near = [...land].sort((a, b) => distance(tileOf(a), asked.target) - distance(tileOf(b), asked.target)).slice(0, 12);
+    const go = sendUnits(c, near, asked.target, `${ASK_WORDS[asked.ask].short}: ${placeName(c, asked.target)}`);
+    if (go) return go;
+  }
+  for (const [id, text] of [['tanks', 'Order a tank'], ['infantry', 'Train a squad']] as const) {
+    const card = cardOf(CHAIR_GROUND, id)!;
+    if (card.off(c)) continue;
+    const base = buildersOf(c, id === 'tanks' ? 'heavy_tank' : 'rifleman')[0];
+    return press(c, `${text} at ${nameOf(c, base)}`, id);
+  }
+  const abroad = cardOf(CHAIR_GROUND, 'landing_group')!;
+  return (abroad.off(c) ? null : press(c, 'Order a landing group', 'landing_group')) ?? askMoney(c, buildersOf(c, 'rifleman').length ? 700 : (priceOf(c, abroad) ?? 700));
+}
+
+function navy(c: Crisis): NextStep | null {
+  const ships = c.own.filter((e) => e.kind === 'unit' && e.naval && c.sim.getUnitDef(e)?.duty === CHAIR_NAVY);
+  const asked = request(c);
+  if (asked && asked.ask !== 'strike') {
+    const go = sendUnits(c, ships.filter((e) => e.typeId !== 'carrier'), asked.target, `${ASK_WORDS[asked.ask].short}: ${placeName(c, asked.target)}`);
+    if (go) return go;
+  }
+  const strike = attack(c, ['cruise'], asked?.target ?? null);
+  if (asked && strike) return strike;
+  const closed = c.view.lanes.findIndex((l) => l.closed[c.side]);
+  if (closed >= 0) {
+    const lane = c.view.def.lanes[closed];
+    const far = ships.filter((e) => e.typeId !== 'carrier' && !inLane(e, lane));
+    const go = sendUnits(c, far, lane, `Send the fleet to open ${lane.name}`);
+    if (go) return go;
+  }
+  return strike ?? press(c, 'Order a missile boat', 'missile_boat') ?? askMoney(c, 600);
+}
+
+function air(c: Crisis): NextStep | null {
+  const asked = request(c);
+  const go = attack(c, ['strike_jet', 'ballistic', 'cruise', 'drone'], asked?.ask === 'strike' ? asked.target : null);
+  if (go) return go;
+  if (!hasFlights(c.view)) {
+    const base = buildersOf(c, 'attack_helicopter')[0];
+    const price = c.sim.findPlayer(c.nationId)?.techTree.units.attack_helicopter?.cost ?? 0;
+    if (base && price > 0 && purseOf(c, CHAIR_AIR) >= price && !base.productionQueue.length) return step(`Order a helicopter at ${nameOf(c, base)}`, { type: 'BUILD_UNIT', producerId: base.id, unitTypeId: 'attack_helicopter', count: 1 }, 'buy');
+    return (base ? askMoney(c, price) : null) ?? open('Find the first target: see their bases', 'targets');
+  }
+  if (asked?.ask === 'cover' && ready(c, 'fighter') >= 2) {
+    const plan = planAttack(c, 'fighter', asked.target, 2);
+    if (plan) return step(`Fighters over ${plan.place}`, { type: 'LAUNCH', sourceIds: plan.sourceIds, weapon: 'fighter', count: 2, target: asked.target }, 'patrol');
+  }
+  const purse = purseOf(c, CHAIR_AIR);
+  if (purse >= 70 * 6 && c.view.stock.drone < 12) return step('Buy 6 drones', { type: 'BUY', item: 'drone', count: 6 }, 'buy');
+  return askMoney(c, 420);
+}
+
+function special(c: Crisis): NextStep | null {
+  if (!hasOps(c.view)) return askMoney(c, 300);
+  const crew = c.view.crews?.[0];
+  if (crew && purseOf(c, CHAIR_SPECIAL) >= OP_COST.rescue) return step(`Bring the crew near ${placeName(c, crew)} home`, { type: 'RUN_OP', op: 'rescue', targetId: crew.id, target: { x: crew.x, y: crew.y } }, 'rescue');
+  if (c.view.ops.length < 3 && purseOf(c, CHAIR_SPECIAL) >= OP_COST.sabotage) {
+    const asked = request(c);
+    const foe = (asked && foeAt(c, asked.target)) ?? targetsOf(c).find((t) => !isDown(t.e) && siteAt(c, t.e))?.e;
+    if (foe) return step(`Sabotage ${nameOf(c, foe)}`, { type: 'RUN_OP', op: 'sabotage', targetId: foe.id, target: tileOf(foe) }, 'sabotage');
+  }
+  return askMoney(c, OP_COST.sabotage);
+}
+
+function intel(c: Crisis): NextStep | null {
+  if (!hasOps(c.view)) return askMoney(c, 300);
+  const purse = purseOf(c, CHAIR_INTEL);
+  const asked = request(c);
+  if (c.view.ops.length < 3) {
+    if (asked?.ask === 'scout' && purse >= OP_COST.satellite) return step(`Satellite over ${placeName(c, asked.target)}`, { type: 'RUN_OP', op: 'satellite', target: { ...asked.target } }, 'satellite');
+    if (purse >= OP_COST.trace && (c.view.contacts?.length ?? 0) < 3) {
+      const garrison = c.foes.find((e) => e.typeId === 'missile_garrison' || e.typeId === 'fleet_anchorage');
+      if (garrison) return step(`Trace launchers near ${nameOf(c, garrison)}`, { type: 'RUN_OP', op: 'trace', target: middleOf(garrison) }, 'trace');
+    }
+    const host = c.view.states.find((s) => s.grant[1 - c.side] >= 2);
+    if (host && purse >= OP_COST.influence) return step(`Influence in ${host.name}: it hosts them`, { type: 'RUN_OP', op: 'influence', stateId: host.id }, 'influence');
+  }
+  return askMoney(c, OP_COST.trace);
+}
+
+const STEPS: Readonly<Record<number, (c: Crisis) => NextStep | null>> = {
+  [CHAIR_PRESIDENT]: president,
+  [CHAIR_DEFENCE]: defence,
+  [CHAIR_FINANCE]: finance,
+  [CHAIR_GROUND]: ground,
+  [CHAIR_NAVY]: navy,
+  [CHAIR_AIR]: air,
+  [CHAIR_SPECIAL]: special,
+  [CHAIR_INTEL]: intel,
+};
+
+/** What this chair should do now, or null when waiting is right. */
+export const nextStep = (c: Crisis): NextStep | null => (chairIndex(c.chair) < 0 || c.sim.state.phase !== 'running' ? null : (STEPS[c.chair]?.(c) ?? null));

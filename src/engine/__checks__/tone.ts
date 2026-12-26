@@ -19,6 +19,7 @@ import { SUPPORT_POWERS } from '@/config/supportPowers';
 import * as theatre from '@/config/theatre';
 import { QUICK_TEXT } from '@/shared/talk';
 import * as crisis from '@/lib/crisis';
+import * as crisisWords from '@/app/play/[matchId]/game/theatre/words';
 import { DOMESTIC_GRANT } from '@/config/blocs';
 import { canonicalJson, fnv1a32 } from '@/shared/contentHash';
 
@@ -154,6 +155,7 @@ function checkCrisisWording(): void {
   strings({ ...theatre }, 'theatre', text);
   strings(QUICK_TEXT, 'QUICK_TEXT', text);
   strings({ ...crisis }, 'src/lib/crisis.ts', text);
+  strings({ ...crisisWords }, 'game/theatre/words.ts', text);
   if (text.length < 200) fail(`too few World Crisis strings scanned (${text.length})`);
   for (const [where, s] of text) {
     const lower = s.toLowerCase();
