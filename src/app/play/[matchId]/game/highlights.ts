@@ -154,10 +154,12 @@ export interface HighlightCard {
 
 const doer = (k: Kill): string => (k.driven ? `by you, driving the ${k.unit}` : `by your ${k.unit}`);
 
-export function highlightCards(h: Highlights): HighlightCard[] {
+/** `strike`: in a World Crisis the best strike stands where the longest shot of a unit does elsewhere. */
+export function highlightCards(h: Highlights, strike?: { what: string; target: string; km: number; fate: string } | null): HighlightCard[] {
   const out: HighlightCard[] = [];
+  if (strike) out.push({ label: 'Best strike', value: strike.target, detail: `${strike.what}${strike.km ? ` from ${strike.km.toLocaleString('en-US')} km away` : ''}: ${strike.fate}` });
   if (h.best) out.push({ label: 'Best kill', value: h.best.victim, detail: doer(h.best) });
-  if (h.longest && h.longest.tiles > 1) out.push({ label: 'Longest shot', value: `${h.longest.tiles} tiles`, detail: `${h.longest.victim}, ${doer(h.longest)}` });
+  if (strike === undefined && h.longest && h.longest.tiles > 1) out.push({ label: 'Longest shot', value: `${h.longest.tiles} tiles`, detail: `${h.longest.victim}, ${doer(h.longest)}` });
   if (h.driven) {
     out.push({
       label: 'Your driven kills',

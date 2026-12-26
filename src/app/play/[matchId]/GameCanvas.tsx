@@ -166,7 +166,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
    * Playtest 11 (phone): 'Leave skirmish' went straight to HQ, with no stats for a 25-minute match.
    * A skirmish left mid-battle now ends here on an after-action report (stats taken when it was left).
    */
-  const [forfeit, setForfeit] = useState<{ stats: MatchStatsRow[]; seconds: number; counted: boolean } | null>(null);
+  const [forfeit, setForfeit] = useState<{ stats: MatchStatsRow[]; seconds: number; counted: boolean; crisis: ReturnType<NonNullable<typeof ctrl.crisis>['leftReport']> } | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   // Players drawer visibility (a UI flag; its content comes from the HUD snapshot).
@@ -828,14 +828,14 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const opLines = isSkirmish && finished ? operationResultLines(history, config.matchId, skirmishSetup?.operation) : null;
   const resultLeads = [opLines?.operation, opLines?.campaign, nextChallengeLine ?? (finished && !crisis && hud.isWinner ? personalChallenge(ctrl.highlights) : null)].filter((l): l is string => !!l);
   const awards = <ServiceAwards awards={battleAwards(careerNow, config.matchId)} />;
-  const highlights = finished || showDefeat ? (
+  const highlights = finished || showDefeat || forfeit ? (
     <>
       {awards}
-      <MatchHighlights cards={highlightCards(ctrl.highlights)} />
+      <MatchHighlights cards={highlightCards(ctrl.highlights, ctrl.crisis ? ctrl.crisis.bestStrike : undefined)} />
     </>
   ) : null;
   const tip = !crisis && hud.matchStats && (finished ? resultsTone === 'loss' : showDefeat && !allianceAlive) ? defeatTip(hud.matchStats.find((row) => row.isLocal), hud.matchStats, ctrl.highlights, hud.credits) : null;
-  const forfeitTip = forfeit?.counted ? defeatTip(forfeit.stats.find((row) => row.isLocal), forfeit.stats, ctrl.highlights, hud.credits) : null;
+  const forfeitTip = forfeit?.crisis ? forfeit.crisis.tip : forfeit?.counted ? defeatTip(forfeit.stats.find((row) => row.isLocal), forfeit.stats, ctrl.highlights, hud.credits) : null;
   /** The same battle one level lower. */
   const easierAction: ResultAction[] =
     rematchEasier && easierSetup
@@ -1562,7 +1562,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 writeRecord(outcome);
                 // Paused for good (the dialog's own pause is undone when it closes) and no hotkeys.
                 ctrl.endLocally();
-                setForfeit({ stats: ctrl.statsNow(), seconds: hud.elapsedSeconds, counted: hud.elapsedSeconds >= SKIRMISH_FORFEIT_AFTER_S });
+                setForfeit({ stats: ctrl.statsNow(), seconds: hud.elapsedSeconds, counted: hud.elapsedSeconds >= SKIRMISH_FORFEIT_AFTER_S, crisis: ctrl.crisis?.leftReport() ?? null });
                 return;
               }
               leave();
@@ -1654,8 +1654,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           )}
 
           {!waiting && !finished && !isSkirmish && slowText && (
-            <HudNote role="status" tone="warn" className="max-w-full">
+            <HudNote role="status" tone="warn" className="flex max-w-full items-center gap-3">
               {slowText}
+              {hud.slowLine?.remove && (
+                <HudButton label="Remove" tone="danger" className="pointer-events-auto h-9 shrink-0 pointer-coarse:h-11" title="Ask that this person leaves the war: press twice" onClick={() => hud.slowLine?.remove && ctrl.crisis?.run({ do: 'remove', name: hud.slowLine.name, seatId: hud.slowLine.remove })} />
+              )}
             </HudNote>
           )}
 
@@ -1805,12 +1808,19 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             title={forfeit.counted ? 'Defeat' : crisis ? 'You left the war' : 'Skirmish left'}
             tone={forfeit.counted ? 'loss' : 'neutral'}
             body={
-              forfeit.counted
+              forfeit.crisis
+                ? `${forfeit.crisis.report.reason} ${forfeit.counted ? 'It counts as a loss.' : 'It is not counted against your record.'}`
+                : forfeit.counted
                 ? 'You gave up the battle: it counts as a loss. Here is how it stood.'
                 : 'You left the battle early: not counted against your record. Here is how it stood.'
             }
             roster={roster}
-            actions={[
+            actions={forfeit.crisis ? [
+              ...(rematch ? [{ label: 'Again', onClick: rematch, primary: true, launches: true }] : []),
+              { label: 'Another chair', onClick: changeSetup },
+              { label: 'Change sides', onClick: changeSides, launches: true },
+              { label: 'Main menu', onClick: () => navigateAway(exitHref) },
+            ] : [
               ...(rematch ? [{ label: 'Rematch', onClick: rematch, primary: true, launches: true }] : []),
               ...easierAction,
               { label: 'Change setup', onClick: changeSetup, primary: !rematch },
@@ -1818,8 +1828,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             ]}
             lead={forfeitTip && <p className={LEAD}>{forfeitTip}</p>}
           >
-            {awards}
-            <MatchStats rows={forfeit.stats} durationSeconds={forfeit.seconds} label="Left at" grouped={hud.statsGrouped} />
+            {forfeit.crisis && <CrisisReport report={forfeit.crisis.report} />}
+            {forfeit.crisis ? highlights : awards}
+            {!forfeit.crisis && <MatchStats rows={forfeit.stats} durationSeconds={forfeit.seconds} label="Left at" grouped={hud.statsGrouped} />}
           </ResultsOverlay>
         )}
 

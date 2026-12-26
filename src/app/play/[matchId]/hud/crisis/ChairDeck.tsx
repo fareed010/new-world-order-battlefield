@@ -20,6 +20,17 @@ function CabinetStrip({ crisis, onOpen, touch }: { crisis: CrisisHud; onOpen: ()
   );
 }
 
+/** The one best next step, whole: its price and what it costs are at its end. What the chair only waits for is no button. */
+export function NextLine({ next, touch, className = 'w-full', k = 'Z', onPress }: { next: NonNullable<CrisisHud['next']>; touch: boolean; className?: string; k?: string; onPress: () => void }) {
+  if (next.wait)
+    return (
+      <p role="status" className={`hud-note flex items-center ${touch ? 'min-h-11' : 'min-h-9'} ${className}`}>
+        <HudFact className="line-clamp-2">{next.text}</HudFact>
+      </p>
+    );
+  return <HudButton icon="play" label={next.text} k={k || undefined} tone="go" wrap className={`pointer-events-auto justify-start text-left ${touch ? 'h-auto min-h-11' : 'h-auto min-h-9'} py-1.5 ${className}`} onClick={onPress} />;
+}
+
 /** The line over the cards while one is armed: what it asks for, what it would mean there, and how many. */
 function Armed({ armed, desk, touch }: { armed: NonNullable<CrisisHud['armed']>; desk: CrisisDesk; touch: boolean }) {
   const tall = touch ? 'h-11' : 'h-8';
@@ -104,7 +115,7 @@ export default function ChairDeck({ crisis, desk, touch, narrow = false, folded 
     );
   // Just come in: the chair is on its way.
   if (!crisis.chair) return null;
-  if (folded) return crisis.next && <HudButton icon="play" label={crisis.next.text} k="Z" tone="go" className="pointer-events-auto h-11 w-full justify-start" onClick={() => (desk.doNext(), onChange())} />;
+  if (folded) return crisis.next && <NextLine next={crisis.next} touch onPress={() => (desk.doNext(), onChange())} />;
   return (
     <section aria-label={crisis.title} className={`pointer-events-auto flex w-full flex-col gap-1.5 ${narrow ? 'short:max-w-[calc(100%-68px)]' : ''}`} onClick={onChange}>
       {crisis.armed && <Armed armed={crisis.armed} desk={desk} touch={touch} />}
@@ -126,9 +137,7 @@ export default function ChairDeck({ crisis, desk, touch, narrow = false, folded 
             ))}
           </div>
         )}
-        {crisis.next && (
-          <HudButton icon="play" label={crisis.next.text} k="Z" tone="go" className={`w-full justify-start ${touch ? 'h-11' : 'h-9'}`} onClick={() => desk.doNext()} />
-        )}
+        {crisis.next && <NextLine next={crisis.next} touch={touch} onPress={() => desk.doNext()} />}
         <div className={`grid gap-1 ${narrow ? 'grid-cols-3 short:grid-flow-col short:grid-cols-none short:auto-cols-fr' : 'grid-flow-col auto-cols-fr'}`}>
           {crisis.cards.map((card, i) => (
             <button

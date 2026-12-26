@@ -6,6 +6,7 @@ import { CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_PRESIDENT, FLIGHTS, OPS, REQUEST_TI
 import { SUBTILES_PER_TILE } from '@/config/units';
 import { CHAIR_SHORT } from '@/lib/crisis';
 import type { TilePos } from '@/shared/types';
+import { cannot } from './advice';
 import type { Report } from './strikes';
 import { chairOf, countOf, distance, groundAt, placeWords, secondsOf, tileOf, type Crisis } from './view';
 
@@ -21,6 +22,8 @@ interface Asked {
 }
 
 const NEAR = 9;
+/** A bot has so long to find a way before it is said why there is none. */
+const TRIES_TICKS = 600;
 const WITH: Readonly<Partial<Record<AskId, (kind: FlightKind) => boolean>>> = {
   strike: (k) => FLIGHTS[k].damage > 0,
   raid: (k) => FLIGHTS[k].damage > 0,
@@ -57,7 +60,12 @@ export class AskWatch {
       const who = nameFor(c, a.chair);
       const text = this.answer(c, a);
       if (text) out.push({ text: `${who}: ${text}`, tone: 'ok', at: a.ask === 'money' ? null : a.target });
-      else if (c.view.tick - a.since < REQUEST_TICKS) return true;
+      const age = c.view.tick - a.since;
+      if (text || age < TRIES_TICKS) return !text;
+      // Whoever asked can help with the reason, or stop waiting.
+      const why = cannot(c, a);
+      if (why) out.push({ text: `${who} ${why}`, tone: 'warn', at: null });
+      else if (age < REQUEST_TICKS) return true;
       else out.push({ text: `${who} ${NOTHING[a.ask]}${a.ask === 'money' ? '' : ` ${where(c, a.target)}`}`, tone: 'warn', at: null });
       return false;
     });

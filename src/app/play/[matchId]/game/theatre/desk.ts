@@ -17,12 +17,12 @@ import { LinePace, byWeight, lineOf, sentenceOf } from './lines';
 import type { NextStep } from './nextStep';
 import { panelOf, type Panel } from './panels';
 import { isMuted, toggleMuted } from '@/lib/muted';
-import { reportOf, tallyKey, type CrisisReport } from './report';
+import { crisisTip, reportOf, tallyKey, type CrisisReport } from './report';
 import { planAttack } from './preview';
 import { chairTitle, countOf, crisisFor, heldChairs, middleOf, money, nameOf, placeName, purseOf, ready, secondsOf, whoHolds, foeWords, withThe, type Crisis } from './view';
 import { ASK_WORDS, aimWords } from './words';
 import { aimNow } from './aimNow';
-import { ATTACKS, HostWatch, StrikeWatch, type Report } from './strikes';
+import { ATTACKS, HostWatch, StrikeWatch, type BestStrike, type Report } from './strikes';
 
 /** Somebody is removed by a second press within this time. */
 const REMOVE_AGAIN_MS = 6_000;
@@ -84,7 +84,7 @@ export interface CrisisHud {
   will: readonly [number, number];
   /** `now`: what it waits for at this moment, short and in full. */
   aim: { name: string; short: string; how: string; share: number; /** Its line of now says all there is to say. */ counted: boolean; now: { met: boolean; short: string; full: string } } | null;
-  foeAim: { name: string; share: number } | null;
+  foeAim: { name: string; short: string; share: number } | null;
   secondsLeft: number;
   /** The chair on the screen, and all the seat holds. */
   chair: number;
@@ -93,7 +93,8 @@ export interface CrisisHud {
   purse: string;
   treasury: string | null;
   cards: CardHud[];
-  next: { text: string } | null;
+  /** `wait`: nothing to order, only what the chair waits for. */
+  next: { text: string; wait: boolean } | null;
   /** What the armed card asks for and what its place would mean. */
   armed: { label: string; ask: string; lines: { text: string; bad?: boolean }[]; count: number | null; most: number; withOne: { text: string; on: boolean } | null; aimed: boolean } | null;
   incoming: { id: number; what: string; place: string; seconds: number; at: TilePos }[];
@@ -234,7 +235,8 @@ export class CrisisDesk {
     const c = this.now();
     const s = c && this.steady.next(c);
     this.steady.done();
-    if (s) this.run(s.act);
+    if (s?.wait) this.host.notice(`Nothing to order this second. ${s.text}`);
+    else if (s) this.run(s.act);
     else this.host.notice('Nothing needs you this second: watch the front');
   }
 
@@ -477,9 +479,21 @@ export class CrisisDesk {
     for (const n of byWeight(news)) {
       if (n.side !== c.side && n.side !== -1) continue;
       if (n.kind === 'aim_done') this.celebrate(c, n.id as AimId, n.n === c.side);
-      if (OWN_NEWS.includes(n.kind) && (this.roles & OPS[n.id as OpId].chair) !== 0) this.report({ text: sentenceOf(c, n)!.replace(/\.$/, ''), tone: n.kind === 'op_done' ? 'ok' : 'err', at: n.x === undefined || n.y === undefined ? null : { x: n.x, y: n.y } });
-      const line = lineOf(c, n);
-      if (line && this.pace.allow(line.chair, tick, hz)) this.tell(line.chair ? `${CHAIR_SHORT[line.chair]} (bot)` : null, line.chair, line.text, line.at, line.foe);
+      if (OWN_NEWS.includes(n.kind) && (this.roles & OPS[n.id as OpId].chair) !== 0) this.report({ text: sentenceOf(c, n, this.soughtBy(n))!.replace(/\.$/, ''), tone: n.kind === 'op_done' ? 'ok' : 'err', at: n.x === undefined || n.y === undefined ? null : { x: n.x, y: n.y } });
+      const line = lineOf(c, n, this.soughtBy(n));
+      if (line && this.pace.allow(line.chair, tick, hz, n.kind)) this.tell(line.chair ? `${CHAIR_SHORT[line.chair]} (bot)` : null, line.chair, line.text, line.at, line.foe);
+    }
+  }
+
+  /** What each operation under way goes for: its news only knows the place. */
+  private readonly sought = new Map<string, string>();
+  private soughtBy(n: { id?: string; x?: number; y?: number }): string | null {
+    return this.sought.get(`${n.id}/${n.x}/${n.y}`) ?? null;
+  }
+  private seek(c: Crisis): void {
+    for (const o of c.view.ops) {
+      const foe = o.targetId === null ? undefined : c.foes.find((e) => e.id === o.targetId);
+      if (foe) this.sought.set(`${o.op}/${o.target.x}/${o.target.y}`, foeWords(c, foe));
     }
   }
 
@@ -497,6 +511,7 @@ export class CrisisDesk {
     for (const s of this.host.sim.state.seats) if (s.kind === 'human' && s.active && s.roles) this.posts.set(s.id, s.roles);
     const c = this.now();
     if (!c) return;
+    this.seek(c);
     const losses = this.toll.step(c);
     const answers = this.asksOut.busy ? this.asksOut.step(c) : [];
     if (quiet) return;
@@ -666,7 +681,7 @@ export class CrisisDesk {
       countries: [view.def.sides[c.side].countryId, view.def.sides[1 - c.side].countryId],
       will: [view.will[c.side], view.will[1 - c.side]],
       aim: aim && words ? { name: words.name, short: words.short, how: words.how, share: aim.progress / 100, counted: aim.id === 'disarm', now: aimNow(c, aim.id) } : null,
-      foeAim: foeAim ? { name: aimWords(view.def.sides[1 - c.side], foeAim.id).name, share: foeAim.progress / 100 } : null,
+      foeAim: foeAim ? { name: aimWords(view.def.sides[1 - c.side], foeAim.id).name, short: aimWords(view.def.sides[1 - c.side], foeAim.id).short, share: foeAim.progress / 100 } : null,
       secondsLeft: secondsOf(TIME_LIMIT_TICKS - view.tick),
       chair: this.chair,
       title: chairTitle(this.chair),
@@ -677,7 +692,7 @@ export class CrisisDesk {
         const price = priceOf(c, card);
         return { id: card.id, label: card.label, picture: card.picture, cost: price === null ? null : money(price), line: card.line(c), off: card.off(c) !== null, armed: this.armed?.id === card.id, next: next?.card === card.id };
       }),
-      next: next && { text: next.text },
+      next: next && { text: next.text, wait: next.wait === true },
       armed: this.armedHud(c),
       incoming: this.strikes(c, false, 3),
       outgoing: this.strikes(c, true, 2),
@@ -701,6 +716,17 @@ export class CrisisDesk {
       nowMs: now,
       report: reportOf(c, this.tally),
     };
+  }
+
+  /** How the war stood when this person left it, with a tip for the next one. */
+  leftReport(): { report: CrisisReport; tip: string } | null {
+    const c = this.now();
+    const report = c && reportOf(c, this.tally, true);
+    return c && report && { report, tip: crisisTip(c) };
+  }
+  /** The best strike this person sent, for the results. */
+  get bestStrike(): BestStrike | null {
+    return this.strikesOut.best;
   }
 
   /** The own side's will as a share, for sound and pictures. */

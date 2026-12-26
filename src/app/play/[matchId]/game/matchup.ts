@@ -3,7 +3,7 @@
  * a target, from the same tables the simulation uses (WARHEAD_VS, then the target's armour). Display
  * only: never read by the sim.
  */
-import { WARHEAD_VS, type DamageClass, type WarheadId } from '@/config/units';
+import { WARHEAD_VS, type DamageClass, type UnitDefinition, type WarheadId } from '@/config/units';
 
 export type AttackEffect = 'strong' | 'ok' | 'weak';
 
@@ -32,3 +32,12 @@ export const COUNTER_HINT: Readonly<Record<DamageClass, string>> = {
   air: 'rockets and anti-air beat aircraft',
   structure: 'artillery and tank guns beat buildings',
 };
+
+/** Which of a side's own ships beat a ship, in a sentence, or null: for ships the hint for land has no answer. */
+export function hunters(units: Readonly<Partial<Record<string, UnitDefinition>>>, cls: DamageClass, armor: number): string | null {
+  const names = Object.values(units).flatMap((u) => (u?.movement === 'naval' && u.weapon?.targets.includes('ground') && attackEffect([u.weapon.warhead], cls, armor) === 'strong' ? [`${u.name.toLowerCase()}s`] : []));
+  return names.length ? `${names.join(' and ')} beat them` : null;
+}
+
+/** "Destroyers barely scratch Submarines. Missile boats beat them." Both names in the plural. */
+export const weakText = (units: string, target: string, hint: string): string => `Weak matchup: ${units} barely scratch ${target}. ${hint[0].toUpperCase()}${hint.slice(1)}`;

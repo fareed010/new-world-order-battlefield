@@ -39,7 +39,7 @@ const SLOW_WORDS: Readonly<Partial<Record<WillCause, string>>> = { politics: 'Ne
 /** Of the costliest losses so many are kept for the list. */
 const KEPT = 6;
 
-export const percentOf = (points: number): string => `-${Math.max(1, Math.round(points / 10))}%`;
+export const percentOf = (points: number, sign: '-' | '+' = '-'): string => `${sign}${Math.max(1, Math.round(points / 10))}%`;
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 /** "Destroyer lost", "3 × Heavy Tank lost", "Destroyer lost, 2 × strike jet lost and more". */

@@ -307,6 +307,8 @@ check(shownCommanders({ name: 'Alpha', commanders: ['Ana', 'Ben'] }).join() === 
   check(gun.kills === 1 && best?.victim === name && best.unit === sim.getUnitDef(gun)!.name, `highlights: the kill is named (${JSON.stringify(best)})`);
   check(!!longest && longest.tiles >= 1 && longest.tiles <= 8 && driven === 0, 'highlights: the shot has its length, and nobody drove');
   check(!highlightCards(log.result).some((c) => c.value === '0'), 'highlights: a nought is no highlight (the next challenge invites to drive)');
+  const sea = highlightCards(log.result, { what: '6 drones', target: 'Kharg terminal', km: 410, fate: 'destroyed' });
+  check(sea[0].label === 'Best strike' && sea[0].detail === '6 drones from 410 km away: destroyed' && !sea.concat(highlightCards(log.result, null)).some((c) => c.label === 'Longest shot'), 'highlights: a World Crisis has its best strike, not the longest shot');
   check(highlightCards({ best: null, longest: null, driven: 0, drove: false, tally: emptyTally() }).length === 0, 'highlights: a match without a kill shows none');
   check(personalChallenge({ ...log.result, driven: 5 }).includes('10 driven kills'), 'challenge: one step beyond what was reached');
   const tallied = log.result.tally.units[gun.typeId];

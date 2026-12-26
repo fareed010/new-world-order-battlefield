@@ -2,13 +2,15 @@
  * What the news of a World Crisis sound like: a line of a chair in the side's talk ("Navy (bot): We lost a ship at sea."), or a
  * line of the war itself. Bots speak without the network: every client makes the same lines from the same news. Pure.
  */
-import { CHAIR_FINANCE, CHAIR_TITLES, FLIGHTS, type AskId, type FlightKind, type NewsKind } from '@/config/theatre';
+import { CHAIR_FINANCE, CHAIR_TITLES, FLIGHTS, INFLUENCE, type AskId, type FlightKind, type NewsKind } from '@/config/theatre';
 import type { TheatreNews } from '@/engine/theatre/news';
 import { AIM_WORDS, ASK_WORDS, aimWords } from './words';
-import { chairOf, countOf, distance, foeWords, middleOf, placeWords, withThe, type Crisis, type Foe, type PlaceWords } from './view';
+import { chairOf, countOf, distance, foeWords, groundAt, middleOf, nearWords, placeWords, withThe, type Crisis, type Foe, type PlaceWords } from './view';
 
 /** What a sentence may be made of. */
 interface Told extends PlaceWords {
+  /** "near Shiraz": where there is nothing with a name. */
+  near: string;
   n: number;
   /** "6 drones", when the news is about something that flies. */
   what: string;
@@ -19,21 +21,26 @@ interface Told extends PlaceWords {
   id: string;
   /** The enemy's base, ship or launcher that is there: "their submarine off Chabahar". */
   thing: string | null;
+  /** The neighbour on whose ground it is. */
+  state: string | null;
+  /** What an operation looked for: "their submarine off Chabahar". */
+  sought: string | null;
   /** The chair that has it to say. */
   chair: number;
 }
 type Say = (t: Told) => string;
+const capital = (s: string) => s && s[0].toUpperCase() + s.slice(1);
 
 /** What became of an operation. Every OP_ID has its lines (__checks__/desk.ts). */
 export const OP_LINES: Readonly<Record<string, readonly [worked: Say, failed: Say]>> = {
   sabotage: [({ name }) => (name ? `Our team shut down ${name}` : 'Our team shut down their base'), ({ where }) => `Our raid ${where} failed`],
   spot: [({ where }) => `Our watch team is in place ${where}`, ({ where }) => `Our watch team did not get through ${where}`],
   rescue: [() => 'We have the crew', ({ where }) => `We could not reach the crew ${where}`],
-  satellite: [({ name }) => `We have fresh satellite pictures${name ? ` of ${name}` : ''}`, () => 'The satellite saw nothing'],
+  satellite: [({ name, near }) => `We have fresh satellite pictures ${name ? `of ${name}` : `from ${near}`}`, () => 'The satellite saw nothing'],
   trace: [({ name, where }) => `We found launchers ${name ? `near ${name}` : where}`, () => 'We listened and found no launcher'],
-  influence: [() => 'Our friends next door speak for us now', () => 'Our people next door were turned away'],
+  influence: [({ state }) => `${state ?? 'Next door'}: our friends speak for us, goodwill +${INFLUENCE.own}`, ({ state }) => `${state ?? 'Next door'}: our people were caught, goodwill -${INFLUENCE.caught}`],
   decoy: [({ where }) => `The false launcher stands ${where}`, ({ where }) => `The false launcher ${where} was not finished`],
-  confirm: [({ thing }) => (thing ? `We found ${thing}: strike now` : 'We found what you look for: strike now'), ({ where }) => `There was nothing ${where}`],
+  confirm: [({ thing }) => (thing ? `We found ${thing}: strike now` : 'We found what you look for: strike now'), ({ sought, near }) => (sought ? `${capital(sought)} is not there any more` : `We found nothing ${near}`)],
   guide: [({ name, thing }) => `Our team guides strikes onto ${name ?? thing ?? 'their base'}`, () => 'Our team could not guide the strike'],
   alert: [({ where }) => `Our batteries are on alert ${where}`, () => 'The alert came too late'],
   counter_spy: [() => 'Our bases are guarded against spies', () => 'The guard against spies came too late'],
@@ -94,8 +101,6 @@ function nameIn(c: Crisis, id: string, whose: number): string {
   return side < 0 ? '' : withThe(c.sim.state.players[side]?.name ?? '');
 }
 
-const capital = (s: string) => s && s[0].toUpperCase() + s.slice(1);
-
 const FOUND_TILES = 5;
 /** What is known of the enemy at a place: a ship or launcher before a base. */
 function foundAt(c: Crisis, at: { x: number; y: number }): Foe | null {
@@ -104,7 +109,7 @@ function foundAt(c: Crisis, at: { x: number; y: number }): Foe | null {
 }
 
 /** The sentence for one piece of news, whoever says it, or null when there is none. */
-export function sentenceOf(c: Crisis, n: TheatreNews): string | null {
+export function sentenceOf(c: Crisis, n: TheatreNews, sought: string | null = null): string | null {
   const say = WAR[n.kind] ?? SPOKEN[n.kind];
   if (!say) return null;
   const id = n.id ?? '';
@@ -112,7 +117,8 @@ export function sentenceOf(c: Crisis, n: TheatreNews): string | null {
   const count = n.n ?? 1;
   const ours = n.kind === 'low_will' ? c.view.def.sides[c.side].countryId === id : n.side === -1 && n.n === c.side;
   const thing = n.x === undefined || n.y === undefined ? null : foundAt(c, { x: n.x, y: n.y });
-  return capital(say({ ...place, thing: thing && foeWords(c, thing), n: count, what: id in FLIGHTS ? countOf(count, id as FlightKind) : `${count}`, about: nameIn(c, id, n.side === -1 ? (n.n ?? c.side) : c.side), ours, id, chair: n.chair }));
+  const g = n.x === undefined || n.y === undefined ? null : groundAt(c, { x: n.x, y: n.y });
+  return capital(say({ ...place, near: g ? nearWords(c, { x: n.x!, y: n.y! }) : place.where, state: g?.kind === 'state' ? capital(withThe(g.state.name)) : null, sought, thing: thing && foeWords(c, thing), n: count, what: id in FLIGHTS ? countOf(count, id as FlightKind) : `${count}`, about: nameIn(c, id, n.side === -1 ? (n.n ?? c.side) : c.side), ours, id, chair: n.chair }));
 }
 
 export interface CrisisLine {
@@ -125,7 +131,7 @@ export interface CrisisLine {
 }
 
 /** The line for one piece of news, or null when nothing is said about it. The own chair's news are no line: he did it himself. */
-export function lineOf(c: Crisis, n: TheatreNews): CrisisLine | null {
+export function lineOf(c: Crisis, n: TheatreNews, sought: string | null = null): CrisisLine | null {
   const at = n.x === undefined || n.y === undefined ? null : { x: n.x, y: n.y };
   if (WAR[n.kind]) return { chair: 0, text: sentenceOf(c, n)!, at };
   if (n.chair === 0) return null;
@@ -134,7 +140,7 @@ export function lineOf(c: Crisis, n: TheatreNews): CrisisLine | null {
   if (n.kind === 'chair_bot') return { chair: 0, text: `A bot took over ${chairWord(n.chair)}.`, at: null };
   if (!holder || !holder.bot) return null;
   if (n.kind === 'request' && n.id && n.id in ASK_WORDS) return n.id === 'money' ? null : { chair: n.chair, text: `Understood: ${ASK_WORDS[n.id as AskId].yes} ${named(placeWords(c, at ?? c.look))}.`, at };
-  const text = sentenceOf(c, n);
+  const text = sentenceOf(c, n, sought);
   if (text === null) return null;
   const foe = n.kind === 'op_done' && n.id === 'confirm' && at ? foundAt(c, at)?.id : undefined;
   return { chair: n.chair, text, at, ...(foe === undefined ? {} : { foe }) };
@@ -150,15 +156,22 @@ export const byWeight = (news: readonly TheatreNews[]): TheatreNews[] => {
   return [...news].sort((a, b) => weight(a) - weight(b));
 };
 
+/** What stays true for long is not said again and again. */
+const RARELY_S: Partial<Record<NewsKind, number>> = { out_of_stock: 120 };
+
 /** At most one line a chair every 8 s and one in all every 2 s (section 5); what comes too soon is dropped, it would be old news. */
 export class LinePace {
   private readonly last = new Map<number, number>();
   private any = -Infinity;
-  allow(chair: number, tick: number, hz: number): boolean {
+  private readonly rare = new Map<NewsKind, number>();
+  allow(chair: number, tick: number, hz: number, kind?: NewsKind): boolean {
     if (tick - this.any < 2 * hz) return false;
+    const pause = kind && (RARELY_S[kind] ?? 0) * hz;
+    if (kind && pause && tick - (this.rare.get(kind) ?? -Infinity) < pause) return false;
     if (chair !== 0 && tick - (this.last.get(chair) ?? -Infinity) < 8 * hz) return false;
     this.any = tick;
     this.last.set(chair, tick);
+    if (kind && pause) this.rare.set(kind, tick);
     return true;
   }
 }

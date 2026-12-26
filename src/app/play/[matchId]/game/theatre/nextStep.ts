@@ -24,19 +24,22 @@ import type { FlightView } from '@/engine/theatre/view';
 import { harmTo, planAttack } from './preview';
 import { FLIGHT_WORDS, countOf, defendersAt, distance, foeWords, isDown, launchers, middleOf, money, nameOf, placeName, purseOf, ready, refusal, share, tileOf, withThe, type Crisis, type Foe } from './view';
 import { ASK_WORDS } from './words';
-import { counters, describe, march, wishStep, wishes, type Wish } from './advice';
+import { counters, describe, fitShips, march, wishStep, wishes, type Wish } from './advice';
 
 export interface NextStep {
   text: string;
   act: Act;
   /** The card it belongs to is lit as well. */
   card?: string;
+  /** Nothing to order now: this is what the chair waits for, and no button. */
+  wait?: boolean;
 }
 
 const step = (text: string, cmd: LocalCommand, card?: string, said?: string): NextStep => ({ text, act: { do: 'command', cmds: [cmd], said }, card });
 /** The step, if the match would take its order now. */
 const offer = (c: Crisis, text: string, order: LocalCommand & TheatreOrder, card: string): NextStep | null => (refusal(c, order) === null ? step(text, order, card) : null);
 const open = (text: string, panel: PanelKind, card?: string): NextStep => ({ text, act: { do: 'panel', panel }, card });
+const wait = (text: string, panel: PanelKind, card?: string): NextStep => ({ ...open(text, panel, card), wait: true });
 
 /** A strike the step has offered already. */
 export interface Aimed {
@@ -81,6 +84,20 @@ const WORTH_PCT = 45;
 const LAST_PCT = 25;
 /** The least that goes out as a wave of its own. */
 const WAVE: Readonly<Record<StockId, number>> = { drone: 4, cruise: 2, ballistic: 2, strike_jet: 2, fighter: 2, recon_drone: 1 };
+/** What is slow meets patrols, batteries on alert and some nobody knew of: of the drones and cruise missiles that pass the known ones so many percent arrive (16 matches). */
+const SLOW_PCT = 62;
+/** How many of a part should arrive. */
+const arriving = (p: StrikePart): number => (p.through * (p.kind === 'drone' || p.kind === 'cruise' ? SLOW_PCT : 100)) / 10_000;
+/** A wave goes when at least one in so many of it should arrive. */
+const ONE_IN = 3;
+const arrives = (p: StrikePart): boolean => arriving(p) * ONE_IN >= p.count;
+/** Other targets are looked for so many times when the air defence of the best is too strong. */
+const TRIES = 5;
+/** ": about 4 get through", where more than a few are likely to be stopped. */
+const forecast = (p: StrikePart): string => {
+  const n = Math.max(1, Math.round(arriving(p)));
+  return n * 10 >= p.count * 9 ? '' : `: about ${n} get${n === 1 ? 's' : ''} through`;
+};
 /** For this long after the first weapon others are offered to arrive with it. */
 const JOIN_TICKS = 160;
 /** The share of what is loaded that one press may send. */
@@ -157,7 +174,7 @@ function attack(c: Crisis, near: TilePos | null, hold: Aimed | null): NextStep |
     const what = countOf(part.count, part.kind);
     const harm = harmTo(c, { x, y });
     return step(
-      first ? `Add ${what}: arrive with the ${FLIGHT_WORDS[first.kind][1]}` : `Send ${what} to ${foe ? foeWords(c, foe) : placeName(c, { x, y })}${harm ? `. ${harm.name}: goodwill -${harm.standing}` : ''}`,
+      first ? `Add ${what}: arrive with the ${FLIGHT_WORDS[first.kind][1]}` : `Send ${what} to ${foe ? foeWords(c, foe) : placeName(c, { x, y })}${forecast(part)}${harm ? `. ${harm.name}: goodwill -${harm.standing}` : ''}`,
       { type: 'LAUNCH', sourceIds: part.sourceIds, weapon: part.kind, count: part.count, target: { x, y }, targetId: id, ...(first ? { withId: first.id } : {}) },
       fleet ? 'cruise_strike' : CARDS[part.kind],
       `${what} on the way`,
@@ -172,14 +189,31 @@ function attack(c: Crisis, near: TilePos | null, hold: Aimed | null): NextStep |
   }
   const skip = new Set(going.map((f) => f.targetId!));
   const again = hold && !near && !skip.has(hold.targetId) ? planStrike(ctx, sources, SHARE_PCT, 1, { id: hold.targetId }) : null;
-  const same = again?.parts.find((p) => p.kind === hold!.weapon && p.count >= WAVE[p.kind]);
+  const same = again?.parts.find((p) => p.kind === hold!.weapon && p.count >= WAVE[p.kind] && arrives(p));
   if (again && same) return send(again, same);
-  const best = (near && planStrike(ctx, sources, SHARE_PCT, 1, { at: near })) || planStrike(ctx, sources, SHARE_PCT, WORTH_PCT, { skip }) || planStrike(ctx, sources, SHARE_PCT, LAST_PCT, { skip });
-  // A few that are shot down one by one empty the store for nothing: a small wave waits for more.
-  const part = best?.parts.find((p) => p.count >= WAVE[p.kind]) ?? (asks ? best?.parts[0] : undefined);
-  if (best && part) return send(best, part);
-  const small = best?.parts[0];
-  return small ? open(`Next wave: ${small.count} of ${WAVE[small.kind]} ${FLIGHT_WORDS[small.kind][1]} are loaded`, 'targets') : null;
+  // A few that are shot down one by one empty the store for nothing: a small wave waits for more, and one that would not arrive for a larger one.
+  const wave = (s: Strike | null, least: boolean) => s?.parts.find((p) => arrives(p) && (!least || p.count >= WAVE[p.kind]));
+  let weak: Strike | null = null;
+  const wished = near && planStrike(ctx, sources, SHARE_PCT, 1, { at: near });
+  if (wished) {
+    const part = wave(wished, true) ?? wave(wished, false);
+    if (part) return send(wished, part);
+    weak = wished;
+  }
+  for (const least of [WORTH_PCT, LAST_PCT])
+    for (let i = 0; i < TRIES; i++) {
+      const strike = planStrike(ctx, sources, SHARE_PCT, least, { skip });
+      if (!strike) break;
+      const part = wave(strike, true);
+      if (part) return send(strike, part);
+      weak ??= strike;
+      skip.add(strike.target.id);
+    }
+  const small = weak?.parts[0];
+  if (!weak || !small) return null;
+  if (small.count < WAVE[small.kind]) return wait(`Next wave: ${small.count} of ${WAVE[small.kind]} ${FLIGHT_WORDS[small.kind][1]} are loaded`, 'targets');
+  const foe = c.foes.find((e) => e.id === weak.target.id);
+  return wait(`Loading a larger wave: ${foe ? foeWords(c, foe) : 'their air defence'} would stop most of ${countOf(small.count, small.kind)}`, 'targets');
 }
 
 /** Ground for a battery beside the own base that matters most and is guarded least. */
@@ -252,6 +286,9 @@ function finance(c: Crisis): NextStep | null {
     const amount = Math.min(5_000, Math.floor(view.treasury / 100) * 100);
     return step(`Give the Air Forces ${money(amount)}: their stores are empty`, { type: 'GRANT_FUNDS', chair: CHAIR_AIR, amount }, 'grant');
   }
+  const boat = c.sim.findPlayer(c.nationId)?.techTree.units.missile_boat?.cost ?? 0;
+  const lacks = Math.ceil((boat - purseOf(c, CHAIR_NAVY)) / 100) * 100;
+  if (lacks > 0 && view.treasury >= lacks && !fitShips(c).length) return step(`Give the Navy ${money(lacks)}: it has no ship left`, { type: 'GRANT_FUNDS', chair: CHAIR_NAVY, amount: lacks }, 'grant');
   if (view.states.filter((s) => s.pact[c.side]).length < PACT.most)
     for (const s of [...view.states].sort((a, b) => b.standing[c.side] - a.standing[c.side])) {
       const trade = s.pact[c.side] ? null : offer(c, `Trade with ${s.name}`, { type: 'TRADE_PACT', stateId: s.id, on: true }, 'trade');
@@ -347,7 +384,7 @@ function idleArmy(c: Crisis, land: readonly Entity[]): NextStep | null {
   return away && step(away.text, away.order);
 }
 
-function ground(c: Crisis): NextStep | null {
+function ground(c: Crisis, _: Aimed | null, goal: string | null): NextStep | null {
   const asked = request(c);
   const land = c.own.filter((e) => e.kind === 'unit' && !e.naval && e.layer === 'ground' && e.transportId === null && c.sim.getUnitDef(e)?.duty === CHAIR_GROUND);
   if (asked && (asked.ask === 'hold' || asked.ask === 'land')) {
@@ -370,7 +407,7 @@ function ground(c: Crisis): NextStep | null {
     return press(c, `${text} at ${nameOf(c, base)}`, id);
   }
   const abroad = cardOf(CHAIR_GROUND, 'landing_group')!;
-  return (abroad.off(c) ? null : press(c, 'Order a landing group', 'landing_group')) ?? askMoney(c, buildersOf(c, 'rifleman').length ? 700 : (priceOf(c, abroad) ?? 700)) ?? teamwork(c) ?? saving(c) ?? idleArmy(c, land);
+  return (abroad.off(c) ? null : press(c, 'Order a landing group', 'landing_group')) ?? askMoney(c, buildersOf(c, 'rifleman').length ? 700 : (priceOf(c, abroad) ?? 700)) ?? teamwork(c) ?? idleArmy(c, land) ?? saving(c, goal);
 }
 
 /** Mines in a strait the own ships hold otherwise. */
@@ -389,14 +426,13 @@ function clearStrait(c: Crisis): NextStep | null {
 const FIT = 0.5;
 
 function navy(c: Crisis, hold: Aimed | null): NextStep | null {
-  const ships = c.own.filter((e) => e.kind === 'unit' && e.naval && c.sim.getUnitDef(e)?.duty === CHAIR_NAVY);
   const asked = request(c);
   if (asked && asked.ask !== 'strike') {
-    const go = sendUnits(c, ships.filter((e) => e.typeId !== 'carrier' && share(e) >= FIT), asked.target, `${ASK_WORDS[asked.ask].short}: ${placeName(c, asked.target)}`);
+    const go = sendUnits(c, fitShips(c), asked.target, `${ASK_WORDS[asked.ask].short}: ${placeName(c, asked.target)}`);
     if (go) return go;
   }
   const strike = attack(c, asked?.ask === 'strike' ? asked.target : null, hold);
-  if (asked && strike) return strike;
+  if (asked && strike?.act.do === 'command') return strike;
   const sweep = clearStrait(c);
   if (sweep) return sweep;
   return (strike?.act.do === 'command' ? strike : null) ?? fromBot(c, thinkNavy) ?? press(c, 'Order a missile boat', 'missile_boat') ?? askMoney(c, 600) ?? teamwork(c) ?? strike;
@@ -434,7 +470,7 @@ function refillAir(c: Crisis): NextStep | null {
   return null;
 }
 
-function special(c: Crisis): NextStep | null {
+function special(c: Crisis, _: Aimed | null, goal: string | null): NextStep | null {
   for (const crew of c.view.crews) {
     const go = offer(c, `Bring the crew near ${placeName(c, crew)} home`, { type: 'RUN_OP', op: 'rescue', targetId: crew.id, target: { x: crew.x, y: crew.y } }, 'rescue');
     if (go) return go;
@@ -447,13 +483,13 @@ function special(c: Crisis): NextStep | null {
   if (raid && prey) return step(`Sabotage ${nameOf(c, prey)}`, raid, 'sabotage');
   const go = wanted && offer(c, `Sabotage ${nameOf(c, wanted)}`, { type: 'RUN_OP', op: 'sabotage', targetId: wanted.id, target: middleOf(wanted) }, 'sabotage');
   if (go) return go;
-  return fromBot(c, thinkSpecial) ?? moreForTeams(c) ?? askMoney(c, OPS.sabotage.cost) ?? teamwork(c) ?? saving(c) ?? teamsNow(c);
+  return fromBot(c, thinkSpecial) ?? moreForTeams(c) ?? askMoney(c, OPS.sabotage.cost) ?? teamwork(c) ?? saving(c, goal) ?? teamsNow(c);
 }
 
 /** Nothing to order: what the teams wait for. */
 function teamsNow(c: Crisis): NextStep {
   const out = c.view.ops.filter((o) => OPS[o.op].chair === CHAIR_SPECIAL).length;
-  return open(out ? `${out} of ${OPS_AT_ONCE} teams are out: see the raids` : 'No quiet way in now: see what stands guard', 'raids');
+  return wait(out ? `${out} of ${OPS_AT_ONCE} teams are out: see the raids` : 'No quiet way in now: see what stands guard', 'raids');
 }
 
 /** Beyond what its bot does: strikes that are under way are guided in, and a team goes to look at what is worth a strike and not guarded. */
@@ -504,23 +540,26 @@ function intel(c: Crisis): NextStep | null {
   return fromBot(c, thinkIntel) ?? eyes(c) ?? askMoney(c, OPS.trace.cost) ?? teamwork(c);
 }
 
-/** Nothing to decide for now: what this chair saves for, and how far it is. */
-function saving(c: Crisis): NextStep | null {
+/** Nothing to decide for now: what this chair saves for, and how far it is. What was named once stays the goal until it can be had. */
+function saving(c: Crisis, goal: string | null): NextStep | null {
   const purse = purseOf(c, c.chair);
-  const wish = (CHAIR_DECKS[c.chair] ?? []).map((card) => ({ card, price: priceOf(c, card) ?? 0 })).filter((q) => q.price > purse).sort((a, b) => a.price - b.price)[0];
-  return wish ? open(`Saving for ${wish.card.label.toLowerCase()}: ${money(purse)} of ${money(wish.price)}`, FIRST_PANEL[c.chair]) : null;
+  const wants = (CHAIR_DECKS[c.chair] ?? []).map((card) => ({ card, price: priceOf(c, card) ?? 0 })).filter(({ card, price }) => price > 0 && (/^Need /.test(card.off(c) ?? '') || (card.id === goal && card.off(c) === null)));
+  const wish = wants.find((q) => q.card.id === goal) ?? wants.sort((a, b) => a.price - b.price)[0];
+  if (!wish) return null;
+  if (wish.price <= purse) return { text: `${wish.card.label}, ${money(wish.price)}: choose the place`, act: wish.card.press(c), card: wish.card.id };
+  return wait(`Saving for ${wish.card.label.toLowerCase()}: ${money(purse)} of ${money(wish.price)}`, FIRST_PANEL[c.chair], wish.card.id);
 }
 
 /** Nothing to order and nothing to save for: what stands in the way, in the words of the chair's first card. */
 function held(c: Crisis): NextStep | null {
   for (const card of CHAIR_DECKS[c.chair] ?? []) {
     const why = card.off(c);
-    if (why) return open(`${card.label}: ${why[0].toLowerCase()}${why.slice(1)}`, FIRST_PANEL[c.chair]);
+    if (why) return wait(`${card.label}: ${why[0].toLowerCase()}${why.slice(1)}`, FIRST_PANEL[c.chair]);
   }
   return null;
 }
 
-const STEPS: Readonly<Record<number, (c: Crisis, hold: Aimed | null) => NextStep | null>> = {
+const STEPS: Readonly<Record<number, (c: Crisis, hold: Aimed | null, goal: string | null) => NextStep | null>> = {
   [CHAIR_PRESIDENT]: president,
   [CHAIR_DEFENCE]: defence,
   [CHAIR_FINANCE]: finance,
@@ -531,5 +570,5 @@ const STEPS: Readonly<Record<number, (c: Crisis, hold: Aimed | null) => NextStep
   [CHAIR_INTEL]: intel,
 };
 
-/** What this chair should do now, or null when waiting is right. `hold`: the target offered a moment ago is offered on while it can be struck. */
-export const nextStep = (c: Crisis, hold: Aimed | null = null): NextStep | null => (chairIndex(c.chair) < 0 || c.sim.state.phase !== 'running' ? null : (STEPS[c.chair]?.(c, hold) ?? saving(c) ?? held(c)));
+/** What this chair should do now, or null when waiting is right. `hold`: the target offered a moment ago is offered on while it can be struck. `goal`: the card the chair saves for. */
+export const nextStep = (c: Crisis, hold: Aimed | null = null, goal: string | null = null): NextStep | null => (chairIndex(c.chair) < 0 || c.sim.state.phase !== 'running' ? null : (STEPS[c.chair]?.(c, hold, goal) ?? saving(c, goal) ?? held(c)));

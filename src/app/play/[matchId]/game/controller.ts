@@ -20,7 +20,7 @@
  */
 
 import { WARHEAD_MATCHUP, type DamageClass, type UnitDefinition, type WarheadId } from '@/config/units';
-import { COUNTER_HINT, attackEffect, type AttackEffect } from './matchup';
+import { COUNTER_HINT, attackEffect, hunters, weakText, type AttackEffect } from './matchup';
 import { reducedMotionNow } from '@/app/shell/motion';
 import { describePassive, type ResolvedStructure } from '@/config/countries';
 import {
@@ -507,7 +507,7 @@ export interface HudSnapshot {
   bufferedTicks: number;
   waitingFor: string[];
   /** Online, below real time: whose line holds the match back (a name, or this seat's own), else null. */
-  slowLine: { name: string; own: boolean } | null;
+  slowLine: { name: string; own: boolean; /** World Crisis: this seat's line has been slow for so long that he can be asked to leave. */ remove: PlayerId | null } | null;
   /**
    * Seconds left of the relay's disconnect grace for the waited-on seats it holds (WAITING.away):
    * after it a disconnected commander's seat is released and the match goes on. Null when not
@@ -995,6 +995,9 @@ interface Placement {
 
 /** The chairs that command ships, vehicles and people. */
 const ARMY_CHAIRS = CHAIR_GROUND | CHAIR_NAVY | CHAIR_SPECIAL;
+
+/** A line slow for so long is worth the question whether its owner should leave. */
+const SLOW_REMOVE_MS = 20_000;
 
 export class GameController {
   readonly sim: Simulation;
@@ -3665,7 +3668,7 @@ export class GameController {
     const target = e.kind === 'structure' ? (this.sim.getStructureDef(e)?.name ?? 'this target') : (this.sim.getUnitDef(e)?.name ?? 'this target');
     return {
       effect,
-      weakText: `Weak matchup: ${first ?? 'these units'} barely scratch ${target}. ${COUNTER_HINT[cls].replace(/^./, (c) => c.toUpperCase())}`,
+      weakText: weakText(first === null ? 'these units' : pluralUnit(first, 2), pluralUnit(target, 2), (e.kind === 'unit' && e.naval && hunters(this.sim.findPlayer(this.localNationId)?.techTree.units ?? {}, cls, e.armor)) || COUNTER_HINT[cls]),
       key: `${first}|${target}`,
     };
   }
@@ -4456,6 +4459,9 @@ export class GameController {
     this.cam.y = y - off.y;
     clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
   }
+
+  /** Whose line has slowed the match since when. */
+  private slowSince: { seat: PlayerId; ms: number } | null = null;
 
   /** How much larger than CSS px the picture over a ridden unit is drawn: 1, or HUD_SCALE on a large screen. */
   private rideScale = 1;
@@ -7712,14 +7718,21 @@ export class GameController {
       const nation = nationOfSeat(this.config, id);
       return nation === this.localNationId ? (sim.findSeat(id)?.name ?? nameOf(nation)) : nameOf(nation);
     };
+    // In a World Crisis a country has eight people: it is a person who is waited for, not Iran.
+    const whoIs = (id: PlayerId) => {
+      const post = this.crisis?.postOf(id)?.post;
+      const name = this.crisis && sim.findSeat(id)?.name;
+      return name ? (post ? `${name} (${post})` : name) : seatName(id);
+    };
     const waitingFor: string[] = [
       ...new Set(
         (relaySnap.waiting?.waitingFor ?? [])
           .filter((id) => id !== this.localSeatId)
-          .map(seatName),
+          .map(whoIs),
       ),
     ];
     const { slowSeat } = this.loop;
+    if (slowSeat !== this.slowSince?.seat) this.slowSince = slowSeat === null ? null : { seat: slowSeat, ms: performance.now() };
     // Count down only for waited-on seats the relay holds in their disconnect grace (WAITING.away):
     // a seat that is connected but slow is not on a timer, so no countdown is promised for it.
     const waitingMsg = relaySnap.waiting;
@@ -8203,7 +8216,7 @@ export class GameController {
       // The relay names seats: a co-seat of our own nation is shown by its seat name, other seats by
       // their nation (each name once).
       waitingFor,
-      slowLine: slowSeat === null ? null : { name: seatName(slowSeat), own: slowSeat === this.localSeatId },
+      slowLine: slowSeat === null ? null : { name: whoIs(slowSeat), own: slowSeat === this.localSeatId, remove: this.crisis && slowSeat !== this.localSeatId && this.slowSince && performance.now() - this.slowSince.ms > SLOW_REMOVE_MS ? slowSeat : null },
       waitingGraceS,
       waitingStallS,
       waitingElapsedS,

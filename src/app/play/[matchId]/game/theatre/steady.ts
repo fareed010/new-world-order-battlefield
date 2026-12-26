@@ -25,12 +25,15 @@ const isUrgent = (s: NextStep | null): boolean => {
 };
 
 export class SteadyStep {
+  /** What a chair saves for stays the same until it has it. */
+  private goal: { chair: number; card: string } | null = null;
   private held: { step: NextStep; key: string; chair: number; since: number } | null = null;
 
   next(c: Crisis): NextStep | null {
     const { held } = this;
     const hold = held && held.chair === c.chair && c.view.tick - held.since < HOLD_TICKS ? held : null;
-    const fresh = nextStep(c, hold && aimedAt(hold.step));
+    const fresh = nextStep(c, hold && aimedAt(hold.step), this.goal?.chair === c.chair ? this.goal.card : null);
+    if (fresh?.wait && fresh.card) this.goal = { chair: c.chair, card: fresh.card };
     const key = fresh && keyOf(fresh);
     if (held && fresh && key === held.key && held.chair === c.chair) {
       held.step = fresh;
@@ -43,6 +46,7 @@ export class SteadyStep {
 
   /** It was taken: the next may be another. */
   done(): void {
+    if (!this.held?.step.wait && this.held?.step.card === this.goal?.card) this.goal = null;
     this.held = null;
   }
 

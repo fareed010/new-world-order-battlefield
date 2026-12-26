@@ -159,15 +159,42 @@ export function placeWords(c: Pick<Crisis, 'view' | 'side'>, t: TilePos): PlaceW
 }
 
 const TOWN_TILES = 45;
+const BASE_WORDS = / (?:(?:naval|air|army) base|garrison|terminal)$/;
 /** "off Chabahar", "near Shiraz": for what has no name of its own. Behind a sentence, like PlaceWords.where. */
 export function nearWords(c: Pick<Crisis, 'view' | 'side'>, t: TilePos): string {
   const near = c.view.def.sites.map((s) => ({ s, d: distance(s, t) })).sort((a, b) => a.d - b.d)[0];
   const sea = groundAt(c, t).kind === 'sea';
   if (!near || near.d > TOWN_TILES) return placeWords(c, t).where;
-  return `${sea ? 'off' : 'near'} ${withThe(near.s.name.replace(/ (?:(?:naval|air|army) base|garrison|terminal)$/, ''))}`;
+  return `${sea ? 'off' : 'near'} ${withThe(near.s.name.replace(BASE_WORDS, ''))}`;
 }
-/** A base by its name, a ship or launcher by what it is and where: "their submarine off Chabahar". Fits behind "to". */
-export const foeWords = (c: Pick<Crisis, 'view' | 'sim' | 'side'>, e: Readonly<Foe>): string => (e.kind === 'structure' ? withThe(nameOf(c, e)) : `their ${nameOf(c, e).toLowerCase()} ${nearWords(c, middleOf(e))}`);
+/** The town a tile is nearest to, or null where there is none. */
+function townOf(c: Pick<Crisis, 'view'>, t: TilePos): string | null {
+  const near = c.view.def.sites.map((s) => ({ s, d: distance(s, t) })).sort((a, b) => a.d - b.d)[0];
+  return near && near.d <= TOWN_TILES ? near.s.name.replace(BASE_WORDS, '') : null;
+}
+/** The launchers of a match that were named so far, by their town: the second at Shiraz stays the second. */
+const launcherNumbers = new WeakMap<Simulation, Map<string, number[]>>();
+function launcherName(c: Pick<Crisis, 'view' | 'sim' | 'side'>, e: Readonly<Foe>): { town: string | null; no: string } {
+  const town = townOf(c, middleOf(e));
+  let all = launcherNumbers.get(c.sim);
+  if (!all) launcherNumbers.set(c.sim, (all = new Map()));
+  const key = `${c.side}/${town}`;
+  const ids = all.get(key) ?? [];
+  if (!all.has(key)) all.set(key, ids);
+  if (!ids.includes(e.id)) ids.push(e.id);
+  const i = ids.indexOf(e.id);
+  return { town, no: i ? ` ${i + 1}` : '' };
+}
+const isLauncher = (e: Readonly<Foe>): boolean => e.typeId.endsWith('_launcher');
+/** What stands in a list: "Launcher, Shiraz 2", "Submarine, Chabahar", or the name of a base. */
+export function listName(c: Pick<Crisis, 'view' | 'sim' | 'side'>, e: Readonly<Foe>): string {
+  if (e.kind === 'structure') return nameOf(c, e);
+  const { town, no } = isLauncher(e) ? launcherName(c, e) : { town: townOf(c, middleOf(e)), no: '' };
+  return `${isLauncher(e) ? 'Launcher' : nameOf(c, e)}${town ? `, ${withThe(town)}` : ''}${no}`;
+}
+/** A base by its name, a ship or launcher by what it is and where: "their submarine off Chabahar", "launcher 2 near Shiraz". Fits behind "to". */
+export const foeWords = (c: Pick<Crisis, 'view' | 'sim' | 'side'>, e: Readonly<Foe>): string =>
+  e.kind === 'structure' ? withThe(nameOf(c, e)) : isLauncher(e) ? `${launcherName(c, e).no ? `launcher${launcherName(c, e).no}` : 'the launcher'} ${nearWords(c, middleOf(e))}` : `their ${nameOf(c, e).toLowerCase()} ${nearWords(c, middleOf(e))}`;
 
 /** Own ships and enemy ships in sight around a lane. */
 export const inLane = (e: Readonly<Entity>, l: LaneSpec) => distance(tileOf(e), l) <= l.radius;

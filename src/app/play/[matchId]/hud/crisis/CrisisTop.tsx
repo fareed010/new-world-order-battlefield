@@ -10,7 +10,7 @@ type Aim = NonNullable<CrisisHud['aim'] | CrisisHud['foeAim']>;
 /** "Coalition 0%: 2 of 3": how far an aim is, and what the own one waits for. */
 function AimLine({ aim, compact }: { aim: Aim; compact: boolean }) {
   const share = `${Math.round(aim.share * 100)}%`;
-  if (!('now' in aim)) return <>{compact ? `Aim ${share}` : `${aim.name} ${share}`}</>;
+  if (!('now' in aim)) return <span className={aim.share > 0.5 ? 'text-[var(--err)]' : undefined}>{compact ? `Aim ${share}` : `${share} ${aim.short}`}</span>;
   return (
     <>
       {compact ? `Aim ${share}` : aim.counted ? aim.short : `${aim.short} ${share}`}

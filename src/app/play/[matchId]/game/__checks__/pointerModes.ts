@@ -500,7 +500,7 @@ async function main() {
     p.hint = null;
     const at = ph.unitScreenPos(tank);
     p.tap(at.x, at.y - 4 * c.cam.zoom, false);
-    check(/^Weak matchup: Rifleman/.test(hintText()), `touch: a rifleman tapped onto a tank warns of the weak matchup (hint: ${hintText()})`);
+    check(/^Weak matchup: Riflemen barely scratch/.test(hintText()), `touch: a rifleman tapped onto a tank warns of the weak matchup (hint: ${hintText()})`);
     p.hint = null;
     p.tap(at.x, at.y - 4 * c.cam.zoom, false);
     check(!/^Weak matchup/.test(hintText()), 'touch: the same pair does not warn twice');

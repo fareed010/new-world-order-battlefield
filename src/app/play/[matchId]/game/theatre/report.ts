@@ -2,7 +2,7 @@
  * How a World Crisis ended, for the results (docs/theatre-design.md, section 17): the reason in one sentence, what each side lost its
  * will by, and one best number for every chair. Pure; the numbers come from the news this machine has heard and from what stands.
  */
-import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_ORDER, CHAIR_PRESIDENT, CHAIR_SPECIAL, INCOME_TICKS, WILL_CAUSES, type NewsKind } from '@/config/theatre';
+import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_ORDER, CHAIR_PRESIDENT, CHAIR_SPECIAL, INCOME_TICKS, WILL_CAUSES, type NewsKind, type WillCause } from '@/config/theatre';
 import { TICK_RATE_HZ } from '@/shared/types';
 import { getCountry } from '@/config/countries';
 import { chairOf, chairTitle, isDown, money, purseOf, type Crisis } from './view';
@@ -52,14 +52,32 @@ function best(c: Crisis, chair: number, tally: Tally): { figure: string; fact: s
   return { figure: '', fact: '' };
 }
 
-export function reportOf(c: Crisis, tally: Tally): CrisisReport | null {
+/** The one thing most likely to have changed the war: about what the own side lost most of its will by. */
+export function crisisTip(c: Crisis): string {
+  const lost = c.view.willLost[c.side];
+  const most = WILL_CAUSES.reduce((a, b) => (lost[WILL_CAUSES.indexOf(b)] > lost[WILL_CAUSES.indexOf(a)] ? b : a));
+  if (lost[WILL_CAUSES.indexOf(most)] < 10) return 'Tip: the gold line over your cards is always the best next step. One press does it.';
+  return TIPS[most];
+}
+const TIPS: Readonly<Record<WillCause, string>> = {
+  forces: 'Tip: ships and jets are what a people misses most. Send drones and missiles first, and pull back what is hurt.',
+  bases: 'Tip: your bases took the hits. Ready the batteries where a strike is on its way, and repair at once.',
+  aim: 'Tip: their war aim counts while nobody stops it. Its number stands under their will: act before it is half full.',
+  politics: 'Tip: the neighbours went over to them. Envoys, aid and trade cost less than a lost base.',
+  crews: 'Tip: every crew left behind costs will. Special Forces bring them home while the search is on.',
+  weariness: 'Tip: a long war tires everybody. A war aim that is reached early ends it sooner.',
+};
+
+/** `left`: the person leaves while the war goes on, and this is how it stood. */
+export function reportOf(c: Crisis, tally: Tally, left = false): CrisisReport | null {
   const outcome = c.sim.theatreOutcome();
   const { state } = c.sim;
-  if (state.phase !== 'finished') return null;
+  if (state.phase !== 'finished' && !left) return null;
   const me = state.players[c.side];
   const won = state.winnerMask === 0 ? null : ((state.winnerMask >> me.index) & 1) === 1;
   const [own, foe] = [c.side, 1 - c.side].map((i) => getCountry(c.view.def.sides[i].countryId).name);
-  const reason = {
+  const [ownWill, foeWill] = [c.side, 1 - c.side].map((i) => Math.ceil(c.view.will[i] / 10));
+  const reason = left ? `You left with the will of ${own} at ${ownWill}% and that of ${foe} at ${foeWill}%.` : {
     will: won ? `${foe} has lost the will to go on: it asks for terms.` : won === null ? 'Both sides have lost the will to go on.' : `${own} has lost the will to go on.`,
     peace: won === null ? 'Both sides agreed to a truce.' : won ? `${foe} gave in to your terms.` : `${own} gave in to their terms.`,
     time: won === null ? 'The time is up, and neither side is ahead.' : won ? 'The time is up, and your side has more will left.' : `The time is up, and ${foe} has more will left.`,

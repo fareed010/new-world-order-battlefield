@@ -4,7 +4,12 @@
  */
 import { CHAIR_FINANCE, FLIGHTS, GRANT_SLACK, grantNeeds, type FlightKind } from '@/config/theatre';
 import type { TheatreNews } from '@/engine/theatre/news';
-import type { LocalCommand } from '@/engine';
+import type { Entity, LocalCommand } from '@/engine';
+import { willOf } from '@/engine/theatre/aims';
+import { isEarthMapId } from '@/config/maps/catalog';
+import { metresPerTile } from '@/config/maps/georef';
+import type { MapId } from '@/config/maps/catalog';
+import { SUBTILES_PER_TILE } from '@/config/units';
 import type { TilePos } from '@/shared/types';
 import { withThe, countOf, distance, foeWords, isDown, middleOf, placeWords, secondsOf, type Crisis, type Foe } from './view';
 
@@ -36,6 +41,9 @@ interface Salvo {
   flights: Map<number, TilePos>;
   launched: number;
   struck: number;
+  /** From the launcher to the target. */
+  km: number;
+  worth: number;
   /** Health of the target in percent before the first one hit, and whether it was out of action; null = not known. */
   before: { pct: number; down: boolean } | null;
 }
@@ -46,6 +54,7 @@ const NEAR = 3;
 
 const foeOf = (c: Crisis, id: number | null, at: TilePos): Foe | undefined => (id === null ? c.foes.find((e) => distance(middleOf(e), at) <= NEAR) : c.foes.find((e) => e.id === id));
 const stateOf = (e: Foe | undefined): Salvo['before'] => (e ? { pct: Math.ceil((e.hp * 100) / Math.max(1, e.maxHp)), down: isDown(e) } : null);
+const kmBetween = (mapId: MapId, a: TilePos, b: TilePos): number => (isEarthMapId(mapId) ? Math.round((distance(a, b) * metresPerTile(mapId, (a.y + b.y) / 2)) / 1_000) : 0);
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 /** One salvo in one line. */
@@ -61,7 +70,27 @@ function resultOf(c: Crisis, s: Salvo): Report {
   return { text: `${capital(s.name)} ${after.down && !s.before?.down ? 'is out of action' : 'hit'}, ${after.pct}% left${also}`, tone: 'ok', at };
 }
 
+/** What stands in the results as the best strike: what was sent, at what, from how far. */
+export interface BestStrike {
+  what: string;
+  target: string;
+  km: number;
+  fate: string;
+  score: number;
+}
+
 export class StrikeWatch {
+  best: BestStrike | null = null;
+  /** The more it took of what is worth more, the better. */
+  private weigh(c: Crisis, s: Salvo): void {
+    if (s.struck === 0 || !s.before) return;
+    const after = stateOf(foeOf(c, s.targetId, s.at));
+    const took = s.before.pct - (after?.pct ?? 0);
+    const score = took * s.worth * (after ? 1 : 2);
+    if (took <= 0 || score <= (this.best?.score ?? 0)) return;
+    this.best = { what: countOf(s.launched, s.kind), target: capital(s.name), km: s.km, fate: after ? (after.down && !s.before.down ? 'put out of action' : `${took}% of it destroyed`) : 'destroyed', score };
+  }
+
   private orders: Order[] = [];
   private salvos: Salvo[] = [];
 
@@ -109,6 +138,7 @@ export class StrikeWatch {
         s.at = to;
         impacts.splice(i, 1);
       }
+      if (s.flights.size === 0) this.weigh(c, s);
       if (s.flights.size === 0) out.push({ ...resultOf(c, s), about: s.name });
       else if (s.struck === 0) s.before = stateOf(foeOf(c, s.targetId, s.at)) ?? s.before;
     }
@@ -123,7 +153,7 @@ export class StrikeWatch {
       if (!own.length) return c.view.tick < o.until;
       const foe = foeOf(c, o.targetId, o.at);
       const name = foe ? foeWords(c, foe) : (placeWords(c, o.at).name ?? 'the target');
-      this.salvos.push({ kind: o.kind, targetId: foe?.id ?? null, at: { ...o.at }, name, flights: new Map(own.map((f) => [f.id, f.target])), launched: own.reduce((n, f) => n + f.count, 0), struck: 0, before: stateOf(foe) });
+      this.salvos.push({ kind: o.kind, targetId: foe?.id ?? null, at: { ...o.at }, name, flights: new Map(own.map((f) => [f.id, f.target])), launched: own.reduce((n, f) => n + f.count, 0), struck: 0, km: kmBetween(c.view.def.mapId, { x: own[0].x0 / SUBTILES_PER_TILE, y: own[0].y0 / SUBTILES_PER_TILE }, o.at), worth: foe ? willOf(foe.typeId, (foe.kind === 'unit' ? c.sim.getUnitDef(foe as Entity) : c.sim.getStructureDef(foe as Entity))?.cost ?? 0, foe.kind === 'structure') : 1, before: stateOf(foe) });
       return false;
     });
   }

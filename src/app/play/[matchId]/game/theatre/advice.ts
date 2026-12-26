@@ -1,5 +1,6 @@
 /** Orders of the bots' programs in the words of the lit next step, and what one chair can ask of another. Pure. */
 import {
+  AID_TIERS,
   CHAIR_AIR,
   CHAIR_DEFENCE,
   CHAIR_FINANCE,
@@ -10,6 +11,9 @@ import {
   CHAIR_SPECIAL,
   DEALS,
   FLIGHTS,
+  LANE_HOLD,
+  OPS,
+  OPS_AT_ONCE,
   SERVICE_CHAIRS,
   type AimId,
   type AskId,
@@ -24,7 +28,8 @@ import { withArticle } from '@/lib/article';
 import { CHAIR_SHORT } from '@/lib/crisis';
 import type { TilePos } from '@/shared/types';
 import { harmTo, lineTiles } from './preview';
-import { chairOf, countOf, distance, foeWords, groundAt, middleOf, money, nameOf, placeWords, refusal, tileOf, withThe, type Crisis, type Foe } from './view';
+import { chairOf, countOf, distance, foeWords, groundAt, middleOf, money, nameOf, placeWords, purseOf, refusal, share, sourcesFor, tileOf, withThe, type Crisis, type Foe } from './view';
+import { percentOf } from './toll';
 import { aimWords } from './words';
 
 export interface Advice {
@@ -58,7 +63,7 @@ const DEAL_WORDS: Readonly<Record<DealId, (state: string) => string>> = {
 export function dealTerms(d: DealView): string {
   const { now, later, yes, no, will } = DEALS[d.deal];
   const signed = (n: number) => `${n > 0 ? '+' : '-'}${money(Math.abs(n))}`;
-  return [`${signed(now)} now`, later ? `${signed(later)} later` : '', yes ? `goodwill ${yes > 0 ? '+' : ''}${yes}` : '', no ? `${no} if you do not answer` : '', will ? `will +${will}` : ''].filter(Boolean).join(', ');
+  return [`${signed(now)} now`, later ? `${signed(later)} later` : '', yes ? `goodwill ${yes > 0 ? '+' : ''}${yes}` : '', no ? `${no} if you do not answer` : '', will ? `our will ${percentOf(will, '+')}` : ''].filter(Boolean).join(', ');
 }
 export const dealTitle = (c: Crisis, d: DealView): string => DEAL_WORDS[d.deal](stateName(c, d.stateId));
 
@@ -165,13 +170,51 @@ export interface Wish {
   what: string;
 }
 
+/** Ships that can take up a fight; the carrier keeps away from it. */
+const FIT = 0.4;
+export const fitShips = (c: Crisis): Entity[] => c.own.filter((e) => e.kind === 'unit' && e.naval && e.typeId !== 'carrier' && c.sim.getUnitDef(e)?.duty === CHAIR_NAVY && share(e) >= FIT);
+const troops = (c: Crisis): Entity[] => c.own.filter((e) => e.kind === 'unit' && !e.naval && e.layer === 'ground' && !e.load && e.transportId === null && c.sim.getUnitDef(e)?.duty === CHAIR_GROUND);
+const loaded = (c: Crisis, kinds: readonly FlightKind[], to: TilePos, chair: number): number => kinds.reduce((n, k) => n + sourcesFor(c, k, to, chair).reduce((m, s) => m + s.ready, 0), 0);
+const lacks = (c: Crisis, chair: number, cost: number): string | null => (purseOf(c, chair) >= cost ? null : `lacks ${money(cost - purseOf(c, chair))}`);
+
+/** Why that chair could do nothing about such a request now, as what follows its name, or null: "has no ship left". */
+export function cannot(c: Crisis, { chair, ask, target }: Pick<Wish, 'chair' | 'ask' | 'target'>): string | null {
+  const g = groundAt(c, target);
+  const state = g.kind === 'state' ? c.view.states[g.index] : null;
+  switch (chair) {
+    case CHAIR_NAVY: {
+      if (fitShips(c).length) return ask === 'strike' && loaded(c, ['cruise'], target, chair) === 0 ? 'has nothing loaded that reaches it' : null;
+      const poor = lacks(c, chair, c.sim.findPlayer(c.nationId)?.techTree.units.missile_boat?.cost ?? 0);
+      return `has no ship left${poor ? ` and ${poor} for one` : ''}`;
+    }
+    case CHAIR_AIR:
+      if (ask === 'cover') return loaded(c, ['fighter'], target, chair) < 2 ? 'has no two fighters ready' : null;
+      return loaded(c, ['drone', 'cruise', 'ballistic', 'strike_jet'], target, chair) < 2 ? 'has nothing loaded that reaches it' : null;
+    case CHAIR_GROUND:
+      return troops(c).some((e) => distance(tileOf(e), target) <= MARCH_TILES && c.sim.sameGroundRegion(tileOf(e), target)) || ask === 'land' ? null : 'has no troops that could get there';
+    case CHAIR_DEFENCE:
+      return c.view.alert ? 'has its batteries on alert elsewhere' : lacks(c, chair, OPS.alert.cost);
+    case CHAIR_SPECIAL:
+      return c.view.ops.filter((o) => OPS[o.op].chair === chair).length >= OPS_AT_ONCE ? 'has all its teams out' : lacks(c, chair, OPS.sabotage.cost);
+    case CHAIR_INTEL:
+      if (ask === 'court') return state && c.view.ops.some((o) => o.op === 'influence' && o.stateId === state.id) ? 'has people at work there already' : lacks(c, chair, OPS.influence.cost);
+      return loaded(c, ['recon_drone'], target, chair) > 0 || (c.view.satelliteAt <= c.view.tick && !lacks(c, chair, OPS.satellite.cost)) ? null : 'has no scout drone ready and no satellite';
+    case CHAIR_PRESIDENT:
+      return state && state.envoyAt >= 0 ? 'has an envoy on his way there already' : null;
+    case CHAIR_FINANCE:
+      return ask === 'court' ? (c.view.treasury >= AID_TIERS[0].cost ? null : `has only ${money(c.view.treasury)} left`) : c.view.treasury >= 100 ? null : 'has an empty treasury';
+    default:
+      return null;
+  }
+}
+
 /** The lit step asks others for no more than this often: a chair is there to act, and an answer takes its time. */
 const WISH_TICKS = 1_200;
 const mySeat = (c: Crisis): number => c.sim.state.seats.findIndex((s) => s.id === c.seatId);
 
 /** The request, if that chair is somebody else's and has none open: a request is answered within a minute, a second would only replace it. */
 export function wishStep(c: Crisis, w: Wish | null): { text: string; order: LocalCommand & TheatreOrder } | null {
-  if (!w || (c.roles & w.chair) !== 0 || c.view.requests.some((r) => r.chair === w.chair || (r.fromSeat === mySeat(c) && c.view.tick - r.tick < WISH_TICKS))) return null;
+  if (!w || (c.roles & w.chair) !== 0 || cannot(c, w) !== null || c.view.requests.some((r) => r.chair === w.chair || (r.fromSeat === mySeat(c) && c.view.tick - r.tick < WISH_TICKS))) return null;
   const order = { type: 'ASK_CHAIR', chair: w.chair, ask: w.ask, target: { x: w.target.x, y: w.target.y } } as const;
   if (refusal(c, order) !== null) return null;
   const q = chairOf(c.view, w.chair);
@@ -186,18 +229,25 @@ const known = (c: Crisis, id: number | null, wish: (t: TilePos, name: string) =>
   return foe ? { ...wish(middleOf(foe), foeName(c, foe.id, undefined)), target: middleOf(foe) } : null;
 };
 
+/** The side that wants the strait shut has to win it back; the other one keeps it open. */
+const shuts = (c: Crisis): boolean => c.view.aim?.id === 'strait' && !c.view.def.sides[c.side].aimWords?.strait;
+
 /** What answers the enemy's aim directly, now that it is known. */
 export function counters(c: Crisis): (Wish | null)[] {
   const foe = c.view.foeAim?.id;
   const lane = c.view.def.lanes[0];
   const port = turn(c, foesOf(c, 'naval_base', 'missile_boat', 'destroyer'));
   const post = c.own.find((e) => e.typeId === 'sea_post');
+  const { forces, closed } = c.view.lanes[0];
+  // The strait is won back before his clock runs there, not when most of it has run.
+  const lost = closed[c.side] || forces[1 - c.side].ships >= Math.max(LANE_HOLD.enemy, forces[c.side].ships);
+  if (!foe && lost) return [{ chair: CHAIR_NAVY, ask: 'hold', target: lane, what: `win back ${withThe(lane.name)}: it is not ours` }];
   switch (foe) {
     case 'strait':
     case 'blockade':
       return [
-        { chair: CHAIR_NAVY, ask: 'hold', target: lane, what: `open ${withThe(lane.name)}: they want it shut` },
-        known(c, port?.id ?? null, (_, name) => ({ chair: CHAIR_AIR, ask: 'strike', what: `strike ${name}: their ships close the strait` })),
+        { chair: CHAIR_NAVY, ask: 'hold', target: lane, what: c.view.def.sides[1 - c.side].aimWords?.strait ? `win back ${withThe(lane.name)}: they want it open` : `open ${withThe(lane.name)}: they want it shut` },
+        known(c, port?.id ?? null, (_, name) => ({ chair: CHAIR_AIR, ask: 'strike', what: `strike ${name}: their ships hold the strait` })),
         { chair: CHAIR_GROUND, ask: 'hold', target: lane, what: 'hold the shore of the strait' },
       ];
     case 'coalition': {
@@ -223,7 +273,7 @@ export function wishes(c: Crisis, prey: number | null, sore: number | null): (Wi
   const nest = turn(c, foesOf(c, 'missile_garrison', 'air_base', 'naval_base'));
   const look = known(c, nest?.id ?? null, (_, name) => ({ chair: CHAIR_INTEL, ask: 'scout', what: `look at ${name}` }));
   const raid = known(c, sore, (_, name) => ({ chair: CHAIR_SPECIAL, ask: 'raid', what: `sabotage ${name}` }));
-  const hold: Wish = { chair: CHAIR_NAVY, ask: 'hold', target: lane, what: `hold ${withThe(lane.name)}` };
+  const hold: Wish = { chair: CHAIR_NAVY, ask: 'hold', target: lane, what: `${shuts(c) || c.view.lanes[0].closed[c.side] ? 'win back' : 'hold'} ${withThe(lane.name)}` };
   const shore: Wish = { chair: CHAIR_GROUND, ask: 'hold', target: lane, what: 'hold the shore of the strait' };
   const base = turn(c, c.own.filter((e) => e.kind === 'structure' && ['air_base', 'command_centre', 'naval_base', 'fleet_anchorage', 'missile_garrison'].includes(e.typeId)));
   const cover: Wish | null = base ? { chair: CHAIR_DEFENCE, ask: 'cover', target: middleOf(base), what: `cover ${withThe(nameOf(c, base))}` } : null;

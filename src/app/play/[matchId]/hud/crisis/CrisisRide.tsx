@@ -1,7 +1,8 @@
 'use client';
 
 import type { CrisisHud } from '../../game/theatre/desk';
-import { Figure, HudButton, HudFact, HudLabel, edge } from '../ui';
+import { Figure, HudFact, HudLabel, edge } from '../ui';
+import { NextLine } from './ChairDeck';
 import CrisisTop from './CrisisTop';
 
 const LINE = 'hud-fade flex min-h-7 max-w-full items-center gap-2 py-0.5 pl-3 pr-10';
@@ -45,7 +46,7 @@ export default function CrisisRide({ crisis, touch, onNext }: { crisis: CrisisHu
           {said.text}
         </p>
       )}
-      {crisis.next && <HudButton icon="play" label={crisis.next.text} k={touch ? undefined : 'Z'} tone="go" className={`pointer-events-auto max-w-full justify-start ${touch ? 'h-11' : 'h-9'}`} onClick={onNext} />}
+      {crisis.next && <NextLine next={crisis.next} touch={touch} k={touch ? '' : 'Z'} className="max-w-full" onPress={onNext} />}
     </section>
   );
 }

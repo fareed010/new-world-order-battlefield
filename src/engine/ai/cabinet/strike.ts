@@ -18,6 +18,8 @@ export interface StrikePart {
   readonly kind: StockId;
   readonly count: number;
   readonly sourceIds: EntityId[];
+  /** How many of them should get past the known air defence, in hundredths. */
+  readonly through: number;
 }
 export interface Strike {
   readonly target: Readonly<Contact>;
@@ -171,7 +173,7 @@ export function planStrike(ctx: ChairContext, sources: readonly Entity[], shareP
       const score = only.all ? takesPct + 1 : Math.floor(((worth * (takesPct >= 100 ? 130 : takesPct) - jets * JET_WORTH) * 100) / (cost + 900));
       if (score <= bestScore) continue;
       bestScore = score;
-      best = { target: c, parts, takesPct };
+      best = { target: c, parts: parts.map((p, i) => ({ ...p, through: through[i] })), takesPct };
     }
   }
   return best;
