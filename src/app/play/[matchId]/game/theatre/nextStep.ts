@@ -2,7 +2,7 @@
  * The one best next step of a chair (docs/theatre-design.md, section 17): what a good bot would do now, in one sentence and one
  * press. It makes a newcomer useful in the first minute. Pure.
  */
-import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_PRESIDENT, CHAIR_SPECIAL, MONEY_ASK_CREDITS, AID_TIERS, ALERT, DEALS, ENVOY, FLIGHTS, GRANT_SLACK, OPS, PACT, SERVICE_CHAIRS, SPOT, chairIndex, grantNeeds, priceOf as stockPrice, type FlightKind, type GrantLevel, type StockId } from '@/config/theatre';
+import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_PRESIDENT, CHAIR_SPECIAL, MONEY_ASK_CREDITS, AID_TIERS, ALERT, DEALS, ENVOY, FLIGHTS, GRANT_SLACK, OPS, OPS_AT_ONCE, PACT, SERVICE_CHAIRS, SPOT, chairIndex, grantNeeds, priceOf as stockPrice, type FlightKind, type GrantLevel, type StockId } from '@/config/theatre';
 import type { Entity, LocalCommand } from '@/engine';
 import type { TheatreOrder } from '@/engine/theatre/Theatre';
 import type { TilePos } from '@/shared/types';
@@ -440,7 +440,13 @@ function special(c: Crisis): NextStep | null {
   if (raid && prey) return step(`Sabotage ${nameOf(c, prey)}`, raid, 'sabotage');
   const go = wanted && offer(c, `Sabotage ${nameOf(c, wanted)}`, { type: 'RUN_OP', op: 'sabotage', targetId: wanted.id, target: middleOf(wanted) }, 'sabotage');
   if (go) return go;
-  return fromBot(c, thinkSpecial) ?? moreForTeams(c) ?? askMoney(c, OPS.sabotage.cost) ?? teamwork(c);
+  return fromBot(c, thinkSpecial) ?? moreForTeams(c) ?? askMoney(c, OPS.sabotage.cost) ?? teamwork(c) ?? saving(c) ?? teamsNow(c);
+}
+
+/** Nothing to order: what the teams wait for. */
+function teamsNow(c: Crisis): NextStep {
+  const out = c.view.ops.filter((o) => OPS[o.op].chair === CHAIR_SPECIAL).length;
+  return open(out ? `${out} of ${OPS_AT_ONCE} teams are out: see the raids` : 'No quiet way in now: see what stands guard', 'raids');
 }
 
 /** Beyond what its bot does: strikes that are under way are guided in, and a team goes to look at what is worth a strike and not guarded. */

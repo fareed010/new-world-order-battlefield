@@ -1210,7 +1210,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           inert={hud.controlsOpen}
           className={`pointer-events-none absolute flex flex-col items-start gap-2 ${crisis ? 'short:gap-1' : ''}`}
           // Between the top row and the bottom edge; on wide windows above the command bar.
-          style={narrow ? { top: crisis ? 56 : 60, bottom: crisis ? 4 : 8, left: 8, right: 8 } : { top: 72, bottom: stacked ? 356 : 216, left: 12, right: '50%', marginRight: 220, zoom: scale }}
+          style={narrow ? { top: crisis ? 56 : 60, bottom: crisis ? 4 : 8, left: 8, right: 8 } : { top: 72, bottom: stacked && !crisis ? 356 : 216, left: 12, right: '50%', marginRight: 220, zoom: scale }}
         >
           {!crisis && !finished && !aimingTouch && <SuperweaponTimers hud={hud} ctrl={ctrl} touch={touch} fold={!narrow} />}
           {campaignId && !finished && !hud.localDefeated && !aimingTouch && !(narrow && hud.placing) && (

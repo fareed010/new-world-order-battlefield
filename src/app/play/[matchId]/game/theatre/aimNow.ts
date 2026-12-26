@@ -1,5 +1,5 @@
 /** What an aim of the own side waits for at this moment, so that a bar that stands still says why. Pure. */
-import { AIM_COUNT_FROM_TICK, BLOCKADE_PCT, COALITION_STATES, DISARM_PCT, EXPEL_STATES, LANE_HOLD, TIME_LIMIT_TICKS, type AimId } from '@/config/theatre';
+import { AIM_COUNT_FROM_TICK, AIM_STEP_TICKS, BLOCKADE_PCT, COALITION_STATES, DISARM_PCT, EXPEL_STATES, LANE_HOLD, TIME_LIMIT_TICKS, type AimId } from '@/config/theatre';
 import { isHost, otherSide } from '@/engine/theatre/state';
 import { secondsOf, type Crisis } from './view';
 
@@ -13,6 +13,9 @@ export interface AimNow {
 }
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
+/** The match counted time for the chosen aim at its last look: that also tells of what is in the way and hides. */
+const counts = ({ view }: Crisis): boolean => view.aimMovedAt > Math.max(view.aimSetAt, AIM_COUNT_FROM_TICK) && view.tick - view.aimMovedAt <= AIM_STEP_TICKS;
 
 function stands(c: Crisis, aim: AimId): AimNow {
   const enemy = otherSide(c.side);
@@ -30,12 +33,12 @@ function stands(c: Crisis, aim: AimId): AimNow {
       const lane = c.view.lanes[0];
       const [own, foe] = [lane.forces[c.side], lane.forces[enemy]];
       const enough = own.ships >= LANE_HOLD.own;
-      const met = lane.closed[enemy] && enough && foe.ships < LANE_HOLD.enemy;
+      const met = c.view.tick < AIM_COUNT_FROM_TICK ? lane.closed[enemy] && enough && foe.ships < LANE_HOLD.enemy : counts(c);
       const parts = [...(foe.ships ? [`ships ${foe.ships}`] : []), ...(foe.fields ? [`${foe.fields} ${foe.fields === 1 ? 'minefield' : 'minefields'}`] : []), ...(foe.more ? ['some unseen'] : [])];
       const sums = `You ${own.weight}, they ${foe.weight}${foe.fields || foe.more ? `: ${parts.join(', ')}` : ''}`;
       const words = c.view.def.sides[c.side].aimWords?.strait;
       if (met) return { met, short: words ? 'in our hands' : 'shut', full: `${sums}. Time runs for you` };
-      const todo = !enough ? 'bring ships' : foe.ships >= LANE_HOLD.enemy ? 'drive their ships out' : foe.fields ? 'sweep their mines' : lane.closed[enemy] ? 'find the ship that hides there' : 'bring more ships';
+      const todo = !enough ? 'bring ships' : foe.ships >= LANE_HOLD.enemy ? 'drive their ships out' : lane.closed[enemy] ? 'find the ship of theirs that hides there' : foe.fields ? 'sweep their mines' : 'bring more ships';
       return { met, short: words?.not ?? (lane.closed[enemy] ? 'contested' : 'still open'), full: `${sums}. To hold it, ${todo}` };
     }
     case 'foothold': {
@@ -43,7 +46,7 @@ function stands(c: Crisis, aim: AimId): AimNow {
       return met ? { met, short: 'post held', full: 'Your post stands' } : { met, short: 'no post yet', full: 'You hold no post: land troops at one of theirs' };
     }
     case 'blockade':
-      return c.aimMoves ? { met: true, short: 'cut off', full: `Their trade is under ${BLOCKADE_PCT}%` } : { met: false, short: 'trade flows', full: 'Their trade still flows: hit oil terminals, close sea lanes' };
+      return counts(c) ? { met: true, short: 'cut off', full: `Their trade is under ${BLOCKADE_PCT}%` } : { met: false, short: 'trade flows', full: 'Their trade still flows: hit oil terminals, close sea lanes' };
     case 'disarm': {
       // The bar runs to the share that is needed; what was destroyed is a share of what they began with.
       const done = Math.floor(((c.view.aims.find((a) => a.id === 'disarm')?.progress ?? 0) * DISARM_PCT) / 100);

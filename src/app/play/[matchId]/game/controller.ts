@@ -7737,7 +7737,8 @@ export class GameController {
             .filter((x) => x.id !== this.localSeatId)
             .map((x) => {
               const nation = nationOfSeat(this.config, x.id);
-              const name = seatName(x.id);
+              // In a crisis a person leaves a chair, not a nation: his own name, on either side.
+              const name = (this.crisis && sim.findSeat(x.id)?.name) || seatName(x.id);
               // A seat with a squadmate still in the fight leaves its nation playing on. Only seats still in
               // play count (polish loop 56): a squadmate who already left (SEAT_LEFT) is no one fighting on.
               const forfeits = parkedSeatForfeits(st.seats, st.players, nation, x.id, relaySnap.parked.map((q) => q.id));

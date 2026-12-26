@@ -29,11 +29,15 @@ interface Said extends TalkLine {
   foe?: number;
 }
 
+const UNDO_MS = 6000;
+
 /** The talk of the own side: the last two lines are always up, whoever said them: a person, a bot, or the war itself. */
 export default function CrisisTalk({ crisis, desk, online, more, touch, onGo, onTalk }: { crisis: CrisisHud; desk: CrisisDesk; online: boolean; more: boolean; touch: boolean; onGo: (at: { x: number; y: number }) => void; onTalk: () => void }) {
   const relay = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
-  /** The name that was pressed, and whether he is muted by now. */
-  const [picked, setPicked] = useState<{ name: string; id: string; done: boolean } | null>(null);
+  /** The name that was pressed; once he is muted, until when that can be taken back here. */
+  const [asked, setPicked] = useState<{ name: string; id: string; doneUntilMs: number | null } | null>(null);
+  const picked = asked && (asked.doneUntilMs === null || crisis.nowMs < asked.doneUntilMs) ? asked : null;
+  const done = picked?.doneUntilMs != null;
   const wall = performance.timeOrigin;
   const lines: Said[] = [
     ...crisis.lines.map((l) => ({ key: `b${l.id}`, who: l.who, person: false, other: null, country: null, text: l.text, channel: null, at: l.at, foe: l.foe, ms: l.bornMs })),
@@ -50,7 +54,22 @@ export default function CrisisTalk({ crisis, desk, online, more, touch, onGo, on
   // One line on a phone held sideways: the word of a person before that of a bot.
   const single = said.findLast((l) => l.person) ?? said.at(-1);
   return (
-    <div className="flex w-full min-w-0 max-w-[28rem] items-end gap-1.5">
+    <div className="flex w-full min-w-0 max-w-[28rem] flex-col items-start gap-1">
+      {picked && (
+        <div role="group" aria-label={`About ${picked.name}`} className="pointer-events-auto flex shrink-0 items-center gap-0.5">
+          <HudButton
+            label={done ? `Unmute ${picked.name}` : `Mute ${picked.name}`}
+            tone={done ? 'plain' : 'danger'}
+            className={touch ? 'h-11' : 'h-9'}
+            onClick={() => {
+              toggleMuted(picked.name, picked.id);
+              setPicked(done ? null : { ...picked, doneUntilMs: crisis.nowMs + UNDO_MS });
+            }}
+          />
+          <HudButton icon="close" iconOnly label="Close" className={touch ? 'h-11' : 'h-9'} onClick={() => setPicked(null)} />
+        </div>
+      )}
+      <div className="flex w-full min-w-0 items-end gap-1.5">
       {!touch && <HudButton icon="chat" iconOnly label="Talk to your side" k="I" title="Phrases and marks (I)" className="h-9 shrink-0" onClick={onTalk} />}
       <ol role="log" aria-live="polite" aria-label="Talk of your side" className="flex min-w-0 flex-1 flex-col gap-0.5 short:[&>li:not([data-single])]:hidden">
         {said.map((l) => (
@@ -58,7 +77,7 @@ export default function CrisisTalk({ crisis, desk, online, more, touch, onGo, on
             {l.channel && <HudFact tone="main">{l.channel} </HudFact>}
             {l.country && <span className="mr-1 inline-block align-[-2px]" title={getCountry(l.country).name}><NationEmblem nation={l.country} size={14} /></span>}
             {l.who && l.other !== null ? (
-              <button type="button" title={`Mute ${l.who}`} onClick={() => setPicked({ name: l.who!, id: l.other!, done: false })} className="pointer-events-auto hover:underline pointer-coarse:py-1.5">
+              <button type="button" title={`Mute ${l.who}`} onClick={() => setPicked({ name: l.who!, id: l.other!, doneUntilMs: null })} className="pointer-events-auto hover:underline pointer-coarse:py-1.5">
                 <HudLabel className="text-[var(--info)]">{l.who}: </HudLabel>
               </button>
             ) : (
@@ -74,20 +93,7 @@ export default function CrisisTalk({ crisis, desk, online, more, touch, onGo, on
           </li>
         ))}
       </ol>
-      {picked && (
-        <div role="group" aria-label={`About ${picked.name}`} className="pointer-events-auto flex shrink-0 items-center gap-0.5">
-          <HudButton
-            label={picked.done ? `Unmute ${picked.name}` : `Mute ${picked.name}`}
-            tone={picked.done ? 'plain' : 'danger'}
-            className={touch ? 'h-11' : 'h-9'}
-            onClick={() => {
-              toggleMuted(picked.name, picked.id);
-              setPicked(picked.done ? null : { ...picked, done: true });
-            }}
-          />
-          <HudButton icon="close" iconOnly label="Close" className={touch ? 'h-11' : 'h-9'} onClick={() => setPicked(null)} />
-        </div>
-      )}
+      </div>
     </div>
   );
 }

@@ -20,7 +20,7 @@ import { HostWatch, StrikeWatch } from '../strikes';
 import { nextStep, targetsOf } from '../nextStep';
 import { planAttack } from '../preview';
 import { movedShares, panelOf } from '../panels';
-import { crisisFor, middleOf } from '../view';
+import { crisisFor, middleOf, withThe } from '../view';
 import { GREAT_LOSS, WillToll } from '../toll';
 import { AIM_WORDS, CAUSE_WORDS, WHEEL_PHRASES, aimWords } from '../words';
 
@@ -225,6 +225,11 @@ check(movedShares([25, 25, 25, 25, 0, 0], 0, 1) === null && movedShares([20, 20,
   const at = (tick: number, hosts: number) => ({ ...c, view: { ...c.view, tick, states: c.view.states.map((s, i) => ({ ...s, grant: [i < hosts ? 2 : 0, 0] as never })) } });
   check(aimNow(at(4_000, 2), 'coalition').short === '2 of 3' && /1 more is needed/.test(aimNow(at(4_000, 2), 'coalition').full), `a coalition that lacks one: ${aimNow(at(4_000, 2), 'coalition').full}`);
   check(aimNow(at(4_000, 3), 'coalition').met && !aimNow(at(600, 3), 'coalition').met && aimNow(at(600, 3), 'coalition').short === 'from 22:00', `before time counts: ${aimNow(at(600, 3), 'coalition').short}`);
+  // The strait: what is seen there looks like a win, but the match does not count: something hides.
+  const strait = (movedAt: number) => ({ ...c, view: { ...c.view, tick: 5_000, aimSetAt: 100, aimMovedAt: movedAt, lanes: c.view.lanes.map((l) => ({ ...l, closed: [false, true] as const, forces: [{ weight: 9, ships: 9, fields: 0, more: false }, { weight: 1, ships: 0, fields: 1, more: false }] as const })) } });
+  check(aimNow(strait(4_990), 'strait').met && !aimNow(strait(3_600), 'strait').met && /hides there$/.test(aimNow(strait(3_600), 'strait').full), `a hidden ship stops the clock, and the bar says so: ${aimNow(strait(3_600), 'strait').full}`);
+  const early = { ...c, view: { ...c.view, tick: 600, aimMovedAt: 600 } };
+  check(!/Time runs for you/.test(aimNow(early, 'strait').full), `before time counts nobody is told that it runs: ${aimNow(early, 'strait').full}`);
   for (const s of DEF.sides) for (const a of AIM_IDS) check(aimWords(s, a).how.length > 10, `the words of ${a} for ${s.countryId}`);
   for (const a of AIM_IDS) check(aimNow(at(4_000, 1), a).short.length <= 13 && !/undefined/.test(aimNow(at(4_000, 1), a).full), `the state of ${a}`);
 }
@@ -260,6 +265,7 @@ check(movedShares([25, 25, 25, 25, 0, 0], 0, 1) === null && movedShares([20, 20,
   let sent = 0;
   const heard = new Set<number>();
   const texts: string[] = [];
+  const places = new Set<string>();
   for (let i = 0; i < 130; i++) {
     const lit = t.desk.hud()?.next?.text;
     if (i < 60 && lit) {
@@ -273,12 +279,15 @@ check(movedShares([25, 25, 25, 25, 0, 0], 0, 1) === null && movedShares([20, 20,
     }
     for (let j = 0; j < 5; j++) {
       t.run(8);
+      for (const f of [...t.desk.hud()!.incoming, ...t.desk.hud()!.outgoing]) places.add(f.place);
       for (const r of t.desk.hud()!.reports) {
         if (!heard.has(r.id)) texts.push(r.text);
         heard.add(r.id);
       }
     }
   }
+  const bare = [...places].filter((x) => withThe(x) !== x);
+  check(places.size > 5 && bare.length === 0, `of ${places.size} places in "7 drones to ...", these lack an article: ${bare.join(', ')}`);
   const results = texts.filter((x) => /left|destroyed|Shot down|Missed|came down/.test(x)).length;
   performance.now = clock;
   check(sent > 0 && results >= sent * 0.8, `${sent} strikes sent, ${results} results: ${texts.slice(0, 4).join(' | ')}`);

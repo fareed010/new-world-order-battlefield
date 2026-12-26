@@ -48,8 +48,6 @@ export interface Crisis {
   readonly look: TilePos;
   /** The weapon that waits for its target. */
   readonly weapon?: FlightKind;
-  /** The own war aim made way a moment ago. */
-  readonly aimMoves?: boolean;
 }
 
 export function crisisFor(sim: Simulation, seatId: PlayerId, chair: number, look: TilePos): Crisis | null {

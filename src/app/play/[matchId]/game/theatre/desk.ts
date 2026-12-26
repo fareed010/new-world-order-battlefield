@@ -148,8 +148,6 @@ const REPORTS_SHOWN = 2;
 /** Two results for one target within this time are one. */
 const SAME_MS = 7_000;
 const LOOK_TICKS = 20;
-/** An aim makes one percent in 48 ticks: this long without one, and its time stands still. */
-const AIM_STILL_TICKS = 100;
 /** What the holder of a chair is told of his own work. */
 const OWN_NEWS: readonly NewsKind[] = ['op_done', 'op_failed'];
 
@@ -199,20 +197,10 @@ export class CrisisDesk {
     const key = `${tick}/${this.chair}/${this.roles}/${look.x}/${look.y}/${weapon ?? ''}`;
     if (this.shown?.key !== key) {
       const at = crisisFor(this.host.sim, this.host.seatId, this.chair, look);
-      const aim = at?.view.aim;
-      const made = aim ? `${aim.id}/${aim.progress}` : '';
-      if (made !== this.aimMade) {
-        // A new aim has not moved yet.
-        this.aimMovedAt = aim && this.aimMade.startsWith(`${aim.id}/`) ? tick : -AIM_STILL_TICKS;
-        this.aimMade = made;
-      }
-      this.shown = at && { key, at: { ...at, weapon, aimMoves: tick - this.aimMovedAt < AIM_STILL_TICKS } };
+      this.shown = at && { key, at: { ...at, weapon } };
     }
     return this.shown?.at ?? null;
   }
-
-  private aimMade = '';
-  private aimMovedAt = -AIM_STILL_TICKS;
 
   // --- pressing --------------------------------------------------------------------------------
 
@@ -611,13 +599,13 @@ export class CrisisDesk {
   private readonly goals = new Map<number, string>();
   /** What a flight goes to: "Shiraz air base", "their submarine off Chabahar", "our destroyer". */
   private goalOf(c: Crisis, f: FlightView): string {
-    if (f.targetId === null) return placeName(c, f.target);
+    if (f.targetId === null) return withThe(placeName(c, f.target));
     const foe = c.foes.find((e) => e.id === f.targetId);
     if (foe) this.goals.set(foe.id, foeWords(c, foe));
     const own = foe ? undefined : c.own.find((e) => e.id === f.targetId);
-    if (own) return own.kind === 'unit' ? `our ${nameOf(c, own).toLowerCase()}` : nameOf(c, own);
+    if (own) return own.kind === 'unit' ? `our ${nameOf(c, own).toLowerCase()}` : withThe(nameOf(c, own));
     const known = this.goals.get(f.targetId);
-    if (!known) return placeName(c, f.target);
+    if (!known) return withThe(placeName(c, f.target));
     return foe ? known : `${known} (gone)`;
   }
 
