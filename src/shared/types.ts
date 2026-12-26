@@ -1279,7 +1279,8 @@ export interface LockNationMsg {
 
 /**
  * Host only, lobby only (backlog M2.6): remove seat `seat` from the room. The kicked socket gets
- * ERROR KICKED and may not rejoin that room.
+ * ERROR KICKED and may not rejoin that room. In a running World Crisis anybody may send it: the host's word counts at once for
+ * his own side and for a line that keeps breaking off, anybody else's is a vote (server/crisis.ts).
  */
 export interface KickMsg {
   type: 'KICK';

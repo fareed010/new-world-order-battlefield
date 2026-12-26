@@ -9,7 +9,7 @@
  * carrier is ever hit, or an aim that is often chosen is never reached, and with `--press` when nothing is lit for half a minute; `--each` prints every match.
  */
 import { spawn } from 'node:child_process';
-import { CHAIR_KEYS, CHAIR_ORDER, FLIGHTS, OP_IDS, PEOPLE_PER_SIDE, TIME_LIMIT_TICKS, WILL_CAUSES, getTheatre, matchConfigFor, type ChairKey } from '../src/config/theatre';
+import { AIMS, AIM_COUNT_FROM_TICK, CHAIR_DEFENCE, CHAIR_KEYS, CHAIR_ORDER, FLIGHTS, OP_IDS, PEOPLE_PER_SIDE, THEATRE_STRUCTURES, TIME_LIMIT_TICKS, WILL_CAUSES, chairIndex, getTheatre, matchConfigFor, type ChairKey, type FlightKind } from '../src/config/theatre';
 import { LocalAIDriver } from '../src/engine/ai/LocalAIDriver';
 import { Simulation } from '../src/engine/Simulation';
 import type { LocalCommand } from '../src/engine/LockstepLoop';
@@ -51,6 +51,14 @@ interface Result {
   /** With `--press`: looks at the chair, those with a decision of its own lit, and the longest wait without any step in ticks. */
   lit: [number, number, number];
   steps: Record<string, number>;
+  /** By side: when it reached 'strait', or -1. */
+  strait: number[];
+  /** By side: looks at the Defence purse after minute three, and those at which it could pay for the cheapest battery. */
+  purse: [number, number][];
+  /** Munitions launched in each 2.5 minutes, both sides. */
+  pace: number[];
+  /** Neighbours that opened their bases to a side, and that took it back, both sides. */
+  opened: number;
 }
 
 const arg = (name: string, fallback: string): string => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
@@ -72,6 +80,11 @@ const CARRIER_HIT_PCT = 33;
 const AIM_CHOSEN = 20;
 const LEAST_WINS_PCT = 33;
 const LONGEST_WAIT_TICKS = 600;
+/** 'At the first minute it can': no more than this after the clock could have run out. */
+const EARLY_TICKS = 200;
+const PURSE_FROM_TICK = 3_600;
+const PURSE_LOOK_TICKS = 100;
+const PACE_TICKS = 3_000;
 const THEATRE = arg('theatre', 'gulf') as TheatreId;
 
 function play(seed: number, weak: number): Result {
@@ -111,6 +124,10 @@ function play(seed: number, weak: number): Result {
   let carrier = 100;
   const lit: Result['lit'] = [0, 0, 0];
   const steps: Result['steps'] = {};
+  const strait = [-1, -1];
+  const purse: Result['purse'] = [[0, 0], [0, 0]];
+  const pace: number[] = [];
+  let opened = 0;
   let since = 0;
   const kindOf = (side: number, id: string) => (kinds[side][id] ??= [0, 0]);
   const began = process.cpuUsage();
@@ -137,6 +154,10 @@ function play(seed: number, weak: number): Result {
     if (tick % LOOK_TICKS === 0) {
       for (const side of [0, 1]) {
         const v = sim.theatreView(sim.state.players[side].id)!;
+        if (tick >= PURSE_FROM_TICK && tick % PURSE_LOOK_TICKS === 0) {
+          purse[side][0]++;
+          if (v.purses[chairIndex(CHAIR_DEFENCE)] >= THEATRE_STRUCTURES.sam_point.cost) purse[side][1]++;
+        }
         for (const f of v.flights) {
           if (!f.own || FLIGHTS[f.kind].damage === 0 || counted.has(f.id)) continue;
           counted.add(f.id);
@@ -151,16 +172,23 @@ function play(seed: number, weak: number): Result {
       if (n.kind === 'ship_lost' && n.id === 'carrier') carrier = 0;
       if (n.kind === 'launched') {
         launched += n.n ?? 0;
+        if (FLIGHTS[n.id as FlightKind].damage > 0) pace[Math.floor(tick / PACE_TICKS)] = (pace[Math.floor(tick / PACE_TICKS)] ?? 0) + (n.n ?? 0);
         kindOf(n.side, n.id!)[0] += n.n ?? 0;
       } else if (n.kind === 'impact') {
         impacts += n.n ?? 0;
         kindOf(n.side, n.id!)[1] += n.n ?? 0;
       }
       else if ((n.kind === 'op_done' || n.kind === 'op_failed') && n.id) (ops[n.id] ??= [0, 0])[n.kind === 'op_done' ? 0 : 1]++;
-      else if (n.kind === 'grant_given' && n.n === 2) hosts[n.side] = Math.max(hosts[n.side], hostsOf(sim, n.side));
+      else if (n.kind === 'grant_given' && n.n === 2) {
+        opened++;
+        hosts[n.side] = Math.max(hosts[n.side], hostsOf(sim, n.side));
+      }
       else if (n.kind === 'grant_lost' && n.n! < 2) evicted[n.side]++;
       else if (n.kind === 'aim_set') tried.add(`${n.id}:${def.sides[n.side].countryId}`);
-      else if (n.kind === 'aim_done') aims.add(`${n.id}:${def.sides[n.n!].countryId}`);
+      else if (n.kind === 'aim_done') {
+        if (n.id === 'strait') strait[n.n!] = tick;
+        aims.add(`${n.id}:${def.sides[n.n!].countryId}`);
+      }
     }
   }
   const used = process.cpuUsage(began);
@@ -188,6 +216,10 @@ function play(seed: number, weak: number): Result {
     camps: Object.fromEntries(view.states.map((n) => [n.id, n.grant.findIndex((g) => g >= 2)])),
     lit,
     steps,
+    strait,
+    purse,
+    pace: Array.from(pace, (n) => n ?? 0),
+    opened,
   };
 }
 
@@ -252,6 +284,12 @@ function report(results: readonly Result[]): void {
     console.log(`  ${names[i]} sent ${Math.round(all / full.length)} a match, most to ${targets.slice(0, 8).map(([k, n]) => `${k} ${pct(n, all)}`).join(', ')}; arrived of those sent: ${kinds.map((k) => [0, 1].map((j) => Math.round(sum(full, (r) => r.kinds[i][k]?.[j] ?? 0) / full.length)).reverse().join('/') + ` ${k}`).join(', ')}`);
   }
   console.log(`  a carrier was hit in ${pct(full.filter((r) => r.carrier < 100).length, full.length)} of matches (a salvo of ${SALVO} or more went to one in ${pct(full.filter((r) => r.shots.some((s) => (s.carrier ?? 0) >= SALVO)).length, full.length)}), badly (under 60%) in ${pct(full.filter((r) => r.carrier < 60).length, full.length)}, lost in ${pct(full.filter((r) => r.carrier === 0).length, full.length)}; the wills ended ${Math.round(sum(full, (r) => Math.abs(r.will[0] - r.will[1])) / full.length)} apart`);
+  const earliest = AIM_COUNT_FROM_TICK + AIMS.strait.ticks + EARLY_TICKS;
+  const fell = names.map((_, i) => full.filter((r) => r.strait[i] >= 0));
+  const early = full.filter((r) => r.strait.some((t) => t >= 0 && t <= earliest));
+  console.log(`  the strait fell to ${names.map((n, i) => `${n} in ${pct(fell[i].length, full.length)}`).join(' and ')}, at the first minute it can in ${pct(early.length, full.length)}; the Defence Minister could pay for a battery ${names.map((n, i) => `${pct(sum(full, (r) => r.purse[i][1]), sum(full, (r) => r.purse[i][0]))} of the time (${n})`).join(' and ')}`);
+  const slots = Math.max(...full.map((r) => r.pace.length));
+  console.log(`  weapons launched in each 2.5 minutes, a match that gets there: ${Array.from({ length: slots }, (_, k) => full.filter((r) => r.ticks >= (k + 1) * PACE_TICKS)).map((rs, k) => (rs.length ? Math.round(sum(rs, (r) => r.pace[k] ?? 0) / rs.length) : '-')).join(', ')}; neighbours opened their bases ${(sum(full, (r) => r.opened) / full.length).toFixed(1)} times a match and closed them ${(sum(full, (r) => r.evicted[0] + r.evicted[1]) / full.length).toFixed(1)} times`);
   if (WITHOUT) {
     const margin = (r: Result, side: number) => r.will[side] - r.will[1 - side];
     const dropsOf = (rs: readonly Result[]) => rs.map((r) => margin(full.find((f) => f.seed === r.seed)!, r.weak) - margin(r, r.weak));

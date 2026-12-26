@@ -76,7 +76,7 @@ import { SIM_CONTENT_HASH, matchesContentHash } from '../src/shared/contentHash'
 import { aiDisplayName } from '../src/shared/aiNames';
 import { JOIN_UNTIL_TICK, SEATS_PER_SIDE, getTheatre, matchConfigFor, validShares, type TheatreDefinition } from '../src/config/theatre';
 import { filterWords } from './wordFilter';
-import { CRISIS_GRACE_MS, CRISIS_LAST_GRACE_DROP, CRISIS_STALL_MS, crisisSettings, crisisTheatre, isTheatreMap, settleChairs, sideFor } from './crisis';
+import { CRISIS_GRACE_MS, CRISIS_STALL_MS, crisisGrace, crisisPatience, newLine, probationMs, crisisSettings, crisisTheatre, isTheatreMap, settleChairs, sideFor, votesNeeded, type Line } from './crisis';
 import { DEFAULT_MAP_ID, getMapCatalogEntry, isMapId } from '../src/config/maps/catalog';
 import {
   LiveFeed,
@@ -849,8 +849,12 @@ interface Room {
    * newcomers with the chair they asked for, and dropped people with the chairs they held.
    */
   joining: Map<PlayerId, { roles: number; name: string }>;
-  /** World Crisis: how often each seat's person lost the connection, and the seats whose person has submitted a tick. */
-  drops: Map<PlayerId, number>;
+  /** World Crisis: how each seat's line has held (server/crisis.ts), also by address for whoever comes back under another seat. */
+  lines: Map<PlayerId, Line>;
+  linesByAddress: Map<string, Line>;
+  /** World Crisis: who asked to remove a seat (KICK). */
+  kickVotes: Map<PlayerId, Set<PlayerId>>;
+  /** Seats whose person has submitted a tick. */
   played: Set<PlayerId>;
   /** seq of the next relay-issued command (per room, increasing). */
   relaySeq: number;
@@ -991,8 +995,15 @@ export function createRelay(options: RelayOptions): Relay {
   const runningCrisis = (room: Room): boolean => room.lobby.settings.theatre !== null && room.lobby.phase === 'in_game' && room.feed.finishedAt === null;
   /** How long this seat is waited on after its socket dropped, and how long it may stay silent. */
   const graceOf = (room: Room, id: PlayerId): number =>
-    !runningCrisis(room) ? graceMs : (room.drops.get(id) ?? 0) >= CRISIS_LAST_GRACE_DROP ? 0 : crisisGraceMs;
-  const stallOf = (room: Room, id: PlayerId): number => (runningCrisis(room) && room.played.has(id) ? crisisStallMs : stallMs);
+    !runningCrisis(room) ? graceMs : crisisGrace(room.lines.get(id), crisisGraceMs);
+  const stallOf = (room: Room, id: PlayerId): number => (runningCrisis(room) && room.played.has(id) ? crisisPatience(room.lines.get(id), crisisStallMs) : stallMs);
+  const lineOf = (room: Room, id: PlayerId): Line => {
+    const known = room.lines.get(id) ?? newLine();
+    room.lines.set(id, known);
+    return known;
+  };
+  /** A seat of a crisis that broke off too often: until then the bots keep its chairs and the clock does not wait for it. */
+  const onProbation = (room: Room, id: PlayerId): boolean => runningCrisis(room) && (room.lines.get(id)?.freeAt ?? 0) > now();
   const tickHistoryCap = Math.max(1, Math.floor(options.tickHistoryCap ?? TICK_HISTORY_CAP));
   const tickHistoryTrim = Math.min(TICK_HISTORY_TRIM, tickHistoryCap);
   const tickPacing = options.tickPacing ?? true;
@@ -1718,7 +1729,11 @@ export function createRelay(options: RelayOptions): Relay {
     room.away.set(client.id, { since: now(), token: client.token, prevToken: client.prevToken, address: client.address });
     const name = room.lobby.players.find((pl) => pl.id === client.id)?.name ?? 'A player';
     postAbout(room, client.id, `${name} lost connection`);
-    room.drops.set(client.id, (room.drops.get(client.id) ?? 0) + 1);
+    const line = lineOf(room, client.id);
+    line.breaks++;
+    line.freeAt = now() + probationMs(line);
+    // Whoever comes back under another seat brings his line along.
+    if (runningCrisis(room) && client.address !== undefined) room.linesByAddress.set(client.address, line);
     // Pending ack comparisons may have been waiting only on this seat.
     for (const t of [...room.acks.keys()]) evaluateAcks(room, t);
     if (graceOf(room, client.id) === 0) expireAway(room);
@@ -2036,11 +2051,13 @@ export function createRelay(options: RelayOptions): Relay {
     const name = nameIn(room, id, wanted);
     const kept: { delete(id: PlayerId): boolean }[] = [
       room.finishedSeats, room.watchSeats, room.awayWatchers, room.stallDrops, room.replayAt, room.replayCount, room.replayIdle, room.lateShift,
-      room.catchUpUntil, room.catchUpProgress, room.forbiddenAt, room.seatLeftAtTick, room.drops, room.played,
+      room.catchUpUntil, room.catchUpProgress, room.forbiddenAt, room.seatLeftAtTick, room.lines, room.played, room.kickVotes,
       ...room.submissions.values(), ...room.acks.values(),
     ];
     for (const m of kept) m.delete(id);
     rename(client, id);
+    const line = client.address === undefined ? undefined : room.linesByAddress.get(client.address);
+    if (line) room.lines.set(id, line);
     room.seatAddress.set(id, client.address);
     room.joining.set(id, { roles: isSingleRole(wish.chair, CABINET_ROLES) ? wish.chair : 0, name });
     room.resuming.set(id, now());
@@ -2056,6 +2073,39 @@ export function createRelay(options: RelayOptions): Relay {
     sendChatHistory(room, client);
     postAbout(room, id, `${name} is on the way`);
     return true;
+  }
+
+  /**
+   * KICK in a running crisis. The host alone may remove somebody of his own side, or a line that broke off again and again;
+   * anybody else goes when more than half of the other people ask for it, so that no host throws out the side that is winning.
+   */
+  function voteOut(room: Room, client: Client, seat: unknown): void {
+    const people = room.lobby.players;
+    const me = people.find((p) => p.id === client.id);
+    const target = people.find((p) => p.id === seat && p.id !== client.id);
+    if (!me || !target) return fail(client.ws, 'BAD_MESSAGE', 'There is nobody in that seat');
+    const votes = (room.kickVotes.get(target.id) ?? new Set()).add(me.id);
+    room.kickVotes.set(target.id, votes);
+    const others = people.filter((p) => p.id !== target.id);
+    const have = others.filter((p) => votes.has(p.id)).length;
+    const need = votesNeeded(others.length);
+    const alone = me.isHost && (me.countryId === target.countryId || probationMs(room.lines.get(target.id)) > 0);
+    if (!alone && have < need) {
+      if (have > 0) postChat(room, null, `${me.name} asks to remove ${target.name}: ${have} of ${need}`);
+      return;
+    }
+    const away = room.away.get(target.id);
+    const gone = clientById(target.id);
+    const address = gone?.address ?? away?.address;
+    const shared = address !== undefined && [...room.sockets.keys()].some((id) => id !== target.id && clientById(id)?.address === address);
+    if (address !== undefined && !shared) room.kickedAddresses.add(address);
+    postChat(room, null, `${target.name} was removed`);
+    if (gone && gone.room === room) {
+      fail(gone.ws, 'KICKED', 'You were removed from this room');
+      leaveRoom(gone);
+      // He has another id now: the seat's belongs to whoever takes it next.
+      room.kicked.add(gone.id);
+    } else seatGone(room, target.id);
   }
 
   /** The bots take this person's chairs until he has caught up (resumeSeat), when he gets back those they still hold. */
@@ -2198,7 +2248,7 @@ export function createRelay(options: RelayOptions): Relay {
   function checkStall(room: Room) {
     if (stallMs <= 0 || room.lobby.phase !== 'in_game' || room.feed.finishedAt !== null) return;
     const blocked = now() - room.blockedSince;
-    if (blocked < Math.min(stallMs, runningCrisis(room) ? crisisStallMs : stallMs)) return;
+    if (blocked < Math.min(stallMs, ...(runningCrisis(room) ? lockstepIds(room).map((id) => stallOf(room, id)) : []))) return;
     const subs = room.submissions.get(room.nextTick);
     const t = now();
     for (const [id, until] of [...room.catchUpUntil])
@@ -2218,6 +2268,7 @@ export function createRelay(options: RelayOptions): Relay {
       const drops = room.stallDrops.get(id) ?? 0;
       room.stallDrops.set(id, drops + 1);
       log(`[relay] STALL room=${room.lobby.matchId} seat=${id} tick=${room.nextTick}: no submission for ${stallOf(room, id)} ms, dropping the socket`);
+      lineOf(room, id).stalled = true;
       closeClient(client);
       client.ws.terminate();
       // Stall-dropped before and has not submitted since (a REJOIN loop that never plays): it is
@@ -2240,6 +2291,12 @@ export function createRelay(options: RelayOptions): Relay {
     if (stallMs <= 0 || room.lobby.phase !== 'in_game' || room.feed.finishedAt !== null) return;
     const t = now();
     for (const [id, since] of [...room.resuming]) {
+      // Nobody waits for it, and what it submits is not taken yet: its time to catch up starts afterwards.
+      if (onProbation(room, id)) {
+        room.resuming.set(id, t);
+        room.catchUpUntil.set(id, Math.max(room.catchUpUntil.get(id) ?? 0, room.lines.get(id)!.freeAt + REJOIN_SUBMIT_MS));
+        continue;
+      }
       const until = room.catchUpUntil.get(id);
       if (until !== undefined && until > t && t - since < MAX_CATCH_UP_MS) continue;
       const client = clientsById.get(id);
@@ -2571,6 +2628,12 @@ export function createRelay(options: RelayOptions): Relay {
       room.waitingTimer = null;
       if (rooms.get(room.lobby.matchId) !== room || room.lobby.phase !== 'in_game' || room.nextTick !== tick) return;
       guard('waiting notice', () => notifyWaiting(room, tick));
+      // A crisis counts in single seconds: the sweep alone could add one to every wait.
+      if (runningCrisis(room)) {
+        guard('grace', () => expireAway(room));
+        if (rooms.get(room.lobby.matchId) === room) guard('stall', () => checkStall(room));
+        if (rooms.get(room.lobby.matchId) !== room || room.nextTick !== tick) return;
+      }
       armWaitingNotice(room);
     }, WAITING_NOTICE_MS);
   }
@@ -2927,7 +2990,9 @@ export function createRelay(options: RelayOptions): Relay {
       defeated: new Set(),
       seatLeft: new Set(),
       joining: new Map(),
-      drops: new Map(),
+      lines: new Map(),
+      linesByAddress: new Map(),
+      kickVotes: new Map(),
       played: new Set(),
       relaySeq: 0,
       forbiddenAt: new Map(),
@@ -3311,6 +3376,7 @@ export function createRelay(options: RelayOptions): Relay {
         }
         if (client.room === room) return broadcastLobby(room);
         if (runningCrisis(room) && !isKicked(room, client) && joinRunning(room, client, sanitizeName(msg.name), msg)) return;
+        if (runningCrisis(room) && isKicked(room, client)) return fail(ws, 'KICKED', 'You were removed from this room');
         if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Match already started');
         if (isKicked(room, client)) return fail(ws, 'KICKED', 'The host removed you from this room');
         if (room.lobby.players.length >= room.lobby.settings.maxPlayers || !hasJoinableSeat(room)) return fail(ws, 'ROOM_FULL', 'Room is full');
@@ -3637,6 +3703,7 @@ export function createRelay(options: RelayOptions): Relay {
       }
 
       case 'KICK': {
+        if (runningCrisis(room)) return voteOut(room, client, msg.seat);
         if (room.lobby.hostId !== client.id) return fail(ws, 'NOT_HOST', 'Only the host can remove seats');
         if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Match already started');
         // A seat inside its waiting-room grace has no connection: it is removed now and may not come back.
@@ -3715,6 +3782,7 @@ export function createRelay(options: RelayOptions): Relay {
           tick += late.shift;
           late.last = tick;
         }
+        if (room.resuming.has(client.id) && onProbation(room, client.id)) return;
         // A resuming seat playing live a few ticks behind the room: it is caught up, so its
         // submission (commands included) goes to the next tick and later ones follow it.
         if (room.resuming.has(client.id) && tick < room.nextTick && tick >= room.nextTick - RESUME_LATE_SLACK_TICKS) {
@@ -4031,7 +4099,10 @@ export function createRelay(options: RelayOptions): Relay {
     replayTo(room, client, { lastTick, heldThrough: heldThrough - shift, full: fullReplay });
     if (wasParked || resume) broadcastLobby(room);
     const name = room.lobby.players.find((p) => p.id === seat)?.name ?? 'A player';
-    postAbout(room, seat, resume ? `${name} is back and catching up` : `${name} reconnected`);
+    if (resume && onProbation(room, seat)) {
+      const s = Math.ceil((room.lines.get(seat)!.freeAt - now()) / 1000);
+      postAbout(room, seat, `${name} is back; the bots keep their chairs until the line has held for ${s} s`, { youIds: [seat], youText: `Your line broke off too often: the bots keep your chairs for ${s} s` });
+    } else postAbout(room, seat, resume ? `${name} is back and catching up` : `${name} reconnected`);
     flushTicks(room);
   }
 

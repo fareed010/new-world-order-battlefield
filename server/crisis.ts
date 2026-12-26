@@ -9,10 +9,36 @@ import type { CountryId, LobbyPlayer, RoomSettings } from '../src/shared/types';
 
 /** A dropped person's chairs go to the bots after this long: fifteen others wait meanwhile. */
 export const CRISIS_GRACE_MS = 3_000;
-/** From this drop on a seat gets no grace at all, so that one bad line cannot keep stopping the match. */
-export const CRISIS_LAST_GRACE_DROP = 3;
 /** How long a seat that has played may stay silent; one that still loads gets the ordinary time. */
-export const CRISIS_STALL_MS = 6_000;
+export const CRISIS_STALL_MS = 5_000;
+/** The same for a line that has broken twice, and for a page that has frozen before. */
+const SHAKY_STALL_MS = 2_000;
+const FROZEN_STALL_MS = 1_000;
+/** From this break on a seat gets no grace, and its person plays again only after a while that trebles each time. */
+const PROBATION_FROM_BREAK = 3;
+const PROBATION_MS = 30_000;
+
+/** How one person's connection has held in a match. */
+export interface Line {
+  /** Times it was lost, frozen pages included. */
+  breaks: number;
+  /** The page once stood still with its connection open. */
+  stalled: boolean;
+  /** Until then the bots keep his chairs and nobody waits for him. */
+  freeAt: number;
+}
+export const newLine = (): Line => ({ breaks: 0, stalled: false, freeAt: 0 });
+
+/** How long the others wait for a lost connection. */
+export const crisisGrace = (line: Line | undefined, usualMs: number): number => (line && (line.stalled || line.breaks >= PROBATION_FROM_BREAK) ? 0 : usualMs);
+/** How long the others wait for a silent page. */
+export const crisisPatience = (line: Line | undefined, usualMs: number): number =>
+  Math.min(usualMs, line?.stalled ? FROZEN_STALL_MS : (line?.breaks ?? 0) >= PROBATION_FROM_BREAK - 1 ? SHAKY_STALL_MS : usualMs);
+/** How long somebody who comes back must stay before the match counts on him again. */
+export const probationMs = (line: Line | undefined): number => (!line || line.breaks < PROBATION_FROM_BREAK ? 0 : PROBATION_MS * 3 ** Math.min(6, line.breaks - PROBATION_FROM_BREAK));
+
+/** Of so many other people, how many must ask before somebody is removed from a running crisis. */
+export const votesNeeded = (others: number): number => Math.max(2, Math.floor(others / 2) + 1);
 
 /** The maps that belong to a theatre: no other room may choose them. The test field stands on an ordinary map. */
 const THEATRE_MAPS: ReadonlySet<string> = new Set(Object.values(THEATRES).filter((d) => d.id !== 'proving').map((d) => d.mapId));

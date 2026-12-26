@@ -15,6 +15,8 @@ import { filterWords } from '../wordFilter';
 import { SOCKET_OPEN, type RelaySocket } from '../socket';
 
 const TICK_MS = 50;
+/** Seconds that one bad line may cost the others in a match. */
+const MOST_WAIT_S = 15;
 /** Ticks a person replays per relay tick while catching up: a slow computer. */
 const REPLAY_SPEED = 60;
 
@@ -98,7 +100,8 @@ class Person {
     this.dial();
   }
 
-  dial(): void {
+  /** `from`: the last part of the address. */
+  dial(from = this.world.people.length): void {
     const socket = {
       readyState: SOCKET_OPEN as number,
       send: (data: string) => this.receive(JSON.parse(data) as ServerMessage),
@@ -110,7 +113,7 @@ class Person {
       },
     };
     this.socket = socket;
-    const conn = this.world.relay.connect(socket, `10.0.0.${this.world.people.length}`);
+    const conn = this.world.relay.connect(socket, `10.0.0.${from}`);
     this.conn = conn;
   }
 
@@ -349,6 +352,64 @@ test('dropping: the bots take over after 3 s, and the person gets the chairs bac
   checkMirror(w, code, people);
 });
 
+test('one bad line cannot stop the war for the others, under any seat', () => {
+  const w = new World();
+  const { people, code } = crisisRoom(w, ['Ann', 'Ben', 'Cem', 'Dee']);
+  const [ann, ben] = people;
+  start(people);
+  w.steps(5_000);
+  const from = ann.sim.tick;
+  const seconds = 400;
+  let back = 0;
+  let plays = 0;
+  ben.frozen = true;
+  for (let i = 0; i < seconds * 20; i++) {
+    if (!ben.online) {
+      // Back at once, by turns to the old seat and as a newcomer from the same address; a second of play, and it freezes again.
+      ben.frozen = false;
+      if (++back % 2) ben.rejoin(false);
+      else {
+        ben.dial(3);
+        ben.loop = null;
+        ben.ask('JOIN_ROOM', { matchId: code });
+      }
+      plays = 20;
+    } else if (plays > 0 && ben.playing && --plays === 0) ben.frozen = true;
+    w.step();
+  }
+  const cost = seconds - (ann.sim.tick - from) / 20;
+  check(back >= 4 && cost <= MOST_WAIT_S, `${back} returns cost the others ${cost.toFixed(1)} s of ${seconds}`);
+  console.log(`       ${back} returns cost the others ${cost.toFixed(1)} s of ${seconds}`);
+});
+
+test('a person can be removed from a running crisis: by the host on his own side, else by most of the others', () => {
+  const w = new World();
+  const { people, code } = crisisRoom(w, ['Ann', 'Ben', 'Cem', 'Dee', 'Eve']);
+  const [ann, ben, cem, dee, eve] = people;
+  start(people);
+  w.steps(2_000);
+  const sits = (p: Person) => p.online && p.errors.at(-1) !== 'KICKED';
+  ann.send({ type: 'KICK', seat: cem.id });
+  check(!sits(cem), 'the host removes one of his own side');
+  ann.send({ type: 'KICK', seat: ben.id });
+  ann.send({ type: 'KICK', seat: ben.id });
+  check(sits(ben), 'but not one of the other side alone');
+  dee.send({ type: 'KICK', seat: ben.id });
+  check(!sits(ben), 'two of the other three can');
+  dee.send({ type: 'KICK', seat: eve.id });
+  dee.send({ type: 'KICK', seat: 'nobody' });
+  check(sits(eve) && dee.errors.at(-1) === 'BAD_MESSAGE', 'one voice is not enough');
+  w.steps(2_000);
+  check([ann, dee, eve].every((p) => p.playing) && !ann.lobby!.players.some((p) => p.name === 'Ben'), 'the war goes on');
+  ben.ask('JOIN_ROOM', { matchId: code });
+  check(ben.errors.at(-1) === 'KICKED', 'and he does not come back');
+  const fay = w.person('Fay');
+  fay.ask('JOIN_ROOM', { matchId: code, countryId: 'iran' });
+  w.steps(4_000);
+  check(fay.playing, 'but somebody else may take the seat');
+  checkMirror(w, code, people);
+});
+
 test('everybody drops: the match stands still, then a newcomer or one of them carries on', () => {
   const w = new World();
   const { people, code } = crisisRoom(w, ['Ann', 'Ben']);
@@ -408,9 +469,9 @@ test('talk: the own side first, one chair, the two Presidents, ready phrases, ma
 });
 
 test('the word filter leaves ordinary words alone', () => {
-  const same = ['Scunthorpe', 'rapeseed and fire retardant', 'assassin in the cockpit', 'Pakistan, Japan, Niger, Nigeria', 'attack A 1 now', '2 5 4 @ 3', 'kill it yourself', 'cumulative spices', 'I will find you a base', 'grapes of wrath', 'Dyke road', 'well-known co-operation', 'go.now', "it's e.g. a half-track, no?", '2*4*8', 'Привет, как дела', 'Ελλάδα', 'cap*ture', 'fr. 3, sub.marine'];
+  const same = ['Scunthorpe', 'rapeseed and fire retardant', 'assassin in the cockpit', 'Pakistan, Japan, Niger, Nigeria', 'attack A 1 now', '2 5 4 @ 3', 'kill it yourself', 'cumulative spices', 'I will find you a base', 'grapes of wrath', 'Dyke road', 'well-known co-operation', 'go.now', "it's e.g. a half-track, no?", '2*4*8', 'Привет, как дела', 'Ελλάδα', 'cap*ture', 'fr. 3, sub.marine', 'read the FAQ', 'a fair cut of fuel', 'Qatar and Iraq', 'of uckers', 'very savvy', 'gas chamber music', '\u{1f1fa}\u{1f1f8} and \u{1f1ee}\u{1f1f7}', 'shift the shield', 'the neck of land'];
   for (const t of same) check(filterWords(t) === t, `${t} -> ${filterWords(t)}`);
-  for (const t of ['fuuuck', 'F.U.C.K', 'r3t4rds!', 'kill yourself', 'b\u00edtch', 'k y s', 'fu.ck', 'phuck', 'f*ck', 'f**k', 'fuk', 'fu-ck', 'niqqer', 'c*nt', 're.tard', '\u0441unt', 'fu\u0441k', 'f\u03c5ck', 'you dyke']) check(filterWords(t).startsWith('***'), `${t} passes`);
+  for (const t of ['fuuuck', 'F.U.C.K', 'r3t4rds!', 'kill yourself', 'b\u00edtch', 'k y s', 'fu.ck', 'phuck', 'f*ck', 'f**k', 'fuk', 'fu-ck', 'niqqer', 'c*nt', 're.tard', '\u0441unt', 'fu\u0441k', 'f\u03c5ck', 'you dyke', 'fvck you', 'fu c k', 'fu ck off', 'sh1t', 'faqqot', 'fagot', 'niggr', 'neck yourself', '\ua730\u1d1c\u1d04\u1d0b', '\u{1f175}\u{1f184}\u{1f172}\u{1f17a}', '\u{1f135}\u{1f144}\u{1f132}\u{1f13a}', 'cvnt']) check(filterWords(t).startsWith('***'), `${t} passes`);
 });
 
 test('sixteen people, forty comings and goings, two crises at once: every hash and every chair agrees', () => {

@@ -7,7 +7,7 @@
  */
 /** The word is exactly this, or its plural. */
 const WHOLE = [
-  'fag', 'coon', 'spic', 'spick', 'paki', 'gook', 'chink', 'kike', 'tranny', 'trannie', 'homo', 'negro', 'negroe', 'wop', 'wog', 'abo', 'gypo',
+  'fag', 'fagot', 'shit', 'shite', 'bullshit', 'coon', 'spic', 'spick', 'paki', 'gook', 'chink', 'kike', 'tranny', 'trannie', 'homo', 'negro', 'negroe', 'wop', 'wog', 'abo', 'gypo',
   'retard', 'retarded', 'spaz', 'spastic', 'mongoloid', 'rape', 'raped', 'rapist', 'raping', 'whore', 'slut', 'cum', 'twat', 'wank', 'kys', 'kkk',
   'fuk', 'fuking', 'fuker', 'fck', 'fcking', 'fcker', 'fcuk', 'phuk', 'pedo', 'paedo', 'heil', 'jap', 'nazi', 'cock', 'pussy', 'pussie',
 ];
@@ -16,11 +16,13 @@ const STARTS = [
   'cunt', 'wetback', 'raghead', 'towelhead', 'sandnig', 'cameljock', 'goatfuck', 'beaner', 'golliwog', 'darkie', 'zipperhead', 'shemale', 'dickhead', 'cocksuck',
   'pedophil', 'paedophil', 'wanker', 'bitch', 'bastard', 'arsehole', 'asshole', 'jizz', 'blowjob', 'siegheil',
 ];
+/** Anywhere in the word, and put together again when somebody sets its pieces apart: fu c k. */
+const PIECED = ['nigger', 'nigga', 'niggr', 'faggot', 'fuck', 'phuck'];
 /** Anywhere in the word. */
-const INSIDE = ['nigger', 'nigga', 'faggot', 'fuck', 'phuck', 'niqqer', 'niqqa', 'whitepower', 'killyourself', 'killurself', 'hangyourself', 'gaschamber'];
+const INSIDE = [...PIECED, 'whitepower', 'killyourself', 'killurself', 'hangyourself', 'gaschamber'];
 /** Several words in a row, folded. */
 const PHRASES = [
-  ['kill', 'yourself'], ['kill', 'urself'], ['kill', 'ur', 'self'], ['kill', 'your', 'self'], ['hang', 'yourself'], ['hang', 'urself'], ['go', 'die'],
+  ['kill', 'yourself'], ['kill', 'urself'], ['kill', 'ur', 'self'], ['kill', 'your', 'self'], ['hang', 'yourself'], ['hang', 'urself'], ['go', 'die'], ['neck', 'yourself'], ['neck', 'urself'], ['neck', 'ur', 'self'], ['neck', 'your', 'self'], ['end', 'yourself'], ['off', 'yourself'],
   // A dyke is also a wall against the sea, and many roads have its name.
   ...['you', 'fat', 'ugly', 'dumb', 'stupid'].map((w) => [w, 'dyke']),
   ['know', 'where', 'you', 'live'], ['white', 'power'], ['sieg', 'heil'],
@@ -34,17 +36,29 @@ const LOOKALIKES: Readonly<Record<string, string>> = Object.fromEntries(
     ['\u0430\u0435\u0451\u043e\u0440\u0441\u0443\u0445\u0456\u0457\u0458\u0455\u043a\u043c\u0442\u043d\u0432\u0501\u051b\u051d\u04bb\u0433\u0438\u043f', 'aeeopcyxiijskmthbdqwhrun'],
     ['\u03b1\u03b2\u03b5\u03b7\u03b9\u03ba\u03bd\u03bf\u03c1\u03c4\u03c5\u03c7\u03c9\u03b3\u03bc\u03c2\u03f2', 'abenikvoptuxwyucc'],
     ['\u0131\u0261\u017f\u0142\u00f8\u0111', 'igslod'],
+    // Small capitals.
+    ['\u1d00\u0299\u1d04\u1d05\u1d07\ua730\u0262\u029c\u026a\u1d0a\u1d0b\u029f\u1d0d\u0274\u1d0f\u1d18\u0280\ua731\u1d1b\u1d1c\u1d20\u1d21\u028f\u1d22', 'abcdefghijklmnoprstuvwyz'],
   ].flatMap(([from, to]) => [...from].map((c, i) => [c, to[i]])),
 );
-const WORD = /[\p{L}\p{M}\p{N}@$!+*]+/gu;
+/** Letters in circles, boxes and as flags are no letters to Unicode. */
+const BOXED = '\\u24b6-\\u24e9\\u{1f130}-\\u{1f189}\\u{1f1e6}-\\u{1f1ff}';
+const CHAR = `\\p{L}\\p{M}\\p{N}@$!+${BOXED}`;
+const LETTER = new RegExp(`[\\p{L}${BOXED}]`, 'u');
+const WORD = new RegExp(`[${CHAR}*]+`, 'gu');
 /** One word with signs put into it: fu.ck, f*ck, fu-ck. A space ends it. */
-const SPLIT = /[\p{L}\p{M}\p{N}@$!+](?:[.*_\-'~^,]{1,3}[\p{L}\p{M}\p{N}@$!+]+|[\p{L}\p{M}\p{N}@$!+])*/gu;
+const SPLIT = new RegExp(`[${CHAR}](?:[.*_\\-'~^,]{1,3}[${CHAR}]+|[${CHAR}])*`, 'gu');
 /** Where a sign stands for a letter: only what no other word fits. */
 const STARRED = ['f*ck', 'fu*k', 'f**k', 'c*nt', 'n*gger', 'n*gga', 'f*ggot', 'b*tch', 'sh*male', 'wh*re', 'sl*t'];
 
+/** The letter in a box: those NFKD leaves as they are. */
+function unbox(c: string): string {
+  const at = c.codePointAt(0)!;
+  return String.fromCharCode(97 + at - (at >= 0x1f1e6 ? 0x1f1e6 : at >= 0x1f170 ? 0x1f170 : 0x1f150));
+}
+
 /** Lower-case plain letters; `one`: what a 1 or | stands for. */
 function fold(word: string, one: 'i' | 'l'): string {
-  const plain = word.normalize('NFKD').toLowerCase().replace(/!+$/, '');
+  const plain = word.replace(/[\u{1f150}-\u{1f169}\u{1f170}-\u{1f189}\u{1f1e6}-\u{1f1ff}]/gu, unbox).normalize('NFKD').toLowerCase().replace(/!+$/, '');
   return plain.replace(/[^a-z]/gu, (c) => (c === '1' ? one : (SWAPS[c] ?? LOOKALIKES[c] ?? '')));
 }
 
@@ -62,8 +76,11 @@ function readings(word: string): string[] {
 
 function isBad(word: string): boolean {
   // Only digits and signs: a number or a mark, not a word.
-  if (!/\p{L}/u.test(word)) return false;
-  return readings(word).some((w) => WHOLE_SET.has(w) || STARTS.some((s) => w.startsWith(s)) || INSIDE.some((s) => w.includes(s)));
+  if (!LETTER.test(word)) return false;
+  const known = readings(word);
+  if (known.some((w) => WHOLE_SET.has(w))) return true;
+  // A v for a u and a q for a g only in the long entries: FAQ is a word of its own.
+  return [...known, ...known.map((w) => w.replace(/v/g, 'u').replace(/q/g, 'g'))].some((w) => STARTS.some((s) => w.startsWith(s)) || INSIDE.some((s) => w.includes(s)));
 }
 
 /**
@@ -71,7 +88,7 @@ function isBad(word: string): boolean {
  * entries are too long, or the signs too odd, for chance.
  */
 function isSplit(word: string): boolean {
-  if (!/[.*_\-'~^,]/.test(word) || !/\p{L}/u.test(word)) return false;
+  if (!/[.*_\-'~^,]/.test(word) || !LETTER.test(word)) return false;
   const joined = readings(word.replace(/[.*_\-'~^,]+/g, ''));
   if (joined.some((w) => INSIDE.some((s) => w.includes(s)) || STARTS.some((s) => w === s || w === `${s}s`))) return true;
   if (/[a-z][.*][a-z]/i.test(word) && joined.some((w) => w.length >= 5 && WHOLE_SET.has(w))) return true;
@@ -87,6 +104,11 @@ export function filterWords(text: string): string {
   const folded = words.map((w) => fold(w.text, 'i'));
   for (let i = 0; i < words.length; i++) {
     for (const p of PHRASES) if (p.every((w, k) => folded[i + k] === w)) bad.push({ at: words[i].at, end: words[i + p.length - 1].end });
+    // Pieces with one space between them that are such a word and nothing more.
+    for (let k = i + 1, all = folded[i]; k < Math.min(words.length, i + 5) && words[k].at === words[k - 1].end + 1; k++) {
+      all += folded[k];
+      if (PIECED.includes(all) || PIECED.includes(all.replace(/(ers?|ing|s)$/, ''))) bad.push({ at: words[i].at, end: words[k].end });
+    }
     // Letters set apart: f u c k, f.u.c.k
     let end = i;
     while (end < words.length && words[end].text.length === 1) end++;
