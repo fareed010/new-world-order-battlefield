@@ -324,6 +324,7 @@ check(/server may have restarted/.test(connectionLostCopy('REJOIN_FAILED').body)
 }
 check(connectionLostCopy('VERSION_MISMATCH').action === 'reload' && connectionLostCopy('PROTOCOL_MISMATCH').action === 'reload', 'connection lost: a new version offers Reload');
 check(connectionLostCopy('SEAT_IN_USE').action === 'none', 'connection lost: another tab offers no Play again');
+check(/host/.test(connectionLostCopy('KICKED', false, false, false, null, false, false, false, 'host').body) && !/others/.test(connectionLostCopy('KICKED', false, false, false, null, false, false, false, 'host').body), 'connection lost: removed by the host alone, he reads that');
 check(/removed/.test(connectionLostCopy('KICKED').title) && !/dropped/.test(connectionLostCopy('KICKED').body), 'connection lost: who was voted out reads that');
 check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_FAILED').action === 'play', 'connection lost: otherwise Play again');
 // Polish loop 36: the automatic retries ran out with the way back in still kept: offer Reconnect.

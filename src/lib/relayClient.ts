@@ -1525,9 +1525,10 @@ export class RelayClient {
         if (this.silenced(msg.fromId, msg.name)) break;
         // A system line about this seat ('X reconnected', 'X is back and catching up'): the player has
         // its own banners for that (playtest 10: it read its own events in the third person).
-        if (msg.fromId === null && msg.aboutId !== undefined && msg.aboutId === this.snapshot.playerId) break;
-        // A line naming this seat reads in the second person here (playtest 12: 'X chose to continue without <me>').
+        // A line with words of its own for this seat is shown.
         const me = this.snapshot.playerId;
+        if (msg.fromId === null && msg.aboutId !== undefined && msg.aboutId === me && !(me !== null && msg.youIds?.includes(me))) break;
+        // A line naming this seat reads in the second person here (playtest 12: 'X chose to continue without <me>').
         const line = msg.fromId === null && typeof msg.youText === 'string' && me !== null && msg.youIds?.includes(me) ? { ...msg, text: msg.youText } : msg;
         if (this.snapshot.lobby?.matchId) {
           const receivedAt = this.localTimeOf(msg.serverTime);

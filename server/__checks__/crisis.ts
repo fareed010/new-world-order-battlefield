@@ -86,6 +86,7 @@ class Person {
   lobby: LobbyState | null = null;
   loop: LockstepLoop | null = null;
   errors: string[] = [];
+  removedBy: string | null = null;
   chat: string[] = [];
   /** What the relay itself said to the room. */
   notes: string[] = [];
@@ -163,7 +164,10 @@ class Person {
       this.id = msg.playerId;
       this.token = msg.reconnectToken!;
     } else if (msg.type === 'LOBBY_STATE') this.lobby = msg.lobby;
-    else if (msg.type === 'ERROR') this.errors.push(msg.code);
+    else if (msg.type === 'ERROR') {
+      this.errors.push(msg.code);
+      if (msg.code === 'KICKED') this.removedBy = msg.removedBy ?? 'unknown';
+    }
     else if (msg.type === 'CHAT_MESSAGE' && msg.fromId !== null) this.chat.push(msg.text);
     else if (msg.type === 'CHAT_MESSAGE') this.notes.push(msg.text);
     else if (msg.type === 'DESYNC') throw new Error(`${this.name} is told of a desync at tick ${msg.tick}`);
@@ -212,8 +216,19 @@ class Person {
     );
   }
 
+  /** A slow page: it runs only every so often (ms), and then at most so many ticks. */
+  every = 0;
+  atOnce = REPLAY_SPEED;
+  private ran = 0;
+  private pinged = 0;
   run(): void {
-    if (this.loop && this.online && !this.frozen) this.loop.stepAvailable(REPLAY_SPEED);
+    if (this.world.now - this.ran < this.every) return;
+    this.ran = this.world.now;
+    if (this.online && this.world.now - this.pinged >= 2_000) {
+      this.pinged = this.world.now;
+      this.send({ type: 'PING', clientTime: 0 });
+    }
+    if (this.loop && this.online && !this.frozen) this.loop.stepAvailable(this.atOnce);
   }
 }
 
@@ -385,6 +400,117 @@ test('one bad line cannot stop the war for the others, under any seat', () => {
   console.log(`       ${back} returns cost the others ${cost.toFixed(1)} s of ${seconds}`);
 });
 
+test('a page that answers slowly but never stops costs the others no more than a bad line', () => {
+  const costs: string[] = [];
+  const seconds = 100;
+  for (const [every, atOnce] of [[250, 1], [250, 60], [900, 1], [4_700, 1]]) {
+    for (const names of atOnce > 1 ? [['Ann', 'Ben', 'Cem', 'Dee']] : [['Ann', 'Ben'], ['Ann', 'Ben', 'Cem', 'Dee']]) {
+      const w = new World();
+      const { people, code } = crisisRoom(w, names);
+      const [ann, ben] = people;
+      start(people);
+      w.steps(5_000);
+      const mine = chairs(ben);
+      const from = ann.sim.tick;
+      Object.assign(ben, { every, atOnce });
+      for (let i = 0; i < seconds * 20; i++) {
+        if (!ben.online) ben.rejoin(false);
+        w.step();
+      }
+      const cost = seconds - (ann.sim.tick - from) / 20;
+      const what = `${names.length} people, ${atOnce} ticks every ${every} ms`;
+      check(cost <= MOST_WAIT_S, `${what}: the others waited ${cost.toFixed(1)} s of ${seconds}`);
+      check(!ann.sim.findSeat(ben.id)!.active && ann.sim.findSeat(ben.id)!.roles === 0, `${what}: the bots have his chairs`);
+      costs.push(cost.toFixed(1));
+      // The page is quick again: he plays on in his own chair.
+      Object.assign(ben, { every: 0, atOnce: REPLAY_SPEED });
+      w.steps(20_000);
+      check(ben.playing && chairs(ben) === mine, `${what}: he is back once he keeps pace`);
+      checkMirror(w, code, people);
+    }
+  }
+  console.log(`       waited ${costs.join(', ')} s of ${seconds}`);
+});
+
+test('neither does one that is quick only until it counts again', () => {
+  const w = new World();
+  const { people } = crisisRoom(w, ['Ann', 'Ben', 'Cem', 'Dee']);
+  const [ann, ben] = people;
+  start(people);
+  w.steps(40_000);
+  const from = ann.sim.tick;
+  const seconds = 400;
+  for (let i = 0; i < seconds * 20; i++) {
+    if (!ben.online) ben.rejoin(false);
+    ben.every = ben.loop && ann.sim.findSeat(ben.id)!.active ? 450 : 0;
+    w.step();
+  }
+  const cost = seconds - (ann.sim.tick - from) / 20;
+  check(cost <= MOST_WAIT_S, `the others waited ${cost.toFixed(1)} s of ${seconds}`);
+  console.log(`       waited ${cost.toFixed(1)} s of ${seconds}`);
+});
+
+test('an ordinary page is never put aside: far away, or with a short stop now and then', () => {
+  const w = new World();
+  const { people } = crisisRoom(w, ['Ann', 'Ben', 'Cem']);
+  const [ann, ben, cem] = people;
+  start(people);
+  const from = ann.sim.tick;
+  for (let i = 0; i < 180 * 20; i++) {
+    // A frame of 100 ms for one, a second's stop every ten for the other.
+    ben.every = 100;
+    cem.every = i % 200 === 0 ? 1_000 : 0;
+    w.step();
+    check([ben, cem].every((p) => ann.sim.findSeat(p.id)!.active), `everybody plays at tick ${ann.sim.tick}`);
+  }
+  check(ann.sim.tick - from > 180 * 20 * 0.85, `the war ran ${ann.sim.tick - from} ticks`);
+});
+
+test('of two people, one voice removes a line that holds the war up, and nobody else', () => {
+  const w = new World();
+  const { people } = crisisRoom(w, ['Ann', 'Ben']);
+  const [ann, ben] = people;
+  start(people);
+  w.steps(5_000);
+  ben.send({ type: 'KICK', seat: ann.id });
+  check(ann.online && ben.errors.at(-1) === 'BAD_MESSAGE' && ann.notes.length + ben.notes.length > 0 && !ann.notes.some((t) => /asks to remove/.test(t)), 'an opponent who plays stays');
+  ann.every = 4_700;
+  ann.atOnce = 1;
+  w.steps(12_000);
+  ben.send({ type: 'KICK', seat: ann.id });
+  check(ann.removedBy === 'line', `the slow host goes: ${ann.removedBy}`);
+});
+
+test('where strangers meet, the host needs a second voice of a cabinet of three; the removed person hears who asked', () => {
+  for (const listed of [false, true]) {
+    const w = new World();
+    const { people, code } = crisisRoom(w, ['Ann', 'Ben', 'Cem', 'Dee'], { listed });
+    const [ann, ben, cem, dee] = people;
+    const eve = w.person('Eve');
+    eve.ask('JOIN_ROOM', { matchId: code });
+    check([ann, cem, eve].every((p) => ann.lobby!.players.find((q) => q.id === p.id)!.countryId === 'usa'), 'three on the side of the host');
+    // Hidden again before the start: the strangers are inside all the same.
+    if (listed) ann.send({ type: 'UPDATE_SETTINGS', settings: { listed: false } });
+    start([...people, eve]);
+    w.steps(2_000);
+    ann.send({ type: 'KICK', seat: cem.id });
+    check(cem.removedBy === (listed ? null : 'host'), `the host alone, ${listed ? 'public' : 'private'}: ${cem.removedBy}`);
+    if (!listed) continue;
+    eve.send({ type: 'KICK', seat: cem.id });
+    check((cem.removedBy as string | null) === 'side', `with a second voice: ${cem.removedBy}`);
+    ann.send({ type: 'KICK', seat: ben.id });
+    dee.send({ type: 'KICK', seat: ben.id });
+    check(ben.removedBy === 'others', `most of the others: ${ben.removedBy}`);
+  }
+});
+
+test('no name looks like another one in the room, like the game itself or like an office', () => {
+  const w = new World();
+  const { people } = crisisRoom(w, ['WOLF', 'W\u041eLF', 'w0lf', 'System', 'Syst\u0435m', 'The President', 'Navy', 'WOLF-11', 'WOLF-12', '\u0412\u043e\u043b\u043a']);
+  const got = people[0].lobby!.players.map((p) => p.name).join('|');
+  check(got === 'WOLF|W\u041eLF (2)|w0lf (3)|Commander|Commander (2)|Commander (3)|Commander (4)|WOLF-11|WOLF-12|\u0412\u043e\u043b\u043a', got);
+});
+
 test('a person can be removed from a running crisis: by the host on his own side, else by most of the others', () => {
   const w = new World();
   const { people, code } = crisisRoom(w, ['Ann', 'Ben', 'Cem', 'Dee', 'Eve']);
@@ -473,9 +599,9 @@ test('talk: the own side first, one chair, the two Presidents, ready phrases, ma
 });
 
 test('the word filter leaves ordinary words alone', () => {
-  const same = ['Scunthorpe', 'rapeseed and fire retardant', 'assassin in the cockpit', 'Pakistan, Japan, Niger, Nigeria', 'attack A 1 now', '2 5 4 @ 3', 'kill it yourself', 'cumulative spices', 'I will find you a base', 'grapes of wrath', 'Dyke road', 'well-known co-operation', 'go.now', "it's e.g. a half-track, no?", '2*4*8', 'Привет, как дела', 'Ελλάδα', 'cap*ture', 'fr. 3, sub.marine', 'read the FAQ', 'a fair cut of fuel', 'Qatar and Iraq', 'of uckers', 'very savvy', 'gas chamber music', '\u{1f1fa}\u{1f1f8} and \u{1f1ee}\u{1f1f7}', 'shift the shield', 'the neck of land'];
+  const same = ['Scunthorpe', 'rapeseed and fire retardant', 'assassin in the cockpit', 'Pakistan, Japan, Niger, Nigeria', 'attack A 1 now', '2 5 4 @ 3', 'kill it yourself', 'cumulative spices', 'I will find you a base', 'grapes of wrath', 'Dyke road', 'well-known co-operation', 'go.now', "it's e.g. a half-track, no?", '2*4*8', 'Привет, как дела', 'Ελλάδα', 'cap*ture', 'fr. 3, sub.marine', 'read the FAQ', 'a fair cut of fuel', 'Qatar and Iraq', 'of uckers', 'very savvy', 'gas chamber music', '\u{1f1fa}\u{1f1f8} and \u{1f1ee}\u{1f1f7}', 'shift the shield', 'the neck of land', 'attack F49', 'FA6 at B16', 'kill all their tanks', 'kill all Iranian ships', 'camel by the road', 'F16 and MiG29'];
   for (const t of same) check(filterWords(t) === t, `${t} -> ${filterWords(t)}`);
-  for (const t of ['fuuuck', 'F.U.C.K', 'r3t4rds!', 'kill yourself', 'b\u00edtch', 'k y s', 'fu.ck', 'phuck', 'f*ck', 'f**k', 'fuk', 'fu-ck', 'niqqer', 'c*nt', 're.tard', '\u0441unt', 'fu\u0441k', 'f\u03c5ck', 'you dyke', 'fvck you', 'fu c k', 'fu ck off', 'sh1t', 'faqqot', 'fagot', 'niggr', 'neck yourself', '\ua730\u1d1c\u1d04\u1d0b', '\u{1f175}\u{1f184}\u{1f172}\u{1f17a}', '\u{1f135}\u{1f144}\u{1f132}\u{1f13a}', 'cvnt']) check(filterWords(t).startsWith('***'), `${t} passes`);
+  for (const t of ['fuuuck', 'F.U.C.K', 'r3t4rds!', 'kill yourself', 'b\u00edtch', 'k y s', 'fu.ck', 'phuck', 'f*ck', 'f**k', 'fuk', 'fu-ck', 'niqqer', 'c*nt', 're.tard', '\u0441unt', 'fu\u0441k', 'f\u03c5ck', 'you dyke', 'fvck you', 'fu c k', 'fu ck off', 'sh1t', 'faqqot', 'fagot', 'niggr', 'neck yourself', '\ua730\u1d1c\u1d04\u1d0b', '\u{1f175}\u{1f184}\u{1f172}\u{1f17a}', '\u{1f135}\u{1f144}\u{1f132}\u{1f13a}', 'cvnt', 'kill all jews', 'gas the Jews', 'death to all arabs', 'camel jockey', 'ni66er', 'fa6got']) check(filterWords(t).startsWith('***'), `${t} passes`);
 });
 
 test('sixteen people, forty comings and goings, two crises at once: every hash and every chair agrees', () => {

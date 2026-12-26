@@ -98,8 +98,8 @@ export default function ChairDeck({ crisis, desk, touch, narrow = false, folded 
         <HudLabel tone="main" className="text-[20px]">
           A bot has your chair
         </HudLabel>
-        <HudFact>{crisis.gone}: you were silent for three minutes.</HudFact>
-        <HudButton icon="play" label="Take it back" k="Z" tone="go" className={`w-full justify-start ${touch ? 'h-11' : 'h-9'}`} onClick={() => desk.takeBack()} />
+        <HudFact>{crisis.gone}: {crisis.behind ? 'your page or connection fell behind the others. You are back in it as soon as you keep up.' : 'you were silent for three minutes.'}</HudFact>
+        {!crisis.behind && <HudButton icon="play" label="Take it back" k="Z" tone="go" className={`w-full justify-start ${touch ? 'h-11' : 'h-9'}`} onClick={() => desk.takeBack()} />}
       </section>
     );
   // Just come in: the chair is on its way.

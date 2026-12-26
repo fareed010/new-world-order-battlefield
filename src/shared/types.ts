@@ -1287,7 +1287,8 @@ export interface LockNationMsg {
 /**
  * Host only, lobby only (backlog M2.6): remove seat `seat` from the room. The kicked socket gets
  * ERROR KICKED and may not rejoin that room. In a running World Crisis anybody may send it: the host's word counts at once for
- * his own side and for a line that keeps breaking off, anybody else's is a vote (server/crisis.ts).
+ * his own side and for a line that keeps breaking off, anybody else's is a vote (server/crisis.ts). In a room that strangers could
+ * find, a side of three or more people wants a second voice of its own.
  */
 export interface KickMsg {
   type: 'KICK';
@@ -1732,6 +1733,9 @@ export type ErrorCode =
 /** A seat's result of a finished match: its nation among the winners, beaten, or a draw (no winner). */
 export type MatchOutcome = 'win' | 'loss' | 'draw';
 
+/** The host alone, the host and a second person of the own side, most of the others, or somebody because the line held the match up. */
+export type RemovedBy = 'host' | 'side' | 'others' | 'line';
+
 export interface ErrorMsg {
   type: 'ERROR';
   code: ErrorCode;
@@ -1753,6 +1757,8 @@ export interface ErrorMsg {
    * redeployed, so the battle is gone for everyone. Same lookup-miss gate as an unknown room code.
    */
   gone?: true;
+  /** KICKED out of a running World Crisis: who wanted it (absent from older relays). */
+  removedBy?: RemovedBy;
   /**
    * The request this refuses, where a client waits on that answer (protocol 29, polish loop 46): REGROUP
    * refusals and the lobby-action rate limit; since protocol 30 every room move's refusal (ROOM_MOVE_TYPES). regroup() ignores any other ERROR (a chat RATE_LIMITED

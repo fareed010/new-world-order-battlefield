@@ -5,6 +5,8 @@
  * Words are compared after folding case, accents, digits and letters of other alphabets used as Latin ones, stretched
  * letters, letters set apart by spaces, and pieces of one word split by a dot, a dash or a star. Three kinds of entry, because ordinary words contain ugly ones (fire retardant, rapeseed, Scunthorpe):
  */
+import { CHAIR_TITLES } from '../src/config/theatre/chairs';
+
 /** The word is exactly this, or its plural. */
 const WHOLE = [
   'fag', 'fagot', 'shit', 'shite', 'bullshit', 'coon', 'spic', 'spick', 'paki', 'gook', 'chink', 'kike', 'tranny', 'trannie', 'homo', 'negro', 'negroe', 'wop', 'wog', 'abo', 'gypo',
@@ -25,11 +27,18 @@ const PHRASES = [
   ['kill', 'yourself'], ['kill', 'urself'], ['kill', 'ur', 'self'], ['kill', 'your', 'self'], ['hang', 'yourself'], ['hang', 'urself'], ['go', 'die'], ['neck', 'yourself'], ['neck', 'urself'], ['neck', 'ur', 'self'], ['neck', 'your', 'self'], ['end', 'yourself'], ['off', 'yourself'],
   // A dyke is also a wall against the sea, and many roads have its name.
   ...['you', 'fat', 'ugly', 'dumb', 'stupid'].map((w) => [w, 'dyke']),
+  ...['camel', 'sand', 'porch'].flatMap((a) => ['jockey', 'jockeys', 'jockies', 'monkey', 'monkeys'].map((b) => [a, b])),
+  ...['rag', 'towel'].flatMap((a) => ['head', 'heads'].map((b) => [a, b])),
+  // A call to kill a people, a faith or a kind of person. "Kill all their tanks" is an order.
+  ...['jews', 'muslims', 'christians', 'hindus', 'arabs', 'persians', 'kurds', 'blacks', 'whites', 'asians', 'mexicans', 'gays', 'immigrants', 'women', 'iranians', 'americans'].flatMap((who) => [
+    ...['kill', 'gas', 'hang', 'murder', 'exterminate', 'burn'].flatMap((how) => [[how, 'all', who], [how, 'the', who], [how, 'all', 'the', who], [how, who]]),
+    ['death', 'to', who], ['death', 'to', 'all', who], ['death', 'to', 'the', who],
+  ]),
   ['know', 'where', 'you', 'live'], ['white', 'power'], ['sieg', 'heil'],
 ];
 
 const WHOLE_SET: ReadonlySet<string> = new Set(WHOLE.flatMap((w) => [w, `${w}s`]));
-const SWAPS: Readonly<Record<string, string>> = { '0': 'o', '3': 'e', '4': 'a', '5': 's', '7': 't', '8': 'b', '9': 'g', '@': 'a', $: 's', '!': 'i', '+': 't' };
+const SWAPS: Readonly<Record<string, string>> = { '0': 'o', '3': 'e', '4': 'a', '5': 's', '6': 'g', '7': 't', '8': 'b', '9': 'g', '@': 'a', $: 's', '!': 'i', '+': 't' };
 /** Letters of other alphabets that look like a Latin one. */
 const LOOKALIKES: Readonly<Record<string, string>> = Object.fromEntries(
   [
@@ -58,9 +67,21 @@ function unbox(c: string): string {
 
 /** Lower-case plain letters; `one`: what a 1 or | stands for. */
 function fold(word: string, one: 'i' | 'l'): string {
-  const plain = word.replace(/[\u{1f150}-\u{1f169}\u{1f170}-\u{1f189}\u{1f1e6}-\u{1f1ff}]/gu, unbox).normalize('NFKD').toLowerCase().replace(/!+$/, '');
+  const plain = word.replace(/[\u{1f150}-\u{1f169}\u{1f170}-\u{1f189}\u{1f1e6}-\u{1f1ff}]/gu, unbox).normalize('NFKD').toLowerCase().replace(/!+$/, '').replace(/6+$/, '');
   return plain.replace(/[^a-z]/gu, (c) => (c === '1' ? one : (SWAPS[c] ?? LOOKALIKES[c] ?? '')));
 }
+
+/** What a name looks like: two names with one key cannot be told apart. Only 0 and 1 pass for letters, or WOLF-15 were WOLF-1S. */
+export function nameKey(name: string): string {
+  const plain = name.replace(/[\u{1f150}-\u{1f169}\u{1f170}-\u{1f189}\u{1f1e6}-\u{1f1ff}]/gu, unbox).normalize('NFKD').toLowerCase();
+  const key = [...plain].map((c) => LOOKALIKES[c] ?? c).join('').replace(/0/g, 'o').replace(/[1i|]/g, 'l').replace(/[^\p{L}\p{N}]/gu, '');
+  return key || name;
+}
+/** Names that would pass for the game itself or for an office. */
+const RESERVED: ReadonlySet<string> = new Set(
+  ['System', 'Relay', 'Server', 'Admin', 'Administrator', 'Moderator', ...Object.values(CHAIR_TITLES)].flatMap((n) => [nameKey(n), nameKey(`The ${n}`)]),
+);
+export const isReservedName = (name: string): boolean => RESERVED.has(nameKey(name));
 
 /** Every reading of a word: 1 as i or l, and stretched letters as two or one. */
 function readings(word: string): string[] {
@@ -78,7 +99,8 @@ function isBad(word: string): boolean {
   // Only digits and signs: a number or a mark, not a word.
   if (!LETTER.test(word)) return false;
   const known = readings(word);
-  if (known.some((w) => WHOLE_SET.has(w))) return true;
+  // F49 is a field on the map: a short word needs as many letters as digits.
+  if ((word.match(/\p{N}/gu)?.length ?? 0) * 2 <= [...word].length && known.some((w) => WHOLE_SET.has(w))) return true;
   // A v for a u and a q for a g only in the long entries: FAQ is a word of its own.
   return [...known, ...known.map((w) => w.replace(/v/g, 'u').replace(/q/g, 'g'))].some((w) => STARTS.some((s) => w.startsWith(s)) || INSIDE.some((s) => w.includes(s)));
 }

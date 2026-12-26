@@ -1,5 +1,5 @@
 /** Small pure HUD wording helpers (no React), shared by HUD components and their checks. */
-import { nationOfSeat, type AIDifficultyId, type MatchConfig, type PlayerId } from '@/shared/types';
+import { nationOfSeat, type AIDifficultyId, type MatchConfig, type PlayerId, type RemovedBy } from '@/shared/types';
 import type { LeadUnit } from '@/config/leadUnits';
 import type { DamageClass } from '@/config/units';
 import { COUNTER_HINT } from './matchup';
@@ -496,6 +496,15 @@ export function regroupOfferCopy(match: Pick<MatchConfig, 'seats'> | null, me: P
   return squad ? { title: `${name} is regrouping`, body: 'Same squad, new room.' } : { title: `${name} wants a rematch`, body: 'Same commanders, new room.' };
 }
 
+/** Why somebody was taken out of a running World Crisis, told to him. */
+export function removedWhy(by: RemovedBy | null | undefined): string {
+  if (by === 'host') return 'The host of this war removed you.';
+  if (by === 'side') return 'The host and another member of your cabinet asked that you leave.';
+  if (by === 'others') return 'Most of the others in this war asked that you leave.';
+  if (by === 'line') return 'Your connection or page held the others up too often, so you were removed.';
+  return 'You were taken out of this war.';
+}
+
 /**
  * The connection-lost card's title, line and main action, in player words (playtest 3: no "relay",
  * "grace period" or "roles"). `code` is the relay's last error code, if any; `endedAway`: the seat was
@@ -515,6 +524,8 @@ export function connectionLostCopy(
   seen = false,
   /** Other humans were in the battle (voidRegroupLeader): a void battle offers Regroup ('reopen'). */
   squad = false,
+  /** KICKED: who asked for it. */
+  removedBy: RemovedBy | null = null,
 ): { title: string; body: string; action: 'play' | 'reload' | 'none' | 'regroup' | 'reconnect' | 'reopen' } {
   // Released while away, and the battle then ended (playtest 5: "went on without you" was wrong, and
   // the player had no way back to the squad): 'regroup' offers Regroup next to Play again. Playtest 11:
@@ -570,7 +581,7 @@ export function connectionLostCopy(
     case 'SEAT_IN_USE':
       return { title: 'Playing in another tab', body: 'This battle is open in another tab or window. Carry on there.', action: 'none' };
     case 'KICKED':
-      return { title: 'You were removed', body: 'The others in this battle asked that you leave. A bot took your chair.', action: 'play' };
+      return { title: 'You were removed', body: `${removedWhy(removedBy)} A bot took your chair.`, action: 'play' };
     case 'PROTOCOL_MISMATCH':
     case 'VERSION_MISMATCH':
       return { title: 'Game updated', body: 'A new version of the game is out. Reload the page to keep playing.', action: 'reload' };

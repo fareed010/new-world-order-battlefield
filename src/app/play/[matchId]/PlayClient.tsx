@@ -13,7 +13,7 @@ import { DISCONNECT_GRACE_MS, PARKED_HOLD_MS, nationOfSeat } from '@/shared/type
 import HubFrame from '@/app/shell/HubFrame';
 import { ErrorCard, HqLink, errorBtn } from '@/app/shell/ErrorCard';
 import SkirmishEnded from './SkirmishEnded';
-import { connectionLostCopy, regroupOfferCopy } from './game/hudText';
+import { connectionLostCopy, regroupOfferCopy, removedWhy } from './game/hudText';
 import { buildHistoryEntry } from './game/matchRecord';
 import { upgradeAbandoned, voidAbandoned } from '@/lib/history';
 import { useHistory } from '@/app/identity/useProfile';
@@ -281,8 +281,8 @@ export default function PlayClient() {
       return (
         <Screen kicker="Seat released" title="You were removed" tone="warn">
           <p>
-            The others in match <b className="text-[var(--text-strong)]">{matchId || '—'}</b> asked that you leave. A bot took your chair; start
-            or join another battle.
+            {removedWhy(snap.lastError.removedBy)} A bot took your chair in match <b className="text-[var(--text-strong)]">{matchId || '—'}</b>; start or
+            join another battle.
           </p>
         </Screen>
       );

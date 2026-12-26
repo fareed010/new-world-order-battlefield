@@ -80,6 +80,7 @@ import {
   type PlayerId,
   type TilePos,
   type MapMark,
+  type RemovedBy,
 } from '@/shared/types';
 import {
   diplomacyEvents,
@@ -558,6 +559,8 @@ export interface HudSnapshot {
   connectionDropped: boolean;
   /** REJOIN_FAILED for a match the relay no longer runs (it restarted): the card says so. */
   connectionGone: boolean;
+  /** KICKED: who asked for it. */
+  connectionRemovedBy: RemovedBy | null;
   /**
    * After a page reload the sim is rebuilt from tick 0 and fast-forwards through the relay's history:
    * progress (0..100) and how much match time is still to replay; null when playing live.
@@ -8223,6 +8226,7 @@ export class GameController {
       connectionEndedOutcome: relaySnap.endedAway === this.config.matchId ? (relaySnap.lastError?.outcome ?? null) : null,
       connectionDropped: connectionErr?.code === 'REJOIN_FAILED' && connectionErr.dropped === true,
       connectionGone: connectionErr?.code === 'REJOIN_FAILED' && connectionErr.gone === true,
+      connectionRemovedBy: connectionErr?.removedBy ?? null,
       connectionCanReconnect:
         !this.offline && relaySnap.status === 'closed' && !connectionErr && getRelay().canReconnectMatch() && loadRejoin(this.config.matchId) !== null,
       catchUp: this.catchUpProgress(),

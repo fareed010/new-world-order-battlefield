@@ -963,7 +963,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // A void battle (relay restart) with friends in it: Regroup reopens the room for the same commanders.
   const voidLeader = !isSkirmish && hud.connectionGone ? voidRegroupLeader(config.seats, seatId) : null;
   const voidLeaderName = voidLeader ? (config.seats?.find((s) => s.id === voidLeader)?.name ?? 'your host') : null;
-  const lostCopy = connectionLostCopy(hud.connectionErrorCode, hud.connectionEndedAway, hud.connectionCanReconnect, hud.connectionDropped, hud.connectionEndedOutcome, hud.connectionGone, false, voidLeader !== null);
+  const lostCopy = connectionLostCopy(hud.connectionErrorCode, hud.connectionEndedAway, hud.connectionCanReconnect, hud.connectionDropped, hud.connectionEndedOutcome, hud.connectionGone, false, voidLeader !== null, hud.connectionRemovedBy);
   const reconnecting = !finished && hud.connection === 'connecting' && !hud.catchUp;
   // A skirmish runs on a local host: a brief stall there is a slow frame, never a server to wait on.
   const waiting = !finished && !isSkirmish && (hud.waitingFor.length > 0 || hud.stalled);
