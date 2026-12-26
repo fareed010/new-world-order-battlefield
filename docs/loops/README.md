@@ -229,6 +229,8 @@ The same stand-in in 80 battles at Regular and Seasoned, seeds 7501-7502 on Germ
   reviews, before the last changes to its orders.
 - About a third of first attacks still lose two thirds or more of the army. An army shot at on its way does not close up, and artillery does not open the attack.
 - Starting places are even over all levels together, not at each level. `npm run balance -- --mirror` reports it; no check guards it.
+- Between AIs, Iran wins too little at Regular (41%) and Russia too much at Seasoned (59%), and Seasoned beats Regular in only 61% of duels: see the final runs.
+- The step from Recruit to Regular is very large between AIs: Regular won all 100 duels.
 - Money still piles up in some campaign missions.
 
 **Commanding and driving**
@@ -256,6 +258,37 @@ The same stand-in in 80 battles at Regular and Seasoned, seeds 7501-7502 on Germ
   ([release checklist](../release-checklist.md)).
 
 ## The final runs
+
+On 2026-12-26, after loop 120, on one Mac, protocol 43 and simulation 100. The browser tests ran one at a time.
+
+| Run | Result |
+|---|---|
+| `npm run check:all` and `npm run build`, together | 130 of 130 parts pass; the build succeeds |
+| `npm run test:online3d` | Pass in 79 s: a reload, a cut line and a worse line, 10 state hashes compared |
+| `npm run test:corners` | Pass in 125 s |
+| `npm run test:long` | First run failed, not for speed: seed 1's match is now over after 12.7 minutes. Which match was played also hung on the tick at which the AI took over. The test now starts it at a fixed tick and plays seed 7, which lasts 17 minutes: pass, lowest 60 fps. With seed 6 and up to 196 units, one run had a single frame of 700 ms and read 49 fps at minute 7; a repeat of its first nine minutes held 60 throughout |
+| `npm run test:soak` | Pass, three matches in 298 s, no growth of memory beyond its limits |
+| `npm run test:play` | Pass: six matches as the USA against Russia on Germany. An AI helper won both on Recruit (10.4 and 10.8 min) and both on Regular (13.4 and 15.1), and lost both on Seasoned (13.8 and 23.1). Of about 70 fights gone to with `Space`, one, of 8 units, was out of the picture: the view went to another of 9 |
+| `npm run test:sound` | Pass: -17.0 LUFS, no clipped sample |
+
+Numbers on seeds not used before. "Noise" is one standard error.
+
+| Measured | Goal | Regular | Seasoned |
+|---|---|---|---|
+| `balance`, seeds 97001-97004, five maps, 400 duels a level: share won by each nation, noise 4 | 45-55% | Russia 55, USA 53, China 51, Britain 49, **Iran 41** | **Russia 59**, USA 52, Britain 50, China 45, Iran 45 |
+| Duels longer than 20 minutes; undecided at 30 | under 15%; almost none | 5%; 2 of 400 | 6%; 2 of 400 |
+| Won against the level below (200 duels for Seasoned, 100 for Regular) | 65-75% | **100%** over Recruit | **61%** over Regular, noise 4 |
+| `balance --mirror`, 60 duels a map: first starting place, both levels together | 35-65% | Germany 45, Britain 35, Iran 55, random 49, USA 58 | Britain at Seasoned alone: 20% of 30 |
+| `standin`, seeds 9701-9702, four maps, 40 battles a level | 45-65% at Regular, clearly less at Seasoned | **95%** (Recruit 100%) | **73%**: Britain 8 of 8, China and Iran 6, Russia 5, USA 4 |
+
+Ruthless beats Seasoned in 68% of 100 duels. The mirror duels use the seeds the starting places were chosen with. Of the stand-in's 80 first attacks at Regular and Seasoned, 34% lose two thirds or more of the army; of
+its 54 later ones, 54%.
+
+`npm run fights -- --seeds=12`: twelve against twelve is over in 43 s, at 5.7 tiles. In a lasting battle of that size a careful driver lives 687 s, a careless one 23 s and one who
+leaves everything to the tank 20 s (48 rides each). In whole matches at Regular the middle life from the first shot is 145 s, 17 s and 22 s (100, 360 and 293 rides); 21% of the
+careless rides and 31% of the automatic ones end within 10 s.
+
+### After loop 100
 
 On 2026-12-23, on one Mac, protocol 41 and simulation 92:
 

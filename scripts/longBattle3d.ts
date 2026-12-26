@@ -4,11 +4,11 @@
  *   npm run test:long              needs Chrome; about four minutes
  *     --costs                      also what each step of Auto (game3d/pacing.ts) and each part of the picture saves the
  *                                  graphics card, in the largest battle; the rate is not judged then
- *     --map=rus --seed=1 --minutes=15 --size=1440x810 --quality=auto
+ *     --map=rus --seed=7 --minutes=15 --size=1440x810 --quality=auto
  *     --cpu=4                      a processor this many times slower (Chrome's throttle), as on a weak laptop
  *     --shots=dir                  a picture of every minute
  *
- * Four hard AIs fight. Between the minutes of the match the simulation runs as fast as it can; at each full minute
+ * Four hard AIs fight; seed 7 lasts 17 minutes, most others 12 to 14, with up to 200 units (--seed=6 --minutes=13). Between the minutes of the match the simulation runs as fast as it can; at each full minute
  * the camera stands over the thickest of the player's own units and the match runs at its real speed for three seconds.
  * Fails when any of those comes below 45 frames a second, or on an error on the page.
  * Not part of check:all: other programs on the graphics card count against it, so it takes both browser slots.
@@ -23,7 +23,7 @@ import { acquireLock } from './processLock';
 
 const flag = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const MAP = flag('map') ?? 'rus';
-const SEED = Number(flag('seed') ?? 1);
+const SEED = Number(flag('seed') ?? 7);
 const MINUTES = Number(flag('minutes') ?? 15);
 const [WIDTH, HEIGHT] = (flag('size') ?? '1440x810').split('x').map(Number);
 const QUALITY = flag('quality') ?? 'auto';

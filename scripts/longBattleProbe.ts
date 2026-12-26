@@ -11,8 +11,8 @@ export type Change = [string, () => void, () => void];
 
 export interface LongBattle {
   landed(): boolean;
-  /** Hand the nation to an AI as well; the quality the picture is drawn at. */
-  begin(): string;
+  /** Hand the nation to an AI as well, always at the same tick; the quality the picture is drawn at. */
+  begin(): Promise<string>;
   state(): { tick: number; units: number; finished: boolean };
   skipTo(tick: number): Promise<ReturnType<LongBattle['state']>>;
   /** Put the camera over the thickest of the player's own units. */
@@ -44,6 +44,8 @@ export function installLongBattle(seed: number): void {
   const own = (g: GameController) => g.sim.state.entities.filter((e) => e.kind === 'unit' && e.hp > 0 && e.ownerId === g.localNationId && e.transportId === null);
   const frame = () => new Promise<number>((r) => requestAnimationFrame(r));
   const NEAR = 10;
+  /** Later than the slowest landing. An AI that starts a few ticks sooner or later plays another match, up to two minutes shorter. */
+  const BEGIN_TICK = 200;
   let seat = { x: 0, y: 0 };
 
   const state = () => {
@@ -56,8 +58,10 @@ export function installLongBattle(seed: number): void {
       const g = (window as { __game?: GameController }).__game;
       return (g?.views.battle?.world as unknown as { stage?: string } | undefined)?.stage === 'drawing';
     },
-    begin: () => {
+    begin: async () => {
       const g = need();
+      if (g.sim.tick > BEGIN_TICK) throw new Error(`landed at tick ${g.sim.tick}, after the AI should have taken over`);
+      await api.skipTo(BEGIN_TICK);
       const { transport } = g.loop as unknown as { transport: LockstepTransport & { bots: AIController[] } };
       const Ai = transport.bots[0].constructor as typeof AIController;
       const mine = new Ai(g.sim, g.localNationId, 'hard');
