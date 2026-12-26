@@ -101,8 +101,8 @@ export interface BatterySpec {
 
 export const BATTERIES: Readonly<Record<BatteryId, BatterySpec>> = {
   point: { name: 'Point defence', rangeTiles: 5, shots: 3, volleyTicks: 16, magazine: 40, roundCost: 20, refillTicks: 20, chances: [55, 40, 0, 0, 25, 50] },
-  medium: { name: 'Medium battery', rangeTiles: 12, shots: 2, volleyTicks: 36, magazine: 16, roundCost: 80, refillTicks: 80, chances: [65, 60, 10, 0, 50, 60] },
-  long: { name: 'Long-range battery', rangeTiles: 22, shots: 2, volleyTicks: 20, magazine: 8, roundCost: 240, refillTicks: 160, chances: [0, 40, 60, 15, 55, 40] },
+  medium: { name: 'Medium battery', rangeTiles: 12, shots: 2, volleyTicks: 36, magazine: 16, roundCost: 80, refillTicks: 80, chances: [65, 60, 35, 0, 50, 60] },
+  long: { name: 'Long-range battery', rangeTiles: 22, shots: 2, volleyTicks: 20, magazine: 8, roundCost: 240, refillTicks: 160, chances: [0, 45, 75, 15, 55, 40] },
 };
 /** No round is loaded this soon after a shot. */
 export const REFILL_QUIET_TICKS = 40;

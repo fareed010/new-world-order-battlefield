@@ -51,6 +51,8 @@ export const WILL = Object.freeze({
   byType: Object.freeze({ command_centre: 100, fleet_anchorage: 100, carrier: 140, sam_point: 1, sam_medium: 2, sam_long: 4 }) as Readonly<Record<string, number>>,
   /** A base lent by a neighbour is not the own soil: this share of its worth. */
   lentPct: 20,
+  /** Each tenth of its strength that a carrier loses: everybody sees it burn. */
+  carrierTenth: 7,
   aircraft: 10,
   raidHelo: 7,
   crewLost: 15,
@@ -60,7 +62,7 @@ export const WILL = Object.freeze({
   grantLost: 4,
   /** Every neighbour that opens its bases to the enemy takes this from a side, every `hostedTicks`, and `garrisoned` where his troops stand guard: the world takes sides. */
   hosted: 1,
-  garrisoned: 9,
+  garrisoned: 8,
   hostedTicks: 1_000,
   aimTaken: 113,
   aimReached: 100,
@@ -97,24 +99,28 @@ export const AIMS: Readonly<Record<AimId, AimSpec>> = Object.freeze({
   disarm: { name: 'Disarm', text: 'Destroy most of the bases, ships and launchers the enemy strikes with.', ticks: 0 },
   blockade: { name: 'Blockade', text: "Stop a third of the enemy's trade for four minutes in all.", ticks: 4_800 },
   coalition: { name: 'Coalition', text: 'Have three neighbours open their bases to you for four minutes in all.', ticks: 4_800 },
-  foothold: { name: 'Foothold', text: 'Hold a sea post on the enemy coast for three minutes in all.', ticks: 3_600 },
-  expel: { name: 'Expel', text: 'Leave the enemy without a base in any neighbour for four minutes in all.', ticks: 4_800 },
+  foothold: { name: 'Foothold', text: 'Hold a sea post on the enemy coast for two minutes in all.', ticks: 2_400 },
+  expel: { name: 'Expel', text: 'Leave the enemy with the bases of three neighbours at most for three minutes in all.', ticks: 3_600 },
 });
 /** Time counts towards an aim from here on: before it, whoever starts nearer would only have to stand still. */
 export const AIM_COUNT_FROM_TICK = 3_600;
 /** Without a choice by then the first aim of the list is taken. */
 export const AIM_CHOICE_TICKS = 1_200;
-export const AIM_CHANGE_TICKS = 6_000;
+export const AIM_CHANGE_TICKS = 3_600;
+/** An aim that has not come nearer for this long is stuck. */
+export const AIM_STUCK_TICKS = 3_600;
 /** Aims are looked at on ticks divisible by this. */
 export const AIM_STEP_TICKS = 20;
 /** From this progress on both sides know it. */
 export const AIM_KNOWN_PCT = 50;
 /** 'disarm': this share of what the enemy began with. */
-export const DISARM_PCT = 46;
+export const DISARM_PCT = 36;
 export const STRIKE_TYPES: readonly string[] = Object.freeze(['air_base', 'missile_garrison', 'fleet_anchorage', 'carrier', 'destroyer', 'ballistic_launcher', 'cruise_launcher', 'drone_launcher']);
 /** 'blockade': exports and pacts bring less than this share of what they would if nothing stood in their way. */
 export const BLOCKADE_PCT = 70;
 export const COALITION_STATES = 3;
+/** 'expel': the enemy has the bases of no more neighbours than this. */
+export const EXPEL_STATES = 3;
 
 export const PEACE = Object.freeze({
   fromTick: 6_000,

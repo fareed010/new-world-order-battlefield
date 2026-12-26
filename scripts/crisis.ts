@@ -5,7 +5,8 @@
  * `--press=air` plays that chair on one side as a newcomer who does nothing but take the lit next step (the Z key) every 4 seconds.
  * Beside who wins it reports what the strikes went to, what air defence stopped, whether a carrier was hit, and, with `--press`,
  * how much of the time that chair had a step lit and the longest wait without one.
- * `--check` fails unless the match ran and the bots fought, `--each` prints every match.
+ * `--check` fails unless the match ran and the bots fought; with 40 matches or more also when strikes pile up on one base, no
+ * carrier is ever hit, or an aim that is often chosen is never reached, and with `--press` when nothing is lit for half a minute; `--each` prints every match.
  */
 import { spawn } from 'node:child_process';
 import { CHAIR_KEYS, CHAIR_ORDER, FLIGHTS, OP_IDS, PEOPLE_PER_SIDE, TIME_LIMIT_TICKS, WILL_CAUSES, getTheatre, matchConfigFor, type ChairKey } from '../src/config/theatre';
@@ -45,6 +46,8 @@ interface Result {
   kinds: Record<string, [number, number]>[];
   /** The lowest a carrier's strength fell to, percent; 100 without one. */
   carrier: number;
+  /** By neighbour: the side that used its bases at the end, or -1. */
+  camps: Record<string, number>;
   /** With `--press`: looks at the chair, those with a step lit, and the longest wait without one in ticks. */
   lit: [number, number, number];
   steps: Record<string, number>;
@@ -61,6 +64,14 @@ const PRESS = arg('press', '');
 const WITHOUT = PRESS || arg('without', '');
 const PRESS_TICKS = 80;
 const LOOK_TICKS = 20;
+/** So many munitions in a match are an attack on a carrier and no stray shot. */
+const SALVO = 6;
+/** With `--check` and at least 40 matches: the limits of what a balance change may do. */
+const MOST_AT_A_BASE_PCT = 11;
+const CARRIER_HIT_PCT = 33;
+const AIM_CHOSEN = 20;
+const LEAST_WINS_PCT = 33;
+const LONGEST_WAIT_TICKS = 600;
 const THEATRE = arg('theatre', 'gulf') as TheatreId;
 
 function play(seed: number, weak: number): Result {
@@ -174,6 +185,7 @@ function play(seed: number, weak: number): Result {
     shots,
     kinds,
     carrier,
+    camps: Object.fromEntries(view.states.map((n) => [n.id, n.grant.findIndex((g) => g >= 2)])),
     lit,
     steps,
   };
@@ -231,6 +243,7 @@ function report(results: readonly Result[]): void {
     return ok + no > 0 ? [`${id} ${ok.toFixed(1)}/${(ok + no).toFixed(1)}`] : [];
   });
   console.log(`  ${names.join(' and ')}: ${mean((r) => r.hosts)} hosts at most, ${mean((r) => r.evicted)} lost, ${mean((r) => r.pacts)} pacts at the end; operations that worked of those ordered, both sides: ${ops.join(', ') || 'none'}`);
+  console.log(`  used by ${names.join('/')} at the end, percent of matches: ${Object.keys(full[0].camps).map((k) => `${k} ${[0, 1].map((i) => Math.round((full.filter((r) => r.camps[k] === i).length * 100) / full.length)).join('/')}`).join(', ')}`);
   const sum = <T>(list: readonly T[], of: (v: T) => number) => list.reduce((n, v) => n + of(v), 0);
   for (const i of [0, 1]) {
     const all = sum(full, (r) => sum(Object.values(r.shots[i]), (n) => n));
@@ -238,7 +251,7 @@ function report(results: readonly Result[]): void {
     const kinds = [...new Set(full.flatMap((r) => Object.keys(r.kinds[i])))].filter((k) => FLIGHTS[k as keyof typeof FLIGHTS].damage > 0);
     console.log(`  ${names[i]} sent ${Math.round(all / full.length)} a match, most to ${targets.slice(0, 8).map(([k, n]) => `${k} ${pct(n, all)}`).join(', ')}; arrived of those sent: ${kinds.map((k) => [0, 1].map((j) => Math.round(sum(full, (r) => r.kinds[i][k]?.[j] ?? 0) / full.length)).reverse().join('/') + ` ${k}`).join(', ')}`);
   }
-  console.log(`  a carrier was hit in ${pct(full.filter((r) => r.carrier < 100).length, full.length)} of matches, badly (under 60%) in ${pct(full.filter((r) => r.carrier < 60).length, full.length)}, lost in ${pct(full.filter((r) => r.carrier === 0).length, full.length)}; the wills ended ${Math.round(sum(full, (r) => Math.abs(r.will[0] - r.will[1])) / full.length)} apart`);
+  console.log(`  a carrier was hit in ${pct(full.filter((r) => r.carrier < 100).length, full.length)} of matches (a salvo of ${SALVO} or more went to one in ${pct(full.filter((r) => r.shots.some((s) => (s.carrier ?? 0) >= SALVO)).length, full.length)}), badly (under 60%) in ${pct(full.filter((r) => r.carrier < 60).length, full.length)}, lost in ${pct(full.filter((r) => r.carrier === 0).length, full.length)}; the wills ended ${Math.round(sum(full, (r) => Math.abs(r.will[0] - r.will[1])) / full.length)} apart`);
   if (WITHOUT) {
     const margin = (r: Result, side: number) => r.will[side] - r.will[1 - side];
     const dropsOf = (rs: readonly Result[]) => rs.map((r) => margin(full.find((f) => f.seed === r.seed)!, r.weak) - margin(r, r.weak));
@@ -258,8 +271,21 @@ function report(results: readonly Result[]): void {
   }
   if (has('check')) {
     const fought = full.every((r) => r.launched > 20 && r.impacts > 0 && r.will.some((w) => w < 1_000));
-    if (!fought) {
-      console.error('FAIL: crisis: the bots did not fight');
+    const wrong = fought ? [] : ['the bots did not fight'];
+    // Shares of a handful of matches say nothing.
+    if (full.length >= 40) {
+      const lost = names.flatMap((n, i) => {
+        const all = sum(full, (r) => sum(Object.values(r.shots[i]), (v) => v));
+        return getTheatre(THEATRE).sites.filter((s) => sum(full, (r) => r.shots[i][s.id] ?? 0) > (all * MOST_AT_A_BASE_PCT) / 100).map((s) => `${n} sent more than ${MOST_AT_A_BASE_PCT}% to ${s.name}`);
+      });
+      wrong.push(...lost);
+      if (full.filter((r) => r.carrier < 100).length * 100 < full.length * CARRIER_HIT_PCT) wrong.push(`a carrier was hit in fewer than ${CARRIER_HIT_PCT}% of matches`);
+      for (const side of getTheatre(THEATRE).sides) for (const a of side.aims) if (had(aims[0], `${a}:${side.countryId}`) >= AIM_CHOSEN && !had(aims[1], `${a}:${side.countryId}`)) wrong.push(`${side.countryId} never reached ${a}`);
+      for (const [i, n] of names.entries()) if (full.filter((r) => r.winner === i).length * 100 < full.length * LEAST_WINS_PCT) wrong.push(`${n} won too few`);
+    }
+    if (PRESS && results.some((r) => r.weak >= 0 && r.ticks > 12_000 && r.lit[2] > LONGEST_WAIT_TICKS)) wrong.push(`nothing was lit for more than ${LONGEST_WAIT_TICKS / 20} s`);
+    if (wrong.length) {
+      console.error(`FAIL: crisis: ${wrong.join('; ')}`);
       process.exit(1);
     }
   }

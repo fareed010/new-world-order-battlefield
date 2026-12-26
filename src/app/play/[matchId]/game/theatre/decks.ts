@@ -12,7 +12,6 @@ import {
   CHAIR_NAVY,
   CHAIR_PRESIDENT,
   CHAIR_SPECIAL,
-  GRANT_NEEDS,
   MAX_UNITS_PER_SIDE,
   OPS,
   OPS_AT_ONCE,
@@ -255,8 +254,6 @@ function flight(id: string, label: string, kind: FlightKind, ask: string, anywhe
 
 // --- states and operations ---------------------------------------------------------------------
 
-/** The goodwill each of a state's gifts needs. */
-export const ASK_NEEDS: Readonly<Partial<Record<StateAct, number>>> = { overflight: GRANT_NEEDS[1], base: GRANT_NEEDS[2], supply: GRANT_NEEDS[3] };
 /** The next thing a state can give this side, or null when it gives everything. */
 export const nextGrant = (level: number): StateAct | null => (level < 1 ? 'overflight' : level < 2 ? 'base' : level < 3 ? 'supply' : null);
 export const GRANT_WORDS = ['no agreement', 'lets you fly over', 'lets you use its bases', 'supplies your forces'] as const;
@@ -424,6 +421,7 @@ export const CHAIR_DECKS: Readonly<Record<number, readonly CrisisCard[]>> = {
     op('sabotage', 'Sabotage', 'Shuts a base for a minute', { ask: 'Choose an enemy base', radius: 1, wants: 'foe' }),
     op('spot', 'Watch', 'A team that sees far', { ask: 'Choose where to watch', radius: 7, wants: 'any' }),
     op('rescue', 'Rescue', 'Bring a crew home', { ask: 'Choose the crew', radius: 2, wants: 'crew' }),
+    op('guide', 'Guide', 'Strikes on it do more', { ask: 'Choose a base your team watches', radius: 1, wants: 'foe' }),
   ],
   [CHAIR_INTEL]: [
     op('satellite', 'Satellite', 'Lights a wide area', { ask: 'Choose where to look', radius: 12, wants: 'any' }),

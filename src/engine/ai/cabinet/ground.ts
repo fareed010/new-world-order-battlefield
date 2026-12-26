@@ -19,6 +19,10 @@ const MEND_UNDER_PCT = 85;
 const MEND_TILES = 14;
 const ARMY_WANTED = 26;
 const LANDINGS_WANTED = 2;
+/** Troops a transport takes aboard for a second landing, the fewest worth it, and how far off they may stand. */
+const WAVE = 5;
+const WAVE_LEAST = 3;
+const PICKUP_TILES = 40;
 
 export function thinkGround(ctx: ChairContext): void {
   const { sim, view, plan } = ctx;
@@ -33,8 +37,9 @@ export function thinkGround(ctx: ChairContext): void {
   const shore = shoreOf(ctx, troops);
   const bare = hosts.filter((h) => troops.filter((e) => near(tileOf(e), h, HOST_TILES)).length < GUARDS);
 
-  const goal = asked(view, CHAIR_GROUND, 'land') ?? (shore && troops.filter((e) => near(tileOf(e), shore, SHORE_TILES)).length < SHORE.units * SHORE.most && seaNear(ctx, shore, 3) ? shore : null) ?? bare.find((h) => seaNear(ctx, h, HOST_TILES)) ?? (lands || view.foeAim?.id === 'foothold' ? landingPlace(ctx, posts, ships) : null);
-  for (const ship of ships) sail(ctx, ship, goal);
+  const post = plan.aim === 'foothold' && !posts.some((p) => p.mine) ? landingPlace(ctx, posts, ships) : null;
+  const goal = asked(view, CHAIR_GROUND, 'land') ?? post ?? (shore && troops.filter((e) => near(tileOf(e), shore, SHORE_TILES)).length < SHORE.units * SHORE.most && seaNear(ctx, shore, 3) ? shore : null) ?? bare.find((h) => seaNear(ctx, h, HOST_TILES)) ?? (lands || view.foeAim?.id === 'foothold' ? landingPlace(ctx, posts, ships) : null);
+  for (const ship of ships) if (!(post && embark(ctx, ship, troops))) sail(ctx, ship, goal);
 
   const busy = new Set<EntityId>();
   // Troops mend a base they stand beside: what is hit hardest and worth most first.
@@ -43,7 +48,8 @@ export function thinkGround(ctx: ChairContext): void {
   const wish = asked(view, CHAIR_GROUND, 'hold');
   const places: (TilePos & { mine: boolean; within?: number; count?: number; from?: number })[] = [...(wish ? [{ ...wish, mine: true }] : []), ...(shore ? [{ ...shore, mine: true, within: SHORE_TILES, count: SHORE.units * SHORE.most }] : []), ...posts, ...hosts.map(({ x, y }) => ({ x, y, mine: true, within: HOST_TILES, from: HOST_FROM_TILES })), ...broken];
   for (const p of places) {
-    const there = troops.filter((e) => near(tileOf(e), p, p.within ?? POST_TILES));
+    // Whoever is on the way there counts as there.
+    const there = troops.filter((e) => near(tileOf(e), p, p.within ?? POST_TILES) || (e.moveTarget && !busy.has(e.id) && near(e.moveTarget, p, p.within ?? POST_TILES)));
     there.forEach((e) => busy.add(e.id));
     const count = p.count ?? GUARDS;
     if (there.length >= count) continue;
@@ -67,7 +73,9 @@ export function thinkGround(ctx: ChairContext): void {
 
   const purse = view.purses[chairIndex(CHAIR_GROUND)];
   const { units } = sim.getPlayer(ctx.nationId).techTree;
-  if (lands && ships.length < LANDINGS_WANTED) {
+  // A transport that has landed its troops brings no second wave: another one does.
+  const loaded = ships.filter((s) => sim.passengersOf(s.id).length > 0);
+  if (lands && (ships.length < LANDINGS_WANTED || (plan.aim === 'foothold' && !loaded.length && ships.length < 2 * LANDINGS_WANTED))) {
     if (purse >= units.landing_group.cost) build(ctx, 'landing_group', goal);
     return;
   }
@@ -113,6 +121,19 @@ function landingPlace(ctx: ChairContext, posts: readonly (TilePos & { mine: bool
   const danger = (p: TilePos) => ctx.view.contacts.filter((c) => near(c, p, 14)).length * 200 + (p.x - from.x) ** 2 / 20 + (p.y - from.y) ** 2 / 20;
   const open = posts.filter((p) => !p.mine);
   return open.reduce<(TilePos & { mine: boolean }) | null>((a, b) => (!a || danger(b) < danger(a) ? b : a), null);
+}
+
+/** For a foothold an empty transport takes the troops who stand idle nearest to it aboard. True while they are on their way to it. */
+function embark(ctx: ChairContext, ship: Entity, troops: readonly Entity[]): boolean {
+  if (troops.some((e) => e.order === 'board' && e.targetId === ship.id)) return true;
+  if (!idle(ship) || ctx.sim.passengersOf(ship.id).length) return false;
+  const at = tileOf(ship);
+  const free = troops.filter((e) => idle(e) && near(tileOf(e), at, PICKUP_TILES)).sort((a, b) => distSq(tileOf(a), at) - distSq(tileOf(b), at) || a.id - b.id);
+  // They board together, so they come from one shore.
+  const squad = free.filter((e) => ctx.sim.sameGroundRegion(tileOf(free[0]), tileOf(e))).slice(0, WAVE);
+  if (squad.length < WAVE_LEAST) return false;
+  ctx.issue({ type: 'LOAD', unitIds: squad.map((e) => e.id), transportId: ship.id });
+  return true;
 }
 
 function sail(ctx: ChairContext, ship: Entity, goal: TilePos | null): void {

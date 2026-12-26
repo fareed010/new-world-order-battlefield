@@ -48,7 +48,7 @@ export const THEATRE_UNITS: Readonly<Record<TheatreUnitId | 'destroyer', UnitDef
   }),
   carrier: unit({
     id: 'carrier', name: 'Carrier', description: 'A floating air base. It cannot be replaced.',
-    category: 'naval', producedBy: 'naval_yard', cost: 8000, buildTimeTicks: 1, hp: 3200, armor: 35, armorClass: 'heavy', speed: 14, sightTiles: 9,
+    category: 'naval', producedBy: 'naval_yard', cost: 8000, buildTimeTicks: 1, hp: 2600, armor: 25, armorClass: 'light', speed: 14, sightTiles: 9,
     weapon: null, movement: 'naval', duty: CHAIR_NAVY, launches: { strike_jet: 6, fighter: 4, recon_drone: 2, drone: 8 }, airDefence: 'long',
   }),
   landing_group: unit({

@@ -2,6 +2,7 @@
 import {
   AIM_CHOICE_TICKS,
   AIM_IDS,
+  DEAL_IDS,
   DEFAULT_SHARES,
   FIRE_POLICIES,
   FLIGHT_KINDS,
@@ -13,6 +14,7 @@ import {
   WILL_START,
   type AimId,
   type AskId,
+  type DealId,
   type FirePolicy,
   type FlightKind,
   type GrantLevel,
@@ -144,6 +146,31 @@ export interface Decoy {
   readonly untilTick: number;
 }
 
+/** An enemy the side follows and whose place it gives its missiles. */
+export interface Mark {
+  readonly side: SideIndex;
+  readonly id: EntityId;
+  readonly untilTick: number;
+}
+
+/** A neighbour's question to a side, open until a tick. */
+export interface Deal {
+  readonly id: number;
+  readonly side: SideIndex;
+  readonly deal: DealId;
+  /** By index in def.states. */
+  readonly state: number;
+  readonly untilTick: number;
+}
+
+/** Money that a deal brings or takes later. */
+export interface Due {
+  readonly side: SideIndex;
+  readonly state: number;
+  readonly credits: number;
+  readonly tick: number;
+}
+
 export interface PeaceOffer {
   readonly side: SideIndex;
   readonly terms: PeaceTerms;
@@ -173,6 +200,10 @@ export interface SideState {
   /** When it was chosen, and until when the next must be. */
   aimSetAt: number;
   aimDueAt: number;
+  /** When it last came nearer. */
+  aimMovedAt: number;
+  /** The fewest tenths of its strength the carrier was seen at. */
+  carrierTenths: number;
   /** By the index of AIM_IDS: ticks it was fulfilled while it was the aim. */
   aimTicks: number[];
   /** Bits by the index of AIM_IDS: reached, and known to the enemy. */
@@ -191,10 +222,14 @@ export interface SideState {
   guardUntil: number;
   /** The next satellite, no earlier than this. */
   satelliteAt: number;
+  /** The place whose batteries are on alert, and until when; -1 = none yet. */
+  alert: { x: number; y: number; untilTick: number };
 }
 
 /** One neutral state, by side index. */
 export interface StateState {
+  /** Where its standing began in this match, and drifts back to. */
+  readonly home: readonly [number, number];
   standing: [number, number];
   grant: [GrantLevel, GrantLevel];
   pact: [boolean, boolean];
@@ -245,6 +280,9 @@ export interface TheatreState {
   ops: Operation[];
   watches: Watch[];
   decoys: Decoy[];
+  marks: Mark[];
+  deals: Deal[];
+  dues: Due[];
   nextId: number;
 }
 
@@ -263,6 +301,8 @@ export function createTheatreState(def: TheatreDefinition, matchSeed: number): T
     aim: null,
     aimSetAt: -1,
     aimDueAt: AIM_CHOICE_TICKS,
+    aimMovedAt: 0,
+    carrierTenths: 10,
     aimTicks: AIM_IDS.map(() => 0),
     aimsDone: 0,
     aimsKnown: 0,
@@ -274,13 +314,21 @@ export function createTheatreState(def: TheatreDefinition, matchSeed: number): T
     peaceAt: -1,
     guardUntil: 0,
     satelliteAt: 0,
+    alert: { x: 0, y: 0, untilTick: -1 },
   });
   const grantOf = (stateId: string, i: 0 | 1): GrantLevel => def.sides[i].startGrants.find((g) => g.stateId === stateId)?.level ?? 0;
+  // A generator of its own: how the states stand moves no other die.
+  const mood = new Mulberry32((matchSeed ^ 0x4d4f4f44) >>> 0);
+  const spread = def.standingSpread ?? 0;
+  const start = (n: number): number => (spread ? n + mood.nextInt(2 * spread + 1) - spread : n);
   return {
     def,
     prng: new Mulberry32((matchSeed ^ 0x54484541) >>> 0),
     sides: [side(0), side(1)],
-    states: def.states.map((s) => ({ standing: [s.standing[0], s.standing[1]], grant: [grantOf(s.id, 0), grantOf(s.id, 1)], pact: [false, false], endsAt: [-1, -1], leaveBy: [0, 0], envoys: [0, 0], envoyAt: [-1, -1], aidAt: [-1, -1], warnAt: [-1, -1], grudge: [0, 0], rebuildAt: -1 })),
+    states: def.states.map((s) => {
+      const home: [number, number] = [start(s.standing[0]), start(s.standing[1])];
+      return { home, standing: [home[0], home[1]], grant: [grantOf(s.id, 0), grantOf(s.id, 1)], pact: [false, false], endsAt: [-1, -1], leaveBy: [0, 0], envoys: [0, 0], envoyAt: [-1, -1], aidAt: [-1, -1], warnAt: [-1, -1], grudge: [0, 0], rebuildAt: -1 };
+    }),
     closed: def.lanes.map(() => 0),
     requests: [],
     flights: [],
@@ -291,6 +339,9 @@ export function createTheatreState(def: TheatreDefinition, matchSeed: number): T
     ops: [],
     watches: [],
     decoys: [],
+    marks: [],
+    deals: [],
+    dues: [],
     nextId: 1,
   };
 }
@@ -311,14 +362,14 @@ export function hashTheatre(s: TheatreState, start: number, strHash: (s: string)
     all(p.willLost);
     all(p.bought);
     all(p.moneyAskAt);
-    all([FIRE_POLICIES.indexOf(p.policy), p.aim === null ? -1 : AIM_IDS.indexOf(p.aim), p.aimSetAt, p.aimDueAt, p.aimsDone, p.aimsKnown, p.strikeStart, p.strikeLost, p.hyperReadyAt, p.peaceAt, p.guardUntil, p.satelliteAt]);
+    all([FIRE_POLICIES.indexOf(p.policy), p.aim === null ? -1 : AIM_IDS.indexOf(p.aim), p.aimSetAt, p.aimDueAt, p.aimsDone, p.aimsKnown, p.strikeStart, p.strikeLost, p.hyperReadyAt, p.peaceAt, p.guardUntil, p.satelliteAt, p.aimMovedAt, p.carrierTenths, p.alert.x, p.alert.y, p.alert.untilTick]);
     all(p.aimTicks);
     h = hashInt(h, p.contacts.length);
     for (const c of p.contacts) all([c.id, c.x, c.y, c.tick, c.hpPct, c.site ? 1 : 0]);
     h = hashInt(h, p.returning.length);
     for (const r of p.returning) all([STOCK_IDS.indexOf(r.item), r.count, r.readyAt]);
   }
-  for (const n of s.states) all([...n.standing, ...n.grant, n.pact[0] ? 1 : 0, n.pact[1] ? 1 : 0, ...n.endsAt, ...n.leaveBy, ...n.envoys, ...n.envoyAt, ...n.aidAt, ...n.warnAt, ...n.grudge, n.rebuildAt]);
+  for (const n of s.states) all([...n.home, ...n.standing, ...n.grant, n.pact[0] ? 1 : 0, n.pact[1] ? 1 : 0, ...n.endsAt, ...n.leaveBy, ...n.envoys, ...n.envoyAt, ...n.aidAt, ...n.warnAt, ...n.grudge, n.rebuildAt]);
   all(s.closed);
   h = hashInt(h, s.requests.length);
   for (const r of s.requests) {
@@ -344,5 +395,11 @@ export function hashTheatre(s: TheatreState, start: number, strHash: (s: string)
   for (const w of s.watches) all([w.side, w.x, w.y, w.radiusTiles, w.untilTick]);
   h = hashInt(h, s.decoys.length);
   for (const d of s.decoys) all([d.id, d.side, d.x, d.y, d.untilTick]);
+  h = hashInt(h, s.marks.length);
+  for (const m of s.marks) all([m.side, m.id, m.untilTick]);
+  h = hashInt(h, s.deals.length);
+  for (const d of s.deals) all([d.id, d.side, DEAL_IDS.indexOf(d.deal), d.state, d.untilTick]);
+  h = hashInt(h, s.dues.length);
+  for (const d of s.dues) all([d.side, d.state, d.credits, d.tick]);
   return h;
 }

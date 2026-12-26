@@ -35,7 +35,7 @@ import { Simulation } from '../Simulation';
 import { LocalAIDriver } from '../ai/LocalAIDriver';
 import { Mulberry32 } from '../prng';
 import { airDefence, armBattery } from '../theatre/airDefence';
-import type { Field } from '../theatre/field';
+import { tileAt, type Field } from '../theatre/field';
 import { flightPosition } from '../theatre/flights';
 import { createTheatreState, type Flight } from '../theatre/state';
 import type { TheatreOrder } from '../theatre/Theatre';
@@ -113,15 +113,17 @@ const THROUGH: readonly { kind: FlightKind; count: number; by: readonly BatteryI
   { kind: 'drone', count: 12, by: ['point', 'medium'], left: 3.2 },
   { kind: 'cruise', count: 8, by: ['point'], left: 5.6 },
   { kind: 'cruise', count: 8, by: ['medium'], left: 5.6 },
-  { kind: 'cruise', count: 8, by: ['long'], left: 4.8 },
+  { kind: 'cruise', count: 8, by: ['long'], left: 4.3 },
   { kind: 'cruise', count: 8, by: ['point', 'medium'], left: 3.2 },
-  { kind: 'cruise', count: 16, by: ['point', 'medium', 'long'], left: 8.0 },
+  { kind: 'cruise', count: 16, by: ['point', 'medium', 'long'], left: 7.4 },
   { kind: 'ballistic', count: 4, by: ['point'], left: 4 },
-  { kind: 'ballistic', count: 4, by: ['long'], left: 1.1 },
-  { kind: 'ballistic', count: 8, by: ['long'], left: 4.9 },
+  { kind: 'ballistic', count: 4, by: ['long'], left: 0.3 },
+  { kind: 'ballistic', count: 8, by: ['long'], left: 3.5 },
+  { kind: 'ballistic', count: 2, by: ['medium'], left: 1.3 },
+  { kind: 'ballistic', count: 6, by: ['medium', 'long'], left: 1.0 },
   { kind: 'strike_jet', count: 4, by: ['medium'], left: 3.0 },
-  { kind: 'strike_jet', count: 8, by: ['long'], left: 3.8 },
-  { kind: 'strike_jet', count: 8, by: ['point', 'medium', 'long'], left: 2.2 },
+  { kind: 'strike_jet', count: 8, by: ['long'], left: 3.5 },
+  { kind: 'strike_jet', count: 8, by: ['point', 'medium', 'long'], left: 2.0 },
 ];
 const RUNS = 400;
 /** One that does not exist among them. */
@@ -269,6 +271,7 @@ function checkWarnings(): void {
   for (const seed of [11, 12]) {
     const m = new War(configOf('gulf', seed, false));
     const warned = new Set<string>();
+    let lit: { x: number; y: number; radiusTiles: number }[][] = [[], []];
     while (m.sim.state.tick < 7_000 && m.sim.state.phase === 'running') {
       m.step();
       for (const [i, id] of [USA, IRAN].entries()) {
@@ -284,6 +287,8 @@ function checkWarnings(): void {
           check(near, `seed ${seed}, tick ${n.tick}: ${n.id} hit at ${n.x},${n.y} without a warning`);
         }
       }
+      // What a satellite, a team or a drone that was shot down saw is lit for the few ticks until sight is worked out again.
+      if (m.sim.state.tick % 40 === 36) lit = [USA, IRAN].map((id) => [...m.view(id).watches, ...m.view(id).flights.flatMap((f) => (f.own && f.phase !== 'ready' && FLIGHTS[f.kind].seesTiles ? [{ ...tileAt(flightPosition(f, m.sim.state.tick)), radiusTiles: FLIGHTS[f.kind].seesTiles ?? 0 }] : []))]);
       if (m.sim.state.tick % 40 !== 0) continue;
       for (const e of m.sim.state.entities) {
         const def = e.kind === 'unit' ? m.sim.getUnitDef(e) : undefined;
@@ -292,7 +297,8 @@ function checkWarnings(): void {
         if (!m.sim.canSee(enemy, e)) continue;
         const close = m.sim.state.entities.some((o) => o.ownerId === enemy && (o.x - e.x) ** 2 + (o.y - e.y) ** 2 <= (12 * S) ** 2);
         const drone = m.view(enemy).flights.some((q) => q.own && FLIGHTS[q.kind].seesTiles);
-        check(close || drone, `seed ${seed}: ${e.typeId} ${e.id} is seen by nobody's eyes`);
+        const watched = [...lit[enemy === USA ? 0 : 1], ...m.view(enemy).watches].some((w) => (w.x * S - e.x) ** 2 + (w.y * S - e.y) ** 2 <= ((w.radiusTiles + 2) * S) ** 2);
+        check(close || drone || watched, `seed ${seed}: ${e.typeId} ${e.id} is seen by nobody's eyes`);
       }
     }
   }
@@ -380,6 +386,7 @@ function checkRandomOrders(): void {
       else if (what === 7) orders.push([seat, { type: 'SET_FIRE_POLICY', policy: pick(FIRE_POLICIES) }]);
       else if (what === 8) orders.push([seat, { type: 'SET_AIM', aim: pick(AIM_IDS) }]);
       else if (what === 9) orders.push([seat, { type: 'ASK_STATE', stateId: pick(STATE_IDS), act: pick(STATE_ACTS) }]);
+      else if (what === 9 && rng.nextInt(3) === 0) orders.push([seat, { type: 'ACCEPT_DEAL', dealId: a.view(seat === 'usa' ? USA : IRAN).deals[0]?.id ?? rng.nextInt(400) }]);
       else if (what === 10) orders.push([seat, rng.nextInt(2) ? { type: 'TRADE_PACT', stateId: pick(STATE_IDS), on: rng.nextInt(3) > 0 } : { type: 'SEND_AID', stateId: pick(STATE_IDS), tier: rng.nextInt(4) }]);
       else if (what === 11 || what === 12) {
         const crews = a.view(`n-${seat}`).crews;

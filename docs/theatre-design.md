@@ -196,17 +196,17 @@ States and their bases (owner null). Standing is (USA, Iran). Game values, chose
 |---|---|---|---|---|---|
 | `kwt` | Kuwait | `k` | 45, 0 | hormuz | `kwt_air` air_base 44,97; `kwt_sea` naval_base 54,101 |
 | `bhr` | Bahrain | `b` | 55, -20 | hormuz | `bhr_sea` naval_base 80,131 |
-| `qat` | Qatar | `q` | 40, 15 | hormuz | `qat_air` air_base 84,145 |
+| `qat` | Qatar | `q` | 35, 22 | hormuz | `qat_air` air_base 84,145 |
 | `are` | United Arab Emirates | `e` | 35, 5 | hormuz | `are_air` air_base 117,157; `are_sea` naval_base 121,144 |
 | `sau` | Saudi Arabia | `s` | 35, -10 | gulf | `sau_air` air_base 46,158; `sau_sea` naval_base 73,129 |
-| `omn` | Oman | `o` | 20, 25 | oman | `omn_air` air_base 146,166; `omn_sea` naval_base 157,160 |
-| `irq` | Iraq | `i` | 10, 35 | gulf | `irq_air` air_base 13,52; `irq_army` army_base 31,78 |
-| `pak` | Pakistan | `p` | 5, 15 | oman | `pak_air` air_base 209,136; `pak_sea` naval_base 197,147 |
+| `omn` | Oman | `o` | 24, 24 (wary 15) | oman | `omn_air` air_base 146,166; `omn_sea` naval_base 157,160 |
+| `irq` | Iraq | `i` | 18, 33 | gulf | `irq_air` air_base 13,52; `irq_army` army_base 31,78 |
+| `pak` | Pakistan | `p` | 10, 15 (wary 20) | oman | `pak_air` air_base 209,136; `pak_sea` naval_base 197,147 |
 | `afg` | Afghanistan | `a` | -10, 10 | none | `afg_air` air_base 196,52 |
 | `tkm` | Turkmenistan | `t` | 0, 20 | none | `tkm_air` air_base 178,5 |
 
 The tiny corner of Turkey and of Uzbekistan is zone `.` and scenery. Start grants: USA base in Bahrain and overflight in Kuwait; Iran overflight in Iraq and in Turkmenistan.
-Kuwait stands exactly at the 45 that a base needs: a new President's first press gets one, which teaches the rule and gives the USA its first ground and drone base next to Iran. Iraq is one envoy away for Iran.
+The seed moves every standing by up to 6 either way (`standingSpread`), so matches differ. Kuwait stands about at the 45 that a base needs; Iraq is about an envoy away for Iran; Qatar, Iraq and Oman can be won by either side. A **wary** state needs that much more goodwill before it lends bases (`grantNeeds`), and offers to mediate instead.
 Lanes: `hormuz` 137,131 r 6; `gulf` 91,128 r 8; `oman` 173,151 r 9.
 
 Start forces: **USA** 1 carrier 175,157; 2 destroyers around it; 1 destroyer 89,127; 2 submarines 165,148; 1 landing group beside the anchorage; at Bahrain sam_medium and sam_point. Store: cruise 8, strike_jet 2, fighter 8, recon_drone 3, drone 12.
@@ -339,26 +339,28 @@ Limits: 96 flights alive; at most 48 a side, so one side cannot fill the sky; be
 | `BatteryId` | Where | Range | Shots a volley | Volley every | Magazine | Cost a round | Hit chance %: drone, cruise, ballistic, hypersonic, jet, helicopter |
 |---|---|---|---|---|---|---|---|
 | `point` | sam_point | 5 | 3 | 16 | 40 | 20 | 55, 40, 0, 0, 25, 50 |
-| `medium` | sam_medium, destroyer | 12 | 2 | 36 | 16 | 80 | 65, 60, 10, 0, 50, 60 |
-| `long` | sam_long, fleet_anchorage, carrier | 22 | 2 | 20 | 8 | 240 | 0, 40, 60, 15, 55, 40 |
+| `medium` | sam_medium, destroyer | 12 | 2 | 36 | 16 | 80 | 65, 60, 35, 0, 50, 60 |
+| `long` | sam_long, fleet_anchorage, carrier | 22 | 2 | 20 | 8 | 240 | 0, 45, 75, 15, 55, 40 |
 
 Recon drones count as drones, fighters as jets. Each tick, in entity id order, a battery whose volley is due and whose magazine is not empty picks the enemy flight that is tracked by its side, in range, allowed by the policy and has a chance above 0, with the soonest `legEnd`, ties by id. It fires
 `min(shots, count, magazine)` interceptors; each rolls once at once with the theatre's generator; hits lower `count`. A magazine refills one round per 20 / 80 / 160 ticks (point / medium / long), not within 40 ticks of a shot, each paid from the Defence purse; in id order while the money lasts. Magazines are full at the start; a battery that is bought comes with half of one (`Entity.battery`).
 
-`SET_FIRE_POLICY { policy }` (DEFENCE): `all`; `save` = medium and long ignore drones; `hold` = only flights whose target is within 3 tiles of an own structure or ship. Default `save`.
+`SET_FIRE_POLICY { policy }` (DEFENCE): `all`; `save` = long ignores drones, medium fires at them only while its magazine is more than half full; `hold` = only flights whose target is within 3 tiles of an own structure or ship. Default `save`.
 
 A battery of a base that is down, or not finished, does nothing.
 
 **Fighters on patrol** (`loiter`) engage tracked enemy flights within 10 tiles every 60 ticks, one shot per aircraft: drone 60, cruise 40, jets 45, helicopters 60, ballistic 0. Four shots each, then they return. (A patrol is one flight; `Flight.shots` counts them.) Strike jets do not shoot back; two hostile patrols within 10 tiles fight each other by the same rule.
 
-Measured with these exact rules (4,000 runs each, target beside the batteries), munitions that get through (run again independently for the review, equal within 0.5):
+Munitions that get through, target beside the batteries, 400 runs a row (`theatreWar.ts`); a dash was not measured with these chances:
 
 | Attack | point | medium | long | point + medium | all three |
 |---|---|---|---|---|---|
-| 6 / 12 / 24 drones | 1.4 / 7.0 / 19 | 2.1 / 8.1 / 20 | all | 0.2 / 3.2 / 15 | same |
-| 4 / 8 / 16 cruise | 1.7 / 5.6 / 14 | 1.6 / 5.6 / 14 | 1.1 / 4.8 / 13 | 0.5 / 3.2 / 11 | 0.1 / 1.0 / 8.0 |
-| 2 / 4 / 8 ballistic | all | 1.8 / 3.8 / 7.8 | 0.2 / 1.1 / 4.9 | as medium | 0.2 / 1.0 / 4.7 |
-| 2 / 4 / 8 jets | 1.5 / 3.2 / 7.3 | 1.0 / 3.0 / 7.0 | 0.1 / 0.6 / 3.8 | 0.7 / 2.3 / 6.3 | 0.0 / 0.2 / 2.2 |
+| 6 / 12 / 24 drones | 1.4 / 7.0 / 19 | 2.1 / 8.1 / - | all | - / 3.2 / - | - |
+| 8 / 16 cruise | 5.6 / - | 5.6 / - | 4.3 / - | 3.2 / - | - / 7.4 |
+| 2 / 4 / 8 ballistic | all | 1.3 / - / - | - / 0.3 / 3.5 | as medium | - |
+| 4 / 8 jets | - | 3.0 / - | - / 3.5 | - | - / 2.0 |
+
+Six ballistic against medium and long together: 1.0.
 
 So a small attack fails against layers, a combined one saturates them, and magazines empty: 24 drones cost 1,680 and draw 15 shots. Loop 126 keeps these as test bands (±15%).
 
@@ -396,7 +398,19 @@ The numbers are in `src/config/theatre/{states,ops}.ts`. Every state but Bahrain
 | `supply` | standing 65, own grant 2 | grant 3: income, and own units within 6 tiles of the state's sites repair |
 | `warn` | 1,200 ticks since the last `warn` to anybody | enemy standing -8, own -4 |
 
-A refused request changes nothing and says what is missing. Finance: `TRADE_PACT { stateId, on }` needs standing 10; `SEND_AID { stateId, tier }` tiers 0/1/2 cost 500/1,000/2,000 from the treasury for standing +5/+9/+15, one per state each 1,200 ticks. A side can have at most 6 pacts; one ends when standing falls below 0.
+`base` and `supply` need as much more as the state is wary. A refused request changes nothing and says what is missing. Finance: `TRADE_PACT { stateId, on }` needs standing 10; `SEND_AID { stateId, tier }` tiers 0/1/2 cost 500/1,000/2,000 from the treasury for standing +5/+9/+15, one per state each 1,200 ticks. A side can have at most 6 pacts; one ends when standing falls below 0.
+
+**What neighbours ask** (`src/engine/theatre/deals.ts`, `DEALS`). From tick 300 every 500 ticks a neighbour comes to the President with a question, and as often to the Finance Minister, half a turn apart. It is open for 400 ticks. `ACCEPT_DEAL { dealId }` takes it; silence is an answer too, though it never by itself closes what a state has opened. A state that lends the enemy its bases asks nothing.
+
+| Deal | Chair | Who comes | Treasury now | Later | Standing after yes / silence | Will |
+|---|---|---|---|---|---|---|
+| `upkeep` | PRESIDENT | a state that granted something | -400 | | +6 / -4 | |
+| `distance` | PRESIDENT | one that granted nothing | +500 | | -6 / 0 | |
+| `mediate` | PRESIDENT | a wary one | -300 | | +3 / 0 | +8 |
+| `loan` | FINANCE | a trade partner | +1,000 | -1,250 after 1,800 ticks | 0 / 0 | |
+| `supplies` | FINANCE | a trade partner | -400 | +600 after 1,200 ticks | +2 / 0 | |
+
+A debt the treasury cannot pay takes what is there and costs 8 standing.
 
 **Changes to standing**, clamped, applied to the acting side:
 
@@ -422,7 +436,7 @@ base left ends its base grant at once and gives no new one; 3,600 ticks later it
 - *Mending:* a base with 2 of them within 6 tiles wins back 4% of its strength every 100 ticks, for nothing.
 - *Raids:* each within 6 tiles takes 15 points off the chance of enemy sabotage, at most 45.
 
-**Operations.** `RUN_OP { op, stateId?, targetId?, target? }`; one struct for both services. The cost is paid when ordered, from the chair's purse, and is all that is lost when it fails:
+**Operations.** `RUN_OP { op, stateId?, targetId?, target? }`; one struct for all of them. The cost is paid when ordered, from the chair's purse, and is all that is lost when it fails:
 
 ```ts
 export interface Operation { readonly id: number; readonly op: OpId; readonly side: SideIndex; readonly state: number; readonly targetId: number | null; readonly target: TilePos; readonly startTick: number; readonly endTick: number }
@@ -438,6 +452,11 @@ export interface Operation { readonly id: number; readonly op: OpId; readonly si
 | `influence` | INTEL | 350 | 600 | 70 | in that state own standing +13, enemy -13 | own -5 |
 | `decoy` | INTEL | 200 | 200 | 100 | a false launcher on ground at home or in a state that opened its bases, for 3,600 ticks: a contact for the enemy that stays fresh; gone when it is hit, or when somebody looks closely | |
 | `counter_spy` | INTEL | 300 | 100 | 100 | for 2,400 ticks enemy `influence` and `sabotage` have 35 less | |
+| `confirm` | INTEL | 80 | 60 | 90 | a known ship or launcher is marked for 600 ticks | nothing |
+| `guide` | SPECIAL | 40 | 60 | 95 | a base within 9 tiles of what a team watches is marked for 600 ticks | nothing |
+| `alert` | DEFENCE | 60 | 10 | 100 | for 600 ticks batteries within 14 tiles of the place fire at everything and hit 20 points more often; one place at a time | |
+
+What is **marked** stays a fresh contact, missiles on their way follow it, and strikes do 25% more to it.
 
 Special Forces' three fly a `raid_helo` from the nearest own air base, carrier, forward base or anchorage; if it is shot down the operation fails. Each side runs at most 3 operations of each chair at once. Rolls happen at `endTick`. When `influence` or `sabotage` is found out, the enemy is told (`spy_caught`). What teams and satellites see are `TheatreState.watches`; false launchers are `decoys`, whose contacts have negative ids.
 **Mines:** `LAY_MINES { unitIds, target }`, NAVY: the nearest missile boat sails there and lays a field, 150 from the Navy purse when it is laid: `Minefield { id, side, x, y, left: 6 }`, radius 2, at most 10 a side, not within 4 tiles of a state's site. An enemy ship moving inside takes 260 damage with 8% chance each 20 ticks,
@@ -449,29 +468,29 @@ Special Forces' three fly a `raid_helo` from the nearest own air base, carrier, 
 
 | Event | Will |
 |---|---|
-| Unit or structure lost | a unit's cost / 120, a structure's cost or value / 75, at least 1, a base a neighbour lent a fifth of that; command_centre and fleet_anchorage 100; carrier 140; batteries only 1 / 2 / 4 (point / medium / long), or air defence would cost more will than it saves |
+| Unit or structure lost | a unit's cost / 120, a structure's cost or value / 75, at least 1, a base a neighbour lent a fifth of that; command_centre and fleet_anchorage 100; carrier 140, and 7 more for each tenth of its strength it loses; batteries only 1 / 2 / 4 (point / medium / long), or air defence would cost more will than it saves |
 | A base sabotaged | -12 |
 | Aircraft lost | 10 each; helicopter with team 7 |
 | Crew rescued / not found | +25 / -15 |
 | Grant at base level lost because goodwill ran out | -4 |
-| A state gives the enemy its bases, every 1,000 ticks | -1, and -9 where at least 2 of his ground troops stand in it |
+| A state gives the enemy its bases, every 1,000 ticks | -1, and -8 where at least 2 of his ground troops stand in it |
 | War aim reached by the enemy | -113 |
 | Own war aim reached | +100 |
 | War weariness, every 200 ticks: from minute 12 / 17 / 21 | -2 / -5 / -8 |
 
 `willLost: number[6]` counts what each side lost by cause: `forces`, `bases`, `aim`, `politics`, `crews`, `weariness`. The match result names the largest except weariness.
 
-**War aims.** The President picks one with `SET_AIM { aim }`; without a choice by tick 1,200 the first of the list is taken. It can be changed once every 6,000 ticks; its progress is kept. A reached aim cannot be chosen again; the next must be chosen within 1,200 ticks. Progress is 0..100 for display. An aim is secret
+**War aims.** The President picks one with `SET_AIM { aim }`; without a choice by tick 1,200 the first of the list is taken. It can be changed once every 3,600 ticks; its progress is kept. One that came no nearer for 3,600 ticks counts as stuck (`aimMovedAt`), and the bots leave it. A reached aim cannot be chosen again; the next must be chosen within 1,200 ticks. Progress is 0..100 for display. An aim is secret
 until its progress reaches 50; then both sides are told it (news `aim_known`), so the other side can still stop it and nobody loses to something he never saw. **All time aims count from tick 3,600**: Iran starts with ships beside Hormuz and would otherwise bank the strait before a carrier can arrive.
 
 | `AimId` | Sides | Reached when |
 |---|---|---|
 | `strait` | both | the lane hormuz was closed to the enemy for 4,800 ticks in all |
-| `disarm` | both | 46% of the enemy's starting strike value is destroyed (air bases, missile garrisons, launchers, carriers, destroyers, anchorages, by cost or value; losses of later purchases count too) |
+| `disarm` | both | 36% of the enemy's starting strike value is destroyed (air bases, missile garrisons, launchers, carriers, destroyers, anchorages, by cost or value; losses of later purchases count too) |
 | `blockade` | both | the enemy's income from exports and pacts is under 70% of what they would bring now with every site at work and every lane open, for 4,800 ticks in all |
 | `coalition` | both | 3 states at base level or more at once for 4,800 ticks in all |
-| `foothold` | USA | holds any sea_post for 3,600 ticks in all |
-| `expel` | Iran | no state gives the enemy a base for 4,800 ticks in all |
+| `foothold` | USA | holds any sea_post for 2,400 ticks in all |
+| `expel` | Iran | at most 3 states give the enemy their bases, for 3,600 ticks in all |
 
 **End**, checked every tick in this order, replacing `updateVictory` in a theatre (no elimination, no base-lost clock):
 1. Will at 0: that side loses; both in one tick: draw. Reason `will`.
@@ -502,7 +521,8 @@ All are in `COMMAND_TYPES`, in the relay's `COMMAND_FIELDS` and in `CABINET_ROLE
 | `OFFER_PEACE` / `ANSWER_PEACE` | terms: str / accept: bool | PRESIDENT | 126 |
 | `ASK_STATE` | stateId: str, act: str | PRESIDENT | 127 |
 | `TRADE_PACT` / `SEND_AID` | stateId: str, on: bool / tier: int | FINANCE | 127 |
-| `RUN_OP` | op: str, stateId?: str, targetId?: num, target?: pos | SPECIAL, INTEL | 127 |
+| `RUN_OP` | op: str, stateId?: str, targetId?: num, target?: pos | SPECIAL, INTEL, DEFENCE | 127 |
+| `ACCEPT_DEAL` | dealId: num | PRESIDENT, FINANCE | review |
 
 Existing commands in a cabinet: MOVE, ATTACK, STOP, LOAD, UNLOAD, DRIVE, FIRE_AT, RELEASE_UNIT, USE_ABILITY, BUILD_UNIT, SET_RALLY: GROUND, NAVY, AIR (the unit's duty decides). BUILD_STRUCTURE, REPAIR, SELL: DEFENCE (only bought structures can be sold). USE_POWER, ASSIGN_ROLE: PRESIDENT. CLAIM_VACANT_ROLE, CANCEL_QUEUE_ITEM: any.
 Alliance commands: 0. Every handler validates before it changes anything; a refused command does nothing. The reason comes from a pure query with the same rules, for the screen: `launchRefusal`, `buyRefusal`, `opRefusal`, `stateRefusal`, `aimRefusal`, each `(sim, seatId, command) => string | null`.
@@ -519,6 +539,7 @@ export interface SideState { purses: number[]; shares: number[]; stock: number[]
   aim: AimId | null; aimSetAt: number; aimTicks: number[]; aimsDone: number; strikeStart: number; strikeLost: number; hyperReadyAt: number; contacts: Contact[]; guardUntil: number; satelliteAt: number; moneyAskAt: number[] }
 ```
 
+- The review round added `marks`, `deals`, `dues`, `home` (where each standing began) and, a side, `alert`, `aimMovedAt` and `carrierTenths`, all hashed.
 - Each loop adds the fields its rules use: 122 has `purses, shares, stock, priority, will, willLost, moneyAskAt`, standings, grants, pacts and requests, and also `income` (the last payday), `bought` (only bought structures can be sold and count to 24) and `closed` (lanes, checked each payday, for the news). The 25 minute limit and the end at will 0 are there too, so a crisis always ends; 126 adds what changes will. Submarines hitting ships only (`naturalPrey`) is 126's.
 - Beyond `theatreView` there are pure queries for screens: `sim.producedAt(player, base)`, `sim.theatreRefusal(seatId, command)` (why any order of this mode would do nothing right now, or null, by the very rules the command is held to), and as in any match `getBuildableUnits`, `getPlacementPreview`, `getBuildZone`, which follow the rules of section 8.
 - The state is **not** in `SimState`: `Simulation` keeps it in a private field, and the only way out is `sim.theatreView(nationId)` (below), so code that draws or thinks cannot read hidden state by mistake and no lint rule is needed. `Theatre` is a class with a context object, like `MapEvents`; its parts are pure functions over the state, one file each: `money.ts`, `flights.ts`, `airDefence.ts`, `sight.ts`, `aims.ts`, `states.ts`, `ops.ts`, `mines.ts`, `requests.ts`, `news.ts`.
@@ -547,6 +568,9 @@ largest attack 40 / 60 / 80 / 100% of what is loaded. Requests are always answer
 | Air | Collects until an attack is expected to leak: picks the target by aim, estimates its known batteries, sends drones and missiles together (`withId`), else waits; a patrol over the carrier or Tehran; moves launchers 6-12 tiles after each launch |
 | Special | Rescue first; sabotage of the base worth most, more when the Air plan needs it; else `spot`. Never where a known battery reaches the way, or a helicopter was shot down in the last minute |
 | Intelligence | Satellite when asked; counter_spy after somebody was caught; in turn influence, in a state that hosts the enemy or the courted one, and trace while fewer than 2 launchers are known; decoys while money allows |
+
+Since the review: a side's bots share `CabinetPlan` (`plan.ts`), hashed. A target that was just struck is worth less, and no base takes more than 9% of what a side sent; a base a neighbour lent counts 55%. Air and Navy hunt a carrier they know of together. The plan holds a seeded favourite neighbour (`wooed`) and whether this President would ever give in (`yields`); no bot accepts
+`demand` while a person sits in its cabinet. An aim that is stuck is changed. Troops for `foothold` board and land as one group.
 
 As built by 126 (`strike.ts`): every contact is worth its will value, times a factor for the aim (`AIM_WORTH`), times a seeded 85..115%. For three sizes of attack the bot reckons what the known batteries should stop, and takes the best worth per money. It goes when 45% of what is left of the target should fall, and after 45 s without an
 attack at a third of that, so a war never stands still. The slowest weapon is sent first and the others join it with `withId`, the Navy's too. Bots of one side share a small `plan` object `{ aim, targetId, tick, navyTick }` , hashed in the digest. Which neighbour a side works on is no part of it: `courted()` (`court.ts`) works it out from the view, the same for President, Finance and Intelligence. With a human President the aim is his; his marks matter through `ASK_CHAIR`.
@@ -621,6 +645,9 @@ Three loops are large, so each has an order in which every step is committed, co
   After 130, on two seeds never tuned on (1400000 and 1500000, 200 matches each): USA 50% and 54%, Iran 51% and 46%, median 17.5 min, 0.29 ms a tick; what the loser lost most will by: bases 34 and 35%, politics 33 and 26%, aim 31 and 31%. Aims reached in 200 matches: strait by Iran 189 and by the USA 25, coalition 179 and 170, blockade by Iran 156, disarm by the USA 6; foothold and expel almost never, disarm by Iran never.
   Chairs, 100 matches each (standard error 42 to 51): without the President the margin falls by 617, Finance 466, Navy 385, Air 251, Special 171, Defence 161, Intelligence 159; Ground 199 (44). All but Ground were measured one small tuning step earlier (seed 800000).
   `--press=air` seats a newcomer who only takes the lit next step every 3 seconds. 30 matches each: as good as the bot within luck in every chair but Ground, where the margin falls by 135 (61).
+  After review round 1, on a seed never tuned on (1900000, 100 matches): USA 45%, Iran 46%, draws 9%, median 19.8 min, 0.19 ms a tick; what the loser lost most will by: politics 30%, forces 29%, bases 22%, aim 20%. Every aim is reached at least sometimes, the rarest being disarm, by Iran in 4 of 43 matches that chose it and by the USA in 8 of 80. A carrier is hit in 89% of matches and lost in 33%; no base takes more than 9% of what a side sends.
+  `--press`, 12 matches a chair (seed 501): a step is lit half of the time or more for the President, Finance, Navy and Air on both sides and for the USA's Special Forces, 34 to 45% for the others; the longest wait is 28 s, but 36 s for Iran's Ground. A President who only takes the lit step wins 44% where the bot wins 31% (48 matches, within luck).
+  With `--check` and 40 matches or more `scripts/crisis.ts` fails when over 11% goes to one base, a carrier is hit in under a third of the matches, an aim chosen 20 times is never reached, or a side wins under a third; with `--press`, when nothing is lit for more than 30 s.
 - Tone: `tone.ts` and `docs:check` also read every string in `src/config/theatre/` and `QUICK_TEXT`; whoever writes `src/lib/crisis.ts` (129) adds it to both. New banned stems for these: atomic, chemical, biological, civilian as a target, and names of present-day operations. Words used on screen: strike, launch, intercept, base, crew; never "kill" for people.
 - 130: `npm run test:crisis` (3 browsers through the menu, one joining late, one reloading, one leaving), `test:long` in the busiest minute of a recorded bot match.
 

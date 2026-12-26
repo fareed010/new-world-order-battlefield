@@ -1,5 +1,5 @@
 /** What one side may know of a World Crisis. Screens, sound and bots read this and never the state itself. */
-import { AIM_IDS, AIM_KNOWN_PCT, CHAIR_ORDER, MINES, STOCK_IDS, TREASURY_INDEX, type AimId, type FirePolicy, type FlightKind, type GrantLevel, type OpId, type PeaceTerms, type StockId, type TheatreDefinition } from '@/config/theatre';
+import { AIM_IDS, AIM_KNOWN_PCT, CHAIR_ORDER, MINES, STOCK_IDS, TREASURY_INDEX, type AimId, type DealId, type FirePolicy, type FlightKind, type GrantLevel, type OpId, type PeaceTerms, type StockId, type TheatreDefinition } from '@/config/theatre';
 import type { EntityId, PlayerId, Tick, TilePos } from '@/shared/types';
 import { SUBTILES_PER_TILE as S, type Entity, type SeatState } from '../types';
 import { aimProgress } from './aims';
@@ -67,6 +67,14 @@ export interface StateView {
   readonly warnAt: number;
 }
 
+/** A neighbour's question. */
+export interface DealView {
+  readonly id: number;
+  readonly deal: DealId;
+  readonly stateId: string;
+  readonly until: Tick;
+}
+
 /** An own operation under way. */
 export interface OpView {
   readonly id: number;
@@ -98,6 +106,8 @@ export interface TheatreView {
   /** The own aim, its progress and when it can be changed; what is known of the enemy's. */
   readonly aim: AimView | null;
   readonly aimSetAt: number;
+  /** When it last came nearer. */
+  readonly aimMovedAt: number;
   readonly aims: readonly AimView[];
   readonly foeAim: AimView | null;
   /** The enemy's open offer of peace, and the own one. */
@@ -122,6 +132,13 @@ export interface TheatreView {
   /** The own counter-spies work until, and the next satellite can be asked for from. */
   readonly guardUntil: number;
   readonly satelliteAt: number;
+  /** The place whose batteries are on alert, or null. */
+  readonly alert: { readonly x: number; readonly y: number; readonly untilTick: number } | null;
+  /** The enemies the side follows, by entity id. */
+  readonly marked: readonly EntityId[];
+  /** What neighbours ask the side, and money that comes or goes later. */
+  readonly deals: readonly DealView[];
+  readonly dues: readonly { readonly stateId: string; readonly credits: number; readonly tick: number }[];
   readonly lanes: readonly { readonly id: string; readonly name: string; readonly closed: readonly [boolean, boolean] }[];
   /** Open requests to the own side's chairs. */
   readonly requests: readonly ChairRequest[];
@@ -158,6 +175,7 @@ export function buildView(s: TheatreState, side: 0 | 1, tick: Tick, treasury: nu
     willLost: [[...s.sides[0].willLost], [...s.sides[1].willLost]],
     aim: shown(own.aim),
     aimSetAt: own.aimSetAt,
+    aimMovedAt: own.aimMovedAt,
     aims: s.def.sides[side].aims.map((aim) => shown(aim)!),
     foeAim: enemyKnown ? { id: enemy.aim!, progress: aimProgress(s, other, enemy.aim!) } : null,
     offer: offerOf(other),
@@ -199,6 +217,10 @@ export function buildView(s: TheatreState, side: 0 | 1, tick: Tick, treasury: nu
     decoys: s.decoys.filter((d) => d.side === side).map(({ x, y, untilTick }) => ({ x, y, untilTick })),
     guardUntil: own.guardUntil,
     satelliteAt: own.satelliteAt,
+    alert: own.alert.untilTick > tick ? { ...own.alert } : null,
+    marked: s.marks.filter((m) => m.side === side).map((m) => m.id),
+    deals: s.deals.filter((d) => d.side === side).map((d) => ({ id: d.id, deal: d.deal, stateId: s.def.states[d.state].id, until: d.untilTick })),
+    dues: s.dues.filter((d) => d.side === side).map((d) => ({ stateId: s.def.states[d.state].id, credits: d.credits, tick: d.tick })),
     lanes: s.def.lanes.map((l, i) => ({ id: l.id, name: l.name, closed: [(s.closed[i] & 1) !== 0, (s.closed[i] & 2) !== 0] })),
     requests: s.requests.filter((r) => r.side === side),
     news: news.filter((n) => n.side === side || n.side === -1),

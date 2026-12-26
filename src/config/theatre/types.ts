@@ -36,8 +36,12 @@ export type StateAct = (typeof STATE_ACTS)[number];
 /** What a neutral state lets a side do: nothing, fly over, use its bases, live off it. */
 export type GrantLevel = 0 | 1 | 2 | 3;
 
-export const OP_IDS = ['sabotage', 'spot', 'rescue', 'satellite', 'trace', 'influence', 'decoy', 'counter_spy'] as const;
+export const OP_IDS = ['sabotage', 'spot', 'rescue', 'satellite', 'trace', 'influence', 'decoy', 'counter_spy', 'confirm', 'guide', 'alert'] as const;
 export type OpId = (typeof OP_IDS)[number];
+
+/** What neighbours come with (section 12): each is a question to one chair, open for a short while. */
+export const DEAL_IDS = ['upkeep', 'distance', 'mediate', 'loan', 'supplies'] as const;
+export type DealId = (typeof DEAL_IDS)[number];
 
 /** Requests to a chair of the own side (section 5). */
 export const ASK_IDS = ['strike', 'cover', 'scout', 'land', 'hold', 'raid', 'money', 'court'] as const;
@@ -71,6 +75,8 @@ export interface TheatreDefinition {
   states: readonly StateSpec[];
   sites: readonly SiteSpec[];
   lanes: readonly LaneSpec[];
+  /** Every standing starts this much higher or lower at most, by the seed of the match. */
+  standingSpread?: number;
 }
 
 export interface SideSpec {
@@ -95,6 +101,8 @@ export interface StateSpec {
   laneId: string | null;
   /** Its character in the zone rows. */
   mapChar: string;
+  /** It would rather speak for peace than lend its bases: these take so much more goodwill, and only such a state offers to mediate. */
+  wary?: number;
 }
 
 export interface SiteSpec {

@@ -3,7 +3,7 @@
  * the bot's seat holds at that moment, so a chair changes hands by its role bit alone. The programs read TheatreView, never the
  * hidden state, and each command they return passes the same gate as a person's.
  */
-import { BOT_ATTACK_PCT, BOT_INTERVAL_TICKS, CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_PRESIDENT, CHAIR_SPECIAL, chairIndex } from '@/config/theatre';
+import { BOT_ATTACK_PCT, BOT_INTERVAL_TICKS, getTheatre, CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_PRESIDENT, CHAIR_SPECIAL, chairIndex } from '@/config/theatre';
 import type { PlayerId } from '@/shared/types';
 import type { LocalCommand } from '../../LockstepLoop';
 import type { Simulation } from '../../Simulation';
@@ -17,7 +17,7 @@ import { thinkFinance } from './finance';
 import { thinkGround } from './ground';
 import { thinkIntel } from './intel';
 import { thinkNavy } from './navy';
-import { hashPlan, newPlan, type CabinetPlan } from './plan';
+import { hashPlan, plannedBy, type CabinetPlan } from './plan';
 import { thinkPresident } from './president';
 import { thinkSpecial } from './special';
 
@@ -51,11 +51,13 @@ const PROGRAMS: readonly { chair: number; think: (ctx: ChairContext) => void }[]
 /** Ticks between the turns of two chairs, so that they do not all think at once. */
 const STAGGER_TICKS = 5;
 
+const theatreOf = (sim: Simulation) => getTheatre(sim.config.theatre!);
+
 export class CabinetBot {
   private readonly rng: Mulberry32;
   private readonly interval: number;
   private readonly sharePct: number;
-  private readonly plan = newPlan();
+  private readonly plan: CabinetPlan;
 
   constructor(
     private readonly sim: Simulation,
@@ -63,6 +65,7 @@ export class CabinetBot {
     difficulty: AIDifficulty,
   ) {
     this.rng = new Mulberry32((sim.config.matchSeed ^ hashString(HASH_SEED, playerId)) >>> 0);
+    this.plan = plannedBy(this.rng, theatreOf(sim));
     this.interval = BOT_INTERVAL_TICKS[difficulty];
     this.sharePct = BOT_ATTACK_PCT[difficulty];
   }

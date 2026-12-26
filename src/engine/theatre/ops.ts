@@ -3,12 +3,14 @@
  * afar. Each is paid when it is ordered and decided by one roll at its end.
  */
 import {
+  ALERT,
   CHAIR_INTEL,
   CHAIR_SPECIAL,
   COUNTER_SPY,
   DECOY,
   FLIGHTS,
   INFLUENCE,
+  MARK,
   MAX_FLIGHTS_PER_SIDE,
   OPS,
   OPS_AT_ONCE,
@@ -85,6 +87,25 @@ export function planOp(field: Field, side: SideIndex, roles: number, cmd: OpOrde
   switch (id) {
     case 'counter_spy':
       return own.guardUntil > tick || s.ops.some((o) => o.side === side && o.op === id) ? 'Your counter-spies are at work' : plan;
+    case 'alert': {
+      if (!isTile(field, cmd.target)) return 'Off the map';
+      plan.target = { x: cmd.target.x, y: cmd.target.y };
+      const { alert } = own;
+      return alert.untilTick > tick && alert.x === plan.target.x && alert.y === plan.target.y ? 'They are on alert there' : plan;
+    }
+    case 'confirm':
+    case 'guide': {
+      const c = own.contacts.find((o) => o.id === cmd.targetId);
+      if (!c) return 'Nobody knows where that is';
+      const base = c.typeId in THEATRE_STRUCTURES;
+      if (id === 'confirm' && base) return 'Choose a ship or a launcher';
+      if (id === 'guide' && !base) return 'Choose an enemy base';
+      if (id === 'guide' && !s.watches.some((w) => w.side === side && (w.x - c.x) ** 2 + (w.y - c.y) ** 2 <= MARK.teamTiles ** 2)) return 'No team of yours watches it';
+      if (s.marks.some((m) => m.side === side && m.id === c.id) || s.ops.some((o) => o.side === side && o.op === id && o.targetId === c.id)) return 'It is marked already';
+      plan.targetId = c.id;
+      plan.target = { x: c.x, y: c.y };
+      return plan;
+    }
     case 'influence': {
       plan.state = s.def.states.findIndex((n) => n.id === cmd.stateId);
       if (plan.state < 0) return 'Choose a neighbour';
@@ -148,7 +169,7 @@ export function runOp(field: Field, side: SideIndex, roles: number, cmd: OpOrder
 
 // --- how they end ----------------------------------------------------------------------------
 
-const chairOf = (o: Operation): number => (OPS[o.op].chair === CHAIR_SPECIAL ? CHAIR_SPECIAL : CHAIR_INTEL);
+const chairOf = (o: Operation): number => OPS[o.op].chair;
 
 /** What success brings; false when there was nothing left to do it to. */
 function succeed(field: Field, o: Operation): boolean {
@@ -205,6 +226,20 @@ function succeed(field: Field, o: Operation): boolean {
     case 'counter_spy':
       own.guardUntil = tick + COUNTER_SPY.ticks;
       return true;
+    case 'alert':
+      own.alert = { ...o.target, untilTick: tick + ALERT.ticks };
+      return true;
+    case 'confirm':
+    case 'guide': {
+      const e = host.entity(o.targetId ?? 0);
+      if (!e || e.hp <= 0 || field.sideOf(e) !== enemy) {
+        // Whoever looks this closely sees a false launcher for what it is.
+        own.contacts = own.contacts.filter((c) => c.id !== o.targetId);
+        return false;
+      }
+      s.marks.push({ side: o.side, id: e.id, untilTick: tick + MARK.ticks });
+      return true;
+    }
   }
 }
 
@@ -238,6 +273,7 @@ export function updateOps(field: Field): void {
     }
     if (over.size) s.ops = s.ops.filter((o) => !over.has(o));
   }
+  if (s.marks.some((m) => m.untilTick <= tick || !host.entity(m.id)?.hp)) s.marks = s.marks.filter((m) => m.untilTick > tick && !!host.entity(m.id)?.hp);
   if (s.watches.some((w) => w.untilTick <= tick)) s.watches = s.watches.filter((w) => w.untilTick > tick);
   if (s.decoys.length && tick % DECOY.renewTicks === 0) {
     s.decoys = s.decoys.filter((d) => {

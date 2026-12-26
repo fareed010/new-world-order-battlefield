@@ -1,11 +1,14 @@
 /** Neighbours in World Crisis (docs/theatre-design.md, section 12): what they grant, and what changes how they stand. Integers, times in ticks. */
-import type { GrantLevel } from './types';
+import { CHAIR_FINANCE, CHAIR_PRESIDENT } from './chairs';
+import type { DealId, GrantLevel, StateSpec } from './types';
 
 /** Standing is held within -STANDING_MAX..STANDING_MAX. */
 export const STANDING_MAX = 100;
 
 /** The standing each level of a grant needs, by level. */
 export const GRANT_NEEDS: Readonly<Record<GrantLevel, number>> = Object.freeze({ 0: -STANDING_MAX, 1: 25, 2: 45, 3: 65 });
+/** What a level needs in this state: a wary one opens its sky like any other, but not its bases. */
+export const grantNeeds = (spec: Pick<StateSpec, 'wary'>, level: GrantLevel): number => GRANT_NEEDS[level] + (level >= 2 ? (spec.wary ?? 0) : 0);
 /** A grant holds until standing falls this far below what it needs; then it ends after GRANT_NOTICE_TICKS, unless the standing recovers. */
 export const GRANT_SLACK = 15;
 export const GRANT_NOTICE_TICKS = 1_200;
@@ -49,3 +52,31 @@ export const OFFENCE = Object.freeze({
 export const DRIFT_TICKS = 1_200;
 /** Own units this near a base of a state at supply level are repaired. */
 export const SUPPLY_REPAIR_TILES = 6;
+
+export interface DealSpec {
+  /** Who answers. */
+  chair: number;
+  /** Which states come with it: hosts of the side, its trade partners, wary ones, or whoever does not host. */
+  from: 'host' | 'partner' | 'wary' | 'other';
+  /** Credits of the treasury at once, and later. */
+  now: number;
+  later: number;
+  laterTicks: number;
+  /** Standing after a yes, and when nobody answers in time. */
+  yes: number;
+  no: number;
+  /** Will a yes gives. */
+  will: number;
+}
+/** A neighbour's question. It is accepted with ACCEPT_DEAL; not to answer is an answer too. */
+export const DEALS: Readonly<Record<DealId, DealSpec>> = Object.freeze({
+  upkeep: { chair: CHAIR_PRESIDENT, from: 'host', now: -400, later: 0, laterTicks: 0, yes: 6, no: -4, will: 0 },
+  distance: { chair: CHAIR_PRESIDENT, from: 'other', now: 500, later: 0, laterTicks: 0, yes: -6, no: 0, will: 0 },
+  mediate: { chair: CHAIR_PRESIDENT, from: 'wary', now: -300, later: 0, laterTicks: 0, yes: 3, no: 0, will: 8 },
+  loan: { chair: CHAIR_FINANCE, from: 'partner', now: 1_000, later: -1_250, laterTicks: 1_800, yes: 0, no: 0, will: 0 },
+  supplies: { chair: CHAIR_FINANCE, from: 'partner', now: -400, later: 600, laterTicks: 1_200, yes: 2, no: 0, will: 0 },
+});
+/** A side hears a new question to each of the two chairs this often, and may answer it for `openTicks`. */
+export const DEAL_TIMES = Object.freeze({ everyTicks: 500, openTicks: 400, fromTick: 300 });
+/** A debt nobody can pay costs this much standing. */
+export const DEFAULT_COST = 8;

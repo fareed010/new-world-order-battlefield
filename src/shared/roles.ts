@@ -182,6 +182,7 @@ export const COMMAND_ROLE_MASK: Readonly<Record<CommandType, RoleMask>> = {
   TRADE_PACT: 0,
   SEND_AID: 0,
   RUN_OP: 0,
+  ACCEPT_DEAL: 0,
 };
 
 /** The four roles of an ordinary battle. */
@@ -248,7 +249,8 @@ export const CABINET_ROLES: RoleSet = {
     ASK_STATE: CHAIR_PRESIDENT,
     TRADE_PACT: CHAIR_FINANCE,
     SEND_AID: CHAIR_FINANCE,
-    RUN_OP: CHAIR_SPECIAL | CHAIR_INTEL,
+    RUN_OP: CHAIR_SPECIAL | CHAIR_INTEL | CHAIR_DEFENCE,
+    ACCEPT_DEAL: CHAIR_PRESIDENT | CHAIR_FINANCE,
   },
 };
 

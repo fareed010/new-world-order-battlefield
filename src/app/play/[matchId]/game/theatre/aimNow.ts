@@ -1,5 +1,5 @@
 /** What an aim of the own side waits for at this moment, so that a bar that stands still says why. Pure. */
-import { AIM_COUNT_FROM_TICK, BLOCKADE_PCT, COALITION_STATES, TIME_LIMIT_TICKS, type AimId } from '@/config/theatre';
+import { AIM_COUNT_FROM_TICK, BLOCKADE_PCT, COALITION_STATES, EXPEL_STATES, TIME_LIMIT_TICKS, type AimId } from '@/config/theatre';
 import { secondsOf, type Crisis } from './view';
 
 export interface AimNow {
@@ -23,7 +23,7 @@ function stands(c: Crisis, aim: AimId): AimNow {
     }
     case 'expel': {
       const hosts = c.view.states.flatMap((s) => (s.grant[enemy] >= 2 ? [s.name] : []));
-      return hosts.length ? { met: false, short: `${hosts.length} host them`, full: `${hosts.join(', ')} still ${hosts.length === 1 ? 'hosts' : 'host'} them` } : { met: true, short: 'none left', full: 'No neighbour hosts them' };
+      return hosts.length > EXPEL_STATES ? { met: false, short: `${hosts.length} host them`, full: `${hosts.join(', ')} still host them` } : { met: true, short: hosts.length ? `${hosts.length} left` : 'none left', full: hosts.length ? `Only ${hosts.join(' and ')} ${hosts.length === 1 ? 'hosts' : 'host'} them` : 'No neighbour hosts them' };
     }
     case 'strait': {
       const met = c.view.lanes[0]?.closed[enemy] ?? false;

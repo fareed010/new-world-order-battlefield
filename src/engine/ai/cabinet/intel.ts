@@ -2,12 +2,16 @@
 import { CHAIR_INTEL, OPS, OPS_AT_ONCE, STANDING_MAX, chairIndex, type OpId } from '@/config/theatre';
 import type { TilePos } from '@/shared/types';
 import type { TheatreOrder } from '../../theatre/Theatre';
+import { carrierAt, hasCarrier, isHunting } from './air';
 import { courted, may } from './court';
 import { asked, near, own, tileOf } from './field';
 import type { ChairContext } from './index';
 
 /** Launchers seen this recently can still be struck. */
 const FRESH_TICKS = 300;
+/** An older place helps nobody to find it again. */
+const CONFIRM_TICKS = 900;
+const LOST_TICKS = 100;
 const TARGETS_WANTED = 2;
 /** After a spy was caught others will follow for this long. */
 const ALERT_TICKS = 600;
@@ -19,7 +23,7 @@ export function thinkIntel(ctx: ChairContext): void {
   const { view } = ctx;
   if (view.ops.filter((o) => OPS[o.op].chair === CHAIR_INTEL).length >= OPS_AT_ONCE) return;
   const purse = view.purses[chairIndex(CHAIR_INTEL)];
-  const run = (op: OpId, more: { stateId?: string; target?: TilePos } = {}): boolean => {
+  const run = (op: OpId, more: { stateId?: string; targetId?: number; target?: TilePos } = {}): boolean => {
     const order: TheatreOrder = { type: 'RUN_OP', op, ...more };
     if (!may(ctx, order)) return false;
     ctx.issue(order);
@@ -29,6 +33,17 @@ export function thinkIntel(ctx: ChairContext): void {
   const wish = asked(view, CHAIR_INTEL, 'scout');
   if (wish && !view.watches.some((w) => near(w, wish, 6)) && run('satellite', { target: { ...wish } })) return;
   if (view.news.some((n) => n.kind === 'spy_caught' && view.tick - n.tick < ALERT_TICKS) && run('counter_spy')) return;
+
+  // A great strike needs its target: look where it should be, then hold on to it.
+  if (isHunting(ctx) && hasCarrier(ctx)) {
+    const seen = view.contacts.find((c) => c.typeId === 'carrier');
+    if (seen && view.tick - seen.tick < CONFIRM_TICKS && run('confirm', { targetId: seen.id })) return;
+    const at = carrierAt(ctx);
+    if (at && (!seen || view.tick - seen.tick >= FRESH_TICKS) && run('satellite', { target: at })) return;
+  }
+  // What was seen a while ago is somewhere else by now.
+  const lost = view.contacts.filter((c) => (c.typeId.endsWith('_launcher') || c.typeId === 'submarine' || c.typeId === 'destroyer') && view.tick - c.tick > LOST_TICKS && view.tick - c.tick < CONFIRM_TICKS && may(ctx, { type: 'RUN_OP', op: 'confirm', targetId: c.id })).sort((a, b) => b.tick - a.tick || a.id - b.id)[0];
+  if (lost && purse >= OPS.confirm.cost + RESERVE && run('confirm', { targetId: lost.id })) return;
 
   const swayed = neighbour(ctx);
   // The neighbours and the launchers take turns.

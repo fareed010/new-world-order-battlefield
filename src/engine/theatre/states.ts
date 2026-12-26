@@ -12,7 +12,7 @@ import {
   ENVOY,
   FLIGHTS,
   GARRISON,
-  GRANT_NEEDS,
+  grantNeeds,
   GRANT_NOTICE_TICKS,
   GRANT_SLACK,
   OFFENCE,
@@ -26,6 +26,7 @@ import {
   type FlightKind,
   type GrantLevel,
   type StateAct,
+  type StateSpec,
 } from '@/config/theatre';
 import type { AskStateCommand, SendAidCommand, TilePos, TradePactCommand } from '@/shared/types';
 import { clampInt, isqrt } from '../math';
@@ -41,7 +42,7 @@ const GRANTS_STEP_TICKS = 20;
 // --- standing --------------------------------------------------------------------------------
 
 /** Moves a state's standing towards a side. The side hears of it when a loss takes it over a ten. */
-function move(field: Field, i: number, side: SideIndex, by: number): void {
+export function move(field: Field, i: number, side: SideIndex, by: number): void {
   const n = field.s.states[i];
   const before = n.standing[side];
   n.standing[side] = clampInt(before + by, -STANDING_MAX, STANDING_MAX);
@@ -135,7 +136,7 @@ function lanesAndPacts(field: Field): void {
 // --- grants ----------------------------------------------------------------------------------
 
 /** Whether what a side has or asks for can stand: the state likes it well enough, and does not host its enemy. */
-const holds = (n: StateState, side: SideIndex, level: GrantLevel, troops = 0): boolean => level === 0 || (n.standing[side] >= GRANT_NEEDS[level] - GRANT_SLACK - (troops >= GARRISON.units ? GARRISON.slack : 0) && n.grant[otherSide(side)] < 2);
+const holds = (n: StateState, spec: StateSpec, side: SideIndex, level: GrantLevel, troops = 0): boolean => level === 0 || (n.standing[side] >= grantNeeds(spec, level) - GRANT_SLACK - (troops >= GARRISON.units ? GARRISON.slack : 0) && n.grant[otherSide(side)] < 2);
 
 function openBases(field: Field, i: number, side: SideIndex): void {
   for (const e of field.basesOf(i)) if (field.sideOf(e) === -1) field.host.transfer(e, side);
@@ -191,14 +192,14 @@ function watchGrants(field: Field): void {
         field.tell(side, CHAIR_FINANCE, 'grant_lost', { id: s.def.states[i].id, n: n.grant[side] });
       }
       if (n.grant[side] === 0) continue;
-      if (n.grant[side] >= 2 && !hasBase(field, i)) setGrant(field, i, side, holds(n, side, 1) ? 1 : 0);
-      else if (holds(n, side, n.grant[side], troops[i][side])) n.endsAt[side] = -1;
+      if (n.grant[side] >= 2 && !hasBase(field, i)) setGrant(field, i, side, holds(n, s.def.states[i], side, 1) ? 1 : 0);
+      else if (holds(n, s.def.states[i], side, n.grant[side], troops[i][side])) n.endsAt[side] = -1;
       else if (n.endsAt[side] < 0) {
         n.endsAt[side] = tick + GRANT_NOTICE_TICKS;
         field.tell(side, CHAIR_PRESIDENT, 'grant_ending', { id: s.def.states[i].id });
       } else if (tick >= n.endsAt[side]) {
         let level = (n.grant[side] - 1) as GrantLevel;
-        while (!holds(n, side, level, level >= 2 ? troops[i][side] : 0)) level--;
+        while (!holds(n, s.def.states[i], side, level, level >= 2 ? troops[i][side] : 0)) level--;
         // A base lost in a strike is counted as a base; this is a friend lost.
         if (n.grant[side] >= 2 && level < 2) field.loseWill(side, 'politics', WILL.grantLost);
         setGrant(field, i, side, level);
@@ -224,7 +225,7 @@ function askRefusal(field: Field, side: SideIndex, i: number, act: unknown): str
   if (n.grant[otherSide(side)] >= 2) return 'They host the enemy';
   if (level === 3 && n.grant[side] < 2) return 'They must open their bases first';
   if (level >= 2 && !hasBase(field, i)) return 'They have no base left';
-  const missing = GRANT_NEEDS[level] - n.standing[side];
+  const missing = grantNeeds(field.s.def.states[i], level) - n.standing[side];
   return missing > 0 ? `Needs ${missing} more goodwill` : null;
 }
 
@@ -286,10 +287,10 @@ export function updateStates(field: Field): void {
   if (tick % OFFENCE.trespass.everyTicks === 0) trespass(field);
   if (tick % PACT.everyTicks === 0) lanesAndPacts(field);
   if (tick % DRIFT_TICKS === 0)
-    s.states.forEach((n, i) => {
+    s.states.forEach((n) => {
       for (const side of SIDES) {
         n.grudge[side] = 0;
-        n.standing[side] += Math.sign(s.def.states[i].standing[side] - n.standing[side]);
+        n.standing[side] += Math.sign(n.home[side] - n.standing[side]);
       }
     });
   if (tick % GRANTS_STEP_TICKS === 0) watchGrants(field);

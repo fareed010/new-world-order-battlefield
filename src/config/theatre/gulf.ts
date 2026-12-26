@@ -20,7 +20,7 @@ const START_MONEY: Readonly<Record<number, number>> = {
 };
 const PURSES = CHAIR_ORDER.map((chair) => START_MONEY[chair]);
 /** Many bases over a wide country: more to repair and to guard. */
-const IRAN_PURSES = CHAIR_ORDER.map((chair) => START_MONEY[chair] + (chair === CHAIR_DEFENCE ? 1_000 : 0));
+const IRAN_PURSES = CHAIR_ORDER.map((chair) => START_MONEY[chair] + (chair === CHAIR_DEFENCE ? 1_800 : 0));
 
 const site = (owner: string | null, stateId: string | null) => (id: string, name: string, typeId: TheatreStructureId, x: number, y: number): SiteSpec => ({ id, name, typeId, x, y, owner, stateId });
 const iran = site('iran', null);
@@ -99,16 +99,19 @@ const SITES: readonly SiteSpec[] = [
   of('tkm')('tkm_bat', 'Turkmenistan air defence', 'sam_medium', 183, 4),
 ];
 
-/** Standing towards the USA and towards Iran. Kuwait stands exactly where a base is granted, Iraq one envoy away from it. */
+/**
+ * Standing towards the USA and towards Iran, moved a little by each match's seed. Kuwait stands about where a base is granted, Iraq an
+ * envoy away from it. Qatar, Iraq and Oman can be won by either; Oman and Pakistan would rather mediate than lend their bases.
+ */
 const STATES: readonly StateSpec[] = [
   { id: 'kwt', name: 'Kuwait', mapChar: 'k', standing: [45, 0], laneId: 'hormuz' },
   { id: 'bhr', name: 'Bahrain', mapChar: 'b', standing: [55, -20], laneId: 'hormuz' },
-  { id: 'qat', name: 'Qatar', mapChar: 'q', standing: [40, 15], laneId: 'hormuz' },
+  { id: 'qat', name: 'Qatar', mapChar: 'q', standing: [35, 22], laneId: 'hormuz' },
   { id: 'are', name: 'United Arab Emirates', mapChar: 'e', standing: [35, 5], laneId: 'hormuz' },
   { id: 'sau', name: 'Saudi Arabia', mapChar: 's', standing: [35, -10], laneId: 'gulf' },
-  { id: 'omn', name: 'Oman', mapChar: 'o', standing: [20, 25], laneId: 'oman' },
-  { id: 'irq', name: 'Iraq', mapChar: 'i', standing: [10, 35], laneId: 'gulf' },
-  { id: 'pak', name: 'Pakistan', mapChar: 'p', standing: [5, 15], laneId: 'oman' },
+  { id: 'omn', name: 'Oman', mapChar: 'o', standing: [24, 24], laneId: 'oman', wary: 15 },
+  { id: 'irq', name: 'Iraq', mapChar: 'i', standing: [18, 33], laneId: 'gulf' },
+  { id: 'pak', name: 'Pakistan', mapChar: 'p', standing: [10, 15], laneId: 'oman', wary: 20 },
   { id: 'afg', name: 'Afghanistan', mapChar: 'a', standing: [-10, 10], laneId: null },
   { id: 'tkm', name: 'Turkmenistan', mapChar: 't', standing: [0, 20], laneId: null },
 ];
@@ -127,7 +130,7 @@ const USA: SideSpec = {
     { typeId: 'submarine', x: 165, y: 148, count: 2 },
     { typeId: 'landing_group', x: 187, y: 163, count: 1 },
   ],
-  stock: { cruise: 12, strike_jet: 10, fighter: 8, recon_drone: 3, drone: 40 },
+  stock: { cruise: 12, strike_jet: 10, fighter: 8, recon_drone: 3, drone: 30 },
   purses: PURSES,
   startGrants: [
     { stateId: 'bhr', level: 2 },
@@ -181,6 +184,7 @@ export const GULF: TheatreDefinition = {
   mapId: 'gulf',
   sides: [USA, IRAN],
   states: STATES,
+  standingSpread: 6,
   sites: SITES,
   lanes: [
     { id: 'hormuz', name: 'Strait of Hormuz', x: 137, y: 131, radius: 6 },

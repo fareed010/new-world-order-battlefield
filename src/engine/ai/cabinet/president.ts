@@ -1,7 +1,7 @@
 /** The President's program: the war aim, the one strike that is his, and the word that ends the war. */
-import { AIM_CHANGE_TICKS, CHAIR_PRESIDENT, COALITION_STATES, LANE_WEIGHTS, PEACE, type AimId } from '@/config/theatre';
+import { AIM_CHANGE_TICKS, AIM_COUNT_FROM_TICK, AIM_STUCK_TICKS, CHAIR_PRESIDENT, COALITION_STATES, DEALS, EXPEL_STATES, LANE_WEIGHTS, PEACE, grantNeeds, type AimId } from '@/config/theatre';
 import { willOf } from '../../theatre/aims';
-import type { TheatreView } from '../../theatre/view';
+import type { DealView } from '../../theatre/view';
 import { courted, may } from './court';
 import { own } from './field';
 import type { ChairContext } from './index';
@@ -10,11 +10,14 @@ import type { ChairContext } from './index';
 const CHANGE_GAIN = 40;
 /** Luck in the choice of an aim, so that wars differ. */
 const CHOICE_SPREAD = 30;
+/** What an aim that is stuck has lost of its promise. */
+const STUCK_LOSS = 45;
 const YIELDS_UNDER = 120;
-const TRUCE_BEHIND = 100;
-const OFFER_BEHIND = 200;
-/** Nobody thinks of a truce while the people still stand behind the war. */
-const TRUCE_UNDER = 400;
+/** A demand is only taken by who is this far behind: a close war is fought to its end. */
+const YIELDS_BEHIND = 200;
+/** Two peoples who are both this tired, and this near to each other, would rather stop. */
+const TRUCE_UNDER = 330;
+const TRUCE_WITHIN = 90;
 
 /** The aim to choose now: the most promising one, or another when it is much better than the one that is set. */
 export function betterAim(ctx: ChairContext): AimId | null {
@@ -22,6 +25,8 @@ export function betterAim(ctx: ChairContext): AimId | null {
   const now = view.aim?.id ?? null;
   if (now !== null && view.tick - view.aimSetAt < AIM_CHANGE_TICKS) return null;
   const scored = view.aims.filter((a) => a.progress < 100).map((a) => ({ aim: a.id, score: feasible(ctx, a.id) + a.progress + rng.nextInt(CHOICE_SPREAD) }));
+  const stuck = now !== null && view.tick >= AIM_COUNT_FROM_TICK && view.tick - Math.max(view.aimMovedAt, view.aimSetAt) >= AIM_STUCK_TICKS;
+  for (const a of scored) if (stuck && a.aim === now) a.score -= STUCK_LOSS;
   const best = scored.reduce<(typeof scored)[number] | null>((a, b) => (!a || b.score > a.score ? b : a), null);
   const held = scored.find((a) => a.aim === now)?.score ?? -CHANGE_GAIN;
   return best && best.aim !== now && best.score >= held + CHANGE_GAIN ? best.aim : null;
@@ -33,12 +38,16 @@ export function thinkPresident(ctx: ChairContext): void {
   if (aim) issue({ type: 'SET_AIM', aim });
   if (view.tick >= view.hyperReadyAt) hypersonic(ctx);
   neighbours(ctx);
-  peace(view, issue);
+  const deal = view.deals.find((d) => agrees(ctx, d));
+  if (deal) issue({ type: 'ACCEPT_DEAL', dealId: deal.id });
+  peace(ctx);
 }
 
 /** From here on the pace of the losses so far says whether the enemy can be disarmed before most wars end. */
 const DISARM_FORECAST_FROM = 4_800;
 const DISARM_FORECAST_TO = 20_000;
+/** A neighbour this far from lending its bases will do so before time counts. */
+const NEARLY = 12;
 /** What is so already counts towards an aim, which is worth more than any plan. */
 const HOLDS_NOW = 30;
 
@@ -51,6 +60,8 @@ function feasible(ctx: ChairContext, aim: AimId): number {
   const ships = Math.max(-10, Math.min(10, mine.reduce((n, e) => n + weight(e.typeId), 0) - view.contacts.reduce((n, c) => n + weight(c.typeId), 0)));
   const shut = view.lanes[0].closed[foe] ? HOLDS_NOW : 0;
   const hosts = (side: number) => view.states.filter((n) => n.grant[side] >= 2).length;
+  /** Neighbours that host the side or are about to: at the start that says more than who hosts it already. */
+  const willing = view.states.filter((n) => n.grant[me] >= 2 || (n.grant[foe] < 2 && n.standing[me] >= grantNeeds(view.def.states.find((s) => s.id === n.id)!, 2) - NEARLY)).length;
   switch (aim) {
     case 'strait':
       return 50 + ships * 2 + shut;
@@ -62,12 +73,21 @@ function feasible(ctx: ChairContext, aim: AimId): number {
       return Math.min(80, Math.floor((now * DISARM_FORECAST_TO * 45) / (view.tick * 100))) - now;
     }
     case 'coalition':
-      return hosts(me) >= COALITION_STATES ? 45 + HOLDS_NOW : 15 + 10 * hosts(me);
+      return hosts(me) >= COALITION_STATES ? 45 + HOLDS_NOW : view.tick < AIM_COUNT_FROM_TICK ? 25 + 10 * Math.min(4, willing) : 15 + 10 * hosts(me);
     case 'foothold':
       return mine.some((e) => e.typeId === 'hover_transport') ? 45 : 20;
     case 'expel':
-      return hosts(foe) === 0 ? 50 + HOLDS_NOW : 50 - 20 * hosts(foe);
+      return hosts(foe) <= EXPEL_STATES ? 50 + HOLDS_NOW : 60 - 15 * hosts(foe);
   }
+}
+
+/** Whether the President says yes to this: friends are kept, and money is taken from those who will not be friends anyway. */
+export function agrees(ctx: ChairContext, d: DealView): boolean {
+  const { view } = ctx;
+  const spec = DEALS[d.deal];
+  if (spec.chair !== CHAIR_PRESIDENT || !may(ctx, { type: 'ACCEPT_DEAL', dealId: d.id })) return false;
+  if (spec.yes < 0) return d.stateId !== courted(ctx, CHAIR_PRESIDENT)?.id && view.states.find((s) => s.id === d.stateId)!.standing[view.side] < 25;
+  return view.treasury + spec.now >= 100;
 }
 
 /** Asks for whatever a neighbour would give, sends the envoy where it brings the most, and speaks against who hosts the enemy. */
@@ -103,14 +123,17 @@ function hypersonic({ view, sim, nationId, issue }: ChairContext): void {
   if (best) issue({ type: 'USE_POWER', powerId: 'hypersonic', target: { x: best.x, y: best.y } });
 }
 
-function peace(view: TheatreView, issue: ChairContext['issue']): void {
+/** Peace is offered by who is nearly done, or when both are. While people sit in the cabinet a bot gives nothing up for them. */
+function peace({ view, plan, issue }: ChairContext): void {
   const [mine, theirs] = [view.will[view.side], view.will[1 - view.side]];
-  const offer = view.offer;
-  if (offer) {
-    const accept = offer.terms === 'demand' ? mine < YIELDS_UNDER : mine < TRUCE_UNDER && mine <= theirs - TRUCE_BEHIND && mine >= theirs - PEACE.truceWithin;
+  const people = view.chairs.some((c) => !c.bot);
+  const tired = mine < TRUCE_UNDER && theirs < TRUCE_UNDER && Math.abs(mine - theirs) <= TRUCE_WITHIN;
+  const { offer } = view;
+  if (offer && !people) {
+    const accept = offer.terms === 'demand' ? plan.yields && mine < YIELDS_UNDER && theirs - mine >= YIELDS_BEHIND : plan.yields && tired;
     if (accept) return issue({ type: 'ANSWER_PEACE', accept });
   }
   if (view.tick < PEACE.fromTick || (view.peaceAt >= 0 && view.tick - view.peaceAt < PEACE.betweenTicks)) return;
   if (theirs < YIELDS_UNDER && mine > theirs) issue({ type: 'OFFER_PEACE', terms: 'demand' });
-  else if (mine < TRUCE_UNDER && mine <= theirs - OFFER_BEHIND && mine >= theirs - PEACE.truceWithin) issue({ type: 'OFFER_PEACE', terms: 'truce' });
+  else if (tired && plan.yields && !people) issue({ type: 'OFFER_PEACE', terms: 'truce' });
 }

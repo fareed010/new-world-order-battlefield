@@ -1,5 +1,6 @@
 /** Interceptors against flights (docs/theatre-design.md, section 10): batteries on land and at sea, and fighters on patrol. */
 import {
+  ALERT,
   BATTERIES,
   CHAIR_DEFENCE,
   FLIGHTS,
@@ -86,7 +87,7 @@ export function airDefence(field: Field, seen: (hit: Intercept) => void): void {
   for (const side of SIDES) {
     const threats = threatsTo(field, side);
     if (!threats.length) continue;
-    const { policy } = s.sides[side];
+    const { policy, alert } = s.sides[side];
     const shoot = (batteryId: EntityId, t: Threat, shots: number, chance: number) => {
       let down = 0;
       for (let i = 0; i < shots; i++) {
@@ -108,7 +109,9 @@ export function airDefence(field: Field, seen: (hit: Intercept) => void): void {
       const spec = BATTERIES[id];
       const c = entityCenter(e);
       const reach = (spec.rangeTiles * S) ** 2;
-      const sparing = policy !== 'all' && id !== 'point';
+      const alarmed = alert.untilTick > tick && (c.x - alert.x * S) ** 2 + (c.y - alert.y * S) ** 2 <= (ALERT.withinTiles * S) ** 2;
+      // Half of the magazine is kept for what is worse than a drone.
+      const sparing = !alarmed && policy !== 'all' && id !== 'point' && b.rounds * 2 <= spec.magazine;
       const t = threats.find((o) => o.f.count > 0 && o.aimed && spec.chances[o.column] > 0 && !(sparing && FLIGHTS[o.f.kind].hitClass === 'drone') && (o.x - c.x) ** 2 + (o.y - c.y) ** 2 <= reach);
       if (!t) continue;
       const shots = Math.min(spec.shots, t.f.count, b.rounds);
@@ -116,7 +119,7 @@ export function airDefence(field: Field, seen: (hit: Intercept) => void): void {
       b.rounds -= shots;
       b.readyAt = tick + spec.volleyTicks;
       b.refillAt = Math.max(b.refillAt, tick + REFILL_QUIET_TICKS);
-      shoot(e.id, t, shots, spec.chances[t.column]);
+      shoot(e.id, t, shots, spec.chances[t.column] + (alarmed ? ALERT.morePct : 0));
     }
     for (const p of s.flights) {
       const guards = FLIGHTS[p.kind].guardsTiles;

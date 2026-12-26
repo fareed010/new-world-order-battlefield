@@ -1,5 +1,5 @@
-/** Work of the Special Forces and of Intelligence in World Crisis (docs/theatre-design.md, section 12). Integers, times in ticks. */
-import { CHAIR_INTEL, CHAIR_SPECIAL } from './chairs';
+/** Work of the Special Forces, of Intelligence and of the Defence Minister's staff in World Crisis (docs/theatre-design.md, section 12). Integers, times in ticks. */
+import { CHAIR_DEFENCE, CHAIR_INTEL, CHAIR_SPECIAL } from './chairs';
 import type { OpId } from './types';
 
 export interface OpSpec {
@@ -22,6 +22,9 @@ export const OPS: Readonly<Record<OpId, OpSpec>> = Object.freeze({
   influence: { chair: CHAIR_INTEL, cost: 350, ticks: 600, chancePct: 70 },
   decoy: { chair: CHAIR_INTEL, cost: 200, ticks: 200, chancePct: 100 },
   counter_spy: { chair: CHAIR_INTEL, cost: 300, ticks: 100, chancePct: 100 },
+  confirm: { chair: CHAIR_INTEL, cost: 80, ticks: 60, chancePct: 90 },
+  guide: { chair: CHAIR_SPECIAL, cost: 40, ticks: 60, chancePct: 95 },
+  alert: { chair: CHAIR_DEFENCE, cost: 60, ticks: 10, chancePct: 100 },
 });
 /** Operations a chair may have under way. */
 export const OPS_AT_ONCE = 3;
@@ -40,3 +43,11 @@ export const INFLUENCE = Object.freeze({ own: 13, enemy: 13, caught: 5 });
 export const DECOY = Object.freeze({ ticks: 3_600, renewTicks: 200, types: Object.freeze(['ballistic_launcher', 'cruise_launcher', 'drone_launcher']) as readonly string[] });
 /** While it lasts, enemy influence and sabotage work this much less often, in percent points. */
 export const COUNTER_SPY = Object.freeze({ ticks: 2_400, lessPct: 35 });
+
+/**
+ * A marked enemy: the side knows where it is, its missiles follow it, and they do this much more to it, percent. Intelligence confirms
+ * a ship or a launcher it knows of; a team of the Special Forces guides onto a base it watches (within `teamTiles`).
+ */
+export const MARK = Object.freeze({ ticks: 600, morePct: 25, teamTiles: 9 });
+/** One place at a time: batteries this near it shoot at everything, drones too, and hit so much more often, in percent points. */
+export const ALERT = Object.freeze({ ticks: 600, withinTiles: 14, morePct: 20 });

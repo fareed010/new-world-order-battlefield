@@ -2,7 +2,7 @@
  * What became of the strikes this person ordered, and of the bases next door: short reports that stand where the countdown was. It
  * reads only what the own side may know: its flights, its news and its picture of the enemy. Pure but for its memory.
  */
-import { CHAIR_FINANCE, FLIGHTS, GRANT_NEEDS, GRANT_SLACK, type FlightKind } from '@/config/theatre';
+import { CHAIR_FINANCE, FLIGHTS, GRANT_SLACK, grantNeeds, type FlightKind } from '@/config/theatre';
 import type { TheatreNews } from '@/engine/theatre/news';
 import type { LocalCommand } from '@/engine';
 import type { TilePos } from '@/shared/types';
@@ -122,9 +122,6 @@ export class StrikeWatch {
   }
 }
 
-/** Below this goodwill a neighbour takes its bases back. */
-const KEEPS_BASES = GRANT_NEEDS[2] - GRANT_SLACK;
-
 /** Bases next door that open and close: every chair of the side hears it, with the reason. */
 export class HostWatch {
   private grants: readonly number[] | null = null;
@@ -143,11 +140,13 @@ export class HostWatch {
       if (i < 0 || n.side !== c.side || n.chair === CHAIR_FINANCE) continue;
       const s = c.view.states[i];
       const own = s.standing[c.side];
+      // Below this goodwill it takes its bases back.
+      const keeps = grantNeeds(c.view.def.states[i], 2) - GRANT_SLACK;
       const name = capital(withThe(s.name));
       const base = c.view.def.sites.find((q) => q.stateId === s.id);
       const at = base ? { x: base.x, y: base.y } : null;
-      if (n.kind === 'grant_ending' && s.grant[c.side] >= 2) out.push({ text: `${name} closes its bases to us in ${secondsOf(s.endsAt[c.side] - c.view.tick)} s: goodwill fell to ${own}, ${KEEPS_BASES} keeps them open`, tone: 'err', at });
-      else if (n.kind === 'grant_lost' && (before[i] ?? 0) >= 2 && s.grant[c.side] < 2) out.push({ text: `${name} closed its bases to us: ${own >= KEEPS_BASES ? 'they were destroyed' : `goodwill is only ${own}`}`, tone: 'err', at });
+      if (n.kind === 'grant_ending' && s.grant[c.side] >= 2) out.push({ text: `${name} closes its bases to us in ${secondsOf(s.endsAt[c.side] - c.view.tick)} s: goodwill fell to ${own}, ${keeps} keeps them open`, tone: 'err', at });
+      else if (n.kind === 'grant_lost' && (before[i] ?? 0) >= 2 && s.grant[c.side] < 2) out.push({ text: `${name} closed its bases to us: ${own >= keeps ? 'they were destroyed' : `goodwill is only ${own}`}`, tone: 'err', at });
       else if (n.kind === 'grant_given' && s.grant[c.side] >= 2 && (before[i] ?? 0) < 2) out.push({ text: `${name} opened its bases to us`, tone: 'ok', at });
     }
     return out;

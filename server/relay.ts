@@ -606,6 +606,7 @@ const COMMAND_FIELDS: Readonly<Record<Exclude<GameCommand['type'], RelayCommandT
   ASK_STATE: { stateId: 'str', act: 'str' },
   TRADE_PACT: { stateId: 'str', on: 'bool' },
   SEND_AID: { stateId: 'str', tier: 'int' },
+  ACCEPT_DEAL: { dealId: 'int' },
   RUN_OP: { op: 'str', stateId: 'str', targetId: 'num', target: 'pos' },
 };
 

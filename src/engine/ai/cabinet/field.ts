@@ -23,9 +23,9 @@ export const isUp = (e: Entity): boolean => e.complete && e.hp > 0 && !isDown(e)
 export const own = ({ sim, nationId }: ChairContext): Entity[] => sim.state.entities.filter((e) => e.ownerId === nationId && e.hp > 0 && e.transportId === null);
 export const idle = (e: Entity): boolean => e.order === 'idle' && !e.drive;
 
-/** A live request to this chair. */
-export const asked = (view: TheatreView, chair: number, ask: AskId): TilePos | null =>
-  (ASK_CHAIRS[ask] & chair) !== 0 ? (view.requests.find((r) => r.chair === chair && r.ask === ask)?.target ?? null) : null;
+/** A live request to this chair. `since`: only one that came after this tick, because what was done then answered the others. */
+export const asked = (view: TheatreView, chair: number, ask: AskId, since = -1): TilePos | null =>
+  (ASK_CHAIRS[ask] & chair) !== 0 ? (view.requests.find((r) => r.chair === chair && r.ask === ask && r.tick > since)?.target ?? null) : null;
 
 /** The nearest sea tile to `from` within `radius` of a place. */
 export function seaNear({ sim }: ChairContext, at: Readonly<TilePos>, radius: number, from: Readonly<TilePos> = at): TilePos | null {

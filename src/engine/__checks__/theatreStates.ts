@@ -150,7 +150,11 @@ function checkStanding(): void {
 
   // Drift.
   s.states[IRQ].standing[1] = 60;
-  d.until(DRIFT_TICKS);
+  // A question nobody answers would cost goodwill too.
+  do {
+    s.deals = [];
+    d.run(1);
+  } while (d.sim.state.tick % DRIFT_TICKS !== 0);
   check(s.states[IRQ].standing[1] === 59, 'time brings a state back to where it began');
 }
 
@@ -417,7 +421,7 @@ function checkTroops(): void {
 }
 
 export function checkTheatreStates(): void {
-  check(OP_IDS.length === 8 && OPS.rescue.chair === CHAIR_SPECIAL && chairIndex(CHAIR_FINANCE) >= 0, 'the operations have their chairs');
+  check(OP_IDS.length === 11 && OPS.rescue.chair === CHAIR_SPECIAL && chairIndex(CHAIR_FINANCE) >= 0, 'the operations have their chairs');
   checkStanding();
   checkOffences();
   checkGrants();

@@ -56,7 +56,7 @@ function updateContacts(field: Field, side: SideIndex, enemies: readonly Entity[
   for (const e of enemies) {
     if (e.kind === 'unit' && !e.naval && !isStealthy(field, e)) continue;
     const site = isSite(e.id);
-    if (e.seenBy) noteContact(field, side, e, site);
+    if (e.seenBy || field.s.marks.some((m) => m.side === side && m.id === e.id)) noteContact(field, side, e, site);
     else if (site && !own.contacts.some((c) => c.id === e.id)) {
       noteContact(field, side, e, site);
       own.contacts.find((c) => c.id === e.id)!.hpPct = 100;

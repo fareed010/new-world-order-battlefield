@@ -1,7 +1,8 @@
 /** The Defence Minister's program: magazines first, then bases that are down, then batteries where the last strikes got through. */
-import { BATTERIES, CHAIR_AIR, CHAIR_DEFENCE, CHAIR_GROUND, CHAIR_NAVY, chairIndex, type AimId, type FirePolicy } from '@/config/theatre';
+import { ALERT, BATTERIES, CHAIR_AIR, CHAIR_DEFENCE, CHAIR_GROUND, CHAIR_NAVY, FLIGHTS, OPS, chairIndex, type AimId, type FirePolicy } from '@/config/theatre';
 import type { StructureTypeId, TilePos } from '@/shared/types';
 import type { Entity } from '../../types';
+import { may } from './court';
 import { asked, distSq, isUp, near, own, tileOf } from './field';
 import type { ChairContext } from './index';
 
@@ -21,6 +22,8 @@ export function thinkDefence(ctx: ChairContext): void {
   });
   const big = armed.filter((b) => b.id !== 'point');
   const loaded = Math.floor((big.reduce((n, b) => n + b.rounds, 0) * 100) / Math.max(1, big.reduce((n, b) => n + b.full, 0)));
+  const alarm = threatened(ctx, mine);
+  if (alarm) issue({ type: 'RUN_OP', op: 'alert', target: alarm });
   const policy: FirePolicy = loaded < 34 ? 'hold' : loaded > 60 ? 'save' : view.policy;
   if (policy !== view.policy) issue({ type: 'SET_FIRE_POLICY', policy });
   const first = plan.aim ? FIRST[plan.aim] : 0;
@@ -31,6 +34,34 @@ export function thinkDefence(ctx: ChairContext): void {
   const mend = down.length ? down : purse > RESERVE ? broken : [];
   if (mend.length) issue({ type: 'REPAIR', structureIds: mend.slice(0, 3).map((e) => e.id), enabled: true });
   if (down.length === 0) buildUp(ctx, mine, purse);
+}
+
+/** An alert takes its batteries this long to be of use. */
+const LEAD_TICKS = 60;
+/** The place where what flies in would do most harm and batteries can still stop some of it; null when the alert is there already or none pays. */
+export function threatened(ctx: ChairContext, mine: readonly Entity[]): TilePos | null {
+  const { view, sim } = ctx;
+  if (view.purses[chairIndex(CHAIR_DEFENCE)] < OPS.alert.cost) return null;
+  const guns = mine.filter((e) => e.battery && e.battery.rounds > 0 && isUp(e)).map(tileOf);
+  const waves = new Map<string, { at: TilePos; harm: number }>();
+  for (const f of view.flights) {
+    if (f.own || f.phase !== 'out' || FLIGHTS[f.kind].damage === 0 || f.arriveAt - view.tick < LEAD_TICKS) continue;
+    const key = `${f.target.x}/${f.target.y}`;
+    const wave = waves.get(key) ?? { at: { x: f.target.x, y: f.target.y }, harm: 0 };
+    wave.harm += f.count * FLIGHTS[f.kind].damage;
+    waves.set(key, wave);
+  }
+  let best: TilePos | null = null;
+  let most = view.alert ? 2 * (waves.get(`${view.alert.x}/${view.alert.y}`)?.harm ?? 0) : 0;
+  for (const { at, harm } of waves.values()) {
+    if (view.alert && near(view.alert, at, 4)) continue;
+    if (!guns.some((g) => near(g, at, ALERT.withinTiles))) continue;
+    const own = mine.find((e) => near(tileOf(e), at, 3));
+    const cost = own ? ((own.kind === 'structure' ? sim.getStructureDef(own) : sim.getUnitDef(own))?.cost ?? 0) : 0;
+    const worth = Math.floor((harm * (1_000 + cost)) / 1_000);
+    if (own && worth > most) [best, most] = [at, worth];
+  }
+  return best && may(ctx, { type: 'RUN_OP', op: 'alert', target: best }) ? best : null;
 }
 
 function buildUp(ctx: ChairContext, mine: readonly Entity[], purse: number): void {

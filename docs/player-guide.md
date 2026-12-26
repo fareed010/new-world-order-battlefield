@@ -14,7 +14,8 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
   chairs: President, Defence, Finance, Ground, Navy, Air and Missile Forces, Special Forces or Intelligence. **Play** starts at
   once with bots in every other chair; **Play with people** joins a crisis that runs or opens one; **Friends** makes a room with a
   code. In the match you see at most six cards of your chair and one lit line with the best next step. Both sides have a **will to
-  fight**: at zero the war is lost, and when the time is up the side with more of it wins. You can ask any chair for help, take one
+  fight**: at zero the war is lost, and when the time is up the side with more of it wins. Neighbours come to the President and to
+  Finance with offers that cost money or goodwill. You can ask any chair for help, take one
   from a bot, and talk with your side. The results say why it ended and what each side lost its will to.
 - **Choose your nation** (**Nation**): it is remembered, the base behind the menu becomes its own, and every way to play uses it.
 - **Choose a battlefield** (**Nation**, **Battlefield** tab): the camera lifts to the Earth. Click a country there or its name

@@ -16,6 +16,7 @@ import {
   CHAIR_ORDER,
   CHAIR_PRESIDENT,
   CHAIR_SPECIAL,
+  DEALS,
   FIRE_POLICIES,
   OPS_AT_ONCE,
   SERVICE_CHAIRS,
@@ -30,9 +31,10 @@ import { isMuted } from '@/lib/muted';
 import { TICK_RATE_HZ, type TilePos } from '@/shared/types';
 import { GRANT_WORDS, PEACE_FROM_TICK, armyFull, buildersOf, nextGrant, opsOf, type Act, type PanelKind } from './decks';
 import { targetsOf } from './nextStep';
-import { FLIGHT_WORDS, chairTitle, distance, groundAt, inLane, isDown, middleOf, money, nameOf, placeName, purseOf, refusal, secondsOf, share, sourcesFor, flightTicks, tileOf, type Crisis } from './view';
+import { FLIGHT_WORDS, chairTitle, distance, groundAt, inLane, isDown, middleOf, money, nameOf, placeName, purseOf, refusal, secondsOf, share, sourcesFor, flightTicks, tileOf, withThe, type Crisis } from './view';
 import { AIM_WORDS, ASK_WORDS } from './words';
 import { aimNow } from './aimNow';
+import { dealTerms, dealTitle } from './advice';
 import { harmTo, harmWords } from './preview';
 
 export interface RowAct {
@@ -78,7 +80,7 @@ function states(c: Crisis): Panel {
     kind: 'states',
     title: 'Neighbours',
     note: 'Goodwill opens their sky, then their bases',
-    rows: order.map(({ s, i }) => {
+    rows: [...dealRows(c, CHAIR_PRESIDENT), ...order.map(({ s, i }): Row => {
       const spec = c.view.def.states[i];
       const [own, foe] = [s.standing[c.side], s.standing[1 - c.side]];
       const level = s.grant[c.side];
@@ -109,9 +111,24 @@ function states(c: Crisis): Panel {
         at: site ? { x: site.x, y: site.y } : spec.laneId ? c.view.def.lanes.find((l) => l.id === spec.laneId) : undefined,
         acts,
       };
-    }),
+    })],
   };
 }
+
+/** What neighbours ask this chair now, and what it would mean. */
+const dealRows = (c: Crisis, chair: number): Row[] =>
+  c.view.deals
+    .filter((d) => DEALS[d.deal].chair === chair)
+    .map((d) => {
+      const order = { type: 'ACCEPT_DEAL', dealId: d.id } as const;
+      return {
+        id: `d${d.id}`,
+        title: `${dealTitle(c, d)}?`,
+        note: `${dealTerms(d)} · ${secondsOf(d.until - c.view.tick)} s to answer`,
+        tone: 'main',
+        acts: holds(c, chair) ? [{ id: 'yes', label: 'Agree', tone: 'main', off: refusal(c, order), act: cmd(order, 'Agreed') }] : [],
+      };
+    });
 
 /** Own ground troops on a neighbour's soil. */
 const troopsIn = (c: Crisis, state: number): number =>
@@ -153,6 +170,8 @@ function budget(c: Crisis): Panel {
     title: 'Money',
     note: lost.length ? `${money(total)} every 5 s. Cut off: ${lost.map((l) => l.name).join(', ')}` : `${money(total)} every 5 s, all of it arrives`,
     rows: [
+      ...dealRows(c, CHAIR_FINANCE),
+      ...c.view.dues.map((d, i): Row => ({ id: `u${i}`, title: `${d.credits > 0 ? 'Supplies pay back' : 'Loan'}: ${withThe(c.view.def.states.find((s) => s.id === d.stateId)?.name ?? '')}`, note: `due in ${secondsOf(d.tick - c.view.tick)} s`, tone: 'dim', figure: `${d.credits > 0 ? '+' : '-'}${money(Math.abs(d.credits))}` })),
       { id: 'treasury', chair: CHAIR_FINANCE, title: 'Treasury', note: `keeps ${kept}% of what comes in`, figure: money(c.view.treasury), tone: 'main' },
       ...SERVICE_CHAIRS.map((chair, i): Row => {
         const s = c.view.shares[i];

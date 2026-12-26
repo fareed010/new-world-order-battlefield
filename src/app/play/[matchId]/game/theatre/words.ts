@@ -1,5 +1,5 @@
 /** The words of World Crisis in the match: aims, requests, and what the news say. Read by the tone checks. */
-import { AIMS, BLOCKADE_PCT, COALITION_STATES, DISARM_PCT, type AimId, type AskId, type WillCause } from '@/config/theatre';
+import { AIMS, BLOCKADE_PCT, COALITION_STATES, DISARM_PCT, EXPEL_STATES, type AimId, type AskId, type WillCause } from '@/config/theatre';
 import { MARK_TEXT, type QuickId } from '@/shared/talk';
 import type { MapMark } from '@/shared/types';
 
@@ -13,7 +13,7 @@ export const AIM_WORDS: Readonly<Record<AimId, { name: string; short: string; ho
   blockade: { name: 'Cut off their trade', short: 'Blockade', how: `Hold their trade under ${BLOCKADE_PCT}% for ${held('blockade')}`, done: (whose) => `cut off ${whose} trade` },
   coalition: { name: 'Build a coalition', short: 'Coalition', how: `Have ${NUMBERS[COALITION_STATES]} neighbours open their bases to you for ${held('coalition')}`, done: () => 'built a coalition' },
   foothold: { name: 'Take a foothold', short: 'Foothold', how: `Hold a post on the strait for ${held('foothold')}`, done: () => 'took a foothold on the strait' },
-  expel: { name: 'Push them out', short: 'Expel', how: `No neighbour gives them a base for ${held('expel')}`, done: (whose) => `closed the neighbours to ${whose} forces` },
+  expel: { name: 'Push them out', short: 'Expel', how: `Leave them the bases of ${NUMBERS[EXPEL_STATES]} neighbours at most for ${held('expel')}`, done: (whose) => `closed the neighbours to ${whose} forces` },
 };
 
 export const ASK_WORDS: Readonly<Record<AskId, { ask: string; short: string; button: string }>> = {

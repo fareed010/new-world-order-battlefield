@@ -4,7 +4,7 @@
  * armed fires at the place that was pressed (a first touch only shows it); the side's talk keeps its pace; and with the rules of
  * flights and operations in the view, the strip, the preview and the panels are filled.
  */
-import { AIM_IDS, CHAIR_AIR, CHAIR_SPECIAL, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_NAVY, CHAIR_ORDER, CHAIR_PRESIDENT, FLIGHT_KINDS, NEWS_KINDS, OP_IDS, WILL_CAUSES, getTheatre, matchConfigFor } from '@/config/theatre';
+import { AIM_IDS, CHAIR_AIR, CHAIR_SPECIAL, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_NAVY, CHAIR_ORDER, CHAIR_PRESIDENT, FLIGHTS, FLIGHT_KINDS, NEWS_KINDS, OP_IDS, WILL_CAUSES, getTheatre, matchConfigFor } from '@/config/theatre';
 import { Simulation, type LocalCommand } from '@/engine';
 import { LocalAIDriver } from '@/engine/ai/LocalAIDriver';
 import { compareCommands, type GameCommand } from '@/shared/types';
@@ -145,11 +145,16 @@ for (const side of [0, 1] as const)
     t.run(2);
   }
   check(t.crisis().view.states.some((s) => s.pact[0]), 'the lit trade is signed');
+  for (let i = 0; i < 40 && nextStep(t.crisis())?.card !== 'grant'; i++) {
+    t.desk.doNext();
+    t.run(20);
+  }
   const before = t.crisis().view.purses.slice();
+  const said = nextStep(t.crisis())?.text;
   t.desk.doNext();
   t.run(2);
   const after = t.crisis().view.purses;
-  check(after.some((p, i) => p >= before[i] + 100), 'the lit grant reaches a purse');
+  check(after.some((p, i) => p >= before[i] + 100), `the lit grant reaches a purse: ${said}`);
   check(bot !== undefined, 'a bot holds the other chairs');
 }
 check(movedShares([25, 25, 25, 25, 0, 0], 0, 1) === null && movedShares([20, 20, 20, 20, 0, 0], 0, 1)?.[0] === 25 && movedShares([0, 0, 0, 0, 0, 0], 2, -1) === null, 'the budget moves in steps of five and stays within a hundred');
@@ -248,11 +253,11 @@ check(movedShares([25, 25, 25, 25, 0, 0], 0, 1) === null && movedShares([20, 20,
   const texts: string[] = [];
   for (let i = 0; i < 130; i++) {
     const s = nextStep(t.crisis());
-    if (i < 60 && s?.act.do === 'command' && s.act.cmds[0].type === 'LAUNCH') {
+    if (i < 60 && s?.act.do === 'command' && s.act.cmds[0].type === 'LAUNCH' && FLIGHTS[s.act.cmds[0].weapon].damage > 0) {
       check(/^Add /.test(s.text) || (s.act.cmds[0].count ?? 0) >= 2, `a wave is no single weapon: ${s.text}`);
       t.desk.doNext();
       sent++;
-    } else if (i < 60 && s?.act.do === 'command' && s.act.cmds[0].type === 'BUY') t.desk.doNext();
+    } else if (i < 60 && s?.act.do === 'command') t.desk.doNext();
     for (let j = 0; j < 5; j++) {
       t.run(8);
       for (const r of t.desk.hud()!.reports) if (!heard.has(r.id)) heard.add(r.id), texts.push(r.text);

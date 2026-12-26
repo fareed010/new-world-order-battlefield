@@ -11,6 +11,7 @@ import {
   CHAIR_PRESIDENT,
   COALITION_STATES,
   DISARM_PCT,
+  EXPEL_STATES,
   GARRISON,
   LOW_WILL,
   PEACE,
@@ -64,7 +65,25 @@ export function countLoss(field: Field, side: SideIndex, e: Entity): void {
   const worth = willOf(e.typeId, cost, e.kind === 'structure');
   loseWill(field, side, e.kind === 'structure' ? 'bases' : 'forces', lent ? Math.max(1, Math.floor((worth * WILL.lentPct) / 100)) : worth);
   // What a neighbour lent was never part of what the side began with.
-  if (!lent && STRIKE_TYPES.includes(e.typeId)) field.s.sides[side].strikeLost += cost;
+  if (lent || !STRIKE_TYPES.includes(e.typeId)) return;
+  field.s.sides[side].strikeLost += cost;
+  const enemy = field.s.sides[otherSide(side)];
+  if (enemy.aim === 'disarm') enemy.aimMovedAt = field.tick;
+}
+
+/** A carrier that burns costs will long before it is lost; what is mended and hit again does not count twice. */
+export function carrierHurt(field: Field): void {
+  if (field.tick % AIM_STEP_TICKS !== 0) return;
+  for (const e of field.host.state.entities) {
+    if (e.typeId !== 'carrier' || e.hp <= 0) continue;
+    const side = field.sideOf(e);
+    if (side === -1) continue;
+    const own = field.s.sides[side];
+    const tenths = Math.ceil((e.hp * 10) / e.maxHp);
+    if (tenths >= own.carrierTenths) continue;
+    loseWill(field, side, 'forces', (own.carrierTenths - tenths) * WILL.carrierTenth);
+    own.carrierTenths = tenths;
+  }
 }
 
 /** Whoever hosts the enemy counts against a side. */
@@ -128,7 +147,7 @@ function holds(field: Field, side: SideIndex, aim: AimId, incomeOf: (side: SideI
     case 'foothold':
       return host.state.entities.some((e) => e.typeId === 'sea_post' && field.sideOf(e) === side);
     case 'expel':
-      return s.states.every((n) => n.grant[enemy] < 2);
+      return s.states.filter((n) => n.grant[enemy] >= 2).length <= EXPEL_STATES;
     case 'disarm':
       return false;
   }
@@ -148,6 +167,7 @@ export function setAim(field: Field, side: SideIndex, aim: AimId): void {
   const own = field.s.sides[side];
   own.aim = aim;
   own.aimSetAt = field.tick;
+  own.aimMovedAt = field.tick;
   field.tell(side, CHAIR_PRESIDENT, 'aim_set', { id: aim });
 }
 
@@ -163,7 +183,10 @@ export function updateAims(field: Field, incomeOf: (side: SideIndex) => readonly
     }
     const { aim } = own;
     const i = AIM_IDS.indexOf(aim);
-    if (tick >= AIM_COUNT_FROM_TICK && holds(field, side, aim, incomeOf)) own.aimTicks[i] += AIM_STEP_TICKS;
+    if (tick >= AIM_COUNT_FROM_TICK && holds(field, side, aim, incomeOf)) {
+      own.aimTicks[i] += AIM_STEP_TICKS;
+      own.aimMovedAt = tick;
+    } else if (tick <= AIM_COUNT_FROM_TICK) own.aimMovedAt = tick;
     const done = aimProgress(s, side, aim);
     if (done >= AIM_KNOWN_PCT && ((own.aimsKnown >> i) & 1) === 0) {
       own.aimsKnown |= 1 << i;

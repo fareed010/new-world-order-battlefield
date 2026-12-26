@@ -25,13 +25,14 @@ import {
 import { ZONE_HOME, ZONE_NONE, zonesOf } from '@/config/theatre/zones';
 import type { AskChairCommand, EntityId, GameCommand, GameCommandInput, GrantFundsCommand, LaunchCommand, PlayerId, SetBudgetCommand, SetPriorityCommand, TheatreId, Tick, TilePos } from '@/shared/types';
 import { SUBTILES_PER_TILE as S, entityCenter, type Entity, type PlayerState, type SeatState } from '../types';
-import { acceptRefusal, aimRefusal, answerPeace, countLoss, dropOldOffers, loseWill, measureStart, offerPeace, offerRefusal, outcomeNow, setAim, updateAims, isolate, wear, type TheatreOutcome as Ending } from './aims';
+import { acceptRefusal, aimRefusal, answerPeace, countLoss, dropOldOffers, loseWill, measureStart, offerPeace, offerRefusal, outcomeNow, setAim, updateAims, isolate, carrierHurt, wear, type TheatreOutcome as Ending } from './aims';
 import { airDefence, armBattery, refillMagazines, type Intercept } from './airDefence';
 import { distSqTo, isDown, tileCentre, within, type Field, type TheatreHost } from './field';
 import { armLoads, arrivals, hypersonicRefusal, launch, launchHypersonic, moveFlights, planLaunch, reloadLoads } from './flights';
 import { layMines, minesRefusal, updateMines } from './mines';
 import { buy, buyRefusal, closedTo, grant, grantRefusal, incomeOf, laneWeights, payOut, type IncomeLine, type Sides } from './money';
 import { NewsLog, type TheatreNews } from './news';
+import { acceptDeal, dealRefusal, updateDeals } from './deals';
 import { decoysStruck, planOp, runOp, updateOps } from './ops';
 import { addRequest, askRefusal, dropOldRequests } from './requests';
 import { revealers, updateSight } from './sight';
@@ -293,6 +294,8 @@ export class Theatre implements Field {
       case 'TRADE_PACT':
       case 'SEND_AID':
         return stateOrder(this, i, cmd);
+      case 'ACCEPT_DEAL':
+        return acceptDeal(this, i, seat.roles, cmd.dealId);
       case 'RUN_OP':
         return runOp(this, i, seat.roles, cmd);
       case 'LAY_MINES':
@@ -341,6 +344,8 @@ export class Theatre implements Field {
         const plan = planOp(this, i, seat.roles, cmd);
         return typeof plan === 'string' ? plan : null;
       }
+      case 'ACCEPT_DEAL':
+        return dealRefusal(this, i, seat.roles, cmd.dealId);
       case 'SET_AIM':
         return aimRefusal(this, i, cmd.aim);
       case 'OFFER_PEACE':
@@ -410,6 +415,7 @@ export class Theatre implements Field {
     updateMines(this);
     updateOps(this);
     updateStates(this);
+    updateDeals(this);
     mend(this);
     this.missCrews();
     this.watchBases();
@@ -419,6 +425,7 @@ export class Theatre implements Field {
     }
     updateAims(this, (side) => this.incomeOf(side));
     isolate(this);
+    carrierHurt(this);
     wear(this);
   }
 

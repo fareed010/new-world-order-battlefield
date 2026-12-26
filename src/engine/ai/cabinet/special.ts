@@ -33,6 +33,11 @@ export function thinkSpecial(ctx: ChairContext): void {
     const order = { type: 'RUN_OP', op: 'rescue', targetId: c.id, target: { x: c.x, y: c.y } } as const;
     if (may(ctx, order)) return issue(order);
   }
+  // Onto what the Air Forces strike, or else what is worth most in sight of a team.
+  const inSight = view.contacts.filter((c) => c.hpPct >= 40 && may(ctx, { type: 'RUN_OP', op: 'guide', targetId: c.id }));
+  const { structures } = ctx.sim.getPlayer(ctx.nationId).techTree;
+  const guided = inSight.find((c) => c.id === ctx.plan.targetId) ?? inSight.reduce<Contact | null>((a, c) => (!a || willOf(c.typeId, structures[c.typeId].cost, true) > willOf(a.typeId, structures[a.typeId].cost, true) ? c : a), null);
+  if (guided && view.purses[chairIndex(CHAIR_SPECIAL)] >= OPS.guide.cost + RESERVE) return issue({ type: 'RUN_OP', op: 'guide', targetId: guided.id, target: { x: guided.x, y: guided.y } });
   const purse = view.purses[chairIndex(CHAIR_SPECIAL)] - RESERVE;
   // One place stays free for a rescue.
   if (view.ops.filter((o) => OPS[o.op].chair === CHAIR_SPECIAL).length >= OPS_AT_ONCE - 1) return;

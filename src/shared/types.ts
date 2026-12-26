@@ -47,8 +47,9 @@ import type { QuickId } from './talk';
  * 44 (globe loop 122): World Crisis (docs/theatre-design.md): MatchConfig.theatre, RoomSettings.theatre, vacant seats, every
  *     command of that mode, joining a running match with a side and a chair, chat to one chair and between Presidents, quick
  *     phrases, and marks on the map.
+ * 45 (review round 1): World Crisis: ACCEPT_DEAL.
  */
-export const PROTOCOL_VERSION = 44;
+export const PROTOCOL_VERSION = 45;
 
 /** Default disconnect grace: a dropped seat is held this long for REJOIN before SEAT_LEFT (server/relay.ts). */
 export const DISCONNECT_GRACE_MS = 15_000;
@@ -378,8 +379,13 @@ export const PARKED_HOLD_MS = 45_000;
  *     stand guard, and build their bases again; troops hold the shore of a sea lane, mend bases and spot raids; raids cost will,
  *     batteries hardly any, influence moves more. The bots wait with their ships, choose aims by what they can reach and keep their
  *     troops off ground where nobody asked them. Other matches play as before.
+ * 105: (review round 1) World Crisis is less even and busier: neighbours start a little differently in every match, some would
+ *     rather mediate, and all come with questions of money and goodwill; an alert for the batteries about one place, enemies that
+ *     are marked for the missiles; an aim can be changed after three minutes; no orders beyond the limit on units. The bots spread
+ *     their strikes, save up for a carrier, change an aim that is stuck, and do not give up for the people on their side. Air
+ *     defence stops more. Other matches play as before.
  */
-export const SIM_VERSION = 104;
+export const SIM_VERSION = 105;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -549,6 +555,7 @@ export const COMMAND_TYPES = [
   'TRADE_PACT',
   'SEND_AID',
   'RUN_OP',
+  'ACCEPT_DEAL',
 ] as const;
 export type CommandType = (typeof COMMAND_TYPES)[number];
 
@@ -852,6 +859,10 @@ export interface RunOpCommand extends CommandBase<'RUN_OP'> {
   targetId?: EntityId;
   target?: TilePos;
 }
+/** World Crisis: yes to what a neighbour asks (TheatreView.deals). */
+export interface AcceptDealCommand extends CommandBase<'ACCEPT_DEAL'> {
+  dealId: number;
+}
 export type TheatreCommand =
   | SeatJoinedCommand
   | ReleaseRoleCommand
@@ -862,6 +873,7 @@ export type TheatreCommand =
   | SetPriorityCommand
   | BuyCommand
   | LaunchCommand
+  | AcceptDealCommand
   | LayMinesCommand
   | SetFirePolicyCommand
   | SetAimCommand

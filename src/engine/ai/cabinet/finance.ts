@@ -1,11 +1,12 @@
 /** The Finance Minister's program: a budget that follows the requests, and grants from what the treasury can spare. */
-import { AID_TIERS, CHAIR_FINANCE, DEFAULT_SHARES, GRANT_MAX, MONEY_ASK_CREDITS, PURSE_MAX, SERVICE_CHAIRS, chairIndex } from '@/config/theatre';
+import { AID_TIERS, CHAIR_FINANCE, DEALS, DEFAULT_SHARES, GRANT_MAX, MONEY_ASK_CREDITS, PURSE_MAX, SERVICE_CHAIRS, chairIndex } from '@/config/theatre';
 import { courted, may } from './court';
+import type { DealView } from '../../theatre/view';
 import type { ChairContext } from './index';
 
 /** The treasury keeps this much. */
 const RESERVE = 600;
-/** What a service with an open request gets on top, in percent of the income. */
+/** What a service that asked for money gets on top, in percent of the income. To be asked for help brings none: a talkative President would starve the Defence Minister. */
 const REQUEST_BONUS = 8;
 const SURPLUS_GRANT = 500;
 /** Aid leaves this much for a service that asks. */
@@ -23,8 +24,11 @@ function spread(shares: readonly number[], rich: readonly boolean[]): number[] {
 export function thinkFinance(ctx: ChairContext): void {
   const { view, issue } = ctx;
   const rich = SERVICE_CHAIRS.map((c) => view.purses[chairIndex(c)] >= RICH_PURSE);
-  const wanted = spread(budgetFor(new Set(view.requests.map((r) => r.chair))), rich);
+  const wanted = spread(budgetFor(new Set(view.requests.filter((r) => r.ask === 'money').map((r) => r.forChair))), rich);
   if (wanted.some((n, i) => n !== view.shares[i])) issue({ type: 'SET_BUDGET', shares: wanted });
+
+  const deal = view.deals.find((d) => worthIt(ctx, d));
+  if (deal) issue({ type: 'ACCEPT_DEAL', dealId: deal.id });
 
   const asked = view.requests.find((r) => r.ask === 'money');
   if (asked) {
@@ -34,6 +38,17 @@ export function thinkFinance(ctx: ChairContext): void {
   if (neighbours(ctx) || view.treasury < RESERVE + SURPLUS_GRANT) return;
   const poorest = SERVICE_CHAIRS.reduce((a, b) => (view.purses[chairIndex(b)] < view.purses[chairIndex(a)] ? b : a));
   if (view.purses[chairIndex(poorest)] < PURSE_MAX) issue({ type: 'GRANT_FUNDS', chair: poorest, amount: Math.min(GRANT_MAX, view.treasury - RESERVE) });
+}
+
+/** Below this much in all purses together money now is worth more than money later. */
+const POOR = 2_500;
+/** Whether the Finance Minister says yes to this. */
+export function worthIt(ctx: ChairContext, d: DealView): boolean {
+  const { view } = ctx;
+  const spec = DEALS[d.deal];
+  if (spec.chair !== CHAIR_FINANCE || !may(ctx, { type: 'ACCEPT_DEAL', dealId: d.id })) return false;
+  if (spec.now < 0) return view.treasury + spec.now >= 200;
+  return view.purses.reduce((a, b) => a + b, 0) < POOR && view.dues.every((o) => o.credits > 0);
 }
 
 /** Trade with whoever will, and aid for the state the side works on, when it is enough to win it or money lies idle. True when money was spent. */
@@ -50,7 +65,7 @@ function neighbours(ctx: ChairContext): boolean {
   return true;
 }
 
-/** The usual shares, with more for the services that were asked for something; the others pay for it evenly. */
+/** The usual shares, with more for the services that asked for money; the others pay for it evenly. */
 function budgetFor(asked: ReadonlySet<number>): number[] {
   const busy = SERVICE_CHAIRS.map((c) => asked.has(c));
   const n = busy.filter(Boolean).length;

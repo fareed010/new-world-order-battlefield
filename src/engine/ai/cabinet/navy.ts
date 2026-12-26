@@ -5,6 +5,7 @@ import type { Entity } from '../../types';
 import { loadOf } from '../../theatre/flights';
 import { asked, build, idle, near, nearest, own, seaNear, tileOf } from './field';
 import type { ChairContext } from './index';
+import { SAVE_TICKS, hasCarrier } from './air';
 import { flyingTo, planStrike, sendPart } from './strike';
 
 const RETREAT_PCT = 40;
@@ -15,6 +16,9 @@ const NAVY_REST_TICKS = 700;
 const JOIN_TICKS = 200;
 const SHIPS_WANTED = 9;
 const WORTH_PCT = 30;
+/** Boats that go for a ship while the missiles keep it busy, and how far. */
+const PACK = 5;
+const PACK_TILES = 70;
 
 export function thinkNavy(ctx: ChairContext): void {
   const ships = own(ctx).filter((e) => e.naval && LANE_WEIGHTS[e.typeId]);
@@ -59,7 +63,8 @@ function stations(ctx: ChairContext, ships: readonly Entity[]): void {
     if (idle(carrier) && !near(at, place, 12)) go(ctx, [carrier], place, 8, false);
     if (escort && idle(escort) && !near(tileOf(escort), at, 8)) go(ctx, [escort], at, 4, true);
   }
-  const group = ships.filter((s) => s !== carrier && s !== escort);
+  const pack = packOf(ctx, ships);
+  const group = ships.filter((s) => s !== carrier && s !== escort && !pack.includes(s));
   const wish = asked(view, CHAIR_NAVY, 'hold') ?? asked(view, CHAIR_NAVY, 'cover');
   const seaAim = view.tick >= SORTIE_FROM_TICK && (plan.aim === 'strait' || plan.aim === 'blockade' || plan.aim === 'foothold');
   const income = view.def.sides[view.side].exports[0]?.laneId;
@@ -74,6 +79,20 @@ function stations(ctx: ChairContext, ships: readonly Entity[]): void {
   go(ctx, late, place, 3, true);
 }
 
+/** The boats that attack the ship a great strike is flying to. */
+function packOf(ctx: ChairContext, ships: readonly Entity[]): readonly Entity[] {
+  const { view, plan } = ctx;
+  if (!plan.hunting || !hasCarrier(ctx) || plan.targetId === null || !flyingTo(view, plan.targetId).length) return [];
+  const prey = view.contacts.find((c) => c.id === plan.targetId && c.typeId === 'carrier');
+  if (!prey) return [];
+  const boats = ships.filter((s) => (s.typeId === 'missile_boat' || s.typeId === 'submarine') && near(tileOf(s), prey, PACK_TILES)).slice(0, PACK);
+  const to = seaNear(ctx, prey, 3);
+  if (boats.length < 2 || !to) return [];
+  const late = boats.filter((s) => !s.moveTarget || !near(s.moveTarget, to, 5));
+  if (late.length) ctx.issue({ type: 'MOVE', unitIds: late.map((s) => s.id), target: to, attackMove: true });
+  return boats;
+}
+
 function strikes(ctx: ChairContext, ships: readonly Entity[]): void {
   const { view, plan, sharePct } = ctx;
   const sources = ships.filter((s) => s.typeId !== 'carrier' && loadOf(s, 'cruise') > 0);
@@ -81,7 +100,7 @@ function strikes(ctx: ChairContext, ships: readonly Entity[]): void {
   // With the Air Forces when they are striking ...
   if (plan.targetId !== null && view.tick - plan.tick <= JOIN_TICKS && plan.navyTick < plan.tick) {
     const going = flyingTo(view, plan.targetId);
-    const join = going.length ? planStrike(ctx, sources, sharePct, 1, { id: plan.targetId }) : null;
+    const join = going.length ? planStrike(ctx, sources, plan.hunting ? 100 : sharePct, 1, { id: plan.targetId, all: plan.hunting }) : null;
     if (join) {
       for (const part of join.parts) sendPart(ctx, join, part, going[0].id);
       plan.navyTick = view.tick;
@@ -89,7 +108,9 @@ function strikes(ctx: ChairContext, ships: readonly Entity[]): void {
     }
   }
   // ... or alone, when they are not.
-  const at = asked(view, CHAIR_NAVY, 'strike');
+  const at = asked(view, CHAIR_NAVY, 'strike', plan.navyTick);
+  // What the ships carry goes with the next great strike.
+  if (!at && plan.huntAt >= 0 && view.tick >= plan.huntAt - SAVE_TICKS) return;
   if (!at && plan.navyTick >= 0 && view.tick - plan.navyTick < NAVY_REST_TICKS) return;
   const best = (at && planStrike(ctx, sources, sharePct, 1, { at })) || planStrike(ctx, sources, sharePct, WORTH_PCT);
   if (!best) return;

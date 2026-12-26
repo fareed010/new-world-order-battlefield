@@ -18,6 +18,7 @@ import {
   LAUNCH_MAX_COUNT,
   LAUNCH_MAX_SOURCES,
   LOAD_STEP_TICKS,
+  MARK,
   MAX_FLIGHTS_PER_SIDE,
   RAID_SOURCES,
   STEER_TICKS,
@@ -379,6 +380,9 @@ export function evacuate(field: Field, e: Entity, side: SideIndex): void {
   });
 }
 
+/** Its place is followed, and what comes down on it does more. */
+const isMarked = (field: Field, side: SideIndex, id: EntityId): boolean => field.s.marks.some((m) => m.side === side && m.id === id);
+
 /** Legs begin and end, patrols go home, and what steers follows its target. */
 export function moveFlights(field: Field): void {
   const { tick, s, host } = field;
@@ -393,7 +397,7 @@ export function moveFlights(field: Field): void {
       }
       if (spec.steers && f.targetId !== null && !f.via && (tick - f.legStart) % STEER_TICKS === 0 && tick > f.legStart) {
         const t = host.entity(f.targetId);
-        if (t && t.hp > 0 && ((t.seenBy ?? 0) & (1 << f.side)) !== 0) {
+        if (t && t.hp > 0 && (((t.seenBy ?? 0) & (1 << f.side)) !== 0 || isMarked(field, f.side, t.id))) {
           const to = entityCenter(t);
           if (to.x !== f.x1 || to.y !== f.y1) {
             const at = flightPosition(f, tick);
@@ -452,7 +456,7 @@ function impact(field: Field, f: Flight): number {
   let hurt = false;
   for (const e of hit) {
     const theirs = field.sideOf(e) === enemy;
-    host.strike(e, f.count * spec.damage, f.side, spec.structureCapPct);
+    host.strike(e, Math.floor((f.count * spec.damage * (100 + (theirs && isMarked(field, f.side, e.id) ? MARK.morePct : 0))) / 100), f.side, spec.structureCapPct);
     if (!theirs) continue;
     hurt = true;
     if (e.typeId === 'carrier') field.tell(enemy, CHAIR_NAVY, 'carrier_hit', { ...middleTile(e), n: Math.max(0, Math.ceil((e.hp * 100) / e.maxHp)) });

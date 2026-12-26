@@ -26,6 +26,30 @@ export interface Strike {
   readonly takesPct: number;
 }
 
+/** What decides a war when it is lost: worth saving up for one great strike. */
+export const PRIZES: readonly string[] = ['carrier', 'fleet_anchorage', 'command_centre'];
+/** From this many munitions on a bot looks at where they went. */
+const SPREAD_FROM = 40;
+/** A target that has had this share of all, percent, gets nothing more for now. */
+const SPREAD_PCT = 9;
+/** A base that only belongs to a neighbour hurts less when it falls, but his guest flies from there. */
+const LENT_WORTH_PCT = 55;
+
+/** A base by its place, since what a neighbour rebuilds there is the same target; whatever moves by itself. */
+export const targetKey = (c: Pick<Contact, 'id' | 'x' | 'y' | 'site'>): number => (c.site ? -(1 + c.y * 1_024 + c.x) : c.id);
+
+/** Percent of its worth a target keeps after what was sent to it already. */
+function freshness({ plan }: ChairContext, id: number): number {
+  let all = 0;
+  for (const n of plan.sent.values()) all += n;
+  if (all < SPREAD_FROM) return 100;
+  const share = Math.floor(((plan.sent.get(id) ?? 0) * 100) / all);
+  return Math.max(0, 100 - Math.floor((share * 100) / SPREAD_PCT));
+}
+
+/** Whether a base belongs to a neighbour who lends it. */
+const isLent = ({ view }: ChairContext, c: Readonly<Contact>): boolean => c.site && view.def.sites.some((s) => s.owner === null && s.typeId === c.typeId && c.x >= s.x && c.x <= s.x + 3 && c.y >= s.y && c.y <= s.y + 2);
+
 /** Percent that hitting this kind of thing is worth more for an aim. */
 export const AIM_WORTH: Readonly<Record<AimId, (typeId: string) => number>> = {
   strait: (t) => (['naval_base', 'missile_boat', 'destroyer', 'submarine', 'carrier', 'cruise_launcher'].includes(t) ? 220 : 100),
@@ -78,7 +102,7 @@ export function passes(a: Readonly<TilePos>, b: Readonly<TilePos>, c: Readonly<T
 function leak(parts: readonly { kind: StockId; count: number; from: Readonly<TilePos> }[], at: Readonly<TilePos>, around: ReturnType<typeof batteries>): number[] {
   const left = parts.map((p) => p.count * 100);
   for (const { x, y, spec } of around) {
-    const seen = parts.map((p, i) => (spec.chances[HIT_CLASSES.indexOf(FLIGHTS[p.kind].hitClass)] > 0 && left[i] > 0 && passes(p.from, at, { x, y }, spec.rangeTiles - 1) && !(FLIGHTS[p.kind].hitClass === 'drone' && spec.volleyTicks !== BATTERIES.point.volleyTicks) ? p.count : 0));
+    const seen = parts.map((p, i) => (spec.chances[HIT_CLASSES.indexOf(FLIGHTS[p.kind].hitClass)] > 0 && left[i] > 0 && passes(p.from, at, { x, y }, spec.rangeTiles - 1) ? p.count : 0));
     const all = seen.reduce((a, b) => a + b, 0);
     if (all === 0) continue;
     const slowest = Math.min(...parts.filter((_, i) => seen[i] > 0).map((p) => FLIGHTS[p.kind].speed));
@@ -90,22 +114,22 @@ function leak(parts: readonly { kind: StockId; count: number; from: Readonly<Til
   return left;
 }
 
-/** The best attack these sources can make now that takes at least `leastPct` of its target, or null. `only`: just this enemy, or what is near a tile, and what to leave out. */
-export function planStrike(ctx: ChairContext, sources: readonly Entity[], sharePct: number, leastPct: number, only: { id?: EntityId; at?: TilePos; not?: readonly StockId[]; skip?: ReadonlySet<EntityId> } = {}): Strike | null {
+/** The best attack these sources can make now that takes at least `leastPct` of its target, or null. `only`: just this enemy, or what is near a tile, and what to leave out. `all`: everything that reaches it, however little would get through. */
+export function planStrike(ctx: ChairContext, sources: readonly Entity[], sharePct: number, leastPct: number, only: { id?: EntityId; at?: TilePos; not?: readonly StockId[]; skip?: ReadonlySet<EntityId>; types?: readonly string[]; all?: boolean } = {}): Strike | null {
   const { view, rng } = ctx;
   const known = batteries(ctx);
   const from = sources.map((e) => ({ e, at: tileOf(e) }));
   let best: Strike | null = null;
   let bestScore = 0;
   for (const c of view.contacts) {
-    if ((only.id !== undefined && c.id !== only.id) || (only.at && !near(c, only.at, 6)) || only.skip?.has(c.id)) continue;
+    if ((only.id !== undefined && c.id !== only.id) || (only.at && !near(c, only.at, 6)) || only.skip?.has(c.id) || (only.types && !only.types.includes(c.typeId))) continue;
     const def = defOf(ctx, c.typeId);
     if (!def || c.typeId === 'sea_post') continue;
     const unit = techUnit(ctx, c.typeId);
     const moves = unit !== undefined;
     const age = view.tick - c.tick;
     const hidden = unit?.stealth === true;
-    if (moves && age > (hidden ? HIDDEN_TICKS : c.typeId === 'carrier' ? CARRIER_TICKS : MOVING_TICKS)) continue;
+    if (moves && !view.marked.includes(c.id) && age > (hidden ? HIDDEN_TICKS : c.typeId === 'carrier' ? CARRIER_TICKS : MOVING_TICKS)) continue;
     const cls = def.armorClass ?? 'structure';
     const hp = Math.max(1, Math.floor((def.hp * c.hpPct) / 100));
     const kinds = KINDS.flatMap((kind) => {
@@ -117,12 +141,12 @@ export function planStrike(ctx: ChairContext, sources: readonly Entity[], shareP
       return loaded > 0 ? [{ kind, each, max: Math.min(24, Math.max(1, Math.floor((loaded * sharePct) / 100))), sourceIds: able.slice(0, 12).map((s) => s.e.id), from: able[0].at }] : [];
     });
     if (!kinds.length) continue;
-    const worth = Math.floor((willOf(c.typeId, def.cost, !moves) * (view.aim ? AIM_WORTH[view.aim.id](c.typeId) : 100) * (85 + rng.nextInt(31))) / 100);
-    for (const size of SIZES) {
+    const worth = Math.floor((willOf(c.typeId, def.cost, !moves) * (view.aim ? AIM_WORTH[view.aim.id](c.typeId) : 100) * (85 + rng.nextInt(31)) * freshness(ctx, targetKey(c)) * (isLent(ctx, c) ? LENT_WORTH_PCT : 100)) / 1_000_000);
+    for (const size of only.all ? [100] : SIZES) {
       let parts = kinds.map((k) => ({ ...k, count: Math.max(1, Math.floor((k.max * size) / 100)) }));
       let through = leak(parts, c, known);
       const j = parts.findIndex((p) => p.kind === 'strike_jet');
-      if (j >= 0 && 2 * (parts[j].count * 100 - through[j]) > parts[j].count * JETS_LOST_PCT) {
+      if (j >= 0 && !only.all && 2 * (parts[j].count * 100 - through[j]) > parts[j].count * JETS_LOST_PCT) {
         parts = parts.filter((_, i) => i !== j);
         through = leak(parts, c, known);
       }
@@ -132,7 +156,7 @@ export function planStrike(ctx: ChairContext, sources: readonly Entity[], shareP
       if (takesPct < leastPct) continue;
       const jets = parts.reduce((n, p, i) => n + (p.kind === 'strike_jet' ? 2 * (p.count * 100 - through[i]) : 0), 0);
       const cost = parts.reduce((n, p) => n + (p.kind === 'strike_jet' ? 0 : p.count * Math.floor(STOCK[p.kind].cost / (view.stock[p.kind] >= p.count ? PLENTY : 1))), 0);
-      const score = Math.floor(((worth * (takesPct >= 100 ? 130 : takesPct) - jets * JET_WORTH) * 100) / (cost + 900));
+      const score = only.all ? takesPct + 1 : Math.floor(((worth * (takesPct >= 100 ? 130 : takesPct) - jets * JET_WORTH) * 100) / (cost + 900));
       if (score <= bestScore) continue;
       bestScore = score;
       best = { target: c, parts, takesPct };
@@ -146,5 +170,7 @@ export const flyingTo = (view: TheatreView, id: EntityId) => view.flights.filter
 
 export function sendPart(ctx: ChairContext, strike: Strike, part: StrikePart, withId?: number): void {
   const { x, y, id } = strike.target;
+  const key = targetKey(strike.target);
+  ctx.plan.sent.set(key, (ctx.plan.sent.get(key) ?? 0) + part.count);
   ctx.issue({ type: 'LAUNCH', sourceIds: part.sourceIds, weapon: part.kind, count: part.count, target: { x, y }, targetId: id, ...(withId === undefined ? {} : { withId }) });
 }
