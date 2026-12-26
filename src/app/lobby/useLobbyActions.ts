@@ -368,6 +368,7 @@ const SETTINGS_FIELD: Record<keyof RoomSettings, string> = {
   aiNations: 'ai',
   listed: 'listed',
   quickPlay: 'listed',
+  theatre: 'map',
 };
 
 function flushSettings() {

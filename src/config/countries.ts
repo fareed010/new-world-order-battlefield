@@ -1057,6 +1057,8 @@ export interface CountryTechTree {
   /** Resolved support powers in the country's order (index = PlayerState.powerCooldowns index). */
   supportPowers: readonly Readonly<SupportPowerDefinition>[];
   startingUnits: readonly StartingUnit[];
+  /** World Crisis: what each kind of base produces, instead of UnitDefinition.producedBy (theatreTechTree). */
+  builds?: Readonly<Record<StructureTypeId, readonly UnitTypeId[]>>;
 }
 
 /** Integer percent scaling with round-half-up. Exact for all realistic stat ranges. */
@@ -1159,6 +1161,22 @@ function longGun(w: WeaponDefinition, aimedTiles: number = LONG_GUNS.aimedTiles)
 function longDefence({ description }: StructureDefinition, w: WeaponDefinition): Pick<StructureDefinition, 'weapon' | 'description'> {
   const weapon = longGun(w);
   return { weapon, description: description.replace(`within ${w.rangeTiles} tiles`, `within ${weapon.rangeTiles} tiles`) };
+}
+
+/** Base units as every nation has them in World Crisis: LONG_GUNS and ARMY_MODIFIERS, no national bonus (src/config/theatre/forces.ts). */
+export function commonUnits(ids: readonly UnitTypeId[]): Record<UnitTypeId, ResolvedUnit> {
+  const base: Readonly<Record<string, UnitDefinition>> = BASE_UNITS;
+  return Object.fromEntries(
+    ids.map((id) => {
+      let u: ResolvedUnit = { ...base[id], exclusive: false, replaces: null, appliedModifiers: [] };
+      if (u.weapon) {
+        const weapon = longGun(u.weapon, u.category === 'infantry' ? LONG_GUNS.soldierAimedTiles : LONG_GUNS.aimedTiles);
+        u = { ...u, weapon, sightTiles: u.sightTiles >= u.weapon!.rangeTiles ? Math.max(u.sightTiles, weapon.rangeTiles) : u.sightTiles };
+        for (const mod of ARMY_MODIFIERS) if (inScope(u, mod.scope)) u = applyModifier(u, mod);
+      }
+      return [id, u];
+    }),
+  );
 }
 
 /** Keyed `${countryId}|${partnerId ?? ''}|${navies}|${longGuns}|${bigFights}` (design (e)). */

@@ -25,12 +25,13 @@ import { ABILITIES, DRIVEN_BONUS } from '@/config/driving';
 import * as BIG_FIGHT_CONFIG from '@/config/bigFights';
 import * as FINAL_CONFIG from '@/config/finalRules';
 import * as MAP_EVENT_CONFIG from '@/config/mapEvents';
-import { ALL_ROLES, COMMAND_ROLE_MASK, DEFAULT_ROLE_SPLITS, MAX_SEATS_PER_NATION, ROLE_ORDER, VACANT_ROLE_IDLE } from './roles';
+import { ALL_ROLES, CABINET_ROLES, COMMAND_ROLE_MASK, DEFAULT_ROLE_SPLITS, MAX_SEATS_PER_NATION, ROLE_ORDER, VACANT_ROLE_IDLE } from './roles';
 import { DUTY_TABLES } from '@/config/roles';
 import { BLOCS, DOMESTIC_GRANT, NONALIGNED_PARTNERS } from '@/config/blocs';
 import { MAP_CONTENT_DIGESTS } from '@/config/maps/catalog';
 import * as ENGINE_CONSTANTS from '@/engine/constants';
 import * as AI_CONFIG from '@/config/ai';
+import * as THEATRE_CONFIG from '@/config/theatre';
 
 /** Inputs of the content hash, by name (the names are part of the hashed text). */
 export interface ContentTables {
@@ -65,6 +66,8 @@ export interface ContentTables {
   bigFights: unknown;
   /** What MatchConfig.finalRules does (src/config/finalRules.ts). */
   finalRules: unknown;
+  /** World Crisis (src/config/theatre): every export but tile data. */
+  theatre: unknown;
   /** Country map data, one digest per map (src/config/maps/catalog.ts MAP_CONTENT_DIGESTS). */
   mapDigests: unknown;
   /** Every exported engine constant (economy, radii, intervals, diplomacy timers...). */
@@ -103,6 +106,7 @@ export function currentContentTables(): ContentTables {
     longGuns: LONG_GUNS,
     bigFights: { ...BIG_FIGHT_CONFIG },
     finalRules: { ...FINAL_CONFIG },
+    theatre: { ...THEATRE_CONFIG, commands: CABINET_ROLES.commands },
     mapDigests: MAP_CONTENT_DIGESTS,
     engineConstants: { ...ENGINE_CONSTANTS },
     // The whole module, like the engine constants: a newly added export cannot be left out.

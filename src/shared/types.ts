@@ -24,6 +24,9 @@
  * 5. Commands inside a TICK are already in canonical order (compareCommands).
  */
 
+import type { AimId, AskId, FirePolicy, FlightKind, OpId, PeaceTerms, StateAct, StockId } from '../config/theatre/types';
+import type { QuickId } from './talk';
+
 /**
  * 29 (polish loop 46): ERROR carries `re` (the refused request) for REGROUP; regroup() relies on it.
  * 30 (polish loop 49): every refusal of a room move (ROOM_MOVE_TYPES) carries `re`; the client resumes
@@ -41,8 +44,11 @@
  * 41 (globe loop 94): MatchConfig.lastingOre.
  * 42 (globe loop 109): MatchConfig.bigFights.
  * 43 (globe loop 113): MatchConfig.finalRules.
+ * 44 (globe loop 122): World Crisis (docs/theatre-design.md): MatchConfig.theatre, RoomSettings.theatre, vacant seats, every
+ *     command of that mode, joining a running match with a side and a chair, chat to one chair and between Presidents, quick
+ *     phrases, and marks on the map.
  */
-export const PROTOCOL_VERSION = 43;
+export const PROTOCOL_VERSION = 44;
 
 /** Default disconnect grace: a dropped seat is held this long for REJOIN before SEAT_LEFT (server/relay.ts). */
 export const DISCONNECT_GRACE_MS = 15_000;
@@ -361,8 +367,10 @@ export const PARKED_HOLD_MS = 45_000;
  * 99: (globe loop 113, third review) the same on the maps of Brazil, China, Japan and Russia.
  * 100: (globe loop 113, third review) the USA map keeps its first starting places after all, and those of Japan and Russia are
  *     others: measured with one duel to a seed, over 60 seeds and levels, the first place now wins 40-62% on each of the nine countries.
+ * 101: (globe loop 122) World Crisis (MatchConfig.theatre, src/engine/theatre): eight chairs a side, one bot seat that holds what
+ *     no person holds, purses, budgets, and bases that stand from the start. Matches without the setting play as before.
  */
-export const SIM_VERSION = 100;
+export const SIM_VERSION = 101;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -410,7 +418,7 @@ export const DEFAULT_INPUT_DELAY_TICKS = 3;
 export const MAX_COMMANDS_PER_TICK = 64;
 /**
  * Per-seat budget of one SUBMIT_COMMANDS besides the command count (polish loop 31): the total
- * length of all id lists (unitIds / structureIds / transportIds) and the serialized size
+ * length of all id lists (unitIds / structureIds / transportIds / sourceIds) and the serialized size
  * (JSON.stringify of the command list) of the commands. Without it one seat could fill every
  * peer's downlink with 64 KiB TICK frames at 20 Hz. The relay treats an over-budget submission
  * like a malformed one (the tick is recorded empty); clients split pending commands so they never
@@ -422,7 +430,7 @@ export const MAX_COMMAND_BYTES_PER_TICK = 8 * 1024;
 export function commandIdCount(c: object): number {
   const r = c as Record<string, unknown>;
   let n = 0;
-  for (const k of ['unitIds', 'structureIds', 'transportIds']) {
+  for (const k of ['unitIds', 'structureIds', 'transportIds', 'sourceIds']) {
     const v = r[k];
     if (Array.isArray(v)) n += v.length;
   }
@@ -471,6 +479,9 @@ export type PartnerId = CountryId | typeof DOMESTIC_PARTNER;
  */
 export const PARTNER_MODES = ['off', 'bonus'] as const;
 export type PartnerMode = (typeof PARTNER_MODES)[number];
+/** A theatre of World Crisis (src/config/theatre). 'proving' is the small test field, never offered to players. */
+export const THEATRE_IDS = ['gulf', 'proving'] as const;
+export type TheatreId = (typeof THEATRE_IDS)[number];
 /** Deterministic entity id allocated by the simulation (integer). */
 export type EntityId = number;
 /** Simulation tick (integer, starts at 0). */
@@ -511,6 +522,24 @@ export const COMMAND_TYPES = [
   'RELEASE_UNIT',
   'USE_ABILITY',
   'SEAT_LEFT',
+  'SEAT_JOINED',
+  'RELEASE_ROLE',
+  'PRESENT',
+  'ASK_CHAIR',
+  'SET_BUDGET',
+  'GRANT_FUNDS',
+  'SET_PRIORITY',
+  'BUY',
+  'LAUNCH',
+  'LAY_MINES',
+  'SET_FIRE_POLICY',
+  'SET_AIM',
+  'OFFER_PEACE',
+  'ANSWER_PEACE',
+  'ASK_STATE',
+  'TRADE_PACT',
+  'SEND_AID',
+  'RUN_OP',
 ] as const;
 export type CommandType = (typeof COMMAND_TYPES)[number];
 
@@ -520,7 +549,7 @@ export type CommandType = (typeof COMMAND_TYPES)[number];
  */
 export const RELAY_SEAT_ID = '#relay';
 /** Commands only the relay may issue (as RELAY_SEAT_ID). Relays reject them from clients. */
-export const RELAY_COMMAND_TYPES = ['SEAT_LEFT'] as const satisfies readonly CommandType[];
+export const RELAY_COMMAND_TYPES = ['SEAT_LEFT', 'SEAT_JOINED'] as const satisfies readonly CommandType[];
 export type RelayCommandType = (typeof RELAY_COMMAND_TYPES)[number];
 /**
  * Diplomacy commands (design (b)). The relay drops them in rooms whose diplomacy setting is 'off'
@@ -731,7 +760,111 @@ export interface SeatLeftCommand extends CommandBase<'SEAT_LEFT'> {
   surrender?: boolean;
 }
 
+// --- World Crisis (MatchConfig.theatre; docs/theatre-design.md, section 14). No effect in any other match. ---
+
+/**
+ * Relay only: a person sits down on the inactive seat `seat` of a running match, with those of `roles` that the bot holds
+ * now, or another chair when it holds none of them (reduceRoles).
+ */
+export interface SeatJoinedCommand extends CommandBase<'SEAT_JOINED'> {
+  seat: PlayerId;
+  name: string;
+  roles: number;
+}
+/** Give one chair of the issuer back to the bot. */
+export interface ReleaseRoleCommand extends CommandBase<'RELEASE_ROLE'> {
+  role: number;
+}
+/** "I am still here": keeps the issuer's chairs from passing to the bot (VACANT_ROLE_IDLE). */
+export type PresentCommand = CommandBase<'PRESENT'>;
+/** Ask the holder of `chair`, person or bot, for something at a place. */
+export interface AskChairCommand extends CommandBase<'ASK_CHAIR'> {
+  chair: number;
+  ask: AskId;
+  target: TilePos;
+}
+/** Percent of the income for defence, ground, navy, air, special, intel; together at most 100, the rest goes to the treasury. */
+export interface SetBudgetCommand extends CommandBase<'SET_BUDGET'> {
+  shares: number[];
+}
+export interface GrantFundsCommand extends CommandBase<'GRANT_FUNDS'> {
+  chair: number;
+  amount: number;
+}
+/** Whose production runs faster: Ground, Navy, Air, or 0 for nobody's. */
+export interface SetPriorityCommand extends CommandBase<'SET_PRIORITY'> {
+  chair: number;
+}
+export interface BuyCommand extends CommandBase<'BUY'> {
+  item: StockId;
+  count: number;
+}
+export interface LaunchCommand extends CommandBase<'LAUNCH'> {
+  sourceIds: EntityId[];
+  weapon: FlightKind;
+  count: number;
+  target: TilePos;
+  targetId?: EntityId;
+  via?: TilePos;
+  /** Arrive together with this own flight. */
+  withId?: number;
+}
+export interface LayMinesCommand extends CommandBase<'LAY_MINES'> {
+  unitIds: EntityId[];
+  target: TilePos;
+}
+export interface SetFirePolicyCommand extends CommandBase<'SET_FIRE_POLICY'> {
+  policy: FirePolicy;
+}
+export interface SetAimCommand extends CommandBase<'SET_AIM'> {
+  aim: AimId;
+}
+export interface OfferPeaceCommand extends CommandBase<'OFFER_PEACE'> {
+  terms: PeaceTerms;
+}
+export interface AnswerPeaceCommand extends CommandBase<'ANSWER_PEACE'> {
+  accept: boolean;
+}
+export interface AskStateCommand extends CommandBase<'ASK_STATE'> {
+  stateId: string;
+  act: StateAct;
+}
+export interface TradePactCommand extends CommandBase<'TRADE_PACT'> {
+  stateId: string;
+  on: boolean;
+}
+export interface SendAidCommand extends CommandBase<'SEND_AID'> {
+  stateId: string;
+  tier: number;
+}
+export interface RunOpCommand extends CommandBase<'RUN_OP'> {
+  op: OpId;
+  stateId?: string;
+  targetId?: EntityId;
+  target?: TilePos;
+}
+export type TheatreCommand =
+  | SeatJoinedCommand
+  | ReleaseRoleCommand
+  | PresentCommand
+  | AskChairCommand
+  | SetBudgetCommand
+  | GrantFundsCommand
+  | SetPriorityCommand
+  | BuyCommand
+  | LaunchCommand
+  | LayMinesCommand
+  | SetFirePolicyCommand
+  | SetAimCommand
+  | OfferPeaceCommand
+  | AnswerPeaceCommand
+  | AskStateCommand
+  | TradePactCommand
+  | SendAidCommand
+  | RunOpCommand;
+
 export type GameCommand =
+  | TheatreCommand
   | MoveCommand
   | BuildUnitCommand
   | BuildStructureCommand
@@ -795,6 +928,8 @@ export interface RoomSettings {
   listed: boolean;
   /** Made by QUICK_PLAY (read-only: UPDATE_SETTINGS ignores it). Clients show the quick-play layout. */
   quickPlay: boolean;
+  /** A room for World Crisis: its map, sides, seats and rules follow from the theatre (matchConfigFor). null = an ordinary battle. */
+  theatre: TheatreId | null;
 }
 
 export interface AINationSetting {
@@ -954,6 +1089,11 @@ export interface MatchConfig {
    * and AI levels follow FINAL_AI_DIFFICULTIES. Absent = no, as in every match before SIM_VERSION 96.
    */
   finalRules?: boolean;
+  /**
+   * World Crisis in this theatre (docs/theatre-design.md); such a config comes from matchConfigFor (src/config/theatre/match.ts).
+   * Absent = none of its rules apply, as in every match before SIM_VERSION 101.
+   */
+  theatre?: TheatreId;
   /** A goal that wins besides defeating every rival. Absent = none, as in every match before SIM_VERSION 87. */
   objective?: MatchObjective;
   /**
@@ -979,11 +1119,13 @@ export interface MatchSeat {
   name: string;
   /** The nation (MatchConfig.players[].id) this seat commands. */
   nationId: PlayerId;
-  /** Role bitmask (src/shared/roles.ts), 0..ALL_ROLES. A nation's seats must partition ALL_ROLES. */
+  /** Role bitmask of the match's role set (src/shared/roles.ts roleSetOf). A nation's seats must partition the set's roles. */
   roles: number;
   /** Join order within the nation (integer >= 0; ties broken by id). */
   order: number;
   kind: SeatKind;
+  /** World Crisis: nobody sits here yet. The seat starts inactive and without roles; SEAT_JOINED fills it. */
+  vacant?: true;
 }
 
 /** Online nation id of a country's nation (design (a)); skirmish keeps 'human' / 'ai-N'. */
@@ -1030,7 +1172,14 @@ export interface CreateRoomMsg {
   reopen?: string;
 }
 
-export interface JoinRoomMsg {
+/** Where somebody who joins a World Crisis wants to sit; ignored for any other room. Absent or taken: the relay chooses. */
+export interface SeatWish {
+  countryId?: CountryId;
+  /** One chair bit. */
+  chair?: number;
+}
+
+export interface JoinRoomMsg extends SeatWish {
   type: 'JOIN_ROOM';
   protocolVersion: number;
   /** Must equal the room's content hash (else VERSION_MISMATCH). */
@@ -1176,16 +1325,24 @@ export interface PingMsg {
  * Chat channel (M2.8). 'all' (the default): everyone in the room. 'nation': the seats of the sender's
  * nation. `{to}`: a direct message to every seat of nation `to` (a countryId), plus the sender's own
  * nation's seats (used for diplomacy). 'nation' and `{to}` need the sender to be in a nation.
+ * World Crisis only: `{chair}` is whoever holds that chair of the own side, plus the sender; 'presidents' is the holders of
+ * both President chairs, and only a President may write there.
  */
-export type ChatChannel = 'all' | 'nation' | { to: CountryId };
+export type ChatChannel = 'all' | 'nation' | { to: CountryId } | { chair: number } | 'presidents';
 
 /** Room chat line (trimmed to CHAT_MAX_LENGTH, rate limited by the server). */
 export interface ChatSendMsg {
   type: 'CHAT';
   text: string;
-  /** Absent = 'all'. */
+  /** Absent = 'all'; in World Crisis 'nation'. */
   channel?: ChatChannel;
+  /** A ready phrase (src/shared/talk.ts): the relay ignores `text` and fills in its words. */
+  quick?: QuickId;
 }
+
+/** What a mark on the map means. */
+export const MAP_MARKS = ['look', 'attack', 'defend', 'danger', 'land'] as const;
+export type MapMark = (typeof MAP_MARKS)[number];
 
 /** Largest map ping coordinate (tiles) the relay accepts. */
 export const MAP_PING_MAX_COORD = 4096;
@@ -1200,6 +1357,8 @@ export interface MapPingSendMsg {
   x: number;
   y: number;
   channel?: ChatChannel;
+  /** Absent = 'look'. */
+  mark?: MapMark;
 }
 
 /**
@@ -1314,7 +1473,7 @@ export interface CheckCodeMsg {
 }
 
 /** Join a listed room by its opaque listing id (never by code). Spends a lobby token. */
-export interface JoinListedMsg {
+export interface JoinListedMsg extends SeatWish {
   type: 'JOIN_LISTED';
   protocolVersion: number;
   contentHash: string;
@@ -1323,8 +1482,10 @@ export interface JoinListedMsg {
 }
 
 /** Join the best open quick-play room, or create a listed quick-play room (atomic on the relay). */
-export interface QuickPlayMsg {
+export interface QuickPlayMsg extends SeatWish {
   type: 'QUICK_PLAY';
+  /** World Crisis in this theatre: a running match with a free seat, else a waiting room, else a new one. Absent = an ordinary battle. */
+  theatre?: TheatreId;
   protocolVersion: number;
   contentHash: string;
   name: string;
@@ -1616,6 +1777,8 @@ export interface MapPingMessage {
   y: number;
   channel: ChatChannel;
   serverTime: number;
+  /** Absent = 'look'. */
+  mark?: MapMark;
 }
 
 /**
@@ -1759,6 +1922,10 @@ export interface OpenMatch {
   pingMs: number | null;
   /** Seconds since the room was created. */
   ageS: number;
+  /** World Crisis: which theatre, whether the match runs already (it can still be joined), and the people on each side. */
+  theatre?: TheatreId;
+  running?: true;
+  people?: Record<CountryId, number>;
 }
 
 export interface MatchListMsg {

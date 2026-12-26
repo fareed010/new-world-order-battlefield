@@ -1,0 +1,125 @@
+/**
+ * Ids and data types of World Crisis (docs/theatre-design.md). Every id of the whole design is here, also of rules that
+ * later loops build, so that map, engine, screens and sound share one list. All values are integers.
+ */
+import type { CountryId, StructureTypeId, TheatreId, TilePos, UnitTypeId } from '@/shared/types';
+import type { MapId } from '../maps/catalog';
+
+/** What flies (section 9). The place in this list is the index of Entity.load. */
+export const FLIGHT_KINDS = ['drone', 'cruise', 'ballistic', 'hypersonic', 'recon_drone', 'strike_jet', 'fighter', 'raid_helo'] as const;
+export type FlightKind = (typeof FLIGHT_KINDS)[number];
+
+/** What a side buys into its store (section 7). */
+export const STOCK_IDS = ['drone', 'cruise', 'ballistic', 'strike_jet', 'fighter', 'recon_drone'] as const satisfies readonly FlightKind[];
+export type StockId = (typeof STOCK_IDS)[number];
+
+export const BATTERY_IDS = ['point', 'medium', 'long'] as const;
+export type BatteryId = (typeof BATTERY_IDS)[number];
+
+export const FIRE_POLICIES = ['all', 'save', 'hold'] as const;
+export type FirePolicy = (typeof FIRE_POLICIES)[number];
+
+export const AIM_IDS = ['strait', 'disarm', 'blockade', 'coalition', 'foothold', 'expel'] as const;
+export type AimId = (typeof AIM_IDS)[number];
+
+export const PEACE_TERMS = ['truce', 'demand'] as const;
+export type PeaceTerms = (typeof PEACE_TERMS)[number];
+
+/** Why a side lost will, in the order of SideState.willLost. */
+export const WILL_CAUSES = ['forces', 'bases', 'aim', 'politics', 'crews', 'weariness'] as const;
+export type WillCause = (typeof WILL_CAUSES)[number];
+
+/** What the President may ask a neutral state for (section 12). */
+export const STATE_ACTS = ['envoy', 'overflight', 'base', 'supply', 'warn'] as const;
+export type StateAct = (typeof STATE_ACTS)[number];
+
+/** What a neutral state lets a side do: nothing, fly over, use its bases, live off it. */
+export type GrantLevel = 0 | 1 | 2 | 3;
+
+export const OP_IDS = ['sabotage', 'spot', 'rescue', 'satellite', 'trace', 'influence', 'decoy', 'counter_spy'] as const;
+export type OpId = (typeof OP_IDS)[number];
+
+/** Requests to a chair of the own side (section 5). */
+export const ASK_IDS = ['strike', 'cover', 'scout', 'land', 'hold', 'raid', 'money', 'court'] as const;
+export type AskId = (typeof ASK_IDS)[number];
+
+export const NEWS_KINDS = [
+  'launch_seen', 'siren', 'launched', 'impact', 'intercepted', 'leaked', 'base_down', 'base_up', 'carrier_hit', 'ship_lost',
+  'aircraft_lost', 'crew_down', 'crew_home', 'out_of_stock', 'sky_full', 'lane_closed', 'lane_open', 'mines_laid', 'mine_hit',
+  'standing_down', 'grant_given', 'grant_ending', 'grant_lost', 'pact', 'aid', 'op_done', 'op_failed', 'aim_set', 'aim_known',
+  'aim_done', 'peace_offer', 'peace_no', 'chair_taken', 'chair_bot', 'request', 'request_done', 'low_will',
+] as const;
+export type NewsKind = (typeof NEWS_KINDS)[number];
+
+/** Unit and structure types that exist only in a theatre (section 8). The other units come from BASE_UNITS. */
+export const THEATRE_UNIT_IDS = ['ballistic_launcher', 'cruise_launcher', 'drone_launcher', 'missile_boat', 'submarine', 'carrier', 'landing_group'] as const;
+export type TheatreUnitId = (typeof THEATRE_UNIT_IDS)[number];
+export const THEATRE_STRUCTURE_IDS = [
+  'command_centre', 'air_base', 'naval_base', 'fleet_anchorage', 'army_base', 'missile_garrison', 'early_radar', 'oil_terminal', 'sea_post',
+  'sam_point', 'sam_medium', 'sam_long', 'forward_base',
+] as const;
+export type TheatreStructureId = (typeof THEATRE_STRUCTURE_IDS)[number];
+
+export interface TheatreDefinition {
+  id: TheatreId;
+  name: string;
+  blurb: string;
+  mapId: MapId;
+  sides: readonly [SideSpec, SideSpec];
+  /** At most 14. */
+  states: readonly StateSpec[];
+  sites: readonly SiteSpec[];
+  lanes: readonly LaneSpec[];
+}
+
+export interface SideSpec {
+  countryId: CountryId;
+  home: TilePos;
+  /** The homeland is a panel, not a place on this map. */
+  offMap: boolean;
+  aims: readonly AimId[];
+  exports: readonly ExportSpec[];
+  units: readonly { typeId: UnitTypeId; x: number; y: number; count: number }[];
+  stock: Partial<Record<StockId, number>>;
+  /** Money at the start by chair index; the Finance Minister's entry is the treasury. */
+  purses: readonly number[];
+  startGrants: readonly { stateId: string; level: GrantLevel }[];
+}
+
+export interface StateSpec {
+  id: string;
+  name: string;
+  /** Standing towards each side at the start, -100..100. */
+  standing: readonly [number, number];
+  laneId: string | null;
+  /** Its character in the zone rows. */
+  mapChar: string;
+}
+
+export interface SiteSpec {
+  id: string;
+  name: string;
+  typeId: StructureTypeId;
+  /** Top-left tile. */
+  x: number;
+  y: number;
+  /** null = a neutral state's own base. */
+  owner: CountryId | null;
+  stateId: string | null;
+}
+
+export interface LaneSpec {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  radius: number;
+}
+
+export interface ExportSpec {
+  id: string;
+  name: string;
+  credits: number;
+  siteId: string | null;
+  laneId: string;
+}

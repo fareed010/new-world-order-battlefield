@@ -114,6 +114,7 @@ function lobby(players: LobbyPlayer[], patch: Partial<LobbyState> = {}, settings
       mapEvents: true,
       listed: false,
       quickPlay: false,
+      theatre: null,
       ...settings,
     },
     players,

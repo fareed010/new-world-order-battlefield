@@ -123,9 +123,12 @@ function checkTables(): void {
     USE_ABILITY: MIL | MINE | PREM,
     SEAT_LEFT: 0,
   };
+  // The commands of World Crisis are for nobody in an ordinary battle.
+  const crisis = COMMAND_TYPES.slice(COMMAND_TYPES.indexOf('SEAT_JOINED'));
+  for (const t of crisis) want[t] = 0;
   eq('COMMAND_ROLE_MASK', Object.fromEntries(Object.keys(COMMAND_ROLE_MASK).sort().map((k) => [k, COMMAND_ROLE_MASK[k as keyof typeof COMMAND_ROLE_MASK]])), Object.fromEntries(Object.keys(want).sort().map((k) => [k, want[k]])));
   if (commandAllowed('SEAT_LEFT', ALL_ROLES) || commandAllowed('NOPE', ALL_ROLES) || commandAllowed('toString', ALL_ROLES)) fail('commandAllowed accepts a non-seat type');
-  for (const t of COMMAND_TYPES) if (t !== 'SEAT_LEFT' && !commandAllowed(t, ALL_ROLES)) fail(`ALL_ROLES may not issue ${t}`);
+  for (const t of COMMAND_TYPES) if (t !== 'SEAT_LEFT' && !crisis.includes(t) && !commandAllowed(t, ALL_ROLES)) fail(`ALL_ROLES may not issue ${t}`);
   // ALL = any seat (M1.9): a role-less seat may still claim a vacant role or cancel its own queue
   // items (M1.10), and nothing else.
   for (const t of COMMAND_TYPES) if (commandAllowed(t, 0) !== (t === 'CLAIM_VACANT_ROLE' || t === 'CANCEL_QUEUE_ITEM')) fail(`a role-less seat: commandAllowed(${t}) is wrong`);

@@ -16,6 +16,7 @@ import {
   type RoomDiplomacy,
   type RoomSettings,
 } from '@/shared/types';
+import { CHAIR_TITLES } from '@/config/theatre/chairs';
 import { ROLE_MINING, ROLE_ORDER, ROLE_PRESIDENT, ROLE_TITLES, maxClaimable } from '@/shared/roles';
 import {
   BLOCS,
@@ -655,8 +656,8 @@ export interface ChannelVM {
 
 export function channelKey(c: ChatChannel | undefined): string {
   if (c === undefined || c === 'all') return 'all';
-  if (c === 'nation') return 'nation';
-  return `to:${c.to}`;
+  if (c === 'nation' || c === 'presidents') return c;
+  return 'chair' in c ? `chair:${c.chair}` : `to:${c.to}`;
 }
 
 export function chatChannels(lobby: LobbyState, self: LobbyPlayer | null): ChannelVM[] {
@@ -682,7 +683,7 @@ export function senderNation(msg: ChatMessage, lobby: LobbyState): CountryId | n
 export function lineKey(msg: ChatMessage, lobby: LobbyState, self: LobbyPlayer | null): string {
   const c = msg.channel;
   if (c === undefined || c === 'all') return 'all';
-  if (c === 'nation') return 'nation';
+  if (c === 'nation' || c === 'presidents' || 'chair' in c) return channelKey(c);
   const from = senderNation(msg, lobby);
   if (self?.countryId && from === self.countryId) return `to:${c.to}`;
   return from ? `to:${from}` : `to:${c.to}`;
@@ -692,6 +693,8 @@ export function lineChannelLabel(msg: ChatMessage, lobby: LobbyState, self: Lobb
   const c = msg.channel;
   if (c === undefined || c === 'all') return { tag: 'ALL', tone: 'all' };
   if (c === 'nation') return { tag: 'NATION', tone: 'nation' };
+  if (c === 'presidents') return { tag: 'PRESIDENTS', tone: 'dm' };
+  if ('chair' in c) return { tag: (CHAIR_TITLES[c.chair] ?? 'Chair').toUpperCase(), tone: 'dm' };
   const from = senderNation(msg, lobby);
   if (self?.countryId && from === self.countryId) return { tag: `DM → ${countryName(c.to)}`, tone: 'dm' };
   return { tag: `DM ← ${from ? countryName(from) : countryName(c.to)}`, tone: 'dm' };

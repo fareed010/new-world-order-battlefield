@@ -4,6 +4,7 @@
  */
 
 import type { StructureTypeId, UnitTypeId } from '@/shared/types';
+import type { BatteryId, FlightKind } from './theatre/types';
 import type { DamageClass, ProductionStructureId, WeaponDefinition } from './units';
 import { ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, type RoleMask } from '@/shared/roles';
 
@@ -76,6 +77,10 @@ export interface StructureDefinition {
    * paid REPAIR_COST_PCT of its cost pro rata). Absent = no repairs.
    */
   repairsUnitsTiles?: number;
+  // World Crisis only (src/config/theatre/forces.ts):
+  /** What it holds to launch when fully loaded. */
+  launches?: Readonly<Partial<Record<FlightKind, number>>>;
+  airDefence?: BatteryId;
 }
 
 const def = (s: StructureDefinition): StructureDefinition => s;

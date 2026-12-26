@@ -562,7 +562,7 @@ Loop 124 provides these ids with near and far versions, which 128 and 129 trigge
 
 | Loop | Owns | Hands over |
 |---|---|---|
-| 122 | `src/shared/*`, `server/*`, `src/lib/relayClient.ts` (types and joining only), `src/config/theatre/{types,index,match,chairs,rules,proving,zones}.ts`, `src/engine/theatre/{Theatre,state,money,requests,news,view}.ts`, `src/engine/ai/cabinet/` with working Finance and stubs, gates in `Simulation.ts`, `LocalAIDriver.ts` | a match on `proving` for 16 seats: chairs, purses, handover, late joining, chat |
+| 122 | `src/shared/*`, `server/*`, `src/lib/relayClient.ts` (types and joining only), `src/config/theatre/{types,index,match,chairs,rules,proving,zones}.ts` and a first `forces.ts` (all units and structures of section 8 with stats, duties, producers and stand-in models, because purses, duties and sites need them), `src/engine/theatre/{Theatre,state,money,requests,news,view}.ts`, `src/engine/ai/cabinet/` with working Finance and stubs, gates in `Simulation.ts`, `LocalAIDriver.ts` | a match on `proving` for 16 seats: chairs, purses, handover, late joining, chat |
 | 123 | `src/config/maps/{gulf.json,catalog,georef,index,types}.ts`, `src/config/theatre/gulf.ts`, `scripts/generateTheatreMap.ts`, `scripts/buildMapGeo.ts`, `public/geo/maps/gulf`, credits | the map, zones, sites, states, lanes, forces |
 | 124 | audio paths of the brief, `scripts/sound` | ids of section 18 |
 | 125 | `game3d/{terrain,sky,fx}` and materials | general picture |

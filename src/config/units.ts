@@ -8,6 +8,7 @@
  */
 
 import type { UnitTypeId } from '@/shared/types';
+import type { BatteryId, FlightKind } from './theatre/types';
 import { ROLE_MILITARY, ROLE_MINING, ROLE_PREMIER, type RoleMask } from '@/shared/roles';
 
 /** Fixed-point resolution: one tile = 256 subtiles. Engine positions use subtiles. */
@@ -98,6 +99,16 @@ export interface UnitDefinition {
    * Absent = Chief of Defence only. Read through unitDuty() in src/config/roles.ts.
    */
   duty?: RoleMask;
+  // World Crisis only (src/config/theatre/forces.ts):
+  /** What it carries to launch when fully loaded. */
+  launches?: Readonly<Partial<Record<FlightKind, number>>>;
+  airDefence?: BatteryId;
+  /** Seen only from nearby, or for a while after it launched. */
+  stealth?: true;
+  /** What is aboard when it is produced. */
+  carries?: readonly { readonly unitTypeId: UnitTypeId; readonly count: number }[];
+  /** Its weapon hits only ships. */
+  naturalPrey?: 'ships';
 }
 
 /** Hard cap on armor after all modifiers so no unit becomes invulnerable. */

@@ -68,6 +68,7 @@ import {
 } from '../src/shared/roles';
 import { SIM_CONTENT_HASH, matchesContentHash } from '../src/shared/contentHash';
 import { aiDisplayName } from '../src/shared/aiNames';
+import { validShares } from '../src/config/theatre/rules';
 import { DEFAULT_MAP_ID, getMapCatalogEntry, isMapId } from '../src/config/maps/catalog';
 import {
   LiveFeed,
@@ -133,6 +134,7 @@ import {
   type MatchOutcome,
   type OpenMatch,
   type PlayerId,
+  type RelayCommandType,
   type ReportedEvent,
   type RoomDiplomacy,
   type PartnerMode,
@@ -541,13 +543,13 @@ const STRING_FIELDS: Readonly<Partial<Record<string, readonly string[]>>> = {
 };
 
 /** How the relay rebuilds one payload field of a client command (anything else is dropped). */
-type FieldKind = 'ids' | 'num' | 'str' | 'bool' | 'pos' | 'posOrNull' | 'role' | 'heading' | 'throttle' | 'aim';
+type FieldKind = 'ids' | 'num' | 'int' | 'str' | 'bool' | 'pos' | 'posOrNull' | 'role' | 'heading' | 'throttle' | 'aim' | 'shares';
 /**
  * Per command type: the payload fields the sim reads (besides type / seq). SUBMIT_COMMANDS rebuilds
  * every command from this list, so unknown fields never reach the other seats, id lists are bounded
  * like the sim bounds them, and tile positions carry only x / y.
  */
-const COMMAND_FIELDS: Readonly<Record<Exclude<GameCommand['type'], 'SEAT_LEFT'>, Readonly<Record<string, FieldKind>>>> = {
+const COMMAND_FIELDS: Readonly<Record<Exclude<GameCommand['type'], RelayCommandType>, Readonly<Record<string, FieldKind>>>> = {
   MOVE: { unitIds: 'ids', target: 'pos', queue: 'bool', attackMove: 'bool' },
   BUILD_UNIT: { producerId: 'num', unitTypeId: 'str', count: 'num' },
   BUILD_STRUCTURE: { structureTypeId: 'str', position: 'pos' },
@@ -571,6 +573,23 @@ const COMMAND_FIELDS: Readonly<Record<Exclude<GameCommand['type'], 'SEAT_LEFT'>,
   FIRE_AT: { unitId: 'num', aim: 'aim' },
   RELEASE_UNIT: { unitId: 'num' },
   USE_ABILITY: { unitId: 'num' },
+  RELEASE_ROLE: { role: 'role' },
+  PRESENT: {},
+  ASK_CHAIR: { chair: 'int', ask: 'str', target: 'pos' },
+  SET_BUDGET: { shares: 'shares' },
+  GRANT_FUNDS: { chair: 'int', amount: 'int' },
+  SET_PRIORITY: { chair: 'int' },
+  BUY: { item: 'str', count: 'int' },
+  LAUNCH: { sourceIds: 'ids', weapon: 'str', count: 'int', target: 'pos', targetId: 'num', via: 'pos', withId: 'num' },
+  LAY_MINES: { unitIds: 'ids', target: 'pos' },
+  SET_FIRE_POLICY: { policy: 'str' },
+  SET_AIM: { aim: 'str' },
+  OFFER_PEACE: { terms: 'str' },
+  ANSWER_PEACE: { accept: 'bool' },
+  ASK_STATE: { stateId: 'str', act: 'str' },
+  TRADE_PACT: { stateId: 'str', on: 'bool' },
+  SEND_AID: { stateId: 'str', tier: 'int' },
+  RUN_OP: { op: 'str', stateId: 'str', targetId: 'num', target: 'pos' },
 };
 
 /** One field rebuilt per its kind, or undefined (the field is left out). */
@@ -592,6 +611,10 @@ function cleanField(kind: FieldKind, v: unknown): unknown {
     case 'num':
     case 'role':
       return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+    case 'int':
+      return Number.isSafeInteger(v) ? v : undefined;
+    case 'shares':
+      return validShares(v) ? [...v] : undefined;
     case 'str':
       return typeof v === 'string' && v.length <= MAX_PAYLOAD_STRING ? v : undefined;
     case 'bool':
@@ -637,6 +660,7 @@ const DEFAULT_SETTINGS: RoomSettings = {
   mapEvents: true,
   listed: false,
   quickPlay: false,
+  theatre: null,
 };
 
 /** A remote address in one form (server/address.ts addressKey: IPv6 by its /64); undefined when unknown or junk. */
@@ -1179,6 +1203,7 @@ export function createRelay(options: RelayOptions): Relay {
       listed: base.listed,
       // Read-only: only QUICK_PLAY sets it (newRoom), never a client patch.
       quickPlay: base.quickPlay,
+      theatre: base.theatre,
     };
     if (patch && typeof patch.listed === 'boolean') next.listed = patch.listed;
     if (patch && typeof patch.mapEvents === 'boolean') next.mapEvents = patch.mapEvents;
