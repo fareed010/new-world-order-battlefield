@@ -449,13 +449,13 @@ Special Forces' three fly a `raid_helo` from the nearest own air base, carrier, 
 
 | Event | Will |
 |---|---|
-| Unit or structure lost | a unit's cost / 120, a structure's cost or value / 71, at least 1, a base a neighbour lent a fifth of that; command_centre and fleet_anchorage 100; carrier 140; batteries only 1 / 2 / 4 (point / medium / long), or air defence would cost more will than it saves |
+| Unit or structure lost | a unit's cost / 120, a structure's cost or value / 75, at least 1, a base a neighbour lent a fifth of that; command_centre and fleet_anchorage 100; carrier 140; batteries only 1 / 2 / 4 (point / medium / long), or air defence would cost more will than it saves |
 | A base sabotaged | -12 |
 | Aircraft lost | 10 each; helicopter with team 7 |
 | Crew rescued / not found | +25 / -15 |
 | Grant at base level lost because goodwill ran out | -4 |
-| A state gives the enemy its bases, every 740 ticks | -1, and -6 where at least 2 of his ground troops stand in it |
-| War aim reached by the enemy | -108 |
+| A state gives the enemy its bases, every 1,000 ticks | -1, and -9 where at least 2 of his ground troops stand in it |
+| War aim reached by the enemy | -113 |
 | Own war aim reached | +100 |
 | War weariness, every 200 ticks: from minute 12 / 17 / 21 | -2 / -5 / -8 |
 
@@ -618,7 +618,9 @@ Three loops are large, so each has an order in which every step is committed, co
   Chairs, 60 matches each, seed 20000: without Special the margin falls by 98 (standard error 94), without Intelligence by 116 (81), without the President it rises by 65 (106): all within luck, so none passes yet. Envoys, requests and warnings alone were worth 292 (86) just before the last tuning. Each chair with 100 matches is for 130.
   Fresh seeds, never tuned on (40000, 100 matches): USA 54%, Iran 43%, draws 3%, median 15.0 min; forces 43%, aim 42%, bases 14%: the median and the third cause are at the edge of the targets.
   If a target is missed, turn in this order: start store, homeland income, will table, aim times.
-  After 130 (RESULT130)
+  After 130, on two seeds never tuned on (1400000 and 1500000, 200 matches each): USA 50% and 54%, Iran 51% and 46%, median 17.5 min, 0.29 ms a tick; what the loser lost most will by: bases 34 and 35%, politics 33 and 26%, aim 31 and 31%. Aims reached in 200 matches: strait by Iran 189 and by the USA 25, coalition 179 and 170, blockade by Iran 156, disarm by the USA 6; foothold and expel almost never, disarm by Iran never.
+  Chairs, 100 matches each (standard error 42 to 51): without the President the margin falls by 617, Finance 466, Navy 385, Air 251, Special 171, Defence 161, Intelligence 159; Ground 199 (44). All but Ground were measured one small tuning step earlier (seed 800000).
+  `--press=air` seats a newcomer who only takes the lit next step every 3 seconds. 30 matches each: as good as the bot within luck in every chair but Ground, where the margin falls by 135 (61).
 - Tone: `tone.ts` and `docs:check` also read every string in `src/config/theatre/` and `QUICK_TEXT`; whoever writes `src/lib/crisis.ts` (129) adds it to both. New banned stems for these: atomic, chemical, biological, civilian as a target, and names of present-day operations. Words used on screen: strike, launch, intercept, base, crew; never "kill" for people.
 - 130: `npm run test:crisis` (3 browsers through the menu, one joining late, one reloading, one leaving), `test:long` in the busiest minute of a recorded bot match.
 

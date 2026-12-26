@@ -47,7 +47,7 @@ export const TIME_LIMIT_MARGIN = 50;
 /** What a loss takes from the will of who suffers it. Units: their cost / divisor, structures: / baseDivisor, at least 1, unless listed. */
 export const WILL = Object.freeze({
   divisor: 120,
-  baseDivisor: 71,
+  baseDivisor: 75,
   byType: Object.freeze({ command_centre: 100, fleet_anchorage: 100, carrier: 140, sam_point: 1, sam_medium: 2, sam_long: 4 }) as Readonly<Record<string, number>>,
   /** A base lent by a neighbour is not the own soil: this share of its worth. */
   lentPct: 20,
@@ -60,9 +60,9 @@ export const WILL = Object.freeze({
   grantLost: 4,
   /** Every neighbour that opens its bases to the enemy takes this from a side, every `hostedTicks`, and `garrisoned` where his troops stand guard: the world takes sides. */
   hosted: 1,
-  garrisoned: 6,
-  hostedTicks: 740,
-  aimTaken: 108,
+  garrisoned: 9,
+  hostedTicks: 1_000,
+  aimTaken: 113,
   aimReached: 100,
   /** What the enemy's losses in the field and in the air give back, percent. */
   gainPct: 30,
