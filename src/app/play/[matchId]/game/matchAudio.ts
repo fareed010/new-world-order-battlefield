@@ -22,6 +22,7 @@ import {
 } from '@/engine';
 import type { CountryId, PlayerId } from '@/shared/types';
 import { seatRoles, unitDutyOf } from './roleGate';
+import { HOMES } from './theatre/desk';
 import { applyPct, getCountry, isCountryId } from '@/config/countries';
 import { VETERANCY_RANKS } from '@/config/veterancy';
 import { CRISIS_PRELOAD, MATCH_PRELOAD, getAudio, type ScreenPos } from '@/app/audio/engine';
@@ -228,6 +229,12 @@ export const HARVESTER_IDLE_TICKS = 300;
 /** 'units_attack' only when no own (non-harvester) unit was hit for this long before. */
 const UNITS_HIT_QUIET_MS = 10_000;
 
+/**
+ * In a World Crisis some base of twenty is always under fire. The alarm, its line and its banner then rest this long, less where a base or
+ * a unit of the player's own chair is hit, and not at all for a blow so many times heavier than the one that last raised it.
+ */
+const CRISIS_ALARM = { restMs: 50_000, ownRestMs: 20_000, heavier: 2 } as const;
+
 /** Base attacked within this window keeps the battle music tense. */
 const INTENSITY_HOLD_MS = 30_000;
 /** Battle heat (0..1, for the music): what a shot, a hit on an own unit and a loss in sight add, and how it dies down. */
@@ -324,6 +331,8 @@ export class MatchAudio {
   /** Own harvesters with no ore to go to: the tick the stall began (-1 once alerted for this stall). */
   private harvesterIdleSince = new Map<number, number>();
   private superweaponAtMs = -Infinity;
+  /** The last alarm of a World Crisis, and the health the blow that raised it cost. */
+  private alarmed = { atMs: -Infinity, weight: 0 };
   private heat = 0;
   private ended = false;
   private timers = new Set<ReturnType<typeof setTimeout>>();
@@ -450,6 +459,16 @@ export class MatchAudio {
     else audio.playSfxAt(id, this.screenOf(subX, subY, air), gain);
   }
 
+  /** Whether an attack is worth the alarm now: always, but in a World Crisis (CRISIS_ALARM). `weight`: the health it cost. */
+  private raises(nowMs: number, weight: number, own: boolean): boolean {
+    if (!this.sim.config.theatre) return true;
+    const { alarmed } = this;
+    const rested = nowMs - alarmed.atMs >= (own ? CRISIS_ALARM.ownRestMs : CRISIS_ALARM.restMs);
+    if (!rested && weight <= alarmed.weight * CRISIS_ALARM.heavier) return false;
+    this.alarmed = { atMs: nowMs, weight };
+    return true;
+  }
+
   /** The siren of the own base, while a great danger is on its way. */
   private wail(nowMs: number, base: { x: number; y: number } | undefined): void {
     if (nowMs >= this.sirenUntilMs || !base || this.ended) return;
@@ -542,6 +561,8 @@ export class MatchAudio {
       return !!p && p.allianceId === me.allianceId;
     };
     const nowMs = performance.now();
+    /** A neighbour's base changes hands because he opens or closes it; only what stands to be taken is captured. */
+    const byTreaty = (e: Entity) => !!sim.config.theatre && !sim.getStructureDef(e)?.tech;
 
     // --- entities ---------------------------------------------------------
     const units = new Map<number, SeenUnit>();
@@ -549,6 +570,12 @@ export class MatchAudio {
     const hp = new Map<number, number>();
     const seenHp = new Map<number, number>();
     let ownStructureHit = false;
+    /** Health the own bases lost, and whether one of them, or a unit, belongs to a chair of this seat. */
+    let baseLoss = 0;
+    let ownChairHit = false;
+    let ownChairUnitHit = false;
+    const roles = seatRoles(sim, this.localSeatId);
+    const kept = sim.config.theatre ? new Set(Object.entries(HOMES).flatMap(([chair, types]) => (Number(chair) & roles ? types : []))) : null;
     let harvesterHit = false;
     /** Where the latest hit landed (subtile centre), for the visual alert. */
     let hitAt: { x: number; y: number } | null = null;
@@ -606,6 +633,7 @@ export class MatchAudio {
             harvesterAt = { x: e.x, y: e.y };
           } else if (before !== undefined && e.hp < before) {
             ownUnitHit = true;
+            ownChairUnitHit ||= (unitDutyOf(sim, e) & roles) !== 0;
             unitHitAt = { x: e.x, y: e.y };
           }
           // A harvester that keeps finding no ore (seek -> waiting, empty) is stalled: walled in by its
@@ -658,7 +686,11 @@ export class MatchAudio {
           const before = this.hp.get(e.id);
           if (before !== undefined && e.hp < before) {
             ownStructureHit = true;
-            hitAt = { x: c.x, y: c.y };
+            baseLoss += before - e.hp;
+            const own = kept?.has(e.typeId) === true;
+            // The banner points at a base of his own before any other.
+            if (own || !ownChairHit) hitAt = { x: c.x, y: c.y };
+            ownChairHit ||= own;
             if (me && me.techTree.superweapon.requiresStructure === e.typeId) {
               superSiteHit = `${sim.getStructureDef(e)?.name ?? 'Superweapon site'} under attack`;
               superSiteAt = hitAt;
@@ -679,8 +711,8 @@ export class MatchAudio {
               audio.say('structure_online');
             });
           }
-          if (!first && prevS && prevS.ownerId !== e.ownerId) fx.push(() => audio.say('structure_captured'));
-        }
+          if (!first && prevS && prevS.ownerId !== e.ownerId) fx.push(() => (byTreaty(e) ? audio.playUi('ui_notify') : audio.say('structure_captured')));
+        } else if (!first && me && prevS?.ownerId === me.id && byTreaty(e)) fx.push(() => audio.playUi('ui_alliance_broken'));
         // A hostile superweapon structure the local player can see.
         if (me && !allied(e.ownerId) && e.complete && audible && !this.announcedSites.has(e.id)) {
           const owner = sim.findPlayer(e.ownerId);
@@ -910,7 +942,6 @@ export class MatchAudio {
         let at: { x: number; y: number } | null = null;
         // In a World Crisis each chair hears only of what it commands.
         const crisis = !!sim.config.theatre;
-        const roles = seatRoles(sim, this.localSeatId);
         if (n === 1 || crisis) {
           let mine = 0;
           for (const [id, u] of units) {
@@ -1013,11 +1044,13 @@ export class MatchAudio {
       this.attackedAtMs = nowMs;
       // The superweapon site is named (and the alert points at it) so Space jumps to it in time.
       const at = superSiteAt ?? hitAt;
-      this.alert('base_attack', at?.x ?? null, at?.y ?? null, nowMs, superSiteHit ?? undefined);
-      fx.push(() => {
-        audio.playSfx('alarm');
-        audio.say('base_under_attack');
-      });
+      if (this.raises(nowMs, baseLoss, ownChairHit)) {
+        this.alert('base_attack', at?.x ?? null, at?.y ?? null, nowMs, superSiteHit ?? undefined);
+        fx.push(() => {
+          audio.playSfx('alarm');
+          audio.say('base_under_attack');
+        });
+      }
     }
     // Early warning: a hostile force closing on the base, before anything is hit.
     const r = THREAT_RADIUS_TILES * SUBTILES_PER_TILE;
@@ -1049,14 +1082,14 @@ export class MatchAudio {
       this.sightedAtMs = nowMs;
       const at = closing ? threatAt : (defenceFiredAt ?? threatAt);
       this.alert('enemy_sighted', at?.x ?? null, at?.y ?? null, nowMs);
-      fx.push(() => audio.playSfx('alarm'));
+      if (this.raises(nowMs, 0, false)) fx.push(() => audio.playSfx('alarm'));
     }
     this.threatCount = threat;
     // Own combat units taking fire away from the base (the first hit after a quiet spell).
     if (!first && ownUnitHit) {
       if (nowMs - this.unitHitAtMs >= UNITS_HIT_QUIET_MS) {
         this.alert('units_attack', unitHitAt?.x ?? null, unitHitAt?.y ?? null, nowMs);
-        if (!ownStructureHit) fx.push(() => audio.playSfx('alarm'));
+        if (!ownStructureHit && this.raises(nowMs, 0, ownChairUnitHit)) fx.push(() => audio.playSfx('alarm'));
       }
       this.unitHitAtMs = nowMs;
       this.heat += HEAT.hit;

@@ -68,6 +68,11 @@ export class StrikeWatch {
     return this.orders.length > 0 || this.salvos.length > 0;
   }
 
+  /** An order whose flights have not appeared yet. */
+  get ordered(): boolean {
+    return this.orders.length > 0;
+  }
+
   /** His strikes in the order he would look at them: hypersonic missiles before all, then the last he sent. */
   get favourites(): readonly { flights: ReadonlyMap<number, TilePos> }[] {
     const latest = [...this.salvos].reverse();

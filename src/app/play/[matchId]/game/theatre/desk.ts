@@ -106,7 +106,8 @@ export interface CrisisHud {
   report: CrisisReport | null;
 }
 
-const HOMES: Readonly<Record<number, readonly string[]>> = {
+/** The bases a chair looks after, the first one first. */
+export const HOMES: Readonly<Record<number, readonly string[]>> = {
   [CHAIR_PRESIDENT]: ['command_centre'],
   [CHAIR_DEFENCE]: ['command_centre'],
   [CHAIR_FINANCE]: ['oil_terminal', 'command_centre'],
@@ -237,7 +238,7 @@ export class CrisisDesk {
     for (const role of heldChairs(this.lost)) this.host.issue({ type: 'CLAIM_VACANT_ROLE', role });
   }
 
-  /** The own strike to look at now: this person's before those of the others, if that is soon enough to wait for. */
+  /** The own strike to look at now, if it is soon enough to wait for: this person's, and one of the others' only while he has none in the air. */
   nextBlow(): Blow | null {
     const c = this.now();
     const s = c && this.strikes(c, true, 1)[0];
@@ -247,15 +248,24 @@ export class CrisisDesk {
     return { at: s.at, flights: flights.filter((f) => f.side === c.side && f.phase === 'out' && f.kind === kind && f.target.x === s.at.x && f.target.y === s.at.y) };
   }
 
-  /** An own strike in the air to ride along with, however far it still has to go: his own before those of the others. `what`: "6 drones to Shiraz air base". */
-  nextRide(): (Blow & { what: string }) | null {
+  /**
+   * An own strike to ride along with, however far it still has to go: the last this person sent, also while it is made ready, and one of
+   * the others' only when he has none (never with `his`). `what`: "6 drones to Shiraz air base".
+   */
+  nextRide(his = false): (Blow & { what: string }) | null {
     const c = this.now();
     if (!c) return null;
-    const out = c.view.flights.filter((f) => f.side === c.side && f.phase === 'out' && ATTACKS.includes(f.kind));
-    const lead = this.strikesOut.favourites.flatMap((s) => out.filter((f) => s.flights.has(f.id)))[0] ?? [...out].sort((a, b) => a.legEnd - b.legEnd || a.id - b.id)[0];
+    const own = c.view.flights.filter((f) => f.side === c.side && (f.phase === 'out' || f.phase === 'ready') && ATTACKS.includes(f.kind));
+    const sent = this.strikesOut.favourites.flatMap((s) => own.filter((f) => s.flights.has(f.id)))[0];
+    const lead = sent ?? (his ? undefined : own.filter((f) => f.phase === 'out').sort((a, b) => a.legEnd - b.legEnd || a.id - b.id)[0]);
     if (!lead) return null;
-    const flights = out.filter((f) => f.kind === lead.kind && f.target.x === lead.target.x && f.target.y === lead.target.y);
+    const flights = own.filter((f) => (f.phase === lead.phase || sent) && f.kind === lead.kind && f.target.x === lead.target.x && f.target.y === lead.target.y);
     return { at: lead.target, flights, what: `${countOf(flights.reduce((n, f) => n + f.count, 0), lead.kind)} to ${placeName(c, lead.target)}` };
+  }
+
+  /** An attack he has just ordered that the match has not taken up yet. */
+  get strikeOrdered(): boolean {
+    return this.strikesOut.ordered;
   }
 
   /** Everything known to be in the air. */
@@ -531,7 +541,7 @@ export class CrisisDesk {
     const first = mine.map((s) => list.find((g) => soon(g, true) && g.ids.some((id) => s.flights.has(id)))).find((g) => g) ?? list[0];
     return (first ? [first, ...list.filter((g) => g !== first)] : [])
       .slice(0, most)
-      .map((g, i) => ({ watch: own && i === 0 && soon(g, his(g)), id: g.id, what: countOf(g.count, g.kind), place: g.foe ? nameOf(c, g.foe) : placeName(c, g.at), seconds: secondsOf(g.end - tick), at: g.at }));
+      .map((g, i) => ({ watch: own && i === 0 && soon(g, his(g)) && (!mine.length || his(g)), id: g.id, what: countOf(g.count, g.kind), place: g.foe ? nameOf(c, g.foe) : placeName(c, g.at), seconds: secondsOf(g.end - tick), at: g.at }));
   }
 
   /** The order of the open list, kept while it is open: a row never moves away under the pointer. */

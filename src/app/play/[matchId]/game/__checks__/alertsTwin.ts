@@ -19,12 +19,14 @@
  */
 import { FINAL_RULES } from '@/config/finalRules';
 import { LONG_WAR_TEXT } from '../hudText';
-import { CREDITS_PER_ORE, SUBTILES_PER_TILE, Simulation, Visibility, entityCenter, type Entity } from '@/engine';
+import { CHAIR_NAVY, getTheatre, matchConfigFor } from '@/config/theatre';
+import { CREDITS_PER_ORE, NEUTRAL_OWNER_ID, SUBTILES_PER_TILE, Simulation, Visibility, entityCenter, type Entity } from '@/engine';
 import { applyPct, getCountry } from '@/config/countries';
 import type { GameCommand, MatchConfig } from '@/shared/types';
 import { getAudio } from '@/app/audio/engine';
 import { mergeCombatAlerts } from '../hudText';
 import { HARVESTER_IDLE_TICKS, MatchAudio } from '../matchAudio';
+import { HOMES } from '../theatre/desk';
 
 let failures = 0;
 let passed = 0;
@@ -557,6 +559,58 @@ for (const credited of [true, false]) {
   check(tick(() => (pa.superweaponReady = true)) === 'superweapon_ready', 'superweapon: the voice line, no second cue');
   engine.say = realSay;
   engine.playUi = realUi;
+}
+
+// A World Crisis: a neighbour that opens or closes its bases has not been captured, and with bases under fire all the time the alarm rests.
+{
+  const config = matchConfigFor({ def: getTheatre('gulf'), matchId: 'ALERTS-CRISIS', matchSeed: 5, tickRateHz: 20, inputDelayTicks: 1, people: [{ id: 'me', name: 'Ann', countryId: 'usa', chairs: CHAIR_NAVY }] });
+  const s = new Simulation(config);
+  const nation = s.nationOfSeat('me')!.id;
+  const a = new MatchAudio(s, nation, 'me', () => ({ x: 0, y: 0, viewW: 1, viewH: 1 }));
+  const engine = getAudio();
+  const [say, playUi, playSfx, clock] = [engine.say, engine.playUi, engine.playSfx, performance.now];
+  const heard: string[] = [];
+  engine.say = (id) => void heard.push(id);
+  engine.playUi = ((id: string) => void heard.push(id)) as typeof engine.playUi;
+  engine.playSfx = ((id: string) => (heard.push(id), true)) as typeof engine.playSfx;
+  let ms = 1_000_000;
+  performance.now = () => ms;
+  const turn = (change: () => void) => {
+    heard.length = 0;
+    s.step([]);
+    change();
+    a.update();
+    ms += 50;
+    return heard.join();
+  };
+  turn(() => undefined);
+  const base = s.state.entities.find((e) => e.ownerId === NEUTRAL_OWNER_ID && e.typeId === 'air_base')!;
+  const post = s.state.entities.find((e) => e.typeId === 'sea_post' && e.ownerId !== nation);
+  const opened = turn(() => (base.ownerId = nation));
+  check(opened.includes('ui_notify') && !opened.includes('structure_captured'), `a base that is opened to us: ${opened}`);
+  const closed = turn(() => (base.ownerId = NEUTRAL_OWNER_ID));
+  check(closed.includes('ui_alliance_broken') && !closed.includes('structure_captured'), `a base that is closed to us: ${closed}`);
+  if (post) check(turn(() => (post.ownerId = nation)).includes('structure_captured'), 'a sea post that was taken is captured');
+  else check(false, 'no sea post to take');
+
+  const radar = s.state.entities.find((e) => e.ownerId === nation && e.kind === 'structure' && !HOMES[CHAIR_NAVY].includes(e.typeId))!;
+  const naval = s.state.entities.find((e) => e.ownerId === nation && HOMES[CHAIR_NAVY].includes(e.typeId))!;
+  const alarms = (of: Entity, seconds: number, loss: number) => {
+    let n = 0;
+    for (const end = ms + seconds * 1000; ms < end; ms += 950) {
+      of.hp = of.maxHp;
+      turn(() => undefined);
+      if (turn(() => (of.hp -= loss)).includes('alarm')) n++;
+    }
+    return n;
+  };
+  ms += 100_000;
+  const [others, heavy, own] = [alarms(radar, 140, 10), alarms(radar, 5, 100), alarms(naval, 140, 10)];
+  check(others === 3, `the alarm sounds ${others} times in 140 s of blows on a base of another chair`);
+  check(heavy === 1, `a much heavier blow sounds it ${heavy} times`);
+  check(own >= 5 && own <= 8, `the alarm sounds ${own} times in 140 s of blows on a base of the own chair`);
+  Object.assign(engine, { say, playUi, playSfx });
+  performance.now = clock;
 }
 
 console.log(`alertsTwin: ${passed} passed, ${failures} failed`);

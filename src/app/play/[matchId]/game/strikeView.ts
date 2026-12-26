@@ -57,7 +57,7 @@ export class StrikeView {
   step(now: number, tick: number, flights: readonly CrisisFlight[], still: boolean, view: ViewState): boolean {
     const dt = this.lastMs === null ? null : Math.min(0.1, (now - this.lastMs) / 1000);
     this.lastMs = now;
-    const under = flights.filter((f) => this.ids.has(f.id) && f.phase === 'out');
+    const under = flights.filter((f) => this.ids.has(f.id) && (f.phase === 'out' || (this.rides && f.phase === 'ready')));
     const lead = under.find((f) => f.id === this.lead) ?? under[0];
     let reach: number = REACH.hold;
     let slope: number = SLOPE.least;
@@ -66,7 +66,7 @@ export class StrikeView {
     if (lead) {
       const p = flightAt(lead, tick, Infinity, this.point);
       const off = Math.hypot(p.x - this.spot.x, p.z - this.spot.y);
-      this.hit = lead.legEnd - tick < 4;
+      this.hit = lead.phase === 'out' && lead.legEnd - tick < 4;
       reach = Math.min(REACH.most, Math.max(REACH.hold, off + REACH.behind));
       slope = Math.min(SLOPE.most, Math.max(SLOPE.least, p.high / Math.max(1, off) + SLOPE.over));
       if (this.rides && !still) along = smooth((off - ALONG.to) / (ALONG.from - ALONG.to));

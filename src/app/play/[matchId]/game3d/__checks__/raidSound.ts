@@ -1,6 +1,7 @@
 /**
  * The sound of a raid: a siren wails for some seconds and then rests, though more and more is on its way to that place, and only
- * something heavier wakes it; missiles of one salvo scream one after the other.
+ * something heavier wakes it; missiles of one salvo scream one after the other; and
+ * what comes down in one tick is heard blow by blow, with a rumble for the rest.
  */
 import type { AudioEngine } from '@/app/audio/engine';
 import type { FlightKind } from '@/config/theatre';
@@ -15,14 +16,20 @@ const check = (ok: boolean, what: string) => {
 };
 
 /** Plays flights that arrive at the given seconds, all at one place, and tells when its siren wailed and what screamed when. */
-function raid(arrivals: readonly { s: number; kind: FlightKind; count?: number }[], seconds: number) {
+function raid(arrivals: readonly { s: number; kind: FlightKind; count?: number; x?: number }[], seconds: number) {
   const wail: number[] = [];
   const screams: { s: number; x: number; rate: number }[] = [];
+  const blows: { s: number; gain: number; rate: number }[] = [];
+  const rumbles: number[] = [];
   let now = 0;
   const audio = {
     holdInWorld: (_: string, id: string) => void (id === 'siren' && wail.push(now)),
-    playInWorld: (id: string, x: number, _z: number, _up: number, o: { rate?: number } = {}) => (id === 'missile_incoming' && screams.push({ s: now, x, rate: o.rate ?? 1 }), true),
-    blastInWorld: () => true,
+    playInWorld: (id: string, x: number, _z: number, _up: number, o: { rate?: number } = {}) => {
+      if (id === 'missile_incoming') screams.push({ s: now, x, rate: o.rate ?? 1 });
+      if (id === 'barrage_far') rumbles.push(now);
+      return true;
+    },
+    blastInWorld: (_id: string, _x: number, _z: number, _up: number, _size: number, o: { gain: number; rate: number }) => (blows.push({ s: now, ...o }), true),
   } as unknown as AudioEngine;
   const sound = new CrisisSound(audio, () => {});
   const T = 256;
@@ -30,11 +37,11 @@ function raid(arrivals: readonly { s: number; kind: FlightKind; count?: number }
     const tick = Math.floor((ms / 1000) * TICK_RATE_HZ) + 1;
     now = ms / 1000;
     const flights = arrivals
-      .map((a, i) => ({ id: i + 1, side: 1, kind: a.kind, count: a.count ?? 1, target: { x: 50, y: 50 }, phase: 'out', legStart: a.s * TICK_RATE_HZ - 400, legEnd: a.s * TICK_RATE_HZ, x0: 0, y0: 50 * T, x1: 50.5 * T, y1: 50.5 * T }) as unknown as CrisisFlight)
+      .map((a, i) => ({ id: i + 1, side: 1, kind: a.kind, count: a.count ?? 1, target: { x: a.x ?? 50, y: 50 }, phase: 'out', legStart: a.s * TICK_RATE_HZ - 400, legEnd: a.s * TICK_RATE_HZ, x0: 0, y0: 50 * T, x1: ((a.x ?? 50) + 0.5) * T, y1: 50.5 * T }) as unknown as CrisisFlight)
       .filter((f) => tick < f.legEnd && tick > f.legStart);
     sound.update({ nowMs: ms, state: { tick }, theatre: { side: 0, flights, intercepts: [], news: [] } } as unknown as Frame, true, true, 50, 50);
   }
-  return { wail, screams };
+  return { wail, screams, blows, rumbles };
 }
 const share = (w: readonly number[], from: number, to: number) => (w.filter((s) => s >= from && s < to).length * 0.025) / (to - from);
 
@@ -57,8 +64,21 @@ for (let i = 1; i < salvo.length; i++) {
   check(salvo[i].rate !== salvo[i - 1].rate && salvo[i].x !== salvo[i - 1].x, 'two screams are the same');
 }
 
+// Twelve drones in one tick, each a flight of its own; the engine lets no two of a kind through within 120 ms.
+const THROTTLE_S = 0.12;
+const apart = (b: readonly { s: number }[]) => b.every((v, i) => !i || v.s - b[i - 1].s >= THROTTLE_S);
+const swarm = raid(Array.from({ length: 12 }, () => ({ s: 21, kind: 'drone' as const })), 30);
+check(swarm.blows.length >= 4 && swarm.blows.length <= 6, `${swarm.blows.length} blows of twelve drones`);
+check(apart(swarm.blows), 'two blows fall together');
+check(swarm.blows.every((b, i) => !i || (b.gain < swarm.blows[i - 1].gain && b.rate !== swarm.blows[i - 1].rate)), 'the blows of a wave are all the same');
+check(swarm.rumbles.length === 1 && swarm.rumbles[0] > swarm.blows.at(-1)!.s, `${swarm.rumbles.length} rumbles after a wave`);
+// Two places at once share the ear.
+const both = raid([50, 90].flatMap((x) => [1, 2, 3, 4].map(() => ({ s: 21, kind: 'cruise' as const, x }))), 30);
+check(both.blows.length === 8 && apart(both.blows), `${both.blows.length} blows at two places, or two of them together`);
+check(raid([{ s: 21, kind: 'ballistic' }], 30).rumbles.length === 0, 'a single missile rumbles');
+
 if (failures.length) {
   for (const f of failures) console.error(`FAIL ${f}`);
   process.exit(1);
 }
-console.log(`raid sound: siren ${total.toFixed(1)} of 90 s, ${salvo.length} screams over ${(salvo[2].s - salvo[0].s).toFixed(2)} s`);
+console.log(`raid sound: siren ${total.toFixed(1)} of 90 s, ${salvo.length} screams over ${(salvo[2].s - salvo[0].s).toFixed(2)} s, ${swarm.blows.length} blows of twelve drones over ${(swarm.blows.at(-1)!.s - swarm.blows[0].s).toFixed(2)} s`);

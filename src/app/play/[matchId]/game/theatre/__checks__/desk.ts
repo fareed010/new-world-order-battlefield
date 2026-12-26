@@ -17,6 +17,7 @@ import { LinePace, OP_LINES, lineOf } from '../lines';
 import { aimNow } from '../aimNow';
 import { HostWatch, StrikeWatch } from '../strikes';
 import { nextStep, targetsOf } from '../nextStep';
+import { planAttack } from '../preview';
 import { movedShares, panelOf } from '../panels';
 import { crisisFor, middleOf } from '../view';
 import { AIM_WORDS, CAUSE_WORDS, WHEEL_PHRASES } from '../words';
@@ -398,6 +399,37 @@ check(movedShares([25, 25, 25, 25, 0, 0], 0, 1) === null && movedShares([20, 20,
   t.desk.doNext();
   t.run(3);
   check(t.desk.chair === CHAIR_AIR && t.desk.hud()!.gone === null, `Z takes it back: ${t.refused.at(-1) ?? 'not refused'}`);
+}
+
+// What V rides along with: the strike just ordered from the moment the match has it, though a bot's arrives sooner, and none of a bot's while his own is under way.
+{
+  const t = table(0, CHAIR_AIR);
+  t.run(1_200);
+  let others = false;
+  for (let i = 0; i < 1_500 && !others; i++) {
+    t.run(1);
+    others = t.desk.nextRide() !== null;
+  }
+  check(others, 'a strike of the bots can be ridden along with while he has none');
+  const [target, plan] = targetsOf(t.crisis()).map(({ e }) => [e, planAttack(t.crisis(), 'drone', middleOf(e), 1)] as const).find(([, p]) => p) ?? [];
+  if (target && plan) t.desk.run({ do: 'command', cmds: [{ type: 'LAUNCH', sourceIds: plan.sourceIds, weapon: 'drone', count: 1, target: middleOf(target), targetId: target.id }] });
+  check(t.desk.strikeOrdered && t.desk.nextRide(true) === null, `an order on its way: ${t.refused.at(-1) ?? 'none'}`);
+  let ready = false;
+  let ridden = 0;
+  for (let i = 0; i < 400; i++) {
+    t.run(1);
+    const ride = t.desk.nextRide(true);
+    if (!ride) {
+      if (ridden) break;
+      continue;
+    }
+    ridden++;
+    ready ||= ride.flights[0].phase === 'ready';
+    check(ride.at.x === t.desk.nextRide()!.at.x && ride.flights.every((f) => f.kind === 'drone'), 'V takes a strike of the bots instead of his own');
+    const row = t.desk.hud()!.outgoing.find((o) => o.watch);
+    check(!row || row.what.includes('drone'), `Space takes a strike of the bots: ${row?.what} to ${row?.place}`);
+  }
+  check(ready && ridden > 40, `his strike can be ridden along with while it is made ready (${ridden} ticks)`);
 }
 
 // The end: a reason, both wills, and a number for each chair.

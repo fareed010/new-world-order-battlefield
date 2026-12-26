@@ -1242,6 +1242,8 @@ export class GameController {
   private finale: Finale | null = null;
   /** An own strike the camera follows down. */
   private strikeView: StrikeView | null = null;
+  /** Where the view was before it went to a strike. */
+  private strikeFrom: TilePos | 'map' | null = null;
   /** The key under way has just ended a ride with a strike. */
   private leftRide = false;
   private banner: VictoryBanner | null = null;
@@ -1413,8 +1415,12 @@ export class GameController {
         // The same key again goes on to a ship.
         const again = this.leftRide || !!this.strikeView?.rides;
         this.leftRide = false;
-        const ride = again ? null : this.crisis?.nextRide();
-        if (!ride) return false;
+        if (again) return false;
+        const ride = this.crisis?.nextRide(this.crisis.strikeOrdered);
+        if (!ride) {
+          if (this.crisis?.strikeOrdered) this.notice('Your strike is just leaving: press V again');
+          return !!this.crisis?.strikeOrdered;
+        }
         this.watchStrike(ride, true);
         this.notice(`You fly along with ${ride.what}`);
         return true;
@@ -4478,15 +4484,27 @@ export class GameController {
   }
 
   private watchStrike({ at, flights }: Blow, rides = false): void {
+    const from = this.strikeView ? this.strikeFrom : this.views.warMap ? 'map' : this.viewTile();
     this.flyTo(at);
+    this.strikeFrom = from;
     if (this.views.battle && this.finishTick === null) this.strikeView = new StrikeView({ x: at.x + 0.5, y: at.y + 0.5 }, flights, this.sim.state.tick, rides);
   }
 
   private stepStrikeView(now: number, still: boolean): void {
     const { battle, pilot } = this.views;
     if (!this.strikeView) return;
-    const on = !!battle && !pilot && this.finishTick === null && this.strikeView.step(now, this.sim.state.tick - 1 + this.loop.renderAlpha, this.crisis?.flights ?? [], still, battle.view);
-    if (!on) this.endStrikeView();
+    if (!battle || pilot || this.finishTick !== null) return this.endStrikeView();
+    if (this.strikeView.step(now, this.sim.state.tick - 1 + this.loop.renderAlpha, this.crisis?.flights ?? [], still, battle.view)) return;
+    // Over by itself: on to his next strike if he rode along, else back to where he was.
+    const next = this.strikeView.rides ? this.crisis?.nextRide(true) : null;
+    if (next) {
+      this.watchStrike(next, true);
+      this.notice(`On to ${next.what}`);
+      return;
+    }
+    this.endStrikeView();
+    if (this.strikeFrom === 'map') this.views.toggleGlobe();
+    else if (this.strikeFrom) this.centerOnTile(this.strikeFrom.x + 0.5, this.strikeFrom.y + 0.5);
   }
 
   /** The view is the player's again. */

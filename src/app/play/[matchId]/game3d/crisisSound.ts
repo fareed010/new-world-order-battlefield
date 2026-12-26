@@ -24,6 +24,11 @@ const SIREN = { before: 14 * TICK_RATE_HZ, wails: 7 * TICK_RATE_HZ, down: 2 * TI
 const WEIGHT: Readonly<Partial<Record<FlightKind, number>>> = { drone: 1, raid_helo: 1, cruise: 2, strike_jet: 2, ballistic: 3, hypersonic: 4 };
 /** Missiles heard coming down on one place in one salvo, and the pause between two of them (s). */
 const HOWLS = { most: 3, apart: 0.15, more: 0.25, salvoTicks: 3 * TICK_RATE_HZ } as const;
+/**
+ * Blows heard one by one at one place in one wave, however many flights brought them: the pause between any two (s), each a little
+ * fainter than the one before, and none later than `late` seconds after it fell. What is left of the wave is one low rumble after them.
+ */
+const BLOWS = { most: 6, apart: 0.16, more: 0.24, fades: 0.88, waveTicks: 3 * TICK_RATE_HZ, late: 2.4, rumble: 0.35 } as const;
 /** Drones heard at once. */
 const DRONES = 4;
 /** Tiles from the ear at which a jet is overhead, and the pause before the same one is heard again. */
@@ -60,6 +65,12 @@ interface Howls {
   lastMs: number;
   untilTick: number;
 }
+interface Wave {
+  /** Blows heard one by one so far. */
+  n: number;
+  rumbled: boolean;
+  untilTick: number;
+}
 /** One place on the ground, for what is heard there once however many are on their way. */
 const placeOf = (x: number, z: number): string => `${Math.floor(x / 8)}/${Math.floor(z / 8)}`;
 
@@ -67,6 +78,10 @@ export class CrisisSound {
   private readonly tracks = new Map<number, Heard>();
   private readonly alarms = new Map<string, Alarm>();
   private readonly howls = new Map<string, Howls>();
+  private readonly waves = new Map<string, Wave>();
+  /** What came down in this tick, and when the last blow is heard, wherever it falls: two at one moment are one to the ear. */
+  private readonly fallen: CrisisFlight[] = [];
+  private lastBlowMs = -Infinity;
   private readonly point = newPoint();
   private tick = -1;
   /** Reports of a salvo that are still to come. */
@@ -93,6 +108,7 @@ export class CrisisSound {
     const quiet = !audible || this.tick < 0 || tick < this.tick || tick - this.tick > JUMP_TICKS;
     if (tick !== this.tick) {
       this.follow(frame, theatre.flights, theatre.side, tick, quiet);
+      this.strike(tick, earX, earZ);
       if (!quiet) {
         this.defend(frame, this.tick);
         this.news(frame, this.tick);
@@ -108,7 +124,7 @@ export class CrisisSound {
       const was = t?.flight;
       const left = was ? was.phase === 'ready' && f.phase !== 'ready' : f.phase === 'out' && arcs(f.kind);
       if (left && !quiet) this.leaves(f);
-      if (was?.phase === 'out' && f.phase === 'back' && f.kind === 'strike_jet' && !quiet) this.lands(was);
+      if (was?.phase === 'out' && f.phase === 'back' && f.kind === 'strike_jet' && !quiet) this.fallen.push(was);
       const now = t ?? { flight: f, seenTick: tick, howled: false, warned: false, passMs: -Infinity };
       now.flight = f;
       now.seenTick = tick;
@@ -126,11 +142,12 @@ export class CrisisSound {
     }
     for (const [id, t] of this.tracks) {
       if (t.seenTick === tick) continue;
-      if (!quiet && struck(t.flight, tick)) this.lands(t.flight);
+      if (!quiet && struck(t.flight, tick)) this.fallen.push(t.flight);
       this.tracks.delete(id);
     }
     for (const [key, a] of this.alarms) if (tick > a.untilTick + SIREN.rests) this.alarms.delete(key);
     for (const [key, h] of this.howls) if (tick > h.untilTick) this.howls.delete(key);
+    for (const [key, w] of this.waves) if (tick > w.untilTick) this.waves.delete(key);
   }
 
   private warn(f: CrisisFlight, x: number, z: number, tick: number): void {
@@ -173,14 +190,41 @@ export class CrisisSound {
     for (let i = 0; i < Math.min(f.count, SALVO); i++) this.after(i * 0.34, () => this.audio.playInWorld(sound, x, z, 1, { gain: i ? 0.75 : 1, rate: 0.95 + Math.random() * 0.1 }));
   }
 
-  private lands(f: CrisisFlight): void {
+  /** All that came down in this tick, the nearest first. */
+  private strike(tick: number, earX: number, earZ: number): void {
+    const { fallen } = this;
+    if (!fallen.length) return;
+    const off = (f: CrisisFlight) => Math.hypot(f.target.x - earX, f.target.y - earZ);
+    fallen.sort((a, b) => off(a) - off(b));
+    for (const f of fallen) this.lands(f, tick);
+    fallen.length = 0;
+  }
+
+  private lands(f: CrisisFlight, tick: number): void {
     const blow = BLOW[f.kind];
     if (!blow) return;
     const [x, z] = [f.target.x + 0.5, f.target.y + 0.5];
-    const many = Math.min(Math.max(1, f.count), SALVO);
-    for (let i = 0; i < many; i++)
-      this.after(i * (0.2 + Math.random() * 0.2), () => this.audio.blastInWorld(blow.sound, x + Math.random() * 2 - 1, z + Math.random() * 2 - 1, 0.3, blow.size, { gain: blow.gain * (i ? 0.75 : 1), rate: 0.92 + Math.random() * 0.14 }));
-    this.blown(x, z, blow.size * (1 + many / 2));
+    const key = placeOf(x, z);
+    const wave = this.waves.get(key) ?? { n: 0, rumbled: false, untilTick: tick + BLOWS.waveTicks };
+    this.waves.set(key, wave);
+    const count = Math.max(1, f.count);
+    for (let i = 0; i < count; i++) {
+      const at = Math.max(this.nowMs, this.lastBlowMs + (BLOWS.apart + Math.random() * BLOWS.more) * 1000);
+      if (wave.n >= BLOWS.most || at > this.nowMs + BLOWS.late * 1000) {
+        this.rumble(wave, x, z);
+        break;
+      }
+      const gain = blow.gain * BLOWS.fades ** wave.n++;
+      this.lastBlowMs = at;
+      this.after((at - this.nowMs) / 1000, () => this.audio.blastInWorld(blow.sound, x + Math.random() * 2 - 1, z + Math.random() * 2 - 1, 0.3, blow.size, { gain, rate: 0.9 + Math.random() * 0.18 }));
+    }
+    this.blown(x, z, blow.size * (1 + Math.min(count, SALVO) / 2));
+  }
+
+  private rumble(wave: Wave, x: number, z: number): void {
+    if (wave.rumbled) return;
+    wave.rumbled = true;
+    this.after(Math.max(0, this.lastBlowMs - this.nowMs) / 1000 + BLOWS.rumble, () => this.audio.playInWorld('barrage_far', x, z, 1, { gain: 0.9, rate: 0.85 }));
   }
 
   private defend(frame: Frame, since: number): void {
