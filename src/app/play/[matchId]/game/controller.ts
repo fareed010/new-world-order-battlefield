@@ -1989,7 +1989,7 @@ export class GameController {
     this.resizeObs.observe(parent);
     this.resize();
     // The constructor framed the base for a default 800x600 view: reframe it for the real screen.
-    if (this.sim.tick <= 0) this.centerOnHome();
+    if (this.sim.tick <= 0 && !this.views.openFlat()) this.centerOnHome();
 
     const frame = (now: number) => {
       this.rafId = requestAnimationFrame(frame);

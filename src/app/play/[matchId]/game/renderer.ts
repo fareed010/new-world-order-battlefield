@@ -1198,7 +1198,47 @@ function drawHpBar(ctx: CanvasRenderingContext2D, cx: number, top: number, w: nu
 
 /** Structure art key; a structure whose file is missing (or still loading) uses the primitive box. */
 function structureKey(typeId: string): string {
-  return `structures/${typeId}`;
+  return `structures/${THEATRE_ART[typeId]?.of ?? typeId}`;
+}
+
+/** The bases of World Crisis are drawn with the buildings of the same trade, `size` times as large to fill their own ground. */
+const THEATRE_ART: Readonly<Record<string, { of: string; size: number }>> = {
+  air_base: { of: 'airfield', size: 1.4 },
+  forward_base: { of: 'airfield', size: 1 },
+  naval_base: { of: 'naval_yard', size: 1 },
+  fleet_anchorage: { of: 'naval_yard', size: 1 },
+  army_base: { of: 'war_factory', size: 0.83 },
+  missile_garrison: { of: 'superweapon_site', size: 0.83 },
+  command_centre: { of: 'tech_center', size: 1.5 },
+  early_radar: { of: 'radar_tower', size: 1 },
+  oil_terminal: { of: 'oil_derrick', size: 1 },
+  sea_post: { of: 'radar', size: 0.5 },
+};
+
+const sizedArt = new WeakMap<SpriteMeta, Map<number, SpriteMeta>>();
+
+function structureMeta(typeId: string): SpriteMeta | null {
+  const meta = spriteMeta(structureKey(typeId));
+  const size = THEATRE_ART[typeId]?.size ?? 1;
+  if (!meta || size === 1) return meta;
+  let sizes = sizedArt.get(meta);
+  if (!sizes) sizedArt.set(meta, (sizes = new Map()));
+  let own = sizes.get(size);
+  if (!own) sizes.set(size, (own = { ...meta, w: meta.w * size, h: meta.h * size, ax: meta.ax * size, ay: meta.ay * size }));
+  return own;
+}
+
+const sizedSprites = new WeakMap<Sprite, Map<SpriteMeta, Sprite>>();
+
+function structureSprite(typeId: string, color: string, variant: 'normal' | 'grey' = 'normal'): Sprite | null {
+  const spr = getSprite(structureKey(typeId), color, variant);
+  const meta = structureMeta(typeId);
+  if (!spr || !meta || meta === spr.meta) return spr;
+  let sizes = sizedSprites.get(spr);
+  if (!sizes) sizedSprites.set(spr, (sizes = new Map()));
+  let own = sizes.get(meta);
+  if (!own) sizes.set(meta, (own = { canvas: spr.canvas, meta, scale: (spr.scale * spr.meta.w) / meta.w }));
+  return own;
 }
 
 function drawStructure(inp: RenderInput, item: DrawItem): void {
@@ -1214,8 +1254,8 @@ function drawStructure(inp: RenderInput, item: DrawItem): void {
   const progress = e.complete ? 1 : e.buildTimeTicks > 0 ? e.constructionProgress / e.buildTimeTicks : 1;
 
   const key = structureKey(e.typeId);
-  const meta = spriteMeta(key);
-  const spr = meta ? getSprite(key, color, item.dim ? 'grey' : 'normal') : null;
+  const meta = structureMeta(e.typeId);
+  const spr = meta ? structureSprite(e.typeId, color, item.dim ? 'grey' : 'normal') : null;
   // Art still loading (first frames after a load or reload): draw nothing until it is ready, never the placeholder box.
   if (!spr && spritePending(key, color, item.dim ? 'grey' : 'normal')) {
     artPending = true;
@@ -1224,6 +1264,7 @@ function drawStructure(inp: RenderInput, item: DrawItem): void {
   const defence = !spr && inp.sim.getStructureDef(e)?.role === 'defense';
   if (spr) {
     drawStructureSprite(inp, item, spr, pT, pR, pB, pL, progress);
+    if (THEATRE_ART[e.typeId] && e.complete) drawSiteSign(inp.ctx, e.typeId, (pL.x + pR.x) / 2, (pT.y + pB.y) / 2, Math.max(9, 15 * cam.zoom), color);
   } else if (defence) {
     drawDefence(inp, item, progress);
   } else {
@@ -1288,8 +1329,7 @@ export function structureScreenBox(inp: Pick<RenderInput, 'cam' | 'sim'>, e: Rea
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, depth: pB.y };
   }
   const progress = e.complete ? 1 : e.buildTimeTicks > 0 ? e.constructionProgress / e.buildTimeTicks : 1;
-  const key = structureKey(e.typeId);
-  const meta = spriteMeta(key);
+  const meta = structureMeta(e.typeId);
   return { ...structureBox(inp, e, pT, pR, pB, pL, progress, meta, !!meta), depth: pB.y };
 }
 
@@ -1330,7 +1370,7 @@ function insideHull(hull: readonly Point[], x: number, y: number): boolean {
 
 /** Alpha channel of each rasterized sprite canvas (read once, for hit-testing). */
 const spriteAlpha = new WeakMap<HTMLCanvasElement, Uint8ClampedArray | null>();
-const spriteBody = new WeakMap<HTMLCanvasElement, number>();
+const spriteBody = new WeakMap<Sprite, number>();
 
 /**
  * First sprite-px row (from the top) where the art is a building body: at least 40% of the sprite's
@@ -1338,7 +1378,7 @@ const spriteBody = new WeakMap<HTMLCanvasElement, number>();
  */
 function spriteBodyRow(spr: Sprite): number {
   const c = spr.canvas;
-  const known = spriteBody.get(c);
+  const known = spriteBody.get(spr);
   if (known !== undefined) return known;
   const a = alphaOf(c);
   let row = 0;
@@ -1353,7 +1393,7 @@ function spriteBodyRow(spr: Sprite): number {
       }
     }
   }
-  spriteBody.set(c, row);
+  spriteBody.set(spr, row);
   return row;
 }
 
@@ -1394,10 +1434,9 @@ export function structureHitAt(inp: Pick<RenderInput, 'cam' | 'sim' | 'colorOf'>
   const hh = (pB.y - pT.y) / 2;
   if (hw > 0 && hh > 0 && Math.abs(sx - cx) / hw + Math.abs(sy - cy) / hh <= 1) return true;
   if (!e.complete) return null;
-  const key = structureKey(e.typeId);
-  if (!spriteMeta(key)) return null;
+  if (!structureMeta(e.typeId)) return null;
   const color = inp.colorOf(e.ownerId);
-  const spr = getSprite(key, color) ?? getSprite(key, color, 'grey');
+  const spr = structureSprite(e.typeId, color) ?? structureSprite(e.typeId, color, 'grey');
   if (!spr) return null;
   const a = alphaOf(spr.canvas);
   if (!a) return null;
@@ -1734,14 +1773,8 @@ function drawStructurePrimitive(inp: RenderInput, item: DrawItem, progress: numb
 
   const topCx = (T.x + B.x) / 2;
   const topCy = (T.y + B.y) / 2 - h;
-  if (def && sim.config.theatre) {
-    ctx.beginPath();
-    ctx.arc(topCx, topCy, 17 * z, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(6,11,18,0.8)';
-    ctx.fill();
-    ctx.fillStyle = '#f8fafc';
-    siteGlyph(ctx, e.typeId, topCx, topCy, 10 * z);
-  } else if (def && z >= 0.7) {
+  if (def && sim.config.theatre) drawSiteSign(ctx, e.typeId, topCx, topCy, 17 * z, null);
+  else if (def && z >= 0.7) {
     setFont(ctx, 'label', Math.round(15 * z));
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -1751,6 +1784,21 @@ function drawStructurePrimitive(inp: RenderInput, item: DrawItem, progress: numb
     ctx.fillText(initials(def.name), topCx, topCy);
   }
   ctx.restore();
+}
+
+/** What a base of World Crisis is for, over it; `ring` = whose it is, where the building itself is too small to show. */
+function drawSiteSign(ctx: CanvasRenderingContext2D, typeId: string, x: number, y: number, r: number, ring: string | null): void {
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(6,11,18,0.85)';
+  ctx.fill();
+  if (ring) {
+    ctx.strokeStyle = ring;
+    ctx.lineWidth = Math.max(1.5, r * 0.2);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#f8fafc';
+  siteGlyph(ctx, typeId, x, y, r * 0.6);
 }
 
 /** Selection box, construction/HP bars, capture ring, repair badge and tool hover for a structure. */
@@ -2909,7 +2957,7 @@ const DECOR_SPRITES: readonly string[] = [
 /** Per map (keyed by its tile array): decor sprite index per tile, -1 = none. Terrain never changes. */
 const decorMaps = new WeakMap<Uint8Array, Int8Array>();
 
-function decorMap(st: SimState): Int8Array {
+function decorMap(st: SimState, desert: boolean): Int8Array {
   const tiles = st.tiles;
   const hit = decorMaps.get(tiles);
   if (hit) return hit;
@@ -2934,7 +2982,7 @@ function decorMap(st: SimState): Int8Array {
       let idx = -1;
       if (border && r < 15) idx = 6 + (pick & 1); // boulders on rock/grass borders
       else if (!clear) continue;
-      else if (r >= 15 && r < 40) idx = pick; // trees ~2.5%
+      else if (r >= 15 && r < 40) idx = desert ? (r < 22 ? 4 + (pick & 1) : -1) : pick; // trees ~2.5%, a few bushes where none grow
       else if (r >= 40 && r < 80) idx = 4 + (pick & 1); // bushes ~4%
       out[y * W + x] = idx;
     }
@@ -2958,7 +3006,7 @@ function coveredByStructure(inp: RenderInput, x: number, y: number, visible: boo
 function collectDecor(inp: RenderInput, r: ViewArea): void {
   if (!manifestReady()) return;
   const st = inp.sim.state;
-  const map = decorMap(st);
+  const map = decorMap(st, inp.sim.config.theatre !== undefined);
   const W = st.width;
   for (let y = r.y0; y <= r.y1; y++) {
     for (let x = r.rowX0[y]; x <= r.rowX1[y]; x++) {

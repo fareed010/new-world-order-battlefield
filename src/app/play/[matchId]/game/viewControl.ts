@@ -5,6 +5,7 @@
  */
 
 import { SUBTILES_PER_TILE, type Entity, type LocalCommand, type Simulation } from '@/engine';
+import { theatreFor } from '@/config/theatre';
 import type { EntityId, PlayerId, TilePos } from '@/shared/types';
 import type { BattleView } from '../game3d/BattleView';
 import { PX_PER_TILE } from '../game3d/commandCamera';
@@ -28,10 +29,20 @@ import { CALL_ALL, SQUAD_ORDERS, Squad, type SquadOrder } from './squad';
 /** Why there is no such view: switched off by the player, or beyond this browser. */
 const without3D = (what: string) => (hasWebGL2() ? `${what} the 3D battlefield (Menu: Graphics)` : 'This browser cannot show the 3D battlefield');
 
+/** The middle of the sea lanes a theatre is fought over. */
+function watersMiddle(sim: Simulation): { x: number; y: number } | null {
+  const lanes = theatreFor(sim.config)?.lanes;
+  if (!lanes?.length) return null;
+  const mean = (of: (l: NonNullable<typeof lanes>[number]) => number) => lanes.reduce((sum, l) => sum + of(l), 0) / lanes.length;
+  return { x: mean((l) => l.x), y: mean((l) => l.y) };
+}
+
 export type ViewKind = 'globe' | 'command' | PilotMode;
 
 /** Zoom limits of the logical camera: the 2D battlefield, and how close the 3D one comes. */
 const FLAT_ZOOM = { min: 0.5, max: 2 } as const;
+/** World Crisis without the 3D battlefield: how far out it goes, and how it opens, over the water between the two shores. */
+const FLAT_THEATRE = { min: 0.2, max: 2, opens: 0.3, phone: 0.22 } as const;
 const NEAREST_ZOOM = 3.6;
 /** Zoom the battle opens at, and comes back to from orbit or from a unit. */
 const BATTLE_ZOOM = { wide: 1.65, phone: 1.2 } as const;
@@ -381,8 +392,17 @@ export class ViewControl {
   clampZoom(zoom: number): number {
     const { viewW, viewH } = this.host.cam;
     const free = clearRect(this.host.cam);
-    const { min, max } = this.battle ? { min: (this.crisisOn && this.battle.theatreZoom({ w: free.x1 - free.x0, h: free.y1 - free.y0 }, viewH)) || this.battle.globeZoom(viewW, viewH), max: NEAREST_ZOOM } : FLAT_ZOOM;
+    const { min, max } = this.battle ? { min: (this.crisisOn && this.battle.theatreZoom({ w: free.x1 - free.x0, h: free.y1 - free.y0 }, viewH)) || this.battle.globeZoom(viewW, viewH), max: NEAREST_ZOOM } : this.crisisOn ? FLAT_THEATRE : FLAT_ZOOM;
     return Math.min(max, Math.max(min, zoom));
+  }
+
+  /** The first picture of a World Crisis without the 3D battlefield: both shores. False where the base comes first. */
+  openFlat(): boolean {
+    const { cam, sim } = this.host;
+    if (this.battle || !this.crisisOn) return false;
+    cam.zoom = cam.viewW < 640 ? FLAT_THEATRE.phone : FLAT_THEATRE.opens;
+    this.goOver(watersMiddle(sim));
+    return true;
   }
 
   /** The battle's first picture: down from orbit to the base. */
