@@ -11,10 +11,10 @@ function Will({ countryId, will, aim, own, compact }: { countryId: string; will:
   const tone = percent <= 25 ? 'err' : percent <= 50 ? 'warn' : own ? 'ok' : 'main';
   const name = getCountry(countryId).name;
   return (
-    <div className={`flex min-w-0 flex-col gap-[5px] ${compact ? 'w-[60px]' : 'w-[116px]'}`} title={`${name}: ${percent}% of the will to fight is left. At zero the war is lost.${aim ? ` War aim: ${aim.name}, ${Math.round(aim.share * 100)}%.` : ''}`}>
-      <div className="flex items-center gap-1.5">
-        <NationEmblem nation={countryId} size={compact ? 15 : 18} />
-        <Figure className={compact ? '' : 'text-[24px]'} tone={percent <= 25 ? 'err' : compact && percent <= 50 ? 'warn' : undefined}>
+    <div className={`flex min-w-0 flex-col gap-[5px] ${compact ? 'w-[52px] shrink-0' : 'w-[116px]'}`} title={`${name}: ${percent}% of the will to fight is left. At zero the war is lost.${aim ? ` War aim: ${aim.name}, ${Math.round(aim.share * 100)}%.` : ''}`}>
+      <div className={`flex items-center ${compact ? 'gap-1' : 'gap-1.5'}`}>
+        <NationEmblem nation={countryId} size={compact ? 14 : 18} />
+        <Figure size={compact ? 's' : undefined} className={compact ? '' : 'text-[24px]'} tone={percent <= 25 ? 'err' : compact && percent <= 50 ? 'warn' : undefined}>
           {percent}%
         </Figure>
         {!compact && <Meter share={will / 1000} tone={tone} className="ml-auto w-10" />}
@@ -31,12 +31,12 @@ export default function CrisisTop({ crisis, compact = false }: { crisis: CrisisH
     <div className={`${STRIP} flex items-center ${compact ? 'h-11 min-w-0 gap-2 pl-5 pr-3' : 'h-[56px] gap-3 pl-6 pr-4'}`} style={edge(nationAccent(own))}>
       <Will countryId={own} will={crisis.will[0]} aim={crisis.aim} own compact={compact} />
       <Will countryId={foe} will={crisis.will[1]} aim={crisis.foeAim} own={false} compact={compact} />
-      <div className={`flex min-w-0 flex-col gap-[5px] ${compact ? 'w-[62px]' : 'w-[100px]'}`} title="The money this chair can spend">
-        <Figure className={compact ? '' : 'text-[24px]'}>{crisis.purse}</Figure>
+      <div className={`flex min-w-0 flex-col gap-[5px] ${compact ? 'w-[50px]' : 'w-[100px]'}`} title="The money this chair can spend">
+        <Figure size={compact ? 's' : undefined} className={compact ? '' : 'text-[24px]'}>{crisis.purse}</Figure>
         <HudFact className="truncate">{compact ? 'Purse' : crisis.treasury ? `Treasury ${crisis.treasury}` : 'Treasury'}</HudFact>
       </div>
-      <div className={`flex flex-col gap-[5px] ${compact ? 'w-[38px]' : 'w-[46px]'}`} title="When the time is up, the side with more will wins">
-        <Figure className={compact ? '' : 'text-[24px]'}>{clock(crisis.secondsLeft)}</Figure>
+      <div className={`flex flex-col gap-[5px] ${compact ? 'w-[34px] shrink-0' : 'w-[46px]'}`} title="When the time is up, the side with more will wins">
+        <Figure size={compact ? 's' : undefined} className={compact ? '' : 'text-[24px]'}>{clock(crisis.secondsLeft)}</Figure>
         <HudFact className="truncate">Left</HudFact>
       </div>
     </div>
