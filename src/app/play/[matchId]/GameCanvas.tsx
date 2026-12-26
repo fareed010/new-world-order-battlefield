@@ -558,7 +558,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // B toggles the Players drawer, with the same text-field / button guards as Enter.
   // Not under the Defeat / Connection-lost cards either: the panel would sit on top of them.
   const riding = hud.view?.kind === 'third' || hud.view?.kind === 'first';
-  const hudFolded = !!hud.view && (finished ? holding && ctrl.finaleMs > 0 : riding || hud.view.kind === 'globe' || hud.view.opening);
+  const hudFolded = !!hud.view && (finished ? holding && ctrl.finaleMs > 0 : riding || (hud.view.kind === 'globe' && !crisis) || hud.view.opening);
   /** The end of the battle, or of this player's part in it: it has the screen to itself. */
   const resultsUp = connectionLost || showDefeat || (finished && !dismissedResults) || !!forfeit;
   // A card or dialog over the battlefield needs the mouse a ridden unit holds.
@@ -1122,7 +1122,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // A President finds teammates' suggestions in the chat strip, with a button to the drawer.
   const openPlayersFromChat = hud.diplomacy?.canAct && hud.seat.shared ? openDiplomacy : undefined;
   const goToTile = (at: { x: number; y: number }) => {
-    ctrl.centerOnTile(at.x + 0.5, at.y + 0.5);
+    ctrl.lookAt(at);
     canvasRef.current?.focus({ preventScroll: true });
   };
   const openCabinet = () => {
@@ -1173,7 +1173,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         {hud.view && !hud.view.opening && (finished ? dismissedResults : !hud.localDefeated) && !connectionLost && !forfeit && !backConfirmShown && !(narrow && (mapOpen || hud.talkOpen || hud.crisis?.panel) && !riding && !hudFolded) && (
           // On a phone the open map stands where these buttons do.
           <div inert={hud.controlsOpen} style={{ zoom: narrow ? 1 : riding ? rideScale : scale }} className={`absolute z-[6] ${narrow ? (riding ? 'right-2 top-2 z-20' : 'right-2 top-1/2 -translate-y-1/2 short:top-[42%]') : riding ? 'right-3 top-3' : tight ? 'left-[max(50%,620px)] top-3 -translate-x-1/2 max-[1159px]:z-[4] max-[1159px]:left-auto max-[1159px]:right-3 max-[1159px]:top-[68px] max-[1159px]:translate-x-0' : 'left-[max(50%,696px)] top-3 -translate-x-1/2'}`}>
-            <ViewSwitch view={hud.view} views={ctrl.views} compact={narrow || tight} column={narrow && !riding} watching={finished} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
+            <ViewSwitch crisis={crisis} view={hud.view} views={ctrl.views} compact={narrow || tight} column={narrow && !riding} watching={finished} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
           </div>
         )}
         {touch && riding && hud.view && !hud.view.fallen && !hud.deck.armed && !finished && <TouchDrive view={hud.view} views={ctrl.views} onBuild={() => ctrl.stepDeck()} />}

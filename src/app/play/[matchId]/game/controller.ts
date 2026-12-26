@@ -1334,6 +1334,7 @@ export class GameController {
           place: (typeId) => this.startPlacement(typeId, true),
           look: () => this.viewTile(),
           goTo: (at, ids) => this.goTo(at, ids),
+          cue: (what) => getAudio().playUi(what === 'talk' ? 'ui_talk' : 'ui_request'),
         })
       : null;
     this.memory = new FogMemory(this.localNationId);
@@ -1343,6 +1344,7 @@ export class GameController {
       seatId: localSeatId,
       nationId: this.localNationId,
       cam: this.cam,
+      aiming: () => !!this.crisis?.armedCard,
       canvas: () => this.canvas,
       send: (cmd) => this.canSend() && gateCommand(this.sim, this.localSeatId, this.localNationId, cmd) === null && this.loop.issue(cmd),
       lag: () => this.loop.lag,
@@ -3603,7 +3605,7 @@ export class GameController {
     if (!this.canvas) return;
     let cursor = '';
     if (this.views.pilot) cursor = this.views.mourning ? 'default' : 'none';
-    else if (this.views.kind === 'globe') cursor = 'zoom-in';
+    else if (this.views.kind === 'globe') cursor = this.crisis?.armedCard ? 'crosshair' : 'zoom-in';
     else if (this.mode !== 'normal') cursor = this.toolHover()?.valid ? 'pointer' : 'not-allowed';
     else if (order) cursor = order.kind === 'attack' ? 'crosshair' : order.kind === 'capture' ? 'pointer' : 'move';
     if (this.canvas.style.cursor !== cursor) this.canvas.style.cursor = cursor;
@@ -4413,9 +4415,21 @@ export class GameController {
     return { x: Math.max(0, Math.min(width - 1, t.x)), y: Math.max(0, Math.min(height - 1, t.y)) };
   }
 
+  /** The view goes to a place on the battlefield, down from the map of the theatre too. */
+  lookAt(at: TilePos): void {
+    if (this.views.away) this.views.toCommand({ x: at.x + 0.5, y: at.y + 0.5 });
+    else this.centerOnTile(at.x + 0.5, at.y + 0.5);
+  }
+
+  /** The tile under a point of the canvas, on the battlefield or on the map of the theatre. */
+  private tileUnder(sx: number, sy: number): TilePos {
+    const p = this.views.warMap ? this.views.battle?.placeOnGlobe(sx, sy) : null;
+    return p ? { x: Math.floor(p.x), y: Math.floor(p.y) } : screenToTile(this.cam, sx, sy);
+  }
+
   /** Shows a place and selects what stands there. */
   private goTo(at: TilePos, ids?: readonly number[]): void {
-    this.centerOnTile(at.x + 0.5, at.y + 0.5);
+    this.lookAt(at);
     if (!ids?.length) return;
     this.selection.clear();
     for (const id of ids) if (this.sim.getEntity(id)) this.selection.add(id);
@@ -4424,7 +4438,7 @@ export class GameController {
   /** A click on the battlefield while a card of a chair is armed. */
   private aimCrisis(sx: number, sy: number, touch: boolean): boolean {
     if (!this.crisis?.armedCard) return false;
-    const t = screenToTile(this.cam, sx, sy);
+    const t = this.tileUnder(sx, sy);
     if (this.inMap(t)) this.crisis.aimAt(t, touch);
     this.uiListener?.();
     return true;
@@ -4461,7 +4475,7 @@ export class GameController {
     if (open === this.talkOpen || (open && this.finishTick !== null)) return;
     this.talkOpen = open;
     if (open) {
-      const t = this.mouse.inside && !this.mouse.overHud && !this.touchInput ? screenToTile(this.cam, this.mouse.x, this.mouse.y) : null;
+      const t = this.mouse.inside && !this.mouse.overHud && !this.touchInput ? this.tileUnder(this.mouse.x, this.mouse.y) : null;
       this.talkAt = t && this.inMap(t) ? t : this.viewTile();
     }
     this.uiListener?.();
@@ -4691,7 +4705,7 @@ export class GameController {
     this.mouse.overHud = !!this.canvas && ev.target !== this.canvas;
     this.mouse.shift = ev.shiftKey;
     this.mouseMovedMs = performance.now();
-    if (this.crisis?.armedCard) this.crisis.hover(this.mouse.overHud ? null : screenToTile(this.cam, p.x, p.y));
+    if (this.crisis?.armedCard) this.crisis.hover(this.mouse.overHud ? null : this.tileUnder(p.x, p.y));
     if (this.panDrag) {
       this.panCameraBy(this.panDrag.x - p.x, this.panDrag.y - p.y);
       this.panDrag = { x: p.x, y: p.y };
@@ -4930,6 +4944,7 @@ export class GameController {
    * enemy to order them (move / attack); tap elsewhere to clear; press and hold to clear.
    */
   private tap(sx: number, sy: number, long: boolean): void {
+    if (this.views.warMap && this.aimCrisis(sx, sy, true)) return;
     if (!this.views.commanding) return;
     if (this.pingArmed) {
       this.firePingAt(sx, sy);
@@ -5171,6 +5186,12 @@ export class GameController {
       // Fly over the largest fight there is to see, the player's own first (the HUD's 'Space: go there' chip names it when it has an alert);
       // to the place of an alert only while nobody fights.
       // A map ping newer than that alert wins (playtest 10: an ally's ping off-screen could not be found).
+      const blow = this.crisis?.nextBlow();
+      if (blow) {
+        this.lookAt(blow);
+        ev.preventDefault();
+        return;
+      }
       const chip = this.spaceChip();
       const a = chip ? (this.audio.alerts.find((x) => x.id === chip.id) ?? null) : this.latestPlacedAlert();
       const ping = this.latestPing();

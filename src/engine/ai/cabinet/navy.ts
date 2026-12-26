@@ -1,5 +1,5 @@
 /** The Navy's program: one group holds the lane that matters, one stays with the carrier; damaged ships go home, and mines help the weaker. */
-import { CHAIR_NAVY, LANE_WEIGHTS, MINES, STOCK, chairIndex } from '@/config/theatre';
+import { AIM_COUNT_FROM_TICK, CHAIR_NAVY, LANE_WEIGHTS, MINES, STOCK, chairIndex } from '@/config/theatre';
 import type { EntityId, TilePos } from '@/shared/types';
 import type { Entity } from '../../types';
 import { loadOf } from '../../theatre/flights';
@@ -43,6 +43,9 @@ function go(ctx: ChairContext, ships: readonly Entity[], place: Readonly<TilePos
   if (to && ships.length) ctx.issue({ type: 'MOVE', unitIds: ships.map((s) => s.id), target: to, attackMove });
 }
 
+/** Time in a lane does not count before AIM_COUNT_FROM_TICK: whoever sails at once only meets every missile of the opening there. */
+const SORTIE_FROM_TICK = AIM_COUNT_FROM_TICK - 2_400;
+
 function stations(ctx: ChairContext, ships: readonly Entity[]): void {
   const { view, plan } = ctx;
   const carrier = ships.find((s) => s.typeId === 'carrier');
@@ -58,7 +61,7 @@ function stations(ctx: ChairContext, ships: readonly Entity[]): void {
   }
   const group = ships.filter((s) => s !== carrier && s !== escort);
   const wish = asked(view, CHAIR_NAVY, 'hold') ?? asked(view, CHAIR_NAVY, 'cover');
-  const seaAim = plan.aim === 'strait' || plan.aim === 'blockade' || plan.aim === 'foothold';
+  const seaAim = view.tick >= SORTIE_FROM_TICK && (plan.aim === 'strait' || plan.aim === 'blockade' || plan.aim === 'foothold');
   const income = view.def.sides[view.side].exports[0]?.laneId;
   // Whose trade goes through another lane guards that one, unless the strait is what the war is about or the enemy is taking it.
   const lane = seaAim || view.foeAim?.id === 'strait' ? view.def.lanes[0] : (view.def.lanes.find((l) => l.id === income) ?? view.def.lanes[0]);

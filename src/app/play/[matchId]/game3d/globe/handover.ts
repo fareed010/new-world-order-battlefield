@@ -15,10 +15,14 @@ const FROM = 1.3;
 const TO = 4;
 /** The same at most for a country, in Earth radii: Russia's map is large against its globe. */
 const COUNTRY = { from: 1.75, to: 2 } as const;
+/** A theatre of World Crisis is run from above as much as on the ground: its picture closes in early, so that all of it is seen as one map. */
+const THEATRE_FROM = 0.5;
 /** The world map, unrolled, is far wider than its own globe. In Earth radii: where its picture closes in, from where all of it is seen flat, and where it is a sphere. */
 const WORLD = { from: 1.75, unrolled: 3.65, to: 4.8 } as const;
 /** From this many radii over the ground the full disc fills the height of the picture, with a little space round it. */
 const FILLS = 1.85;
+/** Blend at which the view has turned from the battlefield's north-west to the north. */
+const NORTH_AT = 0.8;
 /** Share of the blend spent dissolving; the rest bends. */
 export const DISSOLVED = 0.4;
 
@@ -32,18 +36,30 @@ export interface AltitudeRange {
    * its true globe would be small: the Earth grows as it curls up, as if the camera came nearer.
    */
   readonly swell: number;
+  /** Blend at which north is up. */
+  readonly northAt: number;
 }
 
-export function handoverRange(place: Place): AltitudeRange {
+export function handoverRange(place: Place, theatre = false): AltitudeRange {
   const size = Math.max(place.width, place.height);
   const { radius } = place;
   if (spansEarth(place)) {
     const { from, unrolled, to } = WORLD;
-    return { from: from * radius, to: to * radius, bends: Math.log(unrolled / from) / Math.log(to / from), swell: to / FILLS };
+    return { from: from * radius, to: to * radius, bends: Math.log(unrolled / from) / Math.log(to / from), swell: to / FILLS, northAt: NORTH_AT };
   }
-  const from = Math.min(size * FROM, radius * COUNTRY.from);
+  const from = Math.min(size * (theatre ? THEATRE_FROM : FROM), radius * COUNTRY.from);
   const to = Math.max(from * 1.6, Math.min(size * TO, radius * COUNTRY.to));
-  return { from, to, bends: DISSOLVED, swell: Math.max(1, to / (FILLS * radius)) };
+  return { from, to, bends: DISSOLVED, swell: Math.max(1, to / (FILLS * radius)), northAt: theatre ? DISSOLVED : NORTH_AT };
+}
+
+/** Just past the dissolve: the picture is all there and still flat. */
+const THEATRE_BLEND = DISSOLVED + 0.02;
+
+/** The height from which a whole theatre fits the part of the view that no panel covers (`free`, CSS pixels). */
+export function theatreDistance(range: AltitudeRange, place: Place, free: { readonly w: number; readonly h: number }, viewH: number, fovY: number): number {
+  const least = range.from * (range.to / range.from) ** THEATRE_BLEND;
+  const pxPerTile = Math.min(free.w / place.width, free.h / place.height);
+  return Math.max(least, viewH / (2 * Math.tan(fovY / 2) * pxPerTile));
 }
 
 /** The height from which all of the Earth is in a picture this wide for its height, closed into a sphere: where a match opens. */

@@ -8,6 +8,7 @@ import {
   LANE_CLOSE_WEIGHT,
   LANE_WEIGHTS,
   MINEFIELD_LANE_WEIGHT,
+  SHORE,
   PACT_INCOME,
   PURSE_MAX,
   SERVICE_CHAIRS,
@@ -21,7 +22,8 @@ import {
 } from '@/config/theatre';
 import type { BuyCommand } from '@/shared/types';
 import { SUBTILES_PER_TILE as S, type Entity, type PlayerState } from '../types';
-import type { SideState, TheatreState } from './state';
+import { SIDES, type SideState, type TheatreState } from './state';
+import { isTroop } from './troops';
 
 export type Sides = readonly [PlayerState, PlayerState];
 
@@ -29,15 +31,22 @@ export type Sides = readonly [PlayerState, PlayerState];
 export function laneWeights(lane: LaneSpec, entities: readonly Entity[], sides: Sides, minefields: TheatreState['minefields']): [number, number] {
   const out: [number, number] = [0, 0];
   const r = lane.radius * S;
+  const shore = (lane.radius + SHORE.beyondTiles) * S;
+  const troops: [number, number] = [0, 0];
   const cx = lane.x * S + (S >> 1);
   const cy = lane.y * S + (S >> 1);
   for (const e of entities) {
     const w = e.kind === 'unit' && e.hp > 0 ? (LANE_WEIGHTS[e.typeId] ?? 0) : 0;
-    if (w === 0) continue;
+    const ashore = w === 0 && isTroop(e);
+    if (w === 0 && !ashore) continue;
     const i = e.ownerId === sides[0].id ? 0 : e.ownerId === sides[1].id ? 1 : null;
-    if (i !== null && (e.x - cx) ** 2 + (e.y - cy) ** 2 <= r * r) out[i] += w;
+    if (i === null) continue;
+    const away = (e.x - cx) ** 2 + (e.y - cy) ** 2;
+    if (ashore && away <= shore * shore) troops[i]++;
+    else if (away <= r * r) out[i] += w;
   }
   for (const m of minefields) if ((m.x - lane.x) ** 2 + (m.y - lane.y) ** 2 <= lane.radius ** 2) out[m.side] += MINEFIELD_LANE_WEIGHT;
+  for (const i of SIDES) out[i] += Math.min(SHORE.most, Math.floor(troops[i] / SHORE.units));
   return out;
 }
 

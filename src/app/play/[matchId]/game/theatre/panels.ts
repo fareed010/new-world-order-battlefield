@@ -3,6 +3,7 @@
  * raids, aims, peace and the cabinet. All are the same thing to the HUD: rows with a figure, bars and a few presses. Pure.
  */
 import {
+  GARRISON,
   AID_TIERS,
   AIM_IDS,
   ASK_CHAIRS,
@@ -29,7 +30,7 @@ import { isMuted } from '@/lib/muted';
 import { TICK_RATE_HZ, type TilePos } from '@/shared/types';
 import { GRANT_WORDS, PEACE_FROM_TICK, buildersOf, nextGrant, opsOf, type Act, type PanelKind } from './decks';
 import { targetsOf } from './nextStep';
-import { FLIGHT_WORDS, chairTitle, distance, inLane, isDown, middleOf, money, nameOf, placeName, purseOf, refusal, secondsOf, share, tileOf, type Crisis } from './view';
+import { FLIGHT_WORDS, chairTitle, distance, groundAt, inLane, isDown, middleOf, money, nameOf, placeName, purseOf, refusal, secondsOf, share, tileOf, type Crisis } from './view';
 import { AIM_WORDS, ASK_WORDS } from './words';
 
 export interface RowAct {
@@ -96,7 +97,7 @@ function states(c: Crisis): Panel {
       return {
         id: s.id,
         title: s.name,
-        note: s.envoyAt >= 0 ? `your envoy arrives in ${secondsOf(s.envoyAt - c.view.tick)} s` : s.endsAt[c.side] >= 0 ? `ends in ${secondsOf(s.endsAt[c.side] - c.view.tick)} s: win them back` : s.grant[1 - c.side] >= 2 ? 'hosts the enemy' : level > 0 ? GRANT_WORDS[level] : s.pact[c.side] ? 'trades with you' : GRANT_WORDS[0],
+        note: s.envoyAt >= 0 ? `your envoy arrives in ${secondsOf(s.envoyAt - c.view.tick)} s` : s.endsAt[c.side] >= 0 ? `ends in ${secondsOf(s.endsAt[c.side] - c.view.tick)} s: win them back` : s.grant[1 - c.side] >= 2 ? 'hosts the enemy' : level >= 2 ? `${GRANT_WORDS[level]}${troopsIn(c, i) >= GARRISON.units ? ', your troops reassure it' : `: ${GARRISON.units} of your troops there would reassure it`}` : level > 0 ? GRANT_WORDS[level] : s.pact[c.side] ? 'trades with you' : GRANT_WORDS[0],
         tone: s.grant[1 - c.side] >= 2 || s.endsAt[c.side] >= 0 ? 'err' : level >= 2 ? 'ok' : undefined,
         figure: `${own > 0 ? '+' : ''}${own}`,
         bars: [
@@ -109,6 +110,14 @@ function states(c: Crisis): Panel {
     }),
   };
 }
+
+/** Own ground troops on a neighbour's soil. */
+const troopsIn = (c: Crisis, state: number): number =>
+  c.own.filter((e) => {
+    if (e.kind !== 'unit' || e.naval || e.layer !== 'ground' || e.load || e.transportId !== null) return false;
+    const g = groundAt(c, tileOf(e));
+    return g.kind === 'state' && g.index === state;
+  }).length;
 
 const BUDGET_STEP = 5;
 /** The shares with one row moved a step, or null when that cannot be. */

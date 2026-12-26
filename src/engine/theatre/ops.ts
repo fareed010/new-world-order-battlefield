@@ -34,6 +34,7 @@ import { distSqTo, tileCentre, within, works, type Field } from './field';
 import { addFlight, knownEnemy, noteContact, pathLength, ticksFor } from './flights';
 import { overfly } from './states';
 import { otherSide, type Operation, type SideIndex } from './state';
+import { guards } from './troops';
 
 export type OpOrder = Pick<RunOpCommand, 'op' | 'stateId' | 'targetId' | 'target'>;
 
@@ -160,6 +161,7 @@ function succeed(field: Field, o: Operation): boolean {
       if (!e || e.hp <= 0 || field.sideOf(e) !== enemy) return false;
       host.cripple(e, SABOTAGE.damagePct, o.side);
       e.downUntil = tick + SABOTAGE.downTicks;
+      field.loseWill(enemy, 'bases', WILL.sabotaged);
       noteContact(field, o.side, e, own.contacts.find((c) => c.id === e.id)?.site ?? false);
       return true;
     }
@@ -210,7 +212,7 @@ function decide(field: Field, o: Operation): void {
   const { s, tick } = field;
   const enemy = otherSide(o.side);
   const spying = o.op === 'influence' || o.op === 'sabotage';
-  const chance = OPS[o.op].chancePct - (spying && s.sides[enemy].guardUntil > tick ? COUNTER_SPY.lessPct : 0);
+  const chance = OPS[o.op].chancePct - (spying && s.sides[enemy].guardUntil > tick ? COUNTER_SPY.lessPct : 0) - (o.op === 'sabotage' ? guards(field, enemy, o.target) : 0);
   const caught = s.prng.nextInt(100) >= chance;
   const ok = !caught && succeed(field, o);
   field.tell(o.side, chairOf(o), ok ? 'op_done' : 'op_failed', { ...o.target, id: o.op });

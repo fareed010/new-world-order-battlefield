@@ -374,8 +374,12 @@ export const PARKED_HOLD_MS = 45_000;
  * 103: (globe loop 127) World Crisis has neighbours and spies: envoys, aid, pacts and warnings move how states stand, which opens
  *     and closes their sky and bases; raids, satellites, tracing, influence, false launchers and counter-spies. Losses take less
  *     will, 'disarm' and 'coalition' ask for less. Other matches play as before.
+ * 104: (globe loop 130) World Crisis is balanced for every chair: neighbours that host the enemy cost will, more where his troops
+ *     stand guard, and build their bases again; troops hold the shore of a sea lane, mend bases and spot raids; raids cost will,
+ *     batteries hardly any, influence moves more. The bots wait with their ships, choose aims by what they can reach and keep their
+ *     troops off ground where nobody asked them. Other matches play as before.
  */
-export const SIM_VERSION = 103;
+export const SIM_VERSION = 104;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

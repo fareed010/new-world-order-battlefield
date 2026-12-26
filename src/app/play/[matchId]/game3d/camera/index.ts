@@ -235,7 +235,7 @@ class Rig implements CameraRig {
     const blend = modules.globe?.blendAt(distance * Math.sin(pitch)) ?? 0;
     // Straight down on the finished globe, so that all of it is in the picture.
     pitch = MathUtils.lerp(pitch, Math.max(pitch, GLOBE_PITCH), MathUtils.smoothstep(blend, 0.45, 1));
-    const azimuth = MathUtils.degToRad(MathUtils.lerp(AZIMUTH.battlefield, AZIMUTH.globe, MathUtils.smoothstep(blend, 0, 0.8)));
+    const azimuth = MathUtils.degToRad(MathUtils.lerp(AZIMUTH.battlefield, AZIMUTH.globe, MathUtils.smoothstep(blend, 0, modules.globe?.northAt ?? 0.8)));
     const flat = Math.cos(pitch) * distance;
     this.at.set(this.x + Math.cos(azimuth) * flat, this.ground + Math.sin(pitch) * distance, this.z + Math.sin(azimuth) * flat);
     this.at.y = Math.max(this.at.y, this.floor(this.at.x, this.at.z) + 0.5, this.solid(this.at.x, this.at.z));

@@ -90,15 +90,15 @@ function leak(parts: readonly { kind: StockId; count: number; from: Readonly<Til
   return left;
 }
 
-/** The best attack these sources can make now that takes at least `leastPct` of its target, or null. `only`: just this enemy, or what is near a tile. */
-export function planStrike(ctx: ChairContext, sources: readonly Entity[], sharePct: number, leastPct: number, only: { id?: EntityId; at?: TilePos; not?: readonly StockId[] } = {}): Strike | null {
+/** The best attack these sources can make now that takes at least `leastPct` of its target, or null. `only`: just this enemy, or what is near a tile, and what to leave out. */
+export function planStrike(ctx: ChairContext, sources: readonly Entity[], sharePct: number, leastPct: number, only: { id?: EntityId; at?: TilePos; not?: readonly StockId[]; skip?: ReadonlySet<EntityId> } = {}): Strike | null {
   const { view, rng } = ctx;
   const known = batteries(ctx);
   const from = sources.map((e) => ({ e, at: tileOf(e) }));
   let best: Strike | null = null;
   let bestScore = 0;
   for (const c of view.contacts) {
-    if ((only.id !== undefined && c.id !== only.id) || (only.at && !near(c, only.at, 6))) continue;
+    if ((only.id !== undefined && c.id !== only.id) || (only.at && !near(c, only.at, 6)) || only.skip?.has(c.id)) continue;
     const def = defOf(ctx, c.typeId);
     if (!def || c.typeId === 'sea_post') continue;
     const unit = techUnit(ctx, c.typeId);

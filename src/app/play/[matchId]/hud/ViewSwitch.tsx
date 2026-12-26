@@ -11,7 +11,7 @@ const VIEWS = [
 ] as const;
 
 /** Where to look from: the Earth, the battlefield, over a unit's shoulder, through its eyes. */
-export default function ViewSwitch({ view, views, compact = false, column = false, watching = false, onDone }: { view: NonNullable<HudSnapshot['view']>; views: ViewControl; compact?: boolean; column?: boolean; /** The match is over: only the Earth and the battlefield are left to look at. */ watching?: boolean; onDone: () => void }) {
+export default function ViewSwitch({ crisis = false, view, views, compact = false, column = false, watching = false, onDone }: { /** The map of the theatre stands where the globe does. */ crisis?: boolean; view: NonNullable<HudSnapshot['view']>; views: ViewControl; compact?: boolean; column?: boolean; /** The match is over: only the Earth and the battlefield are left to look at. */ watching?: boolean; onDone: () => void }) {
   const go = (id: (typeof VIEWS)[number]['id']) => {
     if (id === 'globe' || id === 'command') {
       if (view.kind === id) return;
@@ -27,7 +27,7 @@ export default function ViewSwitch({ view, views, compact = false, column = fals
   return (
     <div role="group" aria-label="View" data-keep className={`flex gap-0.5 ${column ? 'flex-col' : ''}`}>
       {VIEWS.slice(0, watching ? 2 : undefined).map((v) => (
-        <HudTab key={v.id} label={compact ? v.short : v.label} k={compact ? undefined : keyOf(v)} chosen={view.kind === v.id} aria-label={v.label} onClick={() => go(v.id)} className={compact ? 'h-11 w-[54px] px-0' : 'h-11'} />
+        <HudTab key={v.id} label={crisis && v.id === 'globe' ? (compact ? 'Map' : 'War map') : compact ? v.short : v.label} k={compact ? undefined : keyOf(v)} chosen={view.kind === v.id} aria-label={crisis && v.id === 'globe' ? 'War map' : v.label} onClick={() => go(v.id)} className={compact ? 'h-11 w-[54px] px-0' : 'h-11'} />
       ))}
     </div>
   );

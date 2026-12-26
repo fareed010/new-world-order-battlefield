@@ -60,6 +60,18 @@ function Armed({ armed, desk, touch }: { armed: NonNullable<CrisisHud['armed']>;
  * chair, its tabs change between them.
  */
 export default function ChairDeck({ crisis, desk, touch, narrow = false, onChange }: { crisis: CrisisHud; desk: CrisisDesk; touch: boolean; narrow?: boolean; onChange: () => void }) {
+  if (crisis.gone)
+    return (
+      <section aria-label="Your chair" className={`${PANEL} pointer-events-auto flex w-full flex-col gap-2 p-3`} onClick={onChange}>
+        <HudLabel tone="main" className="text-[20px]">
+          A bot has your chair
+        </HudLabel>
+        <HudFact>{crisis.gone}: you were silent for three minutes.</HudFact>
+        <HudButton icon="play" label="Take it back" k="Z" tone="go" className={`w-full justify-start ${touch ? 'h-11' : 'h-9'}`} onClick={() => desk.takeBack()} />
+      </section>
+    );
+  // Just come in: the chair is on its way.
+  if (!crisis.chair) return null;
   return (
     <section aria-label={crisis.title} className={`pointer-events-auto flex w-full flex-col gap-1.5 ${narrow ? 'short:max-w-[calc(100%-68px)]' : ''}`} onClick={onChange}>
       {crisis.armed && <Armed armed={crisis.armed} desk={desk} touch={touch} />}

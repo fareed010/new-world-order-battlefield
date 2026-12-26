@@ -9,6 +9,10 @@ export const GRANT_NEEDS: Readonly<Record<GrantLevel, number>> = Object.freeze({
 /** A grant holds until standing falls this far below what it needs; then it ends after GRANT_NOTICE_TICKS, unless the standing recovers. */
 export const GRANT_SLACK = 15;
 export const GRANT_NOTICE_TICKS = 1_200;
+/** A state whose bases are all destroyed has built them again after this long. */
+export const REBUILD_TICKS = 3_600;
+/** Ground troops of a guest: with `units` of them in a state it feels safe. It bears `slack` more before it asks him to leave, and does not blame him for strikes on his bases there. */
+export const GARRISON = Object.freeze({ units: 2, slack: 15 });
 
 /** One envoy of a side travels at a time. Each further one to the same state brings `less` less, but at least `least`. */
 export const ENVOY = Object.freeze({ ticks: 600, gain: 12, less: 3, least: 3 });

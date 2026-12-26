@@ -11,11 +11,13 @@ import {
   DRIFT_TICKS,
   ENVOY,
   FLIGHTS,
+  GARRISON,
   GRANT_NEEDS,
   GRANT_NOTICE_TICKS,
   GRANT_SLACK,
   OFFENCE,
   PACT,
+  REBUILD_TICKS,
   STANDING_MAX,
   STATE_ACTS,
   TARGET_NEAR_TILES,
@@ -32,6 +34,7 @@ import { distSqTo, tileAt, tileCentre, within, type Field } from './field';
 import { evacuate } from './flights';
 import { laneOf } from './money';
 import { SIDES, otherSide, type SideIndex, type StateState } from './state';
+import { garrisons } from './troops';
 
 const GRANTS_STEP_TICKS = 20;
 
@@ -68,7 +71,8 @@ export function struck(field: Field, side: SideIndex, at: { x: number; y: number
   const guest = aimed || field.host.state.entities.some((e) => e.kind === 'structure' && field.sideOf(e) === enemy && within(distSqTo(e, at.x, at.y), TARGET_NEAR_TILES));
   if (guest) {
     const taken = grudge(field, i, side, OFFENCE.guestStruck.here);
-    if (taken > 0 && field.s.states[i].grant[enemy] >= 2) move(field, i, enemy, -Math.floor((taken * OFFENCE.guestStruck.userPct) / 100));
+    // Where the guest's own troops stand guard, the state does not hold the strike against him.
+    if (taken > 0 && field.s.states[i].grant[enemy] >= 2 && garrisons(field)[i][enemy] < GARRISON.units) move(field, i, enemy, -Math.floor((taken * OFFENCE.guestStruck.userPct) / 100));
   } else {
     move(field, i, side, -OFFENCE.struck.here);
     moveOthers(field, i, side, -OFFENCE.struck.elsewhere);
@@ -131,7 +135,7 @@ function lanesAndPacts(field: Field): void {
 // --- grants ----------------------------------------------------------------------------------
 
 /** Whether what a side has or asks for can stand: the state likes it well enough, and does not host its enemy. */
-const holds = (n: StateState, side: SideIndex, level: GrantLevel): boolean => level === 0 || (n.standing[side] >= GRANT_NEEDS[level] - GRANT_SLACK && n.grant[otherSide(side)] < 2);
+const holds = (n: StateState, side: SideIndex, level: GrantLevel, troops = 0): boolean => level === 0 || (n.standing[side] >= GRANT_NEEDS[level] - GRANT_SLACK - (troops >= GARRISON.units ? GARRISON.slack : 0) && n.grant[otherSide(side)] < 2);
 
 function openBases(field: Field, i: number, side: SideIndex): void {
   for (const e of field.basesOf(i)) if (field.sideOf(e) === -1) field.host.transfer(e, side);
@@ -172,7 +176,15 @@ function setGrant(field: Field, i: number, side: SideIndex, level: GrantLevel): 
 
 function watchGrants(field: Field): void {
   const { s, tick } = field;
+  const troops = garrisons(field);
   s.states.forEach((n, i) => {
+    if (hasBase(field, i)) n.rebuildAt = -1;
+    else if (n.rebuildAt < 0) n.rebuildAt = tick + REBUILD_TICKS;
+    else if (tick >= n.rebuildAt) {
+      field.rebuild(i);
+      n.rebuildAt = -1;
+      field.tell(-1, CHAIR_PRESIDENT, 'rebuilt', { id: s.def.states[i].id });
+    }
     for (const side of SIDES) {
       if (n.pact[side] && n.standing[side] < 0) {
         n.pact[side] = false;
@@ -180,13 +192,13 @@ function watchGrants(field: Field): void {
       }
       if (n.grant[side] === 0) continue;
       if (n.grant[side] >= 2 && !hasBase(field, i)) setGrant(field, i, side, holds(n, side, 1) ? 1 : 0);
-      else if (holds(n, side, n.grant[side])) n.endsAt[side] = -1;
+      else if (holds(n, side, n.grant[side], troops[i][side])) n.endsAt[side] = -1;
       else if (n.endsAt[side] < 0) {
         n.endsAt[side] = tick + GRANT_NOTICE_TICKS;
         field.tell(side, CHAIR_PRESIDENT, 'grant_ending', { id: s.def.states[i].id });
       } else if (tick >= n.endsAt[side]) {
         let level = (n.grant[side] - 1) as GrantLevel;
-        while (!holds(n, side, level)) level--;
+        while (!holds(n, side, level, level >= 2 ? troops[i][side] : 0)) level--;
         // A base lost in a strike is counted as a base; this is a friend lost.
         if (n.grant[side] >= 2 && level < 2) field.loseWill(side, 'politics', WILL.grantLost);
         setGrant(field, i, side, level);

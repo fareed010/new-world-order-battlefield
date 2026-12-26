@@ -19,7 +19,7 @@ import TopActions from './TopActions';
 import { DECK_W, HUD_GAP, MINIMAP_W, STACK_QUERY } from './hudLayout';
 
 /** Where the notices begin, by how many lines of World Crisis stand over them. */
-const WARNED = ['top-[72px]', 'top-[112px]', 'top-[150px]', 'top-[188px]', 'top-[226px]', 'top-[264px]', 'top-[302px]'];
+const WARNED = ['top-[72px]', 'top-[115px]', 'top-[156px]', 'top-[197px]', 'top-[238px]', 'top-[279px]', 'top-[320px]', 'top-[361px]'];
 
 /**
  * The match HUD on wide windows, over a battlefield that fills the screen: funds and power top left,
@@ -90,7 +90,7 @@ export default function WideHud({
   onPointerUp: (e: PointerEvent) => void;
 }) {
   const stacked = useMedia(STACK_QUERY);
-  const lines = hud.crisis ? hud.crisis.incoming.length + Math.min(2, hud.crisis.asked.length) : 0;
+  const lines = hud.crisis ? hud.crisis.incoming.length + hud.crisis.outgoing.length + Math.min(2, hud.crisis.asked.length) : 0;
   /** What is on its way comes first: the notices stand under it. */
   const warnings = WARNED[Math.min(lines, WARNED.length - 1)];
   const over = hud.phase === 'finished';
@@ -111,11 +111,11 @@ export default function WideHud({
           {hud.crisis ? <CrisisTop crisis={hud.crisis} /> : <ResourceBar hud={hud} nationId={nationId} matchLabel={matchLabel} />}
         </HudErrorBoundary>
       </div>
-      {commanding && hud.crisis && (hud.crisis.incoming.length > 0 || hud.crisis.asked.length > 0) && (
+      {commanding && hud.crisis && (hud.crisis.incoming.length > 0 || hud.crisis.outgoing.length > 0 || hud.crisis.asked.length > 0) && (
         <div className="absolute left-1/2 top-[72px] flex w-[min(420px,34vw)] -translate-x-1/2 flex-col gap-1.5">
           <HudErrorBoundary>
-            <Incoming crisis={hud.crisis} onGo={(at) => ctrl.centerOnTile(at.x + 0.5, at.y + 0.5)} />
-            <Asked crisis={hud.crisis} onGo={(at) => ctrl.centerOnTile(at.x + 0.5, at.y + 0.5)} onChair={(chair) => ctrl.crisis?.setChair(chair)} />
+            <Incoming crisis={hud.crisis} onGo={(at) => ctrl.lookAt(at)} />
+            <Asked crisis={hud.crisis} onGo={(at) => ctrl.lookAt(at)} onChair={(chair) => ctrl.crisis?.setChair(chair)} />
           </HudErrorBoundary>
         </div>
       )}
@@ -175,7 +175,7 @@ export default function WideHud({
         </div>
       )}
       <div className={`absolute bottom-3 left-3 flex gap-2 ${stacked ? 'flex-col-reverse' : 'items-end'}`}>
-        <HudErrorBoundary>{minimap}</HudErrorBoundary>
+        {!(hud.crisis && hud.view?.kind === 'globe') && <HudErrorBoundary>{minimap}</HudErrorBoundary>}
         <div style={{ width: `min(480px, calc(100vw - ${2 * HUD_GAP + 8 + DECK_W + (stacked ? 0 : MINIMAP_W + 8)}px))` }}>
           <HudErrorBoundary>
             <CommandBar

@@ -20,8 +20,8 @@ const BLAST_MS = 1600;
 const BURST_MS = 500;
 /** Every so many points of a frontier are enough from up here. */
 const STEP = 6;
-/** Pixels a tile must measure for the names of bases and small countries. */
-export const CLOSE = 3.4;
+/** Pixels a tile must measure for the names of open lanes. */
+const CLOSE = 3.4;
 
 interface Blast {
   x: number;
@@ -222,8 +222,68 @@ export class CrisisMap {
       ctx.lineTo(spot.x + d, spot.y + d);
       ctx.stroke();
     });
-    for (const c of theatre.contacts) this.sign(ctx, at, c.x, c.y, '?', '#ffb648', amount * Math.max(0.35, 1 - (frame.state.tick - c.tick) / 1800));
     for (const c of theatre.crews) this.sign(ctx, at, c.x, c.y, '+', '#7dffb0', amount);
+  }
+
+  /**
+   * Every base by what it is, on both sides, and whatever is known of the enemy's ships and launchers; the enemy's are pushed to
+   * `marks`, so that a press near one means it. One that is out of action is crossed out, a damaged one has its bar.
+   */
+  sites(ctx: CanvasRenderingContext2D, frame: Frame, theatre: CrisisFrame, at: Projector, amount: number, scale: number, put: (x: number, y: number, tileX: number, tileY: number) => void): void {
+    const { spot } = this;
+    const own = frame.colorOf(frame.state.players[theatre.side].id);
+    const foe = frame.colorOf(frame.state.players[1 - theatre.side].id);
+    const big = Math.max(6.5, Math.min(11, scale * 2.4));
+    const draw = (typeId: string, x: number, y: number, color: string, alpha: number, hp: number, hidden: boolean) => {
+      at.tile(x, y, 0, spot);
+      if (spot.shown < 0.05) return;
+      const small = SMALL.has(typeId);
+      const r = small ? big * 0.62 : big;
+      ctx.globalAlpha = amount * spot.shown * alpha;
+      ctx.beginPath();
+      if (hidden) {
+        ctx.moveTo(spot.x, spot.y - r * 1.25);
+        ctx.lineTo(spot.x + r * 1.25, spot.y);
+        ctx.lineTo(spot.x, spot.y + r * 1.25);
+        ctx.lineTo(spot.x - r * 1.25, spot.y);
+        ctx.closePath();
+      } else if (small) ctx.arc(spot.x, spot.y, r, 0, Math.PI * 2);
+      else ctx.roundRect(spot.x - r, spot.y - r, r * 2, r * 2, 2);
+      ctx.fillStyle = 'rgba(6,11,18,0.86)';
+      ctx.fill();
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = hidden ? '#ffb648' : color;
+      ctx.stroke();
+      ctx.fillStyle = ctx.strokeStyle = hp < DOWN ? 'rgba(200,205,212,0.55)' : hidden ? '#ffb648' : color;
+      glyph(ctx, typeId, spot.x, spot.y, r * 0.66);
+      if (hp < DOWN) {
+        ctx.strokeStyle = '#ff6a4d';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(spot.x - r * 0.8, spot.y + r * 0.8);
+        ctx.lineTo(spot.x + r * 0.8, spot.y - r * 0.8);
+        ctx.stroke();
+      }
+      if (hp < 95 && !small) {
+        ctx.fillStyle = 'rgba(6,11,18,0.86)';
+        ctx.fillRect(spot.x - r, spot.y + r + 2, r * 2, 3);
+        ctx.fillStyle = hp < DOWN ? '#ff6a4d' : hp < 70 ? '#ffb648' : '#7dffb0';
+        ctx.fillRect(spot.x - r, spot.y + r + 2, (r * 2 * hp) / 100, 3);
+      }
+    };
+    // The small ones first: a battery stands beside what it guards.
+    for (const pass of [true, false]) {
+      for (const c of theatre.contacts) {
+        if (SMALL.has(c.typeId) !== pass) continue;
+        const wide = c.site ? 1.5 : 0.5;
+        draw(c.typeId, c.x + wide, c.y + wide, foe, c.site ? 1 : Math.max(0.4, 1 - (frame.state.tick - c.tick) / 1800), c.hpPct, !c.site);
+        put(spot.x, spot.y, c.x, c.y);
+      }
+      for (const e of frame.structures) {
+        if (SMALL.has(e.typeId) !== pass || !e.complete || (e.ownerId && e.ownerId !== frame.localNationId)) continue;
+        draw(e.typeId, e.x / SUBTILES_PER_TILE + e.tileW / 2, e.y / SUBTILES_PER_TILE + e.tileH / 2, e.ownerId ? own : '#cfc8b4', e.ownerId ? 1 : 0.6, (e.hp * 100) / e.maxHp, false);
+      }
+    }
   }
 
   private sign(ctx: CanvasRenderingContext2D, at: Projector, x: number, y: number, text: string, color: string, alpha: number): void {
@@ -321,27 +381,74 @@ export class CrisisMap {
       else if (scale >= CLOSE) write(l.name, x, y, 15, '#bdeaff', alpha);
     });
     for (const c of this.countries) {
-      if (Math.sqrt(c.size) * scale < 34) continue;
+      const small = Math.sqrt(c.size) * scale < 34;
       at.tile(c.x, c.y, 0, spot);
       const side = leaning(c.zone, ZONE_HOME, theatre.def.states, theatre.states);
       const home = ZONE_HOME.includes(c.zone);
       const alpha = names * spot.shown;
       const [x, y] = [spot.x, spot.y];
+      const leans = side < 0 ? '#d8d2c0' : `#${this.tint.set(frame.colorOf(frame.state.players[side].id)).lerp(WHITE, 0.45).getHexString()}`;
+      if (small) {
+        // No room on its own ground: beside it, in the colour of whose friend it is.
+        for (const [dx, dy] of [[0, 16], [0, -16], [-44, 4], [44, 4], [-44, 18], [0, 30]]) if (write(c.name, x + dx, y + dy, 14, leans, alpha)) break;
+        continue;
+      }
       if (!write(c.name, x, y, Math.sqrt(c.size) * scale > 170 ? 21 : 17, '#f6f8fb', alpha) || home) continue;
       const text = side < 0 ? 'Neutral' : side === theatre.side ? 'With us' : 'Against us';
-      write(text, x, y + 17, 14, side < 0 ? '#d8d2c0' : `#${this.tint.set(frame.colorOf(frame.state.players[side].id)).lerp(WHITE, 0.45).getHexString()}`, alpha);
+      write(text, x, y + 17, 14, leans, alpha);
     }
-  }
-
-  /** The base that stands at a tile, by name. */
-  siteAt(theatre: CrisisFrame, x: number, y: number): string {
-    let [best, name] = [7, ''];
-    for (const s of theatre.def.sites) {
-      const d = Math.hypot(s.x + 1 - x, s.y + 1 - y);
-      if (d < best) [best, name] = [d, s.name];
-    }
-    return name;
   }
 }
 
 const WHITE = new Color(1, 1, 1);
+/** Below this share of its hp a base is out of action. */
+const DOWN = 40;
+/** What stands beside a base and guards it. */
+const SMALL: ReadonlySet<string> = new Set(['sam_point', 'sam_medium', 'sam_long', 'early_radar', 'sea_post']);
+
+/** What a base is for, in one plain shape; `r` is half its size. */
+function glyph(ctx: CanvasRenderingContext2D, typeId: string, x: number, y: number, r: number): void {
+  const shape = (...p: number[]) => {
+    ctx.beginPath();
+    for (let i = 0; i < p.length; i += 2) ctx.lineTo(x + p[i] * r, y + p[i + 1] * r);
+    ctx.closePath();
+    ctx.fill();
+  };
+  switch (typeId) {
+    case 'air_base':
+    case 'forward_base':
+      return shape(0, -1.1, 0.24, -0.25, 1.1, 0.35, 1.1, 0.6, 0.22, 0.4, 0.18, 0.75, 0.5, 1, -0.5, 1, -0.18, 0.75, -0.22, 0.4, -1.1, 0.6, -1.1, 0.35, -0.24, -0.25);
+    case 'missile_garrison':
+    case 'ballistic_launcher':
+    case 'cruise_launcher':
+    case 'drone_launcher':
+      return shape(0, -1.15, 0.34, -0.5, 0.34, 0.5, 0.8, 1.05, -0.8, 1.05, -0.34, 0.5, -0.34, -0.5);
+    case 'naval_base':
+    case 'fleet_anchorage':
+    case 'carrier':
+    case 'destroyer':
+    case 'submarine':
+    case 'missile_boat':
+    case 'hover_transport':
+      shape(-1.1, 0.15, 1.1, 0.15, 0.65, 0.85, -0.7, 0.85);
+      return shape(-0.45, 0, -0.45, -0.45, -0.1, -0.45, -0.1, -1, 0.12, -1, 0.12, -0.45, 0.45, -0.45, 0.45, 0);
+    case 'command_centre':
+      return shape(...Array.from({ length: 10 }, (_, i) => [Math.cos((i * Math.PI) / 5 - Math.PI / 2) * (i % 2 ? 0.48 : 1.15), Math.sin((i * Math.PI) / 5 - Math.PI / 2) * (i % 2 ? 0.48 : 1.15)]).flat());
+    case 'oil_terminal':
+      ctx.beginPath();
+      ctx.moveTo(x, y - r * 1.15);
+      ctx.bezierCurveTo(x + r * 0.35, y - r * 0.4, x + r * 0.8, y, x + r * 0.8, y + r * 0.35);
+      ctx.arc(x, y + r * 0.35, r * 0.8, 0, Math.PI);
+      ctx.bezierCurveTo(x - r * 0.8, y, x - r * 0.35, y - r * 0.4, x, y - r * 1.15);
+      return ctx.fill();
+    case 'army_base':
+      shape(-1.1, 0.1, 1.1, 0.1, 0.85, 0.8, -0.85, 0.8);
+      return shape(-0.55, 0, -0.45, -0.6, 0.3, -0.6, 0.35, -0.4, 1.15, -0.4, 1.15, -0.2, 0.4, -0.2, 0.4, 0);
+    case 'early_radar':
+      return shape(-0.9, -0.7, 0.9, -0.7, 0, 0.9);
+    case 'sea_post':
+      return shape(-0.5, -0.9, 0.8, -0.5, -0.3, -0.1, -0.3, 0.9, -0.5, 0.9);
+    default:
+      return shape(0, -0.8, 0.8, 0, 0, 0.8, -0.8, 0);
+  }
+}

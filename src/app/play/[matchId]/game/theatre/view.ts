@@ -3,10 +3,12 @@
  * Pure: reads the simulation and its view of the own side, never what the side may not know.
  */
 import {
+  BATTERIES,
   BATTERY_IDS,
   CHAIR_NAVY,
   CHAIR_ORDER,
   CHAIR_TITLES,
+  FLIGHTS,
   FLIGHT_KINDS,
   chairIndex,
   type BatteryId,
@@ -141,18 +143,6 @@ export const inLane = (e: Readonly<Entity>, l: LaneSpec) => distance(tileOf(e), 
 
 // --- what flies --------------------------------------------------------------------------------
 
-/** Section 9: tiles a second, reach in tiles, ticks to prepare. */
-export const FLIGHT_NUMBERS: Readonly<Record<FlightKind, { speed: number; range: number; prepare: number }>> = {
-  drone: { speed: 34, range: 150, prepare: 40 },
-  cruise: { speed: 72, range: 140, prepare: 40 },
-  ballistic: { speed: 128, range: 120, prepare: 100 },
-  hypersonic: { speed: 200, range: 999, prepare: 60 },
-  recon_drone: { speed: 44, range: 120, prepare: 40 },
-  strike_jet: { speed: 88, range: 85, prepare: 60 },
-  fighter: { speed: 104, range: 60, prepare: 40 },
-  raid_helo: { speed: 52, range: 70, prepare: 80 },
-};
-export const BATTERY_REACH: Readonly<Record<BatteryId, number>> = { point: 5, medium: 12, long: 22 };
 /** Missiles that climb out of the air: no leave from a state is needed. */
 export const FLIES_ABOVE: readonly FlightKind[] = ['ballistic', 'hypersonic'];
 /** How they are counted in a sentence. */
@@ -168,7 +158,7 @@ export const FLIGHT_WORDS: Readonly<Record<FlightKind, readonly [one: string, ma
 };
 export const countOf = (n: number, kind: FlightKind) => `${n} ${FLIGHT_WORDS[kind][n === 1 ? 0 : 1]}`;
 
-export const flightTicks = (kind: FlightKind, tiles: number) => FLIGHT_NUMBERS[kind].prepare + Math.ceil((tiles * SUBTILES_PER_TILE) / FLIGHT_NUMBERS[kind].speed);
+export const flightTicks = (kind: FlightKind, tiles: number) => FLIGHTS[kind].prepareTicks + Math.ceil((tiles * SUBTILES_PER_TILE) / FLIGHTS[kind].speed);
 
 const defOf = (c: Crisis, e: Entity) => (e.kind === 'unit' ? c.sim.getUnitDef(e) : c.sim.getStructureDef(e));
 /** What stands ready on a base, ship or launcher. Entity.load is of loop 126. */
@@ -189,7 +179,7 @@ export const ready = (c: Crisis, kind: FlightKind, chair = c.chair) => launchers
 export function sourcesFor(c: Crisis, kind: FlightKind, to: TilePos, chair = c.chair): { e: Entity; ready: number; tiles: number }[] {
   return launchers(c, kind, chair)
     .map((e) => ({ e, ready: readyOn(e, kind), tiles: distance(middleOf(e), to) }))
-    .filter((s) => s.ready > 0 && s.tiles <= FLIGHT_NUMBERS[kind].range)
+    .filter((s) => s.ready > 0 && (FLIGHTS[kind].rangeTiles === 0 || s.tiles <= FLIGHTS[kind].rangeTiles))
     .sort((a, b) => a.tiles - b.tiles || a.e.id - b.e.id)
     .slice(0, 12);
 }
@@ -198,7 +188,7 @@ export function sourcesFor(c: Crisis, kind: FlightKind, to: TilePos, chair = c.c
 export function batteriesOf(c: Crisis): { e: Foe; id: BatteryId; reach: number }[] {
   return c.foes.flatMap((e) => {
     const id = c.sim.getStructureDef(e as Entity)?.airDefence;
-    return id && BATTERY_IDS.includes(id) ? [{ e, id, reach: BATTERY_REACH[id] }] : [];
+    return id && BATTERY_IDS.includes(id) ? [{ e, id, reach: BATTERIES[id].rangeTiles }] : [];
   });
 }
 export const defendersAt = (c: Crisis, t: TilePos) => batteriesOf(c).filter((b) => distance(middleOf(b.e), t) <= b.reach).length;

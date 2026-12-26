@@ -44,7 +44,7 @@ export const CAUSE_WORDS: Readonly<Record<WillCause, string>> = {
   forces: 'forces lost',
   bases: 'bases lost',
   aim: 'war aims of the other side',
-  politics: 'lost neighbours',
+  politics: 'neighbours on their side',
   crews: 'crews left behind',
   weariness: 'a long war',
 };

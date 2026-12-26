@@ -21,7 +21,7 @@ npx tsx scripts/sound/build.ts --from=<folder> --only=siren --wav=<folder>   # o
 
 ### Sounds of World Crisis
 
-They are fetched only in a match with a theatre (`only: 'crisis'` in `catalog.ts`). All are placed by map tile and height, and nothing here checks fog: call them only for what the local side may know.
+`game3d/crisisSound.ts` plays them from the same `CrisisFrame` the picture is drawn from: a launch where it leaves, sirens where a warned attack will land, a missile's scream 1.9 s before the blow, each interceptor and burst, engines of drones and jets on their way, impacts, mines and ships. A salvo is spread over a queue, so that ten launches are heard as ten. Over the war map the world keeps 65 % of its loudness. They are fetched only in a match with a theatre (`only: 'crisis'` in `catalog.ts`). All are placed by map tile and height, and nothing here checks fog: call them only for what the local side may know.
 
 | What happens | Call |
 |---|---|

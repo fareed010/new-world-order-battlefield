@@ -1,6 +1,6 @@
 /** Where a flight is in the air: on the ground of the map as the simulation has it, and how high, which is for the eye alone. */
 
-import type { FlightKind } from '@/config/theatre';
+import { FLIGHTS, type FlightKind } from '@/config/theatre';
 import { SUBTILES_PER_TILE } from '@/engine';
 import type { CrisisFlight } from './crisis';
 
@@ -14,9 +14,6 @@ const BOMBS_FROM = 3;
 /** Radius of the circle a patrol flies, and the ticks until it is on it. */
 const CIRCLE: Readonly<Record<FlightKind, number>> = { drone: 3, cruise: 3, ballistic: 3, hypersonic: 3, recon_drone: 4, strike_jet: 5, fighter: 5, raid_helo: 1.4 };
 const ONTO_CIRCLE = 60;
-/** Subtiles a tick, for the circle; as the rules have it for the way. */
-const SPEED: Readonly<Record<FlightKind, number>> = { drone: 34, cruise: 72, ballistic: 128, hypersonic: 200, recon_drone: 44, strike_jet: 88, fighter: 104, raid_helo: 52 };
-
 /** Spent where it strikes; the others come home. */
 export const spent = (kind: FlightKind): boolean => kind === 'drone' || kind === 'cruise' || kind === 'ballistic' || kind === 'hypersonic';
 export const arcs = (kind: FlightKind): boolean => kind === 'ballistic' || kind === 'hypersonic';
@@ -67,7 +64,7 @@ export function flightAt(f: CrisisFlight, tick: number, flown: number, out: Flig
   if (f.phase === 'loiter') {
     const since = Math.max(0, tick - f.legEnd);
     const r = CIRCLE[f.kind] * smooth(since / ONTO_CIRCLE);
-    const a = (since * SPEED[f.kind]) / SUBTILES_PER_TILE / CIRCLE[f.kind];
+    const a = (since * FLIGHTS[f.kind].speed) / SUBTILES_PER_TILE / CIRCLE[f.kind];
     out.x = bx + Math.cos(a) * r;
     out.z = bz + Math.sin(a) * r;
     out.yaw = a + Math.PI / 2;

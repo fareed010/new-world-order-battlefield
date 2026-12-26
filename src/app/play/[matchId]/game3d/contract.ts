@@ -313,6 +313,12 @@ export interface Globe extends Module3D {
   blendAt(altitude: number): number;
   /** Camera distance from which the whole Earth is in a picture of this width to height. */
   wholeDistance(aspect: number): number;
+  /** Camera distance from which a theatre of World Crisis fits `free`, the clear part of a view `viewH` high; null on any other map. */
+  theatreDistance(free: { w: number; h: number }, viewH: number, fovY: number): number | null;
+  /** The map is a theatre of World Crisis: it is run from above as much as on the ground. */
+  readonly theatre: boolean;
+  /** Blend at which north is up. */
+  readonly northAt: number;
   /** Radius of the Earth in tiles at this map's scale. */
   readonly radius: number;
   /** Tiles once round the Earth on a map that goes all the way round; 0 on any other. */

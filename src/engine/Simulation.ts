@@ -457,6 +457,11 @@ export class Simulation {
             this.charge(owner, unitDuty(unit), -Math.floor((applyPct(unit.cost, SELL_REFUND_PCT) * e.hp) / Math.max(1, e.maxHp)));
             e.hp = 0;
           },
+          restore: (site) => {
+            const def = THEATRE_STRUCTURES[site.typeId as TheatreStructureId];
+            if (this.footprintError(NEUTRAL_OWNER_ID, site.x, site.y, def.footprint.w, def.footprint.h, -1, undefined, def.placement === 'water')) return null;
+            return this.placeStructure({ id: NEUTRAL_OWNER_ID }, def, site.x, site.y, true);
+          },
           sail: (e, to) => {
             this.clearOrders(e);
             e.order = 'move';

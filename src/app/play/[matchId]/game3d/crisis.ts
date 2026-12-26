@@ -5,6 +5,7 @@
 
 import type { FlightKind, GrantLevel, TheatreDefinition } from '@/config/theatre';
 import type { Simulation } from '@/engine';
+import type { TheatreNews } from '@/engine/theatre/news';
 import type { EntityId, PlayerId, TilePos } from '@/shared/types';
 
 /** A group in the air. Its place is worked out from the leg it flies (flightPath.ts). */
@@ -44,6 +45,10 @@ export interface Contact {
   readonly x: number;
   readonly y: number;
   readonly tick: number;
+  readonly typeId: string;
+  readonly hpPct: number;
+  /** A base that has stood since the start: everybody knows where. */
+  readonly site: boolean;
 }
 export interface Crew {
   readonly id: number;
@@ -74,6 +79,8 @@ export interface CrisisFrame {
   readonly minefields: readonly Minefield[];
   /** Of the last INTERCEPT_TICKS, against flights the side knows. */
   readonly intercepts: readonly Intercept[];
+  /** What the side has been told lately. */
+  readonly news: readonly TheatreNews[];
 }
 
 export const INTERCEPT_TICKS = 40;
@@ -98,6 +105,7 @@ export class CrisisLists {
       flights,
       contacts: view.contacts ?? NONE,
       crews: view.crews ?? NONE,
+      news: view.news,
       minefields: view.minefields ?? NONE,
       intercepts: queries.getIntercepts?.(view.tick - INTERCEPT_TICKS).filter((i) => this.known.has(i.flightId)) ?? NONE,
     };

@@ -54,3 +54,9 @@ export function isOpen({ view }: ChairContext, { x, y }: Readonly<TilePos>): boo
   const zone = zonesOf(view.def.id)[y]?.[x];
   return zone === ZONE_HOME[view.side] || view.def.states.some((n, i) => n.mapChar === zone && view.states[i].grant[view.side] >= 2);
 }
+
+/** The neighbour whose ground that is, or null. */
+export function stateOf(view: TheatreView, { x, y }: Readonly<TilePos>): string | null {
+  const zone = zonesOf(view.def.id)[y]?.[x];
+  return view.def.states.find((n) => n.mapChar === zone)?.id ?? null;
+}

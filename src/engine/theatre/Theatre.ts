@@ -25,7 +25,7 @@ import {
 import { ZONE_HOME, ZONE_NONE, zonesOf } from '@/config/theatre/zones';
 import type { AskChairCommand, EntityId, GameCommand, GameCommandInput, GrantFundsCommand, LaunchCommand, PlayerId, SetBudgetCommand, SetPriorityCommand, TheatreId, Tick, TilePos } from '@/shared/types';
 import { SUBTILES_PER_TILE as S, entityCenter, type Entity, type PlayerState, type SeatState } from '../types';
-import { acceptRefusal, aimRefusal, answerPeace, countLoss, dropOldOffers, loseWill, measureStart, offerPeace, offerRefusal, outcomeNow, setAim, updateAims, wear, type TheatreOutcome as Ending } from './aims';
+import { acceptRefusal, aimRefusal, answerPeace, countLoss, dropOldOffers, loseWill, measureStart, offerPeace, offerRefusal, outcomeNow, setAim, updateAims, isolate, wear, type TheatreOutcome as Ending } from './aims';
 import { airDefence, armBattery, refillMagazines, type Intercept } from './airDefence';
 import { distSqTo, isDown, tileCentre, within, type Field, type TheatreHost } from './field';
 import { armLoads, arrivals, hypersonicRefusal, launch, launchHypersonic, moveFlights, planLaunch, reloadLoads } from './flights';
@@ -37,6 +37,7 @@ import { addRequest, askRefusal, dropOldRequests } from './requests';
 import { revealers, updateSight } from './sight';
 import { isSupplied, overfly, stateOrder, stateRefusal, struck, updateStates } from './states';
 import { createTheatreState, hashTheatre, type SideIndex, type TheatreState } from './state';
+import { mend } from './troops';
 import { buildView, type TheatreView } from './view';
 
 const isInt = (v: unknown): v is number => Number.isInteger(v);
@@ -147,6 +148,19 @@ export class Theatre implements Field {
       const e = this.host.entity(id);
       return e && e.hp > 0 ? [e] : [];
     });
+  }
+
+  rebuild(state: number): void {
+    for (const site of this.s.def.sites) {
+      if (site.owner !== null || site.stateId !== this.s.def.states[state].id) continue;
+      const old = this.siteIds.get(site.id)!;
+      if (this.host.entity(old)?.hp) continue;
+      const e = this.host.restore(site);
+      if (!e) continue;
+      this.sites.delete(old);
+      this.stateSites[state] = this.stateSites[state].filter((id) => id !== old);
+      this.sitePlaced(site.id, e);
+    }
   }
 
   loseWill(side: SideIndex, cause: WillCause, amount: number): void {
@@ -396,6 +410,7 @@ export class Theatre implements Field {
     updateMines(this);
     updateOps(this);
     updateStates(this);
+    mend(this);
     this.missCrews();
     this.watchBases();
     if (tick % INCOME_TICKS === 0) {
@@ -403,6 +418,7 @@ export class Theatre implements Field {
       if (tick > 0) for (const i of [0, 1] as const) payOut(this.s.sides[i], this.sides[i], this.incomeOf(i).reduce((n, l) => n + l.credits, 0));
     }
     updateAims(this, (side) => this.incomeOf(side));
+    isolate(this);
     wear(this);
   }
 

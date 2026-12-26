@@ -15,7 +15,7 @@ export const SUPPLY_INCOME = 30;
 /** A purse holds no more than this; what it would get beyond stays in the treasury. */
 export const PURSE_MAX = 12_000;
 /** SET_BUDGET.shares at the start, in the order of SERVICE_CHAIRS. */
-export const DEFAULT_SHARES: readonly number[] = Object.freeze([20, 12, 17, 26, 8, 7]);
+export const DEFAULT_SHARES: readonly number[] = Object.freeze([16, 9, 13, 20, 6, 6]);
 /** Money at the start by chair index; the Finance Minister's entry is the treasury. */
 export const START_PURSES: readonly number[] = Object.freeze([0, 3_500, 1_500, 1_000, 1_000, 1_000, 1_500, 1_000]);
 export const GRANT_MIN = 100;
@@ -42,25 +42,33 @@ export const WILL_START = 1_000;
 /** 25 minutes: the side with more will wins. */
 export const TIME_LIMIT_TICKS = 30_000;
 /** A smaller difference is a draw. */
-export const TIME_LIMIT_MARGIN = 40;
+export const TIME_LIMIT_MARGIN = 50;
 
 /** What a loss takes from the will of who suffers it. Units: their cost / divisor, structures: / baseDivisor, at least 1, unless listed. */
 export const WILL = Object.freeze({
-  divisor: 70,
-  baseDivisor: 86,
-  byType: Object.freeze({ command_centre: 100, fleet_anchorage: 100, carrier: 140 }) as Readonly<Record<string, number>>,
+  divisor: 120,
+  baseDivisor: 71,
+  byType: Object.freeze({ command_centre: 100, fleet_anchorage: 100, carrier: 140, sam_point: 1, sam_medium: 2, sam_long: 4 }) as Readonly<Record<string, number>>,
   /** A base lent by a neighbour is not the own soil: this share of its worth. */
-  lentPct: 50,
+  lentPct: 20,
   aircraft: 10,
   raidHelo: 7,
   crewLost: 15,
   crewHome: 25,
-  grantLost: 12,
-  aimTaken: 320,
+  /** A base sabotaged at home, or wherever it stands: nobody feels safe. */
+  sabotaged: 12,
+  grantLost: 4,
+  /** Every neighbour that opens its bases to the enemy takes this from a side, every `hostedTicks`, and `garrisoned` where his troops stand guard: the world takes sides. */
+  hosted: 1,
+  garrisoned: 6,
+  hostedTicks: 740,
+  aimTaken: 108,
   aimReached: 100,
   /** What the enemy's losses in the field and in the air give back, percent. */
   gainPct: 30,
 });
+/** Troops beside an own or a lent base clear and patch it for nothing: with `units` of them within the distance it wins back so much of its strength every so often. */
+export const TROOPS_MEND = Object.freeze({ units: 2, withinTiles: 6, permille: 40, everyTicks: 100 });
 /** Losses that lift the other side's will. */
 export const WILL_GAIN_CAUSES: readonly WillCause[] = Object.freeze(['forces', 'bases']);
 /** War weariness: from `from` on this much every WEARINESS_TICKS. */
@@ -132,6 +140,8 @@ export function validShares(v: unknown): v is number[] {
 export const LANE_WEIGHTS: Readonly<Record<string, number>> = Object.freeze({ carrier: 3, destroyer: 3, submarine: 2, missile_boat: 1 });
 /** Each own minefield in it. */
 export const MINEFIELD_LANE_WEIGHT = 2;
+/** Ground troops on the shore, no further than `beyondTiles` from the lane: every `units` of them weigh 1, up to `most`. They tip a lane, but cannot close it alone. */
+export const SHORE = Object.freeze({ beyondTiles: 4, units: 2, most: 2 });
 export const LANE_CLOSE_WEIGHT = 3;
 
 /** Who can be asked for what (ASK_CHAIR). */

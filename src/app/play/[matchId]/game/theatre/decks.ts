@@ -3,6 +3,7 @@
  * it costs, what stands ready and what a press does; the HUD draws them all the same way. Pure.
  */
 import {
+  MINES,
   CHAIR_AIR,
   CHAIR_DEFENCE,
   CHAIR_FINANCE,
@@ -361,15 +362,14 @@ const HYPERSONIC: CrisisCard = {
 };
 
 const boats = (c: Crisis) => c.own.filter((e) => e.typeId === 'missile_boat');
-const MINE_COST = 150;
-const MINES: CrisisCard = {
+const MINE_CARD: CrisisCard = {
   id: 'mines',
   label: 'Mines',
   picture: 'mines',
-  cost: MINE_COST,
-  line: (c) => MINES.off(c) ?? `${boats(c).length} boats can lay them`,
-  off: (c) => (boats(c).length === 0 ? 'Needs a missile boat' : short(c, CHAIR_NAVY, MINE_COST)),
-  press: (c) => (MINES.off(c) ? why(MINES.off(c)!) : { do: 'arm', card: 'mines' }),
+  cost: MINES.cost,
+  line: (c) => MINE_CARD.off(c) ?? `${boats(c).length} boats can lay them`,
+  off: (c) => (boats(c).length === 0 ? 'Needs a missile boat' : short(c, CHAIR_NAVY, MINES.cost)),
+  press: (c) => (MINE_CARD.off(c) ? why(MINE_CARD.off(c)!) : { do: 'arm', card: 'mines' }),
   aim: {
     ask: 'Choose a place at sea',
     radius: 2,
@@ -403,7 +403,7 @@ export const CHAIR_DECKS: Readonly<Record<number, readonly CrisisCard[]>> = {
     trained('destroyer', 'Destroyer', CHAIR_NAVY),
     trained('submarine', 'Submarine', CHAIR_NAVY),
     flight('cruise_strike', 'Cruise strike', 'cruise', 'Choose an enemy base'),
-    MINES,
+    MINE_CARD,
   ],
   [CHAIR_AIR]: [
     flight('drones', 'Drones', 'drone', 'Choose an enemy base'),

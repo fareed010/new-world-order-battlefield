@@ -208,6 +208,8 @@ export interface StateState {
   /** The last aid and the last warning, or -1. */
   aidAt: [number, number];
   warnAt: [number, number];
+  /** When it has built its destroyed bases again, or -1. */
+  rebuildAt: number;
   /** Standing taken for strikes on guests and flights without leave since the last whole minute. */
   grudge: [number, number];
 }
@@ -278,7 +280,7 @@ export function createTheatreState(def: TheatreDefinition, matchSeed: number): T
     def,
     prng: new Mulberry32((matchSeed ^ 0x54484541) >>> 0),
     sides: [side(0), side(1)],
-    states: def.states.map((s) => ({ standing: [s.standing[0], s.standing[1]], grant: [grantOf(s.id, 0), grantOf(s.id, 1)], pact: [false, false], endsAt: [-1, -1], leaveBy: [0, 0], envoys: [0, 0], envoyAt: [-1, -1], aidAt: [-1, -1], warnAt: [-1, -1], grudge: [0, 0] })),
+    states: def.states.map((s) => ({ standing: [s.standing[0], s.standing[1]], grant: [grantOf(s.id, 0), grantOf(s.id, 1)], pact: [false, false], endsAt: [-1, -1], leaveBy: [0, 0], envoys: [0, 0], envoyAt: [-1, -1], aidAt: [-1, -1], warnAt: [-1, -1], grudge: [0, 0], rebuildAt: -1 })),
     closed: def.lanes.map(() => 0),
     requests: [],
     flights: [],
@@ -316,7 +318,7 @@ export function hashTheatre(s: TheatreState, start: number, strHash: (s: string)
     h = hashInt(h, p.returning.length);
     for (const r of p.returning) all([STOCK_IDS.indexOf(r.item), r.count, r.readyAt]);
   }
-  for (const n of s.states) all([...n.standing, ...n.grant, n.pact[0] ? 1 : 0, n.pact[1] ? 1 : 0, ...n.endsAt, ...n.leaveBy, ...n.envoys, ...n.envoyAt, ...n.aidAt, ...n.warnAt, ...n.grudge]);
+  for (const n of s.states) all([...n.standing, ...n.grant, n.pact[0] ? 1 : 0, n.pact[1] ? 1 : 0, ...n.endsAt, ...n.leaveBy, ...n.envoys, ...n.envoyAt, ...n.aidAt, ...n.warnAt, ...n.grudge, n.rebuildAt]);
   all(s.closed);
   h = hashInt(h, s.requests.length);
   for (const r of s.requests) {

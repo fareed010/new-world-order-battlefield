@@ -48,7 +48,7 @@ export const NEWS_KINDS = [
   'aircraft_lost', 'crew_down', 'crew_home', 'out_of_stock', 'sky_full', 'lane_closed', 'lane_open', 'mines_laid', 'mine_hit',
   'standing_down', 'grant_given', 'grant_ending', 'grant_lost', 'pact', 'aid', 'op_done', 'op_failed', 'aim_set', 'aim_known',
   'aim_done', 'peace_offer', 'peace_no', 'chair_taken', 'chair_bot', 'request', 'request_done', 'low_will', 'enemy_hosted', 'envoy_back',
-  'spy_caught', 'decoy_hit',
+  'spy_caught', 'decoy_hit', 'rebuilt',
 ] as const;
 export type NewsKind = (typeof NEWS_KINDS)[number];
 

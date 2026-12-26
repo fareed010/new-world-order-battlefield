@@ -71,6 +71,12 @@ export class BattleView implements GroundProjection {
     return this.world.view.globeBlend > GLOBE_FROM;
   }
 
+  /** How far the view has left the battlefield for the map of a theatre, 0 to 1: that map may be moved about freely. */
+  get aloft(): number {
+    const { globe } = this.world.modules;
+    return globe?.theatre ? Math.min(1, this.world.view.globeBlend / GLOBE_FROM) : 0;
+  }
+
   /** Tiles once round the Earth, while a map of all of it is seen from orbit; else 0. */
   get tilesAround(): number {
     return this.overGlobe ? (this.world.modules.globe?.tilesAround ?? 0) : 0;
@@ -95,6 +101,12 @@ export class BattleView implements GroundProjection {
   globeZoom(viewW: number, viewH: number): number {
     const distance = this.world.modules.globe?.wholeDistance(viewW / Math.max(1, viewH)) ?? 860;
     return commandDistance({ viewH, zoom: 1 }, Math.PI / 4) / distance;
+  }
+
+  /** Zoom of the logical camera from which a theatre of World Crisis is one map; null on any other map. */
+  theatreZoom(free: { w: number; h: number }, viewH: number): number | null {
+    const distance = this.world.modules.globe?.theatreDistance(free, viewH, Math.PI / 4) ?? null;
+    return distance && commandDistance({ viewH, zoom: 1 }, Math.PI / 4) / distance;
   }
 
   /** Zoom of the logical camera nearest to the ground at which the Earth is a whole sphere. */

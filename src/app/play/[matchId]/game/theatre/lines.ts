@@ -48,6 +48,7 @@ const WAR: Partial<Record<NewsKind, (at: string, n: number, name: string) => str
   peace_no: () => 'The offer of peace was turned down.',
   low_will: () => 'Your people are losing the will to fight.',
   sky_full: () => 'Too much in the air already.',
+  rebuilt: (_, __, name) => `${name} has built its bases again.`,
 };
 
 function nameIn(c: Crisis, id: string | undefined): string {

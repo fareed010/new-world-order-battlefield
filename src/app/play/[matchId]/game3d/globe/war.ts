@@ -10,7 +10,7 @@ import type { PlayerId } from '@/shared/types';
 import { HudBoxes } from '../hudBoxes';
 import type { Frame, ShotFx, StrikeFx } from '../contract';
 import { UNKNOWN_CODE, basesOf, chartClaims, muster, rankOf, type Arm, type Army, type Base, type Muster } from './armies';
-import { CLOSE, CrisisMap, type Letter } from './crisis';
+import { CrisisMap, type Letter } from './crisis';
 import { Glows } from './glows';
 import { loadNames, type PlaceName } from './names';
 import { newSpot, type Projector, type Spot } from './project';
@@ -358,11 +358,16 @@ export class War {
       ctx.stroke();
     }
 
-    for (const [i, b] of this.bases.entries()) {
+    if (frame.theatre) {
+      this.crisis.sites(ctx, frame, frame.theatre, at, amount, scale, (x, y, tileX, tileY) => {
+        marks.push({ x, y, reach: 13, tileX, tileY, base: true });
+        boxes.push(x - 8, y - 8, x + 8, y + 8);
+      });
+    } else for (const [i, b] of this.bases.entries()) {
       at.tile(b.x, b.y, 0, spot);
       const alpha = amount * spot.shown * (b.remembered ? 0.6 : 1);
       if (alpha < 0.02) continue;
-      this.base(b, spot, alpha, frame, this.nameOf(b, i, frame, scale));
+      this.base(b, spot, alpha, frame, this.nameOf(b, i, frame));
     }
     // The strongest are drawn last, on top.
     this.armies.sort((a, b) => a.strength - b.strength);
@@ -404,9 +409,7 @@ export class War {
     ctx.globalAlpha = 1;
   }
 
-  /** World Crisis has many bases of one side: each goes by its own name, once there is room. */
-  private nameOf(b: Base, i: number, { theatre, sim, localNationId }: Frame, scale: number): string {
-    if (theatre) return scale >= CLOSE ? this.crisis.siteAt(theatre, b.x, b.y) : '';
+  private nameOf(b: Base, i: number, { sim, localNationId }: Frame): string {
     if (this.bases.findIndex((o) => o.ownerId === b.ownerId) !== i) return '';
     return b.ownerId === localNationId ? 'Your base' : `${sim.findPlayer(b.ownerId)?.techTree.country.name ?? 'Enemy'} base`;
   }

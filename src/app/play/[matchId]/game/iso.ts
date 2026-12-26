@@ -51,6 +51,8 @@ export interface GroundProjection extends DrawsUnits {
   roofOf(typeId: string): number;
   /** Tiles once round the Earth, while a map of all of it is seen from orbit; else 0. */
   readonly tilesAround?: number;
+  /** How far the view has left the battlefield for the map of a theatre, 0 to 1: that map may be moved about freely. */
+  readonly aloft?: number;
 }
 
 export interface Camera {
@@ -148,7 +150,7 @@ export function clampCamera(cam: Camera, width: number, height: number): void {
     return;
   }
   const halfH = cam.viewH > 0 && cam.zoom > 0 ? (r.y1 - r.y0) / 2 / (cam.zoom * stretchY(cam)) : 0;
-  const inset = Math.min(width / 2, height / 2, (0.3 * halfH) / HH);
+  const inset = Math.min(width / 2, height / 2, (0.3 * halfH) / HH) * (1 - (cam.projection?.aloft ?? 0));
   const gx = Math.min(width - inset, Math.max(inset, g.x));
   const gy = Math.min(height - inset, Math.max(inset, g.y));
   if (gx === g.x && gy === g.y) return;

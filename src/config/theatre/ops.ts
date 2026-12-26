@@ -30,10 +30,12 @@ export const RAID_SOURCES: readonly string[] = Object.freeze(['air_base', 'carri
 
 /** Share of its max hp a base loses, though never its last, and how long it is down. */
 export const SABOTAGE = Object.freeze({ damagePct: 45, downTicks: 1_200 });
+/** Troops this near a place see a raid coming: it works so much less often, in percent points for each of them. */
+export const RAID_GUARDS = Object.freeze({ withinTiles: 6, lessPct: 15, mostPct: 45 });
 export const SPOT = Object.freeze({ radiusTiles: 7, ticks: 3_600 });
 export const SATELLITE = Object.freeze({ radiusTiles: 12, ticks: 400, everyTicks: 1_200 });
 export const TRACE = Object.freeze({ launchers: 2, withinTiles: 40 });
-export const INFLUENCE = Object.freeze({ own: 7, enemy: 7, caught: 6 });
+export const INFLUENCE = Object.freeze({ own: 13, enemy: 13, caught: 5 });
 /** `renewTicks`: how often its radio is heard, which keeps it on the enemy's map. */
 export const DECOY = Object.freeze({ ticks: 3_600, renewTicks: 200, types: Object.freeze(['ballistic_launcher', 'cruise_launcher', 'drone_launcher']) as readonly string[] });
 /** While it lasts, enemy influence and sabotage work this much less often, in percent points. */

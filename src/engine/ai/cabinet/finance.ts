@@ -4,7 +4,7 @@ import { courted, may } from './court';
 import type { ChairContext } from './index';
 
 /** The treasury keeps this much. */
-const RESERVE = 1_500;
+const RESERVE = 600;
 /** What a service with an open request gets on top, in percent of the income. */
 const REQUEST_BONUS = 8;
 const SURPLUS_GRANT = 500;

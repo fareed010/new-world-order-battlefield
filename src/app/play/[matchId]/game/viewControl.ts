@@ -15,7 +15,7 @@ import { hullLow, sightOf } from './gunHud';
 import { HOSTILE } from './hudInk';
 import { KeyLessons, type Lesson } from './keyLessons';
 import { hasRidden } from './graphics';
-import { focusOffset, gridToWorld, worldToGrid, type Camera } from './iso';
+import { clearRect, focusOffset, gridToWorld, worldToGrid, type Camera } from './iso';
 import { CONTROL_GRACE_TICKS, Pilot, turnBetween, type PilotHost, type PilotMode } from './pilot';
 import { hasWebGL2 } from '../game3d/webgl';
 import { afterLoss, bestRide, frontRide, goodSeat, inTrouble, type RideOption } from './rideChoice';
@@ -136,6 +136,8 @@ export interface ViewHost {
   readonly seatId: PlayerId;
   readonly nationId: PlayerId;
   readonly cam: Camera;
+  /** The next press chooses a place for an armed order: it is the match's, wherever the view hangs. */
+  aiming(): boolean;
   canvas(): HTMLCanvasElement | null;
   /** Queue a command, silently refused while nothing may be sent. */
   send(cmd: LocalCommand): boolean;
@@ -297,6 +299,11 @@ export class ViewControl {
     return this.pilot?.mode ?? (this.battle?.overGlobe ? 'globe' : 'command');
   }
 
+  /** World Crisis is run from a map of the whole theatre: it takes the globe's place, and orders are given from it. */
+  get warMap(): boolean {
+    return this.host.sim.config.theatre !== undefined && this.pilot === null && !!this.battle?.overGlobe;
+  }
+
   /** The opening descent is running: the HUD waits for the landing. */
   get opening(): boolean {
     return this.flight?.opening === true;
@@ -366,7 +373,9 @@ export class ViewControl {
   }
 
   clampZoom(zoom: number): number {
-    const { min, max } = this.battle ? { min: this.battle.globeZoom(this.host.cam.viewW, this.host.cam.viewH), max: NEAREST_ZOOM } : FLAT_ZOOM;
+    const { viewW, viewH } = this.host.cam;
+    const free = clearRect(this.host.cam);
+    const { min, max } = this.battle ? { min: (this.crisisOn && this.battle.theatreZoom({ w: free.x1 - free.x0, h: free.y1 - free.y0 }, viewH)) || this.battle.globeZoom(viewW, viewH), max: NEAREST_ZOOM } : FLAT_ZOOM;
     return Math.min(max, Math.max(min, zoom));
   }
 
@@ -375,15 +384,18 @@ export class ViewControl {
     if (this.opened || !this.battle) return;
     this.opened = true;
     const { cam } = this.host;
+    // World Crisis opens on the map of the whole theatre: who stands where comes before any one base.
+    const over = this.crisisOn ? this.theatreMiddle : null;
+    const to = this.crisisOn ? this.clampZoom(0) : this.battleZoom;
     if (this.host.reducedMotion()) {
-      cam.zoom = this.battleZoom;
-      this.host.centerOnHome();
+      cam.zoom = to;
+      this.goOver(over);
       this.battle.snap();
       return;
     }
-    cam.zoom = this.clampZoom(0);
-    this.flight = { from: cam.zoom, to: this.battleZoom, startMs: nowMs, ms: DESCENT_MS, over: null, opening: true };
-    this.host.centerOnHome();
+    cam.zoom = this.battle.globeZoom(cam.viewW, cam.viewH);
+    this.flight = { from: cam.zoom, to, startMs: nowMs, ms: DESCENT_MS, over, opening: true };
+    this.goOver(over);
     this.battle.snap();
     this.host.changed();
   }
@@ -414,12 +426,13 @@ export class ViewControl {
     if (!this.battle) return this.host.notice(without3D('The globe needs'));
     this.leave();
     const up = !this.battle.overGlobe;
-    if (!up) this.returnTo(null);
+    const over = this.crisisOn ? this.theatreMiddle : this.middle();
+    if (up) this.cameFrom = this.crisisOn ? this.middle() : null;
+    if (!up) this.returnTo(this.cameFrom);
     else if (this.host.reducedMotion()) {
-      const over = this.middle();
       cam.zoom = this.clampZoom(0);
       this.goOver(over);
-    } else this.flight = { from: cam.zoom, to: this.clampZoom(0), startMs: performance.now(), ms: ORBIT_MS, over: this.middle(), opening: false };
+    } else this.flight = { from: cam.zoom, to: this.clampZoom(0), startMs: performance.now(), ms: ORBIT_MS, over, start: this.crisisOn ? this.middle() : undefined, opening: false };
     this.host.changed();
   }
 
@@ -514,6 +527,19 @@ export class ViewControl {
     if (this.host.reducedMotion()) this.land();
     this.host.changed();
   }
+
+  private get crisisOn(): boolean {
+    return this.host.sim.config.theatre !== undefined;
+  }
+  /** The ground in mid-screen when the theatre stands in the middle of what no panel covers. North is up there. */
+  private get theatreMiddle(): { x: number; y: number } {
+    const { cam, sim } = this.host;
+    const free = clearRect(cam);
+    const px = PX_PER_TILE * this.clampZoom(0);
+    return { x: sim.state.width / 2 - ((free.x0 + free.x1 - cam.viewW) / 2) / px, y: sim.state.height / 2 - ((free.y0 + free.y1 - cam.viewH) / 2) / px };
+  }
+  /** Where the command view stood before the map of the theatre came up. */
+  private cameFrom: Flight['over'] = null;
 
   private returnTo(over: Flight['over']): void {
     const { cam } = this.host;
@@ -1267,6 +1293,7 @@ export class ViewControl {
     const p = this.pilot;
     if (!p) {
       if (!this.battle?.overGlobe) return performance.now() < this.deafUntil || !!this.battle?.flying;
+      if (this.host.aiming()) return false;
       if (ev.button === 0) this.grip = { x: ev.clientX, y: ev.clientY, dragged: false };
       return true;
     }
@@ -1376,7 +1403,7 @@ export class ViewControl {
     }
     const p = this.pilot;
     if (!p) {
-      if (!this.battle?.overGlobe || this.flight) return false;
+      if (!this.battle?.overGlobe || this.flight || this.host.aiming()) return false;
       // A tap on the Earth goes down; two fingers still zoom.
       if (ev.type !== 'touchend' || ev.touches.length > 0 || !this.look) {
         const t = ev.type === 'touchstart' && ev.touches.length === 1 ? ev.touches[0] : null;

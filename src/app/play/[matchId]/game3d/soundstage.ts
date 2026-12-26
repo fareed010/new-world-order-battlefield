@@ -14,6 +14,7 @@ import { drivenWeapon } from '@/config/driving';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import { TICK_RATE_HZ, type EntityId } from '@/shared/types';
 import type { Frame, ModuleTypes, ShotFx, UnitPose } from './contract';
+import { CrisisSound } from './crisisSound';
 import { flightS, passing, type Pass } from './shotPath';
 
 /** Engines heard at once: the loudest ones. */
@@ -53,6 +54,9 @@ const RELOAD_LEAD = { reload: 15, breech: 17 } as const;
 const THUNDER = { from: 16, least: 1.1, forget: 2.5, every: [1.6, 3.6], gain: 0.7, veryFar: 42 } as const;
 /** A quicker hand weapon gets a fresh magazine once in so many bursts. */
 const MAGAZINE = 8;
+
+/** What is left of the war's noise over the map of a theatre: it is run from there, so it is never silent. */
+const OVER_THEATRE = 0.65;
 
 const WIND = [{ sound: 'wind_open', made: 'wind' }] as const;
 
@@ -115,6 +119,11 @@ export class Soundstage {
   /** Guns at work far off: how much, and where on the whole. */
   private readonly thunder = { power: 0, x: 0, z: 0, ms: 0, nextMs: 0 };
 
+  private readonly crisis = new CrisisSound(this.audio, (x, z, size) => {
+    this.hotMs = performance.now();
+    this.far(x, z, size);
+  });
+
   constructor(private readonly world: SoundstageWorld) {}
 
   update(frame: Frame, flying: boolean): void {
@@ -127,6 +136,7 @@ export class Soundstage {
       this.tickMs = nowMs;
     }
     const live = nowMs - this.tickMs < STILL_MS && frame.state.phase === 'running';
+    this.crisis.update(frame, audio.worldAudible, live, riding ? this.ear.x : view.focusX, riding ? this.ear.z : view.focusZ);
     if (!audio.worldAudible) {
       this.thunder.power = 0;
       this.silence();
@@ -144,7 +154,7 @@ export class Soundstage {
     const dt = Math.min(0.1, (nowMs - this.lastMs) / 1000);
     this.lastMs = nowMs;
     const inside = this.enclosure(frame, own, flying);
-    audio.setSurroundings(inside, 1 - view.globeBlend);
+    audio.setSurroundings(inside, 1 - view.globeBlend * (frame.theatre ? 1 - OVER_THEATRE : 1));
     this.engines(frame, own, inside, live, riding, dt);
     this.blow(frame, own, live, riding, dt);
   }

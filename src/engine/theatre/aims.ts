@@ -11,6 +11,7 @@ import {
   CHAIR_PRESIDENT,
   COALITION_STATES,
   DISARM_PCT,
+  GARRISON,
   LOW_WILL,
   PEACE,
   PEACE_TERMS,
@@ -31,6 +32,7 @@ import type { Entity } from '../types';
 import type { Field } from './field';
 import type { IncomeLine } from './money';
 import { SIDES, otherSide, type SideIndex, type SideState, type TheatreState } from './state';
+import { garrisons } from './troops';
 
 export interface TheatreOutcome {
   reason: 'will' | 'peace' | 'time';
@@ -63,6 +65,17 @@ export function countLoss(field: Field, side: SideIndex, e: Entity): void {
   loseWill(field, side, e.kind === 'structure' ? 'bases' : 'forces', lent ? Math.max(1, Math.floor((worth * WILL.lentPct) / 100)) : worth);
   // What a neighbour lent was never part of what the side began with.
   if (!lent && STRIKE_TYPES.includes(e.typeId)) field.s.sides[side].strikeLost += cost;
+}
+
+/** Whoever hosts the enemy counts against a side. */
+export function isolate(field: Field): void {
+  if (field.tick % WILL.hostedTicks !== 0) return;
+  const troops = garrisons(field);
+  for (const side of SIDES) {
+    const enemy = otherSide(side);
+    const weight = field.s.states.reduce((sum, n, i) => sum + (n.grant[enemy] < 2 ? 0 : troops[i][enemy] >= GARRISON.units ? WILL.garrisoned : WILL.hosted), 0);
+    if (weight) loseWill(field, side, 'politics', weight);
+  }
 }
 
 export function wear(field: Field): void {

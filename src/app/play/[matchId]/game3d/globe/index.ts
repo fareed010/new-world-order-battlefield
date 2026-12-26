@@ -6,11 +6,11 @@
 
 import { Group, MathUtils, Vector3, type Object3D, type PerspectiveCamera } from 'three';
 import { getMapDefinition } from '@/config/maps';
-import { isEarthMapId, type EarthMapId } from '@/config/maps/catalog';
+import { THEATRE_MAP_IDS, isEarthMapId, type EarthMapId } from '@/config/maps/catalog';
 import { GEOREF, tileToLonLat, unmagnify } from '@/config/maps/georef';
 import type { EarthSeat, Frame, Globe, ModuleContext, ModuleFactory, ModuleName } from '../contract';
 import { Earth } from './earth';
-import { blendAt, handoverRange, stagesAt, swellAt, wholeEarthDistance, type AltitudeRange, type Stages } from './handover';
+import { blendAt, handoverRange, stagesAt, swellAt, theatreDistance, wholeEarthDistance, type AltitudeRange, type Stages } from './handover';
 import { homeOf } from './nations';
 import type { PlaceName } from './names';
 import { placeOf, spansEarth, sunAtHour, type Place } from './place';
@@ -45,6 +45,7 @@ class EarthGlobe implements Globe {
   private readonly hidden: Object3D[] = [];
   private readonly nightSun = new Vector3();
   private shown = false;
+  readonly theatre: boolean;
   readonly tilesAround: number;
   swell = 1;
 
@@ -52,7 +53,8 @@ class EarthGlobe implements Globe {
     const { mapId } = ctx;
     const country = isEarthMapId(mapId) ? mapId : null;
     this.place = placeOf(ctx.width, ctx.height, country && ((x, y) => tileToLonLat(country, x, y)));
-    this.range = handoverRange(this.place);
+    this.theatre = (THEATRE_MAP_IDS as readonly string[]).includes(mapId);
+    this.range = handoverRange(this.place, this.theatre);
     this.tilesAround = spansEarth(this.place) ? this.place.tilesPerRadian * Math.PI * 2 : 0;
     this.war = new War(ctx.renderer.domElement.parentElement, ctx.width, ctx.height, crossingsOf(country), WAR_ORDER);
     this.projector = new Projector(this.place, { plain: (x, y) => (country ? unmagnify(country, x, y) : [x, y]) });
@@ -79,6 +81,14 @@ class EarthGlobe implements Globe {
 
   wholeDistance(aspect: number): number {
     return wholeEarthDistance(this.radius * this.range.swell, (a) => this.blendAt(a), aspect);
+  }
+
+  theatreDistance(free: { w: number; h: number }, viewH: number, fovY: number): number | null {
+    return this.theatre ? theatreDistance(this.range, this.place, free, viewH, fovY) : null;
+  }
+
+  get northAt(): number {
+    return this.range.northAt;
   }
 
   update(frame: Frame): void {
@@ -173,6 +183,9 @@ const view: ModuleFactory<'globe'> = async (ctx) => {
     object: new Group(),
     ready: shown.ready,
     blendAt: () => 0,
+    theatreDistance: () => null,
+    theatre: false,
+    northAt: 0.8,
     wholeDistance: () => 1,
     placeAt: () => false,
     seat: () => {},

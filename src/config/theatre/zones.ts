@@ -15,8 +15,18 @@ function provingZones(rows: readonly string[]): string[] {
   );
 }
 
+const drawn = new Map<TheatreId, readonly string[]>();
+
 /** Rows like the map's. */
 export function zonesOf(theatreId: TheatreId): readonly string[] {
+  const known = drawn.get(theatreId);
+  if (known) return known;
+  const rows = draw(theatreId);
+  drawn.set(theatreId, rows);
+  return rows;
+}
+
+function draw(theatreId: TheatreId): readonly string[] {
   const { mapId } = getTheatre(theatreId);
   if (mapId === RANDOM_MAP_ID) throw new Error(`${theatreId}: a theatre needs fixed ground`);
   const map = getMapDefinition(mapId);

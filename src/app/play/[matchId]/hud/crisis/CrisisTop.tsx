@@ -3,8 +3,8 @@
 import NationEmblem from '@/app/components/NationEmblem';
 import { nationAccent } from '@/app/theme/nations';
 import { getCountry } from '@/config/countries';
-import type { CrisisHud } from '../../game/theatre/desk';
-import { Figure, HudButton, HudFact, HudLabel, Meter, STRIP, clock, edge } from '../ui';
+import { WATCH_S, type CrisisHud } from '../../game/theatre/desk';
+import { Figure, HudButton, HudFact, HudLabel, KeyCap, Meter, STRIP, clock, edge } from '../ui';
 
 function Will({ countryId, will, aim, own, compact }: { countryId: string; will: number; aim: CrisisHud['aim']; own: boolean; compact: boolean }) {
   const percent = Math.ceil(will / 10);
@@ -43,9 +43,10 @@ export default function CrisisTop({ crisis, compact = false }: { crisis: CrisisH
   );
 }
 
-/** What is on its way to the own side: what, how many, where and how soon. A press goes there. */
+/** What is on its way, to the own side and from it: what, how many, where and how soon. A press goes there. */
 export function Incoming({ crisis, onGo }: { crisis: CrisisHud; onGo: (at: { x: number; y: number }) => void }) {
-  if (!crisis.incoming.length) return null;
+  if (!crisis.incoming.length && !crisis.outgoing.length) return null;
+  const watch = crisis.outgoing[0]?.seconds <= WATCH_S;
   return (
     <ul aria-label="Incoming" className="flex w-full flex-col gap-0.5">
       {crisis.incoming.map((f) => (
@@ -56,6 +57,23 @@ export function Incoming({ crisis, onGo }: { crisis: CrisisHud; onGo: (at: { x: 
             </HudLabel>
             <span className="min-w-0 flex-1 truncate">to {f.place}</span>
             <Figure tone="err">{f.seconds} s</Figure>
+          </button>
+        </li>
+      ))}
+      {crisis.outgoing.map((f, i) => (
+        <li key={f.id}>
+          <button type="button" onClick={() => onGo(f.at)} aria-keyshortcuts={i === 0 ? 'Space' : undefined} className="hud-note flex w-full items-center gap-2 text-left pointer-coarse:min-h-11" style={edge('var(--ok)')}>
+            <HudLabel tone="ok" className="shrink-0">
+              {f.what}
+            </HudLabel>
+            <span className="min-w-0 flex-1 truncate">to {f.place}</span>
+            {i === 0 && watch && (
+              <span className="flex shrink-0 items-center gap-1.5">
+                <HudLabel>Watch</HudLabel>
+                <KeyCap k="Space" />
+              </span>
+            )}
+            <Figure tone="ok">{f.seconds} s</Figure>
           </button>
         </li>
       ))}

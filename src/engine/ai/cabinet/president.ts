@@ -3,7 +3,7 @@ import { AIM_CHANGE_TICKS, CHAIR_PRESIDENT, COALITION_STATES, LANE_WEIGHTS, PEAC
 import { willOf } from '../../theatre/aims';
 import type { TheatreView } from '../../theatre/view';
 import { courted, may } from './court';
-import { near, own, tileOf } from './field';
+import { own } from './field';
 import type { ChairContext } from './index';
 
 /** Another aim must look this much better to be worth the change. */
@@ -16,20 +16,29 @@ const OFFER_BEHIND = 200;
 /** Nobody thinks of a truce while the people still stand behind the war. */
 const TRUCE_UNDER = 400;
 
-export function thinkPresident(ctx: ChairContext): void {
-  const { view, issue, rng } = ctx;
+/** The aim to choose now: the most promising one, or another when it is much better than the one that is set. */
+export function betterAim(ctx: ChairContext): AimId | null {
+  const { view, rng } = ctx;
   const now = view.aim?.id ?? null;
-  if (now === null || view.tick - view.aimSetAt >= AIM_CHANGE_TICKS) {
-    const scored = view.aims.filter((a) => a.progress < 100).map((a) => ({ aim: a.id, score: feasible(ctx, a.id) + a.progress + rng.nextInt(CHOICE_SPREAD) }));
-    const best = scored.reduce<(typeof scored)[number] | null>((a, b) => (!a || b.score > a.score ? b : a), null);
-    const held = scored.find((a) => a.aim === now)?.score ?? -CHANGE_GAIN;
-    if (best && best.aim !== now && best.score >= held + CHANGE_GAIN) issue({ type: 'SET_AIM', aim: best.aim });
-  }
+  if (now !== null && view.tick - view.aimSetAt < AIM_CHANGE_TICKS) return null;
+  const scored = view.aims.filter((a) => a.progress < 100).map((a) => ({ aim: a.id, score: feasible(ctx, a.id) + a.progress + rng.nextInt(CHOICE_SPREAD) }));
+  const best = scored.reduce<(typeof scored)[number] | null>((a, b) => (!a || b.score > a.score ? b : a), null);
+  const held = scored.find((a) => a.aim === now)?.score ?? -CHANGE_GAIN;
+  return best && best.aim !== now && best.score >= held + CHANGE_GAIN ? best.aim : null;
+}
+
+export function thinkPresident(ctx: ChairContext): void {
+  const { view, issue } = ctx;
+  const aim = betterAim(ctx);
+  if (aim) issue({ type: 'SET_AIM', aim });
   if (view.tick >= view.hyperReadyAt) hypersonic(ctx);
   neighbours(ctx);
   peace(view, issue);
 }
 
+/** From here on the pace of the losses so far says whether the enemy can be disarmed before most wars end. */
+const DISARM_FORECAST_FROM = 4_800;
+const DISARM_FORECAST_TO = 20_000;
 /** What is so already counts towards an aim, which is worth more than any plan. */
 const HOLDS_NOW = 30;
 
@@ -47,8 +56,11 @@ function feasible(ctx: ChairContext, aim: AimId): number {
       return 50 + ships * 2 + shut;
     case 'blockade':
       return 35 + ships + shut;
-    case 'disarm':
-      return 45;
+    case 'disarm': {
+      if (view.tick < DISARM_FORECAST_FROM) return 45;
+      const now = view.aims.find((a) => a.id === 'disarm')?.progress ?? 0;
+      return Math.min(80, Math.floor((now * DISARM_FORECAST_TO * 45) / (view.tick * 100))) - now;
+    }
     case 'coalition':
       return hosts(me) >= COALITION_STATES ? 45 + HOLDS_NOW : 15 + 10 * hosts(me);
     case 'foothold':

@@ -248,6 +248,8 @@ export function gateCommand(sim: Simulation, seatId: PlayerId, nationId: PlayerI
     }
     default: {
       const need = requiredRoles(sim, nationId, cmd);
+      // For everybody of the nation, also for who holds nothing now.
+      if (need === roleSetOf(sim.config).all) return null;
       return (need & roles) !== 0 ? null : (heldBy(sim, seatId, need) ?? 'Not permitted');
     }
   }

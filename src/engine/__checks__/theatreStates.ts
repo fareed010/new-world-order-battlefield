@@ -12,19 +12,25 @@ import {
   DECOY,
   DRIFT_TICKS,
   ENVOY,
+  GARRISON,
   GRANT_NEEDS,
   GRANT_NOTICE_TICKS,
   GRANT_SLACK,
   INFLUENCE,
+  LANE_CLOSE_WEIGHT,
   OFFENCE,
   OPS,
   OP_IDS,
   PACT,
   PACT_INCOME,
+  RAID_GUARDS,
+  REBUILD_TICKS,
   SABOTAGE,
   SATELLITE,
+  SHORE,
   SPOT,
   SUPPLY_INCOME,
+  TROOPS_MEND,
   WARN,
   WILL,
   WILL_CAUSES,
@@ -33,8 +39,10 @@ import {
   type OpId,
 } from '@/config/theatre';
 import { isDown } from '../theatre/field';
+import { laneWeights } from '../theatre/money';
 import { envoyGain, overfly, struck } from '../theatre/states';
 import type { Theatre } from '../theatre/Theatre';
+import { guards } from '../theatre/troops';
 import { SUBTILES_PER_TILE as S, type Entity } from '../types';
 import { War, configOf } from './theatreWar';
 
@@ -334,11 +342,86 @@ function checkOperations(): void {
   check(home.view(USA).crews.length === 0 && home.view(USA).will[0] >= 500 + WILL.crewHome, 'a crew that comes home gives heart');
 }
 
+// --- troops ----------------------------------------------------------------------------------
+
+/** A quiet field whose hosts are at rest, and this many soldiers of a nation at a place. */
+function post(d: Desk, nation: string, n: number, x: number, y: number): Entity[] {
+  const squad = d.sim.state.entities.filter((e) => e.ownerId === IRAN && e.typeId === 'rifleman' && e.hp > 0).slice(0, n);
+  check(squad.length === n, `no ${n} soldiers`);
+  squad.forEach((e, i) => {
+    e.ownerId = nation;
+    e.x = e.prevX = (x + i) * S;
+    e.y = e.prevY = y * S;
+  });
+  return squad;
+}
+
+function checkTroops(): void {
+  // Whoever hosts the enemy, and more where his troops stand guard.
+  const d = new Desk();
+  const { s } = d;
+  const omn = s.states[OMN];
+  const base = d.site('omn_air');
+  const [bx, by] = [Math.floor(base.x / S), Math.floor(base.y / S)];
+  omn.standing[0] = 60;
+  s.states.forEach((n, i) => i !== OMN && (n.grant[0] = 0));
+  d.step([['usa', ask('omn', 'base')]]);
+  const politics = () => d.view(IRAN).willLost[1][WILL_CAUSES.indexOf('politics')];
+  const hosts = () => s.states.filter((n) => n.grant[0] >= 2).length;
+  const start = politics();
+  d.until(WILL.hostedTicks);
+  const alone = politics();
+  check(alone - start === WILL.hosted * hosts(), `a host of the enemy costs ${WILL.hosted}: ${alone - start}`);
+  post(d, USA, GARRISON.units, bx + 4, by + 5);
+  d.until(WILL.hostedTicks);
+  check(politics() - alone === WILL.hosted * (hosts() - 1) + WILL.garrisoned, `and ${WILL.garrisoned} where his troops stand guard: ${politics() - alone}`);
+
+  // A garrison is patience, and answers for the strikes on it.
+  omn.standing[0] = GRANT_NEEDS[2] - GRANT_SLACK - 1;
+  d.run(40);
+  check(omn.endsAt[0] < 0, 'a state with a garrison bears more');
+  omn.standing[0] = GRANT_NEEDS[2] - GRANT_SLACK - GARRISON.slack - 1;
+  d.run(40);
+  check(omn.endsAt[0] > 0, 'but not everything');
+  omn.standing = [60, 60];
+  omn.grudge = [0, 0];
+  struck(d.theatre, 1, { x: base.x + S, y: base.y + S }, true);
+  check(omn.standing[0] === 60 && omn.standing[1] === 60 - OFFENCE.guestStruck.here, 'a guarded guest is not blamed for a strike');
+
+  // Troops mend what they stand beside.
+  base.hp = Math.floor(base.maxHp / 2);
+  const before = base.hp;
+  d.until(TROOPS_MEND.everyTicks);
+  check(base.hp === before + Math.floor((base.maxHp * TROOPS_MEND.permille) / 1000), 'troops patch the base beside them');
+
+  // The shore of a lane.
+  const lane = d.theatre.s.def.lanes[0];
+  const weigh = (at: number, n: number, owner = USA) =>
+    laneWeights(lane, Array.from({ length: n }, () => ({ ...d.one('rifleman', IRAN), ownerId: owner, x: (lane.x + at) * S, y: lane.y * S })), [d.sim.state.players[0], d.sim.state.players[1]], []);
+  const edge = lane.radius + SHORE.beyondTiles - 1;
+  check(weigh(edge, SHORE.units)[0] === 1 && weigh(edge, 40)[0] === SHORE.most && weigh(edge, SHORE.units - 1)[0] === 0 && weigh(edge + 3, 40)[0] === 0 && weigh(edge, SHORE.units, IRAN)[1] === 1, 'troops on the shore weigh in the lane, up to so much');
+  check(SHORE.most < LANE_CLOSE_WEIGHT, 'and never close it alone');
+
+  // A raid is seen by the troops there.
+  check(guards(d.theatre, 0, { x: bx + 4, y: by + 5 }) === GARRISON.units * RAID_GUARDS.lessPct && guards(d.theatre, 1, { x: bx + 4, y: by + 5 }) === 0, 'troops spot a raid');
+
+  // What was razed is built again.
+  const k = new Desk();
+  k.site('kwt_air').hp = 0;
+  k.site('kwt_sea').hp = 0;
+  k.run(60);
+  const up = () => k.sim.state.entities.filter((e) => e.kind === 'structure' && k.theatre.basesOf(KWT).includes(e) && k.theatre.host.defOf(e)?.airDefence === undefined).length;
+  check(up() === 0, 'nothing stands');
+  k.run(REBUILD_TICKS + 60);
+  check(up() === 2 && k.view(USA).news.some((n) => n.kind === 'rebuilt'), 'a state builds its bases again');
+}
+
 export function checkTheatreStates(): void {
   check(OP_IDS.length === 8 && OPS.rescue.chair === CHAIR_SPECIAL && chairIndex(CHAIR_FINANCE) >= 0, 'the operations have their chairs');
   checkStanding();
   checkOffences();
   checkGrants();
   checkOperations();
+  checkTroops();
   console.log(`theatreStates: standing, offences, grants given and taken back, pacts, aid; ${OP_IDS.length} operations, found out and not`);
 }

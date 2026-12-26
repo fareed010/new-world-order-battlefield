@@ -229,7 +229,7 @@ Every 100 ticks (5 s), per side **(knob)**:
 
 A lane is **closed to a side** while the enemy's weight in it is at least 3 and larger than the side's own. Weight: destroyer or carrier 3, submarine 2, missile boat 1, own minefield 2. Merchant ships are scenery: they turn back; nothing can target them.
 
-Payout: `SET_BUDGET { shares }`, **six** integers 0..100 whose sum is at most 100, order defence, ground, navy, air, special, intel. Each purse gets `floor(income * share / 100)`, the rest goes to the treasury (so any single slider can move without touching the others). Default `[20, 12, 17, 26, 8, 7]`. `GRANT_FUNDS { chair, amount }` moves
+Payout: `SET_BUDGET { shares }`, **six** integers 0..100 whose sum is at most 100, order defence, ground, navy, air, special, intel. Each purse gets `floor(income * share / 100)`, the rest goes to the treasury (so any single slider can move without touching the others). Default `[16, 9, 13, 20, 6, 6]`. `GRANT_FUNDS { chair, amount }` moves
 100..5,000 from the treasury at once. A purse holds at most 12,000; the overflow stays in the treasury. Start: treasury 1,500, defence 3,500, special 1,500, each other service 1,000 **(knob)**. Iran's defence starts with 4,500: many bases over a wide country.
 
 `BUY { item, count }` (count 1..24) moves stock into the side's store at once, paid from the buyer's purse (who holds two chairs that may buy it pays from the fuller purse); the reload time of section 9 is the only delay. No deliveries, no lead times.
@@ -412,8 +412,15 @@ A refused request changes nothing and says what is missing. Finance: `TRADE_PACT
 | Every 1,200 ticks | 1 towards its starting value | |
 
 Grants: when standing falls 15 below what a level needs, or the state gives the enemy a base, the grant ends 1,200 ticks later (news `grant_ending`; recovering cancels it) and falls to the highest level that still holds. When it falls below base level the sites return to the state, missiles there go back to the store and aircraft to the nearest own base, every structure of the side
-in the zone is sold at half price, and it costs 12 will. Ground units have 1,200 more ticks to go; those still there then are sent home at half price, and whoever comes later trespasses. Two sides may both have overflight until one gets a base. States never fight; their own sites cannot be targeted. A site destroyed while a side uses it is gone; a state with no
-base left ends its base grant at once and gives no new one. When a site changes hands its queue is emptied and refunded. The enemy is told when a state opens its bases (`enemy_hosted`).
+in the zone is sold at half price, and it costs 4 will. Ground units have 1,200 more ticks to go; those still there then are sent home at half price, and whoever comes later trespasses. Two sides may both have overflight until one gets a base. States never fight; their own sites cannot be targeted. A state with no
+base left ends its base grant at once and gives no new one; 3,600 ticks later it has built its bases again (news `rebuilt`). When a site changes hands its queue is emptied and refunded. The enemy is told when a state opens its bases (`enemy_hosted`).
+
+**Troops** (`src/engine/theatre/troops.ts`, numbers in `states.ts`, `ops.ts` and `rules.ts`). What ground forces are for besides fighting; every line needs them on foot or wheels, not aboard:
+
+- *Garrison:* with 2 of them in a state that opened its bases it bears 15 more before it asks the side to leave, does not blame it for strikes on its bases there, and its choice weighs on the enemy (section 13).
+- *Shore:* within 4 tiles beyond the edge of a lane every 2 weigh 1 in it, at most 2. They tip a lane and never close it alone.
+- *Mending:* a base with 2 of them within 6 tiles wins back 4% of its strength every 100 ticks, for nothing.
+- *Raids:* each within 6 tiles takes 15 points off the chance of enemy sabotage, at most 45.
 
 **Operations.** `RUN_OP { op, stateId?, targetId?, target? }`; one struct for both services. The cost is paid when ordered, from the chair's purse, and is all that is lost when it fails:
 
@@ -428,7 +435,7 @@ export interface Operation { readonly id: number; readonly op: OpId; readonly si
 | `rescue` | SPECIAL | 50 | the flight, then 100 | 85 | crew home, will +25 | nothing; may be tried again |
 | `satellite` | INTEL | 250 | 100 | 100 | reveals radius 12 for 400 ticks; one each 1,200 ticks | |
 | `trace` | INTEL | 300 | 300 | 70 | the 2 enemy launchers nearest the tile (within 40) become contacts | nothing |
-| `influence` | INTEL | 350 | 600 | 70 | in that state own standing +7, enemy -7 | own -6 |
+| `influence` | INTEL | 350 | 600 | 70 | in that state own standing +13, enemy -13 | own -5 |
 | `decoy` | INTEL | 200 | 200 | 100 | a false launcher on ground at home or in a state that opened its bases, for 3,600 ticks: a contact for the enemy that stays fresh; gone when it is hit, or when somebody looks closely | |
 | `counter_spy` | INTEL | 300 | 100 | 100 | for 2,400 ticks enemy `influence` and `sabotage` have 35 less | |
 
@@ -442,11 +449,13 @@ Special Forces' three fly a `raid_helo` from the nearest own air base, carrier, 
 
 | Event | Will |
 |---|---|
-| Unit or structure lost | a unit's cost / 70, a structure's cost or value / 86, at least 1, a base a neighbour lent half of that; command_centre and fleet_anchorage 100; carrier 140 |
+| Unit or structure lost | a unit's cost / 120, a structure's cost or value / 71, at least 1, a base a neighbour lent a fifth of that; command_centre and fleet_anchorage 100; carrier 140; batteries only 1 / 2 / 4 (point / medium / long), or air defence would cost more will than it saves |
+| A base sabotaged | -12 |
 | Aircraft lost | 10 each; helicopter with team 7 |
 | Crew rescued / not found | +25 / -15 |
-| Grant at base level lost because goodwill ran out | -12 |
-| War aim reached by the enemy | -320 |
+| Grant at base level lost because goodwill ran out | -4 |
+| A state gives the enemy its bases, every 740 ticks | -1, and -6 where at least 2 of his ground troops stand in it |
+| War aim reached by the enemy | -108 |
 | Own war aim reached | +100 |
 | War weariness, every 200 ticks: from minute 12 / 17 / 21 | -2 / -5 / -8 |
 
@@ -468,7 +477,7 @@ until its progress reaches 50; then both sides are told it (news `aim_known`), s
 1. Will at 0: that side loses; both in one tick: draw. Reason `will`.
 2. Peace accepted. `OFFER_PEACE { terms }`, President, from tick 6,000, one open offer a side for 900 ticks, 2,400 between offers: `truce` = draw, possible while the two wills are within 300; `demand` = the other side loses, and can be accepted only
    with a will under 300. `ANSWER_PEACE { accept }`. Reason `peace`. Nobody can give up a match that is not nearly lost: a stranger may sit in the President's chair.
-3. Tick 30,000 (25 min): higher will wins, a difference under 40 is a draw. Reason `time`.
+3. Tick 30,000 (25 min): higher will wins, a difference under 50 is a draw. Reason `time`.
 
 `sim.theatreOutcome(): { reason: 'will' | 'peace' | 'time'; causes: readonly [number[], number[]] } | null`. `finish()` and `match_over` work as before.
 
@@ -517,7 +526,7 @@ export interface SideState { purses: number[]; shares: number[]; stock: number[]
   Losses are counted in the existing kill path (`damage`), once per entity. Skipped in a theatre: harvest, power, superweapons, support powers, territory, updateVictory.
 - **Hashing:** `theatre.hash(h)` is mixed into the `zones` part, after the objective, only when `theatre` is set: every field above in the order written, lists by id, strings through `strHash`. `Entity.load` / `loadAt` go into `entities` only when set. No new hash part, so `hashPartCount` is unchanged. `CabinetBot.stateDigest()` goes into `ai` as today.
 - **News** (render only, never hashed): `sim.getTheatreNews(sinceTick): TheatreNews[]`, `{ tick, side: number | -1, chair: number | 0, kind: NewsKind, x?, y?, n?, id?: string }`, last 128. `side` -1 = both may know. Kinds: `launch_seen`, `siren`, `launched`, `impact`, `intercepted`, `leaked`, `base_down`, `base_up`, `carrier_hit`, `ship_lost`,
-  `aircraft_lost`, `crew_down`, `crew_home`, `out_of_stock`, `sky_full`, `lane_closed`, `lane_open`, `mines_laid`, `mine_hit`, `standing_down`, `grant_given`, `grant_ending`, `grant_lost`, `pact`, `aid`, `op_done`, `op_failed`, `aim_set`, `aim_known`, `aim_done`, `peace_offer`, `peace_no`, `chair_taken`, `chair_bot`, `request`, `request_done`, `low_will`; from 127 `enemy_hosted`, `envoy_back`, `spy_caught`, `decoy_hit` (`n` weapons wasted, 0 = seen through).
+  `aircraft_lost`, `crew_down`, `crew_home`, `out_of_stock`, `sky_full`, `lane_closed`, `lane_open`, `mines_laid`, `mine_hit`, `standing_down`, `grant_given`, `grant_ending`, `grant_lost`, `pact`, `aid`, `op_done`, `op_failed`, `aim_set`, `aim_known`, `aim_done`, `peace_offer`, `peace_no`, `chair_taken`, `chair_bot`, `request`, `request_done`, `low_will`; from 127 `enemy_hosted`, `envoy_back`, `spy_caught`, `decoy_hit` (`n` weapons wasted, 0 = seen through); from 130 `rebuilt`.
 - **Intercept events** for drawing: `sim.getIntercepts(sinceTick): { tick; batteryId; flightId; x; y; hit: boolean }[]`, last 128. `flightPosition(f, tick): { x, y, heading }` is exported.
 - **Fog rule for all of it:** `sim.theatreView(nationId)` (`src/engine/theatre/view.ts`), one object per side, rebuilt at most once a tick and only when asked, returns only what that side may know: own data in full, tracked flights, contacts, states (standings are public), own requests, news filtered. `game3d`, HUD, sound and bots read **this**. Once the match is over it shows both sides in full, for the results.
 - Cost limit: one whole simulation step with both bots **0.7 ms on average** on the reference Mac. Today's two-nation matches cost 0.15 to 0.41 ms (12,000 ticks on `irn` and `world`). At 0.7 ms a join at minute 14 replays in 12 s there and in under a minute on a machine four times slower, and 200 bot matches fit in
@@ -530,11 +539,11 @@ largest attack 40 / 60 / 80 / 100% of what is loaded. Requests are always answer
 
 | Chair | Plan |
 |---|---|
-| President | Aim: scores each aim by feasibility (ships against known ships, hosts, what is so already counts 30) plus its progress and a seeded 0..29, so matches differ; changes it for 40 more. Envoys to the courted state; asks as soon as it may; warns the state that hosts the enemy and likes him least. Hypersonic at the best aim target. Accepts `truce` if its will is under 400 and lower by 100, `demand` if its will is under 120; offers `truce` when under 400 and behind by 200, `demand` when the enemy is under 120 |
+| President | Aim: scores each aim by feasibility (ships against known ships, hosts, what is so already counts 30; `disarm` by the pace of the enemy's losses so far) plus its progress and a seeded 0..29, so matches differ; changes it for 40 more. Envoys to the courted state; asks as soon as it may; warns the state that hosts the enemy and likes him least. Hypersonic at the best aim target. Accepts `truce` if its will is under 400 and lower by 100, `demand` if its will is under 120; offers `truce` when under 400 and behind by 200, `demand` when the enemy is under 120 |
 | Finance | Shares from a table per aim; +8 to the service with a live request; pacts wherever allowed; aid to the courted state when it wins the next grant or keeps the last one, or money lies idle |
 | Defence | Keeps money for one full refill of the magazines; repairs what is down first; batteries where the last impacts were; `save` until magazines are under a third, then `hold`; a forward base at the own base nearest the strait when nothing else makes launchers |
-| Ground | Garrisons posts and naval bases; a landing group to a post for `foothold`, or to retake one |
-| Navy | Two groups: one for the aim's lane, one with the carrier (kept 40 tiles from known launchers); mines for `strait` and `blockade`, and when the enemy has closed the strait; retreats to a naval base under 40% hp |
+| Ground | Holds the shore of the strait, posts and the states that opened their bases, and mends bases nearby, but only by ways that cross nobody's ground without leave; a landing group to a host nobody guards, to a post for `foothold`, or to retake one |
+| Navy | Two groups, which stay out of the strait for the first minute, since time counts from minute 3: one for the aim's lane, one with the carrier (kept 40 tiles from known launchers); mines for `strait` and `blockade`, and when the enemy has closed the strait; retreats to a naval base under 40% hp |
 | Air | Collects until an attack is expected to leak: picks the target by aim, estimates its known batteries, sends drones and missiles together (`withId`), else waits; a patrol over the carrier or Tehran; moves launchers 6-12 tiles after each launch |
 | Special | Rescue first; sabotage of the base worth most, more when the Air plan needs it; else `spot`. Never where a known battery reaches the way, or a helicopter was shot down in the last minute |
 | Intelligence | Satellite when asked; counter_spy after somebody was caught; in turn influence, in a state that hosts the enemy or the courted one, and trace while fewer than 2 launchers are known; decoys while money allows |
@@ -609,8 +618,9 @@ Three loops are large, so each has an order in which every step is committed, co
   Chairs, 60 matches each, seed 20000: without Special the margin falls by 98 (standard error 94), without Intelligence by 116 (81), without the President it rises by 65 (106): all within luck, so none passes yet. Envoys, requests and warnings alone were worth 292 (86) just before the last tuning. Each chair with 100 matches is for 130.
   Fresh seeds, never tuned on (40000, 100 matches): USA 54%, Iran 43%, draws 3%, median 15.0 min; forces 43%, aim 42%, bases 14%: the median and the third cause are at the edge of the targets.
   If a target is missed, turn in this order: start store, homeland income, will table, aim times.
+  After 130 (RESULT130)
 - Tone: `tone.ts` and `docs:check` also read every string in `src/config/theatre/` and `QUICK_TEXT`; whoever writes `src/lib/crisis.ts` (129) adds it to both. New banned stems for these: atomic, chemical, biological, civilian as a target, and names of present-day operations. Words used on screen: strike, launch, intercept, base, crew; never "kill" for people.
-- 130: `test:online3d` with a crisis part (3 browsers, one joining late), `test:long` in the busiest minute of a recorded bot match.
+- 130: `npm run test:crisis` (3 browsers through the menu, one joining late, one reloading, one leaving), `test:long` in the busiest minute of a recorded bot match.
 
 ## 21. Left out on purpose
 

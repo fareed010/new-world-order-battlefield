@@ -65,6 +65,7 @@ function table(side: 0 | 1, chair: number, later: Record<string, unknown> | null
     place: (id) => void placed.push(id),
     look: () => look,
     goTo: (at) => void (look = at),
+    cue: () => {},
   });
   look = desk.home() ?? look;
   const run = (ticks: number) => {
@@ -234,6 +235,16 @@ check(movedShares([25, 25, 25, 25, 0, 0], 0, 1) === null && movedShares([20, 20,
     check(sent && sent.sourceIds.length > 0 && sent.withId === 7, `the second sends it, together with the drones: ${JSON.stringify(sent ?? t.refused.at(-1))}`);
     check(t.desk.armedCard === null, 'and the card is free again');
   }
+}
+
+// Silent for three minutes, a person loses the chair to a bot, is told so, and has it back with one key.
+{
+  const t = table(1, CHAIR_AIR);
+  t.run(3_800);
+  check(t.desk.hud()!.gone === 'Air and Missile Forces', `the screen says a bot has the chair: ${t.desk.hud()!.gone}`);
+  t.desk.doNext();
+  t.run(3);
+  check(t.desk.chair === CHAIR_AIR && t.desk.hud()!.gone === null, `Z takes it back: ${t.refused.at(-1) ?? 'not refused'}`);
 }
 
 // The end: a reason, both wills, and a number for each chair.

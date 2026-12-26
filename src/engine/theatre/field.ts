@@ -1,5 +1,5 @@
 /** What the parts of a World Crisis (flights, air defence, sight, aims, mines) work with. */
-import { DOWN_HP_PCT, type NewsKind, type WillCause } from '@/config/theatre';
+import { DOWN_HP_PCT, type NewsKind, type SiteSpec, type WillCause } from '@/config/theatre';
 import type { ResolvedUnit } from '@/config/countries';
 import type { StructureDefinition } from '@/config/structures';
 import type { EntityId, TilePos } from '@/shared/types';
@@ -23,6 +23,8 @@ export interface TheatreHost {
   transfer(base: Entity, to: SideIndex | -1): void;
   /** Takes a structure or unit of the side out of the war at half its price. */
   sell(e: Entity): void;
+  /** Puts a neutral structure on its old ground, or null when something stands there. */
+  restore(site: Readonly<SiteSpec>): Entity | null;
   /** Sends a ship to a tile. */
   sail(ship: Entity, to: TilePos): void;
   /** Circles in which the side sees everything, hidden units too. */
@@ -42,6 +44,8 @@ export interface Field {
   stateAt(x: number, y: number, near?: number): number;
   /** What is left of a state's bases and their batteries, whoever uses them now. */
   basesOf(state: number): Entity[];
+  /** A state builds again what it lost. */
+  rebuild(state: number): void;
   /** Whether it is a base or battery that belongs to a neutral state, whoever uses it now. */
   isLent(e: Readonly<Entity>): boolean;
   /** Takes will from a side, and may lift the other's. */

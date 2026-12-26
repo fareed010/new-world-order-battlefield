@@ -6,7 +6,7 @@ import { asked, distSq, isUp, near, own, tileOf } from './field';
 import type { ChairContext } from './index';
 
 /** Kept for interceptors before anything else is paid. */
-const RESERVE = 800;
+const RESERVE = 500;
 const BATTERIES_WANTED = 10;
 const NEAR_TILES = 7;
 const FIRST: Readonly<Record<AimId, number>> = { strait: CHAIR_NAVY, blockade: CHAIR_NAVY, disarm: CHAIR_AIR, expel: CHAIR_AIR, coalition: 0, foothold: CHAIR_GROUND };
