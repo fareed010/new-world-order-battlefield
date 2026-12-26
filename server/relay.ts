@@ -160,6 +160,8 @@ import {
 export const MAX_INPUT_DELAY_TICKS = 14;
 /** On top of the round trip: a frame until the page runs a tick, and a message that comes a little late. */
 const INPUT_DELAY_MARGIN_MS = 50;
+/** World Crisis: marks on the map in CHAT_WINDOW_MS. Elsewhere one mark is sent once for every allied nation, so there more must fit. */
+const CRISIS_MARKS_MAX = 3;
 
 /**
  * How many ticks ahead commands are scheduled, from the round trips the seats reported (null = not yet).
@@ -1586,9 +1588,9 @@ export function createRelay(options: RelayOptions): Relay {
   }
 
   /** Sliding-window limiter shared by chat and map pings: true when one more fits. */
-  function withinRate(times: number[], at: number): boolean {
+  function withinRate(times: number[], at: number, most = CHAT_MAX_PER_WINDOW): boolean {
     while (times.length > 0 && at - times[0] >= CHAT_WINDOW_MS) times.shift();
-    if (times.length >= CHAT_MAX_PER_WINDOW) return false;
+    if (times.length >= most) return false;
     times.push(at);
     return true;
   }
@@ -3461,7 +3463,7 @@ export function createRelay(options: RelayOptions): Relay {
         if (mark !== undefined && !(MAP_MARKS as readonly unknown[]).includes(mark)) return fail(ws, 'BAD_MESSAGE', 'Unknown mark');
         const route = resolveChannel(room, me, msg.channel, 'nation');
         if (typeof route === 'string') return fail(ws, 'BAD_MESSAGE', route);
-        if (!withinRate(client.pingTimes, now())) return fail(ws, 'RATE_LIMITED', 'Slow down: too many map pings');
+        if (!withinRate(client.pingTimes, now(), crisisOf(room) ? CRISIS_MARKS_MAX : CHAT_MAX_PER_WINDOW)) return fail(ws, 'RATE_LIMITED', 'Slow down: too many map pings');
         const ping: ServerMessage = { type: 'MAP_PING', fromId: me.id, name: me.name, x, y, channel: route.channel, serverTime: now(), ...(mark !== undefined ? { mark } : {}) };
         return route.to === null ? broadcast(room, ping) : sendTo(room, route.to, ping);
       }

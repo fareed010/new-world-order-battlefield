@@ -398,6 +398,10 @@ test('talk: the own side first, one chair, the two Presidents, ready phrases, ma
   eve.send({ type: 'MAP_PING', x: 5, y: 6, mark: 'nonsense' });
   const mark = ann.inbox.filter((m) => m.type === 'MAP_PING').at(-1);
   check(mark?.type === 'MAP_PING' && mark.mark === 'attack' && !ben.inbox.some((m) => m.type === 'MAP_PING') && eve.errors.join() === 'BAD_MESSAGE', 'marks reach the own side');
+  w.steps(6_000);
+  const before = ann.inbox.filter((m) => m.type === 'MAP_PING').length;
+  for (let i = 0; i < 8; i++) eve.send({ type: 'MAP_PING', x: 10 + i, y: 6, mark: 'attack' });
+  check(ann.inbox.filter((m) => m.type === 'MAP_PING').length - before === 3 && eve.errors.at(-1) === 'RATE_LIMITED', 'three marks in five seconds, no more');
   const late = w.person('Gus');
   late.ask('JOIN_ROOM', { matchId: code, countryId: 'usa' });
   check(late.chat.join() === 'hi you ***, fire retardant', `a newcomer reads only what was said to all: ${late.chat}`);
