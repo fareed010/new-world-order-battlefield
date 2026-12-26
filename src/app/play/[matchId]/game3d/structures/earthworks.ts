@@ -9,6 +9,7 @@ import type { EntityId } from '@/shared/types';
 import type { Frame, ModuleContext } from '../contract';
 import { LAYER } from './kit';
 import { RAMPS, deckOf } from './routes';
+import { afloat } from './kinds';
 import type { Yard } from './life';
 
 /** How deep a yard's slab lies in the ground, in tiles: a kerb is left. */
@@ -292,7 +293,7 @@ export class Earthworks {
 
   /** Keep this yard's earthworks for another frame, whether the camera sees it or not. */
   keep(b: Yard, frame: Frame): void {
-    if (b.type === 'naval_yard') return;
+    if (afloat(b.type)) return;
     let s = this.sites.get(b.id);
     if (!s) {
       s = { yard: b, heap: new Heap(), dim: b.look.dim, seen: 0, looked: -LOOK_AGAIN, sign: NaN, y: b.y };

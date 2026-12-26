@@ -7,6 +7,7 @@
  */
 import { COUNTRIES } from '@/config/countries';
 import { BASE_STRUCTURES, type StructureDefinition } from '@/config/structures';
+import { defOf } from '../kinds';
 import { Vector3, type Mesh } from 'three';
 import type { Frame, ModuleContext } from '../../contract';
 import { adrift, describe } from '../../units/__checks__/adrift';
@@ -81,7 +82,7 @@ const check = (ok: boolean, what: string) => {
 };
 
 for (const id of MODEL_IDS) {
-  const def: StructureDefinition = BASE_STRUCTURES[id];
+  const def: StructureDefinition = defOf(id);
   const model = modelOf(id);
   const k = new Kit();
   model.build(k);
@@ -101,8 +102,9 @@ for (const id of MODEL_IDS) {
   check(lowest <= -1, `${id}: no foundation below the ground, it would float on a slope`);
   check(k.core.position.length / 9 <= MAX_CORE, `${id}: ${k.core.position.length / 9} core triangles (at most ${MAX_CORE})`);
   check(k.fine.position.length / 9 <= MAX_DETAIL, `${id}: ${k.fine.position.length / 9} detail triangles (at most ${MAX_DETAIL})`);
-  check(!!def.weapon === k.muzzles.length > 0, `${id}: ${def.weapon ? 'armed but has no muzzle' : 'has a muzzle but no weapon'}`);
-  check(!def.weapon || k.parts[k.gunPart].kind === 'gun', `${id}: armed but nothing aims (Kit.gunPart)`);
+  const armed = !!def.weapon || !!def.airDefence;
+  check(armed === k.muzzles.length > 0, `${id}: ${armed ? 'armed but has no muzzle' : 'has a muzzle but no weapon'}`);
+  check(!armed || k.parts[k.gunPart].kind === 'gun', `${id}: armed but nothing aims (Kit.gunPart)`);
   check(model.roof > 0 && model.roof <= k.height, `${id}: roof ${model.roof} is above the model (${k.height.toFixed(2)})`);
   (ROUTES[id] ?? []).forEach((r, i) => {
     const hit = obstacle(k, new Track(r.path), BODY[r.who], deckOf(id));

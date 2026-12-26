@@ -12,7 +12,7 @@ import { turn, type Gate } from './exits';
 import type { Kit } from './kit';
 import { ORE_BELT } from './modelsBase';
 import { FORK, LOADER, STRIDE, airframe, forklift, load, loader, lump, worker, workerClose } from './modelsLife';
-import { ROUTES, Track, deckOf, type Route } from './routes';
+import { EXITS, ROUTES, Track, deckOf, type Route } from './routes';
 
 const MODELS = { worker, workerClose, forklift, load, lump, loader, airframe } as const satisfies Record<string, (k: Kit) => void>;
 type Prop = keyof typeof MODELS;
@@ -156,7 +156,7 @@ export class Life {
     if (!near) return;
     this.paint(b);
     if (b.type === 'refinery') this.ore(b, l, frame);
-    if (b.type === 'airfield' && working) this.fitting(b, e);
+    if (EXITS[b.type]?.liftOff && working) this.fitting(b, e);
     if (!this.crowded || frame.reducedMotion) return;
     for (const m of l.mates) {
       this.walk(m, l, b, dt, mood !== 'calm');
@@ -319,7 +319,8 @@ export class Life {
   /** The helicopter that will lift off from this pad when it is done. */
   private fitting(b: Yard, e: Entity): void {
     if (e.productionProgress < 1) return;
-    this.place('airframe', b.x + 0.16, b.y + deckOf(b.type) + 0.012, b.z + 0.4, Math.PI / 4, 1.15);
+    const [x, z] = EXITS[b.type]!.path[0];
+    this.place('airframe', b.x + x, b.y + deckOf(b.type) + 0.012, b.z + z, Math.PI / 4, 1.15);
   }
 
   /** Builders round a site that is going up. */

@@ -4,7 +4,7 @@
  */
 
 import { BASE_UNITS } from '@/config/units';
-import type { BaseStructureId } from '@/config/structures';
+import type { StructureTypeId } from './kinds';
 import { SUBTILES_PER_TILE, isTerrainNavigable, isTerrainPassable, type Entity } from '@/engine';
 import type { EntityId } from '@/shared/types';
 import type { Frame, GuidedPose, MapState, ModuleContext } from '../contract';
@@ -30,7 +30,7 @@ const LIFT_S = 1.5;
 /** What an exit needs to know of a building. */
 export interface Gate {
   readonly id: EntityId;
-  readonly type: BaseStructureId;
+  readonly type: StructureTypeId;
   readonly x: number;
   readonly y: number;
   readonly z: number;
@@ -58,7 +58,7 @@ interface Leaver extends GuidedPose {
 
 export class Exits {
   private readonly leavers = new Map<EntityId, Leaver>();
-  private readonly tracks = new Map<BaseStructureId, Track>();
+  private readonly tracks = new Map<StructureTypeId, Track>();
   /** Highest unit id seen so far: ids only grow, so anything above it is new. */
   private newest = -1;
   private tick = -1;
@@ -99,7 +99,7 @@ export class Exits {
     for (const [id, l] of this.leavers) if (!frame.sim.getEntity(id) || !gates.has(l.gate.id)) this.leavers.delete(id);
   }
 
-  private track(type: BaseStructureId, exit: Exit): Track {
+  private track(type: StructureTypeId, exit: Exit): Track {
     let t = this.tracks.get(type);
     if (!t) this.tracks.set(type, (t = new Track(exit.path)));
     return t;

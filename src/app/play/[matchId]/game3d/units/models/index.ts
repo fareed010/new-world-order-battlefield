@@ -11,6 +11,8 @@ import { lightTank } from './lightTanks';
 import { heavyTank } from './mainTanks';
 import { BUGGY, HAULER, HOWITZER, fitted } from './national';
 import { artillery, bastionTank } from './tanks';
+import { carrier, missileBoat, submarine } from './fleet';
+import { ballisticLauncher, cruiseLauncher, droneLauncher } from './launchers';
 
 export const MODELS: Readonly<Record<string, UnitModel>> = {
   rifleman,
@@ -35,6 +37,14 @@ export const MODELS: Readonly<Record<string, UnitModel>> = {
   river_monitor: riverMonitor,
   destroyer,
   hover_transport: hoverTransport,
+  // The forces of World Crisis (src/config/theatre/forces.ts). A landing group sails as the transport it is.
+  ballistic_launcher: ballisticLauncher,
+  cruise_launcher: cruiseLauncher,
+  drone_launcher: droneLauncher,
+  missile_boat: missileBoat,
+  submarine,
+  carrier,
+  landing_group: hoverTransport,
 };
 
 /** Stands in for a type without a model, so a unit is never invisible. */

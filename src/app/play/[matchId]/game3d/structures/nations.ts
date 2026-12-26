@@ -6,7 +6,7 @@
 import { Color, DataTexture, FloatType, NearestFilter, RGBAFormat } from 'three';
 import { ARCHITECTURE, ARCHITECTURE_IDS, type Architecture, type Finish, type Landmark, type RoofForm } from '@/config/architecture';
 import { COUNTRIES } from '@/config/countries';
-import type { BaseStructureId } from '@/config/structures';
+import type { StructureTypeId } from './kinds';
 import { LAYER, ROLE, type Fit, type LayerName } from './kit';
 import { ROOFS } from './modelsNation';
 import { PLAIN, mechanismOf, type Mechanism } from './silo';
@@ -28,7 +28,7 @@ interface FlatRoof {
 }
 
 /** The flat roofs of each type that take a nation's own roof: centre, size and height. */
-const FLAT_ROOFS: Readonly<Partial<Record<BaseStructureId, readonly FlatRoof[]>>> = {
+const FLAT_ROOFS: Readonly<Partial<Record<StructureTypeId, readonly FlatRoof[]>>> = {
   construction_yard: [{ x: -0.28, z: -0.88, w: 2.24, d: 1.02, y: 0.79 }],
   power_plant: [{ x: 0.42, z: 0.34, w: 1.0, d: 0.86, y: 0.6 }],
   barracks: [
@@ -50,7 +50,7 @@ export interface Stand {
 }
 
 /** Clear ground in the yard for the nation's tower. */
-export const STANDS: Readonly<Partial<Record<BaseStructureId, Stand>>> = {
+export const STANDS: Readonly<Partial<Record<StructureTypeId, Stand>>> = {
   construction_yard: { x: 0.24, z: 1.24, y: 0.045, scale: 1 },
   barracks: { x: 0.4, z: 0.14, y: 0.045, scale: 0.85 },
   naval_yard: { x: -0.24, z: -1.1, y: 0.18, scale: 1.1 },
@@ -58,7 +58,7 @@ export const STANDS: Readonly<Partial<Record<BaseStructureId, Stand>>> = {
 };
 
 /** Where the roof form goes on a type: one piece, or bays side by side along the longer way. */
-export function roofFits(type: BaseStructureId, form: RoofForm): Fit[] {
+export function roofFits(type: StructureTypeId, form: RoofForm): Fit[] {
   const { pitch, most, eaves, bay } = ROOFS[form];
   return (FLAT_ROOFS[type] ?? []).flatMap((r): Fit[] => {
     const turned = r.d > r.w;
@@ -74,7 +74,7 @@ export function roofFits(type: BaseStructureId, form: RoofForm): Fit[] {
   });
 }
 
-export function standFit(type: BaseStructureId): Fit | null {
+export function standFit(type: StructureTypeId): Fit | null {
   const s = STANDS[type];
   return s ? { x: s.x, y: s.y, z: s.z, sx: s.scale, sy: s.scale, sz: s.scale, turned: false } : null;
 }

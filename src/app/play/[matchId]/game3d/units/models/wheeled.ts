@@ -259,7 +259,7 @@ export const dingoRaider: UnitModel = {
 // ---------------------------------------------------------------------------
 
 /** Ladder frame, tanks and toolboxes of a heavy truck. */
-function chassis(k: Kit, front: number, rear: number, axles: readonly number[], r: number, half: number, steering: number): void {
+export function chassis(k: Kit, front: number, rear: number, axles: readonly number[], r: number, half: number, steering: number): void {
   k.both((s) => {
     axles.forEach((x, i) => {
       tyre(k, x, s * half, r, 0.46, s, i < steering);
@@ -274,7 +274,7 @@ function chassis(k: Kit, front: number, rear: number, axles: readonly number[], 
 }
 
 /** Armoured flat-nosed cab with split windscreen. `x` is its front face. */
-function cab(k: Kit, x: number, floor: number, length: number, half: number, height: number): void {
+export function cab(k: Kit, x: number, floor: number, length: number, half: number, height: number): void {
   const top = floor + height;
   k.paint('camo');
   k.side([[x, floor], [x + 0.08, floor + height * 0.42], [x - 0.2, top - 0.08], [x - 0.35, top], [x - length, top], [x - length, floor], [x - length + 0.1, floor - 0.12], [x - 0.12, floor - 0.12]], half, 0.06);

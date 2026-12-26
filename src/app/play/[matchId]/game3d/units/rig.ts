@@ -438,7 +438,8 @@ export class UnitRig {
       this.yawStep = 0;
       return;
     }
-    const [rate, eager] = TURN[model.motion];
+    const nimble = model.nimble ?? 1;
+    const [rate, eager] = [TURN[model.motion][0] * nimble, TURN[model.motion][1] * nimble];
     const d = turnTo(pose.yaw, goal);
     // On the belly it takes a while to shuffle round.
     const most = rate * frame.dt * (this.low > 1 ? 0.15 : 1);

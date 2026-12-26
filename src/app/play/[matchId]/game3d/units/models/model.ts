@@ -56,6 +56,8 @@ export interface UnitModel {
   /** Tiles per metre. */
   scale: number;
   motion: Motion;
+  /** Times as quick on the helm as others that move this way; absent = 1. */
+  nimble?: number;
   /** Yaw axis of the turret; null when the whole unit turns to aim. */
   turret: P3 | null;
   /** Axis the gun elevates about (y and x count). */

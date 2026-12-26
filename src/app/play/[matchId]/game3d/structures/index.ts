@@ -4,7 +4,7 @@
  */
 
 import { Color, Frustum, Group, Matrix4, Quaternion, Vector3 } from 'three';
-import { BASE_STRUCTURES, type BaseStructureId } from '@/config/structures';
+import { afloat, aimOf, defOf, isStructureType, type StructureTypeId } from './kinds';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
 import type { Frame, GuidedPose, ModuleContext, ModuleExports, StructureVisuals } from '../contract';
@@ -23,7 +23,7 @@ import { BAY, CRANE_HEIGHT, scaffoldBay, siteCrane } from './modelsField';
 import { mechanismAt, styleOf, styleTexture } from './nations';
 import { chunk, roofWreck, scrap, wreckage } from './modelsRuin';
 import { Ruins } from './ruins';
-import { launches, lineup, nations, night, ruins, stages } from './scenes';
+import { crisis, launches, lineup, nations, night, ruins, stages } from './scenes';
 import { FLIGHT_S, flownFar } from './silo';
 import { Parting } from './sight';
 import { Smoke } from './smoke';
@@ -58,7 +58,7 @@ const LOBBED = 0.5;
 
 interface Building extends Gate, Post {
   readonly id: EntityId;
-  type: BaseStructureId;
+  type: StructureTypeId;
   w: number;
   d: number;
   x: number;
@@ -93,7 +93,7 @@ const wrap = (a: number) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 export class Structures implements StructureVisuals {
   readonly object = new Group();
   readonly ready: Promise<void>;
-  private readonly houses = {} as Record<BaseStructureId, House>;
+  private readonly houses = {} as Record<StructureTypeId, House>;
   private readonly eye = new Eye();
   private readonly parting = new Parting();
   private readonly scaffold: Batch;
@@ -223,12 +223,15 @@ export class Structures implements StructureVisuals {
     if (!e || !batch.muzzles.length) return false;
     // Tubes take turns.
     const m = batch.muzzles[Math.max(0, e.lastFireTick) % batch.muzzles.length];
-    const p = batch.parts[batch.gunPart].pivot;
+    const { pivot: p, args } = batch.parts[batch.gunPart];
+    // The upright axis it turns on.
+    const [, ax, az] = args;
     const { yaw, pitch, recoil } = b.look;
     const [dx, dy] = [m.x - p.x - recoil, m.y - p.y];
     const x = p.x + dx * Math.cos(pitch) - dy * Math.sin(pitch);
     const y = p.y + dx * Math.sin(pitch) + dy * Math.cos(pitch);
-    out.set(b.x + x * Math.cos(yaw) - m.z * Math.sin(yaw), b.y + y, b.z + x * Math.sin(yaw) + m.z * Math.cos(yaw));
+    const [rx, rz] = [x - ax, m.z - az];
+    out.set(b.x + ax + rx * Math.cos(yaw) - rz * Math.sin(yaw), b.y + y, b.z + az + rx * Math.sin(yaw) + rz * Math.cos(yaw));
     return true;
   }
 
@@ -241,8 +244,8 @@ export class Structures implements StructureVisuals {
     this.life.crowded = level < 2;
   }
 
-  private typeOf(typeId: string): BaseStructureId {
-    return Object.hasOwn(BASE_STRUCTURES, typeId) ? (typeId as BaseStructureId) : 'barracks';
+  private typeOf(typeId: string): StructureTypeId {
+    return isStructureType(typeId) ? typeId : 'barracks';
   }
 
   // -------------------------------------------------------------------------
@@ -327,7 +330,7 @@ export class Structures implements StructureVisuals {
     b.look.g = c.g;
     b.look.b = c.b;
     // Neutral buildings stay what they were, whoever holds them.
-    b.look.style = BASE_STRUCTURES[b.type].role === 'tech' ? 0 : styleOf(frame.sim.findPlayer(e.ownerId)?.countryId);
+    b.look.style = defOf(b.type).role === 'tech' ? 0 : styleOf(frame.sim.findPlayer(e.ownerId)?.countryId);
     return b;
   }
 
@@ -347,7 +350,7 @@ export class Structures implements StructureVisuals {
   /** Yards are sunk into the highest ground under them until only a low kerb shows; earthworks.ts meets the rest. */
   private groundFor(b: Building): number {
     const { terrain } = this.ctx;
-    if (b.type === 'naval_yard') return terrain.waterLevel;
+    if (afloat(b.type)) return terrain.waterLevel;
     let y = -Infinity;
     const [nx, nz] = [b.w * 2, b.d * 2];
     for (let i = 0; i <= nx; i++) for (let j = 0; j <= nz; j++) y = Math.max(y, terrain.heightAt(b.x + (i / nx - 0.5) * (b.w - 0.4), b.z + (j / nz - 0.5) * (b.d - 0.4)));
@@ -507,14 +510,14 @@ export class Structures implements StructureVisuals {
   private aim(b: Building, e: Entity, frame: Frame): void {
     const { look } = b;
     const { sim, state, dt } = frame;
-    const missile = b.type === 'missile_emplacement';
+    const { missile, drop, rest, lights } = aimOf(b.type);
     const sinceShot = e.lastFireTick < 0 ? 1e6 : (state.tick - e.lastFireTick + frame.alpha) / TICKS_PER_SECOND;
     this.threat.guard(b, e, frame, sinceShot);
     const targetId = e.targetId ?? (sinceShot < 2 ? e.lastFireTargetId : null) ?? b.watch;
     const target = targetId === null ? undefined : sim.getEntity(targetId);
     let yaw = look.yaw;
     // At rest the tubes lie flat and the gun hangs; on guard they come up.
-    let pitch = missile ? 0.06 + 0.4 * b.alert : -0.08 + 0.12 * b.alert;
+    let pitch = rest + (missile ? 0.4 : 0.12) * b.alert;
     let aimed: Vector3 | null = null;
     if (e.complete && target && target.hp > 0 && frame.sees(target)) {
       const half = target.kind === 'structure' ? 0.5 : 0;
@@ -534,8 +537,8 @@ export class Structures implements StructureVisuals {
     }
     const k = 1 - Math.exp(-dt * 9);
     look.yaw = wrap(look.yaw + wrap(yaw - look.yaw) * k);
-    look.pitch = ease(look.pitch, pitch, k);
-    if (e.complete) this.threat.defence(b, missile, aimed);
+    look.pitch = ease(look.pitch, drop ? 0 : pitch, k);
+    if (e.complete && lights) this.threat.defence(b, missile, aimed);
     look.recoil = missile ? 0.05 * Math.exp(-sinceShot * 7) : sinceShot < 0.45 ? 0.018 * (0.5 + 0.5 * Math.sin(sinceShot * 75)) : 0;
   }
 
@@ -592,7 +595,7 @@ export class Structures implements StructureVisuals {
   // Building sites, smoke
   // -------------------------------------------------------------------------
 
-  private site(b: { readonly type: BaseStructureId; readonly x: number; readonly y: number; readonly z: number; readonly w: number; readonly d: number; readonly look: Look }, progress: number): void {
+  private site(b: { readonly type: StructureTypeId; readonly x: number; readonly y: number; readonly z: number; readonly w: number; readonly d: number; readonly look: Look }, progress: number): void {
     if (b.w * b.d < 2) return;
     const look = this.spare;
     look.r = b.look.r;
@@ -699,6 +702,7 @@ export async function create(ctx: ModuleContext): Promise<StructureVisuals> {
 export const scenes: ModuleExports<'structures'>['scenes'] = {
   nations: (ctx) => nations(ctx, new Structures(ctx)),
   lineup: (ctx) => lineup(ctx, new Structures(ctx)),
+  crisis: (ctx) => crisis(ctx, new Structures(ctx)),
   stages: (ctx) => stages(ctx, new Structures(ctx)),
   night: (ctx) => night(ctx, new Structures(ctx)),
   launches: (ctx) => launches(ctx, new Structures(ctx)),

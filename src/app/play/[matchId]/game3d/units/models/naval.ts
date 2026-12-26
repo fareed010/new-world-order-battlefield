@@ -5,7 +5,7 @@ import { bridge } from './cabins';
 import type { UnitModel } from './model';
 import { aerial, basket, beacon, grille, hatch, machineGun, sight } from './parts';
 
-interface Station {
+export interface Station {
   x: number;
   /** Half width at the deck and at the waterline, deck height. */
   deck: number;
@@ -14,7 +14,7 @@ interface Station {
 }
 
 /** Hull from stations bow to stern: red below the waterline, grey above, with a deck inside a low bulwark. */
-function vessel(k: Kit, stations: readonly Station[], depth: number, bulwark: number, boot: number): void {
+export function vessel(k: Kit, stations: readonly Station[], depth: number, bulwark: number, boot: number): void {
   const list = k.lod === 2 ? stations.filter((_, i) => i % 2 === 0 || i === stations.length - 1) : stations;
   const half = (s: Station, side: number, from: number, to: number): P3[] => {
     const at = (y: number): P3 => {
@@ -49,7 +49,7 @@ function vessel(k: Kit, stations: readonly Station[], depth: number, bulwark: nu
 }
 
 /** Lifelines along the deck edge. */
-function rails(k: Kit, stations: readonly Station[], from: number, to: number, h: number, r: number): void {
+export function rails(k: Kit, stations: readonly Station[], from: number, to: number, h: number, r: number): void {
   k.fine(() => {
     k.paint('naval');
     const list = stations.filter((s) => s.x <= from && s.x >= to);
@@ -69,7 +69,7 @@ function rails(k: Kit, stations: readonly Station[], from: number, to: number, h
 }
 
 /** Strip of bridge windows round the front of a house: `at` gives its outline at a height. */
-function windows(k: Kit, line: readonly P3[], h: number, lean: number, panes: number): void {
+export function windows(k: Kit, line: readonly P3[], h: number, lean: number, panes: number): void {
   k.outside(() => k.mid(() => {
     k.paint('glass');
     for (let i = 0; i + 1 < line.length; i++) {
@@ -85,7 +85,7 @@ function windows(k: Kit, line: readonly P3[], h: number, lean: number, panes: nu
   }));
 }
 
-const NAVAL_LOOK = { blotch: 2.2, panel: 2.2, panelStrength: 0.45, dust: 0 };
+export const NAVAL_LOOK = { blotch: 2.2, panel: 2.2, panelStrength: 0.45, dust: 0 };
 
 // ---------------------------------------------------------------------------
 

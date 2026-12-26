@@ -43,7 +43,7 @@ import {
 const Y = PAD;
 
 /** Gabled shed along X: walls, ridge vents and roof sheets with an overhang. Returns the ridge height. */
-function shed(k: Kit, x: number, z: number, w: number, d: number, eave: number, rise: number, wall: typeof P.steel, roof: typeof P.steel): number {
+export function shed(k: Kit, x: number, z: number, w: number, d: number, eave: number, rise: number, wall: typeof P.steel, roof: typeof P.steel): number {
   const [x0, x1, z0, z1] = [x - w / 2, x + w / 2, z - d / 2, z + d / 2];
   const e = Y + eave;
   const top = e + rise;

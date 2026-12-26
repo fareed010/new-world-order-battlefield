@@ -39,7 +39,7 @@ import { LAUNCHER_LIGHT, TURRET_LIGHT } from './threat';
 const Y = PAD;
 
 /** Radome of flat panels: a sphere cut off below, with raised ribs. */
-function radome(k: Kit, x: number, y: number, z: number, r: number): void {
+export function radome(k: Kit, x: number, y: number, z: number, r: number): void {
   const [n, rings, low] = [14, 6, -0.45];
   const at = (i: number, j: number): P3 => {
     const lat = low + (Math.PI / 2 - low) * (j / rings);
@@ -185,7 +185,7 @@ function gunner(k: Kit, x: number, y: number, z: number): void {
   k.cylinder(x + 0.012, f + 0.206, z, 0.026, 0.02, P.olive, 8, 0.014);
 }
 
-function flagSmall(k: Kit, x: number, z: number): void {
+export function flagSmall(k: Kit, x: number, z: number): void {
   k.bar([x, PAD, z], [x, PAD + 0.5, z], 0.006, P.pale, 6);
   k.moving('flag', [x, PAD + 0.49, z], [], () => {
     for (let i = 0; i < 5; i++) k.poly([[x + i * 0.034, PAD + 0.38, z], [x + (i + 1) * 0.034, PAD + 0.38, z], [x + (i + 1) * 0.034, PAD + 0.49, z], [x + i * 0.034, PAD + 0.49, z]], P.teamCloth);

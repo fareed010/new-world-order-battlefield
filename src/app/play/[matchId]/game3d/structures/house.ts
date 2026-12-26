@@ -4,7 +4,7 @@
  */
 
 import type { Group, Matrix4, PerspectiveCamera } from 'three';
-import type { BaseStructureId } from '@/config/structures';
+import type { StructureTypeId } from './kinds';
 import { Shape, UNMOVED, kitsOf, levelAt, type Base, type Batch, type Look } from './batch';
 import type { Relief } from './damage';
 import { FITTED, Kit, SHADE_SIZE, type Fit, type Level } from './kit';
@@ -61,7 +61,7 @@ export class NationParts {
     this.silos = new Map(Object.values(MECHANISMS).map((m) => [m, make((k) => siloWorks(k, m))]));
   }
 
-  extras(type: BaseStructureId, style: number, { w, d, shade }: Base): Extra[] {
+  extras(type: StructureTypeId, style: number, { w, d, shade }: Base): Extra[] {
     const a = styleAt(style);
     const on = (fit: Fit): Base => ({ fit, w, d, shade });
     const silo = type === 'superweapon_site' ? [{ ...this.silos.get(mechanismAt(style))!, base: on(UNMOVED) }] : [];
@@ -81,7 +81,7 @@ export class House {
   private readonly dressed: (Dressed | undefined)[] = [];
 
   constructor(
-    private readonly type: BaseStructureId,
+    private readonly type: StructureTypeId,
     readonly shape: Shape,
     private readonly bare: Relief,
     private readonly parts: NationParts,

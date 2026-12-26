@@ -9,21 +9,22 @@
  */
 
 import { Group, Mesh, MeshStandardMaterial, PlaneGeometry, type Light } from 'three';
-import { BASE_STRUCTURES, type BaseStructureId } from '@/config/structures';
+import { defOf, type StructureTypeId } from './kinds';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import type { DeathFx, Frame, ModuleContext, StructureVisuals } from '../contract';
 import { MODEL_IDS } from './models';
 import { ARCHITECTURE_IDS } from '@/config/architecture';
 import { getCountry } from '@/config/countries';
+import { THEATRE_STRUCTURE_IDS } from '@/config/theatre/types';
 
 const FIRST = 10;
 const STEP = 5;
 const FLOOR = 90;
 const STAGES: readonly (readonly [progress: number, hp: number])[] = [[0.12, 1], [0.4, 1], [0.7, 1], [1, 0.6], [1, 0.15]];
-const STAGE_TYPES: readonly BaseStructureId[] = ['war_factory', 'power_plant', 'refinery', 'tech_center'];
+const STAGE_TYPES: readonly StructureTypeId[] = ['war_factory', 'power_plant', 'refinery', 'tech_center'];
 
-function exhibit(id: number, typeId: BaseStructureId, column: number, row: number, ownerId: string, progress = 1, hp = 1): Entity {
-  const def = BASE_STRUCTURES[typeId];
+function exhibit(id: number, typeId: StructureTypeId, column: number, row: number, ownerId: string, progress = 1, hp = 1): Entity {
+  const def = defOf(typeId);
   const { w, h } = def.footprint;
   const at = (n: number, size: number) => Math.round((FIRST + n * STEP - size / 2) * SUBTILES_PER_TILE);
   const shown: Partial<Entity> = {
@@ -115,10 +116,15 @@ class Showcase implements StructureVisuals {
 }
 
 const everyType = (owners: readonly string[]) =>
-  MODEL_IDS.map((typeId, i) => exhibit(i + 1, typeId, i % 4, Math.floor(i / 4), BASE_STRUCTURES[typeId].role === 'tech' ? '' : owners[i % owners.length]));
+  MODEL_IDS.map((typeId, i) => exhibit(i + 1, typeId, i % 4, Math.floor(i / 4), defOf(typeId).role === 'tech' ? '' : owners[i % owners.length]));
 
 export function lineup(_ctx: ModuleContext, inner: StructureVisuals): StructureVisuals {
   return new Showcase(inner, everyType);
+}
+
+/** The bases and batteries of World Crisis, five to a row. */
+export function crisis(_ctx: ModuleContext, inner: StructureVisuals): StructureVisuals {
+  return new Showcase(inner, (owners) => THEATRE_STRUCTURE_IDS.map((typeId, i) => exhibit(i + 1, typeId, i % 5, Math.floor(i / 5), owners[i % 2])));
 }
 
 export function stages(_ctx: ModuleContext, inner: StructureVisuals): StructureVisuals {
@@ -138,14 +144,14 @@ export function night(ctx: ModuleContext, inner: StructureVisuals): StructureVis
   });
 }
 
-const NATION_TYPES: readonly BaseStructureId[] = ['construction_yard', 'barracks', 'war_factory', 'power_plant', 'refinery', 'tech_center'];
+const NATION_TYPES: readonly StructureTypeId[] = ['construction_yard', 'barracks', 'war_factory', 'power_plant', 'refinery', 'tech_center'];
 
 export function nations(_ctx: ModuleContext, inner: StructureVisuals): StructureVisuals {
   const shown = new Map(ARCHITECTURE_IDS.map((id) => [`nation-${id}`, id as string]));
   return new Showcase(inner, () => ARCHITECTURE_IDS.flatMap((id, row) => NATION_TYPES.map((typeId, i) => exhibit(row * 10 + i + 1, typeId, i, row, `nation-${id}`))), undefined, shown);
 }
 
-const RUIN_TYPES: readonly BaseStructureId[] = ['war_factory', 'barracks', 'power_plant', 'refinery', 'tech_center', 'construction_yard', 'hospital', 'radar'];
+const RUIN_TYPES: readonly StructureTypeId[] = ['war_factory', 'barracks', 'power_plant', 'refinery', 'tech_center', 'construction_yard', 'hospital', 'radar'];
 
 export function ruins(_ctx: ModuleContext, inner: StructureVisuals): StructureVisuals {
   const owners = ARCHITECTURE_IDS.map((id) => `nation-${id}`);

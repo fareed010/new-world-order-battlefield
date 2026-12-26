@@ -6,7 +6,7 @@
  */
 
 import { Matrix4, Quaternion, Vector3 } from 'three';
-import type { BaseStructureId } from '@/config/structures';
+import { afloat, type StructureTypeId } from './kinds';
 import { SUBTILES_PER_TILE } from '@/engine';
 import type { Frame, ModuleContext } from '../contract';
 import type { Batch, Look, Shape } from './batch';
@@ -49,7 +49,7 @@ const STRIDE = 0.55;
 /** What is no higher than this is no wall. */
 const LOW = 0.13;
 /** Share of the heaps that is torn steel rather than masonry. */
-const STEEL: Readonly<Record<BaseStructureId, number>> = {
+const STEEL: Readonly<Record<StructureTypeId, number>> = {
   construction_yard: 0.5,
   power_plant: 0.45,
   barracks: 0.12,
@@ -66,6 +66,19 @@ const STEEL: Readonly<Record<BaseStructureId, number>> = {
   hospital: 0.08,
   radar_tower: 0.7,
   border_checkpoint: 0.25,
+  command_centre: 0.2,
+  air_base: 0.4,
+  naval_base: 0.4,
+  fleet_anchorage: 0.85,
+  army_base: 0.55,
+  missile_garrison: 0.2,
+  early_radar: 0.35,
+  oil_terminal: 0.85,
+  sea_post: 0.3,
+  sam_point: 0.6,
+  sam_medium: 0.75,
+  sam_long: 0.75,
+  forward_base: 0.6,
 };
 /** The edge of the old floor is broken away about this far in. */
 const RAGGED = 0.07;
@@ -262,7 +275,7 @@ export class Ruins {
       if (since < COLLAPSE_S) this.fall(r, since, frame);
       this.debris(r, since);
       this.heap(r, since);
-      if (floors < FLOORS && b.type !== 'naval_yard' && this.at.set(b.x, b.y, b.z).distanceTo(frame.camera.position) < FLOOR_RANGE) {
+      if (floors < FLOORS && !afloat(b.type) && this.at.set(b.x, b.y, b.z).distanceTo(frame.camera.position) < FLOOR_RANGE) {
         floors++;
         this.remains(r, since);
         if (since < COLLAPSE_S + RUBBLE_S) this.parts.earthworks(b, frame);
@@ -351,7 +364,7 @@ export class Ruins {
   private heap(r: Ruin<Fallen>, age: number): void {
     const b = r.building;
     const { terrain } = this.ctx;
-    const wet = b.type === 'naval_yard';
+    const wet = afloat(b.type);
     const rise = smooth(clamp01((age - BUCKLE_S - 0.3) / (SPREAD_S + 0.5)));
     if (rise <= 0) return;
     const settle = smooth(clamp01((age - COLLAPSE_S * 0.8) / 2.2));
@@ -387,7 +400,7 @@ export class Ruins {
         put(x, z, 1.05 + chance(seed, n, 75) * 0.45, 0.9 + (HEAPED - 0.9) * middle * (0.6 + 0.6 * chance(seed, n, 76)), false);
       }
     }
-    if (b.type === 'naval_yard') return heaps;
+    if (afloat(b.type)) return heaps;
     const round = 2 * (b.w + b.d);
     for (let s = 0.3; s < round; s += 0.55 + chance(seed, n, 77) * 0.6) {
       const [side, along] = s < b.w ? [0, s] : s < b.w + b.d ? [1, s - b.w] : s < 2 * b.w + b.d ? [2, s - b.w - b.d] : [3, s - 2 * b.w - b.d];
@@ -469,7 +482,7 @@ export class Ruins {
       if (t < 0 || t > 3.4) continue;
       smoke.column(b.x + s.cx * 1.15, b.y - 0.05, b.z + s.cz * 1.15, 0.62, time, 0.5 * Math.min(1, t * 5) * clamp01((3.4 - t) / 2.6), 0.47, 0.22, 2.2, windX + s.cx * 0.35, windZ + s.cz * 0.35, seed + i * 0.31);
     }
-    if (b.type === 'naval_yard' && age > COLLAPSE_S + 4) return;
+    if (afloat(b.type) && age > COLLAPSE_S + 4) return;
     const burn = clamp01(1 - (age - COLLAPSE_S) / BURN_S);
     const smoulder = clamp01(1 - age / (COLLAPSE_S + RUBBLE_S * 0.8));
     const y = b.y - r.settle;

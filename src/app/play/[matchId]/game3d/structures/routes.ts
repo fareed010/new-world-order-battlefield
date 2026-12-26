@@ -1,6 +1,6 @@
 /** Where life goes on in each type's yard: rounds of the crew and forklifts, and the way new units come out. In model space. */
 
-import type { BaseStructureId } from '@/config/structures';
+import { afloat, type StructureTypeId } from './kinds';
 import { PAD } from './props';
 
 type P2 = readonly [number, number];
@@ -13,7 +13,7 @@ export interface Route {
   readonly stop: number;
 }
 
-export const ROUTES: Readonly<Partial<Record<BaseStructureId, readonly Route[]>>> = {
+export const ROUTES: Readonly<Partial<Record<StructureTypeId, readonly Route[]>>> = {
   construction_yard: [
     { who: 'forklift', path: [[0.2, -0.5], [0.24, -0.26], [0.36, -0.1], [0.9, 0.24], [0.9, 1.12], [0.9, 0.3], [0.36, -0.06], [0.24, -0.26], [0.2, -0.5]], stop: 4 },
     { who: 'worker', path: [[-0.6, -0.42], [-0.6, -0.02], [-1.0, 0.02], [-1.0, 0.34], [-0.55, 0.3], [-0.55, -0.42]], stop: 3 },
@@ -64,25 +64,35 @@ export interface Exit {
   readonly liftOff?: number;
 }
 
-export const EXITS: Readonly<Partial<Record<BaseStructureId, Exit>>> = {
+export const EXITS: Readonly<Partial<Record<StructureTypeId, Exit>>> = {
   war_factory: { path: [[0.25, -0.35], [0.25, 1.85]], doors: true, speed: 1.15 },
   barracks: { path: [[-0.68, 0.32], [-0.66, 0.6], [0.0, 0.76], [0.0, 1.25]], doors: false, speed: 0.75 },
   airfield: { path: [[0.16, 0.4]], doors: false, speed: 1.5, liftOff: 1.6 },
   naval_yard: { path: [[0.1, -0.05], [0.1, 1.9]], doors: false, speed: 0.8 },
+  air_base: { path: [[1.0, -0.04]], doors: false, speed: 1.5, liftOff: 1.6 },
+  naval_base: { path: [[0.3, -0.3], [0.3, 1.9]], doors: false, speed: 0.8 },
+  fleet_anchorage: { path: [[0.2, -0.3], [0.2, 1.9]], doors: false, speed: 0.8 },
+  army_base: { path: [[0.5, -0.2], [0.5, 1.35]], doors: true, speed: 1.15 },
+  missile_garrison: { path: [[-0.66, 0.0], [-0.66, 1.35]], doors: true, speed: 1 },
+  forward_base: { path: [[0.44, -0.45], [0.44, 1.35]], doors: false, speed: 1.15 },
 };
 
 /** Ways in for vehicles across the front (+Z) edge: centre and width of each ramp. */
-export const RAMPS: Readonly<Partial<Record<BaseStructureId, readonly P2[]>>> = {
+export const RAMPS: Readonly<Partial<Record<StructureTypeId, readonly P2[]>>> = {
   construction_yard: [[-0.12, 0.8]],
   war_factory: [[-0.85, 0.9], [0.25, 0.9]],
   refinery: [[-0.92, 0.7]],
   barracks: [[0.0, 0.3]],
   tech_center: [[0.22, 0.5]],
   airfield: [[-0.35, 0.8]],
+  command_centre: [[0.35, 0.6]],
+  army_base: [[0.5, 0.9]],
+  missile_garrison: [[-0.66, 0.7]],
+  forward_base: [[0.44, 0.7]],
 };
 
 /** Height of the surface the yard's life stands on. */
-export const deckOf = (type: BaseStructureId): number => (type === 'naval_yard' ? 0.18 : PAD);
+export const deckOf = (type: StructureTypeId): number => (afloat(type) ? 0.18 : PAD);
 
 /** Round the corners of a path: the mean of the points a little before, at and after `s`. */
 const ROUND = 0.07;
