@@ -1,5 +1,5 @@
 /** The words of World Crisis in the match: aims, requests, and what the news say. Read by the tone checks. */
-import { AIMS, BLOCKADE_PCT, COALITION_STATES, DISARM_PCT, EXPEL_STATES, type AimId, type AskId, type WillCause } from '@/config/theatre';
+import { AIMS, BLOCKADE_PCT, COALITION_STATES, DISARM_PCT, EXPEL_STATES, WILL, type AimId, type AskId, type WillCause } from '@/config/theatre';
 import { MARK_TEXT, type QuickId } from '@/shared/talk';
 import type { MapMark } from '@/shared/types';
 
@@ -16,15 +16,19 @@ export const AIM_WORDS: Readonly<Record<AimId, { name: string; short: string; ho
   expel: { name: 'Push them out', short: 'Expel', how: `Leave them the bases of ${NUMBERS[EXPEL_STATES]} neighbours at most for ${held('expel')}`, done: (whose) => `closed the neighbours to ${whose} forces` },
 };
 
-export const ASK_WORDS: Readonly<Record<AskId, { ask: string; short: string; button: string }>> = {
-  strike: { ask: 'asks for a strike on', short: 'Strike here', button: 'Ask for a strike' },
-  cover: { ask: 'asks for cover over', short: 'Cover this place', button: 'Ask for cover' },
-  scout: { ask: 'wants eyes on', short: 'Look here', button: 'Ask for eyes' },
-  land: { ask: 'asks for a landing at', short: 'Land here', button: 'Ask for a landing' },
-  hold: { ask: 'asks you to hold', short: 'Hold this place', button: 'Ask to hold' },
-  raid: { ask: 'asks for a raid on', short: 'Raid this', button: 'Ask for a raid' },
-  money: { ask: 'asks for money', short: 'Money', button: 'Ask for money' },
-  court: { ask: 'asks you to win over', short: 'Win them over', button: 'Ask to win them over' },
+/** What an aim is worth: of the rules. */
+export const AIM_WORTH_WORDS = `takes ${Math.round(WILL.aimTaken / 10)}% of their will and gives you ${Math.round(WILL.aimReached / 10)}%`;
+
+/** `yes`: a bot takes it on, "Understood: a strike on Shiraz air base." */
+export const ASK_WORDS: Readonly<Record<AskId, { ask: string; short: string; button: string; yes: string }>> = {
+  strike: { ask: 'asks for a strike on', short: 'Strike here', button: 'Ask for a strike', yes: 'a strike on' },
+  cover: { ask: 'asks for cover over', short: 'Cover this place', button: 'Ask for cover', yes: 'we cover' },
+  scout: { ask: 'wants eyes on', short: 'Look here', button: 'Ask for eyes', yes: 'we look at' },
+  land: { ask: 'asks for a landing at', short: 'Land here', button: 'Ask for a landing', yes: 'a landing at' },
+  hold: { ask: 'asks you to hold', short: 'Hold this place', button: 'Ask to hold', yes: 'we hold' },
+  raid: { ask: 'asks for a raid on', short: 'Raid this', button: 'Ask for a raid', yes: 'a raid on' },
+  money: { ask: 'asks for money', short: 'Money', button: 'Ask for money', yes: 'money for' },
+  court: { ask: 'asks you to win over', short: 'Win them over', button: 'Ask to win them over', yes: 'we talk to' },
 };
 
 /** Why a side lost will, for the bars and the results. */

@@ -3735,7 +3735,20 @@ test('polish loop 53: blank-looking names (Hangul filler, braille blank) fall ba
   join(b, a.lastLobby().matchId, '\u2800\u00ad\u034f\uffa0');
   const c = new TestClient(relay);
   join(c, a.lastLobby().matchId, 'Ada\u3164\u2800Lin');
-  eq(a.lastLobby().players.map((p) => p.name), ['Commander', 'Commander', 'AdaLin'], 'blank characters removed, visible text kept');
+  eq(a.lastLobby().players.map((p) => p.name), ['Commander', 'Commander (2)', 'AdaLin'], 'blank characters removed, visible text kept');
+});
+
+test('one call sign twice in a room: the second has a number, however long it is, and keeps the longest name within its limit', 4, (relay) => {
+  const long = 'ABCDEFGHIJKLMNOPQRSTUVWX';
+  const a = new TestClient(relay);
+  create(a, 'WOLF-11');
+  for (const name of ['WOLF-11', 'WOLF-11', long]) join(new TestClient(relay), a.lastLobby().matchId, name);
+  eq(a.lastLobby().players.map((p) => p.name), ['WOLF-11', 'WOLF-11 (2)', 'WOLF-11 (3)', long], 'four people, four names');
+  assert(a.ofType('CHAT_MESSAGE').some((m) => m.text === 'WOLF-11 (2) joined'), 'the room is told the name he has there');
+  const b = new TestClient(relay);
+  create(b, long);
+  join(new TestClient(relay), b.lastLobby().matchId, long);
+  eq(b.lastLobby().players[1].name, 'ABCDEFGHIJKLMNOPQRST (2)', 'no longer than any name may be');
 });
 
 test('polish loop 61: chat loses bidi-override, isolate, zero-width and C1 characters; an invisible line is dropped', 2, (relay) => {

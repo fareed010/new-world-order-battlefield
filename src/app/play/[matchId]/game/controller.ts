@@ -100,7 +100,7 @@ import { crossingsOf, drawCrossingNames, drawMinimapCrossings } from './crossing
 import { EVENT_COLOR, EVENT_RGB, currentMapEvent, drawMapEvents, eventTile } from './mapEventMarks';
 import { MAP_EVENTS } from '@/config/mapEvents';
 import { FogMemory } from './fogMemory';
-import { nextStallBanner, parkedSeatForfeits, type StallBanner } from './waitingNotice';
+import { nextStallBanner, parkedSeatForfeits, type ParkedSeat, type StallBanner } from './waitingNotice';
 import { RELATION_COLORS, leavingSecondsLeft, relationOf, rightClickOrder, seesAsOwn, type Relation } from './relations';
 import { VETERANCY_RANKS, describeRank } from '@/config/veterancy';
 import { HARVESTER_IDLE_TICKS, MatchAudio, alertPluralText, type AlertTone, type MatchAlert } from './matchAudio';
@@ -338,6 +338,8 @@ export interface HudSnapshot {
   /** World Crisis: everything its panels show. */
   crisis: CrisisHud | null;
   talkOpen: boolean;
+  /** The place of the strike the camera is with, in a World Crisis. */
+  watching: { readonly x: number; readonly y: number } | null;
   /** Whole seconds of match time (display only; the raw tick counter stays out of React state). */
   elapsedSeconds: number;
   credits: number;
@@ -531,7 +533,7 @@ export interface HudSnapshot {
    * whole seconds left of their rejoin window (playtest 11: after 'Continue without them' nothing said
    * so, then VICTORY landed out of nowhere). Empty offline, once the match is over, and when none.
    */
-  parkedSeats: { name: string; secondsLeft: number; forfeits: boolean }[];
+  parkedSeats: ParkedSeat[];
   /**
    * The tick the relay is held on (WAITING.tick) once it has been held for STOP_WAITING_AFTER_MS on
    * the relay's clock (WAITING.blockedMs) and a waited-on seat is not just catching up: "Continue
@@ -4591,6 +4593,7 @@ export class GameController {
   setTalk(open: boolean): void {
     if (open === this.talkOpen || (open && this.finishTick !== null)) return;
     this.talkOpen = open;
+    if (open && this.crisis?.openPanel) this.crisis.setPanel(null);
     if (open) {
       const t = this.mouse.inside && !this.mouse.overHud && !this.touchInput ? this.tileUnder(this.mouse.x, this.mouse.y) : null;
       this.talkAt = t && this.inMap(t) ? t : this.viewTile();
@@ -7737,7 +7740,7 @@ export class GameController {
               // A seat with a squadmate still in the fight leaves its nation playing on. Only seats still in
               // play count (polish loop 56): a squadmate who already left (SEAT_LEFT) is no one fighting on.
               const forfeits = parkedSeatForfeits(st.seats, st.players, nation, x.id, relaySnap.parked.map((q) => q.id));
-              return { name, secondsLeft: Math.max(0, Math.ceil((x.untilMs - Date.now()) / 1000)), forfeits };
+              return { name, secondsLeft: Math.max(0, Math.ceil((x.untilMs - Date.now()) / 1000)), forfeits, ...this.crisis?.postOf(x.id) };
             })
         : [];
     const waitingElapsedS = this.stallVisible && this.stalledSinceMs !== null ? Math.floor((performance.now() - this.stalledSinceMs) / 1000) : null;
@@ -8044,6 +8047,7 @@ export class GameController {
     return {
       crisis: this.crisis?.hud() ?? null,
       talkOpen: this.talkOpen,
+      watching: this.strikeView?.spot ?? null,
       elapsedSeconds: Math.max(0, Math.floor((this.finishTick ?? st.tick) / (this.config.tickRateHz > 0 ? this.config.tickRateHz : 20))),
       credits: this.finalCredits ?? me?.credits ?? 0,
       incomePerMin: income,

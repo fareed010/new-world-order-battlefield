@@ -1125,6 +1125,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     ctrl.lookAt(at);
     canvasRef.current?.focus({ preventScroll: true });
   };
+  const openWill = () => {
+    ctrl.setTalk(false);
+    ctrl.crisis?.setPanel('will');
+    ctrl.refreshHud();
+  };
   const openCabinet = () => {
     ctrl.crisis?.setPanel('cabinet');
     ctrl.refreshHud();
@@ -1224,11 +1229,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
 
           {narrow && hud.crisis && !finished && (
             <div data-keep className="flex w-full max-w-[28rem] flex-col gap-1" onPointerUp={refocusBattlefield}>
-              <Incoming crisis={hud.crisis} onGo={goToTile} />
-              <Asked crisis={hud.crisis} onGo={goToTile} onChair={(chair) => ctrl.crisis?.setChair(chair)} />
+              <Incoming crisis={hud.crisis} most={hud.watching || sideways || hud.crisis.asked.length > 0 ? 1 : 2} watching={hud.watching} onGo={goToTile} />
+              {!hud.watching && <Asked crisis={hud.crisis} most={1} onGo={goToTile} onChair={(chair) => ctrl.crisis?.setChair(chair)} />}
             </div>
           )}
-          {hud.crisis?.panel && ctrl.crisis && !finished && (
+          {hud.crisis?.panel && ctrl.crisis && !finished && !(narrow && hud.watching) && (
             <div data-keep className="flex min-h-0 w-full max-w-[380px] shrink" onPointerUp={refocusBattlefield}>
               <SidePanel panel={hud.crisis.panel} desk={ctrl.crisis} touch={touch} onChange={ctrl.refreshHud} />
             </div>
@@ -1273,7 +1278,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               ))}
             {/* Visual twin of the voice alerts (works with sound off). Phones: one, and how many
                 more there are, so the map stays clear. */}
-            {narrow && !finished && !hud.localDefeated && (
+            {narrow && !finished && !hud.localDefeated && !(crisis && (hud.watching || hud.talkOpen || hud.crisis?.panel)) && (
               <AlertSlot
                 compact
                 alerts={hud.alerts.slice(0, 1)}
@@ -1328,8 +1333,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           <div className={`mt-auto flex w-full flex-col items-start gap-2 ${crisis ? 'short:gap-1' : ''}`} onPointerUp={refocusBattlefield}>
             {/* Polish loop 53 (390x844): the floating chat input covered the touch buttons and powers; it
                 sits in this column, above everything else in it. */}
-            {hud.crisis && !finished && !(narrow && (hud.crisis.panel || hud.talkOpen)) && (
-              <CrisisTalk crisis={hud.crisis} online={!isSkirmish} more={chatOpen} touch={touch} onGo={goToTile} onTalk={() => ctrl.setTalk(!hud.talkOpen)} />
+            {hud.crisis && ctrl.crisis && !finished && !(narrow && (hud.crisis.panel || hud.talkOpen || hud.watching)) && (
+              // Clear of the buttons of the views on the right.
+              <div className={`flex w-full ${narrow ? 'pr-[68px]' : ''}`}>
+              <CrisisTalk crisis={hud.crisis} desk={ctrl.crisis} online={!isSkirmish} more={chatOpen} touch={touch} onGo={goToTile} onTalk={() => ctrl.setTalk(!hud.talkOpen)} />
+              </div>
             )}
             {narrow && talkBoard}
             {commsOn && (
@@ -1364,7 +1372,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             {phoneHud && (
               <div className={`flex w-full flex-col gap-1.5 ${sheetOpen ? 'invisible short:visible' : ''}`}>
                 {hud.crisis && ctrl.crisis && !hud.talkOpen && !hud.placing && (
-                  <ChairDeck crisis={hud.crisis} desk={ctrl.crisis} touch={touch} narrow onChange={ctrl.refreshHud} />
+                  <ChairDeck crisis={hud.crisis} desk={ctrl.crisis} touch={touch} narrow folded={hud.watching !== null} onChange={ctrl.refreshHud} />
                 )}
                 <PhoneDock
                   hud={hud}
@@ -1419,7 +1427,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             onPointerUp={refocusBattlefield}
           >
             <div className="pointer-events-none absolute inset-x-2 top-2 z-30 flex justify-between gap-1">
-              {hud.crisis ? <CrisisTop crisis={hud.crisis} compact /> : <ResourceBar hud={hud} nationId={localCountryId} matchLabel={matchLabel} compact />}
+              {hud.crisis ? <CrisisTop crisis={hud.crisis} compact onWill={openWill} /> : <ResourceBar hud={hud} nationId={localCountryId} matchLabel={matchLabel} compact />}
               <TopActions
                 hud={hud}
                 compact
@@ -1432,7 +1440,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 onSpeed={isSkirmish ? (pct) => ctrl.setSpeed(pct) : undefined}
                 onControls={() => ctrl.toggleControls()}
                 onLeave={guardBack ? () => setBackConfirm(true) : leave}
-                leaveLabel={isSkirmish ? 'Leave skirmish' : 'Leave match'}
+                leaveLabel={crisis ? 'Leave the war' : isSkirmish ? 'Leave skirmish' : 'Leave match'}
               />
             </div>
             {sheetOpen && (
@@ -1495,7 +1503,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             diplomacyLabel={skirmishSetup ? skirmishDiplomacyLabel(skirmishSetup) : undefined}
             onChat={commsOn ? () => setChatOpen(true) : undefined}
             onLeave={guardBack ? () => setBackConfirm(true) : leave}
-            leaveLabel={isSkirmish ? 'Leave skirmish' : 'Leave match'}
+            leaveLabel={crisis ? 'Leave the war' : isSkirmish ? 'Leave skirmish' : 'Leave match'}
             onMenu={setMenuOpen}
             inert={backConfirmShown || !!forfeit || hud.controlsOpen}
             lost={connectionLost && !finished}
@@ -1523,11 +1531,12 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           <LeaveDialog
             ref={backDialogRef}
             skirmish={isSkirmish}
+            crisis={crisis}
             cost={
               isSkirmish
                 ? hud.elapsedSeconds >= SKIRMISH_FORFEIT_AFTER_S && !hud.localDefeated
-                  ? 'Ends this skirmish and counts as a loss: it cannot be resumed.'
-                  : 'Ends this skirmish: it cannot be resumed.'
+                  ? `Ends this ${crisis ? 'war' : 'skirmish'} and counts as a loss: it cannot be resumed.`
+                  : `Ends this ${crisis ? 'war' : 'skirmish'}: it cannot be resumed.`
                 : // Playtest 10: the defeat was only said in the toast after leaving.
                   hud.localDefeated
                   ? 'Your nation has fallen (recorded as a defeat): you cannot rejoin a running online match.'
@@ -1601,7 +1610,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           className={`pointer-events-none absolute flex flex-col items-center gap-2 ${
             sheetOpen
               ? 'inset-x-3 top-[60px] z-30 short:right-[calc(50%+8px)]'
-              : 'inset-x-3 top-[38%] z-10 md:left-[23.5rem] md:top-[60px] wide:left-3 wide:top-[156px]'
+              : `inset-x-3 top-[38%] z-10 md:left-[23.5rem] md:top-[60px] wide:left-3 ${crisis ? 'wide:top-[56%]' : 'wide:top-[156px]'}`
           }`}
         >
           {hud.paused && !finished && !backConfirmShown && !forfeit && (
@@ -1786,7 +1795,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
 
         {forfeit && (
           <ResultsOverlay
-            title={forfeit.counted ? 'Defeat' : 'Skirmish left'}
+            title={forfeit.counted ? 'Defeat' : crisis ? 'You left the war' : 'Skirmish left'}
             tone={forfeit.counted ? 'loss' : 'neutral'}
             body={
               forfeit.counted

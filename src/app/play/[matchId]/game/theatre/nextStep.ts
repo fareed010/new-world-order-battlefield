@@ -2,12 +2,12 @@
  * The one best next step of a chair (docs/theatre-design.md, section 17): what a good bot would do now, in one sentence and one
  * press. It makes a newcomer useful in the first minute. Pure.
  */
-import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_PRESIDENT, CHAIR_SPECIAL, MONEY_ASK_CREDITS, AID_TIERS, ALERT, FLIGHTS, OPS, PACT, SERVICE_CHAIRS, STOCK, chairIndex, grantNeeds, type FlightKind, type GrantLevel, type StockId } from '@/config/theatre';
+import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_PRESIDENT, CHAIR_SPECIAL, MONEY_ASK_CREDITS, AID_TIERS, ALERT, FLIGHTS, OPS, PACT, SERVICE_CHAIRS, SPOT, STOCK, chairIndex, grantNeeds, type FlightKind, type GrantLevel, type StockId } from '@/config/theatre';
 import type { Entity, LocalCommand } from '@/engine';
 import type { TheatreOrder } from '@/engine/theatre/Theatre';
 import type { TilePos } from '@/shared/types';
 import { CHAIR_SHORT } from '@/lib/crisis';
-import { buildersOf, cardOf, damaged, foeAt, priceOf, type Act, type PanelKind } from './decks';
+import { CHAIR_DECKS, FIRST_PANEL, buildersOf, cardOf, damaged, foeAt, priceOf, type Act, type PanelKind } from './decks';
 import type { ChairContext } from '@/engine/ai/cabinet';
 import { thinkGround } from '@/engine/ai/cabinet/ground';
 import { thinkAir } from '@/engine/ai/cabinet/air';
@@ -22,7 +22,7 @@ import { planStrike, type Strike, type StrikePart } from '@/engine/ai/cabinet/st
 import { Mulberry32 } from '@/engine/prng';
 import type { FlightView } from '@/engine/theatre/view';
 import { harmTo, planAttack } from './preview';
-import { FLIGHT_WORDS, countOf, defendersAt, distance, isDown, launchers, middleOf, money, nameOf, placeName, purseOf, ready, refusal, share, tileOf, type Crisis, type Foe } from './view';
+import { FLIGHT_WORDS, countOf, defendersAt, distance, foeWords, isDown, launchers, middleOf, money, nameOf, placeName, purseOf, ready, refusal, share, tileOf, type Crisis, type Foe } from './view';
 import { ASK_WORDS } from './words';
 import { counters, describe, march, wishStep, wishes, type Wish } from './advice';
 
@@ -37,6 +37,12 @@ const step = (text: string, cmd: LocalCommand, card?: string, said?: string): Ne
 /** The step, if the match would take its order now. */
 const offer = (c: Crisis, text: string, order: LocalCommand & TheatreOrder, card: string): NextStep | null => (refusal(c, order) === null ? step(text, order, card) : null);
 const open = (text: string, panel: PanelKind, card?: string): NextStep => ({ text, act: { do: 'panel', panel }, card });
+
+/** A strike the step has offered already. */
+export interface Aimed {
+  weapon: string;
+  targetId: number;
+}
 
 /** What is worth hitting first: what launches, then what sees and guards, then the rest. */
 const WORTH: Readonly<Record<string, number>> = { carrier: 95, missile_garrison: 90, air_base: 80, ballistic_launcher: 78, cruise_launcher: 75, drone_launcher: 72, forward_base: 60, destroyer: 45, submarine: 40, missile_boat: 20, early_radar: 70, naval_base: 60, fleet_anchorage: 60, command_centre: 55, oil_terminal: 40, sam_medium: 35, sam_point: 25, army_base: 30, sam_long: 20 };
@@ -139,7 +145,7 @@ function teamwork(c: Crisis): NextStep | null {
  * The attack a chair can send now, chosen as its bot chooses (planStrike): what gets through the known air defence, for the war
  * aim. While a salvo is on its way another kind is offered to arrive with it.
  */
-function attack(c: Crisis, near: TilePos | null): NextStep | null {
+function attack(c: Crisis, near: TilePos | null, hold: Aimed | null): NextStep | null {
   const asks = near !== null;
   const { view } = c;
   const ctx = botContext(c);
@@ -151,7 +157,7 @@ function attack(c: Crisis, near: TilePos | null): NextStep | null {
     const what = countOf(part.count, part.kind);
     const harm = harmTo(c, { x, y });
     return step(
-      first ? `Add ${what}: arrive with the ${FLIGHT_WORDS[first.kind][1]}` : `Send ${what} to ${foe ? nameOf(c, foe) : placeName(c, { x, y })}${harm ? `. ${harm.name}: goodwill -${harm.standing}` : ''}`,
+      first ? `Add ${what}: arrive with the ${FLIGHT_WORDS[first.kind][1]}` : `Send ${what} to ${foe ? foeWords(c, foe) : placeName(c, { x, y })}${harm ? `. ${harm.name}: goodwill -${harm.standing}` : ''}`,
       { type: 'LAUNCH', sourceIds: part.sourceIds, weapon: part.kind, count: part.count, target: { x, y }, targetId: id, ...(first ? { withId: first.id } : {}) },
       fleet ? 'cruise_strike' : CARDS[part.kind],
       `${what} on the way`,
@@ -165,6 +171,9 @@ function attack(c: Crisis, near: TilePos | null): NextStep | null {
     if (more) return send(more, more.parts[0], f);
   }
   const skip = new Set(going.map((f) => f.targetId!));
+  const again = hold && !near && !skip.has(hold.targetId) ? planStrike(ctx, sources, SHARE_PCT, 1, { id: hold.targetId }) : null;
+  const same = again?.parts.find((p) => p.kind === hold!.weapon && p.count >= WAVE[p.kind]);
+  if (again && same) return send(again, same);
   const best = (near && planStrike(ctx, sources, SHARE_PCT, 1, { at: near })) || planStrike(ctx, sources, SHARE_PCT, WORTH_PCT, { skip }) || planStrike(ctx, sources, SHARE_PCT, LAST_PCT, { skip });
   // A few that are shot down one by one empty the store for nothing: a small wave waits for more.
   const part = best?.parts.find((p) => p.count >= WAVE[p.kind]) ?? (asks ? best?.parts[0] : undefined);
@@ -204,7 +213,7 @@ function president(c: Crisis): NextStep | null {
 }
 
 /** With this much in the treasury half of it goes to whoever has the least. */
-const GRANT_FROM = 400;
+const GRANT_FROM = 300;
 
 function finance(c: Crisis): NextStep | null {
   const { view } = c;
@@ -296,24 +305,24 @@ function ground(c: Crisis): NextStep | null {
 /** A ship with less strength than this goes home for repair, whoever calls. */
 const FIT = 0.5;
 
-function navy(c: Crisis): NextStep | null {
+function navy(c: Crisis, hold: Aimed | null): NextStep | null {
   const ships = c.own.filter((e) => e.kind === 'unit' && e.naval && c.sim.getUnitDef(e)?.duty === CHAIR_NAVY);
   const asked = request(c);
   if (asked && asked.ask !== 'strike') {
     const go = sendUnits(c, ships.filter((e) => e.typeId !== 'carrier' && share(e) >= FIT), asked.target, `${ASK_WORDS[asked.ask].short}: ${placeName(c, asked.target)}`);
     if (go) return go;
   }
-  const strike = attack(c, asked?.ask === 'strike' ? asked.target : null);
+  const strike = attack(c, asked?.ask === 'strike' ? asked.target : null, hold);
   if (asked && strike) return strike;
   return (strike?.act.do === 'command' ? strike : null) ?? fromBot(c, thinkNavy) ?? press(c, 'Order a missile boat', 'missile_boat') ?? askMoney(c, 600) ?? teamwork(c) ?? strike;
 }
 
-function air(c: Crisis): NextStep | null {
+function air(c: Crisis, hold: Aimed | null): NextStep | null {
   const asked = request(c);
   const order = asked?.ask === 'strike' ? asked.target : null;
   const refill = refillAir(c);
   // What arrives with a wave that is under way, and what a friend asked for, comes first; then the store; then a wave of its own.
-  const go = attack(c, order);
+  const go = attack(c, order, hold);
   const sends = go?.act.do === 'command' ? go.act.cmds[0] : null;
   if (sends && (order || !refill || (sends.type === 'LAUNCH' && sends.withId !== undefined))) return go;
   if (refill) return refill;
@@ -352,7 +361,24 @@ function special(c: Crisis): NextStep | null {
   if (raid && prey) return step(`Sabotage ${nameOf(c, prey)}`, raid, 'sabotage');
   const go = wanted && offer(c, `Sabotage ${nameOf(c, wanted)}`, { type: 'RUN_OP', op: 'sabotage', targetId: wanted.id, target: middleOf(wanted) }, 'sabotage');
   if (go) return go;
-  return fromBot(c, thinkSpecial) ?? askMoney(c, OPS.sabotage.cost) ?? teamwork(c);
+  return fromBot(c, thinkSpecial) ?? moreForTeams(c) ?? askMoney(c, OPS.sabotage.cost) ?? teamwork(c);
+}
+
+/** Beyond what its bot does: strikes that are under way are guided in, and a team goes to look at what is worth a strike and not guarded. */
+function moreForTeams(c: Crisis): NextStep | null {
+  const { view } = c;
+  const struck = view.flights.filter((f) => f.own && f.targetId !== null && FLIGHTS[f.kind].damage > 0 && (f.phase === 'ready' || f.phase === 'out'));
+  for (const f of struck) {
+    const base = c.foes.find((e) => e.id === f.targetId && e.kind === 'structure');
+    const guide = base && offer(c, `Guide the ${FLIGHT_WORDS[f.kind][1]} onto ${nameOf(c, base)}`, { type: 'RUN_OP', op: 'guide', targetId: base.id, target: middleOf(base) }, 'guide');
+    if (guide) return guide;
+  }
+  // The money to bring a crew home stays. A raid its bot would not fly costs more crews than it is worth.
+  if (purseOf(c, CHAIR_SPECIAL) < OPS.rescue.cost + OPS.spot.cost) return null;
+  const unseen = targetsOf(c).filter(({ e, guards }) => guards === 0 && e.kind === 'structure' && !isDown(e) && !view.watches.some((w) => distance(w, middleOf(e)) <= SPOT.radiusTiles)).slice(0, PREY);
+  // One that is about to be struck before the others: the team then guides the next strike.
+  const at = unseen.find(({ e }) => struck.some((f) => f.targetId === e.id)) ?? unseen[0];
+  return at ? offer(c, `Watch team at ${nameOf(c, at.e)}`, { type: 'RUN_OP', op: 'spot', target: middleOf(at.e) }, 'spot') : null;
 }
 
 /** A scout drone, or a satellite when it is free, over the enemy base nobody has looked at for longest. */
@@ -368,7 +394,7 @@ function eyes(c: Crisis): NextStep | null {
   const plan = planAttack(c, 'recon_drone', target, 1);
   return plan && offer(c, `Scout drone over ${plan.place}`, { type: 'LAUNCH', sourceIds: plan.sourceIds, weapon: 'recon_drone', count: 1, target }, 'recon');
 }
-const SCOUTS = 2;
+const SCOUTS = 4;
 
 function intel(c: Crisis): NextStep | null {
   const asked = request(c);
@@ -386,7 +412,14 @@ function intel(c: Crisis): NextStep | null {
   return fromBot(c, thinkIntel) ?? eyes(c) ?? askMoney(c, OPS.trace.cost) ?? teamwork(c);
 }
 
-const STEPS: Readonly<Record<number, (c: Crisis) => NextStep | null>> = {
+/** Nothing to decide for now: what this chair saves for, and how far it is. */
+function saving(c: Crisis): NextStep | null {
+  const purse = purseOf(c, c.chair);
+  const wish = (CHAIR_DECKS[c.chair] ?? []).map((card) => ({ card, price: priceOf(c, card) ?? 0 })).filter((q) => q.price > purse).sort((a, b) => a.price - b.price)[0];
+  return wish ? open(`Saving for ${wish.card.label.toLowerCase()}: ${money(purse)} of ${money(wish.price)}`, FIRST_PANEL[c.chair]) : null;
+}
+
+const STEPS: Readonly<Record<number, (c: Crisis, hold: Aimed | null) => NextStep | null>> = {
   [CHAIR_PRESIDENT]: president,
   [CHAIR_DEFENCE]: defence,
   [CHAIR_FINANCE]: finance,
@@ -397,5 +430,5 @@ const STEPS: Readonly<Record<number, (c: Crisis) => NextStep | null>> = {
   [CHAIR_INTEL]: intel,
 };
 
-/** What this chair should do now, or null when waiting is right. */
-export const nextStep = (c: Crisis): NextStep | null => (chairIndex(c.chair) < 0 || c.sim.state.phase !== 'running' ? null : (STEPS[c.chair]?.(c) ?? null));
+/** What this chair should do now, or null when waiting is right. `hold`: the target offered a moment ago is offered on while it can be struck. */
+export const nextStep = (c: Crisis, hold: Aimed | null = null): NextStep | null => (chairIndex(c.chair) < 0 || c.sim.state.phase !== 'running' ? null : (STEPS[c.chair]?.(c, hold) ?? saving(c)));

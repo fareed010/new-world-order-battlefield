@@ -2,10 +2,10 @@
  * What the news of a World Crisis sound like: a line of a chair in the side's talk ("Navy (bot): We lost a ship at sea."), or a
  * line of the war itself. Bots speak without the network: every client makes the same lines from the same news. Pure.
  */
-import { CHAIR_FINANCE, CHAIR_TITLES, FLIGHTS, type FlightKind, type NewsKind } from '@/config/theatre';
+import { CHAIR_FINANCE, CHAIR_TITLES, FLIGHTS, type AskId, type FlightKind, type NewsKind } from '@/config/theatre';
 import type { TheatreNews } from '@/engine/theatre/news';
 import { AIM_WORDS, ASK_WORDS } from './words';
-import { chairOf, countOf, placeWords, withThe, type Crisis, type PlaceWords } from './view';
+import { chairOf, countOf, distance, foeWords, middleOf, placeWords, withThe, type Crisis, type Foe, type PlaceWords } from './view';
 
 /** What a sentence may be made of. */
 interface Told extends PlaceWords {
@@ -17,6 +17,8 @@ interface Told extends PlaceWords {
   /** It is about the own side. For news both sides hear. */
   ours: boolean;
   id: string;
+  /** The enemy's base, ship or launcher that is there: "their submarine off Chabahar". */
+  thing: string | null;
   /** The chair that has it to say. */
   chair: number;
 }
@@ -31,8 +33,8 @@ export const OP_LINES: Readonly<Record<string, readonly [worked: Say, failed: Sa
   trace: [({ name, where }) => `We found launchers ${name ? `near ${name}` : where}`, () => 'We listened and found no launcher'],
   influence: [() => 'Our friends next door speak for us now', () => 'Our people next door were turned away'],
   decoy: [({ where }) => `The false launcher stands ${where}`, ({ where }) => `The false launcher ${where} was not finished`],
-  confirm: [({ where }) => `We know exactly where it is ${where}: strike now`, ({ where }) => `There was nothing ${where}`],
-  guide: [({ name }) => `Our team guides strikes onto ${name ?? 'their base'}`, () => 'Our team could not guide the strike'],
+  confirm: [({ thing }) => (thing ? `We found ${thing}: strike now` : 'We found what you look for: strike now'), ({ where }) => `There was nothing ${where}`],
+  guide: [({ name, thing }) => `Our team guides strikes onto ${name ?? thing ?? 'their base'}`, () => 'Our team could not guide the strike'],
   alert: [({ where }) => `Our batteries are on alert ${where}`, () => 'The alert came too late'],
   counter_spy: [() => 'Our bases are guarded against spies', () => 'The guard against spies came too late'],
 };
@@ -93,6 +95,13 @@ function nameIn(c: Crisis, id: string): string {
 
 const capital = (s: string) => s && s[0].toUpperCase() + s.slice(1);
 
+const FOUND_TILES = 5;
+/** What is known of the enemy at a place: a ship or launcher before a base. */
+function foundAt(c: Crisis, at: { x: number; y: number }): Foe | null {
+  const near = c.foes.filter((e) => distance(middleOf(e), at) <= FOUND_TILES);
+  return near.sort((a, b) => Number(a.kind === 'structure') - Number(b.kind === 'structure') || distance(middleOf(a), at) - distance(middleOf(b), at))[0] ?? null;
+}
+
 /** The sentence for one piece of news, whoever says it, or null when there is none. */
 export function sentenceOf(c: Crisis, n: TheatreNews): string | null {
   const say = WAR[n.kind] ?? SPOKEN[n.kind];
@@ -101,7 +110,8 @@ export function sentenceOf(c: Crisis, n: TheatreNews): string | null {
   const place: PlaceWords = n.x === undefined || n.y === undefined ? { where: 'at the front', name: null } : placeWords(c, { x: n.x, y: n.y });
   const count = n.n ?? 1;
   const ours = n.kind === 'low_will' ? c.view.def.sides[c.side].countryId === id : n.side === -1 && n.n === c.side;
-  return capital(say({ ...place, n: count, what: id in FLIGHTS ? countOf(count, id as FlightKind) : `${count}`, about: nameIn(c, id), ours, id, chair: n.chair }));
+  const thing = n.x === undefined || n.y === undefined ? null : foundAt(c, { x: n.x, y: n.y });
+  return capital(say({ ...place, thing: thing && foeWords(c, thing), n: count, what: id in FLIGHTS ? countOf(count, id as FlightKind) : `${count}`, about: nameIn(c, id), ours, id, chair: n.chair }));
 }
 
 export interface CrisisLine {
@@ -109,6 +119,8 @@ export interface CrisisLine {
   chair: number;
   text: string;
   at: { x: number; y: number } | null;
+  /** What was found there: a press takes aim at it. */
+  foe?: number;
 }
 
 /** The line for one piece of news, or null when nothing is said about it. The own chair's news are no line: he did it himself. */
@@ -120,11 +132,14 @@ export function lineOf(c: Crisis, n: TheatreNews): CrisisLine | null {
   if (n.kind === 'chair_taken' && n.id !== c.seatId && holder) return { chair: 0, text: `${holder.name} took the chair of ${chairWord(n.chair)}.`, at: null };
   if (n.kind === 'chair_bot') return { chair: 0, text: `A bot took over ${chairWord(n.chair)}.`, at: null };
   if (!holder || !holder.bot) return null;
-  if (n.kind === 'request' && n.id && n.id in ASK_WORDS) return n.id === 'money' ? null : { chair: n.chair, text: `Understood, we look after it ${placeWords(c, at ?? c.look).where}.`, at };
+  if (n.kind === 'request' && n.id && n.id in ASK_WORDS) return n.id === 'money' ? null : { chair: n.chair, text: `Understood: ${ASK_WORDS[n.id as AskId].yes} ${named(placeWords(c, at ?? c.look))}.`, at };
   const text = sentenceOf(c, n);
-  return text === null ? null : { chair: n.chair, text, at };
+  if (text === null) return null;
+  const foe = n.kind === 'op_done' && n.id === 'confirm' && at ? foundAt(c, at)?.id : undefined;
+  return { chair: n.chair, text, at, ...(foe === undefined ? {} : { foe }) };
 }
 
+const named = ({ name, where }: PlaceWords) => name ?? (where === 'at sea' ? 'the open sea' : where.replace(/^on /, ''));
 const chairWord = (chair: number) => CHAIR_TITLES[chair] ?? 'nobody';
 
 /** What decides something is said before the rest of the same moment. */

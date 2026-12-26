@@ -1243,6 +1243,8 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(/ANVIL-23/.test(one) && /32s/.test(one) && /forfeit/.test(one), `parked: names the seat, the seconds left and the forfeit (${one})`);
   check(/did not return/.test(parkedNotice([{ name: 'ANVIL-23', secondsLeft: 0, forfeits: true }]) ?? ''), 'parked: at 0 it says they did not return');
   check(!/forfeit/.test(parkedNotice([{ name: 'ANVIL-23', secondsLeft: 9, forfeits: false }]) ?? 'forfeit'), 'parked: a seat with squadmates fighting on does not forfeit the nation');
+  check(parkedNotice([{ name: 'WOLF-11', secondsLeft: 41, forfeits: false, post: 'President of Iran', foe: true }]) === 'WOLF-11 (President of Iran) lost contact, a bot has the chair', 'parked: a crisis names the person and the chair, without the countdown of an enemy');
+  check(/a bot has the chair · can come back for 41s$/.test(parkedNotice([{ name: 'WOLF-11', secondsLeft: 41, forfeits: false, post: 'Navy, United States' }]) ?? ''), 'parked: a friend can come back');
   // Polish 56: only seats still in play count as fighting on (a squadmate who left, or is parked too, does not).
   {
     const players = [{ id: 'n-a' }, { id: 'n-b' }];

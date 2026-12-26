@@ -4,61 +4,68 @@ import { useState, useSyncExternalStore } from 'react';
 import { relayStore } from '@/lib/relayClient';
 import { toggleMuted } from '@/lib/muted';
 import { CHAIR_SHORT } from '@/lib/crisis';
+import { getCountry } from '@/config/countries';
 import { MAP_MARKS, type ChatChannel } from '@/shared/types';
 import { MARK_TEXT, QUICK_TEXT } from '@/shared/talk';
 import type { GameController } from '../../game/controller';
-import type { CrisisHud } from '../../game/theatre/desk';
+import NationEmblem from '@/app/components/NationEmblem';
+import type { CrisisDesk, CrisisHud } from '../../game/theatre/desk';
+import { talkLines, type TalkLine } from './talkLines';
 import { WHEEL_PHRASES } from '../../game/theatre/words';
 import { HudButton, HudFact, HudLabel, KeyCap, POPOVER } from '../ui';
 
 const channelWord = (c: ChatChannel | undefined): string | null => (c === undefined || c === 'all' ? 'To all' : c === 'presidents' ? 'Presidents' : typeof c === 'object' && 'chair' in c ? `To ${CHAIR_SHORT[c.chair]}` : null);
 
-interface Said {
-  key: string;
+interface Said extends TalkLine {
   who: string | null;
-  /** Another person: a press on the name offers to mute him. */
-  person: boolean;
+  /** The seat of another person: a press on the name offers to mute him. */
+  other: string | null;
+  /** Said to everybody: whose side he is on. */
+  country: string | null;
   text: string;
   channel: string | null;
   at: { x: number; y: number } | null;
-  /** performance.now() of its arrival. */
-  ms: number;
+  /** An enemy that was found there. */
+  foe?: number;
 }
 
 /** The talk of the own side: the last two lines are always up, whoever said them: a person, a bot, or the war itself. */
-export default function CrisisTalk({ crisis, online, more, touch, onGo, onTalk }: { crisis: CrisisHud; online: boolean; more: boolean; touch: boolean; onGo: (at: { x: number; y: number }) => void; onTalk: () => void }) {
+export default function CrisisTalk({ crisis, desk, online, more, touch, onGo, onTalk }: { crisis: CrisisHud; desk: CrisisDesk; online: boolean; more: boolean; touch: boolean; onGo: (at: { x: number; y: number }) => void; onTalk: () => void }) {
   const relay = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
   /** The name that was pressed, and whether he is muted by now. */
-  const [picked, setPicked] = useState<{ name: string; done: boolean } | null>(null);
+  const [picked, setPicked] = useState<{ name: string; id: string; done: boolean } | null>(null);
   const wall = performance.timeOrigin;
-  const said: Said[] = [
-    ...crisis.lines.map((l) => ({ key: `b${l.id}`, who: l.who, person: false, text: l.text, channel: null, at: l.at, ms: l.bornMs })),
+  const lines: Said[] = [
+    ...crisis.lines.map((l) => ({ key: `b${l.id}`, who: l.who, person: false, other: null, country: null, text: l.text, channel: null, at: l.at, foe: l.foe, ms: l.bornMs })),
     ...(online ? relay.chat : [])
       .map((l) => {
         const by = l.pingBy ?? l.fromId;
         // The line of a mark begins with the name: here it stands apart, to be pressed.
         const text = l.pingBy !== undefined && l.text.startsWith(l.name) ? l.text.slice(l.name.length).replace(/^:? /, '') : l.text;
-        return { key: `r${l.id}`, who: by === null ? null : l.name, person: by !== null && by !== relay.playerId, text, channel: l.fromId === null ? null : channelWord(l.channel), at: l.pingAt ?? null, ms: l.receivedAt - wall };
+        return { key: `r${l.id}`, who: by === null ? null : l.name, person: by !== null, other: by !== relay.playerId ? by : null, country: by !== null && l.pingBy === undefined && (l.channel === undefined || l.channel === 'all') ? desk.countryOf(by) : null, text, channel: l.fromId === null ? null : channelWord(l.channel), at: l.pingAt ?? null, ms: l.receivedAt - wall };
       }),
-  ]
-    .sort((a, b) => a.ms - b.ms)
-    .slice(more ? -6 : -2);
+  ];
+  // The HUD is drawn again four times a second: that is its clock.
+  const said = talkLines(lines, crisis.nowMs, more ? 6 : 2);
+  // One line on a phone held sideways: the word of a person before that of a bot.
+  const single = said.findLast((l) => l.person) ?? said.at(-1);
   return (
     <div className="flex w-full min-w-0 max-w-[28rem] items-end gap-1.5">
       {!touch && <HudButton icon="chat" iconOnly label="Talk to your side" k="I" title="Phrases and marks (I)" className="h-9 shrink-0" onClick={onTalk} />}
-      <ol role="log" aria-live="polite" aria-label="Talk of your side" className="flex min-w-0 flex-1 flex-col gap-0.5 short:[&>li:not(:last-child)]:hidden">
+      <ol role="log" aria-live="polite" aria-label="Talk of your side" className="flex min-w-0 flex-1 flex-col gap-0.5 short:[&>li:not([data-single])]:hidden">
         {said.map((l) => (
-          <li key={l.key} className={`line-clamp-2 w-fit max-w-full bg-[var(--plate)] px-2.5 py-1 text-left text-[14px] leading-snug [overflow-wrap:anywhere] short:line-clamp-1 ${l.who ? 'text-[var(--text-strong)]' : 'text-[var(--cta)]'}`}>
+          <li key={l.key} data-single={l === single || undefined} className={`line-clamp-2 w-fit max-w-full bg-[var(--plate)] px-2.5 py-1 text-left text-[14px] leading-snug [overflow-wrap:anywhere] short:line-clamp-1 ${l.who ? 'text-[var(--text-strong)]' : 'text-[var(--cta)]'}`}>
             {l.channel && <HudFact tone="main">{l.channel} </HudFact>}
-            {l.who && l.person ? (
-              <button type="button" title={`Mute ${l.who}`} onClick={() => setPicked({ name: l.who!, done: false })} className="pointer-events-auto hover:underline pointer-coarse:py-1.5">
+            {l.country && <span className="mr-1 inline-block align-[-2px]" title={getCountry(l.country).name}><NationEmblem nation={l.country} size={14} /></span>}
+            {l.who && l.other !== null ? (
+              <button type="button" title={`Mute ${l.who}`} onClick={() => setPicked({ name: l.who!, id: l.other!, done: false })} className="pointer-events-auto hover:underline pointer-coarse:py-1.5">
                 <HudLabel className="text-[var(--info)]">{l.who}: </HudLabel>
               </button>
             ) : (
               l.who && <HudLabel className="text-[var(--info)]">{l.who}: </HudLabel>
             )}
             {l.at ? (
-              <button type="button" title="Go there" onClick={() => onGo(l.at!)} className="pointer-events-auto text-left hover:text-[var(--cta-hover)]">
+              <button type="button" title={l.foe === undefined ? 'Go there' : 'Take aim at it'} onClick={() => (l.foe === undefined ? onGo(l.at!) : desk.aimFound(l.at!, l.foe))} className="pointer-events-auto text-left hover:text-[var(--cta-hover)]">
                 {l.text}
               </button>
             ) : (
@@ -74,7 +81,7 @@ export default function CrisisTalk({ crisis, online, more, touch, onGo, onTalk }
             tone={picked.done ? 'plain' : 'danger'}
             className={touch ? 'h-11' : 'h-9'}
             onClick={() => {
-              toggleMuted(picked.name);
+              toggleMuted(picked.name, picked.id);
               setPicked(picked.done ? null : { ...picked, done: true });
             }}
           />

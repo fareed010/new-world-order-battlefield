@@ -7,7 +7,7 @@ import HudErrorBoundary from '../HudErrorBoundary';
 import { useMedia } from '../useMedia';
 import BuildDeck from './BuildDeck';
 import ChairDeck from './crisis/ChairDeck';
-import CrisisTop, { Asked, Incoming, warLines } from './crisis/CrisisTop';
+import CrisisTop, { Asked, Incoming } from './crisis/CrisisTop';
 import CommandBar from './CommandBar';
 import MinimapPanel from './MinimapPanel';
 import NoticeSlot from './NoticeSlot';
@@ -17,9 +17,6 @@ import PowerRail from './PowerRail';
 import ResourceBar from './ResourceBar';
 import TopActions from './TopActions';
 import { DECK_W, HUD_GAP, MINIMAP_W, STACK_QUERY } from './hudLayout';
-
-/** Where the notices begin, by how many lines of World Crisis stand over them. */
-const WARNED = ['top-[72px]', 'top-[115px]', 'top-[156px]', 'top-[197px]', 'top-[238px]', 'top-[279px]', 'top-[320px]', 'top-[361px]'];
 
 /**
  * The match HUD on wide windows, over a battlefield that fills the screen: funds and power top left,
@@ -90,11 +87,13 @@ export default function WideHud({
   onPointerUp: (e: PointerEvent) => void;
 }) {
   const stacked = useMedia(STACK_QUERY);
-  const lines = hud.crisis ? warLines(hud.crisis) : 0;
-  /** What is on its way comes first: the notices stand under it. */
-  const warnings = WARNED[Math.min(lines, WARNED.length - 1)];
   const over = hud.phase === 'finished';
   const commanding = !over && !hud.localDefeated;
+  const notice = (place: string) => (
+    <HudErrorBoundary>
+      <NoticeSlot hud={hud} ctrl={ctrl} touch={touch} spaceId={spaceAlertId} aimWarning={aimWarning} lesson={lesson} offer={offer} place={place} onDone={onNoticeDone} />
+    </HudErrorBoundary>
+  );
   const minimap = (
     <MinimapPanel
       hud={hud}
@@ -108,33 +107,27 @@ export default function WideHud({
     <div data-hud="wide" className={`pointer-events-none absolute inset-0 z-[5] ${lost ? 'opacity-40 grayscale' : inert ? 'opacity-40' : ''}`} style={{ zoom: scale }} inert={inert || lost} onPointerUp={onPointerUp}>
       <div className="absolute left-3 top-3">
         <HudErrorBoundary>
-          {hud.crisis ? <CrisisTop crisis={hud.crisis} /> : <ResourceBar hud={hud} nationId={nationId} matchLabel={matchLabel} />}
+          {hud.crisis ? <CrisisTop
+              crisis={hud.crisis}
+              onWill={() => {
+                ctrl.crisis?.setPanel('will');
+                ctrl.refreshHud();
+              }}
+            /> : <ResourceBar hud={hud} nationId={nationId} matchLabel={matchLabel} />}
         </HudErrorBoundary>
       </div>
-      {commanding && hud.crisis && lines > 0 && (
-        <div className="absolute left-1/2 top-[72px] flex w-[min(420px,34vw)] -translate-x-1/2 flex-col gap-1.5">
+      {commanding && hud.crisis && (
+        // What is on its way comes first and the notice stands under it, however many lines there are. On the map of the theatre they keep to the side.
+        <div className={`absolute top-[72px] flex w-[min(420px,34vw)] flex-col gap-1.5 ${hud.view?.kind === 'globe' ? 'right-3' : 'left-1/2 -translate-x-1/2'}`}>
           <HudErrorBoundary>
-            <Incoming crisis={hud.crisis} onGo={(at) => ctrl.lookAt(at)} />
+            <Incoming crisis={hud.crisis} watching={hud.watching} onGo={(at) => ctrl.lookAt(at)} />
             <Asked crisis={hud.crisis} onGo={(at) => ctrl.lookAt(at)} onChair={(chair) => ctrl.crisis?.setChair(chair)} />
           </HudErrorBoundary>
+          {notice('w-full')}
         </div>
       )}
-      {commanding && (
-        <HudErrorBoundary>
-          <NoticeSlot
-            hud={hud}
-            ctrl={ctrl}
-            touch={touch}
-            spaceId={spaceAlertId}
-            aimWarning={aimWarning}
-            lesson={lesson}
-            offer={offer}
-            // Centred, or beside the open Players drawer where the window is too narrow for both.
-            place={`absolute ${warnings} w-[min(420px,34vw)] ${stacked && playersOpen ? 'right-[376px]' : 'left-1/2 -translate-x-1/2'}`}
-            onDone={onNoticeDone}
-          />
-        </HudErrorBoundary>
-      )}
+      {/* Centred, or beside the open Players drawer where the window is too narrow for both. */}
+      {commanding && !hud.crisis && notice(`absolute top-[72px] w-[min(420px,34vw)] ${stacked && playersOpen ? 'right-[376px]' : 'left-1/2 -translate-x-1/2'}`)}
       <div className="absolute right-3 top-3 z-30">
         <HudErrorBoundary>
           <TopActions

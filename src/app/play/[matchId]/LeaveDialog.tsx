@@ -5,8 +5,8 @@ import { Message } from './hud/Message';
 import { HudButton } from './hud/ui';
 
 /** Leaving a running battle cannot be taken back: asked first. */
-export default function LeaveDialog({ ref, skirmish, cost, onStay, onLeave }: { ref: Ref<HTMLElement>; skirmish: boolean; /** What leaving does. */ cost: string; onStay: () => void; onLeave: () => void }) {
-  const what = skirmish ? 'skirmish' : 'match';
+export default function LeaveDialog({ ref, skirmish, crisis = false, cost, onStay, onLeave }: { ref: Ref<HTMLElement>; skirmish: boolean; crisis?: boolean; /** What leaving does. */ cost: string; onStay: () => void; onLeave: () => void }) {
+  const what = crisis ? 'the war' : skirmish ? 'skirmish' : 'match';
   return (
     <div className="absolute inset-0 z-40 flex items-center justify-center bg-[var(--shade)] p-3">
       <Message

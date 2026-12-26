@@ -6,12 +6,14 @@ import { CHAIR_FINANCE, FLIGHTS, GRANT_SLACK, grantNeeds, type FlightKind } from
 import type { TheatreNews } from '@/engine/theatre/news';
 import type { LocalCommand } from '@/engine';
 import type { TilePos } from '@/shared/types';
-import { withThe, countOf, distance, isDown, middleOf, nameOf, placeWords, secondsOf, type Crisis, type Foe } from './view';
+import { withThe, countOf, distance, foeWords, isDown, middleOf, placeWords, secondsOf, type Crisis, type Foe } from './view';
 
 export interface Report {
   text: string;
   tone: 'ok' | 'warn' | 'err';
   at: TilePos | null;
+  /** The target it is about: a newer line on the same takes its place. */
+  about?: string;
 }
 
 /** Things that hit something when they arrive. */
@@ -107,7 +109,7 @@ export class StrikeWatch {
         s.at = to;
         impacts.splice(i, 1);
       }
-      if (s.flights.size === 0) out.push(resultOf(c, s));
+      if (s.flights.size === 0) out.push({ ...resultOf(c, s), about: s.name });
       else if (s.struck === 0) s.before = stateOf(foeOf(c, s.targetId, s.at)) ?? s.before;
     }
     this.salvos = this.salvos.filter((s) => s.flights.size > 0);
@@ -120,7 +122,7 @@ export class StrikeWatch {
       const own = c.view.flights.filter((f) => f.side === c.side && f.id > o.after && f.kind === o.kind && (f.phase === 'ready' || f.phase === 'out') && (o.targetId === null ? distance(f.target, o.at) <= NEAR : f.targetId === o.targetId) && !this.salvos.some((s) => s.flights.has(f.id)));
       if (!own.length) return c.view.tick < o.until;
       const foe = foeOf(c, o.targetId, o.at);
-      const name = foe ? withThe(nameOf(c, foe)) : (placeWords(c, o.at).name ?? 'the target');
+      const name = foe ? foeWords(c, foe) : (placeWords(c, o.at).name ?? 'the target');
       this.salvos.push({ kind: o.kind, targetId: foe?.id ?? null, at: { ...o.at }, name, flights: new Map(own.map((f) => [f.id, f.target])), launched: own.reduce((n, f) => n + f.count, 0), struck: 0, before: stateOf(foe) });
       return false;
     });

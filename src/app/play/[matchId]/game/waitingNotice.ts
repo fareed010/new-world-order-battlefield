@@ -107,8 +107,21 @@ export function parkedSeatForfeits(
   return !seats.some((o) => o.active && players[o.nationIndex]?.id === nationId && o.id !== seatId && !parkedIds.includes(o.id));
 }
 
-export function parkedNotice(seats: readonly { name: string; secondsLeft: number; forfeits: boolean }[]): string | null {
+export interface ParkedSeat {
+  name: string;
+  secondsLeft: number;
+  forfeits: boolean;
+  /** World Crisis: "President of Iran", which a bot has meanwhile. */
+  post?: string;
+  /** He plays for the other side. */
+  foe?: boolean;
+}
+
+export function parkedNotice(seats: readonly ParkedSeat[]): string | null {
   if (seats.length === 0) return null;
+  // The war goes on with a bot in his place. When an enemy comes back is his own affair.
+  if (seats.every((s) => s.post !== undefined))
+    return seats.map((s) => `${s.name} (${s.post}) lost contact, a bot has the chair${s.foe || s.secondsLeft <= 0 ? '' : ` · can come back for ${s.secondsLeft}s`}`).join('. ');
   const sorted = [...seats].sort((a, b) => a.secondsLeft - b.secondsLeft);
   const who = sorted.map((s) => s.name).join(', ');
   const left = sorted[0].secondsLeft;

@@ -85,6 +85,8 @@ interface SeenUnit {
   y: number;
   air: boolean;
   audible: boolean;
+  /** For the notice of a loss in a World Crisis. */
+  name?: string;
   harvestState: string;
   /** Carries ore (cargoCapacity > 0): its loss gets the 'harvester_lost' line. */
   harvester: boolean;
@@ -602,7 +604,7 @@ export class MatchAudio {
         if (e.transportId !== null) continue;
         const air = e.layer === 'air';
         const audible = mine || tileVisible(e.x, e.y);
-        units.set(e.id, { ownerId: e.ownerId, rank: e.rank, x: e.x, y: e.y, air, audible, harvestState: e.harvestState, harvester: e.cargoCapacity > 0, cargo: e.cargo, targetId: e.targetId });
+        units.set(e.id, { ownerId: e.ownerId, rank: e.rank, x: e.x, y: e.y, air, audible, harvestState: e.harvestState, harvester: e.cargoCapacity > 0, cargo: e.cargo, targetId: e.targetId, name: sim.config.theatre ? sim.getUnitDef(e)?.name : undefined });
         if (me && !allied(e.ownerId) && e.ownerId !== NEUTRAL_OWNER_ID && e.cargoCapacity === 0 && tileVisible(e.x, e.y)) {
           const def = sim.getUnitDef(e);
           if (def?.weapon && e.typeId !== MCV_UNIT_ID) hostiles.push({ x: e.x, y: e.y, ownerId: e.ownerId });
@@ -653,7 +655,8 @@ export class MatchAudio {
           if (!first && prevU && prevU.ownerId === e.ownerId && e.rank > prevU.rank) {
             const rankName = VETERANCY_RANKS[e.rank]?.name;
             const name = sim.getUnitDef(e)?.name ?? 'Unit';
-            this.alert('unit_promoted', e.x, e.y, nowMs, rankName ? `${name} promoted to ${rankName}` : undefined);
+            // A war has news enough: only a unit of his own chair is worth it.
+            if (!sim.config.theatre || (unitDutyOf(sim, e) & roles) !== 0) this.alert('unit_promoted', e.x, e.y, nowMs, rankName ? `${name} promoted to ${rankName}` : undefined);
             this.fxSink?.promoted?.(e.id);
             fx.push(() => audio.playUi('ui_notify'));
           }
@@ -863,7 +866,7 @@ export class MatchAudio {
             // The last one (none left, aboard or not): income has stopped until a new one is trained.
             const left = sim.state.entities.some((e) => e.kind === 'unit' && e.ownerId === me.id && e.hp > 0 && e.cargoCapacity > 0);
             this.alert('harvester_lost', u.x, u.y, nowMs, left ? undefined : 'Harvester lost: income stopped');
-          } else this.alert('unit_lost', u.x, u.y, nowMs);
+          } else this.alert('unit_lost', u.x, u.y, nowMs, sim.config.theatre && u.name ? `${u.name} lost` : undefined);
         }
         if (u.audible && !boarded) {
           this.heat += HEAT.unitLost;

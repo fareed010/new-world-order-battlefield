@@ -1320,7 +1320,19 @@ export function createRelay(options: RelayOptions): Relay {
     return /[\p{L}\p{N}\p{P}\p{S}]/u.test(clean) ? clean : 'Commander';
   }
 
-  function addPlayer(room: Room, client: Client, name: string) {
+  /** Nobody in a room has the name of somebody else there: "WOLF-11 (2)". */
+  function nameIn(room: Room, id: PlayerId, name: string): string {
+    const taken = new Set(room.lobby.players.filter((p) => p.id !== id).map((p) => p.name));
+    for (let n = 2; ; n++) {
+      if (!taken.has(name)) return name;
+      const more = ` (${n})`;
+      name = `${name.replace(/ \(\d+\)$/, '').slice(0, 24 - more.length).trim()}${more}`;
+    }
+  }
+
+  /** The name he has there. */
+  function addPlayer(room: Room, client: Client, wanted: string): string {
+    const name = nameIn(room, client.id, wanted);
     room.lobby.players.push({
       id: client.id,
       name,
@@ -1336,6 +1348,7 @@ export function createRelay(options: RelayOptions): Relay {
     });
     room.sockets.set(client.id, client.ws);
     client.room = room;
+    return name;
   }
 
   // ---------------------------------------------------------------------------
@@ -2013,13 +2026,14 @@ export function createRelay(options: RelayOptions): Relay {
   }
 
   /** Seat `client` in a running crisis: he gets the whole match to replay and comes in once he has caught up. False when he cannot. */
-  function joinRunning(room: Room, client: Client, name: string, wish: SeatWish): boolean {
+  function joinRunning(room: Room, client: Client, wanted: string, wish: SeatWish): boolean {
     if (!crisisSeat(room, wish, client)) return false;
     if (client.room) leaveRoom(client);
     const seat = crisisSeat(room, wish, client);
     if (!seat || rooms.get(room.lobby.matchId) !== room) return false;
     // Nothing of the person who had the seat before is left.
     const { id } = seat;
+    const name = nameIn(room, id, wanted);
     const kept: { delete(id: PlayerId): boolean }[] = [
       room.finishedSeats, room.watchSeats, room.awayWatchers, room.stallDrops, room.replayAt, room.replayCount, room.replayIdle, room.lateShift,
       room.catchUpUntil, room.catchUpProgress, room.forbiddenAt, room.seatLeftAtTick, room.drops, room.played,
@@ -3114,9 +3128,9 @@ export function createRelay(options: RelayOptions): Relay {
   }
 
   /** Seat `client` in `room` (JOIN_ROOM, JOIN_LISTED, QUICK_PLAY): roster, chat history, join notice. */
-  function admit(room: Room, client: Client, name: string, wish: SeatWish) {
+  function admit(room: Room, client: Client, wanted: string, wish: SeatWish) {
     if (client.room) leaveRoom(client);
-    addPlayer(room, client, name);
+    const name = addPlayer(room, client, wanted);
     seatInCrisis(room, client.id, wish);
     broadcastLobby(room);
     // History first (to the joiner only), then announce them to everyone. Earlier comers' join/leave

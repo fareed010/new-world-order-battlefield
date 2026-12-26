@@ -16,6 +16,7 @@ import {
   OPS,
   OPS_AT_ONCE,
   PEACE,
+  type AimId,
   type FlightKind,
   type OpId,
   type StateAct,
@@ -27,7 +28,7 @@ import { countOf, distance, groundAt, isDown, launchers, middleOf, money, nameOf
 import { harmTo, harmWords, planAttack, planLines, type AttackPlan } from './preview';
 import { aimNow } from './aimNow';
 
-export type PanelKind = 'states' | 'money' | 'bases' | 'units' | 'lanes' | 'targets' | 'stores' | 'raids' | 'aims' | 'peace' | 'cabinet';
+export type PanelKind = 'states' | 'money' | 'bases' | 'units' | 'lanes' | 'targets' | 'stores' | 'raids' | 'aims' | 'peace' | 'cabinet' | 'will';
 
 /** What a press leads to. Commands go through the one way every order takes (GameController.issue). */
 export type Act =
@@ -36,7 +37,7 @@ export type Act =
   | { do: 'place'; typeId: StructureTypeId }
   | { do: 'panel'; panel: PanelKind }
   | { do: 'look'; at: TilePos; ids?: number[] }
-  | { do: 'mute'; name: string }
+  | { do: 'mute'; name: string; seatId: string }
   | { do: 'why'; text: string };
 
 export interface CrisisCard {
@@ -385,9 +386,12 @@ const MINE_CARD: CrisisCard = {
   },
 };
 
+/** "40% done, 2 of 3"; breaking their forces is counted in one number. */
+const aimLine = (aim: { id: AimId; progress: number }, now: { short: string }) => (aim.id === 'disarm' ? `${now.short} destroyed` : `${Math.round(aim.progress)}% done, ${now.short}`);
+
 export const CHAIR_DECKS: Readonly<Record<number, readonly CrisisCard[]>> = {
   [CHAIR_PRESIDENT]: [
-    opened('aim', 'War aim', 'aim', 'aims', (c) => (c.view.aim ? `${Math.round(c.view.aim.progress)}% done, ${aimNow(c, c.view.aim.id).short}` : 'Not chosen')),
+    opened('aim', 'War aim', 'aim', 'aims', (c) => (c.view.aim ? aimLine(c.view.aim, aimNow(c, c.view.aim.id)) : 'Not chosen')),
     stateCard('envoy', 'Envoy', 'neighbour', null, 'Wins a neighbour over'),
     stateCard('ask_base', 'Base rights', 'forward_base', null, 'Fly from next door'),
     HYPERSONIC,

@@ -48,7 +48,7 @@ interface Result {
   carrier: number;
   /** By neighbour: the side that used its bases at the end, or -1. */
   camps: Record<string, number>;
-  /** With `--press`: looks at the chair, those with a step lit, and the longest wait without one in ticks. */
+  /** With `--press`: looks at the chair, those with a decision of its own lit, and the longest wait without any step in ticks. */
   lit: [number, number, number];
   steps: Record<string, number>;
 }
@@ -120,10 +120,10 @@ function play(seed: number, weak: number): Result {
       const now = desk.now();
       const step = now && nextStep(now);
       lit[0]++;
-      if (step) {
-        lit[1]++;
-        since = tick;
-      } else lit[2] = Math.max(lit[2], tick - since);
+      // Asking somebody else is no decision of this chair, nor is looking at a list.
+      if (step?.act.do === 'command' && step.act.cmds[0].type !== 'ASK_CHAIR') lit[1]++;
+      if (step) since = tick;
+      else lit[2] = Math.max(lit[2], tick - since);
       if (step && tick % PRESS_TICKS === 0) {
         const what = step.text.split(' ').slice(0, 2).join(' ');
         steps[what] = (steps[what] ?? 0) + 1;
@@ -266,7 +266,7 @@ function report(results: readonly Result[]): void {
       names.forEach((n, i) => {
         const own = weak.filter((r) => r.weak === i);
         const steps = [...new Set(own.flatMap((r) => Object.keys(r.steps)))].map((k) => [k, sum(own, (r) => r.steps[k] ?? 0)] as const).sort((a, b) => b[1] - a[1]);
-        console.log(`  ${n}, ${PRESS}: a step was lit ${pct(sum(own, (r) => r.lit[1]), sum(own, (r) => r.lit[0]))} of the time, the longest wait was ${Math.round(Math.max(0, ...own.map((r) => r.lit[2])) / 20)} s; pressed a match: ${steps.slice(0, 12).map(([k, m]) => `${k} ${(m / Math.max(1, own.length)).toFixed(1)}`).join(', ')}`);
+        console.log(`  ${n}, ${PRESS}: a decision of its own was lit ${pct(sum(own, (r) => r.lit[1]), sum(own, (r) => r.lit[0]))} of the time, the longest wait was ${Math.round(Math.max(0, ...own.map((r) => r.lit[2])) / 20)} s; pressed a match: ${steps.slice(0, 12).map(([k, m]) => `${k} ${(m / Math.max(1, own.length)).toFixed(1)}`).join(', ')}`);
       });
   }
   if (has('check')) {

@@ -21,6 +21,7 @@ import {
   OPS_AT_ONCE,
   SERVICE_CHAIRS,
   STOCK_IDS,
+  WILL_CAUSES,
   type FirePolicy,
   type StockId,
 } from '@/config/theatre';
@@ -32,7 +33,8 @@ import { TICK_RATE_HZ, type TilePos } from '@/shared/types';
 import { GRANT_WORDS, PEACE_FROM_TICK, armyFull, buildersOf, nextGrant, opsOf, type Act, type PanelKind } from './decks';
 import { targetsOf } from './nextStep';
 import { FLIGHT_WORDS, chairTitle, distance, groundAt, inLane, isDown, middleOf, money, nameOf, placeName, purseOf, refusal, secondsOf, share, sourcesFor, flightTicks, tileOf, withThe, type Crisis } from './view';
-import { AIM_WORDS, ASK_WORDS } from './words';
+import { AIM_WORDS, AIM_WORTH_WORDS, ASK_WORDS, CAUSE_WORDS } from './words';
+import { lossPlace, percentOf, wordsOf, type Loss } from './toll';
 import { aimNow } from './aimNow';
 import { dealTerms, dealTitle } from './advice';
 import { harmTo, harmWords } from './preview';
@@ -399,7 +401,7 @@ function aims(c: Crisis): Panel {
   return {
     kind: 'aims',
     title: 'War aim',
-    note: c.view.foeAim ? `Theirs: ${AIM_WORDS[c.view.foeAim.id].name}, ${Math.round(c.view.foeAim.progress)}%` : 'Reaching it breaks a third of their will. Theirs is not known',
+    note: c.view.foeAim ? `Theirs: ${AIM_WORDS[c.view.foeAim.id].name}, ${Math.round(c.view.foeAim.progress)}%` : `Reaching yours ${AIM_WORTH_WORDS}. Theirs is not known`,
     rows: AIM_IDS.filter((a) => own.includes(a)).map((a) => {
       const on = c.view.aim?.id === a;
       return {
@@ -407,7 +409,7 @@ function aims(c: Crisis): Panel {
         title: AIM_WORDS[a].name,
         note: on ? `${AIM_WORDS[a].how}. ${aimNow(c, a).full}` : AIM_WORDS[a].how,
         tone: on ? 'main' : 'dim',
-        figure: on ? `${Math.round(c.view.aim!.progress)}%` : undefined,
+        figure: on && a !== 'disarm' ? `${Math.round(c.view.aim!.progress)}%` : undefined,
         acts: holds(c, CHAIR_PRESIDENT) && !on ? [{ id: 'set', label: 'Choose', tone: 'main' as const, act: cmd({ type: 'SET_AIM', aim: a }, `War aim: ${AIM_WORDS[a].name}`) }] : [],
       };
     }),
@@ -452,9 +454,9 @@ const others = (c: Crisis): Row[] =>
       title: s.name,
       note: s.nationIndex === c.side ? 'on your side, without a chair' : `plays for ${c.sim.state.players[s.nationIndex]?.name ?? 'the enemy'}`,
       tone: 'dim',
-      acts: [muteAct(s.name)],
+      acts: [muteAct(s.name, s.id)],
     }));
-const muteAct = (name: string): RowAct => ({ id: 'mute', label: isMuted(name) ? 'Unmute' : 'Mute', act: { do: 'mute', name } });
+const muteAct = (name: string, seatId: string): RowAct => ({ id: 'mute', label: isMuted(name, seatId) ? 'Unmute' : 'Mute', act: { do: 'mute', name, seatId } });
 
 /** The eight chairs: who sits there, what is asked of them, and what one can do about it. */
 function cabinet(c: Crisis): Panel {
@@ -484,7 +486,7 @@ function cabinet(c: Crisis): Panel {
             : []
           : [
               { id: 'ask', label: ask ? ASK_WORDS[ask].button : 'Ask', off: no, act: cmd({ type: 'ASK_CHAIR', chair, ask: ask ?? 'cover', target: { ...c.look } }, `Asked ${CHAIR_SHORT[chair]}`) },
-              ...(q && !q.bot ? [muteAct(q.name)] : []),
+              ...(q && !q.bot ? [muteAct(q.name, q.seatId)] : []),
               ...(q?.bot ? [{ id: 'take', label: 'Take', tone: 'main' as const, act: cmd({ type: 'CLAIM_VACANT_ROLE', role: chair }) }] : []),
             ],
       };
@@ -492,5 +494,27 @@ function cabinet(c: Crisis): Panel {
   };
 }
 
-const PANELS: Readonly<Record<PanelKind, (c: Crisis) => Panel>> = { states, money: budget, bases, units, lanes, targets, stores, raids, aims, peace, cabinet };
-export const panelOf = (c: Crisis, kind: PanelKind): Panel => PANELS[kind](c);
+/** What each side lost its will by up to now, as the results will show it, and which losses cost the own side most. */
+function will(c: Crisis, worst: readonly Loss[]): Panel {
+  const causes = (i: number, whose: string): Row[] =>
+    WILL_CAUSES.map((cause, k) => ({ cause, points: c.view.willLost[i][k] ?? 0 }))
+      .filter((q) => q.points >= 5)
+      .sort((a, b) => b.points - a.points)
+      .map(({ cause, points }) => ({ id: `${whose}-${cause}`, title: `${whose}: ${CAUSE_WORDS[cause]}`, figure: percentOf(points), tone: whose === 'Our will' ? ('err' as const) : ('ok' as const) }));
+  const own = causes(c.side, 'Our will');
+  return {
+    kind: 'will',
+    title: `Our will ${Math.ceil(c.view.will[c.side] / 10)}%, theirs ${Math.ceil(c.view.will[1 - c.side] / 10)}%`,
+    note: 'Whose will is gone has lost the war',
+    rows: [
+      ...own,
+      ...(own.length ? [] : [{ id: 'none', title: 'Nothing lost yet', tone: 'dim' as const }]),
+      ...worst.filter((l) => l.points >= 5).map((l) => ({ id: `loss-${l.name}-${l.fate}`, title: wordsOf([l]), note: lossPlace(c, l), figure: percentOf(l.points), ...(l.at ? { at: l.at } : {}) })),
+      ...causes(1 - c.side, 'Their will'),
+    ],
+  };
+}
+
+const PANELS: Readonly<Record<PanelKind, (c: Crisis, worst: readonly Loss[]) => Panel>> = { states, money: budget, bases, units, lanes, targets, stores, raids, aims, peace, cabinet, will };
+/** `worst`: the costliest losses, for the panel of the will. */
+export const panelOf = (c: Crisis, kind: PanelKind, worst: readonly Loss[] = []): Panel => PANELS[kind](c, worst);

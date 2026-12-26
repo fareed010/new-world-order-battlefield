@@ -7,16 +7,19 @@ import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHA
 import type { LocalCommand, Simulation } from '@/engine';
 import type { FlightView } from '@/engine/theatre/view';
 import { CHAIR_LINES, CHAIR_SHORT } from '@/lib/crisis';
+import { AskWatch } from './askWatch';
+import { SteadyStep } from './steady';
+import { GREAT_LOSS, WillToll } from './toll';
 import type { MapMark, PlayerId, TilePos } from '@/shared/types';
 import type { QuickId } from '@/shared/talk';
 import { CHAIR_DECKS, FIRST_PANEL, cardOf, priceOf, type Act, type CrisisCard, type PanelKind } from './decks';
 import { LinePace, byWeight, lineOf, sentenceOf } from './lines';
-import { nextStep, type NextStep } from './nextStep';
+import type { NextStep } from './nextStep';
 import { panelOf, type Panel } from './panels';
 import { isMuted, toggleMuted } from '@/lib/muted';
 import { reportOf, tallyKey, type CrisisReport } from './report';
 import { planAttack } from './preview';
-import { chairTitle, countOf, crisisFor, heldChairs, middleOf, money, nameOf, placeName, purseOf, secondsOf, whoHolds, type Crisis, type Foe } from './view';
+import { chairTitle, countOf, crisisFor, heldChairs, middleOf, money, nameOf, placeName, purseOf, ready, secondsOf, whoHolds, foeWords, withThe, type Crisis } from './view';
 import { AIM_WORDS, ASK_WORDS } from './words';
 import { aimNow } from './aimNow';
 import { ATTACKS, HostWatch, StrikeWatch, type Report } from './strikes';
@@ -65,6 +68,8 @@ export interface LineHud {
   chair: number;
   text: string;
   at: TilePos | null;
+  /** An enemy that was found there: a press takes aim at it. */
+  foe?: number;
   bornMs: number;
 }
 export interface CrisisHud {
@@ -73,7 +78,7 @@ export interface CrisisHud {
   /** Own first: 0..1000. */
   will: readonly [number, number];
   /** `now`: what it waits for at this moment, short and in full. */
-  aim: { name: string; short: string; how: string; share: number; now: { met: boolean; short: string; full: string } } | null;
+  aim: { name: string; short: string; how: string; share: number; /** Its line of now says all there is to say. */ counted: boolean; now: { met: boolean; short: string; full: string } } | null;
   foeAim: { name: string; share: number } | null;
   secondsLeft: number;
   /** The chair on the screen, and all the seat holds. */
@@ -90,7 +95,7 @@ export interface CrisisHud {
   /** The own side's strikes in the air: his own that can be watched, then the next to arrive. `watch`: Space follows it down. */
   outgoing: { id: number; what: string; place: string; seconds: number; at: TilePos; watch: boolean }[];
   /** What became of the last own strikes, and what changed next door: the newest last, each for some seconds. */
-  reports: { id: number; text: string; tone: Report['tone']; at: TilePos | null }[];
+  reports: { id: number; text: string; tone: Report['tone']; at: TilePos | null; /** What became of an own strike. */ ofStrike: boolean }[];
   /** A war aim was reached. */
   banner: { id: number; title: string; text: string; good: boolean } | null;
   /** A bot sits in the chair this person was silent in for too long. */
@@ -102,6 +107,8 @@ export interface CrisisHud {
   /** For eight seconds after taking a chair. */
   job: string | null;
   lines: LineHud[];
+  /** performance.now() of this look. */
+  nowMs: number;
   /** Once it is over. */
   report: CrisisReport | null;
 }
@@ -133,6 +140,9 @@ export interface Blow {
 const REPORT_MS = 9_000;
 const BANNER_MS = 7_000;
 const REPORTS_SHOWN = 2;
+/** Two results for one target within this time are one. */
+const SAME_MS = 7_000;
+const LOOK_TICKS = 20;
 /** An aim makes one percent in 48 ticks: this long without one, and its time stands still. */
 const AIM_STILL_TICKS = 100;
 /** What the holder of a chair is told of his own work. */
@@ -227,10 +237,13 @@ export class CrisisDesk {
   doNext(): void {
     if (this.lost) return this.takeBack();
     const c = this.now();
-    const s = c && nextStep(c);
+    const s = c && this.steady.next(c);
+    this.steady.done();
     if (s) this.run(s.act);
     else this.host.notice('Nothing needs you this second: watch the front');
   }
+
+  private readonly steady = new SteadyStep();
 
   /** The chairs a bot took over while this person was silent. */
   private lost = 0;
@@ -260,7 +273,7 @@ export class CrisisDesk {
     const lead = sent ?? (his ? undefined : own.filter((f) => f.phase === 'out').sort((a, b) => a.legEnd - b.legEnd || a.id - b.id)[0]);
     if (!lead) return null;
     const flights = own.filter((f) => (f.phase === lead.phase || sent) && f.kind === lead.kind && f.target.x === lead.target.x && f.target.y === lead.target.y);
-    return { at: lead.target, flights, what: `${countOf(flights.reduce((n, f) => n + f.count, 0), lead.kind)} to ${placeName(c, lead.target)}` };
+    return { at: lead.target, flights, what: `${countOf(flights.reduce((n, f) => n + f.count, 0), lead.kind)} to ${this.goalOf(c, lead)}` };
   }
 
   /** An attack he has just ordered that the match has not taken up yet. */
@@ -287,7 +300,7 @@ export class CrisisDesk {
         this.host.place(act.typeId);
         return true;
       case 'mute':
-        toggleMuted(act.name);
+        toggleMuted(act.name, act.seatId);
         return true;
       case 'look':
         this.host.goTo(act.at, act.ids);
@@ -301,6 +314,7 @@ export class CrisisDesk {
         const sent = act.cmds.every((cmd) => {
           if (!this.host.issue(cmd)) return false;
           if (c) this.strikesOut.order(c, cmd);
+          if (c && cmd.type === 'ASK_CHAIR') this.asksOut.sent(c, cmd);
           return true;
         });
         if (sent && act.said) this.host.notice(act.said);
@@ -392,12 +406,13 @@ export class CrisisDesk {
   }
 
   private sit(chair: number): void {
-    const open = this.panel !== null;
+    const { panel } = this;
     this.disarm();
     this.chair = chair;
     this.shown = null;
     this.jobUntil = this.host.sim.state.tick + JOB_TICKS;
-    this.panel = open && chair ? FIRST_PANEL[chair] : null;
+    // The cabinet and the will are those of the whole side.
+    this.panel = panel && chair ? (panel === 'cabinet' || panel === 'will' ? panel : FIRST_PANEL[chair]) : null;
   }
 
   // --- talk ------------------------------------------------------------------------------------
@@ -408,12 +423,12 @@ export class CrisisDesk {
     const c = this.now();
     if (!means || !c) return;
     const chair = means.of.find((o) => (this.roles & o) === 0 && c.sim.askRefusal(c.seatId, { chair: o, ask: means.ask }) === null);
-    if (chair) this.host.issue({ type: 'ASK_CHAIR', chair, ask: means.ask, target: at });
+    if (chair && this.host.issue({ type: 'ASK_CHAIR', chair, ask: means.ask, target: at })) this.asksOut.sent(c, { chair, ask: means.ask, target: at });
   }
 
   /** A line of the side's talk that nobody sent over the network. */
-  tell(who: string | null, chair: number, text: string, at: TilePos | null = null): void {
-    this.lines.push({ id: ++this.lineId, who, chair, text, at, bornMs: performance.now() });
+  tell(who: string | null, chair: number, text: string, at: TilePos | null = null, foe?: number): void {
+    this.lines.push({ id: ++this.lineId, who, chair, text, at, foe, bornMs: performance.now() });
     if (this.lines.length > KEPT_LINES) this.lines.shift();
     this.host.cue('talk');
   }
@@ -429,13 +444,18 @@ export class CrisisDesk {
       const gained = roles & ~this.roles;
       this.lost = roles ? 0 : this.roles;
       this.roles = roles;
-      if (gained) this.sit(heldChairs(gained)[0]);
+      if (gained) {
+        // Taken from the cabinet: that is done with, and the next press of its key opens it again.
+        if (this.panel === 'cabinet') this.panel = null;
+        this.sit(heldChairs(gained)[0]);
+      }
       else if ((roles & this.chair) === 0) this.sit(firstOffered(roles));
     }
     const news = sim.getTheatreNews(this.heardTick);
     const watched = this.strikesOut.busy || this.hosts.waiting || news.length > 0 ? this.now() : null;
     const reports = watched ? [...this.strikesOut.step(watched, news), ...this.hosts.step(watched, news)] : [];
     if (!quiet) for (const r of reports) this.report(r);
+    this.look(news, tick, quiet);
     if (!news.length) return;
     if (!quiet) this.ring();
     this.heardTick = news[news.length - 1].tick;
@@ -452,7 +472,7 @@ export class CrisisDesk {
       if (n.kind === 'aim_done') this.celebrate(c, n.id as AimId, n.n === c.side);
       if (OWN_NEWS.includes(n.kind) && (this.roles & OPS[n.id as OpId].chair) !== 0) this.report({ text: sentenceOf(c, n)!.replace(/\.$/, ''), tone: n.kind === 'op_done' ? 'ok' : 'err', at: n.x === undefined || n.y === undefined ? null : { x: n.x, y: n.y } });
       const line = lineOf(c, n);
-      if (line && this.pace.allow(line.chair, tick, hz)) this.tell(line.chair ? `${CHAIR_SHORT[line.chair]} (bot)` : null, line.chair, line.text, line.at);
+      if (line && this.pace.allow(line.chair, tick, hz)) this.tell(line.chair ? `${CHAIR_SHORT[line.chair]} (bot)` : null, line.chair, line.text, line.at, line.foe);
     }
   }
 
@@ -461,7 +481,61 @@ export class CrisisDesk {
   private readonly reports: (Report & { id: number; bornMs: number })[] = [];
   private banner: (NonNullable<CrisisHud['banner']> & { bornMs: number }) | null = null;
 
+  private readonly toll = new WillToll();
+  private readonly asksOut = new AskWatch();
+  /** Once a second: what the side lost its will by, what became of requests, and who sits where. */
+  private look(news: Parameters<WillToll['hear']>[0], tick: number, quiet: boolean): void {
+    this.toll.hear(news);
+    if (tick % LOOK_TICKS !== 0) return;
+    for (const s of this.host.sim.state.seats) if (s.kind === 'human' && s.active && s.roles) this.posts.set(s.id, s.roles);
+    const c = this.now();
+    if (!c) return;
+    const losses = this.toll.step(c);
+    const answers = this.asksOut.busy ? this.asksOut.step(c) : [];
+    if (quiet) return;
+    for (const r of answers) this.report(r);
+    for (const l of losses) {
+      this.report({ text: `${l.what}: ${l.price}`, tone: 'err', at: l.at });
+      if (l.points >= GREAT_LOSS) this.banner = { id: ++this.lineId, title: l.what, text: l.price[0].toUpperCase() + l.price.slice(1), good: false, bornMs: performance.now() };
+    }
+  }
+
+  /** The country somebody plays for. */
+  countryOf(seatId: PlayerId): string | null {
+    const seat = this.host.sim.findSeat(seatId);
+    return (seat && this.host.sim.state.players[seat.nationIndex]?.countryId) ?? null;
+  }
+
+  /** The chairs each person had last. */
+  private readonly posts = new Map<PlayerId, number>();
+  /** Which chair somebody had who is out of contact, "President of Iran", and whether he is an enemy. */
+  postOf(seatId: PlayerId): { post: string; foe: boolean } | null {
+    const seat = this.host.sim.findSeat(seatId);
+    const nation = seat && this.host.sim.state.players[seat.nationIndex];
+    const chair = heldChairs(this.posts.get(seatId) ?? 0)[0];
+    if (!seat || !nation || !chair) return null;
+    return { post: `${chairTitle(chair)} of ${withThe(nation.name)}`, foe: seat.nationIndex !== this.host.sim.findSeat(this.host.seatId)?.nationIndex };
+  }
+
+  /** Something the side has found: the view goes there, and a weapon of this chair that reaches it takes aim. */
+  aimFound(at: TilePos, foe: number): void {
+    const c = this.now();
+    if (!c) return;
+    const now = c.foes.find((e) => e.id === foe);
+    const to = now ? middleOf(now) : at;
+    this.host.goTo(to, [foe]);
+    if (!now) return this.host.notice('It is gone from there by now');
+    const card = CHAIR_DECKS[this.chair]?.find((q) => q.aim?.flight && ATTACKS.includes(q.aim.flight) && ready(c, q.aim.flight) > 0 && planAttack(c, q.aim.flight, to, 1));
+    if (card) this.run({ do: 'arm', card: card.id, at: to });
+  }
+
   private report(r: Report): void {
+    const old = r.about ? this.reports.findIndex((q) => q.about === r.about && performance.now() - q.bornMs < SAME_MS) : -1;
+    if (old >= 0) {
+      // The rest of the same blow: a target that is gone was not missed.
+      const [was] = this.reports.splice(old, 1);
+      if (was.tone === 'ok' && r.tone !== 'ok') r = { ...r, text: was.text, tone: was.tone };
+    }
     this.reports.push({ ...r, id: ++this.lineId, bornMs: performance.now() });
     if (this.reports.length > REPORTS_SHOWN) this.reports.shift();
   }
@@ -483,7 +557,7 @@ export class CrisisDesk {
   private asks(requests: Crisis['view']['requests']): Crisis['view']['requests'][number][] {
     return requests.filter((r) => {
       const from = this.host.sim.state.seats[r.fromSeat];
-      return (this.roles & r.chair) !== 0 && from?.id !== this.host.seatId && !(from && isMuted(from.name));
+      return (this.roles & r.chair) !== 0 && from?.id !== this.host.seatId && !(from && isMuted(from.name, from.id));
     });
   }
 
@@ -520,9 +594,23 @@ export class CrisisDesk {
     };
   }
 
+  /** Names of targets, kept from the launch on: what is destroyed or lost from sight keeps the name the strike was sent with. */
+  private readonly goals = new Map<number, string>();
+  /** What a flight goes to: "Shiraz air base", "their submarine off Chabahar", "our destroyer". */
+  private goalOf(c: Crisis, f: FlightView): string {
+    if (f.targetId === null) return placeName(c, f.target);
+    const foe = c.foes.find((e) => e.id === f.targetId);
+    if (foe) this.goals.set(foe.id, foeWords(c, foe));
+    const own = foe ? undefined : c.own.find((e) => e.id === f.targetId);
+    if (own) return own.kind === 'unit' ? `our ${nameOf(c, own).toLowerCase()}` : nameOf(c, own);
+    const known = this.goals.get(f.targetId);
+    if (!known) return placeName(c, f.target);
+    return foe ? known : `${known} (gone)`;
+  }
+
   private strikes(c: Crisis, own: boolean, most: number): CrisisHud['outgoing'] {
     const { tick } = c.view;
-    const groups = new Map<string, { id: number; ids: number[]; kind: FlightKind; count: number; end: number; at: TilePos; foe: Foe | undefined }>();
+    const groups = new Map<string, { id: number; ids: number[]; kind: FlightKind; count: number; end: number; at: TilePos; goal: string }>();
     for (const f of c.view.flights) {
       if (own !== (f.side === c.side) || f.phase !== 'out' || !ATTACKS.includes(f.kind)) continue;
       const key = `${f.kind}/${f.target.x}/${f.target.y}`;
@@ -531,7 +619,7 @@ export class CrisisDesk {
         g.count += f.count;
         g.ids.push(f.id);
         g.end = Math.min(g.end, f.legEnd);
-      } else groups.set(key, { id: f.id, ids: [f.id], kind: f.kind, count: f.count, end: f.legEnd, at: f.target, foe: own ? c.foes.find((e) => e.id === f.targetId) : undefined });
+      } else groups.set(key, { id: f.id, ids: [f.id], kind: f.kind, count: f.count, end: f.legEnd, at: f.target, goal: this.goalOf(c, f) });
     }
     const mine = own ? this.strikesOut.favourites : [];
     const soon = (g: { kind: FlightKind; end: number }, his: boolean) => secondsOf(g.end - tick) <= (his && g.kind === 'hypersonic' ? WATCH_HYPERSONIC_S : WATCH_S);
@@ -541,12 +629,12 @@ export class CrisisDesk {
     const first = mine.map((s) => list.find((g) => soon(g, true) && g.ids.some((id) => s.flights.has(id)))).find((g) => g) ?? list[0];
     return (first ? [first, ...list.filter((g) => g !== first)] : [])
       .slice(0, most)
-      .map((g, i) => ({ watch: own && i === 0 && soon(g, his(g)) && (!mine.length || his(g)), id: g.id, what: countOf(g.count, g.kind), place: g.foe ? nameOf(c, g.foe) : placeName(c, g.at), seconds: secondsOf(g.end - tick), at: g.at }));
+      .map((g, i) => ({ watch: own && i === 0 && soon(g, his(g)) && (!mine.length || his(g)), id: g.id, what: countOf(g.count, g.kind), place: g.goal, seconds: secondsOf(g.end - tick), at: g.at }));
   }
 
   /** The order of the open list, kept while it is open: a row never moves away under the pointer. */
   private rows: { key: string; ids: string[] } = { key: '', ids: [] };
-  private steady(p: Panel): Panel {
+  private inOrder(p: Panel): Panel {
     const key = `${p.kind}/${this.chair}/${this.armed?.id ?? ''}`;
     const known = this.rows.key === key ? this.rows.ids.filter((id) => p.rows.some((r) => r.id === id)) : [];
     const ids = [...known, ...p.rows.map((r) => r.id).filter((id) => !known.includes(id))];
@@ -558,7 +646,7 @@ export class CrisisDesk {
     const c = this.now();
     if (!c) return null;
     const { view } = c;
-    const next: NextStep | null = nextStep(c);
+    const next: NextStep | null = this.steady.next(c);
     const now = performance.now();
     const { aim, foeAim } = view;
     if (!this.panel) this.rows = { key: '', ids: [] };
@@ -566,7 +654,7 @@ export class CrisisDesk {
       side: c.side,
       countries: [view.def.sides[c.side].countryId, view.def.sides[1 - c.side].countryId],
       will: [view.will[c.side], view.will[1 - c.side]],
-      aim: aim ? { name: AIM_WORDS[aim.id].name, short: AIM_WORDS[aim.id].short, how: AIM_WORDS[aim.id].how, share: aim.progress / 100, now: aimNow(c, aim.id) } : null,
+      aim: aim ? { name: AIM_WORDS[aim.id].name, short: AIM_WORDS[aim.id].short, how: AIM_WORDS[aim.id].how, share: aim.progress / 100, counted: aim.id === 'disarm', now: aimNow(c, aim.id) } : null,
       foeAim: foeAim ? { name: AIM_WORDS[foeAim.id].name, share: foeAim.progress / 100 } : null,
       secondsLeft: secondsOf(TIME_LIMIT_TICKS - view.tick),
       chair: this.chair,
@@ -582,7 +670,7 @@ export class CrisisDesk {
       armed: this.armedHud(c),
       incoming: this.strikes(c, false, 3),
       outgoing: this.strikes(c, true, 2),
-      reports: this.reports.filter((r) => now - r.bornMs < REPORT_MS).map(({ id, text, tone, at }) => ({ id, text, tone, at })),
+      reports: this.reports.filter((r) => now - r.bornMs < REPORT_MS).map(({ id, text, tone, at, about }) => ({ id, text, tone, at, ofStrike: about !== undefined })),
       banner: this.banner && now - this.banner.bornMs < BANNER_MS ? this.banner : null,
       gone: this.chair || !this.lost ? null : heldChairs(this.lost).map(chairTitle).join(', '),
       asked: this.asks(view.requests).map((r) => {
@@ -595,9 +683,10 @@ export class CrisisDesk {
         const you = (this.roles & chair) !== 0;
         return { chair, title: chairTitle(chair), who: you ? 'You' : q && !q.bot ? q.name : 'Bot', bot: !you && (!q || q.bot), you, asked: view.requests.some((r) => r.chair === chair) };
       }),
-      panel: this.panel && this.steady(panelOf(c, this.panel)),
+      panel: this.panel && this.inOrder(panelOf(c, this.panel, this.toll.worst)),
       job: view.tick < this.jobUntil && chairIndex(this.chair) >= 0 ? CHAIR_LINES[this.chair].first : null,
       lines: this.lines.slice(-12),
+      nowMs: now,
       report: reportOf(c, this.tally),
     };
   }

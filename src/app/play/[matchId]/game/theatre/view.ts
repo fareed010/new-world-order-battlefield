@@ -160,6 +160,17 @@ export function placeWords(c: Pick<Crisis, 'view' | 'side'>, t: TilePos): PlaceW
   return { where: g.kind === 'sea' ? 'at sea' : g.kind === 'home' ? 'on our own ground' : 'on their ground', name: null };
 }
 
+const TOWN_TILES = 45;
+/** "off Chabahar", "near Shiraz": for what has no name of its own. Behind a sentence, like PlaceWords.where. */
+export function nearWords(c: Pick<Crisis, 'view' | 'side'>, t: TilePos): string {
+  const near = c.view.def.sites.map((s) => ({ s, d: distance(s, t) })).sort((a, b) => a.d - b.d)[0];
+  const sea = groundAt(c, t).kind === 'sea';
+  if (!near || near.d > TOWN_TILES) return placeWords(c, t).where;
+  return `${sea ? 'off' : 'near'} ${withThe(near.s.name.replace(/ (?:(?:naval|air|army) base|garrison|terminal)$/, ''))}`;
+}
+/** A base by its name, a ship or launcher by what it is and where: "their submarine off Chabahar". Fits behind "to". */
+export const foeWords = (c: Pick<Crisis, 'view' | 'sim' | 'side'>, e: Readonly<Foe>): string => (e.kind === 'structure' ? withThe(nameOf(c, e)) : `their ${nameOf(c, e).toLowerCase()} ${nearWords(c, middleOf(e))}`);
+
 /** Own ships and enemy ships in sight around a lane. */
 export const inLane = (e: Readonly<Entity>, l: LaneSpec) => distance(tileOf(e), l) <= l.radius;
 

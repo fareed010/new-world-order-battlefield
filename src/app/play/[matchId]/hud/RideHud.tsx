@@ -45,9 +45,9 @@ export default function RideHud({ scale, ownGoal, hud, ctrl, riding, narrow, tou
         {!crisis && !cornered && !fallen && !(narrow && hud.enemySuperweapons.length > 0) && <OrderLine hud={hud} order={order} pad={!!view?.pad} riding={riding} />}
       </div>
       {!narrow && war && <div className="pointer-events-none absolute left-3 top-3 z-[6] w-[min(360px,28vw)]">{war}</div>}
-      {/* Whoever looks on from a unit of another chair keeps the cards of his own, on the number keys. */}
+      {/* Whoever looks on from a unit of another chair keeps the cards of his own, on the number keys, over the name and strength of the unit (driveHud.ts). */}
       {!narrow && !touch && view?.looksOn && crisis && ctrl.crisis && !fallen && (
-        <div className="absolute bottom-4 right-4 z-[6] w-[360px]">
+        <div className="absolute bottom-[90px] right-4 z-[6] w-[360px]">
           <ChairDeck crisis={{ ...crisis, next: null, job: null }} desk={ctrl.crisis} touch={touch} narrow onChange={ctrl.refreshHud} />
         </div>
       )}

@@ -24,7 +24,7 @@ import { withArticle } from '@/lib/article';
 import { CHAIR_SHORT } from '@/lib/crisis';
 import type { TilePos } from '@/shared/types';
 import { harmTo, lineTiles } from './preview';
-import { chairOf, countOf, distance, groundAt, middleOf, money, nameOf, placeWords, refusal, tileOf, withThe, type Crisis, type Foe } from './view';
+import { chairOf, countOf, distance, foeWords, groundAt, middleOf, money, nameOf, placeWords, refusal, tileOf, withThe, type Crisis, type Foe } from './view';
 import { AIM_WORDS } from './words';
 
 export interface Advice {
@@ -44,8 +44,7 @@ const at = (c: Crisis, t: TilePos): string => {
 };
 const foeName = (c: Crisis, id: number | undefined, t: TilePos | undefined): string => {
   const foe = c.foes.find((e) => e.id === id);
-  if (foe?.kind === 'unit') return `their ${nameOf(c, foe).toLowerCase()}`;
-  return foe ? withThe(nameOf(c, foe)) : t ? at(c, t) : 'the enemy';
+  return foe ? foeWords(c, foe) : t ? at(c, t) : 'the enemy';
 };
 
 /** What a neighbour asks, as the step says it, and what a yes brings. */
@@ -160,8 +159,8 @@ export interface Wish {
   what: string;
 }
 
-/** One person asks for no more than this often: a list of five wishes at once is read by nobody. */
-const WISH_TICKS = 140;
+/** The lit step asks others for no more than this often: a chair is there to act, and an answer takes its time. */
+const WISH_TICKS = 1_200;
 const mySeat = (c: Crisis): number => c.sim.state.seats.findIndex((s) => s.id === c.seatId);
 
 /** The request, if that chair is somebody else's and has none open: a request is answered within a minute, a second would only replace it. */

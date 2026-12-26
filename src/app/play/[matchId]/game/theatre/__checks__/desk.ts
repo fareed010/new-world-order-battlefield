@@ -10,6 +10,7 @@ import { LocalAIDriver } from '@/engine/ai/LocalAIDriver';
 import { compareCommands, type GameCommand } from '@/shared/types';
 import { toggleMuted } from '@/lib/muted';
 import { hasCrisisIcon } from '@/app/components/icons/CrisisIcon';
+import { talkLines } from '../../../hud/crisis/talkLines';
 import { gateCommand } from '../../roleGate';
 import { CHAIR_DECKS, FIRST_PANEL, type PanelKind } from '../decks';
 import { CrisisDesk } from '../desk';
@@ -20,6 +21,7 @@ import { nextStep, targetsOf } from '../nextStep';
 import { planAttack } from '../preview';
 import { movedShares, panelOf } from '../panels';
 import { crisisFor, middleOf } from '../view';
+import { GREAT_LOSS, WillToll } from '../toll';
 import { AIM_WORDS, CAUSE_WORDS, WHEEL_PHRASES } from '../words';
 
 let passed = 0;
@@ -33,7 +35,7 @@ function check(ok: unknown, what: string): void {
 }
 
 const DEF = getTheatre('gulf');
-const PANELS: readonly PanelKind[] = ['states', 'money', 'bases', 'units', 'lanes', 'targets', 'stores', 'raids', 'aims', 'peace', 'cabinet'];
+const PANELS: readonly PanelKind[] = ['states', 'money', 'bases', 'units', 'lanes', 'targets', 'stores', 'raids', 'aims', 'peace', 'cabinet', 'will'];
 /** Words that have no place in this game. */
 const BANNED = /\b(?:kill|killed|dead|death|nuclear|nuke|chemical|biological|terror\w*|martyr\w*|infidel\w*|civilian\w*)\b/i;
 
@@ -250,22 +252,33 @@ check(movedShares([25, 25, 25, 25, 0, 0], 0, 1) === null && movedShares([20, 20,
 // And in a real match: every strike that is sent with the lit step is answered for.
 {
   const t = table(0, CHAIR_AIR);
+  // Lines are kept by the clock of the page: here it runs with the match.
+  const clock = performance.now;
+  performance.now = () => t.sim.state.tick * 50;
   let sent = 0;
   const heard = new Set<number>();
   const texts: string[] = [];
   for (let i = 0; i < 130; i++) {
-    const s = nextStep(t.crisis());
-    if (i < 60 && s?.act.do === 'command' && s.act.cmds[0].type === 'LAUNCH' && FLIGHTS[s.act.cmds[0].weapon].damage > 0) {
-      check(/^Add /.test(s.text) || (s.act.cmds[0].count ?? 0) >= 2, `a wave is no single weapon: ${s.text}`);
+    const lit = t.desk.hud()?.next?.text;
+    if (i < 60 && lit) {
       t.desk.doNext();
-      sent++;
-    } else if (i < 60 && s?.act.do === 'command') t.desk.doNext();
+      const o = t.queue.at(-1);
+      if (o?.type === 'LAUNCH' && FLIGHTS[o.weapon].damage > 0) {
+        check(/^Add /.test(lit) || (o.count ?? 0) >= 2, `a wave is no single weapon: ${lit}`);
+        // What arrives together has one result.
+        if (!/^Add /.test(lit)) sent++;
+      }
+    }
     for (let j = 0; j < 5; j++) {
       t.run(8);
-      for (const r of t.desk.hud()!.reports) if (!heard.has(r.id)) heard.add(r.id), texts.push(r.text);
+      for (const r of t.desk.hud()!.reports) {
+        if (!heard.has(r.id)) texts.push(r.text);
+        heard.add(r.id);
+      }
     }
   }
   const results = texts.filter((x) => /left|destroyed|Shot down|Missed|came down/.test(x)).length;
+  performance.now = clock;
   check(sent > 0 && results >= sent * 0.8, `${sent} strikes sent, ${results} results: ${texts.slice(0, 4).join(' | ')}`);
 }
 
@@ -278,6 +291,84 @@ check(movedShares([25, 25, 25, 25, 0, 0], 0, 1) === null && movedShares([20, 20,
   w.step(at(2, 40), []);
   check(/closes its bases to us in 60 s: goodwill fell to 21/.test(w.step(at(2, 21), news('grant_ending'))[0]?.text ?? ''), 'bases that are about to close');
   check(/closed its bases to us: goodwill is only 21/.test(w.step(at(0, 21), news('grant_lost'))[0]?.text ?? ''), 'bases that closed');
+}
+
+// What a loss costs is named with its price, and all prices together are what the match took.
+{
+  const c = table(0, CHAIR_NAVY).crisis();
+  const toll = new WillToll();
+  const ship = c.own.find((e) => e.typeId === 'carrier')!;
+  const after = (own: typeof c.own, lost: number[]) => ({ ...c, own, view: { ...c.view, willLost: [lost, c.view.willLost[1]] } }) as never;
+  const zero = WILL_CAUSES.map(() => 0);
+  toll.step(after(c.own, zero));
+  check(toll.step(after(c.own, zero)).length === 0, 'nothing lost, nothing said');
+  const lost = toll.step(after(c.own.filter((e) => e !== ship), [140, ...zero.slice(1)]))[0];
+  check(lost?.what === 'Carrier lost' && lost.price === 'our will -14%' && lost.points >= GREAT_LOSS, `the price of a carrier: ${lost?.what}: ${lost?.price}`);
+  check(panelOf(c, 'will', toll.worst).rows.some((r) => /Carrier lost/.test(r.title) && r.figure === '-14%'), 'the list of the will names it');
+  check(!toll.step(after(c.own.filter((e) => e !== ship), [145, ...zero.slice(1)])).length, 'half a percent waits for more');
+}
+
+// The lit step stays for eight seconds unless it is pressed or can no longer be done.
+for (const side of [0, 1] as const)
+  for (const chair of [CHAIR_AIR, CHAIR_NAVY]) {
+    const t = table(side, chair);
+    t.run(1_200);
+    const plain = (s: string) => s.replace(/\d[\d,]*/g, '#');
+    let last = '';
+    let since = 0;
+    let changes = 0;
+    let quick = 0;
+    for (let i = 0; i < 480; i++) {
+      t.run(5);
+      const text = plain(t.desk.hud()?.next?.text ?? '');
+      if (text === last) continue;
+      // What arrives with a strike under way is offered while that is possible.
+      if (last && !/^Add /.test(last) && !/^Add /.test(text) && t.sim.state.tick - since < 155) quick++;
+      changes++;
+      [last, since] = [text, t.sim.state.tick];
+    }
+    check(quick <= changes / 5, `${DEF.sides[side].countryId}, chair ${chair}: ${quick} of ${changes} lit steps stood for less than eight seconds`);
+    console.log(`  lit step, ${DEF.sides[side].countryId} chair ${chair}: ${changes} changes in two minutes, ${quick} of them within 8 s`);
+  }
+
+// Taken from the cabinet, a chair opens and the cabinet is closed; its key then opens it at the first press.
+{
+  const t = table(0, CHAIR_AIR);
+  t.run(20);
+  t.desk.setPanel('cabinet');
+  t.desk.run({ do: 'command', cmds: [{ type: 'CLAIM_VACANT_ROLE', role: CHAIR_NAVY }] });
+  t.run(5);
+  check(t.desk.chair === CHAIR_NAVY && t.desk.openPanel === null, `after TAKE: chair ${t.desk.chair}, panel ${t.desk.openPanel}`);
+  t.desk.setPanel('cabinet');
+  t.desk.setChair(CHAIR_AIR);
+  check(t.desk.openPanel === 'cabinet', 'another of his chairs leaves the cabinet open');
+  t.desk.setPanel('cabinet');
+  check(t.desk.openPanel === null, 'its key closes it at the first press');
+}
+
+// The talk: a person's word is not pushed out by the bots, and the last place is for what is new.
+{
+  const line = (key: string, person: boolean, ms: number) => ({ key, person, ms });
+  const said = [line('ben', true, 1_000), line('bot1', false, 2_000), line('bot2', false, 4_000), line('bot3', false, 6_000)];
+  const keys = (now: number, lines = said) => talkLines(lines, now, 2).map((l) => l.key).join();
+  check(keys(6_000) === 'ben,bot3' && keys(30_000) === 'ben,bot3', `a person's line stays: ${keys(6_000)}`);
+  check(keys(30_000, [...said, line('cho', true, 20_000)]) === 'bot3,cho', 'until another person speaks');
+  check(keys(60_000) === 'bot2,bot3', 'not for ever');
+}
+
+// A request is answered for: by what that chair sends, or with why nothing came.
+{
+  const t = table(0, CHAIR_GROUND);
+  t.run(1_200);
+  const at = middleOf(targetsOf(t.crisis())[0].e);
+  t.desk.run({ do: 'command', cmds: [{ type: 'ASK_CHAIR', chair: CHAIR_AIR, ask: 'strike', target: at }] });
+  let answer = '';
+  for (let i = 0; i < 1_300 && !answer; i += 10) {
+    t.run(10);
+    answer = t.desk.hud()?.reports.find((r) => r.text.startsWith('Air'))?.text ?? '';
+  }
+  check(/^Air: \d+ .* to .*, \d+ s$|^Air had no strike to spare for/.test(answer), `what became of a request: "${answer}"`);
+  console.log(`  a request was answered: "${answer}"`);
 }
 
 // Every other person in the match can be muted from the cabinet: friends in a chair and without one, and the enemy's people.

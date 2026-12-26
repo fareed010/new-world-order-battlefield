@@ -24,7 +24,7 @@ import { type ClientMessage, type ServerMessage } from '@/shared/types';
 import { createRelay, DISCONNECT_GRACE_MS, PARKED_HOLD_MS, type Relay, type RelayConnection, type RelayOptions } from '../../../server/relay';
 import { SOCKET_OPEN, type RelaySocket } from '../../../server/socket';
 import { RelayClient, getRelay, loadRejoin, type RegroupFailure } from '../relayClient';
-import { toggleMuted } from '../muted';
+import { isMuted, mutesInRoom, toggleMuted } from '../muted';
 import { askBeforeJoinLeaves, quickPlay } from '../quickPlay';
 import { readFileSync } from 'node:fs';
 import { join as joinPath } from 'node:path';
@@ -474,6 +474,16 @@ async function main() {
     a.sendChat('three', 'all');
     await settle();
     assert(b.getSnapshot().chat.at(-1)?.text === 'three', 'and he is heard again afterwards');
+    // Muted by his seat: another with his call sign is heard, and he himself is not, whatever he calls himself.
+    const his = a.getSnapshot().playerId!;
+    toggleMuted('A', his);
+    try {
+      assert(isMuted('A', his) && isMuted('Z', his) && !isMuted('A', 'another seat'), 'the seat is muted, not the name');
+      mutesInRoom('another room');
+      assert(isMuted('A', 'a new seat') && !isMuted('Z', 'a new seat'), 'in the next room the name still helps');
+    } finally {
+      toggleMuted('A', his);
+    }
   });
 
   /**

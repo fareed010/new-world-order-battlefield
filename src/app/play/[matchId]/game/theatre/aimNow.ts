@@ -1,5 +1,5 @@
 /** What an aim of the own side waits for at this moment, so that a bar that stands still says why. Pure. */
-import { AIM_COUNT_FROM_TICK, BLOCKADE_PCT, COALITION_STATES, EXPEL_STATES, TIME_LIMIT_TICKS, type AimId } from '@/config/theatre';
+import { AIM_COUNT_FROM_TICK, BLOCKADE_PCT, COALITION_STATES, DISARM_PCT, EXPEL_STATES, TIME_LIMIT_TICKS, type AimId } from '@/config/theatre';
 import { secondsOf, type Crisis } from './view';
 
 export interface AimNow {
@@ -35,8 +35,11 @@ function stands(c: Crisis, aim: AimId): AimNow {
     }
     case 'blockade':
       return c.aimMoves ? { met: true, short: 'cut off', full: `Their trade is under ${BLOCKADE_PCT}%` } : { met: false, short: 'trade flows', full: 'Their trade still flows: hit oil terminals, close sea lanes' };
-    case 'disarm':
-      return { met: true, short: 'destroyed', full: 'Every base, launcher and warship they lose counts' };
+    case 'disarm': {
+      // The bar runs to the share that is needed; what was destroyed is a share of what they began with.
+      const done = Math.floor(((c.view.aims.find((a) => a.id === 'disarm')?.progress ?? 0) * DISARM_PCT) / 100);
+      return { met: true, short: `${done}% of ${DISARM_PCT}%`, full: `${done}% of the ${DISARM_PCT}% needed is destroyed` };
+    }
   }
 }
 

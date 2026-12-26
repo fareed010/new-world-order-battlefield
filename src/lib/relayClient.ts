@@ -53,7 +53,7 @@ import {
 } from '@/shared/types';
 import { MARK_TEXT, type QuickId } from '@/shared/talk';
 import { SIM_CONTENT_HASH, matchesContentHash } from '@/shared/contentHash';
-import { isMuted, mutedStore } from './muted';
+import { isMuted, mutedStore, mutesInRoom } from './muted';
 
 export type RelayStatus = 'idle' | 'connecting' | 'open' | 'closed';
 
@@ -584,7 +584,7 @@ export class RelayClient {
 
   /** Somebody this player does not want to hear: nothing of him reaches the snapshot, so no list, marker, count or sound knows of it. */
   private silenced(id: PlayerId | null, name: string): boolean {
-    return id !== null && id !== this.snapshot.playerId && isMuted(name);
+    return id !== null && id !== this.snapshot.playerId && isMuted(name, id);
   }
 
   private update(patch: Partial<RelaySnapshot>) {
@@ -1504,6 +1504,7 @@ export class RelayClient {
       }
       case 'LOBBY_STATE':
         if (msg.lobby.phase === 'waiting') saveLastRoom(msg.lobby.matchId);
+        mutesInRoom(msg.lobby.matchId);
         // Moved on from a finished match (Regroup / Play again / a regroup offer): the relay already
         // took this socket out of the old room, so the play page must not LEAVE_ROOM the new one.
         if (msg.lobby.phase === 'waiting' && this.snapshot.match && this.snapshot.match.matchId !== msg.lobby.matchId) {
