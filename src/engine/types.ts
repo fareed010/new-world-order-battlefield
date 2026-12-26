@@ -255,6 +255,24 @@ export interface Entity {
   ability: AbilityUse | null;
   /** DriveOrders.ranged when its last driver left under fire: getting out and in again hides nobody (hashed when set). */
   rangedBefore?: number;
+
+  // --- World Crisis (MatchConfig.theatre; hashed when set) ---------------
+  /** What it has loaded, by the index of FLIGHT_KINDS, and the tick each kind gets one more (0 = full). Absent = it launches nothing. */
+  load?: number[];
+  loadAt?: number[];
+  battery?: BatteryState;
+  /** A bit for each side's index whose people see it (Simulation.canSee). */
+  seenBy?: number;
+  /** A hidden unit gave itself away by launching or firing: seen like any other before this tick. */
+  exposedUntil?: number;
+}
+
+/** The interceptors of a structure or ship with air defence. */
+export interface BatteryState {
+  rounds: number;
+  /** The next volley, and the next round loaded, no earlier than this. */
+  readyAt: number;
+  refillAt: number;
 }
 
 /** A timed area effect left by a power (damage zone or temporary vision). */

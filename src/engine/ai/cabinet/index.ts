@@ -3,7 +3,7 @@
  * the bot's seat holds at that moment, so a chair changes hands by its role bit alone. The programs read TheatreView, never the
  * hidden state, and each command they return passes the same gate as a person's.
  */
-import { BOT_INTERVAL_TICKS, CHAIR_FINANCE, chairIndex } from '@/config/theatre';
+import { BOT_ATTACK_PCT, BOT_INTERVAL_TICKS, CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_NAVY, CHAIR_PRESIDENT, chairIndex } from '@/config/theatre';
 import type { PlayerId } from '@/shared/types';
 import type { LocalCommand } from '../../LockstepLoop';
 import type { Simulation } from '../../Simulation';
@@ -11,7 +11,13 @@ import { HASH_SEED, finalizeHash, hashInt, hashString } from '../../math';
 import { Mulberry32 } from '../../prng';
 import type { TheatreView } from '../../theatre/view';
 import type { AIDifficulty } from '../AIController';
+import { thinkAir } from './air';
+import { thinkDefence } from './defence';
 import { thinkFinance } from './finance';
+import { thinkGround } from './ground';
+import { thinkNavy } from './navy';
+import { hashPlan, newPlan, type CabinetPlan } from './plan';
+import { thinkPresident } from './president';
 
 /** What a chair's program works with. */
 export interface ChairContext {
@@ -19,11 +25,22 @@ export interface ChairContext {
   readonly view: TheatreView;
   readonly nationId: PlayerId;
   readonly rng: Mulberry32;
+  /** Shared by the side's programs. */
+  readonly plan: CabinetPlan;
+  /** The largest part of what is loaded that one attack may use. */
+  readonly sharePct: number;
   issue(command: LocalCommand): void;
 }
 
 /** In chair order. A chair without a program does nothing. */
-const PROGRAMS: readonly { chair: number; think: (ctx: ChairContext) => void }[] = [{ chair: CHAIR_FINANCE, think: thinkFinance }];
+const PROGRAMS: readonly { chair: number; think: (ctx: ChairContext) => void }[] = [
+  { chair: CHAIR_PRESIDENT, think: thinkPresident },
+  { chair: CHAIR_DEFENCE, think: thinkDefence },
+  { chair: CHAIR_FINANCE, think: thinkFinance },
+  { chair: CHAIR_GROUND, think: thinkGround },
+  { chair: CHAIR_NAVY, think: thinkNavy },
+  { chair: CHAIR_AIR, think: thinkAir },
+];
 
 /** Ticks between the turns of two chairs, so that they do not all think at once. */
 const STAGGER_TICKS = 5;
@@ -31,6 +48,8 @@ const STAGGER_TICKS = 5;
 export class CabinetBot {
   private readonly rng: Mulberry32;
   private readonly interval: number;
+  private readonly sharePct: number;
+  private readonly plan = newPlan();
 
   constructor(
     private readonly sim: Simulation,
@@ -39,6 +58,7 @@ export class CabinetBot {
   ) {
     this.rng = new Mulberry32((sim.config.matchSeed ^ hashString(HASH_SEED, playerId)) >>> 0);
     this.interval = BOT_INTERVAL_TICKS[difficulty];
+    this.sharePct = BOT_ATTACK_PCT[difficulty];
   }
 
   update(): LocalCommand[] {
@@ -51,12 +71,15 @@ export class CabinetBot {
     for (const { chair, think } of PROGRAMS) {
       if ((seat.roles & chair) === 0 || (tick + chairIndex(chair) * STAGGER_TICKS) % this.interval !== 0) continue;
       const view = sim.theatreView(nation.id);
-      if (view) think({ sim, view, nationId: nation.id, rng: this.rng, issue: (c) => out.push(c) });
+      if (!view) continue;
+      // Whoever is President: the aim is his.
+      this.plan.aim = view.aim?.id ?? null;
+      think({ sim, view, nationId: nation.id, rng: this.rng, plan: this.plan, sharePct: this.sharePct, issue: (c) => out.push(c) });
     }
     return out;
   }
 
   stateDigest(): number {
-    return finalizeHash(hashInt(HASH_SEED, this.rng.state));
+    return finalizeHash(hashPlan(hashInt(HASH_SEED, this.rng.state), this.plan));
   }
 }

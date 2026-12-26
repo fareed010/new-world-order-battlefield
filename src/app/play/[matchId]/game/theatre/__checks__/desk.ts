@@ -4,7 +4,7 @@
  * armed fires at the place that was pressed (a first touch only shows it); the side's talk keeps its pace; and with the rules of
  * flights and operations in the view, the strip, the preview and the panels are filled.
  */
-import { AIM_IDS, CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_NAVY, CHAIR_ORDER, CHAIR_PRESIDENT, FLIGHT_KINDS, NEWS_KINDS, WILL_CAUSES, getTheatre, matchConfigFor } from '@/config/theatre';
+import { AIM_IDS, CHAIR_AIR, CHAIR_SPECIAL, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_NAVY, CHAIR_ORDER, CHAIR_PRESIDENT, FLIGHT_KINDS, NEWS_KINDS, WILL_CAUSES, getTheatre, matchConfigFor } from '@/config/theatre';
 import { Simulation, type LocalCommand } from '@/engine';
 import { LocalAIDriver } from '@/engine/ai/LocalAIDriver';
 import { compareCommands, type GameCommand } from '@/shared/types';
@@ -159,6 +159,12 @@ check(movedShares([25, 25, 25, 25, 0, 0], 0, 1) === null && movedShares([20, 20,
 }
 {
   const t = table(0, CHAIR_AIR);
+  t.run(5);
+  t.desk.pressSlot(1);
+  check(t.refused.length === 0 && t.desk.armedCard !== null, 'key 1 of the Air Forces arms a strike');
+}
+{
+  const t = table(0, CHAIR_SPECIAL);
   t.run(5);
   t.desk.pressSlot(1);
   check(t.refused.length === 1 && t.desk.armedCard === null, 'a card whose rule is not in the match says so and arms nothing');

@@ -7,9 +7,19 @@ const RESERVE = 1_500;
 /** What a service with an open request gets on top, in percent of the income. */
 const REQUEST_BONUS = 8;
 const SURPLUS_GRANT = 500;
+/** A service with this much unspent passes half of its share on to the others. */
+const RICH_PURSE = 3_000;
+
+function spread(shares: readonly number[], rich: readonly boolean[]): number[] {
+  const poor = rich.filter((r) => !r).length;
+  if (poor === 0 || poor === rich.length) return [...shares];
+  const given = shares.reduce((n, s, i) => n + (rich[i] ? s - (s >> 1) : 0), 0);
+  return shares.map((s, i) => (rich[i] ? s >> 1 : s + Math.floor(given / poor)));
+}
 
 export function thinkFinance({ view, issue }: ChairContext): void {
-  const wanted = budgetFor(new Set(view.requests.map((r) => r.chair)));
+  const rich = SERVICE_CHAIRS.map((c) => view.purses[chairIndex(c)] >= RICH_PURSE);
+  const wanted = spread(budgetFor(new Set(view.requests.map((r) => r.chair))), rich);
   if (wanted.some((n, i) => n !== view.shares[i])) issue({ type: 'SET_BUDGET', shares: wanted });
 
   const asked = view.requests.find((r) => r.ask === 'money');

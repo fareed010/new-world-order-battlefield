@@ -1,24 +1,31 @@
 /** Income, purses and sea lanes of World Crisis (docs/theatre-design.md, section 7). */
 import {
+  BUY_MAX_COUNT,
+  CHAIR_ORDER,
   GRANT_MAX,
   GRANT_MIN,
   HOMELAND_INCOME,
   LANE_CLOSE_WEIGHT,
   LANE_WEIGHTS,
+  MINEFIELD_LANE_WEIGHT,
   PACT_INCOME,
   PURSE_MAX,
   SERVICE_CHAIRS,
+  STOCK,
+  STOCK_IDS,
   SUPPLY_INCOME,
   chairIndex,
   type LaneSpec,
+  type StockId,
 } from '@/config/theatre';
+import type { BuyCommand } from '@/shared/types';
 import { SUBTILES_PER_TILE as S, type Entity, type PlayerState } from '../types';
 import type { SideState, TheatreState } from './state';
 
 export type Sides = readonly [PlayerState, PlayerState];
 
 /** How strong each side is in a lane. */
-export function laneWeights(lane: LaneSpec, entities: readonly Entity[], sides: Sides): [number, number] {
+export function laneWeights(lane: LaneSpec, entities: readonly Entity[], sides: Sides, minefields: TheatreState['minefields']): [number, number] {
   const out: [number, number] = [0, 0];
   const r = lane.radius * S;
   const cx = lane.x * S + (S >> 1);
@@ -29,6 +36,7 @@ export function laneWeights(lane: LaneSpec, entities: readonly Entity[], sides: 
     const i = e.ownerId === sides[0].id ? 0 : e.ownerId === sides[1].id ? 1 : null;
     if (i !== null && (e.x - cx) ** 2 + (e.y - cy) ** 2 <= r * r) out[i] += w;
   }
+  for (const m of minefields) if ((m.x - lane.x) ** 2 + (m.y - lane.y) ** 2 <= lane.radius ** 2) out[m.side] += MINEFIELD_LANE_WEIGHT;
   return out;
 }
 
@@ -92,4 +100,27 @@ export function grant(side: SideState, p: PlayerState, chair: number, amount: nu
   const put = fill(side, chair, amount);
   p.credits -= put;
   return put;
+}
+
+/** Whose purse pays when a seat with these chairs buys it, as a chair index, or -1: with two of them, the fuller one. */
+function buyer(purses: readonly number[], roles: number, item: StockId): number {
+  const chairs = CHAIR_ORDER.filter((c) => (c & roles & STOCK[item].chairs) !== 0).map(chairIndex);
+  return chairs.reduce((a, b) => (a < 0 || purses[b] > purses[a] ? b : a), -1);
+}
+
+/** BUY: why not, or null. */
+export function buyRefusal(s: TheatreState, side: 0 | 1, roles: number, { item, count }: Pick<BuyCommand, 'item' | 'count'>): string | null {
+  if (!STOCK_IDS.includes(item)) return 'Not for sale';
+  const { purses } = s.sides[side];
+  const from = buyer(purses, roles, item);
+  if (from < 0) return 'Another service buys this';
+  if (!Number.isInteger(count) || count < 1 || count > BUY_MAX_COUNT) return `Between 1 and ${BUY_MAX_COUNT}`;
+  return purses[from] < STOCK[item].cost * count ? 'Not enough in your purse' : null;
+}
+
+export function buy(s: TheatreState, side: 0 | 1, roles: number, cmd: Pick<BuyCommand, 'item' | 'count'>): void {
+  if (buyRefusal(s, side, roles, cmd) !== null) return;
+  const { purses } = s.sides[side];
+  purses[buyer(purses, roles, cmd.item)] -= STOCK[cmd.item].cost * cmd.count;
+  s.sides[side].stock[STOCK_IDS.indexOf(cmd.item)] += cmd.count;
 }

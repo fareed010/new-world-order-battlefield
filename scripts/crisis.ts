@@ -1,0 +1,142 @@
+/**
+ * Whole World Crisis matches between the two bots, for balance and speed (docs/theatre-design.md, section 20):
+ * `npm run crisis -- --matches=200 --seed=121`, and with `--without=air` what one chair is worth: every seed is played with and
+ * without that chair's bot on one side, the sides taking turns. `--jobs=3` worker processes, `--ticks=6000` stops early,
+ * `--check` fails unless the match ran and the bots fought, `--each` prints every match.
+ */
+import { spawn } from 'node:child_process';
+import { CHAIR_KEYS, CHAIR_ORDER, PEOPLE_PER_SIDE, TIME_LIMIT_TICKS, WILL_CAUSES, getTheatre, matchConfigFor, type ChairKey } from '../src/config/theatre';
+import { LocalAIDriver } from '../src/engine/ai/LocalAIDriver';
+import { Simulation } from '../src/engine/Simulation';
+import type { TheatreId } from '../src/shared/types';
+
+interface Result {
+  seed: number;
+  /** The side whose bot had to do without a chair, or -1. */
+  weak: number;
+  winner: number;
+  reason: string;
+  ticks: number;
+  will: number[];
+  lost: number[][];
+  aims: string[];
+  msPerTick: number;
+  launched: number;
+  impacts: number;
+}
+
+const arg = (name: string, fallback: string): string => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
+const has = (name: string): boolean => process.argv.includes(`--${name}`);
+const MATCHES = Number(arg('matches', '20'));
+const SEED = Number(arg('seed', '121'));
+const TICKS = Number(arg('ticks', String(TIME_LIMIT_TICKS)));
+const JOBS = Math.max(1, Number(arg('jobs', '3')));
+const WITHOUT = arg('without', '');
+const THEATRE = arg('theatre', 'gulf') as TheatreId;
+
+function play(seed: number, weak: number): Result {
+  const def = getTheatre(THEATRE);
+  const idle = CHAIR_ORDER[CHAIR_KEYS.indexOf(WITHOUT as ChairKey)] ?? 0;
+  const config = matchConfigFor({
+    def,
+    matchId: 'CRISIS',
+    matchSeed: seed,
+    tickRateHz: 20,
+    inputDelayTicks: 4,
+    // A person who does nothing keeps the chair from the bot.
+    people: weak >= 0 ? [{ id: 'nobody', name: 'Nobody', countryId: def.sides[weak].countryId, chairs: idle }] : [],
+    vacantIds: def.sides.map((q, i) => Array.from({ length: PEOPLE_PER_SIDE - (i === weak ? 1 : 0) }, (_, k) => `v-${q.countryId}-${k}`)) as [string[], string[]],
+  });
+  const sim = new Simulation(config);
+  const bots = LocalAIDriver.forSim(sim)!;
+  const [a] = sim.state.players;
+  let launched = 0;
+  let impacts = 0;
+  const aims = new Set<string>();
+  const began = process.cpuUsage();
+  while (sim.state.phase === 'running' && sim.state.tick < TICKS) {
+    const tick = sim.state.tick + 1;
+    const here = weak >= 0 && tick % 1_000 === 0 ? [{ type: 'PRESENT' as const, playerId: 'nobody', tick, seq: tick }] : [];
+    sim.step(bots.merge(tick, here));
+    bots.afterStep(tick);
+    for (const n of sim.getTheatreNews(tick - 1)) {
+      if (n.kind === 'launched') launched += n.n ?? 0;
+      else if (n.kind === 'impact') impacts += n.n ?? 0;
+      else if (n.kind === 'aim_done') aims.add(`${n.id}:${def.sides[n.n!].countryId}`);
+    }
+  }
+  const used = process.cpuUsage(began);
+  const view = sim.theatreView(a.id)!;
+  return {
+    seed,
+    weak,
+    winner: sim.state.winnerId === null ? -1 : sim.state.players.findIndex((p) => p.id === sim.state.winnerId),
+    reason: sim.theatreOutcome()?.reason ?? 'stopped',
+    ticks: sim.state.tick,
+    will: [...view.will],
+    lost: view.willLost.map((l) => [...l]),
+    aims: [...aims],
+    msPerTick: (used.user + used.system) / 1_000 / sim.state.tick,
+    launched,
+    impacts,
+  };
+}
+
+const plays: [number, number][] = [];
+for (let i = 0; i < MATCHES; i++) {
+  plays.push([SEED + i, -1]);
+  if (WITHOUT) plays.push([SEED + i, i % 2]);
+}
+
+const part = Number(arg('part', '-1'));
+if (WITHOUT && !(CHAIR_KEYS as readonly string[]).includes(WITHOUT)) throw new Error(`--without: one of ${CHAIR_KEYS.join(', ')}`);
+if (part >= 0) {
+  plays.forEach(([seed, weak], i) => {
+    if (i % JOBS === part) console.log(JSON.stringify(play(seed, weak)));
+  });
+} else {
+  const lists = JOBS === 1 || plays.length === 1 ? Promise.resolve([plays.map(([seed, weak]) => play(seed, weak))]) : Promise.all(Array.from({ length: JOBS }, (_, i) => worker(i)));
+  void lists.then((l) => report(l.flat().sort((a, b) => a.seed - b.seed || a.weak - b.weak)));
+}
+
+function worker(i: number): Promise<Result[]> {
+  return new Promise((done, fail) => {
+    const child = spawn(process.execPath, [...process.execArgv, ...process.argv.slice(1), `--part=${i}`], { stdio: ['ignore', 'pipe', 'inherit'] });
+    let text = '';
+    child.stdout.on('data', (d: Buffer) => (text += d.toString()));
+    child.on('exit', (code) => (code === 0 ? done(text.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as Result)) : fail(new Error(`worker ${i} ended with ${code}`))));
+  });
+}
+
+function report(all: readonly Result[]): void {
+  const full = all.filter((r) => r.weak < 0);
+  const names = getTheatre(THEATRE).sides.map((q) => q.countryId);
+  if (has('each')) for (const r of all) console.log(`${r.seed}${r.weak < 0 ? '' : ` ${names[r.weak]} without ${WITHOUT}`}: ${names[r.winner] ?? 'draw'} by ${r.reason} at ${(r.ticks / 1_200).toFixed(1)} min, will ${r.will.join('/')}, lost ${r.lost.map((l) => l.join(',')).join(' | ')}, launched ${r.launched}, hit ${r.impacts}, ${r.aims.join(' ') || 'no aim reached'}`);
+  const pct = (n: number, of: number) => `${Math.round((n * 100) / Math.max(1, of))}%`;
+  const minutes = full.map((r) => r.ticks / 1_200).sort((a, b) => a - b);
+  const count = (keys: readonly string[]) => Object.entries(keys.reduce<Record<string, number>>((m, k) => ({ ...m, [k]: (m[k] ?? 0) + 1 }), {})).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${pct(n, keys.length)}`).join(', ');
+  const leading = full.filter((r) => r.winner >= 0).map((r) => {
+    const l = r.lost[1 - r.winner].slice(0, WILL_CAUSES.indexOf('weariness'));
+    return WILL_CAUSES[l.indexOf(Math.max(...l))];
+  });
+  const ms = full.reduce((n, r) => n + r.msPerTick, 0) / full.length;
+  console.log(`crisis: ${full.length} matches on ${THEATRE}: ${count(full.map((r) => names[r.winner] ?? 'draw'))}; median ${minutes[minutes.length >> 1].toFixed(1)} min (${minutes[0].toFixed(1)} to ${minutes.at(-1)!.toFixed(1)})`);
+  console.log(`  ended by ${count(full.map((r) => r.reason))}; the loser lost most will by ${count(leading)}`);
+  console.log(`  aims reached: ${count(full.flatMap((r) => r.aims)) || 'none'}; ${Math.round(full.reduce((n, r) => n + r.launched, 0) / full.length)} launched and ${Math.round(full.reduce((n, r) => n + r.impacts, 0) / full.length)} arrived a match; ${ms.toFixed(2)} ms of processor a tick`);
+  if (WITHOUT) {
+    const margin = (r: Result, side: number) => r.will[side] - r.will[1 - side];
+    const drops = all.filter((r) => r.weak >= 0).map((r) => margin(full.find((f) => f.seed === r.seed)!, r.weak) - margin(r, r.weak));
+    const mean = drops.reduce((a, b) => a + b, 0) / drops.length;
+    const error = Math.sqrt(drops.reduce((n, d) => n + (d - mean) ** 2, 0) / Math.max(1, drops.length - 1) / drops.length);
+    const wins = (rs: readonly Result[], sideOf: (r: Result) => number) => rs.filter((r) => r.winner === sideOf(r)).length;
+    const weak = all.filter((r) => r.weak >= 0);
+    console.log(`  without ${WITHOUT}: the final will margin falls by ${mean.toFixed(0)} (standard error ${error.toFixed(0)}); wins ${pct(wins(full, (r) => (r.seed - SEED) % 2), full.length)} -> ${pct(wins(weak, (r) => r.weak), weak.length)}`);
+  }
+  if (has('check')) {
+    const fought = full.every((r) => r.launched > 20 && r.impacts > 0 && r.will.some((w) => w < 1_000));
+    if (!fought) {
+      console.error('FAIL: crisis: the bots did not fight');
+      process.exit(1);
+    }
+  }
+}

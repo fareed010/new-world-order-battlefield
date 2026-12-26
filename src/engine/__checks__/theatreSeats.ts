@@ -164,19 +164,22 @@ function checkDroppedPlan(): void {
   for (const takeOver of [false, true]) {
     const m = new Peer(config([person('ann', 'usa', CHAIR_PRESIDENT)]));
     m.run(50);
+    const before = m.view(USA).shares.join();
     m.step([['ann', { type: 'ASK_CHAIR', chair: CHAIR_GROUND, ask: 'hold', target: { x: 20, y: 70 } }]]);
     const interval = 40;
     while ((m.sim.state.tick + chairIndex(CHAIR_FINANCE) * 5) % interval !== 0) m.step();
     m.step(takeOver ? [['ann', { type: 'CLAIM_VACANT_ROLE', role: CHAIR_FINANCE }]] : []);
     m.run(DELAY + 1);
-    const moved = m.view(USA).shares.join() !== DEFAULT_SHARES.join();
+    const moved = m.view(USA).shares.join() !== before;
     check(moved === !takeOver, takeOver ? "a bot's order planned before the handover was carried out" : 'the Finance bot favours who was asked for something');
   }
 }
 
 function checkMoney(): void {
-  const people = [person('fin', 'iran', CHAIR_FINANCE), person('def', 'iran', CHAIR_DEFENCE), person('gro', 'iran', CHAIR_GROUND), person('air', 'iran', CHAIR_AIR), person('nav', 'usa', CHAIR_NAVY), person('usg', 'usa', CHAIR_GROUND)];
+  // People hold every chair that could fight, so that nothing but these orders happens.
+  const people = [person('fin', 'iran', CHAIR_FINANCE), person('def', 'iran', CHAIR_DEFENCE), person('gro', 'iran', CHAIR_GROUND), person('air', 'iran', CHAIR_AIR | CHAIR_NAVY | CHAIR_PRESIDENT), person('nav', 'usa', CHAIR_NAVY | CHAIR_AIR | CHAIR_PRESIDENT | CHAIR_DEFENCE), person('usg', 'usa', CHAIR_GROUND)];
   const m = new Peer(config(people));
+  const present = people.map((p) => [p.id, { type: 'PRESENT' }] as const);
   const at = (type: string, owner = IRAN) => m.sim.state.entities.find((e) => e.typeId === type && e.ownerId === owner)!;
   const units = (type: string, owner = IRAN) => m.sim.state.entities.filter((e) => e.typeId === type && e.ownerId === owner).length;
   m.step([['fin', { type: 'SET_BUDGET', shares: [100, 0, 0, 0, 0, 1] }], ['def', { type: 'SET_BUDGET', shares: [100, 0, 0, 0, 0, 0] }]]);
@@ -229,7 +232,7 @@ function checkMoney(): void {
   m.step([['nav', { type: 'BUILD_UNIT', producerId: anchorage.id, unitTypeId: 'landing_group' }], ['usg', { type: 'BUILD_UNIT', producerId: anchorage.id, unitTypeId: 'landing_group' }]]);
   check(anchorage.productionQueue.length === 1, 'a landing group is ordered by Ground');
   const ships = units('hover_transport', USA);
-  while (anchorage.productionQueue.length > 0 && m.sim.state.tick < 9_000) m.step();
+  while (anchorage.productionQueue.length > 0 && m.sim.state.tick < 9_000) m.step(m.sim.state.tick % 1_000 === 0 ? present : []);
   const ship = m.sim.state.entities.filter((e) => e.typeId === 'hover_transport' && e.ownerId === USA).at(-1)!;
   check(units('hover_transport', USA) === ships + 1 && m.sim.passengersOf(ship.id).length === 5, 'and comes with five aboard');
   check(m.sim.getStructureDef(m.sim.state.entities.find((e) => e.ownerId === 'neutral' && e.typeId === 'air_base') ?? at('air_base'))?.name === 'Air Base', "a state's own base has a name");
@@ -245,7 +248,7 @@ function checkRequests(): void {
   check(m.purse(USA, CHAIR_NAVY) === had + 600 && m.view(USA).requests.length === 0, 'the Finance bot grants the money that was asked for');
   check(m.view(USA).news.some((n) => n.kind === 'request_done') && !m.view(IRAN).news.some((n) => n.kind === 'request_done'), 'news stay with the side');
   m.step([['ann', ask]]);
-  check(m.view(USA).requests.length === 0 && m.sim.askRefusal('ann', { chair: CHAIR_FINANCE, ask: 'money' }) !== null, 'but not twice within a minute');
+  check(m.view(USA).requests.length === 0 && m.sim.theatreRefusal('ann', ask) !== null, 'but not twice within a minute');
 }
 
 /** Random joins, leaves, claims and orders, the way sixteen strangers would. `each` sees every tick's orders. */
@@ -319,9 +322,13 @@ export function checkTheatreSeats(): void {
   for (const seed of GOLDEN_SEEDS) {
     goldenRun(seed).forEach((h, i) => check(h === want[seed]?.[i], `seed ${seed} differs from theatreGolden.json at tick ${i * SAMPLE_TICKS}: ${want[seed]?.[i]} -> ${h}`));
   }
-  const end = new Peer(config([]));
-  while (end.sim.state.phase === 'running' && end.sim.state.tick <= TIME_LIMIT_TICKS) end.step();
-  check(end.sim.state.tick === TIME_LIMIT_TICKS && end.sim.theatreOutcome()?.reason === 'time' && end.sim.state.winnerId === null && JOIN_UNTIL_TICK < TIME_LIMIT_TICKS, 'a match nobody wins ends in a draw at the time limit');
+  // Two people who hold every chair and do nothing: war weariness alone does not decide it.
+  const end = new Peer(config([person('ann', 'usa', ALL_CHAIRS), person('ben', 'iran', ALL_CHAIRS)]));
+  const still = ['ann', 'ben'].map((id) => [id, { type: 'PRESENT' }] as const);
+  for (const e of end.sim.state.entities) if (e.naval && e.kind === 'unit') e.hp = 0;
+  while (end.sim.state.phase === 'running' && end.sim.state.tick <= TIME_LIMIT_TICKS) end.step(end.sim.state.tick % 1_000 === 0 ? still : []);
+  const { reason } = end.sim.theatreOutcome() ?? {};
+  check(end.sim.state.tick === TIME_LIMIT_TICKS && reason === 'time' && end.sim.state.winnerId === null && JOIN_UNTIL_TICK < TIME_LIMIT_TICKS, `a match nobody wins ends in a draw at the time limit: ${reason} at ${end.sim.state.tick}, will ${end.view(USA).will.join('/')}`);
   console.log(`theatreSeats: chairs, handover, idle, purses, requests; ${GOLDEN_SEEDS.length} random matches of ${GOLDEN_TICKS} ticks alike on two machines and as recorded`);
 }
 

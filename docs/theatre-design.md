@@ -209,9 +209,9 @@ The tiny corner of Turkey and of Uzbekistan is zone `.` and scenery. Start grant
 Kuwait stands exactly at the 45 that a base needs: a new President's first press gets one, which teaches the rule and gives the USA its first ground and drone base next to Iran. Iraq is one envoy away for Iran.
 Lanes: `hormuz` 137,131 r 6; `gulf` 91,128 r 8; `oman` 173,151 r 9.
 
-Start forces: **USA** 1 carrier 175,157; 3 destroyers around it; 1 destroyer 89,127; 2 submarines 165,148; 1 landing group beside the anchorage; at Bahrain sam_medium and sam_point. Store: cruise 16, strike_jet 10, fighter 8, recon_drone 3, drone 24.
-**Iran** 4 ballistic, 2 cruise and 3 drone launchers near 66,57 / 117,84 / 157,113; 5 missile boats and 2 submarines at the naval bases; 2 light tanks, 6 riflemen and 1 artillery at each army base; sam_long at Tehran and Bandar Abbas, sam_medium at Isfahan, Bushehr and Kerman, sam_point at every
-oil terminal. Store: ballistic 14, cruise 8, drone 30, strike_jet 6, fighter 6, recon_drone 3. All loads and magazines start full, on top of the store. **(knob)**
+Start forces: **USA** 1 carrier 175,157; 2 destroyers around it; 1 destroyer 89,127; 2 submarines 165,148; 1 landing group beside the anchorage; at Bahrain sam_medium and sam_point. Store: cruise 8, strike_jet 2, fighter 8, recon_drone 3, drone 12.
+**Iran** 5 ballistic, 2 cruise and 3 drone launchers near 66,57 / 117,84 / 157,113; 5 missile boats and 2 submarines at the naval bases; 2 light tanks, 6 riflemen and 1 artillery at each army base; sam_long at Tehran and Bandar Abbas, sam_medium at Isfahan, Bushehr and Kerman, sam_point at every
+oil terminal. Store: ballistic 20, cruise 24, drone 60, strike_jet 8, fighter 6, recon_drone 4. All loads and magazines start full, on top of the store. **(knob)**
 
 ## 7. Money
 
@@ -230,9 +230,9 @@ Every 100 ticks (5 s), per side **(knob)**:
 A lane is **closed to a side** while the enemy's weight in it is at least 3 and larger than the side's own. Weight: destroyer or carrier 3, submarine 2, missile boat 1, own minefield 2. Merchant ships are scenery: they turn back; nothing can target them.
 
 Payout: `SET_BUDGET { shares }`, **six** integers 0..100 whose sum is at most 100, order defence, ground, navy, air, special, intel. Each purse gets `floor(income * share / 100)`, the rest goes to the treasury (so any single slider can move without touching the others). Default `[20, 12, 17, 26, 8, 7]`. `GRANT_FUNDS { chair, amount }` moves
-100..5,000 from the treasury at once. A purse holds at most 12,000; the overflow stays in the treasury. Start: treasury 1,500, defence 3,500, special 1,500, each other service 1,000 **(knob)**.
+100..5,000 from the treasury at once. A purse holds at most 12,000; the overflow stays in the treasury. Start: treasury 1,500, defence 3,500, special 1,500, each other service 1,000 **(knob)**. Iran's defence starts with 4,500: many bases over a wide country.
 
-`BUY { item, count }` (count 1..24) moves stock into the side's store at once, paid from the buyer's purse; the reload time of section 9 is the only delay. No deliveries, no lead times.
+`BUY { item, count }` (count 1..24) moves stock into the side's store at once, paid from the buyer's purse (who holds two chairs that may buy it pays from the fuller purse); the reload time of section 9 is the only delay. No deliveries, no lead times.
 
 | `StockId` | Chair | Cost each | | `StockId` | Chair | Cost each |
 |---|---|---|---|---|---|---|
@@ -258,7 +258,7 @@ Payout: `SET_BUDGET { shares }`, **six** integers 0..100 whose sum is at most 10
 | `missile_boat` | NAVY | naval_base, fleet_anchorage | 600 | 240 | 380 / 15 light | 38 | 7 | ap_rocket 60, range 7, every 50 ticks, ground; lays mines |
 | destroyer | NAVY | same | 1,700 | 520 | 1,300 / 45 heavy | 20 | 9 | as today, range 9; 4 cruise; air defence (section 10) |
 | `submarine` | NAVY | same | 1,300 | 480 | 520 / 25 heavy | 17 | 6 | ap_rocket 160, range 5, every 90 ticks, ships only; 2 cruise; stealth |
-| `carrier` | NAVY | cannot be bought | value 8,000 | | 4,000 / 45 heavy | 14 | 9 | 6 strike_jet, 4 fighter, 2 recon_drone, 8 drone; air defence |
+| `carrier` | NAVY | cannot be bought | value 8,000 | | 3,200 / 35 heavy | 14 | 9 | 6 strike_jet, 4 fighter, 2 recon_drone, 8 drone; air defence |
 
 `UnitDefinition` gets `launches?: Partial<Record<FlightKind, number>>`, `airDefence?: BatteryId`, `stealth?: true`, `carries?: { unitTypeId; count }[]`, `naturalPrey?: 'ships'`. Today a structure has one `productionQueue` and a unit one `producedBy`; that cannot say "built at three kinds of base", so in a theatre
 `pickProducer`, `cmdBuildUnit` and the queue screens ask one table instead, `THEATRE_BUILDS: Record<StructureTypeId, readonly UnitTypeId[]>` in `forces.ts` (the entity still has one queue). `isInState` for the air base is `zone at its tile != own home`. A side must be able to use every card it is
@@ -269,7 +269,7 @@ shown: `usableCards(view, chair)` hides a card with no source on the map now and
 | `command_centre` | fixed | | | 3,200 / 40 | 3x3 | 7 | will 100; sensor |
 | `air_base` | fixed | value 3,000 | | 2,200 / 25 | 4x3 | 7 | holds 6 strike_jet, 4 fighter, 2 recon_drone, 6 drone; builds helicopters, in a state also ground forces; sensor |
 | `naval_base` (water) | fixed | value 2,400 | | 2,000 / 25 | 3x3 | 7 | builds ships; repairs own ships within 5 tiles |
-| `fleet_anchorage` (water) | fixed | value 6,000 | | 5,000 / 40 | 3x3 | 9 | builds ships; will 100; air defence; sensor |
+| `fleet_anchorage` (water) | fixed | value 6,000 | | 3,600 / 30 | 3x3 | 9 | builds ships, repairs own ships within 5 tiles; will 100; air defence; sensor |
 | `army_base` | fixed | value 2,000 | | 1,800 / 25 | 3x2 | 6 | builds ground forces |
 | `missile_garrison` | fixed | value 2,400 | | 2,400 / 45 | 3x2 | 5 | builds launchers; own launchers within 6 tiles reload twice as fast |
 | `early_radar` | DEFENCE | 900 | 300 | 700 / 10 | 2x2 | 8 | sensor, far (section 11) |
@@ -292,15 +292,16 @@ A flight is a group of equal munitions or aircraft moving together: one record, 
 ```ts
 export const FLIGHT_KINDS = ['drone', 'cruise', 'ballistic', 'hypersonic', 'recon_drone', 'strike_jet', 'fighter', 'raid_helo'] as const;
 export interface Flight {
-  readonly id: number; readonly kind: FlightKind; readonly side: number; readonly sourceId: EntityId;
+  readonly id: number; readonly kind: FlightKind; readonly side: SideIndex; readonly sourceId: EntityId;   // -1 = the homeland
   count: number; readonly launched: number;
   phase: 'ready' | 'out' | 'loiter' | 'back';
   x0: number; y0: number; x1: number; y1: number;     // this leg, subtiles
   legStart: number; legEnd: number;                   // ticks; position is derived: x0 + trunc((x1 - x0) * k / n)
+  arriveAt: number;                                   // over the target, whatever the leg; what withId waits for
   via: TilePos | null; target: TilePos; targetId: EntityId | null;
-  loiterUntil: number; opId: number;                  // -1 = none
-  trackedBy: number; warned: boolean;                 // bit per side index
-  shots: number }                                     // fired by a patrol
+  loiterUntil: number;                                // 127 adds opId
+  readonly trackedUntil: [number, number]; warned: boolean;
+  shots: number }                                     // volleys fired by a patrol
 // Lengths use isqrt (src/engine/math.ts), never Math.hypot; areas compare squares.
 ```
 
@@ -318,15 +319,15 @@ export interface Flight {
 **`LAUNCH { sourceIds, weapon, count, target, targetId?, via?, withId? }`**: 1..12 sources, count 1..24.
 1. Allowed chair, checked again per source and not only by the command table (the bot may keep AIR after losing NAVY): AIR for every weapon, but not from ships except a carrier; NAVY for `cruise` from ships; INTEL for `recon_drone`. `raid_helo` and `hypersonic` are refused here.
 2. Valid sources: own, not down, load above 0, path length source → via → target within range. The count is dealt one at a time over them in id order, up to each load.
-3. Valid target: a tile that lies in the own or enemy home zone, on sea, or in a state with an enemy-owned structure within 2 tiles; `recon_drone` and `fighter` may go to any tile. With `targetId`: an enemy entity that is `fixed`, or now visible, or a contact (section 11); `target`
+3. Valid target: a tile that lies in the own or enemy home zone, on sea, or in a state with an enemy-owned structure within 2 tiles; `recon_drone` and `fighter` may go to any tile. With `targetId`: an enemy entity that is now visible or a contact (section 11; every base that stands from the start is one); `target`
    is then its tile or last known tile. Nothing else can be aimed at: no city, no merchant ship, no state's own base.
 4. All flights of one command arrive together: each waits in `ready` for `longest path time - its own path time`, plus the kind's prepare time. A source destroyed during `ready` loses its flight. Loads drop when the command runs.
-   `withId` names an own flight still `ready` or `out`: these flights then also wait so that they arrive on that flight's `legEnd`, if they still can (else they go at once). One command carries one weapon and drones need 56 s where a ballistic missile needs 12, so without this a person could never do what the bot does:
+   `withId` names an own flight still `ready` or `out`: these flights then also wait so that they arrive on that flight's `arriveAt`, if they still can (else they go at once). One command carries one weapon and drones need 56 s where a ballistic missile needs 12, so without this a person could never do what the bot does:
    saturate a defence with several weapons at once, also from two chairs. On screen it is one switch, "Arrive with the drones".
 5. `cruise`, `strike_jet` and `fighter` with a `targetId` re-aim the last leg every 20 ticks at the target while it is visible to the side; the others fly to the tile.
 
 **Arrival.** `count` munitions hit together: `count * damage`, warhead `he_shell`, on the target tile and radius, through the existing `damage()` with no source entity and the side as `byPlayer` (armour as usual; the side gets the kill, no unit gains rank, as the source may be gone). Allies do not exist here; own units are hit too.
-**Loads.** `Entity.load?: number[]` by flight kind index and `Entity.loadAt?: number[]` (tick of the next refill). A source with room takes one from the side's store per reload time. Returning aircraft go to the nearest own source of that kind within range (home first), are ready after the time above, and
+**Loads.** Full at the start of the match, empty in what is built later. `Entity.load?: number[]` by flight kind index and `Entity.loadAt?: number[]` (tick of the next refill). A source with room takes one from the side's store per reload time. Returning aircraft go to the nearest own source of that kind within range (home first), are ready after the time above, and
 count as store again; with no place left they are lost. Destroying a base or carrier destroys its loads.
 **Lost aircraft.** Every strike_jet, fighter or raid_helo shot down has a 35% chance to leave a **crew** `{ id, side, x, y, untilTick: +2400 }` at the place. Rescue gives will +25; time running out costs 15.
 **Airspace.** Drones, cruise missiles and aircraft whose path crosses a state's zone (sampled each tile at launch) without at least overflight cost standing (section 12). Ballistic and hypersonic missiles pass above. `via` is how to go round.
@@ -342,9 +343,11 @@ Limits: 96 flights alive; at most 48 a side, so one side cannot fill the sky; be
 | `long` | sam_long, fleet_anchorage, carrier | 22 | 2 | 20 | 8 | 240 | 0, 40, 60, 15, 55, 40 |
 
 Recon drones count as drones, fighters as jets. Each tick, in entity id order, a battery whose volley is due and whose magazine is not empty picks the enemy flight that is tracked by its side, in range, allowed by the policy and has a chance above 0, with the soonest `legEnd`, ties by id. It fires
-`min(shots, count, magazine)` interceptors; each rolls once at once with the theatre's generator; hits lower `count`. A magazine refills one round per 20 / 80 / 160 ticks (point / medium / long), not within 40 ticks of a shot, each paid from the Defence purse; in id order while the money lasts.
+`min(shots, count, magazine)` interceptors; each rolls once at once with the theatre's generator; hits lower `count`. A magazine refills one round per 20 / 80 / 160 ticks (point / medium / long), not within 40 ticks of a shot, each paid from the Defence purse; in id order while the money lasts. Magazines are full at the start; a battery that is bought comes with half of one (`Entity.battery`).
 
 `SET_FIRE_POLICY { policy }` (DEFENCE): `all`; `save` = medium and long ignore drones; `hold` = only flights whose target is within 3 tiles of an own structure or ship. Default `save`.
+
+A battery of a base that is down, or not finished, does nothing.
 
 **Fighters on patrol** (`loiter`) engage tracked enemy flights within 10 tiles every 60 ticks, one shot per aircraft: drone 60, cruise 40, jets 45, helicopters 60, ballistic 0. Four shots each, then they return. (A patrol is one flight; `Flight.shots` counts them.) Strike jets do not shoot back; two hostile patrols within 10 tiles fight each other by the same rule.
 
@@ -364,7 +367,9 @@ So a small attack fails against layers, a combined one saturates them, and magaz
 - Fog is the existing one. Extra sight: `updateFog` also lights the circles of `theatre.revealers()` (recon drones, satellites, spotting teams); they are not stored zones, because a drone moves. Own flights of other kinds see nothing. All `fixed` sites are known to both sides from the start (public geography): their tiles start explored, their damage shows only while seen.
 - **Stealth** units (launchers, submarines) are seen only by an enemy entity within 3 tiles, or while inside an enemy reveal zone, or for 160 ticks after they launched or fired. Submarines also within 6 tiles of a destroyer. One public query decides for everyone: `sim.canSee(nationId, entity): boolean`
   (outside a theatre: tile visibility, as now). The engine works it out once every 4 ticks into `Entity.seenBy` (one bit a side, hashed when set), so a query costs nothing. Engine target choice, renderer, `game3d`, sound, minimap and bots must use it for enemy entities.
-- **Contacts:** `SideState.contacts: { id, x, y, tick }[]`, for mobile launchers, ships and bought structures that the side has seen; renewed while seen, dropped after 1,800 ticks or when the side sees the place empty. Drawn as a fading "last seen" mark.
+- **Contacts:** `SideState.contacts: { id, typeId, x, y, tick, hpPct, site }[]`, everything a side knows of the enemy's launchers, ships and structures. `site`: a base that stands since the start; it is a contact from tick 0 and never forgotten. The others are renewed while seen and dropped after 1,800 ticks. All are
+  dropped when the side sees the place empty. `hpPct` is what was last seen, or what the side's own strike left. Screens draw them as fading "last seen" marks; bots and `targetId` know nothing else.
+- **Neutral states' own bases are nobody's enemy** (`isHostile` is false in a theatre when either owner is neutral): no unit fires at them and nothing damages them.
 - **Sensors** track flights, checked every 4 ticks; tracking lasts while in reach plus 40 ticks:
 
 | Sensor | jets | drone, cruise, helicopter |
@@ -373,7 +378,7 @@ So a small attack fails against layers, a combined one saturates them, and magaz
 | command_centre, air_base, anchorage, carrier, destroyer, batteries | 16 | 12 |
 
 - A tracked flight's kind, count, course and time to arrival are known to that side. Untracked flights are not shown at all, except:
-- **Every attack is announced.** (a) A ballistic or hypersonic launch is seen from space at once and tracked to the end: the enemy gets news `launch_seen` with the launch tile and the place it will hit, and the launcher becomes a contact. At full range that is a 12 s warning. (b) Any attacking flight within 14 tiles of an own entity it is aimed at is tracked by force and raises `siren`. From 14 tiles that leaves 18 ticks for a
+- **Every attack is announced.** (a) A ballistic or hypersonic launch is seen from space at once and tracked to the end: the enemy gets news `launch_seen` with the launch tile and the place it will hit, and the launcher becomes a contact. At full range that is a 12 s warning. (b) Any attacking flight on its last leg within 14 tiles of its target, when something of the side stands within 3 tiles of that target, is tracked by force and raises `siren`. From 14 tiles that leaves 18 ticks for a
   hypersonic missile (its launch was announced long before), 28 for a ballistic one, 41 for jets, 50 for a cruise missile and 105 for a drone.
 
 ## 12. Neighbours and operations (loop 127)
@@ -430,17 +435,17 @@ Special Forces' three fly a `raid_helo` from the nearest own air base, carrier, 
 
 ## 13. Winning
 
-**Will** `SideState.will`, 0..1000, starts at 1000. A loss lowers the own will and raises the enemy's by 30% of it (at most 1000):
+**Will** `SideState.will`, 0..1000, starts at 1000. A loss lowers the own will. What is lost in the field, in the air and in bases also raises the enemy's by 30% of it (at most 1000); an aim, a lost grant, a crew or weariness does not, or an aim would count nearly twice. Selling is no loss.
 
 | Event | Will |
 |---|---|
-| Unit or structure lost | cost or value / 60, at least 1; command_centre and fleet_anchorage 100; carrier 140 |
+| Unit or structure lost | a unit's cost / 50, a structure's cost or value / 105, at least 1; command_centre and fleet_anchorage 100; carrier 140 |
 | Aircraft lost | 12 each; helicopter with team 15 |
 | Crew rescued / not found | +25 / -15 |
 | Grant at base level lost (not given back) | -30 |
-| War aim reached by the enemy | -350 |
+| War aim reached by the enemy | -310 |
 | Own war aim reached | +100 |
-| War weariness, every 200 ticks: from minute 12 / 17 / 21 | -1 / -3 / -6 |
+| War weariness, every 200 ticks: from minute 12 / 17 / 21 | -2 / -5 / -8 |
 
 `willLost: number[6]` counts what each side lost by cause: `forces`, `bases`, `aim`, `politics`, `crews`, `weariness`. The match result names the largest except weariness.
 
@@ -494,6 +499,7 @@ Alliance commands: 0. Every handler validates before it changes anything; a refu
 
 ```ts
 // src/engine/theatre/state.ts
+// As built by 126: `peace` is `offers: PeaceOffer[]` (one a side), and there is `mineOrders` (boats on their way to lay a field). ops, envoys, guardUntil, satelliteAt come with 127.
 export interface TheatreState {
   readonly def: TheatreDefinition; readonly prng: Mulberry32;             // seeded matchSeed ^ 0x54484541
   sides: [SideState, SideState]; states: StateState[]; flights: Flight[]; minefields: Minefield[]; ops: Operation[]; crews: Crew[]; requests: ChairRequest[]; peace: PeaceOffer | null; nextId: number }
@@ -502,7 +508,7 @@ export interface SideState { purses: number[]; shares: number[]; stock: number[]
 ```
 
 - Each loop adds the fields its rules use: 122 has `purses, shares, stock, priority, will, willLost, moneyAskAt`, standings, grants, pacts and requests, and also `income` (the last payday), `bought` (only bought structures can be sold and count to 24) and `closed` (lanes, checked each payday, for the news). The 25 minute limit and the end at will 0 are there too, so a crisis always ends; 126 adds what changes will. Submarines hitting ships only (`naturalPrey`) is 126's.
-- Beyond `theatreView` there are pure queries for screens: `sim.producedAt(player, base)`, `sim.askRefusal(seatId, command)`, and as in any match `getBuildableUnits`, `getPlacementPreview`, `getBuildZone`, which follow the rules of section 8.
+- Beyond `theatreView` there are pure queries for screens: `sim.producedAt(player, base)`, `sim.theatreRefusal(seatId, command)` (why any order of this mode would do nothing right now, or null, by the very rules the command is held to), and as in any match `getBuildableUnits`, `getPlacementPreview`, `getBuildZone`, which follow the rules of section 8.
 - The state is **not** in `SimState`: `Simulation` keeps it in a private field, and the only way out is `sim.theatreView(nationId)` (below), so code that draws or thinks cannot read hidden state by mistake and no lint rule is needed. `Theatre` is a class with a context object, like `MapEvents`; its parts are pure functions over the state, one file each: `money.ts`, `flights.ts`, `airDefence.ts`, `sight.ts`, `aims.ts`, `states.ts`, `ops.ts`, `mines.ts`, `requests.ts`, `news.ts`.
 - `Simulation.step` order: commands; idle chairs (tick % 100); existing updates (structures, repairs, units, spacing, defences, shells); then `theatre.update()`: loads and magazines, flights move, tracking (tick % 4), air defence, arrivals, mines, operations, states, money (tick % 100), aims, will; then zones, `removeDead`, end check, checkpoints, fog, hash.
   Losses are counted in the existing kill path (`damage`), once per entity. Skipped in a theatre: harvest, power, superweapons, support powers, territory, updateVictory.
@@ -521,16 +527,17 @@ largest attack 40 / 60 / 80 / 100% of what is loaded. Requests are always answer
 
 | Chair | Plan |
 |---|---|
-| President | Aim: scores each aim by feasibility (own ships in Hormuz, contacts, states near 45 standing, posts reachable) plus a seeded 0..15, so matches differ. Envoys to the state closest under the next threshold; asks as soon as it may. Hypersonic at the best aim target. Accepts `truce` if its will is lower by 100, `demand` if its will is under 120; offers `truce` when behind by 200 |
+| President | Aim: scores each aim by feasibility (own ships in Hormuz, contacts, states near 45 standing, posts reachable) plus a seeded 0..15, so matches differ. Envoys to the state closest under the next threshold; asks as soon as it may. Hypersonic at the best aim target. Accepts `truce` if its will is under 400 and lower by 100, `demand` if its will is under 120; offers `truce` when under 400 and behind by 200, `demand` when the enemy is under 120 |
 | Finance | Shares from a table per aim; +8 to the service with a live request; pacts wherever allowed; aid to the President's state when the treasury is over 1,500 |
 | Defence | Keeps money for one full refill of the magazines; repairs what is down first; batteries where the last impacts were; `save` until magazines are under a third, then `hold`; a forward base in the state nearest the aim |
 | Ground | Garrisons posts and naval bases; a landing group to a post for `foothold`, or to retake one |
-| Navy | Two groups: one for the aim's lane, one with the carrier (kept 40 tiles from known launchers); mines for `strait` and `blockade` on the weaker side; retreats to a naval base under 40% hp |
+| Navy | Two groups: one for the aim's lane, one with the carrier (kept 40 tiles from known launchers); mines for `strait` and `blockade`, and when the enemy has closed the strait; retreats to a naval base under 40% hp |
 | Air | Collects until an attack is expected to leak: picks the target by aim, estimates its known batteries, sends drones and missiles together (`withId`), else waits; a patrol over the carrier or Tehran; moves launchers 6-12 tiles after each launch |
 | Special | Rescue first; sabotage of the base or radar the Air plan needs; else `spot` |
 | Intelligence | Satellite or trace when Air has fewer than 3 targets; influence in the President's state or one that hosts the enemy; counter_spy after being caught; decoys while money allows |
 
-Bots of one side share a small `plan` object `{ aim, targetId, stateId, tick }`, written by President and Air, hashed in the digest. With a human President the aim is his; his marks matter through `ASK_CHAIR`.
+As built by 126 (`strike.ts`): every contact is worth its will value, times a factor for the aim (`AIM_WORTH`), times a seeded 85..115%. For three sizes of attack the bot reckons what the known batteries should stop, and takes the best worth per money. It goes when 45% of what is left of the target should fall, and after 45 s without an
+attack at a third of that, so a war never stands still. The slowest weapon is sent first and the others join it with `withId`, the Navy's too. Bots of one side share a small `plan` object `{ aim, targetId, tick, navyTick }` (127 adds `stateId`), hashed in the digest. With a human President the aim is his; his marks matter through `ASK_CHAIR`.
 
 ## 17. Screens (loop 129)
 
@@ -594,6 +601,7 @@ Three loops are large, so each has an order in which every step is committed, co
 - 126 and 127: one check per table (air defence bands, arrival together, range, warnings before every impact in 20 bot matches, lanes, will, aims, standing, operations), a replay of a random command stream twice with equal hashes, `canSee` never true for a hidden launcher.
 - `npm run crisis -- --matches=200 --seed=121` (`scripts/crisis.ts`, worker processes, under 10 minutes; `check:all` plays one match for 6,000 ticks): wins per side 45-55%, median 15-25 min, causes and reasons, at least three causes that lead 15% of the wins. 200 matches are only sure to about 7 points, so after tuning run a second seed: it must stay within 42-58%.
   Each chair's worth: `--without=air --matches=100`, the same seeds played with and without that bot on one side (sides alternate), about 4 minutes a chair. Pass: the mean final will margin falls by more than three standard errors, and wins do not rise. (A plain "8 points fewer wins" cannot be told from luck in 200 matches.)
+  After 126, with the seeds 121, 3000 and 9000 (240 matches, no neighbours yet): USA 54%, Iran 42%, draws 4%, median 22.5 min, 0.18 ms a tick; what the loser lost most will by: aim 47%, forces 37%, bases 16%. Without its Air bot a side's margin falls by 562 (standard error 117). 127 must measure again.
   If a target is missed, turn in this order: start store, homeland income, will table, aim times.
 - Tone: `tone.ts` and `docs:check` also read every string in `src/config/theatre/` and `QUICK_TEXT`; whoever writes `src/lib/crisis.ts` (129) adds it to both. New banned stems for these: atomic, chemical, biological, civilian as a target, and names of present-day operations. Words used on screen: strike, launch, intercept, base, crew; never "kill" for people.
 - 130: `test:online3d` with a crisis part (3 browsers, one joining late), `test:long` in the busiest minute of a recorded bot match.

@@ -89,12 +89,14 @@ import { airliftRefusal, airliftUnit, landingSpot } from './airlift';
 import { MapEvents, type MapEventNews } from './mapEvents';
 import { Objective, validObjective, type ObjectiveStatus } from './objective';
 import { placeTechSites } from './techSites';
-import { Theatre, isDown, type TheatreOutcome } from './theatre/Theatre';
+import type { Intercept } from './theatre/airDefence';
+import type { SideIndex } from './theatre/state';
+import { Theatre, isDown, type TheatreOrder, type TheatreOutcome } from './theatre/Theatre';
 import type { TheatreNews } from './theatre/news';
 import type { TheatreView } from './theatre/view';
 import { VETERANCY_RANKS, rankForKills } from '@/config/veterancy';
 import { BIG_FIGHTS } from '@/config/bigFights';
-import { MAX_UNITS_PER_SIDE, THEATRE_BUILDS_ABROAD, THEATRE_STRUCTURES, TREASURY_INDEX, theatreFor, theatreTechTree, type TheatreDefinition, type TheatreStructureId } from '@/config/theatre';
+import { EXPOSED_TICKS, MAX_UNITS_PER_SIDE, THEATRE_BUILDS_ABROAD, THEATRE_STRUCTURES, TREASURY_INDEX, theatreFor, theatreTechTree, type TheatreDefinition, type TheatreStructureId } from '@/config/theatre';
 import { FINAL_RULES, siegePct } from '@/config/finalRules';
 import { ABILITIES, ABILITY_IDS, CRUSH_RADIUS, DRIVEN_BONUS, abilityOf, aimedPct, crushes, arcs } from '@/config/driving';
 import { AIRLIFT, type PowerEffect } from '@/config/supportPowers';
@@ -435,7 +437,27 @@ export class Simulation {
     const crisis = theatreFor(config);
     if (crisis) {
       this.st.ore.fill(0);
-      this.theatre = new Theatre({ state: this.st, entity: (id) => this.byId.get(id), strHash: (s) => this.strHash(s) }, crisis.id);
+      this.theatre = new Theatre(
+        {
+          state: this.st,
+          entity: (id) => this.byId.get(id),
+          strHash: (s) => this.strHash(s),
+          defOf: (e) => (e.kind === 'unit' ? this.getUnitDef(e) : this.getStructureDef(e)),
+          inSight: (side, e) => this.seenBy(this.st.players[side].id, e),
+          strike: (e, damage, side, capPct) => {
+            const hit = this.warheadDamage(damage, { warhead: 'he_shell' }, e);
+            this.damage(e, capPct !== undefined && e.kind === 'structure' ? Math.min(hit, applyPct(e.maxHp, capPct)) : hit, null, this.st.players[side].id);
+          },
+          sail: (e, to) => {
+            this.clearOrders(e);
+            e.order = 'move';
+            this.deferPath(e, to);
+          },
+          revealZones: (side) => [...this.theatre!.revealers(side), ...this.zones.filter((z) => z.kind === 'reveal' && z.ownerId === this.st.players[side].id)],
+        },
+        crisis.id,
+        config.matchSeed,
+      );
     }
 
     const sorted = [...config.players].sort((a, b) => a.slot - b.slot || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -556,6 +578,13 @@ export class Simulation {
       const p = this.st.players[i];
       for (const u of side.units) for (let k = 0; k < u.count; k++) this.produce(p, p.techTree.units[u.typeId], u);
     });
+    // Where the bases stand is public geography.
+    for (const e of this.st.entities) {
+      if (e.kind !== 'structure') continue;
+      const [x, y] = [Math.floor(e.x / S), Math.floor(e.y / S)];
+      for (const p of this.st.players) for (let ty = y; ty < y + e.tileH; ty++) this.visibility.get(p.id)!.fill(1, ty * this.st.width + x, ty * this.st.width + x + e.tileW);
+    }
+    theatre.started();
   }
 
   /** The match's special goal and how far it is, or null when only defeating every rival wins. */
@@ -744,6 +773,8 @@ export class Simulation {
    * leave notice at once; the leaver may not fire on them until the notice ends.
    */
   isHostile(a: PlayerId, b: PlayerId): boolean {
+    // A crisis is between two sides: a neutral state's bases are nobody's enemy.
+    if (this.theatre && (a === NEUTRAL_OWNER_ID || b === NEUTRAL_OWNER_ID)) return false;
     return a !== b && hostileNations(this.playersById.get(a), this.playersById.get(b));
   }
 
@@ -1530,10 +1561,32 @@ export class Simulation {
     return this.theatre?.outcome ?? null;
   }
 
-  /** Why this seat's request to another chair would be refused, or null. */
-  askRefusal(seatId: PlayerId, cmd: Pick<AskChairCommand, 'chair' | 'ask'>): string | null {
+  /** Why this order of a seat would do nothing right now, or null: the very rules the command is held to. */
+  theatreRefusal(seatId: PlayerId, cmd: TheatreOrder): string | null {
     const seat = this.seatsById.get(seatId);
-    return seat && this.theatre ? this.theatre.askRefusal(seat, cmd) : 'Not in this match';
+    if (!seat?.active || !this.theatre || this.st.phase !== 'running') return 'Not in this match';
+    if (!commandAllowed(cmd.type, seat.roles, this.roles)) return 'Not for your chair';
+    return this.theatre.refusal(seat, cmd);
+  }
+
+  /** Why this seat's request to another chair would be refused, or null. */
+  askRefusal(seatId: PlayerId, { chair, ask }: Pick<AskChairCommand, 'chair' | 'ask'>): string | null {
+    return this.theatreRefusal(seatId, { type: 'ASK_CHAIR', chair, ask, target: { x: 0, y: 0 } });
+  }
+
+  /** Interceptors that ended after `sinceTick`. Render only. */
+  getIntercepts(sinceTick: number): readonly Intercept[] {
+    return this.theatre?.intercepts(sinceTick) ?? [];
+  }
+
+  /**
+   * Whether this nation sees the entity now. The one question for everybody (targets, drawing, sound, bots): in a crisis,
+   * launchers and submarines stay hidden on ground that is in sight (src/engine/theatre/sight.ts).
+   */
+  canSee(nationId: PlayerId, e: Readonly<Entity>): boolean {
+    if (this.sharesVision(e.ownerId, nationId)) return true;
+    const side = this.theatre && this.byId.has(e.id) && e.ownerId !== NEUTRAL_OWNER_ID ? this.st.players.findIndex((p) => p.id === nationId) : -1;
+    return side >= 0 ? ((e.seenBy ?? 0) & (1 << side)) !== 0 : this.seenBy(nationId, e as Entity);
   }
 
   private endTheatre(theatre: Theatre): void {
@@ -1816,6 +1869,15 @@ export class Simulation {
         if (d.ranged !== undefined) h = hashInt(hashInt(hashInt(h, 0x524e), d.ranged), d.road ? 1 : 0); // SIM_VERSION 96
       }
       if (e.rangedBefore !== undefined) h = hashInt(hashInt(h, 0x5242), e.rangedBefore); // SIM_VERSION 96
+      // SIM_VERSION 102; only in a theatre.
+      if (e.load && e.loadAt) {
+        h = hashInt(h, 0x4c44);
+        for (const n of e.load) h = hashInt(h, n);
+        for (const n of e.loadAt) h = hashInt(h, n);
+      }
+      if (e.battery) h = hashInt(hashInt(hashInt(hashInt(h, 0x4241), e.battery.rounds), e.battery.readyAt), e.battery.refillAt);
+      if (e.seenBy) h = hashInt(hashInt(h, 0x5342), e.seenBy);
+      if (e.exposedUntil !== undefined) h = hashInt(hashInt(h, 0x4558), e.exposedUntil);
       // SIM_VERSION 79; only once used.
       if (e.ability) h = hashInt(hashInt(hashInt(hashInt(h, 0x4142), ABILITY_IDS.indexOf(e.ability.id)), e.ability.untilTick), e.ability.readyTick);
       h = hashInt(h, e.cargoCapacity);
@@ -2263,7 +2325,8 @@ export class Simulation {
         this.cmdUseAbility(player, cmd as UseAbilityCommand, roles, this.seatIndexById.get(pid)!);
         return;
       case 'USE_POWER':
-        this.cmdUsePower(player, cmd as UsePowerCommand, pid);
+        if (this.theatre) this.theatre.command(player, seat, this.seatIndexById.get(pid)!, cmd);
+        else this.cmdUsePower(player, cmd as UsePowerCommand, pid);
         return;
       case 'PROPOSE_ALLIANCE':
         this.cmdProposeAlliance(player, cmd as ProposeAllianceCommand);
@@ -2646,7 +2709,14 @@ export class Simulation {
   private canShootNow(e: Entity, t: Entity, w: Weapon): boolean {
     if (t.hp <= 0 || t.transportId !== null || !this.isHostile(e.ownerId, t.ownerId) || !w.targets.includes(t.layer) || this.isTechStructure(t)) return false;
     const r = w.rangeTiles * S + HALF;
-    return this.distSq(e, t) <= r * r && this.seenBy(e.ownerId, t);
+    return this.distSq(e, t) <= r * r && this.seenBy(e.ownerId, t) && this.mayAim(e, t);
+  }
+
+  /** In a crisis: hidden units are no target until they are seen, and a submarine's torpedoes are for ships. */
+  private mayAim(e: Entity, t: Entity): boolean {
+    if (!this.theatre) return true;
+    if (!t.naval && this.getUnitDef(e)?.naturalPrey === 'ships') return false;
+    return this.canSee(e.ownerId, t);
   }
 
   /** The hostile it may shoot nearest the aim line (within AIM_ASSIST); of those on the line, the closest one. */
@@ -2952,7 +3022,7 @@ export class Simulation {
     for (const e of this.st.entities) {
       if (e.kind !== 'structure' || e.hp <= 0 || !e.complete) continue;
       const tiles = this.getStructureDef(e)?.repairsUnitsTiles ?? 0;
-      if (tiles <= 0) continue;
+      if (tiles <= 0 || (this.theatre && isDown(e))) continue;
       depots ??= new Map();
       const list = depots.get(e.ownerId);
       if (list) list.push(e);
@@ -3077,6 +3147,7 @@ export class Simulation {
     for (const u of this.ownUnits(player, cmd.unitIds, roles)) {
       const def = this.getUnitDef(u);
       if (!def || !def.weapon || !def.weapon.targets.includes(target.layer)) continue;
+      if (!this.mayAim(u, target)) continue;
       // SIM_VERSION 61 (polish loop 52): a unit that can never reach the target (a tank told to attack
       // a ship offshore) keeps its order; it froze at the shore for good, deaf to anyone shooting it.
       if (!this.canEngage(u, target)) continue;
@@ -3576,6 +3647,7 @@ export class Simulation {
   private addEntity(e: Entity): Entity {
     this.st.entities.push(e); // ids are monotonically increasing -> stays sorted
     this.byId.set(e.id, e);
+    this.theatre?.arm(e);
     return e;
   }
 
@@ -4295,7 +4367,7 @@ export class Simulation {
   canEngage(unit: Readonly<Entity>, target: Readonly<Entity>): boolean {
     const def = this.getUnitDef(unit as Entity);
     const w = def?.weapon;
-    if (!w || !w.targets.includes(target.layer)) return false;
+    if (!w || !w.targets.includes(target.layer) || (def.naturalPrey === 'ships' && !target.naval)) return false;
     const r = w.rangeTiles * S + HALF;
     if (this.distSq(unit as Entity, target as Entity) <= r * r) return true;
     return this.canReachFiringSpot(unit as Entity, target as Entity, w.rangeTiles);
@@ -4329,7 +4401,7 @@ export class Simulation {
       // A defeated nation's inert husks are not worth an auto-target (an explicit ATTACK still works).
       if (this.playersById.get(t.ownerId)?.defeated) continue;
       const d = this.distSq(e, t);
-      if (d > range * range) continue;
+      if (d > range * range || !this.mayAim(e, t)) continue;
       if (guarded) {
         const g = this.closestPoint(t, gx, gy);
         const gdx = g.x - gx;
@@ -4436,7 +4508,7 @@ export class Simulation {
         e.attackMove = false;
       }
     };
-    if (!w || !t || t.hp <= 0 || !this.isHostile(e.ownerId, t.ownerId) || !w.targets.includes(t.layer) || this.isTechStructure(t) || t.transportId !== null) {
+    if (!w || !t || t.hp <= 0 || !this.isHostile(e.ownerId, t.ownerId) || !w.targets.includes(t.layer) || this.isTechStructure(t) || t.transportId !== null || !this.mayAim(e, t)) {
       drop();
       return;
     }
@@ -4803,6 +4875,7 @@ export class Simulation {
     const dmg = applyPct(applyPct(w.damage, rank.damagePct), steady ? DRIVEN_BONUS.steadyDamagePct : 100);
     e.cooldown = Math.max(1, applyPct(w.cooldownTicks, rank.cooldownPct));
     e.lastFireTick = this.st.tick;
+    if (this.theatre && this.getUnitDef(e)?.stealth) e.exposedUntil = this.st.tick + EXPOSED_TICKS;
     e.lastFireTargetId = targetId;
     e.lastFireAim = aim;
     return dmg;
@@ -4888,6 +4961,7 @@ export class Simulation {
       if (t.kind === 'unit') owner.unitsLost++;
       else owner.structuresLost++;
     }
+    this.theatre?.lost(t);
     const killer = byPlayer !== null && byPlayer !== t.ownerId ? this.playersById.get(byPlayer) : undefined;
     if (killer) {
       if (t.kind === 'unit') killer.unitsKilled++;
@@ -4900,6 +4974,7 @@ export class Simulation {
     if (t.kind === 'unit') {
       for (const p of this.passengersOf(t.id)) {
         p.hp = 0;
+        this.theatre?.lost(p);
         const pOwner = this.playersById.get(p.ownerId);
         if (pOwner) pOwner.unitsLost++;
         if (killer && byPlayer !== p.ownerId) killer.unitsKilled++;
@@ -5881,6 +5956,16 @@ export class Simulation {
           const x = z.x + dx;
           if (x < 0 || x >= W || dx * dx + dy * dy > r * r + r) continue;
           for (const vis of zoneTargets) vis[y * W + x] = 2;
+        }
+      }
+    }
+    if (this.theatre) {
+      for (const p of st.players) {
+        const vis = this.visibility.get(p.id)!;
+        for (const { x: cx, y: cy, radiusTiles: r } of this.theatre.revealers(p.index as SideIndex)) {
+          for (let y = Math.max(0, cy - r); y <= Math.min(H - 1, cy + r); y++) {
+            for (let x = Math.max(0, cx - r); x <= Math.min(W - 1, cx + r); x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r + r) vis[y * W + x] = 2;
+          }
         }
       }
     }

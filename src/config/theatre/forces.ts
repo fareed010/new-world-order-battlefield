@@ -48,8 +48,8 @@ export const THEATRE_UNITS: Readonly<Record<TheatreUnitId | 'destroyer', UnitDef
   }),
   carrier: unit({
     id: 'carrier', name: 'Carrier', description: 'A floating air base. It cannot be replaced.',
-    category: 'naval', producedBy: 'naval_yard', cost: 8000, buildTimeTicks: 1, hp: 4000, armor: 45, armorClass: 'heavy', speed: 14, sightTiles: 9,
-    weapon: null, movement: 'naval', duty: CHAIR_NAVY, launches: { strike_jet: 6, fighter: 4, recon_drone: 2, drone: 8 }, airDefence: 'point',
+    category: 'naval', producedBy: 'naval_yard', cost: 8000, buildTimeTicks: 1, hp: 3200, armor: 35, armorClass: 'heavy', speed: 14, sightTiles: 9,
+    weapon: null, movement: 'naval', duty: CHAIR_NAVY, launches: { strike_jet: 6, fighter: 4, recon_drone: 2, drone: 8 }, airDefence: 'long',
   }),
   landing_group: unit({
     id: 'landing_group', name: 'Landing Group', description: 'A transport with two light tanks, two riflemen and a rocket trooper aboard.',
@@ -75,8 +75,8 @@ export const THEATRE_STRUCTURES: Readonly<Record<TheatreStructureId, StructureDe
     role: 'production', productionQueue: 'naval_yard', placement: 'water', repairsUnitsTiles: 5,
   }),
   fleet_anchorage: base({
-    id: 'fleet_anchorage', name: 'Fleet Anchorage', description: 'Supply ships at anchor: the fleet lives from here.', cost: 6000, hp: 5000, armor: 40, footprint: { w: 3, h: 3 }, sightTiles: 9,
-    role: 'production', productionQueue: 'naval_yard', placement: 'water', airDefence: 'medium',
+    id: 'fleet_anchorage', name: 'Fleet Anchorage', description: 'Supply ships at anchor: the fleet is built, repaired and fed from here.', cost: 6000, hp: 3600, armor: 30, footprint: { w: 3, h: 3 }, sightTiles: 9,
+    repairsUnitsTiles: 5, role: 'production', productionQueue: 'naval_yard', placement: 'water', airDefence: 'long',
   }),
   army_base: base({ id: 'army_base', name: 'Army Base', description: 'Trains and equips ground forces.', cost: 2000, hp: 1800, armor: 25, footprint: { w: 3, h: 2 }, sightTiles: 6, role: 'production', productionQueue: 'war_factory' }),
   missile_garrison: base({ id: 'missile_garrison', name: 'Missile Garrison', description: 'Builds launchers and reloads those nearby faster.', cost: 2400, hp: 2400, armor: 45, footprint: { w: 3, h: 2 }, sightTiles: 5, role: 'production', productionQueue: 'war_factory' }),

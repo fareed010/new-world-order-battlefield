@@ -1,7 +1,7 @@
 /** The rules of World Crisis in numbers: seats, money and the clock (docs/theatre-design.md). All integers, times in ticks. */
 import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_PRESIDENT, CHAIR_SPECIAL, SERVICE_CHAIRS } from './chairs';
 import type { AIDifficultyId } from '@/shared/types';
-import type { AskId } from './types';
+import type { AimId, AskId, WillCause } from './types';
 
 /** A running match can be joined until this tick (14 minutes): later there is too little left to play. */
 export const JOIN_UNTIL_TICK = 16_800;
@@ -44,6 +44,79 @@ export const TIME_LIMIT_TICKS = 30_000;
 /** A smaller difference is a draw. */
 export const TIME_LIMIT_MARGIN = 40;
 
+/** What a loss takes from the will of who suffers it. Units: their cost / divisor, structures: / baseDivisor, at least 1, unless listed. */
+export const WILL = Object.freeze({
+  divisor: 50,
+  baseDivisor: 105,
+  byType: Object.freeze({ command_centre: 100, fleet_anchorage: 100, carrier: 140 }) as Readonly<Record<string, number>>,
+  aircraft: 12,
+  raidHelo: 15,
+  crewLost: 15,
+  crewHome: 25,
+  grantLost: 30,
+  aimTaken: 310,
+  aimReached: 100,
+  /** What the enemy's losses in the field and in the air give back, percent. */
+  gainPct: 30,
+});
+/** Losses that lift the other side's will. */
+export const WILL_GAIN_CAUSES: readonly WillCause[] = Object.freeze(['forces', 'bases']);
+/** War weariness: from `from` on this much every WEARINESS_TICKS. */
+export const WEARINESS_TICKS = 200;
+export const WEARINESS: readonly { from: number; will: number }[] = Object.freeze([
+  { from: 25_200, will: 8 },
+  { from: 20_400, will: 5 },
+  { from: 14_400, will: 2 },
+]);
+/** Below this a side is told that its will is nearly gone. */
+export const LOW_WILL = 300;
+
+/** A lost crew waits this long to be found, and this many lost aircraft in a hundred leave one. */
+export const CREW_TICKS = 2_400;
+export const CREW_CHANCE_PCT = 35;
+
+export interface AimSpec {
+  name: string;
+  /** What to do, in one sentence. */
+  text: string;
+  /** Ticks it must be fulfilled in all; 0 = it is counted another way. */
+  ticks: number;
+}
+export const AIMS: Readonly<Record<AimId, AimSpec>> = Object.freeze({
+  strait: { name: 'Hold the strait', text: 'Keep the enemy out of the narrow sea lane for four minutes in all.', ticks: 4_800 },
+  disarm: { name: 'Disarm', text: 'Destroy most of the bases, ships and launchers the enemy strikes with.', ticks: 0 },
+  blockade: { name: 'Blockade', text: "Stop most of the enemy's trade for four minutes in all.", ticks: 4_800 },
+  coalition: { name: 'Coalition', text: 'Have four neighbours open their bases to you for two minutes in all.', ticks: 2_400 },
+  foothold: { name: 'Foothold', text: 'Hold a sea post on the enemy coast for three minutes in all.', ticks: 3_600 },
+  expel: { name: 'Expel', text: 'Leave the enemy without a base in any neighbour for three minutes in all.', ticks: 3_600 },
+});
+/** Time counts towards an aim from here on: before it, whoever starts nearer would only have to stand still. */
+export const AIM_COUNT_FROM_TICK = 3_600;
+/** Without a choice by then the first aim of the list is taken. */
+export const AIM_CHOICE_TICKS = 1_200;
+export const AIM_CHANGE_TICKS = 6_000;
+/** Aims are looked at on ticks divisible by this. */
+export const AIM_STEP_TICKS = 20;
+/** From this progress on both sides know it. */
+export const AIM_KNOWN_PCT = 50;
+/** 'disarm': this share of what the enemy began with. */
+export const DISARM_PCT = 60;
+export const STRIKE_TYPES: readonly string[] = Object.freeze(['air_base', 'missile_garrison', 'fleet_anchorage', 'carrier', 'destroyer', 'ballistic_launcher', 'cruise_launcher', 'drone_launcher']);
+/** 'blockade': trade under this share of what it was at the start. */
+export const BLOCKADE_PCT = 40;
+export const BLOCKADE_LEAST_TRADE = 75;
+export const COALITION_STATES = 4;
+
+export const PEACE = Object.freeze({
+  fromTick: 6_000,
+  openTicks: 900,
+  betweenTicks: 2_400,
+  /** A truce is open while the wills are no further apart. */
+  truceWithin: 300,
+  /** Only a side with less will than this can accept that it lost. */
+  demandUnder: 300,
+});
+
 /** SET_BUDGET.shares: six integers 0..100 that sum to at most 100. */
 export function validShares(v: unknown): v is number[] {
   return (
@@ -56,6 +129,8 @@ export function validShares(v: unknown): v is number[] {
 
 /** What a unit weighs in the fight for a sea lane. A lane is closed to a side while the enemy weighs at least LANE_CLOSE_WEIGHT there and more than it. */
 export const LANE_WEIGHTS: Readonly<Record<string, number>> = Object.freeze({ carrier: 3, destroyer: 3, submarine: 2, missile_boat: 1 });
+/** Each own minefield in it. */
+export const MINEFIELD_LANE_WEIGHT = 2;
 export const LANE_CLOSE_WEIGHT = 3;
 
 /** Who can be asked for what (ASK_CHAIR). */
@@ -71,3 +146,5 @@ export const ASK_CHAIRS: Readonly<Record<AskId, number>> = Object.freeze({
 });
 /** Ticks between two thoughts of a bot's chair, by level. */
 export const BOT_INTERVAL_TICKS: Readonly<Record<AIDifficultyId, number>> = Object.freeze({ easy: 80, medium: 60, normal: 40, hard: 30 });
+/** The largest part of what is loaded that one attack of a bot uses, percent, by level. */
+export const BOT_ATTACK_PCT: Readonly<Record<AIDifficultyId, number>> = Object.freeze({ easy: 40, medium: 60, normal: 80, hard: 100 });

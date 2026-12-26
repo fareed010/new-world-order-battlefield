@@ -1,16 +1,52 @@
 /** What one side may know of a World Crisis. Screens, sound and bots read this and never the state itself. */
-import { CHAIR_ORDER, STOCK_IDS, TREASURY_INDEX, type GrantLevel, type StockId, type TheatreDefinition } from '@/config/theatre';
-import type { PlayerId, Tick } from '@/shared/types';
-import type { SeatState } from '../types';
+import { AIM_IDS, AIM_KNOWN_PCT, CHAIR_ORDER, MINES, STOCK_IDS, TREASURY_INDEX, type AimId, type FirePolicy, type FlightKind, type GrantLevel, type PeaceTerms, type StockId, type TheatreDefinition } from '@/config/theatre';
+import type { EntityId, PlayerId, Tick, TilePos } from '@/shared/types';
+import { SUBTILES_PER_TILE as S, type Entity, type SeatState } from '../types';
+import { aimProgress } from './aims';
 import type { IncomeLine } from './money';
 import type { TheatreNews } from './news';
-import type { ChairRequest, TheatreState } from './state';
+import { otherSide, type ChairRequest, type Contact, type Crew, type FlightPhase, type SideIndex, type TheatreState } from './state';
 
 export interface ChairView {
   chair: number;
   seatId: PlayerId;
   name: string;
   bot: boolean;
+}
+
+/** A flight as a side knows it: all of its own, and of the enemy's what is on its sensors. flightPosition() says where it is. */
+export interface FlightView {
+  readonly id: number;
+  readonly kind: FlightKind;
+  readonly side: SideIndex;
+  readonly own: boolean;
+  readonly count: number;
+  readonly launched: number;
+  readonly phase: FlightPhase;
+  /** This leg, in subtiles and ticks. */
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+  readonly legStart: number;
+  readonly legEnd: number;
+  readonly arriveAt: number;
+  readonly via: TilePos | null;
+  readonly target: TilePos;
+  /** Only of the own ones, and of what is aimed at the side itself. */
+  readonly targetId: EntityId | null;
+  readonly loiterUntil: number;
+}
+
+export interface OfferView {
+  readonly terms: PeaceTerms;
+  readonly until: Tick;
+}
+
+export interface AimView {
+  readonly id: AimId;
+  /** 0..100. */
+  readonly progress: number;
 }
 
 export interface TheatreView {
@@ -30,6 +66,24 @@ export interface TheatreView {
   /** Both sides' will to fight; public. */
   readonly will: readonly [number, number];
   readonly willLost: readonly [readonly number[], readonly number[]];
+  /** The own aim, its progress and when it can be changed; what is known of the enemy's. */
+  readonly aim: AimView | null;
+  readonly aimSetAt: number;
+  readonly aims: readonly AimView[];
+  readonly foeAim: AimView | null;
+  /** The enemy's open offer of peace, and the own one. */
+  readonly offer: OfferView | null;
+  readonly ownOffer: OfferView | null;
+  readonly peaceAt: number;
+  readonly policy: FirePolicy;
+  /** The tick the President's strike is ready. */
+  readonly hyperReadyAt: number;
+  readonly returning: readonly { readonly item: StockId; readonly count: number; readonly readyAt: number }[];
+  readonly flights: readonly FlightView[];
+  /** What is known of the enemy's launchers, ships and structures, by id. */
+  readonly contacts: readonly Readonly<Contact>[];
+  readonly crews: readonly Crew[];
+  readonly minefields: readonly { readonly id: number; readonly side: SideIndex; readonly x: number; readonly y: number; readonly left: number }[];
   readonly states: readonly { readonly id: string; readonly name: string; readonly standing: readonly [number, number]; readonly grant: readonly [GrantLevel, GrantLevel]; readonly pact: readonly [boolean, boolean] }[];
   readonly lanes: readonly { readonly id: string; readonly name: string; readonly closed: readonly [boolean, boolean] }[];
   /** Open requests to the own side's chairs. */
@@ -37,8 +91,16 @@ export interface TheatreView {
   readonly news: readonly TheatreNews[];
 }
 
-export function buildView(s: TheatreState, side: 0 | 1, tick: Tick, treasury: number, seats: readonly SeatState[], income: readonly IncomeLine[], news: readonly TheatreNews[]): TheatreView {
+export function buildView(s: TheatreState, side: 0 | 1, tick: Tick, treasury: number, seats: readonly SeatState[], income: readonly IncomeLine[], news: readonly TheatreNews[], over: boolean, ships: readonly Entity[]): TheatreView {
   const own = s.sides[side];
+  const other = otherSide(side);
+  const enemy = s.sides[other];
+  const shown = (aim: AimId | null): AimView | null => (aim ? { id: aim, progress: aimProgress(s, side, aim) } : null);
+  const offerOf = (q: SideIndex): OfferView | null => {
+    const o = s.offers.find((p) => p.side === q);
+    return o ? { terms: o.terms, until: o.untilTick } : null;
+  };
+  const enemyKnown = enemy.aim !== null && (over || aimProgress(s, other, enemy.aim) >= AIM_KNOWN_PCT || ((enemy.aimsKnown >> AIM_IDS.indexOf(enemy.aim)) & 1) === 1);
   const holders = seats.filter((q) => q.active && q.nationIndex === side);
   return {
     tick,
@@ -57,6 +119,43 @@ export function buildView(s: TheatreState, side: 0 | 1, tick: Tick, treasury: nu
     moneyAskAt: [...own.moneyAskAt],
     will: [s.sides[0].will, s.sides[1].will],
     willLost: [[...s.sides[0].willLost], [...s.sides[1].willLost]],
+    aim: shown(own.aim),
+    aimSetAt: own.aimSetAt,
+    aims: s.def.sides[side].aims.map((aim) => shown(aim)!),
+    foeAim: enemyKnown ? { id: enemy.aim!, progress: aimProgress(s, other, enemy.aim!) } : null,
+    offer: offerOf(other),
+    ownOffer: offerOf(side),
+    peaceAt: own.peaceAt,
+    policy: own.policy,
+    hyperReadyAt: own.hyperReadyAt,
+    returning: own.returning.map((r) => ({ ...r })),
+    flights: s.flights
+      .filter((f) => f.side === side || over || (f.phase !== 'ready' && f.trackedUntil[side] > tick))
+      .map((f) => ({
+        id: f.id,
+        kind: f.kind,
+        side: f.side,
+        own: f.side === side,
+        count: f.count,
+        launched: f.launched,
+        phase: f.phase,
+        x0: f.x0,
+        y0: f.y0,
+        x1: f.x1,
+        y1: f.y1,
+        legStart: f.legStart,
+        legEnd: f.legEnd,
+        arriveAt: f.arriveAt,
+        via: f.via,
+        target: f.target,
+        targetId: f.side === side || f.phase === 'out' ? f.targetId : null,
+        loiterUntil: f.loiterUntil,
+      })),
+    contacts: own.contacts.map((c) => ({ ...c })),
+    crews: s.crews.filter((c) => c.side === side),
+    minefields: s.minefields
+      .filter((m) => m.side === side || over || ships.some((e) => Math.max(Math.abs(Math.floor(e.x / S) - m.x), Math.abs(Math.floor(e.y / S) - m.y)) <= MINES.seenTiles))
+      .map((m) => ({ id: m.id, side: m.side, x: m.x, y: m.y, left: m.left })),
     states: s.states.map((n, i) => ({ id: s.def.states[i].id, name: s.def.states[i].name, standing: [...n.standing], grant: [...n.grant], pact: [...n.pact] })),
     lanes: s.def.lanes.map((l, i) => ({ id: l.id, name: l.name, closed: [(s.closed[i] & 1) !== 0, (s.closed[i] & 2) !== 0] })),
     requests: s.requests.filter((r) => r.side === side),

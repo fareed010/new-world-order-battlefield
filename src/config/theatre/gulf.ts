@@ -19,6 +19,8 @@ const START_MONEY: Readonly<Record<number, number>> = {
   [CHAIR_INTEL]: 1_000,
 };
 const PURSES = CHAIR_ORDER.map((chair) => START_MONEY[chair]);
+/** Many bases over a wide country: more to repair and to guard. */
+const IRAN_PURSES = CHAIR_ORDER.map((chair) => START_MONEY[chair] + (chair === CHAIR_DEFENCE ? 1_000 : 0));
 
 const site = (owner: string | null, stateId: string | null) => (id: string, name: string, typeId: TheatreStructureId, x: number, y: number): SiteSpec => ({ id, name, typeId, x, y, owner, stateId });
 const iran = site('iran', null);
@@ -109,13 +111,12 @@ const USA: SideSpec = {
   units: [
     { typeId: 'carrier', x: 175, y: 157, count: 1 },
     { typeId: 'destroyer', x: 171, y: 154, count: 1 },
-    { typeId: 'destroyer', x: 171, y: 160, count: 1 },
     { typeId: 'destroyer', x: 180, y: 154, count: 1 },
     { typeId: 'destroyer', x: 89, y: 127, count: 1 },
     { typeId: 'submarine', x: 165, y: 148, count: 2 },
     { typeId: 'landing_group', x: 187, y: 163, count: 1 },
   ],
-  stock: { cruise: 16, strike_jet: 10, fighter: 8, recon_drone: 3, drone: 24 },
+  stock: { cruise: 8, strike_jet: 2, fighter: 8, recon_drone: 3, drone: 12 },
   purses: PURSES,
   startGrants: [
     { stateId: 'bhr', level: 2 },
@@ -142,7 +143,7 @@ const IRAN: SideSpec = {
   units: [
     { typeId: 'ballistic_launcher', x: 66, y: 57, count: 2 },
     { typeId: 'drone_launcher', x: 68, y: 59, count: 1 },
-    { typeId: 'ballistic_launcher', x: 117, y: 84, count: 2 },
+    { typeId: 'ballistic_launcher', x: 117, y: 84, count: 3 },
     { typeId: 'drone_launcher', x: 119, y: 86, count: 1 },
     { typeId: 'cruise_launcher', x: 157, y: 113, count: 2 },
     { typeId: 'drone_launcher', x: 159, y: 115, count: 1 },
@@ -154,8 +155,8 @@ const IRAN: SideSpec = {
     ...garrison(141, 119),
     ...garrison(92, 31),
   ],
-  stock: { ballistic: 14, cruise: 8, drone: 30, strike_jet: 6, fighter: 6, recon_drone: 3 },
-  purses: PURSES,
+  stock: { ballistic: 20, cruise: 24, drone: 60, strike_jet: 8, fighter: 6, recon_drone: 4 },
+  purses: IRAN_PURSES,
   startGrants: [
     { stateId: 'irq', level: 1 },
     { stateId: 'tkm', level: 1 },

@@ -369,8 +369,10 @@ export const PARKED_HOLD_MS = 45_000;
  *     others: measured with one duel to a seed, over 60 seeds and levels, the first place now wins 40-62% on each of the nine countries.
  * 101: (globe loop 122) World Crisis (MatchConfig.theatre, src/engine/theatre): eight chairs a side, one bot seat that holds what
  *     no person holds, purses, budgets, and bases that stand from the start. Matches without the setting play as before.
+ * 102: (globe loop 126) World Crisis fights: launches from bases, ships and launchers, air defence with magazines, sensors and
+ *     hidden units, minefields, the will to fight, war aims and peace. Other matches play as before.
  */
-export const SIM_VERSION = 101;
+export const SIM_VERSION = 102;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

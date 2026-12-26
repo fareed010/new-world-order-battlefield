@@ -12,6 +12,7 @@ export * from './forces';
 export * from './match';
 export * from './rules';
 export * from './types';
+export * from './weapons';
 export { PROVING_ZONES } from './proving';
 
 /** The theatres that exist; the ids are THEATRE_IDS. */

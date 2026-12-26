@@ -8,60 +8,72 @@ import {
   CHAIR_FINANCE,
   CHAIR_GROUND,
   CHAIR_NAVY,
-  DOWN_HP_PCT,
+  FIRE_POLICIES,
+  HYPERSONIC_POWER_ID,
   INCOME_TICKS,
   MAX_BOUGHT_STRUCTURES,
   PRIORITY_PCT,
-  TIME_LIMIT_MARGIN,
-  TIME_LIMIT_TICKS,
   TREASURY_INDEX,
+  WILL,
   chairIndex,
   getTheatre,
   validShares,
   type NewsKind,
+  type WillCause,
 } from '@/config/theatre';
-import { ZONE_HOME, zonesOf } from '@/config/theatre/zones';
-import type { AskChairCommand, EntityId, GameCommand, GrantFundsCommand, PlayerId, SetBudgetCommand, SetPriorityCommand, TheatreId, Tick, TilePos } from '@/shared/types';
-import { SUBTILES_PER_TILE as S, type Entity, type PlayerState, type SeatState, type SimState } from '../types';
-import { closedTo, grant, grantRefusal, incomeOf, laneWeights, payOut, type Sides } from './money';
+import { ZONE_HOME, ZONE_NONE, zonesOf } from '@/config/theatre/zones';
+import type { AskChairCommand, EntityId, GameCommand, GameCommandInput, GrantFundsCommand, PlayerId, SetBudgetCommand, SetPriorityCommand, TheatreId, Tick, TilePos } from '@/shared/types';
+import { SUBTILES_PER_TILE as S, type Entity, type PlayerState, type SeatState } from '../types';
+import { acceptRefusal, aimRefusal, answerPeace, countLoss, dropOldOffers, loseWill, measureStart, offerPeace, offerRefusal, outcomeNow, setAim, updateAims, wear, type TheatreOutcome as Ending } from './aims';
+import { airDefence, armBattery, refillMagazines, type Intercept } from './airDefence';
+import { isDown, type Field, type TheatreHost } from './field';
+import { armLoads, arrivals, hypersonicRefusal, launch, launchHypersonic, moveFlights, planLaunch, reloadLoads } from './flights';
+import { layMines, minesRefusal, updateMines } from './mines';
+import { buy, buyRefusal, closedTo, grant, grantRefusal, incomeOf, laneWeights, payOut, type IncomeLine, type Sides } from './money';
 import { NewsLog, type TheatreNews } from './news';
 import { addRequest, askRefusal, dropOldRequests } from './requests';
-import { createTheatreState, hashTheatre, type TheatreState } from './state';
+import { revealers, updateSight } from './sight';
+import { createTheatreState, hashTheatre, type SideIndex, type TheatreState } from './state';
 import { buildView, type TheatreView } from './view';
 
 const isInt = (v: unknown): v is number => Number.isInteger(v);
 
-export interface TheatreHost {
-  readonly state: SimState;
-  entity(id: EntityId): Entity | undefined;
-  strHash(s: string): number;
-}
+export { isDown, type TheatreHost } from './field';
+
+/** A command as a screen would send it. */
+export type TheatreOrder = GameCommandInput extends infer C ? (C extends { seq: number } ? Omit<C, 'seq'> : never) : never;
 
 export interface TheatreOutcome {
-  reason: 'will' | 'peace' | 'time';
+  reason: Ending['reason'];
   /** What each side lost its will by, in the order of WILL_CAUSES. */
   causes: readonly [readonly number[], readonly number[]];
 }
 
-/** A base under DOWN_HP_PCT of its hp does nothing until it is repaired. */
-export function isDown(e: Readonly<Entity>): boolean {
-  return e.hp * 100 < e.maxHp * DOWN_HP_PCT;
-}
+/** Intercepts kept for drawing. */
+const INTERCEPTS_KEPT = 128;
 
-export class Theatre {
-  private readonly s: TheatreState;
+export class Theatre implements Field {
+  readonly s: TheatreState;
   private readonly zones: readonly string[];
   private readonly news = new NewsLog();
   /** The structures the sites became; the rest of the match knows them by entity id. */
   private readonly siteIds = new Map<string, EntityId>();
+  private readonly sites = new Set<EntityId>();
+  /** For news only: bases that are down, and when a side was told that a store is empty. */
+  private readonly downNow = new Set<EntityId>();
+  private readonly toldEmpty = new Map<string, number>();
+  private hits: Intercept[] = [];
+  /** Both Presidents agreed. */
+  private agreed: Ending | null = null;
   private readonly views: [TheatreView | null, TheatreView | null] = [null, null];
   private ended: TheatreOutcome | null = null;
 
   constructor(
-    private readonly host: TheatreHost,
+    readonly host: TheatreHost,
     id: TheatreId,
+    matchSeed: number,
   ) {
-    this.s = createTheatreState(getTheatre(id));
+    this.s = createTheatreState(getTheatre(id), matchSeed);
     this.zones = zonesOf(id);
   }
 
@@ -76,6 +88,39 @@ export class Theatre {
 
   sitePlaced(siteId: string, e: Entity): void {
     this.siteIds.set(siteId, e.id);
+    this.sites.add(e.id);
+  }
+
+  /** Something new stands or drives: what it can launch and shoot down with. Full only at the start of the match. */
+  arm(e: Entity): void {
+    const def = this.host.defOf(e);
+    const full = this.tick < 0;
+    if (def?.launches) armLoads(e, def.launches, full);
+    if (def?.airDefence) armBattery(e, def.airDefence, full);
+  }
+
+  /** Everything is in its place. */
+  started(): void {
+    measureStart(this, (side) => this.incomeOf(side));
+  }
+
+  // --- what the parts work with (Field) ------------------------------------------------------
+
+  get tick(): number {
+    return this.host.state.tick;
+  }
+
+  sideOf(e: Readonly<Entity>): SideIndex | -1 {
+    const { players } = this.host.state;
+    return e.ownerId === players[0].id ? 0 : e.ownerId === players[1].id ? 1 : -1;
+  }
+
+  zoneAt(x: number, y: number): string {
+    return this.zones[y]?.[x] ?? ZONE_NONE;
+  }
+
+  loseWill(side: SideIndex, cause: WillCause, amount: number): void {
+    loseWill(this, side, cause, amount);
   }
 
   // --- rules the simulation asks for ---------------------------------------------------------
@@ -146,6 +191,20 @@ export class Theatre {
     return this.s.sides[p.index].bought.includes(e.id);
   }
 
+  /** Destroyed, by whatever. */
+  lost(e: Entity): void {
+    const side = this.sideOf(e);
+    if (side === -1) return;
+    countLoss(this, side, e);
+    if (e.naval) this.tell(side, CHAIR_NAVY, 'ship_lost', { x: Math.floor(e.x / S), y: Math.floor(e.y / S), id: e.typeId });
+    else if (e.kind === 'structure') this.tell(side, 0, 'base_down', { x: Math.floor(e.x / S), y: Math.floor(e.y / S), id: e.typeId, n: 0 });
+  }
+
+  /** Circles the side sees besides what its own people see. */
+  revealers(side: SideIndex): { x: number; y: number; radiusTiles: number }[] {
+    return revealers(this, side);
+  }
+
   removed(e: Readonly<Entity>): void {
     for (const side of this.s.sides) {
       const i = side.bought.indexOf(e.id);
@@ -166,6 +225,7 @@ export class Theatre {
   /** A command of this mode from an active seat that holds a chair for it. What a later rule needs is accepted and does nothing. */
   command(p: PlayerState, seat: SeatState, seatIndex: number, cmd: GameCommand): void {
     const side = this.s.sides[p.index];
+    const i = p.index as SideIndex;
     switch (cmd.type) {
       case 'SET_BUDGET':
         return this.setBudget(p, cmd);
@@ -176,8 +236,58 @@ export class Theatre {
         return;
       case 'ASK_CHAIR':
         return this.ask(seat, seatIndex, cmd);
+      case 'BUY':
+        return buy(this.s, i, seat.roles, cmd);
+      case 'LAUNCH':
+        return launch(this, i, seat.roles, cmd);
+      case 'LAY_MINES':
+        return layMines(this, i, cmd);
+      case 'SET_FIRE_POLICY':
+        if (FIRE_POLICIES.includes(cmd.policy)) side.policy = cmd.policy;
+        return;
+      case 'SET_AIM':
+        return setAim(this, i, cmd.aim);
+      case 'OFFER_PEACE':
+        return offerPeace(this, i, cmd.terms);
+      case 'ANSWER_PEACE':
+        if (typeof cmd.accept === 'boolean') this.agreed ??= answerPeace(this, i, cmd.accept);
+        return;
+      case 'USE_POWER':
+        if (cmd.powerId === HYPERSONIC_POWER_ID) launchHypersonic(this, i, cmd.target);
+        return;
       default:
         return;
+    }
+  }
+
+  /** Why this order of a seat would be refused right now, or null. The same rules as command(). */
+  refusal(seat: SeatState, cmd: TheatreOrder): string | null {
+    const i = seat.nationIndex as SideIndex;
+    switch (cmd.type) {
+      case 'ASK_CHAIR':
+        return askRefusal(this.s, seat, cmd, this.tick);
+      case 'SET_BUDGET':
+        return validShares(cmd.shares) ? null : 'At most 100 percent in all';
+      case 'GRANT_FUNDS':
+        return grantRefusal(this.s.sides[i], this.host.state.players[i], cmd.chair, cmd.amount);
+      case 'BUY':
+        return buyRefusal(this.s, i, seat.roles, cmd);
+      case 'LAUNCH': {
+        const plan = planLaunch(this, i, seat.roles, cmd);
+        return typeof plan === 'string' ? plan : null;
+      }
+      case 'LAY_MINES':
+        return minesRefusal(this, i, cmd);
+      case 'SET_AIM':
+        return aimRefusal(this, i, cmd.aim);
+      case 'OFFER_PEACE':
+        return offerRefusal(this, i, cmd.terms);
+      case 'ANSWER_PEACE':
+        return cmd.accept ? acceptRefusal(this, i) : this.s.offers.some((o) => o.side !== i) ? null : 'There is no offer';
+      case 'USE_POWER':
+        return cmd.powerId === HYPERSONIC_POWER_ID ? hypersonicRefusal(this, i, cmd.target) : 'No such power';
+      default:
+        return null;
     }
   }
 
@@ -216,10 +326,43 @@ export class Theatre {
     const { tick, phase } = this.host.state;
     if (phase !== 'running') return;
     dropOldRequests(this.s, tick);
-    if (tick % INCOME_TICKS !== 0) return;
-    this.watchLanes();
-    if (tick === 0) return;
-    for (const i of [0, 1] as const) payOut(this.s.sides[i], this.sides[i], this.incomeOf(i).reduce((n, l) => n + l.credits, 0));
+    dropOldOffers(this);
+    reloadLoads(this, this.toldEmpty);
+    refillMagazines(this);
+    moveFlights(this);
+    updateSight(this, (id) => this.sites.has(id));
+    airDefence(this, (hit) => {
+      this.hits.push(hit);
+      if (this.hits.length > INTERCEPTS_KEPT) this.hits.shift();
+    });
+    arrivals(this);
+    updateMines(this);
+    this.missCrews();
+    this.watchBases();
+    if (tick % INCOME_TICKS === 0) {
+      this.watchLanes();
+      if (tick > 0) for (const i of [0, 1] as const) payOut(this.s.sides[i], this.sides[i], this.incomeOf(i).reduce((n, l) => n + l.credits, 0));
+    }
+    updateAims(this, (side) => this.incomeOf(side));
+    wear(this);
+  }
+
+  /** Nobody found them in time. */
+  private missCrews(): void {
+    const { s, tick } = this;
+    if (!s.crews.some((c) => c.untilTick <= tick)) return;
+    for (const c of s.crews) if (c.untilTick <= tick) this.loseWill(c.side, 'crews', WILL.crewLost);
+    s.crews = s.crews.filter((c) => c.untilTick > tick);
+  }
+
+  private watchBases(): void {
+    for (const e of this.host.state.entities) {
+      if (e.kind !== 'structure' || e.hp <= 0 || !e.complete || isDown(e) === this.downNow.has(e.id)) continue;
+      const side = this.sideOf(e);
+      if (isDown(e)) this.downNow.add(e.id);
+      else this.downNow.delete(e.id);
+      if (side >= 0) this.tell(side, 0, isDown(e) ? 'base_down' : 'base_up', { x: Math.floor(e.x / S), y: Math.floor(e.y / S), id: e.typeId, n: Math.ceil((e.hp * 100) / e.maxHp) });
+    }
   }
 
   private get sides(): Sides {
@@ -229,14 +372,14 @@ export class Theatre {
 
   private watchLanes(): void {
     this.s.def.lanes.forEach((lane, k) => {
-      const now = closedTo(laneWeights(lane, this.host.state.entities, this.sides));
+      const now = closedTo(laneWeights(lane, this.host.state.entities, this.sides, this.s.minefields));
       const before = this.s.closed[k];
       for (const i of [0, 1]) if (((now ^ before) >> i) & 1) this.tell(i, 0, (now >> i) & 1 ? 'lane_closed' : 'lane_open', { x: lane.x, y: lane.y, id: lane.id });
       this.s.closed[k] = now;
     });
   }
 
-  private incomeOf(side: 0 | 1) {
+  private incomeOf(side: SideIndex): IncomeLine[] {
     return incomeOf(this.s, side, (siteId) => {
       const e = this.host.entity(this.siteIds.get(siteId) ?? -1);
       return !!e && e.ownerId === this.sides[side].id && !isDown(e);
@@ -246,13 +389,11 @@ export class Theatre {
   /** Ends the match when it is over: the winning side, -1 for a draw, or null while it goes on. */
   winner(): number | null {
     const [a, b] = this.s.sides;
-    const end = (reason: TheatreOutcome['reason'], side: number) => {
-      this.ended = { reason, causes: [[...a.willLost], [...b.willLost]] };
-      return side;
-    };
-    if (a.will <= 0 || b.will <= 0) return end('will', a.will <= 0 && b.will <= 0 ? -1 : a.will <= 0 ? 1 : 0);
-    if (this.host.state.tick < TIME_LIMIT_TICKS) return null;
-    return end('time', Math.abs(a.will - b.will) < TIME_LIMIT_MARGIN ? -1 : a.will > b.will ? 0 : 1);
+    const byWill = a.will <= 0 || b.will <= 0 ? outcomeNow(this.s, 0) : null;
+    const end = byWill ?? this.agreed ?? outcomeNow(this.s, this.tick);
+    if (!end) return null;
+    this.ended = { reason: end.reason, causes: [[...a.willLost], [...b.willLost]] };
+    return end.side;
   }
 
   get outcome(): TheatreOutcome | null {
@@ -261,12 +402,16 @@ export class Theatre {
 
   // --- looking in ----------------------------------------------------------------------------
 
-  private tell(side: number, chair: number, kind: NewsKind, more: Partial<TheatreNews> = {}): void {
+  tell(side: number, chair: number, kind: NewsKind, more: Partial<TheatreNews> = {}): void {
     this.news.add({ ...more, tick: this.host.state.tick, side, chair, kind });
   }
 
   newsSince(tick: Tick): TheatreNews[] {
     return this.news.since(tick);
+  }
+
+  intercepts(sinceTick: Tick): readonly Intercept[] {
+    return this.hits.filter((h) => h.tick > sinceTick);
   }
 
   /** Made at most once a tick for each side. */
@@ -276,14 +421,9 @@ export class Theatre {
     if (side !== 0 && side !== 1) return null;
     const known = this.views[side];
     if (known?.tick === tick) return known;
-    const view = buildView(this.s, side, tick, players[side].credits, seats, this.incomeOf(side), this.news.since(-1));
+    const view = buildView(this.s, side, tick, players[side].credits, seats, this.incomeOf(side), this.news.since(-1), this.ended !== null, this.host.state.entities.filter((e) => e.naval && this.sideOf(e) === side));
     this.views[side] = view;
     return view;
-  }
-
-  /** Why asking a chair would be refused, or null. */
-  askRefusal(seat: SeatState, cmd: Pick<AskChairCommand, 'chair' | 'ask'>): string | null {
-    return askRefusal(this.s, seat, cmd, this.host.state.tick);
   }
 
   hash(h: number): number {
