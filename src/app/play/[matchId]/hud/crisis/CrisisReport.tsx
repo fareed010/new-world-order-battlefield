@@ -1,6 +1,7 @@
 import ChairSeal from '@/app/components/icons/ChairSeal';
 import NationEmblem from '@/app/components/NationEmblem';
 import { getCountry } from '@/config/countries';
+import { CHAIR_SHORT } from '@/lib/crisis';
 import type { CrisisReport as Report } from '../../game/theatre/report';
 import { Figure, HudFact, HudLabel, Meter } from '../ui';
 
@@ -25,7 +26,7 @@ export default function CrisisReport({ report }: { report: Report }) {
                 {s.causes.map((c) => (
                   <li key={c.text} className="flex items-center gap-2.5">
                     <span className="min-w-0 flex-1 truncate text-[14px] text-[var(--text-strong)] first-letter:uppercase">{c.text}</span>
-                    <Meter share={c.points / most} tone={i === 0 ? 'err' : 'main'} className="w-20" />
+                    <Meter share={c.points / most} tone={i === 0 ? 'err' : 'main'} className="w-20 max-lg:hidden" />
                     <Figure size="s" className="w-11 text-right">
                       −{Math.max(1, Math.round(c.points / 10))}%
                     </Figure>
@@ -41,7 +42,10 @@ export default function CrisisReport({ report }: { report: Report }) {
           <li key={c.chair} className="hud-row flex min-w-0 items-center gap-2.5 px-3 py-1.5">
             <ChairSeal chair={c.chair} size={22} className={c.you ? 'text-[var(--cta)]' : 'text-[var(--text-muted)]'} />
             <span className="min-w-0 flex-1">
-              <HudLabel className="block truncate text-[17px]">{c.title}</HudLabel>
+              <HudLabel className="block truncate text-[17px]">
+                <span className="max-lg:hidden">{c.title}</span>
+                <span className="lg:hidden">{CHAIR_SHORT[c.chair]}</span>
+              </HudLabel>
               <HudFact tone={c.you ? 'main' : undefined}>{c.who}</HudFact>
             </span>
             <span className="shrink-0 text-right">

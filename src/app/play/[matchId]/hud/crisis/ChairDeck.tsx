@@ -109,9 +109,9 @@ export default function ChairDeck({ crisis, desk, touch, narrow = false, onChang
               data-next={card.next || undefined}
               data-poor={card.off || undefined}
               onClick={() => desk.press(card.id)}
-              className={`hud-card relative overflow-hidden ${narrow ? 'h-[62px]' : 'h-[104px]'}`}
+              className={`hud-card relative overflow-hidden ${narrow ? 'h-[62px] short:h-11' : 'h-[104px]'}`}
             >
-              <span className="flex h-[18px] w-full shrink-0 items-center justify-between">
+              <span className={`flex h-[18px] w-full shrink-0 items-center justify-between ${narrow ? 'short:hidden' : ''}`}>
                 <KeyCap k={String(i + 1)} />
                 {card.cost && (
                   <Figure size="s" className="ml-auto">

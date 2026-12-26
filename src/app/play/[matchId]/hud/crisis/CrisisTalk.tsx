@@ -39,7 +39,7 @@ export default function CrisisTalk({ crisis, online, more, touch, onGo, onTalk }
   return (
     <div className="flex w-full min-w-0 max-w-[28rem] items-end gap-1.5">
       {!touch && <HudButton icon="chat" iconOnly label="Talk to your side" k="I" title="Phrases and marks (I)" className="h-9 shrink-0" onClick={onTalk} />}
-      <ol role="log" aria-live="polite" aria-label="Talk of your side" className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <ol role="log" aria-live="polite" aria-label="Talk of your side" className="flex min-w-0 flex-1 flex-col gap-0.5 short:[&>li:not(:last-child)]:hidden">
         {said.map((l) => {
           const line = (
             <>
@@ -48,7 +48,7 @@ export default function CrisisTalk({ crisis, online, more, touch, onGo, onTalk }
               {l.text}
             </>
           );
-          const box = `line-clamp-2 w-fit max-w-full bg-[var(--plate)] px-2.5 py-1 text-left text-[14px] leading-snug [overflow-wrap:anywhere] ${l.who ? 'text-[var(--text-strong)]' : 'text-[var(--cta)]'}`;
+          const box = `line-clamp-2 short:line-clamp-1 w-fit max-w-full bg-[var(--plate)] px-2.5 py-1 text-left text-[14px] leading-snug [overflow-wrap:anywhere] ${l.who ? 'text-[var(--text-strong)]' : 'text-[var(--cta)]'}`;
           return (
             <li key={l.key}>
               {l.at ? (

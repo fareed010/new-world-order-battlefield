@@ -29,7 +29,7 @@ function best(c: Crisis, chair: number, tally: Tally): { figure: string; fact: s
   const say = (n: number, one: string, many?: string) => ({ figure: String(n), fact: plural(n, one, many) });
   switch (chair) {
     case CHAIR_PRESIDENT:
-      return say(c.view.states.filter((s) => s.grant[c.side] > 0).length, 'neighbour opened its doors', 'neighbours opened their doors');
+      return say(c.view.states.filter((s) => s.grant[c.side] > 0).length, 'neighbour opened its doors', 'neighbours with you');
     case CHAIR_FINANCE:
       return { figure: money((c.view.income.reduce((n, l) => n + l.credits, 0) * 60 * TICK_RATE_HZ) / INCOME_TICKS), fact: 'a minute still came in' };
     case CHAIR_DEFENCE: {

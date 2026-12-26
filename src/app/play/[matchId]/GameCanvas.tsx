@@ -1198,9 +1198,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             alert or the placing chip moved its BUILD button under the cursor). */}
         <div
           inert={hud.controlsOpen}
-          className="pointer-events-none absolute flex flex-col items-start gap-2"
+          className={`pointer-events-none absolute flex flex-col items-start gap-2 ${crisis ? 'short:gap-1' : ''}`}
           // Between the top row and the bottom edge; on wide windows above the command bar.
-          style={narrow ? { top: 60, bottom: 8, left: 8, right: 8 } : { top: 72, bottom: stacked ? 356 : 216, left: 12, right: '50%', marginRight: 220, zoom: scale }}
+          style={narrow ? { top: crisis ? 56 : 60, bottom: crisis ? 4 : 8, left: 8, right: 8 } : { top: 72, bottom: stacked ? 356 : 216, left: 12, right: '50%', marginRight: 220, zoom: scale }}
         >
           {!crisis && !finished && !aimingTouch && <SuperweaponTimers hud={hud} ctrl={ctrl} touch={touch} fold={!narrow} />}
           {campaignId && !finished && !hud.localDefeated && !aimingTouch && !(narrow && hud.placing) && (
@@ -1320,7 +1320,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             )}
           </div>
 
-          <div className="mt-auto flex w-full flex-col items-start gap-2" onPointerUp={refocusBattlefield}>
+          <div className={`mt-auto flex w-full flex-col items-start gap-2 ${crisis ? 'short:gap-1' : ''}`} onPointerUp={refocusBattlefield}>
             {/* Polish loop 53 (390x844): the floating chat input covered the touch buttons and powers; it
                 sits in this column, above everything else in it. */}
             {hud.crisis && !finished && !(narrow && (hud.crisis.panel || hud.talkOpen)) && (

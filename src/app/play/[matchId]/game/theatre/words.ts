@@ -43,8 +43,8 @@ export const OP_WORDS: Readonly<Record<OpId, string>> = {
 export const CAUSE_WORDS: Readonly<Record<WillCause, string>> = {
   forces: 'forces lost',
   bases: 'bases lost',
-  aim: 'war aims of the other side',
-  politics: 'neighbours on their side',
+  aim: 'their war aims',
+  politics: 'neighbours with them',
   crews: 'crews left behind',
   weariness: 'a long war',
 };

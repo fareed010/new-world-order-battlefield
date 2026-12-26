@@ -48,10 +48,10 @@ export function Incoming({ crisis, onGo }: { crisis: CrisisHud; onGo: (at: { x: 
   if (!crisis.incoming.length && !crisis.outgoing.length) return null;
   const watch = crisis.outgoing[0]?.seconds <= WATCH_S;
   return (
-    <ul aria-label="Incoming" className="flex w-full flex-col gap-0.5">
+    <ul aria-label="Incoming" className="flex w-full flex-col gap-0.5 short:[&>li:nth-child(n+2)]:hidden">
       {crisis.incoming.map((f) => (
         <li key={f.id}>
-          <button type="button" onClick={() => onGo(f.at)} className="hud-note flex w-full items-center gap-2 text-left pointer-coarse:min-h-11" style={edge('var(--err)')}>
+          <button type="button" onClick={() => onGo(f.at)} className="hud-note flex w-full items-center gap-2 text-left pointer-coarse:min-h-11 short:pointer-coarse:min-h-10" style={edge('var(--err)')}>
             <HudLabel tone="err" className="shrink-0">
               {f.what}
             </HudLabel>
@@ -62,7 +62,7 @@ export function Incoming({ crisis, onGo }: { crisis: CrisisHud; onGo: (at: { x: 
       ))}
       {crisis.outgoing.map((f, i) => (
         <li key={f.id}>
-          <button type="button" onClick={() => onGo(f.at)} aria-keyshortcuts={i === 0 ? 'Space' : undefined} className="hud-note flex w-full items-center gap-2 text-left pointer-coarse:min-h-11" style={edge('var(--ok)')}>
+          <button type="button" onClick={() => onGo(f.at)} aria-keyshortcuts={i === 0 ? 'Space' : undefined} className="hud-note flex w-full items-center gap-2 text-left pointer-coarse:min-h-11 short:pointer-coarse:min-h-10" style={edge('var(--ok)')}>
             <HudLabel tone="ok" className="shrink-0">
               {f.what}
             </HudLabel>
