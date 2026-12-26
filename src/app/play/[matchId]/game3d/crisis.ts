@@ -69,6 +69,10 @@ export interface StruckPlace {
   untilTick: number;
   /** The blow itself, as far as it has fallen; -1 before it. */
   blowTick: number;
+  /** The launcher last seen there; null for any other target. */
+  launcher: EntityId | null;
+  /** The blow fell and that launcher was not there any more. */
+  missed: boolean;
 }
 
 /** What the rules of flights and operations add to the view. A match whose rules have none of it draws none. */
@@ -103,6 +107,10 @@ export interface CrisisFrame {
 export const INTERCEPT_TICKS = 40;
 /** Ticks before and after an own blow for which its place is in the light. */
 const STRUCK = { before: 110, after: 260 } as const;
+const LAUNCHERS: ReadonlySet<string> = new Set(['ballistic_launcher', 'cruise_launcher', 'drone_launcher']);
+/** Tiles between the place of a strike and what stood there. */
+const STOOD = 2;
+const stoodAt = (c: Contact, x: number, y: number): boolean => Math.hypot(c.x - x, c.y - y) < STOOD;
 const NONE: readonly never[] = [];
 
 /** So near to a ship in sight a ship last seen there is taken for the same one, in tiles: about the length of a large one. */
@@ -117,6 +125,8 @@ export function liveContacts(contacts: readonly Contact[], units: readonly Pick<
 }
 
 export class CrisisLists {
+  /** Launchers a blow did not find where they were last seen, and its tick. */
+  private readonly gone = new Map<EntityId, number>();
   /** The tick at which each flight was last known to the local side. */
   private readonly known = new Map<number, number>();
   private readonly places = new Map<string, StruckPlace>();
@@ -129,7 +139,10 @@ export class CrisisLists {
     const flights = view.flights ?? NONE;
     for (const f of flights) this.known.set(f.id, view.tick);
     for (const [id, tick] of this.known) if (view.tick - tick > INTERCEPT_TICKS) this.known.delete(id);
-    this.strikes(flights, view.news, view.side, view.tick);
+    const contacts = view.contacts ?? NONE;
+    this.strikes(flights, view.news, view.side, view.tick, contacts);
+    // Where a blow showed that nobody was there, the picture of him goes until he is seen again.
+    const left = contacts.filter((c) => c.tick >= (this.gone.get(c.id) ?? -1));
     const queries: Simulation & Partial<LaterQueries> = sim;
     return {
       def: view.def,
@@ -137,7 +150,7 @@ export class CrisisLists {
       states: view.states,
       lanes: view.lanes,
       flights,
-      contacts: liveContacts(view.contacts ?? NONE, units, sim.state.players[1 - view.side].id),
+      contacts: liveContacts(left, units, sim.state.players[1 - view.side].id),
       crews: view.crews ?? NONE,
       struck: [...this.places.values()].filter((p) => p.fromTick <= view.tick),
       news: view.news,
@@ -146,18 +159,27 @@ export class CrisisLists {
     };
   }
 
-  private strikes(flights: readonly CrisisFlight[], news: readonly TheatreNews[], side: number, tick: number): void {
+  private strikes(flights: readonly CrisisFlight[], news: readonly TheatreNews[], side: number, tick: number, contacts: readonly Contact[]): void {
     const { places } = this;
     for (const f of flights) {
       if (f.side !== side || f.phase !== 'out' || !strikes(f.kind) || !lastLeg(f)) continue;
       const key = `${f.target.x}/${f.target.y}`;
       const p = places.get(key);
       if (p) p.untilTick = Math.max(p.untilTick, f.legEnd + STRUCK.after);
-      else places.set(key, { x: f.target.x + 0.5, z: f.target.y + 0.5, fromTick: f.legEnd - STRUCK.before, untilTick: f.legEnd + STRUCK.after, blowTick: -1 });
+      else places.set(key, { x: f.target.x + 0.5, z: f.target.y + 0.5, fromTick: f.legEnd - STRUCK.before, untilTick: f.legEnd + STRUCK.after, blowTick: -1, launcher: contacts.find((c) => LAUNCHERS.has(c.typeId) && stoodAt(c, f.target.x, f.target.y))?.id ?? null, missed: false });
     }
     for (const n of news) {
       if (n.kind !== 'impact' || n.side !== side || n.tick <= this.newsTick || n.x === undefined || n.y === undefined) continue;
       for (const p of places.values()) if (Math.hypot(p.x - n.x - 0.5, p.z - n.y - 0.5) < 2) p.blowTick = n.tick;
+    }
+    // What a strike hits is seen again in that tick; what it misses stays as it was last seen.
+    for (const p of places.values()) {
+      if (p.missed || p.launcher === null || p.blowTick < 0) continue;
+      const c = contacts.find((o) => o.id === p.launcher && o.tick < p.blowTick);
+      if (!c) continue;
+      p.missed = true;
+      // Seen somewhere else before the blow fell, it stays drawn there.
+      if (stoodAt(c, p.x - 0.5, p.z - 0.5)) this.gone.set(c.id, p.blowTick);
     }
     this.newsTick = tick;
     for (const [key, p] of places) if (tick > p.untilTick) places.delete(key);

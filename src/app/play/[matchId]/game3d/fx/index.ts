@@ -27,6 +27,7 @@ import { Prizes } from './prizes';
 import { between, rand, spread } from './random';
 import { lookOf } from './rounds';
 import { SeaLanes } from './sea';
+import { Hides } from './hides';
 import { Stage } from './stage';
 
 /** Events older than this when first seen (the module was still loading) are not replayed. */
@@ -60,6 +61,7 @@ class BattleFx implements Module3D {
   private readonly prizes: Prizes;
   private readonly flights: Flights;
   private readonly sea: SeaLanes;
+  private readonly hides: Hides;
   private readonly frontiers: Frontiers;
   private readonly played = new WeakSet<object>();
   private readonly fields = new WeakMap<PowerZone, Field>();
@@ -87,6 +89,7 @@ class BattleFx implements Module3D {
     this.prizes = new Prizes(this.stage);
     this.flights = new Flights(this.stage, ctx);
     this.sea = new SeaLanes(this.stage, ctx);
+    this.hides = new Hides(ctx);
     this.frontiers = new Frontiers(ctx);
     this.atmosphere = new Atmosphere(this.stage, ctx);
     this.passes = this.stage.shimmer ? [this.stage.shimmer] : [];
@@ -94,7 +97,7 @@ class BattleFx implements Module3D {
     this.stage.ignite = (x, y, z, size, seconds) => this.ignite(x, y, z, size, seconds);
     this.ready = this.stage.particles.ready;
     this.object = this.stage.object;
-    this.object.add(this.prizes.object, this.frontiers.mesh, this.sea.object, this.flights.object);
+    this.object.add(this.prizes.object, this.frontiers.mesh, this.sea.object, this.hides.object, this.flights.object);
   }
 
   update(frame: Frame): void {
@@ -108,6 +111,7 @@ class BattleFx implements Module3D {
     this.prizes.update(frame);
     this.frontiers.update(frame);
     this.sea.update(frame);
+    this.hides.update(frame);
     this.flights.update(frame);
     if (!this.show) this.events(frame);
     else if (st.now >= this.repeatAt) {
@@ -578,6 +582,7 @@ class BattleFx implements Module3D {
     this.prizes.dispose();
     this.flights.dispose();
     this.sea.dispose();
+    this.hides.dispose();
     this.frontiers.dispose();
     this.stage.dispose();
   }

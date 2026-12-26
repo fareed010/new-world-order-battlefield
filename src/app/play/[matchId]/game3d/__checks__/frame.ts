@@ -8,7 +8,7 @@ import { TICK_RATE_HZ } from '@/shared/types';
 import { FogMemory } from '../../game/fogMemory';
 import type { ShotFx } from '../../game/renderer';
 import type { ViewState } from '../contract';
-import { liveContacts, type Contact } from '../crisis';
+import { CrisisLists, liveContacts, type Contact } from '../crisis';
 import { FrameBuilder, type WorldInput } from '../frame';
 
 const failures: string[] = [];
@@ -94,6 +94,22 @@ check(hiddenSeen > 0 && enemySeen > 0 && rememberedSeen > 0, `the battle covered
   const left = (units: Parameters<typeof liveContacts>[1]) => liveContacts(all, units, 'b').map((c) => c.id).join();
   check(left([ship]) === '3,4,5', `beside a ship in sight these contacts are drawn: ${left([ship])}`);
   check(left([{ ...ship, ownerId: 'a' }]) === '1,2,3,4,5', 'an own ship hides what is known of theirs');
+}
+
+// A strike on a launcher: hit, it stays where it is drawn; gone before the blow, its picture goes with the blow and comes back with the next sighting.
+for (const [what, seen, drawn, moved] of [['missed', 5, '0,1', 0], ['hit', 100, '1,1', 0], ['missed', 95, '1,1', 14]] as const) {
+  const lists = new CrisisLists();
+  const target = { x: 20, y: 20 };
+  const flight = { id: 1, side: 0, kind: 'ballistic', count: 2, x0: 0, y0: 0, x1: 20.5 * SUBTILES_PER_TILE, y1: 20.5 * SUBTILES_PER_TILE, legStart: 0, legEnd: 100, phase: 'out', target, warned: true };
+  const at = (tick: number, sighted: number, by = 0) => {
+    const theatre = { def: {}, side: 0, states: [], lanes: [], tick, flights: tick < 100 ? [flight] : [], contacts: [{ id: 9, x: target.x + by, y: target.y, tick: sighted, typeId: 'ballistic_launcher', hpPct: 80, site: false }], news: tick < 100 ? [] : [{ kind: 'impact', side: 0, tick: 100, ...target }] };
+    return lists.read({ theatreView: () => theatre, state: { players: [{ id: 'a' }, { id: 'b' }] } } as unknown as Simulation, 'a', [])!;
+  };
+  const before = at(90, 5);
+  check(before.contacts.length === 1 && before.struck.length === 1 && !before.struck[0].missed, `${what}: the launcher is drawn until the blow`);
+  const after = at(101, seen, moved);
+  check(after.struck[0]?.missed === (what === 'missed'), `${what}: the place says so`);
+  check([after.contacts.length, at(110, 109).contacts.length].join() === drawn, `${what}: ${after.contacts.length} pictures of it after the blow`);
 }
 
 if (failures.length) {
