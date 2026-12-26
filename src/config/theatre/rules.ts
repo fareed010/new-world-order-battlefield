@@ -1,5 +1,7 @@
 /** The rules of World Crisis in numbers: seats, money and the clock (docs/theatre-design.md). All integers, times in ticks. */
-import { CHAIR_FINANCE, SERVICE_CHAIRS } from './chairs';
+import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_PRESIDENT, CHAIR_SPECIAL, SERVICE_CHAIRS } from './chairs';
+import type { AIDifficultyId } from '@/shared/types';
+import type { AskId } from './types';
 
 /** A running match can be joined until this tick (14 minutes): later there is too little left to play. */
 export const JOIN_UNTIL_TICK = 16_800;
@@ -52,5 +54,20 @@ export function validShares(v: unknown): v is number[] {
   );
 }
 
-/** Chairs with a purse of their own (the Finance Minister pays from the treasury). */
-export const SPENDING_CHAIRS: readonly number[] = Object.freeze([...SERVICE_CHAIRS, CHAIR_FINANCE]);
+/** What a unit weighs in the fight for a sea lane. A lane is closed to a side while the enemy weighs at least LANE_CLOSE_WEIGHT there and more than it. */
+export const LANE_WEIGHTS: Readonly<Record<string, number>> = Object.freeze({ carrier: 3, destroyer: 3, submarine: 2, missile_boat: 1 });
+export const LANE_CLOSE_WEIGHT = 3;
+
+/** Who can be asked for what (ASK_CHAIR). */
+export const ASK_CHAIRS: Readonly<Record<AskId, number>> = Object.freeze({
+  strike: CHAIR_AIR | CHAIR_NAVY,
+  cover: CHAIR_AIR | CHAIR_NAVY | CHAIR_DEFENCE,
+  scout: CHAIR_INTEL,
+  land: CHAIR_GROUND,
+  hold: CHAIR_GROUND | CHAIR_NAVY,
+  raid: CHAIR_SPECIAL,
+  money: CHAIR_FINANCE,
+  court: CHAIR_PRESIDENT | CHAIR_FINANCE | CHAIR_INTEL,
+});
+/** Ticks between two thoughts of a bot's chair, by level. */
+export const BOT_INTERVAL_TICKS: Readonly<Record<AIDifficultyId, number>> = Object.freeze({ easy: 80, medium: 60, normal: 40, hard: 30 });

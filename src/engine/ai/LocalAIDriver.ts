@@ -15,7 +15,17 @@
 import { compareCommands, isAIDifficultyId, type GameCommand, type PlayerId, type Tick } from '@/shared/types';
 import { HASH_SEED, finalizeHash, hashInt } from '../math';
 import type { Simulation } from '../Simulation';
+import type { LocalCommand } from '../LockstepLoop';
 import { AIController, type AIDifficulty } from './AIController';
+import { CabinetBot } from './cabinet';
+
+/** What drives a seat of kind 'ai': one nation's opponent, or a side's cabinet in World Crisis. */
+export interface SeatBot {
+  readonly playerId: PlayerId;
+  update(): LocalCommand[];
+  /** Everything it remembers, for the 'ai' hash part. */
+  stateDigest(): number;
+}
 
 export interface LocalAISeat {
   seatId: PlayerId;
@@ -24,7 +34,7 @@ export interface LocalAISeat {
 
 export class LocalAIDriver {
   /** Controllers in seat id order (the order they think in and are hashed in). */
-  private readonly bots: AIController[];
+  private readonly bots: SeatBot[];
   /** Next seq per controller (same index as bots). */
   private readonly seqs: number[];
   /** Planned commands by the tick they execute on (removed when merged). */
@@ -59,7 +69,7 @@ export class LocalAIDriver {
     const sorted = [...seats].sort((a, b) => (a.seatId < b.seatId ? -1 : a.seatId > b.seatId ? 1 : 0));
     // Nations with a human seat (an AI allied with one spends its surplus credits, see AIController).
     const humans = new Set(sim.state.seats.filter((s) => s.kind === 'human').map((s) => sim.state.players[s.nationIndex].id));
-    this.bots = sorted.map((s) => new AIController(sim, s.seatId, s.difficulty, humans));
+    this.bots = sorted.map((s) => (sim.config.theatre ? new CabinetBot(sim, s.seatId, s.difficulty) : new AIController(sim, s.seatId, s.difficulty, humans)));
     this.seqs = this.bots.map(() => 0);
     sim.setAiHashSource(() => this.hashPart());
   }

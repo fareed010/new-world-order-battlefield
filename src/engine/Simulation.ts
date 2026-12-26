@@ -23,9 +23,8 @@
  */
 
 import type {
-  AssignRoleCommand,
+  AskChairCommand,
   AttackCommand,
-  ClaimVacantRoleCommand,
   CancelProposalCommand,
   ProposeAllianceCommand,
   RespondAllianceCommand,
@@ -50,6 +49,7 @@ import type {
   MatchConfig,
   MoveCommand,
   PlayerId,
+  SeatJoinedCommand,
   SeatLeftCommand,
   TilePos,
   UnitTypeId,
@@ -67,8 +67,6 @@ import { BASE_UNITS, SUBTILES_PER_TILE, WARHEAD_VS, type DamageClass } from '@/c
 import { BASE_STRUCTURES, MAP_TECH_BUILDINGS, type StructureDefinition } from '@/config/structures';
 import { COMMAND_TYPES, DIPLOMACY_MODES, RELAY_COMMAND_TYPES, RELAY_SEAT_ID, STATE_HASH_INTERVAL_TICKS } from '@/shared/types';
 import {
-  ALL_ROLES,
-  MAX_SEATS_PER_NATION,
   ROLE_MILITARY,
   ROLE_MINING,
   ROLE_PREMIER,
@@ -77,18 +75,26 @@ import {
   effectiveRoles,
   isRoleMask,
   isRolePartition,
+  IDLE_CHECK_TICKS,
+  reduceIdle,
   reduceRoles,
+  roleSetOf,
   type RoleCommand,
   type RoleMask,
   type RoleSeat,
+  type RoleSet,
 } from '@/shared/roles';
 import { isMiningStructure, structureDuty, unitDuty } from '@/config/roles';
 import { airliftRefusal, airliftUnit, landingSpot } from './airlift';
 import { MapEvents, type MapEventNews } from './mapEvents';
 import { Objective, validObjective, type ObjectiveStatus } from './objective';
 import { placeTechSites } from './techSites';
+import { Theatre, isDown, type TheatreOutcome } from './theatre/Theatre';
+import type { TheatreNews } from './theatre/news';
+import type { TheatreView } from './theatre/view';
 import { VETERANCY_RANKS, rankForKills } from '@/config/veterancy';
 import { BIG_FIGHTS } from '@/config/bigFights';
+import { MAX_UNITS_PER_SIDE, THEATRE_BUILDS_ABROAD, THEATRE_STRUCTURES, TREASURY_INDEX, theatreFor, theatreTechTree, type TheatreDefinition, type TheatreStructureId } from '@/config/theatre';
 import { FINAL_RULES, siegePct } from '@/config/finalRules';
 import { ABILITIES, ABILITY_IDS, CRUSH_RADIUS, DRIVEN_BONUS, abilityOf, aimedPct, crushes, arcs } from '@/config/driving';
 import { AIRLIFT, type PowerEffect } from '@/config/supportPowers';
@@ -335,6 +341,10 @@ export class Simulation {
   /** Only with MatchConfig.mapEvents. */
   private readonly mapEvents: MapEvents | null = null;
   private readonly objective: Objective | null = null;
+  /** Only with MatchConfig.theatre. */
+  private readonly theatre: Theatre | null = null;
+  /** The four roles, or the eight chairs of a theatre. */
+  private readonly roles: RoleSet;
   /** Ticks a harvester digs for one HARVEST_AMOUNT. */
   private readonly harvestInterval: number;
   /** Only with MatchConfig.spacing. */
@@ -380,6 +390,7 @@ export class Simulation {
         : generateMap(this.prng, MAP_WIDTH, MAP_HEIGHT);
     const n = map.width * map.height;
     this.pathfinder = new Pathfinder(map.width, map.height);
+    this.roles = roleSetOf(config);
     this.harvestInterval = config.lastingOre === true ? LASTING_HARVEST_INTERVAL_TICKS : config.steadyWar === true ? STEADY_HARVEST_INTERVAL_TICKS : HARVEST_INTERVAL_TICKS;
     this.big = config.bigFights === true;
     this.final = config.finalRules === true;
@@ -421,6 +432,11 @@ export class Simulation {
       mapEvents: [],
       incoming: [],
     };
+    const crisis = theatreFor(config);
+    if (crisis) {
+      this.st.ore.fill(0);
+      this.theatre = new Theatre({ state: this.st, entity: (id) => this.byId.get(id), strHash: (s) => this.strHash(s) }, crisis.id);
+    }
 
     const sorted = [...config.players].sort((a, b) => a.slot - b.slot || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     const nations = sorted.filter((p, i) => p.id !== NEUTRAL_OWNER_ID && sorted.findIndex((o) => o.id === p.id) === i);
@@ -431,9 +447,10 @@ export class Simulation {
       const countryId = isCountryId(p.countryId) ? p.countryId : PLAYABLE_COUNTRY_IDS[0]; // unknown id: the first playable country (M4.1)
       // Partner grant (backlog M2.9): any known partner value is merged; absent / null / unknown = none.
       const partnerId = isPartnerId(p.partnerId) ? p.partnerId : null;
-      const tree = getCountryTechTree(countryId, partnerId, config.navies === true, config.longGuns === true, this.big, this.final);
+      const side = crisis?.sides[index];
+      const tree = side ? theatreTechTree(countryId) : getCountryTechTree(countryId, partnerId, config.navies === true, config.longGuns === true, this.big, this.final);
       const techTree = config.airlift === true ? { ...tree, supportPowers: [...tree.supportPowers, AIRLIFT] } : tree;
-      const spawn = map.spawns[spawnOf[nations.indexOf(p)]];
+      const spawn = side?.home ?? map.spawns[spawnOf[nations.indexOf(p)]];
       const player: PlayerState = {
         id: p.id,
         name: p.name,
@@ -442,11 +459,11 @@ export class Simulation {
         countryId,
         techTree,
         spawn: { x: spawn.x, y: spawn.y },
-        credits: techTree.economy.startingCredits,
+        credits: side ? side.purses[TREASURY_INDEX] : techTree.economy.startingCredits,
         powerProduced: 0,
         powerConsumed: 0,
         lowPower: false,
-        radarOnline: false,
+        radarOnline: side !== undefined, // in a theatre nothing switches it off
         defeated: false,
         superweaponCharge: 0,
         superweaponChargeTicks: techTree.superweapon.chargeTicks,
@@ -499,11 +516,14 @@ export class Simulation {
         for (let k = 0; k < su.count; k++) this.spawnUnitNear(player, ud, yard);
       }
     }
-    this.placeNeutralTechBuildings();
+    if (this.theatre) this.placeSites(this.theatre, crisis!);
+    else this.placeNeutralTechBuildings();
     this.territory = new Uint8Array(this.st.width * this.st.height);
     this.territoryScratch = new Int32Array(this.st.width * this.st.height);
-    this.updateTerritory();
-    this.updatePower();
+    if (!this.theatre) {
+      this.updateTerritory();
+      this.updatePower();
+    }
     this.updateFog();
     if (config.mapEvents === true) {
       this.mapEvents = new MapEvents(
@@ -521,6 +541,21 @@ export class Simulation {
     }
     const goal = validObjective(config.objective, (id) => this.playersById.has(id));
     if (goal) this.objective = new Objective({ state: this.st, isAllied: (a, b) => this.isAllied(a, b), isHostile: (a, b) => this.isHostile(a, b) }, goal);
+  }
+
+  /** The bases and forces a theatre starts with. A state's own bases are neutral until it opens them to a side. */
+  private placeSites(theatre: Theatre, { sites, sides }: TheatreDefinition): void {
+    for (const site of sites) {
+      const def = THEATRE_STRUCTURES[site.typeId as TheatreStructureId];
+      const owner = this.st.players[theatre.startOwner(site)] ?? { id: NEUTRAL_OWNER_ID };
+      const error = def ? this.footprintError(owner.id, site.x, site.y, def.footprint.w, def.footprint.h, -1, undefined, def.placement === 'water') : 'unknown type';
+      if (error) throw new Error(`Theatre site ${site.id}: ${error}`);
+      theatre.sitePlaced(site.id, this.placeStructure(owner, def, site.x, site.y, true));
+    }
+    sides.forEach((side, i) => {
+      const p = this.st.players[i];
+      for (const u of side.units) for (let k = 0; k < u.count; k++) this.produce(p, p.techTree.units[u.typeId], u);
+    });
   }
 
   /** The match's special goal and how far it is, or null when only defeating every rival wins. */
@@ -623,7 +658,8 @@ export class Simulation {
       if (typeof id !== 'string' || id === '' || id === RELAY_SEAT_ID || id === NEUTRAL_OWNER_ID) continue;
       if (idCount.get(id) !== 1 || this.playersById.has(id)) continue;
       const nation = typeof c.nationId === 'string' ? this.playersById.get(c.nationId) : undefined;
-      if (!nation || !isRoleMask(c.roles) || !isInt(c.order) || c.order < 0) continue;
+      const vacant = this.roles.botHeir && c.vacant === true && c.kind === 'human';
+      if (!nation || !isRoleMask(c.roles, this.roles) || (vacant && c.roles !== 0) || !isInt(c.order) || c.order < 0) continue;
       if (c.kind !== 'human' && c.kind !== 'ai') continue;
       perNation[nation.index].push({
         id,
@@ -631,7 +667,7 @@ export class Simulation {
         nationIndex: nation.index,
         roles: c.roles,
         order: c.order,
-        active: true,
+        active: !vacant,
         kind: c.kind,
         lastCommandTick: 0,
         implicit: false,
@@ -640,21 +676,21 @@ export class Simulation {
     const seats: SeatState[] = [];
     for (const p of st.players) {
       const list = perNation[p.index].sort((a, b) => a.order - b.order || byCodeUnits(a.id, b.id));
-      list.length = Math.min(list.length, MAX_SEATS_PER_NATION);
+      list.length = Math.min(list.length, this.roles.maxSeats);
       if (list.length === 0) {
         list.push({
           id: p.id,
           name: p.name,
           nationIndex: p.index,
-          roles: ALL_ROLES,
+          roles: this.roles.all,
           order: 0,
           active: true,
           kind: 'human',
           lastCommandTick: 0,
           implicit: true,
         });
-      } else if (!isRolePartition(list.map((s) => s.roles))) {
-        const roles = effectiveRoles(list.map((s) => s.roles));
+      } else if (!isRolePartition(list.map((s) => s.roles), this.roles)) {
+        const roles = effectiveRoles(list.map((s) => s.roles), this.roles);
         list.forEach((s, i) => (s.roles = roles[i]));
       }
       seats.push(...list);
@@ -1141,7 +1177,8 @@ export class Simulation {
 
   /** Tech building blueprint by type id (global data: tech buildings are not country specific). */
   private techDef(typeId: string): StructureDefinition | undefined {
-    const d = hasOwn(BASE_STRUCTURES, typeId) ? (BASE_STRUCTURES as Record<string, StructureDefinition>)[typeId] : undefined;
+    const known: Readonly<Record<string, StructureDefinition>> = this.theatre ? THEATRE_STRUCTURES : BASE_STRUCTURES;
+    const d = hasOwn(known, typeId) ? known[typeId] : undefined;
     return d && d.role === 'tech' ? d : undefined;
   }
 
@@ -1445,7 +1482,8 @@ export class Simulation {
           // Never throw on bad input. Validation happens before mutation, so this is a safety net.
         }
       }
-      this.updateDiplomacy();
+      if (!this.theatre) this.updateDiplomacy();
+      else if (st.tick % IDLE_CHECK_TICKS === 0) this.applyRoles(reduceIdle(this.roleSeats(), st.tick));
     }
     this.updateStructures();
     this.updateRepairs();
@@ -1455,18 +1493,53 @@ export class Simulation {
     this.spacing?.update(st.entities);
     this.updateDefences();
     this.landShells();
+    this.theatre?.update();
     this.updateZones();
     this.mapEvents?.update();
     this.removeDead();
-    this.updatePower();
-    this.updateSuperweapons();
-    this.updateSupportPowers();
-    this.updateVictory();
+    if (this.theatre) this.endTheatre(this.theatre);
+    else {
+      this.updatePower();
+      this.updateSuperweapons();
+      this.updateSupportPowers();
+      this.updateVictory();
+    }
     if (st.tick % CHECKPOINT_INTERVAL_TICKS === 0) this.updateCheckpoints();
-    if (st.tick % TERRITORY_INTERVAL_TICKS === 0) this.updateTerritory();
+    if (!this.theatre && st.tick % TERRITORY_INTERVAL_TICKS === 0) this.updateTerritory();
     if (st.tick % FOG_UPDATE_INTERVAL_TICKS === 0) this.updateFog();
     // Periodic state hash for desync detection (read-only: never changes state).
     if (st.tick % STATE_HASH_INTERVAL_TICKS === 0) this.recordStateHash();
+  }
+
+  // -------------------------------------------------------------------------
+  // World Crisis: what the outside may know of it
+  // -------------------------------------------------------------------------
+
+  /** What this nation may know of the crisis, or null in any other match. The same object for a whole tick. */
+  theatreView(nationId: PlayerId): TheatreView | null {
+    return this.theatre?.view(nationId) ?? null;
+  }
+
+  /** What happened after `sinceTick`, for both sides; TheatreView.news is one side's part. Render only. */
+  getTheatreNews(sinceTick: number): TheatreNews[] {
+    return this.theatre?.newsSince(sinceTick) ?? [];
+  }
+
+  /** How a crisis ended, or null. */
+  theatreOutcome(): TheatreOutcome | null {
+    return this.theatre?.outcome ?? null;
+  }
+
+  /** Why this seat's request to another chair would be refused, or null. */
+  askRefusal(seatId: PlayerId, cmd: Pick<AskChairCommand, 'chair' | 'ask'>): string | null {
+    const seat = this.seatsById.get(seatId);
+    return seat && this.theatre ? this.theatre.askRefusal(seat, cmd) : 'Not in this match';
+  }
+
+  private endTheatre(theatre: Theatre): void {
+    if (this.st.phase !== 'running') return;
+    const side = theatre.winner();
+    if (side !== null) this.finish(side < 0 ? null : this.st.players[side].allianceId);
   }
 
   // -------------------------------------------------------------------------
@@ -1663,6 +1736,7 @@ export class Simulation {
     }
     if (this.mapEvents) h = this.mapEvents.hash(h); // SIM_VERSION 81; only in matches with events
     if (this.objective) h = this.objective.hash(h); // SIM_VERSION 87; only in matches with an objective
+    if (this.theatre) h = this.theatre.hash(h); // SIM_VERSION 101; only in a theatre
     // SIM_VERSION 93; only while shells are in the air.
     for (const s of st.incoming) {
       h = hashInt(hashInt(hashInt(hashInt(h, 0x5348), s.x), s.y), s.landTick);
@@ -1889,7 +1963,7 @@ export class Simulation {
   getStructureDef(e: Entity): ResolvedStructure | undefined {
     if (e.kind !== 'structure') return undefined;
     const p = this.playersById.get(e.ownerId);
-    if (!p) return this.techDef(e.typeId); // neutral tech building
+    if (!p) return this.theatre ? THEATRE_STRUCTURES[e.typeId as TheatreStructureId] : this.techDef(e.typeId); // neutral tech building, or a state's own base
     if (!hasOwn(p.techTree.structures, e.typeId)) return undefined;
     return p.techTree.structures[e.typeId];
   }
@@ -1899,7 +1973,7 @@ export class Simulation {
     const p = this.playersById.get(playerId);
     if (!p) return [];
     const out: BuildableStructureInfo[] = [];
-    const hasYard = this.hasCompletedRole(p, 'construction');
+    const hasYard = this.theatre !== null || this.hasCompletedRole(p, 'construction');
     for (const sid of p.techTree.structureIds) {
       const def = p.techTree.structures[sid];
       if (!def.buildable) continue;
@@ -1909,7 +1983,7 @@ export class Simulation {
       else {
         const missing = this.missingPrereqs(p, def.prerequisites);
         if (missing.length) reason = `Requires ${missing.map((m) => this.structureName(p, m)).join(', ')}`;
-        else if (p.credits < def.cost) reason = 'Insufficient funds';
+        else if (this.funds(p, structureDuty(def)) < def.cost) reason = 'Insufficient funds';
       }
       out.push(reason ? { def, available: false, reason } : { def, available: true });
     }
@@ -1923,15 +1997,15 @@ export class Simulation {
     const out: BuildableUnitInfo[] = [];
     for (const uid of p.techTree.unitIds) {
       const def = p.techTree.units[uid];
-      const producer = this.pickProducer(p, def.producedBy);
+      const producer = this.pickProducer(p, def);
       const producerId = producer ? producer.id : null;
       let reason: string | undefined;
       const missing = this.missingPrereqs(p, def.prerequisites);
       if (p.defeated) reason = 'Defeated';
       else if (missing.length) reason = `Requires ${missing.map((m) => this.structureName(p, m)).join(', ')}`;
-      else if (!producer) reason = `Requires ${this.structureName(p, def.producedBy)}`;
+      else if (!producer) reason = this.theatre ? 'No base of yours builds it' : `Requires ${this.structureName(p, def.producedBy)}`;
       else if (producer.productionQueue.length >= MAX_PRODUCTION_QUEUE) reason = 'Queue full';
-      else if (p.credits < def.cost) reason = 'Insufficient funds';
+      else if (this.funds(p, unitDuty(def)) < def.cost) reason = 'Insufficient funds';
       out.push(reason ? { def, available: false, producerId, reason } : { def, available: true, producerId });
     }
     return out;
@@ -2050,6 +2124,7 @@ export class Simulation {
     const zone = new Uint8Array(st.width * st.height);
     const p = this.playersById.get(playerId);
     if (!p) return zone;
+    if (this.theatre) return this.theatre.buildZone(p);
     for (const e of st.entities) {
       if (e.kind !== 'structure' || e.ownerId !== p.id || e.hp <= 0 || !e.complete || this.isTechStructure(e) || this.isDefence(p, e)) continue;
       const r = this.buildRadiusOf(p, e);
@@ -2092,7 +2167,7 @@ export class Simulation {
         queue: e.productionQueue,
         progress: e.productionActive ? e.productionProgress : 0,
         total: head ? head.buildTimeTicks : 0,
-        waitingForFunds: !!head && !e.productionActive && p.credits < head.cost,
+        waitingForFunds: !!head && !e.productionActive && this.funds(p, unitDuty(head)) < head.cost,
       });
     }
     return out;
@@ -2130,6 +2205,7 @@ export class Simulation {
     const type = (cmd as { type?: unknown }).type;
     if (pid === RELAY_SEAT_ID) {
       if (type === 'SEAT_LEFT') this.cmdSeatLeft(cmd as SeatLeftCommand);
+      else if (type === 'SEAT_JOINED' && this.theatre) this.cmdSeatJoined(cmd as SeatJoinedCommand);
       return;
     }
     if (typeof type !== 'string' || !SEAT_COMMAND_TYPES.has(type)) return;
@@ -2138,7 +2214,7 @@ export class Simulation {
     const player = this.st.players[seat.nationIndex];
     if (!player || player.defeated) return;
     const roles = seat.roles;
-    if (!commandAllowed(type, roles)) return;
+    if (!commandAllowed(type, roles, this.roles)) return;
     seat.lastCommandTick = this.st.tick;
     switch (type) {
       case 'MOVE':
@@ -2206,9 +2282,11 @@ export class Simulation {
         return;
       case 'ASSIGN_ROLE':
       case 'CLAIM_VACANT_ROLE':
-        this.applyRoleCommand(cmd as AssignRoleCommand | ClaimVacantRoleCommand, player.defeated);
+      case 'RELEASE_ROLE':
+        this.applyRoleCommand(cmd as RoleCommand, player.defeated);
         return;
       default:
+        this.theatre?.command(player, seat, this.seatIndexById.get(pid)!, cmd);
         return;
     }
   }
@@ -2227,20 +2305,31 @@ export class Simulation {
     this.applyRoleCommand(cmd, nation.defeated);
     // A deliberate leave (SIM_VERSION 17) by the nation's last active seat is a surrender: defeat now
     // rather than after ABANDON_GRACE, so the remaining players are not left waiting on an empty base.
-    if (cmd.surrender !== true || nation.defeated) return;
+    if (cmd.surrender !== true || nation.defeated || this.theatre) return;
     if (this.st.seats.some((s) => s.active && s.nationIndex === nation.index)) return;
     if (nation.abandonedAtTick < 0) nation.abandonedAtTick = this.st.tick;
     this.abandonNation(nation);
   }
 
+  /** Relay-only, in a theatre: somebody sits down on an inactive seat of a running match (reduceRoles). */
+  private cmdSeatJoined(cmd: SeatJoinedCommand): void {
+    const seat = typeof cmd.seat === 'string' ? this.seatsById.get(cmd.seat) : undefined;
+    if (!seat || seat.active || seat.kind !== 'human') return;
+    this.applyRoleCommand(cmd, this.st.players[seat.nationIndex].defeated);
+    if (seat.active && typeof cmd.name === 'string' && cmd.name !== '') seat.name = cmd.name;
+  }
+
   /**
    * ASSIGN_ROLE, CLAIM_VACANT_ROLE and SEAT_LEFT all go through the shared pure reducer (the relay
    * mirror runs the same one), so the sim and the relay can never disagree on who holds a role.
-   * The reducer sees the seats in id order; only roles and the active flag are copied back.
+   * The reducer sees the seats in id order; roles, the active flag and lastCommandTick are copied back.
    */
-  private applyRoleCommand(cmd: AssignRoleCommand | ClaimVacantRoleCommand | SeatLeftCommand, nationDefeated: boolean): void {
-    const seats = this.st.seats;
-    const view: RoleSeat[] = seats.map((s) => ({
+  private applyRoleCommand(cmd: RoleCommand, nationDefeated: boolean): void {
+    this.applyRoles(reduceRoles(this.roleSeats(), cmd, nationDefeated, this.st.tick, this.roles));
+  }
+
+  private roleSeats(): RoleSeat[] {
+    return this.st.seats.map((s) => ({
       id: s.id,
       nation: s.nationIndex,
       roles: s.roles,
@@ -2249,12 +2338,31 @@ export class Simulation {
       kind: s.kind,
       lastCommandTick: s.lastCommandTick,
     }));
-    const out = reduceRoles(view, cmd as RoleCommand, nationDefeated, this.st.tick);
+  }
+
+  private applyRoles(out: { seats: readonly RoleSeat[]; changed: boolean }): void {
     if (!out.changed) return;
+    const { seats } = this.st;
+    const gained: { side: number; chairs: number; to: SeatState }[] = [];
     for (let i = 0; i < seats.length; i++) {
+      const chairs = out.seats[i].roles & ~seats[i].roles;
+      if (chairs !== 0) gained.push({ side: seats[i].nationIndex, chairs, to: seats[i] });
       seats[i].roles = out.seats[i].roles;
       seats[i].active = out.seats[i].active;
+      seats[i].lastCommandTick = out.seats[i].lastCommandTick;
     }
+    if (this.theatre) for (const g of gained) for (const chair of this.roles.order) if (g.chairs & chair) this.theatre.chairMoved(g.side, chair, g.to);
+  }
+
+  /** Money for something of this duty: the nation's, or in a theatre the purse of its chair. */
+  private funds(p: PlayerState, duty: RoleMask): number {
+    return this.theatre ? this.theatre.funds(p, duty) : p.credits;
+  }
+
+  /** Takes money for something of this duty; a negative amount gives it back. */
+  private charge(p: PlayerState, duty: RoleMask, amount: number): void {
+    if (this.theatre) this.theatre.charge(p, duty, amount);
+    else p.credits -= amount;
   }
 
   /** True when a seat holding `roles` may command this unit (its duty, design (b) entity checks). */
@@ -2700,7 +2808,7 @@ export class Simulation {
   private cmdSetRally(player: PlayerState, cmd: SetRallyCommand, roles: RoleMask): void {
     const mil = (roles & ROLE_MILITARY) !== 0;
     const mining = (roles & ROLE_MINING) !== 0;
-    if (!mil && !mining) return;
+    if (!mil && !mining && !this.theatre) return;
     const target = cmd.target === null ? null : this.validTile(cmd.target) ? { x: cmd.target.x, y: cmd.target.y } : undefined;
     if (target === undefined || !Array.isArray(cmd.structureIds)) return;
     const seen = new Set<number>();
@@ -2711,7 +2819,8 @@ export class Simulation {
       const e = this.byId.get(id);
       if (!e || e.kind !== 'structure' || e.ownerId !== player.id || e.hp <= 0) continue;
       if (!player.techTree.structures[e.typeId]?.productionQueue) continue;
-      if (mil) {
+      if (this.theatre && !this.producedAt(player, e).some((id) => (unitDuty(player.techTree.units[id]) & roles) !== 0)) continue;
+      if (mil || this.theatre) {
         e.rallyPoint = target ? { x: target.x, y: target.y } : null;
         if (mining) e.miningRally = null;
       } else {
@@ -2736,6 +2845,7 @@ export class Simulation {
   }
 
   private mayRepair(player: PlayerState, e: Entity, roles: RoleMask): boolean {
+    if (this.theatre) return (structureDuty(player.techTree.structures[e.typeId]) & roles) !== 0;
     if ((roles & ROLE_PREMIER) !== 0) return true;
     if ((roles & ROLE_MINING) === 0) return false;
     if (this.isTechStructure(e)) return true;
@@ -2748,7 +2858,7 @@ export class Simulation {
     if (e.kind !== 'structure' || e.hp <= 0 || this.isTechStructure(e)) return 0;
     const p = this.playersById.get(e.ownerId);
     const def = p?.techTree.structures[e.typeId];
-    if (!def) return 0;
+    if (!p || !def || (this.theatre && !this.theatre.mayBeSold(p, e))) return 0;
     // Cancel a foundation: refund scaled by its remaining hp (an undamaged cancel refunds in full),
     // so a foundation is not a free damage sponge / wall sold back just before it falls.
     if (!e.complete) return Math.floor((def.cost * e.hp) / Math.max(1, e.maxHp));
@@ -2776,12 +2886,13 @@ export class Simulation {
     if (!isInt(cmd.structureId)) return;
     const e = this.byId.get(cmd.structureId);
     if (!e || e.kind !== 'structure' || e.ownerId !== player.id || e.hp <= 0 || this.isTechStructure(e)) return;
-    if (this.isGuarded(player)) {
+    if (this.theatre && !this.theatre.mayBeSold(player, e)) return;
+    if (this.isGuarded(player) && !this.theatre) {
       if (player.lastSellTick >= 0 && this.st.tick - player.lastSellTick < SELL_INTERVAL) return;
       if (player.techTree.structures[e.typeId]?.role === 'construction' && this.countLiveRole(player, 'construction') <= 1) return;
     }
     player.lastSellTick = this.st.tick;
-    player.credits += this.sellValue(e);
+    this.charge(player, structureDuty(player.techTree.structures[e.typeId]), -this.sellValue(e));
     e.repairing = false;
     e.hp = 0; // removed (footprint freed, paid production refunded) in removeDead at the end of this tick
   }
@@ -2819,8 +2930,8 @@ export class Simulation {
       // exactly REPAIR_COST_PCT% of the structure cost, with no per-step rounding loss.
       const total = applyPct(def.cost, REPAIR_COST_PCT);
       const cost = Math.floor((total * (e.hp + heal)) / e.maxHp) - Math.floor((total * e.hp) / e.maxHp);
-      if (p.credits < cost) continue; // wait for funds, keep the order
-      p.credits -= cost;
+      if (this.funds(p, structureDuty(def)) < cost) continue; // wait for funds, keep the order
+      this.charge(p, structureDuty(def), cost);
       e.hp += heal;
       if (e.hp >= e.maxHp) {
         e.hp = e.maxHp;
@@ -2883,13 +2994,13 @@ export class Simulation {
       const heal = Math.min(e.maxHp - e.hp, Math.max(1, Math.floor((e.maxHp * REPAIR_HP_PERMILLE) / 1000)));
       const total = applyPct(def.cost, REPAIR_COST_PCT);
       const cost = Math.floor((total * (e.hp + heal)) / e.maxHp) - Math.floor((total * e.hp) / e.maxHp);
-      if (p.credits < cost) continue;
+      if (this.funds(p, unitDuty(def)) < cost) continue;
       const hasRefinery = refining!.has(p.id);
-      if (!(hasRefinery && harvesting!.has(p.id))) {
+      if (!this.theatre && !(hasRefinery && harvesting!.has(p.id))) {
         const floor = hasRefinery ? this.cheapestHarvesterCost(p) : this.cheapestRefineryCost(p);
         if (p.credits - cost < floor) continue;
       }
-      p.credits -= cost;
+      this.charge(p, unitDuty(def), cost);
       e.hp += heal;
       e.repairing = e.hp < e.maxHp;
     }
@@ -3008,7 +3119,7 @@ export class Simulation {
     if (!hasOwn(player.techTree.units, cmd.unitTypeId)) return;
     const udef = player.techTree.units[cmd.unitTypeId];
     if ((unitDuty(udef) & roles) === 0) return; // only a seat that may command the unit queues it
-    if (!sdef || !sdef.productionQueue || sdef.productionQueue !== udef.producedBy) return;
+    if (!sdef || !this.produces(player, producer, udef)) return;
     if (this.missingPrereqs(player, udef.prerequisites).length) return;
     const queue = producer.productionQueue;
     let room = MAX_PRODUCTION_QUEUE - queue.length;
@@ -3017,7 +3128,7 @@ export class Simulation {
       let mine = 0;
       for (const si of producer.productionSeats) if (si === seatIndex) mine++;
       room = Math.min(room, MAX_QUEUED_PER_SEAT - mine);
-      if ((unitDuty(udef) & ROLE_MILITARY) === 0) {
+      if (!this.theatre && (unitDuty(udef) & ROLE_MILITARY) === 0) {
         at = producer.productionActive ? 1 : 0;
         while (at < queue.length && this.isPriorityItem(player, queue[at])) at++;
       }
@@ -3065,7 +3176,8 @@ export class Simulation {
     const producer = this.byId.get(cmd.producerId);
     if (!producer || producer.kind !== 'structure' || producer.ownerId !== player.id || producer.hp <= 0) return;
     const q = producer.productionQueue;
-    const may = (k: number) => producer.productionSeats[k] === seatIndex || (roles & (ROLE_PREMIER | ROLE_PRESIDENT)) !== 0;
+    const over = (k: number) => (this.theatre ? unitDuty(player.techTree.units[q[k]]) : ROLE_PREMIER | ROLE_PRESIDENT);
+    const may = (k: number) => producer.productionSeats[k] === seatIndex || (roles & over(k)) !== 0;
     let i = cmd.index;
     if (typeof cmd.unitTypeId === 'string') {
       // Resolve at execution time: the queue may have moved since the client picked the index
@@ -3084,7 +3196,7 @@ export class Simulation {
     if (!may(i)) return;
     if (i === 0 && producer.productionActive) {
       const id = producer.productionQueue[0];
-      if (hasOwn(player.techTree.units, id)) player.credits += player.techTree.units[id].cost;
+      if (hasOwn(player.techTree.units, id)) this.charge(player, unitDuty(player.techTree.units[id]), -player.techTree.units[id].cost);
       producer.productionActive = false;
       producer.productionProgress = 0;
     }
@@ -3109,8 +3221,9 @@ export class Simulation {
     }
     if ((structureDuty(def) & roles) === 0) return; // structure duty (design (c))
     if (this.placementError(player, def, x, y) !== null) return;
-    player.credits -= def.cost;
-    this.placeStructure(player, def, x, y, def.buildTimeTicks <= 0);
+    this.charge(player, structureDuty(def), def.cost);
+    const built = this.placeStructure(player, def, x, y, def.buildTimeTicks <= 0);
+    this.theatre?.bought(player, built);
     player.structuresBuilt++;
   }
 
@@ -3149,12 +3262,24 @@ export class Simulation {
     return missing;
   }
 
-  /** Own completed structure with the matching productionQueue and the shortest queue (ties: lowest id). */
-  private pickProducer(p: PlayerState, queue: string): Entity | null {
+  /** Whether this structure builds that unit. */
+  private produces(p: PlayerState, e: Entity, unit: ResolvedUnit): boolean {
+    const queue = p.techTree.structures[e.typeId]?.productionQueue;
+    return this.theatre ? this.producedAt(p, e).includes(unit.id) : !!queue && queue === unit.producedBy;
+  }
+
+  /** In a theatre: what this base builds. An air base in a state that opened it also takes in ground forces. */
+  producedAt(p: PlayerState, e: Readonly<Entity>): readonly UnitTypeId[] {
+    const abroad = this.theatre?.isAbroad(p, Math.floor(e.x / S), Math.floor(e.y / S)) ? THEATRE_BUILDS_ABROAD[e.typeId] : undefined;
+    return abroad ?? p.techTree.builds?.[e.typeId] ?? [];
+  }
+
+  /** Own completed structure that builds this unit, with the shortest queue (ties: lowest id). */
+  private pickProducer(p: PlayerState, unit: ResolvedUnit): Entity | null {
     let best: Entity | null = null;
     for (const e of this.st.entities) {
       if (e.kind !== 'structure' || e.ownerId !== p.id || !e.complete || e.hp <= 0) continue;
-      if (p.techTree.structures[e.typeId]?.productionQueue !== queue) continue;
+      if (!this.produces(p, e, unit)) continue;
       if (!best || e.productionQueue.length < best.productionQueue.length) best = e;
     }
     return best;
@@ -3166,7 +3291,7 @@ export class Simulation {
 
   /** Terrain + overlap check. Own units on the footprint are allowed (they get pushed out). */
   private footprintError(
-    p: PlayerState,
+    placer: PlayerId,
     x: number,
     y: number,
     w: number,
@@ -3187,7 +3312,7 @@ export class Simulation {
       }
     }
     for (const e of st.entities) {
-      if (e.kind !== 'unit' || e.hp <= 0 || e.id === ignoreId || e.layer === 'air' || this.placementFriendly(p.id, e.ownerId) || e.transportId !== null) continue;
+      if (e.kind !== 'unit' || e.hp <= 0 || e.id === ignoreId || e.layer === 'air' || this.placementFriendly(placer, e.ownerId) || e.transportId !== null) continue;
       if (unitBlocks && !unitBlocks(e)) continue;
       const tx = Math.floor(e.x / S);
       const ty = Math.floor(e.y / S);
@@ -3205,16 +3330,17 @@ export class Simulation {
     ignoreFunds = false,
   ): string | null {
     if (!def.buildable) return 'Not buildable';
-    if (!this.hasCompletedRole(p, 'construction')) return 'Requires Construction Yard';
+    if (!this.theatre && !this.hasCompletedRole(p, 'construction')) return 'Requires Construction Yard';
     if (this.missingPrereqs(p, def.prerequisites).length) return 'Missing prerequisites';
-    if (!ignoreFunds && p.credits < def.cost) return 'Insufficient funds';
+    if (!ignoreFunds && this.funds(p, structureDuty(def)) < def.cost) return 'Insufficient funds';
     const w = def.footprint.w;
     const h = def.footprint.h;
-    const fe = this.footprintError(p, x, y, w, h, -1, unitBlocks, def.placement === 'water');
+    const fe = this.footprintError(p.id, x, y, w, h, -1, unitBlocks, def.placement === 'water');
     if (fe) return fe;
     // SIM_VERSION 43 (playtest 7): never close the last gap around a pocket of ground (a harvester,
     // the MCV and infantry sat walled in for 4 minutes with funds frozen and nothing on screen).
     if (def.placement !== 'water' && this.sealsPocket(x, y, w, h)) return 'Would wall in your base: leave a gap';
+    if (this.theatre) return this.theatre.placementError(p, x, y, w, h);
     // Proximity: gap between footprints within the anchor's radius for some own COMPLETED structure
     // (Construction Yards reach further; foundations under construction are not anchors, so a base
     // cannot creep tick by tick).
@@ -3350,7 +3476,7 @@ export class Simulation {
       }
     }
     if (!mcv) return null;
-    if (this.footprintError(p, x, y, w, h, mcv.id, unitBlocks) !== null) return null;
+    if (this.footprintError(p.id, x, y, w, h, mcv.id, unitBlocks) !== null) return null;
     // SIM_VERSION 46 (polish loop 37): a deploy obeys the same pocket rule as placementError (a
     // relocated MCV unpacking into the last gap of a frame sealed units inside it).
     if (def.placement !== 'water' && this.sealsPocket(x, y, w, h)) return null;
@@ -3367,7 +3493,7 @@ export class Simulation {
       const tx = Math.floor(e.x / S);
       const ty = Math.floor(e.y / S);
       if (tx >= x && tx < x + w && ty >= y && ty < y + h) {
-        if (this.footprintError(p, x, y, w, h, e.id, unitBlocks) === null) return 'Would wall in your base: leave a gap';
+        if (this.footprintError(p.id, x, y, w, h, e.id, unitBlocks) === null) return 'Would wall in your base: leave a gap';
         break;
       }
     }
@@ -3453,7 +3579,7 @@ export class Simulation {
     return e;
   }
 
-  private placeStructure(p: PlayerState, def: ResolvedStructure, x: number, y: number, complete: boolean): Entity {
+  private placeStructure(p: Pick<PlayerState, 'id'>, def: ResolvedStructure, x: number, y: number, complete: boolean): Entity {
     const e = this.baseEntity(p, 'structure', def.id);
     e.x = e.prevX = x * S;
     e.y = e.prevY = y * S;
@@ -3523,7 +3649,8 @@ export class Simulation {
         this.clearPath(u);
       }
     }
-    if (complete) this.onStructureComplete(p, e);
+    const owner = this.playersById.get(p.id);
+    if (complete && owner) this.onStructureComplete(owner, e);
     return e;
   }
 
@@ -3534,7 +3661,22 @@ export class Simulation {
     }
   }
 
-  private spawnUnitNear(p: PlayerState, def: ResolvedUnit, near: Entity): Entity {
+  /** A new unit of this type with whatever comes aboard: beside a building, or at a tile. */
+  private produce(p: PlayerState, def: ResolvedUnit, at: Entity | TilePos): Entity {
+    const near = 'ownerId' in at ? at : { x: at.x * S, y: at.y * S, tileW: 1, tileH: 1 };
+    const e = this.spawnUnitNear(p, def.carries ? p.techTree.units.hover_transport : def, near);
+    for (const { unitTypeId, count } of def.carries ?? []) {
+      for (let k = 0; k < count; k++) {
+        const rider = this.spawnUnitNear(p, p.techTree.units[unitTypeId], near);
+        rider.transportId = e.id;
+        rider.x = rider.prevX = e.x;
+        rider.y = rider.prevY = e.y;
+      }
+    }
+    return e;
+  }
+
+  private spawnUnitNear(p: PlayerState, def: ResolvedUnit, near: Pick<Entity, 'x' | 'y' | 'tileW' | 'tileH'>): Entity {
     const air = def.category === 'aircraft';
     const naval = def.movement === 'naval';
     const ntx = Math.floor(near.x / S);
@@ -3729,8 +3871,9 @@ export class Simulation {
         if (e.productionActive && e.productionQueue.length) {
           const owner = this.playersById.get(e.ownerId);
           const paid = owner && hasOwn(owner.techTree.units, e.productionQueue[0]) ? owner.techTree.units[e.productionQueue[0]] : undefined;
-          if (owner && paid) owner.credits += paid.cost;
+          if (owner && paid) this.charge(owner, unitDuty(paid), -paid.cost);
         }
+        this.theatre?.removed(e);
         e.productionQueue = [];
         e.productionSeats = [];
         e.productionActive = false;
@@ -3773,7 +3916,7 @@ export class Simulation {
         }
         continue;
       }
-      if (e.productionQueue.length === 0) continue;
+      if (e.productionQueue.length === 0 || (this.theatre && isDown(e))) continue;
       const udef = hasOwn(p.techTree.units, e.productionQueue[0]) ? p.techTree.units[e.productionQueue[0]] : undefined;
       if (!udef) {
         e.productionQueue.shift();
@@ -3782,7 +3925,7 @@ export class Simulation {
       }
       if (this.missingPrereqs(p, udef.prerequisites).length) {
         // A prerequisite was lost after queueing: drop the item and refund it if already paid.
-        if (e.productionActive) p.credits += udef.cost;
+        if (e.productionActive) this.charge(p, unitDuty(udef), -udef.cost);
         e.productionQueue.shift();
         e.productionSeats.shift();
         e.productionActive = false;
@@ -3790,14 +3933,15 @@ export class Simulation {
         continue;
       }
       if (!e.productionActive) {
-        if (p.credits < udef.cost) continue; // wait for funds
-        p.credits -= udef.cost;
+        if (this.funds(p, unitDuty(udef)) < udef.cost) continue; // wait for funds
+        if (this.theatre && !this.hasRoomFor(p, udef)) continue;
+        this.charge(p, unitDuty(udef), udef.cost);
         e.productionActive = true;
         e.productionProgress = 0;
       }
-      if (this.canProgress(p)) e.productionProgress++;
+      if (this.canProgress(p)) e.productionProgress += this.theatre?.buildStep(p, unitDuty(udef)) ?? 1;
       if (e.productionProgress >= udef.buildTimeTicks) {
-        const unit = this.spawnUnitNear(p, udef, e);
+        const unit = this.produce(p, udef, e);
         // Harvesters keep their automation (they ignore both rallies); non-harvester MINING-duty
         // units head for Mining Command's rally when set, everything else for the producer rally.
         const rally = e.miningRally && (unitDuty(udef) & ROLE_MINING) !== 0 ? e.miningRally : e.rallyPoint;
@@ -3815,6 +3959,18 @@ export class Simulation {
         e.productionProgress = 0;
       }
     }
+  }
+
+  /** In a theatre a side has at most MAX_UNITS_PER_SIDE units, those aboard and in production included. */
+  private hasRoomFor(p: PlayerState, unit: ResolvedUnit): boolean {
+    const size = (u: ResolvedUnit | undefined) => 1 + (u?.carries?.reduce((n, c) => n + c.count, 0) ?? 0);
+    let n = size(unit);
+    for (const e of this.st.entities) {
+      if (e.ownerId !== p.id || e.hp <= 0) continue;
+      if (e.kind === 'unit') n++;
+      else if (e.productionActive) n += size(p.techTree.units[e.productionQueue[0]]);
+    }
+    return n <= MAX_UNITS_PER_SIDE;
   }
 
   // =========================================================================

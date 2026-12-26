@@ -62,6 +62,7 @@ import { COUNTRY_MAP_IDS, getMapCatalogEntry } from '@/config/maps';
 import { Terrain } from '../types';
 import { checkGolden, recordGolden } from './golden';
 import { checkContentHash } from './contentHash';
+import { checkTheatreSeats } from './theatreSeats';
 import { checkHostility } from './hostility';
 import { checkAlliances } from './alliances';
 import { checkAllianceEffects } from './allianceEffects';
@@ -420,6 +421,7 @@ const PARTS: readonly (readonly [string, () => void])[] = [
   ['attackMoveTurnsAround', checkAttackMoveTurnsAround],
   ['placementHint', checkPlacementHint],
   ['rallyAttack', checkRallyAttack],
+  ['theatreSeats', checkTheatreSeats],
   ['golden', checkGolden],
 ];
 

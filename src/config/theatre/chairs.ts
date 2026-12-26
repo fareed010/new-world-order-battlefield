@@ -54,6 +54,9 @@ export const CHAIR_OFFER: readonly number[] = Object.freeze([
 /** The six services that get a share of the income, in the order of SET_BUDGET.shares. */
 export const SERVICE_CHAIRS: readonly number[] = Object.freeze([CHAIR_DEFENCE, CHAIR_GROUND, CHAIR_NAVY, CHAIR_AIR, CHAIR_SPECIAL, CHAIR_INTEL]);
 
+/** The Finance Minister's place in every list by chair index: his money is the treasury, PlayerState.credits. */
+export const TREASURY_INDEX = 2;
+
 /** People one side can seat, and the seats in its config with the bot's. */
 export const PEOPLE_PER_SIDE = 8;
 export const SEATS_PER_SIDE = PEOPLE_PER_SIDE + 1;

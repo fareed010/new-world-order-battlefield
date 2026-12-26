@@ -70,7 +70,7 @@ export const PROVING: TheatreDefinition = {
     { id: 'post_coast', name: 'Coast Post', typeId: 'sea_post', x: 52, y: 90, owner: 'iran', stateId: null },
     { id: 'kwt_air', name: 'Kuwait air base', typeId: 'air_base', x: 32, y: 68, owner: null, stateId: 'kwt' },
     { id: 'kwt_sea', name: 'Kuwait harbour', typeId: 'naval_base', x: 20, y: 78, owner: null, stateId: 'kwt' },
-    { id: 'irq_air', name: 'Iraq air base', typeId: 'air_base', x: 24, y: 34, owner: null, stateId: 'irq' },
+    { id: 'irq_air', name: 'Iraq air base', typeId: 'air_base', x: 20, y: 34, owner: null, stateId: 'irq' },
     { id: 'omn_air', name: 'Oman air base', typeId: 'air_base', x: 100, y: 106, owner: null, stateId: 'omn' },
     { id: 'omn_sea', name: 'Oman harbour', typeId: 'naval_base', x: 78, y: 108, owner: null, stateId: 'omn' },
   ],
