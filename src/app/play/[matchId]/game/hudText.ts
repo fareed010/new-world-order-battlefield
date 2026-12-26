@@ -569,6 +569,8 @@ export function connectionLostCopy(
       };
     case 'SEAT_IN_USE':
       return { title: 'Playing in another tab', body: 'This battle is open in another tab or window. Carry on there.', action: 'none' };
+    case 'KICKED':
+      return { title: 'You were removed', body: 'The others in this battle asked that you leave. A bot took your chair.', action: 'play' };
     case 'PROTOCOL_MISMATCH':
     case 'VERSION_MISMATCH':
       return { title: 'Game updated', body: 'A new version of the game is out. Reload the page to keep playing.', action: 'reload' };
