@@ -34,6 +34,7 @@ import {
   type ClientMessage,
   type CodeStatus,
   type CodeBriefing,
+  type CountryId,
   type ErrorCode,
   type ErrorMsg,
   type GameCommandInput,
@@ -43,7 +44,9 @@ import {
   type OpenMatch,
   type PlayerId,
   type RoomSettings,
+  type SeatWish,
   type ServerMessage,
+  type TheatreId,
   type TickMsg,
   type WaitingMsg,
 } from '@/shared/types';
@@ -161,6 +164,13 @@ export interface StoredRejoin {
    * (playtest 12: it was cleared, and a reload said 'Could not reconnect'). Never offered as a running seat.
    */
   finished?: true;
+  /** World Crisis: who sat there. Once the seat is given up the person joins the running match again under this name, on this side. */
+  again?: CrisisReturn;
+}
+
+interface CrisisReturn {
+  name: string;
+  countryId: CountryId;
 }
 
 const EMPTY: RelaySnapshot = {
@@ -307,7 +317,11 @@ export class RelayClient {
   /** A waiting-briefing REJOIN (rejoinLobby) awaits its answer: a refusal is not a lost match. */
   private lobbyRejoinPending = false;
   /** joinRoom() tried the seat held before a reload first: a refusal joins the room as a new seat. */
-  private lobbyJoinFallback: { matchId: string; name: string } | null = null;
+  private lobbyJoinFallback: ({ matchId: string; name: string } & SeatWish) | null = null;
+  /** See StoredRejoin.again; null outside a crisis and once it was tried. */
+  private again: CrisisReturn | null = null;
+  /** The refused REJOIN whose player is joining the crisis again: shown when that is refused too. */
+  private refusedRejoin: ErrorMsg | null = null;
   /** The pending briefing REJOIN (re-sent on SEAT_IN_USE / RATE_LIMITED), its retries left and timer. */
   private lobbyRejoin: { matchId: string; seat: PlayerId; token: string } | null = null;
   private lobbyRejoinLeft = 0;
@@ -679,11 +693,16 @@ export class RelayClient {
         return;
       }
       this.stopResume();
+      this.refusedRejoin = null;
       // A page-reload restore that never reached the relay for the whole hold: the seat is released.
       if (this.snapshot.restoring) {
         clearRejoin();
         this.update({ restoring: null });
       }
+    }
+    if (this.refusedRejoin) {
+      this.update({ restoring: null, lastError: this.refusedRejoin });
+      this.refusedRejoin = null;
     }
     this.update({ status: 'closed', pingMs: null });
   }
@@ -875,6 +894,8 @@ export class RelayClient {
     // a dead earlier socket's id, and Regroup then opened a second socket). Else WELCOME sets it.
     this.rejoinWelcome = idleOpen ? { id: this.snapshot.playerId!, token: this.reconnectToken } : null;
     this.reconnectToken = stored.token;
+    this.again = stored.again ?? null;
+    this.refusedRejoin = null;
     this.lastTickSeen = -1;
     this.lastSubmitTick = -1;
     this.resumeMode = 'rejoin';
@@ -906,7 +927,27 @@ export class RelayClient {
     const m = this.snapshot.match;
     const seat = this.resumeSeat?.seat ?? this.snapshot.playerId;
     if (!m || !seat || !this.reconnectToken || this.matchFinished) return;
-    saveRejoin({ matchId: m.matchId, seat, token: this.reconnectToken, savedAt: Date.now() });
+    this.rememberSeat(m.matchId, seat, this.reconnectToken);
+  }
+
+  /** The running match is lost for this client: `error` says why. */
+  private loseMatch(error: ErrorMsg) {
+    this.stopResume();
+    this.refusedRejoin = null;
+    this.pendingReports = [];
+    this.reconnectToken = null;
+    clearRejoin();
+    this.update({ status: 'closed', lastError: error, restoring: null });
+    this.ws?.close();
+  }
+
+  private rememberSeat(matchId: string, seat: PlayerId, token: string) {
+    saveRejoin({ matchId, seat, token, savedAt: Date.now(), ...(this.again ? { again: this.again } : {}) });
+  }
+
+  private crisisReturn(config: MatchConfig, lobby: LobbyState | null, seat: PlayerId | null): CrisisReturn | null {
+    const me = config.theatre === undefined ? undefined : lobby?.players.find((p) => p.id === seat);
+    return me?.countryId ? { name: me.name, countryId: me.countryId } : null;
   }
 
   private sendRejoin() {
@@ -1088,29 +1129,30 @@ export class RelayClient {
    * it, playtest 6), take that seat back first (same id, nation and host rights); a refusal falls back
    * to joining as a new seat.
    */
-  joinRoom(matchId: string, name: string) {
+  joinRoom(matchId: string, name: string, wish: SeatWish = {}) {
     const code = matchId.trim().toUpperCase();
     const held = peekLobbySeat();
     if (held && held.matchId === code && !this.snapshot.lobby) {
       takeLobbySeat();
-      this.lobbyJoinFallback = { matchId: code, name };
+      this.lobbyJoinFallback = { matchId: code, name, ...wish };
       this.rejoinLobby(code, held.seat, held.token);
       return;
     }
-    this.send({ type: 'JOIN_ROOM', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, matchId: code, name });
+    this.send({ type: 'JOIN_ROOM', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, matchId: code, name, ...wish });
   }
 
   /**
    * Join the best open quick-play room, or open a listed one (atomic on the relay, D13). A briefing seat
    * this tab held before a reload goes along: the relay hands it back instead of seating a second copy.
    */
-  quickPlay(name: string) {
+  quickPlay(name: string, wish: SeatWish & { theatre?: TheatreId } = {}) {
     const held = takeLobbySeat();
     this.send({
       type: 'QUICK_PLAY',
       protocolVersion: PROTOCOL_VERSION,
       contentHash: SIM_CONTENT_HASH,
       name,
+      ...wish,
       ...(held ? { held: { matchId: held.matchId, seat: held.seat, token: held.token } } : {}),
     });
   }
@@ -1161,8 +1203,8 @@ export class RelayClient {
   }
 
   /** Join a listed room by its opaque listing id. */
-  joinListed(listingId: string, name: string) {
-    this.send({ type: 'JOIN_LISTED', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, listingId, name });
+  joinListed(listingId: string, name: string, wish: SeatWish = {}) {
+    this.send({ type: 'JOIN_LISTED', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, listingId, name, ...wish });
   }
 
   /** Host: list or unlist the room in Matches (sugar for UPDATE_SETTINGS). */
@@ -1374,7 +1416,9 @@ export class RelayClient {
         for (const w of this.openWaiters.splice(0)) w();
         break;
       case 'REJOINED': {
-        const restoring = !this.leaveAfterRejoin && !this.snapshot.match && this.snapshot.restoring === msg.config.matchId;
+        // A join that led into a running crisis: a new seat whose whole match is replayed, like after a reload.
+        const joined = msg.joined === true && !this.leaveAfterRejoin;
+        const restoring = joined || (!this.leaveAfterRejoin && !this.snapshot.match && this.snapshot.restoring === msg.config.matchId);
         const leaving = this.leaveAfterRejoin || (!this.snapshot.match && !restoring);
         this.stopResume();
         this.rejoinWelcome = null; // the seat is back: no stale connection identity to adopt later
@@ -1390,7 +1434,17 @@ export class RelayClient {
           for (const w of this.openWaiters.splice(0)) w();
           break;
         }
-        saveRejoin({ matchId: msg.config.matchId, seat: msg.playerId, token: msg.reconnectToken, savedAt: Date.now() });
+        this.again = this.crisisReturn(msg.config, msg.lobby, msg.playerId);
+        this.refusedRejoin = null;
+        this.rememberSeat(msg.config.matchId, msg.playerId, msg.reconnectToken);
+        if (joined) {
+          clearLastRoom();
+          this.pendingReports = [];
+          this.freshPlayerId = null;
+          this.finishedSeat = null;
+          this.resetReplay();
+          this.update({ chat: [], lastError: null, endedAway: null, endedSeen: false, regroupWaiting: null });
+        }
         // Ticks below nextTick are broadcast already and the relay holds this seat's submissions
         // through heldThrough: the replayed past is not submitted or acked again (polish loop 30: a
         // parked seat's resume re-submitted every replayed tick, hundreds of 'already broadcast'
@@ -1511,7 +1565,8 @@ export class RelayClient {
         if (msg.reconnectToken) this.reconnectToken = msg.reconnectToken;
         this.update({ match: msg.config, waiting: null, desyncTick: null, pings: [], restoring: null, endedAway: null, endedSeen: false, regroupWaiting: null });
         if (this.reconnectToken && this.snapshot.playerId) {
-          saveRejoin({ matchId: msg.config.matchId, seat: this.snapshot.playerId, token: this.reconnectToken, savedAt: Date.now() });
+          this.again = this.crisisReturn(msg.config, this.snapshot.lobby, this.snapshot.playerId);
+          this.rememberSeat(msg.config.matchId, this.snapshot.playerId, this.reconnectToken);
         }
         saveMatchSession({
           matchId: msg.config.matchId,
@@ -1542,6 +1597,10 @@ export class RelayClient {
         // a dropped-command notice) is no answer to it, and releasing then sent the old match's traffic
         // into the new briefing (polish loops 46, 49).
         if (msg.re !== undefined && ROOM_MOVES.has(msg.re)) this.releaseHeldLockstep();
+        if (this.refusedRejoin && msg.re === 'JOIN_ROOM') {
+          this.loseMatch(this.refusedRejoin);
+          break;
+        }
         // A refused briefing REJOIN: this connection stays up and the lobby relink joins as a new seat.
         if (this.lobbyRejoinPending) {
           this.lobbyRejoinPending = false;
@@ -1562,7 +1621,7 @@ export class RelayClient {
           this.lobbyJoinFallback = null;
           if (fallback && msg.code !== 'PROTOCOL_MISMATCH' && msg.code !== 'VERSION_MISMATCH') {
             // The held seat is gone (grace over): join as a new seat; the refusal is not news.
-            this.send({ type: 'JOIN_ROOM', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, matchId: fallback.matchId, name: fallback.name });
+            this.send({ type: 'JOIN_ROOM', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, ...fallback });
             return;
           }
           this.update({ lastError: msg });
@@ -1632,12 +1691,20 @@ export class RelayClient {
             if (!this.snapshot.match) this.freshPlayerId = null;
             break;
           }
-          this.stopResume();
-          this.pendingReports = [];
-          this.reconnectToken = null;
-          clearRejoin();
-          this.update({ status: 'closed', lastError: msg, restoring: null });
-          this.ws?.close();
+          const again = msg.code === 'REJOIN_FAILED' && !msg.gone && !this.leaveAfterRejoin ? this.again : null;
+          const matchId = this.resumeSeat?.matchId;
+          if (again && matchId) {
+            // The bots have his chairs by now, but a crisis takes people in while it runs.
+            this.stopResume();
+            this.again = null;
+            this.refusedRejoin = msg;
+            this.pendingReports = [];
+            this.reconnectToken = this.rejoinWelcome?.token ?? null;
+            this.rejoinWelcome = null;
+            this.send({ type: 'JOIN_ROOM', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, matchId, ...again });
+            break;
+          }
+          this.loseMatch(msg);
           break;
         }
         // Kicked by the host (M2.6): the relay already removed this seat from the room.

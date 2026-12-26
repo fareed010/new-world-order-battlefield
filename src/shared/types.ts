@@ -1594,6 +1594,8 @@ export interface RejoinedMsg {
    * seat's orders).
    */
   heldThrough?: Tick;
+  /** The answer to a JOIN_ROOM, JOIN_LISTED or QUICK_PLAY that led into a running World Crisis: a new seat, and every tick from 0 follows. */
+  joined?: true;
 }
 
 /**

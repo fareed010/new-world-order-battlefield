@@ -563,6 +563,42 @@ async function main() {
     assert(a2.restoreSeat(matchId) === false, 'nothing left to restore');
   }, { now: () => now, stallMs: 0 }); // b's idle test client is not stall-dropped during the hold
 
+  await test('World Crisis: a join leads into the running match, and so does coming back after the seat was given up', async (relay) => {
+    const a = client();
+    const b = client();
+    await a.connect();
+    await b.connect();
+    a.createRoom('A', { theatre: 'proving', listed: true });
+    await settle();
+    a.send({ type: 'SET_READY', ready: true });
+    await settle();
+    const match = a.getSnapshot().match;
+    assert(match?.theatre === 'proving', 'one person starts a crisis');
+    b.quickPlay('B', { theatre: 'proving' });
+    await settle();
+    const first = b.getSnapshot();
+    const seatOf = (id: string | null) => match.seats!.find((s) => s.id === id);
+    assert(first.match?.matchId === match.matchId && seatOf(first.playerId)?.vacant && seatOf(first.playerId)?.nationId === 'n-iran', 'the newcomer has a seat of the other side');
+    assert(b.replayThrough >= 0 && b.drainTicks()[0]?.tick === 0, 'and gets the match from its first tick');
+    for (const byReload of [false, true]) {
+      net.up = false;
+      if (byReload) reload(b);
+      else socketOf(b).server!.terminate();
+      await settle();
+      now += 4_000;
+      relay.sweep();
+      now += PARKED_HOLD_MS + 1;
+      relay.sweep();
+      net.up = true;
+      const back = byReload ? client() : b;
+      if (byReload) assert(back.restoreSeat(match.matchId), 'restore attempted');
+      await settle(120);
+      const snap = back.getSnapshot();
+      assert(snap.match?.matchId === match.matchId && snap.lastError === null && snap.restoring === null && snap.status === 'open', `back in the match (${byReload ? 'reload' : 'drop'}: ${snap.status}, ${snap.lastError?.message})`);
+      assert(seatOf(snap.playerId)?.nationId === 'n-iran' && snap.lobby?.players.some((p) => p.id === snap.playerId && p.name === 'B'), 'on his side and under his name');
+    }
+  }, { testTheatres: true, now: () => now, stallMs: 0 });
+
   await test('playtest 9: a reload during a network blip keeps redialling past 6 attempts and then reclaims the seat', async () => {
     const { a } = await startMatch();
     const matchId = a.getSnapshot().match!.matchId;

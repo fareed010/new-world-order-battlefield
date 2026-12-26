@@ -55,20 +55,26 @@ import { COUNTRY_IDS, isCountryId, isPartnerId, isPlayableCountryId } from '../s
 import { blocOf, isPartnerEligible } from '../src/config/blocs';
 import {
   ALL_ROLES,
+  CABINET_ROLES,
   MAX_SEATS_PER_NATION,
   ROLE_PRESIDENT,
   commandAllowed,
   effectiveRoles,
+  isRoleCommand,
   isRoleMask,
   isSingleRole,
   maxClaimable,
+  reduceIdle,
   reduceRoles,
-  type RoleCommand,
+  roleSetOf,
+  IDLE_CHECK_TICKS,
   type RoleSeat,
+  type RoleSet,
 } from '../src/shared/roles';
 import { SIM_CONTENT_HASH, matchesContentHash } from '../src/shared/contentHash';
 import { aiDisplayName } from '../src/shared/aiNames';
-import { validShares } from '../src/config/theatre/rules';
+import { JOIN_UNTIL_TICK, SEATS_PER_SIDE, getTheatre, matchConfigFor, validShares, type TheatreDefinition } from '../src/config/theatre';
+import { CRISIS_GRACE_MS, CRISIS_LAST_GRACE_DROP, CRISIS_STALL_MS, crisisSettings, crisisTheatre, isTheatreMap, settleChairs, sideFor } from './crisis';
 import { DEFAULT_MAP_ID, getMapCatalogEntry, isMapId } from '../src/config/maps/catalog';
 import {
   LiveFeed,
@@ -139,6 +145,7 @@ import {
   type RoomDiplomacy,
   type PartnerMode,
   type RoomSettings,
+  type SeatWish,
   type ServerMessage,
   type Tick,
   type TickMsg,
@@ -204,6 +211,11 @@ export interface RelayOptions {
    * Defaults to PARKED_HOLD_MS.
    */
   parkedHoldMs?: number;
+  /** The same two deadlines in a running World Crisis (server/crisis.ts), where the bots take over at once. */
+  crisisGraceMs?: number;
+  crisisStallMs?: number;
+  /** Admit rooms on the test theatre 'proving' (checks only). */
+  testTheatres?: boolean;
   /** Lobby mutation token bucket (M2.8). Defaults to LOBBY_BUCKET_CAPACITY per LOBBY_BUCKET_WINDOW_MS. */
   lobbyRateLimit?: { capacity: number; windowMs: number };
   /** LIST_MATCHES bucket (docs/player-flows.md 4.3): capacity, and ms per refilled token. */
@@ -824,8 +836,16 @@ interface Room {
   seatLeftAtTick: Map<PlayerId, Tick>;
   /** Nations an agreed `player_defeated` feed event named (the mirror's defeated flag). */
   defeated: Set<PlayerId>;
-  /** Seats a `#relay` SEAT_LEFT was injected for (at most once each). */
+  /** Seats out of the running match: a `#relay` SEAT_LEFT was injected (or the seat started vacant), and no SEAT_JOINED since. */
   seatLeft: Set<PlayerId>;
+  /**
+   * World Crisis: people on a seat that is out of the match and comes in with a `#relay` SEAT_JOINED once they have caught up:
+   * newcomers with the chair they asked for, and dropped people with the chairs they held.
+   */
+  joining: Map<PlayerId, { roles: number; name: string }>;
+  /** World Crisis: how often each seat's person lost the connection, and the seats whose person has submitted a tick. */
+  drops: Map<PlayerId, number>;
+  played: Set<PlayerId>;
   /** seq of the next relay-issued command (per room, increasing). */
   relaySeq: number;
   /** Seat id -> time (ms) of its last FORBIDDEN_ROLE notice. */
@@ -957,6 +977,16 @@ export function createRelay(options: RelayOptions): Relay {
   const graceMs = Math.max(0, options.disconnectGraceMs ?? DISCONNECT_GRACE_MS);
   const stallMs = Math.max(0, options.stallMs ?? STALL_MS);
   const parkedHoldMs = Math.max(0, options.parkedHoldMs ?? PARKED_HOLD_MS);
+  const crisisGraceMs = Math.max(0, options.crisisGraceMs ?? CRISIS_GRACE_MS);
+  const crisisStallMs = Math.max(1, options.crisisStallMs ?? CRISIS_STALL_MS);
+  const testTheatres = options.testTheatres ?? false;
+  /** The theatre of a World Crisis room, null for any other. */
+  const crisisOf = (room: Room): TheatreDefinition | null => (room.lobby.settings.theatre === null ? null : getTheatre(room.lobby.settings.theatre));
+  const runningCrisis = (room: Room): boolean => room.lobby.settings.theatre !== null && room.lobby.phase === 'in_game' && room.feed.finishedAt === null;
+  /** How long this seat is waited on after its socket dropped, and how long it may stay silent. */
+  const graceOf = (room: Room, id: PlayerId): number =>
+    !runningCrisis(room) ? graceMs : (room.drops.get(id) ?? 0) >= CRISIS_LAST_GRACE_DROP ? 0 : crisisGraceMs;
+  const stallOf = (room: Room, id: PlayerId): number => (runningCrisis(room) && room.played.has(id) ? crisisStallMs : stallMs);
   const tickHistoryCap = Math.max(1, Math.floor(options.tickHistoryCap ?? TICK_HISTORY_CAP));
   const tickHistoryTrim = Math.min(TICK_HISTORY_TRIM, tickHistoryCap);
   const tickPacing = options.tickPacing ?? true;
@@ -1192,6 +1222,7 @@ export function createRelay(options: RelayOptions): Relay {
   }
 
   function sanitizeSettings(base: RoomSettings, patch: Partial<RoomSettings> | undefined): RoomSettings {
+    if (base.theatre !== null) return { ...base, listed: typeof patch?.listed === 'boolean' ? patch.listed : base.listed };
     const next: RoomSettings = {
       maxPlayers: base.maxPlayers,
       mapId: base.mapId,
@@ -1210,7 +1241,7 @@ export function createRelay(options: RelayOptions): Relay {
     if (patch && Number.isInteger(patch.maxPlayers)) {
       next.maxPlayers = Math.min(MAX_PLAYERS_CAP, Math.max(1, patch.maxPlayers!));
     }
-    if (patch && isMapId(patch.mapId)) next.mapId = patch.mapId;
+    if (patch && isMapId(patch.mapId) && !isTheatreMap(patch.mapId)) next.mapId = patch.mapId;
     if (patch && (ROOM_DIPLOMACY_SETTINGS as readonly unknown[]).includes(patch.diplomacy)) {
       next.diplomacy = patch.diplomacy as RoomDiplomacy;
     }
@@ -1252,8 +1283,14 @@ export function createRelay(options: RelayOptions): Relay {
     return room.lobby.settings.aiNations.find((n) => n.countryId === countryId);
   }
 
-  /** A new room's settings: AI nations beyond the map's spawns (one kept for the host) are dropped. */
+  /** A new room's settings. The theatre is chosen here for good: its sides, seats and chairs fit no other kind of room. */
   function createSettings(patch: Partial<RoomSettings> | undefined, base: RoomSettings = DEFAULT_SETTINGS): RoomSettings {
+    const def = crisisTheatre(patch?.theatre ?? base.theatre, testTheatres);
+    return def ? crisisSettings(def, sanitizeSettings(base, patch)) : battleSettings(patch, base);
+  }
+
+  /** AI nations beyond the map's spawns (one kept for the host) are dropped. */
+  function battleSettings(patch: Partial<RoomSettings> | undefined, base: RoomSettings): RoomSettings {
     const settings = sanitizeSettings(base, patch);
     const spawns = getMapCatalogEntry(settings.mapId).maxPlayers;
     settings.aiNations = settings.aiNations.slice(0, Math.max(0, spawns - 1));
@@ -1312,6 +1349,8 @@ export function createRelay(options: RelayOptions): Relay {
    * then the AI nations (settings order) in the lowest slots the human nations leave free.
    */
   function matchNations(room: Room): Array<{ countryId: CountryId; slot: number; ai: AINationSetting | null }> {
+    const crisis = crisisOf(room);
+    if (crisis) return crisis.sides.map((side, slot) => ({ countryId: side.countryId, slot, ai: null }));
     const human = nationSlots(room);
     const used = new Set(human.values());
     const out = [...human].map(([countryId, slot]) => ({ countryId, slot, ai: null as AINationSetting | null }));
@@ -1323,6 +1362,20 @@ export function createRelay(options: RelayOptions): Relay {
       out.push({ countryId: ai.countryId, slot, ai });
     }
     return out.sort((a, b) => a.slot - b.slot);
+  }
+
+  /** A person in the briefing of a crisis always has a side: the wished one, else the one with fewer people. */
+  function seatInCrisis(room: Room, id: PlayerId, wish: SeatWish) {
+    const def = crisisOf(room);
+    const me = room.lobby.players.find((p) => p.id === id);
+    if (!def || !me) return;
+    const hasRoom = (c: CountryId) => nationSeats(room, c).length < room.lobby.settings.maxSeatsPerNation;
+    me.countryId = sideFor(def, room.lobby.players, wish.countryId, hasRoom) ?? sideFor(def, room.lobby.players, undefined, hasRoom);
+    if (me.countryId === null) return;
+    me.slot = def.sides.findIndex((s) => s.countryId === me.countryId);
+    room.nationJoinSeq.set(id, room.nextJoinSeq++);
+    const taken = nationSeats(room, me.countryId).some((p) => (p.claimedRoles & Number(wish.chair)) !== 0);
+    if (isSingleRole(wish.chair, CABINET_ROLES) && !taken) me.claimedRoles = wish.chair;
   }
 
   /**
@@ -1387,6 +1440,18 @@ export function createRelay(options: RelayOptions): Relay {
     // Partner picks (M2.9) end with the nation, and while partners are off.
     for (const countryId of Object.keys(room.lobby.partners) as CountryId[]) {
       if (!nations.has(countryId) || room.lobby.settings.partnerMode === 'off') delete room.lobby.partners[countryId];
+    }
+    if (crisisOf(room)) {
+      // Nobody is unreadied: a chair he chose himself is only taken off him while another would have none.
+      for (const countryId of nations.keys()) {
+        const seats = nationSeats(room, countryId);
+        const chairs = settleChairs(seats);
+        seats.forEach((p, i) => {
+          p.order = i;
+          p.roles = chairs[i];
+        });
+      }
+      return;
     }
     for (const countryId of nations.keys()) {
       const seats = nationSeats(room, countryId).slice(0, MAX_SEATS_PER_NATION);
@@ -1545,9 +1610,24 @@ export function createRelay(options: RelayOptions): Relay {
   function leaveRoom(client: Client, surrender = false) {
     const room = client.room;
     if (!room) return;
+    const seat = client.id;
     client.room = null;
-    room.sockets.delete(client.id);
-    seatGone(room, client.id, surrender);
+    room.sockets.delete(seat);
+    // Somebody else may take the seat of a running crisis next, and a seat id names one connection.
+    if (runningCrisis(room) && !client.closed) {
+      rename(client, randomUUID());
+      send(client.ws, { type: 'WELCOME', playerId: client.id, reconnectToken: client.token });
+    }
+    seatGone(room, seat, surrender);
+  }
+
+  /** The connection is known by another id from now on, with a new token. */
+  function rename(client: Client, id: PlayerId) {
+    if (clientsById.get(client.id) === client) clientsById.delete(client.id);
+    client.id = id;
+    clientsById.set(id, client);
+    client.token = randomBytes(16).toString('hex');
+    client.prevToken = undefined;
   }
 
   /**
@@ -1575,11 +1655,11 @@ export function createRelay(options: RelayOptions): Relay {
     // A defeated nation's seat, or any seat once the match is over, has nothing to come back to:
     // holding it would only stall the survivors' lockstep for the whole grace.
     const holdable =
-      graceMs > 0 &&
+      (runningCrisis(room)
+        ? seat?.kind === 'human' && (room.joining.has(client.id) || !room.seatLeft.has(client.id))
+        : graceMs > 0 && seat?.kind === 'human' && seat.active && !room.seatLeft.has(client.id)) &&
       room.lobby.phase === 'in_game' &&
-      seat?.kind === 'human' &&
-      seat.active &&
-      !room.seatLeft.has(client.id) &&
+      seat !== undefined &&
       !room.defeated.has(String(seat.nation)) &&
       room.feed.finishedAt === null;
     if (!holdable) {
@@ -1601,8 +1681,10 @@ export function createRelay(options: RelayOptions): Relay {
     room.away.set(client.id, { since: now(), token: client.token, prevToken: client.prevToken, address: client.address });
     const name = room.lobby.players.find((pl) => pl.id === client.id)?.name ?? 'A player';
     postAbout(room, client.id, `${name} lost connection`);
+    room.drops.set(client.id, (room.drops.get(client.id) ?? 0) + 1);
     // Pending ack comparisons may have been waiting only on this seat.
     for (const t of [...room.acks.keys()]) evaluateAcks(room, t);
+    if (graceOf(room, client.id) === 0) expireAway(room);
   }
 
   /** A watcher seat (see watchSeats) of the running match that dropped less than the grace ago. */
@@ -1624,11 +1706,11 @@ export function createRelay(options: RelayOptions): Relay {
         // Once the battle is over a parked seat has nothing to rejoin: it is released (Regroup instead).
         if (room.feed.finishedAt === null && now() - away.parkedAt < parkedHoldMs) continue;
       } else {
-        if (now() - away.since < graceMs) continue;
+        if (now() - away.since < graceOf(room, id)) continue;
         // Every human of a multi-human match dropped at once (one router blip, laptops asleep): hold the
         // seats in grace (lockstep frozen) for the parked hold as well, instead of destroying the room
         // when the grace ends. Parking would let paced empty ticks run the match with nobody there.
-        if (allHumansAway(room) && now() - away.since < graceMs + parkedHoldMs) continue;
+        if (allHumansAway(room) && now() - away.since < graceOf(room, id) + parkedHoldMs) continue;
         if (canPark(room, id)) {
           parkSeat(room, id, away);
           if (rooms.get(room.lobby.matchId) !== room) return;
@@ -1663,7 +1745,10 @@ export function createRelay(options: RelayOptions): Relay {
    */
   function canPark(room: Room, id: PlayerId): boolean {
     if (parkedHoldMs <= 0 || room.lobby.phase !== 'in_game' || room.feed.finishedAt !== null) return false;
-    if (room.seatLeft.has(id) || (room.stallDrops.get(id) ?? 0) >= 2 || room.replayIdle.has(id)) return false;
+    if ((room.stallDrops.get(id) ?? 0) >= 2 || room.replayIdle.has(id)) return false;
+    // The bots play on in a crisis, also while the only person left is still loading.
+    if (runningCrisis(room)) return room.sockets.size > 0;
+    if (room.seatLeft.has(id)) return false;
     return lockstepIds(room).some((other) => other !== id && !room.away.has(other) && room.sockets.has(other));
   }
 
@@ -1675,6 +1760,7 @@ export function createRelay(options: RelayOptions): Relay {
    */
   function allHumansAway(room: Room): boolean {
     if (room.lobby.phase !== 'in_game' || room.feed.finishedAt !== null) return false;
+    if (runningCrisis(room)) return room.sockets.size === 0;
     const humans = (room.seatRoles ?? []).filter((s) => s.kind === 'human' && s.active && !room.seatLeft.has(s.id) && !room.defeated.has(String(s.nation)));
     return humans.length >= 1 && humans.every((s) => room.away.has(s.id));
   }
@@ -1683,6 +1769,7 @@ export function createRelay(options: RelayOptions): Relay {
     away.parkedAt = now();
     const p = room.lobby.players.find((pl) => pl.id === id);
     if (p) p.connected = false;
+    if (runningCrisis(room)) benchSeat(room, id);
     broadcastLobby(room);
     const secs = Math.round(parkedHoldMs / 1000);
     postAbout(room, id, `${p?.name ?? 'A player'} is out of contact: the battle goes on, and they can still rejoin for ${secs} s`);
@@ -1700,6 +1787,7 @@ export function createRelay(options: RelayOptions): Relay {
     room.away.delete(seatId);
     room.resuming.delete(seatId);
     room.lateShift.delete(seatId);
+    room.joining.delete(seatId);
     const leaverName = room.lobby.players.find((pl) => pl.id === seatId)?.name ?? 'A player';
 
     if (room.lobby.phase === 'in_game') {
@@ -1734,6 +1822,8 @@ export function createRelay(options: RelayOptions): Relay {
     // A watcher seat that just dropped keeps it for its grace too (polish loop 66), so a REJOIN brings
     // its view back; expireAway destroys the room after.
     if (room.sockets.size === 0 && room.away.size === 0 && !watcherInGrace(room)) return destroyRoom(room);
+    // The seat of a crisis is free for somebody else now.
+    if (runningCrisis(room)) room.lobby.players = room.lobby.players.filter((pl) => pl.id !== seatId);
     broadcastLobby(room);
     const leaver = room.lobby.players.find((pl) => pl.id === seatId)?.name ?? leaverName;
     postAbout(room, seatId, `${leaver} left`);
@@ -1762,7 +1852,8 @@ export function createRelay(options: RelayOptions): Relay {
     // A seat inside its waiting-room grace (connected: false) holds the start until it is back or gone.
     if (players.length === 0 || !players.every((p) => p.ready && p.countryId && p.connected)) return;
     const nations = matchNations(room); // AI nations count toward MIN_NATIONS
-    if (nations.length < MIN_NATIONS) {
+    const crisis = crisisOf(room);
+    if (!crisis && nations.length < MIN_NATIONS) {
       // Quick play: a lone commander readies up on arrival and waits for company; that is expected,
       // so no error (the client would only discard it).
       if (readier && !room.lobby.settings.quickPlay) {
@@ -1777,9 +1868,9 @@ export function createRelay(options: RelayOptions): Relay {
     // (static: the relay never sees its commands).
     const diplomacy = room.lobby.settings.diplomacy;
     const partnerMode = room.lobby.settings.partnerMode;
-    const seats: MatchSeat[] = [];
+    let seats: MatchSeat[] = [];
     let aiCount = 0;
-    const nationList: MatchConfig['players'] = nations.map(({ countryId, slot, ai }) => {
+    const nationList: MatchConfig['players'] = (crisis ? [] : nations).map(({ countryId, slot, ai }) => {
       const id = nationIdOf(countryId);
       let name: string;
       if (ai) {
@@ -1803,13 +1894,16 @@ export function createRelay(options: RelayOptions): Relay {
     });
 
     room.lobby.phase = 'in_game';
-    room.config = {
+    const common = {
       matchId: room.lobby.matchId,
       matchSeed: randomInt(0, 2 ** 32 - 1) >>> 0,
       tickRateHz: TICK_RATE_HZ,
       inputDelayTicks: inputDelayFor(room.lobby.players.map((p) => p.pingMs)),
-      mapId: room.lobby.settings.mapId,
       contentHash: SIM_CONTENT_HASH,
+    };
+    room.config = crisis ? crisisConfig(room, crisis, common) : {
+      ...common,
+      mapId: room.lobby.settings.mapId,
       players: nationList,
       seats,
       ...(diplomacy === 'off' ? {} : { diplomacy }),
@@ -1824,13 +1918,15 @@ export function createRelay(options: RelayOptions): Relay {
       bigFights: true,
       finalRules: true,
     };
+    seats = room.config.seats!;
     // The role mirror starts from the seats exactly as every sim validates them (the relay built
     // them: unique ids, partitioned roles), in the sim's id order.
     room.seatRoles = seats
-      .map((s) => ({ id: s.id, nation: s.nationId, roles: s.roles, order: s.order, active: true, kind: s.kind, lastCommandTick: 0 }))
+      .map((s) => ({ id: s.id, nation: s.nationId, roles: s.roles, order: s.order, active: !s.vacant, kind: s.kind, lastCommandTick: 0 }))
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    room.seatAddress = new Map(seats.filter((s) => s.kind === 'human').map((s) => [s.id, clientById(s.id)?.address] as const));
+    room.seatAddress = new Map(seats.filter((s) => s.kind === 'human' && !s.vacant).map((s) => [s.id, clientById(s.id)?.address] as const));
     room.seatLeftAtTick = new Map();
+    room.seatLeft = new Set(seats.filter((s) => s.vacant).map((s) => s.id));
     room.feed.startedAt = Date.now();
     room.startedAtClock = now();
     room.paceAnchor = room.startedAtClock;
@@ -1857,6 +1953,80 @@ export function createRelay(options: RelayOptions): Relay {
     room.delayCalmSince = room.startedAtClock;
     room.paceWindow = { tick: room.nextTick, at: room.startedAtClock, waited: new Map() };
     armWaitingNotice(room);
+  }
+
+  /** The match of a crisis room: its people, and empty seats up to a full side with ids no connection has. */
+  function crisisConfig(room: Room, def: TheatreDefinition, common: Pick<MatchConfig, 'matchId' | 'matchSeed' | 'tickRateHz' | 'inputDelayTicks'> & { contentHash: string }): MatchConfig {
+    const sides = def.sides.map((side) => nationSeats(room, side.countryId));
+    const vacant = (i: number) => Array.from({ length: SEATS_PER_SIDE - 1 - sides[i].length }, () => randomUUID());
+    return matchConfigFor({
+      ...common,
+      def,
+      people: sides.flat().map((p) => ({ id: p.id, name: p.name, countryId: p.countryId!, chairs: p.claimedRoles })),
+      vacantIds: [vacant(0), vacant(1)],
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Joining a running crisis (docs/theatre-design.md, section 4)
+  // ---------------------------------------------------------------------------
+
+  /** The empty seat somebody could take in a running crisis, or null. `client`: he may take the id he already has. */
+  function crisisSeat(room: Room, wish: SeatWish, client?: Client): { id: PlayerId; order: number; countryId: CountryId; slot: number } | null {
+    const def = crisisOf(room);
+    if (!def || !runningCrisis(room) || !room.seatRoles || room.nextTick >= JOIN_UNTIL_TICK) return null;
+    // Whoever joins replays the match from its first tick.
+    if (room.tickLog[0]?.tick !== 0 || room.lobby.players.length >= room.lobby.settings.maxPlayers) return null;
+    const taken = new Set(room.lobby.players.map((p) => p.id));
+    const free = (countryId: CountryId) =>
+      room
+        .seatRoles!.filter((s) => s.nation === nationIdOf(countryId) && s.kind === 'human' && !s.active && !taken.has(s.id) && (clientsById.get(s.id) ?? client) === client)
+        .sort((a, b) => a.order - b.order)[0];
+    const countryId = sideFor(def, room.lobby.players, wish.countryId, (c) => free(c) !== undefined);
+    if (countryId === null) return null;
+    const { id, order } = free(countryId);
+    return { id, order, countryId, slot: def.sides.findIndex((s) => s.countryId === countryId) };
+  }
+
+  /** Seat `client` in a running crisis: he gets the whole match to replay and comes in once he has caught up. False when he cannot. */
+  function joinRunning(room: Room, client: Client, name: string, wish: SeatWish): boolean {
+    if (!crisisSeat(room, wish, client)) return false;
+    if (client.room) leaveRoom(client);
+    const seat = crisisSeat(room, wish, client);
+    if (!seat || rooms.get(room.lobby.matchId) !== room) return false;
+    // Nothing of the person who had the seat before is left.
+    const { id } = seat;
+    const kept: { delete(id: PlayerId): boolean }[] = [
+      room.finishedSeats, room.watchSeats, room.awayWatchers, room.stallDrops, room.replayAt, room.replayCount, room.replayIdle, room.lateShift,
+      room.catchUpUntil, room.catchUpProgress, room.forbiddenAt, room.seatLeftAtTick, room.drops, room.played,
+      ...room.submissions.values(), ...room.acks.values(),
+    ];
+    for (const m of kept) m.delete(id);
+    rename(client, id);
+    room.seatAddress.set(id, client.address);
+    room.joining.set(id, { roles: isSingleRole(wish.chair, CABINET_ROLES) ? wish.chair : 0, name });
+    room.resuming.set(id, now());
+    room.nationJoinSeq.set(id, room.nextJoinSeq++);
+    room.lobby.players.push({
+      id, name, slot: seat.slot, countryId: seat.countryId, claimedRoles: 0, roles: 0, order: seat.order,
+      ready: true, isHost: false, connected: false, pingMs: null,
+    });
+    room.replayAt.set(id, now());
+    room.replayCount.set(id, 1);
+    replayTo(room, client, { lastTick: -1, heldThrough: room.nextTick - 1, full: true, joined: true });
+    broadcastLobby(room);
+    sendChatHistory(room, client);
+    postAbout(room, id, `${name} is on the way`);
+    return true;
+  }
+
+  /** The bots take this person's chairs until he has caught up (resumeSeat), when he gets back those they still hold. */
+  function benchSeat(room: Room, id: PlayerId) {
+    if (!room.joining.has(id)) {
+      const roles = room.seatRoles?.find((s) => s.id === id)?.roles ?? 0;
+      room.joining.set(id, { roles, name: room.lobby.players.find((p) => p.id === id)?.name ?? 'Commander' });
+    }
+    injectSeatLeft(room, id);
   }
 
   // ---------------------------------------------------------------------------
@@ -1989,7 +2159,8 @@ export function createRelay(options: RelayOptions): Relay {
    */
   function checkStall(room: Room) {
     if (stallMs <= 0 || room.lobby.phase !== 'in_game' || room.feed.finishedAt !== null) return;
-    if (now() - room.blockedSince < stallMs) return;
+    const blocked = now() - room.blockedSince;
+    if (blocked < Math.min(stallMs, runningCrisis(room) ? crisisStallMs : stallMs)) return;
     const subs = room.submissions.get(room.nextTick);
     const t = now();
     for (const [id, until] of [...room.catchUpUntil])
@@ -1997,18 +2168,18 @@ export function createRelay(options: RelayOptions): Relay {
         room.catchUpUntil.delete(id);
         room.catchUpProgress.delete(id);
       }
-    // A seat still replaying its REJOIN gap is busy, not frozen.
-    const stalled = lockstepIds(room).filter((id) => !subs?.has(id) && !room.away.has(id) && room.sockets.has(id) && !room.catchUpUntil.has(id));
-    // While a seat still catches up, the clock is not restarted: once its allowance ends, the next
-    // heartbeat checks it at once.
-    const catching = lockstepIds(room).some((id) => !subs?.has(id) && room.catchUpUntil.has(id));
-    if (!catching) room.blockedSince = now();
+    // A seat still replaying its REJOIN gap is busy, not frozen; one still loading has more time (stallOf).
+    const silent = lockstepIds(room).filter((id) => !subs?.has(id));
+    const busy = (id: PlayerId) => room.catchUpUntil.has(id) || blocked < stallOf(room, id);
+    const stalled = silent.filter((id) => !busy(id) && !room.away.has(id) && room.sockets.has(id));
+    // While a seat is busy, the clock is not restarted: once its allowance ends, the next heartbeat checks it at once.
+    if (!silent.some(busy)) room.blockedSince = now();
     for (const id of stalled) {
       const client = clientsById.get(id);
       if (!client || client.room !== room) continue;
       const drops = room.stallDrops.get(id) ?? 0;
       room.stallDrops.set(id, drops + 1);
-      log(`[relay] STALL room=${room.lobby.matchId} seat=${id} tick=${room.nextTick}: no submission for ${stallMs} ms, dropping the socket`);
+      log(`[relay] STALL room=${room.lobby.matchId} seat=${id} tick=${room.nextTick}: no submission for ${stallOf(room, id)} ms, dropping the socket`);
       closeClient(client);
       client.ws.terminate();
       // Stall-dropped before and has not submitted since (a REJOIN loop that never plays): it is
@@ -2076,8 +2247,15 @@ export function createRelay(options: RelayOptions): Relay {
     }
     const entry = room.lobby.players.find((p) => p.id === id);
     if (entry) entry.connected = true;
+    const seat = room.joining.get(id);
+    if (seat) {
+      room.joining.delete(id);
+      room.seatLeft.delete(id);
+      room.seatLeftAtTick.delete(id);
+      injectRelay(room, { type: 'SEAT_JOINED', seat: id, ...seat });
+    }
     broadcastLobby(room);
-    postAbout(room, id, `${entry?.name ?? 'A player'} caught up and is back in the battle`);
+    postAbout(room, id, `${entry?.name ?? 'A player'} ${seat && !room.played.has(id) ? 'joined' : 'caught up and is back in the battle'}`);
   }
 
   /**
@@ -2131,7 +2309,7 @@ export function createRelay(options: RelayOptions): Relay {
       }
       // The grace ends now (closeClient may already have released the seat when the grace is off).
       const away = room.away.get(id);
-      if (away && away.parkedAt === undefined) away.since = now() - graceMs;
+      if (away && away.parkedAt === undefined) away.since = now() - graceOf(room, id);
     }
     if (rooms.get(room.lobby.matchId) !== room) return;
     expireAway(room);
@@ -2274,39 +2452,40 @@ export function createRelay(options: RelayOptions): Relay {
   /**
    * Flush-time role mirror (design (h), M2.7). Walks tick `tick`'s commands in canonical order (the
    * order every sim applies them) and returns the ones to broadcast:
-   * - `#relay` SEAT_LEFT always passes and runs reduceRoles (any other `#relay` command is dropped);
+   * - `#relay` SEAT_LEFT / SEAT_JOINED always pass and run reduceRoles (any other `#relay` command is dropped);
    * - a command from a seat the mirror does not know, or an inactive seat, is dropped (the sim drops
    *   it at step 1);
    * - a command none of the seat's roles may issue (commandAllowed, the sim's step 3 gate) is dropped
    *   with a rate-limited FORBIDDEN_ROLE notice and log line naming the type;
    * - otherwise it passes; the seat's lastCommandTick becomes `tick` (sim step 4, skipped when an
-   *   agreed feed event says the nation is defeated) and ASSIGN_ROLE / CLAIM_VACANT_ROLE run reduceRoles.
+   *   agreed feed event says the nation is defeated) and every role command runs reduceRoles;
+   * - in a crisis the chairs of idle people go to the bots after the commands (reduceIdle), as in the sim.
    * The mirror only ever drops what the sim would drop too, so a relay/sim divergence (e.g. a defeat
    * the relay hears of late) can only drop commands, never desync the clients.
    */
   function filterTick(room: Room, tick: Tick, sorted: GameCommand[]): GameCommand[] {
     if (!room.seatRoles) return sorted;
+    const set = roleSetOf(room.lobby.settings);
     const out: GameCommand[] = [];
     for (const cmd of sorted) {
       if (cmd.playerId === RELAY_SEAT_ID) {
-        if (cmd.type !== 'SEAT_LEFT') continue;
-        room.seatRoles = reduceRoles(room.seatRoles, cmd as RoleCommand, false, tick).seats;
+        if (cmd.type !== 'SEAT_LEFT' && cmd.type !== 'SEAT_JOINED') continue;
+        room.seatRoles = reduceRoles(room.seatRoles, cmd, false, tick, set).seats;
         out.push(cmd);
         continue;
       }
       const seat = room.seatRoles.find((s) => s.id === cmd.playerId);
       if (!seat || !seat.active) continue;
-      if (!commandAllowed(cmd.type, seat.roles)) {
+      if (!commandAllowed(cmd.type, seat.roles, set)) {
         forbidden(room, seat, cmd);
         continue;
       }
       const defeated = room.defeated.has(String(seat.nation));
       if (!defeated) seat.lastCommandTick = tick;
-      if (cmd.type === 'ASSIGN_ROLE' || cmd.type === 'CLAIM_VACANT_ROLE') {
-        room.seatRoles = reduceRoles(room.seatRoles, cmd as RoleCommand, defeated, tick).seats;
-      }
+      if (isRoleCommand(cmd)) room.seatRoles = reduceRoles(room.seatRoles, cmd, defeated, tick, set).seats;
       out.push(cmd);
     }
+    if (set.botHeir && tick % IDLE_CHECK_TICKS === 0) room.seatRoles = reduceIdle(room.seatRoles, tick).seats;
     return out;
   }
 
@@ -2330,19 +2509,18 @@ export function createRelay(options: RelayOptions): Relay {
     const seat = room.seatRoles?.find((s) => s.id === seatId);
     if (!seat || seat.kind !== 'human' || room.seatLeft.has(seatId)) return;
     room.seatLeft.add(seatId);
+    injectRelay(room, { type: 'SEAT_LEFT', seat: seatId, ...(surrender ? { surrender: true } : {}) });
+  }
+
+  /** Append a relay-issued command to the next tick to broadcast. */
+  function injectRelay(room: Room, cmd: { type: 'SEAT_LEFT'; seat: PlayerId; surrender?: true } | { type: 'SEAT_JOINED'; seat: PlayerId; roles: number; name: string }) {
     const tick = room.nextTick;
     const subs = room.submissions.get(tick) ?? new Map<PlayerId, GameCommand[]>();
     room.submissions.set(tick, subs);
     const relayCmds = subs.get(RELAY_SEAT_ID) ?? [];
     subs.set(RELAY_SEAT_ID, relayCmds);
-    relayCmds.push({
-      type: 'SEAT_LEFT',
-      playerId: RELAY_SEAT_ID,
-      tick,
-      seq: room.relaySeq++,
-      seat: seatId,
-      ...(surrender ? { surrender: true } : {}),
-    });
+    const { type, ...payload } = cmd;
+    relayCmds.push({ type, playerId: RELAY_SEAT_ID, tick, seq: room.relaySeq++, ...payload } as GameCommand);
   }
 
   function armWaitingNotice(room: Room) {
@@ -2366,9 +2544,10 @@ export function createRelay(options: RelayOptions): Relay {
     // Seats in their disconnect grace, with the time left: only these will be released on a timer.
     const away = waitingFor
       .filter((id) => room.away.has(id))
-      .map((id) => ({ id, graceMsLeft: Math.max(0, room.away.get(id)!.since + graceMs - now()) }));
+      .map((id) => ({ id, graceMsLeft: Math.max(0, room.away.get(id)!.since + graceOf(room, id) - now()) }));
     const blockedMs = Math.max(0, now() - room.heldSince);
-    const stall = stallMs > 0 && room.feed.finishedAt === null ? { stallMsLeft: Math.max(0, stallMs - Math.max(0, now() - room.blockedSince)) } : {};
+    const stallLimit = Math.min(...waitingFor.map((id) => stallOf(room, id)));
+    const stall = stallMs > 0 && waitingFor.length > 0 && room.feed.finishedAt === null ? { stallMsLeft: Math.max(0, stallLimit - Math.max(0, now() - room.blockedSince)) } : {};
     // Reconnected seats still replaying their gap (REJOIN allowance): shown as "catching up", not
     // as frozen (playtest 6: the banner said "Not responding" right under "X reconnected").
     const t = now();
@@ -2623,7 +2802,7 @@ export function createRelay(options: RelayOptions): Relay {
     return nations.size >= 2 && knownAddresses(room, played) >= 2;
   }
 
-  function isCommandShape(c: unknown): boolean {
+  function isCommandShape(c: unknown, set: RoleSet): boolean {
     if (typeof c !== 'object' || c === null) return false;
     const o = c as Record<string, unknown>;
     // Relay-only commands (SEAT_LEFT) are never accepted from clients (the sim would drop them anyway).
@@ -2646,7 +2825,7 @@ export function createRelay(options: RelayOptions): Relay {
       for (const [field, kind] of Object.entries(COMMAND_FIELDS[o.type])) if (cleanField(kind, o[field]) === undefined) return false;
     }
     if (o.type === 'RESPOND_ALLIANCE' && typeof o.accept !== 'boolean') return false;
-    if ((o.type === 'ASSIGN_ROLE' || o.type === 'CLAIM_VACANT_ROLE') && !isSingleRole(o.role)) return false;
+    if ((o.type === 'ASSIGN_ROLE' || o.type === 'CLAIM_VACANT_ROLE' || o.type === 'RELEASE_ROLE') && !isSingleRole(o.role, set)) return false;
     return true;
   }
 
@@ -2668,7 +2847,7 @@ export function createRelay(options: RelayOptions): Relay {
   // ---------------------------------------------------------------------------
 
   /** A fresh waiting room hosted by `client` (CREATE_ROOM, QUICK_PLAY's create path, REGROUP). */
-  function newRoom(client: Client, name: string, settings: RoomSettings, code?: string): Room {
+  function newRoom(client: Client, name: string, settings: RoomSettings, wish: SeatWish = {}, code?: string): Room {
     if (client.room) leaveRoom(client);
     const matchId = code !== undefined && !rooms.has(code) ? code : newRoomCode();
     const room: Room = {
@@ -2709,6 +2888,9 @@ export function createRelay(options: RelayOptions): Relay {
       seatLeftAtTick: new Map(),
       defeated: new Set(),
       seatLeft: new Set(),
+      joining: new Map(),
+      drops: new Map(),
+      played: new Set(),
       relaySeq: 0,
       forbiddenAt: new Map(),
       away: new Map(),
@@ -2739,14 +2921,16 @@ export function createRelay(options: RelayOptions): Relay {
     };
     rooms.set(matchId, room);
     addPlayer(room, client, name);
+    seatInCrisis(room, client.id, wish);
     return room;
   }
 
-  /** Keep the listing map in step with the room: listed while waiting and `listed`, else not. */
+  /** Keep the listing map in step with the room: listed while `listed` and waiting (a crisis also while it can be joined). */
   function syncListing(room: Room) {
     // Any change to a listed room (seats, host, nations, connection) can change the public list.
     if (room.listingId !== null) listingsDirty = true;
-    const want = room.lobby.phase === 'waiting' && room.lobby.settings.listed && rooms.has(room.lobby.matchId);
+    const open = room.lobby.phase === 'waiting' || (runningCrisis(room) && room.nextTick < JOIN_UNTIL_TICK);
+    const want = open && room.lobby.settings.listed && rooms.has(room.lobby.matchId);
     if (want && room.listingId === null) {
       let id: string;
       do id = randomBytes(6).toString('base64url');
@@ -2784,6 +2968,7 @@ export function createRelay(options: RelayOptions): Relay {
    */
   function hasJoinableSeat(room: Room): boolean {
     const { settings } = room.lobby;
+    if (crisisOf(room)) return room.lobby.players.length < settings.maxPlayers;
     const joined = nationSlots(room);
     let places = 0;
     for (const countryId of joined.keys()) {
@@ -2798,10 +2983,10 @@ export function createRelay(options: RelayOptions): Relay {
     return places > undecided;
   }
 
-  /** A listed room a joiner could take a seat in right now. */
-  function openListing(room: Room): boolean {
+  /** A listed room a joiner could take a seat in right now (`client`, `wish`: this one, there). */
+  function openListing(room: Room, wish: SeatWish = {}, client?: Client): boolean {
     return (
-      room.lobby.phase === 'waiting' &&
+      (room.lobby.phase === 'waiting' || crisisSeat(room, wish, client) !== null) &&
       room.lobby.settings.listed &&
       room.listingId !== null &&
       humans(room) < room.lobby.settings.maxPlayers &&
@@ -2827,6 +3012,13 @@ export function createRelay(options: RelayOptions): Relay {
     );
   }
 
+  function crisisListing(room: Room): Pick<OpenMatch, 'theatre' | 'running' | 'people'> {
+    const def = crisisOf(room);
+    if (!def) return {};
+    const people = Object.fromEntries(def.sides.map((s) => [s.countryId, room.lobby.players.filter((p) => p.countryId === s.countryId).length]));
+    return { theatre: def.id, ...(runningCrisis(room) ? { running: true as const } : {}), people };
+  }
+
   function openMatch(room: Room): OpenMatch {
     const pings = room.lobby.players.map((p) => p.pingMs).filter((v): v is number => typeof v === 'number').sort((x, y) => x - y);
     const mid = pings.length >> 1;
@@ -2844,6 +3036,7 @@ export function createRelay(options: RelayOptions): Relay {
       hostName: host?.name ?? 'Commander',
       pingMs: median === null ? null : Math.round(median / 10) * 10,
       ageS: Math.max(0, Math.floor((now() - room.createdAt) / 1000)),
+      ...crisisListing(room),
     };
   }
 
@@ -2864,7 +3057,7 @@ export function createRelay(options: RelayOptions): Relay {
     listingScans++;
     listingsDirty = false;
     listedSinceView = [];
-    const open = [...listings.values()].filter(openListing).sort(byListingOrder);
+    const open = [...listings.values()].filter((r) => openListing(r)).sort(byListingOrder);
     const matches: OpenMatch[] = [];
     const hosts = new Set<string>();
     for (const room of open) {
@@ -2897,14 +3090,19 @@ export function createRelay(options: RelayOptions): Relay {
   }
 
   /** Seat `client` in `room` (JOIN_ROOM, JOIN_LISTED, QUICK_PLAY): roster, chat history, join notice. */
-  function admit(room: Room, client: Client, name: string) {
+  function admit(room: Room, client: Client, name: string, wish: SeatWish) {
     if (client.room) leaveRoom(client);
     addPlayer(room, client, name);
+    seatInCrisis(room, client.id, wish);
     broadcastLobby(room);
     // History first (to the joiner only), then announce them to everyone. Earlier comers' join/leave
     // lines are left out (playtest 6: a stranger saw a list of other strangers coming and going).
-    for (const c of room.chat) if (!(c.fromId === null && / (joined|left)$/.test(c.text))) send(client.ws, c);
+    sendChatHistory(room, client);
     postAbout(room, client.id, `${name} joined`);
+  }
+
+  function sendChatHistory(room: Room, client: Client) {
+    for (const c of room.chat) if (!(c.fromId === null && / (joined|left|is on the way)$/.test(c.text))) send(client.ws, c);
   }
 
   /** REGROUP (phase 2): after the finish, one fresh waiting room per finished room, offered to its humans. */
@@ -2967,13 +3165,14 @@ export function createRelay(options: RelayOptions): Relay {
   }
 
   /** A fresh private briefing with a finished match's settings, opened by `client`. */
-  function openRegroupRoom(client: Client, name: string, settings: RoomSettings, starts: ReadonlyMap<string, number>): Room {
+  function openRegroupRoom(client: Client, name: string, settings: RoomSettings, starts: ReadonlyMap<string, number>, wish: SeatWish = {}): Room {
     // The squad's briefing is private (a quick-play match's settings say listed + quickPlay, which would
     // hand its seats to the next QUICK_PLAY stranger); the host can still list it from the lobby.
     const fresh = newRoom(
       client,
       name,
       createSettings({ ...settings, aiNations: settings.aiNations, listed: false }, { ...settings, listed: false, quickPlay: false }),
+      wish,
     );
     fresh.startsBefore = starts;
     broadcastLobby(fresh);
@@ -3013,7 +3212,7 @@ export function createRelay(options: RelayOptions): Relay {
     }
     const others = [...room.sockets.keys()].filter((id) => id !== client.id);
     // Leaving may destroy the finished room (the sender was its last socket): its stub then takes the code.
-    const fresh = openRegroupRoom(client, name, room.lobby.settings, startsOf(room));
+    const fresh = openRegroupRoom(client, name, room.lobby.settings, startsOf(room), { countryId: me?.countryId ?? undefined });
     room.regroupCode = fresh.lobby.matchId;
     const stub = finishedStubs.get(room.lobby.matchId);
     if (stub) stub.regroupCode = fresh.lobby.matchId;
@@ -3055,7 +3254,9 @@ export function createRelay(options: RelayOptions): Relay {
         if (msg.protocolVersion !== PROTOCOL_VERSION)
           return fail(ws, 'PROTOCOL_MISMATCH', `Server speaks protocol v${PROTOCOL_VERSION}`);
         if (!matchesContentHash(msg.contentHash)) return failContent(ws);
-        const room = newRoom(client, sanitizeName(msg.name), createSettings(msg.settings), reopenCode(client, msg.reopen));
+        const theatre: unknown = msg.settings?.theatre ?? null;
+        if (theatre !== null && !crisisTheatre(theatre, testTheatres)) return fail(ws, 'BAD_MESSAGE', 'Unknown theatre');
+        const room = newRoom(client, sanitizeName(msg.name), createSettings(msg.settings), {}, reopenCode(client, msg.reopen));
         return broadcastLobby(room);
       }
 
@@ -3071,10 +3272,11 @@ export function createRelay(options: RelayOptions): Relay {
           return fail(ws, 'ROOM_NOT_FOUND', `No room ${code}`);
         }
         if (client.room === room) return broadcastLobby(room);
+        if (runningCrisis(room) && !isKicked(room, client) && joinRunning(room, client, sanitizeName(msg.name), msg)) return;
         if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Match already started');
         if (isKicked(room, client)) return fail(ws, 'KICKED', 'The host removed you from this room');
         if (room.lobby.players.length >= room.lobby.settings.maxPlayers || !hasJoinableSeat(room)) return fail(ws, 'ROOM_FULL', 'Room is full');
-        return admit(room, client, sanitizeName(msg.name));
+        return admit(room, client, sanitizeName(msg.name), msg);
       }
 
       case 'LIST_MATCHES': {
@@ -3102,14 +3304,14 @@ export function createRelay(options: RelayOptions): Relay {
           ? 'ROOM_NOT_FOUND'
           : client.room === room
             ? 'OPEN'
-            : room.lobby.phase !== 'waiting'
+            : room.lobby.phase !== 'waiting' && !(crisisSeat(room, {}, client) && !isKicked(room, client))
               ? 'WRONG_PHASE'
               : isKicked(room, client)
                 ? 'KICKED'
                 : room.lobby.players.length >= room.lobby.settings.maxPlayers || !hasJoinableSeat(room)
                   ? 'ROOM_FULL'
                   : 'OPEN';
-        if (status === 'OPEN' && room && room.lobby.phase === 'waiting') {
+        if (status === 'OPEN' && room && (room.lobby.phase === 'waiting' || runningCrisis(room))) {
           const host = room.lobby.players.find((p) => p.id === room.lobby.hostId);
           const briefing = {
             hostName: host?.name ?? 'Commander',
@@ -3131,10 +3333,11 @@ export function createRelay(options: RelayOptions): Relay {
           return fail(ws, 'BAD_MESSAGE', 'JOIN_LISTED needs a listingId');
         const room = listings.get(msg.listingId);
         const gone = () => fail(ws, 'LISTING_GONE', 'That room just filled or closed');
-        if (!room || !openListing(room)) return gone();
+        if (!room || !openListing(room, msg, client)) return gone();
         if (client.room === room) return broadcastLobby(room);
         if (isKicked(room, client)) return fail(ws, 'KICKED', 'The host removed you from this room');
-        return admit(room, client, sanitizeName(msg.name));
+        if (runningCrisis(room)) return joinRunning(room, client, sanitizeName(msg.name), msg) ? undefined : gone();
+        return admit(room, client, sanitizeName(msg.name), msg);
       }
 
       case 'QUICK_PLAY': {
@@ -3142,6 +3345,8 @@ export function createRelay(options: RelayOptions): Relay {
           return fail(ws, 'PROTOCOL_MISMATCH', `Server speaks protocol v${PROTOCOL_VERSION}`);
         if (!matchesContentHash(msg.contentHash)) return failContent(ws);
         const name = sanitizeName(msg.name);
+        const theatre = msg.theatre ?? null;
+        if (theatre !== null && !crisisTheatre(theatre, testTheatres)) return fail(ws, 'BAD_MESSAGE', 'Unknown theatre');
         // A seat this connection held before a page reload (playtest 6): hand it back while the room
         // still holds it, instead of seating a second copy next to the offline ghost. Only a quick-play
         // room: a private (Play with friends / custom) room the player walked away from is not what PLAY
@@ -3149,7 +3354,7 @@ export function createRelay(options: RelayOptions): Relay {
         const held = msg.held;
         if (held && typeof held === 'object' && typeof held.matchId === 'string' && typeof held.seat === 'string' && typeof held.token === 'string') {
           const heldRoom = rooms.get(held.matchId.trim().toUpperCase());
-          if (heldRoom && heldRoom !== client.room && heldRoom.lobby.phase === 'waiting' && heldRoom.lobby.settings.quickPlay) {
+          if (heldRoom && heldRoom !== client.room && heldRoom.lobby.phase === 'waiting' && heldRoom.lobby.settings.quickPlay && heldRoom.lobby.settings.theatre === theatre) {
             expireAway(heldRoom);
             if (rooms.get(heldRoom.lobby.matchId) === heldRoom && !heldRoom.kicked.has(held.seat) && tokenMatches(heldRoom.away.get(held.seat), held.token)) {
               const rejoinMsg = {
@@ -3180,14 +3385,17 @@ export function createRelay(options: RelayOptions): Relay {
         // Polish loop 69: the memoised candidates (re-checked, as the view may be up to listCacheMs old)
         // plus the rooms listed since it was built, never a scan of every listed room per request.
         const fits = (r: Room) =>
-          openListing(r) && r !== client.room && !isKicked(r, client) && !ownGhost(r) && anyoneHome(r) && (r.lobby.settings.quickPlay || hostPicked(r));
+          r.lobby.settings.theatre === theatre && openListing(r, msg, client) && r !== client.room && !isKicked(r, client) && !ownGhost(r) && anyoneHome(r) && (r.lobby.settings.quickPlay || hostPicked(r));
         const fromView = listingView().quick.find(fits);
         const best = [...(fromView ? [fromView] : []), ...listedSinceView.filter(fits)].sort(byListingOrder)[0];
-        if (best) return admit(best, client, name);
+        if (best && runningCrisis(best)) {
+          if (joinRunning(best, client, name, msg)) return;
+        } else if (best) return admit(best, client, name, msg);
         const room = newRoom(
           client,
           name,
-          createSettings({ maxPlayers: QUICK_PLAY_MAX_PLAYERS, mapId: 'random', diplomacy: 'off' }, { ...DEFAULT_SETTINGS, listed: true, quickPlay: true }),
+          createSettings({ maxPlayers: QUICK_PLAY_MAX_PLAYERS, mapId: 'random', diplomacy: 'off', theatre }, { ...DEFAULT_SETTINGS, listed: true, quickPlay: true }),
+          msg,
         );
         return broadcastLobby(room);
       }
@@ -3242,6 +3450,8 @@ export function createRelay(options: RelayOptions): Relay {
         if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Match already started');
         const listed: unknown = (msg.settings as Record<string, unknown> | undefined)?.listed;
         if (listed !== undefined && typeof listed !== 'boolean') return fail(ws, 'BAD_MESSAGE', 'listed must be a boolean');
+        const theatre: unknown = msg.settings?.theatre;
+        if (theatre !== undefined && theatre !== room.lobby.settings.theatre) return fail(ws, 'BAD_MESSAGE', 'A room keeps the kind it was made with');
         const next = sanitizeSettings(room.lobby.settings, msg.settings);
         // Spawns seat nations: the map needs one per joined nation.
         const nations = nationSlots(room);
@@ -3299,7 +3509,8 @@ export function createRelay(options: RelayOptions): Relay {
           return broadcastLobby(room);
         }
         if (!isCountryId(countryId)) return fail(ws, 'UNKNOWN_COUNTRY', `Unknown country ${String(countryId)}`);
-        if (!isPlayable(countryId)) return fail(ws, 'NOT_PLAYABLE', 'That nation cannot be joined');
+        const side = crisisOf(room)?.sides.findIndex((s) => s.countryId === countryId);
+        if (side === undefined ? !isPlayable(countryId) : side < 0) return fail(ws, 'NOT_PLAYABLE', 'That nation cannot be joined');
         if (me.countryId === countryId) return;
         if (aiNationOf(room, countryId)) return fail(ws, 'NATION_FULL', 'That nation is AI-controlled');
 
@@ -3312,6 +3523,8 @@ export function createRelay(options: RelayOptions): Relay {
           if (room.lobby.nationLocked[countryId]) return fail(ws, 'NATION_LOCKED', 'That nation is closed to new seats');
           if (others.filter((p) => p.countryId === countryId).length >= room.lobby.settings.maxSeatsPerNation)
             return fail(ws, 'NATION_FULL', 'That nation has no free seat');
+        } else if (side !== undefined) {
+          slot = side;
         } else {
           // A new nation takes the lowest free spawn slot, if the map has one left; the first one a drawn side, or the other side than last time.
           const used = new Set(otherSlots.values());
@@ -3336,11 +3549,12 @@ export function createRelay(options: RelayOptions): Relay {
         if (me.ready) return fail(ws, 'WRONG_PHASE', 'Un-ready before claiming roles');
         if (me.countryId === null) return fail(ws, 'NOT_READY', 'Join a nation first');
         const roles: unknown = msg.roles;
-        if (!isRoleMask(roles)) return fail(ws, 'BAD_MESSAGE', 'CLAIM_ROLES needs a role mask (0..15)');
+        const set = roleSetOf(room.lobby.settings);
+        if (!isRoleMask(roles, set)) return fail(ws, 'BAD_MESSAGE', `CLAIM_ROLES needs a role mask (0..${set.all})`);
         const others = nationSeats(room, me.countryId).filter((p) => p.id !== me.id);
         const othersClaimed = others.reduce((m, p) => m | p.claimedRoles, 0);
         if ((roles & othersClaimed) !== 0) return fail(ws, 'ROLE_TAKEN', 'Another seat of your nation claimed that role');
-        if (roles !== 0) {
+        if (roles !== 0 && !set.botHeir) {
           const cap = maxClaimable(others.length + 1);
           const unclaimedOthers = others.filter((p) => p.claimedRoles === 0).length;
           if (roleCount(roles) > cap || roleCount(roles | othersClaimed) + unclaimedOthers > ALL_ROLES_COUNT)
@@ -3353,6 +3567,7 @@ export function createRelay(options: RelayOptions): Relay {
 
       case 'LOCK_NATION': {
         if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Match already started');
+        if (crisisOf(room)) return fail(ws, 'BAD_MESSAGE', 'The sides of a crisis stay open');
         if (me.countryId === null) return fail(ws, 'NOT_READY', 'Join a nation first');
         if (nationSeats(room, me.countryId)[0]?.id !== me.id)
           return fail(ws, 'NOT_HOST', "Only the nation's first seat can lock it");
@@ -3410,6 +3625,7 @@ export function createRelay(options: RelayOptions): Relay {
       case 'REORDER_SLOTS': {
         if (room.lobby.hostId !== client.id) return fail(ws, 'NOT_HOST', 'Only the host can reorder slots');
         if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Match already started');
+        if (crisisOf(room)) return fail(ws, 'BAD_MESSAGE', 'The sides of a crisis have fixed places');
         const nations = nationSlots(room);
         const order: unknown = msg.order;
         if (
@@ -3481,6 +3697,7 @@ export function createRelay(options: RelayOptions): Relay {
         room.catchUpUntil.delete(client.id);
         room.catchUpProgress.delete(client.id);
         room.replayIdle.delete(client.id);
+        room.played.add(client.id);
 
         // Record an empty submission so this tick can still be broadcast (otherwise every
         // player would wait on it forever), then report the dropped commands.
@@ -3493,7 +3710,7 @@ export function createRelay(options: RelayOptions): Relay {
         const problem =
           msg.commands.length > MAX_COMMANDS_PER_TICK
             ? 'Too many commands'
-            : !msg.commands.every(isCommandShape)
+            : !msg.commands.every((c) => isCommandShape(c, roleSetOf(room.lobby.settings)))
               ? 'Malformed command'
               : null;
         if (problem) return submitEmpty(problem);
@@ -3738,23 +3955,21 @@ export function createRelay(options: RelayOptions): Relay {
     // seat that was already resuming. Each REJOIN starts a fresh MAX_CATCH_UP_MS window.
     const wasParked = room.away.get(seat)?.parkedAt !== undefined;
     const gap = room.nextTick - (lastTick + 1);
-    const resume = room.resuming.has(seat) || (wasParked && gap > PARKED_RESUME_GAP_TICKS);
+    const long = gap > PARKED_RESUME_GAP_TICKS;
+    // Fifteen others wait for nobody's reload: in a crisis the bots play his chairs until he has caught up.
+    if (runningCrisis(room) && long) benchSeat(room, seat);
+    const resume = room.resuming.has(seat) || room.joining.has(seat) || (wasParked && long);
     room.away.delete(seat);
     room.watchSeats.delete(seat); // a later drop records the new token
     // A late-shifted seat keeps its shift (polish loop 64): the client numbers its submissions as
     // before, so dropping the mapping made its next few ticks 'already broadcast' and the client
     // skipped them (REJOINED.heldThrough was in relay numbering), losing their orders.
     const shift = room.lateShift.get(seat)?.shift ?? 0;
+    const entry = room.lobby.players.find((p) => p.id === seat);
     if (resume) room.resuming.set(seat, now());
-    else if (wasParked) {
-      const entry = room.lobby.players.find((p) => p.id === seat);
-      if (entry) entry.connected = true;
-    }
-    if (clientsById.get(client.id) === client) clientsById.delete(client.id);
-    client.id = seat;
-    clientsById.set(seat, client);
+    if (entry && (resume || wasParked)) entry.connected = !resume;
+    rename(client, seat);
     if (room.seatAddress.has(seat)) room.seatAddress.set(seat, client.address);
-    client.token = randomBytes(16).toString('hex');
     // The new token reaches the client only inside REJOINED: keep the one it presented valid until a
     // later REJOIN proves it has the new one (a lost REJOINED must not cost the seat).
     client.prevToken = token ?? undefined;
@@ -3771,22 +3986,34 @@ export function createRelay(options: RelayOptions): Relay {
     while (room.submissions.get(heldThrough + 1)?.has(seat)) heldThrough++;
     const late = room.lateShift.get(seat);
     if (late) late.last = Math.max(late.last, heldThrough);
+    // In the client's own numbering (a late-shifted seat's relay tick t is its tick t - shift).
+    replayTo(room, client, { lastTick, heldThrough: heldThrough - shift, full: fullReplay });
+    if (wasParked || resume) broadcastLobby(room);
+    const name = room.lobby.players.find((p) => p.id === seat)?.name ?? 'A player';
+    postAbout(room, seat, resume ? `${name} is back and catching up` : `${name} reconnected`);
+    flushTicks(room);
+  }
+
+  /** Answer REJOINED on a seat the connection has just taken, and resend every logged tick after `lastTick`. */
+  function replayTo(room: Room, client: Client, r: { lastTick: number; heldThrough: number; full: boolean; joined?: true }) {
+    const { ws, id: seat } = client;
+    const gap = room.nextTick - (r.lastTick + 1);
     send(ws, {
       type: 'REJOINED',
       playerId: seat,
       reconnectToken: client.token,
-      config: room.config,
+      config: room.config!,
       lobby: room.lobby,
       nextTick: room.nextTick,
-      // In the client's own numbering (a late-shifted seat's relay tick t is its tick t - shift).
-      heldThrough: heldThrough - shift,
+      heldThrough: r.heldThrough,
+      ...(r.joined ? { joined: true } : {}),
     });
     room.sockets.set(seat, ws);
     client.room = room;
-    // Every logged tick after lastTick, written as the socket drains (not 16 MB in one go).
+    // Written as the socket drains (not 16 MB in one go).
     const prev = room.replays.get(seat);
     if (prev?.timer) clearTimeout(prev.timer);
-    room.replays.set(seat, { ws, sentThrough: lastTick, timer: null });
+    room.replays.set(seat, { ws, sentThrough: r.lastTick, timer: null });
     replaying.add(ws);
     replayCap.add(ws);
     // A real replay (a reload rebuilds the whole match) gives the client time to replay its gap before
@@ -3797,13 +4024,9 @@ export function createRelay(options: RelayOptions): Relay {
     const until = now() + (gap > REPLAY_FREE_TICKS ? stallMs : REJOIN_SUBMIT_MS) + gap * REPLAY_STALL_MS_PER_TICK;
     const prevUntil = room.catchUpUntil.get(seat);
     room.catchUpUntil.set(seat, prevUntil !== undefined ? Math.min(prevUntil, until) : until);
-    if (prevUntil === undefined || !room.catchUpProgress.has(seat)) room.catchUpProgress.set(seat, { since: now(), tick: lastTick });
-    if (fullReplay) room.replayIdle.add(seat);
+    if (prevUntil === undefined || !room.catchUpProgress.has(seat)) room.catchUpProgress.set(seat, { since: now(), tick: r.lastTick });
+    if (r.full) room.replayIdle.add(seat);
     pumpReplay(room, seat);
-    if (wasParked) broadcastLobby(room);
-    const name = room.lobby.players.find((p) => p.id === seat)?.name ?? 'A player';
-    postAbout(room, seat, resume ? `${name} is back and catching up` : `${name} reconnected`);
-    flushTicks(room);
   }
 
   /**
@@ -3845,10 +4068,7 @@ export function createRelay(options: RelayOptions): Relay {
     if (client.room) leaveRoom(client);
     if (rooms.get(room.lobby.matchId) !== room) return refuse();
     room.away.delete(seat);
-    if (clientsById.get(client.id) === client) clientsById.delete(client.id);
-    client.id = seat;
-    clientsById.set(seat, client);
-    client.token = randomBytes(16).toString('hex');
+    rename(client, seat);
     client.prevToken = token ?? undefined;
     entry.connected = true;
     room.sockets.set(seat, ws);

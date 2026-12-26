@@ -591,7 +591,7 @@ export function nationFeedPlayers(config: Pick<MatchConfig, 'players' | 'seats'>
     let commanders: string[];
     if (config.seats) {
       commanders = config.seats
-        .filter((s) => s.nationId === n.id && s.kind === 'human')
+        .filter((s) => s.nationId === n.id && s.kind === 'human' && !s.vacant)
         .sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
         .map((s) => s.name);
     } else commanders = n.control === 'ai' ? [] : [n.name];
