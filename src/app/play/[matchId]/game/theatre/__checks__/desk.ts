@@ -11,7 +11,9 @@ import { compareCommands, type GameCommand } from '@/shared/types';
 import { toggleMuted } from '@/lib/muted';
 import { hasCrisisIcon } from '@/app/components/icons/CrisisIcon';
 import { talkLines } from '../../../hud/crisis/talkLines';
+import { hunters, weakText } from '../../matchup';
 import { gateCommand } from '../../roleGate';
+import { cannot, counters, dealTerms, wishStep } from '../advice';
 import { CHAIR_DECKS, FIRST_PANEL, type PanelKind } from '../decks';
 import { CrisisDesk } from '../desk';
 import { LinePace, OP_LINES, lineOf } from '../lines';
@@ -20,7 +22,7 @@ import { HostWatch, StrikeWatch } from '../strikes';
 import { nextStep, targetsOf } from '../nextStep';
 import { planAttack } from '../preview';
 import { movedShares, panelOf } from '../panels';
-import { crisisFor, middleOf, withThe } from '../view';
+import { crisisFor, foeWords, listName, middleOf, withThe } from '../view';
 import { GREAT_LOSS, WillToll } from '../toll';
 import { AIM_WORDS, CAUSE_WORDS, WHEEL_PHRASES, aimWords } from '../words';
 
@@ -195,6 +197,7 @@ check(movedShares([25, 25, 25, 25, 0, 0], 0, 1) === null && movedShares([20, 20,
 {
   const p = new LinePace();
   check(p.allow(16, 0, 20) && !p.allow(32, 39, 20) && p.allow(32, 40, 20) && !p.allow(16, 100, 20) && p.allow(16, 160, 20), 'the pace of the talk');
+  check(p.allow(32, 400, 20, 'out_of_stock') && !p.allow(32, 2_700, 20, 'out_of_stock') && p.allow(32, 2_810, 20, 'out_of_stock'), 'that the stores are empty is said once in two minutes');
   const c = table(0, CHAIR_PRESIDENT).crisis();
   for (const kind of NEWS_KINDS)
     for (const chair of [0, CHAIR_NAVY]) {
@@ -398,8 +401,80 @@ for (const side of [0, 1] as const)
     t.run(10);
     answer = t.desk.hud()?.reports.find((r) => r.text.startsWith('Air'))?.text ?? '';
   }
-  check(/^Air: \d+ .* to .*, \d+ s$|^Air had no strike to spare for/.test(answer), `what became of a request: "${answer}"`);
+  check(/^Air: \d+ .* to .*, \d+ s$|^Air had no strike to spare for|^Air has nothing loaded that reaches it$/.test(answer), `what became of a request: "${answer}"`);
   console.log(`  a request was answered: "${answer}"`);
+}
+
+// What cannot be done is not asked for, and the reason is a thing somebody can change.
+{
+  const c = table(1, CHAIR_PRESIDENT).crisis();
+  const lane = { ...DEF.lanes[0] };
+  const hold = { chair: CHAIR_NAVY, ask: 'hold', target: lane, what: 'hold' } as const;
+  const at = (purse: number) => ({ ...c, own: c.own.filter((e) => !e.naval), view: { ...c.view, purses: c.view.purses.map(() => purse) } }) as never;
+  check(cannot(c, hold) === null && wishStep(c, hold) !== null, 'a navy with ships can be asked to hold the strait');
+  check(wishStep(at(0), hold) === null && /^has no ship left and lacks \$[\d,]+ for one$/.test(cannot(at(0), hold) ?? ''), `a navy without ships: ${cannot(at(0), hold)}`);
+  check(cannot(at(9_000), hold) === 'has no ship left', `and with money: ${cannot(at(9_000), hold)}`);
+  const f = table(1, CHAIR_FINANCE).crisis();
+  const rich = { ...f, own: f.own.filter((e) => !e.naval), view: { ...f.view, treasury: 5_000, purses: f.view.purses.map(() => 0), requests: [] } } as never;
+  check(/^Give the Navy \$[\d,]+: it has no ship left$/.test(nextStep(rich)?.text ?? ''), `the next step of Finance is then: ${nextStep(rich)?.text}`);
+  // Who wants the strait shut does not "open" it.
+  const texts = counters({ ...c, view: { ...c.view, foeAim: { id: 'strait', progress: 0 } } } as never).map((w) => w?.what ?? '').join(' | ');
+  check(/^win back the Strait of Hormuz: they want it open/.test(texts) && !/shut/.test(texts), `the side that shuts the strait: ${texts}`);
+}
+
+// A wave of which too little would arrive is not offered, the line says how many should, and what is only waited for is no order.
+{
+  const few: string[] = [];
+  let [sent, waits] = [0, 0];
+  for (const side of [0, 1] as const) {
+    const t = table(side, CHAIR_AIR);
+    let goal = '';
+    for (let i = 0; i < 70; i++) {
+      t.run(60);
+      const next = t.desk.hud()?.next;
+      if (!next) continue;
+      const m = /^Send (\d+) .*: about (\d+) gets? through/.exec(next.text);
+      if (m && Number(m[2]) * 3 < Number(m[1]) - 1) few.push(next.text);
+      if (/^Send/.test(next.text)) sent++;
+      if (next.wait) waits++;
+      const before = t.queue.length;
+      t.desk.doNext();
+      if (next.wait) check(t.queue.length === before && t.desk.openPanel === null && /^Nothing to order this second/.test(t.told.at(-1) ?? ''), `"${next.text}" is a wait: ${t.told.at(-1)}`);
+      const saves = /^Saving for ([^:]+)/.exec(next.text)?.[1];
+      if (saves && goal && saves !== goal) check(false, `the goal jumps from ${goal} to ${saves}`);
+      goal = saves ?? goal;
+    }
+  }
+  check(sent > 10 && few.length === 0, `${sent} waves offered, too few would arrive of: ${few.join(' | ')}`);
+  console.log(`  ${sent} waves offered, ${waits} waits`);
+}
+
+// Two launchers near one town are two names, the same in the list and behind "to", and they stay.
+{
+  const c = table(0, CHAIR_AIR).crisis();
+  const site = DEF.sites.find((s) => s.owner === DEF.sides[1].countryId && s.typeId === 'missile_garrison')!;
+  const truck = (id: number, by: number) => ({ id, typeId: 'ballistic_launcher', kind: 'unit', ownerId: c.foeId, x: (site.x + by) * 256, y: site.y * 256, tileW: 1, tileH: 1, hp: 100, maxHp: 100 }) as never;
+  const [a, b] = [truck(9_001, 1), truck(9_002, 2)];
+  check(/^Launcher, [A-Z]/.test(listName(c, a)) && listName(c, b) === `${listName(c, a)} 2` && listName(c, a) !== listName(c, b), `two launchers: ${listName(c, a)} / ${listName(c, b)}`);
+  check(foeWords(c, b).startsWith('launcher 2 ') && foeWords(c, a).startsWith('the launcher '), `in a sentence: ${foeWords(c, a)} / ${foeWords(c, b)}`);
+}
+
+// Ships are beaten by ships: the hint names those that do it, not tank guns.
+{
+  const c = table(0, CHAIR_NAVY).crisis();
+  const { units } = c.sim.findPlayer(c.nationId)!.techTree;
+  const said = weakText('Destroyers', 'Submarines', hunters(units, 'heavy', 25) ?? '');
+  check(/^Weak matchup: Destroyers barely scratch Submarines[.] Missile boats/.test(said) && !/tank/.test(said), `against a submarine: ${said}`);
+}
+
+// A person who leaves sees how the war stood, and the terms of a deal give the will in percent.
+{
+  const t = table(0, CHAIR_NAVY);
+  t.run(400);
+  const left = t.desk.leftReport();
+  check(left && left.report.sides.length === 2 && left.report.chairs.length === 8 && /^You left with the will of .* at \d+% and that of .* at \d+%[.]$/.test(left.report.reason) && /^Tip: /.test(left.tip), `the report of a war that was left: ${left?.report.reason} ${left?.tip}`);
+  check(t.desk.hud()?.report === null, 'the war itself is not over');
+  check(/our will [+]1%$/.test(dealTerms({ deal: 'mediate' } as never)), `the terms of a mediator: ${dealTerms({ deal: 'mediate' } as never)}`);
 }
 
 // Every other person in the match can be muted from the cabinet: friends in a chair and without one, and the enemy's people.
