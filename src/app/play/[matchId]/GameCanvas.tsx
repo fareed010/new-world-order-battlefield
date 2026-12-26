@@ -54,7 +54,7 @@ import PhoneDock from './hud/PhoneDock';
 import ResourceBar from './hud/ResourceBar';
 import TopActions from './hud/TopActions';
 import WideHud from './hud/WideHud';
-import ChairDeck from './hud/crisis/ChairDeck';
+import ChairDeck, { AimStrip } from './hud/crisis/ChairDeck';
 import CrisisTalk, { TalkBoard } from './hud/crisis/CrisisTalk';
 import CrisisTop, { Asked, Incoming, WarBanner } from './hud/crisis/CrisisTop';
 import SidePanel from './hud/crisis/SidePanel';
@@ -70,7 +70,7 @@ import { useBattleWorld } from './useBattleWorld';
 import { useEarthLanding } from './useEarthLanding';
 import type { Insets } from './game/iso';
 import { breakNotices, pendingOffers } from './game/diplomacy';
-import { HUD_INSETS, HUD_SCALE, HUGE_QUERY, LARGE_QUERY, NARROW_QUERY, PHONE_CRISIS_INSETS, PHONE_CRISIS_SIDEWAYS_INSETS, PHONE_INSETS, PHONE_SIDEWAYS_INSETS, STACK_QUERY, TIGHT_QUERY } from './hud/hudLayout';
+import { HUD_INSETS, HUD_SCALE, HUGE_QUERY, LARGE_QUERY, NARROW_QUERY, PHONE_CRISIS_AIMING_INSETS, PHONE_CRISIS_INSETS, PHONE_CRISIS_SIDEWAYS_INSETS, PHONE_INSETS, PHONE_SIDEWAYS_INSETS, STACK_QUERY, TIGHT_QUERY } from './hud/hudLayout';
 import { useDiplomacyToasts } from './useDiplomacyToasts';
 import { useMedia } from './useMedia';
 import { useReducedMotion } from '@/app/shell/useReducedMotion';
@@ -156,6 +156,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const tight = useMedia(TIGHT_QUERY);
   const touch = useMedia('(pointer: coarse)');
   const sideways = useMedia('(max-height: 520px)');
+  /** A phone on its side while a World Crisis asks for a place: everything but one line steps aside. */
+  const aimStrip = narrow && sideways && !!hud.crisis?.armed && hud.phase !== 'finished';
   const [mapOpen, setMapOpen] = useState(false);
   const [touchTipClosed, setTouchTipClosed] = useState(false);
   // Browser Back during a running online match asks first (history guard below).
@@ -188,7 +190,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     ctrl.setRideScale(rideScale);
   }, [ctrl, rideScale]);
   const wideInsets = useMemo(() => ({ ...HUD_INSETS, top: HUD_INSETS.top * scale, bottom: HUD_INSETS.bottom * scale }), [scale]);
-  const restInsets = !narrow ? wideInsets : config.theatre !== undefined ? (sideways ? PHONE_CRISIS_SIDEWAYS_INSETS : PHONE_CRISIS_INSETS) : sideways ? PHONE_SIDEWAYS_INSETS : PHONE_INSETS;
+  const restInsets = !narrow ? wideInsets : config.theatre !== undefined ? (aimStrip ? PHONE_CRISIS_AIMING_INSETS : sideways ? PHONE_CRISIS_SIDEWAYS_INSETS : PHONE_CRISIS_INSETS) : sideways ? PHONE_SIDEWAYS_INSETS : PHONE_INSETS;
   // Before attach, so the first frame already centres the base in the part of the view the HUD leaves clear.
   useEffect(() => {
     ctrl.setInsets(restInsets);
@@ -1162,7 +1164,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   }
 
   return (
-    <div data-results={resultsUp || undefined} className="fixed inset-0 flex select-none overflow-hidden bg-[var(--bg)] text-[var(--text)]">
+    <div data-results={resultsUp || undefined} className="fixed inset-0 flex select-none overflow-clip bg-[var(--bg)] text-[var(--text)]">
       <div className="relative min-w-0 flex-1">
         {/* The 3D battlefield; the canvas above it takes the input and draws the markings (or the 2D battlefield). */}
         <div ref={worldRef} aria-hidden className="absolute inset-0" />
@@ -1208,7 +1210,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             alert or the placing chip moved its BUILD button under the cursor). */}
         <div
           inert={hud.controlsOpen}
-          className={`pointer-events-none absolute flex flex-col items-start gap-2 ${crisis ? 'short:gap-1' : ''}`}
+          className={`pointer-events-none absolute flex-col items-start gap-2 ${crisis ? 'short:gap-1' : ''} ${aimStrip ? 'hidden' : 'flex'}`}
           // Between the top row and the bottom edge; on wide windows above the command bar.
           style={narrow ? { top: crisis ? 56 : 60, bottom: crisis ? 4 : 8, left: 8, right: 8 } : { top: 72, bottom: stacked && !crisis ? 356 : 216, left: 12, right: '50%', marginRight: 220, zoom: scale }}
         >
@@ -1262,7 +1264,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 {hud.strikeIntel && (
                   <HudButton label="Enemy HQ" tone="danger" onClick={() => ctrl.jumpToStrikeIntel()} aria-label="Look at the enemy HQ (last intel)" />
                 )}
-                <HudButton label="Base" onClick={() => ctrl.centerOnHome()} aria-label="Centre on your base" />
+                <HudButton label="Base" onClick={() => ctrl.showBase()} aria-label="Centre on your base" />
               </div>
             )}
             {/* Nations about to drop out: abandoned, or with no buildings left. */}
@@ -1390,7 +1392,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                   actions={{
                     onKeep: (typeId) => ctrl.keepType(typeId),
                     onArmy: () => ctrl.selectArmy(true),
-                    onBase: () => ctrl.centerOnHome(),
+                    onBase: () => ctrl.showBase(),
                     onMove: () => ctrl.armPlainMove(),
                     onAttackMove: () => ctrl.armAttackMove(),
                     onStop: () => ctrl.stopSelected(),
@@ -1418,6 +1420,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             )}
           </div>
         </div>
+        {aimStrip && phoneHud && hud.crisis?.armed && ctrl.crisis && (
+          <div data-keep inert={hud.controlsOpen} className="absolute inset-x-2 bottom-1 z-[6]" onPointerUp={refocusBattlefield}>
+            <AimStrip armed={hud.crisis.armed} desk={ctrl.crisis} refused={hud.roleHint ?? null} onChange={ctrl.refreshHud} />
+          </div>
+        )}
         {narrow && !finished && !showDefeat && (
           // Behind the Leave dialog and with the seat lost it is inert, and looks it.
           <div

@@ -55,6 +55,38 @@ function Armed({ armed, desk, touch }: { armed: NonNullable<CrisisHud['armed']>;
   );
 }
 
+/** A phone on its side while a place is chosen: all the orders in one line at the bottom, so that the map has the screen. */
+export function AimStrip({ armed, desk, refused, onChange }: { armed: NonNullable<CrisisHud['armed']>; desk: CrisisDesk; /** Why the last press did nothing. */ refused: string | null; onChange: () => void }) {
+  return (
+    <div role="status" className={`${PANEL} pointer-events-auto flex h-11 w-full items-center gap-1.5 pl-3`} onClick={onChange}>
+      <HudLabel tone="main" className="shrink-0 whitespace-nowrap">
+        {armed.label}
+      </HudLabel>
+      {armed.count !== null && (
+        <span className="flex shrink-0 gap-0.5">
+          <HudButton label="−" aria-label="One less" className="h-11 w-11" onClick={() => desk.addCount(-1)} />
+          <HudButton label="+" aria-label="One more" className="h-11 w-11" off={armed.count >= armed.most} onClick={() => desk.addCount(1)} />
+        </span>
+      )}
+      <span className="line-clamp-2 min-w-0 flex-1 text-[13px] leading-[17px] text-[var(--text-strong)]">
+        {refused
+          ? <span className="text-[var(--warn)]">{refused}</span>
+          : armed.lines.length
+            ? armed.lines.map((l, i) => (
+                <span key={l.text} className={l.bad ? 'text-[var(--err)]' : undefined}>
+                  {i > 0 && ' · '}
+                  {l.text}
+                </span>
+              ))
+            : `${armed.ask}: tap it on the map`}
+      </span>
+      {armed.withOne && <HudButton label="Together" aria-label={armed.withOne.text} on={armed.withOne.on} className="h-11 shrink-0" onClick={() => desk.toggleWith()} />}
+      {armed.aimed && <HudButton label="Go" tone="go" className="h-11 shrink-0 px-5" onClick={() => desk.confirm()} />}
+      <HudButton icon="close" iconOnly label="Cancel" className="h-11 w-11 shrink-0" onClick={() => desk.disarm()} />
+    </div>
+  );
+}
+
 /**
  * A chair's screen: its name, who else is in the cabinet, the one best next step, and at most six cards. Holding more than one
  * chair, its tabs change between them.

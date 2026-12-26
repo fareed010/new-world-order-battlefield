@@ -2136,11 +2136,13 @@ export class GameController {
 
   /** The battlefield's size in screen px (a rotated phone, a resized window). */
   setViewSize(w: number, h: number): void {
+    const fitted = this.views.clampZoom(0);
     this.keepSuggestedOutline(() => {
       this.cam.viewW = w;
       this.cam.viewH = h;
       clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
     });
+    this.views.refitTheatre(fitted);
   }
 
   /** Change the view; an outline waiting on a suggested spot stays on its tile, inside the clear view. */
@@ -4460,6 +4462,7 @@ export class GameController {
 
   /** Screen px the HUD panels cover along each edge (see clampCamera, jumpCamera and the edge arrows). */
   setInsets(insets: Insets | null): void {
+    const fitted = this.views.clampZoom(0);
     this.keepSuggestedOutline(() => {
       // What was in the middle of the clear view stays there.
       const before = focusOffset(this.cam);
@@ -4469,6 +4472,7 @@ export class GameController {
       this.cam.y += before.y - after.y;
       clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
     });
+    this.views.refitTheatre(fitted);
   }
 
   /** The tile in the middle of what the HUD leaves clear. */
@@ -4625,6 +4629,12 @@ export class GameController {
   centerOnTile(tx: number, ty: number): void {
     const w = gridToWorld(tx, ty);
     this.jumpCamera(w.x, w.y);
+  }
+
+  /** What H and BASE do: from the map of the theatre down to the base, elsewhere the view moves over it. */
+  showBase(): void {
+    if (this.views.warMap) this.views.toCommand(null);
+    else this.centerOnHome();
   }
 
   /** Centre on the construction yard if any, else the spawn (off-centre in a map corner, see homeCameraY). */
@@ -4944,6 +4954,7 @@ export class GameController {
     this.cam.zoom = this.views.clampZoom(zoom);
     this.anchorCam(anchor, sx, sy);
     clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
+    this.views.keepTheatre();
   }
 
   /** Move the camera so world point `anchor` lies under screen point (sx, sy). */
@@ -4997,6 +5008,7 @@ export class GameController {
       this.cam.zoom = this.views.clampZoom((this.pinch.zoom * d) / this.pinch.dist);
       this.anchorCam(this.pinch.anchor, (a.x + b.x) / 2, (a.y + b.y) / 2);
       clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
+      this.views.keepTheatre();
       return;
     }
     const t = this.touch;
@@ -5286,7 +5298,7 @@ export class GameController {
       // Playtest 12: the key changed every colour with no word about it.
       this.notice(this.relationColors ? 'Colours: you green, allies blue, enemies red (C for team colours)' : 'Colours: team colours (C for you green, allies blue, enemies red)');
     } else if (k === 'h') {
-      this.centerOnHome();
+      this.showBase();
     } else if (k === 'f') {
       this.deploySelected();
     } else if (k === 'u') {

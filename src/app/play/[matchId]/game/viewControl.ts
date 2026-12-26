@@ -54,6 +54,9 @@ const HIGH_ZOOM = 0.45;
 const DESCENT_MS = 3000;
 const ORBIT_MS = 2600;
 const RETURN_MS = 2200;
+const REFIT_MS = 320;
+/** How much of the theatre may be moved out of the free part of the screen, on its map. */
+const THEATRE_MARGIN = 0.12;
 
 /** Wheel travel at the end of the zoom that carries on into the next view, and the pause after each change. */
 const WHEEL_THROUGH = 160;
@@ -224,6 +227,8 @@ interface Flight {
   start?: { x: number; y: number };
   /** From one place over the battlefield to another, evenly. */
   level?: boolean;
+  /** The map of the theatre fills the free part of the screen again. */
+  fit?: boolean;
   opening: boolean;
 }
 
@@ -560,9 +565,12 @@ export class ViewControl {
   }
   /** The ground in mid-screen when the theatre stands in the middle of what no panel covers. North is up there. */
   private get theatreMiddle(): { x: number; y: number } {
+    return this.theatreMiddleAt(this.clampZoom(0));
+  }
+  private theatreMiddleAt(zoom: number): { x: number; y: number } {
     const { cam, sim } = this.host;
     const free = clearRect(cam);
-    const px = PX_PER_TILE * this.clampZoom(0);
+    const px = PX_PER_TILE * zoom;
     return { x: sim.state.width / 2 - ((free.x0 + free.x1 - cam.viewW) / 2) / px, y: sim.state.height / 2 - ((free.y0 + free.y1 - cam.viewH) / 2) / px };
   }
   /** Where the command view stood before the map of the theatre came up. */
@@ -660,7 +668,34 @@ export class ViewControl {
     // A map of the whole Earth goes round (clampCamera).
     const east = x + dx / px;
     this.host.centerOnTile(this.battle.tilesAround ? east : Math.min(sim.state.width, Math.max(0, east)), Math.min(sim.state.height, Math.max(0, y + dy / px)));
+    this.keepTheatre();
     return true;
+  }
+
+  /** The map of the theatre never slides under the panels: moved or zoomed, the theatre fills what they leave clear, but for a margin. */
+  keepTheatre(): void {
+    if (!this.warMap || this.flight) return;
+    const { cam, sim } = this.host;
+    const { width, height } = sim.state;
+    const free = clearRect(cam);
+    const px = PX_PER_TILE * cam.zoom;
+    const { x, y } = this.middle();
+    const fit = this.theatreMiddleAt(cam.zoom);
+    const roomX = Math.max(0, width - (free.x1 - free.x0) / px) / 2 + THEATRE_MARGIN * width;
+    const roomY = Math.max(0, height - (free.y1 - free.y0) / px) / 2 + THEATRE_MARGIN * height;
+    const at = { x: Math.min(fit.x + roomX, Math.max(fit.x - roomX, x)), y: Math.min(fit.y + roomY, Math.max(fit.y - roomY, y)) };
+    if (at.x !== x || at.y !== y) this.host.centerOnTile(at.x, at.y);
+  }
+
+  /** The panels cover another part of the screen: a map of the theatre that filled the free part fills it again. `before` was the zoom that did. */
+  refitTheatre(before: number): void {
+    if (!this.warMap || (this.flight && !this.flight.fit)) return;
+    const { cam } = this.host;
+    const stood = this.flight?.to ?? cam.zoom;
+    const to = this.clampZoom(0);
+    if (stood > before * 1.02) return this.keepTheatre();
+    this.flight = { from: cam.zoom, to, startMs: performance.now(), ms: REFIT_MS, over: this.theatreMiddle, start: this.middle(), level: true, fit: true, opening: false };
+    if (this.host.reducedMotion()) this.land();
   }
 
   /** Down to the place on the battlefield under a point of the canvas, or home from anywhere else. */

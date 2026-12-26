@@ -10,6 +10,7 @@
  *   night  the same sky on medium graphics, with the flight down
  *   lost   the graphics card is taken away on the way in, on a unit, and once more at once; 3D comes back when asked for
  *   small  phones and a small window, for either hand: no button of the battle covers another, is cut short or leaves the screen
+ *   crisis a phone on its side in a World Crisis: while a place is chosen every button is on the screen and 60 % of the picture is free
  *   orders the line of Field orders after an attack lost everybody, on a desktop: its words stay wide enough to read
  *   fall   the nation falls while its player rides, with the fire and drive keys held, and the others fight on
  *
@@ -21,6 +22,7 @@ import path from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import type { GameController } from '../src/app/play/[matchId]/game/controller';
 import type { Entity } from '../src/engine';
+import { CHAIR_AIR, CHAIR_SPECIAL } from '../src/config/theatre/chairs';
 import { GPU_ARGS, ORIGIN, ensureServer, ignoreHotUpdates, sleep } from './devServer';
 import { acquireLock } from './processLock';
 
@@ -143,6 +145,45 @@ function misfits(): string[] {
     }
   });
   return out;
+}
+
+/** The share of the screen on which the battlefield is seen, 0..1: what no part of the HUD covers. */
+function freeShare(): number {
+  const all = document.createElement('style');
+  all.textContent = '* { pointer-events: auto !important }';
+  document.head.append(all);
+  const map = document.querySelector('canvas[aria-label="Battlefield"]');
+  let free = 0;
+  let of = 0;
+  for (let y = 5; y < innerHeight; y += 10)
+    for (let x = 5; x < innerWidth; x += 10) {
+      of++;
+      // The frames that hold the HUD are as large as the screen and draw nothing.
+      const over = document.elementsFromPoint(x, y).find((e) => e === map || (e.clientWidth || 1) * (e.clientHeight || 1) < innerWidth * innerHeight * 0.6);
+      if (!over || over === map) free++;
+    }
+  all.remove();
+  return free / of;
+}
+
+/** Arms the first card of the chair that asks for a place and can be used; false = there is none. */
+function armCard(): boolean {
+  const desk = (window as { __game?: GameController }).__game?.crisis;
+  for (const card of desk?.hud()?.cards ?? []) {
+    if (card.off) continue;
+    desk?.press(card.id);
+    if (desk?.hud()?.armed) return true;
+  }
+  return false;
+}
+/** The first touch on a base of the other side. */
+function aimCard(): void {
+  const g = (window as { __game?: GameController }).__game;
+  const base = g?.sim.state.entities.find((e) => e.kind === 'structure' && g.sim.isHostile(g.localNationId, e.ownerId));
+  if (base) g?.crisis?.aimAt({ x: base.x >> 8, y: base.y >> 8 }, true);
+}
+function disarmCard(): void {
+  (window as { __game?: GameController }).__game?.crisis?.disarm();
 }
 
 /** The army leaves with Attack and is destroyed on the way, with money in the bank: the most buttons the orders ever have. */
@@ -416,6 +457,40 @@ const CASES: Record<string, Case> = {
           }
           await t.page.keyboard.press('Escape');
           await t.until('the command view', (s) => s.riding === null && !s.away, 8000);
+        }
+      }
+    },
+  },
+  crisis: {
+    graphics: 'low',
+    touch: true,
+    async play(t) {
+      await t.page.addInitScript(`{ const chair = new URLSearchParams(location.search).get('chair'); if (chair) localStorage.setItem('rts.crisis', JSON.stringify({ theatre: 'gulf', side: 0, chair: Number(chair) })); }`);
+      for (const [name, chair] of [['air', CHAIR_AIR], ['special', CHAIR_SPECIAL]] as const) {
+        await t.page.setViewportSize({ width: 844, height: 390 });
+        await t.page.goto(`${ORIGIN}/?chair=${chair}#crisis`, { waitUntil: 'domcontentloaded' });
+        const play = t.page.getByRole('button', { name: 'Play', exact: true });
+        await play.waitFor({ timeout: 60_000 });
+        await sleep(800);
+        await play.click();
+        await t.until('the war', (s) => s.drawing && s.tick > 20 && !s.opening, 90_000);
+        for (const [width, height] of [[844, 390], [740, 340]] as const) {
+          await t.page.setViewportSize({ width, height });
+          check(await t.run(armCard), `no card of the ${name} chair asks for a place`);
+          for (const step of ['choosing', 'chosen']) {
+            if (step === 'chosen') await t.run(aimCard);
+            await sleep(900);
+            const at = `${name} chair, ${step}, ${width}x${height}`;
+            const wrong = (await t.run(misfits)) as string[];
+            check(!wrong.length, `${at}: ${wrong.join('; ')}`);
+            const free = (await t.run(freeShare)) as number;
+            said(`crisis: ${at}: ${(free * 100).toFixed(0)} % of the picture is free`);
+            check(free >= 0.6, `${at}: only ${(free * 100).toFixed(0)} % of the picture is free`);
+            await t.shot(`${name}-${step}-${width}`);
+          }
+          await t.run(disarmCard);
+          await sleep(500);
+          check(await t.page.evaluate('[...document.querySelectorAll("*")].every((e) => !e.scrollTop || /auto|scroll/.test(getComputedStyle(e).overflowY))'), `${name} chair, ${width}x${height}: the page has scrolled`);
         }
       }
     },

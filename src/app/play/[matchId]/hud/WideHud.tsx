@@ -178,7 +178,7 @@ export default function WideHud({
                 onKeep: (typeId) => ctrl.keepType(typeId),
                 onGroup: (n) => ctrl.recallGroup(n),
                 onArmy: () => ctrl.selectArmy(true),
-                onBase: () => ctrl.centerOnHome(),
+                onBase: () => ctrl.showBase(),
                 onMove: () => ctrl.armPlainMove(),
                 onAttackMove: () => ctrl.armAttackMove(),
                 onStop: () => ctrl.stopSelected(),
