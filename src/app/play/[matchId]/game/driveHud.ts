@@ -347,7 +347,7 @@ function drawKeys({ ctx, w, h, sim, pilot, mayDrive, nextName, course, cargo, pa
   const all: (readonly [Lesson, string, string] | null)[] = [
     mayDrive ? ['drive', k.drive, 'drive'] : null,
     mayDrive ? (armed ? ['fire', k.look, k.fire] : ['drive', k.look, 'look']) : null,
-    armed ? ['sight', k.sight, 'sight'] : null,
+    mayDrive && armed ? ['sight', k.sight, 'sight'] : null,
     ability ? ['ability', k.ability, ability.def.hint] : null,
     ['view', k.view, pilot.mode === 'third' ? 'first person' : 'third person'],
     unit.typeId === MCV_UNIT_ID ? ['deploy', 'F', 'deploy'] : null,

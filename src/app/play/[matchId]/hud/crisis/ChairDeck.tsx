@@ -76,7 +76,7 @@ export default function ChairDeck({ crisis, desk, touch, narrow = false, onChang
     <section aria-label={crisis.title} className={`pointer-events-auto flex w-full flex-col gap-1.5 ${narrow ? 'short:max-w-[calc(100%-68px)]' : ''}`} onClick={onChange}>
       {crisis.armed && <Armed armed={crisis.armed} desk={desk} touch={touch} />}
       {crisis.job && !crisis.armed && (
-        <HudNote role="status" tone="main" className="w-full">
+        <HudNote role="status" tone="main" className={`w-full ${narrow ? 'short:hidden' : ''}`}>
           {crisis.job}
         </HudNote>
       )}

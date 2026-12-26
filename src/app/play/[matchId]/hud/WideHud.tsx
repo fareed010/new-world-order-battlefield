@@ -7,7 +7,7 @@ import HudErrorBoundary from '../HudErrorBoundary';
 import { useMedia } from '../useMedia';
 import BuildDeck from './BuildDeck';
 import ChairDeck from './crisis/ChairDeck';
-import CrisisTop, { Asked, Incoming } from './crisis/CrisisTop';
+import CrisisTop, { Asked, Incoming, warLines } from './crisis/CrisisTop';
 import CommandBar from './CommandBar';
 import MinimapPanel from './MinimapPanel';
 import NoticeSlot from './NoticeSlot';
@@ -90,7 +90,7 @@ export default function WideHud({
   onPointerUp: (e: PointerEvent) => void;
 }) {
   const stacked = useMedia(STACK_QUERY);
-  const lines = hud.crisis ? hud.crisis.incoming.length + hud.crisis.outgoing.length + Math.min(2, hud.crisis.asked.length) : 0;
+  const lines = hud.crisis ? warLines(hud.crisis) : 0;
   /** What is on its way comes first: the notices stand under it. */
   const warnings = WARNED[Math.min(lines, WARNED.length - 1)];
   const over = hud.phase === 'finished';
@@ -111,7 +111,7 @@ export default function WideHud({
           {hud.crisis ? <CrisisTop crisis={hud.crisis} /> : <ResourceBar hud={hud} nationId={nationId} matchLabel={matchLabel} />}
         </HudErrorBoundary>
       </div>
-      {commanding && hud.crisis && (hud.crisis.incoming.length > 0 || hud.crisis.outgoing.length > 0 || hud.crisis.asked.length > 0) && (
+      {commanding && hud.crisis && lines > 0 && (
         <div className="absolute left-1/2 top-[72px] flex w-[min(420px,34vw)] -translate-x-1/2 flex-col gap-1.5">
           <HudErrorBoundary>
             <Incoming crisis={hud.crisis} onGo={(at) => ctrl.lookAt(at)} />

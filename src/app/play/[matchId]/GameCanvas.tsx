@@ -56,7 +56,7 @@ import TopActions from './hud/TopActions';
 import WideHud from './hud/WideHud';
 import ChairDeck from './hud/crisis/ChairDeck';
 import CrisisTalk, { TalkBoard } from './hud/crisis/CrisisTalk';
-import CrisisTop, { Asked, Incoming } from './hud/crisis/CrisisTop';
+import CrisisTop, { Asked, Incoming, WarBanner } from './hud/crisis/CrisisTop';
 import SidePanel from './hud/crisis/SidePanel';
 import CrisisReport from './hud/crisis/CrisisReport';
 import TouchDrive from './hud/TouchDrive';
@@ -70,7 +70,7 @@ import { useBattleWorld } from './useBattleWorld';
 import { useEarthLanding } from './useEarthLanding';
 import type { Insets } from './game/iso';
 import { breakNotices, pendingOffers } from './game/diplomacy';
-import { HUD_INSETS, HUD_SCALE, HUGE_QUERY, LARGE_QUERY, NARROW_QUERY, PHONE_INSETS, PHONE_SIDEWAYS_INSETS, STACK_QUERY, TIGHT_QUERY } from './hud/hudLayout';
+import { HUD_INSETS, HUD_SCALE, HUGE_QUERY, LARGE_QUERY, NARROW_QUERY, PHONE_CRISIS_INSETS, PHONE_CRISIS_SIDEWAYS_INSETS, PHONE_INSETS, PHONE_SIDEWAYS_INSETS, STACK_QUERY, TIGHT_QUERY } from './hud/hudLayout';
 import { useDiplomacyToasts } from './useDiplomacyToasts';
 import { useMedia } from './useMedia';
 import { useReducedMotion } from '@/app/shell/useReducedMotion';
@@ -188,7 +188,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     ctrl.setRideScale(rideScale);
   }, [ctrl, rideScale]);
   const wideInsets = useMemo(() => ({ ...HUD_INSETS, top: HUD_INSETS.top * scale, bottom: HUD_INSETS.bottom * scale }), [scale]);
-  const restInsets = !narrow ? wideInsets : sideways ? PHONE_SIDEWAYS_INSETS : PHONE_INSETS;
+  const restInsets = !narrow ? wideInsets : config.theatre !== undefined ? (sideways ? PHONE_CRISIS_SIDEWAYS_INSETS : PHONE_CRISIS_INSETS) : sideways ? PHONE_SIDEWAYS_INSETS : PHONE_INSETS;
   // Before attach, so the first frame already centres the base in the part of the view the HUD leaves clear.
   useEffect(() => {
     ctrl.setInsets(restInsets);
@@ -1176,7 +1176,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             <ViewSwitch crisis={crisis} view={hud.view} views={ctrl.views} compact={narrow || tight} column={narrow && !riding} watching={finished} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
           </div>
         )}
-        {touch && riding && hud.view && !hud.view.fallen && !hud.deck.armed && !finished && <TouchDrive view={hud.view} views={ctrl.views} onBuild={() => ctrl.stepDeck()} />}
+        {touch && riding && hud.view && !hud.view.fallen && !hud.deck.armed && !finished && <TouchDrive view={hud.view} views={ctrl.views} onBuild={crisis ? undefined : () => ctrl.stepDeck()} />}
         {rideHudUp && !riding && (
           <div data-keep className={`pointer-events-none absolute z-[6] ${narrow ? 'left-2 top-2' : 'left-3 top-3'}`} style={{ zoom: narrow ? 1 : scale }}>
             {hud.crisis ? <CrisisTop crisis={hud.crisis} compact={narrow} /> : <ResourceBar hud={hud} nationId={localCountryId} matchLabel={matchLabel} compact={narrow} />}
@@ -1188,6 +1188,11 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         {campaignId && hudFolded && riding && !narrow && !finished && !hud.view?.opening && !hud.view?.fallen && !hud.localDefeated && !connectionLost && !forfeit && !backConfirmShown && (
           <div className="absolute right-3 top-[64px] z-[6]" style={{ zoom: rideScale }}>
             <OperationGoal campaignId={campaignId} ctrl={ctrl} riding />
+          </div>
+        )}
+        {hud.crisis?.banner && !finished && !connectionLost && !forfeit && !backConfirmShown && (
+          <div key={hud.crisis.banner.id} className="pointer-events-none absolute inset-x-3 top-[44%] z-20 flex justify-center short:top-[34%]" style={{ zoom: narrow ? 1 : scale }}>
+            <WarBanner banner={hud.crisis.banner} />
           </div>
         )}
         {/* The command HUD folds away on a unit, over the globe and during the descent; kept mounted, so nothing in it resets. */}
@@ -1218,13 +1223,13 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           )}
 
           {narrow && hud.crisis && !finished && (
-            <div data-keep className="flex w-full max-w-[28rem] flex-col gap-1">
+            <div data-keep className="flex w-full max-w-[28rem] flex-col gap-1" onPointerUp={refocusBattlefield}>
               <Incoming crisis={hud.crisis} onGo={goToTile} />
               <Asked crisis={hud.crisis} onGo={goToTile} onChair={(chair) => ctrl.crisis?.setChair(chair)} />
             </div>
           )}
           {hud.crisis?.panel && ctrl.crisis && !finished && (
-            <div data-keep className="flex min-h-0 w-full max-w-[380px] shrink">
+            <div data-keep className="flex min-h-0 w-full max-w-[380px] shrink" onPointerUp={refocusBattlefield}>
               <SidePanel panel={hud.crisis.panel} desk={ctrl.crisis} touch={touch} onChange={ctrl.refreshHud} />
             </div>
           )}

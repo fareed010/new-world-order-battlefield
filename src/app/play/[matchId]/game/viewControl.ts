@@ -175,6 +175,12 @@ export interface ViewHost {
   selectedUnits(): Entity[];
   /** Every own unit this seat may drive, in id order. */
   driveable(): Entity[];
+  /** Those, or for a seat that commands none (a chair of the cabinet) the own ships and aircraft to look on from. */
+  ridable(): Entity[];
+  /** Who commands this unit, where that is not this seat ("the Navy chair"); null = it is the player's own to drive. */
+  commander(e: Readonly<Entity>): string | null;
+  /** Follows an own strike down, if one is near its target; false = there is none. */
+  watchStrike(): boolean;
   /** The one-tap ATTACK under way: its units, and where its front is (tiles). */
   attackers(): { units: Entity[]; front: { x: number; y: number } } | null;
   /** Fly the ridden unit to the front, or to `near` when given. */
@@ -593,6 +599,12 @@ export class ViewControl {
     this.host.changed();
   }
 
+  /** Whose unit the player sits in now. */
+  private sayRide(unit: Entity): void {
+    const by = this.host.commander(unit);
+    this.host.notice(by ? `You look on from the ${this.pilot?.name}: ${by} commands it` : `You now have the ${this.pilot?.name}`);
+  }
+
   /** V: onto a unit, then between over its shoulder and through its eyes. Esc leaves it. */
   cycle(): void {
     if (!this.pilot) this.ride('third');
@@ -606,10 +618,13 @@ export class ViewControl {
     if (!this.battle) return this.host.notice(without3D('Third and first person need'));
     const { x, y } = this.middle();
     const picked = this.host.selectedUnits();
+    const commands = this.host.driveable().length > 0;
+    if (!commands && this.host.watchStrike()) return;
     // One unit is a choice; of several the best seat is taken.
     const unit = (picked.length > 1 ? this.seatNear(picked, x, y) : this.bestRide(picked, x, y)) ?? this.firstRide() ?? this.seat(x, y);
-    if (!unit) return this.host.notice('No unit to ride yet: train one first');
+    if (!unit) return this.host.notice(commands ? 'No unit to ride yet: train one first' : 'No ship or aircraft of your side to look on from');
     this.enter(unit, mode);
+    if (!commands) this.sayRide(unit);
   }
 
   /** Moves the view over the Earth by pixels; false where the battlefield's own panning applies. */
@@ -650,7 +665,7 @@ export class ViewControl {
     const p = this.pilot;
     if (!p) return null;
     if (this.upNext?.tick === sim.tick && this.upNext.from === p.unitId) return this.upNext.unit;
-    const others = this.host.driveable().filter((e) => e.id !== p.unitId);
+    const others = this.host.ridable().filter((e) => e.id !== p.unitId);
     let fresh = others.filter((e) => !this.ridden.has(e.id));
     const armed = (e: Entity) => !!sim.getUnitDef(e)?.weapon;
     // The round is over once every armed unit had its turn: start again rather than offer a harvester.
@@ -676,7 +691,7 @@ export class ViewControl {
     const { sim } = this.host;
     const p = this.pilot;
     if (!p?.unit) return null;
-    const units = this.host.driveable();
+    const units = this.host.ridable();
     const rank = (typeId: string) => {
       const def = units.find((e) => e.typeId === typeId);
       return def && sim.getUnitDef(def)?.weapon ? 0 : 1;
@@ -692,6 +707,7 @@ export class ViewControl {
     if (!this.battle || !this.commanding || hasRidden.get() || this.host.sim.state.phase !== 'running') return null;
     const { sim } = this.host;
     const units = this.host.driveable().filter((e) => sim.getUnitDef(e)?.weapon);
+    if (!units.length) return null;
     const same = units.find((e) => e.id === this.offered);
     if (same && goodSeat(sim, same)) return same;
     const { x, y } = this.middle();
@@ -714,7 +730,7 @@ export class ViewControl {
     const front = this.attackRide();
     if (front && goodSeat(sim, front)) return front;
     const at = this.host.attackers()?.front ?? { x, y };
-    const near = this.seatNear(this.host.driveable(), at.x, at.y);
+    const near = this.seatNear(this.host.ridable(), at.x, at.y);
     return front && !(near && goodSeat(sim, near)) ? front : near;
   }
 
@@ -898,7 +914,7 @@ export class ViewControl {
     }
     this.fellAt = { ms: performance.now(), tile: { x: Math.floor(p.drive.x), y: Math.floor(p.drive.z) } };
     const last = (this.record ?? new RideRecord(sim, p.unitId, (e) => this.host.sees(e))).fell();
-    const options = afterLoss(sim, this.host.driveable(), p.drive.x, p.drive.z, this.squad.ids);
+    const options = afterLoss(sim, this.host.ridable(), p.drive.x, p.drive.z, this.squad.ids);
     this.fallen = { fromMs: performance.now(), untilMs: nowMs + (options.length ? CHOICE_MS : FALLEN_MS), options, last };
     this.host.closeBuild();
     // The choice can be clicked.
@@ -936,10 +952,10 @@ export class ViewControl {
   }
 
   private takeOver(id: EntityId): void {
-    const unit = this.host.driveable().find((e) => e.id === id);
+    const unit = this.host.ridable().find((e) => e.id === id);
     if (!unit) return this.moveOn();
     this.enter(unit, this.pilot?.mode ?? 'third');
-    this.host.notice(`You now have the ${this.pilot?.name}`);
+    this.sayRide(unit);
   }
 
   /** From a lost unit to the first choice still standing, else to the nearest armed one, else back over the battlefield. */
@@ -947,7 +963,7 @@ export class ViewControl {
     const { sim } = this.host;
     const p = this.pilot;
     if (!p) return;
-    const able = this.host.driveable().filter((e) => sim.getUnitDef(e)?.weapon);
+    const able = this.host.ridable().filter((e) => sim.getUnitDef(e)?.weapon);
     const first = this.fallen?.options.find((o) => able.some((e) => e.id === o.id));
     const to = first ? able.find((e) => e.id === first.id) : this.bestRide(able, p.drive.x, p.drive.z);
     if (!to) {
@@ -955,7 +971,7 @@ export class ViewControl {
       return this.thrownOut();
     }
     this.enter(to, p.mode);
-    this.host.notice(`You now have the ${this.pilot?.name}`);
+    this.sayRide(to);
   }
 
   private thrownOut(): void {

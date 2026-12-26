@@ -23,3 +23,6 @@ export const HUD_INSETS = { left: 0, right: 0, top: 72, bottom: 172 } as const;
 /** The phone HUD: the top row, and the bottom rows with something selected. */
 export const PHONE_INSETS = { left: 0, right: 0, top: 56, bottom: 170 } as const;
 export const PHONE_SIDEWAYS_INSETS = { left: 0, right: 0, top: 56, bottom: 116 } as const;
+/** World Crisis on a phone: the chair's cards stand over the bottom rows, and sideways the buttons of the views on the right. */
+export const PHONE_CRISIS_INSETS = { left: 0, right: 0, top: 56, bottom: 302 } as const;
+export const PHONE_CRISIS_SIDEWAYS_INSETS = { left: 0, right: 68, top: 56, bottom: 170 } as const;

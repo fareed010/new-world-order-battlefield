@@ -68,11 +68,20 @@ export function WarBanner({ banner }: { banner: NonNullable<CrisisHud['banner']>
   );
 }
 
+/** With a result up, fewer of the strikes on their way: the map below stays free. */
+const shownStrikes = (c: CrisisHud) => ({ incoming: c.incoming.slice(0, c.reports.length ? 2 : 3), outgoing: c.outgoing.slice(0, c.reports.length ? 1 : 2) });
+/** How many lines Incoming and Asked take. */
+export function warLines(c: CrisisHud): number {
+  const { incoming, outgoing } = shownStrikes(c);
+  return c.reports.length + incoming.length + outgoing.length + Math.min(2, c.asked.length);
+}
+
 const ROW = 'hud-note flex w-full items-center gap-2 text-left pointer-coarse:min-h-11 short:pointer-coarse:min-h-10';
 
 /** What is on its way, to the own side and from it: what, how many, where and how soon; and what became of the last own strikes. A press goes there. */
 export function Incoming({ crisis, onGo }: { crisis: CrisisHud; onGo: (at: { x: number; y: number }) => void }) {
-  if (!crisis.incoming.length && !crisis.outgoing.length && !crisis.reports.length) return null;
+  const { incoming, outgoing } = shownStrikes(crisis);
+  if (!incoming.length && !outgoing.length && !crisis.reports.length) return null;
   return (
     <ul aria-label="Strikes" className="flex w-full flex-col gap-0.5 short:[&>li:nth-child(n+2)]:hidden">
       {[...crisis.reports].reverse().map((r) => (
@@ -86,7 +95,7 @@ export function Incoming({ crisis, onGo }: { crisis: CrisisHud; onGo: (at: { x: 
           )}
         </li>
       ))}
-      {crisis.incoming.map((f) => (
+      {incoming.map((f) => (
         <li key={f.id}>
           <button type="button" onClick={() => onGo(f.at)} className={ROW} style={edge('var(--err)')}>
             <HudLabel tone="err" className="shrink-0">
@@ -97,7 +106,7 @@ export function Incoming({ crisis, onGo }: { crisis: CrisisHud; onGo: (at: { x: 
           </button>
         </li>
       ))}
-      {crisis.outgoing.map((f) => (
+      {outgoing.map((f) => (
         <li key={f.id}>
           <button type="button" onClick={() => onGo(f.at)} aria-keyshortcuts={f.watch ? 'Space' : undefined} className={ROW} style={edge('var(--ok)')}>
             <HudLabel tone="ok" className="shrink-0">

@@ -1,7 +1,7 @@
 /** What an attack would mean before it is ordered: the way, whose sky it crosses, how long it takes and what waits there. Pure. */
-import { OFFENCE, type FlightKind } from '@/config/theatre';
+import { FLIGHTS, OFFENCE, type FlightKind } from '@/config/theatre';
 import type { EntityId, TilePos } from '@/shared/types';
-import { FLIES_ABOVE, batteriesOf, defendersAt, distance, flightTicks, groundAt, middleOf, placeName, secondsOf, sourcesFor, withThe, type Crisis } from './view';
+import { FLIES_ABOVE, batteriesOf, defendersAt, distance, flightTicks, groundAt, launchers, middleOf, placeName, readyOn, secondsOf, sourcesFor, withThe, type Crisis } from './view';
 
 export interface AttackPlan {
   kind: FlightKind;
@@ -26,6 +26,30 @@ export interface AttackPlan {
 export function lineTiles(a: TilePos, b: TilePos): TilePos[] {
   const n = Math.max(1, Math.ceil(distance(a, b)));
   return Array.from({ length: n + 1 }, (_, i) => ({ x: Math.round(a.x + ((b.x - a.x) * i) / n), y: Math.round(a.y + ((b.y - a.y) * i) / n) }));
+}
+
+const RING_STEPS = 120;
+/** The edge of what a weapon reaches from every launcher that has one ready, as open lines in tiles; none for a weapon without a limit. */
+export function reachLines(c: Crisis, kind: FlightKind): { x: number; y: number }[][] {
+  const r = FLIGHTS[kind].rangeTiles;
+  if (!r) return [];
+  const from = launchers(c, kind).filter((e) => readyOn(e, kind) > 0).map(middleOf);
+  return from.flatMap((f) => {
+    const lines: { x: number; y: number }[][] = [];
+    let open = false;
+    for (let i = 0; i <= RING_STEPS; i++) {
+      const a = (i / RING_STEPS) * Math.PI * 2;
+      const p = { x: f.x + Math.cos(a) * r, y: f.y + Math.sin(a) * r };
+      const inside = p.x < 0 || p.y < 0 || p.x > c.sim.state.width || p.y > c.sim.state.height || from.some((o) => o !== f && Math.hypot(o.x - p.x, o.y - p.y) < r - 0.01);
+      if (inside) open = false;
+      else if (open) lines[lines.length - 1].push(p);
+      else {
+        lines.push([p]);
+        open = true;
+      }
+    }
+    return lines;
+  });
 }
 
 /** `count` over the sources one at a time, as the simulation deals them. */

@@ -127,8 +127,11 @@ import { UnitMarks } from './unitMarks';
 import { TacMap } from './tacMap';
 import { CrisisDesk, type Blow, type CrisisHud } from './theatre/desk';
 import { batterySpot } from './theatre/nextStep';
-import { purseOf } from './theatre/view';
+import { reachLines } from './theatre/preview';
+import { heldChairs, purseOf } from './theatre/view';
 import { WHEEL_PHRASES, pingName } from './theatre/words';
+import { CHAIR_SHORT } from '@/lib/crisis';
+import { CHAIR_GROUND, CHAIR_NAVY, CHAIR_SPECIAL } from '@/config/theatre';
 import { QUICK_TEXT, type QuickId } from '@/shared/talk';
 import { CHOICE_MS, ViewControl, type Landmark, type ViewKind } from './viewControl';
 import type { Course } from './selfDrive';
@@ -573,6 +576,8 @@ export interface HudSnapshot {
     canRide: boolean;
     /** The unit ridden can fire. */
     armed: boolean;
+    /** Another chair commands the unit ridden: the player looks on. */
+    looksOn: boolean;
     sight: boolean;
     /** The ridden unit's ability, where this player may use it: seconds it still works, and until it is ready again. */
     ability: { name: string; left: number; wait: number } | null;
@@ -983,6 +988,9 @@ interface Placement {
   suggest: { x: number; y: number } | null;
 }
 
+
+/** The chairs that command ships, vehicles and people. */
+const ARMY_CHAIRS = CHAIR_GROUND | CHAIR_NAVY | CHAIR_SPECIAL;
 export class GameController {
   readonly sim: Simulation;
   readonly loop: LockstepLoop;
@@ -1356,7 +1364,7 @@ export class GameController {
         if (sent && 'unitIds' in cmd) this.leaveAttack(cmd.unitIds as EntityId[]);
         return sent;
       },
-      stepBuild: () => this.stepDeck(),
+      stepBuild: () => this.stepRide(),
       closeBuild: () => {
         const keys = this.deckArmed;
         this.releaseDeck();
@@ -1368,7 +1376,11 @@ export class GameController {
         if (!this.minimapOpen()) this.radarOfflineRefusal();
         return this.minimapOpen();
       },
-      buildNext: () => this.buildNext(),
+      buildNext: () => {
+        if (!this.crisis) return this.buildNext();
+        this.views.leave();
+        if (this.crisis.openPanel !== 'cabinet') this.crisis.setPanel('cabinet');
+      },
       release: (unitId) => {
         if (this.sim.state.phase === 'running' && !this.catchingUp) this.loop.issue({ type: 'RELEASE_UNIT', unitId });
       },
@@ -1381,6 +1393,23 @@ export class GameController {
       sees: (e) => isEntityVisibleTo(this.sim, this.viewVisibility(), this.localNationId, e),
       selectedUnits: () => this.selectedOwnUnits(),
       driveable: () => this.ownCommandableUnits(() => true),
+      ridable: () => {
+        const own = this.ownCommandableUnits(() => true);
+        if (own.length || !this.crisis) return own;
+        const all = this.sim.state.entities.filter((e) => e.kind === 'unit' && e.ownerId === this.localNationId && e.hp > 0 && e.transportId === null);
+        const far = all.filter((e) => e.naval || this.sim.getUnitDef(e)?.category === 'aircraft');
+        return far.length ? far : all;
+      },
+      commander: (e) => {
+        if (!this.crisis || this.canCommand(e)) return null;
+        const chair = heldChairs(unitDutyOf(this.sim, e))[0];
+        return chair ? `the ${CHAIR_SHORT[chair]} chair` : 'another chair';
+      },
+      watchStrike: () => {
+        const blow = this.crisis?.nextBlow();
+        if (blow) this.watchStrike(blow);
+        return !!blow;
+      },
       attackers: () => {
         const units = this.liveAttackGroup().filter((e) => this.canCommand(e));
         const front = units.length ? followFocus(this.marchPoints(units), this.attackTarget, FOLLOW_CLUSTER_TILES) : null;
@@ -2352,6 +2381,7 @@ export class GameController {
           this.banner?.draw(ctx, (out) => battle.earthSeat(out), { w: this.cam.viewW, h: this.cam.viewH, nowMs: reducedMotion ? 0 : now, spread: this.finale.spread(now), won: this.finale.won });
         }
       }
+      if (!this.finalePlaying && !this.strikeView && !pilot) this.drawReach(ctx);
       if (!this.views.commanding || this.finalePlaying || this.strikeView) return;
     } else renderFrame(input);
     if (!battle && !this.artReady) {
@@ -2915,6 +2945,18 @@ export class GameController {
     else this.deckPeaceTick = this.riderShot() > this.sim.tick - DECK_CALM_S * TICK_RATE_HZ ? null : this.sim.tick;
     this.deckOpen = true;
     this.deckArmed = true;
+    this.uiListener?.();
+  }
+
+  /** Z on a unit: the build cards, or in World Crisis the next step of the chair, which comes back to the map where it needs a place or a list. */
+  stepRide(): void {
+    if (!this.crisis) return this.stepDeck();
+    this.crisis.doNext();
+    this.backForDesk();
+  }
+
+  private backForDesk(): void {
+    if (this.crisis?.armedCard || this.crisis?.openPanel || this.placement) this.views.leave();
     this.uiListener?.();
   }
 
@@ -4483,6 +4525,23 @@ export class GameController {
     if (this.loop.issue({ type: 'PRESENT' })) this.presentAtMs = now;
   }
 
+  /** What lies open at the desk, one thing at a time: the talk, the armed card, the panel. */
+  private foldDesk(): boolean {
+    if (this.pingArmed) this.armPing(false);
+    else if (this.talkOpen) this.setTalk(false);
+    else if (!this.crisis?.disarm()) {
+      if (!this.crisis?.openPanel) return false;
+      this.crisis.setPanel(null);
+    }
+    return true;
+  }
+
+  /** The player sits in a unit that another chair commands. */
+  private get looksOn(): boolean {
+    const unit = this.views.pilot?.unit;
+    return !!unit && !this.canCommand(unit);
+  }
+
   /** The keys World Crisis has of its own. */
   private crisisKey(k: string): boolean {
     const desk = this.crisis;
@@ -5090,7 +5149,10 @@ export class GameController {
     if (rideDigit) {
       if (ev.repeat || ev.metaKey || ev.ctrlKey || ev.altKey) return;
       if (this.deckArmed && !this.views.mourning) this.pickDeckSlot(Number(rideDigit), ev.shiftKey);
-      else this.views.onDigit(Number(rideDigit));
+      else if (this.crisis && !this.views.fallen && this.looksOn && Number(rideDigit) <= 6) {
+        this.crisis.pressSlot(Number(rideDigit));
+        this.backForDesk();
+      } else this.views.onDigit(Number(rideDigit));
       ev.preventDefault();
       return;
     }
@@ -5141,6 +5203,12 @@ export class GameController {
     const card = this.controlsOpen;
     if (card && k === 'escape') {
       this.toggleControls(false);
+      ev.preventDefault();
+      return;
+    }
+    // On the map of the theatre Esc undoes one thing at a time too, before it goes down to the battlefield.
+    if (k === 'escape' && this.views.warMap && this.foldDesk()) {
+      this.uiListener?.();
       ev.preventDefault();
       return;
     }
@@ -5846,6 +5914,12 @@ export class GameController {
    */
   selectArmy(look = false): void {
     const army = this.ownCommandableUnits((e) => this.isCombatUnit(e));
+    if (!army.length && this.crisis && !(this.roles & ARMY_CHAIRS)) {
+      this.notice('Your chair commands no units: Ground, Navy and Special do');
+      if (this.crisis.openPanel !== 'cabinet') this.crisis.setPanel('cabinet');
+      this.uiListener?.();
+      return;
+    }
     if (!army.length) {
       this.notice(noArmyText(this.armyProducerNames(), this.armySeen));
       return;
@@ -7360,6 +7434,43 @@ export class GameController {
     return getRelay().getSnapshot().pings.at(-1) ?? null;
   }
 
+  /** How far the armed weapon goes from where it stands: one line round all of its launchers. */
+  private drawReach(ctx: CanvasRenderingContext2D): void {
+    const c = this.crisis?.armedCard ? this.crisis.now() : null;
+    const lines = c?.weapon ? reachLines(c, c.weapon) : [];
+    if (!lines.length) return;
+    ctx.save();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    for (const line of lines)
+      line.forEach((p, i) => {
+        const at = gridToScreen(this.cam, p.x, p.y);
+        if (i) ctx.lineTo(at.x, at.y);
+        else ctx.moveTo(at.x, at.y);
+      });
+    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+    ctx.lineWidth = 4.5;
+    ctx.stroke();
+    ctx.strokeStyle = CTA;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    // Its name, once, where the line is well inside what no panel covers.
+    const free = clearRect(this.cam);
+    const spots = lines.flat().map((p) => gridToScreen(this.cam, p.x, p.y)).filter((p) => p.x > free.x0 + 90 && p.x < free.x1 - 90 && p.y > free.y0 + 30 && p.y < free.y1 - 30);
+    const at = spots[spots.length >> 1];
+    if (at) {
+      setFont(ctx, 'label', 16);
+      ctx.textAlign = 'center';
+      const w = ctx.measureText('Reach').width + 14;
+      ctx.fillStyle = PLATE;
+      ctx.fillRect(at.x - w / 2, at.y - 11, w, 22);
+      ctx.fillStyle = CTA;
+      ctx.fillText('Reach', at.x, at.y + 6);
+    }
+    ctx.restore();
+  }
+
   /** Pulsing amber markers with the sender's name on the battlefield for live map pings; an edge arrow when off-screen. */
   private drawPings(ctx: CanvasRenderingContext2D, now: number): void {
     const pings = this.livePings(now);
@@ -8075,6 +8186,7 @@ export class GameController {
             opening: this.views.opening,
             canRide: this.selectedOwnUnits().length > 0,
             armed: !!this.views.pilot?.unit && !!sim.getUnitDef(this.views.pilot.unit)?.weapon,
+            looksOn: this.looksOn,
             sight: this.views.pilot?.sight ?? false,
             ability: this.riddenAbility(),
             pad: this.views.onPad,

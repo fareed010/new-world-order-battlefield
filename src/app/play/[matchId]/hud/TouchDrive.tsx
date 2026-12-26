@@ -12,7 +12,7 @@ const STICK_R = 58;
 const KNOB_R = 26;
 
 /** Driving by thumb: a stick on the left, fire, sight and ability on the right, the squad and the next unit above the stick (mirrored for the left hand). The rest of the screen turns the view. */
-export default function TouchDrive({ view, views, onBuild }: { view: NonNullable<HudSnapshot['view']>; views: ViewControl; onBuild: () => void }) {
+export default function TouchDrive({ view, views, onBuild }: { view: NonNullable<HudSnapshot['view']>; views: ViewControl; /** Without it there is nothing to build from a unit. */ onBuild?: () => void }) {
   const knob = useRef<HTMLDivElement>(null);
   const stick = useRef<number | null>(null);
   // Taken away under a thumb (the build cards, a lost unit): no pointer event follows, so let go here.
@@ -90,7 +90,7 @@ export default function TouchDrive({ view, views, onBuild }: { view: NonNullable
       {/* Upright they stand along the right edge: over the stick they would hide the unit itself. Held sideways, the whole map stands where they are. */}
       <div className={`absolute bottom-full right-0 flex flex-col items-end gap-1 short:-top-14 short:bottom-auto short:mb-0 short:flex-row ${left ? 'mb-16' : 'mb-2 short:left-0 short:right-auto'} ${view.wholeMap ? 'short:hidden' : ''}`}>
         <HudButton label="Next unit" onClick={() => views.next()} />
-        <HudButton label="Build" tone="main" onClick={onBuild} />
+        {onBuild && <HudButton label="Build" tone="main" onClick={onBuild} />}
         {view.airlift && (
           <HudButton
             label="Airlift"
