@@ -10,28 +10,19 @@
  *
  * Output is the same for the same input. Afterwards: npx tsx scripts/buildMapGeo.ts --only=world
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import os from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { FeatureCollection, LineString, MultiLineString, MultiPolygon, Polygon } from 'geojson';
-import sharp from 'sharp';
-import { feature } from 'topojson-client';
-import type { GeometryCollection, Topology } from 'topojson-specification';
+import type { LineString, MultiLineString, MultiPolygon, Polygon } from 'geojson';
 import { lonLatToTile, tileToLonLat } from '../src/config/maps/georef';
-import { MAP_TILE_CHARS as C, PASSABLE_MAP_TILES, type MapDefinition, type MapOreField, type MapSpawn, type MapTileChar } from '../src/config/maps/types';
+import { MAP_TILE_CHARS as C, type MapDefinition, type MapOreField, type MapSpawn, type MapTileChar } from '../src/config/maps/types';
 import { analyzeMapFairness, reachableFrom, validateMapDefinition } from '../src/config/maps/validate';
 import type { CountryId } from '../src/shared/types';
 import { canonicalJson, fnv1a32 } from '../src/shared/contentHash';
+import { N4, N8, TILE_SAMPLES, area, atlasShapes, elevation, naturalEarth, sq, tileGrid, walk, type LonLat, type Shape } from './earthTiles';
 
-const require = createRequire(import.meta.url);
-const CACHE = process.argv.find((a) => a.startsWith('--cache='))?.slice(8) ?? path.join(os.tmpdir(), 'multiplayer-geo-cache');
 const W = 224;
 const H = 128;
-/** Natural Earth release the rivers and lakes are taken from. */
-const NATURAL_EARTH = 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson';
-
-type LonLat = readonly [number, number];
+const { grid, inside, get, all, disc, groups, way, print, tally } = tileGrid(W, H);
 
 /** Slot order. Homes stay with their nation; the last three are for whoever has no homeland here. */
 const SPAWNS: readonly { at: LonLat; home?: CountryId }[] = [
@@ -86,123 +77,18 @@ const DEPOSIT_AMOUNT = 1000;
 /** A tile is a mountain above this height (metres), or where the ground within it is this rugged. */
 const HIGH = { metres: 1500, spread: 520 };
 
-const sq = (ax: number, ay: number, bx: number, by: number) => (ax - bx) ** 2 + (ay - by) ** 2;
-const N4 = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
-const N8 = [...N4, [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
-const grid: MapTileChar[][] = Array.from({ length: H }, () => new Array<MapTileChar>(W).fill(C.WATER));
-const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H;
-const get = (x: number, y: number): MapTileChar => (inside(x, y) ? grid[y][x] : C.WATER);
-const all = (f: (x: number, y: number) => void) => {
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) f(x, y);
-};
-const disc = (cx: number, cy: number, r: number, f: (x: number, y: number) => void) => {
-  for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) if (inside(x, y) && sq(x, y, cx, cy) <= r * r + 1) f(x, y);
-};
 const count = (cx: number, cy: number, r: number, t: MapTileChar) => {
   let n = 0;
   disc(cx, cy, r, (x, y) => (n += get(x, y) === t ? 1 : 0));
   return n;
 };
-/** Tiles of a line, each sharing a side with the next. */
-function walk(ax: number, ay: number, bx: number, by: number): [number, number][] {
-  const out: [number, number][] = [];
-  const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) * 8));
-  for (let i = 0; i <= steps; i++) {
-    const [x, y] = [Math.floor(ax + ((bx - ax) * i) / steps), Math.floor(ay + ((by - ay) * i) / steps)];
-    const last = out.at(-1);
-    if (last && last[0] === x && last[1] === y) continue;
-    if (last && last[0] !== x && last[1] !== y) out.push([last[0], y]);
-    out.push([x, y]);
-  }
-  return out;
-}
-
-async function fetched(url: string, file: string): Promise<Buffer> {
-  const full = path.join(CACHE, file);
-  if (existsSync(full)) return readFileSync(full);
-  const res = await fetch(url, { signal: AbortSignal.timeout(60_000) });
-  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
-  const body = Buffer.from(await res.arrayBuffer());
-  mkdirSync(path.dirname(full), { recursive: true });
-  writeFileSync(full, body);
-  return body;
-}
-const naturalEarth = async <G extends Polygon | MultiPolygon | LineString | MultiLineString>(name: string) =>
-  JSON.parse((await fetched(`${NATURAL_EARTH}/${name}.geojson`, `ne/${name}.geojson`)).toString('utf8')) as FeatureCollection<G, { name?: string | null; scalerank: number }>;
-
-/** Metres above the sea of the whole Earth, 2048 x 2048 in Web Mercator. */
-async function elevation(): Promise<(lon: number, lat: number) => number> {
-  const z = 3;
-  const n = 2 ** z;
-  const size = n * 256;
-  const metres = new Float32Array(size * size);
-  await Promise.all(
-    Array.from({ length: n * n }, async (_, k) => {
-      const [tx, ty] = [k % n, Math.floor(k / n)];
-      const body = await fetched(`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${tx}/${ty}.png`, `terrarium/${z}/${tx}/${ty}.png`);
-      const px = await sharp(body).removeAlpha().raw().toBuffer();
-      for (let i = 0; i < 65536; i++) metres[(ty * 256 + (i >> 8)) * size + tx * 256 + (i & 255)] = px[i * 3] * 256 + px[i * 3 + 1] + px[i * 3 + 2] / 256 - 32768;
-    }),
-  );
-  return (lon, lat) => {
-    const x = Math.floor(((((lon + 180) % 360) + 360) % 360) / 360 * size) % size;
-    const y = Math.floor((0.5 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / (2 * Math.PI)) * size);
-    return metres[Math.max(0, Math.min(size - 1, y)) * size + x];
-  };
-}
-
-/** 4-connected groups of tiles that satisfy `is`. */
-function groups(is: (t: MapTileChar) => boolean): [number, number][][] {
-  const seen = new Set<number>();
-  const out: [number, number][][] = [];
-  all((x0, y0) => {
-    if (seen.has(y0 * W + x0) || !is(get(x0, y0))) return;
-    const group: [number, number][] = [[x0, y0]];
-    seen.add(y0 * W + x0);
-    for (let i = 0; i < group.length; i++) {
-      for (const [dx, dy] of N4) {
-        const [x, y] = [group[i][0] + dx, group[i][1] + dy];
-        if (!inside(x, y) || seen.has(y * W + x) || !is(get(x, y))) continue;
-        seen.add(y * W + x);
-        group.push([x, y]);
-      }
-    }
-    out.push(group);
-  });
-  return out;
-}
-
-/** Whether a place is inside any of the shapes: a flat even-odd test, with longitudes that run on past 180 degrees. */
-function area(shapes: FeatureCollection<Polygon | MultiPolygon>['features']): (lon: number, lat: number) => boolean {
-  const rings = shapes.flatMap(({ geometry: g }) => (g.type === 'Polygon' ? g.coordinates : g.coordinates.flat())).map((ring) => {
-    const ys = ring.map((p) => p[1]);
-    const xs = [ring[0][0]];
-    for (let i = 1; i < ring.length; i++) xs.push(xs[i - 1] + ((((ring[i][0] - ring[i - 1][0] + 180) % 360) + 360) % 360) - 180);
-    return { xs, ys, west: Math.min(...xs), east: Math.max(...xs), south: Math.min(...ys), north: Math.max(...ys) };
-  });
-  return (lon, lat) => {
-    let odd = false;
-    for (const { xs, ys, west, east, south, north } of rings) {
-      if (lat < south || lat > north) continue;
-      for (const x of [lon - 360, lon, lon + 360]) {
-        if (x < west || x > east) continue;
-        for (let i = 0, j = xs.length - 1; i < xs.length; j = i++) {
-          if (ys[i] > lat !== ys[j] > lat && x < ((xs[j] - xs[i]) * (lat - ys[i])) / (ys[j] - ys[i]) + xs[i]) odd = !odd;
-        }
-      }
-    }
-    return odd;
-  };
-}
 
 async function drawLand(): Promise<void> {
-  const topology = JSON.parse(readFileSync(require.resolve('world-atlas/land-50m.json'), 'utf8')) as Topology<{ land: GeometryCollection }>;
-  const onLand = area((feature(topology, topology.objects.land) as FeatureCollection<Polygon | MultiPolygon>).features);
-  const inLake = area((await naturalEarth<Polygon | MultiPolygon>('ne_50m_lakes')).features.filter((f) => f.properties.scalerank <= 1));
+  const onLand = area(atlasShapes('land-50m'));
+  const inLake = area((await naturalEarth<Polygon | MultiPolygon>('ne_50m_lakes')).features.filter((f) => f.properties.scalerank <= 1) as Shape[]);
   all((x, y) => {
-    // Most of the tile decides, so narrow capes and channels come out as they are.
     let n = 0;
-    for (const [u, v] of [[0.5, 0.5], [0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]]) {
+    for (const [u, v] of TILE_SAMPLES) {
       const at = tileToLonLat('world', x + u, y + v);
       if (at[1] > -58 && onLand(...at) && !inLake(...at)) n++;
     }
@@ -213,7 +99,7 @@ async function drawLand(): Promise<void> {
 }
 
 async function drawMountains(): Promise<void> {
-  const metresAt = await elevation();
+  const metresAt = await elevation(3);
   const mark: [number, number][] = [];
   all((x, y) => {
     if (get(x, y) !== C.LAND) return;
@@ -363,34 +249,12 @@ function drawCrossings() {
 function connect(targets: readonly { x: number; y: number; what: string }[]): number {
   let passes = 0;
   for (const t of targets.slice(1)) {
-    const cost = new Float64Array(W * H).fill(Infinity);
-    const from = new Int32Array(W * H).fill(-1);
-    const open = [t.y * W + t.x];
-    cost[open[0]] = 0;
-    const goal = targets[0].y * W + targets[0].x;
-    while (open.length) {
-      let k = 0;
-      for (let i = 1; i < open.length; i++) if (cost[open[i]] < cost[open[k]]) k = i;
-      const i = open.splice(k, 1)[0];
-      if (i === goal) break;
-      const [x, y] = [i % W, Math.floor(i / W)];
-      for (const [dx, dy] of N4) {
-        const c = get(x + dx, y + dy);
-        if (c === C.WATER) continue;
-        const j = i + dy * W + dx;
-        const d = cost[i] + (PASSABLE_MAP_TILES.has(c) ? 0.05 : 30);
-        if (d >= cost[j]) continue;
-        if (cost[j] === Infinity) open.push(j);
-        cost[j] = d;
-        from[j] = i;
-      }
-    }
-    if (cost[goal] === Infinity) {
-      print([], (x, y) => cost[y * W + x] < Infinity);
+    const { path: opened, reached } = way(t, (x, y) => x === targets[0].x && y === targets[0].y, 0.05, 30);
+    if (!opened) {
+      print((x, y) => (reached(x, y) ? '#' : null));
       throw new Error(`${t.what} is cut off by sea (what it reaches is #): it needs a crossing`);
     }
-    for (let i = goal; i !== -1; i = from[i]) {
-      const [x, y] = [i % W, Math.floor(i / W)];
+    for (const [x, y] of opened) {
       if (get(x, y) === C.MOUNTAIN) {
         grid[y][x] = C.LAND;
         for (const [dx, dy] of N4.slice(0, 3)) if (get(x + dx, y + dy) === C.MOUNTAIN) grid[y + dy][x + dx] = C.LAND;
@@ -401,19 +265,14 @@ function connect(targets: readonly { x: number; y: number; what: string }[]): nu
   return passes;
 }
 
-function print(spawns: readonly MapSpawn[], marked: (x: number, y: number) => boolean = () => false): void {
-  const glyph: Record<string, string> = { W: ' ', L: '.', O: '$', B: ',', R: '~', F: '=', M: '^' };
-  const picture = grid.map((r, y) => r.map((c, x) => (marked(x, y) ? '#' : glyph[c])));
-  for (const s of spawns) picture[s.y][s.x] = String(s.slot);
-  console.log(picture.map((r) => r.join('')).join('\n'));
-}
+const printWith = (spawns: readonly MapSpawn[]) => print((x, y) => spawns.find((s) => s.x === x && s.y === y)?.slot.toString() ?? null);
 
 async function main(): Promise<void> {
   await drawLand();
   await drawMountains();
   const spawns = placeSpawns();
   const crossings = drawCrossings();
-  if (process.argv.includes('--draft')) return print(spawns);
+  if (process.argv.includes('--draft')) return printWith(spawns);
   const passes = connect(spawns.map((s) => ({ x: s.x, y: s.y, what: `spawn ${s.slot}` })));
   const oreFields = placeOre(spawns);
   const beach: [number, number][] = [];
@@ -425,7 +284,6 @@ async function main(): Promise<void> {
   const more = connect([...spawns, ...oreFields].map((s) => ({ x: s.x, y: s.y, what: `${s.x},${s.y}` })));
 
   const rows = grid.map((r) => r.join(''));
-  const tiles = (t: MapTileChar) => rows.reduce((n, r) => n + r.split(t).length - 1, 0);
   const map: MapDefinition = {
     formatVersion: 2,
     id: 'world',
@@ -436,11 +294,11 @@ async function main(): Promise<void> {
     spawns,
     oreFields,
     crossings,
-    features: { beachTiles: tiles(C.BEACH), riverTiles: tiles(C.RIVER), fords: fords + crossings.length, mountainTiles: tiles(C.MOUNTAIN), passes: passes + more },
+    features: { beachTiles: tally(C.BEACH), riverTiles: tally(C.RIVER), fords: fords + crossings.length, mountainTiles: tally(C.MOUNTAIN), passes: passes + more },
     source: { iso3: 'WLD', isoNumeric: '000', dataset: 'world-atlas land-50m', projection: 'mercator, GEOREF.world in src/config/maps/georef.ts', mainlandOnly: false },
   };
-  print(spawns);
-  console.log(spawns, map.features, `land ${tiles(C.LAND)}, deposits ${oreFields.length - spawns.length}`);
+  printWith(spawns);
+  console.log(spawns, map.features, `land ${tally(C.LAND)}, deposits ${oreFields.length - spawns.length}`);
   const fair = analyzeMapFairness(map);
   for (const f of fair.spawns) console.log(JSON.stringify(f));
   const problems = [...validateMapDefinition(map), ...fair.problems];

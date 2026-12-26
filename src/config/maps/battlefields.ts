@@ -16,6 +16,7 @@ export const MAP_CLIMATE: Readonly<Record<MapId, string>> = {
   chn: 'Mixed: rain, some snow and dust',
   irn: 'Hot and dry, with dust storms',
   world: 'Clear skies, cloud and rain',
+  gulf: 'Hot and dry, with dust storms',
 };
 
 /** Where a generated field is fought: the Kazakh steppe (NOWHERE in game3d/globe/place.ts). */

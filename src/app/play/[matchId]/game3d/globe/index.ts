@@ -6,7 +6,7 @@
 
 import { Group, MathUtils, Vector3, type Object3D, type PerspectiveCamera } from 'three';
 import { getMapDefinition } from '@/config/maps';
-import { COUNTRY_MAP_IDS, type CountryMapId } from '@/config/maps/catalog';
+import { isEarthMapId, type EarthMapId } from '@/config/maps/catalog';
 import { GEOREF, tileToLonLat, unmagnify } from '@/config/maps/georef';
 import type { EarthSeat, Frame, Globe, ModuleContext, ModuleFactory, ModuleName } from '../contract';
 import { Earth } from './earth';
@@ -19,14 +19,13 @@ import { War } from './war';
 
 /** Not worth drawing under an opaque picture of the same ground. */
 const COVERED: readonly ModuleName[] = ['terrain', 'structures', 'units', 'fx'];
-const isCountryMap = (id: string): id is CountryMapId => (COUNTRY_MAP_IDS as readonly string[]).includes(id);
 
 /** Drawn after the air, so that it does not veil them. */
 const WAR_ORDER = 905;
 const D = Math.PI / 180;
 
 /** The straits armies cross on foot, by name. */
-function crossingsOf(map: CountryMapId | null): PlaceName[] {
+function crossingsOf(map: EarthMapId | null): PlaceName[] {
   const list = (map && getMapDefinition(map).crossings) || [];
   return list.map(({ name, x, y }) => {
     const [lon, lat] = tileToLonLat(map!, x + 0.5, y + 0.5);
@@ -51,7 +50,7 @@ class EarthGlobe implements Globe {
 
   constructor(private readonly ctx: ModuleContext) {
     const { mapId } = ctx;
-    const country = isCountryMap(mapId) ? mapId : null;
+    const country = isEarthMapId(mapId) ? mapId : null;
     this.place = placeOf(ctx.width, ctx.height, country && ((x, y) => tileToLonLat(country, x, y)));
     this.range = handoverRange(this.place);
     this.tilesAround = spansEarth(this.place) ? this.place.tilesPerRadian * Math.PI * 2 : 0;

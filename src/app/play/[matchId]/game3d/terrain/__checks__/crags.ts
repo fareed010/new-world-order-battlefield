@@ -3,12 +3,12 @@
 import assert from 'node:assert/strict';
 import { Terrain as Tile } from '@/engine';
 import { loadMapDefinition } from '@/engine/map';
-import { COUNTRY_MAP_IDS } from '@/config/maps/catalog';
+import { EARTH_MAP_IDS } from '@/config/maps/catalog';
 import { getMapDefinition } from '@/config/maps';
 import { Heightfield, NODES_PER_TILE, PAD } from '../heightfield';
 import { randomFrom } from '../noise';
 import { syntheticRelief } from '../relief';
-import { CHUNK, carveAll, crestAt, surfaceAt, type Rock } from '../rock';
+import { carveAll, crestAt, grainOf, surfaceAt, type Rock } from '../rock';
 
 /** Half the width of the lane a unit drives in between two tile centres. */
 const LANE = 0.15;
@@ -24,7 +24,8 @@ function adrift(id: string, field: Heightfield, { position: p, index }: Rock): v
   };
   for (let i = 0; i < index.length; i += 3) for (const k of [1, 2]) parent[root(index[i])] = root(index[i + k]);
   const held = new Set<number>();
-  const seam = (v: number) => Math.abs(v - Math.round(v / CHUNK) * CHUNK) < 0.13;
+  const { chunk } = grainOf(field);
+  const seam = (v: number) => Math.abs(v - Math.round(v / chunk) * chunk) < 0.13;
   for (let i = 0; i < parent.length; i++) if (p[i * 3 + 1] < groundAt(field, p[i * 3], p[i * 3 + 2]) + 0.02 || seam(p[i * 3]) || seam(p[i * 3 + 2])) held.add(root(i));
   for (let i = 0; i < parent.length; i++) assert(held.has(root(i)), `${id}: rock hangs in the air at ${[...p.subarray(i * 3, i * 3 + 3)].map((v) => v.toFixed(2))}`);
 }
@@ -35,7 +36,7 @@ function groundAt(field: Heightfield, x: number, z: number): number {
   return Math.max(...[0, 1, field.nx, field.nx + 1].map((d) => field.groundUnder(node + d)));
 }
 
-for (const id of COUNTRY_MAP_IDS) {
+for (const id of EARTH_MAP_IDS) {
   const map = loadMapDefinition(getMapDefinition(id));
   const { width, height, tiles } = map;
   const field = new Heightfield(map, syntheticRelief(id, map), 1);

@@ -28,6 +28,10 @@ export interface Homes {
 
 /** The largest outcrop that becomes a village; larger ones stay hills. */
 const LARGEST_VILLAGE = 7;
+/** Tiles of a longer ridge for each village on it, and the same where a map has so many tiles of crag that they are whole ranges. */
+const RIDGE_PER_VILLAGE = 11;
+const RANGE_PER_VILLAGE = 30;
+const RANGES = 1000;
 /** Tiles round a nation's start that are left to its base. */
 const BASE = 7;
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
@@ -51,6 +55,7 @@ export function settle(tiles: Uint8Array, { tiles: drawn, abroad }: Pick<Borders
   const wet = (j: number) => out[j] === Tile.Water || out[j] === Tile.River || out[j] === Tile.Ford;
   // Crags by the water and by a base stay.
   const fit = tiles.map((t, i) => (t === Tile.Rock && !near(i, 1, wet) && !spawns.some((s) => Math.hypot(s.x - (i % width), s.y - Math.floor(i / width)) < BASE) ? 1 : 0));
+  const perVillage = fit.reduce((n, f) => n + f, 0) > RANGES ? RANGE_PER_VILLAGE : RIDGE_PER_VILLAGE;
   /** Up to `most` tiles that hang together, from one on. */
   const gather = (first: number, most: number): number[] => {
     const patch = [first];
@@ -74,7 +79,7 @@ export function settle(tiles: Uint8Array, { tiles: drawn, abroad }: Pick<Borders
     }
     // A long ridge keeps most of its crags: villages lie at its ends and in its gaps.
     for (const j of patch) done[j] = 0;
-    for (let n = Math.ceil(patch.length / 11); n > 0; n--) {
+    for (let n = Math.ceil(patch.length / perVillage); n > 0; n--) {
       let end = -1;
       let fewest = 9;
       for (const j of patch) {

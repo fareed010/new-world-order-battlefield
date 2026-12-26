@@ -74,13 +74,19 @@ export interface MapFeatureStats {
 
 export interface MapDefinition {
   formatVersion: 2;
-  /** Lowercase ISO 3166-1 alpha-3, e.g. 'aus', or 'world'. */
+  /** Lowercase ISO 3166-1 alpha-3, e.g. 'aus', or the name of a wider map: 'world', 'gulf'. */
   id: string;
   name: string;
   width: number;
   height: number;
   /** `height` strings of `width` chars, row-major from the top (north). See MAP_TILE_CHARS. */
   rows: string[];
+  /**
+   * Whose ground each tile is, on the maps of World Crisis (src/config/theatre): rows like `rows`, '.' = sea, a border or
+   * nobody known, 'u' / 'r' = home of side 0 / 1, else StateSpec.mapChar.
+   */
+  zones?: string[];
+  /** On a map of World Crisis: the sides' `home` tiles, which may lie at sea. */
   spawns: MapSpawn[];
   /** Where nations start with MatchConfig.finalRules, if not at `spawns` (startsOf): there two equal nations win as often. */
   starts?: MapSpawn[];

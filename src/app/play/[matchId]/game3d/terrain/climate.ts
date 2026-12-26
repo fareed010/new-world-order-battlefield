@@ -53,6 +53,24 @@ const TEMPERATE: Climate = {
   amplitude: 5,
 };
 
+const IRAN: Climate = {
+  ...TEMPERATE,
+  grass: [0.15, 0.17, 0.06],
+  arid: [0.36, 0.25, 0.145],
+  sand: [0.62, 0.455, 0.255],
+  rock: [0.29, 0.21, 0.145],
+  dry: 0.82,
+  drySouth: 0.2,
+  snowLine: 2900,
+  density: 0.8,
+  woods: 0.2,
+  green: { broadleaf: 3, conifer: 1, bush: 3 },
+  parched: { shrub: 7, bush: 0.6 },
+  coast: { palm: 2, shrub: 2 },
+  shallow: [0.05, 0.27, 0.26],
+  amplitude: 7,
+};
+
 const CLIMATES: Readonly<Record<string, Climate>> = {
   aus: {
     ...TEMPERATE,
@@ -89,24 +107,10 @@ const CLIMATES: Readonly<Record<string, Climate>> = {
   },
   chn: { ...TEMPERATE, dry: 0.95, dryEast: -1.1, drySouth: -0.35, snowLine: 4700, amplitude: 7.5 },
   deu: { ...TEMPERATE, dry: 0.1, green: { broadleaf: 4, conifer: 4, bush: 3 }, amplitude: 4.5 },
+  // Desert on both shores: green only by rivers and on the Caspian side, snow on the highest peaks alone.
+  gulf: { ...IRAN, sand: [0.66, 0.5, 0.3], dry: 0.98, drySouth: 0.3, snowLine: 3500, density: 0.6, woods: 0.1, shallow: [0.05, 0.31, 0.29] },
+  irn: IRAN,
   gbr: { ...TEMPERATE, snowLine: 850, grass: [0.1, 0.175, 0.04], dry: 0.04, woods: 0.3, density: 1.3, amplitude: 4 },
-  irn: {
-    ...TEMPERATE,
-    grass: [0.15, 0.17, 0.06],
-    arid: [0.36, 0.25, 0.145],
-    sand: [0.62, 0.455, 0.255],
-    rock: [0.29, 0.21, 0.145],
-    dry: 0.82,
-    drySouth: 0.2,
-    snowLine: 2900,
-    density: 0.8,
-    woods: 0.2,
-    green: { broadleaf: 3, conifer: 1, bush: 3 },
-    parched: { shrub: 7, bush: 0.6 },
-    coast: { palm: 2, shrub: 2 },
-    shallow: [0.05, 0.27, 0.26],
-    amplitude: 7,
-  },
   jpn: { ...TEMPERATE, grass: [0.09, 0.16, 0.04], dry: 0.02, woods: 0.6, density: 1.9, green: { conifer: 5, broadleaf: 4, bush: 2 }, snowLine: 1700, amplitude: 6.5 },
   rus: {
     ...TEMPERATE,

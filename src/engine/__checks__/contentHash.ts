@@ -15,7 +15,7 @@ import {
   currentContentTables,
   fnv1a32,
 } from '@/shared/contentHash';
-import { COUNTRY_MAP_IDS, MAP_CONTENT_DIGESTS, getMapDefinition } from '@/config/maps';
+import { EARTH_MAP_IDS, MAP_CONTENT_DIGESTS, getMapDefinition } from '@/config/maps';
 import * as AI_CONFIG from '@/config/ai';
 
 function fail(msg: string): never {
@@ -93,7 +93,7 @@ export function checkContentHash(): void {
 
   // Map data: each stored digest matches the live JSON (a regenerated map without its digest fails
   // here), and changing one tile changes the digest and so the content hash.
-  for (const id of COUNTRY_MAP_IDS) {
+  for (const id of EARTH_MAP_IDS) {
     const live = fnv1a32(canonicalJson(getMapDefinition(id)));
     if (live !== MAP_CONTENT_DIGESTS[id]) fail(`MAP_CONTENT_DIGESTS.${id} is stale: '${MAP_CONTENT_DIGESTS[id]}', map data is '${live}'`);
   }

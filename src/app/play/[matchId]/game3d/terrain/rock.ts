@@ -9,15 +9,20 @@ import { Terrain as Tile } from '@/engine';
 import { NODES_PER_TILE, PAD, ROCK_RIM, type Heightfield } from './heightfield';
 import { clamp01, facets, lerp, noise2, noise3, smoothstep } from './noise';
 
-/** Tiles along one side of a mesh. */
-export const CHUNK = 10;
-/** Samples per tile, on maps with little rock and with much. */
-const FINE = 11;
-const COARSE = 8;
-/** The same for the plainer rock that throws the shadows. */
-const SHADOW = 5;
-/** Tiles of rock from which a map has much of it. */
+/** How finely the rock of a map is carved. */
+export interface Grain {
+  /** Tiles along one side of a mesh. */
+  readonly chunk: number;
+  /** Samples per tile, and the same for the plainer rock that throws the shadows. */
+  readonly fine: number;
+  readonly shadow: number;
+}
+const LITTLE_ROCK: Grain = { chunk: 10, fine: 11, shadow: 5 };
+const MUCH_ROCK: Grain = { chunk: 10, fine: 8, shadow: 5 };
+const RANGES_OF_ROCK: Grain = { chunk: 32, fine: 6, shadow: 3 };
+/** Tiles of rock from which a map has much of it, and from which it has ranges: they may not hold up the start of a match, nor take many draw calls. */
 const MUCH = 300;
+const RANGES = 500;
 /** Samples beyond the mesh, so that neighbours agree along their seam. */
 const MARGIN = 7;
 /** The skin goes this far into the ground. */
@@ -53,10 +58,10 @@ function rimAt({ rock, mass, scree }: Heightfield, node: number): number {
   return Math.min((rock[node] - ROCK_RIM) * 1.2, (mass[node] - scree[node]) * 2 - 0.05);
 }
 
-export function fineness({ grid }: Heightfield): number {
+export function grainOf({ grid }: Heightfield): Grain {
   let tiles = 0;
   for (const t of grid.tiles) if (t === Tile.Rock) tiles++;
-  return tiles > MUCH ? COARSE : FINE;
+  return tiles > RANGES ? RANGES_OF_ROCK : tiles > MUCH ? MUCH_ROCK : LITTLE_ROCK;
 }
 
 /** How far weathering has worn the rock back at a point in space, in tiles; about 0 at the most resistant. */
@@ -75,20 +80,20 @@ function worn(x: number, y: number, z: number, bed: number, bedded: number, seed
 }
 
 /** The rock in one block of the map, or null where there is none. Notes in the field how high it stands. */
-export function carve(field: Heightfield, cx: number, cz: number, seed: number, fine: number): Rock | null {
+export function carve(field: Heightfield, cx: number, cz: number, seed: number, { chunk, fine, shadow }: Grain): Rock | null {
   const { nx } = field;
-  const [n0, m0] = [(cx * CHUNK + PAD) * NODES_PER_TILE, (cz * CHUNK + PAD) * NODES_PER_TILE];
-  const cells = CHUNK * NODES_PER_TILE;
+  const [n0, m0] = [(cx * chunk + PAD) * NODES_PER_TILE, (cz * chunk + PAD) * NODES_PER_TILE];
+  const cells = chunk * NODES_PER_TILE;
   for (let j = 0; j < cells; j++)
     for (let i = 0; i < cells; i++) {
       const cell = (m0 + j) * nx + n0 + i;
-      if (cell < field.rockLow.length) field.rockLow[cell] = field.rockHigh[cell] = -Infinity;
+      if (n0 + i < nx && cell < field.rockLow.length) field.rockLow[cell] = field.rockHigh[cell] = -Infinity;
     }
 
-  if (!anyRock(field, n0, m0)) return null;
-  const seen = skin(field, cx, cz, seed, fine, true);
+  if (!anyRock(field, n0, m0, chunk)) return null;
+  const seen = skin(field, cx, cz, seed, chunk, fine, true);
   if (!seen) return null;
-  const plain = skin(field, cx, cz, seed, SHADOW, false);
+  const plain = skin(field, cx, cz, seed, chunk, shadow, false);
   const [vertices, shown] = [seen.position.length / 3, seen.index.length];
   if (!plain) return { ...seen, shown };
   const index = new Uint32Array(shown + plain.index.length);
@@ -98,8 +103,8 @@ export function carve(field: Heightfield, cx: number, cz: number, seed: number, 
 }
 
 /** Whether there is rock in the block that starts at a node, or just beyond it. */
-function anyRock({ nx, nz, rock }: Heightfield, n0: number, m0: number): boolean {
-  const cells = CHUNK * NODES_PER_TILE;
+function anyRock({ nx, nz, rock }: Heightfield, n0: number, m0: number, chunk: number): boolean {
+  const cells = chunk * NODES_PER_TILE;
   const edge = 2 * NODES_PER_TILE;
   for (let j = m0 - edge; j < Math.min(nz, m0 + cells + edge); j++) for (let i = n0 - edge; i < Math.min(nx, n0 + cells + edge); i++) if (rock[j * nx + i] > ROCK_RIM) return true;
   return false;
@@ -116,12 +121,12 @@ function joined<T extends Float32Array | Int8Array | Uint8Array>(kind: new (n: n
 const room: Float32Array[] = [];
 const marks: Uint8Array[] = [];
 
-function skin(field: Heightfield, cx: number, cz: number, seed: number, fine: number, note: boolean): Skin | null {
+function skin(field: Heightfield, cx: number, cz: number, seed: number, chunk: number, fine: number, note: boolean): Skin | null {
   const { grid, nx } = field;
-  const [n0, m0] = [(cx * CHUNK + PAD) * NODES_PER_TILE, (cz * CHUNK + PAD) * NODES_PER_TILE];
+  const [n0, m0] = [(cx * chunk + PAD) * NODES_PER_TILE, (cz * chunk + PAD) * NODES_PER_TILE];
   // 1. Columns: what the heightfield says at every sample.
   const step = 1 / fine;
-  const side = CHUNK * fine + 1 + 2 * MARGIN;
+  const side = chunk * fine + 1 + 2 * MARGIN;
   const at = (i: number) => (i - MARGIN) * step;
   const [rim, top, ground, slant] = [0, 1, 2, 3].map(() => new Float32Array(side * side));
   rim.fill(-1);
@@ -130,7 +135,7 @@ function skin(field: Heightfield, cx: number, cz: number, seed: number, fine: nu
   const box = { i0: side, j0: side, i1: 0, j1: 0 };
   let [low, high] = [Infinity, -Infinity];
   for (let q = 0; q < side * side; q++) {
-    const [x, z] = [cx * CHUNK + at(q % side), cz * CHUNK + at(Math.floor(q / side))];
+    const [x, z] = [cx * chunk + at(q % side), cz * chunk + at(Math.floor(q / side))];
     if (x < 0 || z < 0 || x > grid.width || z > grid.height) continue;
     const [gx, gz] = [(x + PAD) * NODES_PER_TILE, (z + PAD) * NODES_PER_TILE];
     const [i, j] = [Math.floor(gx + 1e-6), Math.floor(gz + 1e-6)];
@@ -173,7 +178,7 @@ function skin(field: Heightfield, cx: number, cz: number, seed: number, fine: nu
   const bends = new Float32Array(slab);
   const beds = new Float32Array(slab);
   for (const q of columns) {
-    const [x, z] = [cx * CHUNK + at(q % side), cz * CHUNK + at(Math.floor(q / side))];
+    const [x, z] = [cx * chunk + at(q % side), cz * chunk + at(Math.floor(q / side))];
     bends[q] = bendAt(x, z, seed);
     beds[q] = smoothstep(-0.3, 0.25, noise2(x * 0.07, z * 0.07, seed + 62));
     for (let k = 0; k < layers; k++) {
@@ -200,7 +205,7 @@ function skin(field: Heightfield, cx: number, cz: number, seed: number, fine: nu
       crest[q] = (y0 + k + a / (a - b)) * step;
       break;
     }
-  if (note) noteHeights(field, crest, n0, m0, fine, side);
+  if (note) noteHeights(field, crest, n0, m0, chunk, fine, side);
 
   // 3. The skin: one vertex in every cell the surface runs through, and a quad round every edge it crosses.
   const position: number[] = [];
@@ -238,7 +243,7 @@ function skin(field: Heightfield, cx: number, cz: number, seed: number, fine: nu
     const inner = corners.slice(0, 4).map((d) => q + d).find((c) => rim[c] > 0) ?? q;
     const level = (y0 + k) * step - bends[inner];
     const tone = 0.5 + 0.38 * noise2(level * 2.6, 9.1, seed + 45) + 0.22 * noise2(level * 6.7, 2.3, seed + 46);
-    position.push(cx * CHUNK + at(i), (y0 + k) * step, cz * CHUNK + at(j));
+    position.push(cx * chunk + at(i), (y0 + k) * step, cz * chunk + at(j));
     normal.push(ux * 127, uy * 127, uz * 127, 0);
     look.push(light * 255, clamp01(tone) * 255, beds[inner] * 255, clamp01(0.5 + bends[inner] / (2 * BEND)) * 255);
     vertices.set(cell, position.length / 3 - 1);
@@ -302,9 +307,9 @@ function flood(solid: Float32Array, slab: number, side: number, { i0, j0, i1, j1
 }
 
 /** For every cell between four nodes: the lowest and the highest that the skin can lie in it. */
-function noteHeights(field: Heightfield, crest: Float32Array, n0: number, m0: number, fine: number, side: number): void {
+function noteHeights(field: Heightfield, crest: Float32Array, n0: number, m0: number, chunk: number, fine: number, side: number): void {
   const { grid, nx, rockLow, rockHigh } = field;
-  const cells = CHUNK * NODES_PER_TILE;
+  const cells = chunk * NODES_PER_TILE;
   const scale = fine / NODES_PER_TILE;
   for (let j = 0; j < cells; j++)
     for (let i = 0; i < cells; i++) {
@@ -348,8 +353,8 @@ export function crestAt(field: Heightfield, x: number, z: number): number {
 
 /** The rock of the whole map, block by block, row by row. */
 export function carveAll(field: Heightfield, seed: number): (Rock | null)[] {
-  const fine = fineness(field);
+  const grain = grainOf(field);
   const out: (Rock | null)[] = [];
-  for (let cz = 0; cz < Math.ceil(field.grid.height / CHUNK); cz++) for (let cx = 0; cx < Math.ceil(field.grid.width / CHUNK); cx++) out.push(carve(field, cx, cz, seed, fine));
+  for (let cz = 0; cz < Math.ceil(field.grid.height / grain.chunk); cz++) for (let cx = 0; cx < Math.ceil(field.grid.width / grain.chunk); cx++) out.push(carve(field, cx, cz, seed, grain));
   return out;
 }

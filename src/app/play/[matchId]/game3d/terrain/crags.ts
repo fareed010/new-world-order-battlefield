@@ -3,7 +3,7 @@
 import { BufferAttribute, BufferGeometry, Group, Mesh, MeshStandardMaterial, Vector2, type Texture } from 'three';
 import type { Climate } from './climate';
 import { ROCK_RIM, type Heightfield, type NodeArea } from './heightfield';
-import { BEND, CHUNK, carve, fineness, type Rock } from './rock';
+import { BEND, carve, grainOf, type Grain, type Rock } from './rock';
 import { LAYERS, NODE_UV_GLSL, NOISE_GLSL, ROCK_LAYER, SNOW_GLSL, TILE_GLSL, patchMaterial, patchShader, rgb, type DetailTextures, type SharedUniforms } from './shading';
 
 function geometryOf({ position, normal, look, index, shown }: Rock): BufferGeometry {
@@ -23,12 +23,12 @@ export class Crags {
   private readonly meshes = new Map<number, Mesh<BufferGeometry, MeshStandardMaterial>>();
   private readonly material: MeshStandardMaterial;
   private readonly across: number;
-  private readonly fine: number;
+  private readonly grain: Grain;
 
   constructor(private readonly field: Heightfield, climate: Climate, shared: SharedUniforms, textures: { detail: DetailTextures; splat: Texture }, rock: readonly (Rock | null)[], private readonly seed: number) {
-    this.across = Math.ceil(field.grid.width / CHUNK);
+    this.grain = grainOf(field);
+    this.across = Math.ceil(field.grid.width / this.grain.chunk);
     this.material = cragMaterial(field, climate, shared, textures);
-    this.fine = fineness(field);
     rock.forEach((r, key) => this.place(key, r));
   }
 
@@ -58,10 +58,11 @@ export class Crags {
   /** Carve the rock again where the ground under them moved. */
   settle({ i0, j0, i1, j1 }: NodeArea): void {
     const { field } = this;
+    const { chunk } = this.grain;
     for (const key of [...this.meshes.keys()]) {
-      const [x, z] = [(key % this.across) * CHUNK, Math.floor(key / this.across) * CHUNK];
-      if (field.nodeX(i0) > x + CHUNK || field.nodeX(i1) < x || field.nodeX(j0) > z + CHUNK || field.nodeX(j1) < z) continue;
-      if (touchesRock(field, { i0, j0, i1, j1 })) this.place(key, carve(field, key % this.across, Math.floor(key / this.across), this.seed, this.fine));
+      const [x, z] = [(key % this.across) * chunk, Math.floor(key / this.across) * chunk];
+      if (field.nodeX(i0) > x + chunk || field.nodeX(i1) < x || field.nodeX(j0) > z + chunk || field.nodeX(j1) < z) continue;
+      if (touchesRock(field, { i0, j0, i1, j1 })) this.place(key, carve(field, key % this.across, Math.floor(key / this.across), this.seed, this.grain));
     }
   }
 

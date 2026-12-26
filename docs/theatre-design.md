@@ -161,12 +161,13 @@ export type GrantLevel = 0 | 1 | 2 | 3;               // none, overflight, base,
 ```
 
 **The Gulf**: map `gulf`, **224 x 176 tiles**, `GEOREF.gulf = { lon0: 54, scale: 583.3752095877473, originX: 112, originY: 411.1 }`. That is 43-65 E, 22.49-37.40 N; one tile is 9.8 km in the middle. No lenses. Checked against Natural Earth 1:10m for this document: the
-strait stays 5-7 tiles wide, the Gulf and the Arabian Sea are one body of water, and every footprint below lies on the ground it needs, except `oil_kharg`, which needs the island painted as described next.
+strait stays 5-7 tiles wide, the Gulf and the Arabian Sea are one body of water, and every footprint below lies on the ground it needs, once the islands are painted as described next (`src/engine/__checks__/theatreMap.ts` holds the map to all this).
 
 - Zones come from `zonesOf(theatreId)` in `src/config/theatre/zones.ts`, imported by the engine and the match page only: the gulf's are `zones` in `gulf.json` (optional field of `MapDefinition`), those of `proving` are built from rectangles in `proving.ts`. Format: `height` rows of `width` characters: `.` sea or nobody, `u`/`r` home of side 0/1, else a state's `mapChar`. Tiles within one of a border are `.`, so a road along a border troubles nobody.
-- Tiles: same characters as other maps. Mountains and rivers from the same sources as the world map, kept open enough that all of Iran, and each state, is one ground region. No ore, no fords across the strait. Islands under 3 tiles are drawn as 3x3 land: Kharg
-  (tiles 74-76, 99-101), Kish, Larak (135,127), Sirri (117,137), Lavan. Bahrain at least 5x6, clear of the coast by one water tile. Qeshm keeps one water tile to the mainland.
-- A site may move up to 3 tiles to fit the ground; the JSON then holds the final integers and `gulf.ts` reads them. `spawns` holds the two `home` tiles. A new `validateTheatre()` checks: footprints on right ground, all water sites in one water region, zone characters known.
+- Tiles: same characters as other maps. Coast, borders, rivers and lakes from Natural Earth 1:10m, mountains from the same elevation tiles as the world map: the crests of the ranges only (about 4 % of the land), so that all of Iran, and each state, is one ground region and the rock stays cheap to draw. Rivers: Tigris, Euphrates, Shatt al Arab, Helmand, Harirud and Atrek, with a ford about every eight tiles and open banks beside it. No ore, no fords across the strait. Islands under 3 tiles are drawn as 3x3 land: Kharg
+  (tiles 74-76, 99-101), Kish, Larak (135-137, 126-128), Sirri (116-118, 136-138), Lavan. Bahrain at least 5x6, clear of the coast by one water tile. Qeshm keeps one water tile to the mainland.
+- A site may move up to 3 tiles to fit the ground. The final integers are in `gulf.ts`, not in the JSON: the lobby and the relay load `gulf.ts`, and tile data must not come with it. `spawns` holds the two `home` tiles. `validateTheatre(theatre, map)` (`src/config/theatre/validate.ts`) checks: footprints on right ground, all water sites in one water region, zone characters known, every country's stretch of ground in one piece with room to build. `scripts/generateTheatreMap.ts` writes no map that fails it.
+- The batteries both sides start with are sites too (`bat_*` in `gulf.ts`).
 
 Sites of Iran (`owner: 'iran'`, `r`):
 
@@ -175,14 +176,14 @@ Sites of Iran (`owner: 'iran'`, `r`):
 | `cc_tehran` | command_centre | 85,24 | `air_shiraz` | air_base | 98,97 |
 | `cc_isfahan` | command_centre | 88,58 | `air_bandar` | air_base | 134,120 |
 | `cc_kerman` | command_centre | 142,87 | `air_chabahar` | air_base | 173,139 |
-| `air_tehran` | air_base | 80,19 | `sea_bandar` | naval_base | 135,125 |
+| `air_tehran` | air_base | 80,19 | `sea_bandar` | naval_base | 138,124 |
 | `air_hamadan` | air_base | 57,27 | `sea_bushehr` | naval_base | 78,104 |
 | `air_dezful` | air_base | 54,60 | `sea_chabahar` | naval_base | 178,145 |
 | `mis_khorram` | missile_garrison | 54,49 | `army_ahvaz` | army_base | 59,75 |
 | `mis_kerman` | missile_garrison | 134,97 | `army_bandar` | army_base | 140,117 |
 | `mis_semnan` | missile_garrison | 106,25 | `army_tehran` | army_base | 91,28 |
 | `rad_bushehr` | early_radar | 85,108 | `oil_kharg` | oil_terminal | 74,99 |
-| `rad_bandar` | early_radar | 143,122 | `oil_abadan` | oil_terminal | 53,85 |
+| `rad_bandar` | early_radar | 143,122 | `oil_abadan` | oil_terminal | 56,85 |
 | `rad_ilam` | early_radar | 39,49 | `oil_asaluyeh` | oil_terminal | 97,117 |
 | `post_qeshm` | sea_post | 132,127 | `post_kish` | sea_post | 111,130 |
 | `post_jask` | sea_post | 150,139 | | | |
@@ -193,8 +194,8 @@ States and their bases (owner null). Standing is (USA, Iran). Game values, chose
 
 | id | Name | char | Standing | Lane | Sites (type at tile) |
 |---|---|---|---|---|---|
-| `kwt` | Kuwait | `k` | 45, 0 | hormuz | `kwt_air` air_base 45,97; `kwt_sea` naval_base 54,101 |
-| `bhr` | Bahrain | `b` | 55, -20 | hormuz | `bhr_sea` naval_base 78,133 |
+| `kwt` | Kuwait | `k` | 45, 0 | hormuz | `kwt_air` air_base 44,97; `kwt_sea` naval_base 54,101 |
+| `bhr` | Bahrain | `b` | 55, -20 | hormuz | `bhr_sea` naval_base 80,131 |
 | `qat` | Qatar | `q` | 40, 15 | hormuz | `qat_air` air_base 84,145 |
 | `are` | United Arab Emirates | `e` | 35, 5 | hormuz | `are_air` air_base 117,157; `are_sea` naval_base 121,144 |
 | `sau` | Saudi Arabia | `s` | 35, -10 | gulf | `sau_air` air_base 46,158; `sau_sea` naval_base 73,129 |

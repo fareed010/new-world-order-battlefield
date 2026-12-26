@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Matrix3, PerspectiveCamera, Vector3 } from 'three';
 import type { Entity } from '@/engine';
-import { COUNTRY_MAP_IDS, WORLD_MAP_ID, getMapCatalogEntry } from '@/config/maps/catalog';
+import { COUNTRY_MAP_IDS, EARTH_MAP_IDS, WORLD_MAP_ID, getMapCatalogEntry } from '@/config/maps/catalog';
 import { getMapDefinition } from '@/config/maps';
 import { EARTH_RADIUS_M, metresPerTile, tileToLonLat, unmagnify } from '@/config/maps/georef';
 import { DISSOLVED, blendAt, handoverRange, stagesAt, swellAt, wholeEarthDistance, type Stages } from '../handover';
@@ -20,7 +20,7 @@ import { geoDirection, localToGeo, lonLatOf, placeOf } from '../place';
 const close = (a: number, b: number, tolerance: number, what: string) => assert.ok(Math.abs(a - b) <= tolerance, `${what}: ${a}, expected ${b}`);
 const v = new Vector3();
 
-for (const id of COUNTRY_MAP_IDS) {
+for (const id of EARTH_MAP_IDS) {
   const { width, height } = getMapCatalogEntry(id);
   const place = placeOf(width, height, (x, y) => tileToLonLat(id, x, y));
 
@@ -89,6 +89,7 @@ assert.equal(field.at(-175, 66)?.iso3, 'RUS');
 assert.equal(field.at(177, 67)?.iso3, 'RUS');
 assert.equal(field.at(-150, 65)?.iso3, 'USA');
 assert.equal(field.at(-30, 0), null);
+assert.equal(homeOf('gulf'), null, 'a map of many countries is nobody\'s home');
 // Whatever map is played, the globe marks the country it is on.
 for (const id of COUNTRY_MAP_IDS) {
   if (id === WORLD_MAP_ID) {

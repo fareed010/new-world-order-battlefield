@@ -5,7 +5,7 @@
  */
 import type { PlayableCountryId } from '@/config/countries';
 import { battlefieldAt, ownerOf } from '@/config/maps/battlefields';
-import { COUNTRY_MAP_IDS, WORLD_MAP_ID, getMapCatalogEntry } from '@/config/maps/catalog';
+import { WORLD_MAP_ID, getMapCatalogEntry, isEarthMapId } from '@/config/maps/catalog';
 import { matchup } from '@/lib/matchup';
 import { loadSkirmish } from '@/lib/skirmish';
 import { hasWebGL2 } from '@/app/play/[matchId]/game3d/webgl';
@@ -143,7 +143,7 @@ export function showEarth(p: EarthPlace): () => void {
 function overBattlefield(mapId: string): (out: EarthSeat) => void {
   // The world map turns the player's side of the Earth to the camera.
   const [lon, lat] = mapId === WORLD_MAP_ID && place ? place.look : battlefieldAt(mapId);
-  const away = heightOf(COUNTRY_MAP_IDS.find((id) => id === mapId) ?? null, window.innerWidth / Math.max(1, window.innerHeight));
+  const away = heightOf(isEarthMapId(mapId) ? mapId : null, window.innerWidth / Math.max(1, window.innerHeight));
   return (out) => {
     out.lon = lon * D;
     out.lat = lat * D;

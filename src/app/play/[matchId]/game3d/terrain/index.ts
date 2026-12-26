@@ -3,7 +3,7 @@
 import { ClampToEdgeWrapping, DataTexture, Group, LinearFilter, LinearMipmapLinearFilter, RedFormat, type Texture, type Vector3 } from 'three';
 import { SUBTILES_PER_TILE } from '@/engine';
 import { getMapDefinition, type MapDefinition } from '@/config/maps';
-import { COUNTRY_MAP_IDS, type CountryMapId } from '@/config/maps/catalog';
+import { isEarthMapId } from '@/config/maps/catalog';
 import type { Frame, ModuleContext, RayHit, Terrain } from '../contract';
 import { breathe, offThread } from '../offthread';
 import { climateOf } from './climate';
@@ -232,14 +232,14 @@ function seedOf(mapId: string): number {
   return h & 0xffff;
 }
 
-/** Every place a nation may start at, in matches of today and in recorded ones. */
+/** Every place on land a nation may start at, in matches of today and in recorded ones. A side of World Crisis may be at home at sea. */
 function sitesOf(def: MapDefinition): MapDefinition['spawns'] {
-  return [...def.spawns, ...(def.starts ?? []).filter((s) => !def.spawns.some((o) => o.x === s.x && o.y === s.y))];
+  return [...def.spawns, ...(def.starts ?? []).filter((s) => !def.spawns.some((o) => o.x === s.x && o.y === s.y))].filter((s) => def.rows[s.y][s.x] !== 'W');
 }
 
 export async function create(ctx: ModuleContext): Promise<Terrain> {
   const { state, mapId, quality } = ctx;
-  const country = (COUNTRY_MAP_IDS as readonly string[]).includes(mapId) ? (mapId as CountryMapId) : null;
+  const country = isEarthMapId(mapId) ? mapId : null;
   const anisotropy = ctx.renderer.capabilities.getMaxAnisotropy();
   const seed = seedOf(mapId);
   const climate = climateOf(mapId);

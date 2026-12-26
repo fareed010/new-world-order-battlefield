@@ -7,10 +7,11 @@
  * `npx tsx scripts/buildMapGeo.ts --georef` prints them and `--check` compares them with the border.
  *
  * The world map is the exception: nobody's border, so its numbers are chosen, and it has lenses.
+ * The maps of World Crisis span several countries: their numbers are chosen too (docs/theatre-design.md, section 6).
  *
  * For rendering only: the simulation works in tiles and must not read these floats.
  */
-import type { CountryMapId } from './catalog';
+import type { EarthMapId } from './catalog';
 
 export interface MapGeoref {
   /** Central longitude in degrees. */
@@ -32,7 +33,7 @@ export interface MapLens {
   readonly zoom: number;
 }
 
-export const GEOREF: Readonly<Record<CountryMapId, MapGeoref>> = Object.freeze({
+export const GEOREF: Readonly<Record<EarthMapId, MapGeoref>> = Object.freeze({
   aus: { lon0: 134.29206442565436, scale: 170.05077183773227, originX: 66.64957559436701, originY: -24.059156098607644 },
   jpn: { lon0: 137.8833822853826, scale: 619.0730043791136, originX: 79.58080444689072, originY: 503.0665445969955 },
   deu: { lon0: 10.365251034172255, scale: 564.6742332604595, originX: 63.280028230495674, originY: 654.1099242489017 },
@@ -53,6 +54,8 @@ export const GEOREF: Readonly<Record<CountryMapId, MapGeoref>> = Object.freeze({
       { x: 52.0, y: 62.0, radius: 11, zoom: 1.5 },
     ],
   },
+  // 43 to 65 E, 22.5 to 37.4 N: 9.8 km a tile in the middle.
+  gulf: { lon0: 54, scale: 583.3752095877473, originX: 112, originY: 411.1 },
 });
 
 const RAD = Math.PI / 180;
@@ -63,7 +66,7 @@ export const EARTH_RADIUS_M = 6_371_008.8;
 const throughLens = (l: MapLens, r: number) => r * (1 / l.zoom + (1 - 1 / l.zoom) * (r / l.radius) ** 2);
 
 /** Moves tile coordinates from the drawn map to the plain Mercator projection. */
-export function unmagnify(mapId: CountryMapId, x: number, y: number): [number, number] {
+export function unmagnify(mapId: EarthMapId, x: number, y: number): [number, number] {
   for (const l of GEOREF[mapId].lenses ?? []) {
     const r = Math.hypot(x - l.x, y - l.y);
     if (r >= l.radius || r === 0) continue;
@@ -74,7 +77,7 @@ export function unmagnify(mapId: CountryMapId, x: number, y: number): [number, n
 }
 
 /** The inverse of unmagnify. */
-export function magnify(mapId: CountryMapId, x: number, y: number): [number, number] {
+export function magnify(mapId: EarthMapId, x: number, y: number): [number, number] {
   for (const l of GEOREF[mapId].lenses ?? []) {
     const to = Math.hypot(x - l.x, y - l.y);
     if (to >= l.radius || to === 0) continue;
@@ -92,7 +95,7 @@ export function magnify(mapId: CountryMapId, x: number, y: number): [number, num
 const wrapLon = (lon: number) => ((((lon + 180) % 360) + 360) % 360) - 180;
 
 /** [longitude, latitude] in degrees at tile coordinates; (0, 0) is the north-west corner, tile centres are at .5. */
-export function tileToLonLat(mapId: CountryMapId, x: number, y: number): [number, number] {
+export function tileToLonLat(mapId: EarthMapId, x: number, y: number): [number, number] {
   const g = GEOREF[mapId];
   const [px, py] = unmagnify(mapId, x, y);
   const lon = g.lon0 + (px - g.originX) / g.scale / RAD;
@@ -101,7 +104,7 @@ export function tileToLonLat(mapId: CountryMapId, x: number, y: number): [number
 }
 
 /** Tile coordinates of a longitude / latitude in degrees; points outside the map give values outside the grid. */
-export function lonLatToTile(mapId: CountryMapId, lon: number, lat: number): [number, number] {
+export function lonLatToTile(mapId: EarthMapId, lon: number, lat: number): [number, number] {
   const g = GEOREF[mapId];
   const x = g.originX + g.scale * wrapLon(lon - g.lon0) * RAD;
   const y = g.originY - g.scale * Math.log(Math.tan(Math.PI / 4 + (lat * RAD) / 2));
@@ -109,7 +112,7 @@ export function lonLatToTile(mapId: CountryMapId, lon: number, lat: number): [nu
 }
 
 /** Ground metres covered by one tile at row y. Mercator stretches with latitude, so it varies from north to south. */
-export function metresPerTile(mapId: CountryMapId, y: number): number {
+export function metresPerTile(mapId: EarthMapId, y: number): number {
   const g = GEOREF[mapId];
   // 1 / cosh is the cosine of the latitude this far up a Mercator map.
   return EARTH_RADIUS_M / Math.cosh((g.originY - y) / g.scale) / g.scale;

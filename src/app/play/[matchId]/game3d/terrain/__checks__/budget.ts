@@ -1,6 +1,6 @@
 /**
- * Triangles and draw calls of the terrain on the largest, the greenest and the world map, from the camera heights a match
- * is played at, shadows included. The terrain is most of every frame, so it gets most of the frame's budget
+ * Triangles and draw calls of the terrain on the largest, the greenest, the world and the widest theatre map, from
+ * the camera heights a match is played at, shadows included. The terrain is most of every frame, so it gets most of the frame's budget
  * (350 draw calls, 1.5 million triangles).
  */
 
@@ -39,7 +39,7 @@ const sun = new SunLight();
 sun.position.copy(SUN);
 sun.updateMatrixWorld();
 
-for (const id of ['rus', 'bra', 'world'] as const) {
+for (const id of ['rus', 'bra', 'world', 'gulf'] as const) {
   const map = loadMapDefinition(getMapDefinition(id));
   const { width, height } = map;
   const { spawns } = getMapDefinition(id);

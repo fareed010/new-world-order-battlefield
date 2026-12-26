@@ -34,7 +34,7 @@ import type { Feature, FeatureCollection, MultiPolygon, Polygon, Position } from
 import sharp, { type Sharp } from 'sharp';
 import { feature } from 'topojson-client';
 import type { GeometryCollection, Topology } from 'topojson-specification';
-import { COUNTRY_MAP_IDS, WORLD_MAP_ID, getMapDefinition, type CountryMapId } from '../src/config/maps';
+import { EARTH_MAP_IDS, THEATRE_MAP_IDS, WORLD_MAP_ID, getMapDefinition, type EarthMapId } from '../src/config/maps';
 import { GEOREF, lonLatToTile, magnify, metresPerTile, tileToLonLat, unmagnify } from '../src/config/maps/georef';
 
 const require = createRequire(import.meta.url);
@@ -104,10 +104,10 @@ function largest(f: CountryShape): CountryShape {
 }
 
 /** The country shape and d3 projection a map's `source` describes. */
-function sourceProjection(id: CountryMapId) {
+function sourceProjection(id: EarthMapId) {
   const map = getMapDefinition(id);
-  // The world has no border to fit; its coastlines have to agree instead.
-  if (id === WORLD_MAP_ID) return { country: null, georef: GEOREF.world };
+  // Maps of more than one country have no border to fit; their coastlines have to agree instead.
+  if (id === WORLD_MAP_ID || (THEATRE_MAP_IDS as readonly string[]).includes(id)) return { country: null, georef: GEOREF[id] };
   const file = map.source.dataset.replace(/^world-atlas /, '') + '.json';
   const raw = loadShapes(file, 'countries').find((f) => String(f.id) === map.source.isoNumeric);
   if (!raw) throw new Error(`${id}: country ${map.source.isoNumeric} is not in ${file}`);
@@ -130,7 +130,7 @@ function sourceProjection(id: CountryMapId) {
 }
 
 /** Share of tiles whose land / water state matches the border drawn through georef.ts, shifted by (dx, dy). */
-function agreement(id: CountryMapId, inside: Uint8Array, dx = 0, dy = 0): number {
+function agreement(id: EarthMapId, inside: Uint8Array, dx = 0, dy = 0): number {
   const { rows, width, height } = getMapDefinition(id);
   let same = 0;
   let n = 0;
@@ -194,13 +194,13 @@ const imagerySource = (name: string, layer: string): TileSource => ({
 /** Both editions are CC BY 4.0 (later ones are not). 2017 has no cloud streaks but only covers Europe. */
 const IMAGERY_2016 = imagerySource('s2cloudless-2016', 's2cloudless_3857');
 const IMAGERY_2017 = imagerySource('s2cloudless-2017', 's2cloudless-2017_3857');
-const kmPerAlbedoPixel = (id: CountryMapId) => {
+const kmPerAlbedoPixel = (id: EarthMapId) => {
   const { width, height } = getMapDefinition(id);
   return (metresPerTile(id, height / 2) * width) / ALBEDO_PX / 1000;
 };
 /** Blue Marble has 1.85 km pixels; only maps finer than that gain from Sentinel-2. */
-const usesSentinel = (id: CountryMapId) => kmPerAlbedoPixel(id) < 1.3;
-const imageryYear = (id: CountryMapId) => (id === 'gbr' || id === 'deu' ? 2017 : 2016);
+const usesSentinel = (id: EarthMapId) => kmPerAlbedoPixel(id) < 1.3;
+const imageryYear = (id: EarthMapId) => (id === 'gbr' || id === 'deu' ? 2017 : 2016);
 const ELEVATION: TileSource = {
   name: 'terrarium',
   url: (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`,
@@ -275,7 +275,7 @@ function sampleMetres(m: Mosaic, wx: number, wy: number): number {
 // ---------------------------------------------------------------------------
 
 /** Map tile coordinates -> Web Mercator world pixels at zoom z: world = origin + tile * step. */
-function worldWindow(id: CountryMapId, z: number) {
+function worldWindow(id: EarthMapId, z: number) {
   const g = GEOREF[id];
   const world = 256 * 2 ** z;
   const step = world / (2 * Math.PI * g.scale);
@@ -283,14 +283,14 @@ function worldWindow(id: CountryMapId, z: number) {
 }
 
 /** Smallest zoom with at least one source pixel per output pixel. */
-function zoomFor(id: CountryMapId, px: number): number {
+function zoomFor(id: EarthMapId, px: number): number {
   const perTile = px / getMapDefinition(id).width;
   let z = 0;
   while (worldWindow(id, z).step < perTile) z++;
   return z;
 }
 
-function mosaicFor(id: CountryMapId, src: TileSource, z: number): Promise<Mosaic> {
+function mosaicFor(id: EarthMapId, src: TileSource, z: number): Promise<Mosaic> {
   const { width, height } = getMapDefinition(id);
   const { step, x0, y0 } = worldWindow(id, z);
   return mosaic(src, z, x0, y0, x0 + width * step, y0 + height * step);
@@ -351,7 +351,7 @@ function landPaths(project: (lon: number, lat: number) => [number, number], turn
 }
 
 /** Land coverage of a map at px x px. */
-function mapLand(id: CountryMapId, px: number): Promise<Uint8Array> {
+function mapLand(id: EarthMapId, px: number): Promise<Uint8Array> {
   const g = GEOREF[id];
   const { width, height } = getMapDefinition(id);
   const project = (lon: number, lat: number): [number, number] => {
@@ -462,7 +462,7 @@ async function webpUnder(img: Sharp, maxBytes: number, startQuality: number): Pr
   throw new Error(`cannot fit an image into ${maxBytes} bytes`);
 }
 
-async function bakeMap(id: CountryMapId): Promise<void> {
+async function bakeMap(id: EarthMapId): Promise<void> {
   const { width, height } = getMapDefinition(id);
   const dir = path.join(MAPS_DIR, id);
   mkdirSync(dir, { recursive: true });
@@ -642,7 +642,7 @@ function sampleEarth(data: Buffer, w: number, h: number, channels: number, lon: 
 }
 
 /** What lies beyond the edge of a map, so that the world does not end there. */
-async function bakeAround(id: CountryMapId, earth: EarthPicture): Promise<void> {
+async function bakeAround(id: EarthMapId, earth: EarthPicture): Promise<void> {
   const { width, height } = getMapDefinition(id);
   const dir = path.join(MAPS_DIR, id);
   const margin = (AROUND_SPAN - 1) / 2;
@@ -847,7 +847,7 @@ async function check(): Promise<void> {
     expect(statSync(file).size <= maxBytes, `${path.relative(ROOT, file)} is over ${maxBytes} bytes`);
   };
 
-  for (const id of COUNTRY_MAP_IDS) {
+  for (const id of EARTH_MAP_IDS) {
     const { width, height, rows } = getMapDefinition(id);
     const { country, georef } = sourceProjection(id);
     for (const key of ['lon0', 'scale', 'originX', 'originY'] as const) {
@@ -906,7 +906,10 @@ async function check(): Promise<void> {
   }
 
   const files = ['day.webp', 'day-4k.webp', 'night.webp', 'clouds.webp', 'normal.webp', 'ocean.webp', ...SMALL_EARTH.map(([n]) => `${n}-1k.webp`)].map((f) => path.join(EARTH_DIR, f));
-  for (const f of files) await image(f, f.endsWith('day.webp') ? 8192 : 4096, f.endsWith('day.webp') ? 4096 : 2048, MAX_EARTH_BYTES);
+  for (const f of files) {
+    const w = f.endsWith('-1k.webp') ? 1024 : f.endsWith('day.webp') ? 8192 : 4096;
+    await image(f, w, w / 2, MAX_EARTH_BYTES);
+  }
   const total = files.reduce((n, f) => n + (existsSync(f) ? statSync(f).size : 0), 0);
   expect(total < MAX_EARTH_BYTES, `globe textures total ${total} bytes`);
   console.log(`earth: ${(total / 1e6).toFixed(2)} MB`);
@@ -916,7 +919,7 @@ async function check(): Promise<void> {
 
 async function main(): Promise<void> {
   if (process.argv.includes('--georef')) {
-    for (const id of COUNTRY_MAP_IDS) {
+    for (const id of EARTH_MAP_IDS) {
       const g = sourceProjection(id).georef;
       console.log(`  ${id}: { lon0: ${g.lon0}, scale: ${g.scale}, originX: ${g.originX}, originY: ${g.originY} },`);
     }
@@ -924,9 +927,9 @@ async function main(): Promise<void> {
   }
   if (process.argv.includes('--check')) return check();
   const only = flag('only')?.split(',');
-  const unknown = only?.filter((o) => o !== 'earth' && !COUNTRY_MAP_IDS.some((id) => id === o)) ?? [];
+  const unknown = only?.filter((o) => o !== 'earth' && !EARTH_MAP_IDS.some((id) => id === o)) ?? [];
   if (unknown.length) throw new Error(`unknown target ${unknown.join(', ')}`);
-  const wanted = COUNTRY_MAP_IDS.filter((id) => !only || only.includes(id));
+  const wanted = EARTH_MAP_IDS.filter((id) => !only || only.includes(id));
   if (!process.argv.includes('--around')) {
     for (const id of wanted) await bakeMap(id);
     if (!only || only.includes('earth')) await bakeEarth();

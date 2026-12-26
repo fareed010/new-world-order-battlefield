@@ -25,14 +25,14 @@ import { fairSeed } from '@/app/play/[matchId]/game3d/sky/weather';
 import { isDayTime, isWeather, seedFor, type Conditions } from './battleConditions';
 import { CAMPAIGN } from '@/config/campaign';
 import { campaignProgress, matchObjective, withWin } from './campaign';
-import { MAP_CATALOG, RANDOM_MAP_ID, WORLD_MAP_ID, getMapCatalogEntry, isMapId, type MapId } from '@/config/maps/catalog';
+import { MAP_CATALOG, RANDOM_MAP_ID, WORLD_MAP_ID, getMapCatalogEntry, isBattlefieldId, type MapId } from '@/config/maps/catalog';
 import { aiDisplayName } from '@/shared/aiNames';
 import { TICK_RATE_HZ, isAIDifficultyId, type BlocId, type CountryId, type DiplomacyMode, type MatchConfig, type PlayerId } from '@/shared/types';
 
 export const SKIRMISH_PREFIX = 'skirmish-';
 const STORAGE_PREFIX = 'rts:skirmish:';
 /** Local play has no network latency to hide. */
-const SKIRMISH_INPUT_DELAY_TICKS = 1;
+export const SKIRMISH_INPUT_DELAY_TICKS = 1;
 export const HUMAN_PLAYER_ID: PlayerId = 'human';
 
 export interface SkirmishOpponent {
@@ -161,7 +161,7 @@ export function parseSkirmishQuery(get: (key: string) => string | null): Partial
   const country = get('country');
   if (isPlayableCountryId(country)) out.countryId = country;
   const map = get('map');
-  if (isMapId(map)) out.mapId = map;
+  if (isBattlefieldId(map)) out.mapId = map;
   const rows = (raw: string | null, ok: (id: string) => boolean): SkirmishOpponent[] | undefined => {
     if (raw === null) return undefined;
     const parsed: SkirmishOpponent[] = [];
@@ -229,7 +229,7 @@ export function isSkirmishMatchId(matchId: string): boolean {
   return matchId.startsWith(SKIRMISH_PREFIX);
 }
 
-function randomU32(): number {
+export function randomU32(): number {
   const a = new Uint32Array(1);
   crypto.getRandomValues(a);
   return a[0] >>> 0;
@@ -479,7 +479,7 @@ export function nextChallenge(setup: SkirmishSetup, isRival: (row: number) => bo
 /** Build a skirmish session (seats clamped to the map's spawn count) and store it. A player's `first` is fought by day in clear weather, unless they wished for something else. */
 export function createSkirmish(setup: SkirmishSetup, first = false): SkirmishSession {
   const plan = planSkirmish(setup, randomU32);
-  const matchId = `${SKIRMISH_PREFIX}${randomU32().toString(36)}`;
+  const matchId = newSkirmishId();
   const { players, bots } = skirmishPlayers(setup, plan);
   const opponents = setup.opponents.slice(0, skirmishAiSeats(setup.mapId));
   const partners = plan.nations.filter((n) => n.kind === 'partner').map((n) => setup.partners![n.row]);
@@ -509,12 +509,19 @@ export function createSkirmish(setup: SkirmishSetup, first = false): SkirmishSes
       ...(goal ? { objective: matchObjective(goal, HUMAN_PLAYER_ID) } : {}),
     },
   };
+  keepSkirmish(session);
+  return session;
+}
+
+export const newSkirmishId = (): string => `${SKIRMISH_PREFIX}${randomU32().toString(36)}`;
+
+/** Stores a session for /play/<its match id>. */
+export function keepSkirmish(session: SkirmishSession): void {
   try {
-    sessionStorage.setItem(STORAGE_PREFIX + matchId, JSON.stringify(session));
+    sessionStorage.setItem(STORAGE_PREFIX + session.config.matchId, JSON.stringify(session));
   } catch {
     /* storage unavailable: the play page will report it */
   }
-  return session;
 }
 
 export function loadSkirmish(matchId: string): SkirmishSession | null {
@@ -567,6 +574,7 @@ export function skirmishEndedCard(s: Pick<SkirmishSession, 'finished' | 'setup' 
   finished?: SkirmishSession['finished'];
   setupHref: string;
 } {
+  if (s?.config.theatre) return { finished: s.finished, setupHref: '/#crisis' };
   if (!s?.finished) return { setupHref: '/skirmish' };
   return { finished: s.finished, setupHref: s.setup ? `/skirmish?${skirmishSetupQuery(pinSkirmishCountries(s.setup, s.config))}` : '/skirmish' };
 }

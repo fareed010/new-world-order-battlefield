@@ -26,9 +26,10 @@ import { Terrain } from '../types';
 import { HOME_ORE_DIST, HOME_ORE_RADIUS, HOME_ORE_TOTAL, generateMap, loadMapDefinition } from '../map';
 import { MAP_HEIGHT, MAP_WIDTH } from '../constants';
 import { Mulberry32 } from '../prng';
+import { checkTheatreMaps } from './theatreMap';
 
-/** The M5.4 theatres: every superpower on its own spawn. */
-const THEATRE_MAP_IDS: readonly CountryMapId[] = ['rus', 'chn', 'irn', WORLD_MAP_ID];
+/** The maps of M5.4: every superpower on its own spawn. */
+const SIX_NATION_MAP_IDS: readonly CountryMapId[] = ['rus', 'chn', 'irn', WORLD_MAP_ID];
 const TICKS = 2400;
 
 function fail(msg: string): never {
@@ -74,7 +75,7 @@ function checkStarts(id: CountryMapId, def: MapDefinition): void {
 }
 
 function checkTheatres(): void {
-  for (const id of THEATRE_MAP_IDS) {
+  for (const id of SIX_NATION_MAP_IDS) {
     const def = getMapDefinition(id);
     if (def.spawns.length < PLAYABLE_COUNTRY_IDS.length)
       fail(`${id}: ${def.spawns.length} spawns, need one per playable nation (${PLAYABLE_COUNTRY_IDS.length})`);
@@ -264,8 +265,9 @@ export function checkMaps(): void {
   checkCatalogAndData();
   checkTheatres();
   checkWorld();
+  checkTheatreMaps();
   checkRandomMapHomeOre();
   checkCountryMapHomeOre();
-  for (const id of THEATRE_MAP_IDS) checkFiveNationStart(id);
+  for (const id of SIX_NATION_MAP_IDS) checkFiveNationStart(id);
   console.log('maps: PASS (catalog == data, reachability, fairness, naval access, 5-nation starts)');
 }

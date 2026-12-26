@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { Texture, Vector3, type DataTexture } from 'three';
 import { Terrain as Tile, type Entity } from '@/engine';
 import { loadMapDefinition } from '@/engine/map';
-import { COUNTRY_MAP_IDS } from '@/config/maps/catalog';
+import { EARTH_MAP_IDS } from '@/config/maps/catalog';
 import { getMapDefinition } from '@/config/maps';
 import type { Frame } from '../../contract';
 import { climateOf } from '../climate';
@@ -17,7 +17,7 @@ import { syntheticRelief } from '../relief';
 import { sharedUniforms } from '../shading';
 import type { TileTexture } from '../tileTexture';
 
-for (const id of COUNTRY_MAP_IDS) {
+for (const id of EARTH_MAP_IDS) {
   const { spawns } = getMapDefinition(id);
   const { tiles, width, height } = loadMapDefinition(getMapDefinition(id));
   const abroad = new Uint8Array(tiles.length);

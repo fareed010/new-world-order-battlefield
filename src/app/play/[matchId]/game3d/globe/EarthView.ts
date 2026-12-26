@@ -10,7 +10,7 @@ import type { PlayableCountryId } from '@/config/countries';
 import type { EarthSeat, Quality } from '../contract';
 import { LIGHT, ScenePass } from '../scenePass';
 import { Earth } from './earth';
-import { getMapCatalogEntry, type CountryMapId } from '@/config/maps/catalog';
+import { getMapCatalogEntry, type EarthMapId } from '@/config/maps/catalog';
 import { tileToLonLat } from '@/config/maps/georef';
 import { blendAt, handoverRange, wholeEarthDistance, type Stages } from './handover';
 import { NATIONS, type Nation } from './nations';
@@ -71,7 +71,7 @@ const MIN_DISTANCE = 1.35;
 const MAX_DISTANCE = 6;
 
 /** How far above the ground a match on this map opens, in Earth radii (null = a generated field). */
-export function openingHeight(mapId: CountryMapId | null, aspect: number): number {
+export function openingHeight(mapId: EarthMapId | null, aspect: number): number {
   const { width, height } = getMapCatalogEntry(mapId ?? 'random');
   const place = placeOf(width, height, mapId && ((x, y) => tileToLonLat(mapId, x, y)));
   const range = handoverRange(place);

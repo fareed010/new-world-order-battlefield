@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { Vector3 } from 'three';
 import { Mulberry32, Terrain as Tile, generateMap } from '@/engine';
 import { loadMapDefinition } from '@/engine/map';
-import { COUNTRY_MAP_IDS } from '@/config/maps/catalog';
+import { EARTH_MAP_IDS } from '@/config/maps/catalog';
 import { getMapDefinition } from '@/config/maps';
 import type { Frame, RayHit } from '../../contract';
 import { drawBorders } from '../borders';
@@ -16,7 +16,7 @@ import { randomFrom } from '../noise';
 
 const passable = (t: number) => t === Tile.Grass || t === Tile.Ore || t === Tile.Beach || t === Tile.Ford;
 const maps = [
-  ...COUNTRY_MAP_IDS.map((id) => ({ id: id as string, map: loadMapDefinition(getMapDefinition(id)) })),
+  ...EARTH_MAP_IDS.map((id) => ({ id: id as string, map: loadMapDefinition(getMapDefinition(id)) })),
   { id: 'random', map: generateMap(new Mulberry32(7), 64, 64) },
 ];
 
@@ -78,6 +78,8 @@ for (const { id, map } of maps) {
     worst = Math.max(worst, Math.abs(plane - field.heightAt(x, z)));
 
     from.set(rnd() * width, 4 + rnd() * 40, rnd() * height);
+    // From the air, also where a range stands higher than that.
+    from.y = Math.max(from.y, field.heightAt(from.x, from.z) + 0.5);
     dir.set(x, field.heightAt(x, z), z).sub(from).normalize();
     assert(field.raycast(from, dir, hit), `${id}: ray to ${x},${z} missed`);
     const surface = Math.max(0, field.heightAt(hit.x, hit.z));

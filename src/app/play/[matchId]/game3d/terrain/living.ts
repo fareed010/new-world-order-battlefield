@@ -56,6 +56,22 @@ const EUROPE: Living = {
   circles: false,
 };
 
+const IRAN: Living = {
+  ...EUROPE,
+  roof: 'flat',
+  walls: [[0.42, 0.29, 0.175], [0.48, 0.35, 0.22], [0.36, 0.245, 0.15], [0.55, 0.46, 0.34]],
+  roofs: [[0.36, 0.26, 0.165]],
+  accents: [[0.05, 0.19, 0.22], [0.17, 0.1, 0.055]],
+  tall: 0.35,
+  windcatcher: 0.3,
+  landmark: 'mosque',
+  bounds: 'mud',
+  road: 'dirt',
+  crops: { wheat: 3, rows: 3, ploughed: 3, fallow: 2 },
+  farms: 1.8,
+  field: [2.5, 1.7],
+};
+
 const LIVING: Readonly<Record<string, Living>> = {
   deu: { ...EUROPE, timber: 0.55 },
   gbr: {
@@ -114,21 +130,9 @@ const LIVING: Readonly<Record<string, Living>> = {
     farms: 1.6,
     field: [3.6, 2.6],
   },
-  irn: {
-    ...EUROPE,
-    roof: 'flat',
-    walls: [[0.42, 0.29, 0.175], [0.48, 0.35, 0.22], [0.36, 0.245, 0.15], [0.55, 0.46, 0.34]],
-    roofs: [[0.36, 0.26, 0.165]],
-    accents: [[0.05, 0.19, 0.22], [0.17, 0.1, 0.055]],
-    tall: 0.35,
-    windcatcher: 0.3,
-    landmark: 'mosque',
-    bounds: 'mud',
-    road: 'dirt',
-    crops: { wheat: 3, rows: 3, ploughed: 3, fallow: 2 },
-    farms: 1.8,
-    field: [2.5, 1.7],
-  },
+  irn: IRAN,
+  // Few fields: most of it is desert.
+  gulf: { ...IRAN, farms: 0.2 },
   bra: {
     ...EUROPE,
     pitch: 0.55,
