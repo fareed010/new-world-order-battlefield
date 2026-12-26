@@ -327,6 +327,9 @@ export interface HudUnitGroup {
   units: HudUnitButton[];
 }
 
+/** At most this often a player's presses tell the match that he is there. */
+const PRESENT_EVERY_MS = 30_000;
+
 export interface HudSnapshot {
   /** World Crisis: everything its panels show. */
   crisis: CrisisHud | null;
@@ -1900,6 +1903,7 @@ export class GameController {
     on(canvas, 'auxclick', noNavButton);
     on(canvas, 'wheel', (ev) => this.onWheel(ev), { passive: false });
     on(canvas, 'touchstart', (ev) => this.onTouchStart(ev), { passive: false });
+    if (this.crisis) for (const kind of ['pointerdown', 'keydown'] as const) onWin(kind, () => this.atTheDesk());
     on(canvas, 'touchmove', (ev) => this.onTouchMove(ev), { passive: false });
     on(canvas, 'touchend', (ev) => this.onTouchEnd(ev), { passive: false });
     on(canvas, 'touchcancel', () => {
@@ -4424,6 +4428,14 @@ export class GameController {
     if (this.inMap(t)) this.crisis.aimAt(t, touch);
     this.uiListener?.();
     return true;
+  }
+
+  /** Somebody is here, though he gives no order: a chair whose person is silent for long goes to a bot. */
+  private presentAtMs = -PRESENT_EVERY_MS;
+  private atTheDesk(): void {
+    const now = performance.now();
+    if (now - this.presentAtMs < PRESENT_EVERY_MS || !this.canSend()) return;
+    if (this.loop.issue({ type: 'PRESENT' })) this.presentAtMs = now;
   }
 
   /** The keys World Crisis has of its own. */

@@ -13,6 +13,7 @@ import { LinePace, lineOf } from './lines';
 import { nextStep, type NextStep } from './nextStep';
 import { panelOf, type Panel } from './panels';
 import { toggleMuted } from '@/lib/muted';
+import { reportOf, tallyKey, type CrisisReport } from './report';
 import { planAttack } from './preview';
 import { chairTitle, countOf, crisisFor, hasFlights, heldChairs, middleOf, money, placeName, purseOf, secondsOf, whoHolds, type Crisis, type FlightSeen } from './view';
 import { AIM_WORDS, ASK_WORDS } from './words';
@@ -87,6 +88,8 @@ export interface CrisisHud {
   /** For eight seconds after taking a chair. */
   job: string | null;
   lines: LineHud[];
+  /** Once it is over. */
+  report: CrisisReport | null;
 }
 
 const HOMES: Readonly<Record<number, readonly string[]>> = {
@@ -127,6 +130,7 @@ export class CrisisDesk {
   private jobUntil: number;
   private readonly lines: LineHud[] = [];
   private readonly pace = new LinePace();
+  private readonly tally = new Map<string, { times: number; sum: number }>();
   private heardTick = -1;
   private lineId = 0;
   private shown: { key: string; at: Crisis } | null = null;
@@ -341,6 +345,11 @@ export class CrisisDesk {
     const news = sim.getTheatreNews(this.heardTick);
     if (!news.length) return;
     this.heardTick = news[news.length - 1].tick;
+    for (const n of news) {
+      if (n.side !== this.host.sim.findSeat(this.host.seatId)?.nationIndex) continue;
+      const t = this.tally.get(tallyKey(n.chair, n.kind)) ?? { times: 0, sum: 0 };
+      this.tally.set(tallyKey(n.chair, n.kind), { times: t.times + 1, sum: t.sum + (n.n ?? 1) });
+    }
     if (quiet) return;
     const c = this.now();
     if (!c) return;
@@ -435,6 +444,7 @@ export class CrisisDesk {
       panel: this.panel && panelOf(c, this.panel),
       job: view.tick < this.jobUntil && chairIndex(this.chair) >= 0 ? CHAIR_LINES[this.chair].first : null,
       lines: this.lines.slice(-12),
+      report: reportOf(c, this.tally),
     };
   }
 

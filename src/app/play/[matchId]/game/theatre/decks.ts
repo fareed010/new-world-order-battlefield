@@ -383,7 +383,7 @@ export const CHAIR_DECKS: Readonly<Record<number, readonly CrisisCard[]>> = {
   [CHAIR_PRESIDENT]: [
     opened('aim', 'War aim', 'aim', 'aims', (c) => (c.view.aim ? `${Math.round(c.view.aim.progress)}% done` : 'Not chosen'), needsFlights),
     stateCard('envoy', 'Envoy', 'neighbour', null, 'Wins a neighbour over'),
-    stateCard('ask_base', 'Ask for base', 'forward_base', null, 'Fly from next door'),
+    stateCard('ask_base', 'Base rights', 'forward_base', null, 'Fly from next door'),
     HYPERSONIC,
     opened('peace', 'Peace', 'peace', 'peace', (c) => (c.view.offer ? 'They made an offer' : c.view.tick < PEACE_FROM_TICK ? `Talks open in ${Math.ceil(secondsOf(PEACE_FROM_TICK - c.view.tick) / 60)} min` : 'Talks are open'), needsFlights),
     opened('cabinet', 'Cabinet', 'cabinet', 'cabinet', (c) => `${c.view.chairs.filter((q) => !q.bot).length} of 8 are people`),
@@ -419,10 +419,10 @@ export const CHAIR_DECKS: Readonly<Record<number, readonly CrisisCard[]>> = {
   [CHAIR_INTEL]: [
     op('satellite', 'Satellite', CHAIR_INTEL, 'Lights a wide area', { ask: 'Choose where to look', radius: 12, wants: 'any' }),
     op('trace', 'Trace', CHAIR_INTEL, 'Finds two launchers', { ask: 'Choose where to listen', radius: 40, wants: 'any' }),
-    flight('recon', 'Scout drone', 'recon_drone', 'Choose where to look', true),
+    flight('recon', 'Drone', 'recon_drone', 'Choose where to look', true),
     op('influence', 'Influence', CHAIR_INTEL, 'Turns a neighbour', { ask: 'Choose a neighbour', radius: 1, wants: 'state' }),
     op('decoy', 'Decoy', CHAIR_INTEL, 'A false launcher', { ask: 'Choose a place at home', radius: 1, wants: 'own' }),
-    op('counter_spy', 'Counter-spies', CHAIR_INTEL, 'Guards for two minutes', null),
+    op('counter_spy', 'Guard', CHAIR_INTEL, 'Guards for two minutes', null),
   ],
 };
 

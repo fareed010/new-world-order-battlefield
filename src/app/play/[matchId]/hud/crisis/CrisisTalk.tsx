@@ -32,7 +32,7 @@ export default function CrisisTalk({ crisis, online, more, touch, onGo, onTalk }
     ...crisis.lines.map((l) => ({ key: `b${l.id}`, who: l.who, text: l.text, channel: null, at: l.at, ms: l.bornMs })),
     ...(online ? relay.chat : [])
       .filter((l) => l.fromId === null || !muted.includes(l.name))
-      .map((l) => ({ key: `r${l.id}`, who: l.fromId === null ? null : l.name, text: l.text, channel: channelWord(l.channel), at: l.pingAt ?? null, ms: l.receivedAt - wall })),
+      .map((l) => ({ key: `r${l.id}`, who: l.fromId === null ? null : l.name, text: l.text, channel: l.fromId === null ? null : channelWord(l.channel), at: l.pingAt ?? null, ms: l.receivedAt - wall })),
   ]
     .sort((a, b) => a.ms - b.ms)
     .slice(more ? -6 : -2);
@@ -68,15 +68,15 @@ export default function CrisisTalk({ crisis, online, more, touch, onGo, onTalk }
 
 /** Eight phrases and five marks: a word to the own side without typing. Bots act on a mark, people see and hear it. */
 export function TalkBoard({ ctrl, touch, onWrite }: { ctrl: GameController; touch: boolean; onWrite?: () => void }) {
-  const tall = touch ? 'h-12' : 'h-10';
+  const tall = touch ? 'h-12 short:h-11' : 'h-10';
   return (
-    <div role="dialog" aria-label="Talk to your side" className={`${POPOVER} flex w-full max-w-[520px] flex-col gap-2 p-2.5`}>
+    <div role="dialog" aria-label="Talk to your side" className={`${POPOVER} flex w-full max-w-[520px] flex-col gap-2 p-2.5 short:max-w-none short:gap-1 short:p-1.5`}>
       <div className="flex items-center gap-2">
         <h2 className="hud-label min-w-0 flex-1 text-[20px]">To your side</h2>
         {onWrite && <HudButton icon="chat" label="Write" k="Enter" className={touch ? 'h-11' : 'h-8'} onClick={onWrite} />}
         <HudButton icon="close" iconOnly label="Close" className={touch ? 'h-11' : 'h-8'} onClick={() => ctrl.setTalk(false)} />
       </div>
-      <div className="grid grid-cols-2 gap-1">
+      <div className="grid grid-cols-2 gap-1 short:grid-cols-4">
         {WHEEL_PHRASES.map((id, i) => (
           <button key={id} type="button" aria-keyshortcuts={String(i + 1)} onClick={() => ctrl.say(id)} className={`hud-btn justify-start text-left ${tall}`}>
             {!touch && <KeyCap k={String(i + 1)} />}
@@ -84,8 +84,8 @@ export function TalkBoard({ ctrl, touch, onWrite }: { ctrl: GameController; touc
           </button>
         ))}
       </div>
-      <HudFact>Mark the place {touch ? 'in the middle of the view' : 'under the pointer'}</HudFact>
-      <div className="grid grid-cols-5 gap-1 max-[479px]:grid-cols-3">
+      <HudFact className="short:hidden">Mark the place {touch ? 'in the middle of the view' : 'under the pointer'}</HudFact>
+      <div className="grid grid-cols-5 gap-1 max-[479px]:grid-cols-3 short:grid-cols-5">
         {MAP_MARKS.map((m) => (
           <HudButton key={m} label={MARK_TEXT[m]} tone={m === 'danger' ? 'danger' : m === 'attack' ? 'main' : 'plain'} className={`${tall} px-1`} onClick={() => ctrl.markMap(m)} />
         ))}

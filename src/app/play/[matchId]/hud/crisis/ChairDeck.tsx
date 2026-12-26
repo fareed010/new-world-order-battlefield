@@ -61,7 +61,7 @@ function Armed({ armed, desk, touch }: { armed: NonNullable<CrisisHud['armed']>;
  */
 export default function ChairDeck({ crisis, desk, touch, narrow = false, onChange }: { crisis: CrisisHud; desk: CrisisDesk; touch: boolean; narrow?: boolean; onChange: () => void }) {
   return (
-    <section aria-label={crisis.title} className="pointer-events-auto flex w-full flex-col gap-1.5" onClick={onChange}>
+    <section aria-label={crisis.title} className={`pointer-events-auto flex w-full flex-col gap-1.5 ${narrow ? 'short:max-w-[calc(100%-68px)]' : ''}`} onClick={onChange}>
       {crisis.armed && <Armed armed={crisis.armed} desk={desk} touch={touch} />}
       {crisis.job && !crisis.armed && (
         <HudNote role="status" tone="main" className="w-full">
@@ -84,7 +84,7 @@ export default function ChairDeck({ crisis, desk, touch, narrow = false, onChang
         {crisis.next && (
           <HudButton icon="play" label={crisis.next.text} k="Z" tone="go" className={`w-full justify-start ${touch ? 'h-11' : 'h-9'}`} onClick={() => desk.doNext()} />
         )}
-        <div className={`grid gap-1 ${narrow ? 'grid-cols-3 short:grid-cols-6' : 'grid-flow-col auto-cols-fr'}`}>
+        <div className={`grid gap-1 ${narrow ? 'grid-cols-3 short:grid-flow-col short:grid-cols-none short:auto-cols-fr' : 'grid-flow-col auto-cols-fr'}`}>
           {crisis.cards.map((card, i) => (
             <button
               key={card.id}

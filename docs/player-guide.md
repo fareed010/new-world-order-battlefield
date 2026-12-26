@@ -10,6 +10,12 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
 
 - **The main menu** opens on your nation's forward base. **PLAY** starts a battle at once, and the line under it says
   which. Every other page lies over the same scene. Mouse, touch, arrow keys with Enter and Esc, or a gamepad all work.
+- **World Crisis** (the first entry): an invented war between real countries, side against side. Pick a side and one of eight
+  chairs: President, Defence, Finance, Ground, Navy, Air and Missile Forces, Special Forces or Intelligence. **Play** starts at
+  once with bots in every other chair; **Play with people** joins a crisis that runs or opens one; **Friends** makes a room with a
+  code. In the match you see at most six cards of your chair and one lit line with the best next step. Both sides have a **will to
+  fight**: at zero the war is lost, and when the time is up the side with more of it wins. You can ask any chair for help, take one
+  from a bot, and talk with your side. The results say why it ended and what each side lost its will to.
 - **Choose your nation** (**Nation**): it is remembered, the base behind the menu becomes its own, and every way to play uses it.
 - **Choose a battlefield** (**Nation**, **Battlefield** tab): the camera lifts to the Earth. Click a country there or its name
   in the panel. Until you pick another it is your nation's homeland. The panel shows terrain, climate and rivals.

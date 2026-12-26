@@ -87,7 +87,7 @@ for (const chair of CHAIR_ORDER) {
   check(new Set(deck.map((c) => c.id)).size === deck.length, `chair ${chair}: two cards have one name`);
   for (const c of deck) {
     check(hasCrisisIcon(c.picture), `no picture for ${c.picture}`);
-    check(c.label.length <= 14, `"${c.label}" is too long for a card`);
+    check(c.label.length <= (deck.length === 6 ? 11 : 14), `"${c.label}" is too long for a card`);
   }
   check(FIRST_PANEL[chair] !== undefined, `chair ${chair} has no panel of its own`);
 }
@@ -220,6 +220,21 @@ check(movedShares([25, 25, 25, 25, 0, 0], 0, 1) === null && movedShares([20, 20,
     check(sent && sent.sourceIds.length > 0 && sent.withId === 7, `the second sends it, together with the drones: ${JSON.stringify(sent ?? t.refused.at(-1))}`);
     check(t.desk.armedCard === null, 'and the card is free again');
   }
+}
+
+// The end: a reason, both wills, and a number for each chair.
+for (const won of [true, false]) {
+  const t = table(0, CHAIR_NAVY);
+  t.run(300);
+  check(t.desk.hud()!.report === null, 'no report while it runs');
+  const inner = (t.sim as unknown as { theatre: { s: { sides: { will: number; willLost: number[] }[] } } }).theatre.s;
+  inner.sides[won ? 1 : 0].willLost[0] = 1_000;
+  inner.sides[won ? 1 : 0].will = 0;
+  t.run(2);
+  const r = t.desk.hud()!.report;
+  check(r?.won === won && r.reason.startsWith(won ? 'Iran has lost' : 'United States has lost'), `the reason: ${r?.reason}`);
+  check(r?.sides[won ? 1 : 0].causes[0]?.points === 1_000 && r.sides[won ? 1 : 0].will === 0, 'what the will was lost to');
+  check(r?.chairs.length === 8 && r.chairs.every((c) => c.figure && c.fact) && r.chairs.filter((c) => c.you).length === 1, 'every chair has its number');
 }
 
 console.log(`crisis desk: ${passed} passed, ${failed} failed (${steps} next steps taken)`);

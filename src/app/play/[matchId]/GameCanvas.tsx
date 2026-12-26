@@ -6,7 +6,7 @@ import { nationOfSeat, type MatchConfig, type PlayerId } from '@/shared/types';
 import type { SkirmishBot } from '@/engine';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import { clearSkirmish, holdSkirmishMounted, loadSkirmish, markSkirmishFinished, nextChallenge, skirmishEndedCard, pinSkirmishCountries, planSkirmish, skirmishDiplomacyLabel, skirmishOpponentNationId, skirmishSetupQuery, startingAllies, stepDifficulty, type SkirmishSetup } from '@/lib/skirmish';
-import { CRISIS_WIN, startCrisis } from '@/lib/crisis';
+import { CRISIS_WIN, crisisChoice, startCrisis } from '@/lib/crisis';
 import { CHAIR_PRESIDENT, firstOffered } from '@/config/theatre';
 import { operationResultLines } from '@/app/home/operations';
 import { campaignProgress, followingBattle } from '@/lib/campaign';
@@ -58,6 +58,7 @@ import ChairDeck from './hud/crisis/ChairDeck';
 import CrisisTalk, { TalkBoard } from './hud/crisis/CrisisTalk';
 import CrisisTop, { Asked, Incoming } from './hud/crisis/CrisisTop';
 import SidePanel from './hud/crisis/SidePanel';
+import CrisisReport from './hud/crisis/CrisisReport';
 import TouchDrive from './hud/TouchDrive';
 import ViewSwitch from './hud/ViewSwitch';
 import { INK } from './game/hudInk';
@@ -765,9 +766,15 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   };
   const ownCountry = config.players.find((p) => p.id === nationOfSeat(config, seatId))?.countryId;
   const ownChair = firstOffered(config.seats?.find((q) => q.id === seatId)?.roles ?? 0) || undefined;
-  const playAgain = () => {
+  const playAgain = (countryId = ownCountry) => {
     if (!finished) writeRecord(outcome);
-    void quickPlay((url) => router.push(url), config.theatre ? { crisis: { theatre: config.theatre, countryId: ownCountry, chair: ownChair } } : {});
+    void quickPlay((url) => router.push(url), config.theatre ? { crisis: { theatre: config.theatre, countryId, chair: ownChair } } : {});
+  };
+  /** World Crisis: the same chair on the other side. */
+  const changeSides = () => {
+    if (!isSkirmish) return playAgain(config.players.find((p) => p.countryId !== ownCountry)?.countryId);
+    crisisChoice.update((c) => ({ ...c, side: c.side === 0 ? 1 : 0 }));
+    rematch?.();
   };
   const regroupVoid = () => {
     if (regrouping || !voidLeader) return;
@@ -817,7 +824,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     : null;
   // Polish loop 63: the Daily operation and Campaign of five pay off on the results card, not only at HQ.
   const opLines = isSkirmish && finished ? operationResultLines(history, config.matchId, skirmishSetup?.operation) : null;
-  const resultLeads = [opLines?.operation, opLines?.campaign, nextChallengeLine ?? (finished && hud.isWinner ? personalChallenge(ctrl.highlights) : null)].filter((l): l is string => !!l);
+  const resultLeads = [opLines?.operation, opLines?.campaign, nextChallengeLine ?? (finished && !crisis && hud.isWinner ? personalChallenge(ctrl.highlights) : null)].filter((l): l is string => !!l);
   const awards = <ServiceAwards awards={battleAwards(careerNow, config.matchId)} />;
   const highlights = finished || showDefeat ? (
     <>
@@ -825,7 +832,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       <MatchHighlights cards={highlightCards(ctrl.highlights)} />
     </>
   ) : null;
-  const tip = hud.matchStats && (finished ? resultsTone === 'loss' : showDefeat && !allianceAlive) ? defeatTip(hud.matchStats.find((row) => row.isLocal), hud.matchStats, ctrl.highlights, hud.credits) : null;
+  const tip = !crisis && hud.matchStats && (finished ? resultsTone === 'loss' : showDefeat && !allianceAlive) ? defeatTip(hud.matchStats.find((row) => row.isLocal), hud.matchStats, ctrl.highlights, hud.credits) : null;
   const forfeitTip = forfeit?.counted ? defeatTip(forfeit.stats.find((row) => row.isLocal), forfeit.stats, ctrl.highlights, hud.credits) : null;
   /** The same battle one level lower. */
   const easierAction: ResultAction[] =
@@ -840,8 +847,16 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           { label: watchLabel, onClick: onWatch, primary: true },
           ...(isSkirmish
             ? [...(rematch ? [{ label: 'Rematch', onClick: rematch, launches: true }] : []), { label: 'Change setup', onClick: changeSetup }]
-            : [{ label: 'Play again', onClick: playAgain, busy: isBusy(qp.state) }]),
+            : [{ label: 'Play again', onClick: () => playAgain(), busy: isBusy(qp.state) }]),
           { label: 'Leave (counts as defeat)', onClick: leave },
+        ]
+      : crisis
+      ? [
+          { label: 'Again', onClick: isSkirmish && rematch ? rematch : () => playAgain(), primary: !hud.regroupWaiting, busy: !isSkirmish && isBusy(qp.state), launches: isSkirmish },
+          { label: 'Change sides', onClick: changeSides, launches: isSkirmish },
+          ...(isSkirmish ? [{ label: 'Another chair', onClick: changeSetup }] : [{ label: hud.regroupWaiting ? `Regroup · ${hud.regroupWaiting} waiting` : 'Regroup', onClick: regroup, primary: !!hud.regroupWaiting, busy: regrouping }]),
+          { label: watchLabel, onClick: onWatch },
+          { label: 'Main menu', onClick: leave },
         ]
       : isSkirmish
       ? [
@@ -857,7 +872,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         ]
       : [
           // Playtest 11: once the 60 s rematch toast was gone nothing said a squadmate waited in a briefing.
-          { label: 'Play again', onClick: playAgain, primary: !(finished && hud.regroupWaiting), busy: isBusy(qp.state) },
+          { label: 'Play again', onClick: () => playAgain(), primary: !(finished && hud.regroupWaiting), busy: isBusy(qp.state) },
           ...(finished
             ? [{ label: hud.regroupWaiting ? `Regroup · ${hud.regroupWaiting} waiting` : 'Regroup', onClick: regroup, primary: !!hud.regroupWaiting, busy: regrouping }]
             : []),
@@ -1308,7 +1323,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           <div className="mt-auto flex w-full flex-col items-start gap-2" onPointerUp={refocusBattlefield}>
             {/* Polish loop 53 (390x844): the floating chat input covered the touch buttons and powers; it
                 sits in this column, above everything else in it. */}
-            {hud.crisis && !finished && !(narrow && hud.crisis.panel) && (
+            {hud.crisis && !finished && !(narrow && (hud.crisis.panel || hud.talkOpen)) && (
               <CrisisTalk crisis={hud.crisis} online={!isSkirmish} more={chatOpen} touch={touch} onGo={goToTile} onTalk={() => ctrl.setTalk(!hud.talkOpen)} />
             )}
             {narrow && talkBoard}
@@ -1667,17 +1682,17 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                         primary: true,
                         busy: regrouping && voidLeader === seatId,
                       },
-                      { label: 'Play again', onClick: playAgain, busy: isBusy(qp.state) },
+                      { label: 'Play again', onClick: () => playAgain(), busy: isBusy(qp.state) },
                       { label: 'Main menu', onClick: leave },
                     ]
                   : lostCopy.action === 'regroup'
                     ? [
                         { label: hud.regroupWaiting ? `Regroup · ${hud.regroupWaiting} waiting` : 'Regroup', onClick: regroup, primary: true, busy: regrouping },
-                        { label: 'Play again', onClick: playAgain, busy: isBusy(qp.state) },
+                        { label: 'Play again', onClick: () => playAgain(), busy: isBusy(qp.state) },
                         { label: 'Main menu', onClick: leave },
                       ]
                     : [
-                      { label: 'Play again', onClick: playAgain, primary: true, busy: isBusy(qp.state) },
+                      { label: 'Play again', onClick: () => playAgain(), primary: true, busy: isBusy(qp.state) },
                       { label: 'Main menu', onClick: leave },
                     ]
             }
@@ -1737,7 +1752,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             title={resultsTitle}
             tone={resultsTone}
             badge={hud.finishedCopy?.eliminated ? 'Eliminated' : null}
-            body={hud.finishedCopy?.body ?? ''}
+            body={hud.crisis?.report?.reason ?? hud.finishedCopy?.body ?? ''}
             recordLine={recordLine}
             roster={roster}
             actions={endActions('View battlefield', viewBattlefield)}
@@ -1752,8 +1767,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               </>
             }
           >
+            {hud.crisis?.report && <CrisisReport report={hud.crisis.report} />}
             {highlights}
-            {hud.matchStats && <MatchStats rows={hud.matchStats} durationSeconds={hud.elapsedSeconds} grouped={hud.statsGrouped} />}
+            {!crisis && hud.matchStats && <MatchStats rows={hud.matchStats} durationSeconds={hud.elapsedSeconds} grouped={hud.statsGrouped} />}
           </ResultsOverlay>
         )}
 
