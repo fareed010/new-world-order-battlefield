@@ -13,7 +13,7 @@ const failures: string[] = [];
 const check = (ok: boolean, what: string) => void (ok || failures.push(what));
 
 // Looking east: north (z -) is on the left, south (z +) on the right.
-const ear: Ear = { x: 10, y: 1, z: 10, rightX: 0, rightZ: 1, lookX: 1, lookY: 0, lookZ: 0, near: 1, back: 1, aloft: 0 };
+const ear: Ear = { x: 10, y: 1, z: 10, rightX: 0, rightZ: 1, lookX: 1, lookY: 0, lookZ: 0, near: 1, back: 1, aloft: 0, orbit: 0 };
 const at = (x: number, z: number, e = ear): Heard & { audible: boolean } => {
   const out: Heard = { gain: 0, pan: 0, cutoffHz: 0, delayS: 0, far: 0 };
   const audible = hear(e, x, 1, z, 5, out);
@@ -32,6 +32,7 @@ check(doppler(3) > 1.05 && doppler(-3) < 0.95 && doppler(0) === 1 && doppler(1e9
 
 check(near.far === 0 && mid.far > 0 && far.far === 1, 'a distant report turns into the far takes');
 check(at(10, 10, { ...ear, aloft: 1 }).far > 0.4, 'from high up every gun is a distant one');
+check(at(10, 10, { ...ear, orbit: 1 }).far === 1 && at(10, 10, { ...ear, orbit: 1 }).cutoffHz < 1500, 'from orbit nothing is left but the far takes, dulled');
 
 const ridge = (x: number) => (x > 30 ? 3 : 0);
 const echoes = echoesOf(10, 10, ear.rightX, ear.rightZ, ridge);

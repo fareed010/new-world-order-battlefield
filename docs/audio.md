@@ -21,7 +21,7 @@ npx tsx scripts/sound/build.ts --from=<folder> --only=siren --wav=<folder>   # o
 
 ### Sounds of World Crisis
 
-`game3d/crisisSound.ts` plays them from the same `CrisisFrame` the picture is drawn from: a launch where it leaves, sirens where a warned attack will land (7 s, the last 2 running down, then 30 s of silence at that place unless something heavier comes), a missile's scream 1.9 s before the blow (at most three to a salvo, 0.15 to 0.4 s apart), each interceptor and burst, engines of drones and jets on their way, impacts, mines and ships. A salvo is spread over a queue, so that ten launches are heard as ten. Over the war map the world keeps 65 % of its loudness. They are fetched only in a match with a theatre (`only: 'crisis'` in `catalog.ts`). All are placed by map tile and height, and nothing here checks fog: call them only for what the local side may know.
+`game3d/crisisSound.ts` plays them from the same `CrisisFrame` the picture is drawn from: a launch where it leaves, a siren where a warned attack will land (one in the whole theatre: near the ear, or where a ballistic missile falls; 7 s, the last 2 running down, then 30 s of silence unless something heavier comes), a missile's scream 1.9 s before the blow (at most three to a salvo, 0.15 to 0.4 s apart), each interceptor and burst, engines of drones and jets on their way, impacts, mines and ships. A salvo is spread over a queue, so that ten launches are heard as ten. Over the war map the world keeps 17 % of its loudness and sounds from far takes alone, dulled (`Ear.orbit`), so that radio, warnings and the interface stand in front. Guns, bursts and interceptors far off take turns (`DISTANT_REST_MS` in `engine.ts`). About a second before an own strike that is being watched comes down the field steps back (`stepBack`); the howl and the blow are played in front of it (`PlayOpts.front`). `npm run test:war-sound` hears the same minute of a match from the war map, at a target and while strikes are watched, and fails when the map is less than 8 dB quieter than the target. They are fetched only in a match with a theatre (`only: 'crisis'` in `catalog.ts`). All are placed by map tile and height, and nothing here checks fog: call them only for what the local side may know.
 
 | What happens | Call |
 |---|---|
@@ -33,7 +33,7 @@ npx tsx scripts/sound/build.ts --from=<folder> --only=siren --wav=<folder>   # o
 | Radio in the headset | `audio.playSfx('radio_chatter')` |
 | A message, a request | `audio.playUi('ui_talk')`, `audio.playUi('ui_request')` |
 
-`MatchAudio` already sounds the siren of the own base for 11 s when a hostile superweapon is launched or a major attack closes in, in every match.
+`MatchAudio` already sounds the siren of the own base for 11 s when a hostile superweapon is launched or a major attack closes in, in every match but a World Crisis.
 
 ## Models and settings (announcer, music, remaining effects)
 

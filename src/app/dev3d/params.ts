@@ -11,6 +11,7 @@
  *   country=irn            the local nation's country
  *   theatre=gulf  side=1   World Crisis there, seen from the second side (default: the first); `map` and the roster are then its own
  *   staged=1               flights, mines and lost crews on a timetable, laid over that match; staged=8 is a full sky
+ *   war=1                  the bots of both cabinets fight that match (default: nobody gives an order)
  *   sky=match              weather and start hour from the seed, as in a match (default: a clear day from 9:00)
  *   events=1               supply drops, a satellite, convoys (MatchConfig.mapEvents)
  *   fog=0                  see the whole map
@@ -40,6 +41,7 @@ export interface Dev3DParams {
   theatre: TheatreId | null;
   side: 0 | 1;
   staged: number;
+  war: boolean;
   modules: ReadonlySet<ModuleName>;
   scenes: Partial<Record<ModuleName, string>>;
   mapId: string;
@@ -113,6 +115,7 @@ export function parseParams(search: string): Dev3DParams {
     theatre,
     side: num('side', 0) === 1 ? 1 : 0,
     staged: theatre ? Math.max(0, Math.floor(num('staged', 0))) : 0,
+    war: q.get('war') === '1',
     modules,
     scenes: scene ? { [named[0]]: scene } : {},
     mapId: theatre ? getTheatre(theatre).mapId : pick('map', isMap, 'irn', ['a map id from src/config/maps/catalog.ts']),

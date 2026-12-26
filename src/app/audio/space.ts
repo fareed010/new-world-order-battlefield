@@ -18,6 +18,8 @@ export interface Ear {
   back: number;
   /** 0 = down among them, 1 = high over the field: from up there every gun is a distant one. */
   aloft: number;
+  /** 0 = over the battlefield, 1 = in orbit: only a dull murmur of the war comes up there. */
+  orbit: number;
 }
 
 export interface Heard {
@@ -39,6 +41,8 @@ const MAX_DELAY_S = 2.4;
 const TURNS_FAR = { from: 0.5, to: 2.2 } as const;
 /** How much of the distant sound the highest listener gets even right below him. */
 const ALOFT_FAR = 0.62;
+/** Low-pass corner of whatever reaches orbit. */
+const ORBIT_HZ = 1100;
 /** Quieter than this is not worth a voice. */
 export const SILENT = 0.02;
 
@@ -56,10 +60,10 @@ export function hear(ear: Readonly<Ear>, x: number, y: number, z: number, reach:
   const side = (dx * ear.rightX + dz * ear.rightZ) / Math.max(1, d);
   out.pan = Math.max(-1, Math.min(1, side * 0.9));
   const behind = ear.back * Math.max(0, -(dx * ear.lookX + dy * ear.lookY + dz * ear.lookZ) / Math.max(1, d));
-  out.cutoffHz = Math.max(350, (OPEN_HZ / (1 + (far / 9) ** 1.5)) * (1 - 0.6 * behind));
+  out.cutoffHz = Math.min(OPEN_HZ * (ORBIT_HZ / OPEN_HZ) ** ear.orbit, Math.max(350, (OPEN_HZ / (1 + (far / 9) ** 1.5)) * (1 - 0.6 * behind)));
   out.delayS = Math.min(MAX_DELAY_S, far / SOUND_SPEED);
   const k = Math.max(0, Math.min(1, (far / reach - TURNS_FAR.from) / (TURNS_FAR.to - TURNS_FAR.from)));
-  out.far = Math.max(ear.aloft * ALOFT_FAR, k * k * (3 - 2 * k));
+  out.far = Math.max(ear.aloft * ALOFT_FAR, ear.orbit, k * k * (3 - 2 * k));
   return out.gain >= SILENT;
 }
 

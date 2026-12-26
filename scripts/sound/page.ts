@@ -14,10 +14,10 @@ import { Soundstage } from '@/app/play/[matchId]/game3d/soundstage';
 import { Mulberry32, SUBTILES_PER_TILE, type Entity } from '@/engine';
 import { BANDS, HOP_S, db, integrated, intelligibility, levelsOf, loudest, lufs, standsOut, truePeak, type Levels } from './loudness';
 
-const RATE = 48_000;
+export const RATE = 48_000;
 /** Rendered between two frames of the game: 32 ms. */
-const STEP = 128 * 12;
-const STEMS = ['out', 'music', 'sfx', 'alert', 'voice', 'ui', 'field', 'siren'] as const;
+export const STEP = 128 * 12;
+export const STEMS = ['out', 'music', 'sfx', 'alert', 'voice', 'ui', 'field', 'siren'] as const;
 type Stem = (typeof STEMS)[number];
 
 /** What is on, and from when (s). */
@@ -110,15 +110,16 @@ interface Internals {
   made: Map<string, AudioBuffer>;
   /** The battlefield before it is ducked, and the lasting sounds in it. */
   worldIn: GainNode;
+  field: GainNode;
   placedLoops: { out: AudioNode };
   startBuffer(id: string, buf: AudioBuffer, dest: AudioNode, ...rest: unknown[]): void;
 }
 
 const real = { setTimeout: window.setTimeout.bind(window) };
-const breathe = () => new Promise<void>((r) => real.setTimeout(r));
+export const breathe = () => new Promise<void>((r) => real.setTimeout(r));
 
 /** performance.now, setTimeout and Math.random as the rendered time wants them. */
-class Clock {
+export class Clock {
   now = performance.now();
   private readonly start = this.now;
   private readonly timers = new Map<number, { at: number; fn: () => void }>();
@@ -151,8 +152,8 @@ class Clock {
 }
 
 /** The page counts as in front and touched, and new AudioContext() gives the offline one. */
-function offline(): OfflineAudioContext {
-  const ctx = new OfflineAudioContext(STEMS.length * 2, END_S * RATE, RATE);
+export function offline(seconds = END_S): OfflineAudioContext {
+  const ctx = new OfflineAudioContext(STEMS.length * 2, seconds * RATE, RATE);
   ctx.destination.channelInterpretation = 'discrete';
   Object.defineProperty(ctx, 'state', { get: () => 'running' });
   Object.defineProperty(navigator, 'userActivation', { value: { isActive: true } });
@@ -164,7 +165,7 @@ function offline(): OfflineAudioContext {
 }
 
 /** Send every bus to channels of its own as well, after its volume and ducking. Returns what plays when. */
-function tap(ctx: OfflineAudioContext, audio: AudioEngine): Heard[] {
+export function tap(ctx: OfflineAudioContext, audio: AudioEngine): Heard[] {
   const inner = audio as unknown as Internals;
   const merger = ctx.createChannelMerger(STEMS.length * 2);
   merger.connect(ctx.destination);
@@ -182,7 +183,7 @@ function tap(ctx: OfflineAudioContext, audio: AudioEngine): Heard[] {
   send(inner.buses.ui, 'ui');
   send(inner.worldIn, 'field');
   const held = ctx.createGain();
-  held.connect(inner.worldIn);
+  held.connect(inner.field);
   inner.placedLoops.out = held;
   send(held, 'siren');
   // Cues of the sfx bus that are not out in the battlefield, on a twin of that bus.
@@ -362,6 +363,27 @@ function measure(buffer: AudioBuffer, heard: readonly Heard[], shots: number, ba
   };
 }
 
+/** Render, and stop every STEP for one frame of the game. */
+export async function drive(ctx: OfflineAudioContext, seconds: number, step: (t: number) => Promise<void>): Promise<AudioBuffer> {
+  let failed: unknown = null;
+  const plan = (n: number) => {
+    if (n * STEP >= seconds * RATE) return;
+    void ctx.suspend((n * STEP) / RATE).then(async () => {
+      try {
+        await step((n * STEP) / RATE);
+        plan(n + 1);
+      } catch (e) {
+        failed = e;
+      }
+      void OfflineAudioContext.prototype.resume.call(ctx);
+    });
+  };
+  plan(0);
+  const buffer = await ctx.startRendering();
+  if (failed) throw failed;
+  return buffer;
+}
+
 async function render(search: string, loud: boolean): Promise<{ report: Report; pcm: string }> {
   const params = parseParams(search);
   const battle = new DevBattle(params);
@@ -475,22 +497,7 @@ async function render(search: string, loud: boolean): Promise<{ report: Report; 
     script(t, scene);
     await breathe();
   };
-  let failed: unknown = null;
-  const plan = (n: number) => {
-    if (n * STEP >= END_S * RATE) return;
-    void ctx.suspend((n * STEP) / RATE).then(async () => {
-      try {
-        await step((n * STEP) / RATE);
-        plan(n + 1);
-      } catch (e) {
-        failed = e;
-      }
-      void OfflineAudioContext.prototype.resume.call(ctx);
-    });
-  };
-  plan(0);
-  const buffer = await ctx.startRendering();
-  if (failed) throw failed;
+  const buffer = await drive(ctx, END_S, step);
   return { report: measure(buffer, heard, shots, banks), pcm: wav([buffer.getChannelData(0), buffer.getChannelData(1)]) };
 }
 

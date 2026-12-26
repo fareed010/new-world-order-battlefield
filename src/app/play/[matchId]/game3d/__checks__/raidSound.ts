@@ -16,13 +16,15 @@ const check = (ok: boolean, what: string) => {
 };
 
 /** Plays flights that arrive at the given seconds, all at one place, and tells when its siren wailed and what screamed when. */
-function raid(arrivals: readonly { s: number; kind: FlightKind; count?: number; x?: number }[], seconds: number) {
+function raid(arrivals: readonly { s: number; kind: FlightKind; count?: number; x?: number; side?: number }[], seconds: number, orbit: { x: number; z: number } | null = null) {
+  const hushes: number[] = [];
   const wail: number[] = [];
   const screams: { s: number; x: number; rate: number }[] = [];
   const blows: { s: number; gain: number; rate: number }[] = [];
   const rumbles: number[] = [];
   let now = 0;
   const audio = {
+    stepBack: () => void hushes.push(now),
     holdInWorld: (_: string, id: string) => void (id === 'siren' && wail.push(now)),
     playInWorld: (id: string, x: number, _z: number, _up: number, o: { rate?: number } = {}) => {
       if (id === 'missile_incoming') screams.push({ s: now, x, rate: o.rate ?? 1 });
@@ -37,11 +39,11 @@ function raid(arrivals: readonly { s: number; kind: FlightKind; count?: number; 
     const tick = Math.floor((ms / 1000) * TICK_RATE_HZ) + 1;
     now = ms / 1000;
     const flights = arrivals
-      .map((a, i) => ({ id: i + 1, side: 1, kind: a.kind, count: a.count ?? 1, target: { x: a.x ?? 50, y: 50 }, phase: 'out', legStart: a.s * TICK_RATE_HZ - 400, legEnd: a.s * TICK_RATE_HZ, x0: 0, y0: 50 * T, x1: ((a.x ?? 50) + 0.5) * T, y1: 50.5 * T }) as unknown as CrisisFlight)
+      .map((a, i) => ({ id: i + 1, side: a.side ?? 1, kind: a.kind, count: a.count ?? 1, target: { x: a.x ?? 50, y: 50 }, phase: 'out', legStart: a.s * TICK_RATE_HZ - 400, legEnd: a.s * TICK_RATE_HZ, x0: 0, y0: 50 * T, x1: ((a.x ?? 50) + 0.5) * T, y1: 50.5 * T }) as unknown as CrisisFlight)
       .filter((f) => tick < f.legEnd && tick > f.legStart);
-    sound.update({ nowMs: ms, state: { tick }, theatre: { side: 0, flights, intercepts: [], news: [] } } as unknown as Frame, true, true, 50, 50);
+    sound.update({ nowMs: ms, view: { orbit }, state: { tick }, theatre: { side: 0, flights, intercepts: [], news: [] } } as unknown as Frame, true, true, 50, 50);
   }
-  return { wail, screams, blows, rumbles };
+  return { wail, screams, blows, rumbles, hushes };
 }
 const share = (w: readonly number[], from: number, to: number) => (w.filter((s) => s >= from && s < to).length * 0.025) / (to - from);
 
@@ -55,6 +57,17 @@ check(total < 25, `the siren wails for ${total.toFixed(0)} of 90 seconds`);
 // A ballistic missile in the middle of the silence.
 const heavy = raid([{ s: 16, kind: 'drone' }, { s: 20, kind: 'drone' }, { s: 32, kind: 'ballistic' }], 60);
 check(share(heavy.wail, 18.2, 24) > 0.95, 'a heavier strike does not wake the siren');
+// Raids on ten places, near and far: one siren in the theatre at a time, and most of the time none.
+const everywhere = raid(Array.from({ length: 60 }, (_, i) => ({ s: 16 + i * 1.5, kind: (['drone', 'cruise', 'ballistic'] as const)[i % 3], x: 50 + ((i * 7) % 10) * 9 })), 120);
+check(everywhere.wail.every((s, i, all) => !i || s > all[i - 1]), 'two sirens wail at once');
+check(everywhere.wail.length * 0.025 < 120 * 0.36, `sirens wail for ${(everywhere.wail.length * 0.025).toFixed(0)} of 120 seconds of raids everywhere`);
+// Drones on a far coast wake no siren here.
+check(raid([{ s: 16, kind: 'drone', x: 180 }], 30).wail.length === 0, 'a siren wails where nobody hears it');
+// A strike of one's own that is watched: the field holds its breath once, just before the blow, and for no other strike.
+const own = [21, 21.05].map((s) => ({ s, kind: 'cruise' as const, side: 0 }));
+const watchedStrike = raid(own, 30, { x: 50.5, z: 50.5 });
+check(watchedStrike.hushes.length === 1 && watchedStrike.hushes[0] > 19.5 && watchedStrike.hushes[0] < 20.4, `the field steps back at ${watchedStrike.hushes.map((s) => s.toFixed(1)).join(', ') || 'no time'} for a blow at 21 s`);
+check(raid(own, 30).hushes.length === 0 && raid(own, 30, { x: 90, z: 50.5 }).hushes.length === 0, 'the field steps back for a strike nobody watches');
 // Six missiles at once.
 const salvo = raid([1, 2, 3].map(() => ({ s: 21, kind: 'ballistic' as const, count: 2 })), 30).screams;
 check(salvo.length === 3, `${salvo.length} missiles scream in one salvo`);

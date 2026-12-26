@@ -56,7 +56,9 @@ const THUNDER = { from: 16, least: 1.1, forget: 2.5, every: [1.6, 3.6], gain: 0.
 const MAGAZINE = 8;
 
 /** What is left of the war's noise over the map of a theatre: it is run from there, so it is never silent. */
-const OVER_THEATRE = 0.65;
+const OVER_THEATRE = 0.17;
+/** Up there the thunder of the whole theatre is one roll as if so many tiles off, and rare (s). */
+const ORBIT_THUNDER = { away: 60, every: [5, 11] } as const;
 
 const WIND = [{ sound: 'wind_open', made: 'wind' }] as const;
 
@@ -90,7 +92,7 @@ export interface SoundstageWorld {
 
 export class Soundstage {
   private readonly audio: AudioEngine = getAudio();
-  private readonly ear: Ear = { x: 0, y: 0, z: 0, rightX: 1, rightZ: 0, lookX: 0, lookY: 0, lookZ: 1, near: 1, back: 0, aloft: 0 };
+  private readonly ear: Ear = { x: 0, y: 0, z: 0, rightX: 1, rightZ: 0, lookX: 0, lookY: 0, lookZ: 1, near: 1, back: 0, aloft: 0, orbit: 0 };
   /** Where the ear is, with a near field for engines. */
   private readonly engineEar: Ear = { ...this.ear };
   private readonly look = new Vector3();
@@ -176,6 +178,7 @@ export class Soundstage {
     ear.back = riding ? 1 : 0;
     const off = Math.hypot(ear.x - view.focusX, ear.y - this.world.groundAt(view.focusX, view.focusZ), ear.z - view.focusZ);
     ear.aloft = riding ? 0 : Math.max(0, Math.min(1, (off - ALOFT.from) / (ALOFT.to - ALOFT.from)));
+    ear.orbit = view.globeBlend;
     ear.near = riding ? RIDER_NEAR : off * GENERAL_NEAR.shots;
     Object.assign(engineEar, ear);
     if (!riding) engineEar.near = off * GENERAL_NEAR.engines;
@@ -408,7 +411,7 @@ export class Soundstage {
   /** A burst somewhere: if it is far off it adds to the thunder there. */
   private far(x: number, z: number, size: number): void {
     const { ear, thunder } = this;
-    if (Math.hypot(x - ear.x, z - ear.z) - ear.near < THUNDER.from) return;
+    if (ear.orbit < 0.5 && Math.hypot(x - ear.x, z - ear.z) - ear.near < THUNDER.from) return;
     thunder.power += size;
     const share = size / thunder.power;
     thunder.x += (x - thunder.x) * share;
@@ -421,15 +424,15 @@ export class Soundstage {
     thunder.power *= Math.exp(-Math.max(0, nowMs - thunder.ms) / 1000 / THUNDER.forget);
     thunder.ms = nowMs;
     if (thunder.power < THUNDER.least || nowMs < thunder.nextMs) return;
-    const [least, most] = THUNDER.every;
+    const [least, most] = ear.orbit < 0.5 ? THUNDER.every : ORBIT_THUNDER.every;
     thunder.nextMs = nowMs + (least + Math.random() * (most - least)) * 1000;
     const [dx, dz] = [thunder.x - ear.x, thunder.z - ear.z];
-    const away = Math.max(1, Math.hypot(dx, dz) - ear.near);
+    const away = ear.orbit < 0.5 ? Math.max(1, Math.hypot(dx, dz) - ear.near) : ORBIT_THUNDER.away;
     audio.playSfx('barrage_far', {
       bus: 'world',
       range: away > THUNDER.veryFar ? 'far' : 'near',
       gain: THUNDER.gain * Math.min(1, 0.45 + thunder.power * 0.12) * Math.min(1, 45 / away),
-      pan: Math.max(-1, Math.min(1, ((dx * ear.rightX + dz * ear.rightZ) / Math.hypot(dx, dz)) * 0.8)),
+      pan: Math.max(-1, Math.min(1, ((dx * ear.rightX + dz * ear.rightZ) / Math.max(1, Math.hypot(dx, dz))) * 0.8)),
     });
   }
   private readonly pass: Pass = { x: 0, z: 0, miss: 0, along: 0 };

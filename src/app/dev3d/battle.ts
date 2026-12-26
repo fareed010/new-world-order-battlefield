@@ -1,6 +1,7 @@
 /** A real match for /dev3d: AI plays every nation, and events come from the same differ the game uses. */
 
 import { Mulberry32, SUBTILES_PER_TILE, SkirmishHost, Simulation, Visibility, entityCenter, type Entity } from '@/engine';
+import { LocalAIDriver } from '@/engine/ai/LocalAIDriver';
 import { displaySlot, slotColor } from '@/app/components/slotColors';
 import { planSkirmish, skirmishAiSeats, skirmishPlayers, HUMAN_PLAYER_ID, type SkirmishSetup } from '@/lib/skirmish';
 import { TICK_RATE_HZ, type EntityId, type PlayerId, type TheatreId } from '@/shared/types';
@@ -96,6 +97,8 @@ export class DevBattle {
   readonly selection = new Set<EntityId>();
   readonly cam: Camera = { x: 0, y: 0, zoom: 1, viewW: 1, viewH: 1 };
   private readonly host: SkirmishHost;
+  /** The cabinets of a World Crisis, when they are to fight. */
+  private readonly cabinets: LocalAIDriver | null;
   private readonly memory: FogMemory;
   private readonly colors = new Map<PlayerId, string>();
   private readonly allVisible: Uint8Array;
@@ -117,6 +120,7 @@ export class DevBattle {
     this.sim = sim;
     this.host = host;
     this.localId = localId;
+    this.cabinets = params.war ? LocalAIDriver.forSim(sim) : null;
     this.memory = new FogMemory(localId);
     for (const p of this.sim.state.players) this.colors.set(p.id, slotColor(displaySlot(p.slot, 0)));
     this.allVisible = new Uint8Array(this.sim.state.width * this.sim.state.height).fill(Visibility.Visible);
@@ -127,7 +131,10 @@ export class DevBattle {
   }
 
   private step(): void {
-    for (const t of this.host.drainTicks()) this.sim.step(t.commands);
+    for (const t of this.host.drainTicks()) {
+      this.sim.step(this.cabinets?.merge(t.tick, t.commands) ?? t.commands);
+      this.cabinets?.afterStep(t.tick);
+    }
     this.host.submit(this.sim.state.tick + INPUT_DELAY_TICKS, []);
     this.memory.update(this.sim, this.vis);
   }

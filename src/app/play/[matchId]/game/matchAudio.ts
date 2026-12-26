@@ -247,6 +247,8 @@ const LOW_UP = 0.25;
 /** Delay from a launch / shot to its impact sound. */
 const IMPACT_DELAY_MS = 350;
 const STRIKE_DELAY_MS = 1200;
+/** Tiles beyond the listener's near field at which a workshop is still heard. */
+const REPAIR_HEARD = 14;
 /** The base siren wails this long for a superweapon or a major attack. */
 const SIREN_MS = 11_000;
 const SIREN_LEVEL = 1.4;
@@ -473,7 +475,8 @@ export class MatchAudio {
 
   /** The siren of the own base, while a great danger is on its way. */
   private wail(nowMs: number, base: { x: number; y: number } | undefined): void {
-    if (nowMs >= this.sirenUntilMs || !base || this.ended) return;
+    // In a World Crisis there is one siren in the whole theatre: that of game3d/crisisSound.ts.
+    if (nowMs >= this.sirenUntilMs || !base || this.ended || this.sim.config.theatre) return;
     this.audio.holdInWorld('base-siren', 'siren', base.x / SUBTILES_PER_TILE, base.y / SUBTILES_PER_TILE, 1.2, { level: SIREN_LEVEL });
   }
   private sirenUntilMs = -Infinity;
@@ -685,7 +688,8 @@ export class MatchAudio {
             const t = sim.getEntity(e.lastFireTargetId);
             defenceFiredAt = t ? { x: t.x, y: t.y } : { x: c.x, y: c.y };
           }
-          if (e.repairing) repairing = true;
+          // In the 3D world a workshop is heard beside it, not all over the theatre.
+          if (e.repairing && audio.isNear(e.x / SUBTILES_PER_TILE, e.y / SUBTILES_PER_TILE, REPAIR_HEARD)) repairing = true;
           const before = this.hp.get(e.id);
           if (before !== undefined && e.hp < before) {
             ownStructureHit = true;

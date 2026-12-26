@@ -148,6 +148,26 @@ const REACH: Partial<Record<CueId, number>> = {
   whistle: 5,
   hull: 3,
 };
+/**
+ * Guns, bursts and interceptors far off or below the map of a theatre: the pause between two of a kind (ms), give or take a third, so
+ * that a war at twenty places is no steady patter. What is left out goes into the thunder of soundstage.ts. `gain`: from here on it is far.
+ */
+const DISTANT = { gain: 0.55, orbit: 2.4 } as const;
+const DISTANT_REST_MS: Partial<Record<CueId, number>> = {
+  weapon_rifle: 500,
+  weapon_vehicle_mg: 700,
+  weapon_rocket: 800,
+  weapon_tank_cannon: 800,
+  weapon_artillery: 1000,
+  weapon_naval_gun: 1100,
+  explosion_small: 900,
+  debris: 900,
+  whistle: 1500,
+  launch_drone: 1800,
+  launch_cruise: 1200,
+  interceptor_launch: 1900,
+  intercept_burst: 1500,
+};
 const DEFAULT_REACH = 6;
 const LOOP_REACH: Partial<Record<FieldId, number>> = { siren: 26, drone_engine: 11 };
 
@@ -244,6 +264,8 @@ const VOICE_PRESENCE = { hz: 3000, q: 0.6, db: 4 } as const;
 const VOICE_GAIN: Partial<Record<VoiceId, number>> = { base_under_attack: 1.3, structure_captured: 1.4, structure_lost: 1.5, insufficient_funds: 1.13, unit_lost: 1.4 };
 /** Hard ceiling on simultaneous one-shot effects across all sounds (large battles). */
 const SFX_TOTAL_CAP = 34;
+/** The field before a blow somebody watches: how much of it is left, how fast it goes and how slowly it comes back (s). */
+const STEP_BACK = { level: 0.2, inS: 0.14, outS: 0.6 } as const;
 /** A voice that has to make room fades this fast (s). */
 const CUT_S = 0.05;
 
@@ -299,6 +321,8 @@ export interface PlayOpts {
   delayS?: number;
   /** Low-pass corner. */
   cutoffHz?: number;
+  /** It stays while the rest of the battlefield steps back (stepBack). */
+  front?: boolean;
   /** Which takes of a bank: as it sounds close by (default), or from far off. */
   range?: Range;
 }
@@ -431,6 +455,10 @@ export class AudioEngine {
   private sfxDuck: GainNode | null = null;
   /** Battlefield sounds, before the sfx bus: level, then the hull the listener sits in. */
   private worldIn: GainNode | null = null;
+  /** All of the battlefield but what is in front (PlayOpts.front). */
+  private field: GainNode | null = null;
+  /** When one of a kind may be heard from afar again. */
+  private readonly distantAt = new Map<CueId, number>();
   private worldFilter: BiquadFilterNode | null = null;
   private worldBody: BiquadFilterNode | null = null;
   private echoes: EchoField | null = null;
@@ -560,7 +588,9 @@ export class AudioEngine {
       this.worldIn = ctx.createGain();
       this.worldIn.connect(this.worldFilter);
       this.echoes = new EchoField(ctx, this.worldIn);
-      this.placedLoops = new PlacedLoops(this, this.worldIn);
+      this.field = ctx.createGain();
+      this.field.connect(this.worldIn);
+      this.placedLoops = new PlacedLoops(this, this.field);
       this.musicLevel = ctx.createGain();
       this.musicLevel.connect(this.buses.music!);
       this.musicTone = ctx.createBiquadFilter();
@@ -863,7 +893,7 @@ export class AudioEngine {
       chain.push(p);
       tail = p;
     }
-    tail.connect(dest);
+    tail.connect(dest === this.worldIn && !opts.front ? (this.field ?? dest) : dest);
     const voice: Sounding = {
       key: range === 'far' ? `${id}~far` : id,
       priority: priorityOf(id),
@@ -973,7 +1003,7 @@ export class AudioEngine {
 
   /** Where a loop of the world goes: out in the battlefield, or in here with the listener. */
   worldOutput(inside: boolean): AudioNode | null {
-    return (inside ? this.buses.sfx : this.worldIn) ?? null;
+    return (inside ? this.buses.sfx : this.field) ?? null;
   }
 
   /** A sound made in code (recipes.ts), made when first asked for. */
@@ -996,15 +1026,42 @@ export class AudioEngine {
     const { ear, heard } = this;
     if (!ear || !hear(ear, x, this.groundAt(x, z) + up, z, REACH[id] ?? DEFAULT_REACH, heard)) return false;
     const { gain, pan, cutoffHz, far } = heard;
+    if (!opts.front && !this.takesTurn(id, gain, ear.orbit)) return false;
     const delayS = heard.delayS + (opts.delayS ?? 0);
     const level = gain * (opts.gain ?? 1);
     const both = !isMade(id) && takesOf(id, 'far') !== null;
     const [close, distant] = both ? [Math.cos((far * Math.PI) / 2), Math.sin((far * Math.PI) / 2)] : [1, 0];
     let played = false;
-    if (close > FAINT_SHARE) played = this.playSfx(id, { bus: 'world', gain: level * close, pan, cutoffHz, rate: opts.rate, delayS });
+    if (close > FAINT_SHARE) played = this.playSfx(id, { bus: 'world', gain: level * close, pan, cutoffHz, rate: opts.rate, delayS, front: opts.front });
     // The far takes have lost their treble already: distance dulls them less, and spreads them out.
-    if (distant > FAINT_SHARE) played = this.playSfx(id, { bus: 'world', range: 'far', gain: level * distant, pan: pan * 0.7, cutoffHz: Math.max(900, cutoffHz * 2.5), rate: opts.rate, delayS }) || played;
+    if (distant > FAINT_SHARE) played = this.playSfx(id, { bus: 'world', range: 'far', gain: level * distant, pan: pan * 0.7, cutoffHz: Math.max(900, cutoffHz * 2.5), rate: opts.rate, delayS, front: opts.front }) || played;
     return played;
+  }
+
+  /** Whether one more of a kind may be heard now: always close by, and only now and then from afar. */
+  private takesTurn(id: CueId, gain: number, orbit: number): boolean {
+    const rest = DISTANT_REST_MS[id];
+    if (rest === undefined || (gain >= DISTANT.gain && orbit < 0.5)) return true;
+    const now = performance.now();
+    if (now < (this.distantAt.get(id) ?? 0)) return false;
+    this.distantAt.set(id, now + rest * (1 + (DISTANT.orbit - 1) * orbit) * (0.67 + Math.random() * 0.66));
+    return true;
+  }
+
+  /** The battlefield holds its breath for so long (s), all but what is played in front: something is about to fall. */
+  stepBack(forS: number): void {
+    const { ctx, field } = this;
+    if (!ctx || !field) return;
+    const now = ctx.currentTime;
+    field.gain.cancelScheduledValues(now);
+    field.gain.setTargetAtTime(STEP_BACK.level, now, STEP_BACK.inS);
+    field.gain.setTargetAtTime(1, now + forS, STEP_BACK.outS);
+  }
+
+  /** Whether something at a place is so near to the listener, beyond his near field, in tiles. Without an ear everything is. */
+  isNear(x: number, z: number, tiles: number): boolean {
+    const { ear } = this;
+    return !ear || (ear.orbit < 0.5 && Math.hypot(x - ear.x, this.groundAt(x, z) - ear.y, z - ear.z) - ear.near < tiles);
   }
 
   /** An explosion in the world with what belongs to it: rubble that comes down close by, and the listener's ears. `size` 0..1 (a missile = 1). */
@@ -1014,7 +1071,7 @@ export class AudioEngine {
     if (!played || !ear) return played;
     const delayS = opts.delayS ?? 0;
     // What went up comes down: later and longer the bigger it was.
-    if (up < 1) this.playInWorld('debris', x, z, 0, { delayS: delayS + 0.25 + 0.7 * size, gain: 0.45 + 0.75 * size, rate: 1.15 - 0.3 * size });
+    if (up < 1) this.playInWorld('debris', x, z, 0, { front: opts.front, delayS: delayS + 0.25 + 0.7 * size, gain: 0.45 + 0.75 * size, rate: 1.15 - 0.3 * size });
     if (ear.back > 0) this.stun(stunOf(Math.hypot(x - ear.x, this.groundAt(x, z) + up - ear.y, z - ear.z), size), delayS);
     return played;
   }
@@ -1045,7 +1102,7 @@ export class AudioEngine {
   /** Start (or keep) a looping SFX under a key; idempotent. */
   startLoop(key: string, id: SfxId, level = 0.8): void {
     if (this.loops.has(key) || !this.running) return;
-    const dest = this.worldIn;
+    const dest = this.field;
     if (!dest) return;
     const l = new Looper(this, dest, () => id, level, true);
     this.loops.set(key, l);

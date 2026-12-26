@@ -24,6 +24,7 @@
     "test:long": "tsx scripts/longBattle3d.ts",
     "test:corners": "tsx scripts/corners3d.ts",
     "test:sound": "tsx scripts/sound/check.ts",
+    "test:war-sound": "tsx scripts/sound/theatre.ts",
     "check:all": "tsx scripts/checkAll.ts",
     "shot": "tsx scripts/shot.ts",
     "test:fight": "tsx scripts/fightStills.ts",

@@ -9,41 +9,20 @@
  * It needs Chrome and no server. Numbers find a mix that clips or buries its alerts; whether it sounds good only
  * a person can tell.
  */
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { build } from 'esbuild';
-import { chromium } from 'playwright-core';
-import { ROOT } from '../devServer';
-import { acquireLock } from '../processLock';
+import { inSoundPage } from './browser';
 import { integrated, levelsOf } from './loudness';
 import type { CueReport, Report } from './page';
 
-const HOST = 'http://localhost:9';
 const flag = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const BATTLE = flag('battle') ?? 'map=irn&seed=7&t=420&nations=4';
 const LOUD = process.argv.includes('--loud');
 const RATE = 48_000;
 
 async function render(): Promise<{ report: Report; pcm: string }> {
-  const bundle = await build({ entryPoints: [path.join(ROOT, 'scripts/sound/page.ts')], bundle: true, write: false, format: 'iife', platform: 'browser', tsconfig: path.join(ROOT, 'tsconfig.json'), define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'error' });
-  const release = await acquireLock('shot', (pids) => console.log(`two browsers are at work (pids ${pids.join(', ')}); waiting`));
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
-  try {
-    const page = await browser.newPage();
-    page.on('pageerror', (e) => console.error(`page: ${e.message}`));
-    await page.route(`${HOST}/**`, async (route) => {
-      const { pathname } = new URL(route.request().url());
-      if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><script src="/page.js"></script>' });
-      if (pathname === '/page.js') return route.fulfill({ contentType: 'text/javascript', body: bundle.outputFiles[0].text });
-      if (pathname.startsWith('/audio/')) return route.fulfill({ body: await readFile(path.join(ROOT, 'public', path.normalize(pathname))) });
-      return route.fulfill({ status: 404 });
-    });
-    await page.goto(`${HOST}/`);
-    return await page.evaluate(([battle, loud]) => (window as unknown as { renderBattle(s: string, loud: boolean): Promise<{ report: Report; pcm: string }> }).renderBattle(battle, loud), [BATTLE, LOUD] as const);
-  } finally {
-    await browser.close();
-    await release();
-  }
+  const [out] = await inSoundPage('page.ts', [(page) => page.evaluate(([battle, loud]) => (window as unknown as { renderBattle(s: string, loud: boolean): Promise<{ report: Report; pcm: string }> }).renderBattle(battle, loud), [BATTLE, LOUD] as const)]);
+  return out;
 }
 
 /** A full-scale 997 Hz tone in one channel is -3.01 LUFS by definition: the meter is right before it judges anything. */
