@@ -9,7 +9,7 @@ import type { StillShape } from './scene/poster';
 import type { MenuNation } from './scene/posters';
 import { TALL_MEDIA, stillUrl } from './scene/stills';
 
-export const PANELS = ['campaign', 'multiplayer', 'nation', 'battlefield'] as const;
+export const PANELS = ['crisis', 'campaign', 'multiplayer', 'nation', 'battlefield'] as const;
 export type PanelId = (typeof PANELS)[number];
 
 const SEEN_KEY = 'rts.menu.seen';

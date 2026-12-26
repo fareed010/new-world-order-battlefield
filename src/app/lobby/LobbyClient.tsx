@@ -16,6 +16,7 @@ import { announce } from './ui/LiveRegion';
 import Button from './ui/Button';
 import ConnectingScreen from './screens/ConnectingScreen';
 import RelayDownScreen from './screens/RelayDownScreen';
+import CrisisRoom from './screens/CrisisRoom';
 import RoomScreen from './screens/RoomScreen';
 import DeployingOverlay from './screens/DeployingOverlay';
 import RemovedScreen from './screens/RemovedScreen';
@@ -316,7 +317,7 @@ export default function LobbyClient() {
   if (lobby && self) {
     return (
       <LobbyShell topBar={topBar({ code: lobby.matchId, isHost: lobby.hostId === self.id, listed: lobby.settings.listed, alone: lobby.players.length === 1 })} backdrop={<LobbyEarth lobby={lobby} playerId={snap.playerId} frozen={!connected} />} statusLink fill>
-        <RoomScreen lobby={lobby} playerId={snap.playerId} chat={snap.chat} connected={connected} frozen={false} />
+        {lobby.settings.theatre === null ? <RoomScreen lobby={lobby} playerId={snap.playerId} chat={snap.chat} connected={connected} frozen={false} /> : <CrisisRoom lobby={lobby} playerId={snap.playerId} chat={snap.chat} connected={connected} />}
       </LobbyShell>
     );
   }

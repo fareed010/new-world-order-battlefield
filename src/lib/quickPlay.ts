@@ -10,7 +10,7 @@
  */
 import { getCountry, isPlayableCountryId } from '@/config/countries';
 import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
-import { isAIDifficultyId, type CountryId, type ErrorCode, type LobbyState, type RoomSettings, type ServerMessage } from '@/shared/types';
+import { isAIDifficultyId, type CountryId, type ErrorCode, type LobbyState, type RoomSettings, type SeatWish, type ServerMessage, type TheatreId } from '@/shared/types';
 import { showToast } from '@/app/toasts/toastStore';
 import { askLiveMatchElsewhere, getRelay } from './relayClient';
 import { loadProfile, saveProfile, type Profile } from './profile';
@@ -84,7 +84,8 @@ function waitFor<T>(pick: (m: ServerMessage) => T | undefined, ms: number): Prom
   });
 }
 
-type JoinOutcome = { lobby: LobbyState } | { error: ErrorCode | 'TIMEOUT' };
+/** `running`: the join led into a crisis that runs already (REJOINED); the value is the match's address. */
+type JoinOutcome = { lobby: LobbyState } | { running: string } | { error: ErrorCode | 'TIMEOUT' };
 
 const JOIN_ERRORS: ReadonlySet<ErrorCode> = new Set([
   'ROOM_NOT_FOUND',
@@ -101,6 +102,7 @@ const JOIN_ERRORS: ReadonlySet<ErrorCode> = new Set([
 function awaitJoin(): Promise<JoinOutcome> {
   return waitFor<JoinOutcome>((m) => {
     if (m.type === 'LOBBY_STATE' && m.lobby.phase === 'waiting') return { lobby: m.lobby };
+    if (m.type === 'REJOINED' && m.joined) return { running: `/play/${encodeURIComponent(m.config.matchId)}?player=${encodeURIComponent(m.playerId)}&seed=${m.config.matchSeed}` };
     if (m.type === 'ERROR' && JOIN_ERRORS.has(m.code)) return { error: m.code };
     return undefined;
   }, 8000).then((v) => v ?? { error: 'TIMEOUT' });
@@ -292,11 +294,14 @@ export function askBeforeJoinLeaves(
   return true;
 }
 
+/** World Crisis with people: which theatre, for whom and in which chair. */
+export type CrisisWish = { theatre: TheatreId } & SeatWish;
+
 /**
  * 7.1: the PLAY action. `navigate` is the router push. `onlineOnly` (Home's Quick match, with Play vs AI
  * beside it): a known-down relay is dialled again and never swapped for a skirmish.
  */
-export async function quickPlay(navigate: (url: string) => void, opts: { force?: boolean; onlineOnly?: boolean } = {}): Promise<void> {
+export async function quickPlay(navigate: (url: string) => void, opts: { force?: boolean; onlineOnly?: boolean; crisis?: CrisisWish } = {}): Promise<void> {
   if (isBusy(snap.state) || Date.now() < snap.coolUntil) return;
   if (!opts.force) {
     const lobby = waitingBriefing();
@@ -352,15 +357,21 @@ export async function quickPlay(navigate: (url: string) => void, opts: { force?:
   }
   set({ state: 'searching' });
   const outcome = awaitJoin();
-  relay.quickPlay(profile.callSign);
+  relay.quickPlay(profile.callSign, opts.crisis);
   const r = await outcome;
   // Cancelled while QUICK_PLAY was in flight: the relay still seated us, so leave that room.
   if (my !== run) {
     if ('lobby' in r) leaveStaleRoom(r.lobby.matchId);
+    else if ('running' in r) relay.leaveMatch();
     return;
   }
   if ('error' in r) {
     joinErrorToast(r.error);
+    set({ state: 'idle' });
+    return;
+  }
+  if ('running' in r) {
+    navigate(r.running);
     set({ state: 'idle' });
     return;
   }
@@ -477,6 +488,11 @@ export async function joinAndSeat(
     else if (relay.getSnapshot().lastError) relay.clearError();
     return r.error;
   }
+  if ('running' in r) {
+    if (wanted()) navigate(r.running);
+    else relay.leaveMatch();
+    return null;
+  }
   const undo = () => {
     // Only the room this join entered (the player may have moved on to another one meanwhile).
     if (relay.getSnapshot().lobby?.matchId === r.lobby.matchId) relay.leaveRoom();
@@ -498,7 +514,7 @@ export async function joinAndSeat(
 export async function createPrivateBriefing(
   settings: Partial<RoomSettings> = { listed: false },
   navigate?: (url: string) => void,
-  opts: { force?: boolean; reopen?: string; invite?: boolean } = {},
+  opts: { force?: boolean; reopen?: string; invite?: boolean; wish?: SeatWish } = {},
 ): Promise<string | null> {
   const relay = getRelay();
   const held = opts.force ? null : waitingBriefing();
@@ -532,7 +548,11 @@ export async function createPrivateBriefing(
     joinErrorToast(r.error);
     return null;
   }
+  if ('running' in r) return null;
   await seat(r.lobby, false);
+  const { countryId, chair } = opts.wish ?? {};
+  if (countryId) relay.send({ type: 'SELECT_COUNTRY', countryId });
+  if (chair) relay.send({ type: 'CLAIM_ROLES', roles: chair });
   return r.lobby.matchId;
 }
 

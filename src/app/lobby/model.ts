@@ -664,6 +664,7 @@ export function chatChannels(lobby: LobbyState, self: LobbyPlayer | null): Chann
   const out: ChannelVM[] = [{ key: 'all', channel: 'all', label: 'All' }];
   if (!self?.countryId) return out;
   out.push({ key: 'nation', channel: 'nation', label: countryName(self.countryId) });
+  if (lobby.settings.theatre) return out; // two sides: 'All' reaches the other one
   for (const id of joinedNations(lobby).keys()) {
     if (id === self.countryId) continue;
     out.push({ key: `to:${id}`, channel: { to: id }, label: `Direct: ${countryName(id)}` });

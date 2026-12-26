@@ -6,6 +6,8 @@ import { nationOfSeat, type MatchConfig, type PlayerId } from '@/shared/types';
 import type { SkirmishBot } from '@/engine';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import { clearSkirmish, holdSkirmishMounted, loadSkirmish, markSkirmishFinished, nextChallenge, skirmishEndedCard, pinSkirmishCountries, planSkirmish, skirmishDiplomacyLabel, skirmishOpponentNationId, skirmishSetupQuery, startingAllies, stepDifficulty, type SkirmishSetup } from '@/lib/skirmish';
+import { startCrisis } from '@/lib/crisis';
+import { firstOffered } from '@/config/theatre';
 import { operationResultLines } from '@/app/home/operations';
 import { campaignProgress, followingBattle } from '@/lib/campaign';
 import { matchup } from '@/lib/matchup';
@@ -237,6 +239,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const fromEarth = useEarthLanding(ctrl, hud.artLoading);
 
   const isSkirmish = !!bots;
+  /** World Crisis has its own orders, talk and results (docs/theatre-design.md, section 17). */
+  const crisis = config.theatre !== undefined;
+  const matchLabel = crisis ? 'World Crisis' : isSkirmish ? 'Skirmish' : `Op ${config.matchId}`;
   const finished = hud.phase === 'finished';
   /** A phone aiming a support power: the HUD steps aside so the map is visible to aim in. */
   const aimingTouch = touch && !!hud.powerTargeting;
@@ -553,7 +558,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const resultsUp = connectionLost || showDefeat || (finished && !dismissedResults) || !!forfeit;
   // A card or dialog over the battlefield needs the mouse a ridden unit holds.
   const modalUp = backConfirmShown || resultsUp || chatOpen || hud.desyncTick !== null || hud.controlsOpen;
-  const firstRide = !hudFolded && !finished && !modalUp && !sheetOpen && !hud.placing && !hud.powerTargeting && !hud.localDefeated ? (hud.view?.firstRide ?? null) : null;
+  const firstRide = !crisis && !hudFolded && !finished && !modalUp && !sheetOpen && !hud.placing && !hud.powerTargeting && !hud.localDefeated ? (hud.view?.firstRide ?? null) : null;
   useEffect(() => {
     ctrl.views.suspend(modalUp);
   }, [ctrl, modalUp]);
@@ -681,7 +686,13 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // The Build sheet's fixed message line: why the last tap did nothing, else the newest alert.
   const sheetAlert = hud.alerts[0];
   const sheetMessage = hud.roleHint ? { text: hud.roleHint, tone: 'warn' as const } : sheetAlert ? { text: sheetAlert.text, tone: sheetAlert.tone } : null;
-  const rematch = skirmishSetup
+  const rematch = crisis && isSkirmish
+    ? () => {
+        if (!finished) writeRecord(outcome);
+        endSkirmish();
+        router.replace(startCrisis());
+      }
+    : skirmishSetup
     ? () => {
         if (!finished) writeRecord(outcome);
         endSkirmish();
@@ -745,11 +756,14 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     endSkirmish();
     // A one-off (Daily operation, Rematch) is not the saved setup /skirmish opens on: carry the battle
     // just fought in the link (polish loop 63: it opened a different nation, map and roster).
+    if (crisis) return navigateAway('/#crisis');
     navigateAway(skirmishSetup?.oneOff ? `/skirmish?${skirmishSetupQuery(pinSkirmishCountries(skirmishSetup, config))}` : '/skirmish');
   };
+  const ownCountry = config.players.find((p) => p.id === nationOfSeat(config, seatId))?.countryId;
+  const ownChair = firstOffered(config.seats?.find((q) => q.id === seatId)?.roles ?? 0) || undefined;
   const playAgain = () => {
     if (!finished) writeRecord(outcome);
-    void quickPlay((url) => router.push(url));
+    void quickPlay((url) => router.push(url), config.theatre ? { crisis: { theatre: config.theatre, countryId: ownCountry, chair: ownChair } } : {});
   };
   const regroupVoid = () => {
     if (regrouping || !voidLeader) return;
@@ -855,7 +869,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
    * Polish loop 62: a veteran who never chose gets the folded 'Orders ›' chip, not nothing.
    */
   const ordersMount = fieldOrdersMount(ordersChoice, newcomer);
-  const showOrders = ordersMount !== 'off';
+  const showOrders = ordersMount !== 'off' && !crisis;
   /** A Field Orders action was used: with no stored choice, keep the panel on after the newcomer matches. */
   const ordersUsed = () => {
     const pin = usedOrdersChoice(ordersChoice);
@@ -952,7 +966,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // first order. One thing at a time.
   const offerS = !narrow && firstRide ? RIDE_OFFER_FIRST_S : 0;
   const lesson =
-    touch || finished || hud.localDefeated || hud.elapsedSeconds < offerS
+    crisis || touch || finished || hud.localDefeated || hud.elapsedSeconds < offerS
       ? null
       : hud.elapsedSeconds < offerS + MISSION_SECONDS
         ? missionText(hud.enemyDirection, hud.enemyDirections)
@@ -967,7 +981,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               : null;
 
   /** A touch screen's first words: what wins and how to move. The orders take their place. */
-  const briefing = touch && !touchTipClosed && !hud.orderGiven && !hud.controlsOpen && !hud.placing && hud.cursorMode === 'normal' && !hud.powerTargeting && hud.elapsedSeconds < BRIEFING_S && !(sideways && mapOpen);
+  const briefing = !crisis && touch && !touchTipClosed && !hud.orderGiven && !hud.controlsOpen && !hud.placing && hud.cursorMode === 'normal' && !hud.powerTargeting && hud.elapsedSeconds < BRIEFING_S && !(sideways && mapOpen);
 
   const fieldOrdersPanel = showOrders && !finished && !hud.localDefeated ? (
     <FieldOrders
@@ -1124,7 +1138,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         {touch && riding && hud.view && !hud.view.fallen && !hud.deck.armed && !finished && <TouchDrive view={hud.view} views={ctrl.views} onBuild={() => ctrl.stepDeck()} />}
         {rideHudUp && !riding && (
           <div data-keep className={`pointer-events-none absolute z-[6] ${narrow ? 'left-2 top-2' : 'left-3 top-3'}`} style={{ zoom: narrow ? 1 : scale }}>
-            <ResourceBar hud={hud} nationId={localCountryId} matchLabel={isSkirmish ? 'Skirmish' : `Op ${config.matchId}`} compact={narrow} />
+            <ResourceBar hud={hud} nationId={localCountryId} matchLabel={matchLabel} compact={narrow} />
           </div>
         )}
         {rideHudUp && (
@@ -1147,7 +1161,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           // Between the top row and the bottom edge; on wide windows above the command bar.
           style={narrow ? { top: 60, bottom: 8, left: 8, right: 8 } : { top: 72, bottom: stacked ? 356 : 216, left: 12, right: '50%', marginRight: 220, zoom: scale }}
         >
-          {!finished && !aimingTouch && <SuperweaponTimers hud={hud} ctrl={ctrl} touch={touch} fold={!narrow} />}
+          {!crisis && !finished && !aimingTouch && <SuperweaponTimers hud={hud} ctrl={ctrl} touch={touch} fold={!narrow} />}
           {campaignId && !finished && !hud.localDefeated && !aimingTouch && !(narrow && hud.placing) && (
             <OperationGoal campaignId={campaignId} ctrl={ctrl} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
           )}
@@ -1339,7 +1353,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             onPointerUp={refocusBattlefield}
           >
             <div className="pointer-events-none absolute inset-x-2 top-2 z-30 flex justify-between gap-1">
-              <ResourceBar hud={hud} nationId={localCountryId} matchLabel={isSkirmish ? 'Skirmish' : `Op ${config.matchId}`} compact />
+              <ResourceBar hud={hud} nationId={localCountryId} matchLabel={matchLabel} compact />
               <TopActions
                 hud={hud}
                 compact
@@ -1392,7 +1406,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             hud={hud}
             ctrl={ctrl}
             nationId={localCountryId}
-            matchLabel={isSkirmish ? 'Skirmish' : `Op ${config.matchId}`}
+            matchLabel={matchLabel}
             minimapRef={minimapRef}
             orders={fieldOrdersPanel}
             nextId={repeatGoal}
@@ -1443,7 +1457,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 : // Playtest 10: the defeat was only said in the toast after leaving.
                   hud.localDefeated
                   ? 'Your nation has fallen (recorded as a defeat): you cannot rejoin a running online match.'
-                  : 'Forfeits your seat and counts as a defeat: you cannot rejoin a running online match.'
+                  : crisis
+                    ? 'A bot takes your chair and it counts as a defeat. You can come back only while the crisis still takes people in.'
+                    : 'Forfeits your seat and counts as a defeat: you cannot rejoin a running online match.'
             }
             onStay={() => {
               setBackConfirm(false);

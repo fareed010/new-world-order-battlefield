@@ -19,10 +19,12 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Simulation, type Entity, type LocalCommand } from '@/engine';
 import { compareCommands, type GameCommand, type MatchConfig, type MatchSeat } from '@/shared/types';
-import { ALL_ROLES, COMMAND_ROLE_MASK, ROLE_MILITARY, ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, commandAllowed } from '@/shared/roles';
+import { ALL_ROLES, CABINET_ROLES, COMMAND_ROLE_MASK, ROLE_MILITARY, ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, commandAllowed } from '@/shared/roles';
 import { structureDuty, unitDuty } from '@/config/roles';
 import { SUBTILES_PER_TILE } from '@/config/units';
-import { gateCommand, heldBy, mayCommandUnit, mayPlaceStructure, mayQueueUnit, mayRepair, roleTitles, seatRoles } from '../roleGate';
+import { CHAIR_AIR, CHAIR_DEFENCE } from '@/config/theatre';
+import { crisisSession } from '@/lib/crisis';
+import { dutiesOf, gateCommand, heldBy, mayCommandUnit, mayPlaceStructure, mayQueueUnit, mayRepair, roleTitles, seatRoles } from '../roleGate';
 import FieldOrders from '../../FieldOrders';
 import type { HudStructureButton, HudUnitButton } from '../controller';
 
@@ -255,6 +257,23 @@ const units = (sim: Simulation, nation: string): Entity[] => sim.state.entities.
   // The phone's minimap is behind the Map button.
   const radar = render({ base: true, mining: true, army: true, president: true }, { ...built, radar: 0 }, { armyCount: 9, minimapInDrawer: true });
   check(radar.desk.includes('Tap Map to see it.'), 'field orders: the phone radar step points at the Map button');
+}
+
+// World Crisis: eight chairs, their own titles, and each may do its own work only.
+{
+  const { config, playerId } = crisisSession({ theatre: 'gulf', side: 1, chair: CHAIR_AIR }, 'Ada');
+  const sim = new Simulation(config);
+  const nation = 'n-iran';
+  const verdict = (cmd: LocalCommand) => gateCommand(sim, playerId, nation, cmd);
+  check(verdict({ type: 'BUY', item: 'drone', count: 4 }) === null, 'crisis: the air chair buys drones');
+  const refused = verdict({ type: 'SET_BUDGET', shares: [20, 20, 20, 20, 10, 10] });
+  check(/Finance Minister/.test(refused ?? ''), `crisis: the budget is the Finance Minister's (${refused})`);
+  const unit = (typeId: string) => sim.state.entities.find((e) => e.kind === 'unit' && e.ownerId === nation && e.typeId === typeId)?.id ?? -1;
+  const move = (typeId: string) => verdict({ type: 'MOVE', unitIds: [unit(typeId)], target: { x: 60, y: 60 } });
+  check(move('ballistic_launcher') === null, 'crisis: its own launchers move');
+  check(/Navy/.test(move('missile_boat') ?? ''), `crisis: a boat belongs to the Navy (${move('missile_boat')})`);
+  check(roleTitles(CHAIR_AIR, CABINET_ROLES).join() === 'Air and Missile Forces' && roleTitles(ROLE_PRESIDENT).join() === 'President', 'crisis: the chairs have titles of their own');
+  check((dutiesOf(sim).repair & CHAIR_AIR) === 0 && dutiesOf(sim).sell === CHAIR_DEFENCE, 'crisis: repairs and sales are the Defence Minister\'s');
 }
 
 console.log(`role gate: ${passed} passed, ${failures} failed`);

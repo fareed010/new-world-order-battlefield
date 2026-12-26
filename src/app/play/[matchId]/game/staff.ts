@@ -70,7 +70,7 @@ function isIdle(sim: Simulation, s: SeatState): boolean {
 /** The local nation's seats (sim seat order), with the Assign options the local President has. */
 export function teammateRows(sim: Simulation, localSeatId: PlayerId): TeammateRow[] {
   const me = sim.findSeat(localSeatId);
-  if (!me) return [];
+  if (!me || sim.config.theatre) return []; // the cabinet strip shows the chairs
   const myRoles = seatRoles(sim, localSeatId);
   const president = (myRoles & ROLE_PRESIDENT) !== 0 && me.kind !== 'ai';
   return nationSeatsOf(sim, me).map((s) => ({
@@ -102,7 +102,7 @@ export interface ClaimableRole {
  */
 export function claimableRoles(sim: Simulation, localSeatId: PlayerId): ClaimableRole[] {
   const me = sim.findSeat(localSeatId);
-  if (!me || !me.active) return [];
+  if (!me || !me.active || sim.config.theatre) return [];
   const nation = sim.state.players[me.nationIndex];
   if (!nation || nation.defeated) return [];
   const seats = nationSeatsOf(sim, me);

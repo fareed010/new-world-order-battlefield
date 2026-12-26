@@ -13,13 +13,15 @@ import { useCampaign } from '@/app/home/useCampaign';
 import { CAMPAIGN } from '@/config/campaign';
 import { getCountry } from '@/config/countries';
 import { wonCount } from '@/lib/campaign';
+import { CRISES } from '@/lib/crisis';
 import { cancelQuickPlay, isBusy, playVsAiUrl, quickPlayStore } from '@/lib/quickPlay';
 import { menuSeen, type PanelId } from './boot';
 import CampaignPanel from './CampaignPanel';
+import CrisisPanel from './CrisisPanel';
 import { Hints, Plate } from './chrome';
 import { useLaunch } from './launch';
 import Logo from './Logo';
-import MenuEarth from './MenuEarth';
+import MenuEarth, { CrisisEarth } from './MenuEarth';
 import MissionCard from './MissionCard';
 import MultiplayerPanel from './MultiplayerPanel';
 import { BattlefieldPanel, NationPanel } from './NationPanel';
@@ -28,7 +30,7 @@ import { closePanel, openPanel, usePanel } from './panels';
 import { useHydrated } from './useHydrated';
 import { useSteering, type Device } from './useSteering';
 
-type ItemId = 'play' | 'campaign' | 'multiplayer' | 'custom' | 'nation' | 'profile' | 'settings';
+type ItemId = 'crisis' | 'play' | 'campaign' | 'multiplayer' | 'custom' | 'nation' | 'profile' | 'settings';
 interface Item {
   id: ItemId;
   label: string;
@@ -37,7 +39,9 @@ interface Item {
   opens: PanelId | `/${string}`;
 }
 /** The item a panel was opened from gets the focus back. */
-const ITEM_OF: Readonly<Record<PanelId, ItemId>> = { campaign: 'campaign', multiplayer: 'multiplayer', nation: 'nation', battlefield: 'nation' };
+const ITEM_OF: Readonly<Record<PanelId, ItemId>> = { crisis: 'crisis', campaign: 'campaign', multiplayer: 'multiplayer', nation: 'nation', battlefield: 'nation' };
+
+const FIRST: ItemId = CRISES.length > 0 ? 'crisis' : 'play';
 
 export default function MainMenu() {
   const root = useRef<HTMLDivElement>(null);
@@ -47,7 +51,7 @@ export default function MainMenu() {
   const { nation, battlefield, rivals } = useBattlePlan();
   const { progress } = useCampaign();
   const flight = useLaunch();
-  const [lit, setLit] = useState<ItemId | null>('play');
+  const [lit, setLit] = useState<ItemId | null>(FIRST);
   /** Until React knows this device, menu.css shows what the boot script found. */
   const stage = !hydrated ? 'boot' : seen || panel ? 'menu' : 'title';
 
@@ -107,11 +111,12 @@ export default function MainMenu() {
       className="menu"
       onFocus={(e) => setLit(((e.target as HTMLElement).dataset.item as ItemId | undefined) ?? null)}
       onBlur={(e) => {
-        if (!e.relatedTarget) setLit(((e.target as HTMLElement).dataset.item as ItemId | undefined) ?? 'play');
+        if (!e.relatedTarget) setLit(((e.target as HTMLElement).dataset.item as ItemId | undefined) ?? FIRST);
       }}
     >
       <MenuMusic />
       {(panel === 'battlefield' || panel === 'campaign') && <MenuEarth campaign={panel === 'campaign'} />}
+      {panel === 'crisis' && <CrisisEarth />}
       <div className="menu-shade" />
       <div className="menu-front" inert={panel !== null}>
         <h1 className="menu-logo">
@@ -120,18 +125,32 @@ export default function MainMenu() {
         </h1>
         <Plate />
         <nav aria-label="Main menu" data-column className="menu-list" inert={stage === 'title'}>
-          <button type="button" data-sfx="deploy" aria-keyshortcuts="P" disabled={flight.to !== null} onClick={play} className="menu-item menu-play" {...item('play')}>
-            <span className="menu-word">Play</span>
-            <span className="menu-plan">
-              <NationEmblem nation={nation} size={22} />
-              <b>{me.name}</b>
-              <span>vs {rivals.length > 1 ? 'the world' : getCountry(rivals[0]).name}</span>
-              <i aria-hidden />
-              <span>
-                <span className="sr-only">on the </span>
-                {theatreName(battlefield)}
+          {FIRST === 'crisis' && (
+            <button type="button" data-sfx="confirm" onClick={() => openPanel('crisis')} className="menu-item menu-play menu-crisis" {...item('crisis')}>
+              <span className="menu-word">World Crisis</span>
+              <span className="menu-plan">
+                <b>{CRISES[0].name}</b>
+                <i aria-hidden />
+                <span>{CRISES[0].sides.map((q) => getCountry(q.countryId).name).join(' vs ')}</span>
               </span>
-            </span>
+            </button>
+          )}
+          <button type="button" data-sfx="deploy" aria-keyshortcuts="P" disabled={flight.to !== null} onClick={play} className={`menu-item ${FIRST === 'play' ? 'menu-play' : ''}`} {...item('play')}>
+            <span className="menu-word">{FIRST === 'play' ? 'Play' : 'Quick battle'}</span>
+            {FIRST === 'play' ? (
+              <span className="menu-plan">
+                <NationEmblem nation={nation} size={22} />
+                <b>{me.name}</b>
+                <span>vs {rivals.length > 1 ? 'the world' : getCountry(rivals[0]).name}</span>
+                <i aria-hidden />
+                <span>
+                  <span className="sr-only">on the </span>
+                  {theatreName(battlefield)}
+                </span>
+              </span>
+            ) : (
+              <span className="menu-note">{me.name}</span>
+            )}
           </button>
           {items.map(({ id, label, note, opens }) => {
             const inside = (
@@ -154,6 +173,7 @@ export default function MainMenu() {
         <MissionCard {...flight} />
       </div>
       {stage !== 'menu' && <Title onStart={enter} device={device} />}
+      {panel === 'crisis' && <CrisisPanel {...flight} />}
       {panel === 'campaign' && <CampaignPanel {...flight} />}
       {panel === 'multiplayer' && <MultiplayerPanel />}
       {panel === 'nation' && <NationPanel {...flight} />}

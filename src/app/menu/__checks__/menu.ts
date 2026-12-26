@@ -57,7 +57,7 @@ eq(pad([], [0.3, -0.9]).direction, 'up', 'the stick, held a little askew');
 eq(pad([], [0.2, 0.2]).direction, null, 'a stick that does not quite rest');
 eq([pad([0]).confirm, pad([9]).confirm, pad([1]).back], [true, true, true], 'A and Start confirm, B goes back');
 
-eq(['#campaign', '#battlefield', '#join', ''].map(panelOf), ['campaign', 'battlefield', null, null], 'addresses that open a panel');
+eq(['#crisis', '#campaign', '#battlefield', '#join', ''].map(panelOf), ['crisis', 'campaign', 'battlefield', null, null], 'addresses that open a panel');
 
 function boot(stored: Record<string, string>, hash = '', { pathname = '/profile', tall = false } = {}) {
   const style: Record<string, string> = {};

@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { getCountry } from '@/config/countries';
 import { COUNTRY_FACTS, PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
 import { battlefieldAt, homelandOf, ownerOf } from '@/config/maps/battlefields';
-import { MAP_CATALOG, WORLD_MAP_ID, type MapId } from '@/config/maps/catalog';
+import { MAP_CATALOG, WORLD_MAP_ID, getMapCatalogEntry, type MapId } from '@/config/maps/catalog';
 import type { PlayableCountryId } from '@/config/countries';
 import type { CountryId, FeedBattle } from '@/shared/types';
 import type { EarthView } from '@/app/play/[matchId]/game3d/globe/EarthView';
@@ -162,12 +162,12 @@ export default function WarEarth({ mode, nation, battlefield, rivals: against, a
         </g>
       </svg>
       <div ref={names} className="pointer-events-none absolute inset-0 z-[1] text-[12px] font-semibold leading-none [text-shadow:0_0_4px_#000,0_1px_2px_#000]">
-        {battlefield !== WORLD_MAP_ID && stops.length === 0 && <Name at={battlefieldAt(battlefield)} name={mode === 'battlefield' ? fields[0].name : `Battlefield: ${fields[0].name}`} tone="field" />}
+        {battlefield !== WORLD_MAP_ID && stops.length === 0 && <Name at={battlefieldAt(battlefield)} name={mode === 'battlefield' ? getMapCatalogEntry(battlefield).name : `Battlefield: ${getMapCatalogEntry(battlefield).name}`} tone="field" />}
         {mode === 'nation'
           ? nations.map((id) => <Name key={id} at={capitalOf(id)} name={getCountry(id).name} leader={leaders?.[id]} tone={id === nation ? 'you' : rivals.includes(id) ? 'rival' : allies.includes(id) ? 'ally' : id === hovered ? 'lit' : 'rest'} />)
           : stops.length > 0
           ? tour.map((s) => <Name key={s.name} at={s.at} name={s.name} tone={here(s) ? 'field' : s.state === 'won' ? 'ally' : s.state === 'next' ? 'lit' : 'rest'} />)
-          : fields.slice(battlefield === WORLD_MAP_ID ? 0 : 1).map((m) => <Name key={m.id} at={battlefieldAt(m.id)} name={m.name} tone={hovered && homelandOf(hovered) === m.id ? 'lit' : 'rest'} fought={fought.has(m.id)} />)}
+          : fields.filter((m) => m.id !== battlefield).map((m) => <Name key={m.id} at={battlefieldAt(m.id)} name={m.name} tone={hovered && homelandOf(hovered) === m.id ? 'lit' : 'rest'} fought={fought.has(m.id)} />)}
       </div>
       {flat}
     </div>

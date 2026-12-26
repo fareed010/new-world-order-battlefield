@@ -131,9 +131,7 @@ import { cardUsable, cursorCard, deckCards, deckTabOf, missingStructure, moveCur
 import { PAD, type DeckPadAct } from './gamepad';
 import { mapEventLine } from './mapEventText';
 import {
-  POWER_DUTY,
-  RALLY_DUTY,
-  SELL_DUTY,
+  dutiesOf,
   gateCommand,
   heldBy,
   mayCancelQueueItem,
@@ -147,7 +145,7 @@ import {
   seatRoles,
   unitDutyOf,
 } from './roleGate';
-import { ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, type RoleMask } from '@/shared/roles';
+import { ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, roleSetOf, type RoleMask } from '@/shared/roles';
 import { structureDuty, unitDuty } from '@/config/roles';
 import { AI_DIFFICULTIES } from '@/config/ai';
 import { mcvDeploySpot, nearestOreTrip, nearestValidSpot, refinerySpot, structureSpot, type RefinerySpotOpts, type SpotLean } from '@/engine/placementHint';
@@ -1461,6 +1459,10 @@ export class GameController {
     return seatRoles(this.sim, this.localSeatId);
   }
 
+  private get duty(): ReturnType<typeof dutiesOf> {
+    return dutiesOf(this.sim);
+  }
+
   /** "Held by <name> (<title>)" for the roles in `mask`. */
   private heldByText(mask: RoleMask): string {
     // A defeated nation (or a finished match) holds no roles any more: say why plainly, not in role jargon.
@@ -1572,7 +1574,8 @@ export class GameController {
       if (this.mode !== 'normal') this.exitCursorMode();
     }
     const next = takeDiplomacySnapshot(this.sim);
-    const events = diplomacyEvents(this.dipPrev, next, commands, this.localNationId, this.localSeatId);
+    // World Crisis tells of its chairs through its own news.
+    const events = this.config.theatre ? [] : diplomacyEvents(this.dipPrev, next, commands, this.localNationId, this.localSeatId);
     this.dipPrev = next;
     const rights = this.canActDiplomacy() ? 2 : this.canSuggest() ? 1 : 0;
     const rightsChanged = this.offerRights !== null && rights !== this.offerRights;
@@ -1663,7 +1666,7 @@ export class GameController {
 
   /** The match has a diplomacy mode (the Players drawer is shown). */
   get diplomacyEnabled(): boolean {
-    return this.config.diplomacy !== undefined;
+    return this.config.diplomacy !== undefined && this.config.theatre === undefined;
   }
 
   /** The local seat may send diplomacy commands right now (holds President). */
@@ -2467,7 +2470,7 @@ export class GameController {
   private rideAirlift(): NonNullable<HudSnapshot['view']>['airlift'] {
     const { sim, views, localNationId: nation } = this;
     const unit = views.pilot?.unit;
-    if (!unit || !this.canCommand(unit) || (this.roles & POWER_DUTY) === 0 || !hasAirlift(sim, nation) || !canBeLifted(sim, unit)) return null;
+    if (!unit || !this.canCommand(unit) || (this.roles & this.duty.power) === 0 || !hasAirlift(sim, nation) || !canBeLifted(sim, unit)) return null;
     const near = views.fellPlace();
     const plan = planAirlift(sim, nation, this.localSeatId, unit.id, near);
     const to = near ? 'where you fell' : 'the front';
@@ -2478,7 +2481,7 @@ export class GameController {
   private flightBack(): Entity | null {
     const { sim, views, localNationId: nation } = this;
     const near = views.fellPlace();
-    if (!near || (this.roles & POWER_DUTY) === 0 || !hasAirlift(sim, nation)) return null;
+    if (!near || (this.roles & this.duty.power) === 0 || !hasAirlift(sim, nation)) return null;
     const plan = planAirlift(sim, nation, this.localSeatId, null, near);
     const unit = plan.ok ? sim.getEntity(plan.unitId) : undefined;
     return unit && this.canCommand(unit) ? unit : null;
@@ -2800,7 +2803,7 @@ export class GameController {
       this.powerTarget = null;
       return;
     }
-    if ((this.roles & POWER_DUTY) === 0) return this.refuse(this.heldByText(POWER_DUTY));
+    if ((this.roles & this.duty.power) === 0) return this.refuse(this.heldByText(this.duty.power));
     if (!this.sim.isPowerReady(this.localNationId, powerId)) return;
     if (this.sim.state.phase !== 'running') return this.notice('The battle is over');
     if (this.pausedNow) return this.explainUnavailable(this.pausedRefusal());
@@ -2842,7 +2845,7 @@ export class GameController {
     const { supportPowers, superweapon } = me.techTree;
     const p = k === 'l' ? superweapon : k === 'y' ? supportPowers.find((sp) => sp.kind === 'airlift') : supportPowers.filter((sp) => sp.kind !== 'airlift')['jk'.indexOf(k)];
     if (!p) return;
-    if ((this.roles & POWER_DUTY) !== 0 && this.powerTarget !== p.id && !this.sim.isPowerReady(this.localNationId, p.id)) return this.notice(`${p.name} is not ready yet`);
+    if ((this.roles & this.duty.power) !== 0 && this.powerTarget !== p.id && !this.sim.isPowerReady(this.localNationId, p.id)) return this.notice(`${p.name} is not ready yet`);
     this.togglePowerTargeting(p.id);
     this.uiListener?.();
   }
@@ -2982,7 +2985,7 @@ export class GameController {
   private airliftRidden(unitId: EntityId, near: TilePos | null): void {
     const { sim, localNationId: nation, localSeatId: seat } = this;
     if (!hasAirlift(sim, nation)) return;
-    if ((this.roles & POWER_DUTY) === 0) return this.refuse(this.heldByText(POWER_DUTY));
+    if ((this.roles & this.duty.power) === 0) return this.refuse(this.heldByText(this.duty.power));
     const plan = planAirlift(sim, nation, seat, unitId, near);
     if (!plan.ok) return this.refuse(plan.why);
     const unit = sim.getEntity(unitId)!;
@@ -3140,7 +3143,7 @@ export class GameController {
   /** Toggle a tool mode from the sidebar (clicking the active tool turns it off). */
   toggleCursorMode(m: Exclude<CursorMode, 'normal'>): void {
     if (this.mode !== m) {
-      const need = m === 'sell' ? SELL_DUTY : ROLE_PREMIER | ROLE_MINING;
+      const need = this.duty[m];
       if ((this.roles & need) === 0) return this.refuse(this.heldByText(need));
     }
     this.mode = this.mode === m ? 'normal' : m;
@@ -3183,7 +3186,7 @@ export class GameController {
       const label = !e.complete ? 'Under construction' : e.repairing ? 'Stop repair' : valid ? 'Repair' : FULL_HEALTH;
       return { id: e.id, kind: 'repair', valid, label };
     }
-    if ((this.roles & SELL_DUTY) === 0) return { id: e.id, kind: 'sell', valid: false, label: this.heldByText(SELL_DUTY) };
+    if ((this.roles & this.duty.sell) === 0) return { id: e.id, kind: 'sell', valid: false, label: this.heldByText(this.duty.sell) };
     const value = this.sim.sellValue(e);
     // Playtest 7: selling a power plant near the limit dropped the base into LOW POWER unannounced.
     const def = this.sim.getStructureDef(e);
@@ -3669,8 +3672,8 @@ export class GameController {
   toolOnSelected(tool: Exclude<CursorMode, 'normal'>): void {
     const e = this.selectedBuilding();
     if (!e) return;
-    const duty = tool === 'sell' ? SELL_DUTY : repairDuty(this.sim, e);
-    if (tool === 'sell' ? (this.roles & SELL_DUTY) === 0 : !mayRepair(this.sim, this.roles, e)) return this.refuse(this.heldByText(duty));
+    const duty = tool === 'sell' ? this.duty.sell : repairDuty(this.sim, e);
+    if (tool === 'sell' ? (this.roles & this.duty.sell) === 0 : !mayRepair(this.sim, this.roles, e)) return this.refuse(this.heldByText(duty));
     this.applyToolTo(e, tool);
     this.uiListener?.();
   }
@@ -3685,10 +3688,10 @@ export class GameController {
     const e = this.selectedBuilding();
     if (!e || this.finishTick !== null) return null;
     const repair = this.toolOn(e, 'repair');
-    const canSell = (this.roles & SELL_DUTY) !== 0;
+    const canSell = (this.roles & this.duty.sell) !== 0;
     return {
       repair: { label: repair.label, enabled: repair.valid, heldBy: mayRepair(this.sim, this.roles, e) ? null : repair.label, active: e.repairing },
-      sell: { label: this.toolOn(e, 'sell').label, heldBy: canSell ? null : this.heldByText(SELL_DUTY) },
+      sell: { label: this.toolOn(e, 'sell').label, heldBy: canSell ? null : this.heldByText(this.duty.sell) },
     };
   }
 
@@ -4093,7 +4096,7 @@ export class GameController {
 
   /** HudSnapshot.attackPower. */
   private attackPowerNow(): AttackPower | null {
-    if (!this.attackGroup.length || this.finishTick !== null || (this.roles & POWER_DUTY) === 0) return null;
+    if (!this.attackGroup.length || this.finishTick !== null || (this.roles & this.duty.power) === 0) return null;
     const vis = this.viewVisibility();
     return attackPower(this.sim, this.localNationId, this.liveAttackGroup(), (e) => isEntityVisibleTo(this.sim, vis, this.localNationId, e), this.sim.getVisibility(this.localNationId));
   }
@@ -4614,7 +4617,7 @@ export class GameController {
    */
   private simpleClickOrders(sx: number, sy: number): boolean {
     if (!this.simpleControls) return false;
-    const rally = (this.roles & RALLY_DUTY) !== 0 && this.selectedOwnProducers().length > 0;
+    const rally = (this.roles & this.duty.rally) !== 0 && this.selectedOwnProducers().length > 0;
     if (this.selectedOwnUnits().length === 0 && !rally) return false;
     const e = this.pick(sx, sy);
     if (!e) return true;
@@ -5949,12 +5952,12 @@ export class GameController {
 
   /** This seat sets Mining Command's rally: it holds MINING without MILITARY (which sets the producer's). */
   private setsMiningRally(): boolean {
-    return (this.roles & RALLY_DUTY) === ROLE_MINING;
+    return (this.roles & this.duty.rally) === ROLE_MINING;
   }
 
   /** The rally point of `e` this seat sets and clears (a seat with both duties clears both), or null. */
   private seatRally(e: Entity): TilePos | null {
-    if ((this.roles & RALLY_DUTY) === 0) return null;
+    if ((this.roles & this.duty.rally) === 0) return null;
     if (this.setsMiningRally()) return e.miningRally;
     return e.rallyPoint ?? ((this.roles & ROLE_MINING) !== 0 ? e.miningRally : null);
   }
@@ -6058,11 +6061,11 @@ export class GameController {
     const units = this.selectedOwnUnits();
     const allProducers = this.selectedOwnProducers();
     // Rally points need Chief of Defence or Mining Command; without them producers are just selected.
-    const producers = (this.roles & RALLY_DUTY) !== 0 ? allProducers : [];
+    const producers = (this.roles & this.duty.rally) !== 0 ? allProducers : [];
     if (!units.length && !producers.length) {
       const locked = this.selectedLockedUnits();
       if (locked.length) this.refuse(this.heldByText(unitDutyOf(this.sim, locked[0])));
-      else if (allProducers.length) this.refuse(this.heldByText(RALLY_DUTY));
+      else if (allProducers.length) this.refuse(this.heldByText(this.duty.rally));
       return;
     }
     const target = this.pick(sx, sy);
@@ -7520,7 +7523,7 @@ export class GameController {
         const line = defenceLine(sim.getStructureDef(e));
         if (line) hint = `${line} · fires on its own${e.ownerId === this.localNationId && me?.lowPower ? ' · LOW POWER: half rate' : ''}`;
       }
-      canRally = e.kind === 'structure' && e.ownerId === this.localNationId && e.complete && !!sim.getStructureDef(e)?.productionQueue && (roles & RALLY_DUTY) !== 0;
+      canRally = e.kind === 'structure' && e.ownerId === this.localNationId && e.complete && !!sim.getStructureDef(e)?.productionQueue && (roles & this.duty.rally) !== 0;
       rallySet = canRally && this.seatRally(e) !== null;
       const rallyName = this.setsMiningRally() ? 'mining rally point' : 'rally point';
       if (canRally)
@@ -7569,7 +7572,7 @@ export class GameController {
 
     const tickHz = this.config.tickRateHz > 0 ? this.config.tickRateHz : 20;
     const powers: HudPower[] = [];
-    const powerGate = gate((roles & POWER_DUTY) !== 0, POWER_DUTY);
+    const powerGate = gate((roles & this.duty.power) !== 0, this.duty.power);
     if (me) {
       const structName = (id: string) => me.techTree.structures[id]?.name ?? id;
       // Low power: cooldowns and the superweapon charge advance on every other tick (Simulation.canProgress).
@@ -7610,10 +7613,10 @@ export class GameController {
     }
     if (this.powerTarget && (!powerGate.permitted || !this.sim.isPowerReady(this.localNationId, this.powerTarget))) this.powerTarget = null;
     // A tool mode or placement the seat lost the role for (ASSIGN_ROLE mid-aim) ends here.
-    if (this.mode === 'sell' && (roles & SELL_DUTY) === 0) this.exitCursorMode();
+    if (this.mode === 'sell' && (roles & this.duty.sell) === 0) this.exitCursorMode();
     // Nothing left to sell (playtest 6: the banner stayed up after the last structure went): sell mode ends.
     if (this.mode === 'sell' && !sim.state.entities.some((o) => o.kind === 'structure' && o.ownerId === this.localNationId && o.hp > 0)) this.exitCursorMode();
-    if (this.mode === 'repair' && (roles & (ROLE_PREMIER | ROLE_MINING)) === 0) this.exitCursorMode();
+    if (this.mode === 'repair' && (roles & this.duty.repair) === 0) this.exitCursorMode();
     const placingDef = this.placement && me ? me.techTree.structures[this.placement.typeId] : undefined;
     if (placingDef && !mayPlaceStructure(roles, placingDef)) this.cancelPlacement();
 
@@ -7766,7 +7769,7 @@ export class GameController {
       canPause: this.canPause,
       seat: {
         name: localSeat?.name ?? me?.name ?? 'Spectator',
-        titles: roleTitles(roles),
+        titles: roleTitles(roles, roleSetOf(sim.config)),
         // A defeated nation's seat is not an observer post (skirmish has no posts at all).
         spectator: roles === 0 && !me?.defeated && st.phase === 'running',
         shared: mySeats.length > 1,
@@ -7778,8 +7781,8 @@ export class GameController {
       spendLog: this.spendLog,
       queues: queueList,
       tools: {
-        repair: (roles & (ROLE_PREMIER | ROLE_MINING)) !== 0 ? null : this.heldByText(ROLE_PREMIER | ROLE_MINING),
-        sell: (roles & SELL_DUTY) !== 0 ? null : this.heldByText(SELL_DUTY),
+        repair: (roles & this.duty.repair) !== 0 ? null : this.heldByText(this.duty.repair),
+        sell: (roles & this.duty.sell) !== 0 ? null : this.heldByText(this.duty.sell),
       },
       powersHeldBy: powerGate.heldBy,
       roleHint,

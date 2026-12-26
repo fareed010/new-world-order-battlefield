@@ -187,6 +187,9 @@
   line-height: 0.8;
   letter-spacing: 0.01em;
 }
+.menu-crisis .menu-word {
+  font-size: clamp(56px, 11.5vh, 136px);
+}
 .menu-plan {
   display: flex;
   flex-wrap: wrap;
@@ -492,6 +495,93 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
 .menu[data-stage='menu'] .menu-list > :nth-child(5) { animation-delay: 130ms; }
 .menu[data-stage='menu'] .menu-list > :nth-child(6) { animation-delay: 150ms; }
 .menu[data-stage='menu'] .menu-list > :nth-child(7) { animation-delay: 165ms; }
+.menu[data-stage='menu'] .menu-list > :nth-child(8) { animation-delay: 180ms; }
+
+/* World Crisis: two sides, eight chairs, three ways in. */
+.menu-sides {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+.menu .menu-side {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 4px 14px;
+}
+.menu .menu-side span {
+  font-size: clamp(20px, 2vw, 26px);
+  font-weight: 700;
+  line-height: 1;
+  text-transform: uppercase;
+}
+.menu-chairs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.menu .menu-chair {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: clamp(76px, 12vh, 104px);
+  padding: 8px 4px;
+  color: #c3ccd6;
+}
+.menu .menu-chair[aria-checked='true'] {
+  color: #fff;
+}
+.menu .menu-chair .menu-chair-name {
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1;
+  text-transform: uppercase;
+}
+.menu .menu-chair small {
+  font: 500 15px / 1 var(--display);
+  letter-spacing: 0.04em;
+  color: #aab4bf;
+}
+.menu .menu-chair[aria-checked='true'] small {
+  color: var(--cta-hover);
+}
+.menu-ways {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 6px;
+}
+.menu .menu-way {
+  min-height: 46px;
+  padding: 0 18px;
+  clip-path: var(--slant-s);
+  background: rgba(207, 214, 221, 0.2);
+  font: 700 21px / 1 var(--display);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.menu .menu-way:is(:hover, :focus-visible) {
+  outline: none;
+  background: var(--cta);
+  color: var(--ink);
+}
+
+/* The chairs of a crisis room. */
+.lobby .crisis-mine {
+  background: linear-gradient(90deg, var(--cta) 0 6px, transparent 6px), rgba(242, 181, 68, 0.24);
+}
+.lobby .crisis-free:is(:hover, :focus-visible):enabled {
+  outline: none;
+  background: var(--lit);
+}
+.lobby .crisis-free .menu-entry-name {
+  color: #c3ccd6;
+}
 
 /* Panels. */
 .menu-panel {
@@ -1372,6 +1462,9 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   .menu-play .menu-word {
     font-size: 92px;
   }
+  .menu-crisis .menu-word {
+    font-size: min(17vw, 76px);
+  }
   .menu-plan {
     font-size: 21px;
   }
@@ -1511,6 +1604,9 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   .menu-play .menu-word {
     font-size: 68px;
   }
+  .menu-crisis .menu-word {
+    font-size: 54px;
+  }
   .menu-item {
     min-height: 44px;
     padding-right: 16px;
@@ -1587,6 +1683,68 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
     padding-bottom: 5vh;
   }
 }
+/* World Crisis on a phone: all eight chairs and the way in stand on one screen. */
+@media (max-width: 47.99rem) and (min-height: 521px) {
+  .menu .menu-crisis-panel {
+    inset-block-start: 20dvh;
+  }
+  .menu-crisis-panel .menu-panel-body {
+    gap: 10px;
+    margin-top: 6px;
+  }
+  .menu-crisis-says .menu-name {
+    display: none;
+  }
+  .menu .menu-side {
+    min-height: 48px;
+    gap: 8px;
+  }
+  .menu .menu-chair {
+    min-height: 74px;
+  }
+  .menu .menu-chair .menu-chair-name {
+    font-size: 18px;
+  }
+  .menu-crisis-panel .menu-big {
+    min-height: 60px;
+  }
+}
+@media (max-height: 520px) {
+  .menu-crisis-says,
+  .menu-crisis-label,
+  .menu-crisis-panel .menu-big-note {
+    display: none;
+  }
+  .menu-crisis-panel .menu-panel-body {
+    gap: 6px;
+    margin-top: 0;
+    padding-bottom: 8px;
+    mask-image: none;
+  }
+  .menu .menu-side {
+    min-height: 44px;
+  }
+  .menu .menu-chair {
+    min-height: 62px;
+    gap: 3px;
+    padding: 4px;
+  }
+  .menu .menu-chair .menu-chair-name {
+    font-size: 18px;
+  }
+  .menu-crisis-panel .menu-panel-foot {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+    gap: 6px;
+  }
+  .menu-crisis-panel .menu-ways {
+    margin: 0;
+  }
+  .menu .menu-way {
+    padding: 0 8px;
+    font-size: 18px;
+  }
+}
 @media (max-width: 47.99rem), (max-height: 520px) {
   .menu-option:has(.menu-option-level) small {
     display: none;
@@ -1642,6 +1800,9 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   }
   .menu-play .menu-word {
     font-size: 76px;
+  }
+  .menu-crisis .menu-word {
+    font-size: min(16vw, 60px);
   }
   .menu-item {
     padding-right: 14px;
