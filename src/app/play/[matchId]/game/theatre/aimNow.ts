@@ -32,7 +32,7 @@ function stands(c: Crisis, aim: AimId): AimNow {
       const enough = own.ships >= LANE_HOLD.own;
       const met = lane.closed[enemy] && enough && foe.ships < LANE_HOLD.enemy;
       const parts = [...(foe.ships ? [`ships ${foe.ships}`] : []), ...(foe.fields ? [`${foe.fields} ${foe.fields === 1 ? 'minefield' : 'minefields'}`] : []), ...(foe.more ? ['some unseen'] : [])];
-      const sums = `You ${own.weight}, they ${foe.weight}${parts.length ? `: ${parts.join(', ')}` : ''}`;
+      const sums = `You ${own.weight}, they ${foe.weight}${foe.fields || foe.more ? `: ${parts.join(', ')}` : ''}`;
       const words = c.view.def.sides[c.side].aimWords?.strait;
       if (met) return { met, short: words ? 'in our hands' : 'shut', full: `${sums}. Time runs for you` };
       const todo = !enough ? 'bring ships' : foe.ships >= LANE_HOLD.enemy ? 'drive their ships out' : foe.fields ? 'sweep their mines' : lane.closed[enemy] ? 'find the ship that hides there' : 'bring more ships';

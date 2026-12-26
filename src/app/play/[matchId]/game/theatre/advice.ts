@@ -138,10 +138,16 @@ export function describe(c: Crisis, o: LocalCommand): Advice | null {
   }
 }
 
+const SHORE_TILES = 8;
 function moving(c: Crisis, ids: readonly number[], to: TilePos): Advice {
   const units = ids.flatMap((id) => c.own.find((e) => e.id === id) ?? []);
   const where = at(c, to);
-  if (units.some((e) => e.typeId === 'hover_transport')) return { text: c.sim.passengersOf(units[0].id).length ? `Sail the landing group to ${where}` : `Bring the transport to ${where}` };
+  if (units.some((e) => e.typeId === 'hover_transport')) {
+    // It stops off the beach: what lies behind it is where it goes.
+    const shore = [...c.view.def.sites].sort((p, q) => distance(p, to) - distance(q, to))[0];
+    const there = shore && distance(shore, to) <= SHORE_TILES ? withThe(shore.name) : where;
+    return { text: c.sim.passengersOf(units[0].id).length ? `Sail the landing group to ${there}` : `Bring the transport to ${there}` };
+  }
   if (units.some((e) => e.naval)) return { text: `Send ${units.length === 1 ? `the ${nameOf(c, units[0]).toLowerCase()}` : `${units.length} ships`} to ${where}` };
   // Who stands on the ground of a neighbour that did not open its bases is only being called back.
   const g = units.length ? groundAt(c, tileOf(units[0])) : null;

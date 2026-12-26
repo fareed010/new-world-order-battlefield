@@ -416,7 +416,7 @@ export const sweepAct = (c: Crisis): Act | null => {
 };
 const SWEEP_CARD: CrisisCard = {
   id: 'sweep',
-  label: 'Sweep mines',
+  label: 'Sweep',
   picture: 'mines',
   cost: null,
   line: (c) => SWEEP_CARD.off(c) ?? `${c.view.lanes[0].forces[1 - c.side].fields} of theirs in the strait`,

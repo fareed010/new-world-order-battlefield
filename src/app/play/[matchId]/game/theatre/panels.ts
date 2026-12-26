@@ -413,7 +413,7 @@ function aims(c: Crisis): Panel {
       return {
         id: a,
         title: aimWords(side, a).name,
-        note: on ? `${aimWords(side, a).how}. ${aimNow(c, a).full}` : aimWords(side, a).how,
+        note: on ? `${aimNow(c, a).full}. ${aimWords(side, a).how}` : aimWords(side, a).how,
         tone: on ? 'main' : 'dim',
         figure: on && a !== 'disarm' ? `${Math.round(c.view.aim!.progress)}%` : undefined,
         acts: holds(c, CHAIR_PRESIDENT) && !on ? [{ id: 'set', label: 'Choose', tone: 'main' as const, act: cmd({ type: 'SET_AIM', aim: a }, `War aim: ${aimWords(side, a).name}`) }] : [],
