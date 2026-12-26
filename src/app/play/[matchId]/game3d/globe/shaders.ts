@@ -288,8 +288,16 @@ void main() {
   float dark = 1.0 - smoothstep( -0.13, 0.06, high );
   if ( dark > 0.0 ) {
     vec3 lamp = look( night, spot ).rgb;
-    float lit = smoothstep( 0.012, 0.5, dot( lamp, vec3( 0.55, 0.45, -0.25 ) ) );
-    color += dark * ( lit * vec3( 1.0, 0.62, 0.27 ) * ( 0.7 + 1.5 * lit ) * ( 1.0 - 0.75 * shade ) + albedo * vec3( 0.016, 0.022, 0.042 ) );
+    float shine = dot( lamp, vec3( 0.55, 0.45, -0.25 ) );
+    float lit = smoothstep( 0.012, 0.5, shine );
+    vec3 city = vec3( 1.0, 0.62, 0.27 ) * lit * ( 0.7 + 1.5 * lit );
+    vec3 unlit = albedo * vec3( 0.016, 0.022, 0.042 );
+    // On the map of a war towns are points to find one's way by: only their hearts are lit, fainter than any gunfire, and the sea is a
+    // dark blue against which every coast can be read.
+    float heart = smoothstep( 0.2, 0.75, shine );
+    city = mix( city, vec3( 1.0, 0.7, 0.4 ) * ( 0.035 * lit + 0.3 * heart * heart ), claimed );
+    unlit = mix( unlit, mix( albedo * vec3( 0.045, 0.055, 0.08 ), vec3( 0.0035, 0.0125, 0.03 ), water ), claimed );
+    color += dark * ( city * ( 1.0 - 0.75 * shade ) + unlit );
   }
 
   // Borders of the playable nations: a crisp line with a glow falling off into the country.
