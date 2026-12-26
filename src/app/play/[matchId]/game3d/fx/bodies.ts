@@ -25,7 +25,7 @@ export type Shape = 'missile' | 'shell' | 'bomb' | 'debris' | 'parachute' | 'jet
 
 const CAPACITY: Readonly<Record<Shape, number>> = { missile: 64, shell: 64, bomb: 32, debris: 320, parachute: 32, jet: 4, transport: 4, drone: 4, hulk: 48, airframe: 12 };
 
-const paint = (g: BufferGeometry, hex: number): BufferGeometry => {
+export const paint = (g: BufferGeometry, hex: number): BufferGeometry => {
   const flat = g.index ? g.toNonIndexed() : g;
   if (flat !== g) g.dispose();
   const c = new Color(hex);
@@ -36,25 +36,25 @@ const paint = (g: BufferGeometry, hex: number): BufferGeometry => {
   flat.deleteAttribute('uv');
   return flat;
 };
-const box = (hex: number, l: number, h: number, w: number, x: number, y: number, z: number, yaw = 0, pitch = 0, roll = 0) => {
+export const box = (hex: number, l: number, h: number, w: number, x: number, y: number, z: number, yaw = 0, pitch = 0, roll = 0) => {
   const g = new BoxGeometry(l, h, w);
   g.applyMatrix4(new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromEuler(new Euler(roll, yaw, pitch, 'YZX')), new Vector3(1, 1, 1)));
   return paint(g, hex);
 };
 /** A tube along +X. */
-const tube = (hex: number, r0: number, r1: number, l: number, x: number, y = 0, z = 0, sides = 10) => {
+export const tube = (hex: number, r0: number, r1: number, l: number, x: number, y = 0, z = 0, sides = 10) => {
   const g = new CylinderGeometry(r1, r0, l, sides);
   g.rotateZ(-Math.PI / 2);
   g.translate(x, y, z);
   return paint(g, hex);
 };
-const merge = (parts: BufferGeometry[]): BufferGeometry => {
+export const merge = (parts: BufferGeometry[]): BufferGeometry => {
   const g = mergeGeometries(parts);
   for (const p of parts) p.dispose();
   return g;
 };
 /** A flat swept wing pair. */
-const wings = (hex: number, root: number, tip: number, span: number, sweep: number, x: number, y: number, thick = 0.02): BufferGeometry[] =>
+export const wings = (hex: number, root: number, tip: number, span: number, sweep: number, x: number, y: number, thick = 0.02): BufferGeometry[] =>
   [1, -1].map((side) => {
     const g = new BoxGeometry(1, thick, 1);
     const p = g.attributes.position;

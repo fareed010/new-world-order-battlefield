@@ -3,7 +3,8 @@
 import { Mulberry32, SUBTILES_PER_TILE, SkirmishHost, Simulation, Visibility, entityCenter, type Entity } from '@/engine';
 import { displaySlot, slotColor } from '@/app/components/slotColors';
 import { planSkirmish, skirmishAiSeats, skirmishPlayers, HUMAN_PLAYER_ID, type SkirmishSetup } from '@/lib/skirmish';
-import { TICK_RATE_HZ, type EntityId, type PlayerId } from '@/shared/types';
+import { TICK_RATE_HZ, type EntityId, type PlayerId, type TheatreId } from '@/shared/types';
+import { CHAIR_AIR, getTheatre, matchConfigFor } from '@/config/theatre';
 import { FogMemory } from '../play/[matchId]/game/fogMemory';
 import { MatchAudio } from '../play/[matchId]/game/matchAudio';
 import { seesAsOwn } from '../play/[matchId]/game/relations';
@@ -25,19 +26,77 @@ import {
 import { gridToWorld, type Camera } from '../play/[matchId]/game/iso';
 import type { WorldInput } from '../play/[matchId]/game3d/frame';
 import type { Dev3DParams } from './params';
+import { stageCrisis } from './stagedCrisis';
 
 const STEP_MS = 1000 / TICK_RATE_HZ;
 const INPUT_DELAY_TICKS = 1;
 /** Longest stretch of simulation between two paints while stepping to the start tick. */
 const SLICE_MS = 40;
 
+interface Match {
+  sim: Simulation;
+  host: SkirmishHost;
+  localId: PlayerId;
+}
+
+/** World Crisis: a match as the menu starts it, with one person in the air force's chair who does nothing. */
+function crisisMatch({ side, seed, staged }: Dev3DParams, theatre: TheatreId): Match {
+  const def = getTheatre(theatre);
+  const config = matchConfigFor({
+    def,
+    matchId: `dev3d-${seed}`,
+    matchSeed: seed,
+    tickRateHz: TICK_RATE_HZ,
+    inputDelayTicks: INPUT_DELAY_TICKS,
+    people: [{ id: HUMAN_PLAYER_ID, name: 'Commander', countryId: def.sides[side].countryId, chairs: CHAIR_AIR }],
+  });
+  const sim = new Simulation(config);
+  if (staged) stageCrisis(sim, staged);
+  return { sim, host: new SkirmishHost(sim, HUMAN_PLAYER_ID, []), localId: sim.state.players[side].id };
+}
+
+function skirmish(params: Dev3DParams): Match {
+  const { seed, difficulty, mapId, countryId, mode } = params;
+  const rng = new Mulberry32(seed);
+  const rivals = Math.min(params.nations - 1, skirmishAiSeats(mapId));
+  const setup: SkirmishSetup = {
+    playerName: 'Commander',
+    countryId,
+    mapId,
+    mode,
+    opponents: Array.from({ length: rivals }, () => ({ countryId: 'random' as const, difficulty })),
+  };
+  const { players, bots } = skirmishPlayers(setup, planSkirmish(setup, () => rng.nextU32()));
+  const diplomacy = planSkirmish(setup).diplomacy;
+  const sim = new Simulation({
+    matchId: `dev3d-${seed}`,
+    matchSeed: seed,
+    tickRateHz: TICK_RATE_HZ,
+    inputDelayTicks: INPUT_DELAY_TICKS,
+    mapId,
+    players,
+    ...(diplomacy ? { diplomacy } : {}),
+    ...(params.events ? { mapEvents: true } : {}),
+    airlift: true,
+    raids: true,
+    navies: true,
+    steadyWar: true,
+    longGuns: true,
+    spacing: true,
+    lastingOre: true,
+    bigFights: true,
+    finalRules: true,
+  });
+  return { sim, localId: HUMAN_PLAYER_ID, host: new SkirmishHost(sim, HUMAN_PLAYER_ID, [{ playerId: HUMAN_PLAYER_ID, difficulty }, ...bots]) };
+}
+
 export class DevBattle {
   readonly sim: Simulation;
-  readonly localId: PlayerId = HUMAN_PLAYER_ID;
+  readonly localId: PlayerId;
   readonly selection = new Set<EntityId>();
   readonly cam: Camera = { x: 0, y: 0, zoom: 1, viewW: 1, viewH: 1 };
   private readonly host: SkirmishHost;
-  private readonly memory = new FogMemory(this.localId);
+  private readonly memory: FogMemory;
   private readonly colors = new Map<PlayerId, string>();
   private readonly allVisible: Uint8Array;
   private differ: MatchAudio | null = null;
@@ -54,38 +113,11 @@ export class DevBattle {
   private owedMs = 0;
 
   constructor(private readonly params: Dev3DParams) {
-    const { seed, difficulty, mapId, countryId, mode } = params;
-    const rng = new Mulberry32(seed);
-    const rivals = Math.min(params.nations - 1, skirmishAiSeats(mapId));
-    const setup: SkirmishSetup = {
-      playerName: 'Commander',
-      countryId,
-      mapId,
-      mode,
-      opponents: Array.from({ length: rivals }, () => ({ countryId: 'random' as const, difficulty })),
-    };
-    const { players, bots } = skirmishPlayers(setup, planSkirmish(setup, () => rng.nextU32()));
-    const diplomacy = planSkirmish(setup).diplomacy;
-    this.sim = new Simulation({
-      matchId: `dev3d-${seed}`,
-      matchSeed: seed,
-      tickRateHz: TICK_RATE_HZ,
-      inputDelayTicks: INPUT_DELAY_TICKS,
-      mapId,
-      players,
-      ...(diplomacy ? { diplomacy } : {}),
-      ...(params.events ? { mapEvents: true } : {}),
-      airlift: true,
-      raids: true,
-      navies: true,
-      steadyWar: true,
-      longGuns: true,
-      spacing: true,
-      lastingOre: true,
-      bigFights: true,
-      finalRules: true,
-    });
-    this.host = new SkirmishHost(this.sim, this.localId, [{ playerId: this.localId, difficulty }, ...bots]);
+    const { sim, host, localId } = params.theatre ? crisisMatch(params, params.theatre) : skirmish(params);
+    this.sim = sim;
+    this.host = host;
+    this.localId = localId;
+    this.memory = new FogMemory(localId);
     for (const p of this.sim.state.players) this.colors.set(p.id, slotColor(displaySlot(p.slot, 0)));
     this.allVisible = new Uint8Array(this.sim.state.width * this.sim.state.height).fill(Visibility.Visible);
   }

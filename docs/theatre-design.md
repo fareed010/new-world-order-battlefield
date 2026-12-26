@@ -560,7 +560,7 @@ Bots of one side share a small `plan` object `{ aim, targetId, stateId, tick }`,
 ## 18. Picture and sound
 
 Loop 128 draws from `theatreView`: flights (height: ballistic a high arc, jets 6 units, cruise and drones 1.5, from `phase`, `legStart`, `legEnd`; `count` bodies in formation, at most 24), trails, interceptions, impacts, the units and structures of section 8, minefields, merchant ships on lanes, zone borders, and the wide theatre view. Extra budget inside the contract's: 60 draw calls and
-250,000 triangles for all flights together. Until 128 is done, 122 and 126 map each new id to an existing model (`MODEL_FALLBACK` in `src/config/theatre/forces.ts`), so the game always runs.
+250,000 triangles for all flights together. What it reads of 126 and 127 is typed in `game3d/crisis.ts` and optional until they land: `x`, `y` of an intercept and of a flight's leg in subtiles, of minefields, contacts, crews and `target` in tiles. Half of the merchant ships carry each side's trade and turn back only at a lane closed to that side. `/dev3d?theatre=gulf&staged=1` shows all of it on a timetable. Until 128 is done, 122 and 126 map each new id to an existing model (`MODEL_FALLBACK` in `src/config/theatre/forces.ts`), so the game always runs.
 
 Loop 124 provides these ids with near and far versions, which 128 and 129 trigger from news and view: `launch_ballistic`, `launch_cruise`, `launch_drone`, `missile_incoming`, `drone_engine` (loop), `jet_pass`, `jet_boom`, `interceptor_launch`, `intercept_burst`, `siren` (loop), `impact_heavy`, `barrage_far`, `mine_burst`, `ship_horn`, `radio_chatter`, `ui_talk`, `ui_request`.
 

@@ -30,6 +30,8 @@ import { Smoke } from './smoke';
 import { CLEAR_S, Threat, chargeLeft, siloOpen, type Post } from './threat';
 import { SurfaceTextures, shadeTexture } from './textures';
 
+/** How far batteries raise their launchers against what flies. */
+const FLIGHT_PITCH = 0.85;
 /** Tiles from the camera within which small fittings are drawn. */
 const DETAIL_RANGE = { low: 14, medium: 26, high: 42 } as const;
 /** Camera height in tiles above which small fittings cast no shadow. */
@@ -519,6 +521,7 @@ export class Structures implements StructureVisuals {
     // At rest the tubes lie flat and the gun hangs; on guard they come up.
     let pitch = rest + (missile ? 0.4 : 0.12) * b.alert;
     let aimed: Vector3 | null = null;
+    const round = frame.theatre?.intercepts.findLast((i) => i.batteryId === e.id);
     if (e.complete && target && target.hp > 0 && frame.sees(target)) {
       const half = target.kind === 'structure' ? 0.5 : 0;
       const dx = target.x / SUBTILES_PER_TILE + target.tileW * half - b.x;
@@ -530,6 +533,11 @@ export class Structures implements StructureVisuals {
       pitch = Math.max(-0.18, Math.min(1.2, Math.atan2(lift, flat))) + (missile ? 0.2 : 0);
       b.idle = 0;
       aimed = this.mark.set(b.x + dx, ground + (target.layer === 'air' ? 1.6 : 0.1), b.z + dz);
+    } else if (e.complete && round) {
+      // A flight it has just fired at.
+      yaw = Math.atan2(round.y / SUBTILES_PER_TILE - b.z, round.x / SUBTILES_PER_TILE - b.x);
+      pitch = FLIGHT_PITCH;
+      b.idle = 0;
     } else if (e.complete && !frame.reducedMotion) {
       // Nobody about: sweep the arc in front, slowly.
       b.idle += dt;

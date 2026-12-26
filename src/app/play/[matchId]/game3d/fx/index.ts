@@ -16,6 +16,8 @@ import { playAftermath } from './aftermath';
 import { Atmosphere } from './atmosphere';
 import { burstSize, explode, muzzle } from './blasts';
 import { boreOf, launcherBore, leadOf, lobOf, trueUp } from './bore';
+import { Flights } from './flights';
+import { Frontiers } from './frontiers';
 import { bulletHit, burst, type Surface } from './impacts';
 import { BORDER, TARGET, WAVE } from './marks';
 import { Movers, burn } from './movers';
@@ -24,6 +26,7 @@ import { Field, playPower, type FieldStyle } from './powers';
 import { Prizes } from './prizes';
 import { between, rand, spread } from './random';
 import { lookOf } from './rounds';
+import { SeaLanes } from './sea';
 import { Stage } from './stage';
 
 /** Events older than this when first seen (the module was still loading) are not replayed. */
@@ -55,6 +58,9 @@ class BattleFx implements Module3D {
   private readonly movers: Movers;
   private readonly abilities: AbilityFx;
   private readonly prizes: Prizes;
+  private readonly flights: Flights;
+  private readonly sea: SeaLanes;
+  private readonly frontiers: Frontiers;
   private readonly played = new WeakSet<object>();
   private readonly fields = new WeakMap<PowerZone, Field>();
   private readonly rings = new WeakMap<PowerZone, { at: number }>();
@@ -79,13 +85,16 @@ class BattleFx implements Module3D {
     this.movers = new Movers(this.stage);
     this.abilities = new AbilityFx(this.stage, ctx);
     this.prizes = new Prizes(this.stage);
+    this.flights = new Flights(this.stage, ctx);
+    this.sea = new SeaLanes(this.stage, ctx);
+    this.frontiers = new Frontiers(ctx);
     this.atmosphere = new Atmosphere(this.stage, ctx);
     this.passes = this.stage.shimmer ? [this.stage.shimmer] : [];
     this.stage.blasted = (x, y, z, s, air) => this.atmosphere.blast(x, y, z, s, air);
     this.stage.ignite = (x, y, z, size, seconds) => this.ignite(x, y, z, size, seconds);
     this.ready = this.stage.particles.ready;
     this.object = this.stage.object;
-    this.object.add(this.prizes.object);
+    this.object.add(this.prizes.object, this.frontiers.mesh, this.sea.object, this.flights.object);
   }
 
   update(frame: Frame): void {
@@ -97,6 +106,9 @@ class BattleFx implements Module3D {
     this.movers.update(frame);
     this.abilities.update(frame);
     this.prizes.update(frame);
+    this.frontiers.update(frame);
+    this.sea.update(frame);
+    this.flights.update(frame);
     if (!this.show) this.events(frame);
     else if (st.now >= this.repeatAt) {
       this.repeatAt = st.now + this.show.every;
@@ -564,6 +576,9 @@ class BattleFx implements Module3D {
     this.movers.clear();
     this.fires.length = this.shows.length = 0;
     this.prizes.dispose();
+    this.flights.dispose();
+    this.sea.dispose();
+    this.frontiers.dispose();
     this.stage.dispose();
   }
 }

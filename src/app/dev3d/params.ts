@@ -9,6 +9,8 @@
  *   freeze=1               the battle stays on that tick (default: it runs on in real time)
  *   nations=4  seed=7  difficulty=hard  mode=blocs   the roster; AI plays every nation
  *   country=irn            the local nation's country
+ *   theatre=gulf  side=1   World Crisis there, seen from the second side (default: the first); `map` and the roster are then its own
+ *   staged=1               flights, mines and lost crews on a timetable, laid over that match; staged=8 is a full sky
  *   sky=match              weather and start hour from the seed, as in a match (default: a clear day from 9:00)
  *   events=1               supply drops, a satellite, convoys (MatchConfig.mapEvents)
  *   fog=0                  see the whole map
@@ -22,6 +24,8 @@
  *   hud=1|0                the stats line (default: on, but off for `npm run shot`)
  */
 
+import { THEATRES, getTheatre, isTheatreId } from '@/config/theatre';
+import type { TheatreId } from '@/shared/types';
 import { MODULE_NAMES, isQuality, isViewMode, type ModuleName, type Quality, type ViewMode } from '../play/[matchId]/game3d/contract';
 import { TICK_RATE_HZ, isAIDifficultyId, type CountryId } from '@/shared/types';
 import { PLAYABLE_COUNTRY_IDS, isPlayableCountryId } from '@/config/countries';
@@ -32,6 +36,10 @@ import type { AIDifficulty } from '@/engine';
 export type Triple = readonly [number, number, number];
 
 export interface Dev3DParams {
+  /** World Crisis in this theatre, seen from side 0 or 1; `staged` = flights on a timetable, that many times over. */
+  theatre: TheatreId | null;
+  side: 0 | 1;
+  staged: number;
   modules: ReadonlySet<ModuleName>;
   scenes: Partial<Record<ModuleName, string>>;
   mapId: string;
@@ -100,10 +108,14 @@ export function parseParams(search: string): Dev3DParams {
   const isMap = (v: unknown): v is string => isMapId(v);
   const isDifficulty = (v: unknown): v is AIDifficulty => isAIDifficultyId(v);
   const hud = q.get('hud');
+  const theatre = q.has('theatre') ? pick('theatre', isTheatreId, 'gulf', Object.keys(THEATRES)) : null;
   return {
+    theatre,
+    side: num('side', 0) === 1 ? 1 : 0,
+    staged: theatre ? Math.max(0, Math.floor(num('staged', 0))) : 0,
     modules,
     scenes: scene ? { [named[0]]: scene } : {},
-    mapId: pick('map', isMap, 'irn', ['a map id from src/config/maps/catalog.ts']),
+    mapId: theatre ? getTheatre(theatre).mapId : pick('map', isMap, 'irn', ['a map id from src/config/maps/catalog.ts']),
     tick: Math.max(0, Math.floor(num('tick', num('t', 60) * TICK_RATE_HZ))),
     freeze: q.get('freeze') === '1',
     nations: Math.max(2, Math.floor(num('nations', 4))),

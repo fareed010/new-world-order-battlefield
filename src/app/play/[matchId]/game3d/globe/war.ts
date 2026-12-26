@@ -10,6 +10,7 @@ import type { PlayerId } from '@/shared/types';
 import { HudBoxes } from '../hudBoxes';
 import type { Frame, ShotFx, StrikeFx } from '../contract';
 import { UNKNOWN_CODE, basesOf, chartClaims, muster, rankOf, type Arm, type Army, type Base, type Muster } from './armies';
+import { CLOSE, CrisisMap, type Letter } from './crisis';
 import { Glows } from './glows';
 import { loadNames, type PlaceName } from './names';
 import { newSpot, type Projector, type Spot } from './project';
@@ -75,6 +76,7 @@ export class War {
   private armies: Army[] = [];
   private bases: Base[] = [];
   private readonly hud = new HudBoxes();
+  private readonly crisis: CrisisMap;
   private readonly marks: Mark[] = [];
   private readonly flags: Flag[] = [];
   private readonly fights: Fight[] = [];
@@ -96,6 +98,7 @@ export class War {
     crossings: readonly PlaceName[],
     order: number,
   ) {
+    this.crisis = new CrisisMap(width, height);
     this.codes = new Uint8Array(width * height).fill(UNKNOWN_CODE);
     this.claims = new DataTexture(this.codes, width, height, RedFormat);
     this.claims.minFilter = this.claims.magFilter = NearestFilter;
@@ -151,10 +154,11 @@ export class War {
   // What is known
   // -------------------------------------------------------------------------
 
-  private chart({ sim, vis, nowMs }: Frame): void {
+  private chart(frame: Frame): void {
+    const { sim, vis, nowMs, theatre } = frame;
     if (nowMs - this.claimsMs < FRONTIER_MS) return;
     this.claimsMs = nowMs;
-    if (chartClaims(sim.getTerritory().owners, vis, this.codes)) this.claims.needsUpdate = true;
+    if (theatre ? this.crisis.chart(frame, theatre, this.codes) : chartClaims(sim.getTerritory().owners, vis, this.codes)) this.claims.needsUpdate = true;
   }
 
   private readonly worth = (e: Entity): Muster | null => {
@@ -257,6 +261,7 @@ export class War {
       glows.add(spot.world, (d.size === 'large' ? 46 : 24) * (0.6 + 0.6 * t), 3 * k, 1.5 * k, 0.55 * k);
     }
     for (const l of this.launches) this.strike(frame, at, l, amount);
+    if (frame.theatre) this.crisis.shine(frame, frame.theatre, at, glows, amount);
     glows.end();
   }
 
@@ -339,6 +344,7 @@ export class War {
     // No name is written under the HUD.
     for (const b of this.hud.at(nowMs)) boxes.push(b.x0, b.y0, b.x1, b.y1);
 
+    if (frame.theatre) this.crisis.ground(ctx, frame, frame.theatre, at, amount, scale);
     // Blast rings of strikes.
     for (const l of this.launches) {
       const t = (nowMs - l.fx.bornMs - (reducedMotion ? 0 : STRIKE.flightMs)) / STRIKE.blastMs;
@@ -356,7 +362,7 @@ export class War {
       at.tile(b.x, b.y, 0, spot);
       const alpha = amount * spot.shown * (b.remembered ? 0.6 : 1);
       if (alpha < 0.02) continue;
-      this.base(b, spot, alpha, frame, this.bases.findIndex((o) => o.ownerId === b.ownerId) === i);
+      this.base(b, spot, alpha, frame, this.nameOf(b, i, frame, scale));
     }
     // The strongest are drawn last, on top.
     this.armies.sort((a, b) => a.strength - b.strength);
@@ -389,11 +395,23 @@ export class War {
       const alpha = amount * f.spot.shown * a.shown;
       if (alpha >= 0.02) this.army(a, f, alpha, frame);
     }
+    if (frame.theatre) {
+      this.crisis.names(frame, frame.theatre, at, names, scale, this.letter);
+      ctx.letterSpacing = '0px';
+      this.crisis.flights(ctx, frame, frame.theatre, at, amount, this.font);
+    }
     this.write(frame, at, names, scale, ease);
     ctx.globalAlpha = 1;
   }
 
-  private base(b: Base, { x, y }: Spot, alpha: number, frame: Frame, named: boolean): void {
+  /** World Crisis has many bases of one side: each goes by its own name, once there is room. */
+  private nameOf(b: Base, i: number, { theatre, sim, localNationId }: Frame, scale: number): string {
+    if (theatre) return scale >= CLOSE ? this.crisis.siteAt(theatre, b.x, b.y) : '';
+    if (this.bases.findIndex((o) => o.ownerId === b.ownerId) !== i) return '';
+    return b.ownerId === localNationId ? 'Your base' : `${sim.findPlayer(b.ownerId)?.techTree.country.name ?? 'Enemy'} base`;
+  }
+
+  private base(b: Base, { x, y }: Spot, alpha: number, frame: Frame, text: string): void {
     const { ctx } = this;
     const color = frame.colorOf(b.ownerId);
     const own = b.ownerId === frame.localNationId;
@@ -414,8 +432,7 @@ export class War {
 
     this.marks.push({ x, y, reach: 20, tileX: b.x, tileY: b.y, base: true });
     this.boxes.push(x - 12, y - 12, x + 12, y + 12);
-    if (!named) return;
-    const text = own ? 'Your base' : `${frame.sim.findPlayer(b.ownerId)?.techTree.country.name ?? 'Enemy'} base`;
+    if (!text) return;
     ctx.font = `700 18px ${this.font}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
@@ -479,6 +496,22 @@ export class War {
     this.marks.push({ x, y: top + tall / 2, reach: Math.max(18, wide * 0.65), tileX: a.x, tileY: a.y, base: false });
   }
 
+  private readonly letter: Letter = (text, x, y, size, color, alpha) => {
+    const { ctx, boxes } = this;
+    if (alpha < 0.02) return false;
+    ctx.font = `700 ${size}px ${this.font}`;
+    ctx.letterSpacing = '0.8px';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const words = text.toUpperCase();
+    const half = ctx.measureText(words).width / 2 + 3;
+    if (!clear(boxes, x - half, y - size / 2, x + half, y + size / 2)) return false;
+    boxes.push(x - half, y - size / 2, x + half, y + size / 2);
+    ctx.globalAlpha = alpha;
+    this.lettering(words, x, y, color, 3);
+    return true;
+  };
+
   /** Names fade in as their ground grows large enough to hold them, the largest first, never over a mark. */
   private write(frame: Frame, at: Projector, names: number, scale: number, ease: number): void {
     const { ctx, boxes } = this;
@@ -492,6 +525,7 @@ export class War {
       const sea = name.kind === 'sea';
       const crossing = name.kind === 'crossing';
       const room = name.across * perRadian;
+      if (this.crisis.own.has(name.text.toUpperCase())) continue;
       let wanted = room > (sea ? 40 : 34) || crossing ? 1 : 0;
       if (wanted || l.shown > 0.01) at.at(name.lon, name.lat, 0, spot);
       if (!wanted && l.shown <= 0.01) continue;
@@ -504,7 +538,7 @@ export class War {
       if (!crossing && wide > room * (sea ? 1.05 : 1.45)) wanted = 0;
       if (spot.shown < 0.75 || spot.x < -60 || spot.y < -20 || spot.x > viewW + 60 || spot.y > viewH + 20) wanted = 0;
       const [x0, y0, x1, y1] = [spot.x - wide / 2 - 4, spot.y - size / 2 - 2, spot.x + wide / 2 + 4, spot.y + size / 2 + 2];
-      for (let i = 0; wanted && i < boxes.length; i += 4) if (x0 < boxes[i + 2] && x1 > boxes[i] && y0 < boxes[i + 3] && y1 > boxes[i + 1]) wanted = 0;
+      if (wanted && !clear(boxes, x0, y0, x1, y1)) wanted = 0;
       if (wanted) boxes.push(x0, y0, x1, y1);
       l.shown += (wanted - l.shown) * ease;
       ctx.globalAlpha = names * l.shown * spot.shown * (crossing ? 0.9 : 1);
@@ -530,6 +564,12 @@ export class War {
     this.glows.dispose();
     this.claims.dispose();
   }
+}
+
+/** Whether nothing is drawn yet in this rectangle; `boxes` holds four numbers for each that is taken. */
+function clear(boxes: readonly number[], x0: number, y0: number, x1: number, y1: number): boolean {
+  for (let i = 0; i < boxes.length; i += 4) if (x0 < boxes[i + 2] && x1 > boxes[i] && y0 < boxes[i + 3] && y1 > boxes[i + 1]) return false;
+  return true;
 }
 
 /** The slant of the HUD's plates. */

@@ -8,6 +8,7 @@ import { MUZZLE_REVEAL_ID, SUBTILES_PER_TILE, Visibility, type Entity, type Powe
 import type { EntityId, PlayerId } from '@/shared/types';
 import { relationOf, seesAsOwn } from '../game/relations';
 import { isEntityVisibleTo, type RenderInput, type ShotFx } from '../game/renderer';
+import { CrisisLists, type CrisisFrame } from './crisis';
 import type { DriveState, Frame, FxEvents, OverlayState, Quality, RememberedStructure, ViewState } from './contract';
 
 /** Everything the 2D renderer gets, minus its canvas context. */
@@ -66,6 +67,7 @@ export class FrameBuilder implements Frame {
   readonly units: Entity[] = [];
   readonly structures: Entity[] = [];
   readonly remembered: RememberedStructure[] = [];
+  theatre: CrisisFrame | null = null;
   selection!: ReadonlySet<EntityId>;
   relationColors = false;
   cam!: RenderInput['cam'];
@@ -94,6 +96,7 @@ export class FrameBuilder implements Frame {
   private lastMs = -1;
   private listedTick = -2;
   private listedVis: Uint8Array | null = null;
+  private readonly crisis = new CrisisLists();
   private readonly liveIds = new Set<EntityId>();
 
   constructor(
@@ -152,6 +155,7 @@ export class FrameBuilder implements Frame {
     this.listedVis = vis;
     this.units.length = this.structures.length = this.remembered.length = this.zones.length = this.powers.length = 0;
     liveIds.clear();
+    this.theatre = this.crisis.read(sim, localNationId);
     for (const e of state.entities) {
       if (e.hp <= 0 || !this.sees(e)) continue;
       if (e.kind === 'structure') {

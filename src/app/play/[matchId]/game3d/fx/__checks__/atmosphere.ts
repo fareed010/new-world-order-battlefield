@@ -11,6 +11,7 @@ import { Shimmer } from '../shimmer';
 import type { Stage } from '../stage';
 import './firing';
 import './movers';
+import './flights';
 
 const SIZE = 80;
 const DT = 1 / 30;

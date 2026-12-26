@@ -321,7 +321,8 @@ void main() {
     if ( whose > 0 && whose < 9 ) {
       vec3 tint = claimTints[ whose ];
       float glare = mix( 0.3, 1.0, smoothstep( -0.1, 0.35, high ) );
-      float within = whose == holder ? 1.0 : 0.0;
+      // Its wash thins out towards the edge of the map, where the war ends and the country does not.
+      float within = whose == holder ? smoothstep( 0.0, 9.0, edge ) : 0.0;
       color = mix( color, tint * glare * 0.8, within * ( 0.2 + 0.16 * exp( -claim.y * 2.5 ) ) );
       color = mix( color, ( tint * 1.5 + 0.1 ) * glare, line * 0.9 );
     }

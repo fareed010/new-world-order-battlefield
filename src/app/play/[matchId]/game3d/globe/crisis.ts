@@ -1,0 +1,347 @@
+/**
+ * The wide view of World Crisis, for a commander who looks at the whole theatre at once: whose side every country is on,
+ * the sea lanes and whether they are open, every flight the own side knows of with its trail and its number, and what was
+ * struck. It adds to what war.ts draws and reads Frame.theatre alone.
+ */
+
+import { Color } from 'three';
+import { ZONE_HOME, ZONE_NONE, zonesOf } from '@/config/theatre/zones';
+import { SUBTILES_PER_TILE, Terrain } from '@/engine';
+import type { Frame } from '../contract';
+import type { CrisisFlight, CrisisFrame } from '../crisis';
+import { arcs, flightAt, newPoint, spent, struck } from '../flightPath';
+import { filled, leaning, zoneLines, type ZoneLine } from '../zoneLines';
+import type { Glows } from './glows';
+import { newSpot, type Projector } from './project';
+
+/** Glows all trails together may take. */
+const TRAIL_GLOWS = 420;
+const BLAST_MS = 1600;
+const BURST_MS = 500;
+/** Every so many points of a frontier are enough from up here. */
+const STEP = 6;
+/** Pixels a tile must measure for the names of bases and small countries. */
+export const CLOSE = 3.4;
+
+interface Blast {
+  x: number;
+  y: number;
+  high: number;
+  bornMs: number;
+  big: number;
+}
+interface Country {
+  readonly name: string;
+  readonly zone: string;
+  readonly x: number;
+  readonly y: number;
+  /** Tiles of it on the map. */
+  readonly size: number;
+}
+/** Writes a name; false when there is no room for it. */
+export type Letter = (text: string, x: number, y: number, size: number, color: string, alpha: number) => boolean;
+
+export class CrisisMap {
+  private zones: string[][] = [];
+  private lines: ZoneLine[] = [];
+  private countries: Country[] = [];
+  private leans = '';
+  private readonly last = new Map<number, CrisisFlight>();
+  private blasts: Blast[] = [];
+  private heard = -1;
+  private tick = -1;
+  private readonly point = newPoint();
+  private readonly spot = newSpot();
+  private readonly tint = new Color();
+
+  constructor(
+    private readonly width: number,
+    private readonly height: number,
+  ) {}
+
+  /** Names this map writes itself, in capitals. */
+  readonly own = new Set<string>();
+
+  private open({ state }: Frame, def: CrisisFrame['def']): void {
+    const rows = zonesOf(def.id);
+    const { tiles } = state;
+    const dry = (x: number, y: number) => tiles[y * this.width + x] !== Terrain.Water;
+    this.zones = filled(rows, dry);
+    this.lines = zoneLines(rows, dry);
+    const sums = new Map<string, [number, number, number]>();
+    this.zones.forEach((r, y) =>
+      r.forEach((c, x) => {
+        if (c === ZONE_NONE) return;
+        const s = sums.get(c) ?? [0, 0, 0];
+        s[0] += x + 0.5;
+        s[1] += y + 0.5;
+        s[2]++;
+        sums.set(c, s);
+      }),
+    );
+    const named = [...def.states.map((s) => ({ name: s.name, zone: s.mapChar })), ...def.sides.map((_, i) => ({ name: state.players[i].techTree.country.name, zone: ZONE_HOME[i] }))];
+    for (const n of named) {
+      const s = sums.get(n.zone);
+      if (!s) continue;
+      this.own.add(n.name.toUpperCase());
+      this.countries.push({ ...n, x: s[0] / s[2], y: s[1] / s[2], size: s[2] });
+    }
+    this.countries.sort((a, b) => b.size - a.size);
+  }
+
+  /** Whose friend every tile is, as codes of the claims picture; true when that changed. Alliances are no secret. */
+  chart(frame: Frame, theatre: CrisisFrame, codes: Uint8Array): boolean {
+    if (!this.zones.length) this.open(frame, theatre.def);
+    const key = theatre.states.map((s) => s.grant.join('')).join();
+    if (key === this.leans) return false;
+    this.leans = key;
+    const of = new Map<string, number>();
+    for (let y = 0; y < this.height; y++)
+      for (let x = 0; x < this.width; x++) {
+        const c = this.zones[y][x];
+        if (!of.has(c)) of.set(c, c === ZONE_NONE ? 0 : leaning(c, ZONE_HOME, theatre.def.states, theatre.states) + 1);
+        codes[y * this.width + x] = of.get(c)!;
+      }
+    return true;
+  }
+
+  // -------------------------------------------------------------------------
+  // Light
+  // -------------------------------------------------------------------------
+
+  shine(frame: Frame, theatre: CrisisFrame, at: Projector, glows: Glows, amount: number): void {
+    const { state, nowMs, alpha } = frame;
+    const { spot, point, tint } = this;
+    if (state.tick !== this.tick) this.listen(frame, theatre);
+    const tick = state.tick - 1 + alpha;
+    const flying = theatre.flights.filter((f) => f.phase !== 'ready');
+    const steps = Math.max(3, Math.min(26, Math.floor(TRAIL_GLOWS / Math.max(1, flying.length))));
+    for (const f of flying) {
+      tint.set(frame.colorOf(state.players[f.side].id));
+      const arc = arcs(f.kind);
+      const heft = Math.min(1.5, 0.75 + f.count / 24);
+      const long = Math.max(1, f.legEnd - f.legStart);
+      // An arc shows most of the way it came, the others a short tail.
+      const tail = arc ? long * 0.7 : Math.min(130, long * 0.4);
+      const now = Math.min(tick, f.phase === 'loiter' ? tick : f.legEnd);
+      for (let i = steps - 1; i >= 0; i--) {
+        const t = now - (i / steps) * tail;
+        if (t < f.legStart) continue;
+        flightAt(f, t, Infinity, point);
+        at.tile(point.x, point.z, point.high, spot);
+        const k = amount * spot.shown * (1 - i / steps) ** 1.7;
+        if (k < 0.02) continue;
+        if (i === 0) glows.add(spot.world, (arc ? 17 : 10) * heft, (arc ? 5 : 2) * k + tint.r * 2 * k, (arc ? 3.6 : 1.7) * k + tint.g * 2 * k, (arc ? 2 : 1.5) * k + tint.b * 2 * k);
+        else glows.add(spot.world, (arc ? 8 : 5.5) * heft, (0.35 + tint.r * 2) * k, (0.25 + tint.g * 2) * k, (0.15 + tint.b * 2) * k);
+      }
+    }
+    this.blasts = this.blasts.filter((b) => nowMs - b.bornMs < (b.big ? BLAST_MS : BURST_MS));
+    for (const b of this.blasts) {
+      const t = (nowMs - b.bornMs) / (b.big ? BLAST_MS : BURST_MS);
+      at.tile(b.x, b.y, b.high, spot);
+      const k = amount * spot.shown * (1 - t) ** 2;
+      glows.add(spot.world, (b.big ? 40 + 26 * b.big : 13) * (0.5 + 0.6 * Math.sqrt(t)), 6 * k, (b.big ? 3.2 : 4.6) * k, (b.big ? 1.2 : 3) * k);
+    }
+  }
+
+  private listen(frame: Frame, theatre: CrisisFrame): void {
+    this.tick = frame.state.tick;
+    const { last, blasts } = this;
+    for (const i of theatre.intercepts) {
+      if (i.tick <= this.heard) continue;
+      const f = last.get(i.flightId);
+      const high = f ? flightAt(f, this.tick, Infinity, this.point).high : 1.5;
+      if (i.hit) blasts.push({ x: i.x / SUBTILES_PER_TILE, y: i.y / SUBTILES_PER_TILE, high, bornMs: frame.nowMs, big: 0 });
+    }
+    this.heard = Math.max(this.heard, theatre.intercepts.reduce((a, i) => Math.max(a, i.tick), -1));
+    const here = new Set<number>();
+    for (const f of theatre.flights) {
+      here.add(f.id);
+      const was = last.get(f.id);
+      if (was && was.phase === 'out' && f.phase === 'back' && f.kind === 'strike_jet') this.blast(was, frame.nowMs);
+      last.set(f.id, f);
+    }
+    for (const [id, f] of last) {
+      if (here.has(id)) continue;
+      last.delete(id);
+      if (struck(f, this.tick)) this.blast(f, frame.nowMs);
+    }
+    if (blasts.length > 60) blasts.splice(0, blasts.length - 60);
+  }
+
+  private blast(f: CrisisFlight, nowMs: number): void {
+    this.blasts.push({ x: f.target.x + 0.5, y: f.target.y + 0.5, high: 0, bornMs: nowMs, big: f.kind === 'hypersonic' ? 2.4 : Math.min(2, 0.5 + f.count / 10) });
+  }
+
+  // -------------------------------------------------------------------------
+  // Lines, marks and names
+  // -------------------------------------------------------------------------
+
+  /** What lies on the ground, under the marks of bases and armies. */
+  ground(ctx: CanvasRenderingContext2D, frame: Frame, theatre: CrisisFrame, at: Projector, amount: number, scale: number): void {
+    const { spot } = this;
+    ctx.lineJoin = ctx.lineCap = 'round';
+    for (const pass of [0, 1]) {
+      ctx.beginPath();
+      for (const { points: p } of this.lines) {
+        let pen = false;
+        for (let i = 0; i < p.length; i = i + STEP < p.length || i === p.length - 2 ? i + STEP : p.length - 2) {
+          at.tile(p[i], p[i + 1], 0, spot);
+          if (spot.shown < 0.3) pen = false;
+          else if (pen) ctx.lineTo(spot.x, spot.y);
+          else {
+            ctx.moveTo(spot.x, spot.y);
+            pen = true;
+          }
+        }
+      }
+      ctx.globalAlpha = amount * (pass ? 0.75 : 0.4);
+      ctx.strokeStyle = pass ? '#f4ead0' : '#0a0f16';
+      ctx.lineWidth = pass ? 1.1 : 3;
+      ctx.setLineDash(pass ? [6, 4] : []);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    theatre.def.lanes.forEach((l, i) => {
+      at.tile(l.x + 0.5, l.y + 0.5, 0, spot);
+      const { closed } = theatre.lanes[i];
+      ctx.globalAlpha = amount * spot.shown * 0.95;
+      ctx.lineWidth = 2;
+      const shut = closed[theatre.side];
+      ctx.strokeStyle = shut ? '#ff6a4d' : closed[1 - theatre.side] ? frame.colorOf(frame.state.players[theatre.side].id) : '#9fe3ff';
+      ctx.setLineDash([4, 4]);
+      const r = Math.max(9, l.radius * scale);
+      ctx.beginPath();
+      ctx.arc(spot.x, spot.y, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (!shut) return;
+      const d = r * Math.SQRT1_2;
+      ctx.beginPath();
+      ctx.moveTo(spot.x - d, spot.y - d);
+      ctx.lineTo(spot.x + d, spot.y + d);
+      ctx.stroke();
+    });
+    for (const c of theatre.contacts) this.sign(ctx, at, c.x, c.y, '?', '#ffb648', amount * Math.max(0.35, 1 - (frame.state.tick - c.tick) / 1800));
+    for (const c of theatre.crews) this.sign(ctx, at, c.x, c.y, '+', '#7dffb0', amount);
+  }
+
+  private sign(ctx: CanvasRenderingContext2D, at: Projector, x: number, y: number, text: string, color: string, alpha: number): void {
+    const { spot } = this;
+    at.tile(x + 0.5, y + 0.5, 0, spot);
+    ctx.globalAlpha = alpha * spot.shown;
+    ctx.beginPath();
+    ctx.arc(spot.x, spot.y, 8, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(6,11,18,0.8)';
+    ctx.fill();
+    ctx.strokeStyle = ctx.fillStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.font = '700 13px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, spot.x, spot.y + 0.5);
+  }
+
+  /** Flights over everything else: an arrow where each is, how many, and the way it still has to go. */
+  flights(ctx: CanvasRenderingContext2D, frame: Frame, theatre: CrisisFrame, at: Projector, amount: number, font: string): void {
+    const { spot, point } = this;
+    const tick = frame.state.tick - 1 + frame.alpha;
+    for (const f of theatre.flights) {
+      if (f.phase === 'ready') continue;
+      const color = frame.colorOf(frame.state.players[f.side].id);
+      flightAt(f, tick, Infinity, point);
+      at.tile(point.x, point.z, point.high, spot);
+      const [x, y, shown] = [spot.x, spot.y, spot.shown];
+      if (shown < 0.05) continue;
+      ctx.strokeStyle = color;
+      if (f.phase === 'out') {
+        const span = f.legEnd - f.legStart;
+        const from = Math.max(tick, f.legStart);
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        for (let i = 1; i <= 10; i++) {
+          flightAt(f, from + ((f.legStart + span - from) * i) / 10, Infinity, point);
+          at.tile(point.x, point.z, point.high, spot);
+          ctx.lineTo(spot.x, spot.y);
+        }
+        ctx.globalAlpha = amount * shown * 0.75;
+        ctx.lineWidth = 1.3;
+        ctx.setLineDash([2, 5]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (spent(f.kind) || f.kind === 'strike_jet') {
+          ctx.beginPath();
+          ctx.arc(spot.x, spot.y, 5, 0, Math.PI * 2);
+          ctx.moveTo(spot.x - 8, spot.y);
+          ctx.lineTo(spot.x + 8, spot.y);
+          ctx.moveTo(spot.x, spot.y - 8);
+          ctx.lineTo(spot.x, spot.y + 8);
+          ctx.stroke();
+        }
+      }
+      // Which way it goes on the screen.
+      flightAt(f, Math.min(tick + 4, f.phase === 'loiter' ? Infinity : f.legEnd), Infinity, point);
+      at.tile(point.x, point.z, point.high, spot);
+      const a = Math.atan2(spot.y - y, spot.x - x);
+      const r = f.count >= 12 ? 8 : f.count >= 4 ? 7 : 6;
+      ctx.globalAlpha = amount * shown;
+      ctx.beginPath();
+      for (const [turn, far] of [[0, 1.25], [2.5, 1], [Math.PI, 0.35], [-2.5, 1]]) ctx.lineTo(x + Math.cos(a + turn) * r * far, y + Math.sin(a + turn) * r * far);
+      ctx.closePath();
+      ctx.strokeStyle = 'rgba(6,11,18,0.9)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      if (f.count < 2) continue;
+      ctx.font = `700 14px ${font}`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(4,9,16,0.8)';
+      ctx.strokeText(String(f.count), x + r + 3, y - 6);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(String(f.count), x + r + 3, y - 6);
+    }
+  }
+
+  /** The countries of the theatre with whom they side, and the lanes. The largest first. */
+  names(frame: Frame, theatre: CrisisFrame, at: Projector, names: number, scale: number, write: Letter): void {
+    const { spot } = this;
+    theatre.def.lanes.forEach((l, i) => {
+      at.tile(l.x + 0.5, l.y + 0.5, 0, spot);
+      const { closed } = theatre.lanes[i];
+      const [x, y, alpha] = [spot.x, spot.y + Math.max(9, l.radius * scale) + 10, names * spot.shown];
+      if (closed[theatre.side]) write(`${l.name} closed to us`, x, y, 15, '#ff9a80', alpha);
+      else if (closed[1 - theatre.side]) write(`${l.name} closed to them`, x, y, 15, '#bdeaff', alpha);
+      else if (scale >= CLOSE) write(l.name, x, y, 15, '#bdeaff', alpha);
+    });
+    for (const c of this.countries) {
+      if (Math.sqrt(c.size) * scale < 34) continue;
+      at.tile(c.x, c.y, 0, spot);
+      const side = leaning(c.zone, ZONE_HOME, theatre.def.states, theatre.states);
+      const home = ZONE_HOME.includes(c.zone);
+      const alpha = names * spot.shown;
+      const [x, y] = [spot.x, spot.y];
+      if (!write(c.name, x, y, Math.sqrt(c.size) * scale > 170 ? 21 : 17, '#f6f8fb', alpha) || home) continue;
+      const text = side < 0 ? 'Neutral' : side === theatre.side ? 'With us' : 'Against us';
+      write(text, x, y + 17, 14, side < 0 ? '#d8d2c0' : `#${this.tint.set(frame.colorOf(frame.state.players[side].id)).lerp(WHITE, 0.45).getHexString()}`, alpha);
+    }
+  }
+
+  /** The base that stands at a tile, by name. */
+  siteAt(theatre: CrisisFrame, x: number, y: number): string {
+    let [best, name] = [7, ''];
+    for (const s of theatre.def.sites) {
+      const d = Math.hypot(s.x + 1 - x, s.y + 1 - y);
+      if (d < best) [best, name] = [d, s.name];
+    }
+    return name;
+  }
+}
+
+const WHITE = new Color(1, 1, 1);

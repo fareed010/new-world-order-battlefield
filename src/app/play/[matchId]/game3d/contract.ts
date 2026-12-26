@@ -7,6 +7,7 @@
  * grows clockwise seen from above, so a mesh modelled facing +X is turned with `rotation.y = -yaw`.
  */
 
+import type { CrisisFrame } from './crisis';
 import type { Color, Object3D, PerspectiveCamera, Quaternion, Scene, Texture, Vector3, WebGLRenderer } from 'three';
 import type { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import type { Entity, PowerEvent, PowerZone, SimState, Simulation } from '@/engine';
@@ -143,6 +144,8 @@ export interface Frame {
   readonly structures: readonly Entity[];
   /** Enemy structures as last seen, under fog now: draw them dimmed and still. */
   readonly remembered: readonly RememberedStructure[];
+  /** World Crisis as the local side knows it; null in any other match. */
+  readonly theatre: CrisisFrame | null;
   /** Whether the local nation sees this live entity. */
   sees(e: Readonly<Entity>): boolean;
   /** Whether the tile under this world point is visible. */
