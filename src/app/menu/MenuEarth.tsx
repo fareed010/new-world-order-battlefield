@@ -50,6 +50,7 @@ export function CrisisEarth() {
         nation={crisisCountry(choice)}
         battlefield={def.mapId}
         facing={battlefieldAt(def.mapId)}
+        closed
         rivals={[def.sides[choice.side === 0 ? 1 : 0].countryId]}
         onNation={(id) => {
           const side = def.sides.findIndex((q) => q.countryId === id);

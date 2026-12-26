@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
+import { mutedStore, toggleMuted } from '@/lib/muted';
 import SlotGlyph from '@/app/components/SlotGlyph';
 import { CHAT_MAX_LENGTH, type ChatChannel, type ChatMessage, type LobbyPlayer, type LobbyState } from '@/shared/types';
-import { chatChannels, lineChannelLabel, lineKey, type ChannelVM } from '../model';
+import { chatChannels, lineChannelLabel, lineKey, mutable, type ChannelVM } from '../model';
 import { lobbyActions, useLobbySession } from '../useLobbyActions';
 import Panel from '../ui/Panel';
 import Button from '../ui/Button';
@@ -103,6 +104,11 @@ export default function CommsPanel({
   const [dmMenuRight, setDmMenuRight] = useState(false);
   const dmMenuRef = useRef<HTMLSpanElement>(null);
   useDismiss(dmMenu, () => setDmMenu(false), dmMenuRef);
+  const muted = useSyncExternalStore(mutedStore.subscribe, mutedStore.get, () => mutedStore.initial);
+  const people = mutable(lobby, self);
+  const [muteMenu, setMuteMenu] = useState(false);
+  const muteMenuRef = useRef<HTMLSpanElement>(null);
+  useDismiss(muteMenu, () => setMuteMenu(false), muteMenuRef);
   const [atBottom, setAtBottom] = useState(true);
   const [idWhenScrolledUp, setIdWhenScrolledUp] = useState(0);
   const listRef = useRef<HTMLOListElement>(null);
@@ -246,6 +252,40 @@ export default function CommsPanel({
             )}
           </span>
         )}
+        {people.length > 0 && (
+          <span ref={muteMenuRef} className="relative ml-auto">
+            <button
+              type="button"
+              aria-haspopup="true"
+              aria-expanded={muteMenu}
+              onClick={() => setMuteMenu((m) => !m)}
+              className="flex min-h-[44px] items-center gap-1 rounded-sm px-2.5 text-[13px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-strong)]"
+            >
+              Mute <span aria-hidden>▾</span>
+            </button>
+            {muteMenu && (
+              <ul style={{ width: DM_MENU_PX }} className="absolute right-0 top-11 z-20 max-h-[50dvh] max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-sm border border-[var(--line-strong)] bg-[var(--panel-solid)] p-1 shadow-xl">
+                {people.map((name, i) => {
+                  const on = muted.includes(name);
+                  return (
+                    <li key={name}>
+                      <button
+                        type="button"
+                        autoFocus={i === 0}
+                        aria-pressed={on}
+                        onClick={() => toggleMuted(name)}
+                        className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-sm px-3 text-left text-sm text-[var(--text)] hover:bg-[var(--panel-raised)]"
+                      >
+                        <span className="min-w-0 truncate">{name}</span>
+                        <span className={`shrink-0 text-[13px] font-semibold ${on ? 'text-[var(--ok)]' : 'text-[var(--err)]'}`}>{on ? 'Unmute' : 'Mute'}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </span>
+        )}
       </div>
       {!self?.countryId && <p className="text-[13px] text-[var(--text-muted)]">Join a nation to use nation and direct channels.</p>}
 
@@ -290,10 +330,13 @@ export default function CommsPanel({
                 <span className="mr-1.5 text-[12px] tabular-nums text-[var(--text-muted)]">{timeOf(m.serverTime)}</span>
                 <span className={`mr-1.5 rounded border px-1 text-[12px] font-semibold ${TAG_TONE[tag.tone]}`}>{tag.tag}</span>
                 {sender && sender.slot >= 0 && <SlotGlyph slot={sender.slot} size={11} className="mr-1 align-[-1px]" />}
-                <span className="font-semibold text-[var(--text-strong)]">
-                  {m.name}
-                  {m.fromId === self?.id ? ' (you)' : ''}:
-                </span>{' '}
+                {m.fromId === self?.id ? (
+                  <span className="font-semibold text-[var(--text-strong)]">{m.name} (you):</span>
+                ) : (
+                  <button type="button" title={`Mute ${m.name}`} onClick={() => setMuteMenu(true)} className="font-semibold text-[var(--text-strong)] hover:underline">
+                    {m.name}:
+                  </button>
+                )}{' '}
                 <span className="text-[var(--text)]">{m.text}</span>
               </li>
             );

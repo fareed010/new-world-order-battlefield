@@ -16,6 +16,7 @@ import {
   type RoomDiplomacy,
   type RoomSettings,
 } from '@/shared/types';
+import { getTheatre } from '@/config/theatre';
 import { CHAIR_TITLES } from '@/config/theatre/chairs';
 import { ROLE_MINING, ROLE_ORDER, ROLE_PRESIDENT, ROLE_TITLES, maxClaimable } from '@/shared/roles';
 import {
@@ -672,6 +673,9 @@ export function chatChannels(lobby: LobbyState, self: LobbyPlayer | null): Chann
   return out;
 }
 
+/** Everybody else in the room, whether he has spoken or not: each can be muted. */
+export const mutable = (lobby: LobbyState, self: LobbyPlayer | null): string[] => [...new Set(lobby.players.filter((p) => p.id !== self?.id).map((p) => p.name))];
+
 /** The nation a chat line was sent from (by its sender's seat), if known. */
 export function senderNation(msg: ChatMessage, lobby: LobbyState): CountryId | null {
   return lobby.players.find((p) => p.id === msg.fromId)?.countryId ?? null;
@@ -848,6 +852,8 @@ export interface EarthSides {
   leaders: Partial<Record<CountryId, string>>;
   /** Longitude and latitude. */
   facing: readonly [number, number];
+  /** Nobody else can come: the other nations keep their names to themselves. */
+  closed: boolean;
 }
 
 /** Degrees north or south the briefing's Earth looks from at most. */
@@ -855,6 +861,17 @@ const MOST_TILT = 45;
 
 export function earthSides(lobby: LobbyState, playerId: PlayerId | null): EarthSides {
   const mine = me(lobby, playerId)?.countryId ?? null;
+  const { theatre } = lobby.settings;
+  if (theatre) {
+    // Both sides are there from the start, with or without people.
+    const both = getTheatre(theatre).sides.map((s) => s.countryId);
+    const lead = (id: CountryId) => {
+      const people = nationSeats(lobby, id);
+      const first = id === mine ? 'You' : (people[0]?.name ?? 'Bots');
+      return people.length > 1 ? `${first} +${people.length - 1}` : first;
+    };
+    return { mine, rivals: both.filter((id) => id !== mine), allies: [], leaders: Object.fromEntries(both.map((id) => [id, lead(id)])), facing: battlefieldAt(lobby.settings.mapId), closed: true };
+  }
   const taken = [...slotOrder(lobby).map((n) => n.countryId), ...projectedAiSlots(lobby).keys()];
   const others = taken.filter((id) => id !== mine);
   const leaders: EarthSides['leaders'] = {};
@@ -878,7 +895,7 @@ export function earthSides(lobby: LobbyState, playerId: PlayerId | null): EarthS
   // From over a pole nobody knows the continents.
   const lat = Math.max(-MOST_TILT, Math.min(MOST_TILT, Math.atan2(sum[2], level) / D));
   const facing = level < 0.01 ? battlefieldAt(mapId) : ([Math.atan2(sum[1], sum[0]) / D, lat] as const);
-  return { mine, rivals: others.filter((id) => deployRelation(lobby, mine, id) === 'enemy'), allies: others.filter((id) => deployRelation(lobby, mine, id) === 'ally'), leaders, facing };
+  return { mine, rivals: others.filter((id) => deployRelation(lobby, mine, id) === 'enemy'), allies: others.filter((id) => deployRelation(lobby, mine, id) === 'ally'), leaders, facing, closed: false };
 }
 
 const BLOC_DISCLAIMER_BASE = 'Starting alignment loosely based on present-day agreements; not a judgement.';

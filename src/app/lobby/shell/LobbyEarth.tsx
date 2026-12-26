@@ -39,6 +39,7 @@ export default function LobbyEarth({ lobby, playerId, frozen }: { lobby: LobbySt
         allies={sides.allies}
         leaders={sides.leaders}
         facing={sides.facing}
+        closed={sides.closed}
         onNation={join}
         onBattlefield={() => undefined}
       />

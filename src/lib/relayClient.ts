@@ -53,6 +53,7 @@ import {
 } from '@/shared/types';
 import { MARK_TEXT, type QuickId } from '@/shared/talk';
 import { SIM_CONTENT_HASH, matchesContentHash } from '@/shared/contentHash';
+import { isMuted, mutedStore } from './muted';
 
 export type RelayStatus = 'idle' | 'connecting' | 'open' | 'closed';
 
@@ -111,6 +112,11 @@ export type ChatLine = ChatMessage & {
   receivedAt: number;
   /** A map ping's system line: the pinged tile, so the line can take the player there. */
   pingAt?: { x: number; y: number };
+  /** Who marked the map, the words for it, how often, and when last (receivedAt stays that of the first). */
+  pingBy?: PlayerId;
+  pingSays?: string;
+  pingTimes?: number;
+  pingLast?: number;
 };
 
 /** A received map ping, stamped with the local receive time (performance.now) for fading. */
@@ -123,6 +129,10 @@ export const MAX_PINGS = 8;
 export const PING_TTL_MS = 6000;
 /** Identical pings (same sender and tile) this close together are one ping sent on several channels. */
 const PING_DEDUPE_MS = 1500;
+/** Marks of one person with one meaning, this close together, are one line of the talk. */
+const PING_LINE_MS = 15_000;
+/** Marks of one person on the map at once: the newest. */
+const PINGS_A_PERSON = 2;
 /** Extra window on the mirrored chat limit: lines sent just over 5 s apart can arrive closer together. */
 const CHAT_JITTER_MS = 600;
 
@@ -427,6 +437,12 @@ export class RelayClient {
     this.uplinkSlowAfterMs = opts.uplinkSlowAfterMs ?? UPLINK_SLOW_AFTER_MS;
     this.uplinkSlowMaxMs = opts.uplinkSlowMaxMs ?? UPLINK_SLOW_MAX_MS;
     this.uplinkDelayMs = this.uplinkRetryMinMs;
+    // Whoever is muted now is silent at once: what he said and marked goes as well.
+    mutedStore.subscribe(() => {
+      const { chat, pings } = this.snapshot;
+      const heard = { chat: chat.filter((l) => !this.silenced(l.pingBy ?? l.fromId, l.name)), pings: pings.filter((p) => !this.silenced(p.fromId, p.name)) };
+      if (heard.chat.length < chat.length || heard.pings.length < pings.length) this.update(heard);
+    });
   }
 
   // --- keep the uplink (hub pages) ---
@@ -565,6 +581,11 @@ export class RelayClient {
   getSnapshot = (): RelaySnapshot => this.snapshot;
 
   getServerSnapshot = (): RelaySnapshot => EMPTY;
+
+  /** Somebody this player does not want to hear: nothing of him reaches the snapshot, so no list, marker, count or sound knows of it. */
+  private silenced(id: PlayerId | null, name: string): boolean {
+    return id !== null && id !== this.snapshot.playerId && isMuted(name);
+  }
 
   private update(patch: Partial<RelaySnapshot>) {
     if ('match' in patch) {
@@ -1500,6 +1521,7 @@ export class RelayClient {
         }
         break;
       case 'CHAT_MESSAGE': {
+        if (this.silenced(msg.fromId, msg.name)) break;
         // A system line about this seat ('X reconnected', 'X is back and catching up'): the player has
         // its own banners for that (playtest 10: it read its own events in the third person).
         if (msg.fromId === null && msg.aboutId !== undefined && msg.aboutId === this.snapshot.playerId) break;
@@ -1525,18 +1547,31 @@ export class RelayClient {
       }
       case 'MAP_PING': {
         // Render-only (M2.8): a marker for a few seconds, plus a system line in the chat.
-        if (!this.snapshot.match) break;
+        if (!this.snapshot.match || this.silenced(msg.fromId, msg.name)) break;
         const at = performance.now();
         // An allied ping arrives once per ally channel: keep the first copy only.
         if (this.snapshot.pings.some((p) => p.name === msg.name && p.x === msg.x && p.y === msg.y && at - p.receivedAt < PING_DEDUPE_MS)) break;
-        const pings = [...this.snapshot.pings.filter((p) => at - p.receivedAt < PING_TTL_MS), { ...msg, receivedAt: at }].slice(-MAX_PINGS);
+        const live = this.snapshot.pings.filter((p) => at - p.receivedAt < PING_TTL_MS);
+        const his = live.filter((p) => p.fromId === msg.fromId).slice(1 - PINGS_A_PERSON);
+        const pings = [...live.filter((p) => p.fromId !== msg.fromId || his.includes(p)), { ...msg, receivedAt: at }].slice(-MAX_PINGS);
+        const receivedAt = this.localTimeOf(msg.serverTime);
+        const says = msg.mark && msg.mark !== 'look' ? `${msg.name}: ${MARK_TEXT[msg.mark].toLowerCase()}` : `${msg.name} marked the map${typeof msg.channel === 'object' ? ' for the alliance' : ''}`;
+        const same = this.snapshot.chat.findLast((l) => l.pingBy === msg.fromId && l.pingSays === says && receivedAt - (l.pingLast ?? l.receivedAt) < PING_LINE_MS);
+        if (same) {
+          const times = (same.pingTimes ?? 1) + 1;
+          const again: ChatLine = { ...same, text: `${says} (${times} times)`, pingTimes: times, pingLast: receivedAt, pingAt: { x: msg.x, y: msg.y } };
+          this.update({ pings, chat: this.snapshot.chat.map((l) => (l === same ? again : l)) });
+          break;
+        }
         const line: ChatLine = {
-          receivedAt: this.localTimeOf(msg.serverTime),
+          receivedAt,
           type: 'CHAT_MESSAGE',
           id: -++this.localLineId,
           fromId: null,
           name: msg.name,
-          text: msg.mark && msg.mark !== 'look' ? `${msg.name}: ${MARK_TEXT[msg.mark].toLowerCase()}` : `${msg.name} marked the map${typeof msg.channel === 'object' ? ' for the alliance' : ''}`,
+          text: says,
+          pingBy: msg.fromId,
+          pingSays: says,
           serverTime: msg.serverTime,
           channel: msg.channel,
           pingAt: { x: msg.x, y: msg.y },

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import MenuMusic from '@/app/audio/MenuMusic';
 import { SpeakerIcon } from '@/app/audio/AudioMixer';
-import { turnSoundOn } from '@/app/audio/settings';
+import { muteSound, turnSoundOn } from '@/app/audio/settings';
 import NationEmblem from '@/app/components/NationEmblem';
 import { warmBattle } from '@/app/earth/warm';
 import { theatreName } from '@/app/home/feedFormat';
@@ -73,10 +73,17 @@ export default function MainMenu() {
     if (stage === 'menu' && !panel && at?.contains(root.current)) root.current?.querySelector<HTMLElement>('[data-lit="true"]')?.focus({ preventScroll: true });
   }, [stage, panel]);
 
-  const enter = () => menuSeen.set(true);
+  const enter = () => {
+    turnSoundOn();
+    menuSeen.set(true);
+  };
+  const enterQuietly = () => {
+    muteSound();
+    menuSeen.set(true);
+  };
   const play = () => flight.launch(playVsAiUrl);
   const device = useSteering(root, {
-    anyKey: stage === 'title' ? enter : null,
+    anyKey: stage === 'title' ? () => (document.activeElement?.matches('[data-quiet]') ? enterQuietly() : enter()) : null,
     back: () => {
       if (isBusy(quickPlayStore.getSnapshot().state)) cancelQuickPlay();
       else if (panel) closePanel();
@@ -172,7 +179,7 @@ export default function MainMenu() {
         </nav>
         <MissionCard {...flight} />
       </div>
-      {stage !== 'menu' && <Title onStart={enter} device={device} />}
+      {stage !== 'menu' && <Title onStart={enter} onQuiet={enterQuietly} device={device} />}
       {panel === 'crisis' && <CrisisPanel {...flight} />}
       {panel === 'campaign' && <CampaignPanel {...flight} />}
       {panel === 'multiplayer' && <MultiplayerPanel />}
@@ -189,23 +196,16 @@ export default function MainMenu() {
 }
 
 /** The first visit's moment: the logo over the scene, and any key. */
-function Title({ onStart, device }: { onStart: () => void; device: Device }) {
+/** The first press starts the menu with its sound: a browser plays none before it. */
+function Title({ onStart, onQuiet, device }: { onStart: () => void; onQuiet: () => void; device: Device }) {
   return (
     <div className="menu-title">
       <button type="button" data-sfx="confirm" onClick={onStart} className="menu-start">
         <span className="any-pointer-coarse:hidden">{device === 'pad' ? 'Press any button' : 'Press any key'}</span>
         <span className="hidden any-pointer-coarse:inline">Tap to start</span>
       </button>
-      <button
-        type="button"
-        data-sfx="none"
-        onClick={() => {
-          turnSoundOn();
-          onStart();
-        }}
-        className="menu-start-sound"
-      >
-        <SpeakerIcon muted={false} className="h-4 w-4" /> Start with sound
+      <button type="button" data-sfx="none" data-quiet onClick={onQuiet} className="menu-start-sound">
+        <SpeakerIcon muted className="h-4 w-4" /> Start without sound
       </button>
     </div>
   );

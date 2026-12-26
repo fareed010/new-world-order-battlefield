@@ -126,6 +126,10 @@ export function turnSoundOn(): void {
   updateBus('master', { muted: false, ...(m.volume === 0 ? { volume: DEFAULT_SETTINGS.master.volume } : {}) });
 }
 
+export function muteSound(): void {
+  updateBus('master', { muted: true });
+}
+
 export function getPlayInBackground(): boolean {
   load();
   return background;

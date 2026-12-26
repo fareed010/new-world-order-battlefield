@@ -17,6 +17,7 @@ import { PLAYABLE_COUNTRY_IDS, isCountryId } from '@/config/countries';
 import {
   leaveDestination,
   chatChannels,
+  mutable,
   claimOptions,
   commandSubState,
   joinAvailability,
@@ -299,6 +300,7 @@ for (let seats = 1; seats <= 4; seats++) {
   const a = player('a', { countryId: 'usa', slot: 0, order: 0 });
   const b = player('b', { countryId: 'china', slot: 1, order: 0 });
   const l = lobby([a, b]);
+  check(mutable(l, l.players[0]).length === l.players.length - 1 && !mutable(l, l.players[0]).includes(l.players[0].name), 'everybody else in the room can be muted');
   const ch = chatChannels(l, l.players[0]).map((c) => c.key);
   check(JSON.stringify(ch) === JSON.stringify(['all', 'nation', 'to:china']), `channels ${ch.join(',')}`);
   check(chatChannels(l, player('z')).length === 1, 'no nation: only All');
@@ -620,6 +622,8 @@ for (let seats = 1; seats <= 4; seats++) {
   check(s.mine === 'usa' && s.rivals.join() === 'iran' && s.allies.join() === 'uk', 'earth: mine, rivals and allies as the match will start');
   check(s.leaders.usa === 'You' && s.leaders.iran === 'B +1' && s.leaders.uk === 'AI', 'earth: each nation lit names who leads it');
   check(near(s.facing, battlefieldAt('aus')) > 0.1, 'earth: the battlefield is on the near side, however far the nations are');
+  const war = earthSides(lobby([player('a', { countryId: 'usa' })], {}, { mapId: 'gulf', theatre: 'gulf' }), 'a');
+  check(war.closed && war.mine === 'usa' && war.rivals.join() === 'iran' && war.leaders.iran === 'Bots', `earth: a crisis shows both sides, also the one without people: ${JSON.stringify(war)}`);
   const undecided = earthSides(l, 'd');
   check(undecided.mine === null && undecided.rivals.length === 3, 'earth: nations light up for a commander who has none yet');
   const empty = earthSides(lobby([player('a')], {}, { mapId: 'world' }), 'a');

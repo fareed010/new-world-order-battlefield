@@ -44,6 +44,8 @@ interface Props {
   leaders?: Readonly<Partial<Record<CountryId, string>>>;
   /** What to turn to instead of the nation or the battlefield. */
   facing?: readonly [number, number];
+  /** Only those who march have a name on it. */
+  closed?: boolean;
   onNation: (id: CountryId) => void;
   onBattlefield: (id: MapId) => void;
   battles?: readonly FeedBattle[];
@@ -58,7 +60,7 @@ interface Props {
  * The real Earth as a chooser: your nation in gold, its rivals in red, its allies in green, and their ways to the battlefield. A pointer
  * shortcut only: the same choices are buttons beside it. Where it cannot be drawn the flat globe stands in.
  */
-export default function WarEarth({ mode, nation, battlefield, rivals: against, allies: beside = NOBODY, leaders, facing, onNation, onBattlefield, battles = [], stops = NOWHERE, box, className }: Props) {
+export default function WarEarth({ mode, nation, battlefield, rivals: against, allies: beside = NOBODY, leaders, facing, closed = false, onNation, onBattlefield, battles = [], stops = NOWHERE, box, className }: Props) {
   // Two AI nations may lead the same country.
   const rivals = [...new Set(against)].filter((id) => id !== nation);
   const allies = [...new Set(beside)].filter((id) => id !== nation && !rivals.includes(id));
@@ -143,7 +145,7 @@ export default function WarEarth({ mode, nation, battlefield, rivals: against, a
       flatIn,
     );
   const fought = new Set(battles.filter((b) => b.phase === 'in_game').map((b) => b.mapId));
-  const nations: CountryId[] = [...marching.map((m) => m.id), ...PLAYABLE_NATION_ORDER.filter((id) => !marching.some((m) => m.id === id))];
+  const nations: CountryId[] = [...marching.map((m) => m.id), ...(closed ? [] : PLAYABLE_NATION_ORDER.filter((id) => !marching.some((m) => m.id === id)))];
   const here = (s: EarthStop) => battlefield !== WORLD_MAP_ID && s.at === battlefieldAt(battlefield);
   const tour = [...stops].sort((a, b) => Number(here(b)) - Number(here(a)));
   const fields = [...FIELDS].sort((a, b) => Number(b.id === battlefield) - Number(a.id === battlefield));

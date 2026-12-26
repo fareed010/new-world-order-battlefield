@@ -424,6 +424,19 @@ function peace(c: Crisis): Panel {
   };
 }
 
+/** People without a row of their own among the chairs: friends without a chair, and the people of the enemy. Everybody can be muted here. */
+const others = (c: Crisis): Row[] =>
+  c.sim.state.seats
+    .filter((s) => s.kind === 'human' && s.active && s.id !== c.seatId && (s.nationIndex !== c.side || s.roles === 0))
+    .map((s) => ({
+      id: `p${s.id}`,
+      title: s.name,
+      note: s.nationIndex === c.side ? 'on your side, without a chair' : `plays for ${c.sim.state.players[s.nationIndex]?.name ?? 'the enemy'}`,
+      tone: 'dim',
+      acts: [muteAct(s.name)],
+    }));
+const muteAct = (name: string): RowAct => ({ id: 'mute', label: isMuted(name) ? 'Unmute' : 'Mute', act: { do: 'mute', name } });
+
 /** The eight chairs: who sits there, what is asked of them, and what one can do about it. */
 function cabinet(c: Crisis): Panel {
   const own = CHAIR_ORDER.filter((b) => holds(c, b)).length;
@@ -431,7 +444,7 @@ function cabinet(c: Crisis): Panel {
     kind: 'cabinet',
     title: 'Cabinet',
     note: 'Ask a chair for help, or take one from a bot',
-    rows: CHAIR_ORDER.map((chair): Row => {
+    rows: [...CHAIR_ORDER.map((chair): Row => {
       const q = c.view.chairs.find((o) => o.chair === chair);
       const mine = holds(c, chair);
       const open = c.view.requests.find((r) => r.chair === chair);
@@ -452,11 +465,11 @@ function cabinet(c: Crisis): Panel {
             : []
           : [
               { id: 'ask', label: ask ? ASK_WORDS[ask].button : 'Ask', off: no, act: cmd({ type: 'ASK_CHAIR', chair, ask: ask ?? 'cover', target: { ...c.look } }, `Asked ${CHAIR_SHORT[chair]}`) },
-              ...(q && !q.bot ? [{ id: 'mute', label: isMuted(q.name) ? 'Unmute' : 'Mute', act: { do: 'mute' as const, name: q.name } }] : []),
+              ...(q && !q.bot ? [muteAct(q.name)] : []),
               ...(q?.bot ? [{ id: 'take', label: 'Take', tone: 'main' as const, act: cmd({ type: 'CLAIM_VACANT_ROLE', role: chair }) }] : []),
             ],
       };
-    }),
+    }), ...others(c)],
   };
 }
 

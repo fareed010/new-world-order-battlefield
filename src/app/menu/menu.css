@@ -571,7 +571,26 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   color: var(--ink);
 }
 
-/* The chairs of a crisis room. */
+/* The chairs of a crisis room: on a low screen all eight and the talk still fit without scrolling. */
+@media (min-width: 1024px) and (max-height: 860px) {
+  .lobby .crisis-side {
+    gap: 6px;
+    padding: 8px 12px 10px;
+  }
+  .lobby .crisis-side .menu-name {
+    font-size: 24px;
+  }
+  .lobby .crisis-side ul {
+    gap: 3px;
+  }
+  .lobby .crisis-side .menu-entry {
+    min-height: 34px;
+    padding-block: 2px 3px;
+  }
+  .lobby .crisis-side .menu-entry-name {
+    font-size: 18px;
+  }
+}
 .lobby .crisis-mine {
   background: linear-gradient(90deg, var(--cta) 0 6px, transparent 6px), rgba(242, 181, 68, 0.24);
 }

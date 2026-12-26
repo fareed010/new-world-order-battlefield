@@ -24,6 +24,7 @@ import { type ClientMessage, type ServerMessage } from '@/shared/types';
 import { createRelay, DISCONNECT_GRACE_MS, PARKED_HOLD_MS, type Relay, type RelayConnection, type RelayOptions } from '../../../server/relay';
 import { SOCKET_OPEN, type RelaySocket } from '../../../server/socket';
 import { RelayClient, getRelay, loadRejoin, type RegroupFailure } from '../relayClient';
+import { toggleMuted } from '../muted';
 import { askBeforeJoinLeaves, quickPlay } from '../quickPlay';
 import { readFileSync } from 'node:fs';
 import { join as joinPath } from 'node:path';
@@ -441,6 +442,38 @@ async function main() {
     await settle();
     assert(b.getSnapshot().pings.length === 1, 'a nation ping does not reach another nation');
     assert(a.getSnapshot().pings.some((p) => p.x === 7 && p.y === 8), 'the sender sees its own nation ping');
+    // More marks of one person: one line that counts, and only his newest two on the map.
+    a.sendMapPing(8, 8, 'all');
+    a.sendMapPing(9, 9, 'all');
+    await settle();
+    const marks = b.getSnapshot().chat.filter((l) => l.pingAt);
+    assert(marks.length === 1 && marks[0].text === 'A marked the map (3 times)' && marks[0].pingAt!.x === 9, `one line for all marks of one person (got ${JSON.stringify(marks.map((l) => l.text))})`);
+    assert(b.getSnapshot().pings.length === 2 && b.getSnapshot().pings.every((p) => p.x >= 8), 'two marks of one person at most');
+  });
+
+  await test('a muted person is not heard: no chat line, no mark on the map, no count for a sound; what he said is gone at once', async () => {
+    const { a, b } = await startMatch();
+    a.sendChat('one', 'all');
+    a.sendMapPing(1, 1, 'all');
+    await settle();
+    const before = b.getSnapshot().chat.length;
+    assert(b.getSnapshot().chat.some((l) => l.text === 'one') && b.getSnapshot().pings.length === 1, 'heard while he is not muted');
+    toggleMuted('A');
+    try {
+      assert(!b.getSnapshot().chat.some((l) => l.name === 'A') && b.getSnapshot().pings.length === 0, `muted, his lines and marks go (${before} before, ${b.getSnapshot().chat.length} after)`);
+      const quiet = b.getSnapshot().chat.at(-1)?.id;
+      a.sendChat('two', 'all');
+      a.sendMapPing(2, 2, 'all');
+      a.sendMapPing(3, 3, 'all');
+      await settle();
+      assert(b.getSnapshot().chat.at(-1)?.id === quiet && b.getSnapshot().pings.length === 0, 'nothing new of him arrives');
+      assert(a.getSnapshot().chat.some((l) => l.text === 'two') && a.getSnapshot().pings.length === 2, 'he himself notices nothing');
+    } finally {
+      toggleMuted('A');
+    }
+    a.sendChat('three', 'all');
+    await settle();
+    assert(b.getSnapshot().chat.at(-1)?.text === 'three', 'and he is heard again afterwards');
   });
 
   /**

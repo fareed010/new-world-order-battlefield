@@ -31,6 +31,9 @@ export const OP_LINES: Readonly<Record<string, readonly [worked: Say, failed: Sa
   trace: [({ name, where }) => `We found launchers ${name ? `near ${name}` : where}`, () => 'We listened and found no launcher'],
   influence: [() => 'Our friends next door speak for us now', () => 'Our people next door were turned away'],
   decoy: [({ where }) => `The false launcher stands ${where}`, ({ where }) => `The false launcher ${where} was not finished`],
+  confirm: [({ where }) => `We know exactly where it is ${where}: strike now`, ({ where }) => `There was nothing ${where}`],
+  guide: [({ name }) => `Our team guides strikes onto ${name ?? 'their base'}`, () => 'Our team could not guide the strike'],
+  alert: [({ where }) => `Our batteries are on alert ${where}`, () => 'The alert came too late'],
   counter_spy: [() => 'Our bases are guarded against spies', () => 'The guard against spies came too late'],
 };
 const op = (t: Told, failed: 0 | 1): string => `${OP_LINES[t.id]?.[failed](t) ?? (failed ? `The operation ${t.where} failed` : `The operation ${t.where} worked`)}.`;

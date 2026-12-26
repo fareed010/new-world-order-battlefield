@@ -273,6 +273,21 @@ check(movedShares([25, 25, 25, 25, 0, 0], 0, 1) === null && movedShares([20, 20,
   check(/closed its bases to us: goodwill is only 21/.test(w.step(at(0, 21), news('grant_lost'))[0]?.text ?? ''), 'bases that closed');
 }
 
+// Every other person in the match can be muted from the cabinet: friends in a chair and without one, and the enemy's people.
+{
+  const people = [
+    { id: 'me', name: 'Ann', countryId: DEF.sides[0].countryId, chairs: CHAIR_AIR },
+    { id: 'p2', name: 'Ben', countryId: DEF.sides[0].countryId, chairs: CHAIR_NAVY },
+    { id: 'p3', name: 'Cho', countryId: DEF.sides[0].countryId, chairs: 0 },
+    { id: 'p4', name: 'Dee', countryId: DEF.sides[1].countryId, chairs: CHAIR_PRESIDENT },
+    { id: 'p5', name: 'Eli', countryId: DEF.sides[1].countryId, chairs: 0 },
+  ];
+  const sim = new Simulation(matchConfigFor({ def: DEF, matchId: 'MUTE', matchSeed: 1, tickRateHz: 20, inputDelayTicks: 1, people }));
+  const rows = panelOf(crisisFor(sim, 'me', CHAIR_AIR, { x: 10, y: 10 })!, 'cabinet').rows;
+  const can = rows.flatMap((r) => (r.acts ?? []).flatMap((a) => (a.act.do === 'mute' ? [a.act.name] : []))).sort();
+  check(can.join() === 'Ben,Cho,Dee,Eli', `who can be muted: ${can.join()}`);
+}
+
 // A list keeps its order while it is open; with a weapon in hand it begins with what that weapon reaches.
 {
   const t = table(0, CHAIR_PRESIDENT);

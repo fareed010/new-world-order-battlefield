@@ -30,7 +30,7 @@ function Side({ countryId, lobby, self, busy }: SideProps) {
     lobbyActions.claimRoles(chair);
   };
   return (
-    <section aria-label={countryName(countryId)} className="lobby-plate">
+    <section aria-label={countryName(countryId)} className="lobby-plate crisis-side">
       <h2 className="menu-name flex items-center gap-3">
         <NationEmblem nation={countryId} size={34} />
         {countryName(countryId)}
@@ -91,7 +91,7 @@ export default function CrisisRoom({ lobby, playerId, chat, connected }: { lobby
         </div>
         <div className="pointer-events-auto flex min-w-0 flex-col gap-3 lg:col-start-3 lg:overflow-y-auto">
           <Side countryId={right.countryId} lobby={lobby} self={self} busy={busy} />
-          <div className="flex min-h-[240px] min-w-0 flex-1 flex-col">
+          <div className="flex min-h-[240px] min-w-0 flex-1 lg:min-h-[190px] flex-col">
             <CommsPanel chat={chat} lobby={lobby} self={self} visible connected={connected} />
           </div>
         </div>

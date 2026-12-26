@@ -53,6 +53,8 @@ import { refinerySpot } from '@/engine/placementHint';
 
 const g = globalThis as unknown as Record<string, unknown>;
 g.window ??= globalThis;
+// The stores of settings and of muted people listen on it.
+(g.window as { addEventListener?: unknown }).addEventListener ??= () => {};
 
 let failures = 0;
 let passed = 0;

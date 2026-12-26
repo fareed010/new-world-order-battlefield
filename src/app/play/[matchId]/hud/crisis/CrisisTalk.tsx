@@ -1,8 +1,8 @@
 'use client';
 
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { relayStore } from '@/lib/relayClient';
-import { mutedStore } from '@/lib/muted';
+import { toggleMuted } from '@/lib/muted';
 import { CHAIR_SHORT } from '@/lib/crisis';
 import { MAP_MARKS, type ChatChannel } from '@/shared/types';
 import { MARK_TEXT, QUICK_TEXT } from '@/shared/talk';
@@ -16,6 +16,8 @@ const channelWord = (c: ChatChannel | undefined): string | null => (c === undefi
 interface Said {
   key: string;
   who: string | null;
+  /** Another person: a press on the name offers to mute him. */
+  person: boolean;
   text: string;
   channel: string | null;
   at: { x: number; y: number } | null;
@@ -26,13 +28,18 @@ interface Said {
 /** The talk of the own side: the last two lines are always up, whoever said them: a person, a bot, or the war itself. */
 export default function CrisisTalk({ crisis, online, more, touch, onGo, onTalk }: { crisis: CrisisHud; online: boolean; more: boolean; touch: boolean; onGo: (at: { x: number; y: number }) => void; onTalk: () => void }) {
   const relay = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
-  const muted = useSyncExternalStore(mutedStore.subscribe, mutedStore.get, () => mutedStore.initial);
+  /** The name that was pressed, and whether he is muted by now. */
+  const [picked, setPicked] = useState<{ name: string; done: boolean } | null>(null);
   const wall = performance.timeOrigin;
   const said: Said[] = [
-    ...crisis.lines.map((l) => ({ key: `b${l.id}`, who: l.who, text: l.text, channel: null, at: l.at, ms: l.bornMs })),
+    ...crisis.lines.map((l) => ({ key: `b${l.id}`, who: l.who, person: false, text: l.text, channel: null, at: l.at, ms: l.bornMs })),
     ...(online ? relay.chat : [])
-      .filter((l) => l.fromId === null || !muted.includes(l.name))
-      .map((l) => ({ key: `r${l.id}`, who: l.fromId === null ? null : l.name, text: l.text, channel: l.fromId === null ? null : channelWord(l.channel), at: l.pingAt ?? null, ms: l.receivedAt - wall })),
+      .map((l) => {
+        const by = l.pingBy ?? l.fromId;
+        // The line of a mark begins with the name: here it stands apart, to be pressed.
+        const text = l.pingBy !== undefined && l.text.startsWith(l.name) ? l.text.slice(l.name.length).replace(/^:? /, '') : l.text;
+        return { key: `r${l.id}`, who: by === null ? null : l.name, person: by !== null && by !== relay.playerId, text, channel: l.fromId === null ? null : channelWord(l.channel), at: l.pingAt ?? null, ms: l.receivedAt - wall };
+      }),
   ]
     .sort((a, b) => a.ms - b.ms)
     .slice(more ? -6 : -2);
@@ -40,28 +47,40 @@ export default function CrisisTalk({ crisis, online, more, touch, onGo, onTalk }
     <div className="flex w-full min-w-0 max-w-[28rem] items-end gap-1.5">
       {!touch && <HudButton icon="chat" iconOnly label="Talk to your side" k="I" title="Phrases and marks (I)" className="h-9 shrink-0" onClick={onTalk} />}
       <ol role="log" aria-live="polite" aria-label="Talk of your side" className="flex min-w-0 flex-1 flex-col gap-0.5 short:[&>li:not(:last-child)]:hidden">
-        {said.map((l) => {
-          const line = (
-            <>
-              {l.channel && <HudFact tone="main">{l.channel} </HudFact>}
-              {l.who && <HudLabel className="text-[var(--info)]">{l.who}: </HudLabel>}
-              {l.text}
-            </>
-          );
-          const box = `line-clamp-2 short:line-clamp-1 w-fit max-w-full bg-[var(--plate)] px-2.5 py-1 text-left text-[14px] leading-snug [overflow-wrap:anywhere] ${l.who ? 'text-[var(--text-strong)]' : 'text-[var(--cta)]'}`;
-          return (
-            <li key={l.key}>
-              {l.at ? (
-                <button type="button" title="Go there" onClick={() => onGo(l.at!)} className={`pointer-events-auto ${box} hover:text-[var(--cta-hover)]`}>
-                  {line}
-                </button>
-              ) : (
-                <p className={box}>{line}</p>
-              )}
-            </li>
-          );
-        })}
+        {said.map((l) => (
+          <li key={l.key} className={`line-clamp-2 w-fit max-w-full bg-[var(--plate)] px-2.5 py-1 text-left text-[14px] leading-snug [overflow-wrap:anywhere] short:line-clamp-1 ${l.who ? 'text-[var(--text-strong)]' : 'text-[var(--cta)]'}`}>
+            {l.channel && <HudFact tone="main">{l.channel} </HudFact>}
+            {l.who && l.person ? (
+              <button type="button" title={`Mute ${l.who}`} onClick={() => setPicked({ name: l.who!, done: false })} className="pointer-events-auto hover:underline pointer-coarse:py-1.5">
+                <HudLabel className="text-[var(--info)]">{l.who}: </HudLabel>
+              </button>
+            ) : (
+              l.who && <HudLabel className="text-[var(--info)]">{l.who}: </HudLabel>
+            )}
+            {l.at ? (
+              <button type="button" title="Go there" onClick={() => onGo(l.at!)} className="pointer-events-auto text-left hover:text-[var(--cta-hover)]">
+                {l.text}
+              </button>
+            ) : (
+              l.text
+            )}
+          </li>
+        ))}
       </ol>
+      {picked && (
+        <div role="group" aria-label={`About ${picked.name}`} className="pointer-events-auto flex shrink-0 items-center gap-0.5">
+          <HudButton
+            label={picked.done ? `Unmute ${picked.name}` : `Mute ${picked.name}`}
+            tone={picked.done ? 'plain' : 'danger'}
+            className={touch ? 'h-11' : 'h-9'}
+            onClick={() => {
+              toggleMuted(picked.name);
+              setPicked(picked.done ? null : { ...picked, done: true });
+            }}
+          />
+          <HudButton icon="close" iconOnly label="Close" className={touch ? 'h-11' : 'h-9'} onClick={() => setPicked(null)} />
+        </div>
+      )}
     </div>
   );
 }

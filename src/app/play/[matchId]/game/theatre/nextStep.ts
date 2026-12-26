@@ -118,7 +118,9 @@ function attack(c: Crisis, near: TilePos | null): NextStep | null {
   const best = (near && planStrike(ctx, sources, SHARE_PCT, 1, { at: near })) || planStrike(ctx, sources, SHARE_PCT, WORTH_PCT, { skip }) || planStrike(ctx, sources, SHARE_PCT, LAST_PCT, { skip });
   // A few that are shot down one by one empty the store for nothing: a small wave waits for more.
   const part = best?.parts.find((p) => p.count >= WAVE[p.kind]) ?? (asks ? best?.parts[0] : undefined);
-  return best && part ? send(best, part) : null;
+  if (best && part) return send(best, part);
+  const small = best?.parts[0];
+  return small ? open(`Next wave: ${small.count} of ${WAVE[small.kind]} ${FLIGHT_WORDS[small.kind][1]} are loaded`, 'targets') : null;
 }
 
 /** Ground for a battery beside the own base that matters most and is guarded least. */
@@ -251,7 +253,7 @@ function navy(c: Crisis): NextStep | null {
     const go = sendUnits(c, far, lane, `Send the fleet to open ${lane.name}`);
     if (go) return go;
   }
-  return strike ?? press(c, 'Order a missile boat', 'missile_boat') ?? askMoney(c, 600);
+  return (strike?.act.do === 'command' ? strike : null) ?? press(c, 'Order a missile boat', 'missile_boat') ?? askMoney(c, 600) ?? strike;
 }
 
 function air(c: Crisis): NextStep | null {
@@ -260,13 +262,14 @@ function air(c: Crisis): NextStep | null {
   const refill = refillAir(c);
   // What arrives with a wave that is under way, and what a friend asked for, comes first; then the store; then a wave of its own.
   const go = attack(c, order);
-  if (go && (order || !refill || (go.act.do === 'command' && go.act.cmds.some((o) => o.type === 'LAUNCH' && o.withId !== undefined)))) return go;
+  const sends = go?.act.do === 'command' ? go.act.cmds[0] : null;
+  if (sends && (order || !refill || (sends.type === 'LAUNCH' && sends.withId !== undefined))) return go;
   if (refill) return refill;
   if (asked?.ask === 'cover' && ready(c, 'fighter') >= 2) {
     const plan = planAttack(c, 'fighter', asked.target, 2);
     if (plan) return step(`Fighters over ${plan.place}`, { type: 'LAUNCH', sourceIds: plan.sourceIds, weapon: 'fighter', count: 2, target: asked.target }, 'patrol');
   }
-  return askMoney(c, 420);
+  return askMoney(c, 420) ?? go;
 }
 
 /** What the Air Forces keep in store, and what they buy at once when less is left. */
