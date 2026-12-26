@@ -136,6 +136,12 @@ for (const side of [0, 1] as const)
   const t = table(0, CHAIR_FINANCE);
   t.run(20);
   const bot = t.sim.state.seats.find((s) => s.nationIndex === t.crisis().side && s.id !== 'me' && s.roles !== 0)!;
+  // Trade comes first: it pays for the rest.
+  for (let i = 0; i < 6 && nextStep(t.crisis())?.card === 'trade'; i++) {
+    t.desk.doNext();
+    t.run(2);
+  }
+  check(t.crisis().view.states.some((s) => s.pact[0]), 'the lit trade is signed');
   const before = t.crisis().view.purses.slice();
   t.desk.doNext();
   t.run(2);
@@ -167,7 +173,9 @@ check(movedShares([25, 25, 25, 25, 0, 0], 0, 1) === null && movedShares([20, 20,
   const t = table(0, CHAIR_SPECIAL);
   t.run(5);
   t.desk.pressSlot(1);
-  check(t.refused.length === 1 && t.desk.armedCard === null, 'a card whose rule is not in the match says so and arms nothing');
+  check(t.refused.length === 0 && t.desk.armedCard?.id === 'sabotage', 'key 1 of the Special Forces arms a raid');
+  t.desk.press('rescue');
+  check(t.refused.at(-1) === 'No crew is down', `a card that cannot be used says why: ${t.refused.at(-1)}`);
 }
 
 // The talk: a chair at most every 8 s, everybody at most every 2 s, and no line without words.

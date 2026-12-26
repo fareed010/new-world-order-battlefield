@@ -3,7 +3,7 @@
  * the bot's seat holds at that moment, so a chair changes hands by its role bit alone. The programs read TheatreView, never the
  * hidden state, and each command they return passes the same gate as a person's.
  */
-import { BOT_ATTACK_PCT, BOT_INTERVAL_TICKS, CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_NAVY, CHAIR_PRESIDENT, chairIndex } from '@/config/theatre';
+import { BOT_ATTACK_PCT, BOT_INTERVAL_TICKS, CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_PRESIDENT, CHAIR_SPECIAL, chairIndex } from '@/config/theatre';
 import type { PlayerId } from '@/shared/types';
 import type { LocalCommand } from '../../LockstepLoop';
 import type { Simulation } from '../../Simulation';
@@ -15,15 +15,19 @@ import { thinkAir } from './air';
 import { thinkDefence } from './defence';
 import { thinkFinance } from './finance';
 import { thinkGround } from './ground';
+import { thinkIntel } from './intel';
 import { thinkNavy } from './navy';
 import { hashPlan, newPlan, type CabinetPlan } from './plan';
 import { thinkPresident } from './president';
+import { thinkSpecial } from './special';
 
 /** What a chair's program works with. */
 export interface ChairContext {
   readonly sim: Simulation;
   readonly view: TheatreView;
   readonly nationId: PlayerId;
+  /** The bot's own seat. */
+  readonly seatId: PlayerId;
   readonly rng: Mulberry32;
   /** Shared by the side's programs. */
   readonly plan: CabinetPlan;
@@ -32,7 +36,7 @@ export interface ChairContext {
   issue(command: LocalCommand): void;
 }
 
-/** In chair order. A chair without a program does nothing. */
+/** In chair order. */
 const PROGRAMS: readonly { chair: number; think: (ctx: ChairContext) => void }[] = [
   { chair: CHAIR_PRESIDENT, think: thinkPresident },
   { chair: CHAIR_DEFENCE, think: thinkDefence },
@@ -40,6 +44,8 @@ const PROGRAMS: readonly { chair: number; think: (ctx: ChairContext) => void }[]
   { chair: CHAIR_GROUND, think: thinkGround },
   { chair: CHAIR_NAVY, think: thinkNavy },
   { chair: CHAIR_AIR, think: thinkAir },
+  { chair: CHAIR_SPECIAL, think: thinkSpecial },
+  { chair: CHAIR_INTEL, think: thinkIntel },
 ];
 
 /** Ticks between the turns of two chairs, so that they do not all think at once. */
@@ -74,7 +80,7 @@ export class CabinetBot {
       if (!view) continue;
       // Whoever is President: the aim is his.
       this.plan.aim = view.aim?.id ?? null;
-      think({ sim, view, nationId: nation.id, rng: this.rng, plan: this.plan, sharePct: this.sharePct, issue: (c) => out.push(c) });
+      think({ sim, view, nationId: nation.id, seatId: this.playerId, rng: this.rng, plan: this.plan, sharePct: this.sharePct, issue: (c) => out.push(c) });
     }
     return out;
   }

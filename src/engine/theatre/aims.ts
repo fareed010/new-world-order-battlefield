@@ -7,7 +7,6 @@ import {
   AIM_IDS,
   AIM_KNOWN_PCT,
   AIM_STEP_TICKS,
-  BLOCKADE_LEAST_TRADE,
   BLOCKADE_PCT,
   CHAIR_PRESIDENT,
   COALITION_STATES,
@@ -59,8 +58,11 @@ export function willOf(typeId: string, cost: number, isBase: boolean): number {
 /** An entity of a side was destroyed. */
 export function countLoss(field: Field, side: SideIndex, e: Entity): void {
   const cost = field.host.defOf(e)?.cost ?? 0;
-  loseWill(field, side, e.kind === 'structure' ? 'bases' : 'forces', willOf(e.typeId, cost, e.kind === 'structure'));
-  if (STRIKE_TYPES.includes(e.typeId)) field.s.sides[side].strikeLost += cost;
+  const lent = field.isLent(e);
+  const worth = willOf(e.typeId, cost, e.kind === 'structure');
+  loseWill(field, side, e.kind === 'structure' ? 'bases' : 'forces', lent ? Math.max(1, Math.floor((worth * WILL.lentPct) / 100)) : worth);
+  // What a neighbour lent was never part of what the side began with.
+  if (!lent && STRIKE_TYPES.includes(e.typeId)) field.s.sides[side].strikeLost += cost;
 }
 
 export function wear(field: Field): void {
@@ -71,15 +73,18 @@ export function wear(field: Field): void {
 
 // --- aims ------------------------------------------------------------------------------------
 
-export const tradeOf = (lines: readonly IncomeLine[]): number => lines.reduce((n, l) => n + (l.kind === 'export' || l.kind === 'pact' ? l.credits : 0), 0);
+/** What exports and pacts bring now, and what they would with every site at work and every lane open. */
+function tradeOf(lines: readonly IncomeLine[]): { now: number; full: number } {
+  const trade = lines.filter((l) => l.kind === 'export' || l.kind === 'pact');
+  return { now: trade.reduce((n, l) => n + l.credits, 0), full: trade.reduce((n, l) => n + l.full, 0) };
+}
 
 /** What both sides begin with, for the aims that compare. */
-export function measureStart(field: Field, incomeOf: (side: SideIndex) => readonly IncomeLine[]): void {
+export function measureStart(field: Field): void {
   for (const side of SIDES) {
     const own = field.s.sides[side];
     own.strikeStart = 0;
     for (const e of field.host.state.entities) if (field.sideOf(e) === side && STRIKE_TYPES.includes(e.typeId)) own.strikeStart += field.host.defOf(e)?.cost ?? 0;
-    own.tradeStart = Math.max(BLOCKADE_LEAST_TRADE, tradeOf(incomeOf(side)));
   }
 }
 
@@ -101,8 +106,10 @@ function holds(field: Field, side: SideIndex, aim: AimId, incomeOf: (side: SideI
   switch (aim) {
     case 'strait':
       return (s.closed[0] & (1 << enemy)) !== 0;
-    case 'blockade':
-      return tradeOf(incomeOf(enemy)) * 100 < s.sides[enemy].tradeStart * BLOCKADE_PCT;
+    case 'blockade': {
+      const { now, full } = tradeOf(incomeOf(enemy));
+      return now * 100 < full * BLOCKADE_PCT;
+    }
     case 'coalition':
       return s.states.filter((n) => n.grant[side] >= 2).length >= COALITION_STATES;
     case 'foothold':

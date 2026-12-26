@@ -27,7 +27,7 @@ export interface Strike {
 }
 
 /** Percent that hitting this kind of thing is worth more for an aim. */
-const AIM_WORTH: Readonly<Record<AimId, (typeId: string) => number>> = {
+export const AIM_WORTH: Readonly<Record<AimId, (typeId: string) => number>> = {
   strait: (t) => (['naval_base', 'missile_boat', 'destroyer', 'submarine', 'carrier', 'cruise_launcher'].includes(t) ? 220 : 100),
   disarm: (t) => (STRIKE_TYPES.includes(t) ? 240 : 100),
   blockade: (t) => (t === 'oil_terminal' ? 450 : ['naval_base', 'missile_boat', 'destroyer'].includes(t) ? 180 : 100),
@@ -58,7 +58,7 @@ function defOf(ctx: ChairContext, typeId: string) {
 const techUnit = (ctx: ChairContext, typeId: string) => ctx.sim.getPlayer(ctx.nationId).techTree.units[typeId];
 
 /** Batteries of the enemy that are known and work. */
-function batteries(ctx: ChairContext) {
+export function batteries(ctx: ChairContext) {
   return ctx.view.contacts.flatMap((c) => {
     const id = defOf(ctx, c.typeId)?.airDefence;
     return id && c.hpPct >= 40 ? [{ x: c.x, y: c.y, spec: BATTERIES[id] }] : [];
@@ -66,7 +66,7 @@ function batteries(ctx: ChairContext) {
 }
 
 /** Whether the straight way from `a` to `b` leads within `tiles` of `c`. */
-function passes(a: Readonly<TilePos>, b: Readonly<TilePos>, c: Readonly<TilePos>, tiles: number): boolean {
+export function passes(a: Readonly<TilePos>, b: Readonly<TilePos>, c: Readonly<TilePos>, tiles: number): boolean {
   const [dx, dy] = [b.x - a.x, b.y - a.y];
   const long = dx * dx + dy * dy;
   // The nearest point of the way, in thousandths of it.

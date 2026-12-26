@@ -3,8 +3,9 @@
  * the HUD draws from (docs/theatre-design.md, section 17). It reads the simulation and gives orders only through its host, the
  * GameController, like every other order.
  */
-import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_ORDER, CHAIR_PRESIDENT, CHAIR_SPECIAL, TIME_LIMIT_TICKS, WILL_START, chairIndex, firstOffered, type AskId } from '@/config/theatre';
+import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_ORDER, CHAIR_PRESIDENT, CHAIR_SPECIAL, TIME_LIMIT_TICKS, WILL_START, chairIndex, firstOffered, type AskId, type FlightKind } from '@/config/theatre';
 import type { LocalCommand, Simulation } from '@/engine';
+import type { FlightView } from '@/engine/theatre/view';
 import { CHAIR_LINES, CHAIR_SHORT } from '@/lib/crisis';
 import type { MapMark, PlayerId, TilePos } from '@/shared/types';
 import type { QuickId } from '@/shared/talk';
@@ -15,7 +16,7 @@ import { panelOf, type Panel } from './panels';
 import { toggleMuted } from '@/lib/muted';
 import { reportOf, tallyKey, type CrisisReport } from './report';
 import { planAttack } from './preview';
-import { chairTitle, countOf, crisisFor, hasFlights, heldChairs, middleOf, money, placeName, purseOf, secondsOf, whoHolds, type Crisis, type FlightSeen } from './view';
+import { chairTitle, countOf, crisisFor, heldChairs, middleOf, money, placeName, purseOf, secondsOf, whoHolds, type Crisis } from './view';
 import { AIM_WORDS, ASK_WORDS } from './words';
 
 export interface DeskHost {
@@ -362,8 +363,7 @@ export class CrisisDesk {
 
   // --- what the HUD draws ----------------------------------------------------------------------
 
-  private companion(c: Crisis): FlightSeen | null {
-    if (!hasFlights(c.view)) return null;
+  private companion(c: Crisis): FlightView | null {
     return c.view.flights.filter((f) => f.side === c.side && (f.phase === 'ready' || f.phase === 'out') && ATTACKS.includes(f.kind)).sort((a, b) => b.legEnd - a.legEnd)[0] ?? null;
   }
 
@@ -386,9 +386,8 @@ export class CrisisDesk {
   }
 
   private incoming(c: Crisis): CrisisHud['incoming'] {
-    if (!hasFlights(c.view)) return [];
     const { tick } = c.view;
-    const groups = new Map<string, { id: number; kind: FlightSeen['kind']; count: number; end: number; at: TilePos }>();
+    const groups = new Map<string, { id: number; kind: FlightKind; count: number; end: number; at: TilePos }>();
     for (const f of c.view.flights) {
       if (f.side === c.side || f.phase !== 'out' || !ATTACKS.includes(f.kind)) continue;
       const key = `${f.kind}/${f.target.x}/${f.target.y}`;

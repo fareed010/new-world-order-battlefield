@@ -17,6 +17,7 @@ import {
   chairIndex,
   type LaneSpec,
   type StockId,
+  type TheatreDefinition,
 } from '@/config/theatre';
 import type { BuyCommand } from '@/shared/types';
 import { SUBTILES_PER_TILE as S, type Entity, type PlayerState } from '../types';
@@ -44,6 +45,8 @@ export function laneWeights(lane: LaneSpec, entities: readonly Entity[], sides: 
 export function closedTo([a, b]: readonly [number, number]): number {
   return (b >= LANE_CLOSE_WEIGHT && b > a ? 1 : 0) | (a >= LANE_CLOSE_WEIGHT && a > b ? 2 : 0);
 }
+
+export const laneOf = (def: TheatreDefinition, id: string | null): LaneSpec | undefined => def.lanes.find((l) => l.id === id);
 
 export interface IncomeLine {
   kind: 'homeland' | 'export' | 'pact' | 'supply';

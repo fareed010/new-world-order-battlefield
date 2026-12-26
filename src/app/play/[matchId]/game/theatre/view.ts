@@ -7,69 +7,30 @@ import {
   CHAIR_NAVY,
   CHAIR_ORDER,
   CHAIR_TITLES,
-  DOWN_HP_PCT,
   FLIGHT_KINDS,
   chairIndex,
-  type AimId,
   type BatteryId,
-  type FirePolicy,
   type FlightKind,
   type LaneSpec,
-  type OpId,
-  type PeaceTerms,
   type SiteSpec,
   type StateSpec,
 } from '@/config/theatre';
 import { ZONE_HOME, ZONE_NONE, zonesOf } from '@/config/theatre/zones';
 import type { Entity, Simulation } from '@/engine';
+import { isDown } from '@/engine/theatre/field';
+import type { TheatreOrder } from '@/engine/theatre/Theatre';
 import type { TheatreView } from '@/engine/theatre/view';
 import { CHAIR_SHORT } from '@/lib/crisis';
-import { TICK_RATE_HZ, type EntityId, type PlayerId, type TilePos } from '@/shared/types';
+import { TICK_RATE_HZ, type PlayerId, type TilePos } from '@/shared/types';
 import { SUBTILES_PER_TILE } from '@/config/units';
 
-/** A group in the air, as sections 9 and 11 tell it. */
-export interface FlightSeen {
-  readonly id: number;
-  readonly kind: FlightKind;
-  readonly side: number;
-  readonly count: number;
-  readonly phase: 'ready' | 'out' | 'loiter' | 'back';
-  /** This leg in subtiles, and its ticks. */
-  readonly x0: number;
-  readonly y0: number;
-  readonly x1: number;
-  readonly y1: number;
-  readonly legStart: number;
-  readonly legEnd: number;
-  readonly target: TilePos;
-  readonly targetId: EntityId | null;
-}
-
-/** What the rules of loops 126 (flights, aims, peace) and 127 (states, operations) add to the view. Absent = not in play yet, and its cards say so. */
-export interface LaterRules {
-  readonly flights: readonly FlightSeen[];
-  readonly contacts: readonly { readonly id: EntityId; readonly x: number; readonly y: number; readonly tick: number }[];
-  readonly aim: { readonly id: AimId; readonly progress: number } | null;
-  /** The enemy's, once it is known. */
-  readonly foeAim: { readonly id: AimId; readonly progress: number } | null;
-  readonly policy: FirePolicy;
-  readonly hyperReadyAt: number;
-  /** The enemy's open offer to this side. */
-  readonly offer: { readonly terms: PeaceTerms; readonly until: number } | null;
-  readonly ops: readonly { readonly id: number; readonly op: OpId; readonly endTick: number }[];
-  readonly crews: readonly { readonly id: number; readonly x: number; readonly y: number; readonly untilTick: number }[];
-}
-export type CrisisView = TheatreView & Partial<LaterRules>;
-
-/** Said by a card whose rule the match does not have yet. */
-export const NOT_YET = 'Not in this version yet';
-export const hasFlights = (v: CrisisView): v is CrisisView & Pick<LaterRules, 'flights'> => v.flights !== undefined;
-export const hasOps = (v: CrisisView): v is CrisisView & Pick<LaterRules, 'ops'> => v.ops !== undefined;
+/** What is known of an enemy's base, ship or launcher: itself while it is in sight, else what was last seen of it (or what he wants seen). */
+export type Foe = Pick<Entity, 'id' | 'kind' | 'typeId' | 'ownerId' | 'x' | 'y' | 'tileW' | 'tileH' | 'hp' | 'maxHp' | 'downUntil'>;
 
 /** Everything a card, a panel or the next step may ask about. */
 export interface Crisis {
   readonly sim: Simulation;
-  readonly view: CrisisView;
+  readonly view: TheatreView;
   readonly side: 0 | 1;
   readonly seatId: PlayerId;
   readonly nationId: PlayerId;
@@ -79,8 +40,8 @@ export interface Crisis {
   /** The chair on the screen. */
   readonly chair: number;
   readonly own: readonly Entity[];
-  /** Bases of the enemy (public ground) and what else of his is known. */
-  readonly foes: readonly Entity[];
+  /** Bases of the enemy (public ground), and the ships and launchers he is known to have. */
+  readonly foes: readonly Foe[];
   /** Where the player looks: bases near it are taken first. */
   readonly look: TilePos;
 }
@@ -93,7 +54,7 @@ export function crisisFor(sim: Simulation, seatId: PlayerId, chair: number, look
   const foe = sim.state.players[1 - view.side];
   const siteTiles = new Set(view.def.sites.map((s) => tileKey(s)));
   const own: Entity[] = [];
-  const foes: Entity[] = [];
+  const foes: Foe[] = [];
   const seen = sim.getVisibility(nation.id);
   for (const e of sim.state.entities) {
     if (e.hp <= 0) continue;
@@ -104,28 +65,34 @@ export function crisisFor(sim: Simulation, seatId: PlayerId, chair: number, look
       if (e.kind === 'structure' && (siteTiles.has(tileKey(t)) || lit)) foes.push(e);
     }
   }
+  const { structures } = foe.techTree;
+  for (const { id, typeId, x, y, hpPct } of view.contacts)
+    if (!foes.some((e) => e.id === id)) foes.push({ id, typeId, kind: structures[typeId] ? 'structure' : 'unit', ownerId: foe.id, x: (x + 0.5) * SUBTILES_PER_TILE, y: (y + 0.5) * SUBTILES_PER_TILE, tileW: 1, tileH: 1, hp: hpPct, maxHp: 100 });
   return { sim, view, side: view.side, seatId, nationId: nation.id, foeId: foe.id, roles: seat.roles, chair, own, foes, look };
 }
 
 const tileKey = (t: TilePos) => t.y * 1024 + t.x;
-export const tileOf = (e: Readonly<Entity>): TilePos => ({ x: Math.floor(e.x / SUBTILES_PER_TILE), y: Math.floor(e.y / SUBTILES_PER_TILE) });
+export const tileOf = (e: Readonly<Pick<Entity, 'x' | 'y' | 'kind' | 'tileW' | 'tileH'>>): TilePos => ({ x: Math.floor(e.x / SUBTILES_PER_TILE), y: Math.floor(e.y / SUBTILES_PER_TILE) });
 /** The middle of what stands or lies there. */
-export const middleOf = (e: Readonly<Entity>): TilePos => {
+export const middleOf = (e: Readonly<Pick<Entity, 'x' | 'y' | 'kind' | 'tileW' | 'tileH'>>): TilePos => {
   const t = tileOf(e);
   return e.kind === 'structure' ? { x: t.x + (e.tileW >> 1), y: t.y + (e.tileH >> 1) } : t;
 };
 export const distance = (a: TilePos, b: TilePos) => Math.hypot(a.x - b.x, a.y - b.y);
 export const secondsOf = (ticks: number) => Math.max(0, Math.ceil(ticks / TICK_RATE_HZ));
-export const isDown = (e: Readonly<Entity>) => e.hp * 100 < e.maxHp * DOWN_HP_PCT;
+/** Out of action: by damage, or because a team was there. */
+export { isDown };
+/** Why the match would refuse this order of the seat now, or null: its own rules, asked before a press. */
+export const refusal = (c: Pick<Crisis, 'sim' | 'seatId'>, order: TheatreOrder): string | null => c.sim.theatreRefusal(c.seatId, order);
 export const share = (e: Readonly<Entity>) => e.hp / Math.max(1, e.maxHp);
 export const money = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
 
 export const purseOf = (c: Pick<Crisis, 'view'>, chair: number) => c.view.purses[chairIndex(chair)] ?? 0;
 /** The chairs the seat holds, in their order. */
 export const heldChairs = (roles: number) => CHAIR_ORDER.filter((b) => (roles & b) !== 0);
-export const chairOf = (v: CrisisView, chair: number) => v.chairs.find((q) => q.chair === chair);
+export const chairOf = (v: TheatreView, chair: number) => v.chairs.find((q) => q.chair === chair);
 /** "Navy (bot)" or "Ana, Navy". */
-export function whoHolds(v: CrisisView, chair: number): string {
+export function whoHolds(v: TheatreView, chair: number): string {
   const q = chairOf(v, chair);
   return !q || q.bot ? `${CHAIR_SHORT[chair]} (bot)` : `${q.name}, ${CHAIR_SHORT[chair]}`;
 }
@@ -133,13 +100,13 @@ export const chairTitle = (chair: number) => CHAIR_TITLES[chair] ?? '';
 
 // --- places ------------------------------------------------------------------------------------
 
-export const siteAt = (c: Pick<Crisis, 'view'>, e: Readonly<Entity>): SiteSpec | undefined => {
+export const siteAt = (c: Pick<Crisis, 'view'>, e: Readonly<Foe>): SiteSpec | undefined => {
   const t = tileOf(e);
   return c.view.def.sites.find((s) => s.x === t.x && s.y === t.y);
 };
 
 /** A structure's own name: "Bandar Abbas air base", or what it is. */
-export function nameOf(c: Pick<Crisis, 'view' | 'sim'>, e: Readonly<Entity>): string {
+export function nameOf(c: Pick<Crisis, 'view' | 'sim'>, e: Readonly<Foe>): string {
   const site = e.kind === 'structure' ? siteAt(c, e) : undefined;
   return site?.name ?? (e.kind === 'structure' ? c.sim.getStructureDef(e as Entity)?.name : c.sim.getUnitDef(e as Entity)?.name) ?? e.typeId;
 }
@@ -228,9 +195,9 @@ export function sourcesFor(c: Crisis, kind: FlightKind, to: TilePos, chair = c.c
 }
 
 /** Enemy batteries known to this side. */
-export function batteriesOf(c: Crisis): { e: Entity; id: BatteryId; reach: number }[] {
+export function batteriesOf(c: Crisis): { e: Foe; id: BatteryId; reach: number }[] {
   return c.foes.flatMap((e) => {
-    const id = c.sim.getStructureDef(e)?.airDefence;
+    const id = c.sim.getStructureDef(e as Entity)?.airDefence;
     return id && BATTERY_IDS.includes(id) ? [{ e, id, reach: BATTERY_REACH[id] }] : [];
   });
 }

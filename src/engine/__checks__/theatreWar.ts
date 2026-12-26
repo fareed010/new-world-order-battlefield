@@ -16,8 +16,10 @@ import {
   FLIGHTS,
   HYPERSONIC_READY_TICKS,
   MINES,
+  OP_IDS,
   PEACE,
   PEOPLE_PER_SIDE,
+  STATE_ACTS,
   STOCK,
   STOCK_IDS,
   WILL,
@@ -49,7 +51,7 @@ function check(ok: unknown, what: string): asserts ok {
 }
 
 /** Both sides led by one person each, so that no bot disturbs what is measured; or by the bots alone. */
-function configOf(theatre: TheatreId, seed: number, people: boolean): MatchConfig {
+export function configOf(theatre: TheatreId, seed: number, people: boolean): MatchConfig {
   return matchConfigFor({
     def: getTheatre(theatre),
     matchId: 'WAR',
@@ -61,7 +63,7 @@ function configOf(theatre: TheatreId, seed: number, people: boolean): MatchConfi
   });
 }
 
-class War {
+export class War {
   readonly sim: Simulation;
   private readonly bots: LocalAIDriver;
   private seq = 0;
@@ -122,6 +124,8 @@ const THROUGH: readonly { kind: FlightKind; count: number; by: readonly BatteryI
   { kind: 'strike_jet', count: 8, by: ['point', 'medium', 'long'], left: 2.2 },
 ];
 const RUNS = 400;
+/** One that does not exist among them. */
+const STATE_IDS = [...getTheatre('proving').states.map((s) => s.id), 'nowhere'];
 
 /** The rule itself, with nothing else in the world: batteries on one spot, one flight straight at it. */
 function through(kind: FlightKind, count: number, by: readonly BatteryId[], seed: number): number {
@@ -358,6 +362,7 @@ function checkRandomOrders(): void {
   const tile = () => ({ x: rng.nextInt(132) - 2, y: rng.nextInt(132) - 2 });
   const kinds = Object.keys(FLIGHTS) as FlightKind[];
   let flew = 0;
+  const ran = new Set<string>();
   for (let t = 0; t < 6_000; t++) {
     const orders: (readonly [string, TheatreOrder])[] = [];
     if (t === 0) for (const s of ['usa', 'iran']) orders.push([s, { type: 'RELEASE_ROLE', role: CHAIR_FINANCE }]);
@@ -366,7 +371,7 @@ function checkRandomOrders(): void {
       const all = a.sim.state.entities;
       const mine = all.filter((e) => e.ownerId === `n-${seat}`);
       const sources = mine.filter((e) => e.load);
-      const what = rng.nextInt(10);
+      const what = rng.nextInt(14);
       if (what < 5 && sources.length) {
         const target = rng.nextInt(2) ? pick(all).id : undefined;
         orders.push([seat, { type: 'LAUNCH', sourceIds: [pick(sources).id, pick(sources).id, pick(all).id], weapon: pick(kinds), count: rng.nextInt(9), target: tile(), ...(target ? { targetId: target } : {}), ...(rng.nextInt(4) ? {} : { via: tile() }), ...(rng.nextInt(3) ? {} : { withId: rng.nextInt(200) }) }]);
@@ -374,14 +379,22 @@ function checkRandomOrders(): void {
       else if (what === 6) orders.push([seat, { type: 'LAY_MINES', unitIds: mine.filter((e) => e.naval).map((e) => e.id), target: tile() }]);
       else if (what === 7) orders.push([seat, { type: 'SET_FIRE_POLICY', policy: pick(FIRE_POLICIES) }]);
       else if (what === 8) orders.push([seat, { type: 'SET_AIM', aim: pick(AIM_IDS) }]);
-      else if (mine.length) orders.push([seat, { type: 'MOVE', unitIds: [pick(mine).id], target: tile(), attackMove: true }]);
+      else if (what === 9) orders.push([seat, { type: 'ASK_STATE', stateId: pick(STATE_IDS), act: pick(STATE_ACTS) }]);
+      else if (what === 10) orders.push([seat, rng.nextInt(2) ? { type: 'TRADE_PACT', stateId: pick(STATE_IDS), on: rng.nextInt(3) > 0 } : { type: 'SEND_AID', stateId: pick(STATE_IDS), tier: rng.nextInt(4) }]);
+      else if (what === 11 || what === 12) {
+        const crews = a.view(`n-${seat}`).crews;
+        orders.push([seat, { type: 'RUN_OP', op: pick(OP_IDS), stateId: pick(STATE_IDS), targetId: crews.length && rng.nextInt(2) ? pick(crews).id : pick(all).id, target: tile() }]);
+      } else if (mine.length) orders.push([seat, { type: 'MOVE', unitIds: [pick(mine).id], target: tile(), attackMove: true }]);
     }
     a.step(orders);
     b.step(orders);
+    a.view(USA).ops.forEach((o) => ran.add(o.op));
+    a.view(IRAN).ops.forEach((o) => ran.add(o.op));
     flew = Math.max(flew, a.view(USA).flights.length);
     if (t % 20 === 0) check(a.sim.checksum() === b.sim.checksum(), `two machines differ at tick ${t}`);
   }
   check(flew > 2, 'something flew');
+  check(ran.size >= 6, `only ${[...ran].join(', ')} were tried`);
 }
 
 export function checkTheatreWar(): void {

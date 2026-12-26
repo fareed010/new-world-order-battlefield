@@ -448,6 +448,15 @@ export class Simulation {
             const hit = this.warheadDamage(damage, { warhead: 'he_shell' }, e);
             this.damage(e, capPct !== undefined && e.kind === 'structure' ? Math.min(hit, applyPct(e.maxHp, capPct)) : hit, null, this.st.players[side].id);
           },
+          cripple: (e, pct, side) => this.damage(e, Math.min(applyPct(e.maxHp, pct), e.hp - 1), null, this.st.players[side].id, true),
+          transfer: (e, to) => this.transferBase(e, to < 0 ? NEUTRAL_OWNER_ID : this.st.players[to].id),
+          sell: (e) => {
+            const owner = this.playersById.get(e.ownerId)!;
+            const unit = this.getUnitDef(e);
+            if (!unit) return this.sell(owner, e);
+            this.charge(owner, unitDuty(unit), -Math.floor((applyPct(unit.cost, SELL_REFUND_PCT) * e.hp) / Math.max(1, e.maxHp)));
+            e.hp = 0;
+          },
           sail: (e, to) => {
             this.clearOrders(e);
             e.order = 'move';
@@ -1594,6 +1603,19 @@ export class Simulation {
     return side >= 0 ? ((e.seenBy ?? 0) & (1 << side)) !== 0 : this.seenBy(nationId, e as Entity);
   }
 
+  /** In a theatre: a state's base changes hands. What it was building is paid back; nothing of the old side stays in it. */
+  private transferBase(e: Entity, to: PlayerId): void {
+    this.dropQueue(e);
+    e.ownerId = to;
+    e.repairing = false;
+    e.productionProgress = 0;
+    e.rallyPoint = null;
+    e.miningRally = null;
+    e.seenBy = undefined;
+    // A state's own base is full at the start; whoever comes brings his own.
+    if (to !== NEUTRAL_OWNER_ID) this.theatre!.arm(e);
+  }
+
   private endTheatre(theatre: Theatre): void {
     if (this.st.phase !== 'running') return;
     const side = theatre.winner();
@@ -1882,6 +1904,7 @@ export class Simulation {
       }
       if (e.battery) h = hashInt(hashInt(hashInt(hashInt(h, 0x4241), e.battery.rounds), e.battery.readyAt), e.battery.refillAt);
       if (e.seenBy) h = hashInt(hashInt(h, 0x5342), e.seenBy);
+      if (e.downUntil !== undefined) h = hashInt(hashInt(h, 0x444e), e.downUntil); // SIM_VERSION 103
       if (e.exposedUntil !== undefined) h = hashInt(hashInt(h, 0x4558), e.exposedUntil);
       // SIM_VERSION 79; only once used.
       if (e.ability) h = hashInt(hashInt(hashInt(hashInt(h, 0x4142), ABILITY_IDS.indexOf(e.ability.id)), e.ability.untilTick), e.ability.readyTick);
@@ -2967,6 +2990,10 @@ export class Simulation {
       if (player.techTree.structures[e.typeId]?.role === 'construction' && this.countLiveRole(player, 'construction') <= 1) return;
     }
     player.lastSellTick = this.st.tick;
+    this.sell(player, e);
+  }
+
+  private sell(player: PlayerState, e: Entity): void {
     this.charge(player, structureDuty(player.techTree.structures[e.typeId]), -this.sellValue(e));
     e.repairing = false;
     e.hp = 0; // removed (footprint freed, paid production refunded) in removeDead at the end of this tick
@@ -3026,7 +3053,7 @@ export class Simulation {
     let depots: Map<PlayerId, Entity[]> | null = null;
     for (const e of this.st.entities) {
       if (e.kind !== 'structure' || e.hp <= 0 || !e.complete) continue;
-      const tiles = this.getStructureDef(e)?.repairsUnitsTiles ?? 0;
+      const tiles = this.repairReach(e);
       if (tiles <= 0 || (this.theatre && isDown(e))) continue;
       depots ??= new Map();
       const list = depots.get(e.ownerId);
@@ -3081,6 +3108,11 @@ export class Simulation {
     }
   }
 
+  private repairReach(e: Entity): number {
+    const tiles = this.getStructureDef(e)?.repairsUnitsTiles ?? 0;
+    return this.theatre ? this.theatre.repairsTiles(e, tiles) : tiles;
+  }
+
   /**
    * Whether `e` is within repairsUnitsTiles of one of `depots` that is an own, live, complete
    * structure with home repair (shared by updateUnitRepairs and the harvester's repair stop).
@@ -3088,7 +3120,7 @@ export class Simulation {
   private inRepairDepotReach(e: Entity, depots: Iterable<Entity>): boolean {
     for (const d of depots) {
       if (d.kind !== 'structure' || d.ownerId !== e.ownerId || d.hp <= 0 || !d.complete) continue;
-      const r = (this.getStructureDef(d)?.repairsUnitsTiles ?? 0) * S;
+      const r = this.repairReach(d) * S;
       if (r > 0 && this.distSq(e, d) <= r * r) return true;
     }
     return false;
@@ -3944,16 +3976,8 @@ export class Simulation {
       }
       this.byId.delete(e.id);
       if (e.kind === 'structure') {
-        // Refund the already-paid head of a production queue; queued (unpaid) items are dropped.
-        if (e.productionActive && e.productionQueue.length) {
-          const owner = this.playersById.get(e.ownerId);
-          const paid = owner && hasOwn(owner.techTree.units, e.productionQueue[0]) ? owner.techTree.units[e.productionQueue[0]] : undefined;
-          if (owner && paid) this.charge(owner, unitDuty(paid), -paid.cost);
-        }
+        this.dropQueue(e);
         this.theatre?.removed(e);
-        e.productionQueue = [];
-        e.productionSeats = [];
-        e.productionActive = false;
         const x0 = Math.floor(e.x / S);
         const y0 = Math.floor(e.y / S);
         for (let ty = y0; ty < y0 + e.tileH; ty++) {
@@ -3970,6 +3994,18 @@ export class Simulation {
   // =========================================================================
   // Structures: construction + production
   // =========================================================================
+
+  /** Refunds the already-paid head of a production queue; queued (unpaid) items are dropped. */
+  private dropQueue(e: Entity): void {
+    if (e.productionActive && e.productionQueue.length) {
+      const owner = this.playersById.get(e.ownerId);
+      const paid = owner && hasOwn(owner.techTree.units, e.productionQueue[0]) ? owner.techTree.units[e.productionQueue[0]] : undefined;
+      if (owner && paid) this.charge(owner, unitDuty(paid), -paid.cost);
+    }
+    e.productionQueue = [];
+    e.productionSeats = [];
+    e.productionActive = false;
+  }
 
   private canProgress(p: PlayerState): boolean {
     // Low power: progress only on even ticks (half speed, deterministic).

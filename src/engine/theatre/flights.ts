@@ -6,6 +6,7 @@ import {
   CHAIR_AIR,
   CHAIR_NAVY,
   CHAIR_PRESIDENT,
+  CHAIR_SPECIAL,
   CREW_CHANCE_PCT,
   CREW_TICKS,
   EXPOSED_TICKS,
@@ -18,6 +19,7 @@ import {
   LAUNCH_MAX_SOURCES,
   LOAD_STEP_TICKS,
   MAX_FLIGHTS_PER_SIDE,
+  RAID_SOURCES,
   STEER_TICKS,
   STOCK_IDS,
   TARGET_NEAR_TILES,
@@ -48,7 +50,7 @@ export function flightPosition(f: Pick<Flight, 'x0' | 'y0' | 'x1' | 'y1' | 'legS
 }
 
 const length = (a: { x: number; y: number }, b: { x: number; y: number }): number => isqrt((b.x - a.x) ** 2 + (b.y - a.y) ** 2);
-const ticksFor = (subtiles: number, kind: FlightKind): number => Math.max(1, Math.ceil(subtiles / FLIGHTS[kind].speed));
+export const ticksFor = (subtiles: number, kind: FlightKind): number => Math.max(1, Math.ceil(subtiles / FLIGHTS[kind].speed));
 /** From `from` over `via` to `to`, in subtiles. */
 export function pathLength(from: { x: number; y: number }, via: TilePos | null, to: TilePos): number {
   const end = tileCentre(to);
@@ -142,7 +144,7 @@ export const launchChairs = (e: Readonly<Entity>, kind: FlightKind): number =>
   kind === 'cruise' ? (e.naval ? CHAIR_NAVY : CHAIR_AIR) : (LAUNCH_CHAIRS[kind] ?? 0);
 
 export type LaunchOrder = Pick<LaunchCommand, 'sourceIds' | 'weapon' | 'count' | 'target' | 'targetId' | 'via' | 'withId'>;
-interface LaunchPlan {
+export interface LaunchPlan {
   parts: { e: Entity; count: number; ticks: number }[];
   target: TilePos;
   targetId: EntityId | null;
@@ -209,7 +211,7 @@ export function planLaunch(field: Field, side: SideIndex, roles: number, cmd: La
   return { parts: used, target, targetId, via, arriveAt };
 }
 
-function addFlight(field: Field, side: SideIndex, kind: FlightKind, from: { x: number; y: number }, sourceId: EntityId, count: number, ticks: number, plan: Pick<LaunchPlan, 'target' | 'targetId' | 'via' | 'arriveAt'>): void {
+export function addFlight(field: Field, side: SideIndex, kind: FlightKind, from: { x: number; y: number }, sourceId: EntityId, count: number, ticks: number, plan: Pick<LaunchPlan, 'target' | 'targetId' | 'via' | 'arriveAt'>, opId?: number): void {
   const { s } = field;
   s.flights.push({
     id: s.nextId++,
@@ -233,20 +235,23 @@ function addFlight(field: Field, side: SideIndex, kind: FlightKind, from: { x: n
     trackedUntil: [-1, -1],
     warned: false,
     shots: 0,
+    opId,
   });
 }
 
-export function launch(field: Field, side: SideIndex, roles: number, cmd: LaunchOrder): void {
+/** Carries it out; what was launched, or null when it was refused. */
+export function launch(field: Field, side: SideIndex, roles: number, cmd: LaunchOrder): LaunchPlan | null {
   const plan = planLaunch(field, side, roles, cmd);
   if (typeof plan === 'string') {
     if (field.s.flights.filter((f) => f.side === side).length >= MAX_FLIGHTS_PER_SIDE) field.tell(side, CHAIR_AIR, 'sky_full');
-    return;
+    return null;
   }
   const i = kindIndex(cmd.weapon);
   for (const { e, count, ticks } of plan.parts) {
     e.load![i] -= count;
     addFlight(field, side, cmd.weapon, entityCenter(e), e.id, count, ticks, plan);
   }
+  return plan;
 }
 
 /** Why the President's strike cannot go there now, or null. */
@@ -267,7 +272,7 @@ export function launchHypersonic(field: Field, side: SideIndex, target: TilePos)
 
 // --- in the air ------------------------------------------------------------------------------
 
-const chairOf = (field: Field, f: Flight): number => (f.kind === 'hypersonic' ? CHAIR_PRESIDENT : f.kind === 'cruise' && field.host.entity(f.sourceId)?.naval ? CHAIR_NAVY : CHAIR_AIR);
+const chairOf = (field: Field, f: Flight): number => (f.kind === 'hypersonic' ? CHAIR_PRESIDENT : f.kind === 'raid_helo' ? CHAIR_SPECIAL : f.kind === 'cruise' && field.host.entity(f.sourceId)?.naval ? CHAIR_NAVY : CHAIR_AIR);
 
 function setLeg(f: Flight, from: { x: number; y: number }, to: { x: number; y: number }, start: number, end: number): void {
   f.x0 = from.x;
@@ -317,7 +322,7 @@ export function noteContact(field: Field, side: SideIndex, e: Entity, site = fal
 function headHome(field: Field, f: Flight): void {
   const at = flightPosition(f, field.tick);
   const range = (FLIGHTS[f.kind].rangeTiles * S) ** 2;
-  const takes = (e: Entity | undefined): e is Entity => works(e) && field.sideOf(e) === f.side && (field.host.defOf(e)?.launches?.[f.kind] ?? 0) > 0;
+  const takes = (e: Entity | undefined): e is Entity => works(e) && field.sideOf(e) === f.side && (f.kind === 'raid_helo' ? RAID_SOURCES.includes(e.typeId) : (field.host.defOf(e)?.launches?.[f.kind] ?? 0) > 0);
   const reach = (e: Entity) => distSqTo(e, at.x, at.y);
   let home = field.host.entity(f.sourceId);
   if (!takes(home) || reach(home) > range) {
@@ -342,12 +347,36 @@ export function aircraftLost(field: Field, f: Flight, n: number, at: { x: number
   const { s, tick } = field;
   field.loseWill(f.side, 'forces', n * (f.kind === 'raid_helo' ? WILL.raidHelo : WILL.aircraft));
   const { x, y } = tileAt(at);
-  field.tell(f.side, CHAIR_AIR, 'aircraft_lost', { x, y, n, id: f.kind });
+  field.tell(f.side, chairOf(field, f), 'aircraft_lost', { x, y, n, id: f.kind });
   for (let i = 0; i < n; i++) {
     if (s.prng.nextInt(100) >= CREW_CHANCE_PCT) continue;
     s.crews.push({ id: s.nextId++, side: f.side, x, y, untilTick: tick + CREW_TICKS });
     field.tell(f.side, 0, 'crew_down', { x, y });
   }
+}
+
+/** A side leaves a base that is no longer its own: aircraft fly to the nearest other one, the rest goes back to the store. */
+export function evacuate(field: Field, e: Entity, side: SideIndex): void {
+  const { s, tick } = field;
+  const at = entityCenter(e);
+  const leave = (kind: FlightKind, n: number) => {
+    if (!FLIGHTS[kind].turnaroundTicks) {
+      if (isStock(kind)) s.sides[side].stock[STOCK_IDS.indexOf(kind)] += n;
+      return;
+    }
+    addFlight(field, side, kind, at, e.id, n, 0, { target: tileAt(at), targetId: null, via: null, arriveAt: tick });
+    // The next step sends it home.
+    Object.assign(s.flights[s.flights.length - 1], { phase: 'loiter', loiterUntil: tick });
+  };
+  for (const f of s.flights.filter((q) => q.sourceId === e.id && q.side === side && q.phase === 'ready')) {
+    leave(f.kind, f.count);
+    f.count = 0;
+  }
+  drop(s);
+  if (e.load) FLIGHT_KINDS.forEach((kind, i) => {
+    if (e.load![i] > 0) leave(kind, e.load![i]);
+    e.load![i] = 0;
+  });
 }
 
 /** Legs begin and end, patrols go home, and what steers follows its target. */
@@ -391,14 +420,20 @@ const drop = (s: Field['s']): void => {
   if (s.flights.some((f) => f.count === 0)) s.flights = s.flights.filter((f) => f.count > 0);
 };
 
-/** After the air defence had its turn: what is left of the flights over their targets does its work. */
-export function arrivals(field: Field): void {
+/** After the air defence had its turn: what is left of the flights over their targets does its work. `landed`: where munitions came down, and how far they reach. */
+export function arrivals(field: Field, landed: (f: Flight, at: { x: number; y: number }, reachSq: number) => void): void {
   const { tick, s } = field;
   for (const f of s.flights) {
     if (f.count === 0 || f.phase !== 'out' || tick < f.arriveAt) continue;
     const spec = FLIGHTS[f.kind];
-    if (spec.damage > 0) impact(field, f);
-    if (spec.loiterTicks) {
+    if (spec.damage > 0) landed(f, { x: f.x1, y: f.y1 }, impact(field, f));
+    const op = f.opId === undefined ? undefined : s.ops.find((o) => o.id === f.opId);
+    if (op) {
+      f.phase = 'loiter';
+      // The team is picked up once its work is decided.
+      f.loiterUntil = op.endTick + 1;
+      setLeg(f, { x: f.x1, y: f.y1 }, { x: f.x1, y: f.y1 }, tick, f.loiterUntil);
+    } else if (spec.loiterTicks) {
       f.phase = 'loiter';
       f.loiterUntil = tick + spec.loiterTicks;
       setLeg(f, { x: f.x1, y: f.y1 }, { x: f.x1, y: f.y1 }, tick, f.loiterUntil);
@@ -408,7 +443,7 @@ export function arrivals(field: Field): void {
   drop(s);
 }
 
-function impact(field: Field, f: Flight): void {
+function impact(field: Field, f: Flight): number {
   const { host, s } = field;
   const spec = FLIGHTS[f.kind];
   const reach = (spec.radiusTiles * S + HALF) ** 2;
@@ -428,4 +463,5 @@ function impact(field: Field, f: Flight): void {
   const at = tileAt({ x: f.x1, y: f.y1 });
   field.tell(f.side, chairOf(field, f), 'impact', { ...at, n: f.count, id: f.kind });
   if (hurt || f.warned) field.tell(enemy, 0, 'leaked', { ...at, n: f.count, id: f.kind });
+  return reach;
 }

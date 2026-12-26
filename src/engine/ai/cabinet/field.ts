@@ -1,7 +1,9 @@
 /** Small questions the bots' programs share. All of them are answered from TheatreView and the side's own entities. */
-import { ASK_CHAIRS, DOWN_HP_PCT, type AskId } from '@/config/theatre';
+import { ASK_CHAIRS, type AskId } from '@/config/theatre';
+import { ZONE_HOME, zonesOf } from '@/config/theatre/zones';
 import type { TilePos, UnitTypeId } from '@/shared/types';
 import { SUBTILES_PER_TILE as S, entityCenter, isTerrainNavigable, type Entity } from '../../types';
+import { isDown } from '../../theatre/field';
 import type { TheatreView } from '../../theatre/view';
 import type { ChairContext } from './index';
 
@@ -17,7 +19,7 @@ export function nearest<T extends Readonly<TilePos>>(from: Readonly<TilePos>, li
   return list.reduce<T | null>((best, o) => (!best || distSq(from, o) < distSq(from, best) ? o : best), null);
 }
 
-export const isUp = (e: Entity): boolean => e.complete && e.hp > 0 && (e.kind === 'unit' || e.hp * 100 >= e.maxHp * DOWN_HP_PCT);
+export const isUp = (e: Entity): boolean => e.complete && e.hp > 0 && !isDown(e);
 export const own = ({ sim, nationId }: ChairContext): Entity[] => sim.state.entities.filter((e) => e.ownerId === nationId && e.hp > 0 && e.transportId === null);
 export const idle = (e: Entity): boolean => e.order === 'idle' && !e.drive;
 
@@ -45,4 +47,10 @@ export function build(ctx: ChairContext, unitTypeId: UnitTypeId, prefer: Readonl
   if (!at) return false;
   ctx.issue({ type: 'BUILD_UNIT', producerId: at.id, unitTypeId });
   return true;
+}
+
+/** Whether the side's people may stand there without anger: at home, or where a state opened its bases. */
+export function isOpen({ view }: ChairContext, { x, y }: Readonly<TilePos>): boolean {
+  const zone = zonesOf(view.def.id)[y]?.[x];
+  return zone === ZONE_HOME[view.side] || view.def.states.some((n, i) => n.mapChar === zone && view.states[i].grant[view.side] >= 2);
 }

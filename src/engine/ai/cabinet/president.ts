@@ -1,12 +1,15 @@
 /** The President's program: the war aim, the one strike that is his, and the word that ends the war. */
-import { AIM_CHANGE_TICKS, LANE_WEIGHTS, PEACE, type AimId } from '@/config/theatre';
+import { AIM_CHANGE_TICKS, CHAIR_PRESIDENT, COALITION_STATES, LANE_WEIGHTS, PEACE, type AimId } from '@/config/theatre';
 import { willOf } from '../../theatre/aims';
 import type { TheatreView } from '../../theatre/view';
+import { courted, may } from './court';
 import { near, own, tileOf } from './field';
 import type { ChairContext } from './index';
 
 /** Another aim must look this much better to be worth the change. */
-const CHANGE_GAIN = 25;
+const CHANGE_GAIN = 40;
+/** Luck in the choice of an aim, so that wars differ. */
+const CHOICE_SPREAD = 30;
 const YIELDS_UNDER = 120;
 const TRUCE_BEHIND = 100;
 const OFFER_BEHIND = 200;
@@ -17,36 +20,59 @@ export function thinkPresident(ctx: ChairContext): void {
   const { view, issue, rng } = ctx;
   const now = view.aim?.id ?? null;
   if (now === null || view.tick - view.aimSetAt >= AIM_CHANGE_TICKS) {
-    const scored = view.aims.filter((a) => a.progress < 100).map((a) => ({ aim: a.id, score: feasible(ctx, a.id) + (a.progress >> 1) + rng.nextInt(16) }));
+    const scored = view.aims.filter((a) => a.progress < 100).map((a) => ({ aim: a.id, score: feasible(ctx, a.id) + a.progress + rng.nextInt(CHOICE_SPREAD) }));
     const best = scored.reduce<(typeof scored)[number] | null>((a, b) => (!a || b.score > a.score ? b : a), null);
     const held = scored.find((a) => a.aim === now)?.score ?? -CHANGE_GAIN;
     if (best && best.aim !== now && best.score >= held + CHANGE_GAIN) issue({ type: 'SET_AIM', aim: best.aim });
   }
   if (view.tick >= view.hyperReadyAt) hypersonic(ctx);
+  neighbours(ctx);
   peace(view, issue);
 }
+
+/** What is so already counts towards an aim, which is worth more than any plan. */
+const HOLDS_NOW = 30;
 
 /** 0..100 or so: how near the aim is with what is there. */
 function feasible(ctx: ChairContext, aim: AimId): number {
   const { view } = ctx;
-  const lane = view.def.lanes[0];
+  const [me, foe] = [view.side, 1 - view.side];
   const mine = own(ctx);
-  const ships = mine.reduce((n, e) => n + (e.typeId === 'carrier' ? 0 : (LANE_WEIGHTS[e.typeId] ?? 0)), 0);
-  const theirs = view.contacts.reduce((n, c) => n + (c.typeId === 'carrier' ? 0 : (LANE_WEIGHTS[c.typeId] ?? 0)), 0);
+  const weight = (typeId: string) => (typeId === 'carrier' ? 0 : (LANE_WEIGHTS[typeId] ?? 0));
+  const ships = Math.max(-10, Math.min(10, mine.reduce((n, e) => n + weight(e.typeId), 0) - view.contacts.reduce((n, c) => n + weight(c.typeId), 0)));
+  const shut = view.lanes[0].closed[foe] ? HOLDS_NOW : 0;
+  const hosts = (side: number) => view.states.filter((n) => n.grant[side] >= 2).length;
   switch (aim) {
     case 'strait':
-      return 40 + (ships - theirs) * 2 + (mine.some((e) => near(tileOf(e), lane, lane.radius) && e.naval) ? 6 : 0);
+      return 50 + ships * 2 + shut;
     case 'blockade':
-      return 40 + (ships - theirs) * 2;
+      return 35 + ships + shut;
     case 'disarm':
-      return 48;
+      return 45;
     case 'coalition':
-      return view.states.filter((n) => n.grant[view.side] >= 2).length * 25;
+      return hosts(me) >= COALITION_STATES ? 45 + HOLDS_NOW : 15 + 10 * hosts(me);
     case 'foothold':
-      return mine.some((e) => e.typeId === 'hover_transport') ? 48 : 25;
+      return mine.some((e) => e.typeId === 'hover_transport') ? 45 : 20;
     case 'expel':
-      return 60 - view.states.filter((n) => n.grant[1 - view.side] >= 2).length * 40;
+      return hosts(foe) === 0 ? 50 + HOLDS_NOW : 50 - 20 * hosts(foe);
   }
+}
+
+/** Asks for whatever a neighbour would give, sends the envoy where it brings the most, and speaks against who hosts the enemy. */
+function neighbours(ctx: ChairContext): void {
+  const { view, issue } = ctx;
+  for (const act of ['base', 'supply', 'overflight'] as const) {
+    const willing = view.states.find((n) => may(ctx, { type: 'ASK_STATE', stateId: n.id, act }));
+    if (!willing) continue;
+    issue({ type: 'ASK_STATE', stateId: willing.id, act });
+    break;
+  }
+  const next = courted(ctx, CHAIR_PRESIDENT);
+  if (next && may(ctx, { type: 'ASK_STATE', stateId: next.id, act: 'envoy' })) issue({ type: 'ASK_STATE', stateId: next.id, act: 'envoy' });
+  // Whoever hosts the enemy and likes it least is the first to change its mind.
+  const [me, foe] = [view.side, 1 - view.side];
+  const host = view.states.filter((n) => n.grant[foe] >= 2).sort((a, b) => a.standing[foe] - b.standing[foe] || a.standing[me] - b.standing[me])[0];
+  if (host && may(ctx, { type: 'ASK_STATE', stateId: host.id, act: 'warn' })) issue({ type: 'ASK_STATE', stateId: host.id, act: 'warn' });
 }
 
 /** Where it takes the most will: what stands close to falling, or else the dearest. */

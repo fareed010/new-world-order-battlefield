@@ -13,6 +13,7 @@ import {
   INCOME_TICKS,
   MAX_BOUGHT_STRUCTURES,
   PRIORITY_PCT,
+  SUPPLY_REPAIR_TILES,
   TREASURY_INDEX,
   WILL,
   chairIndex,
@@ -22,17 +23,19 @@ import {
   type WillCause,
 } from '@/config/theatre';
 import { ZONE_HOME, ZONE_NONE, zonesOf } from '@/config/theatre/zones';
-import type { AskChairCommand, EntityId, GameCommand, GameCommandInput, GrantFundsCommand, PlayerId, SetBudgetCommand, SetPriorityCommand, TheatreId, Tick, TilePos } from '@/shared/types';
-import { SUBTILES_PER_TILE as S, type Entity, type PlayerState, type SeatState } from '../types';
+import type { AskChairCommand, EntityId, GameCommand, GameCommandInput, GrantFundsCommand, LaunchCommand, PlayerId, SetBudgetCommand, SetPriorityCommand, TheatreId, Tick, TilePos } from '@/shared/types';
+import { SUBTILES_PER_TILE as S, entityCenter, type Entity, type PlayerState, type SeatState } from '../types';
 import { acceptRefusal, aimRefusal, answerPeace, countLoss, dropOldOffers, loseWill, measureStart, offerPeace, offerRefusal, outcomeNow, setAim, updateAims, wear, type TheatreOutcome as Ending } from './aims';
 import { airDefence, armBattery, refillMagazines, type Intercept } from './airDefence';
-import { isDown, type Field, type TheatreHost } from './field';
+import { distSqTo, isDown, tileCentre, within, type Field, type TheatreHost } from './field';
 import { armLoads, arrivals, hypersonicRefusal, launch, launchHypersonic, moveFlights, planLaunch, reloadLoads } from './flights';
 import { layMines, minesRefusal, updateMines } from './mines';
 import { buy, buyRefusal, closedTo, grant, grantRefusal, incomeOf, laneWeights, payOut, type IncomeLine, type Sides } from './money';
 import { NewsLog, type TheatreNews } from './news';
+import { decoysStruck, planOp, runOp, updateOps } from './ops';
 import { addRequest, askRefusal, dropOldRequests } from './requests';
 import { revealers, updateSight } from './sight';
+import { isSupplied, overfly, stateOrder, stateRefusal, struck, updateStates } from './states';
 import { createTheatreState, hashTheatre, type SideIndex, type TheatreState } from './state';
 import { buildView, type TheatreView } from './view';
 
@@ -59,6 +62,9 @@ export class Theatre implements Field {
   /** The structures the sites became; the rest of the match knows them by entity id. */
   private readonly siteIds = new Map<string, EntityId>();
   private readonly sites = new Set<EntityId>();
+  /** By index in def.states: the ids of its bases. */
+  private readonly stateSites: EntityId[][];
+  private readonly stateOfZone: ReadonlyMap<string, number>;
   /** For news only: bases that are down, and when a side was told that a store is empty. */
   private readonly downNow = new Set<EntityId>();
   private readonly toldEmpty = new Map<string, number>();
@@ -75,6 +81,8 @@ export class Theatre implements Field {
   ) {
     this.s = createTheatreState(getTheatre(id), matchSeed);
     this.zones = zonesOf(id);
+    this.stateSites = this.s.def.states.map(() => []);
+    this.stateOfZone = new Map(this.s.def.states.map((n, i) => [n.mapChar, i]));
   }
 
   // --- start ---------------------------------------------------------------------------------
@@ -89,6 +97,9 @@ export class Theatre implements Field {
   sitePlaced(siteId: string, e: Entity): void {
     this.siteIds.set(siteId, e.id);
     this.sites.add(e.id);
+    const site = this.s.def.sites.find((q) => q.id === siteId);
+    // What a side brought there itself is no base of the state.
+    if (site?.owner === null) this.stateSites[this.s.def.states.findIndex((n) => n.id === site.stateId)].push(e.id);
   }
 
   /** Something new stands or drives: what it can launch and shoot down with. Full only at the start of the match. */
@@ -101,7 +112,7 @@ export class Theatre implements Field {
 
   /** Everything is in its place. */
   started(): void {
-    measureStart(this, (side) => this.incomeOf(side));
+    measureStart(this);
   }
 
   // --- what the parts work with (Field) ------------------------------------------------------
@@ -117,6 +128,25 @@ export class Theatre implements Field {
 
   zoneAt(x: number, y: number): string {
     return this.zones[y]?.[x] ?? ZONE_NONE;
+  }
+
+  stateAt(x: number, y: number, near = 0): number {
+    const ground = this.stateOfZone.get(this.zoneAt(x, y));
+    if (ground !== undefined) return ground;
+    if (near === 0) return -1;
+    const at = tileCentre({ x, y });
+    return this.stateSites.findIndex((_, i) => this.basesOf(i).some((e) => within(distSqTo(e, at.x, at.y), near)));
+  }
+
+  isLent(e: Readonly<Entity>): boolean {
+    return this.stateSites.some((ids) => ids.includes(e.id));
+  }
+
+  basesOf(state: number): Entity[] {
+    return this.stateSites[state].flatMap((id) => {
+      const e = this.host.entity(id);
+      return e && e.hp > 0 ? [e] : [];
+    });
   }
 
   loseWill(side: SideIndex, cause: WillCause, amount: number): void {
@@ -147,8 +177,13 @@ export class Theatre implements Field {
   private isOpenGround(p: PlayerState, x: number, y: number): boolean {
     const c = this.zones[y]?.[x];
     if (c === ZONE_HOME[p.index]) return true;
-    const i = this.s.def.states.findIndex((n) => n.mapChar === c);
-    return i >= 0 && this.s.states[i].grant[p.index] >= 2;
+    const i = this.stateOfZone.get(c ?? ZONE_NONE);
+    return i !== undefined && this.s.states[i].grant[p.index] >= 2;
+  }
+
+  /** How far this base repairs the units of its side, in tiles: a state at supply level looks after them too. */
+  repairsTiles(e: Readonly<Entity>, usual: number): number {
+    return Math.max(usual, isSupplied(this, e, this.stateSites.findIndex((ids) => ids.includes(e.id))) ? SUPPLY_REPAIR_TILES : 0);
   }
 
   /** What the side may build beside. */
@@ -222,7 +257,7 @@ export class Theatre implements Field {
 
   // --- commands ------------------------------------------------------------------------------
 
-  /** A command of this mode from an active seat that holds a chair for it. What a later rule needs is accepted and does nothing. */
+  /** A command of this mode from an active seat that holds a chair for it. */
   command(p: PlayerState, seat: SeatState, seatIndex: number, cmd: GameCommand): void {
     const side = this.s.sides[p.index];
     const i = p.index as SideIndex;
@@ -239,7 +274,13 @@ export class Theatre implements Field {
       case 'BUY':
         return buy(this.s, i, seat.roles, cmd);
       case 'LAUNCH':
-        return launch(this, i, seat.roles, cmd);
+        return this.launch(i, seat, cmd);
+      case 'ASK_STATE':
+      case 'TRADE_PACT':
+      case 'SEND_AID':
+        return stateOrder(this, i, cmd);
+      case 'RUN_OP':
+        return runOp(this, i, seat.roles, cmd);
       case 'LAY_MINES':
         return layMines(this, i, cmd);
       case 'SET_FIRE_POLICY':
@@ -278,6 +319,14 @@ export class Theatre implements Field {
       }
       case 'LAY_MINES':
         return minesRefusal(this, i, cmd);
+      case 'ASK_STATE':
+      case 'TRADE_PACT':
+      case 'SEND_AID':
+        return stateRefusal(this, i, cmd);
+      case 'RUN_OP': {
+        const plan = planOp(this, i, seat.roles, cmd);
+        return typeof plan === 'string' ? plan : null;
+      }
       case 'SET_AIM':
         return aimRefusal(this, i, cmd.aim);
       case 'OFFER_PEACE':
@@ -289,6 +338,11 @@ export class Theatre implements Field {
       default:
         return null;
     }
+  }
+
+  private launch(side: SideIndex, seat: SeatState, cmd: LaunchCommand): void {
+    const sent = launch(this, side, seat.roles, cmd);
+    for (const { e } of sent?.parts ?? []) overfly(this, side, cmd.weapon, entityCenter(e), sent!.via, sent!.target);
   }
 
   private setBudget(p: PlayerState, cmd: SetBudgetCommand): void {
@@ -335,8 +389,13 @@ export class Theatre implements Field {
       this.hits.push(hit);
       if (this.hits.length > INTERCEPTS_KEPT) this.hits.shift();
     });
-    arrivals(this);
+    arrivals(this, (f, at, reachSq) => {
+      decoysStruck(this, f.side, at, reachSq, f.count);
+      struck(this, f.side, at, f.targetId !== null);
+    });
     updateMines(this);
+    updateOps(this);
+    updateStates(this);
     this.missCrews();
     this.watchBases();
     if (tick % INCOME_TICKS === 0) {

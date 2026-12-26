@@ -3,6 +3,7 @@
  * raids, aims, peace and the cabinet. All are the same thing to the HUD: rows with a figure, bars and a few presses. Pure.
  */
 import {
+  AID_TIERS,
   AIM_IDS,
   ASK_CHAIRS,
   CHAIR_AIR,
@@ -13,19 +14,22 @@ import {
   CHAIR_NAVY,
   CHAIR_ORDER,
   CHAIR_PRESIDENT,
+  CHAIR_SPECIAL,
   FIRE_POLICIES,
+  OPS_AT_ONCE,
   SERVICE_CHAIRS,
   STOCK_IDS,
   type FirePolicy,
   type StockId,
 } from '@/config/theatre';
 import type { Entity, LocalCommand } from '@/engine';
+import type { TheatreOrder } from '@/engine/theatre/Theatre';
 import { CHAIR_LINES, CHAIR_SHORT } from '@/lib/crisis';
 import { isMuted } from '@/lib/muted';
 import { TICK_RATE_HZ, type TilePos } from '@/shared/types';
-import { GRANT_WORDS, OP_COST, PEACE_FROM_TICK, STATE_NEEDS, buildersOf, nextGrant, type Act, type PanelKind } from './decks';
+import { GRANT_WORDS, PEACE_FROM_TICK, buildersOf, nextGrant, opsOf, type Act, type PanelKind } from './decks';
 import { targetsOf } from './nextStep';
-import { FLIGHT_WORDS, NOT_YET, chairTitle, distance, hasFlights, hasOps, inLane, isDown, middleOf, money, nameOf, placeName, purseOf, secondsOf, share, tileOf, type Crisis } from './view';
+import { FLIGHT_WORDS, chairTitle, distance, inLane, isDown, middleOf, money, nameOf, placeName, purseOf, refusal, secondsOf, share, tileOf, type Crisis } from './view';
 import { AIM_WORDS, ASK_WORDS } from './words';
 
 export interface RowAct {
@@ -66,43 +70,34 @@ const cmd = (c: LocalCommand, said?: string): Act => ({ do: 'command', cmds: [c]
 const holds = (c: Crisis, chair: number) => (c.roles & chair) !== 0;
 
 function states(c: Crisis): Panel {
-  const ops = hasOps(c.view);
   const order = c.view.states.map((s, i) => ({ s, i })).sort((a, b) => b.s.standing[c.side] - a.s.standing[c.side] || a.i - b.i);
   return {
     kind: 'states',
     title: 'Neighbours',
-    note: ops ? 'Goodwill opens their sky, then their bases' : `Goodwill as it stands. Envoys, trade and aid: ${NOT_YET.toLowerCase()}`,
+    note: 'Goodwill opens their sky, then their bases',
     rows: order.map(({ s, i }) => {
       const spec = c.view.def.states[i];
       const [own, foe] = [s.standing[c.side], s.standing[1 - c.side]];
       const level = s.grant[c.side];
       const next = nextGrant(level);
       const acts: RowAct[] = [];
-      if (ops && holds(c, CHAIR_PRESIDENT)) {
-        acts.push({ id: 'envoy', label: 'Envoy', act: cmd({ type: 'ASK_STATE', stateId: s.id, act: 'envoy' }, `An envoy leaves for ${s.name}`) });
-        if (next) {
-          const missing = STATE_NEEDS[next] - own;
-          acts.push({
-            id: 'ask',
-            label: { overflight: 'Ask to fly', base: 'Ask for base', supply: 'Ask for supply' }[next as string]!,
-            off: next === 'base' && s.grant[1 - c.side] >= 2 ? 'They host the enemy' : missing > 0 ? `Needs ${missing} more goodwill` : null,
-            tone: 'main',
-            act: cmd({ type: 'ASK_STATE', stateId: s.id, act: next }, `Asked ${s.name}`),
-          });
-        }
+      const offer = (id: string, label: string, order: LocalCommand & TheatreOrder, said?: string, more: Partial<RowAct> = {}) => acts.push({ id, label, off: refusal(c, order), act: cmd(order, said), ...more });
+      if (holds(c, CHAIR_PRESIDENT)) {
+        offer('envoy', `Envoy +${s.envoyGain}`, { type: 'ASK_STATE', stateId: s.id, act: 'envoy' }, `An envoy leaves for ${s.name}`);
+        if (next) offer('ask', { overflight: 'Ask to fly', base: 'Ask for base', supply: 'Ask for supply' }[next as string]!, { type: 'ASK_STATE', stateId: s.id, act: next }, `Asked ${s.name}`, { tone: 'main' });
+        if (s.grant[1 - c.side] > 0) offer('warn', 'Warn', { type: 'ASK_STATE', stateId: s.id, act: 'warn' }, `Warned ${s.name} against the enemy`);
       }
-      if (ops && holds(c, CHAIR_FINANCE)) {
-        acts.push({ id: 'trade', label: s.pact[c.side] ? 'End trade' : 'Trade', on: s.pact[c.side], off: !s.pact[c.side] && own < 10 ? 'Needs goodwill of 10' : null, act: cmd({ type: 'TRADE_PACT', stateId: s.id, on: !s.pact[c.side] }) });
-        acts.push({ id: 'aid', label: 'Aid $500', off: c.view.treasury < 500 ? 'Not enough in the treasury' : null, act: cmd({ type: 'SEND_AID', stateId: s.id, tier: 0 }, `Aid for ${s.name}`) });
+      if (holds(c, CHAIR_FINANCE)) {
+        offer('trade', s.pact[c.side] ? 'End trade' : 'Trade', { type: 'TRADE_PACT', stateId: s.id, on: !s.pact[c.side] }, undefined, { on: s.pact[c.side] });
+        offer('aid', `Aid ${money(AID_TIERS[0].cost)}`, { type: 'SEND_AID', stateId: s.id, tier: 0 }, `Aid for ${s.name}`);
       }
-      if (ops && holds(c, CHAIR_INTEL))
-        acts.push({ id: 'influence', label: 'Influence', off: purseOf(c, CHAIR_INTEL) < OP_COST.influence ? `Needs ${money(OP_COST.influence)}` : null, act: cmd({ type: 'RUN_OP', op: 'influence', stateId: s.id }, `Influence in ${s.name}`) });
+      if (holds(c, CHAIR_INTEL)) offer('influence', 'Influence', { type: 'RUN_OP', op: 'influence', stateId: s.id }, `Influence in ${s.name}`);
       const site = c.view.def.sites.find((q) => q.stateId === s.id);
       return {
         id: s.id,
         title: s.name,
-        note: s.grant[1 - c.side] >= 2 ? 'hosts the enemy' : level > 0 ? GRANT_WORDS[level] : s.pact[c.side] ? 'trades with you' : GRANT_WORDS[0],
-        tone: s.grant[1 - c.side] >= 2 ? 'err' : level >= 2 ? 'ok' : undefined,
+        note: s.envoyAt >= 0 ? `your envoy arrives in ${secondsOf(s.envoyAt - c.view.tick)} s` : s.endsAt[c.side] >= 0 ? `ends in ${secondsOf(s.endsAt[c.side] - c.view.tick)} s: win them back` : s.grant[1 - c.side] >= 2 ? 'hosts the enemy' : level > 0 ? GRANT_WORDS[level] : s.pact[c.side] ? 'trades with you' : GRANT_WORDS[0],
+        tone: s.grant[1 - c.side] >= 2 || s.endsAt[c.side] >= 0 ? 'err' : level >= 2 ? 'ok' : undefined,
         figure: `${own > 0 ? '+' : ''}${own}`,
         bars: [
           { share: (own + 100) / 200, tone: 'ok', label: `Goodwill towards you ${own}` },
@@ -210,7 +205,7 @@ function bases(c: Crisis): Panel {
     choices: mine
       ? [
           { id: 'first', label: 'Built first', options: first.map((f) => ({ id: `p${f.chair}`, label: f.label, on: c.view.priority === f.chair, act: cmd({ type: 'SET_PRIORITY', chair: f.chair }) })) },
-          ...(hasFlights(c.view) ? [{ id: 'fire', label: 'Batteries shoot at', options: FIRE_POLICIES.map((p) => ({ id: p, label: POLICY_WORDS[p], on: c.view.policy === p, act: cmd({ type: 'SET_FIRE_POLICY', policy: p }) })) }] : []),
+          { id: 'fire', label: 'Batteries shoot at', options: FIRE_POLICIES.map((p) => ({ id: p, label: POLICY_WORDS[p], on: c.view.policy === p, act: cmd({ type: 'SET_FIRE_POLICY', policy: p }) })) },
         ]
       : [],
   };
@@ -308,7 +303,7 @@ function stores(c: Crisis): Panel {
           acts: LOTS[id].map((n) => ({
             id: `n${n}`,
             label: `+${n}`,
-            off: !hasFlights(c.view) ? NOT_YET : purse < STOCK_PRICE[id] * n ? `Need ${money(STOCK_PRICE[id] * n - purse)} more` : null,
+            off: purse < STOCK_PRICE[id] * n ? `Need ${money(STOCK_PRICE[id] * n - purse)} more` : null,
             act: cmd({ type: 'BUY', item: id, count: n }, `Bought ${n} ${FLIGHT_WORDS[id][n === 1 ? 0 : 1]}`),
           })),
         };
@@ -335,15 +330,16 @@ function stores(c: Crisis): Panel {
 }
 
 function raids(c: Crisis): Panel {
-  const crews = c.view.crews ?? [];
+  const { crews } = c.view;
+  const raid = (id: string, label: string, order: LocalCommand & TheatreOrder, said: string): RowAct[] => (holds(c, CHAIR_SPECIAL) ? [{ id, label, tone: 'main', off: refusal(c, order), act: cmd(order, said) }] : []);
   return {
     kind: 'raids',
     title: 'Raids',
-    note: hasOps(c.view) ? `${c.view.ops.length} of 3 teams are out` : `Where a team could go. Raids: ${NOT_YET.toLowerCase()}`,
+    note: `${opsOf(c, CHAIR_SPECIAL).length} of ${OPS_AT_ONCE} teams are out`,
     rows: [
-      ...crews.map((q): Row => ({ id: `c${q.id}`, title: 'Crew down', note: `near ${placeName(c, q)} · ${secondsOf(q.untilTick - c.view.tick)} s left`, tone: 'err', at: { x: q.x, y: q.y }, acts: [{ id: 'rescue', label: 'Rescue', tone: 'main', act: cmd({ type: 'RUN_OP', op: 'rescue', targetId: q.id, target: { x: q.x, y: q.y } }) }] })),
+      ...crews.map((q): Row => ({ id: `c${q.id}`, title: 'Crew down', note: `near ${placeName(c, q)} · ${secondsOf(q.untilTick - c.view.tick)} s left`, tone: 'err', at: { x: q.x, y: q.y }, acts: raid('rescue', 'Rescue', { type: 'RUN_OP', op: 'rescue', targetId: q.id, target: { x: q.x, y: q.y } }, 'A team leaves for the crew') })),
       ...targetsOf(c)
-        .filter((t) => t.e.typeId !== 'sam_point')
+        .filter((t) => t.e.kind === 'structure' && t.e.typeId !== 'sam_point' && t.e.typeId !== 'sea_post')
         .slice(0, 10)
         .map(({ e, guards }): Row => ({
           id: `e${e.id}`,
@@ -351,7 +347,7 @@ function raids(c: Crisis): Panel {
           note: isDown(e) ? 'out of action already' : guards ? `${guards} batteries see your helicopters` : 'a quiet way in',
           tone: isDown(e) ? 'dim' : guards ? 'warn' : 'ok',
           at: middleOf(e),
-          acts: hasOps(c.view) && holds(c, 64) ? [{ id: 'sabotage', label: 'Sabotage', act: cmd({ type: 'RUN_OP', op: 'sabotage', targetId: e.id, target: tileOf(e) }, `A team leaves for ${nameOf(c, e)}`) }] : [],
+acts: raid('sabotage', 'Sabotage', { type: 'RUN_OP', op: 'sabotage', targetId: e.id, target: middleOf(e) }, `A team leaves for ${nameOf(c, e)}`),
         })),
     ],
   };

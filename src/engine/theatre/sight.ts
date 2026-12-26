@@ -95,9 +95,9 @@ function track(field: Field, bySide: readonly [readonly Entity[], readonly Entit
   }
 }
 
-/** Circles a side sees by its reconnaissance drones. */
+/** Circles a side sees by its reconnaissance drones, its teams on the ground and its satellites. */
 export function revealers(field: Field, side: SideIndex): { x: number; y: number; radiusTiles: number }[] {
-  const out: { x: number; y: number; radiusTiles: number }[] = [];
+  const out: { x: number; y: number; radiusTiles: number }[] = field.s.watches.filter((w) => w.side === side).map(({ x, y, radiusTiles }) => ({ x, y, radiusTiles }));
   for (const f of field.s.flights) {
     const { seesTiles } = FLIGHTS[f.kind];
     if (f.side !== side || !seesTiles || f.phase === 'ready' || f.count === 0) continue;

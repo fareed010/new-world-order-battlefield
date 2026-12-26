@@ -3,7 +3,7 @@ import { CHAIR_AIR, FLIGHTS, STOCK, STOCK_IDS, chairIndex, type StockId } from '
 import type { TilePos } from '@/shared/types';
 import type { Entity } from '../../types';
 import { loadOf } from '../../theatre/flights';
-import { asked, build, distSq, idle, isUp, own, tileOf } from './field';
+import { asked, build, distSq, idle, isOpen, isUp, own, tileOf } from './field';
 import type { ChairContext } from './index';
 import { flyingTo, planStrike, sendPart } from './strike';
 
@@ -78,8 +78,9 @@ function moveAway(ctx: ChairContext, e: Entity): void {
   const { rng, sim } = ctx;
   const at = tileOf(e);
   const step = () => (6 + rng.nextInt(3)) * (rng.nextInt(2) ? 1 : -1);
-  const to = { x: Math.max(1, Math.min(sim.state.width - 2, at.x + step())), y: Math.max(1, Math.min(sim.state.height - 2, at.y + step())) };
-  ctx.issue({ type: 'MOVE', unitIds: [e.id], target: to });
+  let to = at;
+  for (let i = 0; i < 4 && (to === at || !isOpen(ctx, to)); i++) to = { x: Math.max(1, Math.min(sim.state.width - 2, at.x + step())), y: Math.max(1, Math.min(sim.state.height - 2, at.y + step())) };
+  if (isOpen(ctx, to)) ctx.issue({ type: 'MOVE', unitIds: [e.id], target: to });
 }
 
 /** The store of the kind that is shortest, measured by what the sources can hold; a lost launcher now and then. */

@@ -1,10 +1,7 @@
 /** What an attack would mean before it is ordered: the way, whose sky it crosses, how long it takes and what waits there. Pure. */
-import type { FlightKind } from '@/config/theatre';
+import { OFFENCE, type FlightKind } from '@/config/theatre';
 import type { EntityId, TilePos } from '@/shared/types';
 import { FLIES_ABOVE, batteriesOf, defendersAt, distance, flightTicks, groundAt, middleOf, placeName, secondsOf, sourcesFor, type Crisis } from './view';
-
-/** Section 12: what flying through without leave costs. */
-export const TRESPASS_STANDING = 3;
 
 export interface AttackPlan {
   kind: FlightKind;
@@ -56,12 +53,11 @@ export function planAttack(c: Crisis, kind: FlightKind, to: TilePos, count: numb
   const dealt = deal(used.map((s) => s.ready), want);
   const from = used.filter((_, i) => dealt[i] > 0).map((s) => middleOf(s.e));
   const way = from.flatMap((f) => lineTiles(f, to));
-  const ends = groundAt(c, to);
   const crosses = new Set<string>();
   if (!FLIES_ABOVE.includes(kind))
     for (const t of way) {
       const g = groundAt(c, t);
-      if (g.kind === 'state' && c.view.states[g.index].grant[c.side] < 1 && !(ends.kind === 'state' && ends.index === g.index)) crosses.add(g.state.name);
+      if (g.kind === 'state' && c.view.states[g.index].grant[c.side] < 1) crosses.add(g.state.name);
     }
   return {
     kind,
@@ -73,7 +69,7 @@ export function planAttack(c: Crisis, kind: FlightKind, to: TilePos, count: numb
     most,
     seconds: secondsOf(flightTicks(kind, Math.max(...used.map((s) => s.tiles)))),
     crosses: [...crosses],
-    costs: crosses.size ? TRESPASS_STANDING * from.length : 0,
+    costs: crosses.size ? Math.min(OFFENCE.mostAMinute, OFFENCE.overflown.here * from.length) : 0,
     batteries: batteriesOf(c).filter((b) => way.some((t) => distance(middleOf(b.e), t) <= b.reach)).length,
   };
 }

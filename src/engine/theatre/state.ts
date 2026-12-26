@@ -6,6 +6,7 @@ import {
   FIRE_POLICIES,
   FLIGHT_KINDS,
   HYPERSONIC_READY_TICKS,
+  OP_IDS,
   STOCK_IDS,
   TREASURY_INDEX,
   WILL_CAUSES,
@@ -15,6 +16,7 @@ import {
   type FirePolicy,
   type FlightKind,
   type GrantLevel,
+  type OpId,
   type PeaceTerms,
   type StockId,
   type TheatreDefinition,
@@ -60,6 +62,8 @@ export interface Flight {
   warned: boolean;
   /** Volleys of a patrol. */
   shots: number;
+  /** 'raid_helo': the operation whose team is aboard. */
+  readonly opId?: number;
 }
 
 /** Aircraft that landed and are made ready. */
@@ -107,6 +111,39 @@ export interface MineOrder {
   readonly y: number;
 }
 
+/** Work of the Special Forces or of Intelligence under way (section 12). */
+export interface Operation {
+  readonly id: number;
+  readonly op: OpId;
+  readonly side: SideIndex;
+  /** By index in def.states, or -1. */
+  readonly state: number;
+  /** An enemy structure, or the crew to be found. */
+  readonly targetId: number | null;
+  readonly target: TilePos;
+  readonly startTick: number;
+  /** When it is decided. */
+  readonly endTick: number;
+}
+
+/** A place a side sees all of: a team on the ground, or a satellite overhead. */
+export interface Watch {
+  readonly side: SideIndex;
+  readonly x: number;
+  readonly y: number;
+  readonly radiusTiles: number;
+  readonly untilTick: number;
+}
+
+/** A false launcher. The enemy has a contact with this id, which no entity has. */
+export interface Decoy {
+  readonly id: number;
+  readonly side: SideIndex;
+  readonly x: number;
+  readonly y: number;
+  readonly untilTick: number;
+}
+
 export interface PeaceOffer {
   readonly side: SideIndex;
   readonly terms: PeaceTerms;
@@ -144,14 +181,16 @@ export interface SideState {
   /** Worth of what it began to strike with, and of what it lost of that kind. */
   strikeStart: number;
   strikeLost: number;
-  /** What exports and pacts brought at the start. */
-  tradeStart: number;
   hyperReadyAt: number;
   /** By id. */
   contacts: Contact[];
   returning: Returning[];
   /** The last offer of peace this side made, or -1. */
   peaceAt: number;
+  /** Its counter-spies are at work until this tick. */
+  guardUntil: number;
+  /** The next satellite, no earlier than this. */
+  satelliteAt: number;
 }
 
 /** One neutral state, by side index. */
@@ -159,6 +198,18 @@ export interface StateState {
   standing: [number, number];
   grant: [GrantLevel, GrantLevel];
   pact: [boolean, boolean];
+  /** The tick the grant ends, or -1 while nothing speaks against it. */
+  endsAt: [number, number];
+  /** Forces of a side whose base grant ended may still leave until this tick. */
+  leaveBy: [number, number];
+  /** Envoys sent so far, and when the one on the way arrives, or -1. */
+  envoys: [number, number];
+  envoyAt: [number, number];
+  /** The last aid and the last warning, or -1. */
+  aidAt: [number, number];
+  warnAt: [number, number];
+  /** Standing taken for strikes on guests and flights without leave since the last whole minute. */
+  grudge: [number, number];
 }
 
 export interface ChairRequest {
@@ -189,6 +240,9 @@ export interface TheatreState {
   minefields: Minefield[];
   mineOrders: MineOrder[];
   offers: PeaceOffer[];
+  ops: Operation[];
+  watches: Watch[];
+  decoys: Decoy[];
   nextId: number;
 }
 
@@ -212,18 +266,19 @@ export function createTheatreState(def: TheatreDefinition, matchSeed: number): T
     aimsKnown: 0,
     strikeStart: 0,
     strikeLost: 0,
-    tradeStart: 0,
     hyperReadyAt: HYPERSONIC_READY_TICKS,
     contacts: [],
     returning: [],
     peaceAt: -1,
+    guardUntil: 0,
+    satelliteAt: 0,
   });
   const grantOf = (stateId: string, i: 0 | 1): GrantLevel => def.sides[i].startGrants.find((g) => g.stateId === stateId)?.level ?? 0;
   return {
     def,
     prng: new Mulberry32((matchSeed ^ 0x54484541) >>> 0),
     sides: [side(0), side(1)],
-    states: def.states.map((s) => ({ standing: [s.standing[0], s.standing[1]], grant: [grantOf(s.id, 0), grantOf(s.id, 1)], pact: [false, false] })),
+    states: def.states.map((s) => ({ standing: [s.standing[0], s.standing[1]], grant: [grantOf(s.id, 0), grantOf(s.id, 1)], pact: [false, false], endsAt: [-1, -1], leaveBy: [0, 0], envoys: [0, 0], envoyAt: [-1, -1], aidAt: [-1, -1], warnAt: [-1, -1], grudge: [0, 0] })),
     closed: def.lanes.map(() => 0),
     requests: [],
     flights: [],
@@ -231,6 +286,9 @@ export function createTheatreState(def: TheatreDefinition, matchSeed: number): T
     minefields: [],
     mineOrders: [],
     offers: [],
+    ops: [],
+    watches: [],
+    decoys: [],
     nextId: 1,
   };
 }
@@ -251,14 +309,14 @@ export function hashTheatre(s: TheatreState, start: number, strHash: (s: string)
     all(p.willLost);
     all(p.bought);
     all(p.moneyAskAt);
-    all([FIRE_POLICIES.indexOf(p.policy), p.aim === null ? -1 : AIM_IDS.indexOf(p.aim), p.aimSetAt, p.aimDueAt, p.aimsDone, p.aimsKnown, p.strikeStart, p.strikeLost, p.tradeStart, p.hyperReadyAt, p.peaceAt]);
+    all([FIRE_POLICIES.indexOf(p.policy), p.aim === null ? -1 : AIM_IDS.indexOf(p.aim), p.aimSetAt, p.aimDueAt, p.aimsDone, p.aimsKnown, p.strikeStart, p.strikeLost, p.hyperReadyAt, p.peaceAt, p.guardUntil, p.satelliteAt]);
     all(p.aimTicks);
     h = hashInt(h, p.contacts.length);
     for (const c of p.contacts) all([c.id, c.x, c.y, c.tick, c.hpPct, c.site ? 1 : 0]);
     h = hashInt(h, p.returning.length);
     for (const r of p.returning) all([STOCK_IDS.indexOf(r.item), r.count, r.readyAt]);
   }
-  for (const n of s.states) all([...n.standing, ...n.grant, n.pact[0] ? 1 : 0, n.pact[1] ? 1 : 0]);
+  for (const n of s.states) all([...n.standing, ...n.grant, n.pact[0] ? 1 : 0, n.pact[1] ? 1 : 0, ...n.endsAt, ...n.leaveBy, ...n.envoys, ...n.envoyAt, ...n.aidAt, ...n.warnAt, ...n.grudge]);
   all(s.closed);
   h = hashInt(h, s.requests.length);
   for (const r of s.requests) {
@@ -268,7 +326,7 @@ export function hashTheatre(s: TheatreState, start: number, strHash: (s: string)
   h = hashInt(h, s.flights.length);
   for (const f of s.flights) {
     all([f.id, FLIGHT_KINDS.indexOf(f.kind), f.side, f.sourceId, f.count, f.launched, FLIGHT_PHASES.indexOf(f.phase), f.x0, f.y0, f.x1, f.y1, f.legStart, f.legEnd, f.arriveAt]);
-    all([f.via?.x ?? -1, f.via?.y ?? -1, f.target.x, f.target.y, f.targetId ?? -1, f.loiterUntil, ...f.trackedUntil, f.warned ? 1 : 0, f.shots]);
+    all([f.via?.x ?? -1, f.via?.y ?? -1, f.target.x, f.target.y, f.targetId ?? -1, f.loiterUntil, ...f.trackedUntil, f.warned ? 1 : 0, f.shots, f.opId ?? -1]);
   }
   h = hashInt(h, s.crews.length);
   for (const c of s.crews) all([c.id, c.side, c.x, c.y, c.untilTick]);
@@ -278,5 +336,11 @@ export function hashTheatre(s: TheatreState, start: number, strHash: (s: string)
   for (const m of s.mineOrders) all([m.unitId, m.side, m.x, m.y]);
   h = hashInt(h, s.offers.length);
   for (const o of s.offers) all([o.side, o.terms === 'truce' ? 0 : 1, o.untilTick]);
+  h = hashInt(h, s.ops.length);
+  for (const o of s.ops) all([o.id, OP_IDS.indexOf(o.op), o.side, o.state, o.targetId ?? -1, o.target.x, o.target.y, o.startTick, o.endTick]);
+  h = hashInt(h, s.watches.length);
+  for (const w of s.watches) all([w.side, w.x, w.y, w.radiusTiles, w.untilTick]);
+  h = hashInt(h, s.decoys.length);
+  for (const d of s.decoys) all([d.id, d.side, d.x, d.y, d.untilTick]);
   return h;
 }

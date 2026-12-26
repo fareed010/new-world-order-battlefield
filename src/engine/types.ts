@@ -265,6 +265,8 @@ export interface Entity {
   seenBy?: number;
   /** A hidden unit gave itself away by launching or firing: seen like any other before this tick. */
   exposedUntil?: number;
+  /** Sabotaged: down until this tick, whatever its hp. Absent once it is over. */
+  downUntil?: number;
 }
 
 /** The interceptors of a structure or ship with air defence. */

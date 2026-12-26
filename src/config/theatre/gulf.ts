@@ -86,6 +86,17 @@ const SITES: readonly SiteSpec[] = [
   of('pak')('pak_sea', 'Pakistan naval base', 'naval_base', 197, 147),
   of('afg')('afg_air', 'Afghanistan air base', 'air_base', 196, 52),
   of('tkm')('tkm_air', 'Turkmenistan air base', 'air_base', 178, 5),
+
+  // Each state guards its air base, and lends the battery with it. Bahrain has those of its guest.
+  of('kwt')('kwt_bat', 'Kuwait air defence', 'sam_medium', 47, 101),
+  of('qat')('qat_bat', 'Qatar air defence', 'sam_medium', 83, 149),
+  of('are')('are_bat', 'Emirates air defence', 'sam_medium', 122, 157),
+  of('sau')('sau_bat', 'Saudi air defence', 'sam_medium', 51, 158),
+  of('omn')('omn_bat', 'Oman air defence', 'sam_medium', 151, 166),
+  of('irq')('irq_bat', 'Iraq air defence', 'sam_medium', 18, 51),
+  of('pak')('pak_bat', 'Pakistan air defence', 'sam_medium', 214, 136),
+  of('afg')('afg_bat', 'Afghanistan air defence', 'sam_medium', 201, 52),
+  of('tkm')('tkm_bat', 'Turkmenistan air defence', 'sam_medium', 183, 4),
 ];
 
 /** Standing towards the USA and towards Iran. Kuwait stands exactly where a base is granted, Iraq one envoy away from it. */
@@ -116,7 +127,7 @@ const USA: SideSpec = {
     { typeId: 'submarine', x: 165, y: 148, count: 2 },
     { typeId: 'landing_group', x: 187, y: 163, count: 1 },
   ],
-  stock: { cruise: 8, strike_jet: 2, fighter: 8, recon_drone: 3, drone: 12 },
+  stock: { cruise: 12, strike_jet: 10, fighter: 8, recon_drone: 3, drone: 40 },
   purses: PURSES,
   startGrants: [
     { stateId: 'bhr', level: 2 },

@@ -4,7 +4,7 @@
  */
 import { CHAIR_TITLES, type NewsKind } from '@/config/theatre';
 import type { TheatreNews } from '@/engine/theatre/news';
-import { ASK_WORDS, AIM_WORDS } from './words';
+import { AIM_WORDS, ASK_WORDS, OP_WORDS } from './words';
 import { chairOf, placeName, type Crisis } from './view';
 
 /** News a chair speaks of in its own words. `at` is where, in words; `n` how many. */
@@ -29,8 +29,12 @@ const SPOKEN: Partial<Record<NewsKind, (at: string, n: number, name: string) => 
   grant_lost: (_, __, name) => `${name} closed its doors.`,
   pact: (_, __, name) => `We trade with ${name} now.`,
   aid: (_, __, name) => `Aid is on its way to ${name}.`,
-  op_done: (at) => `The operation at ${at} worked.`,
-  op_failed: (at) => `The operation at ${at} failed.`,
+  envoy_back: (_, n, name) => `Our envoy is back from ${name}: goodwill +${n}.`,
+  enemy_hosted: (_, __, name) => `${name} opened its bases to the enemy.`,
+  op_done: (at, _, name) => `${name || 'The operation'} at ${at} worked.`,
+  op_failed: (at, _, name) => `${name || 'The operation'} at ${at} failed.`,
+  spy_caught: (at) => `We caught their people at ${at}.`,
+  decoy_hit: (at, n) => (n > 0 ? `They wasted ${n} on a false launcher near ${at}.` : `They saw through the false launcher near ${at}.`),
   request_done: (_, n) => (n > 0 ? `Done: $${n.toLocaleString('en-US')} sent.` : 'Done.'),
 };
 
@@ -49,7 +53,7 @@ const WAR: Partial<Record<NewsKind, (at: string, n: number, name: string) => str
 function nameIn(c: Crisis, id: string | undefined): string {
   if (!id) return '';
   const { states, lanes } = c.view.def;
-  return states.find((s) => s.id === id)?.name ?? lanes.find((l) => l.id === id)?.name ?? (id in AIM_WORDS ? AIM_WORDS[id as keyof typeof AIM_WORDS].name : '');
+  return states.find((s) => s.id === id)?.name ?? lanes.find((l) => l.id === id)?.name ?? (id in AIM_WORDS ? AIM_WORDS[id as keyof typeof AIM_WORDS].name : id in OP_WORDS ? OP_WORDS[id as keyof typeof OP_WORDS] : '');
 }
 
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);

@@ -17,6 +17,12 @@ export interface TheatreHost {
   inSight(side: SideIndex, e: Entity): boolean;
   /** The side's munitions hit it: warhead and armour count, `capPct` limits what a structure loses. */
   strike(target: Entity, damage: number, side: SideIndex, capPct?: number): void;
+  /** Takes `pct` of a structure's max hp, whatever its armour, but never the last of it. */
+  cripple(target: Entity, pct: number, side: SideIndex): void;
+  /** A base changes hands, -1 = back to its state: what it was building is refunded, and it is empty. */
+  transfer(base: Entity, to: SideIndex | -1): void;
+  /** Takes a structure or unit of the side out of the war at half its price. */
+  sell(e: Entity): void;
   /** Sends a ship to a tile. */
   sail(ship: Entity, to: TilePos): void;
   /** Circles in which the side sees everything, hidden units too. */
@@ -32,13 +38,19 @@ export interface Field {
   tell(side: SideIndex | -1, chair: number, kind: NewsKind, more?: Partial<TheatreNews>): void;
   /** Whose ground a tile is: ZONE_HOME of a side, StateSpec.mapChar, or ZONE_NONE. */
   zoneAt(x: number, y: number): string;
+  /** The neutral state whose ground this is, or one of whose bases stands within `near` tiles, by its index in def.states; -1 = none. */
+  stateAt(x: number, y: number, near?: number): number;
+  /** What is left of a state's bases and their batteries, whoever uses them now. */
+  basesOf(state: number): Entity[];
+  /** Whether it is a base or battery that belongs to a neutral state, whoever uses it now. */
+  isLent(e: Readonly<Entity>): boolean;
   /** Takes will from a side, and may lift the other's. */
   loseWill(side: SideIndex, cause: WillCause, amount: number): void;
 }
 
-/** A base under DOWN_HP_PCT of its hp does nothing until it is repaired. */
-export function isDown(e: Readonly<Entity>): boolean {
-  return e.kind === 'structure' && e.hp * 100 < e.maxHp * DOWN_HP_PCT;
+/** A base under DOWN_HP_PCT of its hp does nothing until it is repaired, a sabotaged one until its time is over. */
+export function isDown(e: Readonly<Pick<Entity, 'kind' | 'hp' | 'maxHp' | 'downUntil'>>): boolean {
+  return e.kind === 'structure' && (e.hp * 100 < e.maxHp * DOWN_HP_PCT || e.downUntil !== undefined);
 }
 
 /** Stands, is finished and not down. */

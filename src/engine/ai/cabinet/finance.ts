@@ -1,5 +1,6 @@
 /** The Finance Minister's program: a budget that follows the requests, and grants from what the treasury can spare. */
-import { DEFAULT_SHARES, GRANT_MAX, MONEY_ASK_CREDITS, PURSE_MAX, SERVICE_CHAIRS, chairIndex } from '@/config/theatre';
+import { AID_TIERS, CHAIR_FINANCE, DEFAULT_SHARES, GRANT_MAX, MONEY_ASK_CREDITS, PURSE_MAX, SERVICE_CHAIRS, chairIndex } from '@/config/theatre';
+import { courted, may } from './court';
 import type { ChairContext } from './index';
 
 /** The treasury keeps this much. */
@@ -7,6 +8,8 @@ const RESERVE = 1_500;
 /** What a service with an open request gets on top, in percent of the income. */
 const REQUEST_BONUS = 8;
 const SURPLUS_GRANT = 500;
+/** Aid leaves this much for a service that asks. */
+const AID_KEEPS = 300;
 /** A service with this much unspent passes half of its share on to the others. */
 const RICH_PURSE = 3_000;
 
@@ -17,7 +20,8 @@ function spread(shares: readonly number[], rich: readonly boolean[]): number[] {
   return shares.map((s, i) => (rich[i] ? s >> 1 : s + Math.floor(given / poor)));
 }
 
-export function thinkFinance({ view, issue }: ChairContext): void {
+export function thinkFinance(ctx: ChairContext): void {
+  const { view, issue } = ctx;
   const rich = SERVICE_CHAIRS.map((c) => view.purses[chairIndex(c)] >= RICH_PURSE);
   const wanted = spread(budgetFor(new Set(view.requests.map((r) => r.chair))), rich);
   if (wanted.some((n, i) => n !== view.shares[i])) issue({ type: 'SET_BUDGET', shares: wanted });
@@ -27,9 +31,23 @@ export function thinkFinance({ view, issue }: ChairContext): void {
     if (view.treasury >= MONEY_ASK_CREDITS) issue({ type: 'GRANT_FUNDS', chair: asked.forChair, amount: MONEY_ASK_CREDITS });
     return;
   }
-  if (view.treasury < RESERVE + SURPLUS_GRANT) return;
+  if (neighbours(ctx) || view.treasury < RESERVE + SURPLUS_GRANT) return;
   const poorest = SERVICE_CHAIRS.reduce((a, b) => (view.purses[chairIndex(b)] < view.purses[chairIndex(a)] ? b : a));
   if (view.purses[chairIndex(poorest)] < PURSE_MAX) issue({ type: 'GRANT_FUNDS', chair: poorest, amount: Math.min(GRANT_MAX, view.treasury - RESERVE) });
+}
+
+/** Trade with whoever will, and aid for the state the side works on, when it is enough to win it or money lies idle. True when money was spent. */
+function neighbours(ctx: ChairContext): boolean {
+  const { view, issue } = ctx;
+  const partner = view.states.filter((n) => may(ctx, { type: 'TRADE_PACT', stateId: n.id, on: true })).sort((a, b) => b.standing[view.side] - a.standing[view.side])[0];
+  if (partner) issue({ type: 'TRADE_PACT', stateId: partner.id, on: true });
+  const next = courted(ctx, CHAIR_FINANCE);
+  if (!next) return false;
+  const enough = AID_TIERS.findIndex((t) => t.standing >= next.missing);
+  const tier = enough >= 0 ? enough : view.treasury >= RESERVE + AID_TIERS[0].cost ? 0 : -1;
+  if (tier < 0 || view.treasury < AID_TIERS[tier].cost + AID_KEEPS || !may(ctx, { type: 'SEND_AID', stateId: next.id, tier })) return false;
+  issue({ type: 'SEND_AID', stateId: next.id, tier });
+  return true;
 }
 
 /** The usual shares, with more for the services that were asked for something; the others pay for it evenly. */

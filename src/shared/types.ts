@@ -371,8 +371,11 @@ export const PARKED_HOLD_MS = 45_000;
  *     no person holds, purses, budgets, and bases that stand from the start. Matches without the setting play as before.
  * 102: (globe loop 126) World Crisis fights: launches from bases, ships and launchers, air defence with magazines, sensors and
  *     hidden units, minefields, the will to fight, war aims and peace. Other matches play as before.
+ * 103: (globe loop 127) World Crisis has neighbours and spies: envoys, aid, pacts and warnings move how states stand, which opens
+ *     and closes their sky and bases; raids, satellites, tracing, influence, false launchers and counter-spies. Losses take less
+ *     will, 'disarm' and 'coalition' ask for less. Other matches play as before.
  */
-export const SIM_VERSION = 102;
+export const SIM_VERSION = 103;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

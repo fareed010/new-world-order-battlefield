@@ -46,15 +46,17 @@ export const TIME_LIMIT_MARGIN = 40;
 
 /** What a loss takes from the will of who suffers it. Units: their cost / divisor, structures: / baseDivisor, at least 1, unless listed. */
 export const WILL = Object.freeze({
-  divisor: 50,
-  baseDivisor: 105,
+  divisor: 70,
+  baseDivisor: 86,
   byType: Object.freeze({ command_centre: 100, fleet_anchorage: 100, carrier: 140 }) as Readonly<Record<string, number>>,
-  aircraft: 12,
-  raidHelo: 15,
+  /** A base lent by a neighbour is not the own soil: this share of its worth. */
+  lentPct: 50,
+  aircraft: 10,
+  raidHelo: 7,
   crewLost: 15,
   crewHome: 25,
-  grantLost: 30,
-  aimTaken: 310,
+  grantLost: 12,
+  aimTaken: 320,
   aimReached: 100,
   /** What the enemy's losses in the field and in the air give back, percent. */
   gainPct: 30,
@@ -85,10 +87,10 @@ export interface AimSpec {
 export const AIMS: Readonly<Record<AimId, AimSpec>> = Object.freeze({
   strait: { name: 'Hold the strait', text: 'Keep the enemy out of the narrow sea lane for four minutes in all.', ticks: 4_800 },
   disarm: { name: 'Disarm', text: 'Destroy most of the bases, ships and launchers the enemy strikes with.', ticks: 0 },
-  blockade: { name: 'Blockade', text: "Stop most of the enemy's trade for four minutes in all.", ticks: 4_800 },
-  coalition: { name: 'Coalition', text: 'Have four neighbours open their bases to you for two minutes in all.', ticks: 2_400 },
+  blockade: { name: 'Blockade', text: "Stop a third of the enemy's trade for four minutes in all.", ticks: 4_800 },
+  coalition: { name: 'Coalition', text: 'Have three neighbours open their bases to you for four minutes in all.', ticks: 4_800 },
   foothold: { name: 'Foothold', text: 'Hold a sea post on the enemy coast for three minutes in all.', ticks: 3_600 },
-  expel: { name: 'Expel', text: 'Leave the enemy without a base in any neighbour for three minutes in all.', ticks: 3_600 },
+  expel: { name: 'Expel', text: 'Leave the enemy without a base in any neighbour for four minutes in all.', ticks: 4_800 },
 });
 /** Time counts towards an aim from here on: before it, whoever starts nearer would only have to stand still. */
 export const AIM_COUNT_FROM_TICK = 3_600;
@@ -100,12 +102,11 @@ export const AIM_STEP_TICKS = 20;
 /** From this progress on both sides know it. */
 export const AIM_KNOWN_PCT = 50;
 /** 'disarm': this share of what the enemy began with. */
-export const DISARM_PCT = 60;
+export const DISARM_PCT = 46;
 export const STRIKE_TYPES: readonly string[] = Object.freeze(['air_base', 'missile_garrison', 'fleet_anchorage', 'carrier', 'destroyer', 'ballistic_launcher', 'cruise_launcher', 'drone_launcher']);
-/** 'blockade': trade under this share of what it was at the start. */
-export const BLOCKADE_PCT = 40;
-export const BLOCKADE_LEAST_TRADE = 75;
-export const COALITION_STATES = 4;
+/** 'blockade': exports and pacts bring less than this share of what they would if nothing stood in their way. */
+export const BLOCKADE_PCT = 70;
+export const COALITION_STATES = 3;
 
 export const PEACE = Object.freeze({
   fromTick: 6_000,

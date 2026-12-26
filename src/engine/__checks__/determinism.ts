@@ -63,6 +63,7 @@ import { Terrain } from '../types';
 import { checkGolden, recordGolden } from './golden';
 import { checkContentHash } from './contentHash';
 import { checkTheatreSeats } from './theatreSeats';
+import { checkTheatreStates } from './theatreStates';
 import { checkTheatreWar } from './theatreWar';
 import { checkHostility } from './hostility';
 import { checkAlliances } from './alliances';
@@ -424,6 +425,7 @@ const PARTS: readonly (readonly [string, () => void])[] = [
   ['rallyAttack', checkRallyAttack],
   ['theatreSeats', checkTheatreSeats],
   ['theatreWar', checkTheatreWar],
+  ['theatreStates', checkTheatreStates],
   ['golden', checkGolden],
 ];
 

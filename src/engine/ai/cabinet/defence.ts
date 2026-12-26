@@ -2,7 +2,7 @@
 import { BATTERIES, CHAIR_AIR, CHAIR_DEFENCE, CHAIR_GROUND, CHAIR_NAVY, chairIndex, type AimId, type FirePolicy } from '@/config/theatre';
 import type { StructureTypeId, TilePos } from '@/shared/types';
 import type { Entity } from '../../types';
-import { asked, isUp, near, own, tileOf } from './field';
+import { asked, distSq, isUp, near, own, tileOf } from './field';
 import type { ChairContext } from './index';
 
 /** Kept for interceptors before anything else is paid. */
@@ -38,7 +38,9 @@ function buildUp(ctx: ChairContext, mine: readonly Entity[], purse: number): voi
   const { structures } = sim.getPlayer(nationId).techTree;
   const makesLaunchers = mine.some((e) => e.typeId === 'missile_garrison' || e.typeId === 'forward_base');
   if (!makesLaunchers && purse >= structures.forward_base.cost + RESERVE) {
-    for (const e of mine) if (e.kind === 'structure' && place(ctx, 'forward_base', tileOf(e))) return;
+    const lane = view.def.lanes[0];
+    const bases = mine.filter((e) => e.kind === 'structure').sort((a, b) => distSq(tileOf(a), lane) - distSq(tileOf(b), lane) || a.id - b.id);
+    for (const e of bases) if (place(ctx, 'forward_base', tileOf(e))) return;
   }
   const guards = mine.filter((e) => e.kind === 'structure' && e.battery);
   if (guards.length >= BATTERIES_WANTED + view.def.sides[view.side].exports.length) return;

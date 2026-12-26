@@ -72,6 +72,7 @@ export const PROVING: TheatreDefinition = {
     { id: 'kwt_sea', name: 'Kuwait harbour', typeId: 'naval_base', x: 20, y: 78, owner: null, stateId: 'kwt' },
     { id: 'irq_air', name: 'Iraq air base', typeId: 'air_base', x: 20, y: 34, owner: null, stateId: 'irq' },
     { id: 'omn_air', name: 'Oman air base', typeId: 'air_base', x: 100, y: 106, owner: null, stateId: 'omn' },
+    { id: 'omn_bat', name: 'Oman air defence', typeId: 'sam_medium', x: 105, y: 106, owner: null, stateId: 'omn' },
     { id: 'omn_sea', name: 'Oman harbour', typeId: 'naval_base', x: 78, y: 108, owner: null, stateId: 'omn' },
   ],
   lanes: [
