@@ -642,6 +642,29 @@ async function main() {
     }
   }, { testTheatres: true, now: () => now, stallMs: 0 });
 
+  await test('World Crisis: who is voted out learns it, and later answers of the relay do not hide it', async () => {
+    const a = client();
+    const b = client();
+    await a.connect();
+    await b.connect();
+    a.createRoom('A', { theatre: 'proving', listed: true });
+    await settle();
+    a.send({ type: 'SET_READY', ready: true });
+    await settle();
+    const side = a.getSnapshot().lobby!.players[0].countryId!;
+    b.joinRoom(a.getSnapshot().lobby!.matchId, 'B', { countryId: side });
+    await settle();
+    assert(b.getSnapshot().match, 'b plays');
+    a.send({ type: 'KICK', seat: b.getSnapshot().playerId! });
+    b.sendChat('hello', 'nation');
+    await settle();
+    b.sendChat('hello', 'nation');
+    await settle();
+    const snap = b.getSnapshot();
+    assert(snap.lastError?.code === 'KICKED' && snap.status === 'closed' && loadRejoin() === null, `he knows why (got ${snap.lastError?.code}, ${snap.status})`);
+    assert(a.getSnapshot().match && a.getSnapshot().status === 'open', 'the other plays on');
+  }, { testTheatres: true, stallMs: 0 });
+
   await test('playtest 9: a reload during a network blip keeps redialling past 6 attempts and then reclaims the seat', async () => {
     const { a } = await startMatch();
     const matchId = a.getSnapshot().match!.matchId;

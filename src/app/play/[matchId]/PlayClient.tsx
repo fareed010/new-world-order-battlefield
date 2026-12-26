@@ -277,6 +277,16 @@ export default function PlayClient() {
     // A refused REJOIN after a reload lands here, not in GameCanvas (polish loop 57): it said 'Seat
     // released' even when the relay had restarted, and a battle that ended while away had no result.
     if (snap.lastError?.code === 'REJOIN_FAILED') return <RejoinRefused matchId={matchId} error={snap.lastError} endedAway={snap.endedAway === matchId} seen={snap.endedSeen} />;
+    if (snap.lastError?.code === 'KICKED') {
+      return (
+        <Screen kicker="Seat released" title="You were removed" tone="warn">
+          <p>
+            The others in match <b className="text-[var(--text-strong)]">{matchId || '—'}</b> asked that you leave. A bot took your chair; start
+            or join another battle.
+          </p>
+        </Screen>
+      );
+    }
     const elsewhere = snap.lastError?.code === 'SEAT_IN_USE';
     // Polish loop 41: a reload's restore ran out of attempts (no error, and the stored seat is gone):
     // nothing retries, so do not promise a reconnect. With the seat still stored, offer a retry.

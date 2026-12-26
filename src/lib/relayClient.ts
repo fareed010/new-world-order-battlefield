@@ -1754,6 +1754,11 @@ export class RelayClient {
         }
         // Kicked by the host (M2.6): the relay already removed this seat from the room.
         if (msg.code === 'KICKED') clearLastRoom();
+        // Voted out of a running World Crisis: the seat is gone, and nothing said to the relay later may hide why.
+        if (msg.code === 'KICKED' && this.snapshot.match && !this.matchFinished) {
+          this.loseMatch(msg);
+          break;
+        }
         if (msg.code === 'KICKED' && this.snapshot.lobby?.phase === 'waiting') {
           this.update({ lobby: null, chat: [], pings: [], lastError: msg });
         } else if (this.snapshot.match && !this.matchFinished && !MATCH_STICKY_ERRORS.has(msg.code)) {
