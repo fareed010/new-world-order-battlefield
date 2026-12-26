@@ -65,7 +65,7 @@ assert(wallOf(STORM.wall * 1.5) > 0.98, 'a dust storm closes the view');
 console.log(`weather check passed (${MAPS.length} maps, sight ${sight} tiles)`);
 
 // The grade: a white sheet in the open as measured in the running sky, [light, daylight, how closed the sky is].
-const HOURS = { noon: [1.5, 1, 0], morning: [0.6, 1, 0], sunset: [0.43, 0.6, 0], twilight: [0.055, 0.15, 0], night: [0.3, 0, 0], wetNoon: [0.65, 1, 1], wetNight: [0.27, 0, 1] } as const;
+const HOURS = { noon: [1.65, 1, 0], morning: [0.66, 1, 0], sunset: [0.47, 0.6, 0], twilight: [0.055, 0.15, 0], night: [0.3, 0, 0], wetNoon: [0.65, 1, 1], wetNight: [0.27, 0, 1] } as const;
 const shown = (hour: keyof typeof HOURS, above: number) => {
   const [light, daylight, shut] = HOURS[hour];
   const { exposure, sky } = meter(new Color(light, light, light), daylight, shut, above, 0, { exposure: 1, sky: 1 });
@@ -84,7 +84,7 @@ for (const dark of DARK) {
 }
 const lights = LIGHT.map((h) => shown(h, 1));
 assert(Math.max(...lights) < 1.5 * Math.min(...lights), `from above no hour of the day glares or is gloomy (${lights.map((v) => v.toFixed(2)).join(', ')})`);
-assert.equal(shown('noon', 0), 1.5 * 0.95, 'at eye level daylight is left as it falls');
+assert.equal(shown('noon', 0), 1.65 * 1.06, 'at eye level daylight is left as it falls');
 assert(shown('twilight', 0) > 0.18, 'twilight at eye level is dark but not black');
 const gain = (light: number, daylight: number) => luminance(unseenGain(new Color(light, light, light), daylight, new Color()));
 assert(gain(1.5, 1) > gain(0.65, 1) && gain(0.65, 1) > gain(0.4, 0.85), 'unexplored country follows the light of the hour and the weather');

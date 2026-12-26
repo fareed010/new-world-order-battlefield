@@ -2,7 +2,8 @@
  * The last pass: tone mapping, and the way up from a picture drawn at less than the canvas's own resolution. Edges stay
  * crisp and smooth (Catmull-Rom over sixteen pixels, held to what the nearest four show, so nothing rings), where the
  * browser's own stretching would show the stairs of every pixel. Slanting edges are smoothed as well: at the lowest
- * resolution the scene itself is drawn with one sample a pixel.
+ * resolution the scene itself is drawn with one sample a pixel. Fine detail is brought out a little and the corners darken
+ * as in a real lens.
  */
 
 import { Vector2 } from 'three';
@@ -42,7 +43,25 @@ vec3 larger( vec2 uv ) {
     vec3 along = ( held( uv - way * 0.17 ) + held( uv + way * 0.17 ) + held( uv - way * 0.5 ) + held( uv + way * 0.5 ) ) * 0.25;
     sum = mix( sum, along, SOFTEN );
   }
-  return sum / max( 1.0 - max( sum.r, max( sum.g, sum.b ) ), 1e-3 );
+  return sum;
+}
+const float CRISP = 0.42; // how much finer detail is brought out
+const float SLACK = 0.12; // and how far past its neighbours a pixel may go for it
+const float CORNER = 0.16; // light lost in the corners of the picture
+const float GRAIN = 0.022; // as film has; it also breaks up the bands of a smooth sky
+vec3 finished( vec2 uv ) {
+  vec3 c = enlarged > 0.5 ? larger( uv ) : held( uv );
+  vec2 px = 1.0 / drawn;
+  vec3 a = held( uv + vec2( px.x, 0.0 ) ), b = held( uv - vec2( px.x, 0.0 ) ), d = held( uv + vec2( 0.0, px.y ) ), e = held( uv - vec2( 0.0, px.y ) );
+  vec3 low = min( c, min( min( a, b ), min( d, e ) ) ), high = max( c, max( max( a, b ), max( d, e ) ) );
+  // Hard edges have all they need: there it would draw a rim.
+  float edge = smoothstep( 0.1, 0.5, grey( high - low ) / max( grey( high ), 0.02 ) );
+  c = clamp( c + ( c - ( a + b + d + e ) * 0.25 ) * CRISP * ( 1.0 - 0.7 * edge ), low * ( 1.0 - SLACK ), high * ( 1.0 + SLACK ) );
+  c = min( c, vec3( 0.999 ) );
+  c /= 1.0 - max( c.r, max( c.g, c.b ) );
+  vec2 m = uv - 0.5;
+  float noise = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) - 0.5;
+  return c * ( 1.0 - CORNER * smoothstep( 0.12, 0.5, dot( m, m ) ) ) * ( 1.0 + noise * GRAIN );
 }`;
 
 export class SharpOutputPass extends OutputPass {
@@ -55,7 +74,7 @@ export class SharpOutputPass extends OutputPass {
     if (!material.fragmentShader.includes(PLAIN)) throw new Error("three's output shader no longer reads its picture where it did");
     material.fragmentShader = material.fragmentShader
       .replace('varying vec2 vUv;', () => `varying vec2 vUv;\n${SHARP}`)
-      .replace(PLAIN, () => 'gl_FragColor = enlarged > 0.5 ? vec4( larger( vUv ), 1.0 ) : texture2D( tDiffuse, vUv );');
+      .replace(PLAIN, () => 'gl_FragColor = vec4( finished( vUv ), 1.0 );');
     material.uniforms.drawn = { value: this.drawn };
     material.uniforms.enlarged = this.enlarged;
   }

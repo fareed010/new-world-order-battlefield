@@ -32,7 +32,11 @@ varying vec2 vUv;
 uniform sampler2D tDepth;
 uniform mat4 unproject;
 vec3 viewAt( vec2 uv ) {
-  vec4 p = unproject * vec4( vec3( uv, textureLod( tDepth, uv, 0.0 ).r ) * 2.0 - 1.0, 1.0 );
+  // Of the very pixel whose depth is read: at half the size a point lies on the corner of four, and the row it fell to by
+  // rounding would lift or sink it, in bands over all that is flat.
+  ivec2 full = textureSize( tDepth, 0 );
+  ivec2 at = clamp( ivec2( uv * vec2( full ) ), ivec2( 0 ), full - 1 );
+  vec4 p = unproject * vec4( vec3( ( vec2( at ) + 0.5 ) / vec2( full ), texelFetch( tDepth, at, 0 ).r ) * 2.0 - 1.0, 1.0 );
   return p.xyz / p.w;
 }`;
 
@@ -222,13 +226,16 @@ void main() {
         // Soaked soil shines by the lie of the land: single facets would flash like glass.
         vec3 lie = pool > 0.001 ? still : normalize( vec3( -rise.x / 1.4, 1.0, -rise.y / 1.4 ) );
         mirror = mix( mirror, reflect( -toEye, lie ), max( low, step( 0.001, pool ) ) );
+        // Blades of grass hold the water between them: no mirror lies on a meadow, only a sheen.
+        float turf = smoothstep( 0.02, 0.16, ( color.g - max( color.r, color.b ) ) / max( color.g, 1e-3 ) ) * low;
+        pool *= 1.0 - 0.85 * turf;
         float shine = 0.05 + 0.95 * pow( 1.0 - max( dot( toEye, still ), 0.0 ), 4.0 );
         if ( pool > 0.004 ) {
           vec3 way = normalize( vec3( mirror.x, max( mirror.y, 0.02 ), mirror.z ) );
           color.rgb = mix( color.rgb, mix( color.rgb * 0.5, mirrored( p, way ), clamp( shine + 0.06, 0.0, 0.85 ) ), pool * clear );
         }
         // Everything wet has a sheen against the light.
-        float gloss = pow( 1.0 - max( dot( toEye, n ), 0.0 ), 5.0 ) * soaked * ( 1.0 - pool ) * 0.3;
+        float gloss = pow( 1.0 - max( dot( toEye, n ), 0.0 ), 5.0 ) * soaked * ( 1.0 - pool ) * mix( 0.3, 0.12, turf );
         color.rgb = mix( color.rgb, mix( haze, zenith, 0.4 ), gloss * clear );
         // Drops burst on whatever they meet.
         if ( weather.z > 0.05 && away < 9.0 && n.y > 0.75 ) {
@@ -350,9 +357,11 @@ void main() {
     air *= 1.0 + 1.5 * max( weather.z, weather.w );
     color.rgb += air / ( 1.0 + grey( air ) * 9.0 ) + core / ( 1.0 + grey( core ) * 0.4 );
   }
-  // Grade: a little more contrast about mid grey and richer colour, ahead of the soft film curve.
-  color.rgb = 0.18 * pow( max( color.rgb, 0.0 ) / 0.18, vec3( 1.13 ) );
-  color.rgb = max( vec3( 0.0 ), mix( vec3( dot( color.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) ), color.rgb, 1.14 ) );
+  // Grade: contrast about mid grey and richer colour, ahead of the soft film curve; by day the shade is cool and the light warm.
+  color.rgb = 0.18 * pow( max( color.rgb, 0.0 ) / 0.18, vec3( mix( 1.17, 1.13, night ) ) );
+  float tone = dot( color.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
+  color.rgb = max( vec3( 0.0 ), mix( vec3( tone ), color.rgb, mix( 1.24, 1.14, night ) ) );
+  color.rgb *= mix( vec3( 1.0 ), mix( vec3( 0.93, 1.0, 1.1 ), vec3( 1.05, 1.0, 0.93 ), smoothstep( 0.02, 0.5, tone ) ), 1.0 - night );
   gl_FragColor = vec4( color.rgb, 1.0 );
 }`;
 

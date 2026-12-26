@@ -107,7 +107,7 @@ export function explode(st: Stage, x: number, y: number, z: number, s: number, l
   if (fireball) st.embers(x, y + s * 0.4, z, 10 + 26 * s, s, 2.4 * Math.sqrt(s) * calm);
   if (fireball && !air && !water && smoke >= 0.6) smoulder(st, x, y, z, s);
   if (earth && !water) fountain(st, x, y, z, s);
-  if (scorch > 0 && !air) st.scorch(x, z, s * 1.35, scorch);
+  if (scorch > 0 && !air) st.scorch(x, z, s * (earth ? 1.7 : 1.35), scorch, 0.6, earth ? 1 : 0);
   st.sheen(x, z, s * 5, 0.3 + s * 0.2, 0.62, 0.31, 0.11);
   if (st.calm) return;
   for (let i = 0; i < Math.round(debris * (0.5 + st.density * 0.5)); i++) {

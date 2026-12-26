@@ -51,6 +51,8 @@ const CAST_PROBE_STEP = 0.07;
 const AIR: Air = { rayleigh: 1.4, mie: 0.0045, mieG: 0.8 };
 const WIND = { x: 0.55, z: 0.4 };
 const GROUND_BOUNCE = 0.2;
+/** Strength of the sun on a clear day, against a sky of its own strength: the less of the light is sky, the deeper the shade. */
+const SUN = 5.2;
 /** Brightest a clear sky gets, so noon does not wash out next to sunlit ground. */
 const SKY_LEVEL = 0.34;
 /** How strongly the white glare near the horizon is held back, and where the glow round the sun levels off. */
@@ -241,7 +243,7 @@ class DaySky implements Module3D {
     this.fall = new Fall(ctx);
     this.firstHour = ctx.seed === null ? FIRST_HOUR : startHour(ctx.seed);
     this.air = quality === 'low' ? null : new AirPass(camera, ctx.sceneDepth, ctx.cover, this.noise, this.mist.seen, this.mist.ground, new Vector2(ctx.width, ctx.height), this.lamps, quality === 'high');
-    this.bloom = quality === 'low' ? null : new UnrealBloomPass(new Vector2(256, 256), 0.2, 0.5, 2.2);
+    this.bloom = quality === 'low' ? null : new UnrealBloomPass(new Vector2(256, 256), 0.26, 0.55, 1.8);
     this.object.add(this.mist.mesh, this.fall.object);
     this.passes = [this.air, this.bloom].filter((p) => p !== null);
     this.followWeather(Math.max(0, ctx.state.tick) / TICK_RATE_HZ);
@@ -303,7 +305,7 @@ class DaySky implements Module3D {
       if (up > -0.03) {
         env.sunDirection.copy(sun);
         sunColor(up, this.sun.color).lerp(this.tint.copy(SANDY_SUN).multiplyScalar(this.sun.color.r), 0.75 * this.weather.dust);
-        this.sun.intensity = 4.6 * sunlight * (1 - 0.8 * shut);
+        this.sun.intensity = SUN * sunlight * (1 - 0.8 * shut);
       } else {
         env.sunDirection.copy(sun).negate();
         env.sunDirection.y = Math.max(0.25, env.sunDirection.y);

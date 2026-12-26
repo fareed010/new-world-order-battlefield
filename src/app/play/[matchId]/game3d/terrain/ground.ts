@@ -344,6 +344,9 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
         uniform vec3 uRock;
         // How far under the strongest layer another one still shows.
         const float EDGE_BLEND = 0.22;
+        // Repeats a tile of the finest grain, and of the stones on a road.
+        const float GRAIN = 2.7;
+        const float ROADSTONE = 0.95;
         ${TILE_GLSL}
         ${NODE_UV_GLSL}
         ${NOISE_GLSL}
@@ -491,12 +494,16 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           vec3 bump2 = vec3(B2.x, 0.0, -B2.y) * 0.85;
           vec3 bump3 = rockBump * 1.7;
           vec3 bump4 = vec3(B4.x, 0.0, -B4.y) * 0.45;
+          // The layer on top, for the finest grain.
+          float top = 0.0;
           ${each(`
             if (w# > 0.0 && w# > peak - EDGE_BLEND) {
               float k = w# - peak + EDGE_BLEND;
               // The photos' own hues stay as small variations around the map's colour.
               float grey = dot(L#.rgb, vec3(0.33));
-              color += base# * mix(vec3(grey), L#.rgb, #.0 < 0.5 ? 0.45 : 0.7) * k;
+              if (w# >= peak) top = #.0;
+              // What lies deep between the stones and stalks gets less light.
+              color += base# * mix(vec3(grey), L#.rgb, #.0 < 0.5 ? 0.6 : 0.8) * (0.72 + 0.56 * L#.a) * k;
               detailLight += grey * k;
               bump += bump# * k;
               rough += ROUGH * k;
@@ -508,6 +515,13 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           bump /= total;
           rough /= total;
           detailLight /= total;
+          // Underfoot the photos run out of detail: their own relief once more, much smaller.
+          float close = smoothstep(5.5, 1.0, eyeDist);
+          if (close > 0.0) {
+            vec3 grain = textureGrad(uRelief, vec3(P * GRAIN + 0.13, top), dPx * GRAIN, dPy * GRAIN).rgb;
+            color *= mix(1.0, 0.5 + 1.0 * grain.b, 0.8 * close);
+            bump += vec3(grain.r * 2.0 - 1.0, 0.0, 1.0 - grain.g * 2.0) * 0.55 * close;
+          }
           color *= broadPatches(P);
           // Beyond the single tufts the drifts of grass and the scrub on dry land still show, as tone.
           float thick = thicket(P);
@@ -553,7 +567,22 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
             float wheels = smoothstep(0.3, 0.08, abs(middle - 0.52) + (patches - 0.5) * 0.12);
             vec3 dirt = mix(mix(vec3(0.2, 0.15, 0.095), uArid, 0.25 + 0.5 * arid), macro, 0.12);
             vec3 way = dirt * mix(1.0, detailLight, 0.7) * mix(1.12, 0.72, wheels);
-            if (uPaving > 0.5) way = mix(way, vec3(0.21, 0.195, 0.17) * (0.7 + 0.6 * vnoise(P * 60.0)) * mix(1.1, 0.78, wheels), 0.65);
+            if (uPaving < 1.5) {
+              // Trodden stones, thrown to the sides and pressed into the wheel ruts.
+              vec2 stoneBump;
+              vec4 stones = layerTop(1.0, ROADSTONE, ${mean(1)}, P, dPx, dPy, far, stoneBump);
+              float loose = 1.0 - 0.45 * wheels;
+              vec3 gravel = mix(dirt * 0.9, vec3(0.2, 0.184, 0.158), uPaving * 0.7);
+              way = gravel * mix(vec3(1.0), stones.rgb * stones.rgb, 0.5 + 0.25 * loose) * (0.62 + 0.76 * stones.a) * mix(1.14, 0.7, wheels);
+              bump = mix(bump, vec3(stoneBump.x, 0.0, -stoneBump.y) * loose * 1.1, road);
+              if (far < 1.0) {
+                vec2 t = 1.0 / uNodes;
+                vec2 rise = vec2(texture2D(uUse, nuv + vec2(t.x, 0.0)).r - texture2D(uUse, nuv - vec2(t.x, 0.0)).r, texture2D(uUse, nuv + vec2(0.0, t.y)).r - texture2D(uUse, nuv - vec2(0.0, t.y)).r);
+                // The sides of the ruts.
+                float side = clamp((0.52 - middle) * 5.0, -1.0, 1.0) * wheels * 4.0 * (1.0 - wheels) * (1.0 - far);
+                bump += vec3(rise.x, 0.0, rise.y) / max(length(rise), 0.02) * side * 0.5 * road;
+              }
+            }
             if (uPaving > 1.5) {
               float near = smoothstep(22.0, 6.0, eyeDist);
               float tar = 0.062 + 0.02 * vnoise(P * 2.1) + 0.022 * wheels + 0.02 * (vnoise(P * 90.0) - 0.5) * near;

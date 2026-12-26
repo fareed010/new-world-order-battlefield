@@ -16,10 +16,17 @@ const LOOKS: Readonly<Record<Surface, BlastLook>> = {
   air: { sparks: 0.8, air: true, scorch: 0 },
 };
 
+/** Share of the hits on a hull that leave a mark on the ground beside it. */
+const GLANCES = 0.55;
+
 /** A shell or rocket bursting on `surface`; (dx, dy, dz) is the way it flew. */
 export function burst(st: Stage, x: number, y: number, z: number, dx: number, dy: number, dz: number, s: number, surface: Surface, look: BlastLook): void {
   explode(st, x, y, z, s, { ...look, ...LOOKS[surface] });
-  if (surface === 'steel' || surface === 'plate') splashOfSteel(st, x, y, z, dx, dz, s);
+  if (surface === 'steel' || surface === 'plate') {
+    splashOfSteel(st, x, y, z, dx, dz, s);
+    // What glances off or falls short ploughs up the ground beside the hull.
+    if (rand() < GLANCES) st.scorch(x + spread() * 0.7, z + spread() * 0.7, s * between(0.9, 1.4), look.scorch ?? 14, 0.2, between(0.4, 0.9));
+  }
   else if (surface === 'concrete') crumble(st, x, y, z, dx, dz, s);
 }
 

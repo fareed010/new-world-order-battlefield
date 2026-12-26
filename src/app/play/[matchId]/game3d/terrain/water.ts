@@ -84,12 +84,22 @@ export class Water {
             vec2 drift = uWind * uTime;
             vec2 slope = ripple(P * 0.42 + drift * 0.055) * 0.42
               + ripple(mat2(0.8, 0.6, -0.6, 0.8) * P * 0.17 - drift * 0.021) * 0.5 * (0.4 + 0.6 * open)
-              + ripple(P * 1.45 + vec2(-drift.y, drift.x) * 0.09) * 0.3 * smoothstep(26.0, 4.0, eyeDist);
-            slope *= mix(0.16, 0.3, open) * mix(1.0, 0.55, smoothstep(20.0, 160.0, eyeDist)) * (1.0 - smoothstep(120.0, 700.0, eyeDist));
+              + ripple(P * 1.45 + vec2(-drift.y, drift.x) * 0.09) * 0.42 * smoothstep(34.0, 5.0, eyeDist)
+              + ripple(mat2(0.6, -0.8, 0.8, 0.6) * P * 3.9 + drift * 0.21) * 0.3 * smoothstep(9.0, 1.5, eyeDist);
+            slope *= mix(0.21, 0.36, open) * mix(1.0, 0.55, smoothstep(20.0, 160.0, eyeDist)) * (1.0 - smoothstep(120.0, 700.0, eyeDist));
             vec3 waveNormal = normalize(vec3(slope.x, 1.0, slope.y));
 
-            float murk = 1.0 - exp(-depth * mix(2.3, 4.5, river));
+            // The flatter the glance, the longer its way through the water to the bottom.
+            float glance = clamp(normalize(cameraPosition - vGround).y, 0.22, 1.0);
+            float murk = 1.0 - exp(-depth * mix(2.0, 4.5, river) / glance);
             vec3 body = mix(uShallow, uDeep, smoothstep(0.1, 1.45, depth + 0.12 * (vnoise(P * 0.35) - 0.5)));
+            // Light falls through the backs of the waves, and long swells run under them.
+            float back = texture2D(uRipples, P * 0.42 + drift * 0.055).b * 0.6 + texture2D(uRipples, mat2(0.8, 0.6, -0.6, 0.8) * P * 0.17 - drift * 0.021).b * 0.4;
+            vec2 along = vec2(dot(P, vec2(0.81, 0.586)), dot(P, vec2(-0.586, 0.81)));
+            float bent = (vnoise(P * 0.09) - 0.5) * 9.0;
+            float roll = vnoise(vec2((along.x + bent) * 0.42 - uTime * 0.12, along.y * 0.11)) * 0.6 + vnoise(P * 0.06 + drift * 0.01) * 0.4;
+            // From a height the pattern would show its repeats.
+            body = mix(body, uShallow * 0.6 + body * 0.5, smoothstep(0.42, 0.85, back) * 0.42 * open * smoothstep(15.0, 5.0, eyeDist)) * (0.87 + 0.26 * roll);
             body = mix(body, mix(vec3(0.055, 0.085, 0.055), vec3(0.014, 0.046, 0.045), smoothstep(0.08, 0.4, depth)), river);
 
             // Surf: bands that run in and break on the shore, and a ragged edge.
@@ -98,12 +108,21 @@ export class Water {
             float bands = pow(0.5 + 0.5 * sin(shoreDist * 11.0 + uTime * 0.9 + swell), 7.0);
             float surf = bands * smoothstep(0.85, 0.12, shoreDist) * smoothstep(0.38, 0.62, froth + bands * 0.15);
             float edge = smoothstep(0.075, 0.0, depth) * smoothstep(0.3, 0.6, froth);
-            float caps = smoothstep(0.7, 0.95, texture2D(uRipples, P * 0.19 + drift * 0.03).b) * smoothstep(0.5, 0.85, froth) * smoothstep(0.45, 0.8, vnoise(P * 0.12 + drift * 0.02)) * open * 0.3 * smoothstep(60.0, 12.0, eyeDist);
+            // White horses: torn streaks across the wind on the steepest crests.
+            float streak = vnoise(vec2(along.x * 8.0 - uTime * 0.5, along.y * 2.2)) * 0.5 + vnoise(vec2(along.x * 21.0 - uTime * 0.7, along.y * 6.5)) * 0.5;
+            float caps = smoothstep(0.62, 0.9, texture2D(uRipples, P * 0.19 + drift * 0.03 + vec2(vnoise(P * 0.21), vnoise(P * 0.17 + 40.0)) * 1.3).b) * smoothstep(0.52, 0.78, streak) * smoothstep(0.42, 0.75, vnoise(P * 0.12 + drift * 0.02)) * open * 0.3 * smoothstep(75.0, 14.0, eyeDist);
             float foam = clamp(max(max(surf, edge * 0.8) * (1.0 - river), caps), 0.0, 1.0);
+            // Close by it is a lace of bubbles, thick only where it has just broken.
+            float lace = smoothstep(11.0, 3.0, eyeDist);
+            if (lace * foam > 0.0) {
+              vec2 q = P * 27.0 + drift + (vnoise(P * 13.0) - 0.5) * 1.8;
+              float net = min(abs(vnoise(q) - 0.5), abs(vnoise(q * 2.3 + 17.0) - 0.5) * 1.4) * 2.0;
+              foam *= mix(1.0, smoothstep(0.62 - 0.55 * foam, 0.1, net), 0.85 * lace);
+            }
             diffuseColor.rgb = mix(body, vec3(0.8, 0.84, 0.86), foam);
             diffuseColor.a = max(clamp(murk + 0.1, 0.0, 0.97), max(foam, smoothstep(0.8, 1.45, depth))) * smoothstep(0.0, 0.02, depth);
           `,
-          roughnessmap_fragment: 'float roughnessFactor = mix(roughness + 0.3 * smoothstep(20.0, 300.0, eyeDist), 0.8, foam);',
+          roughnessmap_fragment: 'float roughnessFactor = mix(mix(0.2, roughness, open) + 0.3 * smoothstep(20.0, 300.0, eyeDist), 0.8, foam);',
           normal_fragment_begin: /* glsl */ `
             vec3 normal = normalize((viewMatrix * vec4(waveNormal, 0.0)).xyz);
             vec3 nonPerturbedNormal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);

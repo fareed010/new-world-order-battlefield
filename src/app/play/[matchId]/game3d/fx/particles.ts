@@ -158,7 +158,8 @@ void main() {
   // The sun and the sky as the turned picture sees them.
   vSun = vec3( sunView.x * turn.x + sunView.y * turn.y, sunView.y * turn.x - sunView.x * turn.y, sunView.z );
   vUp = vec2( turn.y, turn.x );
-  vLit = vec4( aLit.x, aLit.y * exp( -age * 3.4 ), aLit.z, aLit.w );
+  // A cloud that has done with billowing loses its outline and runs together with the others.
+  vLit = vec4( aLit.x, aLit.y * exp( -age * 3.4 ), aLit.z, stands ? aLit.w : max( aLit.w, 0.75 * smoothstep( 0.15, 0.8, t ) ) );
   vLast = lastView * vec4( p, 1.0 );
   float fade = smoothstep( 0.0, max( aMore.w, 0.0001 ), t ) * ( kind == 0.0 || kind == 3.0 ? 1.0 - smoothstep( 0.5, 1.0, t ) : ( 1.0 - t ) * ( 1.0 - t * 0.5 ) );
   // Smoke right in front of the eye thins out rather than filling the screen.

@@ -354,6 +354,8 @@ export class Flora {
               spread = vec2(0.13, 0.085);
               turn = along + (r2 - 0.5) * 0.35;
             }
+            // The short turf is under it whole; what still shows is dry and tall.
+            grow *= mix(1.0, max(seedy, step(0.5, cropped)), smoothstep(0.25, 0.7, uSnow));
             h *= (1.0 - 0.3 * uSnow) * grow;
             // Buried to the tips: a few dry stalks stand out of the snow, not whole cushions.
             spread *= grow * (1.0 - 0.5 * uSnow);

@@ -25,8 +25,8 @@ const BLAZE = { night: 5, day: 22 } as const;
 const POWDER = new Color(0.8, 0.84, 0.9);
 /** From a unit's own eyes the air is kept clear this deep, in tiles. */
 const FIRST_CLEAR = 6;
-/** Times as long as a blast says does its scorch stay on the ground: a battlefield is still one minutes later. */
-const SCAR_STAYS = 11;
+/** Times as long as a blast says does its scorch stay on the ground: a battlefield is one for the rest of the match. */
+const SCAR_STAYS = 70;
 /** Particles alive at once, as a share of all there is room for, from which small things make way for large ones, and how few of them stay. */
 const CROWDED = { from: 0.3, to: 0.75, least: 0.3 } as const;
 /** Particles live about this long. */
@@ -117,7 +117,7 @@ export class Stage {
     this.shimmer = this.soft && !this.calm ? new Shimmer(ctx.camera, ctx.sceneDepth) : null;
     this.particles = new Particles(PARTICLES[quality], this.air, this.sight);
     this.marks = new GroundMarks(quality === 'low' ? 48 : 96, this.air, terrain);
-    this.scars = new Scars(quality === 'low' ? 60 : 160, this.air, terrain, ctx.sceneDepth);
+    this.scars = new Scars(quality === 'low' ? 120 : 420, this.air, terrain, ctx.sceneDepth);
     this.tracks = new TrackMarks(quality === 'low' ? 1024 : 4096, this.air, terrain);
     this.beams = new Beams(24, this.air);
     this.bodies = new Bodies((x, z) => this.ground(x, z));
@@ -493,9 +493,11 @@ export class Stage {
     this.flashPlane.userData.seconds = seconds;
   }
 
-  scorch(x: number, z: number, radius: number, life: number, ember = 0.6): void {
+  /** `pit` 0..1 = how deep the ground is dug up there. */
+  scorch(x: number, z: number, radius: number, life: number, ember = 0.6, pit = 0): void {
     if (this.isWater(x, z)) return;
-    this.scars.burn(this.now, x, z, radius, life * SCAR_STAYS, ember);
+    const earth = this.earthAt(x, z).r;
+    this.scars.burn(this.now, x, z, radius, life * SCAR_STAYS, ember, pit, earth, this.ctx.env.snow);
     this.ctx.terrain.singe?.(x, z, radius);
   }
 
