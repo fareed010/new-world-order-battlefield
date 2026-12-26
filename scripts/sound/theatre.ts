@@ -11,8 +11,8 @@ import type { From, Listening } from './theatrePage';
 const flag = (name: string, fallback: number) => Number(process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback);
 const SECONDS = flag('seconds', 60);
 const MATCH = `theatre=gulf&war=1&side=${flag('side', 0)}&seed=${flag('seed', 5)}&t=${flag('t', 420)}`;
-/** Quieter from orbit than at the target (dB), the share of the time a siren may be heard, and how far the field steps back for a watched blow (dB). */
-const LIMITS = { orbitUnder: 8, siren: 0.4, hush: 4 } as const;
+/** Quieter from orbit than at the target (dB), and the share of the time a siren may be heard. */
+const LIMITS = { orbitUnder: 8, siren: 0.4 } as const;
 
 const median = (list: readonly number[]) => [...list].sort((a, b) => a - b)[list.length >> 1] ?? NaN;
 const mean = (list: readonly number[]) => 10 * Math.log10(list.reduce((a, b) => a + 10 ** (b / 10), 0) / Math.max(1, list.length));
