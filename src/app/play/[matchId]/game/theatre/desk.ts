@@ -3,7 +3,7 @@
  * the HUD draws from (docs/theatre-design.md, section 17). It reads the simulation and gives orders only through its host, the
  * GameController, like every other order.
  */
-import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_ORDER, CHAIR_PRESIDENT, CHAIR_SPECIAL, OPS, TIME_LIMIT_TICKS, WILL, WILL_START, chairIndex, firstOffered, type AimId, type AskId, type FlightKind, type NewsKind, type OpId } from '@/config/theatre';
+import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_ORDER, CHAIR_PRESIDENT, CHAIR_SPECIAL, OPS, TIME_LIMIT_TICKS, WILL, WILL_START, aimTakenOf, chairIndex, firstOffered, type AimId, type AskId, type FlightKind, type NewsKind, type OpId } from '@/config/theatre';
 import type { LocalCommand, Simulation } from '@/engine';
 import type { FlightView } from '@/engine/theatre/view';
 import { CHAIR_LINES, CHAIR_SHORT } from '@/lib/crisis';
@@ -543,7 +543,7 @@ export class CrisisDesk {
 
   /** A reached aim decides wars: it has the middle of the screen for a moment. */
   private celebrate(c: Crisis, aim: AimId, ours: boolean): void {
-    const [taken, won] = [Math.round(WILL.aimTaken / 10), Math.round(WILL.aimReached / 10)];
+    const [taken, won] = [Math.round(aimTakenOf(c.view.def.sides[ours ? 1 - c.side : c.side]) / 10), Math.round(WILL.aimReached / 10)];
     const they = c.sim.state.players[1 - c.side]?.name ?? 'The enemy';
     this.banner = {
       id: ++this.lineId,

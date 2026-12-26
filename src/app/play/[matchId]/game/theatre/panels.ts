@@ -36,7 +36,7 @@ import { TICK_RATE_HZ, type TilePos } from '@/shared/types';
 import { GRANT_WORDS, PEACE_FROM_TICK, armyFull, buildersOf, nextGrant, opsOf, type Act, type PanelKind } from './decks';
 import { targetsOf } from './nextStep';
 import { FLIGHT_WORDS, chairTitle, distance, groundAt, inLane, isDown, middleOf, money, nameOf, placeName, purseOf, refusal, secondsOf, share, sourcesFor, flightTicks, tileOf, withThe, type Crisis } from './view';
-import { AIM_WORTH_WORDS, ASK_WORDS, CAUSE_WORDS, aimWords } from './words';
+import { ASK_WORDS, CAUSE_WORDS, aimWords, aimWorthWords } from './words';
 import { lossPlace, percentOf, wordsOf, type Loss } from './toll';
 import { aimNow } from './aimNow';
 import { dealTerms, dealTitle } from './advice';
@@ -407,7 +407,7 @@ function aims(c: Crisis): Panel {
   return {
     kind: 'aims',
     title: 'War aim',
-    note: c.view.foeAim ? `Theirs: ${aimWords(c.view.def.sides[1 - c.side], c.view.foeAim.id).name}, ${Math.round(c.view.foeAim.progress)}%` : `Reaching yours ${AIM_WORTH_WORDS}. Theirs is not known`,
+    note: c.view.foeAim ? `Theirs: ${aimWords(c.view.def.sides[1 - c.side], c.view.foeAim.id).name}, ${Math.round(c.view.foeAim.progress)}%` : `Reaching yours ${aimWorthWords(c.view.def.sides[1 - c.side])}. Theirs is not known`,
     rows: AIM_IDS.filter((a) => own.includes(a)).map((a) => {
       const on = c.view.aim?.id === a;
       return {

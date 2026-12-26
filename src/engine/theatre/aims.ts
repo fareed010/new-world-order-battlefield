@@ -26,6 +26,7 @@ import {
   WILL_CAUSES,
   WILL_GAIN_CAUSES,
   WILL_START,
+  aimTakenOf,
   type AimId,
   type PeaceTerms,
   type WillCause,
@@ -199,7 +200,7 @@ export function updateAims(field: Field, incomeOf: (side: SideIndex) => readonly
     own.aimDueAt = tick + AIM_CHOICE_TICKS;
     own.will = Math.min(WILL_START, own.will + WILL.aimReached);
     field.tell(-1, CHAIR_PRESIDENT, 'aim_done', { id: aim, n: side });
-    loseWill(field, otherSide(side), 'aim', WILL.aimTaken);
+    loseWill(field, otherSide(side), 'aim', aimTakenOf(s.def.sides[otherSide(side)]));
   }
 }
 

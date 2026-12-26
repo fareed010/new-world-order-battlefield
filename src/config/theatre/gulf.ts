@@ -184,16 +184,18 @@ const IRAN: SideSpec = {
   startLoads: { drone: 40, cruise: 75, strike_jet: 17 },
   prices: { ballistic: 240, strike_jet: 1_900 },
   reserves: [
-    { tick: 6_000, stock: { ballistic: 14, drone: 8 } },
-    { tick: 12_000, stock: { ballistic: 18, drone: 14, cruise: 6 } },
-    { tick: 16_800, stock: { ballistic: 20, drone: 20, cruise: 8 } },
-    { tick: 21_600, stock: { ballistic: 24, drone: 34, cruise: 12 } },
+    { tick: 6_000, stock: { ballistic: 22, drone: 12 } },
+    { tick: 12_000, stock: { ballistic: 28, drone: 24, cruise: 6 } },
+    { tick: 16_800, stock: { ballistic: 32, drone: 34, cruise: 8 } },
+    { tick: 21_600, stock: { ballistic: 36, drone: 50, cruise: 12 } },
   ],
   purses: IRAN_PURSES,
   startGrants: [
     { stateId: 'irq', level: 1 },
     { stateId: 'tkm', level: 1 },
   ],
+  // It fights at its own door: what the enemy reaches out there shakes its people less.
+  aimTaken: 90,
 };
 
 export const GULF: TheatreDefinition = {

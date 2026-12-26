@@ -23,7 +23,7 @@ import {
   STOCK,
   STOCK_IDS,
   UPKEEP,
-  WILL,
+  aimTakenOf,
   WILL_CAUSES,
   chairIndex,
   getTheatre,
@@ -352,7 +352,7 @@ function checkEnd(): void {
   while ((m.view(USA).aim?.progress ?? 100) < 50 && m.sim.state.tick < 9_000) m.step();
   check(m.view(IRAN).foeAim?.id === 'blockade', 'half way it is known');
   while (m.view(USA).aim && m.sim.state.tick < 12_000) m.step();
-  check(m.view(USA).aims.find((a) => a.id === 'blockade')?.progress === 100 && m.view(IRAN).willLost[1][WILL_CAUSES.indexOf('aim')] === WILL.aimTaken, 'an aim that is reached costs the enemy will');
+  check(m.view(USA).aims.find((a) => a.id === 'blockade')?.progress === 100 && m.view(IRAN).willLost[1][WILL_CAUSES.indexOf('aim')] === aimTakenOf(m.view(IRAN).def.sides[1]), 'an aim that is reached costs the enemy will');
   check(m.sim.state.tick >= PEACE.fromTick, 'by now they may talk');
   m.step([['iran', { type: 'OFFER_PEACE', terms: 'demand' }]]);
   check(m.view(USA).offer?.terms === 'demand' && m.refused('usa', { type: 'ANSWER_PEACE', accept: true }), 'a side that is not nearly lost cannot give up');

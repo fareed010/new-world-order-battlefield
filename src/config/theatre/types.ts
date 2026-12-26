@@ -101,6 +101,8 @@ export interface SideSpec {
   /** Money at the start by chair index; the Finance Minister's entry is the treasury. */
   purses: readonly number[];
   startGrants: readonly { stateId: string; level: GrantLevel }[];
+  /** What a reached aim of the enemy takes from its will, where that is not WILL.aimTaken. */
+  aimTaken?: number;
 }
 
 export interface StateSpec {

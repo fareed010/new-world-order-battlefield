@@ -388,8 +388,11 @@ export const PARKED_HOLD_MS = 45_000;
  *     their own, and an alert is free; the homeland sends more and more weapons, so the war grows; each side buys the weapons it
  *     fights with; neighbours keep their bases open longer; debts are paid out of the income; hardly anything stops a hypersonic
  *     missile. Other matches play as before.
+ * 107: (end of review round 2) World Crisis is more even: a lost command centre and other bases of the own soil weigh less, lent ones
+ *     more; the enemy's troops at a neighbour and his aims against Iran take less; and the homeland of Iran sends more missiles and drones.
+ *     Other matches play as before.
  */
-export const SIM_VERSION = 106;
+export const SIM_VERSION = 107;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

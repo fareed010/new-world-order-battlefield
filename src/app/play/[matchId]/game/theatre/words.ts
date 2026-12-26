@@ -1,5 +1,5 @@
 /** The words of World Crisis in the match: aims, requests, and what the news say. Read by the tone checks. */
-import { AIMS, BLOCKADE_PCT, COALITION_STATES, DISARM_PCT, EXPEL_STATES, WILL, type AimId, type AskId, type SideSpec, type WillCause } from '@/config/theatre';
+import { AIMS, BLOCKADE_PCT, COALITION_STATES, DISARM_PCT, EXPEL_STATES, WILL, aimTakenOf, type AimId, type AskId, type SideSpec, type WillCause } from '@/config/theatre';
 import { MARK_TEXT, type QuickId } from '@/shared/talk';
 import type { MapMark } from '@/shared/types';
 
@@ -22,8 +22,8 @@ export function aimWords(side: Pick<SideSpec, 'aimWords'>, aim: AimId): (typeof 
   return own ? { ...own, done: () => own.done } : AIM_WORDS[aim];
 }
 
-/** What an aim is worth: of the rules. */
-export const AIM_WORTH_WORDS = `takes ${Math.round(WILL.aimTaken / 10)}% of their will and gives you ${Math.round(WILL.aimReached / 10)}%`;
+/** What an aim is worth against this enemy: of the rules. */
+export const aimWorthWords = (enemy: SideSpec): string => `takes ${Math.round(aimTakenOf(enemy) / 10)}% of their will and gives you ${Math.round(WILL.aimReached / 10)}%`;
 
 /** `yes`: a bot takes it on, "Understood: a strike on Shiraz air base." */
 export const ASK_WORDS: Readonly<Record<AskId, { ask: string; short: string; button: string; yes: string }>> = {

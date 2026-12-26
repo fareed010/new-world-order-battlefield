@@ -474,13 +474,13 @@ Special Forces' three fly a `raid_helo` from the nearest own air base, carrier, 
 
 | Event | Will |
 |---|---|
-| Unit or structure lost | a unit's cost / 150, a structure's cost or value / 115, at least 1, a base a neighbour lent 30% of that; command_centre 80, fleet_anchorage 110; carrier 180, and 10 more for each tenth of its strength it loses; batteries only 1 / 2 / 4 (point / medium / long), or air defence would cost more will than it saves |
+| Unit or structure lost | a unit's cost / 150, a structure's cost or value / 130, at least 1, a base a neighbour lent 40% of that; command_centre 50, fleet_anchorage 110; carrier 180, and 10 more for each tenth of its strength it loses; batteries only 1 / 2 / 4 (point / medium / long), or air defence would cost more will than it saves |
 | A base sabotaged | -12 |
 | Aircraft lost | 10 each; helicopter with team 7 |
 | Crew rescued / not found | +25 / -15 |
 | Grant at base level lost because goodwill ran out | -4 |
-| A state gives the enemy its bases, every 1,000 ticks | -1, and -6 where at least 2 of his ground troops stand in it |
-| War aim reached by the enemy | -113 |
+| A state gives the enemy its bases, every 1,000 ticks | -1, and -3 where at least 2 of his ground troops stand in it |
+| War aim reached by the enemy | -113; -90 for Iran (`SideSpec.aimTaken`), which fights at its own door |
 | Own war aim reached | +100 |
 | War weariness, every 200 ticks: from minute 12 / 17 / 21 | -2 / -5 / -8 |
 
@@ -656,6 +656,7 @@ Three loops are large, so each has an order in which every step is committed, co
   Chairs, 100 matches each (standard error 42 to 51): without the President the margin falls by 617, Finance 466, Navy 385, Air 251, Special 171, Defence 161, Intelligence 159; Ground 199 (44). All but Ground were measured one small tuning step earlier (seed 800000).
   `--press=air` seats a newcomer who only takes the lit next step every 3 seconds. 30 matches each: as good as the bot within luck in every chair but Ground, where the margin falls by 135 (61).
   After review round 1, on a seed never tuned on (1900000, 100 matches): USA 45%, Iran 46%, draws 9%, median 19.8 min, 0.19 ms a tick; what the loser lost most will by: politics 30%, forces 29%, bases 22%, aim 20%. Every aim is reached at least sometimes, the rarest being disarm, by Iran in 4 of 43 matches that chose it and by the USA in 8 of 80. A carrier is hit in 89% of matches and lost in 33%; no base takes more than 9% of what a side sends.
+  At the end of review round 2, on two seeds never tuned on (2500000 and 2600000, 200 matches each): USA 47% and 44%, Iran 46% and 51%, draws 8% and 6%, median 19.7 and 19.9 min, 0.47 ms a tick; what the loser lost most will by: forces 55 and 60%, bases 32 and 23%, aim 11 and 16%, politics 1%. Aims reached in the 400 matches: coalition 389 and 270, strait by the USA 213 and by Iran 249, blockade 188 and 106, disarm 71 and 78, foothold 45, expel 57. At the first minute that counts the strait falls to Iran in 43 and 48% of the matches and to the USA in 1 to 2%. One step earlier a seed used for tuning had looked even (52% to 44%) where an untouched one gave 61% to 36%: only untouched seeds count.
   `--press`, 12 matches a chair (seed 501): a step is lit half of the time or more for the President, Finance, Navy and Air on both sides and for the USA's Special Forces, 34 to 45% for the others; the longest wait is 28 s, but 36 s for Iran's Ground. A President who only takes the lit step wins 44% where the bot wins 31% (48 matches, within luck).
   With `--check` and 40 matches or more `scripts/crisis.ts` fails when over 11% goes to one base, a carrier is hit in under a third of the matches, an aim chosen 20 times is never reached, or a side wins under a third; with `--press`, when nothing is lit for more than 30 s.
 - Tone: `tone.ts` and `docs:check` also read every string in `src/config/theatre/` and `QUICK_TEXT`; whoever writes `src/lib/crisis.ts` (129) adds it to both. New banned stems for these: atomic, chemical, biological, civilian as a target, and names of present-day operations. Words used on screen: strike, launch, intercept, base, crew; never "kill" for people.

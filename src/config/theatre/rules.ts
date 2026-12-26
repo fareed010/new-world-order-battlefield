@@ -1,7 +1,7 @@
 /** The rules of World Crisis in numbers: seats, money and the clock (docs/theatre-design.md). All integers, times in ticks. */
 import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_PRESIDENT, CHAIR_SPECIAL, SERVICE_CHAIRS } from './chairs';
 import type { AIDifficultyId } from '@/shared/types';
-import type { AimId, AskId, WillCause } from './types';
+import type { AimId, AskId, SideSpec, WillCause } from './types';
 
 /** A running match can be joined until this tick (14 minutes): later there is too little left to play. */
 export const JOIN_UNTIL_TICK = 16_800;
@@ -58,10 +58,10 @@ export const TIME_LIMIT_MARGIN = 50;
 /** What a loss takes from the will of who suffers it. Units: their cost / divisor, structures: / baseDivisor, at least 1, unless listed. */
 export const WILL = Object.freeze({
   divisor: 150,
-  baseDivisor: 115,
-  byType: Object.freeze({ command_centre: 80, fleet_anchorage: 110, carrier: 180, sam_point: 1, sam_medium: 2, sam_long: 4 }) as Readonly<Record<string, number>>,
+  baseDivisor: 130,
+  byType: Object.freeze({ command_centre: 50, fleet_anchorage: 110, carrier: 180, sam_point: 1, sam_medium: 2, sam_long: 4 }) as Readonly<Record<string, number>>,
   /** A base lent by a neighbour is not the own soil: this share of its worth. */
-  lentPct: 30,
+  lentPct: 40,
   /** Each tenth of its strength that a carrier loses: everybody sees it burn. */
   carrierTenth: 10,
   aircraft: 10,
@@ -73,13 +73,14 @@ export const WILL = Object.freeze({
   grantLost: 4,
   /** Every neighbour that opens its bases to the enemy takes this from a side, every `hostedTicks`, and `garrisoned` where his troops stand guard: the world takes sides. */
   hosted: 1,
-  garrisoned: 6,
+  garrisoned: 3,
   hostedTicks: 1_000,
   aimTaken: 113,
   aimReached: 100,
   /** What the enemy's losses in the field and in the air give back, percent. */
   gainPct: 30,
 });
+export const aimTakenOf = (side: Pick<SideSpec, 'aimTaken'>): number => side.aimTaken ?? WILL.aimTaken;
 /** Troops beside an own or a lent base clear and patch it for nothing: with `units` of them within the distance it wins back so much of its strength every so often. */
 export const TROOPS_MEND = Object.freeze({ units: 2, withinTiles: 6, permille: 40, everyTicks: 100 });
 /** Losses that lift the other side's will. */
