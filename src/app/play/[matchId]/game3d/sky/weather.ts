@@ -42,6 +42,8 @@ const STARTS = [7, 8.5, 9.5, 11, 13.5, 15, 16.5, 17.75, 20.5, 22] as const;
 /** Real seconds one kind of weather holds, and how long it takes to turn. */
 const SPELL_S = 300;
 const TURN_S = 50;
+/** Where a storm has to pass, or half a war would be fought in it: how long one is in the air, and how long it takes to come and to go (s). */
+const PASSING: Readonly<Record<string, { lasts: number; turns: number }>> = { gulf: { lasts: 85, turns: 28 } };
 /** Seconds rain and snow need to cover the ground, and it needs to dry or thaw to about a third. */
 const SOAK_S = 45;
 const DRY_S = 160;
@@ -101,9 +103,15 @@ export function settled(kind: WeatherKind, out: Weather): Weather {
 export function weatherAt(mapId: string, seed: number, seconds: number, out: Weather): Weather {
   const s = Math.max(0, seconds);
   const n = Math.floor(s / SPELL_S);
-  const now = FALL[spell(mapId, seed, n)];
-  const before = FALL[spell(mapId, seed, Math.max(0, n - 1))];
-  const k = Math.min(1, (s - n * SPELL_S) / TURN_S);
+  const passing = PASSING[mapId];
+  const kind = spell(mapId, seed, n);
+  const earlier = spell(mapId, seed, Math.max(0, n - 1));
+  const storm = passing && kind === 'dust';
+  const now = FALL[storm && s - n * SPELL_S > passing.lasts / 2 ? 'clear' : kind];
+  // One that has passed is over when the next spell begins; the first of a match is there from the start.
+  const before = FALL[storm && now !== FALL.dust ? 'dust' : passing && n > 0 && earlier === 'dust' ? 'clear' : earlier];
+  const since = s - n * SPELL_S;
+  const k = !storm ? Math.min(1, since / TURN_S) : now === FALL.dust ? Math.min(1, since / passing.turns) : Math.min(1, Math.max(0, (since - passing.lasts + passing.turns) / passing.turns));
   const turn = k * k * (3 - 2 * k);
   out.cloud = before.cloud + (now.cloud - before.cloud) * turn;
   out.rain = before.rain + (now.rain - before.rain) * turn;
@@ -111,12 +119,12 @@ export function weatherAt(mapId: string, seed: number, seconds: number, out: Wea
   out.dust = before.dust + (now.dust - before.dust) * turn;
   out.wet = out.lying = 0;
   for (let i = 0; i <= n; i++) {
-    const kind = spell(mapId, seed, i);
-    if (kind !== 'rain' && kind !== 'snow') continue;
+    const fell = spell(mapId, seed, i);
+    if (fell !== 'rain' && fell !== 'snow') continue;
     const lasted = i === 0 ? Infinity : Math.min(s, (i + 1) * SPELL_S) - i * SPELL_S;
-    const since = Math.max(0, s - (i + 1) * SPELL_S);
-    if (kind === 'rain') out.wet = Math.max(out.wet, (1 - Math.exp(-lasted / SOAK_S)) * Math.exp(-since / DRY_S));
-    else out.lying = Math.max(out.lying, (1 - Math.exp(-lasted / SETTLE_S)) * Math.exp(-since / THAW_S));
+    const ago = Math.max(0, s - (i + 1) * SPELL_S);
+    if (fell === 'rain') out.wet = Math.max(out.wet, (1 - Math.exp(-lasted / SOAK_S)) * Math.exp(-ago / DRY_S));
+    else out.lying = Math.max(out.lying, (1 - Math.exp(-lasted / SETTLE_S)) * Math.exp(-ago / THAW_S));
   }
   // Rain takes the snow with it.
   out.lying *= 1 - 0.7 * out.rain;

@@ -4,13 +4,15 @@ import { BufferGeometry, DoubleSide, Mesh, MeshStandardMaterial } from 'three';
 import type { Climate } from './climate';
 import { NODES_PER_TILE, PAD, type Heightfield, type ReliefSource } from './heightfield';
 import { fbm, noise2, smoothstep } from './noise';
-import { LAYERS, NOISE_GLSL, ROCK_LAYER, SNOW_GLSL, TILE_GLSL, floats, patchMaterial, patchShader, rgb, type DetailTextures, type SharedUniforms } from './shading';
+import { LAND_GLSL, LAYERS, NOISE_GLSL, ROCK_LAYER, SNOW_GLSL, TILE_GLSL, floats, patchMaterial, patchShader, rgb, type DetailTextures, type SharedUniforms } from './shading';
 
 /** Tiles between grid lines beside the battlefield's own ground, and how that grows outwards. */
 const FIRST_STEP = 0.7;
 const GROWTH = 1.055;
 const LAST_STEP = 4;
 const UNDER_WATER = -1.7;
+/** Rise from the water's edge to a point of the grid with nothing but land round it, twice over. */
+const BEACH = 0.9;
 /** How far the edge hangs down behind the battlefield's finer ground, to close the gaps between the two. */
 const SKIRT = 1.5;
 /** Steepest rise per tile from the shore and from the battlefield's own ground: gentle in some places, bluffs in others. */
@@ -24,6 +26,15 @@ function lines(size: number, reach: number): number[] {
   out.push(reach);
   const inner = Array.from({ length: Math.ceil((size + PAD * 2) / 2) - 1 }, (_, i) => (i + 1) * 2 - PAD);
   return [...out.map((d) => -d).reverse(), ...inner, ...out.map((d) => size + d)];
+}
+
+/** How much of the ground round a point of the grid is land, 0..1; `dx` and `dz` = the way to the next point. */
+export function landShare(x: number, z: number, dx: number, dz: number, land: ((x: number, z: number) => boolean) | undefined): number {
+  if (!land) return 0;
+  const N = 3;
+  let dry = 0;
+  for (let j = -N; j <= N; j++) for (let i = -N; i <= N; i++) if (land(x + (i / N) * dx * 0.8, z + (j / N) * dz * 0.8)) dry++;
+  return dry / (2 * N + 1) ** 2;
 }
 
 const tiles = (layer: number) => LAYERS[layer].tiles.toFixed(3);
@@ -127,20 +138,25 @@ export class Hinterland {
     const heights = new Float32Array(xs.length * zs.length);
     const firm = new Uint8Array(heights.length);
     const wet = new Uint8Array(heights.length);
+    const shore = new Map<number, number>();
     zs.forEach((z, j) =>
       xs.forEach((x, i) => {
         const p = j * xs.length + i;
         const rim = x >= -PAD && z >= -PAD && x <= width + PAD && z <= height + PAD;
         firm[p] = rim ? 1 : 0;
-        wet[p] = !rim && !landBeyond?.(x, z) ? 1 : 0;
+        const dry = rim ? 1 : landShare(x, z, Math.max(xs[i] - (xs[i - 1] ?? x), (xs[i + 1] ?? x) - x), Math.max(z - (zs[j - 1] ?? z), (zs[j + 1] ?? z) - z), landBeyond);
+        wet[p] = dry < 0.5 ? 1 : 0;
+        if (dry > 0 && dry < 1) shore.set(p, (dry - 0.5) * BEACH);
         heights[p] = rim
           ? field.heights[Math.round((z + PAD) * NODES_PER_TILE) * field.nx + Math.round((x + PAD) * NODES_PER_TILE)]
           : !wet[p]
             ? Math.max(0.12, field.openHeight(relief, x, z) + spurs(relief, x, z, Math.hypot(Math.max(-x, x - width, 0), Math.max(-z, z - height, 0)) - PAD))
-            : UNDER_WATER;
+            : (shore.get(p) ?? UNDER_WATER);
       }),
     );
     ease(heights, xs, zs, firm, wet);
+    // The line between land and sea runs where the shares say, not from one grid line to the next.
+    for (const [p, h] of shore) if (h > 0) heights[p] = Math.min(heights[p], h);
     const position: number[] = [];
     zs.forEach((z, j) => xs.forEach((x, i) => position.push(x, heights[j * xs.length + i], z)));
     const index: number[] = [];
@@ -160,13 +176,17 @@ export class Hinterland {
     hang(geometry, xs, zs, width + PAD, height + PAD);
     const material = new MeshStandardMaterial({ roughness: 0.95, metalness: 0, side: DoubleSide });
     patchMaterial(material, 'hinterland', (shader) =>
-      patchShader(shader, { ...shared, uAlbedo: { value: detail.albedo }, uGrass: { value: rgb(climate.grass) }, uArid: { value: rgb(climate.arid) } }, {
+      patchShader(shader, { ...shared, uAlbedo: { value: detail.albedo }, uGrass: { value: rgb(climate.grass) }, uArid: { value: rgb(climate.arid) }, uSand: { value: rgb(climate.sand) } }, {
         vertexHead: 'attribute float hollow;\nvarying float vHollow;\nvarying vec3 vGround;\nvarying vec3 vUp;',
         vertex: { begin_vertex: '@\nvGround = position;\nvUp = normal;\nvHollow = hollow;' },
-        fragmentHead: `varying float vHollow;\nvarying vec3 vGround;\nvarying vec3 vUp;\nuniform vec3 uSun;\nuniform vec3 uGrass;\nuniform vec3 uArid;\nuniform highp sampler2DArray uAlbedo;\n${TILE_GLSL}\n${NOISE_GLSL}\n${SNOW_GLSL}`,
+        fragmentHead: `varying float vHollow;\nvarying vec3 vGround;\nvarying vec3 vUp;\nuniform vec3 uSun;\nuniform vec3 uGrass;\nuniform vec3 uArid;\nuniform vec3 uSand;\nuniform highp sampler2DArray uAlbedo;\n${TILE_GLSL}\n${NOISE_GLSL}\n${LAND_GLSL}\n${SNOW_GLSL}`,
         fragment: {
           map_fragment: /* glsl */ `
             vec2 P = vGround.xz;
+            // The points of the shape lie some tiles apart: the water's edge winds in and out between them.
+            float bays = (vnoise(P * 0.42 + 70.0) - 0.5) * 0.5 + (vnoise(P * 1.3 + 20.0) - 0.5) * 0.22 + (vnoise(P * 4.1) - 0.5) * 0.07;
+            float ashore = vGround.y - 0.02 - max(0.0, bays) * smoothstep(${PAD.toFixed(1)}, ${(PAD + 3).toFixed(1)}, offMap(P));
+            if (ashore < 0.0 && offMap(P) > ${(PAD + 0.01).toFixed(2)}) discard;
             // The picture is coarse and hangs down steep slopes in streaks unless its edges are broken up.
             vec3 c = satellite(P + 1.6 * (vec2(vnoise(P * 0.45), vnoise(P * 0.45 + 31.0)) - 0.5) + 0.7 * (vec2(vnoise(P * 1.7), vnoise(P * 1.7 + 17.0)) - 0.5));
             c *= 0.5 / max(0.5, max(c.r, max(c.g, c.b)));
@@ -210,14 +230,36 @@ export class Hinterland {
             land *= patches * mix(1.18, 0.62, smoothstep(0.2, 0.85, hollowed));
             land = mix(land, land * vec3(0.52, 0.58, 0.42), shrubs * 0.9);
             diffuseColor.rgb = mix(land, land * vec3(0.5, 0.62, 0.5) * mix(1.0, 0.45 + 1.1 * crowns, 0.35 + 0.65 * near), woods * 0.85);
+            // 0 beside the battlefield's own ground, 1 some way out, along a ragged line.
+            float drawnIn = smoothstep(${PAD.toFixed(1)}, ${(PAD + 14).toFixed(1)}, offMap(P) + 9.0 * (vnoise(P * 0.17) - 0.5) + 4.0 * (vnoise(P * 0.6) - 0.5));
+            if (uMapped > 0.5 && uAtEyeLevel < 1.0) {
+              // Seen from above in a theatre it goes on as the battlefield's own ground; what is drawn into it out here sets in by and by.
+              vec3 picture = satellite(P);
+              vec3 macro = countryside(picture, picture, uArid);
+              macro = mix(uArid * (dot(macro, vec3(0.3, 0.6, 0.1)) / dot(uArid, vec3(0.3, 0.6, 0.1))), macro, 0.45 + 0.4 * drawnIn);
+              float mottled = vnoise(P * 1.7) * 0.6 + vnoise(P * 5.3) * 0.4;
+              float dusty = smoothstep(0.36, 0.64, 0.6 + 0.5 * (vnoise(P * 0.13 + 60.0) - 0.5) + (mottled - 0.5) * 0.45);
+              float soil = 0.8 * smoothstep(0.63, 0.83, vnoise(P * 0.55 + 7.0) * 0.6 + mottled * 0.45);
+              vec3 same = mix(turfColor(macro, uGrass, uArid, 0.6) * (1.0 - 0.2 * thicket(P)), dustColor(macro, uArid), dusty);
+              float scrub = smoothstep(0.54, 0.7, vnoise(P * 3.3 + 5.0) * 0.6 + vnoise(P * 1.1 + 9.0) * 0.4 + (vnoise(P * 8.3) - 0.5) * 0.3);
+              same = mix(same, same * vec3(0.5, 0.56, 0.42), scrub * dusty * (1.0 - soil) * 0.75);
+              same = mix(same, mix(mix(uGrass, uArid, 0.65), macro, 0.35) * 0.62, soil) * broadPatches(P);
+              same *= mix(1.0, mix(0.85, 1.0, dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)) / max(0.01, bright)), drawnIn);
+              // A rim of sand, as along the battlefield's own shore.
+              same = mix(same, uSand * 0.8, smoothstep(0.16, 0.04, ashore) * 0.8);
+              diffuseColor.rgb = mix(same * vec3(0.95, 0.93, 0.87) * mix(1.0, 0.92, drawnIn) * mix(1.0, dot(turf, vec3(0.333)), 0.6), diffuseColor.rgb, uAtEyeLevel);
+            }
             diffuseColor.rgb = mix(diffuseColor.rgb, SNOW, fallen(Up, P) * (1.0 - 0.45 * woods) * (1.0 - 0.5 * shrubs));
           `,
           normal_fragment_begin: /* glsl */ `@
             {
               float bump = (crowns * 0.09 * woods + vnoise(P * 2.3) * 0.05 + shrubs * 0.04) * near + (rills * 0.26 * (1.0 - smoothstep(120.0, 260.0, away)) + fine * 0.09 * near) * (0.25 + 0.75 * slope) * (1.0 - 0.6 * woods);
+              bump *= mix(1.0, 0.3, uMapped * (1.0 - uAtEyeLevel));
               vec3 across = dFdx(-vViewPosition), up = dFdy(-vViewPosition);
               vec3 tilt = cross(up, normal) * dFdx(bump) + cross(normal, across) * dFdy(bump);
               normal = normalize(abs(dot(across, cross(up, normal))) * normal - sign(dot(across, cross(up, normal))) * tilt);
+              // Slopes begin to show in the light only away from the join.
+              normal = normalize(mix(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), uMapped * (1.0 - uAtEyeLevel) * (0.35 + 0.6 * (1.0 - drawnIn))));
             }
           `,
           // Range after range stands paler in the air between.
@@ -226,6 +268,7 @@ export class Hinterland {
             vec3 charted = chart(P);
             float drawn = smoothstep(${PAD.toFixed(1)}, ${(PAD + 7).toFixed(1)}, offMap(P));
             charted *= mix(1.0, (0.62 + 0.55 * max(0.0, dot(Up, uSun))) * dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)) / max(0.01, bright) * 1.1, drawn);
+            if (uMapped > 0.5) charted = mapped(outgoingLight);
             outgoingLight = mix(mix(charted, outgoingLight, uAtEyeLevel), fogColor, uAtEyeLevel * 0.7 * (1.0 - exp(-max(0.0, distance(vGround, cameraPosition) - 20.0) / 120.0)));
             @`,
         },

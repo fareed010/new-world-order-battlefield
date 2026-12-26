@@ -260,7 +260,10 @@ void main() {
         float stream = texture2D( tNoise, vec2( q.x / 34.0 - time * 0.13, q.y / 5.0 ) ).r * texture2D( tNoise, vec2( q.x / 13.0 - time * 0.3, q.y / 2.6 + 0.4 ) ).r;
         // From above, whole sheets of it cross the field under what stands there.
         float sheet = texture2D( tNoise, vec2( q.x - time * 5.0, q.y ) / vec2( 61.0, 23.0 ) ).r * 0.62 + texture2D( tNoise, vec2( q.x - time * 7.0, q.y ) / vec2( 17.0, 7.0 ) + 0.3 ).r * 0.38;
+        // Over the sea it thins to soft sheets as broad as they are long: streaks would smear the water.
+        float soft = texture2D( tNoise, ( w.xz - vec2( time * 2.4, time * 1.7 ) ) / 47.0 ).r * 0.65 + texture2D( tNoise, ( w.xz - vec2( time * 3.1, time * 2.2 ) ) / 19.0 + 0.6 ).r * 0.35;
         float blown = max( 0.45 * smoothstep( 0.24, 0.48, stream ), 0.5 * smoothstep( 0.44, 0.68, sheet ) * ( 1.0 - layer.w ) );
+        blown = mix( mix( 0.2 * smoothstep( 0.35, 0.75, soft ), blown, layer.w ), blown, land );
         color.rgb = mix( color.rgb, haze * mix( vec3( 0.8, 0.68, 0.52 ), vec3( 1.0 ), layer.w ), blown * weather.w * mix( 0.3, 1.0, smoothstep( 0.16, 0.05, up ) ) * mix( 1.0, land, layer.w ) * smoothstep( 1.0, 5.0, away ) * open * ( 1.0 - 0.7 * hidden ) );
       }
       if ( lamps > 0 ) {
@@ -299,6 +302,15 @@ void main() {
     // Grass and leaves in sight keep a natural green, so what stands on them is what catches the eye.
     float leaf = max( color.g - max( color.r, color.b ), 0.0 );
     color.rgb += leaf * vec3( 0.16, -0.3, 0.1 ) * ( 1.0 - layer.w );
+    // In the orange light of a storm the two colours of the war, and the sea, are brought out again.
+    float sandy = weather.w * ( 1.0 - layer.w );
+    if ( sandy > 0.01 ) {
+      float most = max( color.r, max( color.g, color.b ) ) + 1e-4;
+      float side = max( smoothstep( 0.45, 0.7, ( color.r - max( color.g * 1.35, color.b ) ) / most ), smoothstep( 0.12, 0.35, ( color.g - max( color.r, color.b ) ) / most ) );
+      color.rgb = max( mix( vec3( grey( color.rgb ) ), color.rgb, 1.0 + 0.5 * side * sandy ), 0.0 ) * ( 1.0 + 0.3 * side * sandy );
+      float sea = ( 1.0 - smoothstep( layer.x + 0.01, layer.x + 0.06, w.y ) ) * sandy;
+      color.rgb *= mix( vec3( 1.0 ), vec3( 0.86, 1.06, 1.42 ), sea );
+    }
     if ( hidden > 0.0 ) {
       // What was explored once shows no darker than the picture under it: in low light it needs the same grade.
       vec3 known = max( mix( vec3( grey( color.rgb ) ), color.rgb, 1.45 ), 0.0 ) * min( 1.0, grey( unseen ) * 1.3 );

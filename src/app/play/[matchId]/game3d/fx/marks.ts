@@ -23,13 +23,15 @@ const GRID = 17;
 const SCAR_GRID = 7;
 /** Clearance over the ground, in tiles. */
 const LIFT = 0.025;
+/** A mark on the water has faded where the water is this shallow, in tiles. */
+const SHORE = 0.25;
 
 export const SCORCH = 0;
 /** A shockwave racing outwards. */
 export const WAVE = 1;
 /** A ring that shrinks onto a point (orders) and fades. */
 export const TARGET = 2;
-/** A steady dashed circle around an area. */
+/** A steady dashed circle around an area. It thins out close to the eye, where it would be a band across the picture. */
 export const BORDER = 3;
 /** A soft pool of light. */
 export const POOL = 4;
@@ -120,7 +122,7 @@ void main() {
   } else if ( vKind < 3.5 ) {
     float w = max( fwidth( r ) * 1.2, 0.008 );
     float dash = smoothstep( 0.0, 0.15, abs( fract( atan( vUv.y, vUv.x ) * 6.3662 + vAge * 0.2 ) - 0.5 ) - 0.1 );
-    c = vec4( vTint.rgb, 0.5 ) * smoothstep( w * 2.0, w, abs( r - 0.96 ) ) * dash * vTint.a * sin( vT * 3.1416 );
+    c = vec4( vTint.rgb, 0.5 ) * smoothstep( w * 2.0, w, abs( r - 0.96 ) ) * dash * vTint.a * sin( vT * 3.1416 ) * smoothstep( 1.5, 6.0, vDepth );
   } else {
     float g = max( 0.0, 1.0 - r );
     c = vec4( vTint.rgb * g * g * vTint.a * ( 1.0 - vT ), 0.0 );
@@ -254,7 +256,8 @@ export class GroundMarks extends MarkMesh {
     super(count, grid * grid, gridIndex(count, grid), air, FRAGMENT, renderOrder);
   }
 
-  add(kind: number, now: number, x: number, z: number, radius: number, life: number, r: number, g: number, b: number, alpha: number): void {
+  /** `afloat`: it lies on the water and ends at the shore, whatever stands within it. */
+  add(kind: number, now: number, x: number, z: number, radius: number, life: number, r: number, g: number, b: number, alpha: number, afloat = false): void {
     const terrain = this.terrain();
     const { data: d, grid } = this;
     // Wide rings span bumps between their vertices: they float a little higher.
@@ -266,8 +269,9 @@ export class GroundMarks extends MarkMesh {
         const v = (j / (grid - 1)) * 2 - 1;
         const px = x + u * radius;
         const pz = z + v * radius;
+        const ground = terrain.heightAt(px, pz);
         d[o] = px;
-        d[o + 1] = Math.max(terrain.heightAt(px, pz), terrain.waterLevel) + lift;
+        d[o + 1] = (afloat ? terrain.waterLevel : Math.max(ground, terrain.waterLevel)) + lift;
         d[o + 2] = pz;
         d[o + 3] = u;
         d[o + 4] = v;
@@ -277,7 +281,7 @@ export class GroundMarks extends MarkMesh {
         d[o + 8] = r;
         d[o + 9] = g;
         d[o + 10] = b;
-        d[o + 11] = alpha;
+        d[o + 11] = afloat ? alpha * Math.min(1, Math.max(0, (terrain.waterLevel - ground) / SHORE)) : alpha;
         o += STRIDE;
       }
     }

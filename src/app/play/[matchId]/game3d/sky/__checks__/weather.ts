@@ -10,7 +10,7 @@ import { hourAt } from '../sun';
 import { STORM, WEATHERS, hazeOf, settled, spell, startHour, wallOf, weatherAt, type Weather } from '../weather';
 
 const blank = (): Weather => ({ cloud: 0, rain: 0, snow: 0, dust: 0, wet: 0, lying: 0 });
-const MAPS = ['aus', 'jpn', 'deu', 'usa', 'gbr', 'bra', 'rus', 'chn', 'irn', 'world', 'random'];
+const MAPS = ['aus', 'jpn', 'deu', 'usa', 'gbr', 'bra', 'rus', 'chn', 'irn', 'gulf', 'world', 'random'];
 
 const starts = new Set<number>();
 let night = 0;
@@ -54,6 +54,23 @@ for (const map of MAPS) {
   }
 }
 
+// In a World Crisis a dust storm passes: it is over in a minute and a half, and it does come.
+let storms = 0;
+let longest = 0;
+for (let seed = 1; seed <= 60; seed++) {
+  let since = -1;
+  for (let s = 0; s <= 1900; s++) {
+    const dusty = weatherAt('gulf', seed * 7919, s, blank()).dust > 0.02;
+    if (dusty && since < 0) {
+      since = s;
+      storms++;
+    }
+    if (!dusty) since = -1;
+    else longest = Math.max(longest, s - since);
+  }
+}
+assert(storms >= 20 && longest >= 60 && longest <= 90, `${storms} storms in 60 wars, the longest ${longest} s`);
+
 // An enemy at the far end of the best sight on the field keeps nearly all of its contrast in any weather.
 const sight = Math.max(...Object.values(BASE_UNITS).map((u) => u.sightTiles));
 for (const kind of WEATHERS) {
@@ -62,7 +79,7 @@ for (const kind of WEATHERS) {
   assert(lost < 0.08, `${kind} hides ${(lost * 100).toFixed(1)}% of an enemy ${sight} tiles away`);
 }
 assert(wallOf(STORM.wall * 1.5) > 0.98, 'a dust storm closes the view');
-console.log(`weather check passed (${MAPS.length} maps, sight ${sight} tiles)`);
+console.log(`weather check passed (${storms} storms in 60 wars, the longest ${longest} s; ${MAPS.length} maps, sight ${sight} tiles)`);
 
 // The grade: a white sheet in the open as measured in the running sky, [light, daylight, how closed the sky is].
 const HOURS = { noon: [1.65, 1, 0], morning: [0.66, 1, 0], sunset: [0.47, 0.6, 0], twilight: [0.055, 0.15, 0], night: [0.3, 0, 0], wetNoon: [0.65, 1, 1], wetNight: [0.27, 0, 1] } as const;
