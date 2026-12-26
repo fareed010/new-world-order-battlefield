@@ -269,7 +269,10 @@ export class Hinterland {
             float drawn = smoothstep(${PAD.toFixed(1)}, ${(PAD + 7).toFixed(1)}, offMap(P));
             charted *= mix(1.0, (0.62 + 0.55 * max(0.0, dot(Up, uSun))) * dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)) / max(0.01, bright) * 1.1, drawn);
             if (uMapped > 0.5) charted = mapped(outgoingLight);
-            outgoingLight = mix(mix(charted, outgoingLight, uAtEyeLevel), fogColor, uAtEyeLevel * 0.7 * (1.0 - exp(-max(0.0, distance(vGround, cameraPosition) - 20.0) / 120.0)));
+            outgoingLight = mix(charted, outgoingLight, uAtEyeLevel);
+            #ifdef USE_FOG
+              outgoingLight = mix(outgoingLight, fogColor, uAtEyeLevel * 0.7 * (1.0 - exp(-max(0.0, distance(vGround, cameraPosition) - 20.0) / 120.0)));
+            #endif
             @`,
         },
       }),
