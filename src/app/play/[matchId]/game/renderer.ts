@@ -18,6 +18,8 @@ import {
 } from '@/engine';
 import type { EntityId, PlayerId, TilePos } from '@/shared/types';
 import { setFont } from './hudInk';
+import { drawTheatreGround, drawTheatreSky, drawTheatreSmall, mappedVision } from './theatre2d';
+import { siteGlyph } from '../game3d/siteGlyph';
 import { FOG_COLORS, TERRAIN_COLORS, hpColor, initials, shade } from './colors';
 import type { FogMemory } from './fogMemory';
 import { MinimapGround, hex } from './minimapGround';
@@ -1732,7 +1734,14 @@ function drawStructurePrimitive(inp: RenderInput, item: DrawItem, progress: numb
 
   const topCx = (T.x + B.x) / 2;
   const topCy = (T.y + B.y) / 2 - h;
-  if (def && z >= 0.7) {
+  if (def && sim.config.theatre) {
+    ctx.beginPath();
+    ctx.arc(topCx, topCy, 17 * z, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(6,11,18,0.8)';
+    ctx.fill();
+    ctx.fillStyle = '#f8fafc';
+    siteGlyph(ctx, e.typeId, topCx, topCy, 10 * z);
+  } else if (def && z >= 0.7) {
     setFont(ctx, 'label', Math.round(15 * z));
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -3076,8 +3085,13 @@ function drawDragRect(inp: RenderInput): void {
 }
 
 /** Draw one frame. The context must be in CSS-pixel space (setTransform(dpr,0,0,dpr,0,0)). */
-export function renderFrame(inp: RenderInput): void {
+export function renderFrame(given: RenderInput): void {
+  const inp = given.sim.config.theatre ? { ...given, vis: mappedVision(given.sim, given.vis) } : given;
   const { ctx, cam, sim } = inp;
+  const put = (x: number, y: number, up = 0) => {
+    const p = gridToScreen(cam, x, y);
+    return { x: p.x, y: p.y - up * PX_PER_TILE * cam.zoom };
+  };
   const st = sim.state;
   ctx.setTransform(inp.dpr, 0, 0, inp.dpr, 0, 0);
   ctx.fillStyle = '#000';
@@ -3088,6 +3102,7 @@ export function renderFrame(inp: RenderInput): void {
   artPending = !manifestReady();
   flushUnitPrewarm();
   drawTerrainAndFog(inp, range);
+  drawTheatreGround(ctx, sim, inp.localNationId, put, inp.colorOf, cam.zoom);
 
   // Collect visible entities in depth order (painter's algorithm on x + y).
   drawList.length = 0;
@@ -3141,6 +3156,7 @@ export function renderFrame(inp: RenderInput): void {
   drawCompleteFx(inp);
   drawPromoteFx(inp);
   drawIncomeFx(inp);
+  drawTheatreSky(ctx, sim, inp.localNationId, inp.alpha, put, inp.colorOf, cam.zoom, (x, y) => inp.vis[y * st.width + x] === Visibility.Visible);
 
   drawPowerZones(inp);
   drawStrikeImpact(inp);
@@ -3436,7 +3452,7 @@ export function renderMinimap(
   const nations = st.players.map((p) => hex(colorOf(p.id)));
   const own = (x: number, y: number) => (x < 0 || y < 0 || x >= st.width || y >= st.height ? 0 : owners[y * st.width + x]);
   minimapGround ??= new MinimapGround();
-  const ground = minimapGround.paint(st, vis, (i, x, y) => {
+  const ground = minimapGround.paint(st, mappedVision(sim, vis), (i, x, y) => {
     const k = owners.length ? owners[i] : 0;
     return k && (drawsBorder(friends, k, own(x + 1, y)) || drawsBorder(friends, k, own(x - 1, y)) || drawsBorder(friends, k, own(x, y + 1)) || drawsBorder(friends, k, own(x, y - 1))) ? nations[k - 1] : null;
   });
@@ -3488,6 +3504,8 @@ export function renderMinimap(
     ctx.strokeStyle = '#fff';
     ctx.stroke();
   }
+
+  drawTheatreSmall(ctx, sim, localNationId, (x, y) => ({ x: ((x - y) * 32 - L.minX) * L.k, y: (x + y) * 16 * L.k }), colorOf, (x, y) => vis[y * st.width + x] === Visibility.Visible);
 
   if (rider) {
     const [dx, dy] = [Math.cos(rider.yaw), Math.sin(rider.yaw)];
