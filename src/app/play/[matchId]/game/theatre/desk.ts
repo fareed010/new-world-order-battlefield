@@ -105,6 +105,8 @@ export interface CrisisHud {
   banner: { id: number; title: string; text: string; good: boolean } | null;
   /** A bot sits in the chair this person was silent in for too long. */
   gone: string | null;
+  /** The relay went on without him, because his page or line fell behind: he gets the chair back by himself once he keeps up. */
+  behind: boolean;
   /** What others ask of the chairs this person holds. */
   asked: { id: number; text: string; at: TilePos | null; chair: number }[];
   seals: SealHud[];
@@ -240,7 +242,11 @@ export class CrisisDesk {
 
   /** The chairs a bot took over while this person was silent. */
   private lost = 0;
+  private get behind(): boolean {
+    return this.host.sim.findSeat(this.host.seatId)?.active === false;
+  }
   takeBack(): void {
+    if (this.behind) return;
     for (const role of heldChairs(this.lost)) this.host.issue({ type: 'CLAIM_VACANT_ROLE', role });
   }
 
@@ -261,7 +267,7 @@ export class CrisisDesk {
   nextRide(his = false): (Blow & { what: string }) | null {
     const c = this.now();
     if (!c) return null;
-    const own = c.view.flights.filter((f) => f.side === c.side && (f.phase === 'out' || f.phase === 'ready') && ATTACKS.includes(f.kind));
+    const own = c.view.flights.filter((f) => f.side === c.side && (f.phase === 'out' || f.phase === 'ready') && ATTACKS.includes(f.kind) && !this.targetGone(c, f));
     const sent = this.strikesOut.favourites.flatMap((s) => own.filter((f) => s.flights.has(f.id)))[0];
     const lead = sent ?? (his ? undefined : own.filter((f) => f.phase === 'out').sort((a, b) => a.legEnd - b.legEnd || a.id - b.id)[0]);
     if (!lead) return null;
@@ -604,16 +610,19 @@ export class CrisisDesk {
     if (foe) this.goals.set(foe.id, foeWords(c, foe));
     const own = foe ? undefined : c.own.find((e) => e.id === f.targetId);
     if (own) return own.kind === 'unit' ? `our ${nameOf(c, own).toLowerCase()}` : withThe(nameOf(c, own));
-    const known = this.goals.get(f.targetId);
-    if (!known) return withThe(placeName(c, f.target));
-    return foe ? known : `${known} (gone)`;
+    return this.goals.get(f.targetId) ?? withThe(placeName(c, f.target));
+  }
+
+  /** An own flight whose target was destroyed or lost before it came: it falls on empty ground or water, and there is nothing to watch. */
+  private targetGone(c: Crisis, f: FlightView): boolean {
+    return f.side === c.side && f.targetId !== null && !c.foes.some((e) => e.id === f.targetId) && !c.own.some((e) => e.id === f.targetId);
   }
 
   private strikes(c: Crisis, own: boolean, most: number): CrisisHud['outgoing'] {
     const { tick } = c.view;
     const groups = new Map<string, { id: number; ids: number[]; kind: FlightKind; count: number; end: number; at: TilePos; goal: string }>();
     for (const f of c.view.flights) {
-      if (own !== (f.side === c.side) || f.phase !== 'out' || !ATTACKS.includes(f.kind)) continue;
+      if (own !== (f.side === c.side) || f.phase !== 'out' || !ATTACKS.includes(f.kind) || this.targetGone(c, f)) continue;
       const key = `${f.kind}/${f.target.x}/${f.target.y}`;
       const g = groups.get(key);
       if (g) {
@@ -675,6 +684,7 @@ export class CrisisDesk {
       reports: this.reports.filter((r) => now - r.bornMs < REPORT_MS).map(({ id, text, tone, at, about }) => ({ id, text, tone, at, ofStrike: about !== undefined })),
       banner: this.banner && now - this.banner.bornMs < BANNER_MS ? this.banner : null,
       gone: this.chair || !this.lost ? null : heldChairs(this.lost).map(chairTitle).join(', '),
+      behind: this.behind,
       asked: this.asks(view.requests).map((r) => {
           const from = c.sim.state.seats[r.fromSeat];
           const by = r.forChair ? whoHolds(view, r.forChair) : (from?.name ?? 'Somebody');

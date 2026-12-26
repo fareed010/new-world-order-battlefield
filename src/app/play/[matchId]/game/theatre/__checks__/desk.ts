@@ -266,6 +266,8 @@ check(movedShares([25, 25, 25, 25, 0, 0], 0, 1) === null && movedShares([20, 20,
   const heard = new Set<number>();
   const texts: string[] = [];
   const places = new Set<string>();
+  /** Own flights whose target is no more, and how often one was offered to watch. */
+  let [lost, shownLost] = [0, 0];
   for (let i = 0; i < 130; i++) {
     const lit = t.desk.hud()?.next?.text;
     if (i < 60 && lit) {
@@ -280,12 +282,17 @@ check(movedShares([25, 25, 25, 25, 0, 0], 0, 1) === null && movedShares([20, 20,
     for (let j = 0; j < 5; j++) {
       t.run(8);
       for (const f of [...t.desk.hud()!.incoming, ...t.desk.hud()!.outgoing]) places.add(f.place);
+      const now = t.crisis();
+      const aimless = now.view.flights.filter((f) => f.side === now.side && f.phase === 'out' && f.targetId !== null && !now.foes.some((e) => e.id === f.targetId)).map((f) => f.id);
+      lost += aimless.length;
+      if (t.desk.hud()!.outgoing.some((o) => aimless.includes(o.id)) || t.desk.nextRide()?.flights.some((f) => aimless.includes(f.id))) shownLost++;
       for (const r of t.desk.hud()!.reports) {
         if (!heard.has(r.id)) texts.push(r.text);
         heard.add(r.id);
       }
     }
   }
+  check(lost > 0 && shownLost === 0, `of ${lost} looks at flights whose target is gone, ${shownLost} were offered to watch`);
   const bare = [...places].filter((x) => withThe(x) !== x);
   check(places.size > 5 && bare.length === 0, `of ${places.size} places in "7 drones to ...", these lack an article: ${bare.join(', ')}`);
   const results = texts.filter((x) => /left|destroyed|Shot down|Missed|came down/.test(x)).length;
