@@ -87,6 +87,8 @@ class Person {
   loop: LockstepLoop | null = null;
   errors: string[] = [];
   chat: string[] = [];
+  /** What the relay itself said to the room. */
+  notes: string[] = [];
   /** A frozen tab: the socket lives, nothing runs. */
   frozen = false;
   inbox: ServerMessage[] = [];
@@ -163,6 +165,7 @@ class Person {
     } else if (msg.type === 'LOBBY_STATE') this.lobby = msg.lobby;
     else if (msg.type === 'ERROR') this.errors.push(msg.code);
     else if (msg.type === 'CHAT_MESSAGE' && msg.fromId !== null) this.chat.push(msg.text);
+    else if (msg.type === 'CHAT_MESSAGE') this.notes.push(msg.text);
     else if (msg.type === 'DESYNC') throw new Error(`${this.name} is told of a desync at tick ${msg.tick}`);
     else if (msg.type === 'START_MATCH') {
       this.token = msg.reconnectToken!;
@@ -394,6 +397,7 @@ test('a person can be removed from a running crisis: by the host on his own side
   ann.send({ type: 'KICK', seat: ben.id });
   ann.send({ type: 'KICK', seat: ben.id });
   check(sits(ben), 'but not one of the other side alone');
+  check(ann.notes.filter((t) => /asks to remove Ben/.test(t)).length === 1, 'and asking twice is told once');
   dee.send({ type: 'KICK', seat: ben.id });
   check(!sits(ben), 'two of the other three can');
   dee.send({ type: 'KICK', seat: eve.id });

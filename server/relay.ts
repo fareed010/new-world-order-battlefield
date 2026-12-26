@@ -2052,7 +2052,7 @@ export function createRelay(options: RelayOptions): Relay {
     const kept: { delete(id: PlayerId): boolean }[] = [
       room.finishedSeats, room.watchSeats, room.awayWatchers, room.stallDrops, room.replayAt, room.replayCount, room.replayIdle, room.lateShift,
       room.catchUpUntil, room.catchUpProgress, room.forbiddenAt, room.seatLeftAtTick, room.lines, room.played, room.kickVotes,
-      ...room.submissions.values(), ...room.acks.values(),
+      ...room.submissions.values(), ...room.acks.values(), ...room.kickVotes.values(),
     ];
     for (const m of kept) m.delete(id);
     rename(client, id);
@@ -2084,14 +2084,16 @@ export function createRelay(options: RelayOptions): Relay {
     const me = people.find((p) => p.id === client.id);
     const target = people.find((p) => p.id === seat && p.id !== client.id);
     if (!me || !target) return fail(client.ws, 'BAD_MESSAGE', 'There is nobody in that seat');
-    const votes = (room.kickVotes.get(target.id) ?? new Set()).add(me.id);
-    room.kickVotes.set(target.id, votes);
+    const votes = room.kickVotes.get(target.id) ?? new Set<PlayerId>();
+    const again = votes.has(me.id);
+    room.kickVotes.set(target.id, votes.add(me.id));
     const others = people.filter((p) => p.id !== target.id);
     const have = others.filter((p) => votes.has(p.id)).length;
     const need = votesNeeded(others.length);
     const alone = me.isHost && (me.countryId === target.countryId || probationMs(room.lines.get(target.id)) > 0);
     if (!alone && have < need) {
-      if (have > 0) postChat(room, null, `${me.name} asks to remove ${target.name}: ${have} of ${need}`);
+      // Said once: asking again adds nothing but noise.
+      if (!again) postChat(room, null, `${me.name} asks to remove ${target.name}: ${have} of ${need}`);
       return;
     }
     const away = room.away.get(target.id);
