@@ -13,6 +13,7 @@ import {
   CHAIR_PRESIDENT,
   CHAIR_SPECIAL,
   GRANT_NEEDS,
+  MAX_UNITS_PER_SIDE,
   OPS,
   OPS_AT_ONCE,
   PEACE,
@@ -93,6 +94,9 @@ function counts(c: Crisis, types: readonly UnitTypeId[]): { have: number; coming
   return { have, coming };
 }
 
+/** Why no more units can be ordered, or null: the match drops what goes beyond the limit. */
+export const armyFull = (c: Crisis, unit: UnitTypeId): string | null => (c.sim.unitRoom(c.nationId, unit) > 0 ? null : `Army full: ${Math.min(MAX_UNITS_PER_SIDE, c.sim.unitsOf(c.nationId))} of ${MAX_UNITS_PER_SIDE}`);
+
 function train(id: string, label: string, chair: number, batch: readonly { unit: UnitTypeId; count: number }[]): CrisisCard {
   const types = batch.map((b) => b.unit);
   const costIn = (c: Crisis) => batch.reduce((n, b) => n + (c.sim.findPlayer(c.nationId)?.techTree.units[b.unit]?.cost ?? 0) * b.count, 0);
@@ -106,7 +110,7 @@ function train(id: string, label: string, chair: number, batch: readonly { unit:
       return card.off(c) ?? `${have} in service${coming ? `, ${coming} on the way` : ''}`;
     },
     off(c) {
-      return buildersOf(c, types[0]).length === 0 ? 'No base of yours builds it' : short(c, chair, costIn(c));
+      return buildersOf(c, types[0]).length === 0 ? 'No base of yours builds it' : (armyFull(c, types[0]) ?? short(c, chair, costIn(c)));
     },
     press(c) {
       const no = card.off(c);

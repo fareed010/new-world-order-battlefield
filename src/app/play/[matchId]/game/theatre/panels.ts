@@ -28,7 +28,7 @@ import type { TheatreOrder } from '@/engine/theatre/Theatre';
 import { CHAIR_LINES, CHAIR_SHORT } from '@/lib/crisis';
 import { isMuted } from '@/lib/muted';
 import { TICK_RATE_HZ, type TilePos } from '@/shared/types';
-import { GRANT_WORDS, PEACE_FROM_TICK, buildersOf, nextGrant, opsOf, type Act, type PanelKind } from './decks';
+import { GRANT_WORDS, PEACE_FROM_TICK, armyFull, buildersOf, nextGrant, opsOf, type Act, type PanelKind } from './decks';
 import { targetsOf } from './nextStep';
 import { FLIGHT_WORDS, chairTitle, distance, groundAt, inLane, isDown, middleOf, money, nameOf, placeName, purseOf, refusal, secondsOf, share, tileOf, type Crisis } from './view';
 import { AIM_WORDS, ASK_WORDS } from './words';
@@ -329,7 +329,7 @@ function stores(c: Crisis): Panel {
                 title: def.name,
                 note: `${money(def.cost)} · built at ${nameOf(c, base)}`,
                 figure: String(have),
-                acts: [{ id: 'one', label: '+1', off: purse < def.cost ? `Need ${money(def.cost - purse)} more` : null, act: cmd({ type: 'BUILD_UNIT', producerId: base.id, unitTypeId: id, count: 1 }, `${def.name} ordered`) }],
+                acts: [{ id: 'one', label: '+1', off: armyFull(c, id) ?? (purse < def.cost ? `Need ${money(def.cost - purse)} more` : null), act: cmd({ type: 'BUILD_UNIT', producerId: base.id, unitTypeId: id, count: 1 }, `${def.name} ordered`) }],
               },
             ];
           })

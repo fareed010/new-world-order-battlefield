@@ -41,6 +41,7 @@ export function seaNear({ sim }: ChairContext, at: Readonly<TilePos>, radius: nu
 
 /** Orders one unit at the first base that makes it and has nothing else to do. */
 export function build(ctx: ChairContext, unitTypeId: UnitTypeId, prefer: Readonly<TilePos> | null = null): boolean {
+  if (ctx.sim.unitRoom(ctx.nationId, unitTypeId) === 0) return false;
   const p = ctx.sim.getPlayer(ctx.nationId);
   const makers = own(ctx).filter((e) => e.kind === 'structure' && isUp(e) && e.productionQueue.length === 0 && ctx.sim.producedAt(p, e).includes(unitTypeId));
   const at = prefer ? nearest(prefer, makers.map((e) => ({ ...tileOf(e), e })))?.e : makers[0];

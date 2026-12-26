@@ -404,9 +404,9 @@ test('talk: the own side first, one chair, the two Presidents, ready phrases, ma
 });
 
 test('the word filter leaves ordinary words alone', () => {
-  const same = ['Scunthorpe', 'rapeseed and fire retardant', 'assassin in the cockpit', 'Pakistan, Japan, Niger, Nigeria', 'attack A 1 now', '2 5 4 @ 3', 'kill it yourself', 'cumulative spices', 'I will find you a base', 'grapes of wrath'];
+  const same = ['Scunthorpe', 'rapeseed and fire retardant', 'assassin in the cockpit', 'Pakistan, Japan, Niger, Nigeria', 'attack A 1 now', '2 5 4 @ 3', 'kill it yourself', 'cumulative spices', 'I will find you a base', 'grapes of wrath', 'Dyke road', 'well-known co-operation', 'go.now', "it's e.g. a half-track, no?", '2*4*8', 'Привет, как дела', 'Ελλάδα', 'cap*ture', 'fr. 3, sub.marine'];
   for (const t of same) check(filterWords(t) === t, `${t} -> ${filterWords(t)}`);
-  for (const t of ['fuuuck', 'F.U.C.K', 'r3t4rds!', 'kill yourself', 'b\u00edtch', 'k y s']) check(filterWords(t).startsWith('***'), `${t} passes`);
+  for (const t of ['fuuuck', 'F.U.C.K', 'r3t4rds!', 'kill yourself', 'b\u00edtch', 'k y s', 'fu.ck', 'phuck', 'f*ck', 'f**k', 'fuk', 'fu-ck', 'niqqer', 'c*nt', 're.tard', '\u0441unt', 'fu\u0441k', 'f\u03c5ck', 'you dyke']) check(filterWords(t).startsWith('***'), `${t} passes`);
 });
 
 test('sixteen people, forty comings and goings, two crises at once: every hash and every chair agrees', () => {

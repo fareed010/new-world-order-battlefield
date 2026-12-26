@@ -31,6 +31,7 @@
  * - AI alliance awareness: AI-vs-AI blocs never damage allies, 'open' bloc mates ally by think 3, proposal answers, ally assist, power targeting, role mask (aiAlliance.ts, backlog M4.4),
  * - skirmish modes: ffa legacy config, random/partner sides, blocs greyed on 4-spawn maps, balanced levelling, preview == sim, a balanced-blocs SkirmishHost scenario (skirmishModes.ts, backlog M4.5),
  * - AI: unengageable intruders, no-yard production, no self-strike (aiRules.ts, polish loop 13), spawn power off rock, saving for the superweapon site (polish loop 15),
+ * - World Crisis, what the chairs decide: the limit on units (theatreChairs.ts, review round 1),
  * - theatre maps: catalog == data, reachability, fairness, naval access, 5-nation starts on distinct spawns on RUS/CHN/IRN (maps.ts, backlog M5.4),
  * - river banks: no formation slot across a river, harvesters keep to the refinery nearer on foot (riverBanks.ts, polish loop 25),
  *   MOVE onto / LOAD / UNLOAD at a narrow river keep to the group's bank (riverBanks.ts, polish loop 26),
@@ -62,6 +63,7 @@ import { COUNTRY_MAP_IDS, getMapCatalogEntry } from '@/config/maps';
 import { Terrain } from '../types';
 import { checkGolden, recordGolden } from './golden';
 import { checkContentHash } from './contentHash';
+import { checkTheatreChairs } from './theatreChairs';
 import { checkTheatreSeats } from './theatreSeats';
 import { checkTheatreStates } from './theatreStates';
 import { checkTheatreWar } from './theatreWar';
@@ -426,6 +428,7 @@ const PARTS: readonly (readonly [string, () => void])[] = [
   ['theatreSeats', checkTheatreSeats],
   ['theatreWar', checkTheatreWar],
   ['theatreStates', checkTheatreStates],
+  ['theatreChairs', checkTheatreChairs],
   ['golden', checkGolden],
 ];
 

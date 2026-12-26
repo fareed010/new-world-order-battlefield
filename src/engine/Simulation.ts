@@ -307,6 +307,9 @@ const CONVOY_TRUCK: ResolvedUnit = { ...BASE_UNITS.harvester, armor: 0, armorCla
 /** ringWalkDistance for a refinery whose ring the BFS never reached. */
 const UNREACHED_WALK = 0x7fffffff;
 
+/** A unit with those it brings along. */
+const unitSize = (u: ResolvedUnit | undefined): number => 1 + (u?.carries?.reduce((n, c) => n + c.count, 0) ?? 0);
+
 export class Simulation {
   readonly config: MatchConfig;
   private readonly st: MutableSimState;
@@ -3246,6 +3249,7 @@ export class Simulation {
         while (at < queue.length && this.isPriorityItem(player, queue[at])) at++;
       }
     }
+    if (this.theatre) room = Math.min(room, this.unitRoom(player.id, udef.id));
     const n = Math.max(0, Math.min(count, room));
     for (let k = 0; k < n; k++) {
       queue.splice(at + k, 0, udef.id);
@@ -4079,14 +4083,32 @@ export class Simulation {
     }
   }
 
-  /** In a theatre a side has at most MAX_UNITS_PER_SIDE units, those aboard and in production included. */
-  private hasRoomFor(p: PlayerState, unit: ResolvedUnit): boolean {
-    const size = (u: ResolvedUnit | undefined) => 1 + (u?.carries?.reduce((n, c) => n + c.count, 0) ?? 0);
-    let n = size(unit);
+  /** Units a side has or has ordered in a theatre, those aboard and those a transport brings along included. */
+  unitsOf(nationId: PlayerId): number {
+    const p = this.playersById.get(nationId);
+    if (!p) return 0;
+    let n = 0;
     for (const e of this.st.entities) {
       if (e.ownerId !== p.id || e.hp <= 0) continue;
       if (e.kind === 'unit') n++;
-      else if (e.productionActive) n += size(p.techTree.units[e.productionQueue[0]]);
+      else for (const u of e.productionQueue) n += unitSize(p.techTree.units[u]);
+    }
+    return n;
+  }
+
+  /** How many more of this type a side may order in a theatre. */
+  unitRoom(nationId: PlayerId, unitTypeId: UnitTypeId): number {
+    const p = this.playersById.get(nationId);
+    return p ? Math.max(0, Math.floor((MAX_UNITS_PER_SIDE - this.unitsOf(nationId)) / unitSize(p.techTree.units[unitTypeId]))) : 0;
+  }
+
+  /** In a theatre a side has at most MAX_UNITS_PER_SIDE units, those aboard and in production included. */
+  private hasRoomFor(p: PlayerState, unit: ResolvedUnit): boolean {
+    let n = unitSize(unit);
+    for (const e of this.st.entities) {
+      if (e.ownerId !== p.id || e.hp <= 0) continue;
+      if (e.kind === 'unit') n++;
+      else if (e.productionActive) n += unitSize(p.techTree.units[e.productionQueue[0]]);
     }
     return n <= MAX_UNITS_PER_SIDE;
   }

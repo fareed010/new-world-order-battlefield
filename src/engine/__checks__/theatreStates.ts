@@ -57,7 +57,7 @@ function check(ok: unknown, what: string): asserts ok {
 }
 
 /** A quiet field, one person on each side, with a hand on the hidden state. */
-class Desk extends War {
+export class Desk extends War {
   readonly theatre: Theatre;
   constructor(seed = 127) {
     super(configOf('proving', seed, true));

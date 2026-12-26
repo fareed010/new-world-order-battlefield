@@ -2,15 +2,19 @@
  * Whole World Crisis matches between the two bots, for balance and speed (docs/theatre-design.md, section 20):
  * `npm run crisis -- --matches=200 --seed=121`, and with `--without=air` what one chair is worth: every seed is played with and
  * without that chair's bot on one side, the sides taking turns. `--jobs=3` worker processes, `--ticks=6000` stops early,
- * `--press=air` plays that chair on one side as a newcomer who does nothing but take the lit next step (the Z key) every 3 seconds.
+ * `--press=air` plays that chair on one side as a newcomer who does nothing but take the lit next step (the Z key) every 4 seconds.
+ * Beside who wins it reports what the strikes went to, what air defence stopped, whether a carrier was hit, and, with `--press`,
+ * how much of the time that chair had a step lit and the longest wait without one.
  * `--check` fails unless the match ran and the bots fought, `--each` prints every match.
  */
 import { spawn } from 'node:child_process';
-import { CHAIR_KEYS, CHAIR_ORDER, OP_IDS, PEOPLE_PER_SIDE, TIME_LIMIT_TICKS, WILL_CAUSES, getTheatre, matchConfigFor, type ChairKey } from '../src/config/theatre';
+import { CHAIR_KEYS, CHAIR_ORDER, FLIGHTS, OP_IDS, PEOPLE_PER_SIDE, TIME_LIMIT_TICKS, WILL_CAUSES, getTheatre, matchConfigFor, type ChairKey } from '../src/config/theatre';
 import { LocalAIDriver } from '../src/engine/ai/LocalAIDriver';
 import { Simulation } from '../src/engine/Simulation';
 import type { LocalCommand } from '../src/engine/LockstepLoop';
 import { CrisisDesk } from '../src/app/play/[matchId]/game/theatre/desk';
+import { nextStep } from '../src/app/play/[matchId]/game/theatre/nextStep';
+import { siteAt } from '../src/app/play/[matchId]/game/theatre/view';
 import { gateCommand } from '../src/app/play/[matchId]/game/roleGate';
 import { compareCommands, type GameCommand, type TheatreId } from '../src/shared/types';
 
@@ -35,6 +39,15 @@ interface Result {
   pacts: number[];
   /** By operation: worked, failed. */
   ops: Record<string, [number, number]>;
+  /** By side: munitions sent to each target, by its name. */
+  shots: Record<string, number>[];
+  /** By side: of each kind of munition, sent and arrived. */
+  kinds: Record<string, [number, number]>[];
+  /** The lowest a carrier's strength fell to, percent; 100 without one. */
+  carrier: number;
+  /** With `--press`: looks at the chair, those with a step lit, and the longest wait without one in ticks. */
+  lit: [number, number, number];
+  steps: Record<string, number>;
 }
 
 const arg = (name: string, fallback: string): string => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
@@ -46,7 +59,8 @@ const JOBS = Math.max(1, Number(arg('jobs', '3')));
 const PRESS = arg('press', '');
 /** The chair a bot has to do without on one side; with `--press` a newcomer sits there. */
 const WITHOUT = PRESS || arg('without', '');
-const PRESS_TICKS = 60;
+const PRESS_TICKS = 80;
+const LOOK_TICKS = 20;
 const THEATRE = arg('theatre', 'gulf') as TheatreId;
 
 function play(seed: number, weak: number): Result {
@@ -80,17 +94,57 @@ function play(seed: number, weak: number): Result {
   const hosts = [0, 0];
   const evicted = [0, 0];
   const ops: Result['ops'] = {};
+  const shots: Result['shots'] = [{}, {}];
+  const kinds: Result['kinds'] = [{}, {}];
+  const counted = new Set<number>();
+  let carrier = 100;
+  const lit: Result['lit'] = [0, 0, 0];
+  const steps: Result['steps'] = {};
+  let since = 0;
+  const kindOf = (side: number, id: string) => (kinds[side][id] ??= [0, 0]);
   const began = process.cpuUsage();
   while (sim.state.phase === 'running' && sim.state.tick < TICKS) {
     const tick = sim.state.tick + 1;
+    if (desk && tick % LOOK_TICKS === 0 && tick >= PRESS_TICKS) {
+      const now = desk.now();
+      const step = now && nextStep(now);
+      lit[0]++;
+      if (step) {
+        lit[1]++;
+        since = tick;
+      } else lit[2] = Math.max(lit[2], tick - since);
+      if (step && tick % PRESS_TICKS === 0) {
+        const what = step.text.split(' ').slice(0, 2).join(' ');
+        steps[what] = (steps[what] ?? 0) + 1;
+      }
+    }
     if (desk && tick % PRESS_TICKS === 0) desk.doNext();
     else if (weak >= 0 && tick % 1_000 === 0) orders.push({ type: 'PRESENT' });
     sim.step(bots.merge(tick, orders.splice(0).map((c) => ({ ...c, playerId: 'nobody', tick, seq: seq++ }) as GameCommand).sort(compareCommands)));
     bots.afterStep(tick);
     desk?.afterStep(true, 20);
+    if (tick % LOOK_TICKS === 0) {
+      for (const side of [0, 1]) {
+        const v = sim.theatreView(sim.state.players[side].id)!;
+        for (const f of v.flights) {
+          if (!f.own || FLIGHTS[f.kind].damage === 0 || counted.has(f.id)) continue;
+          counted.add(f.id);
+          const e = sim.state.entities.find((o) => o.id === f.targetId);
+          const name = (e && siteAt({ view: v }, e)?.id) ?? e?.typeId ?? 'other';
+          shots[side][name] = (shots[side][name] ?? 0) + f.launched;
+        }
+      }
+      for (const e of sim.state.entities) if (e.typeId === 'carrier') carrier = Math.min(carrier, Math.ceil((e.hp * 100) / e.maxHp));
+    }
     for (const n of sim.getTheatreNews(tick - 1)) {
-      if (n.kind === 'launched') launched += n.n ?? 0;
-      else if (n.kind === 'impact') impacts += n.n ?? 0;
+      if (n.kind === 'ship_lost' && n.id === 'carrier') carrier = 0;
+      if (n.kind === 'launched') {
+        launched += n.n ?? 0;
+        kindOf(n.side, n.id!)[0] += n.n ?? 0;
+      } else if (n.kind === 'impact') {
+        impacts += n.n ?? 0;
+        kindOf(n.side, n.id!)[1] += n.n ?? 0;
+      }
       else if ((n.kind === 'op_done' || n.kind === 'op_failed') && n.id) (ops[n.id] ??= [0, 0])[n.kind === 'op_done' ? 0 : 1]++;
       else if (n.kind === 'grant_given' && n.n === 2) hosts[n.side] = Math.max(hosts[n.side], hostsOf(sim, n.side));
       else if (n.kind === 'grant_lost' && n.n! < 2) evicted[n.side]++;
@@ -117,6 +171,11 @@ function play(seed: number, weak: number): Result {
     evicted,
     pacts: [0, 1].map((i) => view.states.filter((n) => n.pact[i]).length),
     ops,
+    shots,
+    kinds,
+    carrier,
+    lit,
+    steps,
   };
 }
 
@@ -152,7 +211,7 @@ function worker(i: number): Promise<Result[]> {
 function report(results: readonly Result[]): void {
   const full = results.filter((r) => r.weak < 0);
   const names = getTheatre(THEATRE).sides.map((q) => q.countryId);
-  if (has('each')) for (const r of results) console.log(`${r.seed}${r.weak < 0 ? '' : ` ${names[r.weak]} without ${WITHOUT}`}: ${names[r.winner] ?? 'draw'} by ${r.reason} at ${(r.ticks / 1_200).toFixed(1)} min, will ${r.will.join('/')}, lost ${r.lost.map((l) => l.join(',')).join(' | ')}, launched ${r.launched}, hit ${r.impacts}, hosts ${r.hosts.join('/')}, lost hosts ${r.evicted.join('/')}, pacts ${r.pacts.join('/')}, ${r.aims.join(' ') || 'no aim reached'}`);
+    if (has('each')) for (const r of results) console.log(`${r.seed}${r.weak < 0 ? '' : ` ${names[r.weak]} without ${WITHOUT}`}: ${names[r.winner] ?? 'draw'} by ${r.reason} at ${(r.ticks / 1_200).toFixed(1)} min, will ${r.will.join('/')}, lost ${r.lost.map((l) => l.join(',')).join(' | ')}, launched ${r.launched}, hit ${r.impacts}, hosts ${r.hosts.join('/')}, lost hosts ${r.evicted.join('/')}, pacts ${r.pacts.join('/')}, ${r.aims.join(' ') || 'no aim reached'}`);
   const pct = (n: number, of: number) => `${Math.round((n * 100) / Math.max(1, of))}%`;
   const minutes = full.map((r) => r.ticks / 1_200).sort((a, b) => a - b);
   const count = (keys: readonly string[]) => Object.entries(keys.reduce<Record<string, number>>((m, k) => ({ ...m, [k]: (m[k] ?? 0) + 1 }), {})).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${pct(n, keys.length)}`).join(', ');
@@ -172,6 +231,14 @@ function report(results: readonly Result[]): void {
     return ok + no > 0 ? [`${id} ${ok.toFixed(1)}/${(ok + no).toFixed(1)}`] : [];
   });
   console.log(`  ${names.join(' and ')}: ${mean((r) => r.hosts)} hosts at most, ${mean((r) => r.evicted)} lost, ${mean((r) => r.pacts)} pacts at the end; operations that worked of those ordered, both sides: ${ops.join(', ') || 'none'}`);
+  const sum = <T>(list: readonly T[], of: (v: T) => number) => list.reduce((n, v) => n + of(v), 0);
+  for (const i of [0, 1]) {
+    const all = sum(full, (r) => sum(Object.values(r.shots[i]), (n) => n));
+    const targets = [...new Set(full.flatMap((r) => Object.keys(r.shots[i])))].map((k) => [k, sum(full, (r) => r.shots[i][k] ?? 0)] as const).sort((a, b) => b[1] - a[1]);
+    const kinds = [...new Set(full.flatMap((r) => Object.keys(r.kinds[i])))].filter((k) => FLIGHTS[k as keyof typeof FLIGHTS].damage > 0);
+    console.log(`  ${names[i]} sent ${Math.round(all / full.length)} a match, most to ${targets.slice(0, 8).map(([k, n]) => `${k} ${pct(n, all)}`).join(', ')}; arrived of those sent: ${kinds.map((k) => [0, 1].map((j) => Math.round(sum(full, (r) => r.kinds[i][k]?.[j] ?? 0) / full.length)).reverse().join('/') + ` ${k}`).join(', ')}`);
+  }
+  console.log(`  a carrier was hit in ${pct(full.filter((r) => r.carrier < 100).length, full.length)} of matches, badly (under 60%) in ${pct(full.filter((r) => r.carrier < 60).length, full.length)}, lost in ${pct(full.filter((r) => r.carrier === 0).length, full.length)}; the wills ended ${Math.round(sum(full, (r) => Math.abs(r.will[0] - r.will[1])) / full.length)} apart`);
   if (WITHOUT) {
     const margin = (r: Result, side: number) => r.will[side] - r.will[1 - side];
     const dropsOf = (rs: readonly Result[]) => rs.map((r) => margin(full.find((f) => f.seed === r.seed)!, r.weak) - margin(r, r.weak));
@@ -182,6 +249,12 @@ function report(results: readonly Result[]): void {
     const wins = (rs: readonly Result[], sideOf: (r: Result) => number) => rs.filter((r) => r.winner === sideOf(r)).length;
     const weak = results.filter((r) => r.weak >= 0);
     console.log(`  ${PRESS ? `a newcomer as ${PRESS} who only presses Z` : `without ${WITHOUT}`}: the final will margin falls by ${mean.toFixed(0)} (standard error ${error.toFixed(0)}; ${bySide}); wins ${pct(wins(full, (r) => (r.seed - SEED) % 2), full.length)} -> ${pct(wins(weak, (r) => r.weak), weak.length)}`);
+    if (PRESS)
+      names.forEach((n, i) => {
+        const own = weak.filter((r) => r.weak === i);
+        const steps = [...new Set(own.flatMap((r) => Object.keys(r.steps)))].map((k) => [k, sum(own, (r) => r.steps[k] ?? 0)] as const).sort((a, b) => b[1] - a[1]);
+        console.log(`  ${n}, ${PRESS}: a step was lit ${pct(sum(own, (r) => r.lit[1]), sum(own, (r) => r.lit[0]))} of the time, the longest wait was ${Math.round(Math.max(0, ...own.map((r) => r.lit[2])) / 20)} s; pressed a match: ${steps.slice(0, 12).map(([k, m]) => `${k} ${(m / Math.max(1, own.length)).toFixed(1)}`).join(', ')}`);
+      });
   }
   if (has('check')) {
     const fought = full.every((r) => r.launched > 20 && r.impacts > 0 && r.will.some((w) => w < 1_000));

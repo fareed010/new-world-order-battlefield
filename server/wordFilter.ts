@@ -2,14 +2,14 @@
  * Slurs, sexual insults and threats are replaced by *** in chat lines and call signs of every room (docs/theatre-design.md,
  * section 5). English only, and only a first line of defence: a player can also mute anybody. The list lives here alone.
  *
- * Words are compared after folding case, accents, digits used as letters, stretched letters and letters set apart by
- * spaces. Three kinds of entry, because ordinary words contain ugly ones (fire retardant, rapeseed, Scunthorpe):
+ * Words are compared after folding case, accents, digits and letters of other alphabets used as Latin ones, stretched
+ * letters, letters set apart by spaces, and pieces of one word split by a dot, a dash or a star. Three kinds of entry, because ordinary words contain ugly ones (fire retardant, rapeseed, Scunthorpe):
  */
 /** The word is exactly this, or its plural. */
 const WHOLE = [
-  'fag', 'coon', 'spic', 'spick', 'paki', 'gook', 'chink', 'kike', 'dyke', 'tranny', 'trannie', 'homo', 'negro', 'negroe', 'wop', 'wog', 'abo', 'gypo',
+  'fag', 'coon', 'spic', 'spick', 'paki', 'gook', 'chink', 'kike', 'tranny', 'trannie', 'homo', 'negro', 'negroe', 'wop', 'wog', 'abo', 'gypo',
   'retard', 'retarded', 'spaz', 'spastic', 'mongoloid', 'rape', 'raped', 'rapist', 'raping', 'whore', 'slut', 'cum', 'twat', 'wank', 'kys', 'kkk',
-  'pedo', 'paedo', 'heil', 'jap', 'nazi', 'cock', 'pussy', 'pussie',
+  'fuk', 'fuking', 'fuker', 'fck', 'fcking', 'fcker', 'fcuk', 'phuk', 'pedo', 'paedo', 'heil', 'jap', 'nazi', 'cock', 'pussy', 'pussie',
 ];
 /** The word begins with it. */
 const STARTS = [
@@ -17,21 +17,35 @@ const STARTS = [
   'pedophil', 'paedophil', 'wanker', 'bitch', 'bastard', 'arsehole', 'asshole', 'jizz', 'blowjob', 'siegheil',
 ];
 /** Anywhere in the word. */
-const INSIDE = ['nigger', 'nigga', 'faggot', 'fuck', 'whitepower', 'killyourself', 'killurself', 'hangyourself', 'gaschamber'];
+const INSIDE = ['nigger', 'nigga', 'faggot', 'fuck', 'phuck', 'niqqer', 'niqqa', 'whitepower', 'killyourself', 'killurself', 'hangyourself', 'gaschamber'];
 /** Several words in a row, folded. */
 const PHRASES = [
   ['kill', 'yourself'], ['kill', 'urself'], ['kill', 'ur', 'self'], ['kill', 'your', 'self'], ['hang', 'yourself'], ['hang', 'urself'], ['go', 'die'],
+  // A dyke is also a wall against the sea, and many roads have its name.
+  ...['you', 'fat', 'ugly', 'dumb', 'stupid'].map((w) => [w, 'dyke']),
   ['know', 'where', 'you', 'live'], ['white', 'power'], ['sieg', 'heil'],
 ];
 
 const WHOLE_SET: ReadonlySet<string> = new Set(WHOLE.flatMap((w) => [w, `${w}s`]));
 const SWAPS: Readonly<Record<string, string>> = { '0': 'o', '3': 'e', '4': 'a', '5': 's', '7': 't', '8': 'b', '9': 'g', '@': 'a', $: 's', '!': 'i', '+': 't' };
+/** Letters of other alphabets that look like a Latin one. */
+const LOOKALIKES: Readonly<Record<string, string>> = Object.fromEntries(
+  [
+    ['\u0430\u0435\u0451\u043e\u0440\u0441\u0443\u0445\u0456\u0457\u0458\u0455\u043a\u043c\u0442\u043d\u0432\u0501\u051b\u051d\u04bb\u0433\u0438\u043f', 'aeeopcyxiijskmthbdqwhrun'],
+    ['\u03b1\u03b2\u03b5\u03b7\u03b9\u03ba\u03bd\u03bf\u03c1\u03c4\u03c5\u03c7\u03c9\u03b3\u03bc\u03c2\u03f2', 'abenikvoptuxwyucc'],
+    ['\u0131\u0261\u017f\u0142\u00f8\u0111', 'igslod'],
+  ].flatMap(([from, to]) => [...from].map((c, i) => [c, to[i]])),
+);
 const WORD = /[\p{L}\p{M}\p{N}@$!+*]+/gu;
+/** One word with signs put into it: fu.ck, f*ck, fu-ck. A space ends it. */
+const SPLIT = /[\p{L}\p{M}\p{N}@$!+](?:[.*_\-'~^,]{1,3}[\p{L}\p{M}\p{N}@$!+]+|[\p{L}\p{M}\p{N}@$!+])*/gu;
+/** Where a sign stands for a letter: only what no other word fits. */
+const STARRED = ['f*ck', 'fu*k', 'f**k', 'c*nt', 'n*gger', 'n*gga', 'f*ggot', 'b*tch', 'sh*male', 'wh*re', 'sl*t'];
 
 /** Lower-case plain letters; `one`: what a 1 or | stands for. */
 function fold(word: string, one: 'i' | 'l'): string {
   const plain = word.normalize('NFKD').toLowerCase().replace(/!+$/, '');
-  return plain.replace(/[^a-z]/g, (c) => (c === '1' ? one : (SWAPS[c] ?? '')));
+  return plain.replace(/[^a-z]/gu, (c) => (c === '1' ? one : (SWAPS[c] ?? LOOKALIKES[c] ?? '')));
 }
 
 /** Every reading of a word: 1 as i or l, and stretched letters as two or one. */
@@ -52,10 +66,24 @@ function isBad(word: string): boolean {
   return readings(word).some((w) => WHOLE_SET.has(w) || STARTS.some((s) => w.startsWith(s)) || INSIDE.some((s) => w.includes(s)));
 }
 
+/**
+ * Pieces of a word joined over the signs between them. Two words with a dash are two words, so a list counts only where its
+ * entries are too long, or the signs too odd, for chance.
+ */
+function isSplit(word: string): boolean {
+  if (!/[.*_\-'~^,]/.test(word) || !/\p{L}/u.test(word)) return false;
+  const joined = readings(word.replace(/[.*_\-'~^,]+/g, ''));
+  if (joined.some((w) => INSIDE.some((s) => w.includes(s)) || STARTS.some((s) => w === s || w === `${s}s`))) return true;
+  if (/[a-z][.*][a-z]/i.test(word) && joined.some((w) => w.length >= 5 && WHOLE_SET.has(w))) return true;
+  const shape = word.replace(/[^*]+/g, (p) => fold(p, 'i'));
+  return STARRED.some((s) => shape.startsWith(s));
+}
+
 /** `text` with every bad word replaced by ***. */
 export function filterWords(text: string): string {
   const words = [...text.matchAll(WORD)].map((m) => ({ at: m.index, end: m.index + m[0].length, text: m[0] }));
   const bad: { at: number; end: number }[] = words.filter((w) => isBad(w.text));
+  for (const m of text.matchAll(SPLIT)) if (isSplit(m[0])) bad.push({ at: m.index, end: m.index + m[0].length });
   const folded = words.map((w) => fold(w.text, 'i'));
   for (let i = 0; i < words.length; i++) {
     for (const p of PHRASES) if (p.every((w, k) => folded[i + k] === w)) bad.push({ at: words[i].at, end: words[i + p.length - 1].end });
