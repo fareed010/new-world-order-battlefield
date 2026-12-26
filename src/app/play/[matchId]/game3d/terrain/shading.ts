@@ -204,7 +204,7 @@ vec3 fogOfWar(vec3 color, float seen, vec2 p, float form) {
   vec3 explored = mix(vec3(grey), color, mix(0.3, 0.72, uAtEyeLevel)) * mix(vec3(0.42, 0.45, 0.5), vec3(0.82, 0.85, 0.89), uAtEyeLevel);
   // From above never darker than what nobody has seen, or a black line would run between the two.
   explored = max(explored, unknown * (1.0 - uAtEyeLevel));
-  if (uMapped > 0.5) explored = mix(vec3(grey), color, 0.74) * mix(vec3(0.56, 0.6, 0.67), vec3(0.82, 0.85, 0.89), uAtEyeLevel);
+  if (uMapped > 0.5) explored = mix(vec3(grey), color, 0.74) * mix(mix(vec3(0.8, 0.83, 0.88), vec3(0.56, 0.6, 0.67), uDaylight), vec3(0.82, 0.85, 0.89), uAtEyeLevel);
   color = mix(explored, color, smoothstep(0.55, 0.95, seen));
   return mix(mix(mix(unknown, uMist, uAtEyeLevel), color, smoothstep(0.08, 0.46, seen)), far, beyond);
 }

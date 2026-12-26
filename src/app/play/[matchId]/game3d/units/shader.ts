@@ -302,7 +302,9 @@ void shadeUnit(inout vec3 c) {
     if (close > 0.0) {
       vec4 iron = texture2D(uNoise, uv * 3.7 + seed * 5.0);
       float tread = smoothstep(0.7, 0.95, n.y);
-      unitHeight += (iron.b * 0.7 + grain.b * 0.3 - 0.5) * mix(0.006, 0.011, tread) * close;
+      // What never sees mud is smooth rolled plate under its paint.
+      float raw = uLook.w > 0.0 ? 1.0 : 0.2;
+      unitHeight += (iron.b * 0.7 + grain.b * 0.3 - 0.5) * mix(0.006, 0.011, tread) * close * raw;
       c *= 1.0 + (iron.b - 0.5) * mix(0.16, 0.34, tread) * close;
       float scratch = smoothstep(0.7, 0.82, texture2D(uNoise, vec2(uv.x * 0.45 + uv.y * 0.12, uv.y * 5.3) + seed).b) * smoothstep(0.48, 0.66, grime.a);
       c = mix(c, vec3(0.3, 0.28, 0.25), 0.4 * scratch * close);

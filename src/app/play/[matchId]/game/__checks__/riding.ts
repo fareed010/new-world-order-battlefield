@@ -40,6 +40,7 @@ const battle = {
   unitSize: () => null,
   roofOf: () => 1,
   hasTurret: () => true,
+  cabinOf: () => false,
   motionOf: () => 'wheeled',
   toScreen: () => ({ x: 0, y: 0 }),
   toGrid: () => ({ x: 0, y: 0 }),

@@ -275,8 +275,7 @@ export class CrisisMap {
     for (const pass of [true, false]) {
       for (const c of theatre.contacts) {
         if (SMALL.has(c.typeId) !== pass) continue;
-        const wide = c.site ? 1.5 : 0.5;
-        draw(c.typeId, c.x + wide, c.y + wide, foe, c.site ? 1 : Math.max(0.4, 1 - (frame.state.tick - c.tick) / 1800), c.hpPct, !c.site);
+        draw(c.typeId, c.x + 0.5, c.y + 0.5, foe, c.site ? 1 : Math.max(0.4, 1 - (frame.state.tick - c.tick) / 1800), c.hpPct, !c.site);
         put(spot.x, spot.y, c.x, c.y);
       }
       for (const e of frame.structures) {

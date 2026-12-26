@@ -20,6 +20,8 @@ const TAU = Math.PI * 2;
 const HEADING_YAW = TAU / 256;
 
 const PITCH_LIMIT = { third: { min: -1.05, max: 0.5 }, first: { min: -0.75, max: 0.7 } } as const;
+/** Farther than this from the bow (radians) the wall of a cabin comes into the picture. */
+const CABIN_LOOK = 1;
 /** Where the look starts: a little down, over the unit's shoulder. */
 const START_PITCH = { third: -0.16, first: -0.03 } as const;
 
@@ -90,6 +92,8 @@ export interface PilotEyes extends DrawsUnits {
   houseAt(x: number, z: number): boolean;
   /** The gun turns without the body. */
   hasTurret(typeId: string): boolean;
+  /** Its rider sits in a cabin that does not turn with him. */
+  cabinOf(typeId: string): boolean;
   motionOf(typeId: string): UnitMotion;
 }
 
@@ -253,6 +257,13 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     if (mode === this.mode) return;
     this.mode = mode;
     this.lookPitch = clamp(this.lookPitch - START_PITCH[mode === 'first' ? 'third' : 'first'] + START_PITCH[mode], PITCH_LIMIT[mode].min, PITCH_LIMIT[mode].max);
+    this.lookOut();
+  }
+
+  /** Out of a cabin the first look goes over the bow, not into the wall behind the seat. */
+  lookOut(): void {
+    const { unit, drive } = this;
+    if (this.mode === 'first' && unit && this.eyes.cabinOf(unit.typeId) && Math.abs(turnBetween(drive.yaw, this.lookYaw)) > CABIN_LOOK) this.lookYaw = drive.yaw;
   }
 
   /** Turn the look by an angle (radians, right and up positive). */

@@ -203,6 +203,11 @@ export class BattleView implements GroundProjection {
     return this.world.modules.units?.anchors(typeId)?.hasTurret ?? false;
   }
 
+  /** Its rider sits in a cabin that does not turn with him: behind him there is a wall. */
+  cabinOf(typeId: string): boolean {
+    return this.world.modules.units?.anchors(typeId)?.eyeOn === 'hull';
+  }
+
   motionOf(typeId: string): UnitMotion {
     return this.world.modules.units?.anchors(typeId)?.motion ?? 'tracked';
   }

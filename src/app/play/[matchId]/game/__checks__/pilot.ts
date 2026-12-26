@@ -9,7 +9,7 @@ import type { GameCommand } from '@/shared/types';
 import { boomReach, clearOfHulls, reachPastHulls } from '../../game3d/camera/boom';
 import { Feel } from '../../game3d/camera/feel';
 import { HANDLING } from '../../game3d/handling';
-import { Pilot, headingOfYaw, steer, type PilotEyes } from '../pilot';
+import { Pilot, headingOfYaw, steer, turnBetween, type PilotEyes } from '../pilot';
 
 let failures = 0;
 function check(ok: unknown, what: string): void {
@@ -47,7 +47,7 @@ class Range {
     before?.(this);
     const eyes: PilotEyes = {
       eye: { x: 0, y: 5, z: 0 }, look: { x: 1, y: 0, z: 0 },
-      groundAhead: () => this.ground, heightAt: () => 0, unitSize: () => null, roofOf: () => 1, houseAt: () => false, hasTurret: () => true, motionOf: () => 'wheeled',
+      groundAhead: () => this.ground, heightAt: () => 0, unitSize: () => null, roofOf: () => 1, houseAt: () => false, hasTurret: () => true, cabinOf: () => true, motionOf: () => 'wheeled',
     };
     this.pilot = new Pilot({ sim: this.sim, seatId: 'n-0', nationId: 'n-0', send: (c) => this.send(c), lag: () => this.delay + 1, release: (unitId) => void this.send({ type: 'RELEASE_UNIT', unitId }), sees: () => true }, eyes, own, 'third', { x: 0, y: 0, z: 0 });
   }
@@ -260,6 +260,14 @@ for (const [motion, h] of Object.entries(HANDLING)) {
   }
   check(most > 0.005 && most < 0.1, `${motion}: a big gun kicks the view (${most})`);
   check(Math.abs(f.pitch) < 0.004 && Math.abs(f.shove) < 0.003, `${motion}: the kick is over within a second (${f.pitch}, ${f.shove})`);
+}
+
+// Going into first person out of a cabin: over the bow, unless the look is near it already.
+for (const [off, keeps] of [[2.4, false], [-1.8, false], [0.6, true]] as const) {
+  const { pilot } = new Range(0);
+  pilot.lookYaw = pilot.drive.yaw + off;
+  pilot.setMode('first');
+  check(Math.abs(turnBetween(pilot.drive.yaw + (keeps ? off : 0), pilot.lookYaw)) < 1e-6, `looking ${off} from the bow, first person opens at ${turnBetween(pilot.drive.yaw, pilot.lookYaw)}`);
 }
 
 if (failures) process.exit(1);

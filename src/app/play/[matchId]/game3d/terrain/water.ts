@@ -149,7 +149,13 @@ export class Water {
             // The edge of what is seen drifts like mist instead of lying on the sea as a line.
             float veil = (vnoise(P * 0.55 + uTime * 0.02) - 0.5) * 0.34 + (vnoise(P * 1.9 - uTime * 0.03) - 0.5) * 0.16;
             float seenHere = clamp(tileInfo.r + veil * smoothstep(0.0, 0.2, tileInfo.r) * smoothstep(1.0, 0.8, tileInfo.r), 0.0, 1.0);
-            outgoingLight = fogOfWar(outgoingLight, seenHere, P);
+            if (uMapped > 0.5) {
+              // Every sea of a theatre is on the map: out of sight it only lies in the shade, waves and glints and all.
+              float far = tileInfo.r + veil * smoothstep(0.5, 0.62, tileInfo.r) * smoothstep(1.0, 0.88, tileInfo.r);
+              vec3 dull = mix(vec3(dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722))), outgoingLight, 0.88) * mix(vec3(0.6, 0.64, 0.7), vec3(0.84, 0.87, 0.9), uAtEyeLevel);
+              outgoingLight = mix(dull, outgoingLight, smoothstep(0.5, 1.0, far));
+              seenHere = max(seenHere, 0.5);
+            } else outgoingLight = fogOfWar(outgoingLight, seenHere, P);
             // Under the shroud nothing of the bottom shows through.
             diffuseColor.a = mix(max(diffuseColor.a, smoothstep(0.0, 0.03, depth)), diffuseColor.a, smoothstep(0.1, 0.5, seenHere));
             @

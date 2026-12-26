@@ -539,9 +539,10 @@ export class War {
       const wide = ctx.measureText(words).width;
       // Written in full only where the ground holds it, or nearly.
       if (!crossing && wide > room * (sea ? 1.05 : 1.45)) wanted = 0;
-      if (spot.shown < 0.75 || spot.x < -60 || spot.y < -20 || spot.x > viewW + 60 || spot.y > viewH + 20) wanted = 0;
+      if (spot.shown < 0.75) wanted = 0;
       const [x0, y0, x1, y1] = [spot.x - wide / 2 - 4, spot.y - size / 2 - 2, spot.x + wide / 2 + 4, spot.y + size / 2 + 2];
-      if (wanted && !clear(boxes, x0, y0, x1, y1)) wanted = 0;
+      // A name is there in full or not at all.
+      if (wanted && (x0 < 0 || y0 < 0 || x1 > viewW || y1 > viewH || !clear(boxes, x0, y0, x1, y1))) wanted = 0;
       if (wanted) boxes.push(x0, y0, x1, y1);
       l.shown += (wanted - l.shown) * ease;
       ctx.globalAlpha = names * l.shown * spot.shown * (crossing ? 0.9 : 1);

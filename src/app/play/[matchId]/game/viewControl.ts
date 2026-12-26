@@ -482,6 +482,7 @@ export class ViewControl {
     const { x, z } = this.pilot.drive;
     const up = this.nearestFoe(x, z) ?? (was ? null : this.firstLook(unit));
     this.pilot.lookYaw = openLook(this.host.sim.state, x, z, up ? Math.atan2(up.y - z, up.x - x) : this.pilot.lookYaw, up ? Math.hypot(up.x - x, up.y - z) : Infinity);
+    this.pilot.lookOut();
     this.ridden.add(unit.id);
     this.host.select(unit.id);
     // A key still down belongs to the unit just left: it must be pressed again to steer this one.

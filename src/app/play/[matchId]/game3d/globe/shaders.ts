@@ -322,9 +322,10 @@ void main() {
       vec3 tint = claimTints[ whose ];
       float glare = mix( 0.3, 1.0, smoothstep( -0.1, 0.35, high ) );
       // Its wash thins out towards the edge of the map, where the war ends and the country does not.
-      float within = whose == holder ? smoothstep( 0.0, 9.0, edge ) : 0.0;
+      float ragged = ( noise( geo * 90.0 ) - 0.5 ) * 14.0 + ( noise( geo * 260.0 ) - 0.5 ) * 6.0;
+      float within = whose == holder ? smoothstep( 3.0, 30.0, edge + ragged ) * smoothstep( 0.0, 6.0, edge ) : 0.0;
       color = mix( color, tint * glare * 0.8, within * ( 0.2 + 0.16 * exp( -claim.y * 2.5 ) ) );
-      color = mix( color, ( tint * 1.5 + 0.1 ) * glare, line * 0.9 );
+      color = mix( color, ( tint * 1.5 + 0.1 ) * glare, line * 0.9 * smoothstep( 0.0, 10.0, edge ) );
     }
   }
 
