@@ -113,6 +113,7 @@ They need Chrome and start the dev server themselves; run one at a time (what ea
 [developer guide](developer-guide.md)).
 
 - [ ] `npm run test:online3d`: two browsers and an AI nation stay in step over a slow line.
+- [ ] `npm run test:crisis`: three browsers in one World Crisis stay in step; one joins late, one reloads, one leaves.
 - [ ] `npm run test:soak`: three whole matches in one tab, without errors, stuck units or growing memory.
 - [ ] `npm run test:corners`: no WebGL2, a lost graphics card, leaving from a unit, phones on which nothing covers anything else.
 - [ ] `npm run test:long`: a large battle stays above 45 frames a second.

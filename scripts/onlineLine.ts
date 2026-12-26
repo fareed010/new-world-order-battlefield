@@ -42,10 +42,10 @@ export class Hashes {
     mine.set(tick, checksum);
   }
 
-  /** Ticks both seats hashed. */
+  /** Ticks hashed by at least two seats. */
   get compared(): number {
-    const [a, b] = [...this.bySeat.values()];
-    return a && b ? [...a.keys()].filter((t) => b.has(t)).length : 0;
+    const seats = [...this.bySeat.values()];
+    return new Set(seats.flatMap((a, i) => [...a.keys()].filter((t) => seats.some((b, k) => k !== i && b.has(t))))).size;
   }
 }
 

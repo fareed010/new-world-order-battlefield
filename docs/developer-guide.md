@@ -129,7 +129,7 @@ While working, `npm run check:all` runs the first four side by side, in about a 
 do. It compiles the checks once (`scripts/checkBundle.ts`), keeps ESLint's result for unchanged files, and starts what took
 longest last time first; `-- --times` lists every part, `-- --only=det` runs some. The first run on a fresh clone takes longer.
 
-The reports and browser tests below are not part of these. The browser tests (`test:online3d`, `soak`, `long`, `corners`, `sound`, and the reports `test:play` and
+The reports and browser tests below are not part of these. The browser tests (`test:online3d`, `crisis`, `soak`, `long`, `corners`, `sound`, and the reports `test:play` and
 `test:fight`) need Chrome, and start the dev server when it is not running.
 
 `npm run balance` plays AI-vs-AI duels between every pair of nations and prints win rates and match length (a report,
