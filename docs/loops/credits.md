@@ -47,3 +47,45 @@ The photos were resized to 512 px, evened out in brightness and packed into one 
 | Used for | Source | Licence | Attribution to show |
 | --- | --- | --- | --- |
 | The logo's letters (`logoPaths.ts`, outlines cut and worn by a script) and the menu's font (`font.ts`, served by `next/font`) | Saira Condensed ExtraBold and Saira Extra Condensed, Omnibus-Type, <https://fonts.google.com/specimen/Saira+Extra+Condensed> | SIL Open Font License 1.1 | None required |
+
+## Sound of the battlefield (loop 124, `public/audio/field/`)
+
+Real recordings, cut, mixed and filtered by `scripts/sound/build.ts` as `scripts/sound/recordings.ts` says. From the videos only the sound was used. All of them show training, exercises, tests, the fireworks of a festival or everyday machines: none is a recording of an attack. Checked on 26 December 2026: the licence of each Wikimedia Commons file through the Commons API; BigSoundBank's CC0 on <https://bigsoundbank.com/licenses.html>; NASA's on <https://www.nasa.gov/nasa-brand-center/images-and-media/>. No attribution is required for any of them; the names are a courtesy. The use of US military and NASA material does not mean that they endorse this game.
+
+| Used for | Recording | Author | Licence |
+| --- | --- | --- | --- |
+| `weapon_vehicle_mg` | [M240 Machine Gun range (955234)](https://commons.wikimedia.org/wiki/File:M240_Machine_Gun_range_%28955234%29.webm) | U.S. Army, Vincenzo Vitiello | Public domain (work of the US government) |
+| `weapon_artillery`, `weapon_naval_gun`, `explosion_small`, `explosion_large`, `impact_heavy`, `jet_boom`, `launch_ballistic`, `interceptor_launch`, `mine_burst` | [4-319th AFAR 173rd Airborne Brigade LFX](https://commons.wikimedia.org/wiki/File:4-319th_AFAR_173rd_Airborne_Brigade_LFX.webm) | U.S. Army, Markus Rauchenberger | Public domain (work of the US government) |
+| `weapon_tank_cannon`, `weapon_artillery`, `weapon_naval_gun`, `explosion_small`, `explosion_large`, `impact_heavy`, `barrage_far`, `launch_ballistic`, `intercept_burst` | [French soldiers conduct a live fire mission with CAESAR howitzers (2018-03-05)](https://commons.wikimedia.org/wiki/File:French_soldiers_conduct_a_live_fire_mission_with_CAESAR_howitzers_%282018-03-05%29.webm) | U.S. Army, Christoph Koppers | Public domain (work of the US government) |
+| `weapon_heli_gun`, `weapon_rocket`, `weapon_tank_cannon`, `weapon_artillery`, `weapon_naval_gun`, `explosion_small`, `explosion_large`, `impact_heavy`, `jet_boom`, `launch_ballistic`, `launch_cruise`, `interceptor_launch`, `intercept_burst` | [JMTG-U Ukrainian 2S1 Howitzer B-Roll](https://commons.wikimedia.org/wiki/File:JMTG-U_Ukrainian_2S1_Howitzer_B-Roll.ogv) | U.S. Army, Kayla Christopher | Public domain (work of the US government) |
+| `weapon_tank_cannon`, `explosion_large`, `impact_heavy`, `intercept_burst` | [M777A2 Howitzer Training (1000863)](https://commons.wikimedia.org/wiki/File:M777A2_Howitzer_Training_%281000863%29.webm) | U.S. Army Reserve, Vontrae Hampton | Public domain (work of the US government) |
+| `weapon_rifle`, `explosion_small` | [Rifle shot #1](https://bigsoundbank.com/rifle-shot-1-s2853.html) | Joseph Sardin | CC0 1.0 |
+| `weapon_rifle`, `explosion_small` | [Rifle shot #2](https://bigsoundbank.com/rifle-shot-2-s2854.html) | Joseph Sardin | CC0 1.0 |
+| `weapon_rocket`, `launch_ballistic`, `launch_cruise`, `launch_drone`, `interceptor_launch` | [USS Paul Ignatius (DDG 117) - At-Sea Demo-Formidable Shield 2021 launch](https://commons.wikimedia.org/wiki/File:USS_Paul_Ignatius_%28DDG_117%29_-_At-Sea_Demo-Formidable_Shield_2021_launch.webm) | U.S. Navy, Nathan T. Beard | Public domain (work of the US government) |
+| `weapon_rocket`, `launch_ballistic`, `launch_cruise`, `launch_drone`, `interceptor_launch` | [230520-N-NQ285-2004 - USS Porter SM-2 launch Formidable Shield 2023](https://commons.wikimedia.org/wiki/File:230520-N-NQ285-2004_-_USS_Porter_SM-2_launch_Formidable_Shield_2023.webm) | U.S. Navy, Sawyer Connally | Public domain (work of the US government) |
+| `weapon_rocket`, `launch_ballistic`, `launch_drone`, `missile_incoming`, `interceptor_launch` | [RD 25 - U S Marines conduct HIMARS Live-Fire alongside JGSDF MLRS (978403)](https://commons.wikimedia.org/wiki/File:RD_25_-_U_S_Marines_conduct_HIMARS_Live-Fire_alongside_JGSDF_MLRS_%28978403%29.webm) | U.S. Marine Corps, Nevaeh Segura | Public domain (work of the US government) |
+| `barrage_far` | [Explosions-LS100150](https://commons.wikimedia.org/wiki/File:Explosions-LS100150.ogg) | Fg2 | Public domain (given by the author) |
+| `barrage_far` | [Explosions-LS100152](https://commons.wikimedia.org/wiki/File:Explosions-LS100152.ogg) | Fg2 | Public domain (given by the author) |
+| `barrage_far` | [Explosions-LS100155](https://commons.wikimedia.org/wiki/File:Explosions-LS100155.ogg) | Fg2 | Public domain (given by the author) |
+| `explosion_large`, `impact_heavy`, `jet_boom` | [Thunder #8](https://bigsoundbank.com/thunder-8-s3181.html) | Joseph Sardin | CC0 1.0 |
+| `explosion_small`, `explosion_large`, `impact_heavy`, `debris` | [Fall of stones](https://bigsoundbank.com/fall-of-stone-s1022.html) | Joseph Sardin | CC0 1.0 |
+| `debris` | [Falling steel bar #4](https://bigsoundbank.com/falling-sheet-steel-bar-4-s1774.html) | Joseph Sardin | CC0 1.0 |
+| `jet_pass`, `missile_incoming` | [X-59 first flight, B-roll](https://images.nasa.gov/details/AFRC-2025-14544-X-59_First_Flight_4K_MEDIA_BROLL_v4_10-28-25) | NASA | Public domain (work of the US government) |
+| `jet_pass`, `jet_boom`, `missile_incoming` | [CarpetDIEM 3: sonic booms at the ground recorders](https://images.nasa.gov/details/AFRC-2024-14068-3-CarpetDIEM3_VF) | NASA | Public domain (work of the US government) |
+| `jet_pass`, `launch_ballistic`, `launch_cruise`, `run_jet` | [CarpetDIEM II: aircraft on the ground](https://images.nasa.gov/details/AFRC_2022_13854_CarpetDIEM_II_VIDEO_FILE) | NASA | Public domain (work of the US government) |
+| `radio_chatter` | [X-59 flight 17, cockpit and control room](https://images.nasa.gov/details/AFRC-2026-14622-X-59_Flt17_FSS_B-ROLL_6-5-26_YT) | NASA | Public domain (work of the US government) |
+| `run_rotor` | [2 helicopters, start and takeoff #1](https://bigsoundbank.com/2-helicopters-start-and-takeoff-1-s2732.html) | Joseph Sardin | CC0 1.0 |
+| `run_tank` | [Excavator, engine](https://bigsoundbank.com/excavator-engine-s2147.html) | Joseph Sardin | CC0 1.0 |
+| `run_tracks` | [Excavator driving on its tracks](https://bigsoundbank.com/excavator-displacement-s2149.html) | Joseph Sardin | CC0 1.0 |
+| `run_truck` | [Truck, engine](https://bigsoundbank.com/truck-engine-s1145.html) | Joseph Sardin | CC0 1.0 |
+| `launch_drone`, `drone_engine` | [Small petrol engine](https://bigsoundbank.com/small-gasoline-engine-s0966.html) | Joseph Sardin | CC0 1.0 |
+| `run_ship` | [Boat, lower deck at the stern](https://bigsoundbank.com/boat-lower-deck-in-rearward-s0696.html) | Joseph Sardin | CC0 1.0 |
+| `mine_burst`, `run_wash` | [Slightly rough sea](https://bigsoundbank.com/slightly-agitated-sea-s0915.html) | Joseph Sardin | CC0 1.0 |
+| `wind_open` | [Strong wind #4](https://bigsoundbank.com/strong-wind-4-s0154.html) | Joseph Sardin | CC0 1.0 |
+| `siren` | [National alert signal, siren](https://bigsoundbank.com/national-alert-signal-s3259.html) | Joseph Sardin | CC0 1.0 |
+| `ship_horn` | [Ship's horn #1](https://bigsoundbank.com/horn-of-a-ship-1-s0261.html) | Joseph Sardin | CC0 1.0 |
+| `ship_horn` | [Ocean liner, horn #3](https://bigsoundbank.com/ocean-liner-horn-3-s3507.html) | Joseph Sardin | CC0 1.0 |
+| `ship_horn` | [Ocean liner, horn #4](https://bigsoundbank.com/ocean-liner-horn-4-s3508.html) | Joseph Sardin | CC0 1.0 |
+| `radio_chatter` | [Walkie-talkie being keyed](https://bigsoundbank.com/walkie-talkie-conversation-s0591.html) | Joseph Sardin | CC0 1.0 |
+
+`radio_chatter` is real radio traffic cut into pieces of about a tenth of a second, each turned round and moved, so that no word should be left. Nobody has listened to confirm it.

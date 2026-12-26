@@ -420,12 +420,35 @@ export const RECIPES = {
         return (Math.sin(TAU * 660 * t) + 0.4 * Math.sin(TAU * 1320 * t) + 0.2 * Math.sin(TAU * 1980 * t)) * shape;
       }), 0.6),
   },
+  /** What is left in the ears after a blast beside them. */
+  ring: {
+    rate: 22050,
+    make: (r) =>
+      finish(once(r, 2.2, (t) => (Math.sin(TAU * 3950 * t) + 0.6 * Math.sin(TAU * 4310 * t + 1) + 0.25 * Math.sin(TAU * 2870 * t)) * Math.min(1, t * 6) * Math.exp(-t * 1.7)), 0.6),
+  },
   /** A spent case on the floor. */
   casing: {
     rate: 32000,
     make: (r) => finish(once(r, 0.4, (t) => clang(t, 0, 3300, 0.045) + clang(t, 0.11, 3560, 0.035) * 0.6 + clang(t, 0.18, 3420, 0.03) * 0.4 + clang(t, 0.22, 3700, 0.03) * 0.25), 0.6),
   },
 } as const satisfies Record<string, Recipe>;
+
+/** What a yard between buildings makes of a click: many short ways from wall to wall, dense and soon over. Left and right differ. */
+export function roomResponse(rate: number): { rate: number; channels: Samples[] } {
+  const channels = [411, 431].map((seed) => {
+    const noise = noiseOf(seed);
+    const s = new Float32Array(Math.round(rate * 0.6));
+    const dull = biquad('low', rate, 3400);
+    for (let k = 0; k < 130; k++) {
+      const t = 0.012 + 0.5 * Math.abs(noise()) ** 1.6;
+      s[Math.floor(t * rate)] += Math.sign(noise()) * Math.exp(-t * 9) * (0.4 + 0.6 * Math.abs(noise()));
+    }
+    let power = 0;
+    for (let i = 0; i < s.length; i++) power += (s[i] = dull(s[i])) ** 2;
+    return s.map((v) => v / Math.sqrt(power));
+  });
+  return { rate, channels };
+}
 
 export type MadeId = keyof typeof RECIPES;
 type Looping<I extends MadeId> = (typeof RECIPES)[I] extends { loop: true } ? I : never;

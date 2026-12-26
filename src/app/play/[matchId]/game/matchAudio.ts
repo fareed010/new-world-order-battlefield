@@ -23,8 +23,8 @@ import {
 import type { CountryId, PlayerId } from '@/shared/types';
 import { applyPct, getCountry, isCountryId } from '@/config/countries';
 import { VETERANCY_RANKS } from '@/config/veterancy';
-import { MATCH_PRELOAD, getAudio, type ScreenPos } from '@/app/audio/engine';
-import type { SfxId } from '@/app/audio/catalog';
+import { CRISIS_PRELOAD, MATCH_PRELOAD, getAudio, type ScreenPos } from '@/app/audio/engine';
+import type { FieldId, SfxId } from '@/app/audio/catalog';
 import { FINAL_RULES } from '@/config/finalRules';
 import { LONG_WAR_TEXT, compassName, holdAlertsForPause, pluralUnit } from './hudText';
 
@@ -237,6 +237,9 @@ const LOW_UP = 0.25;
 /** Delay from a launch / shot to its impact sound. */
 const IMPACT_DELAY_MS = 350;
 const STRIKE_DELAY_MS = 1200;
+/** The base siren wails this long for a superweapon or a major attack. */
+const SIREN_MS = 11_000;
+const SIREN_LEVEL = 1.4;
 
 /** One superweapon strike resolved this update, and the visible kills in its area. */
 interface StrikeTally {
@@ -384,7 +387,7 @@ export class MatchAudio {
 
   /** Match is on screen: preload the in-match set and start the battle music. */
   start(): void {
-    this.audio.preload(MATCH_PRELOAD);
+    this.audio.preload(this.sim.config.theatre ? [...MATCH_PRELOAD, ...CRISIS_PRELOAD] : MATCH_PRELOAD);
     if (this.sim.state.phase === 'running' && !this.sim.findPlayer(this.localNationId)?.defeated) {
       this.audio.setMusicScene('battle');
     }
@@ -438,6 +441,20 @@ export class MatchAudio {
     if (audio.placed) audio.playInWorld(id, subX / SUBTILES_PER_TILE, subY / SUBTILES_PER_TILE, air ? AIR_UP : LOW_UP, { gain, delayS });
     else audio.playSfxAt(id, this.screenOf(subX, subY, air), gain);
   }
+
+  /** An explosion at a place. `size` 0..1: how much comes down again, and how it hits whoever stands beside it. */
+  private blastAt(id: FieldId, subX: number, subY: number, size: number, air = false, gain = 1, delayS = 0): void {
+    const { audio } = this;
+    if (audio.placed) audio.blastInWorld(id, subX / SUBTILES_PER_TILE, subY / SUBTILES_PER_TILE, air ? AIR_UP : LOW_UP, size, { gain, delayS });
+    else audio.playSfxAt(id, this.screenOf(subX, subY, air), gain);
+  }
+
+  /** The siren of the own base, while a great danger is on its way. */
+  private wail(nowMs: number, base: { x: number; y: number } | undefined): void {
+    if (nowMs >= this.sirenUntilMs || !base || this.ended) return;
+    this.audio.holdInWorld('base-siren', 'siren', base.x / SUBTILES_PER_TILE, base.y / SUBTILES_PER_TILE, 1.2, { level: SIREN_LEVEL });
+  }
+  private sirenUntilMs = -Infinity;
 
   // -------------------------------------------------------------------------
   // Local UI events (called by the controller)
@@ -786,7 +803,7 @@ export class MatchAudio {
               this.fxSink?.destroyed(s.cx, s.cy, 'large', s.tileW, s.tileH, false, owner);
               fx.push(() => {
                 this.playAt('building_collapse', s.cx, s.cy);
-                this.playAt('explosion_large', s.cx, s.cy, false, 0.8);
+                this.blastAt('explosion_large', s.cx, s.cy, 0.9);
               });
             }
           } else if (me && owner === me.id && i === destroyed) {
@@ -820,7 +837,7 @@ export class MatchAudio {
           const z = strikeAt(u.x, u.y, SUBTILES_PER_TILE / 2, u.ownerId);
           if (z) z.units++;
           this.fxSink?.destroyed(u.x, u.y, 'small', 1, 1, u.air);
-          fx.push(() => this.playAt('explosion_small', u.x, u.y, u.air));
+          fx.push(() => this.blastAt('explosion_small', u.x, u.y, 0.55, u.air, 1.1));
         }
       }
     }
@@ -844,6 +861,7 @@ export class MatchAudio {
           this.superweaponAtMs = nowMs;
           fx.push(() => audio.playSfx('superweapon_launch'));
           if (!friendly) {
+            this.sirenUntilMs = nowMs + SIREN_MS;
             fx.push(() => audio.say('enemy_superweapon_detected'));
             const sw = owner.techTree.superweapon;
             this.alert('enemy_superweapon_fired', sx, sy, nowMs, `${countryName(owner.countryId)} ${sw.name} launched`);
@@ -851,7 +869,7 @@ export class MatchAudio {
           // The damage lands on this tick (with its death blasts): the boom plays now, not 2.4 s later
           // over empty ground (polish loop 47).
           if (ev.kind === 'strike' || ev.kind === 'damage_over_time') {
-            fx.push(() => this.playAt('explosion_large', sx, sy, false, 1.2, ev.kind === 'strike' ? STRIKE_WARNING_S : 0));
+            fx.push(() => this.blastAt('impact_heavy', sx, sy, 1, false, 1, ev.kind === 'strike' ? STRIKE_WARNING_S : 0));
           }
           if (ev.kind === 'spawn' && local) fx.push(() => audio.say('reinforcements'));
           continue;
@@ -859,12 +877,12 @@ export class MatchAudio {
         if (ev.kind === 'strike') {
           if (seen) {
             fx.push(() => {
-              this.playAt('aircraft_flyby', sx, sy, true);
-              this.playAt('explosion_large', sx, sy);
+              this.playAt('jet_pass', sx, sy, true);
+              this.blastAt('explosion_large', sx, sy, 0.8);
             });
           }
         } else if (ev.kind === 'spawn') {
-          if (seen) fx.push(() => this.playAt('aircraft_flyby', sx, sy, true));
+          if (seen) fx.push(() => this.playAt('jet_pass', sx, sy, true));
           if (local) this.later(STRIKE_DELAY_MS, () => audio.say('reinforcements'));
         }
       }
@@ -1005,6 +1023,7 @@ export class MatchAudio {
       if (!first && nowMs - this.majorAtMs >= MAJOR_QUIET_MS) {
         // It says all that 'enemy_sighted' would.
         this.sightedAtMs = nowMs;
+        this.sirenUntilMs = nowMs + SIREN_MS;
         this.alert('major_attack', major.x, major.y, nowMs, major.text);
         fx.push(() => {
           audio.playSfx('alarm');
@@ -1036,6 +1055,8 @@ export class MatchAudio {
       this.alert('harvester_attack', harvesterAt?.x ?? null, harvesterAt?.y ?? null, nowMs);
       fx.push(() => audio.say('harvester_under_attack'));
     }
+
+    this.wail(nowMs, ownStructures[0]);
 
     // Repair loop while any own structure is repairing.
     if (repairing && !this.ended) audio.startLoop('repair', 'repair', 0.45);

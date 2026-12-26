@@ -24,7 +24,7 @@ relative links resolve.
 | [superpowers-backlog.md](superpowers-backlog.md) | Plan with progress | The implementation steps M1-M5 and the playtest fun gaps (F), with acceptance criteria and what was done. |
 | [feed-schema.md](feed-schema.md) | Current contract | The public live feed (FEED_SNAPSHOT, FEED_EVENT, FEED_BATTLES): versions, negotiation, compatibility, privacy, field tables. |
 | [country-facts.md](country-facts.md) | Current reference | Sourced real-world facts behind each nation, the bloc rationale with sources, the Iran GDP "N/A" note, the tone rules. |
-| [audio.md](audio.md) | Current reference | How the audio assets were generated, defaults and background play, how to regenerate an asset. |
+| [audio.md](audio.md) | Current reference | Where the battlefield's recordings come from and how they are built and triggered, how the other audio assets were generated, the measured mix, defaults and background play, how to regenerate an asset. |
 | [audio-manifest.json](audio-manifest.json) | Planning spec | Triggers, priorities and integration notes behind the audio assets (the runtime index is `public/audio/manifest.json`). |
 | [player-flows.md](player-flows.md) | Implementation spec (done) | Routes, quick play, invites, profile, settings, results and their relay changes. |
 | [lobby-redesign.md](lobby-redesign.md) | Implementation spec (done) | The "Briefing Room" lobby: components, view model, layout, accessibility. |

@@ -155,6 +155,36 @@ const SOUNDS = {
       { at: 148, gain: 1, modes: [[139, 48, 1], [208, 34, 0.9], [377, 22, 0.7]] },
     ],
   },
+  // A radio key pressed and let go: a message from one's own side.
+  ui_talk: {
+    ms: 120,
+    level: -18,
+    drive: 1.6,
+    noise: [
+      { at: 0, hz: 2900, q: 1.1, decayMs: 2.4, gain: 0.9 },
+      { at: 10, hz: 1900, q: 0.7, decayMs: 26, gain: 0.35 },
+      { at: 74, hz: 2300, q: 1.1, decayMs: 2, gain: 0.7 },
+    ],
+    body: [
+      { at: 0, gain: 0.4, modes: [[520, 10, 1], [1130, 6, 0.5]] },
+      { at: 74, gain: 0.3, modes: [[430, 9, 1], [960, 5, 0.5]] },
+    ],
+  },
+  // Two firm knocks on a table and a small bell plate behind them: somebody wants an answer.
+  ui_request: {
+    ms: 520,
+    level: -14,
+    drive: 1.8,
+    noise: [
+      { at: 0, hz: 1500, q: 0.8, decayMs: 5, gain: 0.8 },
+      { at: 135, hz: 1700, q: 0.8, decayMs: 5, gain: 1 },
+    ],
+    body: [
+      { at: 0, gain: 0.7, modes: [[238, 30, 1], [471, 20, 0.7], [880, 10, 0.3]] },
+      { at: 135, gain: 0.9, modes: [[238, 34, 1], [471, 24, 0.7], [880, 12, 0.3]] },
+      { at: 135, gain: 0.5, modes: [[1175, 110, 1], [1862, 80, 0.55], [2960, 40, 0.25]] },
+    ],
+  },
   // A cable parts: a hard crack, then loose fittings fall at uneven intervals.
   ui_alliance_broken: {
     ms: 720,

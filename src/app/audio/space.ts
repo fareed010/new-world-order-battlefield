@@ -16,6 +16,8 @@ export interface Ear {
   near: number;
   /** 0 = sounds from behind are as clear as from ahead (command view), 1 = the listener has a back. */
   back: number;
+  /** 0 = down among them, 1 = high over the field: from up there every gun is a distant one. */
+  aloft: number;
 }
 
 export interface Heard {
@@ -25,12 +27,18 @@ export interface Heard {
   /** Low-pass corner: distance takes the treble away. */
   cutoffHz: number;
   delayS: number;
+  /** 0 = heard as it is close by, 1 = as it is from far off: the air and the ground have changed it. */
+  far: number;
 }
 
 export const OPEN_HZ = 20_000;
 /** Tiles per second (a tile is some 8 m). */
 export const SOUND_SPEED = 42;
-const MAX_DELAY_S = 1.1;
+const MAX_DELAY_S = 2.4;
+/** From this share of its reach a report begins to turn into the rumble of a distant one, and beyond this it is nothing else. */
+const TURNS_FAR = { from: 0.5, to: 2.2 } as const;
+/** How much of the distant sound the highest listener gets even right below him. */
+const ALOFT_FAR = 0.62;
 /** Quieter than this is not worth a voice. */
 export const SILENT = 0.02;
 
@@ -50,7 +58,46 @@ export function hear(ear: Readonly<Ear>, x: number, y: number, z: number, reach:
   const behind = ear.back * Math.max(0, -(dx * ear.lookX + dy * ear.lookY + dz * ear.lookZ) / Math.max(1, d));
   out.cutoffHz = Math.max(350, (OPEN_HZ / (1 + (far / 9) ** 1.5)) * (1 - 0.6 * behind));
   out.delayS = Math.min(MAX_DELAY_S, far / SOUND_SPEED);
+  const k = Math.max(0, Math.min(1, (far / reach - TURNS_FAR.from) / (TURNS_FAR.to - TURNS_FAR.from)));
+  out.far = Math.max(ear.aloft * ALOFT_FAR, k * k * (3 - 2 * k));
   return out.gain >= SILENT;
+}
+
+/** A blast has this much of the listener's hearing: 0 = nothing, 1 = he is stunned. `tiles` away, `size` 0..1 (a tank shell 0.5, a missile 1). */
+export function stunOf(tiles: number, size: number): number {
+  const within = 0.7 + 3.2 * size;
+  return tiles >= within ? 0 : (1 - tiles / within) ** 1.5 * (0.4 + 0.6 * size);
+}
+
+export interface Echo {
+  delayS: number;
+  gain: number;
+  pan: number;
+}
+/** How far off a slope still answers, in tiles, and in how many directions one is looked for. */
+const ECHO_WITHIN = 40;
+const ECHO_WAYS = 12;
+
+/**
+ * What throws sound back at the listener: the nearest rising ground in each direction, the strongest three of them. A slope
+ * `d` tiles off answers after the way there and back.
+ */
+export function echoesOf(x: number, z: number, rightX: number, rightZ: number, groundAt: (x: number, z: number) => number): Echo[] {
+  const base = groundAt(x, z);
+  const found: Echo[] = [];
+  for (let w = 0; w < ECHO_WAYS; w++) {
+    const [dx, dz] = [Math.cos((w / ECHO_WAYS) * Math.PI * 2), Math.sin((w / ECHO_WAYS) * Math.PI * 2)];
+    let best = 0;
+    let at = 0;
+    for (let d = 4; d <= ECHO_WITHIN; d += 3) {
+      // The face of the slope as the sound meets it, weaker with the way it has to go.
+      const face = groundAt(x + dx * d, z + dz * d) - Math.max(base, groundAt(x + dx * (d - 3), z + dz * (d - 3)));
+      const strength = Math.min(1, Math.max(0, face - 0.25) / 1.5) / (1 + d / 14);
+      if (strength > best) [best, at] = [strength, d];
+    }
+    if (best > 0.03) found.push({ delayS: Math.min(1.95, (2 * at) / SOUND_SPEED), gain: best, pan: (dx * rightX + dz * rightZ) * 0.8 });
+  }
+  return found.sort((a, b) => b.gain - a.gain).slice(0, 3);
 }
 
 /** Pitch factor of something whose distance to the listener changes by `closing` tiles per second (positive = coming nearer). */

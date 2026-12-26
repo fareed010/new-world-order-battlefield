@@ -1,12 +1,45 @@
 # Audio assets
 
-All audio under `public/audio/` except the interface sounds was **generated with ElevenLabs for this project** (December 2026) on a single ElevenLabs flow (`x0RIEpgGRF72yvvt5xkH`). Nothing is sourced from other games or stock libraries. The runtime index is `public/audio/manifest.json`; the planning spec (triggers, priorities, integration notes) is `docs/audio-manifest.json`.
+The battlefield in `public/audio/field/` is made of **real recordings** in the public domain or under CC0 (next section; credits in `docs/loops/credits.md`). The announcer, the music and the few effects left in `public/audio/sfx/` were **generated with ElevenLabs for this project** (December 2026) on a single ElevenLabs flow (`x0RIEpgGRF72yvvt5xkH`). The interface sounds are made by a script. Nothing is sourced from other games. The runtime index is `public/audio/manifest.json`, and `src/app/audio/recorded.json` for the recordings; the planning spec (triggers, priorities, integration notes) is `docs/audio-manifest.json`.
 
-## Models and settings
+## The battlefield: real recordings
+
+`scripts/sound/recordings.ts` lists every recording with its author, page and licence, and says how each sound is cut and layered. `scripts/sound/build.ts` builds them:
+
+```sh
+npx tsx scripts/sound/build.ts --from=<folder>                    # all, needs ffmpeg
+npx tsx scripts/sound/build.ts --from=<folder> --only=siren --wav=<folder>   # one, and as WAV to look at
+```
+
+`<folder>` holds one file per recording, named by its id (`g2s1.flac`), downloaded by hand from the page given there; the recordings themselves are not in the repository. A new sound needs an entry in `recordings.ts`, a line in `FIELD` in `catalog.ts`, its recording in `docs/loops/credits.md` and, in `engine.ts`, a rule, a `REACH` and, if it is loud, a place in `ECHOED`. `src/app/audio/__checks__/catalog.ts` fails when one of the first three is missing.
+
+- **Banks.** One mp3 holds all takes of a sound, near ones first and then far ones; `recorded.json` says where each lies. The engine deals them like cards: every take comes before one comes again, never the same twice in a row, each at a slightly different pitch.
+- **Near and far.** With distance the near takes give way to the far ones (`Heard.far` in `space.ts`), which have lost their crack and gained the land's answer. From high over the field every gun is partly a distant one.
+- **Loops.** Engines, tracks, rotor, jet, ship, water and wind are recorded too. Until a recording has arrived, the loop made in code stands in for it.
+- **What is not what it says.** No free recording of a tank gun, a naval gun, a ballistic missile or a one-way drone was good enough. The tank and naval guns are 122 to 155 mm howitzers with the crack of a CAESAR on top; explosions are the same shots slowed down, with thunder and falling stones; the ballistic launch is a HIMARS rocket and two ship-launched missiles slowed down; the drone is a small petrol engine at almost twice its speed; tracks and tank engine are an excavator.
+- **What was refused.** Recordings of real attacks and of the sirens of a real war, although some are free.
+
+### Sounds of World Crisis
+
+They are fetched only in a match with a theatre (`only: 'crisis'` in `catalog.ts`). All are placed by map tile and height, and nothing here checks fog: call them only for what the local side may know.
+
+| What happens | Call |
+|---|---|
+| Launch, interceptor, jet, sonic boom, mine, horn, far barrage | `audio.playInWorld(id, x, z, up)` |
+| A burst high up | `audio.playInWorld('intercept_burst', x, z, 9)` |
+| A missile comes down | `audio.playInWorld('missile_incoming', x, z, 2)`, and 1.9 s later the blow |
+| The blow, with rubble and what it does to a rider's ears | `audio.blastInWorld('impact_heavy', x, z, 0.3, 1)`; the size is 0 to 1 |
+| A siren over a town, a drone in flight | every frame `audio.holdInWorld(key, 'siren' or 'drone_engine', x, z, up)`; it fades when no longer asked for |
+| Radio in the headset | `audio.playSfx('radio_chatter')` |
+| A message, a request | `audio.playUi('ui_talk')`, `audio.playUi('ui_request')` |
+
+`MatchAudio` already sounds the siren of the own base for 11 s when a hostile superweapon is launched or a major attack closes in, in every match.
+
+## Models and settings (announcer, music, remaining effects)
 
 | Kind | Model | Settings | Post-processing (ffmpeg) |
 |---|---|---|---|
-| sfx (23) | `eleven_text_to_sound_v3` | 1 take each, prompt influence 0.3, loop off | leading/trailing silence trimmed (-55 dB), `loudnorm` I=-16 LUFS (loops: -18, untrimmed), `alimiter` 0.71, mono 96 kbps 44.1 kHz |
+| sfx (13 left of 23) | `eleven_text_to_sound_v3` | 1 take each, prompt influence 0.3, loop off | leading/trailing silence trimmed (-55 dB), `loudnorm` I=-16 LUFS (loops: -18, untrimmed), `alimiter` 0.71, mono 96 kbps 44.1 kHz |
 | voice (20) | `eleven_v4` TTS, voice `VsqG3QVn2x4pZWyY8nfb` (Alex - Clear American Narrator) | 1 take each, default voice settings | silence trimmed, `loudnorm` I=-16 LUFS, mono 96 kbps |
 | music (5) | `eleven_music_v2_5` | 1 take each, `instrumental: true`, `lyrics_type: instrumental`, explicit `duration_seconds` | `loudnorm` I=-18 LUFS, stereo 128 kbps |
 
@@ -30,15 +63,6 @@ SFX 28 x 8.33 = ~233 (five of them, the first `ui_*` set, since replaced); voice
 
 | id | file | ms | prompt |
 |---|---|---|---|
-| `weapon_rifle` | `/audio/sfx/weapon_rifle.mp3` | 600 | Short burst of three modern assault-rifle shots, punchy and tight, slight outdoor slapback, no reverb tail, dry. Duration 0.6 seconds. |
-| `weapon_rocket` | `/audio/sfx/weapon_rocket.mp3` | 947 | Shoulder-fired rocket launch: sharp pop, fast whoosh trailing away. Clean, punchy, no explosion. Duration 1.0 seconds. |
-| `weapon_vehicle_mg` | `/audio/sfx/weapon_vehicle_mg.mp3` | 680 | Vehicle-mounted heavy machine gun, rapid five-round burst, thumpy mid-low punch, dry. Duration 0.7 seconds. |
-| `weapon_tank_cannon` | `/audio/sfx/weapon_tank_cannon.mp3` | 1096 | Modern tank main-gun shot: deep boom with sharp crack and short low rumble tail. Duration 1.2 seconds. |
-| `weapon_artillery` | `/audio/sfx/weapon_artillery.mp3` | 1860 | Self-propelled artillery firing: heavy distant-sounding thump with long rolling echo across open terrain. Duration 2.0 seconds. |
-| `weapon_heli_gun` | `/audio/sfx/weapon_heli_gun.mp3` | 800 | Helicopter nose cannon firing a short rapid burst, mechanical rattle, with faint rotor wash underneath. Duration 0.8 seconds. |
-| `weapon_naval_gun` | `/audio/sfx/weapon_naval_gun.mp3` | 1071 | Naval deck gun firing over open water: booming shot with watery low-end and short echo. Duration 1.3 seconds. |
-| `explosion_small` | `/audio/sfx/explosion_small.mp3` | 808 | Small explosion: quick crunchy blast with debris sprinkle, compact, game-ready, no long tail. Duration 1.0 seconds. |
-| `explosion_large` | `/audio/sfx/explosion_large.mp3` | 2087 | Large explosion: deep booming blast with powerful low-end shockwave and debris rain, cinematic but short. Duration 2.5 seconds. |
 | `building_collapse` | `/audio/sfx/building_collapse.mp3` | 2235 | Concrete and steel building collapse: groaning metal, crumbling masonry, heavy rubble falling, dust settling. Duration 3.0 seconds. |
 | `construction_place` | `/audio/sfx/construction_place.mp3` | 611 | Placing a prefab building on the ground: heavy thud, hydraulic hiss, quick ratchet clank, satisfying and chunky. Duration 0.8 seconds. |
 | `construction_complete` | `/audio/sfx/construction_complete.mp3` | 592 | Bright, satisfying completion chime: two rising clean synth tones with a soft mechanical latch click at the end. Friendly, rewarding. Duration 1.0 seconds. |
@@ -49,7 +73,6 @@ SFX 28 x 8.33 = ~233 (five of them, the first `ui_*` set, since replaced); voice
 | `radar_online` | `/audio/sfx/radar_online.mp3` | 1235 | Radar powering up: electronic sweep rising, soft beeps, screen boot chirp. Duration 1.5 seconds. |
 | `power_down` | `/audio/sfx/power_down.mp3` | 1401 | Electrical power failure: descending generator whine, relay clunk, lights buzzing out. Duration 1.5 seconds. |
 | `alarm` | `/audio/sfx/alarm.mp3` | 1538 | Military base alert klaxon: two-tone rising and falling siren, urgent but not piercing, three cycles. Duration 2.0 seconds. |
-| `aircraft_flyby` | `/audio/sfx/aircraft_flyby.mp3` | 3000 | Fast military jet flyby: rising roar passing left to right with Doppler and fading rumble. Duration 3.0 seconds. |
 | `superweapon_launch` | `/audio/sfx/superweapon_launch.mp3` | 4067 | Massive strategic weapon launch: deep rising charge-up hum, thunderous release, rumbling aftershock. Cinematic, original. Duration 5.0 seconds. |
 | `dust_storm` | `/audio/sfx/dust_storm.mp3` | 10000 | Desert dust storm ambience: steady gusting wind, sand hissing against metal, low howl. Seamless loop. Duration 10.0 seconds. |
 | `unit_ack` | `/audio/sfx/unit_ack.mp3` | 331 | Short military radio squelch blip: crisp two-tone click with light static. Duration 0.25 seconds. |
@@ -91,14 +114,14 @@ SFX 28 x 8.33 = ~233 (five of them, the first `ui_*` set, since replaced); voice
 
 ## Interface sounds
 
-The nine `ui_*` sounds are synthesised by `scripts/buildUiSounds.ts`, not generated by a model: filtered noise transients (contacts, latches) plus damped resonances at fixed frequencies (housings, plates). No pitch glides. The noise is seeded, so a run on the same ffmpeg build writes the same bytes. Format as above: mono, 44.1 kHz, 96 kbps mp3.
+The eleven `ui_*` sounds are synthesised by `scripts/buildUiSounds.ts`, not generated by a model: filtered noise transients (contacts, latches) plus damped resonances at fixed frequencies (housings, plates). No pitch glides. The noise is seeded, so a run on the same ffmpeg build writes the same bytes. Format as above: mono, 44.1 kHz, 96 kbps mp3.
 
 ```sh
 npx tsx scripts/buildUiSounds.ts               # writes public/audio/sfx/ui_*.mp3 and measures them
 npx tsx scripts/buildUiSounds.ts --out <dir>   # another folder, to compare first
 ```
 
-The script decodes each file again and fails on a peak at or above -1 dBFS, a DC offset, or a start or end that is not silent. Six of the nine are shorter than the 400 ms block LUFS needs, so all are balanced on the RMS of their loudest 50 ms instead.
+The script decodes each file again and fails on a peak at or above -1 dBFS, a DC offset, or a start or end that is not silent. Seven of the eleven are shorter than the 400 ms block LUFS needs, so all are balanced on the RMS of their loudest 50 ms instead.
 
 | id | ms | character |
 |---|---|---|
@@ -110,6 +133,8 @@ The script decodes each file again and fails on a peak at or above -1 dBFS, a DC
 | `ui_deploy` | 790 | A main breaker: the latch lifts, the bar slams home, the cabinet settles. |
 | `ui_power_ready` | 530 | A contactor pulls in, a transformer hums under load, a lamp relay ticks twice. |
 | `ui_unready` | 341 | A latch lets go, a gap, then a dull drop onto the stop. |
+| `ui_talk` | 130 | A radio key pressed and let go: a message. |
+| `ui_request` | 530 | Two knocks on a table and a small bell plate: somebody wants an answer. |
 | `ui_alliance_broken` | 730 | A cable parts: a hard crack, then loose fittings fall at uneven intervals. |
 
 `playUi` skips `ui_notify` for 300 ms after `ui_deploy`, `ui_power_ready`, `ui_unready` or `ui_alliance_broken`: the toast about the same event would play it on top.
@@ -118,32 +143,45 @@ The script decodes each file again and fails on a peak at or above -1 dBFS, a DC
 
 `game3d/soundstage.ts` runs after every 3D frame. It moves the listener (`AudioEngine.setEar`) to the camera and plays only what `Frame` lets the local nation see. The 2D view has no listener and keeps the old screen-position panning.
 
-- **Placement** (`src/app/audio/space.ts`): level by distance (each sound's `REACH` in `engine.ts` is where it is half as loud), a low-pass that closes with distance and, for a rider, behind the head, stereo side, and the delay of sound at 42 tiles a second. From above, the near field reaches as far as the ground in mid-screen, so a general hears the fight he looks at.
-- **Made in code** (`recipes.ts`): engines, tracks, tyres, rotor, jet, ship, water, lift fans, hydraulics, wind, steps, ricochet, bullet crack, shell whistle, hull hits, reloads, cases, and the marks a driver hears for a hit, a kill and a failing hull. Buffers are made when first heard, so a muted game makes none. `running.ts` says which unit uses which, how pitch and level follow speed, and how enclosed its seat is.
+- **Placement** (`src/app/audio/space.ts`): level by distance (each sound's `REACH` in `engine.ts` is where it is half as loud), a low-pass that closes with distance and, for a rider, behind the head, stereo side, and the delay of sound at 42 tiles a second, at most 2.4 s. From above, the near field reaches as far as the ground in mid-screen, so a general hears the fight he looks at.
+- **Crack before thump**: a bullet that passes the listener cracks at 2.3 times the speed of sound, so it is there before the report of its gun.
+- **Echo** (`echoField.ts`): every 0.6 s the soundstage looks for slopes in twelve directions; the three strongest answer each loud report after the way there and back, from their side. Buildings close by add the clatter of a street.
+- **A near hit** (`blastInWorld`): rubble comes down, and for a rider the world goes dull and faint for about a second, with a faint ringing.
+- **Before and after**: battles out of earshot roll as `barrage_far`; after a fierce fight the music stays low for 14 s. In first person the own radio calls every 22 to 48 s, every 7 to 18 s in a fight.
+- **Made in code** (`recipes.ts`): tyres, petrol engine, servos, lift fans, hydraulics, steps, ricochet, bullet crack, shell whistle, hull hits, reloads, cases, and the marks a driver hears for a hit, a kill and a failing hull. The loops that recordings replaced are kept as stand-ins. Buffers are made when first heard, so a muted game makes none. `running.ts` says which unit uses which, how pitch and level follow speed, and how enclosed its seat is.
 - **First person**: `setSurroundings` shuts the world out by the seat's `enclosed`; the own engine is heard past that filter, through the hull.
 - **Music** (`setBattleHeat`): fighting in sight opens a low-pass and raises the level; when it is fierce the tense track fades in at once.
 
 ## The mix, measured
 
-`npm run test:sound` renders 76 s of a real AI battle (from above, first person, third person, then a barrage of 22 reports a second) through `AudioEngine`, `MatchAudio` and `Soundstage` on an `OfflineAudioContext`, with announcer lines and alerts on a script. It takes about 15 s, needs Chrome and no server, and fails when a limit in `scripts/sound/check.ts` is broken. `--out=<file.wav>` keeps the mix, `--loud` sets every volume to 100 %, `--battle=` picks another battle.
+`npm run test:sound` renders 112 s of a real AI battle (from above, first person, third person, a barrage of 22 reports a second, a missile strike between two ridges with a siren and a drone, two near hits beside a rider) through `AudioEngine`, `MatchAudio` and `Soundstage` on an `OfflineAudioContext`, with announcer lines and alerts on a script. It takes about 30 s, needs Chrome and no server, and fails when a limit in `scripts/sound/check.ts` is broken. `--out=<file.wav>` keeps the mix, `--loud` sets every volume to 100 %, `--battle=` picks another battle: `map=deu&seed=3&t=500&nations=4` and `map=jpn&seed=11&t=420&nations=4` have twice as many guns.
+
+It also compares the recorded sounds after decoding: the far takes must have their middle frequency at 0.6 of the near ones or lower, and no two near takes of a bank may lie closer together than 1.5 dB over octaves and time.
 
 **These are numbers, not ears.** They find clipping, buried speech and sources out of proportion. Nobody has yet listened to the result: whether the ducking pumps, the voice sounds natural or the music pleases needs a person with headphones and one with laptop speakers.
 
-| At default volumes | before | after | limit |
+| At default volumes | generated sounds | recordings (loop 124) | limit |
 |---|---|---|---|
-| Whole mix | -16.8 LUFS | -17.1 LUFS | -22 to -8 |
-| True peak | -1.7 dBTP | -1.9 dBTP | -1 |
-| True peak, all volumes 100 % | 0.0 dBTP, 1 sample clipped | -0.5 dBTP, none | 0 |
-| Worst spoken line (speech intelligibility index, 0..1) | 0.25 | 0.47 | 0.4 |
-| Music under the battle, barrage | 18 LU | 9 LU | 16 |
+| Whole mix | -17.0 LUFS | -16.8 LUFS | -22 to -8 |
+| Loudest three seconds | not measured | -14.8 LUFS | -10 |
+| True peak | -1.9 dBTP | -1.9 dBTP | -1 |
+| True peak, all volumes 100 % | -0.4 dBTP | -0.6 dBTP, none clipped | 0 |
+| Worst spoken line (speech intelligibility index, 0..1) | 0.41 | 0.45 | 0.4 |
+| The battlefield while nobody speaks: from above, first person, third person, barrage | -25.7, -25.8, -31.0, -17.8 LUFS | -25.0, -22.6, -27.4, -13.0 LUFS | |
+| Siren over the guns, seconds in which it is heard | no siren | all | 80 % |
+| Takes of a rifle, a tank gun, a large explosion (near + far) | 1, 1, 1 | 6 + 4, 5 + 4, 4 + 3 | 2 near |
+
+What a match fetches with sound on went from 2.1 to 4.7 MB (guns and blasts first, music last), and World Crisis adds 1.6 MB; the menu fetches 30 kB as before, and nothing while sound is off, which is the default. Decoded, the recordings of a match take some 60 MB of memory, those of World Crisis another 30.
 
 The loudness of the world and the music includes the ducking under a script that talks far more than a match does. What keeps the balance, all in `engine.ts`:
 
-- While a line plays, alerts drop by 6 dB, the battlefield by 12 dB and the music by 11 dB, starting 90 ms before the first word. Sounds of the battlefield go through the `world` output, alerts through `sfx`: a new sound belongs on the one that fits.
+- While a line plays, alerts drop by 6 dB, the battlefield by 15 dB (and by another 10 dB around 2.4 kHz, where consonants are) and the music by 11 dB, starting 90 ms before the first word. Sounds of the battlefield go through the `world` output, alerts through `sfx`: a new sound belongs on the one that fits.
+- While an alert or a cue that tells something is heard, the battlefield steps back by 9 dB for as long as it lasts.
+- **Ears** (`guard.ts`): when the whole game stays louder than -15.5 LUFS for a second or so, everything is turned down slowly, by 10 dB at most, whatever the volume settings are. Single blasts pass.
 - A major attack in sight of the base has no line of its own: the announcer says the first word of `enemy_superweapon_detected`, "Warning." (cut at 0.74 s, in the pause), and the notice says who and from where.
 - The voice is lifted by 4 dB around 3 kHz, and five lines recorded quieter than the rest are brought level.
-- `ui_error`, `ui_notify`, `ui_power_ready` and `ui_confirm` are raised by 3 to 6 dB and `construction_complete` by 2 dB; in a barrage they were under the guns.
-- Battle music is raised by 5 dB; the menu loop is unchanged.
+- `ui_error`, `ui_notify`, `ui_power_ready` and `ui_confirm` are raised by 3 to 9 dB and `construction_complete` by 4 dB; in a barrage they were under the guns.
+- Battle music is raised by 6 dB; the menu loop is unchanged.
 - After the limiter a soft ceiling rounds off the first milliseconds of a blast that the limiter lets through.
 
 Known to drown at times, by design: `money_tick` and `casing`.

@@ -8,8 +8,8 @@
 import { Vector3 } from 'three';
 import { getAudio, type AudioEngine } from '@/app/audio/engine';
 import { footfallOf, runningOf, type Running } from '@/app/audio/running';
-import { doppler, hear, type Ear, type Heard } from '@/app/audio/space';
-import { RunningVoice, WorldLoop, loopBuffers } from '@/app/audio/worldLoop';
+import { SOUND_SPEED, doppler, echoesOf, hear, type Ear, type Heard } from '@/app/audio/space';
+import { RunningVoice, WorldLoop, loopSounds, recordingsReady } from '@/app/audio/worldLoop';
 import { drivenWeapon } from '@/config/driving';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import { TICK_RATE_HZ, type EntityId } from '@/shared/types';
@@ -32,6 +32,14 @@ const REV_DOWN = 1.6;
 const ENGINE_LEVEL = { own: 0.42, near: 0.5, general: 0.26 } as const;
 /** Tiles from the ear within which feet are followed. */
 const FEET_WITHIN = 9;
+/** The camera's distance (tiles) at which a general is among the guns, and at which they are far below him. */
+const ALOFT = { from: 14, to: 80 } as const;
+/** What throws echoes back is looked up this often; so many buildings within so many tiles are a street. */
+const AROUND = { everyMs: 600, walls: 6, within: 8 } as const;
+/** Bullets outrun their own report: the crack of one is there first, then the thump of the gun. */
+const BULLET_MACH = 2.3;
+/** The radio of one's own machine: silence between two calls (s), shorter in a fight. */
+const RADIO = { calm: [22, 48], fight: [7, 18], gain: 0.55 } as const;
 /** Tiles off its path at which a passing bullet cracks. */
 const CRACK_WITHIN = 1.6;
 const RICOCHET_CHANCE = 0.3;
@@ -42,9 +50,11 @@ const RELOAD_LEAD = { reload: 15, breech: 17 } as const;
  * A battle too far off for its single shots to be heard rolls like thunder: from this far beyond the near field (tiles),
  * once the guns there have done `least` (a tank round is about 0.6, forgotten in `forget` seconds), and no closer than `every` seconds.
  */
-const THUNDER = { from: 16, least: 1.1, forget: 2.5, every: [1.1, 2.6], gain: 0.34 } as const;
+const THUNDER = { from: 16, least: 1.1, forget: 2.5, every: [1.6, 3.6], gain: 0.7, veryFar: 42 } as const;
 /** A quicker hand weapon gets a fresh magazine once in so many bursts. */
 const MAGAZINE = 8;
+
+const WIND = [{ sound: 'wind_open', made: 'wind' }] as const;
 
 interface Voice {
   id: EntityId;
@@ -76,12 +86,12 @@ export interface SoundstageWorld {
 
 export class Soundstage {
   private readonly audio: AudioEngine = getAudio();
-  private readonly ear: Ear = { x: 0, y: 0, z: 0, rightX: 1, rightZ: 0, lookX: 0, lookY: 0, lookZ: 1, near: 1, back: 0 };
+  private readonly ear: Ear = { x: 0, y: 0, z: 0, rightX: 1, rightZ: 0, lookX: 0, lookY: 0, lookZ: 1, near: 1, back: 0, aloft: 0 };
   /** Where the ear is, with a near field for engines. */
   private readonly engineEar: Ear = { ...this.ear };
   private readonly look = new Vector3();
   private readonly pose: UnitPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, turretYaw: 0, barrelPitch: 0 };
-  private readonly heard: Heard = { gain: 0, pan: 0, cutoffHz: 0, delayS: 0 };
+  private readonly heard: Heard = { gain: 0, pan: 0, cutoffHz: 0, delayS: 0, far: 0 };
   private readonly voices: Voice[] = [];
   private readonly candidates: Candidate[] = [];
   private readonly feet = new Map<EntityId, Feet>();
@@ -99,6 +109,8 @@ export class Soundstage {
   private lastOwnShot = -1;
   private bursts = 0;
   private ownId: EntityId | null = null;
+  private aroundMs = -Infinity;
+  private radioMs = 0;
 
   /** Guns at work far off: how much, and where on the whole. */
   private readonly thunder = { power: 0, x: 0, z: 0, ms: 0, nextMs: 0 };
@@ -126,6 +138,8 @@ export class Soundstage {
     this.roll(nowMs);
     this.reload(frame, own);
     if (live) this.footsteps(frame, own);
+    this.around(frame, riding);
+    if (live) this.radio(frame, own);
     if (nowMs - this.lastMs < EVERY_MS) return;
     const dt = Math.min(0.1, (nowMs - this.lastMs) / 1000);
     this.lastMs = nowMs;
@@ -151,12 +165,41 @@ export class Soundstage {
     ear.lookZ = look.z;
     ear.back = riding ? 1 : 0;
     const off = Math.hypot(ear.x - view.focusX, ear.y - this.world.groundAt(view.focusX, view.focusZ), ear.z - view.focusZ);
+    ear.aloft = riding ? 0 : Math.max(0, Math.min(1, (off - ALOFT.from) / (ALOFT.to - ALOFT.from)));
     ear.near = riding ? RIDER_NEAR : off * GENERAL_NEAR.shots;
     Object.assign(engineEar, ear);
     if (!riding) engineEar.near = off * GENERAL_NEAR.engines;
     this.audio.setEar(ear, this.groundAt);
   }
   private readonly groundAt = (x: number, z: number): number => this.world.groundAt(x, z);
+
+  /** Slopes and walls round the listener (from above: round what he looks at) answer his guns. */
+  private around(frame: Frame, riding: boolean): void {
+    if (frame.nowMs - this.aroundMs < AROUND.everyMs) return;
+    this.aroundMs = frame.nowMs;
+    const { ear } = this;
+    const [x, z] = riding ? [ear.x, ear.z] : [frame.view.focusX, frame.view.focusZ];
+    let walls = 0;
+    for (const s of frame.structures) {
+      const [dx, dz] = [s.x / SUBTILES_PER_TILE + s.tileW / 2 - x, s.y / SUBTILES_PER_TILE + s.tileH / 2 - z];
+      if (dx * dx + dz * dz < AROUND.within ** 2) walls++;
+    }
+    this.audio.setEchoes(echoesOf(x, z, ear.rightX, ear.rightZ, this.groundAt), Math.min(1, walls / AROUND.walls));
+  }
+
+  /** Now and then a call comes over the radio of the machine one sits in. */
+  private radio(frame: Frame, own: Entity | null): void {
+    const { nowMs } = frame;
+    const def = own && frame.sim.getUnitDef(own);
+    const inside = !!own && !!def && frame.view.mode === 'first' && runningOf(own.typeId, def) !== null;
+    if (inside && this.radioMs > 0 && nowMs < this.radioMs) return;
+    const call = inside && this.radioMs > 0;
+    const [least, most] = this.hotMs > nowMs - 6000 ? RADIO.fight : RADIO.calm;
+    this.radioMs = inside ? nowMs + (least + Math.random() * (most - least)) * 1000 : 0;
+    if (call) this.audio.playSfx('radio_chatter', { gain: RADIO.gain, pan: -0.25 });
+  }
+  /** Last shot seen to land. */
+  private hotMs = -Infinity;
 
   /** How shut in the listener is: behind the eyes of whoever sits in a machine. */
   private enclosure(frame: Frame, own: Entity | null, flying: boolean): number {
@@ -200,6 +243,10 @@ export class Soundstage {
         if (!sound) continue;
         v.sound = sound;
       }
+      if (v?.sound.standIn && recordingsReady(this.audio, running.layers)) {
+        v.sound.stop();
+        v.sound = this.start(e, running, within) ?? v.sound;
+      }
       if (!v) {
         const sound = this.start(e, running, within);
         if (!sound) continue;
@@ -219,8 +266,9 @@ export class Soundstage {
   private start(e: Entity, running: Running, inside: boolean): RunningVoice | null {
     const { audio } = this;
     const out = audio.worldOutput(inside);
-    const buffers = loopBuffers(audio, running.layers.map((l) => l.sound));
-    return out && buffers && audio.context ? new RunningVoice(audio.context, out, buffers, running, inside, (e.id * 0.618) % 1) : null;
+    const standIn = !recordingsReady(audio, running.layers);
+    const sounds = loopSounds(audio, running.layers);
+    return out && sounds && audio.context ? new RunningVoice(audio.context, out, sounds, running, inside, (e.id * 0.618) % 1, standIn) : null;
   }
 
   private run(frame: Frame, e: Entity, v: Voice, isOwn: boolean, within: boolean, inside: number, riding: boolean, dt: number): void {
@@ -260,9 +308,9 @@ export class Soundstage {
     this.rush += (Math.min(1, pace / 5) - this.rush) * Math.min(1, dt * 3);
     if (!this.wind) {
       const out = audio.worldOutput(false);
-      const buffers = loopBuffers(audio, ['wind']);
-      if (!out || !buffers || !audio.context) return;
-      this.wind = new WorldLoop(audio.context, out, buffers, 0.3);
+      const sounds = recordingsReady(audio, WIND) ? loopSounds(audio, WIND) : null;
+      if (!out || !sounds || !audio.context) return;
+      this.wind = new WorldLoop(audio.context, out, sounds, 0.3);
     }
     const { windX, windZ } = this.world.wind;
     const breeze = Math.min(1, Math.hypot(windX, windZ) / 2);
@@ -310,7 +358,9 @@ export class Soundstage {
     for (const s of frame.fx.shots) {
       if (s.bornMs <= this.shotMs) continue;
       latest = Math.max(latest, s.bornMs);
-      if (frame.shotSight(s) & 2) this.lands(frame, s, own, riding);
+      const sight = frame.shotSight(s);
+      if (sight) this.hotMs = s.bornMs;
+      if (sight & 2) this.lands(frame, s, own, riding);
     }
     this.shotMs = latest;
   }
@@ -331,7 +381,7 @@ export class Soundstage {
       // A bigger shell, a deeper and louder burst.
       const size = Math.min(1, s.damage / 90);
       this.far(bx, bz, size);
-      audio.playInWorld('explosion_small', bx, bz, up, { delayS: flight, gain: 0.35 + 0.55 * size, rate: 1.3 - 0.45 * size });
+      audio.blastInWorld('explosion_small', bx, bz, up, size * 0.6, { delayS: flight, gain: 0.4 + 0.6 * size, rate: 1.22 - 0.34 * size });
     }
     // The whistle is over just as the shell lands.
     if (s.warhead === 'he_shell') audio.playInWorld('whistle', bx, bz, 1, { rate: Math.max(0.8, 0.8 / flight) });
@@ -343,7 +393,7 @@ export class Soundstage {
     if (own && s.shooterId === own.id) return;
     // Past the ear: how near its path comes, and where.
     const p = passing(ax, az, bx, bz, ear.x, ear.z, this.pass);
-    if (p.along > 0.15 && p.miss < CRACK_WITHIN) audio.playInWorld('crack', p.x, p.z, 0.4, { delayS: flight * p.along });
+    if (p.along > 0.15 && p.miss < CRACK_WITHIN) audio.playInWorld('crack', p.x, p.z, 0.4, { delayS: s.warhead === 'small_arms' ? (reach * p.along) / (SOUND_SPEED * BULLET_MACH) : flight * p.along });
   }
   /** A burst somewhere: if it is far off it adds to the thunder there. */
   private far(x: number, z: number, size: number): void {
@@ -365,12 +415,11 @@ export class Soundstage {
     thunder.nextMs = nowMs + (least + Math.random() * (most - least)) * 1000;
     const [dx, dz] = [thunder.x - ear.x, thunder.z - ear.z];
     const away = Math.max(1, Math.hypot(dx, dz) - ear.near);
-    audio.playSfx('explosion_large', {
+    audio.playSfx('barrage_far', {
       bus: 'world',
+      range: away > THUNDER.veryFar ? 'far' : 'near',
       gain: THUNDER.gain * Math.min(1, 0.45 + thunder.power * 0.12) * Math.min(1, 45 / away),
       pan: Math.max(-1, Math.min(1, ((dx * ear.rightX + dz * ear.rightZ) / Math.hypot(dx, dz)) * 0.8)),
-      cutoffHz: 260,
-      rate: 0.5 + Math.random() * 0.14,
     });
   }
   private readonly pass: Pass = { x: 0, z: 0, miss: 0, along: 0 };

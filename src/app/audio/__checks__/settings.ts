@@ -156,7 +156,7 @@ async function main() {
       gain: { value: 1, setTargetAtTime: () => undefined, setValueAtTime: () => undefined, linearRampToValueAtTime: () => undefined, cancelScheduledValues: () => undefined },
       Q: { value: 0 }, threshold: { value: 0 }, knee: { value: 0 }, ratio: { value: 0 }, attack: { value: 0 }, release: { value: 0 },
       playbackRate: { value: 1 }, frequency: { value: 0, setTargetAtTime: () => undefined },
-      connect: () => undefined, disconnect: () => undefined, start: () => undefined, stop: () => undefined,
+      connect: (to: unknown) => to, disconnect: () => undefined, start: () => undefined, stop: () => undefined,
     });
     class FakeContext {
       state = "suspended";
@@ -167,6 +167,12 @@ async function main() {
       createBiquadFilter = node;
       createWaveShaper = node;
       createBufferSource = node;
+      createDelay = node;
+      createConvolver = node;
+      createStereoPanner = node;
+      createAnalyser = node;
+      createBuffer = () => ({ copyToChannel: () => undefined });
+      sampleRate = 48_000;
       addEventListener() {}
       resume() { this.state = "running"; return Promise.resolve(); }
       suspend() { return Promise.resolve(); }
@@ -199,6 +205,8 @@ async function main() {
       assert.equal(audio.running, true, "the tap that turns sound on opens it");
       assert.ok(fetched.some((u) => u.startsWith("/audio/music/")), "turning sound on starts the menu loop");
       assert.ok(fetched.includes("/audio/sfx/ui_click.mp3"), "and fetches the deferred menu set");
+      assert.ok(!fetched.some((u) => u.startsWith("/audio/field/")), "but nothing of the battlefield");
+      Object.assign(audio.context!, { state: "closed" });
     } finally {
       g.window = prevWindow;
       delete g.document;

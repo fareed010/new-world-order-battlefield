@@ -3,80 +3,8 @@
   "game": "Frontline Command",
   "source": "Generated with ElevenLabs for this project, except the ui_* sounds (scripts/buildUiSounds.ts) (sfx: eleven_text_to_sound_v3; voice: eleven_v4, voice 'Alex - Clear American Narrator'; music: eleven_music_v2_5, instrumental). See docs/audio.md.",
   "voiceId": "VsqG3QVn2x4pZWyY8nfb",
-  "count": 57,
+  "count": 49,
   "entries": [
-    {
-      "id": "weapon_rifle",
-      "kind": "sfx",
-      "file": "/audio/sfx/weapon_rifle.mp3",
-      "durationMs": 600,
-      "trigger": "Per-tick diff in controller.updateAudio(): unit with category 'infantry' and a gun weapon (rifleman, and exclusive replacements) has lastFireTick === state.tick and lastFireTargetId !== null.",
-      "priority": 4
-    },
-    {
-      "id": "weapon_rocket",
-      "kind": "sfx",
-      "file": "/audio/sfx/weapon_rocket.mp3",
-      "durationMs": 947,
-      "trigger": "Per-tick diff in controller.updateAudio(): rocket_trooper (or units replacing it) fires (lastFireTick === tick).",
-      "priority": 4
-    },
-    {
-      "id": "weapon_vehicle_mg",
-      "kind": "sfx",
-      "file": "/audio/sfx/weapon_vehicle_mg.mp3",
-      "durationMs": 680,
-      "trigger": "Per-tick diff in controller.updateAudio(): vehicle unit with fast weapon cooldown (recon_buggy and replacements) fires.",
-      "priority": 4
-    },
-    {
-      "id": "weapon_tank_cannon",
-      "kind": "sfx",
-      "file": "/audio/sfx/weapon_tank_cannon.mp3",
-      "durationMs": 1096,
-      "trigger": "Per-tick diff in controller.updateAudio(): light_tank / heavy_tank (and replacements) fires.",
-      "priority": 3
-    },
-    {
-      "id": "weapon_artillery",
-      "kind": "sfx",
-      "file": "/audio/sfx/weapon_artillery.mp3",
-      "durationMs": 1860,
-      "trigger": "Per-tick diff in controller.updateAudio(): artillery (and replacements) fires.",
-      "priority": 3
-    },
-    {
-      "id": "weapon_heli_gun",
-      "kind": "sfx",
-      "file": "/audio/sfx/weapon_heli_gun.mp3",
-      "durationMs": 800,
-      "trigger": "Per-tick diff in controller.updateAudio(): unit with category 'aircraft' fires.",
-      "priority": 4
-    },
-    {
-      "id": "weapon_naval_gun",
-      "kind": "sfx",
-      "file": "/audio/sfx/weapon_naval_gun.mp3",
-      "durationMs": 1071,
-      "trigger": "Per-tick diff in controller.updateAudio(): unit with category 'naval' and a weapon (gunboat, destroyer) fires.",
-      "priority": 3
-    },
-    {
-      "id": "explosion_small",
-      "kind": "sfx",
-      "file": "/audio/sfx/explosion_small.mp3",
-      "durationMs": 808,
-      "trigger": "Per-tick diff in controller.updateAudio(): a unit entity id present last tick is gone this tick and was not boarded into a transport (transportId was null); also on hits with splashTiles >= 1 (artillery/destroyer impact at target).",
-      "priority": 3
-    },
-    {
-      "id": "explosion_large",
-      "kind": "sfx",
-      "file": "/audio/sfx/explosion_large.mp3",
-      "durationMs": 2087,
-      "trigger": "Per-tick diff in controller.updateAudio(): structure destroyed (same rule as FeedReporter structure_destroyed: vanished and owner's structuresLost grew), and superweapon / strike PowerEvent impacts.",
-      "priority": 2
-    },
     {
       "id": "building_collapse",
       "kind": "sfx",
@@ -191,6 +119,22 @@
       "priority": 3
     },
     {
+      "id": "ui_talk",
+      "kind": "sfx",
+      "file": "/audio/sfx/ui_talk.mp3",
+      "durationMs": 130,
+      "trigger": "A chat message from one's own side or the other President arrives.",
+      "priority": 4
+    },
+    {
+      "id": "ui_request",
+      "kind": "sfx",
+      "file": "/audio/sfx/ui_request.mp3",
+      "durationMs": 530,
+      "trigger": "Another chair asks the local one for something, or a proposal needs an answer.",
+      "priority": 2
+    },
+    {
       "id": "ui_alliance_broken",
       "kind": "sfx",
       "file": "/audio/sfx/ui_alliance_broken.mp3",
@@ -229,14 +173,6 @@
       "durationMs": 1538,
       "trigger": "Per-tick diff in controller.updateAudio(): own entity hp dropped vs last tick (existing attacked detection) - base attack only.",
       "priority": 2
-    },
-    {
-      "id": "aircraft_flyby",
-      "kind": "sfx",
-      "file": "/audio/sfx/aircraft_flyby.mp3",
-      "durationMs": 3000,
-      "trigger": "PowerEvent for airstrike or paratrooper_drop (src/config/supportPowers.ts) appears in sim state.",
-      "priority": 3
     },
     {
       "id": "superweapon_launch",

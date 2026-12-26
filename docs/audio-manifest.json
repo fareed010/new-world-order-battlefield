@@ -1,7 +1,7 @@
 {
   "version": 1,
   "game": "Frontline Command",
-  "generatedBy": "planning only; nothing generated",
+  "generatedBy": "planning only; nothing generated. The battlefield sounds planned here first were replaced by recordings: scripts/sound/recordings.ts",
   "voiceId": "VsqG3QVn2x4pZWyY8nfb",
   "voiceName": "Alex - Clear American Narrator",
   "voiceRationale": "From creative_list_voices (languages ['en'], descriptives calm/professional/neutral/crisp): neutral American, well-enunciated, steady pace, trustworthy; fits an original, generic command-AI announcer. Suggest stability ~0.6, style 0, light radio-band EQ applied client-side.",
@@ -17,92 +17,11 @@
     "mute": "Separate master/music/sfx/voice volumes in localStorage (extend rts:sfx-muted)."
   },
   "counts": {
-    "sfx": 32,
+    "sfx": 22,
     "voice": 20,
     "music": 5
   },
   "entries": [
-    {
-      "id": "weapon_rifle",
-      "kind": "sfx",
-      "file": "public/audio/sfx/weapon_rifle.mp3",
-      "prompt": "Short burst of three modern assault-rifle shots, punchy and tight, slight outdoor slapback, no reverb tail, dry. Duration 0.6 seconds.",
-      "trigger": "Per-tick diff in controller.updateAudio(): unit with category 'infantry' and a gun weapon (rifleman, and exclusive replacements) has lastFireTick === state.tick and lastFireTargetId !== null.",
-      "priority": 4,
-      "notes": "Play only for visible on-screen shooters; max 4 concurrent voices per weapon id, random pitch +-6%, volume falls off with distance from camera center."
-    },
-    {
-      "id": "weapon_rocket",
-      "kind": "sfx",
-      "file": "public/audio/sfx/weapon_rocket.mp3",
-      "prompt": "Shoulder-fired rocket launch: sharp pop, fast whoosh trailing away. Clean, punchy, no explosion. Duration 1.0 seconds.",
-      "trigger": "Per-tick diff in controller.updateAudio(): rocket_trooper (or units replacing it) fires (lastFireTick === tick).",
-      "priority": 4,
-      "notes": "Same culling/concurrency as weapon_rifle."
-    },
-    {
-      "id": "weapon_vehicle_mg",
-      "kind": "sfx",
-      "file": "public/audio/sfx/weapon_vehicle_mg.mp3",
-      "prompt": "Vehicle-mounted heavy machine gun, rapid five-round burst, thumpy mid-low punch, dry. Duration 0.7 seconds.",
-      "trigger": "Per-tick diff in controller.updateAudio(): vehicle unit with fast weapon cooldown (recon_buggy and replacements) fires.",
-      "priority": 4,
-      "notes": "Short cooldowns: throttle to one play per shooter per 180 ms."
-    },
-    {
-      "id": "weapon_tank_cannon",
-      "kind": "sfx",
-      "file": "public/audio/sfx/weapon_tank_cannon.mp3",
-      "prompt": "Modern tank main-gun shot: deep boom with sharp crack and short low rumble tail. Duration 1.2 seconds.",
-      "trigger": "Per-tick diff in controller.updateAudio(): light_tank / heavy_tank (and replacements) fires.",
-      "priority": 3,
-      "notes": "Heavy tank plays at pitch -8%, light tank at +4%."
-    },
-    {
-      "id": "weapon_artillery",
-      "kind": "sfx",
-      "file": "public/audio/sfx/weapon_artillery.mp3",
-      "prompt": "Self-propelled artillery firing: heavy distant-sounding thump with long rolling echo across open terrain. Duration 2.0 seconds.",
-      "trigger": "Per-tick diff in controller.updateAudio(): artillery (and replacements) fires.",
-      "priority": 3,
-      "notes": "Audible slightly beyond screen edge (artillery range 11 tiles)."
-    },
-    {
-      "id": "weapon_heli_gun",
-      "kind": "sfx",
-      "file": "public/audio/sfx/weapon_heli_gun.mp3",
-      "prompt": "Helicopter nose cannon firing a short rapid burst, mechanical rattle, with faint rotor wash underneath. Duration 0.8 seconds.",
-      "trigger": "Per-tick diff in controller.updateAudio(): unit with category 'aircraft' fires.",
-      "priority": 4,
-      "notes": ""
-    },
-    {
-      "id": "weapon_naval_gun",
-      "kind": "sfx",
-      "file": "public/audio/sfx/weapon_naval_gun.mp3",
-      "prompt": "Naval deck gun firing over open water: booming shot with watery low-end and short echo. Duration 1.3 seconds.",
-      "trigger": "Per-tick diff in controller.updateAudio(): unit with category 'naval' and a weapon (gunboat, destroyer) fires.",
-      "priority": 3,
-      "notes": "Destroyer pitch -6% vs gunboat."
-    },
-    {
-      "id": "explosion_small",
-      "kind": "sfx",
-      "file": "public/audio/sfx/explosion_small.mp3",
-      "prompt": "Small explosion: quick crunchy blast with debris sprinkle, compact, game-ready, no long tail. Duration 1.0 seconds.",
-      "trigger": "Per-tick diff in controller.updateAudio(): a unit entity id present last tick is gone this tick and was not boarded into a transport (transportId was null); also on hits with splashTiles >= 1 (artillery/destroyer impact at target).",
-      "priority": 3,
-      "notes": "Matches renderer fx/explosion sprite timing. Max 6 concurrent."
-    },
-    {
-      "id": "explosion_large",
-      "kind": "sfx",
-      "file": "public/audio/sfx/explosion_large.mp3",
-      "prompt": "Large explosion: deep booming blast with powerful low-end shockwave and debris rain, cinematic but short. Duration 2.5 seconds.",
-      "trigger": "Per-tick diff in controller.updateAudio(): structure destroyed (same rule as FeedReporter structure_destroyed: vanished and owner's structuresLost grew), and superweapon / strike PowerEvent impacts.",
-      "priority": 2,
-      "notes": "Layer with building_collapse for structures."
-    },
     {
       "id": "building_collapse",
       "kind": "sfx",
@@ -273,15 +192,6 @@
       "trigger": "Per-tick diff in controller.updateAudio(): own entity hp dropped vs last tick (existing attacked detection) - base attack only.",
       "priority": 2,
       "notes": "Replaces synth under_attack. Throttle 20 s; plays before base_under_attack voice."
-    },
-    {
-      "id": "aircraft_flyby",
-      "kind": "sfx",
-      "file": "public/audio/sfx/aircraft_flyby.mp3",
-      "prompt": "Fast military jet flyby: rising roar passing left to right with Doppler and fading rumble. Duration 3.0 seconds.",
-      "trigger": "PowerEvent for airstrike or paratrooper_drop (src/config/supportPowers.ts) appears in sim state.",
-      "priority": 3,
-      "notes": "Pan toward the event's screen position."
     },
     {
       "id": "superweapon_launch",

@@ -564,6 +564,8 @@ Loop 128 draws from `theatreView`: flights (height: ballistic a high arc, jets 6
 
 Loop 124 provides these ids with near and far versions, which 128 and 129 trigger from news and view: `launch_ballistic`, `launch_cruise`, `launch_drone`, `missile_incoming`, `drone_engine` (loop), `jet_pass`, `jet_boom`, `interceptor_launch`, `intercept_burst`, `siren` (loop), `impact_heavy`, `barrage_far`, `mine_burst`, `ship_horn`, `radio_chatter`, `ui_talk`, `ui_request`.
 
+Three of them have no far version, because they are heard in the ear and not across the land: `radio_chatter`, `ui_talk`, `ui_request`. How to trigger each one: `docs/audio.md`, "Sounds of World Crisis".
+
 ## 19. Who owns what
 
 | Loop | Owns | Hands over |

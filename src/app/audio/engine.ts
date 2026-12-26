@@ -3,9 +3,13 @@
  * relay. Purely cosmetic: it only reads what callers tell it and never feeds anything back into
  * the simulation (Math.random here is fine: pitch variation only).
  *
- * Graph: source -> [filter] -> [panner] -> bus gain (music via duck gain) -> master gain -> destination.
+ * Graph: source -> [filter] -> [panner] -> bus gain (music via duck gain) -> master gain -> guard -> limiter -> destination.
  * With an ear in the 3D world (setEar), sounds of the battlefield are placed around it (space.ts) and pass the
- * `world` filter, which shuts them out when the listener sits inside a hull.
+ * `world` filter, which shuts them out when the listener sits inside a hull or has just been stunned (stun()).
+ * - Sounds of the field are banks of recorded takes (recorded.json): each start takes the next of a shuffled pack, so none
+ *   comes twice in a row. A bank has takes from near and from far; distance blends one into the other.
+ * - Loud reports also go to the echoes: slopes around the listener (setEchoes) and the walls of a base.
+ * - The guard (guard.ts) turns everything down when it stays loud for long, at whatever volume the player chose.
  * - Buffers are fetched and decoded on first need; preload() warms a set (e.g. the in-match set).
  * - The AudioContext is created on the first user gesture (unlock()); before that nothing plays.
  * - If a file fails to load or decode, a few key cues fall back to the synthesized sounds.
@@ -17,10 +21,13 @@
  *   opens up with the fighting (setBattleHeat).
  */
 
-import { AUDIO_ASSETS, type AudioId, type MusicId, type SfxId, type VoiceId } from './catalog';
+import { AUDIO_ASSETS, takesOf, type AudioAsset, type AudioId, type FieldId, type MusicId, type Range, type SfxId, type VoiceId } from './catalog';
+import { EchoField } from './echoField';
+import { LoudnessGuard } from './guard';
 import { getAudioSettings, getPlayInBackground, subscribeAudioSettings, busGain, type BusId } from './settings';
 import { RECIPES, type MadeCueId, type MadeId } from './recipes';
-import { OPEN_HZ, hear, type Ear, type Heard } from './space';
+import { PlacedLoops, type LoopSound } from './worldLoop';
+import { OPEN_HZ, hear, stunOf, type Ear, type Echo, type Heard } from './space';
 import { playSynth, type SynthKind } from './synth';
 
 // ---------------------------------------------------------------------------
@@ -46,34 +53,49 @@ const isMade = (id: string): id is MadeId => Object.hasOwn(RECIPES, id);
 const MADE_PRIORITY = 5;
 
 const SFX_RULES: Partial<Record<CueId, Partial<SfxRule>>> = {
-  weapon_rifle: { cap: 6, throttleMs: 45, pitch: 0.08, gain: 0.55 },
-  weapon_rocket: { cap: 4, throttleMs: 90, pitch: 0.06, gain: 0.7 },
-  weapon_vehicle_mg: { cap: 4, throttleMs: 70, pitch: 0.06, gain: 0.55 },
-  weapon_tank_cannon: { cap: 4, throttleMs: 90, pitch: 0.05, gain: 0.8 },
-  weapon_artillery: { cap: 3, throttleMs: 150, pitch: 0.05, gain: 0.85 },
-  weapon_heli_gun: { cap: 3, throttleMs: 80, pitch: 0.05, gain: 0.6 },
-  weapon_naval_gun: { cap: 3, throttleMs: 120, pitch: 0.05, gain: 0.8 },
-  explosion_small: { cap: 5, throttleMs: 60, pitch: 0.1, gain: 0.8 },
-  explosion_large: { cap: 3, throttleMs: 200, pitch: 0.06 },
+  weapon_rifle: { cap: 6, throttleMs: 45, pitch: 0.05, gain: 0.6 },
+  weapon_rocket: { cap: 5, throttleMs: 80, pitch: 0.05, gain: 0.75 },
+  weapon_vehicle_mg: { cap: 5, throttleMs: 60, pitch: 0.04, gain: 0.62 },
+  weapon_tank_cannon: { cap: 6, throttleMs: 60, pitch: 0.05, gain: 0.95 },
+  weapon_artillery: { cap: 5, throttleMs: 90, pitch: 0.05, gain: 1 },
+  weapon_heli_gun: { cap: 4, throttleMs: 70, pitch: 0.04, gain: 0.65 },
+  weapon_naval_gun: { cap: 4, throttleMs: 90, pitch: 0.05, gain: 0.95 },
+  explosion_small: { cap: 7, throttleMs: 45, pitch: 0.08, gain: 0.85 },
+  explosion_large: { cap: 4, throttleMs: 120, pitch: 0.06, gain: 1.05 },
+  debris: { cap: 3, throttleMs: 140, pitch: 0.12, gain: 0.5 },
   building_collapse: { cap: 2, throttleMs: 400, pitch: 0.04 },
+  launch_ballistic: { cap: 4, throttleMs: 180, pitch: 0.03, gain: 1 },
+  launch_cruise: { cap: 4, throttleMs: 150, pitch: 0.04, gain: 0.9 },
+  launch_drone: { cap: 3, throttleMs: 150, pitch: 0.05, gain: 0.7 },
+  missile_incoming: { cap: 3, throttleMs: 200, pitch: 0.04, gain: 0.9 },
+  jet_pass: { cap: 3, throttleMs: 500, pitch: 0.05, gain: 0.9 },
+  jet_boom: { cap: 2, throttleMs: 700, pitch: 0.04, gain: 1.05 },
+  interceptor_launch: { cap: 5, throttleMs: 90, pitch: 0.05, gain: 0.85 },
+  intercept_burst: { cap: 5, throttleMs: 80, pitch: 0.07, gain: 0.8 },
+  impact_heavy: { cap: 4, throttleMs: 120, pitch: 0.05, gain: 1.15 },
+  barrage_far: { cap: 3, throttleMs: 500, pitch: 0.08, gain: 0.8 },
+  mine_burst: { cap: 2, throttleMs: 250, pitch: 0.05, gain: 1 },
+  ship_horn: { cap: 1, throttleMs: 4000, pitch: 0.02, gain: 0.8 },
+  radio_chatter: { cap: 1, throttleMs: 2500, pitch: 0.03, gain: 0.5 },
   construction_place: { cap: 2, throttleMs: 150, pitch: 0.03 },
-  construction_complete: { cap: 1, throttleMs: 600, pitch: 0, gain: 1.25 },
+  construction_complete: { cap: 1, throttleMs: 600, pitch: 0, gain: 1.5 },
   sell: { cap: 2, throttleMs: 200, pitch: 0.03 },
   harvester_unload: { cap: 2, throttleMs: 1500, pitch: 0.04, gain: 0.6 },
   ui_click: { cap: 3, throttleMs: 40, pitch: 0.03 },
   ui_hover: { cap: 2, throttleMs: 70, pitch: 0.04, gain: 0.35 },
   ui_confirm: { cap: 2, throttleMs: 120, pitch: 0.02, gain: 1.4 },
-  ui_error: { cap: 1, throttleMs: 250, pitch: 0, gain: 1.6 },
-  ui_notify: { cap: 1, throttleMs: 400, pitch: 0, gain: 2 },
+  ui_error: { cap: 1, throttleMs: 250, pitch: 0, gain: 2 },
+  ui_notify: { cap: 1, throttleMs: 400, pitch: 0, gain: 2.7 },
   ui_deploy: { cap: 1, throttleMs: 2000, pitch: 0 },
   ui_power_ready: { cap: 1, throttleMs: 1000, pitch: 0, gain: 1.8 },
   ui_unready: { cap: 1, throttleMs: 400, pitch: 0 },
+  ui_talk: { cap: 2, throttleMs: 90, pitch: 0.02 },
+  ui_request: { cap: 1, throttleMs: 350, pitch: 0, gain: 1.6 },
   ui_alliance_broken: { cap: 1, throttleMs: 1000, pitch: 0 },
   money_tick: { cap: 1, throttleMs: 450, pitch: 0.05, gain: 0.35 },
   radar_online: { cap: 1, throttleMs: 2000, pitch: 0 },
   power_down: { cap: 1, throttleMs: 4000, pitch: 0 },
   alarm: { cap: 1, throttleMs: 12000, pitch: 0, gain: 0.7 },
-  aircraft_flyby: { cap: 2, throttleMs: 800, pitch: 0.04 },
   superweapon_launch: { cap: 1, throttleMs: 3000, pitch: 0 },
   unit_ack: { cap: 2, throttleMs: 140, pitch: 0.05, gain: 0.7 },
   step: { cap: 6, throttleMs: 35, pitch: 0.14 },
@@ -88,21 +110,35 @@ const SFX_RULES: Partial<Record<CueId, Partial<SfxRule>>> = {
   hitmark: { cap: 3, throttleMs: 45, pitch: 0.03, gain: 0.55 },
   killmark: { cap: 2, throttleMs: 80, pitch: 0, gain: 0.7 },
   hullwarn: { cap: 1, throttleMs: 2500, pitch: 0, gain: 0.4 },
+  ring: { cap: 1, throttleMs: 1500, pitch: 0.06, gain: 1 },
 };
 
 /** Tiles beyond the near field at which a battlefield sound is half as loud. */
 const REACH: Partial<Record<CueId, number>> = {
   weapon_rifle: 7,
-  weapon_vehicle_mg: 8,
-  weapon_heli_gun: 9,
-  weapon_rocket: 9,
-  weapon_tank_cannon: 14,
-  weapon_naval_gun: 16,
-  weapon_artillery: 20,
-  explosion_small: 12,
-  explosion_large: 30,
+  weapon_vehicle_mg: 9,
+  weapon_heli_gun: 10,
+  weapon_rocket: 10,
+  weapon_tank_cannon: 15,
+  weapon_naval_gun: 20,
+  weapon_artillery: 22,
+  explosion_small: 13,
+  explosion_large: 32,
+  debris: 4,
   building_collapse: 18,
-  aircraft_flyby: 16,
+  launch_ballistic: 34,
+  launch_cruise: 24,
+  launch_drone: 9,
+  missile_incoming: 14,
+  jet_pass: 18,
+  jet_boom: 40,
+  interceptor_launch: 24,
+  intercept_burst: 26,
+  impact_heavy: 44,
+  barrage_far: 60,
+  mine_burst: 24,
+  ship_horn: 26,
+  radio_chatter: 2,
   harvester_unload: 4,
   construction_place: 6,
   step: 1.6,
@@ -113,15 +149,44 @@ const REACH: Partial<Record<CueId, number>> = {
   hull: 3,
 };
 const DEFAULT_REACH = 6;
+const LOOP_REACH: Partial<Record<FieldId, number>> = { siren: 26, drone_engine: 11 };
+
+/** Loud enough to come back from a slope or a wall, and how much of it is sent there. */
+const ECHOED: Partial<Record<CueId, number>> = {
+  weapon_rifle: 0.5,
+  weapon_vehicle_mg: 0.5,
+  weapon_heli_gun: 0.45,
+  weapon_rocket: 0.6,
+  weapon_tank_cannon: 0.9,
+  weapon_naval_gun: 0.9,
+  weapon_artillery: 1,
+  explosion_small: 0.8,
+  explosion_large: 1,
+  launch_ballistic: 0.7,
+  launch_cruise: 0.6,
+  interceptor_launch: 0.6,
+  intercept_burst: 0.9,
+  jet_boom: 1,
+  impact_heavy: 1,
+  mine_burst: 0.6,
+};
+/** A share of the near or the far takes below this is not worth a voice of its own. */
+const FAINT_SHARE = 0.16;
 
 /** Through armour: what is left of the treble (Hz) and of the level. */
 const SHUT_HZ = 520;
 const SHUT_LEVEL = 0.6;
+/** Steel hums along with the blast outside: what the hull adds below 120 Hz (dB). */
+const HULL_BODY_DB = 5;
+/** After a near hit: how dull and how faint the world is at worst, and how long hearing takes to come back by half (s). */
+const STUN = { hz: 420, level: 0.32, halfS: 0.55, ring: 0.05 } as const;
+/** After a fierce fight music stays away for a while. */
+const HUSH = { from: 0.5, under: 0.14, forS: 14, level: 0.22 } as const;
 /** Battle music with nothing going on: held back and dull; it opens up as the fighting does. */
 const CALM_MUSIC_HZ = 750;
 const CALM_MUSIC_LEVEL = 0.5;
 /** Battle music has guns to stand beside; the menu loop has silence. */
-const BATTLE_MUSIC_GAIN = 1.8;
+const BATTLE_MUSIC_GAIN = 2;
 /** Heat from which the tense track takes over at once instead of at the end of the calm one, at most this often. */
 const TENSE_AT = 0.6;
 const TENSE_OFF = 0.25;
@@ -157,19 +222,30 @@ const DEFAULT_VOICE_REPEAT_MS = 8_000;
 /** A queued line older than this (by priority 1..5) is dropped instead of played late. */
 const VOICE_STALE_MS = [0, 12_000, 7_000, 4_000, 3_000, 2_500];
 const VOICE_QUEUE_MAX = 4;
+/** Sounds fetched at the same time when a set is warmed up. */
+const WARM_LANES = 4;
 /** Music level while a voice line plays. */
 const DUCK_LEVEL = 0.28;
 /** Effects level while a voice line plays, and what is left of the battlefield on top of that: guns and speech share the same treble. */
 const SFX_DUCK_LEVEL = 0.52;
-const WORLD_DUCK_LEVEL = 0.48;
+const WORLD_DUCK_LEVEL = 0.42;
+/** The battlefield while nobody speaks: a fight is the loudest thing there is. */
+const WORLD_LEVEL = 1.25;
+/** While one of these is heard the battlefield steps back a little: they tell of something. */
+const WARNS: ReadonlySet<string> = new Set<SfxId>(['alarm', 'superweapon_launch', 'power_down', 'radar_online', 'construction_complete', 'ui_error', 'ui_notify', 'ui_request', 'ui_power_ready', 'ui_alliance_broken']);
+const WORLD_WARN_LEVEL = 0.45;
+/** It gives way most where consonants are, so that its weight stays while somebody speaks. */
+const WORLD_GAP = { hz: 2400, q: 0.45, db: -10 } as const;
 /** The world steps back before the first word (s). */
 const VOICE_LEAD_S = 0.09;
 /** Consonants, which gunfire covers first, are lifted. */
 const VOICE_PRESENCE = { hz: 3000, q: 0.6, db: 4 } as const;
 /** Lines recorded quieter than the rest (which are at -17.5 LUFS), or with weak consonants, brought up to them. */
-const VOICE_GAIN: Partial<Record<VoiceId, number>> = { base_under_attack: 1.3, structure_captured: 1.4, structure_lost: 1.36, insufficient_funds: 1.13, unit_lost: 1.4 };
+const VOICE_GAIN: Partial<Record<VoiceId, number>> = { base_under_attack: 1.3, structure_captured: 1.4, structure_lost: 1.5, insufficient_funds: 1.13, unit_lost: 1.4 };
 /** Hard ceiling on simultaneous one-shot effects across all sounds (large battles). */
-const SFX_TOTAL_CAP = 24;
+const SFX_TOTAL_CAP = 34;
+/** A voice that has to make room fades this fast (s). */
+const CUT_S = 0.05;
 
 /** Untouched below the knee, never over the top. */
 const CEILING = { knee: 0.74, top: 0.82 } as const;
@@ -223,6 +299,17 @@ export interface PlayOpts {
   delayS?: number;
   /** Low-pass corner. */
   cutoffHz?: number;
+  /** Which takes of a bank: as it sounds close by (default), or from far off. */
+  range?: Range;
+}
+
+/** One sounding effect. */
+interface Sounding {
+  key: string;
+  priority: number;
+  level: number;
+  startedMs: number;
+  stop(): void;
 }
 
 type OutBus = 'sfx' | 'ui' | 'world';
@@ -345,15 +432,27 @@ export class AudioEngine {
   /** Battlefield sounds, before the sfx bus: level, then the hull the listener sits in. */
   private worldIn: GainNode | null = null;
   private worldFilter: BiquadFilterNode | null = null;
+  private worldBody: BiquadFilterNode | null = null;
+  private echoes: EchoField | null = null;
+  private guard: LoudnessGuard | null = null;
+  private placedLoops: PlacedLoops | null = null;
+  /** 0..1 at `stunAtS`; falls from there. */
+  private stunned = 0;
+  private stunAtS = 0;
+  private hushUntilS = -Infinity;
+  private hot = false;
   private worldDuck: GainNode | null = null;
+  private worldGap: BiquadFilterNode | null = null;
   private voiceIn: BiquadFilterNode | null = null;
   private musicTone: BiquadFilterNode | null = null;
   private musicLevel: GainNode | null = null;
   private ear: Ear | null = null;
   private groundAt: (x: number, z: number) => number = () => 0;
-  private readonly heard: Heard = { gain: 0, pan: 0, cutoffHz: 0, delayS: 0 };
+  private readonly heard: Heard = { gain: 0, pan: 0, cutoffHz: 0, delayS: 0, far: 0 };
   private made = new Map<MadeId, AudioBuffer>();
-  private activeTotal = 0;
+  private readonly sounding = new Set<Sounding>();
+  /** Shuffled takes still to come, by bank and range. */
+  private readonly packs = new Map<string, { left: number[]; last: number }>();
   /** True while the engine suspended the context because the page is in the background. */
   private hiddenSuspend = false;
 
@@ -362,8 +461,7 @@ export class AudioEngine {
   private decoded = new Map<AudioId, AudioBuffer>();
   private failed = new Set<AudioId>();
 
-  private lastSfx = new Map<CueId, number>();
-  private activeSfx = new Map<CueId, number>();
+  private lastSfx = new Map<string, number>();
   private namedCueAtMs = -Infinity;
   private loops = new Map<string, Looper>();
 
@@ -425,7 +523,9 @@ export class AudioEngine {
       limiter.connect(ceiling);
       ceiling.connect(ctx.destination);
       this.master = ctx.createGain();
-      this.master.connect(limiter);
+      this.guard = new LoudnessGuard(ctx);
+      this.master.connect(this.guard.node);
+      this.guard.node.connect(limiter);
       this.duck = ctx.createGain();
       this.duck.connect(this.master);
       this.sfxDuck = ctx.createGain();
@@ -445,10 +545,22 @@ export class AudioEngine {
       this.voiceIn.gain.value = VOICE_PRESENCE.db;
       this.voiceIn.connect(this.buses.voice!);
       this.worldDuck = ctx.createGain();
-      this.worldDuck.connect(this.buses.sfx!);
-      this.worldFilter.connect(this.worldDuck);
+      this.worldDuck.gain.value = WORLD_LEVEL;
+      this.worldGap = ctx.createBiquadFilter();
+      this.worldGap.type = 'peaking';
+      this.worldGap.frequency.value = WORLD_GAP.hz;
+      this.worldGap.Q.value = WORLD_GAP.q;
+      this.worldGap.gain.value = 0;
+      this.worldDuck.connect(this.worldGap).connect(this.buses.sfx!);
+      this.worldBody = ctx.createBiquadFilter();
+      this.worldBody.type = 'lowshelf';
+      this.worldBody.frequency.value = 120;
+      this.worldBody.gain.value = 0;
+      this.worldFilter.connect(this.worldBody).connect(this.worldDuck);
       this.worldIn = ctx.createGain();
       this.worldIn.connect(this.worldFilter);
+      this.echoes = new EchoField(ctx, this.worldIn);
+      this.placedLoops = new PlacedLoops(this, this.worldIn);
       this.musicLevel = ctx.createGain();
       this.musicLevel.connect(this.buses.music!);
       this.musicTone = ctx.createBiquadFilter();
@@ -605,14 +717,23 @@ export class AudioEngine {
       return;
     }
     if (this.ctx) {
-      for (const id of ids) void this.load(id);
+      this.warm(ids);
       return;
     }
     for (const id of ids) void this.fetchBytes(id);
     const off = this.onUnlock(() => {
       off();
-      for (const id of ids) void this.load(id);
+      this.warm(ids);
     });
+  }
+
+  /** Fetches and decodes in this order, a few at a time: the first ones are not held up by the rest. */
+  private warm(ids: readonly AudioId[]): void {
+    const queue = [...ids];
+    const next = async (): Promise<void> => {
+      for (let id = queue.shift(); id !== undefined; id = queue.shift()) await this.load(id);
+    };
+    for (let lane = 0; lane < WARM_LANES; lane++) void next();
   }
 
   // -------------------------------------------------------------------------
@@ -636,13 +757,12 @@ export class AudioEngine {
     // Silent bus: skip it (no fetch / decode for a sound nobody can hear).
     if (!audible(bus)) return false;
     const rule = { ...DEFAULT_SFX_RULE, ...SFX_RULES[id] };
+    const key = opts.range === 'far' ? `${id}~far` : id;
     const nowMs = performance.now();
-    const last = this.lastSfx.get(id);
+    const last = this.lastSfx.get(key);
     if (last !== undefined && nowMs - last < rule.throttleMs) return false;
-    if ((this.activeSfx.get(id) ?? 0) >= rule.cap) return false;
-    // Global budget: under load only important sounds (priority <= 2) may still start.
-    if (this.activeTotal >= SFX_TOTAL_CAP && (isMade(id) ? MADE_PRIORITY : AUDIO_ASSETS[id].priority) > 2) return false;
-    this.lastSfx.set(id, nowMs);
+    if (!this.makeRoom(key, id, rule, opts.gain ?? 1, out)) return false;
+    this.lastSfx.set(key, nowMs);
     if (isMade(id)) {
       const made = this.madeBuffer(id);
       if (made) this.startBuffer(id, made, dest, rule, opts);
@@ -665,14 +785,59 @@ export class AudioEngine {
     return true;
   }
 
+  /**
+   * A voice for one more sound. Out in the field the oldest of too many makes way, so that a barrage goes on instead of
+   * falling silent; when everything is full, whatever matters least and is faintest goes.
+   */
+  private makeRoom(key: string, id: CueId, rule: SfxRule, gain: number, out: OutBus): boolean {
+    let same = 0;
+    let oldest: Sounding | null = null;
+    for (const v of this.sounding) {
+      if (v.key !== key) continue;
+      same++;
+      if (!oldest || v.startedMs < oldest.startedMs) oldest = v;
+    }
+    if (same >= rule.cap) {
+      if (out !== 'world' || !oldest) return false;
+      oldest.stop();
+    }
+    if (this.sounding.size < SFX_TOTAL_CAP) return true;
+    const priority = priorityOf(id);
+    const level = gain * rule.gain;
+    let least: Sounding | null = null;
+    for (const v of this.sounding) if (!least || v.priority > least.priority || (v.priority === least.priority && v.level < least.level)) least = v;
+    if (!least || least.priority < priority || (least.priority === priority && least.level > level)) return priority <= 2;
+    least.stop();
+    return true;
+  }
+
+  /** The next take of a bank: all of them come round in a new order before one is heard again. */
+  private take(id: CueId, range: Range): readonly [from: number, length: number] | null {
+    const takes = isMade(id) ? null : takesOf(id, range);
+    if (!takes) return null;
+    const key = `${id}~${range}`;
+    let pack = this.packs.get(key);
+    if (!pack) this.packs.set(key, (pack = { left: [], last: -1 }));
+    if (!pack.left.length) {
+      for (let i = 0; i < takes.length; i++) pack.left.splice(Math.floor(Math.random() * (i + 1)), 0, i);
+      // Not the one just heard.
+      if (takes.length > 1 && pack.left[takes.length - 1] === pack.last) pack.left.unshift(pack.left.pop()!);
+    }
+    pack.last = pack.left.pop()!;
+    return takes[pack.last];
+  }
+
   private startBuffer(id: CueId, buf: AudioBuffer, dest: AudioNode, rule: SfxRule, opts: PlayOpts): void {
     const ctx = this.ctx;
     if (!ctx) return;
+    const range = opts.range ?? 'near';
+    const take = this.take(id, range);
     const src = ctx.createBufferSource();
     src.buffer = buf;
     src.playbackRate.value = (opts.rate ?? 1) * (rule.pitch > 0 ? 1 + (Math.random() * 2 - 1) * rule.pitch : 1);
     const g = ctx.createGain();
-    g.gain.value = rule.gain * (opts.gain ?? 1);
+    const level = rule.gain * (opts.gain ?? 1);
+    g.gain.value = level;
     src.connect(g);
     let tail: AudioNode = g;
     const chain: AudioNode[] = [g];
@@ -684,6 +849,13 @@ export class AudioEngine {
       chain.push(f);
       tail = f;
     }
+    const echoed = dest === this.worldIn ? ECHOED[id] : undefined;
+    if (echoed !== undefined && this.echoes?.heard) {
+      const send = ctx.createGain();
+      send.gain.value = echoed;
+      tail.connect(send).connect(this.echoes.input);
+      chain.push(send);
+    }
     if (opts.pan !== undefined && opts.pan !== 0 && typeof ctx.createStereoPanner === 'function') {
       const p = ctx.createStereoPanner();
       p.pan.value = Math.max(-1, Math.min(1, opts.pan));
@@ -692,15 +864,27 @@ export class AudioEngine {
       tail = p;
     }
     tail.connect(dest);
-    this.activeSfx.set(id, (this.activeSfx.get(id) ?? 0) + 1);
-    this.activeTotal++;
+    const voice: Sounding = {
+      key: range === 'far' ? `${id}~far` : id,
+      priority: priorityOf(id),
+      level,
+      startedMs: performance.now(),
+      stop: () => {
+        this.sounding.delete(voice);
+        g.gain.setTargetAtTime(0, ctx.currentTime, CUT_S / 3);
+        src.stop(ctx.currentTime + CUT_S);
+      },
+    };
+    this.sounding.add(voice);
     src.onended = () => {
-      this.activeSfx.set(id, Math.max(0, (this.activeSfx.get(id) ?? 1) - 1));
-      this.activeTotal = Math.max(0, this.activeTotal - 1);
+      this.sounding.delete(voice);
       src.disconnect();
       for (const n of chain) n.disconnect();
     };
-    src.start(opts.delayS ? ctx.currentTime + opts.delayS : 0);
+    if (dest !== this.worldIn && WARNS.has(id)) this.makeWay(Math.min(1.6, buf.duration));
+    const when = opts.delayS ? ctx.currentTime + opts.delayS : 0;
+    if (take) src.start(when, take[0], take[1]);
+    else src.start(when);
   }
 
   // -------------------------------------------------------------------------
@@ -711,7 +895,11 @@ export class AudioEngine {
   setEar(ear: Ear | null, groundAt: (x: number, z: number) => number = () => 0): void {
     this.ear = ear;
     this.groundAt = groundAt;
-    if (!ear) this.setSurroundings(0, 1);
+    if (!ear) {
+      this.setSurroundings(0, 1);
+      this.setEchoes([], 0);
+      this.placedLoops?.stop();
+    }
   }
 
   get placed(): boolean {
@@ -723,13 +911,64 @@ export class AudioEngine {
     return this.running && audible('sfx');
   }
 
-  /** `enclosed`: 0 in the open, 1 shut in steel. `level`: 0 high above the Earth, 1 over the battle. */
+  /** `enclosed`: 0 in the open, 1 shut in steel. `level`: 0 high above the Earth, 1 over the battle. Called all the time in the 3D view. */
   setSurroundings(enclosed: number, level: number): void {
-    const { ctx, worldIn, worldFilter } = this;
-    if (!ctx || !worldIn || !worldFilter) return;
+    const { ctx, worldIn, worldFilter, worldBody } = this;
+    if (!ctx || !worldIn || !worldFilter || !worldBody) return;
     const now = ctx.currentTime;
-    worldFilter.frequency.setTargetAtTime(OPEN_HZ * (SHUT_HZ / OPEN_HZ) ** enclosed, now, 0.12);
-    worldIn.gain.setTargetAtTime(level * (1 - (1 - SHUT_LEVEL) * enclosed), now, 0.12);
+    const stun = now < this.stunAtS ? 0 : this.stunned * 0.5 ** ((now - this.stunAtS) / STUN.halfS);
+    const open = OPEN_HZ * (SHUT_HZ / OPEN_HZ) ** enclosed;
+    // At once into the stun, slowly out of it.
+    const glide = stun > 0.6 * this.stunned && stun > 0.05 ? 0.012 : 0.12;
+    worldFilter.frequency.setTargetAtTime(open * (Math.min(1, STUN.hz / open)) ** stun, now, glide);
+    worldBody.gain.setTargetAtTime(HULL_BODY_DB * enclosed, now, 0.12);
+    worldIn.gain.setTargetAtTime(level * (1 - (1 - SHUT_LEVEL) * enclosed) * (1 - (1 - STUN.level) * stun), now, glide);
+    this.placedLoops?.sweep(performance.now());
+  }
+
+  /** A blast right beside the listener takes his hearing for a moment, and leaves a faint ringing. `strength` 0..1 (stunOf). */
+  stun(strength: number, delayS = 0): void {
+    const { ctx } = this;
+    if (!ctx || strength < 0.08) return;
+    const at = ctx.currentTime + delayS;
+    const left = this.stunned * 0.5 ** (Math.max(0, at - this.stunAtS) / STUN.halfS);
+    if (strength <= left) return;
+    this.stunned = Math.min(1, strength);
+    this.stunAtS = at;
+    // Kept faint: it tells of a near miss, it must not hurt.
+    if (strength > 0.25) this.playSfx('ring', { gain: STUN.ring * this.stunned, delayS: delayS + 0.12 });
+  }
+
+  /** What answers a report here: slopes (space.ts, echoesOf), and 0..1 how built up it is. */
+  setEchoes(slopes: readonly Echo[], walls: number): void {
+    this.echoes?.set(slopes, walls);
+  }
+
+  /**
+   * A lasting sound at a place: a siren, the engine of a drone. Call it again and again while it lasts, also to move it; it
+   * fades by itself once it is no longer asked for. Without an ear it is not played.
+   */
+  holdInWorld(key: string, id: FieldId, x: number, z: number, up: number, opts: { level?: number; rate?: number } = {}): void {
+    const { ear, heard } = this;
+    if (!ear || !this.placedLoops || !this.worldAudible) return;
+    const audible = hear(ear, x, this.groundAt(x, z) + up, z, LOOP_REACH[id] ?? DEFAULT_REACH, heard);
+    this.placedLoops.hold(key, id, heard, audible ? (opts.level ?? 1) : 0, opts.rate ?? 1, performance.now());
+  }
+
+  /** It could not be fetched or decoded. */
+  isLost(id: AudioId): boolean {
+    return this.failed.has(id);
+  }
+
+  /** A recorded loop, near or far, or null while it is still on its way (it is fetched when first asked for). */
+  recordedLoop(id: FieldId, range: Range = 'near'): LoopSound | null {
+    const buffer = this.decoded.get(id);
+    const take = takesOf(id, range);
+    if (!buffer) {
+      if (!this.failed.has(id)) void this.load(id);
+      return null;
+    }
+    return take ? { buffer, from: take[0][0], to: take[0][0] + take[0][1] } : null;
   }
 
   /** Where a loop of the world goes: out in the battlefield, or in here with the listener. */
@@ -749,18 +988,35 @@ export class AudioEngine {
     return buf;
   }
 
-  /** One-shot at a point in the world, `up` tiles over the ground there. Without an ear it is not played. */
+  /**
+   * One-shot at a point in the world, `up` tiles over the ground there. Without an ear it is not played. A bank with far takes
+   * goes over to them with distance: first the crack of the thing itself, further off only what the land has made of it.
+   */
   playInWorld(id: CueId, x: number, z: number, up: number, opts: PlayOpts = {}): boolean {
     const { ear, heard } = this;
     if (!ear || !hear(ear, x, this.groundAt(x, z) + up, z, REACH[id] ?? DEFAULT_REACH, heard)) return false;
-    return this.playSfx(id, {
-      bus: 'world',
-      gain: heard.gain * (opts.gain ?? 1),
-      pan: heard.pan,
-      cutoffHz: heard.cutoffHz,
-      rate: opts.rate,
-      delayS: heard.delayS + (opts.delayS ?? 0),
-    });
+    const { gain, pan, cutoffHz, far } = heard;
+    const delayS = heard.delayS + (opts.delayS ?? 0);
+    const level = gain * (opts.gain ?? 1);
+    const both = !isMade(id) && takesOf(id, 'far') !== null;
+    const [close, distant] = both ? [Math.cos((far * Math.PI) / 2), Math.sin((far * Math.PI) / 2)] : [1, 0];
+    let played = false;
+    if (close > FAINT_SHARE) played = this.playSfx(id, { bus: 'world', gain: level * close, pan, cutoffHz, rate: opts.rate, delayS });
+    // The far takes have lost their treble already: distance dulls them less, and spreads them out.
+    if (distant > FAINT_SHARE) played = this.playSfx(id, { bus: 'world', range: 'far', gain: level * distant, pan: pan * 0.7, cutoffHz: Math.max(900, cutoffHz * 2.5), rate: opts.rate, delayS }) || played;
+    return played;
+  }
+
+  /** An explosion in the world with what belongs to it: rubble that comes down close by, and the listener's ears. `size` 0..1 (a missile = 1). */
+  blastInWorld(id: CueId, x: number, z: number, up: number, size: number, opts: PlayOpts = {}): boolean {
+    const played = this.playInWorld(id, x, z, up, opts);
+    const { ear } = this;
+    if (!played || !ear) return played;
+    const delayS = opts.delayS ?? 0;
+    // What went up comes down: later and longer the bigger it was.
+    if (up < 1) this.playInWorld('debris', x, z, 0, { delayS: delayS + 0.25 + 0.7 * size, gain: 0.45 + 0.75 * size, rate: 1.15 - 0.3 * size });
+    if (ear.back > 0) this.stun(stunOf(Math.hypot(x - ear.x, this.groundAt(x, z) + up - ear.y, z - ear.z), size), delayS);
+    return played;
   }
 
   /**
@@ -872,12 +1128,24 @@ export class AudioEngine {
     });
   }
 
+  /** The battlefield steps back for a cue of this length, unless somebody speaks: then it has already. */
+  private makeWay(seconds: number): void {
+    const { ctx, worldDuck } = this;
+    if (!ctx || !worldDuck || this.speaking) return;
+    const now = ctx.currentTime;
+    worldDuck.gain.cancelScheduledValues(now);
+    worldDuck.gain.setTargetAtTime(WORLD_WARN_LEVEL, now, 0.025);
+    worldDuck.gain.setTargetAtTime(WORLD_LEVEL, now + seconds, 0.3);
+  }
+
   private setDuck(on: boolean): void {
     const ctx = this.ctx;
-    if (!ctx || !this.duck || !this.sfxDuck || !this.worldDuck) return;
+    if (!ctx || !this.duck || !this.sfxDuck || !this.worldDuck || !this.worldGap) return;
     this.duck.gain.setTargetAtTime(on ? DUCK_LEVEL : 1, ctx.currentTime, on ? 0.06 : 0.35);
     this.sfxDuck.gain.setTargetAtTime(on ? SFX_DUCK_LEVEL : 1, ctx.currentTime, on ? 0.04 : 0.3);
-    this.worldDuck.gain.setTargetAtTime(on ? WORLD_DUCK_LEVEL : 1, ctx.currentTime, on ? 0.04 : 0.3);
+    this.worldDuck.gain.cancelScheduledValues(ctx.currentTime);
+    this.worldDuck.gain.setTargetAtTime(on ? WORLD_DUCK_LEVEL : WORLD_LEVEL, ctx.currentTime, on ? 0.04 : 0.3);
+    this.worldGap.gain.setTargetAtTime(on ? WORLD_GAP.db : 0, ctx.currentTime, on ? 0.04 : 0.3);
   }
 
   // -------------------------------------------------------------------------
@@ -895,6 +1163,8 @@ export class AudioEngine {
     if (scene === 'battle') {
       this.battleHeat = 0;
       this.battleHigh = false;
+      this.hot = false;
+      this.hushUntilS = -Infinity;
       this.switchedAtS = -Infinity;
     }
     this.sceneLooper?.stop(2.5);
@@ -922,6 +1192,16 @@ export class AudioEngine {
       this.battleHeat = h;
       this.shapeMusic(h > 0.5 ? 0.8 : 2);
     }
+    const nowS = this.ctx?.currentTime ?? 0;
+    if (h > HUSH.from) this.hot = true;
+    else if (this.hot && h < HUSH.under) {
+      this.hot = false;
+      this.hushUntilS = nowS + HUSH.forS;
+      this.shapeMusic(1.2);
+    } else if (this.hushUntilS > 0 && nowS > this.hushUntilS) {
+      this.hushUntilS = -Infinity;
+      this.shapeMusic(4);
+    }
     this.battleHigh = this.battleHigh ? h > TENSE_OFF : h >= TENSE_AT;
     const now = this.ctx?.currentTime ?? 0;
     if (!this.battleHigh || this.scene !== 'battle' || !this.sceneLooper || this.lastBattle === 'battle_b' || now - this.switchedAtS < SWITCH_EVERY_S) return;
@@ -936,7 +1216,8 @@ export class AudioEngine {
     const h = this.scene === 'battle' ? Math.sqrt(this.battleHeat) : 1;
     musicTone.frequency.setTargetAtTime(OPEN_HZ * (CALM_MUSIC_HZ / OPEN_HZ) ** (1 - h), ctx.currentTime, slowness);
     const full = this.scene === 'battle' ? BATTLE_MUSIC_GAIN : 1;
-    musicLevel.gain.setTargetAtTime(full * (CALM_MUSIC_LEVEL + (1 - CALM_MUSIC_LEVEL) * h), ctx.currentTime, slowness);
+    const hush = this.scene === 'battle' && ctx.currentTime < this.hushUntilS && this.battleHeat < HUSH.from ? HUSH.level : 1;
+    musicLevel.gain.setTargetAtTime(full * hush * (CALM_MUSIC_LEVEL + (1 - CALM_MUSIC_LEVEL) * h), ctx.currentTime, slowness);
   }
 
   private startScene(scene: MusicScene): void {
@@ -982,9 +1263,12 @@ export class AudioEngine {
 
   /** Stop every loop (match teardown). Music scene is left to the next screen. */
   stopAllLoops(): void {
+    this.placedLoops?.stop();
     for (const key of [...this.loops.keys()]) this.stopLoop(key, 0.3);
   }
 }
+
+const priorityOf = (id: CueId): number => (isMade(id) ? MADE_PRIORITY : AUDIO_ASSETS[id].priority);
 
 /** A bus (and master) is above zero gain: something played on it could be heard. */
 function audible(bus: BusId): boolean {
@@ -1008,11 +1292,20 @@ export function getAudio(): AudioEngine {
   return engine;
 }
 
-/** The in-match set, preloaded once a match starts. */
-export const MATCH_PRELOAD: readonly AudioId[] = (Object.keys(AUDIO_ASSETS) as AudioId[]).filter((id) => {
-  const a = AUDIO_ASSETS[id];
-  return (a.kind === 'sfx' && id !== 'dust_storm') || a.kind === 'voice' || id === 'battle_a';
-});
+/** The in-match set, preloaded once a match starts: what a battle needs in its first seconds first. */
+export const MATCH_PRELOAD: readonly AudioId[] = (Object.keys(AUDIO_ASSETS) as AudioId[])
+  .filter((id) => {
+    const a: AudioAsset = AUDIO_ASSETS[id];
+    return (a.kind === 'sfx' && id !== 'dust_storm' && a.only !== 'crisis') || a.kind === 'voice' || id === 'battle_a';
+  })
+  .sort((a, b) => loadOrder(a) - loadOrder(b));
+function loadOrder(id: AudioId): number {
+  const { kind } = AUDIO_ASSETS[id];
+  return kind === 'music' ? 2 : kind === 'voice' ? 1 : 0;
+}
+
+/** What only World Crisis plays: preloaded on top of MATCH_PRELOAD when a match has a theatre. */
+export const CRISIS_PRELOAD: readonly AudioId[] = (Object.keys(AUDIO_ASSETS) as AudioId[]).filter((id) => (AUDIO_ASSETS[id] as AudioAsset).only === 'crisis');
 
 /** The menu set (UI sounds; the menu loop itself is fetched on the first gesture). */
 export const MENU_PRELOAD: readonly AudioId[] = ['ui_click', 'ui_hover', 'ui_confirm', 'ui_error', 'ui_notify', 'ui_deploy', 'ui_unready'];
