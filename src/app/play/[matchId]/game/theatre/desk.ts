@@ -13,7 +13,7 @@ import { CHAIR_DECKS, FIRST_PANEL, cardOf, priceOf, type Act, type CrisisCard, t
 import { LinePace, byWeight, lineOf, sentenceOf } from './lines';
 import { nextStep, type NextStep } from './nextStep';
 import { panelOf, type Panel } from './panels';
-import { toggleMuted } from '@/lib/muted';
+import { isMuted, toggleMuted } from '@/lib/muted';
 import { reportOf, tallyKey, type CrisisReport } from './report';
 import { planAttack } from './preview';
 import { chairTitle, countOf, crisisFor, heldChairs, middleOf, money, nameOf, placeName, purseOf, secondsOf, whoHolds, type Crisis, type Foe } from './view';
@@ -247,6 +247,17 @@ export class CrisisDesk {
     return { at: s.at, flights: flights.filter((f) => f.side === c.side && f.phase === 'out' && f.kind === kind && f.target.x === s.at.x && f.target.y === s.at.y) };
   }
 
+  /** An own strike in the air to ride along with, however far it still has to go: his own before those of the others. `what`: "6 drones to Shiraz air base". */
+  nextRide(): (Blow & { what: string }) | null {
+    const c = this.now();
+    if (!c) return null;
+    const out = c.view.flights.filter((f) => f.side === c.side && f.phase === 'out' && ATTACKS.includes(f.kind));
+    const lead = this.strikesOut.favourites.flatMap((s) => out.filter((f) => s.flights.has(f.id)))[0] ?? [...out].sort((a, b) => a.legEnd - b.legEnd || a.id - b.id)[0];
+    if (!lead) return null;
+    const flights = out.filter((f) => f.kind === lead.kind && f.target.x === lead.target.x && f.target.y === lead.target.y);
+    return { at: lead.target, flights, what: `${countOf(flights.reduce((n, f) => n + f.count, 0), lead.kind)} to ${placeName(c, lead.target)}` };
+  }
+
   /** Everything known to be in the air. */
   get flights(): readonly FlightView[] {
     return this.now()?.view.flights ?? [];
@@ -458,9 +469,17 @@ export class CrisisDesk {
     };
   }
 
+  /** What others ask of the chairs this person holds; nothing of somebody he has muted, whose marks and phrases become requests too. */
+  private asks(requests: Crisis['view']['requests']): Crisis['view']['requests'][number][] {
+    return requests.filter((r) => {
+      const from = this.host.sim.state.seats[r.fromSeat];
+      return (this.roles & r.chair) !== 0 && from?.id !== this.host.seatId && !(from && isMuted(from.name));
+    });
+  }
+
   /** A request to one of the own chairs that was not there before. */
   private ring(): void {
-    const asked = (this.now()?.view.requests ?? []).filter((r) => (this.roles & r.chair) !== 0 && r.id > this.rung && this.host.sim.state.seats[r.fromSeat]?.id !== this.host.seatId);
+    const asked = this.asks(this.now()?.view.requests ?? []).filter((r) => r.id > this.rung);
     if (!asked.length) return;
     this.rung = Math.max(...asked.map((r) => r.id));
     this.host.cue('request');
@@ -556,9 +575,7 @@ export class CrisisDesk {
       reports: this.reports.filter((r) => now - r.bornMs < REPORT_MS).map(({ id, text, tone, at }) => ({ id, text, tone, at })),
       banner: this.banner && now - this.banner.bornMs < BANNER_MS ? this.banner : null,
       gone: this.chair || !this.lost ? null : heldChairs(this.lost).map(chairTitle).join(', '),
-      asked: view.requests
-        .filter((r) => (this.roles & r.chair) !== 0 && c.sim.state.seats[r.fromSeat]?.id !== c.seatId)
-        .map((r) => {
+      asked: this.asks(view.requests).map((r) => {
           const from = c.sim.state.seats[r.fromSeat];
           const by = r.forChair ? whoHolds(view, r.forChair) : (from?.name ?? 'Somebody');
           return { id: r.id, chair: r.chair, text: `${by} ${ASK_WORDS[r.ask].ask}${r.ask === 'money' ? '' : ` ${placeName(c, r.target)}`}`, at: r.ask === 'money' ? null : r.target };

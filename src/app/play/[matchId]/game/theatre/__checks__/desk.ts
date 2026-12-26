@@ -8,6 +8,7 @@ import { AIM_IDS, CHAIR_AIR, CHAIR_SPECIAL, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_
 import { Simulation, type LocalCommand } from '@/engine';
 import { LocalAIDriver } from '@/engine/ai/LocalAIDriver';
 import { compareCommands, type GameCommand } from '@/shared/types';
+import { toggleMuted } from '@/lib/muted';
 import { hasCrisisIcon } from '@/app/components/icons/CrisisIcon';
 import { gateCommand } from '../../roleGate';
 import { CHAIR_DECKS, FIRST_PANEL, type PanelKind } from '../decks';
@@ -291,6 +292,34 @@ check(movedShares([25, 25, 25, 25, 0, 0], 0, 1) === null && movedShares([20, 20,
   const rows = panelOf(crisisFor(sim, 'me', CHAIR_AIR, { x: 10, y: 10 })!, 'cabinet').rows;
   const can = rows.flatMap((r) => (r.acts ?? []).flatMap((a) => (a.act.do === 'mute' ? [a.act.name] : []))).sort();
   check(can.join() === 'Ben,Cho,Dee,Eli', `who can be muted: ${can.join()}`);
+}
+
+// What a friend asks stands on the screen and rings; once he is muted it does neither.
+{
+  const people = [
+    { id: 'me', name: 'Ann', countryId: DEF.sides[0].countryId, chairs: CHAIR_AIR },
+    { id: 'p2', name: 'Ben', countryId: DEF.sides[0].countryId, chairs: CHAIR_NAVY },
+  ];
+  const sim = new Simulation(matchConfigFor({ def: DEF, matchId: 'ASK', matchSeed: 1, tickRateHz: 20, inputDelayTicks: 1, people }));
+  let rang = 0;
+  const desk = new CrisisDesk({ sim, seatId: 'me', issue: () => true, notice: () => {}, refuse: () => {}, place: () => {}, look: () => ({ x: 10, y: 10 }), goTo: () => {}, cue: (what) => void (what === 'request' && rang++) });
+  const ask = (seq: number) => {
+    sim.step([{ type: 'ASK_CHAIR', chair: CHAIR_AIR, ask: seq ? 'cover' : 'strike', target: { x: 120, y: 60 }, playerId: 'p2', tick: sim.state.tick + 1, seq } as GameCommand]);
+    desk.afterStep(false, 20);
+  };
+  ask(0);
+  check(desk.hud()!.asked.length === 1 && rang === 1, `a friend asks: ${desk.hud()!.asked.length} on the screen, rang ${rang}`);
+  // The list of the muted lives in the browser.
+  const page = globalThis as { window?: unknown };
+  const kept = new Map<string, string>();
+  page.window = { localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) }, addEventListener: () => {} };
+  toggleMuted('Ben');
+  check(desk.hud()!.asked.length === 0, 'a muted friend still asks on the screen');
+  for (let i = 0; i < 1_300; i++) sim.step([]);
+  ask(1);
+  check(desk.now()!.view.requests.length === 1 && desk.hud()!.asked.length === 0 && rang === 1, 'a muted friend still rings');
+  toggleMuted('Ben');
+  delete page.window;
 }
 
 // A list keeps its order while it is open; with a weapon in hand it begins with what that weapon reaches.

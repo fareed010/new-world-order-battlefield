@@ -79,6 +79,9 @@ export interface NavalAnchors extends UnitAnchors {
   readonly wake?: readonly Readonly<Vector3>[];
 }
 
+/** A ship or launcher the side only knows the last place of (World Crisis) is drawn see-through: this share of it when it was just seen, and before it is forgotten. */
+const LAST_SEEN = { fresh: 0.8, old: 0.5, ticks: 1800 } as const;
+
 /** What a player's country paints and builds its machines like. */
 interface Nation {
   camo: number;
@@ -121,6 +124,8 @@ export class Units implements UnitVisuals {
   private readonly shared: SharedUniforms;
   private readonly batches = new Map<string, UnitBatch>();
   private readonly held = new Map<EntityId, Held>();
+  /** Those last seen somewhere, by the same ids; never among the held, which stand for units in sight. */
+  private readonly lastSeen = new Map<EntityId, Held>();
   private readonly anchorsOf = new Map<string, NavalAnchors>();
   private readonly sizes = new Map<string, { radius: number; height: number }>();
   private readonly teams = new Map<string, number>();
@@ -357,6 +362,7 @@ export class Units implements UnitVisuals {
       h.light = 0.3 + night * 0.25 + blink * 0.45;
       h.batch.add(h, this.detail(eye), seen);
     }
+    this.remember(frame, night);
     for (const d of frame.fx.deaths) {
       if (d.size === 'large' || this.mourned.has(d)) continue;
       this.mourned.add(d);
@@ -380,6 +386,42 @@ export class Units implements UnitVisuals {
     for (const b of this.batches.values()) b.flush();
     this.debris.update(frame);
     if (this.frameNo % FORGET_FRAMES === 0) for (const [id, h] of this.held) if (this.frameNo - h.rig.seenFrame > FORGET_FRAMES) this.held.delete(id);
+  }
+
+  /**
+   * Ships and launchers out of sight, as the side has them in its books. Everything drawn comes from the books and nothing from the
+   * unit itself: a false launcher looks like a real one, and how it really stands or where it went stays unknown.
+   */
+  private remember(frame: Frame, night: number): void {
+    const { theatre } = frame;
+    if (!theatre) return;
+    const { terrain } = this.ctx;
+    const ownerId = frame.state.players[1 - theatre.side].id;
+    for (const c of theatre.contacts) {
+      if (!MODELS[c.typeId] || frame.seesPoint(c.x + 0.5, c.y + 0.5) || this.held.get(c.id)?.rig.seenFrame === this.frameNo) continue;
+      const fresh = 1 - (frame.state.tick - c.tick) / LAST_SEEN.ticks;
+      if (fresh <= 0) continue;
+      let h = this.lastSeen.get(c.id);
+      if (!h) this.lastSeen.set(c.id, (h = this.stand(c.id, c.typeId, ownerId, 1, frame)));
+      const { rig } = h;
+      const { pose, model } = rig;
+      rig.seenFrame = this.frameNo;
+      pose.x = c.x + 0.5;
+      pose.z = c.y + 0.5;
+      pose.y = Math.max(terrain.waterLevel, terrain.heightAt(pose.x, pose.z));
+      pose.yaw = (c.x * 7 + c.y * 13) % (2 * Math.PI);
+      h.grow = model.motion === 'foot' ? this.grown.foot : this.grown.machine;
+      const seen = this.inPicture(h);
+      if (seen === null) continue;
+      h.foe = true;
+      h.nation = this.nation(ownerId, frame).camo;
+      h.team = this.team(frame.colorOf(ownerId));
+      h.damage = 1 - c.hpPct / 100;
+      h.light = 0.2 + night * 0.2;
+      h.shown = LAST_SEEN.old + (LAST_SEEN.fresh - LAST_SEEN.old) * fresh;
+      h.batch.add(h, this.detail(this.ctx.camera.position), seen);
+    }
+    if (this.frameNo % FORGET_FRAMES === 0) for (const [id, h] of this.lastSeen) if (this.frameNo - h.rig.seenFrame > FORGET_FRAMES) this.lastSeen.delete(id);
   }
 
   /** Life size for whoever is among them; larger for whoever looks down. The climb of the camera and the time since the change both ease it, so nothing jumps. */
@@ -649,8 +691,7 @@ export class Units implements UnitVisuals {
     let h = this.held.get(e.id);
     // A unit that comes back into sight starts afresh where it is now, not where it was lost.
     if (!h || h.rig.seenFrame < this.frameNo - 1) {
-      const batch = this.batch(e.typeId, this.nation(e.ownerId, frame).army);
-      h = { id: e.id, ownerId: e.ownerId, typeId: e.typeId, foe: false, batch, x: 0, z: 0, hp: e.hp, flared: -100, looks: 0, tooNear: false, landing: batch.model.motion === 'helicopter' ? new Landing() : null, march: batch.model.motion === 'foot' ? new March() : null, rig: new UnitRig(batch.model, e.id), team: 0, nation: 0, damage: 0, load: 0, light: 0, inside: false, grow: 1, lift: 0, shown: 1 };
+      h = this.stand(e.id, e.typeId, e.ownerId, e.hp, frame);
       this.held.set(e.id, h);
     }
     if (h.ownerId !== e.ownerId) {
@@ -658,6 +699,12 @@ export class Units implements UnitVisuals {
       h.batch = this.batch(e.typeId, this.nation(e.ownerId, frame).army);
     }
     return h;
+  }
+
+  private stand(id: EntityId, typeId: string, ownerId: PlayerId, hp: number, frame: Frame): Held {
+    const batch = this.batch(typeId, this.nation(ownerId, frame).army);
+    const { motion } = batch.model;
+    return { id, ownerId, typeId, foe: false, batch, x: 0, z: 0, hp, flared: -100, looks: 0, tooNear: false, landing: motion === 'helicopter' ? new Landing() : null, march: motion === 'foot' ? new March() : null, rig: new UnitRig(batch.model, id), team: 0, nation: 0, damage: 0, load: 0, light: 0, inside: false, grow: 1, lift: 0, shown: 1 };
   }
 
   private team(color: string): number {
@@ -682,6 +729,7 @@ export class Units implements UnitVisuals {
     this.debris.dispose();
     this.flares.dispose();
     this.held.clear();
+    this.lastSeen.clear();
     this.shared.noise.dispose();
   }
 }

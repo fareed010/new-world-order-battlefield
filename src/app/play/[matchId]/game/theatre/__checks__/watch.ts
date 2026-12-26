@@ -122,5 +122,27 @@ check(hidden > 1_000 && hurt > 50, `too little was seen: ${hidden} bases, ${hurt
   check(ms - from > 4_000 && ms - from < 6_000, `the camera stays ${ms - from} ms on the blow`);
 }
 
+// Riding along: with a drone from the first moment, over the target at the end, and never a jump between.
+{
+  const T = 256;
+  const f = { id: 6, side: 0, kind: 'drone', count: 6, target: { x: 100, y: 50 }, phase: 'out', legStart: 0, legEnd: 1_200, x0: 10 * T, y0: 50.5 * T, x1: 100.5 * T, y1: 50.5 * T } as unknown as CrisisFlight;
+  const view = {} as ViewState;
+  const s = new StrikeView({ x: 100.5, y: 50.5 }, [f], 0, true);
+  let was: { x: number; reach: number } | null = null;
+  for (let tick = 0, ms = 0; tick < 1_200; tick += 0.5, ms += 25) {
+    check(s.step(ms, tick, [f], false, view), 'the camera lets go of a drone it rides with');
+    const { x, reach } = view.orbit!;
+    const at = 10 + (90.5 * tick) / 1_200;
+    if (at < 70) check(Math.abs(x - at) < 0.01 && reach < 6, `the camera is ${Math.abs(x - at).toFixed(1)} tiles off the drone, ${reach.toFixed(1)} behind it`);
+    if (was) check(Math.abs(x - was.x) < 0.3 && Math.abs(reach - was.reach) < 0.5, `the camera jumps ${(x - was.x).toFixed(2)} tiles`);
+    was = { x, reach };
+  }
+  check(Math.abs(view.orbit!.x - 100.5) < 0.01, 'at the blow the camera is not on the target');
+  // With reduced motion it stands at the target instead.
+  const still = {} as ViewState;
+  new StrikeView({ x: 100.5, y: 50.5 }, [f], 0, true).step(0, 0, [f], true, still);
+  check(still.orbit!.x === 100.5, 'with reduced motion the camera flies along');
+}
+
 console.log(`watch: ${passed} passed, ${failed} failed (${hidden} bases out of sight, ${hurt} of them hit)`);
 if (failed) process.exit(1);

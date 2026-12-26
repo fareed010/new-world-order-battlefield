@@ -448,7 +448,7 @@ map for your side).
 
 ### World Crisis
 
-World Crisis (the first entry of the main menu) has cards for your chair in place of the build deck. The other keys above stay, except those for Field orders and support powers.
+World Crisis (the first entry of the main menu) has cards for your chair in place of the build deck. The other keys above stay, except those for Field orders and support powers. In a chair without units **V** rides along with a strike of yours, and again goes on to a ship; see-through ships and launchers stand where they were last seen.
 
 | Key | Action |
 |---|---|

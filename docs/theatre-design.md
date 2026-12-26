@@ -600,6 +600,10 @@ attack at a third of that, so a war never stands still. The slowest weapon is se
 - Results: reason in one sentence, both wills with what each side lost them to, one best number per chair, `Again` and `Change sides`.
 - The 2D renderer draws flights as marks, contacts, and batteries' ranges on selection; nothing more.
 
+- `V` in a chair that has no unit picked rides along with an own strike in the air (the person's own first), to the blow; `V` again goes on to a ship. Ground, Navy and Special get their units first. With reduced motion the camera waits at the target.
+- Enemy ships and launchers out of sight stand see-through where they were last known, for 90 s. They are drawn from `contacts` alone, so a decoy looks like the real thing.
+- What a muted person asks of a chair is neither shown nor heard. Only units a chair commands are reported ready to it.
+
 ## 18. Picture and sound
 
 Loop 128 draws from `theatreView`: flights (height: ballistic a high arc, jets 6 units, cruise and drones 1.5, from `phase`, `legStart`, `legEnd`; `count` bodies in formation, at most 24), trails, interceptions, impacts, the units and structures of section 8, minefields, merchant ships on lanes, zone borders, and the wide theatre view. Extra budget inside the contract's: 60 draw calls and

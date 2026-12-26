@@ -223,7 +223,7 @@ function worker(i: number): Promise<Result[]> {
 function report(results: readonly Result[]): void {
   const full = results.filter((r) => r.weak < 0);
   const names = getTheatre(THEATRE).sides.map((q) => q.countryId);
-    if (has('each')) for (const r of results) console.log(`${r.seed}${r.weak < 0 ? '' : ` ${names[r.weak]} without ${WITHOUT}`}: ${names[r.winner] ?? 'draw'} by ${r.reason} at ${(r.ticks / 1_200).toFixed(1)} min, will ${r.will.join('/')}, lost ${r.lost.map((l) => l.join(',')).join(' | ')}, launched ${r.launched}, hit ${r.impacts}, hosts ${r.hosts.join('/')}, lost hosts ${r.evicted.join('/')}, pacts ${r.pacts.join('/')}, ${r.aims.join(' ') || 'no aim reached'}`);
+  if (has('each')) for (const r of results) console.log(`${r.seed}${r.weak < 0 ? '' : ` ${names[r.weak]} without ${WITHOUT}`}: ${names[r.winner] ?? 'draw'} by ${r.reason} at ${(r.ticks / 1_200).toFixed(1)} min, will ${r.will.join('/')}, lost ${r.lost.map((l) => l.join(',')).join(' | ')}, launched ${r.launched}, hit ${r.impacts}, hosts ${r.hosts.join('/')}, lost hosts ${r.evicted.join('/')}, pacts ${r.pacts.join('/')}, ${r.aims.join(' ') || 'no aim reached'}`);
   const pct = (n: number, of: number) => `${Math.round((n * 100) / Math.max(1, of))}%`;
   const minutes = full.map((r) => r.ticks / 1_200).sort((a, b) => a - b);
   const count = (keys: readonly string[]) => Object.entries(keys.reduce<Record<string, number>>((m, k) => ({ ...m, [k]: (m[k] ?? 0) + 1 }), {})).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${pct(n, keys.length)}`).join(', ');

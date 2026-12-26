@@ -109,6 +109,8 @@ class Rig implements CameraRig {
   private widened = 0;
   private snapNext = true;
   private orbiting = false;
+  /** Ground under what the camera goes along with, smoothed: it flies on over a ridge instead of jumping. */
+  private under: number | null = null;
   // Eased copy of the logical camera.
   private x = 0;
   private z = 0;
@@ -147,6 +149,7 @@ class Rig implements CameraRig {
       this.flightS = orbit ? FLIGHT_S.toOrbit : FLIGHT_S.fromOrbit;
     }
     this.orbiting = !!orbit;
+    if (!orbit) this.under = null;
     if (snap) this.flight = 1;
     this.mode = mode;
     this.followId = view.followId;
@@ -246,11 +249,13 @@ class Rig implements CameraRig {
   }
 
   /** Round a place at a steady height over it, never through a hill or a building that still stands beside it. */
-  private circle(frame: Frame, { x, z, yaw, reach, rise }: NonNullable<Frame['view']['orbit']>): void {
-    const ground = this.floor(x, z);
+  private circle(frame: Frame, { x, z, yaw, reach, rise, up }: NonNullable<Frame['view']['orbit']>): void {
+    const floor = this.floor(x, z);
+    this.under = up === undefined || this.under === null ? floor : this.under + (floor - this.under) * (1 - Math.exp(-5 * frame.dt));
+    const ground = this.under;
     this.at.set(x + Math.cos(yaw) * reach, ground + rise, z + Math.sin(yaw) * reach);
     this.at.y = Math.max(this.at.y, this.floor(this.at.x, this.at.z) + 1.5, this.overBuildings(frame));
-    this.aimAt(this.ahead.set(x, ground + 0.7, z));
+    this.aimAt(this.ahead.set(x, ground + 0.7 + (up ?? 0), z));
     frame.view.focusX = x;
     frame.view.focusZ = z;
   }

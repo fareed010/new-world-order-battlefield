@@ -988,9 +988,9 @@ interface Placement {
   suggest: { x: number; y: number } | null;
 }
 
-
 /** The chairs that command ships, vehicles and people. */
 const ARMY_CHAIRS = CHAIR_GROUND | CHAIR_NAVY | CHAIR_SPECIAL;
+
 export class GameController {
   readonly sim: Simulation;
   readonly loop: LockstepLoop;
@@ -1242,6 +1242,8 @@ export class GameController {
   private finale: Finale | null = null;
   /** An own strike the camera follows down. */
   private strikeView: StrikeView | null = null;
+  /** The key under way has just ended a ride with a strike. */
+  private leftRide = false;
   private banner: VictoryBanner | null = null;
   private readonly highlightLog: HighlightLog;
   /** Local nation's creditsHarvested once per game second, the last 60 s (the HUD income rate). */
@@ -1405,10 +1407,17 @@ export class GameController {
         const chair = heldChairs(unitDutyOf(this.sim, e))[0];
         return chair ? `the ${CHAIR_SHORT[chair]} chair` : 'another chair';
       },
-      watchStrike: () => {
-        const blow = this.crisis?.nextBlow();
-        if (blow) this.watchStrike(blow);
-        return !!blow;
+      rideStrike: (commands) => {
+        // The Air Forces have launchers to sit in, but what they send is what they want to see.
+        if (commands && (this.roles & ARMY_CHAIRS || !this.crisis)) return false;
+        // The same key again goes on to a ship.
+        const again = this.leftRide || !!this.strikeView?.rides;
+        this.leftRide = false;
+        const ride = again ? null : this.crisis?.nextRide();
+        if (!ride) return false;
+        this.watchStrike(ride, true);
+        this.notice(`You fly along with ${ride.what}`);
+        return true;
       },
       attackers: () => {
         const units = this.liveAttackGroup().filter((e) => this.canCommand(e));
@@ -4468,9 +4477,9 @@ export class GameController {
     else this.flyTo(at);
   }
 
-  private watchStrike({ at, flights }: Blow): void {
+  private watchStrike({ at, flights }: Blow, rides = false): void {
     this.flyTo(at);
-    if (this.views.battle && this.finishTick === null) this.strikeView = new StrikeView({ x: at.x + 0.5, y: at.y + 0.5 }, flights, this.sim.state.tick);
+    if (this.views.battle && this.finishTick === null) this.strikeView = new StrikeView({ x: at.x + 0.5, y: at.y + 0.5 }, flights, this.sim.state.tick, rides);
   }
 
   private stepStrikeView(now: number, still: boolean): void {
@@ -5134,6 +5143,7 @@ export class GameController {
       ev.preventDefault();
       return;
     }
+    this.leftRide = ev.key.toLowerCase() === 'v' && !!this.strikeView?.rides;
     // Any key but the ones that go with another gives the view back; Escape does nothing else.
     if (this.strikeView && !ev.repeat && !['Shift', 'Control', 'Alt', 'Meta'].includes(ev.key)) {
       this.endStrikeView();
@@ -5464,8 +5474,9 @@ export class GameController {
     else this.views.toCommand(at);
   }
 
-  /** The alert that Space goes to: none while the only fight to see is not the one it tells of. */
+  /** The alert that Space goes to: none while it shows a strike, or while the only fight to see is not the one it tells of. */
   private spaceChip(): HudSnapshot['alerts'][number] | null {
+    if (this.crisis?.nextBlow()) return null;
     const chip = spaceAlertTarget(this.hudAlerts());
     const a = chip && this.audio.alerts.find((x) => x.id === chip.id);
     if (!a || a.tileX === null || a.tileY === null || !this.views.battle || this.views.pilot) return chip;

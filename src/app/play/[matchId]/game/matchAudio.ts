@@ -21,6 +21,7 @@ import {
   type Simulation,
 } from '@/engine';
 import type { CountryId, PlayerId } from '@/shared/types';
+import { seatRoles, unitDutyOf } from './roleGate';
 import { applyPct, getCountry, isCountryId } from '@/config/countries';
 import { VETERANCY_RANKS } from '@/config/veterancy';
 import { CRISIS_PRELOAD, MATCH_PRELOAD, getAudio, type ScreenPos } from '@/app/audio/engine';
@@ -903,22 +904,31 @@ export class MatchAudio {
       if (me.unitsLost > prevMe.unitsLost && !me.defeated) fx.push(() => audio.say('unit_lost'));
       if (me.structuresLost > prevMe.structuresLost) fx.push(() => audio.say('structure_lost'));
       if (me.unitsProduced > prevMe.unitsProduced) {
-        const n = me.unitsProduced - prevMe.unitsProduced;
+        let n = me.unitsProduced - prevMe.unitsProduced;
         // Name the unit when one is ready: a new own unit this tick (not one leaving a transport).
         let name: string | undefined;
         let at: { x: number; y: number } | null = null;
-        if (n === 1) {
+        // In a World Crisis each chair hears only of what it commands.
+        const crisis = !!sim.config.theatre;
+        const roles = seatRoles(sim, this.localSeatId);
+        if (n === 1 || crisis) {
+          let mine = 0;
           for (const [id, u] of units) {
             if (u.ownerId !== me.id || this.units.has(id)) continue;
             const ent = sim.getEntity(id);
-            if (!ent) continue;
+            if (!ent || (crisis && !(unitDutyOf(sim, ent) & roles))) continue;
+            mine++;
             name = sim.getUnitDef(ent)?.name;
             at = { x: u.x, y: u.y };
-            break;
+            if (!crisis) break;
           }
+          if (crisis) n = Math.min(n, mine);
         }
-        this.alert('unit_ready', at?.x ?? null, at?.y ?? null, nowMs, name ? `${name} ready` : undefined, n);
-        fx.push(() => audio.say('unit_ready'));
+        if (n > 0) {
+          const one = n === 1 ? at : null;
+          this.alert('unit_ready', one?.x ?? null, one?.y ?? null, nowMs, n === 1 && name ? `${name} ready` : undefined, n);
+          fx.push(() => audio.say('unit_ready'));
+        }
       }
       if (me.superweaponReady && !prevMe.superweaponReady) {
         fx.push(() => audio.say('superweapon_ready'));

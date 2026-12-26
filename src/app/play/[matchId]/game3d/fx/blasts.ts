@@ -30,14 +30,14 @@ export function burstSize(damage: number): number {
   return Math.min(0.5, 0.13 + Math.sqrt(Math.max(0, damage)) * 0.021);
 }
 
+/** A billow larger than that of a blast this size (tiles) shows the grain of its picture: a bigger fire is made of more of them, with dark smoke between. */
+const LARGEST_BILLOW = 1.2;
+
 /**
  * A layered explosion. In the order one sees it: a white flash with fingers of fire shooting out of it, a fireball
  * that swells at once and then climbs while its skin turns to soot, a skirt of dust racing off along the ground, the
  * smoke that the fire leaves behind, and embers drifting down. `s` = fireball radius in tiles.
  */
-/** A billow larger than that of a blast this size (tiles) shows the grain of its picture: a bigger fire is made of more of them, with dark smoke between. */
-const LARGEST_BILLOW = 1.2;
-
 export function explode(st: Stage, x: number, y: number, z: number, s: number, look: BlastLook = {}): void {
   const { debris = 6, scorch = 20, smoke = 1, air = false, earth = false, fireball = true, skirt: dust = 1, sparks = 1 } = look;
   const calm = st.calm ? 0.35 : 1;

@@ -179,8 +179,8 @@ export interface ViewHost {
   ridable(): Entity[];
   /** Who commands this unit, where that is not this seat ("the Navy chair"); null = it is the player's own to drive. */
   commander(e: Readonly<Entity>): string | null;
-  /** Follows an own strike down, if one is near its target; false = there is none. */
-  watchStrike(): boolean;
+  /** Rides along with an own strike in the air; false = there is none, or `commands` and this seat's units are its first ride. */
+  rideStrike(commands: boolean): boolean;
   /** The one-tap ATTACK under way: its units, and where its front is (tiles). */
   attackers(): { units: Entity[]; front: { x: number; y: number } } | null;
   /** Fly the ridden unit to the front, or to `near` when given. */
@@ -620,7 +620,7 @@ export class ViewControl {
     const { x, y } = this.middle();
     const picked = this.host.selectedUnits();
     const commands = this.host.driveable().length > 0;
-    if (!commands && this.host.watchStrike()) return;
+    if ((!commands || !picked.length) && this.host.rideStrike(commands)) return;
     // One unit is a choice; of several the best seat is taken.
     const unit = (picked.length > 1 ? this.seatNear(picked, x, y) : this.bestRide(picked, x, y)) ?? this.firstRide() ?? this.seat(x, y);
     if (!unit) return this.host.notice(commands ? 'No unit to ride yet: train one first' : 'No ship or aircraft of your side to look on from');
