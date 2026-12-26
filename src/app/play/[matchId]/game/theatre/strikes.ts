@@ -68,6 +68,12 @@ export class StrikeWatch {
     return this.orders.length > 0 || this.salvos.length > 0;
   }
 
+  /** His strikes in the order he would look at them: hypersonic missiles before all, then the last he sent. */
+  get favourites(): readonly { flights: ReadonlyMap<number, TilePos> }[] {
+    const latest = [...this.salvos].reverse();
+    return [...latest.filter((s) => s.kind === 'hypersonic'), ...latest.filter((s) => s.kind !== 'hypersonic')];
+  }
+
   /** An order this person gave. */
   order(c: Crisis, cmd: LocalCommand): void {
     const kind = cmd.type === 'LAUNCH' ? (cmd.weapon as FlightKind) : cmd.type === 'USE_POWER' && cmd.powerId === 'hypersonic' ? 'hypersonic' : null;

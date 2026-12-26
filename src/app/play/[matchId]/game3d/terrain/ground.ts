@@ -685,7 +685,10 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           reflectedLight.indirectSpecular *= openness * openness;
         `,
         opaque_fragment: /* glsl */ `
-          outgoingLight = fogOfWar(foreign(outgoingLight, P), tileInfo.r, P);
+          // Where sight ends the shade is ragged, as over the sea.
+          float veil = uMapped * (vnoise(P * 0.55) - 0.5) * 0.3 + uMapped * (vnoise(P * 1.9) - 0.5) * 0.16;
+          float seenHere = tileInfo.r + veil * smoothstep(0.5, 0.62, tileInfo.r) * smoothstep(1.0, 0.88, tileInfo.r);
+          outgoingLight = fogOfWar(foreign(outgoingLight, P), seenHere, P);
           @
         `,
       },

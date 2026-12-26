@@ -16,6 +16,8 @@ const CIRCLE: Readonly<Record<FlightKind, number>> = { drone: 3, cruise: 3, ball
 const ONTO_CIRCLE = 60;
 /** Spent where it strikes; the others come home. */
 export const spent = (kind: FlightKind): boolean => kind === 'drone' || kind === 'cruise' || kind === 'ballistic' || kind === 'hypersonic';
+/** Hits something on the ground when it arrives. */
+export const strikes = (kind: FlightKind): boolean => spent(kind) || kind === 'strike_jet';
 export const arcs = (kind: FlightKind): boolean => kind === 'ballistic' || kind === 'hypersonic';
 
 /** Height of the arc over a leg of `far` tiles; 0 = it flies level. */

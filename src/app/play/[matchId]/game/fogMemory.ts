@@ -9,15 +9,26 @@
  * Own and vision-sharing allied structures are always drawn live, so they are never remembered; a
  * remembered structure whose owner has since become a vision-sharing ally is dropped (backlog M3.3).
  *
+ * In World Crisis the side keeps books of its own (TheatreView.contacts): every base that has stood since the start, and what
+ * its strikes did where nobody looks. There the memory is what the books say.
+ *
  * Client-only presentation state: never feeds back into the simulation.
  */
 
 import { SUBTILES_PER_TILE, Visibility, type Entity, type Simulation } from '@/engine';
+import type { Contact } from '@/engine/theatre/state';
+import { NEVER_HIT_TICK } from '@/engine/constants';
 import type { EntityId, PlayerId } from '@/shared/types';
 import { seesAsOwn } from './relations';
 
 /** Frozen copy of the fields needed to draw a remembered structure. */
 export type RememberedStructure = Readonly<Entity>;
+
+const snapshot = (e: Readonly<Entity>): RememberedStructure =>
+  Object.freeze({ ...e, productionQueue: [], productionSeats: [], path: [], waypoints: [], moveTarget: null, targetId: null, lastFireTargetId: null, load: undefined });
+
+/** Of a place nobody has looked at, no more than what stands there. */
+const unseen = (e: Readonly<Entity>): RememberedStructure => ({ ...snapshot(e), repairing: false, downUntil: undefined });
 
 export class FogMemory {
   private readonly seen = new Map<EntityId, RememberedStructure>();
@@ -62,20 +73,26 @@ export class FogMemory {
       const tx = Math.floor(e.x / SUBTILES_PER_TILE);
       const ty = Math.floor(e.y / SUBTILES_PER_TILE);
       if (!anyVisible(tx, ty, e.tileW, e.tileH)) continue;
-      this.seen.set(
-        e.id,
-        Object.freeze({
-          ...e,
-          productionQueue: [],
-          productionSeats: [],
-          path: [],
-          waypoints: [],
-          moveTarget: null,
-          targetId: null,
-          lastFireTargetId: null,
-        }),
-      );
+      this.seen.set(e.id, snapshot(e));
     }
+    const view = sim.theatreView(this.localNationId);
+    if (view) this.keepBooks(sim, view.contacts, sim.state.players[1 - view.side].id);
+  }
+
+  /** The enemy's structures as the side has them in its books: none that is not there, each as badly hit as it is known to be. */
+  private keepBooks(sim: Simulation, contacts: readonly Contact[], enemyId: PlayerId): void {
+    const known = new Set<EntityId>();
+    for (const c of contacts) {
+      known.add(c.id);
+      const was = this.seen.get(c.id);
+      if (was?.ownerId === enemyId && Math.ceil((was.hp * 100) / was.maxHp) === c.hpPct) continue;
+      // A false launcher has no entity, and ships and launchers are no structures.
+      const e = was ?? sim.getEntity(c.id);
+      if (e?.kind !== 'structure') continue;
+      const hit = was !== undefined && c.hpPct * was.maxHp < was.hp * 100;
+      this.seen.set(c.id, Object.freeze({ ...(was ?? unseen(e)), ownerId: enemyId, hp: Math.max(1, Math.floor((c.hpPct * e.maxHp) / 100)), complete: true, lastHitTick: hit ? c.tick : (was?.lastHitTick ?? NEVER_HIT_TICK), lastFireTick: -1 }));
+    }
+    for (const [id, m] of this.seen) if (m.ownerId === enemyId && !known.has(id)) this.seen.delete(id);
   }
 
   get(id: EntityId): RememberedStructure | undefined {

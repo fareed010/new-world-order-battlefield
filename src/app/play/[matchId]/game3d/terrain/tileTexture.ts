@@ -10,6 +10,10 @@ import type { Frame, MapState } from '../contract';
 import { ORE_SPENT } from './shading';
 
 const FOG_TARGET = [0, 0.5, 1];
+/** The land of a theatre is on every map: nothing of it is unexplored, only out of sight. */
+const FOG_MAPPED = [0.5, 0.5, 1];
+/** Where an own strike comes down: how far into full sight the ground comes (1 = as if somebody stood there), and over how many tiles. */
+const STRUCK = { light: 0.9, full: 5, reach: 10 } as const;
 /** Seconds for a tile to go from dark to clear. */
 const REVEAL_SECONDS = 0.5;
 
@@ -29,6 +33,9 @@ export class TileTexture {
   private sites: Site[] = [];
   private readonly pixels: Uint8Array;
   private readonly fog: Float32Array;
+  /** What `fog` is on its way to, and room to soften it in. */
+  private readonly goal: Float32Array;
+  private readonly spare: Float32Array;
   private readonly maxOre: number;
   /** 1 where ore lay when the match loaded. */
   private readonly dug: Uint8Array;
@@ -41,6 +48,8 @@ export class TileTexture {
     const n = width * height;
     this.pixels = new Uint8Array(n * 4);
     this.fog = new Float32Array(n);
+    this.goal = new Float32Array(n);
+    this.spare = new Float32Array(n);
     this.cleared = new Uint8Array(n);
     let max = 1;
     for (let i = 0; i < n; i++) {
@@ -77,13 +86,35 @@ export class TileTexture {
     if (fresh) this.sites.push({ x, z: y, w, d: h });
   }
 
+  /** Where the fog is to lie: over the tiles that are out of sight; in a theatre with a soft edge, and lifted where own strikes come down. */
+  private aim({ state, vis, theatre }: Frame): void {
+    const { goal, spare } = this;
+    const { width, height } = state;
+    if (!theatre) {
+      for (let i = 0; i < goal.length; i++) goal[i] = FOG_TARGET[vis[i]];
+      return;
+    }
+    for (let i = 0; i < goal.length; i++) goal[i] = FOG_MAPPED[vis[i]];
+    // Three tiles across and down, each way once.
+    for (let y = 0; y < height; y++) for (let x = 0, i = y * width; x < width; x++, i++) spare[i] = (goal[x ? i - 1 : i] + goal[i] * 2 + goal[x < width - 1 ? i + 1 : i]) / 4;
+    for (let y = 0; y < height; y++) for (let x = 0, i = y * width; x < width; x++, i++) goal[i] = (spare[y ? i - width : i] + spare[i] * 2 + spare[y < height - 1 ? i + width : i]) / 4;
+    for (const p of theatre.struck)
+      for (let y = Math.max(0, Math.floor(p.z - STRUCK.reach)); y < Math.min(height, p.z + STRUCK.reach); y++)
+        for (let x = Math.max(0, Math.floor(p.x - STRUCK.reach)); x < Math.min(width, p.x + STRUCK.reach); x++) {
+          const d = (Math.hypot(x + 0.5 - p.x, y + 0.5 - p.z) - STRUCK.full) / (STRUCK.reach - STRUCK.full);
+          const i = y * width + x;
+          goal[i] = Math.max(goal[i], 0.5 + (STRUCK.light - 0.5) * (1 - Math.min(1, Math.max(0, d))));
+        }
+  }
+
   update(frame: Frame): void {
-    const { state, vis } = frame;
-    const { pixels, fog, maxOre } = this;
+    const { state } = frame;
+    const { pixels, fog, goal, maxOre } = this;
     const newTick = state.tick !== this.tick;
     if (newTick) {
       this.tick = state.tick;
       this.settled = false;
+      this.aim(frame);
       const { ore } = state;
       for (let i = 0; i < ore.length; i++) pixels[i * 4 + 1] = this.dug[i] ? ORE_SPENT + Math.min(255 - ORE_SPENT, Math.ceil((ore[i] * (255 - ORE_SPENT)) / maxOre)) : 0;
       // Only buildings this nation knows of: a hole in the woods must not give away a hidden one.
@@ -95,7 +126,7 @@ export class TileTexture {
     this.started = true;
     let moving = false;
     for (let i = 0; i < fog.length; i++) {
-      const target = FOG_TARGET[vis[i]];
+      const target = goal[i];
       const gap = target - fog[i];
       if (gap === 0) continue;
       if (Math.abs(gap) <= step) fog[i] = target;

@@ -7,6 +7,7 @@ import type { FlightKind, GrantLevel, TheatreDefinition } from '@/config/theatre
 import type { Simulation } from '@/engine';
 import type { TheatreNews } from '@/engine/theatre/news';
 import type { EntityId, PlayerId, TilePos } from '@/shared/types';
+import { lastLeg, strikes } from './flightPath';
 
 /** A group in the air. Its place is worked out from the leg it flies (flightPath.ts). */
 export interface CrisisFlight {
@@ -57,6 +58,17 @@ export interface Crew {
   readonly untilTick: number;
 }
 
+/** A place an own strike comes down on: for some seconds before and after, the picture of it is taken by what looks after the strike. */
+export interface StruckPlace {
+  /** Its middle, in tiles. */
+  readonly x: number;
+  readonly z: number;
+  readonly fromTick: number;
+  untilTick: number;
+  /** The blow itself, as far as it has fallen; -1 before it. */
+  blowTick: number;
+}
+
 /** What the rules of flights and operations add to the view. A match whose rules have none of it draws none. */
 interface LaterView {
   readonly flights: readonly CrisisFlight[];
@@ -79,24 +91,31 @@ export interface CrisisFrame {
   readonly minefields: readonly Minefield[];
   /** Of the last INTERCEPT_TICKS, against flights the side knows. */
   readonly intercepts: readonly Intercept[];
+  /** Where own strikes come down now: the ground is shown in full light there, with nothing on it that the side does not know of. */
+  readonly struck: readonly StruckPlace[];
   /** What the side has been told lately. */
   readonly news: readonly TheatreNews[];
 }
 
 export const INTERCEPT_TICKS = 40;
+/** Ticks before and after an own blow for which its place is in the light. */
+const STRUCK = { before: 110, after: 260 } as const;
 const NONE: readonly never[] = [];
 
 export class CrisisLists {
   /** The tick at which each flight was last known to the local side. */
   private readonly known = new Map<number, number>();
+  private readonly places = new Map<string, StruckPlace>();
+  private newsTick = -1;
 
   read(sim: Simulation, nationId: PlayerId): CrisisFrame | null {
     const view: (NonNullable<ReturnType<Simulation['theatreView']>> & Partial<LaterView>) | null = sim.theatreView(nationId);
     if (!view) return null;
-    const queries: Simulation & Partial<LaterQueries> = sim;
     const flights = view.flights ?? NONE;
     for (const f of flights) this.known.set(f.id, view.tick);
     for (const [id, tick] of this.known) if (view.tick - tick > INTERCEPT_TICKS) this.known.delete(id);
+    this.strikes(flights, view.news, view.side, view.tick);
+    const queries: Simulation & Partial<LaterQueries> = sim;
     return {
       def: view.def,
       side: view.side,
@@ -105,9 +124,27 @@ export class CrisisLists {
       flights,
       contacts: view.contacts ?? NONE,
       crews: view.crews ?? NONE,
+      struck: [...this.places.values()].filter((p) => p.fromTick <= view.tick),
       news: view.news,
       minefields: view.minefields ?? NONE,
       intercepts: queries.getIntercepts?.(view.tick - INTERCEPT_TICKS).filter((i) => this.known.has(i.flightId)) ?? NONE,
     };
+  }
+
+  private strikes(flights: readonly CrisisFlight[], news: readonly TheatreNews[], side: number, tick: number): void {
+    const { places } = this;
+    for (const f of flights) {
+      if (f.side !== side || f.phase !== 'out' || !strikes(f.kind) || !lastLeg(f)) continue;
+      const key = `${f.target.x}/${f.target.y}`;
+      const p = places.get(key);
+      if (p) p.untilTick = Math.max(p.untilTick, f.legEnd + STRUCK.after);
+      else places.set(key, { x: f.target.x + 0.5, z: f.target.y + 0.5, fromTick: f.legEnd - STRUCK.before, untilTick: f.legEnd + STRUCK.after, blowTick: -1 });
+    }
+    for (const n of news) {
+      if (n.kind !== 'impact' || n.side !== side || n.tick <= this.newsTick || n.x === undefined || n.y === undefined) continue;
+      for (const p of places.values()) if (Math.hypot(p.x - n.x - 0.5, p.z - n.y - 0.5) < 2) p.blowTick = n.tick;
+    }
+    this.newsTick = tick;
+    for (const [key, p] of places) if (tick > p.untilTick) places.delete(key);
   }
 }

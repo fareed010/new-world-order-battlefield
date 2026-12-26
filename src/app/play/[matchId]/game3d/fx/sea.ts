@@ -315,10 +315,15 @@ export class SeaLanes {
     this.ringAt = st.now + 1;
     for (const c of theatre.contacts) {
       const fresh = 1 - (tick - c.tick) / CONTACT_TICKS;
-      if (fresh > 0) st.marks.add(TARGET, st.now, c.x + 0.5, c.y + 0.5, 0.95, 1.7, 2.6, 0.9, 0.2, 0.25 + 0.75 * fresh);
+      // A building that is known stands there to be seen.
+      if (fresh > 0 && !this.stands(frame, c.typeId)) st.marks.add(TARGET, st.now, c.x + 0.5, c.y + 0.5, 0.95, 1.7, 2.6, 0.9, 0.2, 0.25 + 0.75 * fresh);
     }
     for (const c of theatre.crews) st.marks.add(TARGET, st.now, c.x + 0.5, c.y + 0.5, 0.8, 1.5, 0.4, 2.2, 1, 0.9);
     for (const f of theatre.minefields) st.marks.add(BORDER, st.now, f.x + 0.5, f.y + 0.5, 2, 2, f.side === theatre.side ? 0.5 : 2.6, f.side === theatre.side ? 1.3 : 0.4, f.side === theatre.side ? 1.7 : 0.2, 0.6);
+  }
+
+  private stands({ state }: Frame, typeId: string): boolean {
+    return state.players.some((p) => p.techTree.structures[typeId] !== undefined);
   }
 
   dispose(): void {

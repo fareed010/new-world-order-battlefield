@@ -3,7 +3,7 @@
 import NationEmblem from '@/app/components/NationEmblem';
 import { nationAccent } from '@/app/theme/nations';
 import { getCountry } from '@/config/countries';
-import { WATCH_S, type CrisisHud } from '../../game/theatre/desk';
+import type { CrisisHud } from '../../game/theatre/desk';
 import { Figure, HudButton, HudFact, HudLabel, KeyCap, Meter, STRIP, clock, edge } from '../ui';
 
 type Aim = NonNullable<CrisisHud['aim'] | CrisisHud['foeAim']>;
@@ -73,7 +73,6 @@ const ROW = 'hud-note flex w-full items-center gap-2 text-left pointer-coarse:mi
 /** What is on its way, to the own side and from it: what, how many, where and how soon; and what became of the last own strikes. A press goes there. */
 export function Incoming({ crisis, onGo }: { crisis: CrisisHud; onGo: (at: { x: number; y: number }) => void }) {
   if (!crisis.incoming.length && !crisis.outgoing.length && !crisis.reports.length) return null;
-  const watch = crisis.outgoing[0]?.seconds <= WATCH_S;
   return (
     <ul aria-label="Strikes" className="flex w-full flex-col gap-0.5 short:[&>li:nth-child(n+2)]:hidden">
       {[...crisis.reports].reverse().map((r) => (
@@ -98,14 +97,14 @@ export function Incoming({ crisis, onGo }: { crisis: CrisisHud; onGo: (at: { x: 
           </button>
         </li>
       ))}
-      {crisis.outgoing.map((f, i) => (
+      {crisis.outgoing.map((f) => (
         <li key={f.id}>
-          <button type="button" onClick={() => onGo(f.at)} aria-keyshortcuts={i === 0 ? 'Space' : undefined} className={ROW} style={edge('var(--ok)')}>
+          <button type="button" onClick={() => onGo(f.at)} aria-keyshortcuts={f.watch ? 'Space' : undefined} className={ROW} style={edge('var(--ok)')}>
             <HudLabel tone="ok" className="shrink-0">
               {f.what}
             </HudLabel>
             <span className="min-w-0 flex-1 truncate">to {f.place}</span>
-            {i === 0 && watch && (
+            {f.watch && (
               <span className="flex shrink-0 items-center gap-1.5">
                 <HudLabel>Watch</HudLabel>
                 <KeyCap k="Space" />

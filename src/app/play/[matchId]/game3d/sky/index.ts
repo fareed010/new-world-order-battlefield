@@ -177,6 +177,8 @@ class DaySky implements Module3D {
   private time = 0;
   /** How far the night is lifted for the view from above, 0..1. */
   private lift = 0;
+  /** How far the night is lifted for a strike that is watched. */
+  private watched = 0;
   private turn = false;
   /** The machine is slow: small shadow maps, every other frame. */
   private lean = false;
@@ -373,6 +375,8 @@ class DaySky implements Module3D {
     if (!frame.reducedMotion) this.time += dt;
     // A commander reads the whole field at a glance, by night too: the light from above is lifted.
     const { env } = this.ctx;
+    const extra = view.mode === 'command' ? (view.orbit?.light ?? 0) * (1 - env.daylight) : 0;
+    this.watched += (extra - this.watched) * (frame.reducedMotion ? 1 : 1 - Math.exp(-3 * dt));
     this.lift += ((view.mode === 'command' ? 1 - env.daylight : 0) - this.lift) * (frame.reducedMotion ? 1 : 1 - Math.exp(-3 * dt));
 
     const space = MathUtils.clamp(view.globeBlend, 0, 1);
@@ -409,6 +413,7 @@ class DaySky implements Module3D {
     const { exposure, sky } = meter(this.open, env.daylight, this.shut, 1 - this.mist.amount, space, this.metered);
     // Snow throws back all the light there is. The air pass dims it by moonlight; without that pass the lens has to.
     this.ctx.renderer.toneMappingExposure = this.air ? exposure : exposure * MathUtils.lerp(1, SNOW_LENS, weather.lying * (1 - env.daylight) * (1 - space));
+    this.ctx.renderer.toneMappingExposure *= 1 + this.watched;
     if (sky > 1) {
       this.ctx.scene.environmentIntensity *= sky;
       this.openLight(night);

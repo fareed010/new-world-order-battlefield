@@ -268,7 +268,7 @@ export class Mist {
     this.drift.set(time * env.windX * 0.35, time * env.windZ * 0.35);
   }
 
-  private reveal({ state, vis, dt }: Frame): void {
+  private reveal({ state, vis, dt, theatre }: Frame): void {
     if (state.tick !== this.tick) {
       this.tick = state.tick;
       this.settled = false;
@@ -280,7 +280,8 @@ export class Mist {
     let moving = false;
     let changed = false;
     for (let i = 0; i < level.length; i++) {
-      const gap = SEEN[vis[i]] - level[i];
+      // The land of a theatre is on every map: nothing of it is unexplored.
+      const gap = SEEN[theatre && !vis[i] ? 1 : vis[i]] - level[i];
       if (gap === 0) continue;
       changed = true;
       if (Math.abs(gap) <= step) level[i] += gap;

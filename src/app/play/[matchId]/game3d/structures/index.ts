@@ -48,6 +48,13 @@ const TICKS_PER_SECOND = 20;
 /** The doors start to open this long before a unit is finished. */
 const DOORS_AHEAD_S = 1.2;
 
+/** How far a building out of sight is drained of light and colour: in any match, in a theatre, and there while an own strike comes down on it. */
+const DIMMED = { plain: 1, theatre: 0.6, struck: 0.12 } as const;
+/** A place that was hit out of sight goes on burning in the picture for so many ticks after the last blow. */
+const BURNS_TICKS = 1200;
+/** Tiles from the middle of a blow within which a building was meant. */
+const STRUCK_REACH = 3.5;
+
 /** Damage from which the holes smoke, and from which they burn. */
 const SMOKE_AT = 0.34;
 const FIRE_AT = 0.42;
@@ -409,18 +416,21 @@ export class Structures implements StructureVisuals {
   }
 
   private remembered(e: Readonly<Entity>, frame: Frame): void {
+    const fresh = !this.buildings.has(e.id);
     const b = this.track(e, frame);
     const { look } = b;
     b.live = false;
     b.seenS = 0;
     look.damage = 1 - clamp01(e.hp / Math.max(1, e.maxHp));
-    look.dim = 1;
+    const place = frame.theatre?.struck.find((p) => Math.hypot(p.x - b.x, p.z - b.z) < STRUCK_REACH);
+    const dim = !frame.theatre ? DIMMED.plain : place ? DIMMED.struck : DIMMED.theatre;
+    look.dim = fresh ? dim : ease(look.dim, dim, 1 - Math.exp(-frame.dt * 2.5));
     look.light = 0;
     look.recoil = b.type === 'superweapon_site' ? -1 : 0;
     look.line = e.complete || e.buildTimeTicks <= 0 ? BUILT : 0.03 + (e.constructionProgress / e.buildTimeTicks) * this.houses[b.type].height(look.style);
     this.wound(b, 0);
     this.earth.keep(b, frame);
-    this.draw(b, frame);
+    if (this.draw(b, frame) && frame.theatre && frame.state.tick - e.lastHitTick < BURNS_TICKS) this.fumes(b, e, frame);
   }
 
   /** Put a building in its batch; false when it is out of view. */
@@ -638,7 +648,7 @@ export class Structures implements StructureVisuals {
     this.crane.add(this.matrix.makeTranslation(b.x - b.w / 2 + 0.2, b.y, b.z - b.d / 2 + 0.2), look, false);
   }
 
-  private fumes(b: Building, e: Entity, frame: Frame): void {
+  private fumes(b: Building, e: Readonly<Entity>, frame: Frame): void {
     if (this.at.set(b.x, b.y, b.z).distanceTo(frame.camera.position) > SMOKE_RANGE) return;
     const batch = this.houses[b.type].full;
     const { look } = b;
@@ -679,7 +689,9 @@ export class Structures implements StructureVisuals {
     const e = frame.sim.getEntity(b.id);
     const dead = !e || e.hp <= 0;
     // Only what was in plain sight and is still in sight may be seen falling.
-    if (dead && b.live && frame.seesPoint(b.x, b.z)) this.ruins.add(b, frame);
+    // An own strike that took down what stood out of sight is known to have done so.
+    const razed = !b.live && !!frame.theatre?.struck.some((p) => p.blowTick >= 0 && Math.hypot(p.x - b.x, p.z - b.z) < STRUCK_REACH);
+    if (dead && (razed || (b.live && frame.seesPoint(b.x, b.z)))) this.ruins.add(b, frame);
     else this.life.forget(b.id);
   }
 

@@ -87,8 +87,8 @@ export interface CrisisHud {
   /** What the armed card asks for and what its place would mean. */
   armed: { label: string; ask: string; lines: { text: string; bad?: boolean }[]; count: number | null; most: number; withOne: { text: string; on: boolean } | null; aimed: boolean } | null;
   incoming: { id: number; what: string; place: string; seconds: number; at: TilePos }[];
-  /** The own side's strikes in the air, the next to arrive first. */
-  outgoing: { id: number; what: string; place: string; seconds: number; at: TilePos }[];
+  /** The own side's strikes in the air: his own that can be watched, then the next to arrive. `watch`: Space follows it down. */
+  outgoing: { id: number; what: string; place: string; seconds: number; at: TilePos; watch: boolean }[];
   /** What became of the last own strikes, and what changed next door: the newest last, each for some seconds. */
   reports: { id: number; text: string; tone: Report['tone']; at: TilePos | null }[];
   /** A war aim was reached. */
@@ -119,7 +119,15 @@ const HOMES: Readonly<Record<number, readonly string[]>> = {
 const JOB_TICKS = 160;
 const KEPT_LINES = 40;
 /** An own strike this near its end can be watched. */
-export const WATCH_S = 9;
+const WATCH_S = 9;
+/** His own hypersonic missile is worth a longer look. */
+const WATCH_HYPERSONIC_S = 20;
+
+/** A strike that can be watched as it comes down. */
+export interface Blow {
+  at: TilePos;
+  flights: readonly FlightView[];
+}
 /** How long the result of a strike and a reached aim stay on the screen. */
 const REPORT_MS = 9_000;
 const BANNER_MS = 7_000;
@@ -229,11 +237,19 @@ export class CrisisDesk {
     for (const role of heldChairs(this.lost)) this.host.issue({ type: 'CLAIM_VACANT_ROLE', role });
   }
 
-  /** The place of the own strike that arrives next, if that is soon enough to wait for. */
-  nextBlow(): TilePos | null {
+  /** The own strike to look at now: this person's before those of the others, if that is soon enough to wait for. */
+  nextBlow(): Blow | null {
     const c = this.now();
     const s = c && this.strikes(c, true, 1)[0];
-    return s && s.seconds <= WATCH_S ? s.at : null;
+    if (!c || !s?.watch) return null;
+    const { flights } = c.view;
+    const { kind } = flights.find((f) => f.id === s.id)!;
+    return { at: s.at, flights: flights.filter((f) => f.side === c.side && f.phase === 'out' && f.kind === kind && f.target.x === s.at.x && f.target.y === s.at.y) };
+  }
+
+  /** Everything known to be in the air. */
+  get flights(): readonly FlightView[] {
+    return this.now()?.view.flights ?? [];
   }
 
   run(act: Act): boolean {
@@ -475,22 +491,28 @@ export class CrisisDesk {
     };
   }
 
-  private strikes(c: Crisis, own: boolean, most: number): CrisisHud['incoming'] {
+  private strikes(c: Crisis, own: boolean, most: number): CrisisHud['outgoing'] {
     const { tick } = c.view;
-    const groups = new Map<string, { id: number; kind: FlightKind; count: number; end: number; at: TilePos; foe: Foe | undefined }>();
+    const groups = new Map<string, { id: number; ids: number[]; kind: FlightKind; count: number; end: number; at: TilePos; foe: Foe | undefined }>();
     for (const f of c.view.flights) {
       if (own !== (f.side === c.side) || f.phase !== 'out' || !ATTACKS.includes(f.kind)) continue;
       const key = `${f.kind}/${f.target.x}/${f.target.y}`;
       const g = groups.get(key);
       if (g) {
         g.count += f.count;
+        g.ids.push(f.id);
         g.end = Math.min(g.end, f.legEnd);
-      } else groups.set(key, { id: f.id, kind: f.kind, count: f.count, end: f.legEnd, at: f.target, foe: own ? c.foes.find((e) => e.id === f.targetId) : undefined });
+      } else groups.set(key, { id: f.id, ids: [f.id], kind: f.kind, count: f.count, end: f.legEnd, at: f.target, foe: own ? c.foes.find((e) => e.id === f.targetId) : undefined });
     }
-    return [...groups.values()]
-      .sort((a, b) => a.end - b.end)
+    const mine = own ? this.strikesOut.favourites : [];
+    const soon = (g: { kind: FlightKind; end: number }, his: boolean) => secondsOf(g.end - tick) <= (his && g.kind === 'hypersonic' ? WATCH_HYPERSONIC_S : WATCH_S);
+    const his = (g: { kind: FlightKind; ids: number[] }) => mine.some((s) => g.ids.some((id) => s.flights.has(id)));
+    const list = [...groups.values()].sort((a, b) => a.end - b.end);
+    // His own goes before the rest as soon as it can be watched.
+    const first = mine.map((s) => list.find((g) => soon(g, true) && g.ids.some((id) => s.flights.has(id)))).find((g) => g) ?? list[0];
+    return (first ? [first, ...list.filter((g) => g !== first)] : [])
       .slice(0, most)
-      .map((g) => ({ id: g.id, what: countOf(g.count, g.kind), place: g.foe ? nameOf(c, g.foe) : placeName(c, g.at), seconds: secondsOf(g.end - tick), at: g.at }));
+      .map((g, i) => ({ watch: own && i === 0 && soon(g, his(g)), id: g.id, what: countOf(g.count, g.kind), place: g.foe ? nameOf(c, g.foe) : placeName(c, g.at), seconds: secondsOf(g.end - tick), at: g.at }));
   }
 
   /** The order of the open list, kept while it is open: a row never moves away under the pointer. */

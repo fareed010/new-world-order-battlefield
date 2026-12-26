@@ -54,6 +54,7 @@ import {
 import { AIRLIFT } from '@/config/supportPowers';
 import { WORLD_MAP_ID } from '@/config/maps/catalog';
 import { CLIMB_MS, FINALE_MS, Finale } from './finale';
+import { StrikeView } from './strikeView';
 import { FrameLimit, frameRate } from './frameLimit';
 import { HighlightLog, type Highlights } from './highlights';
 import { VictoryBanner } from './victoryBanner';
@@ -124,7 +125,7 @@ import { damageNumbers } from './graphics';
 import { SeatWatch } from './seatWatch';
 import { UnitMarks } from './unitMarks';
 import { TacMap } from './tacMap';
-import { CrisisDesk, type CrisisHud } from './theatre/desk';
+import { CrisisDesk, type Blow, type CrisisHud } from './theatre/desk';
 import { batterySpot } from './theatre/nextStep';
 import { purseOf } from './theatre/view';
 import { WHEEL_PHRASES, pingName } from './theatre/words';
@@ -1231,6 +1232,8 @@ export class GameController {
   private finishLive = false;
   /** The end of the match in 3D, from the deciding explosion up to the globe. */
   private finale: Finale | null = null;
+  /** An own strike the camera follows down. */
+  private strikeView: StrikeView | null = null;
   private banner: VictoryBanner | null = null;
   private readonly highlightLog: HighlightLog;
   /** Local nation's creditsHarvested once per game second, the last 60 s (the HUD income rate). */
@@ -2298,6 +2301,7 @@ export class GameController {
     this.updateCursor(orderHover);
     this.views.frame(now, dt, this.loop.renderAlpha);
     if (battle) this.finale?.step(now, battle.view);
+    this.stepStrikeView(now, reducedMotion);
     const powerGhost = this.powerGhost();
     const input: RenderInput = {
       ctx,
@@ -2340,7 +2344,7 @@ export class GameController {
         drawCrossingNames(ctx, this.dpr, this.cam, this.crossings, 1, { x: pilot.drive.x, y: pilot.drive.z, markAt: (x, y, up, out) => battle.markAt(x, y, up, out) });
         if (!this.views.mourning) drawMapEvents(ctx, this.dpr, this.cam, this.sim, this.localNationId, { x: pilot.drive.x, y: pilot.drive.z }, this.rideBoxes(now));
       }
-      else if (this.views.commanding && !this.finalePlaying) renderOverlay(input);
+      else if (this.views.commanding && !this.finalePlaying && !this.strikeView) renderOverlay(input);
       else {
         ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
         ctx.clearRect(0, 0, this.cam.viewW, this.cam.viewH);
@@ -2348,7 +2352,7 @@ export class GameController {
           this.banner?.draw(ctx, (out) => battle.earthSeat(out), { w: this.cam.viewW, h: this.cam.viewH, nowMs: reducedMotion ? 0 : now, spread: this.finale.spread(now), won: this.finale.won });
         }
       }
-      if (!this.views.commanding || this.finalePlaying) return;
+      if (!this.views.commanding || this.finalePlaying || this.strikeView) return;
     } else renderFrame(input);
     if (!battle && !this.artReady) {
       this.artWaitFrom ??= now;
@@ -4415,8 +4419,35 @@ export class GameController {
     return { x: Math.max(0, Math.min(width - 1, t.x)), y: Math.max(0, Math.min(height - 1, t.y)) };
   }
 
-  /** The view goes to a place on the battlefield, down from the map of the theatre too. */
+  /** Where the HUD points: an own strike about to fall there is followed down. */
   lookAt(at: TilePos): void {
+    const blow = this.crisis?.nextBlow();
+    if (blow && blow.at.x === at.x && blow.at.y === at.y) this.watchStrike(blow);
+    else this.flyTo(at);
+  }
+
+  private watchStrike({ at, flights }: Blow): void {
+    this.flyTo(at);
+    if (this.views.battle && this.finishTick === null) this.strikeView = new StrikeView({ x: at.x + 0.5, y: at.y + 0.5 }, flights, this.sim.state.tick);
+  }
+
+  private stepStrikeView(now: number, still: boolean): void {
+    const { battle, pilot } = this.views;
+    if (!this.strikeView) return;
+    const on = !!battle && !pilot && this.finishTick === null && this.strikeView.step(now, this.sim.state.tick - 1 + this.loop.renderAlpha, this.crisis?.flights ?? [], still, battle.view);
+    if (!on) this.endStrikeView();
+  }
+
+  /** The view is the player's again. */
+  private endStrikeView(): void {
+    if (!this.strikeView) return;
+    this.strikeView = null;
+    if (this.views.battle && !this.finale) this.views.battle.view.orbit = null;
+  }
+
+  /** The view goes to a place on the battlefield, down from the map of the theatre too. */
+  private flyTo(at: TilePos): void {
+    this.endStrikeView();
     if (this.views.away) this.views.toCommand({ x: at.x + 0.5, y: at.y + 0.5 });
     else this.centerOnTile(at.x + 0.5, at.y + 0.5);
   }
@@ -4429,7 +4460,7 @@ export class GameController {
 
   /** Shows a place and selects what stands there. */
   private goTo(at: TilePos, ids?: readonly number[]): void {
-    this.lookAt(at);
+    this.flyTo(at);
     if (!ids?.length) return;
     this.selection.clear();
     for (const id of ids) if (this.sim.getEntity(id)) this.selection.add(id);
@@ -4597,6 +4628,7 @@ export class GameController {
   // -------------------------------------------------------------------------
 
   private onMouseDown(ev: MouseEvent): void {
+    this.endStrikeView();
     this.touchInput = false;
     if (this.views.onMouseDown(ev)) {
       this.canvas?.focus();
@@ -4787,6 +4819,7 @@ export class GameController {
 
   private onWheel(ev: WheelEvent): void {
     ev.preventDefault();
+    this.endStrikeView();
     if (this.views.onWheel(ev)) return;
     const now = performance.now();
     if (wheelIntent(ev, now - this.lastWheelPanMs) === 'pan') {
@@ -4841,6 +4874,7 @@ export class GameController {
     ev.preventDefault();
     this.touchInput = true;
     this.canvas?.focus();
+    this.endStrikeView();
     if (this.views.onTouch(ev)) return;
     // A new touch catches a fling (polish loop 68).
     this.fling = null;
@@ -5041,6 +5075,14 @@ export class GameController {
       ev.preventDefault();
       return;
     }
+    // Any key but the ones that go with another gives the view back; Escape does nothing else.
+    if (this.strikeView && !ev.repeat && !['Shift', 'Control', 'Alt', 'Meta'].includes(ev.key)) {
+      this.endStrikeView();
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        return;
+      }
+    }
     // Space / Enter on a focused HUD control activate that control (keyboard users); never also a hotkey.
     if (t && (t.tagName === 'BUTTON' || t.tagName === 'SELECT') && (ev.key === ' ' || ev.key === 'Enter')) return;
     // On a unit the number keys give the squad its orders, or pick build cards while those are up.
@@ -5188,7 +5230,7 @@ export class GameController {
       // A map ping newer than that alert wins (playtest 10: an ally's ping off-screen could not be found).
       const blow = this.crisis?.nextBlow();
       if (blow) {
-        this.lookAt(blow);
+        this.watchStrike(blow);
         ev.preventDefault();
         return;
       }

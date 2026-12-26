@@ -52,6 +52,8 @@ export interface SharedUniforms {
   /** The satellite picture of the map, and whether it is one of the real Earth: country nobody has explored shows as it. */
   uMacro: { value: Texture };
   uCharted: { value: number };
+  /** 1 on the land of a theatre, which everybody has a map of: what is out of sight there is in the shade, and no picture. */
+  uMapped: { value: number };
   /** The country round the map, and how many maps wide its picture is; without one, the map's own picture. */
   uAround: { value: Texture };
   uAroundSpan: { value: number };
@@ -96,6 +98,7 @@ export function sharedUniforms(width: number, height: number, tiles: Texture, he
     uDaylight: { value: 1 },
     uMacro: { value: macro },
     uCharted: { value: charted ? 1 : 0 },
+    uMapped: { value: 0 },
     uAbroad: { value: abroad },
     uAround: { value: around ?? macro },
     uAroundSpan: { value: around ? AROUND_SPAN : 1 },
@@ -130,6 +133,7 @@ uniform sampler2D uAbroad;
 uniform sampler2D uAround;
 uniform float uAroundSpan;
 uniform float uCharted;
+uniform float uMapped;
 uniform vec4 uRider;
 uniform vec4 uQuarry;
 uniform vec4 uGaze;
@@ -200,6 +204,7 @@ vec3 fogOfWar(vec3 color, float seen, vec2 p, float form) {
   vec3 explored = mix(vec3(grey), color, mix(0.3, 0.72, uAtEyeLevel)) * mix(vec3(0.42, 0.45, 0.5), vec3(0.82, 0.85, 0.89), uAtEyeLevel);
   // From above never darker than what nobody has seen, or a black line would run between the two.
   explored = max(explored, unknown * (1.0 - uAtEyeLevel));
+  if (uMapped > 0.5) explored = mix(vec3(grey), color, 0.74) * mix(vec3(0.56, 0.6, 0.67), vec3(0.82, 0.85, 0.89), uAtEyeLevel);
   color = mix(explored, color, smoothstep(0.55, 0.95, seen));
   return mix(mix(mix(unknown, uMist, uAtEyeLevel), color, smoothstep(0.08, 0.46, seen)), far, beyond);
 }
