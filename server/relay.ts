@@ -71,9 +71,11 @@ import {
   type RoleSeat,
   type RoleSet,
 } from '../src/shared/roles';
+import { QUICK_TEXT, isQuickId } from '../src/shared/talk';
 import { SIM_CONTENT_HASH, matchesContentHash } from '../src/shared/contentHash';
 import { aiDisplayName } from '../src/shared/aiNames';
 import { JOIN_UNTIL_TICK, SEATS_PER_SIDE, getTheatre, matchConfigFor, validShares, type TheatreDefinition } from '../src/config/theatre';
+import { filterWords } from './wordFilter';
 import { CRISIS_GRACE_MS, CRISIS_LAST_GRACE_DROP, CRISIS_STALL_MS, crisisSettings, crisisTheatre, isTheatreMap, settleChairs, sideFor } from './crisis';
 import { DEFAULT_MAP_ID, getMapCatalogEntry, isMapId } from '../src/config/maps/catalog';
 import {
@@ -150,6 +152,7 @@ import {
   type Tick,
   type TickMsg,
   type ChatChannel,
+  MAP_MARKS,
   MAP_PING_MAX_COORD,
 } from '../src/shared/types';
 
@@ -1306,7 +1309,7 @@ export function createRelay(options: RelayOptions): Relay {
    */
   function sanitizeName(name: unknown): string {
     if (typeof name !== 'string') return 'Commander';
-    const clean = stripInvisible(name)
+    const clean = filterWords(stripInvisible(name))
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 24)
@@ -1487,7 +1490,7 @@ export function createRelay(options: RelayOptions): Relay {
    */
   function sanitizeChat(text: unknown): string {
     if (typeof text !== 'string') return '';
-    const clean = stripInvisible(text).replace(/\s+/g, ' ').trim().slice(0, CHAT_MAX_LENGTH).trim();
+    const clean = filterWords(stripInvisible(text)).replace(/\s+/g, ' ').trim().slice(0, CHAT_MAX_LENGTH).trim();
     return /[\p{L}\p{N}\p{P}\p{S}]/u.test(clean) ? clean : '';
   }
 
@@ -1550,6 +1553,18 @@ export function createRelay(options: RelayOptions): Relay {
       if (own === null) return 'Join a nation first';
       return { channel: 'nation', to: seatsOf([own]) };
     }
+    if (channel === 'presidents' || (typeof channel === 'object' && channel !== null && 'chair' in channel)) {
+      const def = crisisOf(room);
+      if (!def || own === null) return 'That channel exists only in a crisis';
+      // A chair a bot holds has nobody to read the line: only the sender gets it back.
+      if (channel === 'presidents') {
+        if (chairHolder(room, own, ROLE_PRESIDENT) !== me.id) return 'Only a President can write to the other President';
+        return { channel, to: def.sides.flatMap((s) => chairHolder(room, s.countryId, ROLE_PRESIDENT) ?? []) };
+      }
+      const chair: unknown = (channel as { chair: unknown }).chair;
+      if (!isSingleRole(chair, CABINET_ROLES)) return 'chair must be one chair';
+      return { channel: { chair }, to: [me.id, ...[chairHolder(room, own, chair) ?? []].flat()] };
+    }
     if (typeof channel === 'object' && channel !== null && typeof (channel as { to?: unknown }).to === 'string') {
       const target = (channel as { to: string }).to;
       if (own === null) return 'Join a nation first';
@@ -1561,7 +1576,13 @@ export function createRelay(options: RelayOptions): Relay {
       if (!isNation) return `No nation ${target.slice(0, MAX_PAYLOAD_STRING)} in this room`;
       return { channel: { to: target }, to: seatsOf([own, target]) };
     }
-    return "channel must be 'all', 'nation' or {to: countryId}";
+    return "channel must be 'all', 'nation', 'presidents', {to: countryId} or {chair}";
+  }
+
+  /** The person in a chair now, or null when the bots hold it. */
+  function chairHolder(room: Room, countryId: CountryId, chair: number): PlayerId | null {
+    if (room.lobby.phase === 'waiting') return room.lobby.players.find((p) => p.countryId === countryId && (p.roles & chair) !== 0)?.id ?? null;
+    return room.seatRoles?.find((s) => s.kind === 'human' && s.active && s.nation === nationIdOf(countryId) && (s.roles & chair) !== 0)?.id ?? null;
   }
 
   /** Sliding-window limiter shared by chat and map pings: true when one more fits. */
@@ -3421,9 +3442,10 @@ export function createRelay(options: RelayOptions): Relay {
 
     switch (msg.type) {
       case 'CHAT': {
-        const text = sanitizeChat(msg.text);
+        if (msg.quick !== undefined && !isQuickId(msg.quick)) return fail(ws, 'BAD_MESSAGE', 'Unknown phrase');
+        const text = msg.quick !== undefined ? QUICK_TEXT[msg.quick] : sanitizeChat(msg.text);
         if (!text) return;
-        const route = resolveChannel(room, me, msg.channel, 'all');
+        const route = resolveChannel(room, me, msg.channel, crisisOf(room) && me.countryId !== null ? 'nation' : 'all');
         if (typeof route === 'string') return fail(ws, 'BAD_MESSAGE', route);
         if (!withinRate(client.chatTimes, now())) return fail(ws, 'RATE_LIMITED', 'Slow down: too many chat messages');
         return route.to === null ? postChat(room, me.id, text, me.name) : postChat(room, me.id, text, me.name, route.channel, route.to);
@@ -3435,10 +3457,12 @@ export function createRelay(options: RelayOptions): Relay {
         const { x, y } = msg;
         const inRange = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= MAP_PING_MAX_COORD;
         if (!inRange(x) || !inRange(y)) return fail(ws, 'BAD_MESSAGE', `MAP_PING needs integer x, y in 0..${MAP_PING_MAX_COORD}`);
+        const { mark } = msg;
+        if (mark !== undefined && !(MAP_MARKS as readonly unknown[]).includes(mark)) return fail(ws, 'BAD_MESSAGE', 'Unknown mark');
         const route = resolveChannel(room, me, msg.channel, 'nation');
         if (typeof route === 'string') return fail(ws, 'BAD_MESSAGE', route);
         if (!withinRate(client.pingTimes, now())) return fail(ws, 'RATE_LIMITED', 'Slow down: too many map pings');
-        const ping: ServerMessage = { type: 'MAP_PING', fromId: me.id, name: me.name, x, y, channel: route.channel, serverTime: now() };
+        const ping: ServerMessage = { type: 'MAP_PING', fromId: me.id, name: me.name, x, y, channel: route.channel, serverTime: now(), ...(mark !== undefined ? { mark } : {}) };
         return route.to === null ? broadcast(room, ping) : sendTo(room, route.to, ping);
       }
 

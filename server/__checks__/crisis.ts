@@ -11,6 +11,7 @@ import { SIM_CONTENT_HASH } from '../../src/shared/contentHash';
 import { PROTOCOL_VERSION, type GameCommandInput, type LobbyState, type MatchConfig, type ServerMessage, type TickMsg } from '../../src/shared/types';
 import { PARKED_HOLD_MS, createRelay, type Relay, type RelayConnection } from '../relay';
 import { CRISIS_GRACE_MS, CRISIS_STALL_MS } from '../crisis';
+import { filterWords } from '../wordFilter';
 import { SOCKET_OPEN, type RelaySocket } from '../socket';
 
 const TICK_MS = 50;
@@ -367,6 +368,45 @@ test('everybody drops: the match stands still, then a newcomer or one of them ca
   [cem, people[0]].forEach((p) => p.leave());
   w.steps(PARKED_HOLD_MS * 2 + 10_000);
   check(w.relay.roomCount === 0, 'an empty crisis is closed');
+});
+
+test('talk: the own side first, one chair, the two Presidents, ready phrases, marks and no slurs', () => {
+  const w = new World();
+  const { people, code } = crisisRoom(w, ['Ann', 'Ben', 'Cem', 'Dee', 'F4ggot']);
+  const [ann, ben, cem, dee, eve] = people;
+  check(ann.lobby!.players[4].name === '***', 'a call sign is filtered');
+  ann.send({ type: 'CLAIM_ROLES', roles: CHAIR_PRESIDENT });
+  ben.send({ type: 'CLAIM_ROLES', roles: CHAIR_PRESIDENT });
+  start(people);
+  w.steps(1_000);
+  /** Who reads what `from` writes. */
+  const heard = (from: Person, msg: object): string => {
+    people.forEach((p) => (p.chat = []));
+    w.steps(6_000);
+    from.send({ type: 'CHAT', ...msg });
+    return people.map((p) => p.chat.join()).join('|');
+  };
+  check(heard(ann, { text: 'hello' }) === 'hello||hello||hello', 'the own side by default');
+  check(heard(ann, { text: 'hi you fuckers, fire retardant', channel: 'all' }) === Array(5).fill('hi you ***, fire retardant').join('|'), 'everybody, filtered');
+  check(heard(ann, { text: 'boats', channel: { chair: chairs(cem) } }) === 'boats||boats||', 'one chair and the sender');
+  check(heard(ann, { text: 'money', channel: { chair: CHAIR_FINANCE } }) === 'money||||', "a bot's chair: only the sender");
+  check(heard(ann, { text: 'talk', channel: 'presidents' }) === 'talk|talk|||', 'the two Presidents');
+  check(heard(cem, { text: 'talk', channel: 'presidents' }) === '||||' && heard(cem, { text: 'x', channel: { chair: 3 } }) === '||||' && heard(cem, { quick: 'toString' }) === '||||', 'refused');
+  check(cem.errors.join() === 'BAD_MESSAGE,BAD_MESSAGE,BAD_MESSAGE', `with a word why: ${cem.errors}`);
+  check(heard(dee, { text: 'anything', quick: 'careful' }) === '|Save interceptors.||Save interceptors.|', 'a ready phrase has the words of the relay');
+  eve.send({ type: 'MAP_PING', x: 5, y: 6, mark: 'attack' });
+  eve.send({ type: 'MAP_PING', x: 5, y: 6, mark: 'nonsense' });
+  const mark = ann.inbox.filter((m) => m.type === 'MAP_PING').at(-1);
+  check(mark?.type === 'MAP_PING' && mark.mark === 'attack' && !ben.inbox.some((m) => m.type === 'MAP_PING') && eve.errors.join() === 'BAD_MESSAGE', 'marks reach the own side');
+  const late = w.person('Gus');
+  late.ask('JOIN_ROOM', { matchId: code, countryId: 'usa' });
+  check(late.chat.join() === 'hi you ***, fire retardant', `a newcomer reads only what was said to all: ${late.chat}`);
+});
+
+test('the word filter leaves ordinary words alone', () => {
+  const same = ['Scunthorpe', 'rapeseed and fire retardant', 'assassin in the cockpit', 'Pakistan, Japan, Niger, Nigeria', 'attack A 1 now', '2 5 4 @ 3', 'kill it yourself', 'cumulative spices', 'I will find you a base', 'grapes of wrath'];
+  for (const t of same) check(filterWords(t) === t, `${t} -> ${filterWords(t)}`);
+  for (const t of ['fuuuck', 'F.U.C.K', 'r3t4rds!', 'kill yourself', 'b\u00edtch', 'k y s']) check(filterWords(t).startsWith('***'), `${t} passes`);
 });
 
 test('sixteen people, forty comings and goings, two crises at once: every hash and every chair agrees', () => {

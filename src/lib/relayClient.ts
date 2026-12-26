@@ -39,6 +39,7 @@ import {
   type ErrorMsg,
   type GameCommandInput,
   type LobbyState,
+  type MapMark,
   type MapPingMessage,
   type MatchConfig,
   type OpenMatch,
@@ -50,6 +51,7 @@ import {
   type TickMsg,
   type WaitingMsg,
 } from '@/shared/types';
+import type { QuickId } from '@/shared/talk';
 import { SIM_CONTENT_HASH, matchesContentHash } from '@/shared/contentHash';
 
 export type RelayStatus = 'idle' | 'connecting' | 'open' | 'closed';
@@ -1290,6 +1292,13 @@ export class RelayClient {
     this.send(channel === undefined ? { type: 'CHAT', text: t } : { type: 'CHAT', text: t, channel });
   }
 
+  /** A ready phrase (src/shared/talk.ts); it counts as a chat line. */
+  sendQuick(quick: QuickId, channel?: ChatChannel) {
+    this.chatRoom();
+    this.chatSentAt.push(Date.now());
+    this.send({ type: 'CHAT', text: '', quick, ...(channel === undefined ? {} : { channel }) });
+  }
+
   /**
    * How many more chat lines the relay should accept right now (its per-connection limit, mirrored
    * with a jitter margin). Callers that can keep a draft (the match chat input) check this first.
@@ -1301,8 +1310,8 @@ export class RelayClient {
   }
 
   /** In game: a render-only map ping at tile (x, y) (M2.8); default channel 'nation'. */
-  sendMapPing(x: number, y: number, channel?: ChatChannel) {
-    this.send({ type: 'MAP_PING', x: Math.round(x), y: Math.round(y), ...(channel === undefined ? {} : { channel }) });
+  sendMapPing(x: number, y: number, channel?: ChatChannel, mark?: MapMark) {
+    this.send({ type: 'MAP_PING', x: Math.round(x), y: Math.round(y), ...(channel === undefined ? {} : { channel }), ...(mark === undefined ? {} : { mark }) });
   }
 
   private startPing(ws: WebSocket) {

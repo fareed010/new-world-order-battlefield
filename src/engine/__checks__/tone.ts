@@ -8,7 +8,7 @@
  * - Grep: the retired names and phrasings are gone from src/, server/ and docs/. The design and
  *   backlog docs are exempt because they record the rename itself.
  * - Every player-facing config string (countries, superweapons, exclusive units, partner grants,
- *   support powers) avoids inflammatory wording.
+ *   support powers) avoids inflammatory wording; those of World Crisis (src/config/theatre, the ready phrases) more words still.
  */
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -16,6 +16,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BIG_COUNTRIES, COUNTRIES, COUNTRY_IDS, EARLIER_COUNTRIES, PARTNER_GRANTS, getCountryTechTree } from '@/config/countries';
 import { SUPPORT_POWERS } from '@/config/supportPowers';
+import * as theatre from '@/config/theatre';
+import { QUICK_TEXT } from '@/shared/talk';
 import { DOMESTIC_GRANT } from '@/config/blocs';
 import { canonicalJson, fnv1a32 } from '@/shared/contentHash';
 
@@ -57,6 +59,12 @@ const RETIRED = [
 const INFLAMMATORY = [
   'annihilat', 'conscript', 'exterminat', 'genocide', 'guerrilla', 'human wave', 'massacre',
   'nuclear', 'nuke', 'obliterat', 'shred', 'slaughter', 'wipe out', 'tsar',
+];
+
+/** World Crisis plays in a region where people live: its words also name no such weapon, nobody's death, and no operation of our days. */
+const CRISIS_WORDS = [
+  'atomic', 'chemical', 'biological', 'civilian', 'casualt', 'kill', 'epic fury', 'midnight hammer', 'rising lion', 'true promise', 'prosperity guardian',
+  'aspides', 'poseidon archer', 'rough rider', 'inherent resolve', 'iraqi freedom', 'desert storm', 'praying mantis',
 ];
 
 /** Docs that describe the rename itself and so must name the old terms. */
@@ -135,6 +143,22 @@ function checkConfigWording(): void {
   }
 }
 
+function strings(v: unknown, at: string, out: Array<[string, string]>): void {
+  if (typeof v === 'string') out.push([at, v]);
+  else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) strings(x, `${at}.${k}`, out);
+}
+
+function checkCrisisWording(): void {
+  const text: Array<[string, string]> = [];
+  strings({ ...theatre }, 'theatre', text);
+  strings(QUICK_TEXT, 'QUICK_TEXT', text);
+  if (text.length < 200) fail(`too few World Crisis strings scanned (${text.length})`);
+  for (const [where, s] of text) {
+    const lower = s.toLowerCase();
+    for (const bad of [...RETIRED, ...INFLAMMATORY, ...CRISIS_WORDS]) if (lower.includes(bad)) fail(`${where} uses "${bad}": ${s}`);
+  }
+}
+
 function checkGrep(): void {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const root = path.resolve(here, '../../..');
@@ -154,6 +178,7 @@ export function checkTone(): void {
   checkStatsUnchanged();
   checkNewNames();
   checkConfigWording();
+  checkCrisisWording();
   checkGrep();
   console.log('tone: stat diffs zero, retired names gone, config wording neutral');
 }

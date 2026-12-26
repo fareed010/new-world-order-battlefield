@@ -124,8 +124,8 @@ interface MapPingSendMsg { mark?: 'look' | 'attack' | 'defend' | 'danger' | 'lan
   President may send. A crisis defaults to `'nation'`.
 - `QUICK_TEXT` (`src/shared/talk.ts`): `yes` Yes. `no` No. `wait` Wait for me. `ready` I am ready. `help` I need help here. `attack` Attack here. `cover` Cover this place. `launching` Launching now. `money` I need money. `thanks` Thank you. `well_done` Well done.
   `enemy_here` Enemy here. `peace` Let us talk peace. `careful` Save interceptors.
-- Existing limits stay: 200 characters, 5 lines and marks in 5 s, invisible characters stripped, text rendered as text. New `server/wordFilter.ts`: about 60 English stems of slurs and threats, matched on letters after folding case, accents and common digit swaps, replaced by
-  `***`; also applied to player names. The list lives only there. Applies to every room.
+- Existing limits stay: 200 characters, 5 lines and marks in 5 s, invisible characters stripped, text rendered as text. New `server/wordFilter.ts`: about 60 English stems of slurs and threats, matched on letters after folding case, accents, common digit swaps, stretched and spaced-out letters, replaced by
+  `***`; some match only a whole word, so that fire retardant and rapeseed pass; also applied to player names. The list lives only there. Applies to every room.
 - **Mute** is local to the client (`rts:muted` in local storage, by seat id for the match and by name after it): hides lines and marks of that person. No reporting.
 - **Bots speak** without the network: each client turns `TheatreNews` entries (section 13) of its own side with `chair` set into side-channel lines "Navy (bot): Two boats lost off Jask." At most one line per chair every 8 s, one in all every 2 s.
 
@@ -592,7 +592,7 @@ Three loops are large, so each has an order in which every step is committed, co
 - `npm run crisis -- --matches=200 --seed=121` (`scripts/crisis.ts`, worker processes, under 10 minutes; `check:all` plays one match for 6,000 ticks): wins per side 45-55%, median 15-25 min, causes and reasons, at least three causes that lead 15% of the wins. 200 matches are only sure to about 7 points, so after tuning run a second seed: it must stay within 42-58%.
   Each chair's worth: `--without=air --matches=100`, the same seeds played with and without that bot on one side (sides alternate), about 4 minutes a chair. Pass: the mean final will margin falls by more than three standard errors, and wins do not rise. (A plain "8 points fewer wins" cannot be told from luck in 200 matches.)
   If a target is missed, turn in this order: start store, homeland income, will table, aim times.
-- Tone: `tone.ts` and `docs:check` also read every string in `src/config/theatre/`, `QUICK_TEXT` and `src/lib/crisis.ts`. New banned stems for these: atomic, chemical, biological, civilian as a target, and names of present-day operations. Words used on screen: strike, launch, intercept, base, crew; never "kill" for people.
+- Tone: `tone.ts` and `docs:check` also read every string in `src/config/theatre/` and `QUICK_TEXT`; whoever writes `src/lib/crisis.ts` (129) adds it to both. New banned stems for these: atomic, chemical, biological, civilian as a target, and names of present-day operations. Words used on screen: strike, launch, intercept, base, crew; never "kill" for people.
 - 130: `test:online3d` with a crisis part (3 browsers, one joining late), `test:long` in the busiest minute of a recorded bot match.
 
 ## 21. Left out on purpose

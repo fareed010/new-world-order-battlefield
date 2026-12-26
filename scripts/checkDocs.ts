@@ -31,6 +31,8 @@ import { COUNTRY_FACTS, formatGdp } from '@/config/countryFacts';
 import { MAP_CATALOG } from '@/config/maps/catalog';
 import { AI_DIFFICULTIES } from '@/config/ai';
 import { SUPPORT_POWERS } from '@/config/supportPowers';
+import * as theatre from '@/config/theatre';
+import { QUICK_TEXT } from '@/shared/talk';
 import { SKIRMISH_MODES, SKIRMISH_MODE_IDS } from '@/lib/skirmish';
 import { ROLE_TITLES, VACANT_ROLE_IDLE } from '@/shared/roles';
 import { FEED_SCHEMA_VERSION, STATE_HASH_PARTS, TICK_RATE_HZ } from '@/shared/types';
@@ -309,7 +311,7 @@ function checkTone(): void {
   const files = ['README.md', ...readdirSync(docsDir).filter((n) => n.endsWith('.md')).map((n) => `docs/${n}`)];
   for (const rel of files) scanTone(rel, read(rel));
   const config: string[] = [];
-  collectStrings({ COUNTRIES, PARTNER_GRANTS, DOMESTIC_GRANT, BLOCS, NONALIGNED_RATIONALE, COUNTRY_FACTS, SKIRMISH_MODES, SUPPORT_POWERS }, config);
+  collectStrings({ COUNTRIES, PARTNER_GRANTS, DOMESTIC_GRANT, BLOCS, NONALIGNED_RATIONALE, COUNTRY_FACTS, SKIRMISH_MODES, SUPPORT_POWERS, QUICK_TEXT, theatre: { ...theatre } }, config);
   if (config.length < 100) problem(`too few config strings scanned (${config.length})`);
   scanTone('config', config.join('\n'));
 }
