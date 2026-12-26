@@ -1579,6 +1579,11 @@ export class Simulation {
     return this.theatre?.intercepts(sinceTick) ?? [];
   }
 
+  /** A launcher or submarine that this nation does not see although its ground is in sight: nothing may draw or name it. */
+  isHiddenFrom(nationId: PlayerId, e: Readonly<Entity>): boolean {
+    return !!this.theatre && this.st.phase === 'running' && e.kind === 'unit' && this.getUnitDef(e as Entity)?.stealth === true && !this.canSee(nationId, e);
+  }
+
   /**
    * Whether this nation sees the entity now. The one question for everybody (targets, drawing, sound, bots): in a crisis,
    * launchers and submarines stay hidden on ground that is in sight (src/engine/theatre/sight.ts).

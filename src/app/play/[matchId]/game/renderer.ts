@@ -642,6 +642,7 @@ function entityVisible(inp: RenderInput, e: Entity): boolean {
 export function isEntityVisibleTo(sim: Simulation, vis: Uint8Array, localNationId: PlayerId, e: Readonly<Entity>): boolean {
   if (e.transportId !== null) return false; // riding inside a transport: not on the map
   if (seesAsOwn(sim, localNationId, e.ownerId)) return true;
+  if (sim.isHiddenFrom(localNationId, e)) return false;
   const st = sim.state;
   if (e.kind === 'unit') {
     const tx = Math.floor(e.x / SUBTILES_PER_TILE);

@@ -239,7 +239,7 @@ function checkSight(): void {
   boat.x = boat.prevX = sub.x + 5 * S;
   boat.y = boat.prevY = sub.y;
   m.run(5);
-  check(m.sim.getVisibility(IRAN)[Math.floor(sub.y / S) * m.sim.state.width + Math.floor(sub.x / S)] === 2 && !m.sim.canSee(IRAN, sub), 'a submarine is not seen from five tiles');
+  check(m.sim.getVisibility(IRAN)[Math.floor(sub.y / S) * m.sim.state.width + Math.floor(sub.x / S)] === 2 && !m.sim.canSee(IRAN, sub) && m.sim.isHiddenFrom(IRAN, sub) && !m.sim.isHiddenFrom(USA, sub), 'a submarine is not seen from five tiles');
   check(m.sim.canSee(USA, boat) && m.sim.canSee(USA, sub), 'but it sees, and its own side sees it');
   boat.x = boat.prevX = sub.x + 2 * S;
   m.run(4);
