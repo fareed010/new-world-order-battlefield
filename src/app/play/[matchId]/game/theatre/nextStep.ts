@@ -340,6 +340,13 @@ function together(c: Crisis, land: readonly Entity[], s: NextStep | null): NextS
 /** With so many on the ground some of them can leave their posts. */
 const ARMY_READY = 18;
 
+/** Money that buys nothing now, and troops who stand about: they march. */
+const IDLE_ARMY = 4;
+function idleArmy(c: Crisis, land: readonly Entity[]): NextStep | null {
+  const away = land.length >= IDLE_ARMY ? march(c, land.filter((e) => !e.load)) : null;
+  return away && step(away.text, away.order);
+}
+
 function ground(c: Crisis): NextStep | null {
   const asked = request(c);
   const land = c.own.filter((e) => e.kind === 'unit' && !e.naval && e.layer === 'ground' && e.transportId === null && c.sim.getUnitDef(e)?.duty === CHAIR_GROUND);
@@ -363,7 +370,7 @@ function ground(c: Crisis): NextStep | null {
     return press(c, `${text} at ${nameOf(c, base)}`, id);
   }
   const abroad = cardOf(CHAIR_GROUND, 'landing_group')!;
-  return (abroad.off(c) ? null : press(c, 'Order a landing group', 'landing_group')) ?? askMoney(c, buildersOf(c, 'rifleman').length ? 700 : (priceOf(c, abroad) ?? 700)) ?? teamwork(c);
+  return (abroad.off(c) ? null : press(c, 'Order a landing group', 'landing_group')) ?? askMoney(c, buildersOf(c, 'rifleman').length ? 700 : (priceOf(c, abroad) ?? 700)) ?? teamwork(c) ?? saving(c) ?? idleArmy(c, land);
 }
 
 /** Mines in a strait the own ships hold otherwise. */
@@ -504,6 +511,15 @@ function saving(c: Crisis): NextStep | null {
   return wish ? open(`Saving for ${wish.card.label.toLowerCase()}: ${money(purse)} of ${money(wish.price)}`, FIRST_PANEL[c.chair]) : null;
 }
 
+/** Nothing to order and nothing to save for: what stands in the way, in the words of the chair's first card. */
+function held(c: Crisis): NextStep | null {
+  for (const card of CHAIR_DECKS[c.chair] ?? []) {
+    const why = card.off(c);
+    if (why) return open(`${card.label}: ${why[0].toLowerCase()}${why.slice(1)}`, FIRST_PANEL[c.chair]);
+  }
+  return null;
+}
+
 const STEPS: Readonly<Record<number, (c: Crisis, hold: Aimed | null) => NextStep | null>> = {
   [CHAIR_PRESIDENT]: president,
   [CHAIR_DEFENCE]: defence,
@@ -516,4 +532,4 @@ const STEPS: Readonly<Record<number, (c: Crisis, hold: Aimed | null) => NextStep
 };
 
 /** What this chair should do now, or null when waiting is right. `hold`: the target offered a moment ago is offered on while it can be struck. */
-export const nextStep = (c: Crisis, hold: Aimed | null = null): NextStep | null => (chairIndex(c.chair) < 0 || c.sim.state.phase !== 'running' ? null : (STEPS[c.chair]?.(c, hold) ?? saving(c)));
+export const nextStep = (c: Crisis, hold: Aimed | null = null): NextStep | null => (chairIndex(c.chair) < 0 || c.sim.state.phase !== 'running' ? null : (STEPS[c.chair]?.(c, hold) ?? saving(c) ?? held(c)));
