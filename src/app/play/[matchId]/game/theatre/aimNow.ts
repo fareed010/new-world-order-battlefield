@@ -1,0 +1,49 @@
+/** What an aim of the own side waits for at this moment, so that a bar that stands still says why. Pure. */
+import { AIM_COUNT_FROM_TICK, BLOCKADE_PCT, COALITION_STATES, TIME_LIMIT_TICKS, type AimId } from '@/config/theatre';
+import { secondsOf, type Crisis } from './view';
+
+export interface AimNow {
+  /** Its time runs, or its number grows, as things stand. */
+  met: boolean;
+  /** For the bar: "2 of 3". */
+  short: string;
+  /** For the panel: "2 of 3 neighbours, 1 more is needed". */
+  full: string;
+}
+
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
+function stands(c: Crisis, aim: AimId): AimNow {
+  const enemy = 1 - c.side;
+  switch (aim) {
+    case 'coalition': {
+      const n = c.view.states.filter((s) => s.grant[c.side] >= 2).length;
+      const left = COALITION_STATES - n;
+      return { met: left <= 0, short: `${n} of ${COALITION_STATES}`, full: `${n} of ${COALITION_STATES} neighbours let you use their bases${left > 0 ? `, ${left} more ${left === 1 ? 'is' : 'are'} needed` : ''}` };
+    }
+    case 'expel': {
+      const hosts = c.view.states.flatMap((s) => (s.grant[enemy] >= 2 ? [s.name] : []));
+      return hosts.length ? { met: false, short: `${hosts.length} host them`, full: `${hosts.join(', ')} still ${hosts.length === 1 ? 'hosts' : 'host'} them` } : { met: true, short: 'none left', full: 'No neighbour hosts them' };
+    }
+    case 'strait': {
+      const met = c.view.lanes[0]?.closed[enemy] ?? false;
+      return met ? { met, short: 'shut', full: 'It is shut to them' } : { met, short: 'still open', full: 'It is open to them: bring more ships, or lay mines' };
+    }
+    case 'foothold': {
+      const met = c.own.some((e) => e.typeId === 'sea_post');
+      return met ? { met, short: 'post held', full: 'Your post stands' } : { met, short: 'no post yet', full: 'You hold no post: land troops at one of theirs' };
+    }
+    case 'blockade':
+      return c.aimMoves ? { met: true, short: 'cut off', full: `Their trade is under ${BLOCKADE_PCT}%` } : { met: false, short: 'trade flows', full: 'Their trade still flows: hit oil terminals, close sea lanes' };
+    case 'disarm':
+      return { met: true, short: 'destroyed', full: 'Every base, launcher and warship they lose counts' };
+  }
+}
+
+export function aimNow(c: Crisis, aim: AimId): AimNow {
+  const now = stands(c, aim);
+  // Whoever starts nearer to it would only have to stand still: the match counts later.
+  if (aim === 'disarm' || c.view.tick >= AIM_COUNT_FROM_TICK) return now;
+  const from = clock(secondsOf(TIME_LIMIT_TICKS - AIM_COUNT_FROM_TICK));
+  return { met: false, short: now.met || aim === 'blockade' ? `from ${from}` : now.short, full: aim === 'blockade' ? `Time counts from ${from} on the clock` : `${now.full}. Time counts from ${from} on the clock` };
+}

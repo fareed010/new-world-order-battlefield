@@ -1,5 +1,5 @@
 /** The words of World Crisis in the match: aims, requests, and what the news say. Read by the tone checks. */
-import { AIMS, BLOCKADE_PCT, COALITION_STATES, DISARM_PCT, type AimId, type AskId, type OpId, type WillCause } from '@/config/theatre';
+import { AIMS, BLOCKADE_PCT, COALITION_STATES, DISARM_PCT, type AimId, type AskId, type WillCause } from '@/config/theatre';
 import { MARK_TEXT, type QuickId } from '@/shared/talk';
 import type { MapMark } from '@/shared/types';
 
@@ -7,13 +7,13 @@ const NUMBERS = ['no', 'one', 'two', 'three', 'four', 'five', 'six'] as const;
 /** "four minutes": how long an aim must hold. */
 const held = (aim: AimId) => `${NUMBERS[Math.round(AIMS[aim].ticks / 1_200)]} minutes`;
 
-export const AIM_WORDS: Readonly<Record<AimId, { name: string; how: string }>> = {
-  strait: { name: 'Close the strait', how: `Keep the Strait of Hormuz shut to them for ${held('strait')}` },
-  disarm: { name: 'Break their strike forces', how: `Destroy ${DISARM_PCT}% of their air bases, launchers and warships` },
-  blockade: { name: 'Cut off their trade', how: `Hold their trade under ${BLOCKADE_PCT}% for ${held('blockade')}` },
-  coalition: { name: 'Build a coalition', how: `Have ${NUMBERS[COALITION_STATES]} neighbours open their bases to you for ${held('coalition')}` },
-  foothold: { name: 'Take a foothold', how: `Hold a post on the strait for ${held('foothold')}` },
-  expel: { name: 'Push them out', how: `No neighbour gives them a base for ${held('expel')}` },
+export const AIM_WORDS: Readonly<Record<AimId, { name: string; short: string; how: string; done: (whose: string) => string }>> = {
+  strait: { name: 'Close the strait', short: 'Strait', how: `Keep the Strait of Hormuz shut to them for ${held('strait')}`, done: () => 'closed the strait' },
+  disarm: { name: 'Break their strike forces', short: 'Disarm', how: `Destroy ${DISARM_PCT}% of their air bases, launchers and warships`, done: (whose) => `broke ${whose} strike forces` },
+  blockade: { name: 'Cut off their trade', short: 'Blockade', how: `Hold their trade under ${BLOCKADE_PCT}% for ${held('blockade')}`, done: (whose) => `cut off ${whose} trade` },
+  coalition: { name: 'Build a coalition', short: 'Coalition', how: `Have ${NUMBERS[COALITION_STATES]} neighbours open their bases to you for ${held('coalition')}`, done: () => 'built a coalition' },
+  foothold: { name: 'Take a foothold', short: 'Foothold', how: `Hold a post on the strait for ${held('foothold')}`, done: () => 'took a foothold on the strait' },
+  expel: { name: 'Push them out', short: 'Expel', how: `No neighbour gives them a base for ${held('expel')}`, done: (whose) => `closed the neighbours to ${whose} forces` },
 };
 
 export const ASK_WORDS: Readonly<Record<AskId, { ask: string; short: string; button: string }>> = {
@@ -25,18 +25,6 @@ export const ASK_WORDS: Readonly<Record<AskId, { ask: string; short: string; but
   raid: { ask: 'asks for a raid on', short: 'Raid this', button: 'Ask for a raid' },
   money: { ask: 'asks for money', short: 'Money', button: 'Ask for money' },
   court: { ask: 'asks you to win over', short: 'Win them over', button: 'Ask to win them over' },
-};
-
-/** An operation as the side's talk names it. */
-export const OP_WORDS: Readonly<Record<OpId, string>> = {
-  sabotage: 'The raid',
-  spot: 'The watch team',
-  rescue: 'The rescue',
-  satellite: 'The satellite',
-  trace: 'The search for launchers',
-  influence: 'The talk with their people',
-  decoy: 'The false launcher',
-  counter_spy: 'The guard',
 };
 
 /** Why a side lost will, for the bars and the results. */

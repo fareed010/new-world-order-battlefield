@@ -4,7 +4,7 @@
  * armed fires at the place that was pressed (a first touch only shows it); the side's talk keeps its pace; and with the rules of
  * flights and operations in the view, the strip, the preview and the panels are filled.
  */
-import { AIM_IDS, CHAIR_AIR, CHAIR_SPECIAL, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_NAVY, CHAIR_ORDER, CHAIR_PRESIDENT, FLIGHT_KINDS, NEWS_KINDS, WILL_CAUSES, getTheatre, matchConfigFor } from '@/config/theatre';
+import { AIM_IDS, CHAIR_AIR, CHAIR_SPECIAL, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_NAVY, CHAIR_ORDER, CHAIR_PRESIDENT, FLIGHT_KINDS, NEWS_KINDS, OP_IDS, WILL_CAUSES, getTheatre, matchConfigFor } from '@/config/theatre';
 import { Simulation, type LocalCommand } from '@/engine';
 import { LocalAIDriver } from '@/engine/ai/LocalAIDriver';
 import { compareCommands, type GameCommand } from '@/shared/types';
@@ -12,7 +12,9 @@ import { hasCrisisIcon } from '@/app/components/icons/CrisisIcon';
 import { gateCommand } from '../../roleGate';
 import { CHAIR_DECKS, FIRST_PANEL, type PanelKind } from '../decks';
 import { CrisisDesk } from '../desk';
-import { LinePace, lineOf } from '../lines';
+import { LinePace, OP_LINES, lineOf } from '../lines';
+import { aimNow } from '../aimNow';
+import { HostWatch, StrikeWatch } from '../strikes';
 import { nextStep, targetsOf } from '../nextStep';
 import { movedShares, panelOf } from '../panels';
 import { crisisFor, middleOf } from '../view';
@@ -189,6 +191,108 @@ check(movedShares([25, 25, 25, 25, 0, 0], 0, 1) === null && movedShares([20, 20,
       const l = lineOf(c, { kind, side: 0, tick: 1, chair, x: 300, y: 300, n: 2, id: kind === 'aim_known' || kind === 'aim_done' ? 'strait' : c.view.def.states[0].id } as never);
       if (l) check(/^[A-Z0-9].*[.]$/.test(l.text) && !BANNED.test(l.text) && !/undefined|null/.test(l.text), `the line for ${kind}: "${l.text}"`);
     }
+  // Each event in whole sentences, at a place with a name and at one without.
+  const crew = { ...c, view: { ...c.view, chairs: c.view.chairs.map((q) => ({ ...q, bot: true })) } };
+  const [port, sea] = [DEF.sites.find((s) => s.id === 'sea_anchorage')!, { x: 230, y: 175 }];
+  const said = (kind: string, at: { x: number; y: number }, id = 'drone') => lineOf(crew, { kind, side: 0, tick: 1, chair: CHAIR_NAVY, x: at.x, y: at.y, n: 6, id } as never)?.text;
+  check(said('ship_lost', sea, 'destroyer') === 'We lost a ship at sea.', `a ship lost at sea: ${said('ship_lost', sea, 'destroyer')}`);
+  check(said('launched', port) === '6 drones away, target the fleet anchorage.' && said('launched', sea) === '6 drones away.', `a launch: ${said('launched', port)} / ${said('launched', sea)}`);
+  check(said('spy_caught', port, 'sabotage') === 'Their spies were caught at the fleet anchorage.', `spies: ${said('spy_caught', port, 'sabotage')}`);
+  for (const id of OP_IDS) {
+    check(OP_LINES[id] !== undefined, `no words for what became of ${id}`);
+    for (const kind of ['op_done', 'op_failed'])
+      for (const at of [port, sea]) check(!/open sea|open country|undefined|null| {2}/.test(said(kind, at, id)!) && /^[A-Z].*[.]$/.test(said(kind, at, id)!), `${id}, ${kind}: ${said(kind, at, id)}`);
+  }
+  // What both sides hear is told to each from his own side.
+  const both = (kind: string, n: number, id: string) => lineOf(c, { kind, side: -1, tick: 1, chair: CHAIR_PRESIDENT, n, id } as never)!.text;
+  check(/^Our people/.test(both('low_will', 200, DEF.sides[0].countryId)) && /Iran/.test(both('low_will', 200, DEF.sides[1].countryId)), `whose people lose the will: ${both('low_will', 200, DEF.sides[1].countryId)}`);
+  check(/^We reached/.test(both('aim_done', 0, 'coalition')) && /^The enemy reached/.test(both('aim_done', 1, 'strait')), 'whose aim was reached');
+}
+
+// The bar of the war aim says what it waits for.
+{
+  const c = table(0, CHAIR_PRESIDENT).crisis();
+  const at = (tick: number, hosts: number) => ({ ...c, view: { ...c.view, tick, states: c.view.states.map((s, i) => ({ ...s, grant: [i < hosts ? 2 : 0, 0] as never })) } });
+  check(aimNow(at(4_000, 2), 'coalition').short === '2 of 3' && /1 more is needed/.test(aimNow(at(4_000, 2), 'coalition').full), `a coalition that lacks one: ${aimNow(at(4_000, 2), 'coalition').full}`);
+  check(aimNow(at(4_000, 3), 'coalition').met && !aimNow(at(600, 3), 'coalition').met && aimNow(at(600, 3), 'coalition').short === 'from 22:00', `before time counts: ${aimNow(at(600, 3), 'coalition').short}`);
+  for (const a of AIM_IDS) check(aimNow(at(4_000, 1), a).short.length <= 13 && !/undefined/.test(aimNow(at(4_000, 1), a).full), `the state of ${a}`);
+}
+
+// What became of an own strike.
+{
+  const c = table(1, CHAIR_AIR).crisis();
+  const e = targetsOf(c)[0].e;
+  const to = middleOf(e);
+  const shot = (after: { hp: number } | null, struck: number, kind = 'drone', launched = 6) => {
+    const w = new StrikeWatch();
+    const flight = { id: 900, kind, side: 1, own: true, count: launched, launched, phase: 'out', target: to, targetId: e.id };
+    const seen = (tick: number, flights: unknown[], hp: number | null) => ({ ...c, foes: hp === null ? c.foes.filter((f) => f.id !== e.id) : c.foes.map((f) => (f.id === e.id ? { ...f, hp, maxHp: 100 } : f)), view: { ...c.view, tick, flights } }) as never;
+    w.order(seen(1, [], 100), { type: 'LAUNCH', weapon: kind, target: to, targetId: e.id, count: launched, sourceIds: [] } as never);
+    check(w.step(seen(2, [flight], 100), []).length === 0 && w.busy, 'a strike under way is watched');
+    const out = w.step(seen(3, [], after?.hp ?? null), struck ? [{ kind: 'impact', side: 1, chair: 0, tick: 3, x: to.x, y: to.y, n: struck, id: kind } as never] : []);
+    check(!w.busy && out.length === 1, 'it has one result');
+    return out[0]?.text ?? '';
+  };
+  check(/hit, 60% left$/.test(shot({ hp: 60 }, 6)), `a hit: ${shot({ hp: 60 }, 6)}`);
+  check(/hit, 60% left, 2 of 6 shot down$/.test(shot({ hp: 60 }, 4)), `a hit with losses: ${shot({ hp: 60 }, 4)}`);
+  check(/out of action, 10% left$/.test(shot({ hp: 10 }, 6)), `out of action: ${shot({ hp: 10 }, 6)}`);
+  check(/destroyed$/.test(shot(null, 6)), `destroyed: ${shot(null, 6)}`);
+  check(/^Missed/.test(shot({ hp: 100 }, 6)), `a miss: ${shot({ hp: 100 }, 6)}`);
+  check(/^Shot down: 6 drones/.test(shot({ hp: 100 }, 0)) && /^Shot down: 2 strike jets lost/.test(shot({ hp: 100 }, 0, 'strike_jet', 2)), `shot down: ${shot({ hp: 100 }, 0, 'strike_jet', 2)}`);
+}
+// And in a real match: every strike that is sent with the lit step is answered for.
+{
+  const t = table(0, CHAIR_AIR);
+  let sent = 0;
+  const heard = new Set<number>();
+  const texts: string[] = [];
+  for (let i = 0; i < 130; i++) {
+    const s = nextStep(t.crisis());
+    if (i < 60 && s?.act.do === 'command' && s.act.cmds[0].type === 'LAUNCH') {
+      check(/^Add /.test(s.text) || (s.act.cmds[0].count ?? 0) >= 2, `a wave is no single weapon: ${s.text}`);
+      t.desk.doNext();
+      sent++;
+    } else if (i < 60 && s?.act.do === 'command' && s.act.cmds[0].type === 'BUY') t.desk.doNext();
+    for (let j = 0; j < 5; j++) {
+      t.run(8);
+      for (const r of t.desk.hud()!.reports) if (!heard.has(r.id)) heard.add(r.id), texts.push(r.text);
+    }
+  }
+  const results = texts.filter((x) => /left|destroyed|Shot down|Missed|came down/.test(x)).length;
+  check(sent > 0 && results >= sent * 0.8, `${sent} strikes sent, ${results} results: ${texts.slice(0, 4).join(' | ')}`);
+}
+
+// A neighbour that takes its bases back is an alert with its reason.
+{
+  const c = table(0, CHAIR_AIR).crisis();
+  const w = new HostWatch();
+  const at = (grant: number, standing: number) => ({ ...c, view: { ...c.view, states: c.view.states.map((s, i) => (i ? s : { ...s, grant: [grant, 0], standing: [standing, 0], endsAt: [c.view.tick + 1_200, -1] })) } }) as never;
+  const news = (kind: string) => [{ kind, side: 0, chair: CHAIR_PRESIDENT, tick: 1, id: c.view.states[0].id }] as never;
+  w.step(at(2, 40), []);
+  check(/closes its bases to us in 60 s: goodwill fell to 21/.test(w.step(at(2, 21), news('grant_ending'))[0]?.text ?? ''), 'bases that are about to close');
+  check(/closed its bases to us: goodwill is only 21/.test(w.step(at(0, 21), news('grant_lost'))[0]?.text ?? ''), 'bases that closed');
+}
+
+// A list keeps its order while it is open; with a weapon in hand it begins with what that weapon reaches.
+{
+  const t = table(0, CHAIR_PRESIDENT);
+  t.run(20);
+  t.desk.setPanel('states');
+  const before = t.desk.hud()!.panel!.rows.map((r) => r.id);
+  const inner = (t.sim as unknown as { theatre: { s: { states: { standing: number[] }[] } } }).theatre.s;
+  inner.states[before.length - 1].standing[0] = 99;
+  t.run(1);
+  check(before.join() === t.desk.hud()!.panel!.rows.map((r) => r.id).join(), 'a row moved away under the pointer');
+  t.desk.setPanel('states');
+  t.desk.hud();
+  t.desk.setPanel('states');
+  check(before.join() !== t.desk.hud()!.panel!.rows.map((r) => r.id).join(), 'opened again, it is in order');
+}
+{
+  const c = { ...table(0, CHAIR_AIR).crisis(), weapon: 'drone' as const };
+  const rows = panelOf(c, 'targets').rows;
+  const far = rows.findIndex((r) => /out of reach/.test(r.note ?? ''));
+  check(rows.some((r) => r.figure?.endsWith(' s')) && (far < 0 || rows.slice(far).every((r) => r.tone === 'dim')), `what the weapon reaches comes first: ${rows.map((r) => r.figure ?? '-').join(' ')}`);
 }
 
 // With flights, aims and operations in the view.

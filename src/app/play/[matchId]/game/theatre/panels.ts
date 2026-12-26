@@ -30,8 +30,10 @@ import { isMuted } from '@/lib/muted';
 import { TICK_RATE_HZ, type TilePos } from '@/shared/types';
 import { GRANT_WORDS, PEACE_FROM_TICK, armyFull, buildersOf, nextGrant, opsOf, type Act, type PanelKind } from './decks';
 import { targetsOf } from './nextStep';
-import { FLIGHT_WORDS, chairTitle, distance, groundAt, inLane, isDown, middleOf, money, nameOf, placeName, purseOf, refusal, secondsOf, share, tileOf, type Crisis } from './view';
+import { FLIGHT_WORDS, chairTitle, distance, groundAt, inLane, isDown, middleOf, money, nameOf, placeName, purseOf, refusal, secondsOf, share, sourcesFor, flightTicks, tileOf, type Crisis } from './view';
 import { AIM_WORDS, ASK_WORDS } from './words';
+import { aimNow } from './aimNow';
+import { harmTo, harmWords } from './preview';
 
 export interface RowAct {
   id: string;
@@ -274,18 +276,29 @@ function lanes(c: Crisis): Panel {
 }
 
 function targets(c: Crisis): Panel {
-  const rows = targetsOf(c).slice(0, 14);
+  const { weapon } = c;
+  const all = targetsOf(c).map((t) => {
+    const at = middleOf(t.e);
+    const from = weapon && sourcesFor(c, weapon, at)[0];
+    return { ...t, at, seconds: from ? secondsOf(flightTicks(weapon, from.tiles)) : null, harm: harmWords(harmTo(c, at)) };
+  });
+  const rows = weapon ? [...all.filter((t) => t.seconds !== null), ...all.filter((t) => t.seconds === null)] : all;
   return {
     kind: 'targets',
     title: 'Targets',
-    note: 'The best first. Press a weapon, then a target',
-    rows: rows.map(({ e, guards }) => ({
-      id: `e${e.id}`,
-      title: nameOf(c, e),
-      note: guards === 0 ? 'no known air defence' : `${guards} ${guards === 1 ? 'battery guards' : 'batteries guard'} it`,
-      tone: guards === 0 ? 'ok' : guards > 1 ? 'err' : 'warn',
-      at: middleOf(e),
-    })),
+    note: weapon ? `In reach of your ${FLIGHT_WORDS[weapon][1]} first, with the time to get there` : 'The best first. Press a weapon, then a target',
+    rows: rows.slice(0, 14).map(({ e, guards, at, seconds, harm }): Row => {
+      const guarded = guards === 0 ? 'no known air defence' : `${guards} ${guards === 1 ? 'battery guards' : 'batteries guard'} it`;
+      const far = weapon !== undefined && seconds === null;
+      return {
+        id: `e${e.id}`,
+        title: nameOf(c, e),
+        note: far ? `out of reach of your ${FLIGHT_WORDS[weapon][1]}` : harm ? `${guarded}, ${harm}` : guarded,
+        tone: far ? 'dim' : guards === 0 ? 'ok' : guards > 1 ? 'err' : 'warn',
+        figure: seconds === null ? undefined : `${seconds} s`,
+        at,
+      };
+    }),
   };
 }
 
@@ -373,7 +386,7 @@ function aims(c: Crisis): Panel {
       return {
         id: a,
         title: AIM_WORDS[a].name,
-        note: AIM_WORDS[a].how,
+        note: on ? `${AIM_WORDS[a].how}. ${aimNow(c, a).full}` : AIM_WORDS[a].how,
         tone: on ? 'main' : 'dim',
         figure: on ? `${Math.round(c.view.aim!.progress)}%` : undefined,
         acts: holds(c, CHAIR_PRESIDENT) && !on ? [{ id: 'set', label: 'Choose', tone: 'main' as const, act: cmd({ type: 'SET_AIM', aim: a }, `War aim: ${AIM_WORDS[a].name}`) }] : [],

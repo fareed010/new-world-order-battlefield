@@ -6,12 +6,25 @@ import { getCountry } from '@/config/countries';
 import { WATCH_S, type CrisisHud } from '../../game/theatre/desk';
 import { Figure, HudButton, HudFact, HudLabel, KeyCap, Meter, STRIP, clock, edge } from '../ui';
 
-function Will({ countryId, will, aim, own, compact }: { countryId: string; will: number; aim: CrisisHud['aim']; own: boolean; compact: boolean }) {
+type Aim = NonNullable<CrisisHud['aim'] | CrisisHud['foeAim']>;
+/** "Coalition 0%: 2 of 3": how far an aim is, and what the own one waits for. */
+function AimLine({ aim, compact }: { aim: Aim; compact: boolean }) {
+  const share = `${Math.round(aim.share * 100)}%`;
+  if (!('now' in aim)) return <>{compact ? `Aim ${share}` : `${aim.name} ${share}`}</>;
+  return (
+    <>
+      {compact ? `Aim ${share}` : `${aim.short} ${share}`}
+      {!compact && <span className={aim.now.met ? 'text-[var(--ok)]' : 'text-[var(--warn)]'}>: {aim.now.short}</span>}
+    </>
+  );
+}
+
+function Will({ countryId, will, aim, own, compact }: { countryId: string; will: number; aim: Aim | null; own: boolean; compact: boolean }) {
   const percent = Math.ceil(will / 10);
   const tone = percent <= 25 ? 'err' : percent <= 50 ? 'warn' : own ? 'ok' : 'main';
   const name = getCountry(countryId).name;
   return (
-    <div className={`flex min-w-0 flex-col gap-[5px] ${compact ? 'w-[52px] shrink-0' : 'w-[116px]'}`} title={`${name}: ${percent}% of the will to fight is left. At zero the war is lost.${aim ? ` War aim: ${aim.name}, ${Math.round(aim.share * 100)}%.` : ''}`}>
+    <div className={`flex min-w-0 flex-col gap-[5px] ${compact ? 'w-[52px] shrink-0' : own ? 'w-[148px]' : 'w-[116px]'}`} title={`${name}: ${percent}% of the will to fight is left. At zero the war is lost.${aim ? ` War aim: ${aim.name}, ${Math.round(aim.share * 100)}%.${'now' in aim ? ` ${aim.how}. ${aim.now.full}.` : ''}` : ''}`}>
       <div className={`flex items-center ${compact ? 'gap-1' : 'gap-1.5'}`}>
         <NationEmblem nation={countryId} size={compact ? 14 : 18} />
         <Figure size={compact ? 's' : undefined} className={compact ? '' : 'text-[24px]'} tone={percent <= 25 ? 'err' : compact && percent <= 50 ? 'warn' : undefined}>
@@ -19,7 +32,7 @@ function Will({ countryId, will, aim, own, compact }: { countryId: string; will:
         </Figure>
         {!compact && <Meter share={will / 1000} tone={tone} className="ml-auto w-10" />}
       </div>
-      <HudFact className="truncate">{aim ? `${aim.name} ${Math.round(aim.share * 100)}%` : own ? 'Your will' : compact ? 'Their will' : `Will of ${name}`}</HudFact>
+      <HudFact className="truncate">{aim ? <AimLine aim={aim} compact={compact} /> : own ? 'Your will' : compact ? 'Their will' : `Will of ${name}`}</HudFact>
     </div>
   );
 }
@@ -43,15 +56,40 @@ export default function CrisisTop({ crisis, compact = false }: { crisis: CrisisH
   );
 }
 
-/** What is on its way, to the own side and from it: what, how many, where and how soon. A press goes there. */
+/** A war aim was reached, by the own side or by the enemy: it changes the war, so it stands in the middle for a moment. */
+export function WarBanner({ banner }: { banner: NonNullable<CrisisHud['banner']> }) {
+  return (
+    <div role="status" className={`${STRIP} flex max-w-full flex-col items-center gap-1 px-8 py-3 text-center short:px-5 short:py-1.5`} style={edge(banner.good ? 'var(--ok)' : 'var(--err)')}>
+      <p className="hud-label text-balance text-[28px] leading-tight text-[var(--text-strong)] max-[699px]:text-[20px] short:text-[20px]">{banner.title}</p>
+      <HudLabel tone={banner.good ? 'ok' : 'err'} className="text-[18px]">
+        {banner.text}
+      </HudLabel>
+    </div>
+  );
+}
+
+const ROW = 'hud-note flex w-full items-center gap-2 text-left pointer-coarse:min-h-11 short:pointer-coarse:min-h-10';
+
+/** What is on its way, to the own side and from it: what, how many, where and how soon; and what became of the last own strikes. A press goes there. */
 export function Incoming({ crisis, onGo }: { crisis: CrisisHud; onGo: (at: { x: number; y: number }) => void }) {
-  if (!crisis.incoming.length && !crisis.outgoing.length) return null;
+  if (!crisis.incoming.length && !crisis.outgoing.length && !crisis.reports.length) return null;
   const watch = crisis.outgoing[0]?.seconds <= WATCH_S;
   return (
-    <ul aria-label="Incoming" className="flex w-full flex-col gap-0.5 short:[&>li:nth-child(n+2)]:hidden">
+    <ul aria-label="Strikes" className="flex w-full flex-col gap-0.5 short:[&>li:nth-child(n+2)]:hidden">
+      {[...crisis.reports].reverse().map((r) => (
+        <li key={r.id}>
+          {r.at ? (
+            <button type="button" onClick={() => onGo(r.at!)} className={ROW} style={edge(`var(--${r.tone})`)}>
+              <span className="min-w-0 flex-1 text-[var(--text-strong)]">{r.text}</span>
+            </button>
+          ) : (
+            <p className={ROW} style={edge(`var(--${r.tone})`)}>{r.text}</p>
+          )}
+        </li>
+      ))}
       {crisis.incoming.map((f) => (
         <li key={f.id}>
-          <button type="button" onClick={() => onGo(f.at)} className="hud-note flex w-full items-center gap-2 text-left pointer-coarse:min-h-11 short:pointer-coarse:min-h-10" style={edge('var(--err)')}>
+          <button type="button" onClick={() => onGo(f.at)} className={ROW} style={edge('var(--err)')}>
             <HudLabel tone="err" className="shrink-0">
               {f.what}
             </HudLabel>
@@ -62,7 +100,7 @@ export function Incoming({ crisis, onGo }: { crisis: CrisisHud; onGo: (at: { x: 
       ))}
       {crisis.outgoing.map((f, i) => (
         <li key={f.id}>
-          <button type="button" onClick={() => onGo(f.at)} aria-keyshortcuts={i === 0 ? 'Space' : undefined} className="hud-note flex w-full items-center gap-2 text-left pointer-coarse:min-h-11 short:pointer-coarse:min-h-10" style={edge('var(--ok)')}>
+          <button type="button" onClick={() => onGo(f.at)} aria-keyshortcuts={i === 0 ? 'Space' : undefined} className={ROW} style={edge('var(--ok)')}>
             <HudLabel tone="ok" className="shrink-0">
               {f.what}
             </HudLabel>

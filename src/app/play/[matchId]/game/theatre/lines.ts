@@ -1,63 +1,105 @@
 /**
- * What the news of a World Crisis sound like: a line of a chair in the side's talk ("Navy (bot): Two boats lost off Jask."), or a
+ * What the news of a World Crisis sound like: a line of a chair in the side's talk ("Navy (bot): We lost a ship at sea."), or a
  * line of the war itself. Bots speak without the network: every client makes the same lines from the same news. Pure.
  */
-import { CHAIR_TITLES, type NewsKind } from '@/config/theatre';
+import { CHAIR_FINANCE, CHAIR_TITLES, FLIGHTS, type FlightKind, type NewsKind } from '@/config/theatre';
 import type { TheatreNews } from '@/engine/theatre/news';
-import { AIM_WORDS, ASK_WORDS, OP_WORDS } from './words';
-import { chairOf, placeName, type Crisis } from './view';
+import { AIM_WORDS, ASK_WORDS } from './words';
+import { chairOf, countOf, placeWords, withThe, type Crisis, type PlaceWords } from './view';
 
-/** News a chair speaks of in its own words. `at` is where, in words; `n` how many. */
-const SPOKEN: Partial<Record<NewsKind, (at: string, n: number, name: string) => string>> = {
-  launched: (at, n) => `${n > 1 ? `${n} launched` : 'Launched'} at ${at}.`,
-  impact: (at) => `Hit at ${at}.`,
-  intercepted: (at, n) => `Intercepted ${n} near ${at}.`,
-  leaked: (at, n) => `${n} got through at ${at}.`,
-  base_down: (at) => `${at} is out of action.`,
-  base_up: (at) => `${at} works again.`,
-  carrier_hit: () => 'The carrier is hit.',
-  ship_lost: (at) => `We lost a ship off ${at}.`,
-  aircraft_lost: (at, n) => `${n > 1 ? `${n} aircraft` : 'An aircraft'} lost near ${at}.`,
-  crew_down: (at) => `A crew is down near ${at}. Bring them home.`,
+/** What a sentence may be made of. */
+interface Told extends PlaceWords {
+  n: number;
+  /** "6 drones", when the news is about something that flies. */
+  what: string;
+  /** The name of the neighbour, lane or aim it is about. */
+  about: string;
+  /** It is about the own side. For news both sides hear. */
+  ours: boolean;
+  id: string;
+  /** The chair that has it to say. */
+  chair: number;
+}
+type Say = (t: Told) => string;
+
+/** What became of an operation. Every OP_ID has its lines (__checks__/desk.ts). */
+export const OP_LINES: Readonly<Record<string, readonly [worked: Say, failed: Say]>> = {
+  sabotage: [({ name }) => (name ? `Our team shut down ${name}` : 'Our team shut down their base'), ({ where }) => `Our raid ${where} failed`],
+  spot: [({ where }) => `Our watch team is in place ${where}`, ({ where }) => `Our watch team did not get through ${where}`],
+  rescue: [() => 'We have the crew', ({ where }) => `We could not reach the crew ${where}`],
+  satellite: [({ name }) => `We have fresh satellite pictures${name ? ` of ${name}` : ''}`, () => 'The satellite saw nothing'],
+  trace: [({ name, where }) => `We found launchers ${name ? `near ${name}` : where}`, () => 'We listened and found no launcher'],
+  influence: [() => 'Our friends next door speak for us now', () => 'Our people next door were turned away'],
+  decoy: [({ where }) => `The false launcher stands ${where}`, ({ where }) => `The false launcher ${where} was not finished`],
+  counter_spy: [() => 'Our bases are guarded against spies', () => 'The guard against spies came too late'],
+};
+const op = (t: Told, failed: 0 | 1): string => `${OP_LINES[t.id]?.[failed](t) ?? (failed ? `The operation ${t.where} failed` : `The operation ${t.where} worked`)}.`;
+
+/** News a chair speaks of in its own words. */
+const SPOKEN: Partial<Record<NewsKind, Say>> = {
+  launched: ({ what, name }) => (name ? `${what} away, target ${name}.` : `${what} away.`),
+  impact: ({ what, name }) => (name ? `${what} hit ${name}.` : `${what} hit their target.`),
+  intercepted: ({ what, where }) => `We shot down ${what} ${where}.`,
+  carrier_hit: ({ n }) => `The carrier is hit, ${n}% of it left.`,
+  ship_lost: ({ where }) => `We lost a ship ${where}.`,
+  aircraft_lost: ({ what, where }) => `We lost ${what} ${where}.`,
   crew_home: () => 'The crew is home.',
   out_of_stock: () => 'Our stores are empty.',
-  mines_laid: (at) => `Mines are down at ${at}.`,
-  mine_hit: (at) => `A mine hit a ship near ${at}.`,
-  standing_down: (_, __, name) => `${name} is angry with us.`,
-  grant_given: (_, __, name) => `${name} opens its doors to us.`,
-  grant_ending: (_, __, name) => `${name} wants us out within a minute.`,
-  grant_lost: (_, __, name) => `${name} closed its doors.`,
-  pact: (_, __, name) => `We trade with ${name} now.`,
-  aid: (_, __, name) => `Aid is on its way to ${name}.`,
-  envoy_back: (_, n, name) => `Our envoy is back from ${name}: goodwill +${n}.`,
-  enemy_hosted: (_, __, name) => `${name} opened its bases to the enemy.`,
-  op_done: (at, _, name) => `${name || 'The operation'} at ${at} worked.`,
-  op_failed: (at, _, name) => `${name || 'The operation'} at ${at} failed.`,
-  spy_caught: (at) => `We caught their people at ${at}.`,
-  decoy_hit: (at, n) => (n > 0 ? `They wasted ${n} on a false launcher near ${at}.` : `They saw through the false launcher near ${at}.`),
-  request_done: (_, n) => (n > 0 ? `Done: $${n.toLocaleString('en-US')} sent.` : 'Done.'),
+  mines_laid: ({ where }) => `Our mines are down ${where}.`,
+  mine_hit: ({ where }) => `A mine hit one of our ships ${where}.`,
+  standing_down: ({ about }) => `${about} is angry with us.`,
+  grant_given: ({ about }) => `${about} opens its doors to us.`,
+  grant_ending: ({ about }) => `${about} wants us out within a minute.`,
+  grant_lost: ({ about, chair }) => (chair === CHAIR_FINANCE ? `${about} no longer trades with us.` : `${about} closed its doors to us.`),
+  pact: ({ about }) => `We trade with ${about} now.`,
+  aid: ({ about }) => `Our aid is on its way to ${about}.`,
+  envoy_back: ({ about, n }) => `Our envoy is back from ${about}: goodwill +${n}.`,
+  enemy_hosted: ({ about }) => `${about} opened its bases to the enemy.`,
+  op_done: (t) => op(t, 0),
+  op_failed: (t) => op(t, 1),
+  spy_caught: ({ where }) => `Their spies were caught ${where}.`,
+  decoy_hit: ({ n, where }) => (n > 0 ? `They wasted ${n} on our false launcher ${where}.` : `They saw through our false launcher ${where}.`),
+  request_done: ({ n, id }) => (id === 'money' && n > 0 ? `Done: $${n.toLocaleString('en-US')} sent.` : 'Done.'),
 };
 
 /** News of the war itself: nobody's line. */
-const WAR: Partial<Record<NewsKind, (at: string, n: number, name: string) => string>> = {
-  lane_closed: (_, __, name) => `${name} is closed to your ships.`,
-  lane_open: (_, __, name) => `${name} is open again.`,
-  aim_known: (_, __, name) => `The enemy's aim: ${name}.`,
-  aim_done: (_, __, name) => `War aim reached: ${name}.`,
-  peace_offer: () => 'The enemy offers to talk peace.',
-  peace_no: () => 'The offer of peace was turned down.',
-  low_will: () => 'Your people are losing the will to fight.',
-  sky_full: () => 'Too much in the air already.',
-  rebuilt: (_, __, name) => `${name} has built its bases again.`,
+const WAR: Partial<Record<NewsKind, Say>> = {
+  base_down: ({ name, where }) => (name ? `${name} is out of action.` : `We lost a base ${where}.`),
+  base_up: ({ name, where }) => (name ? `${name} works again.` : `Our base ${where} works again.`),
+  leaked: ({ what, where }) => `${what} got through ${where}.`,
+  crew_down: ({ where }) => `Our crew is down ${where}. Bring them home.`,
+  lane_closed: ({ about }) => `${about} is closed to our ships.`,
+  lane_open: ({ about }) => `${about} is open to our ships again.`,
+  aim_known: ({ about, ours }) => (ours ? `They know our war aim now: ${about}.` : `The enemy's war aim: ${about}.`),
+  aim_done: ({ about, ours }) => (ours ? `We reached our war aim: ${about}.` : `The enemy reached his war aim: ${about}.`),
+  peace_offer: ({ ours, id }) => (id === 'truce' ? (ours ? 'We offered a truce.' : 'The enemy offers a truce.') : ours ? 'We asked the enemy to give in.' : 'The enemy asks us to give in.'),
+  peace_no: ({ ours }) => (ours ? 'We turned down their offer of peace.' : 'The enemy turned down our offer of peace.'),
+  low_will: ({ ours, about }) => (ours ? 'Our people are losing the will to fight.' : `The people of ${about} are losing the will to fight.`),
+  sky_full: () => 'Too much is in the air already.',
+  rebuilt: ({ about }) => `${about} has built its bases again.`,
 };
 
-function nameIn(c: Crisis, id: string | undefined): string {
-  if (!id) return '';
-  const { states, lanes } = c.view.def;
-  return states.find((s) => s.id === id)?.name ?? lanes.find((l) => l.id === id)?.name ?? (id in AIM_WORDS ? AIM_WORDS[id as keyof typeof AIM_WORDS].name : id in OP_WORDS ? OP_WORDS[id as keyof typeof OP_WORDS] : '');
+function nameIn(c: Crisis, id: string): string {
+  const { states, lanes, sides } = c.view.def;
+  const named = states.find((s) => s.id === id)?.name ?? lanes.find((l) => l.id === id)?.name;
+  if (named) return withThe(named);
+  if (id in AIM_WORDS) return AIM_WORDS[id as keyof typeof AIM_WORDS].name;
+  const side = sides.findIndex((s) => s.countryId === id);
+  return side < 0 ? '' : withThe(c.sim.state.players[side]?.name ?? '');
 }
 
-const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
+const capital = (s: string) => s && s[0].toUpperCase() + s.slice(1);
+
+/** The sentence for one piece of news, whoever says it, or null when there is none. */
+export function sentenceOf(c: Crisis, n: TheatreNews): string | null {
+  const say = WAR[n.kind] ?? SPOKEN[n.kind];
+  if (!say) return null;
+  const id = n.id ?? '';
+  const place: PlaceWords = n.x === undefined || n.y === undefined ? { where: 'at the front', name: null } : placeWords(c, { x: n.x, y: n.y });
+  const count = n.n ?? 1;
+  const ours = n.kind === 'low_will' ? c.view.def.sides[c.side].countryId === id : n.side === -1 && n.n === c.side;
+  return capital(say({ ...place, n: count, what: id in FLIGHTS ? countOf(count, id as FlightKind) : `${count}`, about: nameIn(c, id), ours, id, chair: n.chair }));
+}
 
 export interface CrisisLine {
   /** The chair that speaks, or 0 for the war itself. */
@@ -69,22 +111,25 @@ export interface CrisisLine {
 /** The line for one piece of news, or null when nothing is said about it. The own chair's news are no line: he did it himself. */
 export function lineOf(c: Crisis, n: TheatreNews): CrisisLine | null {
   const at = n.x === undefined || n.y === undefined ? null : { x: n.x, y: n.y };
-  const place = at ? placeName(c, at) : 'the front';
-  const count = n.n ?? 1;
-  if (n.chair === 0 || WAR[n.kind]) {
-    const say = WAR[n.kind];
-    return say ? { chair: 0, text: capital(say(place, count, nameIn(c, n.id))), at } : null;
-  }
+  if (WAR[n.kind]) return { chair: 0, text: sentenceOf(c, n)!, at };
+  if (n.chair === 0) return null;
   const holder = chairOf(c.view, n.chair);
   if (n.kind === 'chair_taken' && n.id !== c.seatId && holder) return { chair: 0, text: `${holder.name} took the chair of ${chairWord(n.chair)}.`, at: null };
   if (n.kind === 'chair_bot') return { chair: 0, text: `A bot took over ${chairWord(n.chair)}.`, at: null };
   if (!holder || !holder.bot) return null;
-  if (n.kind === 'request' && n.id && n.id in ASK_WORDS) return n.id === 'money' ? null : { chair: n.chair, text: `Understood: ${place}.`, at };
-  const say = SPOKEN[n.kind];
-  return say ? { chair: n.chair, text: capital(say(place, count, nameIn(c, n.id))), at } : null;
+  if (n.kind === 'request' && n.id && n.id in ASK_WORDS) return n.id === 'money' ? null : { chair: n.chair, text: `Understood, we look after it ${placeWords(c, at ?? c.look).where}.`, at };
+  const text = sentenceOf(c, n);
+  return text === null ? null : { chair: n.chair, text, at };
 }
 
 const chairWord = (chair: number) => CHAIR_TITLES[chair] ?? 'nobody';
+
+/** What decides something is said before the rest of the same moment. */
+const FIRST: readonly NewsKind[] = ['aim_done', 'peace_offer', 'grant_ending', 'grant_lost', 'low_will', 'base_down', 'lane_closed'];
+export const byWeight = (news: readonly TheatreNews[]): TheatreNews[] => {
+  const weight = (n: TheatreNews) => (FIRST.includes(n.kind) ? FIRST.indexOf(n.kind) : FIRST.length);
+  return [...news].sort((a, b) => weight(a) - weight(b));
+};
 
 /** At most one line a chair every 8 s and one in all every 2 s (section 5); what comes too soon is dropped, it would be old news. */
 export class LinePace {

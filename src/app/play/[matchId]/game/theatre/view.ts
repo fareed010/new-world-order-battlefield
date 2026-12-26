@@ -46,6 +46,10 @@ export interface Crisis {
   readonly foes: readonly Foe[];
   /** Where the player looks: bases near it are taken first. */
   readonly look: TilePos;
+  /** The weapon that waits for its target. */
+  readonly weapon?: FlightKind;
+  /** The own war aim made way a moment ago. */
+  readonly aimMoves?: boolean;
 }
 
 export function crisisFor(sim: Simulation, seatId: PlayerId, chair: number, look: TilePos): Crisis | null {
@@ -123,19 +127,37 @@ export function groundAt(c: Pick<Crisis, 'view' | 'side'>, t: TilePos): Ground {
 }
 
 const NEAR_SITE = 8;
+/** The base or sea lane that is there. */
+function landmark(c: Pick<Crisis, 'view'>, t: TilePos): { name: string; lane: boolean } | null {
+  const near = [...c.view.def.sites.map((s) => ({ name: s.name, lane: false, d: distance(s, t), reach: NEAR_SITE })), ...c.view.def.lanes.map((l) => ({ name: l.name, lane: true, d: distance(l, t), reach: l.radius }))].filter((p) => p.d <= p.reach);
+  return near.sort((a, b) => a.d - b.d)[0] ?? null;
+}
+
 /** Where that is, in words a person knows from the map. */
 export function placeName(c: Pick<Crisis, 'view' | 'side'>, t: TilePos): string {
-  let best: { name: string; d: number } | null = null;
-  const near = (name: string, at: TilePos, reach: number) => {
-    const d = distance(at, t);
-    if (d <= reach && (!best || d < best.d)) best = { name, d };
-  };
-  for (const s of c.view.def.sites) near(s.name, s, NEAR_SITE);
-  for (const l of c.view.def.lanes) near(l.name, l, l.radius);
-  const found = best as { name: string } | null;
+  const found = landmark(c, t);
   if (found) return found.name;
   const g = groundAt(c, t);
   return g.kind === 'state' ? g.state.name : g.kind === 'sea' ? 'the open sea' : 'open country';
+}
+
+/** Names that are no name of a town or a country want an article in a sentence. */
+const COMMON = /^(?:Fleet|Supply|North|South|Home) /;
+export const withThe = (name: string): string => (COMMON.test(name) ? `the ${name[0].toLowerCase()}${name.slice(1)}` : /^The /.test(name) ? `the ${name.slice(4)}` : /^(?:Strait|Gulf|Sea) of |^United /.test(name) ? `the ${name}` : name);
+
+export interface PlaceWords {
+  /** "at Kharg terminal", "in the Strait of Hormuz", "at sea": always fits behind a sentence. */
+  where: string;
+  /** "Kharg terminal", or null where there is nothing with a name. */
+  name: string | null;
+}
+/** The same for a whole sentence. */
+export function placeWords(c: Pick<Crisis, 'view' | 'side'>, t: TilePos): PlaceWords {
+  const found = landmark(c, t);
+  if (found) return { where: `${found.lane ? 'in' : 'at'} ${withThe(found.name)}`, name: withThe(found.name) };
+  const g = groundAt(c, t);
+  if (g.kind === 'state') return { where: `in ${withThe(g.state.name)}`, name: withThe(g.state.name) };
+  return { where: g.kind === 'sea' ? 'at sea' : g.kind === 'home' ? 'on our own ground' : 'on their ground', name: null };
 }
 
 /** Own ships and enemy ships in sight around a lane. */

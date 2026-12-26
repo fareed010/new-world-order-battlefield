@@ -24,8 +24,9 @@ import {
 } from '@/config/theatre';
 import type { Entity, LocalCommand } from '@/engine';
 import type { StructureTypeId, TilePos, UnitTypeId } from '@/shared/types';
-import { countOf, distance, groundAt, isDown, launchers, middleOf, money, nameOf, placeName, purseOf, ready, refusal, secondsOf, share, type Crisis, type Foe } from './view';
-import { planAttack, planLines, type AttackPlan } from './preview';
+import { countOf, distance, groundAt, isDown, launchers, middleOf, money, nameOf, placeName, purseOf, ready, refusal, secondsOf, share, withThe, type Crisis, type Foe } from './view';
+import { harmTo, harmWords, planAttack, planLines, type AttackPlan } from './preview';
+import { aimNow } from './aimNow';
 
 export type PanelKind = 'states' | 'money' | 'bases' | 'units' | 'lanes' | 'targets' | 'stores' | 'raids' | 'aims' | 'peace' | 'cabinet';
 
@@ -234,7 +235,9 @@ function flight(id: string, label: string, kind: FlightKind, ask: string, anywhe
       radius: kind === 'fighter' ? 10 : kind === 'recon_drone' ? 8 : 1,
       about(c, at) {
         const p = plan(c, at, 1);
-        return typeof p === 'string' ? [{ text: p, bad: true }] : planLines(p);
+        if (typeof p === 'string') return [{ text: p, bad: true }];
+        const harm = anywhere ? '' : harmWords(harmTo(c, at));
+        return [...planLines(p), ...(harm ? [{ text: `Hitting it ${harm}`, bad: true }] : [])];
       },
       fire(c, at, count, withId) {
         const p = plan(c, at, count);
@@ -360,7 +363,7 @@ const HYPERSONIC: CrisisCard = {
     about: (c, at) => (foeAt(c, at, true) ? [{ text: placeName(c, at) }, { text: 'Almost nothing stops it' }] : [{ text: 'Choose an enemy base', bad: true }]),
     fire(c, at) {
       const foe = foeAt(c, at, true);
-      return foe ? command({ type: 'USE_POWER', powerId: 'hypersonic', target: middleOf(foe) }, `Launched at ${nameOf(c, foe)}`) : why('Choose an enemy base');
+      return foe ? command({ type: 'USE_POWER', powerId: 'hypersonic', target: middleOf(foe) }, `Hypersonic missile away, target ${withThe(nameOf(c, foe))}`) : why('Choose an enemy base');
     },
   },
 };
@@ -387,7 +390,7 @@ const MINE_CARD: CrisisCard = {
 
 export const CHAIR_DECKS: Readonly<Record<number, readonly CrisisCard[]>> = {
   [CHAIR_PRESIDENT]: [
-    opened('aim', 'War aim', 'aim', 'aims', (c) => (c.view.aim ? `${Math.round(c.view.aim.progress)}% done` : 'Not chosen')),
+    opened('aim', 'War aim', 'aim', 'aims', (c) => (c.view.aim ? `${Math.round(c.view.aim.progress)}% done, ${aimNow(c, c.view.aim.id).short}` : 'Not chosen')),
     stateCard('envoy', 'Envoy', 'neighbour', null, 'Wins a neighbour over'),
     stateCard('ask_base', 'Base rights', 'forward_base', null, 'Fly from next door'),
     HYPERSONIC,

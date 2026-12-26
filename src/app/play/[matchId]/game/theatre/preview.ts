@@ -1,7 +1,7 @@
 /** What an attack would mean before it is ordered: the way, whose sky it crosses, how long it takes and what waits there. Pure. */
 import { OFFENCE, type FlightKind } from '@/config/theatre';
 import type { EntityId, TilePos } from '@/shared/types';
-import { FLIES_ABOVE, batteriesOf, defendersAt, distance, flightTicks, groundAt, middleOf, placeName, secondsOf, sourcesFor, type Crisis } from './view';
+import { FLIES_ABOVE, batteriesOf, defendersAt, distance, flightTicks, groundAt, middleOf, placeName, secondsOf, sourcesFor, withThe, type Crisis } from './view';
 
 export interface AttackPlan {
   kind: FlightKind;
@@ -73,6 +73,13 @@ export function planAttack(c: Crisis, kind: FlightKind, to: TilePos, count: numb
     batteries: batteriesOf(c).filter((b) => way.some((t) => distance(middleOf(b.e), t) <= b.reach)).length,
   };
 }
+
+/** What striking the enemy there costs with the neighbour who lets him in, or null. */
+export function harmTo(c: Crisis, at: TilePos): { name: string; standing: number } | null {
+  const g = groundAt(c, at);
+  return g.kind === 'state' ? { name: g.state.name, standing: OFFENCE.guestStruck.here } : null;
+}
+export const harmWords = (h: ReturnType<typeof harmTo>): string => (h ? `costs ${h.standing} goodwill with ${withThe(h.name)}` : '');
 
 /** The plan in the words of its strip, the worst last. */
 export function planLines(p: AttackPlan): { text: string; bad?: boolean }[] {

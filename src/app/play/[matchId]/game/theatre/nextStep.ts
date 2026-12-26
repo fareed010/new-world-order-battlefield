@@ -2,7 +2,7 @@
  * The one best next step of a chair (docs/theatre-design.md, section 17): what a good bot would do now, in one sentence and one
  * press. It makes a newcomer useful in the first minute. Pure.
  */
-import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_PRESIDENT, CHAIR_SPECIAL, MONEY_ASK_CREDITS, AID_TIERS, OPS, PACT, SERVICE_CHAIRS, chairIndex, type FlightKind, type StockId } from '@/config/theatre';
+import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_PRESIDENT, CHAIR_SPECIAL, MONEY_ASK_CREDITS, AID_TIERS, OPS, PACT, SERVICE_CHAIRS, STOCK, chairIndex, type FlightKind, type StockId } from '@/config/theatre';
 import type { Entity, LocalCommand } from '@/engine';
 import type { TheatreOrder } from '@/engine/theatre/Theatre';
 import type { TilePos } from '@/shared/types';
@@ -16,8 +16,8 @@ import { thinkSpecial } from '@/engine/ai/cabinet/special';
 import { planStrike, type Strike, type StrikePart } from '@/engine/ai/cabinet/strike';
 import { Mulberry32 } from '@/engine/prng';
 import type { FlightView } from '@/engine/theatre/view';
-import { planAttack } from './preview';
-import { FLIGHT_WORDS, countOf, defendersAt, distance, inLane, isDown, middleOf, money, nameOf, placeName, purseOf, ready, refusal, share, tileOf, type Crisis, type Foe } from './view';
+import { harmTo, planAttack } from './preview';
+import { FLIGHT_WORDS, countOf, defendersAt, distance, inLane, isDown, launchers, middleOf, money, nameOf, placeName, purseOf, ready, refusal, share, tileOf, type Crisis, type Foe } from './view';
 import { AIM_WORDS, ASK_WORDS } from './words';
 
 export interface NextStep {
@@ -67,6 +67,8 @@ const press = (c: Crisis, text: string, id: string): NextStep | null => {
 /** So much of a target should be hit before it is worth a salvo; without such a target less will do. */
 const WORTH_PCT = 45;
 const LAST_PCT = 25;
+/** The least that goes out as a wave of its own. */
+const WAVE: Readonly<Record<StockId, number>> = { drone: 4, cruise: 2, ballistic: 2, strike_jet: 2, fighter: 2, recon_drone: 1 };
 /** For this long after the first weapon others are offered to arrive with it. */
 const JOIN_TICKS = 160;
 /** The share of what is loaded that one press may send. */
@@ -88,6 +90,7 @@ function botOrders(c: Crisis, think: (ctx: ChairContext) => void): LocalCommand[
  * aim. While a salvo is on its way another kind is offered to arrive with it.
  */
 function attack(c: Crisis, near: TilePos | null): NextStep | null {
+  const asks = near !== null;
   const { view } = c;
   const ctx = botContext(c);
   const fleet = c.chair === CHAIR_NAVY;
@@ -96,8 +99,9 @@ function attack(c: Crisis, near: TilePos | null): NextStep | null {
     const { id, x, y } = strike.target;
     const foe = c.foes.find((e) => e.id === id);
     const what = countOf(part.count, part.kind);
+    const harm = harmTo(c, { x, y });
     return step(
-      first ? `Add ${what}: arrive with the ${FLIGHT_WORDS[first.kind][1]}` : `Send ${what} to ${foe ? nameOf(c, foe) : placeName(c, { x, y })}`,
+      first ? `Add ${what}: arrive with the ${FLIGHT_WORDS[first.kind][1]}` : `Send ${what} to ${foe ? nameOf(c, foe) : placeName(c, { x, y })}${harm ? `. ${harm.name}: goodwill -${harm.standing}` : ''}`,
       { type: 'LAUNCH', sourceIds: part.sourceIds, weapon: part.kind, count: part.count, target: { x, y }, targetId: id, ...(first ? { withId: first.id } : {}) },
       fleet ? 'cruise_strike' : CARDS[part.kind],
       `${what} on the way`,
@@ -112,7 +116,9 @@ function attack(c: Crisis, near: TilePos | null): NextStep | null {
   }
   const skip = new Set(going.map((f) => f.targetId!));
   const best = (near && planStrike(ctx, sources, SHARE_PCT, 1, { at: near })) || planStrike(ctx, sources, SHARE_PCT, WORTH_PCT, { skip }) || planStrike(ctx, sources, SHARE_PCT, LAST_PCT, { skip });
-  return best && send(best, best.parts[0]);
+  // A few that are shot down one by one empty the store for nothing: a small wave waits for more.
+  const part = best?.parts.find((p) => p.count >= WAVE[p.kind]) ?? (asks ? best?.parts[0] : undefined);
+  return best && part ? send(best, part) : null;
 }
 
 /** Ground for a battery beside the own base that matters most and is guarded least. */
@@ -250,15 +256,32 @@ function navy(c: Crisis): NextStep | null {
 
 function air(c: Crisis): NextStep | null {
   const asked = request(c);
-  const go = attack(c, asked?.ask === 'strike' ? asked.target : null);
-  if (go) return go;
+  const order = asked?.ask === 'strike' ? asked.target : null;
+  const refill = refillAir(c);
+  // What arrives with a wave that is under way, and what a friend asked for, comes first; then the store; then a wave of its own.
+  const go = attack(c, order);
+  if (go && (order || !refill || (go.act.do === 'command' && go.act.cmds.some((o) => o.type === 'LAUNCH' && o.withId !== undefined)))) return go;
+  if (refill) return refill;
   if (asked?.ask === 'cover' && ready(c, 'fighter') >= 2) {
     const plan = planAttack(c, 'fighter', asked.target, 2);
     if (plan) return step(`Fighters over ${plan.place}`, { type: 'LAUNCH', sourceIds: plan.sourceIds, weapon: 'fighter', count: 2, target: asked.target }, 'patrol');
   }
-  const purse = purseOf(c, CHAIR_AIR);
-  if (purse >= 70 * 6 && c.view.stock.drone < 12) return step('Buy 6 drones', { type: 'BUY', item: 'drone', count: 6 }, 'buy');
   return askMoney(c, 420);
+}
+
+/** What the Air Forces keep in store, and what they buy at once when less is left. */
+const KEEP: readonly { item: StockId; least: number; lot: number }[] = [
+  { item: 'drone', least: 6, lot: 6 },
+  { item: 'cruise', least: 2, lot: 4 },
+  { item: 'ballistic', least: 2, lot: 2 },
+];
+function refillAir(c: Crisis): NextStep | null {
+  const purse = purseOf(c, CHAIR_AIR);
+  for (const { item, least, lot } of KEEP) {
+    if (c.view.stock[item] >= least || purse < STOCK[item].cost * lot || !launchers(c, item).length) continue;
+    return step(`Buy ${countOf(lot, item)}: ${c.view.stock[item] ? `only ${c.view.stock[item]} in store` : 'the store is empty'}`, { type: 'BUY', item, count: lot }, 'buy');
+  }
+  return null;
 }
 
 function special(c: Crisis): NextStep | null {

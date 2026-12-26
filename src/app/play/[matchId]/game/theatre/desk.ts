@@ -3,14 +3,14 @@
  * the HUD draws from (docs/theatre-design.md, section 17). It reads the simulation and gives orders only through its host, the
  * GameController, like every other order.
  */
-import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_ORDER, CHAIR_PRESIDENT, CHAIR_SPECIAL, TIME_LIMIT_TICKS, WILL_START, chairIndex, firstOffered, type AskId, type FlightKind } from '@/config/theatre';
+import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_ORDER, CHAIR_PRESIDENT, CHAIR_SPECIAL, OPS, TIME_LIMIT_TICKS, WILL, WILL_START, chairIndex, firstOffered, type AimId, type AskId, type FlightKind, type NewsKind, type OpId } from '@/config/theatre';
 import type { LocalCommand, Simulation } from '@/engine';
 import type { FlightView } from '@/engine/theatre/view';
 import { CHAIR_LINES, CHAIR_SHORT } from '@/lib/crisis';
 import type { MapMark, PlayerId, TilePos } from '@/shared/types';
 import type { QuickId } from '@/shared/talk';
 import { CHAIR_DECKS, FIRST_PANEL, cardOf, priceOf, type Act, type CrisisCard, type PanelKind } from './decks';
-import { LinePace, lineOf } from './lines';
+import { LinePace, byWeight, lineOf, sentenceOf } from './lines';
 import { nextStep, type NextStep } from './nextStep';
 import { panelOf, type Panel } from './panels';
 import { toggleMuted } from '@/lib/muted';
@@ -18,6 +18,8 @@ import { reportOf, tallyKey, type CrisisReport } from './report';
 import { planAttack } from './preview';
 import { chairTitle, countOf, crisisFor, heldChairs, middleOf, money, nameOf, placeName, purseOf, secondsOf, whoHolds, type Crisis, type Foe } from './view';
 import { AIM_WORDS, ASK_WORDS } from './words';
+import { aimNow } from './aimNow';
+import { ATTACKS, HostWatch, StrikeWatch, type Report } from './strikes';
 
 export interface DeskHost {
   readonly sim: Simulation;
@@ -70,7 +72,8 @@ export interface CrisisHud {
   countries: readonly [string, string];
   /** Own first: 0..1000. */
   will: readonly [number, number];
-  aim: { name: string; share: number } | null;
+  /** `now`: what it waits for at this moment, short and in full. */
+  aim: { name: string; short: string; how: string; share: number; now: { met: boolean; short: string; full: string } } | null;
   foeAim: { name: string; share: number } | null;
   secondsLeft: number;
   /** The chair on the screen, and all the seat holds. */
@@ -86,6 +89,10 @@ export interface CrisisHud {
   incoming: { id: number; what: string; place: string; seconds: number; at: TilePos }[];
   /** The own side's strikes in the air, the next to arrive first. */
   outgoing: { id: number; what: string; place: string; seconds: number; at: TilePos }[];
+  /** What became of the last own strikes, and what changed next door: the newest last, each for some seconds. */
+  reports: { id: number; text: string; tone: Report['tone']; at: TilePos | null }[];
+  /** A war aim was reached. */
+  banner: { id: number; title: string; text: string; good: boolean } | null;
   /** A bot sits in the chair this person was silent in for too long. */
   gone: string | null;
   /** What others ask of the chairs this person holds. */
@@ -113,8 +120,14 @@ const JOB_TICKS = 160;
 const KEPT_LINES = 40;
 /** An own strike this near its end can be watched. */
 export const WATCH_S = 9;
-/** Things that hit something when they arrive. */
-const ATTACKS = ['drone', 'cruise', 'ballistic', 'hypersonic', 'strike_jet', 'raid_helo'];
+/** How long the result of a strike and a reached aim stay on the screen. */
+const REPORT_MS = 9_000;
+const BANNER_MS = 7_000;
+const REPORTS_SHOWN = 2;
+/** An aim makes one percent in 48 ticks: this long without one, and its time stands still. */
+const AIM_STILL_TICKS = 100;
+/** What the holder of a chair is told of his own work. */
+const OWN_NEWS: readonly NewsKind[] = ['op_done', 'op_failed'];
 
 /** What a mark or a phrase asks, and of whom: the first of these chairs that is not the asker's own. */
 const MEANS: Partial<Record<MapMark | QuickId, { ask: AskId; of: readonly number[] }>> = {
@@ -157,13 +170,25 @@ export class CrisisDesk {
   /** Worked out once for a tick, a chair and a place of the view. */
   now(): Crisis | null {
     const look = this.host.look();
-    const key = `${this.host.sim.state.tick}/${this.chair}/${this.roles}/${look.x}/${look.y}`;
+    const { tick } = this.host.sim.state;
+    const weapon = this.armedCard?.aim?.flight;
+    const key = `${tick}/${this.chair}/${this.roles}/${look.x}/${look.y}/${weapon ?? ''}`;
     if (this.shown?.key !== key) {
       const at = crisisFor(this.host.sim, this.host.seatId, this.chair, look);
-      this.shown = at && { key, at };
+      const aim = at?.view.aim;
+      const made = aim ? `${aim.id}/${aim.progress}` : '';
+      if (made !== this.aimMade) {
+        // A new aim has not moved yet.
+        this.aimMovedAt = aim && this.aimMade.startsWith(`${aim.id}/`) ? tick : -AIM_STILL_TICKS;
+        this.aimMade = made;
+      }
+      this.shown = at && { key, at: { ...at, weapon, aimMoves: tick - this.aimMovedAt < AIM_STILL_TICKS } };
     }
     return this.shown?.at ?? null;
   }
+
+  private aimMade = '';
+  private aimMovedAt = -AIM_STILL_TICKS;
 
   // --- pressing --------------------------------------------------------------------------------
 
@@ -235,7 +260,12 @@ export class CrisisDesk {
         this.tapped = act.at ?? null;
         return true;
       case 'command': {
-        const sent = act.cmds.every((cmd) => this.host.issue(cmd));
+        const c = this.now();
+        const sent = act.cmds.every((cmd) => {
+          if (!this.host.issue(cmd)) return false;
+          if (c) this.strikesOut.order(c, cmd);
+          return true;
+        });
         if (sent && act.said) this.host.notice(act.said);
         return sent;
       }
@@ -366,6 +396,9 @@ export class CrisisDesk {
       else if ((roles & this.chair) === 0) this.sit(firstOffered(roles));
     }
     const news = sim.getTheatreNews(this.heardTick);
+    const watched = this.strikesOut.busy || this.hosts.waiting || news.length > 0 ? this.now() : null;
+    const reports = watched ? [...this.strikesOut.step(watched, news), ...this.hosts.step(watched, news)] : [];
+    if (!quiet) for (const r of reports) this.report(r);
     if (!news.length) return;
     if (!quiet) this.ring();
     this.heardTick = news[news.length - 1].tick;
@@ -377,11 +410,36 @@ export class CrisisDesk {
     if (quiet) return;
     const c = this.now();
     if (!c) return;
-    for (const n of news) {
+    for (const n of byWeight(news)) {
       if (n.side !== c.side && n.side !== -1) continue;
+      if (n.kind === 'aim_done') this.celebrate(c, n.id as AimId, n.n === c.side);
+      if (OWN_NEWS.includes(n.kind) && (this.roles & OPS[n.id as OpId].chair) !== 0) this.report({ text: sentenceOf(c, n)!.replace(/\.$/, ''), tone: n.kind === 'op_done' ? 'ok' : 'err', at: n.x === undefined || n.y === undefined ? null : { x: n.x, y: n.y } });
       const line = lineOf(c, n);
       if (line && this.pace.allow(line.chair, tick, hz)) this.tell(line.chair ? `${CHAIR_SHORT[line.chair]} (bot)` : null, line.chair, line.text, line.at);
     }
+  }
+
+  private readonly strikesOut = new StrikeWatch();
+  private readonly hosts = new HostWatch();
+  private readonly reports: (Report & { id: number; bornMs: number })[] = [];
+  private banner: (NonNullable<CrisisHud['banner']> & { bornMs: number }) | null = null;
+
+  private report(r: Report): void {
+    this.reports.push({ ...r, id: ++this.lineId, bornMs: performance.now() });
+    if (this.reports.length > REPORTS_SHOWN) this.reports.shift();
+  }
+
+  /** A reached aim decides wars: it has the middle of the screen for a moment. */
+  private celebrate(c: Crisis, aim: AimId, ours: boolean): void {
+    const [taken, won] = [Math.round(WILL.aimTaken / 10), Math.round(WILL.aimReached / 10)];
+    const they = c.sim.state.players[1 - c.side]?.name ?? 'The enemy';
+    this.banner = {
+      id: ++this.lineId,
+      title: `${ours ? 'We' : they} ${AIM_WORDS[aim].done(ours ? 'their' : 'our')}`,
+      text: ours ? `Their will -${taken}%, our will +${won}%` : `Our will -${taken}%, their will +${won}%`,
+      good: ours,
+      bornMs: performance.now(),
+    };
   }
 
   /** A request to one of the own chairs that was not there before. */
@@ -435,18 +493,30 @@ export class CrisisDesk {
       .map((g) => ({ id: g.id, what: countOf(g.count, g.kind), place: g.foe ? nameOf(c, g.foe) : placeName(c, g.at), seconds: secondsOf(g.end - tick), at: g.at }));
   }
 
+  /** The order of the open list, kept while it is open: a row never moves away under the pointer. */
+  private rows: { key: string; ids: string[] } = { key: '', ids: [] };
+  private steady(p: Panel): Panel {
+    const key = `${p.kind}/${this.chair}/${this.armed?.id ?? ''}`;
+    const known = this.rows.key === key ? this.rows.ids.filter((id) => p.rows.some((r) => r.id === id)) : [];
+    const ids = [...known, ...p.rows.map((r) => r.id).filter((id) => !known.includes(id))];
+    this.rows = { key, ids };
+    return { ...p, rows: ids.map((id) => p.rows.find((r) => r.id === id)!) };
+  }
+
   hud(): CrisisHud | null {
     const c = this.now();
     if (!c) return null;
     const { view } = c;
     const next: NextStep | null = nextStep(c);
-    const seen = (a: { id: keyof typeof AIM_WORDS; progress: number } | null | undefined) => (a ? { name: AIM_WORDS[a.id].name, share: a.progress / 100 } : null);
+    const now = performance.now();
+    const { aim, foeAim } = view;
+    if (!this.panel) this.rows = { key: '', ids: [] };
     return {
       side: c.side,
       countries: [view.def.sides[c.side].countryId, view.def.sides[1 - c.side].countryId],
       will: [view.will[c.side], view.will[1 - c.side]],
-      aim: seen(view.aim),
-      foeAim: seen(view.foeAim),
+      aim: aim ? { name: AIM_WORDS[aim.id].name, short: AIM_WORDS[aim.id].short, how: AIM_WORDS[aim.id].how, share: aim.progress / 100, now: aimNow(c, aim.id) } : null,
+      foeAim: foeAim ? { name: AIM_WORDS[foeAim.id].name, share: foeAim.progress / 100 } : null,
       secondsLeft: secondsOf(TIME_LIMIT_TICKS - view.tick),
       chair: this.chair,
       title: chairTitle(this.chair),
@@ -461,6 +531,8 @@ export class CrisisDesk {
       armed: this.armedHud(c),
       incoming: this.strikes(c, false, 3),
       outgoing: this.strikes(c, true, 2),
+      reports: this.reports.filter((r) => now - r.bornMs < REPORT_MS).map(({ id, text, tone, at }) => ({ id, text, tone, at })),
+      banner: this.banner && now - this.banner.bornMs < BANNER_MS ? this.banner : null,
       gone: this.chair || !this.lost ? null : heldChairs(this.lost).map(chairTitle).join(', '),
       asked: view.requests
         .filter((r) => (this.roles & r.chair) !== 0 && c.sim.state.seats[r.fromSeat]?.id !== c.seatId)
@@ -474,7 +546,7 @@ export class CrisisDesk {
         const you = (this.roles & chair) !== 0;
         return { chair, title: chairTitle(chair), who: you ? 'You' : q && !q.bot ? q.name : 'Bot', bot: !you && (!q || q.bot), you, asked: view.requests.some((r) => r.chair === chair) };
       }),
-      panel: this.panel && panelOf(c, this.panel),
+      panel: this.panel && this.steady(panelOf(c, this.panel)),
       job: view.tick < this.jobUntil && chairIndex(this.chair) >= 0 ? CHAIR_LINES[this.chair].first : null,
       lines: this.lines.slice(-12),
       report: reportOf(c, this.tally),
