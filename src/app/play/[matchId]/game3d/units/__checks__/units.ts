@@ -16,6 +16,7 @@ import { adrift, describe, type Piece } from './adrift';
 import { checkCasters } from './casters';
 import { checkColumn } from './column';
 import { checkCrowd } from './crowd';
+import { checkFleet } from './fleet';
 import { checkFlight } from './flight';
 import { checkFormation } from './formation';
 import { checkFooting, checkMotion } from './motion';
@@ -174,6 +175,7 @@ for (const [id, unit] of types) {
 }
 checkFlight();
 checkCrowd();
+checkFleet();
 checkCasters();
 checkColumn();
 checkFormation();

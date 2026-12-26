@@ -24,6 +24,12 @@ export interface Body {
  * friends round the unit a player looks out of, who clear his view.
  */
 export const MOST = { friend: 0.75, enemy: 0.58, ship: 1.3, harvester: 1.1, escort: 1.5 } as const;
+/**
+ * A ship is several times as long as the room the simulation gives it. Whoever looks down sees it moved up to its own half length
+ * (times this) and `more` tiles, a foe's too: from up there no shot is aimed by hand.
+ */
+const FLEET = { long: 1, more: 0.5 } as const;
+export const fleetRoom = (body: Body, grown: number): number => body.long * grown * FLEET.long + FLEET.more;
 /** How fast one falls in, per second of the way. */
 const FALL_IN = 2.2;
 /** A hull keeps this much water under it, in tiles, and where along and across it that is felt, as shares of its half length and width. */
@@ -121,7 +127,7 @@ export class Room {
     const yaw = first ? e.heading * HEADING_YAW : rig.pose.yaw;
     p.rig = rig;
     p.body = body;
-    p.size = rig.model.motion === 'foot' || e.naval ? 1 : this.grown;
+    p.size = rig.model.motion === 'foot' ? 1 : this.grown;
     p.id = e.id;
     p.x = e.x / SUBTILES_PER_TILE;
     p.z = e.y / SUBTILES_PER_TILE;
@@ -134,7 +140,7 @@ export class Room {
     p.ridden = ridden;
     p.moving = e.x !== e.prevX || e.y !== e.prevY;
     p.gives = held || ridden ? 0 : p.moving || p.foot ? 1 : STANDS;
-    p.most = most === MOST.enemy ? most : most * p.size;
+    p.most = most === MOST.enemy || e.naval ? most : most * p.size;
     p.march = march;
     p.onX = ((e.x - e.prevX) / SUBTILES_PER_TILE) * SOON_TICKS;
     p.onZ = ((e.y - e.prevY) / SUBTILES_PER_TILE) * SOON_TICKS;
@@ -223,7 +229,10 @@ export class Room {
         rig.asideZ *= p.most / far;
       }
       // Nobody on land makes room by stepping into a wall or off a bank: it slides along, or comes back.
-      if (p.land && !this.free(p, rig.asideX, rig.asideZ, map)) {
+      if (p.rig.model.motion === 'ship') {
+        // Nor does a ship that floats give way onto the shore.
+        if (!this.afloat(p, rig.asideX, rig.asideZ) && this.afloat(p, wasX, wasZ)) [rig.asideX, rig.asideZ] = this.afloat(p, rig.asideX, wasZ) ? [rig.asideX, wasZ] : this.afloat(p, wasX, rig.asideZ) ? [wasX, rig.asideZ] : [wasX, wasZ];
+      } else if (p.land && !this.free(p, rig.asideX, rig.asideZ, map)) {
         if (this.free(p, rig.asideX, wasZ, map)) rig.asideZ = wasZ;
         else if (this.free(p, wasX, rig.asideZ, map)) rig.asideX = wasX;
         else {
@@ -240,12 +249,20 @@ export class Room {
     return isOpen(map, sx, sz) && isOpen(map, sx + onX, sz + onZ) && (size === 1 || isOpen(map, sx + onX * LATER, sz + onZ * LATER));
   }
 
+  /** Whether a ship so far aside has water under its middle and at both ends of its hull. */
+  private afloat(p: Place, asideX: number, asideZ: number): boolean {
+    const { terrain } = this;
+    const deep = (l: number) => terrain.heightAt(p.x + asideX + p.cos * l * p.size, p.z + asideZ + p.sin * l * p.size) < terrain.waterLevel;
+    const { long, ahead } = p.body;
+    return deep(ahead) && deep(ahead + long * 0.8) && deep(ahead - long * 0.8);
+  }
+
   /** Push a ship off the ground its hull would lie on, down the slope of it. */
   private shore(p: Place): void {
     const { terrain } = this;
     const { long, wide, ahead } = p.body;
     for (const [along, across] of KEEL) {
-      const [l, w] = [ahead + long * along, wide * across];
+      const [l, w] = [(ahead + long * along) * p.size, wide * across * p.size];
       const [x, z] = [p.x + p.rig.asideX + p.cos * l - p.sin * w, p.z + p.rig.asideZ + p.sin * l + p.cos * w];
       const shoal = terrain.heightAt(x, z) + DRAUGHT * 2 - terrain.waterLevel;
       if (shoal <= 0) continue;

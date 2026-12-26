@@ -25,7 +25,7 @@ import { MODELS, modelOf, shapeOf } from './models';
 import type { UnitModel } from './models/model';
 import { noiseTexture } from './noise';
 import { HEADING_YAW, UnitRig } from './rig';
-import { MOST, Room, type Body } from './room';
+import { MOST, Room, fleetRoom, type Body } from './room';
 import { unitMaterials, type SharedUniforms } from './shader';
 import { WayClear } from './wayClear';
 import { Wrecks, type Cause } from './wrecks';
@@ -397,6 +397,8 @@ export class Units implements UnitVisuals {
     if (!theatre) return;
     const { terrain } = this.ctx;
     const ownerId = frame.state.players[1 - theatre.side].id;
+    const { berths } = this;
+    berths.length = 0;
     for (const c of theatre.contacts) {
       if (!MODELS[c.typeId] || frame.seesPoint(c.x + 0.5, c.y + 0.5) || this.held.get(c.id)?.rig.seenFrame === this.frameNo) continue;
       const fresh = 1 - (frame.state.tick - c.tick) / LAST_SEEN.ticks;
@@ -408,9 +410,10 @@ export class Units implements UnitVisuals {
       rig.seenFrame = this.frameNo;
       pose.x = c.x + 0.5;
       pose.z = c.y + 0.5;
-      pose.y = Math.max(terrain.waterLevel, terrain.heightAt(pose.x, pose.z));
-      pose.yaw = (c.x * 7 + c.y * 13) % (2 * Math.PI);
       h.grow = model.motion === 'foot' ? this.grown.foot : this.grown.machine;
+      if (model.motion === 'ship') this.berth(pose, h.batch.body, h.grow);
+      else pose.yaw = (c.x * 7 + c.y * 13) % (2 * Math.PI);
+      pose.y = Math.max(terrain.waterLevel, terrain.heightAt(pose.x, pose.z));
       const seen = this.inPicture(h);
       if (seen === null) continue;
       h.foe = true;
@@ -422,6 +425,27 @@ export class Units implements UnitVisuals {
       h.batch.add(h, this.detail(this.ctx.camera.position), seen);
     }
     if (this.frameNo % FORGET_FRAMES === 0) for (const [id, h] of this.lastSeen) if (this.frameNo - h.rig.seenFrame > FORGET_FRAMES) this.lastSeen.delete(id);
+  }
+
+  /** Ships last seen in one place, as drawn so far: all with their bows one way, side by side. */
+  private readonly berths: { x: number; z: number; yaw: number; wide: number; long: number }[] = [];
+  private berth(pose: UnitPose, body: Body, grown: number): void {
+    const [wide, long] = [body.wide * grown, body.long * grown];
+    const beside = this.berths.find((b) => Math.hypot(b.x - pose.x, b.z - pose.z) < b.long + long);
+    pose.yaw = beside?.yaw ?? (Math.floor(pose.x) * 7 + Math.floor(pose.z) * 13) % (2 * Math.PI);
+    const [ax, az] = [-Math.sin(pose.yaw), Math.cos(pose.yaw)];
+    for (let i = 0; i < this.berths.length; i++) {
+      const b = this.berths[i];
+      const across = (pose.x - b.x) * ax + (pose.z - b.z) * az;
+      const along = (pose.x - b.x) * az - (pose.z - b.z) * ax;
+      const need = (b.wide + wide) * 1.25;
+      if (Math.abs(along) >= b.long + long || Math.abs(across) >= need) continue;
+      // The next free berth to starboard: every one before it is passed again.
+      pose.x += ax * (need - across + 0.01);
+      pose.z += az * (need - across + 0.01);
+      i = -1;
+    }
+    this.berths.push({ x: pose.x, z: pose.z, yaw: pose.yaw, wide, long });
   }
 
   /** Life size for whoever is among them; larger for whoever looks down. The climb of the camera and the time since the change both ease it, so nothing jumps. */
@@ -469,7 +493,8 @@ export class Units implements UnitVisuals {
       if (rig.flight) continue;
       const placed = held || !!this.ctx.modules.structures?.guide?.(e.id, exit);
       const first = rig.seenFrame === 0;
-      const most = h.foe ? MOST.enemy : e.naval ? MOST.ship : this.escorts(e, inside) ? MOST.escort : e.order === 'harvest' ? MOST.harvester : MOST.friend;
+      const near = h.foe ? MOST.enemy : e.naval ? MOST.ship : this.escorts(e, inside) ? MOST.escort : e.order === 'harvest' ? MOST.harvester : MOST.friend;
+      const most = e.naval ? MathUtils.lerp(near, Math.max(near, fleetRoom(h.batch.body, this.grown.machine)), this.grown.aloft) : near;
       if (h.march) {
         h.march.see(e, rig, most, placed || e.order === 'harvest', frame.dt);
         if (first) rig.pose.yaw = e.heading * HEADING_YAW;

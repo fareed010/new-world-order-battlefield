@@ -4,7 +4,9 @@
  */
 
 import type { FlightKind, GrantLevel, TheatreDefinition } from '@/config/theatre';
-import type { Simulation } from '@/engine';
+import { THEATRE_UNITS } from '@/config/theatre/forces';
+import { SUBTILES_PER_TILE } from '@/config/units';
+import type { Entity, Simulation } from '@/engine';
 import type { TheatreNews } from '@/engine/theatre/news';
 import type { EntityId, PlayerId, TilePos } from '@/shared/types';
 import { lastLeg, strikes } from './flightPath';
@@ -86,6 +88,7 @@ export interface CrisisFrame {
   readonly states: readonly { readonly id: string; readonly name: string; readonly standing: readonly [number, number]; readonly grant: readonly [GrantLevel, GrantLevel] }[];
   readonly lanes: readonly { readonly id: string; readonly name: string; readonly closed: readonly [boolean, boolean] }[];
   readonly flights: readonly CrisisFlight[];
+  /** What was last known of the enemy where nothing of his is in sight now (liveContacts). */
   readonly contacts: readonly Contact[];
   readonly crews: readonly Crew[];
   readonly minefields: readonly Minefield[];
@@ -102,13 +105,25 @@ export const INTERCEPT_TICKS = 40;
 const STRUCK = { before: 110, after: 260 } as const;
 const NONE: readonly never[] = [];
 
+/** So near to a ship in sight a ship last seen there is taken for the same one, in tiles: about the length of a large one. */
+const SAME_SHIP = 4;
+const isShip = (typeId: string): boolean => (THEATRE_UNITS as Readonly<Record<string, { category: string } | undefined>>)[typeId]?.category === 'naval';
+
+/** Contacts still to be drawn beside what is in sight: not the units that are seen themselves, and no ship where a live one of theirs lies. */
+export function liveContacts(contacts: readonly Contact[], units: readonly Pick<Entity, 'id' | 'ownerId' | 'naval' | 'x' | 'y'>[], foe: PlayerId): readonly Contact[] {
+  const seen = units.filter((e) => e.ownerId === foe);
+  if (!seen.length) return contacts;
+  return contacts.filter((c) => c.site || !seen.some((e) => e.id === c.id || (e.naval && isShip(c.typeId) && Math.hypot(e.x / SUBTILES_PER_TILE - c.x - 0.5, e.y / SUBTILES_PER_TILE - c.y - 0.5) < SAME_SHIP)));
+}
+
 export class CrisisLists {
   /** The tick at which each flight was last known to the local side. */
   private readonly known = new Map<number, number>();
   private readonly places = new Map<string, StruckPlace>();
   private newsTick = -1;
 
-  read(sim: Simulation, nationId: PlayerId): CrisisFrame | null {
+  /** `units`: those in sight. */
+  read(sim: Simulation, nationId: PlayerId, units: readonly Entity[]): CrisisFrame | null {
     const view: (NonNullable<ReturnType<Simulation['theatreView']>> & Partial<LaterView>) | null = sim.theatreView(nationId);
     if (!view) return null;
     const flights = view.flights ?? NONE;
@@ -122,7 +137,7 @@ export class CrisisLists {
       states: view.states,
       lanes: view.lanes,
       flights,
-      contacts: view.contacts ?? NONE,
+      contacts: liveContacts(view.contacts ?? NONE, units, sim.state.players[1 - view.side].id),
       crews: view.crews ?? NONE,
       struck: [...this.places.values()].filter((p) => p.fromTick <= view.tick),
       news: view.news,

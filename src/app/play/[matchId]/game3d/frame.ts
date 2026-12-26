@@ -155,7 +155,6 @@ export class FrameBuilder implements Frame {
     this.listedVis = vis;
     this.units.length = this.structures.length = this.remembered.length = this.zones.length = this.powers.length = 0;
     liveIds.clear();
-    this.theatre = this.crisis.read(sim, localNationId);
     for (const e of state.entities) {
       if (e.hp <= 0 || !this.sees(e)) continue;
       if (e.kind === 'structure') {
@@ -163,6 +162,7 @@ export class FrameBuilder implements Frame {
         liveIds.add(e.id);
       } else this.units.push(e);
     }
+    this.theatre = this.crisis.read(sim, localNationId, this.units);
     for (const m of this.memory.values()) if (!liveIds.has(m.id)) this.remembered.push(m);
 
     // The same rules as drawPowerZones in the 2D renderer.

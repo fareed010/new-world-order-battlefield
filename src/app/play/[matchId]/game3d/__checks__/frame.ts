@@ -8,6 +8,7 @@ import { TICK_RATE_HZ } from '@/shared/types';
 import { FogMemory } from '../../game/fogMemory';
 import type { ShotFx } from '../../game/renderer';
 import type { ViewState } from '../contract';
+import { liveContacts, type Contact } from '../crisis';
 import { FrameBuilder, type WorldInput } from '../frame';
 
 const failures: string[] = [];
@@ -84,6 +85,16 @@ for (let i = 0; i < 6000 && sim.state.phase === 'running'; i++) {
   }
 }
 check(hiddenSeen > 0 && enemySeen > 0 && rememberedSeen > 0, `the battle covered too little (hidden ${hiddenSeen}, seen ${enemySeen}, remembered ${rememberedSeen})`);
+
+// A ship last seen where a live one of theirs lies now is not drawn beside it; one farther off, a base and a launcher are.
+{
+  const contact = (id: number, typeId: string, x: number, site = false): Contact => ({ id, typeId, x, y: 10, tick: 0, hpPct: 100, site });
+  const ship = { id: 1, ownerId: 'b', naval: true, x: 10.5 * SUBTILES_PER_TILE, y: 10.5 * SUBTILES_PER_TILE };
+  const all = [contact(1, 'destroyer', 20), contact(2, 'destroyer', 12), contact(3, 'destroyer', 16), contact(4, 'ballistic_launcher', 11), contact(5, 'fleet_anchorage', 11, true)];
+  const left = (units: Parameters<typeof liveContacts>[1]) => liveContacts(all, units, 'b').map((c) => c.id).join();
+  check(left([ship]) === '3,4,5', `beside a ship in sight these contacts are drawn: ${left([ship])}`);
+  check(left([{ ...ship, ownerId: 'a' }]) === '1,2,3,4,5', 'an own ship hides what is known of theirs');
+}
 
 if (failures.length) {
   console.error(`frame check failed:\n${failures.map((f) => `  ${f}`).join('\n')}`);
