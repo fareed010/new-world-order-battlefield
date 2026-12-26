@@ -236,6 +236,8 @@ void main() {
   float dense = low.g;
   float worn = t * t * vLit.z;
   float body = smoothstep( worn, worn + 0.32 + 0.4 * t, dense );
+  // The picture may be dense up to the edge of its tile: the cloud is not.
+  if ( kind == 0.0 ) body *= smoothstep( 1.0, 0.55, r2 );
   float even = ( 1.0 - r2 ) * ( 1.0 - r2 );
   if ( kind == 0.0 ) body = mix( body, even * ( 0.55 + 0.6 * low.b ), vLit.w );
   // Foam is a lace of bubbles that opens up as it spreads; leaves (tiny) stay whole.
@@ -267,7 +269,11 @@ void main() {
   if ( vState.z > 0.0 ) {
     // The skin cools and turns to soot first; the cracks between the billows go on glowing.
     float left = vState.z * pow( 1.0 - t, 0.9 );
-    float h = left * ( 1.02 + 0.55 * low.b ) - ( 1.0 - left ) * 1.5 * ( 0.75 - low.b ) - 0.16 * dense * ( 1.0 - low.b );
+    // A big billow has finer cracks between its coarse ones.
+    vec2 fine = abs( fract( vUv * 0.8 + vec2( 0.31, 0.17 ) ) * 2.0 - 1.0 ) * 0.9 + 0.05;
+    float crack = mix( low.b, texture2D( puffs, ( fine + vTile ) * 0.25 + vec2( 0.0, 0.5 ) ).b, 0.3 * smoothstep( 0.6, 1.3, vState.w ) );
+    crack = mix( crack, 0.58, 0.4 * smoothstep( 0.6, 1.3, vState.w ) );
+    float h = left * ( 1.02 + 0.55 * crack ) - ( 1.0 - left ) * 1.5 * ( 0.75 - crack ) - 0.16 * dense * ( 1.0 - crack );
     h = clamp( h, 0.0, 1.05 );
     color = color * ( 1.0 - min( 1.0, h * 1.5 ) ) + glow( h ) * ( 1.0 - haze );
   }

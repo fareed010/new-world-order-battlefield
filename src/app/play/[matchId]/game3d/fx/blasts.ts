@@ -35,6 +35,9 @@ export function burstSize(damage: number): number {
  * that swells at once and then climbs while its skin turns to soot, a skirt of dust racing off along the ground, the
  * smoke that the fire leaves behind, and embers drifting down. `s` = fireball radius in tiles.
  */
+/** A billow larger than that of a blast this size (tiles) shows the grain of its picture: a bigger fire is made of more of them, with dark smoke between. */
+const LARGEST_BILLOW = 1.2;
+
 export function explode(st: Stage, x: number, y: number, z: number, s: number, look: BlastLook = {}): void {
   const { debris = 6, scorch = 20, smoke = 1, air = false, earth = false, fireball = true, skirt: dust = 1, sparks = 1 } = look;
   const calm = st.calm ? 0.35 : 1;
@@ -73,15 +76,18 @@ export function explode(st: Stage, x: number, y: number, z: number, s: number, l
     st.emit();
   }
 
-  const fire = st.many(fireball ? 15 + 13 * s : 5);
+  // Size of a billow in the fire of a big blast, against that of one single billow scaled up.
+  const part = Math.min(1, LARGEST_BILLOW / s);
+  const fire = st.many(fireball ? (15 + 13 * s) / part : 5);
   for (let i = 0; i < fire; i++) {
     const a = rand() * TAU;
     const up = rand();
     // A few thick billows in the middle, smaller ones at the edge.
-    const edge = Math.sqrt(rand());
+    const edge = part < 1 ? rand() : Math.sqrt(rand());
     const v = s * (1 + 4.2 * edge) * calm;
-    const core = s * (st.calm ? 0.6 : 0.12) * rand();
-    const p = st.seed(PUFF, x + Math.cos(a) * core, y + s * (0.1 + rand() * 0.2), z + Math.sin(a) * core, fireball ? between(0.6, 1.35) * (0.75 + s * 0.45) : between(0.15, 0.28), s * 0.3, s * (fireball ? between(0.95, 1.25) - edge * 0.4 : between(0.5, 0.8)));
+    const core = s * (st.calm ? 0.6 : 0.12 + 0.6 * (1 - part)) * rand();
+    const soot = part < 1 && i % 4 === 0;
+    const p = st.seed(PUFF, x + Math.cos(a) * core, y + s * (0.1 + rand() * 0.2), z + Math.sin(a) * core, fireball ? between(0.6, 1.35) * (0.75 + s * 0.45) : between(0.15, 0.28), s * 0.3 * part, s * part * (fireball ? between(0.95, 1.25) - edge * 0.4 : between(0.5, 0.8)));
     p.vx = Math.cos(a) * v * (1 - up * 0.45);
     p.vz = Math.sin(a) * v * (1 - up * 0.45);
     p.vy = v * up * 0.95 + s * 0.6;
@@ -91,7 +97,7 @@ export function explode(st: Stage, x: number, y: number, z: number, s: number, l
     p.g = 0.062;
     p.b = 0.053;
     p.alpha = 0.96;
-    p.heat = between(0.86, 1.08) - edge * 0.08;
+    p.heat = (between(0.86, 1.08) - edge * 0.08) * (soot ? 0.45 : 1);
     p.shade = st.shadeOn(p.vx, p.vy, p.vz);
     p.wear = 0.5;
     p.spin = spread() * 0.9;

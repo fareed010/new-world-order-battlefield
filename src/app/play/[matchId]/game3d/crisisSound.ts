@@ -15,8 +15,15 @@ import { arcs, flightAt, lastLeg, newPoint, spent, struck } from './flightPath';
 const JUMP_TICKS = 30;
 /** The howl of a missile lasts this long, and ends in its blow. */
 const HOWL_TICKS = Math.round(1.9 * TICK_RATE_HZ);
-/** Sirens start so long before the first of them arrives and go on for a while after it. */
-const SIREN = { before: 14 * TICK_RATE_HZ, after: 5 * TICK_RATE_HZ, most: 2, level: 0.75 } as const;
+/**
+ * A siren announces a raid so long before it arrives, wails for `wails` and runs down in the last `down` of it. Then that place is
+ * silent for `rests`, however much more comes, unless something heavier is on its way.
+ */
+const SIREN = { before: 14 * TICK_RATE_HZ, wails: 7 * TICK_RATE_HZ, down: 2 * TICK_RATE_HZ, rests: 30 * TICK_RATE_HZ, most: 2, level: 0.75 } as const;
+/** How heavy a raid is; what is not here has no siren. */
+const WEIGHT: Readonly<Partial<Record<FlightKind, number>>> = { drone: 1, raid_helo: 1, cruise: 2, strike_jet: 2, ballistic: 3, hypersonic: 4 };
+/** Missiles heard coming down on one place in one salvo, and the pause between two of them (s). */
+const HOWLS = { most: 3, apart: 0.15, more: 0.25, salvoTicks: 3 * TICK_RATE_HZ } as const;
 /** Drones heard at once. */
 const DRONES = 4;
 /** Tiles from the ear at which a jet is overhead, and the pause before the same one is heard again. */
@@ -38,18 +45,28 @@ interface Heard {
   flight: CrisisFlight;
   seenTick: number;
   howled: boolean;
+  warned: boolean;
   passMs: number;
 }
 interface Alarm {
   x: number;
   z: number;
-  fromTick: number;
+  weight: number;
   untilTick: number;
 }
+interface Howls {
+  n: number;
+  /** When the last of them is heard, on the clock of the frames. */
+  lastMs: number;
+  untilTick: number;
+}
+/** One place on the ground, for what is heard there once however many are on their way. */
+const placeOf = (x: number, z: number): string => `${Math.floor(x / 8)}/${Math.floor(z / 8)}`;
 
 export class CrisisSound {
   private readonly tracks = new Map<number, Heard>();
   private readonly alarms = new Map<string, Alarm>();
+  private readonly howls = new Map<string, Howls>();
   private readonly point = newPoint();
   private tick = -1;
   /** Reports of a salvo that are still to come. */
@@ -92,7 +109,7 @@ export class CrisisSound {
       const left = was ? was.phase === 'ready' && f.phase !== 'ready' : f.phase === 'out' && arcs(f.kind);
       if (left && !quiet) this.leaves(f);
       if (was?.phase === 'out' && f.phase === 'back' && f.kind === 'strike_jet' && !quiet) this.lands(was);
-      const now = t ?? { flight: f, seenTick: tick, howled: false, passMs: -Infinity };
+      const now = t ?? { flight: f, seenTick: tick, howled: false, warned: false, passMs: -Infinity };
       now.flight = f;
       now.seenTick = tick;
       if (!t) this.tracks.set(f.id, now);
@@ -100,14 +117,11 @@ export class CrisisSound {
       const [x, z] = [f.target.x + 0.5, f.target.y + 0.5];
       if (!now.howled && spent(f.kind) && f.kind !== 'drone' && f.legEnd - tick <= HOWL_TICKS) {
         now.howled = true;
-        if (!quiet) this.audio.playInWorld('missile_incoming', x, z, 2);
+        if (!quiet) this.howl(f, x, z, tick);
       }
-      if (f.side !== side && f.kind !== 'recon_drone' && f.kind !== 'fighter') {
-        const key = `${Math.floor(x / 8)}/${Math.floor(z / 8)}`;
-        const alarm = this.alarms.get(key) ?? { x, z, fromTick: Infinity, untilTick: 0 };
-        alarm.fromTick = Math.min(alarm.fromTick, f.legEnd - SIREN.before);
-        alarm.untilTick = Math.max(alarm.untilTick, f.legEnd + SIREN.after);
-        this.alarms.set(key, alarm);
+      if (f.side !== side && !now.warned && f.legEnd - tick <= SIREN.before) {
+        now.warned = true;
+        this.warn(f, x, z, tick);
       }
     }
     for (const [id, t] of this.tracks) {
@@ -115,7 +129,31 @@ export class CrisisSound {
       if (!quiet && struck(t.flight, tick)) this.lands(t.flight);
       this.tracks.delete(id);
     }
-    for (const [key, a] of this.alarms) if (tick > a.untilTick) this.alarms.delete(key);
+    for (const [key, a] of this.alarms) if (tick > a.untilTick + SIREN.rests) this.alarms.delete(key);
+    for (const [key, h] of this.howls) if (tick > h.untilTick) this.howls.delete(key);
+  }
+
+  private warn(f: CrisisFlight, x: number, z: number, tick: number): void {
+    const weight = WEIGHT[f.kind];
+    if (!weight) return;
+    const key = placeOf(x, z);
+    const last = this.alarms.get(key);
+    if (last && weight <= last.weight) return;
+    this.alarms.set(key, { x, z, weight, untilTick: tick + SIREN.wails });
+  }
+
+  /** Each of a salvo comes down on its own: a little later, somewhere beside the others, and with a pitch of its own. */
+  private howl(f: CrisisFlight, x: number, z: number, tick: number): void {
+    const key = placeOf(x, z);
+    const h = this.howls.get(key) ?? { n: 0, lastMs: -Infinity, untilTick: tick + HOWLS.salvoTicks };
+    this.howls.set(key, h);
+    for (let i = 0; i < f.count && h.n < HOWLS.most; i++) {
+      const first = h.n++ === 0;
+      h.lastMs = first ? this.nowMs : Math.max(this.nowMs, h.lastMs + (HOWLS.apart + Math.random() * HOWLS.more) * 1000);
+      const [px, pz] = first ? [x, z] : [x + Math.random() * 4 - 2, z + Math.random() * 4 - 2];
+      const opts = first ? {} : { gain: 0.8, rate: 0.9 + Math.random() * 0.22 };
+      this.after((h.lastMs - this.nowMs) / 1000, () => this.audio.playInWorld('missile_incoming', px, pz, 2, opts));
+    }
   }
 
   /** One after the other: at one moment the same report twice is only a louder one. */
@@ -172,8 +210,12 @@ export class CrisisSound {
   private hold(tick: number, nowMs: number, earX: number, earZ: number): void {
     const { audio, point } = this;
     const near = (x: number, z: number) => Math.hypot(x - earX, z - earZ);
-    const sounding = [...this.alarms].filter(([, a]) => tick >= a.fromTick).sort(([, a], [, b]) => near(a.x, a.z) - near(b.x, b.z));
-    for (const [key, a] of sounding.slice(0, SIREN.most)) audio.holdInWorld(`raid/${key}`, 'siren', a.x, a.z, 1.2, { level: SIREN.level });
+    const sounding = [...this.alarms].filter(([, a]) => tick < a.untilTick).sort(([, a], [, b]) => near(a.x, a.z) - near(b.x, b.z));
+    for (const [key, a] of sounding.slice(0, SIREN.most)) {
+      // It runs down: lower and fainter, as the motor of a siren does.
+      const left = Math.min(1, (a.untilTick - tick) / SIREN.down);
+      audio.holdInWorld(`raid/${key}`, 'siren', a.x, a.z, 1.2, { level: SIREN.level * left, rate: 0.72 + 0.28 * left });
+    }
     const drones: { id: number; x: number; z: number; high: number; d: number }[] = [];
     for (const [id, t] of this.tracks) {
       const f = t.flight;
