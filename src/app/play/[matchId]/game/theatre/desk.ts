@@ -15,7 +15,7 @@ import type { QuickId } from '@/shared/talk';
 import { CHAIR_DECKS, FIRST_PANEL, cardOf, priceOf, type Act, type CrisisCard, type PanelKind } from './decks';
 import { LinePace, byWeight, lineOf, sentenceOf } from './lines';
 import type { NextStep } from './nextStep';
-import { panelOf, type Panel } from './panels';
+import { panelOf, type Panel, type Row } from './panels';
 import { isMuted, toggleMuted } from '@/lib/muted';
 import { crisisTip, reportOf, tallyKey, type CrisisReport } from './report';
 import { planAttack } from './preview';
@@ -412,13 +412,14 @@ export class CrisisDesk {
     return this.panel;
   }
 
-  /** The place of the row under the pointer: its mark on the map is lit. */
-  private lit: TilePos | null = null;
-  light(at: TilePos | null): void {
-    this.lit = at;
+  /** The row under the pointer: its mark on the map is lit as long as that list shows it. */
+  private lit: { row: Row; panel: PanelKind | null; chair: number } | null = null;
+  light(row: Row | null): void {
+    this.lit = row && { row, panel: this.panel, chair: this.chair };
   }
   get litPlace(): TilePos | null {
-    return this.panel ? this.lit : null;
+    const { lit } = this;
+    return (lit && this.panel && lit.panel === this.panel && lit.chair === this.chair && this.rows.ids.includes(lit.row.id) && lit.row.at) || null;
   }
   /** A press on a row: with a weapon armed it is the target, else the view goes there. */
   pressRow(at: TilePos | undefined, ids: readonly number[] | undefined, touch: boolean): void {
@@ -738,6 +739,9 @@ export class CrisisDesk {
     const { aim, foeAim } = view;
     const words = aim && aimWords(view.def.sides[c.side], aim.id);
     if (!this.panel) this.rows = { key: '', ids: [] };
+    const panel = this.panel && this.inOrder(panelOf(c, this.panel, this.toll.worst));
+    // A row that went from under the pointer never says that the pointer left it.
+    if (!this.litPlace) this.lit = null;
     return {
       side: c.side,
       countries: [view.def.sides[c.side].countryId, view.def.sides[1 - c.side].countryId],
@@ -772,7 +776,7 @@ export class CrisisDesk {
         const you = (this.roles & chair) !== 0;
         return { chair, title: chairTitle(chair), who: you ? 'You' : q && !q.bot ? q.name : 'Bot', bot: !you && (!q || q.bot), you, asked: view.requests.some((r) => r.chair === chair) };
       }),
-      panel: this.panel && this.inOrder(panelOf(c, this.panel, this.toll.worst)),
+      panel,
       job: view.tick < this.jobUntil && chairIndex(this.chair) >= 0 ? CHAIR_LINES[this.chair].first : null,
       lines: this.lines.slice(-12),
       nowMs: now,

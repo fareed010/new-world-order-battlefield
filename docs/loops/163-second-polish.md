@@ -50,3 +50,6 @@ Prompt: the order's text button is 18 px high where 24 are asked, and who reache
 
 ### 203 A loss has a name
 Prompt: "A base lost: our will -1%" names no base. Cause: a second sabotage of a base that was already shut, so none was seen to go. Compare until when a base is shut, and name it.
+
+### 200 A ring only while its row is there
+Prompt: the gold ring of a row under the pointer stays on the map through five other panels, as a row that is taken away never tells that the pointer left. The ring holds only for the same panel, the same chair and a row that is still listed.
