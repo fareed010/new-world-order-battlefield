@@ -20,6 +20,7 @@ import CrisisRoom from './screens/CrisisRoom';
 import RoomScreen from './screens/RoomScreen';
 import DeployingOverlay from './screens/DeployingOverlay';
 import RemovedScreen from './screens/RemovedScreen';
+import HeldUp from './room/HeldUp';
 import MenuMusic from '@/app/audio/MenuMusic';
 import { useLobbyAudio } from './useLobbyAudio';
 import InviteLanding from '@/app/join/InviteLanding';
@@ -214,6 +215,7 @@ export default function LobbyClient() {
       <LobbyShell topBar={topBar(null)}>
         <RemovedScreen
           code={err.code}
+          by={err.removedBy}
           onBack={() => {
             relay.clearError();
             if (snap.status !== 'open') void relay.connect();
@@ -317,7 +319,7 @@ export default function LobbyClient() {
   // 8. Room.
   if (lobby && self) {
     return (
-      <LobbyShell topBar={topBar({ code: lobby.matchId, isHost: lobby.hostId === self.id, listed: lobby.settings.listed, alone: lobby.players.length === 1 })} backdrop={<LobbyEarth lobby={lobby} playerId={snap.playerId} frozen={!connected} />} statusLink fill>
+      <LobbyShell topBar={topBar({ code: lobby.matchId, isHost: lobby.hostId === self.id, listed: lobby.settings.listed, alone: lobby.players.length === 1 })} backdrop={<LobbyEarth lobby={lobby} playerId={snap.playerId} frozen={!connected} />} statusLink fill strip={<HeldUp heldUp={snap.heldUp} lobby={lobby} self={self} />}>
         {lobby.settings.theatre === null ? <RoomScreen lobby={lobby} playerId={snap.playerId} chat={snap.chat} connected={connected} frozen={false} /> : <CrisisRoom lobby={lobby} playerId={snap.playerId} chat={snap.chat} connected={connected} />}
       </LobbyShell>
     );

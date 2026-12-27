@@ -1610,6 +1610,11 @@ export interface LobbyStateMsg {
    * (playtest 11: only a fading chat line said so, then the win came out of nowhere). Absent when none.
    */
   parked?: { id: PlayerId; rejoinMsLeft: number }[];
+  /**
+   * In a quick-play room where somebody is ready: the seats that are not, with the ms until the others go on
+   * without them, relative to this message. Absent when nobody is waited for, and from older relays.
+   */
+  heldUp?: { id: PlayerId; msLeft: number }[];
 }
 
 export interface StartMatchMsg {
@@ -1749,8 +1754,11 @@ export type ErrorCode =
 /** A seat's result of a finished match: its nation among the winners, beaten, or a draw (no winner). */
 export type MatchOutcome = 'win' | 'loss' | 'draw';
 
-/** The host alone, the host and a second person of the own side, most of the others, or somebody because the line held the match up. */
-export type RemovedBy = 'host' | 'side' | 'others' | 'line';
+/**
+ * The host alone, the host and a second person of the own side, most of the others, or somebody because the line held the match up.
+ * 'wait': not ready in a quick-play room when the wait of the others was over (LobbyStateMsg.heldUp).
+ */
+export type RemovedBy = 'host' | 'side' | 'others' | 'line' | 'wait';
 
 export interface ErrorMsg {
   type: 'ERROR';
@@ -1773,7 +1781,7 @@ export interface ErrorMsg {
    * redeployed, so the battle is gone for everyone. Same lookup-miss gate as an unknown room code.
    */
   gone?: true;
-  /** KICKED out of a running World Crisis: who wanted it (absent from older relays). */
+  /** KICKED out of a running World Crisis, or out of a quick-play room for the wait: who wanted it (absent from older relays). */
   removedBy?: RemovedBy;
   /**
    * The request this refuses, where a client waits on that answer (protocol 29, polish loop 46): REGROUP

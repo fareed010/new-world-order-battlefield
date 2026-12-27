@@ -102,6 +102,8 @@ export interface RelaySnapshot {
    * when (Date.now) their rejoin window closes. From each LOBBY_STATE; empty when none.
    */
   parked: { id: PlayerId; untilMs: number }[];
+  /** Seats of the quick-play room that the others wait for, with the local time they go on without them. */
+  heldUp: { id: PlayerId; untilMs: number }[];
 }
 
 /**
@@ -205,6 +207,7 @@ const EMPTY: RelaySnapshot = {
   endedAway: null,
   endedSeen: false,
   parked: [],
+  heldUp: [],
 };
 
 /** How often the client measures its round trip to the relay. */
@@ -1525,8 +1528,9 @@ export class RelayClient {
         {
           const at = Date.now();
           const parked = (msg.parked ?? []).map((x) => ({ id: x.id, untilMs: at + x.rejoinMsLeft }));
+          const heldUp = (msg.heldUp ?? []).map((x) => ({ id: x.id, untilMs: at + x.msLeft }));
           this.update(
-            this.snapshot.lobby?.matchId === msg.lobby.matchId ? { lobby: msg.lobby, parked } : { lobby: msg.lobby, parked, chat: [], pings: [] },
+            this.snapshot.lobby?.matchId === msg.lobby.matchId ? { lobby: msg.lobby, parked, heldUp } : { lobby: msg.lobby, parked, heldUp, chat: [], pings: [] },
           );
         }
         break;

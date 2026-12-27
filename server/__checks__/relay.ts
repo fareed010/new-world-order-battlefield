@@ -76,6 +76,8 @@ import {
 import { SIM_CONTENT_HASH, computeContentHash, currentContentTables, matchesContentHash } from '../../src/shared/contentHash';
 import {
   DISCONNECT_GRACE_MS,
+  HELD_UP_MS,
+  LEFT_ROOM_MS,
   LIFECYCLE_FEED_PER_ADDRESS,
   FEED_MOMENTS_GLOBAL,
   FEED_MOMENTS_PER_ADDRESS,
@@ -4329,6 +4331,82 @@ const regroupRun = (relay: Relay, finish = true) => {
   for (const c of cs) c.drain();
   return cs;
 };
+
+/** Presses Quick match, and picks a nation if one is given. */
+function quickPlayer(relay: Relay, name: string, countryId?: string, theatre?: string): TestClient {
+  const c = new TestClient(relay);
+  c.send({ type: 'QUICK_PLAY', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, name, ...(theatre ? { theatre } : {}) });
+  if (countryId) c.send({ type: 'SELECT_COUNTRY', countryId });
+  return c;
+}
+/** The last word a page heard of who is waited for. */
+const heldUp = (c: TestClient) => c.ofType('LOBBY_STATE').at(-1)?.heldUp;
+
+for (const theatre of [undefined, 'gulf']) test(`loop 217: a quick-play host who never presses Ready cannot keep the others: after a countdown they go on without him (${theatre ?? 'battle'})`, 2, (relay) => {
+  clock.t = 1_000_000;
+  const pickFor = (countryId: string) => (theatre ? undefined : countryId);
+  const idle = quickPlayer(relay, 'Idle', pickFor('usa'), theatre);
+  const code = idle.lastLobby().matchId;
+  const others = ['germany', 'china'].map((c, i) => quickPlayer(relay, `P${i}`, pickFor(c), theatre));
+  eq(others.map((c) => c.lastLobby().matchId), [code, code], 'setup: all in one room');
+  eq(heldUp(others[0]), undefined, 'nobody is ready, nobody is waited for');
+  const wasReady = others.map((c) => (c.send({ type: 'SET_READY', ready: true }), c));
+  eq(heldUp(idle)?.find((h) => h.id === idle.id)?.msLeft, HELD_UP_MS, 'he hears how long they wait, and so do they');
+  eq(heldUp(wasReady[0])?.map((h) => h.id), [idle.id], 'only he is waited for');
+  clock.t += HELD_UP_MS - 1000;
+  relay.sweep();
+  eq([idle.ofType('ERROR').length, others[0].ofType('START_MATCH').length], [0, 0], 'not a second early');
+  clock.t += 1000;
+  relay.sweep();
+  eq(idle.ofType('ERROR').map((e) => [e.code, e.removedBy]), [['KICKED', 'wait']], 'he is told why');
+  eq(others.map((c) => c.ofType('START_MATCH').length), [1, 1], 'the battle starts');
+  eq(others[0].ofType('START_MATCH')[0].config.seats!.some((s) => s.id === idle.id), false, 'without him');
+}, PROD_ABUSE);
+
+test('loop 217: with one ready seat left the room is his; whoever presses Ready in time stays; a private room waits as long as it likes', 2, (relay) => {
+  clock.t = 1_000_000;
+  const idle = quickPlayer(relay, 'Idle', 'usa');
+  const guest = quickPlayer(relay, 'Guest', 'germany');
+  guest.send({ type: 'SET_READY', ready: true });
+  clock.t += HELD_UP_MS;
+  relay.sweep();
+  const l = guest.lastLobby();
+  eq([l.hostId, l.players.length, heldUp(guest)], [guest.id, 1, undefined], 'he is the host now, and waits for nobody');
+  idle.drain();
+  const late = quickPlayer(relay, 'Late', 'china');
+  eq(heldUp(late)?.[0].msLeft, HELD_UP_MS, 'a newcomer has the whole time');
+  clock.t += HELD_UP_MS / 2;
+  late.send({ type: 'SET_READY', ready: true });
+  eq(late.ofType('START_MATCH').length, 1, 'pressed in time: they play');
+
+  const { host, guest: friend } = lobbyOfTwo(relay);
+  friend.send({ type: 'SELECT_COUNTRY', countryId: 'germany' });
+  friend.send({ type: 'SET_READY', ready: true });
+  clock.t += HELD_UP_MS * 10;
+  relay.sweep();
+  eq([host.errors(), heldUp(friend)], [[], undefined], 'friends in a private room are left alone');
+}, PROD_ABUSE);
+
+test('loop 217: quick play does not lead back to the room one has just left, unless it was a search called off', 2, (relay) => {
+  clock.t = 1_000_000;
+  const idle = quickPlayer(relay, 'Idle', 'usa');
+  const code = idle.lastLobby().matchId;
+  const again = (c: TestClient) => (c.drain(), c.send({ type: 'QUICK_PLAY', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, name: 'P' }), c.lastLobby().matchId);
+  const p = quickPlayer(relay, 'P', 'germany');
+  clock.t += 3000;
+  p.send({ type: 'LEAVE_ROOM' });
+  eq(again(p), code, 'called off after 3 s and pressed again: the same people');
+  clock.t += 30_000;
+  p.send({ type: 'LEAVE_ROOM' });
+  assert(again(p) !== code, 'he sat there for half a minute and left: somewhere else');
+  idle.send({ type: 'LEAVE_ROOM' });
+  eq(again(idle), p.lastLobby().matchId, 'another player is not concerned');
+  const q = quickPlayer(relay, 'Q');
+  clock.t += 20_000;
+  q.send({ type: 'LEAVE_ROOM' });
+  clock.t += LEFT_ROOM_MS;
+  eq(again(q), p.lastLobby().matchId, 'after two minutes it may be that room again');
+}, PROD_ABUSE);
 
 test('R1: REGROUP after the finish opens a waiting room hosted by the sender, offered to connected seats only', 3, (relay) => {
   const [a, b, c] = regroupRun(relay);

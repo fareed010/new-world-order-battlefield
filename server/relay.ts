@@ -160,6 +160,15 @@ import {
 
 /** The relay never plans further ahead than this: beyond it a match slows down rather than answer later still. */
 export const MAX_INPUT_DELAY_TICKS = 14;
+/**
+ * Quick play: how long somebody who is ready waits for a seat that is not. A newcomer is made ready after 3 s by
+ * his page, so a minute is for people who choose by hand. Every page shows it counting down (LobbyStateMsg.heldUp).
+ */
+export const HELD_UP_MS = 60_000;
+/** Quick play does not lead back to a room for this long after leaving it... */
+export const LEFT_ROOM_MS = 120_000;
+/** ...unless it was left sooner than this after sitting down: a search called off and started again. */
+const LEFT_SOON_MS = 10_000;
 /** On top of the round trip: a frame until the page runs a tick, and a message that comes a little late. */
 const INPUT_DELAY_MARGIN_MS = 50;
 /** World Crisis: marks on the map in CHAT_WINDOW_MS. Elsewhere one mark is sent once for every allied nation, so there more must fit. */
@@ -738,6 +747,9 @@ interface Client {
   room: Room | null;
   /** Pong received since the last heartbeat ping. */
   alive: boolean;
+  /** When (ms) he sat down in his room, and the waiting rooms he left lately (LEFT_ROOM_MS). */
+  seatedAt: number;
+  left: Map<string, number>;
   /** When (ms) this client's reported RTT was last taken (PING_REPORT_MIN_MS throttle). */
   rttReportAt: number;
   /** Remote address (from the transport; may be undefined), for KICK bans. */
@@ -817,6 +829,8 @@ interface Room {
   /** A connection leaves with its own end, so nothing of it is left for the next. */
   sockets: SeatMap<RelaySocket>;
   config: MatchConfig | null;
+  /** Quick play, waiting: seats that are not ready, and since when somebody who is waits for them (HELD_UP_MS). */
+  heldUp: PersonMap<number>;
   /** Seats whose own page reported the end of the match, agreed or not: they may Regroup. */
   sawEnd: PersonSet;
   /** The host's address when the battle started: it counts against MAX_RUNNING_PER_ADDRESS. */
@@ -1279,6 +1293,31 @@ export function createRelay(options: RelayOptions): Relay {
     send(ws, re ? { type: 'ERROR', code, message, re } : { type: 'ERROR', code, message });
   }
 
+  /** Who is waited for in a quick-play room, and since when. A seat whose line is down has its own grace. */
+  function noteHeldUp(room: Room) {
+    const ready = (p: LobbyPlayer) => p.ready && p.countryId !== null;
+    const { players, phase, settings } = room.lobby;
+    const waits = phase === 'waiting' && settings.quickPlay && players.some((p) => p.connected && ready(p));
+    for (const p of players) {
+      if (!waits || !p.connected || ready(p)) room.heldUp.delete(p.id);
+      else if (!room.heldUp.has(p.id)) room.heldUp.set(p.id, now());
+    }
+    for (const id of [...room.heldUp.keys()]) if (!players.some((p) => p.id === id)) room.heldUp.delete(id);
+  }
+
+  /** The wait is over: the room goes on without them. The host's place passes on, and the match starts if enough are left. */
+  function endHeldUp(room: Room) {
+    if (room.lobby.phase !== 'waiting') return;
+    const over = [...room.heldUp].filter(([, since]) => now() - since >= HELD_UP_MS).map(([id]) => id);
+    for (const id of over) {
+      const client = clientById(id);
+      if (!client || client.room !== room || room.lobby.phase !== 'waiting') continue;
+      log(`[relay] HELD_UP room=${room.lobby.matchId} seat=${id}: not ready after ${HELD_UP_MS} ms, going on without it`);
+      send(client.ws, { type: 'ERROR', code: 'KICKED', message: 'The others were ready and went on without you', removedBy: 'wait' });
+      leaveRoom(client);
+    }
+  }
+
   function broadcastLobby(room: Room) {
     syncListing(room);
     if (room.lobby.phase === 'waiting') refreshRoles(room);
@@ -1287,7 +1326,9 @@ export function createRelay(options: RelayOptions): Relay {
     if (room.lobby.phase === 'in_game' && room.feed.finishedAt === null)
       for (const [id, away] of room.away)
         if (away.parkedAt !== undefined) parked.push({ id, rejoinMsLeft: Math.max(0, parkedHoldMs - (now() - away.parkedAt)) });
-    broadcast(room, parked.length > 0 ? { type: 'LOBBY_STATE', lobby: room.lobby, parked } : { type: 'LOBBY_STATE', lobby: room.lobby });
+    noteHeldUp(room);
+    const heldUp = [...room.heldUp].map(([id, since]) => ({ id, msLeft: Math.max(0, HELD_UP_MS - (now() - since)) }));
+    broadcast(room, { type: 'LOBBY_STATE', lobby: room.lobby, ...(parked.length > 0 ? { parked } : {}), ...(heldUp.length > 0 ? { heldUp } : {}) });
     liveFeed.battlesChanged();
   }
 
@@ -1465,6 +1506,7 @@ export function createRelay(options: RelayOptions): Relay {
     });
     room.sockets.set(client.id, client.ws);
     client.room = room;
+    client.seatedAt = now();
     return name;
   }
 
@@ -1789,6 +1831,10 @@ export function createRelay(options: RelayOptions): Relay {
     if (!room) return;
     const seat = client.id;
     chargeHold(room, seat);
+    if (room.lobby.phase === 'waiting' && now() - client.seatedAt >= LEFT_SOON_MS) {
+      for (const [code, at] of client.left) if (now() - at >= LEFT_ROOM_MS) client.left.delete(code);
+      client.left.set(room.lobby.matchId, now());
+    }
     client.room = null;
     room.sockets.delete(seat);
     // Somebody else may take the seat of a running crisis next, and a seat id names one connection.
@@ -3352,6 +3398,7 @@ export function createRelay(options: RelayOptions): Relay {
       outcomes: book.map(),
       watchSeats: book.map(),
       awayWatchers: book.map(),
+      heldUp: book.map(),
       sawEnd: book.set(),
       startedFrom: undefined,
       tickLog: [],
@@ -3851,7 +3898,7 @@ export function createRelay(options: RelayOptions): Relay {
         // Polish loop 69: the memoised candidates (re-checked, as the view may be up to listCacheMs old)
         // plus the rooms listed since it was built, never a scan of every listed room per request.
         const fits = (r: Room) =>
-          r.lobby.settings.theatre === theatre && openListing(r, wish, client) && r !== client.room && !isKicked(r, client) && !ownGhost(r) && anyoneHome(r) && (r.lobby.settings.quickPlay || hostPicked(r));
+          r.lobby.settings.theatre === theatre && openListing(r, wish, client) && r !== client.room && now() - (client.left.get(r.lobby.matchId) ?? -Infinity) >= LEFT_ROOM_MS && !isKicked(r, client) && !ownGhost(r) && anyoneHome(r) && (r.lobby.settings.quickPlay || hostPicked(r));
         const fromView = listingView().quick.find(fits);
         const best = [...(fromView ? [fromView] : []), ...listedSinceView.filter(fits)].sort(byListingOrder)[0];
         if (best && runningCrisis(best)) {
@@ -4593,6 +4640,8 @@ export function createRelay(options: RelayOptions): Relay {
       inFrames: inboundLimit ? inboundLimit.frames.burst : 0,
       inBytes: inboundLimit ? inboundLimit.bytes.burst : 0,
       inAt: now(),
+      seatedAt: 0,
+      left: new Map(),
       token: randomBytes(16).toString('hex'),
       closed: false,
       handlerErrors: 0,
@@ -4693,6 +4742,7 @@ export function createRelay(options: RelayOptions): Relay {
     for (const id of [...finishedStubs.keys()]) guard('sweep', () => liveStub(id));
     for (const id of [...abandonedStubs.keys()]) guard('sweep', () => liveAbandoned(id));
     for (const room of [...rooms.values()]) guard('sweep', () => expireAway(room));
+    for (const room of [...rooms.values()]) guard('sweep', () => endHeldUp(room));
     for (const room of [...rooms.values()]) guard('sweep', () => checkStall(room));
     for (const room of [...rooms.values()]) guard('sweep', () => checkResuming(room));
   }

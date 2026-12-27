@@ -177,3 +177,6 @@ Prompt: a page older than the server that opens an invite is offered a quick bat
 
 ### 216 A silent loser holds nobody
 Prompt: the winner cannot regroup while the loser's page has not confirmed the result. A result that nobody disputes frees the room; it counts for the record only when confirmed, as before.
+
+### 217 Nobody waits for ever
+Prompt: in quick play one player who never presses Ready keeps all the others. Once somebody is ready a minute runs, for all to see; then the battle starts without those who are not, and they are told why. Private rooms wait as long as they like.

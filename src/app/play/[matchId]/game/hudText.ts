@@ -501,6 +501,7 @@ export function removedWhy(by: RemovedBy | null | undefined): string {
   if (by === 'side') return 'The host and another member of your cabinet asked that you leave.';
   if (by === 'others') return 'Most of the others in this war asked that you leave.';
   if (by === 'line') return 'Your connection or page held the others up too often, so you were removed.';
+  if (by === 'wait') return 'The others were ready and went on without you.';
   return 'You were taken out of this war.';
 }
 

@@ -48,6 +48,7 @@ import {
 import { ROLE_JOBS } from '../room/roleCopy';
 import { UNREADY_FIRST } from '../errors';
 import { TOO_MANY_BATTLES } from '@/shared/types';
+import { heldUpLine } from '../room/heldUpLine';
 import { parseTeam } from '@/lib/invite';
 import { teamNation } from '@/lib/quickPlay';
 import { BASE_STRUCTURES } from '@/config/structures';
@@ -587,6 +588,15 @@ for (let seats = 1; seats <= 4; seats++) {
 
 {
   const p = placeError({ type: 'ERROR', code: 'RATE_LIMITED', message: `${TOO_MANY_BATTLES}: wait for one to end` }, { kind: 'ready', at: 0 });
+  const [ann, ben, cem] = ['Ann', 'Ben', 'Cem'].map((name) => ({ id: name, name }) as LobbyPlayer);
+  const waiting = { players: [ann, ben, cem] } as LobbyState;
+  const held = [{ id: 'Ben', untilMs: 50_000 }, { id: 'Cem', untilMs: 42_100 }];
+  const mine = heldUpLine(held, waiting, ben, 20_000);
+  check(mine?.mine === true && mine.seconds === 30 && /Press Ready/.test(mine.text), 'held up: the one they wait for reads what to press, and his own seconds');
+  const other = heldUpLine(held, waiting, ann, 20_000);
+  check(other?.mine === false && other.seconds === 23 && other.text.includes('Cem'), 'held up: the others read whom they wait for first');
+  check(heldUpLine([], waiting, ann, 0) === null, 'held up: no line when nobody is waited for');
+  check(/<div className="relative z-10">\{strip\}<\/div>/.test(readFileSync(path.join(__dirname, '..', 'shell', 'LobbyShell.tsx'), 'utf8')), 'the line under the top bar (countdown, uplink lost) is in front of the Earth');
   check(p.anchor === 'ready' && /network/.test(p.copy.body) && !/few seconds/.test(p.copy.body), 'too many battles from one network: said at Ready, not as "slow down"');
 }
 

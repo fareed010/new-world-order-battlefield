@@ -56,7 +56,8 @@ export default function LobbyShell({
         </>
       )}
       {topBar}
-      {strip}
+      {/* In front of the Earth, which is painted over whatever has no place of its own. */}
+      {strip && <div className="relative z-10">{strip}</div>}
       <main
         id="lobby-main"
         tabIndex={-1}
