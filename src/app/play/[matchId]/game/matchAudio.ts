@@ -256,6 +256,8 @@ const IMPACT_DELAY_MS = 350;
 const STRIKE_DELAY_MS = 1200;
 /** Tiles beyond the listener's near field at which a workshop is still heard. */
 const REPAIR_HEARD = 14;
+/** A battle whose clock stands still this long (ms) is paused: its workshops fall silent (as in game3d/soundstage.ts). */
+const STILL_MS = 400;
 /** The base siren wails this long for a superweapon or a major attack. */
 const SIREN_MS = 11_000;
 const SIREN_LEVEL = 1.4;
@@ -316,6 +318,7 @@ function snapPlayer(p: PlayerState): SeenPlayer {
 
 export class MatchAudio {
   private lastTick = -1;
+  private tickAtMs = -Infinity;
   private started = false;
   private units = new Map<number, SeenUnit>();
   private structures = new Map<number, SeenStructure>();
@@ -556,9 +559,14 @@ export class MatchAudio {
   update(): void {
     const sim = this.sim;
     const st = sim.state;
-    if (st.tick === this.lastTick) return;
+    const nowMs = performance.now();
+    if (st.tick === this.lastTick) {
+      if (nowMs - this.tickAtMs > STILL_MS) this.audio.stopLoop('repair');
+      return;
+    }
     const prevTick = this.lastTick;
     this.lastTick = st.tick;
+    this.tickAtMs = nowMs;
     const audio = this.audio;
     const first = !this.started;
     this.started = true;
@@ -577,7 +585,6 @@ export class MatchAudio {
       const p = sim.findPlayer(owner);
       return !!p && p.allianceId === me.allianceId;
     };
-    const nowMs = performance.now();
     /** A neighbour's base changes hands because he opens or closes it; only what stands to be taken is captured. */
     const byTreaty = (e: Entity) => !!sim.config.theatre && !sim.getStructureDef(e)?.tech;
 

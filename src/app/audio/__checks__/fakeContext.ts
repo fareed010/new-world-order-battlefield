@@ -36,6 +36,7 @@ const node = () => {
   return new Proxy(fields, {
     get: (t, key: string) => {
       if (key in t) return t[key];
+      if (key.startsWith('get')) return () => undefined;
       if (!params.has(key)) params.set(key, new FakeParam(key === 'gain' ? 1 : 0));
       return params.get(key);
     },

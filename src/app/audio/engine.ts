@@ -366,23 +366,25 @@ class Looper {
   constructor(
     private readonly engine: AudioEngine,
     private readonly dest: AudioNode,
-    private readonly nextId: () => AudioId,
+    /** Null: that was the last one. */
+    private readonly nextId: () => AudioId | null,
     private readonly level: number,
     /** If false, the first track starts at full level (no fade-in). */
     private readonly fadeIn: boolean,
   ) {}
 
-  start(): void {
-    void this.scheduleNext(null, true);
+  start(delayS = 0): void {
+    void this.scheduleNext((this.engine.context?.currentTime ?? 0) + delayS, true);
   }
 
-  private async scheduleNext(when: number | null, first: boolean): Promise<void> {
+  private async scheduleNext(when: number, first: boolean): Promise<void> {
     const id = this.nextId();
+    if (!id) return;
     const buf = await this.engine.load(id);
     const ctx = this.engine.context;
     if (this.stopped || !ctx || !buf) return;
     const xf = Math.min(LOOP_XFADE_S[id] ?? 0.5, buf.duration / 3);
-    const t = Math.max(ctx.currentTime + 0.03, when ?? 0);
+    const t = Math.max(ctx.currentTime + 0.03, when);
     const src = ctx.createBufferSource();
     src.buffer = buf;
     const g = ctx.createGain();
@@ -504,6 +506,8 @@ export class AudioEngine {
 
   private scene: MusicScene = 'off';
   private sceneLooper: Looper | null = null;
+  /** The music of the end of a battle, until something else begins. */
+  private sting: Looper | null = null;
   private battleHigh = false;
   private battleHeat = 0;
   private switchedAtS = -Infinity;
@@ -1237,6 +1241,7 @@ export class AudioEngine {
   setMusicScene(scene: MusicScene): void {
     if (scene === this.scene && (scene === 'off' || this.sceneLooper || !this.running)) return;
     this.scene = scene;
+    this.endSting();
     if (scene === 'battle') {
       this.battleHeat = 0;
       this.battleHigh = false;
@@ -1318,28 +1323,23 @@ export class AudioEngine {
     this.scene = 'off';
     this.sceneLooper?.stop(1.2);
     this.sceneLooper = null;
+    this.endSting();
     this.evictMusic('off');
-    if (!this.running || !audible('music')) return;
-    void this.load(id).then((buf) => {
-      const ctx = this.ctx;
-      const dest = this.buses.music;
-      if (!ctx || !dest || !buf) return;
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
-      const g = ctx.createGain();
-      g.gain.value = 1;
-      src.connect(g);
-      g.connect(dest);
-      src.onended = () => {
-        src.disconnect();
-        g.disconnect();
-      };
-      src.start(ctx.currentTime + 0.6);
-    });
+    const dest = this.buses.music;
+    if (!dest || !this.running || !audible('music')) return;
+    const once: AudioId[] = [id];
+    this.sting = new Looper(this, dest, () => once.pop() ?? null, 1, false);
+    this.sting.start(0.6);
   }
 
-  /** Stop every loop (match teardown). Music scene is left to the next screen. */
+  private endSting(): void {
+    this.sting?.stop(1);
+    this.sting = null;
+  }
+
+  /** Stop every loop and the music of the end (match teardown). Music scene is left to the next screen. */
   stopAllLoops(): void {
+    this.endSting();
     this.placedLoops?.stop();
     for (const key of [...this.loops.keys()]) this.stopLoop(key, 0.3);
   }

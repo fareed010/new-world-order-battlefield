@@ -152,7 +152,8 @@ The script decodes each file again and fails on a peak at or above -1 dBFS, a DC
 - **Before and after**: battles out of earshot roll as `barrage_far`; after a fierce fight the music stays low for 14 s. In first person the own radio calls every 22 to 48 s, every 7 to 18 s in a fight.
 - **Made in code** (`recipes.ts`): tyres, petrol engine, servos, lift fans, hydraulics, steps, ricochet, bullet crack, shell whistle, hull hits, reloads, cases, and the marks a driver hears for a hit, a kill and a failing hull. The loops that recordings replaced are kept as stand-ins. Buffers are made when first heard, so a muted game makes none. `running.ts` says which unit uses which, how pitch and level follow speed, and how enclosed its seat is.
 - **First person**: `setSurroundings` shuts the world out by the seat's `enclosed`; the own engine is heard past that filter, through the hull.
-- **Music** (`setBattleHeat`): fighting in sight opens a low-pass and raises the level; when it is fierce the tense track fades in at once.
+- **Music** (`setBattleHeat`): fighting in sight opens a low-pass and raises the level; when it is fierce the tense track fades in at once. The music of the end fades within a second when the player leaves or another scene begins.
+- **Pause**: 0.4 s after the last tick everything that lasts falls silent: engines and wind in `soundstage.ts`, the repair workshop in `MatchAudio`.
 
 ## The mix, measured
 

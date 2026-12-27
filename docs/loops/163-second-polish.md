@@ -210,3 +210,6 @@ Prompt: a changed client can order an attack on a building nobody has seen, and 
 
 ### 250 A muted announcer mutes nobody else
 Prompt: with the voice at zero the battle still goes quiet for every line that nobody hears, by up to 16 dB. Only a line that is heard makes room for itself.
+
+### 251 A pause is quiet, and an ending ends
+Prompt: a repair workshop hammers on through a pause, and the music of a defeat plays on in the menu for ten seconds. Both stop with what they belong to.
