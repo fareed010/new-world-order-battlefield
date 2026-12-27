@@ -44,7 +44,7 @@ const current = {
   contentHash: SIM_CONTENT_HASH,
   feedSchemaVersion: FEED_SCHEMA_VERSION,
 };
-console.log('Frontline Command release preflight');
+console.log('New World Order Battlefield release preflight');
 console.log(
   `  PROTOCOL_VERSION ${current.protocolVersion}, SIM_VERSION ${current.simVersion}, ` +
     `SIM_CONTENT_HASH ${current.contentHash}, FEED_SCHEMA_VERSION ${current.feedSchemaVersion}`,

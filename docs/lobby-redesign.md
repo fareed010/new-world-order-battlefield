@@ -106,7 +106,7 @@ src/app/components/slotColors.ts      pure TS. moved from play/[matchId]/game/co
 
 shell/
   LobbyShell.tsx                      header TopBar, main, CommandBar slot, LiveRegion, Toast host
-  TopBar.tsx                          wordmark link "FRONTLINE COMMAND" → /, UplinkStatus, RoomCodeChip (in room), Leave room (in room)
+  TopBar.tsx                          wordmark link "NEW WORLD ORDER BATTLEFIELD" → /, UplinkStatus, RoomCodeChip (in room), Leave room (in room)
   UplinkStatus.tsx                    glyph + word + ping
   RoomCodeChip.tsx                    code + Copy code + Share invite
 
@@ -265,7 +265,7 @@ Tokens are in section 9. The max content width is 1360 px, centred, matching the
 
 ```
 ┌ TopBar (sticky, 52px) ───────────────────────────────┐
-│ ◆ FRONTLINE COMMAND        ● UPLINK 42 ms  [K7Q2M ⧉] │
+│ ◆ NEW WORLD ORDER BATTLEFIELD        ● UPLINK 42 ms  [K7Q2M ⧉] │
 ├ Tabs (sticky, 44px, role=tablist) ───────────────────┤
 │  NATIONS   BRIEFING •   COMMS ③                       │
 ├──────────────────────────────────────────────────────┤
@@ -343,7 +343,7 @@ Props are listed as TypeScript. Every send goes through `useLobbyActions` (secti
 - **`RoomCodeChip({ code })`**
   - Shows "ROOM" stencil plus the code in mono, 20 px, tracking 0.3em.
   - [Copy code]: on click, `aria-live` announces "Room code copied".
-  - [Share invite]: calls `navigator.share({ title: 'Frontline Command briefing', url })` when available, otherwise copies `${origin}/lobby?code=${code}`, then announces "Invite link copied".
+  - [Share invite]: calls `navigator.share({ title: 'New World Order Battlefield briefing', url })` when available, otherwise copies `${origin}/lobby?code=${code}`, then announces "Invite link copied".
   - Both buttons are icon + visually hidden text, 44 px.
 
 ### 6.2 Entry

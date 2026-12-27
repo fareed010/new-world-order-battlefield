@@ -1,5 +1,9 @@
 {
-  "name": "multiplayer-rts",
+  "name": "new-world-order-battlefield",
+  "description": "A real-time strategy game in the browser, on a 3D Earth: command from above or ride in, alone or online.",
+  "license": "MIT",
+  "homepage": "https://newworldorderbattlefield.com",
+  "repository": { "type": "git", "url": "git+https://github.com/fareed010/new-world-order-battlefield.git" },
   "version": "0.1.0",
   "private": true,
   "scripts": {

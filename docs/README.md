@@ -32,7 +32,7 @@ relative links resolve.
 
 ## Elsewhere in the repo
 
-- [README.md](../README.md): quick start, commands and environment variables.
+- [README.md](../README.md): what the game is, quick start, commands and environment variables. [CONTRIBUTING.md](../CONTRIBUTING.md) and [SECURITY.md](../SECURITY.md): how to help, how to report a weakness.
 - [CHANGELOG.md](../CHANGELOG.md) and [BACKLOG.md](../BACKLOG.md): the early feature log (phases 1-4).
 - The history of simulation changes is the `SIM_VERSION` comment in `src/shared/types.ts`; the golden baseline's
   history is in `src/engine/__checks__/golden.ts`.

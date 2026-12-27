@@ -1,6 +1,6 @@
 # Release checklist
 
-What to check before each release of Frontline Command, and in which order to deploy. The app (Next.js) deploys
+What to check before each release of New World Order Battlefield, and in which order to deploy. The app (Next.js) deploys
 to Vercel; the relay (`server/`) deploys separately to Fly.io or Railway. Nothing in this repo deploys on its
 own: every deploy is a deliberate step by the project owner, and **Vercel deploys need the project owner's
 confirmation**.
@@ -78,6 +78,8 @@ release at a quiet hour.
 anywhere; never put personal data in an environment variable.
 
 ## 5. Deploy order
+
+- [ ] The music, the announcer and 13 effects are not in git ([audio.md](audio.md)). A build from GitHub is silent there; for a build with them, deploy from a folder that has the files.
 
 When preflight warns `coupled-deploy` (protocol or content hash changed):
 

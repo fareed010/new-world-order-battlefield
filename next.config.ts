@@ -1,7 +1,9 @@
+import { existsSync } from "node:fs";
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // The music, the announcer and a few effects are not in the repository (docs/audio.md). Without them nothing asks for them.
+  env: { NEXT_PUBLIC_GENERATED_AUDIO: existsSync("public/audio/music/menu_lobby_loop.mp3") ? "1" : "0" },
   cacheComponents: true,
   partialPrefetching: true,
   // The dev-tools badge sat on the bottom-left support-power button in every match. Build and runtime

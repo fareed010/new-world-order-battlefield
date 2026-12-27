@@ -1,4 +1,4 @@
-# Frontline Command: developer guide
+# New World Order Battlefield: developer guide
 
 How the code is organised, the rules that keep lockstep multiplayer in sync, and what to run before you finish
 a change. Start with the [README](../README.md) for setup; the [docs index](README.md) lists every document.

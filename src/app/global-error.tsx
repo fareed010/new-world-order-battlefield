@@ -90,15 +90,15 @@ export default function GlobalError({ error, retry }: { error: unknown; retry: (
           WebkitFontSmoothing: 'antialiased',
         }}
       >
-        <title>Something went wrong · Frontline Command</title>
+        <title>Something went wrong · New World Order Battlefield</title>
         <header style={{ borderBottom: `1px solid ${C.line}`, background: C.panel }}>
           {/* A plain bar with the way back: this page has nothing of the app to lean on. */}
           <div style={{ boxSizing: 'border-box', maxWidth: 1360, height: 56, margin: '0 auto', padding: '0 24px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
             {/* A full page load on purpose: the client router may be what failed. */}
             {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-            <a href="/" aria-label="Frontline Command" style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, font: `700 13px ${MONO}`, letterSpacing: '0.2em', color: C.strong, textDecoration: 'none', whiteSpace: 'nowrap' }}>
+            <a href="/" aria-label="New World Order Battlefield" style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, font: `700 13px ${MONO}`, letterSpacing: '0.2em', color: C.strong, textDecoration: 'none', whiteSpace: 'nowrap' }}>
               <span aria-hidden style={{ display: 'inline-block', width: 10, height: 10, transform: 'rotate(45deg)', border: `1px solid ${C.cta}`, boxSizing: 'border-box' }} />
-              <span aria-hidden>FRONTLINE COMMAND</span>
+              <span aria-hidden>NEW WORLD ORDER BATTLEFIELD</span>
             </a>
             <button
               type="button"

@@ -2,6 +2,8 @@
 
 The battlefield in `public/audio/field/` is made of **real recordings** in the public domain or under CC0 (next section; credits in `docs/loops/credits.md`). The announcer, the music and the few effects left in `public/audio/sfx/` were **generated with ElevenLabs for this project** (December 2026) on a single ElevenLabs flow (`x0RIEpgGRF72yvvt5xkH`). The interface sounds are made by a script. Nothing is sourced from other games. The runtime index is `public/audio/manifest.json`, and `src/app/audio/recorded.json` for the recordings; the planning spec (triggers, priorities, integration notes) is `docs/audio-manifest.json`.
 
+**The generated files are not in the public repository**, as ElevenLabs' terms do not allow passing them on as separate files: `.gitignore` leaves them out, and the catalog check fails for one that it does not. `next.config.ts` looks for them; without them nothing asks for them, and a few cues use the synthesised sounds of `src/app/audio/synth.ts`. `npm run test:sound` and `npm run test:war-sound` measure the whole mix, so they need the files. A free replacement goes to the same path: take its line out of `.gitignore`, and credit it in [loops/credits.md](loops/credits.md).
+
 ## The battlefield: real recordings
 
 `scripts/sound/recordings.ts` lists every recording with its author, page and licence, and says how each sound is cut and layered. `scripts/sound/build.ts` builds them:

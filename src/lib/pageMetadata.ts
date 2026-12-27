@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { alt as OG_ALT, contentType as OG_TYPE, size as OG_SIZE } from '@/app/opengraph-image';
 
-export const SITE_NAME = 'Frontline Command';
+export const SITE_NAME = 'New World Order Battlefield';
 
 /**
  * A page's own metadata with matching link-preview tags (polish loop 53). Next.js keeps the parent's

@@ -21,7 +21,7 @@
  *   opens up with the fighting (setBattleHeat).
  */
 
-import { AUDIO_ASSETS, takesOf, type AudioAsset, type AudioId, type FieldId, type MusicId, type Range, type SfxId, type VoiceId } from './catalog';
+import { isGenerated, AUDIO_ASSETS, takesOf, type AudioAsset, type AudioId, type FieldId, type MusicId, type Range, type SfxId, type VoiceId } from './catalog';
 import { EchoField } from './echoField';
 import { LoudnessGuard } from './guard';
 import { getAudioSettings, getPlayInBackground, subscribeAudioSettings, busGain, type BusId } from './settings';
@@ -280,6 +280,9 @@ function ceilingCurve(): Float32Array<ArrayBuffer> {
     return a <= knee ? v : Math.sign(v) * (knee + (top - knee) * Math.tanh((a - knee) / (top - knee)));
   });
 }
+
+/** Made with ElevenLabs and not in a public copy of the repository, while next.config.ts did not find the files. */
+const isMissing = (id: AudioId) => process.env.NEXT_PUBLIC_GENERATED_AUDIO === '0' && isGenerated(id);
 
 /** Synth fallbacks when the file for a cue cannot be loaded. */
 const SYNTH_FALLBACK: Partial<Record<AudioId, SynthKind>> = {
@@ -691,9 +694,11 @@ export class AudioEngine {
   private fetchBytes(id: AudioId): Promise<ArrayBuffer | null> {
     let p = this.bytes.get(id);
     if (!p) {
-      p = fetch(AUDIO_ASSETS[id].file)
-        .then((r) => (r.ok ? r.arrayBuffer() : null))
-        .catch(() => null);
+      p = isMissing(id)
+        ? Promise.resolve(null)
+        : fetch(AUDIO_ASSETS[id].file)
+            .then((r) => (r.ok ? r.arrayBuffer() : null))
+            .catch(() => null);
       this.bytes.set(id, p);
     }
     return p;

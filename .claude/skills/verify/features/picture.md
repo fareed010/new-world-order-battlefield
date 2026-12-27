@@ -16,7 +16,7 @@ Earth, terrain, units, buildings, effects and weather, from the globe down to th
 
 - **A fight.** `npm run shot -- '/dev3d?t=420&focus=fight&freeze=1' OUT.png`.
 - **From a unit.** `npm run shot -- '/dev3d?view=third&t=120&freeze=1' OUT.png`, and `view=first`.
-- **The globe.** `npm run shot -- '/dev3d?view=globe' OUT.png`.
+- **The globe.** `npm run shot -- '/skirmish?country=usa&mode=ffa' OUT.png --do='click:Start battle' --do=wait:15000 --do=click:Globe --do=wait:5000`.
 - **One part.** Add `module=units`, and `scene=lineup` for its showcase.
 - **Weak machines.** Add `quality=low`, and `motion=reduced`.
 - **Before and after.** The same address with `freeze=1` on both versions; then `npm run test:fight -- --out=DIR` for size, trees, night and snow.

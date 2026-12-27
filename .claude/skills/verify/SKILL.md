@@ -1,6 +1,6 @@
 ---
 name: verify
-description: "Prove a change to Frontline Command in the running game: run the checks the changed files need, play the changed path in a real browser and look at the picture. Use before every commit, before saying something is done, and for /verify."
+description: "Prove a change to New World Order Battlefield in the running game: run the checks the changed files need, play the changed path in a real browser and look at the picture. Use before every commit, before saying something is done, and for /verify."
 argument-hint: "[what to prove; default: the uncommitted changes]"
 ---
 

@@ -128,7 +128,7 @@ export default function MainMenu() {
       <div className="menu-front" inert={panel !== null}>
         <h1 className="menu-logo">
           <Logo />
-          <span className="sr-only">Frontline Command</span>
+          <span className="sr-only">New World Order Battlefield</span>
         </h1>
         <Plate />
         <nav aria-label="Main menu" data-column className="menu-list" inert={stage === 'title'}>

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "game": "Frontline Command",
+  "game": "New World Order Battlefield",
   "source": "Generated with ElevenLabs for this project, except the ui_* sounds (scripts/buildUiSounds.ts) (sfx: eleven_text_to_sound_v3; voice: eleven_v4, voice 'Alex - Clear American Narrator'; music: eleven_music_v2_5, instrumental). See docs/audio.md.",
   "voiceId": "VsqG3QVn2x4pZWyY8nfb",
   "count": 49,

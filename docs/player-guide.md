@@ -1,6 +1,6 @@
-# Frontline Command: player guide
+# New World Order Battlefield: player guide
 
-Frontline Command is a real-time strategy game in the browser, fought on a 3D Earth. You build a base, mine ore, train
+New World Order Battlefield is a real-time strategy game in the browser, fought on a 3D Earth. You build a base, mine ore, train
 an army and defeat the other nations, alone, with friends sharing one nation, or in alliances. You command from above, and
 can take the wheel of any of your units. This guide describes the game
 as it plays today. Numbers come from the game's data (`src/config`, `src/engine/constants.ts`), and

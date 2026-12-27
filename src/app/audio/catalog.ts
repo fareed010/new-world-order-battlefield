@@ -136,3 +136,6 @@ export type MusicId = IdOfKind<'music'>;
 export function audioAsset(id: AudioId): AudioAsset {
   return AUDIO_ASSETS[id];
 }
+
+/** The music, the announcer and the effects made with ElevenLabs, which .gitignore keeps out of the repository. */
+export const isGenerated = (id: AudioId): boolean => !Object.hasOwn(recorded, id) && !id.startsWith('ui_');

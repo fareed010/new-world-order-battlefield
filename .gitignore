@@ -43,3 +43,20 @@ next-env.d.ts
 # Claude Code: the kit in .claude is shared, these are not
 .claude/worktrees/
 .claude/settings.local.json
+
+# Music, announcer and effects made with ElevenLabs: its terms do not allow passing them on as files (docs/audio.md).
+/public/audio/music/
+/public/audio/voice/
+/public/audio/sfx/alarm.mp3
+/public/audio/sfx/building_collapse.mp3
+/public/audio/sfx/construction_complete.mp3
+/public/audio/sfx/construction_place.mp3
+/public/audio/sfx/dust_storm.mp3
+/public/audio/sfx/harvester_unload.mp3
+/public/audio/sfx/money_tick.mp3
+/public/audio/sfx/power_down.mp3
+/public/audio/sfx/radar_online.mp3
+/public/audio/sfx/repair.mp3
+/public/audio/sfx/sell.mp3
+/public/audio/sfx/superweapon_launch.mp3
+/public/audio/sfx/unit_ack.mp3

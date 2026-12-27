@@ -1,4 +1,4 @@
-# Player flows: implementation spec (Frontline Command)
+# Player flows: implementation spec (New World Order Battlefield)
 
 Status: final spec, judged from two proposals (A "Play-first", B "Social-first").
 Scope: launcher-style flows (quick play, match discovery, local identity, friends and invites, profile, settings, app shell), plus three fixed items: `LobbyState.minNations`, the KICK address trust rule and the audio popover restyle.

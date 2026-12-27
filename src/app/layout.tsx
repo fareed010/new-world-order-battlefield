@@ -16,9 +16,9 @@ const DESCRIPTION = "Real-time strategy in the browser: pick a nation, build a b
 export const metadata: Metadata = {
   // Absolute URLs for the link previews (invite links pasted into chat apps unfurl with an image).
   metadataBase: new URL(SITE_URL),
-  title: { default: "Frontline Command", template: "%s · Frontline Command" },
+  title: { default: "New World Order Battlefield", template: "%s · New World Order Battlefield" },
   description: DESCRIPTION,
-  openGraph: { siteName: "Frontline Command", type: "website", title: "Frontline Command", description: DESCRIPTION },
+  openGraph: { siteName: "New World Order Battlefield", type: "website", title: "New World Order Battlefield", description: DESCRIPTION },
   twitter: { card: "summary_large_image" },
 };
 

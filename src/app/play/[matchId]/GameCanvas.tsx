@@ -923,16 +923,16 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // Tab title: a background tab still says when the base is hit, the seat is lost or the match ends.
   const dangerAlert = hud.alerts.find((a) => a.tone === 'danger')?.text ?? null;
   const tabTitle = finished
-    ? `${hud.isWinner ? 'Victory' : hud.winnerName ? 'Defeat' : 'Draw'} · Frontline Command`
+    ? `${hud.isWinner ? 'Victory' : hud.winnerName ? 'Defeat' : 'Draw'} · New World Order Battlefield`
     : hud.localDefeated
-      ? 'Defeated · Frontline Command'
+      ? 'Defeated · New World Order Battlefield'
       : dangerAlert
         ? `(!) ${dangerAlert} · Battle`
         : hud.waitingFor.length > 0
           ? `Waiting for ${hud.waitingFor.join(', ')} · Battle`
           : hud.paused
             ? 'Paused · Battle'
-            : 'Battle · Frontline Command';
+            : 'Battle · New World Order Battlefield';
   // The last title this page wrote. On leaving, the title is put back only while it is still ours:
   // with cacheComponents the route is hidden (Activity), not unmounted, and the cleanup runs after the
   // next route already set its own title ('Battle' used to stick on HQ / skirmish / lobby).

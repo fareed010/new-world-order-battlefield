@@ -1,36 +1,72 @@
-# Frontline Command
+# New World Order Battlefield
 
-A browser real-time strategy game on a 3D Earth, with deterministic lockstep multiplayer. Two ways to play:
+**A real-time strategy game in your browser, on a real 3D Earth.** Command the war from above, or jump into a tank and drive it yourself. Play alone, or share one country with your friends.
 
-- **World Crisis:** the United States against Iran over a real map of the Gulf, with missiles, drones, jets, ships and neighbours to win
-  over. Eight chairs run each side, from President to Intelligence; people take the ones they want, up to 16 in a match, and bots hold the rest.
-- **Battle:** build a base and an army on a country's battlefield. Pick one of five superpowers (United States, China, United
-  Kingdom, Russia, Iran), share it with up to three friends in separate roles, form and break alliances, or play the campaign or a skirmish
-  against the AI offline.
+![The title screen: a tank, two soldiers and a helicopter at a forward base](docs/images/title.jpg)
 
-In both you command from above or ride a unit in third or first person.
+[![check](https://github.com/fareed010/new-world-order-battlefield/actions/workflows/check.yml/badge.svg)](https://github.com/fareed010/new-world-order-battlefield/actions/workflows/check.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-- **Players:** [docs/player-guide.md](docs/player-guide.md)
-- **Developers:** [docs/developer-guide.md](docs/developer-guide.md)
-- **All documents:** [docs/README.md](docs/README.md)
+| World Crisis | Ride any unit |
+|---|---|
+| ![The war map of the Gulf with ships, missiles and the Navy's cards](docs/images/world-crisis.jpg) | ![A recon buggy driven in third person past a farm](docs/images/ride.jpg) |
 
-## Quick start
+![The globe with the United States outlined, the player's base and the enemy marked](docs/images/globe.jpg)
 
-Requires Node.js 20 or later.
+## Two ways to play
+
+- **World Crisis.** The United States against Iran, on a real map of the Gulf, with missiles, drones, jets, ships and neighbours to win over. Eight chairs run each side: President, Defence, Finance, Ground, Navy, Air, Special Forces and Intelligence. Up to 16 people take the chairs they want, and bots hold the rest.
+- **Battle.** Build a base and an army on a country's battlefield as the United States, China, the United Kingdom, Russia or Iran. Share your nation with up to three friends, make and break alliances, or play the campaign and skirmishes against the computer.
+
+In both you switch at any time between the globe, the command view, third person and first person.
+
+## Start in a minute
+
+You need [Node.js](https://nodejs.org) 20 or later and a browser with WebGL2.
 
 ```bash
+git clone https://github.com/fareed010/new-world-order-battlefield.git
+cd new-world-order-battlefield
 npm install
-npm run server   # terminal 1: the WebSocket relay on ws://localhost:8080
-npm run dev      # terminal 2: the Next.js app on http://localhost:3000
+npm run dev
 ```
 
-The battlefield is drawn with three.js and needs WebGL2; without it the game falls back to a 2D map.
+Open http://localhost:3000. World Crisis and Quick battle start at once against bots. To play with other people, start the relay in a second terminal as well:
 
-Open http://localhost:3000. World Crisis and PLAY both start at once against bots, without a relay; Multiplayer and "Play with people" need it. To test an online match alone, start the relay with
-`MIN_PLAYERS=1 npm run server`, or add an AI nation in the room. Skirmish vs AI (`/skirmish`) needs no relay at
-all.
+```bash
+npm run server
+```
 
-## Commands
+To try an online match alone, start it with `MIN_PLAYERS=1 npm run server`, or add an AI nation in the room.
+
+New to the game? Read the [player guide](docs/player-guide.md).
+
+## What is inside
+
+- **The same battle on every screen.** Players send orders, never positions. Each browser computes the war by itself, and hashes compare them (deterministic lockstep).
+- **A world made by code.** Every tank, ship, building, explosion and missile is modelled in code with three.js. Terrain and borders come from public map data.
+- **Fair play.** What the fog of war hides is not shown, not said and not used by the computer player.
+- **Bad lines are normal.** Reload, lose your connection or join late: the match goes on, and a bot keeps your chair warm.
+- **Tested like a product.** About 150 checks run on every push, and real browsers play whole online matches.
+
+| Part | Where |
+|---|---|
+| The simulation: pure TypeScript, whole numbers, no clock | `src/engine` |
+| Nations, units, maps and rules as data | `src/config` |
+| Menu, lobby and battle screens (Next.js, React) | `src/app` |
+| The 3D picture and the sound | `src/app/play/[matchId]/game3d`, `src/app/audio` |
+| The WebSocket relay for online play | `server` |
+
+The [developer guide](docs/developer-guide.md) explains how it works. [All documents](docs/README.md) are listed in one place.
+
+## Join in
+
+Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says how, and `npm run check:all` tells you in about a minute whether your change is sound. Found a security problem? See [SECURITY.md](SECURITY.md).
+
+The project was built with [Claude Code](https://claude.com/claude-code), and its skills and agents are in `.claude/`. If you use it too, `/fix`, `/feature` and `/verify` are ready.
+
+<details>
+<summary><b>All commands</b></summary>
 
 | Command | What it does |
 |---|---|
@@ -68,10 +104,10 @@ all.
 | `npm run sprites:manifest` | Rebuild the sprite manifest. |
 | `npm run prebuild` | Runs automatically before `build`. |
 
-Before finishing any change, run `npm run typecheck`, `npm run lint`, `npm run test:determinism`,
-`npm run test:relay` and `npm run build`.
+</details>
 
-## Environment variables
+<details>
+<summary><b>Environment variables</b></summary>
 
 | Variable | Where | Default | Purpose |
 | --- | --- | --- | --- |
@@ -83,7 +119,10 @@ Before finishing any change, run `npm run typecheck`, `npm run lint`, `npm run t
 | `ALLOWED_ORIGINS` | relay | unset (localhost pages only) | Comma-separated site origins allowed to open a relay socket; others get 403. Set it in production. |
 | `ALLOW_NO_ORIGIN` | relay | unset | `1` admits sockets without an Origin header when `ALLOWED_ORIGINS` is set (CLI clients). |
 
-## Project rules
+</details>
+
+<details>
+<summary><b>Project rules</b></summary>
 
 - `src/engine` is pure TypeScript: no React or Next.js imports, no `Math.random()` (seeded PRNG only), integer
   math and deterministic iteration order.
@@ -95,9 +134,18 @@ Before finishing any change, run `npm run typecheck`, `npm run lint`, `npm run t
 - Clients send commands, never coordinates. Bump `PROTOCOL_VERSION` for wire changes and `SIM_VERSION` for
   simulation changes (see the developer guide).
 
-## Deploying
+</details>
 
-The app deploys to Vercel; the relay (`server/`) deploys separately (Fly.io or Railway). At every protocol bump
-deploy both together. Vercel deploys need the project owner's confirmation. Before a release, run
-`npm run preflight` and follow [docs/release-checklist.md](docs/release-checklist.md) (relay configuration,
-environment, deploy order, browser smoke tests).
+## Host it yourself
+
+The app is a Next.js site; the relay is one small Node.js process that needs its own host with WebSockets. Deploy both together whenever the protocol changes. The [release checklist](docs/release-checklist.md) has every step.
+
+## Sound in this repository
+
+The battlefield is made of real public-domain and CC0 recordings, and they are all here. The **music, the announcer and 13 effects are not**: they were made with ElevenLabs, whose terms do not allow passing them on as files. Without them the game runs normally, with less to hear. Free replacements would be a great first contribution: [docs/audio.md](docs/audio.md) lists what each one should sound like.
+
+## Licence and credits
+
+The code is under the [MIT licence](LICENSE). Pictures, map data, fonts and recordings come from others and keep their own licences: [credits](docs/loops/credits.md). One of them asks to be named wherever the maps are shown: *Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016 & 2017)*.
+
+This is a work of fiction. It shows real countries on real maps, but no real people, and it takes no side. It is an independent project, with no connection to Electronic Arts, its Battlefield games, or any government or armed force.

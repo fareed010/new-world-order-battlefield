@@ -89,7 +89,7 @@
 .menu-logo {
   grid-area: logo;
   align-self: start;
-  width: clamp(220px, 27vw, 520px);
+  width: clamp(240px, 30vw, 600px);
   transition: transform 900ms var(--ease);
 }
 .menu-logo svg {
@@ -473,7 +473,7 @@ html:not([data-menu-seen]) .menu[data-stage='boot'] :is(.menu-list, .menu-plate,
 }
 .menu[data-stage='title'] .menu-logo,
 html:not([data-menu-seen]) .menu[data-stage='boot'] .menu-logo {
-  transform: translate(calc(50vw - var(--edge) - 50%), 22vh) scale(1.5);
+  transform: translate(calc(50vw - var(--edge) - 50%), 22vh) scale(1.7);
 }
 .menu[data-stage='title'] .menu-shade,
 html:not([data-menu-seen]) .menu[data-stage='boot'] .menu-shade {
