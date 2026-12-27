@@ -25,7 +25,7 @@ import { nextStep, targetsOf, type NextStep } from '../nextStep';
 import { planAttack } from '../preview';
 import { movedShares, panelOf } from '../panels';
 import { MarchWatch, ScoutWatch, seenAt } from '../fieldReports';
-import { crisisFor, foeWords, listName, middleOf, ready, withThe } from '../view';
+import { crisisFor, foeWords, groundAt, listName, middleOf, ready, withThe } from '../view';
 import { GREAT_LOSS, WillToll } from '../toll';
 import { AIM_WORDS, CAUSE_WORDS, WHEEL_PHRASES, aimWords } from '../words';
 
@@ -194,6 +194,22 @@ check(movedShares([25, 25, 25, 25, 0, 0], 0, 1) === null && movedShares([20, 20,
   check(t.refused.length === 0 && t.desk.armedCard?.id === 'sabotage', 'key 1 of the Special Forces arms a raid');
   t.desk.press('rescue');
   check(t.refused.at(-1) === 'No crew is down', `a card that cannot be used says why: ${t.refused.at(-1)}`);
+}
+
+// A pointer that rests beside every target has made no mistake yet: the strip asks in its usual colour, and only a press there is refused.
+{
+  const asks = /^Choose (?:an enemy base|the crew|a neighbour|a place at sea)$/;
+  for (const chair of [CHAIR_AIR, CHAIR_NAVY, CHAIR_SPECIAL, CHAIR_PRESIDENT]) {
+    const c = table(0, chair).crisis();
+    let bare = { x: 0, y: 0 };
+    for (let y = 20; y < 200 && !bare.x; y += 7) for (let x = 60; x < 300 && !bare.x; x += 7) if (groundAt(c, { x, y }).kind === 'foe' && !c.foes.some((e) => Math.hypot(middleOf(e).x - x, middleOf(e).y - y) < 12)) bare = { x, y };
+    for (const card of CHAIR_DECKS[chair]) {
+      const lines = card.aim?.about(c, bare) ?? [];
+      const ask = lines.find((l) => asks.test(l.text));
+      if (/enemy base|crew|at sea/.test(card.aim?.ask ?? '')) check(ask && !ask.bad, `${card.label}, beside every target: ${JSON.stringify(lines)}`);
+      if (ask) check(card.aim!.fire(c, bare, 1, null).do === 'why', `${card.label}: a press beside every target is no order`);
+    }
+  }
 }
 
 // The talk: a chair at most every 8 s, everybody at most every 2 s, and no line without words.

@@ -73,6 +73,8 @@ export interface Aim {
   fire(c: Crisis, at: TilePos, count: number, withId: number | null): Act;
 }
 
+/** What the strip says of a place the order cannot go to: what is still to be chosen is no mistake, anything else is one. */
+const unmet = (text: string): { text: string; bad?: boolean }[] => [/^Choose /.test(text) ? { text } : { text, bad: true }];
 const why = (text: string): Act => ({ do: 'why', text });
 const command = (cmd: LocalCommand, said?: string): Act => ({ do: 'command', cmds: [cmd], said });
 const short = (c: Crisis, chair: number, cost: number): string | null => {
@@ -248,7 +250,7 @@ function flight(id: string, label: string, kind: FlightKind, ask: string, anywhe
       radius: kind === 'fighter' ? 10 : kind === 'recon_drone' ? 8 : 1,
       about(c, at) {
         const p = plan(c, at, 1);
-        if (typeof p === 'string') return [{ text: p, bad: true }];
+        if (typeof p === 'string') return unmet(p);
         const harm = anywhere ? '' : harmWords(harmTo(c, at));
         return [...planLines(p), ...(harm ? [{ text: `Hitting it ${harm}`, bad: true }] : [])];
       },
@@ -298,7 +300,7 @@ function op(id: OpId, label: string, text: string, target: { ask: string; radius
       order.target = middleOf(foe);
     } else if (target?.wants === 'crew') {
       const crew = c.view.crews.find((q) => distance(q, at) <= 4);
-      if (!crew) return 'No crew is waiting there';
+      if (!crew) return target.ask;
       order.targetId = crew.id;
       order.target = { x: crew.x, y: crew.y };
     } else if (target?.wants === 'state') {
@@ -335,7 +337,7 @@ function op(id: OpId, label: string, text: string, target: { ask: string; radius
         radius: target.radius,
         about(c: Crisis, at: TilePos) {
           const order = orderAt(c, at);
-          return typeof order === 'string' ? [{ text: order, bad: true }] : [{ text: placeName(c, at) }, { text: everyTicks ? `Free, once in ${secondsOf(everyTicks)} s` : `${money(cost)}, works ${OPS[id].chancePct} times in 100` }];
+          return typeof order === 'string' ? unmet(order) : [{ text: placeName(c, at) }, { text: everyTicks ? `Free, once in ${secondsOf(everyTicks)} s` : `${money(cost)}, works ${OPS[id].chancePct} times in 100` }];
         },
         fire(c: Crisis, at: TilePos): Act {
           const order = orderAt(c, at);
@@ -377,7 +379,7 @@ const HYPERSONIC: CrisisCard = {
   aim: {
     ask: 'Choose an enemy base',
     radius: 2,
-    about: (c, at) => (foeAt(c, at, true) ? [{ text: placeName(c, at) }, { text: `Hits in more than ${HYPERSONIC_HITS_PCT} of 100` }] : [{ text: 'Choose an enemy base', bad: true }]),
+    about: (c, at) => (foeAt(c, at, true) ? [{ text: placeName(c, at) }, { text: `Hits in more than ${HYPERSONIC_HITS_PCT} of 100` }] : unmet('Choose an enemy base')),
     fire(c, at) {
       const foe = foeAt(c, at, true);
       return foe ? command({ type: 'USE_POWER', powerId: 'hypersonic', target: middleOf(foe) }, `Hypersonic missile away, target ${withThe(nameOf(c, foe))}`) : why('Choose an enemy base');
@@ -397,7 +399,7 @@ const MINE_CARD: CrisisCard = {
   aim: {
     ask: 'Choose a place at sea',
     radius: 2,
-    about: (c, at) => (groundAt(c, at).kind === 'sea' ? [{ text: placeName(c, at) }, { text: 'Open to your ships, closed to theirs' }] : [{ text: 'Only at sea', bad: true }]),
+    about: (c, at) => (groundAt(c, at).kind === 'sea' ? [{ text: placeName(c, at) }, { text: 'Open to your ships, closed to theirs' }] : unmet('Choose a place at sea')),
     fire(c, at) {
       if (groundAt(c, at).kind !== 'sea') return why('Only at sea');
       return command({ type: 'LAY_MINES', unitIds: boats(c).slice(0, 12).map((e) => e.id), target: at }, `Mines for ${placeName(c, at)}`);

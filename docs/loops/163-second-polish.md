@@ -291,3 +291,6 @@ Prompt: the words one has just said are pushed away by the news before the answe
 
 ### 208 Who listened
 Prompt: "A neighbour listened to us." Which? "Bahrain listened to us: goodwill +2".
+
+### 209 Red is for mistakes
+Prompt: a card that asks for its target does so in red, as if something were wrong. Red only after a tap on a wrong place.
