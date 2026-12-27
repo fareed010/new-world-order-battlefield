@@ -9,7 +9,7 @@
 import { SUBTILES_PER_TILE as S, type Entity, type LocalCommand, type MapEvent } from '@/engine';
 import type { MatchConfig } from '@/shared/types';
 import { airliftRefusal } from '@/engine/airlift';
-import { LandingGround } from '../airliftPlan';
+import { LandingGround, planAirlift } from '../airliftPlan';
 import { afterLoss, frontRide } from '../rideChoice';
 import { Squad } from '../squad';
 import type { BattleView } from '../../game3d/BattleView';
@@ -690,6 +690,25 @@ async function main(): Promise<void> {
       check(near && field.tiles[near.y * field.width + near.x] === 1, 'no way is shown from a refused spot to one that works');
       me.powerCooldowns[slot] = wait;
     }
+    // 'not under fire', 'already near': the button's reasons were riddles. Each says what to do or to wait for.
+    {
+      const slot = me.techTree.supportPowers.findIndex((p) => p.kind === 'airlift');
+      const [wait, hit, at] = [me.powerCooldowns[slot], ridden.lastHitTick, [ridden.x, ridden.y]];
+      me.powerCooldowns[slot] = 0;
+      [ridden.x, ridden.y] = [home.x * S + S / 2, (home.y + 4) * S + S / 2];
+      const note = (near: { x: number; y: number }) => {
+        const plan = planAirlift(sim, 'me', 'me', ridden.id, near);
+        return plan.ok ? 'ok' : plan.note;
+      };
+      ridden.lastHitTick = sim.tick;
+      check(note({ x: home.x, y }) === 'wait: under fire', `under fire the Airlift says ${note({ x: home.x, y })}`);
+      ridden.lastHitTick = -1000;
+      const beside = note({ x: home.x, y: home.y + 6 });
+      check(beside === 'front is close: drive', `with the front beside it the Airlift says ${beside}`);
+      [ridden.x, ridden.y] = at;
+      ridden.lastHitTick = hit;
+      me.powerCooldowns[slot] = wait;
+    }
     // What R offers reads as a sentence, whatever the compass calls it.
     for (const l of (c as unknown as { landmarks(): { label: string; name: string }[] }).landmarks()) check(/^(the|your) /.test(l.name) && l.name !== `the ${l.label.toLowerCase()}` || l.label === 'ENEMY', `R says "drive to ${l.name}"`);
 
@@ -697,7 +716,7 @@ async function main(): Promise<void> {
     const airlift = () => c.buildHudSnapshot().view!.airlift;
     check(airlift()?.ready === false && airlift()!.wait > 0, 'the Airlift does not say when it is ready again');
     me.powerCooldowns[me.techTree.supportPowers.findIndex((p) => p.kind === 'airlift')] = 0;
-    check(airlift()?.note === 'from your own land', `away from home the Airlift says ${airlift()?.note}`);
+    check(airlift()?.note === 'only from your land', `away from home the Airlift says ${airlift()?.note}`);
     views.frame(performance.now(), 16, 1);
     ridden.hp = 0;
     run(1);

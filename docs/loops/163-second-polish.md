@@ -159,3 +159,6 @@ Prompt: Space flies to a supply drop that is over. Events that have ended and al
 
 ### 224 A choice of three different things
 Prompt: after losing a unit "Where to next?" offers three equal riflemen. One card a type, unless health or distance differ clearly, and the first says when it is taken by itself.
+
+### 227 The Airlift speaks plainly
+Prompt: "not under fire" beside the Airlift means "you are under fire". Say what to do: "wait: under fire", "front is close: drive", "only from your land".

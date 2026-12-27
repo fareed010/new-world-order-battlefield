@@ -33,14 +33,17 @@ export function planAirlift(sim: Simulation, nation: PlayerId, seat: PlayerId, u
   const unit = unitId === null ? null : sim.getEntity(unitId);
   if (unitId !== null) {
     if (!unit || !canBeLifted(sim, unit)) return no('land units only', 'Only an armed land unit can fly');
-    if (!onOwnLand(sim, me, unit)) return no('from your own land', 'The Airlift picks units up on your own land: drive back there first');
-    if (sim.tick - unit.lastHitTick < AIRLIFT.quietTicks) return no('not under fire', 'The Airlift cannot land under fire: break off first');
+    if (!onOwnLand(sim, me, unit)) return no('only from your land', 'The Airlift picks units up on your own land: drive back there first');
+    if (sim.tick - unit.lastHitTick < AIRLIFT.quietTicks) return no('wait: under fire', 'The Airlift cannot land under fire: break off first');
   }
   const to = near ?? frontOf(sim, nation);
-  if (!to) return no('no front yet', 'No front to fly to yet: drive there, or press Esc, then Y, and pick a place');
+  if (!to) return no('no fight to fly to', 'No front to fly to yet: drive there, or press Esc, then Y, and pick a place');
   const spot = landingSpot(sim, nation, to);
   if (!spot) return no('no safe landing', 'No safe place to land near the front. Press Esc, then Y: green ground is where it can land');
-  if (unit && !canFly(sim, unit, spot)) return no('already near', `The front is less than ${AIRLIFT.minTiles} tiles away: drive there`);
+  if (unit && !canFly(sim, unit, spot)) {
+    const go = sim.getUnitDef(unit)?.category === 'infantry' ? 'walk' : 'drive';
+    return no(`front is close: ${go}`, `The front is less than ${AIRLIFT.minTiles} tiles away: ${go} there`);
+  }
   const why = airliftRefusal(sim, nation, seat, spot);
   if (why) return no('nobody can fly', why);
   return { ok: true, unitId: unitId ?? airliftUnit(sim, nation, seat, spot)!.id, spot };
