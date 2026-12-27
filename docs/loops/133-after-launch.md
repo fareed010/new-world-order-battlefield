@@ -89,3 +89,7 @@ largest mean difference in four places 1.3 of 255.
 ### 151 The Earth of a phone
 Prompt: the loading screen and the battle's globe fetch 2.2 MB of Earth on a phone, in front of the battlefield they stand for. A phone or a slow line gets the 1k set (115 to 150 KB). And the menu fetches a whole battle for somebody who only
 looks: on a phone the code alone, the rest once World Crisis or Nation is touched.
+
+### 152 A report that adds up
+Prompt: the report after a World Crisis lists losses of 48, 35, 20, 10, 3 and 2 percent of a will that began at 100 and ended at 0: 118. Say what was won back, so that the lines add up as shown (20,000 made-up wars). Then one sentence:
+what cost most, and what to do about it next time; for the winner, how to win by more. In the enemy's column "their aims" and "neighbours with them" meant the wrong side.

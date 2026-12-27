@@ -708,7 +708,7 @@ for (const won of [true, false]) {
   t.run(2);
   const r = t.desk.hud()!.report;
   check(r?.won === won && r.reason.startsWith(won ? 'Iran has lost' : 'United States has lost'), `the reason: ${r?.reason}`);
-  check(r?.sides[won ? 1 : 0].causes[0]?.points === 1_000 && r.sides[won ? 1 : 0].will === 0, 'what the will was lost to');
+  check(r?.sides[won ? 1 : 0].causes[0]?.percent === 100 && r.sides[won ? 1 : 0].will === 0, 'what the will was lost to');
   check(r?.chairs.length === 8 && r.chairs.every((c) => c.figure && c.fact) && r.chairs.filter((c) => c.you).length === 1, 'every chair has its number');
 }
 

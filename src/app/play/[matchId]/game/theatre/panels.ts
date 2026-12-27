@@ -25,7 +25,6 @@ import {
   STOCK_IDS,
   DEBT_PCT,
   UPKEEP,
-  WILL_CAUSES,
   priceOf as stockPrice,
   type AimId,
   type FirePolicy,
@@ -40,7 +39,8 @@ import { TICK_RATE_HZ, type TilePos } from '@/shared/types';
 import { GRANT_WORDS, PEACE_FROM_TICK, armyFull, buildersOf, nextGrant, opsOf, type Act, type PanelKind } from './decks';
 import { targetsOf } from './nextStep';
 import { FLIGHT_WORDS, chairTitle, distance, groundAt, inLane, isDown, listName, middleOf, money, nameOf, placeName, purseOf, refusal, secondsOf, share, sourcesFor, flightTicks, tileOf, withThe, type Crisis } from './view';
-import { ASK_WORDS, CAUSE_WORDS, aimWords, aimWorthWords } from './words';
+import { ASK_WORDS, aimWords, aimWorthWords } from './words';
+import { causeWords, willSum } from './report';
 import { lossPlace, percentOf, wordsOf, type Loss } from './toll';
 import { aimNow } from './aimNow';
 import { dealTerms, dealTitle } from './advice';
@@ -512,11 +512,14 @@ function cabinet(c: Crisis): Panel {
 
 /** What each side lost its will by up to now, as the results will show it, and which losses cost the own side most. */
 function will(c: Crisis, worst: readonly Loss[]): Panel {
-  const causes = (i: number, whose: string): Row[] =>
-    WILL_CAUSES.map((cause, k) => ({ cause, points: c.view.willLost[i][k] ?? 0 }))
-      .filter((q) => q.points >= 5)
-      .sort((a, b) => b.points - a.points)
-      .map(({ cause, points }) => ({ id: `${whose}-${cause}`, title: `${whose}: ${CAUSE_WORDS[cause]}`, figure: percentOf(points), tone: whose === 'Our will' ? ('err' as const) : ('ok' as const) }));
+  const causes = (i: number, whose: string): Row[] => {
+    const { causes: lost, wonBack } = willSum(c.view.will[i], c.view.willLost[i]);
+    const [bad, good] = whose === 'Our will' ? (['err', 'ok'] as const) : (['ok', 'err'] as const);
+    return [
+      ...lost.map(({ cause, percent }): Row => ({ id: `${whose}-${cause}`, title: `${whose}: ${causeWords(cause, i === c.side)}`, figure: `-${percent}%`, tone: bad })),
+      ...(wonBack > 0 ? [{ id: `${whose}-back`, title: `${whose}: won back`, figure: `+${wonBack}%`, tone: good }] : []),
+    ];
+  };
   const own = causes(c.side, 'Our will');
   return {
     kind: 'will',

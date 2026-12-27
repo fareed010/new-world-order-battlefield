@@ -2,7 +2,7 @@
  * How a World Crisis ended, for the results (docs/theatre-design.md, section 17): the reason in one sentence, what each side lost its
  * will by, and one best number for every chair. Pure; the numbers come from the news this machine has heard and from what stands.
  */
-import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_ORDER, CHAIR_PRESIDENT, CHAIR_SPECIAL, INCOME_TICKS, WILL_CAUSES, type NewsKind, type WillCause } from '@/config/theatre';
+import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_ORDER, CHAIR_PRESIDENT, CHAIR_SPECIAL, INCOME_TICKS, WILL_CAUSES, WILL_START, type NewsKind, type WillCause } from '@/config/theatre';
 import { TICK_RATE_HZ } from '@/shared/types';
 import { getCountry } from '@/config/countries';
 import { chairOf, chairTitle, isDown, money, purseOf, type Crisis } from './view';
@@ -16,8 +16,27 @@ export interface CrisisReport {
   won: boolean | null;
   reason: string;
   /** Own first. */
-  sides: readonly { country: string; will: number; causes: readonly { text: string; points: number }[] }[];
+  sides: readonly ({ country: string; will: number } & WillSum)[];
+  /** What cost most and what to try next; null for a war that was left, which has its tip. */
+  lesson: string | null;
   chairs: readonly { chair: number; title: string; who: string; you: boolean; figure: string; fact: string }[];
+}
+
+/** What became of a side's will, in the percents that are shown: 100, less the causes, plus what was won back, is what is left. */
+export interface WillSum {
+  left: number;
+  wonBack: number;
+  /** The largest first; one that rounds to nothing is left out. */
+  causes: readonly { cause: WillCause; percent: number }[];
+}
+/** What was won back is known by what is missing. It and what is left are rounded up; the causes share the rest, those that lost most by rounding first. */
+export function willSum(will: number, lost: readonly number[]): WillSum {
+  const left = Math.ceil(will / 10);
+  const wonBack = Math.ceil((will + lost.reduce((a, b) => a + b, 0) - WILL_START) / 10);
+  const causes = WILL_CAUSES.map((cause, k) => ({ cause, points: lost[k] ?? 0, percent: Math.floor((lost[k] ?? 0) / 10) }));
+  const missing = 100 - left + wonBack - causes.reduce((n, c) => n + c.percent, 0);
+  for (const c of [...causes].sort((a, b) => (b.points % 10) - (a.points % 10)).slice(0, missing)) c.percent++;
+  return { left, wonBack, causes: causes.filter((c) => c.percent > 0).sort((a, b) => b.percent - a.percent || b.points - a.points).map(({ cause, percent }) => ({ cause, percent })) };
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => (n === 1 ? one : many);
@@ -52,21 +71,34 @@ function best(c: Crisis, chair: number, tally: Tally): { figure: string; fact: s
   return { figure: '', fact: '' };
 }
 
+/** The same causes when it is the enemy's will: "their" would be the wrong side. */
+const FOE_CAUSE_WORDS: Readonly<Record<WillCause, string>> = { ...CAUSE_WORDS, aim: 'our war aims', politics: 'neighbours with us' };
+export const causeWords = (cause: WillCause, own: boolean): string => (own ? CAUSE_WORDS : FOE_CAUSE_WORDS)[cause];
+
+/** What to do about each cause, behind "Next time,". */
+const ADVICE: Readonly<Record<WillCause, string>> = {
+  forces: 'send drones and missiles before ships and jets, and pull back what is hurt',
+  bases: 'ready the batteries where a strike is on its way, and repair at once',
+  aim: 'act against their war aim before it is half full: it stands under their will',
+  politics: 'win the neighbours first: envoys, aid and trade cost less than a lost base',
+  crews: 'let Special Forces bring your crews home while the search is on',
+  weariness: 'choose a war aim early: reaching it ends the war sooner',
+};
+const NO_CAUSE = 'follow the gold line over your cards: one press does the best next step';
+const adviceFor = (own: WillSum) => (own.causes.length ? ADVICE[own.causes[0].cause] : NO_CAUSE);
+
 /** The one thing most likely to have changed the war: about what the own side lost most of its will by. */
 export function crisisTip(c: Crisis): string {
-  const lost = c.view.willLost[c.side];
-  const most = WILL_CAUSES.reduce((a, b) => (lost[WILL_CAUSES.indexOf(b)] > lost[WILL_CAUSES.indexOf(a)] ? b : a));
-  if (lost[WILL_CAUSES.indexOf(most)] < 10) return 'Tip: the gold line over your cards is always the best next step. One press does it.';
-  return TIPS[most];
+  const advice = adviceFor(willSum(c.view.will[c.side], c.view.willLost[c.side]));
+  return `Tip: ${advice[0].toUpperCase()}${advice.slice(1)}.`;
 }
-const TIPS: Readonly<Record<WillCause, string>> = {
-  forces: 'Tip: ships and jets are what a people misses most. Send drones and missiles first, and pull back what is hurt.',
-  bases: 'Tip: your bases took the hits. Ready the batteries where a strike is on its way, and repair at once.',
-  aim: 'Tip: their war aim counts while nobody stops it. Its number stands under their will: act before it is half full.',
-  politics: 'Tip: the neighbours went over to them. Envoys, aid and trade cost less than a lost base.',
-  crews: 'Tip: every crew left behind costs will. Special Forces bring them home while the search is on.',
-  weariness: 'Tip: a long war tires everybody. A war aim that is reached early ends it sooner.',
-};
+
+/** What cost the loser most, and one thing to try next. */
+function lessonOf(won: boolean | null, own: WillSum, foe: WillSum, foeName: string): string {
+  const [most] = (won ? foe : own).causes;
+  const cost = most ? `What cost ${won ? foeName : 'you'} most: ${causeWords(most.cause, !won)}, ${most.percent}%. ` : '';
+  return `${cost}${won ? 'To win by more' : 'Next time'}, ${adviceFor(own)}.`;
+}
 
 /** `left`: the person leaves while the war goes on, and this is how it stood. */
 export function reportOf(c: Crisis, tally: Tally, left = false): CrisisReport | null {
@@ -83,16 +115,12 @@ export function reportOf(c: Crisis, tally: Tally, left = false): CrisisReport | 
     time: won === null ? 'The time is up, and neither side is ahead.' : won ? 'The time is up, and your side has more will left.' : `The time is up, and ${foe} has more will left.`,
   }[outcome?.reason ?? 'will'];
   const lost = outcome?.causes ?? c.view.willLost;
+  const sides = [c.side, 1 - c.side].map((i) => ({ country: c.view.def.sides[i].countryId, will: c.view.will[i], ...willSum(c.view.will[i], lost[i]) }));
   return {
     won,
     reason,
-    sides: [c.side, 1 - c.side].map((i) => ({
-      country: c.view.def.sides[i].countryId,
-      will: c.view.will[i],
-      causes: WILL_CAUSES.map((cause, k) => ({ text: CAUSE_WORDS[cause], points: lost[i][k] ?? 0 }))
-        .filter((q) => q.points > 0)
-        .sort((a, b) => b.points - a.points),
-    })),
+    lesson: left ? null : lessonOf(won, sides[0], sides[1], foe),
+    sides,
     chairs: CHAIR_ORDER.map((chair) => {
       const q = chairOf(c.view, chair);
       const you = (c.roles & chair) !== 0;
