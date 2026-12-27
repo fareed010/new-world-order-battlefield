@@ -165,3 +165,6 @@ Prompt: "not under fire" beside the Airlift means "you are under fire". Say what
 
 ### 229 Soldiers walk
 Prompt: a rifleman "drives" at "road speed", and "You have the wheel" stays above DEFEAT. Words for people on foot, and the notes of a ride end with the battle.
+
+### 226 P is told on a unit
+Prompt: on a unit nothing says how to pause. A small "Pause P" stands under the view buttons where a battle can pause.
