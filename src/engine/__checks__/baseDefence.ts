@@ -17,6 +17,7 @@ import { Simulation } from '../Simulation';
 import { SUPERWEAPON_STRUCTURE_MAX_PCT } from '../constants';
 import { structureSpot } from '../placementHint';
 import { SUBTILES_PER_TILE as S, Terrain, type Entity, type PlayerState } from '../types';
+import { spotted } from './spotted';
 
 function fail(msg: string): never {
   console.error(`FAIL: baseDefence: ${msg}`);
@@ -86,7 +87,7 @@ function checkChaseRefreshed(): void {
   art.x = art.prevX = (spot.x + def.footprint.w + 9) * S + S / 2;
   art.y = art.prevY = (spot.y + 1) * S + S / 2;
   const step = stepper(sim);
-  step([{ playerId: 'n-1', type: 'ATTACK', unitIds: [art.id], targetId: site.id }]);
+  step([{ playerId: 'n-1', type: 'ATTACK', unitIds: [art.id], targetId: spotted(sim, 'n-1', site.id) }]);
   const chasing = new Set<Entity>();
   for (let t = 0; t < 600 && art.hp > 0; t++) {
     step();
@@ -145,7 +146,7 @@ function checkHintedSiteAlerts(): void {
     gun.x = gun.prevX = best.x * S + S / 2;
     gun.y = gun.prevY = best.y * S + S / 2;
     const step = stepper(sim);
-    step([{ playerId: 'n-1', type: 'ATTACK', unitIds: [gun.id], targetId: site.id }]);
+    step([{ playerId: 'n-1', type: 'ATTACK', unitIds: [gun.id], targetId: spotted(sim, 'n-1', site.id) }]);
     for (let t = 0; t < 200 && site.hp === site.maxHp; t++) step();
     if (site.hp === site.maxHp) fail(`seed ${seed}: the site was never hit`);
     for (const g of guards) {
@@ -182,7 +183,7 @@ function checkRallyAttackMove(): void {
   const foe = pr.spawnUnitNear(q, q.techTree.units['light_tank'], wf);
   foe.x = foe.prevX = unit.x + 3 * S;
   foe.y = foe.prevY = unit.y + 2 * S;
-  step([{ playerId: 'n-1', type: 'ATTACK', unitIds: [foe.id], targetId: unit.id }]);
+  step([{ playerId: 'n-1', type: 'ATTACK', unitIds: [foe.id], targetId: spotted(sim, 'n-1', unit.id) }]);
   for (let t = 0; t < 120; t++) step();
   if (unit.lastFireTick < 0) fail(`a rally-bound unit under fire never fired back (hp ${unit.hp}, order ${unit.order})`);
 }

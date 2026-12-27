@@ -333,6 +333,8 @@ export class Simulation {
   private hasAiSeats = false;
   private aiHashSource: (() => number) | null = null;
   private readonly visibility = new Map<PlayerId, Uint8Array>();
+  /** Buildings each nation has seen: they stay where they were, so it may order an attack on them later. Not hashed: it follows from the fog. */
+  private readonly sighted = new Map<PlayerId, Set<EntityId>>();
   /** The free unit each building brought. Not hashed: it follows from the entities, which are. */
   private readonly freeUnitOf = new Map<EntityId, EntityId>();
   /** Territory owner per tile: 0 = nobody / contested, else player index + 1. */
@@ -3194,6 +3196,24 @@ export class Simulation {
     return min;
   }
 
+  /**
+   * Whether an attack on this target can have been ordered by somebody who sees only what the fog leaves him (SIM_VERSION 111;
+   * ids can be guessed, and units marched to an enemy nobody had found). A building counts once it was seen; a unit while it is
+   * in sight or was a moment ago: it goes on while the order is on its way. A crisis has its own rule (mayAim).
+   */
+  private mayKnowOf(playerId: PlayerId, t: Entity): boolean {
+    if (this.theatre || this.seenBy(playerId, t)) return true;
+    if (t.kind === 'structure') return this.sighted.get(playerId)?.has(t.id) === true;
+    const vis = this.visibility.get(playerId);
+    const { width: W, height: H } = this.st;
+    const tx = Math.floor(t.x / S);
+    const ty = Math.floor(t.y / S);
+    for (let y = Math.max(0, ty - LATE_ORDER_TILES); y <= Math.min(H - 1, ty + LATE_ORDER_TILES); y++) {
+      for (let x = Math.max(0, tx - LATE_ORDER_TILES); x <= Math.min(W - 1, tx + LATE_ORDER_TILES); x++) if (vis?.[y * W + x] === 2) return true;
+    }
+    return false;
+  }
+
   private cmdAttack(player: PlayerState, cmd: AttackCommand, roles: RoleMask): void {
     if (!isInt(cmd.targetId)) return;
     const target = this.byId.get(cmd.targetId);
@@ -3218,6 +3238,7 @@ export class Simulation {
       }
       return;
     }
+    if (!this.mayKnowOf(player.id, target)) return;
     for (const u of this.ownUnits(player, cmd.unitIds, roles)) {
       const def = this.getUnitDef(u);
       if (!def || !def.weapon || !def.weapon.targets.includes(target.layer)) continue;
@@ -6267,6 +6288,11 @@ export class Simulation {
         }
       }
     }
+    for (const p of st.players) {
+      let known = this.sighted.get(p.id);
+      if (!known) this.sighted.set(p.id, (known = new Set()));
+      for (const e of st.entities) if (e.kind === 'structure' && !known.has(e.id) && this.seenBy(p.id, e)) known.add(e.id);
+    }
   }
 
   private strHash(s: string): number {
@@ -6286,6 +6312,8 @@ const FORMATION_RADIUS = 8;
  * above it open ground.
  */
 const POCKET_TILES = 400;
+/** How far (tiles) a unit may have gone out of sight while an attack order on it was on its way. */
+const LATE_ORDER_TILES = 2;
 /** Ground this small may be cut off while nobody stands on it (SIM_VERSION 111). */
 const NOOK_TILES = 2;
 const BFS_DX = [1, 0, -1, 0, 1, -1, -1, 1];

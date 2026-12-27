@@ -9,6 +9,7 @@ import type { GameCommand, MatchConfig } from '@/shared/types';
 import { Simulation } from '../Simulation';
 import { PATH_SEARCHES_PER_TICK } from '../constants';
 import { SUBTILES_PER_TILE as S, Terrain, type Entity, type PlayerState } from '../types';
+import { spotted } from './spotted';
 
 function fail(msg: string): never {
   console.error(`FAIL: pathBudget: ${msg}`);
@@ -78,7 +79,7 @@ export function checkPathBudget(): void {
   const meanDist = () => tanks.reduce((s, t) => s + Math.hypot(t.x - foe.x, t.y - foe.y) / S, 0) / tanks.length;
   const d0 = meanDist();
   worst = 0;
-  step([{ type: 'ATTACK', unitIds: ids, targetId: foe.id }]);
+  step([{ type: 'ATTACK', unitIds: ids, targetId: spotted(sim, 'a', foe.id) }]);
   for (let i = 0; i < 120; i++) step();
   if (worst > limit) fail(`a 200-tank chase ran ${worst} searches in one tick (limit ${limit})`);
   const d1 = meanDist();
@@ -155,7 +156,7 @@ export function checkAttackMoveTurnsAround(): void {
       if (mode === 'retaliate') {
         for (let i = 0; i < 3; i++) step();
         foe.cooldown = 0;
-        step([{ type: 'ATTACK', unitIds: [foe.id], targetId: tank.id }], 'b');
+        step([{ type: 'ATTACK', unitIds: [foe.id], targetId: spotted(sim, 'b', tank.id) }], 'b');
       }
       const dist = () => Math.hypot(tank.x - foe.x, tank.y - foe.y);
       let switched = -1;
@@ -245,7 +246,7 @@ export function checkAttackMoveTurnsAround(): void {
       step([{ type: 'MOVE', unitIds: [prey.id], target: { x: sx + 39, y: sy } }], 'b');
       for (let i = 0; i < 6 + k; i++) step();
       art.cooldown = 0;
-      step([{ type: 'ATTACK', unitIds: [art.id], targetId: tank.id }], 'b');
+      step([{ type: 'ATTACK', unitIds: [art.id], targetId: spotted(sim, 'b', tank.id) }], 'b');
       let switched = -1;
       let prev = 0;
       for (let i = 0; i < 30; i++) {

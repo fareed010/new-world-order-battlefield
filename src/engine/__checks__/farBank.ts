@@ -9,6 +9,7 @@
 import { TICK_RATE_HZ, type GameCommand, type MatchConfig } from '@/shared/types';
 import { Simulation } from '../Simulation';
 import { SUBTILES_PER_TILE as S, isTerrainPassable, type Entity, type PlayerState } from '../types';
+import { spotted } from './spotted';
 
 function assert(cond: unknown, msg: string): asserts cond {
   if (cond) return;
@@ -132,7 +133,7 @@ export function checkFarBank(): void {
   const told = field('gbr');
   const tank = told.put('n-0', 'recon_buggy', place.buggy);
   const target = told.put('n-1', 'harvester', place.foe);
-  told.step({ type: 'ATTACK', unitIds: [tank.id], targetId: target.id });
+  told.step({ type: 'ATTACK', unitIds: [tank.id], targetId: spotted(told.sim, 'n-0', target.id) });
   for (let t = 0; t < 60 * SECONDS && tank.lastFireTick <= 0; t++) told.step();
   assert(tank.lastFireTick > 0, 'an explicit ATTACK across the river never got there');
   const open = field('deu');

@@ -44,6 +44,7 @@ import { AI_DIFFICULTIES } from '@/config/ai';
 import { refinerySpot, structureSpot } from '../placementHint';
 import { Terrain, isTerrainNavigable, isTerrainPassable, type Entity, type PlayerState } from '../types';
 import { SUBTILES_PER_TILE } from '@/config/units';
+import { spotted } from './spotted';
 
 const S = SUBTILES_PER_TILE;
 const HALF = S >> 1;
@@ -376,7 +377,7 @@ function checkQueueAfterOrder(): void {
 
   const tank = spawn(a, 'light_tank', at.x, at.y);
   const foe = spawn(b, 'engineer', at.x + 9, at.y);
-  step([{ type: 'ATTACK', playerId: 'A', unitIds: [tank.id], targetId: foe.id }]);
+  step([{ type: 'ATTACK', playerId: 'A', unitIds: [tank.id], targetId: spotted(sim, 'A', foe.id) }]);
   queue(tank, at.x + 1, at.y);
   queue(tank, at.x, at.y + 1);
   if (order(tank) !== 'attack' || tank.targetId !== foe.id || tank.waypoints.length !== 2) fail(`a queued MOVE ended an explicit attack (order ${tank.order}, ${tank.waypoints.length} waypoints)`);
@@ -386,7 +387,7 @@ function checkQueueAfterOrder(): void {
   if (end.x !== at.x || end.y !== at.y + 1) fail(`after the attack the tank did not follow the queued way (it is at ${end.x},${end.y}, order ${tank.order})`);
   // A plain MOVE still replaces the attack.
   const second = spawn(b, 'engineer', at.x + 9, at.y);
-  step([{ type: 'ATTACK', playerId: 'A', unitIds: [tank.id], targetId: second.id }]);
+  step([{ type: 'ATTACK', playerId: 'A', unitIds: [tank.id], targetId: spotted(sim, 'A', second.id) }]);
   step([{ type: 'MOVE', playerId: 'A', unitIds: [tank.id], target: { x: at.x + 2, y: at.y } }]);
   if (order(tank) !== 'move' || tank.targetId !== null || queuedWays(tank) !== 0) fail('a MOVE without Shift no longer replaces an attack');
   second.hp = 0;
@@ -625,7 +626,7 @@ function checkRetaliation(): void {
   const gun = spawnFor(sim, 'B', gunDef.id, spot.x + 10, spot.y);
   const tankDef = sim.getUnitDef(hit)!;
   if (10 <= Math.max(tankDef.sightTiles, tankDef.weapon!.rangeTiles) + 2) fail('setup: the artillery is within the auto-target leash');
-  step([{ type: 'ATTACK', playerId: 'B', unitIds: [gun.id], targetId: hit.id }]);
+  step([{ type: 'ATTACK', playerId: 'B', unitIds: [gun.id], targetId: spotted(sim, 'B', hit.id) }]);
   let hitFired = false;
   let buddyFired = false;
   for (let i = 0; i < 600 && gun.hp > 0; i++) {
@@ -667,7 +668,7 @@ function checkStructureShelledRetaliation(): void {
   const gunDef = guns.reduce((best, u) => (u.weapon!.rangeTiles > best.weapon!.rangeTiles ? u : best));
   if (gunDef.weapon!.rangeTiles < 10) fail('setup: B has no gun that reaches 10 tiles');
   const gun = spawnFor(sim, 'B', gunDef.id, gunAt.x, gunAt.y);
-  step([{ type: 'ATTACK', playerId: 'B', unitIds: [gun.id], targetId: yard.id }]);
+  step([{ type: 'ATTACK', playerId: 'B', unitIds: [gun.id], targetId: spotted(sim, 'B', yard.id) }]);
   const fired = new Set<number>();
   for (let i = 0; i < 1200 && gun.hp > 0; i++) {
     step();
@@ -715,7 +716,7 @@ function checkHoldSurvivesSkippedOrder(): void {
   spawnFor(sim, 'B', 'rifleman', spot.x + 6, spot.y);
   step([{ type: 'STOP', playerId: 'A', unitIds: [tank.id] }]);
   if (!tank.holdPosition) fail('STOP did not set the hold');
-  step([{ type: 'ATTACK', playerId: 'A', unitIds: [tank.id], targetId: heli.id }]);
+  step([{ type: 'ATTACK', playerId: 'A', unitIds: [tank.id], targetId: spotted(sim, 'A', heli.id) }]);
   if (!tank.holdPosition) fail('an ATTACK the tank cannot carry out ended its STOP hold');
   for (let i = 0; i < 60; i++) step();
   const t = tileOf(tank);

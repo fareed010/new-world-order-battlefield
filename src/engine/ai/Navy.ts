@@ -174,7 +174,7 @@ export class Navy {
       if (!best) continue;
       engaged = true;
       const range = sim.getUnitDef(u)?.weapon?.rangeTiles ?? 0;
-      if (gapSq(from, tileOf(best)) <= range * range) {
+      if (gapSq(from, tileOf(best)) <= range * range && sim.canSee(u.ownerId, best)) {
         out.push({ type: 'ATTACK', unitIds: [u.id], targetId: best.id });
         continue;
       }

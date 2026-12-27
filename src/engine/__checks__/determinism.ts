@@ -122,6 +122,7 @@ import { checkFarBank } from './farBank';
 import { checkHarbour } from './harbour';
 import { checkRepairPower } from './repairPower';
 import { checkRefinerySale } from './refinerySale';
+import { checkUnseenTarget } from './unseenTarget';
 
 if (process.argv.includes('--record-golden')) {
   recordGolden();
@@ -440,6 +441,7 @@ const PARTS: readonly (readonly [string, () => void])[] = [
   ['farBank', checkFarBank],
   ['repairPower', checkRepairPower],
   ['refinerySale', checkRefinerySale],
+  ['unseenTarget', checkUnseenTarget],
   ['golden', checkGolden],
 ];
 
