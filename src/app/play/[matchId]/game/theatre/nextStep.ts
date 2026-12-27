@@ -634,7 +634,7 @@ function eyes(c: Crisis): NextStep | null {
 }
 const SCOUTS = 4;
 
-/** Too little for anything larger: what was seen last is found again, so that our missiles hit it (16 matches: the side loses less by it than by saving). */
+/** Too little for anything larger: what was seen last is found again, so that our missiles hit it. Over 48 matches the side does as well by it as by saving. */
 function holdOn(c: Crisis): NextStep | null {
   const prey = c.view.contacts.filter((q) => q.typeId.endsWith('_launcher') || q.typeId === 'submarine' || q.typeId === 'destroyer').sort((a, b) => b.tick - a.tick || a.id - b.id);
   for (const q of prey) {
