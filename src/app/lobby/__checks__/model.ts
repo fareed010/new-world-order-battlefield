@@ -64,7 +64,8 @@ import { difficultyLevels } from '@/config/aiLabels';
 import { SKIRMISH_MODES } from '@/lib/skirmish';
 import { AI_NAVAL_MAPS } from '@/config/ai';
 import { nextChallenge } from '@/lib/skirmish';
-import { defaultSkirmishDifficulty, defaultVsAiDifficulty, type HistoryEntry, type MatchResult } from '@/lib/history';
+import { THEATRE_MAP_IDS } from '@/config/maps/catalog';
+import { defaultSkirmishDifficulty, defaultVsAiDifficulty, finishedCount, type HistoryEntry, type MatchResult } from '@/lib/history';
 
 let failures = 0;
 let passed = 0;
@@ -395,6 +396,9 @@ for (let seats = 1; seats <= 4; seats++) {
   check(defaultVsAiDifficulty(beat('medium', 'win', 'loss', 'loss', 'loss', 'loss')) === 'normal', 'a Regular win past newcomer: Seasoned');
   check(defaultVsAiDifficulty(beat('medium', 'win')) === 'medium', 'a newcomer with a Regular win stays Regular');
   check(defaultVsAiDifficulty(beat('normal', 'loss', 'loss', 'win', 'win', 'win')) === 'medium', 'two losses in a row back off to Medium');
+  const crises = beat('easy', 'win', 'win', 'win', 'win', 'win').map((e, i) => ({ ...e, id: `c${i}`, mapId: THEATRE_MAP_IDS[0] }));
+  check(finishedCount(crises) === 0 && defaultVsAiDifficulty(crises) === 'easy', `five World Crisis wins: still a newcomer to battles, against Recruit (${finishedCount(crises)}, ${defaultVsAiDifficulty(crises)})`);
+  check(finishedCount([...crises, ...hist('win')]) === 1 && defaultVsAiDifficulty([...crises, ...hist('win')]) === 'medium', 'one battle won among them counts as one');
   const h = hist('win', 'draw', 'loss');
   check(defaultSkirmishDifficulty(h) === defaultVsAiDifficulty(h), 'skirmish uses the same curve');
 }

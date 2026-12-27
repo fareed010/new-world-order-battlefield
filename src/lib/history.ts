@@ -3,6 +3,7 @@
  * `rts.history.v1`, written once per matchId by the play page. Never sent anywhere.
  */
 import { isCountryId, isPlayableCountryId } from '@/config/countries';
+import { THEATRE_MAP_IDS } from '@/config/maps/catalog';
 import { AI_DIFFICULTY_IDS, isAIDifficultyId, type AIDifficultyId, type CountryId } from '@/shared/types';
 import { isObject, localStore, validTime } from './localStore';
 
@@ -20,7 +21,7 @@ export const NEWCOMER_MATCHES = 5;
  * opens Regular, a Regular win opens Seasoned). Older entries without a recorded difficulty count as Recruit.
  */
 export function defaultVsAiDifficulty(entries: readonly HistoryEntry[]): 'easy' | 'medium' | 'normal' {
-  const finished = entries.filter((e) => e.result !== 'abandoned');
+  const finished = finishedBattles(entries);
   // Playtest 8: a newcomer's first loss raised the default (and the Daily Operation) from Easy to
   // Medium. Losing never makes it harder: Easy until the first win.
   if (!finished.some((e) => e.result === 'win')) return 'easy';
@@ -45,9 +46,17 @@ export function defaultSkirmishDifficulty(entries: readonly HistoryEntry[]): 'ea
   return defaultVsAiDifficulty(entries);
 }
 
-/** Finished (not abandoned) operations in this history. */
+/**
+ * The finished (not abandoned) battles that teach how to fight one. World Crisis has no base to build and orders of its own,
+ * so whoever has played only that is still a newcomer here.
+ */
+function finishedBattles(entries: readonly HistoryEntry[]): HistoryEntry[] {
+  return entries.filter((e) => e.result !== 'abandoned' && !(THEATRE_MAP_IDS as readonly string[]).includes(e.mapId));
+}
+
+/** How many battles were finished, without those of World Crisis (finishedBattles). */
 export function finishedCount(entries: readonly HistoryEntry[]): number {
-  return entries.filter((e) => e.result !== 'abandoned').length;
+  return finishedBattles(entries).length;
 }
 
 export type MatchResult = 'win' | 'loss' | 'draw' | 'abandoned';

@@ -406,7 +406,7 @@ What to expect: between bots both sides win about equally often and a war lasts 
 
 Press **?** or **F1** in a battle for the Controls card. It opens on the tab for what you are doing (Command, Build, Riding or Gamepad) with
 the dozen keys you need; **Every key** there lists the rest. Touch devices get their own gestures (see *Touch* below). On desktop the setting
-"Simple controls" (on for newcomers; switch it in `/settings` or on the card) lets a left-click give orders: on the
+"Simple controls" (on for newcomers, that is until five battles are finished, World Crisis not counted; switch it in `/settings` or on the card) lets a left-click give orders: on the
 ground it is an attack-move (armed units fight what they meet on the way), on an enemy an attack; a right-click on
 the ground deselects. Tapping the ground on touch is an attack-move too. The tables below are the classic controls
 ("a build card" is the unit's card in the Build panel, bottom right; in a small window the **Build** button opens it), then what Simple controls change.

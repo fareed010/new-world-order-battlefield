@@ -255,3 +255,6 @@ Prompt: the star of White Steppe asks to survive 20 minutes within 15. It asks f
 
 ### 258 The campaign has an end
 Prompt: after the eighth operation the game says "8 of 8" and nothing more. "Campaign won", a closing sentence, the stars, and the way to the first one missing.
+
+### 259 A war is not a lesson
+Prompt: World Crisis matches count as battles learnt from, so that somebody who has only played those gets no help in his first real battle, and too strong a rival. They no longer do.
