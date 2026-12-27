@@ -205,7 +205,9 @@ export class CrisisMap {
     ctx.setLineDash([]);
     theatre.def.lanes.forEach((l, i) => {
       at.tile(l.x + 0.5, l.y + 0.5, 0, spot);
-      const { closed } = theatre.lanes[i];
+      const { closed, forces } = theatre.lanes[i];
+      const [ours, theirs] = [forces?.[theatre.side].ships ?? 0, forces?.[1 - theatre.side].ships ?? 0];
+      const ships = ours + theirs > 0 ? `: you ${ours}, they ${theirs}` : '';
       ctx.globalAlpha = amount * spot.shown * 0.95;
       ctx.lineWidth = 2;
       const shut = closed[theatre.side];
@@ -374,11 +376,13 @@ export class CrisisMap {
     const { spot } = this;
     theatre.def.lanes.forEach((l, i) => {
       at.tile(l.x + 0.5, l.y + 0.5, 0, spot);
-      const { closed } = theatre.lanes[i];
+      const { closed, forces } = theatre.lanes[i];
+      const [ours, theirs] = [forces?.[theatre.side].ships ?? 0, forces?.[1 - theatre.side].ships ?? 0];
+      const ships = ours + theirs > 0 ? `: you ${ours}, they ${theirs}` : '';
       const [x, y, alpha] = [spot.x, spot.y + Math.max(9, l.radius * scale) + 10, names * spot.shown];
-      if (closed[theatre.side]) write(`${l.name} closed to us`, x, y, 15, '#ff9a80', alpha);
-      else if (closed[1 - theatre.side]) write(`${l.name} closed to them`, x, y, 15, '#bdeaff', alpha);
-      else if (scale >= CLOSE) write(l.name, x, y, 15, '#bdeaff', alpha);
+      if (closed[theatre.side]) write(`${l.name} closed to us${ships}`, x, y, 15, '#ff9a80', alpha);
+      else if (closed[1 - theatre.side]) write(`${l.name} closed to them${ships}`, x, y, 15, '#bdeaff', alpha);
+      else if (scale >= CLOSE) write(`${l.name}${ships}`, x, y, 15, '#bdeaff', alpha);
     });
     for (const c of this.countries) {
       const small = Math.sqrt(c.size) * scale < 34;

@@ -90,7 +90,7 @@ export interface CrisisFrame {
   readonly def: TheatreDefinition;
   readonly side: 0 | 1;
   readonly states: readonly { readonly id: string; readonly name: string; readonly standing: readonly [number, number]; readonly grant: readonly [GrantLevel, GrantLevel] }[];
-  readonly lanes: readonly { readonly id: string; readonly name: string; readonly closed: readonly [boolean, boolean] }[];
+  readonly lanes: readonly { readonly id: string; readonly name: string; readonly closed: readonly [boolean, boolean]; /** The warships known to be in it, by side. */ readonly forces?: readonly [{ readonly ships: number }, { readonly ships: number }] }[];
   readonly flights: readonly CrisisFlight[];
   /** What was last known of the enemy where nothing of his is in sight now (liveContacts). */
   readonly contacts: readonly Contact[];
