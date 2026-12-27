@@ -12,10 +12,14 @@ async function main(): Promise<void> {
   await new Promise<void>((done) => other.listen(0, () => done()));
   const { port } = other.address() as AddressInfo;
   process.env.DEV_PORT = String(port);
-  const { ORIGIN, ensureServer, servesFolder } = await import('../devServer');
+  const { ORIGIN, ensureServer, megabytes, servesFolder } = await import('../devServer');
   assert.equal(ORIGIN, `http://localhost:${port}`, 'DEV_PORT gives the port');
   await assert.rejects(ensureServer(), /serves another folder .*DEV_PORT=/, 'a server of another folder is refused');
   other.close();
+
+  // The size after which a server of these scripts is replaced, as `top` prints it.
+  assert.deepEqual(['14G', '926M+', '1.5G-', '512K'].map(megabytes), [14336, 926, 1536, 0.5], 'a size from top is read');
+  assert.ok(Number.isNaN(megabytes('MEM')) && Number.isNaN(megabytes('')), 'what is no size never counts as too large');
 
   const root = mkdtempSync(path.join(os.tmpdir(), 'dev-server-'));
   try {
