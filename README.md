@@ -113,6 +113,7 @@ Do you use [Claude Code](https://claude.com/claude-code)? The project's skills a
 | --- | --- | --- | --- |
 | `NEXT_PUBLIC_RELAY_URL` | frontend | `ws://localhost:8080` | WebSocket URL of the relay server (`/server`). |
 | `NEXT_PUBLIC_SITE_URL` | frontend | Vercel production URL, else the deployment URL, else `http://localhost:3000` | Public site origin used for absolute link-preview (Open Graph / Twitter image) URLs. Set it to the canonical domain. |
+| `NEXT_PUBLIC_GA_ID` | frontend | unset | Google Analytics measurement ID (`G-...`). Unset, nothing is loaded or asked. Set, the menu asks each player once, and only a yes loads it (`src/lib/usageStats.ts`). |
 | `PORT` | relay | `8080` | Port the relay listens on. |
 | `MIN_PLAYERS` | relay | `2` | Nations needed to start a match, AI nations included (1 for solo testing). |
 | `TRUST_PROXY` | relay | unset | `1` trusts the last `X-Forwarded-For` hop; set it only behind your own proxy. |

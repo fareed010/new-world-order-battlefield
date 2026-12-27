@@ -5,6 +5,7 @@ import AudioBinder from "./audio/AudioBinder";
 import ToastHost from "./toasts/ToastHost";
 import InviteWatcher from "./shell/InviteWatcher";
 import MotionBinder from "./shell/MotionBinder";
+import UsageStats from "./shell/UsageStats";
 import { MENU_BOOT_SCRIPT } from "./menu/boot";
 import { PROFILE_KEY } from "@/lib/profile";
 import { SITE_URL } from "@/lib/siteUrl";
@@ -50,6 +51,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Suspense fallback={null}>
           <ToastHost />
           <InviteWatcher />
+          <UsageStats />
         </Suspense>
       </body>
     </html>

@@ -7,6 +7,7 @@ import { resetProfile, saveProfile, PROFILE_KEY } from '@/lib/profile';
 import { clearHistory, finishedCount, HISTORY_KEY, NEWCOMER_MATCHES } from '@/lib/history';
 import { simpleControls, simpleControlsOn } from '@/lib/simpleControls';
 import { leftHanded } from '@/lib/leftHanded';
+import { GA_ID, usageStats } from '@/lib/usageStats';
 import { fieldOrders, fieldOrdersOn } from '@/lib/fieldOrders';
 import { clearContacts, CONTACTS_KEY } from '@/lib/contacts';
 import { CAREER_KEY, career } from '@/lib/career';
@@ -203,10 +204,12 @@ function backUpRecord() {
 
 function Data() {
   const [danger, setDanger] = useState<Danger>(null);
+  const counted = useSyncExternalStore(usageStats.subscribe, usageStats.get, () => usageStats.initial);
   return (
     <>
       <p className="text-[14px] text-[var(--text-muted)]">Your record lives in this browser only. Other players see your call sign, nothing else.</p>
       <div className="menu-options">
+        {GA_ID && <Toggle id="pref-usage-stats" label="Count my visits" note="Google Analytics: which screens are used, with a cookie" value={counted === true} onChange={(v) => usageStats.set(v)} />}
         <Order label="Back up record" note="Saves a file with your battles, medals and campaign" onClick={backUpRecord} />
         <Order label="Clear contacts" danger onClick={() => setDanger('contacts')} />
         <Order label="Clear battles" note="Rank and medals too" danger onClick={() => setDanger('history')} />

@@ -67,6 +67,7 @@ release at a quiet hour.
 |---|---|---|
 | `NEXT_PUBLIC_RELAY_URL` | Vercel (build time) | The relay's public `wss://` URL. Not localhost, not `ws://`. |
 | `NEXT_PUBLIC_SITE_URL` | Vercel (build time) | The canonical `https://` origin, or unset to use the Vercel production URL. |
+| `NEXT_PUBLIC_GA_ID` | Vercel (build time) | The Google Analytics measurement ID, or unset for none. In Analytics, turn **Enhanced measurement** off for the stream: it would send full addresses, and those hold room codes. |
 | `PORT` | relay | Set by the platform. |
 | `MIN_PLAYERS` | relay | Unset (2) or at least 2. `1` is for solo testing only. |
 | `TRUST_PROXY` | relay | Section 3. |
