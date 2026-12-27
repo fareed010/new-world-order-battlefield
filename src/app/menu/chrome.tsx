@@ -35,7 +35,7 @@ function SoundButton({ className, children }: { className: string; children?: Re
   const { master } = useAudioSettings();
   const off = master.muted || master.volume === 0;
   return (
-    <button type="button" data-sfx="none" aria-label={off ? 'Sound is off: turn it on' : 'Sound is on: turn it off'} onClick={() => (off ? turnSoundOn() : toggleMasterMute())} className={className}>
+    <button type="button" data-sfx="none" aria-label={off ? 'Sound off: turn it on' : 'Sound on: turn it off'} onClick={() => (off ? turnSoundOn() : toggleMasterMute())} className={className}>
       {children}
       <SpeakerIcon muted={off} className="h-4 w-4" />
       <span aria-hidden>{off ? 'Sound off' : 'Sound on'}</span>

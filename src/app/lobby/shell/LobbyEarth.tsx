@@ -28,7 +28,7 @@ export default function LobbyEarth({ lobby, playerId, frozen }: { lobby: LobbySt
     } else lobbyActions.selectCountry(id);
   };
   return (
-    <div className="absolute inset-x-0 top-[52px] h-[210px] overflow-hidden lg:inset-y-0 lg:h-auto">
+    <div className="absolute inset-x-0 top-[52px] h-[210px] overflow-hidden lg:inset-y-0 lg:h-auto max-lg:short:hidden">
       <WarEarth
         className="absolute inset-0"
         box={box}

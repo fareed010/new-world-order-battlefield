@@ -1341,7 +1341,7 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
 }
 .lobby-bar {
   margin-inline: calc(-1 * var(--edge));
-  background: linear-gradient(0deg, rgba(5, 7, 9, 0.97) 70%, rgba(5, 7, 9, 0.84));
+  background: #050709;
 }
 .lobby-go {
   min-width: 360px;

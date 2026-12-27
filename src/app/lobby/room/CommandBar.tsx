@@ -169,10 +169,9 @@ export default function CommandBar({
   }
 
   return (
-    <footer
+    <section
       id="lobby-status"
       tabIndex={-1}
-      role="region"
       aria-label="Your status"
       className="lobby-bar sticky bottom-0 z-30 focus:outline-none"
     >
@@ -225,6 +224,6 @@ export default function CommandBar({
           </div>
         </div>
       </div>
-    </footer>
+    </section>
   );
 }

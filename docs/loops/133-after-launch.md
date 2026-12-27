@@ -65,3 +65,7 @@ Prompt: on a phone a finger that scrolls the settings from a sound's bar changes
 ### 145 The screenshot tool can be a phone
 Prompt: `npm run shot` has no touch screen, so its pictures of a phone show the buttons of a small window with a mouse, and it ignores an unknown option without a word: two of us believed `--touch` worked. Add touch, a swipe, a tap at a
 place and a reload, refuse what it does not know, and say so in the skills.
+
+### 146 Enter confirms, and the lobby on its side
+Prompt: the menu's bottom line says "Enter: Confirm", yet with a panel open Enter does nothing, on the keys and on a gamepad: it presses the panel's large button while the focus is on nothing else. In the lobby a phone on its side shows the
+Earth and hides who sits where behind a see-through bar: the Earth steps aside there and the bar is solid. The switch for the sound is spoken as it is written ("Sound off"), and the talk is a log, not a list with a log's name.

@@ -62,7 +62,7 @@ export default function LobbyShell({
         tabIndex={-1}
         inert={inert || undefined}
         aria-disabled={inert || undefined}
-        className={`relative mx-auto flex w-full flex-1 flex-col px-[var(--edge)] pb-4 focus:outline-none ${backdrop ? 'pointer-events-none pt-[176px] *:pointer-events-auto lg:pt-4' : 'pt-4'} ${fill ? 'lg:min-h-0 lg:pb-0' : ''} ${inert ? 'opacity-50' : ''}`}
+        className={`relative mx-auto flex w-full flex-1 flex-col px-[var(--edge)] pb-4 focus:outline-none ${backdrop ? 'pointer-events-none pt-[176px] *:pointer-events-auto max-lg:short:pt-4 lg:pt-4' : 'pt-4'} ${fill ? 'lg:min-h-0 lg:pb-0' : ''} ${inert ? 'opacity-50' : ''}`}
       >
         {children}
       </main>

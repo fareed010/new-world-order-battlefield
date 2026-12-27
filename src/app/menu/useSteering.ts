@@ -31,6 +31,9 @@ function scroll(root: HTMLElement, dir: Direction): boolean {
 /** The item that glows although the focus is nowhere. */
 const lit = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[data-lit="true"]')].find(shown) ?? null;
 
+/** What a panel is there for: its large button, unless the keys are on something else. */
+const mainOf = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[data-main]:not(:disabled)')].find(shown) ?? null;
+
 /** The place of a control on the screen: a row's slider stands for the whole row. */
 const placeOf = (el: HTMLElement) => (el.closest('.menu-option') ?? el).getBoundingClientRect();
 
@@ -82,7 +85,7 @@ export function useSteering(root: RefObject<HTMLElement | null>, { anyKey, back,
     const scope = dialogOver() ?? root.current;
     if (!scope) return;
     if (active instanceof HTMLElement && scope.contains(active) && active.matches(REACHABLE)) active.click();
-    else lit(scope)?.click();
+    else (lit(scope) ?? mainOf(scope))?.click();
   };
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !root.current) return;
@@ -113,7 +116,7 @@ export function useSteering(root: RefObject<HTMLElement | null>, { anyKey, back,
       back();
     } else if (over) {
       return;
-    } else if ((e.key === 'Enter' || e.key === ' ') && nowhere && !e.repeat) {
+    } else if ((e.key === 'Enter' || e.key === ' ') && (nowhere || at.id === 'panel-title') && !e.repeat) {
       e.preventDefault();
       press();
     } else if (play && letterKey(e) === 'p' && !e.repeat && !isTextEntry(at) && getProfileSnapshot().prefs.letterShortcuts) {

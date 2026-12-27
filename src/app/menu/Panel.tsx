@@ -68,10 +68,10 @@ export function Fact({ term, children }: { term: string; children: ReactNode }) 
   );
 }
 
-/** The panel's main action. */
+/** The panel's main action: Enter presses it while the focus is on nothing else (useSteering). */
 export function BigButton({ label, note, onClick, disabled, plain = false }: { label: string; note?: ReactNode; onClick: () => void; disabled?: boolean; plain?: boolean }) {
   return (
-    <button type="button" data-sfx={plain ? 'confirm' : 'deploy'} disabled={disabled} onClick={onClick} className={`menu-big ${plain ? 'menu-big-plain' : ''}`}>
+    <button type="button" data-main data-sfx={plain ? 'confirm' : 'deploy'} disabled={disabled} onClick={onClick} className={`menu-big ${plain ? 'menu-big-plain' : ''}`}>
       <span className="menu-big-label">{label}</span>
       {note && <span className="menu-big-note">{note}</span>}
     </button>

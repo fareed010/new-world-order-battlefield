@@ -111,7 +111,7 @@ export default function CommsPanel({
   useDismiss(muteMenu, () => setMuteMenu(false), muteMenuRef);
   const [atBottom, setAtBottom] = useState(true);
   const [idWhenScrolledUp, setIdWhenScrolledUp] = useState(0);
-  const listRef = useRef<HTMLOListElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   const byKey = new Map(channels.map((c) => [c.key, c]));
@@ -290,7 +290,7 @@ export default function CommsPanel({
       {!self?.countryId && <p className="text-[13px] text-[var(--text-muted)]">Join a nation to use nation and direct channels.</p>}
 
       <div className="relative flex min-h-0 flex-1 flex-col">
-        <ol
+        <div
           id="comms-log"
           ref={listRef}
           role="log"
@@ -310,23 +310,23 @@ export default function CommsPanel({
           style={{ maxHeight: 'min(60dvh, 520px)' }}
         >
           {lines.length === 0 && (
-            <li className="flex flex-col gap-1 p-2 text-[var(--text-muted)]">
+            <div className="flex flex-col gap-1 p-2 text-[var(--text-muted)]">
               <span>No messages yet. Say hello to the room.</span>
               <span className="text-[13px]">Nation and direct messages are not kept when you rejoin.</span>
-            </li>
+            </div>
           )}
           {lines.map((m) => {
             if (m.fromId === null)
               return (
-                <li key={m.id} className="italic text-[var(--text-muted)]">
+                <div key={m.id} className="italic text-[var(--text-muted)]">
                   <span className="mr-1.5 text-[12px] not-italic tabular-nums">{timeOf(m.serverTime)}</span>
                   {m.text}
-                </li>
+                </div>
               );
             const tag = lineChannelLabel(m, lobby, self);
             const sender = lobby.players.find((p) => p.id === m.fromId);
             return (
-              <li key={m.id} className="break-words leading-snug">
+              <div key={m.id} className="break-words leading-snug">
                 <span className="mr-1.5 text-[12px] tabular-nums text-[var(--text-muted)]">{timeOf(m.serverTime)}</span>
                 <span className={`mr-1.5 rounded border px-1 text-[12px] font-semibold ${TAG_TONE[tag.tone]}`}>{tag.tag}</span>
                 {sender && sender.slot >= 0 && <SlotGlyph slot={sender.slot} size={11} className="mr-1 align-[-1px]" />}
@@ -338,10 +338,10 @@ export default function CommsPanel({
                   </button>
                 )}{' '}
                 <span className="text-[var(--text)]">{m.text}</span>
-              </li>
+              </div>
             );
           })}
-        </ol>
+        </div>
         {!atBottom && lastId > idWhenScrolledUp && (
           <button
             type="button"
