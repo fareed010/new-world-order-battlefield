@@ -123,7 +123,7 @@ export interface ConnectionLimits {
 }
 
 /** Relay-wide socket cap (polish loop 36): many /64s must not exhaust file descriptors. */
-export const MAX_OPEN_SOCKETS = 20_000;
+export const MAX_OPEN_SOCKETS = 8_000;
 /** An IPv6 /48 gets this many times the per-address budget. */
 export const BLOCK_BUDGET_FACTOR = 4;
 

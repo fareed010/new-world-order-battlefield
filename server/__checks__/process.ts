@@ -1,10 +1,12 @@
 /** The relay as a process: it says goodbye when it is stopped, and does not wait for a connection that asks for nothing. */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
+import { MAX_OPEN_SOCKETS } from '../address';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const within = <T>(what: string, ms: number, p: Promise<T>) => Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error(`${what}: not within ${ms} ms`)), ms).unref())]);
@@ -42,6 +44,9 @@ async function silent(): Promise<void> {
   child.kill('SIGTERM');
   await ended;
 }
+
+const host = Number(/^\s*soft_limit = (\d+)$/m.exec(readFileSync(path.join(ROOT, 'fly.toml'), 'utf8'))?.[1]);
+assert.ok(host > MAX_OPEN_SOCKETS, `fly.toml turns people away at ${host}, before the relay's own limit of ${MAX_OPEN_SOCKETS} can answer`);
 
 Promise.all([goodbye('SIGTERM'), goodbye('SIGINT'), silent()]).then(
   () => {

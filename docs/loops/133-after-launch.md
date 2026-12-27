@@ -17,3 +17,7 @@ what [README.md](README.md) says is still weak.
 ### 133 The relay stops and refuses like a grown-up
 Prompt: a deploy kills the relay in 3 ms and every player's line breaks without a word (close code 1006). A connection that never asks for anything is not counted and stays for a minute or more.
 Say goodbye on SIGTERM and SIGINT (1012, service restart), then end within a second. Give a connection 5 seconds to say what it wants. Prove both against a relay process, not a mock.
+
+### 134 Room for everybody the relay can carry
+Prompt: measure what an idle player costs the relay in memory. Compare it with the machine (512 MB), the relay's own limit and the limit in `fly.toml`, and make the three agree. The relay's limit must be reached
+first, as it answers. Measured: 6000 players 145 MB; Fly.io turned people away at 1000. A check compares the two numbers.
