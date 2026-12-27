@@ -231,6 +231,9 @@ const create = (c: TestClient, name = 'Host', settings?: Record<string, unknown>
 const join = (c: TestClient, matchId: string, name = 'Guest') =>
   c.send({ type: 'JOIN_ROOM', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, matchId, name });
 
+/** A settable clock (rate limits, graces, lines). */
+const clock = { t: 1_000_000 };
+
 /** Host creates, guest joins; returns the room code. */
 function lobbyOfTwo(relay: Relay): { host: TestClient; guest: TestClient; code: string } {
   const host = new TestClient(relay);
@@ -497,12 +500,28 @@ test('start: the input delay covers the slowest seat\'s round trip', 2, (relay) 
   const { host, guest } = lobbyOfTwo(relay);
   host.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
   guest.send({ type: 'SELECT_COUNTRY', countryId: 'germany' });
+  host.conn.pong();
+  clock.t += 350;
+  guest.conn.pong();
   guest.send({ type: 'PING', clientTime: 0, rttMs: 350 });
   host.send({ type: 'SET_READY', ready: true });
   guest.send({ type: 'SET_READY', ready: true });
   eq(host.ofType('START_MATCH')[0].config.inputDelayTicks, 8, 'the far seat sets it for everyone');
   eq(host.ofType('TICK').length, 8, 'as many ticks are pre-filled');
-});
+}, { now: () => clock.t });
+
+for (const answers of [true, false]) test(`loop 218: a made-up ping does not slow down the start of a battle (${answers ? 'his line answers at once' : 'his line never answers'})`, 2, (relay) => {
+  const { host, guest } = lobbyOfTwo(relay);
+  host.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  guest.send({ type: 'SELECT_COUNTRY', countryId: 'germany' });
+  clock.t += 20;
+  host.conn.pong();
+  if (answers) guest.conn.pong();
+  guest.send({ type: 'PING', clientTime: 0, rttMs: 10_000 });
+  host.send({ type: 'SET_READY', ready: true });
+  guest.send({ type: 'SET_READY', ready: true });
+  eq(host.ofType('START_MATCH')[0].config.inputDelayTicks, DEFAULT_INPUT_DELAY_TICKS, 'orders are as quick as ever');
+}, { now: () => clock.t });
 
 test('start: needs minPlayers; START_MATCH config and pre-filled delay ticks', 2, (relay) => {
   const solo = new TestClient(relay);
@@ -766,8 +785,9 @@ test('chat: sanitized, broadcast, rate limited', 2, (relay) => {
 
 test('heartbeat: a socket that never pongs is terminated and leaves its room', 2, (relay) => {
   const { host, guest } = lobbyOfTwo(relay);
+  eq([host.ws.pings, guest.ws.pings], [1, 1], 'pinged on arrival');
   relay.heartbeat();
-  eq([host.ws.pings, guest.ws.pings], [1, 1], 'both pinged');
+  eq([host.ws.pings, guest.ws.pings], [2, 2], 'and with the heartbeat');
   host.conn.pong();
   guest.drain();
   relay.heartbeat();
@@ -2092,8 +2112,6 @@ const FAKE_TIMERS: Partial<RelayOptions> = { timers: paceTimers.opts };
 /** Tick-log cases that flood max-size frames on purpose: no per-seat submit budget (polish loop 31). */
 const UNBUDGETED: Partial<RelayOptions> = { submitBudget: { ids: Infinity, bytes: Infinity } };
 
-/** A settable clock for the M2.8 cases (rate limits and the disconnect grace). */
-const clock = { t: 1_000_000 };
 const PROD_ABUSE: Partial<RelayOptions> = {
   now: () => clock.t,
   disconnectGraceMs: DISCONNECT_GRACE_MS,

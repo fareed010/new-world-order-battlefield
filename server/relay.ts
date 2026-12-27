@@ -747,6 +747,9 @@ interface Client {
   room: Room | null;
   /** Pong received since the last heartbeat ping. */
   alive: boolean;
+  /** When (ms) the ping that is still unanswered went out, and how long the last one took: the round trip as the relay times it. */
+  pingedAt: number | null;
+  lineMs: number | null;
   /** When (ms) he sat down in his room, and the waiting rooms he left lately (LEFT_ROOM_MS). */
   seatedAt: number;
   left: Map<string, number>;
@@ -2157,7 +2160,12 @@ export function createRelay(options: RelayOptions): Relay {
       matchId: room.lobby.matchId,
       matchSeed: randomInt(0, 2 ** 32 - 1) >>> 0,
       tickRateHz: TICK_RATE_HZ,
-      inputDelayTicks: inputDelayFor(room.lobby.players.map((p) => p.pingMs)),
+      // What the relay has timed itself, and less if his page says so: his word alone delayed everybody's orders.
+      // A line that was not timed yet counts as a short one; reviewDelay corrects that within a second or two.
+      inputDelayTicks: inputDelayFor(room.lobby.players.map((p) => {
+        const line = clientById(p.id)?.lineMs ?? null;
+        return line === null ? null : Math.min(p.pingMs ?? line, line);
+      })),
       contentHash: SIM_CONTENT_HASH,
     };
     room.config = crisis ? crisisConfig(room, crisis, common) : {
@@ -4631,6 +4639,8 @@ export function createRelay(options: RelayOptions): Relay {
       ws,
       room: null,
       alive: true,
+      pingedAt: null,
+      lineMs: null,
       rttReportAt: Number.NEGATIVE_INFINITY,
       address: normalizeAddress(address),
       lobbyTokens: bucket.capacity,
@@ -4650,6 +4660,7 @@ export function createRelay(options: RelayOptions): Relay {
     clients.add(client);
     clientsById.set(client.id, client);
     send(ws, { type: 'WELCOME', playerId: client.id, reconnectToken: client.token });
+    pingLine(client); // his line is known before he can press Ready
     // No battlesChanged() here: a new connection changes no battle (online counts ride on the next
     // real change), and a connect loop must not fan an O(rooms) FEED_BATTLES out to every viewer.
 
@@ -4695,6 +4706,9 @@ export function createRelay(options: RelayOptions): Relay {
       },
       pong() {
         client.alive = true;
+        if (client.pingedAt === null) return;
+        client.lineMs = now() - client.pingedAt;
+        client.pingedAt = null;
       },
       // Fail-safe like message(): under ws this runs from a socket 'close' listener, where a throw would
       // be an uncaught exception that ends the process and every match on it.
@@ -4717,6 +4731,16 @@ export function createRelay(options: RelayOptions): Relay {
   // A half-open peer (sleeping laptop, dropped Wi-Fi) never fires 'close', and lockstep
   // would wait on it forever. terminate() fires 'close' -> dropRoom: a seat in a running match is held for
   // the disconnect grace (then leaves), otherwise it leaves at once.
+  /** Ping a connection and time the answer, which the browser gives by itself. */
+  function pingLine(c: Client) {
+    c.pingedAt ??= now();
+    try {
+      c.ws.ping();
+    } catch {
+      c.ws.terminate();
+    }
+  }
+
   function heartbeat() {
     liveFeed.onlineTick();
     pruneMissBuckets();
@@ -4728,11 +4752,7 @@ export function createRelay(options: RelayOptions): Relay {
         continue;
       }
       c.alive = false;
-      try {
-        c.ws.ping();
-      } catch {
-        c.ws.terminate();
-      }
+      pingLine(c);
     }
   }
 

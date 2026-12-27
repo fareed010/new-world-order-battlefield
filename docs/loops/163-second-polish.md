@@ -180,3 +180,6 @@ Prompt: the winner cannot regroup while the loser's page has not confirmed the r
 
 ### 217 Nobody waits for ever
 Prompt: in quick play one player who never presses Ready keeps all the others. Once somebody is ready a minute runs, for all to see; then the battle starts without those who are not, and they are told why. Private rooms wait as long as they like.
+
+### 218 A ping is measured, not told
+Prompt: a page that claims a ping of ten seconds makes everybody's orders slow at the start. The server times each line itself: 3 ticks instead of 14 for the same claim.
