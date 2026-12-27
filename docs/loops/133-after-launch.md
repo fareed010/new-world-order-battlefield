@@ -112,3 +112,7 @@ into each other. A base beside itself: no difference to see.
 
 ### 157 Without JavaScript
 Prompt: with JavaScript off the menu is dead and "Custom battle" says "Loading setup..." for ever. Say what is missing, on every page, from the one layout they share. And the font of a few small marks no longer loads ahead of the menu.
+
+### 158 Eight chairs on a small phone
+Prompt: at 360x640 the second row of chairs disappears behind the Play button, names and all, and your own chair with it. The words around them go first there: what the war is, the heading, the line under Play. All eight chairs, and what
+yours does, on one screen.

@@ -1730,6 +1730,14 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
     min-height: 60px;
   }
 }
+/* A small phone upright: the chairs before what is said about them. */
+@media (max-width: 47.99rem) and (min-height: 521px) and (max-height: 700px) {
+  .menu-crisis-says,
+  .menu-crisis-label,
+  .menu-crisis-panel .menu-big-note {
+    display: none;
+  }
+}
 @media (max-height: 520px) {
   .menu-crisis-says,
   .menu-crisis-label,
