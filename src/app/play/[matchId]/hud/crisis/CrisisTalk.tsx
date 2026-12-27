@@ -18,7 +18,7 @@ const channelWord = (c: ChatChannel | undefined): string | null => (c === undefi
 
 interface Said extends TalkLine {
   who: string | null;
-  /** The seat of another person: a press on the name offers to mute him. */
+  /** Another person (ChatMessage.person): a press on the name offers to mute him. */
   other: string | null;
   /** Said to everybody: whose side he is on. */
   country: string | null;
@@ -46,7 +46,7 @@ export default function CrisisTalk({ crisis, desk, online, more, touch, onGo, on
         const by = l.pingBy ?? l.fromId;
         // The line of a mark begins with the name: here it stands apart, to be pressed.
         const text = l.pingBy !== undefined && l.text.startsWith(l.name) ? l.text.slice(l.name.length).replace(/^:? /, '') : l.text;
-        return { key: `r${l.id}`, who: by === null ? null : l.name, person: by !== null, other: by !== relay.playerId ? by : null, country: by !== null && l.pingBy === undefined && (l.channel === undefined || l.channel === 'all') ? desk.countryOf(by) : null, text, channel: l.fromId === null ? null : channelWord(l.channel), at: l.pingAt ?? null, ms: l.receivedAt - wall };
+        return { key: `r${l.id}`, who: by === null ? null : l.name, person: by !== null, other: by !== relay.playerId ? (l.person ?? by) : null, country: by !== null && l.pingBy === undefined && (l.channel === undefined || l.channel === 'all') ? desk.countryOf(by) : null, text, channel: l.fromId === null ? null : channelWord(l.channel), at: l.pingAt ?? null, ms: l.receivedAt - wall };
       }),
   ];
   // The HUD is drawn again four times a second: that is its clock.

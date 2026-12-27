@@ -81,6 +81,6 @@ export const CHAIR_LINES: Readonly<Record<number, { does: string; first: string 
 };
 
 /** A chair's short name, for cards and seals. */
-export const CHAIR_SHORT: Readonly<Record<number, string>> = { 1: 'President', 2: 'Defence', 4: 'Finance', 8: 'Ground', 16: 'Navy', 32: 'Air', 64: 'Special', 128: 'Intel' };
+export { CHAIR_SHORT } from '@/config/theatre/chairs';
 
 export const sideName = (choice: CrisisChoice): string => getCountry(crisisCountry(choice)).name;

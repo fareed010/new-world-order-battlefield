@@ -5,7 +5,7 @@
  * Words are compared after folding case, accents, digits and letters of other alphabets used as Latin ones, stretched
  * letters, letters set apart by spaces, and pieces of one word split by a dot, a dash or a star. Three kinds of entry, because ordinary words contain ugly ones (fire retardant, rapeseed, Scunthorpe):
  */
-import { CHAIR_TITLES } from '../src/config/theatre/chairs';
+import { CHAIR_SHORT, CHAIR_TITLES } from '../src/config/theatre/chairs';
 
 /** The word is exactly this, or its plural. */
 const WHOLE = [
@@ -44,6 +44,8 @@ const LOOKALIKES: Readonly<Record<string, string>> = Object.fromEntries(
   [
     ['\u0430\u0435\u0451\u043e\u0440\u0441\u0443\u0445\u0456\u0457\u0458\u0455\u043a\u043c\u0442\u043d\u0432\u0501\u051b\u051d\u04bb\u0433\u0438\u043f', 'aeeopcyxiijskmthbdqwhrun'],
     ['\u03b1\u03b2\u03b5\u03b7\u03b9\u03ba\u03bd\u03bf\u03c1\u03c4\u03c5\u03c7\u03c9\u03b3\u03bc\u03c2\u03f2', 'abenikvoptuxwyucc'],
+    // Palochka; Armenian o, u and h.
+    ['\u04cf\u0585\u057d\u0570', 'louh'],
     ['\u0131\u0261\u017f\u0142\u00f8\u0111', 'igslod'],
     // Small capitals.
     ['\u1d00\u0299\u1d04\u1d05\u1d07\ua730\u0262\u029c\u026a\u1d0a\u1d0b\u029f\u1d0d\u0274\u1d0f\u1d18\u0280\ua731\u1d1b\u1d1c\u1d20\u1d21\u028f\u1d22', 'abcdefghijklmnoprstuvwyz'],
@@ -65,23 +67,58 @@ function unbox(c: string): string {
   return String.fromCharCode(97 + at - (at >= 0x1f1e6 ? 0x1f1e6 : at >= 0x1f170 ? 0x1f170 : 0x1f150));
 }
 
+/** Without the `sign`s at its end. (A pattern like /!+$/ takes the square of the length.) */
+function trimEnd(text: string, sign: string): string {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === sign) end--;
+  return text.slice(0, end);
+}
+
 /** Lower-case plain letters; `one`: what a 1 or | stands for. */
 function fold(word: string, one: 'i' | 'l'): string {
-  const plain = word.replace(/[\u{1f150}-\u{1f169}\u{1f170}-\u{1f189}\u{1f1e6}-\u{1f1ff}]/gu, unbox).normalize('NFKD').toLowerCase().replace(/!+$/, '').replace(/6+$/, '');
-  return plain.replace(/[^a-z]/gu, (c) => (c === '1' ? one : (SWAPS[c] ?? LOOKALIKES[c] ?? '')));
+  const plain = word.replace(/[\u{1f150}-\u{1f169}\u{1f170}-\u{1f189}\u{1f1e6}-\u{1f1ff}]/gu, unbox).normalize('NFKD').toLowerCase();
+  return trimEnd(trimEnd(plain, '!'), '6').replace(/[^a-z]/gu, (c) => (c === '1' ? one : (SWAPS[c] ?? LOOKALIKES[c] ?? '')));
 }
+
+/** Greek capitals that look like another Latin letter than the small one does. */
+const CAPITALS: Readonly<Record<string, string>> = { '\u0397': 'H', '\u039d': 'N', '\u039c': 'M', '\u03a5': 'Y', '\u0396': 'Z' };
+const latinCapitals = (name: string): string => name.replace(/[\u0397\u039d\u039c\u03a5\u0396]/g, (c) => CAPITALS[c]);
 
 /** What a name looks like: two names with one key cannot be told apart. Only 0 and 1 pass for letters, or WOLF-15 were WOLF-1S. */
 export function nameKey(name: string): string {
-  const plain = name.replace(/[\u{1f150}-\u{1f169}\u{1f170}-\u{1f189}\u{1f1e6}-\u{1f1ff}]/gu, unbox).normalize('NFKD').toLowerCase();
+  const plain = latinCapitals(name).replace(/[\u{1f150}-\u{1f169}\u{1f170}-\u{1f189}\u{1f1e6}-\u{1f1ff}]/gu, unbox).normalize('NFKD').toLowerCase();
   const key = [...plain].map((c) => LOOKALIKES[c] ?? c).join('').replace(/0/g, 'o').replace(/[1i|]/g, 'l').replace(/[^\p{L}\p{N}]/gu, '');
   return key || name;
 }
+/** Letters with capitals that are not Latin (Greek, Cyrillic, Armenian, Cherokee and so on), and Lisu, which is made of Latin capitals. */
+const FOREIGN = /(?!\p{Script=Latin})(?:\p{Lu}|\p{Ll}|\p{Script=Lisu})/gu;
+/** A name in one alphabet: foreign letters among Latin ones become the Latin ones they look like, or go. */
+export function oneAlphabet(name: string): string {
+  if (!/\p{Script=Latin}/u.test(name)) return name;
+  return latinCapitals(name).replace(FOREIGN, (c) => {
+    if (/\p{Script=Common}/u.test(c)) return c;
+    const plain = LOOKALIKES[c.toLowerCase()] ?? '';
+    return c === c.toLowerCase() ? plain : plain.toUpperCase();
+  });
+}
+
 /** Names that would pass for the game itself or for an office. */
 const RESERVED: ReadonlySet<string> = new Set(
   ['System', 'Relay', 'Server', 'Admin', 'Administrator', 'Moderator', ...Object.values(CHAIR_TITLES)].flatMap((n) => [nameKey(n), nameKey(`The ${n}`)]),
 );
-export const isReservedName = (name: string): boolean => RESERVED.has(nameKey(name));
+const wordsOf = (name: string): string[] => name.split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(nameKey);
+/** Words of the game and its offices, and those that change nothing beside them: "Relay server", "Navy (bot)", "System message". */
+const OFFICE: ReadonlySet<string> = new Set(
+  ['System', 'Relay', 'Server', 'Admin', 'Administrator', 'Moderator', 'Mod', 'Staff', 'Developer', 'Bot', ...Object.values(CHAIR_TITLES), ...Object.values(CHAIR_SHORT)].flatMap(wordsOf),
+);
+const FILLER: ReadonlySet<string> = new Set(['the', 'of', 'and', 'for', 'message', 'notice', 'team', 'official', 'support', 'game'].map(nameKey));
+const BOT = nameKey('bot');
+export function isReservedName(name: string): boolean {
+  if (RESERVED.has(nameKey(name))) return true;
+  const words = wordsOf(name).filter((w) => /\p{L}/u.test(w));
+  if (/[^\p{L}\p{N}\s]/u.test(name) && words.at(-1) === BOT) return true;
+  return words.some((w) => OFFICE.has(w)) && words.every((w) => OFFICE.has(w) || FILLER.has(w));
+}
 
 /** Every reading of a word: 1 as i or l, and stretched letters as two or one. */
 function readings(word: string): string[] {
@@ -118,16 +155,20 @@ function isSplit(word: string): boolean {
   return STARRED.some((s) => shape.startsWith(s));
 }
 
+/** The longest text that is looked at; the rest is cut off. */
+const MOST_CHARS = 400;
+
 /** `text` with every bad word replaced by ***. */
 export function filterWords(text: string): string {
+  text = text.slice(0, MOST_CHARS);
   const words = [...text.matchAll(WORD)].map((m) => ({ at: m.index, end: m.index + m[0].length, text: m[0] }));
   const bad: { at: number; end: number }[] = words.filter((w) => isBad(w.text));
   for (const m of text.matchAll(SPLIT)) if (isSplit(m[0])) bad.push({ at: m.index, end: m.index + m[0].length });
   const folded = words.map((w) => fold(w.text, 'i'));
   for (let i = 0; i < words.length; i++) {
     for (const p of PHRASES) if (p.every((w, k) => folded[i + k] === w)) bad.push({ at: words[i].at, end: words[i + p.length - 1].end });
-    // Pieces with one space between them that are such a word and nothing more.
-    for (let k = i + 1, all = folded[i]; k < Math.min(words.length, i + 5) && words[k].at === words[k - 1].end + 1; k++) {
+    // Pieces with only space between them that are such a word and nothing more.
+    for (let k = i + 1, all = folded[i]; k < Math.min(words.length, i + 5) && /^\s+$/.test(text.slice(words[k - 1].end, words[k].at)); k++) {
       all += folded[k];
       if (PIECED.includes(all) || PIECED.includes(all.replace(/(ers?|ing|s)$/, ''))) bad.push({ at: words[i].at, end: words[k].end });
     }

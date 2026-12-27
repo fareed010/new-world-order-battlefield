@@ -39,6 +39,9 @@ export const CHAIR_TITLES: Readonly<Record<number, string>> = Object.freeze({
   [CHAIR_INTEL]: 'Intelligence',
 });
 
+/** The same in one word, as the talk and the tabs show it. */
+export const CHAIR_SHORT: Readonly<Record<number, string>> = { 1: 'President', 2: 'Defence', 4: 'Finance', 8: 'Ground', 16: 'Navy', 32: 'Air', 64: 'Special', 128: 'Intel' };
+
 /** Which chair a person who asked for none is given: the first of these that is free. */
 export const CHAIR_OFFER: readonly number[] = Object.freeze([
   CHAIR_AIR,

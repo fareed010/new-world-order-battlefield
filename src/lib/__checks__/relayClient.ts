@@ -478,7 +478,13 @@ async function main() {
     const his = a.getSnapshot().playerId!;
     toggleMuted('A', his);
     try {
-      assert(isMuted('A', his) && isMuted('Z', his) && !isMuted('A', 'another seat'), 'the seat is muted, not the name');
+      assert(isMuted('A', his) && isMuted('Z', his) && !isMuted('A', 'another seat'), 'he is muted, not the name');
+      // Somebody else takes his seat, and he comes back on another one (a running World Crisis).
+      const { matchId, players } = b.getSnapshot().lobby!;
+      const { person } = players.find((p) => p.id === his)!;
+      mutesInRoom(matchId, [{ id: his, person: 'somebody else' }, { id: 'another seat', person }]);
+      assert(!isMuted('D', his) && isMuted('Z', 'another seat') && isMuted('Z', person), 'the mute goes with the person');
+      mutesInRoom(matchId, players);
       mutesInRoom('another room');
       assert(isMuted('A', 'a new seat') && !isMuted('Z', 'a new seat'), 'in the next room the name still helps');
     } finally {

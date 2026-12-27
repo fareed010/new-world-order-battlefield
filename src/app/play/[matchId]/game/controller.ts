@@ -4632,7 +4632,7 @@ export class GameController {
   markMap(mark: MapMark): void {
     const at = this.talkAt ?? this.viewTile();
     this.setTalk(false);
-    if (this.offline) this.goalPing = { type: 'MAP_PING', ...at, name: 'You', fromId: this.localSeatId, channel: 'nation', mark, serverTime: 0, receivedAt: performance.now() };
+    if (this.offline) this.goalPing = { type: 'MAP_PING', ...at, name: 'You', fromId: this.localSeatId, person: this.localSeatId, channel: 'nation', mark, serverTime: 0, receivedAt: performance.now() };
     else getRelay().sendMapPing(at.x, at.y, 'nation', mark);
     this.crisis?.askFor(mark, at);
     this.uiListener?.();
@@ -7447,7 +7447,7 @@ export class GameController {
   /** The place an operation's goal asks for, marked like a map ping (offline). */
   private goalPing: MapPingEntry | null = null;
   showGoalSite({ x, y }: TilePos, name: string): void {
-    this.goalPing = { type: 'MAP_PING', x, y, name, fromId: this.localSeatId, channel: 'all', serverTime: 0, receivedAt: performance.now() };
+    this.goalPing = { type: 'MAP_PING', x, y, name, fromId: this.localSeatId, person: this.localSeatId, channel: 'all', serverTime: 0, receivedAt: performance.now() };
     this.centerOnTile(x + 0.5, y + 0.5);
   }
 

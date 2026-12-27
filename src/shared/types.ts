@@ -48,8 +48,9 @@ import type { QuickId } from './talk';
  *     command of that mode, joining a running match with a side and a chair, chat to one chair and between Presidents, quick
  *     phrases, and marks on the map.
  * 45 (review round 1): World Crisis: ACCEPT_DEAL.
+ * 46 (review of online play): LobbyPlayer.person, and `person` on chat lines and map pings.
  */
-export const PROTOCOL_VERSION = 45;
+export const PROTOCOL_VERSION = 46;
 
 /** Default disconnect grace: a dropped seat is held this long for REJOIN before SEAT_LEFT (server/relay.ts). */
 export const DISCONNECT_GRACE_MS = 15_000;
@@ -977,6 +978,11 @@ export interface AINationSetting {
 
 export interface LobbyPlayer {
   id: PlayerId;
+  /**
+   * The person, for muting: in a World Crisis a seat goes from one to another, and one who leaves and comes back gets another
+   * seat, but keeps this.
+   */
+  person: string;
   name: string;
   /** The joined nation's spawn slot (0-based); -1 while the seat has joined no nation. */
   slot: number;
@@ -1795,6 +1801,8 @@ export interface ChatMessage {
   /** Per-room increasing id. */
   id: number;
   fromId: PlayerId | null;
+  /** Lines of a person: who wrote it (LobbyPlayer.person). */
+  person?: string;
   name: string;
   text: string;
   serverTime: number;
@@ -1819,6 +1827,8 @@ export interface ChatMessage {
 export interface MapPingMessage {
   type: 'MAP_PING';
   fromId: PlayerId;
+  /** LobbyPlayer.person of the sender. */
+  person: string;
   name: string;
   x: number;
   y: number;

@@ -44,8 +44,95 @@ export interface Line {
   slow: boolean;
   /** Until then the bots keep his chairs and nobody waits for him. */
   freeAt: number;
+  /** Of `breaks`: those of somebody else at his address. They cost him time, but nobody removes him for them. */
+  inherited: number;
+  /** What is left of the patience of the others, shared by everybody at one address. */
+  credit: Credit;
 }
-export const newLine = (): Line => ({ breaks: 0, stalled: false, slow: false, freeAt: 0 });
+
+/**
+ * How long one address may still keep the others waiting in this match, whatever way it finds to do so: a silent page, a lost
+ * socket, a reconnect that never catches up, leaving and joining again. It comes back slowly.
+ */
+export interface Credit {
+  ms: number;
+  at: number;
+  /** Times it was used up. */
+  spent: number;
+}
+const CREDIT_MS = 5_000;
+const CREDIT_REFILL = 1 / 120;
+/** An ordinary page stands still for a moment now and then: so much of each wait is free, until the line was too slow once. */
+const FREE_HOLD_MS = 1_000;
+/** What a line that was too slow has when the match counts on it again. */
+const CREDIT_AGAIN_MS = 2_000;
+export const newCredit = (at: number): Credit => ({ ms: CREDIT_MS, at, spent: 0 });
+export const newLine = (credit: Credit): Line => ({ breaks: 0, stalled: false, slow: false, freeAt: 0, inherited: 0, credit });
+
+/** The others have now waited `total` ms for one tick of this line, of which `before` are already counted. True: their patience is used up. */
+export function chargeCredit(line: Line, at: number, total: number, before: number): boolean {
+  const { credit } = line;
+  const free = line.slow ? 0 : FREE_HOLD_MS;
+  const ms = Math.max(0, total - free) - Math.max(0, before - free);
+  credit.ms = Math.min(CREDIT_MS, credit.ms + Math.max(0, at - credit.at) * CREDIT_REFILL);
+  credit.at = at;
+  if (ms <= 0) return false;
+  credit.ms = Math.max(0, credit.ms - ms);
+  if (credit.ms === 0) spendCredit(line);
+  return credit.ms === 0;
+}
+/** Nobody waits any longer for this line. */
+export function spendCredit(line: Line): void {
+  line.credit.ms = 0;
+  line.credit.spent++;
+  line.slow = true;
+}
+/** It plays again after it was put aside. */
+export const renewCredit = (line: Line): void => {
+  if (line.credit.ms === 0) line.credit.ms = CREDIT_AGAIN_MS;
+};
+/** The line of somebody new from an address where the patience of the others was used up before: he starts where that left off. */
+export function inheritLine(credit: Credit, at: number): Line {
+  const line = newLine(credit);
+  line.breaks = line.inherited = credit.spent;
+  line.slow = line.stalled = credit.spent > 0;
+  line.freeAt = at + probationMs(line);
+  return line;
+}
+/** He joins again: leaving is no way around the time he must wait after a line that failed. */
+export function rejoinLine(line: Line, at: number): void {
+  line.breaks = Math.max(line.breaks, line.credit.spent);
+  line.freeAt = Math.max(line.freeAt, at + probationMs(line));
+}
+/** He himself held the match up again and again. */
+export const failedOften = (line: Line | undefined): boolean => line !== undefined && line.breaks - line.inherited >= PROBATION_FROM_BREAK;
+
+/** Somebody in a room, whatever seat and connection he has: what he did stays with him when he leaves and comes back. */
+export interface Person {
+  /** Public: how the other clients know him (LobbyPlayer.person). */
+  readonly tag: string;
+  readonly line: Line;
+  /** When he wrote, marked the map, and came or went. */
+  readonly chat: number[];
+  readonly marks: number[];
+  readonly moves: number[];
+}
+
+/** What a seat may add to the history of a crisis, which whoever joins or reloads must replay: a burst, and so much a second. */
+export interface OrderBudget {
+  bytes: number;
+  at: number;
+}
+const ORDER_BURST_BYTES = 128 * 1024;
+const ORDER_BYTES_PER_S = 4 * 1024;
+export const newOrderBudget = (at: number): OrderBudget => ({ bytes: ORDER_BURST_BYTES, at });
+export function takeOrderBytes(b: OrderBudget, at: number, bytes: number): boolean {
+  b.bytes = Math.min(ORDER_BURST_BYTES, b.bytes + (Math.max(0, at - b.at) * ORDER_BYTES_PER_S) / 1000);
+  b.at = at;
+  if (bytes > b.bytes) return false;
+  b.bytes -= bytes;
+  return true;
+}
 
 /** How long the others wait for a lost connection. */
 export const crisisGrace = (line: Line | undefined, usualMs: number): number => (line && (line.stalled || line.slow || line.breaks >= PROBATION_FROM_BREAK) ? 0 : usualMs);
@@ -93,7 +180,7 @@ export function passesTrial(trial: Trial, at: number, behind: number): boolean {
   return false;
 }
 
-/** Of so many other people, how many must ask before somebody is removed from a running crisis. `bad`: his line holds the match up. */
+/** Of so many other people (one for each address: extra tabs are no extra voices), how many must ask before somebody is removed from a running crisis. `bad`: his line holds the match up. */
 export const votesNeeded = (others: number, bad: boolean): number => (bad && others === 1 ? 1 : Math.max(2, Math.floor(others / 2) + 1));
 /** From so many people on a side the host of a public room needs a second voice from it to remove one of them. */
 export const CABINET_VOTE_FROM = 3;

@@ -441,3 +441,17 @@ On 2026-12-23, on one Mac, protocol 41 and simulation 92:
 | `npm run test:sound` | Pass |
 | `npm run balance` | 100 matches: Russia 59%, China 53%, Iran 50%, United Kingdom 49%, USA 40%, each give or take 8 |
 | `npm run build` | Succeeds; a skirmish opens and is driven in the built game |
+
+### Online play: attacked on purpose
+
+On 2026-12-27, protocol 46. Three agents tried to spoil a World Crisis for the others. 22 ways worked; all are closed, and each has a case in `server/__checks__/crisisAbuse.ts` that fails on the code before.
+
+| What one person could do | Before | After |
+|---|---|---|
+| Jam every match of the relay with one chat line of 16 KB, sent again and again | 3 ticks in 20 s | 404 |
+| Freeze the war with a reconnect that never catches up | 300 s | 5 s |
+| Go silent, leave and join again, for 300 s | 214 s waited | 11 s |
+| Stop just short of the limit, for 600 s | 108 s waited | 12 s |
+| Vote everybody out with extra tabs | 3 of 3 | nobody |
+
+Still open: the limits count by address. Somebody with several addresses has the patience of the others once for each, and as many voices. Two people in one house share theirs. With one person on each side, nobody can tell whose state hash is false.

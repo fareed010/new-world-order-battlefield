@@ -77,6 +77,7 @@ function check(cond: unknown, msg: string) {
 function player(id: string, patch: Partial<LobbyPlayer> = {}): LobbyPlayer {
   return {
     id,
+    person: `person ${id}`,
     name: id.toUpperCase(),
     slot: -1,
     countryId: null,

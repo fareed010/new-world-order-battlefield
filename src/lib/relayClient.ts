@@ -440,7 +440,7 @@ export class RelayClient {
     // Whoever is muted now is silent at once: what he said and marked goes as well.
     mutedStore.subscribe(() => {
       const { chat, pings } = this.snapshot;
-      const heard = { chat: chat.filter((l) => !this.silenced(l.pingBy ?? l.fromId, l.name)), pings: pings.filter((p) => !this.silenced(p.fromId, p.name)) };
+      const heard = { chat: chat.filter((l) => !this.silenced(l.pingBy ?? l.fromId, l.name, l.person)), pings: pings.filter((p) => !this.silenced(p.fromId, p.name, p.person)) };
       if (heard.chat.length < chat.length || heard.pings.length < pings.length) this.update(heard);
     });
   }
@@ -583,8 +583,8 @@ export class RelayClient {
   getServerSnapshot = (): RelaySnapshot => EMPTY;
 
   /** Somebody this player does not want to hear: nothing of him reaches the snapshot, so no list, marker, count or sound knows of it. */
-  private silenced(id: PlayerId | null, name: string): boolean {
-    return id !== null && id !== this.snapshot.playerId && isMuted(name, id);
+  private silenced(id: PlayerId | null, name: string, person?: string): boolean {
+    return id !== null && id !== this.snapshot.playerId && isMuted(name, person ?? id);
   }
 
   private update(patch: Partial<RelaySnapshot>) {
@@ -1464,6 +1464,7 @@ export class RelayClient {
           for (const w of this.openWaiters.splice(0)) w();
           break;
         }
+        mutesInRoom(msg.lobby.matchId, msg.lobby.players);
         this.again = this.crisisReturn(msg.config, msg.lobby, msg.playerId);
         this.refusedRejoin = null;
         this.rememberSeat(msg.config.matchId, msg.playerId, msg.reconnectToken);
@@ -1504,7 +1505,7 @@ export class RelayClient {
       }
       case 'LOBBY_STATE':
         if (msg.lobby.phase === 'waiting') saveLastRoom(msg.lobby.matchId);
-        mutesInRoom(msg.lobby.matchId);
+        mutesInRoom(msg.lobby.matchId, msg.lobby.players);
         // Moved on from a finished match (Regroup / Play again / a regroup offer): the relay already
         // took this socket out of the old room, so the play page must not LEAVE_ROOM the new one.
         if (msg.lobby.phase === 'waiting' && this.snapshot.match && this.snapshot.match.matchId !== msg.lobby.matchId) {
@@ -1522,7 +1523,7 @@ export class RelayClient {
         }
         break;
       case 'CHAT_MESSAGE': {
-        if (this.silenced(msg.fromId, msg.name)) break;
+        if (this.silenced(msg.fromId, msg.name, msg.person)) break;
         // A system line about this seat ('X reconnected', 'X is back and catching up'): the player has
         // its own banners for that (playtest 10: it read its own events in the third person).
         // A line with words of its own for this seat is shown.
@@ -1549,7 +1550,7 @@ export class RelayClient {
       }
       case 'MAP_PING': {
         // Render-only (M2.8): a marker for a few seconds, plus a system line in the chat.
-        if (!this.snapshot.match || this.silenced(msg.fromId, msg.name)) break;
+        if (!this.snapshot.match || this.silenced(msg.fromId, msg.name, msg.person)) break;
         const at = performance.now();
         // An allied ping arrives once per ally channel: keep the first copy only.
         if (this.snapshot.pings.some((p) => p.name === msg.name && p.x === msg.x && p.y === msg.y && at - p.receivedAt < PING_DEDUPE_MS)) break;
@@ -1573,6 +1574,7 @@ export class RelayClient {
           name: msg.name,
           text: says,
           pingBy: msg.fromId,
+          person: msg.person,
           pingSays: says,
           serverTime: msg.serverTime,
           channel: msg.channel,
