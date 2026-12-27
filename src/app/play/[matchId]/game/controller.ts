@@ -3225,7 +3225,7 @@ export class GameController {
     if (!def) return null;
     const t = screenToTile(this.cam, sx, sy);
     if (!this.inMap(t)) return null;
-    const why = this.powerRefusal(def.kind, t.x, t.y);
+    const why = this.powerRefusal(def.kind, t.x, t.y, def.radiusTiles);
     return {
       x: t.x,
       y: t.y,
@@ -3268,9 +3268,10 @@ export class GameController {
     return out;
   }
 
-  /** Why a power of `kind` cannot land on tile (x, y), or null when it can (drops need visible open ground). */
-  private powerRefusal(kind: string, x: number, y: number): string | null {
+  /** Why a power of `kind` cannot land on tile (x, y), or null when it can (drops need visible open ground, repairs something damaged). */
+  private powerRefusal(kind: string, x: number, y: number, radiusTiles: number): string | null {
     if (kind === 'airlift') return airliftRefusal(this.sim, this.localNationId, this.localSeatId, { x, y });
+    if (kind === 'repair') return this.sim.hurtNear(this.localNationId, { x, y }, radiusTiles).length ? null : 'Nothing to repair here: aim at damaged units or buildings of yours';
     if (kind !== 'spawn') return null;
     const st = this.sim.state;
     const i = y * st.width + x;
@@ -3286,7 +3287,7 @@ export class GameController {
     const g = this.powerGhostAt(sx, sy);
     if (!g || !g.valid) {
       // Keep aiming, and say why on screen (the refusal blip alone is silent while sound is muted).
-      const why = g ? (this.powerRefusal(g.kind, g.x, g.y) ?? 'Cannot target there') : 'Pick a spot on the map';
+      const why = g ? (this.powerRefusal(g.kind, g.x, g.y, g.radiusTiles) ?? 'Cannot target there') : 'Pick a spot on the map';
       this.refuse(g && this.landing?.nearest(g) ? `${why}. The nearest place that works is marked` : why);
       this.uiListener?.();
       return;

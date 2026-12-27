@@ -40,6 +40,8 @@
  * - the wipe counter names only a damaging power (Germany with only a yard: not Emergency Repair);
  * - a new one-tap ATTACK clears the last wipe's lesson;
  * - while the base field runs dry, a refinery BUILD starts the ghost by fresh ore, not the dry field.
+ * Loop 169:
+ * - Emergency Repair aimed where nothing is damaged is refused with the reason, and stays armed.
  */
 import type { MatchConfig } from '@/shared/types';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
@@ -1845,6 +1847,28 @@ async function main() {
     both.b.miningRally = tile;
     check(both.sel().rallySet, 'rally: a seat with both duties can clear a leftover mining rally');
     both.gc.dispose();
+  }
+
+  // --- Loop 169: a repair with nothing to mend cost its 150 s; now it says so and keeps the aim ---
+  {
+    const gc = new GameController({ ...cfg, matchId: 'SKIRMISH-REPAIR', players: [{ ...cfg.players[0], countryId: 'iran' }, cfg.players[1]] }, 'me', []);
+    const gp = gc as unknown as Priv;
+    gc.sim.step([]);
+    const nation = gc.sim.getPlayer('me');
+    const home = gc.sim.state.entities.find((e) => e.ownerId === 'me' && e.kind === 'structure')!;
+    const sent: { type: string }[] = [];
+    (gc as unknown as { issue: (x: { type: string }) => boolean }).issue = (x) => (sent.push(x), true);
+    const at = gridToScreen(gc.cam, home.x / S + 1.5, home.y / S + 1.5);
+    const power = nation.techTree.supportPowers.find((s) => s.kind === 'repair')!;
+    gp.powerTarget = power.id;
+    gp.hint = null;
+    gp.firePowerAt(at.x, at.y);
+    const said = gp.hint as { text: string } | null;
+    check(sent.length === 0 && gp.powerTarget === power.id && /^Nothing to repair here/.test(said?.text ?? ''), `repair power: with nothing damaged it is sent, or nothing is said (${said?.text})`);
+    home.hp -= 100;
+    gp.firePowerAt(at.x, at.y);
+    check(sent.length === 1 && sent[0].type === 'USE_POWER' && gp.powerTarget === null, 'repair power: over a damaged building it is not sent');
+    gc.dispose();
   }
 
   // The Orders panel's Build with the 3D view far from the base: the outline waits at the base and the camera

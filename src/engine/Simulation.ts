@@ -5885,6 +5885,17 @@ export class Simulation {
     return e.kind === 'structure' && this.techDef(e.typeId)?.tech?.kind === 'territory';
   }
 
+  /** Own damaged units and buildings in this circle: what a repair power aimed there would mend. */
+  hurtNear(playerId: PlayerId, at: TilePos, radiusTiles: number): Entity[] {
+    const cx = at.x * S + HALF;
+    const cy = at.y * S + HALF;
+    return this.st.entities.filter((e) => {
+      if (e.ownerId !== playerId || e.hp <= 0 || e.hp >= e.maxHp || e.transportId !== null) return false;
+      const cp = this.closestPoint(e, cx, cy);
+      return (cp.x - cx) ** 2 + (cp.y - cy) ** 2 <= (radiusTiles * S) ** 2;
+    });
+  }
+
   private cmdUsePower(player: PlayerState, cmd: UsePowerCommand, seatId: PlayerId): void {
     if (typeof cmd.powerId !== 'string' || !this.validTile(cmd.target)) return;
     if (!this.isPowerReady(player.id, cmd.powerId)) return;
@@ -5974,12 +5985,12 @@ export class Simulation {
         }
         break;
       }
-      case 'repair':
-        for (const e of st.entities) {
-          if (e.ownerId !== p.id || e.hp <= 0 || e.hp >= e.maxHp || e.transportId !== null || !inRadius(e, fx.radiusTiles)) continue;
-          e.hp = Math.min(e.maxHp, e.hp + Math.max(1, Math.floor((e.maxHp * fx.permille) / 1000)));
-        }
+      case 'repair': {
+        const hurt = this.hurtNear(p.id, t, fx.radiusTiles);
+        if (!hurt.length) return false; // SIM_VERSION 111: with nothing to mend, nothing is spent
+        for (const e of hurt) e.hp = Math.min(e.maxHp, e.hp + Math.max(1, Math.floor((e.maxHp * fx.permille) / 1000)));
         break;
+      }
     }
     this.powerEvents.push({ kind: fx.kind, powerId: fx.id, ownerId: p.id, x: t.x, y: t.y, radiusTiles: fx.radiusTiles, tick: st.tick });
     if (this.powerEvents.length > 32) this.powerEvents.splice(0, this.powerEvents.length - 32);

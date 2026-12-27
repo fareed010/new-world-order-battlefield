@@ -195,3 +195,6 @@ Prompt: a move queued after an attack, a capture or a boarding ends it at once. 
 
 ### 168 A half-full harvester unloads
 Prompt: a harvester ordered to the refinery with half a load turns round and goes back to dig. The order holds: it delivers first.
+
+### 169 Emergency Repair is not wasted
+Prompt: the power is spent where nothing is damaged, and takes 150 seconds to come back. It costs nothing there, says why, and keeps the aim.
