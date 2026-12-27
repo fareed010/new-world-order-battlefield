@@ -2,9 +2,8 @@
  * The campaign: eight linked operations across the real Earth, led by any nation. Data only; src/lib/campaign.ts turns one
  * into a skirmish and keeps the progress. No text may depend on which nation leads or opposes (docs/country-facts.md, tone rules).
  */
-import type { WeatherKind } from '@/app/play/[matchId]/game3d/sky/weather';
-import type { DayTime } from '@/lib/battleConditions';
 import type { AIDifficultyId, CountryId } from '@/shared/types';
+import type { DayTime, WeatherKind } from './conditions';
 import type { MapId } from './maps/catalog';
 
 /** What wins an operation besides defeating every rival, in minutes; the simulation judges it (MatchConfig.objective). */

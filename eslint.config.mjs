@@ -56,6 +56,57 @@ const eslintConfig = defineConfig([
     plugins: { frontline },
     rules: { "frontline/known-entities": "error" },
   },
+  {
+    // The simulation: the same on every machine, and nothing of the page in it (CLAUDE.md, rules 1, 3 and 4).
+    files: ["src/engine/**/*.ts", "src/shared/**/*.ts", "src/config/**/*.ts"],
+    ignores: ["**/__checks__/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            { regex: "^(react|react-dom|next|three)($|/)", message: "The simulation runs without a page: pass plain data in, and draw in src/app." },
+            { regex: "^@/(app|lib)/|^(\\.\\./)+(app|lib|server)/", message: "src/engine, src/shared and src/config are below the app: move what both need into src/shared or src/config." },
+          ],
+        },
+      ],
+      "no-restricted-properties": [
+        "error",
+        { object: "Math", property: "random", message: "Desyncs players: use Mulberry32 (src/engine/prng.ts) with the match seed." },
+      ],
+    },
+  },
+  {
+    files: ["src/engine/**/*.ts"],
+    ignores: ["**/__checks__/**"],
+    rules: {
+      "no-restricted-properties": [
+        "error",
+        { object: "Math", property: "random", message: "Desyncs players: use Mulberry32 (src/engine/prng.ts) with the match seed." },
+        ...["sin", "cos", "tan", "asin", "acos", "atan", "atan2", "sinh", "cosh", "tanh", "exp", "expm1", "log", "log2", "log10", "log1p", "pow", "cbrt", "hypot"].map((property) => ({
+          object: "Math",
+          property,
+          message: "Browsers round this differently, which desyncs players: use integers and src/engine/math.ts, or the table in src/engine/drive.ts.",
+        })),
+      ],
+      "no-restricted-globals": [
+        "error",
+        ...["Date", "performance", "window", "document", "navigator", "localStorage", "setTimeout", "setInterval", "requestAnimationFrame", "crypto", "Intl"].map((name) => ({
+          name,
+          message: "The simulation knows only its ticks and its seed: use state.tick, or do it in src/app.",
+        })),
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "BinaryExpression[operator=/^[!=]==?$/]:has(> Literal[value=/^[a-z_]+$/]):matches([left.name='countryId'], [right.name='countryId'], [left.property.name='countryId'], [right.property.name='countryId'])",
+          message: "No nation by name in the simulation: give it a trait or a unit in src/config/countries.ts and read that.",
+        },
+        { selector: "SwitchStatement[discriminant.name='countryId'], SwitchStatement[discriminant.property.name='countryId']", message: "No nation by name in the simulation: give it a trait in src/config/countries.ts and read that." },
+        { selector: "CallExpression[callee.property.name='localeCompare']", message: "Sorts differently by language, which desyncs players: compare with < and >." },
+      ],
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

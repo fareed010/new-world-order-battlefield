@@ -3,7 +3,7 @@
  * own frame: [ahead, right] in tiles from `origin`, looking along `yaw`, so a whole composition turns to the light as one.
  */
 
-import type { WeatherKind } from '@/app/play/[matchId]/game3d/sky/weather';
+import type { WeatherKind } from '@/config/conditions';
 import type { CountryMapId } from '@/config/maps/catalog';
 import type { Look } from './grade';
 import type { BaseStructureId } from '@/config/structures';

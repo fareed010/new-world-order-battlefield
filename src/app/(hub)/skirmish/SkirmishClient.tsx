@@ -24,7 +24,8 @@ import {
   type SkirmishOpponent,
   type SkirmishPlanNation,
 } from '@/lib/skirmish';
-import { DAY_TIMES, TIME_LABEL, WEATHER_LABEL, weathersOn, type Conditions } from '@/lib/battleConditions';
+import { DAY_TIMES } from '@/config/conditions';
+import { TIME_LABEL, WEATHER_LABEL, weathersOn, type Conditions } from '@/lib/battleConditions';
 import { loadProfile, saveProfile } from '@/lib/profile';
 import { selectedNation } from '@/lib/nationChoice';
 import { defaultSkirmishDifficulty, loadHistory } from '@/lib/history';

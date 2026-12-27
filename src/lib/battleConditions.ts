@@ -2,10 +2,8 @@
  * The weather and the hour a skirmish opens with. Both follow from the match seed (game3d/sky/weather.ts), so a wish
  * is granted by drawing seeds until one brings it: nothing extra is stored in the match.
  */
-import { WEATHERS, spell, startHour, type WeatherKind } from '@/app/play/[matchId]/game3d/sky/weather';
-
-export const DAY_TIMES = ['day', 'evening', 'night'] as const;
-export type DayTime = (typeof DAY_TIMES)[number];
+import { spell, startHour } from '@/app/play/[matchId]/game3d/sky/weather';
+import { DAY_TIMES, WEATHERS, type DayTime, type WeatherKind } from '@/config/conditions';
 
 /** Absent = as it comes. */
 export interface Conditions {

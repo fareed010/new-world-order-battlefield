@@ -37,7 +37,8 @@ import { cloudNoise } from './noise';
 import { hideGroundFirst } from './order';
 import { FittedSunShadow } from './shadow';
 import { airColor, FIRST_HOUR, hourAt, sunAt, sunColor, type Air } from './sun';
-import { hazeOf, settled, startHour, weatherAt, type Weather, type WeatherKind } from './weather';
+import type { WeatherKind } from '@/config/conditions';
+import { hazeOf, settled, startHour, weatherAt, type Weather } from './weather';
 
 const SHADOW_MAP: Readonly<Record<ModuleContext['quality'], number>> = { low: 1024, medium: 1536, high: 2048 };
 /** From this height on (tiles), shadows are drawn every other frame: nothing there moves far in between. */

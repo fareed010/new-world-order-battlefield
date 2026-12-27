@@ -3,8 +3,7 @@
  * every player sees the same. A picture only; nothing here reaches the simulation.
  */
 
-export const WEATHERS = ['clear', 'overcast', 'rain', 'snow', 'dust'] as const;
-export type WeatherKind = (typeof WEATHERS)[number];
+import { WEATHERS, type WeatherKind } from '@/config/conditions';
 
 /** Everything 0..1. */
 export interface Weather {

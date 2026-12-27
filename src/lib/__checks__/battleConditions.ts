@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { spell } from '@/app/play/[matchId]/game3d/sky/weather';
 import { MAP_CATALOG } from '@/config/maps/catalog';
-import { DAY_TIMES, seedFor, timeOf, weathersOn } from '../battleConditions';
+import { DAY_TIMES } from '@/config/conditions';
+import { seedFor, timeOf, weathersOn } from '../battleConditions';
 import { parseSkirmishQuery, skirmishSetupQuery } from '../skirmish';
 
 let state = 7;

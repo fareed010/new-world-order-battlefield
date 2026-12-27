@@ -7,7 +7,8 @@ import { luminance, meter, unseenGain } from '../grade';
 import './farLand';
 import './order';
 import { hourAt } from '../sun';
-import { STORM, WEATHERS, hazeOf, settled, spell, startHour, wallOf, weatherAt, type Weather } from '../weather';
+import { WEATHERS } from '@/config/conditions';
+import { STORM, hazeOf, settled, spell, startHour, wallOf, weatherAt, type Weather } from '../weather';
 
 const blank = (): Weather => ({ cloud: 0, rain: 0, snow: 0, dust: 0, wet: 0, lying: 0 });
 const MAPS = ['aus', 'jpn', 'deu', 'usa', 'gbr', 'bra', 'rus', 'chn', 'irn', 'gulf', 'world', 'random'];
