@@ -556,6 +556,15 @@ function special(c: Crisis, _: Aimed | null, goal: string | null): NextStep | nu
   return fromBot(c, thinkSpecial) ?? moreForTeams(c) ?? askMoney(c, OPS.sabotage.cost) ?? teamwork(c) ?? saving(c, goal) ?? teamsNow(c);
 }
 
+/** The ground nearest to the middle of a lane. */
+function shoreOf(c: Crisis, lane: Readonly<TilePos & { radius: number }>): TilePos | null {
+  let best: TilePos | null = null;
+  for (let y = lane.y - lane.radius - SPOT.radiusTiles; y <= lane.y + lane.radius + SPOT.radiusTiles; y++)
+    for (let x = lane.x - lane.radius - SPOT.radiusTiles; x <= lane.x + lane.radius + SPOT.radiusTiles; x++)
+      if (c.sim.groundRegionAt(x, y) >= 0 && (!best || distance({ x, y }, lane) < distance(best, lane))) best = { x, y };
+  return best;
+}
+
 /** Nothing to order: what the teams wait for. */
 function teamsNow(c: Crisis): NextStep {
   const out = c.view.ops.filter((o) => OPS[o.op].chair === CHAIR_SPECIAL).length;
@@ -576,7 +585,17 @@ function moreForTeams(c: Crisis): NextStep | null {
   const unseen = targetsOf(c).filter(({ e, guards }) => guards === 0 && e.kind === 'structure' && !isDown(e) && !view.watches.some((w) => distance(w, middleOf(e)) <= SPOT.radiusTiles)).slice(0, PREY);
   // One that is about to be struck before the others: the team then guides the next strike.
   const at = unseen.find(({ e }) => struck.some((f) => f.targetId === e.id)) ?? unseen[0];
-  return at ? offer(c, `Watch team at ${nameOf(c, at.e)}`, { type: 'RUN_OP', op: 'spot', target: middleOf(at.e) }, 'spot') : null;
+  const base = at && offer(c, `Watch team at ${nameOf(c, at.e)}`, { type: 'RUN_OP', op: 'spot', target: middleOf(at.e) }, 'spot');
+  if (base) return base;
+  // Ships that pass a lane are seen from its shore, first where the enemy keeps it closed.
+  const held = (l: (typeof view.def.lanes)[number]): boolean => view.lanes[view.def.lanes.indexOf(l)].closed[c.side];
+  for (const lane of [...view.def.lanes].sort((a, b) => Number(held(b)) - Number(held(a)))) {
+    const target = shoreOf(c, lane);
+    if (!target || [...view.watches, ...view.ops.filter((o) => o.op === 'spot').map((o) => o.target)].some((w) => distance(w, target) <= SPOT.radiusTiles)) continue;
+    const go = offer(c, `Watch team on the shore of ${withThe(lane.name)}`, { type: 'RUN_OP', op: 'spot', target }, 'spot');
+    if (go) return go;
+  }
+  return null;
 }
 
 /** A scout drone, or a satellite when it is free, over the enemy base nobody has looked at for longest. */

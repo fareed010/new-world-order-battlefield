@@ -13,9 +13,10 @@ const RESERVE = OPS.rescue.cost * 2;
 /** What the Air Forces strike at is worth this much more, in percent. */
 const PLAN_WORTH = 150;
 const PLAN_TILES = 14;
-/** Where a helicopter was shot down or a team was found out no other goes for some minutes, and for longer each time: the place is guarded. */
+/** Where a helicopter was shot down or a team was found out no other goes for some minutes, and for twice as long after a second time: the place is guarded. */
 const SHUN_TILES = 12;
 const SHUN_TICKS = 3_600;
+const SHUN_MOST = 2;
 /** Nobody raids what was looked at longer ago: batteries were built there since. */
 const SEEN_TICKS = 1_200;
 
@@ -28,7 +29,7 @@ export function thinkSpecial(ctx: ChairContext): void {
   /** Whether no known battery reaches the way there from the nearest base: one helicopter does not survive a volley. */
   const safe = (to: TilePos): boolean => {
     const failed = plan.burnt.filter((b) => near(b, to, SHUN_TILES));
-    if (failed.length && view.tick - Math.max(...failed.map((b) => b.tick)) < SHUN_TICKS * failed.length) return false;
+    if (failed.length && view.tick - Math.max(...failed.map((b) => b.tick)) < SHUN_TICKS * Math.min(SHUN_MOST, failed.length)) return false;
     const from = nearest(to, bases);
     return from !== null && !known.some((b) => passes(from, to, b, b.spec.rangeTiles + 1));
   };

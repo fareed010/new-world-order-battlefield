@@ -397,8 +397,9 @@ export const PARKED_HOLD_MS = 45_000;
  *     neighbours; only a team on the ground guides a strike; crews report what shot at them. The bots gather their ships, leave an
  *     aim that stands still for one that counts, buy launchers for missiles in store and leave places alone where raids failed.
  *     Other matches play as before.
+ * 109: (review round 3) The bots of the Special Forces leave a place where raids failed alone for 6 minutes at most.
  */
-export const SIM_VERSION = 108;
+export const SIM_VERSION = 109;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
