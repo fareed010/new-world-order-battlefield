@@ -51,7 +51,8 @@ export interface TacMapInput {
 /** Middle and radius of the map on the canvas. */
 export function tacMapPlace(w: number, h: number, touch: boolean): { x: number; y: number; r: number } {
   if (!touch) return w < 640 || h < 600 ? { x: 74, y: h - 74, r: 62 } : { x: 108, y: h - 108, r: 92 };
-  return h < SIDEWAYS_H ? { x: w - 276, y: 120, r: 44 } : { x: w - 62, y: 194, r: 54 };
+  // On the lowest screens it moves up, off the buttons over a left-handed player's stick, as far as the view buttons let it.
+  return h < SIDEWAYS_H ? { x: w - 276, y: Math.max(105, Math.min(120, h - 255)), r: 44 } : { x: w - 62, y: 194, r: 54 };
 }
 
 /** A touch screen lower than this is a phone held sideways. */

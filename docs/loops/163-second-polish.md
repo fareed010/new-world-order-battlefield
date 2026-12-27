@@ -41,3 +41,6 @@ Prompt: at 70% the bar over a unit is yellow and its tile green. All panels take
 
 ### 180 The view buttons step aside
 Prompt: on an upright phone the build cards cut the view buttons in half. Hide them while the cards are open: four overlaps before, none after.
+
+### 181 Whole words at twice the size
+Prompt: at 640x360, which is what a page enlarged to 200% has, the Airstrike's name is cut. The browser test missed it by half a pixel: measure exactly, add that size to the test, and mend the round map it then found on top of a button.

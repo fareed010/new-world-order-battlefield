@@ -136,7 +136,13 @@ function misfits(): string[] {
     const r = a.getBoundingClientRect();
     if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) out.push(`${name(a)} leaves the screen`);
     if (a.tagName === 'BUTTON' && a.scrollWidth > a.clientWidth + 2) out.push(`${name(a)} is cut short`);
-    const cut = [...a.querySelectorAll<HTMLElement>('*')].find((w) => w.clientWidth > 1 && w.scrollWidth > w.clientWidth + 1 && getComputedStyle(w).textOverflow === 'ellipsis');
+    // Less than a pixel too long is enough for the dots, and scrollWidth is rounded: the words themselves are measured.
+    const long = (w: HTMLElement) => {
+      const words = document.createRange();
+      words.selectNodeContents(w);
+      return words.getBoundingClientRect().width > w.getBoundingClientRect().width + 0.1;
+    };
+    const cut = [...a.querySelectorAll<HTMLElement>('*')].find((w) => w.clientWidth > 1 && getComputedStyle(w).textOverflow === 'ellipsis' && long(w));
     if (cut) out.push(`"${cut.textContent}" on ${name(a)} is cut short`);
     for (const b of things.slice(i + 1)) {
       if (a.contains(b) || b.contains(a)) continue;
@@ -417,7 +423,7 @@ const CASES: Record<string, Case> = {
         check(!wrong.length, `${what}: ${wrong.join('; ')}`);
       };
       const press = (name: string | RegExp) => t.page.getByRole('button', { name, exact: true }).last().click({ timeout: 5000 });
-      const sizes = [[844, 390], [667, 375], [390, 844], [360, 740], [1024, 768]] as const;
+      const sizes = [[844, 390], [667, 375], [640, 360], [390, 844], [360, 740], [1024, 768]] as const;
       await t.page.setViewportSize({ width: 844, height: 390 });
       await t.start({ map: 'deu', ai: 'russia:easy' });
       await t.until('the battlefield', (s) => s.drawing && s.tick > 5 && !s.opening && !s.away, 60_000);
