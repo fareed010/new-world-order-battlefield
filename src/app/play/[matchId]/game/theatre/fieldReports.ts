@@ -101,34 +101,45 @@ export class MarchWatch {
 /** A drone looks around for so long before it reports. */
 const LOOK_TICKS = 40;
 
-/** The first look of every scout drone of the own side that this chair sent: what stands there. */
+interface Scout {
+  at: TilePos;
+  /** Flights with a greater number may be this one. */
+  after: number;
+  until: number;
+  flight: number | null;
+  /** It looks around since this tick. */
+  since: number | null;
+}
+
+/** The first look of every scout drone this person sent: what stands there, or that it did not come so far. */
 export class ScoutWatch {
-  private readonly arrived = new Map<number, number>();
-  private readonly told = new Set<number>();
-  private sent: { at: TilePos; until: number }[] = [];
+  private sent: Scout[] = [];
 
   get busy(): boolean {
     return this.sent.length > 0;
   }
 
   order(c: Crisis, cmd: LocalCommand): void {
-    if (cmd.type === 'LAUNCH' && cmd.weapon === 'recon_drone' && cmd.target) this.sent.push({ at: { ...cmd.target }, until: c.view.tick + 2_400 });
+    if (cmd.type !== 'LAUNCH' || cmd.weapon !== 'recon_drone' || !cmd.target) return;
+    const after = c.view.flights.reduce((n, f) => Math.max(n, f.id), -1);
+    this.sent.push({ at: { ...cmd.target }, after, until: c.view.tick + TAKE_UP_TICKS, flight: null, since: null });
   }
 
   step(c: Crisis): Report[] {
     const out: Report[] = [];
-    this.sent = this.sent.filter((s) => c.view.tick < s.until);
-    for (const f of c.view.flights) {
-      if (!f.own || f.kind !== 'recon_drone' || f.phase !== 'loiter' || this.told.has(f.id)) continue;
-      const since = this.arrived.get(f.id) ?? c.view.tick;
-      this.arrived.set(f.id, since);
-      if (c.view.tick - since < LOOK_TICKS) continue;
-      const i = this.sent.findIndex((s) => distance(s.at, f.target) <= 1);
-      if (i < 0) continue;
-      this.sent.splice(i, 1);
-      this.told.add(f.id);
-      out.push(seenAt(c, f.target));
-    }
+    const mine = c.view.flights.filter((f) => f.own && f.kind === 'recon_drone');
+    this.sent = this.sent.filter((s) => {
+      s.flight ??= mine.find((f) => f.id > s.after && distance(f.target, s.at) <= 1 && !this.sent.some((q) => q.flight === f.id))?.id ?? null;
+      if (s.flight === null) return c.view.tick < s.until;
+      const f = mine.find((q) => q.id === s.flight);
+      if (!f) out.push({ text: `Our scout drone was shot down on the way ${placeWords(c, s.at).name ? `to ${placeWords(c, s.at).name}` : 'there'}`, tone: 'err', at: s.at });
+      else if (f.phase === 'loiter') {
+        s.since ??= c.view.tick;
+        if (c.view.tick - s.since < LOOK_TICKS) return true;
+        out.push(seenAt(c, s.at));
+      } else return true;
+      return false;
+    });
     return out;
   }
 }
@@ -140,7 +151,9 @@ export function seenAt(c: Crisis, at: TilePos): Report {
   if (!near.length) return { text: `Our drone sees nothing ${place.where}`, tone: 'warn', at };
   const lead = near.find((e) => e.kind === 'structure') ?? near[0];
   const kinds = new Map<string, number>();
-  for (const e of near) if (e !== lead) kinds.set(nameOf(c, e), (kinds.get(nameOf(c, e)) ?? 0) + 1);
-  const rest = [...kinds].slice(0, 3).map(([name, n]) => `${n} ${pluralUnit(name, n)}`);
+  // A base has a name of its own, a vehicle is one of a number.
+  const bases = near.filter((e) => e !== lead && e.kind === 'structure').map((e) => nameOf(c, e));
+  for (const e of near) if (e.kind === 'unit' && e !== lead) kinds.set(nameOf(c, e), (kinds.get(nameOf(c, e)) ?? 0) + 1);
+  const rest = [...[...kinds].map(([name, n]) => `${n} ${pluralUnit(name, n).toLowerCase()}`), ...bases].slice(0, 3);
   return { text: `${capital(foeWords(c, lead))}: ${rest.length ? rest.join(', ') : 'nothing else beside it'}`, tone: 'ok', at: middleOf(lead), target: true };
 }

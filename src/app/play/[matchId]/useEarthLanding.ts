@@ -3,7 +3,7 @@ import { HANDOVER_MS, awaitLanding, isFalling, land, leaveBattle } from '@/app/e
 import type { GameController } from './game/controller';
 
 /** The first tick of the war is so long over at most when the Earth has faded. */
-const FALL_AFTER_START_MS = 1_400;
+const FALL_AFTER_START_MS = 1_250;
 
 /** Takes over from the Earth that fell out of the menu: it fades once this battle's globe stands in its place. True: that Earth is the loading screen. */
 export function useEarthLanding(ctrl: GameController, loading: boolean): boolean {

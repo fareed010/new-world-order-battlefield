@@ -510,14 +510,15 @@ function moreForTeams(c: Crisis): NextStep | null {
 
 /** A scout drone, or a satellite when it is free, over the enemy base nobody has looked at for longest. */
 function eyes(c: Crisis): NextStep | null {
-  const nests = c.view.contacts.filter((q) => q.typeId === 'missile_garrison' || q.typeId === 'air_base' || q.typeId === 'naval_base' || q.typeId === 'carrier').sort((a, b) => a.tick - b.tick || a.id - b.id);
+  const out = c.view.flights.filter((f) => f.own && f.kind === 'recon_drone' && f.phase !== 'back');
+  const nests = c.view.contacts.filter((q) => (q.typeId === 'missile_garrison' || q.typeId === 'air_base' || q.typeId === 'naval_base' || q.typeId === 'carrier') && !out.some((f) => distance(f.target, q) <= (FLIGHTS.recon_drone.seesTiles ?? 0))).sort((a, b) => a.tick - b.tick || a.id - b.id);
   const oldest = nests[0] && nests.filter((q) => q.tick <= nests[0].tick + 200);
   const at = oldest?.[Math.floor(c.view.tick / 1_200) % oldest.length];
   if (!at) return null;
   const target = { x: at.x, y: at.y };
   const satellite = offer(c, `Satellite over ${placeName(c, target)}`, { type: 'RUN_OP', op: 'satellite', target }, 'satellite');
   if (satellite) return satellite;
-  if (c.view.flights.filter((f) => f.own && f.kind === 'recon_drone' && f.phase !== 'back').length >= SCOUTS) return null;
+  if (out.length >= SCOUTS) return null;
   const plan = planAttack(c, 'recon_drone', target, 1);
   return plan && offer(c, `Scout drone over ${plan.place}`, { type: 'LAUNCH', sourceIds: plan.sourceIds, weapon: 'recon_drone', count: 1, target }, 'recon');
 }

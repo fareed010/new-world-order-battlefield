@@ -22,7 +22,7 @@ import { HostWatch, StrikeWatch } from '../strikes';
 import { nextStep, targetsOf } from '../nextStep';
 import { planAttack } from '../preview';
 import { movedShares, panelOf } from '../panels';
-import { MarchWatch, seenAt } from '../fieldReports';
+import { MarchWatch, ScoutWatch, seenAt } from '../fieldReports';
 import { crisisFor, foeWords, listName, middleOf, withThe } from '../view';
 import { GREAT_LOSS, WillToll } from '../toll';
 import { AIM_WORDS, CAUSE_WORDS, WHEEL_PHRASES, aimWords } from '../words';
@@ -499,6 +499,15 @@ for (const side of [0, 1] as const)
   const jet = (id: number, typeId: string) => ({ id, typeId, kind: 'unit', ownerId: c.foeId, x: base.x * 256, y: base.y * 256, tileW: 1, tileH: 1, hp: 100, maxHp: 100 }) as never;
   const seen = seenAt({ ...c, foes: [jet(1, 'ballistic_launcher'), jet(2, 'heavy_tank'), jet(3, 'heavy_tank')] } as never, { x: base.x, y: base.y });
   check(/launcher .*: 2 /.test(seen.text) && seen.target === true, `a scout says what stands there: ${seen.text}`);
+  const scout = new ScoutWatch();
+  const at = { x: base.x, y: base.y };
+  const drone = (phase: string) => ({ ...c, view: { ...c.view, flights: [{ id: 9_000, kind: 'recon_drone', own: true, phase, target: at }] } }) as never;
+  const none = { ...c, view: { ...c.view, flights: [] } } as never;
+  const later = { ...(drone('loiter') as object), view: { ...(drone('loiter') as typeof c).view, tick: c.view.tick + 60 } } as never;
+  scout.order(none, { type: 'LAUNCH', sourceIds: [1], weapon: 'recon_drone', count: 1, target: at });
+  check(scout.step(drone('out')).length === 0 && scout.step(drone('loiter')).length === 0 && scout.step(later).length === 1 && !scout.busy, 'a scout reports once, after a look around');
+  scout.order(none, { type: 'LAUNCH', sourceIds: [1], weapon: 'recon_drone', count: 1, target: at });
+  check(scout.step(drone('out')).length === 0 && /shot down/.test(scout.step(none)[0]?.text ?? ''), 'a scout that is lost is reported');
   check(!seenAt({ ...c, foes: [] } as never, { x: base.x, y: base.y }).target, 'where nothing is there is no target');
 }
 

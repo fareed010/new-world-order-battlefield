@@ -1637,6 +1637,12 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             </HudNote>
           )}
 
+          {fromEarth && hud.artLoading && !hud.catchUp && !connectionLost && !finished && (
+            <HudNote role="status" tone="main" className="max-w-full">
+              Loading the battlefield. Your orders work already.
+            </HudNote>
+          )}
+
           {reconnecting && (
             <Bar role="status" tone="warn" lead>
               Connection dropped: reconnecting…
