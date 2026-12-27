@@ -36,7 +36,8 @@ const TEXT: Record<NoticeKind, string> = {
   help: 'Light Tank under fire: take over',
   danger: 'Base under attack',
   break: 'Iran is leaving your alliance',
-  aim: 'Sell mode',
+  // On a unit only a building that waits has a word: a press there fires.
+  aim: 'Your building waits',
   warn: 'Units under attack',
   nation: 'Russia: base destroyed',
   lesson: 'Click a unit',
@@ -51,7 +52,8 @@ const slot = (from: number): string => {
   const hud = {
     view: { kind: 'third', pad: false, ownAlert: 9, trouble: on('help') ? { name: 'Light Tank', hull: 0.5, tiles: 7 } : null },
     roleHint: on('answer') ? TEXT.answer : null,
-    cursorMode: on('aim') ? 'sell' : 'normal',
+    placing: on('aim'),
+    cursorMode: 'sell',
     powers: [],
     diplomacy: null,
     alerts: [{ id: 9, text: 'The ridden unit is under attack', tone: 'danger', placed: true }, ...alert(3, 'info'), ...alert(2, 'warn'), ...alert(1, 'danger')],

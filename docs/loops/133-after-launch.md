@@ -116,3 +116,7 @@ Prompt: with JavaScript off the menu is dead and "Custom battle" says "Loading s
 ### 158 Eight chairs on a small phone
 Prompt: at 360x640 the second row of chairs disappears behind the Play button, names and all, and your own chair with it. The words around them go first there: what the war is, the heading, the line under Play. All eight chairs, and what
 yours does, on one screen.
+
+### 159 What a press does on a unit
+Prompt: begin to place a building, then get into a buggy: the notice goes on saying "Placing: tap the outline to build", where there is no outline and a tap turns the view. On a phone on its side it is so long that the order under it slides
+behind the buttons. On a unit only the building that waits is named, and where to go for it.

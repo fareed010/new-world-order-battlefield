@@ -41,9 +41,9 @@ export default function NoticeSlot({
   compact?: boolean;
   onDone: () => void;
 }) {
-  const aim = aimText(hud, touch);
   // On a unit its own fight needs no telling, and G goes where Space does over the battlefield.
   const ride = hud.view?.kind === 'third' || hud.view?.kind === 'first' ? hud.view : null;
+  const aim = aimText(hud, touch, !!ride);
   const alerts = hud.alerts.filter((a) => a.id !== ride?.ownAlert);
   const goKey = !ride ? undefined : ride.pad ? PAD.alert.name : 'G';
   const goId = ride ? (touch ? undefined : spaceAlertTarget(alerts)?.id) : spaceId;

@@ -42,7 +42,9 @@ export function topNotice<T extends { kind: NoticeKind }>(notices: readonly T[])
 type AimState = Pick<HudSnapshot, 'placing' | 'cursorMode' | 'attackMoveArmed' | 'moveArmed' | 'pingArmed' | 'powerTargeting'> & { powers: readonly { id: string; name: string }[] };
 
 /** What the next click does while an order, a tool or a power is armed; null with nothing armed. */
-export function aimText(hud: AimState, touch: boolean): string | null {
+export function aimText(hud: AimState, touch: boolean, riding = false): string | null {
+  // On a unit a press fires or turns the view: what was armed over the battlefield waits there.
+  if (riding) return hud.placing ? 'Your building waits for its place in Command view' : null;
   if (hud.placing) return touch ? 'Placing: tap the outline to build, or tap elsewhere to move it' : 'Placing structure: left-click to build, right-click / Esc to cancel';
   if (hud.cursorMode === 'repair') return touch ? 'Repair: tap a damaged structure' : 'Repair mode: click a damaged structure to start/stop repairs, right-click / Esc to exit';
   if (hud.cursorMode === 'sell') return touch ? 'Sell: tap a structure' : 'Sell mode: click a structure to sell it, right-click / Esc to exit';
