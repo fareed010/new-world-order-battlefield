@@ -31,3 +31,21 @@ A web-based multiplayer Real-Time Strategy (RTS) game inspired by Command & Conq
 - `npm run server` - Starts standalone WebSocket server (via `tsx watch server/index.ts`)
 - `npm run typecheck` - Run `tsc --noEmit` across both frontend and server before finishing any task.
 - `npm run check:all` - Typecheck, lint, engine and relay checks in parallel (about a minute). Run before every commit.
+- `npm run check:commit` - Typechecks what is staged, by itself. Runs before every commit (`.githooks/pre-commit`, set up by `npm install`).
+
+# Rules and what enforces them
+
+A rule that nothing enforces gets broken. When a mistake comes back, or somebody corrects you: fix it, then make it impossible (architecture, then types, then lint or a check, then a test), prove the new check on the old mistake, and add a line here. Take a line out once its mistake cannot happen.
+
+| Rule | Enforced by |
+|---|---|
+| A commit compiles by itself: stage exactly your own change | `scripts/checkCommit.ts` before every commit; `.github/workflows/check.yml` on every push |
+| Every check runs: put it in a `__checks__` folder, keep no list | `scripts/checkList.ts` finds them |
+| Nothing the relay knows about a person stays on his seat for the next | `server/seatBook.ts` clears it; types and ESLint refuse a plain Map or Set of seats in `Room` |
+| Nothing a client sends is trusted: look at a field before using it | `server/inbound.ts`: every field is `unknown`; junk in every field: `server/__checks__/crisisAbuse.ts`, case 24 |
+| Nothing the fog hides is shown, said or aimed at: `ownEntities`, `seenEntities` | ESLint `frontline/known-entities` (`tools/eslintRules.mjs`); old reads are counted in `eslint-suppressions.json` and may only get fewer |
+| The simulation is the same everywhere: no `Math.random`, no rounding that differs, no clock, no page, no nation by name | ESLint for `src/engine`, `src/shared`, `src/config` (`eslint.config.mjs`); `src/engine/__checks__/determinism.ts` |
+| A 3D module imports three, its own folder and the shared files, never another module | `src/app/play/[matchId]/game3d/__checks__/imports.ts` |
+| A change of the simulation or the messages raises `SIM_VERSION` or `PROTOCOL_VERSION` | The golden baseline and the content hash in `determinism.ts`; `scripts/releaseChecks.ts` |
+| No exception to these ESLint rules without a reason, an end date and a person's approval, on the line itself: `-- reason; until 2027-01-31, approved by NAME` | `scripts/__checks__/ruleTable.ts` |
+| No unit positions, health or ticks in React state | Nothing yet: judge it yourself |
