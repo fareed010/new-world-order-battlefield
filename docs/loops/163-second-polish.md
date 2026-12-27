@@ -198,3 +198,6 @@ Prompt: a harvester ordered to the refinery with half a load turns round and goe
 
 ### 169 Emergency Repair is not wasted
 Prompt: the power is spent where nothing is damaged, and takes 150 seconds to come back. It costs nothing there, says why, and keeps the aim.
+
+### 170 A refinery is not a free harvester
+Prompt: a refinery comes with a harvester and sells for half its price at once, so that building and selling gives cheap harvesters. While its harvester lives it sells for nothing; when that is lost, for half as before. The plain rule, never anything, left broke AI nations without a harvester for good.

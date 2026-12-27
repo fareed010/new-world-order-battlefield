@@ -269,6 +269,8 @@ export interface HudStructureButton {
   constructingCount: number;
   /** Completed, living structures of this type the local nation owns (drives the Field orders coach). */
   owned: number;
+  /** What selling each of those brings now, the most first (absent in test fixtures). */
+  refunds?: number[];
   /** The local seat's roles allow placing it (structure duty). */
   permitted: boolean;
   /** When not permitted: "Held by <name> (<title>)". */
@@ -3378,7 +3380,7 @@ export class GameController {
     const me = this.sim.findPlayer(this.localNationId);
     const dropsPower = !!me && !!def && e.complete && def.power > 0 && me.powerProduced - def.power < me.powerConsumed;
     const low = dropsPower ? (me.lowPower ? ' · power stays LOW' : ' · power goes LOW') : '';
-    return { id: e.id, kind: 'sell', valid: true, label: (e.complete ? 'Sell +$' : 'Cancel +$') + String(value) + low };
+    return { id: e.id, kind: 'sell', valid: true, label: (e.complete ? 'Sell +$' : 'Cancel +$') + String(value) + (this.sim.keptFreeUnitCost(e) > 0 ? ' · you keep its harvester' : '') + low };
   }
 
   /**
@@ -7957,10 +7959,11 @@ export class GameController {
     const gate = (permitted: boolean, mask: RoleMask) => ({ permitted, heldBy: permitted || outOfPlay ? null : this.heldByText(mask) });
 
     const construction = me ? sim.getConstructionInfo(me.id) : [];
-    const ownedByType = new Map<string, number>();
+    /** What each own building brings when sold, by type. */
+    const ownedByType = new Map<string, number[]>();
     if (me)
       for (const e of st.entities)
-        if (e.ownerId === me.id && e.kind === 'structure' && e.complete && e.hp > 0) ownedByType.set(e.typeId, (ownedByType.get(e.typeId) ?? 0) + 1);
+        if (e.ownerId === me.id && e.kind === 'structure' && e.complete && e.hp > 0) ownedByType.set(e.typeId, [...(ownedByType.get(e.typeId) ?? []), sim.sellValue(e)]);
     // After the result nothing can be built (the world keeps running behind the results card).
     const over = st.phase === 'finished';
     const outReason = over ? 'Battle over' : me?.defeated ? 'Defeated' : null;
@@ -7991,7 +7994,8 @@ export class GameController {
             defence: defenceLine(def),
             constructing: best,
             constructingCount: count,
-            owned: ownedByType.get(def.id) ?? 0,
+            owned: ownedByType.get(def.id)?.length ?? 0,
+            refunds: (ownedByType.get(def.id) ?? []).sort((a, b) => b - a),
             ...gate(mayPlaceStructure(roles, def), structureDuty(def)),
           };
         }).sort(byBuildOrder)
@@ -8024,7 +8028,7 @@ export class GameController {
             producerType: def.producedBy,
             producerName: me.techTree.structures[def.producedBy]?.name ?? def.producedBy,
             // Finished producers only (playtest 10: a War Factory at 58% read 'x1' while every unit stayed locked).
-            producerCount: ownedByType.get(def.producedBy) ?? 0,
+            producerCount: ownedByType.get(def.producedBy)?.length ?? 0,
             units: [],
           };
           groups.set(def.producedBy, g);

@@ -333,6 +333,8 @@ export class Simulation {
   private hasAiSeats = false;
   private aiHashSource: (() => number) | null = null;
   private readonly visibility = new Map<PlayerId, Uint8Array>();
+  /** The free unit each building brought. Not hashed: it follows from the entities, which are. */
+  private readonly freeUnitOf = new Map<EntityId, EntityId>();
   /** Territory owner per tile: 0 = nobody / contested, else player index + 1. */
   private territory: Uint8Array = new Uint8Array(0);
   private territoryScratch: Int32Array = new Int32Array(0);
@@ -2982,7 +2984,17 @@ export class Simulation {
     // Cancel a foundation: refund scaled by its remaining hp (an undamaged cancel refunds in full),
     // so a foundation is not a free damage sponge / wall sold back just before it falls.
     if (!e.complete) return Math.floor((def.cost * e.hp) / Math.max(1, e.maxHp));
-    return Math.floor((applyPct(def.cost, SELL_REFUND_PCT) * e.hp) / Math.max(1, e.maxHp));
+    return Math.floor((Math.max(0, applyPct(def.cost, SELL_REFUND_PCT) - this.keptFreeUnitCost(e)) * e.hp) / Math.max(1, e.maxHp));
+  }
+
+  /**
+   * The price of the free unit this building brought (a refinery's harvester) while that unit lives, else 0. Its owner
+   * keeps the unit, so it comes off the refund (SIM_VERSION 111): refineries built and sold gave harvesters at a discount.
+   * Once the unit is lost the building sells for half its price again, which is how a broke nation buys another one.
+   */
+  keptFreeUnitCost(e: Readonly<Entity>): number {
+    const unit = this.byId.get(this.freeUnitOf.get(e.id) ?? -1);
+    return unit && unit.hp > 0 ? (this.getUnitDef(unit)?.cost ?? 0) : 0;
   }
 
   /**
@@ -3814,7 +3826,7 @@ export class Simulation {
   private onStructureComplete(p: PlayerState, e: Entity): void {
     const def = p.techTree.structures[e.typeId];
     if (def && def.freeUnit && hasOwn(p.techTree.units, def.freeUnit)) {
-      this.spawnUnitNear(p, p.techTree.units[def.freeUnit], e);
+      this.freeUnitOf.set(e.id, this.spawnUnitNear(p, p.techTree.units[def.freeUnit], e).id);
     }
   }
 

@@ -541,6 +541,10 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(wayOut(1840, 1004, 17, 2000) === 'cancel' && wayOut(1840, 1004, 0, 2000) === 'sell' && wayOut(1840, 1004, 0, 500) === 'attack', 'broke: the ways out come in the wrong order');
   const forSale = (...list: [string, number, number][]) => list.map(([id, cost, owned]) => ({ id, name: id, cost, owned }));
   check(raisable(forSale(['construction_yard', 3000, 1], ['radar', 1000, 1], ['gun_turret', 600, 2])) === 1100, 'broke: what selling brings is reckoned wrongly');
+  // Loop 170: a refinery whose harvester lives brings nothing, so it is no way out, and no promise counts it at half its price.
+  const kept = { id: 'refinery', name: 'refinery', cost: 2000, owned: 2, refunds: [1000, 0] };
+  check(raisable([kept]) === 1000 && raisable([{ ...kept, refunds: [0, 0] }]) === 0, 'broke: a refinery is counted at half its price while its harvester lives');
+  check(toSell([kept], 500)?.id === 'refinery' && toSell([{ ...kept, refunds: [0, 0] }], 500) === null, 'broke: a building that brings nothing is for sale');
   // Review 2: an army of 60 was told to sell without a word of what, sold its producers and could not fight on with the money.
   const base = forSale(['construction_yard', 3000, 1], ['power_plant', 800, 1], ['barracks', 500, 1], ['war_factory', 2000, 1], ['radar', 1000, 1], ['gun_turret', 600, 2]);
   check(toSell(base, 250)?.id === 'gun_turret' && toSell(base, 400)?.id === 'radar' && toSell(base, 5000)?.id === 'radar', 'broke: not the cheapest building that pays for it is sold');

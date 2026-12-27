@@ -14,13 +14,16 @@ interface Building {
   name: string;
   cost: number;
   owned: number;
+  /** What each of them brings now, the most first (HudStructureButton). */
+  refunds?: readonly number[];
 }
 /** What goes only when nothing else is left, in this order: what trains the army, spare power, and a refinery that no harvester comes to. */
 const LATE = ['barracks', 'war_factory', 'power_plant', 'refinery'];
 /** Of these the last one standing stays: who sold both had money and no way to turn it into an army. */
 const PRODUCERS = ['war_factory', 'barracks'];
 
-export const refundOf = (b: { cost: number }) => Math.floor((b.cost * SELL_REFUND_PCT) / 100);
+/** What the best of them brings. */
+export const refundOf = (b: Pick<Building, 'cost' | 'refunds'>) => b.refunds?.[0] ?? Math.floor((b.cost * SELL_REFUND_PCT) / 100);
 
 /** How many of each building can be spared. Never the Construction Yard: without it nothing can be built. `keep`: one of each of these stays. */
 function spare(buildings: readonly Building[], keep: readonly string[]): { b: Building; count: number }[] {
@@ -34,12 +37,12 @@ function spare(buildings: readonly Building[], keep: readonly string[]): { b: Bu
 
 /** What selling everything that can be spared would bring. */
 export function raisable(buildings: readonly Building[], keep: readonly string[] = []): number {
-  return spare(buildings, keep).reduce((n, { b, count }) => n + refundOf(b) * count, 0);
+  return spare(buildings, keep).reduce((n, { b, count }) => n + (b.refunds ? b.refunds.slice(0, count).reduce((a, r) => a + r, 0) : refundOf(b) * count), 0);
 }
 
 /** The one to sell for `missing` more credits: the cheapest that pays for it alone, else the dearest; what an army or a base lives on goes last. */
 export function toSell(buildings: readonly Building[], missing: number, keep: readonly string[] = []): Building | null {
-  const all = spare(buildings, keep).map(({ b }) => b);
+  const all = spare(buildings, keep).map(({ b }) => b).filter((b) => refundOf(b) > 0);
   const rest = all.filter((b) => !LATE.includes(b.id)).sort((a, b) => a.cost - b.cost);
   if (rest.length) return rest.find((b) => refundOf(b) >= missing) ?? rest[rest.length - 1];
   return LATE.flatMap((id) => all.find((b) => b.id === id) ?? [])[0] ?? null;
