@@ -87,3 +87,6 @@ Prompt: shell craters keep full sunlight where the ground is out of sight, and g
 
 ### 232 Fields are not tin roofs
 Prompt: fields out of sight are pale stripes, brighter than all around them. Their rows lose most of their contrast there.
+
+### 233 The tank one gets into is in the picture
+Prompt: a parked tank is half below the picture when one gets in. The camera took the friends parked behind it for walls and went close above it; friends in the way are faded anyway. Four of 33 places in the test scene, close to buildings, are still too low.

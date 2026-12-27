@@ -485,7 +485,10 @@ class Rig implements CameraRig {
     if (near > 0.03) this.feel.struck(near, Math.atan2(dz, dx) - frame.view.lookYaw, handling);
   }
 
-  /** Buildings and other units within `room` of a point. */
+  /**
+   * Buildings and other units within `room` of a point. Over a shoulder only an enemy is in the camera's way: a friend there fades out of the
+   * picture (units/wayClear.ts), and backing off from him would end so near and high that the driven unit is half below the picture.
+   */
   private gather(frame: Frame, at: Readonly<Vector3>, room: number): void {
     this.blockCount = this.hullCount = 0;
     for (const list of [frame.structures, frame.remembered]) {
@@ -498,8 +501,9 @@ class Rig implements CameraRig {
     }
     const units = this.ctx.modules.units!;
     const p = this.other;
+    const over = frame.view.mode === 'third';
     for (const e of frame.units) {
-      if (e.id === frame.view.followId) continue;
+      if (e.id === frame.view.followId || (over && frame.relationOf(e.ownerId) !== 'enemy')) continue;
       if (Math.abs(e.x / SUBTILES_PER_TILE - at.x) > room + 1.5 || Math.abs(e.y / SUBTILES_PER_TILE - at.z) > room + 1.5) continue;
       const size = units.sizeOf(e.typeId);
       if (!size || !units.pose(e.id, p)) continue;
