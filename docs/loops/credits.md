@@ -47,7 +47,7 @@ All from Poly Haven, <https://polyhaven.com>, licence CC0 (<https://polyhaven.co
 | --- | --- | --- | --- |
 | `color.webp`, `surface.jpg` (walls, roofs, paving, metal, wood and cloth of all buildings) | ambientCG, <https://ambientcg.com>: Concrete034, Concrete046, CorrugatedSteel005, Asphalt025C, Bricks085, MetalPlates013, PaintedMetal004, DiamondPlate008C, Gravel022, Fabric062, Planks021, Rust004, PaintedPlaster017 (1K JPG) | CC0 1.0 (<https://docs.ambientcg.com/license/>) | None required; "Textures from ambientCG.com" |
 
-The photos were resized to 512 px, evened out in brightness and packed into one file each for colour and surface.
+The photos were resized to 512 px, evened out in brightness and packed into one file each for colour and surface. `*-half.*` are the same at half size, made by `scripts/buildLightWalls.ts`.
 
 ## Menu lettering (loop 102, `src/app/menu/`)
 

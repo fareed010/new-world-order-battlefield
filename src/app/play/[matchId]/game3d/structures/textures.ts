@@ -10,11 +10,17 @@ import {
   UnsignedByteType,
 } from 'three';
 import colorStrip from './textures/color.webp';
+import colorHalf from './textures/color-half.webp';
 import surfaceStrip from './textures/surface.jpg';
+import surfaceHalf from './textures/surface-half.jpg';
 import { LAYER, LAYER_COUNT, PHOTO_LAYERS, SHADE_SIZE, STENCIL_ROWS, type Stencil } from './kit';
 
+/** Photographed colours and surfaces, a strip each. A phone gets them at half size: 0.3 MB in place of 1.4 MB (scripts/buildLightWalls.ts). */
+const PHONE = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+const [COLOR_URL, SURFACE_URL] = (PHONE ? [colorHalf, surfaceHalf] : [colorStrip, surfaceStrip]).map((picture) => picture.src);
+
 /** What SurfaceTextures reads (ModuleExports.pictures). */
-export const PICTURES: readonly string[] = [colorStrip.src, surfaceStrip.src];
+export const PICTURES: readonly string[] = [COLOR_URL, SURFACE_URL];
 
 const SIZE = 512;
 /** Mean linear value every photo is normalised to; the shader divides by it so that a tint is the real colour. */
@@ -116,7 +122,7 @@ async function strip(src: string): Promise<Uint8ClampedArray> {
   image.src = src;
   await image.decode();
   const g = context(SIZE, SIZE * PHOTO_LAYERS);
-  g.drawImage(image, 0, 0);
+  g.drawImage(image, 0, 0, SIZE, SIZE * PHOTO_LAYERS);
   return g.getImageData(0, 0, SIZE, SIZE * PHOTO_LAYERS).data;
 }
 
@@ -150,7 +156,7 @@ export class SurfaceTextures {
   /** Until the photos arrive, and if they never do, surfaces are plain paint. */
   private async load(c: Uint8Array, s: Uint8Array): Promise<void> {
     try {
-      const [color, surface] = await Promise.all([strip(colorStrip.src), strip(surfaceStrip.src)]);
+      const [color, surface] = await Promise.all([strip(COLOR_URL), strip(SURFACE_URL)]);
       if (this.disposed) return;
       c.set(color);
       s.set(surface);

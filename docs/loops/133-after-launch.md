@@ -105,3 +105,7 @@ Prompt: over the globe the whole HUD folds away, and with it pause, sound, the m
 ### 155 Send before you buy
 Prompt: the lit step of the Air chair says "Buy 6 drones: the store is empty" while 27 drones stand loaded. With two full lots ready the store can wait: they go first. The check says exactly that sentence on the old code. "Ready in 408 s" is
 "Ready in 6:48".
+
+### 156 Half the walls for a phone
+Prompt: with the land at half size the largest download of a phone's battle is the surfaces of the buildings, 1.4 MB. Half size for a phone, 324 KB: the colours as WebP, the slopes as JPEG with full colour, as WebP blurs its three channels
+into each other. A base beside itself: no difference to see.
