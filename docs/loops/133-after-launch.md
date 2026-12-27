@@ -1,0 +1,19 @@
+# Loops 133-162: polish after the launch
+
+The owner, on 2026-12-28, the day the game went public: "do 30 loops of polishing and improvement, find gaps or issues, you will do the prompts as well. After each round commit it separately."
+
+Four scouts looked first: a newcomer on a desktop, a player with a phone, an attacker, and one who measured loading and accessibility. Each loop below starts from something one of them saw, or from
+what [README.md](README.md) says is still weak.
+
+## Rules for every loop
+- One gap, one commit. See it first (a command, a picture or a number), then change it, then see it again the same way.
+- `CLAUDE.md` and [00-contract.md](00-contract.md) hold. No change of the simulation without a new `SIM_VERSION`; none of the wire format without a new `PROTOCOL_VERSION`.
+- A mistake that a check could have caught gets the check.
+- Keep the tone neutral, the words short, the first load small, and 60 frames a second.
+- If the gap turns out not to exist, say so here and take the next one.
+
+## The loops
+
+### 133 The relay stops and refuses like a grown-up
+Prompt: a deploy kills the relay in 3 ms and every player's line breaks without a word (close code 1006). A connection that never asks for anything is not counted and stays for a minute or more.
+Say goodbye on SIGTERM and SIGINT (1012, service restart), then end within a second. Give a connection 5 seconds to say what it wants. Prove both against a relay process, not a mock.

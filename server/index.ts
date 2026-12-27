@@ -35,12 +35,17 @@ const SEAT_SWEEP_MS = 1000;
  */
 const MAX_PAYLOAD_BYTES = 16 * 1024;
 
+/** The limits below count a connection once it asks for the upgrade. One that has not asked by then is closed. */
+const ASK_WITHIN_MS = 5000;
+/** For the goodbye to reach everybody before the process ends. The host kills it after 5 s (fly.toml). */
+const GOODBYE_MS = 1000;
+
 const relay = createRelay({ minPlayers: MIN_PLAYERS });
 /** Per-address socket cap and new-connection rate (server/address.ts). */
 const limiter = createConnectionLimiter();
 const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD_BYTES });
 /** Plain HTTP gets 426 (as ws's own server did); WebSocket upgrades are admitted below. */
-const server = createServer((_req, res) => {
+const server = createServer({ headersTimeout: ASK_WITHIN_MS, requestTimeout: ASK_WITHIN_MS, connectionsCheckingInterval: 1000 }, (_req, res) => {
   res.writeHead(426, { 'Content-Type': 'text/plain' });
   res.end('Upgrade Required');
 });
@@ -110,5 +115,18 @@ server.on('close', () => {
   relay.dispose();
 });
 server.listen(PORT);
+
+/** A deploy or a restart: every page hears why its line ends, and takes its seat back or says that the battle is over. */
+let stopping = false;
+function stop(signal: string): void {
+  if (stopping) return;
+  stopping = true;
+  console.log(`[relay] ${signal}: closing ${wss.clients.size} connections`);
+  server.close();
+  for (const ws of wss.clients) ws.close(1012, 'service restart');
+  setTimeout(() => process.exit(0), GOODBYE_MS);
+}
+process.on('SIGTERM', stop);
+process.on('SIGINT', stop);
 
 console.log(`[relay] listening on ws://localhost:${PORT} (protocol v${PROTOCOL_VERSION}, ${TICK_RATE_HZ} Hz)`);
