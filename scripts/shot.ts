@@ -4,6 +4,9 @@
  *   npm run shot -- '/dev3d?module=units&map=irn&view=third&t=12' out.png
  *     --size=1600x900   viewport in CSS pixels
  *     --wait=0          extra ms between ready (and --eval) and the picture
+ *     --do=STEP         what a player does once the page is ready; may be given many times, done in order:
+ *                         click:NAME (a button, link, tab or choice by its accessible name), key:KeyB (hold:KeyW:2000 = held for 2 s),
+ *                         type:words, wait:ms, see:TEXT and gone:TEXT (fail when it is not so within 15 s)
  *     --eval=js         runs in the page once it is ready; its value is printed (window.__world, window.__battle)
  *
  * Uses the dev server on port 3100, shared by everyone on this machine, and starts it when nothing
@@ -13,7 +16,7 @@
  */
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { chromium, type Browser } from 'playwright-core';
+import { chromium, type Browser, type Page } from 'playwright-core';
 import { GPU_ARGS, ORIGIN, ensureServer, ignoreHotUpdates, sleep } from './devServer';
 import { acquireLock } from './processLock';
 
@@ -26,8 +29,38 @@ const flag = (name: string) => {
   return arg?.slice(name.length + 3);
 };
 
+const STEP_MS = 15_000;
+const STEPS: Readonly<Record<string, (page: Page, what: string) => Promise<void>>> = {
+  click: async (page, name) => {
+    // The exact name wins; a button's name often goes on ("Play", then what will be played), so its start is enough.
+    const named = (exact: boolean) => {
+      const start = new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i');
+      const [button, ...others] = (['button', 'link', 'tab', 'radio', 'menuitem'] as const).map((role) => page.getByRole(role, { name: exact ? name : start, exact }));
+      return others.reduce((all, one) => all.or(one), button).filter({ visible: true });
+    };
+    await named(false).first().waitFor({ timeout: STEP_MS });
+    await ((await named(true).count()) > 0 ? named(true) : named(false)).first().click({ timeout: STEP_MS });
+  },
+  key: (page, key) => page.keyboard.press(key),
+  hold: async (page, what) => {
+    const [key, ms] = what.split(':');
+    await page.keyboard.down(key);
+    await page.waitForTimeout(Number(ms) || 1000);
+    await page.keyboard.up(key);
+  },
+  type: (page, words) => page.keyboard.type(words),
+  wait: (page, ms) => page.waitForTimeout(Number(ms)),
+  see: (page, text) => page.getByText(text).filter({ visible: true }).first().waitFor({ timeout: STEP_MS }),
+  gone: (page, text) => page.getByText(text).filter({ visible: true }).first().waitFor({ state: 'detached', timeout: STEP_MS }),
+};
+const steps = process.argv.filter((a) => a.startsWith('--do=')).map((a) => {
+  const [, kind, what] = /^--do=(\w+):([\s\S]*)$/.exec(a) ?? [];
+  if (!(kind in STEPS)) usage(`${a}: a step is one of ${Object.keys(STEPS).join(', ')}, then a colon`);
+  return { kind, what };
+});
+
 function usage(message: string): never {
-  console.error(`${message}\nusage: npm run shot -- <url path> <out.png> [--size=WxH] [--wait=ms] [--eval=js]`);
+  console.error(`${message}\nusage: npm run shot -- <url path> <out.png> [--size=WxH] [--wait=ms] [--do=step]... [--eval=js]`);
   process.exit(2);
 }
 
@@ -49,6 +82,10 @@ async function shoot(browser: Browser, url: string, out: string, size: { width: 
     else await page.waitForLoadState('networkidle', { timeout: TIMEOUT_MS });
     const failed = await page.evaluate<string | undefined>('window.__error');
     if (failed) throw new Error(failed);
+    for (const { kind, what } of steps) {
+      await STEPS[kind](page, what);
+      console.log(`did ${kind}: ${what}`);
+    }
     const js = flag('eval');
     if (js) console.log('eval:', JSON.stringify(await page.evaluate(js)));
     await page.waitForTimeout(Math.max(Number(flag('wait') ?? 0), workbench ? STATS_MS : 0));
@@ -78,10 +115,11 @@ async function main(): Promise<void> {
   await ensureServer();
   let browser: Browser | null = null;
   // A hung page or browser never holds the slot: kill the browser, then leave.
+  const limit = TIMEOUT_MS + wait + steps.reduce((ms, { kind, what }) => ms + STEP_MS + (Number(kind === 'hold' ? what.split(':')[1] : kind === 'wait' ? what : 0) || 0), 0);
   const guard = setTimeout(() => {
-    console.error(`gave up after ${TIMEOUT_MS / 1000} s`);
+    console.error(`gave up after ${limit / 1000} s`);
     void Promise.race([browser?.close(), sleep(3000)]).finally(() => process.exit(1));
-  }, TIMEOUT_MS + wait);
+  }, limit);
   let ok = false;
   try {
     browser = await chromium.launch({ channel: 'chrome', headless: true, args: GPU_ARGS });
