@@ -8,18 +8,39 @@ import MotionBinder from "./shell/MotionBinder";
 import UsageStats from "./shell/UsageStats";
 import { MENU_BOOT_SCRIPT } from "./menu/boot";
 import { PROFILE_KEY } from "@/lib/profile";
+import { SITE_NAME } from "@/lib/pageMetadata";
+import { DESCRIPTION, PREVIEW } from "@/lib/preview";
 import { SITE_URL } from "@/lib/siteUrl";
 import { geistMono, geistSans } from "./fonts";
 import { menuFont } from "./menu/font";
 
-const DESCRIPTION = "Real-time strategy in the browser: pick a nation, build a base, outmaneuver your rivals.";
+const TITLE = "New World Order Battlefield: free 3D war strategy game in your browser";
+/** For search engines: what this is, in their own words (schema.org). */
+const ABOUT = {
+  "@context": "https://schema.org",
+  "@type": "VideoGame",
+  name: SITE_NAME,
+  url: SITE_URL,
+  description: DESCRIPTION,
+  image: new URL(PREVIEW.url, SITE_URL).href,
+  genre: ["Real-time strategy", "War game"],
+  gamePlatform: "Web browser",
+  applicationCategory: "Game",
+  operatingSystem: "Any",
+  playMode: ["SinglePlayer", "MultiPlayer", "CoOp"],
+  isAccessibleForFree: true,
+  license: "https://opensource.org/license/mit",
+  offers: { "@type": "Offer", price: 0, priceCurrency: "USD" },
+};
 
 export const metadata: Metadata = {
   // Absolute URLs for the link previews (invite links pasted into chat apps unfurl with an image).
   metadataBase: new URL(SITE_URL),
-  title: { default: "New World Order Battlefield", template: "%s · New World Order Battlefield" },
+  title: { default: TITLE, template: `%s · ${SITE_NAME}` },
+  // Of every page its own address, without what follows the "?".
+  alternates: { canonical: "./" },
   description: DESCRIPTION,
-  openGraph: { siteName: "New World Order Battlefield", type: "website", title: "New World Order Battlefield", description: DESCRIPTION },
+  openGraph: { siteName: SITE_NAME, type: "website", url: "./", title: TITLE, description: DESCRIPTION, images: [PREVIEW] },
   twitter: { card: "summary_large_image" },
 };
 
@@ -42,6 +63,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: `${MOTION_BOOT_SCRIPT};${MENU_BOOT_SCRIPT}` }} />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ABOUT) }} />
       </head>
       <body className="min-h-full flex flex-col">
         {children}

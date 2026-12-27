@@ -830,7 +830,9 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const r = robots();
   const rule = Array.isArray(r.rules) ? r.rules[0] : r.rules;
   const dis = ([] as string[]).concat(rule.disallow ?? []);
-  check(['/join/', '/play/', '/lobby'].every((d) => dis.includes(d)), `robots: disallows ${dis.join(', ')}`);
+  check(['/play/', '/lobby'].every((d) => dis.includes(d)), `robots: disallows ${dis.join(', ')}`);
+  // Chats read an invitation for its preview; that it is not listed is said by the page, which a crawler must be let in to read.
+  check(!dis.includes('/join/') && /robots: \{ index: false/.test(read('join', '[code]', 'page.tsx')), 'robots: invitations can be previewed, and ask not to be listed');
   check(sitemap().every((e) => !/\/(join|lobby)|\/play\//.test(new URL(e.url).pathname)), 'sitemap: no room pages');
   for (const page of [['join', '[code]', 'page.tsx'], ['play', '[matchId]', 'page.tsx'], ['lobby', 'page.tsx']]) {
     check(/robots: \{ index: false, follow: false \}/.test(read(...page)), `noindex: ${page.join('/')}`);

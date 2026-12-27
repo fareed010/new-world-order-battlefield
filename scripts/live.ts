@@ -11,6 +11,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import type { ClientMessage, ServerMessage } from '../src/shared/types';
+import { PREVIEW } from '../src/lib/preview';
 import { GPU_ARGS, sleep } from './devServer';
 import { Hashes, check, until } from './onlineLine';
 import { acquireLock } from './processLock';
@@ -74,7 +75,7 @@ async function main(): Promise<void> {
     check(front?.status() === 200, `${SITE} answers ${front?.status()}`);
     const answered = front?.headers() ?? {};
     for (const [key, part] of SAFE_HEADERS) check(answered[key]?.includes(part) ?? false, `the site answers without ${key}: ${part}`);
-    for (const file of ['/audio/music/menu_lobby_loop.mp3', '/robots.txt', '/opengraph-image']) check(await a.page.evaluate(async (f) => (await fetch(f)).ok, file), `${file} is missing`);
+    for (const file of ['/audio/music/menu_lobby_loop.mp3', '/robots.txt', PREVIEW.url]) check(await a.page.evaluate(async (f) => (await fetch(f)).ok, file), `${file} is missing`);
     await a.shot('front');
 
     await a.page.goto(`${SITE}/play`, { waitUntil: 'domcontentloaded' });

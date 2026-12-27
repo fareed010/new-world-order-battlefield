@@ -29,3 +29,8 @@ game never uses. Nothing the game loads may break. Check the configuration in `c
 ### 136 The second visit does not ask for every sound again
 Prompt: the 82 sound files, the sprites and the effects answer `max-age=0`: a returning player's browser asks for each again before it plays. Keep them as the terrain is kept: a day, then the old copy while a newer one is
 fetched. A check reads `public/`, so that the next folder is not forgotten.
+
+### 137 A link to the game shows the game
+Prompt: paste the address into a chat and search for it. The preview is a plain diamond, the page's title only the name, and nothing says that it is free, in the browser, or what one does. Invitations show no preview where the crawler
+obeys `robots.txt`. Make the preview from the menu's own picture and logo, small enough for every chat; give each page its own address for search engines, the game a description they understand, and let invitations be previewed while
+they stay unlisted.

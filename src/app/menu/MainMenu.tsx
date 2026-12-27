@@ -14,6 +14,7 @@ import { CAMPAIGN } from '@/config/campaign';
 import { getCountry } from '@/config/countries';
 import { wonCount } from '@/lib/campaign';
 import { CRISES } from '@/lib/crisis';
+import { DESCRIPTION } from '@/lib/preview';
 import { cancelQuickPlay, isBusy, playVsAiUrl, quickPlayStore } from '@/lib/quickPlay';
 import { menuSeen, type PanelId } from './boot';
 import CampaignPanel from './CampaignPanel';
@@ -130,6 +131,7 @@ export default function MainMenu() {
           <Logo />
           <span className="sr-only">New World Order Battlefield</span>
         </h1>
+        <p className="sr-only">{DESCRIPTION}</p>
         <Plate />
         <nav aria-label="Main menu" data-column className="menu-list" inert={stage === 'title'}>
           {FIRST === 'crisis' && (
