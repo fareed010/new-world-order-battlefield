@@ -14,6 +14,7 @@ import type { ClientMessage, ServerMessage } from '../src/shared/types';
 import { GPU_ARGS, sleep } from './devServer';
 import { Hashes, check, until } from './onlineLine';
 import { acquireLock } from './processLock';
+import { SAFE_HEADERS } from './siteHeaders';
 
 const flag = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const SITE = (flag('site') ?? 'https://newworldorderbattlefield.com').replace(/\/$/, '');
@@ -71,6 +72,8 @@ async function main(): Promise<void> {
     all.push(a, b);
     const front = await a.page.goto(SITE, { waitUntil: 'domcontentloaded' });
     check(front?.status() === 200, `${SITE} answers ${front?.status()}`);
+    const answered = front?.headers() ?? {};
+    for (const [key, part] of SAFE_HEADERS) check(answered[key]?.includes(part) ?? false, `the site answers without ${key}: ${part}`);
     for (const file of ['/audio/music/menu_lobby_loop.mp3', '/robots.txt', '/opengraph-image']) check(await a.page.evaluate(async (f) => (await fetch(f)).ok, file), `${file} is missing`);
     await a.shot('front');
 

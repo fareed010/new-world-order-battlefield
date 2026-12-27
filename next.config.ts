@@ -19,7 +19,17 @@ const nextConfig: NextConfig = {
   // and look for a newer one in the background.
   async headers() {
     const kept = [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=2592000" }];
+    // Nobody puts the game in a frame of their own page and has a player click through it; a file is only what it says it is;
+    // other sites do not learn a room code from the address; and the game never asks for these devices.
+    const safe = [
+      { key: "Content-Security-Policy", value: "frame-ancestors 'self'; base-uri 'self'; object-src 'none'" },
+      { key: "X-Frame-Options", value: "SAMEORIGIN" },
+      { key: "X-Content-Type-Options", value: "nosniff" },
+      { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+      { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()" },
+    ];
     return [
+      { source: "/:path*", headers: safe },
       { source: "/terrain/:file*", headers: kept },
       { source: "/geo/:file*", headers: kept },
       { source: "/menu/:file*", headers: kept },

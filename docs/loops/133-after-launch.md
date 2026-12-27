@@ -21,3 +21,7 @@ Say goodbye on SIGTERM and SIGINT (1012, service restart), then end within a sec
 ### 134 Room for everybody the relay can carry
 Prompt: measure what an idle player costs the relay in memory. Compare it with the machine (512 MB), the relay's own limit and the limit in `fly.toml`, and make the three agree. The relay's limit must be reached
 first, as it answers. Measured: 6000 players 145 MB; Fly.io turned people away at 1000. A check compares the two numbers.
+
+### 135 The site's pages cannot be framed or misread
+Prompt: look at the response headers of the public site. Only HTTPS is enforced. Forbid other sites to frame the game, stop browsers guessing file types, keep room codes out of referrers, and refuse devices the
+game never uses. Nothing the game loads may break. Check the configuration in `check:all`, and the real answer in `test:live`.
