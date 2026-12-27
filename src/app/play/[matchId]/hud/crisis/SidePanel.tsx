@@ -5,7 +5,7 @@ import type { CrisisDesk } from '../../game/theatre/desk';
 import type { Panel, Row, RowAct } from '../../game/theatre/panels';
 import { Figure, HudButton, HudFact, HudLabel, Meter, PANEL } from '../ui';
 
-function Line({ row, touch, run, onPress }: { row: Row; touch: boolean; run: (a: RowAct) => void; onPress: (() => void) | null }) {
+function Line({ row, touch, run, onPress, onLight }: { row: Row; touch: boolean; run: (a: RowAct) => void; onPress: (() => void) | null; /** Its mark on the map is lit while the pointer or the focus is on it. */ onLight: (on: boolean) => void }) {
   const name = (
     <>
       {row.chair !== undefined && <ChairSeal chair={row.chair} size={18} className={row.tone === 'main' ? 'text-[var(--cta)]' : 'text-[var(--text-muted)]'} />}
@@ -35,7 +35,7 @@ function Line({ row, touch, run, onPress }: { row: Row; touch: boolean; run: (a:
   return (
     <li className="border-t border-[var(--wash-hover)] py-1.5 first:border-t-0">
       {onPress ? (
-        <button type="button" onClick={onPress} className={`${box} hover:bg-[var(--wash)] ${touch ? 'min-h-11' : 'min-h-8'}`}>
+        <button type="button" onClick={onPress} onPointerEnter={() => onLight(true)} onPointerLeave={() => onLight(false)} onFocus={() => onLight(true)} onBlur={() => onLight(false)} className={`${box} hover:bg-[var(--wash)] ${touch ? 'min-h-11' : 'min-h-8'}`}>
           {name}
         </button>
       ) : (
@@ -79,6 +79,7 @@ export default function SidePanel({ panel, desk, touch, onChange }: { panel: Pan
             row={row}
             touch={touch}
             run={run}
+            onLight={(on) => desk.light(on ? (row.at ?? null) : null)}
             onPress={
               row.at
                 ? () => desk.pressRow(row.at, row.ids, touch) : null

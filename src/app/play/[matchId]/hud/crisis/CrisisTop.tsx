@@ -92,7 +92,7 @@ const ROW = 'hud-note flex w-full items-center gap-2 text-left pointer-coarse:mi
  * What is on its way, to the own side and from it: what, how many, where and how soon; and what became of the last own strikes. A
  * press goes there. `most`: a phone has room for so many, the last of them with how many more there are.
  */
-export function Incoming({ crisis, most, watching = null, onGo }: { crisis: CrisisHud; most?: number; watching?: Spot; onGo: (at: { x: number; y: number }) => void }) {
+export function Incoming({ crisis, most, watching = null, onGo, onAim }: { crisis: CrisisHud; most?: number; watching?: Spot; /** What a scout found becomes the target. */ onAim: (report: number) => void; onGo: (at: { x: number; y: number }) => void }) {
   const { lines, more } = linesOf(crisis, most, watching);
   if (!lines.length) return null;
   return (
@@ -100,17 +100,18 @@ export function Incoming({ crisis, most, watching = null, onGo }: { crisis: Cris
       {lines.map((l, i) => {
         const rest = more > 0 && i === lines.length - 1 && <HudFact className="shrink-0">+{more} more</HudFact>;
         if (l.kind === 'report') {
-          const { id, text, tone, at } = l.report;
+          const { id, text, tone, at, aim } = l.report;
           const body = (
             <>
               <span className="min-w-0 flex-1 text-balance text-[var(--text-strong)]">{text}</span>
+              {aim && <HudLabel className="shrink-0 text-[var(--cta)]">{aim}</HudLabel>}
               {rest}
             </>
           );
           return (
             <li key={`r${id}`}>
               {at ? (
-                <button type="button" onClick={() => onGo(at)} className={ROW} style={edge(`var(--${tone})`)}>
+                <button type="button" onClick={() => (aim ? onAim(id) : onGo(at))} className={ROW} style={edge(`var(--${tone})`)}>
                   {body}
                 </button>
               ) : (

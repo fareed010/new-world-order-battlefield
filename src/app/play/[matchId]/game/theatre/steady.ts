@@ -7,6 +7,8 @@ import { nextStep, type Aimed, type NextStep } from './nextStep';
 import { refusal, type Crisis } from './view';
 
 const HOLD_TICKS = 160;
+/** So long an order may take until the match has it: the step it came from is not held on meanwhile. */
+const TAKEN_TICKS = 40;
 
 const commandOf = (s: NextStep) => (s.act.do === 'command' ? s.act.cmds[0] : null);
 const aimedAt = (s: NextStep): Aimed | null => {
@@ -28,6 +30,7 @@ export class SteadyStep {
   /** What a chair saves for stays the same until it has it. */
   private goal: { chair: number; card: string } | null = null;
   private held: { step: NextStep; key: string; chair: number; since: number } | null = null;
+  private taken: { key: string; tick: number } | null = null;
 
   next(c: Crisis): NextStep | null {
     const { held } = this;
@@ -35,6 +38,10 @@ export class SteadyStep {
     const fresh = nextStep(c, hold && aimedAt(hold.step), this.goal?.chair === c.chair ? this.goal.card : null);
     if (fresh?.wait && fresh.card) this.goal = { chair: c.chair, card: fresh.card };
     const key = fresh && keyOf(fresh);
+    if (this.taken && c.view.tick - this.taken.tick < TAKEN_TICKS && key === this.taken.key) {
+      this.held = null;
+      return fresh;
+    }
     if (held && fresh && key === held.key && held.chair === c.chair) {
       held.step = fresh;
       return fresh;
@@ -45,7 +52,8 @@ export class SteadyStep {
   }
 
   /** It was taken: the next may be another. */
-  done(): void {
+  done(c: Crisis | null): void {
+    this.taken = this.held && c && { key: this.held.key, tick: c.view.tick };
     if (!this.held?.step.wait && this.held?.step.card === this.goal?.card) this.goal = null;
     this.held = null;
   }

@@ -1231,7 +1231,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
 
           {narrow && hud.crisis && !finished && (
             <div data-keep className="flex w-full max-w-[28rem] flex-col gap-1" onPointerUp={refocusBattlefield}>
-              <Incoming crisis={hud.crisis} most={hud.watching || sideways || hud.crisis.asked.length > 0 ? 1 : 2} watching={hud.watching} onGo={goToTile} />
+              <Incoming crisis={hud.crisis} most={hud.watching || sideways || hud.crisis.asked.length > 0 ? 1 : 2} watching={hud.watching} onGo={goToTile} onAim={(id) => ctrl.crisis?.aimReport(id)} />
               {!hud.watching && <Asked crisis={hud.crisis} most={1} onGo={goToTile} onChair={(chair) => ctrl.crisis?.setChair(chair)} />}
             </div>
           )}

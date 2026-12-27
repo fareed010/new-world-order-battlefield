@@ -23,6 +23,7 @@ import { chairTitle, countOf, crisisFor, heldChairs, middleOf, money, nameOf, pl
 import { ASK_WORDS, aimWords } from './words';
 import { aimNow } from './aimNow';
 import { ATTACKS, HostWatch, StrikeWatch, type BestStrike, type Report } from './strikes';
+import { MarchWatch, ScoutWatch } from './fieldReports';
 
 /** Somebody is removed by a second press within this time. */
 const REMOVE_AGAIN_MS = 6_000;
@@ -77,6 +78,9 @@ export interface LineHud {
   foe?: number;
   bornMs: number;
 }
+/** The troops under way are looked after twice a second. */
+const MARCH_LOOK_TICKS = 10;
+
 export interface CrisisHud {
   side: 0 | 1;
   countries: readonly [string, string];
@@ -101,7 +105,7 @@ export interface CrisisHud {
   /** The own side's strikes in the air: his own that can be watched, then the next to arrive. `watch`: Space follows it down. */
   outgoing: { id: number; what: string; place: string; seconds: number; at: TilePos; watch: boolean }[];
   /** What became of the last own strikes, and what changed next door: the newest last, each for some seconds. */
-  reports: { id: number; text: string; tone: Report['tone']; at: TilePos | null; /** What became of an own strike. */ ofStrike: boolean }[];
+  reports: { id: number; text: string; tone: Report['tone']; at: TilePos | null; /** What became of an own strike. */ ofStrike: boolean; /** What a press does beyond going there: "Aim", or "Ask Air" for a chair without weapons. */ aim: string | null }[];
   /** A war aim was reached. */
   banner: { id: number; title: string; text: string; good: boolean } | null;
   /** A bot sits in the chair this person was silent in for too long. */
@@ -234,7 +238,7 @@ export class CrisisDesk {
     if (this.lost) return this.takeBack();
     const c = this.now();
     const s = c && this.steady.next(c);
-    this.steady.done();
+    this.steady.done(c);
     if (s?.wait) this.host.notice(`Nothing to order this second. ${s.text}`);
     else if (s) this.run(s.act);
     else this.host.notice('Nothing needs you this second: watch the front');
@@ -323,6 +327,9 @@ export class CrisisDesk {
         const sent = act.cmds.every((cmd) => {
           if (!this.host.issue(cmd)) return false;
           if (c) this.strikesOut.order(c, cmd);
+          if (c) this.scouts.order(c, cmd);
+          const march = c && this.marches.order(c, cmd);
+          if (march) this.host.notice(march);
           if (c && cmd.type === 'ASK_CHAIR') this.asksOut.sent(c, cmd);
           return true;
         });
@@ -388,6 +395,14 @@ export class CrisisDesk {
     return this.panel;
   }
 
+  /** The place of the row under the pointer: its mark on the map is lit. */
+  private lit: TilePos | null = null;
+  light(at: TilePos | null): void {
+    this.lit = at;
+  }
+  get litPlace(): TilePos | null {
+    return this.panel ? this.lit : null;
+  }
   /** A press on a row: with a weapon armed it is the target, else the view goes there. */
   pressRow(at: TilePos | undefined, ids: readonly number[] | undefined, touch: boolean): void {
     if (!at) return;
@@ -461,8 +476,8 @@ export class CrisisDesk {
       else if ((roles & this.chair) === 0) this.sit(firstOffered(roles));
     }
     const news = sim.getTheatreNews(this.heardTick);
-    const watched = this.strikesOut.busy || this.hosts.waiting || news.length > 0 ? this.now() : null;
-    const reports = watched ? [...this.strikesOut.step(watched, news), ...this.hosts.step(watched, news)] : [];
+    const watched = this.strikesOut.busy || this.scouts.busy || (this.marches.busy && tick % MARCH_LOOK_TICKS === 0) || this.hosts.waiting || news.length > 0 ? this.now() : null;
+    const reports = watched ? [...this.strikesOut.step(watched, news), ...this.hosts.step(watched, news), ...this.scouts.step(watched), ...this.marches.step(watched)] : [];
     if (!quiet) for (const r of reports) this.report(r);
     this.look(news, tick, quiet);
     if (!news.length) return;
@@ -498,6 +513,8 @@ export class CrisisDesk {
   }
 
   private readonly strikesOut = new StrikeWatch();
+  private readonly scouts = new ScoutWatch();
+  private readonly marches = new MarchWatch();
   private readonly hosts = new HostWatch();
   private readonly reports: (Report & { id: number; bornMs: number })[] = [];
   private banner: (NonNullable<CrisisHud['banner']> & { bornMs: number }) | null = null;
@@ -657,6 +674,34 @@ export class CrisisDesk {
       .map((g, i) => ({ watch: own && i === 0 && soon(g, his(g)) && (!mine.length || his(g)), id: g.id, what: countOf(g.count, g.kind), place: g.goal, seconds: secondsOf(g.end - tick), at: g.at }));
   }
 
+  /** Strikes and marches under way: two lines, one of them for the troops while there are any. */
+  private outgoing(c: Crisis): CrisisHud['outgoing'] {
+    const marches = this.marches.lines(c).slice(-1).map(({ id, what, place, seconds, at }) => ({ id, what, place, seconds, at, watch: false }));
+    return [...this.strikes(c, true, 2 - marches.length), ...marches];
+  }
+  /** The ways of the troops this person sent, for the map. */
+  get routes(): readonly { from: TilePos; to: TilePos }[] {
+    const c = this.marches.busy ? this.now() : null;
+    return c ? this.marches.lines(c).map(({ at, to }) => ({ from: at, to })) : [];
+  }
+
+  private weaponCard(c: Crisis) {
+    return CHAIR_DECKS[this.chair]?.find((q) => q.aim?.flight && ATTACKS.includes(q.aim.flight) && q.off(c) === null) ?? null;
+  }
+  private asksAir(c: Crisis, at: TilePos | null): boolean {
+    return at !== null && (this.roles & CHAIR_AIR) === 0 && c.sim.askRefusal(c.seatId, { chair: CHAIR_AIR, ask: 'strike' }) === null;
+  }
+  /** A press on what a scout found: it is the target of the first weapon that is ready, or Air is asked to strike it. */
+  aimReport(id: number): void {
+    const at = this.reports.find((r) => r.id === id && r.target)?.at;
+    const c = this.now();
+    if (!at || !c) return;
+    this.host.goTo(at);
+    const card = this.weaponCard(c);
+    if (card) this.run({ do: 'arm', card: card.id, at });
+    else if (this.asksAir(c, at)) this.run({ do: 'command', cmds: [{ type: 'ASK_CHAIR', chair: CHAIR_AIR, ask: 'strike', target: at }], said: `Asked Air to strike ${withThe(placeName(c, at))}` });
+  }
+
   /** The order of the open list, kept while it is open: a row never moves away under the pointer. */
   private rows: { key: string; ids: string[] } = { key: '', ids: [] };
   private inOrder(p: Panel): Panel {
@@ -695,8 +740,8 @@ export class CrisisDesk {
       next: next && { text: next.text, wait: next.wait === true },
       armed: this.armedHud(c),
       incoming: this.strikes(c, false, 3),
-      outgoing: this.strikes(c, true, 2),
-      reports: this.reports.filter((r) => now - r.bornMs < REPORT_MS).map(({ id, text, tone, at, about }) => ({ id, text, tone, at, ofStrike: about !== undefined })),
+      outgoing: this.outgoing(c),
+      reports: this.reports.filter((r) => now - r.bornMs < REPORT_MS).map(({ id, text, tone, at, about, target }) => ({ id, text, tone, at, ofStrike: about !== undefined && !about.startsWith('march'), aim: target ? (this.weaponCard(c) ? 'Aim' : this.asksAir(c, at) ? 'Ask Air' : null) : null })),
       banner: this.banner && now - this.banner.bornMs < BANNER_MS ? this.banner : null,
       gone: this.chair || !this.lost ? null : heldChairs(this.lost).map(chairTitle).join(', '),
       behind: this.behind,

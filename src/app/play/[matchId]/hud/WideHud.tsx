@@ -120,7 +120,7 @@ export default function WideHud({
         // What is on its way comes first and the notice stands under it, however many lines there are. On the map of the theatre they keep to the side, in a narrow window under the buttons of the views.
         <div className={`absolute top-[72px] flex w-[min(420px,34vw)] flex-col gap-1.5 ${hud.view?.kind === 'globe' ? 'right-3 max-[1159px]:top-[118px]' : 'left-1/2 -translate-x-1/2'}`}>
           <HudErrorBoundary>
-            <Incoming crisis={hud.crisis} watching={hud.watching} onGo={(at) => ctrl.lookAt(at)} />
+            <Incoming crisis={hud.crisis} watching={hud.watching} onGo={(at) => ctrl.lookAt(at)} onAim={(id) => ctrl.crisis?.aimReport(id)} />
             <Asked crisis={hud.crisis} onGo={(at) => ctrl.lookAt(at)} onChair={(chair) => ctrl.crisis?.setChair(chair)} />
           </HudErrorBoundary>
           {notice('w-full')}

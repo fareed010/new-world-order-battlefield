@@ -22,6 +22,7 @@ import { HostWatch, StrikeWatch } from '../strikes';
 import { nextStep, targetsOf } from '../nextStep';
 import { planAttack } from '../preview';
 import { movedShares, panelOf } from '../panels';
+import { MarchWatch, seenAt } from '../fieldReports';
 import { crisisFor, foeWords, listName, middleOf, withThe } from '../view';
 import { GREAT_LOSS, WillToll } from '../toll';
 import { AIM_WORDS, CAUSE_WORDS, WHEEL_PHRASES, aimWords } from '../words';
@@ -465,6 +466,40 @@ for (const side of [0, 1] as const)
   const { units } = c.sim.findPlayer(c.nationId)!.techTree;
   const said = weakText('Destroyers', 'Submarines', hunters(units, 'heavy', 25) ?? '');
   check(/^Weak matchup: Destroyers barely scratch Submarines[.] Missile boats/.test(said) && !/tank/.test(said), `against a submarine: ${said}`);
+}
+
+// A step that was taken is not held on: the button shows the next one as soon as the match has the order.
+{
+  const t = table(1, CHAIR_GROUND);
+  t.run(60);
+  const first = t.desk.hud()?.next?.text;
+  t.desk.doNext();
+  t.desk.hud();
+  t.run(5);
+  t.desk.hud();
+  t.run(5);
+  check(first && t.desk.hud()?.next?.text !== first, `the lit step after its press: ${first} / ${t.desk.hud()?.next?.text}`);
+}
+
+// Troops that are sent have a line with their time, and a report at the end; a scout drone says what it saw.
+{
+  const t = table(1, CHAIR_GROUND);
+  t.run(40);
+  const c = t.crisis();
+  const group = c.own.filter((e) => e.kind === 'unit' && e.typeId === 'light_tank').slice(0, 4);
+  const from = { x: group[0].x >> 8, y: group[0].y >> 8 };
+  const watch = new MarchWatch();
+  check(watch.order(c, { type: 'MOVE', unitIds: group.map((e) => e.id), target: from, attackMove: false }) === null, 'a plain move is no march');
+  const said = watch.order(c, { type: 'MOVE', unitIds: group.map((e) => e.id), target: { x: from.x + 20, y: from.y }, attackMove: true });
+  check(new RegExp(`^${group.length} to .+, about \\d+ s$`).test(said ?? ''), `a march is answered: ${said}`);
+  check(watch.lines(c).length === 1 && watch.lines(c)[0].what === `${group.length} troops` && watch.step(c).length === 0, 'it stands in the list while it is under way');
+  const gone = { ...c, own: c.own.filter((e) => !group.includes(e)) };
+  check(/^Our \d+ were lost on the way to /.test(watch.step(gone)[0]?.text ?? '') && !watch.busy, 'a group that is lost is reported once');
+  const base = DEF.sites.find((s) => s.owner === DEF.sides[0].countryId) ?? DEF.sites[0];
+  const jet = (id: number, typeId: string) => ({ id, typeId, kind: 'unit', ownerId: c.foeId, x: base.x * 256, y: base.y * 256, tileW: 1, tileH: 1, hp: 100, maxHp: 100 }) as never;
+  const seen = seenAt({ ...c, foes: [jet(1, 'ballistic_launcher'), jet(2, 'heavy_tank'), jet(3, 'heavy_tank')] } as never, { x: base.x, y: base.y });
+  check(/launcher .*: 2 /.test(seen.text) && seen.target === true, `a scout says what stands there: ${seen.text}`);
+  check(!seenAt({ ...c, foes: [] } as never, { x: base.x, y: base.y }).target, 'where nothing is there is no target');
 }
 
 // A person who leaves sees how the war stood, and the terms of a deal give the will in percent.

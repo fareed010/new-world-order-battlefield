@@ -313,6 +313,7 @@ export function march(c: Crisis, troops: readonly Entity[], attacksOnly = false)
       // Any attack is worth more than any guard.
       const far = distance(from, to) + (attacks ? 0 : 1_000);
       if (far % 1_000 > MARCH_TILES || (best && far >= best.far) || !c.sim.sameGroundRegion(from, to) || !isFree(c, from, to)) return;
+      if (attacks && guards(c, from, to) > group.slice(0, MARCH_MOST).reduce((n, q) => n + worthOf(c, q), 0)) return;
       const ids = group.slice(0, attacks ? MARCH_MOST : POST_LEAST).map((q) => q.id);
       best = { text: `${attacks ? `Attack ${withThe(nameOf(c, e))} with` : `Guard ${withThe(nameOf(c, e))} with`} ${ids.length}`, order: { type: 'MOVE', unitIds: ids, target: to, attackMove: true }, far };
     };
@@ -325,6 +326,17 @@ export interface NextMarch {
   text: string;
   order: LocalCommand;
 }
+/** What a unit or an armed post puts into a fight, by its price and its health. */
+const worthOf = (c: Crisis, e: Foe): number => {
+  const def = e.kind === 'unit' ? c.sim.getUnitDef(e as Entity) : c.sim.getStructureDef(e as Entity);
+  return def?.weapon?.targets.includes('ground') ? (def.cost * e.hp) / Math.max(1, e.maxHp) : 0;
+};
+/** Everything known that would fire on troops on their way or at its end: a group that is worth less does not arrive. */
+const guards = (c: Crisis, from: TilePos, to: TilePos): number => {
+  const way = lineTiles(from, to).filter((_, i, all) => i % 4 === 0 || i === all.length - 1);
+  return c.foes.reduce((n, e) => (way.some((t) => distance(t, middleOf(e)) <= GUARD_TILES) ? n + worthOf(c, e) : n), 0);
+};
+const GUARD_TILES = 8;
 /** Whether the straight way keeps off the ground of neighbours who did not open their bases. */
 const isFree = (c: Crisis, a: TilePos, b: TilePos): boolean =>
   lineTiles(a, b).every((t) => {

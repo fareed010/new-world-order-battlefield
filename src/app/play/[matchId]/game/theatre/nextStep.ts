@@ -163,7 +163,6 @@ function teamwork(c: Crisis): NextStep | null {
  * aim. While a salvo is on its way another kind is offered to arrive with it.
  */
 function attack(c: Crisis, near: TilePos | null, hold: Aimed | null): NextStep | null {
-  const asks = near !== null;
   const { view } = c;
   const ctx = botContext(c);
   const fleet = c.chair === CHAIR_NAVY;

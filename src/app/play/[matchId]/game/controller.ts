@@ -20,6 +20,7 @@
  */
 
 import { WARHEAD_MATCHUP, type DamageClass, type UnitDefinition, type WarheadId } from '@/config/units';
+import { strokeDashed } from './dashedRoute';
 import { COUNTER_HINT, attackEffect, hunters, weakText, type AttackEffect } from './matchup';
 import { reducedMotionNow } from '@/app/shell/motion';
 import { describePassive, type ResolvedStructure } from '@/config/countries';
@@ -7490,6 +7491,7 @@ export class GameController {
 
   /** How far the armed weapon goes from where it stands: one line round all of its launchers. */
   private drawReach(ctx: CanvasRenderingContext2D): void {
+    this.drawRoutes(ctx);
     const c = this.crisis?.armedCard ? this.crisis.now() : null;
     const lines = c?.weapon ? reachLines(c, c.weapon) : [];
     if (!lines.length) return;
@@ -7521,6 +7523,37 @@ export class GameController {
       ctx.fillRect(at.x - w / 2, at.y - 11, w, 22);
       ctx.fillStyle = CTA;
       ctx.fillText('Reach', at.x, at.y + 6);
+    }
+    ctx.restore();
+  }
+
+  /** Where the troops go that this person sent, a dashed line with its end marked; and the mark of the row under the pointer. */
+  private drawRoutes(ctx: CanvasRenderingContext2D): void {
+    const routes = this.crisis?.routes ?? [];
+    const lit = this.crisis?.litPlace ?? null;
+    if (!routes.length && !lit) return;
+    ctx.save();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    for (const { from, to } of routes) {
+      const [a, b] = [gridToScreen(this.cam, from.x + 0.5, from.y + 0.5), gridToScreen(this.cam, to.x + 0.5, to.y + 0.5)];
+      for (const [width, color] of [[4.5, 'rgba(0,0,0,0.55)'], [2, READY]] as const) {
+        ctx.lineWidth = width;
+        ctx.strokeStyle = color;
+        strokeDashed(ctx, this.cam, [[a, b]], [9, 6]);
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 7, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    if (lit) {
+      const at = gridToScreen(this.cam, lit.x + 0.5, lit.y + 0.5);
+      for (const [width, color] of [[6, 'rgba(0,0,0,0.6)'], [3, CTA]] as const) {
+        ctx.lineWidth = width;
+        ctx.strokeStyle = color;
+        ctx.beginPath();
+        ctx.arc(at.x, at.y, 20, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
     ctx.restore();
   }

@@ -19,6 +19,8 @@ export interface Report {
   at: TilePos | null;
   /** The target it is about: a newer line on the same takes its place. */
   about?: string;
+  /** `at` is something that can be struck: a press aims at it. */
+  target?: boolean;
 }
 
 /** Things that hit something when they arrive. */
