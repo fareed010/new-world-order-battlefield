@@ -120,6 +120,7 @@ import { clampCamera, clearRect, focusOffset, gridToScreen, gridToWorld, homeCam
 import type { BattleView } from '../game3d/BattleView';
 import { LandingGround, canBeLifted, hasAirlift, planAirlift } from './airliftPlan';
 import { drawDriveHud, drawPadCursor, drawRideMarker, driveBoxes } from './driveHud';
+import { NARROW_QUERY } from '../hud/hudLayout';
 import { HudBoxes, type Box } from '../game3d/hudBoxes';
 import { meets } from './keepOut';
 import { CTA, HOSTILE, PLATE, READY, WARN, setFont } from './hudInk';
@@ -1384,6 +1385,7 @@ export class GameController {
           goTo: (at, ids) => this.goTo(at, ids),
           remove: (seat) => void (this.offline || getRelay().send({ type: 'KICK', seat })),
           cue: (what) => getAudio().playUi(what === 'talk' ? 'ui_talk' : 'ui_request'),
+          listBeside: () => !window.matchMedia(NARROW_QUERY).matches,
         })
       : null;
     this.memory = new FogMemory(this.localNationId);

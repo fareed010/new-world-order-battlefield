@@ -47,6 +47,8 @@ export interface DeskHost {
   remove(seatId: PlayerId): void;
   /** Somebody spoke, or somebody wants an answer. */
   cue(what: 'talk' | 'request'): void;
+  /** There is room for a list beside the map: not on a phone. */
+  listBeside?(): boolean;
 }
 
 export interface CardHud {
@@ -302,8 +304,8 @@ export class CrisisDesk {
         this.host.refuse(act.text);
         return false;
       case 'panel':
+        this.setPanel(act.panel);
         this.disarm();
-        this.panel = this.panel === act.panel ? null : act.panel;
         return true;
       case 'place':
         this.disarm();
@@ -325,6 +327,7 @@ export class CrisisDesk {
       case 'arm':
         this.armed = { id: act.card, count: this.firstCount(act.card), withId: null };
         this.tapped = act.at ?? null;
+        if (!act.at) this.showTargets();
         return true;
       case 'command': {
         const c = this.now();
@@ -365,7 +368,18 @@ export class CrisisDesk {
     const was = this.armed !== null;
     this.armed = null;
     this.tapped = null;
+    if (this.covered) this.panel = this.covered.panel;
+    this.covered = null;
     return was;
+  }
+
+  /** The list that was open before a weapon brought its targets: it comes back unless he opened or closed one himself. */
+  private covered: { panel: PanelKind | null } | null = null;
+  private showTargets(): void {
+    const kind = this.armedCard?.aim?.flight;
+    if (!kind || !ATTACKS.includes(kind) || !this.host.listBeside?.()) return;
+    this.covered ??= { panel: this.panel };
+    this.panel = 'targets';
   }
 
   /** The place under the mouse, for the line above the deck. */
@@ -408,6 +422,7 @@ export class CrisisDesk {
   }
 
   setPanel(kind: PanelKind | null): void {
+    this.covered = null;
     this.panel = this.panel === kind ? null : kind;
   }
   get openPanel(): PanelKind | null {
@@ -450,8 +465,8 @@ export class CrisisDesk {
   }
 
   private sit(chair: number): void {
-    const { panel } = this;
     this.disarm();
+    const { panel } = this;
     this.chair = chair;
     this.shown = null;
     this.jobUntil = this.host.sim.state.tick + JOB_TICKS;
