@@ -150,3 +150,6 @@ Prompt: during the attack the lit button trains Recon Buggies, as a tank is a li
 
 ### 220 An army of 45 percent
 Prompt: a newcomer who has just trained five units reads "Train about 35 more units", and the number jumps. Say how far the army is, "Army 45% ready to attack", and the next batch. The stand-in won 61 of 80 battles before and after loops 219-222.
+
+### 223 An attack has two sides
+Prompt: in an attack that razes ten buildings for nine units the notices tell only of losses. One line has both: "6 buildings destroyed, 4 units lost".

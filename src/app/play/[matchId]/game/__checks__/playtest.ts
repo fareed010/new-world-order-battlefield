@@ -39,7 +39,7 @@ import { DERRICK_ENROUTE_TEXT, DERRICK_ORDER_TEXT, derrickIncomePerMin, derrickO
 import { Simulation as DerrickSim } from '@/engine';
 import { NEUTRAL_OWNER_ID as DERRICK_NEUTRAL } from '@/engine/constants';
 import { enemySuperweaponReadyText } from '../hudText';
-import { ALERT_VISIBLE_MS, holdAlertsForPause, alertShown, alertVisibleMs, collapseAlerts, showTouchRallyHint, ATTACK_ORDER_SHORT_TEXT, ORE_LOW_SECONDS, REBUILD_ARMY_TEXT, attackCounterText, attackLostReason, shownStrength, strengthTrainCount, unitStrength, oreLeftText, type AttackKiller, rebuildArmyWhy, TOUCH_TIP_TEXT, attackWipedText, missionShortText, missionText, regroupOfferCopy, remnantLiveText, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, attackReadyUnits, enemyWornBy, GOAL_HOLD_SECONDS, heldLateGoal, nextLateGoal, DEFEND_TURRETS, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, spreadQueue, pingEdgeArrow, queuedToastText, uncommittedCredits, compassName, losingFight, withArticle } from '../hudText';
+import { ALERT_VISIBLE_MS, holdAlertsForPause, alertShown, alertVisibleMs, collapseAlerts, tellBothSides, showTouchRallyHint, ATTACK_ORDER_SHORT_TEXT, ORE_LOW_SECONDS, REBUILD_ARMY_TEXT, attackCounterText, attackLostReason, shownStrength, strengthTrainCount, unitStrength, oreLeftText, type AttackKiller, rebuildArmyWhy, TOUCH_TIP_TEXT, attackWipedText, missionShortText, missionText, regroupOfferCopy, remnantLiveText, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, attackReadyUnits, enemyWornBy, GOAL_HOLD_SECONDS, heldLateGoal, nextLateGoal, DEFEND_TURRETS, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, spreadQueue, pingEdgeArrow, queuedToastText, uncommittedCredits, compassName, losingFight, withArticle } from '../hudText';
 import { bearingOf } from '../driveHud';
 import { battleTitle } from '../tabTitle';
 import ViewSwitch from '../../hud/ViewSwitch';
@@ -1243,6 +1243,9 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     check(!alertShown(ready, 61_000, true) && alertShown({ ...ready, firstAtMs: 55_000 }, 61_000, true), 'alerts: an info chip merged for a minute is gone; a fresh one shows');
     check(alertShown({ tone: 'danger', placed: true, atMs: 60_000, firstAtMs: 0 }, 61_000, true), 'alerts: the cap is for info chips only (a long fight keeps its losses chip)');
     const plural = (k: string, n: number) => (k === 'unit_lost' ? `${n} units lost` : null);
+    // A won attack told of its losses alone: 'Enemy building destroyed' is plain info and stood behind them.
+    const fight = [{ kind: 'unit_lost', count: 8, text: '8 units lost' }, { kind: 'enemy_structure_destroyed', count: 1, text: 'Enemy Radar Dome destroyed' }, { kind: 'unit_ready', count: 1, text: 'Unit ready' }];
+    check(tellBothSides(fight, 4).map((a) => a.text).join() === '4 buildings destroyed, 8 units lost,Unit ready' && tellBothSides(fight.slice(1), 4).length === 2 && tellBothSides(fight.slice(0, 1), 0)[0].text === '8 units lost', `alerts: one line for both sides of a fight (${tellBothSides(fight, 4).map((a) => a.text).join()})`);
     const merged = collapseAlerts(
       [
         { id: 1, kind: 'unit_lost', count: 2, atMs: 1000, text: '2 units lost' },

@@ -164,7 +164,7 @@ import { structureDuty, unitDuty } from '@/config/roles';
 import { AI_DIFFICULTIES } from '@/config/ai';
 import { mcvDeploySpot, nearestOreTrip, nearestValidSpot, refinerySpot, structureSpot, type RefinerySpotOpts, type SpotLean } from '@/engine/placementHint';
 import { fightAt, fightNear, fightersOf, largestFight, ownFight, type Fighter } from './fightFrame';
-import { compassName, losingFight, withArticle, ENEMY_ARMY_SEEN_SECONDS, LOW_INCOME_PER_MIN, mostlyInfantry, alertShown, attackReadyUnits, collapseAlerts, shownStrength, unitStrength, strengthOf, enemyWornBy, WORN_SECONDS, ORE_LOW_SECONDS, attackCounterText, attackLostReason, type AttackKiller, type AttackUnderway, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pingEdgeArrow, pluralUnit, queuedToastText, spaceAlertTarget, spreadQueue, stackAlerts } from './hudText';
+import { tellBothSides, compassName, losingFight, withArticle, ENEMY_ARMY_SEEN_SECONDS, LOW_INCOME_PER_MIN, mostlyInfantry, alertShown, attackReadyUnits, collapseAlerts, shownStrength, unitStrength, strengthOf, enemyWornBy, WORN_SECONDS, ORE_LOW_SECONDS, attackCounterText, attackLostReason, type AttackKiller, type AttackUnderway, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pingEdgeArrow, pluralUnit, queuedToastText, spaceAlertTarget, spreadQueue, stackAlerts } from './hudText';
 import {
   COMPLETE_FX_MS,
   DEFENCE_MUZZLE_UP,
@@ -7851,7 +7851,7 @@ export class GameController {
     const coarse = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
     const touch = this.touchInput || coarse;
     const shown = this.audio.alerts.filter((a) => alertShown({ ...a, placed: a.tileX !== null && a.tileY !== null }, now, touch));
-    const list = mergeCombatAlerts(collapseAlerts(shown, alertPluralText))
+    const list = mergeCombatAlerts(tellBothSides(collapseAlerts(shown, alertPluralText), this.audio.razedLately(now)))
       .sort((a, b) => rank(a.tone) - rank(b.tone) || b.atMs - a.atMs)
       .slice(0, HUD_ALERTS)
       .sort((a, b) => b.atMs - a.atMs)

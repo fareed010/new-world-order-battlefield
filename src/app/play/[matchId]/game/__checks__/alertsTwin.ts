@@ -476,7 +476,8 @@ for (const credited of [true, false]) {
   const name = pb.techTree.structures[target.typeId]?.name;
   const got = a8.alerts.filter((a) => a.kind === 'enemy_structure_destroyed');
   if (credited) check(got.length === 1 && got[0].text === `Enemy ${name} destroyed` && got[0].tone === 'info' && got[0].tileX !== null, `enemy building destroyed line (${JSON.stringify(got)})`);
-  else check(got.length === 0, `another nation's kill is not credited (${JSON.stringify(got)})`);
+  if (credited) check(a8.razedLately(performance.now()) === 1 && a8.razedLately(performance.now() + 60_000) === 0, 'a building destroyed is not counted for the line of the fight, or for ever');
+  if (!credited) check(got.length === 0, `another nation's kill is not credited (${JSON.stringify(got)})`);
 }
 
 // The 'Alliance confirmed' voice was keyed to our own allianceId (the lowest member index): nation 0

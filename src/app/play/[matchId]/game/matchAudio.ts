@@ -406,6 +406,11 @@ export class MatchAudio {
     if (this.alertLog.length > ALERT_BUFFER) this.alertLog.shift();
   }
 
+  /** Enemy buildings destroyed in the time that a counted alert counts over. */
+  razedLately(nowMs: number): number {
+    return this.alertLog.flatMap((a) => (a.kind === 'enemy_structure_destroyed' ? a.told : [])).reduce((n, t) => (nowMs - t.atMs < ALERT_COUNT_MS ? n + t.count : n), 0);
+  }
+
   /** Match is on screen: preload the in-match set and start the battle music. */
   start(): void {
     this.audio.preload(this.sim.config.theatre ? [...MATCH_PRELOAD, ...CRISIS_PRELOAD] : MATCH_PRELOAD);

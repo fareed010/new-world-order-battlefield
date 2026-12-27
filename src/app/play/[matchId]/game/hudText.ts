@@ -854,6 +854,16 @@ export function mergeCombatAlerts<T extends { kind: string }>(alerts: readonly T
   return alerts.filter((a) => a === best || !told(a));
 }
 
+/**
+ * One line for both sides of a fight: a winning attack told only of '8 units lost', as its danger line stood before the news of
+ * every building it brought down. `razed`: enemy buildings destroyed in the time the losses are counted over.
+ */
+export function tellBothSides<T extends { kind: string; count: number; text: string }>(alerts: readonly T[], razed: number): T[] {
+  if (razed <= 0 || !alerts.some((a) => a.kind === 'unit_lost')) return [...alerts];
+  const text = (lost: number) => `${razed} ${razed === 1 ? 'building' : 'buildings'} destroyed, ${lost} ${lost === 1 ? 'unit' : 'units'} lost`;
+  return alerts.filter((a) => a.kind !== 'enemy_structure_destroyed').map((a) => (a.kind === 'unit_lost' ? { ...a, text: text(a.count) } : a));
+}
+
 /** Short building names that fit a 56 px support-power tile (the full name is in its tooltip / label). */
 const TILE_SHORT_NAMES: Readonly<Record<string, string>> = { 'Superweapon Site': 'SW', 'Construction Yard': 'Yard' };
 /** A support-power tile's 'needs ...' line: a short name, else the building's first word ("Radar", "Airfield"). */
