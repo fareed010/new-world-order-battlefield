@@ -21,6 +21,7 @@ import {
   type Simulation,
 } from '@/engine';
 import type { CountryId, PlayerId } from '@/shared/types';
+import { unitReport } from './gunSounds';
 import { seatRoles, unitDutyOf } from './roleGate';
 import { STRIKE_TYPES, getTheatre } from '@/config/theatre';
 import { HOMES } from './theatre/desk';
@@ -254,6 +255,9 @@ const LOW_UP = 0.25;
 /** Delay from a launch / shot to its impact sound. */
 const IMPACT_DELAY_MS = 350;
 const STRIKE_DELAY_MS = 1200;
+/** A dust storm: the recorded wind, slower and so deeper, which swells and dies down. */
+const DUST = { level: 1, rate: 0.8, riseTicks: 24, fallTicks: 40 } as const;
+const isDust = (owner: PlayerState | undefined) => owner?.techTree.superweapon.kind === 'damage_over_time' && owner.techTree.superweapon.fieldStyle === 'dust';
 /** Tiles beyond the listener's near field at which a workshop is still heard. */
 const REPAIR_HEARD = 14;
 /** A battle whose clock stands still this long (ms) is paused: its workshops fall silent (as in game3d/soundstage.ts). */
@@ -937,7 +941,8 @@ export class MatchAudio {
           }
           // The damage lands on this tick (with its death blasts): the boom plays now, not 2.4 s later
           // over empty ground (polish loop 47).
-          if (ev.kind === 'strike' || ev.kind === 'damage_over_time') {
+          const storm = audio.placed && isDust(owner);
+          if (ev.kind === 'strike' || (ev.kind === 'damage_over_time' && !storm)) {
             fx.push(() => this.blastAt('impact_heavy', sx, sy, 1, false, 1, ev.kind === 'strike' ? STRIKE_WARNING_S : 0));
           }
           if (ev.kind === 'spawn' && local) fx.push(() => audio.say('reinforcements'));
@@ -955,6 +960,16 @@ export class MatchAudio {
           if (local) this.later(STRIKE_DELAY_MS, () => audio.say('reinforcements'));
         }
       }
+    }
+
+    // A dust storm blows for as long as it lasts, where it can be seen.
+    for (const z of sim.getPowerZones()) {
+      const owner = sim.findPlayer(z.ownerId);
+      if (!isDust(owner) || owner?.techTree.superweapon.id !== z.powerId) continue;
+      const [sx, sy] = [(z.x + 0.5) * SUBTILES_PER_TILE, (z.y + 0.5) * SUBTILES_PER_TILE];
+      const age = (z.superweaponTicks ?? 0) - (z.untilTick - st.tick);
+      const swell = Math.max(0, Math.min(1, age / DUST.riseTicks, (z.untilTick - st.tick) / DUST.fallTicks));
+      if (allied(z.ownerId) || tileVisible(sx, sy)) audio.holdInWorld(`storm ${z.ownerId}`, 'wind_open', z.x + 0.5, z.y + 0.5, 1, { level: DUST.level * swell, rate: DUST.rate });
     }
 
     // --- players ------------------------------------------------------------
@@ -1214,7 +1229,6 @@ export class MatchAudio {
     return false;
   }
 
-  /** Weapon report for a unit that fired this tick (class from its category and weapon stats). */
   /** A base defence's shot: machine gun for small arms, rocket for missiles. */
   private defenceWeapon(e: Entity, c: { x: number; y: number }): void {
     const w = this.sim.getStructureDef(e)?.weapon;
@@ -1222,19 +1236,12 @@ export class MatchAudio {
     this.playAt(w.warhead === 'small_arms' ? 'weapon_vehicle_mg' : 'weapon_rocket', c.x, c.y);
   }
 
+  /** Weapon report for a unit that fired this tick. */
   private weapon(e: Entity): void {
     const def = this.sim.getUnitDef(e);
     const w = def?.weapon;
     if (!def || !w) return;
-    let id: SfxId;
-    if (def.category === 'aircraft') id = 'weapon_heli_gun';
-    else if (def.category === 'naval') id = 'weapon_naval_gun';
-    else if (def.category === 'infantry') id = w.targets.includes('air') || w.damage >= 40 ? 'weapon_rocket' : 'weapon_rifle';
-    else if (w.splashTiles >= 1 || w.rangeTiles >= 8) id = 'weapon_artillery';
-    else if (w.cooldownTicks <= 16) id = 'weapon_vehicle_mg';
-    else id = 'weapon_tank_cannon';
-    const air = e.layer === 'air';
-    this.playAt(id, e.x, e.y, air);
+    this.playAt(unitReport(def.category, w), e.x, e.y, e.layer === 'air');
     // Splash weapons: impact at the target (in 3D, game3d/soundstage.ts plays every impact as its shell lands).
     if (w.splashTiles >= 1 && !this.audio.placed) {
       const t = e.lastFireTargetId === null ? undefined : this.sim.getEntity(e.lastFireTargetId);

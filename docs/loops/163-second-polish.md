@@ -216,3 +216,6 @@ Prompt: a repair workshop hammers on through a pause, and the music of a defeat 
 
 ### 252 Sounds come back with the line
 Prompt: sounds that fail to load in a short break of the connection are gone until the page is loaded again. They are asked for again: 66 of 67 were there four seconds later, the last is music, which asks for itself.
+
+### 253 A weapon sounds like what it fires
+Prompt: a gunboat's machine gun booms like a battleship, helicopters fire rockets with the sound of a gun, and a dust storm is one bang. The warhead chooses the sound, and the storm is wind for as long as it blows.

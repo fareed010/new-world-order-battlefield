@@ -169,7 +169,7 @@ const DISTANT_REST_MS: Partial<Record<CueId, number>> = {
   intercept_burst: 1500,
 };
 const DEFAULT_REACH = 6;
-const LOOP_REACH: Partial<Record<FieldId, number>> = { siren: 26, drone_engine: 11 };
+const LOOP_REACH: Partial<Record<FieldId, number>> = { siren: 26, drone_engine: 11, wind_open: 16 };
 
 /** Loud enough to come back from a slope or a wall, and how much of it is sent there. */
 const ECHOED: Partial<Record<CueId, number>> = {

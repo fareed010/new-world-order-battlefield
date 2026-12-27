@@ -5,7 +5,8 @@
 import { settle, sources } from '@/app/audio/__checks__/fakeContext';
 import { getAudio } from '@/app/audio/engine';
 import { updateBus } from '@/app/audio/settings';
-import { Simulation } from '@/engine';
+import { COUNTRY_IDS, getCountryTechTree } from '@/config/countries';
+import { Simulation, Visibility } from '@/engine';
 import type { MatchConfig } from '@/shared/types';
 import { MatchAudio } from '../matchAudio';
 
@@ -66,6 +67,50 @@ async function main() {
     check(running() === 0, 'the workshop goes on through a pause');
     await turn(repair);
     check(running() === 1, 'the workshop is silent after the pause');
+    audio.dispose();
+  }
+
+  // Every weapon of every nation sounds like what the picture shows leaving it.
+  {
+    const FITS = { small_arms: /rifle|_mg|heli_gun/, ap_rocket: /rocket/, cannon: /gun|cannon|_mg|artillery|rifle/, he_shell: /naval_gun|artillery/ } as const;
+    for (const country of COUNTRY_IDS)
+      for (const def of Object.values(getCountryTechTree(country).units)) {
+        if (!def.weapon) continue;
+        let heard = '';
+        const ears = new MatchAudio({ getUnitDef: () => def, config: {} } as unknown as Simulation, 'n-a', 'n-a', () => ({ x: 0, y: 0, viewW: 1, viewH: 1 })) as unknown as { playAt(id: string): void; weapon(e: unknown): void };
+        ears.playAt = (id) => void (heard ||= id);
+        ears.weapon({ layer: 'ground', x: 0, y: 0, lastFireTargetId: null });
+        check(FITS[def.weapon.warhead].test(heard), `${country}: ${def.id} fires ${def.weapon.warhead} and sounds like ${heard}`);
+      }
+  }
+
+  // A dust storm blows as long as it lasts, for whoever can see it, and is no missile.
+  for (const seen of [true, false]) {
+    const { sim, audio, turn } = begin();
+    await turn();
+    const me = sim.findPlayer('n-a')!;
+    const iran = sim.findPlayer('n-c')!;
+    const inside = sim as unknown as { getVisibility(): Uint8Array; applyPowerEffect(...a: unknown[]): boolean; powerEvents: { tick: number }[] };
+    const vis = new Uint8Array(sim.state.width * sim.state.height).fill(seen ? Visibility.Visible : Visibility.Explored);
+    inside.getVisibility = () => vis;
+    const { x, y } = me.spawn;
+    engine.setEar({ x, y: 14, z: y + 14, rightX: 1, rightZ: 0, lookX: 0, lookY: -0.7, lookZ: -0.7, near: 20, back: 0, aloft: 0, orbit: 0 });
+    await engine.load('wind_open');
+    sources.length = 0;
+    const storm = iran.techTree.superweapon;
+    const lasts = 'durationTicks' in storm ? storm.durationTicks : 0;
+    check(inside.applyPowerEffect(iran, storm, { x: x + 4, y }, true), 'the storm is refused');
+    inside.powerEvents[inside.powerEvents.length - 1].tick = sim.tick + 1;
+    const blows = () => sources.some((s) => s.loop && s.buffer?.file.includes('wind_open') && s.until === Infinity);
+    let heardTicks = 0;
+    for (let i = 0; i < lasts + 40; i++) {
+      await turn();
+      engine.setSurroundings(0, 1);
+      if (blows()) heardTicks++;
+    }
+    check(seen ? heardTicks >= lasts * 0.95 && heardTicks <= lasts + 15 : heardTicks === 0, `a storm of ${lasts} ticks that is ${seen ? '' : 'not '}seen is heard for ${heardTicks}`);
+    check(!seen || !sources.some((s) => s.buffer?.file.includes('impact_heavy')), 'a dust storm comes down like a missile');
+    engine.setEar(null);
     audio.dispose();
   }
 }
