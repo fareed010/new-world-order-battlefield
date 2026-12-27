@@ -258,3 +258,6 @@ Prompt: after the eighth operation the game says "8 of 8" and nothing more. "Cam
 
 ### 259 A war is not a lesson
 Prompt: World Crisis matches count as battles learnt from, so that somebody who has only played those gets no help in his first real battle, and too strong a rival. They no longer do.
+
+### 239 A base out of sight costs nothing
+Prompt: when a base fades into the fog its worn ground is rebuilt in every frame, 393 times of 393. It is rebuilt when it has changed by an amount one can see: 16 times.

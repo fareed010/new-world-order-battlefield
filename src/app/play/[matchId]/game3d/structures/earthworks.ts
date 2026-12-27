@@ -32,6 +32,8 @@ const RAMP = { run: 3, least: 0.025, most: 0.6, reach: 0.62 } as const;
 const WORN = { reach: 1.0, steps: 3 } as const;
 /** Frames between two looks at the ground under a yard. */
 const LOOK_AGAIN = 90;
+/** Steps in which the ground fades with its building: each one builds all worn ground anew. */
+const SHADES = 16;
 /** Side of the squares of the map whose earthworks are drawn together, in tiles. */
 const CELL = 24;
 
@@ -49,6 +51,7 @@ const smooth = (a: number, b: number, v: number) => {
   const t = clamp01((v - a) / (b - a));
   return t * t * (3 - 2 * t);
 };
+const shadeOf = ({ look }: Yard) => Math.round(look.dim * SHADES) / SHADES;
 const hash = (x: number, z: number) => {
   const v = Math.sin(x * 127.1 + z * 311.7) * 43758.5453;
   return v - Math.floor(v);
@@ -296,13 +299,14 @@ export class Earthworks {
     if (afloat(b.type)) return;
     let s = this.sites.get(b.id);
     if (!s) {
-      s = { yard: b, heap: new Heap(), dim: b.look.dim, seen: 0, looked: -LOOK_AGAIN, sign: NaN, y: b.y };
+      s = { yard: b, heap: new Heap(), dim: shadeOf(b), seen: 0, looked: -LOOK_AGAIN, sign: NaN, y: b.y };
       this.sites.set(b.id, s);
       this.change(b);
     }
     s.seen = this.frameNo;
-    if (s.dim !== b.look.dim) {
-      s.dim = b.look.dim;
+    const dim = shadeOf(b);
+    if (s.dim !== dim) {
+      s.dim = dim;
       this.change(b);
     }
     if (this.frameNo - s.looked >= LOOK_AGAIN || s.y !== b.y) {
