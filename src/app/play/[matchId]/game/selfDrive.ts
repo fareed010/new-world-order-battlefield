@@ -9,6 +9,7 @@ import type { PlayerId } from '@/shared/types';
 import { currentMapEvent } from './mapEventMarks';
 import type { Pilot } from './pilot';
 import type { Squad } from './squad';
+import { ownEntities } from './known';
 
 /** What a place is, for whoever drives there: it decides whether to fight on the way, gather first, and where to stop. */
 export type PlaceKind = 'home' | 'enemy' | 'fight' | 'crate' | 'place';
@@ -260,7 +261,7 @@ export class SelfDrive {
   private armyNear(u: Entity): number {
     const { sim, nationId } = this.host;
     const [x, y] = [u.x / SUBTILES_PER_TILE, u.y / SUBTILES_PER_TILE];
-    return sim.state.entities.filter((e) => e.ownerId === nationId && e.kind === 'unit' && e.hp > 0 && e.id !== u.id && e.transportId === null && !!sim.getUnitDef(e)?.weapon && away(e, x, y) <= ARMY_REACH).length;
+    return ownEntities(sim, nationId).filter((e) => e.kind === 'unit' && e.hp > 0 && e.id !== u.id && e.transportId === null && !!sim.getUnitDef(e)?.weapon && away(e, x, y) <= ARMY_REACH).length;
   }
 
   private together(all: number, near: number): boolean {

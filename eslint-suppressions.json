@@ -1,0 +1,132 @@
+{
+  "src/app/play/[matchId]/game/attackPower.ts": {
+    "frontline/known-entities": {
+      "count": 1
+    }
+  },
+  "src/app/play/[matchId]/game/controller.ts": {
+    "frontline/known-entities": {
+      "count": 42
+    }
+  },
+  "src/app/play/[matchId]/game/feedReporter.ts": {
+    "frontline/known-entities": {
+      "count": 1
+    }
+  },
+  "src/app/play/[matchId]/game/fightFrame.ts": {
+    "frontline/known-entities": {
+      "count": 1
+    }
+  },
+  "src/app/play/[matchId]/game/fogMemory.ts": {
+    "frontline/known-entities": {
+      "count": 1
+    }
+  },
+  "src/app/play/[matchId]/game/gunnery.ts": {
+    "frontline/known-entities": {
+      "count": 3
+    }
+  },
+  "src/app/play/[matchId]/game/highlights.ts": {
+    "frontline/known-entities": {
+      "count": 1
+    }
+  },
+  "src/app/play/[matchId]/game/lastRide.ts": {
+    "frontline/known-entities": {
+      "count": 1
+    }
+  },
+  "src/app/play/[matchId]/game/matchAudio.ts": {
+    "frontline/known-entities": {
+      "count": 1
+    }
+  },
+  "src/app/play/[matchId]/game/operationGoal.ts": {
+    "frontline/known-entities": {
+      "count": 1
+    }
+  },
+  "src/app/play/[matchId]/game/pilot.ts": {
+    "frontline/known-entities": {
+      "count": 2
+    }
+  },
+  "src/app/play/[matchId]/game/renderer.ts": {
+    "frontline/known-entities": {
+      "count": 4
+    }
+  },
+  "src/app/play/[matchId]/game/rideChoice.ts": {
+    "frontline/known-entities": {
+      "count": 1
+    }
+  },
+  "src/app/play/[matchId]/game/seatWatch.ts": {
+    "frontline/known-entities": {
+      "count": 1
+    }
+  },
+  "src/app/play/[matchId]/game/selfDrive.ts": {
+    "frontline/known-entities": {
+      "count": 1
+    }
+  },
+  "src/app/play/[matchId]/game/squad.ts": {
+    "frontline/known-entities": {
+      "count": 1
+    }
+  },
+  "src/app/play/[matchId]/game/tacMap.ts": {
+    "frontline/known-entities": {
+      "count": 2
+    }
+  },
+  "src/app/play/[matchId]/game/theatre/view.ts": {
+    "frontline/known-entities": {
+      "count": 1
+    }
+  },
+  "src/app/play/[matchId]/game/unitMarks.ts": {
+    "frontline/known-entities": {
+      "count": 2
+    }
+  },
+  "src/app/play/[matchId]/game/viewControl.ts": {
+    "frontline/known-entities": {
+      "count": 2
+    }
+  },
+  "src/app/play/[matchId]/game3d/frame.ts": {
+    "frontline/known-entities": {
+      "count": 1
+    }
+  },
+  "src/engine/ai/AIController.ts": {
+    "frontline/known-entities": {
+      "count": 12
+    }
+  },
+  "src/engine/ai/cabinet/air.ts": {
+    "frontline/known-entities": {
+      "count": 1
+    }
+  },
+  "src/engine/ai/cabinet/field.ts": {
+    "frontline/known-entities": {
+      "count": 1
+    }
+  },
+  "src/engine/ai/cabinet/ground.ts": {
+    "frontline/known-entities": {
+      "count": 1
+    }
+  },
+  "src/engine/ai/cabinet/navy.ts": {
+    "frontline/known-entities": {
+      "count": 1
+    }
+  }
+}

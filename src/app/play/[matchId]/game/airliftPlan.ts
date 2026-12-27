@@ -4,6 +4,7 @@ import { airliftRefusal, canFly, frontOf, landingSpot, type Entity, type Simulat
 import { airliftUnit, onOwnLand } from '@/engine/airlift';
 import { AIRLIFT } from '@/config/supportPowers';
 import { TICK_RATE_HZ, type EntityId, type PlayerId, type TilePos } from '@/shared/types';
+import { ownEntities } from './known';
 
 export type AirliftPlan =
   | { ok: true; unitId: EntityId; spot: TilePos }
@@ -25,7 +26,7 @@ export function planAirlift(sim: Simulation, nation: PlayerId, seat: PlayerId, u
   if (!sim.isPowerReady(nation, AIRLIFT.id)) {
     const left = me.powerCooldowns[me.techTree.supportPowers.findIndex((p) => p.id === AIRLIFT.id)] ?? 0;
     const wait = Math.ceil((left * (me.lowPower ? 2 : 1)) / (sim.config.tickRateHz || TICK_RATE_HZ));
-    const yard = sim.state.entities.some((e) => e.ownerId === nation && e.kind === 'structure' && e.complete && e.typeId === AIRLIFT.requiresStructure);
+    const yard = ownEntities(sim, nation).some((e) => e.kind === 'structure' && e.complete && e.typeId === AIRLIFT.requiresStructure);
     return yard ? no('charging', `Airlift: ready in ${wait} s`, wait) : no('needs a Construction Yard', 'The Airlift needs a Construction Yard');
   }
   if (me.credits < AIRLIFT.cost) return no(`needs $${AIRLIFT.cost}`, `The Airlift costs ${AIRLIFT.cost} credits`);

@@ -1,6 +1,7 @@
 import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
+import frontline from "./tools/eslintRules.mjs";
 
 const eslintConfig = defineConfig([
   ...nextVitals,
@@ -46,6 +47,14 @@ const eslintConfig = defineConfig([
         },
       ],
     },
+  },
+  {
+    // What the fog hides. The reads that were there before the rule are counted in eslint-suppressions.json: the count may only fall
+    // (after taking some out: `npx eslint --prune-suppressions`).
+    files: ["src/app/play/**/*.ts", "src/app/play/**/*.tsx", "src/engine/ai/**/*.ts"],
+    ignores: ["**/__checks__/**", "src/app/play/[[]matchId]/game/known.ts"],
+    plugins: { frontline },
+    rules: { "frontline/known-entities": "error" },
   },
   // Override default ignores of eslint-config-next.
   globalIgnores([

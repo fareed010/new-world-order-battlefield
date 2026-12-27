@@ -29,6 +29,7 @@ import { CRISIS_PRELOAD, MATCH_PRELOAD, getAudio, type ScreenPos } from '@/app/a
 import type { FieldId, SfxId } from '@/app/audio/catalog';
 import { FINAL_RULES } from '@/config/finalRules';
 import { LONG_WAR_TEXT, compassName, holdAlertsForPause, pluralUnit } from './hudText';
+import { ownEntities } from './known';
 
 /** Map a subtile position to the current screen (camera) position. */
 export type ScreenOf = (subX: number, subY: number, air: boolean) => ScreenPos;
@@ -868,7 +869,7 @@ export class MatchAudio {
         if (me && u.ownerId === me.id && !boarded && !me.defeated) {
           if (u.harvester) {
             // The last one (none left, aboard or not): income has stopped until a new one is trained.
-            const left = sim.state.entities.some((e) => e.kind === 'unit' && e.ownerId === me.id && e.hp > 0 && e.cargoCapacity > 0);
+            const left = ownEntities(sim, me.id).some((e) => e.kind === 'unit' && e.hp > 0 && e.cargoCapacity > 0);
             this.alert('harvester_lost', u.x, u.y, nowMs, left ? undefined : 'Harvester lost: income stopped');
           } else this.alert('unit_lost', u.x, u.y, nowMs, sim.config.theatre && u.name ? `${u.name} lost` : undefined);
         }

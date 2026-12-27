@@ -202,6 +202,7 @@ import {
 import { dropRasterCache, rasterCacheLost } from './sprites';
 import { derrickOrder, homeDerrick, nearestDerrickByWalk, type DerrickOrder } from './derrick';
 import { FLING_WINDOW_MS, decayFling, flingVelocity, type TouchSample } from './touchCamera';
+import { ownEntities } from './known';
 
 /** End-of-match camera ease to the deciding spot. */
 const FINISH_PAN_MS = 900;
@@ -1410,7 +1411,7 @@ export class GameController {
       ridable: () => {
         const own = this.ownCommandableUnits(() => true);
         if (own.length || !this.crisis) return own;
-        const all = this.sim.state.entities.filter((e) => e.kind === 'unit' && e.ownerId === this.localNationId && e.hp > 0 && e.transportId === null);
+        const all = ownEntities(this.sim, this.localNationId).filter((e) => e.kind === 'unit' && e.hp > 0 && e.transportId === null);
         const far = all.filter((e) => e.naval || this.sim.getUnitDef(e)?.category === 'aircraft');
         return far.length ? far : all;
       },
@@ -2447,7 +2448,7 @@ export class GameController {
     const cache = this.landmarkCache;
     if (cache.tick >= 0 && tick >= cache.tick && tick - cache.tick < 10) return cache.marks;
     const marks: Landmark[] = [];
-    const yard = this.sim.state.entities.find((e) => e.hp > 0 && e.ownerId === this.localNationId && e.kind === 'structure' && this.sim.getStructureDef(e)?.role === 'construction');
+    const yard = ownEntities(this.sim, this.localNationId).find((e) => e.hp > 0 && e.kind === 'structure' && this.sim.getStructureDef(e)?.role === 'construction');
     if (yard) marks.push({ x: yard.x / SUBTILES_PER_TILE + yard.tileW / 2, y: yard.y / SUBTILES_PER_TILE + yard.tileH / 2, label: 'BASE', name: 'your base', color: READY, far: false, weight: 1, kind: 'home' });
     const pilot = this.views.pilot;
     let seen: { x: number; y: number } | null = null;
@@ -3539,7 +3540,7 @@ export class GameController {
     const hz = this.config.tickRateHz > 0 ? this.config.tickRateHz : 20;
     if (!a || !b || b.tick - a.tick < 10 * hz) return null;
     // The last minute's harvest says nothing of the next once the refineries or the harvesters are gone.
-    if (!this.harvesterCount() || !this.sim.state.entities.some((e) => e.kind === 'structure' && e.hp > 0 && e.complete && e.ownerId === this.localNationId && this.sim.getStructureDef(e)?.role === 'refinery')) return 0;
+    if (!this.harvesterCount() || !ownEntities(this.sim, this.localNationId).some((e) => e.kind === 'structure' && e.hp > 0 && e.complete && this.sim.getStructureDef(e)?.role === 'refinery')) return 0;
     return Math.round(((b.harvested - a.harvested) * 60 * hz) / (b.tick - a.tick));
   }
 
@@ -3616,7 +3617,7 @@ export class GameController {
   private strikeOptions(): { power: string | null; superweapon: string | null } {
     const me = this.sim.findPlayer(this.localNationId);
     if (!me) return { power: null, superweapon: null };
-    const stands = (typeId: string) => this.sim.state.entities.some((e) => e.ownerId === me.id && e.kind === 'structure' && e.complete && e.hp > 0 && e.typeId === typeId);
+    const stands = (typeId: string) => ownEntities(this.sim, me.id).some((e) => e.kind === 'structure' && e.complete && e.hp > 0 && e.typeId === typeId);
     const damages = (kind: string) => kind === 'strike' || kind === 'damage_over_time';
     const sp = me.techTree.supportPowers.find((x) => damages(x.kind) && stands(x.requiresStructure));
     const sw = me.techTree.superweapon;
@@ -5850,7 +5851,7 @@ export class GameController {
   /** Field orders' way out of an empty treasury: sells one building of this type, the one that brings most. A second press waits for the first to be sold. */
   sellSpare(typeId: string): void {
     if (this.pendingSells.size) return;
-    const own = this.sim.state.entities.filter((e) => e.kind === 'structure' && e.ownerId === this.localNationId && e.typeId === typeId && e.complete && e.hp > 0);
+    const own = ownEntities(this.sim, this.localNationId).filter((e) => e.kind === 'structure' && e.typeId === typeId && e.complete && e.hp > 0);
     if (own.length) this.applyToolTo(own.reduce((a, b) => (this.sim.sellValue(b) > this.sim.sellValue(a) ? b : a)), 'sell');
   }
 
@@ -5935,7 +5936,7 @@ export class GameController {
     const reach = WARSHIP_TILES * SUBTILES_PER_TILE;
     const ships = sim.state.entities.filter((e) => e.naval && this.isCombatUnit(e) && e.hp > 0);
     if (!ships.length) return null;
-    const base = sim.state.entities.filter((e) => e.kind === 'structure' && e.hp > 0 && e.ownerId === this.localNationId).map(entityCenter);
+    const base = ownEntities(sim, this.localNationId).filter((e) => e.kind === 'structure' && e.hp > 0).map(entityCenter);
     const theirs = ships.filter(
       (e) => relationOf(sim, this.localNationId, e.ownerId) === 'enemy' && base.some((b) => Math.abs(b.x - e.x) <= reach && Math.abs(b.y - e.y) <= reach) && isEntityVisibleTo(sim, vis, this.localNationId, e),
     ).length;
@@ -6148,7 +6149,7 @@ export class GameController {
     }
     cx /= live.length;
     cy /= live.length;
-    const yard = this.sim.state.entities.find((e) => e.ownerId === me.id && e.kind === 'structure' && e.hp > 0 && this.sim.getStructureDef(e)?.role === 'construction');
+    const yard = ownEntities(this.sim, me.id).find((e) => e.kind === 'structure' && e.hp > 0 && this.sim.getStructureDef(e)?.role === 'construction');
     let hx = me.spawn.x + 0.5;
     let hy = me.spawn.y + 0.5;
     let out = 3;
@@ -7034,9 +7035,7 @@ export class GameController {
   }
 
   deployMcvNow(): void {
-    const mcv = this.sim.state.entities.find(
-      (e) => e.kind === 'unit' && e.hp > 0 && e.typeId === MCV_UNIT_ID && e.ownerId === this.localNationId && e.transportId === null,
-    );
+    const mcv = ownEntities(this.sim, this.localNationId).find((e) => e.kind === 'unit' && e.hp > 0 && e.typeId === MCV_UNIT_ID && e.transportId === null);
     if (!mcv) {
       this.notice('No MCV left: build one at the War Factory');
       return;
@@ -7049,7 +7048,7 @@ export class GameController {
     const me = this.sim.findPlayer(this.localNationId);
     const yardId = me?.techTree.structureIds.find((id) => me.techTree.structures[id].role === 'construction');
     const hasYard =
-      !!yardId && this.sim.state.entities.some((e) => e.kind === 'structure' && e.hp > 0 && e.ownerId === this.localNationId && e.typeId === yardId);
+      !!yardId && ownEntities(this.sim, this.localNationId).some((e) => e.kind === 'structure' && e.hp > 0 && e.typeId === yardId);
     const canHere = !!yardId && mcv.order === 'idle' && this.deployFootprint(mcv) !== null;
     if (yardId && mcv.order === 'idle' && (hasYard || !canHere) && mayPlaceStructure(this.roles, me!.techTree.structures[yardId])) {
       const spot = mcvDeploySpot(this.sim, this.localNationId, yardId, at, mcv.id);
@@ -7143,9 +7142,7 @@ export class GameController {
     const me = this.sim.findPlayer(this.localNationId);
     if (!me) return 'no_radar';
     if (me.radarOnline) return 'online';
-    const hasRadar = this.sim.state.entities.some(
-      (e) => e.ownerId === me.id && e.kind === 'structure' && e.complete && e.hp > 0 && !!this.sim.getStructureDef(e)?.providesRadar,
-    );
+    const hasRadar = ownEntities(this.sim, me.id).some((e) => e.kind === 'structure' && e.complete && e.hp > 0 && !!this.sim.getStructureDef(e)?.providesRadar);
     return hasRadar ? 'low_power' : 'no_radar';
   }
 
@@ -7466,7 +7463,7 @@ export class GameController {
       const [engineer] = this.ownCommandableUnits((e) => !!sim.getUnitDef(e)?.canCapture);
       if (!engineer) {
         this.notice(`Only an Engineer can take the ${name}: train one at the Barracks`);
-        if (!sim.state.entities.some((e) => e.ownerId === this.localNationId && e.productionQueue.includes('engineer'))) this.queueUnitSpread('engineer', 1);
+        if (!ownEntities(sim, this.localNationId).some((e) => e.productionQueue.includes('engineer'))) this.queueUnitSpread('engineer', 1);
         return;
       }
       if (!this.issue({ type: 'ATTACK', unitIds: [engineer.id], targetId: site.id })) return;
@@ -8033,7 +8030,7 @@ export class GameController {
     // A tool mode or placement the seat lost the role for (ASSIGN_ROLE mid-aim) ends here.
     if (this.mode === 'sell' && (roles & this.duty.sell) === 0) this.exitCursorMode();
     // Nothing left to sell (playtest 6: the banner stayed up after the last structure went): sell mode ends.
-    if (this.mode === 'sell' && !sim.state.entities.some((o) => o.kind === 'structure' && o.ownerId === this.localNationId && o.hp > 0)) this.exitCursorMode();
+    if (this.mode === 'sell' && !ownEntities(sim, this.localNationId).some((o) => o.kind === 'structure' && o.hp > 0)) this.exitCursorMode();
     if (this.mode === 'repair' && (roles & this.duty.repair) === 0) this.exitCursorMode();
     const placingDef = this.placement && me ? me.techTree.structures[this.placement.typeId] : undefined;
     if (placingDef && !mayPlaceStructure(roles, placingDef)) this.cancelPlacement();
