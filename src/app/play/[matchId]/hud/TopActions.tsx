@@ -19,7 +19,6 @@ export default function TopActions({
   onControls,
   onLeave,
   leaveLabel,
-  onMenu,
   compact = false,
 }: {
   hud: HudSnapshot;
@@ -33,7 +32,6 @@ export default function TopActions({
   onLeave: () => void;
   leaveLabel: string;
   /** The menu opened or closed (what lies under it steps aside). */
-  onMenu?: (open: boolean) => void;
   /** Phones: icons with a count; pause, chat and sound live elsewhere. */
   compact?: boolean;
 }) {
@@ -42,10 +40,6 @@ export default function TopActions({
   const numbers = useSyncExternalStore(damageNumbers.subscribe, damageNumbers.get, () => damageNumbers.initial);
   const left = useSyncExternalStore(leftHanded.subscribe, leftHanded.get, () => leftHanded.initial);
   const root = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    onMenu?.(menu);
-    return () => onMenu?.(false);
-  }, [menu, onMenu]);
   useEffect(() => {
     if (!menu) return;
     const onDown = (e: PointerEvent) => {

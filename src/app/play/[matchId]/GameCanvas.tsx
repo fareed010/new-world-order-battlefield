@@ -170,7 +170,6 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
    */
   const [forfeit, setForfeit] = useState<{ stats: MatchStatsRow[]; seconds: number; counted: boolean; crisis: ReturnType<NonNullable<typeof ctrl.crisis>['leftReport']> } | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
   // Players drawer visibility (a UI flag; its content comes from the HUD snapshot).
   const [diplomacyOpen, setDiplomacyOpen] = useState(false);
   // Field orders: the structure the current order asks for (the sidebar rings its tile). UI only.
@@ -1528,7 +1527,6 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             onChat={commsOn ? () => setChatOpen(true) : undefined}
             onLeave={guardBack ? () => setBackConfirm(true) : leave}
             leaveLabel={crisis ? 'Leave the war' : isSkirmish ? 'Leave skirmish' : 'Leave match'}
-            onMenu={setMenuOpen}
             inert={backConfirmShown || !!forfeit || hud.controlsOpen}
             lost={connectionLost && !finished}
             onPointerUp={refocusBattlefield}

@@ -12,3 +12,7 @@ the next one. A loop that changes the simulation raises `SIM_VERSION`, and says 
 ### 163 An objective without an abbreviation
 Prompt: the first sentence of every battle says "destroy every enemy building and MCV", and nothing says what an MCV is. The buildings alone decide it: a nation without any gives up soon after. Say only that, and explain the MCV on the
 Controls card and in the player's guide: the truck that can set up a new base.
+
+### 164 No warning is left to be overlooked
+Prompt: opening the battle's menu sets a state that nothing reads, and draws the whole screen again for it. The linter had said so for weeks, as a warning that failed nothing. Remove the state and the other warning, and let the checks fail on
+any warning: proved with an unused value, which now ends the lint with 1.

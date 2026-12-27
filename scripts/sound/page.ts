@@ -455,7 +455,11 @@ async function render(search: string, loud: boolean): Promise<{ report: Report; 
   let cue = 0;
   const due = (at: number, t: number) => t >= at && t < at + STEP / RATE;
   const strike = (t: number) => {
-    for (const [at, id, x, z, up] of STRIKE) if (due(76 + at, t)) (id === 'impact_heavy' ? audio.blastInWorld(id, view.focusX + x, view.focusZ + z, up, 1) : audio.playInWorld(id, view.focusX + x, view.focusZ + z, up));
+    for (const [at, id, x, z, up] of STRIKE) {
+      if (!due(76 + at, t)) continue;
+      if (id === 'impact_heavy') audio.blastInWorld(id, view.focusX + x, view.focusZ + z, up, 1);
+      else audio.playInWorld(id, view.focusX + x, view.focusZ + z, up);
+    }
     if (t > 76 + SIREN_FROM && t < 76 + SIREN_TO) audio.holdInWorld('town', 'siren', view.focusX - 4, view.focusZ - 5, 1, { level: 1.4 });
     if (t > 80) audio.holdInWorld('drone', 'drone_engine', view.focusX + (t - 86) * 1.5, view.focusZ + 2, 2);
   };

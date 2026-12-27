@@ -10,7 +10,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint",
+    "lint": "eslint --max-warnings 0",
     "server": "tsx watch server/index.ts",
     "relay:start": "tsx server/index.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p server/tsconfig.json",

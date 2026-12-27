@@ -60,7 +60,7 @@ const parts: Part[] = [
   ...detParts.map((p) => ({ name: `det:${p}`, run: DET, args: [`--part=${p}`] })),
   { name: 'typecheck:app', run: 'tsc', args: ['--noEmit'] },
   { name: 'typecheck:server', run: 'tsc', args: ['--noEmit', '-p', 'server/tsconfig.json'] },
-  { name: 'lint', run: 'eslint', args: ['--cache', '--cache-strategy', 'content', '--cache-location', 'node_modules/.cache/eslint/'] },
+  { name: 'lint', run: 'eslint', args: ['--max-warnings', '0', '--cache', '--cache-strategy', 'content', '--cache-location', 'node_modules/.cache/eslint/'] },
   { name: 'crisis', run: 'tsx', args: ['scripts/crisis.ts', '--matches=1', '--ticks=9600', '--check'] },
   ...relayFiles.map((f) => ({ name: `relay:${f}`, run: f, args: [] })),
 ]

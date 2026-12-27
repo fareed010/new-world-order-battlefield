@@ -41,7 +41,6 @@ export default function WideHud({
   onChat,
   onLeave,
   leaveLabel,
-  onMenu,
   inert,
   lost,
   touch,
@@ -73,7 +72,6 @@ export default function WideHud({
   onChat?: () => void;
   onLeave: () => void;
   leaveLabel: string;
-  onMenu: (open: boolean) => void;
   /** Behind a dialog that owns the keyboard. */
   inert: boolean;
   /** Seat lost: the battle goes on without this player. */
@@ -140,7 +138,6 @@ export default function WideHud({
             onControls={() => ctrl.toggleControls()}
             onLeave={onLeave}
             leaveLabel={leaveLabel}
-            onMenu={onMenu}
           />
         </HudErrorBoundary>
       </div>
