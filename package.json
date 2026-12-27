@@ -26,6 +26,8 @@
     "test:sound": "tsx scripts/sound/check.ts",
     "test:war-sound": "tsx scripts/sound/theatre.ts",
     "check:all": "tsx scripts/checkAll.ts",
+    "check:commit": "tsx scripts/checkCommit.ts",
+    "prepare": "git config core.hooksPath .githooks || true",
     "shot": "tsx scripts/shot.ts",
     "test:fight": "tsx scripts/fightStills.ts",
     "test:play": "tsx scripts/playMatch3d.ts",

@@ -1,0 +1,3 @@
+#!/bin/sh
+# The commit itself must compile (scripts/checkCommit.ts). Set up by `npm install` (the script "prepare").
+exec node_modules/.bin/tsx scripts/checkCommit.ts

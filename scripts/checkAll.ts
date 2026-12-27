@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { bundleChecks, type CheckBundle } from './checkBundle';
 import { checkFiles } from './checkList';
 import { acquireLock } from './processLock';
+import { ensureRouteTypes } from './routeTypes';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BIN = path.join(ROOT, 'node_modules', '.bin');
@@ -91,6 +92,7 @@ const run = (p: Part, bundle: CheckBundle) =>
 
 async function main(): Promise<void> {
   await acquireLock('check', ([pid]) => console.log(`waiting for another check:all (pid ${pid}) to finish`));
+  ensureRouteTypes(ROOT);
   const t0 = performance.now();
   const bundle = await bundleChecks(ROOT, [DET, ...relayFiles.filter((f) => !UNCOMPILED.includes(f))]);
   process.on('exit', () => bundle.dispose());
