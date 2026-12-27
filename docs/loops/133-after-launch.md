@@ -109,3 +109,6 @@ Prompt: the lit step of the Air chair says "Buy 6 drones: the store is empty" wh
 ### 156 Half the walls for a phone
 Prompt: with the land at half size the largest download of a phone's battle is the surfaces of the buildings, 1.4 MB. Half size for a phone, 324 KB: the colours as WebP, the slopes as JPEG with full colour, as WebP blurs its three channels
 into each other. A base beside itself: no difference to see.
+
+### 157 Without JavaScript
+Prompt: with JavaScript off the menu is dead and "Custom battle" says "Loading setup..." for ever. Say what is missing, on every page, from the one layout they share. And the font of a few small marks no longer loads ahead of the menu.

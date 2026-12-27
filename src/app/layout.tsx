@@ -66,6 +66,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ABOUT) }} />
       </head>
       <body className="min-h-full flex flex-col">
+        <noscript>
+          <p className="fixed inset-x-0 top-0 z-50 bg-[#f2b03d] p-3 text-center text-[16px] font-semibold text-black">This game needs JavaScript. Switch it on in your browser and reload the page.</p>
+        </noscript>
         {children}
         <AudioBinder />
         <MotionBinder />

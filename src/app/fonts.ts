@@ -9,4 +9,6 @@ export const geistSans = Geist({
 export const geistMono = Geist_Mono({
   variable: '--font-geist-mono',
   subsets: ['latin'],
+  // Only small marks beside a name: it need not hold up the menu.
+  preload: false,
 });
