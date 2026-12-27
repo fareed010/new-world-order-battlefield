@@ -86,9 +86,9 @@ export function seatAdvice(can: { army: boolean; mining: boolean; base: boolean;
 }
 
 /** How a match is won (polish loop 41: no line in the HUD said so once the one-tap ATTACK existed). */
-export const WIN_CONDITION_TEXT = 'Destroy every enemy building (and MCV) to win.';
+export const WIN_CONDITION_TEXT = 'Destroy every enemy building to win.';
 /** The Controls card's Win row: the condition, and that a nation with no buildings left gives up soon. */
-export const WIN_ROW_TEXT = 'Destroy every enemy building and MCV. A nation left with no buildings surrenders soon after.';
+export const WIN_ROW_TEXT = 'Destroy every enemy building, and the truck that can set up a new base (the MCV). A nation left with neither surrenders soon after.';
 /** The modifier key a shortcut names: ⌘ on Apple devices (Ctrl + click is a secondary click there), else Ctrl. */
 export function modKey(mac: boolean): string {
   return mac ? '⌘' : 'Ctrl';
@@ -112,8 +112,8 @@ export const MISSION_SECONDS = 10;
  * nearest first; with more than one it lists them (playtest 9: a 3-nation match said 'Enemy HQ: south').
  */
 export function missionText(enemyDirection: string | null, all: readonly string[] = []): string {
-  if (all.length > 1) return `Objective: destroy every enemy building and MCV. Enemy HQs: ${all.join(', ')}.`;
-  return `Objective: destroy every enemy building and MCV.${enemyDirection && enemyDirection !== 'near your base' ? ` Enemy HQ: ${enemyDirection}.` : ''}`;
+  if (all.length > 1) return `Objective: destroy every enemy building. Enemy HQs: ${all.join(', ')}.`;
+  return `Objective: destroy every enemy building.${enemyDirection && enemyDirection !== 'near your base' ? ` Enemy HQ: ${enemyDirection}.` : ''}`;
 }
 
 /**
@@ -177,7 +177,7 @@ export function attackOrderText(
   // Playtest 4 batch 2: a 14-unit push sent across the map arrived tanks-first and was beaten piecemeal.
   return `${
     enemyDirection ? `Enemy HQ is to the ${enemyDirection}: ${select}, ${send}.` : `Find the enemy: ${select}, ${send}.`
-  } Gather first and go in together. Destroy every enemy building and MCV to win.`;
+  } Gather first and go in together. Destroy every enemy building to win.`;
 }
 
 /**

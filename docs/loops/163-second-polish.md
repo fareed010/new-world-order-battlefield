@@ -1,0 +1,14 @@
+# Loops 163-262: the second polish
+
+The owner, on 2026-12-28, after loops 133-162 went live: "run another 100 loops of polishing and improvement".
+
+Six scouts looked first: a newcomer, a player of World Crisis, an attacker of online play, one of the simulation and the bots, one who measured speed and downloads, and one for accessibility, input and words.
+
+The rules are those of [133-after-launch.md](133-after-launch.md): one gap, one commit; see it, change it, see it again the same way; a mistake that a check could have caught gets the check; if the gap turns out not to exist, say so and take
+the next one. A loop that changes the simulation raises `SIM_VERSION`, and says so.
+
+## The loops
+
+### 163 An objective without an abbreviation
+Prompt: the first sentence of every battle says "destroy every enemy building and MCV", and nothing says what an MCV is. The buildings alone decide it: a nation without any gives up soon after. Say only that, and explain the MCV on the
+Controls card and in the player's guide: the truck that can set up a new base.

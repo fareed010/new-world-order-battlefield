@@ -67,7 +67,7 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
 7. **Defend.** When the base is under fire and your army stands elsewhere, Field orders shows **Defend**: one press calls every
    fighting unit home. It does the same for a harvester under fire. Units caught in a fight without orders get **Attack** and
    **Pull back**. After pulling back, **Attack** stays quiet until the army is home or clearly stronger.
-8. **Win** by destroying every enemy building and MCV. After a defeat, or a battle given up, the card gives one tip from what happened and
+8. **Win** by destroying every enemy building, and the truck that can set up a new base (the MCV). After a defeat, or a battle given up, the card gives one tip from what happened and
    offers the same battle against an easier AI.
 
 ### Four ways to look at the war
