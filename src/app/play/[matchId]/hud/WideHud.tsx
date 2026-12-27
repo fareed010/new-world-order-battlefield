@@ -99,7 +99,7 @@ export default function WideHud({
   );
   return (
     <div data-hud="wide" className={`pointer-events-none absolute inset-0 z-[5] ${lost ? 'opacity-40 grayscale' : inert ? 'opacity-40' : ''}`} style={{ zoom: scale }} inert={inert || lost} onPointerUp={onPointerUp}>
-      <div className="absolute left-3 top-3">
+      <div data-keep className="absolute left-3 top-3">
         <HudErrorBoundary>
           {hud.crisis ? <CrisisTop
               crisis={hud.crisis}
@@ -112,7 +112,7 @@ export default function WideHud({
       </div>
       {commanding && hud.crisis && (
         // What is on its way comes first and the notice stands under it, however many lines there are. On the map of the theatre they keep to the side, in a narrow window under the buttons of the views.
-        <div className={`absolute top-[72px] flex w-[min(420px,34vw)] flex-col gap-1.5 ${hud.view?.kind === 'globe' ? 'right-3 max-[1159px]:top-[118px]' : 'left-1/2 -translate-x-1/2'}`}>
+        <div data-keep className={`absolute top-[72px] flex w-[min(420px,34vw)] flex-col gap-1.5 ${hud.view?.kind === 'globe' ? 'right-3 max-[1159px]:top-[118px]' : 'left-1/2 -translate-x-1/2'}`}>
           <HudErrorBoundary>
             <Incoming crisis={hud.crisis} watching={hud.watching} onGo={(at) => ctrl.lookAt(at)} onAim={(id) => ctrl.crisis?.aimReport(id)} />
             <Asked crisis={hud.crisis} onGo={(at) => ctrl.lookAt(at)} onChair={(chair) => ctrl.crisis?.setChair(chair)} />
@@ -159,7 +159,7 @@ export default function WideHud({
       )}
       <div className={`absolute bottom-3 left-3 flex gap-2 ${stacked ? 'flex-col-reverse' : 'items-end'}`}>
         {!(hud.crisis && hud.view?.kind === 'globe') && <HudErrorBoundary>{minimap}</HudErrorBoundary>}
-        <div style={{ width: `min(480px, calc(100vw - ${2 * HUD_GAP + 8 + DECK_W + (stacked ? 0 : MINIMAP_W + 8)}px))` }}>
+        <div data-keep style={{ width: `min(480px, calc(100vw - ${2 * HUD_GAP + 8 + DECK_W + (stacked ? 0 : MINIMAP_W + 8)}px))` }}>
           <HudErrorBoundary>
             <CommandBar
               hud={hud}
@@ -185,7 +185,7 @@ export default function WideHud({
         </div>
       </div>
       {commanding && hud.crisis && ctrl.crisis && (
-        <div className="absolute bottom-3 right-3" style={{ width: DECK_W }}>
+        <div data-keep className="absolute bottom-3 right-3" style={{ width: DECK_W }}>
           <HudErrorBoundary>
             <ChairDeck crisis={hud.crisis} desk={ctrl.crisis} touch={touch} onChange={ctrl.refreshHud} />
           </HudErrorBoundary>

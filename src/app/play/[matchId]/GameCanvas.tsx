@@ -1413,7 +1413,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             {phoneHud && (
               <div className={`flex w-full flex-col gap-1.5 ${sheetOpen ? 'invisible short:visible' : ''}`}>
                 {hud.crisis && ctrl.crisis && !hud.talkOpen && !hud.placing && !wideCabinet && (
-                  <ChairDeck crisis={hud.crisis} desk={ctrl.crisis} touch={touch} narrow folded={hud.watching !== null || hud.crisis.panel?.kind === 'cabinet'} onChange={ctrl.refreshHud} />
+                  <div data-keep>
+                    <ChairDeck crisis={hud.crisis} desk={ctrl.crisis} touch={touch} narrow folded={hud.watching !== null || hud.crisis.panel?.kind === 'cabinet'} onChange={ctrl.refreshHud} />
+                  </div>
                 )}
                 <PhoneDock
                   hud={hud}

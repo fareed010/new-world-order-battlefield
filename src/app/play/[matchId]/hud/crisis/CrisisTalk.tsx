@@ -73,7 +73,7 @@ export default function CrisisTalk({ crisis, desk, online, more, brief, touch, o
       {!touch && <HudButton icon="chat" iconOnly label="Talk to your side" k="I" title="Phrases and marks (I)" className="h-9 shrink-0" onClick={onTalk} />}
       <ol role="log" aria-live="polite" aria-label="Talk of your side" className="flex min-w-0 flex-1 flex-col gap-0.5 short:[&>li:not([data-single])]:hidden">
         {said.map((l) => (
-          <li key={l.key} data-single={l === single || undefined} className={`relative w-fit max-w-full bg-[var(--plate)] px-2.5 py-1 text-left text-[14px] leading-snug [overflow-wrap:anywhere] ${l.at ? 'pointer-coarse:grid pointer-coarse:min-h-9 pointer-coarse:content-center' : ''} ${l.who ? 'text-[var(--text-strong)]' : 'text-[var(--cta)]'}`}>
+          <li key={l.key} data-keep data-single={l === single || undefined} className={`relative w-fit max-w-full bg-[var(--plate)] px-2.5 py-1 text-left text-[14px] leading-snug [overflow-wrap:anywhere] ${l.at ? 'pointer-coarse:grid pointer-coarse:min-h-9 pointer-coarse:content-center' : ''} ${l.who ? 'text-[var(--text-strong)]' : 'text-[var(--cta)]'}`}>
             <div className="line-clamp-2 short:line-clamp-1">
             {l.channel && <HudFact tone="main">{l.channel} </HudFact>}
             {l.country && <span className="mr-1 inline-block align-[-2px]" title={getCountry(l.country).name}><NationEmblem nation={l.country} size={14} /></span>}

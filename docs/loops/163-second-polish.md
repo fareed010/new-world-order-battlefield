@@ -71,3 +71,6 @@ Prompt: at 1280x720 the President sees 2 of 10 neighbours. One or two buttons st
 
 ### 196 The strait has a name
 Prompt: the war turns on the Strait of Hormuz, and no picture of the map names it, as a lane tries one place and gives up. Names try several places, then a shorter form, and keep their place for some seconds so that they do not dance. The strait goes first.
+
+### 195 No name under a panel
+Prompt: Turkmenistan, Saudi Arabia and the Emirates are written under the panels. The map already keeps off whatever is marked for it; mark the thirteen plates that were not, and let the browser test look for plates without the mark.

@@ -11,7 +11,7 @@
  *   lost   the graphics card is taken away on the way in, on a unit, and once more at once; 3D comes back when asked for
  *   small  phones and a small window, for either hand: no button of the battle covers another, is cut short or leaves the screen
  *   crisis a phone on its side in a World Crisis: while a place is chosen every button is on the screen and 60 % of the picture is free
- *   panels a small desktop in a World Crisis: every list shows at least five rows under its heading
+ *   panels a small desktop in a World Crisis: every list shows at least five rows under its heading, and no name of the map is under a plate
  *   orders the line of Field orders after an attack lost everybody, on a desktop: its words stay wide enough to read
  *   fall   the nation falls while its player rides, with the fire and drive keys held, and the others fight on
  *
@@ -199,6 +199,17 @@ function openList(chair: number, kind: PanelKind): void {
   const desk = (window as { __game?: GameController }).__game?.crisis;
   desk?.setChair(chair);
   if (desk?.openPanel !== kind) desk?.setPanel(kind);
+}
+/** Plates of the HUD that the names of the map do not know of: they would be written under them. */
+function unkept(): string[] {
+  const out: string[] = [];
+  for (const el of document.querySelectorAll<HTMLElement>('[data-hud] *, [role="log"] *, section, section *')) {
+    const r = el.getBoundingClientRect();
+    const s = getComputedStyle(el);
+    if (r.width < 90 || r.height < 24 || r.width > innerWidth * 0.95 || s.visibility === 'hidden' || /^(transparent|rgba\(.*, 0\))$/.test(s.backgroundColor)) continue;
+    if (!el.closest('[data-keep]') && !el.querySelector('[data-keep]')) out.push(`"${(el.textContent ?? '').trim().slice(0, 30)}" at ${Math.round(r.left)}, ${Math.round(r.top)}`);
+  }
+  return out;
 }
 /** Rows of the open list that are seen whole, and how many it has. */
 function rowsSeen(): { seen: number; all: number } {
@@ -551,6 +562,8 @@ const CASES: Record<string, Case> = {
         check(seen >= Math.min(5, all), `the list ${list[1]} shows ${seen} of its ${all} rows at 1280x720`);
         const wrong = (await t.run(misfits)) as string[];
         check(!wrong.length, `the list ${list[1]}: ${wrong.join('; ')}`);
+        const under = (await t.run(unkept)) as string[];
+        check(!under.length, `names of the map are written under ${under.join('; ')}`);
         await t.shot(list[1]);
       }
     },
