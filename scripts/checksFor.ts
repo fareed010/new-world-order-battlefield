@@ -28,6 +28,7 @@ const at = (...paths: string[]) => new RegExp(`^(?:${paths.join('|')})`);
 export const NEEDS: readonly Need[] = [
   { run: 'test:online3d', when: 'relay, lockstep, driving or fog', files: at('server/(?!__checks__)', 'src/shared/', 'src/engine/(LockstepLoop|Simulation|drive)', 'src/lib/relayClient', `${PLAY}/game/(known|controller|pilot|fogMemory)`, `${PLAY}/game3d/(camera/|BattleView)`) },
   { run: 'test:crisis', when: 'relay, seats, chat or the World Crisis screens', files: at('server/(?!__checks__)', 'src/shared/', 'src/lib/crisis', 'src/engine/theatre/', `${PLAY}/hud/crisis/`, `${PLAY}/game/theatre/`, `${PLAY}/game3d/crisis`) },
+  { run: 'test:live', when: 'how the site and the relay are deployed; after the deploy, as it plays on the public site', files: at('vercel\\.json', '\\.vercelignore', 'fly\\.toml', 'Dockerfile', 'scripts/live'), long: true },
   { run: 'test:corners', when: 'how a match starts, ends or falls back to 2D, or where buttons stand', files: at(`${PLAY}/(GameCanvas|PlayClient|ResultsOverlay|Finale|useBattleWorld|useEarthLanding|FieldOrders)`, `${PLAY}/(hud|loading)/`, `${PLAY}/game/(renderer|theatre2d|graphics)`, `${PLAY}/game3d/(World3D|webgl|warmup|pacing)`) },
   { run: 'test:sound', when: 'the sound of a battle', files: at('src/app/audio/', `${PLAY}/game/matchAudio`, `${PLAY}/game3d/soundstage`) },
   { run: 'test:war-sound', when: 'the sound of a World Crisis', files: at('src/app/audio/', `${PLAY}/game3d/crisisSound`) },

@@ -88,7 +88,7 @@ When preflight warns `coupled-deploy` (protocol or content hash changed):
 1. Deploy the relay first and confirm it starts (its log prints the protocol version).
 2. Deploy the app to Vercel (with the project owner's confirmation) right after: until it is live, old clients
    are refused (`PROTOCOL_MISMATCH` or `VERSION_MISMATCH`) rather than desyncing, which is the intended failure.
-3. Run the online smoke test (section 6) against production.
+3. Run `npm run test:live` (two browsers play on the public site), then the online smoke test (section 6).
 4. Update the release record (section 7).
 
 Otherwise the app or the relay may deploy alone.
@@ -174,24 +174,14 @@ Online (two browsers or devices against the release relay):
 ## 7. Last release record
 
 The versions of the last release. Preflight compares the code with this table; after a release, set it to
-the values preflight printed. Recorded 2026-12-15 as the starting baseline when this checklist was written (no
-deploy was made then, and none is recorded since).
+the values preflight printed. The first public release: 2026-12-28, https://newworldorderbattlefield.com on Vercel, the relay
+`new-world-order-battlefield` on Fly.io in Singapore (Fly.io takes no new machines in Sydney).
 
 | Value | Released |
 |---|---|
-| `PROTOCOL_VERSION` | 27 |
-| `SIM_VERSION` | 35 |
-| `SIM_CONTENT_HASH` | `5c3ceece` |
+| `PROTOCOL_VERSION` | 46 |
+| `SIM_VERSION` | 110 |
+| `SIM_CONTENT_HASH` | `8117a0c6` |
 | `FEED_SCHEMA_VERSION` | 2 |
 
-### Waiting for the next release
-
-The code on 2026-12-27, after the third review of World Crisis. The protocol and the content differ from the baseline above, so the relay and Vercel deploy
-together (section 5). What is known to fall short is listed in [loops/README.md](loops/README.md). Preflight prints the values that count on the day.
-
-| Value | Next |
-|---|---|
-| Protocol | 45 |
-| Simulation | 110 |
-| Content hash | `768c91b6` |
-| Feed schema | 2 |
+What is known to fall short is listed in [loops/README.md](loops/README.md).

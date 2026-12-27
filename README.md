@@ -13,6 +13,8 @@
 
 ![The globe with the United States outlined, the player's base and the enemy marked](docs/images/globe.jpg)
 
+**Play it now: [newworldorderbattlefield.com](https://newworldorderbattlefield.com)**
+
 ## Two ways to play
 
 - **World Crisis.** The United States against Iran, on a real map of the Gulf, with missiles, drones, jets, ships and neighbours to win over. Eight chairs run each side: President, Defence, Finance, Ground, Navy, Air, Special Forces and Intelligence. Up to 16 people take the chairs they want, and bots hold the rest.
@@ -90,6 +92,7 @@ Do you use [Claude Code](https://claude.com/claude-code)? The project's skills a
 | `npm run shot` | Screenshot a page in headless Chrome, e.g. `npm run shot -- '/dev3d?map=irn&view=third&t=120' out.png` (`--size=WxH`, `--wait=ms`, `--eval=js`). `/dev3d` is the 3D workbench (development only); its URL parameters are listed in `src/app/dev3d/params.ts`. |
 | `npm run test:online3d` | Two headless Chromes and an AI play one online 3D match through the real relay over a slow, uneven line: drive, shoot, fall, reload, cut line, alliance, win (`--delay=150`, `--jitter=50`, `--limit=110`, `--shots=dir`). One to two minutes; not part of `check:all`. |
 | `npm run test:crisis` | Three headless Chromes play one World Crisis from the menu through the real relay: two sides, one joins late, talk, a reload, one leaves and a bot takes over (`--shots=dir`, `--seconds=40`). One to two minutes; not part of `check:all`. |
+| `npm run test:live` | Two headless Chromes meet on https://newworldorderbattlefield.com and play an online match for half a minute: pages, sounds, relay, state hashes, pace (`--site=`, `--shots=dir`). Run it after every deploy |
 | `npm run test:soak` | One tab plays three whole 3D matches on three maps at ten times the speed: an AI commands, a scripted driver rides, each is left through its results. A match still going after 20 minutes of play is called off: its enemies give up. Fails on page errors, units or drivers that get stuck, slowing frames and growing memory (`--speed=10`, `--only=deu`, `--minutes=20`, `--shots=dir`). About five minutes; not part of `check:all`. |
 | `npm run test:long` | Fifteen minutes of a four-nation battle in 3D, simulated at speed and drawn at real speed for three seconds at every minute, over the player's largest army. Fails below 45 frames a second. `--costs` lists what each step of Auto and each part of the picture saves the graphics card (`--map=rus`, `--seed=7`, `--quality=high`, `--shots=dir`). About four minutes; takes both browser slots; not part of `check:all`. |
 | `npm run test:play` | Whole matches in the browser at three levels, from above and from the seat of a tank driven with the keys: size of fights, how long the driver lasts and what he destroys, how it ends (`--levels=easy`, `--views=careful`, `--before`, `--shots=dir`), or two browsers against each other and an AI (`--online --rival=iran`). About 25 minutes; a report, not a check. |

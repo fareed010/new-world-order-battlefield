@@ -14,7 +14,7 @@ const read = (file: string) => readFileSync(path.join(ROOT, file), 'utf8');
 const under = (dir: string) => readdirSync(path.join(ROOT, dir), { recursive: true, encoding: 'utf8' }).map((f) => `${dir}/${f.split(path.sep).join('/')}`);
 const wrong: string[] = [];
 const scripts = new Set(Object.keys((JSON.parse(read('package.json')) as { scripts: Record<string, string> }).scripts));
-const code = [...['src', 'server', 'scripts'].flatMap(under), 'package.json', 'package-lock.json', 'tsconfig.json', ...readdirSync(ROOT).filter((f) => f.startsWith('next.config'))];
+const code = [...['src', 'server', 'scripts'].flatMap(under), ...readdirSync(ROOT, { withFileTypes: true }).filter((f) => f.isFile()).map((f) => f.name)];
 
 // The table of scripts/checksFor.ts.
 for (const n of NEEDS) {
