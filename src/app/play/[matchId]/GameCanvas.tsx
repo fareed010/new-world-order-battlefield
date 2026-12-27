@@ -484,6 +484,20 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       end();
     };
   }, [forfeit, isSkirmish, config.matchId]);
+  // The battlefield wears a ring only for those who go through the page with Tab. :focus-visible shows it after a click too:
+  // the battlefield takes the focus by script, on the way of a player who also uses keys. On a unit Tab opens the map.
+  useEffect(() => {
+    const tabbed = (ev: Event) => {
+      const on = ev instanceof KeyboardEvent;
+      if (!on || (ev.key === 'Tab' && !ctrl.views.pilot)) canvasRef.current?.toggleAttribute('data-tabbed', on);
+    };
+    window.addEventListener('keydown', tabbed, true);
+    window.addEventListener('pointerdown', tabbed, true);
+    return () => {
+      window.removeEventListener('keydown', tabbed, true);
+      window.removeEventListener('pointerdown', tabbed, true);
+    };
+  }, [ctrl]);
   // Esc closes the Players drawer first (capture phase, before the battlefield's own Esc), unless the
   // Leave dialog is up (that one wins) or the key is meant for a text field (chat input).
   useEffect(() => {
@@ -1185,7 +1199,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           ref={canvasRef}
           tabIndex={0}
           aria-label="Battlefield"
-          className={`absolute inset-0 block touch-none outline-none ${hud.placing || hud.powerTargeting ? 'cursor-crosshair' : 'cursor-default'}`}
+          className={`absolute inset-0 block touch-none outline-none data-[tabbed]:focus:outline-solid data-[tabbed]:focus:outline-3 data-[tabbed]:focus:-outline-offset-3 data-[tabbed]:focus:outline-[var(--cta)] ${hud.placing || hud.powerTargeting ? 'cursor-crosshair' : 'cursor-default'}`}
         />
 
         {/* A render error in a HUD piece stays here (canvas and seat survive), not in app/error.tsx. */}

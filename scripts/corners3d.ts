@@ -207,9 +207,16 @@ function loseArmy(): void {
   }
 }
 
-/** Width (px) of the sentence in the line of Field orders. */
-function orderWidth(): number {
-  return document.querySelector('[aria-label="Field orders"] button[aria-expanded]')?.getBoundingClientRect().width ?? 0;
+/** The sentence in the line of Field orders, in px. */
+function orderSize(): { width: number; height: number } {
+  const { width = 0, height = 0 } = document.querySelector('[aria-label="Field orders"] button[aria-expanded]')?.getBoundingClientRect() ?? {};
+  return { width, height };
+}
+
+/** The battlefield has the focus, and whether it shows that. */
+function ringed(): boolean | null {
+  const map = document.activeElement;
+  return map?.getAttribute('aria-label') === 'Battlefield' ? getComputedStyle(map).outlineStyle !== 'none' : null;
 }
 
 /** The live WebGL2 canvas of the battle loses its context, as when the driver restarts. */
@@ -516,15 +523,22 @@ const CASES: Record<string, Case> = {
         for (const [width, height] of [[1440, 810], [1280, 720], [1024, 768]] as const) {
           await t.page.setViewportSize({ width, height });
           await sleep(700);
-          const wide = (await t.run(orderWidth)) as number;
+          const { width: wide, height: high } = (await t.run(orderSize)) as { width: number; height: number };
           said(`orders: ${what}, ${width}x${height}: ${wide.toFixed(0)} px of words`);
           check(wide >= 200, `${what}, ${width}x${height}: the order has ${wide.toFixed(0)} px for its words`);
+          check(high >= 24, `${what}, ${width}x${height}: the order is a button of only ${high.toFixed(0)} px in height`);
           const wrong = (await t.run(misfits)) as string[];
           check(!wrong.length, `${what}, ${width}x${height}: ${wrong.join('; ')}`);
           await t.shot(`${what.replaceAll(' ', '-')}-${width}`);
         }
       };
       await words('an army ready');
+      await t.page.mouse.click(500, 300);
+      await t.page.keyboard.press('h');
+      check((await t.run(ringed)) === false, 'the battlefield has no focus, or wears a ring, after a click');
+      await t.page.keyboard.press('Tab');
+      await t.page.keyboard.press('Shift+Tab');
+      check((await t.run(ringed)) === true, 'the battlefield shows no ring to a player who comes to it with Tab');
       await t.run(sendArmy);
       await sleep(1500);
       await t.run(loseArmy);

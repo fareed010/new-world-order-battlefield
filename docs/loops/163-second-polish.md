@@ -44,3 +44,6 @@ Prompt: on an upright phone the build cards cut the view buttons in half. Hide t
 
 ### 181 Whole words at twice the size
 Prompt: at 640x360, which is what a page enlarged to 200% has, the Airstrike's name is cut. The browser test missed it by half a pixel: measure exactly, add that size to the test, and mend the round map it then found on top of a button.
+
+### 182 An order that can be hit, a battlefield that shows its focus
+Prompt: the order's text button is 18 px high where 24 are asked, and who reaches the battlefield with Tab sees nothing. Raise it, and draw a ring inside the edge, only for those who came with Tab.
