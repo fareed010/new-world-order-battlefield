@@ -144,3 +144,6 @@ Prompt: the orders ask for ten units and then for an airfield, and the bank fall
 
 ### 222 The army does not fall apart on its way
 Prompt: "28 of 44 there", "0 of 45", "35 of 47", "0 of 48": each leg of the march counts anew. On the way it says "Army on the way: 47 units", and counts only at the last line.
+
+### 221 No buggies for the attack
+Prompt: during the attack the lit button trains Recon Buggies, as a tank is a little too dear for a moment. The tank stays, greyed out, with its price.

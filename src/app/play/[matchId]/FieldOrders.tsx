@@ -717,7 +717,11 @@ export default function FieldOrders({
   // Polish loop 38: while the War Factory is still going up its units are not available yet, and the
   // Barracks fallback offered 'TRAIN 5 RIFLEMEN' (an infantry army that ticked the step off and lost to
   // tanks). Wait for the factory instead; the Barracks fallback stays for a nation with no factory at all.
-  const factoryPick = lineUnit(factoryUnits) ?? cheapest(factoryUnits);
+  /** The tank that only the money is missing for: it is waited for. A buggy in its place dies to the first turret and takes the money for it. */
+  const tankShort = lineUnit(factoryUnits)
+    ? null
+    : factoryUnits.reduce<HudUnitButton | null>((best, u) => (u.warhead === 'cannon' && u.permitted && u.reason === 'Insufficient funds' && (!best || u.cost < best.cost) ? u : best), null);
+  const factoryPick = lineUnit(factoryUnits) ?? (tankShort ? null : cheapest(factoryUnits));
   // Playtest 11: with money piling up, the surplus and rebuild Train still offered Light Tanks after
   // Heavy Tanks were unlocked. A big bank buys the factory's strongest main-line unit.
   const priciest = (list: readonly HudUnitButton[]) =>
@@ -733,7 +737,7 @@ export default function FieldOrders({
   const training = { rich: credits >= SURPLUS_CREDITS, factory: owned('war_factory') > 0, defences: enemyDefences ?? 0, leadShare: leadUnit?.share };
   const mixed = nextToTrain(options, armyMix, { ...training, footEnough: enoughFoot(force + queuedCombat, attackArmyInfantry + queuedFoot) });
   const mixPick = units.find((u) => u.id === mixed?.id) ?? null;
-  const awaitFactory = !factoryPick && building('war_factory');
+  const awaitFactory = !factoryPick && !tankShort && building('war_factory');
   // A refinery with no harvester earns nothing (its free harvester comes once): say so and offer one.
   const noHarvester = owned('refinery') > 0 && harvesters === 0;
   // Playtest 10: with no harvester the army TRAIN buttons spent the last funds below the harvester's
@@ -765,7 +769,7 @@ export default function FieldOrders({
   const spare = uncommittedCredits(credits, units);
   const wantedUnit =
     !noHarvester && !armyHeld && ((next >= 0 && STEPS[next].key === 'army') || rebuild || light)
-      ? (rebuild || light ? (awaitFactory ? factoryPick : mixPick) : (factoryPick ?? (awaitFactory ? null : cheapest(units))))
+      ? (rebuild || light ? (awaitFactory ? factoryPick : mixPick) : (factoryPick ?? (awaitFactory || tankShort ? null : cheapest(units))))
       : null;
   // While the building is saved for, only what is left over goes into units.
   const trainUnit = wantedUnit && savingFor && spare - savingCost < wantedUnit.cost ? null : wantedUnit;
@@ -1250,6 +1254,13 @@ export default function FieldOrders({
   ) : null;
   // The line has no 'Funds piling up' row above the button: it names what it builds.
   const namedSurplus: LineButton | null = surplusBuild ? namedBuild(surplusBuild, surplusText, surplusFactoryPower ? 'War Factory' : undefined) : lift(surplusAction);
+  /** Nothing in training, and a tank as soon as it can be paid for. */
+  const tankWait: LineButton | null =
+    tankShort && !tankShort.available && queuedCombat === 0 && onTrain && !armyHeld ? (
+      <button key="tank wait" type="button" disabled data-tone="go" className={ORDER_CLASS} title={`The money goes into the next ${tankShort.name}: lighter units fall to the first turret`}>
+        {tankShort.name} at ${tankShort.cost.toLocaleString('en-US')}
+      </button>
+    ) : null;
   const keepTrainRepeat = keepTrainUnit ? repeatAction(keepTrainUnit, keepTrainCount) : null;
   const keepTrainAction = keepTrainRepeat ? (
     keepTrainRepeat
@@ -1433,7 +1444,7 @@ export default function FieldOrders({
     mcv === 'none' && !deployAction && strength < readyAt * LOST_SHARE && giveUp,
   ];
   /** In a fight: the way out of one that is being lost, help for the base, then reinforcements. */
-  const reinforce = lift(keepTrainAction) ?? trainExtra;
+  const reinforce = lift(keepTrainAction) ?? trainExtra ?? (attackRunning ? tankWait : null);
   const lastStandId = LAST_STAND.find((id) => buildable(id)) ?? null;
   const lastStand = namedBuild(lastStandId, 'Money in the bank defends nothing');
   const fightButtons: LineItem[] = [
@@ -1541,7 +1552,7 @@ export default function FieldOrders({
       return [attackAction, urgentBuild, !!lateButton && spare >= lateButton.cost && goalBuild, scoutAction, trainExtra, goalBuild, ...besides];
     }
     if (orePhone) return [expandNoRoom ? deployAction : goalBuild, trainExtra, ...besides];
-    return [harvesterStepAction ?? actionButton(shownBuild, shownText, true) ?? waitChip(next), surplusShown && namedSurplus, trainExtra, ...besides];
+    return [harvesterStepAction ?? actionButton(shownBuild, shownText, true) ?? waitChip(next) ?? (STEPS[next].key === 'army' && tankWait), surplusShown && namedSurplus, trainExtra, ...besides];
   };
   const extras = [derrickShown ? 'derrick' : null, surplusShown ? 'surplus' : null, spareMcv ? 'mcv' : null, goalShown ? 'goal' : null].filter((x): x is string => x !== null);
   const fullRow = (k: string) => extras[0] === k;

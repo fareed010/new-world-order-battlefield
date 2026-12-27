@@ -25,7 +25,7 @@ function check(ok: boolean, what: string): void {
 
 const OPENING: Record<string, number> = { construction_yard: 1, power_plant: 2, refinery: 2, barracks: 1, gun_turret: 1, war_factory: 1, radar: 1 };
 const FOR_SALE = ['power_plant', 'refinery', 'barracks', 'gun_turret', 'war_factory', 'radar', 'airfield', 'tech_center', 'superweapon_site', 'naval_yard'];
-const TRAINED = ['rifleman', 'rocket_trooper', 'light_tank', 'heavy_tank', 'artillery', 'attack_helicopter', 'harvester', 'mcv', 'destroyer'];
+const TRAINED = ['rifleman', 'rocket_trooper', 'recon_buggy', 'light_tank', 'heavy_tank', 'artillery', 'attack_helicopter', 'harvester', 'mcv', 'destroyer'];
 
 interface State {
   owned: Record<string, number>;
@@ -182,6 +182,19 @@ const usa = { leadUnit: leadUnitOf('usa'), attackArmyCount: 25, attackArmyStreng
   // B in a seat: its plate says what it does, and what the army is doing stands beside it.
   const seat = look({ owned: OPENING, credits: 9000, more: { attackArmyCount: 30, attackArmyStrength: 30, attackUnderway: { live: 30, sent: 30, losing: false, gathering: true, inLine: 3 }, onOrder: () => undefined } });
   check(/(Train \d+|[Bb]uild an? )/.test(String(seat.told?.text)) && /3 of 30 units there/.test(String(seat.told?.status)) && !/forming/.test(String(seat.told?.text)), `the seat is told "${seat.told?.text}" with "${seat.told?.status}"`);
+}
+
+{
+  // With $400 in the bank and the army on its way, a bright 'Train Recon Buggies' took the money for the next tank.
+  const [buggy, tank] = [UNITS.recon_buggy.cost, UNITS.light_tank.cost];
+  const between = Math.floor((buggy + tank) / 2);
+  const attack = { attackArmyCount: 40, attackArmyStrength: 40, attackUnderway: { live: 40, sent: 40, losing: false } };
+  const first = { armyCount: 1, attackArmyCount: 1, attackArmyStrength: 1 };
+  for (const [what, r] of [['an attack', look({ owned: OPENING, credits: between, more: attack })], ['the first five tanks', (() => {
+    const panel = new Panel(FieldOrders as (p: never) => unknown, false);
+    const buttons = panel.look(props({ owned: { ...OPENING, refinery: 1, radar: 0 }, credits: between, more: first }));
+    return { line: panel.line, shown: panel.shown, buttons, bright: buttons.filter((b) => b.tone === 'go') };
+  })()]] as const) check(buggy < tank && !offers(r, /Bugg|Rifle/) && r.shown.some((b) => b.startsWith(`${UNITS.light_tank.name} at $`)), `${what} with $${between}: "${r.line}" [${r.shown.join(', ')}]`);
 }
 
 {
