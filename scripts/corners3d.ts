@@ -118,7 +118,10 @@ function announce(): void {
   const g = (window as { __game?: GameController }).__game;
   const home = g?.sim.state.entities.find((e) => e.kind === 'structure' && e.ownerId === g.localNationId);
   const audio = (g as unknown as { audio?: { alert(kind: string, x: number, y: number, nowMs: number, text: string): void } } | undefined)?.audio;
-  if (home) audio?.alert('event_prize', home.x, home.y, performance.now(), 'Supply drop in 15 s: drive over the crates');
+  if (!g || !home) return;
+  // The word of an event that is over is not shown (loop 225), and this one never was.
+  (g as unknown as { eventGone(): boolean }).eventGone = () => false;
+  audio?.alert('event_prize', home.x, home.y, performance.now(), 'Supply drop in 15 s: drive over the crates');
 }
 
 /** Buttons that cover each other, are cut short or stand off the screen; an open sheet may cover what is under it. */
