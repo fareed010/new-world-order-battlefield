@@ -423,6 +423,8 @@ export type ModuleFactory<N extends ModuleName> = (ctx: ModuleContext) => Module
 export interface ModuleExports<N extends ModuleName> {
   create: ModuleFactory<N>;
   scenes?: Readonly<Record<string, ModuleFactory<N>>>;
+  /** Pictures that `create` will ask for. They are fetched while the terrain is still being built. */
+  pictures?: readonly string[];
 }
 
 /** Yaw in radians of an engine facing (0..7). */

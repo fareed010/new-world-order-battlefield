@@ -28,7 +28,7 @@ import { FLIGHT_S, flownFar } from './silo';
 import { Parting } from './sight';
 import { Smoke } from './smoke';
 import { CLEAR_S, Threat, chargeLeft, siloOpen, type Post } from './threat';
-import { SurfaceTextures, shadeTexture } from './textures';
+import { PICTURES, SurfaceTextures, shadeTexture } from './textures';
 
 /** How far batteries raise their launchers against what flies. */
 const FLIGHT_PITCH = 0.85;
@@ -709,6 +709,8 @@ export class Structures implements StructureVisuals {
     this.shared.uStyles.value.dispose();
   }
 }
+
+export const pictures = PICTURES;
 
 export async function create(ctx: ModuleContext): Promise<StructureVisuals> {
   const kits: Kit[][] = [];

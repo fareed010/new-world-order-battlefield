@@ -19,7 +19,7 @@ const fetchCode = () =>
   Promise.all([
     import('@/app/play/[matchId]/GameCanvas'),
     import('@/app/play/[matchId]/game3d/BattleView'),
-    import('@/app/play/[matchId]/game3d/World3D').then((m) => Promise.all(Object.values(m.ALL_MODULES).map((load) => load()))),
+    import('@/app/play/[matchId]/game3d/World3D').then((m) => Promise.all(Object.values(m.ALL_MODULES).map((load) => load().then((part) => fetchAhead(part.pictures ?? []))))),
     import('@/app/play/[matchId]/game3d/terrain/shading').then((m) =>
       fetchAhead(['/terrain/foliage.webp', ...m.LAYERS.flatMap((l) => [`/terrain/${l.name}.webp`, `/terrain/${l.name}_nh.webp`])]),
     ),

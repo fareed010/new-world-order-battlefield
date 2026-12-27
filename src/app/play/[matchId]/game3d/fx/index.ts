@@ -21,7 +21,7 @@ import { Frontiers } from './frontiers';
 import { bulletHit, burst, type Surface } from './impacts';
 import { BORDER, TARGET, WAVE } from './marks';
 import { Movers, burn } from './movers';
-import { PUFF, SPARK } from './particles';
+import { PUFF, PUFFS_URL, SPARK } from './particles';
 import { Field, playPower, type FieldStyle } from './powers';
 import { Prizes } from './prizes';
 import { between, rand, spread } from './random';
@@ -590,6 +590,8 @@ class BattleFx implements Module3D {
 
 const POWERS = [...Object.values(COUNTRIES).map((c) => c.superweapon), ...Object.values(SUPPORT_POWERS)];
 const SHOWS = ['small_arms', 'cannon', 'ap_rocket', 'he_shell', 'arsenal', 'explosion', 'vehicle_death', 'aircraft_death', 'building_death', 'completed', ...POWERS.map((p) => p.id)];
+
+export const pictures = [PUFFS_URL];
 
 export function create(ctx: ModuleContext): Module3D {
   return new BattleFx(ctx, null);

@@ -23,7 +23,7 @@ import {
 
 const STRIDE = 28;
 /** Eight billowing clouds and how each is lit from four sides (scripts/buildSmoke.ts). */
-const PUFFS_URL = '/fx/smoke.webp';
+export const PUFFS_URL = '/fx/smoke.webp';
 
 /** Billowing smoke, dust or fire. */
 export const PUFF = 0;

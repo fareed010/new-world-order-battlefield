@@ -42,3 +42,7 @@ says, and fold the cards away while the list is open. Look at 390x844 and 360x64
 ### 139 World Crisis starts without a freeze
 Prompt: one task of 1.3 s stands between the loading screen and the Gulf. Every starting building levels its ground, and each time the same large pieces of rock are carved again. Level all the ground first, carve each piece once, one in
 a frame. Measured with `/dev3d?theatre=gulf&war=1&t=60`, twice each: longest task 1364 and 1408 ms before, 315 and 308 ms after.
+
+### 140 The pictures of the buildings are asked for at once
+Prompt: 1.5 MB of pictures for buildings and smoke are asked for only when the terrain has been built, four to eight seconds after the press. Let every module name its pictures, and fetch them beside the terrain, and in the menu ahead of
+the battle.

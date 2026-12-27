@@ -13,6 +13,9 @@ import colorStrip from './textures/color.webp';
 import surfaceStrip from './textures/surface.jpg';
 import { LAYER, LAYER_COUNT, PHOTO_LAYERS, SHADE_SIZE, STENCIL_ROWS, type Stencil } from './kit';
 
+/** What SurfaceTextures reads (ModuleExports.pictures). */
+export const PICTURES: readonly string[] = [colorStrip.src, surfaceStrip.src];
+
 const SIZE = 512;
 /** Mean linear value every photo is normalised to; the shader divides by it so that a tint is the real colour. */
 export const TEXTURE_MEAN = 0.35;

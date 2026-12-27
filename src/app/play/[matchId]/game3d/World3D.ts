@@ -215,8 +215,11 @@ export class World3D {
   private async load(loaders: ModuleLoaders): Promise<void> {
     // Everything stands on the terrain, so it is built first; its assets may still be loading.
     const terrain = this.loadModule('terrain', loaders.terrain);
-    // Their code meanwhile; a module that cannot be had reports it when its turn comes.
-    for (const name of MODULE_NAMES) void loaders[name]?.().catch(() => undefined);
+    // Their code and pictures meanwhile, the pictures into the browser's cache; a module that cannot be had reports it when its turn comes.
+    for (const name of MODULE_NAMES)
+      loaders[name]?.()
+        .then((m) => Promise.all((m.pictures ?? []).map((url) => fetch(url).then((r) => r.blob()))))
+        .catch(() => undefined);
     await terrain.built;
     const rest = MODULE_NAMES.filter((n) => n !== 'terrain').map((n) => this.loadModule(n, loaders[n] as Loader<ModuleName> | undefined));
     await Promise.all([terrain.ready, ...rest.map((r) => r.ready)]);
