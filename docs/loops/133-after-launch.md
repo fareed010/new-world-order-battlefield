@@ -49,3 +49,7 @@ the battle.
 
 ### 141 The menu fetches the right land
 Prompt: World Crisis is the first and lit item, and yet the menu fetches 1.2 MB of the United States for a quick battle, which then hold up the Gulf. Fetch the land of what is lit or open, and call off the other one.
+
+### 142 A battle alone starts without waiting for the server
+Prompt: a battle against bots needs no server, and yet every start waits 0.75 to 1 s for one: its address is new each time, so no cache has it. Choose the next address when the menu opens, and fetch its page then. Measured with a server
+one second away: the page opens 0.12 s after the press, and nothing is asked for after it.

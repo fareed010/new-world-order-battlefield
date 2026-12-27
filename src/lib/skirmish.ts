@@ -513,7 +513,15 @@ export function createSkirmish(setup: SkirmishSetup, first = false): SkirmishSes
   return session;
 }
 
-export const newSkirmishId = (): string => `${SKIRMISH_PREFIX}${randomU32().toString(36)}`;
+let upcoming: string | null = null;
+/** The id the next battle alone will have, so that its page can be fetched before it is asked for (app/menu/launch.ts). */
+export const upcomingSkirmishId = (): string => (upcoming ??= `${SKIRMISH_PREFIX}${randomU32().toString(36)}`);
+
+export function newSkirmishId(): string {
+  const id = upcomingSkirmishId();
+  upcoming = null;
+  return id;
+}
 
 /** Stores a session for /play/<its match id>. */
 export function keepSkirmish(session: SkirmishSession): void {
