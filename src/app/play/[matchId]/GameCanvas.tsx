@@ -1190,8 +1190,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
 
         {/* A render error in a HUD piece stays here (canvas and seat survive), not in app/error.tsx. */}
         <HudErrorBoundary>
-        {hud.view && !hud.view.opening && (finished ? dismissedResults : !hud.localDefeated) && !connectionLost && !forfeit && !backConfirmShown && !(narrow && (mapOpen || hud.talkOpen || hud.crisis?.panel) && !riding && !hudFolded) && (
-          // On a phone the open map stands where these buttons do, and a chair's cards (300 px) under them.
+        {hud.view && !hud.view.opening && (finished ? dismissedResults : !hud.localDefeated) && !connectionLost && !forfeit && !backConfirmShown && !(narrow && (mapOpen || sheetOpen || hud.talkOpen || hud.crisis?.panel) && !riding && !hudFolded) && (
+          // On a phone the open map and the build cards stand where these buttons do, and a chair's cards (300 px) under them.
           <div inert={hud.controlsOpen} style={{ zoom: narrow ? 1 : riding ? rideScale : scale }} className={`absolute z-[6] ${narrow ? (riding ? 'right-2 top-2 z-20' : `right-2 -translate-y-1/2 short:top-[42%] ${crisis ? 'top-[min(50%,calc(100%-408px))]' : 'top-1/2'}`) : riding ? 'right-3 top-3' : tight ? 'left-[max(50%,620px)] top-3 -translate-x-1/2 max-[1159px]:z-[4] max-[1159px]:left-auto max-[1159px]:right-3 max-[1159px]:top-[68px] max-[1159px]:translate-x-0' : 'left-[max(50%,696px)] top-3 -translate-x-1/2'}`}>
             <ViewSwitch crisis={crisis} view={hud.view} views={ctrl.views} compact={narrow || tight} column={narrow && !riding} watching={finished} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
           </div>

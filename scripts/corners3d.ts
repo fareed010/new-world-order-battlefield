@@ -439,6 +439,9 @@ const CASES: Record<string, Case> = {
             await fits(`the map open, ${at}`);
             await t.shot(`map-${at.replace(' ', '-')}`);
             await press('Map');
+            await press('Build');
+            await fits(`the build cards open, ${at}`);
+            await press('Close the build cards');
           }
           await t.page.keyboard.press('v');
           await t.until('a ride', (s) => s.riding !== null && s.mode === 'third', 5000);

@@ -38,3 +38,6 @@ Prompt: on the minimap and the round map every unit is the same dot, told apart 
 
 ### 179 One hull, one judgement
 Prompt: at 70% the bar over a unit is yellow and its tile green. All panels take the thresholds of the bar; a check compares them.
+
+### 180 The view buttons step aside
+Prompt: on an upright phone the build cards cut the view buttons in half. Hide them while the cards are open: four overlaps before, none after.
