@@ -2,6 +2,7 @@
 
 import { CAMPAIGN } from '@/config/campaign';
 import { hasStar, isOpen, isWon } from '@/lib/campaign';
+import Glyph from '@/app/components/icons/Glyph';
 import { useRovingRadio } from '@/app/lobby/ui/useRovingRadio';
 import { lookAtOperation, useCampaign } from './useCampaign';
 
@@ -32,7 +33,14 @@ export default function CampaignRadios({ labelledBy }: { labelledBy: string }) {
             }`}
           >
             <span className={`text-[16px] font-bold leading-none ${won ? 'text-[var(--ok)]' : open ? 'text-[var(--text-strong)]' : 'text-[var(--text-muted)]'}`}>
-              {i + 1}
+              {open ? (
+                i + 1
+              ) : (
+                <>
+                  <span className="sr-only">{i + 1}</span>
+                  <Glyph id="lock" className="h-4 w-4" />
+                </>
+              )}
               {won && <span aria-hidden> {hasStar(op, progress) ? '★' : '✓'}</span>}
               <span className="sr-only">{won ? (hasStar(op, progress) ? ', won with the star' : ', won') : open ? ', next' : ', locked'}</span>
             </span>

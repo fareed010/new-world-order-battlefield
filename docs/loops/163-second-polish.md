@@ -96,3 +96,6 @@ Prompt: three settings lie below the fold, among them the number of enemies, and
 
 ### 235 Look speed, inverted look, full screen
 Prompt: the turning speed is one constant for every mouse. A level from 25% to 300% and a switch for inverted look, the same for mouse, finger and gamepad, and full screen where the browser has it.
+
+### 236 A lock on what is locked
+Prompt: missions that cannot be played yet are only a little greyer. A lock stands in place of the number.
