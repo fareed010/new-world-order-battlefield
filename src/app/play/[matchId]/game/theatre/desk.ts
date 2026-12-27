@@ -687,14 +687,17 @@ export class CrisisDesk {
     const { flight } = card.aim;
     const plan = flight && at ? planAttack(c, flight, at, this.armed.count) : null;
     const other = flight && ATTACKS.includes(flight) ? this.companion(c) : null;
+    const aimed = this.tapped !== null && this.orderFor(c, this.tapped) !== null;
+    const lines = at ? card.aim.about(c, at) : [];
     return {
       label: flight ? countOf(plan?.count ?? this.armed.count, flight) : card.label,
       ask: card.aim.ask,
-      lines: at ? card.aim.about(c, at) : [],
+      // A finger has chosen this place, a mouse only rests there: only the first can be a mistake.
+      lines: this.tapped && !aimed ? lines.map((l) => ({ ...l, bad: true })) : lines,
       count: flight ? (plan?.count ?? this.armed.count) : null,
       most: plan?.most ?? 24,
       withOne: other ? { text: `Arrive with the ${countOf(other.count, other.kind)}`, on: this.armed.withId === other.id } : null,
-      aimed: this.tapped !== null && this.orderFor(c, this.tapped) !== null,
+      aimed,
     };
   }
 
