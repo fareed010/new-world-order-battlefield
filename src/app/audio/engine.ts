@@ -498,6 +498,8 @@ export class AudioEngine {
 
   private voiceQueue: QueuedLine[] = [];
   private speaking = false;
+  /** The line that is heard now. */
+  private spoken: AudioBufferSourceNode | null = null;
   private lastVoice = new Map<SpokenId, number>();
 
   private scene: MusicScene = 'off';
@@ -605,6 +607,7 @@ export class AudioEngine {
       subscribeAudioSettings(() => {
         this.applySettings(false);
         this.onMusicAudibility();
+        if (!audible('voice')) this.hushVoice();
       });
       ctx.addEventListener('statechange', () => {
         if (ctx.state === 'running') this.onRunning();
@@ -1127,7 +1130,8 @@ export class AudioEngine {
 
   /** Queue an announcer line. Throttled per line; stale low-priority lines are dropped. */
   say(id: SpokenId): void {
-    if (!this.running) return;
+    // Everything steps back for a line: not for one that nobody hears.
+    if (!this.running || !audible('voice')) return;
     const nowMs = performance.now();
     const last = this.lastVoice.get(id);
     if (last !== undefined && nowMs - last < (VOICE_REPEAT_MS[id] ?? DEFAULT_VOICE_REPEAT_MS)) return;
@@ -1142,6 +1146,15 @@ export class AudioEngine {
   /** Drop queued lines (e.g. at match end, before the victory/defeat line). */
   clearVoiceQueue(): void {
     this.voiceQueue = [];
+  }
+
+  /** The announcer was muted: the line is over, and what stepped back for it comes back. */
+  private hushVoice(): void {
+    this.clearVoiceQueue();
+    if (!this.spoken) return;
+    this.spoken.stop((this.ctx?.currentTime ?? 0) + CUT_S * 2);
+    this.spoken = null;
+    this.setDuck(false);
   }
 
   private pumpVoice(): void {
@@ -1159,7 +1172,7 @@ export class AudioEngine {
       const ctx = this.ctx;
       const dest = this.voiceIn;
       const stale = performance.now() - next.atMs > (VOICE_STALE_MS[next.priority] ?? 3000) + 1500;
-      if (!ctx || !dest || stale) {
+      if (!ctx || !dest || stale || !audible('voice')) {
         this.speaking = false;
         this.pumpVoice();
         return;
@@ -1178,7 +1191,9 @@ export class AudioEngine {
       g.gain.value = VOICE_GAIN[recording] ?? 1;
       src.connect(g).connect(dest);
       this.setDuck(true);
+      this.spoken = src;
       src.onended = () => {
+        if (this.spoken === src) this.spoken = null;
         src.disconnect();
         g.disconnect();
         setTimeout(() => {

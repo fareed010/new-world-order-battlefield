@@ -177,7 +177,7 @@ What a match fetches with sound on went from 2.1 to 4.7 MB (guns and blasts firs
 
 The loudness of the world and the music includes the ducking under a script that talks far more than a match does. What keeps the balance, all in `engine.ts`:
 
-- While a line plays, alerts drop by 6 dB, the battlefield by 15 dB (and by another 10 dB around 2.4 kHz, where consonants are) and the music by 11 dB, starting 90 ms before the first word. Sounds of the battlefield go through the `world` output, alerts through `sfx`: a new sound belongs on the one that fits.
+- While a line plays, alerts drop by 6 dB, the battlefield by 15 dB (and by another 10 dB around 2.4 kHz, where consonants are) and the music by 11 dB, starting 90 ms before the first word. A line nobody can hear (Voice muted or at 0) is not spoken at all and moves nothing. Sounds of the battlefield go through the `world` output, alerts through `sfx`: a new sound belongs on the one that fits.
 - While an alert or a cue that tells something is heard, the battlefield steps back by 9 dB for as long as it lasts.
 - **Ears** (`guard.ts`): when the whole game stays louder than -15.5 LUFS for a second or so, everything is turned down slowly, by 10 dB at most, whatever the volume settings are. Single blasts pass.
 - A major attack in sight of the base has no line of its own: the announcer says the first word of `enemy_superweapon_detected`, "Warning." (cut at 0.74 s, in the pause), and the notice says who and from where.

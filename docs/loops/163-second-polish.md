@@ -207,3 +207,6 @@ Prompt: a good place for a building is refused as it would close off one or two 
 
 ### 172 Nobody attacks what he has not seen
 Prompt: a changed client can order an attack on a building nobody has seen, and so ask the simulation where it is. A target must be in sight or be a building seen before. 100 matches before and after loops 165-172: 15.6 minutes both times, the nations between 45 and 53 percent instead of 43 and 65, much of which may be chance.
+
+### 250 A muted announcer mutes nobody else
+Prompt: with the voice at zero the battle still goes quiet for every line that nobody hears, by up to 16 dB. Only a line that is heard makes room for itself.
