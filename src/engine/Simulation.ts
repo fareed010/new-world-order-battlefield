@@ -3473,7 +3473,11 @@ export class Simulation {
     if (fe) return fe;
     // SIM_VERSION 43 (playtest 7): never close the last gap around a pocket of ground (a harvester,
     // the MCV and infantry sat walled in for 4 minutes with funds frozen and nothing on screen).
-    if (def.placement !== 'water' && this.sealsPocket(x, y, w, h)) return 'Would wall in your base: leave a gap';
+    // SIM_VERSION 111: the same at sea. A Naval Yard across the mouth of a bay shut in every ship it built.
+    if (def.placement === 'water') {
+      if (this.sealsPocket(x, y, w, h, true)) return 'Would shut your ships in: leave the way to the sea open';
+      if (!this.hasOpenWaterBeside(x, y, w, h)) return 'Too little water here: ships could not get out';
+    } else if (this.sealsPocket(x, y, w, h)) return 'Would wall in your base: leave a gap';
     if (this.theatre) return this.theatre.placementError(p, x, y, w, h);
     // Proximity: gap between footprints within the anchor's radius for some own COMPLETED structure
     // (Construction Yards reach further; foundations under construction are not anchors, so a base
@@ -3502,12 +3506,13 @@ export class Simulation {
    * cannot be split by the footprint. With several, a capped flood fill (8-dir, no corner cutting,
    * the footprint blocked) from each run must reach every other run of the same landmass, or hit
    * POCKET_TILES first (a big region: open ground, not a pocket). Pockets that were already closed
-   * before the placement do not count against it.
+   * before the placement do not count against it. With `water`, the same for the water round a Naval Yard.
    */
-  private sealsPocket(x: number, y: number, w: number, h: number): boolean {
-    const st = this.st;
-    const W = st.width;
-    const H = st.height;
+  private sealsPocket(x: number, y: number, w: number, h: number, water = false): boolean {
+    const passable = water ? this.passableWater : this.passable;
+    const comp = water ? this.waterComp : this.groundComp;
+    const W = this.st.width;
+    const H = this.st.height;
     // The ring, clockwise from the top-left corner; off-map tiles are closed (-1).
     const ring: number[] = [];
     const at = (tx: number, ty: number) => ring.push(tx >= 0 && ty >= 0 && tx < W && ty < H ? ty * W + tx : -1);
@@ -3515,7 +3520,7 @@ export class Simulation {
     for (let ty = y; ty < y + h; ty++) at(x + w, ty);
     for (let tx = x + w; tx >= x - 1; tx--) at(tx, y + h);
     for (let ty = y + h - 1; ty >= y; ty--) at(x - 1, ty);
-    const open = ring.map((i) => i >= 0 && this.passable(i));
+    const open = ring.map((i) => i >= 0 && passable(i));
     // Runs of open ring tiles (cyclic); one tile of each run starts its flood fill.
     const starts: number[] = [];
     const n = ring.length;
@@ -3526,51 +3531,70 @@ export class Simulation {
       const ty = (i - tx) / W;
       return tx >= x && tx < x + w && ty >= y && ty < y + h;
     };
-    // Flood fill from `from` with or without the footprint blocked: true when it reaches every
-    // target, or POCKET_TILES tiles.
-    const reachesAll = (from: number, targets: number[], blockFoot: boolean): boolean => {
-      if (targets.length === 0) return true;
-      this.pocketStamp = (this.pocketStamp + 1) >>> 0;
-      if (this.pocketStamp === 0) {
-        this.pocketSeen.fill(0);
-        this.pocketStamp = 1;
-      }
-      const stamp = this.pocketStamp;
-      const seen = this.pocketSeen;
-      const q = this.pocketQueue;
-      const ok = (i: number) => this.passable(i) && !(blockFoot && inFoot(i));
-      let head = 0;
-      let tail = 0;
-      q[tail++] = from;
-      seen[from] = stamp;
-      let left = targets.length;
-      for (const t of targets) if (t === from) left--;
-      while (head < tail) {
-        if (left <= 0 || tail >= POCKET_TILES) return true;
-        const cur = q[head++];
-        const cx = cur % W;
-        const cy = (cur - cx) / W;
-        for (let d = 0; d < 8; d++) {
-          const nx = cx + BFS_DX[d];
-          const ny = cy + BFS_DY[d];
-          if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
-          const ni = ny * W + nx;
-          if (seen[ni] === stamp || !ok(ni)) continue;
-          if (BFS_DX[d] !== 0 && BFS_DY[d] !== 0 && (!ok(cy * W + nx) || !ok(ny * W + cx))) continue;
-          seen[ni] = stamp;
-          q[tail++] = ni;
-          if (targets.includes(ni)) left--;
-        }
-      }
-      return left <= 0 || tail >= POCKET_TILES;
-    };
+    const outside = (i: number) => passable(i) && !inFoot(i);
     for (const a of starts) {
-      const others = starts.filter((b) => b !== a && this.groundComp[b] === this.groundComp[a]);
+      const others = starts.filter((b) => b !== a && comp[b] === comp[a]);
       if (others.length === 0) continue;
-      if (reachesAll(a, others, true)) continue;
+      if (this.floodReaches(a, others, outside)) continue;
       // Cut off now: a new pocket only if the footprint's ground did connect it before.
-      if (reachesAll(a, others, false)) return true;
+      if (this.floodReaches(a, others, passable)) return true;
     }
+    return false;
+  }
+
+  /**
+   * Flood fill (8-dir, no corner cutting) from tile `from` over the tiles that are `ok`: true when it
+   * reaches every target, or POCKET_TILES tiles (a big region). Without targets: whether the region is big.
+   */
+  private floodReaches(from: number, targets: readonly number[] | null, ok: (i: number) => boolean): boolean {
+    const W = this.st.width;
+    const H = this.st.height;
+    this.pocketStamp = (this.pocketStamp + 1) >>> 0;
+    if (this.pocketStamp === 0) {
+      this.pocketSeen.fill(0);
+      this.pocketStamp = 1;
+    }
+    const stamp = this.pocketStamp;
+    const seen = this.pocketSeen;
+    const q = this.pocketQueue;
+    let head = 0;
+    let tail = 0;
+    q[tail++] = from;
+    seen[from] = stamp;
+    let left = targets ? targets.filter((t) => t !== from).length : 1;
+    while (head < tail) {
+      if (left <= 0 || tail >= POCKET_TILES) return true;
+      const cur = q[head++];
+      const cx = cur % W;
+      const cy = (cur - cx) / W;
+      for (let d = 0; d < 8; d++) {
+        const nx = cx + BFS_DX[d];
+        const ny = cy + BFS_DY[d];
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        const ni = ny * W + nx;
+        if (seen[ni] === stamp || !ok(ni)) continue;
+        if (BFS_DX[d] !== 0 && BFS_DY[d] !== 0 && (!ok(cy * W + nx) || !ok(ny * W + cx))) continue;
+        seen[ni] = stamp;
+        q[tail++] = ni;
+        if (targets?.includes(ni)) left--;
+      }
+    }
+    return left <= 0 || tail >= POCKET_TILES;
+  }
+
+  /** Whether a ship on water tile `i` could sail away: the water it can reach past the buildings is no mere pool. */
+  private readonly openWater = (i: number): boolean => this.floodReaches(i, null, this.passableWater);
+
+  /** Whether a building on (x, y, w, h) would have open water at its side, the building itself in the way. */
+  private hasOpenWaterBeside(x: number, y: number, w: number, h: number): boolean {
+    const { width, height } = this.st;
+    const ok = (i: number) => {
+      const tx = i % width;
+      const ty = (i - tx) / width;
+      return this.passableWater(i) && !(tx >= x && tx < x + w && ty >= y && ty < y + h);
+    };
+    for (let ty = Math.max(0, y - 1); ty <= Math.min(height - 1, y + h); ty++)
+      for (let tx = Math.max(0, x - 1); tx <= Math.min(width - 1, x + w); tx++) if (ok(ty * width + tx) && this.floodReaches(ty * width + tx, null, ok)) return true;
     return false;
   }
 
@@ -3819,9 +3843,12 @@ export class Simulation {
     const domain = air ? 'any' : naval ? 'water' : 'ground';
     // SIM_VERSION 47: the fallback also stays in the producer's region (as findExitTile's `home`).
     const own = ntx >= 0 && nty >= 0 && ntx < this.st.width && nty < this.st.height ? this.sameRegion(nty * this.st.width + ntx, domain) : null;
-    const tile = this.findExitTile(ntx, nty, near.tileW, near.tileH, domain) ??
-      (own && this.findFreeTileAround(ntx, nty, near.tileW, near.tileH, domain, 12, undefined, own)) ??
-      this.findFreeTileAround(ntx, nty, near.tileW, near.tileH, domain) ?? {
+    // SIM_VERSION 111: a ship leaves onto water it can sail away from, not into a pool between the yard and the shore.
+    const tile = (naval && this.findExitTile(ntx, nty, near.tileW, near.tileH, domain, this.openWater)) ||
+      (naval && own && this.findFreeTileAround(ntx, nty, near.tileW, near.tileH, domain, 12, undefined, (i) => own(i) && this.openWater(i))) ||
+      this.findExitTile(ntx, nty, near.tileW, near.tileH, domain) ||
+      (own && this.findFreeTileAround(ntx, nty, near.tileW, near.tileH, domain, 12, undefined, own)) ||
+      this.findFreeTileAround(ntx, nty, near.tileW, near.tileH, domain) || {
       x: clampInt(ntx + near.tileW, 0, this.st.width - 1),
       y: clampInt(nty + near.tileH, 0, this.st.height - 1),
     };
@@ -3851,7 +3878,7 @@ export class Simulation {
    * structure would be hidden behind that structure, so such tiles are only a fallback. Null when no
    * free front tile exists (the caller then uses findFreeTileAround).
    */
-  private findExitTile(rx: number, ry: number, rw: number, rh: number, domain: 'ground' | 'water' | 'any'): TilePos | null {
+  private findExitTile(rx: number, ry: number, rw: number, rh: number, domain: 'ground' | 'water' | 'any', accept?: (i: number) => boolean): TilePos | null {
     const st = this.st;
     const W = st.width;
     const occupied = new Set<number>();
@@ -3881,6 +3908,7 @@ export class Simulation {
           if (domain === 'ground' && !isTerrainPassable(st.tiles[i])) continue;
           if (domain === 'water' && !isTerrainNavigable(st.tiles[i])) continue;
           if (home >= 0 && comp[i] !== home) continue;
+          if (accept && !accept(i)) continue;
           if (hasStructure(x + 1, y) || hasStructure(x, y + 1) || hasStructure(x + 1, y + 1)) {
             if (!hidden) hidden = { x, y };
             continue;

@@ -183,3 +183,6 @@ Prompt: in quick play one player who never presses Ready keeps all the others. O
 
 ### 218 A ping is measured, not told
 Prompt: a page that claims a ping of ten seconds makes everybody's orders slow at the start. The server times each line itself: 3 ticks instead of 14 for the same claim.
+
+### 165 Ships can leave their yard
+Prompt: on several maps the suggested place for a naval yard lies on a pond, and every ship built there is shut in for good. Refuse such a place, say why, and set new ships down where they can sail away. SIM_VERSION is 111 for loops 165 to 172.

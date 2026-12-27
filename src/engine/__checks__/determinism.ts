@@ -118,6 +118,7 @@ import { checkLongGuns } from './longGuns';
 import { checkSpacing } from './spacing';
 import { checkMapEvents } from './mapEvents';
 import { checkObjectives } from './objectives';
+import { checkHarbour } from './harbour';
 
 if (process.argv.includes('--record-golden')) {
   recordGolden();
@@ -432,6 +433,7 @@ const PARTS: readonly (readonly [string, () => void])[] = [
   ['theatreStates', checkTheatreStates],
   ['theatreChairs', checkTheatreChairs],
   ['theatreFair', checkTheatreFair],
+  ['harbour', checkHarbour],
   ['golden', checkGolden],
 ];
 
