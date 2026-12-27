@@ -1377,11 +1377,7 @@ export class Simulation {
   private tickBoard(e: Entity, def: ResolvedUnit): void {
     const tr = e.targetId !== null ? this.byId.get(e.targetId) : undefined;
     const cap = tr ? (this.getUnitDef(tr)?.transportCapacity ?? 0) : 0;
-    const stop = () => {
-      e.order = 'idle';
-      e.targetId = null;
-      this.clearPath(e);
-    };
+    const stop = () => this.endOrder(e);
     if (!tr || tr.hp <= 0 || tr.ownerId !== e.ownerId || cap <= 0 || !this.canBoard(e, def)) return stop();
     const dx = tr.x - e.x;
     const dy = tr.y - e.y;
@@ -1391,6 +1387,8 @@ export class Simulation {
       e.transportId = tr.id;
       e.x = e.prevX = tr.x;
       e.y = e.prevY = tr.y;
+      // Aboard, the boat goes where it is told: the way queued on foot is over.
+      e.waypoints = [];
       return stop();
     }
     const W = this.st.width;
@@ -1488,12 +1486,7 @@ export class Simulation {
   /** Engineer capture order: walk next to the tech building, then take it over (engineer is consumed). */
   private tickCapture(e: Entity, def: ResolvedUnit): void {
     const t = e.targetId !== null ? this.byId.get(e.targetId) : undefined;
-    if (!def.canCapture || !t || t.hp <= 0 || !this.isEngineerCapturable(t) || !this.isHostile(e.ownerId, t.ownerId)) {
-      e.order = 'idle';
-      e.targetId = null;
-      this.clearPath(e);
-      return;
-    }
+    if (!def.canCapture || !t || t.hp <= 0 || !this.isEngineerCapturable(t) || !this.isHostile(e.ownerId, t.ownerId)) return this.endOrder(e);
     const cp = this.closestPoint(t, e.x, e.y);
     const dx = cp.x - e.x;
     const dy = cp.y - e.y;
@@ -2839,13 +2832,16 @@ export class Simulation {
         u.guardTile !== -1 &&
         ((u.order === 'move' && u.moveTarget !== null && u.moveTarget.y * W + u.moveTarget.x === u.guardTile && u.waypoints.length === 0) ||
           (u.order === 'attack' && u.autoTarget && u.attackMove && u.attackMoveGoal !== null && u.attackMoveGoal.y * W + u.attackMoveGoal.x === u.guardTile));
+      // SIM_VERSION 111: an order somebody gave (attack, capture, board) comes first, then the queued way.
+      const busy = u.order === 'capture' || u.order === 'board' || (u.order === 'attack' && (!u.autoTarget || u.resumeTargetId !== null));
+      const queued = cmd.queue === true && busy;
       u.holdPosition = false;
-      u.resumeTargetId = null;
+      if (!queued) u.resumeTargetId = null;
       u.guardTile = -1;
       const dest = u.layer === 'air' ? airSlots[ai++] : u.naval ? navalSlots[ni++] : groundSlots[gi++];
       // An attack-move engagement (order 'attack', auto-acquired on the way) is still a move for queuing.
       const moving = !autoReturn && (u.order === 'move' || (u.order === 'attack' && u.autoTarget && u.attackMove));
-      if (cmd.queue === true && moving) {
+      if (queued || (cmd.queue === true && moving)) {
         if (u.waypoints.length < MAX_WAYPOINTS) {
           const am = attackMove && !this.harvesterTypes.has(u.typeId) && !!this.getUnitDef(u)?.weapon;
           u.waypoints.push(am ? { x: dest.x, y: dest.y, attackMove: true } : dest);
@@ -4378,6 +4374,24 @@ export class Simulation {
     }
   }
 
+  /** Takes the next queued leg, with its own attack-move flag: where to go now, or null when none is left. */
+  private nextLeg(e: Entity): TilePos | null {
+    const next = e.waypoints.shift();
+    if (!next) return null;
+    e.attackMove = next.attackMove === true;
+    e.attackMoveGoal = null;
+    return { x: next.x, y: next.y };
+  }
+
+  /** An explicit order is over: on along the queued way (SIM_VERSION 111), or idle. */
+  private endOrder(e: Entity): void {
+    e.targetId = null;
+    this.clearPath(e);
+    const next = this.nextLeg(e);
+    e.order = next ? 'move' : 'idle';
+    if (next) this.deferPath(e, next);
+  }
+
   private tickMove(e: Entity, def: ResolvedUnit): void {
     // A deferred MOVE search (SIM_VERSION 51): wait here until this tick's budget has room.
     if (e.needsPath) {
@@ -4398,12 +4412,9 @@ export class Simulation {
       }
     }
     if (!this.moveAlongPath(e, def.speed)) return;
-    const next = e.waypoints.shift();
+    const next = this.nextLeg(e);
     if (next) {
-      // Each queued leg carries its own attack-move flag.
-      e.attackMove = next.attackMove === true;
-      e.attackMoveGoal = null;
-      this.setPath(e, { x: next.x, y: next.y });
+      this.setPath(e, next);
       return;
     }
     this.clearPath(e);
@@ -4691,6 +4702,8 @@ export class Simulation {
         // Attack-move: back on the way to the saved leg goal (and any queued waypoints).
         e.order = 'move';
         this.setPath(e, resume);
+      } else if (e.waypoints.length > 0) {
+        this.endOrder(e);
       } else if (e.guardTile !== -1 && this.guardDistSq(e) > GUARD_RETURN_TILES * GUARD_RETURN_TILES * S * S) {
         // SIM_VERSION 70: a guard that chased away from its post walks back to it (attack-move, so it
         // still answers what it meets) instead of idling wherever the chase ended.

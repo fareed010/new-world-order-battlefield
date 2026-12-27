@@ -31,13 +31,15 @@
  * Polish loop 36 (SIM_VERSION 45):
  * - a tank attack-moving past a Missile Emplacement that outranges its acquire scan answers it,
  *   destroys it and walks on to its goal; a plain MOVE still walks past without firing.
+ * Loop 167 (SIM_VERSION 111):
+ * - a MOVE queued (Shift) during an explicit attack, a capture or boarding is carried out after it, in place of it before.
  */
 
 import type { GameCommand, MatchConfig } from '@/shared/types';
 import { Simulation } from '../Simulation';
 import { AIController } from '../ai/AIController';
 import { AI_DIFFICULTIES } from '@/config/ai';
-import { Terrain, isTerrainNavigable, isTerrainPassable, type Entity } from '../types';
+import { Terrain, isTerrainNavigable, isTerrainPassable, type Entity, type PlayerState } from '../types';
 import { SUBTILES_PER_TILE } from '@/config/units';
 
 const S = SUBTILES_PER_TILE;
@@ -349,6 +351,69 @@ function checkQueueDuringAttackMove(): void {
   if (!rifle.attackMove || !rifle.attackMoveGoal || rifle.attackMoveGoal.x !== goal.x || rifle.attackMoveGoal.y !== goal.y)
     fail('a queued MOVE during an attack-move engagement dropped the attack-move leg goal');
   if (rifle.waypoints[0].attackMove || !rifle.waypoints[1].attackMove) fail('queued legs do not keep their own attack-move flag');
+}
+
+/** Shift + a click on the ground while a unit attacks, captures or boards: first that, then the way. */
+function checkQueueAfterOrder(): void {
+  const { sim, step, ents } = make();
+  const priv = sim as unknown as { spawnUnitNear: (p: PlayerState, def: unknown, near: { x: number; y: number; tileW: number; tileH: number }) => Entity };
+  const a = sim.getPlayer('A');
+  const b = sim.getPlayer('B');
+  for (const e of ents) if (e.kind === 'unit') e.hp = 0;
+  step();
+  const at = openStrip(sim, a.spawn.x, a.spawn.y, 14);
+  const spawn = (p: PlayerState, type: string, x: number, y: number) => {
+    const e = priv.spawnUnitNear(p, p.techTree.units[type], { x: x * S, y: y * S, tileW: 1, tileH: 1 });
+    put(e, x, y);
+    return e;
+  };
+  const queue = (e: Entity, x: number, y: number) => step([{ type: 'MOVE', playerId: 'A', unitIds: [e.id], target: { x, y }, queue: true }]);
+  const order = (e: Entity) => e.order as string;
+  const queuedWays = (e: Entity): number => e.waypoints.length;
+
+  const tank = spawn(a, 'light_tank', at.x, at.y);
+  const foe = spawn(b, 'engineer', at.x + 9, at.y);
+  step([{ type: 'ATTACK', playerId: 'A', unitIds: [tank.id], targetId: foe.id }]);
+  queue(tank, at.x + 1, at.y);
+  queue(tank, at.x, at.y + 1);
+  if (order(tank) !== 'attack' || tank.targetId !== foe.id || tank.waypoints.length !== 2) fail(`a queued MOVE ended an explicit attack (order ${tank.order}, ${tank.waypoints.length} waypoints)`);
+  for (let i = 0; i < 900 && order(tank) !== 'idle'; i++) step();
+  if (foe.hp > 0) fail('with a way queued, the ordered target was never destroyed');
+  const end = tileOf(tank);
+  if (end.x !== at.x || end.y !== at.y + 1) fail(`after the attack the tank did not follow the queued way (it is at ${end.x},${end.y}, order ${tank.order})`);
+  // A plain MOVE still replaces the attack.
+  const second = spawn(b, 'engineer', at.x + 9, at.y);
+  step([{ type: 'ATTACK', playerId: 'A', unitIds: [tank.id], targetId: second.id }]);
+  step([{ type: 'MOVE', playerId: 'A', unitIds: [tank.id], target: { x: at.x + 2, y: at.y } }]);
+  if (order(tank) !== 'move' || tank.targetId !== null || queuedWays(tank) !== 0) fail('a MOVE without Shift no longer replaces an attack');
+  second.hp = 0;
+
+  const derrick = sim.state.entities.find((e) => e.kind === 'structure' && sim.isEngineerCapturable(e)) ?? fail('no derrick on the map');
+  const beside = openStrip(sim, Math.floor(derrick.x / S), Math.floor(derrick.y / S), 3);
+  const engineer = spawn(a, 'engineer', beside.x, beside.y);
+  const late = spawn(a, 'engineer', beside.x + 1, beside.y);
+  step([{ type: 'ATTACK', playerId: 'A', unitIds: [engineer.id], targetId: derrick.id }]);
+  queue(engineer, at.x, at.y);
+  if (order(engineer) !== 'capture' || engineer.waypoints.length !== 1) fail(`a queued MOVE ended a capture (order ${engineer.order})`);
+  for (let i = 0; i < 900 && derrick.ownerId !== 'A'; i++) step();
+  if (derrick.ownerId !== 'A') fail('with a way queued, the engineer never captured the derrick');
+  // The building is lost to somebody else first: on along the way.
+  late.order = 'capture';
+  late.targetId = derrick.id;
+  late.waypoints = [{ x: beside.x + 2, y: beside.y }];
+  for (let i = 0; i < 300 && order(late) !== 'idle'; i++) step();
+  if (tileOf(late).x !== beside.x + 2) fail('an engineer whose building was gone did not follow the queued way');
+
+  const boat = spawn(a, 'hover_transport', at.x + 6, at.y);
+  const rifle = spawn(a, 'rifleman', at.x, at.y);
+  boat.order = 'idle';
+  boat.holdPosition = true;
+  rifle.order = 'board';
+  rifle.targetId = boat.id;
+  queue(rifle, at.x, at.y + 1);
+  if (order(rifle) !== 'board' || rifle.waypoints.length !== 1) fail(`a queued MOVE ended boarding (order ${rifle.order})`);
+  for (let i = 0; i < 400 && rifle.transportId === null; i++) step();
+  if (rifle.transportId !== boat.id || queuedWays(rifle) !== 0 || order(rifle) !== 'idle') fail('with a way queued, the rifleman never got aboard, or kept the way there');
 }
 
 /** A water tile whose nearest land is 5-6 tiles away, with a straight 12-tile land line from that bank. */
@@ -722,6 +787,7 @@ export function checkMovement(): void {
   checkLongNavalMove();
   checkNavalYardPushOut();
   checkQueueDuringAttackMove();
+  checkQueueAfterOrder();
   checkAttackMovePastShip();
   checkAIUnreachableTarget();
   checkWarheads();

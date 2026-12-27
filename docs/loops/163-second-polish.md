@@ -189,3 +189,6 @@ Prompt: on several maps the suggested place for a naval yard lies on a pond, and
 
 ### 166 No unit runs up and down the bank
 Prompt: an idle buggy that sees an enemy across a river drives 197 tiles in a minute and never fires. A target that cannot be reached is left alone until it comes into range.
+
+### 167 Shift + click waits its turn
+Prompt: a move queued after an attack, a capture or a boarding ends it at once. It waits until the first order is carried out.
