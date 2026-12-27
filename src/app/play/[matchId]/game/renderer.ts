@@ -17,7 +17,7 @@ import {
   type SimState,
 } from '@/engine';
 import type { EntityId, PlayerId, TilePos } from '@/shared/types';
-import { setFont } from './hudInk';
+import { setFont, unitSpot } from './hudInk';
 import { drawTheatreGround, drawTheatreSky, drawTheatreSmall, mappedVision } from './theatre2d';
 import { siteGlyph } from '../game3d/siteGlyph';
 import { FOG_COLORS, TERRAIN_COLORS, hpColor, initials, shade } from './colors';
@@ -3492,7 +3492,7 @@ export function renderMinimap(
   // grid -> minimap device px: mx = ((tx - ty) * 32 - minX) * k * dpr ; my = (tx + ty) * 16 * k * dpr
   const s = L.k * dpr;
   ctx.setTransform(32 * s, 16 * s, -32 * s, 16 * s, -L.minX * s, 0);
-  const unitDots: { gx: number; gy: number; color: string; own: boolean; hit: boolean }[] = [];
+  const unitDots: { gx: number; gy: number; color: string; own: boolean; enemy: boolean; hit: boolean }[] = [];
 
   // Hostile-only borders, as on the main view: no edge between two allies' territories.
   const { owners } = sim.getTerritory();
@@ -3518,8 +3518,8 @@ export function renderMinimap(
       ctx.fillRect(tx, ty, e.tileW, e.tileH);
     } else {
       if (!isEntityVisibleTo(sim, vis, localNationId, e)) continue;
-      // Collected and drawn as round screen-space dots on top of structures (below).
-      unitDots.push({ gx: e.x / SUBTILES_PER_TILE, gy: e.y / SUBTILES_PER_TILE, color: colorOf(e.ownerId), own: seesAsOwn(sim, localNationId, e.ownerId), hit: st.tick - e.lastHitTick < HIT_BLIP_TICKS });
+      // Collected and drawn in screen space on top of structures (below).
+      unitDots.push({ gx: e.x / SUBTILES_PER_TILE, gy: e.y / SUBTILES_PER_TILE, color: colorOf(e.ownerId), own: seesAsOwn(sim, localNationId, e.ownerId), enemy: relationOf(sim, localNationId, e.ownerId) === 'enemy', hit: st.tick - e.lastHitTick < HIT_BLIP_TICKS });
     }
   }
   // The enemy's on top: they are what the map is looked at for.
@@ -3532,14 +3532,13 @@ export function renderMinimap(
     ctx.fillRect(Math.floor(m.x / SUBTILES_PER_TILE), Math.floor(m.y / SUBTILES_PER_TILE), m.tileW, m.tileH);
   }
 
-  // Unit dots in the owning player's faction color, outlined so they stand out over same-colored bases.
+  // Units in the owning player's faction color, outlined so they stand out over same-colored bases; enemies are triangles.
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const dotR = Math.max(2.3, Math.min(4.5, L.width / 125));
   for (const d of unitDots) {
     const mx = ((d.gx - d.gy) * 32 - L.minX) * L.k;
     const my = (d.gx + d.gy) * 16 * L.k;
-    ctx.beginPath();
-    ctx.arc(mx, my, dotR, 0, Math.PI * 2);
+    unitSpot(ctx, mx, my, dotR, d.enemy);
     ctx.fillStyle = d.color;
     ctx.fill();
     ctx.lineWidth = 1;

@@ -523,7 +523,7 @@ way, your crew falls back behind the army and mends the hull; those who follow y
 You are still the general in there. Armed units within 9 tiles are your squad: **1** has them follow you, **2** attack
 what you aim at (or go where you point), after which they fall in again if they were following, and **3** hold here. Call the units of an attack under way with **1** and you lead it. Following, they also answer whoever shoots at you. The round map shows the
 ground around you, ahead always up; the squad under orders has a white ring. With radar, **Tab** shows the whole map.
-On both maps the blue diamond is your base, a red one is where an enemy started, and a white ring marks who is being hit.
+On both maps the blue diamond is your base, a red one is where an enemy started, and a white ring marks who is being hit. Enemy units are triangles there, yours and your allies' are dots.
 **Z** opens the build cards and the number keys pick: buildings go up at a good spot in your base, units join the
 queue. **G** puts you in another of your units that is under fire. When yours is lost, the screen says what hit it and from where, how long you lasted
 and what you destroyed; choose one of up to three to go on with

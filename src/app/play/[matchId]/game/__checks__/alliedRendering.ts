@@ -18,11 +18,14 @@ import { LEAVE_NOTICE, MIN_MEMBERSHIP, NEUTRAL_OWNER_ID, Simulation, Visibility,
 import { SUBTILES_PER_TILE } from '@/config/units';
 import { compareCommands, type GameCommand, type MatchConfig } from '@/shared/types';
 import { FogMemory } from '../fogMemory';
-import { RALLY_FLAG_COLOR, drawRallyPoints, drawUnitOverlay, isEntityVisibleTo, shotParts, type RenderInput } from '../renderer';
+import { RALLY_FLAG_COLOR, drawRallyPoints, drawUnitOverlay, isEntityVisibleTo, renderMinimap, shotParts, type RenderInput } from '../renderer';
+import { TacMap, type TacMapInput } from '../tacMap';
+import type { Camera } from '../iso';
 import { hpColor, hpCondition } from '../colors';
 import {
   LEAVING_RING_COLOR,
   RELATION_COLORS,
+  RELATION_MARKS,
   drawsBorder,
   leavingFraction,
   leavingSecondsLeft,
@@ -32,6 +35,7 @@ import {
   seesAsOwn,
   structurePip,
   territoryFriendship,
+  type Relation,
 } from '../relations';
 
 let failures = 0;
@@ -277,6 +281,54 @@ const code = (sim: Simulation, id: string) => sim.state.players.findIndex((p) =>
     const ys = tip.map((p) => p[1]);
     const xs = tip.map((p) => p[0]);
     check(chev.length === 1 && ys.length > 0 && Math.min(...ys) >= 90 && Math.max(...xs) <= 100, `a damaged enemy's chevron sits left of its HP bar, in its row (${JSON.stringify(tip)})`);
+  }
+}
+
+// --- On both maps an enemy unit has a shape of its own, for eyes that do not tell the colours apart ---
+{
+  const { sim } = makeSim(true);
+  const shapes = (draw: (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement) => void) => {
+    const seen = new Map<string, Set<string>>();
+    let path: string[] = [];
+    const t: Record<string, unknown> = { fillStyle: '' };
+    const ctx = new Proxy(t, {
+      get: (target, k) => {
+        if (k in target) return target[k as string];
+        if (k === 'createImageData') return (w: number, h: number) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) });
+        return () => {
+          if (k === 'beginPath') path = [];
+          else if (k === 'fill') seen.set(String(target.fillStyle), (seen.get(String(target.fillStyle)) ?? new Set()).add(path.join()));
+          else if (k !== 'stroke') path.push(String(k));
+          return { width: 10, addColorStop() {} };
+        };
+      },
+      set: (target, k, v) => {
+        target[k as string] = v;
+        return true;
+      },
+    }) as unknown as CanvasRenderingContext2D;
+    const canvas = { clientWidth: 256, width: 0, height: 0, getContext: () => ctx } as unknown as HTMLCanvasElement;
+    const had = globalThis.document;
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: () => canvas } });
+    draw(ctx, canvas);
+    Object.defineProperty(globalThis, 'document', { configurable: true, value: had });
+    return seen;
+  };
+  const vis = new Uint8Array(sim.state.width * sim.state.height).fill(2);
+  const colorOf = (id: string) => RELATION_MARKS[relationOf(sim, A, id)];
+  const home = live(sim, A, 'unit')[0];
+  const spot = { x: home.x / SUBTILES_PER_TILE, z: home.y / SUBTILES_PER_TILE };
+  for (const nation of [B, C]) for (const e of live(sim, nation, 'unit')) [e.x, e.y, e.prevX, e.prevY] = [home.x, home.y, home.x, home.y];
+  const maps = {
+    minimap: shapes((_, canvas) => renderMinimap(canvas, sim, vis, A, new FogMemory(A), colorOf, { x: 0, y: 0, zoom: 1, viewW: 800, viewH: 600 } as Camera, 1)),
+    'round map': shapes((ctx) =>
+      new TacMap().draw({ ctx, w: 1280, h: 720, touch: false, sim, nationId: A, alpha: 1, nowMs: 0, visibility: vis, remembered: [], landmarks: [], squad: new Set(), sees: () => true, pilot: { drive: { ...spot, yaw: 0 }, lookYaw: 0, unitId: -1, unit: null } } as unknown as TacMapInput),
+    ),
+  };
+  for (const [name, seen] of Object.entries(maps)) {
+    const round = (rel: Relation) => [...(seen.get(RELATION_MARKS[rel]) ?? [])].some((p) => p === 'arc');
+    check(round('self') && round('ally'), `${name}: own and allied units are dots`);
+    check(seen.has(RELATION_MARKS.enemy) && !round('enemy'), `${name}: an enemy unit is not the same dot as a friend`);
   }
 }
 

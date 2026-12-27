@@ -7,7 +7,7 @@ import { NEUTRAL_OWNER_ID, SUBTILES_PER_TILE, Terrain, type Entity, type Simulat
 import type { EntityId, PlayerId } from '@/shared/types';
 import type { Box } from '../game3d/hudBoxes';
 import type { RememberedStructure } from './fogMemory';
-import { BONE, DISC, HOSTILE, INK, PLATE, SHADOW, WARN, DIM, text } from './hudInk';
+import { BONE, DISC, HOSTILE, INK, PLATE, SHADOW, WARN, DIM, text, unitSpot } from './hudInk';
 import type { Pilot } from './pilot';
 import { RELATION_MARKS, relationOf } from './relations';
 import type { Landmark } from './viewControl';
@@ -136,7 +136,12 @@ export class TacMap {
       const rel = relationOf(sim, nationId, e.ownerId);
       const mine = rel === 'self';
       const hit = mine && sim.tick - e.lastHitTick < BLINK_TICKS && inp.nowMs % 500 < 250;
-      dot(ctx, sx, sy, rel === 'enemy' ? 4 : 3, hit ? WARN : colorOf(e.ownerId));
+      unitSpot(ctx, sx, sy, rel === 'enemy' ? 4 : 3, rel === 'enemy');
+      ctx.strokeStyle = SHADOW;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = hit ? WARN : colorOf(e.ownerId);
+      ctx.fill();
       if (!inp.squad.has(e.id)) continue;
       ctx.strokeStyle = INK;
       ctx.lineWidth = 1.5;
@@ -215,14 +220,4 @@ export class TacMap {
     }
     ctx.putImageData(img, 0, 0);
   }
-}
-
-function dot(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string): void {
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.strokeStyle = SHADOW;
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  ctx.fillStyle = color;
-  ctx.fill();
 }
