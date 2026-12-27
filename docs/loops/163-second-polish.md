@@ -186,3 +186,6 @@ Prompt: a page that claims a ping of ten seconds makes everybody's orders slow a
 
 ### 165 Ships can leave their yard
 Prompt: on several maps the suggested place for a naval yard lies on a pond, and every ship built there is shut in for good. Refuse such a place, say why, and set new ships down where they can sail away. SIM_VERSION is 111 for loops 165 to 172.
+
+### 166 No unit runs up and down the bank
+Prompt: an idle buggy that sees an enemy across a river drives 197 tiles in a minute and never fires. A target that cannot be reached is left alone until it comes into range.

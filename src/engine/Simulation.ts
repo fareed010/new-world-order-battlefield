@@ -377,6 +377,8 @@ export class Simulation {
   private readonly bfsQueue: Int32Array;
   /** BFS steps from the start, valid where bfsSeen holds the current stamp (refineriesByDistance). */
   private readonly bfsDist: Int32Array;
+  /** How many tiles of bfsQueue the last walkDistances reached. */
+  private bfsTail = 0;
   /**
    * Own scratch for the placement pocket check (sealsPocket): placement previews run it from the UI
    * on one client only, so it never touches the BFS scratch the simulation itself uses.
@@ -4472,6 +4474,78 @@ export class Simulation {
     return false;
   }
 
+  /** Nothing but open tiles on the line from e to t, and no corner cut: no need to search for a way. */
+  private straightWay(e: Entity, t: Entity): boolean {
+    if (e.layer === 'air') return true;
+    const W = this.st.width;
+    const pass = this.passFor(e);
+    const to = this.closestPoint(t, e.x, e.y);
+    const own = this.tileOf(e);
+    const goal = Math.floor(to.y / S) * W + Math.floor(to.x / S);
+    const open = (i: number) => i === own || i === goal || pass(i);
+    const n = Math.floor((2 * Math.max(Math.abs(to.x - e.x), Math.abs(to.y - e.y))) / S) + 1;
+    let px = Math.floor(e.x / S);
+    let py = Math.floor(e.y / S);
+    for (let k = 1; k <= n; k++) {
+      const x = Math.floor((e.x + Math.floor(((to.x - e.x) * k) / n)) / S);
+      const y = Math.floor((e.y + Math.floor(((to.y - e.y) * k) / n)) / S);
+      if (!open(y * W + x) || (x !== px && y !== py && (!open(py * W + x) || !open(y * W + px)))) return false;
+      px = x;
+      py = y;
+    }
+    return true;
+  }
+
+  /**
+   * Which targets e gets to without breaking a leash (tickAttack): few enough steps past the water and the buildings, and
+   * never farther from the target on the way than the chase allows. One it cannot walk to at all (a ship, for a tank)
+   * counts when such a step brings it within range.
+   */
+  private walkWithin(e: Entity, def: ResolvedUnit): (t: Entity) => boolean {
+    const W = this.st.width;
+    const range = def.weapon?.rangeTiles ?? 0;
+    this.walkDistances(this.tileOf(e), this.passFor(e), def.sightTiles + GUARD_LEASH_EXTRA_TILES + range);
+    const stamp = this.bfsStamp;
+    const leash = (Math.max(def.sightTiles, range) + 2) * S - HALF;
+    const near = (i: number, t: Entity) => {
+      const x = (i % W) * S + HALF;
+      const y = Math.floor(i / W) * S + HALF;
+      const p = this.closestPoint(t, x, y);
+      return (p.x - x) ** 2 + (p.y - y) ** 2;
+    };
+    // Back from the target step by step.
+    const staysNear = (end: number, t: Entity): boolean => {
+      let at = end;
+      while (this.bfsDist[at] > 0) {
+        if (near(at, t) > leash * leash) return false;
+        let next = -1;
+        for (let d = 0; d < 8 && next < 0; d++) {
+          const x = (at % W) + BFS_DX[d];
+          const i = at + BFS_DY[d] * W + BFS_DX[d];
+          if (x >= 0 && x < W && i >= 0 && i < this.bfsSeen.length && this.bfsSeen[i] === stamp && this.bfsDist[i] === this.bfsDist[at] - 1) next = i;
+        }
+        if (next < 0) return false;
+        at = next;
+      }
+      return true;
+    };
+    const reached = this.bfsTail;
+    return (t) => {
+      const tx = Math.floor(t.x / S);
+      const ty = Math.floor(t.y / S);
+      if (this.canWalkTo(e, t)) {
+        // The tile of a unit; for a building the ring round it.
+        const m = t.kind === 'structure' ? 1 : 0;
+        for (let y = Math.max(0, ty - m); y < Math.min(this.st.height, ty + t.tileH + m); y++)
+          for (let x = Math.max(0, tx - m); x < Math.min(W, tx + t.tileW + m); x++) if (this.bfsSeen[y * W + x] === stamp && staysNear(y * W + x, t)) return true;
+        return false;
+      }
+      const r = range * S + HALF;
+      for (let k = 0; k < reached; k++) if (near(this.bfsQueue[k], t) <= r * r) return true;
+      return false;
+    };
+  }
+
   /**
    * Read-only: can `unit` engage `target` (in weapon range right now, or able to reach a firing spot)?
    * Its weapon must hit the target's layer. Used by the AI to skip unreachable targets (a ship or a
@@ -4509,6 +4583,7 @@ export class Simulation {
     let best: Entity | null = null;
     let bestD = 0;
     let bestScore = 0;
+    let walk: ((t: Entity) => boolean) | null = null;
     for (const t of this.st.entities) {
       if (t.hp <= 0 || !this.isHostile(e.ownerId, t.ownerId) || !def.weapon.targets.includes(t.layer) || this.isTechStructure(t) || t.transportId !== null) continue;
       // A defeated nation's inert husks are not worth an auto-target (an explicit ATTACK still works).
@@ -4524,6 +4599,12 @@ export class Simulation {
       // Out of weapon reach and no firing spot it can reach (a ship far offshore, a unit across a wide
       // strait): chasing it would only pace the shoreline (and stall an attack-move), so it is not acquired.
       if (d > reach * reach && !this.canReachFiringSpot(e, t, def.weapon.rangeTiles)) continue;
+      // SIM_VERSION 111: nor one across a river with the ford far away: the unit set off for the ford, let go at its
+      // leash and saw the same target again, for ever.
+      if (d > reach * reach && !this.straightWay(e, t)) {
+        walk ??= this.walkWithin(e, def);
+        if (!walk(t)) continue;
+      }
       if (d > sight * sight) {
         const c = this.closestPoint(t, e.x, e.y);
         if (!vis || vis[Math.floor(c.y / S) * W + Math.floor(c.x / S)] !== 2) continue;
@@ -5440,8 +5521,8 @@ export class Simulation {
     return order.map((k) => found[k].s);
   }
 
-  /** BFS (8-dir, no corner cutting, passable tiles) from `start` filling bfsSeen / bfsDist. */
-  private walkDistances(start: number): void {
+  /** BFS (8-dir, no corner cutting, `pass` tiles, at most `most` steps) from `start` filling bfsSeen / bfsDist. */
+  private walkDistances(start: number, pass = this.passable, most = 0x7fffffff): void {
     const st = this.st;
     const W = st.width;
     const H = st.height;
@@ -5460,6 +5541,7 @@ export class Simulation {
     dist[start] = 0;
     while (head < tail) {
       const cur = q[head++];
+      if (dist[cur] >= most) break;
       const cx = cur % W;
       const cy = Math.floor(cur / W);
       for (let d = 0; d < 8; d++) {
@@ -5469,13 +5551,14 @@ export class Simulation {
         const ny = cy + dy;
         if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
         const ni = ny * W + nx;
-        if (this.bfsSeen[ni] === stamp || !this.passable(ni)) continue;
-        if (dx !== 0 && dy !== 0 && (!this.passable(cy * W + nx) || !this.passable(ny * W + cx))) continue;
+        if (this.bfsSeen[ni] === stamp || !pass(ni)) continue;
+        if (dx !== 0 && dy !== 0 && (!pass(cy * W + nx) || !pass(ny * W + cx))) continue;
         this.bfsSeen[ni] = stamp;
         dist[ni] = dist[cur] + 1;
         q[tail++] = ni;
       }
     }
+    this.bfsTail = tail;
   }
 
   /** Fewest BFS steps (walkDistances) to a ring tile of `ref`; unreached: a large sentinel. */

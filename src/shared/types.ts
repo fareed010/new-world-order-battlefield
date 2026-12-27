@@ -402,7 +402,8 @@ export const PARKED_HOLD_MS = 45_000;
  * 110: (review round 3) World Crisis: drones, cruise missiles and jets whose target is gone go on to the nearest other one their
  *     side knows there; destroyers hunt submarines and submarines large ships (UnitDefinition.hunts); the Navy listens for
  *     submarines (RUN_OP sonar); launchers come with the reserves of Iran. Other matches play as before.
- * 111: (loops 165-172) eight faults found by attacking the rules: a Naval Yard never shuts its own ships in.
+ * 111: (loops 165-172) eight faults found by attacking the rules: a Naval Yard never shuts its own ships in; a unit does not
+ *     choose a target by itself that is a long way round.
  */
 export const SIM_VERSION = 111;
 
