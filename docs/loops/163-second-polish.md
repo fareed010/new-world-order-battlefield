@@ -288,3 +288,6 @@ Prompt: a bot asked for something it has no money for answers after many seconds
 
 ### 207 Question and answer stay together
 Prompt: the words one has just said are pushed away by the news before the answer comes. Both stay for a moment, with one more line.
+
+### 208 Who listened
+Prompt: "A neighbour listened to us." Which? "Bahrain listened to us: goodwill +2".

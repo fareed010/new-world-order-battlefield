@@ -562,7 +562,7 @@ export class CrisisDesk {
     }
   }
 
-  /** What each operation under way goes for: its news only knows the place. */
+  /** What each operation under way goes for, or whom it is about: its news only knows the place. */
   private readonly sought = new Map<string, string>();
   private soughtBy(n: { id?: string; x?: number; y?: number }): string | null {
     return this.sought.get(`${n.id}/${n.x}/${n.y}`) ?? null;
@@ -570,7 +570,10 @@ export class CrisisDesk {
   private seek(c: Crisis): void {
     for (const o of c.view.ops) {
       const foe = o.targetId === null ? undefined : c.foes.find((e) => e.id === o.targetId);
-      if (foe) this.sought.set(`${o.op}/${o.target.x}/${o.target.y}`, foeWords(c, foe));
+      // A call goes out from home: its place says nothing of the neighbour.
+      const state = o.op === 'call' ? c.view.def.states.find((s) => s.id === o.stateId) : undefined;
+      const what = state ? withThe(state.name) : foe && foeWords(c, foe);
+      if (what) this.sought.set(`${o.op}/${o.target.x}/${o.target.y}`, what);
     }
   }
 

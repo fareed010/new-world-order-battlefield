@@ -587,6 +587,26 @@ for (const side of [0, 1] as const)
   check(again === 'You had money from the treasury a moment ago.', `money a second time: "${again}"`);
 }
 
+// Whoever was called is named: the news of a call only knows the own capital.
+for (const chair of [CHAIR_AIR, CHAIR_PRESIDENT]) {
+  const t = table(0, chair);
+  const heard: string[] = [];
+  const ids = new Set<number>();
+  for (let i = 0; i < 260; i++) {
+    if (chair === CHAIR_PRESIDENT && i % 10 === 0) for (const s of t.crisis().view.states.slice(0, 3)) if (t.sim.theatreRefusal('me', { type: 'RUN_OP', op: 'call', stateId: s.id }) === null) t.desk.run({ do: 'command', cmds: [{ type: 'RUN_OP', op: 'call', stateId: s.id }] });
+    t.run(10);
+    const hud = t.desk.hud()!;
+    for (const l of [...hud.lines, ...hud.reports]) {
+      if (!/listened to us/.test(l.text) || ids.has(l.id)) continue;
+      heard.push(l.text);
+      ids.add(l.id);
+    }
+  }
+  const named = heard.filter((x) => DEF.states.some((s) => x.toLowerCase().startsWith(withThe(s.name).toLowerCase())));
+  check(heard.length > 0 && named.length === heard.length, `${heard.length} calls, ${named.length} with a name: ${heard[0]}`);
+  console.log(`  ${heard.length} calls: ${heard[0]}`);
+}
+
 // Two launchers near one town are two names, the same in the list and behind "to", and they stay.
 {
   const c = table(0, CHAIR_AIR).crisis();

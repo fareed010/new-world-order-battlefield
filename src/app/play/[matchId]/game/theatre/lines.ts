@@ -24,7 +24,7 @@ interface Told extends PlaceWords {
   thing: string | null;
   /** The neighbour on whose ground it is. */
   state: string | null;
-  /** What an operation looked for: "their submarine off Chabahar". */
+  /** What an operation looked for: "their submarine off Chabahar", or the neighbour that was called. */
   sought: string | null;
   /** The chair that has it to say. */
   chair: number;
@@ -44,7 +44,7 @@ export const OP_LINES: Readonly<Record<string, readonly [worked: Say, failed: Sa
   confirm: [({ thing }) => (thing ? `We found ${thing}: strike now` : 'We found what you look for: strike now'), ({ sought, near }) => (sought ? `${capital(sought)} is not there any more` : `We found nothing ${near}`)],
   guide: [({ name, thing }) => `Our team guides strikes onto ${name ?? thing ?? 'their base'}`, () => 'Our team could not guide the strike'],
   alert: [({ where }) => `Our batteries are on alert ${where}`, () => 'The alert came too late'],
-  call: [({ state }) => `${state ?? 'The neighbour'} listened to us: goodwill +${CALL.gain}`, () => 'Nobody took our call'],
+  call: [({ sought }) => `${sought ? capital(sought) : 'The neighbour'} listened to us: goodwill +${CALL.gain}`, () => 'Nobody took our call'],
   convoy: [({ n }) => `Our convoy is through: +$${n}`, () => 'Our convoy turned back: the lane is closed'],
   dig_in: [({ where }) => `Our troops are dug in ${where}`, () => 'Our troops could not dig in'],
   muster: [({ where }) => `Volunteers reported for duty ${where}`, () => 'No volunteers came'],
