@@ -19,7 +19,7 @@ import { panelOf, type Panel } from './panels';
 import { isMuted, toggleMuted } from '@/lib/muted';
 import { crisisTip, reportOf, tallyKey, type CrisisReport } from './report';
 import { planAttack } from './preview';
-import { chairTitle, countOf, crisisFor, heldChairs, middleOf, money, nameOf, placeName, purseOf, ready, secondsOf, whoHolds, foeWords, withThe, type Crisis } from './view';
+import { chairTitle, countOf, crisisFor, distance, heldChairs, middleOf, money, nameOf, placeName, purseOf, ready, secondsOf, whoHolds, foeWords, withThe, type Crisis } from './view';
 import { ASK_WORDS, aimWords } from './words';
 import { aimNow } from './aimNow';
 import { ATTACKS, HostWatch, StrikeWatch, type BestStrike, type Report } from './strikes';
@@ -27,6 +27,8 @@ import { MarchWatch, ScoutWatch } from './fieldReports';
 
 /** Somebody is removed by a second press within this time. */
 const REMOVE_AGAIN_MS = 6_000;
+/** On the map of the theatre a finger covers more than a base: a tap this near takes the target, tiles. */
+const TAP_TILES = 12;
 
 export interface DeskHost {
   readonly sim: Simulation;
@@ -100,7 +102,7 @@ export interface CrisisHud {
   /** `wait`: nothing to order, only what the chair waits for. */
   next: { text: string; wait: boolean } | null;
   /** What the armed card asks for and what its place would mean. */
-  armed: { label: string; ask: string; lines: { text: string; bad?: boolean }[]; count: number | null; most: number; withOne: { text: string; on: boolean } | null; aimed: boolean } | null;
+  armed: { label: string; ask: string; lines: { text: string; bad?: boolean }[]; count: number | null; most: number; withOne: { text: string; on: boolean } | null; /** A place is chosen where the order can be given. */ aimed: boolean } | null;
   incoming: { id: number; what: string; place: string; seconds: number; at: TilePos }[];
   /** The own side's strikes in the air: his own that can be watched, then the next to arrive. `watch`: Space follows it down. */
   outgoing: { id: number; what: string; place: string; seconds: number; at: TilePos; watch: boolean }[];
@@ -369,14 +371,29 @@ export class CrisisDesk {
     this.pointer = at;
   }
 
+  /** The armed order as it would be given for a place, or null where the match would not take it. */
+  private orderFor(c: Crisis, at: TilePos): Act | null {
+    const act = this.armed && this.armedCard?.aim?.fire(c, at, this.armed.count, this.armed.withId);
+    return act && act.do !== 'why' ? act : null;
+  }
+  /** What a finger meant: the place itself where the order can be given, else the nearest target beside it. */
+  private meant(c: Crisis, at: TilePos): TilePos {
+    if (this.orderFor(c, at)) return at;
+    const near = c.foes.map(middleOf).filter((p) => distance(p, at) <= TAP_TILES).sort((a, b) => distance(a, at) - distance(b, at));
+    return near.find((p) => this.orderFor(c, p)) ?? at;
+  }
+
   /** A click on the battlefield while a card is armed. A first touch only shows what it would mean. True when it was for the desk. */
   aimAt(at: TilePos, touch: boolean): boolean {
     const card = this.armedCard;
     const c = this.now();
     if (!this.armed || !card?.aim || !c) return false;
-    if (touch && (!this.tapped || Math.max(Math.abs(this.tapped.x - at.x), Math.abs(this.tapped.y - at.y)) > 3)) {
-      this.tapped = at;
-      return true;
+    if (touch) {
+      const place = this.meant(c, at);
+      if (!this.tapped || Math.max(Math.abs(this.tapped.x - place.x), Math.abs(this.tapped.y - place.y)) > 3) {
+        this.tapped = place;
+        return true;
+      }
     }
     const to = touch && this.tapped ? this.tapped : at;
     if (this.run(card.aim.fire(c, to, this.armed.count, this.armed.withId))) this.disarm();
@@ -629,7 +646,7 @@ export class CrisisDesk {
       count: flight ? (plan?.count ?? this.armed.count) : null,
       most: plan?.most ?? 24,
       withOne: other ? { text: `Arrive with the ${countOf(other.count, other.kind)}`, on: this.armed.withId === other.id } : null,
-      aimed: this.tapped !== null,
+      aimed: this.tapped !== null && this.orderFor(c, this.tapped) !== null,
     };
   }
 

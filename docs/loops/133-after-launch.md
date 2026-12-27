@@ -69,3 +69,7 @@ place and a reload, refuse what it does not know, and say so in the skills.
 ### 146 Enter confirms, and the lobby on its side
 Prompt: the menu's bottom line says "Enter: Confirm", yet with a panel open Enter does nothing, on the keys and on a gamepad: it presses the panel's large button while the focus is on nothing else. In the lobby a phone on its side shows the
 Earth and hides who sits where behind a see-through bar: the Earth steps aside there and the bar is solid. The switch for the sound is spoken as it is written ("Sound off"), and the talk is a log, not a list with a log's name.
+
+### 147 Choosing a target with a thumb
+Prompt: on a phone held upright a chosen card leaves the map hidden under its own panel, the messages and the cards; the view buttons lie on Cancel; GO is lit for empty land and then only repeats its question. While a place is chosen only a
+strip of two lines stays at the bottom, as on its side. A tap within 12 tiles of a target takes the target. GO is lit only when the order would be accepted. Every button is 44 px.

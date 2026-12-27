@@ -42,9 +42,9 @@ function Armed({ armed, desk, touch }: { armed: NonNullable<CrisisHud['armed']>;
         </HudLabel>
         {armed.count !== null && (
           <>
-            <HudButton label="−" aria-label="One less" className={`${tall} w-9`} onClick={() => desk.addCount(-1)} />
+            <HudButton label="−" aria-label="One less" className={`${tall} ${touch ? 'w-11' : 'w-9'}`} onClick={() => desk.addCount(-1)} />
             <Figure className="w-7 text-center">{armed.count}</Figure>
-            <HudButton label="+" aria-label="One more" className={`${tall} w-9`} off={armed.count >= armed.most} onClick={() => desk.addCount(1)} />
+            <HudButton label="+" aria-label="One more" className={`${tall} ${touch ? 'w-11' : 'w-9'}`} off={armed.count >= armed.most} onClick={() => desk.addCount(1)} />
           </>
         )}
         {armed.aimed && <HudButton label="Go" tone="go" className={`${tall} px-4`} onClick={() => desk.confirm()} />}
@@ -66,11 +66,11 @@ function Armed({ armed, desk, touch }: { armed: NonNullable<CrisisHud['armed']>;
   );
 }
 
-/** A phone on its side while a place is chosen: all the orders in one line at the bottom, so that the map has the screen. */
+/** A phone while a place is chosen: all the orders at the bottom, in one line on its side and in two upright, so that the map has the screen. */
 export function AimStrip({ armed, desk, refused, onChange }: { armed: NonNullable<CrisisHud['armed']>; desk: CrisisDesk; /** Why the last press did nothing. */ refused: string | null; onChange: () => void }) {
   return (
-    <div role="status" className={`${PANEL} pointer-events-auto flex h-11 w-full items-center gap-1.5 pl-3`} onClick={onChange}>
-      <HudLabel tone="main" className="shrink-0 whitespace-nowrap">
+    <div role="status" className={`${PANEL} pointer-events-auto flex w-full flex-wrap items-center gap-1.5 pl-3 short:h-11 short:flex-nowrap`} onClick={onChange}>
+      <HudLabel tone="main" className="min-w-0 flex-1 truncate short:flex-none short:overflow-visible">
         {armed.label}
       </HudLabel>
       {armed.count !== null && (
@@ -79,6 +79,7 @@ export function AimStrip({ armed, desk, refused, onChange }: { armed: NonNullabl
           <HudButton label="+" aria-label="One more" className="h-11 w-11" off={armed.count >= armed.most} onClick={() => desk.addCount(1)} />
         </span>
       )}
+      <span className="order-1 flex min-h-11 w-full min-w-0 items-center gap-1.5 short:contents">
       <span className="line-clamp-2 min-w-0 flex-1 text-[13px] leading-[17px] text-[var(--text-strong)]">
         {refused
           ? <span className="text-[var(--warn)]">{refused}</span>
@@ -92,6 +93,7 @@ export function AimStrip({ armed, desk, refused, onChange }: { armed: NonNullabl
             : `${armed.ask}: tap it on the map`}
       </span>
       {armed.withOne && <HudButton label="Together" aria-label={armed.withOne.text} on={armed.withOne.on} className="h-11 shrink-0" onClick={() => desk.toggleWith()} />}
+      </span>
       {armed.aimed && <HudButton label="Go" tone="go" className="h-11 shrink-0 px-5" onClick={() => desk.confirm()} />}
       <HudButton icon="close" iconOnly label="Cancel" className="h-11 w-11 shrink-0" onClick={() => desk.disarm()} />
     </div>
@@ -118,7 +120,7 @@ export default function ChairDeck({ crisis, desk, touch, narrow = false, folded 
   if (folded) return crisis.next && <NextLine next={crisis.next} touch onPress={() => (desk.doNext(), onChange())} />;
   return (
     <section aria-label={crisis.title} className={`pointer-events-auto flex w-full flex-col gap-1.5 ${narrow ? 'short:max-w-[calc(100%-68px)]' : ''}`} onClick={onChange}>
-      {crisis.armed && <Armed armed={crisis.armed} desk={desk} touch={touch} />}
+      {crisis.armed && !narrow && <Armed armed={crisis.armed} desk={desk} touch={touch} />}
       {crisis.job && !crisis.armed && (
         <HudNote role="status" tone="main" className={`w-full ${narrow ? 'short:hidden' : ''}`}>
           {crisis.job}

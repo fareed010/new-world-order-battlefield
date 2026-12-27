@@ -156,8 +156,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const tight = useMedia(TIGHT_QUERY);
   const touch = useMedia('(pointer: coarse)');
   const sideways = useMedia('(max-height: 520px)');
-  /** A phone on its side while a World Crisis asks for a place: everything but one line steps aside. */
-  const aimStrip = narrow && sideways && !!hud.crisis?.armed && hud.phase !== 'finished';
+  /** A phone while a World Crisis asks for a place: everything but the strip of the order steps aside. */
+  const aimStrip = narrow && !!hud.crisis?.armed && hud.phase !== 'finished';
   const [mapOpen, setMapOpen] = useState(false);
   const [touchTipClosed, setTouchTipClosed] = useState(false);
   // Browser Back during a running online match asks first (history guard below).
@@ -190,7 +190,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     ctrl.setRideScale(rideScale);
   }, [ctrl, rideScale]);
   const wideInsets = useMemo(() => ({ ...HUD_INSETS, top: HUD_INSETS.top * scale, bottom: HUD_INSETS.bottom * scale }), [scale]);
-  const restInsets = !narrow ? wideInsets : config.theatre !== undefined ? (aimStrip ? PHONE_CRISIS_AIMING_INSETS : sideways ? PHONE_CRISIS_SIDEWAYS_INSETS : PHONE_CRISIS_INSETS) : sideways ? PHONE_SIDEWAYS_INSETS : PHONE_INSETS;
+  const restInsets = !narrow ? wideInsets : config.theatre !== undefined ? (!sideways ? PHONE_CRISIS_INSETS : aimStrip ? PHONE_CRISIS_AIMING_INSETS : PHONE_CRISIS_SIDEWAYS_INSETS) : sideways ? PHONE_SIDEWAYS_INSETS : PHONE_INSETS;
   // Before attach, so the first frame already centres the base in the part of the view the HUD leaves clear.
   useEffect(() => {
     ctrl.setInsets(restInsets);
@@ -1178,8 +1178,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         {/* A render error in a HUD piece stays here (canvas and seat survive), not in app/error.tsx. */}
         <HudErrorBoundary>
         {hud.view && !hud.view.opening && (finished ? dismissedResults : !hud.localDefeated) && !connectionLost && !forfeit && !backConfirmShown && !(narrow && (mapOpen || hud.talkOpen || hud.crisis?.panel) && !riding && !hudFolded) && (
-          // On a phone the open map stands where these buttons do.
-          <div inert={hud.controlsOpen} style={{ zoom: narrow ? 1 : riding ? rideScale : scale }} className={`absolute z-[6] ${narrow ? (riding ? 'right-2 top-2 z-20' : 'right-2 top-1/2 -translate-y-1/2 short:top-[42%]') : riding ? 'right-3 top-3' : tight ? 'left-[max(50%,620px)] top-3 -translate-x-1/2 max-[1159px]:z-[4] max-[1159px]:left-auto max-[1159px]:right-3 max-[1159px]:top-[68px] max-[1159px]:translate-x-0' : 'left-[max(50%,696px)] top-3 -translate-x-1/2'}`}>
+          // On a phone the open map stands where these buttons do, and a chair's cards (300 px) under them.
+          <div inert={hud.controlsOpen} style={{ zoom: narrow ? 1 : riding ? rideScale : scale }} className={`absolute z-[6] ${narrow ? (riding ? 'right-2 top-2 z-20' : `right-2 -translate-y-1/2 short:top-[42%] ${crisis ? 'top-[min(50%,calc(100%-408px))]' : 'top-1/2'}`) : riding ? 'right-3 top-3' : tight ? 'left-[max(50%,620px)] top-3 -translate-x-1/2 max-[1159px]:z-[4] max-[1159px]:left-auto max-[1159px]:right-3 max-[1159px]:top-[68px] max-[1159px]:translate-x-0' : 'left-[max(50%,696px)] top-3 -translate-x-1/2'}`}>
             <ViewSwitch crisis={crisis} view={hud.view} views={ctrl.views} compact={narrow || tight} column={narrow && !riding} watching={finished} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
           </div>
         )}
