@@ -4,7 +4,7 @@
  * armed fires at the place that was pressed (a first touch only shows it); the side's talk keeps its pace; and with the rules of
  * flights and operations in the view, the strip, the preview and the panels are filled.
  */
-import { AIM_IDS, CHAIR_AIR, CHAIR_SPECIAL, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_ORDER, CHAIR_PRESIDENT, DEFAULT_SHARES, FLIGHTS, FLIGHT_KINDS, NEWS_KINDS, OP_IDS, WILL_CAUSES, getTheatre, matchConfigFor } from '@/config/theatre';
+import { AIM_IDS, CHAIR_AIR, CHAIR_SPECIAL, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_ORDER, CHAIR_PRESIDENT, DEFAULT_SHARES, FLIGHTS, FLIGHT_KINDS, NEWS_KINDS, OPS, OP_IDS, WILL_CAUSES, getTheatre, matchConfigFor, type OpId } from '@/config/theatre';
 import { Simulation, type Entity, type LocalCommand } from '@/engine';
 import { LocalAIDriver } from '@/engine/ai/LocalAIDriver';
 import { compareCommands, type GameCommand } from '@/shared/types';
@@ -687,6 +687,19 @@ for (const side of [0, 1] as const) {
     t.desk.doNext();
   }
   check(idle === 0 && held > 0, `Intelligence of ${DEF.sides[side].countryId} waited ${idle} times while it could find something again, and found ${held}`);
+}
+
+// What a card says while its chair has all its teams out has room on it, and says what is out.
+for (const chair of [CHAIR_INTEL, CHAIR_SPECIAL]) {
+  const t = table(0, chair);
+  t.run(20);
+  const c = t.crisis();
+  const op = CHAIR_DECKS[chair].find((q) => OPS[q.id as OpId] && !OPS[q.id as OpId].everyTicks)!.id as OpId;
+  const busy = { ...c, view: { ...c.view, purses: c.view.purses.map(() => 9_000), ops: [1, 2, 3].map((id) => ({ id, op, target: { x: 9, y: 9 }, startTick: 0, endTick: 900 })) } } as never;
+  for (const card of CHAIR_DECKS[chair]) {
+    const said = card.line(busy);
+    if (OPS[card.id as OpId]) check(linesOf(said, 14) <= 2 && !/under way/.test(said), `${card.label}, all teams out: "${said}"`);
+  }
 }
 
 // Two launchers near one town are two names, the same in the list and behind "to", and they stay.

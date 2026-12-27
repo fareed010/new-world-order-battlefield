@@ -321,10 +321,10 @@ function op(id: OpId, label: string, text: string, target: { ask: string; radius
     off(c) {
       const again = c.view.opAt[OP_IDS.indexOf(id)] - c.view.tick;
       if (again > 0) return `Again in ${secondsOf(again)} s`;
+      if (!everyTicks && opsOf(c, chair).length >= OPS_AT_ONCE) return `All ${OPS_AT_ONCE} teams are out`;
       if (!target) return refusal(c, { type: 'RUN_OP', op: id });
       if (id === 'rescue' && !c.view.crews.length) return 'No crew is down';
       if (id === 'satellite' && c.view.satelliteAt > c.view.tick) return `Back in ${secondsOf(c.view.satelliteAt - c.view.tick)} s`;
-      if (!everyTicks && opsOf(c, chair).length >= OPS_AT_ONCE) return `${OPS_AT_ONCE} are under way`;
       return missing(c, chair, cost);
     },
     press(c) {
