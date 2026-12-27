@@ -816,6 +816,8 @@ const RAZING_TICKS = 15 * TICK_RATE_HZ;
 const FRESH_TICKS = 5 * TICK_RATE_HZ;
 /** Minimap ring at the latest attacked spot. */
 const ALERT_RING_MS = 3_000;
+/** Space goes to no alert and no ping older than this: what they told of is over. */
+const SPACE_AGE_MS = 30_000;
 /** Enemies this near (tiles) to a unit of the one-tap ATTACK are in the fight with it. */
 const FIGHT_TILES = 12;
 /** Enemy warships this near a building of the base are told of, for this long after they were last seen. */
@@ -5458,7 +5460,7 @@ export class GameController {
     else if (this.frameFightAt(null)) this.wipeReturn = null;
     else if (chip) this.jumpToAlert(chip.id, true);
     else if (a) this.jumpToAlert(a.id, true);
-    else this.notice('No alerts yet (Space jumps to the latest one)');
+    else this.notice('Nothing to see right now: Space goes to the next alert');
   }
 
   /** True while a skirmish is paused (the Leave dialog only undoes a pause it made itself). */
@@ -5645,15 +5647,22 @@ export class GameController {
   /**
    * Latest alert with a place that is not plain info (Space jumps there); `kinds` narrows it further.
    * Warn alerts count too (polish loop 28): 'Units under attack' and 'Ally base under attack' have a
-   * spot, and the alert chips already offer them as 'go there'.
+   * spot, and the alert chips already offer them as 'go there'. An old one is over, as is the call to an event that has ended.
    */
   private latestPlacedAlert(kinds?: ReadonlySet<string>): MatchAlert | null {
     let best: MatchAlert | null = null;
+    const now = this.alertsPausedAt ?? performance.now();
     for (const a of this.audio.alerts) {
+      if (now - a.atMs > SPACE_AGE_MS || this.eventGone(a)) continue;
       if (a.tone === 'info' || a.tileX === null || a.tileY === null || (kinds && !kinds.has(a.kind))) continue;
       if (!best || a.atMs >= best.atMs) best = a;
     }
     return best;
+  }
+
+  /** The call to an event on the map that has ended since. */
+  private eventGone(a: MatchAlert): boolean {
+    return a.kind === 'event_prize' && !currentMapEvent(this.sim);
   }
 
   /** Selected own transports that carry passengers (that the local seat may command, or, with false, may not). */
@@ -7614,8 +7623,8 @@ export class GameController {
 
   /** The latest map ping received this match (Space can jump there; online only). */
   private latestPing(): MapPingEntry | null {
-    if (this.offline) return this.goalPing;
-    return getRelay().getSnapshot().pings.at(-1) ?? null;
+    const ping = this.offline ? this.goalPing : getRelay().getSnapshot().pings.at(-1);
+    return ping && performance.now() - ping.receivedAt < SPACE_AGE_MS ? ping : null;
   }
 
   /** How far the armed weapon goes from where it stands: one line round all of its launchers. */
@@ -7850,7 +7859,7 @@ export class GameController {
     // then newest first.
     const coarse = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
     const touch = this.touchInput || coarse;
-    const shown = this.audio.alerts.filter((a) => alertShown({ ...a, placed: a.tileX !== null && a.tileY !== null }, now, touch));
+    const shown = this.audio.alerts.filter((a) => !this.eventGone(a) && alertShown({ ...a, placed: a.tileX !== null && a.tileY !== null }, now, touch));
     const list = mergeCombatAlerts(tellBothSides(collapseAlerts(shown, alertPluralText), this.audio.razedLately(now)))
       .sort((a, b) => rank(a.tone) - rank(b.tone) || b.atMs - a.atMs)
       .slice(0, HUD_ALERTS)

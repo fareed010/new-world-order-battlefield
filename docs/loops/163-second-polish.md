@@ -153,3 +153,6 @@ Prompt: a newcomer who has just trained five units reads "Train about 35 more un
 
 ### 223 An attack has two sides
 Prompt: in an attack that razes ten buildings for nine units the notices tell only of losses. One line has both: "6 buildings destroyed, 4 units lost".
+
+### 225 Space goes where something is
+Prompt: Space flies to a supply drop that is over. Events that have ended and alerts older than 30 seconds do not count; with nothing left it says so.

@@ -85,6 +85,24 @@ async function main(): Promise<void> {
   run(2);
   c.centerOnTile(bx, by);
 
+  // Space goes to what an alert tells of, not to where something was a minute ago, nor to an event that has ended.
+  {
+    const audio = (c as unknown as { audio: { alert(kind: string, x: number, y: number, nowMs: number): void; alertLog: unknown[] } }).audio;
+    const space = (kind: string, age: number) => {
+      audio.alertLog.length = 0;
+      audio.alert(kind, 20 * S, 20 * S, performance.now() - age);
+      c.centerOnTile(bx, by);
+      const { x, y } = (c as unknown as { cam: { x: number; y: number } }).cam;
+      press(' ');
+      const now = (c as unknown as { cam: { x: number; y: number } }).cam;
+      return now.x !== x || now.y !== y;
+    };
+    check(space('unit_lost', 3000), 'Space does not go to where a unit was lost just now');
+    check(!space('unit_lost', 60_000), 'Space goes to where a unit was lost a minute ago');
+    check(!space('event_prize', 3000), 'Space goes to an event that is over');
+    audio.alertLog.length = 0;
+  }
+
   // V with nothing selected: something quick on wheels, not the soldier who happens to be nearest.
   press('v');
   check(views.pilot && ['light_tank', 'recon_buggy'].includes(views.pilot.unit?.typeId ?? ''), `V rides ${views.pilot?.unit?.typeId}`);
