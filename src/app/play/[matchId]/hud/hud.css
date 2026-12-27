@@ -438,12 +438,8 @@
     transition: none;
   }
   @media (forced-colors: active) {
-    :is(.hud-btn, .hud-card, .hud-corner):focus-visible {
-      outline: 2px solid Highlight;
-      outline-offset: -2px;
-    }
-    .hud-btn:is([data-on], [aria-selected='true'], [aria-pressed='true']) {
-      border: 2px solid Highlight;
+    .hud-btn[data-on] {
+      border: 4px solid Highlight !important;
     }
   }
 }

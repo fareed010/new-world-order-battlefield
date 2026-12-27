@@ -170,11 +170,6 @@
 .menu .menu-item:focus-visible {
   outline: none;
 }
-@media (forced-colors: active) {
-  .menu :focus-visible {
-    outline: 2px solid Highlight !important;
-  }
-}
 .menu-play {
   flex-direction: column;
   align-items: flex-start;

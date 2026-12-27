@@ -270,3 +270,46 @@ html[data-motion='reduce'] .bf-fade { animation: none; }
   html:not([data-motion='full']) .earth-route { animation: none; }
 }
 html[data-motion='reduce'] .earth-route { animation: none; }
+
+/* High contrast (Windows): the system paints every plate in one colour and drops the pale and amber ones, so what is
+   pressed, chosen or in focus has to be a line. The slants would cut those lines off. Chosen: a thick frame in the
+   system's highlight. In focus: a second line round it, in the colour of the text. */
+@media (forced-colors: active) {
+  :root {
+    --slant: none;
+    --slant-s: none;
+  }
+  button:not(:where(.menu-item)),
+  [role='radio'],
+  .menu-option,
+  :is(.menu-act, .menu-mission, .menu-chip) {
+    border: 1px solid ButtonText !important;
+  }
+  [aria-pressed='true'],
+  [aria-checked='true'],
+  [aria-selected='true'] {
+    border: 4px solid Highlight !important;
+  }
+  :is(button, a, input, select, textarea, summary, [role='radio']):focus-visible,
+  .menu-option:has(:focus-visible) {
+    outline: 3px dashed CanvasText !important;
+    outline-offset: 1px !important;
+  }
+  /* The level is a mask over a colour that is gone: the browser's own slider shows it. */
+  .menu-option-level::before {
+    display: none;
+  }
+  .menu-option-level input {
+    opacity: 1 !important;
+  }
+  .fc-range,
+  .fc-range::-webkit-slider-thumb {
+    appearance: auto;
+  }
+  /* The arrows of a row are shapes cut out of a colour. */
+  .menu-option-value i::before,
+  .menu-arrow {
+    forced-color-adjust: none;
+    background: CanvasText !important;
+  }
+}

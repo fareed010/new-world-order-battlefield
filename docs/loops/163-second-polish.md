@@ -132,3 +132,6 @@ Prompt: after leaving a battle the tab still says "Paused". The titles come from
 
 ### 192 A backup that can be loaded
 Prompt: "Back up record" saves a file that nothing can read. "Restore record" reads it, asks before it replaces, and trusts nothing in it: 42 bad files and 567 spoilt fields in the check.
+
+### 191 High contrast
+Prompt: with Windows' high contrast colours what is chosen and what has the focus look alike, and the bars of the levels vanish. A thick frame, a dashed one, and the browser's own slider. Seen in Chrome's imitation, not on Windows.

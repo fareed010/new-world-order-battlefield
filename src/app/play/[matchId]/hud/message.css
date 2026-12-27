@@ -451,13 +451,4 @@
       font-size: clamp(72px, 5vw, 130px);
     }
   }
-  @media (forced-colors: active) {
-    button.hud-bar {
-      border: 1px solid ButtonText;
-    }
-    button.hud-bar:focus-visible {
-      outline: 2px solid Highlight;
-      outline-offset: -2px;
-    }
-  }
 }
