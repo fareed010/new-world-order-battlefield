@@ -1680,6 +1680,8 @@ export class GameController {
       this.finalCredits = this.sim.findPlayer(this.localNationId)?.credits ?? null;
       this.finishLive = !this.catchingUp;
       this.views.leave();
+      // 'You have the wheel' stood over the word DEFEAT.
+      this.hint = null;
       if (this.finishLive) this.startFinishMoment();
       else if (this.views.away) this.views.toCommand(null);
       // Nothing left to aim: drop stale attack-move / placement / power / tool / ping modes.

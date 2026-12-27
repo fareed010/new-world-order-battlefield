@@ -23,7 +23,7 @@ import { hasWebGL2 } from '../game3d/webgl';
 import { afterLoss, bestRide, frontRide, goodSeat, inTrouble, type RideOption } from './rideChoice';
 import { RideRecord, type LastRide } from './lastRide';
 import { openLook } from './openLook';
-import { SelfDrive, type Course, type PlaceKind } from './selfDrive';
+import { SelfDrive, handBack, type Course, type PlaceKind } from './selfDrive';
 import { DriveWay } from './driveWay';
 import { frameOf } from './fightFrame';
 import { PHONE_CRISIS_AIMING_INSETS } from '../hud/hudLayout';
@@ -922,13 +922,13 @@ export class ViewControl {
     if (this.course && this.pilot) {
       this.selfDrive.stop(this.pilot);
       this.learn('course');
-      return this.host.notice('You have the wheel');
+      return this.host.notice(handBack(this.host.sim, this.pilot.unit));
     }
     const to = this.courseAhead();
     if (to) {
       this.driveTo(to);
       this.learn('course');
-    } else this.host.notice('Nowhere known to drive to yet');
+    } else this.host.notice('Nowhere known to go to yet');
   }
 
   /** Send the ridden unit to a place and stay in it: look round, shoot and build on the way. */

@@ -162,3 +162,6 @@ Prompt: after losing a unit "Where to next?" offers three equal riflemen. One ca
 
 ### 227 The Airlift speaks plainly
 Prompt: "not under fire" beside the Airlift means "you are under fire". Say what to do: "wait: under fire", "front is close: drive", "only from your land".
+
+### 229 Soldiers walk
+Prompt: a rifleman "drives" at "road speed", and "You have the wheel" stays above DEFEAT. Words for people on foot, and the notes of a ride end with the battle.

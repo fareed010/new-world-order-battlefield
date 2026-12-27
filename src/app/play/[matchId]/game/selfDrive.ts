@@ -82,6 +82,8 @@ const FUTILE_SENDS = 4;
 
 type Phase = 'gather' | 'go' | 'wait' | 'retreat';
 
+/** What a player reads when the unit is his to steer again: a soldier has no wheel. */
+export const handBack = (sim: Simulation, u: Entity | undefined): string => (u && sim.getUnitDef(u)?.category === 'infantry' ? 'You are in control' : 'You have the wheel');
 const units = (n: number) => `${n} ${n === 1 ? 'unit' : 'units'}`;
 const away = (e: Entity, x: number, y: number) => Math.hypot(e.x / SUBTILES_PER_TILE - x, e.y / SUBTILES_PER_TILE - y);
 
@@ -146,7 +148,7 @@ export class SelfDrive {
           ? `Driving on ${at.label} with the army around you: steer to take over`
         : at.kind === 'enemy' && armed
           ? `No squad near: driving up to ${at.label} and stopping short of it. Steer to take over`
-          : `Driving to ${at.label} by itself: steer to take over`,
+          : `${sim.getUnitDef(u)?.category === 'infantry' ? 'Walking' : 'Driving'} to ${at.label} by itself: steer to take over`,
     );
     return true;
   }
@@ -189,9 +191,12 @@ export class SelfDrive {
     }
     this.withArmy &&= this.armyNear(u) >= COMPANY;
     const alone = course.kind === 'enemy' && !this.company && !this.withArmy && !!sim.getUnitDef(u)?.weapon;
-    if (alone && left <= ALONE_STANDOFF) return this.finish(p, `Stopped short of ${course.label}: alone is no way in. You have the wheel`);
-    if (this.phase === 'retreat' && this.rejoin && left <= NEAR[course.kind]) return this.finish(p, `Behind your army: your crew mends the hull while nobody hits it. R: back to ${this.rejoin.label}`);
-    if (left <= NEAR[course.kind] && !fighting && course.kind !== 'crate') return this.finish(p, `${this.phase === 'retreat' ? 'Back at' : 'Arrived at'} ${course.label}. You have the wheel`);
+    if (alone && left <= ALONE_STANDOFF) return this.finish(p, `Stopped short of ${course.label}: alone is no way in`);
+    if (this.phase === 'retreat' && this.rejoin && left <= NEAR[course.kind]) {
+      this.host.notice(`Behind your army: your crew mends the hull while nobody hits it. R: back to ${this.rejoin.label}`);
+      return this.stop(p);
+    }
+    if (left <= NEAR[course.kind] && !fighting && course.kind !== 'crate') return this.finish(p, `${this.phase === 'retreat' ? 'Back at' : 'Arrived at'} ${course.label}`);
     if (this.company && !fighting && this.tornApart(u) && sim.tick >= this.waitFrom) {
       this.enter('wait');
       this.host.order({ type: 'STOP', unitIds: [u.id] }, false);
@@ -201,7 +206,7 @@ export class SelfDrive {
     else if (sim.tick - this.sentTick > RESUME_TICKS + this.host.lag() && (p.driving || u.order === 'idle') && left > NEAR[course.kind]) {
       this.futile = left < this.nearest - 0.5 ? 0 : this.futile + 1;
       this.nearest = Math.min(this.nearest, left);
-      if (this.futile >= FUTILE_SENDS) return this.finish(p, `This is as near to ${course.label} as the ground allows. You have the wheel`);
+      if (this.futile >= FUTILE_SENDS) return this.finish(p, `This is as near to ${course.label} as the ground allows`);
       this.send(p);
     }
   }
@@ -240,7 +245,7 @@ export class SelfDrive {
   }
 
   private finish(p: Pilot, text: string): void {
-    this.host.notice(text);
+    this.host.notice(`${text}. ${handBack(this.host.sim, p.unit)}`);
     this.stop(p);
   }
 
@@ -287,7 +292,7 @@ export class SelfDrive {
     if (!this.together(all, near)) this.waitFrom = this.host.sim.tick + this.ticks(WAIT_S);
     if (first && near < COMPANY) {
       this.company = false;
-      if (left <= ALONE_STANDOFF) return this.finish(p, 'Nobody came: too near the enemy to go in alone. You have the wheel');
+      if (left <= ALONE_STANDOFF) return this.finish(p, 'Nobody came: too near the enemy to go in alone');
     }
     if (!this.go(p)) return this.stop(p);
     if (first) this.host.notice(this.company ? this.goingText(u) : `Nobody came: driving up to ${this.course?.label} and stopping short of it`);
@@ -317,7 +322,7 @@ export class SelfDrive {
     if (home && away(u, home.x, home.y) <= HOME_TILES) return false;
     const why = hurt ? `Hull at ${Math.max(1, Math.round((u.hp / u.maxHp) * 100))}%` : 'Your squad is lost';
     if (!home) {
-      this.finish(p, `${why} and no base to go back to: you have the wheel`);
+      this.finish(p, `${why} and no base to go back to`);
       return true;
     }
     this.course = home;
@@ -333,7 +338,7 @@ export class SelfDrive {
     const { course } = this;
     const event = currentMapEvent(this.host.sim);
     if (event?.id !== eventId) {
-      this.finish(p, `${this.host.ended(eventId)}. You have the wheel`);
+      this.finish(p, this.host.ended(eventId));
       return true;
     }
     if (event.kind !== 'convoy' || !course || Math.hypot(event.x + 0.5 - course.x, event.y + 0.5 - course.y) < FOLLOW_EVENT_TILES) return false;
@@ -401,12 +406,12 @@ export class SelfDrive {
     const event = currentMapEvent(sim);
     if (crate && crate.takenBy === null && event?.crates.includes(crate)) return false;
     if (crate?.takenBy === nationId && away(u, course.x, course.y) <= 2) {
-      this.finish(p, 'Crate collected. You have the wheel');
+      this.finish(p, 'Crate collected');
       return true;
     }
     const next = (event?.crates ?? []).filter((c) => c.takenBy === null).sort((a, b) => away(u, a.x, a.y) - away(u, b.x, b.y))[0];
     if (!next) {
-      this.finish(p, 'The crates are gone. You have the wheel');
+      this.finish(p, 'The crates are gone');
       return true;
     }
     this.course = { ...course, x: next.x + 0.5, y: next.y + 0.5 };

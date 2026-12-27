@@ -329,7 +329,7 @@ function drawVitals({ ctx, h, w, touch }: DriveHudInput, unit: Entity, sim: Simu
   const ranged = unit.drive?.ranged ?? 0;
   if (ranged > 0 && (!repair || sim.tick - unit.lastHitTick <= FINAL_RULES.ranging.underFireTicks)) {
     text(ctx, `${small ? 'RANGED' : 'THEY RANGE IN'} ${Math.floor((ranged * 100) / FINAL_RULES.ranging.fullTicks)}%`, right - 2, y + (small ? 40 : 35), HOSTILE, small ? 13 : 16, 'right');
-  } else if (unit.drive?.road && !repair) text(ctx, 'ROAD SPEED', right - 2, y + (small ? 40 : 35), READY, small ? 13 : 16, 'right');
+  } else if (unit.drive?.road && !repair) text(ctx, def?.category === 'infantry' ? 'FASTER ON ROAD' : 'ROAD SPEED', right - 2, y + (small ? 40 : 35), READY, small ? 13 : 16, 'right');
   else if (repair) text(ctx, repair, right - 2, y + (small ? 40 : 35), mends ? WARN : READY, small ? 14 : 17, 'right');
   else if (!small && def?.weapon) text(ctx, recordText(unit), right - 2, y + 35, unit.kills ? CTA : DIM, 16, 'right', 'fact');
   meter(ctx, left - 4, y + VITALS_H - 18, width - 36, 10, share, color, felt.hull);
@@ -369,15 +369,16 @@ function drawKeys({ ctx, w, h, sim, pilot, mayDrive, nextName, course, cargo, pa
     ? { drive: 'Left stick', look: 'Right stick', fire: `aim, ${PAD.fire.name} to fire`, sight: PAD.sight.name, ability: PAD.ability.name, view: PAD.view.name, course: PAD.course.name, next: PAD.next.name, out: PAD.command.name }
     : { drive: 'WASD', look: 'Mouse', fire: 'aim, click to fire', sight: 'Right button', ability: 'Q', view: 'V', course: 'R', next: 'E', out: 'Esc' };
   const ability = mayDrive ? pilot.ability() : null;
+  const foot = sim.getUnitDef(unit)?.category === 'infantry';
   const all: (readonly [Lesson, string, string] | null)[] = [
-    mayDrive ? ['drive', k.drive, 'drive'] : null,
+    mayDrive ? ['drive', k.drive, foot ? 'walk' : 'drive'] : null,
     mayDrive ? (armed ? ['fire', k.look, k.fire] : ['drive', k.look, 'look']) : null,
     mayDrive && armed ? ['sight', k.sight, 'sight'] : null,
     ability ? ['ability', k.ability, ability.def.hint] : null,
     ['view', k.view, pilot.mode === 'third' ? 'first person' : 'third person'],
     unit.typeId === MCV_UNIT_ID ? ['deploy', 'F', 'deploy'] : null,
     cargo ? ['unload', 'U', `unload ${cargo}`] : null,
-    mayDrive && course ? ['course', k.course, course.on ? 'take the wheel' : `drive to ${course.label}`] : null,
+    mayDrive && course ? ['course', k.course, course.on ? (foot ? 'take over' : 'take the wheel') : `${foot ? 'walk' : 'drive'} to ${course.label}`] : null,
     nextName ? ['next', k.next, `next: ${nextName}`] : null,
     ['command', k.out, 'command'],
   ];

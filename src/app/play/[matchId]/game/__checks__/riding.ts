@@ -878,6 +878,24 @@ async function main(): Promise<void> {
   run(3);
   check(barracks.productionQueue.length === 0, 'cancelling the queues leaves units in them');
 
+  // 'You have the wheel' was said to a soldier on foot, and stood over the word DEFEAT.
+  {
+    const told = () => (c as unknown as { hint: { text: string } | null }).hint?.text ?? '';
+    for (const [typeId, sent, back] of [['rifleman', /^Walking to/, 'You are in control'], ['light_tank', /^Driving to/, 'You have the wheel']] as const) {
+      views.leave();
+      const u = spawn(typeId, home.x + 3, home.y + 8);
+      views.enter(u);
+      run(2);
+      views.driveTo({ x: u.x / S + 12, y: u.y / S, label: 'the test', kind: 'place' });
+      check(sent.test(told()), `a ${typeId} sent on is told "${told()}"`);
+      views.toggleCourse();
+      check(told() === back, `a ${typeId} stopped is told "${told()}"`);
+    }
+    for (const e of sim.state.entities) if (e.ownerId === 'me') e.hp = 0;
+    run(3);
+    check(sim.state.phase === 'finished' && told() === '', `over the end of the match (${sim.state.phase}) stands "${told()}"`);
+  }
+
   c.dispose();
   if (failures) process.exit(1);
   console.log('riding check passed (self-driving: alone, with a squad, badly hit, to a crate; hand-back after a pause and a reload, idle units, E and held keys, a lost unit and the choice after it, dialogs, the squad, building from the seat, a unit in trouble, the Airlift)');
