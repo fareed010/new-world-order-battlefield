@@ -194,7 +194,7 @@ export default function InviteLanding({ rawCode, rawTeam = null }: { rawCode: st
     if (e === 'KICKED') return <RemovedScreen code="KICKED" onBack={() => router.replace('/play')} />;
     if (e === 'OFFLINE')
       return (
-        <RelayDownScreen context={`Can't reach HQ to join ${code}`} onRetry={() => void retryJoin()} onOffline={() => router.push(playVsAiUrl())} />
+        <RelayDownScreen context={`Can't reach the game server to join ${code}`} onRetry={() => void retryJoin()} onOffline={() => router.push(playVsAiUrl())} />
       );
     return (
       <section aria-labelledby="invite-closed" className="menu-message">

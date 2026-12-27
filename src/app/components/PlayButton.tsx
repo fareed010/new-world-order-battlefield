@@ -8,7 +8,7 @@ import LaunchButton from './LaunchButton';
 
 const LABEL = {
   idle: 'Quick battle',
-  connecting: 'Contacting HQ…',
+  connecting: 'Connecting…',
   searching: 'Finding a room…',
   joined: 'Deploying…',
   offline: 'Quick battle',

@@ -213,7 +213,7 @@ export default function PlayClient() {
         <Screen kicker="Seat released" title="You left this battle" tone="warn">
           <p>
             You left battle <b className="text-[var(--text-strong)]">{matchId || '—'}</b>. Your seat was released; start or join a new
-            battle from HQ.
+            battle from the main menu.
           </p>
         </Screen>
       );
@@ -314,7 +314,7 @@ export default function PlayClient() {
             </>
           ) : gaveUp ? (
             <>
-              HQ did not answer in time, so your seat in battle <b className="text-[var(--text-strong)]">{matchId || '—'}</b> was
+              The game server did not answer in time, so your seat in battle <b className="text-[var(--text-strong)]">{matchId || '—'}</b> was
               released and the battle went on without you. Start a new battle, or ask your squad for their invite link or room code.
             </>
           ) : (
@@ -331,7 +331,7 @@ export default function PlayClient() {
   if (seedHint !== null && Number(seedHint) !== live.matchSeed) {
     return (
       <Screen kicker="Link out of date" title="Wrong battle" tone="warn">
-        <p>The link&apos;s seed does not match the running battle. Go back to HQ and open the battle from your room.</p>
+        <p>The link&apos;s seed does not match the running battle. Go back to the main menu and open the battle from your room.</p>
       </Screen>
     );
   }
@@ -397,7 +397,7 @@ function RejoinRefused({ matchId, error, endedAway, seen }: { matchId: string; e
         showToast(
           f.code === 'WRONG_PHASE'
             ? { key: 'regroup', title: 'Regroup not open yet', body: 'Regroup opens once the result is confirmed.', tone: 'info' }
-            : { key: 'regroup', title: 'Regroup unavailable', body: f.code === 'OFFLINE' ? 'Could not reach HQ.' : f.message, tone: 'warning' },
+            : { key: 'regroup', title: 'Regroup unavailable', body: f.code === 'OFFLINE' ? 'Could not reach the game server.' : f.message, tone: 'warning' },
         );
       });
   };

@@ -182,7 +182,7 @@ export default function LobbyClient() {
   const self = findMe(lobby, snap.playerId);
   const connected = snap.status === 'open' && !!snap.playerId;
   const err = snap.lastError;
-  // Where the page goes once the room is gone (playtest 13: 'Leave for HQ' landed on /play, because
+  // Where the page goes once the room is gone (playtest 13: the way back to the main menu landed on /play, because
   // the no-room redirect below replaced the router.push('/') it raced).
   // Polish loop 67: kept with the room it was chosen in (leaveDestination), so a later lost room in
   // this cached route still goes to /play.
@@ -268,7 +268,7 @@ export default function LobbyClient() {
   }
 
   // A malformed invite code is broken whether or not HQ answers (playtest 10: relay down, /lobby?code=ab
-  // read "Can't reach HQ to join AB" and led to a dead end once the relay was back).
+  // read "Can't reach the game server to join AB" and led to a dead end once the relay was back).
   if (inviteCode !== null && !lobby && !ROOM_CODE_RE.test(inviteCode.trim().toUpperCase())) {
     return (
       <LobbyShell topBar={topBar(null)}>
@@ -282,7 +282,7 @@ export default function LobbyClient() {
     return (
       <LobbyShell topBar={topBar(null)}>
         <RelayDownScreen
-          context={inviteCode ? `Can't reach HQ to join ${inviteCode.toUpperCase()}` : undefined}
+          context={inviteCode ? `Can't reach the game server to join ${inviteCode.toUpperCase()}` : undefined}
           onRetry={() => void relay.connect()}
           retrying={snap.status === 'connecting'}
           onOffline={() => router.push(playVsAiUrl())}
@@ -305,7 +305,7 @@ export default function LobbyClient() {
     return (
       <LobbyShell topBar={topBar(null)}>
         <RelayDownScreen
-          context={inviteCode ? `Can't reach HQ to join ${inviteCode.toUpperCase()}` : undefined}
+          context={inviteCode ? `Can't reach the game server to join ${inviteCode.toUpperCase()}` : undefined}
           onRetry={() => void relay.connect()}
           onOffline={() => router.push(playVsAiUrl())}
         />
@@ -357,7 +357,7 @@ function LeaveForPlay({ to = '/play' }: { to?: '/' | '/play' }) {
   }, [router, to]);
   return (
     <p role="status" className="p-8 text-[13px] text-[var(--text-muted)]">
-      {to === '/' ? 'Back to HQ…' : 'Back to Play…'}
+      {to === '/' ? 'Back to the main menu…' : 'Back to Play…'}
     </p>
   );
 }

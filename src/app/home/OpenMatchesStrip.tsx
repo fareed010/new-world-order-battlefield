@@ -20,7 +20,7 @@ export default function OpenMatchesStrip() {
       <h2 id="open-title" className="menu-label">
         Open rooms
       </h2>
-      {open.length === 0 && <p className="menu-empty">{list.status === 'offline' ? 'No link to HQ. Trying again…' : 'Nobody is waiting. Quick battle opens a room for others to join.'}</p>}
+      {open.length === 0 && <p className="menu-empty">{list.status === 'offline' ? 'No link to the game server. Trying again…' : 'Nobody is waiting. Quick battle opens a room for others to join.'}</p>}
       {open.slice(0, CARDS).map((m) => (
         <MatchCard key={m.listingId} match={m} myPing={relay.pingMs} busy={busy === m.listingId} mine={mine(m.listingId)} onJoin={() => void join(m.listingId)} />
       ))}

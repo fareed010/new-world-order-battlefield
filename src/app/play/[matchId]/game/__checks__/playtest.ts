@@ -1463,7 +1463,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const room = read('lobby', 'screens', 'RoomScreen.tsx');
   check(/const \[full, setFull\] = useState\(false\)/.test(room) && !/collapsible/.test(room), 'lobby: every room (invite guests too) starts on the simple roster');
   const top = read('lobby', 'shell', 'TopBar.tsx');
-  check(/onLeave\?\.\('\/'\)/.test(top) && /room\?\.alone/.test(top), 'lobby: Leave for HQ goes to HQ, and a solo host is told the room closes');
+  check(/onLeave\?\.\('\/'\)/.test(top) && /room\?\.alone/.test(top), 'lobby: the way back goes to the main menu, and a solo host is told the room closes');
   check(/<LeaveForPlay to=\{leaveTo\} \/>/.test(read('lobby', 'LobbyClient.tsx')), 'lobby: the no-room redirect follows where Leave asked to go');
   const sk = read('(hub)', 'skirmish', 'SkirmishClient.tsx');
   check(/window\.history\.replaceState\(null, '', `\/skirmish\?\$\{stateQuery\}`\)/.test(sk), 'skirmish setup: the URL follows the choices on the page');

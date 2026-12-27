@@ -16,7 +16,7 @@ export function useJoinByCode() {
     showToast({
       key: 'playhub-offline',
       title: 'Uplink offline',
-      body: "Can't reach HQ right now. Play a battle vs AI, or try again in a moment.",
+      body: "Can't reach the game server right now. Play a battle vs AI, or try again in a moment.",
       tone: 'warning',
       actions: [{ label: PLAY_VS_AI, onClick: () => router.push(playVsAiUrl()) }],
     });

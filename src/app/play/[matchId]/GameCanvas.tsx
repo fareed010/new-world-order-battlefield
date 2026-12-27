@@ -845,7 +845,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         showToast(
           f.code === 'WRONG_PHASE'
             ? { key: 'regroup', title: 'Regroup not open yet', body: 'Regroup opens once the result is confirmed.', tone: 'info' }
-            : { key: 'regroup', title: 'Regroup unavailable', body: f.code === 'OFFLINE' ? 'Could not reach HQ.' : f.message, tone: 'warning' },
+            : { key: 'regroup', title: 'Regroup unavailable', body: f.code === 'OFFLINE' ? 'Could not reach the game server.' : f.message, tone: 'warning' },
         );
       });
   };

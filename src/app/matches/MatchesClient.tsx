@@ -46,7 +46,7 @@ export default function MatchesClient() {
         {list.matches.length > 0 && <MatchFilters value={filters} onChange={setFilters} />}
         <p aria-live="polite" className={shown.length > 0 ? 'sr-only' : 'menu-empty'}>
           {list.status === 'offline'
-            ? 'No answer from HQ. Rooms come back when it does.'
+            ? 'No answer from the game server. Rooms come back when it does.'
             : list.status === 'loading'
               ? 'Looking for rooms…'
               : shown.length === 0

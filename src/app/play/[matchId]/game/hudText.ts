@@ -559,14 +559,14 @@ export function connectionLostCopy(
         // Playtest 13: friends from a private room had only PLAY AGAIN (a random quick match).
         return {
           title: 'Battle called off',
-          body: 'The game server restarted, so this battle is no longer running. It is void: no win or loss on your record. Regroup to reopen the room with the same commanders, or head back to HQ.',
+          body: 'The game server restarted, so this battle is no longer running. It is void: no win or loss on your record. Regroup to reopen the room with the same commanders, or go back to the main menu.',
           action: 'reopen',
         };
       }
       if (gone) {
         return {
           title: 'Battle called off',
-          body: 'The game server restarted, so this battle is no longer running. It is void: no win or loss on your record. Start a new one, or head back to HQ.',
+          body: 'The game server restarted, so this battle is no longer running. It is void: no win or loss on your record. Start a new one, or go back to the main menu.',
           action: 'play',
         };
       }

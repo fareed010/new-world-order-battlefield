@@ -45,7 +45,7 @@ export default function RelayDownScreen({
   return (
     <ErrorCard
       kicker="Uplink offline"
-      title={context ?? "Can't reach HQ"}
+      title={context ?? "Can't reach the game server"}
       tone="warn"
       actions={
         <>
@@ -65,9 +65,9 @@ export default function RelayDownScreen({
         </>
       }
     >
-      <p>HQ is not answering right now. Your call sign is saved.</p>
+      <p>The game server is not answering right now. Your call sign is saved.</p>
       <p role="status" aria-live="polite" className="min-h-5">
-        {working ? 'Calling HQ…' : attempts > 0 ? `Still unreachable · attempt ${attempts}` : ''}
+        {working ? 'Calling the game server…' : attempts > 0 ? `Still unreachable · attempt ${attempts}` : ''}
       </p>
     </ErrorCard>
   );

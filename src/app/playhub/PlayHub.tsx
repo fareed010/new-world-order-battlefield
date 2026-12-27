@@ -105,7 +105,7 @@ export default function PlayHub() {
           <div className="flex flex-1 flex-col gap-1">
             <p className="text-[13px] font-semibold text-[var(--warn)]">Room lost</p>
             <p className="text-[13px] text-[var(--text-muted)]">
-              Room {lostRoom.code} closed while the link was down (HQ may have restarted).{' '}
+              Room {lostRoom.code} closed while the link was down (the game server may have restarted).{' '}
               {lostRoom.settings
                 ? 'Reopen it with the same settings and code: your invite link works again.'
                 : awaiting === lostRoom.code
@@ -147,7 +147,7 @@ export default function PlayHub() {
         >
           <p className="text-[13px] font-semibold text-[var(--warn)]">Uplink offline</p>
           <p className="text-[13px] text-[var(--text-muted)]">
-            No answer from HQ right now. Rooms wait until it is back; PLAY in the main menu starts a battle against the AI without it.
+            No answer from the game server right now. Rooms wait until it is back; PLAY in the main menu starts a battle against the AI without it.
           </p>
         </div>
       )}

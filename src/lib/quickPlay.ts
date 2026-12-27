@@ -172,7 +172,7 @@ export function joinErrorToast(code: ErrorCode | 'TIMEOUT') {
   } else if (code === 'KICKED') {
     showToast({ title: 'Removed from that room', body: 'The host removed you. You cannot rejoin it.', tone: 'warning' });
   } else if (code === 'TIMEOUT') {
-    showToast({ title: 'HQ did not answer', body: 'Try again in a moment.', tone: 'warning' });
+    showToast({ title: 'The game server did not answer', body: 'Try again in a moment.', tone: 'warning' });
   }
   if (relay.getSnapshot().lastError) relay.clearError();
 }
@@ -344,7 +344,7 @@ export async function quickPlay(navigate: (url: string) => void, opts: { force?:
       } else {
         // The button promised a quick match: never swap it for a skirmish without asking.
         showToast({
-          title: 'HQ did not answer',
+          title: 'The game server did not answer',
           body: 'Online play is unreachable right now. Try again, or play a battle against the AI.',
           tone: 'warning',
           key: 'offline-play',
@@ -535,7 +535,7 @@ export async function createPrivateBriefing(
     showToast({
       key: 'offline-play',
       title: 'Uplink offline',
-      body: 'Could not reach HQ. Try again, or play vs AI.',
+      body: 'Could not reach the game server. Try again, or play vs AI.',
       tone: 'warning',
       actions: [{ label: PLAY_VS_AI, onClick: () => go(playVsAiUrl()) }],
     });

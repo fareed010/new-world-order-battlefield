@@ -14,7 +14,7 @@ import { isTextEntry } from '@/app/audio/textEntry';
 import IdentityChip from '@/app/shell/IdentityChip';
 
 /**
- * The briefing's top edge, as on every menu page: a big title with the way back to HQ (Esc too; it asks first while in a
+ * The briefing's top edge, as on every menu page: a big title with the way back to the main menu (Esc too; it asks first while in a
  * room), the room's code + Invite, link status, the host's
  * Open-to-all switch, and Leave room (in a ⋯ menu on phones).
  * Outside a room (the /join invite landing, the lobby before a seat) it carries the call-sign
@@ -69,7 +69,7 @@ export default function TopBar({
               e.preventDefault();
               setHq(true);
             }}
-            aria-label={room ? 'Room: back to HQ (leaves this room)' : 'Room: back to HQ'}
+            aria-label={room ? 'Room: back to the main menu (leaves this room)' : 'Room: back to the main menu'}
             className="menu-topbar-title"
           >
             <svg aria-hidden viewBox="0 0 24 24" width="24" height="24">
@@ -181,13 +181,13 @@ export default function TopBar({
       />
       <ConfirmDialog
         open={hq}
-        title="Leave this room for HQ?"
+        title="Leave this room for the main menu?"
         body={
           room?.alone
             ? 'You are the only one here, so the room closes and its invite link stops working.'
             : 'Your seat is released. You can rejoin with the invite link while the room is open.'
         }
-        confirmLabel="Leave for HQ"
+        confirmLabel="Leave room"
         cancelLabel="Stay"
         onCancel={() => setHq(false)}
         onConfirm={() => {

@@ -108,3 +108,6 @@ Prompt: "Press any key" stands there before the page listens: on a slowed machin
 
 ### 183 A battle is a battle
 Prompt: the menu says "Custom battle", the way out "Leave skirmish", the report "Skirmish left", the lobby "match". Everything a player reads says battle, and a lint rule refuses the other words: 18 on the old files.
+
+### 184 HQ is a base
+Prompt: "HQ is not answering" means the server, "Back to HQ" the menu, "Enemy HQ" a base. Only the base keeps the name; the same lint rule holds it.

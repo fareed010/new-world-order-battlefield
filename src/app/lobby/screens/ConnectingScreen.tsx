@@ -17,7 +17,7 @@ export default function ConnectingScreen({ relayHost }: { relayHost: string }) {
         <span aria-hidden className="bf-pulse mr-3 text-[var(--cta)]">
           ◆
         </span>
-        Calling HQ
+        Calling the game server
       </h1>
       <div className="menu-message-text">
         <p>Connecting to {relayHost}…</p>

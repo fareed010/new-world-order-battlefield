@@ -22,10 +22,11 @@ const knownEntities = {
   }),
 };
 
-/** What a player reads. One battle was called skirmish, match, battle and custom battle, sometimes on one screen. */
+/** What a player reads. One battle was called skirmish, match, battle and custom battle, sometimes on one screen; HQ was the server, the start page and a base. */
 const WORDS = [
   { wrong: /\bskirmish(es)?\b/i, use: "'battle' (or 'custom battle' for the page where one is set up)" },
   { wrong: /\b(a|the|this|that|your|every|quick|online|leave|running) match(es)?\b(?! (the|this|your|its|of)\b)|^\s*match(es)? (over|is|was|already|not|length|chat)\b|^Matches$/i, use: "'battle'" },
+  { wrong: /(?<!enemy |· )\bHQ\b/i, use: "'the game server' for the relay and 'main menu' for the start page (HQ is a base, as in 'enemy HQ')" },
 ];
 /** An address, a class, a key or a name in the code, not words: it has no space and no capital first. */
 const isCode = (text) => !/\s/.test(text.trim()) && !/^\s*[A-Z][a-z]/.test(text);
