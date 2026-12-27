@@ -10,7 +10,7 @@
  *                         tap:X,Y and swipe:X,Y,X,Y (with --touch), type:words, wait:ms, reload:, see:TEXT and gone:TEXT (fail when it is not so within 15 s)
  *     --eval=js         runs in the page once it is ready; its value is printed (window.__world, window.__battle)
  *
- * Uses the dev server on port 3100, shared by everyone on this machine, and starts it when nothing
+ * Uses this folder's dev server on port 3100, or on DEV_PORT in a worktree of its own, and starts it when nothing
  * answers (it keeps running; its log path is printed). /dev3d is ready when window.__ready is true, other
  * pages when the network goes quiet. Prints window.__stats and every console error. At most two shots
  * run at once; a third waits. Exits 1 when the page fails or is not ready within 45 s.

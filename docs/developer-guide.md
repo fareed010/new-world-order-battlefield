@@ -162,7 +162,8 @@ GitHub runs `check:all` and the build on every push (`.github/workflows/check.ym
 Claude Code finds its skills and agents for this project in `.claude/`: `/fix`, `/feature`, `/faster`, `/balance`, `/work`, `/verify` and `/break-it`.
 
 The reports and browser tests below are not part of these. The browser tests (`test:online3d`, `test:crisis`, `test:soak`, `test:long`, `test:corners`, `test:sound`, `test:war-sound`, and the reports `test:play` and
-`test:fight`) need Chrome, and start the dev server when it is not running.
+`test:fight`) need Chrome, and start the dev server when it is not running. It stands on port 3100, or on `DEV_PORT`: in a worktree run
+`DEV_PORT=3417 npm run test:corners`, with any free port, so that your own code is tested. A server that serves another folder is refused.
 
 `npm run balance` plays AI-vs-AI duels between every pair of nations and prints win rates and match length (a report,
 not a check). Run it after changes to `src/config` or the AI: 45-55% per nation, 65-75% for a level against the one below (`-- --versus=normal,hard`) and 10-18 minutes are the aim.

@@ -222,3 +222,6 @@ Prompt: a gunboat's machine gun booms like a battleship, helicopters fire rocket
 
 ### 254 What matters is heard, once
 Prompt: a building captured from the player and the fall of a nation are silent, and an attack on the base sounds its alarm twice. Each kind of alert names its sound or says that it has none; the compiler asks for it.
+
+### 249 A test tests its own folder
+Prompt: with several copies of the repository on one machine the browser tests of one use the server of another, and pass on code they never saw. The server of another folder is refused by name, and DEV_PORT gives each its own.

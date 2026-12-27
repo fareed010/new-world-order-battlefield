@@ -18,4 +18,4 @@ Follow the pstack texts below. Where they differ from this page, this page wins.
 
 - A correction from the user, or a mistake for the second time: `npm run -s pstack -- correct`, then a line in the rule table of `CLAUDE.md`.
 - One commit per finished step, after `npm run check:all`. Stage only your own files, by name.
-- The dev server on port 3100 is shared by everybody on this machine. Stop only what you started, by its process id.
+- The dev server on port 3100 is shared by everybody who works in the same folder; a worktree has its own, on `DEV_PORT` (see the verify skill). Stop only what you started, by its process id.
