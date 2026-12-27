@@ -294,6 +294,7 @@ class BattleFx implements Module3D {
           b.lead.set(ax + ux * on, ay + uy * on, az + uz * on);
           b.bends = true;
           b.trail = 'rocket';
+          b.lifeSize = true;
           b.onEnd = hit;
         } else if (seesHit) st.later(st.calm ? 0 : life, hit);
         return;

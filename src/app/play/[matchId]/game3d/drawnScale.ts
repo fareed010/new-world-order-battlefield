@@ -13,6 +13,9 @@ const ADDS = { foot: [0.85, 0.6], machine: [0.36, 0.32] } as const;
 const COMMAND = [2.5, 9.5] as const;
 const HIGH = [12, 36] as const;
 
+/** How far the player is up to where he commands from at `height` tiles over the ground: 0 = life size, 1 = as large as reads from there. */
+export const fromAbove = (height: number): number => ramp(height, COMMAND[0], COMMAND[1]);
+
 /** Times life size at `height` tiles over the ground; exactly 1 near the ground, and without a step anywhere. */
 export function drawnScale(onFoot: boolean, height: number): number {
   const [near, far] = onFoot ? ADDS.foot : ADDS.machine;

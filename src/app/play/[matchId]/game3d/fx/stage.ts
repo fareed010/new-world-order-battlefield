@@ -3,6 +3,7 @@
 import { Color, CustomBlending, DoubleSide, FogExp2, Frustum, Group, MathUtils, Matrix4, Mesh, OneFactor, PlaneGeometry, PointLight, ShaderMaterial, Sphere, Vector2, Vector3, Vector4, ZeroFactor } from 'three';
 import { SUBTILES_PER_TILE, Terrain, type Entity } from '@/engine';
 import type { Environment, Frame, ModuleContext, Quality } from '../contract';
+import { fromAbove } from '../drawnScale';
 import { SOUND_SPEED } from '../shotPath';
 import { Beams } from './beams';
 import { Bodies, type Body } from './bodies';
@@ -615,7 +616,8 @@ export class Stage {
 
   end(frame: Frame): void {
     const { now } = this;
-    this.bodies.update(now, frame.dt, this.leaveTrail);
+    const { x, y, z } = frame.camera.position;
+    this.bodies.update(now, frame.dt, this.leaveTrail, this.riding ? 0 : fromAbove(y - this.ground(x, z)));
     this.particles.flush(now);
     this.shimmer?.end(now);
     this.scars.trim(now);

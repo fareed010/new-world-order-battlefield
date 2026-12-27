@@ -189,6 +189,8 @@ export class Body {
   readonly turn = new Euler(0, 0, 0, 'YZX');
   readonly spin = new Vector3();
   size = 1;
+  /** Drawn as large as the missile on its launcher for whoever is near the ground; `size` is what reads from above, and what its smoke goes by. */
+  lifeSize = false;
   /** Smoke it leaves behind. */
   trail: Trail | null = null;
   owed = 0;
@@ -200,6 +202,9 @@ export class Body {
 }
 
 export type Trail = 'rocket' | 'shell' | 'burning' | 'debris' | 'contrail';
+
+/** A missile on its launcher (units/models/aircraft.ts) as a share of the flying one: its length and its thickness. */
+export const HUNG = { long: 0.52, thick: 0.36 } as const;
 
 const GRAVITY = 9;
 const SHAPES = Object.keys(CAPACITY) as Shape[];
@@ -242,7 +247,7 @@ export class Bodies {
     b.trail = null;
     b.owed = 0;
     b.arc = b.sway = b.sink = 0;
-    b.level = b.loose = b.bends = false;
+    b.level = b.loose = b.bends = b.lifeSize = false;
     b.onEnd = null;
     b.turn.set(0, 0, 0);
     b.spin.set(0, 0, 0);
@@ -272,8 +277,9 @@ export class Bodies {
     return b;
   }
 
-  /** `trail` is called for every body that leaves smoke, with the stretch flown this frame in `was` and `at`. */
-  update(now: number, dt: number, trail: (b: Body) => void): void {
+  /** `trail` is called for every body that leaves smoke, with the stretch flown this frame in `was` and `at`. `above`: fromAbove() of drawnScale.ts. */
+  update(now: number, dt: number, trail: (b: Body) => void, above = 1): void {
+    const [long, thick] = [HUNG.long + (1 - HUNG.long) * above, HUNG.thick + (1 - HUNG.thick) * above];
     for (let k = 0; k < SHAPES.length; k++) {
       const shape = SHAPES[k];
       const mesh = this.meshes[shape];
@@ -298,7 +304,8 @@ export class Bodies {
         if (b.trail) trail(b);
         const left = b.life * (1 - t);
         const down = b.sink > 0 && left < b.sink ? (1 - left / b.sink) * 0.35 * b.size : 0;
-        this.s.setScalar(b.size);
+        if (b.lifeSize) this.s.set(long, thick, thick).multiplyScalar(b.size);
+        else this.s.setScalar(b.size);
         this.q.setFromEuler(b.turn);
         this.m.compose(b.at, this.q, this.s);
         this.m.elements[13] -= down;

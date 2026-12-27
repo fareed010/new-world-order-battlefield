@@ -15,6 +15,7 @@ import { NATIONS, NationField, chartNations, homeOf, type NationOutlines } from 
 import { UNKNOWN_CODE, basesOf, chartClaims, muster, rankOf } from '../armies';
 import { clampCamera, gridToWorld, worldToGrid, type Camera, type GroundProjection } from '../../../game/iso';
 import { Projector, newSpot } from '../project';
+import { besideMark, clear } from '../names';
 import { geoDirection, localToGeo, lonLatOf, placeOf } from '../place';
 
 const close = (a: number, b: number, tolerance: number, what: string) => assert.ok(Math.abs(a - b) <= tolerance, `${what}: ${a}, expected ${b}`);
@@ -169,5 +170,26 @@ assert.deepEqual([rankOf(500), rankOf(3000), rankOf(1e6)], [1, 2, 5]);
 const yard = (e: Readonly<Entity>) => e.typeId === 'yard';
 const bases = basesOf([unit(1, 'a', 10), unit(2, 'a', 11), unit(3, 'a', 12), unit(4, '', 12), unit(5, 'a', 90)], [unit(6, 'b', 40, { typeId: 'yard' })], 10, yard);
 assert.deepEqual(bases.map((b) => [b.ownerId, b.buildings, b.remembered]), [['b', 1, true], ['a', 3, false]]);
+
+// A base's name keeps off the flags: below its mark, aside of a staff there, then above, right and left, and nowhere when all are taken.
+const mark = [88, 88, 112, 112];
+const flagSouth = [70, 113, 130, 140];
+const flagNorth = [70, 40, 130, 87];
+const flagEast = [113, 60, 170, 130];
+assert.deepEqual(besideMark(mark, 100, 100, 45, 20), { x: 100, y: 112 });
+// The staff of an army just south-east runs past the end of the name, which moves over and stays under its mark.
+const staff = [...mark, 121, 90, 129, 150];
+const aside = besideMark(staff, 100, 100, 45, 20);
+assert.ok(aside && aside.y === 112 && aside.x < 100 && aside.x + 45 > 100 && clear(staff, aside.x - 45, aside.y, aside.x + 45, aside.y + 20), 'a staff drives the name away from its mark');
+let taken = mark;
+for (const flag of [flagSouth, flagNorth, flagEast]) {
+  taken = [...taken, ...flag];
+  const at = besideMark(taken, 100, 100, 45, 20);
+  assert.ok(at && clear(taken, at.x - 45, at.y, at.x + 45, at.y + 20), 'a base\'s name lies under a flag');
+}
+assert.equal(besideMark([...taken, 0, 60, 87, 130], 100, 100, 45, 20), null, 'a name with no room is left out');
+// And it is written only once the flags are drawn, as they do not make way for it.
+const drawing = readFileSync('src/app/play/[matchId]/game3d/globe/war.ts', 'utf8');
+assert.ok(drawing.indexOf('this.baseName(') > drawing.indexOf('this.army('), 'the names of bases are written before the flags have their places');
 
 console.log('globe checks passed');

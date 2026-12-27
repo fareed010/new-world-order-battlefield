@@ -1,8 +1,9 @@
 /** Shots leave the gun that fired them, run by atmosphere.ts: the flash sits on the raised barrel, and a launcher's missile clears its own wall. */
 
 import assert from 'node:assert/strict';
-import { Vector3 } from 'three';
+import { InstancedMesh, Matrix4, Vector3 } from 'three';
 import { bendAt, boreOf, launcherBore, leadOf, lobOf, trueUp } from '../bore';
+import { Bodies, HUNG } from '../bodies';
 import { lookOf } from '../rounds';
 import type { UnitAnchors, UnitPose } from '../../contract';
 import { Kit } from '../../structures/kit';
@@ -89,3 +90,25 @@ assert.equal(lookOf('he_shell', 85, 2).kind, 'salvo');
 assert.equal(lookOf('he_shell', 90, 1).kind, 'shell');
 
 console.log(`firing check passed (flash at most ${worst.toFixed(2)} tiles off the barrel, ${worstLevel.toFixed(2)} if it ignored how high that is raised)`);
+
+// Near the ground a helicopter's missile in flight is the one that hung under its wing; from above it is as large as reads from there.
+{
+  const HANGING = 1.6 * MODELS.attack_helicopter.scale;
+  const look = lookOf('ap_rocket', 35, 1);
+  assert.ok(look.kind === 'missile');
+  const long = (above: number): number => {
+    const bodies = new Bodies(() => 0);
+    bodies.launch('missile', 0, 1, look.size, 0, 1, 0, 5, 1, 0).lifeSize = true;
+    bodies.update(0.5, 0.02, () => {}, above);
+    const mesh = bodies.object.children.find((m) => (m as InstancedMesh).count > 0) as InstancedMesh;
+    mesh.geometry.computeBoundingBox();
+    const m = new Matrix4();
+    mesh.getMatrixAt(0, m);
+    const { max, min } = mesh.geometry.boundingBox!;
+    const length = (max.x - min.x) * new Vector3().setFromMatrixScale(m).x;
+    bodies.dispose();
+    return length;
+  };
+  assert.ok(Math.abs(long(0) / HANGING - 1) < 0.15, `a missile in flight is ${(long(0) / HANGING).toFixed(2)} times as long as under the wing`);
+  assert.ok(long(1) > long(0) / HUNG.long * 0.99, 'from above a missile must stay as large as it was');
+}

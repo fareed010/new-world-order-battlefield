@@ -12,7 +12,7 @@ import type { Frame, ShotFx, StrikeFx } from '../contract';
 import { UNKNOWN_CODE, basesOf, chartClaims, muster, rankOf, type Arm, type Army, type Base, type Muster } from './armies';
 import { CrisisMap, type Letter } from './crisis';
 import { Glows } from './glows';
-import { loadNames, type PlaceName } from './names';
+import { besideMark, clear, loadNames, type PlaceName } from './names';
 import { newSpot, type Projector, type Spot } from './project';
 
 /** Nations a match can hold (size of the shader's tint table is one more). */
@@ -20,6 +20,8 @@ export const MAX_CLAIMS = 8;
 
 const GROUP_PX = 44;
 const BASE_PX = 80;
+/** Height of a base's name with a little air. */
+const BASE_NAME_PX = 20;
 const REGROUP_MS = 400;
 const FRONTIER_MS = 500;
 const FIGHTS = 32;
@@ -366,12 +368,7 @@ export class War {
         marks.push({ x, y, reach: 13, tileX, tileY, base: true });
         boxes.push(x - 8, y - 8, x + 8, y + 8);
       });
-    } else for (const [i, b] of this.bases.entries()) {
-      at.tile(b.x, b.y, 0, spot);
-      const alpha = amount * spot.shown * (b.remembered ? 0.6 : 1);
-      if (alpha < 0.02) continue;
-      this.base(b, spot, alpha, frame, this.nameOf(b, i, frame));
-    }
+    } else this.eachBase(at, amount, (b, alpha) => this.base(b, spot, alpha, frame));
     // The strongest are drawn last, on top.
     this.armies.sort((a, b) => a.strength - b.strength);
     const ease = reducedMotion ? 1 : 1 - Math.exp(-6 * dt);
@@ -403,6 +400,10 @@ export class War {
       const alpha = amount * f.spot.shown * a.shown;
       if (alpha >= 0.02) this.army(a, f, alpha, frame);
     }
+    if (!frame.theatre) this.eachBase(at, amount, (b, alpha, i) => {
+      const name = this.nameOf(b, i, frame);
+      if (name) this.baseName(name, spot, alpha);
+    });
     if (frame.theatre) {
       this.crisis.names(frame, frame.theatre, at, names, scale, this.letter);
       ctx.letterSpacing = '0px';
@@ -412,12 +413,21 @@ export class War {
     ctx.globalAlpha = 1;
   }
 
+  /** Every base in the picture, with its place in `spot`. */
+  private eachBase(at: Projector, amount: number, draw: (b: Base, alpha: number, i: number) => void): void {
+    for (const [i, b] of this.bases.entries()) {
+      at.tile(b.x, b.y, 0, this.spot);
+      const alpha = amount * this.spot.shown * (b.remembered ? 0.6 : 1);
+      if (alpha >= 0.02) draw(b, alpha, i);
+    }
+  }
+
   private nameOf(b: Base, i: number, { sim, localNationId }: Frame): string {
     if (this.bases.findIndex((o) => o.ownerId === b.ownerId) !== i) return '';
     return b.ownerId === localNationId ? 'Your base' : `${sim.findPlayer(b.ownerId)?.techTree.country.name ?? 'Enemy'} base`;
   }
 
-  private base(b: Base, { x, y }: Spot, alpha: number, frame: Frame, text: string): void {
+  private base(b: Base, { x, y }: Spot, alpha: number, frame: Frame): void {
     const { ctx } = this;
     const color = frame.colorOf(b.ownerId);
     const own = b.ownerId === frame.localNationId;
@@ -438,13 +448,21 @@ export class War {
 
     this.marks.push({ x, y, reach: 20, tileX: b.x, tileY: b.y, base: true });
     this.boxes.push(x - 12, y - 12, x + 12, y + 12);
-    if (!text) return;
+  }
+
+  /** A base's name, once every mark and flag has its place. */
+  private baseName(text: string, { x, y }: Spot, alpha: number): void {
+    const { ctx } = this;
     ctx.font = `700 18px ${this.font}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    this.lettering(text.toUpperCase(), x, y + 12, '#f4f7fb', 3);
-    const half = ctx.measureText(text.toUpperCase()).width / 2;
-    this.boxes.push(x - half, y + 10, x + half, y + 32);
+    const words = text.toUpperCase();
+    const half = ctx.measureText(words).width / 2;
+    const place = besideMark(this.boxes, x, y, half, BASE_NAME_PX);
+    if (!place) return;
+    ctx.globalAlpha = alpha;
+    this.lettering(words, place.x, place.y, '#f4f7fb', 3);
+    this.boxes.push(place.x - half, place.y, place.x + half, place.y + BASE_NAME_PX);
   }
 
   /** A flag on a staff planted where the army stands: arm of service, how many, and pips for its strength. */
@@ -458,7 +476,7 @@ export class War {
     const wide = size * 1.7 + (count ? ctx.measureText(count).width + size * 0.45 : 0);
     const tall = size * 1.5;
     let top = y - size * 1.1 - tall;
-    // Clear of a base it stands in, whose mark and name are drawn already.
+    // Clear of a base it stands in, whose mark is drawn already.
     for (const m of this.marks) if (m.base && Math.abs(m.x - x) < 14 + wide / 2 && m.y < y + 12 && m.y > top - 14) top = Math.min(top, m.y - 15 - tall);
     const left = x - wide / 2;
 
@@ -498,7 +516,8 @@ export class War {
     }
     ctx.fillStyle = color;
     for (let i = 0; i < rank; i++) ctx.fillRect(x - rank * 2.5 + i * 5 + 0.5, top - 5, 4, 3);
-    this.boxes.push(left - 2, top - 6, left + wide + 2, y + 3);
+    // The flag, and its staff: a name may stand beside that.
+    this.boxes.push(left - 2, top - 6, left + wide + 2, top + tall + 2, x - 4, top + tall, x + 4, y + 4);
     this.marks.push({ x, y: top + tall / 2, reach: Math.max(18, wide * 0.65), tileX: a.x, tileY: a.y, base: false });
   }
 
@@ -573,12 +592,6 @@ export class War {
     this.glows.dispose();
     this.claims.dispose();
   }
-}
-
-/** Whether nothing is drawn yet in this rectangle; `boxes` holds four numbers for each that is taken. */
-function clear(boxes: readonly number[], x0: number, y0: number, x1: number, y1: number): boolean {
-  for (let i = 0; i < boxes.length; i += 4) if (x0 < boxes[i + 2] && x1 > boxes[i] && y0 < boxes[i + 3] && y1 > boxes[i + 1]) return false;
-  return true;
 }
 
 /** The slant of the HUD's plates. */

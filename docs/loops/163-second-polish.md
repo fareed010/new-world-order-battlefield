@@ -240,3 +240,6 @@ Prompt: somebody clones the repository and follows the README: the typecheck fai
 
 ### 228 A ship lies beside the yard, not in it
 Prompt: a ship that stops at a naval yard stands inside its hall. The drawn hull lies outside the wall and eases back when the ship sails; the simulation knows nothing of it. (The number was free: its first task was part of 176.)
+
+### The globe's marks and names keep apart
+Prompt: an army's flag is drawn across YOUR BASE, and a helicopter's missile is twice as long in flight as under the wing. The name moves aside; near the ground the missile keeps its size.
