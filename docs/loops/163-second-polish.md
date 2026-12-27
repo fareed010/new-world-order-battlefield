@@ -138,3 +138,6 @@ Prompt: with Windows' high contrast colours what is chosen and what has the focu
 
 ### 193 Settings under their usual names
 Prompt: reduced motion is called "Calm camera", the map's colours can be changed only in a battle, and one switch has two names. Name them as other games do, in Settings, once.
+
+### 219 Saving comes after the queue
+Prompt: the orders ask for ten units and then for an airfield, and the bank falls to $4 while the promised wait grows from 45 to 65 seconds. Say what is true: "Save for an Airfield ($1,320) after the 10 units in training".

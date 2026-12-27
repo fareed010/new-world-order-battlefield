@@ -90,7 +90,12 @@ export const REPEAT_WHY = 'Repeat: every War Factory keeps building it while the
 export const ATTACK_UNDERWAY_WHY = 'Your army is on its way in. Keep training: new units follow it while it gathers, later ones join the next attack.';
 /** From this share of the advised strength on, the money goes into the building that trains the nation's best unit: tanks one after another would never leave enough for it. */
 const SAVE_FROM_SHARE = 0.35;
-export function savingText(name: string, cost: number, credits: number, order = `Build ${withArticle(name)}`, brief = false, wait: number | null = null): string {
+/** `ahead`: units in the queues that still have to be paid for. They take the money first, so neither the bank nor a time says when the building's turn comes. */
+export function savingText(name: string, cost: number, credits: number, order = `Build ${withArticle(name)}`, brief = false, wait: number | null = null, ahead = 0): string {
+  if (credits < cost && ahead > 0) {
+    const [price, units] = [`$${cost.toLocaleString('en-US')}`, `${ahead} ${ahead === 1 ? 'unit' : 'units'}`];
+    return brief ? `${name}, after ${units}: ${price}` : `Save for ${withArticle(name)} (${price}) after the ${units} in training`;
+  }
   // The money comes in loads: with the reckoned time up, the last of it is with the harvester that comes home next.
   const load = wait !== null && wait <= NEXT_LOAD_S;
   const soon = wait === null ? '' : waitText(wait);
@@ -108,7 +113,7 @@ const NEXT_LOAD_S = 5;
 const PHONE_LETTER = 7;
 /** Name and price of a phone's saving line take a line each, and neither may be cut: with less room than this the button goes below. */
 export function savingRoom(text: string): { minWidth: number } | null {
-  const [, name, price] = /^(.+:) (\$[\d,]+ \/ \$[\d,]+)$/.exec(text) ?? [];
+  const [, name, price] = /^(.+:) (\$[\d,]+(?: \/ \$[\d,]+)?)$/.exec(text) ?? [];
   return name && price ? { minWidth: Math.max(name.length, price.length) * PHONE_LETTER } : null;
 }
 /** From this much money that nothing waits for, the line always has something bright to spend it on. */
@@ -649,10 +654,13 @@ export default function FieldOrders({
   /** About how long (seconds) until `cost` is there, what the queues still take included; null without an income. */
   const secondsTo = (cost: number) =>
     incomePerMin ? Math.max(0, ((cost - uncommittedCredits(credits, units)) * 60) / incomePerMin - (elapsedSeconds - bank.since)) : null;
-  /** ...and while the money for it is still coming in. */
+  /** Queued units that still have to be paid for (each is when it starts). */
+  const unpaid = units.reduce((n, u) => n + Math.max(0, u.queued - (u.progress !== null && !u.waitingForFunds ? 1 : 0)), 0);
+  /** What the line says while the money for something is still coming in. */
+  const saveText = (item: { name: string; cost: number }, order?: string, have = credits) => savingText(item.name, item.cost, have, order, brief, secondsTo(item.cost), unpaid);
   const stepSaveText = (i: number) => {
     const b = noYard ? null : short(structures.find((x) => x.id === stepStructure(i)));
-    return b && savingText(b.name, b.cost, credits, undefined, brief, secondsTo(b.cost));
+    return b && saveText(b);
   };
   const stepBuild = (i: number) => (noYard ? null : (powerFirst(stepStructure(i)) ?? buildable(stepStructure(i))));
   // After the checklist: the next build goal (Tech Center, Superweapon Site, a second Refinery).
@@ -740,17 +748,14 @@ export default function FieldOrders({
   const savingCost = savingFor ? savingFor.cost + (savingFor.id !== lateGoal?.structure ? (lateButton?.cost ?? 0) : 0) : 0;
   const urgentText =
     savingFor && lateGoal && lateButton
-      ? savingText(
-          savingFor.name,
-          savingFor.cost,
-          short(savingFor) ? credits : savingFor.cost,
+      ? saveText(
+          savingFor,
           savingFor.id === lateGoal.structure
             ? lateText
             : latePowerFirst
               ? `Build a Power Plant: ${withArticle(lateButton.name)} needs ${-lateButton.power} power`
               : `Build ${withArticle(savingFor.name)}, then ${withArticle(lateButton.name)}`,
-          brief,
-          secondsTo(savingFor.cost),
+          short(savingFor) ? credits : savingFor.cost,
         )
       : null;
   /** Money that no queued unit waits for. */
@@ -956,7 +961,7 @@ export default function FieldOrders({
   const yardShort = mcvHeld && mcvJob ? waitingForText(mcvHeld, mcvJob) : null;
   const mcvPrice = noYard && mcv === 'none' && canBuildMcv ? units.find((u) => u.id === MCV_UNIT_ID && u.permitted && !u.available && u.reason === 'Insufficient funds')?.cost : undefined;
   const yardOrder = yardShort ? { short: yardShort, long: `No Construction Yard: nothing new can be built. ${advice}` } : noYardOrder(mcv, canBuildMcv, touch, force > 0 && !armyHeld, owned('war_factory') > 0);
-  if (mcvPrice !== undefined) yardOrder.short = savingText('MCV', mcvPrice, credits, undefined, brief, secondsTo(mcvPrice));
+  if (mcvPrice !== undefined) yardOrder.short = saveText({ name: 'MCV', cost: mcvPrice });
   const deploy = yardOrder.long;
   /** A step's line: another seat's step says who it waits for. */
   const stepText = (i: number) => {
@@ -1343,7 +1348,7 @@ export default function FieldOrders({
     if (building('naval_yard')) return 'Naval Yard under construction…';
     if (warship && shipsWanted > 0) return `train ${shipsWanted} ${pluralUnit(warship.name, shipsWanted)}`;
     if (shipsQueued > 0) return `${shipsQueued} on the way`;
-    if (shipsSave) return brief ? savingText(shipsSave.name, shipsSave.cost, credits, undefined, true, secondsTo(shipsSave.cost)) : savingText(shipsSave.name, shipsSave.cost, credits, undefined, false, secondsTo(shipsSave.cost)).replace(/^./, (c) => c.toLowerCase());
+    if (shipsSave) return brief ? saveText(shipsSave) : saveText(shipsSave).replace(/^./, (c) => c.toLowerCase());
     if (shipsBuild) return shipsBuild === 'missile_emplacement' ? 'build a Missile Emplacement by the shore' : 'build a Naval Yard to answer them';
     return 'keep your army off the shore';
   };

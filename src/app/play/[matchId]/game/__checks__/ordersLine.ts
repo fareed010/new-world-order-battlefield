@@ -94,6 +94,11 @@ const usa = { leadUnit: leadUnitOf('usa'), attackArmyCount: 25, attackArmyStreng
   check(/Build an Airfield/.test(ready.line) && ready.bright[0]?.label === 'Build Airfield' && !offers(ready, /^Train/), `an Airfield that can be paid for: ${ready.line}`);
   const saving = look({ owned: OPENING, credits: 700, more: usa });
   check(/Save for an Airfield: \$700 of/.test(saving.line) && !offers(saving, /^Train/), `an Airfield being saved for: ${saving.line}`);
+  // A newcomer watched '$939 of $1,320, about 45 s' fall to $4 and 65 s: the tanks he had just queued were paid first.
+  const queue = [939, 339, 4].map((credits) => look({ owned: OPENING, credits, queued: 5, more: { ...usa, incomePerMin: 900 } }).line);
+  check(queue.every((line) => line === queue[0]) && /Save for an Airfield \(\$[\d,]+\) after the 5 units in training/.test(queue[0]), `an Airfield saved for while five tanks take the money: ${queue.join(' / ')}`);
+  const phone = savingText('Airfield', 1320, 300, undefined, true, 40, 5);
+  check(phone === 'Airfield, after 5 units: $1,320' && savingRoom(phone) !== null, `a phone, five units first: ${phone}`);
   const rich = look({ owned: OPENING, credits: 13000, more: usa });
   check(rich.bright[0]?.label === 'Build Airfield' && offers(rich, /^Train/), `$13,000 and an Airfield to build: ${rich.line}`);
 }
