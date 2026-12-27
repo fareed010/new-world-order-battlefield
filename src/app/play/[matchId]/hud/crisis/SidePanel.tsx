@@ -5,19 +5,24 @@ import type { CrisisDesk } from '../../game/theatre/desk';
 import type { Panel, Row, RowAct } from '../../game/theatre/panels';
 import { Figure, HudButton, HudFact, HudLabel, Meter, PANEL } from '../ui';
 
+const LONG_NOTE = 64;
+const THREE_LABELS = 14;
+
 function Line({ row, touch, run, onPress, onLight }: { row: Row; touch: boolean; run: (a: RowAct) => void; onPress: (() => void) | null; /** Its mark on the map is lit while the pointer or the focus is on it. */ onLight: (on: boolean) => void }) {
-  /** A chair is one line, so that the whole cabinet is seen at once. More presses than two need a line of their own. */
-  const inline = row.chair !== undefined && (row.acts?.length ?? 0) <= 2;
+  const acts = row.acts ?? [];
+  /** A row is one line, so that many are seen at once: two presses stand in it, or three small ones for a mouse. Only a long text keeps the width. */
+  const inline = (row.note?.length ?? 0) <= LONG_NOTE && (acts.length <= 2 || (!touch && acts.length === 3 && acts.reduce((n, a) => n + a.label.length, 0) <= THREE_LABELS));
   const name = (
     <>
       {row.chair !== undefined && <ChairSeal chair={row.chair} size={18} className={row.tone === 'main' ? 'text-[var(--cta)]' : 'text-[var(--text-muted)]'} />}
       <span className="min-w-0 flex-1">
-        <HudLabel tone={row.tone === 'dim' ? undefined : row.tone} className={`block text-[17px] ${inline ? 'leading-[18px]' : 'truncate'}`}>
+        <HudLabel tone={row.tone === 'dim' ? undefined : row.tone} className={`block text-[17px] ${inline && acts.length ? 'leading-[18px]' : 'truncate'}`}>
           {row.title}
         </HudLabel>
         {row.note && <HudFact className={`${row.chair !== undefined && row.acts?.length ? 'line-clamp-1' : 'line-clamp-2'} leading-[15px]`}>{row.note}</HudFact>}
       </span>
-      {row.bars && (
+      {/* Beside two presses there is no room for what the figure says already. */}
+      {row.bars && !(inline && acts.length > 1) && (
         <span className="flex shrink-0 flex-col gap-1">
           {row.bars.map((b) => (
             <span key={b.label} title={b.label}>
@@ -43,9 +48,9 @@ function Line({ row, touch, run, onPress, onLight }: { row: Row; touch: boolean;
       ) : (
         <div className={`${box} ${touch ? 'min-h-11' : 'min-h-8'}`}>{name}</div>
       )}
-      {!!row.acts?.length && (
+      {acts.length > 0 && (
         <div className={`flex justify-end gap-0.5 ${inline ? 'shrink-0' : 'mt-1 flex-wrap'}`}>
-          {row.acts.map((a) => (
+          {acts.map((a) => (
             <HudButton key={a.id} label={a.label} tone={a.tone ?? 'plain'} on={a.on} off={!!a.off} title={a.off ?? undefined} className={`${touch ? 'h-11 min-w-11' : 'h-7'} ${a.tone === 'main' ? 'pl-5 pr-3' : 'px-2.5'}`} onClick={() => run(a)} />
           ))}
         </div>

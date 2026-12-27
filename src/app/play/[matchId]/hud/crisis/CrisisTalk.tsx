@@ -32,7 +32,7 @@ interface Said extends TalkLine {
 const UNDO_MS = 6000;
 
 /** The talk of the own side: the last two lines are always up, whoever said them: a person, a bot, or the war itself. */
-export default function CrisisTalk({ crisis, desk, online, more, touch, onGo, onTalk }: { crisis: CrisisHud; desk: CrisisDesk; online: boolean; more: boolean; touch: boolean; onGo: (at: { x: number; y: number }) => void; onTalk: () => void }) {
+export default function CrisisTalk({ crisis, desk, online, more, brief, touch, onGo, onTalk }: { crisis: CrisisHud; desk: CrisisDesk; online: boolean; more: boolean; /** One line: a list needs the room. */ brief: boolean; touch: boolean; onGo: (at: { x: number; y: number }) => void; onTalk: () => void }) {
   const relay = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
   /** The name that was pressed; once he is muted, until when that can be taken back here. */
   const [asked, setPicked] = useState<{ name: string; id: string; doneUntilMs: number | null } | null>(null);
@@ -50,7 +50,7 @@ export default function CrisisTalk({ crisis, desk, online, more, touch, onGo, on
       }),
   ];
   // The HUD is drawn again four times a second: that is its clock.
-  const said = talkLines(lines, crisis.nowMs, more ? 6 : 2);
+  const said = talkLines(lines, crisis.nowMs, more ? 6 : brief ? 1 : 2);
   // One line on a phone held sideways: the word of a person before that of a bot.
   const single = said.findLast((l) => l.person) ?? said.at(-1);
   return (

@@ -65,3 +65,6 @@ Prompt: one lost rifleman gets the largest red alert in all eight chairs. Keep i
 
 ### 198 Alerts say which base
 Prompt: "AIR BASE LOST", with up to 35 bases a side. Name it: "CHABAHAR AIR BASE LOST".
+
+### 199 Lists that show their rows
+Prompt: at 1280x720 the President sees 2 of 10 neighbours. One or two buttons stand on the row's own line, and the talk is one line while a list is open: 10 of 10. A case of the browser test counts them.

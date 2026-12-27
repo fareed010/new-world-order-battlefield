@@ -11,6 +11,7 @@
  *   lost   the graphics card is taken away on the way in, on a unit, and once more at once; 3D comes back when asked for
  *   small  phones and a small window, for either hand: no button of the battle covers another, is cut short or leaves the screen
  *   crisis a phone on its side in a World Crisis: while a place is chosen every button is on the screen and 60 % of the picture is free
+ *   panels a small desktop in a World Crisis: every list shows at least five rows under its heading
  *   orders the line of Field orders after an attack lost everybody, on a desktop: its words stay wide enough to read
  *   fall   the nation falls while its player rides, with the fire and drive keys held, and the others fight on
  *
@@ -21,8 +22,9 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import type { GameController } from '../src/app/play/[matchId]/game/controller';
+import type { PanelKind } from '../src/app/play/[matchId]/game/theatre/decks';
 import type { Entity } from '../src/engine';
-import { CHAIR_AIR, CHAIR_SPECIAL } from '../src/config/theatre/chairs';
+import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_NAVY, CHAIR_SPECIAL } from '../src/config/theatre/chairs';
 import { GPU_ARGS, ORIGIN, ensureServer, ignoreHotUpdates, sleep } from './devServer';
 import { acquireLock } from './processLock';
 
@@ -188,6 +190,23 @@ function aimCard(): void {
   const base = g?.sim.state.entities.find((e) => e.kind === 'structure' && g.sim.isHostile(g.localNationId, e.ownerId));
   if (base) g?.crisis?.aimAt({ x: base.x >> 8, y: base.y >> 8 }, true);
 }
+/** The person takes these chairs from the bots. */
+function takeChairs(...roles: number[]): void {
+  const desk = (window as { __game?: GameController }).__game?.crisis;
+  desk?.run({ do: 'command', cmds: roles.map((role) => ({ type: 'CLAIM_VACANT_ROLE' as const, role })) });
+}
+function openList(chair: number, kind: PanelKind): void {
+  const desk = (window as { __game?: GameController }).__game?.crisis;
+  desk?.setChair(chair);
+  if (desk?.openPanel !== kind) desk?.setPanel(kind);
+}
+/** Rows of the open list that are seen whole, and how many it has. */
+function rowsSeen(): { seen: number; all: number } {
+  const list = document.querySelector('section:has(> header) > ul');
+  const box = list?.getBoundingClientRect();
+  const rows = [...(list?.children ?? [])].map((r) => r.getBoundingClientRect());
+  return { seen: box ? rows.filter((r) => r.top >= box.top - 1 && r.bottom <= box.bottom + 1).length : 0, all: rows.length };
+}
 function disarmCard(): void {
   (window as { __game?: GameController }).__game?.crisis?.disarm();
 }
@@ -241,7 +260,7 @@ class Tab {
   }
 
   see = (): Promise<Seen | null> => this.page.evaluate(`(${look.toString()})()`) as Promise<Seen | null>;
-  run = (f: () => unknown): Promise<unknown> => this.page.evaluate(`(${f.toString()})()`);
+  run = <A extends readonly unknown[] = []>(f: (...a: A) => unknown, ...args: A): Promise<unknown> => this.page.evaluate(`(${f.toString()})(${args.map((a) => JSON.stringify(a)).join()})`);
 
   async until(what: string, ok: (s: Seen) => unknown, ms = 10_000): Promise<Seen> {
     let s: Seen | null = null;
@@ -508,6 +527,31 @@ const CASES: Record<string, Case> = {
           await sleep(500);
           check(await t.page.evaluate('[...document.querySelectorAll("*")].every((e) => !e.scrollTop || /auto|scroll/.test(getComputedStyle(e).overflowY))'), `${name} chair, ${width}x${height}: the page has scrolled`);
         }
+      }
+    },
+  },
+  panels: {
+    graphics: 'low',
+    async play(t) {
+      await t.page.addInitScript(`localStorage.setItem('rts.crisis', JSON.stringify({ theatre: 'gulf', side: 1, chair: ${CHAIR_NAVY} }))`);
+      await t.page.setViewportSize({ width: 1280, height: 720 });
+      await t.page.goto(`${ORIGIN}/#crisis`, { waitUntil: 'domcontentloaded' });
+      const play = t.page.getByRole('button', { name: /^Play\b/ }).first();
+      await play.waitFor({ timeout: 60_000 });
+      await sleep(800);
+      await play.click();
+      await t.until('the war', (s) => s.drawing && s.tick > 100 && !s.opening, 90_000);
+      await t.run(takeChairs, CHAIR_AIR, CHAIR_SPECIAL, CHAIR_DEFENCE, CHAIR_FINANCE);
+      await sleep(1500);
+      for (const list of [[CHAIR_AIR, 'targets'], [CHAIR_SPECIAL, 'raids'], [CHAIR_DEFENCE, 'bases'], [CHAIR_FINANCE, 'money'], [CHAIR_NAVY, 'lanes'], [CHAIR_AIR, 'stores']] as const) {
+        await t.run(openList, ...list);
+        await sleep(900);
+        const { seen, all } = (await t.run(rowsSeen)) as ReturnType<typeof rowsSeen>;
+        said(`panels: ${list[1]}: ${seen} of ${all} rows are seen`);
+        check(seen >= Math.min(5, all), `the list ${list[1]} shows ${seen} of its ${all} rows at 1280x720`);
+        const wrong = (await t.run(misfits)) as string[];
+        check(!wrong.length, `the list ${list[1]}: ${wrong.join('; ')}`);
+        await t.shot(list[1]);
       }
     },
   },

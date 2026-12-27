@@ -1250,8 +1250,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         <div
           inert={hud.controlsOpen}
           className={`pointer-events-none absolute flex-col items-start gap-2 ${crisis ? 'short:gap-1' : ''} ${aimStrip ? 'hidden' : 'flex'}`}
-          // Between the top row and the bottom edge; on wide windows above the command bar.
-          style={narrow ? { top: crisis ? 56 : 60, bottom: crisis ? 4 : 8, left: 8, right: 8 } : { top: 72, bottom: stacked && !crisis ? 356 : 216, left: 12, right: '50%', marginRight: 220, zoom: scale }}
+          // Between the top row and the bottom edge; on wide windows above the command bar, which stands alone under the map of the theatre.
+          style={narrow ? { top: crisis ? 56 : 60, bottom: crisis ? 4 : 8, left: 8, right: 8 } : { top: 72, bottom: stacked && !crisis ? 356 : crisis && hud.view?.kind === 'globe' ? 72 + (hud.selection.count > 0 ? 54 : 0) + (hud.groups.length > 0 ? 36 : 0) : 216, left: 12, right: '50%', marginRight: 220, zoom: scale }}
         >
           {!crisis && !finished && !aimingTouch && <SuperweaponTimers hud={hud} ctrl={ctrl} touch={touch} fold={!narrow} />}
           {campaignId && !finished && !hud.localDefeated && !aimingTouch && !(narrow && hud.placing) && (
@@ -1377,7 +1377,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             {hud.crisis && ctrl.crisis && !finished && !(narrow && (hud.crisis.panel || hud.talkOpen || hud.watching)) && (
               // Clear of the buttons of the views on the right.
               <div className={`flex w-full ${narrow ? 'pr-[68px]' : ''}`}>
-              <CrisisTalk crisis={hud.crisis} desk={ctrl.crisis} online={!isSkirmish} more={chatOpen} touch={touch} onGo={goToTile} onTalk={() => ctrl.setTalk(!hud.talkOpen)} />
+              <CrisisTalk crisis={hud.crisis} desk={ctrl.crisis} online={!isSkirmish} more={chatOpen} brief={hud.crisis.panel !== null} touch={touch} onGo={goToTile} onTalk={() => ctrl.setTalk(!hud.talkOpen)} />
               </div>
             )}
             {narrow && talkBoard}
