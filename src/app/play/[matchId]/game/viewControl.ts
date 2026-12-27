@@ -26,7 +26,6 @@ import { openLook } from './openLook';
 import { SelfDrive, handBack, type Course, type PlaceKind } from './selfDrive';
 import { DriveWay } from './driveWay';
 import { frameOf } from './fightFrame';
-import { PHONE_CRISIS_AIMING_INSETS } from '../hud/hudLayout';
 import { CALL_ALL, SQUAD_ORDERS, Squad, type SquadOrder } from './squad';
 
 /** Why there is no such view: switched off by the player, or beyond this browser. */
@@ -58,10 +57,10 @@ const DESCENT_MS = 3000;
 const ORBIT_MS = 2600;
 const RETURN_MS = 2200;
 const REFIT_MS = 320;
+/** A finger means what is this near to it, in pixels: half of the 44 that a button has. */
+const FINGER_PX = 22;
 /** How much of the theatre may be moved out of the free part of the screen, on its map. */
 const THEATRE_MARGIN = 0.12;
-/** A phone on its side is no higher: the `short:` of globals.css. */
-const LOW_VIEW = 520;
 
 /** Wheel travel at the end of the zoom that carries on into the next view, and the pause after each change. */
 const WHEEL_THROUGH = 160;
@@ -599,15 +598,9 @@ export class ViewControl {
   private get crisisOn(): boolean {
     return this.host.sim.config.theatre !== undefined;
   }
-  /**
-   * How near the map of the theatre comes up. On a phone on its side the cards leave so little that the whole theatre in it would be
-   * tiny: there it comes as near as it stands while a place is chosen, its south under the cards.
-   */
+  /** How near the map of the theatre comes up: all of it in what the panels leave clear. */
   private get theatreOpens(): number {
-    const { cam } = this.host;
-    const free = clearRect(cam);
-    const h = cam.viewH - PHONE_CRISIS_AIMING_INSETS.top - PHONE_CRISIS_AIMING_INSETS.bottom;
-    return this.clampZoom((cam.viewH <= LOW_VIEW && this.battle?.theatreZoom({ w: free.x1 - free.x0, h }, cam.viewH)) || 0);
+    return this.clampZoom(0);
   }
   /** The ground in mid-screen when the theatre stands in the middle of what no panel covers. North is up there. */
   private theatreMiddleAt(zoom: number): { x: number; y: number } {
@@ -722,6 +715,11 @@ export class ViewControl {
     return true;
   }
 
+  /** How many tiles a finger reaches on the map of the theatre; 0 on the battlefield, where a tile is large. */
+  get fingerTiles(): number {
+    return this.warMap ? FINGER_PX / (PX_PER_TILE * this.host.cam.zoom * (this.battle?.swell ?? 1)) : 0;
+  }
+
   /** The map of the theatre never slides under the panels: moved or zoomed, the theatre fills what they leave clear, but for a margin. */
   keepTheatre(): void {
     if (!this.warMap || this.flight) return;
@@ -749,9 +747,9 @@ export class ViewControl {
   }
 
   /** Down to the place on the battlefield under a point of the canvas, or home from anywhere else. */
-  private diveAt(at: { clientX: number; clientY: number }): void {
+  private diveAt(at: { clientX: number; clientY: number }, reach?: number): void {
     const p = this.host.canvasPoint(at);
-    this.returnTo(this.battle?.placeOnGlobe(p.x, p.y) ?? null);
+    this.returnTo(this.battle?.placeOnGlobe(p.x, p.y, reach) ?? null);
     this.host.changed();
   }
 
@@ -1544,7 +1542,7 @@ export class ViewControl {
       this.look = null;
       const lifted = ev.changedTouches[0];
       if (lifted && Math.hypot(lifted.clientX - x, lifted.clientY - y) > CLICK_SLACK * 2) return false;
-      this.diveAt({ clientX: x, clientY: y });
+      this.diveAt({ clientX: x, clientY: y }, FINGER_PX);
       return true;
     }
     if (ev.type === 'touchend' || ev.type === 'touchcancel') {

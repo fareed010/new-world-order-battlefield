@@ -133,8 +133,8 @@ class EarthGlobe implements Globe {
     out.sun.copy(earth.sun);
   }
 
-  placeAt(sx: number, sy: number, out: { x: number; y: number }): boolean {
-    return this.shown && (this.war.markAt(sx, sy, out) || this.projector.tileAt(sx, sy, out));
+  placeAt(sx: number, sy: number, out: { x: number; y: number }, reach?: number): boolean {
+    return this.shown && (this.war.markAt(sx, sy, out, reach) || this.projector.tileAt(sx, sy, out));
   }
 
   /** Mean height of the ground, where the flat picture parts least from it. */

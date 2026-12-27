@@ -32,6 +32,9 @@ export const PHONE_INSETS = { left: 0, right: 0, top: 56, bottom: 170 } as const
 export const PHONE_SIDEWAYS_INSETS = { left: 0, right: 0, top: 56, bottom: 116 } as const;
 /** World Crisis on a phone: the chair's cards stand over the bottom rows, and sideways the buttons of the views on the right. */
 export const PHONE_CRISIS_INSETS = { left: 0, right: 0, top: 56, bottom: 302 } as const;
-export const PHONE_CRISIS_SIDEWAYS_INSETS = { left: 0, right: 68, top: 56, bottom: 170 } as const;
-/** The same while a place is chosen: one line at the bottom. */
-export const PHONE_CRISIS_AIMING_INSETS = { left: 0, right: 68, top: 56, bottom: 52 } as const;
+/**
+ * On its side a phone has width to spare and no height: there the cards stand in a column at the left, and the lit step in the bottom row,
+ * so that the whole theatre is seen beside them. The same while a place is chosen, or the map would move under the finger.
+ */
+export const CHAIR_COLUMN_W = 248;
+export const PHONE_CRISIS_SIDEWAYS_INSETS = { left: 8 + CHAIR_COLUMN_W + 6, right: 68, top: 56, bottom: 56 } as const;

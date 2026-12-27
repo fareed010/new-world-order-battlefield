@@ -328,8 +328,8 @@ export interface Globe extends Module3D {
   readonly tilesAround: number;
   /** How many times larger than the map the Earth is drawn now. */
   readonly swell: number;
-  /** The battlefield tile drawn at a point of the canvas (CSS pixels), a mark's own place first; false = none. */
-  placeAt(sx: number, sy: number, out: { x: number; y: number }): boolean;
+  /** The battlefield tile drawn at a point of the canvas (CSS pixels), a mark's own place first; false = none. `reach`: a finger takes a mark at least this near, in pixels. */
+  placeAt(sx: number, sy: number, out: { x: number; y: number }, reach?: number): boolean;
   /** Where the camera stands over the Earth, so that another picture of it can take over unseen. */
   seat(camera: PerspectiveCamera, out: EarthSeat): void;
 }

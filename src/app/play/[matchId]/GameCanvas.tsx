@@ -57,7 +57,7 @@ import ResourceBar from './hud/ResourceBar';
 import BattleMenu from './hud/BattleMenu';
 import TopActions from './hud/TopActions';
 import WideHud from './hud/WideHud';
-import ChairDeck, { AimStrip } from './hud/crisis/ChairDeck';
+import ChairDeck, { AimStrip, ChairStep } from './hud/crisis/ChairDeck';
 import CrisisTalk, { TalkBoard } from './hud/crisis/CrisisTalk';
 import CrisisTop, { Asked, Incoming, WarBanner } from './hud/crisis/CrisisTop';
 import SidePanel from './hud/crisis/SidePanel';
@@ -73,7 +73,7 @@ import { useBattleWorld } from './useBattleWorld';
 import { useEarthLanding } from './useEarthLanding';
 import type { Insets } from './game/iso';
 import { breakNotices, pendingOffers } from './game/diplomacy';
-import { CHAIR_DECK_H, CHAIR_TABS_H, HUD_GAP, HUD_INSETS, HUD_SCALE, HUGE_QUERY, LARGE_QUERY, NARROW_QUERY, PHONE_CRISIS_AIMING_INSETS, PHONE_CRISIS_INSETS, PHONE_CRISIS_SIDEWAYS_INSETS, PHONE_INSETS, PHONE_SIDEWAYS_INSETS, STACK_QUERY, TIGHT_QUERY } from './hud/hudLayout';
+import { CHAIR_COLUMN_W, CHAIR_DECK_H, CHAIR_TABS_H, HUD_GAP, HUD_INSETS, HUD_SCALE, HUGE_QUERY, LARGE_QUERY, NARROW_QUERY, PHONE_CRISIS_INSETS, PHONE_CRISIS_SIDEWAYS_INSETS, PHONE_INSETS, PHONE_SIDEWAYS_INSETS, STACK_QUERY, TIGHT_QUERY } from './hud/hudLayout';
 import { useDiplomacyToasts } from './useDiplomacyToasts';
 import { useMedia } from './useMedia';
 import { useReducedMotion } from '@/app/shell/useReducedMotion';
@@ -163,6 +163,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const aimStrip = narrow && !!hud.crisis?.armed && hud.phase !== 'finished';
   /** The cabinet on a phone on its side: two columns over the whole width, so that all eight chairs are seen. */
   const wideCabinet = narrow && sideways && hud.crisis?.panel?.kind === 'cabinet';
+  /** World Crisis on a phone on its side: the cards stand at the left of the map. */
+  const cardsAside = narrow && sideways && config.theatre !== undefined;
   const [mapOpen, setMapOpen] = useState(false);
   const [touchTipClosed, setTouchTipClosed] = useState(false);
   // Browser Back during a running online match asks first (history guard below).
@@ -202,7 +204,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     });
   }, []);
   const wideInsets = useMemo(() => ({ ...HUD_INSETS, top: HUD_INSETS.top * scale, bottom: (config.theatre === undefined ? HUD_INSETS.bottom : deck.px + 2 * HUD_GAP) * scale }), [scale, config.theatre, deck.px]);
-  const restInsets = !narrow ? wideInsets : config.theatre !== undefined ? (!sideways ? PHONE_CRISIS_INSETS : aimStrip ? PHONE_CRISIS_AIMING_INSETS : PHONE_CRISIS_SIDEWAYS_INSETS) : sideways ? PHONE_SIDEWAYS_INSETS : PHONE_INSETS;
+  const restInsets = !narrow ? wideInsets : config.theatre !== undefined ? (sideways ? PHONE_CRISIS_SIDEWAYS_INSETS : PHONE_CRISIS_INSETS) : sideways ? PHONE_SIDEWAYS_INSETS : PHONE_INSETS;
   // Before attach, so the first frame already centres the base in the part of the view the HUD leaves clear.
   useEffect(() => {
     ctrl.setInsets(restInsets);
@@ -1249,7 +1251,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             alert or the placing chip moved its BUILD button under the cursor). */}
         <div
           inert={hud.controlsOpen}
-          className={`pointer-events-none absolute flex-col items-start gap-2 ${crisis ? 'short:gap-1' : ''} ${aimStrip ? 'hidden' : 'flex'}`}
+          className={`group/column pointer-events-none absolute flex-col items-start gap-2 ${crisis ? 'short:gap-1' : ''} ${aimStrip ? 'hidden' : 'flex'}`}
           // Between the top row and the bottom edge; on wide windows above the command bar, which stands alone under the map of the theatre.
           style={narrow ? { top: crisis ? 56 : 60, bottom: crisis ? 4 : 8, left: 8, right: 8 } : { top: 72, bottom: stacked && !crisis ? 356 : crisis && hud.view?.kind === 'globe' ? 72 + (hud.selection.count > 0 ? 54 : 0) + (hud.groups.length > 0 ? 36 : 0) : 216, left: 12, right: '50%', marginRight: 220, zoom: scale }}
         >
@@ -1269,17 +1271,19 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           )}
 
           {narrow && hud.crisis && !finished && (
-            <div data-keep className="flex w-full max-w-[28rem] flex-col gap-1" onPointerUp={refocusBattlefield}>
+            <div data-keep className="flex w-full max-w-[28rem] flex-col gap-1" style={cardsAside ? { maxWidth: CHAIR_COLUMN_W } : undefined} onPointerUp={refocusBattlefield}>
               <Incoming crisis={hud.crisis} most={hud.watching || sideways || hud.crisis.asked.length > 0 ? 1 : 2} watching={hud.watching} onGo={goToTile} onAim={(id) => ctrl.crisis?.aimReport(id)} />
-              {!hud.watching && <Asked crisis={hud.crisis} most={1} onGo={goToTile} onChair={(chair) => ctrl.crisis?.setChair(chair)} />}
+              {!hud.watching && !cardsAside && <Asked crisis={hud.crisis} most={1} onGo={goToTile} onChair={(chair) => ctrl.crisis?.setChair(chair)} />}
             </div>
           )}
           {hud.crisis?.panel && ctrl.crisis && !finished && !(narrow && hud.watching) && (
-            <div data-keep className={`flex min-h-0 w-full shrink ${wideCabinet ? '' : 'max-w-[380px]'}`} onPointerUp={refocusBattlefield}>
+            <div data-keep className={`flex min-h-0 w-full shrink ${wideCabinet ? '' : 'max-w-[380px]'}`} style={cardsAside && !wideCabinet ? { position: 'absolute', top: 0, bottom: 54, left: CHAIR_COLUMN_W + 6, width: `calc(100% - ${CHAIR_COLUMN_W + 6 + 62}px)` } : undefined} onPointerUp={refocusBattlefield}>
               <SidePanel panel={hud.crisis.panel} desk={ctrl.crisis} touch={touch} twoColumns={wideCabinet} onChange={ctrl.refreshHud} />
             </div>
           )}
-          <div data-keep className="flex flex-col items-start gap-1 text-[13px]">
+          {/* The column of cards has no height to spare: beside it, or one notice more would push the buttons off the screen. */}
+          <div data-keep className="flex flex-col items-start gap-1 text-[13px]" style={cardsAside ? { position: 'absolute', top: 0, left: CHAIR_COLUMN_W + 6, maxWidth: `calc(100% - ${CHAIR_COLUMN_W + 6 + 62}px)` } : undefined}>
+            {cardsAside && hud.crisis && !finished && !hud.watching && <Asked crisis={hud.crisis} most={1} onGo={goToTile} onChair={(chair) => ctrl.crisis?.setChair(chair)} />}
             {/* On wide windows the notice slot says these, one at a time (hud/NoticeSlot.tsx). */}
             {narrow && aim && <HudNote tone="main" className={HUD_CHIP}>{aim}</HudNote>}
             {narrow && placingPowerWarning && (
@@ -1320,15 +1324,18 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             {/* Visual twin of the voice alerts (works with sound off). Phones: one, and how many
                 more there are, so the map stays clear. */}
             {narrow && !finished && !hud.localDefeated && !(crisis && (hud.watching || hud.talkOpen || hud.crisis?.panel)) && (
-              <AlertSlot
-                compact
-                alerts={hud.alerts.slice(0, 1)}
-                more={hud.alerts.length - 1}
-                breaks={breakNotices(hud.diplomacy?.leave.leavingInS ?? null, hud.players)}
-                spaceId={spaceAlertId}
-                onGo={(id) => ctrl.jumpToAlert(id)}
-                onPointerUp={refocusBattlefield}
-              />
+              // Beside the column of cards an alert has the top row, between the figures and the buttons.
+              <div data-keep={cardsAside || undefined} className={cardsAside ? 'absolute -left-[50px] -top-[50px] w-[calc(100vw-348px)]' : 'contents'}>
+                <AlertSlot
+                  compact
+                  alerts={hud.alerts.slice(0, 1)}
+                  more={hud.alerts.length - 1}
+                  breaks={breakNotices(hud.diplomacy?.leave.leavingInS ?? null, hud.players)}
+                  spaceId={spaceAlertId}
+                  onGo={(id) => ctrl.jumpToAlert(id)}
+                  onPointerUp={refocusBattlefield}
+                />
+              </div>
             )}
             {/* Role gating: why the last action was refused (another seat of this nation holds the role).
                 Under the alerts, so a hint coming and going never moves a tappable alert chip (playtest 6). */}
@@ -1376,8 +1383,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 sits in this column, above everything else in it. */}
             {hud.crisis && ctrl.crisis && !finished && !(narrow && (hud.crisis.panel || hud.talkOpen || hud.watching)) && (
               // Clear of the buttons of the views on the right.
-              <div className={`flex w-full ${narrow ? 'pr-[68px]' : ''}`}>
-              <CrisisTalk crisis={hud.crisis} desk={ctrl.crisis} online={!isSkirmish} more={chatOpen} brief={hud.crisis.panel !== null} touch={touch} onGo={goToTile} onTalk={() => ctrl.setTalk(!hud.talkOpen)} />
+              <div className={`flex w-full ${narrow ? 'pr-[68px]' : ''} ${cardsAside ? (hud.crisis.held.length > 1 ? 'hidden' : '[@media(max-height:407px)]:group-has-[ul]/column:hidden') : ''}`} style={cardsAside ? { maxWidth: CHAIR_COLUMN_W, paddingRight: 0 } : undefined}>
+              <CrisisTalk crisis={hud.crisis} desk={ctrl.crisis} online={!isSkirmish} more={chatOpen} brief={hud.crisis.panel !== null} roomy={cardsAside} touch={touch} onGo={goToTile} onTalk={() => ctrl.setTalk(!hud.talkOpen)} />
               </div>
             )}
             {narrow && talkBoard}
@@ -1413,14 +1420,15 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             {phoneHud && (
               <div className={`flex w-full flex-col gap-1.5 ${sheetOpen ? 'invisible short:visible' : ''}`}>
                 {hud.crisis && ctrl.crisis && !hud.talkOpen && !hud.placing && !wideCabinet && (
-                  <div data-keep>
-                    <ChairDeck crisis={hud.crisis} desk={ctrl.crisis} touch={touch} narrow folded={hud.watching !== null || hud.crisis.panel?.kind === 'cabinet'} onChange={ctrl.refreshHud} />
+                  <div data-keep style={cardsAside ? { width: CHAIR_COLUMN_W } : undefined}>
+                    <ChairDeck crisis={hud.crisis} desk={ctrl.crisis} touch={touch} narrow aside={cardsAside} folded={hud.watching !== null || hud.crisis.panel?.kind === 'cabinet'} onChange={ctrl.refreshHud} />
                   </div>
                 )}
                 <PhoneDock
                   hud={hud}
                   aiming={!!hud.powerTargeting}
                   mapOpen={mapOpen}
+                  step={cardsAside ? hud.crisis && ctrl.crisis && !hud.talkOpen && !hud.placing && !wideCabinet && <ChairStep crisis={hud.crisis} desk={ctrl.crisis} onChange={ctrl.refreshHud} /> : undefined}
                   map={
                     <MinimapPanel
                       hud={hud}
@@ -1475,7 +1483,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             onPointerUp={refocusBattlefield}
           >
             <div className="pointer-events-none absolute inset-x-2 top-2 z-30 flex justify-between gap-1">
-              {hud.crisis ? <CrisisTop crisis={hud.crisis} compact onWill={openWill} /> : <ResourceBar hud={hud} nationId={localCountryId} matchLabel={matchLabel} compact />}
+              <div data-keep className="min-w-0">
+                {hud.crisis ? <CrisisTop crisis={hud.crisis} compact onWill={openWill} /> : <ResourceBar hud={hud} nationId={localCountryId} matchLabel={matchLabel} compact />}
+              </div>
               <TopActions
                 hud={hud}
                 compact

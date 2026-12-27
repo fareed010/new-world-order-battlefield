@@ -83,8 +83,8 @@ export class BattleView implements GroundProjection {
   }
 
   /** Over the globe: the place on the battlefield under a point of the canvas, or null. */
-  placeOnGlobe(sx: number, sy: number): Point | null {
-    return this.world.modules.globe?.placeAt(sx, sy, this.grid) ? { x: this.grid.x, y: this.grid.y } : null;
+  placeOnGlobe(sx: number, sy: number, reach?: number): Point | null {
+    return this.world.modules.globe?.placeAt(sx, sy, this.grid, reach) ? { x: this.grid.x, y: this.grid.y } : null;
   }
 
   /** Where the camera stands over the Earth, for the globe of the home page to hand over to this one. */

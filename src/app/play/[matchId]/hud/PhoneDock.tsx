@@ -9,6 +9,7 @@ import { SelectionButtons, CONDITION_TONE, type CommandActions } from './Command
 import PowerRail from './PowerRail';
 import SelectionTiles from './SelectionTiles';
 import { SHEET_ID } from './BuildSheet';
+import { CHAIR_COLUMN_W } from './hudLayout';
 import { HudButton, HudFact, HudLabel, PANEL } from './ui';
 
 export interface PhoneDockActions extends Omit<CommandActions, 'onGroup'> {
@@ -33,12 +34,15 @@ export interface PhoneDockActions extends Omit<CommandActions, 'onGroup'> {
 export default function PhoneDock({
   hud,
   aiming,
+  step,
   mapOpen,
   map,
   actions: a,
 }: {
   hud: HudSnapshot;
   aiming: boolean;
+  /** World Crisis on a phone on its side: the cards stand at the left (CHAIR_COLUMN_W), and this in the middle of the row, whose place is kept when there is none. */
+  step?: ReactNode;
   mapOpen: boolean;
   map: ReactNode;
   actions: PhoneDockActions;
@@ -55,7 +59,7 @@ export default function PhoneDock({
       {!aiming && mapOpen && <div className={hud.deck.open ? 'self-end short:self-start' : 'self-end short:absolute short:bottom-full short:right-0 short:mb-1.5'}>{map}</div>}
       {!aiming && !observing && sel.count > 0 && (
         // Held sideways the build cards take half the screen, and what was selected before them waits.
-        <section aria-label="Selection" className={`${PANEL} w-full max-w-[30rem] short:flex short:w-fit short:max-w-full ${hud.deck.open ? 'short:hidden' : ''}`}>
+        <section aria-label="Selection" style={step !== undefined ? { position: 'absolute', bottom: '100%', left: CHAIR_COLUMN_W + 6, marginBottom: 6 } : undefined} className={`${PANEL} w-full max-w-[30rem] short:flex short:w-fit short:max-w-full ${hud.deck.open ? 'short:hidden' : ''}`}>
           <div role="status" className="flex h-12 min-w-0 items-center gap-2 pl-2 short:h-auto short:min-h-[52px] short:min-w-[150px]">
             {sel.types.length > 0 && <SelectionTiles sel={sel} onKeep={a.onKeep} narrow />}
             {sel.types.length === 0 && sel.iconId && <HardwareIcon id={sel.iconId} className="h-6 w-11 short:hidden text-[var(--text-strong)]" />}
@@ -83,6 +87,7 @@ export default function PhoneDock({
             <PowerRail powers={hud.powers} targeting={hud.powerTargeting} onSelect={a.onPower} onExplain={a.onExplain} compact />
           </div>
         )}
+        {step !== undefined && <div className="min-w-0 short:order-2">{step}</div>}
         {!aiming && (
           <div role="toolbar" aria-label="Battlefield" className={`flex min-w-0 gap-0.5 ${left ? 'order-3' : 'short:order-1'}`}>
             {hud.localDefeated ? (

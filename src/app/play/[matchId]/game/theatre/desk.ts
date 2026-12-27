@@ -393,19 +393,19 @@ export class CrisisDesk {
     return act && act.do !== 'why' ? act : null;
   }
   /** What a finger meant: the place itself where the order can be given, else the nearest target beside it. */
-  private meant(c: Crisis, at: TilePos): TilePos {
+  private meant(c: Crisis, at: TilePos, reach: number): TilePos {
     if (this.orderFor(c, at)) return at;
-    const near = c.foes.map(middleOf).filter((p) => distance(p, at) <= TAP_TILES).sort((a, b) => distance(a, at) - distance(b, at));
+    const near = c.foes.map(middleOf).filter((p) => distance(p, at) <= Math.max(TAP_TILES, reach)).sort((a, b) => distance(a, at) - distance(b, at));
     return near.find((p) => this.orderFor(c, p)) ?? at;
   }
 
-  /** A click on the battlefield while a card is armed. A first touch only shows what it would mean. True when it was for the desk. */
-  aimAt(at: TilePos, touch: boolean): boolean {
+  /** A click on the battlefield while a card is armed. A first touch only shows what it would mean; `reach`: how many tiles a finger covers there. True when it was for the desk. */
+  aimAt(at: TilePos, touch: boolean, reach = 0): boolean {
     const card = this.armedCard;
     const c = this.now();
     if (!this.armed || !card?.aim || !c) return false;
     if (touch) {
-      const place = this.meant(c, at);
+      const place = this.meant(c, at, reach);
       if (!this.tapped || Math.max(Math.abs(this.tapped.x - place.x), Math.abs(this.tapped.y - place.y)) > 3) {
         this.tapped = place;
         return true;

@@ -102,11 +102,25 @@ export function AimStrip({ armed, desk, refused, onChange }: { armed: NonNullabl
   );
 }
 
+/** A phone on its side: the lit step stands in the bottom row, between the buttons, with the name of the chair where there is room. */
+export function ChairStep({ crisis, desk, onChange }: { crisis: CrisisHud; desk: CrisisDesk; onChange: () => void }) {
+  if (crisis.gone || !crisis.chair || !crisis.next) return null;
+  return (
+    <div className="pointer-events-auto flex min-w-0 items-center gap-2" onClick={onChange}>
+      <span className={`${PANEL} flex h-11 shrink-0 items-center gap-1.5 px-2.5 max-[760px]:hidden`}>
+        <ChairSeal chair={crisis.chair} size={18} className="text-[var(--cta)]" />
+        <HudLabel>{CHAIR_SHORT[crisis.chair]}</HudLabel>
+      </span>
+      <NextLine next={crisis.next} touch className="min-w-0 flex-1" onPress={() => desk.doNext()} />
+    </div>
+  );
+}
+
 /**
  * A chair's screen: its name, who else is in the cabinet, the one best next step, and at most six cards. Holding more than one
  * chair, its tabs change between them.
  */
-export default function ChairDeck({ crisis, desk, touch, narrow = false, folded = false, onTall, onChange }: { crisis: CrisisHud; desk: CrisisDesk; touch: boolean; narrow?: boolean; /** A phone while the camera is with a strike: only the lit step. */ folded?: boolean; /** How tall the cards with their heading are (px of the HUD), for a map that keeps clear of them. */ onTall?: (px: number, chairs: number) => void; onChange: () => void }) {
+export default function ChairDeck({ crisis, desk, touch, narrow = false, aside = false, folded = false, onTall, onChange }: { crisis: CrisisHud; desk: CrisisDesk; touch: boolean; narrow?: boolean; /** A phone on its side: a column of cards, and the lit step elsewhere (ChairStep). */ aside?: boolean; /** A phone while the camera is with a strike: only the lit step. */ folded?: boolean; /** How tall the cards with their heading are (px of the HUD), for a map that keeps clear of them. */ onTall?: (px: number, chairs: number) => void; onChange: () => void }) {
   const plate = useRef<HTMLDivElement>(null);
   const chairs = crisis.held.length;
   const shown = !crisis.gone && crisis.chair !== 0 && !folded;
@@ -131,9 +145,9 @@ export default function ChairDeck({ crisis, desk, touch, narrow = false, folded 
     );
   // Just come in: the chair is on its way.
   if (!crisis.chair) return null;
-  if (folded) return crisis.next && <NextLine next={crisis.next} touch onPress={() => (desk.doNext(), onChange())} />;
+  if (folded) return !aside && crisis.next && <NextLine next={crisis.next} touch onPress={() => (desk.doNext(), onChange())} />;
   return (
-    <section aria-label={crisis.title} className={`pointer-events-auto flex w-full flex-col gap-1.5 ${narrow ? 'short:max-w-[calc(100%-68px)]' : ''}`} onClick={onChange}>
+    <section aria-label={crisis.title} className={`pointer-events-auto flex w-full flex-col gap-1.5 `} onClick={onChange}>
       {crisis.armed && !narrow && <Armed armed={crisis.armed} desk={desk} touch={touch} />}
       {crisis.job && !crisis.armed && (
         <HudNote role="status" tone="main" className={`w-full ${narrow ? 'short:hidden' : ''}`}>
@@ -153,16 +167,8 @@ export default function ChairDeck({ crisis, desk, touch, narrow = false, folded 
             ))}
           </div>
         )}
-        <div className="flex items-center gap-2 empty:hidden">
-          {narrow && crisis.held.length === 1 && (
-            <span className="hidden shrink-0 items-center gap-1.5 pl-1.5 short:flex">
-              <ChairSeal chair={crisis.chair} size={18} className="text-[var(--cta)]" />
-              <HudLabel>{CHAIR_SHORT[crisis.chair]}</HudLabel>
-            </span>
-          )}
-          {crisis.next && <NextLine next={crisis.next} touch={touch} className="min-w-0 flex-1" onPress={() => desk.doNext()} />}
-        </div>
-        <div className={`grid gap-1 ${narrow ? 'grid-cols-3 short:grid-flow-col short:grid-cols-none short:auto-cols-fr' : 'grid-flow-col auto-cols-fr'}`}>
+        {crisis.next && !aside && <NextLine next={crisis.next} touch={touch} onPress={() => desk.doNext()} />}
+        <div className={`grid gap-1 ${aside ? `grid-cols-2 ${chairs > 1 ? '[@media(max-height:385px)]:grid-cols-3' : ''}` : narrow ? 'grid-cols-3 short:grid-flow-col short:grid-cols-none short:auto-cols-fr' : 'grid-flow-col auto-cols-fr'}`}>
           {crisis.cards.map((card, i) => (
             <button
               key={card.id}

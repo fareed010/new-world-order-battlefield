@@ -225,3 +225,6 @@ Prompt: a building captured from the player and the fall of a nation are silent,
 
 ### 249 A test tests its own folder
 Prompt: with several copies of the repository on one machine the browser tests of one use the server of another, and pass on code they never saw. The server of another folder is refused by name, and DEV_PORT gives each its own.
+
+### 248 The whole war on a phone held sideways
+Prompt: on a phone held sideways seven marks and two seas of the war lie outside the picture. The cards stand in a column at the left, and the whole theatre beside them, in the same size as before; a finger takes a mark within 22 pixels.

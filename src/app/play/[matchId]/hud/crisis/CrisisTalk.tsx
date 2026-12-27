@@ -32,7 +32,7 @@ interface Said extends TalkLine {
 const UNDO_MS = 6000;
 
 /** The talk of the own side: the last two lines are always up, whoever said them: a person, a bot, or the war itself. */
-export default function CrisisTalk({ crisis, desk, online, more, brief, touch, onGo, onTalk }: { crisis: CrisisHud; desk: CrisisDesk; online: boolean; more: boolean; /** One line: a list needs the room. */ brief: boolean; touch: boolean; onGo: (at: { x: number; y: number }) => void; onTalk: () => void }) {
+export default function CrisisTalk({ crisis, desk, online, more, brief, roomy = false, touch, onGo, onTalk }: { crisis: CrisisHud; desk: CrisisDesk; online: boolean; more: boolean; /** One line: a list needs the room. */ brief: boolean; /** In a narrow column a line may take two rows on a low screen too. */ roomy?: boolean; touch: boolean; onGo: (at: { x: number; y: number }) => void; onTalk: () => void }) {
   const relay = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
   /** The name that was pressed; once he is muted, until when that can be taken back here. */
   const [asked, setPicked] = useState<{ name: string; id: string; doneUntilMs: number | null } | null>(null);
@@ -74,7 +74,7 @@ export default function CrisisTalk({ crisis, desk, online, more, brief, touch, o
       <ol role="log" aria-live="polite" aria-label="Talk of your side" className="flex min-w-0 flex-1 flex-col gap-0.5 short:[&>li:not([data-single])]:hidden">
         {said.map((l) => (
           <li key={l.key} data-keep data-single={l === single || undefined} className={`relative w-fit max-w-full bg-[var(--plate)] px-2.5 py-1 text-left text-[14px] leading-snug [overflow-wrap:anywhere] ${l.at ? 'pointer-coarse:grid pointer-coarse:min-h-9 pointer-coarse:content-center' : ''} ${l.who ? 'text-[var(--text-strong)]' : 'text-[var(--cta)]'}`}>
-            <div className="line-clamp-2 short:line-clamp-1">
+            <div className={`line-clamp-2 ${roomy ? '' : 'short:line-clamp-1'}`}>
             {l.channel && <HudFact tone="main">{l.channel} </HudFact>}
             {l.country && <span className="mr-1 inline-block align-[-2px]" title={getCountry(l.country).name}><NationEmblem nation={l.country} size={14} /></span>}
             {l.who && l.other !== null ? (

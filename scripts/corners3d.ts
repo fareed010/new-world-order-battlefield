@@ -10,7 +10,7 @@
  *   night  the same sky on medium graphics, with the flight down
  *   lost   the graphics card is taken away on the way in, on a unit, and once more at once; 3D comes back when asked for
  *   small  phones and a small window, for either hand: no button of the battle covers another, is cut short or leaves the screen
- *   crisis a phone on its side in a World Crisis: while a place is chosen every button is on the screen and 60 % of the picture is free
+ *   crisis a phone on its side in a World Crisis: every base, army and lane is seen beside the panels and a finger takes it, and while a place is chosen every button is on the screen and 60 % of the picture is free
  *   panels a small desktop in a World Crisis: every list shows at least five rows under its heading, no name of the map is under a plate, and the map keeps clear of the deck and stands still while a weapon is chosen
  *   orders the line of Field orders after an attack lost everybody, on a desktop: its words stay wide enough to read
  *   fall   the nation falls while its player rides, with the fire and drive keys held, and the others fight on
@@ -131,6 +131,18 @@ function misfits(): string[] {
     for (let p = e.parentElement; p; p = p.parentElement) if (/auto|scroll/.test(getComputedStyle(p).overflowY)) return true;
     return false;
   };
+  /** What is left of it where a line that is cut off hides the rest: no finger gets there. */
+  const box = (e: Element) => {
+    const r = e.getBoundingClientRect();
+    const b = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    for (let p = e.parentElement; p; p = p.parentElement) {
+      if (getComputedStyle(p).overflowY !== 'hidden') continue;
+      const q = p.getBoundingClientRect();
+      b.top = Math.max(b.top, q.top);
+      b.bottom = Math.min(b.bottom, q.bottom);
+    }
+    return b;
+  };
   const name = (e: Element) => (e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 30);
   const out: string[] = [];
   const things = [...document.querySelectorAll('button, canvas[aria-label^="Map"], canvas[aria-label="Minimap"]')].filter((e) => seen(e) && !scrolls(e));
@@ -148,7 +160,7 @@ function misfits(): string[] {
     if (cut) out.push(`"${cut.textContent}" on ${name(a)} is cut short`);
     for (const b of things.slice(i + 1)) {
       if (a.contains(b) || b.contains(a)) continue;
-      const q = b.getBoundingClientRect();
+      const [r, q] = [box(a), box(b)];
       if (Math.min(r.right, q.right) - Math.max(r.left, q.left) > 2 && Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top) > 2) out.push(`${name(a)} and ${name(b)} are on top of each other`);
     }
   });
@@ -205,8 +217,33 @@ function deckAndMap(): { over: number; map: string } {
   const g = (window as { __game?: GameController }).__game;
   const title = g?.crisis?.hud()?.title;
   const deck = [...document.querySelectorAll('[data-hud="wide"] section')].find((s) => s.getAttribute('aria-label') === title)?.lastElementChild?.getBoundingClientRect();
-  if (!g || !deck) return { over: NaN, map: '' };
-  return { over: Math.round(innerHeight - deck.top - (g.cam.insets?.bottom ?? 0)), map: [g.cam.zoom.toFixed(5), Math.round(g.cam.x), Math.round(g.cam.y)].join(' ') };
+  if (!g) return { over: NaN, map: '' };
+  return { over: deck ? Math.round(innerHeight - deck.top - (g.cam.insets?.bottom ?? 0)) : NaN, map: [g.cam.zoom.toFixed(5), Math.round(g.cam.x), Math.round(g.cam.y)].join(' ') };
+}
+/** What of the war is not seen on its map: bases, armies and lanes under a plate or off the screen. And marks that a finger 21 px beside them, in no other's reach, does not take. */
+function warHidden(): { marks: number; hidden: string[]; missed: number } {
+  type Mark = { x: number; y: number; tileX: number; tileY: number };
+  const g = (window as { __game?: GameController }).__game;
+  const views = g?.views as unknown as { battle: { placeOnGlobe(x: number, y: number, reach?: number): { x: number; y: number } | null; world: { modules: { globe: { war: { marks: Mark[]; spot: { x: number; y: number } }; projector: { tile(x: number, y: number, up: number, out: { x: number; y: number }): void } } } } } } | undefined;
+  if (!g || !views) return { marks: 0, hidden: ['the map'], missed: 0 };
+  const plates = [...document.querySelectorAll('[data-keep]')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+  const out = (x: number, y: number) => x < 4 || y < 4 || x > innerWidth - 4 || y > innerHeight - 4 || plates.some((r) => x > r.left && x < r.right && y > r.top && y < r.bottom);
+  const { war, projector } = views.battle.world.modules.globe;
+  const marks = war.marks.map((m) => ({ ...m }));
+  const hidden = marks.filter((m) => out(m.x, m.y)).map((m) => `what stands at ${Math.round(m.tileX)}, ${Math.round(m.tileY)}`);
+  for (const l of g.sim.config.theatre ? (g.sim.theatreView(g.localNationId)?.def.lanes ?? []) : []) {
+    projector.tile(l.x + 0.5, l.y + 0.5, 0, war.spot);
+    if (out(war.spot.x, war.spot.y)) hidden.push(l.name);
+  }
+  let missed = 0;
+  for (const m of marks)
+    for (const [dx, dy] of [[21, 0], [-21, 0], [0, 21], [0, -21]]) {
+      const [x, y] = [m.x + dx, m.y + dy];
+      if (marks.some((o) => o !== m && Math.hypot(o.x - x, o.y - y) < 40)) continue;
+      const at = views.battle.placeOnGlobe(x, y, 22);
+      if (!at || Math.hypot(at.x - m.tileX, at.y - m.tileY) > 1) missed++;
+    }
+  return { marks: marks.length, hidden, missed };
 }
 /** Plates of the HUD that the names of the map do not know of: they would be written under them. */
 function unkept(): string[] {
@@ -225,6 +262,11 @@ function rowsSeen(): { seen: number; all: number } {
   const box = list?.getBoundingClientRect();
   const rows = [...(list?.children ?? [])].map((r) => r.getBoundingClientRect());
   return { seen: box ? rows.filter((r) => r.top >= box.top - 1 && r.bottom <= box.bottom + 1).length : 0, all: rows.length };
+}
+/** What the game says when an order cannot be given. */
+function sayNo(): void {
+  const g = (window as { __game?: unknown }).__game as { notice(text: string): void } | undefined;
+  g?.notice('No combat units yet: build some at your Forward Base');
 }
 function disarmCard(): void {
   (window as { __game?: GameController }).__game?.crisis?.disarm();
@@ -528,8 +570,32 @@ const CASES: Record<string, Case> = {
         await sleep(800);
         await play.click();
         await t.until('the war', (s) => s.drawing && s.tick > 20 && !s.opening, 90_000);
-        for (const [width, height] of [[844, 390], [740, 340]] as const) {
+        for (const [width, height] of [[844, 390], [740, 360], [667, 375]] as const) {
           await t.page.setViewportSize({ width, height });
+          await sleep(1500);
+          const war = (await t.run(warHidden)) as ReturnType<typeof warHidden>;
+          const rest = `${name} chair, ${width}x${height}`;
+          said(`crisis: ${rest}: ${war.marks} marks on the map, ${war.hidden.length} of the war hidden`);
+          check(war.marks > 20 && !war.hidden.length, `${rest}: under a panel or off the screen: ${war.hidden.join('; ')}`);
+          check(!war.missed, `${rest}: a finger misses ${war.missed} marks`);
+          const crowd = (await t.run(misfits)) as string[];
+          check(!crowd.length, `${rest}: ${crowd.join('; ')}`);
+          const under = (await t.run(unkept)) as string[];
+          check(!under.length, `${rest}: names of the map are written under ${under.join('; ')}`);
+          await t.shot(`${name}-rest-${width}`);
+          const talk = async () => (await t.page.getByRole('button', { name: 'Talk', exact: true }).boundingBox())?.x;
+          const at = await talk();
+          await t.page.getByRole('button', { name: 'Talk', exact: true }).click();
+          await sleep(400);
+          check((await talk()) === at, `${rest}: the Talk button moves away from the thumb`);
+          await t.page.getByRole('button', { name: 'Talk', exact: true }).click();
+          await sleep(400);
+          await t.run(sayNo);
+          await sleep(400);
+          const told = (await t.run(misfits)) as string[];
+          check(!told.length, `${rest}, with a notice: ${told.join('; ')}`);
+          await t.shot(`${name}-notice-${width}`);
+          const { map: stood } = (await t.run(deckAndMap)) as ReturnType<typeof deckAndMap>;
           check(await t.run(armCard), `no card of the ${name} chair asks for a place`);
           for (const step of ['choosing', 'chosen']) {
             if (step === 'chosen') await t.run(aimCard);
@@ -537,6 +603,7 @@ const CASES: Record<string, Case> = {
             const at = `${name} chair, ${step}, ${width}x${height}`;
             const wrong = (await t.run(misfits)) as string[];
             check(!wrong.length, `${at}: ${wrong.join('; ')}`);
+            check(((await t.run(deckAndMap)) as ReturnType<typeof deckAndMap>).map === stood, `${at}: the map moves under the finger`);
             const free = (await t.run(freeShare)) as number;
             said(`crisis: ${at}: ${(free * 100).toFixed(0)} % of the picture is free`);
             check(free >= 0.6, `${at}: only ${(free * 100).toFixed(0)} % of the picture is free`);
@@ -545,6 +612,17 @@ const CASES: Record<string, Case> = {
           await t.run(disarmCard);
           await sleep(500);
           check(await t.page.evaluate('[...document.querySelectorAll("*")].every((e) => !e.scrollTop || /auto|scroll/.test(getComputedStyle(e).overflowY))'), `${name} chair, ${width}x${height}: the page has scrolled`);
+        }
+        // The tabs of several chairs stand over the same cards.
+        await t.run(takeChairs, CHAIR_NAVY, CHAIR_FINANCE);
+        for (const [width, height] of [[667, 375], [740, 360], [844, 390]] as const) {
+          await t.page.setViewportSize({ width, height });
+          await sleep(1500);
+          const wrong = (await t.run(misfits)) as string[];
+          check(!wrong.length, `three chairs, ${width}x${height}: ${wrong.join('; ')}`);
+          const { hidden } = (await t.run(warHidden)) as ReturnType<typeof warHidden>;
+          check(!hidden.length, `three chairs, ${width}x${height}: under a panel or off the screen: ${hidden.join('; ')}`);
+          await t.shot(`${name}-tabs-${width}`);
         }
       }
     },

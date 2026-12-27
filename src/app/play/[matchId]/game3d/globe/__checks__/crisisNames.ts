@@ -27,18 +27,19 @@ const own = def.lanes.map((l) => l.name);
 const bases = state.entities.filter((e) => e.kind === 'structure').map((e) => [e.x / SUBTILES_PER_TILE + e.tileW / 2, e.y / SUBTILES_PER_TILE + e.tileH / 2] as const);
 
 /** The HUD of a chair with an open list, talk and three strikes under way. */
-const SCREENS: readonly { w: number; h: number; bottom: number; hud: readonly Box[]; hidden: readonly string[] }[] = [
+const SCREENS: readonly { w: number; h: number; bottom: number; left?: number; right?: number; hud: readonly Box[]; hidden: readonly string[] }[] = [
   { w: 1440, h: 900, bottom: 234, hidden: [], hud: [[12, 12, 434, 68], [484, 12, 957, 56], [1130, 12, 1428, 56], [1008, 72, 1428, 240], [868, 690, 1428, 888], [12, 72, 392, 480], [12, 620, 460, 684], [12, 840, 492, 888]] },
   { w: 1280, h: 720, bottom: 234, hidden: [], hud: [[12, 12, 458, 68], [528, 12, 751, 56], [970, 12, 1268, 56], [848, 72, 1268, 240], [708, 510, 1268, 708], [12, 72, 392, 600], [12, 612, 400, 648], [12, 660, 452, 708]] },
-  // A phone has no room for the small ones, but always for the strait.
-  { w: 844, h: 390, bottom: 52, hidden: ['The Gulf', 'Qatar', 'Oman', 'United Arab Emirates'], hud: [[8, 8, 260, 48], [640, 8, 836, 52], [8, 344, 836, 388]] },
+  // A phone on its side, the cards at the left: it may leave out the small countries and the open seas, never the strait.
+  ...([[844, 390], [740, 360], [667, 375]] as const).map(([w, h]) => ({ w, h, bottom: 56, left: 262, right: 68, hidden: ['The Gulf', 'Gulf of Oman', 'Bahrain', 'Qatar', 'Oman', 'United Arab Emirates'], hud: [[8, 8, 205, 52], [w - 130, 8, w - 8, 52], [w - 62, 72, w - 8, 254], [8, 56, 256, 116], [8, h - 243, 256, h - 58], [8, h - 52, w - 8, h - 4]] as Box[] })),
 ];
-for (const { w, h, bottom, hud, hidden } of SCREENS) {
+for (const { w, h, bottom, left: covered = 0, right = 0, hud, hidden } of SCREENS) {
   const map = new CrisisMap(state.width, state.height);
   const theatre = new CrisisLists().read(sim, nation, [])!;
   map.chart(frame, theatre, new Uint8Array(state.width * state.height));
-  const scale = (h - 72 - bottom) / state.height;
-  const [left, top] = [w / 2 - (state.width * scale) / 2, 72];
+  const above = covered ? 56 : 72;
+  const scale = Math.min((h - above - bottom) / state.height, (w - covered - right) / state.width);
+  const [left, top] = [(covered + w - right) / 2 - (state.width * scale) / 2, above];
   const at = { tile: (x: number, y: number, _: number, out: Spot) => Object.assign(out, { x: left + x * scale, y: top + y * scale, shown: 1 }) } as unknown as Projector;
   const boxes: Box[] = [...hud, ...bases.map(([x, y]): Box => [left + x * scale - 8, top + y * scale - 8, left + x * scale + 8, top + y * scale + 8])];
   const told: string[] = [];
@@ -74,6 +75,8 @@ for (const { w, h, bottom, hud, hidden } of SCREENS) {
     boxes.push([x + 30, y - off, x + 36, y + off]);
   }
   again.names(frame, theatre, at, 1, scale, write);
+  const strayed = def.lanes.slice(1).filter((l) => [...where].some(([t, p]) => t.startsWith(l.name) && Math.abs(Number(p.split(',')[1]) - (top + (l.y + 0.5) * scale)) > Math.max(9, l.radius * scale) + 12));
+  check(!strayed.length, `${w}x${h}: ${strayed.map((l) => l.name).join(', ')} written far from its water`);
   for (const l of def.lanes) {
     const west = [...where].find(([t, p]) => t.startsWith(`${l.name} `) || t.startsWith(`${l.name}:`) ? Number(p.split(',')[0]) < left + l.x * scale - 12 : false);
     check(!west, `${w}x${h}: "${west?.[0]}" stands west of its lane`);

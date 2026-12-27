@@ -130,12 +130,14 @@ export function Incoming({ crisis, most, watching = null, onGo, onAim }: { crisi
         return (
           <li key={`f${f.id}`}>
             <button type="button" onClick={() => onGo(f.at)} aria-keyshortcuts={f.watch ? 'Space' : undefined} className={ROW} style={edge(`var(--${tone})`)}>
-              <HudLabel tone={tone} className="shrink-0">
-                {f.what}
-              </HudLabel>
-              <span className="min-w-0 flex-1 truncate">to {f.place}</span>
+              <span className="min-w-0 flex-1 truncate short:line-clamp-2 short:whitespace-normal">
+                <HudLabel tone={tone} className="mr-2">
+                  {f.what}
+                </HudLabel>
+                to {f.place}
+              </span>
               {f.watch && !watching && (
-                <span className="flex shrink-0 items-center gap-1.5">
+                <span className="flex shrink-0 items-center gap-1.5 short:hidden">
                   <HudLabel>Watch</HudLabel>
                   <KeyCap k="Space" />
                 </span>

@@ -470,7 +470,7 @@ export class CrisisMap {
       const [dx, dy] = ROUND[n];
       return [x + dx * (dy === 0 ? off + half : half), y + Math.sign(dy) * (off + (Math.abs(dy) - 1) * size * 1.3)] as const;
     };
-    this.berths.put(l.id, words, (text) => (text.length > l.name.length ? NEAR : ROUND).length, round, nowMs, (text, tx, ty) => write(text, tx, ty, size, closed[theatre.side] ? '#ff9a80' : '#bdeaff', alpha));
+    this.berths.put(l.id, words, (text) => (i > 0 ? CLOSE_BY : (text.length > l.name.length ? NEAR : ROUND).length), round, nowMs, (text, tx, ty) => write(text, tx, ty, size, closed[theatre.side] ? '#ff9a80' : '#bdeaff', alpha));
   }
 
   private country(c: Country, frame: Frame, theatre: CrisisFrame, at: Projector, names: number, scale: number, write: Letter): void {
@@ -507,6 +507,8 @@ export class CrisisMap {
 const LINES = [1, 2, 3];
 const NEAR: readonly (readonly [dx: number, dy: number])[] = [[0, 1], [0, -1], [0.9, 1], [0.9, -1], [1, 0], ...LINES.slice(1).flatMap((n) => [[0, n], [0, -n], [0.9, n], [0.9, -n]] as const)];
 const ROUND = [...NEAR, [-1, 0] as const, ...LINES.flatMap((n) => [[-0.9, n], [-0.9, -n]] as const)];
+/** Only the strait, on which the war turns, has its name further off than this; another sea goes without one before it is written on a country. */
+const CLOSE_BY = 5;
 /** Places beside a small country: half widths of the name, and pixels down. */
 const BESIDE: readonly (readonly [dx: number, dy: number])[] = [[0, 16], [0, -16], [-1, 0], [1, 0], [-1, 16], [1, 16], [-1, -16], [1, -16], [0, 32], [0, -32], [-1, 32], [1, 32], [-1, -32], [1, -32]];
 const WHITE = new Color(1, 1, 1);

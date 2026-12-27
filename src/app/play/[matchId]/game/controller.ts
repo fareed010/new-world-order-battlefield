@@ -4640,7 +4640,7 @@ export class GameController {
   private aimCrisis(sx: number, sy: number, touch: boolean): boolean {
     if (!this.crisis?.armedCard) return false;
     const t = this.tileUnder(sx, sy);
-    if (this.inMap(t)) this.crisis.aimAt(t, touch);
+    if (this.inMap(t)) this.crisis.aimAt(t, touch, this.views.fingerTiles);
     this.uiListener?.();
     return true;
   }

@@ -140,10 +140,10 @@ export class War {
   }
 
   /** The army or base drawn at a point of the canvas, as the tile to fly to. */
-  markAt(sx: number, sy: number, out: { x: number; y: number }): boolean {
+  markAt(sx: number, sy: number, out: { x: number; y: number }, reach = 0): boolean {
     let best = Infinity;
     for (const m of this.marks) {
-      const d = Math.hypot(m.x - sx, m.y - sy) / m.reach;
+      const d = Math.hypot(m.x - sx, m.y - sy) / Math.max(reach, m.reach);
       if (d > 1 || d >= best) continue;
       best = d;
       out.x = m.tileX;
