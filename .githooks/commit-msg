@@ -1,0 +1,17 @@
+#!/bin/sh
+# No line that credits an AI in a commit message (CLAUDE.md, the rule table). Claude Code adds one by itself unless
+# .claude/settings.json tells it not to. Proven by scripts/__checks__/commitMessage.ts. What git strips is not looked at.
+[ -f "$1" ] || exit 0
+hits=$(awk '
+  /^# -+ >8 -+$/ { exit }
+  /^#/ { next }
+  {
+    l = tolower($0)
+    if (l ~ /^[ \t]*co-authored-by:.*(claude|anthropic)/ || l ~ /^[ \t]*claude-session:/ ||
+        l ~ /generated with \[claude code\]/ || l ~ /noreply@anthropic\.com/) print "  " NR ": " $0
+  }
+' "$1")
+[ -z "$hits" ] && exit 0
+echo "commit-msg: no AI credit in commit messages (CLAUDE.md). Remove these lines and commit again:" >&2
+echo "$hits" >&2
+exit 1

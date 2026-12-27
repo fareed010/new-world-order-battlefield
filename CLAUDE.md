@@ -44,6 +44,7 @@ A rule that nothing enforces gets broken. When a mistake comes back, or somebody
 | Rule | Enforced by |
 |---|---|
 | A commit compiles by itself: stage exactly your own change | `scripts/checkCommit.ts` before every commit; `.github/workflows/check.yml` on every push |
+| No `Co-Authored-By` or other credit to an AI in a commit, pull request or issue, whatever the tool's default says | `.githooks/commit-msg`; `attribution` in `.claude/settings.json`; `scripts/__checks__/commitMessage.ts`. Issues: judge it yourself |
 | Every check runs: put it in a `__checks__` folder, keep no list | `scripts/checkList.ts` finds them |
 | Nothing the relay knows about a person stays on his seat for the next | `server/seatBook.ts` clears it; types and ESLint refuse a plain Map or Set of seats in `Room` |
 | Nothing a client sends is trusted: look at a field before using it | `server/inbound.ts`: every field is `unknown`; junk in every field: `server/__checks__/crisisAbuse.ts`, case 24 |

@@ -63,7 +63,7 @@ The [developer guide](docs/developer-guide.md) explains how it works. [All docum
 
 Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says how, and `npm run check:all` tells you in about a minute whether your change is sound. Found a security problem? See [SECURITY.md](SECURITY.md).
 
-The project was built with [Claude Code](https://claude.com/claude-code), and its skills and agents are in `.claude/`. If you use it too, `/fix`, `/feature` and `/verify` are ready.
+Do you use [Claude Code](https://claude.com/claude-code)? The project's skills and agents are in `.claude/`: `/fix`, `/feature` and `/verify` are ready.
 
 <details>
 <summary><b>All commands</b></summary>
