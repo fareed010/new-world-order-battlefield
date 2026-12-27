@@ -4377,6 +4377,27 @@ test('R2: a second REGROUP reuses the regrouped room', 3, (relay) => {
   eq(relay.roomCount, 2, 'no third room');
 });
 
+test('loop 216: a loser who says nothing keeps nobody: whoever saw the end may Regroup, and it settles no result', 2, (relay) => {
+  const { cs, config } = startNations(relay, ['usa', 'germany', 'china']);
+  const [winner, watcher, silent] = cs;
+  const nation = (country: string) => config.players.find((p) => p.countryId === country)!.id;
+  const report = (c: TestClient, event: object) => c.send({ type: 'REPORT_EVENT', events: [event] });
+  for (const c of cs) report(c, { kind: 'player_defeated', playerId: nation('germany') });
+  report(winner, { kind: 'match_over', winnerId: nation('usa') });
+  report(watcher, { kind: 'match_over', winnerId: nation('usa') });
+  silent.send({ type: 'REGROUP' });
+  eq(silent.errors(), ['WRONG_PHASE'], 'who has not seen the end stays');
+  for (const c of cs) c.drain();
+  winner.send({ type: 'REGROUP' });
+  const next = winner.lastLobby();
+  eq([winner.errors(), next.phase, next.matchId !== config.matchId], [[], 'waiting', true], 'the winner has his next room at once');
+  eq(watcher.ofType('REGROUP_OFFER').map((o) => o.code), [next.matchId], 'and whoever watched the end is asked along');
+  eq(silent.ofType('REGROUP_OFFER').length, 0, 'the silent one is not: for him the battle runs');
+  // Alone in the room, he claims the win. The winner's vote stands against it.
+  report(silent, { kind: 'match_over', winnerId: nation('china') });
+  eq(decided(relay), false, 'one word against another decides nothing');
+}, { ...NO_PACING });
+
 test('R3: REGROUP before the finish is WRONG_PHASE', 3, (relay) => {
   const [a] = regroupRun(relay, false);
   a.send({ type: 'REGROUP' });
@@ -4432,25 +4453,31 @@ test('polish 8: flooding the dedup memory cannot republish player_defeated in a 
   eq(watcher.ofType('FEED_EVENT').filter((m) => m.event.kind === 'player_defeated').length, 1, 'one player_defeated');
 }, PROD_ABUSE);
 
+/** Whether the relay counts a battle as finished: what a newcomer to the public feed is told. */
+function decided(relay: Relay): boolean {
+  const viewer = new TestClient(relay);
+  viewer.send({ type: 'SUBSCRIBE_FEED' });
+  const { battles } = viewer.ofType('FEED_SNAPSHOT')[0];
+  viewer.close();
+  return battles.some((b) => b.phase === 'finished');
+}
+
 test('polish 8: a pending match_over is decided when the other voter leaves (grace expiry, LEAVE_ROOM)', 2, (relay) => {
   clock.t = 1_000_000;
   const { cs, config } = startNations(relay, ['usa', 'germany']);
   const [a, b] = cs;
   b.close();
   a.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: config.players[0].id }] });
-  a.send({ type: 'REGROUP' });
-  eq(a.errors(), ['WRONG_PHASE'], 'still undecided while b is held');
-  a.drain();
+  eq(decided(relay), false, 'still undecided while b is held');
   clock.t += DISCONNECT_GRACE_MS + 1000;
   relay.sweep();
-  a.send({ type: 'REGROUP' });
   // Polish loop 33: a parked seat still votes, so its grace running out decides nothing yet.
-  eq(a.errors(), ['WRONG_PHASE'], 'still undecided while b is parked');
-  a.drain();
+  eq(decided(relay), false, 'still undecided while b is parked');
   clock.t += PARKED_HOLD_MS;
   relay.sweep();
+  eq(decided(relay), true, 'decided once b left');
   a.send({ type: 'REGROUP' });
-  eq(a.errors(), [], 'decided once b left: regroup works');
+  eq(a.errors(), [], 'regroup works');
   eq(a.lastLobby().phase, 'waiting', 'regrouped');
 }, PROD_ABUSE);
 
@@ -6074,13 +6101,10 @@ test('polish 37: a parked loser that reload-rejoins and reports the past match_o
   back.send(rejoinMsg(config, seat, tokens[1], -1, -1));
   eq(back.ofType('REJOINED').length, 1, 'setup: the parked seat rejoined by reloading');
   a.drain();
-  a.send({ type: 'REGROUP' });
-  eq(a.errors(), ['WRONG_PHASE'], 'undecided until the rejoined seat reports');
-  a.drain();
+  eq(decided(relay), false, 'undecided until the rejoined seat reports');
   // The reloaded page's catch-up reports the replayed match_over (controller finishCatchUp, polish 37).
   back.send(ev);
-  a.send({ type: 'REGROUP' });
-  eq(a.errors(), [], 'decided once the rejoined seat reported its catch-up: Regroup works');
+  eq(decided(relay), true, 'decided once the rejoined seat reported its catch-up');
 }, { ...PROD_ABUSE, ...NO_PACING, tallyMinMatchTicks: 0 });
 
 test('polish 33: a defeated watcher cannot STOP_WAITING the last active human out of the match', 2, (relay) => {

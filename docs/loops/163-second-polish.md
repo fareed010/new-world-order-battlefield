@@ -174,3 +174,6 @@ Prompt: the logs that let a reloaded page back in may take 256 MB on a machine o
 
 ### 215 An invite after an update
 Prompt: a page older than the server that opens an invite is offered a quick battle, which fails too. It says that there is a new version, with a button to reload.
+
+### 216 A silent loser holds nobody
+Prompt: the winner cannot regroup while the loser's page has not confirmed the result. A result that nobody disputes frees the room; it counts for the record only when confirmed, as before.

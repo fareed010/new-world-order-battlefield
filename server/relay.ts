@@ -817,6 +817,8 @@ interface Room {
   /** A connection leaves with its own end, so nothing of it is left for the next. */
   sockets: SeatMap<RelaySocket>;
   config: MatchConfig | null;
+  /** Seats whose own page reported the end of the match, agreed or not: they may Regroup. */
+  sawEnd: PersonSet;
   /** The host's address when the battle started: it counts against MAX_RUNNING_PER_ADDRESS. */
   startedFrom: string | undefined;
   /** Next tick to broadcast. */
@@ -1997,7 +1999,8 @@ export function createRelay(options: RelayOptions): Relay {
     }
 
     // Once per seat: a watcher (see watchSeats) leaving again is not news.
-    if (room.lobby.phase === 'in_game' && room.feed.finishedAt === null && !room.seatLeft.has(seatId)) {
+    // Nor is somebody who leaves after the end that he saw.
+    if (room.lobby.phase === 'in_game' && room.feed.finishedAt === null && !room.seatLeft.has(seatId) && !room.sawEnd.has(seatId)) {
       const p = room.lobby.players.find((pl) => pl.id === seatId);
       if (p && takeLifecycleToken(room.seatAddress.get(seatId))) {
         liveFeed.publish(feedView(room), { kind: 'player_left', actor: feedPlayer(p), target: null });
@@ -3349,6 +3352,7 @@ export function createRelay(options: RelayOptions): Relay {
       outcomes: book.map(),
       watchSeats: book.map(),
       awayWatchers: book.map(),
+      sawEnd: book.set(),
       startedFrom: undefined,
       tickLog: [],
       tickLogBytes: 0,
@@ -3655,13 +3659,12 @@ export function createRelay(options: RelayOptions): Relay {
     offerWatchers(stub.watchers, client, fresh.lobby.matchId, name);
   }
 
-  /** This seat reported that the match is over. */
-  const sawEnd = (room: Room, id: PlayerId): boolean => [...room.feed.reports].some(([key, votes]) => key.startsWith('match_over') && votes.has(id));
-
   function regroup(client: Client, room: Room, seatId: PlayerId = client.id) {
     // Whoever has seen the end himself may go, and those who have too: one silent page does not keep them.
+    // It decides nothing: the result still needs its majority, and his vote for it stays (evaluateKey), so the
+    // silent one cannot claim the win once he is alone. Whoever made the end up has only left the battle.
     const over = room.feed.finishedAt !== null;
-    const mayGo = over || (room.lobby.settings.theatre !== null && sawEnd(room, seatId));
+    const mayGo = over || room.sawEnd.has(seatId);
     if (room.lobby.phase !== 'in_game' || !mayGo) return fail(client.ws, 'WRONG_PHASE', 'Regroup after the battle ends', 'REGROUP');
     const me = room.lobby.players.find((p) => p.id === seatId);
     const name = me?.name ?? 'Commander';
@@ -3669,7 +3672,7 @@ export function createRelay(options: RelayOptions): Relay {
     if (existing && existing.lobby.phase === 'waiting') {
       return send(client.ws, { type: 'REGROUP_OFFER', code: existing.lobby.matchId, name: existing.lobby.players.find((p) => p.isHost)?.name ?? name });
     }
-    const others = [...room.sockets.keys()].filter((id) => id !== client.id && (over || sawEnd(room, id)));
+    const others = [...room.sockets.keys()].filter((id) => id !== client.id && (over || room.sawEnd.has(id)));
     // Leaving may destroy the finished room (the sender was its last socket): its stub then takes the code.
     const fresh = openRegroupRoom(client, name, room.lobby.settings, startsOf(room), { countryId: me?.countryId ?? undefined });
     room.regroupCode = fresh.lobby.matchId;
@@ -4217,6 +4220,8 @@ export function createRelay(options: RelayOptions): Relay {
         // Sim events name nations (the sim's player ids), not seats.
         const rosterIds = new Set(room.config.players.map((n) => n.id));
         let connected = feedVoters(room);
+        // Kept for watchers too, who have no vote: they may follow into the next room.
+        if (msg.events.slice(0, MAX_REPORTED_EVENTS).some((raw) => sanitizeReport(raw, rosterIds)?.kind === 'match_over')) room.sawEnd.add(client.id);
         // Only voting seats may report (polish loop 47): a watcher's, parked or resuming seat's
         // votes are never counted, so its keys never close, yet each still got a full share of the
         // room's pending-key cap and could fill it, silencing every later feed moment.
