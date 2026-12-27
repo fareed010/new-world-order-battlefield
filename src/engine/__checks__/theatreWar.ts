@@ -274,7 +274,7 @@ function checkNextTarget(): void {
   }
 }
 
-/** A destroyer that hears a submarine sinks it before it is sunk. */
+/** A destroyer that hears a submarine sinks it before it is sunk, though barely when it lies right beside it: torpedoes are made for large ships. */
 function checkHunters(): void {
   const m = new War(configOf('gulf', 126, true));
   m.step();
@@ -285,7 +285,7 @@ function checkHunters(): void {
   sub.y = sub.prevY = ship.y;
   const from = m.sim.state.tick;
   while (sub.hp > 0 && ship.hp > 0 && m.sim.state.tick < from + 1_200) m.step();
-  check(sub.hp <= 0 && ship.hp * 4 > ship.maxHp, `after ${m.sim.state.tick - from} ticks: submarine ${sub.hp}, destroyer ${ship.hp}/${ship.maxHp}`);
+  check(sub.hp <= 0 && ship.hp > 0, `after ${m.sim.state.tick - from} ticks: submarine ${sub.hp}, destroyer ${ship.hp}/${ship.maxHp}`);
   console.log(`  a destroyer sinks a submarine beside it in ${((m.sim.state.tick - from) / 20).toFixed(0)} s and keeps ${Math.round((ship.hp * 100) / ship.maxHp)}% of itself`);
 }
 

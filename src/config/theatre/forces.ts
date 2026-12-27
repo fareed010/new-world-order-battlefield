@@ -44,7 +44,7 @@ export const THEATRE_UNITS: Readonly<Record<TheatreUnitId | 'destroyer', UnitDef
     id: 'submarine', name: 'Submarine', description: 'Hidden hunter of ships, with two cruise missiles.',
     category: 'naval', producedBy: 'naval_yard', cost: 1000, buildTimeTicks: 420, hp: 520, armor: 25, armorClass: 'heavy', speed: 17, sightTiles: 6,
     weapon: { warhead: 'ap_rocket', damage: 160, rangeTiles: 5, cooldownTicks: 90, targets: ['ground'], splashTiles: 0 }, movement: 'naval', duty: CHAIR_NAVY,
-    stealth: true, naturalPrey: 'ships', hunts: { destroyer: 170, carrier: 170 }, launches: { cruise: 2 },
+    stealth: true, naturalPrey: 'ships', hunts: { destroyer: 230, carrier: 230 }, launches: { cruise: 2 },
   }),
   carrier: unit({
     id: 'carrier', name: 'Carrier', description: 'A floating air base. It cannot be replaced.',

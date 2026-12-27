@@ -265,7 +265,7 @@ Payout: `SET_BUDGET { shares }`, **six** integers 0..100 whose sum is at most 10
 | `drone_launcher` | AIR | missile_garrison, forward_base | 500 | 260 | 200 / 0 light | 26 | 4 | 6 drone; stealth |
 | `missile_boat` | NAVY | naval_base, fleet_anchorage | 500 | 240 | 380 / 15 light | 38 | 7 | ap_rocket 60, range 7, every 50 ticks, ground; lays mines |
 | destroyer | NAVY | same | 1,300 | 460 | 1,300 / 45 heavy | 20 | 9 | as today, range 9, 270% against submarines (`hunts`); 4 cruise; air defence (section 10) |
-| `submarine` | NAVY | same | 1,000 | 420 | 520 / 25 heavy | 17 | 6 | ap_rocket 160, range 5, every 90 ticks, ships only, 170% against destroyers and carriers (`hunts`); 2 cruise; stealth |
+| `submarine` | NAVY | same | 1,000 | 420 | 520 / 25 heavy | 17 | 6 | ap_rocket 160, range 5, every 90 ticks, ships only, 230% against destroyers and carriers (`hunts`); 2 cruise; stealth |
 | `carrier` | NAVY | cannot be bought | value 8,000 | | 3,200 / 35 heavy | 14 | 9 | 6 strike_jet, 4 fighter, 2 recon_drone, 8 drone; air defence |
 
 `UnitDefinition` gets `launches?: Partial<Record<FlightKind, number>>`, `airDefence?: BatteryId`, `stealth?: true`, `carries?: { unitTypeId; count }[]`, `naturalPrey?: 'ships'`. Today a structure has one `productionQueue` and a unit one `producedBy`; that cannot say "built at three kinds of base", so in a theatre
