@@ -56,7 +56,7 @@ const THUNDER = { from: 16, least: 1.1, forget: 2.5, every: [1.6, 3.6], gain: 0.
 const MAGAZINE = 8;
 
 /** What is left of the war's noise over the map of a theatre: it is run from there, so it is never silent. */
-const OVER_THEATRE = 0.17;
+const OVER_THEATRE = 0.14;
 /** Up there the thunder of the whole theatre is one roll as if so many tiles off, and rare (s). */
 const ORBIT_THUNDER = { away: 60, every: [5, 11] } as const;
 
