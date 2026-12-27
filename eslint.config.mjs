@@ -36,6 +36,8 @@ const eslintConfig = defineConfig([
   globalIgnores([
     // Default ignores of eslint-config-next:
     ".next/**",
+    // Worktrees of agents: whole copies of the repository, with throwaway scripts.
+    ".claude/**",
     "out/**",
     "build/**",
     "next-env.d.ts",
