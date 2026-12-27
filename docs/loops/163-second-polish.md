@@ -126,3 +126,6 @@ Prompt: the field for chat, Send and "All details" are cut by the bar at the bot
 
 ### 189 Seen and spoken alike
 Prompt: "Invite only" looks like a label, is a switch, and is spoken as "List in Matches". It reads "Open to all: On". The views carry the names that are spoken. A lint rule refuses a second name on a switch.
+
+### 190 The tab says what is
+Prompt: after leaving a battle the tab still says "Paused". The titles come from one place, with a case for a battle that was left, and carry the name of the game.

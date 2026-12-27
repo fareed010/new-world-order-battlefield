@@ -1,6 +1,6 @@
 'use client';
 
-import { startTransition, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { startTransition, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter } from 'next/navigation';
 import { nationOfSeat, type MatchConfig, type PlayerId } from '@/shared/types';
 import type { SkirmishBot } from '@/engine';
@@ -34,6 +34,7 @@ import { aimText, nationNotices } from './game/notices';
 import OperationGoal from './hud/OperationGoal';
 import { CAMPAIGN } from '@/config/campaign';
 import ControlsCard from './ControlsCard';
+import { battleTitle } from './game/tabTitle';
 import { learnedChoice, simpleControls, simpleControlsOn } from '@/lib/simpleControls';
 import { fieldOrders, fieldOrdersMount, usedOrdersChoice } from '@/lib/fieldOrders';
 import { getGameController, type HudSnapshot } from './game/controller';
@@ -953,17 +954,6 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   }, [touch, firstOrderGiven, simpleChoice, simple]);
   // Tab title: a background tab still says when the base is hit, the seat is lost or the match ends.
   const dangerAlert = hud.alerts.find((a) => a.tone === 'danger')?.text ?? null;
-  const tabTitle = finished
-    ? `${hud.isWinner ? 'Victory' : hud.winnerName ? 'Defeat' : 'Draw'} · New World Order Battlefield`
-    : hud.localDefeated
-      ? 'Defeated · New World Order Battlefield'
-      : dangerAlert
-        ? `(!) ${dangerAlert} · Battle`
-        : hud.waitingFor.length > 0
-          ? `Waiting for ${hud.waitingFor.join(', ')} · Battle`
-          : hud.paused
-            ? 'Paused · Battle'
-            : 'Battle · New World Order Battlefield';
   // The last title this page wrote. On leaving, the title is put back only while it is still ours:
   // with cacheComponents the route is hidden (Activity), not unmounted, and the cleanup runs after the
   // next route already set its own title ('Battle' used to stick on HQ / skirmish / lobby).
@@ -978,12 +968,14 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // A danger alert seen while the tab is hidden (or on screen when it was hidden) stays in the title
   // until the player comes back, though the on-screen alert fades after a few seconds.
   const stickyAlert = useRef<string | null>(null);
-  const titleAlertable = !finished && !hud.localDefeated;
+  const titleAlertable = !finished && !hud.localDefeated && !forfeit;
+  const titleOf = useEffectEvent((alert: string | null) => battleTitle(hud, { left: forfeit, alert }));
+  const tabTitle = battleTitle(hud, { left: forfeit, alert: dangerAlert });
   useEffect(() => {
     const apply = () => {
       if (!document.hidden || !titleAlertable) stickyAlert.current = null;
       else if (dangerAlert) stickyAlert.current = dangerAlert;
-      const title = !dangerAlert && stickyAlert.current ? `(!) ${stickyAlert.current} · Battle` : tabTitle;
+      const title = !dangerAlert && stickyAlert.current ? titleOf(stickyAlert.current) : tabTitle;
       if (document.title !== title) document.title = title;
       writtenTitle.current = title;
     };

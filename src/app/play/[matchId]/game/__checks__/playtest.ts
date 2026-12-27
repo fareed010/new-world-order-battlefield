@@ -41,6 +41,7 @@ import { NEUTRAL_OWNER_ID as DERRICK_NEUTRAL } from '@/engine/constants';
 import { enemySuperweaponReadyText } from '../hudText';
 import { ALERT_VISIBLE_MS, holdAlertsForPause, alertShown, alertVisibleMs, collapseAlerts, showTouchRallyHint, ATTACK_ORDER_SHORT_TEXT, ORE_LOW_SECONDS, REBUILD_ARMY_TEXT, attackCounterText, attackLostReason, shownStrength, strengthTrainCount, unitStrength, oreLeftText, type AttackKiller, rebuildArmyWhy, TOUCH_TIP_TEXT, attackWipedText, missionShortText, missionText, regroupOfferCopy, remnantLiveText, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, attackReadyUnits, enemyWornBy, GOAL_HOLD_SECONDS, heldLateGoal, nextLateGoal, DEFEND_TURRETS, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, spreadQueue, pingEdgeArrow, queuedToastText, uncommittedCredits, compassName, losingFight, withArticle } from '../hudText';
 import { bearingOf } from '../driveHud';
+import { battleTitle } from '../tabTitle';
 import ViewSwitch from '../../hud/ViewSwitch';
 
 let failures = 0;
@@ -200,6 +201,20 @@ function check(cond: unknown, msg: string) {
     readFileSync(path.join(root, file), 'utf8').split('\n').forEach((line, i) => {
       if (/\b[Aa] (?:\$\{(?!withArticle)|\{[a-z])/.test(line) && !/^\s*(?:\*|\/\/|\/\*)/.test(line)) check(false, `article: ${file}:${i + 1} writes a fixed 'a' before a name: use withArticle(name)`);
     });
+  }
+  // The tab of a battle that was left went on saying 'Paused · Battle', and no such title named the game.
+  const calm = { phase: 'running', isWinner: false, winnerName: null, localDefeated: false, waitingFor: [], paused: false } as unknown as Parameters<typeof battleTitle>[0];
+  for (const [hud, about, says] of [
+    [{}, {}, 'Battle'],
+    [{ paused: true }, {}, 'Paused'],
+    [{ paused: true }, { left: { counted: false } }, 'Battle left'],
+    [{ paused: true }, { left: { counted: true }, alert: 'Base under attack' }, 'Defeat'],
+    [{ waitingFor: ['EAGLE-11'] }, {}, 'Waiting for EAGLE-11'],
+    [{}, { alert: 'Base under attack' }, '(!) Base under attack'],
+    [{ phase: 'finished', isWinner: true }, {}, 'Victory'],
+  ] as const) {
+    const title = battleTitle({ ...calm, ...hud } as typeof calm, { left: null, alert: null, ...about });
+    check(title === `${says} · New World Order Battlefield`, `tab title: ${title}, not ${says}`);
   }
   // With the pointer caught by a unit's view only keys work: whichever view is one key away shows that key.
   for (const pad of [false, true])
