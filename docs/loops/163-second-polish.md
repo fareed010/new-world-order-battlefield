@@ -297,3 +297,6 @@ Prompt: a card that asks for its target does so in red, as if something were wro
 
 ### 210 The war aim, whole
 Prompt: the chosen aim is cut off and says 0% without a reason. Shown whole, with "Starts counting in 2:54".
+
+### 211 A light tank is a tank
+Prompt: the tanks card counts only the heavy ones, 6 of 10. All of them.

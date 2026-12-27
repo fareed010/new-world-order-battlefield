@@ -106,6 +106,9 @@ function counts(c: Crisis, types: readonly UnitTypeId[]): { have: number; coming
 /** Why no more units can be ordered, or null: the match drops what goes beyond the limit. */
 export const armyFull = (c: Crisis, unit: UnitTypeId): string | null => (c.sim.unitRoom(c.nationId, unit) > 0 ? null : `Army full: ${Math.min(MAX_UNITS_PER_SIDE, c.sim.unitsOf(c.nationId))} of ${MAX_UNITS_PER_SIDE}`);
 
+/** What a card counts beside what it orders: what the side began with is in service too. */
+const OF_THE_KIND: Readonly<Record<string, readonly UnitTypeId[]>> = { tanks: ['light_tank'] };
+
 function train(id: string, label: string, chair: number, batch: readonly { unit: UnitTypeId; count: number }[]): CrisisCard {
   const types = batch.map((b) => b.unit);
   const costIn = (c: Crisis) => batch.reduce((n, b) => n + (c.sim.findPlayer(c.nationId)?.techTree.units[b.unit]?.cost ?? 0) * b.count, 0);
@@ -115,7 +118,7 @@ function train(id: string, label: string, chair: number, batch: readonly { unit:
     picture: types[0],
     cost: null,
     line(c) {
-      const { have, coming } = counts(c, types);
+      const { have, coming } = counts(c, [...types, ...(OF_THE_KIND[id] ?? [])]);
       return card.off(c) ?? `${have} in service${coming ? `, ${coming} on the way` : ''}`;
     },
     off(c) {

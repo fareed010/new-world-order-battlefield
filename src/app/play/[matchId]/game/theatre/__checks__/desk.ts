@@ -212,6 +212,19 @@ check(movedShares([25, 25, 25, 25, 0, 0], 0, 1) === null && movedShares([20, 20,
   }
 }
 
+// What is in service on the cards of the Ground Forces and the Navy is all there is in the list beside them.
+for (const side of [0, 1] as const)
+  for (const chair of [CHAIR_GROUND, CHAIR_NAVY]) {
+    const t = table(side, chair);
+    t.run(100);
+    const c = t.crisis();
+    const none = { ...c, view: { ...c.view, purses: c.view.purses.map(() => 90_000) } };
+    const served = CHAIR_DECKS[chair].reduce((n, card) => n + Number(/^(\d+) in service/.exec(card.line(none))?.[1] ?? 0), 0);
+    // A scout car, a transport under way and the carrier have no card.
+    const units = c.own.filter((e) => e.kind === 'unit' && c.sim.getUnitDef(e)?.duty === chair && !['recon_buggy', 'hover_transport', 'carrier'].includes(e.typeId));
+    check(served === units.length && units.length > 0, `${DEF.sides[side].countryId}, chair ${chair}: ${served} in service on the cards, ${units.length} on the ground: ${[...new Set(units.map((e) => e.typeId))].join(', ')}`);
+  }
+
 // The talk: a chair at most every 8 s, everybody at most every 2 s, and no line without words.
 {
   const p = new LinePace();
