@@ -1,5 +1,7 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
+
 import ChairSeal from '@/app/components/icons/ChairSeal';
 import CrisisIcon from '@/app/components/icons/CrisisIcon';
 import { CHAIR_SHORT } from '@/lib/crisis';
@@ -40,6 +42,7 @@ function Armed({ armed, desk, touch }: { armed: NonNullable<CrisisHud['armed']>;
         <HudLabel tone="main" className="min-w-0 flex-1 truncate">
           {armed.label}
         </HudLabel>
+        {armed.withOne && <HudButton label={armed.withOne.text} on={armed.withOne.on} className={`${tall} shrink-0`} onClick={() => desk.toggleWith()} />}
         {armed.count !== null && (
           <>
             <HudButton label="−" aria-label="One less" className={`${tall} ${touch ? 'w-11' : 'w-9'}`} onClick={() => desk.addCount(-1)} />
@@ -61,7 +64,6 @@ function Armed({ armed, desk, touch }: { armed: NonNullable<CrisisHud['armed']>;
           ))}
         </ul>
       )}
-      {armed.withOne && <HudButton label={armed.withOne.text} on={armed.withOne.on} className={`${tall} self-start`} onClick={() => desk.toggleWith()} />}
     </div>
   );
 }
@@ -104,7 +106,19 @@ export function AimStrip({ armed, desk, refused, onChange }: { armed: NonNullabl
  * A chair's screen: its name, who else is in the cabinet, the one best next step, and at most six cards. Holding more than one
  * chair, its tabs change between them.
  */
-export default function ChairDeck({ crisis, desk, touch, narrow = false, folded = false, onChange }: { crisis: CrisisHud; desk: CrisisDesk; touch: boolean; narrow?: boolean; /** A phone while the camera is with a strike: only the lit step. */ folded?: boolean; onChange: () => void }) {
+export default function ChairDeck({ crisis, desk, touch, narrow = false, folded = false, onTall, onChange }: { crisis: CrisisHud; desk: CrisisDesk; touch: boolean; narrow?: boolean; /** A phone while the camera is with a strike: only the lit step. */ folded?: boolean; /** How tall the cards with their heading are (px of the HUD), for a map that keeps clear of them. */ onTall?: (px: number, chairs: number) => void; onChange: () => void }) {
+  const plate = useRef<HTMLDivElement>(null);
+  const chairs = crisis.held.length;
+  const shown = !crisis.gone && crisis.chair !== 0 && !folded;
+  useEffect(() => {
+    const el = plate.current;
+    if (!el || !shown || !onTall) return;
+    const seen = new ResizeObserver(() => onTall(el.offsetHeight, chairs));
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [shown, chairs, onTall]);
+  /** The line of a chosen weapon takes the place of the heading: together they are hardly taller than before, and the map under them stays in sight. */
+  const aiming = crisis.armed !== null && !narrow;
   if (crisis.gone)
     return (
       <section aria-label="Your chair" className={`${PANEL} pointer-events-auto flex w-full flex-col gap-2 p-3`} onClick={onChange}>
@@ -126,13 +140,13 @@ export default function ChairDeck({ crisis, desk, touch, narrow = false, folded 
           {crisis.job}
         </HudNote>
       )}
-      <div className={`${PANEL} flex w-full flex-col gap-1.5 p-1.5`}>
-        <header className="flex min-w-0 items-center gap-2 pl-1.5 short:hidden">
+      <div ref={plate} className={`${PANEL} flex w-full flex-col gap-1.5 p-1.5`}>
+        {!aiming && <header className="flex min-w-0 items-center gap-2 pl-1.5 short:hidden">
           <ChairSeal chair={crisis.chair} size={20} className="text-[var(--cta)]" />
           <h2 className="hud-label min-w-0 flex-1 truncate text-[20px]">{narrow ? (CHAIR_SHORT[crisis.chair] ?? crisis.title) : crisis.title}</h2>
           <CabinetStrip crisis={crisis} touch={touch} onOpen={() => desk.setPanel('cabinet')} />
-        </header>
-        {crisis.held.length > 1 && (
+        </header>}
+        {crisis.held.length > 1 && !aiming && (
           <div role="tablist" aria-label="Your chairs" className="flex gap-0.5 overflow-x-auto">
             {crisis.held.map((chair) => (
               <HudTab key={chair} role="tab" label={CHAIR_SHORT[chair]} chosen={chair === crisis.chair} onClick={() => desk.setChair(chair)} className="shrink-0" />

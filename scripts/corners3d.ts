@@ -11,7 +11,7 @@
  *   lost   the graphics card is taken away on the way in, on a unit, and once more at once; 3D comes back when asked for
  *   small  phones and a small window, for either hand: no button of the battle covers another, is cut short or leaves the screen
  *   crisis a phone on its side in a World Crisis: while a place is chosen every button is on the screen and 60 % of the picture is free
- *   panels a small desktop in a World Crisis: every list shows at least five rows under its heading, and no name of the map is under a plate
+ *   panels a small desktop in a World Crisis: every list shows at least five rows under its heading, no name of the map is under a plate, and the map keeps clear of the deck and stands still while a weapon is chosen
  *   orders the line of Field orders after an attack lost everybody, on a desktop: its words stay wide enough to read
  *   fall   the nation falls while its player rides, with the fire and drive keys held, and the others fight on
  *
@@ -199,6 +199,14 @@ function openList(chair: number, kind: PanelKind): void {
   const desk = (window as { __game?: GameController }).__game?.crisis;
   desk?.setChair(chair);
   if (desk?.openPanel !== kind) desk?.setPanel(kind);
+}
+/** The cards of the chair and the map over them: pixels of the deck that the map does not keep clear of, and how the map stands. */
+function deckAndMap(): { over: number; map: string } {
+  const g = (window as { __game?: GameController }).__game;
+  const title = g?.crisis?.hud()?.title;
+  const deck = [...document.querySelectorAll('[data-hud="wide"] section')].find((s) => s.getAttribute('aria-label') === title)?.lastElementChild?.getBoundingClientRect();
+  if (!g || !deck) return { over: NaN, map: '' };
+  return { over: Math.round(innerHeight - deck.top - (g.cam.insets?.bottom ?? 0)), map: [g.cam.zoom.toFixed(5), Math.round(g.cam.x), Math.round(g.cam.y)].join(' ') };
 }
 /** Plates of the HUD that the names of the map do not know of: they would be written under them. */
 function unkept(): string[] {
@@ -552,8 +560,26 @@ const CASES: Record<string, Case> = {
       await sleep(800);
       await play.click();
       await t.until('the war', (s) => s.drawing && s.tick > 100 && !s.opening, 90_000);
+      const stand = async (what: string): Promise<string> => {
+        const { over, map } = (await t.run(deckAndMap)) as ReturnType<typeof deckAndMap>;
+        said(`panels: ${what}: the deck reaches ${over} px over the room kept for it, the map stands at ${map}`);
+        if (!what.includes('chosen')) check(over <= 0, `${what}: ${over} px of the deck lie on the map of the theatre`);
+        return map;
+      };
+      await sleep(4000);
+      await stand('one chair');
       await t.run(takeChairs, CHAIR_AIR, CHAIR_SPECIAL, CHAIR_DEFENCE, CHAIR_FINANCE);
+      await sleep(3000);
+      await t.run(openList, CHAIR_AIR, 'targets');
+      await sleep(600);
+      const rest = await stand('five chairs');
+      check((await t.run(armCard)) === true, 'the air chair has a weapon to choose');
       await sleep(1500);
+      check((await stand('a weapon chosen')) === rest, 'the map moves when a weapon is chosen');
+      await t.shot('chosen');
+      await t.run(disarmCard);
+      await sleep(1500);
+      check((await stand('put away')) === rest, 'the map moves when the weapon is put away');
       for (const list of [[CHAIR_AIR, 'targets'], [CHAIR_SPECIAL, 'raids'], [CHAIR_DEFENCE, 'bases'], [CHAIR_FINANCE, 'money'], [CHAIR_NAVY, 'lanes'], [CHAIR_AIR, 'stores']] as const) {
         await t.run(openList, ...list);
         await sleep(900);

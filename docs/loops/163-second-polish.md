@@ -74,3 +74,7 @@ Prompt: the war turns on the Strait of Hormuz, and no picture of the map names i
 
 ### 195 No name under a panel
 Prompt: Turkmenistan, Saudi Arabia and the Emirates are written under the panels. The map already keeps off whatever is marked for it; mark the thirteen plates that were not, and let the browser test look for plates without the mark.
+
+### 194 The map keeps clear of the deck
+Prompt: the deck hides the south-east of the map: one's own fleet, and the target that is lit first. Reserve the measured height of the deck from the start. The line of a chosen weapon takes the place of the heading and the chair tabs, so the map
+does not move when one is chosen. The price: the map is about a sixth smaller at 1280x720.

@@ -47,6 +47,7 @@ export default function WideHud({
   offer,
   onNoticeDone,
   onPointerUp,
+  onDeckTall,
   scale,
 }: {
   /** HUD_SCALE for this window. */
@@ -79,6 +80,8 @@ export default function WideHud({
   offer: string | null;
   onNoticeDone: () => void;
   onPointerUp: (e: PointerEvent) => void;
+  /** World Crisis: how tall the cards of the chair are. */
+  onDeckTall: (px: number, chairs: number) => void;
 }) {
   const stacked = useMedia(STACK_QUERY);
   const over = hud.phase === 'finished';
@@ -187,7 +190,7 @@ export default function WideHud({
       {commanding && hud.crisis && ctrl.crisis && (
         <div data-keep className="absolute bottom-3 right-3" style={{ width: DECK_W }}>
           <HudErrorBoundary>
-            <ChairDeck crisis={hud.crisis} desk={ctrl.crisis} touch={touch} onChange={ctrl.refreshHud} />
+            <ChairDeck crisis={hud.crisis} desk={ctrl.crisis} touch={touch} onTall={onDeckTall} onChange={ctrl.refreshHud} />
           </HudErrorBoundary>
         </div>
       )}

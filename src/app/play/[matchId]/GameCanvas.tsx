@@ -72,7 +72,7 @@ import { useBattleWorld } from './useBattleWorld';
 import { useEarthLanding } from './useEarthLanding';
 import type { Insets } from './game/iso';
 import { breakNotices, pendingOffers } from './game/diplomacy';
-import { HUD_INSETS, HUD_SCALE, HUGE_QUERY, LARGE_QUERY, NARROW_QUERY, PHONE_CRISIS_AIMING_INSETS, PHONE_CRISIS_INSETS, PHONE_CRISIS_SIDEWAYS_INSETS, PHONE_INSETS, PHONE_SIDEWAYS_INSETS, STACK_QUERY, TIGHT_QUERY } from './hud/hudLayout';
+import { CHAIR_DECK_H, CHAIR_TABS_H, HUD_GAP, HUD_INSETS, HUD_SCALE, HUGE_QUERY, LARGE_QUERY, NARROW_QUERY, PHONE_CRISIS_AIMING_INSETS, PHONE_CRISIS_INSETS, PHONE_CRISIS_SIDEWAYS_INSETS, PHONE_INSETS, PHONE_SIDEWAYS_INSETS, STACK_QUERY, TIGHT_QUERY } from './hud/hudLayout';
 import { useDiplomacyToasts } from './useDiplomacyToasts';
 import { useMedia } from './useMedia';
 import { useReducedMotion } from '@/app/shell/useReducedMotion';
@@ -192,7 +192,15 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   useEffect(() => {
     ctrl.setRideScale(rideScale);
   }, [ctrl, rideScale]);
-  const wideInsets = useMemo(() => ({ ...HUD_INSETS, top: HUD_INSETS.top * scale, bottom: HUD_INSETS.bottom * scale }), [scale]);
+  /** World Crisis: what is reserved for the cards of the chair; it grows with them and begins anew with another number of chairs. */
+  const [deck, setDeck] = useState({ chairs: 1, px: CHAIR_DECK_H });
+  const deckTall = useCallback((px: number, chairs: number) => {
+    setDeck((d) => {
+      const least = d.chairs === chairs ? d.px : CHAIR_DECK_H + (chairs > 1 ? CHAIR_TABS_H : 0);
+      return d.chairs === chairs && px <= least ? d : { chairs, px: Math.max(least, px) };
+    });
+  }, []);
+  const wideInsets = useMemo(() => ({ ...HUD_INSETS, top: HUD_INSETS.top * scale, bottom: (config.theatre === undefined ? HUD_INSETS.bottom : deck.px + 2 * HUD_GAP) * scale }), [scale, config.theatre, deck.px]);
   const restInsets = !narrow ? wideInsets : config.theatre !== undefined ? (!sideways ? PHONE_CRISIS_INSETS : aimStrip ? PHONE_CRISIS_AIMING_INSETS : PHONE_CRISIS_SIDEWAYS_INSETS) : sideways ? PHONE_SIDEWAYS_INSETS : PHONE_INSETS;
   // Before attach, so the first frame already centres the base in the part of the view the HUD leaves clear.
   useEffect(() => {
@@ -1528,6 +1536,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             aimWarning={placingPowerWarning}
             lesson={lesson}
             offer={firstRide}
+            onDeckTall={deckTall}
             onNoticeDone={() => canvasRef.current?.focus({ preventScroll: true })}
             hud={hud}
             ctrl={ctrl}

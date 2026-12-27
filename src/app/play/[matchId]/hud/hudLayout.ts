@@ -20,6 +20,13 @@ export const MINIMAP_W = 240;
 export const DECK_W = 560;
 /** The top row (funds, alerts, players) and the bottom row (minimap, commands): what the camera keeps clear of. */
 export const HUD_INSETS = { left: 0, right: 0, top: 72, bottom: 172 } as const;
+/**
+ * World Crisis: the height of a chair's cards under a lit step of two lines, and of the tabs over them for whoever holds more chairs.
+ * The map of the theatre keeps clear of the whole deck. The room is reserved from the start and only grows with what is measured, so
+ * that the map stands still while the lit step gets a second line or a weapon is chosen.
+ */
+export const CHAIR_DECK_H = 216;
+export const CHAIR_TABS_H = 42;
 /** The phone HUD: the top row, and the bottom rows with something selected. */
 export const PHONE_INSETS = { left: 0, right: 0, top: 56, bottom: 170 } as const;
 export const PHONE_SIDEWAYS_INSETS = { left: 0, right: 0, top: 56, bottom: 116 } as const;
