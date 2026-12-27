@@ -312,3 +312,6 @@ Prompt: who finds the view too fast or too slow finds it out in a battle, and ca
 
 ### 246 Under attack: whose units?
 Prompt: in World Crisis "Units under attack" speaks for every soldier of the side, and keeps silent about a ship that is hit a second later. Hits follow the rule of the losses. (The number was free: smaller height maps could not be proven right in every browser.)
+
+### 247 An early "Start without sound" counts, without sound
+Prompt: loop 238 kept an early key; an early click on "Start without sound" is still lost, and Enter on it starts with sound. The first script remembers which it was. (The number was free: keeping the building kits did not bring the first picture sooner.)

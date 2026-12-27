@@ -85,7 +85,9 @@ export default function MainMenu() {
     menuSeen.set(true);
   };
   const catchUp = useEffectEvent(() => {
-    if (takeEarlyPress()) enter();
+    const pressed = takeEarlyPress();
+    if (pressed === 'quiet') enterQuietly();
+    else if (pressed === 'sound') enter();
   });
   useEffect(() => {
     if (stage === 'title') catchUp();

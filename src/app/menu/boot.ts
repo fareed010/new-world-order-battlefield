@@ -25,15 +25,15 @@ export function showPictures(nation: MenuNation): void {
   for (const shape of ['wide', 'tall'] as const) document.documentElement.style.setProperty(`--still-${shape}`, stillOf(nation, shape));
 }
 
-/** The title says "press any key" from the first paint, and React listens later: a press in between is kept on the page, for takeEarlyPress. */
-const KEEP_EARLY_PRESS = `var k=function(e){if(document.querySelector('.menu[data-stage="boot"]')&&(e.type==="click"?e.target.closest(".menu-start"):!(e.metaKey||e.ctrlKey||e.altKey||e.key==="Shift"||e.key==="Tab")))h.dataset.menuPressed=""};if(!("menuSeen" in h.dataset)){addEventListener("keydown",k,true);addEventListener("click",k,true)}`;
+/** The title says "press any key" from the first paint, and React listens later: a press in between is kept on the page, for takeEarlyPress. Once "Start without sound" was asked for, no other press turns the sound on. */
+const KEEP_EARLY_PRESS = `var k=function(e){if(document.querySelector('.menu[data-stage="boot"]')&&(e.type==="click"?e.target.closest(".menu-start, [data-quiet]"):!(e.metaKey||e.ctrlKey||e.altKey||e.key==="Shift"||e.key==="Tab"))&&h.dataset.menuPressed!=="quiet")h.dataset.menuPressed=e.target.closest("[data-quiet]")?"quiet":"sound"};if(!("menuSeen" in h.dataset)){addEventListener("keydown",k,true);addEventListener("click",k,true)}`;
 
-/** Whether the title was answered before anything listened. Asked once. */
-export function takeEarlyPress(): boolean {
+/** How the title was answered before anything listened, or null. Asked once. */
+export function takeEarlyPress(): 'sound' | 'quiet' | null {
   const { dataset } = document.documentElement;
-  const pressed = 'menuPressed' in dataset;
+  const pressed = dataset.menuPressed;
   delete dataset.menuPressed;
-  return pressed;
+  return pressed === 'sound' || pressed === 'quiet' ? pressed : null;
 }
 
 /** `menu-seen` skips the title moment; the two pictures are what menu.css shows until React knows the nation; the one the front page needs is fetched ahead of its stylesheet. */
