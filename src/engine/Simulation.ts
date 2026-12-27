@@ -4374,6 +4374,13 @@ export class Simulation {
     }
   }
 
+  /** Within two tiles of an own refinery: where an order onto the refinery ends, for each unit of a group. */
+  private byOwnRefinery(e: Entity): boolean {
+    const p = this.playersById.get(e.ownerId);
+    const near = 2 * S + HALF;
+    return this.st.entities.some((s) => s.kind === 'structure' && s.ownerId === e.ownerId && s.complete && s.hp > 0 && p?.techTree.structures[s.typeId]?.role === 'refinery' && this.distSq(e, s) <= near * near);
+  }
+
   /** Takes the next queued leg, with its own attack-move flag: where to go now, or null when none is left. */
   private nextLeg(e: Entity): TilePos | null {
     const next = e.waypoints.shift();
@@ -4423,7 +4430,8 @@ export class Simulation {
     if (e.resumeHarvest) {
       e.resumeHarvest = false;
       e.order = 'harvest';
-      e.harvestState = e.cargo >= e.cargoCapacity ? 'return' : 'seek';
+      // SIM_VERSION 111: sent to its refinery with part of a load, it delivers that first.
+      e.harvestState = e.cargo >= e.cargoCapacity || (e.cargo > 0 && this.byOwnRefinery(e)) ? 'return' : 'seek';
     } else {
       e.order = 'idle';
     }

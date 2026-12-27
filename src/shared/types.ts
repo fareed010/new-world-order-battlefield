@@ -404,7 +404,8 @@ export const PARKED_HOLD_MS = 45_000;
  *     submarines (RUN_OP sonar); launchers come with the reserves of Iran. Other matches play as before.
  * 111: (loops 165-172) eight faults found by attacking the rules: a Naval Yard never shuts its own ships in; a unit does not
  *     choose a target by itself that is a long way round; a
- *     MOVE queued during an attack, a capture or boarding comes after it.
+ *     MOVE queued during an attack, a capture or boarding comes after it; a harvester sent
+ *     to its refinery with part of a load delivers it.
  */
 export const SIM_VERSION = 111;
 

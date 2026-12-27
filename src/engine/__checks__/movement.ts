@@ -33,12 +33,15 @@
  *   destroys it and walks on to its goal; a plain MOVE still walks past without firing.
  * Loop 167 (SIM_VERSION 111):
  * - a MOVE queued (Shift) during an explicit attack, a capture or boarding is carried out after it, in place of it before.
+ * Loop 168 (SIM_VERSION 111):
+ * - a harvester sent onto its refinery with part of a load delivers it (it drove back to dig, and paid 20 s later).
  */
 
 import type { GameCommand, MatchConfig } from '@/shared/types';
 import { Simulation } from '../Simulation';
 import { AIController } from '../ai/AIController';
 import { AI_DIFFICULTIES } from '@/config/ai';
+import { refinerySpot, structureSpot } from '../placementHint';
 import { Terrain, isTerrainNavigable, isTerrainPassable, type Entity, type PlayerState } from '../types';
 import { SUBTILES_PER_TILE } from '@/config/units';
 
@@ -416,6 +419,31 @@ function checkQueueAfterOrder(): void {
   if (rifle.transportId !== boat.id || queuedWays(rifle) !== 0 || order(rifle) !== 'idle') fail('with a way queued, the rifleman never got aboard, or kept the way there');
 }
 
+/** A harvester with part of a load, sent by hand: onto its refinery it delivers, elsewhere it goes on digging. */
+function checkPartLoadDelivered(): void {
+  for (const home of [true, false]) {
+    const { sim, step, ents } = make('usa');
+    const a = sim.getPlayer('A');
+    const yard = ents.find((e) => e.ownerId === 'A' && e.kind === 'structure')!;
+    a.credits = 10_000;
+    const place = (sim as unknown as SimPrivate).placeStructure.bind(sim);
+    const power = structureSpot(sim, 'A', 'power_plant') ?? fail('no place for a Power Plant');
+    place(a, a.techTree.structures.power_plant, power.x, power.y, true);
+    const at = refinerySpot(sim, 'A', 'refinery') ?? fail('no place for a refinery');
+    const ref = place(a, a.techTree.structures.refinery, at.x, at.y, true);
+    const harvester = sim.state.entities.find((e) => e.ownerId === 'A' && e.cargoCapacity > 0) ?? fail('no free harvester');
+    for (let i = 0; i < 2000 && harvester.cargo < harvester.cargoCapacity >> 1; i++) step();
+    const load = harvester.cargo;
+    if (load === 0 || load >= harvester.cargoCapacity) fail(`setup: the harvester carries ${load}`);
+    const c = home ? { x: Math.floor(ref.x / S) + 1, y: Math.floor(ref.y / S) + 1 } : { x: Math.floor(yard.x / S) + 1, y: Math.floor(yard.y / S) + 5 };
+    const before = a.creditsHarvested;
+    step([{ type: 'MOVE', playerId: 'A', unitIds: [harvester.id], target: c }]);
+    for (let i = 0; i < 2000 && a.creditsHarvested === before && harvester.cargo <= load; i++) step();
+    if (home && a.creditsHarvested === before) fail(`a harvester sent to its refinery with ${load} of ${harvester.cargoCapacity} went back to dig without delivering`);
+    if (!home && harvester.cargo <= load) fail('a harvester sent elsewhere with part of a load did not go on digging');
+  }
+}
+
 /** A water tile whose nearest land is 5-6 tiles away, with a straight 12-tile land line from that bank. */
 function shoreSpot(sim: Simulation): { wx: number; wy: number; bx: number; by: number; dx: number; dy: number } {
   const st = sim.state;
@@ -788,6 +816,7 @@ export function checkMovement(): void {
   checkNavalYardPushOut();
   checkQueueDuringAttackMove();
   checkQueueAfterOrder();
+  checkPartLoadDelivered();
   checkAttackMovePastShip();
   checkAIUnreachableTarget();
   checkWarheads();

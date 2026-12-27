@@ -192,3 +192,6 @@ Prompt: an idle buggy that sees an enemy across a river drives 197 tiles in a mi
 
 ### 167 Shift + click waits its turn
 Prompt: a move queued after an attack, a capture or a boarding ends it at once. It waits until the first order is carried out.
+
+### 168 A half-full harvester unloads
+Prompt: a harvester ordered to the refinery with half a load turns round and goes back to dig. The order holds: it delivers first.
