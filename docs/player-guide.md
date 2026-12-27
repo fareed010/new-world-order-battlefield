@@ -402,6 +402,10 @@ ground it is an attack-move (armed units fight what they meet on the way), on an
 the ground deselects. Tapping the ground on touch is an attack-move too. The tables below are the classic controls
 ("a build card" is the unit's card in the Build panel, bottom right; in a small window the **Build** button opens it), then what Simple controls change.
 
+How the view turns while you ride a unit is set under `/settings`, Controls: **Look speed** (25% to 300%) and **Invert look** (push forward
+to look down) hold for the mouse, a finger and a gamepad alike. **Full screen** is under Graphics there and in the battle's menu, where the
+browser has it (an iPhone does not). In Chrome and Edge a short Esc still belongs to the battle; hold it to leave the full screen.
+
 | Key | Action |
 |---|---|
 | Q | Select all combat units |
@@ -583,4 +587,4 @@ beside what it can do. The view buttons (**Globe**, **Cmd**, **3rd**, **1st**) s
 | Chat / Ping | Online only: open the chat (tap the channel to switch); ping a spot for your side |
 | Build | Opens the build cards over the lower half of the screen (the right half when the phone is sideways), with **Repair** and **Sell**. It closes when you pick a structure, so you can see where to place it |
 | Move / Attack / Stop / Deploy | Orders for the selected units: move without fighting, attack-move, hold position, unpack an MCV |
-| Menu | Sound, all controls, game speed (skirmish), graphics, damage numbers, which thumb fires (left-handed: the stick, the build button and the fire button change sides) and leaving the match |
+| Menu | Sound, all controls, game speed (skirmish), graphics, full screen, damage numbers, which thumb fires (left-handed: the stick, the build button and the fire button change sides) and leaving the match |

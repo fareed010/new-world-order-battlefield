@@ -10,6 +10,7 @@ import type { EntityId, PlayerId, TilePos } from '@/shared/types';
 import type { BattleView } from '../game3d/BattleView';
 import { PX_PER_TILE } from '../game3d/commandCamera';
 import { getAudio } from '@/app/audio/engine';
+import { lookBy } from '@/lib/lookSettings';
 import { bearingOf } from './driveHud';
 import { DECK_PAD, PadReader, curve, type DeckPadAct } from './gamepad';
 import { hullLow, sightOf } from './gunHud';
@@ -1212,7 +1213,7 @@ export class ViewControl {
     }
     const grip = p.sighted.entity ? PAD_GRIP : 1;
     const k = dt * this.sightTurn(p) * grip;
-    p.turn(curve(pad.look.x) * PAD_TURN.yaw * k, -curve(pad.look.y) * PAD_TURN.pitch * k);
+    p.turn(...lookBy(curve(pad.look.x) * PAD_TURN.yaw * k, -curve(pad.look.y) * PAD_TURN.pitch * k));
     p.trigger = pad.turned('fire') ?? p.trigger;
     const sight = pad.turned('sight');
     if (sight) this.learn('sight');
@@ -1469,7 +1470,7 @@ export class ViewControl {
     if (this.suspended || this.fallen) return true;
     this.lookedMs = performance.now();
     const k = MOUSE_TURN * this.sightTurn(p);
-    p.turn(ev.movementX * k, -ev.movementY * k);
+    p.turn(...lookBy(ev.movementX * k, -ev.movementY * k));
     return true;
   }
 
@@ -1554,7 +1555,7 @@ export class ViewControl {
       if (ev.type === 'touchstart') this.look ??= { id: t.identifier, x: t.clientX, y: t.clientY };
       else if (t.identifier === this.look?.id) {
         const k = TOUCH_TURN * this.sightTurn(p);
-        p.turn((t.clientX - this.look.x) * k, -(t.clientY - this.look.y) * k);
+        p.turn(...lookBy((t.clientX - this.look.x) * k, -(t.clientY - this.look.y) * k));
         this.look.x = t.clientX;
         this.look.y = t.clientY;
       }

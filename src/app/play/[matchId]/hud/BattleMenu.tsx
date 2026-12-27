@@ -5,6 +5,7 @@ import AudioSettingsButton from '@/app/audio/AudioSettingsButton';
 import { useSteering } from '@/app/menu/useSteering';
 import { SKIRMISH_SPEEDS_PCT } from '@/engine/LockstepLoop';
 import { leftHanded } from '@/lib/leftHanded';
+import { fullScreen } from '@/app/shell/fullScreen';
 import type { HudSnapshot } from '../game/controller';
 import { PAD } from '../game/gamepad';
 import { GRAPHICS_CHOICES, GRAPHICS_LABEL, damageNumbers, graphics } from '../game/graphics';
@@ -38,6 +39,7 @@ export default function BattleMenu({
   const picture = useSyncExternalStore(graphics.subscribe, graphics.get, () => graphics.initial);
   const numbers = useSyncExternalStore(damageNumbers.subscribe, damageNumbers.get, () => damageNumbers.initial);
   const left = useSyncExternalStore(leftHanded.subscribe, leftHanded.get, () => leftHanded.initial);
+  const whole = useSyncExternalStore(fullScreen.subscribe, fullScreen.get, fullScreen.initial);
   const root = useRef<HTMLDivElement>(null);
   const close = useEffectEvent(onClose);
   useEffect(() => {
@@ -93,6 +95,15 @@ export default function BattleMenu({
           ))}
         </div>
       </div>
+      {whole !== null && (
+        <div role="group" aria-labelledby="whole-label" className="mt-1.5 flex items-center gap-0.5">
+          <HudFact id="whole-label" className="flex-1">
+            Full screen
+          </HudFact>
+          <HudTab label="Off" chosen={!whole} onClick={() => void fullScreen.set(false)} />
+          <HudTab label="On" chosen={whole} onClick={() => void fullScreen.set(true)} />
+        </div>
+      )}
       <div role="group" aria-labelledby="numbers-label" className="mt-1.5 flex items-center gap-0.5" title="Numbers over what you hit while riding a unit">
         <HudFact id="numbers-label" className="flex-1">
           Damage numbers

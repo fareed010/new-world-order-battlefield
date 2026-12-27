@@ -7,6 +7,7 @@ import { resetProfile, saveProfile, PROFILE_KEY } from '@/lib/profile';
 import { clearHistory, finishedCount, HISTORY_KEY, NEWCOMER_MATCHES } from '@/lib/history';
 import { simpleControls, simpleControlsOn } from '@/lib/simpleControls';
 import { leftHanded } from '@/lib/leftHanded';
+import { LOOK_SPEEDS, invertLook, lookSpeed, type LookSpeed } from '@/lib/lookSettings';
 import { GA_ID, usageStats } from '@/lib/usageStats';
 import { fieldOrders, fieldOrdersOn } from '@/lib/fieldOrders';
 import { clearContacts, CONTACTS_KEY } from '@/lib/contacts';
@@ -21,6 +22,7 @@ import { useHistory, useProfile } from '@/app/identity/useProfile';
 import ConfirmDialog from '@/app/lobby/ui/ConfirmDialog';
 import { Choice, Level, Order, Toggle } from '@/app/menu/controls';
 import { usePart } from '@/app/menu/parts';
+import { fullScreen } from '@/app/shell/fullScreen';
 import { showToast } from '@/app/toasts/toastStore';
 import { GRAPHICS_CHOICES, damageNumbers, graphics, type GraphicsChoice } from '@/app/play/[matchId]/game/graphics';
 import { Column, KEYS, TOUCH, flatRows, mouseRows } from '@/app/play/[matchId]/ControlsCard';
@@ -79,8 +81,10 @@ const GRAPHICS_NOTE: Record<GraphicsChoice, string> = {
 function Graphics() {
   const choice = useSyncExternalStore(graphics.subscribe, graphics.get, () => graphics.initial);
   const { reducedMotion } = useProfile().prefs;
+  const whole = useSyncExternalStore(fullScreen.subscribe, fullScreen.get, fullScreen.initial);
   return (
     <div className="menu-options">
+      {whole !== null && <Toggle id="pref-full-screen" label="Full screen" note="Also in the battle's menu" value={whole} onChange={(v) => void fullScreen.set(v)} />}
       <Choice<GraphicsChoice>
         id="pref-graphics"
         label="Picture quality"
@@ -129,9 +133,22 @@ function Controls() {
   const mac = useIsMac();
   const left = useSyncExternalStore(leftHanded.subscribe, leftHanded.get, () => leftHanded.initial);
   const picture = useSyncExternalStore(graphics.subscribe, graphics.get, () => graphics.initial);
+  const speed = useSyncExternalStore(lookSpeed.subscribe, lookSpeed.get, () => lookSpeed.initial);
+  const inverted = useSyncExternalStore(invertLook.subscribe, invertLook.get, () => invertLook.initial);
   const listed = (rows: Parameters<typeof flatRows>[0]) => (picture === '2d' ? flatRows(rows) : rows);
   return (
     <>
+      <div className="menu-options">
+        <Choice<LookSpeed>
+          id="pref-look-speed"
+          label="Look speed"
+          note="On a unit: mouse, finger and gamepad"
+          value={speed}
+          options={LOOK_SPEEDS.map((value) => ({ value, label: `${value}%` }))}
+          onChange={(v) => lookSpeed.set(v)}
+        />
+        <Toggle id="pref-invert-look" label="Invert look" note="Push forward to look down, as in an aircraft" value={inverted} onChange={(v) => invertLook.set(v)} />
+      </div>
       <div className="hidden any-pointer-coarse:block">
         <div className="menu-options">
           <Toggle id="pref-left-handed" label="Left-handed" note="On a touch screen: fire with the left thumb, drive with the right" value={left} onChange={(v) => leftHanded.set(v)} />

@@ -93,3 +93,6 @@ Prompt: a parked tank is half below the picture when one gets in. The camera too
 
 ### 234 Custom battle shows that there is more
 Prompt: three settings lie below the fold, among them the number of enemies, and nothing says so. The empty plate of a random map is half as high, and every menu panel with more to scroll says "More below".
+
+### 235 Look speed, inverted look, full screen
+Prompt: the turning speed is one constant for every mouse. A level from 25% to 300% and a switch for inverted look, the same for mouse, finger and gamepad, and full screen where the browser has it.
