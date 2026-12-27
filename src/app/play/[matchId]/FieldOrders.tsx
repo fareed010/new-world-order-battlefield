@@ -90,11 +90,20 @@ export const REPEAT_WHY = 'Repeat: every War Factory keeps building it while the
 export const ATTACK_UNDERWAY_WHY = 'Your army is on its way in. Keep training: new units follow it while it gathers, later ones join the next attack.';
 /** From this share of the advised strength on, the money goes into the building that trains the nation's best unit: tanks one after another would never leave enough for it. */
 const SAVE_FROM_SHARE = 0.35;
-export function savingText(name: string, cost: number, credits: number, order = `Build ${withArticle(name)}`, brief = false): string {
+export function savingText(name: string, cost: number, credits: number, order = `Build ${withArticle(name)}`, brief = false, wait: number | null = null): string {
+  // The money comes in loads: with the reckoned time up, the last of it is with the harvester that comes home next.
+  const load = wait !== null && wait <= NEXT_LOAD_S;
+  const soon = wait === null ? '' : waitText(wait);
   // A phone's line stands beside a button: the price is what must not be cut off.
-  if (brief && credits < cost) return `${name}: $${Math.floor(credits).toLocaleString('en-US')} / $${cost.toLocaleString('en-US')}`;
-  return credits < cost ? `Save for ${withArticle(name)}: $${Math.floor(credits).toLocaleString('en-US')} of $${cost.toLocaleString('en-US')}` : order;
+  if (brief && credits < cost) return `${name}${load ? ', next ore' : soon && ` in ${soon}`}: $${Math.floor(credits).toLocaleString('en-US')} / $${cost.toLocaleString('en-US')}`;
+  return credits < cost ? `Save for ${withArticle(name)}: $${Math.floor(credits).toLocaleString('en-US')} of $${cost.toLocaleString('en-US')}${load ? ', with the next load of ore' : soon && `, about ${soon}`}` : order;
 }
+/** Seconds as a player counts them: in fives, and in minutes from a minute and a half on. */
+export function waitText(seconds: number): string {
+  return seconds >= 90 ? `${Math.round(seconds / 60)} min` : `${Math.max(5, Math.ceil(seconds / 5) * 5)} s`;
+}
+/** Less than this (seconds) is no time to name: see savingText. */
+const NEXT_LOAD_S = 5;
 /** Widest letter (px) of the phone's line on average. */
 const PHONE_LETTER = 7;
 /** Name and price of a phone's saving line take a line each, and neither may be cut: with less room than this the button goes below. */
@@ -634,10 +643,16 @@ export default function FieldOrders({
     const b = structures.find((x) => x.id === stepStructure(i));
     return b && powerFirst(b.id) ? `Build a Power Plant: ${withArticle(b.name)} needs ${-b.power} power` : null;
   };
+  // Harvesters bring the money in loads, so the bank stands still between two of them: the wait is counted down from the last one.
+  const [bank, setBank] = useState({ credits, since: elapsedSeconds });
+  if (bank.credits !== credits) setBank({ credits, since: elapsedSeconds });
+  /** About how long (seconds) until `cost` is there, what the queues still take included; null without an income. */
+  const secondsTo = (cost: number) =>
+    incomePerMin ? Math.max(0, ((cost - uncommittedCredits(credits, units)) * 60) / incomePerMin - (elapsedSeconds - bank.since)) : null;
   /** ...and while the money for it is still coming in. */
   const stepSaveText = (i: number) => {
     const b = noYard ? null : short(structures.find((x) => x.id === stepStructure(i)));
-    return b && savingText(b.name, b.cost, credits, undefined, brief);
+    return b && savingText(b.name, b.cost, credits, undefined, brief, secondsTo(b.cost));
   };
   const stepBuild = (i: number) => (noYard ? null : (powerFirst(stepStructure(i)) ?? buildable(stepStructure(i))));
   // After the checklist: the next build goal (Tech Center, Superweapon Site, a second Refinery).
@@ -735,6 +750,7 @@ export default function FieldOrders({
               ? `Build a Power Plant: ${withArticle(lateButton.name)} needs ${-lateButton.power} power`
               : `Build ${withArticle(savingFor.name)}, then ${withArticle(lateButton.name)}`,
           brief,
+          secondsTo(savingFor.cost),
         )
       : null;
   /** Money that no queued unit waits for. */
@@ -940,7 +956,7 @@ export default function FieldOrders({
   const yardShort = mcvHeld && mcvJob ? waitingForText(mcvHeld, mcvJob) : null;
   const mcvPrice = noYard && mcv === 'none' && canBuildMcv ? units.find((u) => u.id === MCV_UNIT_ID && u.permitted && !u.available && u.reason === 'Insufficient funds')?.cost : undefined;
   const yardOrder = yardShort ? { short: yardShort, long: `No Construction Yard: nothing new can be built. ${advice}` } : noYardOrder(mcv, canBuildMcv, touch, force > 0 && !armyHeld, owned('war_factory') > 0);
-  if (mcvPrice !== undefined) yardOrder.short = savingText('MCV', mcvPrice, credits, undefined, brief);
+  if (mcvPrice !== undefined) yardOrder.short = savingText('MCV', mcvPrice, credits, undefined, brief, secondsTo(mcvPrice));
   const deploy = yardOrder.long;
   /** A step's line: another seat's step says who it waits for. */
   const stepText = (i: number) => {
@@ -1327,7 +1343,7 @@ export default function FieldOrders({
     if (building('naval_yard')) return 'Naval Yard under construction…';
     if (warship && shipsWanted > 0) return `train ${shipsWanted} ${pluralUnit(warship.name, shipsWanted)}`;
     if (shipsQueued > 0) return `${shipsQueued} on the way`;
-    if (shipsSave) return brief ? savingText(shipsSave.name, shipsSave.cost, credits, undefined, true) : savingText(shipsSave.name, shipsSave.cost, credits).replace(/^./, (c) => c.toLowerCase());
+    if (shipsSave) return brief ? savingText(shipsSave.name, shipsSave.cost, credits, undefined, true, secondsTo(shipsSave.cost)) : savingText(shipsSave.name, shipsSave.cost, credits, undefined, false, secondsTo(shipsSave.cost)).replace(/^./, (c) => c.toLowerCase());
     if (shipsBuild) return shipsBuild === 'missile_emplacement' ? 'build a Missile Emplacement by the shore' : 'build a Naval Yard to answer them';
     return 'keep your army off the shore';
   };

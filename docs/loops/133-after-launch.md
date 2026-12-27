@@ -124,3 +124,7 @@ behind the buttons. On a unit only the building that waits is named, and where t
 ### 160 No more "strength 24"
 Prompt: "Build up to strength 24, then attack" and "Attack (6/24)" count in something the game never explains. Follow the advice on what to train until the force is large enough, and say that: "Train about 13 more Light Tanks, then attack",
 "Attack early". The E key and the player's guide say the same. The measured stand-in plays as before.
+
+### 161 How long is the wait
+Prompt: "Save for an Ore Refinery: $819 of $1,760" stands still for a quarter of a minute, as harvesters bring the money in loads. Say about how long, count down between the loads, and once the time is up say that it comes with the next load.
+A bright "Scout the enemy" for the wait was built and taken out again: the stand-in won 113 of 160 battles with it and 119 without. That may be chance, but nothing showed that it helps.

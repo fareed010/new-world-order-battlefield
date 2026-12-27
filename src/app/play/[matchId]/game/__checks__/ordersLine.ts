@@ -5,7 +5,7 @@
  * - A building the line names has its button there as soon as the money for it is banked.
  * - With money that nothing waits for and a building that trains, there is always something bright to press.
  */
-import FieldOrders, { IDLE_CREDITS, savingRoom, savingText } from '../../FieldOrders';
+import FieldOrders, { IDLE_CREDITS, savingRoom, savingText, waitText } from '../../FieldOrders';
 import { BASE_STRUCTURES, type StructureDefinition } from '@/config/structures';
 import { BASE_UNITS, type UnitDefinition } from '@/config/units';
 import { leadUnitOf } from '@/config/leadUnits';
@@ -220,6 +220,25 @@ const usa = { leadUnit: leadUnitOf('usa'), attackArmyCount: 25, attackArmyStreng
   check(/Build an Ore Refinery/.test(paid.line) && paid.shown.length === 1, `the opening with the money: ${paid.line}`);
   const army = start({ owned: { ...OPENING, refinery: 1, radar: 0 }, credits: 1500, queued: 5, more: { elapsedSeconds: 120, armyCount: 1 } });
   check(new Set(army.shown).size === army.shown.length, `five tanks queued, the same button twice: ${army.shown.join(', ')}`);
+}
+
+// 'Save for an Ore Refinery: $819 of $1,760' stood still for a quarter of a minute, without a word on how long.
+{
+  const after5 = { owned: { ...OPENING, refinery: 1, radar: 0 }, credits: 819, more: { elapsedSeconds: 200, armyCount: 5, attackArmyCount: 7, attackArmyStrength: 7, enemyDefences: null, incomePerMin: 2000 } };
+  const panel = new Panel(FieldOrders as (p: never) => unknown, false);
+  const at = (elapsedSeconds: number, more: Record<string, unknown> = {}, credits = 819) => {
+    panel.look(props({ ...after5, credits, more: { ...after5.more, elapsedSeconds, ...more } }));
+    return panel.line;
+  };
+  const cost = STRUCTURES.refinery.cost;
+  const left = ((cost - 819) * 60) / 2000;
+  const first = at(200);
+  check(first.includes(`$819 of $${cost.toLocaleString('en-US')}, about ${waitText(left)}`), `saving: ${first}`);
+  check(at(210).includes(`about ${waitText(left - 10)}`), `the wait does not count down while no harvester unloads: ${at(210)}`);
+  // Seen in the game: $819 of $880 said 'about 5 s' for ten seconds and more, until a harvester came home.
+  check(/next load of ore/.test(at(210 + left)) && !/about \d/.test(panel.line), `the wait is over and nothing came, yet it promises seconds: ${panel.line}`);
+  check(at(211, {}, 1319).includes(`about ${waitText(((cost - 1319) * 60) / 2000)}`), `a load of ore does not shorten the wait: ${panel.line}`);
+  check(!/about/.test(at(215, { incomePerMin: null })), `a wait is promised without an income: ${panel.line}`);
 }
 
 // Every state, by what it is made of.
