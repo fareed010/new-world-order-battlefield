@@ -309,3 +309,6 @@ Prompt: Finance and Intelligence have a decision of their own less than half of 
 
 ### 242 The look speed in the battle
 Prompt: who finds the view too fast or too slow finds it out in a battle, and can change it only in the settings. A row in the battle's menu, in effect at once. (The number was free: models made ahead of the battle gained nothing once 241 was in.)
+
+### 246 Under attack: whose units?
+Prompt: in World Crisis "Units under attack" speaks for every soldier of the side, and keeps silent about a ship that is hit a second later. Hits follow the rule of the losses. (The number was free: smaller height maps could not be proven right in every browser.)

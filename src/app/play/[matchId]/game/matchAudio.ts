@@ -93,7 +93,7 @@ interface SeenUnit {
   audible: boolean;
   /** For the notice of a loss in a World Crisis. */
   name?: string;
-  /** Its loss is worth a notice: in a World Crisis a ship, a launcher, or what the own chair commands. */
+  /** A blow to it, and its loss, are worth a notice: in a World Crisis a ship, a launcher, or what the own chair commands. */
   dear: boolean;
   harvestState: string;
   /** Carries ore (cargoCapacity > 0): its loss gets the 'harvester_lost' line. */
@@ -354,7 +354,7 @@ export class MatchAudio {
   private majorAtMs = -Infinity;
   /** Last 'ally_attack' per allied nation (throttle). */
   private allyAttackAtMs = new Map<PlayerId, number>();
-  /** Last time an own non-harvester unit lost hp. */
+  /** Last time an own non-harvester unit whose blows are told lost hp. */
   private unitHitAtMs = -Infinity;
   /** Own harvesters with no ore to go to: the tick the stall began (-1 once alerted for this stall). */
   private harvesterIdleSince = new Map<number, number>();
@@ -619,6 +619,7 @@ export class MatchAudio {
     const roles = seatRoles(sim, this.localSeatId);
     const crisisView = sim.config.theatre ? { sim, view: { def: getTheatre(sim.config.theatre) } } : null;
     const kept = sim.config.theatre ? new Set(Object.entries(HOMES).flatMap(([chair, types]) => (Number(chair) & roles ? types : []))) : null;
+    const dear = (e: Entity) => !sim.config.theatre || e.naval || STRIKE_TYPES.includes(e.typeId) || (unitDutyOf(sim, e) & roles) !== 0;
     let harvesterHit = false;
     /** Where the latest hit landed (subtile centre), for the visual alert. */
     let hitAt: { x: number; y: number } | null = null;
@@ -647,7 +648,7 @@ export class MatchAudio {
         if (e.transportId !== null) continue;
         const air = e.layer === 'air';
         const audible = mine || tileVisible(e.x, e.y);
-        units.set(e.id, { ownerId: e.ownerId, rank: e.rank, x: e.x, y: e.y, air, audible, harvestState: e.harvestState, harvester: e.cargoCapacity > 0, cargo: e.cargo, targetId: e.targetId, name: sim.config.theatre ? sim.getUnitDef(e)?.name : undefined, dear: !sim.config.theatre || e.naval || STRIKE_TYPES.includes(e.typeId) || (unitDutyOf(sim, e) & roles) !== 0 });
+        units.set(e.id, { ownerId: e.ownerId, rank: e.rank, x: e.x, y: e.y, air, audible, harvestState: e.harvestState, harvester: e.cargoCapacity > 0, cargo: e.cargo, targetId: e.targetId, name: sim.config.theatre ? sim.getUnitDef(e)?.name : undefined, dear: dear(e) });
         if (me && !allied(e.ownerId) && e.ownerId !== NEUTRAL_OWNER_ID && e.cargoCapacity === 0 && tileVisible(e.x, e.y)) {
           const def = sim.getUnitDef(e);
           if (def?.weapon && e.typeId !== MCV_UNIT_ID) hostiles.push({ x: e.x, y: e.y, ownerId: e.ownerId });
@@ -678,8 +679,10 @@ export class MatchAudio {
             harvesterAt = { x: e.x, y: e.y };
           } else if (before !== undefined && e.hp < before) {
             ownUnitHit = true;
-            ownChairUnitHit ||= (unitDutyOf(sim, e) & roles) !== 0;
-            unitHitAt = { x: e.x, y: e.y };
+            if (dear(e)) {
+              ownChairUnitHit ||= (unitDutyOf(sim, e) & roles) !== 0;
+              unitHitAt = { x: e.x, y: e.y };
+            }
           }
           // A harvester that keeps finding no ore (seek -> waiting, empty) is stalled: walled in by its
           // own buildings, or the ore it can reach is used up.
@@ -1118,13 +1121,13 @@ export class MatchAudio {
     }
     this.threatCount = threat;
     // Own combat units taking fire away from the base (the first hit after a quiet spell).
-    if (!first && ownUnitHit) {
+    if (!first && unitHitAt) {
       if (nowMs - this.unitHitAtMs >= UNITS_HIT_QUIET_MS) {
-        this.alert('units_attack', unitHitAt?.x ?? null, unitHitAt?.y ?? null, nowMs, undefined, 1, ownStructureHit || !this.raises(nowMs, 0, ownChairUnitHit));
+        this.alert('units_attack', unitHitAt.x, unitHitAt.y, nowMs, undefined, 1, ownStructureHit || !this.raises(nowMs, 0, ownChairUnitHit));
       }
       this.unitHitAtMs = nowMs;
-      this.heat += HEAT.hit;
     }
+    if (!first && ownUnitHit) this.heat += HEAT.hit;
     if (!first && harvesterHit) {
       this.alert('harvester_attack', harvesterAt?.x ?? null, harvesterAt?.y ?? null, nowMs);
     }

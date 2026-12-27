@@ -627,6 +627,18 @@ for (const credited of [true, false]) {
   // They come on ships: this one has landed.
   soldier.transportId = null;
   turn(() => undefined);
+  // Under fire the same units are news as when they are lost; what is not told keeps nothing else quiet, on the screen or in the ear.
+  const under = (e: Entity, restMs = 100_000) => {
+    ms += restMs;
+    const before = a.alerts.filter((q) => q.kind === 'units_attack').map((q) => q.atMs).join();
+    const sounds = turn(() => (e.hp -= 1));
+    return { told: a.alerts.filter((q) => q.kind === 'units_attack').map((q) => q.atMs).join() !== before, alarm: sounds.includes('alarm') };
+  };
+  const vessel = unitOf((e) => e.naval);
+  const shot = under(soldier);
+  check(!shot.told && !shot.alarm, `the Navy hears that a soldier is under fire: ${JSON.stringify(shot)}`);
+  const struck = under(vessel, 1000);
+  check(struck.told && struck.alarm, `a ship under fire a second after a soldier: ${JSON.stringify(struck)}`);
   const foot = fall(soldier);
   check(foot.told === '' && !foot.voice, `the Navy hears of a soldier: "${foot.told}"`);
   const ship = fall(unitOf((e) => e.naval));
