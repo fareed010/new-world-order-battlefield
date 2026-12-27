@@ -47,6 +47,7 @@ import {
 } from '../model';
 import { ROLE_JOBS } from '../room/roleCopy';
 import { UNREADY_FIRST } from '../errors';
+import { TOO_MANY_BATTLES } from '@/shared/types';
 import { parseTeam } from '@/lib/invite';
 import { teamNation } from '@/lib/quickPlay';
 import { BASE_STRUCTURES } from '@/config/structures';
@@ -582,6 +583,11 @@ for (let seats = 1; seats <= 4; seats++) {
   const src = (f: string) => readFileSync(path.join(__dirname, '..', f), 'utf8');
   check((src('ui/Sheet.tsx').match(/if \(e\.target !== e\.currentTarget\) return;/g) ?? []).length === 2, 'Sheet: a dialog inside it does not close it');
   check(!/addAiOpponent/.test(src('room/InviteSheet.tsx')), 'InviteSheet: inviting never adds the AI itself (Ready up would then start without the friend)');
+}
+
+{
+  const p = placeError({ type: 'ERROR', code: 'RATE_LIMITED', message: `${TOO_MANY_BATTLES}: wait for one to end` }, { kind: 'ready', at: 0 });
+  check(p.anchor === 'ready' && /network/.test(p.copy.body) && !/few seconds/.test(p.copy.body), 'too many battles from one network: said at Ready, not as "slow down"');
 }
 
 // --- Redesign step 5: 'The match is already starting' was shown to a ready player changing roles -----

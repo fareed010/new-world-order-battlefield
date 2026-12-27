@@ -2,7 +2,7 @@
  * Player-facing copy for every relay error code, and where each error is shown
  * (docs/lobby-redesign.md section 8). Pure TS: no React, no DOM.
  */
-import type { ErrorCode, ErrorMsg } from '@/shared/types';
+import { TOO_MANY_BATTLES, type ErrorCode, type ErrorMsg } from '@/shared/types';
 
 export type Placement = 'inline' | 'toast' | 'screen';
 export type ErrorActionKind = 'retry' | 'reload' | 'home' | 'focus-board' | 'dismiss';
@@ -210,6 +210,8 @@ export const UNREADY_FIRST = 'Un-ready before';
 export function placeError(err: ErrorMsg, last: LastAction | null, ctx: ErrorContext = {}): { copy: ErrorCopy; anchor: string | null } {
   let copy = fill(ERROR_COPY[err.code] ?? something, ctx);
   if (err.code === 'RATE_LIMITED' && last?.kind === 'chat') copy = { ...copy, body: 'Wait a few seconds before sending again.' };
+  if (err.code === 'RATE_LIMITED' && err.message.startsWith(TOO_MANY_BATTLES))
+    copy = { ...copy, title: 'Too many battles here', body: 'Your network has as many battles running as it may. Press Ready again when one of them has ended.' };
   if (err.code === 'NOT_ENOUGH_NATIONS' && ctx.host)
     copy = { ...copy, body: `At least ${ctx.minNations ?? 2} nations must be in the battle: add an AI nation (Add AI & deploy) or invite a friend.` };
   // The relay refuses nation, role and partner changes from a ready seat with the code it also uses for a

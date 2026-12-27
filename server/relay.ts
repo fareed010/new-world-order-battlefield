@@ -51,7 +51,7 @@ import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { SOCKET_OPEN, type RelaySocket } from './socket';
 import { fieldsOf, isWhole, oneOf, parseInbound, textOf, type Inbound, type InboundOf } from './inbound';
 import { SeatBook, type NationSet, type PersonMap, type PersonMaps, type PersonSet, type SeatMap, type SeatSet } from './seatBook';
-import { addressBlockKey, addressKey } from './address';
+import { BLOCK_BUDGET_FACTOR, addressBlockKey, addressKey } from './address';
 import { MAX_UNITS_PER_COMMAND } from '../src/engine/constants';
 import { COUNTRY_IDS, isCountryId, isPartnerId, isPlayableCountryId } from '../src/config/countries';
 import { blocOf, isPartnerEligible } from '../src/config/blocs';
@@ -124,6 +124,7 @@ import {
   commandIdCount,
   keepLatestHeld,
   PROTOCOL_VERSION,
+  TOO_MANY_BATTLES,
   ROOM_MOVE_TYPES,
   RELAY_SEAT_ID,
   TICK_RATE_HZ,
@@ -278,6 +279,8 @@ export interface RelayOptions {
    * still rejoins). Defaults to TICK_LOG_BUDGET_BYTES.
    */
   tickLogBudgetBytes?: number;
+  /** Battles one address may have running at once. Defaults to MAX_RUNNING_PER_ADDRESS. */
+  maxRunningPerAddress?: number;
   /**
    * Hold fully submitted ticks until the wall-clock pace reaches them (see PACE_SLACK_TICKS). Default true; only offline
    * harnesses that drive whole matches synchronously turn it off.
@@ -392,10 +395,25 @@ export const TICK_HISTORY_BYTE_CAP = 16 * 1024 * 1024;
  * play, and far less than TICK_HISTORY_BYTE_CAP, so one client cannot pin 16 MB per room it starts.
  */
 export const SOLO_TICK_HISTORY_BYTE_CAP = 4 * 1024 * 1024;
-/** Relay-wide budget for all tick logs together (see RelayOptions.tickLogBudgetBytes). */
-export const TICK_LOG_BUDGET_BYTES = 256 * 1024 * 1024;
-/** What a log trimmed for the relay-wide budget keeps: the newest ticks up to this many bytes. */
+/**
+ * Relay-wide budget for all tick logs together, in memory as it is held (TICK_ENTRY_BYTES included; see
+ * RelayOptions.tickLogBudgetBytes). It must fit the machine: server/__checks__/process.ts adds it up with
+ * fly.toml and the Dockerfile. An hour of an ordinary battle takes about 8 MB, so a dozen whole hours fit.
+ */
+export const TICK_LOG_BUDGET_BYTES = 96 * 1024 * 1024;
+/** What one logged tick costs beside its text: the entry, its place in the log and the string's header (measured: 69 to 72). */
+export const TICK_ENTRY_BYTES = 72;
+/**
+ * What a log trimmed for the relay-wide budget keeps: the newest ticks up to this many bytes, or 3/4 of an
+ * equal share of the budget when so many battles run that even this does not fit.
+ */
 export const TICK_LOG_FLOOR_BYTES = 512 * 1024;
+/**
+ * Battles one address may have running at once (each keeps a log, and somebody's machine pays for it). A class
+ * of 30 where everybody fights the computer in a room of his own fits, and so do 32 pairs, which is all that
+ * the 64 sockets of one address can play. An IPv6 /48 gets BLOCK_BUDGET_FACTOR times as many.
+ */
+export const MAX_RUNNING_PER_ADDRESS = 32;
 /**
  * A REJOIN whose gap is longer than this many ticks (a page reload replaying from tick 0, not a
  * socket blip inside the grace) is a "full replay": each seat gets at most one per
@@ -799,6 +817,8 @@ interface Room {
   /** A connection leaves with its own end, so nothing of it is left for the next. */
   sockets: SeatMap<RelaySocket>;
   config: MatchConfig | null;
+  /** The host's address when the battle started: it counts against MAX_RUNNING_PER_ADDRESS. */
+  startedFrom: string | undefined;
   /** Next tick to broadcast. */
   nextTick: Tick;
   /** Ticks ahead the seats submit now (MatchConfig.inputDelayTicks until TICK.delay changes it). */
@@ -1048,7 +1068,8 @@ export function createRelay(options: RelayOptions): Relay {
   const tickHistoryByteCap = Math.max(1, Math.floor(options.tickHistoryByteCap ?? TICK_HISTORY_BYTE_CAP));
   const soloTickHistoryByteCap = Math.min(tickHistoryByteCap, Math.max(1, Math.floor(options.soloTickHistoryByteCap ?? SOLO_TICK_HISTORY_BYTE_CAP)));
   const tickLogBudgetBytes = Math.max(1, Math.floor(options.tickLogBudgetBytes ?? TICK_LOG_BUDGET_BYTES));
-  /** Sum of every room's tickLogBytes (the relay-wide budget). */
+  const maxRunningPerAddress = Math.max(1, Math.floor(options.maxRunningPerAddress ?? MAX_RUNNING_PER_ADDRESS));
+  /** What every room's tick log takes together (the relay-wide budget). */
   let totalTickLogBytes = 0;
   const bucket = options.lobbyRateLimit ?? { capacity: LOBBY_BUCKET_CAPACITY, windowMs: LOBBY_BUCKET_WINDOW_MS };
   const listBucket = options.listRateLimit ?? { capacity: LIST_BUCKET_CAPACITY, refillMs: LIST_REFILL_MS };
@@ -2007,6 +2028,20 @@ export function createRelay(options: RelayOptions): Relay {
   // Match start
   // ---------------------------------------------------------------------------
 
+  /** As many battles started from this address, or from its IPv6 /48, are running as one may have (MAX_RUNNING_PER_ADDRESS). */
+  function tooManyRunning(address: string | undefined): boolean {
+    if (address === undefined) return false;
+    const block = addressBlockKey(address);
+    let here = 0;
+    let inBlock = 0;
+    for (const r of rooms.values()) {
+      if (r.startedFrom === undefined || r.feed.finishedAt !== null) continue;
+      if (r.startedFrom === address) here++;
+      if (block !== undefined && addressBlockKey(r.startedFrom) === block) inBlock++;
+    }
+    return here >= maxRunningPerAddress || inBlock >= maxRunningPerAddress * BLOCK_BUDGET_FACTOR;
+  }
+
   /**
    * Start once every seat is ready and in a nation and at least MIN_NATIONS nations were joined.
    * `readier` (the seat whose SET_READY completed the room) hears NOT_ENOUGH_NATIONS otherwise (not in
@@ -2026,6 +2061,15 @@ export function createRelay(options: RelayOptions): Relay {
         fail(readier.ws, 'NOT_ENOUGH_NATIONS', `At least ${n} nation${n === 1 ? '' : 's'} must be joined to start`);
       }
       return;
+    }
+    if (tooManyRunning(hostAddress(room))) {
+      // He stands down, so that pressing Ready again asks again.
+      const asker = readier ?? clientById(room.lobby.hostId);
+      const seat = players.find((p) => p.id === asker?.id);
+      if (!asker || !seat) return;
+      seat.ready = false;
+      broadcastLobby(room);
+      return fail(asker.ws, 'RATE_LIMITED', `${TOO_MANY_BATTLES}: wait for one to end`);
     }
 
     // Nations sorted by slot; each lists its seats in join order with their effective roles (a
@@ -2059,6 +2103,7 @@ export function createRelay(options: RelayOptions): Relay {
     });
 
     room.lobby.phase = 'in_game';
+    room.startedFrom = hostAddress(room);
     const common = {
       matchId: room.lobby.matchId,
       matchSeed: randomInt(0, 2 ** 32 - 1) >>> 0,
@@ -2689,7 +2734,7 @@ export function createRelay(options: RelayOptions): Relay {
     if (room.feed.finishedAt === null || room.replays.size > 0 || room.away.size > 0) {
       room.tickLog.push({ tick: msg.tick, data });
       room.tickLogBytes += data.length;
-      totalTickLogBytes += data.length;
+      totalTickLogBytes += data.length + TICK_ENTRY_BYTES;
     }
     // Trim in batches (an O(n) splice per tick would be quadratic over a long match).
     const byteCap = roomByteCap(room);
@@ -2702,8 +2747,7 @@ export function createRelay(options: RelayOptions): Relay {
         const target = Math.floor((byteCap * 3) / 4);
         while (drop < room.tickLog.length - 1 && bytes > target) bytes -= room.tickLog[drop++].data.length;
       }
-      room.tickLog.splice(0, drop);
-      setTickLogBytes(room, bytes);
+      dropTicks(room, drop, bytes);
     }
     if (totalTickLogBytes > tickLogBudgetBytes) enforceTickLogBudget();
     const stuck: RelaySocket[] = [];
@@ -2725,8 +2769,7 @@ export function createRelay(options: RelayOptions): Relay {
   }
 
   function clearTickLog(room: Room) {
-    room.tickLog = [];
-    setTickLogBytes(room, 0);
+    dropTicks(room, room.tickLog.length, 0);
   }
 
   /** Bytes of the logged TICK frames after `lastTick` (what a REJOIN from there replays). */
@@ -2736,11 +2779,15 @@ export function createRelay(options: RelayOptions): Relay {
     return bytes;
   }
 
-  /** Set a room's tickLogBytes, keeping the relay-wide total in step. */
-  function setTickLogBytes(room: Room, bytes: number) {
-    totalTickLogBytes += bytes - room.tickLogBytes;
+  /** Take the oldest `drop` ticks off a room's log, which leaves `bytes` of text, keeping the relay-wide total in step. */
+  function dropTicks(room: Room, drop: number, bytes: number) {
+    totalTickLogBytes += bytes - room.tickLogBytes - drop * TICK_ENTRY_BYTES;
     room.tickLogBytes = bytes;
+    room.tickLog.splice(0, drop);
   }
+
+  /** What a room's log takes in memory. */
+  const logCost = (room: Room) => room.tickLogBytes + room.tickLog.length * TICK_ENTRY_BYTES;
 
   /** A match with a single human seat keeps a much smaller log (only that seat's reload reads it). */
   function roomByteCap(room: Room): number {
@@ -2758,25 +2805,28 @@ export function createRelay(options: RelayOptions): Relay {
    * logs of real multi-address matches down to the floor (their reloads would fail to rejoin).
    */
   function enforceTickLogBudget() {
+    const logs = [...rooms.values()].filter((r) => r.tickLog.length > 1);
+    // Below an equal share, so that every log at its floor is always under the budget, with room for the next ticks.
+    const floor = Math.min(TICK_LOG_FLOOR_BYTES, Math.floor((tickLogBudgetBytes * 3) / 4 / Math.max(1, logs.length)));
     while (totalTickLogBytes > tickLogBudgetBytes) {
       let largest: Room | null = null;
       let largestShared = false;
-      for (const r of rooms.values()) {
-        if (r.tickLogBytes <= TICK_LOG_FLOOR_BYTES || r.tickLog.length <= 1) continue;
+      for (const r of logs) {
+        if (logCost(r) <= floor || r.tickLog.length <= 1) continue;
         const shared = knownAddresses(r, r.seatAddress.keys()) >= 2;
-        if (!largest || (largestShared && !shared) || (largestShared === shared && r.tickLogBytes > largest.tickLogBytes)) {
+        if (!largest || (largestShared && !shared) || (largestShared === shared && logCost(r) > logCost(largest))) {
           largest = r;
           largestShared = shared;
         }
       }
       if (!largest) return;
+      const before = logCost(largest);
       let bytes = largest.tickLogBytes;
       let drop = 0;
-      while (drop < largest.tickLog.length - 1 && bytes > TICK_LOG_FLOOR_BYTES) bytes -= largest.tickLog[drop++].data.length;
-      log(`[relay] tick log budget: trimmed room=${largest.lobby.matchId} from ${largest.tickLogBytes} to ${bytes} bytes`);
+      while (drop < largest.tickLog.length - 1 && bytes + (largest.tickLog.length - drop) * TICK_ENTRY_BYTES > floor) bytes -= largest.tickLog[drop++].data.length;
       if (drop === 0) return; // no progress possible (defensive: never spin)
-      largest.tickLog.splice(0, drop);
-      setTickLogBytes(largest, bytes);
+      dropTicks(largest, drop, bytes);
+      log(`[relay] tick log budget: trimmed room=${largest.lobby.matchId} from ${before} to ${logCost(largest)} bytes`);
     }
   }
 
@@ -3299,6 +3349,7 @@ export function createRelay(options: RelayOptions): Relay {
       outcomes: book.map(),
       watchSeats: book.map(),
       awayWatchers: book.map(),
+      startedFrom: undefined,
       tickLog: [],
       tickLogBytes: 0,
       replays: new Map(),

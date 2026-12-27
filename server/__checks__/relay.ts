@@ -56,6 +56,7 @@ import {
   MAX_COMMAND_IDS_PER_TICK,
   commandIdCount,
   PROTOCOL_VERSION,
+  TOO_MANY_BATTLES,
   STATE_HASH_INTERVAL_TICKS,
   STATE_HASH_PARTS,
   STOP_WAITING_AFTER_MS,
@@ -97,6 +98,9 @@ import {
   INBOUND_FRAME_LIMIT,
   SOLO_TICK_HISTORY_BYTE_CAP,
   TICK_LOG_FLOOR_BYTES,
+  TICK_LOG_BUDGET_BYTES,
+  TICK_ENTRY_BYTES,
+  MAX_RUNNING_PER_ADDRESS,
   createRelay,
   inputDelayFor,
   MAX_INPUT_DELAY_TICKS,
@@ -4983,6 +4987,79 @@ test('polish 38: solo rooms flooding from one address are trimmed before a two-a
   assert(soloBytes.some((n) => n <= TICK_LOG_FLOOR_BYTES + 100_000), `the solo floods were trimmed (${soloBytes})`);
 }, { ...PROD_ABUSE, ...UNBUDGETED, ...NO_PACING, ...quiet, soloTickHistoryByteCap: 64 * 1024 * 1024, tickHistoryByteCap: 64 * 1024 * 1024, tickLogBudgetBytes: 3 * 1024 * 1024 });
 
+/** A solo-vs-AI match from an address of its own. */
+function soloFrom(relay: Relay, address: string): { host: TestClient; config: MatchConfig | undefined } {
+  const host = new TestClient(relay, address);
+  create(host, 'Host', { mapId: 'random', aiNations: [{ countryId: 'germany', difficulty: 'easy' }] });
+  host.send({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  host.send({ type: 'SET_READY', ready: true });
+  return { host, config: host.ofType('START_MATCH')[0]?.config };
+}
+
+test('loop 214: the tick logs together stay inside their budget, however many battles run and however little each says', 1, (relay) => {
+  const budget = 400_000;
+  const rooms = Array.from({ length: 20 }, (_, i) => soloFrom(relay, `9.9.0.${i}`));
+  const d = rooms[0].config!.inputDelayTicks;
+  let peak = 0;
+  for (let tick = d; tick < d + 1500; tick++) {
+    for (const { host } of rooms) host.send({ type: 'SUBMIT_COMMANDS', tick, commands: [] });
+    const held = rooms.reduce((sum, r) => { const s = relay.tickLogStats(r.config!.matchId)!; return sum + s.bytes + s.ticks * TICK_ENTRY_BYTES; }, 0);
+    peak = Math.max(peak, held);
+  }
+  assert(peak <= budget, `20 battles of empty ticks took ${peak} of ${budget} bytes`);
+  const kept = rooms.map((r) => relay.tickLogStats(r.config!.matchId)!.ticks);
+  assert(Math.min(...kept) >= 90, `each keeps its share, so a short break still heals (${kept})`);
+}, { ...PROD_ABUSE, ...NO_PACING, ...quiet, tickLogBudgetBytes: 400_000 });
+
+test('loop 214: an hour-long battle can still be reloaded into while 31 rooms of one address flood the relay', 1, (relay) => {
+  clock.t = 1_000_000;
+  const [a, b] = [new TestClient(relay, '1.1.1.1'), new TestClient(relay, '2.2.2.2')];
+  const token = b.ofType('WELCOME')[0].reconnectToken;
+  create(a, 'A', { mapId: 'random' });
+  join(b, a.lastLobby().matchId, 'B');
+  pick(a, 'usa');
+  pick(b, 'germany');
+  readyAll([a, b]);
+  const config = a.ofType('START_MATCH')[0].config;
+  const d = config.inputDelayTicks;
+  const hour = 60 * 60 * 20;
+  for (let tick = d; tick < hour; tick++) {
+    // An order every second from each side.
+    const commands = tick % 20 === 0 ? [{ type: 'MOVE', seq: tick, unitIds: [1, 2, 3, 4, 5, 6], target: { x: 4, y: 5 } }] : [];
+    for (const c of [a, b]) c.send({ type: 'SUBMIT_COMMANDS', tick, commands });
+    if (tick % 1000 === 0) for (const c of [a, b]) c.drain();
+  }
+  const mine = relay.tickLogStats(config.matchId)!;
+  eq(mine.ticks, mine.nextTick, 'the whole hour is kept');
+  const floods = Array.from({ length: 31 }, () => soloFrom(relay, '9.9.9.9'));
+  const big = bigFrame();
+  for (let tick = d; tick < d + 600; tick++) for (const { host } of floods) {
+    host.send({ type: 'SUBMIT_COMMANDS', tick, commands: big });
+    host.drain();
+  }
+  const held = [config, ...floods.map((f) => f.config!)].reduce((sum, c) => { const s = relay.tickLogStats(c.matchId)!; return sum + s.bytes + s.ticks * TICK_ENTRY_BYTES; }, 0);
+  assert(held <= TICK_LOG_BUDGET_BYTES && held > TICK_LOG_BUDGET_BYTES / 2, `the floods filled the budget and no more (${held})`);
+  eq(relay.tickLogStats(config.matchId)!.ticks, mine.ticks, 'the hour is still whole');
+  b.close();
+  const back = new TestClient(relay, '2.2.2.2');
+  back.send(rejoinMsg(config, b.id, token, -1, -1));
+  eq([back.errors(), back.ofType('REJOINED').length], [[], 1], 'the reloaded page is let back in');
+}, { ...PROD_ABUSE, ...UNBUDGETED, ...NO_PACING, ...quiet });
+
+test('loop 214: one address runs a class full of battles and no more; when one ends, Ready starts the next', 1, (relay) => {
+  clock.t = 1_000_000;
+  const running = Array.from({ length: MAX_RUNNING_PER_ADDRESS }, () => soloFrom(relay, '9.9.9.9'));
+  assert(running.length >= 30 && running.every((r) => r.config), 'a class of 30 plays, each against the computer');
+  const late = soloFrom(relay, '9.9.9.9').host;
+  eq([late.ofType('START_MATCH').length, late.errors()], [0, ['RATE_LIMITED']], 'the next one does not start');
+  assert(late.ofType('ERROR')[0].message.startsWith(TOO_MANY_BATTLES), 'and hears why');
+  eq(late.lastLobby().players[0].ready, false, 'he stands down, so Ready asks again');
+  assert(soloFrom(relay, '8.8.8.8').config, 'another address is not concerned');
+  running[0].host.send({ type: 'LEAVE_ROOM' });
+  late.send({ type: 'SET_READY', ready: true });
+  eq(late.ofType('START_MATCH').length, 1, 'a battle ended: his starts');
+}, { ...PROD_ABUSE, ...NO_PACING, ...quiet });
+
 test('polish 18: a solo-vs-AI room keeps a much smaller tick log than a multi-human one', 1, (relay) => {
   clock.t = 1_000_000;
   const { host, config } = startSolo(relay);
@@ -5427,7 +5504,7 @@ test('polish 48: 40 rooms on two addresses cannot flood the feed or the razed st
   assert(got.length <= Math.min(perAddress, global), `at most ${Math.min(perAddress, global)} of 4000 fabricated kills published, got ${got.length}`);
   const razed = Math.max(0, ...watcher.ofType('FEED_EVENT').map((m) => m.stats.structuresRazedToday));
   assert(razed <= got.length, `the razed stat stays bounded (${razed})`);
-}, { now: () => clock.t, ...NO_PACING });
+}, { now: () => clock.t, ...NO_PACING, maxRunningPerAddress: 40 });
 
 test('polish 48: one match adds at most MAX_RAZED_PER_MATCH to the razed stat', 2, (relay) => {
   clock.t = 1_000_000;

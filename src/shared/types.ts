@@ -1783,6 +1783,9 @@ export interface ErrorMsg {
   re?: ClientMessage['type'];
 }
 
+/** How a RATE_LIMITED starts when a full room may not start, because as many battles run from one network as may. */
+export const TOO_MANY_BATTLES = 'Too many battles are running from your network';
+
 /**
  * Requests that move a socket into another room. The relay tags every ERROR it sends while handling
  * one with `re` (protocol 30), so a client can tell the move's own refusal from an unrelated error.
