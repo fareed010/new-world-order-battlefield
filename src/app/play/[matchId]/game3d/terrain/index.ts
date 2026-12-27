@@ -122,7 +122,7 @@ class Battlefield implements Terrain {
   }
 
   update(frame: Frame): void {
-    const { shared, tiles, ground, flora, stones, ore, litter, craters, furniture } = this.parts;
+    const { crags, shared, tiles, ground, flora, stones, ore, litter, craters, furniture } = this.parts;
     const { env } = this.ctx;
     shared.uTime.value += frame.dt * (frame.reducedMotion ? 0.4 : 1);
     shared.uWind.value.set(env.windX, env.windZ);
@@ -149,9 +149,10 @@ class Battlefield implements Terrain {
     for (const blast of craters.take(frame)) {
       const dug = craters.strike(blast);
       if (!dug) continue;
-      this.reshape(dug);
+      this.reshape([dug]);
       for (const part of [flora, stones, ore, furniture]) part.blast(blast.x, blast.z, blast.radius);
     }
+    crags.update();
     ground.update(frame, env.sunDirection);
     flora.update(frame, tiles, buildingsAppeared);
     stones.update(frame, tiles, buildingsAppeared);
@@ -206,19 +207,20 @@ class Battlefield implements Terrain {
 
   /** Buildings stand on level ground, and everything round them settles with it. */
   private level(sites: readonly Site[]): void {
-    for (const s of sites) {
-      const area = this.parts.field.level(s.x, s.z, s.w, s.d);
-      if (area) this.reshape(area);
-    }
+    const areas = sites.map((s) => this.parts.field.level(s.x, s.z, s.w, s.d)).filter((area) => area !== null);
+    if (areas.length > 0) this.reshape(areas);
   }
 
-  /** Everything drawn follows a change of the heightfield. */
-  private reshape(area: NodeArea): void {
+  /** Everything drawn follows a change of the heightfield. All areas at once: a base is many of them on the same rock. */
+  private reshape(areas: readonly NodeArea[]): void {
     const { field, ground, flora, crags, stones, ore, shape, shared, furniture } = this.parts;
-    ground.reshape(area);
-    reshade(field, area, shape);
-    reheight(field, area, shared.uHeights.value as DataTexture);
-    for (const part of [crags, flora, stones, ore, furniture]) part.settle(area);
+    for (const area of areas) {
+      ground.reshape(area);
+      reshade(field, area, shape);
+      reheight(field, area, shared.uHeights.value as DataTexture);
+    }
+    crags.settle(areas);
+    for (const area of areas) for (const part of [flora, stones, ore, furniture]) part.settle(area);
   }
 
   dispose(): void {

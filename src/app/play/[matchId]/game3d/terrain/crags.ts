@@ -24,6 +24,7 @@ export class Crags {
   private readonly material: MeshStandardMaterial;
   private readonly across: number;
   private readonly grain: Grain;
+  private readonly due = new Set<number>();
 
   constructor(private readonly field: Heightfield, climate: Climate, shared: SharedUniforms, textures: { detail: DetailTextures; splat: Texture }, rock: readonly (Rock | null)[], private readonly seed: number) {
     this.grain = grainOf(field);
@@ -55,14 +56,22 @@ export class Crags {
     this.object.add(mesh);
   }
 
-  /** Carve the rock again where the ground under them moved. */
-  settle({ i0, j0, i1, j1 }: NodeArea): void {
+  /** The rock where the ground under it moved is carved again: each piece once, however many of the areas touch it (update). */
+  settle(areas: readonly NodeArea[]): void {
     const { field } = this;
     const { chunk } = this.grain;
     for (const key of [...this.meshes.keys()]) {
       const [x, z] = [(key % this.across) * chunk, Math.floor(key / this.across) * chunk];
-      if (field.nodeX(i0) > x + chunk || field.nodeX(i1) < x || field.nodeX(j0) > z + chunk || field.nodeX(j1) < z) continue;
-      if (touchesRock(field, { i0, j0, i1, j1 })) this.place(key, carve(field, key % this.across, Math.floor(key / this.across), this.seed, this.grain));
+      const moved = areas.some((a) => field.nodeX(a.i0) <= x + chunk && field.nodeX(a.i1) >= x && field.nodeX(a.j0) <= z + chunk && field.nodeX(a.j1) >= z && touchesRock(field, a));
+      if (moved) this.due.add(key);
+    }
+  }
+
+  /** One piece a frame: on a map with ranges of rock each takes a tenth of a second or more. */
+  update(): void {
+    for (const key of this.due) {
+      this.due.delete(key);
+      return this.place(key, carve(this.field, key % this.across, Math.floor(key / this.across), this.seed, this.grain));
     }
   }
 

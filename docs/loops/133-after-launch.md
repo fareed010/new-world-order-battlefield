@@ -38,3 +38,7 @@ they stay unlisted.
 ### 138 The whole cabinet on a phone
 Prompt: in World Crisis on a phone the list of the cabinet shows five of eight chairs (390x844), three on a small one. Whoever wants to ask Intelligence must know to scroll. Make each chair one line, drop what the press beside it already
 says, and fold the cards away while the list is open. Look at 390x844 and 360x640.
+
+### 139 World Crisis starts without a freeze
+Prompt: one task of 1.3 s stands between the loading screen and the Gulf. Every starting building levels its ground, and each time the same large pieces of rock are carved again. Level all the ground first, carve each piece once, one in
+a frame. Measured with `/dev3d?theatre=gulf&war=1&t=60`, twice each: longest task 1364 and 1408 ms before, 315 and 308 ms after.
