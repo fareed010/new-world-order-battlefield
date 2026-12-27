@@ -22,6 +22,7 @@ import {
 } from '@/engine';
 import type { CountryId, PlayerId } from '@/shared/types';
 import { seatRoles, unitDutyOf } from './roleGate';
+import { STRIKE_TYPES } from '@/config/theatre';
 import { HOMES } from './theatre/desk';
 import { applyPct, getCountry, isCountryId } from '@/config/countries';
 import { VETERANCY_RANKS } from '@/config/veterancy';
@@ -88,6 +89,8 @@ interface SeenUnit {
   audible: boolean;
   /** For the notice of a loss in a World Crisis. */
   name?: string;
+  /** Its loss is worth a notice: in a World Crisis a ship, a launcher, or what the own chair commands. */
+  dear: boolean;
   harvestState: string;
   /** Carries ore (cargoCapacity > 0): its loss gets the 'harvester_lost' line. */
   harvester: boolean;
@@ -608,7 +611,7 @@ export class MatchAudio {
         if (e.transportId !== null) continue;
         const air = e.layer === 'air';
         const audible = mine || tileVisible(e.x, e.y);
-        units.set(e.id, { ownerId: e.ownerId, rank: e.rank, x: e.x, y: e.y, air, audible, harvestState: e.harvestState, harvester: e.cargoCapacity > 0, cargo: e.cargo, targetId: e.targetId, name: sim.config.theatre ? sim.getUnitDef(e)?.name : undefined });
+        units.set(e.id, { ownerId: e.ownerId, rank: e.rank, x: e.x, y: e.y, air, audible, harvestState: e.harvestState, harvester: e.cargoCapacity > 0, cargo: e.cargo, targetId: e.targetId, name: sim.config.theatre ? sim.getUnitDef(e)?.name : undefined, dear: !sim.config.theatre || e.naval || STRIKE_TYPES.includes(e.typeId) || (unitDutyOf(sim, e) & roles) !== 0 });
         if (me && !allied(e.ownerId) && e.ownerId !== NEUTRAL_OWNER_ID && e.cargoCapacity === 0 && tileVisible(e.x, e.y)) {
           const def = sim.getUnitDef(e);
           if (def?.weapon && e.typeId !== MCV_UNIT_ID) hostiles.push({ x: e.x, y: e.y, ownerId: e.ownerId });
@@ -801,6 +804,8 @@ export class MatchAudio {
     }
 
     // --- destroyed / sold -------------------------------------------------
+    /** Outside a World Crisis every loss is spoken of. */
+    let dearLost = !sim.config.theatre;
     if (!first) {
       const lostGrowth = new Map<PlayerId, { units: number; structures: number }>();
       for (const p of st.players) {
@@ -871,7 +876,8 @@ export class MatchAudio {
             // The last one (none left, aboard or not): income has stopped until a new one is trained.
             const left = ownEntities(sim, me.id).some((e) => e.kind === 'unit' && e.hp > 0 && e.cargoCapacity > 0);
             this.alert('harvester_lost', u.x, u.y, nowMs, left ? undefined : 'Harvester lost: income stopped');
-          } else this.alert('unit_lost', u.x, u.y, nowMs, sim.config.theatre && u.name ? `${u.name} lost` : undefined);
+          } else if (u.dear) this.alert('unit_lost', u.x, u.y, nowMs, sim.config.theatre && u.name ? `${u.name} lost` : undefined);
+          dearLost ||= u.dear;
         }
         if (u.audible && !boarded) {
           this.heat += HEAT.unitLost;
@@ -941,7 +947,7 @@ export class MatchAudio {
           audio.say('low_power');
         });
       }
-      if (me.unitsLost > prevMe.unitsLost && !me.defeated) fx.push(() => audio.say('unit_lost'));
+      if (me.unitsLost > prevMe.unitsLost && dearLost && !me.defeated) fx.push(() => audio.say('unit_lost'));
       if (me.structuresLost > prevMe.structuresLost) fx.push(() => audio.say('structure_lost'));
       if (me.unitsProduced > prevMe.unitsProduced) {
         let n = me.unitsProduced - prevMe.unitsProduced;

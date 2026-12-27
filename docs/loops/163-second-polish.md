@@ -59,3 +59,6 @@ Prompt: alone with two chairs the cabinet says "2 of 8 are people". Count people
 
 ### 201 A weapon brings its targets
 Prompt: the Navy chooses a cruise missile and gets no list of targets, the Air chair does. Choosing any attack weapon opens the list, and afterwards the panel from before comes back. Not on a phone, where a list would cover the map.
+
+### 197 A rifleman is not a carrier
+Prompt: one lost rifleman gets the largest red alert in all eight chairs. Keep it for ships, launchers, the carrier and the units of one's own chair; the line about the will tells the rest.

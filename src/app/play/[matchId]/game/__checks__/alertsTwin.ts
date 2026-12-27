@@ -609,6 +609,27 @@ for (const credited of [true, false]) {
   check(others === 3, `the alarm sounds ${others} times in 140 s of blows on a base of another chair`);
   check(heavy === 1, `a much heavier blow sounds it ${heavy} times`);
   check(own >= 5 && own <= 8, `the alarm sounds ${own} times in 140 s of blows on a base of the own chair`);
+
+  // Every rifleman of a war is no news: a ship or a launcher is, and what the own chair commands. The voice says no more than the screen.
+  const mine = s.state.players.find((p) => p.id === nation)!;
+  const fall = (e: Entity) => {
+    ms += 100_000;
+    const before = Math.max(-1, ...a.alerts.map((q) => q.id));
+    const voice = turn(() => {
+      e.hp = 0;
+      mine[e.kind === 'unit' ? 'unitsLost' : 'structuresLost']++;
+    });
+    return { told: a.alerts.filter((q) => q.id > before).map((q) => q.text).join(), voice: voice.includes('unit_lost') };
+  };
+  const unitOf = (fits: (e: Entity) => boolean) => s.state.entities.find((e) => e.kind === 'unit' && e.ownerId === nation && e.hp > 0 && fits(e))!;
+  const soldier = unitOf((e) => s.getUnitDef(e)?.category === 'infantry');
+  // They come on ships: this one has landed.
+  soldier.transportId = null;
+  turn(() => undefined);
+  const foot = fall(soldier);
+  check(foot.told === '' && !foot.voice, `the Navy hears of a soldier: "${foot.told}"`);
+  const ship = fall(unitOf((e) => e.naval));
+  check(/lost$/.test(ship.told) && ship.voice, `a ship is lost: "${ship.told}"`);
   Object.assign(engine, { say, playUi, playSfx });
   performance.now = clock;
 }
