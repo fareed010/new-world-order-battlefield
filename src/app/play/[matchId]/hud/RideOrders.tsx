@@ -1,5 +1,6 @@
 'use client';
 
+import { useContext } from 'react';
 import HardwareIcon from '@/app/components/icons/HardwareIcon';
 import type { HudSnapshot } from '../game/controller';
 import { PAD } from '../game/gamepad';
@@ -7,7 +8,7 @@ import { withArticle } from '../game/hudText';
 import { SQUAD_ORDERS } from '../game/squad';
 import type { ViewControl } from '../game/viewControl';
 import { hullTone } from './SelectionTiles';
-import { Figure, HudButton, HudFact, HudLabel, KeyCap, Meter, clock } from './ui';
+import { Figure, HudButton, HudFact, HudLabel, KeyCap, Meter, OnGamepad, clock } from './ui';
 
 type View = NonNullable<HudSnapshot['view']>;
 
@@ -132,6 +133,7 @@ export function TroubleCall({ trouble, pad, views, touch, onDone }: { trouble: N
 
 /** The one thing a newcomer is asked to try: take a unit over. Gone for good after the first ride. */
 export function FirstRide({ name, views, narrow, onDone }: { name: string; views: ViewControl; narrow: boolean; onDone: () => void }) {
+  const pad = useContext(OnGamepad);
   return (
     <button
       type="button"
@@ -150,7 +152,7 @@ export function FirstRide({ name, views, narrow, onDone }: { name: string; views
           Drive the {name}
         </HudLabel>
         <HudFact className="block truncate normal-case">
-          <span className="pointer-coarse:hidden">Esc brings you back here</span>
+          <span className="pointer-coarse:hidden">{pad ? PAD.command.name : 'Esc'} brings you back here</span>
           <span className="hidden pointer-coarse:inline">Tap to get in. Command brings you back</span>
         </HudFact>
       </span>

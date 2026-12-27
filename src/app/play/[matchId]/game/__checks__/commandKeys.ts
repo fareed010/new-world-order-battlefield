@@ -1,9 +1,12 @@
 /**
- * The command view without a mouse (controller.ts, viewControl.ts), run by test:relay: a building goes up by key alone.
+ * The command view without a mouse (controller.ts, viewControl.ts), run by test:relay: a building goes up by key alone,
+ * and with a gamepad alone the player selects, sends, attacks, builds and rides, with its buttons named on the screen.
  */
 import type { MatchConfig } from '@/shared/types';
 import { gridToScreen } from '../iso';
 import { aimText } from '../notices';
+import { PAD, type PadAction } from '../gamepad';
+import type { BattleView } from '../../game3d/BattleView';
 
 const g = globalThis as unknown as Record<string, unknown>;
 g.window ??= globalThis;
@@ -82,8 +85,71 @@ async function main(): Promise<void> {
   const text = aimText({ ...c.buildHudSnapshot(), placing: 'power_plant' as never }, false) ?? '';
   check(/Enter/.test(text) && /arrow/i.test(text), `the notice does not name the keys: ${text}`);
 
+  // The same with a gamepad. The 3D view here only says where the camera hangs.
+  const { views } = c;
+  views.battle = { view: { mode: 'command', followId: null }, overGlobe: false, flying: false, globeZoom: () => 0.01, snap() {}, eye: { x: 0, y: 5, z: 0 }, look: { x: 1, y: 0, z: 0 } } as unknown as BattleView;
+  const pad = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+  g.document ??= { hasFocus: () => true, documentElement: { dataset: {} } };
+  Object.defineProperty(globalThis.navigator, 'getGamepads', { configurable: true, value: () => [pad] });
+  const frame = () => views.frame(performance.now(), 16, 1);
+  const tap = (a: PadAction) => {
+    for (const on of [true, false]) {
+      pad.buttons[PAD[a].button] = { pressed: on, value: on ? 1 : 0 };
+      frame();
+    }
+  };
+  const pointed = () => ({ x: c.cam.viewW / 2, y: c.cam.viewH / 2 });
+
+  press('Escape');
+  pad.axes[0] = 1;
+  const before = c.cam.x;
+  for (let i = 0; i < 10; i++) frame();
+  pad.axes[0] = 0;
+  check(c.cam.x > before && views.onPad, 'the left stick does not move the map');
+
+  const man = c.sim.state.entities.find((e) => e.ownerId === 'me' && e.kind === 'unit' && !!c.sim.getUnitDef(e)?.weapon)!;
+  c.centerOnTile(man.x / 256, man.y / 256);
+  tap('ability');
+  check(c.selection.size === 1, 'A on a unit does not select it');
+  c.cam.y += 60;
+  const picked = c.sim.getEntity([...c.selection][0]);
+  tap('ability');
+  run(4);
+  check(picked && picked.order !== 'idle', `A on the ground does not send the unit (${picked?.order})`);
+  tap('command');
+  check(c.selection.size === 0, 'B does not let go of the selection');
+  tap('next');
+  check(c.selection.size > 1, 'X does not take the army');
+
+  const stood = mine('power_plant').length;
+  tap('build');
+  check(c.buildHudSnapshot().deck.armed, 'D-pad left does not open the build cards');
+  c.setDeckTab('structures');
+  tap('ability');
+  check(c.placingType === 'power_plant', `A on the first card places ${c.placingType}`);
+  const under = inner.currentGhost();
+  const middle = under && gridToScreen(c.cam, under.x + under.w / 2, under.y + under.h / 2);
+  check(under?.ok && middle && Math.hypot(middle.x - pointed().x, middle.y - pointed().y) < 80, 'the outline is not where the gamepad points, on ground that can be built on');
+  tap('ability');
+  run(4);
+  check(mine('power_plant').length === stood + 1 && c.placingType === null, 'A does not build at the outline');
+  tap('build');
+  tap('command');
+  check(!c.buildHudSnapshot().deck.armed, 'B does not close the build cards');
+
+  const said = aimText({ ...c.buildHudSnapshot(), placing: 'power_plant' as never }, false) ?? '';
+  check(/\bA builds/.test(said) && !/click|Esc/.test(said), `the notice names no button of the gamepad: ${said}`);
+  const { createElement } = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { FirstRide } = await import('../../hud/RideOrders');
+  const { OnGamepad } = await import('../../hud/ui');
+  for (const on of [false, true]) {
+    const html = renderToStaticMarkup(createElement(OnGamepad, { value: on }, createElement(FirstRide, { name: 'Tank', views, narrow: false, onDone() {} })));
+    check(html.includes(`>${on ? 'Y' : 'V'}</kbd>`) && html.includes(`${on ? 'B' : 'Esc'} brings you back`), `the offer to drive names the wrong keys ${on ? 'on a gamepad' : 'on a keyboard'}`);
+  }
+
   if (failures) process.exit(1);
-  console.log('command keys check passed (a building placed by key)');
+  console.log('command keys check passed (a building placed by key; a gamepad selects, sends, builds, and is told its buttons)');
   process.exit(0);
 }
 void main();

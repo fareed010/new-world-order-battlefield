@@ -29,6 +29,7 @@ import Finale from './Finale';
 import ResultsOverlay, { type ResultAction } from './ResultsOverlay';
 import FieldOrders, { type OrderTold } from './FieldOrders';
 import SuperweaponTimers from './hud/SuperweaponTimers';
+import { PAD } from './game/gamepad';
 import { aimText, nationNotices } from './game/notices';
 import OperationGoal from './hud/OperationGoal';
 import { CAMPAIGN } from '@/config/campaign';
@@ -63,7 +64,7 @@ import TouchDrive from './hud/TouchDrive';
 import ViewSwitch from './hud/ViewSwitch';
 import { INK } from './game/hudInk';
 import { Bar, BarButton, Message } from './hud/Message';
-import { Figure, HudButton, HudLabel, HudNote, KeyCap, Meter } from './hud/ui';
+import { Figure, HudButton, HudLabel, HudNote, KeyCap, Meter, OnGamepad } from './hud/ui';
 import { destinationOf } from './loading/destination';
 import { LoadingScreen } from './loading/LoadingScreen';
 import { useBattleWorld } from './useBattleWorld';
@@ -995,6 +996,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         ? missionText(hud.enemyDirection, hud.enemyDirections)
         : !newcomer || hud.orderGiven || hud.controlsOpen || aim
           ? null
+          : hud.view?.pad
+            ? hud.selection.ownUnits > 0
+              ? `${PAD.ability.name} on the ground sends them · ${PAD.ability.name} on an enemy attacks`
+              : `Left stick moves the map · ${PAD.ability.name} selects · ${PAD.next.name} takes the whole army`
           : hud.selection.ownUnits > 0
             ? hud.simpleControls
               ? 'Click the ground to send them · click an enemy to attack (? for more)'
@@ -1500,6 +1505,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           </div>
         )}
         {!narrow && (
+          <OnGamepad value={hud.view?.pad ?? false}>
           <WideHud
             scale={scale}
             touch={touch}
@@ -1532,6 +1538,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             lost={connectionLost && !finished}
             onPointerUp={refocusBattlefield}
           />
+          </OnGamepad>
         )}
         </div>
         {/* Playtest 12: the first-run card stayed undimmed over the Leave dialog and the 'Skirmish left' report. */}
@@ -1543,7 +1550,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             diplomacy
             simple={simple}
             flat={!hud.view}
-            start={riding ? (hud.view?.pad ? 'pad' : 'riding') : !crisis && (hud.deck.armed || sheetOpen) ? 'build' : 'command'}
+            riding={riding}
+            start={hud.view?.pad ? 'pad' : riding ? 'riding' : !crisis && (hud.deck.armed || sheetOpen) ? 'build' : 'command'}
             crisis={crisis}
             goal={crisis ? CRISIS_WIN : CAMPAIGN.find((op) => op.id === campaignId)?.objective}
             onSimpleChange={(on) => simpleControls.set(on)}

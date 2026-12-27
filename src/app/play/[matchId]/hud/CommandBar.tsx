@@ -1,13 +1,13 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useContext, type ReactNode } from 'react';
 import HardwareIcon from '@/app/components/icons/HardwareIcon';
 import type { HudSnapshot } from '../game/controller';
 import { conditionText } from '../game/hudText';
 import { useArmedConfirm } from '../useArmedConfirm';
 import { useArmyKey } from '../useArmyKey';
 import SelectionTiles from './SelectionTiles';
-import { Figure, HudButton, HudLabel, HudNote, KeyCap, PANEL, STRIP } from './ui';
+import { Figure, HudButton, HudLabel, HudNote, KeyCap, OnGamepad, PANEL, STRIP } from './ui';
 
 export const CONDITION_TONE = { healthy: 'text-[var(--ok)]', building: 'text-[var(--cta)]', damaged: 'text-[var(--warn)]', critical: 'text-[var(--err)]' } as const;
 const SELL_CONFIRM_S = 4;
@@ -87,6 +87,7 @@ export function SelectionButtons({ hud, actions: a, stack = false }: { hud: HudS
  */
 export default function CommandBar({ hud, orders, actions: a }: { hud: HudSnapshot; orders?: ReactNode; actions: CommandActions }) {
   const armyKey = useArmyKey();
+  const pad = useContext(OnGamepad);
   const sel = hud.selection;
   if (hud.localDefeated || hud.phase === 'finished') {
     return (
@@ -148,7 +149,7 @@ export default function CommandBar({ hud, orders, actions: a }: { hud: HudSnapsh
         {orders && <div className={PANEL}>{orders}</div>}
         <div role="toolbar" aria-label="Commands for the selection" className="flex gap-0.5 [&>button]:flex-1">
           <SelectionButtons hud={hud} actions={a} stack />
-          <HudButton stack icon="cmd_army" label="Army" k={armyKey} onClick={a.onArmy} title={`Select every combat unit (${armyKey})`} />
+          <HudButton stack icon="cmd_army" label="Army" k={pad ? 'Q' : armyKey} onClick={a.onArmy} title={`Select every combat unit (${armyKey})`} />
           <HudButton stack icon="cmd_base" label="Base" k="H" onClick={a.onBase} title="Look at your base (H)" />
         </div>
       </section>

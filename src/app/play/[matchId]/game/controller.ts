@@ -119,7 +119,7 @@ import { isTextEntry } from '@/app/audio/textEntry';
 import { clampCamera, clearRect, focusOffset, gridToScreen, gridToWorld, homeCameraY, screenToGrid, screenToTile, screenToWorld, stretchY, worldToGrid, type Camera, type Insets, type Point } from './iso';
 import type { BattleView } from '../game3d/BattleView';
 import { LandingGround, canBeLifted, hasAirlift, planAirlift } from './airliftPlan';
-import { drawDriveHud, drawRideMarker, driveBoxes } from './driveHud';
+import { drawDriveHud, drawPadCursor, drawRideMarker, driveBoxes } from './driveHud';
 import { HudBoxes, type Box } from '../game3d/hudBoxes';
 import { meets } from './keepOut';
 import { CTA, HOSTILE, PLATE, READY, WARN, setFont } from './hudInk';
@@ -141,7 +141,7 @@ import type { Course } from './selfDrive';
 import type { RideOption } from './rideChoice';
 import type { SquadOrder } from './squad';
 import { cardUsable, cursorCard, deckCards, deckTabOf, missingStructure, moveCursor, nextDeckTab, type DeckTab } from './buildDeck';
-import { PAD, type DeckPadAct } from './gamepad';
+import { DECK_PAD, PAD, curve, type DeckPadAct, type PadReader } from './gamepad';
 import { mapEventLine } from './mapEventText';
 import {
   dutiesOf,
@@ -979,6 +979,12 @@ const OUTLINE_KEYS: Readonly<Record<string, readonly [even: readonly [number, nu
   ArrowUp: [[-1, 0], [0, -1]],
   ArrowDown: [[0, 1], [1, 0]],
 };
+/** A gamepad over the battlefield: its pan against the keys', its zoom a second at full tilt, and how far out it goes (Back shows the globe). */
+const PAD_PAN = 1.3;
+const PAD_ZOOM = 1.6;
+const PAD_FARTHEST_ZOOM = 0.35;
+/** Columns of the build cards in the command view (hud/BuildDeck.tsx). */
+const COMMAND_DECK_COLUMNS = 5;
 /** For this long after the mouse moved, a build card picked by key leaves the choice of the ground to it, ms. */
 const POINTING_MS = 3000;
 
@@ -1401,6 +1407,7 @@ export class GameController {
       },
       building: () => this.deckArmed,
       padBuild: (act) => this.padDeck(act),
+      padCommand: (pad, dt) => this.padCommand(pad, dt),
       mapReady: () => {
         if (!this.minimapOpen()) this.radarOfflineRefusal();
         return this.minimapOpen();
@@ -2438,6 +2445,7 @@ export class GameController {
     this.drawStrikeIntel(ctx, now);
     if (this.views.kind !== 'globe') drawMapEvents(ctx, this.dpr, this.cam, this.sim, this.localNationId, null, this.hudBoxes.at(now));
     this.drawFirstRide(ctx, now);
+    if (this.views.onPad && (this.views.commanding || this.views.warMap) && this.finishTick === null && !this.strikeView) drawPadCursor(ctx, this.dpr, this.mouse.x, this.mouse.y);
   }
 
   private crossingList: ReturnType<typeof crossingsOf> | null = null;
@@ -2606,7 +2614,7 @@ export class GameController {
     const p = gridToScreen(this.cam, (u.prevX + (u.x - u.prevX) * a) / SUBTILES_PER_TILE, (u.prevY + (u.y - u.prevY) * a) / SUBTILES_PER_TILE);
     const at: Box = { x0: p.x - 34, y0: p.y - 34 * this.cam.zoom - 50, x1: p.x + 34, y1: p.y - 34 * this.cam.zoom };
     if (at.y0 < 0 || this.hudBoxes.at(now).some((b) => meets(b, at))) return;
-    drawRideMarker(ctx, this.dpr, p.x, p.y - 34 * this.cam.zoom, this.touchInput || window.matchMedia('(pointer: coarse)').matches ? 'DRIVE' : 'V', reducedMotionNow() ? 0 : now);
+    drawRideMarker(ctx, this.dpr, p.x, p.y - 34 * this.cam.zoom, this.touchInput || window.matchMedia('(pointer: coarse)').matches ? 'DRIVE' : this.views.onPad ? PAD.view.name : 'V', reducedMotionNow() ? 0 : now);
   }
 
   private explored(x: number, z: number): boolean {
@@ -3039,12 +3047,60 @@ export class GameController {
     const card = cursorCard(cards, this.deckCursor);
     if (!card) return;
     this.deckCursor = card.item.id;
-    if (act === 'pick') return this.pickDeckCard(card.item.id);
+    if (act === 'pick') return this.padPick(card.item.id);
     if (act === 'cancel') {
       if (card.kind === 'unit' && card.item.cancellable > 0) this.cancelUnit(card.item.id, card.item.producerId);
     } else if (act === 'repeat') {
       if (card.kind === 'unit' && (cardUsable(card) || card.item.repeat)) this.toggleRepeat(card.item.id);
-    } else this.deckCursor = cards[moveCursor(cards.indexOf(card), cards.length, this.deckColumns, act)].item.id;
+    } else this.deckCursor = cards[moveCursor(cards.indexOf(card), cards.length, this.views.pilot ? this.deckColumns : COMMAND_DECK_COLUMNS, act)].item.id;
+    this.uiListener?.();
+  }
+
+  /** Over the battlefield the view goes to where the building would stand best: its outline is what the gamepad points at. */
+  private padPick(id: string): void {
+    this.pickDeckCard(id, false, true);
+    const p = this.placement;
+    if (!p?.suggest) return;
+    this.ghostTile = null;
+    this.centerOnTile(p.suggest.x + Math.floor((p.w - 1) / 2) + 0.5, p.suggest.y + Math.floor((p.h - 1) / 2) + 0.5);
+  }
+
+  /**
+   * A gamepad over the battlefield. The left stick moves the map under a pointer that stays in the middle of the free
+   * screen, and A is a tap there: it selects, sends, attacks, builds and fires, as a finger does.
+   */
+  private padCommand(pad: PadReader, dt: number): void {
+    if (this.endedLocally || this.finishTick !== null) return;
+    this.touchInput = false;
+    const { drive, look } = pad;
+    const step = PAN_SPEED * PAD_PAN * dt;
+    if (drive.x || drive.y) this.moveCam(curve(drive.x) * step, curve(drive.y) * step);
+    const free = clearRect(this.cam);
+    const mid = { x: (free.x0 + free.x1) / 2, y: (free.y0 + free.y1) / 2 };
+    if (look.y) this.zoomAround(mid.x, mid.y, Math.max(Math.min(this.cam.zoom, PAD_FARTHEST_ZOOM), this.cam.zoom * Math.exp(-curve(look.y) * PAD_ZOOM * dt)));
+    this.pointAt(mid);
+    this.mouse.inside = true;
+    this.mouse.overHud = false;
+    this.ghostTile = null;
+    if (pad.active) this.endStrikeView();
+    const armed = this.placement || this.powerTarget || this.mode !== 'normal';
+    if (this.deckArmed && !armed) {
+      if (pad.pressed('command')) this.releaseDeck();
+      else for (const [button, act] of DECK_PAD) if (pad.pressed(button)) this.padDeck(act);
+      return;
+    }
+    if (pad.pressed('ability')) this.tap(mid.x, mid.y, false);
+    else if (pad.pressed('command')) this.cancelOne();
+    else if (pad.pressed('next')) this.selectArmy(true);
+    else if (pad.pressed('build')) this.stepRide();
+    else if (pad.pressed('follow')) this.showBase();
+    else if (pad.pressed('hold')) this.stopSelected();
+    else if (pad.pressed('attack')) this.attackWithArmy();
+    else if (pad.pressed('course')) this.armNextPower();
+    else if (pad.pressed('alert')) this.showFight();
+    else if (pad.pressed('airlift')) this.armPowerKey('y');
+    else if (pad.pressed('deploy')) this.deploySelected();
+    else return;
     this.uiListener?.();
   }
 
@@ -5299,17 +5355,7 @@ export class GameController {
       return;
     }
     if (k === 'escape') {
-      if (this.pingArmed) this.armPing(false);
-      else if (this.talkOpen) this.setTalk(false);
-      else if (this.crisis?.disarm()) this.uiListener?.();
-      else if (this.plainMoveArmed) this.armPlainMove(false);
-      else if (this.attackMoveArmed) this.attackMoveArmed = false;
-      else if (this.powerTarget) this.powerTarget = null;
-      else if (this.placement) this.cancelPlacement();
-      else if (this.mode !== 'normal') this.exitCursorMode();
-      else if (this.deckPassing) this.releaseDeck();
-      else if (this.crisis?.openPanel) this.crisis.setPanel(null);
-      else this.selection.clear();
+      this.cancelOne();
       this.uiListener?.();
       ev.preventDefault();
     } else if (this.crisis && this.crisisKey(k)) {
@@ -5365,25 +5411,47 @@ export class GameController {
       // The Field orders ATTACK: the whole army attack-moves on the enemy.
       this.attackWithArmy();
     } else if (k === ' ') {
-      // Fly over the largest fight there is to see, the player's own first (the HUD's 'Space: go there' chip names it when it has an alert);
-      // to the place of an alert only while nobody fights.
-      // A map ping newer than that alert wins (playtest 10: an ally's ping off-screen could not be found).
-      const blow = this.crisis?.nextBlow();
-      if (blow) {
-        this.watchStrike(blow);
-        ev.preventDefault();
-        return;
-      }
-      const chip = this.spaceChip();
-      const a = chip ? (this.audio.alerts.find((x) => x.id === chip.id) ?? null) : this.latestPlacedAlert();
-      const ping = this.latestPing();
-      if (ping && (!a || ping.receivedAt > a.atMs)) this.centerOnTile(ping.x + 0.5, ping.y + 0.5);
-      else if (this.frameFightAt(null)) this.wipeReturn = null;
-      else if (chip) this.jumpToAlert(chip.id, true);
-      else if (a) this.jumpToAlert(a.id, true);
-      else this.notice('No alerts yet (Space jumps to the latest one)');
+      this.showFight();
       ev.preventDefault();
     }
+  }
+
+  /** Esc undoes one thing at a time. False with nothing left to undo. */
+  private cancelOne(): boolean {
+    if (this.pingArmed) this.armPing(false);
+    else if (this.talkOpen) this.setTalk(false);
+    else if (this.crisis?.disarm()) this.uiListener?.();
+    else if (this.plainMoveArmed) this.armPlainMove(false);
+    else if (this.attackMoveArmed) this.attackMoveArmed = false;
+    else if (this.powerTarget) this.powerTarget = null;
+    else if (this.placement) this.cancelPlacement();
+    else if (this.mode !== 'normal') this.exitCursorMode();
+    else if (this.deckPassing) this.releaseDeck();
+    else if (this.crisis?.openPanel) this.crisis.setPanel(null);
+    else if (this.selection.size) this.selection.clear();
+    else return false;
+    return true;
+  }
+
+  /**
+   * Fly over the largest fight there is to see, the player's own first (the HUD's 'Space: go there' chip names it when it has an alert);
+   * to the place of an alert only while nobody fights.
+   * A map ping newer than that alert wins (playtest 10: an ally's ping off-screen could not be found).
+   */
+  private showFight(): void {
+    const blow = this.crisis?.nextBlow();
+    if (blow) {
+      this.watchStrike(blow);
+      return;
+    }
+    const chip = this.spaceChip();
+    const a = chip ? (this.audio.alerts.find((x) => x.id === chip.id) ?? null) : this.latestPlacedAlert();
+    const ping = this.latestPing();
+    if (ping && (!a || ping.receivedAt > a.atMs)) this.centerOnTile(ping.x + 0.5, ping.y + 0.5);
+    else if (this.frameFightAt(null)) this.wipeReturn = null;
+    else if (chip) this.jumpToAlert(chip.id, true);
+    else if (a) this.jumpToAlert(a.id, true);
+    else this.notice('No alerts yet (Space jumps to the latest one)');
   }
 
   /** True while a skirmish is paused (the Leave dialog only undoes a pause it made itself). */

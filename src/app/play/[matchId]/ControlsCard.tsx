@@ -70,6 +70,7 @@ export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['1 / 2 / 3 (riding)', 'Squad: follow me (twice: call every idle unit) / attack my target / hold here'],
   ['Z (riding)', 'Build without leaving the unit: number keys pick'],
   ['Tab (riding)', 'Whole map or close up (needs radar)'],
+  ['Gamepad', 'Left stick moves the map under the pointer, right stick zooms, A selects, sends, attacks and builds, B cancels, X army, Y drive a unit, LB show the fight, RB aim a power, Back globe, D-pad left build, up base, right attack, down stop, L3 deploy'],
   ['Gamepad (riding)', 'Sticks drive and aim, RT fire, LT sight, A ability, X next, Y view, B back, LB help, RB drive on, Back whole map, Start Airlift, D-pad squad, D-pad left build'],
 ];
 /** World Crisis: the keys of its own. Where one of them is in KEYS too, this is what it does there. */
@@ -104,7 +105,7 @@ export function mouseRows(simple: boolean, mac = false): ReadonlyArray<readonly 
   return rows.map(([k, v]) => [k.replace('Ctrl / Cmd', modKey(mac)), v] as const);
 }
 /** What needs the 3D battlefield, and how the rest reads without it. */
-const ONLY_3D = /\(riding\)|\(globe\)|^[VO]$|^3rd/;
+const ONLY_3D = /^Gamepad|\(riding\)|\(globe\)|^[VO]$|^3rd/;
 const FLAT_WORDS: Readonly<Record<string, string>> = {
   'Pinch / mouse wheel': 'Zoom',
   Pinch: 'Zoom (two fingers also pan)',
@@ -213,6 +214,24 @@ const crisisBasics = (touch: boolean, comms: boolean): Rows =>
     ? [['Tap card', 'Choose it'], ['Tap map', 'See what it would mean'], ['Tap again', 'Send it'], ['Lit line', 'Do the next step'], ['Seals', 'The cabinet'], ['Talk', 'Phrases and marks'], ['Drag', 'Move the map'], ['Tap unit', 'Select'], ['3rd', 'Drive a unit']]
     : [['1-6', 'Your cards'], ['Click', 'The place for it'], ['Z', 'Do what is lit'], ['B', 'Cabinet'], ['U', 'Neighbours'], ['I', 'Talk and mark'], ...(comms ? ([['Enter', 'Write (Tab: to whom)']] as const) : []), ['WASD', 'Move the map'], ['Wheel', 'Zoom, out to the globe'], ['V', 'Drive a unit'], ['H', 'Your base']];
 
+/** The gamepad over the battlefield; on a unit its buttons are in `basics`. */
+const PAD_FIELD: Rows = [
+  ['Left stick', 'Move the map'],
+  ['Right stick', 'Zoom'],
+  [PAD.ability.name, 'Select, send, attack, build'],
+  [PAD.command.name, 'Cancel'],
+  [PAD.next.name, 'Whole army'],
+  [PAD.view.name, 'Drive a unit'],
+  [PAD.build.name, 'Build cards'],
+  [PAD.attack.name, 'Attack with the army'],
+  [PAD.hold.name, 'Hold position'],
+  [PAD.follow.name, 'Your base'],
+  [PAD.alert.name, 'Show the largest fight'],
+  [PAD.course.name, 'Next ready power'],
+  [PAD.deploy.name, 'Deploy the MCV'],
+  [PAD.map.name, 'Globe'],
+];
+
 function basics(tab: ControlsTab, touch: boolean, simple: boolean, armyKey: string): Rows {
   if (touch)
     switch (tab) {
@@ -264,6 +283,7 @@ export default function ControlsCard({
   simple = false,
   flat = false,
   start = 'command',
+  riding: onUnit = false,
   crisis = false,
   goal,
   onSimpleChange,
@@ -281,6 +301,8 @@ export default function ControlsCard({
   flat?: boolean;
   /** The tab for what the player was doing. */
   start?: ControlsTab;
+  /** The player sits in a unit: the gamepad's buttons there come first. */
+  riding?: boolean;
   /** World Crisis has cards and talk of its own. */
   crisis?: boolean;
   /** What wins this battle, when an operation says so (else: the usual). */
@@ -331,13 +353,13 @@ export default function ControlsCard({
 
   const relabel = (rows: Rows) => rows.map(([k, v]) => [k === 'Q' ? armyKey : k, v] as const);
   const keys = relabel([...(crisis ? CRISIS_KEYS : []), ...KEYS.filter(([k]) => !crisis || !NOT_IN_CRISIS.test(k))].filter(([k]) => (pause || (k !== 'P' && k !== '[ / ]')) && (diplomacy || k !== 'B')));
-  const field = touch
+  const field = (touch
     ? [...TOUCH, ...(pause ? ([['Pause button', 'Pause / resume (skirmish)']] as const) : []), ...(comms ? COMMS_TOUCH : [])]
-    : [...byPlace(mouseRows(simple, mac)).field, ...byPlace(keys).field, ...(comms ? COMMS_KEYS : [])];
+    : [...byPlace(mouseRows(simple, mac)).field, ...byPlace(keys).field, ...(comms ? COMMS_KEYS : [])]).filter(([k]) => k !== 'Gamepad');
   const riding = [...byPlace(mouseRows(simple, mac)).riding, ...byPlace(keys).riding];
   const rest: Rows =
-    tab === 'command' ? field.filter(([k]) => !BUILDS.test(k)) : tab === 'build' ? field.filter(([k]) => BUILDS.test(k)) : touch || tab === 'pad' ? [] : riding.filter(([k]) => k !== 'Gamepad');
-  const listed = all && rest.length ? rest : crisis && tab === 'command' ? crisisBasics(touch, comms) : basics(tab, touch, simple, armyKey);
+    tab === 'command' ? field.filter(([k]) => !BUILDS.test(k)) : tab === 'build' ? field.filter(([k]) => BUILDS.test(k)) : tab === 'pad' ? (flat ? [] : onUnit ? PAD_FIELD : basics('pad', touch, simple, armyKey)) : touch ? [] : riding.filter(([k]) => k !== 'Gamepad');
+  const listed = all && rest.length ? rest : crisis && tab === 'command' ? crisisBasics(touch, comms) : tab === 'pad' && !onUnit ? PAD_FIELD : basics(tab, touch, simple, armyKey);
   const rows = flat ? flatRows(listed) : listed;
   return (
     <div className="absolute inset-0 z-40 flex items-center justify-center bg-[var(--shade)] p-2" onClick={onClose}>
@@ -387,7 +409,7 @@ export default function ControlsCard({
                 </HudLabel>
               </HudButton>
             )}
-            {rest.length > 0 && <HudButton label={all ? 'Fewer' : touch ? 'Everything' : 'Every key'} aria-expanded={all} onClick={() => setAll(!all)} />}
+            {rest.length > 0 && <HudButton label={tab === 'pad' ? (all === onUnit ? 'While riding' : 'Over the battlefield') : all ? 'Fewer' : touch ? 'Everything' : 'Every key'} aria-expanded={all} onClick={() => setAll(!all)} />}
           </div>
         </div>
       </section>

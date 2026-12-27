@@ -1,14 +1,14 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useContext, useRef, useState } from 'react';
 import HardwareIcon from '@/app/components/icons/HardwareIcon';
 import Glyph from '@/app/components/icons/Glyph';
 import type { HudSnapshot } from '../game/controller';
-import { DECK_TABS, cardUsable, deckCards, deckTabOf, deckTabUsable, type DeckCard, type DeckTab } from '../game/buildDeck';
+import { DECK_TABS, cardUsable, cursorCard, deckCards, deckTabOf, deckTabUsable, type DeckCard, type DeckTab } from '../game/buildDeck';
 import { unitCardGestures } from '../game/hudText';
 import { useIsMac } from '../useMedia';
 import { DECK_W } from './hudLayout';
-import { Figure, HudButton, HudFact, HudLabel, HudTab, KeyCap, PANEL, POPOVER, clock, type Tone } from './ui';
+import { Figure, HudButton, HudFact, HudLabel, HudTab, KeyCap, OnGamepad, PANEL, POPOVER, clock, type Tone } from './ui';
 
 /** Every card is this tall whatever it says, so no card moves between seeing it and clicking it. */
 export const CARD_HEIGHT_CLASS = 'h-[116px]';
@@ -171,6 +171,7 @@ export function BuildCard({
 /** What a card is, what it is good against and what it leads to, in plain words. */
 export function CardDetail({ card, hud, touch = false, className }: { card: DeckCard; hud: HudSnapshot; touch?: boolean; className: string }) {
   const mac = useIsMac();
+  const pad = useContext(OnGamepad);
   const { item } = card;
   const status = cardStatus(card, hud.credits, hud.lowPower);
   const poor = item.reason === 'Insufficient funds';
@@ -182,14 +183,14 @@ export function CardDetail({ card, hud, touch = false, className }: { card: Deck
     if (s.power !== 0) lines.push({ text: s.power > 0 ? `Adds ${s.power} power` : `Uses ${-s.power} power` });
     if (s.power < 0 && balance + s.power < 0) lines.push({ text: 'Your power cannot carry it: build a Power Plant first', cls: 'text-[var(--err)]' });
     if (s.unlocks?.length) lines.push({ text: `Unlocks ${s.unlocks.join(', ')}` });
-    if (cardUsable(card)) lines.push({ text: touch ? 'Tap it, then tap the map to place it.' : 'Click, then click the map to place it. Shift keeps placing.', cls: 'text-[var(--text-dim)]' });
+    if (cardUsable(card)) lines.push({ text: pad ? 'A picks it, A again builds it at the outline.' : touch ? 'Tap it, then tap the map to place it.' : 'Click, then click the map to place it. Shift keeps placing.', cls: 'text-[var(--text-dim)]' });
     else if (s.reason === 'Insufficient funds' && s.permitted) lines.push({ text: 'It cannot be placed until you have the money.', cls: 'text-[var(--text-dim)]' });
   } else {
     const u = card.item;
     if (u.matchup) lines.push({ text: u.matchup });
     if (u.exclusive) lines.push({ text: `Only ${hud.countryName} has it` });
     if (u.reason === 'Insufficient funds' && cardUsable(card)) lines.push({ text: 'You can queue it now: it starts when the money is there.' });
-    if (cardUsable(card)) lines.push({ text: unitCardGestures(touch, mac), cls: 'text-[var(--text-dim)]' });
+    if (cardUsable(card)) lines.push({ text: pad ? 'A trains one · Y keeps training · X cancels one' : unitCardGestures(touch, mac), cls: 'text-[var(--text-dim)]' });
   }
   return (
     <div role="tooltip" className={`${POPOVER} pointer-events-none absolute p-3.5 text-[13px] leading-[18px] ${className}`}>
@@ -310,8 +311,9 @@ export default function BuildDeck({
   onTab: (tab: DeckTab) => void;
 }) {
   const [detail, setDetail] = useState<string | null>(null);
-  const { open, tab } = hud.deck;
-  const shown = open ? deckCards(hud, tab).find((c) => c.item.id === detail) : undefined;
+  const { open, armed, tab, cursorId } = hud.deck;
+  const cursor = useContext(OnGamepad) && armed && !hud.placing ? (cursorCard(deckCards(hud, tab), cursorId)?.item.id ?? null) : null;
+  const shown = open ? deckCards(hud, tab).find((c) => c.item.id === (cursor ?? detail)) : undefined;
   return (
     <section aria-label="Build" className="relative" style={{ width: DECK_W }}>
       {shown && <CardDetail card={shown} hud={hud} className="bottom-full right-0 mb-2 w-[340px]" />}
@@ -330,7 +332,7 @@ export default function BuildDeck({
         </div>
         {open && (
           <div role="tabpanel" aria-label={DECK_TABS.find((t) => t.id === tab)?.label} className={`${PANEL} grid min-h-[250px] grid-cols-5 content-start gap-1 p-1.5`}>
-            <DeckCards hud={hud} nextId={nextId} onPick={onPick} onCancel={onCancel} onRepeat={onRepeat} onDetail={setDetail} />
+            <DeckCards hud={hud} nextId={nextId} cursorId={cursor} onPick={onPick} onCancel={onCancel} onRepeat={onRepeat} onDetail={setDetail} />
           </div>
         )}
       </div>

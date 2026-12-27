@@ -127,6 +127,26 @@ export function drawRideMarker(ctx: CanvasRenderingContext2D, dpr: number, x: nu
   ctx.restore();
 }
 
+/** What a gamepad points at over the battlefield: the middle of the free screen. */
+export function drawPadCursor(ctx: CanvasRenderingContext2D, dpr: number, x: number, y: number): void {
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.beginPath();
+  ctx.arc(x, y, 15, 0, Math.PI * 2);
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+    ctx.moveTo(x + dx * 10, y + dy * 10);
+    ctx.lineTo(x + dx * 22, y + dy * 22);
+  }
+  for (const [width, colour] of [[5, SHADOW], [2.5, INK]] as const) {
+    ctx.lineWidth = width;
+    ctx.strokeStyle = colour;
+    ctx.stroke();
+  }
+  ctx.fillStyle = INK;
+  ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
+  ctx.restore();
+}
+
 /** What the panel remembers of the ridden unit: the hull before the last blow, and when its ability came back. */
 interface Felt {
   id: EntityId;

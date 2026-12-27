@@ -19,3 +19,7 @@ any warning: proved with an unused value, which now ends the lint with 1.
 
 ### 173 Building without a mouse
 Prompt: with the keys alone a building can be chosen but never placed: Enter does nothing. The arrows move the outline tile by tile, the view goes along, Enter builds, and the notice says so.
+
+### 174 A gamepad commands the battlefield
+Prompt: with a gamepad the command view answers to two buttons, and the screen names keys of a keyboard. The left stick moves the map under a fixed pointer, A is a tap there: it selects, sends, attacks and builds. Once a pad was used, the screen
+names its buttons. Proved with a simulated pad, not with a real one.

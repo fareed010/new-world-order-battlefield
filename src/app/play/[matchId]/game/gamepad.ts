@@ -21,8 +21,24 @@ export const PAD = {
   attack: { button: 15, name: 'D-pad right' },
   hold: { button: 13, name: 'D-pad down' },
   build: { button: 14, name: 'D-pad left' },
+  deploy: { button: 10, name: 'L3' },
 } as const;
 export type PadAction = keyof typeof PAD;
+
+/** The keys of the command view that a gamepad has a button for. The caps in its HUD show that one (D: the D-pad), and none where there is none. */
+export const COMMAND_PAD: Readonly<Record<string, string>> = {
+  Esc: PAD.command.name,
+  V: PAD.view.name,
+  Q: PAD.next.name,
+  Space: PAD.alert.name,
+  T: PAD.course.name,
+  O: PAD.map.name,
+  H: 'D↑',
+  X: 'D↓',
+  E: 'D→',
+  Z: 'D←',
+  F: PAD.deploy.name,
+};
 
 /** What the pad's buttons do while the build cards are up; the sticks and triggers keep driving and shooting. */
 export type DeckPadAct = CursorMove | 'tabBack' | 'tabOn' | 'pick' | 'cancel' | 'repeat';

@@ -174,6 +174,8 @@ export interface ViewHost {
   building(): boolean;
   /** A gamepad's button on the build cards. */
   padBuild(act: DeckPadAct): void;
+  /** A gamepad over the battlefield, before each picture: it points with the middle of the screen. */
+  padCommand(pad: PadReader, dt: number): void;
   /** The whole map can be shown; false says aloud why not. */
   mapReady(): boolean;
   /** Close them; false when they were not open. */
@@ -1177,7 +1179,8 @@ export class ViewControl {
     const p = this.pilot;
     if (!p) {
       if (pad.pressed('view')) this.ride('third');
-      else if (pad.pressed('command') && this.battle?.overGlobe) this.toggleGlobe();
+      else if (pad.pressed('map') || (pad.pressed('command') && this.battle?.overGlobe)) this.toggleGlobe();
+      else if (this.commanding || this.warMap) this.host.padCommand(pad, dt);
       return;
     }
     if (this.fallen) {
@@ -1442,9 +1445,9 @@ export class ViewControl {
       this.panGlobe(-dx, -dy);
       return true;
     }
+    if (Math.abs(ev.movementX) + Math.abs(ev.movementY) > 2) this.onPad = false;
     if (!p) return false;
     if (this.suspended || this.fallen) return true;
-    if (Math.abs(ev.movementX) + Math.abs(ev.movementY) > 2) this.onPad = false;
     this.lookedMs = performance.now();
     const k = MOUSE_TURN * this.sightTurn(p);
     p.turn(ev.movementX * k, -ev.movementY * k);

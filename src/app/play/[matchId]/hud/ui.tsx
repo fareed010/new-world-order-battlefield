@@ -1,7 +1,8 @@
 /** The HUD's kit: how each part is meant to be used stands at the top of hud.css. */
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
 import Glyph from '@/app/components/icons/Glyph';
 import { reducedMotionNow } from '@/app/shell/motion';
+import { COMMAND_PAD } from '../game/gamepad';
 
 /** A flat dark plate: maps, lists, anything large. */
 export const PANEL = 'hud-panel';
@@ -88,11 +89,15 @@ export function Ticker({ value }: { value: number }) {
   return <span ref={at}>{first.toLocaleString('en-US')}</span>;
 }
 
+/** The last input over the battlefield came from a gamepad: caps inside show its buttons (COMMAND_PAD) instead of the keys. */
+export const OnGamepad = createContext(false);
+
 /** A key hint: a pale cap with dark letters (a text colour class colours the cap). Touch screens never show one. */
 export function KeyCap({ k, className = '' }: { k: string; className?: string }) {
-  return (
+  const cap = useContext(OnGamepad) ? COMMAND_PAD[k] : k;
+  return cap === undefined ? null : (
     <kbd aria-hidden className={`hud-key ${className}`}>
-      {k}
+      {cap}
     </kbd>
   );
 }
