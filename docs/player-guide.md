@@ -297,7 +297,8 @@ prizes. New battles against the AI have these events; online the host can switch
 **Medals and driver rank.** The results card and your profile show what you have earned: twelve medals, a driver rank
 (Cadet to Ace) from the kills you make while driving, and mastery of each unit type (3, 10 and 25 driven kills). They
 come from what happened in your battles, never expire, change nothing in a battle, and stay on this device. Clearing
-the battle history in Settings clears them too.
+the battle history in Settings clears them too. **Settings > Data** saves the whole record as a file (**Back up record**) and takes it back, here or
+in another browser (**Restore record**); it asks before it replaces what is there.
 
 ## 8. World Crisis
 

@@ -15,7 +15,7 @@ export type CampaignProgress = Readonly<Record<string, number>>;
 export const CAMPAIGN_KEY = 'rts.campaign.v1';
 
 export const campaignProgress = localStore<CampaignProgress>(CAMPAIGN_KEY, () => ({}), (raw) =>
-  isObject(raw) ? Object.fromEntries(CAMPAIGN.flatMap(({ id }) => (Number.isFinite(raw[id]) && (raw[id] as number) >= 0 ? [[id, raw[id] as number]] : []))) : null,
+  isObject(raw) ? Object.fromEntries(CAMPAIGN.flatMap(({ id }) => (Number.isSafeInteger(raw[id]) && (raw[id] as number) >= 0 ? [[id, raw[id] as number]] : []))) : null,
 );
 
 export const isWon = (op: CampaignOperation, progress: CampaignProgress): boolean => progress[op.id] !== undefined;

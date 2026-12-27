@@ -5,7 +5,7 @@
 import { isPlayableCountryId } from '@/config/countries';
 import type { CountryId } from '@/shared/types';
 import { sanitizeCallSign } from './callSign';
-import { isObject, localStore } from './localStore';
+import { isObject, localStore, validTime } from './localStore';
 
 export const CONTACTS_KEY = 'rts.contacts.v1';
 export const RECENT_MAX = 30;
@@ -28,46 +28,48 @@ export interface Contacts {
 
 const EMPTY: Contacts = { recent: [], pinned: [] };
 
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+/** One entry per name: lists key their rows by it. */
+const onceNamed = (r: { name: string }, i: number, all: readonly { name: string }[]) => r.name !== '' && all.findIndex((x) => same(x.name, r.name)) === i;
+
 function validate(raw: unknown): Contacts | null {
   if (!isObject(raw)) return null;
-  const recent = (Array.isArray(raw.recent) ? raw.recent : [])
+  const recent = (Array.isArray(raw.recent) ? raw.recent.slice(0, 500) : [])
     .filter(isObject)
     .map((r) => ({
       name: sanitizeCallSign(r.name),
-      lastSeen: Number.isFinite(r.lastSeen) ? (r.lastSeen as number) : 0,
+      lastSeen: validTime(r.lastSeen),
       lastNation: typeof r.lastNation === 'string' && isPlayableCountryId(r.lastNation) ? r.lastNation : null,
     }))
-    .filter((r) => r.name)
+    .filter(onceNamed)
     .slice(0, RECENT_MAX);
-  const pinned = (Array.isArray(raw.pinned) ? raw.pinned : [])
+  const pinned = (Array.isArray(raw.pinned) ? raw.pinned.slice(0, 500) : [])
     .filter(isObject)
     .map((r) => ({
       name: sanitizeCallSign(r.name),
-      pinnedAt: Number.isFinite(r.pinnedAt) ? (r.pinnedAt as number) : 0,
+      pinnedAt: validTime(r.pinnedAt),
       ...(typeof r.note === 'string' ? { note: r.note.slice(0, 80) } : {}),
     }))
-    .filter((r) => r.name)
+    .filter(onceNamed)
     .slice(0, PINNED_MAX);
   return { recent, pinned };
 }
 
-const store = localStore<Contacts>(CONTACTS_KEY, () => ({ recent: [], pinned: [] }), validate);
+export const contactsStore = localStore<Contacts>(CONTACTS_KEY, () => ({ recent: [], pinned: [] }), validate);
 
-export const loadContacts = (): Contacts => store.get();
-export const subscribeContacts = store.subscribe;
+export const loadContacts = (): Contacts => contactsStore.get();
+export const subscribeContacts = contactsStore.subscribe;
 export const getServerContacts = (): Contacts => EMPTY;
-export const clearContacts = () => store.set({ recent: [], pinned: [] });
-
-const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+export const clearContacts = () => contactsStore.set({ recent: [], pinned: [] });
 
 export function isPinned(name: string): boolean {
-  return store.get().pinned.some((p) => same(p.name, name));
+  return contactsStore.get().pinned.some((p) => same(p.name, name));
 }
 
 export function pin(name: string, note?: string) {
   const n = sanitizeCallSign(name);
   if (!n) return;
-  store.update((c) =>
+  contactsStore.update((c) =>
     c.pinned.some((p) => same(p.name, n))
       ? c
       : { ...c, pinned: [{ name: n, pinnedAt: Date.now(), ...(note ? { note } : {}) }, ...c.pinned].slice(0, PINNED_MAX) },
@@ -75,7 +77,7 @@ export function pin(name: string, note?: string) {
 }
 
 export function unpin(name: string) {
-  store.update((c) => ({ ...c, pinned: c.pinned.filter((p) => !same(p.name, name)) }));
+  contactsStore.update((c) => ({ ...c, pinned: c.pinned.filter((p) => !same(p.name, name)) }));
 }
 
 /** What remove() took out, with each entry's list position, for restore() (an Undo). */
@@ -86,11 +88,11 @@ export interface RemovedContact {
 
 /** Forget a name everywhere. Returns what was removed (null when the name was not listed). */
 export function remove(name: string): RemovedContact | null {
-  const c = store.get();
+  const c = contactsStore.get();
   const ri = c.recent.findIndex((r) => same(r.name, name));
   const pi = c.pinned.findIndex((p) => same(p.name, name));
   if (ri < 0 && pi < 0) return null;
-  store.update((cur) => ({ recent: cur.recent.filter((r) => !same(r.name, name)), pinned: cur.pinned.filter((p) => !same(p.name, name)) }));
+  contactsStore.update((cur) => ({ recent: cur.recent.filter((r) => !same(r.name, name)), pinned: cur.pinned.filter((p) => !same(p.name, name)) }));
   return { recent: ri < 0 ? null : { entry: c.recent[ri], index: ri }, pinned: pi < 0 ? null : { entry: c.pinned[pi], index: pi } };
 }
 
@@ -102,7 +104,7 @@ export function restore(removed: RemovedContact) {
     next.splice(Math.min(back.index, next.length), 0, back.entry);
     return next.slice(0, max);
   };
-  store.update((c) => ({ recent: insert(c.recent, removed.recent, RECENT_MAX), pinned: insert(c.pinned, removed.pinned, PINNED_MAX) }));
+  contactsStore.update((c) => ({ recent: insert(c.recent, removed.recent, RECENT_MAX), pinned: insert(c.pinned, removed.pinned, PINNED_MAX) }));
 }
 
 /** Seen in a match (other humans only; the caller filters out the local player). */
@@ -112,7 +114,7 @@ export function touchRecent(people: ReadonlyArray<{ name: string; countryId: Cou
     // Two seats may share a call sign: keep one entry per name (lists key their rows by name).
     .filter((p, i, all) => p.name && all.findIndex((x) => same(x.name, p.name)) === i);
   if (!fresh.length) return;
-  store.update((c) => ({
+  contactsStore.update((c) => ({
     ...c,
     recent: [...fresh, ...c.recent.filter((r) => !fresh.some((f) => same(f.name, r.name)))].slice(0, RECENT_MAX),
   }));

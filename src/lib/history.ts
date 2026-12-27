@@ -4,7 +4,7 @@
  */
 import { isCountryId, isPlayableCountryId } from '@/config/countries';
 import { AI_DIFFICULTY_IDS, isAIDifficultyId, type AIDifficultyId, type CountryId } from '@/shared/types';
-import { isObject, localStore } from './localStore';
+import { isObject, localStore, validTime } from './localStore';
 
 export const HISTORY_KEY = 'rts.history.v1';
 export const HISTORY_MAX = 100;
@@ -102,12 +102,12 @@ function validEntry(raw: unknown): HistoryEntry | null {
   const allies = nations(raw.allies);
   return {
     id,
-    at: Number.isFinite(raw.at) ? (raw.at as number) : 0,
+    at: validTime(raw.at),
     mode: raw.mode,
     mapId,
     countryId: raw.countryId,
     result: raw.result as MatchResult,
-    durationS: Number.isFinite(raw.durationS) ? Math.max(0, Math.round(raw.durationS as number)) : 0,
+    durationS: Math.round(validTime(raw.durationS)),
     opponents,
     ...(allies.length ? { allies } : {}),
     squad: Array.isArray(raw.squad) ? raw.squad.map((s) => str(s, 24)).filter((s): s is string => !!s).slice(0, 8) : [],
@@ -115,35 +115,35 @@ function validEntry(raw: unknown): HistoryEntry | null {
   };
 }
 
-const store = localStore<HistoryEntry[]>(HISTORY_KEY, () => [], (raw) =>
-  Array.isArray(raw) ? raw.map(validEntry).filter((e): e is HistoryEntry => e !== null).slice(0, HISTORY_MAX) : null,
+export const historyStore = localStore<HistoryEntry[]>(HISTORY_KEY, () => [], (raw) =>
+  Array.isArray(raw) ? raw.slice(0, 500).map(validEntry).filter((e, i, all): e is HistoryEntry => e !== null && all.findIndex((x) => x?.id === e.id) === i).slice(0, HISTORY_MAX) : null,
 );
 
 /** Newest first. */
-export const loadHistory = (): HistoryEntry[] => store.get();
-export const subscribeHistory = store.subscribe;
-export const getServerHistory = (): HistoryEntry[] => store.initial;
-export const clearHistory = () => store.set([]);
+export const loadHistory = (): HistoryEntry[] => historyStore.get();
+export const subscribeHistory = historyStore.subscribe;
+export const getServerHistory = (): HistoryEntry[] => historyStore.initial;
+export const clearHistory = () => historyStore.set([]);
 
 /** Add an entry; a matchId already recorded is ignored (the play page may re-mount). Returns whether it was added. */
 export function record(entry: HistoryEntry): boolean {
   const e = validEntry(entry);
   if (!e) return false;
-  const all = store.get();
+  const all = historyStore.get();
   if (all.some((x) => x.id === e.id)) return false;
-  store.set([e, ...all].slice(0, HISTORY_MAX));
+  historyStore.set([e, ...all].slice(0, HISTORY_MAX));
   return true;
 }
 
 /** Replace an `abandoned` record with the real outcome (a reload after pagehide). */
 export function upgradeAbandoned(entry: HistoryEntry): void {
-  const all = store.get();
+  const all = historyStore.get();
   const i = all.findIndex((x) => x.id === entry.id);
   if (i < 0) return void record(entry);
   if (all[i].result !== 'abandoned' || entry.result === 'abandoned') return;
   const next = [...all];
   next[i] = { ...all[i], ...entry };
-  store.set(next);
+  historyStore.set(next);
 }
 
 /**
@@ -159,8 +159,8 @@ export function withoutAbandoned(all: readonly HistoryEntry[], id: string): Hist
 
 /** Drop the match's 'abandoned' entry (withoutAbandoned): the server no longer runs the battle. */
 export function voidAbandoned(id: string): void {
-  const next = withoutAbandoned(store.get(), id);
-  if (next) store.set(next);
+  const next = withoutAbandoned(historyStore.get(), id);
+  if (next) historyStore.set(next);
 }
 
 export interface ServiceStats {

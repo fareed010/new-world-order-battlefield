@@ -1,18 +1,19 @@
 'use client';
 
 import Link from 'next/link';
-import { use, useState, useSyncExternalStore } from 'react';
+import { use, useRef, useState, useSyncExternalStore } from 'react';
 import { browser } from 'react-dom';
-import { resetProfile, saveProfile, PROFILE_KEY } from '@/lib/profile';
-import { clearHistory, finishedCount, HISTORY_KEY, NEWCOMER_MATCHES } from '@/lib/history';
+import { resetProfile, saveProfile } from '@/lib/profile';
+import { clearHistory, finishedCount, NEWCOMER_MATCHES } from '@/lib/history';
 import { simpleControls, simpleControlsOn } from '@/lib/simpleControls';
 import { leftHanded } from '@/lib/leftHanded';
 import { LOOK_SPEEDS, invertLook, lookSpeed, type LookSpeed } from '@/lib/lookSettings';
 import { GA_ID, usageStats } from '@/lib/usageStats';
 import { fieldOrders, fieldOrdersOn } from '@/lib/fieldOrders';
-import { clearContacts, CONTACTS_KEY } from '@/lib/contacts';
-import { CAREER_KEY, career } from '@/lib/career';
-import { CAMPAIGN_KEY, campaignProgress } from '@/lib/campaign';
+import { clearContacts } from '@/lib/contacts';
+import { career } from '@/lib/career';
+import { campaignProgress } from '@/lib/campaign';
+import { RECORD_MAX_BYTES, readRecord, recordSummary, recordText, replaceRecord, type PlayerRecord } from '@/lib/recordFile';
 import { BUS_IDS, DEFAULT_SETTINGS, resetAudioSettings, setPlayInBackground, updateBus } from '@/app/audio/settings';
 import { BUS_LABELS } from '@/app/audio/AudioMixer';
 import { useAudioSettings, usePlayInBackground } from '@/app/audio/useAudioSettings';
@@ -202,15 +203,7 @@ const DANGER_COPY: Record<Exclude<Danger, null>, { title: string; body: string; 
 };
 
 function backUpRecord() {
-  const data: Record<string, unknown> = {};
-  for (const key of [PROFILE_KEY, HISTORY_KEY, CAREER_KEY, CONTACTS_KEY, CAMPAIGN_KEY]) {
-    try {
-      data[key] = JSON.parse(localStorage.getItem(key) ?? 'null');
-    } catch {
-      data[key] = null;
-    }
-  }
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const blob = new Blob([recordText()], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -221,6 +214,13 @@ function backUpRecord() {
 
 function Data() {
   const [danger, setDanger] = useState<Danger>(null);
+  const [found, setFound] = useState<PlayerRecord | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const open = async (file: File) => {
+    const read = file.size > RECORD_MAX_BYTES ? null : readRecord(await file.text().catch(() => ''));
+    if (read) setFound(read);
+    else showToast({ title: 'That is not a saved record', body: 'Pick the file that "Back up record" saved. Nothing has changed.', tone: 'error' });
+  };
   const counted = useSyncExternalStore(usageStats.subscribe, usageStats.get, () => usageStats.initial);
   return (
     <>
@@ -228,10 +228,37 @@ function Data() {
       <div className="menu-options">
         {GA_ID && <Toggle id="pref-usage-stats" label="Count my visits" note="Google Analytics: which screens are used, with a cookie" value={counted === true} onChange={(v) => usageStats.set(v)} />}
         <Order label="Back up record" note="Saves a file with your battles, medals and campaign" onClick={backUpRecord} />
+        <Order label="Restore record" note="Takes back a file saved here or in another browser" onClick={() => picker.current?.click()} />
         <Order label="Clear contacts" danger onClick={() => setDanger('contacts')} />
         <Order label="Clear battles" note="Rank and medals too" danger onClick={() => setDanger('history')} />
         <Order label="Reset everything" danger onClick={() => setDanger('all')} />
       </div>
+      <input
+        ref={picker}
+        type="file"
+        accept=".json,application/json"
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          // The same file can be picked again.
+          e.target.value = '';
+          if (file) void open(file);
+        }}
+      />
+      <ConfirmDialog
+        open={found !== null}
+        title="Replace your record with this file?"
+        body={found ? `The file has ${recordSummary(found)}. What this browser has now is gone: battles, medals, campaign, contacts and profile.` : ''}
+        confirmLabel="Replace"
+        cancelLabel="Keep mine"
+        danger
+        onCancel={() => setFound(null)}
+        onConfirm={() => {
+          if (found) replaceRecord(found);
+          setFound(null);
+          showToast({ title: 'Record restored', tone: 'ok' });
+        }}
+      />
       <ConfirmDialog
         open={danger !== null}
         title={danger ? DANGER_COPY[danger].title : ''}

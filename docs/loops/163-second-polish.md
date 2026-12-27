@@ -129,3 +129,6 @@ Prompt: "Invite only" looks like a label, is a switch, and is spoken as "List in
 
 ### 190 The tab says what is
 Prompt: after leaving a battle the tab still says "Paused". The titles come from one place, with a case for a battle that was left, and carry the name of the game.
+
+### 192 A backup that can be loaded
+Prompt: "Back up record" saves a file that nothing can read. "Restore record" reads it, asks before it replaces, and trusts nothing in it: 42 bad files and 567 spoilt fields in the check.
