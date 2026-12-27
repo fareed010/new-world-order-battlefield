@@ -337,6 +337,17 @@ check(movedShares([25, 25, 25, 25, 0, 0], 0, 1) === null && movedShares([20, 20,
   check(!toll.step(after(c.own.filter((e) => e !== ship), [145, ...zero.slice(1)])).length, 'half a percent waits for more');
 }
 
+// A base that is sabotaged again while it is still shut has its name too.
+{
+  const c = table(0, CHAIR_NAVY).crisis();
+  const toll = new WillToll();
+  const base = c.own.find((e) => e.kind === 'structure')!;
+  const after = (downUntil: number | undefined, bases: number, tick: number) => ({ ...c, own: c.own.map((e) => (e === base ? { ...e, downUntil } : e)), view: { ...c.view, tick, willLost: [WILL_CAUSES.map((w) => (w === 'bases' ? bases : 0)), c.view.willLost[1]] } }) as never;
+  toll.step(after(undefined, 0, 100));
+  const [first, second] = [toll.step(after(900, 12, 200))[0], toll.step(after(1_100, 24, 400))[0]];
+  check(/sabotaged$/.test(first?.what ?? '') && second?.what === first?.what, `a base sabotaged twice: "${first?.what}", then "${second?.what}"`);
+}
+
 // And a great one stands in the middle of the screen.
 {
   const t = table(0, CHAIR_NAVY);

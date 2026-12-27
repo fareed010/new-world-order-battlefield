@@ -47,3 +47,6 @@ Prompt: at 640x360, which is what a page enlarged to 200% has, the Airstrike's n
 
 ### 182 An order that can be hit, a battlefield that shows its focus
 Prompt: the order's text button is 18 px high where 24 are asked, and who reaches the battlefield with Tab sees nothing. Raise it, and draw a ring inside the edge, only for those who came with Tab.
+
+### 203 A loss has a name
+Prompt: "A base lost: our will -1%" names no base. Cause: a second sabotage of a base that was already shut, so none was seen to go. Compare until when a base is shut, and name it.
