@@ -103,6 +103,8 @@ const FALLEN_MS = 3000;
 const CHOICE_DEAF_MS = 450;
 /** After the view was thrown out of a unit, keys and clicks meant for that unit do nothing for this long. */
 const DEAF_MS = 1500;
+/** Esc pressed twice to get out of a unit opens no menu: the browser keeps the first one, which frees the mouse, to itself. */
+const LEFT_MS = 600;
 /** Something worth a place on the compass. `far` = also say how far away it is. */
 export interface Landmark {
   x: number;
@@ -287,6 +289,7 @@ export class ViewControl {
   readonly lessons = new KeyLessons();
   private offered: EntityId | null = null;
   private deafUntil = -Infinity;
+  private leftMs = -Infinity;
   private suspended = false;
   private unsettled = false;
   /** Units already ridden in this round of E. */
@@ -655,6 +658,7 @@ export class ViewControl {
     this.leads = false;
     this.host.closeBuild();
     this.pilot = null;
+    this.leftMs = performance.now();
     this.fallen = null;
     this.selfDrive.forget();
     this.held.clear();
@@ -665,6 +669,12 @@ export class ViewControl {
     this.host.centerOnTile(p.drive.x, p.drive.z);
     this.unlock();
     this.host.changed();
+  }
+
+  /** The player got out of a unit, or was thrown out of it, a moment ago. */
+  get justLeft(): boolean {
+    const now = performance.now();
+    return now - this.leftMs < LEFT_MS || now < this.deafUntil;
   }
 
   /** Whose unit the player sits in now. */

@@ -1,10 +1,9 @@
 'use client';
 
-import { useContext } from 'react';
 import AudioSettingsButton from '@/app/audio/AudioSettingsButton';
 import type { HudSnapshot } from '../game/controller';
 import { MENU_BUTTON } from './BattleMenu';
-import { Figure, HudButton, KeyCap, OnGamepad } from './ui';
+import { Figure, HudButton, KeyCap } from './ui';
 
 /** Players, pause or chat, sound, and the button of the menu for the rest (hud/BattleMenu.tsx). */
 export default function TopActions({
@@ -26,7 +25,6 @@ export default function TopActions({
   /** Phones: icons with a count; pause, chat and sound live elsewhere. */
   compact?: boolean;
 }) {
-  const pad = useContext(OnGamepad);
   const crisis = hud.crisis !== null;
   const incoming = hud.diplomacy?.incoming ?? 0;
   const alive = hud.players.filter((p) => !p.defeated).length;
@@ -43,7 +41,7 @@ export default function TopActions({
       {onPause && hud.canPause && <HudButton icon={hud.paused ? 'play' : 'pause'} iconOnly className="h-11 w-[68px]" label={hud.paused ? 'Resume' : 'Pause'} title={hud.paused ? 'Resume (P)' : 'Pause (P)'} k="P" on={hud.paused} onClick={onPause} />}
       {onChat && <HudButton icon="chat" iconOnly className="h-11" label="Chat" k="Enter" onClick={onChat} title="Chat (Enter)" />}
       {!compact && <AudioSettingsButton variant="hud-icon" placement="below-end" />}
-      <HudButton icon="menu" iconOnly={compact} className="h-11" label="Menu" k={pad ? 'Esc' : undefined} on={hud.menuOpen} aria-expanded={hud.menuOpen} {...{ [MENU_BUTTON]: '' }} onClick={onMenu} />
+      <HudButton icon="menu" iconOnly={compact} className="h-11" label="Menu" k="Esc" on={hud.menuOpen} aria-expanded={hud.menuOpen} {...{ [MENU_BUTTON]: '' }} onClick={onMenu} />
     </div>
   );
 }

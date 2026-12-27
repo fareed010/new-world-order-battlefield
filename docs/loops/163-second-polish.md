@@ -29,3 +29,6 @@ Prompt: no button of a gamepad pauses the battle or opens the menu. Start does b
 
 ### 177 Colours for every eye
 Prompt: a newcomer's own green and the enemy's red are 13 apart for an eye without green, where 30 is wanted. Own side blue, allies teal, enemies red. A check measures the distance for full sight and two kinds of colour blindness, and fails on the old pair.
+
+### 176 Esc finds the menu
+Prompt: Esc in the command view cancels one thing after the other and then does nothing. With nothing left it opens the menu, and the button says so. Not on the press that closes a panel, nor just after leaving a unit.

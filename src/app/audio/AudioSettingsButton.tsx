@@ -53,15 +53,18 @@ export default function AudioSettingsButton({
       if (root.current && !root.current.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key !== 'Escape') return;
+      // Taken: the battle's own Escape would open its menu.
+      e.preventDefault();
+      setOpen(false);
     };
     window.addEventListener('pointerdown', onDown);
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
     // Keyboard users land inside the panel (the master slider).
     panelRef.current?.querySelector<HTMLElement>('input[type="range"]')?.focus();
     return () => {
       window.removeEventListener('pointerdown', onDown);
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
     };
   }, [open]);
 

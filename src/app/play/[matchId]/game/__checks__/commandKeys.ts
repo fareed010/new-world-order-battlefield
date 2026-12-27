@@ -85,6 +85,16 @@ async function main(): Promise<void> {
   const text = aimText({ ...c.buildHudSnapshot(), placing: 'power_plant' as never }, false) ?? '';
   check(/Enter/.test(text) && /arrow/i.test(text), `the notice does not name the keys: ${text}`);
 
+  // Esc undoes one thing at a time; with nothing left it opens the menu.
+  const menu = () => c.buildHudSnapshot().menuOpen;
+  press('Escape');
+  c.selectArmy(true);
+  press('Escape');
+  check(!c.selection.size && !menu(), 'Esc with units selected does more or less than let them go');
+  press('Escape');
+  check(menu(), 'Esc with nothing left to cancel does not open the menu');
+  c.toggleMenu(false);
+
   // The same with a gamepad. The 3D view here only says where the camera hangs.
   const { views } = c;
   views.battle = { view: { mode: 'command', followId: null, lookYaw: 0, lookPitch: 0, sight: 0 }, overGlobe: false, flying: false, globeZoom: () => 0.01, snap() {}, groundAhead: () => 2, heightAt: () => 0, unitSize: () => null, roofOf: () => 1, hasTurret: () => true, cabinOf: () => false, motionOf: () => 'wheeled', toScreen: () => ({ x: 0, y: 0 }), toGrid: () => ({ x: 0, y: 0 }), pxPerTile: () => 40, aim: { x: 0, y: 0, z: 0 }, eye: { x: 0, y: 5, z: 0 }, look: { x: 1, y: 0, z: 0 } } as unknown as BattleView;
@@ -100,7 +110,6 @@ async function main(): Promise<void> {
   };
   const pointed = () => ({ x: c.cam.viewW / 2, y: c.cam.viewH / 2 });
 
-  press('Escape');
   pad.axes[0] = 1;
   const before = c.cam.x;
   for (let i = 0; i < 10; i++) frame();
@@ -138,7 +147,6 @@ async function main(): Promise<void> {
   check(!c.buildHudSnapshot().deck.armed, 'B does not close the build cards');
 
   // Start opens the menu and shuts it again, also on a unit, but not under another dialog.
-  const menu = () => c.buildHudSnapshot().menuOpen;
   for (const where of ['over the battlefield', 'on a unit']) {
     if (where === 'on a unit') tap('view');
     tap('menu');
@@ -157,6 +165,13 @@ async function main(): Promise<void> {
   }
   tap('command');
   check(!views.pilot, 'B does not leave the unit');
+  press('Escape');
+  press('Escape');
+  check(!menu(), 'Esc right after a unit was left opens the menu');
+  await new Promise((r) => setTimeout(r, 700));
+  press('Escape');
+  check(menu(), 'Esc some time after a unit was left does not open the menu');
+  tap('menu');
   const buttons = Object.values(PAD).map((b) => b.button);
   check(new Set(buttons).size === buttons.length, 'two things lie on one button of the gamepad');
 

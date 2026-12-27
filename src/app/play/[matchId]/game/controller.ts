@@ -5360,7 +5360,7 @@ export class GameController {
       return;
     }
     if (k === 'escape') {
-      this.cancelOne();
+      if (!this.cancelOne() && !ev.defaultPrevented && !this.views.justLeft) this.toggleMenu(true);
       this.uiListener?.();
       ev.preventDefault();
     } else if (this.crisis && this.crisisKey(k)) {

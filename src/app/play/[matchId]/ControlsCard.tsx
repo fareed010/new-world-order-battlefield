@@ -60,7 +60,7 @@ export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['[ / ]', 'Game speed (skirmish)'],
   ['M', 'Mute sound'],
   ['C', 'Colours: team / you-ally-enemy'],
-  ['Esc', 'Cancel'],
+  ['Esc', 'Cancel; with nothing to cancel, the menu'],
   ['? / F1', 'This card'],
   ['WASD (riding)', 'Drive the way you look'],
   ['Q (riding)', 'Unit ability: smoke, sprint, dash, siege, flares or repair'],
