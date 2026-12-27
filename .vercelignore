@@ -1,0 +1,12 @@
+# What `vercel deploy` from this folder leaves behind. With this file it no longer reads .gitignore, so the music, the announcer and
+# the effects that are not in git (docs/audio.md) do go to the site.
+/node_modules
+/.next
+/.git
+/.claude
+/.github
+/.githooks
+/docs
+/tools
+.env*
+*.tsbuildinfo

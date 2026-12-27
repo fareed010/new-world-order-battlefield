@@ -51,6 +51,7 @@ since the last release, so the relay and Vercel must deploy together (section 5)
 The relay keeps rooms in memory, so it runs as **one instance**. A deploy restarts it and ends every live room;
 release at a quiet hour.
 
+- [ ] On Fly.io `Dockerfile` and `fly.toml` hold all of this: `fly deploy --ha=false` from the project's folder.
 - [ ] Node 20 or newer. Install with dev dependencies (`npm ci`): the relay runs through `tsx`.
 - [ ] Start command `npm run relay:start` (`tsx server/index.ts`; never `npm run server`, which watches files).
 - [ ] The platform's `PORT` is passed through; the public endpoint is TLS (`wss://`) and allows WebSocket upgrades.
@@ -80,7 +81,7 @@ anywhere; never put personal data in an environment variable.
 
 ## 5. Deploy order
 
-- [ ] The music, the announcer and 13 effects are not in git ([audio.md](audio.md)). A build from GitHub is silent there; for a build with them, deploy from a folder that has the files.
+- [ ] The music, the announcer and 13 effects are not in git ([audio.md](audio.md)). A build from GitHub is silent there; for a build with them, deploy from a folder that has the files: `vercel deploy --prod` (`.vercelignore` lets them through).
 
 When preflight warns `coupled-deploy` (protocol or content hash changed):
 

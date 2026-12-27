@@ -1,0 +1,32 @@
+# The relay for online play: `fly deploy --ha=false` (docs/release-checklist.md, section 3).
+# Rooms live in memory, so there is exactly one machine and it never sleeps.
+app = 'new-world-order-battlefield'
+primary_region = 'sin'
+
+[build]
+
+[env]
+  PORT = '8080'
+  ALLOWED_ORIGINS = 'https://newworldorderbattlefield.com,https://www.newworldorderbattlefield.com'
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = 'off'
+  auto_start_machines = true
+  min_machines_running = 1
+  [http_service.concurrency]
+    type = 'connections'
+    soft_limit = 800
+    hard_limit = 1000
+
+# A plain HTTP request gets 426, so only the port is looked at.
+[[http_service.checks]]
+  type = 'tcp'
+  interval = '15s'
+  timeout = '2s'
+  grace_period = '10s'
+
+[[vm]]
+  size = 'shared-cpu-1x'
+  memory = '512mb'
