@@ -75,6 +75,8 @@ export interface EarthOptions {
   claims?: Claims;
   /** For a menu, which has its own marks and is opened on any connection: small pictures first, the borders and the sharp ones as they arrive. */
   quick?: boolean;
+  /** Nobody looks at it yet: small pictures until sharpen(). The sharp ones take 80 MB on the graphics card. */
+  unseen?: boolean;
   /** Is the globe drawn so large that the finest picture of the ground shows? Asked when the sharp ones are fetched. */
   close?: () => boolean;
 }
@@ -243,14 +245,19 @@ export class Earth {
     const { mapId, picture, quality } = this.opts;
     if (this.opts.quick) {
       await this.setPictures(await loadEarth(this.renderer, quality, signal, 'small'));
-      void this.sharpen();
+      void loadNations(signal)
+        .then((nations) => {
+          this.setNations(nations);
+          this.sharpen();
+        })
+        .catch((e) => this.keepsFirst(e));
       return;
     }
     if (picture) this.showPatch(picture);
     try {
       const [pictures, nations] = await Promise.all([
         // The battle waits for these: on a phone they are 150 KB in place of 2.2 MB, and its globe is no wider than they are.
-        loadEarth(this.renderer, quality, signal, quality === 'low' ? 'small' : 'whole'),
+        loadEarth(this.renderer, quality, signal, quality === 'low' || this.opts.unseen ? 'small' : 'whole'),
         loadNations(signal),
         mapId === null || picture ? null : loadMapPicture(this.renderer, mapId, quality, signal).then((t) => this.setPatch(t)),
       ]);
@@ -266,15 +273,16 @@ export class Earth {
     }
   }
 
-  /** The rest, after the first picture. The globe stays as it is if any of it fails to load. */
-  private async sharpen(): Promise<void> {
-    const { signal } = this.abort;
-    try {
-      this.setNations(await loadNations(signal));
-      await this.setPictures(await loadEarth(this.renderer, this.opts.quality, signal, this.opts.close?.() ? 'close' : 'whole'));
-    } catch (e) {
-      if (!signal.aborted) console.warn('The globe keeps its first pictures', e);
-    }
+  /** The sharp pictures in place of the small ones. The globe stays as it is if they fail to load. */
+  sharpen(): void {
+    const { quality, close } = this.opts;
+    void loadEarth(this.renderer, quality, this.abort.signal, close?.() ? 'close' : 'whole')
+      .then((t) => this.setPictures(t))
+      .catch((e) => this.keepsFirst(e));
+  }
+
+  private keepsFirst(e: unknown): void {
+    if (!this.abort.signal.aborted) console.warn('The globe keeps its first pictures', e);
   }
 
   private setNations(nations: NationField): void {

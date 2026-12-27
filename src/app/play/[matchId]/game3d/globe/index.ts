@@ -33,6 +33,9 @@ function crossingsOf(map: EarthMapId | null): PlaceName[] {
   });
 }
 
+/** A battle falls through the globe in less. */
+const FALL_S = 2;
+
 class EarthGlobe implements Globe {
   readonly object = new Group();
   readonly ready: Promise<void>;
@@ -45,6 +48,11 @@ class EarthGlobe implements Globe {
   private readonly hidden: Object3D[] = [];
   private readonly nightSun = new Vector3();
   private shown = false;
+  /** It has only its small pictures: they do for the fall a battle opens with, and the sharp ones come when the camera first climbs. */
+  private unseen: boolean;
+  /** How much of it was seen in the last frame, and how long it has been in the picture, in seconds. */
+  private blend = 0;
+  private seenFor = 0;
   readonly theatre: boolean;
   readonly tilesAround: number;
   swell = 1;
@@ -58,7 +66,10 @@ class EarthGlobe implements Globe {
     this.tilesAround = spansEarth(this.place) ? this.place.tilesPerRadian * Math.PI * 2 : 0;
     this.war = new War(ctx.renderer.domElement.parentElement, ctx.width, ctx.height, crossingsOf(country), WAR_ORDER);
     this.projector = new Projector(this.place, { plain: (x, y) => (country ? unmagnify(country, x, y) : [x, y]) });
+    // World Crisis opens on the globe. A phone keeps the small ones.
+    this.unseen = !this.theatre && ctx.quality !== 'low';
     this.earth = new Earth(ctx.renderer, {
+      unseen: this.unseen,
       place: this.place,
       mapId: country,
       picture: ctx.modules.terrain?.picture,
@@ -94,6 +105,14 @@ class EarthGlobe implements Globe {
   update(frame: Frame): void {
     const { view, camera } = frame;
     const visible = view.globeBlend > 0;
+    if (this.unseen && visible) {
+      this.seenFor += frame.dt;
+      if ((this.shown && view.globeBlend > this.blend) || this.seenFor > FALL_S) {
+        this.unseen = false;
+        this.earth.sharpen();
+      }
+    }
+    this.blend = view.globeBlend;
     this.object.visible = visible;
     if (!visible) {
       this.swell = 1;

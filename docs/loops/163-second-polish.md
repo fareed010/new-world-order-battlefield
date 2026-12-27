@@ -270,3 +270,6 @@ Prompt: World Crisis takes 5.9 seconds to its first picture. The land of the lik
 
 ### 243 No pictures for the flat map
 Prompt: every 3D battle loads 75 pictures that only the flat map needs. It loads them when it needs them.
+
+### 244 Sharp when it is seen
+Prompt: the globe's finest pictures lie in the graphics card's memory through the whole battle. They come when the view rises: 313 MB instead of 376.
