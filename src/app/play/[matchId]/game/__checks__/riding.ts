@@ -671,9 +671,9 @@ async function main(): Promise<void> {
     check(c.buildHudSnapshot().view!.fallen?.airlift === sim.getUnitDef(dearer)!.name, 'the choice after a loss does not offer the flight back');
     await new Promise((r) => setTimeout(r, 500));
     pad.connected = true;
-    tap(9);
+    tap(11);
     run(4);
-    check(views.pilot?.unitId === dearer.id && Math.abs(dearer.y / S - y) <= 3, `Start after a loss does not fly the next unit back (${dearer.y / S} for ${y})`);
+    check(views.pilot?.unitId === dearer.id && Math.abs(dearer.y / S - y) <= 3, `R3 after a loss does not fly the next unit back (${dearer.y / S} for ${y})`);
     pad.connected = false;
   }
 

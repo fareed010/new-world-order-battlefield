@@ -53,6 +53,7 @@ import BuildSheet from './hud/BuildSheet';
 import MinimapPanel from './hud/MinimapPanel';
 import PhoneDock from './hud/PhoneDock';
 import ResourceBar from './hud/ResourceBar';
+import BattleMenu from './hud/BattleMenu';
 import TopActions from './hud/TopActions';
 import WideHud from './hud/WideHud';
 import ChairDeck, { AimStrip } from './hud/crisis/ChairDeck';
@@ -483,13 +484,6 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       end();
     };
   }, [forfeit, isSkirmish, config.matchId]);
-  // A skirmish holds still while the Leave dialog asks (playtest 6: the clock ran on behind it). Only a
-  // pause this dialog made is undone when it closes; a skirmish the player had paused stays paused.
-  useEffect(() => {
-    if (!backConfirmShown || !isSkirmish || ctrl.isPaused) return;
-    ctrl.togglePause(true);
-    return () => ctrl.togglePause(false);
-  }, [backConfirmShown, isSkirmish, ctrl]);
   // Esc closes the Players drawer first (capture phase, before the battlefield's own Esc), unless the
   // Leave dialog is up (that one wins) or the key is meant for a text field (chat input).
   useEffect(() => {
@@ -566,8 +560,20 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const hudFolded = !!hud.view && (finished ? holding && ctrl.finaleMs > 0 : riding || (hud.view.kind === 'globe' && !crisis) || hud.view.opening);
   /** The end of the battle, or of this player's part in it: it has the screen to itself. */
   const resultsUp = connectionLost || showDefeat || (finished && !dismissedResults) || !!forfeit;
+  // A skirmish holds still while the menu or the controls are open or the Leave dialog asks (playtest 6: the clock ran on behind it). Only a
+  // pause made by them is undone when they close; a skirmish the player had paused stays paused.
+  const menuUp = hud.menuOpen && !backConfirmShown && !hud.controlsOpen && !resultsUp;
+  const holdStill = backConfirmShown || hud.controlsOpen || menuUp;
+  useEffect(() => {
+    if (hud.menuOpen && !menuUp) ctrl.toggleMenu(false);
+  }, [ctrl, hud.menuOpen, menuUp]);
+  useEffect(() => {
+    if (!holdStill || !isSkirmish || ctrl.isPaused) return;
+    ctrl.togglePause(true);
+    return () => ctrl.togglePause(false);
+  }, [holdStill, isSkirmish, ctrl]);
   // A card or dialog over the battlefield needs the mouse a ridden unit holds.
-  const modalUp = backConfirmShown || resultsUp || chatOpen || hud.desyncTick !== null || hud.controlsOpen;
+  const modalUp = backConfirmShown || resultsUp || chatOpen || hud.desyncTick !== null || hud.controlsOpen || menuUp;
   const firstRide = !crisis && !hudFolded && !finished && !modalUp && !sheetOpen && !hud.placing && !hud.powerTargeting && !hud.localDefeated ? (hud.view?.firstRide ?? null) : null;
   useEffect(() => {
     ctrl.views.suspend(modalUp);
@@ -1207,10 +1213,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               compact={narrow}
               playersOpen={false}
               onPause={isSkirmish ? () => ctrl.togglePause() : undefined}
-              onSpeed={isSkirmish ? (pct) => ctrl.setSpeed(pct) : undefined}
-              onControls={() => ctrl.toggleControls()}
-              onLeave={guardBack ? () => setBackConfirm(true) : leave}
-              leaveLabel={isSkirmish ? 'Leave skirmish' : 'Leave match'}
+              onMenu={() => ctrl.toggleMenu()}
             />
           </div>
         )}
@@ -1466,10 +1469,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                   ctrl.setDeckOpen(false);
                   setDiplomacyOpen((o) => !o);
                 }}
-                onSpeed={isSkirmish ? (pct) => ctrl.setSpeed(pct) : undefined}
-                onControls={() => ctrl.toggleControls()}
-                onLeave={guardBack ? () => setBackConfirm(true) : leave}
-                leaveLabel={crisis ? 'Leave the war' : isSkirmish ? 'Leave skirmish' : 'Leave match'}
+                onMenu={() => ctrl.toggleMenu()}
               />
             </div>
             {sheetOpen && (
@@ -1532,8 +1532,6 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             online={!isSkirmish}
             diplomacyLabel={skirmishSetup ? skirmishDiplomacyLabel(skirmishSetup) : undefined}
             onChat={commsOn ? () => setChatOpen(true) : undefined}
-            onLeave={guardBack ? () => setBackConfirm(true) : leave}
-            leaveLabel={crisis ? 'Leave the war' : isSkirmish ? 'Leave skirmish' : 'Leave match'}
             inert={backConfirmShown || !!forfeit || hud.controlsOpen}
             lost={connectionLost && !finished}
             onPointerUp={refocusBattlefield}
@@ -1557,6 +1555,19 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             onSimpleChange={(on) => simpleControls.set(on)}
             onClose={() => ctrl.toggleControls(false)}
           />
+        )}
+        {menuUp && (
+          <div className={`absolute z-40 ${narrow ? 'right-2 top-[58px]' : 'right-3 top-[62px]'}`} style={{ zoom: narrow ? 1 : riding ? rideScale : scale }}>
+            <BattleMenu
+              hud={hud}
+              compact={narrow}
+              onSpeed={isSkirmish ? (pct) => ctrl.setSpeed(pct) : undefined}
+              onControls={() => ctrl.toggleControls()}
+              onLeave={guardBack ? () => setBackConfirm(true) : leave}
+              leaveLabel={crisis ? 'Leave the war' : isSkirmish ? 'Leave skirmish' : 'Leave match'}
+              onClose={() => ctrl.toggleMenu(false)}
+            />
+          </div>
         )}
         {backConfirmShown && (
           <LeaveDialog
@@ -1648,7 +1659,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             <BarButton tone="main" lead onClick={() => ctrl.togglePause(false)}>
               <span className="text-[30px]">Paused</span>
               <HudLabel className="flex items-center gap-1.5">
-                {!touch && <KeyCap k="P" />}
+                {!touch && <KeyCap k={hud.view?.pad ? PAD.menu.name : 'P'} />}
                 {touch ? 'Tap to resume' : 'Resume'}
               </HudLabel>
             </BarButton>

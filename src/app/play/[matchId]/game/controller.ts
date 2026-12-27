@@ -720,6 +720,8 @@ export interface HudSnapshot {
   roleHint: string | null;
   /** The Controls reference card is open ('?' / F1, or the sidebar '?' button). */
   controlsOpen: boolean;
+  /** The menu of the battle is open (hud/BattleMenu.tsx). */
+  menuOpen: boolean;
   /**
    * Living combat units (armed, not harvesters / MCV) the local nation has trained this match, starting
    * units excluded: Field orders' "train units" step (a ticked step stays ticked).
@@ -1237,6 +1239,7 @@ export class GameController {
   private lastTouchMs = -Infinity;
   /** Controls reference card (UI flag only). */
   private controlsOpen = false;
+  private menuOpen = false;
   /** Called when a UI flag the HUD shows changes outside the HUD refresh (e.g. a hotkey). */
   private uiListener: (() => void) | null = null;
   /** Client-only destruction effects and hit flashes (presentation; pruned every frame). */
@@ -1408,6 +1411,8 @@ export class GameController {
       building: () => this.deckArmed,
       padBuild: (act) => this.padDeck(act),
       padCommand: (pad, dt) => this.padCommand(pad, dt),
+      menuUp: () => this.menuOpen,
+      toggleMenu: () => this.toggleMenu(),
       mapReady: () => {
         if (!this.minimapOpen()) this.radarOfflineRefusal();
         return this.minimapOpen();
@@ -5533,6 +5538,12 @@ export class GameController {
   refreshHud = (): void => this.uiListener?.();
 
   /** The HUD listens for UI flags changed by hotkeys (shown at once, not on the next refresh). */
+  toggleMenu(open = !this.menuOpen): void {
+    if (this.menuOpen === open || this.endedLocally) return;
+    this.menuOpen = open;
+    this.uiListener?.();
+  }
+
   onUiChange(fn: () => void): () => void {
     this.uiListener = fn;
     return () => {
@@ -8322,6 +8333,7 @@ export class GameController {
       powersHeldBy: powerGate.heldBy,
       roleHint,
       controlsOpen: this.controlsOpen,
+      menuOpen: this.menuOpen,
       armyCount: this.trainedArmyCount(),
       ...(() => {
         const army = this.ownCommandableUnits((e) => this.isCombatUnit(e));

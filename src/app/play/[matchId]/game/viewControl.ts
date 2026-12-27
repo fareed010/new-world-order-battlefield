@@ -176,6 +176,9 @@ export interface ViewHost {
   padBuild(act: DeckPadAct): void;
   /** A gamepad over the battlefield, before each picture: it points with the middle of the screen. */
   padCommand(pad: PadReader, dt: number): void;
+  /** The menu of the battle, which a gamepad's Start opens and shuts. */
+  menuUp(): boolean;
+  toggleMenu(): void;
   /** The whole map can be shown; false says aloud why not. */
   mapReady(): boolean;
   /** Close them; false when they were not open. */
@@ -285,6 +288,7 @@ export class ViewControl {
   private offered: EntityId | null = null;
   private deafUntil = -Infinity;
   private suspended = false;
+  private unsettled = false;
   /** Units already ridden in this round of E. */
   private readonly ridden = new Set<EntityId>();
   private upNext: { tick: number; from: EntityId; unit: Entity | null } | null = null;
@@ -362,6 +366,7 @@ export class ViewControl {
   suspend(on: boolean): void {
     if (this.suspended === on) return;
     this.suspended = on;
+    this.unsettled = !on;
     if (!on) return;
     this.letGo();
     this.unlock();
@@ -1165,13 +1170,17 @@ export class ViewControl {
   private readPad(dt: number): void {
     const { pad } = this;
     const had = this.onPad;
+    const { unsettled } = this;
+    this.unsettled = false;
     if (!pad.read(padNow())) {
       this.onPad = false;
       if (had) this.applyInput();
       return;
     }
     if (pad.active) this.onPad = true;
-    if (!this.onPad || this.suspended) return;
+    if (pad.pressed('menu') && !this.opening && (!this.suspended || this.host.menuUp())) return this.host.toggleMenu();
+    // The button that closed a dialog is not one for the battlefield.
+    if (!this.onPad || this.suspended || unsettled) return;
     if (this.opening) {
       if (pad.pressed('ability') || pad.pressed('view')) this.land();
       return;

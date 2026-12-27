@@ -23,3 +23,6 @@ Prompt: with the keys alone a building can be chosen but never placed: Enter doe
 ### 174 A gamepad commands the battlefield
 Prompt: with a gamepad the command view answers to two buttons, and the screen names keys of a keyboard. The left stick moves the map under a fixed pointer, A is a tap there: it selects, sends, attacks and builds. Once a pad was used, the screen
 names its buttons. Proved with a simulated pad, not with a real one.
+
+### 175 Start is Start
+Prompt: no button of a gamepad pauses the battle or opens the menu. Start does both, on a unit too; the Airlift moves to R3. The menu becomes a file of its own that a pad can walk through. A battle against bots stands still while it is open.

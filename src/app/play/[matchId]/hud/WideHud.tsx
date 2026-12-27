@@ -39,8 +39,6 @@ export default function WideHud({
   online,
   diplomacyLabel,
   onChat,
-  onLeave,
-  leaveLabel,
   inert,
   lost,
   touch,
@@ -70,8 +68,6 @@ export default function WideHud({
   online: boolean;
   diplomacyLabel?: string;
   onChat?: () => void;
-  onLeave: () => void;
-  leaveLabel: string;
   /** Behind a dialog that owns the keyboard. */
   inert: boolean;
   /** Seat lost: the battle goes on without this player. */
@@ -133,11 +129,8 @@ export default function WideHud({
             playersOpen={playersOpen}
             onPlayers={() => onPlayers(!playersOpen)}
             onPause={online ? undefined : () => ctrl.togglePause()}
-            onSpeed={online ? undefined : (pct) => ctrl.setSpeed(pct)}
             onChat={onChat}
-            onControls={() => ctrl.toggleControls()}
-            onLeave={onLeave}
-            leaveLabel={leaveLabel}
+            onMenu={() => ctrl.toggleMenu()}
           />
         </HudErrorBoundary>
       </div>

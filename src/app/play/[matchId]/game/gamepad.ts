@@ -16,7 +16,8 @@ export const PAD = {
   sight: { button: 6, name: 'LT' },
   fire: { button: 7, name: 'RT' },
   map: { button: 8, name: 'Back' },
-  airlift: { button: 9, name: 'Start' },
+  menu: { button: 9, name: 'Start' },
+  airlift: { button: 11, name: 'R3' },
   follow: { button: 12, name: 'D-pad up' },
   attack: { button: 15, name: 'D-pad right' },
   hold: { button: 13, name: 'D-pad down' },
@@ -27,7 +28,7 @@ export type PadAction = keyof typeof PAD;
 
 /** The keys of the command view that a gamepad has a button for. The caps in its HUD show that one (D: the D-pad), and none where there is none. */
 export const COMMAND_PAD: Readonly<Record<string, string>> = {
-  Esc: PAD.command.name,
+  Esc: PAD.menu.name,
   V: PAD.view.name,
   Q: PAD.next.name,
   Space: PAD.alert.name,

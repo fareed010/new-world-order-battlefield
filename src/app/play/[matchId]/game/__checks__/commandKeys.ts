@@ -87,7 +87,7 @@ async function main(): Promise<void> {
 
   // The same with a gamepad. The 3D view here only says where the camera hangs.
   const { views } = c;
-  views.battle = { view: { mode: 'command', followId: null }, overGlobe: false, flying: false, globeZoom: () => 0.01, snap() {}, eye: { x: 0, y: 5, z: 0 }, look: { x: 1, y: 0, z: 0 } } as unknown as BattleView;
+  views.battle = { view: { mode: 'command', followId: null, lookYaw: 0, lookPitch: 0, sight: 0 }, overGlobe: false, flying: false, globeZoom: () => 0.01, snap() {}, groundAhead: () => 2, heightAt: () => 0, unitSize: () => null, roofOf: () => 1, hasTurret: () => true, cabinOf: () => false, motionOf: () => 'wheeled', toScreen: () => ({ x: 0, y: 0 }), toGrid: () => ({ x: 0, y: 0 }), pxPerTile: () => 40, aim: { x: 0, y: 0, z: 0 }, eye: { x: 0, y: 5, z: 0 }, look: { x: 1, y: 0, z: 0 } } as unknown as BattleView;
   const pad = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
   g.document ??= { hasFocus: () => true, documentElement: { dataset: {} } };
   Object.defineProperty(globalThis.navigator, 'getGamepads', { configurable: true, value: () => [pad] });
@@ -136,6 +136,29 @@ async function main(): Promise<void> {
   tap('build');
   tap('command');
   check(!c.buildHudSnapshot().deck.armed, 'B does not close the build cards');
+
+  // Start opens the menu and shuts it again, also on a unit, but not under another dialog.
+  const menu = () => c.buildHudSnapshot().menuOpen;
+  for (const where of ['over the battlefield', 'on a unit']) {
+    if (where === 'on a unit') tap('view');
+    tap('menu');
+    check(menu(), `Start does not open the menu ${where}`);
+    // The page lets nothing else through while it is up.
+    views.suspend(true);
+    const { size } = c.selection;
+    tap('command');
+    check(c.selection.size === size && (where !== 'on a unit' || views.pilot), `B in the menu also acts ${where}`);
+    tap('menu');
+    check(!menu(), `Start does not shut the menu ${where}`);
+    tap('menu');
+    check(!menu(), 'Start opens the menu under a dialog');
+    views.suspend(false);
+    frame();
+  }
+  tap('command');
+  check(!views.pilot, 'B does not leave the unit');
+  const buttons = Object.values(PAD).map((b) => b.button);
+  check(new Set(buttons).size === buttons.length, 'two things lie on one button of the gamepad');
 
   const said = aimText({ ...c.buildHudSnapshot(), placing: 'power_plant' as never }, false) ?? '';
   check(/\bA builds/.test(said) && !/click|Esc/.test(said), `the notice names no button of the gamepad: ${said}`);

@@ -442,8 +442,8 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | 1 / 2 / 3 (riding) | Squad: follow me (twice: call every idle unit) / attack my target / hold here |
 | Z (riding) | Build without leaving the unit: number keys pick |
 | Tab (riding) | Whole map or close up (needs radar) |
-| Gamepad | Left stick moves the map under the pointer, right stick zooms, A selects, sends, attacks and builds, B cancels, X army, Y drive a unit, LB show the fight, RB aim a power, Back globe, D-pad left build, up base, right attack, down stop, L3 deploy |
-| Gamepad (riding) | Sticks drive and aim, RT fire, LT sight, A ability, X next, Y view, B back, LB help, RB drive on, Back whole map, Start Airlift, D-pad squad, D-pad left build |
+| Gamepad | Left stick moves the map under the pointer, right stick zooms, A selects, sends, attacks and builds, B cancels, X army, Y drive a unit, LB show the fight, RB aim a power, R3 Airlift, Start menu, Back globe, D-pad left build, up base, right attack, down stop, L3 deploy |
+| Gamepad (riding) | Sticks drive and aim, RT fire, LT sight, A ability, X next, Y view, B back, LB help, RB drive on, Back whole map, Start menu, R3 Airlift, D-pad squad, D-pad left build |
 
 | Mouse | Action |
 |---|---|

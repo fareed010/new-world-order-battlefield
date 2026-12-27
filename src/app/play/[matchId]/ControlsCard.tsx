@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useSteering } from '@/app/menu/useSteering';
 import { PAD } from './game/gamepad';
 import { useArmyKey } from './useArmyKey';
 import { WIN_ROW_TEXT, modKey } from './game/hudText';
@@ -70,8 +71,8 @@ export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['1 / 2 / 3 (riding)', 'Squad: follow me (twice: call every idle unit) / attack my target / hold here'],
   ['Z (riding)', 'Build without leaving the unit: number keys pick'],
   ['Tab (riding)', 'Whole map or close up (needs radar)'],
-  ['Gamepad', 'Left stick moves the map under the pointer, right stick zooms, A selects, sends, attacks and builds, B cancels, X army, Y drive a unit, LB show the fight, RB aim a power, Back globe, D-pad left build, up base, right attack, down stop, L3 deploy'],
-  ['Gamepad (riding)', 'Sticks drive and aim, RT fire, LT sight, A ability, X next, Y view, B back, LB help, RB drive on, Back whole map, Start Airlift, D-pad squad, D-pad left build'],
+  ['Gamepad', 'Left stick moves the map under the pointer, right stick zooms, A selects, sends, attacks and builds, B cancels, X army, Y drive a unit, LB show the fight, RB aim a power, R3 Airlift, Start menu, Back globe, D-pad left build, up base, right attack, down stop, L3 deploy'],
+  ['Gamepad (riding)', 'Sticks drive and aim, RT fire, LT sight, A ability, X next, Y view, B back, LB help, RB drive on, Back whole map, Start menu, R3 Airlift, D-pad squad, D-pad left build'],
 ];
 /** World Crisis: the keys of its own. Where one of them is in KEYS too, this is what it does there. */
 export const CRISIS_KEYS: ReadonlyArray<readonly [string, string]> = [
@@ -230,6 +231,8 @@ const PAD_FIELD: Rows = [
   [PAD.course.name, 'Next ready power'],
   [PAD.deploy.name, 'Deploy the MCV'],
   [PAD.map.name, 'Globe'],
+  [PAD.airlift.name, 'Airlift'],
+  [PAD.menu.name, 'Menu and pause'],
 ];
 
 function basics(tab: ControlsTab, touch: boolean, simple: boolean, armyKey: string): Rows {
@@ -264,7 +267,7 @@ function basics(tab: ControlsTab, touch: boolean, simple: boolean, armyKey: stri
     case 'riding':
       return [['WASD', 'Drive'], ['Mouse', 'Aim'], ['Click', 'Fire'], ['Right button', 'Sight'], ['Q', 'Ability'], ['E', 'Next unit'], ['1 / 2 / 3', 'Follow, attack, hold'], ['G', 'Go to the fight'], ['B', 'Build what is needed'], ['Tab', 'Whole map'], ['V', 'First, third person'], ['Esc', 'Back to command']];
     case 'pad':
-      return [['Left stick', 'Drive'], ['Right stick', 'Aim'], [PAD.fire.name, 'Fire'], [PAD.sight.name, 'Sight'], [PAD.ability.name, 'Ability'], [PAD.next.name, 'Next unit'], [PAD.view.name, 'First, third person'], [PAD.command.name, 'Back to command'], [PAD.alert.name, 'Go to the fight'], [PAD.course.name, 'Drive on'], [PAD.map.name, 'Whole map'], ['D-pad', 'Squad, build']];
+      return [['Left stick', 'Drive'], ['Right stick', 'Aim'], [PAD.fire.name, 'Fire'], [PAD.sight.name, 'Sight'], [PAD.ability.name, 'Ability'], [PAD.next.name, 'Next unit'], [PAD.view.name, 'First, third person'], [PAD.command.name, 'Back to command'], [PAD.alert.name, 'Go to the fight'], [PAD.course.name, 'Drive on'], [PAD.map.name, 'Whole map'], ['D-pad', 'Squad, build'], [PAD.airlift.name, 'Airlift'], [PAD.menu.name, 'Menu and pause']];
   }
 }
 
@@ -351,6 +354,9 @@ export default function ControlsCard({
     };
   }, []);
 
+  // The arrow keys and a gamepad go through it as through the menus.
+  useSteering(card, { anyKey: null, back: onClose });
+
   const relabel = (rows: Rows) => rows.map(([k, v]) => [k === 'Q' ? armyKey : k, v] as const);
   const keys = relabel([...(crisis ? CRISIS_KEYS : []), ...KEYS.filter(([k]) => !crisis || !NOT_IN_CRISIS.test(k))].filter(([k]) => (pause || (k !== 'P' && k !== '[ / ]')) && (diplomacy || k !== 'B')));
   const field = (touch
@@ -368,7 +374,7 @@ export default function ControlsCard({
           <h2 id="controls-title" className="hud-title flex-1">
             Controls
           </h2>
-          <HudButton data-close label="Close" k={touch ? undefined : 'Esc'} onClick={onClose} aria-label="Close controls" />
+          <HudButton data-close label="Close" k={touch ? undefined : start === 'pad' ? PAD.command.name : 'Esc'} onClick={onClose} aria-label="Close controls" />
         </div>
         <div role="tablist" aria-label="Controls for" className="flex h-11 shrink-0 gap-0.5 px-3">
           {tabs.map((t) => (
