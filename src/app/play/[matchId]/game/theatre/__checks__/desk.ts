@@ -248,12 +248,14 @@ check(movedShares([25, 25, 25, 25, 0, 0], 0, 1) === null && movedShares([20, 20,
   const c = table(0, CHAIR_PRESIDENT).crisis();
   const at = (tick: number, hosts: number) => ({ ...c, view: { ...c.view, tick, states: c.view.states.map((s, i) => ({ ...s, grant: [i < hosts ? 2 : 0, 0] as never })) } });
   check(aimNow(at(4_000, 4), 'coalition').short === '4 of 5' && /1 more is needed/.test(aimNow(at(4_000, 4), 'coalition').full), `a coalition that lacks one: ${aimNow(at(4_000, 4), 'coalition').full}`);
-  check(aimNow(at(4_000, 5), 'coalition').met && !aimNow(at(600, 5), 'coalition').met && aimNow(at(600, 5), 'coalition').short === 'from 22:00', `before time counts: ${aimNow(at(600, 5), 'coalition').short}`);
+  check(aimNow(at(4_000, 5), 'coalition').met && !aimNow(at(600, 5), 'coalition').met && aimNow(at(600, 5), 'coalition').short === 'in 2:30' && /[.] Starts counting in 2:30$/.test(aimNow(at(600, 5), 'coalition').full), `before time counts: ${aimNow(at(600, 5), 'coalition').short}`);
   // The strait: what is seen there looks like a win, but the match does not count: something hides.
   const strait = (movedAt: number) => ({ ...c, view: { ...c.view, tick: 5_000, aimSetAt: 100, aimMovedAt: movedAt, lanes: c.view.lanes.map((l) => ({ ...l, closed: [false, true] as const, forces: [{ weight: 9, ships: 9, fields: 0, more: false }, { weight: 1, ships: 0, fields: 1, more: false }] as const })) } });
   check(aimNow(strait(4_990), 'strait').met && !aimNow(strait(3_600), 'strait').met && /hides there$/.test(aimNow(strait(3_600), 'strait').full), `a hidden ship stops the clock, and the bar says so: ${aimNow(strait(3_600), 'strait').full}`);
   const early = { ...c, view: { ...c.view, tick: 600, aimMovedAt: 600 } };
   check(!/Time runs for you/.test(aimNow(early, 'strait').full), `before time counts nobody is told that it runs: ${aimNow(early, 'strait').full}`);
+  for (const a of AIM_IDS) for (const tick of [0, 600, 3_590]) check(!/on the clock|\d\d:\d\d/.test(aimNow(at(tick, 5), a).full + aimNow(at(tick, 5), a).short), `reads as a time of day: ${aimNow(at(tick, 5), a).full}`);
+  check(panelOf(c, 'aims').rows.every((r) => !r.whole === (r.id !== c.view.aim?.id)), 'the chosen aim is shown whole');
   for (const s of DEF.sides) for (const a of AIM_IDS) check(aimWords(s, a).how.length > 10, `the words of ${a} for ${s.countryId}`);
   for (const a of AIM_IDS) check(aimNow(at(4_000, 1), a).short.length <= 13 && !/undefined/.test(aimNow(at(4_000, 1), a).full), `the state of ${a}`);
 }

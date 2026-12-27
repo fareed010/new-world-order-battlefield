@@ -1,5 +1,5 @@
 /** What an aim of the own side waits for at this moment, so that a bar that stands still says why. Pure. */
-import { AIM_COUNT_FROM_TICK, AIM_STEP_TICKS, BLOCKADE_PCT, DISARM_PCT, EXPEL_STATES, LANE_HOLD, TIME_LIMIT_TICKS, coalitionOf, type AimId } from '@/config/theatre';
+import { AIM_COUNT_FROM_TICK, AIM_STEP_TICKS, BLOCKADE_PCT, DISARM_PCT, EXPEL_STATES, LANE_HOLD, coalitionOf, type AimId } from '@/config/theatre';
 import { isHost, otherSide } from '@/engine/theatre/state';
 import { secondsOf, type Crisis } from './view';
 
@@ -64,8 +64,8 @@ export function aimNow(c: Crisis, aim: AimId): AimNow {
   const now = stands(c, aim);
   // Whoever starts nearer to it would only have to stand still: the match counts later.
   if (aim === 'disarm' || c.view.tick >= AIM_COUNT_FROM_TICK) return now;
-  const from = clock(secondsOf(TIME_LIMIT_TICKS - AIM_COUNT_FROM_TICK));
-  return { met: false, need: now.need === HOLD ? `keep it so, time counts in ${clock(secondsOf(AIM_COUNT_FROM_TICK - c.view.tick))}` : now.need, short: now.met || aim === 'blockade' ? `from ${from}` : now.short, full: aim === 'blockade' ? `Time counts from ${from} on the clock` : `${now.full}. Time counts from ${from} on the clock` };
+  const left = clock(secondsOf(AIM_COUNT_FROM_TICK - c.view.tick));
+  return { met: false, need: now.need === HOLD ? `keep it so, it starts counting in ${left}` : now.need, short: now.met || aim === 'blockade' ? `in ${left}` : now.short, full: aim === 'blockade' ? `Starts counting in ${left}` : `${now.full}. Starts counting in ${left}` };
 }
 
 /** A line of the bar at the top: what is aimed at, and how it stands. */

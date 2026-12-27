@@ -59,6 +59,8 @@ export interface Row {
   id: string;
   title: string;
   note?: string;
+  /** All of the note is to be read, however long it is. */
+  whole?: boolean;
   figure?: string;
   tone?: 'ok' | 'warn' | 'err' | 'main' | 'dim';
   /** Standing or strength, 0..1. */
@@ -422,6 +424,7 @@ function aims(c: Crisis): Panel {
         id: a,
         title: aimWords(side, a).name,
         note: on ? `${aimNow(c, a).full}. ${aimWords(side, a).how}` : `${ready(a) ? 'Its time would run now. ' : ''}${aimWords(side, a).how}`,
+        whole: on,
         tone: on ? 'main' : ready(a) ? 'ok' : 'dim',
         figure: on && a !== 'disarm' ? `${Math.round(c.view.aim!.progress)}%` : undefined,
         acts: holds(c, CHAIR_PRESIDENT) && !on ? [{ id: 'set', label: 'Choose', tone: 'main' as const, act: cmd({ type: 'SET_AIM', aim: a }, `War aim: ${aimWords(side, a).name}`) }] : [],

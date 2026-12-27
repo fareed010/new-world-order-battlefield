@@ -28,7 +28,7 @@ is(foe(1, 'blockade', 0.64), 'Their aim: blockade, 64%');
 is(foe(0, 'strait', 0.64), 'Their aim: open strait, 64%');
 
 /** The longest each can say (aimNow.ts); of the strait it is the side's own word. The bar of CrisisTop.tsx is measured for these. */
-const LONGEST: Partial<Record<AimId, string>> = { disarm: '29% of 30%', blockade: 'trade flows', coalition: 'from 22:00', foothold: 'no post yet', expel: '10 host them' };
+const LONGEST: Partial<Record<AimId, string>> = { disarm: '29% of 30%', blockade: 'trade flows', coalition: 'in 2:59', foothold: 'no post yet', expel: '10 host them' };
 for (const side of [0, 1] as const)
   for (const aim of sides[side].aims) {
     const longest = own(side, aim, 0.45, false, LONGEST[aim] ?? sides[side].aimWords?.strait?.not ?? 'still open');

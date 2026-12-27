@@ -19,7 +19,7 @@ function Line({ row, touch, run, onPress, onLight }: { row: Row; touch: boolean;
         <HudLabel tone={row.tone === 'dim' ? undefined : row.tone} className={`block text-[17px] ${inline && acts.length ? 'leading-[18px]' : 'truncate'}`}>
           {row.title}
         </HudLabel>
-        {row.note && <HudFact className={`${row.chair !== undefined && row.acts?.length ? 'line-clamp-1' : 'line-clamp-2'} leading-[15px]`}>{row.note}</HudFact>}
+        {row.note && <HudFact className={`${row.whole ? 'block' : row.chair !== undefined && row.acts?.length ? 'line-clamp-1' : 'line-clamp-2'} leading-[15px]`}>{row.note}</HudFact>}
       </span>
       {/* Beside two presses there is no room for what the figure says already. */}
       {row.bars && !(inline && acts.length > 1) && (

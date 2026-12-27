@@ -294,3 +294,6 @@ Prompt: "A neighbour listened to us." Which? "Bahrain listened to us: goodwill +
 
 ### 209 Red is for mistakes
 Prompt: a card that asks for its target does so in red, as if something were wrong. Red only after a tap on a wrong place.
+
+### 210 The war aim, whole
+Prompt: the chosen aim is cut off and says 0% without a reason. Shown whole, with "Starts counting in 2:54".
