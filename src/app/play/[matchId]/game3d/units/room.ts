@@ -2,7 +2,7 @@
  * The simulation lets units stand in one spot; here they stand beside each other. Every machine takes up the box of its
  * hull, so two in a file part by a width instead of a length, and none rolls or swings into a hull it sees; soldiers
  * step out of the way of machines. Only the picture moves. An enemy stays so close to its simulated place that a shot at what is drawn still finds it. Soldiers who march
- * together go to their places in the formation (formation.ts), and ships keep their bows off the shore.
+ * together go to their places in the formation (formation.ts), and ships keep their bows off the shore and out of the halls of a yard.
  */
 
 import { Vector3 } from 'three';
@@ -112,8 +112,12 @@ export class Room {
   private anyFirst = false;
   private grown = 1;
 
+  /** The buildings in sight. */
+  private walls: readonly Readonly<Entity>[] = [];
+
   /** `grown`: times life size machines are drawn. */
-  begin(grown = 1): void {
+  begin(grown = 1, walls: readonly Readonly<Entity>[] = []): void {
+    this.walls = walls;
     this.grown = Math.min(GROWS, grown);
     this.count = 0;
     this.anyFirst = false;
@@ -198,6 +202,7 @@ export class Room {
       p.px = p.pz = 0;
       p.near = false;
       if (p.rig.model.motion === 'ship') this.shore(p);
+      if (!p.land) this.quays(p);
     }
     for (let i = 1; i < count; i++) for (let j = 0; j < i; j++) if (!first || places[i].first || places[j].first) this.part(places[i], places[j]);
     for (let i = 0; i < count; i++) {
@@ -274,6 +279,32 @@ export class Room {
       const [dx, dz] = steep > 0.02 ? [slope.x / steep, slope.z / steep] : [-p.cos * Math.sign(along), -p.sin * Math.sign(along)];
       p.px += dx * SHORE;
       p.pz += dz * SHORE;
+    }
+  }
+
+  /**
+   * Push a vessel out of the buildings its hull reaches into: the simulation lets it stop on the water right before a yard. Straight
+   * out from the wall that its place lies before, so that it never comes out on the far side.
+   */
+  private quays(p: Place): void {
+    const { long, wide, ahead } = p.body;
+    const reach = (long + Math.abs(ahead) + wide) * p.size + GAP;
+    for (const w of this.walls) {
+      const [halfX, halfZ] = [w.tileW / 2, w.tileH / 2];
+      const [cx, cz] = [w.x / SUBTILES_PER_TILE + halfX, w.y / SUBTILES_PER_TILE + halfZ];
+      const [dx, dz] = [p.x + p.rig.asideX + p.cos * ahead * p.size - cx, p.z + p.rig.asideZ + p.sin * ahead * p.size - cz];
+      if (Math.abs(dx) > halfX + reach || Math.abs(dz) > halfZ + reach) continue;
+      // Air along the axes of the hull parts them as well as air along the walls.
+      const alongHull = Math.abs(dx * p.cos + dz * p.sin) - long * p.size - halfX * Math.abs(p.cos) - halfZ * Math.abs(p.sin);
+      const acrossHull = Math.abs(dz * p.cos - dx * p.sin) - wide * p.size - halfX * Math.abs(p.sin) - halfZ * Math.abs(p.cos);
+      const [deepX, deepZ] = [halfX + half(p, p.size, 0, 1, 0) - Math.abs(dx), halfZ + half(p, p.size, 0, 0, 1) - Math.abs(dz)];
+      const deep = Math.min(deepX, deepZ, -alongHull, -acrossHull);
+      if (deep <= -GAP) continue;
+      p.near = true;
+      if (deep <= -GAP / 2) continue;
+      const beforeX = Math.abs(p.x - cx) - halfX > Math.abs(p.z - cz) - halfZ;
+      if (beforeX) p.px += Math.sign(p.x - cx) * (deep + GAP);
+      else p.pz += Math.sign(p.z - cz) * (deep + GAP);
     }
   }
 

@@ -481,7 +481,7 @@ export class Units implements UnitVisuals {
     const { rows, room, formation } = this;
     formation.begin();
     rows.length = frame.units.length;
-    room.begin(this.grown.machine);
+    room.begin(this.grown.machine, frame.structures);
     for (let i = 0; i < rows.length; i++) {
       const e = frame.units[i];
       const h = this.hold(e, frame);

@@ -56,7 +56,52 @@ export function checkFleet(): void {
         }
       units.dispose();
     }
+  checkQuay();
   console.log(`fleet: deepest two hulls in each other, in tiles: ${said.join(', ')}`);
+}
+
+/** A hovercraft and a destroyer that stop on the water right before a yard, bows to its wall, lie outside it, and go back to their places once they sail away. */
+function checkQuay(): void {
+  const terrain = { heightAt: () => -2, normalAt: (_x: number, _z: number, out: Vector3) => out.set(0, 1, 0), waterLevel: 0 };
+  const yard = { id: 90, kind: 'structure', typeId: 'naval_yard', ownerId: 'a', layer: 'ground', x: 17 * S, y: 15 * S, tileW: 3, tileH: 3 } as unknown as Entity;
+  for (const typeId of ['hover_transport', 'destroyer', 'missile_boat'])
+    for (const heading of [0, 32, 64, 128]) {
+      const camera = new PerspectiveCamera();
+      camera.position.set(16, 16, 30);
+      camera.lookAt(16, 0, 16);
+      camera.updateMatrixWorld();
+      const units = new Units({ terrain, modules: {}, state: { players: [] }, env: { daylight: 1 }, quality: 'low', camera, veils: [] } as unknown as ModuleContext);
+      const ship = { id: 1, kind: 'unit', typeId, ownerId: 'a', layer: 'ground', x: 16.5 * S, y: 16.5 * S, prevX: 16.5 * S, prevY: 16.5 * S, hp: 100, maxHp: 100, heading, facing: 0, drive: null, transportId: null, naval: true, lastFireTick: -1, lastFireTargetId: null, targetId: null, order: 'idle', cargo: 0, cargoCapacity: 0 } as unknown as Entity;
+      const frame = {
+        dt: DT, alpha: 0, nowMs: 0, drive: null, reducedMotion: false, state: { tick: 0, width: 32, height: 32, tiles: new Uint8Array(1024), structureGrid: new Int32Array(1024) }, units: [ship], structures: [yard], viewH: 900, dpr: 1, camera, view: { mode: 'command', followId: null, focusX: 16, focusZ: 16 },
+        fx: { shots: [], deaths: [] }, sees: () => true, relationOf: () => 'self', colorOf: () => '#ffffff',
+        sim: { getEntity: () => undefined, findPlayer: () => undefined, isHostile: () => false, getUnitDef: () => undefined },
+      };
+      const at: UnitPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, turretYaw: 0, barrelPitch: 0 };
+      const run = (seconds: number, each: () => void) => {
+        for (let t = 0; t < seconds; t += DT) {
+          frame.nowMs += DT * 1000;
+          frame.state.tick++;
+          each();
+          units.update(frame as unknown as Frame);
+        }
+        assert.ok(units.pose(1, at));
+      };
+      run(SETTLED_S, () => {});
+      const wall: UnitPose = { ...at, x: 18.5, z: 16.5, yaw: 0, scale: 1 };
+      const deep = depth(at, units.bodyOf(typeId), wall, { long: 1.5, wide: 1.5, ahead: 0 });
+      assert.ok(deep < BRUSH, `a ${typeId} with heading ${heading} lies ${deep.toFixed(2)} tiles inside the yard it stopped at`);
+      assert.ok(Math.abs(at.z - 16.5) < 0.05, `a ${typeId} is pushed along the wall, by ${(at.z - 16.5).toFixed(2)}`);
+      // Away from the yard, at a tile a second.
+      const e = ship as unknown as { x: number; prevX: number };
+      run(7, () => {
+        e.prevX = e.x;
+        e.x -= S * DT;
+      });
+      const off = Math.hypot(units.rig(1)!.asideX, units.rig(1)!.asideZ);
+      assert.ok(off < 0.1, `a ${typeId} that has sailed away is still drawn ${off.toFixed(2)} tiles from its place`);
+      units.dispose();
+    }
 }
 
 /** How deep two hulls lie in each other the shortest way out, in tiles, as large as they are drawn. */

@@ -237,3 +237,6 @@ Prompt: smoke stays grey in a dust storm, the sea glitters in the rain, and a po
 
 ### 262 A fresh clone does what the README says
 Prompt: somebody clones the repository and follows the README: the typecheck fails, the Node version is wrong, a sound test asks for files that are not public. Do it in a real clone, mend what fails, and let a check compare the documents with the files. Forms for faults, ideas and pull requests.
+
+### 228 A ship lies beside the yard, not in it
+Prompt: a ship that stops at a naval yard stands inside its hall. The drawn hull lies outside the wall and eases back when the ship sails; the simulation knows nothing of it. (The number was free: its first task was part of 176.)
