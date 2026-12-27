@@ -109,13 +109,15 @@ export const chairTitle = (chair: number) => CHAIR_TITLES[chair] ?? '';
 
 // --- places ------------------------------------------------------------------------------------
 
-export const siteAt = (c: Pick<Crisis, 'view'>, e: Readonly<Foe>): SiteSpec | undefined => {
+/** The theatre itself is enough to name a base. */
+type Named = { readonly view: Pick<TheatreView, 'def'> };
+export const siteAt = (c: Named, e: Readonly<Foe>): SiteSpec | undefined => {
   const t = tileOf(e);
   return c.view.def.sites.find((s) => s.x === t.x && s.y === t.y);
 };
 
 /** A structure's own name: "Bandar Abbas air base", or what it is. */
-export function nameOf(c: Pick<Crisis, 'view' | 'sim'>, e: Readonly<Foe>): string {
+export function nameOf(c: Named & Pick<Crisis, 'sim'>, e: Readonly<Foe>): string {
   const site = e.kind === 'structure' ? siteAt(c, e) : undefined;
   return site?.name ?? (e.kind === 'structure' ? c.sim.getStructureDef(e as Entity)?.name : c.sim.getUnitDef(e as Entity)?.name) ?? e.typeId;
 }

@@ -62,3 +62,6 @@ Prompt: the Navy chooses a cruise missile and gets no list of targets, the Air c
 
 ### 197 A rifleman is not a carrier
 Prompt: one lost rifleman gets the largest red alert in all eight chairs. Keep it for ships, launchers, the carrier and the units of one's own chair; the line about the will tells the rest.
+
+### 198 Alerts say which base
+Prompt: "AIR BASE LOST", with up to 35 bases a side. Name it: "CHABAHAR AIR BASE LOST".

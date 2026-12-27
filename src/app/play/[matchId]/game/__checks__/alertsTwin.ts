@@ -630,6 +630,17 @@ for (const credited of [true, false]) {
   check(foot.told === '' && !foot.voice, `the Navy hears of a soldier: "${foot.told}"`);
   const ship = fall(unitOf((e) => e.naval));
   check(/lost$/.test(ship.told) && ship.voice, `a ship is lost: "${ship.told}"`);
+
+  // A base by its own name.
+  const site = getTheatre('gulf').sites.find((q) => q.owner === 'usa')!;
+  const known = s.state.entities.find((e) => e.kind === 'structure' && e.ownerId === nation && Math.floor(e.x / SUBTILES_PER_TILE) === site.x && Math.floor(e.y / SUBTILES_PER_TILE) === site.y)!;
+  known.hp = known.maxHp;
+  ms += 100_000;
+  turn(() => undefined);
+  turn(() => (known.hp -= 100));
+  check(a.alerts.some((q) => q.kind === 'base_attack' && q.text === `${site.name} under attack`), `a base is hit: ${a.alerts.filter((q) => q.kind === 'base_attack').map((q) => q.text).join(' | ')}`);
+  const gone = fall(known);
+  check(gone.told === `${site.name} lost`, `a base is lost: "${gone.told}"`);
   Object.assign(engine, { say, playUi, playSfx });
   performance.now = clock;
 }

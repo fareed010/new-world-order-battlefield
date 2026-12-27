@@ -22,8 +22,9 @@ import {
 } from '@/engine';
 import type { CountryId, PlayerId } from '@/shared/types';
 import { seatRoles, unitDutyOf } from './roleGate';
-import { STRIKE_TYPES } from '@/config/theatre';
+import { STRIKE_TYPES, getTheatre } from '@/config/theatre';
 import { HOMES } from './theatre/desk';
+import { nameOf } from './theatre/view';
 import { applyPct, getCountry, isCountryId } from '@/config/countries';
 import { VETERANCY_RANKS } from '@/config/veterancy';
 import { CRISIS_PRELOAD, MATCH_PRELOAD, getAudio, type ScreenPos } from '@/app/audio/engine';
@@ -69,6 +70,8 @@ export interface MatchFxSink {
 
 interface SeenStructure {
   ownerId: PlayerId;
+  /** An own base of a World Crisis by the name it has on the map. */
+  name?: string;
   typeId: string;
   complete: boolean;
   cx: number;
@@ -584,12 +587,15 @@ export class MatchAudio {
     let ownChairHit = false;
     let ownChairUnitHit = false;
     const roles = seatRoles(sim, this.localSeatId);
+    const crisisView = sim.config.theatre ? { sim, view: { def: getTheatre(sim.config.theatre) } } : null;
     const kept = sim.config.theatre ? new Set(Object.entries(HOMES).flatMap(([chair, types]) => (Number(chair) & roles ? types : []))) : null;
     let harvesterHit = false;
     /** Where the latest hit landed (subtile centre), for the visual alert. */
     let hitAt: { x: number; y: number } | null = null;
     /** Playtest 7: the 5000-credit superweapon site was lost behind a generic "Base under attack". */
     let superSiteHit: string | null = null;
+    /** Its name, in a World Crisis. */
+    let hitName: string | null = null;
     let superSiteAt: { x: number; y: number } | null = null;
     let harvesterAt: { x: number; y: number } | null = null;
     let ownUnitHit = false;
@@ -671,7 +677,8 @@ export class MatchAudio {
       } else {
         const audible = mine || allied(e.ownerId) || this.structureVisible(e, vis, W, H);
         const prevS = this.structures.get(e.id);
-        structures.set(e.id, { ownerId: e.ownerId, typeId: e.typeId, complete: e.complete, cx: c.x, cy: c.y, tileW: e.tileW, tileH: e.tileH, audible });
+        const name = mine && crisisView ? nameOf(crisisView, e) : undefined;
+        structures.set(e.id, { ownerId: e.ownerId, name, typeId: e.typeId, complete: e.complete, cx: c.x, cy: c.y, tileW: e.tileW, tileH: e.tileH, audible });
         if (audible) this.trackHit(e, seenHp, first);
         // Base defences (backlog F1) fire like units.
         if (!first && e.lastFireTick > prevTick && e.lastFireTargetId !== null) {
@@ -700,7 +707,10 @@ export class MatchAudio {
             baseLoss += before - e.hp;
             const own = kept?.has(e.typeId) === true;
             // The banner points at a base of his own before any other.
-            if (own || !ownChairHit) hitAt = { x: c.x, y: c.y };
+            if (own || !ownChairHit) {
+              hitAt = { x: c.x, y: c.y };
+              hitName = name ?? null;
+            }
             ownChairHit ||= own;
             if (me && me.techTree.superweapon.requiresStructure === e.typeId) {
               superSiteHit = `${sim.getStructureDef(e)?.name ?? 'Superweapon site'} under attack`;
@@ -831,7 +841,7 @@ export class MatchAudio {
         list.forEach((s, i) => {
           if (i < destroyed) {
             if (me && owner === me.id) {
-              const name = me.techTree.structures[s.typeId]?.name;
+              const name = s.name ?? me.techTree.structures[s.typeId]?.name;
               this.alert('structure_lost', s.cx, s.cy, nowMs, name ? `${name} lost` : undefined);
             } else if (me && s.audible && myKills > 0 && owner !== NEUTRAL_OWNER_ID && !allied(owner)) {
               myKills--;
@@ -1059,7 +1069,7 @@ export class MatchAudio {
       // The superweapon site is named (and the alert points at it) so Space jumps to it in time.
       const at = superSiteAt ?? hitAt;
       if (this.raises(nowMs, baseLoss, ownChairHit)) {
-        this.alert('base_attack', at?.x ?? null, at?.y ?? null, nowMs, superSiteHit ?? undefined);
+        this.alert('base_attack', at?.x ?? null, at?.y ?? null, nowMs, superSiteHit ?? (hitName ? `${hitName} under attack` : undefined));
         fx.push(() => {
           audio.playSfx('alarm');
           audio.say('base_under_attack');
