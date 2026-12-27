@@ -2,8 +2,8 @@
  * The full check suite as parallel processes: `npm run check:all`.
  *
  * Runs exactly what typecheck, lint, test:determinism and test:relay run, split into parts that do not
- * depend on each other. Relay parts come from the test:relay script itself and determinism parts from
- * `determinism.ts --parts`, so a check added to either is picked up here. All of them are compiled once at the start
+ * depend on each other. test:relay is this program with --only=relay:, its parts are the files in the `__checks__` folders
+ * (checkList.ts), and determinism parts come from `determinism.ts --parts`, so a new check is picked up by itself. All of them are compiled once at the start
  * (checkBundle.ts). ESLint keeps its result per file, by content, in node_modules/.cache: its rules look at one file at
  * a time, so an unchanged file has the same result. The first run without that cache takes longer.
  *
@@ -20,6 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bundleChecks, type CheckBundle } from './checkBundle';
+import { checkFiles } from './checkList';
 import { acquireLock } from './processLock';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -37,8 +38,7 @@ interface Part {
 /** A fresh copy of one module per case needs `require`'s own cache, which a compiled program lacks. */
 const UNCOMPILED: readonly string[] = ['src/app/audio/__checks__/settings.ts'];
 const DET = 'src/engine/__checks__/determinism.ts';
-const scripts = (JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as { scripts: Record<string, string> }).scripts;
-const relayFiles = scripts['test:relay'].split('&&').map((s) => s.trim().replace(/^tsx /, '').replace(/^'|'$/g, ''));
+const relayFiles = checkFiles(ROOT);
 const detParts = execFileSync(path.join(BIN, 'tsx'), [DET, '--parts'], { cwd: ROOT, encoding: 'utf8' }).trim().split('\n');
 
 /** Seconds each part took last time, so that the longest start first; a part never timed goes before all. */
@@ -65,7 +65,7 @@ const parts: Part[] = [
 
 const done: { name: string; ok: boolean; s: number }[] = [];
 const command = (p: Part, bundle: CheckBundle): [string, string[]] => {
-  if (!p.run.endsWith('.ts')) return [path.join(BIN, p.run), p.args];
+  if (!/\.tsx?$/.test(p.run)) return [path.join(BIN, p.run), p.args];
   if (UNCOMPILED.includes(p.run)) return [path.join(BIN, 'tsx'), [p.run, ...p.args]];
   return [process.execPath, ['--enable-source-maps', bundle.program(p.run), ...p.args]];
 };

@@ -43,7 +43,7 @@ export function checkContentHash(): void {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const root = path.resolve(here, '../../..');
   const tsx = path.join(root, 'node_modules', 'tsx', 'dist', 'cli.mjs');
-  const printer = path.join(here, 'printContentHash.ts');
+  const printer = path.join(root, 'scripts/printContentHash.ts');
   const other = execFileSync(process.execPath, [tsx, printer], { cwd: root, encoding: 'utf8' }).trim();
   if (other !== SIM_CONTENT_HASH) fail(`content hash differs between module loads: ${SIM_CONTENT_HASH} vs ${other}`);
 

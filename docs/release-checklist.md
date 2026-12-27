@@ -38,7 +38,7 @@ since the last release, so the relay and Vercel must deploy together (section 5)
       `SIM_VERSION` with a history line above it (`src/shared/types.ts`). See the
       [developer guide](developer-guide.md#3-versioning).
 - [ ] `SIM_CONTENT_HASH` changed only for intended config or rule changes
-      (`npx tsx src/engine/__checks__/printContentHash.ts` prints it). Clients with different hashes cannot
+      (`npx tsx scripts/printContentHash.ts` prints it). Clients with different hashes cannot
       share a room (`VERSION_MISMATCH`).
 - [ ] The golden baseline (`src/engine/__checks__/golden.json`) passes unchanged, or was re-recorded on purpose
       with a history note in `golden.ts` saying why. Legacy free-for-all and skirmish must play exactly as before.

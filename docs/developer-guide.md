@@ -147,7 +147,7 @@ Run all five before finishing a change:
 | `npm run typecheck` | `tsc --noEmit` for the app and for `server/` (its own tsconfig). |
 | `npm run lint` | ESLint (Next.js config). |
 | `npm run test:determinism` | `src/engine/__checks__/determinism.ts`: the golden baseline, every map, and the engine scenario checks next to it (alliances, diplomacy, seats, roles, guardrails, online AI, partners, Iran, tone, defences, skirmish modes, maps, remnants, World Crisis (`theatre*.ts`), …). |
-| `npm run test:relay` | The relay with fake sockets (`server/__checks__`), the relay client, the lobby model, the feed schema, the home globe, audio, the in-game HUD checks, the 3D modules (import rules, fog, terrain budget, models), the release preflight rules (`scripts/__checks__/release.ts`), and the docs check (`scripts/checkDocs.ts`). |
+| `npm run test:relay` | The relay with fake sockets (`server/__checks__`), the relay client, the lobby model, the feed schema, the home globe, audio, the in-game HUD checks, the 3D modules (import rules, fog, terrain budget, models), the release preflight rules (`scripts/__checks__/release.ts`), and the docs check (`scripts/checkDocs.ts`). A new check needs no registration: every file in a `__checks__` folder runs unless another check imports it or it has an npm script of its own (`scripts/checkList.ts`). |
 | `npm run build` | `next build` (runs `sprites:manifest` first). |
 
 While working, `npm run check:all` runs the first four side by side, in about a minute on a laptop with nothing else to

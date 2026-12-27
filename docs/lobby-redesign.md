@@ -230,7 +230,7 @@ Functions (all pure and deterministic, no `Date`):
 | `aiCandidates(lobby)` | playable countries not joined by humans and not already AI |
 | `minNations(lobby)` | `lobby.minNations ?? 2` (section 11) |
 
-`model.ts` gets a check script, `src/app/lobby/__checks__/model.ts`, run with tsx and wired into `npm run test:relay` (append `&& tsx src/app/lobby/__checks__/model.ts`). It covers joinAvailability, claimOptions (ROLE_TAKEN and ROLE_LIMIT edges for 1–4 seats), the startBlockers ordering, and nationBoard skipping bloc members that are not in COUNTRIES.
+`model.ts` gets a check script, `src/app/lobby/__checks__/model.ts`, run by `npm run test:relay` like every file in a `__checks__` folder. It covers joinAvailability, claimOptions (ROLE_TAKEN and ROLE_LIMIT edges for 1–4 seats), the startBlockers ordering, and nationBoard skipping bloc members that are not in COUNTRIES.
 
 ---
 

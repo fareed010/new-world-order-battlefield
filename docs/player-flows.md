@@ -147,7 +147,7 @@ export function clientAddress(
   - `TRUST_PROXY=true` (not `'1'`) → socket;
   - both env vars set → fly header wins.
 - Plus one end-to-end KICK case: two clients with the same spoofed XFF but different socket addresses, and no env. Kicking one must not block the other's rejoin.
-- If a new check file is added, append `&& tsx server/__checks__/address.ts` to the `test:relay` script.
+- A new check file in a `__checks__` folder runs by itself (`scripts/checkList.ts`).
 
 ### 4.3 Public listing (D5), quick play (D13) and REGROUP (phase 2)
 
