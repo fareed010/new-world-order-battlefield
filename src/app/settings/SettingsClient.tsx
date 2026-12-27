@@ -5,7 +5,8 @@ import { use, useRef, useState, useSyncExternalStore } from 'react';
 import { browser } from 'react-dom';
 import { resetProfile, saveProfile } from '@/lib/profile';
 import { clearHistory, finishedCount, NEWCOMER_MATCHES } from '@/lib/history';
-import { simpleControls, simpleControlsOn } from '@/lib/simpleControls';
+import { SIMPLE_CONTROLS, simpleControls, simpleControlsOn } from '@/lib/simpleControls';
+import { relationColours, relationColoursOn } from '@/lib/relationColours';
 import { leftHanded } from '@/lib/leftHanded';
 import { LOOK_SPEEDS, invertLook, lookSpeed, type LookSpeed } from '@/lib/lookSettings';
 import { GA_ID, usageStats } from '@/lib/usageStats';
@@ -83,6 +84,7 @@ function Graphics() {
   const choice = useSyncExternalStore(graphics.subscribe, graphics.get, () => graphics.initial);
   const { reducedMotion } = useProfile().prefs;
   const whole = useSyncExternalStore(fullScreen.subscribe, fullScreen.get, fullScreen.initial);
+  const colours = relationColoursOn(useSyncExternalStore(relationColours.subscribe, relationColours.get, () => relationColours.initial), useNewcomer());
   return (
     <div className="menu-options">
       {whole !== null && <Toggle id="pref-full-screen" label="Full screen" note="Also in the battle's menu" value={whole} onChange={(v) => void fullScreen.set(v)} />}
@@ -94,10 +96,21 @@ function Graphics() {
         options={GRAPHICS_CHOICES.map((value) => ({ value, label: GRAPHICS_NAME[value] }))}
         onChange={(v) => graphics.set(v)}
       />
+      <Choice<boolean>
+        id="pref-map-colours"
+        label="Map colours"
+        note={colours ? 'You blue, allies teal, enemies red' : 'Every player has a colour of their own'}
+        value={colours}
+        options={[
+          { value: true, label: 'By side' },
+          { value: false, label: 'By player' },
+        ]}
+        onChange={(v) => relationColours.set(v)}
+      />
       <Choice<'system' | 'on' | 'off'>
         id="pref-reduced-motion"
-        label="Calm camera"
-        note="No sways, shakes or flights of the camera"
+        label="Reduced motion"
+        note="Stills the camera, the menus and the signs in battle"
         value={reducedMotion}
         options={[
           { value: 'system', label: 'As device' },
@@ -158,7 +171,7 @@ function Controls() {
       {/* Only where there is a mouse or a trackpad, and keys: a tap gives orders already. */}
       <div className="hidden any-pointer-fine:block">
         <div className="menu-options">
-        <Toggle id="pref-simple-controls" label="Simple controls" note="A left click gives orders too" value={simple} onChange={(v) => simpleControls.set(v)} />
+        <Toggle id="pref-simple-controls" {...SIMPLE_CONTROLS} value={simple} onChange={(v) => simpleControls.set(v)} />
         <Toggle id="pref-letter-shortcuts" label="Letter keys in menus" note="P plays, M turns the sound on or off" value={prefs.letterShortcuts} onChange={(v) => saveProfile({ prefs: { letterShortcuts: v } })} />
         </div>
       </div>

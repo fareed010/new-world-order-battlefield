@@ -396,6 +396,9 @@ What to expect: between bots both sides win about equally often and a war lasts 
 
 ## 10. Controls
 
+**Settings > Graphics** has **Reduced motion** (it stills the camera, the menus and the signs in battle; at first it follows your device) and
+**Map colours** (by side: you green, allies blue, enemies red; or by player), which **C** also changes in a battle.
+
 Press **?** or **F1** in a battle for the Controls card. It opens on the tab for what you are doing (Command, Build, Riding or Gamepad) with
 the dozen keys you need; **Every key** there lists the rest. Touch devices get their own gestures (see *Touch* below). On desktop the setting
 "Simple controls" (on for newcomers; switch it in `/settings` or on the card) lets a left-click give orders: on the

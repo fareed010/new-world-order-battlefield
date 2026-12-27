@@ -135,3 +135,6 @@ Prompt: "Back up record" saves a file that nothing can read. "Restore record" re
 
 ### 191 High contrast
 Prompt: with Windows' high contrast colours what is chosen and what has the focus look alike, and the bars of the levels vanish. A thick frame, a dashed one, and the browser's own slider. Seen in Chrome's imitation, not on Windows.
+
+### 193 Settings under their usual names
+Prompt: reduced motion is called "Calm camera", the map's colours can be changed only in a battle, and one switch has two names. Name them as other games do, in Settings, once.

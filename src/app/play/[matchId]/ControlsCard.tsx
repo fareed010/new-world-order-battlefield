@@ -7,7 +7,8 @@ import { useArmyKey } from './useArmyKey';
 import { WIN_ROW_TEXT, modKey } from './game/hudText';
 import { useIsMac } from './useMedia';
 import { derrickIncomePerMin } from './game/derrick';
-import { HudButton, HudLabel, HudTab, KeyCap, POPOVER } from './hud/ui';
+import { SIMPLE_CONTROLS } from '@/lib/simpleControls';
+import { HudButton, HudFact, HudLabel, HudTab, KeyCap, POPOVER } from './hud/ui';
 
 /** Mouse / keyboard reference (desktop). Lines stay under six words. */
 export const MOUSE: ReadonlyArray<readonly [string, string]> = [
@@ -409,8 +410,9 @@ export default function ControlsCard({
           </dl>
           <div className="mt-3 flex flex-wrap gap-1 short:mt-1.5">
             {!touch && onSimpleChange && tab === 'command' && (
-              <HudButton role="switch" aria-checked={simple} label="Left-click gives orders" className="flex-1 justify-start" onClick={() => onSimpleChange(!simple)}>
-                <HudLabel tone={simple ? 'main' : 'dim'} className="ml-auto">
+              <HudButton role="switch" aria-checked={simple} label={SIMPLE_CONTROLS.label} className="flex-1 justify-start" onClick={() => onSimpleChange(!simple)}>
+                <HudFact>{SIMPLE_CONTROLS.note}</HudFact>
+                <HudLabel aria-hidden tone={simple ? 'main' : 'dim'} className="ml-auto">
                   {simple ? 'On' : 'Off'}
                 </HudLabel>
               </HudButton>
