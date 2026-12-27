@@ -6,6 +6,7 @@
   "repository": { "type": "git", "url": "git+https://github.com/fareed010/new-world-order-battlefield.git" },
   "version": "0.1.0",
   "private": true,
+  "engines": { "node": ">=22" },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -13,7 +14,7 @@
     "lint": "eslint --max-warnings 0",
     "server": "tsx watch server/index.ts",
     "relay:start": "tsx server/index.ts",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p server/tsconfig.json",
+    "typecheck": "tsx scripts/routeTypes.ts && tsc --noEmit && tsc --noEmit -p server/tsconfig.json",
     "map:generate": "tsx scripts/generateCountryMap.ts",
     "globe:build": "tsx scripts/buildGlobe.ts",
     "test:determinism": "tsx src/engine/__checks__/determinism.ts",

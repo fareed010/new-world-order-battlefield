@@ -154,8 +154,8 @@ While working, `npm run check:all` runs the first four side by side, in about a 
 do. It compiles the checks once (`scripts/checkBundle.ts`), keeps ESLint's result for unchanged files, and starts what took
 longest last time first; `-- --times` lists every part, `-- --only=det` runs some. The first run on a fresh clone takes longer.
 
-Before every commit `.githooks/pre-commit` runs `npm run check:commit`: the files being committed are typechecked by themselves, about
-ten seconds, so a file left out or a line of somebody's unfinished work does not reach the branch. `npm install` sets the hook up.
+Before every commit `.githooks/pre-commit` runs `npm run check:commit`: the files being committed are typechecked by themselves, in ten
+seconds on a quiet machine and up to forty on a busy one (at once when no code is staged), so a file left out or a line of somebody's unfinished work does not reach the branch. `npm install` sets the hook up.
 GitHub runs `check:all` and the build on every push (`.github/workflows/check.yml`).
 
 `npm run check:for` names which of the reports and browser tests below the changed files need (`scripts/checksFor.ts`), and with `-- --run` runs the short ones.

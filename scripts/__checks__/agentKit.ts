@@ -73,6 +73,9 @@ for (const file of texts) {
 // Whoever works in a worktree learns how to test his own code.
 if (!/`DEV_PORT=\d+ npm run [\w:-]+`/.test(read('.claude/skills/verify/SKILL.md'))) wrong.push('.claude/skills/verify/SKILL.md: say how a worktree tests its own code, as in `DEV_PORT=3417 npm run test:corners` (scripts/devServer.ts)');
 
+// Other tools read AGENTS.md, which `next dev` writes its own blocks into: the way to the rules has to stand there as well.
+if (!/\]\(CLAUDE\.md\)/.test(read('AGENTS.md').split('<!-- BEGIN:')[0])) wrong.push('AGENTS.md: link CLAUDE.md above the blocks of Next.js');
+
 // Every page has a recipe.
 const map = read('.claude/skills/verify/features/README.md');
 for (const file of under('src/app').filter((f) => f.endsWith('/page.tsx'))) {

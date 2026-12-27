@@ -24,7 +24,7 @@ In both you switch at any time between the globe, the command view, third person
 
 ## Start in a minute
 
-You need [Node.js](https://nodejs.org) 20 or later and a browser with WebGL2.
+You need [Node.js](https://nodejs.org) 22 or later and a browser with WebGL2.
 
 ```bash
 git clone https://github.com/fareed010/new-world-order-battlefield.git
@@ -98,8 +98,8 @@ Do you use [Claude Code](https://claude.com/claude-code)? The project's skills a
 | `npm run test:play` | Whole matches in the browser at three levels, from above and from the seat of a tank driven with the keys: size of fights, how long the driver lasts and what he destroys, how it ends (`--levels=easy`, `--views=careful`, `--before`, `--shots=dir`), or two browsers against each other and an AI (`--online --rival=iran`). About 25 minutes; a report, not a check. |
 | `npm run test:fight` | Pictures and numbers of one staged fight from above and from the seat: size of units, what trees hide, contrast, cost (`--out=dir`, `--only=noon,phone`, `--army=14`). About four minutes; a report, not a check. |
 | `npm run test:corners` | Play the rare corners in a real browser: no WebGL2, a snowy night on low graphics, a lost graphics card, defeat and leaving while riding, and phones on which nothing may cover anything else (`--only=small`, `--shots=dir`). About two minutes, needs Chrome; not part of `check:all`. |
-| `npm run test:sound` | Renders 112 s of a real battle's sound without a sound card and measures it: loudness, clipping, whether the announcer, the alerts and the siren come through the guns, the balance of music and battle, and whether the recorded sounds differ from near and far and from take to take (`--out=mix.wav`, `--loud`). About 30 seconds, needs Chrome; not part of `check:all`. It cannot say whether it sounds good: listen as well. |
-| `npm run test:war-sound` | Renders one minute of a World Crisis three times without a sound card: from the war map, above a place about to be hit, and while strikes are watched. Fails when the war map is less than 8 dB quieter than the target or a siren is heard too long (`--side=1 --t=600 --seed=7`). About 25 seconds, needs Chrome; not part of `check:all`. |
+| `npm run test:sound` | Renders 112 s of a real battle's sound without a sound card and measures it: loudness, clipping, whether the announcer, the alerts and the siren come through the guns, the balance of music and battle, and whether the recorded sounds differ from near and far and from take to take (`--out=mix.wav`, `--loud`). About 30 seconds, needs Chrome and the sounds that are not in the repository ([docs/audio.md](docs/audio.md)); not part of `check:all`. It cannot say whether it sounds good: listen as well. |
+| `npm run test:war-sound` | Renders one minute of a World Crisis three times without a sound card: from the war map, above a place about to be hit, and while strikes are watched. Fails when the war map is less than 8 dB quieter than the target or a siren is heard too long (`--side=1 --t=600 --seed=7`). About 25 seconds, needs Chrome and the sounds that are not in the repository; not part of `check:all`. |
 | `npm run docs:check` | The docs check alone: docs match the code, links resolve, tone rules hold. |
 | `npm run preflight` | Release preflight: the release rules, then typecheck, lint, test:determinism, test:relay and build in one command (`-- --static`, `-- --skip-build`, `-- --bail`, `-- --production`); see [docs/release-checklist.md](docs/release-checklist.md). |
 | `npm run map:generate` | Generate a country map (see `src/config/maps/index.ts` for the commands used). |

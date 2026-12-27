@@ -1,3 +1,11 @@
+# Working on this game
+
+Read [CLAUDE.md](CLAUDE.md) first, whatever tool you are: it holds the rules of this project and what enforces each. [CONTRIBUTING.md](CONTRIBUTING.md) says how a change gets in. The three rules that cost most when broken:
+
+- **The simulation (`src/engine`, `src/config`, `src/shared`) computes the same in every browser:** whole numbers, no `Math.random`, no clock. A change of it raises `SIM_VERSION`; a change of the messages raises `PROTOCOL_VERSION`.
+- **Nothing the fog of war hides is shown, said or aimed at.**
+- **Prove it:** write the check that fails without your change, and run `npm run check:all` before each commit. No credit to an AI in commits, pull requests or issues.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know

@@ -1,7 +1,7 @@
-/** `.githooks/commit-msg` refuses the lines Claude Code adds to a commit message, lets everything else through, and the settings leave them out. */
+/** `.githooks/commit-msg` refuses the lines Claude Code adds to a commit message, lets everything else through, the settings leave them out, and no document asks for them. */
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +24,10 @@ try {
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
+const asking = execFileSync('git', ['ls-files', '-z', '--', '*.md'], { cwd: ROOT, encoding: 'utf8' })
+  .split('\0')
+  .filter((f) => f && existsSync(path.join(ROOT, f)) && /co-authored-by:.*(claude|anthropic)|noreply@anthropic\.com/i.test(readFileSync(path.join(ROOT, f), 'utf8')));
+assert.deepEqual(asking, [], 'these documents ask for a credit line that the hook refuses');
 const { attribution } = JSON.parse(readFileSync(path.join(ROOT, '.claude/settings.json'), 'utf8')) as { attribution?: { commit?: string; pr?: string } };
 assert.deepEqual([attribution?.commit, attribution?.pr], ['', ''], '.claude/settings.json: "attribution" must be empty for commits and pull requests');
 console.log('commit message: ok');

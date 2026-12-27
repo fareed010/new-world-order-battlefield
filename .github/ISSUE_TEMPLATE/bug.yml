@@ -1,0 +1,45 @@
+name: Something is wrong
+description: A fault in the game, the lobby or the commands
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: A picture or a short film helps most. You can drop it here.
+    validations:
+      required: true
+  - type: textarea
+    id: again
+    attributes:
+      label: How can we see it too?
+      placeholder: |
+        1. Quick battle as Iran on ...
+        2. After about five minutes ...
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Where
+      options: [World Crisis, Battle against the computer, Campaign, Online with other people, Menu or lobby, Running or building the code]
+    validations:
+      required: true
+  - type: dropdown
+    id: picture
+    attributes:
+      label: Picture
+      options: [3D, 2D (flat map), Not sure]
+  - type: input
+    id: machine
+    attributes:
+      label: Browser, device and graphics card
+      description: "Chrome shows the card at chrome://gpu under GL_RENDERER."
+      placeholder: Chrome 143, Windows 11 laptop, Intel Iris Xe
+    validations:
+      required: true
+  - type: textarea
+    id: console
+    attributes:
+      label: Red lines in the browser's console, if any
+      render: text

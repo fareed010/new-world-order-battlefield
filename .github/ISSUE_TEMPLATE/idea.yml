@@ -1,0 +1,23 @@
+name: An idea
+description: Something that would make the game better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: moment
+    attributes:
+      label: At which moment of the game did you miss something?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like instead?
+      description: Real countries, but no real people, no religion or ethnicity, no villains.
+    validations:
+      required: true
+  - type: checkboxes
+    id: build
+    attributes:
+      label: Would you build it?
+      options:
+        - label: I would like to try it myself

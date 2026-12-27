@@ -4,7 +4,7 @@
  * check of the working tree passes. Several agents work in one tree, and twice the branch did not compile (repaired in 9993262
  * and b853cf0). Runs before every commit (.githooks/pre-commit).
  *
- *   npm run check:commit              what `git commit` would record now
+ *   npm run check:commit              what `git commit` would record now; done at once when no code is staged
  *   npm run check:commit -- HEAD~3    an earlier commit
  */
 import { execFileSync, spawn } from 'node:child_process';
@@ -18,6 +18,11 @@ const PARTS = ['src', 'server', 'scripts', '*.ts', '*.json', '*.mjs'];
 const ref = process.argv[2];
 
 async function main(): Promise<number> {
+  // The last commit compiles; one that leaves all of this as it was compiles too.
+  if (!ref && execFileSync('git', ['diff', '--cached', '--name-only', '--', ...PARTS], { cwd: ROOT, encoding: 'utf8' }) === '') {
+    console.log('check:commit: no code is staged, nothing to typecheck');
+    return 0;
+  }
   ensureRouteTypes(ROOT);
   const dir = mkdtempSync(path.join(os.tmpdir(), 'commit-'));
   process.on('exit', () => rmSync(dir, { recursive: true, force: true }));

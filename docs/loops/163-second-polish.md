@@ -234,3 +234,6 @@ Prompt: tracks at river fords begin and end in open country. The search for road
 
 ### 261 Weather and water agree
 Prompt: smoke stays grey in a dust storm, the sea glitters in the rain, and a pond has surf like an ocean. All three take the weather of the moment. No draw call more.
+
+### 262 A fresh clone does what the README says
+Prompt: somebody clones the repository and follows the README: the typecheck fails, the Node version is wrong, a sound test asks for files that are not public. Do it in a real clone, mend what fails, and let a check compare the documents with the files. Forms for faults, ideas and pull requests.
