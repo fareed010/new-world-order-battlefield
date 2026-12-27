@@ -114,3 +114,6 @@ Prompt: "HQ is not answering" means the server, "Back to HQ" the menu, "Enemy HQ
 
 ### 185 A message waits for its reader
 Prompt: a message with an Undo button goes after eight seconds even while the button has the focus, and arrows never reach it. It waits under pointer and focus, and arrows and a gamepad find it. The question about analytics is one of them.
+
+### 186 After Remove one is not back at the top
+Prompt: removing a contact throws the focus away, with eight seconds to find Undo. It goes to the next contact, or to Undo when none is left.
