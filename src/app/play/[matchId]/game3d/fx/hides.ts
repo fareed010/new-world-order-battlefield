@@ -5,6 +5,7 @@
 
 import { BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DataTexture, DoubleSide, Group, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshStandardMaterial, RepeatWrapping, SRGBColorSpace, type Material } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { THEATRE_MAP_IDS } from '@/config/maps/catalog';
 import { TICK_RATE_HZ } from '@/shared/types';
 import type { Frame, ModuleContext } from '../contract';
 import type { StruckPlace } from '../crisis';
@@ -78,13 +79,21 @@ function weave(): DataTexture {
 
 export class Hides {
   readonly object = new Group();
-  /** Its map is made with the first position: most matches have none. */
   private readonly cloth = new MeshStandardMaterial({ alphaTest: 0.45, roughness: 1, side: DoubleSide });
   private readonly things = new MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
   private readonly earth = new MeshStandardMaterial({ vertexColors: true, roughness: 1, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
   private readonly shown = new Map<StruckPlace, Group>();
+  private readonly sample: Group | null = null;
 
-  constructor(private readonly ctx: ModuleContext) {}
+  constructor(private readonly ctx: ModuleContext) {
+    if (!(THEATRE_MAP_IDS as readonly string[]).includes(ctx.mapId)) return;
+    // Never drawn: with it the programs and the picture of the net are made behind the loading screen and not at the first miss.
+    this.cloth.map = weave();
+    const g = this.build(ctx.width / 2, ctx.height / 2);
+    g.visible = false;
+    this.object.add(g);
+    this.sample = g;
+  }
 
   update({ theatre, state: { tick } }: Frame): void {
     if (!theatre) return;
@@ -112,7 +121,6 @@ export class Hides {
     const ground = (wx: number, wz: number) => this.ctx.terrain.heightAt(wx, wz);
     /** From the position's own axes, long side first, to the world. */
     const world = (lx: number, lz: number): [number, number] => [x + c * lx - s * (lz + BESIDE), z + s * lx + c * (lz + BESIDE)];
-    this.cloth.map ??= weave();
     const group = new Group();
     const add = (g: BufferGeometry, m: Material, shadow: boolean) => {
       const mesh = new Mesh(g, m);
@@ -217,6 +225,7 @@ export class Hides {
   dispose(): void {
     for (const g of this.shown.values()) this.drop(g);
     this.shown.clear();
+    if (this.sample) this.drop(this.sample);
     this.cloth.map?.dispose();
     for (const m of [this.cloth, this.things, this.earth]) m.dispose();
   }

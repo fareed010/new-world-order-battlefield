@@ -5,6 +5,7 @@
  */
 
 import { Color } from 'three';
+import { LANE_WEIGHTS } from '@/config/theatre';
 import { ZONE_HOME, ZONE_NONE, zonesOf } from '@/config/theatre/zones';
 import { SUBTILES_PER_TILE, Terrain } from '@/engine';
 import type { Frame } from '../contract';
@@ -205,9 +206,7 @@ export class CrisisMap {
     ctx.setLineDash([]);
     theatre.def.lanes.forEach((l, i) => {
       at.tile(l.x + 0.5, l.y + 0.5, 0, spot);
-      const { closed, forces } = theatre.lanes[i];
-      const [ours, theirs] = [forces?.[theatre.side].ships ?? 0, forces?.[1 - theatre.side].ships ?? 0];
-      const ships = ours + theirs > 0 ? `: you ${ours}, they ${theirs}` : '';
+      const { closed } = theatre.lanes[i];
       ctx.globalAlpha = amount * spot.shown * 0.95;
       ctx.lineWidth = 2;
       const shut = closed[theatre.side];
@@ -230,9 +229,10 @@ export class CrisisMap {
 
   /**
    * Every base by what it is, on both sides, and whatever is known of the enemy's ships and launchers; the enemy's are pushed to
-   * `marks`, so that a press near one means it. One that is out of action is crossed out, a damaged one has its bar.
+   * `marks`, so that a press near one means it. One that is out of action is crossed out, a damaged one has its bar. Ships that lie
+   * close together on the screen, and launchers, are one badge with their number; a battery on top of what it guards is left out.
    */
-  sites(ctx: CanvasRenderingContext2D, frame: Frame, theatre: CrisisFrame, at: Projector, amount: number, scale: number, put: (x: number, y: number, tileX: number, tileY: number) => void): void {
+  sites(ctx: CanvasRenderingContext2D, frame: Frame, theatre: CrisisFrame, at: Projector, amount: number, scale: number, font: string, put: (x: number, y: number, tileX: number, tileY: number) => void): void {
     const { spot } = this;
     const own = frame.colorOf(frame.state.players[theatre.side].id);
     const foe = frame.colorOf(frame.state.players[1 - theatre.side].id);
@@ -274,19 +274,71 @@ export class CrisisMap {
         ctx.fillRect(spot.x - r, spot.y + r + 2, (r * 2 * hp) / 100, 3);
       }
     };
+    let groups = 0;
+    let bases = 0;
+    const { crowd, stand } = this;
+    const placed = (x: number, y: number, side: number) => {
+      at.tile(x, y, 0, spot);
+      const b = (stand[bases++] ??= { x: 0, y: 0, side });
+      [b.x, b.y, b.side] = [spot.x, spot.y, side];
+    };
+    for (const c of theatre.contacts) if (c.site && !SMALL.has(c.typeId)) placed(c.x + 0.5, c.y + 0.5, 1);
+    for (const e of frame.structures) if (e.complete && e.ownerId === frame.localNationId && !SMALL.has(e.typeId)) placed(e.x / SUBTILES_PER_TILE + e.tileW / 2, e.y / SUBTILES_PER_TILE + e.tileH / 2, 0);
+    const covered = (x: number, y: number, side: number) => {
+      at.tile(x, y, 0, spot);
+      for (let i = 0; i < bases; i++) if (stand[i].side === side && Math.hypot(stand[i].x - spot.x, stand[i].y - spot.y) < big + 2) return true;
+      return false;
+    };
     // The small ones first: a battery stands beside what it guards.
     for (const pass of [true, false]) {
       for (const c of theatre.contacts) {
         if (SMALL.has(c.typeId) !== pass) continue;
+        if (pass && covered(c.x + 0.5, c.y + 0.5, 1)) continue;
+        if (!pass && !c.site) {
+          const kind = LANE_WEIGHTS[c.typeId] ? 0 : 1;
+          at.tile(c.x + 0.5, c.y + 0.5, 0, spot);
+          put(spot.x, spot.y, c.x, c.y);
+          let g = crowd.findIndex((o, i) => i < groups && o.kind === kind && Math.hypot(o.x - spot.x, o.y - spot.y) < CROWD_PX);
+          if (g < 0) {
+            g = groups++;
+            crowd[g] ??= { kind, x: 0, y: 0, n: 0, first: c };
+            Object.assign(crowd[g], { kind, x: spot.x, y: spot.y, n: 0, first: c });
+          }
+          const own = crowd[g];
+          own.n++;
+          // The heaviest gives its picture, and of two alike the one seen last.
+          const [w, v] = [LANE_WEIGHTS[c.typeId] ?? 0, LANE_WEIGHTS[own.first.typeId] ?? 0];
+          if (w > v || (w === v && c.tick > own.first.tick)) own.first = c;
+          continue;
+        }
         draw(c.typeId, c.x + 0.5, c.y + 0.5, foe, c.site ? 1 : Math.max(0.4, 1 - (frame.state.tick - c.tick) / 1800), c.hpPct, !c.site);
         put(spot.x, spot.y, c.x, c.y);
       }
       for (const e of frame.structures) {
         if (SMALL.has(e.typeId) !== pass || !e.complete || (e.ownerId && e.ownerId !== frame.localNationId)) continue;
+        if (pass && e.ownerId && covered(e.x / SUBTILES_PER_TILE + e.tileW / 2, e.y / SUBTILES_PER_TILE + e.tileH / 2, 0)) continue;
         draw(e.typeId, e.x / SUBTILES_PER_TILE + e.tileW / 2, e.y / SUBTILES_PER_TILE + e.tileH / 2, e.ownerId ? own : '#cfc8b4', e.ownerId ? 1 : 0.6, (e.hp * 100) / e.maxHp, false);
       }
     }
+    for (let i = 0; i < groups; i++) {
+      const { first: c, n } = crowd[i];
+      const alpha = Math.max(0.4, 1 - (frame.state.tick - c.tick) / 1800);
+      draw(c.typeId, c.x + 0.5, c.y + 0.5, foe, alpha, n > 1 ? 100 : c.hpPct, true);
+      if (n < 2 || spot.shown < 0.05) continue;
+      ctx.globalAlpha = amount * spot.shown * Math.max(0.75, alpha);
+      ctx.font = `700 14px ${font}`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(4,9,16,0.9)';
+      ctx.strokeText(String(n), spot.x + big * 1.25 + 3, spot.y);
+      ctx.fillStyle = '#ffd08a';
+      ctx.fillText(String(n), spot.x + big * 1.25 + 3, spot.y);
+    }
   }
+  /** What sites() gathers for one picture, kept for the next. */
+  private readonly crowd: { kind: number; x: number; y: number; n: number; first: CrisisFrame['contacts'][number] }[] = [];
+  private readonly stand: { x: number; y: number; side: number }[] = [];
 
   private sign(ctx: CanvasRenderingContext2D, at: Projector, x: number, y: number, text: string, color: string, alpha: number): void {
     const { spot } = this;
@@ -405,6 +457,8 @@ export class CrisisMap {
 }
 
 const WHITE = new Color(1, 1, 1);
+/** Ships, or launchers, this near each other on the screen are one badge. */
+const CROWD_PX = 25;
 /** Below this share of its hp a base is out of action. */
 const DOWN = 40;
 /** What stands beside a base and guards it. */

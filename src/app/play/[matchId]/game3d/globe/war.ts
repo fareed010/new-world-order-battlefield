@@ -359,7 +359,7 @@ export class War {
     }
 
     if (frame.theatre) {
-      this.crisis.sites(ctx, frame, frame.theatre, at, amount, scale, (x, y, tileX, tileY) => {
+      this.crisis.sites(ctx, frame, frame.theatre, at, amount, scale, this.font, (x, y, tileX, tileY) => {
         marks.push({ x, y, reach: 13, tileX, tileY, base: true });
         boxes.push(x - 8, y - 8, x + 8, y + 8);
       });
