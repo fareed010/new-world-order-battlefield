@@ -267,3 +267,6 @@ Prompt: as the loading screen lifts the picture stands still for up to a second,
 
 ### 241 The ground is ready before the battle
 Prompt: World Crisis takes 5.9 seconds to its first picture. The land of the likely battle is surveyed while the player reads the menu, one at a time and never where memory is short: 2.7 seconds, on a slowed phone 6.2 instead of 8.8.
+
+### 243 No pictures for the flat map
+Prompt: every 3D battle loads 75 pictures that only the flat map needs. It loads them when it needs them.

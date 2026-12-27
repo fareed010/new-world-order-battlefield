@@ -1531,7 +1531,6 @@ export class GameController {
     // Polish loop 59: the colour mode is a saved preference, on by default for newcomers (as Simple controls).
     const newcomer = finishedCount(loadHistory().filter((e) => e.id !== config.matchId)) < NEWCOMER_MATCHES;
     this.relationColors = relationColoursOn(relationColours.get(), newcomer);
-    this.prewarmUnitColours();
     this.trainedArmyCount(); // snapshot the starting army before any tick
     this.centerOnHome();
   }
@@ -1550,7 +1549,6 @@ export class GameController {
     if (on === this.relationColors) return;
     this.relationColors = on;
     relationColours.set(on);
-    this.prewarmUnitColours();
   }
 
   /**
@@ -1562,8 +1560,13 @@ export class GameController {
     return displaySlot(slot, this.sim.state.players.find((p) => p.id === this.localNationId)?.slot);
   }
 
-  /** Rasterize every unit sprite each nation can field, in its current colour (own nation first). */
+  /** The colour mode the unit sprites were asked for in; null = in none: the 3D battlefield needs no sprites. */
+  private spritesFor: boolean | null = null;
+
+  /** Rasterize every unit sprite each nation can field, in its current colour (own nation first). Asked by every frame drawn in 2D. */
   private prewarmUnitColours(): void {
+    if (this.spritesFor === this.relationColors) return;
+    this.spritesFor = this.relationColors;
     const players = [...this.sim.state.players].sort((a, b) => Number(b.id === this.localNationId) - Number(a.id === this.localNationId));
     prewarmUnitArt(players.flatMap((p) => p.techTree.unitIds.map((typeId) => ({ typeId, color: this.colorOf(p.id) }))));
   }
@@ -2443,7 +2446,10 @@ export class GameController {
       }
       if (!this.finalePlaying && !this.strikeView && !pilot) this.drawReach(ctx);
       if (!this.views.commanding || this.finalePlaying || this.strikeView) return;
-    } else renderFrame(input);
+    } else {
+      this.prewarmUnitColours();
+      renderFrame(input);
+    }
     if (!battle && !this.artReady) {
       this.artWaitFrom ??= now;
       if (!lastFrameArtPending() || now - this.artWaitFrom >= ART_WAIT_MAX_MS) {
