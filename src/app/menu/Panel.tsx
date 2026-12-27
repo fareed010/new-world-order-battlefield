@@ -18,11 +18,11 @@ export function Back({ to, label = 'Back to the menu' }: { to: string | (() => v
     </>
   );
   return typeof to === 'string' ? (
-    <Link href={to} className="menu-back">
+    <Link href={to} data-back className="menu-back">
       {inside}
     </Link>
   ) : (
-    <button type="button" onClick={to} className="menu-back">
+    <button type="button" onClick={to} data-back className="menu-back">
       {inside}
     </button>
   );

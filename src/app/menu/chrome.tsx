@@ -49,7 +49,11 @@ export function Hints({ device, canGoBack, sound = true }: { device: Device; can
   return (
     <div className="menu-hints">
       <span aria-hidden>
-        <kbd>{pad ? '✚' : '↑↓'}</kbd> Select
+        <kbd>{pad ? '✚ ↕' : '↑↓'}</kbd> Select
+      </span>
+      {/* Only where a row or a group has something to change (menu.css). */}
+      <span aria-hidden className="menu-hints-change">
+        <kbd>{pad ? '✚ ↔' : '←→'}</kbd> Change
       </span>
       <span aria-hidden>
         <kbd>{pad ? 'A' : 'Enter'}</kbd> Confirm

@@ -409,6 +409,12 @@
   color: var(--ink);
   background: var(--steel);
 }
+.menu-hints-change {
+  display: none;
+}
+:is(.menu, .lobby):has(.menu-option-input, .menu-option-level, select, [role='radiogroup']) .menu-hints-change {
+  display: inline;
+}
 .menu-hints-sound {
   display: flex;
   align-items: center;

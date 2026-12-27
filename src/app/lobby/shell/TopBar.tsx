@@ -64,6 +64,7 @@ export default function TopBar({
         <Title className="contents">
           <Link
             href="/"
+            data-back
             onClick={(e) => {
               if (!room) return;
               e.preventDefault();

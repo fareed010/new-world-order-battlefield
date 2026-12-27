@@ -117,3 +117,6 @@ Prompt: a message with an Undo button goes after eight seconds even while the bu
 
 ### 186 After Remove one is not back at the top
 Prompt: removing a contact throws the focus away, with eight seconds to find Undo. It goes to the next contact, or to Undo when none is left.
+
+### 187 Left and right are told
+Prompt: every row changes with left and right, and the hint says only "Select"; the first press lands on "Back". Say "Change", and start at the first setting.

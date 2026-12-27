@@ -40,6 +40,9 @@ const mainOf = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[d
 /** The place of a control on the screen: a row's slider stands for the whole row. */
 const placeOf = (el: HTMLElement) => (el.closest('.menu-option') ?? el).getBoundingClientRect();
 
+/** A group of radios is entered at the one that is chosen. */
+const chosenOf = (el?: HTMLElement) => (el?.role === 'radio' ? el.closest('[role="radiogroup"]')?.querySelector<HTMLElement>('[aria-checked="true"]') : null) ?? null;
+
 /** Moves the focus over what is on the screen. In a group of radios it chooses as it goes. False when nothing lies there. */
 function steer(root: HTMLElement, dir: Direction): boolean {
   // Behind a dialog nothing else can be reached.
@@ -48,7 +51,9 @@ function steer(root: HTMLElement, dir: Direction): boolean {
   const active = document.activeElement as HTMLElement | null;
   const from = active && active !== root && (root.contains(active) || beside?.contains(active)) ? active : lit(root);
   if (!from) {
-    all[0]?.focus();
+    // The first press starts with what the page is about, not with the way out of it.
+    const first = all.find((el) => !el.closest('[data-back]')) ?? all[0];
+    (chosenOf(first) ?? first)?.focus();
     return all.length > 0;
   }
   const upright = dir === 'up' || dir === 'down';
@@ -58,11 +63,8 @@ function steer(root: HTMLElement, dir: Direction): boolean {
   // The main menu goes round.
   if (!to && column) to = dir === 'down' ? others[0] : others.at(-1);
   if (!to) return scroll(root, dir);
-  const group = to.closest('[role="radiogroup"]');
-  if (to.role === 'radio' && group) {
-    if (group.contains(from)) to.click();
-    else to = group.querySelector<HTMLElement>('[aria-checked="true"]') ?? to;
-  }
+  if (to.role === 'radio' && to.closest('[role="radiogroup"]')?.contains(from)) to.click();
+  else to = chosenOf(to) ?? to;
   to.focus({ preventScroll: true });
   to.scrollIntoView({ block: 'nearest' });
   getAudio().playUi('ui_hover');
