@@ -6,7 +6,7 @@
  * over instead of jumping.
  */
 
-import { SUBTILES_PER_TILE, coverOf, drivePose, handWeapon, predictDrive, type DrivePose, type Entity, type LocalCommand, type Simulation, type Cover } from '@/engine';
+import { SUBTILES_PER_TILE, Terrain, coverOf, drivePose, handWeapon, predictDrive, type DrivePose, type Entity, type LocalCommand, type Simulation, type Cover } from '@/engine';
 import { ABILITIES, DRIVEN_BONUS, abilityOf, aimedPct, type AbilityDefinition } from '@/config/driving';
 import type { EntityId, PlayerId } from '@/shared/types';
 import type { UnitMotion } from '../game3d/contract';
@@ -71,6 +71,15 @@ const STUCK_TICKS = 16;
 const STUCK_REACH = 32;
 const WAY_ANGLES = [40, 64, 90];
 const WAY_TICKS = 40;
+/** So many ticks ahead the ground is tried for water and rock that would stop the unit, anew every so many ticks. */
+const AHEAD_TICKS = 36;
+const AHEAD_EVERY = 4;
+/** Standing still for the last so many of them, it was stopped. */
+const AHEAD_STOOD = 8;
+/** W let go for less than this still counts as driving on: many drive in short pushes. */
+const PUSH_PAUSE_S = 2.5;
+/** The known way counts as a side from this angle off the bow (radians). */
+const WAY_ASIDE = 0.15;
 /** The jolt (radians) of running somebody over. */
 const CRUSH_KICK = 0.02;
 
@@ -183,6 +192,13 @@ export class Pilot<Aim extends Vec3 = Vec3> {
   private courseOf: EntityId | null = null;
   /** Held against something it cannot pass: the side that leads on (-1 left, 1 right, 0 neither). Null = not stuck. */
   blocked: -1 | 0 | 1 | null = null;
+  /** Water or rock a second or two ahead that will stop it, and the side that leads on. Null = the way is open. */
+  barred: { by: 'water' | 'rock'; side: -1 | 0 | 1 } | null = null;
+  /** The next point (tiles) of a way that can be driven to where the player is wanted; ViewControl knows it. */
+  way: { x: number; y: number } | null = null;
+  private pushedTick = -Infinity;
+  private pushedThrottle: -1 | 1 = 1;
+  private bare: Int32Array | null = null;
   private stuckTicks = 0;
   /** Where it was last seen to get on. */
   private stuckX = 0;
@@ -472,7 +488,9 @@ export class Pilot<Aim extends Vec3 = Vec3> {
       const way = Math.atan2(my * throttle, mx * throttle);
       if (Math.abs(turnBetween(pose.heading * HEADING_YAW, way)) > SLIDE_ANGLE) this.slideYaw = way;
     }
+    if (this.driving && throttle !== 0) [this.pushedTick, this.pushedThrottle] = [tick, throttle];
     this.lookForWay(u, pose, this.driving && throttle !== 0);
+    if (tick % AHEAD_EVERY === 0) this.lookAhead(u, pose);
     this.prev = { x: before.x, y: before.y };
     this.next = { x: pose.x, y: pose.y };
     this.nextHeading = pose.heading;
@@ -480,25 +498,66 @@ export class Pilot<Aim extends Vec3 = Vec3> {
 
   /** Pressed against a wall for a while: which side leads past it, tried out with the simulation's own steps. */
   private lookForWay(u: Entity, pose: DrivePose, pushing: boolean): void {
-    if (pushing && Math.hypot(pose.x - this.stuckX, pose.y - this.stuckY) <= STUCK_REACH) this.stuckTicks++;
+    const onHold = !pushing && this.pushedLately;
+    const stays = Math.hypot(pose.x - this.stuckX, pose.y - this.stuckY) <= STUCK_REACH;
+    if (onHold && stays) return;
+    if (pushing && stays) this.stuckTicks++;
     else [this.stuckTicks, this.stuckX, this.stuckY] = [0, pose.x, pose.y];
     if (this.stuckTicks < STUCK_TICKS) {
       this.blocked = null;
       return;
     }
     if (this.stuckTicks % STUCK_TICKS !== 0) return;
+    this.blocked = this.sideOn(u, pose, this.host.sim.state);
+  }
+
+  /** Within the last moments the player drove, if only in short pushes. */
+  private get pushedLately(): boolean {
+    const { sim } = this.host;
+    return this.driving && sim.tick - this.pushedTick <= PUSH_PAUSE_S * sim.config.tickRateHz;
+  }
+
+  /** Drives on in thought over the bare ground (what stands in the fog is not known): told before it stands in the water. */
+  private lookAhead(u: Entity, pose: DrivePose): void {
+    this.barred = null;
+    if (!this.pushedLately || u.layer === 'air' || u.naval) return;
     const { state } = this.host.sim;
-    const { throttle } = this.sent;
-    this.blocked = 0;
+    this.bare ??= new Int32Array(state.structureGrid.length);
+    const ground = { ...state, structureGrid: this.bare, entities: [] };
+    let at = pose;
+    let stood = pose;
+    for (let t = 1; t <= AHEAD_TICKS; t++) {
+      if (t === AHEAD_TICKS - AHEAD_STOOD) stood = at;
+      at = predictDrive(ground, u, pose.heading, this.pushedThrottle, at, state.tick + t);
+    }
+    if (Math.hypot(at.x - stood.x, at.y - stood.y) > STUCK_REACH) return;
+    const yaw = pose.heading * HEADING_YAW;
+    // A brook is a tile wide and runs aslant: the tile straight ahead can be its other bank.
+    const wet = [0.5, 1, 1.5].some((far) => [-0.6, 0, 0.6].some((aside) => {
+      const [dx, dy] = [Math.cos(yaw) * this.pushedThrottle, Math.sin(yaw) * this.pushedThrottle];
+      const [x, y] = [at.x / SUBTILES_PER_TILE + dx * far - dy * aside, at.y / SUBTILES_PER_TILE + dy * far + dx * aside].map(Math.floor);
+      const tile = x >= 0 && y >= 0 && x < state.width && y < state.height ? state.tiles[y * state.width + x] : null;
+      return tile === Terrain.Water || tile === Terrain.River;
+    }));
+    this.barred = { by: wet ? 'water' : 'rock', side: this.sideOn(u, pose, ground) };
+  }
+
+  /** The side that leads on: the known way's, else one tried out with the simulation's own steps. */
+  private sideOn(u: Entity, pose: DrivePose, state: Simulation['state']): -1 | 0 | 1 {
+    const throttle = this.pushedThrottle;
+    if (this.way && throttle > 0) {
+      const off = turnBetween(pose.heading * HEADING_YAW, Math.atan2(this.way.y - pose.y / SUBTILES_PER_TILE, this.way.x - pose.x / SUBTILES_PER_TILE));
+      if (Math.abs(off) > WAY_ASIDE) return off < 0 ? -1 : 1;
+    }
     for (const off of WAY_ANGLES) {
       for (const side of [1, -1] as const) {
         let at = pose;
         for (let t = 1; t <= WAY_TICKS; t++) at = predictDrive(state, u, (pose.heading + side * throttle * off) & 255, throttle, at, state.tick + t);
         if (Math.hypot(at.x - pose.x, at.y - pose.y) < SUBTILES_PER_TILE * 1.5) continue;
-        this.blocked = side;
-        return;
+        return side;
       }
     }
+    return 0;
   }
 
   // -------------------------------------------------------------------------

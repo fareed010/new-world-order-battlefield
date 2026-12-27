@@ -128,3 +128,7 @@ Prompt: "Build up to strength 24, then attack" and "Attack (6/24)" count in some
 ### 161 How long is the wait
 Prompt: "Save for an Ore Refinery: $819 of $1,760" stands still for a quarter of a minute, as harvesters bring the money in loads. Say about how long, count down between the loads, and once the time is up say that it comes with the next load.
 A bright "Scout the enemy" for the wait was built and taken out again: the stand-in won 113 of 160 battles with it and 119 without. That may be chance, but nothing showed that it helps.
+
+### 162 The first drive does not end in a brook
+Prompt: a newcomer gets into the buggy, drives at the enemy as the compass says, and stands in a brook after ten seconds. Look first along a way that can be driven, mark it on the compass ("WAY ROUND"), and say "WATER AHEAD: GO LEFT" before
+the stop: 1.1 to 2.1 s ahead in 14 drives, where the hint came 0.7 s after it. Along the marked way the buggy goes from 86 tiles to within 20 of the enemy's base in 15 s. What stands in the fog is not given away.

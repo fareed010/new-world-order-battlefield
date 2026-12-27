@@ -245,18 +245,20 @@ function drawPlaces(ctx: CanvasRenderingContext2D, names: readonly PlacedName[],
   }
 }
 
-/** Held against a wall: the way round it. */
+/** Held against a wall, or about to be stopped by water or rock: the way round it. */
 function drawBlocked({ ctx, w, h, touch, pilot, nowMs, reducedMotion }: DriveHudInput): void {
-  const { blocked } = pilot;
-  if (blocked === null) return;
+  const side = pilot.blocked ?? pilot.barred?.side;
+  if (side === undefined) return;
+  const what = pilot.blocked !== null ? 'BLOCKED' : pilot.barred?.by === 'water' ? 'WATER AHEAD' : 'ROCK AHEAD';
   const y = touch && h > w ? h / 2 - 104 : h / 2 + 96;
-  if (blocked === 0) return text(ctx, 'BLOCKED: BACK UP', w / 2, y, WARN, 24);
-  text(ctx, `BLOCKED: GO ${blocked < 0 ? 'LEFT' : 'RIGHT'}`, w / 2, y, WARN, 24);
-  const x = w / 2 + blocked * (96 + (reducedMotion ? 0 : 6 * Math.sin(nowMs / 130)));
+  if (side === 0) return text(ctx, `${what}: ${pilot.blocked !== null ? 'BACK UP' : 'TURN'}`, w / 2, y, WARN, 24);
+  const words = `${what}: GO ${side < 0 ? 'LEFT' : 'RIGHT'}`;
+  text(ctx, words, w / 2, y, WARN, 24);
+  const x = w / 2 + side * (ctx.measureText(words).width / 2 + 16 + (reducedMotion ? 0 : 6 * Math.sin(nowMs / 130)));
   line(ctx, WARN, 3, () => {
-    ctx.moveTo(x - 7 * blocked, y - 8);
-    ctx.lineTo(x + 3 * blocked, y);
-    ctx.lineTo(x - 7 * blocked, y + 8);
+    ctx.moveTo(x - 7 * side, y - 8);
+    ctx.lineTo(x + 3 * side, y);
+    ctx.lineTo(x - 7 * side, y + 8);
   });
 }
 

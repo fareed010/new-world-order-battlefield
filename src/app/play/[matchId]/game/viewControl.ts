@@ -13,7 +13,7 @@ import { getAudio } from '@/app/audio/engine';
 import { bearingOf } from './driveHud';
 import { DECK_PAD, PadReader, curve, type DeckPadAct } from './gamepad';
 import { hullLow, sightOf } from './gunHud';
-import { HOSTILE } from './hudInk';
+import { HOSTILE, READY } from './hudInk';
 import { KeyLessons, type Lesson } from './keyLessons';
 import { hasRidden } from './graphics';
 import { clearRect, focusOffset, gridToWorld, worldToGrid, type Camera } from './iso';
@@ -23,6 +23,7 @@ import { afterLoss, bestRide, frontRide, goodSeat, inTrouble, type RideOption } 
 import { RideRecord, type LastRide } from './lastRide';
 import { openLook } from './openLook';
 import { SelfDrive, type Course, type PlaceKind } from './selfDrive';
+import { DriveWay } from './driveWay';
 import { frameOf } from './fightFrame';
 import { PHONE_CRISIS_AIMING_INSETS } from '../hud/hudLayout';
 import { CALL_ALL, SQUAD_ORDERS, Squad, type SquadOrder } from './squad';
@@ -91,6 +92,9 @@ const DRIVE_KEYS: Readonly<Record<string, readonly [ahead: number, side: number]
 
 const COMPASS_ENEMIES = 6;
 const COMPASS_REACH = 18;
+/** The way that can be driven gets a place of its own from this angle (radians) off the straight line, and stays before the name of the place it leads to. */
+const WAY_OFF = 0.35;
+const WAY_WEIGHT = 4.5;
 
 /** How long the view stays where the ridden unit fell: while the player chooses what is next, or with nothing to choose. */
 export const CHOICE_MS = 6500;
@@ -270,6 +274,7 @@ export class ViewControl {
   private record: RideRecord | null = null;
   readonly squad: Squad;
   private readonly selfDrive: SelfDrive;
+  private readonly driveWay: DriveWay;
   private lookedMs = 0;
   /** The whole map in place of the surroundings (with radar). */
   wholeMap = false;
@@ -284,6 +289,10 @@ export class ViewControl {
 
   constructor(private readonly host: ViewHost) {
     this.squad = new Squad({ sim: host.sim, driveable: () => host.driveable(), order: (cmd, spoken) => host.order(cmd, spoken), sees: (e) => host.sees(e) });
+    this.driveWay = new DriveWay(host.sim, (id) => {
+      const e = host.sim.getEntity(id);
+      return !!e && host.sees(e);
+    });
     this.selfDrive = new SelfDrive({
       sim: host.sim,
       nationId: host.nationId,
@@ -509,7 +518,10 @@ export class ViewControl {
     if (!hasRidden.get()) hasRidden.set(true);
     // The first look goes to where something is up, not to wherever the unit was parked.
     const { x, z } = this.pilot.drive;
-    const up = this.nearestFoe(x, z) ?? (was ? null : this.firstLook(unit));
+    const foe = this.nearestFoe(x, z);
+    const place = foe || was ? null : this.firstLook(unit);
+    // Not across the brook, but along the way that leads over it.
+    const up = foe ?? (place && (this.wayTo(unit, place) ?? place));
     this.pilot.lookYaw = openLook(this.host.sim.state, x, z, up ? Math.atan2(up.y - z, up.x - x) : this.pilot.lookYaw, up ? Math.hypot(up.x - x, up.y - z) : Infinity);
     this.pilot.lookOut();
     this.ridden.add(unit.id);
@@ -519,6 +531,15 @@ export class ViewControl {
     this.applyInput();
     if (!this.suspended) this.lock();
     this.host.changed();
+  }
+
+  /** The next point of the way to a place for a ground unit, where that is not simply straight ahead. */
+  private wayTo(unit: Entity, to: { x: number; y: number }): { x: number; y: number } | null {
+    const at = { x: unit.x / SUBTILES_PER_TILE, y: unit.y / SUBTILES_PER_TILE };
+    const by = this.driveWay.next(unit, at, to, this.host.sim.tick);
+    if (!by) return null;
+    const off = turnBetween(Math.atan2(to.y - at.y, to.x - at.x), Math.atan2(by.y - at.y, by.x - at.x));
+    return Math.abs(off) >= WAY_OFF ? by : null;
   }
 
   /** Where something is up: for a unit of an attack its target, unless there is a fight close by. */
@@ -966,6 +987,8 @@ export class ViewControl {
       if (nowMs >= this.fallen.untilMs) this.moveOn();
       return;
     }
+    const goal = this.course ? null : this.goal();
+    p.way = goal && p.unit ? this.wayTo(p.unit, goal) : null;
     if (p.afterStep(nowMs)) {
       this.landed(p);
       this.record?.afterStep();
@@ -1212,6 +1235,7 @@ export class ViewControl {
       if (Math.hypot(ex - x, ey - z) <= COMPASS_REACH) marks.push({ bearing: bearing(ex, ey), color: HOSTILE, label: '', tiles: null, weight: 0 });
     }
     for (const l of this.host.landmarks()) marks.push({ bearing: bearing(l.x, l.y), color: l.color, label: l.label, tiles: l.far ? Math.round(Math.hypot(l.x - x, l.y - z)) : null, weight: l.weight });
+    if (pilot.way) marks.push({ bearing: bearing(pilot.way.x, pilot.way.y), color: READY, label: 'WAY ROUND', tiles: null, weight: WAY_WEIGHT });
     return marks;
   }
 
