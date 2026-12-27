@@ -4,7 +4,7 @@ import { CAMPAIGN } from '@/config/campaign';
 import { BASE_STRUCTURES } from '@/config/structures';
 import { SUBTILES_PER_TILE } from '@/config/units';
 import type { GameController } from '../game/controller';
-import { goalProgress, goalShare, nextGoalSite } from '../game/operationGoal';
+import { goalProgress, goalShare, nextGoalSite, starLeft } from '../game/operationGoal';
 import { HudButton, HudFact, HudLabel, Meter, STRIP, edge } from './ui';
 
 /** The operation's name, its goal and how far it is, for as long as the battle lasts. */
@@ -13,11 +13,24 @@ export default function OperationGoal({ campaignId, ctrl, riding = false, onDone
   if (!op) return null;
   const status = ctrl.sim.objectiveStatus;
   const share = status && goalShare(status);
+  const starText = starLeft(op, ctrl.sim.tick);
+  const star = starText && (
+    <span className="text-[var(--text)]">
+      <span aria-hidden className="text-[var(--cta)]">
+        ★{' '}
+      </span>
+      <span className="sr-only">Star: </span>
+      {starText}
+    </span>
+  );
   if (riding) {
     return (
       <p data-hud="operation" style={edge('var(--cta)')} className={`${STRIP} pointer-events-none w-fit max-w-[19rem] py-1.5 pl-6 pr-5 text-[13px] leading-snug`}>
         <span className="block font-semibold text-[var(--text-strong)]">{op.objective}</span>
-        {status && <HudFact className="text-[17px]">{goalProgress(status)}</HudFact>}
+        <span className="flex flex-wrap items-baseline gap-x-3">
+          {status && <HudFact className="text-[17px]">{goalProgress(status)}</HudFact>}
+          {star}
+        </span>
       </p>
     );
   }
@@ -33,7 +46,10 @@ export default function OperationGoal({ campaignId, ctrl, riding = false, onDone
         <HudLabel tone="main">Operation {op.codename}</HudLabel>
       </h2>
       <p className="text-[var(--text-strong)]">{op.objective}</p>
-      {status && <HudFact className="mt-1 block text-[17px]">{goalProgress(status)}</HudFact>}
+      <p className="mt-1 flex flex-wrap items-baseline gap-x-3">
+        {status && <HudFact className="text-[17px]">{goalProgress(status)}</HudFact>}
+        {star}
+      </p>
       {share !== null && <Meter share={share} className="mt-1 w-full" />}
       {site && (
         <p className="mt-1.5 flex gap-0.5">

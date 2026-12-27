@@ -249,3 +249,6 @@ Prompt: after a reload the report of a campaign battle leads to the setup screen
 
 ### 256 The campaign has levels
 Prompt: eight operations, all against the weakest rival, are over in an evening. Recruit, Regular or Seasoned; best time and hardest level are kept, and a defeat offers an easier try. A player who only follows the Field orders can win every operation at every level, the hardest cell 3 or 4 times of 10.
+
+### 257 Every star can be earned
+Prompt: the star of White Steppe asks to survive 20 minutes within 15. It asks for the rivals' defeat, and the battle shows how long the star can still be had.

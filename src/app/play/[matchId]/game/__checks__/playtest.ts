@@ -28,8 +28,9 @@ import { raisable, toSell, wayOut } from '../wayOut';
 import { createElement, type ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { CAMPAIGN, type OperationGoal } from '@/config/campaign';
+import { TICK_RATE_HZ } from '@/shared/types';
 import { campaignSetup, matchObjective } from '@/lib/campaign';
-import { goalOrder, goalWinText } from '../operationGoal';
+import { goalOrder, goalWinText, starLeft } from '../operationGoal';
 import FieldOrders, { ARMY_WAIT_TEXT, BASE_FIGHT_TEXT, HARVESTER_FIGHT_TEXT, engagedText, savingText, POWER_LOW_UNDERWAY, FACTORY_WAIT_HINT, HARVESTER2_TEXT, HARVESTER_IN_PRODUCTION, REFINERY2_TEXT, RECALL_WHY, REPEAT_WHY, UNDERWAY_PREFIX, attackUnderwayShortText, attackUnderwayText } from '../../FieldOrders';
 import type { HudStructureButton, HudUnitButton } from '../controller';
 import { BuildCard, CARD_HEIGHT_CLASS } from '../../hud/BuildDeck';
@@ -1519,6 +1520,11 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const card = skirmishEndedCard(after);
   check(card.finished?.result === 'win' && card.setupHref.startsWith('/skirmish?'), 'skirmish: the ended card for a finished session carries the result and Same setup');
   check(skirmishEndedCard({ ...s, finished: undefined }).finished === undefined && skirmishEndedCard(null).finished === undefined && skirmishEndedCard(null).setupHref === '/skirmish', 'skirmish: no session or an unfinished one: no result, New skirmish');
+  // During the battle the star's time stands under the goal until it has passed.
+  for (const op of CAMPAIGN) {
+    const end = op.starMinutes * 60 * TICK_RATE_HZ;
+    check(!!starLeft(op, 0)?.endsWith(` within ${op.starMinutes}:00`) && !!starLeft(op, end - TICK_RATE_HZ)?.endsWith(' within 0:01') && starLeft(op, end) === null, `campaign: ${op.id} shows the star's time until it has passed (${starLeft(op, 0)})`);
+  }
   // The report of a campaign battle, reloaded, goes on with the campaign: the same operation with its goal, or the next one.
   for (const result of ['win', 'loss'] as const) {
     const op = CAMPAIGN[2];

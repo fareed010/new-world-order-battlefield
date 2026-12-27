@@ -16,7 +16,7 @@ import { CAMPAIGN, CAMPAIGN_LEVELS } from '@/config/campaign';
 import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import { weathersOn } from '@/lib/battleConditions';
-import { campaignLine, campaignSetup, followingBattle, hasStar, isOpen, nextOperation, readProgress, withWin, wonCount, type CampaignProgress } from '@/lib/campaign';
+import { campaignLine, campaignSetup, followingBattle, hasStar, isOpen, nextOperation, readProgress, starTask, withWin, wonCount, type CampaignProgress } from '@/lib/campaign';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { HistoryEntry } from '@/lib/history';
@@ -141,6 +141,11 @@ check(Object.keys(bad).length === 0, `invalid query fields are all ignored (${JS
       check(nations.length <= getMapCatalogEntry(op.mapId).maxPlayers && new Set(nations.map((n) => n.countryId)).size === nations.length, `${op.id} as ${nation}: every nation once, each with a start`);
       check(who('enemy').length === op.rivals && who('ally').join() === (op.partner ?? '') && mode === setup.mode, `${op.id} as ${nation}: ${op.rivals} against, ally ${op.partner ?? 'none'} (${JSON.stringify(nations.map((n) => [n.countryId, n.start]))})`);
     }
+  }
+  for (const op of CAMPAIGN) {
+    if (op.goal?.kind !== 'survive') continue;
+    check(op.starMinutes < op.goal.minutes, `${op.id}: the star asks for more than to survive (${op.starMinutes} of ${op.goal.minutes} minutes)`);
+    check(starTask(op) === `Defeat ${op.rivals > 1 ? 'every rival' : 'the rival'} within ${op.starMinutes} minutes`, `${op.id}: the star says that it takes defeating them (${starTask(op)})`);
   }
   let progress: CampaignProgress = {};
   CAMPAIGN.forEach((op, i) => {

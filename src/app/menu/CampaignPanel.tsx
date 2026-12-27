@@ -10,7 +10,7 @@ import CampaignRadios from '@/app/home/CampaignRadios';
 import { lookAtOperation, useCampaign, chooseLevel } from '@/app/home/useCampaign';
 import { useProfile } from '@/app/identity/useProfile';
 import { TIME_LABEL, WEATHER_LABEL } from '@/lib/battleConditions';
-import { campaignSetup, hasStar, isOpen, isWon, nextOperation, wonCount } from '@/lib/campaign';
+import { campaignSetup, hasStar, isOpen, isWon, nextOperation, starTask, wonCount } from '@/lib/campaign';
 import { startSkirmish } from '@/lib/quickPlay';
 import type { CountryId } from '@/shared/types';
 import { Choice } from './controls';
@@ -98,7 +98,7 @@ export default function CampaignPanel({ launch, to }: Launch) {
             <span className="text-[var(--text-muted)]">{AI_DIFFICULTY_LABEL[level]} AI</span>
           </Nations>
         </Fact>
-        <Fact term="Star">Win within {op.starMinutes} minutes</Fact>
+        <Fact term="Star">{starTask(op)}</Fact>
       </dl>
       <Choice label="Level" note={AI_DIFFICULTY_BRIEF[level]} value={level} onChange={chooseLevel} options={LEVELS} />
     </Panel>

@@ -41,7 +41,7 @@ export interface CampaignOperation {
   partner?: CountryId;
   /** Supply drops, satellites and convoys. */
   mapEvents: boolean;
-  /** A win within this many minutes earns the star; less than the time to survive means defeating every rival. */
+  /** A win within this many minutes earns the star. Where the goal is to survive it is less than that time, so it takes defeating every rival. */
   starMinutes: number;
 }
 
@@ -145,7 +145,7 @@ export const CAMPAIGN: readonly CampaignOperation[] = [
     rivals: 3,
     turn: 0,
     mapEvents: true,
-    starMinutes: 20,
+    starMinutes: 15,
   },
   {
     id: 'full-circle',

@@ -42,6 +42,8 @@ export const campaignProgress = localStore<CampaignProgress>(CAMPAIGN_KEY, () =>
 
 export const isWon = (op: CampaignOperation, progress: CampaignProgress): boolean => progress[op.id] !== undefined;
 export const hasStar = (op: CampaignOperation, progress: CampaignProgress): boolean => isWon(op, progress) && progress[op.id].seconds <= op.starMinutes * 60;
+/** What earns the star. Surviving takes longer than its star allows, so there it says what else wins. */
+export const starTask = ({ goal, rivals, starMinutes }: CampaignOperation, time = `${starMinutes} minutes`): string => `${goal?.kind !== 'survive' ? 'Win' : rivals > 1 ? 'Defeat every rival' : 'Defeat the rival'} within ${time}`;
 export const wonCount = (progress: CampaignProgress): number => CAMPAIGN.filter((op) => isWon(op, progress)).length;
 
 /** The first operation not won yet; null once all are. */
