@@ -49,6 +49,7 @@
  */
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { SOCKET_OPEN, type RelaySocket } from './socket';
+import { SeatBook, type NationSet, type PersonMap, type PersonMaps, type PersonSet, type SeatMap, type SeatSet } from './seatBook';
 import { addressBlockKey, addressKey } from './address';
 import { MAX_UNITS_PER_COMMAND } from '../src/engine/constants';
 import { COUNTRY_IDS, isCountryId, isPartnerId, isPlayableCountryId } from '../src/config/countries';
@@ -76,7 +77,7 @@ import { SIM_CONTENT_HASH, matchesContentHash } from '../src/shared/contentHash'
 import { aiDisplayName } from '../src/shared/aiNames';
 import { JOIN_UNTIL_TICK, SEATS_PER_SIDE, getTheatre, matchConfigFor, validShares, type TheatreDefinition } from '../src/config/theatre';
 import { filterWords, isReservedName, nameKey, oneAlphabet } from './wordFilter';
-import { CRISIS_GRACE_MS, CRISIS_STALL_MS, crisisGrace, crisisPatience, probationMs, crisisSettings, crisisTheatre, isTheatreMap, settleChairs, sideFor, votesNeeded, CABINET_VOTE_FROM, chargeCredit, failedOften, inheritLine, rejoinLine, spendCredit, newCredit, newOrderBudget, renewCredit, takeOrderBytes, heldTooLong, newTrial, passesTrial, TRIAL_BEHIND, type Credit, type Line, type OrderBudget, type Pace, type Person, type Trial } from './crisis';
+import { CRISIS_GRACE_MS, CRISIS_STALL_MS, crisisGrace, crisisPatience, probationMs, crisisSettings, crisisTheatre, isTheatreMap, settleChairs, sideFor, votesNeeded, CABINET_VOTE_FROM, chargeCredit, failedOften, inheritLine, rejoinLine, spendCredit, newCredit, newOrderBudget, renewCredit, takeOrderBytes, heldTooLong, newTrial, passesTrial, TRIAL_BEHIND, type Credit, type Line, type Pace, type Person, type Trial } from './crisis';
 import { DEFAULT_MAP_ID, getMapCatalogEntry, isMapId } from '../src/config/maps/catalog';
 import {
   LiveFeed,
@@ -793,8 +794,11 @@ interface FinishedStub {
 }
 
 interface Room {
+  /** Forgets what is kept about a person when somebody else takes his seat (seatBook.ts). */
+  book: SeatBook;
   lobby: LobbyState;
-  sockets: Map<PlayerId, RelaySocket>;
+  /** A connection leaves with its own end, so nothing of it is left for the next. */
+  sockets: SeatMap<RelaySocket>;
   config: MatchConfig | null;
   /** Next tick to broadcast. */
   nextTick: Tick;
@@ -804,10 +808,11 @@ interface Room {
   delayAsked: number;
   delayCalmSince: number;
   /** Start of the pace window, and how often each seat's submission was the one a tick waited for in it. */
-  paceWindow: { tick: Tick; at: number; waited: Map<PlayerId, number> };
+  paceWindow: { tick: Tick; at: number };
+  paceWaits: PersonMap<number>;
   /** tick -> (player -> commands). A player key being present means "submitted". */
-  submissions: Map<Tick, Map<PlayerId, GameCommand[]>>;
-  acks: Map<Tick, Map<PlayerId, AckRecord>>;
+  submissions: PersonMaps<Tick, Map<PlayerId, GameCommand[]>>;
+  acks: PersonMaps<Tick, Map<PlayerId, AckRecord>>;
   /** First tick a desync was detected at (null = in sync so far). */
   firstDesyncTick: Tick | null;
   desyncCount: number;
@@ -818,20 +823,20 @@ interface Room {
    * Seat id -> stall drops since its last accepted submission. A seat stall-dropped again before it
    * submitted anything leaves at once (SEAT_LEFT) instead of being held for another REJOIN.
    */
-  stallDrops: Map<PlayerId, number>;
+  stallDrops: PersonMap<number>;
   /** Recent chat (sent to players who join later). */
   chat: ChatMessage[];
   nextChatId: number;
   /** Public live-feed state (opaque id, timings, pending event reports). */
   feed: RoomFeed;
   /** Seat id -> when it joined its current nation (room-local counter): the nation's join order. */
-  nationJoinSeq: Map<PlayerId, number>;
+  nationJoinSeq: PersonMap<number>;
   nextJoinSeq: number;
   /**
    * Seats the host kicked and their remote addresses: they may not join this room again, from this
    * connection or a new one (a reload gets a new seat id, so the address is what keeps them out).
    */
-  kicked: Set<PlayerId>;
+  kicked: PersonSet;
   kickedAddresses: Set<string>;
   /** Addresses from which one person was removed while another stayed (banAddress). */
   removedFrom: Set<string>;
@@ -845,50 +850,48 @@ interface Room {
    * successful REJOIN; undefined when the transport gave none). The tally's anti-farm check reads
    * this, not the live clients: a seat in its disconnect grace has no live client.
    */
-  seatAddress: Map<PlayerId, string | undefined>;
+  seatAddress: PersonMap<string | undefined>;
   /** Human seats that left the running match -> the room's nextTick when they left. */
-  seatLeftAtTick: Map<PlayerId, Tick>;
+  seatLeftAtTick: PersonMap<Tick>;
   /** Nations an agreed `player_defeated` feed event named (the mirror's defeated flag). */
-  defeated: Set<PlayerId>;
-  /** Seats out of the running match: a `#relay` SEAT_LEFT was injected (or the seat started vacant), and no SEAT_JOINED since. */
-  seatLeft: Set<PlayerId>;
+  defeated: NationSet;
+  /** Seats out of the running match: a `#relay` SEAT_LEFT was injected (or the seat started vacant), and no SEAT_JOINED since. A newcomer's seat is out until his. */
+  seatLeft: SeatSet;
   /**
    * World Crisis: people on a seat that is out of the match and comes in with a `#relay` SEAT_JOINED once they have caught up:
    * newcomers with the chair they asked for, and dropped people with the chairs they held.
    */
-  joining: Map<PlayerId, { roles: number; name: string }>;
+  joining: PersonMap<{ roles: number; name: string }>;
   /**
    * Who sits on each seat (server/crisis.ts), and how somebody who comes back under another seat is known again: by his
    * connection, or else as the last one who was here from his address. `credits`: the patience left for each address.
    */
-  persons: Map<PlayerId, SeatedPerson>;
+  persons: PersonMap<SeatedPerson>;
   personOfClient: WeakMap<Client, SeatedPerson>;
   lastAtAddress: Map<string, SeatedPerson>;
   credits: Map<string, Credit>;
   /** World Crisis: how long the others have waited for a seat before the next tick, as far as it is counted already (ms). */
-  charged: Map<PlayerId, number>;
-  /** World Crisis: what each seat may still add to the tick log. */
-  orderBudgets: Map<PlayerId, OrderBudget>;
+  charged: PersonMap<number>;
   /** When each recent tick went out, and how fast each seat answered in this delay review and the one before (ms, the quickest). */
   sentAt: Map<Tick, number>;
-  answerMs: Map<PlayerId, { now: number; before: number }>;
+  answerMs: PersonMap<{ now: number; before: number }>;
   /** World Crisis: how each seat keeps up, and when each seat's answer to the next tick came if the tick was still waiting for it. */
-  paces: Map<PlayerId, Pace>;
-  answeredAt: Map<PlayerId, number>;
+  paces: PersonMap<Pace>;
+  answeredAt: PersonMap<number>;
   /** World Crisis: seats that were too slow and must show that they keep pace before they play again. */
-  trials: Map<PlayerId, Trial>;
+  trials: PersonMap<Trial>;
   /** Strangers could find this room at some time. */
   wasListed: boolean;
   /** World Crisis: who asked to remove a seat (KICK). */
-  kickVotes: Map<PlayerId, Set<PlayerId>>;
+  kickVotes: PersonMap<Set<PlayerId>>;
   /** Seats whose person has submitted a tick. */
-  played: Set<PlayerId>;
+  played: PersonSet;
   /** seq of the next relay-issued command (per room, increasing). */
   relaySeq: number;
   /** Seat id -> time (ms) of its last FORBIDDEN_ROLE notice. */
-  forbiddenAt: Map<PlayerId, number>;
+  forbiddenAt: PersonMap<number>;
   /** Seats in their disconnect grace (M2.8): still waited on, reclaimable with REJOIN. */
-  away: Map<PlayerId, AwaySeat>;
+  away: PersonMap<AwaySeat>;
   /**
    * Human seats whose socket dropped after the match finished, or whose disconnect grace ran out
    * (seat id -> its REJOIN token): their fresh connection is in no room, so REGROUP {matchId, seat,
@@ -898,8 +901,8 @@ interface Room {
    * Each seat's result once the match is over (match_over: its nation among the winners, or a draw),
    * so a seat released while away is told how the battle ended (playtest 11: 'Battle over', no result).
    */
-  outcomes: Map<PlayerId, MatchOutcome>;
-  finishedSeats: Map<PlayerId, SeatTokens>;
+  outcomes: PersonMap<MatchOutcome>;
+  finishedSeats: PersonMap<SeatTokens>;
   /**
    * Human seats of a running match whose socket dropped when they could not be held (their nation was
    * defeated, or the seat had already left and was only watching) -> their REJOIN token: a REJOIN
@@ -907,12 +910,12 @@ interface Room {
    * `since`: when it dropped. A room whose last socket was such a watcher stays up for the disconnect
    * grace after it (polish loop 66: one blip destroyed the running battle and its 'Keep watching' view).
    */
-  watchSeats: Map<PlayerId, SeatTokens & { since: number }>;
+  watchSeats: PersonMap<SeatTokens & { since: number }>;
   /**
    * Roomless connections of seats released while away whose REJOIN was answered "the battle ended"
    * (seat id -> its connection): they get this room's REGROUP_OFFER like the seats still connected.
    */
-  awayWatchers: Map<PlayerId, Client>;
+  awayWatchers: PersonMap<Client>;
   /**
    * Broadcast ticks of the match, oldest first, with their serialized frame (resent as is on
    * REJOIN); at most tickHistoryCap ticks and about tickHistoryByteCap bytes.
@@ -922,13 +925,13 @@ interface Room {
   tickLogBytes: number;
   /**
    * REJOIN replays still being written (seat id -> its socket and the last tick sent), paced by the
-   * socket's bufferedAmount; live TICKs for that seat go through the replay so they stay in order.
+   * socket's bufferedAmount; live TICKs for that seat go through the replay so they stay in order. Ends with the socket.
    */
-  replays: Map<PlayerId, { ws: RelaySocket; sentThrough: Tick; timer: NodeJS.Timeout | null }>;
+  replays: SeatMap<{ ws: RelaySocket; sentThrough: Tick; timer: NodeJS.Timeout | null }>;
   /** Seat id -> relay clock of its last full replay (REPLAY_COOLDOWN_MS). */
-  replayAt: Map<PlayerId, number>;
+  replayAt: PersonMap<number>;
   /** Seat id -> full replays it has taken this match (MAX_FULL_REPLAYS_PER_SEAT). */
-  replayCount: Map<PlayerId, number>;
+  replayCount: PersonMap<number>;
   /** Relay clock (now()) when the match started. */
   startedAtClock: number;
   /**
@@ -945,9 +948,9 @@ interface Room {
    */
   heldSince: number;
   /** Seat id -> relay clock until which a REJOINed seat is still replaying its gap (not stalled). */
-  catchUpUntil: Map<PlayerId, number>;
+  catchUpUntil: PersonMap<number>;
   /** Seat id -> relay clock of the REJOIN that started its catch-up and the highest replayed tick it reported (PING). */
-  catchUpProgress: Map<PlayerId, { since: number; tick: number }>;
+  catchUpProgress: PersonMap<{ since: number; tick: number }>;
   /**
    * Seats still replaying a REJOIN that the others chose to continue without (STOP_WAITING after
    * CATCH_UP_STOP_WAITING_AFTER_MS; polish loop 39). Not waited on (lobby connected: false) but their
@@ -955,7 +958,7 @@ interface Room {
    * a tick not yet broadcast makes the seat connected (waited on) again. Value: relay clock it started
    * resuming. checkResuming drops one whose catch-up allowance ran out (polish loop 42).
    */
-  resuming: Map<PlayerId, number>;
+  resuming: PersonMap<number>;
   /**
    * A resuming seat whose first live submission arrived for a tick the room had just broadcast
    * (playtest 11: it stepped a few ticks behind the seat that paced the room, so every submission was
@@ -963,12 +966,12 @@ interface Room {
    * submissions are re-stamped `shift` ticks later. Each empty one shrinks the shift by a tick until
    * it plays at its own input delay again. `last`: the relay tick it last submitted.
    */
-  lateShift: Map<PlayerId, { shift: number; last: number }>;
+  lateShift: PersonMap<{ shift: number; last: number }>;
   /**
    * Seats whose last full-replay REJOIN has not been followed by an accepted SUBMIT_COMMANDS. Another
    * full replay from such a seat counts as a stall drop (a REJOIN loop that never plays).
    */
-  replayIdle: Set<PlayerId>;
+  replayIdle: PersonSet;
   /** When the room was made (relay clock), for the listing's age and "oldest first". */
   createdAt: number;
   /** Creation order (ties on createdAt). */
@@ -1404,9 +1407,9 @@ export function createRelay(options: RelayOptions): Relay {
     if (address !== undefined) room.credits.set(address, credit);
     // While somebody else from his address is here, he is another one of that house, not the one who left.
     const last = address === undefined || room.lobby.players.some((p) => p.id !== seat && room.persons.get(p.id)?.address === address) ? undefined : room.lastAtAddress.get(address);
-    const { tag, chat, marks, moves } = last ?? { tag: randomBytes(6).toString('hex'), chat: [], marks: [], moves: [] };
+    const { tag, chat, marks, moves, orders } = last ?? { tag: randomBytes(6).toString('hex'), chat: [], marks: [], moves: [], orders: newOrderBudget(now()) };
     // An address is no proof that he is the same: the time its people cost the others is shared, what one of them did is not.
-    return takeSeat(room, seat, client, { tag, chat, marks, moves, line: inheritLine(credit, now()), address });
+    return takeSeat(room, seat, client, { tag, chat, marks, moves, orders, line: inheritLine(credit, now()), address });
   }
   function takeSeat(room: Room, seat: PlayerId, client: Client, person: SeatedPerson): SeatedPerson {
     person.address = client.address;
@@ -2084,8 +2087,9 @@ export function createRelay(options: RelayOptions): Relay {
     room.seatRoles = seats
       .map((s) => ({ id: s.id, nation: s.nationId, roles: s.roles, order: s.order, active: !s.vacant, kind: s.kind, lastCommandTick: 0 }))
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    room.seatAddress = new Map(seats.filter((s) => s.kind === 'human' && !s.vacant).map((s) => [s.id, clientById(s.id)?.address] as const));
-    room.seatLeftAtTick = new Map();
+    room.seatAddress.clear();
+    for (const s of seats) if (s.kind === 'human' && !s.vacant) room.seatAddress.set(s.id, clientById(s.id)?.address);
+    room.seatLeftAtTick.clear();
     room.seatLeft = new Set(seats.filter((s) => s.vacant).map((s) => s.id));
     room.feed.startedAt = Date.now();
     room.startedAtClock = now();
@@ -2111,7 +2115,8 @@ export function createRelay(options: RelayOptions): Relay {
     room.nextTick = room.config.inputDelayTicks;
     room.inputDelay = room.delayAsked = room.config.inputDelayTicks;
     room.delayCalmSince = room.startedAtClock;
-    room.paceWindow = { tick: room.nextTick, at: room.startedAtClock, waited: new Map() };
+    room.paceWindow = { tick: room.nextTick, at: room.startedAtClock };
+    room.paceWaits.clear();
     armWaitingNotice(room);
   }
 
@@ -2158,15 +2163,9 @@ export function createRelay(options: RelayOptions): Relay {
     if (client.room) leaveRoom(client);
     const seat = crisisSeat(room, wish, client);
     if (!seat || rooms.get(room.lobby.matchId) !== room) return false;
-    // Nothing of the person who had the seat before is left.
     const { id } = seat;
     const name = nameIn(room, id, wanted);
-    const kept: { delete(id: PlayerId): boolean }[] = [
-      room.finishedSeats, room.watchSeats, room.awayWatchers, room.stallDrops, room.replayAt, room.replayCount, room.replayIdle, room.lateShift,
-      room.catchUpUntil, room.catchUpProgress, room.forbiddenAt, room.seatLeftAtTick, room.persons, room.charged, room.answerMs, room.played, room.kickVotes, room.paces, room.answeredAt, room.trials,
-      ...room.submissions.values(), ...room.acks.values(), ...room.kickVotes.values(),
-    ];
-    for (const m of kept) m.delete(id);
+    room.book.newPerson(id);
     rename(client, id);
     const person = seatPerson(room, id, client);
     room.seatAddress.set(id, client.address);
@@ -2434,8 +2433,9 @@ export function createRelay(options: RelayOptions): Relay {
     const ticks = room.nextTick - w.tick;
     if (ticks < PACE_WINDOW_TICKS) return undefined;
     const real = ((now() - w.at) * TICK_RATE_HZ) / 1000;
-    const [worst] = [...w.waited].sort((a, b) => b[1] - a[1]);
-    room.paceWindow = { tick: room.nextTick, at: now(), waited: new Map() };
+    const [worst] = [...room.paceWaits].sort((a, b) => b[1] - a[1]);
+    room.paceWindow = { tick: room.nextTick, at: now() };
+    room.paceWaits.clear();
     return worst && worst[1] >= SLOW_WAITS && ticks < real * SLOW_PACE ? worst[0] : undefined;
   }
 
@@ -2463,7 +2463,7 @@ export function createRelay(options: RelayOptions): Relay {
       const sorted = subs ? [...subs.values()].flat().sort(compareCommands) : [];
       const commands = filterTick(room, room.nextTick, sorted);
       room.submissions.delete(room.nextTick);
-      if (by !== undefined && !advanced) room.paceWindow.waited.set(by, (room.paceWindow.waited.get(by) ?? 0) + 1);
+      if (by !== undefined && !advanced) room.paceWaits.set(by, (room.paceWaits.get(by) ?? 0) + 1);
       const delay = tickPacing ? reviewDelay(room) : undefined;
       const slow = tickPacing ? reviewPace(room) : undefined;
       broadcastTick(room, { type: 'TICK', tick: room.nextTick, commands, ...(delay !== undefined ? { delay } : {}), ...(slow !== undefined ? { slow } : {}) });
@@ -3234,7 +3234,9 @@ export function createRelay(options: RelayOptions): Relay {
   function newRoom(client: Client, name: string, settings: RoomSettings, wish: SeatWish = {}, code?: string): Room {
     if (client.room) leaveRoom(client);
     const matchId = code !== undefined && !rooms.has(code) ? code : newRoomCode();
+    const book = new SeatBook();
     const room: Room = {
+      book,
       lobby: {
         matchId,
         minNations: MIN_NATIONS,
@@ -3252,63 +3254,63 @@ export function createRelay(options: RelayOptions): Relay {
       inputDelay: DEFAULT_INPUT_DELAY_TICKS,
       delayAsked: 0,
       delayCalmSince: 0,
-      paceWindow: { tick: 0, at: 0, waited: new Map() },
-      submissions: new Map(),
-      acks: new Map(),
+      paceWindow: { tick: 0, at: 0 },
+      paceWaits: book.map(),
+      submissions: book.maps(),
+      acks: book.maps(),
       firstDesyncTick: null,
       desyncCount: 0,
       waitingTimer: null,
       paceTimer: null,
-      stallDrops: new Map(),
+      stallDrops: book.map(),
       chat: [],
       nextChatId: 1,
       feed: newRoomFeed(randomBytes(4).toString('hex')),
-      nationJoinSeq: new Map(),
+      nationJoinSeq: book.map(),
       nextJoinSeq: 0,
-      kicked: new Set(),
+      kicked: book.set(),
       kickedAddresses: new Set(),
       removedFrom: new Set(),
       seatRoles: null,
-      seatAddress: new Map(),
-      seatLeftAtTick: new Map(),
+      seatAddress: book.map(),
+      seatLeftAtTick: book.map(),
       defeated: new Set(),
       seatLeft: new Set(),
-      joining: new Map(),
-      persons: new Map(),
+      joining: book.map(),
+      persons: book.map(),
       personOfClient: new WeakMap(),
       lastAtAddress: new Map(),
       credits: new Map(),
-      charged: new Map(),
-      orderBudgets: new Map(),
+      charged: book.map(),
       sentAt: new Map(),
-      answerMs: new Map(),
-      paces: new Map(),
-      answeredAt: new Map(),
-      trials: new Map(),
+      answerMs: book.map(),
+      paces: book.map(),
+      answeredAt: book.map(),
+      trials: book.map(),
       wasListed: false,
-      kickVotes: new Map(),
-      played: new Set(),
+      kickVotes: book.pairs(),
+      played: book.set(),
       relaySeq: 0,
-      forbiddenAt: new Map(),
-      away: new Map(),
-      finishedSeats: new Map(),
-      outcomes: new Map(),
-      watchSeats: new Map(),
-      awayWatchers: new Map(),
+      forbiddenAt: book.map(),
+      away: book.map(),
+      finishedSeats: book.map(),
+      outcomes: book.map(),
+      watchSeats: book.map(),
+      awayWatchers: book.map(),
       tickLog: [],
       tickLogBytes: 0,
       replays: new Map(),
-      replayAt: new Map(),
-      replayCount: new Map(),
+      replayAt: book.map(),
+      replayCount: book.map(),
       startedAtClock: 0,
       paceAnchor: 0,
       blockedSince: 0,
       heldSince: 0,
-      catchUpUntil: new Map(),
-      catchUpProgress: new Map(),
-      resuming: new Map(),
-      lateShift: new Map(),
-      replayIdle: new Set(),
+      catchUpUntil: book.map(),
+      catchUpProgress: book.map(),
+      resuming: book.map(),
+      lateShift: book.map(),
+      replayIdle: book.set(),
       createdAt: now(),
       serial: roomSerial++,
       listingId: null,
@@ -4148,11 +4150,8 @@ export function createRelay(options: RelayOptions): Relay {
         if (cleaned.reduce((n, c) => n + commandIdCount(c), 0) > submitBudget.ids) return submitEmpty('Too many unit ids');
         if (JSON.stringify(cleaned).length > submitBudget.bytes) return submitEmpty('Commands too large');
         const orders = cleaned.map((c) => ({ ...c, playerId: client.id, tick }) as GameCommand);
-        if (orders.length > 0 && runningCrisis(room)) {
-          const budget = room.orderBudgets.get(client.id) ?? newOrderBudget(now());
-          room.orderBudgets.set(client.id, budget);
-          if (!takeOrderBytes(budget, now(), JSON.stringify(orders).length)) return submitEmpty('Too many orders in a short time');
-        }
+        const budget = orders.length > 0 && runningCrisis(room) ? room.persons.get(client.id)?.orders : undefined;
+        if (budget && !takeOrderBytes(budget, now(), JSON.stringify(orders).length)) return submitEmpty('Too many orders in a short time');
         subs.set(client.id, orders);
         room.submissions.set(tick, subs);
         return flushTicks(room, client.id);

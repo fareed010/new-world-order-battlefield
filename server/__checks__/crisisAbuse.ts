@@ -435,4 +435,31 @@ test('22: the war stands still while nobody is connected, also when the last one
   check(ann.playing && nextTick(w, code) - at > 100, 'and goes on when he is back');
 });
 
+test('23: whoever takes the seat of somebody who flooded the war with orders may give his own', () => {
+  const w = new World({ inboundLimit: undefined });
+  const { people, code } = crisisRoom(w, ['Ann', 'Ben', 'Mal']);
+  const mal = people[2];
+  start(people);
+  w.steps(5_000);
+  for (let i = 0; i < 20 * 20; i++) {
+    for (let k = 0; k < 64; k++) mal.inject.push({ type: 'PRESENT', seq: k });
+    w.step();
+  }
+  check(mal.errors.length > 0, 'the flood is refused');
+  const seat = mal.id;
+  mal.leave();
+  w.steps(1_000);
+  const cem = w.person('Cem');
+  cem.ask('JOIN_ROOM', { matchId: code, countryId: 'usa' });
+  w.steps(1_500);
+  for (let i = 0; i < 20 && !cem.playing; i++) w.step();
+  for (let i = 0; i < 6; i++) {
+    for (let k = 0; k < 60; k++) cem.inject.push({ type: 'PRESENT', seq: k });
+    w.step();
+  }
+  w.steps(300);
+  check(cem.id === seat && cem.playing, 'he sits there');
+  check(!cem.errors.includes('BAD_MESSAGE'), `his orders are refused: ${cem.errors}`);
+});
+
 runCases('World Crisis abuse', cases);

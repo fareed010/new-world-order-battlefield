@@ -116,9 +116,11 @@ export interface Person {
   readonly chat: number[];
   readonly marks: number[];
   readonly moves: number[];
+  /** What he may still add to the tick log. */
+  readonly orders: OrderBudget;
 }
 
-/** What a seat may add to the history of a crisis, which whoever joins or reloads must replay: a burst, and so much a second. */
+/** What a person may add to the history of a crisis, which whoever joins or reloads must replay: a burst, and so much a second. */
 export interface OrderBudget {
   bytes: number;
   at: number;

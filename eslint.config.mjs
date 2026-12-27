@@ -32,6 +32,21 @@ const eslintConfig = defineConfig([
       ],
     },
   },
+  {
+    // A seat of a running World Crisis changes hands: votes, budgets and slow lines of the one before met the newcomer (d139a36, a282f8e).
+    files: ["server/relay.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "TSInterfaceDeclaration[id.name='Room'] TSTypeReference[typeName.name=/^(Map|Set|ReadonlyMap|ReadonlySet)$/][typeArguments.params.0.typeName.name='PlayerId']:not(TSTypeReference[typeName.name=/^PersonMaps?$/] > TSTypeParameterInstantiation > *)",
+          message:
+            "What is known about the person on a seat must be forgotten when somebody else takes it: use PersonMap / PersonSet / PersonMaps, made by room.book (server/seatBook.ts). About the seat itself: SeatMap / SeatSet; about a nation: NationSet.",
+        },
+      ],
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:
