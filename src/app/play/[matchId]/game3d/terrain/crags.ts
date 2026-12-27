@@ -1,9 +1,10 @@
 /** The rock carved in rock.ts, as meshes. */
 
 import { BufferAttribute, BufferGeometry, Group, Mesh, MeshStandardMaterial, Vector2, type Texture } from 'three';
+import { inSlices, offThread } from '../offthread';
 import type { Climate } from './climate';
 import { ROCK_RIM, type Heightfield, type NodeArea } from './heightfield';
-import { BEND, carve, grainOf, type Grain, type Rock } from './rock';
+import { BEND, carveBlocks, cut, grainOf, note, type CarveJob, type Grain, type Rock } from './rock';
 import { LAYERS, NODE_UV_GLSL, NOISE_GLSL, ROCK_LAYER, SNOW_GLSL, TILE_GLSL, patchMaterial, patchShader, rgb, type DetailTextures, type SharedUniforms } from './shading';
 
 function geometryOf({ position, normal, look, index, shown }: Rock): BufferGeometry {
@@ -24,7 +25,10 @@ export class Crags {
   private readonly material: MeshStandardMaterial;
   private readonly across: number;
   private readonly grain: Grain;
+  /** Pieces whose ground has moved since they were carved. */
   private readonly due = new Set<number>();
+  private carving = false;
+  private over = false;
 
   constructor(private readonly field: Heightfield, climate: Climate, shared: SharedUniforms, textures: { detail: DetailTextures; splat: Texture }, rock: readonly (Rock | null)[], private readonly seed: number) {
     this.grain = grainOf(field);
@@ -67,15 +71,37 @@ export class Crags {
     }
   }
 
-  /** One piece a frame: on a map with ranges of rock each takes a tenth of a second or more. */
+  /**
+   * The pieces that are due, all at once and in a worker: each takes a tenth of a second or more on a map with ranges of rock.
+   * What moves meanwhile has its turn after that.
+   */
   update(): void {
-    for (const key of this.due) {
-      this.due.delete(key);
-      return this.place(key, carve(this.field, key % this.across, Math.floor(key / this.across), this.seed, this.grain));
-    }
+    if (this.carving || !this.due.size) return;
+    this.carving = true;
+    const keys = [...this.due];
+    this.due.clear();
+    this.recarve(keys)
+      .catch((e) => console.error('[terrain] the rock keeps its old shape:', e))
+      .finally(() => (this.carving = false));
+  }
+
+  private async recarve(keys: readonly number[]): Promise<void> {
+    const { field, grain, seed } = this;
+    const blocks = keys.map((key) => {
+      const [cx, cz] = [key % this.across, Math.floor(key / this.across)];
+      return { cx, cz, land: cut(field, cx, cz, grain) };
+    });
+    const job: CarveJob = { seed, grain, blocks };
+    const carved = await offThread(() => new Worker(new URL('./rock.worker.ts', import.meta.url), { type: 'module' }), job, carveBlocks);
+    await inSlices(carved.keys(), (i) => {
+      if (this.over) return;
+      note(field, blocks[i], grain, carved[i]);
+      this.place(keys[i], carved[i].rock);
+    });
   }
 
   dispose(): void {
+    this.over = true;
     for (const m of this.meshes.values()) m.geometry.dispose();
     this.material.dispose();
   }

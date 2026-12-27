@@ -2,8 +2,6 @@
 
 import { ClampToEdgeWrapping, DataTexture, Group, LinearFilter, LinearMipmapLinearFilter, RedFormat, type Texture, type Vector3 } from 'three';
 import { SUBTILES_PER_TILE } from '@/engine';
-import { getMapDefinition, type MapDefinition } from '@/config/maps';
-import { isEarthMapId } from '@/config/maps/catalog';
 import type { Frame, ModuleContext, RayHit, Terrain } from '../contract';
 import { breathe, offThread } from '../offthread';
 import type { FogUniforms } from '../outOfSight';
@@ -18,13 +16,13 @@ import { Furniture } from './furniture';
 import { Ground } from './ground';
 import { Hinterland } from './hinterland';
 import { WATER_LEVEL, type Heightfield, type NodeArea } from './heightfield';
+import { surveyJob } from './job';
 import { Litter } from './litter';
-import { livingOf } from './living';
 import { Ore } from './ore';
 import { Parting } from './parting';
 import { uploadOnce, heightTexture, loadDetail, reheight, sharedUniforms, type SharedUniforms } from './shading';
 import { Stones } from './stones';
-import { revive, survey, type SurveyJob } from './survey';
+import { revive, survey } from './survey';
 import { TileTexture, type Site } from './tileTexture';
 import { Tracks } from './tracks';
 import { Water } from './water';
@@ -233,25 +231,11 @@ class Battlefield implements Terrain {
   }
 }
 
-function seedOf(mapId: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < mapId.length; i++) h = Math.imul(h ^ mapId.charCodeAt(i), 16777619);
-  return h & 0xffff;
-}
-
-/** Every place on land a nation may start at, in matches of today and in recorded ones. A side of World Crisis may be at home at sea. */
-function sitesOf(def: MapDefinition): MapDefinition['spawns'] {
-  return [...def.spawns, ...(def.starts ?? []).filter((s) => !def.spawns.some((o) => o.x === s.x && o.y === s.y))].filter((s) => def.rows[s.y][s.x] !== 'W');
-}
-
 export async function create(ctx: ModuleContext): Promise<Terrain> {
   const { state, mapId, quality } = ctx;
-  const country = isEarthMapId(mapId) ? mapId : null;
   const anisotropy = ctx.renderer.capabilities.getMaxAnisotropy();
-  const seed = seedOf(mapId);
-  const climate = climateOf(mapId);
-  const living = livingOf(mapId);
-  const job: SurveyJob = { mapId, map: { width: state.width, height: state.height, tiles: state.tiles }, real: country !== null, spawns: country ? sitesOf(getMapDefinition(country)) : [], climate, living, seed };
+  const job = surveyJob(mapId, state);
+  const { climate, living, seed } = job;
   const [ground, detail, atlas] = await Promise.all([
     offThread(() => new Worker(new URL('./survey.worker.ts', import.meta.url), { type: 'module' }), job, survey),
     loadDetail(quality, anisotropy),

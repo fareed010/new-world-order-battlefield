@@ -65,7 +65,16 @@ const SPLINE = Array.from({ length: NODES_PER_TILE }, (_, i) => {
   return [0.5 * (1 - t) * (1 - t), 0.75 - (t - 0.5) * (t - 0.5), 0.5 * t * t] as const;
 });
 
+/** Height of a node of the ground mesh. Under the rock of rock.ts it stays down, or its slopes would stick out of their faces. */
+export function groundUnder({ heights, rock, mass, scree }: Pick<Heightfield, 'heights' | 'rock' | 'mass' | 'scree'>, node: number): number {
+  const h = heights[node];
+  return rock[node] > ROCK_RIM ? Math.min(h, Math.max(0.03, h - mass[node] + scree[node])) : h;
+}
+
 export class Heightfield {
+  /** The first node it holds, as in a Land (rock.ts) that was cut out of it. */
+  readonly i0 = 0;
+  readonly j0 = 0;
   /** Nodes per row and column. */
   readonly nx: number;
   readonly nz: number;
@@ -279,9 +288,10 @@ export class Heightfield {
 
   /**
    * Level the ground under a building, with banks round it. Shores stay as they are. Returns the nodes that moved,
-   * or null when the site needs no work.
+   * or null when the site needs no work, as one that was levelled before.
    */
   level(x: number, z: number, w: number, d: number): NodeArea | null {
+    if (this.isLevelled(x, z, w, d)) return null;
     const { nx, nz, heights, shore } = this;
     const at = (v: number) => (v + PAD) * NODES_PER_TILE;
     let sum = 0;
@@ -368,6 +378,12 @@ export class Heightfield {
     return area;
   }
 
+  private isLevelled(x: number, z: number, w: number, d: number): boolean {
+    const { width } = this.grid;
+    for (let tz = z; tz < z + d; tz++) if (this.built.subarray(tz * width + x, tz * width + x + w).includes(0)) return false;
+    return true;
+  }
+
   /** Whether a node lies in or on the edge of a tile levelled before. */
   private isBuilt(x: number, z: number): boolean {
     const { width, height } = this.grid;
@@ -376,10 +392,8 @@ export class Heightfield {
     return false;
   }
 
-  /** Height of a node of the ground mesh. Under the rock of rock.ts it stays down, or its slopes would stick out of their faces. */
   groundUnder(node: number): number {
-    const h = this.heights[node];
-    return this.rock[node] > ROCK_RIM ? Math.min(h, Math.max(0.03, h - this.mass[node] + this.scree[node])) : h;
+    return groundUnder(this, node);
   }
 
   /** 0 where the walls come down to the open ground, 1 where they are buried in what fell off them. */

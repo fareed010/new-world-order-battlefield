@@ -261,3 +261,6 @@ Prompt: World Crisis matches count as battles learnt from, so that somebody who 
 
 ### 239 A base out of sight costs nothing
 Prompt: when a base fades into the fog its worn ground is rebuilt in every frame, 393 times of 393. It is rebuilt when it has changed by an amount one can see: 16 times.
+
+### 240 World Crisis does not freeze at the start
+Prompt: as the loading screen lifts the picture stands still for up to a second, on a slow phone for four. The bases of both sides are levelled before that; what is built later is carved beside the game. No long task is left on a desktop.

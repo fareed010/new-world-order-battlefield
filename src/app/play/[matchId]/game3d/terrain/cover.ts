@@ -90,9 +90,8 @@ export function buildCover(field: Heightfield, climate: Climate, relief: ReliefS
 }
 
 /** Turn the slopes with ground that was levelled. */
-export function reshade(field: Heightfield, { i0, j0, i1, j1 }: NodeArea, texture: DataTexture): void {
+export function turnSlopes(field: Heightfield, { i0, j0, i1, j1 }: NodeArea, shape: Uint8Array): void {
   const { nx, nz } = field;
-  const shape = texture.image.data as Uint8Array;
   const slope = { x: 0, z: 0 };
   for (let j = Math.max(0, j0 - 1); j <= Math.min(nz - 1, j1 + 1); j++)
     for (let i = Math.max(0, i0 - 1); i <= Math.min(nx - 1, i1 + 1); i++) {
@@ -102,6 +101,10 @@ export function reshade(field: Heightfield, { i0, j0, i1, j1 }: NodeArea, textur
       shape[q] = byte(0.5 - (slope.x / len) * 0.5);
       shape[q + 1] = byte(0.5 - (slope.z / len) * 0.5);
     }
+}
+
+export function reshade(field: Heightfield, area: NodeArea, texture: DataTexture): void {
+  turnSlopes(field, area, texture.image.data as Uint8Array);
   texture.needsUpdate = true;
 }
 

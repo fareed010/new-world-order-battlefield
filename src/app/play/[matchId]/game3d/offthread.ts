@@ -1,15 +1,23 @@
 /** Loading work that must not hold up the page: done in a worker, or in pieces with a pause between them. */
 
-const channel = typeof MessageChannel === 'undefined' ? null : new MessageChannel();
 const waiting: (() => void)[] = [];
-if (channel) channel.port1.onmessage = () => waiting.shift()?.();
+let channel: MessageChannel | null = null;
+
+/** Opened with the first pause: an open one keeps a check from ever ending. */
+function open(): MessageChannel | null {
+  if (channel || typeof MessageChannel === 'undefined') return channel;
+  channel = new MessageChannel();
+  channel.port1.onmessage = () => waiting.shift()?.();
+  return channel;
+}
 
 /** Lets the page draw and answer input before the next piece of work. Not slowed down in a hidden tab, as timers are. */
 export function breathe(): Promise<void> {
   return new Promise((resolve) => {
-    if (!channel) return void setTimeout(resolve);
+    const line = open();
+    if (!line) return void setTimeout(resolve);
     waiting.push(resolve);
-    channel.port2.postMessage(0);
+    line.port2.postMessage(0);
   });
 }
 
