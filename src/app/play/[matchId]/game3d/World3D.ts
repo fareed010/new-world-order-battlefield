@@ -47,6 +47,7 @@ import { LIGHT, ScenePass } from './scenePass';
 import { Soundstage } from './soundstage';
 import { lightenShadows } from './sunShade';
 import { compileModule, warmUp } from './warmup';
+import { Arrivals } from '../loading/arrivals';
 
 type Loader<N extends ModuleName> = () => Promise<ModuleExports<N>>;
 export type ModuleLoaders = { readonly [N in ModuleName]?: Loader<N> };
@@ -95,8 +96,10 @@ const MAX_PIXEL_RATIO: Readonly<Record<Quality, number>> = { low: 1, medium: 1.2
 const MIN_PIXEL_RATIO = 0.75;
 const MSAA_SAMPLES: Readonly<Record<Quality, number>> = { low: 0, medium: 2, high: 2 };
 
-/** After this long the picture is drawn whether everything is loaded or not. */
-const PATIENCE_MS = 20_000;
+/** Once nothing has arrived for this long, the battle goes on without what is missing. A slow line that still brings something is waited for. */
+const PATIENCE_MS = 45_000;
+/** And after this long in any case. */
+const MOST_PATIENCE_MS = 300_000;
 
 /** A point nearer than this to the camera's plane (tiles) has no place on the screen. */
 const IN_FRONT = 0.05;
@@ -137,7 +140,7 @@ export class World3D {
   /** Loading modules, then their first updates, one per frame; then warming the graphics card; then drawing. */
   private stage: 'loading' | 'waking' | 'warming' | 'drawing' = 'loading';
   private awake = 0;
-  private readonly bornMs = performance.now();
+  private readonly arrivals = new Arrivals();
   private shown: () => void = () => {};
   private fpsFrames = 0;
   private fpsSince = -1;
@@ -199,6 +202,7 @@ export class World3D {
     this.ready = new Promise((resolve) => {
       this.shown = resolve;
     });
+    void this.ready.then(() => this.arrivals.stop());
     void this.load(opts.modules ?? ALL_MODULES).then(() => {
       if (this.stage === 'loading') this.stage = 'waking';
     });
@@ -243,6 +247,7 @@ export class World3D {
       part.object.name ||= name;
       this.scene.add(part.object);
       this.rebuildPasses();
+      this.arrivals.came();
     };
     const built = build().catch((e) => this.fail(name, e));
     const ready = built.then(() => this.modules[name]?.ready).catch((e) => this.fail(name, e));
@@ -319,8 +324,11 @@ export class World3D {
       this.resize();
     }
     const frame: Frame = this.frame.fill(input, this.width, this.height, this.ratio, drive);
-    if (this.stage !== 'drawing' && t0 - this.bornMs < PATIENCE_MS) return this.wake(frame);
-    this.stage = 'drawing';
+    if (this.stage !== 'drawing') {
+      this.arrivals.watch(t0);
+      if (this.arrivals.quietMs >= PATIENCE_MS || this.arrivals.waitedMs >= MOST_PATIENCE_MS) this.goWithout();
+      return this.wake(frame);
+    }
     for (let i = 0; i < MODULE_NAMES.length; i++) this.updateModule(MODULE_NAMES[i], frame);
     this.hearFrame(frame);
     this.renderer.info.reset();
@@ -342,6 +350,16 @@ export class World3D {
   private warmth(): Omit<Parameters<typeof warmUp>[0], 'passes' | 'veils'> {
     const { renderer, scene, camera } = this;
     return { renderer, scene, camera, target: this.picture.target, over: () => this.disposed || this.stage === 'drawing' };
+  }
+
+  /** Something will never come. Without ground there is no 3D battlefield: `ready` then sends the match to 2D. */
+  private goWithout(): void {
+    this.arrivals.came();
+    if (!this.modules.terrain) {
+      this.fail('terrain', new Error('its files stopped arriving'));
+      this.stage = 'drawing';
+      this.shown();
+    } else this.stage = this.stage === 'loading' ? 'waking' : 'drawing';
   }
 
   /** A frame behind the loading screen: a module's first update is its longest, so each has a frame to itself. */
@@ -447,6 +465,7 @@ export class World3D {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.arrivals.stop();
     this.resizer.disconnect();
     this.sound?.dispose();
     for (const name of [...MODULE_NAMES].reverse()) this.unload(name);

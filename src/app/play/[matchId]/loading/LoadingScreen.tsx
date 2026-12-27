@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Deploying } from '@/app/menu/Deploying';
 import { reducedMotionNow } from '@/app/shell/motion';
+import { tellArrivals } from './arrivals';
 
 const FADE_MS = 650;
 /** Sharper than this gains nothing in a picture that moves. */
@@ -27,6 +28,11 @@ export function LoadingScreen({ active, to, space, doing }: { active: boolean; t
   if (active && gone) setGone(false);
   const { lon, lat, seconds, seed } = to;
   const start = useRef(seconds);
+
+  const [slow, setSlow] = useState<string>();
+  useEffect(() => {
+    if (active) return tellArrivals(setSlow);
+  }, [active]);
 
   useEffect(() => {
     if (active) return;
@@ -63,7 +69,7 @@ export function LoadingScreen({ active, to, space, doing }: { active: boolean; t
     >
       <div className="absolute inset-0 bg-gradient-to-t from-[var(--plate)] via-transparent to-transparent" aria-hidden />
       <Deploying to={to.name} who={to.who}>
-        {doing}
+        {doing ?? slow}
       </Deploying>
     </div>
   );

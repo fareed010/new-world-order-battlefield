@@ -77,3 +77,7 @@ strip of two lines stays at the bottom, as on its side. A tap within 12 tiles of
 ### 148 The war room on a phone
 Prompt: the recommended order is cut in the middle of the place it names: two lines. A message that leads somewhere is 19 px high: 44 px of touch without looking larger. On its side the cabinet shows all eight chairs in two columns, the deck
 says which chair is yours, and the war opens as near as it stands while a target is chosen, not from Libya to Myanmar.
+
+### 149 Never a black battlefield
+Prompt: on a phone with 1.6 Mbit/s the cover lifts after 25 s whether the ground is there or not: at least 12 s of black. Wait as long as files keep coming; after 45 s of silence go on without what is missing, in 2D when it is the ground.
+After 8 s say how much has come, after 10 s of silence that the line is to blame. Proved with files that never answer (the foliage: 2D after 65 s; the clouds: 3D after 91 s) and with the slow phone: 31 s, then the globe, no black picture.

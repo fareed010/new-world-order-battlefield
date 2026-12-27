@@ -12,6 +12,7 @@ import { hasWebGL2 } from '@/app/play/[matchId]/game3d/webgl';
 import { reducedMotionNow } from '@/app/shell/motion';
 import { longestWord } from '@/app/menu/Deploying';
 import { graphics, graphicsQuality } from '@/app/play/[matchId]/game/graphics';
+import { tellArrivals } from '@/app/play/[matchId]/loading/arrivals';
 import type { EarthSeat } from '@/app/play/[matchId]/game3d/contract';
 import type { EarthView, Frame } from '@/app/play/[matchId]/game3d/globe/EarthView';
 
@@ -53,6 +54,10 @@ let keep: ReturnType<typeof setTimeout> | undefined;
 interface Fall {
   readonly matchId: string;
   readonly layer: HTMLElement;
+  /** The line that says what is happening. */
+  readonly now: HTMLElement;
+  /** Ends what keeps that line true while the battle loads. */
+  quiet?: () => void;
   lost: ReturnType<typeof setTimeout>;
   landing: boolean;
 }
@@ -194,7 +199,7 @@ export function fallInto(url: string, onlineMap?: string): string {
   view.setChosen(ownerOf(mapId));
   view.followSeat(seat, FALL_S);
   layer.appendChild(caption);
-  fall = { matchId, layer, landing: false, lost: setTimeout(endFall, LOST_MS) };
+  fall = { matchId, layer, now: caption.querySelector<HTMLElement>('.deploying-now')!, landing: false, lost: setTimeout(endFall, LOST_MS) };
   return url;
 }
 
@@ -258,7 +263,12 @@ export const isFallingInto = (url: string): boolean => isFalling(matchIn(url));
 
 /** The battle's page is there: wait for it as long as it takes to load. */
 export function awaitLanding(matchId: string): void {
-  if (fall?.matchId === matchId) clearTimeout(fall.lost);
+  if (fall?.matchId === matchId) {
+    const { lost, now, quiet } = fall;
+    clearTimeout(lost);
+    quiet?.();
+    fall.quiet = tellArrivals((words) => (now.textContent = words));
+  }
   if (ascent?.matchId === matchId) ascent.arrived();
 }
 
@@ -267,6 +277,7 @@ export function land(matchId: string, seat: ((out: EarthSeat) => void) | null): 
   const f = fall;
   if (!f || f.matchId !== matchId || f.landing) return;
   f.landing = true;
+  f.quiet?.();
   f.layer.style.pointerEvents = 'none';
   const fade = () => {
     f.layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, easing: 'ease-in-out', fill: 'forwards' }).onfinish = () => fall === f && endFall();
@@ -285,6 +296,7 @@ function endFall(): void {
   const f = fall;
   if (!f) return;
   fall = null;
+  f.quiet?.();
   clearTimeout(f.lost);
   // The page never changed: the Earth goes back to where it was.
   if (place && view && place.host.isConnected) {

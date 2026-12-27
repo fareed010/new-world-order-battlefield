@@ -230,8 +230,6 @@ const REFINERY_ROOM_TICKS = 40;
 const DRIVE_DEPLOY_START_TICKS = 40;
 /** Longest the art cover waits for sprites (a slow or failed load then shows the placeholders). */
 const ART_WAIT_MAX_MS = 4000;
-/** The 3D battlefield may take this long before the cover lifts anyway. */
-const WORLD_WAIT_MAX_MS = 25_000;
 /** A battle already further on than this (a reload) opens in the command view, without the descent. */
 const OPENING_BEFORE_TICK = 400;
 
@@ -2048,7 +2046,6 @@ export class GameController {
    */
   awaitWorld(): void {
     this.worldPending = true;
-    this.worldFrom = null;
     this.artReady = false;
     this.uiListener?.();
   }
@@ -2058,7 +2055,6 @@ export class GameController {
   }
   private openingHoldMs = 0;
   private worldPending = false;
-  private worldFrom: number | null = null;
 
   /** Draw through the 3D view from now on; the canvas on top keeps the input and the markings. */
   mountWorld(battle: BattleView): void {
@@ -2605,11 +2601,9 @@ export class GameController {
     return tx >= 0 && ty >= 0 && tx < width && ty < height && this.viewVisibility()[ty * width + tx] !== 0;
   }
 
-  /** Lift the cover once the 3D battlefield is all there (or has taken too long), and open on the globe. */
+  /** Lift the cover once the 3D battlefield is all there, and open on the globe. World3D.ready decides how long is too long. */
   private worldLoaded(now: number): void {
-    this.worldFrom ??= now;
-    if (this.worldPending && now - this.worldFrom < WORLD_WAIT_MAX_MS) return;
-    this.worldPending = false;
+    if (this.worldPending) return;
     this.artReady = true;
     if (this.catchingUp || this.sim.tick > OPENING_BEFORE_TICK) this.views.skipOpening();
     else this.views.open(now + this.openingHoldMs);
