@@ -258,7 +258,7 @@ Four reviewers a round: a newcomer, a player who knows strategy games, an art di
 |---|---|
 | The will falls and nothing says why | Fixed: each loss with its name and price |
 | The President's lit step gives up an aim that is nearly reached | Fixed: it keeps what is well under way and holds on to hosts first |
-| The strait falls to Iran by the clock | Eased: ships hold it, mines only close it. It fell at the first possible minute in 93% of matches, now in about 21%, but then always to Iran |
+| The strait falls to Iran by the clock | Eased: ships hold it, mines only close it. It fell at the first possible minute in 93% of matches, now in about 20%, but then always to Iran |
 | The Defence Minister has no money from minute three | Fixed: repairs and interceptors have money of their own; a battery can be paid for nearly always |
 | Upright phone: panels cover the strike that is watched | Fixed |
 | One page that freezes stops the war for all, again and again | Fixed: 20.9 of 120 seconds were played before, 112 after |
@@ -267,9 +267,9 @@ Four reviewers a round: a newcomer, a player who knows strategy games, an art di
 
 | Finding | Now |
 |---|---|
-| The war at sea is over by minute three | Fixed: warships come with the reserves. Two or more at minute 12 in 90% (USA) and 78% (Iran) of matches, before 66% and 29% |
+| The war at sea is over by minute three | Fixed: warships come with the reserves. Two or more at minute 12 in 91% (USA) and 68% (Iran) of matches, before 66% and 29% |
 | Iran's aim stands still while another would count | Fixed: 92 seconds at most, before over 20 minutes |
-| Five chairs mostly wait; the lit step counts savings | Eased: every chair has decisions that cost nothing and come again. A decision of its own was lit 35 to 49% of the time in the chairs that were measured again; the wish was 40% in each |
+| Five chairs mostly wait; the lit step counts savings | Eased: every chair has decisions that cost nothing and come again. A decision of its own is lit 34 to 74% of the time; the wish of 40% is missed by Intelligence on both sides and by Iran's Special Forces |
 | Phone held sideways: choosing a target pushes the buttons off the screen | Fixed for the sizes that were tried |
 | A page that answers slowly, but never freezes, slows everybody | Fixed: bots take its chairs until it keeps pace. A page at a quarter of a second a tick cost 144 of 180 seconds, now 6 of 100 |
 
@@ -280,9 +280,10 @@ Four reviewers a round: a newcomer, a player who knows strategy games, an art di
 - **Nobody has played it.** No person has judged whether it is fun, whether a chair is clear, or how a war among sixteen people feels.
 - **Nobody has listened to it.** Loudness and timing are measured; whether sirens, missiles and blows sound right is not known. Real quiet between fights is rare.
 - The balance is delicate: one missile boat more moved wins by about 20 points. When the strait falls at the first possible minute it always falls to Iran.
-- Defence (Iran) and Intelligence have a decision of their own for less than 40% of the time. The rest is waiting, asking others or saving.
-- Breaking the enemy's forces, a foothold and pushing the enemy out are reached far less often than the strait or a coalition.
-- About half of the USA's drones and more than half of Iran's are shot down, and the forecast on the button does not foresee it well. In about four matches of ten Iran ends with 15 or more ballistic missiles unfired.
+- Intelligence (both sides) and Iran's Special Forces have a decision of their own for less than 40% of the time. In every chair much of the rest is saving, waiting or asking others.
+- Whoever only follows the lit step as Intelligence or Special Forces probably does worse than the bot in that chair: see the final runs.
+- Breaking the enemy's forces is seldom reached: by the USA in 14 of the 222 matches in which it was chosen, by Iran in 29 of 150. A foothold and pushing the enemy out are reached in about a third.
+- About half of the USA's drones and six in ten of Iran's are shot down, and the forecast on the button does not foresee it well. In more than a quarter of matches Iran ends with 15 or more ballistic missiles unfired.
 - Iran's raids work about four times in ten.
 - Ships and launchers that share one badge on the war map part only when you zoom in. Names there can still lie behind the bars at the top.
 - Sideways on a phone the lit step and the talk cover the lower part of a watched base. While riding, rows of notices can hide missiles overhead.
@@ -291,7 +292,6 @@ Four reviewers a round: a newcomer, a player who knows strategy games, an art di
 - A texture of size zero was reported once on three pages at the same moment and never again; the cause is unknown.
 - Seen only in checks, never in a live match: the waiting line with a person's name and its Remove button, the answer to a neighbour's quarrel, listening for submarines.
 - One theatre. A second one is a matter of data and a map, but nobody has made one.
-
 
 **Battles: difficulty and fairness**
 
@@ -302,7 +302,8 @@ Four reviewers a round: a newcomer, a player who knows strategy games, an art di
   reviews, before the last changes to its orders.
 - About a third of first attacks still lose two thirds or more of the army. An army shot at on its way does not close up, and artillery does not open the attack.
 - Starting places are even over all levels together, not at each level. `npm run balance -- --mirror` reports it; no check guards it.
-- Between AIs, Iran wins too little at Regular (41%) and Russia too much at Seasoned (59%), and Seasoned beats Regular in only 61% of duels: see the final runs.
+- Between AIs, China wins a little too much on fresh seeds (57% at Regular, 58% at Seasoned); after loop 120 it was Iran at Regular (41%) and Russia at Seasoned (59%) that stood out. Differences of this size are close to luck.
+- On the maps of the USA and Iran the first starting place won 70% and 67% of 160 duels between different nations; wanted 35-65%. Between equal nations it is 64% and 52% of 120 duels, so the USA map leans to its first place.
 - The step from Recruit to Regular is very large between AIs: Regular won all 100 duels.
 - Money still piles up in some campaign missions.
 
@@ -331,6 +332,69 @@ Four reviewers a round: a newcomer, a player who knows strategy games, an art di
   ([release checklist](../release-checklist.md)).
 
 ## The final runs
+
+### After loop 132
+
+On 2026-12-27, on one Mac, protocol 45 and simulation 110. The browser tests ran one at a time.
+
+| Run | Result |
+|---|---|
+| `npm run check:all` and `npm run build`, together | 142 of 142 parts pass in 82 s; the build succeeds |
+| `npm run test:online3d` | Pass in 74 s, 10 state hashes compared |
+| `npm run test:corners` | Pass in 138 s |
+| `npm run test:crisis` | Pass in 62 s: World Crisis with three browsers, 11 state hashes compared |
+| `npm run test:long` | Pass, fifteen minutes of a battle of four nations with up to 140 units: lowest 59 fps, at most 291 draw calls and 1.27 M triangles |
+| `npm run test:soak` | Pass, three matches in 284 s, no growth of memory beyond its limits |
+| `npm run test:play` | Pass: six matches as the USA against Russia on Germany. An AI helper won both on Recruit (10.8 and 10.9 min), won one (13.4) and lost one (17.5) on Regular, and lost both on Seasoned (13.8 each). It won both on Regular after loop 120. Of 70 fights gone to with `Space`, in one the view went to a fight of 9 units instead of 8 |
+| `npm run test:sound` | Pass: -16.8 LUFS, no clipped sample |
+| `npm run test:war-sound` | **Failed at first:** the war map was 7.6 dB quieter than the target, wanted 8. The last changes to the rules had made that minute at the target quieter. The war over the map now keeps 14% of its loudness instead of 17%: pass, 9.2 dB, and 11 to 15 dB in three other matches |
+
+The suites with a browser ran before that one change of loudness; the checks, the build and both sound tests ran again after it.
+
+**World Crisis**, bots against bots, 400 matches on seeds not used before (200 from 8140001, 200 from 8260001). One standard error of a share is 2.5 points.
+
+| Measured | Goal | Result |
+|---|---|---|
+| Won by the USA / Iran, draws | 45-55% each | 46% / 51%, 3%. By sample: 44 / 53 and 49 / 49 |
+| Median length | 15-25 min | 17.8 and 18.4 min |
+| Ended by will / peace | at least three ways | 52% / 48%, by time under 1%. The third way hardly occurs |
+| Largest share of a side's weapons on one base | about 10% | 8% on each side |
+| A carrier hit / lost | | 95% / 44% of matches |
+| Two warships besides the carrier at minute 12, USA / Iran | most matches | 91% / 68% |
+| The strait falls at the first possible minute | under half | 20%, always to Iran |
+| Longest time an aim stood still while another would have counted | 120 s | 92 s |
+| Iran ends with 15 or more ballistic missiles unfired | | 28% |
+| Raids that work, USA / Iran | 40% for Iran | 60% / 42% |
+
+Each chair played by the lit step alone, 24 matches a chair from seed 8300001, half on each side. In the same 24 matches the bots alone gave the USA 67% and Iran 29%: a small sample.
+
+| Chair | A decision of its own is lit, USA / Iran | What the lit step costs in will at the end, of 1,000, against the bot |
+|---|---|---|
+| President | 43% / 42% | -36 (error 232) |
+| Finance | 45% / 49% | 162 (183) |
+| Defence | 46% / 43% | 44 (176) |
+| Ground Forces | 45% / 41% | -217 (189) |
+| Navy | 50% / 47% | -114 (199) |
+| Air | 61% / 74% | 31 (170) |
+| Special Forces | 53% / **38%** | **382** (199) |
+| Intelligence | **34% / 35%** | **345** (170) |
+
+Below zero the lit step did better than the bot. Only the last two are about twice their error.
+
+**Battles**, on seeds not used before; "noise" is one standard error.
+
+| Measured | Goal | Regular | Seasoned |
+|---|---|---|---|
+| `balance`, seeds 412701-412704, five maps, 400 duels a level: share won by each nation, noise 4 | 45-55% | **China 57**, USA 55, Iran 46, Britain 46, Russia 46 | **China 58**, USA 52, Iran 48, Russia 48, Britain 45 |
+| Duels longer than 20 minutes; undecided at 30 | under 15%; almost none | 5%; 1 of 400 | 8%; 1 of 400 |
+| Won against the level below, seeds 412711-412712, 100 duels, noise 5 | 65-75% | not run | 68% over Regular |
+| First starting place, both levels together, 160 duels a map, noise 4 | 35-65% | Germany 45, Britain 55, random 61, **Iran 67, USA 70** | |
+
+`npm run fights -- --seeds=24`, twice the sample of before; its first half repeats the old seeds and gave the same numbers. Twelve against twelve is over in 43 s, at 5.7 tiles. In a lasting battle of that size a
+careful driver lives 616 s, a careless one 23 s and one who leaves everything to the tank 22 s (96 rides each). In whole matches at Regular the middle life from the first shot is 141 s, 17 s and 20 s (205, 721
+and 590 rides); 21% of the careless rides and 32% of the automatic ones end within 10 s.
+
+`npm run balance -- --mirror --duels=60 --maps=irn,usa`, half of it the duels the places were chosen with: the first place wins 58% at Regular and 47% at Seasoned on Iran, 63% and 65% on the USA (60 duels each, noise 6). `standin` was not run again.
 
 ### After loop 120
 
