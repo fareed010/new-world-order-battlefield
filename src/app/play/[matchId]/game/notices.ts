@@ -45,7 +45,7 @@ type AimState = Pick<HudSnapshot, 'placing' | 'cursorMode' | 'attackMoveArmed' |
 export function aimText(hud: AimState, touch: boolean, riding = false): string | null {
   // On a unit a press fires or turns the view: what was armed over the battlefield waits there.
   if (riding) return hud.placing ? 'Your building waits for its place in Command view' : null;
-  if (hud.placing) return touch ? 'Placing: tap the outline to build, or tap elsewhere to move it' : 'Placing structure: left-click to build, right-click / Esc to cancel';
+  if (hud.placing) return touch ? 'Placing: tap the outline to build, or tap elsewhere to move it' : 'Placing: click or Enter builds, arrow keys move it, Esc cancels';
   if (hud.cursorMode === 'repair') return touch ? 'Repair: tap a damaged structure' : 'Repair mode: click a damaged structure to start/stop repairs, right-click / Esc to exit';
   if (hud.cursorMode === 'sell') return touch ? 'Sell: tap a structure' : 'Sell mode: click a structure to sell it, right-click / Esc to exit';
   if (hud.attackMoveArmed) return touch ? 'Attack-move: tap a destination' : 'Attack-move: left-click a destination, right-click / Esc to cancel';

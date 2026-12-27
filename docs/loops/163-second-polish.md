@@ -16,3 +16,6 @@ Controls card and in the player's guide: the truck that can set up a new base.
 ### 164 No warning is left to be overlooked
 Prompt: opening the battle's menu sets a state that nothing reads, and draws the whole screen again for it. The linter had said so for weeks, as a warning that failed nothing. Remove the state and the other warning, and let the checks fail on
 any warning: proved with an unused value, which now ends the lint with 1.
+
+### 173 Building without a mouse
+Prompt: with the keys alone a building can be chosen but never placed: Enter does nothing. The arrows move the outline tile by tile, the view goes along, Enter builds, and the notice says so.

@@ -548,7 +548,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   useEffect(() => {
     if (!commsOn) return;
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.key !== 'Enter' || ev.isComposing || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+      // While a building is being placed, Enter puts it up.
+      if (ev.key !== 'Enter' || ev.defaultPrevented || ctrl.placingType || ev.isComposing || ev.altKey || ev.ctrlKey || ev.metaKey) return;
       const t = ev.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'BUTTON' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       ev.preventDefault();
@@ -557,7 +558,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [commsOn, narrow, closeSheet]);
+  }, [ctrl, commsOn, narrow, closeSheet]);
   // B toggles the Players drawer, with the same text-field / button guards as Enter.
   // Not under the Defeat / Connection-lost cards either: the panel would sit on top of them.
   const riding = hud.view?.kind === 'third' || hud.view?.kind === 'first';

@@ -969,6 +969,20 @@ const SELECT_DOUBLE_CLICK_MS = 300;
 /** Relay error codes that concern the seat's link (the connection-lost card reads only these). */
 const CONNECTION_ERROR_CODES: ReadonlySet<string> = new Set(['REJOIN_FAILED', 'SEAT_IN_USE', 'PROTOCOL_MISMATCH', 'VERSION_MISMATCH', 'KICKED']);
 /**
+ * While a building is being placed these move its outline instead of the map. The tiles lie on their corners, so a step
+ * straight across the screen would skip every second one: each press goes to a neighbour, by turns on either side of the
+ * straight line (from tiles with x + y even, then odd), and the opposite key takes it back.
+ */
+const OUTLINE_KEYS: Readonly<Record<string, readonly [even: readonly [number, number], odd: readonly [number, number]]>> = {
+  ArrowRight: [[1, 0], [0, -1]],
+  ArrowLeft: [[0, 1], [-1, 0]],
+  ArrowUp: [[-1, 0], [0, -1]],
+  ArrowDown: [[0, 1], [1, 0]],
+};
+/** For this long after the mouse moved, a build card picked by key leaves the choice of the ground to it, ms. */
+const POINTING_MS = 3000;
+
+/**
  * Camera pan keys by physical position (ev.code; polish loop 38): WASD is where it is on QWERTY on
  * every layout (AZERTY's ZQSD, Cyrillic), and a layout or Shift change between keydown and keyup
  * cannot leave a key stuck in `keys`.
@@ -1162,7 +1176,7 @@ export class GameController {
   /** The ghost for the pointer's footprint (px, py) at `tick`; x, y: where it shows (snapped to a valid spot). */
   private ghostCache: (PlacementGhost & { px: number; py: number; tick: number; typeId: string }) | null = null;
   /** Ground point the placement outline is held to while the 3D camera travels (null: it follows the pointer). */
-  private ghostTile: Point | null = null;
+  private ghostTile: (Point & { /** Put there by key: it stays on this very tile, free or not. */ exact?: boolean }) | null = null;
   private markers: Marker[] = [];
   /** Last role-gating refusal (HUD hint). */
   private hint: { text: string; atMs: number; ms?: number } | null = null;
@@ -3008,7 +3022,8 @@ export class GameController {
   /** Number key `n` while the deck owns the digits. */
   private pickDeckSlot(n: number, five: boolean): void {
     const card = deckCards(this.buildHudSnapshot(), this.deckTab)[n - 1];
-    if (card) this.pickDeckCard(card.item.id, five);
+    // A hand on the mouse points at the ground itself; without one the outline starts where the building can stand.
+    if (card) this.pickDeckCard(card.item.id, five, !this.pointing());
   }
 
   /** The build cards were laid out in this many columns: a gamepad's up and down go by them. */
@@ -5269,6 +5284,10 @@ export class GameController {
       if (card && (k === 'v' || k === 'o' || k === 'e')) this.toggleControls(false);
       return;
     }
+    if (this.placement && this.placeByKey(ev)) {
+      ev.preventDefault();
+      return;
+    }
     if (PAN_KEYS[ev.code]) {
       this.keys.add(ev.code);
       ev.preventDefault();
@@ -6689,7 +6708,7 @@ export class GameController {
     // Playtest 9: a click a tile off the buildable ground (ore, water, sand, just outside the zone) was
     // refused, five times in a row for one War Factory. The ghost snaps to the nearest valid spot
     // within GHOST_SNAP_TILES, so what it shows green is what a click builds.
-    if (!preview.ok) {
+    if (!preview.ok && !this.ghostTile?.exact) {
       const snap = nearestValidSpot(this.sim, this.localNationId, pl.typeId, { x, y }, GHOST_SNAP_TILES, unitBlocks);
       const snapped = snap ? this.sim.getPlacementPreview(this.localNationId, pl.typeId, snap, unitBlocks) : null;
       if (snap && snapped?.ok) {
@@ -6727,6 +6746,40 @@ export class GameController {
       ...(pl.suggest ? { suggest: pl.suggest } : {}),
     };
     return this.ghostCache;
+  }
+
+  /** The mouse is over the battlefield and has just been moved there. */
+  private pointing(): boolean {
+    return this.mouse.inside && this.mouse.moved && performance.now() - this.mouseMovedMs < POINTING_MS;
+  }
+
+  /** Placing without a mouse: the arrow keys move the outline, Enter builds there. False = the key is not for this. */
+  private placeByKey(ev: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'repeat'>): boolean {
+    const way = OUTLINE_KEYS[ev.key];
+    if (way) this.moveOutline(way);
+    else if (ev.key !== 'Enter') return false;
+    else if (!this.currentGhost()) this.moveOutline(null);
+    else if (!ev.repeat) this.tryPlace(ev.shiftKey);
+    this.uiListener?.();
+    return true;
+  }
+
+  /** The outline one tile on, or null: one where the view stands. The view goes along when it would leave the picture. */
+  private moveOutline(way: (typeof OUTLINE_KEYS)[string] | null): void {
+    const pl = this.placement;
+    if (!pl) return;
+    const g = this.currentGhost();
+    const mid = { x: Math.floor((pl.w - 1) / 2), y: Math.floor((pl.h - 1) / 2) };
+    const from = g ? { x: g.x + mid.x, y: g.y + mid.y } : this.viewTile();
+    const [dx, dy] = way?.[(from.x + from.y) & 1] ?? [0, 0];
+    const { width, height } = this.sim.state;
+    const x = Math.max(mid.x, Math.min(width - pl.w + mid.x, from.x + dx));
+    const y = Math.max(mid.y, Math.min(height - pl.h + mid.y, from.y + dy));
+    this.ghostCache = null;
+    this.frameSuggestion({ x: x - mid.x, y: y - mid.y }, pl.w, pl.h, false);
+    this.pointAt(gridToScreen(this.cam, x + 0.5, y + 0.5));
+    this.mouse.inside = true;
+    this.ghostTile = { x: x + 0.5, y: y + 0.5, exact: true };
   }
 
   private tryPlace(keepPlacing: boolean): void {

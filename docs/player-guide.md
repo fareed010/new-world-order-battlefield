@@ -426,6 +426,7 @@ the ground deselects. Tapping the ground on touch is an attack-move too. The tab
 | H | Centre on base |
 | Space | Show the largest fight, whole (none: go to the latest alert) |
 | WASD / arrows | Pan the map |
+| Arrows / Enter (placing) | Move the outline of a building / build it there |
 | P | Pause (skirmish) |
 | [ / ] | Game speed (skirmish) |
 | M | Mute sound |

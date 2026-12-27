@@ -54,6 +54,7 @@ export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['H', 'Centre on base'],
   ['Space', 'Show the largest fight, whole (none: go to the latest alert)'],
   ['WASD / arrows', 'Pan the map'],
+  ['Arrows / Enter (placing)', 'Move the outline of a building / build it there'],
   ['P', 'Pause (skirmish)'],
   ['[ / ]', 'Game speed (skirmish)'],
   ['M', 'Mute sound'],
@@ -240,7 +241,7 @@ function basics(tab: ControlsTab, touch: boolean, simple: boolean, armyKey: stri
         ['O', 'Globe'],
       ];
     case 'build':
-      return [['Z', 'Build cards'], ['1-9', 'Pick a card'], ['Click', 'Place it'], ['Shift + click', 'Place more, queue 5'], ['Right-click', 'Cancel one'], ['F', 'Deploy the MCV'], ['R', 'Repair'], ['N', 'Sell'], ['J / K / L', 'Support powers'], ['Y', 'Airlift'], ['T', 'Next ready power']];
+      return [['Z', 'Build cards'], ['1-9', 'Pick a card'], ['Click', 'Place it'], ['Enter', 'Place it by key (arrows move it)'], ['Shift + click', 'Place more, queue 5'], ['Right-click', 'Cancel one'], ['F', 'Deploy the MCV'], ['R', 'Repair'], ['N', 'Sell'], ['J / K / L', 'Support powers'], ['Y', 'Airlift'], ['T', 'Next ready power']];
     case 'riding':
       return [['WASD', 'Drive'], ['Mouse', 'Aim'], ['Click', 'Fire'], ['Right button', 'Sight'], ['Q', 'Ability'], ['E', 'Next unit'], ['1 / 2 / 3', 'Follow, attack, hold'], ['G', 'Go to the fight'], ['B', 'Build what is needed'], ['Tab', 'Whole map'], ['V', 'First, third person'], ['Esc', 'Back to command']];
     case 'pad':
@@ -249,7 +250,7 @@ function basics(tab: ControlsTab, touch: boolean, simple: boolean, armyKey: stri
 }
 
 /** What is only about cards, sites and powers. */
-const BUILDS = /card|structure|rally|derrick|^Shift \+ click$|^[ZFRNTY]$|^J \/ K/;
+const BUILDS = /card|structure|placing|rally|derrick|^Shift \+ click$|^[ZFRNTY]$|^J \/ K/;
 
 /**
  * How to play, opened with '?', F1 or the Menu: one tab for what the player is doing now, a dozen large keys on it. The
