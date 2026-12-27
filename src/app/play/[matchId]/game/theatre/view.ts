@@ -100,6 +100,11 @@ export function whoHolds(v: TheatreView, chair: number): string {
   const q = chairOf(v, chair);
   return !q || q.bot ? `${CHAIR_SHORT[chair]} (bot)` : `${q.name}, ${CHAIR_SHORT[chair]}`;
 }
+/** How many people are in the cabinet, however many chairs each of them has, and how many chairs bots hold. */
+export const cabinetOf = (v: TheatreView): { people: number; bots: number } => {
+  const held = v.chairs.filter((q) => !q.bot);
+  return { people: new Set(held.map((q) => q.seatId)).size, bots: CHAIR_ORDER.length - held.length };
+};
 export const chairTitle = (chair: number) => CHAIR_TITLES[chair] ?? '';
 
 // --- places ------------------------------------------------------------------------------------

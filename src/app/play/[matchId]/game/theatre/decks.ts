@@ -27,7 +27,7 @@ import {
 } from '@/config/theatre';
 import type { Entity, LocalCommand } from '@/engine';
 import type { StructureTypeId, TilePos, UnitTypeId } from '@/shared/types';
-import { countOf, distance, groundAt, isDown, launchers, middleOf, money, nameOf, placeName, purseOf, ready, refusal, secondsOf, share, tileOf, withThe, type Crisis, type Foe } from './view';
+import { cabinetOf, countOf, distance, groundAt, isDown, launchers, middleOf, money, nameOf, placeName, purseOf, ready, refusal, secondsOf, share, tileOf, withThe, type Crisis, type Foe } from './view';
 import { harmTo, harmWords, planAttack, planLines, type AttackPlan } from './preview';
 import { aimNow, clock } from './aimNow';
 
@@ -444,6 +444,8 @@ const SWEEP_CARD: CrisisCard = {
   press: (c) => (SWEEP_CARD.off(c) ? why(SWEEP_CARD.off(c)!) : sweepAct(c)!),
 };
 
+const cabinetLine = ({ people, bots }: ReturnType<typeof cabinetOf>): string => `${people === 1 ? '1 person' : `${people} people`}${bots ? `, ${bots} ${bots === 1 ? 'bot' : 'bots'}` : ''}`;
+
 export const CHAIR_DECKS: Readonly<Record<number, readonly CrisisCard[]>> = {
   [CHAIR_PRESIDENT]: [
     opened('aim', 'War aim', 'aim', 'aims', (c) => (c.view.aim ? aimLine(c.view.aim, aimNow(c, c.view.aim.id)) : 'Not chosen')),
@@ -451,7 +453,7 @@ export const CHAIR_DECKS: Readonly<Record<number, readonly CrisisCard[]>> = {
     stateCard('ask_base', 'Base rights', 'forward_base', null, 'Fly from next door'),
     HYPERSONIC,
     opened('peace', 'Peace', 'peace', 'peace', (c) => (c.view.offer ? 'They made an offer' : c.view.tick < PEACE_FROM_TICK ? `Talks open in ${Math.ceil(secondsOf(PEACE_FROM_TICK - c.view.tick) / 60)} min` : 'Talks are open')),
-    opened('cabinet', 'Cabinet', 'cabinet', 'cabinet', (c) => `${c.view.chairs.filter((q) => !q.bot).length} of 8 are people`),
+    opened('cabinet', 'Cabinet', 'cabinet', 'cabinet', (c) => cabinetLine(cabinetOf(c.view))),
   ],
   [CHAIR_DEFENCE]: [build('sam_point', 'Point'), build('sam_medium', 'Medium'), build('sam_long', 'Long range'), build('early_radar', 'Radar'), build('forward_base', 'Outpost'), REPAIR_ALL],
   [CHAIR_FINANCE]: [

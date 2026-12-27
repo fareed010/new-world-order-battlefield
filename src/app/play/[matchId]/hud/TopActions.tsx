@@ -33,7 +33,7 @@ export default function TopActions({
       {onPlayers && (
         <HudButton icon="players" iconOnly className="h-11" label={crisis ? 'Cabinet' : incoming ? `Players: ${incoming} offer${incoming === 1 ? '' : 's'}` : `Players ${alive}`} title={compact ? undefined : crisis ? 'Cabinet: who sits in which chair (B)' : 'Players and alliances (B)'} on={playersOpen} tone={incoming ? 'main' : 'plain'} aria-expanded={playersOpen} aria-keyshortcuts="B" onClick={onPlayers}>
           <Figure size="s" aria-hidden className="text-inherit">
-            {crisis ? hud.crisis!.seals.filter((s) => !s.bot).length : incoming ? `+${incoming}` : alive}
+            {crisis ? hud.crisis!.people : incoming ? `+${incoming}` : alive}
           </Figure>
           {!compact && <KeyCap k="B" />}
         </HudButton>

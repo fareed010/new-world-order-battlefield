@@ -1,5 +1,5 @@
 /** The lists beside the chair's cards in World Crisis: the ring of a row. */
-import { CHAIR_AIR, CHAIR_NAVY, getTheatre, matchConfigFor } from '@/config/theatre';
+import { CHAIR_AIR, CHAIR_NAVY, CHAIR_PRESIDENT, getTheatre, matchConfigFor } from '@/config/theatre';
 import { Simulation } from '@/engine';
 import { CrisisDesk } from '../desk';
 
@@ -37,6 +37,15 @@ function sit(chairs: number) {
   desk.setChair(desk.chair === CHAIR_AIR ? CHAIR_NAVY : CHAIR_AIR);
   desk.hud();
   check(desk.litPlace === null, 'the ring stays when the chair changes');
+}
+
+// The cabinet counts people, not their chairs.
+{
+  const desk = sit(CHAIR_PRESIDENT | CHAIR_NAVY);
+  desk.setChair(CHAIR_PRESIDENT);
+  const hud = desk.hud()!;
+  const card = hud.cards.find((c) => c.id === 'cabinet')?.line;
+  check(hud.people === 1 && card === '1 person, 6 bots', `alone in two chairs: ${hud.people}, "${card}"`);
 }
 console.log(`crisis lists: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

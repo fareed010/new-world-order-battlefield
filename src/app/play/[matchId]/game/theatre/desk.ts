@@ -19,7 +19,7 @@ import { panelOf, type Panel, type Row } from './panels';
 import { isMuted, toggleMuted } from '@/lib/muted';
 import { crisisTip, reportOf, tallyKey, type CrisisReport } from './report';
 import { planAttack } from './preview';
-import { chairTitle, countOf, crisisFor, distance, heldChairs, middleOf, money, nameOf, placeName, purseOf, ready, secondsOf, whoHolds, foeWords, withThe, type Crisis } from './view';
+import { cabinetOf, chairTitle, countOf, crisisFor, distance, heldChairs, middleOf, money, nameOf, placeName, purseOf, ready, secondsOf, whoHolds, foeWords, withThe, type Crisis } from './view';
 import { ASK_WORDS, aimWords } from './words';
 import { aimNow } from './aimNow';
 import { ATTACKS, HostWatch, StrikeWatch, type BestStrike, type Report } from './strikes';
@@ -117,6 +117,8 @@ export interface CrisisHud {
   /** What others ask of the chairs this person holds. */
   asked: { id: number; text: string; at: TilePos | null; chair: number }[];
   seals: SealHud[];
+  /** People in the cabinet; one of them may have several chairs. */
+  people: number;
   panel: Panel | null;
   /** For eight seconds after taking a chair. */
   job: string | null;
@@ -771,6 +773,7 @@ export class CrisisDesk {
           const by = r.forChair ? whoHolds(view, r.forChair) : (from?.name ?? 'Somebody');
           return { id: r.id, chair: r.chair, text: `${by} ${ASK_WORDS[r.ask].ask}${r.ask === 'money' ? '' : ` ${placeName(c, r.target)}`}`, at: r.ask === 'money' ? null : r.target };
         }),
+      people: cabinetOf(view).people,
       seals: CHAIR_ORDER.map((chair) => {
         const q = view.chairs.find((o) => o.chair === chair);
         const you = (this.roles & chair) !== 0;
