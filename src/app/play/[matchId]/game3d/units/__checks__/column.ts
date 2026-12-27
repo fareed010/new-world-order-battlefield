@@ -21,8 +21,9 @@ const BRUSH = 0.04;
 /**
  * Camera height over the ground, and pairs in each other at a time, on average: a few still brush where thirty squeeze into one gap.
  * Close by without braking, in ranks: 0.8 and 1.4. From above with room for life-size hulls only: 3.5 and 5.9.
+ * The last digit of Math.sin differs between computers and changes who squeezes in first: from above that alone gives 1.3 to 1.7.
  */
-const VIEWS = { close: { height: 2, most: 0.2 }, above: { height: 11, most: 1.5 } } as const;
+const VIEWS = { close: { height: 2, most: 0.2 }, above: { height: 11, most: 2.2 } } as const;
 /** Average speed, in tiles per second, at which hulls slip sideways instead of rolling. */
 const SLIDE = 0.03;
 
