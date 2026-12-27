@@ -25,5 +25,16 @@ export function showPictures(nation: MenuNation): void {
   for (const shape of ['wide', 'tall'] as const) document.documentElement.style.setProperty(`--still-${shape}`, stillOf(nation, shape));
 }
 
+/** The title says "press any key" from the first paint, and React listens later: a press in between is kept on the page, for takeEarlyPress. */
+const KEEP_EARLY_PRESS = `var k=function(e){if(document.querySelector('.menu[data-stage="boot"]')&&(e.type==="click"?e.target.closest(".menu-start"):!(e.metaKey||e.ctrlKey||e.altKey||e.key==="Shift"||e.key==="Tab")))h.dataset.menuPressed=""};if(!("menuSeen" in h.dataset)){addEventListener("keydown",k,true);addEventListener("click",k,true)}`;
+
+/** Whether the title was answered before anything listened. Asked once. */
+export function takeEarlyPress(): boolean {
+  const { dataset } = document.documentElement;
+  const pressed = 'menuPressed' in dataset;
+  delete dataset.menuPressed;
+  return pressed;
+}
+
 /** `menu-seen` skips the title moment; the two pictures are what menu.css shows until React knows the nation; the one the front page needs is fetched ahead of its stylesheet. */
-export const MENU_BOOT_SCRIPT = `try{var h=document.documentElement,n=JSON.parse(localStorage.getItem(${JSON.stringify(PROFILE_KEY)})||"{}").favouriteNation;if(localStorage.getItem(${JSON.stringify(SEEN_KEY)})==="true"||${JSON.stringify(PANELS)}.indexOf(location.hash.slice(1))>=0)h.dataset.menuSeen="";if(${JSON.stringify(PLAYABLE_NATION_ORDER)}.indexOf(n)>=0){h.style.setProperty("--still-wide","url(/menu/"+n+"-wide.webp)");h.style.setProperty("--still-tall","url(/menu/"+n+"-tall.webp)")}else n="usa";if(location.pathname==="/"){var l=document.createElement("link");l.rel="preload";l.as="image";l.fetchPriority="high";l.href="/menu/"+n+(matchMedia(${JSON.stringify(TALL_MEDIA)}).matches?"-tall.webp":"-wide.webp");document.head.append(l)}}catch(e){}`;
+export const MENU_BOOT_SCRIPT = `try{var h=document.documentElement,n=JSON.parse(localStorage.getItem(${JSON.stringify(PROFILE_KEY)})||"{}").favouriteNation;if(localStorage.getItem(${JSON.stringify(SEEN_KEY)})==="true"||${JSON.stringify(PANELS)}.indexOf(location.hash.slice(1))>=0)h.dataset.menuSeen="";${KEEP_EARLY_PRESS};if(${JSON.stringify(PLAYABLE_NATION_ORDER)}.indexOf(n)>=0){h.style.setProperty("--still-wide","url(/menu/"+n+"-wide.webp)");h.style.setProperty("--still-tall","url(/menu/"+n+"-tall.webp)")}else n="usa";if(location.pathname==="/"){var l=document.createElement("link");l.rel="preload";l.as="image";l.fetchPriority="high";l.href="/menu/"+n+(matchMedia(${JSON.stringify(TALL_MEDIA)}).matches?"-tall.webp":"-wide.webp");document.head.append(l)}}catch(e){}`;

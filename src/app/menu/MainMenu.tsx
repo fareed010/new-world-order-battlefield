@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
 import MenuMusic from '@/app/audio/MenuMusic';
 import { SpeakerIcon } from '@/app/audio/AudioMixer';
 import { muteSound, turnSoundOn } from '@/app/audio/settings';
@@ -16,7 +16,7 @@ import { wonCount } from '@/lib/campaign';
 import { CRISES } from '@/lib/crisis';
 import { DESCRIPTION } from '@/lib/preview';
 import { cancelQuickPlay, isBusy, playVsAiUrl, quickPlayStore } from '@/lib/quickPlay';
-import { menuSeen, type PanelId } from './boot';
+import { menuSeen, takeEarlyPress, type PanelId } from './boot';
 import CampaignPanel from './CampaignPanel';
 import CrisisPanel from './CrisisPanel';
 import { Hints, Plate } from './chrome';
@@ -84,6 +84,12 @@ export default function MainMenu() {
     muteSound();
     menuSeen.set(true);
   };
+  const catchUp = useEffectEvent(() => {
+    if (takeEarlyPress()) enter();
+  });
+  useEffect(() => {
+    if (stage === 'title') catchUp();
+  }, [stage]);
   const play = () => flight.launch(playVsAiUrl);
   const device = useSteering(root, {
     anyKey: stage === 'title' ? () => (document.activeElement?.matches('[data-quiet]') ? enterQuietly() : enter()) : null,

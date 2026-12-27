@@ -59,19 +59,30 @@ eq([pad([0]).confirm, pad([9]).confirm, pad([1]).back], [true, true, true], 'A a
 
 eq(['#crisis', '#campaign', '#battlefield', '#join', ''].map(panelOf), ['crisis', 'campaign', 'battlefield', null, null], 'addresses that open a panel');
 
-function boot(stored: Record<string, string>, hash = '', { pathname = '/profile', tall = false } = {}) {
+type Press = { type: string; key?: string; ctrlKey?: boolean; target?: unknown };
+/** `press`: what the player does before React runs; `stage`: what the page shows then. */
+function boot(stored: Record<string, string>, hash = '', { pathname = '/profile', tall = false, press = null as Press | null, stage = 'boot' } = {}) {
   const style: Record<string, string> = {};
   const dataset: Record<string, string> = {};
   const link: { href: string | null } = { href: null };
   let fetched: string | null = null;
+  const heard: Record<string, (e: Press) => void> = {};
   vm.runInNewContext(MENU_BOOT_SCRIPT, {
     localStorage: { getItem: (k: string) => stored[k] ?? null },
     location: { hash, pathname },
     matchMedia: (q: string) => ({ matches: q === TALL_MEDIA && tall }),
-    document: { createElement: () => link, head: { append: () => (fetched = link.href) }, documentElement: { dataset, style: { setProperty: (k: string, v: string) => (style[k] = v) } } },
+    addEventListener: (type: string, f: (e: Press) => void) => (heard[type] = f),
+    document: { querySelector: (q: string) => (q.includes(`"${stage}"`) ? {} : null), createElement: () => link, head: { append: () => (fetched = link.href) }, documentElement: { dataset, style: { setProperty: (k: string, v: string) => (style[k] = v) } } },
   });
+  if (press) return { pressed: (heard[press.type]?.(press), 'menuPressed' in dataset) };
   return { seen: 'menuSeen' in dataset, wide: style['--still-wide'] ?? null, fetched };
 }
+const early = (press: Press, stored = {}, stage = 'boot') => boot(stored, '', { press, stage }).pressed;
+const on = (what: string | null) => ({ closest: (q: string) => (q === what ? {} : null) });
+eq(early({ type: 'keydown', key: 'Enter' }), true, 'a key pressed before the page listens still starts the menu');
+eq(early({ type: 'click', target: on('.menu-start') }), true, 'and so does a tap on the title');
+eq([early({ type: 'keydown', key: 'Tab' }), early({ type: 'keydown', key: 'r', ctrlKey: true }), early({ type: 'click', target: on(null) })], [false, false, false], 'Tab, a shortcut and a click beside it do not');
+eq([early({ type: 'keydown', key: 'a' }, {}, 'title'), early({ type: 'keydown', key: 'a' }, { 'rts.menu.seen': 'true' })], [false, false], 'nothing is kept once the page listens, nor where there is no title');
 eq(boot({}), { seen: false, wide: null, fetched: null }, 'a first visit gets the title moment');
 eq(boot({}, '#campaign').seen, true, 'a link to a panel does not');
 eq(boot({}, '#join').seen, false, 'any other hash does');

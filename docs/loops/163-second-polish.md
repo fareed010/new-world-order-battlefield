@@ -102,3 +102,6 @@ Prompt: missions that cannot be played yet are only a little greyer. A lock stan
 
 ### 237 No broken emblem behind the report
 Prompt: behind the defeat report the winner's emblem is cut off and looks like grey blocks. It is drawn only where it fits whole.
+
+### 238 Any key, at any time
+Prompt: "Press any key" stands there before the page listens: on a slowed machine five of five early presses are lost. The first script keeps them: none of 15.
