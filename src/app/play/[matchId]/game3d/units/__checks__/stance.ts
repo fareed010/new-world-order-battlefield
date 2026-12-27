@@ -1,6 +1,7 @@
 /** Soldiers kneel under fire, lie down to hold their ground and get up to move or to be steered; whatever they do, the lowest part of a boot is on the ground. */
 
 import assert from 'node:assert/strict';
+import { MathUtils } from 'three';
 import type { Entity } from '@/engine';
 import type { Frame, ModuleContext } from '../../contract';
 import { Kit, PART } from '../kit';
@@ -12,22 +13,24 @@ const DT = 1 / 60;
 const FLOATS = 0.05;
 const SINKS = 0.13;
 
-/** Height of the lowest vertex in one frame of a clip. */
-function lowest(model: UnitModel, clip: Clip, frame: number): number {
+/** Height of the lowest vertex in one frame of a clip over ground that rises by `ahead` and `right`, metres a metre; legs are fitted to it as by onSlope() in shader.ts. */
+function lowest(model: UnitModel, clip: Clip, frame: number, ahead = 0, right = 0): number {
   const kit = new Kit(1);
   model.build(kit);
   const g = kit.build();
   const { position, aInfo, aRig } = g.attributes;
   const { data, width } = model.skeleton!.bones.image as unknown as { data: Float32Array; width: number };
-  const height = (bone: number, v: number) => {
-    const o = ((clip.row + frame) * width + bone * 3 + 1) * 4;
+  const along = (row: number, bone: number, v: number) => {
+    const o = ((clip.row + frame) * width + bone * 3 + row) * 4;
     return data[o] * position.getX(v) + data[o + 1] * position.getY(v) + data[o + 2] * position.getZ(v) + data[o + 3];
   };
   let least = Infinity;
   for (let v = 0; v < position.count; v++) {
     if (aInfo.getX(v) !== PART.bone) continue;
     const w = aRig.getZ(v);
-    least = Math.min(least, height(aRig.getX(v), v) * (1 - w) + (w > 0 ? height(aRig.getY(v), v) * w : 0));
+    const at = (row: number) => along(row, aRig.getX(v), v) * (1 - w) + (w > 0 ? along(row, aRig.getY(v), v) * w : 0);
+    const [x, y, z] = [at(0), at(1), at(2)];
+    least = Math.min(least, y - (ahead * x + right * z) * MathUtils.smoothstep(y, 0.45, 1));
   }
   g.dispose();
   return least;
@@ -63,6 +66,21 @@ export function checkStance(id: string, model: UnitModel): void {
   };
   const lying = s.prone ? 2 : 1;
   run(0.5);
+  // On a hillside, whichever way he faces: his place is on the ground, his legs know how it rises, and his lower boot is down.
+  const rises = [0.4, -0.25] as const;
+  const hill = (x: number, z: number) => 3 + x * rises[0] + z * rises[1];
+  const there = { ...ctx, terrain: { ...ctx.terrain, heightAt: hill } } as unknown as ModuleContext;
+  for (const heading of [0, 64, 160]) {
+    const climber = new UnitRig(model, 1);
+    climber.update({ ...e, heading, facing: heading / 32 } as Entity, frame as unknown as Frame, there);
+    const { x, y, z, yaw } = climber.pose;
+    const [c, k] = [Math.cos(yaw), Math.sin(yaw)];
+    const [ahead, right] = [rises[0] * c + rises[1] * k, rises[1] * c - rises[0] * k];
+    const off = Math.max(Math.abs(climber.risesAhead - ahead), Math.abs(climber.risesRight - right));
+    assert.ok(Math.abs(y - hill(x, z)) < 1e-6 && off < 1e-6, `${id} does not stand on the slope under him: see stand() in rig.ts`);
+    const gap = lowest(model, s.idle, 0, climber.risesAhead, climber.risesRight);
+    assert.ok(gap < FLOATS && gap > -SINKS, `${id}: at ease on a slope his lowest point is ${gap.toFixed(3)} m from the ground`);
+  }
   assert.equal(rig.low, 0, `${id} does not stand at ease`);
   e.hp = 90;
   run(1.5);

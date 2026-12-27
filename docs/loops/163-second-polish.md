@@ -78,3 +78,6 @@ Prompt: Turkmenistan, Saudi Arabia and the Emirates are written under the panels
 ### 194 The map keeps clear of the deck
 Prompt: the deck hides the south-east of the map: one's own fleet, and the target that is lit first. Reserve the measured height of the deck from the start. The line of a chosen weapon takes the place of the heading and the chair tabs, so the map
 does not move when one is chosen. The price: the map is about a sixth smaller at 1280x720.
+
+### 230 Soldiers stand on the ground
+Prompt: in third person soldiers seem to hover, with a gap between boots and shadow. The boots do stand: a leg is one texel wide in the shadow map, and its shadow vanishes. Thicken the legs in the shadow alone, and hold both with a check: the lowest vertex on the ground, a leg wide enough to be seen.

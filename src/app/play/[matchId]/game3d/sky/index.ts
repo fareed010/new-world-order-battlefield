@@ -27,6 +27,7 @@ import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import type { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import type { Frame, Module3D, ModuleContext, ModuleFactory } from '../contract';
+import { SUN_EDGE } from '../sunShade';
 import { TICK_RATE_HZ } from '@/shared/types';
 import { AirPass } from './airPass';
 import { Fall } from './fall';
@@ -202,8 +203,8 @@ class DaySky implements Module3D {
     this.shadow.resize(Math.min(SHADOW_MAP[quality], renderer.capabilities.maxTextureSize / 2), renderer);
     this.shadow.camera.near = 0.1;
     this.shadow.bias = -0.0002;
-    this.shadow.normalBias = 0.012;
-    this.shadow.radius = 1.6;
+    this.shadow.normalBias = SUN_EDGE.lift;
+    this.shadow.radius = SUN_EDGE.soft;
 
     const u = this.dome.material.uniforms;
     u.rayleigh.value = AIR.rayleigh;

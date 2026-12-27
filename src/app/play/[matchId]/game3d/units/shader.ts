@@ -13,6 +13,7 @@
  */
 
 import { DoubleSide, MeshBasicMaterial, MeshDepthMaterial, MeshStandardMaterial, Vector3, type DataTexture, type IUniform, type WebGLProgramParametersWithUniforms } from 'three';
+import { SUN_EDGE } from '../sunShade';
 import { CAMO_COUNT, camoUniforms } from './camo';
 import { instrumentUniforms, INSTRUMENT_GLSL } from './instruments';
 import { FINISH, HELM_TILT, PART } from './kit';
@@ -462,6 +463,17 @@ export interface SharedUniforms {
   edge: IUniform<Vector3>;
 }
 
+/**
+ * A soldier's leg is about as wide as one texel of the sun's map and is lost in its soft edge, and the ground asks that map from a little above
+ * itself (SUN_EDGE): left alone, he hangs over the shadow of his chest. For the sun his legs are this much thicker
+ * all round, in metres, and reach as far into the ground as the map is asked above it.
+ */
+export const LEG_SHADE = 0.07;
+const legsForTheSun = (scale: number) => /* glsl */ `
+#ifdef UNIT_FOOT
+if (iC.w < 1.5) transformed += vec3(outward.x * ${LEG_SHADE.toFixed(3)}, ${(-SUN_EDGE.lift / scale).toFixed(3)}, outward.z * ${LEG_SHADE.toFixed(3)}) * (1.0 - smoothstep(0.6, 1.0, transformed.y));
+#endif`;
+
 export function unitMaterials(shared: SharedUniforms, input: UnitShaderInput): UnitMaterials {
   const uniforms: Record<string, IUniform> = {
     uTurret: { value: input.turret },
@@ -526,7 +538,7 @@ export function unitMaterials(shared: SharedUniforms, input: UnitShaderInput): U
     Object.assign(s.uniforms, uniforms);
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>\n${VERTEX_PARS}`)
-      .replace('#include <begin_vertex>', 'vec3 transformed = vec3(position);\nvec3 unusedNormal = vec3(0.0, 1.0, 0.0);\nmoveParts(transformed, unusedNormal);');
+      .replace('#include <begin_vertex>', `vec3 transformed = vec3(position);\nvec3 outward = vec3(normal);\nmoveParts(transformed, outward);\n${legsForTheSun(input.scale)}`);
   };
 
   const blur = new MeshBasicMaterial({ color: BLUR_COLOR, transparent: true, opacity: BLUR_OPACITY, depthWrite: false, side: DoubleSide });

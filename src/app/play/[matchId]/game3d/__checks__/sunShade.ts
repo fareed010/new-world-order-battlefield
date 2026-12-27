@@ -1,8 +1,11 @@
 /** Shadows are sampled at the same places as three samples them, with one turn a pixel: `npx tsx` this file. */
 
 import assert from 'node:assert/strict';
-import { ShaderChunk } from 'three';
+import { PerspectiveCamera, ShaderChunk } from 'three';
+import { SunLight } from 'three/examples/jsm/lights/SunLight.js';
+import { FittedSunShadow } from '../sky/shadow';
 import { oneTurn } from '../sunShade';
+import { LEG_SHADE } from '../units/shader';
 
 const theirs = ShaderChunk.shadowmap_pars_fragment;
 const ours = oneTurn(theirs);
@@ -35,5 +38,22 @@ const shared = (four: number[][]) => {
 for (const v of shared([[0, 1], [0.2, 0.4]]).flat()) assert.ok(Math.abs(v - 0.4) < 1e-9);
 assert.match(body, /shadow -= dFdx\( shadow \) \* side\.x;\s*shadow = clamp\( shadow - dFdy\( shadow \) \* side\.y/);
 assert.throws(() => oneTurn('float getShadow() {}'), /no longer/);
+
+// Whoever rides behind a soldier sees the shadow of his legs: narrower than two texels of the sun's map it is lost, and he seems to hover.
+const [SHIN_M, TILES_PER_M, MAP] = [0.13, 0.15, 1536];
+const sunMap = new FittedSunShadow();
+sunMap.mapSize.setScalar(MAP);
+[sunMap.camera.near, sunMap.from, sunMap.to] = [0.1, 0.1, 45];
+const sun = new SunLight();
+sun.position.set(0.68, 0.69, 0.24);
+sun.updateMatrixWorld();
+const behind = new PerspectiveCamera(50, 16 / 9, 0.03, 900);
+behind.updateMatrixWorld();
+sunMap.updateMatrices(sun, behind);
+const nearest = sunMap.getCamera(0);
+const texel = (nearest.right - nearest.left) / MAP;
+const across = (metres: number) => (metres * TILES_PER_M) / texel;
+assert.ok(across(SHIN_M) < 2, 'a plain leg is wide enough by now: LEG_SHADE in units/shader.ts can go');
+assert.ok(across(SHIN_M + 2 * LEG_SHADE) >= 2, `a soldier's leg is ${across(SHIN_M + 2 * LEG_SHADE).toFixed(1)} texels wide in the sun's map: he seems to hover over the shadow of his chest (LEG_SHADE in units/shader.ts)`);
 
 console.log('sun shade check passed');
