@@ -273,3 +273,6 @@ Prompt: every 3D battle loads 75 pictures that only the flat map needs. It loads
 
 ### 244 Sharp when it is seen
 Prompt: the globe's finest pictures lie in the graphics card's memory through the whole battle. They come when the view rises: 313 MB instead of 376.
+
+### 245 The figures' font belongs to the battle
+Prompt: the menu loads 99 KB of a font that only a battle shows. It comes with the press on Play.
