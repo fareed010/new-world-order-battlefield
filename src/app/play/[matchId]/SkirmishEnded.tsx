@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import HubFrame from '@/app/shell/HubFrame';
 import { ErrorCard, HqLink, errorBtn } from '@/app/shell/ErrorCard';
+import { CAMPAIGN_WON } from '@/lib/campaign';
 import { startSkirmish } from '@/lib/quickPlay';
 import type { SkirmishSetup, skirmishEndedCard } from '@/lib/skirmish';
 
@@ -31,7 +32,7 @@ export default function SkirmishEnded({
       <HubFrame>
         <ErrorCard
           kicker="Against the AI"
-          title={finished ? RESULT_TITLE[finished.result] : 'Battle over'}
+          title={campaign?.closing ? CAMPAIGN_WON : finished ? RESULT_TITLE[finished.result] : 'Battle over'}
           tone="warn"
           actions={
             <>
@@ -39,7 +40,7 @@ export default function SkirmishEnded({
                 <>
                   {campaign.next && (
                     <button type="button" onClick={() => fight(campaign.next!.setup)} className={errorBtn.primary}>
-                      Next: {campaign.next.op.codename}
+                      {campaign.next.forStar ? 'Star' : 'Next'}: {campaign.next.op.codename}
                     </button>
                   )}
                   <button type="button" onClick={() => fight(campaign.again)} className={campaign.next ? errorBtn.outline : errorBtn.primary}>
@@ -65,6 +66,7 @@ export default function SkirmishEnded({
             </>
           }
         >
+          {campaign?.closing && <p>{campaign.closing}</p>}
           <p>
             {finished
               ? `${finished.result === 'win' ? 'You won' : finished.result === 'loss' ? 'You were defeated' : 'Nobody won'} after ${clock(finished.durationS)}. It is on your service record.`

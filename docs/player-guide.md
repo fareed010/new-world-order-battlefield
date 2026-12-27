@@ -29,7 +29,8 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
   **Level** you choose how strong the rivals are: Recruit to begin with, Regular or Seasoned. Winning at any level opens the next
   operation, and the campaign shows your best time and the hardest level you won. After a defeat above Recruit the report offers the
   same operation one level easier. A quick
-  win earns a star; where the goal is to survive, that takes defeating every rival. The operation panel shows how long the star can still be earned. The globe shows the route and how far you are. Progress is kept on this device.
+  win earns a star; where the goal is to survive, that takes defeating every rival. The operation panel shows how long the star can still be earned. The globe shows the route and how far you are. Once the last operation is won, the
+  report leads to the first star still open. Your profile counts operations and stars. Progress is kept on this device.
 - **Play with friends / Join with a code** (**Multiplayer**): a private room. When you
   invite, choose **Same team** (friends join your nation and share its roles; an AI opponent joins with them if
   there is no other nation yet) or **Versus** (they lead their own nation). Friends who type the code lead their own nation.

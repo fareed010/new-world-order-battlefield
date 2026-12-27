@@ -14,11 +14,14 @@ import { copyInvite, requestInviteSheet } from '@/lib/invite';
 import NationEmblem from '@/app/components/NationEmblem';
 import Insignia from '@/app/identity/Insignia';
 import InsigniaEditor from '@/app/identity/InsigniaEditor';
+import { useCampaignProgress } from '@/app/home/useCampaign';
 import { useContacts, useHistory, useProfile } from '@/app/identity/useProfile';
 import ConfirmDialog from '@/app/lobby/ui/ConfirmDialog';
 import { showToast } from '@/app/toasts/toastStore';
 import { Choice } from '@/app/menu/controls';
 import { usePart } from '@/app/menu/parts';
+import { CAMPAIGN } from '@/config/campaign';
+import { starCount, wonCount } from '@/lib/campaign';
 import { countsForStats, deriveStats, historyResultLabel } from '@/lib/history';
 import type { CountryId } from '@/shared/types';
 import { DriverRank, Mastery, MedalCase } from './DrivingRecord';
@@ -53,6 +56,7 @@ function ServiceFile() {
   const profile = useProfile();
   const stats = deriveStats(useHistory());
   const mostPlayed = stats.favouriteNation;
+  const campaign = useCampaignProgress();
   return (
     <>
       <div className="flex items-center gap-6 max-sm:gap-4">
@@ -72,6 +76,17 @@ function ServiceFile() {
           <Stat label="Win run" value={String(stats.currentStreak)} />
           <Stat label="Best run" value={String(stats.bestStreak)} />
         </dl>
+      )}
+      {wonCount(campaign) > 0 && (
+        <section aria-labelledby="campaign-title" className="flex flex-col gap-2">
+          <h2 id="campaign-title" className="menu-label">
+            Campaign
+          </h2>
+          <dl className="menu-stats">
+            <Stat label="Operations won" value={`${wonCount(campaign)} of ${CAMPAIGN.length}`} />
+            <Stat label="Stars" value={`${starCount(campaign)} of ${CAMPAIGN.length}`} />
+          </dl>
+        </section>
       )}
       <MedalCase />
       <Mastery />

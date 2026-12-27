@@ -45,6 +45,9 @@ export const hasStar = (op: CampaignOperation, progress: CampaignProgress): bool
 /** What earns the star. Surviving takes longer than its star allows, so there it says what else wins. */
 export const starTask = ({ goal, rivals, starMinutes }: CampaignOperation, time = `${starMinutes} minutes`): string => `${goal?.kind !== 'survive' ? 'Win' : rivals > 1 ? 'Defeat every rival' : 'Defeat the rival'} within ${time}`;
 export const wonCount = (progress: CampaignProgress): number => CAMPAIGN.filter((op) => isWon(op, progress)).length;
+export const starCount = (progress: CampaignProgress): number => CAMPAIGN.filter((op) => hasStar(op, progress)).length;
+/** The operation that ends the campaign: it opens once every other is won. */
+export const isFinale = (id: string | undefined): boolean => id === CAMPAIGN[CAMPAIGN.length - 1].id;
 
 /** The first operation not won yet; null once all are. */
 export const nextOperation = (progress: CampaignProgress): CampaignOperation | null => CAMPAIGN.find((op) => !isWon(op, progress)) ?? null;
@@ -99,20 +102,33 @@ export function campaignSetup(op: CampaignOperation, nation: CountryId, playerNa
   };
 }
 
+/** What to fight for: the next operation, or once all are won the first star still open; null when nothing is left. */
+export const openOperation = (progress: CampaignProgress): CampaignOperation | null => nextOperation(progress) ?? CAMPAIGN.find((op) => !hasStar(op, progress)) ?? null;
+
 export interface FollowingBattle {
   op: CampaignOperation;
+  /** Won already: it is fought for its star. */
+  forStar: boolean;
   setup: SkirmishSetup;
 }
 
-/** What follows a won battle of the campaign: the next operation with the same nation at the same level, or null. */
+/** What follows a won battle of the campaign (openOperation), with the same nation at the same level, or null. */
 export function followingBattle(won: SkirmishSetup, progress: CampaignProgress): FollowingBattle | null {
-  const op = won.operation?.campaignId ? nextOperation(progress) : null;
-  return op && { op, setup: campaignSetup(op, won.countryId, won.playerName, levelOfBattle(won)) };
+  const op = won.operation?.campaignId ? openOperation(progress) : null;
+  return op && { op, forStar: isWon(op, progress), setup: campaignSetup(op, won.countryId, won.playerName, levelOfBattle(won)) };
+}
+
+export const CAMPAIGN_WON = 'Campaign won';
+/** The closing words, once every operation is won. */
+export function campaignClosing(progress: CampaignProgress): string {
+  const stars = starCount(progress);
+  return `All ${CAMPAIGN.length} operations are won, from the first landing to the world war. ${stars === CAMPAIGN.length ? 'Every star is yours too.' : `You have ${stars} of ${CAMPAIGN.length} stars.`}`;
 }
 
 /** The results card's line on the campaign. */
 export function campaignLine(id: string, seconds: number, progress: CampaignProgress): string {
   const op = CAMPAIGN.find((o) => o.id === id);
   const star = op && seconds <= op.starMinutes * 60 ? `Star earned: won within ${op.starMinutes} minutes. ` : '';
+  if (isFinale(id) && !nextOperation(progress)) return `${star}${campaignClosing(progress)}`;
   return `${star}Campaign: ${wonCount(progress)} of ${CAMPAIGN.length} operations won.`;
 }

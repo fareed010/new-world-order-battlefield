@@ -16,7 +16,7 @@ import { CAMPAIGN, CAMPAIGN_LEVELS } from '@/config/campaign';
 import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import { weathersOn } from '@/lib/battleConditions';
-import { campaignLine, campaignSetup, followingBattle, hasStar, isOpen, nextOperation, readProgress, starTask, withWin, wonCount, type CampaignProgress } from '@/lib/campaign';
+import { campaignLine, campaignSetup, followingBattle, hasStar, isFinale, isOpen, nextOperation, readProgress, starTask, withWin, wonCount, type CampaignProgress } from '@/lib/campaign';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { HistoryEntry } from '@/lib/history';
@@ -153,12 +153,26 @@ check(Object.keys(bad).length === 0, `invalid query fields are all ignored (${JS
     progress = withWin(progress, op.id, op.starMinutes * 60 + 1, 'easy');
     check(!hasStar(op, progress), `${op.id}: no star for a slow win`);
     const following = followingBattle(campaignSetup(op, 'usa', 'Test'), progress);
-    check(following?.op === CAMPAIGN[i + 1] || (following === null && i === 7), `${op.id}: the results card offers the next operation`);
+    check(following?.op === (CAMPAIGN[i + 1] ?? CAMPAIGN[0]) && following?.forStar === (i === 7), `${op.id}: the results card offers the next operation, and after the last the first star still open`);
   });
   const faster = withWin(progress, CAMPAIGN[0].id, 300, 'easy');
   check(hasStar(CAMPAIGN[0], faster) && withWin(faster, CAMPAIGN[0].id, 900, 'easy')[CAMPAIGN[0].id].seconds === 300, 'the best time stays');
   check(withWin({}, 'no-such-operation', 1, 'easy')['no-such-operation'] === undefined, 'an unknown operation is not recorded');
   check(wonCount(progress) === 8 && campaignLine(CAMPAIGN[0].id, 300, faster) === `Star earned: won within ${CAMPAIGN[0].starMinutes} minutes. Campaign: 8 of 8 operations won.`, 'the results card counts the campaign');
+}
+
+// The end of the campaign: its own words with the stars, then the first operation without one.
+{
+  const finale = CAMPAIGN[CAMPAIGN.length - 1];
+  const won = (star: (i: number) => boolean) => CAMPAIGN.reduce<CampaignProgress>((p, op, i) => withWin(p, op.id, op.starMinutes * 60 + (star(i) ? 0 : 1), 'easy'), {});
+  const some = won((i) => i < 2 || i === 5);
+  const line = campaignLine(finale.id, 9999, some);
+  check(/^All 8 operations are won, .* You have 3 of 8 stars\.$/.test(line), `the last win closes the campaign with its stars (${line})`);
+  check(!campaignLine(CAMPAIGN[0].id, 9999, some).includes('All 8'), 'a rematch of another operation does not');
+  const lastBattle = campaignSetup(finale, 'usa', 'Test');
+  check(followingBattle(lastBattle, some)?.op === CAMPAIGN[2], 'then comes the first operation without a star');
+  check(followingBattle(lastBattle, won(() => true)) === null && campaignLine(finale.id, 60, won(() => true)).endsWith('Every star is yours too.'), 'with every star nothing is left to offer');
+  check(isFinale(finale.id) && !isFinale(CAMPAIGN[0].id) && !isFinale(undefined), 'only the last operation ends the campaign');
 }
 
 // The campaign's levels: Recruit unless another is chosen; it goes on with the player, and the hardest one won stays.

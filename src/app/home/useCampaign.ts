@@ -5,11 +5,11 @@ import type { EarthStop } from '@/app/earth/WarEarth';
 import { CAMPAIGN, CAMPAIGN_LEVELS, type CampaignLevel, type CampaignOperation } from '@/config/campaign';
 import { battlefieldAt } from '@/config/maps/battlefields';
 import { WORLD_MAP_ID, type MapId } from '@/config/maps/catalog';
-import { campaignProgress, campaignRivals, isOpen, isWon, nextOperation, type CampaignProgress } from '@/lib/campaign';
+import { campaignProgress, campaignRivals, isOpen, isWon, openOperation, type CampaignProgress } from '@/lib/campaign';
 import type { CountryId } from '@/shared/types';
 import { useNationChoice } from './useNationChoice';
 
-/** The operation looked at; null = the next one to win. */
+/** The operation looked at; null = the one to fight next (openOperation). */
 let looked: string | null = null;
 const listeners = new Set<() => void>();
 const subscribe = (fn: () => void) => {
@@ -40,14 +40,15 @@ export interface CampaignView {
   stops: EarthStop[];
 }
 
+export const useCampaignProgress = (): CampaignProgress => useSyncExternalStore(campaignProgress.subscribe, campaignProgress.get, () => campaignProgress.initial);
+
 /** The campaign as Home shows it: how far it is, and the operation being looked at. */
 export function useCampaign(): CampaignView {
   const [nation] = useNationChoice();
-  const progress = useSyncExternalStore(campaignProgress.subscribe, campaignProgress.get, () => campaignProgress.initial);
+  const progress = useCampaignProgress();
   const id = useSyncExternalStore(subscribe, () => looked, () => null);
   const level = useSyncExternalStore(subscribe, () => chosenLevel, () => CAMPAIGN_LEVELS[0]);
-  const next = nextOperation(progress);
-  const chosen = CAMPAIGN.find((op) => op.id === id) ?? next ?? CAMPAIGN[CAMPAIGN.length - 1];
+  const chosen = CAMPAIGN.find((op) => op.id === id) ?? openOperation(progress) ?? CAMPAIGN[CAMPAIGN.length - 1];
   return {
     progress,
     chosen,

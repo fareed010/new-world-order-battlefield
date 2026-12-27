@@ -10,7 +10,7 @@ import CampaignRadios from '@/app/home/CampaignRadios';
 import { lookAtOperation, useCampaign, chooseLevel } from '@/app/home/useCampaign';
 import { useProfile } from '@/app/identity/useProfile';
 import { TIME_LABEL, WEATHER_LABEL } from '@/lib/battleConditions';
-import { campaignSetup, hasStar, isOpen, isWon, nextOperation, starTask, wonCount } from '@/lib/campaign';
+import { CAMPAIGN_WON, campaignClosing, campaignSetup, hasStar, isOpen, isWon, nextOperation, starTask, wonCount } from '@/lib/campaign';
 import { startSkirmish } from '@/lib/quickPlay';
 import type { CountryId } from '@/shared/types';
 import { Choice } from './controls';
@@ -60,6 +60,12 @@ export default function CampaignPanel({ launch, to }: Launch) {
         )
       }
     >
+      {!next && (
+        <p className="text-[15px] leading-snug text-[var(--text)]">
+          <b className="menu-entry-name block text-[var(--ok)]">{CAMPAIGN_WON}</b>
+          {campaignClosing(progress)}
+        </p>
+      )}
       <p id="campaign-pick" className="sr-only">
         Operation
       </p>

@@ -9,7 +9,7 @@ import { clearSkirmish, holdSkirmishMounted, loadSkirmish, markSkirmishFinished,
 import { CRISIS_WIN, crisisChoice, startCrisis } from '@/lib/crisis';
 import { CHAIR_PRESIDENT, firstOffered } from '@/config/theatre';
 import { operationResultLines } from '@/app/home/operations';
-import { campaignProgress, followingBattle } from '@/lib/campaign';
+import { CAMPAIGN_WON, campaignProgress, followingBattle, isFinale } from '@/lib/campaign';
 import { matchup } from '@/lib/matchup';
 import { getRelay, type RegroupFailure } from '@/lib/relayClient';
 import { joinAndSeat, quickPlay, quickPlayStore, isBusy, regroupVoidBattle, startSkirmish, voidRegroupLeader } from '@/lib/quickPlay';
@@ -403,7 +403,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     ctrl.backToField();
     setDismissedResults(true);
   };
-  const resultsTitle = hud.finishedCopy?.title ?? (hud.isWinner ? 'Victory' : hud.winnerName ? 'Defeat' : 'Draw');
+  const resultsTitle = hud.isWinner && isFinale(skirmishSetup?.operation?.campaignId) ? CAMPAIGN_WON : hud.finishedCopy?.title ?? (hud.isWinner ? 'Victory' : hud.winnerName ? 'Defeat' : 'Draw');
   const resultsTone = hud.finishedCopy?.tone ?? (hud.isWinner ? 'win' : hud.winnerName ? 'loss' : 'neutral');
   const guardUnload = !isSkirmish && !finished && !hud.localDefeated && !connectionLost;
   // A skirmish outlives a reload (lib/battleDiary.ts), but not a closed tab, and the page cannot tell them apart: it asks first.
@@ -898,7 +898,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         ]
       : isSkirmish
       ? [
-          ...(nextInCampaign ? [{ label: 'Next operation', note: `${following!.op.codename}, ${getMapCatalogEntry(following!.op.mapId).name}`, onClick: nextInCampaign, primary: true, launches: true }] : []),
+          ...(nextInCampaign ? [{ label: following!.forStar ? 'Go for the star' : 'Next operation', note: `${following!.op.codename}, ${getMapCatalogEntry(following!.op.mapId).name}`, onClick: nextInCampaign, primary: true, launches: true }] : []),
           ...(rematchHarder
             ? [{ label: 'Next challenge', note: `${nextLabel ?? 'harder'} AI in ${getMapCatalogEntry(harderSetup!.mapId).name}`, onClick: rematchHarder, primary: true, launches: true }]
             : []),
