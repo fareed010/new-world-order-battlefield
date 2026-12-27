@@ -33,33 +33,36 @@ export function referrerOf(referrer: string, origin: string): string {
 type Gtag = (...args: unknown[]) => void;
 type AnalyticsWindow = Window & { dataLayer?: unknown[]; gtag?: Gtag } & Record<`ga-disable-${string}`, boolean | undefined>;
 
-function start(w: AnalyticsWindow, id: string): Gtag {
+/**
+ * Google's script counts the first screen by itself as soon as it reads `js`, with whatever was `set` before it, else with the
+ * real address and title: those hold a room's code. So `set` comes first. `config` is for an older tag, which waits for it.
+ */
+function start(w: AnalyticsWindow, id: string, page: object): void {
   const layer = (w.dataLayer ??= []);
   // Google's script reads the `arguments` object itself, not an array.
-  const gtag: Gtag = function () {
+  const gtag: Gtag = (w.gtag = function () {
     // eslint-disable-next-line prefer-rest-params
     layer.push(arguments);
-  };
+  });
   gtag('consent', 'default', { analytics_storage: 'granted', ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' });
+  gtag('set', { ...page, allow_google_signals: false, allow_ad_personalization_signals: false });
   gtag('js', new Date());
+  gtag('config', id, page);
   const script = document.createElement('script');
   script.async = true;
   script.src = `https://www.googletagmanager.com/gtag/js?id=${id}`;
   document.head.append(script);
-  return gtag;
 }
 
-export function sendScreen(pathname: string): void {
-  if (!GA_ID) return;
+export function sendScreen(pathname: string, id = GA_ID): void {
+  if (!id) return;
   const w = window as unknown as AnalyticsWindow;
-  w[`ga-disable-${GA_ID}`] = false;
-  const first = !w.gtag;
-  const gtag = (w.gtag ??= start(w, GA_ID));
+  w[`ga-disable-${id}`] = false;
   const screen = screenOf(pathname);
   const page = { page_location: window.location.origin + screen, page_title: screen, page_referrer: referrerOf(document.referrer, window.location.origin) };
-  gtag('set', page);
-  if (first) gtag('config', GA_ID, { ...page, send_page_view: false, allow_google_signals: false, allow_ad_personalization_signals: false });
-  gtag('event', 'page_view', page);
+  if (!w.gtag) return start(w, id, page);
+  w.gtag('set', page);
+  w.gtag('event', 'page_view', page);
 }
 
 /** The player's no: nothing more is sent, and Google's cookies go. */
