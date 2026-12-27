@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import type { CSSProperties, ReactNode } from 'react';
+import MoreBelow from './MoreBelow';
 import { closePanel } from './panels';
 
 const chevron = (
@@ -53,6 +54,7 @@ export default function Panel({ title, level = 2, back = closePanel, tabs, foot,
       <div data-scroller className="menu-panel-body">
         {children}
       </div>
+      <MoreBelow />
       {foot && <div className="menu-panel-foot">{foot}</div>}
     </section>
   );
