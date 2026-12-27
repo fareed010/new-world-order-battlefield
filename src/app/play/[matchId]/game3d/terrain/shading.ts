@@ -23,6 +23,7 @@ import {
   type WebGLProgramParametersWithUniforms,
 } from 'three';
 import type { Quality } from '../contract';
+import { OUT_OF_SIGHT } from '../outOfSight';
 import { NODES_PER_TILE, PAD, type Heightfield, type NodeArea } from './heightfield';
 import { clamp01, noise2 } from './noise';
 import { AROUND_SPAN, EDGE } from './relief';
@@ -193,25 +194,17 @@ vec3 foreign(vec3 color, vec2 p) {
 float formOf(vec3 normal, float tone) {
   return clamp(tone, 0.45, 1.4) * (0.68 + 0.34 * normal.y - 0.22 * (normal.x + normal.z));
 }
-// Land of a theatre, all of which is on the map, where nobody of the side looks now.
-vec3 mapped(vec3 color) {
-  return mix(vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), color, 0.74) * mix(mix(vec3(0.8, 0.83, 0.88), vec3(0.56, 0.6, 0.67), uDaylight), vec3(0.82, 0.85, 0.89), uAtEyeLevel);
-}
-vec3 fogOfWar(vec3 color, float seen, vec2 p, float form) {
+${OUT_OF_SIGHT}vec3 fogOfWar(vec3 color, float seen, vec2 p, float form) {
   // Off the map there is nothing to discover: the picture from above, the country itself from eye level.
   float beyond = smoothstep(0.0, ${PAD.toFixed(1)}, offMap(p));
   // In plain sight, as most of a picture is, nothing below changes anything.
   if (seen >= 0.95 && beyond <= 0.0) return color;
   vec3 unknown = chart(p) * form;
   vec3 far = mix(unknown, color, uAtEyeLevel);
-  float grey = dot(color, vec3(0.2126, 0.7152, 0.0722));
-  vec3 explored = mix(vec3(grey), color, mix(0.3, 0.72, uAtEyeLevel)) * mix(vec3(0.42, 0.45, 0.5), vec3(0.82, 0.85, 0.89), uAtEyeLevel);
+  vec3 explored = outOfSight(color);
   // From above never darker than what nobody has seen, or a black line would run between the two.
-  explored = max(explored, unknown * (1.0 - uAtEyeLevel));
-  if (uMapped > 0.5) {
-    explored = mapped(color);
-    far = mix(explored, color, uAtEyeLevel);
-  }
+  if (uMapped > 0.5) far = mix(explored, color, uAtEyeLevel);
+  else explored = max(explored, unknown * (1.0 - uAtEyeLevel));
   color = mix(explored, color, smoothstep(0.55, 0.95, seen));
   return mix(mix(mix(unknown, uMist, uAtEyeLevel), color, smoothstep(0.08, 0.46, seen)), far, beyond);
 }

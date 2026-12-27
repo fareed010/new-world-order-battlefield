@@ -81,3 +81,6 @@ does not move when one is chosen. The price: the map is about a sixth smaller at
 
 ### 230 Soldiers stand on the ground
 Prompt: in third person soldiers seem to hover, with a gap between boots and shadow. The boots do stand: a leg is one texel wide in the shadow map, and its shadow vanishes. Thicken the legs in the shadow alone, and hold both with a check: the lowest vertex on the ground, a leg wide enough to be seen.
+
+### 231 Craters go into the fog
+Prompt: shell craters keep full sunlight where the ground is out of sight, and glow like sunflowers. Ground and marks take their fog from one place.

@@ -8,6 +8,7 @@
  */
 
 import type { CrisisFrame } from './crisis';
+import type { FogUniforms } from './outOfSight';
 import type { Color, Object3D, PerspectiveCamera, Quaternion, Scene, Texture, Vector3, WebGLRenderer } from 'three';
 import type { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import type { Entity, PowerEvent, PowerZone, SimState, Simulation } from '@/engine';
@@ -222,6 +223,8 @@ export interface Terrain extends Module3D {
   readonly dryness?: number;
   /** The satellite picture lying over the map exactly, if there is one. */
   readonly picture?: Texture;
+  /** The fog of war over the ground (outOfSight.ts); absent = all in sight. */
+  readonly fog?: FogUniforms;
 }
 
 export type UnitMotion = 'tracked' | 'wheeled' | 'foot' | 'walker' | 'helicopter' | 'jet' | 'ship' | 'hover';

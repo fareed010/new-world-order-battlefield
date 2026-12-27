@@ -15,6 +15,7 @@ import {
   type Texture,
 } from 'three';
 import type { Terrain } from '../contract';
+import { OUT_OF_SIGHT, type FogUniforms } from '../outOfSight';
 import type { AirUniforms } from './particles';
 
 const STRIDE = 12;
@@ -75,6 +76,10 @@ varying vec2 vUv; varying float vKind; varying float vT; varying float vAge; var
 #ifdef BARES
 uniform sampler2D sceneDepth; uniform vec2 canvas; varying vec2 vLens;
 #endif
+#ifdef FOGGED
+uniform sampler2D uTiles; uniform vec2 uSize; uniform float uDaylight; uniform float uAtEyeLevel; uniform float uMapped;
+${OUT_OF_SIGHT}
+#endif
 void main() {
   float r = length( vUv );
   float haze = exp( -fogDensity * fogDensity * vDepth * vDepth );
@@ -110,6 +115,12 @@ void main() {
     // They go out from their edges inwards, each from yellow in its middle to a dark red rim.
     float hot = core * smoothstep( 0.86 - 0.36 * cooling, 1.1 - 0.2 * cooling, noise( vWorld * 19.0 + vAge * 0.15 ) * 0.5 + noise( vWorld * 57.0 ) * 0.5 );
     c.rgb += ( vec3( 1.7, 0.3, 0.012 ) * hot + vec3( 2.2, 1.5, 0.2 ) * hot * hot ) * smoothstep( 0.0, 0.12, cooling );
+    #ifdef FOGGED
+    // Burnt ground goes into the fog with the ground it lies on.
+    float known = texture2D( uTiles, vWorld / uSize ).r;
+    c.rgb = mix( outOfSight( c.rgb ), c.rgb, smoothstep( 0.55, 0.95, known ) );
+    c *= smoothstep( 0.08, 0.46, known );
+    #endif
   } else if ( vKind < 1.5 ) {
     float front = 1.0 - ( 1.0 - vT ) * ( 1.0 - vT );
     float d = r - front * 0.94;
@@ -252,8 +263,14 @@ export class GroundMarks extends MarkMesh {
     private readonly terrain: () => Terrain,
     private readonly grid = GRID,
     renderOrder = 6,
+    fog?: FogUniforms,
   ) {
     super(count, grid * grid, gridIndex(count, grid), air, FRAGMENT, renderOrder);
+    if (!fog) return;
+    const { material } = this.mesh;
+    material.defines = { FOGGED: '' };
+    const { uTiles, uSize, uDaylight, uAtEyeLevel, uMapped } = fog;
+    Object.assign(material.uniforms, { uTiles, uSize, uDaylight, uAtEyeLevel, uMapped });
   }
 
   /** `afloat`: it lies on the water and ends at the shore, whatever stands within it. */
@@ -301,12 +318,13 @@ export class Scars extends GroundMarks {
     air: AirUniforms,
     terrain: () => Terrain,
     sceneDepth: Texture,
+    fog?: FogUniforms,
   ) {
-    super(most, air, terrain, SCAR_GRID, 5.5);
+    super(most, air, terrain, SCAR_GRID, 5.5, fog);
     this.laid = new Float32Array(most * 4);
     const material = this.mesh.material.clone();
-    material.defines = { BARES: '' };
-    material.uniforms = { ...air, sceneDepth: { value: sceneDepth }, canvas: { value: new Vector2(1, 1) } };
+    material.defines = { ...material.defines, BARES: '' };
+    material.uniforms = { ...this.mesh.material.uniforms, sceneDepth: { value: sceneDepth }, canvas: { value: new Vector2(1, 1) } };
     material.depthTest = false;
     this.bare = new Mesh(this.mesh.geometry, material);
     this.bare.frustumCulled = false;

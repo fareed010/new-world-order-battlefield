@@ -6,6 +6,7 @@ import { getMapDefinition, type MapDefinition } from '@/config/maps';
 import { isEarthMapId } from '@/config/maps/catalog';
 import type { Frame, ModuleContext, RayHit, Terrain } from '../contract';
 import { breathe, offThread } from '../offthread';
+import type { FogUniforms } from '../outOfSight';
 import { climateOf } from './climate';
 import { crestAt } from './rock';
 import { Crags } from './crags';
@@ -74,6 +75,7 @@ class Battlefield implements Terrain {
   readonly object = new Group();
   readonly waterLevel = WATER_LEVEL;
   readonly picture?: Texture;
+  readonly fog: FogUniforms;
   readonly dryness: number;
 
   constructor(
@@ -81,6 +83,7 @@ class Battlefield implements Terrain {
     private readonly parts: Parts,
   ) {
     const { ground, water, hinterland, tracks, flora, crags, stones, ore, litter, furniture } = parts;
+    this.fog = parts.shared;
     this.dryness = climateOf(ctx.mapId).dry;
     if (parts.shared.uCharted.value) this.picture = parts.shared.uMacro.value;
     this.object.add(ground.object, water.object, hinterland.object, tracks.object, flora.object, crags.object, stones.object, ore.object, furniture.object);

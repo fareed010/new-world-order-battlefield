@@ -117,7 +117,7 @@ export class Stage {
     this.shimmer = this.soft && !this.calm ? new Shimmer(ctx.camera, ctx.sceneDepth) : null;
     this.particles = new Particles(PARTICLES[quality], this.air, this.sight);
     this.marks = new GroundMarks(quality === 'low' ? 48 : 96, this.air, terrain);
-    this.scars = new Scars(quality === 'low' ? 120 : 420, this.air, terrain, ctx.sceneDepth);
+    this.scars = new Scars(quality === 'low' ? 120 : 420, this.air, terrain, ctx.sceneDepth, ctx.terrain.fog);
     this.tracks = new TrackMarks(quality === 'low' ? 1024 : 4096, this.air, terrain);
     this.beams = new Beams(24, this.air);
     this.bodies = new Bodies((x, z) => this.ground(x, z));
