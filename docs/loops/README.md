@@ -1,6 +1,6 @@
-# Loops 1-132: what was done, how it scored, what is still weak
+# Loops 1-162: what was done, how it scored, what is still weak
 
-Written at the end of loop 100, 2026-12-23, and carried on to loop 120, 2026-12-26, and to loop 132, 2026-12-27. A loop is one piece of work with a written task, done by an AI agent and
+Written at the end of loop 100, 2026-12-23, and carried on to loop 120, 2026-12-26, to loop 132, 2026-12-27, and to loop 162, 2026-12-28. A loop is one piece of work with a written task, done by an AI agent and
 committed with proof. The tasks are in the numbered files beside this one; the rules they shared are in
 [00-contract.md](00-contract.md). What each loop did is taken from its commits; the branch `feat/globe-3d` holds them all.
 
@@ -164,6 +164,15 @@ they were worked on afterwards, and nobody has scored the mode since.
 | 129 | Side and chair from the main menu; a screen for every chair with the best next step; a report that says why it ended |
 | 130 | All of it joined and balanced over whole matches; a test with three browsers |
 | 131-132 | Three rounds of blind review and repair: "World Crisis: three reviews" below |
+| 133-137 | The relay says goodbye before it restarts and holds 8,000 sockets; security and cache headers; a link preview |
+| 138, 147, 148, 158 | World Crisis on a phone: cabinet, choosing a target, orders, eight chairs at 360 px |
+| 139-142, 149-151, 156 | Loading: no long freeze at the start, no black battlefield on a slow line, half-size pictures for phones |
+| 143 | A battle against bots goes on after a reload |
+| 144, 146, 157 | Menu and lobby: scrolling leaves the sound alone, Enter confirms, a word for those without JavaScript |
+| 145 | The screenshot tool can be a phone |
+| 152, 153, 155 | World Crisis in plain words: a report that adds up, whose aim is what, send before you buy |
+| 154 | Pause and menu over the globe, no rings that look like targets |
+| 159-162 | Orders in plain words, waits with their time, a first drive that does not end in a brook |
 
 ## Loop 100: the majors of the last review
 
@@ -332,6 +341,28 @@ Four reviewers a round: a newcomer, a player who knows strategy games, an art di
   ([release checklist](../release-checklist.md)).
 
 ## The final runs
+
+### After loop 162
+
+On 2026-12-28. Protocol 46, simulation 110 and the content hash are those of loop 132: these loops changed no rule of the game.
+
+| Measured | Before | After |
+|---|---|---|
+| Longest freeze at the start of World Crisis | 1,364 and 1,408 ms | 315 and 308 ms |
+| Ground pictures on a phone | 3.5 MB | 910 KB |
+| Pictures of buildings on a phone | 1.4 MB | 324 KB |
+| A phone at 1.6 Mbit/s: what the cover lifts on | after 25 s, at least 12 s of black | after 31 s, the globe and the battlefield |
+| Warning of water ahead of the buggy | 0.7 s after it stood | 1.1 to 2.1 s before |
+
+| Run | Result |
+|---|---|
+| `npm run check:all` | 159 of 159 parts pass |
+| `npm run test:corners`, `npm run test:crisis` | Pass: small screens in 143 s, World Crisis with three browsers in 59 s, 11 state hashes compared |
+| `npm run test:online3d` | Pass, 10 state hashes compared (waited for its browser slot, so its 424 s say nothing about speed) |
+| `npm run test:long` | Pass: 15 minutes, never under 59 frames a second |
+| `npm run build` | Succeeds |
+
+Not played by people yet: scripts and agents looked at all of this. The owner's browser is the next judge.
 
 ### After loop 132
 
