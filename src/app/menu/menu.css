@@ -1067,6 +1067,8 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   height: 100%;
   opacity: 0;
   cursor: pointer;
+  /* A finger that goes up or down scrolls the page and leaves the level as it was. */
+  touch-action: pan-y;
 }
 .menu-option-says {
   width: 58px;

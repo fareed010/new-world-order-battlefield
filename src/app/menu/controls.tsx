@@ -1,7 +1,7 @@
 'use client';
 
 /** The menus' controls: rows over the full width that light up as one, with their value at the right. */
-import { useId, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { useId, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 
 /** One of a few in a row: left and right change it, and so does a press. */
 export function Choice<T>({ id, label, note, value, options, onChange }: { id?: string; label: string; note?: ReactNode; value: T; options: readonly { value: T; label: string }[]; onChange: (v: T) => void }) {
@@ -63,6 +63,7 @@ export function Level({ id, label, note, value, off, onChange, onOff }: { id?: s
   const auto = useId();
   const own = id ?? auto;
   const says = off ? 'Off' : `${value}%`;
+  const before = useRef(value);
   return (
     <div className="menu-option">
       <span className="menu-option-name">
@@ -79,6 +80,9 @@ export function Level({ id, label, note, value, off, onChange, onOff }: { id?: s
           value={value}
           aria-valuetext={says}
           aria-describedby={note ? `${own}-note` : undefined}
+          // The level jumps to where a finger lands. When the finger turns out to scroll the page, it goes back.
+          onPointerDown={() => (before.current = value)}
+          onPointerCancel={() => onChange(before.current)}
           onChange={(e) => onChange(Number(e.target.value))}
           onKeyDown={(e) => {
             if (e.key !== 'Enter' && e.key !== ' ') return;

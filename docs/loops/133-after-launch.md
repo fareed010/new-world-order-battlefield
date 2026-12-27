@@ -58,3 +58,6 @@ one second away: the page opens 0.12 s after the press, and nothing is asked for
 Prompt: reload the page eight minutes into a battle against bots, and it starts again at 0:00 without a word. A phone does the same by itself when it puts a tab away. The game is deterministic: keep what the player ordered, and play it again
 up to the same moment, as an online battle does. Prove that the state is the same, that the battle goes on from there, and that a second reload works too; in a battle and in World Crisis. In the browser: three strikes ordered at ticks 63,
 113 and 164, reloaded at 216, all three there afterwards.
+
+### 144 Scrolling the settings leaves the volume alone
+Prompt: on a phone a finger that scrolls the settings from a sound's bar changes that sound (Voice from 90 to 60). Up and down scrolls and leaves the level as it was; sideways still sets it. Seen both ways with `--touch`.
