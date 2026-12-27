@@ -84,3 +84,6 @@ Prompt: in third person soldiers seem to hover, with a gap between boots and sha
 
 ### 231 Craters go into the fog
 Prompt: shell craters keep full sunlight where the ground is out of sight, and glow like sunflowers. Ground and marks take their fog from one place.
+
+### 232 Fields are not tin roofs
+Prompt: fields out of sight are pale stripes, brighter than all around them. Their rows lose most of their contrast there.

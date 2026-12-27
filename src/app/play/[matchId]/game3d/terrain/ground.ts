@@ -534,13 +534,16 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           // Fields: rows of a crop, and the wheel marks of whoever tends them.
           float tilled = smoothstep(0.05, 0.13, use.g + (patches - 0.5) * 0.08) * (1.0 - bare) * (1.0 - dug);
           float paddy = 0.0;
+          float faded = 0.0;
           if (tilled > 0.0) {
             int crop = int(use.b * 7.97);
             float turn = use.a * PI;
             vec2 over = vec2(-sin(turn), cos(turn));
             float across = dot(P, over) + (vnoise(P * 1.3) - 0.5) * 0.03;
             float spacing = crop == 2 ? 0.11 : 0.15;
-            float fine = smoothstep(0.55, 0.16, fwidth(across) / spacing);
+            // Out of sight and from above only its colour is left: pale rows without it are a sheet of corrugated iron.
+            faded = tilled * (1.0 - uAtEyeLevel) * (1.0 - uMapped) * (1.0 - smoothstep(0.55, 0.95, tileInfo.r));
+            float fine = smoothstep(0.55, 0.16, fwidth(across) / spacing) * (1.0 - 0.85 * faded);
             float phase = across / spacing * 6.2832;
             float ridge = mix(0.5, 0.5 + 0.5 * cos(phase), fine);
             float lane = abs(abs(fract(across / 1.05) - 0.5) * 1.05 - 0.075);
@@ -688,6 +691,8 @@ function groundMaterial(field: Heightfield, climate: Climate, shared: SharedUnif
           // Where sight ends the shade is ragged, as over the sea.
           float veil = uMapped * (vnoise(P * 0.55) - 0.5) * 0.3 + uMapped * (vnoise(P * 1.9) - 0.5) * 0.16;
           float seenHere = tileInfo.r + veil * smoothstep(0.5, 0.62, tileInfo.r) * smoothstep(1.0, 0.88, tileInfo.r);
+          // The fog takes most of a colour: a field brings more of it, and less light, so that it stays a field.
+          if (faded > 0.0) outgoingLight = mix(outgoingLight, max(mix(vec3(dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722))), outgoingLight, 2.2) * 0.6, 0.0), faded);
           outgoingLight = fogOfWar(foreign(outgoingLight, P), seenHere, P);
           @
         `,
