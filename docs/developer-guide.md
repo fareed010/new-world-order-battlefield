@@ -158,6 +158,9 @@ Before every commit `.githooks/pre-commit` runs `npm run check:commit`: the file
 ten seconds, so a file left out or a line of somebody's unfinished work does not reach the branch. `npm install` sets the hook up.
 GitHub runs `check:all` and the build on every push (`.github/workflows/check.yml`).
 
+`npm run check:for` names which of the reports and browser tests below the changed files need (`scripts/checksFor.ts`), and with `-- --run` runs the short ones.
+Claude Code finds its skills and agents for this project in `.claude/`: `/fix`, `/feature`, `/faster`, `/balance`, `/work`, `/verify` and `/break-it`.
+
 The reports and browser tests below are not part of these. The browser tests (`test:online3d`, `test:crisis`, `test:soak`, `test:long`, `test:corners`, `test:sound`, `test:war-sound`, and the reports `test:play` and
 `test:fight`) need Chrome, and start the dev server when it is not running.
 

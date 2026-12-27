@@ -33,6 +33,10 @@ A web-based multiplayer Real-Time Strategy (RTS) game inspired by Command & Conq
 - `npm run check:all` - Typecheck, lint, engine and relay checks in parallel (about a minute). Run before every commit.
 - `npm run check:commit` - Typechecks what is staged, by itself. Runs before every commit (`.githooks/pre-commit`, set up by `npm install`).
 
+# How to work here
+
+Work follows pstack. Start with the skill that fits, before the first edit: `fix`, `feature`, `faster`, `balance`, or `work` for everything else. `verify` proves it before each commit, and `break-it` attacks it. Agents: `builder` writes, `playtester` plays, `breaker` attacks. They live in `.claude/`; `npm run check:for` names the tests a change needs.
+
 # Rules and what enforces them
 
 A rule that nothing enforces gets broken. When a mistake comes back, or somebody corrects you: fix it, then make it impossible (architecture, then types, then lint or a check, then a test), prove the new check on the old mistake, and add a line here. Take a line out once its mistake cannot happen.
@@ -47,5 +51,6 @@ A rule that nothing enforces gets broken. When a mistake comes back, or somebody
 | The simulation is the same everywhere: no `Math.random`, no rounding that differs, no clock, no page, no nation by name | ESLint for `src/engine`, `src/shared`, `src/config` (`eslint.config.mjs`); `src/engine/__checks__/determinism.ts` |
 | A 3D module imports three, its own folder and the shared files, never another module | `src/app/play/[matchId]/game3d/__checks__/imports.ts` |
 | A change of the simulation or the messages raises `SIM_VERSION` or `PROTOCOL_VERSION` | The golden baseline and the content hash in `determinism.ts`; `scripts/releaseChecks.ts` |
+| A new page, browser test or report gets its place in the skills, and they name only what exists | `scripts/__checks__/agentKit.ts` |
 | No exception to these ESLint rules without a reason, an end date and a person's approval, on the line itself: `-- reason; until 2027-01-31, approved by NAME` | `scripts/__checks__/ruleTable.ts` |
 | No unit positions, health or ticks in React state | Nothing yet: judge it yourself |

@@ -1,0 +1,25 @@
+# Menu and pages
+
+The first thing a player sees: a living 3D scene, one big choice, and the pages behind it.
+
+## Sub-features
+
+- `menu-start`: the title waits for any key, then shows the ways to play.
+- `menu-pages`: multiplayer, matches, profile and settings.
+
+## How to get to it (user POV)
+
+- Open `/` and press any key. Add `#crisis` or `#multiplayer` to open that panel at once.
+- `/play`, `/matches`, `/profile` and `/settings` also open on their own.
+
+## Driving it with shot
+
+- **Start.** `npm run shot -- / OUT.png --do=key:Enter --do='see:Quick battle'`. The list of ways to play is there.
+- **Phone.** The same with `--size=390x844`. Nothing is cut off.
+- **Pages.** `npm run shot -- /play OUT.png`, and so on. No console errors.
+- **The scene alone.** `npm run shot -- '/menu/scene?nation=usa&posed=1' OUT.png`.
+
+## Gotchas
+
+- Sound is off until the player turns it on.
+- Without a relay, `/matches` and `/play` say that nobody can be reached. That is right.
