@@ -1,6 +1,6 @@
 /**
  * Fetches a battle before it is asked for: while Home is being read, the battle's code and the land it will
- * be fought on come in, so that Play vs AI falls straight to the ground. A phone gets the code alone, and the
+ * be fought on come in and are surveyed, so that Play vs AI falls straight to the ground. A phone gets the code alone, and the
  * rest once a battle's item or panel is touched: many only look, and pay for what comes. Framework-free.
  */
 import type { MapId } from '@/config/maps/catalog';
@@ -11,6 +11,10 @@ import { earthQuality } from './stage';
 const SETTLED_MS = 1500;
 /** A touch that opens another battle's panel has changed the land by then. */
 const TOUCH_MS = 300;
+/** A survey of the land stays this long after the menu that asked for it: a battle takes it within seconds. */
+const KEEP_MS = 60_000;
+/** Below this much memory (GB, where the browser says) the land is surveyed when the battle asks for it. */
+const LEAST_GB = 4;
 /** What a player touches who is about to fight on the land that is known here. Quick battle starts at once and fetches for itself. */
 const BATTLE = '[data-item="crisis"], [data-item="nation"], [data-panel="crisis"], [data-panel="nation"], [data-panel="battlefield"]';
 const LAND = ['height.png', 'albedo.webp', 'around.png', 'around.webp'];
@@ -22,7 +26,8 @@ let code: Promise<unknown> | null = null;
 let pictures: Promise<unknown> | null = null;
 /** On a phone: a battle has been touched. */
 let wanted = false;
-const lands = new Set<MapId>();
+/** Their files, on the way or in the browser's cache. */
+const lands = new Map<MapId, Promise<unknown>>();
 /** The one land on its way. Another one asked for takes its place on the line. */
 let coming: { mapId: MapId; stop: AbortController } | null = null;
 
@@ -36,15 +41,41 @@ const fetchPictures = (quality: Quality) =>
     import('@/app/play/[matchId]/game3d/terrain/shading').then((m) => fetchAhead(m.landPictures(m.landSize(quality)))),
   ]);
 
+const onPhone = () => window.matchMedia('(pointer: coarse)').matches;
+const terrain = () => import('@/app/play/[matchId]/game3d/terrain');
+/** The land to survey; null when none is likely to be fought on soon. */
+let likely: MapId | null = null;
+let leaving: ReturnType<typeof setTimeout> | undefined;
+
+function forget(): void {
+  likely = null;
+  if (code) void terrain().then((m) => likely === null && m.forgetSurvey(), () => {});
+}
+
+/** A phone that is put away wants its memory back. */
+const away = () => {
+  if (document.hidden) forget();
+};
+
+async function surveyLand(mapId: MapId): Promise<void> {
+  if (((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? LEAST_GB) < LEAST_GB) return;
+  if (onPhone()) document.addEventListener('visibilitychange', away);
+  const m = await terrain();
+  if (likely === mapId) m.surveyAhead(mapId);
+}
+
 async function warm(mapId: MapId, quality: Quality): Promise<void> {
   code ??= fetchCode();
   pictures ??= fetchPictures(quality);
   if (!lands.has(mapId)) {
-    lands.add(mapId);
     const mine = (coming = { mapId, stop: new AbortController() });
-    await fetchAhead(LAND.map((file) => `/geo/maps/${mapId}/${file}`), mine.stop.signal);
-    if (coming === mine) coming = null;
+    const files = fetchAhead(LAND.map((file) => `/geo/maps/${mapId}/${file}`), mine.stop.signal).then(() => {
+      if (coming === mine) coming = null;
+    });
+    lands.set(mapId, files);
   }
+  await lands.get(mapId);
+  await surveyLand(mapId);
   await Promise.all([code, pictures]);
 }
 
@@ -57,7 +88,12 @@ export function warmBattle(mapId: MapId): () => void {
     lands.delete(coming.mapId);
     coming = null;
   }
+  clearTimeout(leaving);
+  const leave = () => {
+    leaving = setTimeout(forget, KEEP_MS);
+  };
   const all = () => {
+    likely = mapId;
     warm(mapId, quality).catch((e: unknown) => {
       if (e instanceof DOMException && e.name === 'AbortError') return;
       // The battle loads what is missing, and says so when it cannot.
@@ -65,9 +101,12 @@ export function warmBattle(mapId: MapId): () => void {
       lands.delete(mapId);
     });
   };
-  if (wanted || !window.matchMedia('(pointer: coarse)').matches) {
+  if (wanted || !onPhone()) {
     const timer = setTimeout(all, SETTLED_MS);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      leave();
+    };
   }
   let timer = setTimeout(() => {
     code ??= fetchCode();
@@ -82,6 +121,7 @@ export function warmBattle(mapId: MapId): () => void {
   document.addEventListener('pointerdown', touched, { capture: true, passive: true });
   return () => {
     clearTimeout(timer);
+    leave();
     document.removeEventListener('pointerdown', touched, true);
   };
 }

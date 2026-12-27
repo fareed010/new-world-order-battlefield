@@ -32,18 +32,24 @@ export async function inSlices<T>(items: Iterable<T>, work: (item: T) => void, s
   }
 }
 
-/** One job for a worker of its own. Where workers are not to be had, `here` does the same work on the page. */
-export function offThread<Job, Result>(start: () => Worker, job: Job, here: (job: Job) => Result | Promise<Result>): Promise<Result> {
+/** One job for a worker of its own, which ends with it, or when it is called off. */
+export function inWorker<Job, Result>(start: () => Worker, job: Job, stop?: AbortSignal): Promise<Result> {
   return new Promise<Result>((resolve, reject) => {
     const worker = start();
     const done = (settle: () => void) => {
       worker.terminate();
       settle();
     };
+    stop?.addEventListener('abort', () => done(() => reject(stop.reason)), { once: true });
     worker.onmessage = (e: MessageEvent<{ result: Result } | { error: unknown }>) => done(() => ('error' in e.data ? reject(e.data.error) : resolve(e.data.result)));
     worker.onerror = (e) => done(() => reject(new Error(e.message || 'the worker did not start')));
     worker.postMessage(job);
-  }).catch((e) => {
+  });
+}
+
+/** The same, for work that has to be done: where workers are not to be had, `here` does it on the page. */
+export function offThread<Job, Result>(start: () => Worker, job: Job, here: (job: Job) => Result | Promise<Result>): Promise<Result> {
+  return inWorker<Job, Result>(start, job).catch((e) => {
     console.error('[world3d] loading on the page instead of in a worker:', e);
     return here(job);
   });

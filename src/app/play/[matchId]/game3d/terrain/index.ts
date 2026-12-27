@@ -5,6 +5,7 @@ import { SUBTILES_PER_TILE } from '@/engine';
 import type { Frame, ModuleContext, RayHit, Terrain } from '../contract';
 import { breathe, offThread } from '../offthread';
 import type { FogUniforms } from '../outOfSight';
+import { surveyWorker, takeSurvey } from './ahead';
 import { climateOf } from './climate';
 import { crestAt } from './rock';
 import { Crags } from './crags';
@@ -231,13 +232,15 @@ class Battlefield implements Terrain {
   }
 }
 
+export { forgetSurvey, surveyAhead } from './ahead';
+
 export async function create(ctx: ModuleContext): Promise<Terrain> {
   const { state, mapId, quality } = ctx;
   const anisotropy = ctx.renderer.capabilities.getMaxAnisotropy();
   const job = surveyJob(mapId, state);
   const { climate, living, seed } = job;
   const [ground, detail, atlas] = await Promise.all([
-    offThread(() => new Worker(new URL('./survey.worker.ts', import.meta.url), { type: 'module' }), job, survey),
+    takeSurvey(job).then((ground) => ground ?? offThread(surveyWorker, job, survey)),
     loadDetail(quality, anisotropy),
     loadFoliage(anisotropy, quality),
   ]);

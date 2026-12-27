@@ -264,3 +264,6 @@ Prompt: when a base fades into the fog its worn ground is rebuilt in every frame
 
 ### 240 World Crisis does not freeze at the start
 Prompt: as the loading screen lifts the picture stands still for up to a second, on a slow phone for four. The bases of both sides are levelled before that; what is built later is carved beside the game. No long task is left on a desktop.
+
+### 241 The ground is ready before the battle
+Prompt: World Crisis takes 5.9 seconds to its first picture. The land of the likely battle is surveyed while the player reads the menu, one at a time and never where memory is short: 2.7 seconds, on a slowed phone 6.2 instead of 8.8.
