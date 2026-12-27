@@ -101,8 +101,8 @@ export interface CrisisHud {
   purse: string;
   treasury: string | null;
   cards: CardHud[];
-  /** `wait`: nothing to order, only what the chair waits for. */
-  next: { text: string; wait: boolean } | null;
+  /** `wait`: nothing to order, only what the chair waits for. `look`: its list is not open yet. */
+  next: { text: string; wait: boolean; look: boolean } | null;
   /** What the armed card asks for and what its place would mean. */
   armed: { label: string; ask: string; lines: { text: string; bad?: boolean }[]; count: number | null; most: number; withOne: { text: string; on: boolean } | null; /** A place is chosen where the order can be given. */ aimed: boolean } | null;
   incoming: { id: number; what: string; place: string; seconds: number; at: TilePos }[];
@@ -248,6 +248,13 @@ export class CrisisDesk {
     if (s?.wait) this.host.notice(`Nothing to order this second. ${s.text}`);
     else if (s) this.run(s.act);
     else this.host.notice('Nothing needs you this second: watch the front');
+  }
+
+  /** The list that belongs to what the chair waits for. */
+  lookNext(): void {
+    const c = this.now();
+    const act = c && this.steady.next(c)?.act;
+    if (act?.do === 'panel' && act.panel !== this.panel) this.run(act);
   }
 
   private readonly steady = new SteadyStep();
@@ -775,7 +782,7 @@ export class CrisisDesk {
         const price = priceOf(c, card);
         return { id: card.id, label: card.label, picture: card.picture, cost: price === null ? null : money(price), line: card.line(c), off: card.off(c) !== null, armed: this.armed?.id === card.id, next: next?.card === card.id };
       }),
-      next: next && { text: next.text, wait: next.wait === true },
+      next: next && { text: next.text, wait: next.wait === true, look: next.wait === true && next.act.do === 'panel' && next.act.panel !== this.panel },
       armed: this.armedHud(c),
       incoming: this.strikes(c, false, 3),
       outgoing: this.outgoing(c),

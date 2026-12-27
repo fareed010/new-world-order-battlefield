@@ -276,3 +276,6 @@ Prompt: the globe's finest pictures lie in the graphics card's memory through th
 
 ### 245 The figures' font belongs to the battle
 Prompt: the menu loads 99 KB of a font that only a battle shows. It comes with the press on Play.
+
+### 204 A President who waits knows for what
+Prompt: with nothing to order the President reads "Hypersonic: ready in 6:12". Say what the war aim still takes, with a button that shows its list.

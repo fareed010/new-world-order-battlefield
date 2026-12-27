@@ -22,13 +22,14 @@ function CabinetStrip({ crisis, onOpen, touch }: { crisis: CrisisHud; onOpen: ()
   );
 }
 
-/** The one best next step, whole: its price and what it costs are at its end. What the chair only waits for is no button. */
-export function NextLine({ next, touch, className = 'w-full', k = 'Z', onPress }: { next: NonNullable<CrisisHud['next']>; touch: boolean; className?: string; k?: string; onPress: () => void }) {
+/** The one best next step, whole: its price and what it costs are at its end. What the chair only waits for is no button, but its list is one press away. */
+export function NextLine({ next, touch, className = 'w-full', k = 'Z', onPress, onLook }: { next: NonNullable<CrisisHud['next']>; touch: boolean; className?: string; k?: string; onPress: () => void; onLook?: () => void }) {
   if (next.wait)
     return (
-      <p role="status" className={`hud-note flex items-center ${touch ? 'min-h-11' : 'min-h-9'} ${className}`}>
-        <HudFact className="line-clamp-2">{next.text}</HudFact>
-      </p>
+      <div role="status" className={`hud-note flex items-center gap-2 ${touch ? 'min-h-11' : 'min-h-9'} ${className}`}>
+        <HudFact className="line-clamp-2 min-w-0 flex-1">{next.text}</HudFact>
+        {next.look && onLook && <HudButton label="Look" className={`pointer-events-auto shrink-0 ${touch ? 'h-11' : 'h-7'}`} onClick={onLook} />}
+      </div>
     );
   return <HudButton icon="play" label={next.text} k={k || undefined} tone="go" wrap className={`pointer-events-auto justify-start text-left ${touch ? 'h-auto min-h-11' : 'h-auto min-h-9'} py-1.5 ${className}`} onClick={onPress} />;
 }
@@ -111,7 +112,7 @@ export function ChairStep({ crisis, desk, onChange }: { crisis: CrisisHud; desk:
         <ChairSeal chair={crisis.chair} size={18} className="text-[var(--cta)]" />
         <HudLabel>{CHAIR_SHORT[crisis.chair]}</HudLabel>
       </span>
-      <NextLine next={crisis.next} touch className="min-w-0 flex-1" onPress={() => desk.doNext()} />
+      <NextLine next={crisis.next} touch className="min-w-0 flex-1" onPress={() => desk.doNext()} onLook={() => desk.lookNext()} />
     </div>
   );
 }
@@ -167,7 +168,7 @@ export default function ChairDeck({ crisis, desk, touch, narrow = false, aside =
             ))}
           </div>
         )}
-        {crisis.next && !aside && <NextLine next={crisis.next} touch={touch} onPress={() => desk.doNext()} />}
+        {crisis.next && !aside && <NextLine next={crisis.next} touch={touch} onPress={() => desk.doNext()} onLook={() => desk.lookNext()} />}
         <div className={`grid gap-1 ${aside ? `grid-cols-2 ${chairs > 1 ? '[@media(max-height:385px)]:grid-cols-3' : ''}` : narrow ? 'grid-cols-3 short:grid-flow-col short:grid-cols-none short:auto-cols-fr' : 'grid-flow-col auto-cols-fr'}`}>
           {crisis.cards.map((card, i) => (
             <button

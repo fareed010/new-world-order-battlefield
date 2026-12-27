@@ -238,6 +238,35 @@ check(movedShares([25, 25, 25, 25, 0, 0], 0, 1) === null && movedShares([20, 20,
   for (const a of AIM_IDS) check(aimNow(at(4_000, 1), a).short.length <= 13 && !/undefined/.test(aimNow(at(4_000, 1), a).full), `the state of ${a}`);
 }
 
+// While nothing is to be ordered the line says what comes back in a moment, or else what the war aim takes, with its list one press away.
+{
+  const t = table(0, CHAIR_PRESIDENT);
+  t.run(40);
+  const idle = (chair: number, readyIn: number, hosts: number) => {
+    const c = { ...t.crisis(), chair };
+    const states = c.view.states.map((s, i) => ({ ...s, grant: [i < hosts ? 3 : 0, 0], standing: [i < hosts ? 100 : -100, 0], pact: [true, true], envoyAt: -1, endsAt: [-1, -1] }));
+    return { ...c, foes: [], own: [], sim: Object.assign(Object.create(c.sim), { theatreRefusal: () => 'No', askRefusal: () => 'No' }), view: { ...c.view, tick: 5_000, treasury: 0, purses: c.view.purses.map(() => 0), states, deals: [], offer: null, foeAim: null, contacts: [], requests: [], flights: [], aim: { id: 'coalition', progress: 0 }, aimSetAt: 4_900, opAt: c.view.opAt.map(() => 5_000 + readyIn), hyperReadyAt: 5_000 + readyIn } } as never;
+  };
+  const far = nextStep(idle(CHAIR_PRESIDENT, 7_440, 3));
+  check(far?.text === 'Coalition: 2 more neighbours' && far.wait && far.act.do === 'panel' && far.act.panel === 'aims', `the President waits for: ${far?.text}`);
+  check(nextStep(idle(CHAIR_PRESIDENT, 7_440, 4))?.text === 'Coalition: 1 more neighbour', `and with one missing: ${nextStep(idle(CHAIR_PRESIDENT, 7_440, 4))?.text}`);
+  check(nextStep(idle(CHAIR_PRESIDENT, 300, 3))?.text === 'Hypersonic: ready in 0:15', `what is back in a moment: ${nextStep(idle(CHAIR_PRESIDENT, 300, 3))?.text}`);
+  check(nextStep(idle(CHAIR_FINANCE, 440, 3))?.text === 'Coalition: 2 more neighbours' && /^Convoy: again in 1\d s$/.test(nextStep(idle(CHAIR_FINANCE, 300, 3))?.text ?? ''), `Finance waits for: ${nextStep(idle(CHAIR_FINANCE, 440, 3))?.text}`);
+  let looked = 0;
+  for (let i = 0; i < 80 && !looked; i++) {
+    t.run(40);
+    const next = t.desk.hud()!.next;
+    if (next?.wait && next.look) {
+      t.desk.lookNext();
+      check(t.desk.openPanel !== null && !t.desk.hud()!.next?.look, `"${next.text}": its list opens`);
+      t.desk.lookNext();
+      check(t.desk.openPanel !== null, 'and a second press does not close it');
+      looked++;
+    } else t.desk.doNext();
+  }
+  check(looked > 0, 'a President has nothing to wait for in two minutes');
+}
+
 // What became of an own strike.
 {
   const c = table(1, CHAIR_AIR).crisis();

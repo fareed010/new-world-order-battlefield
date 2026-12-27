@@ -338,7 +338,7 @@ minute 3, and at half way the enemy is told. The line at the top says what it st
 | Push them out (Iran) | they have the bases of three neighbours at most for three minutes |
 
 **The eight chairs.** You see at most six cards of your chair, and one lit line with the best next step: **Z** or a press does it. A line in
-grey only says what you wait for. Whatever a chair does not hold, a bot does; you can take its chair or give yours back at any time (**B**).
+grey only says what you wait for, or what your war aim still takes, and **Look** opens its list. Whatever a chair does not hold, a bot does; you can take its chair or give yours back at any time (**B**).
 
 | Chair | What it does | Cards |
 |---|---|---|

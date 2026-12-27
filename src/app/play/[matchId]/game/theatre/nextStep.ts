@@ -25,7 +25,8 @@ import { Mulberry32 } from '@/engine/prng';
 import type { FlightView } from '@/engine/theatre/view';
 import { harmTo, planAttack } from './preview';
 import { FLIGHT_WORDS, countOf, defendersAt, distance, foeWords, isDown, launchers, middleOf, money, nameOf, placeName, purseOf, ready, refusal, share, tileOf, withThe, type Crisis, type Foe } from './view';
-import { ASK_WORDS } from './words';
+import { ASK_WORDS, aimWords } from './words';
+import { aimNow } from './aimNow';
 import { counters, dealTerms, dealTitle, describe, fitShips, march, wishStep, wishes, type Wish } from './advice';
 
 export interface NextStep {
@@ -642,14 +643,18 @@ function saving(c: Crisis, goal: string | null): NextStep | null {
   return wait(`Saving for ${wish.card.label.toLowerCase()}: ${money(purse)} of ${money(wish.price)}`, FIRST_PANEL[c.chair], wish.card.id);
 }
 
-/** Nothing to order and nothing to save for: what stands in the way, in the words of the chair's first card. */
-function held(c: Crisis): NextStep | null {
+/** What comes back later than this is nothing to wait for with open eyes. */
+const SOON_S = 20;
+/** Nothing to order and nothing to save for: what is back in a moment, or else what the war aim still takes. */
+function held(c: Crisis): NextStep {
   for (const card of CHAIR_DECKS[c.chair] ?? []) {
     const why = card.off(c);
-    if (why) return wait(`${card.label}: ${why[0].toLowerCase()}${why.slice(1)}`, FIRST_PANEL[c.chair]);
+    if (why && (card.back?.(c) ?? 0) <= SOON_S) return wait(`${card.label}: ${why[0].toLowerCase()}${why.slice(1)}`, FIRST_PANEL[c.chair]);
   }
-  return null;
+  const aim = c.view.aim?.id;
+  return wait(aim ? `${capital(aimWords(c.view.def.sides[c.side], aim).short)}: ${aimNow(c, aim).need}` : 'No war aim is chosen yet', 'aims');
 }
+const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 const STEPS: Readonly<Record<number, (c: Crisis, hold: Aimed | null, goal: string | null) => NextStep | null>> = {
   [CHAIR_PRESIDENT]: president,

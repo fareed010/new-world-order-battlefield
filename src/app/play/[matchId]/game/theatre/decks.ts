@@ -55,6 +55,8 @@ export interface CrisisCard {
   line(c: Crisis): string;
   /** Why it cannot be used now, or null. */
   off(c: Crisis): string | null;
+  /** Seconds until it can be used again, for a card that is off for a time of its own. */
+  back?(c: Crisis): number;
   press(c: Crisis): Act;
   /** For a card that wants a place. */
   aim?: Aim;
@@ -312,6 +314,7 @@ function op(id: OpId, label: string, text: string, target: { ask: string; radius
     picture: id === 'spot' ? 'watch' : id,
     cost: everyTicks ? null : cost,
     line: (c) => card.off(c) ?? text,
+    back: (c) => secondsOf(Math.max(c.view.opAt[OP_IDS.indexOf(id)], id === 'satellite' ? c.view.satelliteAt : 0) - c.view.tick),
     off(c) {
       const again = c.view.opAt[OP_IDS.indexOf(id)] - c.view.tick;
       if (again > 0) return `Again in ${secondsOf(again)} s`;
@@ -369,6 +372,7 @@ const HYPERSONIC: CrisisCard = {
     return left > 0 ? `Ready in ${clock(secondsOf(left))}` : `Ready, over ${HYPERSONIC_HITS_PCT}% hits`;
   },
   off: (c) => (c.view.hyperReadyAt > c.view.tick ? `Ready in ${clock(secondsOf(c.view.hyperReadyAt - c.view.tick))}` : null),
+  back: (c) => secondsOf(c.view.hyperReadyAt - c.view.tick),
   press: (c) => (HYPERSONIC.off(c) ? why(HYPERSONIC.off(c)!) : { do: 'arm', card: 'hypersonic' }),
   aim: {
     ask: 'Choose an enemy base',
