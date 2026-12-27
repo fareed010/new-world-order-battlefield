@@ -314,7 +314,7 @@ const show = (evs: DiplomacyEvent[]) => evs.map((e) => `${e.kind}:${e.title}`).j
   // SEAT_LEFT: Ana (now without a role) leaves.
   step([[RELAY_SEAT_ID, { type: 'SEAT_LEFT', seat: 'a1' } as unknown as GameCommand]]);
   const left = drain(va2);
-  check(left.some((e) => e.kind === 'seat_left' && e.title === 'Ana left the match' && e.body === undefined), `Ben sees Ana leave: ${show(left)}`);
+  check(left.some((e) => e.kind === 'seat_left' && e.title === 'Ana left the battle' && e.body === undefined), `Ben sees Ana leave: ${show(left)}`);
   check(sim.findSeat('a2')!.roles === (ROLE_PRESIDENT | ROLE_PREMIER | ROLE_MINING | ROLE_MILITARY), 'Ben holds every role');
 }
 

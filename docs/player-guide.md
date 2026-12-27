@@ -58,7 +58,7 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
    While it grows, **Send 7 units** (or as many as it says) sends part of it to the event on the map; they do the job and come home by themselves.
 6. **Attack.** When Field orders shows **Attack**, press it (or **E** in the command view): your army moves up from line to line,
    the last one outside the enemy's reach, then goes in together. Units you train while it gathers follow it. Before your army is
-   strong enough the line says about how many units are missing, and the button says **Attack early**. How many depends on the level: about 20 light tanks to begin with against Recruit,
+   strong enough the line says how ready it is, in percent, and the button says **Attack early**. How many depends on the level: about 20 light tanks to begin with against Recruit,
    34 against Regular, 44 against Seasoned and 52 against Ruthless; a rifleman counts for less than a tenth of one. His defences and every army of his you have
    seen raise it; what he has just lost lowers it, and so does time from minute 9 on. **Scout** sends one
    fast unit to look first. Train tanks first, then the rocket troops and artillery the orders ask for. Ride
@@ -124,7 +124,7 @@ onto ground you can see), Emergency Repair (Construction Yard; restores 40% heal
 
 **Airlift** (every nation, Construction Yard, 300 credits, 75 s): flies one armed land unit from your own land to
 explored ground outside enemy borders. While you ride, **Y** takes you and your unit back to where your last one
-fell, or to the front. A unit under fire cannot fly, and nobody lands next to an enemy in view.
+fell, or to the front. A unit under fire cannot fly (the button says what it waits for), and nobody lands next to an enemy in view.
 
 **Superweapons** need a Superweapon Site and charge for 5 min (Northern Bombardment: 6 min 15 s). Strikes and damage fields hit everything in
 the area except your allies, including your own units.
@@ -397,7 +397,9 @@ What to expect: between bots both sides win about equally often and a war lasts 
 ## 10. Controls
 
 **Settings > Graphics** has **Reduced motion** (it stills the camera, the menus and the signs in battle; at first it follows your device) and
-**Map colours** (by side: you green, allies blue, enemies red; or by player), which **C** also changes in a battle.
+**Map colours** (by side: you blue, allies teal, enemies red; or by player), which **C** also changes in a battle.
+
+**P** pauses a battle against bots on a unit too. With no fight to show, **Space** goes to an alert of the last half minute; with none it says so.
 
 Press **?** or **F1** in a battle for the Controls card. It opens on the tab for what you are doing (Command, Build, Riding or Gamepad) with
 the dozen keys you need; **Every key** there lists the rest. Touch devices get their own gestures (see *Touch* below). On desktop the setting

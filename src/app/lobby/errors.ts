@@ -66,7 +66,7 @@ const updateRequired: ErrorCopy = {
 /** KICKED with removedBy 'wait': nobody removed him, the wait of the others was over. */
 export const WAIT_OVER = {
   title: 'They went on without you',
-  body: 'The others were ready and waited a minute for you. Press Quick match when you want to play.',
+  body: 'The others were ready and waited a minute for you. Press Quick battle when you want to play.',
 };
 
 export const ERROR_COPY: Record<ErrorCode, ErrorCopy> = {
