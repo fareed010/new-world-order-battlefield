@@ -140,6 +140,8 @@ export const SONAR_TILES = 6;
 export const EXPOSED_TICKS = 160;
 /** What was seen is remembered this long. */
 export const CONTACT_TICKS = 1_800;
+/** The same for a battery or a base that was built in the course of the war. */
+export const BUILT_CONTACT_TICKS = 6_000;
 
 /** The President's strike: ready this long after the start and after each use. */
 export const HYPERSONIC_POWER_ID = 'hypersonic';

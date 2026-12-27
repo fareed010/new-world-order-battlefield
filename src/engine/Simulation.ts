@@ -465,6 +465,13 @@ export class Simulation {
             if (this.footprintError(NEUTRAL_OWNER_ID, site.x, site.y, def.footprint.w, def.footprint.h, -1, undefined, def.placement === 'water')) return null;
             return this.placeStructure({ id: NEUTRAL_OWNER_ID }, def, site.x, site.y, true);
           },
+          deliver: (side, typeId, at) => {
+            const p = this.st.players[side];
+            const def = p.techTree.units[typeId];
+            if (!def || !this.hasRoomFor(p, def)) return false;
+            this.produce(p, def, at);
+            return true;
+          },
           sail: (e, to) => {
             this.clearOrders(e);
             e.order = 'move';
@@ -1304,6 +1311,11 @@ export class Simulation {
   // -------------------------------------------------------------------------
   // Naval transports
   // -------------------------------------------------------------------------
+
+  /** Whether a transport at this tile could put its troops ashore. */
+  canLandFrom({ x, y }: TilePos): boolean {
+    return this.findFreeTileAround(x, y, 1, 1, 'ground', TRANSPORT_REACH_TILES) !== null;
+  }
 
   /** Units currently riding in this transport. */
   passengersOf(transportId: EntityId): Entity[] {

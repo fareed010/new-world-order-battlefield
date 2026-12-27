@@ -31,18 +31,18 @@ export const THEATRE_UNITS: Readonly<Record<TheatreUnitId | 'destroyer', UnitDef
   }),
   missile_boat: unit({
     id: 'missile_boat', name: 'Missile Boat', description: 'Fast, cheap attack boat. Lays mines.',
-    category: 'naval', producedBy: 'naval_yard', cost: 600, buildTimeTicks: 240, hp: 380, armor: 15, armorClass: 'light', speed: 38, sightTiles: 7,
+    category: 'naval', producedBy: 'naval_yard', cost: 500, buildTimeTicks: 240, hp: 380, armor: 15, armorClass: 'light', speed: 38, sightTiles: 7,
     weapon: { warhead: 'ap_rocket', damage: 60, rangeTiles: 7, cooldownTicks: 50, targets: ['ground'], splashTiles: 0 }, movement: 'naval', duty: CHAIR_NAVY,
   }),
   destroyer: unit({
     id: 'destroyer', name: 'Destroyer', description: 'Heavy warship with four cruise missiles and its own air defence.',
-    category: 'naval', producedBy: 'naval_yard', cost: 1700, buildTimeTicks: 520, hp: 1300, armor: 45, armorClass: 'heavy', speed: 20, sightTiles: 9,
+    category: 'naval', producedBy: 'naval_yard', cost: 1300, buildTimeTicks: 460, hp: 1300, armor: 45, armorClass: 'heavy', speed: 20, sightTiles: 9,
     weapon: { warhead: 'he_shell', damage: 90, rangeTiles: 9, cooldownTicks: 55, targets: ['ground'], splashTiles: 1 }, movement: 'naval', duty: CHAIR_NAVY,
     launches: { cruise: 4 }, airDefence: 'medium',
   }),
   submarine: unit({
     id: 'submarine', name: 'Submarine', description: 'Hidden hunter of ships, with two cruise missiles.',
-    category: 'naval', producedBy: 'naval_yard', cost: 1300, buildTimeTicks: 480, hp: 520, armor: 25, armorClass: 'heavy', speed: 17, sightTiles: 6,
+    category: 'naval', producedBy: 'naval_yard', cost: 1000, buildTimeTicks: 420, hp: 520, armor: 25, armorClass: 'heavy', speed: 17, sightTiles: 6,
     weapon: { warhead: 'ap_rocket', damage: 160, rangeTiles: 5, cooldownTicks: 90, targets: ['ground'], splashTiles: 0 }, movement: 'naval', duty: CHAIR_NAVY,
     stealth: true, naturalPrey: 'ships', launches: { cruise: 2 },
   }),
@@ -53,7 +53,7 @@ export const THEATRE_UNITS: Readonly<Record<TheatreUnitId | 'destroyer', UnitDef
   }),
   landing_group: unit({
     id: 'landing_group', name: 'Landing Group', description: 'A transport with two light tanks, two riflemen and a rocket trooper aboard.',
-    category: 'naval', producedBy: 'naval_yard', cost: 2400, buildTimeTicks: 600, hp: 550, armor: 25, armorClass: 'light', speed: 32, sightTiles: 6,
+    category: 'naval', producedBy: 'naval_yard', cost: 1800, buildTimeTicks: 600, hp: 550, armor: 25, armorClass: 'light', speed: 32, sightTiles: 6,
     weapon: null, movement: 'naval', transportCapacity: 5, duty: CHAIR_GROUND,
     carries: [{ unitTypeId: 'light_tank', count: 2 }, { unitTypeId: 'rifleman', count: 2 }, { unitTypeId: 'rocket_trooper', count: 1 }],
   }),

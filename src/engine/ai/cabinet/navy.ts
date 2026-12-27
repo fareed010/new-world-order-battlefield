@@ -3,18 +3,21 @@ import { AIM_COUNT_FROM_TICK, CHAIR_NAVY, LANE_WEIGHTS, MINES, chairIndex, price
 import type { EntityId, TilePos } from '@/shared/types';
 import type { Entity } from '../../types';
 import { loadOf } from '../../theatre/flights';
-import { asked, build, idle, near, nearest, own, seaNear, tileOf } from './field';
+import { asked, build, idle, isUp, near, nearest, own, seaNear, tileOf } from './field';
 import type { ChairContext } from './index';
 import { SAVE_TICKS, hasCarrier } from './air';
 import { flyingTo, planStrike, sendPart } from './strike';
 
-const RETREAT_PCT = 40;
+/** A ship under this goes home while it can still get there. */
+const RETREAT_PCT = 60;
 const MENDED_PCT = 90;
 /** The carrier keeps this far from launchers it knows of. */
 const CARRIER_KEEPS_TILES = 40;
 const NAVY_REST_TICKS = 700;
 const JOIN_TICKS = 200;
+/** The fleet is brought back to what the side began with before anything else is bought, and never beyond this. */
 const SHIPS_WANTED = 9;
+const MISSILES_LEAST = 2;
 const WORTH_PCT = 30;
 /** A group with this much of the strength it knows of in the lane goes in: it brings missiles, and fighters over it. */
 const RISK_PCT = 70;
@@ -22,6 +25,7 @@ const RISK_PCT = 70;
 const MINES_FROM_TICK = AIM_COUNT_FROM_TICK;
 /** Boats that go for a ship while the missiles keep it busy, and how far. */
 const PACK = 5;
+const GATHER_TILES = 12;
 const PACK_TILES = 70;
 
 export function thinkNavy(ctx: ChairContext): void {
@@ -51,9 +55,6 @@ function go(ctx: ChairContext, ships: readonly Entity[], place: Readonly<TilePos
   if (to && ships.length) ctx.issue({ type: 'MOVE', unitIds: ships.map((s) => s.id), target: to, attackMove });
 }
 
-/** Time in a lane does not count before AIM_COUNT_FROM_TICK: whoever sails at once only meets every missile of the opening there. */
-const SORTIE_FROM_TICK = AIM_COUNT_FROM_TICK - 2_400;
-
 function stations(ctx: ChairContext, ships: readonly Entity[]): void {
   const { view, plan } = ctx;
   const carrier = ships.find((s) => s.typeId === 'carrier');
@@ -68,27 +69,37 @@ function stations(ctx: ChairContext, ships: readonly Entity[]): void {
     if (escort && idle(escort) && !near(tileOf(escort), at, 8)) go(ctx, [escort], at, 4, true);
   }
   const pack = packOf(ctx, ships);
-  const group = ships.filter((s) => s !== carrier && s !== escort && !pack.includes(s));
+  // Submarines are no part of a line of battle: they wait until somebody has to be stopped.
+  const subs = ships.filter((s) => s.typeId === 'submarine' && !pack.includes(s));
+  const group = ships.filter((s) => s !== carrier && s !== escort && !pack.includes(s) && !(carrier && subs.includes(s)));
   const wish = asked(view, CHAIR_NAVY, 'hold') ?? asked(view, CHAIR_NAVY, 'cover');
   // An enemy whose war may be about the strait is met there, whatever the own aim is.
   const wanted = plan.aim === 'strait' || plan.aim === 'blockade' || plan.aim === 'foothold' || view.def.sides[1 - view.side].aims[0] === 'strait';
-  const seaAim = view.tick >= SORTIE_FROM_TICK && wanted;
+  const seaAim = view.tick >= plan.sails && wanted;
   const income = view.def.sides[view.side].exports[0]?.laneId;
   // Whose trade goes through another lane guards that one, unless the strait is what the war is about or the enemy is taking it.
   const lane = seaAim || view.foeAim?.id === 'strait' ? view.def.lanes[0] : (view.def.lanes.find((l) => l.id === income) ?? view.def.lanes[0]);
   const place = wish ?? lane;
   // Together or not at all: the group gathers before it enters a lane the enemy may hold.
   const strength = group.reduce((n, s) => n + LANE_WEIGHTS[s.typeId], 0);
-  const enemy = view.contacts.filter((c) => near(c, place, lane.radius + 4)).reduce((n, c) => n + (LANE_WEIGHTS[c.typeId] ?? 0), 0);
+  const known = view.contacts.filter((c) => near(c, place, lane.radius + 4)).reduce((n, c) => n + (LANE_WEIGHTS[c.typeId] ?? 0), 0);
+  // That a lane is closed says how much is there at least, seen or not.
+  const enemy = Math.max(known, view.lanes.find((l) => l.id === lane.id)!.forces[1 - view.side].ships);
   if (!wish && strength * 100 < enemy * RISK_PCT) {
-    // A submarine slips in where the group cannot go: while it is there nobody's clock runs.
-    const subs = group.filter((s) => s.typeId === 'submarine' && idle(s) && !near(tileOf(s), place, lane.radius - 1));
-    if (seaAim) go(ctx, subs, place, lane.radius - 2, false);
+    // A submarine slips in where the group cannot go: while it is there nobody's clock runs. That is worth a boat once his clock is known to run.
+    if (view.foeAim?.id === 'strait' && view.lanes[0].closed[view.side]) go(ctx, subs.filter((s) => idle(s) && !near(tileOf(s), place, lane.radius - 1)).slice(0, 1), place, lane.radius - 2, false);
     return;
   }
   const cleared = sweep(ctx, group, place, lane.radius);
   const late = group.filter((s) => s !== cleared && idle(s) && !near(tileOf(s), place, Math.max(3, lane.radius - 2)));
-  go(ctx, late, place, 3, true);
+  if (!late.length) return;
+  // One by one they would only feed the enemy: those that stand together go when they are strong enough with those who are there.
+  const sum = (list: readonly Entity[]) => list.reduce((n, s) => n + LANE_WEIGHTS[s.typeId], 0);
+  const there = group.filter((s) => near(tileOf(s), place, lane.radius + 4));
+  const squad = late.filter((s) => near(tileOf(s), tileOf(late[0]), GATHER_TILES));
+  if (wish || sum([...squad, ...there]) * 100 >= enemy * RISK_PCT) return go(ctx, squad, place, 3, true);
+  const port = nearest(place, own(ctx).filter((e) => (e.typeId === 'naval_base' || e.typeId === 'fleet_anchorage') && isUp(e) && !near(tileOf(e), place, lane.radius + 4)).map(tileOf));
+  if (port) go(ctx, late.filter((s) => !near(tileOf(s), port, GATHER_TILES)), port, 5, false);
 }
 
 /** A destroyer lies beside the nearest enemy minefield in the lane until it is gone. */
@@ -155,14 +166,30 @@ function mines(ctx: ChairContext, ships: readonly Entity[]): void {
   if (target) ctx.issue({ type: 'LAY_MINES', unitIds: boats.map((b) => b.id), target });
 }
 
+/** The kind of warship the side misses most of those it began with, or null while the fleet is whole. */
+export function shipWanted({ view, sim, nationId }: ChairContext, ships: readonly Entity[]): string | null {
+  if (ships.length >= SHIPS_WANTED) return null;
+  const coming = sim.state.entities.flatMap((e) => (e.ownerId === nationId ? e.productionQueue : []));
+  const began = new Map<string, number>();
+  for (const u of view.def.sides[view.side].units) if (LANE_WEIGHTS[u.typeId] && u.typeId !== 'carrier') began.set(u.typeId, (began.get(u.typeId) ?? 0) + u.count);
+  let best: string | null = null;
+  let most = 0;
+  for (const [typeId, count] of began) {
+    const have = ships.filter((s) => s.typeId === typeId).length + coming.filter((t) => t === typeId).length;
+    const missing = Math.floor(((count - have) * 100) / count);
+    if (missing > most) [best, most] = [typeId, missing];
+  }
+  return best;
+}
+
 function spend(ctx: ChairContext, ships: readonly Entity[]): void {
   const { view, sim, nationId } = ctx;
   const purse = view.purses[chairIndex(CHAIR_NAVY)];
   const { units } = sim.getPlayer(nationId).techTree;
+  const next = shipWanted(ctx, ships);
+  if (next && purse >= units[next].cost && build(ctx, next, view.def.sides[view.side].offMap ? null : view.def.lanes[0])) return;
+  // What is saved for a ship is not spent on missiles.
+  const spare = purse - (next ? units[next].cost : 0);
   const launches = ships.some((s) => s.typeId === 'destroyer' || s.typeId === 'submarine');
-  if (launches && view.stock.cruise < 4 && purse >= priceOf(view.def.sides[view.side], 'cruise') * 2) return ctx.issue({ type: 'BUY', item: 'cruise', count: 2 });
-  if (ships.length >= SHIPS_WANTED) return;
-  const next = ships.filter((s) => s.typeId === 'destroyer').length < 3 ? 'destroyer' : ships.filter((s) => s.typeId === 'submarine').length < 2 ? 'submarine' : 'missile_boat';
-  const lane = view.def.lanes[0];
-  if (purse >= units[next].cost) build(ctx, next, lane);
+  if (launches && view.stock.cruise < 4 && spare >= priceOf(view.def.sides[view.side], 'cruise') * MISSILES_LEAST) ctx.issue({ type: 'BUY', item: 'cruise', count: MISSILES_LEAST });
 }

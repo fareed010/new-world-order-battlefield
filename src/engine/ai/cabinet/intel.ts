@@ -1,5 +1,5 @@
 /** The program of Intelligence: what was asked for, guards after a spy was caught, targets for the Air Forces, neighbours, and false launchers. */
-import { CHAIR_INTEL, OPS, OPS_AT_ONCE, STANDING_MAX, chairIndex, type OpId } from '@/config/theatre';
+import { CHAIR_INTEL, LISTEN, OPS, OPS_AT_ONCE, STANDING_MAX, chairIndex, type OpId } from '@/config/theatre';
 import type { TilePos } from '@/shared/types';
 import type { TheatreOrder } from '../../theatre/Theatre';
 import { carrierAt, hasCarrier, isHunting } from './air';
@@ -21,7 +21,9 @@ const DECOYS_WANTED = 2;
 
 export function thinkIntel(ctx: ChairContext): void {
   const { view } = ctx;
-  if (view.ops.filter((o) => OPS[o.op].chair === CHAIR_INTEL).length >= OPS_AT_ONCE) return;
+  const post = listenAt(ctx);
+  if (post && may(ctx, { type: 'RUN_OP', op: 'listen', target: post })) ctx.issue({ type: 'RUN_OP', op: 'listen', target: post });
+  if (view.ops.filter((o) => OPS[o.op].chair === CHAIR_INTEL && !OPS[o.op].everyTicks).length >= OPS_AT_ONCE) return;
   const purse = view.purses[chairIndex(CHAIR_INTEL)];
   const run = (op: OpId, more: { stateId?: string; targetId?: number; target?: TilePos } = {}): boolean => {
     const order: TheatreOrder = { type: 'RUN_OP', op, ...more };
@@ -59,6 +61,19 @@ export function thinkIntel(ctx: ChairContext): void {
   if (!home.length) return;
   const at = home[ctx.rng.nextInt(home.length)];
   run('decoy', { target: { x: at.x + 5 + ctx.rng.nextInt(8), y: at.y + ctx.rng.nextInt(17) - 8 } });
+}
+
+/** Where the listening post listens: what was asked for, the strait while an enemy may hide in it, or one after another the places launchers come from. */
+function listenAt(ctx: ChairContext): TilePos | null {
+  const { view } = ctx;
+  const dark = (at: TilePos) => !view.watches.some((w) => near(w, at, w.radiusTiles - 2));
+  const lane = view.def.lanes[0];
+  const wish = asked(view, CHAIR_INTEL, 'scout');
+  const nests = view.contacts.filter((c) => c.typeId === 'missile_garrison' || c.typeId === 'naval_base' || c.typeId === 'air_base' || c.typeId === 'fleet_anchorage');
+  const turn = Math.floor(view.tick / LISTEN.ticks);
+  const list = [...(wish ? [wish] : []), ...(view.lanes[0].closed[view.side] || turn % 3 === 0 ? [lane] : []), ...nests.map((_, i) => nests[(turn + i) % nests.length])];
+  const at = list.find(dark);
+  return at ? { x: at.x, y: at.y } : null;
 }
 
 /** The state whose mind is most worth changing: one that hosts the enemy and wavers, or the one the side courts. */

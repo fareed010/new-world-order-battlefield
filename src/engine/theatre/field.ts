@@ -25,6 +25,8 @@ export interface TheatreHost {
   sell(e: Entity): void;
   /** Puts a neutral structure on its old ground, or null when something stands there. */
   restore(site: Readonly<SiteSpec>): Entity | null;
+  /** A new unit of the side at a tile, while it may have another. False when it may not. */
+  deliver(side: SideIndex, typeId: string, at: TilePos): boolean;
   /** Sends a ship to a tile. */
   sail(ship: Entity, to: TilePos): void;
   /** Circles in which the side sees everything, hidden units too. */

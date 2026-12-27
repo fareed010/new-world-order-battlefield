@@ -168,6 +168,7 @@ function checkGrowth(): void {
   for (const i of [0, 1]) {
     const waves = gulf.sides[i].reserves.map((r) => worth(i, r.stock));
     check(waves.length >= 3 && waves.every((w, k) => k === 0 || w > waves[k - 1]), `${gulf.sides[i].countryId}: every wave of reserves is larger than the last: ${waves.join(', ')}`);
+    check(gulf.sides[i].reserves.filter((r) => r.ships?.length).length >= 3, `${gulf.sides[i].countryId}: warships come with them, so that the war at sea goes on`);
   }
   check(gulf.sides[1].arms[0] === 'ballistic' && !gulf.sides[1].arms.includes('strike_jet') && gulf.sides[0].arms[0] === 'strike_jet', 'one side fights with missiles, the other with jets');
   check(priceOf(gulf.sides[1], 'ballistic') < STOCK.ballistic.cost && priceOf(gulf.sides[0], 'ballistic') === STOCK.ballistic.cost, 'each at its own prices');

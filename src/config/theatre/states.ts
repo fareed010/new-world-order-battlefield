@@ -61,7 +61,7 @@ export interface DealSpec {
   /** Who answers. */
   chair: number;
   /** Which states come with it: hosts of the side, its trade partners, wary ones, or whoever does not host. */
-  from: 'host' | 'partner' | 'wary' | 'other';
+  from: 'host' | 'partner' | 'wary' | 'other' | 'quarrel';
   /** Credits of the treasury at once, and later. */
   now: number;
   later: number;
@@ -77,9 +77,15 @@ export const DEALS: Readonly<Record<DealId, DealSpec>> = Object.freeze({
   upkeep: { chair: CHAIR_PRESIDENT, from: 'host', now: -400, later: 0, laterTicks: 0, yes: 6, no: -4, will: 0 },
   distance: { chair: CHAIR_PRESIDENT, from: 'other', now: 500, later: 0, laterTicks: 0, yes: -6, no: 0, will: 0 },
   mediate: { chair: CHAIR_PRESIDENT, from: 'wary', now: -300, later: 0, laterTicks: 0, yes: 3, no: 0, will: 8 },
+  quarrel: { chair: CHAIR_PRESIDENT, from: 'quarrel', now: -500, later: 0, laterTicks: 0, yes: 22, no: 0, will: 0 },
   loan: { chair: CHAIR_FINANCE, from: 'partner', now: 1_000, later: -1_150, laterTicks: 1_800, yes: 0, no: 0, will: 0 },
   supplies: { chair: CHAIR_FINANCE, from: 'partner', now: -400, later: 600, laterTicks: 1_200, yes: 2, no: 0, will: 0 },
 });
+/**
+ * In each match one firm friend of each side falls out with it, at a tick of the seed: over the rent of a base, or over oil. Its goodwill
+ * falls by `friend` and to `friendMost` at least, so that it closes its bases unless it is won back; the other side starts from `otherLeast`; `home` stays for good, and the first President to answer it with DEALS.quarrel within `openTicks` has it.
+ */
+export const QUARREL = Object.freeze({ from: 4_800, spread: 8_400, friend: 30, friendMost: 0, other: 20, otherLeast: 30, home: 30, openTicks: 1_200 });
 /** A side hears a new question to each of the two chairs this often, and may answer it for `openTicks`. */
 export const DEAL_TIMES = Object.freeze({ everyTicks: 500, openTicks: 400, fromTick: 300 });
 /** Who cannot pay a debt when it is due loses this much standing and the pact with the lender; what is missing is taken from his income, at most this share of it, percent, until it is paid. */

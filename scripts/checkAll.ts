@@ -57,7 +57,7 @@ const parts: Part[] = [
   { name: 'typecheck:app', run: 'tsc', args: ['--noEmit'] },
   { name: 'typecheck:server', run: 'tsc', args: ['--noEmit', '-p', 'server/tsconfig.json'] },
   { name: 'lint', run: 'eslint', args: ['--cache', '--cache-strategy', 'content', '--cache-location', 'node_modules/.cache/eslint/'] },
-  { name: 'crisis', run: 'tsx', args: ['scripts/crisis.ts', '--matches=1', '--ticks=6000', '--check'] },
+  { name: 'crisis', run: 'tsx', args: ['scripts/crisis.ts', '--matches=1', '--ticks=9600', '--check'] },
   ...relayFiles.map((f) => ({ name: `relay:${f}`, run: f, args: [] })),
 ]
   .filter((p) => p.name.includes(only))

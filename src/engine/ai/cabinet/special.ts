@@ -13,18 +13,22 @@ const RESERVE = OPS.rescue.cost * 2;
 /** What the Air Forces strike at is worth this much more, in percent. */
 const PLAN_WORTH = 150;
 const PLAN_TILES = 14;
-/** Where a helicopter was shot down no other goes for a while: something stands there that nobody has seen. */
+/** Where a helicopter was shot down or a team was found out no other goes for some minutes, and for longer each time: the place is guarded. */
 const SHUN_TILES = 12;
-const SHUN_TICKS = 1_200;
+const SHUN_TICKS = 3_600;
+/** Nobody raids what was looked at longer ago: batteries were built there since. */
+const SEEN_TICKS = 1_200;
 
 export function thinkSpecial(ctx: ChairContext): void {
-  const { view, issue } = ctx;
+  const { view, issue, plan } = ctx;
   const known = batteries(ctx);
   const bases = own(ctx).filter((e) => isUp(e) && RAID_SOURCES.includes(e.typeId)).map(tileOf);
-  const downed = view.news.filter((n) => n.kind === 'aircraft_lost' && n.id === 'raid_helo' && view.tick - n.tick < SHUN_TICKS);
+  const fresh = view.news.filter((n) => ((n.kind === 'aircraft_lost' && n.id === 'raid_helo') || (n.kind === 'op_failed' && n.id === 'sabotage')) && !plan.burnt.some((b) => b.tick === n.tick && b.x === n.x && b.y === n.y));
+  plan.burnt = [...plan.burnt, ...fresh.map((n) => ({ x: n.x!, y: n.y!, tick: n.tick }))];
   /** Whether no known battery reaches the way there from the nearest base: one helicopter does not survive a volley. */
   const safe = (to: TilePos): boolean => {
-    if (downed.some((n) => near({ x: n.x!, y: n.y! }, to, SHUN_TILES))) return false;
+    const failed = plan.burnt.filter((b) => near(b, to, SHUN_TILES));
+    if (failed.length && view.tick - Math.max(...failed.map((b) => b.tick)) < SHUN_TICKS * failed.length) return false;
     const from = nearest(to, bases);
     return from !== null && !known.some((b) => passes(from, to, b, b.spec.rangeTiles + 1));
   };
@@ -36,7 +40,7 @@ export function thinkSpecial(ctx: ChairContext): void {
   // Onto what the Air Forces strike, or else what is worth most in sight of a team.
   const inSight = view.contacts.filter((c) => c.hpPct >= 40 && may(ctx, { type: 'RUN_OP', op: 'guide', targetId: c.id }));
   const { structures } = ctx.sim.getPlayer(ctx.nationId).techTree;
-  const guided = inSight.find((c) => c.id === ctx.plan.targetId) ?? inSight.reduce<Contact | null>((a, c) => (!a || willOf(c.typeId, structures[c.typeId].cost, true) > willOf(a.typeId, structures[a.typeId].cost, true) ? c : a), null);
+  const guided = inSight.find((c) => c.id === plan.targetId) ?? inSight.reduce<Contact | null>((a, c) => (!a || willOf(c.typeId, structures[c.typeId].cost, true) > willOf(a.typeId, structures[a.typeId].cost, true) ? c : a), null);
   if (guided && view.purses[chairIndex(CHAIR_SPECIAL)] >= OPS.guide.cost + RESERVE) return issue({ type: 'RUN_OP', op: 'guide', targetId: guided.id, target: { x: guided.x, y: guided.y } });
   const purse = view.purses[chairIndex(CHAIR_SPECIAL)] - RESERVE;
   // One place stays free for a rescue.
@@ -56,7 +60,7 @@ function sabotage(ctx: ChairContext, safe: (to: TilePos) => boolean): boolean {
     const def = structures[c.typeId];
     if (!def || c.hpPct < 40 || !may(ctx, { type: 'RUN_OP', op: 'sabotage', targetId: c.id })) continue;
     const asks = wish !== null && near(c, wish, 8);
-    if (!asks && !safe(c)) continue;
+    if (!asks && (!safe(c) || view.tick - c.tick > SEEN_TICKS)) continue;
     const helps = prey && (c === prey || ((def.airDefence || c.typeId === 'early_radar') && near(c, prey, PLAN_TILES))) ? PLAN_WORTH : 100;
     const worth = Math.floor((willOf(c.typeId, def.cost, true) * (view.aim ? AIM_WORTH[view.aim.id](c.typeId) : 100) * helps * (80 + rng.nextInt(41))) / 10_000) + (asks ? 1_000_000 : 0);
     if (worth <= most) continue;

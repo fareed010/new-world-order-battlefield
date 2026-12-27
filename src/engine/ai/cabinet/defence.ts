@@ -26,6 +26,9 @@ export function thinkDefence(ctx: ChairContext): void {
   const loaded = Math.floor((big.reduce((n, b) => n + b.rounds, 0) * 100) / Math.max(1, big.reduce((n, b) => n + b.full, 0)));
   const alarm = threatened(ctx, mine);
   if (alarm) issue({ type: 'RUN_OP', op: 'alert', target: alarm });
+  // The engineers go where they bring most back.
+  const hurt = mine.filter((e) => e.kind === 'structure' && may(ctx, { type: 'RUN_OP', op: 'engineers', targetId: e.id })).sort((a, b) => worthMending(ctx, b) - worthMending(ctx, a) || a.id - b.id)[0];
+  if (hurt) issue({ type: 'RUN_OP', op: 'engineers', targetId: hurt.id });
   const policy: FirePolicy = loaded < 34 ? 'hold' : loaded > 60 ? 'save' : view.policy;
   if (policy !== view.policy) issue({ type: 'SET_FIRE_POLICY', policy });
   const first = plan.aim ? FIRST[plan.aim] : 0;
@@ -37,6 +40,9 @@ export function thinkDefence(ctx: ChairContext): void {
   if (mend.length) issue({ type: 'REPAIR', structureIds: mend.slice(0, 3).map((e) => e.id), enabled: true });
   if (down.length === 0) buildUp(ctx, mine, purse);
 }
+
+/** What is missing of a base, by its price; what is down counts twice. */
+const worthMending = ({ sim }: ChairContext, e: Entity): number => Math.floor(((sim.getStructureDef(e)?.cost ?? 0) * (e.maxHp - e.hp + 1)) / e.maxHp) * (isUp(e) ? 1 : 2);
 
 /** An alert takes its batteries this long to be of use. */
 const LEAD_TICKS = 60;

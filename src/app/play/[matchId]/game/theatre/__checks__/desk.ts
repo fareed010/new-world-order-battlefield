@@ -227,8 +227,8 @@ check(movedShares([25, 25, 25, 25, 0, 0], 0, 1) === null && movedShares([20, 20,
 {
   const c = table(0, CHAIR_PRESIDENT).crisis();
   const at = (tick: number, hosts: number) => ({ ...c, view: { ...c.view, tick, states: c.view.states.map((s, i) => ({ ...s, grant: [i < hosts ? 2 : 0, 0] as never })) } });
-  check(aimNow(at(4_000, 2), 'coalition').short === '2 of 3' && /1 more is needed/.test(aimNow(at(4_000, 2), 'coalition').full), `a coalition that lacks one: ${aimNow(at(4_000, 2), 'coalition').full}`);
-  check(aimNow(at(4_000, 3), 'coalition').met && !aimNow(at(600, 3), 'coalition').met && aimNow(at(600, 3), 'coalition').short === 'from 22:00', `before time counts: ${aimNow(at(600, 3), 'coalition').short}`);
+  check(aimNow(at(4_000, 4), 'coalition').short === '4 of 5' && /1 more is needed/.test(aimNow(at(4_000, 4), 'coalition').full), `a coalition that lacks one: ${aimNow(at(4_000, 4), 'coalition').full}`);
+  check(aimNow(at(4_000, 5), 'coalition').met && !aimNow(at(600, 5), 'coalition').met && aimNow(at(600, 5), 'coalition').short === 'from 22:00', `before time counts: ${aimNow(at(600, 5), 'coalition').short}`);
   // The strait: what is seen there looks like a win, but the match does not count: something hides.
   const strait = (movedAt: number) => ({ ...c, view: { ...c.view, tick: 5_000, aimSetAt: 100, aimMovedAt: movedAt, lanes: c.view.lanes.map((l) => ({ ...l, closed: [false, true] as const, forces: [{ weight: 9, ships: 9, fields: 0, more: false }, { weight: 1, ships: 0, fields: 1, more: false }] as const })) } });
   check(aimNow(strait(4_990), 'strait').met && !aimNow(strait(3_600), 'strait').met && /hides there$/.test(aimNow(strait(3_600), 'strait').full), `a hidden ship stops the clock, and the bar says so: ${aimNow(strait(3_600), 'strait').full}`);

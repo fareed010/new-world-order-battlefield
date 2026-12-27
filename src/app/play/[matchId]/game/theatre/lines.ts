@@ -2,7 +2,7 @@
  * What the news of a World Crisis sound like: a line of a chair in the side's talk ("Navy (bot): We lost a ship at sea."), or a
  * line of the war itself. Bots speak without the network: every client makes the same lines from the same news. Pure.
  */
-import { CHAIR_FINANCE, CHAIR_TITLES, FLIGHTS, INFLUENCE, type AskId, type FlightKind, type NewsKind } from '@/config/theatre';
+import { CALL, CHAIR_FINANCE, CHAIR_TITLES, FLIGHTS, INFLUENCE, type AskId, type FlightKind, type NewsKind } from '@/config/theatre';
 import type { TheatreNews } from '@/engine/theatre/news';
 import { AIM_WORDS, ASK_WORDS, aimWords } from './words';
 import { chairOf, countOf, distance, foeWords, groundAt, middleOf, nearWords, placeWords, withThe, type Crisis, type Foe, type PlaceWords } from './view';
@@ -43,6 +43,13 @@ export const OP_LINES: Readonly<Record<string, readonly [worked: Say, failed: Sa
   confirm: [({ thing }) => (thing ? `We found ${thing}: strike now` : 'We found what you look for: strike now'), ({ sought, near }) => (sought ? `${capital(sought)} is not there any more` : `We found nothing ${near}`)],
   guide: [({ name, thing }) => `Our team guides strikes onto ${name ?? thing ?? 'their base'}`, () => 'Our team could not guide the strike'],
   alert: [({ where }) => `Our batteries are on alert ${where}`, () => 'The alert came too late'],
+  call: [({ state }) => `${state ?? 'The neighbour'} listened to us: goodwill +${CALL.gain}`, () => 'Nobody took our call'],
+  convoy: [({ n }) => `Our convoy is through: +$${n}`, () => 'Our convoy turned back: the lane is closed'],
+  dig_in: [({ where }) => `Our troops are dug in ${where}`, () => 'Our troops could not dig in'],
+  muster: [({ where }) => `Volunteers reported for duty ${where}`, () => 'No volunteers came'],
+  resupply: [({ name }) => `Fresh interceptors are there${name ? `: ${name}` : ''}`, () => 'The interceptors came too late'],
+  listen: [({ name, near }) => `We listen in ${name ? `on ${name}` : near}`, () => 'We heard nothing'],
+  engineers: [({ name }) => `Our engineers are done${name ? ` at ${name}` : ''}`, () => 'Our engineers came too late'],
   counter_spy: [() => 'Our bases are guarded against spies', () => 'The guard against spies came too late'],
 };
 const op = (t: Told, failed: 0 | 1): string => `${OP_LINES[t.id]?.[failed](t) ?? (failed ? `The operation ${t.where} failed` : `The operation ${t.where} worked`)}.`;
@@ -89,6 +96,8 @@ const WAR: Partial<Record<NewsKind, Say>> = {
   low_will: ({ ours, about }) => (ours ? 'Our people are losing the will to fight.' : `The people of ${about} are losing the will to fight.`),
   sky_full: () => 'Too much is in the air already.',
   reserves: ({ n }) => `The homeland sends us ${n} more missiles, drones and jets.`,
+  fleet: ({ n, where }) => `${n === 1 ? 'A fresh warship joins' : `${n} fresh warships join`} us ${where}.`,
+  quarrel: ({ about, ours }) => (ours ? `${about} has fallen out with us: win it back or lose its bases.` : `${about} has fallen out with the enemy: win it over.`),
   rebuilt: ({ about }) => `${about} has built its bases again.`,
 };
 

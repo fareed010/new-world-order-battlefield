@@ -391,8 +391,14 @@ export const PARKED_HOLD_MS = 45_000;
  * 107: (end of review round 2) World Crisis is more even: a lost command centre and other bases of the own soil weigh less, lent ones
  *     more; the enemy's troops at a neighbour and his aims against Iran take less; and the homeland of Iran sends more missiles and drones.
  *     Other matches play as before.
+ * 108: (review round 3) In a World Crisis warships come with the reserves, cost less and go home sooner when damaged; each chair has
+ *     decisions that cost nothing and come again (OpSpec.everyTicks): calls, convoys, digging in, volunteers, listening, engineers; one
+ *     friend of each side falls out with it in every match; an aim can be changed after 90 seconds; a coalition of the USA takes five
+ *     neighbours; only a team on the ground guides a strike; crews report what shot at them. The bots gather their ships, leave an
+ *     aim that stands still for one that counts, buy launchers for missiles in store and leave places alone where raids failed.
+ *     Other matches play as before.
  */
-export const SIM_VERSION = 107;
+export const SIM_VERSION = 108;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

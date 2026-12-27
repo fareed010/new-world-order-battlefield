@@ -18,6 +18,7 @@ import {
   SUPPLY_REPAIR_TILES,
   TREASURY_INDEX,
   WILL,
+  isWarship,
   chairIndex,
   getTheatre,
   validShares,
@@ -486,6 +487,18 @@ export class Theatre implements Field {
         if (r.tick !== this.tick) continue;
         STOCK_IDS.forEach((id, k) => (this.s.sides[i].stock[k] += r.stock[id] ?? 0));
         this.tell(i, 0, 'reserves', { n: Object.values(r.stock).reduce((a, b) => a + b, 0) });
+        // Ships replace what was lost: a fleet that is whole gets none.
+        const { units } = this.s.def.sides[i];
+        const began = units.reduce((n, u) => n + (isWarship(u.typeId) ? u.count : 0), 0);
+        let room = began - this.host.state.entities.filter((e) => e.hp > 0 && this.sideOf(e) === i && isWarship(e.typeId)).length;
+        let come = 0;
+        for (const { typeId, x, y, count } of r.ships ?? [])
+          for (let k = 0; k < count && room > 0; k++)
+            if (this.host.deliver(i, typeId, { x, y })) {
+              come++;
+              room--;
+            }
+        if (come) this.tell(i, 0, 'fleet', { n: come, x: r.ships![0].x, y: r.ships![0].y });
       }
   }
 

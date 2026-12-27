@@ -36,11 +36,11 @@ export type StateAct = (typeof STATE_ACTS)[number];
 /** What a neutral state lets a side do: nothing, fly over, use its bases, live off it. */
 export type GrantLevel = 0 | 1 | 2 | 3;
 
-export const OP_IDS = ['sabotage', 'spot', 'rescue', 'satellite', 'trace', 'influence', 'decoy', 'counter_spy', 'confirm', 'guide', 'alert'] as const;
+export const OP_IDS = ['sabotage', 'spot', 'rescue', 'satellite', 'trace', 'influence', 'decoy', 'counter_spy', 'confirm', 'guide', 'alert', 'call', 'convoy', 'dig_in', 'muster', 'resupply', 'listen', 'engineers'] as const;
 export type OpId = (typeof OP_IDS)[number];
 
 /** What neighbours come with (section 12): each is a question to one chair, open for a short while. */
-export const DEAL_IDS = ['upkeep', 'distance', 'mediate', 'loan', 'supplies'] as const;
+export const DEAL_IDS = ['upkeep', 'distance', 'mediate', 'loan', 'supplies', 'quarrel'] as const;
 export type DealId = (typeof DEAL_IDS)[number];
 
 /** Requests to a chair of the own side (section 5). */
@@ -52,7 +52,7 @@ export const NEWS_KINDS = [
   'aircraft_lost', 'crew_down', 'crew_home', 'out_of_stock', 'sky_full', 'lane_closed', 'lane_open', 'mines_laid', 'mine_hit',
   'standing_down', 'grant_given', 'grant_ending', 'grant_lost', 'pact', 'aid', 'op_done', 'op_failed', 'aim_set', 'aim_known',
   'aim_done', 'peace_offer', 'peace_no', 'chair_taken', 'chair_bot', 'request', 'request_done', 'low_will', 'enemy_hosted', 'envoy_back',
-  'spy_caught', 'decoy_hit', 'rebuilt', 'reserves',
+  'spy_caught', 'decoy_hit', 'rebuilt', 'reserves', 'fleet', 'quarrel',
 ] as const;
 export type NewsKind = (typeof NEWS_KINDS)[number];
 
@@ -94,8 +94,10 @@ export interface SideSpec {
   prices?: Partial<Record<StockId, number>>;
   /** What its bots buy: the weapons this side fights with. */
   arms: readonly StockId[];
-  /** Weapons that arrive from the depots of the homeland in the course of the war, by tick. */
-  reserves: readonly { tick: number; stock: Partial<Record<StockId, number>> }[];
+  /** Weapons and ships that arrive from the depots of the homeland in the course of the war, by tick. */
+  reserves: readonly { tick: number; stock: Partial<Record<StockId, number>>; ships?: readonly { typeId: UnitTypeId; x: number; y: number; count: number }[] }[];
+  /** Neighbours that must open their bases for 'coalition', where that is not COALITION_STATES. */
+  coalition?: number;
   /** What an aim is called where the usual words do not fit this side. */
   aimWords?: Partial<Record<AimId, { name: string; short: string; how: string; done: string; not: string }>>;
   /** Money at the start by chair index; the Finance Minister's entry is the treasury. */
@@ -137,6 +139,8 @@ export interface LaneSpec {
   x: number;
   y: number;
   radius: number;
+  /** What a convoy sent this way brings: the nearer to the fighting, the more. */
+  convoy: number;
 }
 
 export interface ExportSpec {

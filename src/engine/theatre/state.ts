@@ -8,6 +8,7 @@ import {
   FLIGHT_KINDS,
   HYPERSONIC_READY_TICKS,
   OP_IDS,
+  QUARREL,
   STOCK_IDS,
   TREASURY_INDEX,
   UPKEEP,
@@ -135,6 +136,8 @@ export interface Watch {
   readonly x: number;
   readonly y: number;
   readonly radiusTiles: number;
+  /** People on the ground: only they guide a strike. */
+  readonly team: boolean;
   readonly untilTick: number;
 }
 
@@ -229,12 +232,16 @@ export interface SideState {
   satelliteAt: number;
   /** The place whose batteries are on alert, and until when; -1 = none yet. */
   alert: { x: number; y: number; untilTick: number };
+  /** The place where its troops dug in, likewise. */
+  dugIn: { x: number; y: number; untilTick: number };
+  /** By the index of OP_IDS: what costs nothing can be ordered again from here on. */
+  opAt: number[];
 }
 
 /** One neutral state, by side index. */
 export interface StateState {
   /** Where its standing began in this match, and drifts back to. */
-  readonly home: readonly [number, number];
+  home: [number, number];
   standing: [number, number];
   grant: [GrantLevel, GrantLevel];
   pact: [boolean, boolean];
@@ -293,6 +300,8 @@ export interface TheatreState {
   marks: Mark[];
   deals: Deal[];
   dues: Due[];
+  /** Friends that will fall out with their side, by index in def.states, and when. */
+  quarrels: { readonly state: number; readonly tick: number }[];
   nextId: number;
 }
 
@@ -327,14 +336,23 @@ export function createTheatreState(def: TheatreDefinition, matchSeed: number): T
     guardUntil: 0,
     satelliteAt: 0,
     alert: { x: 0, y: 0, untilTick: -1 },
+    dugIn: { x: 0, y: 0, untilTick: -1 },
+    opAt: OP_IDS.map(() => 0),
   });
   const grantOf = (stateId: string, i: 0 | 1): GrantLevel => def.sides[i].startGrants.find((g) => g.stateId === stateId)?.level ?? 0;
   // A generator of its own: how the states stand moves no other die.
   const mood = new Mulberry32((matchSeed ^ 0x4d4f4f44) >>> 0);
   const spread = def.standingSpread ?? 0;
   const start = (n: number): number => (spread ? n + mood.nextInt(2 * spread + 1) - spread : n);
+  const quarrel = new Mulberry32((matchSeed ^ 0x51554152) >>> 0);
+  const quarrels = SIDES.flatMap((i) => {
+    const firm = def.states.flatMap((n, k) => (!n.swing && !n.wary && n.standing[i] > n.standing[otherSide(i)] ? [k] : []));
+    const tick = QUARREL.from + quarrel.nextInt(QUARREL.spread);
+    return firm.length ? [{ state: firm[quarrel.nextInt(firm.length)], tick }] : [];
+  });
   return {
     def,
+    quarrels,
     prng: new Mulberry32((matchSeed ^ 0x54484541) >>> 0),
     sides: [side(0), side(1)],
     states: def.states.map((s) => {
@@ -374,7 +392,8 @@ export function hashTheatre(s: TheatreState, start: number, strHash: (s: string)
     all(p.willLost);
     all(p.bought);
     all(p.moneyAskAt);
-    all([FIRE_POLICIES.indexOf(p.policy), p.aim === null ? -1 : AIM_IDS.indexOf(p.aim), p.aimSetAt, p.aimDueAt, p.aimsDone, p.aimsKnown, p.strikeStart, p.strikeLost, p.hyperReadyAt, p.peaceAt, p.guardUntil, p.satelliteAt, p.aimMovedAt, p.carrierTenths, p.alert.x, p.alert.y, p.alert.untilTick, p.upkeep, p.debt]);
+    all([FIRE_POLICIES.indexOf(p.policy), p.aim === null ? -1 : AIM_IDS.indexOf(p.aim), p.aimSetAt, p.aimDueAt, p.aimsDone, p.aimsKnown, p.strikeStart, p.strikeLost, p.hyperReadyAt, p.peaceAt, p.guardUntil, p.satelliteAt, p.aimMovedAt, p.carrierTenths, p.alert.x, p.alert.y, p.alert.untilTick, p.upkeep, p.debt, p.dugIn.x, p.dugIn.y, p.dugIn.untilTick]);
+    all(p.opAt);
     all(p.aimTicks);
     h = hashInt(h, p.contacts.length);
     for (const c of p.contacts) all([c.id, c.x, c.y, c.tick, c.hpPct, c.site ? 1 : 0]);
@@ -404,7 +423,7 @@ export function hashTheatre(s: TheatreState, start: number, strHash: (s: string)
   h = hashInt(h, s.ops.length);
   for (const o of s.ops) all([o.id, OP_IDS.indexOf(o.op), o.side, o.state, o.targetId ?? -1, o.target.x, o.target.y, o.startTick, o.endTick]);
   h = hashInt(h, s.watches.length);
-  for (const w of s.watches) all([w.side, w.x, w.y, w.radiusTiles, w.untilTick]);
+  for (const w of s.watches) all([w.side, w.x, w.y, w.radiusTiles, w.untilTick, w.team ? 1 : 0]);
   h = hashInt(h, s.decoys.length);
   for (const d of s.decoys) all([d.id, d.side, d.x, d.y, d.untilTick]);
   h = hashInt(h, s.marks.length);
@@ -413,5 +432,7 @@ export function hashTheatre(s: TheatreState, start: number, strHash: (s: string)
   for (const d of s.deals) all([d.id, d.side, DEAL_IDS.indexOf(d.deal), d.state, d.untilTick]);
   h = hashInt(h, s.dues.length);
   for (const d of s.dues) all([d.side, d.state, d.credits, d.tick]);
+  h = hashInt(h, s.quarrels.length);
+  for (const q of s.quarrels) all([q.state, q.tick]);
   return h;
 }

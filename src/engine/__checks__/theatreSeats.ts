@@ -325,8 +325,13 @@ export function checkTheatreSeats(): void {
   // Two people who hold every chair and do nothing: war weariness alone does not decide it.
   const end = new Peer(config([person('ann', 'usa', ALL_CHAIRS), person('ben', 'iran', ALL_CHAIRS)]));
   const still = ['ann', 'ben'].map((id) => [id, { type: 'PRESENT' }] as const);
-  for (const e of end.sim.state.entities) if (e.naval && e.kind === 'unit') e.hp = 0;
-  while (end.sim.state.phase === 'running' && end.sim.state.tick <= TIME_LIMIT_TICKS) end.step(end.sim.state.tick % 1_000 === 0 ? still : []);
+  // Neither do ships that meet, nor a friend who falls out with one of them.
+  const { s } = (end.sim as unknown as { theatre: { s: { quarrels: unknown[] } } }).theatre;
+  s.quarrels = [];
+  while (end.sim.state.phase === 'running' && end.sim.state.tick <= TIME_LIMIT_TICKS) {
+    for (const e of end.sim.state.entities) if (e.naval && e.kind === 'unit') e.hp = 0;
+    end.step(end.sim.state.tick % 1_000 === 0 ? still : []);
+  }
   const { reason } = end.sim.theatreOutcome() ?? {};
   check(end.sim.state.tick === TIME_LIMIT_TICKS && reason === 'time' && end.sim.state.winnerId === null && JOIN_UNTIL_TICK < TIME_LIMIT_TICKS, `a match nobody wins ends in a draw at the time limit: ${reason} at ${end.sim.state.tick}, will ${end.view(USA).will.join('/')}`);
   console.log(`theatreSeats: chairs, handover, idle, purses, requests; ${GOLDEN_SEEDS.length} random matches of ${GOLDEN_TICKS} ticks alike on two machines and as recorded`);

@@ -36,6 +36,16 @@ const PATROL_SIZE = 3;
 const SHIPS_COVERED = 2;
 const LAUNCHERS = ['ballistic_launcher', 'drone_launcher', 'cruise_launcher'] as const;
 const LAUNCHERS_WANTED = 8;
+/** With so many missiles in store, launchers for them come before anything else, up to so many. */
+const IDLE_MISSILES = 8;
+const BALLISTIC_WANTED = 4;
+
+/** Whether ballistic missiles lie in store because there is not enough to launch them from. */
+export function launchersShort({ sim, view, nationId }: Pick<ChairContext, 'sim' | 'view' | 'nationId'>): boolean {
+  if (view.stock.ballistic < IDLE_MISSILES || !view.def.sides[view.side].arms.includes('ballistic')) return false;
+  const own = sim.state.entities.filter((e) => e.ownerId === nationId && e.hp > 0);
+  return own.reduce((n, e) => n + (e.typeId === 'ballistic_launcher' ? 1 : e.productionQueue.filter((t) => t === 'ballistic_launcher').length), 0) < BALLISTIC_WANTED;
+}
 
 export function thinkAir(ctx: ChairContext): void {
   if (Math.min(...ctx.view.will) < LAST_WILL && ctx.plan.huntAt > ctx.view.tick + LAST_EVERY_TICKS) ctx.plan.huntAt = ctx.view.tick + LAST_EVERY_TICKS;
@@ -169,6 +179,10 @@ function buy(ctx: ChairContext, sources: readonly Entity[], mine: readonly Entit
   const { view, sim, nationId } = ctx;
   const purse = view.purses[chairIndex(CHAIR_AIR)];
   const { techTree } = sim.getPlayer(nationId);
+  if (launchersShort(ctx) && mine.some((e) => isUp(e) && e.productionQueue.length === 0 && sim.producedAt(sim.getPlayer(nationId), e).includes('ballistic_launcher'))) {
+    if (purse >= techTree.units.ballistic_launcher.cost) build(ctx, 'ballistic_launcher', hasCarrier(ctx) ? carrierAt(ctx) : null);
+    return;
+  }
   const launchers = mine.filter((e) => (LAUNCHERS as readonly string[]).includes(e.typeId));
   if (launchers.length < LAUNCHERS_WANTED) {
     const next = LAUNCHERS.reduce((a, b) => (launchers.filter((e) => e.typeId === b).length < launchers.filter((e) => e.typeId === a).length ? b : a));

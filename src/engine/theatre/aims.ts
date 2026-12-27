@@ -9,7 +9,6 @@ import {
   AIM_STEP_TICKS,
   BLOCKADE_PCT,
   CHAIR_PRESIDENT,
-  COALITION_STATES,
   DISARM_PCT,
   EXPEL_STATES,
   GARRISON,
@@ -27,6 +26,7 @@ import {
   WILL_GAIN_CAUSES,
   WILL_START,
   aimTakenOf,
+  coalitionOf,
   type AimId,
   type PeaceTerms,
   type WillCause,
@@ -145,7 +145,7 @@ function holds(field: Field, side: SideIndex, aim: AimId, incomeOf: (side: SideI
       return now * 100 < full * BLOCKADE_PCT;
     }
     case 'coalition':
-      return s.states.filter((n) => isHost(n, side)).length >= COALITION_STATES;
+      return s.states.filter((n) => isHost(n, side)).length >= coalitionOf(s.def.sides[side]);
     case 'foothold':
       return host.state.entities.some((e) => e.typeId === 'sea_post' && field.sideOf(e) === side);
     case 'expel':

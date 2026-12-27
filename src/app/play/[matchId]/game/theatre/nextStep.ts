@@ -2,19 +2,21 @@
  * The one best next step of a chair (docs/theatre-design.md, section 17): what a good bot would do now, in one sentence and one
  * press. It makes a newcomer useful in the first minute. Pure.
  */
-import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_PRESIDENT, CHAIR_SPECIAL, MONEY_ASK_CREDITS, AID_TIERS, ALERT, DEALS, ENVOY, FLIGHTS, GRANT_SLACK, OPS, OPS_AT_ONCE, PACT, SERVICE_CHAIRS, SPOT, chairIndex, grantNeeds, priceOf as stockPrice, type FlightKind, type GrantLevel, type StockId } from '@/config/theatre';
+import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_PRESIDENT, CHAIR_SPECIAL, MONEY_ASK_CREDITS, AID_TIERS, ALERT, DEALS, ENVOY, FLIGHTS, GRANT_SLACK, OPS, OPS_AT_ONCE, PACT, SERVICE_CHAIRS, SPOT, MINES, LANE_WEIGHTS, chairIndex, grantNeeds, priceOf as stockPrice, type FlightKind, type GrantLevel, type StockId } from '@/config/theatre';
 import type { Entity, LocalCommand } from '@/engine';
 import type { TheatreOrder } from '@/engine/theatre/Theatre';
-import type { TilePos } from '@/shared/types';
+import { SUBTILES_PER_TILE } from '@/config/units';
+import { withArticle } from '@/lib/article';
+import { TICK_RATE_HZ, type TilePos } from '@/shared/types';
 import { CHAIR_SHORT } from '@/lib/crisis';
 import { CHAIR_DECKS, FIRST_PANEL, buildersOf, cardOf, damaged, foeAt, priceOf, sweepAct, type Act, type PanelKind } from './decks';
 import type { ChairContext } from '@/engine/ai/cabinet';
 import { thinkGround } from '@/engine/ai/cabinet/ground';
-import { thinkAir } from '@/engine/ai/cabinet/air';
+import { launchersShort, thinkAir } from '@/engine/ai/cabinet/air';
 import { thinkDefence } from '@/engine/ai/cabinet/defence';
 import { thinkFinance } from '@/engine/ai/cabinet/finance';
 import { thinkIntel } from '@/engine/ai/cabinet/intel';
-import { thinkNavy } from '@/engine/ai/cabinet/navy';
+import { shipWanted, thinkNavy } from '@/engine/ai/cabinet/navy';
 import { newPlan } from '@/engine/ai/cabinet/plan';
 import { betterAim, thinkPresident } from '@/engine/ai/cabinet/president';
 import { thinkSpecial } from '@/engine/ai/cabinet/special';
@@ -24,7 +26,7 @@ import type { FlightView } from '@/engine/theatre/view';
 import { harmTo, planAttack } from './preview';
 import { FLIGHT_WORDS, countOf, defendersAt, distance, foeWords, isDown, launchers, middleOf, money, nameOf, placeName, purseOf, ready, refusal, share, tileOf, withThe, type Crisis, type Foe } from './view';
 import { ASK_WORDS } from './words';
-import { counters, describe, fitShips, march, wishStep, wishes, type Wish } from './advice';
+import { counters, dealTerms, dealTitle, describe, fitShips, march, wishStep, wishes, type Wish } from './advice';
 
 export interface NextStep {
   text: string;
@@ -122,9 +124,18 @@ function botOrders(c: Crisis, think: (ctx: ChairContext) => void): LocalCommand[
   return orders;
 }
 
+const isFree = (o: LocalCommand): boolean => o.type === 'RUN_OP' && OPS[o.op].everyTicks !== undefined;
+/** What costs nothing and can be ordered again and again: it comes when nothing better is to be done. */
+function freeStep(c: Crisis, think: (ctx: ChairContext) => void): NextStep | null {
+  const o = botOrders(c, think).find((q) => isFree(q) && refusal(c, q as TheatreOrder) === null);
+  const said = o && describe(c, o);
+  return said ? step(said.text, o, cardOf(c.chair, said.card ?? null)?.id) : null;
+}
+
 /** The first of the bot's orders that is a step of its own and that the match would take. */
 function fromBot(c: Crisis, think: (ctx: ChairContext) => void, not: readonly LocalCommand['type'][] = []): NextStep | null {
   for (const o of botOrders(c, think)) {
+    if (isFree(o)) continue;
     // Strikes are weighed for a person by attack(): no wave of one or two.
     const said = not.includes(o.type) || (o.type === 'LAUNCH' && FLIGHTS[o.weapon].damage > 0) ? null : describe(c, o);
     if (said && refusal(c, o as TheatreOrder) === null) return step(said.text, o, cardOf(c.chair, said.card ?? null)?.id);
@@ -263,7 +274,11 @@ function president(c: Crisis): NextStep | null {
   // One press must never give a war away: to give in takes the panel.
   if (view.offer?.terms === 'demand') return offer(c, 'Refuse to give in: we go on', { type: 'ANSWER_PEACE', accept: false }, 'peace');
   if (view.offer) return open('Answer their offer of a truce', 'peace', 'peace');
-  return keepHosts(c) ?? askOthers(c, counters(c)) ?? fromBot(c, thinkPresident) ?? teamwork(c);
+  // The first to answer has it.
+  const quarrel = view.deals.find((d) => d.deal === 'quarrel');
+  const settle = quarrel && offer(c, `${dealTitle(c, quarrel)} before they do: ${dealTerms(quarrel)}`, { type: 'ACCEPT_DEAL', dealId: quarrel.id }, 'envoy');
+  if (settle) return settle;
+  return keepHosts(c) ?? askOthers(c, counters(c)) ?? fromBot(c, thinkPresident) ?? freeStep(c, thinkPresident) ?? teamwork(c);
 }
 
 /** With this much in the treasury half of it goes to whoever has the least. */
@@ -301,7 +316,7 @@ function finance(c: Crisis): NextStep | null {
     const aid = missing > 0 && tier >= 0 ? offer(c, `Aid for ${s.name}, ${money(AID_TIERS[tier].cost)}: it wavers`, { type: 'SEND_AID', stateId: s.id, tier }, 'aid') : null;
     if (aid) return aid;
   }
-  const deal = fromBot(c, thinkFinance, ['GRANT_FUNDS']);
+  const deal = fromBot(c, thinkFinance, ['GRANT_FUNDS']) ?? freeStep(c, thinkFinance);
   if (deal) return deal;
   if (view.treasury < GRANT_FROM) return teamwork(c);
   const poorest = [...SERVICE_CHAIRS].sort((a, b) => purseOf(c, a) - purseOf(c, b))[0];
@@ -310,10 +325,12 @@ function finance(c: Crisis): NextStep | null {
 }
 
 function defence(c: Crisis): NextStep | null {
-  const alert = botOrders(c, thinkDefence).find((o) => o.type === 'RUN_OP');
+  const alert = botOrders(c, thinkDefence).find((o) => o.type === 'RUN_OP' && !isFree(o));
   if (alert) return step(describe(c, alert)!.text, alert);
   const hurt = damaged(c).filter((e) => !e.repairing && share(e) < 0.9);
   if (hurt.length) return step(hurt.length === 1 ? `Repair ${nameOf(c, hurt[0])}` : `Repair ${hurt.length} damaged places`, { type: 'REPAIR', structureIds: hurt.map((e) => e.id), enabled: true }, 'repair_all');
+  const crews = freeStep(c, thinkDefence);
+  if (crews) return crews;
   const purse = purseOf(c, CHAIR_DEFENCE);
   const tree = c.sim.findPlayer(c.nationId)?.techTree.structures;
   for (const id of ['sam_medium', 'sam_point'] as const) {
@@ -373,6 +390,7 @@ function together(c: Crisis, land: readonly Entity[], s: NextStep | null): NextS
   return step(describe(c, all)?.text ?? s.text, all, s.card);
 }
 
+const ARMY_LEAST = 6;
 /** With so many on the ground some of them can leave their posts. */
 const ARMY_READY = 18;
 
@@ -399,14 +417,19 @@ function ground(c: Crisis, _: Aimed | null, goal: string | null): NextStep | nul
   // Beyond that an army is there to be used.
   const away = land.length >= ARMY_READY ? march(c, land.filter((e) => !e.load)) : null;
   if (away) return step(away.text, away.order);
-  for (const [id, text] of [['tanks', 'Order a tank'], ['infantry', 'Train a squad']] as const) {
+  const dig = freeStep(c, thinkGround);
+  if (dig) return dig;
+  // Whoever can only come over the sea saves for the next landing once somebody guards what there is.
+  const lands = land.length >= ARMY_LEAST && c.view.def.sides[c.side].offMap && buildersOf(c, 'landing_group').length > 0 && !c.own.some((e) => e.typeId === 'hover_transport');
+  if (!lands) for (const [id, text, most] of [['tanks', 'Order a tank', 40], ['infantry', 'Train a squad', 30]] as const) {
     const card = cardOf(CHAIR_GROUND, id)!;
-    if (card.off(c)) continue;
+    // Room is left for whoever is needed later.
+    if (card.off(c) || land.length >= most) continue;
     const base = buildersOf(c, id === 'tanks' ? 'heavy_tank' : 'rifleman')[0];
     return press(c, `${text} at ${nameOf(c, base)}`, id);
   }
   const abroad = cardOf(CHAIR_GROUND, 'landing_group')!;
-  return (abroad.off(c) ? null : press(c, 'Order a landing group', 'landing_group')) ?? askMoney(c, buildersOf(c, 'rifleman').length ? 700 : (priceOf(c, abroad) ?? 700)) ?? teamwork(c) ?? idleArmy(c, land) ?? saving(c, goal);
+  return (abroad.off(c) ? null : press(c, 'Order a landing group', 'landing_group')) ?? askMoney(c, buildersOf(c, 'rifleman').length ? 700 : (priceOf(c, abroad) ?? 700)) ?? teamwork(c) ?? idleArmy(c, land) ?? saving(c, lands ? 'landing_group' : goal);
 }
 
 /** Mines in a strait the own ships hold otherwise. */
@@ -415,14 +438,49 @@ function clearStrait(c: Crisis): NextStep | null {
   const { forces } = c.view.lanes[0];
   const act = forces[1 - c.side].ships <= forces[c.side].ships ? sweepAct(c) : null;
   const cmd = act?.do === 'command' ? act.cmds[0] : null;
-  if (!act || cmd?.type !== 'MOVE') return null;
-  const ship = c.own.find((e) => e.id === cmd.unitIds[0]);
-  if (!ship || distance(tileOf(ship), cmd.target) <= 1 || (ship.moveTarget && distance(ship.moveTarget, cmd.target) <= 1)) return null;
+  if (!act || cmd?.type !== 'MOVE' || sweeping(c)) return null;
   return { text: `Sweep the mines in ${withThe(lane.name)}`, act, card: 'sweep' };
 }
 
 /** A ship with less strength than this goes home for repair, whoever calls. */
 const FIT = 0.5;
+
+/** The destroyer that sweeps in the strait or is on its way to it, and how long it takes yet, in seconds. */
+function sweeping(c: Crisis): { ship: Entity; seconds: number } | null {
+  const lane = c.view.def.lanes[0];
+  const fields = c.view.minefields.filter((m) => m.side !== c.side && distance(m, lane) <= lane.radius);
+  for (const ship of c.own) {
+    if (ship.typeId !== 'destroyer') continue;
+    const at = ship.moveTarget ?? tileOf(ship);
+    const field = fields.find((m) => distance(m, at) <= MINES.sweepTiles);
+    const speed = c.sim.getUnitDef(ship)?.speed ?? 0;
+    if (field && speed > 0) return { ship, seconds: Math.ceil((field.left * MINES.sweepTicks + (distance(tileOf(ship), at) * SUBTILES_PER_TILE) / speed) / TICK_RATE_HZ) };
+  }
+  return null;
+}
+
+/** An enemy ship that holds the strait while his aim counts there, the strongest first; what is struck already is left out. */
+function blocker(c: Crisis): TilePos | null {
+  if (c.view.foeAim?.id !== 'strait') return null;
+  const lane = c.view.def.lanes[0];
+  const struck = new Set(c.view.flights.flatMap((f) => (f.own && f.targetId !== null && f.phase !== 'back' ? [f.targetId] : [])));
+  const ship = c.view.contacts.filter((e) => LANE_WEIGHTS[e.typeId] && e.typeId !== 'carrier' && !struck.has(e.id) && distance(e, lane) <= lane.radius + 2).sort((a, b) => LANE_WEIGHTS[b.typeId] - LANE_WEIGHTS[a.typeId] || a.hpPct - b.hpPct || a.id - b.id)[0];
+  return ship ? { x: ship.x, y: ship.y } : null;
+}
+
+const isHomeward = (c: Crisis, to: TilePos): boolean => c.own.some((b) => b.kind === 'structure' && distance(tileOf(b), to) <= 8);
+/** The bot's next order for ships that wait for one: who is under way arrives first, unless he goes home for repair. */
+function sail(c: Crisis): NextStep | null {
+  for (const o of botOrders(c, thinkNavy)) {
+    if (isFree(o) || o.type === 'LAUNCH' || o.type === 'BUY') continue;
+    const units = o.type === 'MOVE' ? o.unitIds.filter((id) => c.own.some((e) => e.id === id && (!e.moveTarget || (share(e) < FIT && !isHomeward(c, e.moveTarget))))) : null;
+    if (units && !units.length) continue;
+    const order = units && o.type === 'MOVE' ? { ...o, unitIds: units } : o;
+    const said = describe(c, order);
+    if (said && refusal(c, order as TheatreOrder) === null) return step(said.text, order, cardOf(c.chair, said.card ?? null)?.id);
+  }
+  return null;
+}
 
 function navy(c: Crisis, hold: Aimed | null): NextStep | null {
   const asked = request(c);
@@ -430,17 +488,29 @@ function navy(c: Crisis, hold: Aimed | null): NextStep | null {
     const go = sendUnits(c, fitShips(c), asked.target, `${ASK_WORDS[asked.ask].short}: ${placeName(c, asked.target)}`);
     if (go) return go;
   }
-  const strike = attack(c, asked?.ask === 'strike' ? asked.target : null, hold);
-  if (asked && strike?.act.do === 'command') return strike;
+  const target = asked?.ask === 'strike' ? asked.target : blocker(c);
+  const strike = attack(c, target, hold);
+  if (target && strike?.act.do === 'command') return strike;
   const sweep = clearStrait(c);
   if (sweep) return sweep;
-  return (strike?.act.do === 'command' ? strike : null) ?? fromBot(c, thinkNavy) ?? press(c, 'Order a missile boat', 'missile_boat') ?? askMoney(c, 600) ?? teamwork(c) ?? strike;
+  const ships = c.own.filter((e) => e.kind === 'unit' && e.naval && c.sim.getUnitDef(e)?.duty === CHAIR_NAVY);
+  // The next ship is saved for: nothing else is bought until it is ordered.
+  const next = shipWanted(botContext(c), ships);
+  const price = c.sim.findPlayer(c.nationId)?.techTree.units[next ?? 'missile_boat']?.cost ?? 0;
+  const own = (strike?.act.do === 'command' ? strike : null) ?? sail(c) ?? (next ? press(c, `Order ${withArticle(next.replace('_', ' '))}`, next) : fromBot(c, thinkNavy)) ?? askMoney(c, price) ?? teamwork(c);
+  if (own) return own;
+  const busy = sweeping(c);
+  if (busy) return wait(`${nameOf(c, busy.ship)} sweeps, ${busy.seconds} s left`, 'lanes', 'sweep');
+  return (next ? saving(c, next) : null) ?? strike;
 }
 
 function air(c: Crisis, hold: Aimed | null): NextStep | null {
   const asked = request(c);
-  const order = asked?.ask === 'strike' ? asked.target : null;
-  const refill = refillAir(c);
+  const order = asked?.ask === 'strike' ? asked.target : blocker(c);
+  // Missiles that nothing can launch: the launcher comes before more of anything.
+  const short = launchersShort(botContext(c)) && buildersOf(c, 'ballistic_launcher').length > 0;
+  const launcher = short ? fromBot(c, thinkAir, ['BUY']) : null;
+  const refill = launcher ?? (short ? null : refillAir(c));
   // What arrives with a wave that is under way, and what a friend asked for, comes first; then the store; then a wave of its own.
   const go = attack(c, order, hold);
   const sends = go?.act.do === 'command' ? go.act.cmds[0] : null;
@@ -450,7 +520,8 @@ function air(c: Crisis, hold: Aimed | null): NextStep | null {
     const plan = planAttack(c, 'fighter', asked.target, 2);
     if (plan) return step(`Fighters over ${plan.place}`, { type: 'LAUNCH', sourceIds: plan.sourceIds, weapon: 'fighter', count: 2, target: asked.target }, 'patrol');
   }
-  return fromBot(c, thinkAir, ['BUY']) ?? askMoney(c, 420) ?? teamwork(c) ?? go;
+  const price = short ? (c.sim.findPlayer(c.nationId)?.techTree.units.ballistic_launcher?.cost ?? 0) : 420;
+  return fromBot(c, thinkAir, ['BUY']) ?? askMoney(c, price) ?? teamwork(c) ?? (short ? wait(`Saving for a ballistic launcher: ${money(purseOf(c, CHAIR_AIR))} of ${money(price)}`, 'stores', 'ballistic') : go);
 }
 
 /** What the Air Forces keep in store, and what they buy at once when less is left. */
@@ -537,7 +608,7 @@ function intel(c: Crisis): NextStep | null {
     const sway = s.grant[1 - c.side] >= 2 ? offer(c, `Influence in ${s.name}: it hosts them`, { type: 'RUN_OP', op: 'influence', stateId: s.id }, 'influence') : null;
     if (sway) return sway;
   }
-  return fromBot(c, thinkIntel) ?? eyes(c) ?? askMoney(c, OPS.trace.cost) ?? teamwork(c);
+  return fromBot(c, thinkIntel) ?? eyes(c) ?? freeStep(c, thinkIntel) ?? askMoney(c, OPS.trace.cost) ?? teamwork(c);
 }
 
 /** Nothing to decide for now: what this chair saves for, and how far it is. What was named once stays the goal until it can be had. */

@@ -15,9 +15,9 @@ import {
 import type { EntityId } from '@/shared/types';
 import { SUBTILES_PER_TILE as S, entityCenter, type Entity } from '../types';
 import { distSqTo, works, type Field } from './field';
-import { aircraftLost, flightPosition } from './flights';
+import { aircraftLost, flightPosition, noteContact } from './flights';
 import { payUpkeep, upkeepFunds } from './money';
-import { SIDES, type Flight, type SideIndex } from './state';
+import { SIDES, otherSide, type Flight, type SideIndex } from './state';
 
 /** One interceptor's end, for drawing. Never hashed. */
 export interface Intercept {
@@ -86,16 +86,18 @@ export function airDefence(field: Field, seen: (hit: Intercept) => void): void {
     const threats = threatsTo(field, side);
     if (!threats.length) continue;
     const { policy, alert } = s.sides[side];
-    const shoot = (batteryId: EntityId, t: Threat, shots: number, chance: number) => {
+    const shoot = (gun: Entity | null, t: Threat, shots: number, chance: number) => {
       let down = 0;
       for (let i = 0; i < shots; i++) {
         const hit = s.prng.nextInt(100) < chance;
         if (hit) down++;
-        seen({ tick, batteryId, flightId: t.f.id, x: t.x, y: t.y, hit });
+        seen({ tick, batteryId: gun?.id ?? -1, flightId: t.f.id, x: t.x, y: t.y, hit });
       }
       if (down === 0) return;
       const lost = Math.min(down, t.f.count);
       t.f.count -= lost;
+      // The crews report what shot at them.
+      if (gun && FLIGHTS[t.f.kind].crewed) noteContact(field, otherSide(side), gun, s.sides[otherSide(side)].contacts.find((c) => c.id === gun.id)?.site ?? false);
       aircraftLost(field, t.f, lost, t);
       if (t.f.count === 0) field.tell(side, CHAIR_DEFENCE, 'intercepted', { x: Math.floor(t.x / S), y: Math.floor(t.y / S), n: t.f.launched, id: t.f.kind });
     };
@@ -117,7 +119,7 @@ export function airDefence(field: Field, seen: (hit: Intercept) => void): void {
       b.rounds -= shots;
       b.readyAt = tick + spec.volleyTicks;
       b.refillAt = Math.max(b.refillAt, tick + REFILL_QUIET_TICKS);
-      shoot(e.id, t, shots, spec.chances[t.column] + (alarmed && FLIGHTS[t.f.kind].hitClass !== 'hypersonic' ? ALERT.morePct : 0));
+      shoot(e, t, shots, spec.chances[t.column] + (alarmed && FLIGHTS[t.f.kind].hitClass !== 'hypersonic' ? ALERT.morePct : 0));
     }
     for (const p of s.flights) {
       const guards = FLIGHTS[p.kind].guardsTiles;
@@ -127,7 +129,7 @@ export function airDefence(field: Field, seen: (hit: Intercept) => void): void {
       if (!t) continue;
       p.shots++;
       if (p.shots >= PATROL.volleys) p.loiterUntil = tick;
-      shoot(-1, t, Math.min(p.count, t.f.count), PATROL.chances[t.column]);
+      shoot(null, t, Math.min(p.count, t.f.count), PATROL.chances[t.column]);
     }
   }
   if (s.flights.some((f) => f.count === 0)) s.flights = s.flights.filter((f) => f.count > 0);

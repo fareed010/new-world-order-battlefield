@@ -1,11 +1,12 @@
 /** World Crisis: what each chair decides again and again (docs/theatre-design.md, sections 8 and 12), on the proving ground. */
-import { AIM_CHANGE_TICKS, AIM_COUNT_FROM_TICK, AIM_STUCK_TICKS, ALERT, CHAIR_GROUND, DEALS, DEFAULT_COST, FIRM_FAULT_PCT, GRANT_NEEDS, GRANT_SLACK, MARK, MAX_UNITS_PER_SIDE, chairIndex, getTheatre, grantNeeds, type DealId } from '@/config/theatre';
+import { AIM_CHANGE_TICKS, AIM_COUNT_FROM_TICK, AIM_STUCK_TICKS, ALERT, CALL, CHAIR_GROUND, DEALS, DIG_IN, MUSTER, OPS, QUARREL, RAID_GUARDS, DEFAULT_COST, FIRM_FAULT_PCT, GRANT_NEEDS, GRANT_SLACK, MARK, MAX_UNITS_PER_SIDE, chairIndex, getTheatre, grantNeeds, type DealId } from '@/config/theatre';
 import type { ChairContext } from '../ai/cabinet';
 import { newPlan, plannedBy } from '../ai/cabinet/plan';
-import { betterAim, thinkPresident } from '../ai/cabinet/president';
+import { betterAim, countsNow, thinkPresident } from '../ai/cabinet/president';
 import type { LocalCommand } from '../LockstepLoop';
 import { Mulberry32 } from '../prng';
 import { createTheatreState } from '../theatre/state';
+import { guards } from '../theatre/troops';
 import type { Entity } from '../types';
 import { Desk } from './theatreStates';
 
@@ -59,6 +60,59 @@ function checkOps(): void {
   check(known && m.sim.state.tick - known.tick <= 10 && m.view(USA).marked.includes(launcher.id) && !m.view(IRAN).marked.length, 'its place stays known while it is followed');
   m.run(MARK.ticks);
   check(!m.view(USA).marked.length, 'and no longer');
+  checkFree();
+}
+
+/** What costs nothing: ordered again only after a while, and in nobody's way. */
+function checkFree(): void {
+  const d = new Desk();
+  const { s } = d;
+  const me = d.sim.state.players[0];
+  const omn = s.states.findIndex((_, i) => s.def.states[i].id === 'omn');
+  let was = s.states[omn].standing[0];
+  check(d.operate('usa', { op: 'call', stateId: 'omn' }) && s.states[omn].standing[0] === was + CALL.gain, 'a call brings goodwill');
+  check(/^Ready again in/.test(d.sim.theatreRefusal('usa', { type: 'RUN_OP', op: 'call', stateId: 'omn' }) ?? ''), 'the next one takes a while');
+  d.run(OPS.call.everyTicks!);
+  check(!d.refused('usa', { type: 'RUN_OP', op: 'call', stateId: 'omn' }), 'then it can be made');
+  const lane = s.def.lanes.find((_, i) => ((s.closed[i] >> 0) & 1) === 0)!;
+  was = me.credits;
+  check(d.operate('usa', { op: 'convoy', target: { x: lane.x, y: lane.y } }) && me.credits >= was + lane.convoy, 'a convoy that comes through pays');
+  check(d.refused('usa', { type: 'RUN_OP', op: 'convoy', target: { x: 2, y: 2 } }), 'only through a sea lane');
+  // A damaged base.
+  const base = d.site('air_main');
+  base.hp = Math.floor(base.maxHp / 2);
+  base.downUntil = d.sim.state.tick + 9_000;
+  check(d.operate('iran', { op: 'engineers', targetId: base.id }) && base.downUntil === undefined && base.hp > base.maxHp / 2, 'engineers bring a base back');
+  // Volunteers, and troops that dig in.
+  const troops = () => d.sim.state.entities.filter((e) => e.kind === 'unit' && e.ownerId === IRAN && e.typeId === MUSTER.typeId).length;
+  const there = troops();
+  check(d.operate('iran', { op: 'muster', target: at(base) }) && troops() === there + MUSTER.count, 'volunteers report');
+  check(d.operate('iran', { op: 'dig_in', target: at(base) }) && d.view(IRAN).dugIn !== null && d.view(USA).dugIn === null, 'troops dig in, unknown to the enemy');
+  check(guards(d.theatre, 1, at(base)) === Math.min(RAID_GUARDS.mostPct, MUSTER.count * RAID_GUARDS.lessPct) + DIG_IN.lessPct, 'and see more of a raid');
+  // A listening post lights a place, but nobody there can guide a strike.
+  const foe = d.site('air_main');
+  s.sides[0].contacts.push({ id: foe.id, typeId: foe.typeId, ...at(foe), tick: d.sim.state.tick, hpPct: 100, site: true });
+  s.sides[0].contacts.sort((a, b) => a.id - b.id);
+  check(d.operate('usa', { op: 'listen', target: at(foe) }) && d.view(USA).watches.length === 1 && d.refused('usa', { type: 'RUN_OP', op: 'guide', targetId: foe.id }), 'a listening post guides nothing');
+}
+
+/** One friend of each side falls out with it in a match, and goes with whoever answers first. */
+function checkQuarrel(): void {
+  const gulf = getTheatre('gulf');
+  const all = Array.from({ length: 40 }, (_, seed) => createTheatreState(gulf, seed * 977 + 1).quarrels);
+  check(all.every((q) => q.length === 2 && q.every((o) => o.tick >= QUARREL.from && o.tick < QUARREL.from + QUARREL.spread)) && new Set(all.map((q) => q[0].state)).size >= 3, 'another friend in another match');
+  const d = new Desk();
+  const { s } = d;
+  const i = 0;
+  const [friend, other] = s.states[i].home[0] >= s.states[i].home[1] ? [0, 1] : [1, 0];
+  s.quarrels = [{ state: i, tick: d.sim.state.tick + 1 }];
+  s.deals = [];
+  d.step();
+  check(s.states[i].standing[friend] <= QUARREL.friendMost && s.states[i].standing[other] >= QUARREL.otherLeast && s.deals.filter((o) => o.deal === 'quarrel').length === 2, 'it is up for the taking, and both are asked');
+  for (const p of d.sim.state.players) p.credits = 2_000;
+  const seat = (['usa', 'iran'] as const)[other];
+  d.step([[seat, { type: 'ACCEPT_DEAL', dealId: s.deals.find((o) => o.deal === 'quarrel' && o.side === other)!.id }]]);
+  check(!s.deals.some((o) => o.deal === 'quarrel') && s.states[i].standing[other] >= QUARREL.otherLeast + DEALS.quarrel.yes - 2, 'the first to answer has it');
 }
 
 /** What a neighbour asks: money now, goodwill, money later; silence is an answer. */
@@ -122,7 +176,11 @@ function checkPresident(): void {
   const aims = view.aims.map((a) => ({ ...a, progress: 0 }));
   const lanes = view.lanes.map((l) => ({ ...l, closed: [false, false] as const }));
   const stuck = { tick, aims, lanes, aim: { id: 'foothold', progress: 0 }, aimSetAt: 0, aimMovedAt: AIM_COUNT_FROM_TICK };
-  check(betterAim(ctx(stuck)) !== null, 'an aim that made no way for three minutes is changed');
+  check(betterAim(ctx(stuck)) !== null, 'an aim that made no way for a while is changed');
+  // Bases next door that are open count at once: an aim that stands still gives way to it, however far it had come.
+  const states = view.states.map((n) => ({ ...n, grant: [2, 0] as const, rebuildAt: -1 }));
+  const counting = { ...stuck, states, aim: { id: 'strait', progress: 80 } };
+  check(countsNow({ ...view, ...counting } as never, 'coalition') && betterAim(ctx(counting)) !== null, 'an aim that stands still at 80% gives way to one that would count now');
   check(betterAim(ctx({ ...stuck, aim: { id: 'strait', progress: 60 }, aimMovedAt: tick - 20 })) === null, 'one that makes way is kept');
   const lost = { tick, aims, lanes, aim: { id: 'strait', progress: 60 }, aimSetAt: tick, aimMovedAt: tick, will: [60, 700], offer: { terms: 'demand', until: tick + 100 } };
   const gives = (chairs: object[], yields = true) => {
@@ -139,6 +197,7 @@ export function checkTheatreChairs(): void {
   checkUnitLimit();
   checkOps();
   checkDeals();
+  checkQuarrel();
   checkNeighbours();
   checkPresident();
   console.log('ok: theatreChairs: the limit on units, alerts and marks, what neighbours ask, how they begin, aims that are stuck and who gives in');

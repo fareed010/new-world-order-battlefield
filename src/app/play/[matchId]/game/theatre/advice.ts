@@ -1,6 +1,7 @@
 /** Orders of the bots' programs in the words of the lit next step, and what one chair can ask of another. Pure. */
 import {
   AID_TIERS,
+  CALL,
   CHAIR_AIR,
   CHAIR_DEFENCE,
   CHAIR_FINANCE,
@@ -58,6 +59,7 @@ const DEAL_WORDS: Readonly<Record<DealId, (state: string) => string>> = {
   distance: (s) => `Take money from ${s} to stay away`,
   mediate: (s) => `Let ${s} speak for peace`,
   loan: (s) => `Borrow from ${s}`,
+  quarrel: (s) => `Make it up with ${s}`,
   supplies: (s) => `Order supplies in ${s}`,
 };
 export function dealTerms(d: DealView): string {
@@ -123,6 +125,7 @@ export function describe(c: Crisis, o: LocalCommand): Advice | null {
     case 'RUN_OP': {
       const where = o.target ? at(c, o.target) : '';
       const foe = foeName(c, o.targetId, o.target);
+      const mended = c.own.find((e) => e.id === o.targetId);
       const text = {
         sabotage: `Sabotage ${foe}`,
         spot: `Send a watch team to ${where}`,
@@ -135,6 +138,13 @@ export function describe(c: Crisis, o: LocalCommand): Advice | null {
         confirm: `Find ${foe} again, for our missiles`,
         guide: `Guide our strikes onto ${foe}`,
         alert: `Alert the batteries at ${where}: a strike is coming`,
+        call: `Call ${stateName(c, o.stateId)}: goodwill +${CALL.gain}`,
+        convoy: `Send a convoy through ${where}: +${money(c.view.def.lanes.find((l) => o.target && distance(l, o.target) <= l.radius)?.convoy ?? 0)}`,
+        dig_in: `Dig in at ${where}: heal and repair faster`,
+        muster: `Call up volunteers at ${where}`,
+        resupply: `Bring interceptors to ${mended ? withThe(nameOf(c, mended)) : 'a battery'}`,
+        listen: `Listen in on ${where}`,
+        engineers: `Engineers to ${mended ? withThe(nameOf(c, mended)) : 'our base'}`,
       }[o.op];
       return { text, card: o.op };
     }
@@ -153,6 +163,7 @@ function moving(c: Crisis, ids: readonly number[], to: TilePos): Advice {
     const there = shore && distance(shore, to) <= SHORE_TILES ? withThe(shore.name) : where;
     return { text: c.sim.passengersOf(units[0].id).length ? `Sail the landing group to ${there}` : `Bring the transport to ${there}` };
   }
+  if (units.length && units.every((e) => e.load && !e.naval)) return { text: `Move ${units.length === 1 ? `the ${nameOf(c, units[0]).toLowerCase()}` : `${units.length} launchers`} to ${where}` };
   if (units.some((e) => e.naval)) return { text: `Send ${units.length === 1 ? `the ${nameOf(c, units[0]).toLowerCase()}` : `${units.length} ships`} to ${where}` };
   // Who stands on the ground of a neighbour that did not open its bases is only being called back.
   const g = units.length ? groundAt(c, tileOf(units[0])) : null;

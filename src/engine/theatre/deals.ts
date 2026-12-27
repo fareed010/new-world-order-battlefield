@@ -2,7 +2,7 @@
  * What neighbours come with (docs/theatre-design.md, section 12): a short question to the President or the Finance Minister, money
  * against goodwill, now against later. Both sides hear them at the same pace and by the same rules.
  */
-import { CHAIR_FINANCE, CHAIR_PRESIDENT, DEALS, DEAL_IDS, DEAL_TIMES, DEFAULT_COST, GRANT_SLACK, WILL_START, grantNeeds, type DealId } from '@/config/theatre';
+import { CHAIR_FINANCE, CHAIR_PRESIDENT, DEALS, DEAL_IDS, DEAL_TIMES, DEFAULT_COST, GRANT_SLACK, QUARREL, STANDING_MAX, WILL_START, grantNeeds, type DealId } from '@/config/theatre';
 import type { Field } from './field';
 import { SIDES, otherSide, type SideIndex } from './state';
 import { move } from './states';
@@ -24,6 +24,8 @@ function comes(field: Field, side: SideIndex, id: DealId, i: number): boolean {
       return n.pact[side] && !s.dues.some((d) => d.side === side && d.state === i) && !(DEALS[id].later < 0 && owes(field, side));
     case 'wary':
       return s.def.states[i].wary !== undefined && n.standing[side] >= 0;
+    case 'quarrel':
+      return false;
     case 'other':
       return n.grant[side] === 0 && n.standing[side] > -50;
   }
@@ -40,8 +42,26 @@ function open(field: Field, side: SideIndex, chair: number): void {
   s.deals.push({ id: s.nextId++, side, ...from[s.prng.nextInt(from.length)], untilTick: tick + DEAL_TIMES.openTicks });
 }
 
+/** A friend falls out with its side, and both Presidents hear of it. */
+function fallOut(field: Field, i: number): void {
+  const { s, tick } = field;
+  const n = s.states[i];
+  const friend: SideIndex = n.home[0] >= n.home[1] ? 0 : 1;
+  const other = otherSide(friend);
+  n.home[friend] -= QUARREL.home;
+  n.home[other] += QUARREL.home;
+  n.standing[friend] = Math.max(-STANDING_MAX, Math.min(QUARREL.friendMost, n.standing[friend] - QUARREL.friend));
+  n.standing[other] = Math.min(STANDING_MAX, Math.max(QUARREL.otherLeast, n.standing[other] + QUARREL.other));
+  for (const side of SIDES) s.deals.push({ id: s.nextId++, side, deal: 'quarrel', state: i, untilTick: tick + QUARREL.openTicks });
+  field.tell(-1, CHAIR_PRESIDENT, 'quarrel', { id: s.def.states[i].id, n: friend });
+}
+
 export function updateDeals(field: Field): void {
   const { s, tick, host } = field;
+  if (s.quarrels.some((q) => q.tick <= tick)) {
+    for (const q of s.quarrels) if (q.tick <= tick) fallOut(field, q.state);
+    s.quarrels = s.quarrels.filter((q) => q.tick > tick);
+  }
   if (s.deals.some((d) => d.untilTick <= tick)) {
     for (const d of s.deals) {
       const { no } = DEALS[d.deal];
@@ -88,7 +108,8 @@ export function acceptDeal(field: Field, side: SideIndex, roles: number, dealId:
   const { s, tick, host } = field;
   const d = s.deals.find((o) => o.id === dealId)!;
   const spec = DEALS[d.deal];
-  s.deals = s.deals.filter((o) => o !== d);
+  // A friend that is up for the taking goes with whoever answers first.
+  s.deals = s.deals.filter((o) => o !== d && !(d.deal === 'quarrel' && o.deal === d.deal && o.state === d.state));
   host.state.players[side].credits += spec.now;
   if (spec.later) s.dues.push({ side, state: d.state, credits: spec.later, tick: tick + spec.laterTicks });
   if (spec.yes) move(field, d.state, side, spec.yes);

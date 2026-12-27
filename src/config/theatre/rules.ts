@@ -110,7 +110,7 @@ export const AIMS: Readonly<Record<AimId, AimSpec>> = Object.freeze({
   strait: { name: 'Hold the strait', text: 'Keep the enemy out of the narrow sea lane for four minutes in all.', ticks: 4_800 },
   disarm: { name: 'Disarm', text: 'Destroy most of the bases, ships and launchers the enemy strikes with.', ticks: 0 },
   blockade: { name: 'Blockade', text: "Stop a third of the enemy's trade for four minutes in all.", ticks: 4_800 },
-  coalition: { name: 'Coalition', text: 'Have three neighbours open their bases to you for four minutes in all.', ticks: 4_800 },
+  coalition: { name: 'Coalition', text: 'Have enough neighbours open their bases to you for four minutes in all.', ticks: 4_800 },
   foothold: { name: 'Foothold', text: 'Hold a sea post on the enemy coast for two minutes in all.', ticks: 2_400 },
   expel: { name: 'Expel', text: 'Leave the enemy with the bases of three neighbours at most for three minutes in all.', ticks: 3_600 },
 });
@@ -118,9 +118,9 @@ export const AIMS: Readonly<Record<AimId, AimSpec>> = Object.freeze({
 export const AIM_COUNT_FROM_TICK = 3_600;
 /** Without a choice by then the first aim of the list is taken. */
 export const AIM_CHOICE_TICKS = 1_200;
-export const AIM_CHANGE_TICKS = 3_600;
+export const AIM_CHANGE_TICKS = 1_800;
 /** An aim that has not come nearer for this long is stuck. */
-export const AIM_STUCK_TICKS = 3_600;
+export const AIM_STUCK_TICKS = 1_800;
 /** Aims are looked at on ticks divisible by this. */
 export const AIM_STEP_TICKS = 20;
 /** From this progress on both sides know it. */
@@ -131,6 +131,7 @@ export const STRIKE_TYPES: readonly string[] = Object.freeze(['air_base', 'missi
 /** 'blockade': exports and pacts bring less than this share of what they would if nothing stood in their way. */
 export const BLOCKADE_PCT = 70;
 export const COALITION_STATES = 3;
+export const coalitionOf = (side: Pick<SideSpec, 'coalition'>): number => side.coalition ?? COALITION_STATES;
 /** 'expel': the enemy has the bases of no more neighbours than this. */
 export const EXPEL_STATES = 3;
 
@@ -156,6 +157,8 @@ export function validShares(v: unknown): v is number[] {
 
 /** What a unit weighs in the fight for a sea lane. A lane is closed to a side while the enemy weighs at least LANE_CLOSE_WEIGHT there and more than it. */
 export const LANE_WEIGHTS: Readonly<Record<string, number>> = Object.freeze({ carrier: 3, destroyer: 3, submarine: 2, missile_boat: 1 });
+/** What a fleet is made of, beside its carrier. */
+export const isWarship = (typeId: string): boolean => typeId !== 'carrier' && typeId in LANE_WEIGHTS;
 /** Each own minefield in it. */
 export const MINEFIELD_LANE_WEIGHT = 1;
 /** Mines and troops on the shore close a lane, but only ships hold it: time counts for whoever has ships of `own` weight there, while the enemy has none of `enemy` weight. A single boat stops the clock. */

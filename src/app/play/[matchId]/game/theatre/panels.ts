@@ -5,6 +5,8 @@
 import {
   GARRISON,
   AID_TIERS,
+  CALL,
+  AIM_COUNT_FROM_TICK,
   AIM_IDS,
   ASK_CHAIRS,
   CHAIR_AIR,
@@ -25,10 +27,12 @@ import {
   UPKEEP,
   WILL_CAUSES,
   priceOf as stockPrice,
+  type AimId,
   type FirePolicy,
   type StockId,
 } from '@/config/theatre';
 import type { Entity, LocalCommand } from '@/engine';
+import { countsNow } from '@/engine/ai/cabinet/president';
 import type { TheatreOrder } from '@/engine/theatre/Theatre';
 import { CHAIR_LINES, CHAIR_SHORT } from '@/lib/crisis';
 import { isMuted } from '@/lib/muted';
@@ -94,6 +98,7 @@ function states(c: Crisis): Panel {
       const offer = (id: string, label: string, order: LocalCommand & TheatreOrder, said?: string, more: Partial<RowAct> = {}) => acts.push({ id, label, off: refusal(c, order), act: cmd(order, said), ...more });
       if (holds(c, CHAIR_PRESIDENT)) {
         offer('envoy', `Envoy +${s.envoyGain}`, { type: 'ASK_STATE', stateId: s.id, act: 'envoy' }, `An envoy leaves for ${s.name}`);
+        offer('call', `Call +${CALL.gain}`, { type: 'RUN_OP', op: 'call', stateId: s.id }, `On the line to ${s.name}`);
         if (next) offer('ask', { overflight: 'Ask to fly', base: 'Ask for base', supply: 'Ask for supply' }[next as string]!, { type: 'ASK_STATE', stateId: s.id, act: next }, `Asked ${s.name}`, { tone: 'main' });
         if (s.grant[1 - c.side] > 0) offer('warn', 'Warn', { type: 'ASK_STATE', stateId: s.id, act: 'warn' }, `Warned ${s.name} against the enemy`);
       }
@@ -225,7 +230,7 @@ function bases(c: Crisis): Panel {
       bars: [{ share: s, tone: isDown(e) ? 'err' : s < 0.7 ? 'warn' : 'ok', label: 'Health' }],
       at: middleOf(e),
       ids: [e.id],
-      acts: mine && s < 1 ? [{ id: 'repair', label: e.repairing ? 'Stop' : 'Repair', on: e.repairing, tone: 'main', act: cmd({ type: 'REPAIR', structureIds: [e.id], enabled: !e.repairing }) }] : [],
+      acts: mine && s < 1 ? [{ id: 'engineers', label: 'Engineers', off: refusal(c, { type: 'RUN_OP', op: 'engineers', targetId: e.id }), act: cmd({ type: 'RUN_OP', op: 'engineers', targetId: e.id }, `Engineers to ${withThe(nameOf(c, e))}`) }, { id: 'repair', label: e.repairing ? 'Stop' : 'Repair', on: e.repairing, tone: 'main', act: cmd({ type: 'REPAIR', structureIds: [e.id], enabled: !e.repairing }) }] : [],
     };
   };
   const first = [
@@ -258,7 +263,9 @@ function unitRows(c: Crisis, duty: number): Row[] {
     if (g) g.all.push(e);
     else groups.push({ typeId: e.typeId, at, all: [e] });
   }
-  return groups.map((g) => {
+  const guns = holds(c, CHAIR_GROUND) && duty === CHAIR_GROUND ? c.own.filter((e) => e.battery && refusal(c, { type: 'RUN_OP', op: 'resupply', targetId: e.id }) === null) : [];
+  const low = guns.sort((a, b) => a.battery!.rounds - b.battery!.rounds || a.id - b.id).slice(0, 3).map((e): Row => ({ id: `b${e.id}`, title: nameOf(c, e), note: `${e.battery!.rounds} interceptors left`, tone: 'warn', at: middleOf(e), acts: [{ id: 'resupply', label: 'Resupply', tone: 'main', act: cmd({ type: 'RUN_OP', op: 'resupply', targetId: e.id }, `Interceptors for ${withThe(nameOf(c, e))}`) }] }));
+  return [...low, ...groups.map((g): Row => {
     const s = g.all.reduce((n, e) => n + share(e), 0) / g.all.length;
     const busy = g.all.filter((e) => e.order !== 'idle').length;
     return {
@@ -269,7 +276,7 @@ function unitRows(c: Crisis, duty: number): Row[] {
       at: g.at,
       ids: g.all.map((e) => e.id),
     };
-  });
+  })];
 }
 
 const units = (c: Crisis): Panel => {
@@ -404,6 +411,7 @@ acts: raid('sabotage', 'Sabotage', { type: 'RUN_OP', op: 'sabotage', targetId: e
 function aims(c: Crisis): Panel {
   const side = c.view.def.sides[c.side];
   const own = side.aims;
+  const ready = (a: AimId) => c.view.tick >= AIM_COUNT_FROM_TICK && (c.view.aims.find((q) => q.id === a)?.progress ?? 0) < 100 && countsNow(c.view, a);
   return {
     kind: 'aims',
     title: 'War aim',
@@ -413,8 +421,8 @@ function aims(c: Crisis): Panel {
       return {
         id: a,
         title: aimWords(side, a).name,
-        note: on ? `${aimNow(c, a).full}. ${aimWords(side, a).how}` : aimWords(side, a).how,
-        tone: on ? 'main' : 'dim',
+        note: on ? `${aimNow(c, a).full}. ${aimWords(side, a).how}` : `${ready(a) ? 'Its time would run now. ' : ''}${aimWords(side, a).how}`,
+        tone: on ? 'main' : ready(a) ? 'ok' : 'dim',
         figure: on && a !== 'disarm' ? `${Math.round(c.view.aim!.progress)}%` : undefined,
         acts: holds(c, CHAIR_PRESIDENT) && !on ? [{ id: 'set', label: 'Choose', tone: 'main' as const, act: cmd({ type: 'SET_AIM', aim: a }, `War aim: ${aimWords(side, a).name}`) }] : [],
       };

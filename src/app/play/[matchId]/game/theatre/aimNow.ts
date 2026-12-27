@@ -1,5 +1,5 @@
 /** What an aim of the own side waits for at this moment, so that a bar that stands still says why. Pure. */
-import { AIM_COUNT_FROM_TICK, AIM_STEP_TICKS, BLOCKADE_PCT, COALITION_STATES, DISARM_PCT, EXPEL_STATES, LANE_HOLD, TIME_LIMIT_TICKS, type AimId } from '@/config/theatre';
+import { AIM_COUNT_FROM_TICK, AIM_STEP_TICKS, BLOCKADE_PCT, DISARM_PCT, EXPEL_STATES, LANE_HOLD, TIME_LIMIT_TICKS, coalitionOf, type AimId } from '@/config/theatre';
 import { isHost, otherSide } from '@/engine/theatre/state';
 import { secondsOf, type Crisis } from './view';
 
@@ -22,8 +22,9 @@ function stands(c: Crisis, aim: AimId): AimNow {
   switch (aim) {
     case 'coalition': {
       const n = c.view.states.filter((s) => isHost(s, c.side)).length;
-      const left = COALITION_STATES - n;
-      return { met: left <= 0, short: `${n} of ${COALITION_STATES}`, full: `${n} of ${COALITION_STATES} neighbours let you use their bases${left > 0 ? `, ${left} more ${left === 1 ? 'is' : 'are'} needed` : ''}` };
+      const need = coalitionOf(c.view.def.sides[c.side]);
+      const left = need - n;
+      return { met: left <= 0, short: `${n} of ${need}`, full: `${n} of ${need} neighbours let you use their bases${left > 0 ? `, ${left} more ${left === 1 ? 'is' : 'are'} needed` : ''}` };
     }
     case 'expel': {
       const hosts = c.view.states.flatMap((s) => (isHost(s, enemy) ? [s.name] : []));

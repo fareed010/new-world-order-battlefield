@@ -144,6 +144,9 @@ export interface TheatreView {
   readonly satelliteAt: number;
   /** The place whose batteries are on alert, or null. */
   readonly alert: { readonly x: number; readonly y: number; readonly untilTick: number } | null;
+  /** The place where the own troops dug in, or null, and by the index of OP_IDS when what costs nothing can be ordered again. */
+  readonly dugIn: { readonly x: number; readonly y: number; readonly untilTick: number } | null;
+  readonly opAt: readonly number[];
   /** The enemies the side follows, by entity id. */
   readonly marked: readonly EntityId[];
   /** What neighbours ask the side, and money that comes or goes later. */
@@ -245,6 +248,8 @@ export function buildView(s: TheatreState, side: 0 | 1, tick: Tick, treasury: nu
     guardUntil: own.guardUntil,
     satelliteAt: own.satelliteAt,
     alert: own.alert.untilTick > tick ? { ...own.alert } : null,
+    dugIn: own.dugIn.untilTick > tick ? { ...own.dugIn } : null,
+    opAt: [...own.opAt],
     marked: s.marks.filter((m) => m.side === side).map((m) => m.id),
     deals: s.deals.filter((d) => d.side === side).map((d) => ({ id: d.id, deal: d.deal, stateId: s.def.states[d.state].id, until: d.untilTick })),
     dues: s.dues.filter((d) => d.side === side).map((d) => ({ stateId: s.def.states[d.state].id, credits: d.credits, tick: d.tick })),

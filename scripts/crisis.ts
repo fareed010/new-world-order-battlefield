@@ -9,7 +9,8 @@
  * carrier is ever hit, or an aim that is often chosen is never reached, and with `--press` when nothing is lit for half a minute; `--each` prints every match.
  */
 import { spawn } from 'node:child_process';
-import { AIMS, AIM_COUNT_FROM_TICK, CHAIR_DEFENCE, CHAIR_KEYS, CHAIR_ORDER, FLIGHTS, OP_IDS, PEOPLE_PER_SIDE, THEATRE_STRUCTURES, TIME_LIMIT_TICKS, WILL_CAUSES, chairIndex, getTheatre, matchConfigFor, type ChairKey, type FlightKind } from '../src/config/theatre';
+import { AIMS, AIM_COUNT_FROM_TICK, LANE_WEIGHTS, CHAIR_DEFENCE, CHAIR_KEYS, CHAIR_ORDER, FLIGHTS, OP_IDS, PEOPLE_PER_SIDE, THEATRE_STRUCTURES, TIME_LIMIT_TICKS, WILL_CAUSES, chairIndex, getTheatre, matchConfigFor, type ChairKey, type FlightKind } from '../src/config/theatre';
+import { countsNow } from '../src/engine/ai/cabinet/president';
 import { LocalAIDriver } from '../src/engine/ai/LocalAIDriver';
 import { Simulation } from '../src/engine/Simulation';
 import type { LocalCommand } from '../src/engine/LockstepLoop';
@@ -38,8 +39,15 @@ interface Result {
   hosts: number[];
   evicted: number[];
   pacts: number[];
-  /** By operation: worked, failed. */
+  /** By operation: worked, failed; and the same by side for sabotage. */
   ops: Record<string, [number, number]>;
+  sabotage: [number, number][];
+  /** By FLEET_TICKS and side: warships besides the carrier, for a match that got there. */
+  fleets: [number, number][];
+  /** By side: the longest time its aim stood still while another one would have counted, in ticks. */
+  stalled: number[];
+  /** By side: ballistic missiles left in store at the end, and launchers for them. */
+  unfired: [number, number][];
   /** By side: munitions sent to each target, by its name. */
   shots: Record<string, number>[];
   /** By side: of each kind of munition, sent and arrived. */
@@ -93,6 +101,13 @@ const PURSE_LEAST_PCT = 25;
 const PURSE_FROM_TICK = 3_600;
 const PURSE_LOOK_TICKS = 100;
 const PACE_TICKS = 3_000;
+/** Minutes 7 and 12: a fleet that is gone by then makes the war at sea a matter of the opening. */
+const FLEET_TICKS: readonly number[] = [8_400, 14_400];
+const FLEET_LEAST = 2;
+/** `--check`: no bot stays longer with an aim that does not come nearer while another would count. */
+const STALL_TICKS = 2_400;
+/** `--check --press`: a chair has a decision of its own, no request and no waiting, for this much of the time. */
+const LIT_LEAST_PCT = 35;
 const THEATRE = arg('theatre', 'gulf') as TheatreId;
 
 function play(seed: number, weak: number): Result {
@@ -126,6 +141,11 @@ function play(seed: number, weak: number): Result {
   const hosts = [0, 0];
   const evicted = [0, 0];
   const ops: Result['ops'] = {};
+  const sabotage: Result['sabotage'] = [[0, 0], [0, 0]];
+  const fleets: Result['fleets'] = [];
+  const stalled = [0, 0];
+  /** Since when, at the earliest, another aim would have counted. */
+  const couldAt = [0, 0];
   const shots: Result['shots'] = [{}, {}];
   const kinds: Result['kinds'] = [{}, {}];
   const counted = new Set<number>();
@@ -167,6 +187,11 @@ function play(seed: number, weak: number): Result {
           purse[side][0]++;
           if (v.purses[chairIndex(CHAIR_DEFENCE)] >= THEATRE_STRUCTURES.sam_point.cost) purse[side][1]++;
         }
+        if (v.aim && tick > AIM_COUNT_FROM_TICK) {
+          const still = tick - Math.max(v.aimMovedAt, v.aimSetAt, AIM_COUNT_FROM_TICK, couldAt[side]);
+          if (!v.aims.some((o) => o.id !== v.aim!.id && o.progress < 100 && countsNow(v, o.id))) couldAt[side] = tick;
+          else stalled[side] = Math.max(stalled[side], still);
+        }
         for (const f of v.flights) {
           if (!f.own || FLIGHTS[f.kind].damage === 0 || counted.has(f.id)) continue;
           counted.add(f.id);
@@ -180,6 +205,7 @@ function play(seed: number, weak: number): Result {
       }
       for (const e of sim.state.entities) if (e.typeId === 'carrier') carrier = Math.min(carrier, Math.ceil((e.hp * 100) / e.maxHp));
     }
+    if (FLEET_TICKS.includes(tick)) fleets.push([0, 1].map((i) => sim.state.entities.filter((e) => e.naval && e.hp > 0 && e.typeId !== 'carrier' && LANE_WEIGHTS[e.typeId] && e.ownerId === sim.state.players[i].id).length) as [number, number]);
     for (const n of sim.getTheatreNews(tick - 1)) {
       if (n.kind === 'ship_lost' && n.id === 'carrier') carrier = 0;
       if (n.kind === 'launched') {
@@ -190,7 +216,11 @@ function play(seed: number, weak: number): Result {
         impacts += n.n ?? 0;
         kindOf(n.side, n.id!)[1] += n.n ?? 0;
       }
-      else if ((n.kind === 'op_done' || n.kind === 'op_failed') && n.id) (ops[n.id] ??= [0, 0])[n.kind === 'op_done' ? 0 : 1]++;
+      else if ((n.kind === 'op_done' || n.kind === 'op_failed') && n.id) {
+        const k = n.kind === 'op_done' ? 0 : 1;
+        (ops[n.id] ??= [0, 0])[k]++;
+        if (n.id === 'sabotage') sabotage[n.side][k]++;
+      }
       else if (n.kind === 'grant_given' && n.n === 2) {
         opened++;
         hosts[n.side] = Math.max(hosts[n.side], hostsOf(sim, n.side));
@@ -222,6 +252,10 @@ function play(seed: number, weak: number): Result {
     evicted,
     pacts: [0, 1].map((i) => view.states.filter((n) => n.pact[i]).length),
     ops,
+    sabotage,
+    fleets,
+    stalled,
+    unfired: [0, 1].map((i) => [sim.theatreView(sim.state.players[i].id)!.stock.ballistic, sim.state.entities.filter((e) => e.typeId === 'ballistic_launcher' && e.hp > 0 && e.ownerId === sim.state.players[i].id).length]),
     shots,
     kinds,
     carrier,
@@ -297,10 +331,14 @@ function report(results: readonly Result[]): void {
     console.log(`  ${names[i]} sent ${Math.round(all / full.length)} a match, most to ${targets.slice(0, 8).map(([k, n]) => `${k} ${pct(n, all)}`).join(', ')}; arrived of those sent: ${kinds.map((k) => [0, 1].map((j) => Math.round(sum(full, (r) => r.kinds[i][k]?.[j] ?? 0) / full.length)).reverse().join('/') + ` ${k}`).join(', ')}`);
   }
   console.log(`  a carrier was hit in ${pct(full.filter((r) => r.carrier < 100).length, full.length)} of matches (a salvo of ${SALVO} or more went to one in ${pct(full.filter((r) => r.shots.some((s) => (s.carrier ?? 0) >= SALVO)).length, full.length)}), badly (under 60%) in ${pct(full.filter((r) => r.carrier < 60).length, full.length)}, lost in ${pct(full.filter((r) => r.carrier === 0).length, full.length)}; the wills ended ${Math.round(sum(full, (r) => Math.abs(r.will[0] - r.will[1])) / full.length)} apart`);
+  const fleetHas = (k: number, i: number) => full.filter((r) => r.fleets[k]?.[i] >= FLEET_LEAST).length;
+  const median = (list: readonly number[]) => [...list].sort((a, b) => a - b)[list.length >> 1];
   const earliest = AIM_COUNT_FROM_TICK + AIMS.strait.ticks + EARLY_TICKS;
   const fell = names.map((_, i) => full.filter((r) => r.strait[i] >= 0));
   const early = full.filter((r) => r.strait.some((t) => t >= 0 && t <= earliest));
   console.log(`  the strait fell to ${names.map((n, i) => `${n} in ${pct(fell[i].length, full.length)}`).join(' and ')}, at the first minute it can in ${pct(early.length, full.length)} (${names.map((n, i) => `${n} ${pct(early.filter((r) => r.strait[i] >= 0 && r.strait[i] <= earliest).length, full.length)}`).join(', ')}); the Defence Minister could pay for a battery ${names.map((n, i) => `${pct(sum(full, (r) => r.purse[i][1]), sum(full, (r) => r.purse[i][0]))} of the time (${n})`).join(' and ')}`);
+  console.log(`  warships besides the carrier, two at least: ${FLEET_TICKS.map((t, k) => `at ${t / 1_200}:00 ${names.map((n, i) => `${n} in ${pct(fleetHas(k, i), full.filter((r) => r.fleets[k]).length)} (median ${median(full.flatMap((r) => (r.fleets[k] ? [r.fleets[k][i]] : [])))})`).join(' and ')}`).join(', ')}; an aim stood still while another would have counted for ${names.map((n, i) => `${Math.round(Math.max(...full.map((r) => r.stalled[i])) / 20)} s at most (${n}, over ${STALL_TICKS / 20} s in ${pct(full.filter((r) => r.stalled[i] > STALL_TICKS).length, full.length)})`).join(' and ')}`);
+  console.log(`  sabotage that worked: ${names.map((n, i) => `${n} ${(sum(full, (r) => r.sabotage[i][0]) / full.length).toFixed(1)} of ${(sum(full, (r) => r.sabotage[i][0] + r.sabotage[i][1]) / full.length).toFixed(1)}`).join(', ')}; ballistic missiles unfired at the end: 15 or more in ${pct(full.filter((r) => r.unfired[1][0] >= 15).length, full.length)}, with launchers ${median(full.map((r) => r.unfired[1][1]))}`);
   const slots = Math.max(...full.map((r) => r.pace.length));
   console.log(`  weapons launched in each 2.5 minutes, a match that gets there: ${Array.from({ length: slots }, (_, k) => full.filter((r) => r.ticks >= (k + 1) * PACE_TICKS)).map((rs, k) => (rs.length ? Math.round(sum(rs, (r) => r.pace[k] ?? 0) / rs.length) : '-')).join(', ')}; ballistic missiles in a salvo ${average(full.flatMap((r) => r.salvos)).toFixed(1)} (6 or more in ${pct(full.flatMap((r) => r.salvos).filter((n) => n >= SALVO).length, full.flatMap((r) => r.salvos).length)}); neighbours opened their bases ${(sum(full, (r) => r.opened) / full.length).toFixed(1)} times a match and closed them ${(sum(full, (r) => r.evicted[0] + r.evicted[1]) / full.length).toFixed(1)} times`);
   if (WITHOUT) {
@@ -323,8 +361,14 @@ function report(results: readonly Result[]): void {
   if (has('check')) {
     const fought = full.every((r) => r.launched > 20 && r.impacts > 0 && r.will.some((w) => w < 1_000));
     const wrong = fought ? [] : ['the bots did not fight'];
+    for (const [i, n] of names.entries()) if (full.some((r) => r.stalled[i] > STALL_TICKS)) wrong.push(`${n} stayed with an aim that stood still for more than ${STALL_TICKS / 20} s while another would have counted`);
+    if (PRESS && results.some((r) => r.weak >= 0) && full.length >= 6) for (const [i, n] of names.entries()) {
+      const own = full.filter((r) => r.weak === i);
+      if (sum(own, (r) => r.lit[1]) * 100 < sum(own, (r) => r.lit[0]) * LIT_LEAST_PCT) wrong.push(`${n}, ${PRESS}: a decision of its own was lit less than ${LIT_LEAST_PCT}% of the time`);
+    }
     // Shares of a handful of matches say nothing.
     if (full.length >= 40) {
+      for (const [k, t] of FLEET_TICKS.entries()) for (const [i, n] of names.entries()) if (fleetHas(k, i) * 2 <= full.filter((r) => r.fleets[k]).length) wrong.push(`${n} had fewer than ${FLEET_LEAST} warships at minute ${t / 1_200} in half of the matches or more`);
       const lost = names.flatMap((n, i) => {
         const all = sum(full, (r) => sum(Object.values(r.shots[i]), (v) => v));
         return getTheatre(THEATRE).sites.filter((s) => sum(full, (r) => r.shots[i][s.id] ?? 0) > (all * MOST_AT_A_BASE_PCT) / 100).map((s) => `${n} sent more than ${MOST_AT_A_BASE_PCT}% to ${s.name}`);

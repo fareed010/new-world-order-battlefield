@@ -228,6 +228,9 @@ const SAME: Readonly<Record<string, string>> = {
   drone_launcher: 'ballistic_launcher',
   early_radar: 'trace',
   guide: 'watch',
+  convoy: 'landing_group',
+  dig_in: 'forward_base',
+  muster: 'cabinet',
 };
 
 /** A card's picture: a weapon, a unit, a building or a deed. Its name is always printed beside it. */

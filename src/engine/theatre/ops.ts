@@ -4,12 +4,19 @@
  */
 import {
   ALERT,
+  CALL,
   CHAIR_INTEL,
   CHAIR_SPECIAL,
   COUNTER_SPY,
   DECOY,
+  DIG_IN,
+  ENGINEERS,
   FLIGHTS,
   INFLUENCE,
+  LISTEN,
+  MUSTER,
+  RESUPPLY,
+  BATTERIES,
   MARK,
   MAX_FLIGHTS_PER_SIDE,
   OPS,
@@ -32,13 +39,15 @@ import type { RunOpCommand, TilePos } from '@/shared/types';
 import type { UnitDefinition } from '@/config/units';
 import { clampInt } from '../math';
 import { SUBTILES_PER_TILE as S, entityCenter, isTerrainPassable, type Entity } from '../types';
-import { distSqTo, tileCentre, within, works, type Field } from './field';
+import { distSqTo, tileAt, tileCentre, within, works, type Field } from './field';
 import { addFlight, knownEnemy, noteContact, pathLength, ticksFor } from './flights';
-import { overfly } from './states';
+import { move, overfly } from './states';
 import { otherSide, type Operation, type SideIndex } from './state';
-import { guards } from './troops';
+import { guards, isTroop } from './troops';
 
 export type OpOrder = Pick<RunOpCommand, 'op' | 'stateId' | 'targetId' | 'target'>;
+
+const TICKS_A_SECOND = 20;
 
 interface OpPlan {
   op: OpId;
@@ -62,6 +71,8 @@ function isFriendly(field: Field, side: SideIndex, { x, y }: TilePos): boolean {
   return i >= 0 && field.s.states[i].grant[side] >= 2;
 }
 
+const laneAt = (field: Field, { x, y }: TilePos): number => field.s.def.lanes.findIndex((l) => (l.x - x) ** 2 + (l.y - y) ** 2 <= l.radius ** 2);
+
 /** The nearest base or ship a team can start from. */
 function startFor(field: Field, side: SideIndex, to: TilePos): { e: Entity; ticks: number } | null {
   const at = tileCentre(to);
@@ -82,7 +93,8 @@ export function planOp(field: Field, side: SideIndex, roles: number, cmd: OpOrde
   const own = s.sides[side];
   if ((spec.chair & roles) === 0) return 'Another service does that';
   if (own.purses[chairIndex(spec.chair)] < spec.cost) return 'Not enough in your purse';
-  if (s.ops.filter((o) => o.side === side && OPS[o.op].chair === spec.chair).length >= OPS_AT_ONCE) return `At most ${OPS_AT_ONCE} operations at a time`;
+  if (tick < own.opAt[OP_IDS.indexOf(id)]) return `Ready again in ${Math.ceil((own.opAt[OP_IDS.indexOf(id)] - tick) / TICKS_A_SECOND)} s`;
+  if (!spec.everyTicks && s.ops.filter((o) => o.side === side && OPS[o.op].chair === spec.chair && !OPS[o.op].everyTicks).length >= OPS_AT_ONCE) return `At most ${OPS_AT_ONCE} operations at a time`;
   const plan: OpPlan = { op: id, state: -1, targetId: null, target: s.def.sides[side].home, from: null };
   switch (id) {
     case 'counter_spy':
@@ -93,6 +105,53 @@ export function planOp(field: Field, side: SideIndex, roles: number, cmd: OpOrde
       const { alert } = own;
       return alert.untilTick > tick && alert.x === plan.target.x && alert.y === plan.target.y ? 'They are on alert there' : plan;
     }
+    case 'call': {
+      plan.state = s.def.states.findIndex((n) => n.id === cmd.stateId);
+      if (plan.state < 0) return 'Choose a neighbour';
+      return s.states[plan.state].standing[side] >= CALL.upTo ? 'They could not think better of us' : plan;
+    }
+    case 'convoy': {
+      if (!isTile(field, cmd.target)) return 'Off the map';
+      const lane = laneAt(field, cmd.target);
+      if (lane < 0) return 'Choose a sea lane';
+      plan.target = { x: s.def.lanes[lane].x, y: s.def.lanes[lane].y };
+      return (s.closed[lane] >> side) & 1 ? 'That lane is closed to us' : plan;
+    }
+    case 'dig_in': {
+      if (!isTile(field, cmd.target)) return 'Off the map';
+      plan.target = { x: cmd.target.x, y: cmd.target.y };
+      if (!isFriendly(field, side, plan.target)) return 'Only at home or in a state that opened its bases to you';
+      const at = tileCentre(plan.target);
+      const here = field.host.state.entities.filter((e) => isTroop(e) && field.sideOf(e) === side && within(distSqTo(e, at.x, at.y), DIG_IN.withinTiles)).length;
+      if (here < DIG_IN.units) return `Needs ${DIG_IN.units} of your troops there`;
+      const { dugIn } = own;
+      return dugIn.untilTick > tick && (dugIn.x - plan.target.x) ** 2 + (dugIn.y - plan.target.y) ** 2 <= DIG_IN.withinTiles ** 2 ? 'They are dug in there' : plan;
+    }
+    case 'muster': {
+      if (!isTile(field, cmd.target)) return 'Off the map';
+      plan.target = { x: cmd.target.x, y: cmd.target.y };
+      const at = tileCentre(plan.target);
+      const { entities } = field.host.state;
+      if (!isFriendly(field, side, plan.target) || !entities.some((e) => e.kind === 'structure' && works(e) && field.sideOf(e) === side && within(distSqTo(e, at.x, at.y), MUSTER.withinTiles))) return 'Choose a base of yours that works';
+      return entities.filter((e) => isTroop(e) && field.sideOf(e) === side).length >= MUSTER.upTo ? 'There are troops enough' : plan;
+    }
+    case 'resupply': {
+      const e = field.host.entity(cmd.targetId ?? -1);
+      const id = e && field.host.defOf(e)?.airDefence;
+      if (!e?.battery || !id || e.kind !== 'structure' || field.sideOf(e) !== side || !works(e)) return 'Choose a battery of yours that works';
+      if (e.battery.rounds >= BATTERIES[id].magazine) return 'It is full';
+      plan.targetId = e.id;
+      plan.target = tileAt(entityCenter(e));
+      return plan;
+    }
+    case 'engineers': {
+      const e = field.host.entity(cmd.targetId ?? -1);
+      if (!e || e.kind !== 'structure' || e.hp <= 0 || !e.complete || field.sideOf(e) !== side) return 'Choose a base of yours';
+      if (e.hp >= e.maxHp && e.downUntil === undefined) return 'Nothing is damaged there';
+      plan.targetId = e.id;
+      plan.target = tileAt(entityCenter(e));
+      return plan;
+    }
     case 'confirm':
     case 'guide': {
       const c = own.contacts.find((o) => o.id === cmd.targetId);
@@ -100,7 +159,7 @@ export function planOp(field: Field, side: SideIndex, roles: number, cmd: OpOrde
       const base = c.typeId in THEATRE_STRUCTURES;
       if (id === 'confirm' && base) return 'Choose a ship or a launcher';
       if (id === 'guide' && !base) return 'Choose an enemy base';
-      if (id === 'guide' && !s.watches.some((w) => w.side === side && (w.x - c.x) ** 2 + (w.y - c.y) ** 2 <= MARK.teamTiles ** 2)) return 'No team of yours watches it';
+      if (id === 'guide' && !s.watches.some((w) => w.side === side && w.team && (w.x - c.x) ** 2 + (w.y - c.y) ** 2 <= MARK.teamTiles ** 2)) return 'No team of yours watches it';
       if (s.marks.some((m) => m.side === side && m.id === c.id) || s.ops.some((o) => o.side === side && o.op === id && o.targetId === c.id)) return 'It is marked already';
       plan.targetId = c.id;
       plan.target = { x: c.x, y: c.y };
@@ -163,6 +222,7 @@ export function runOp(field: Field, side: SideIndex, roles: number, cmd: OpOrder
     addFlight(field, side, 'raid_helo', entityCenter(e), e.id, 1, ticks, { target: plan.target, targetId: null, via: null, arriveAt }, id);
     overfly(field, side, 'raid_helo', entityCenter(e), null, plan.target);
   }
+  if (spec.everyTicks) s.sides[side].opAt[OP_IDS.indexOf(plan.op)] = tick + spec.everyTicks;
   if (plan.op === 'satellite') s.sides[side].satelliteAt = tick + SATELLITE.everyTicks;
   s.ops.push({ id, op: plan.op, side, state: plan.state, targetId: plan.targetId, target: plan.target, startTick: tick, endTick });
 }
@@ -187,7 +247,7 @@ function succeed(field: Field, o: Operation): boolean {
       return true;
     }
     case 'spot':
-      s.watches.push({ side: o.side, ...o.target, radiusTiles: SPOT.radiusTiles, untilTick: tick + SPOT.ticks });
+      s.watches.push({ side: o.side, ...o.target, radiusTiles: SPOT.radiusTiles, team: true, untilTick: tick + SPOT.ticks });
       return true;
     case 'rescue': {
       if (!s.crews.some((c) => c.id === o.targetId)) return false;
@@ -197,7 +257,7 @@ function succeed(field: Field, o: Operation): boolean {
       return true;
     }
     case 'satellite':
-      s.watches.push({ side: o.side, ...o.target, radiusTiles: SATELLITE.radiusTiles, untilTick: tick + SATELLITE.ticks });
+      s.watches.push({ side: o.side, ...o.target, radiusTiles: SATELLITE.radiusTiles, team: false, untilTick: tick + SATELLITE.ticks });
       return true;
     case 'trace': {
       const at = tileCentre(o.target);
@@ -229,6 +289,40 @@ function succeed(field: Field, o: Operation): boolean {
     case 'alert':
       own.alert = { ...o.target, untilTick: tick + ALERT.ticks };
       return true;
+    case 'call':
+      move(field, o.state, o.side, CALL.gain);
+      return true;
+    case 'convoy': {
+      const lane = laneAt(field, o.target);
+      if ((s.closed[lane] >> o.side) & 1) return false;
+      host.state.players[o.side].credits += s.def.lanes[lane].convoy;
+      return true;
+    }
+    case 'dig_in':
+      own.dugIn = { ...o.target, untilTick: tick + DIG_IN.ticks };
+      return true;
+    case 'muster': {
+      let come = 0;
+      for (let i = 0; i < MUSTER.count; i++) if (host.deliver(o.side, MUSTER.typeId, o.target)) come++;
+      return come > 0;
+    }
+    case 'resupply': {
+      const e = host.entity(o.targetId ?? -1);
+      const id = e && host.defOf(e)?.airDefence;
+      if (!e?.battery || !id || !works(e) || field.sideOf(e) !== o.side) return false;
+      e.battery.rounds = Math.min(BATTERIES[id].magazine, e.battery.rounds + RESUPPLY.rounds);
+      return true;
+    }
+    case 'listen':
+      s.watches.push({ side: o.side, ...o.target, radiusTiles: LISTEN.radiusTiles, team: false, untilTick: tick + LISTEN.ticks });
+      return true;
+    case 'engineers': {
+      const e = host.entity(o.targetId ?? -1);
+      if (!e || e.hp <= 0 || field.sideOf(e) !== o.side) return false;
+      e.hp = Math.min(e.maxHp, e.hp + Math.floor((e.maxHp * ENGINEERS.mendPct) / 100));
+      e.downUntil = undefined;
+      return true;
+    }
     case 'confirm':
     case 'guide': {
       const e = host.entity(o.targetId ?? 0);
@@ -250,7 +344,7 @@ function decide(field: Field, o: Operation): void {
   const chance = OPS[o.op].chancePct - (spying && s.sides[enemy].guardUntil > tick ? COUNTER_SPY.lessPct : 0) - (o.op === 'sabotage' ? guards(field, enemy, o.target) : 0);
   const caught = s.prng.nextInt(100) >= chance;
   const ok = !caught && succeed(field, o);
-  field.tell(o.side, chairOf(o), ok ? 'op_done' : 'op_failed', { ...o.target, id: o.op });
+  field.tell(o.side, chairOf(o), ok ? 'op_done' : 'op_failed', { ...o.target, id: o.op, ...(o.op === 'convoy' ? { n: s.def.lanes[laneAt(field, o.target)].convoy } : {}) });
   if (!caught || !spying) return;
   if (o.op === 'influence') {
     const n = s.states[o.state];

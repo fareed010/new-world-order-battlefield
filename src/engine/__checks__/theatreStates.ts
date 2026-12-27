@@ -427,7 +427,7 @@ function checkTroops(): void {
 }
 
 export function checkTheatreStates(): void {
-  check(OP_IDS.length === 11 && OPS.rescue.chair === CHAIR_SPECIAL && chairIndex(CHAIR_FINANCE) >= 0, 'the operations have their chairs');
+  check(OP_IDS.length === 18 && OPS.rescue.chair === CHAIR_SPECIAL && chairIndex(CHAIR_FINANCE) >= 0, 'the operations have their chairs');
   checkStanding();
   checkOffences();
   checkGrants();

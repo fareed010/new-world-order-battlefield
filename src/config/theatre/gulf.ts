@@ -18,7 +18,8 @@ const START_MONEY: Readonly<Record<number, number>> = {
   [CHAIR_SPECIAL]: 1_500,
   [CHAIR_INTEL]: 1_000,
 };
-const PURSES = CHAIR_ORDER.map((chair) => START_MONEY[chair]);
+/** It comes from over the sea: a second landing should not be long in coming. */
+const USA_PURSES = CHAIR_ORDER.map((chair) => START_MONEY[chair] + (chair === CHAIR_GROUND ? 400 : 0));
 /** Many bases over a wide country: more to repair and to guard. And yards at the strait: boats that are lost there are soon replaced. */
 const IRAN_PURSES = CHAIR_ORDER.map((chair) => START_MONEY[chair] + (chair === CHAIR_DEFENCE ? 1_800 : chair === CHAIR_NAVY ? 400 : 0));
 
@@ -127,21 +128,24 @@ const USA: SideSpec = {
     { typeId: 'destroyer', x: 171, y: 154, count: 1 },
     { typeId: 'destroyer', x: 180, y: 154, count: 1 },
     { typeId: 'destroyer', x: 168, y: 151, count: 2 },
-    { typeId: 'destroyer', x: 89, y: 127, count: 1 },
-    { typeId: 'submarine', x: 165, y: 148, count: 2 },
+    { typeId: 'destroyer', x: 178, y: 160, count: 1 },
+    { typeId: 'submarine', x: 183, y: 158, count: 2 },
     { typeId: 'landing_group', x: 187, y: 163, count: 1 },
+    { typeId: 'landing_group', x: 86, y: 134, count: 1 },
   ],
   stock: { cruise: 6, strike_jet: 5, fighter: 8, recon_drone: 3, drone: 14 },
   arms: ['strike_jet', 'cruise', 'drone', 'fighter', 'recon_drone'],
   startLoads: { drone: 40, cruise: 50, strike_jet: 67 },
   reserves: [
-    { tick: 6_000, stock: { cruise: 4, drone: 8 } },
-    { tick: 12_000, stock: { cruise: 6, drone: 12, strike_jet: 1 } },
-    { tick: 16_800, stock: { cruise: 9, drone: 16, strike_jet: 2 } },
+    { tick: 6_000, stock: { cruise: 4, drone: 8 }, ships: [{ typeId: 'destroyer', x: 187, y: 161, count: 1 }, { typeId: 'submarine', x: 189, y: 160, count: 1 }] },
+    { tick: 12_000, stock: { cruise: 6, drone: 12, strike_jet: 1 }, ships: [{ typeId: 'destroyer', x: 187, y: 161, count: 2 }] },
+    { tick: 16_800, stock: { cruise: 9, drone: 16, strike_jet: 2 }, ships: [{ typeId: 'destroyer', x: 187, y: 161, count: 1 }, { typeId: 'submarine', x: 189, y: 160, count: 1 }] },
     { tick: 21_600, stock: { cruise: 13, drone: 24, strike_jet: 3 } },
   ],
-  aimWords: { strait: { name: 'Keep the strait open', short: 'Strait', how: 'Hold the Strait of Hormuz with your ships, and nothing of theirs in it, for four minutes', done: 'kept the strait open', not: 'not ours yet' } },
-  purses: PURSES,
+  // Four of its friends are firm: a coalition is more than those.
+  coalition: 5,
+  aimWords: { coalition: { name: 'Build a coalition', short: 'Coalition', how: 'Have five neighbours open their bases to you for four minutes', done: 'built a coalition', not: 'too few yet' }, strait: { name: 'Keep the strait open', short: 'Strait', how: 'Hold the Strait of Hormuz with your ships, and nothing of theirs in it, for four minutes', done: 'kept the strait open', not: 'not ours yet' } },
+  purses: USA_PURSES,
   startGrants: [
     { stateId: 'bhr', level: 2 },
     { stateId: 'kwt', level: 1 },
@@ -173,8 +177,7 @@ const IRAN: SideSpec = {
     { typeId: 'drone_launcher', x: 159, y: 115, count: 1 },
     { typeId: 'missile_boat', x: 133, y: 131, count: 3 },
     { typeId: 'missile_boat', x: 76, y: 106, count: 3 },
-    { typeId: 'submarine', x: 141, y: 131, count: 1 },
-    { typeId: 'submarine', x: 176, y: 147, count: 1 },
+    { typeId: 'submarine', x: 141, y: 131, count: 2 },
     ...garrison(60, 78),
     ...garrison(141, 119),
     ...garrison(92, 31),
@@ -184,9 +187,9 @@ const IRAN: SideSpec = {
   startLoads: { drone: 40, cruise: 75, strike_jet: 17 },
   prices: { ballistic: 240, strike_jet: 1_900 },
   reserves: [
-    { tick: 6_000, stock: { ballistic: 22, drone: 12 } },
-    { tick: 12_000, stock: { ballistic: 28, drone: 24, cruise: 6 } },
-    { tick: 16_800, stock: { ballistic: 32, drone: 34, cruise: 8 } },
+    { tick: 6_000, stock: { ballistic: 22, drone: 12 }, ships: [{ typeId: 'missile_boat', x: 79, y: 108, count: 4 }, { typeId: 'submarine', x: 81, y: 109, count: 1 }] },
+    { tick: 12_000, stock: { ballistic: 28, drone: 24, cruise: 6 }, ships: [{ typeId: 'missile_boat', x: 79, y: 108, count: 4 }, { typeId: 'submarine', x: 81, y: 109, count: 2 }] },
+    { tick: 16_800, stock: { ballistic: 32, drone: 34, cruise: 8 }, ships: [{ typeId: 'missile_boat', x: 79, y: 108, count: 4 }, { typeId: 'submarine', x: 81, y: 109, count: 1 }] },
     { tick: 21_600, stock: { ballistic: 36, drone: 50, cruise: 12 } },
   ],
   purses: IRAN_PURSES,
@@ -208,8 +211,8 @@ export const GULF: TheatreDefinition = {
   standingSpread: 6,
   sites: SITES,
   lanes: [
-    { id: 'hormuz', name: 'Strait of Hormuz', x: 137, y: 131, radius: 6 },
-    { id: 'gulf', name: 'The Gulf', x: 91, y: 128, radius: 8 },
-    { id: 'oman', name: 'Gulf of Oman', x: 173, y: 151, radius: 9 },
+    { id: 'hormuz', name: 'Strait of Hormuz', x: 137, y: 131, radius: 6, convoy: 220 },
+    { id: 'gulf', name: 'The Gulf', x: 91, y: 128, radius: 8, convoy: 160 },
+    { id: 'oman', name: 'Gulf of Oman', x: 173, y: 151, radius: 9, convoy: 120 },
   ],
 };

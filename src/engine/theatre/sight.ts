@@ -9,6 +9,8 @@ import {
   SIREN_TILES,
   SONAR_TILES,
   STEALTH_TILES,
+  THEATRE_STRUCTURES,
+  BUILT_CONTACT_TICKS,
   TRACK_HOLD_TICKS,
 } from '@/config/theatre';
 import type { UnitDefinition } from '@/config/units';
@@ -66,7 +68,8 @@ function updateContacts(field: Field, side: SideIndex, enemies: readonly Entity[
     if (c.tick === tick) return true;
     const e = field.host.entity(c.id);
     if (e && field.sideOf(e) !== otherSide(side)) return false;
-    if (!c.site && tick - c.tick > CONTACT_TICKS) return false;
+    // What was built stays where it is.
+    if (!c.site && tick - c.tick > (c.typeId in THEATRE_STRUCTURES ? BUILT_CONTACT_TICKS : CONTACT_TICKS)) return false;
     return !field.host.inSight(side, { ...PLACE, x: c.x * S, y: c.y * S } as Entity);
   });
 }

@@ -80,8 +80,8 @@ export const PROVING: TheatreDefinition = {
     { id: 'omn_sea', name: 'Oman harbour', typeId: 'naval_base', x: 78, y: 108, owner: null, stateId: 'omn' },
   ],
   lanes: [
-    { id: 'hormuz', name: 'The narrows', x: 38, y: 96, radius: 6 },
-    { id: 'oman', name: 'Open sea', x: 40, y: 116, radius: 8 },
+    { id: 'hormuz', name: 'The narrows', x: 38, y: 96, radius: 6, convoy: 200 },
+    { id: 'oman', name: 'Open sea', x: 40, y: 116, radius: 8, convoy: 120 },
   ],
 };
 

@@ -3,6 +3,7 @@ import { CHAIR_GROUND, SHORE, TROOPS_MEND, chairIndex } from '@/config/theatre';
 import type { EntityId, TilePos } from '@/shared/types';
 import { isTerrainNavigable, type Entity } from '../../types';
 import { asked, build, distSq, idle, isOpen, near, nearest, own, seaNear, stateOf, tileOf } from './field';
+import { may } from './court';
 import type { ChairContext } from './index';
 
 const GUARDS = 2;
@@ -23,6 +24,8 @@ const LANDINGS_WANTED = 2;
 const WAVE = 5;
 const WAVE_LEAST = 3;
 const PICKUP_TILES = 40;
+/** A landing goes ashore within this many tiles of what it is for. */
+const BEACH_TILES = 6;
 
 export function thinkGround(ctx: ChairContext): void {
   const { sim, view, plan } = ctx;
@@ -70,6 +73,19 @@ export function thinkGround(ctx: ChairContext): void {
     const out = nearest(at, view.def.sites.filter((q) => isOpen(ctx, q) && beside(ctx, at, q)));
     if (out) ctx.issue({ type: 'MOVE', unitIds: [e.id], target: { x: out.x, y: out.y } });
   }
+
+  // They dig in where they mend something, or else beside what is worth most.
+  const stand = [...broken, ...hosts, ...mine.filter((e) => e.kind === 'structure').sort((a, b) => (sim.getStructureDef(b)?.cost ?? 0) - (sim.getStructureDef(a)?.cost ?? 0) || a.id - b.id).map(tileOf)].find((p) => may(ctx, { type: 'RUN_OP', op: 'dig_in', target: { x: p.x, y: p.y } }));
+  if (stand) ctx.issue({ type: 'RUN_OP', op: 'dig_in', target: { x: stand.x, y: stand.y } });
+
+  // Volunteers go where fewest stand: to a host first, whose bases they keep open.
+  const crowd = (p: TilePos) => troops.filter((e) => near(tileOf(e), p, HOST_TILES)).length;
+  const thin = [...hosts, ...mine.filter((e) => e.kind === 'structure' && !e.battery).map(tileOf)].map((p) => ({ x: p.x, y: p.y, n: crowd(p) })).sort((a, b) => a.n - b.n).find((p) => may(ctx, { type: 'RUN_OP', op: 'muster', target: { x: p.x, y: p.y } }));
+  if (thin) ctx.issue({ type: 'RUN_OP', op: 'muster', target: { x: thin.x, y: thin.y } });
+
+  // Trucks go to the battery with the fewest interceptors.
+  const empty = mine.filter((e) => e.battery && may(ctx, { type: 'RUN_OP', op: 'resupply', targetId: e.id })).sort((a, b) => a.battery!.rounds - b.battery!.rounds || a.id - b.id)[0];
+  if (empty) ctx.issue({ type: 'RUN_OP', op: 'resupply', targetId: empty.id });
 
   const purse = view.purses[chairIndex(CHAIR_GROUND)];
   const { units } = sim.getPlayer(ctx.nationId).techTree;
@@ -136,14 +152,25 @@ function embark(ctx: ChairContext, ship: Entity, troops: readonly Entity[]): boo
   return true;
 }
 
+/** The open water nearest to a place from which troops can go ashore, where a ship can get from where it is. */
+function beachOf({ sim }: ChairContext, goal: Readonly<TilePos>, from: Readonly<TilePos>): TilePos | null {
+  const { width, height, tiles, structureGrid } = sim.state;
+  const water = sim.waterRegionAt(from.x, from.y);
+  const sea: TilePos[] = [];
+  for (let y = Math.max(0, goal.y - BEACH_TILES); y <= Math.min(height - 1, goal.y + BEACH_TILES); y++)
+    for (let x = Math.max(0, goal.x - BEACH_TILES); x <= Math.min(width - 1, goal.x + BEACH_TILES); x++) if (isTerrainNavigable(tiles[y * width + x]) && !structureGrid[y * width + x] && sim.waterRegionAt(x, y) === water) sea.push({ x, y });
+  return sea.sort((a, b) => distSq(a, goal) - distSq(b, goal) || a.y - b.y || a.x - b.x).find((p) => sim.canLandFrom(p)) ?? null;
+}
+
 function sail(ctx: ChairContext, ship: Entity, goal: TilePos | null): void {
+  const { sim } = ctx;
   const at = tileOf(ship);
   const aboard = ctx.sim.passengersOf(ship.id).length;
   if (aboard && goal) {
-    const beach = seaNear(ctx, goal, 4, goal);
-    if (!beach) return;
     if (isForbidden(ctx, goal)) return;
-    if (near(at, beach, 2)) ctx.issue({ type: 'UNLOAD', transportIds: [ship.id] });
+    const beach = beachOf(ctx, goal, at);
+    if (!beach) return;
+    if (near(at, beach, 2) && sim.canLandFrom(at)) ctx.issue({ type: 'UNLOAD', transportIds: [ship.id] });
     else if (idle(ship)) ctx.issue({ type: 'MOVE', unitIds: [ship.id], target: beach });
     return;
   }
