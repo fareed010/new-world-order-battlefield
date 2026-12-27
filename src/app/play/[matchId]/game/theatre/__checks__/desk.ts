@@ -550,6 +550,11 @@ for (const side of [0, 1] as const)
   const at = (tick: number, will: [number, number], more = {}) => answerTo({ ...c, view: { ...c.view, tick, will, ...more } } as never, 'peace');
   const said = [at(7_000, [800, 700]), at(7_000, [800, 300]), at(7_000, [300, 800]), at(7_000, [500, 100]), at(7_000, [500, 500], { peaceAt: 6_800 }), at(7_000, [500, 500], { offer: { terms: 'truce', until: 7_400 } })].map((a) => (a && 'text' in a ? a.text : ''));
   check(new Set(said).size === said.length && said.every((s) => /^[A-Z].*[.]$/.test(s)) && /I ask them to give in[.]$/.test(said[3]), `answers about peace: ${said.join(' | ')}`);
+  const flight = (seconds: number) => {
+    const a = answerTo({ ...c, view: { ...c.view, flights: [{ id: 1, own: true, kind: 'drone', phase: 'out', count: 3, targetId: null, target: { x: 100, y: 100 }, arriveAt: c.view.tick + seconds * 20 }] } } as never, 'wait');
+    return a && 'text' in a ? a.text : '';
+  };
+  check(/in 40 s: yours can arrive together[.]$/.test(flight(40)) && /in 2 s: too soon to join/.test(flight(2)), `a strike that arrives in a moment cannot be joined: ${flight(2)}`);
   const own = table(0, CHAIR_PRESIDENT);
   own.run(20);
   own.desk.askFor('peace', { x: 100, y: 100 });

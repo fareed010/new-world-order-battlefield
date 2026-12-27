@@ -42,13 +42,17 @@ function ofInterceptors(c: Crisis): string {
   return `${FIRE[order?.type === 'SET_FIRE_POLICY' ? order.policy : c.view.policy]}: ${Math.floor((left * 100) / Math.max(1, full))}% are loaded.`;
 }
 
+/** Nothing that is made ready now arrives sooner than this. */
+const JOIN_S = 15;
 /** Of the strikes under way the one that arrives last: with that one there is most time to join. */
 function ofWaiting(c: Crisis): string {
   const f = c.view.flights.filter((q) => q.own && ATTACKS.includes(q.kind) && (q.phase === 'ready' || q.phase === 'out')).sort((a, b) => b.arriveAt - a.arriveAt || a.id - b.id)[0];
   if (!f) return 'No strike of ours is on its way: you miss nothing.';
   const foe = c.foes.find((e) => e.id === f.targetId);
   const where = foe ? foeWords(c, foe) : withThe(placeName(c, f.target));
-  return `${countOf(f.count, f.kind)} of ours ${f.count === 1 ? 'reaches' : 'reach'} ${where} in ${secondsOf(f.arriveAt - c.view.tick)} s: ${(c.roles & (CHAIR_AIR | CHAIR_NAVY)) !== 0 ? 'yours can arrive together' : 'be ready by then'}.`;
+  const left = secondsOf(f.arriveAt - c.view.tick);
+  const flies = (c.roles & (CHAIR_AIR | CHAIR_NAVY)) !== 0;
+  return `${countOf(f.count, f.kind)} of ours ${f.count === 1 ? 'reaches' : 'reach'} ${where} in ${left} s: ${left < JOIN_S ? 'too soon to join, wait for the next' : flies ? 'yours can arrive together' : 'be ready by then'}.`;
 }
 
 /** Who answers, the first chair that is not the asker's own; and where he does it himself when it is. */
