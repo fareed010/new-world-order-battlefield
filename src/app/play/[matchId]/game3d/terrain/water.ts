@@ -1,8 +1,10 @@
 /** Sea and rivers: one flat sheet at the water level, seen through where it is shallow. */
 
-import { BufferGeometry, Mesh, MeshStandardMaterial, Vector2, type Texture } from 'three';
+import { BufferGeometry, DataTexture, LinearFilter, Mesh, MeshStandardMaterial, RedFormat, Vector2, type Texture } from 'three';
+import { Terrain as Tile } from '@/engine';
 import type { Climate } from './climate';
-import { WATER_LEVEL, type Heightfield } from './heightfield';
+import { WATER_LEVEL, type Heightfield, type TileGrid } from './heightfield';
+import { smoothstep } from './noise';
 import { NODE_UV_GLSL, NOISE_GLSL, TILE_GLSL, floats, patchMaterial, patchShader, rgb, rippleTexture, type SharedUniforms } from './shading';
 
 /** Tiles of open sea drawn beyond the map, enough to reach the haze. */
@@ -35,17 +37,65 @@ function sheet(width: number, height: number): BufferGeometry {
   return geometry;
 }
 
+/** Water of this many tiles is a pond without any surf, and from the larger number on it has all the surf of a sea. */
+const POND = 12;
+const SEA = 60;
+
+/** How much surf breaks on each tile, 0..255, by the size of the water it lies in or beside. What reaches the edge of the map goes on as open sea. */
+export function surfOf({ width, height, tiles }: Pick<TileGrid, 'width' | 'height' | 'tiles'>): Uint8Array {
+  const out = new Uint8Array(tiles.length);
+  const done = new Uint8Array(tiles.length);
+  for (let i = 0; i < tiles.length; i++) {
+    const x = i % width;
+    // Off the map lies the sea, which reads the tile at the edge.
+    if (tiles[i] !== Tile.Water && (x === 0 || x === width - 1 || i < width || i >= tiles.length - width)) out[i] = 255;
+    if (tiles[i] !== Tile.Water || done[i]) continue;
+    const body = [i];
+    const shore: number[] = [];
+    let open = false;
+    done[i] = 1;
+    for (let k = 0; k < body.length; k++) {
+      const [x, z] = [body[k] % width, Math.floor(body[k] / width)];
+      for (let dz = -1; dz <= 1; dz++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const j = body[k] + dx + dz * width;
+          if (x + dx < 0 || z + dz < 0 || x + dx >= width || z + dz >= height) open = true;
+          else if (tiles[j] !== Tile.Water) shore.push(j);
+          else if (!done[j]) {
+            done[j] = 1;
+            body.push(j);
+          }
+        }
+    }
+    const surf = open ? 255 : Math.round(255 * smoothstep(POND, SEA, body.length));
+    for (const j of body) out[j] = surf;
+    for (const j of shore) out[j] = Math.max(out[j], surf);
+  }
+  return out;
+}
+
+/** How much of the sun's glitter is left on the water when the weather keeps back `shut` of the sun: a closed sky has no sun in it to be mirrored. */
+export const glitter = (shut: number): number => 1 - smoothstep(0.25, 0.8, shut);
+
 export class Water {
   readonly object: Mesh<BufferGeometry, MeshStandardMaterial>;
   private readonly ripples = rippleTexture();
+  private readonly surf: DataTexture;
+  private readonly uGlitter = { value: 1 };
 
   constructor(field: Heightfield, climate: Climate, shared: SharedUniforms, shape: Texture) {
     const { width, height } = field.grid;
     const geometry = sheet(width, height);
+    this.surf = new DataTexture(surfOf(field.grid), width, height, RedFormat);
+    this.surf.magFilter = this.surf.minFilter = LinearFilter;
+    this.surf.unpackAlignment = 1;
+    this.surf.needsUpdate = true;
     const material = new MeshStandardMaterial({ roughness: 0.12, metalness: 0, transparent: true });
     const uniforms = {
       ...shared,
       uRipples: { value: this.ripples },
+      uSurf: { value: this.surf },
+      uGlitter: this.uGlitter,
       uShape: { value: shape },
       uNodes: { value: new Vector2(field.nx, field.nz) },
       uShallow: { value: rgb(climate.shallow) },
@@ -58,6 +108,8 @@ export class Water {
         fragmentHead: /* glsl */ `
           varying vec3 vGround;
           uniform sampler2D uRipples;
+          uniform sampler2D uSurf;
+          uniform float uGlitter;
           uniform sampler2D uHeights;
           uniform sampler2D uShape;
           uniform vec2 uNodes;
@@ -111,7 +163,7 @@ export class Water {
             // White horses: torn streaks across the wind on the steepest crests.
             float streak = vnoise(vec2(along.x * 8.0 - uTime * 0.5, along.y * 2.2)) * 0.5 + vnoise(vec2(along.x * 21.0 - uTime * 0.7, along.y * 6.5)) * 0.5;
             float caps = smoothstep(0.62, 0.9, texture2D(uRipples, P * 0.19 + drift * 0.03 + vec2(vnoise(P * 0.21), vnoise(P * 0.17 + 40.0)) * 1.3).b) * smoothstep(0.52, 0.78, streak) * smoothstep(0.42, 0.75, vnoise(P * 0.12 + drift * 0.02)) * open * 0.3 * smoothstep(75.0, 14.0, eyeDist);
-            float foam = clamp(max(max(surf, edge * 0.8) * (1.0 - river), caps), 0.0, 1.0);
+            float foam = clamp(max(max(surf, edge * 0.8) * (1.0 - river) * texture2D(uSurf, P / uSize).r, caps), 0.0, 1.0);
             // Close by it is a lace of bubbles, thick only where it has just broken.
             float lace = smoothstep(11.0, 3.0, eyeDist);
             if (lace * foam > 0.0) {
@@ -128,6 +180,7 @@ export class Water {
             vec3 nonPerturbedNormal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
           `,
           normal_fragment_maps: '',
+          lights_fragment_end: '@\nreflectedLight.directSpecular *= uGlitter;',
           opaque_fragment: /* glsl */ `
             {
               vec3 toEye = normalize(vViewPosition);
@@ -169,7 +222,13 @@ export class Water {
     this.object.matrixAutoUpdate = false;
   }
 
+  /** `shut` = how much of the sun the weather keeps back. */
+  update(shut: number): void {
+    this.uGlitter.value = glitter(shut);
+  }
+
   dispose(): void {
+    this.surf.dispose();
     this.object.geometry.dispose();
     this.object.material.dispose();
     this.ripples.dispose();

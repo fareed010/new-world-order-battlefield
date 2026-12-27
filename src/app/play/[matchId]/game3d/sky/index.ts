@@ -37,7 +37,7 @@ import { Mist } from './mist';
 import { cloudNoise } from './noise';
 import { hideGroundFirst } from './order';
 import { FittedSunShadow } from './shadow';
-import { airColor, FIRST_HOUR, hourAt, sunAt, sunColor, type Air } from './sun';
+import { airColor, airTint, FIRST_HOUR, hourAt, sunAt, sunColor, type Air } from './sun';
 import type { WeatherKind } from '@/config/conditions';
 import { hazeOf, settled, startHour, weatherAt, type Weather } from './weather';
 
@@ -303,6 +303,8 @@ class DaySky implements Module3D {
       const up = sun.y;
       const day = MathUtils.smoothstep(up, -0.1, 0.22);
       env.daylight = day;
+      env.shut = shut;
+      airTint(this.weather.dust, day, env.airTint);
       const sunlight = MathUtils.smoothstep(up, -0.03, 0.12);
       const moonlight = MathUtils.smoothstep(-up, 0.03, 0.2);
       // One light: it is dark when the sun hands over to the moon opposite.

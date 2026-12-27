@@ -378,6 +378,10 @@ export interface Environment {
   /** Wind on the ground plane, tiles per second. */
   windX: number;
   windZ: number;
+  /** How much of the sun or the moon the weather keeps back, 0..1. */
+  shut: number;
+  /** What the air makes of daylight: white, unless sand is blown about. For smoke, steam and whatever else takes its light from the air around it. */
+  readonly airTint: Color;
   /** 0 = dry, 1 = heavy rain. */
   rain: number;
   /** 0 = dust flies, 1 = soaked or snowed-on ground binds it. */

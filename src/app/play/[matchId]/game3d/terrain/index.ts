@@ -125,7 +125,7 @@ class Battlefield implements Terrain {
   }
 
   update(frame: Frame): void {
-    const { crags, shared, tiles, ground, flora, stones, ore, litter, craters, furniture } = this.parts;
+    const { crags, shared, tiles, ground, water, flora, stones, ore, litter, craters, furniture } = this.parts;
     const { env } = this.ctx;
     shared.uTime.value += frame.dt * (frame.reducedMotion ? 0.4 : 1);
     shared.uWind.value.set(env.windX, env.windZ);
@@ -156,6 +156,7 @@ class Battlefield implements Terrain {
       for (const part of [flora, stones, ore, furniture]) part.blast(blast.x, blast.z, blast.radius);
     }
     crags.update();
+    water.update(env.shut);
     ground.update(frame, env.sunDirection);
     flora.update(frame, tiles, buildingsAppeared);
     stones.update(frame, tiles, buildingsAppeared);

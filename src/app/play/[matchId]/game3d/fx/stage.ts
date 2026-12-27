@@ -2,7 +2,7 @@
 
 import { Color, CustomBlending, DoubleSide, FogExp2, Frustum, Group, MathUtils, Matrix4, Mesh, OneFactor, PlaneGeometry, PointLight, ShaderMaterial, Sphere, Vector2, Vector3, Vector4, ZeroFactor } from 'three';
 import { SUBTILES_PER_TILE, Terrain, type Entity } from '@/engine';
-import type { Frame, ModuleContext, Quality } from '../contract';
+import type { Environment, Frame, ModuleContext, Quality } from '../contract';
 import { SOUND_SPEED } from '../shotPath';
 import { Beams } from './beams';
 import { Bodies, type Body } from './bodies';
@@ -33,6 +33,13 @@ const CROWDED = { from: 0.3, to: 0.75, least: 0.3 } as const;
 const USUAL_LIFE_S = 1.6;
 /** Columns of smoke that stand over a battle at full thickness; more share it. */
 const COLUMNS = 9;
+/** Light on smoke, dust and marks: from the sun or the moon, and from the sky all round. */
+export function airLight({ sunDirection, daylight: day, airTint }: Pick<Environment, 'sunDirection' | 'daylight' | 'airTint'>, sun: Color, sky: Color): void {
+  const low = 1 - Math.min(1, sunDirection.y * 2.2);
+  sun.setRGB(0.95 * day + 0.07, (0.92 - 0.3 * low) * day + 0.09, (0.86 - 0.52 * low) * day + 0.14).multiply(airTint);
+  sky.setRGB(0.32 * day + 0.035, 0.35 * day + 0.045, 0.39 * day + 0.07).multiply(airTint);
+}
+
 /** Trauma to picture shift; strong shakes grow faster than weak ones. */
 const SHAKE_SHIFT = 0.045;
 
@@ -530,10 +537,7 @@ export class Stage {
     a.time.value = now;
     a.wind.value.set(env.windX, env.windZ);
     a.sunView.value.copy(env.sunDirection).transformDirection(camera.matrixWorldInverse);
-    const low = 1 - Math.min(1, env.sunDirection.y * 2.2);
-    const day = env.daylight;
-    a.sunLight.value.setRGB(0.95 * day + 0.07, (0.92 - 0.3 * low) * day + 0.09, (0.86 - 0.52 * low) * day + 0.14);
-    a.skyLight.value.setRGB(0.32 * day + 0.035, 0.35 * day + 0.045, 0.39 * day + 0.07);
+    airLight(env, a.sunLight.value, a.skyLight.value);
     const fog = scene.fog;
     if (fog instanceof FogExp2) {
       a.fogColor.value.copy(fog.color);
