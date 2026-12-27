@@ -30,6 +30,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { CAMPAIGN, type OperationGoal } from '@/config/campaign';
 import { TICK_RATE_HZ } from '@/shared/types';
 import { campaignSetup, matchObjective } from '@/lib/campaign';
+import { PAD } from '../gamepad';
 import { goalOrder, goalWinText, starLeft } from '../operationGoal';
 import FieldOrders, { ARMY_WAIT_TEXT, BASE_FIGHT_TEXT, HARVESTER_FIGHT_TEXT, engagedText, savingText, POWER_LOW_UNDERWAY, FACTORY_WAIT_HINT, HARVESTER2_TEXT, HARVESTER_IN_PRODUCTION, REFINERY2_TEXT, RECALL_WHY, REPEAT_WHY, UNDERWAY_PREFIX, attackUnderwayShortText, attackUnderwayText } from '../../FieldOrders';
 import type { HudStructureButton, HudUnitButton } from '../controller';
@@ -224,6 +225,11 @@ function check(cond: unknown, msg: string) {
       const shown = html.split('<button').filter((b) => new RegExp(`<kbd[^>]*>${pad ? 'Y' : 'V'}<`).test(b));
       check(shown.length === 1 && shown[0].includes(`>${label}<`), `view buttons (${kind}, ${pad ? 'gamepad' : 'keyboard'}): the key is not on ${label}`);
     }
+  // On a unit nothing said how to pause: the button of the command view is folded away there.
+  for (const [can, pad, key] of [[true, false, 'P'], [true, true, PAD.menu.name], [false, false, 'P']] as const) {
+    const html = renderToStaticMarkup(createElement(ViewSwitch, { view: { kind: 'third', pad } as unknown as ComponentProps<typeof ViewSwitch>['view'], views: {} as ComponentProps<typeof ViewSwitch>['views'], onPause: can ? () => {} : undefined, onDone: () => {} }));
+    check(new RegExp(`>Pause<[\\s\\S]*<kbd[^>]*>${key}<`).test(html) === can, `view buttons on a unit, ${can ? 'a battle that can pause' : 'an online battle'}: Pause (${key}) is ${can ? 'missing' : 'shown'}`);
+  }
   // Directions are the map's: what the compass of a ridden unit shows (bearingOf), not the tilted screen's.
   const points = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
   for (let k = 0; k < 64; k++) {
