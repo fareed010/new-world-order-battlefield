@@ -5,6 +5,8 @@
  *   npx tsx scripts/playCampaign.ts --seeds=5 --level=easy            each with five seeds, one per nation
  *   npx tsx scripts/playCampaign.ts first-light dry-wind --nation=iran --level=hard --seed=2
  *
+ *   npx tsx scripts/playCampaign.ts --rivals=normal --jobs=3          against Seasoned rivals, three battles at a time
+ *
  * An AI of --level (default normal) stands in for the player; where the goal is to hold buildings, a few of its units are
  * sent to them and kept there, and where it is to survive, its army stays home (--sally: it goes out to defeat the rivals,
  * the way to a star given for less than the time to survive). Prints each battle, then per operation how often and how
@@ -13,7 +15,7 @@
 import { fork } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { CAMPAIGN } from '../src/config/campaign';
+import { CAMPAIGN, CAMPAIGN_LEVELS } from '../src/config/campaign';
 import { PLAYABLE_NATION_ORDER } from '../src/config/countryFacts';
 import { AIController, type AIDifficulty } from '../src/engine/ai/AIController';
 import type { LocalCommand } from '../src/engine/LockstepLoop';
@@ -106,7 +108,9 @@ function play(id: string, nation: CountryId, seed: number): Result {
   if (!op) throw new Error(`No operation ${id}: ${CAMPAIGN.map((o) => o.id).join(', ')}`);
   const level = flag('level', 'normal');
   if (!isAIDifficultyId(level)) throw new Error(`Unknown AI level: ${level}`);
-  const { config, bots, playerId } = createSkirmish(campaignSetup(op, nation, 'Test'));
+  const rivals = CAMPAIGN_LEVELS.find((l) => l === flag('rivals', CAMPAIGN_LEVELS[0]));
+  if (!rivals) throw new Error(`The rivals' level is one of ${CAMPAIGN_LEVELS.join(', ')}`);
+  const { config, bots, playerId } = createSkirmish(campaignSetup(op, nation, 'Test', rivals));
   const sim = new Simulation({ ...config, matchSeed: seed });
   const ais = [{ playerId, difficulty: level as AIDifficulty }, ...bots].map((b) => new AIController(sim, b.playerId, b.difficulty, new Set([playerId])));
   const goal = sim.objectiveStatus?.goal;
@@ -154,6 +158,6 @@ else {
       })
       .on('exit', next);
   };
-  for (let i = 0; i < Math.max(1, availableParallelism() - 3); i++) next();
+  for (let i = 0; i < Math.max(1, Number(flag('jobs', String(availableParallelism() - 3)))); i++) next();
   process.on('exit', () => console.log(`\n${ids.map((id) => summary(id, results.filter((r) => r.id === id))).join('\n')}`));
 }

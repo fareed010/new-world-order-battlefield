@@ -246,3 +246,6 @@ Prompt: an army's flag is drawn across YOUR BASE, and a helicopter's missile is 
 
 ### 255 A campaign battle stays one
 Prompt: after a reload the report of a campaign battle leads to the setup screen, and the battle fought again counts for nothing. It starts the same operation again, or the next one.
+
+### 256 The campaign has levels
+Prompt: eight operations, all against the weakest rival, are over in an evening. Recruit, Regular or Seasoned; best time and hardest level are kept, and a defeat offers an easier try. A player who only follows the Field orders can win every operation at every level, the hardest cell 3 or 4 times of 10.

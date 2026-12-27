@@ -792,12 +792,14 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         router.replace(startSkirmish(easierSetup));
       }
     : undefined;
+  const setupLabel = skirmishSetup?.operation?.campaignId ? 'Campaign' : 'Change setup';
   const changeSetup = () => {
     if (!finished) writeRecord(outcome);
     endSkirmish();
     // A one-off (Daily operation, Rematch) is not the saved setup /skirmish opens on: carry the battle
     // just fought in the link (polish loop 63: it opened a different nation, map and roster).
     if (crisis) return navigateAway('/#crisis');
+    if (skirmishSetup?.operation?.campaignId) return navigateAway('/#campaign');
     navigateAway(skirmishSetup?.oneOff ? `/skirmish?${skirmishSetupQuery(pinSkirmishCountries(skirmishSetup, config))}` : '/skirmish');
   };
   const ownCountry = config.players.find((p) => p.id === nationOfSeat(config, seatId))?.countryId;
@@ -882,7 +884,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       ? [
           { label: watchLabel, onClick: onWatch, primary: true },
           ...(isSkirmish
-            ? [...(rematch ? [{ label: 'Rematch', onClick: rematch, launches: true }] : []), { label: 'Change setup', onClick: changeSetup }]
+            ? [...(rematch ? [{ label: 'Rematch', onClick: rematch, launches: true }] : []), { label: setupLabel, onClick: changeSetup }]
             : [{ label: 'Play again', onClick: () => playAgain(), busy: isBusy(qp.state) }]),
           { label: 'Leave (counts as defeat)', onClick: leave },
         ]
@@ -902,7 +904,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             : []),
           ...(rematch ? [{ label: 'Rematch', onClick: rematch, primary: !rematchHarder && !nextInCampaign, launches: true }] : []),
           ...easierAction,
-          { label: 'Change setup', onClick: changeSetup },
+          { label: setupLabel, onClick: changeSetup },
           { label: watchLabel, onClick: onWatch },
           { label: 'Main menu', onClick: leave },
         ]
@@ -1890,7 +1892,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             ] : [
               ...(rematch ? [{ label: 'Rematch', onClick: rematch, primary: true, launches: true }] : []),
               ...easierAction,
-              { label: 'Change setup', onClick: changeSetup, primary: !rematch },
+              { label: setupLabel, onClick: changeSetup, primary: !rematch },
               { label: 'Main menu', onClick: () => navigateAway(exitHref) },
             ]}
             lead={forfeitTip && <p className={LEAD}>{forfeitTip}</p>}

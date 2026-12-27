@@ -25,7 +25,7 @@ import { fairSeed } from '@/app/play/[matchId]/game3d/sky/weather';
 import { clearDiary } from './battleDiary';
 import { isDayTime, isWeather, seedFor, type Conditions } from './battleConditions';
 import { CAMPAIGN } from '@/config/campaign';
-import { campaignProgress, followingBattle, matchObjective, withWin, type FollowingBattle } from './campaign';
+import { campaignProgress, followingBattle, levelOfBattle, matchObjective, withWin, type FollowingBattle } from './campaign';
 import { MAP_CATALOG, RANDOM_MAP_ID, WORLD_MAP_ID, getMapCatalogEntry, isBattlefieldId, type MapId } from '@/config/maps/catalog';
 import { aiDisplayName } from '@/shared/aiNames';
 import { TICK_RATE_HZ, isAIDifficultyId, type BlocId, type CountryId, type DiplomacyMode, type MatchConfig, type PlayerId } from '@/shared/types';
@@ -548,8 +548,9 @@ export function loadSkirmish(matchId: string): SkirmishSession | null {
 export function markSkirmishFinished(matchId: string, result: 'win' | 'loss' | 'draw', durationS: number): void {
   const s = loadSkirmish(matchId);
   if (!s || s.finished) return;
-  const campaignId = s.setup?.operation?.campaignId;
-  if (campaignId && result === 'win') campaignProgress.update((p) => withWin(p, campaignId, durationS));
+  const { setup } = s;
+  const campaignId = setup?.operation?.campaignId;
+  if (setup && campaignId && result === 'win') campaignProgress.update((p) => withWin(p, campaignId, durationS, levelOfBattle(setup)));
   clearDiary(matchId);
   try {
     sessionStorage.setItem(STORAGE_PREFIX + matchId, JSON.stringify({ ...s, finished: { result, durationS: Math.max(0, Math.floor(durationS)) } }));

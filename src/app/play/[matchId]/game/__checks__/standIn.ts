@@ -4,7 +4,8 @@
  *   npm run standin                                       Recruit, Regular and Seasoned, all nations, four maps
  *   npm run standin -- --levels=medium --seeds=1,2,3 --maps=deu,usa --nations=iran --verbose
  *   npm run standin -- --without=finalRules               play without a setting, to see what it changes
- *   npm run standin -- --campaign --seeds=1,2,3             the eight operations of the campaign, or --campaign=first-light,dry-wind
+ *   npm run standin -- --campaign --seeds=1,2,3             the eight operations of the campaign, or --campaign=first-light,dry-wind;
+ *                                                          against Recruit, or --levels=easy,medium,normal
  *   npm run standin -- --log                              with one battle: every order pressed, with its time
  *   npm run standin -- --list                             a player who keeps the whole list open, not only the line
  *
@@ -16,7 +17,7 @@ import { fork } from 'node:child_process';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import type { AIDifficulty } from '@/config/ai';
-import { CAMPAIGN, type CampaignOperation } from '@/config/campaign';
+import { CAMPAIGN, CAMPAIGN_LEVELS, type CampaignOperation } from '@/config/campaign';
 import { PLAYABLE_COUNTRY_IDS } from '@/config/countries';
 import type { SkirmishBot } from '@/engine';
 import { campaignSetup } from '@/lib/campaign';
@@ -41,7 +42,7 @@ interface Battle {
   rival: string;
   level: AIDifficulty;
   minutes: number;
-  /** An operation of the campaign instead of a duel; map, rivals and levels are its own. */
+  /** An operation of the campaign instead of a duel; map and rivals are its own. */
   operation: string | null;
   without: string[];
   log: boolean;
@@ -95,7 +96,7 @@ interface Seats {
 }
 
 function campaignBattle(op: CampaignOperation, b: Battle): Seats {
-  const { config, bots, playerId } = createSkirmish(campaignSetup(op, b.nation as CountryId, 'Me'));
+  const { config, bots, playerId } = createSkirmish(campaignSetup(op, b.nation as CountryId, 'Me', CAMPAIGN_LEVELS.find((l) => l === b.level)));
   return { config: { ...config, matchSeed: b.seed }, bots, playerId };
 }
 
@@ -247,9 +248,10 @@ function schedule(): Battle[] {
   const nations = list('nations', PLAYABLE_COUNTRY_IDS.join());
   const common = { without: list('without', ''), log: process.argv.includes('--log'), list: process.argv.includes('--list') };
   if (process.argv.some((a) => a === '--campaign' || a.startsWith('--campaign='))) {
+    const campaignLevels = CAMPAIGN_LEVELS.filter((l) => list('levels', CAMPAIGN_LEVELS[0]).includes(l));
     for (const id of list('campaign', CAMPAIGN.map((o) => o.id).join())) {
-      const { mapId, difficulty: level } = operationOf(id);
-      for (const seed of list('seeds', '1').map(Number)) for (const nation of nations) out.push({ mapId, seed, nation, rival: '', level, minutes: Number(flag('minutes', '60')), operation: id, ...common });
+      const { mapId } = operationOf(id);
+      for (const level of campaignLevels) for (const seed of list('seeds', '1').map(Number)) for (const nation of nations) out.push({ mapId, seed, nation, rival: '', level, minutes: Number(flag('minutes', '60')), operation: id, ...common });
     }
     return out;
   }
@@ -289,8 +291,10 @@ async function main(): Promise<void> {
     console.log(`${name.padEnd(26)} won ${won.length}/${rs.length} (${Math.round((100 * won.length) / rs.length)}%), wins at ${middle(won.map((r) => r.minute)).toFixed(1)} min, losses at ${middle(rs.filter((r) => r.decided && !r.won).map((r) => r.minute)).toFixed(1)}, ${rs.filter((r) => !r.decided).length} undecided; middle bank at minute 6/10/14: ${[3, 5, 7].map((k) => middle(rs.flatMap((r) => (r.bank[k] === undefined ? [] : [r.bank[k]])))).join(' / ')}`);
   };
   for (const { id } of CAMPAIGN) {
-    const rs = done.filter((r) => r.operation === id);
-    if (rs.length) line(`${id}, ${rs.filter((r) => r.star).length} stars`, rs);
+    for (const level of CAMPAIGN_LEVELS) {
+      const rs = done.filter((r) => r.operation === id && r.level === level);
+      if (rs.length) line(`${id} ${level}, ${rs.filter((r) => r.star).length} stars`, rs);
+    }
   }
   for (const level of [...new Set(done.flatMap((r) => (r.operation === null ? [r.level] : [])))].sort()) {
     const rs = done.filter((r) => r.level === level);

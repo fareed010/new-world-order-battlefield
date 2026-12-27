@@ -25,9 +25,10 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
 - **Daily operation** (the card at the lower right): a one-click battle that changes every UTC day: a superpower against an AI
   superpower from the other starting bloc. After a battle the card also offers a rematch.
 - **Campaign**: eight linked operations around the Earth, from a first landing in Australia to a
-  world war, led by whichever nation you have chosen. Each has its own map, weather, hour, start and objective. Winning
-  one opens the next, at any difficulty: after a defeat you can take the same operation on with an easier AI. A quick
-  win earns a star. The globe shows the route and how far you are. Progress is kept on this device.
+  world war, led by whichever nation you have chosen. Each has its own map, weather, hour, start and objective. Under
+  **Level** you choose how strong the rivals are: Recruit to begin with, Regular or Seasoned. Winning at any level opens the next
+  operation, and the campaign shows your best time and the hardest level you won. After a defeat above Recruit the report offers the
+  same operation one level easier. A quick win earns a star. The globe shows the route and how far you are. Progress is kept on this device.
 - **Play with friends / Join with a code** (**Multiplayer**): a private room. When you
   invite, choose **Same team** (friends join your nation and share its roles; an AI opponent joins with them if
   there is no other nation yet) or **Versus** (they lead their own nation). Friends who type the code lead their own nation.

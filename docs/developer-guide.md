@@ -180,7 +180,7 @@ they get (a report; `bigFights` in the determinism checks holds the bounds). Run
 changes to `src/config/bigFights.ts`, and with and without `-- --without=finalRules` after changes to `src/config/finalRules.ts`.
 `npm run standin` has a player who only follows Field orders play skirmishes at every level, and prints how many he wins and how
 much money lies unused. With `-- --campaign` (or `--campaign=dry-wind,grey-channel`) he plays the operations instead, and presses
-Send army where the goal is to hold buildings. Run it after changes to `src/config/campaign.ts` or to what Field orders say. The aim at Regular is 45-65%; he wins far more (see
+Send army where the goal is to hold buildings; `--levels=easy,medium,normal` plays them at every level the campaign offers. Run it after changes to `src/config/campaign.ts` or to what Field orders say. The aim at Regular is 45-65%; he wins far more (see
 [loops/README.md](loops/README.md)). Compare runs on the same seeds, and expect 40 battles to swing by several wins.
 
 `npm run test:soak` plays three whole matches in one tab, in about five minutes. Run it after changes to the 3D

@@ -1,22 +1,24 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { AI_DIFFICULTY_LABEL } from '@/config/aiLabels';
-import { CAMPAIGN } from '@/config/campaign';
+import { AI_DIFFICULTY_BRIEF, AI_DIFFICULTY_LABEL } from '@/config/aiLabels';
+import { CAMPAIGN, CAMPAIGN_LEVELS } from '@/config/campaign';
 import { getCountry } from '@/config/countries';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import NationEmblem from '@/app/components/NationEmblem';
 import CampaignRadios from '@/app/home/CampaignRadios';
-import { lookAtOperation, useCampaign } from '@/app/home/useCampaign';
+import { lookAtOperation, useCampaign, chooseLevel } from '@/app/home/useCampaign';
 import { useProfile } from '@/app/identity/useProfile';
 import { TIME_LABEL, WEATHER_LABEL } from '@/lib/battleConditions';
 import { campaignSetup, hasStar, isOpen, isWon, nextOperation, wonCount } from '@/lib/campaign';
 import { startSkirmish } from '@/lib/quickPlay';
 import type { CountryId } from '@/shared/types';
+import { Choice } from './controls';
 import type { Launch } from './launch';
 import Panel, { BigButton, Fact } from './Panel';
 import { openPanel } from './panels';
 
+const LEVELS = CAMPAIGN_LEVELS.map((value) => ({ value, label: AI_DIFFICULTY_LABEL[value] }));
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 export function Nations({ ids, children }: { ids: readonly CountryId[]; children?: ReactNode }) {
@@ -36,13 +38,13 @@ export function Nations({ ids, children }: { ids: readonly CountryId[]; children
 /** Eight operations around the Earth: the one looked at, and the way into it. */
 export default function CampaignPanel({ launch, to }: Launch) {
   const { callSign } = useProfile();
-  const { progress, chosen: op, nation, rivals, allies } = useCampaign();
+  const { progress, chosen: op, level, nation, rivals, allies } = useCampaign();
   const number = CAMPAIGN.indexOf(op) + 1;
   const won = isWon(op, progress);
   const next = nextOperation(progress);
   const start = () =>
     launch(() => {
-      const url = startSkirmish(campaignSetup(op, nation, callSign));
+      const url = startSkirmish(campaignSetup(op, nation, callSign, level));
       // Back here, the campaign stands at the next operation.
       lookAtOperation(null);
       return url;
@@ -52,7 +54,7 @@ export default function CampaignPanel({ launch, to }: Launch) {
       title="Campaign"
       foot={
         isOpen(op, progress) || !next ? (
-          <BigButton label={won ? 'Fight again' : 'Launch'} note={`${op.codename}, ${wonCount(progress)} of ${CAMPAIGN.length} won`} disabled={to !== null} onClick={start} />
+          <BigButton label={won ? 'Fight again' : 'Launch'} note={`${op.codename} against ${AI_DIFFICULTY_LABEL[level]} AI, ${wonCount(progress)} of ${CAMPAIGN.length} won`} disabled={to !== null} onClick={start} />
         ) : (
           <BigButton plain label={`Go to ${next.codename}`} note={`Locked: win operation ${number - 1} first`} onClick={() => lookAtOperation(next.id)} />
         )
@@ -67,7 +69,7 @@ export default function CampaignPanel({ launch, to }: Launch) {
           <span className="text-[var(--cta)]">{number}</span> {op.codename}
           {won && (
             <span className="ml-3 text-[20px] text-[var(--ok)]">
-              {hasStar(op, progress) ? '★' : '✓'} {clock(progress[op.id])}
+              {hasStar(op, progress) ? '★' : '✓'} {clock(progress[op.id].seconds)} <span className="text-[var(--text)]">{AI_DIFFICULTY_LABEL[progress[op.id].level]}</span>
             </span>
           )}
         </h3>
@@ -93,11 +95,12 @@ export default function CampaignPanel({ launch, to }: Launch) {
         )}
         <Fact term={rivals.length > 1 ? 'Rivals' : 'Rival'}>
           <Nations ids={rivals}>
-            <span className="text-[var(--text-muted)]">{AI_DIFFICULTY_LABEL[op.difficulty]} AI</span>
+            <span className="text-[var(--text-muted)]">{AI_DIFFICULTY_LABEL[level]} AI</span>
           </Nations>
         </Fact>
         <Fact term="Star">Win within {op.starMinutes} minutes</Fact>
       </dl>
+      <Choice label="Level" note={AI_DIFFICULTY_BRIEF[level]} value={level} onChange={chooseLevel} options={LEVELS} />
     </Panel>
   );
 }

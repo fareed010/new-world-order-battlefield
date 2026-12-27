@@ -12,6 +12,13 @@ export type OperationGoal =
   | { kind: 'hold'; structureId: 'border_checkpoint' | 'oil_derrick'; count: number; minutes: number }
   | { kind: 'destroy'; role: 'construction' };
 
+/**
+ * The levels of the rivals that a player can choose from, easiest first. A win at any of them opens the next operation.
+ * Offer only what can be won: `npm run standin -- --campaign --levels=...` shows it for each operation.
+ */
+export const CAMPAIGN_LEVELS = ['easy', 'medium', 'normal'] as const satisfies readonly AIDifficultyId[];
+export type CampaignLevel = (typeof CAMPAIGN_LEVELS)[number];
+
 export interface CampaignOperation {
   id: string;
   codename: string;
@@ -24,7 +31,6 @@ export interface CampaignOperation {
   objective: string;
   /** Absent = only defeating every rival wins. */
   goal?: OperationGoal;
-  difficulty: AIDifficultyId;
   /** The ally's level; absent = the rivals'. */
   partnerDifficulty?: AIDifficultyId;
   /** How many nations oppose you. */
@@ -49,7 +55,6 @@ export const CAMPAIGN: readonly CampaignOperation[] = [
     opening: 'You land alone, with open ground on every side and ore far apart.',
     objective: 'Destroy the rival Construction Yard.',
     goal: { kind: 'destroy', role: 'construction' },
-    difficulty: 'easy',
     rivals: 1,
     turn: 0,
     mapEvents: true,
@@ -64,7 +69,6 @@ export const CAMPAIGN: readonly CampaignOperation[] = [
     opening: 'Brazil fights beside you from the first minute.',
     objective: "Hold 2 Border Checkpoints at once, for 7 minutes in all. Your ally's count too.",
     goal: { kind: 'hold', structureId: 'border_checkpoint', count: 2, minutes: 7 },
-    difficulty: 'easy',
     rivals: 1,
     turn: 1,
     partner: 'brazil',
@@ -80,7 +84,6 @@ export const CAMPAIGN: readonly CampaignOperation[] = [
     opening: 'A night landing on a narrow island chain. Lamps give every base away.',
     objective: 'Survive for 15 minutes.',
     goal: { kind: 'survive', minutes: 15 },
-    difficulty: 'easy',
     rivals: 1,
     turn: 2,
     mapEvents: true,
@@ -95,7 +98,6 @@ export const CAMPAIGN: readonly CampaignOperation[] = [
     opening: 'Three nations land on one island. Nobody is allied.',
     objective: 'Hold 2 Border Checkpoints at once, for 4 minutes in all.',
     goal: { kind: 'hold', structureId: 'border_checkpoint', count: 2, minutes: 4 },
-    difficulty: 'easy',
     rivals: 2,
     turn: 0,
     mapEvents: true,
@@ -110,7 +112,6 @@ export const CAMPAIGN: readonly CampaignOperation[] = [
     opening: 'Two against two in the snow, with Germany on your side.',
     objective: 'Destroy every rival Construction Yard. The river fords decide who gets through.',
     goal: { kind: 'destroy', role: 'construction' },
-    difficulty: 'easy',
     partnerDifficulty: 'normal',
     rivals: 2,
     turn: 1,
@@ -127,7 +128,6 @@ export const CAMPAIGN: readonly CampaignOperation[] = [
     opening: 'A dust storm at sunset. No supply drops or convoys: you have what you mine.',
     objective: 'Hold an Oil Derrick for 8 minutes in all.',
     goal: { kind: 'hold', structureId: 'oil_derrick', count: 1, minutes: 8 },
-    difficulty: 'easy',
     rivals: 1,
     turn: 1,
     mapEvents: false,
@@ -142,7 +142,6 @@ export const CAMPAIGN: readonly CampaignOperation[] = [
     opening: 'Four nations, a long front, snow and little light.',
     objective: 'Survive for 20 minutes.',
     goal: { kind: 'survive', minutes: 20 },
-    difficulty: 'easy',
     rivals: 3,
     turn: 0,
     mapEvents: true,
@@ -156,7 +155,6 @@ export const CAMPAIGN: readonly CampaignOperation[] = [
     time: 'day',
     opening: 'All five nations start at home, with the whole Earth between them.',
     objective: 'Win the world war: defeat all four rivals.',
-    difficulty: 'easy',
     rivals: 4,
     turn: 0,
     mapEvents: true,

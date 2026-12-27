@@ -19,7 +19,7 @@ async function main() {
   assert.ok(record(entry) || record({ ...entry, opponents: [] }));
   countBattle(entry, { units: { tank: { name: 'Tank', category: 'vehicle', kills: 4, driven: 2 } }, tiles: 30, longShot: 2, upset: 0 }, { structuresBuilt: 1, structuresLost: 0 });
   pin('WOLF-22');
-  campaignProgress.update((p) => withWin(p, CAMPAIGN[0].id, 500));
+  campaignProgress.update((p) => withWin(p, CAMPAIGN[0].id, 500, 'medium'));
 
   const saved = recordText();
   const back = readRecord(saved);

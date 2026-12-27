@@ -12,11 +12,11 @@
  */
 import { DAY_MS, SUPERPOWERS, dailyOperation, operationCompleted, operationResultLines, operationSetupQuery } from '../operations';
 import { SKIRMISH_PARTNER_IDS, parseSkirmishQuery, partnerSkirmishHref, planSkirmish, skirmishSetupQuery } from '@/lib/skirmish';
-import { CAMPAIGN } from '@/config/campaign';
+import { CAMPAIGN, CAMPAIGN_LEVELS } from '@/config/campaign';
 import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import { weathersOn } from '@/lib/battleConditions';
-import { campaignLine, campaignSetup, followingBattle, hasStar, isOpen, nextOperation, withWin, wonCount, type CampaignProgress } from '@/lib/campaign';
+import { campaignLine, campaignSetup, followingBattle, hasStar, isOpen, nextOperation, readProgress, withWin, wonCount, type CampaignProgress } from '@/lib/campaign';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { HistoryEntry } from '@/lib/history';
@@ -145,15 +145,32 @@ check(Object.keys(bad).length === 0, `invalid query fields are all ignored (${JS
   let progress: CampaignProgress = {};
   CAMPAIGN.forEach((op, i) => {
     check(nextOperation(progress) === op && isOpen(op, progress) && (i + 1 >= CAMPAIGN.length || !isOpen(CAMPAIGN[i + 1], progress)), `${op.id}: opens only after the one before it`);
-    progress = withWin(progress, op.id, op.starMinutes * 60 + 1);
+    progress = withWin(progress, op.id, op.starMinutes * 60 + 1, 'easy');
     check(!hasStar(op, progress), `${op.id}: no star for a slow win`);
     const following = followingBattle(campaignSetup(op, 'usa', 'Test'), progress);
     check(following?.op === CAMPAIGN[i + 1] || (following === null && i === 7), `${op.id}: the results card offers the next operation`);
   });
-  const faster = withWin(progress, CAMPAIGN[0].id, 300);
-  check(hasStar(CAMPAIGN[0], faster) && withWin(faster, CAMPAIGN[0].id, 900)[CAMPAIGN[0].id] === 300, 'the best time stays');
-  check(withWin({}, 'no-such-operation', 1)['no-such-operation'] === undefined, 'an unknown operation is not recorded');
+  const faster = withWin(progress, CAMPAIGN[0].id, 300, 'easy');
+  check(hasStar(CAMPAIGN[0], faster) && withWin(faster, CAMPAIGN[0].id, 900, 'easy')[CAMPAIGN[0].id].seconds === 300, 'the best time stays');
+  check(withWin({}, 'no-such-operation', 1, 'easy')['no-such-operation'] === undefined, 'an unknown operation is not recorded');
   check(wonCount(progress) === 8 && campaignLine(CAMPAIGN[0].id, 300, faster) === `Star earned: won within ${CAMPAIGN[0].starMinutes} minutes. Campaign: 8 of 8 operations won.`, 'the results card counts the campaign');
+}
+
+// The campaign's levels: Recruit unless another is chosen; it goes on with the player, and the hardest one won stays.
+{
+  const [first, second] = CAMPAIGN;
+  const levels = (op: (typeof CAMPAIGN)[number], ...level: [] | [(typeof CAMPAIGN_LEVELS)[number]]) => [...new Set(campaignSetup(op, 'usa', 'Test', ...level).opponents.map((o) => o.difficulty))].join();
+  for (const op of CAMPAIGN) check(levels(op) === 'easy' && CAMPAIGN_LEVELS.every((level) => levels(op, level) === level), `${op.id}: every rival plays at the level chosen, Recruit without a choice`);
+  const won = withWin({}, first.id, 600, 'medium');
+  check(withWin(won, first.id, 500, 'easy')[first.id].level === 'medium' && withWin(won, first.id, 900, 'normal')[first.id].level === 'normal', 'the hardest level won stays, whatever is won later');
+  check(followingBattle(campaignSetup(first, 'usa', 'Test', 'medium'), won)?.setup.opponents[0].difficulty === 'medium', 'the next operation is fought at the level of the one just won');
+  // The browser's store: seconds alone are a win against Recruit from before there were levels; the rest is left out.
+  const read = readProgress({ [first.id]: 600, [second.id]: { seconds: 500.7, level: 'normal' }, [CAMPAIGN[2].id]: { seconds: 'x' }, [CAMPAIGN[3].id]: { seconds: 60, level: 'constructor' }, [CAMPAIGN[4].id]: -1, [CAMPAIGN[5].id]: null, other: 5 });
+  check(
+    JSON.stringify(read) === JSON.stringify({ [first.id]: { seconds: 600, level: 'easy' }, [second.id]: { seconds: 500, level: 'normal' }, [CAMPAIGN[3].id]: { seconds: 60, level: 'easy' } }),
+    `stored progress, old and damaged (${JSON.stringify(read)})`,
+  );
+  check(readProgress([1]) === null && readProgress('x') === null && readProgress(null) === null, 'a store that holds no progress is refused');
 }
 
 if (failures) {
