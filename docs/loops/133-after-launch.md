@@ -101,3 +101,7 @@ longest words the bar ends 10 px before the next button at 360 px and 12 px at 1
 ### 154 The globe of a battle
 Prompt: over the globe the whole HUD folds away, and with it pause, sound, the menu and the way out: on a phone nothing is left to press but the views. Show them there. And a pulsing red ring in the middle of Iran looks like a target: it is
 "the battlefield", from before the globe knew bases and armies, and the capitals have rings too. Every base has its own mark now: take the rings out, with their shaders.
+
+### 155 Send before you buy
+Prompt: the lit step of the Air chair says "Buy 6 drones: the store is empty" while 27 drones stand loaded. With two full lots ready the store can wait: they go first. The check says exactly that sentence on the old code. "Ready in 408 s" is
+"Ready in 6:48".

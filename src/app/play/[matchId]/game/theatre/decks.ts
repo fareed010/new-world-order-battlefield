@@ -29,7 +29,7 @@ import type { Entity, LocalCommand } from '@/engine';
 import type { StructureTypeId, TilePos, UnitTypeId } from '@/shared/types';
 import { countOf, distance, groundAt, isDown, launchers, middleOf, money, nameOf, placeName, purseOf, ready, refusal, secondsOf, share, tileOf, withThe, type Crisis, type Foe } from './view';
 import { harmTo, harmWords, planAttack, planLines, type AttackPlan } from './preview';
-import { aimNow } from './aimNow';
+import { aimNow, clock } from './aimNow';
 
 export type PanelKind = 'states' | 'money' | 'bases' | 'units' | 'lanes' | 'targets' | 'stores' | 'raids' | 'aims' | 'peace' | 'cabinet' | 'will';
 
@@ -366,9 +366,9 @@ const HYPERSONIC: CrisisCard = {
   cost: null,
   line(c) {
     const left = c.view.hyperReadyAt - c.view.tick;
-    return left > 0 ? `Ready in ${secondsOf(left)} s` : `Ready, over ${HYPERSONIC_HITS_PCT}% hits`;
+    return left > 0 ? `Ready in ${clock(secondsOf(left))}` : `Ready, over ${HYPERSONIC_HITS_PCT}% hits`;
   },
-  off: (c) => (c.view.hyperReadyAt > c.view.tick ? `Ready in ${secondsOf(c.view.hyperReadyAt - c.view.tick)} s` : null),
+  off: (c) => (c.view.hyperReadyAt > c.view.tick ? `Ready in ${clock(secondsOf(c.view.hyperReadyAt - c.view.tick))}` : null),
   press: (c) => (HYPERSONIC.off(c) ? why(HYPERSONIC.off(c)!) : { do: 'arm', card: 'hypersonic' }),
   aim: {
     ask: 'Choose an enemy base',

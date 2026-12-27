@@ -530,11 +530,13 @@ const KEEP: readonly { item: StockId; least: number; lot: number }[] = [
   { item: 'cruise', least: 2, lot: 4 },
   { item: 'ballistic', least: 4, lot: 4 },
 ];
+/** With so many lots loaded and ready the store can wait: they are sent first. */
+const LOADED_LOTS = 2;
 function refillAir(c: Crisis): NextStep | null {
   const purse = purseOf(c, CHAIR_AIR);
   const { arms } = c.view.def.sides[c.side];
   for (const { item, least, lot } of [...KEEP].sort((a, b) => arms.indexOf(a.item) - arms.indexOf(b.item))) {
-    if (c.view.stock[item] >= least || purse < stockPrice(c.view.def.sides[c.side], item) * lot || !launchers(c, item).length) continue;
+    if (c.view.stock[item] >= least || ready(c, item) >= lot * LOADED_LOTS || purse < stockPrice(c.view.def.sides[c.side], item) * lot || !launchers(c, item).length) continue;
     return step(`Buy ${countOf(lot, item)}: ${c.view.stock[item] ? `only ${c.view.stock[item]} in store` : 'the store is empty'}`, { type: 'BUY', item, count: lot }, 'buy');
   }
   return null;

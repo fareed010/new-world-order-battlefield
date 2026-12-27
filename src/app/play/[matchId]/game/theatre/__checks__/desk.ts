@@ -23,7 +23,7 @@ import { nextStep, targetsOf, type NextStep } from '../nextStep';
 import { planAttack } from '../preview';
 import { movedShares, panelOf } from '../panels';
 import { MarchWatch, ScoutWatch, seenAt } from '../fieldReports';
-import { crisisFor, foeWords, listName, middleOf, withThe } from '../view';
+import { crisisFor, foeWords, listName, middleOf, ready, withThe } from '../view';
 import { GREAT_LOSS, WillToll } from '../toll';
 import { AIM_WORDS, CAUSE_WORDS, WHEEL_PHRASES, aimWords } from '../words';
 
@@ -695,6 +695,16 @@ for (const side of [0, 1] as const)
     check(!row || row.what.includes('drone'), `Space takes a strike of the bots: ${row?.what} to ${row?.place}`);
   }
   check(ready && ridden > 40, `his strike can be ridden along with while it is made ready (${ridden} ticks)`);
+}
+
+// The Air Forces: an empty store is no reason to buy more while a full wave stands ready to go.
+{
+  const t = table(1, CHAIR_AIR);
+  for (let i = 0; i < 60 && ready(t.crisis(), 'drone') < 12; i++) t.run(40);
+  const c = t.crisis();
+  const empty = { ...c, view: { ...c.view, stock: { ...c.view.stock, drone: 0 } } };
+  check(ready(c, 'drone') >= 12, `a wave of drones is loaded: ${ready(c, 'drone')}`);
+  check(!/^Buy .*drones/.test(nextStep(empty)?.text ?? ''), `with ${ready(c, 'drone')} drones ready the next step is: ${nextStep(empty)?.text}`);
 }
 
 // The end: a reason, both wills, and a number for each chair.

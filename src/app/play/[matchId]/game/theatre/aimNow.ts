@@ -12,7 +12,7 @@ export interface AimNow {
   full: string;
 }
 
-const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+export const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 /** The match counted time for the chosen aim at its last look: that also tells of what is in the way and hides. */
 const counts = ({ view }: Crisis): boolean => view.aimMovedAt > Math.max(view.aimSetAt, AIM_COUNT_FROM_TICK) && view.tick - view.aimMovedAt <= AIM_STEP_TICKS;
