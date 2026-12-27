@@ -27,8 +27,8 @@ import path, { join } from 'node:path';
 import { raisable, toSell, wayOut } from '../wayOut';
 import { createElement, type ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { OperationGoal } from '@/config/campaign';
-import { matchObjective } from '@/lib/campaign';
+import { CAMPAIGN, type OperationGoal } from '@/config/campaign';
+import { campaignSetup, matchObjective } from '@/lib/campaign';
 import { goalOrder, goalWinText } from '../operationGoal';
 import FieldOrders, { ARMY_WAIT_TEXT, BASE_FIGHT_TEXT, HARVESTER_FIGHT_TEXT, engagedText, savingText, POWER_LOW_UNDERWAY, FACTORY_WAIT_HINT, HARVESTER2_TEXT, HARVESTER_IN_PRODUCTION, REFINERY2_TEXT, RECALL_WHY, REPEAT_WHY, UNDERWAY_PREFIX, attackUnderwayShortText, attackUnderwayText } from '../../FieldOrders';
 import type { HudStructureButton, HudUnitButton } from '../controller';
@@ -1519,6 +1519,17 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const card = skirmishEndedCard(after);
   check(card.finished?.result === 'win' && card.setupHref.startsWith('/skirmish?'), 'skirmish: the ended card for a finished session carries the result and Same setup');
   check(skirmishEndedCard({ ...s, finished: undefined }).finished === undefined && skirmishEndedCard(null).finished === undefined && skirmishEndedCard(null).setupHref === '/skirmish', 'skirmish: no session or an unfinished one: no result, New skirmish');
+  // The report of a campaign battle, reloaded, goes on with the campaign: the same operation with its goal, or the next one.
+  for (const result of ['win', 'loss'] as const) {
+    const op = CAMPAIGN[2];
+    const battle = createSkirmish(campaignSetup(op, 'china', 'Test'));
+    markSkirmishFinished(battle.config.matchId, result, 900);
+    const report = skirmishEndedCard(loadSkirmish(battle.config.matchId));
+    check(report.setupHref === '/#campaign' && report.campaign !== undefined, `campaign: the reloaded report of a ${result} leads to the campaign, not to the setup screen (${report.setupHref})`);
+    const again = report.campaign && createSkirmish(report.campaign.again);
+    check(again?.setup?.operation?.campaignId === op.id && JSON.stringify(again.config.objective) === JSON.stringify(battle.config.objective), `campaign: fought again after a ${result}, it is the same operation with its goal`);
+    check((report.campaign?.next !== null) === (result === 'win'), `campaign: the reloaded report offers the next operation after a win only (${result})`);
+  }
   check(/<SkirmishEnded \{\.\.\.skirmishEndedCard\(s\)\} \/>/.test(playSrc), 'play page: the reload card comes from skirmishEndedCard');
   const endedCanvas = readFileSync(join(__dirname, '..', '..', 'GameCanvas.tsx'), 'utf8');
   check(/skirmishEndedCard\(isSkirmish \? loadSkirmish\(config\.matchId\) : null\)/.test(endedCanvas) && /left=\{!card\.finished\}/.test(endedCanvas) && !/<SkirmishEnded left \/>/.test(endedCanvas), 'game canvas: a disposed finished skirmish shows its result card (not You left)');

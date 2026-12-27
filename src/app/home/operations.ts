@@ -166,7 +166,9 @@ export function operationResultLines(
   const before = history.filter((e) => e.id !== matchId);
   const op = dailyOperation(operation?.day ?? utcDay(entry.at));
   let opLine: string | null = null;
-  if (entry.result === 'win' && operationCompleted(op, [entry]) && !operationCompleted(op, before)) opLine = `Operation ${op.codename} complete.`;
+  // Won earlier that day, it stays won: another battle of it has nothing to report.
+  if (operationCompleted(op, before)) opLine = null;
+  else if (entry.result === 'win' && operationCompleted(op, [entry])) opLine = `Operation ${op.codename} complete.`;
   else if (operation && entry.result !== 'win') opLine = `Operation ${op.codename} failed.`;
   let campaign: string | null = null;
   if (entry.result === 'win') {

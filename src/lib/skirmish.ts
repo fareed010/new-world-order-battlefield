@@ -25,7 +25,7 @@ import { fairSeed } from '@/app/play/[matchId]/game3d/sky/weather';
 import { clearDiary } from './battleDiary';
 import { isDayTime, isWeather, seedFor, type Conditions } from './battleConditions';
 import { CAMPAIGN } from '@/config/campaign';
-import { campaignProgress, matchObjective, withWin } from './campaign';
+import { campaignProgress, followingBattle, matchObjective, withWin, type FollowingBattle } from './campaign';
 import { MAP_CATALOG, RANDOM_MAP_ID, WORLD_MAP_ID, getMapCatalogEntry, isBattlefieldId, type MapId } from '@/config/maps/catalog';
 import { aiDisplayName } from '@/shared/aiNames';
 import { TICK_RATE_HZ, isAIDifficultyId, type BlocId, type CountryId, type DiplomacyMode, type MatchConfig, type PlayerId } from '@/shared/types';
@@ -583,10 +583,16 @@ export function holdSkirmishMounted(matchId: string): () => void {
 export function skirmishEndedCard(s: Pick<SkirmishSession, 'finished' | 'setup' | 'config'> | null): {
   finished?: SkirmishSession['finished'];
   setupHref: string;
+  /** A battle of the campaign: it starts again as the same operation, which no link to the setup screen can. */
+  campaign?: { again: SkirmishSetup; next: FollowingBattle | null };
 } {
   if (s?.config.theatre) return { finished: s.finished, setupHref: '/#crisis' };
   if (!s?.finished) return { setupHref: '/skirmish' };
-  return { finished: s.finished, setupHref: s.setup ? `/skirmish?${skirmishSetupQuery(pinSkirmishCountries(s.setup, s.config))}` : '/skirmish' };
+  const { finished, setup } = s;
+  if (!setup) return { finished, setupHref: '/skirmish' };
+  if (CAMPAIGN.some((op) => op.id === setup.operation?.campaignId))
+    return { finished, setupHref: '/#campaign', campaign: { again: setup, next: finished.result === 'win' ? followingBattle(setup, campaignProgress.get()) : null } };
+  return { finished, setupHref: `/skirmish?${skirmishSetupQuery(pinSkirmishCountries(setup, s.config))}` };
 }
 
 /** The play page shows the 'Skirmish over' card instead of the battlefield (playtest 13, polish loop 66). */

@@ -101,6 +101,8 @@ check(Object.keys(bad).length === 0, `invalid query fields are all ignored (${JS
   check(again.operation === null && again.campaign === null, `a second win that day says nothing new (${JSON.stringify(again)})`);
   const lost = operationResultLines([entry('m3', 'loss')], 'm3', tag);
   check(lost.operation === `Operation ${op.codename} failed.` && lost.campaign === null, `a loss launched as the operation failed it (${JSON.stringify(lost)})`);
+  const lostAgain = operationResultLines([entry('m7', 'loss', op.countryId, day * DAY_MS + 2000), entry('m1', 'win')], 'm7', tag);
+  check(lostAgain.operation === null, `a lost rematch of an operation won that day does not call it failed (${lostAgain.operation})`);
   const plainLoss = operationResultLines([entry('m4', 'loss')], 'm4');
   check(plainLoss.operation === null, 'a plain skirmish loss mentions no operation');
   const notRecorded = operationResultLines([entry('m5', 'abandoned')], 'm5', tag);

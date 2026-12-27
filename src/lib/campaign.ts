@@ -67,8 +67,13 @@ export function campaignSetup(op: CampaignOperation, nation: CountryId, playerNa
   };
 }
 
+export interface FollowingBattle {
+  op: CampaignOperation;
+  setup: SkirmishSetup;
+}
+
 /** What follows a won battle of the campaign: the next operation with the same nation, or null. */
-export function followingBattle(won: SkirmishSetup, progress: CampaignProgress): { op: CampaignOperation; setup: SkirmishSetup } | null {
+export function followingBattle(won: SkirmishSetup, progress: CampaignProgress): FollowingBattle | null {
   const op = won.operation?.campaignId ? nextOperation(progress) : null;
   return op && { op, setup: campaignSetup(op, won.countryId, won.playerName) };
 }
