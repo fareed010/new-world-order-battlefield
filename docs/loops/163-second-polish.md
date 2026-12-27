@@ -68,3 +68,6 @@ Prompt: "AIR BASE LOST", with up to 35 bases a side. Name it: "CHABAHAR AIR BASE
 
 ### 199 Lists that show their rows
 Prompt: at 1280x720 the President sees 2 of 10 neighbours. One or two buttons stand on the row's own line, and the talk is one line while a list is open: 10 of 10. A case of the browser test counts them.
+
+### 196 The strait has a name
+Prompt: the war turns on the Strait of Hormuz, and no picture of the map names it, as a lane tries one place and gives up. Names try several places, then a shorter form, and keep their place for some seconds so that they do not dance. The strait goes first.

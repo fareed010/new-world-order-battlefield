@@ -90,6 +90,8 @@ export class War {
   private heardMs = -1;
   private struckMs = -1;
   private font = 'system-ui, sans-serif';
+  private viewW = 1;
+  private viewH = 1;
 
   constructor(
     host: HTMLElement | null,
@@ -331,6 +333,7 @@ export class War {
   private draw(frame: Frame, at: Projector, amount: number, names: number, scale: number): void {
     const { canvas, ctx, spot, marks, boxes } = this;
     const { viewW, viewH, dt, nowMs, reducedMotion } = frame;
+    [this.viewW, this.viewH] = [viewW, viewH];
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const [w, h] = [Math.round(viewW * dpr), Math.round(viewH * dpr)];
     if (canvas.width !== w || canvas.height !== h) {
@@ -508,6 +511,8 @@ export class War {
     ctx.textBaseline = 'middle';
     const words = text.toUpperCase();
     const half = ctx.measureText(words).width / 2 + 3;
+    // In full on the screen, or somewhere else.
+    if (x - half < 0 || x + half > this.viewW || y - size / 2 < 0 || y + size / 2 > this.viewH) return false;
     if (!clear(boxes, x - half, y - size / 2, x + half, y + size / 2)) return false;
     boxes.push(x - half, y - size / 2, x + half, y + size / 2);
     ctx.globalAlpha = alpha;

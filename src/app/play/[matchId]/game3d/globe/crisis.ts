@@ -13,6 +13,7 @@ import type { CrisisFlight, CrisisFrame } from '../crisis';
 import { arcs, flightAt, newPoint, spent, struck } from '../flightPath';
 import { siteGlyph } from '../siteGlyph';
 import { filled, leaning, zoneLines, type ZoneLine } from '../zoneLines';
+import { Berths } from './berths';
 import type { Glows } from './glows';
 import { newSpot, type Projector } from './project';
 
@@ -22,8 +23,12 @@ const BLAST_MS = 1600;
 const BURST_MS = 500;
 /** Every so many points of a frontier are enough from up here. */
 const STEP = 6;
-/** Pixels a tile must measure for the names of open lanes. */
-const CLOSE = 3.4;
+/** Pixels a tile must measure for the number of ships in a lane: in one that is closed, and in an open one. */
+const SHIPS_FROM = { closed: 2, open: 3.4 } as const;
+/** A name looks at every so many tiles of its country, and at no more places than this. */
+const INSIDE = { step: 6, most: 30 } as const;
+/** Width of a letter as a share of its height, on average in the font of the map: only to set a name beside something. */
+const LETTER = 0.5;
 
 interface Blast {
   x: number;
@@ -39,6 +44,8 @@ interface Country {
   readonly y: number;
   /** Tiles of it on the map. */
   readonly size: number;
+  /** Tiles well inside it, the middle first: a name that finds the middle taken stands on one of them. */
+  readonly inside: readonly (readonly [x: number, y: number])[];
 }
 /** Writes a name; false when there is no room for it. */
 export type Letter = (text: string, x: number, y: number, size: number, color: string, alpha: number) => boolean;
@@ -86,9 +93,20 @@ export class CrisisMap {
       const s = sums.get(n.zone);
       if (!s) continue;
       this.own.add(n.name.toUpperCase());
-      this.countries.push({ ...n, x: s[0] / s[2], y: s[1] / s[2], size: s[2] });
+      const [x, y] = [s[0] / s[2], s[1] / s[2]];
+      this.countries.push({ ...n, x, y, size: s[2], inside: [[x, y], ...this.inside(n.zone, x, y)] });
     }
     this.countries.sort((a, b) => b.size - a.size);
+  }
+
+  private inside(zone: string, x: number, y: number): [number, number][] {
+    const out: [number, number][] = [];
+    const { step, most } = INSIDE;
+    const own = (tx: number, ty: number) => this.zones[ty]?.[tx] === zone;
+    for (let ty = step >> 1; ty < this.height; ty += step)
+      for (let tx = step >> 1; tx < this.width; tx += step) if (own(tx, ty) && own(tx - step, ty) && own(tx + step, ty)) out.push([tx, ty]);
+    const far = ([tx, ty]: readonly [number, number]) => Math.hypot(tx - x, ty - y);
+    return out.sort((a, b) => far(a) - far(b)).slice(0, most);
   }
 
   /** Whose friend every tile is, as codes of the claims picture; true when that changed. Alliances are no secret. */
@@ -423,39 +441,74 @@ export class CrisisMap {
     }
   }
 
-  /** The countries of the theatre with whom they side, and the lanes. The largest first. */
+  private readonly berths = new Berths();
+
+  /** The countries of the theatre with whom they side, the largest first, and the lanes: the strait, which is the first of them, and those that are closed before anything else. */
   names(frame: Frame, theatre: CrisisFrame, at: Projector, names: number, scale: number, write: Letter): void {
+    if (names < 0.02) return;
+    const first = (i: number) => i === 0 || theatre.lanes[i].closed.some((c) => c);
+    theatre.def.lanes.forEach((_, i) => first(i) && this.lane(theatre, i, at, names, scale, frame.nowMs, write));
+    for (const c of this.countries) this.country(c, frame, theatre, at, names, scale, write);
+    theatre.def.lanes.forEach((_, i) => first(i) || this.lane(theatre, i, at, names, scale, frame.nowMs, write));
+  }
+
+  private lane(theatre: CrisisFrame, i: number, at: Projector, names: number, scale: number, nowMs: number, write: Letter): void {
     const { spot } = this;
-    theatre.def.lanes.forEach((l, i) => {
-      at.tile(l.x + 0.5, l.y + 0.5, 0, spot);
-      const { closed, forces } = theatre.lanes[i];
-      const [ours, theirs] = [forces?.[theatre.side].ships ?? 0, forces?.[1 - theatre.side].ships ?? 0];
-      const ships = ours + theirs > 0 ? `: you ${ours}, they ${theirs}` : '';
-      const [x, y, alpha] = [spot.x, spot.y + Math.max(9, l.radius * scale) + 10, names * spot.shown];
-      if (closed[theatre.side]) write(`${l.name} closed to us${ships}`, x, y, 15, '#ff9a80', alpha);
-      else if (closed[1 - theatre.side]) write(`${l.name} closed to them${ships}`, x, y, 15, '#bdeaff', alpha);
-      else if (scale >= CLOSE) write(`${l.name}${ships}`, x, y, 15, '#bdeaff', alpha);
-    });
-    for (const c of this.countries) {
-      const small = Math.sqrt(c.size) * scale < 34;
-      at.tile(c.x, c.y, 0, spot);
-      const side = leaning(c.zone, ZONE_HOME, theatre.def.states, theatre.states);
-      const home = ZONE_HOME.includes(c.zone);
-      const alpha = names * spot.shown;
-      const [x, y] = [spot.x, spot.y];
-      const leans = side < 0 ? '#d8d2c0' : `#${this.tint.set(frame.colorOf(frame.state.players[side].id)).lerp(WHITE, 0.45).getHexString()}`;
-      if (small) {
-        // No room on its own ground: beside it, in the colour of whose friend it is.
-        for (const [dx, dy] of [[0, 16], [0, -16], [-44, 4], [44, 4], [-44, 18], [0, 30]]) if (write(c.name, x + dx, y + dy, 14, leans, alpha)) break;
-        continue;
-      }
-      if (!write(c.name, x, y, Math.sqrt(c.size) * scale > 170 ? 21 : 17, '#f6f8fb', alpha) || home) continue;
-      const text = side < 0 ? 'Neutral' : side === theatre.side ? 'With us' : 'Against us';
-      write(text, x, y + 17, 14, leans, alpha);
-    }
+    const l = theatre.def.lanes[i];
+    const { closed, forces } = theatre.lanes[i];
+    const [ours, theirs] = [forces?.[theatre.side].ships ?? 0, forces?.[1 - theatre.side].ships ?? 0];
+    const ships = ours + theirs > 0 && scale >= (closed[0] || closed[1] ? SHIPS_FROM.closed : SHIPS_FROM.open) ? `: you ${ours}, they ${theirs}` : '';
+    const state = closed[theatre.side] ? ' closed to us' : closed[1 - theatre.side] ? ' closed to them' : '';
+    const words = [...(ships ? [`${l.name}${state}${ships}`] : []), ...(state ? [`${l.name}${state}`] : []), l.name, l.name.replace(/^Strait of /, '')];
+    at.tile(l.x + 0.5, l.y + 0.5, 0, spot);
+    const [x, y, alpha] = [spot.x, spot.y, names * spot.shown];
+    const size = 15;
+    // Round the ring: under it, over it, beside it, and a line further away.
+    const off = Math.max(9, l.radius * scale) + 10;
+    const round = (text: string, n: number) => {
+      const half = (text.length * size * LETTER) / 2;
+      const [dx, dy] = ROUND[n];
+      return [x + dx * (dy === 0 ? off + half : half), y + Math.sign(dy) * (off + (Math.abs(dy) - 1) * size * 1.3)] as const;
+    };
+    this.berths.put(l.id, words, (text) => (text.length > l.name.length ? NEAR : ROUND).length, round, nowMs, (text, tx, ty) => write(text, tx, ty, size, closed[theatre.side] ? '#ff9a80' : '#bdeaff', alpha));
+  }
+
+  private country(c: Country, frame: Frame, theatre: CrisisFrame, at: Projector, names: number, scale: number, write: Letter): void {
+    const { spot } = this;
+    const side = leaning(c.zone, ZONE_HOME, theatre.def.states, theatre.states);
+    const leans = side < 0 ? '#d8d2c0' : `#${this.tint.set(frame.colorOf(frame.state.players[side].id)).lerp(WHITE, 0.45).getHexString()}`;
+    const wide = Math.sqrt(c.size) * scale;
+    // "United Arab Emirates" is "Emirates" where there is little room, as in the names of its bases.
+    const parts = c.name.split(' ');
+    const words = parts.length > 2 ? [c.name, parts[parts.length - 1]] : [c.name];
+    const small = wide < 34;
+    const size = small ? 14 : wide > 170 ? 21 : 17;
+    // No room on its own ground: beside it, in the colour of whose friend it is.
+    const inside = small ? 0 : c.inside.length;
+    let alpha = 0;
+    const place = (text: string, n: number) => {
+      const [tx, ty] = n < inside ? c.inside[n] : [c.x, c.y];
+      at.tile(tx, ty, 0, spot);
+      alpha = names * spot.shown;
+      if (n < inside) return [spot.x, spot.y] as const;
+      const [dx, dy] = BESIDE[n - inside];
+      return [spot.x + dx * (10 + (text.length * size * LETTER) / 2), spot.y + dy] as const;
+    };
+    const stands = this.berths.put(c.zone, words, () => inside + BESIDE.length, place, frame.nowMs, (text, x, y) => write(text, x, y, size, small ? leans : '#f6f8fb', alpha));
+    if (!stands || small || ZONE_HOME.includes(c.zone)) return;
+    write(side < 0 ? 'Neutral' : side === theatre.side ? 'With us' : 'Against us', stands[0], stands[1] + 17, 14, leans, alpha);
   }
 }
 
+/**
+ * Places round the ring of a lane, in half widths of the name and lines from the ring. Those to the left come last and are for the name
+ * alone: a long line there would stand on another sea or country.
+ */
+const LINES = [1, 2, 3];
+const NEAR: readonly (readonly [dx: number, dy: number])[] = [[0, 1], [0, -1], [0.9, 1], [0.9, -1], [1, 0], ...LINES.slice(1).flatMap((n) => [[0, n], [0, -n], [0.9, n], [0.9, -n]] as const)];
+const ROUND = [...NEAR, [-1, 0] as const, ...LINES.flatMap((n) => [[-0.9, n], [-0.9, -n]] as const)];
+/** Places beside a small country: half widths of the name, and pixels down. */
+const BESIDE: readonly (readonly [dx: number, dy: number])[] = [[0, 16], [0, -16], [-1, 0], [1, 0], [-1, 16], [1, 16], [-1, -16], [1, -16], [0, 32], [0, -32], [-1, 32], [1, 32], [-1, -32], [1, -32]];
 const WHITE = new Color(1, 1, 1);
 /** Ships, or launchers, this near each other on the screen are one badge. */
 const CROWD_PX = 25;
