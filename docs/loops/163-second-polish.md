@@ -201,3 +201,6 @@ Prompt: the power is spent where nothing is damaged, and takes 150 seconds to co
 
 ### 170 A refinery is not a free harvester
 Prompt: a refinery comes with a harvester and sells for half its price at once, so that building and selling gives cheap harvesters. While its harvester lives it sells for nothing; when that is lost, for half as before. The plain rule, never anything, left broke AI nations without a harvester for good.
+
+### 171 Two empty tiles are no reason
+Prompt: a good place for a building is refused as it would close off one or two empty tiles. Allow it, unless ore or a unit is in there.

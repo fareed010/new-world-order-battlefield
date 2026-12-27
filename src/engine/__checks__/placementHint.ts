@@ -295,7 +295,7 @@ function checkMcvDeployRegion(): number {
     found++;
     const dest = { x: spot.x + ((w - 1) >> 1), y: spot.y + ((h - 1) >> 1) };
     if (gc[dest.y * W + dest.x] !== gc[from.y * W + from.x]) fail(`gbr: MCV deploy spot from ${from.x},${from.y} is across water (${dest.x},${dest.y})`);
-    if (sim.wouldSealPocket(spot.x, spot.y, w, h)) fail(`gbr: MCV deploy spot from ${from.x},${from.y} seals a pocket (${spot.x},${spot.y})`);
+    if (sim.wouldSealPocket('a', spot.x, spot.y, w, h)) fail(`gbr: MCV deploy spot from ${from.x},${from.y} seals a pocket (${spot.x},${spot.y})`);
   }
   if (sim.stateHashParts().join('.') !== before) fail('mcvDeploySpot changed the simulation state');
   if (found < 50) fail(`gbr: only ${found} of ${froms.length} sampled tiles got an MCV deploy spot`);

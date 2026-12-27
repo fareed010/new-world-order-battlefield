@@ -387,6 +387,8 @@ export class Simulation {
    */
   private readonly pocketSeen: Uint32Array;
   private pocketStamp = 0;
+  /** How many tiles the last flood fill that ended by itself found. */
+  private pocketSize = 0;
   private readonly pocketQueue: Int32Array;
 
   constructor(config: MatchConfig) {
@@ -2155,8 +2157,8 @@ export class Simulation {
    * Read-only (polish loop 53): whether a land structure on (x, y, w, h) would seal a pocket of ground
    * (the rule placementError and findDeployableMcv apply), for hints that suggest a spot up front.
    */
-  wouldSealPocket(x: number, y: number, w: number, h: number): boolean {
-    return this.sealsPocket(x, y, w, h);
+  wouldSealPocket(playerId: PlayerId, x: number, y: number, w: number, h: number): boolean {
+    return this.sealsPocket(playerId, x, y, w, h);
   }
 
   /**
@@ -3485,9 +3487,9 @@ export class Simulation {
     // the MCV and infantry sat walled in for 4 minutes with funds frozen and nothing on screen).
     // SIM_VERSION 111: the same at sea. A Naval Yard across the mouth of a bay shut in every ship it built.
     if (def.placement === 'water') {
-      if (this.sealsPocket(x, y, w, h, true)) return 'Would shut your ships in: leave the way to the sea open';
+      if (this.sealsPocket(p.id, x, y, w, h, true)) return 'Would shut your ships in: leave the way to the sea open';
       if (!this.hasOpenWaterBeside(x, y, w, h)) return 'Too little water here: ships could not get out';
-    } else if (this.sealsPocket(x, y, w, h)) return 'Would wall in your base: leave a gap';
+    } else if (this.sealsPocket(p.id, x, y, w, h)) return 'Would wall in your base: leave a gap';
     if (this.theatre) return this.theatre.placementError(p, x, y, w, h);
     // Proximity: gap between footprints within the anchor's radius for some own COMPLETED structure
     // (Construction Yards reach further; foundations under construction are not anchors, so a base
@@ -3517,8 +3519,10 @@ export class Simulation {
    * the footprint blocked) from each run must reach every other run of the same landmass, or hit
    * POCKET_TILES first (a big region: open ground, not a pocket). Pockets that were already closed
    * before the placement do not count against it. With `water`, the same for the water round a Naval Yard.
+   * SIM_VERSION 111: a nook of one or two empty tiles beside a wall or a cliff is no pocket. Nobody is shut in, and
+   * nothing is set down there later (findExitTile, findFreeTileAround).
    */
-  private sealsPocket(x: number, y: number, w: number, h: number, water = false): boolean {
+  private sealsPocket(placer: PlayerId, x: number, y: number, w: number, h: number, water = false): boolean {
     const passable = water ? this.passableWater : this.passable;
     const comp = water ? this.waterComp : this.groundComp;
     const W = this.st.width;
@@ -3542,8 +3546,9 @@ export class Simulation {
       return tx >= x && tx < x + w && ty >= y && ty < y + h;
     };
     const outside = (i: number) => passable(i) && !inFoot(i);
-    for (const a of starts) {
-      const others = starts.filter((b) => b !== a && comp[b] === comp[a]);
+    const kept = water ? starts : starts.filter((i) => !this.isNook(i, outside) || this.nookInUse(placer));
+    for (const a of kept) {
+      const others = kept.filter((b) => b !== a && comp[b] === comp[a]);
       if (others.length === 0) continue;
       if (this.floodReaches(a, others, outside)) continue;
       // Cut off now: a new pocket only if the footprint's ground did connect it before.
@@ -3552,11 +3557,24 @@ export class Simulation {
     return false;
   }
 
+  /** Whether tile `i` lies on closed-off ground of at most NOOK_TILES tiles; they are then the first in pocketQueue. */
+  private isNook(i: number, ok: (i: number) => boolean): boolean {
+    return ok(i) && !this.floodReaches(i, null, ok, NOOK_TILES + 1);
+  }
+
+  /** Whether the nook that isNook has just found holds ore, or a ground unit of the placer or his allies. */
+  private nookInUse(placer: PlayerId): boolean {
+    const tiles = this.pocketQueue.subarray(0, this.pocketSize);
+    if (tiles.some((i) => this.st.tiles[i] === Terrain.Ore)) return true;
+    return this.st.entities.some((e) => e.kind === 'unit' && e.hp > 0 && e.layer !== 'air' && e.transportId === null && this.placementFriendly(placer, e.ownerId) &&
+      tiles.includes(Math.floor(e.y / S) * this.st.width + Math.floor(e.x / S)));
+  }
+
   /**
    * Flood fill (8-dir, no corner cutting) from tile `from` over the tiles that are `ok`: true when it
-   * reaches every target, or POCKET_TILES tiles (a big region). Without targets: whether the region is big.
+   * reaches every target, or `big` tiles (a big region). Without targets: whether the region is big.
    */
-  private floodReaches(from: number, targets: readonly number[] | null, ok: (i: number) => boolean): boolean {
+  private floodReaches(from: number, targets: readonly number[] | null, ok: (i: number) => boolean, big = POCKET_TILES): boolean {
     const W = this.st.width;
     const H = this.st.height;
     this.pocketStamp = (this.pocketStamp + 1) >>> 0;
@@ -3573,7 +3591,7 @@ export class Simulation {
     seen[from] = stamp;
     let left = targets ? targets.filter((t) => t !== from).length : 1;
     while (head < tail) {
-      if (left <= 0 || tail >= POCKET_TILES) return true;
+      if (left <= 0 || tail >= big) return true;
       const cur = q[head++];
       const cx = cur % W;
       const cy = (cur - cx) / W;
@@ -3589,7 +3607,8 @@ export class Simulation {
         if (targets?.includes(ni)) left--;
       }
     }
-    return left <= 0 || tail >= POCKET_TILES;
+    this.pocketSize = tail;
+    return left <= 0 || tail >= big;
   }
 
   /** Whether a ship on water tile `i` could sail away: the water it can reach past the buildings is no mere pool. */
@@ -3647,7 +3666,7 @@ export class Simulation {
     if (this.footprintError(p.id, x, y, w, h, mcv.id, unitBlocks) !== null) return null;
     // SIM_VERSION 46 (polish loop 37): a deploy obeys the same pocket rule as placementError (a
     // relocated MCV unpacking into the last gap of a frame sealed units inside it).
-    if (def.placement !== 'water' && this.sealsPocket(x, y, w, h)) return null;
+    if (def.placement !== 'water' && this.sealsPocket(p.id, x, y, w, h)) return null;
     return mcv;
   }
 
@@ -3919,6 +3938,7 @@ export class Simulation {
           if (domain === 'water' && !isTerrainNavigable(st.tiles[i])) continue;
           if (home >= 0 && comp[i] !== home) continue;
           if (accept && !accept(i)) continue;
+          if (domain === 'ground' && this.isNook(i, this.passable)) continue;
           if (hasStructure(x + 1, y) || hasStructure(x, y + 1) || hasStructure(x + 1, y + 1)) {
             if (!hidden) hidden = { x, y };
             continue;
@@ -3997,6 +4017,7 @@ export class Simulation {
       if (e.kind === 'unit' && e.hp > 0 && e.transportId === null) occupied.add(Math.floor(e.y / S) * st.width + Math.floor(e.x / S));
     }
     let fallback: TilePos | null = null;
+    let nook: TilePos | null = null;
     for (let d = 1; d <= maxRing; d++) {
       for (let y = ry - d; y <= ry + rh - 1 + d; y++) {
         if (y < 0 || y >= st.height) continue;
@@ -4009,12 +4030,16 @@ export class Simulation {
           if (domain === 'ground' && !isTerrainPassable(st.tiles[i])) continue;
           if (domain === 'water' && !isTerrainNavigable(st.tiles[i])) continue;
           if (accept && !accept(i)) continue;
+          if (domain === 'ground' && this.isNook(i, this.passable)) {
+            nook ??= { x, y };
+            continue;
+          }
           if (!occupied.has(i)) return { x, y };
           if (!fallback) fallback = { x, y };
         }
       }
     }
-    return fallback;
+    return fallback ?? nook;
   }
 
   private removeDead(): void {
@@ -6261,6 +6286,8 @@ const FORMATION_RADIUS = 8;
  * above it open ground.
  */
 const POCKET_TILES = 400;
+/** Ground this small may be cut off while nobody stands on it (SIM_VERSION 111). */
+const NOOK_TILES = 2;
 const BFS_DX = [1, 0, -1, 0, 1, -1, -1, 1];
 const BFS_DY = [0, 1, 0, -1, 1, 1, -1, -1];
 

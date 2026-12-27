@@ -406,7 +406,8 @@ export const PARKED_HOLD_MS = 45_000;
  *     choose a target by itself that is a long way round; a
  *     MOVE queued during an attack, a capture or boarding comes after it; a harvester sent
  *     to its refinery with part of a load delivers it; a repair
- *     power with nothing to mend is not spent; a refinery sells without the price of its harvester while that lives.
+ *     power with nothing to mend is not spent; a refinery sells without the price of its harvester while that lives;
+ *     a building may close off one or two empty tiles.
  */
 export const SIM_VERSION = 111;
 

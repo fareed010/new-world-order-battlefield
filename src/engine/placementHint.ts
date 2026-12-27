@@ -461,7 +461,7 @@ export function mcvDeploySpot(
     const trip = nearestOreTrip(st, c.x, c.y, w, h, 16);
     const fresh = !!trip && refineries.every((r) => (r.x - trip.ore.x) ** 2 + (r.y - trip.ore.y) ** 2 > 10 * 10);
     const key = (fresh ? 0 : 20) + (trip ? trip.steps : 40) + Math.sqrt(c.d) / 3;
-    if ((!best || key < best.key) && !sim.wouldSealPocket(c.x, c.y, w, h)) best = { x: c.x, y: c.y, key, fresh };
+    if ((!best || key < best.key) && !sim.wouldSealPocket(playerId, c.x, c.y, w, h)) best = { x: c.x, y: c.y, key, fresh };
     if (++seen >= MCV_SPOT_CANDIDATES) break;
   }
   // `fresh`: the spot is by ore no own refinery mines yet (playtest 11: the caller said 'by fresh ore'
