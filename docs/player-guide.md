@@ -576,7 +576,7 @@ On a phone tap a card, tap the place to see what it would mean, and tap again to
 
 The top row shows funds, power, the clock, **Players** (two figures and the number of nations left) and **Menu** (three bars). The bottom row holds the buttons below;
 what you have selected appears just above it, one tile for each kind with how many there are and their health (tap a tile to keep only that kind),
-beside what it can do. The view buttons (**Globe**, **Cmd**, **3rd**, **1st**) step aside while the minimap is open.
+beside what it can do. The view buttons (**Globe**, **Command**, **3rd**, **1st**) step aside while the minimap is open.
 
 | Button | Action |
 |---|---|

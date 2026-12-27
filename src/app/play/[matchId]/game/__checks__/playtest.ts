@@ -206,7 +206,7 @@ function check(cond: unknown, msg: string) {
     for (const [kind, label] of [['command', 'Third person'], ['third', 'First person'], ['first', 'Third person']] as const) {
       const html = renderToStaticMarkup(createElement(ViewSwitch, { view: { kind, pad } as unknown as ComponentProps<typeof ViewSwitch>['view'], views: {} as ComponentProps<typeof ViewSwitch>['views'], onDone: () => {} }));
       const shown = html.split('<button').filter((b) => new RegExp(`<kbd[^>]*>${pad ? 'Y' : 'V'}<`).test(b));
-      check(shown.length === 1 && shown[0].includes(`aria-label="${label}"`), `view buttons (${kind}, ${pad ? 'gamepad' : 'keyboard'}): the key is not on ${label}`);
+      check(shown.length === 1 && shown[0].includes(`>${label}<`), `view buttons (${kind}, ${pad ? 'gamepad' : 'keyboard'}): the key is not on ${label}`);
     }
   // Directions are the map's: what the compass of a ridden unit shows (bearingOf), not the tilted screen's.
   const points = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];

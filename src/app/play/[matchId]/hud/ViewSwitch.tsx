@@ -3,11 +3,12 @@ import { PAD } from '../game/gamepad';
 import type { ViewControl } from '../game/viewControl';
 import { HudTab } from './ui';
 
+/** `rest` is what a screen reader adds to the short word: the name begins with what is written, so it can be said aloud. */
 const VIEWS = [
-  { id: 'globe', label: 'Globe', short: 'Globe', k: 'O', pad: '' },
-  { id: 'command', label: 'Command', short: 'Cmd', k: 'Esc', pad: PAD.command.name },
-  { id: 'third', label: 'Third person', short: '3rd', k: 'V', pad: PAD.view.name },
-  { id: 'first', label: 'First person', short: '1st', k: 'V', pad: PAD.view.name },
+  { id: 'globe', label: 'Globe', short: 'Globe', rest: '', k: 'O', pad: '' },
+  { id: 'command', label: 'Command', short: 'Command', rest: '', k: 'Esc', pad: PAD.command.name },
+  { id: 'third', label: 'Third person', short: '3rd', rest: 'person', k: 'V', pad: PAD.view.name },
+  { id: 'first', label: 'First person', short: '1st', rest: 'person', k: 'V', pad: PAD.view.name },
 ] as const;
 
 /** Where to look from: the Earth, the battlefield, over a unit's shoulder, through its eyes. */
@@ -27,7 +28,9 @@ export default function ViewSwitch({ crisis = false, view, views, compact = fals
   return (
     <div role="group" aria-label="View" data-keep className={`flex gap-0.5 ${column ? 'flex-col' : ''}`}>
       {VIEWS.slice(0, watching ? 2 : undefined).map((v) => (
-        <HudTab key={v.id} label={crisis && v.id === 'globe' ? (compact ? 'Map' : 'War map') : compact ? v.short : v.label} k={compact ? undefined : keyOf(v)} chosen={view.kind === v.id} aria-label={crisis && v.id === 'globe' ? 'War map' : v.label} onClick={() => go(v.id)} className={compact ? 'h-11 w-[54px] px-0' : 'h-11'} />
+        <HudTab key={v.id} label={crisis && v.id === 'globe' ? (compact ? 'Map' : 'War map') : compact ? v.short : v.label} k={compact ? undefined : keyOf(v)} chosen={view.kind === v.id} onClick={() => go(v.id)} className={compact ? 'h-11 min-w-[54px] px-2' : 'h-11'}>
+          {compact && v.rest && <span className="sr-only">{v.rest}</span>}
+        </HudTab>
       ))}
     </div>
   );

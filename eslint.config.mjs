@@ -19,16 +19,21 @@ const eslintConfig = defineConfig([
           message: "aria-label is ignored on a generic element: use sr-only text or add a role",
         },
         {
+          // Loop 189: 'Invite only' was announced as 'List in Matches', and voice control could not press what is written.
+          selector: "JSXOpeningElement:has(> JSXAttribute[name.name='role'][value.value='switch']) > JSXAttribute[name.name='aria-label']",
+          message: "a switch is called by the words on it: write its name there, and the state beside it in <span aria-hidden>",
+        },
+        {
           // Polish loop 66: a switch named by state text that flips with it ('Public' / 'Invite only',
           // 'On' / 'Off') reads wrong ("Invite only, switch, off" for a private room).
           selector:
             "JSXElement:has(> JSXOpeningElement:has(> JSXAttribute[name.name='role'][value.value='switch'])) > JSXExpressionContainer > ConditionalExpression",
-          message: "a switch's name must not change with its state: give it a fixed aria-label and wrap the state word in <span aria-hidden>",
+          message: "a switch's name must not change with its state: write fixed words on it and wrap the state word in <span aria-hidden>",
         },
         {
           selector:
             "JSXElement:has(> JSXOpeningElement:has(> JSXAttribute[name.name='role'][value.value='switch'])) > JSXText[value=/^\\s*(On|Off|Public|Invite only)\\s*$/i]",
-          message: "a switch's name must not contain its state word: give it a fixed aria-label and wrap the state word in <span aria-hidden>",
+          message: "a switch's name must not contain its state word: write fixed words on it and wrap the state word in <span aria-hidden>",
         },
       ],
     },

@@ -123,3 +123,6 @@ Prompt: every row changes with left and right, and the hint says only "Select"; 
 
 ### 188 The whole room at 1280x720
 Prompt: the field for chat, Send and "All details" are cut by the bar at the bottom. All three stand above it.
+
+### 189 Seen and spoken alike
+Prompt: "Invite only" looks like a label, is a switch, and is spoken as "List in Matches". It reads "Open to all: On". The views carry the names that are spoken. A lint rule refuses a second name on a switch.

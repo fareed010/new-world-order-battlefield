@@ -101,13 +101,14 @@ export default function TopBar({
                 type="button"
                 role="switch"
                 aria-checked={!!room.listed}
-                // Polish loop 66: a fixed name; the state word flipped it ("Invite only, switch, off" = private).
-                aria-label="List in Battles"
                 onClick={() => lobbyActions.setListed(!room.listed)}
                 title={room.listed ? 'Listed in Battles: anyone can join' : 'Invite only: link or code needed'}
                 className={`hidden menu-word-small min-h-[44px] whitespace-nowrap px-2 md:block ${room.listed ? 'text-[var(--cta)]' : 'text-[#c3ccd6] hover:text-white'}`}
               >
-                <span aria-hidden>{room.listed ? 'Open to all' : 'Invite only'}</span>
+                Open to all{' '}
+                <span aria-hidden className={`ml-1 ${room.listed ? '' : 'text-white'}`}>
+                  {room.listed ? 'On' : 'Off'}
+                </span>
               </button>
             ) : (
               <span className="menu-word-small hidden text-[#c3ccd6] md:inline">
@@ -146,9 +147,12 @@ export default function TopBar({
                         setMenu(false);
                         lobbyActions.setListed(!room.listed);
                       }}
-                      className="min-h-[44px] w-full rounded-sm px-3 text-left text-[var(--text-strong)] hover:bg-[var(--panel-raised)]"
+                      className="flex min-h-[44px] w-full items-center justify-between rounded-sm px-3 text-left text-[var(--text-strong)] hover:bg-[var(--panel-raised)]"
                     >
-                      {room.listed ? 'Make invite only' : 'Open to all'}
+                      Open to all
+                      <span aria-hidden className={room.listed ? 'text-[var(--cta)]' : 'text-[var(--text-muted)]'}>
+                        {room.listed ? 'On' : 'Off'}
+                      </span>
                     </button>
                   )}
                   <button
