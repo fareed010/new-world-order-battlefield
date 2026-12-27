@@ -69,6 +69,10 @@ export const MAX_FLIGHTS_PER_SIDE = 48;
 export const TARGET_NEAR_TILES = 2;
 /** A flight that steers looks for its target again this often. */
 export const STEER_TICKS = 20;
+/** When the target of what is flying is gone, it goes on to the nearest other one its side knows within this many tiles of there. A missile that falls from space cannot. */
+export const NEXT_TARGET_TILES = 14;
+/** Whatever moves is such a target only if it was seen so shortly before. */
+export const NEXT_TARGET_SEEN_TICKS = 40;
 /** Loads are filled on ticks divisible by this. */
 export const LOAD_STEP_TICKS = 10;
 /** A launcher this near an own missile garrison reloads in half the time. */

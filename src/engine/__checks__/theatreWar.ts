@@ -242,6 +242,53 @@ function checkLaunch(): void {
   check(cc.hp < hp && hp - cc.hp <= cc.maxHp * 0.6 && m.refused('usa', strike), 'it takes at most 60 percent, and is loaded anew');
 }
 
+/** What flies at something that is gone goes on to the next target its side knows, and to nothing it does not. */
+function checkNextTarget(): void {
+  for (const [near, type, name] of [[5, 'command_centre', 'near'], [20, 'command_centre', 'far'], [5, 'ballistic_launcher', 'hidden']] as const) {
+    const m = proving();
+    m.step();
+    const carrier = m.one('carrier', USA);
+    const air = m.one('air_base', IRAN);
+    const other = m.one(type, IRAN);
+    for (const e of m.sim.state.entities) if (e.ownerId === IRAN && e !== air && e !== other) e.hp = 0;
+    other.x = other.prevX = air.x + near * S;
+    other.y = other.prevY = air.y;
+    m.run(5);
+    const target = { x: Math.floor(air.x / S) + 1, y: Math.floor(air.y / S) + 1 };
+    m.step([['usa', { type: 'LAUNCH', sourceIds: [carrier.id], weapon: 'drone', count: 5, target, targetId: air.id }]]);
+    const drones = () => m.view(USA).flights.find((f) => f.kind === 'drone' && f.phase !== 'ready');
+    while (!drones() && m.sim.state.tick < 200) m.step();
+    m.run(30);
+    check(drones()?.targetId === air.id, `${name}: the drones left for the air base`);
+    air.hp = 0;
+    m.step();
+    const { contacts } = (m.sim as unknown as { theatre: { s: ReturnType<typeof createTheatreState> } }).theatre.s.sides[0];
+    const c = contacts.find((o) => o.id === other.id);
+    check(!c === (name === 'hidden'), `${name}: what the side knows of ${type}`);
+    // Where it stands is known, not that it was moved for this check.
+    if (c) Object.assign(c, { x: Math.floor(other.x / S) + 1, y: Math.floor(other.y / S) + 1 });
+    contacts.splice(0, contacts.length, ...contacts.filter((o) => o.id === other.id));
+    m.run(25);
+    const goal = drones()?.targetId;
+    check(goal === (name === 'near' ? other.id : air.id), `${name}: the drones go to ${goal}, the next base is ${other.id}, the lost one ${air.id}`);
+  }
+}
+
+/** A destroyer that hears a submarine sinks it before it is sunk. */
+function checkHunters(): void {
+  const m = new War(configOf('gulf', 126, true));
+  m.step();
+  const ship = m.one('destroyer', USA);
+  const sub = m.one('submarine', IRAN);
+  for (const e of m.sim.state.entities) if (e !== ship && e !== sub) e.hp = 0;
+  sub.x = sub.prevX = ship.x + 4 * S;
+  sub.y = sub.prevY = ship.y;
+  const from = m.sim.state.tick;
+  while (sub.hp > 0 && ship.hp > 0 && m.sim.state.tick < from + 1_200) m.step();
+  check(sub.hp <= 0 && ship.hp * 4 > ship.maxHp, `after ${m.sim.state.tick - from} ticks: submarine ${sub.hp}, destroyer ${ship.hp}/${ship.maxHp}`);
+  console.log(`  a destroyer sinks a submarine beside it in ${((m.sim.state.tick - from) / 20).toFixed(0)} s and keeps ${Math.round((ship.hp * 100) / ship.maxHp)}% of itself`);
+}
+
 // --- seeing ----------------------------------------------------------------------------------
 
 function checkSight(): void {
@@ -416,6 +463,8 @@ function checkRandomOrders(): void {
 export function checkTheatreWar(): void {
   checkAirDefence();
   checkLaunch();
+  checkNextTarget();
+  checkHunters();
   checkSight();
   checkMines();
   checkEnd();

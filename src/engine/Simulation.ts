@@ -4852,7 +4852,7 @@ export class Simulation {
     }
     const dmg = applyPct(this.startShot(e, w, t.id, null), this.longShotPct(w, this.distSq(e, t), t.kind === 'structure'));
     this.revealShooter(e, t);
-    const direct = this.warheadDamage(dmg, w, t);
+    const direct = applyPct(this.warheadDamage(dmg, w, t), this.getUnitDef(e)?.hunts?.[t.typeId] ?? 100);
     const duel = !e.drive && t.drive && e.category === 'infantry' && t.category === 'infantry';
     const side = e.drive || (this.big && !arcs(w)) ? this.facingDamagePct(e, t) : 100;
     this.damage(t, e.drive ? applyPct(applyPct(direct, this.handPct(e, w, t)), side) : duel ? applyPct(direct, DRIVEN_BONUS.duelTakenPct) : applyPct(direct, side), e);

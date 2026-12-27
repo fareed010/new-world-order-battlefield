@@ -13,6 +13,7 @@ import {
   ENGINEERS,
   FLIGHTS,
   INFLUENCE,
+  LANE_WEIGHTS,
   LISTEN,
   MUSTER,
   RESUPPLY,
@@ -25,6 +26,7 @@ import {
   RAID_SOURCES,
   SABOTAGE,
   SATELLITE,
+  SONAR,
   SPOT,
   THEATRE_STRUCTURES,
   TRACE,
@@ -38,7 +40,7 @@ import { ZONE_HOME } from '@/config/theatre/zones';
 import type { RunOpCommand, TilePos } from '@/shared/types';
 import type { UnitDefinition } from '@/config/units';
 import { clampInt } from '../math';
-import { SUBTILES_PER_TILE as S, entityCenter, isTerrainPassable, type Entity } from '../types';
+import { SUBTILES_PER_TILE as S, entityCenter, isTerrainNavigable, isTerrainPassable, type Entity } from '../types';
 import { distSqTo, tileAt, tileCentre, within, works, type Field } from './field';
 import { addFlight, knownEnemy, noteContact, pathLength, ticksFor } from './flights';
 import { move, overfly } from './states';
@@ -143,6 +145,13 @@ export function planOp(field: Field, side: SideIndex, roles: number, cmd: OpOrde
       plan.targetId = e.id;
       plan.target = tileAt(entityCenter(e));
       return plan;
+    }
+    case 'sonar': {
+      if (!isTile(field, cmd.target)) return 'Off the map';
+      plan.target = { x: cmd.target.x, y: cmd.target.y };
+      if (!isTerrainNavigable(field.host.state.tiles[plan.target.y * field.host.state.width + plan.target.x])) return 'Only at sea';
+      const at = tileCentre(plan.target);
+      return field.host.state.entities.some((e) => LANE_WEIGHTS[e.typeId] && e.hp > 0 && field.sideOf(e) === side && within(distSqTo(e, at.x, at.y), SONAR.withinTiles)) ? plan : 'Needs a ship of yours near it';
     }
     case 'engineers': {
       const e = field.host.entity(cmd.targetId ?? -1);
@@ -315,6 +324,9 @@ function succeed(field: Field, o: Operation): boolean {
     }
     case 'listen':
       s.watches.push({ side: o.side, ...o.target, radiusTiles: LISTEN.radiusTiles, team: false, untilTick: tick + LISTEN.ticks });
+      return true;
+    case 'sonar':
+      s.watches.push({ side: o.side, ...o.target, radiusTiles: SONAR.radiusTiles, team: false, untilTick: tick + SONAR.ticks });
       return true;
     case 'engineers': {
       const e = host.entity(o.targetId ?? -1);

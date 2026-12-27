@@ -7,7 +7,7 @@ import type { LocalCommand } from '../LockstepLoop';
 import { Mulberry32 } from '../prng';
 import { createTheatreState } from '../theatre/state';
 import { guards } from '../theatre/troops';
-import type { Entity } from '../types';
+import { SUBTILES_PER_TILE as S, type Entity } from '../types';
 import { Desk } from './theatreStates';
 
 const USA = 'n-usa';
@@ -94,6 +94,19 @@ function checkFree(): void {
   s.sides[0].contacts.push({ id: foe.id, typeId: foe.typeId, ...at(foe), tick: d.sim.state.tick, hpPct: 100, site: true });
   s.sides[0].contacts.sort((a, b) => a.id - b.id);
   check(d.operate('usa', { op: 'listen', target: at(foe) }) && d.view(USA).watches.length === 1 && d.refused('usa', { type: 'RUN_OP', op: 'guide', targetId: foe.id }), 'a listening post guides nothing');
+  // A ship that listens finds the submarine nobody saw, near itself and at sea only.
+  const own = d.sim.state.entities.find((e) => e.typeId === 'destroyer' && e.ownerId === USA && e.hp > 0)!;
+  const sub = d.sim.state.entities.find((e) => e.typeId === 'submarine' && e.hp > 0)!;
+  sub.ownerId = IRAN;
+  sub.x = sub.prevX = own.x + 7 * S;
+  sub.y = sub.prevY = own.y;
+  sub.exposedUntil = undefined;
+  const seen = () => d.sim.canSee(USA, sub);
+  d.run(5);
+  check(!seen(), 'a submarine seven tiles off is hidden');
+  const near = { x: Math.floor(sub.x / S), y: Math.floor(sub.y / S) };
+  check(d.operate('usa', { op: 'sonar', target: near }) && (d.run(5), seen()), 'a destroyer that listens hears it');
+  check(d.refused('usa', { type: 'RUN_OP', op: 'sonar', target: at(foe) }), 'nobody listens for submarines on land');
 }
 
 /** One friend of each side falls out with it in a match, and goes with whoever answers first. */

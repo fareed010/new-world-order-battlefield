@@ -144,6 +144,7 @@ export function describe(c: Crisis, o: LocalCommand): Advice | null {
         muster: `Call up volunteers at ${where}`,
         resupply: `Bring interceptors to ${mended ? withThe(nameOf(c, mended)) : 'a battery'}`,
         listen: `Listen in on ${where}`,
+        sonar: `Listen for submarines near ${where}`,
         engineers: `Engineers to ${mended ? withThe(nameOf(c, mended)) : 'our base'}`,
       }[o.op];
       return { text, card: o.op };
@@ -154,6 +155,8 @@ export function describe(c: Crisis, o: LocalCommand): Advice | null {
 }
 
 const SHORE_TILES = 8;
+/** Ships with less strength than this that are sent anywhere go home. */
+const HOME_FOR_REPAIR = 0.6;
 function moving(c: Crisis, ids: readonly number[], to: TilePos): Advice {
   const units = ids.flatMap((id) => c.own.find((e) => e.id === id) ?? []);
   const where = at(c, to);
@@ -164,7 +167,7 @@ function moving(c: Crisis, ids: readonly number[], to: TilePos): Advice {
     return { text: c.sim.passengersOf(units[0].id).length ? `Sail the landing group to ${there}` : `Bring the transport to ${there}` };
   }
   if (units.length && units.every((e) => e.load && !e.naval)) return { text: `Move ${units.length === 1 ? `the ${nameOf(c, units[0]).toLowerCase()}` : `${units.length} launchers`} to ${where}` };
-  if (units.some((e) => e.naval)) return { text: `Send ${units.length === 1 ? `the ${nameOf(c, units[0]).toLowerCase()}` : `${units.length} ships`} to ${where}` };
+  if (units.some((e) => e.naval)) return { text: `Send ${units.length === 1 ? `the ${nameOf(c, units[0]).toLowerCase()}` : `${units.length} ships`} to ${where}${units.every((e) => share(e) < HOME_FOR_REPAIR) ? ' for repair' : ''}` };
   // Who stands on the ground of a neighbour that did not open its bases is only being called back.
   const g = units.length ? groundAt(c, tileOf(units[0])) : null;
   if (g?.kind === 'state' && c.view.states[g.index].grant[c.side] < 2) return { text: `Call ${ids.length} back from ${withThe(g.state.name)}` };

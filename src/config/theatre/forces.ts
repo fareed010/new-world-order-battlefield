@@ -35,16 +35,16 @@ export const THEATRE_UNITS: Readonly<Record<TheatreUnitId | 'destroyer', UnitDef
     weapon: { warhead: 'ap_rocket', damage: 60, rangeTiles: 7, cooldownTicks: 50, targets: ['ground'], splashTiles: 0 }, movement: 'naval', duty: CHAIR_NAVY,
   }),
   destroyer: unit({
-    id: 'destroyer', name: 'Destroyer', description: 'Heavy warship with four cruise missiles and its own air defence.',
+    id: 'destroyer', name: 'Destroyer', description: 'Heavy warship with four cruise missiles, its own air defence and depth charges against submarines.',
     category: 'naval', producedBy: 'naval_yard', cost: 1300, buildTimeTicks: 460, hp: 1300, armor: 45, armorClass: 'heavy', speed: 20, sightTiles: 9,
     weapon: { warhead: 'he_shell', damage: 90, rangeTiles: 9, cooldownTicks: 55, targets: ['ground'], splashTiles: 1 }, movement: 'naval', duty: CHAIR_NAVY,
-    launches: { cruise: 4 }, airDefence: 'medium',
+    launches: { cruise: 4 }, airDefence: 'medium', hunts: { submarine: 270 },
   }),
   submarine: unit({
     id: 'submarine', name: 'Submarine', description: 'Hidden hunter of ships, with two cruise missiles.',
     category: 'naval', producedBy: 'naval_yard', cost: 1000, buildTimeTicks: 420, hp: 520, armor: 25, armorClass: 'heavy', speed: 17, sightTiles: 6,
     weapon: { warhead: 'ap_rocket', damage: 160, rangeTiles: 5, cooldownTicks: 90, targets: ['ground'], splashTiles: 0 }, movement: 'naval', duty: CHAIR_NAVY,
-    stealth: true, naturalPrey: 'ships', launches: { cruise: 2 },
+    stealth: true, naturalPrey: 'ships', hunts: { destroyer: 170, carrier: 170 }, launches: { cruise: 2 },
   }),
   carrier: unit({
     id: 'carrier', name: 'Carrier', description: 'A floating air base. It cannot be replaced.',

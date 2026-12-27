@@ -11,7 +11,7 @@ import { compareCommands, type GameCommand } from '@/shared/types';
 import { toggleMuted } from '@/lib/muted';
 import { hasCrisisIcon } from '@/app/components/icons/CrisisIcon';
 import { talkLines } from '../../../hud/crisis/talkLines';
-import { hunters, weakText } from '../../matchup';
+import { attackEffect, hunters, weakText } from '../../matchup';
 import { gateCommand } from '../../roleGate';
 import { cannot, counters, dealTerms, wishStep } from '../advice';
 import { CHAIR_DECKS, FIRST_PANEL, type PanelKind } from '../decks';
@@ -19,7 +19,7 @@ import { CrisisDesk } from '../desk';
 import { LinePace, OP_LINES, lineOf } from '../lines';
 import { aimNow } from '../aimNow';
 import { HostWatch, StrikeWatch } from '../strikes';
-import { nextStep, targetsOf } from '../nextStep';
+import { nextStep, targetsOf, type NextStep } from '../nextStep';
 import { planAttack } from '../preview';
 import { movedShares, panelOf } from '../panels';
 import { MarchWatch, ScoutWatch, seenAt } from '../fieldReports';
@@ -285,6 +285,13 @@ check(movedShares([25, 25, 25, 25, 0, 0], 0, 1) === null && movedShares([20, 20,
     }
     for (let j = 0; j < 5; j++) {
       t.run(8);
+      // Most go on to another target within a second: for this look one has none.
+      const { flights } = (t.sim as unknown as { theatre: { s: { flights: { side: number; phase: string; targetId: number | null }[] } } }).theatre.s;
+      const blind = j === 4 ? flights.find((f) => f.side === 0 && f.phase === 'out' && f.targetId !== null) : undefined;
+      if (blind) {
+        blind.targetId = 999_999;
+        t.run(1);
+      }
       for (const f of [...t.desk.hud()!.incoming, ...t.desk.hud()!.outgoing]) places.add(f.place);
       const now = t.crisis();
       const aimless = now.view.flights.filter((f) => f.side === now.side && f.phase === 'out' && f.targetId !== null && !now.foes.some((e) => e.id === f.targetId)).map((f) => f.id);
@@ -353,12 +360,18 @@ for (const side of [0, 1] as const)
     let since = 0;
     let changes = 0;
     let quick = 0;
+    /** Whom it was for: when they are lost there is nobody left to order. */
+    let units: readonly number[] = [];
     for (let i = 0; i < 480; i++) {
       t.run(5);
       const text = plain(t.desk.hud()?.next?.text ?? '');
+      const { act } = (t.desk as unknown as { steady: { held: { step: NextStep } | null } }).steady.held?.step ?? {};
+      const order = act?.do === 'command' ? act.cmds[0] : null;
+      const lost = units.length > 0 && !units.some((id) => (t.sim.getEntity(id)?.hp ?? 0) > 0);
+      units = order && 'unitIds' in order ? order.unitIds : [];
       if (text === last) continue;
       // What arrives with a strike under way is offered while that is possible.
-      if (last && !/^Add /.test(last) && !/^Add /.test(text) && t.sim.state.tick - since < 155) quick++;
+      if (last && !lost && !/^Add /.test(last) && !/^Add /.test(text) && t.sim.state.tick - since < 155) quick++;
       changes++;
       [last, since] = [text, t.sim.state.tick];
     }
@@ -464,8 +477,12 @@ for (const side of [0, 1] as const)
 {
   const c = table(0, CHAIR_NAVY).crisis();
   const { units } = c.sim.findPlayer(c.nationId)!.techTree;
-  const said = weakText('Destroyers', 'Submarines', hunters(units, 'heavy', 25) ?? '');
-  check(/^Weak matchup: Destroyers barely scratch Submarines[.] Missile boats/.test(said) && !/tank/.test(said), `against a submarine: ${said}`);
+  const [ship, sub] = [units.destroyer, units.submarine];
+  const said = weakText('Destroyers', 'Destroyers', hunters(units, ship.id, ship.armorClass, ship.armor) ?? '');
+  check(/^Weak matchup: Destroyers barely scratch Destroyers[.] .*ubmarines/.test(said) && !/tank/.test(said), `against a destroyer: ${said}`);
+  check(attackEffect([ship.weapon!.warhead], sub.armorClass, sub.armor, [ship.hunts?.[sub.id] ?? 100]) === 'strong', 'a destroyer is no hunter of submarines');
+  check(attackEffect([sub.weapon!.warhead], ship.armorClass, ship.armor) === 'strong' && attackEffect([sub.weapon!.warhead], 'light', 25) !== 'weak', 'a submarine is no danger to a destroyer and a carrier');
+  check(/[Dd]estroyers/.test(hunters(units, sub.id, sub.armorClass, sub.armor) ?? ''), `what beats a submarine: ${hunters(units, sub.id, sub.armorClass, sub.armor)}`);
 }
 
 // A step that was taken is not held on: the button shows the next one as soon as the match has the order.

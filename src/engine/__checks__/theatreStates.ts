@@ -2,6 +2,7 @@
  * World Crisis, neighbours and operations (docs/theatre-design.md, section 12): what moves a state's standing and by how much, what
  * it grants and takes back, pacts and aid, and each operation when it works and when it is found out.
  */
+import { CABINET_ROLES, commandAllowed } from '@/shared/roles';
 import {
   AID_EVERY_TICKS,
   AID_TIERS,
@@ -427,7 +428,8 @@ function checkTroops(): void {
 }
 
 export function checkTheatreStates(): void {
-  check(OP_IDS.length === 18 && OPS.rescue.chair === CHAIR_SPECIAL && chairIndex(CHAIR_FINANCE) >= 0, 'the operations have their chairs');
+  check(OP_IDS.length === 19 && OPS.rescue.chair === CHAIR_SPECIAL && chairIndex(CHAIR_FINANCE) >= 0, 'the operations have their chairs');
+  for (const op of OP_IDS) check(commandAllowed('RUN_OP', OPS[op].chair, CABINET_ROLES), `${op}: its own chair may not order it`);
   checkStanding();
   checkOffences();
   checkGrants();

@@ -20,6 +20,8 @@ import {
   LOAD_STEP_TICKS,
   MARK,
   MAX_FLIGHTS_PER_SIDE,
+  NEXT_TARGET_SEEN_TICKS,
+  NEXT_TARGET_TILES,
   RAID_SOURCES,
   STEER_TICKS,
   STOCK_IDS,
@@ -34,7 +36,7 @@ import { headingOf } from '../drive';
 import { clampInt, isqrt } from '../math';
 import { SUBTILES_PER_TILE as S, entityCenter, isTerrainNavigable, type Entity } from '../types';
 import { distSqTo, middleTile, tileAt, tileCentre, within, works, type Field } from './field';
-import { otherSide, type Flight, type SideIndex } from './state';
+import { otherSide, type Contact, type Flight, type SideIndex } from './state';
 
 const HALF = S >> 1;
 export const kindIndex = (kind: FlightKind): number => FLIGHT_KINDS.indexOf(kind);
@@ -383,6 +385,29 @@ export function evacuate(field: Field, e: Entity, side: SideIndex): void {
 /** Its place is followed, and what comes down on it does more. */
 const isMarked = (field: Field, side: SideIndex, id: EntityId): boolean => field.s.marks.some((m) => m.side === side && m.id === id);
 
+/** What is on its way to something its side no longer has on its map: the nearest other target there. Soldiers and tanks never are on it, so what was sent at them flies on. */
+function nextTarget(field: Field, f: Flight): Contact | null {
+  const { s, tick, host } = field;
+  const { contacts } = s.sides[f.side];
+  const old = host.entity(f.targetId!);
+  if (contacts.some((c) => c.id === f.targetId) || (old && old.hp > 0 && old.kind === 'unit' && !old.naval && !old.load)) return null;
+  const far = (c: Contact) => (c.x - f.target.x) ** 2 + (c.y - f.target.y) ** 2;
+  let best: Contact | null = null;
+  for (const c of contacts) {
+    if (far(c) > NEXT_TARGET_TILES ** 2 || (best && far(c) >= far(best)) || c.typeId === 'sea_post') continue;
+    if (!c.site && !(FLIGHTS[f.kind].steers && tick - c.tick <= NEXT_TARGET_SEEN_TICKS)) continue;
+    if (tileRefusal(field, f.side, f.kind, c, true) === null) best = c;
+  }
+  return best;
+}
+
+function turnTo(f: Flight, to: { x: number; y: number }, tick: number): void {
+  const at = flightPosition(f, tick);
+  setLeg(f, at, to, tick, tick + ticksFor(length(at, to), f.kind));
+  f.arriveAt = f.legEnd;
+  f.target = tileAt(to);
+}
+
 /** Legs begin and end, patrols go home, and what steers follows its target. */
 export function moveFlights(field: Field): void {
   const { tick, s, host } = field;
@@ -399,12 +424,14 @@ export function moveFlights(field: Field): void {
         const t = host.entity(f.targetId);
         if (t && t.hp > 0 && (((t.seenBy ?? 0) & (1 << f.side)) !== 0 || isMarked(field, f.side, t.id))) {
           const to = entityCenter(t);
-          if (to.x !== f.x1 || to.y !== f.y1) {
-            const at = flightPosition(f, tick);
-            setLeg(f, at, to, tick, tick + ticksFor(length(at, to), f.kind));
-            f.arriveAt = f.legEnd;
-            f.target = tileAt(to);
-          }
+          if (to.x !== f.x1 || to.y !== f.y1) turnTo(f, to, tick);
+        }
+      }
+      if (spec.damage > 0 && spec.sensed !== 'launch' && f.targetId !== null && !f.via && (tick - f.legStart) % STEER_TICKS === 0 && tick > f.legStart && tick < f.legEnd) {
+        const next = nextTarget(field, f);
+        if (next) {
+          f.targetId = next.id;
+          turnTo(f, tileCentre(next), tick);
         }
       }
     } else if (f.phase === 'loiter' && tick >= f.loiterUntil) headHome(field, f);

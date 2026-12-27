@@ -497,7 +497,7 @@ function navy(c: Crisis, hold: Aimed | null): NextStep | null {
   // The next ship is saved for: nothing else is bought until it is ordered.
   const next = shipWanted(botContext(c), ships);
   const price = c.sim.findPlayer(c.nationId)?.techTree.units[next ?? 'missile_boat']?.cost ?? 0;
-  const own = (strike?.act.do === 'command' ? strike : null) ?? sail(c) ?? (next ? press(c, `Order ${withArticle(next.replace('_', ' '))}`, next) : fromBot(c, thinkNavy)) ?? askMoney(c, price) ?? teamwork(c);
+  const own = (strike?.act.do === 'command' ? strike : null) ?? sail(c) ?? (next ? press(c, `Order ${withArticle(next.replace('_', ' '))}`, next) : fromBot(c, thinkNavy)) ?? freeStep(c, thinkNavy) ?? askMoney(c, price) ?? teamwork(c);
   if (own) return own;
   const busy = sweeping(c);
   if (busy) return wait(`${nameOf(c, busy.ship)} sweeps, ${busy.seconds} s left`, 'lanes', 'sweep');

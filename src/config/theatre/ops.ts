@@ -1,5 +1,5 @@
 /** Work of the Special Forces, of Intelligence and of the Defence Minister's staff in World Crisis (docs/theatre-design.md, section 12). Integers, times in ticks. */
-import { CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_PRESIDENT, CHAIR_SPECIAL } from './chairs';
+import { CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_PRESIDENT, CHAIR_SPECIAL } from './chairs';
 import type { OpId } from './types';
 
 export interface OpSpec {
@@ -32,8 +32,9 @@ export const OPS: Readonly<Record<OpId, OpSpec>> = Object.freeze({
   dig_in: { chair: CHAIR_GROUND, cost: 0, ticks: 60, chancePct: 100, everyTicks: 300 },
   muster: { chair: CHAIR_GROUND, cost: 0, ticks: 100, chancePct: 100, everyTicks: 440 },
   resupply: { chair: CHAIR_GROUND, cost: 0, ticks: 100, chancePct: 100, everyTicks: 400 },
-  listen: { chair: CHAIR_INTEL, cost: 0, ticks: 40, chancePct: 100, everyTicks: 400 },
-  engineers: { chair: CHAIR_DEFENCE, cost: 0, ticks: 200, chancePct: 100, everyTicks: 300 },
+  listen: { chair: CHAIR_INTEL, cost: 0, ticks: 40, chancePct: 100, everyTicks: 300 },
+  engineers: { chair: CHAIR_DEFENCE, cost: 0, ticks: 200, chancePct: 100, everyTicks: 260 },
+  sonar: { chair: CHAIR_NAVY, cost: 0, ticks: 40, chancePct: 100, everyTicks: 300 },
 });
 /** Operations a chair may have under way. */
 export const OPS_AT_ONCE = 3;
@@ -70,5 +71,7 @@ export const MUSTER = Object.freeze({ typeId: 'rifleman', count: 2, upTo: 30, wi
 export const RESUPPLY = Object.freeze({ rounds: 3 });
 /** What a listening post hears of: a smaller place than a satellite's, but always one. */
 export const LISTEN = Object.freeze({ radiusTiles: 8, ticks: 500 });
+/** A warship listens to the sea within so many tiles of it: whatever hides there is seen for a while. */
+export const SONAR = Object.freeze({ withinTiles: 10, radiusTiles: 7, ticks: 300 });
 /** Engineers bring a damaged base this much of its strength back, percent, and end what a raid did to it. */
 export const ENGINEERS = Object.freeze({ mendPct: 12 });

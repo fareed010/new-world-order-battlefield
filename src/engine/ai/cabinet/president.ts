@@ -127,9 +127,10 @@ function feasible(ctx: ChairContext, aim: AimId): number {
   }
 }
 
-/** Whether the President says yes to this: friends are kept, and money is taken from those who will not be friends anyway. */
 /** Of the looks at a quarrel, how many in a hundred end in an answer: neither side's President is always the first. */
 const QUICK_PCT = 10;
+
+/** Whether the President says yes to this: friends are kept, and money is taken from those who will not be friends anyway. */
 export function agrees(ctx: ChairContext, d: DealView): boolean {
   const { view, rng } = ctx;
   if (d.deal === 'quarrel' && rng.nextInt(100) >= QUICK_PCT) return false;

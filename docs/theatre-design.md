@@ -212,7 +212,7 @@ The seed moves every standing by up to 6 either way (`standingSpread`), so match
 Lanes: `hormuz` 137,131 r 6; `gulf` 91,128 r 8; `oman` 173,151 r 9.
 
 Start forces: **USA** 1 carrier 175,157; 4 destroyers around it and 1 behind it at 178,160; 2 submarines in the rear at 183,158; 1 landing group beside the anchorage and 1 off Bahrain; at Bahrain sam_medium and sam_point. Store: cruise 8, strike_jet 2, fighter 8, recon_drone 3, drone 12.
-**Iran** 5 ballistic, 2 cruise and 3 drone launchers near 66,57 / 117,84 / 157,113; 5 missile boats and 2 submarines at the naval bases; 2 light tanks, 6 riflemen and 1 artillery at each army base; sam_long at Tehran and Bandar Abbas, sam_medium at Isfahan, Bushehr and Kerman, sam_point at every
+**Iran** 5 ballistic, 2 cruise and 3 drone launchers near 66,57 / 117,84 / 157,113; 6 missile boats and 2 submarines at the naval bases; 2 light tanks, 6 riflemen and 1 artillery at each army base; sam_long at Tehran and Bandar Abbas, sam_medium at Isfahan, Bushehr and Kerman, sam_point at every
 oil terminal. Store: ballistic 20, cruise 24, drone 60, strike_jet 8, fighter 6, recon_drone 4. All loads and magazines start full, on top of the store. **(knob)**
 
 ## 7. Money
@@ -235,7 +235,7 @@ A lane is **closed to a side** while the enemy's weight in it is at least 3 and 
 
 **Upkeep** (`UPKEEP`). Interceptors and repairs have a line of their own: 70 each payday beside the purses, 1,000 at the start, at most 2,000. When it is empty the Defence purse pays, but never below 700, so its Minister can always decide on something.
 
-**Each side's own way to fight** (`SideSpec`): `startLoads` (what is loaded at the start), `prices` (Iran pays 240 for a ballistic missile and 1,900 for a jet), `arms` (what its bots buy, best first), `reserves` (weapons the homeland sends at minutes 5, 10, 14 and 18, each wave larger; news `reserves`; `ships`: warships that come with a wave and only replace what was lost, never more than the side began with; news `fleet`), `aimWords` (the strait is "Keep the strait open" for the USA).
+**Each side's own way to fight** (`SideSpec`): `startLoads` (what is loaded at the start), `prices` (Iran pays 240 for a ballistic missile and 1,900 for a jet), `arms` (what its bots buy, best first), `reserves` (weapons the homeland sends at minutes 5, 10, 14 and 18, each wave larger; news `reserves`; `ships`: warships that come with a wave and only replace what was lost, never more than the side began with; news `fleet`; `launchers`: likewise for ballistic launchers, from minute 10, so that the missiles in store can be fired), `aimWords` (the strait is "Keep the strait open" for the USA).
 
 Payout: `SET_BUDGET { shares }`, **six** integers 0..100 whose sum is at most 100, order defence, ground, navy, air, special, intel. Each purse gets `floor(income * share / 100)`, the rest goes to the treasury (so any single slider can move without touching the others). Default `[16, 9, 13, 20, 6, 6]`. `GRANT_FUNDS { chair, amount }` moves
 100..5,000 from the treasury at once. A purse holds at most 12,000; the overflow stays in the treasury. Start: treasury 1,500, defence 3,500, special 1,500, each other service 1,000 **(knob)**. Iran has 1,800 more for its defence (many bases over a wide country) and 400 more for its navy (yards at the strait).
@@ -264,8 +264,8 @@ Payout: `SET_BUDGET { shares }`, **six** integers 0..100 whose sum is at most 10
 | `cruise_launcher` | AIR | missile_garrison, forward_base | 800 | 360 | 260 / 10 light | 24 | 4 | 4 cruise; stealth |
 | `drone_launcher` | AIR | missile_garrison, forward_base | 500 | 260 | 200 / 0 light | 26 | 4 | 6 drone; stealth |
 | `missile_boat` | NAVY | naval_base, fleet_anchorage | 500 | 240 | 380 / 15 light | 38 | 7 | ap_rocket 60, range 7, every 50 ticks, ground; lays mines |
-| destroyer | NAVY | same | 1,300 | 460 | 1,300 / 45 heavy | 20 | 9 | as today, range 9; 4 cruise; air defence (section 10) |
-| `submarine` | NAVY | same | 1,000 | 420 | 520 / 25 heavy | 17 | 6 | ap_rocket 160, range 5, every 90 ticks, ships only; 2 cruise; stealth |
+| destroyer | NAVY | same | 1,300 | 460 | 1,300 / 45 heavy | 20 | 9 | as today, range 9, 270% against submarines (`hunts`); 4 cruise; air defence (section 10) |
+| `submarine` | NAVY | same | 1,000 | 420 | 520 / 25 heavy | 17 | 6 | ap_rocket 160, range 5, every 90 ticks, ships only, 170% against destroyers and carriers (`hunts`); 2 cruise; stealth |
 | `carrier` | NAVY | cannot be bought | value 8,000 | | 3,200 / 35 heavy | 14 | 9 | 6 strike_jet, 4 fighter, 2 recon_drone, 8 drone; air defence |
 
 `UnitDefinition` gets `launches?: Partial<Record<FlightKind, number>>`, `airDefence?: BatteryId`, `stealth?: true`, `carries?: { unitTypeId; count }[]`, `naturalPrey?: 'ships'`. Today a structure has one `productionQueue` and a unit one `producedBy`; that cannot say "built at three kinds of base", so in a theatre
@@ -332,7 +332,7 @@ export interface Flight {
 4. All flights of one command arrive together: each waits in `ready` for `longest path time - its own path time`, plus the kind's prepare time. A source destroyed during `ready` loses its flight. Loads drop when the command runs.
    `withId` names an own flight still `ready` or `out`: these flights then also wait so that they arrive on that flight's `arriveAt`, if they still can (else they go at once). One command carries one weapon and drones need 56 s where a ballistic missile needs 12, so without this a person could never do what the bot does:
    saturate a defence with several weapons at once, also from two chairs. On screen it is one switch, "Arrive with the drones".
-5. `cruise`, `strike_jet` and `fighter` with a `targetId` re-aim the last leg every 20 ticks at the target while it is visible to the side; the others fly to the tile.
+5. `cruise`, `strike_jet` and `fighter` with a `targetId` re-aim the last leg every 20 ticks at the target while it is visible to the side; the others fly to the tile. When a target is no longer on the side's map, what flies at it (all but what falls from space) goes on to the nearest contact within `NEXT_TARGET_TILES` (14) of there: a base, or for what steers also a ship or launcher seen within the last 2 seconds; the salvo's owner is told.
 
 **Arrival.** `count` munitions hit together: `count * damage`, warhead `he_shell`, on the target tile and radius, through the existing `damage()` with no source entity and the side as `byPlayer` (armour as usual; the side gets the kill, no unit gains rank, as the source may be gone). Allies do not exist here; own units are hit too.
 **Loads.** Full at the start of the match, empty in what is built later. `Entity.load?: number[]` by flight kind index and `Entity.loadAt?: number[]` (tick of the next refill). A source with room takes one from the side's store per reload time. Returning aircraft go to the nearest own source of that kind within range (home first), are ready after the time above, and
@@ -468,8 +468,9 @@ export interface Operation { readonly id: number; readonly op: OpId; readonly si
 | `dig_in` | GROUND | 0, every 300 | 60 | 100 | for 1,200 ticks the troops within 7 tiles of the place heal, mend twice as fast and see more of a raid; needs 2 of them there; one place at a time | |
 | `muster` | GROUND | 0, every 440 | 100 | 100 | 2 riflemen at an own base that works, while the side has fewer than 30 troops | |
 | `resupply` | GROUND | 0, every 400 | 100 | 100 | 3 interceptors for a battery on land | |
-| `listen` | INTEL | 0, every 400 | 40 | 100 | reveals radius 8 for 500 ticks | |
-| `engineers` | DEFENCE | 0, every 300 | 200 | 100 | a damaged base wins back 12% and works again | |
+| `listen` | INTEL | 0, every 300 | 40 | 100 | reveals radius 8 for 500 ticks | |
+| `engineers` | DEFENCE | 0, every 260 | 200 | 100 | a damaged base wins back 12% and works again | |
+| `sonar` | NAVY | 0, every 300 | 40 | 100 | reveals radius 7 at sea for 300 ticks, within 10 tiles of an own warship | |
 
 What costs nothing (`OpSpec.everyTicks`) can be ordered again only after so many ticks (`SideState.opAt`) and does not count towards the 3 at once: each chair always has something to decide. Only a team of the Special Forces guides a strike (`Watch.team`).
 
@@ -583,7 +584,7 @@ largest attack 40 / 60 / 80 / 100% of what is loaded. Requests are always answer
 | Finance | Shares from a table per aim; +8 to the service with a live request; pacts wherever allowed; aid to the courted state when it wins the next grant or keeps the last one, or money lies idle |
 | Defence | Keeps money for one full refill of the magazines; repairs what is down first; batteries where the last impacts were, while 300 are left after it; `save` until magazines are under a third, then `hold`; a forward base at the own base nearest the strait when nothing else makes launchers |
 | Ground | Holds the shore of the strait, posts and the states that opened their bases, and mends bases nearby, but only by ways that cross nobody's ground without leave; a landing group to a host nobody guards, to a post for `foothold`, or to retake one |
-| Navy | Two groups, which stay out of the strait until a tick of the seed between 0:45 and 2:30 (`plan.sails`), since time counts from minute 3; ships gather and go when they are strong enough together, submarines wait for the enemy's clock; the fleet is brought back to its first strength before missiles are bought: one for the aim's lane, one with the carrier (kept 40 tiles from known launchers); mines for `strait` and `blockade`, and when the enemy has closed the strait; destroyers sweep what lies there; a submarine slips in where the group is too weak, which stops the enemy's clock; retreats to a naval base under 60% hp |
+| Navy | Two groups, which stay out of the strait until a tick of the seed between 0:45 and 2:30 (`plan.sails`), since time counts from minute 3; ships gather and go when they are strong enough together, submarines wait for the enemy's clock; the fleet is brought back to its first strength before missiles are bought: one for the aim's lane, one with the carrier (kept 40 tiles from known launchers); mines for `strait` and `blockade`, and when the enemy has closed the strait; destroyers sweep what lies there; a submarine slips in where the group is too weak, which stops the enemy's clock; retreats to a naval base under 60% hp; listens for submarines (`sonar`) beside its ships whenever it can |
 | Air | Orders a ballistic launcher first while 8 missiles or more lie in store and fewer than 4 launchers stand. Collects until an attack is expected to leak: picks the target by aim, estimates its known batteries, sends drones and missiles together (`withId`), else waits; a patrol over the carrier or Tehran; moves launchers 6-12 tiles after each launch |
 | Special | Rescue first; sabotage of the base worth most, more when the Air plan needs it; else `spot`. Never where a known battery reaches the way, where nobody has looked for a minute, or where a raid failed in the last 3 minutes, 6 minutes after the second time (`plan.burnt`) |
 | Intelligence | Satellite when asked; counter_spy after somebody was caught; in turn influence, in a state that hosts the enemy or the courted one, and trace while fewer than 2 launchers are known; decoys while money allows |

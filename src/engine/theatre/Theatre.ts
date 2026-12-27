@@ -498,6 +498,11 @@ export class Theatre implements Field {
               come++;
               room--;
             }
+        // And missiles need something to be launched from: so many launchers as were lost.
+        for (const { typeId, x, y, count } of r.launchers ?? []) {
+          const left = units.reduce((n, u) => n + (u.typeId === typeId ? u.count : 0), 0) - this.host.state.entities.filter((e) => e.hp > 0 && this.sideOf(e) === i && e.typeId === typeId).length;
+          for (let k = 0; k < Math.min(count, left); k++) this.host.deliver(i, typeId, { x, y });
+        }
         if (come) this.tell(i, 0, 'fleet', { n: come, x: r.ships![0].x, y: r.ships![0].y });
       }
   }

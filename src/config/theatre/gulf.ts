@@ -188,9 +188,9 @@ const IRAN: SideSpec = {
   prices: { ballistic: 240, strike_jet: 1_900 },
   reserves: [
     { tick: 6_000, stock: { ballistic: 22, drone: 12 }, ships: [{ typeId: 'missile_boat', x: 79, y: 108, count: 4 }, { typeId: 'submarine', x: 81, y: 109, count: 1 }] },
-    { tick: 12_000, stock: { ballistic: 28, drone: 24, cruise: 6 }, ships: [{ typeId: 'missile_boat', x: 79, y: 108, count: 4 }, { typeId: 'submarine', x: 81, y: 109, count: 2 }] },
-    { tick: 16_800, stock: { ballistic: 32, drone: 34, cruise: 8 }, ships: [{ typeId: 'missile_boat', x: 79, y: 108, count: 4 }, { typeId: 'submarine', x: 81, y: 109, count: 1 }] },
-    { tick: 21_600, stock: { ballistic: 36, drone: 50, cruise: 12 } },
+    { tick: 12_000, stock: { ballistic: 28, drone: 24, cruise: 6 }, ships: [{ typeId: 'missile_boat', x: 79, y: 108, count: 4 }, { typeId: 'submarine', x: 81, y: 109, count: 2 }], launchers: [{ typeId: 'ballistic_launcher', x: 66, y: 57, count: 2 }, { typeId: 'ballistic_launcher', x: 117, y: 84, count: 2 }] },
+    { tick: 16_800, stock: { ballistic: 32, drone: 34, cruise: 8 }, ships: [{ typeId: 'missile_boat', x: 79, y: 108, count: 4 }, { typeId: 'submarine', x: 81, y: 109, count: 1 }], launchers: [{ typeId: 'ballistic_launcher', x: 66, y: 57, count: 2 }, { typeId: 'ballistic_launcher', x: 117, y: 84, count: 2 }] },
+    { tick: 21_600, stock: { ballistic: 36, drone: 50, cruise: 12 }, launchers: [{ typeId: 'ballistic_launcher', x: 66, y: 57, count: 2 }, { typeId: 'ballistic_launcher', x: 117, y: 84, count: 2 }] },
   ],
   purses: IRAN_PURSES,
   startGrants: [

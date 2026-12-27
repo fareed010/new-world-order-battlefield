@@ -49,6 +49,7 @@ export const OP_LINES: Readonly<Record<string, readonly [worked: Say, failed: Sa
   muster: [({ where }) => `Volunteers reported for duty ${where}`, () => 'No volunteers came'],
   resupply: [({ name }) => `Fresh interceptors are there${name ? `: ${name}` : ''}`, () => 'The interceptors came too late'],
   listen: [({ name, near }) => `We listen in ${name ? `on ${name}` : near}`, () => 'We heard nothing'],
+  sonar: [({ near }) => `Our ships listen for submarines ${near}`, () => 'Our ships heard nothing'],
   engineers: [({ name }) => `Our engineers are done${name ? ` at ${name}` : ''}`, () => 'Our engineers came too late'],
   counter_spy: [() => 'Our bases are guarded against spies', () => 'The guard against spies came too late'],
 };

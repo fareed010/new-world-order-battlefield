@@ -109,6 +109,8 @@ export interface UnitDefinition {
   carries?: readonly { readonly unitTypeId: UnitTypeId; readonly count: number }[];
   /** Its weapon hits only ships. */
   naturalPrey?: 'ships';
+  /** What its weapon is made to hunt: percent of its damage against a type. */
+  hunts?: Readonly<Record<UnitTypeId, number>>;
 }
 
 /** Hard cap on armor after all modifiers so no unit becomes invulnerable. */

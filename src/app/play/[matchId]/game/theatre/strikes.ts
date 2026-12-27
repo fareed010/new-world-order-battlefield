@@ -126,9 +126,21 @@ export class StrikeWatch {
     const impacts = news.filter((n) => n.kind === 'impact' && n.side === c.side);
     const flying = new Map(c.view.flights.filter((f) => f.side === c.side).map((f) => [f.id, f]));
     const out: Report[] = [];
+    const onward: Salvo[] = [];
     for (const s of this.salvos) {
       for (const [id, to] of s.flights) {
         const f = flying.get(id);
+        if (f && f.phase === 'out' && s.targetId !== null && f.targetId !== null && f.targetId !== s.targetId) {
+          // Its target is gone, and it goes on to the next one: from here on it is another strike.
+          s.flights.delete(id);
+          s.launched -= f.count;
+          const joined = onward.find((o) => o.targetId === f.targetId && o.kind === s.kind);
+          if (joined) {
+            joined.flights.set(id, f.target);
+            joined.launched += f.count;
+          } else onward.push(this.salvo(c, s.kind, f.targetId, f.target, [f]));
+          continue;
+        }
         if (f && (f.phase === 'ready' || f.phase === 'out')) {
           s.flights.set(id, f.target);
           continue;
@@ -141,11 +153,29 @@ export class StrikeWatch {
         impacts.splice(i, 1);
       }
       if (s.flights.size === 0) this.weigh(c, s);
-      if (s.flights.size === 0) out.push({ ...resultOf(c, s), about: s.name });
-      else if (s.struck === 0) s.before = stateOf(foeOf(c, s.targetId, s.at)) ?? s.before;
+      if (s.flights.size === 0) {
+        if (s.launched > 0) out.push({ ...resultOf(c, s), about: s.name });
+      } else if (s.struck === 0) s.before = stateOf(foeOf(c, s.targetId, s.at)) ?? s.before;
     }
-    this.salvos = this.salvos.filter((s) => s.flights.size > 0);
+    this.salvos = [...this.salvos.filter((s) => s.flights.size > 0), ...onward];
+    for (const s of onward) out.push({ text: `Their target is gone: ${countOf(s.launched, s.kind)} ${s.launched === 1 ? 'goes' : 'go'} on to ${s.name}`, tone: 'warn', at: s.at, about: s.name });
     return out;
+  }
+
+  private salvo(c: Crisis, kind: FlightKind, targetId: number | null, at: TilePos, own: readonly Pick<Crisis['view']['flights'][number], 'id' | 'target' | 'count' | 'x0' | 'y0'>[]): Salvo {
+    const foe = foeOf(c, targetId, at);
+    return {
+      kind,
+      targetId: foe?.id ?? null,
+      at: { ...at },
+      name: foe ? foeWords(c, foe) : (placeWords(c, at).name ?? 'the target'),
+      flights: new Map(own.map((f) => [f.id, f.target])),
+      launched: own.reduce((n, f) => n + f.count, 0),
+      struck: 0,
+      km: kmBetween(c.view.def.mapId, { x: own[0].x0 / SUBTILES_PER_TILE, y: own[0].y0 / SUBTILES_PER_TILE }, at),
+      worth: foe ? willOf(foe.typeId, (foe.kind === 'unit' ? c.sim.getUnitDef(foe as Entity) : c.sim.getStructureDef(foe as Entity))?.cost ?? 0, foe.kind === 'structure') : 1,
+      before: stateOf(foe),
+    };
   }
 
   /** Orders whose flights have appeared become salvos. */
@@ -153,9 +183,7 @@ export class StrikeWatch {
     this.orders = this.orders.filter((o) => {
       const own = c.view.flights.filter((f) => f.side === c.side && f.id > o.after && f.kind === o.kind && (f.phase === 'ready' || f.phase === 'out') && (o.targetId === null ? distance(f.target, o.at) <= NEAR : f.targetId === o.targetId) && !this.salvos.some((s) => s.flights.has(f.id)));
       if (!own.length) return c.view.tick < o.until;
-      const foe = foeOf(c, o.targetId, o.at);
-      const name = foe ? foeWords(c, foe) : (placeWords(c, o.at).name ?? 'the target');
-      this.salvos.push({ kind: o.kind, targetId: foe?.id ?? null, at: { ...o.at }, name, flights: new Map(own.map((f) => [f.id, f.target])), launched: own.reduce((n, f) => n + f.count, 0), struck: 0, km: kmBetween(c.view.def.mapId, { x: own[0].x0 / SUBTILES_PER_TILE, y: own[0].y0 / SUBTILES_PER_TILE }, o.at), worth: foe ? willOf(foe.typeId, (foe.kind === 'unit' ? c.sim.getUnitDef(foe as Entity) : c.sim.getStructureDef(foe as Entity))?.cost ?? 0, foe.kind === 'structure') : 1, before: stateOf(foe) });
+      this.salvos.push(this.salvo(c, o.kind, o.targetId, o.at, own));
       return false;
     });
   }

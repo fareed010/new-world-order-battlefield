@@ -398,8 +398,11 @@ export const PARKED_HOLD_MS = 45_000;
  *     aim that stands still for one that counts, buy launchers for missiles in store and leave places alone where raids failed.
  *     Other matches play as before.
  * 109: (review round 3) The bots of the Special Forces leave a place where raids failed alone for 6 minutes at most.
+ * 110: (review round 3) World Crisis: drones, cruise missiles and jets whose target is gone go on to the nearest other one their
+ *     side knows there; destroyers hunt submarines and submarines large ships (UnitDefinition.hunts); the Navy listens for
+ *     submarines (RUN_OP sonar); launchers come with the reserves of Iran. Other matches play as before.
  */
-export const SIM_VERSION = 109;
+export const SIM_VERSION = 110;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

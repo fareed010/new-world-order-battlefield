@@ -14,12 +14,13 @@ export const ATTACK_WEAK_PCT = 40;
 
 /**
  * Grade `warheads` (one per armed selected unit that can hit the target) against a target of class
- * `cls` with `armor` percent: the average of WARHEAD_VS[warhead][cls] * (100 - armor) / 100.
+ * `cls` with `armor` percent: the average of WARHEAD_VS[warhead][cls] * (100 - armor) / 100. `hunts`: percent
+ * of its damage that each does to this very type (UnitDefinition.hunts), 100 where it is left out.
  */
-export function attackEffect(warheads: readonly WarheadId[], cls: DamageClass, armor: number): AttackEffect | null {
+export function attackEffect(warheads: readonly WarheadId[], cls: DamageClass, armor: number, hunts: readonly number[] = []): AttackEffect | null {
   if (!warheads.length) return null;
   let sum = 0;
-  for (const w of warheads) sum += (WARHEAD_VS[w][cls] * (100 - Math.min(100, Math.max(0, armor)))) / 100;
+  warheads.forEach((w, i) => (sum += (WARHEAD_VS[w][cls] * (100 - Math.min(100, Math.max(0, armor))) * (hunts[i] ?? 100)) / 10_000));
   const avg = sum / warheads.length;
   return avg >= ATTACK_STRONG_PCT ? 'strong' : avg <= ATTACK_WEAK_PCT ? 'weak' : 'ok';
 }
@@ -34,8 +35,8 @@ export const COUNTER_HINT: Readonly<Record<DamageClass, string>> = {
 };
 
 /** Which of a side's own ships beat a ship, in a sentence, or null: for ships the hint for land has no answer. */
-export function hunters(units: Readonly<Partial<Record<string, UnitDefinition>>>, cls: DamageClass, armor: number): string | null {
-  const names = Object.values(units).flatMap((u) => (u?.movement === 'naval' && u.weapon?.targets.includes('ground') && attackEffect([u.weapon.warhead], cls, armor) === 'strong' ? [`${u.name.toLowerCase()}s`] : []));
+export function hunters(units: Readonly<Partial<Record<string, UnitDefinition>>>, typeId: string, cls: DamageClass, armor: number): string | null {
+  const names = Object.values(units).flatMap((u) => (u?.movement === 'naval' && u.weapon?.targets.includes('ground') && attackEffect([u.weapon.warhead], cls, armor, [u.hunts?.[typeId] ?? 100]) === 'strong' ? [`${u.name.toLowerCase()}s`] : []));
   return names.length ? `${names.join(' and ')} beat them` : null;
 }
 

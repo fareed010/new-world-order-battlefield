@@ -3,7 +3,7 @@
  * they do not have; Space takes the player's own strike before those of his side, a hypersonic missile before all; and the camera
  * comes in behind the weapon, stays on the blow and lets go.
  */
-import { CHAIR_PRESIDENT, getTheatre, matchConfigFor } from '@/config/theatre';
+import { CHAIR_PRESIDENT, THEATRE_STRUCTURES, getTheatre, matchConfigFor } from '@/config/theatre';
 import { Simulation, type LocalCommand } from '@/engine';
 import { LocalAIDriver } from '@/engine/ai/LocalAIDriver';
 import { compareCommands, type GameCommand } from '@/shared/types';
@@ -100,6 +100,15 @@ check(hidden > 1_000 && hurt > 50, `too little was seen: ${hidden} bases, ${hurt
   send(2, 'hypersonic', 60);
   send(3, 'cruise', 100);
   check(w.favourites.map((s) => [...s.flights.keys()][0]).join() === '2,3,1', 'his strikes are not in the order hypersonic, newest, older');
+  // A strike whose target is gone and that goes on to another one is told, and the old one is not claimed.
+  const o = new StrikeWatch();
+  const first = { ...f(9, 'drone', 20), phase: 'out', targetId: 501 } as CrisisFlight;
+  const base = (id: number, x: number) => ({ id, typeId: 'air_base', kind: 'structure', x: x * 256, y: 2_560, tileW: 1, tileH: 1, hp: 100, maxHp: 100 });
+  const known = (flights: CrisisFlight[]) => ({ ...state(flights), foes: [base(501, 20), base(502, 30)], own: [], sim: { getStructureDef: () => THEATRE_STRUCTURES.air_base } }) as unknown as Parameters<StrikeWatch['order']>[0];
+  o.order(known([]), { type: 'LAUNCH', weapon: 'drone', target: { x: 20, y: 10 }, targetId: 501 } as LocalCommand);
+  o.step(known([first]), []);
+  const said = o.step(known([{ ...first, targetId: 502, target: { x: 30, y: 10 } } as CrisisFlight]), []);
+  check(said.length === 1 && /target is gone/.test(said[0].text) && [...o.favourites[0].flights.values()][0].x === 30, `a strike that goes on: ${said.map((r) => r.text).join(' | ')}`);
 }
 
 // The camera on a missile that comes from the west: behind it, then near, then gone.

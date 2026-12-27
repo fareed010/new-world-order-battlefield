@@ -36,7 +36,7 @@ export type StateAct = (typeof STATE_ACTS)[number];
 /** What a neutral state lets a side do: nothing, fly over, use its bases, live off it. */
 export type GrantLevel = 0 | 1 | 2 | 3;
 
-export const OP_IDS = ['sabotage', 'spot', 'rescue', 'satellite', 'trace', 'influence', 'decoy', 'counter_spy', 'confirm', 'guide', 'alert', 'call', 'convoy', 'dig_in', 'muster', 'resupply', 'listen', 'engineers'] as const;
+export const OP_IDS = ['sabotage', 'spot', 'rescue', 'satellite', 'trace', 'influence', 'decoy', 'counter_spy', 'confirm', 'guide', 'alert', 'call', 'convoy', 'dig_in', 'muster', 'resupply', 'listen', 'engineers', 'sonar'] as const;
 export type OpId = (typeof OP_IDS)[number];
 
 /** What neighbours come with (section 12): each is a question to one chair, open for a short while. */
@@ -95,7 +95,7 @@ export interface SideSpec {
   /** What its bots buy: the weapons this side fights with. */
   arms: readonly StockId[];
   /** Weapons and ships that arrive from the depots of the homeland in the course of the war, by tick. */
-  reserves: readonly { tick: number; stock: Partial<Record<StockId, number>>; ships?: readonly { typeId: UnitTypeId; x: number; y: number; count: number }[] }[];
+  reserves: readonly { tick: number; stock: Partial<Record<StockId, number>>; ships?: readonly { typeId: UnitTypeId; x: number; y: number; count: number }[]; launchers?: readonly { typeId: UnitTypeId; x: number; y: number; count: number }[] }[];
   /** Neighbours that must open their bases for 'coalition', where that is not COALITION_STATES. */
   coalition?: number;
   /** What an aim is called where the usual words do not fit this side. */

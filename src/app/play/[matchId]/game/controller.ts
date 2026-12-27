@@ -3656,20 +3656,22 @@ export class GameController {
    */
   private matchup(units: readonly Entity[], e: Entity): { effect: AttackEffect; weakText: string; key: string } | null {
     const warheads: WarheadId[] = [];
+    const hunts: number[] = [];
     let first: string | null = null;
     for (const u of units) {
       const d = this.sim.getUnitDef(u);
       if (!d?.weapon?.targets.includes(e.layer)) continue;
       warheads.push(d.weapon.warhead);
+      hunts.push(d.hunts?.[e.typeId] ?? 100);
       first ??= d.name;
     }
     if (!warheads.length) return null;
     const cls: DamageClass = e.kind === 'structure' ? (this.sim.getStructureDef(e)?.armorClass ?? 'structure') : (this.sim.getUnitDef(e)?.armorClass ?? 'none');
-    const effect = attackEffect(warheads, cls, e.armor) ?? 'ok';
+    const effect = attackEffect(warheads, cls, e.armor, hunts) ?? 'ok';
     const target = e.kind === 'structure' ? (this.sim.getStructureDef(e)?.name ?? 'this target') : (this.sim.getUnitDef(e)?.name ?? 'this target');
     return {
       effect,
-      weakText: weakText(first === null ? 'these units' : pluralUnit(first, 2), pluralUnit(target, 2), (e.kind === 'unit' && e.naval && hunters(this.sim.findPlayer(this.localNationId)?.techTree.units ?? {}, cls, e.armor)) || COUNTER_HINT[cls]),
+      weakText: weakText(first === null ? 'these units' : pluralUnit(first, 2), pluralUnit(target, 2), (e.kind === 'unit' && e.naval && hunters(this.sim.findPlayer(this.localNationId)?.techTree.units ?? {}, e.typeId, cls, e.armor)) || COUNTER_HINT[cls]),
       key: `${first}|${target}`,
     };
   }

@@ -1,8 +1,9 @@
 /** The Navy's program: one group holds the lane that matters, one stays with the carrier; damaged ships go home, and mines help the weaker. */
-import { AIM_COUNT_FROM_TICK, CHAIR_NAVY, LANE_WEIGHTS, MINES, chairIndex, priceOf } from '@/config/theatre';
+import { AIM_COUNT_FROM_TICK, CHAIR_NAVY, LANE_WEIGHTS, MINES, SONAR, chairIndex, priceOf } from '@/config/theatre';
 import type { EntityId, TilePos } from '@/shared/types';
 import type { Entity } from '../../types';
 import { loadOf } from '../../theatre/flights';
+import { may } from './court';
 import { asked, build, idle, isUp, near, nearest, own, seaNear, tileOf } from './field';
 import type { ChairContext } from './index';
 import { SAVE_TICKS, hasCarrier } from './air';
@@ -45,6 +46,7 @@ export function thinkNavy(ctx: ChairContext): void {
   stations(ctx, fit);
   strikes(ctx, fit);
   mines(ctx, fit);
+  listen(ctx, fit);
   spend(ctx, ships);
 }
 
@@ -150,6 +152,21 @@ function strikes(ctx: ChairContext, ships: readonly Entity[]): void {
   if (!best) return;
   for (const part of best.parts) sendPart(ctx, best, part);
   plan.navyTick = view.tick;
+}
+
+/** Where a submarine may hide: beside the ships that stand in a lane first, then beside each of the others in turn. */
+function listen(ctx: ChairContext, ships: readonly Entity[]): void {
+  const { view } = ctx;
+  const lane = view.def.lanes[0];
+  const last = view.contacts.filter((c) => c.typeId === 'submarine');
+  // Before the first tick there is nothing to take turns by.
+  const turn = Math.max(0, Math.floor(view.tick / SONAR.ticks));
+  const places = [...last, ...(ships.some((s) => near(tileOf(s), lane, SONAR.withinTiles)) ? [lane] : []), ...ships.map((_, i) => tileOf(ships[(turn + i) % ships.length]))];
+  for (const { x, y } of places) {
+    const order = { type: 'RUN_OP', op: 'sonar', target: { x, y } } as const;
+    if (view.watches.some((w) => near(w, order.target, w.radiusTiles - 2)) || !may(ctx, order)) continue;
+    return ctx.issue(order);
+  }
 }
 
 /** Fields in the strait, when it is the aim or the enemy has closed it. */
