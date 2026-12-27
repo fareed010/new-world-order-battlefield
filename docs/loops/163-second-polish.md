@@ -228,3 +228,6 @@ Prompt: with several copies of the repository on one machine the browser tests o
 
 ### 248 The whole war on a phone held sideways
 Prompt: on a phone held sideways seven marks and two seas of the war lie outside the picture. The cards stand in a column at the left, and the whole theatre beside them, in the same size as before; a finger takes a mark within 22 pixels.
+
+### 260 A ford has a road
+Prompt: tracks at river fords begin and end in open country. The search for roads rounded its numbers and gave up on half the ground. On the World map 1 of 58 fords is without a road now, instead of 27; where a road serves one bank only, the other shows mud.

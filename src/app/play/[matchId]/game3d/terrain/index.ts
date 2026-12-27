@@ -292,7 +292,7 @@ export async function create(ctx: ModuleContext): Promise<Terrain> {
     ground: new Ground(field, climate, shared, { detail, splat, shape }),
     water: await part(() => new Water(field, climate, shared, shape)),
     hinterland: await part(() => new Hinterland(field, relief, climate, shared, detail)),
-    tracks: await part(() => new Tracks(field, shared, places.homes.built)),
+    tracks: await part(() => new Tracks(field, shared, places)),
     flora: await part(() => new Flora(field, climate, cover, shared, atlas, splat, quality, seed, borders.abroad, places, living.bounds === 'hedge')),
     crags: await part(() => new Crags(field, climate, shared, { detail, splat }, rock, seed)),
     stones: await part(() => new Stones(field, climate, cover, shared, detail.albedo, quality, seed)),
