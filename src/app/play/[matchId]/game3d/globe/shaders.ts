@@ -156,7 +156,7 @@ uniform float hasPatch;
 uniform float matchTone;  // 1: the map's own picture takes the globe's colours
 uniform float cover;      // how much of the battlefield the picture hides
 uniform float borders;    // strength of the national borders
-uniform vec4 glow[ ${MAX_NATIONS + 1} ]; // colour, strength
+uniform vec4 glow[ ${MAX_NATIONS} ]; // colour, strength
 uniform float reachKm;
 varying vec3 vGeo;
 varying vec3 vUp;
@@ -512,41 +512,3 @@ void main() {
 }
 `;
 
-export const PIN_VERTEX = /* glsl */ `
-${PLACE}
-attribute vec3 geo;
-attribute float nation;
-uniform vec4 glow[ ${MAX_NATIONS + 1} ];
-uniform vec2 viewport;    // drawing buffer, pixels
-uniform float pinSize;
-varying vec2 vAt;
-varying vec4 vGlow;
-varying float vShown;
-void main() {
-  vec3 up;
-  vec4 world = modelMatrix * vec4( place( transpose( toGeo ) * geo, 0.0, 0.0, up ), 1.0 );
-  vGlow = glow[ int( nation + 0.5 ) ];
-  vAt = position.xy;
-  vShown = smoothstep( 0.02, 0.2, dot( up, normalize( cameraPosition - world.xyz ) ) );
-  gl_Position = projectionMatrix * viewMatrix * world;
-  gl_Position.xy += position.xy * pinSize * ( 0.8 + 0.5 * vGlow.a ) / viewport * 2.0 * gl_Position.w;
-}
-`;
-export const PIN_FRAGMENT = /* glsl */ `
-uniform float time;
-uniform float borders;
-varying vec2 vAt;
-varying vec4 vGlow;
-varying float vShown;
-void main() {
-  float r = length( vAt );
-  if ( r > 1.0 ) discard;
-  float wave = fract( time * 0.45 );
-  float core = 1.0 - smoothstep( 0.13, 0.19, r );
-  float ring = ( 1.0 - smoothstep( 0.03, 0.07, abs( r - 0.32 ) ) ) * 0.8;
-  float pulse = ( 1.0 - smoothstep( 0.0, 0.09, abs( r - 0.32 - 0.6 * wave ) ) ) * ( 1.0 - wave ) * vGlow.a * 0.7;
-  float halo = exp( -r * 5.0 ) * 0.4 * smoothstep( 1.0, 0.7, r );
-  vec3 color = mix( vGlow.rgb, vec3( 1.0 ), core * 0.75 ) * 1.5;
-  gl_FragColor = vec4( color, clamp( core + ring + pulse + halo, 0.0, 1.0 ) * smoothstep( 0.0, 0.2, vGlow.a ) * vShown * borders );
-}
-`;

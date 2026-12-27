@@ -97,3 +97,7 @@ what cost most, and what to do about it next time; for the winner, how to win by
 ### 153 Whose aim is what
 Prompt: nobody knows what "Strait 45%" at the top left means. "Our aim: coalition, 2 of 5" and "Their aim: blockade, 64%"; on a phone "Our aim 0%". The money and the time run into each other at 360 px: one stands under the other. With the
 longest words the bar ends 10 px before the next button at 360 px and 12 px at 1440. The words stand beside the theatre's file, whose content hash stays.
+
+### 154 The globe of a battle
+Prompt: over the globe the whole HUD folds away, and with it pause, sound, the menu and the way out: on a phone nothing is left to press but the views. Show them there. And a pulsing red ring in the middle of Iran looks like a target: it is
+"the battlefield", from before the globe knew bases and armies, and the capitals have rings too. Every base has its own mark now: take the rings out, with their shaders.

@@ -1,4 +1,4 @@
-/** The Earth itself: ground, clouds, capitals, space behind and air in front. Shared by the battle and EarthView. */
+/** The Earth itself: ground, clouds, space behind and air in front. Shared by the battle and EarthView. */
 
 import {
   AddEquation,
@@ -9,8 +9,6 @@ import {
   DataTexture,
   FrontSide,
   Group,
-  InstancedBufferAttribute,
-  InstancedBufferGeometry,
   MathUtils,
   type Matrix3,
   Matrix4,
@@ -35,14 +33,12 @@ import type { Stages } from './handover';
 import { MAX_LENSES } from './shaders';
 import { enlargedAt } from './project';
 import { BORDER_REACH_KM, MAX_NATIONS, NATIONS, type NationField } from './nations';
-import { geoDirection, localToGeo, spansEarth, type LonLat, type Place } from './place';
+import { localToGeo, spansEarth, type Place } from './place';
 import {
   AIR_FRAGMENT,
   AIR_VERTEX,
   CLOUD_FRAGMENT,
   EARTH_VERTEX,
-  PIN_FRAGMENT,
-  PIN_VERTEX,
   SPACE_FRAGMENT,
   SPACE_VERTEX,
   SURFACE_FRAGMENT,
@@ -57,9 +53,8 @@ const AIR_TOP = 7;
 /** One turn of the cloud layer over the ground, seconds. */
 const CLOUD_TURN_S = 5400;
 const SPOKES: Readonly<Record<Quality, number>> = { low: 96, medium: 144, high: 192 };
-const PIN_PX = 26;
 /** Drawn after everything on the battlefield, in this order. */
-const ORDER = { space: 900, ground: 901, clouds: 902, pins: 903, air: 904 };
+const ORDER = { space: 900, ground: 901, clouds: 902, air: 904 };
 
 const NATION_TINT = new Color(0x4cc0ff);
 const CHOSEN_TINT = new Color(0xffb038);
@@ -68,9 +63,6 @@ const ALLY_TINT = new Color(0x46e08c);
 const REST = 0.42;
 /** At war the frontiers speak louder than the borders of peacetime. */
 const REST_AT_WAR = 0.16;
-const D = Math.PI / 180;
-/** Marks the battlefield itself, in the glow table after the nations. */
-const BATTLE_TINT = new Color(0xff4a2e);
 
 export interface EarthOptions {
   place: Place;
@@ -108,14 +100,13 @@ export class Earth {
   private readonly shared: Uniforms;
   private readonly surface: Mesh<BufferGeometry, ShaderMaterial>;
   private readonly cloudLayer: Mesh<BufferGeometry, ShaderMaterial>;
-  private readonly pins: Mesh<InstancedBufferGeometry, ShaderMaterial>;
   private readonly space: Mesh<BufferGeometry, ShaderMaterial>;
   private readonly air: Mesh<BufferGeometry, ShaderMaterial>;
   private readonly placeholder = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
   private readonly owned: Texture[] = [];
   private pictures: Texture[] = [];
-  private readonly glow = Array.from({ length: MAX_NATIONS + 1 }, (_, i) =>
-    i === MAX_NATIONS ? new Vector4(BATTLE_TINT.r, BATTLE_TINT.g, BATTLE_TINT.b, 1.6) : new Vector4(NATION_TINT.r, NATION_TINT.g, NATION_TINT.b, NATIONS[i]?.playable ? REST : 0),
+  private readonly glow = Array.from({ length: MAX_NATIONS }, (_, i) =>
+    new Vector4(NATION_TINT.r, NATION_TINT.g, NATION_TINT.b, NATIONS[i]?.playable ? REST : 0),
   );
   private readonly unproject = new Matrix4();
   private readonly viewport = new Vector2(1, 1);
@@ -208,10 +199,6 @@ export class Earth {
         uniforms: { ...this.shared, lift: u(place.radius * CLOUD_HEIGHT) },
       }),
     );
-    this.pins = new Mesh(
-      pinGeometry(opts.mapId === null || this.spansEarth ? null : [place.lon / D, place.lat / D]),
-      new ShaderMaterial({ ...layer, name: 'earth-capitals', vertexShader: PIN_VERTEX, fragmentShader: PIN_FRAGMENT, uniforms: { ...this.shared, pinSize: u(PIN_PX) } }),
-    );
     const screen = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
     this.space = new Mesh(
       screen,
@@ -241,14 +228,13 @@ export class Earth {
         uniforms: { ...this.shared, eye: u(this.eye), clearance: u(new Vector2()), ground: u(1), scale: u(place.radius * AIR_SCALE), amount: u(1) },
       }),
     );
-    for (const name of ['space', 'surface', 'cloudLayer', 'pins', 'air'] as const) {
+    for (const name of ['space', 'surface', 'cloudLayer', 'air'] as const) {
       const mesh = this[name];
-      mesh.renderOrder = { space: ORDER.space, surface: ORDER.ground, cloudLayer: ORDER.clouds, pins: ORDER.pins, air: ORDER.air }[name];
+      mesh.renderOrder = { space: ORDER.space, surface: ORDER.ground, cloudLayer: ORDER.clouds, air: ORDER.air }[name];
       mesh.frustumCulled = false;
       this.object.add(mesh);
     }
     this.object.position.set(place.width / 2, 0, place.height / 2);
-    this.pins.visible = false;
     this.ready = this.load();
   }
 
@@ -388,7 +374,6 @@ export class Earth {
     if (this.patched) ground.hasPatch.value = this.spansEarth ? enlargedAt(stages.bend) : 1;
     this.surface.visible = stages.cover > 0;
     this.cloudLayer.visible = stages.clouds > 0;
-    this.pins.visible = this.nations !== null && stages.space > 0 && !this.opts.quick;
     const behind = this.space.material.uniforms;
     this.space.visible = stages.cover > 0;
     // A menu writes over its sky.
@@ -441,9 +426,8 @@ export class Earth {
   dispose(): void {
     this.abort.abort();
     this.surface.geometry.dispose();
-    this.pins.geometry.dispose();
     this.space.geometry.dispose();
-    for (const m of [this.surface, this.cloudLayer, this.pins, this.space, this.air]) m.material.dispose();
+    for (const m of [this.surface, this.cloudLayer, this.space, this.air]) m.material.dispose();
     for (const t of [...this.owned, ...this.pictures]) t.dispose();
     this.nations?.dispose();
     this.placeholder.dispose();
@@ -507,20 +491,5 @@ function sheetGeometry(place: Place, spokes: number): BufferGeometry {
   g.setAttribute('position', new BufferAttribute(new Float32Array(position), 3));
   g.setAttribute('side', new BufferAttribute(new Float32Array(side), 1));
   g.setIndex(index);
-  return g;
-}
-
-/** Every capital, and the battlefield. */
-function pinGeometry(battle: LonLat | null): InstancedBufferGeometry {
-  const g = new InstancedBufferGeometry();
-  g.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
-  g.setIndex([0, 1, 2, 0, 2, 3]);
-  const places = [...NATIONS.map((n) => n.capital), ...(battle ? [battle] : [])];
-  const geo = new Float32Array(places.length * 3);
-  const at = new Vector3();
-  places.forEach(([lon, lat], i) => geoDirection(lon, lat, at).toArray(geo, i * 3));
-  g.setAttribute('geo', new InstancedBufferAttribute(geo, 3));
-  g.setAttribute('nation', new InstancedBufferAttribute(Float32Array.from(places, (_, i) => (i < NATIONS.length ? i : MAX_NATIONS)), 1));
-  g.instanceCount = places.length;
   return g;
 }

@@ -1194,6 +1194,21 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         {rideHudUp && (
           <RideHud scale={rideScale} ownGoal={!!campaignId} hud={hud} ctrl={ctrl} riding={riding} narrow={narrow} touch={touch} order={order} onPointerUp={refocusBattlefield} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
         )}
+        {rideHudUp && !riding && (
+          // Over the globe the rest of the HUD is folded away, but not the way out of the battle.
+          <div inert={hud.controlsOpen} style={{ zoom: narrow ? 1 : scale }} className={`absolute z-30 ${narrow ? 'right-2 top-2' : 'right-3 top-3'}`} onPointerUp={refocusBattlefield}>
+            <TopActions
+              hud={hud}
+              compact={narrow}
+              playersOpen={false}
+              onPause={isSkirmish ? () => ctrl.togglePause() : undefined}
+              onSpeed={isSkirmish ? (pct) => ctrl.setSpeed(pct) : undefined}
+              onControls={() => ctrl.toggleControls()}
+              onLeave={guardBack ? () => setBackConfirm(true) : leave}
+              leaveLabel={isSkirmish ? 'Leave skirmish' : 'Leave match'}
+            />
+          </div>
+        )}
         {campaignId && hudFolded && riding && !narrow && !finished && !hud.view?.opening && !hud.view?.fallen && !hud.localDefeated && !connectionLost && !forfeit && !backConfirmShown && (
           <div className="absolute right-3 top-[64px] z-[6]" style={{ zoom: rideScale }}>
             <OperationGoal campaignId={campaignId} ctrl={ctrl} riding />
