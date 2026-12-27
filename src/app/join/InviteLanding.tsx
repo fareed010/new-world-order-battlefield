@@ -16,6 +16,7 @@ import { Fact } from '@/app/menu/Panel';
 import CallSignInput from '@/app/identity/CallSignInput';
 import Insignia from '@/app/identity/Insignia';
 import { useProfile } from '@/app/identity/useProfile';
+import { TERMINAL_CODES } from '@/app/lobby/errors';
 import RemovedScreen from '@/app/lobby/screens/RemovedScreen';
 import RelayDownScreen from '@/app/lobby/screens/RelayDownScreen';
 
@@ -191,7 +192,8 @@ export default function InviteLanding({ rawCode, rawTeam = null }: { rawCode: st
 
   if (typeof phase === 'object') {
     const e = phase.error;
-    if (e === 'KICKED') return <RemovedScreen code="KICKED" onBack={() => router.replace('/play')} />;
+    // KICKED, or this page is older than the relay: only a reload helps, and a quick match would fail the same way.
+    if (e !== 'TIMEOUT' && e !== 'OFFLINE' && TERMINAL_CODES.has(e)) return <RemovedScreen code={e} onBack={() => router.replace('/play')} />;
     if (e === 'OFFLINE')
       return (
         <RelayDownScreen context={`Can't reach the game server to join ${code}`} onRetry={() => void retryJoin()} onOffline={() => router.push(playVsAiUrl())} />

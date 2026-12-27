@@ -207,8 +207,9 @@ export default function LobbyClient() {
     </>
   );
 
-  // 2. Terminal.
-  if (err && TERMINAL_CODES.has(err.code) && !lobby) {
+  // 2. Terminal. Not on an invite: its own page says it. This screen would take that page away and, once the join has
+  // cleared the error, bring it back to join again, for ever.
+  if (err && TERMINAL_CODES.has(err.code) && !lobby && inviteCode === null) {
     return (
       <LobbyShell topBar={topBar(null)}>
         <RemovedScreen

@@ -278,6 +278,12 @@ const IN_MATCH_ONLY: ReadonlySet<ClientMessage['type']> = new Set<ClientMessage[
 /** Requests that move this socket into another room (see RelayClient.leavingMatch). */
 const ROOM_MOVES = ROOM_MOVE_TYPES;
 
+/** checkCode(): what the relay says of a room code, or that this page is too old to ask. */
+export interface CodeAnswer {
+  status: CodeStatus | 'PROTOCOL_MISMATCH' | 'VERSION_MISMATCH';
+  briefing: CodeBriefing | null;
+}
+
 /** How the relay answered REGROUP: this socket moved to a new briefing, or a squadmate's briefing is offered. */
 export type RegroupResult = { kind: 'moved' } | { kind: 'offer'; code: string; name: string };
 /** Why REGROUP did not move this client (rejects regroup()). */
@@ -1201,14 +1207,15 @@ export class RelayClient {
 
   /**
    * Invite landing (playtest 6): would a JOIN_ROOM with `code` seat this connection? Resolves with the
-   * relay's CODE_STATUS, or null when there is no connection, an ERROR (e.g. RATE_LIMITED) or no answer
-   * in time; the caller then simply offers the join. Takes no seat.
+   * relay's CODE_STATUS, or null when there is no connection, RATE_LIMITED or no answer in time; the caller
+   * then simply offers the join. PROTOCOL_MISMATCH / VERSION_MISMATCH: this page is older than the relay, and
+   * every join would fail until it is reloaded. Takes no seat.
    */
-  async checkCode(code: string, timeoutMs = 3000): Promise<{ status: CodeStatus; briefing: CodeBriefing | null } | null> {
+  async checkCode(code: string, timeoutMs = 3000): Promise<CodeAnswer | null> {
     if (!(await this.ensureConnected(4000))) return null;
     const want = code.trim().toUpperCase();
-    return new Promise<{ status: CodeStatus; briefing: CodeBriefing | null } | null>((resolve) => {
-      const done = (v: { status: CodeStatus; briefing: CodeBriefing | null } | null) => {
+    return new Promise<CodeAnswer | null>((resolve) => {
+      const done = (v: CodeAnswer | null) => {
         clearTimeout(timer);
         off();
         resolve(v);
@@ -1218,7 +1225,8 @@ export class RelayClient {
         // The socket was replaced meanwhile (the lobby relinks on load): ask again on the new one.
         if (m.type === 'WELCOME') ask();
         else if (m.type === 'CODE_STATUS' && m.code === want) done({ status: m.status, briefing: m.briefing ?? null });
-        else if (m.type === 'ERROR' && (m.code === 'RATE_LIMITED' || m.code === 'PROTOCOL_MISMATCH' || m.code === 'VERSION_MISMATCH')) done(null);
+        else if (m.type === 'ERROR' && (m.code === 'PROTOCOL_MISMATCH' || m.code === 'VERSION_MISMATCH')) done({ status: m.code, briefing: null });
+        else if (m.type === 'ERROR' && m.code === 'RATE_LIMITED') done(null);
       });
       const timer = setTimeout(() => done(null), timeoutMs);
       ask();

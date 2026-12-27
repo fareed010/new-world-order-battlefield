@@ -25,7 +25,8 @@ import { createRelay, DISCONNECT_GRACE_MS, PARKED_HOLD_MS, type Relay, type Rela
 import { SOCKET_OPEN, type RelaySocket } from '../../../server/socket';
 import { RelayClient, getRelay, loadRejoin, type RegroupFailure } from '../relayClient';
 import { isMuted, mutesInRoom, toggleMuted } from '../muted';
-import { askBeforeJoinLeaves, quickPlay } from '../quickPlay';
+import { askBeforeJoinLeaves, awaitReopen, joinAndSeat, quickPlay } from '../quickPlay';
+import { ERROR_COPY, TERMINAL_CODES } from '@/app/lobby/errors';
 import { readFileSync } from 'node:fs';
 import { join as joinPath } from 'node:path';
 import { dismissAllToasts, toastStore } from '@/app/toasts/toastStore';
@@ -1286,6 +1287,35 @@ async function main() {
     relay.send = realSend;
     dismissAllToasts();
     relay.disconnect();
+  });
+
+  await test('loop 215: an invite opened on a page older than the relay asks for a reload, not for a quick match', async (relay) => {
+    // The relay was updated: to it, everything this page sends comes from the version before.
+    const connect = relay.connect;
+    const stale = (ws: Parameters<typeof connect>[0], address?: string) => {
+      const conn = connect(ws, address);
+      return {
+        ...conn,
+        message: (data: string) => {
+          const m = JSON.parse(data) as { protocolVersion?: number };
+          conn.message(JSON.stringify(m.protocolVersion === undefined ? m : { ...m, protocolVersion: m.protocolVersion - 1 }));
+        },
+      } as ReturnType<typeof connect>;
+    };
+    net.relay = { ...relay, connect: stale } as Relay;
+    const page = getRelay();
+    const status = (await page.checkCode('ABCDE'))?.status;
+    assert(status === 'PROTOCOL_MISMATCH', `the code check says that the page is old (${status})`);
+    const joined = await joinAndSeat({ code: 'ABCDE' }, () => {}, { toastErrors: false });
+    assert(joined === 'PROTOCOL_MISMATCH', `so does the join of a returning player (${joined})`);
+    assert(await awaitReopen('ABCDE', { stillWanted: () => true, intervalMs: 5, totalMs: 200 }), 'a squad that waits for its room to reopen does not wait in vain');
+    page.disconnect();
+    const src = readFileSync(joinPath(__dirname, '..', '..', 'app', 'join', 'InviteLanding.tsx'), 'utf8');
+    const screen = src.indexOf('TERMINAL_CODES.has(e)) return <RemovedScreen');
+    assert(screen > 0 && screen < src.indexOf('A quick match finds or opens another one'), 'the invite page shows the screen with Reload before it offers a quick match');
+    const lobby = readFileSync(joinPath(__dirname, '..', '..', 'app', 'lobby', 'LobbyClient.tsx'), 'utf8');
+    assert(/TERMINAL_CODES\.has\(err\.code\) && !lobby && inviteCode === null\) \{/.test(lobby), '/lobby?code= leaves the refusal to the invite page (it went round for ever)');
+    assert(ERROR_COPY.PROTOCOL_MISMATCH.action?.kind === 'reload' && TERMINAL_CODES.has('VERSION_MISMATCH'), 'and that screen has Reload');
   });
 
   await test('polish 62: a debounced host edit flushed by Ready does not leave its draft stuck once answered', async () => {

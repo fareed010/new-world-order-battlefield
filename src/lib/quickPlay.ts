@@ -563,7 +563,7 @@ export const REOPEN_WAIT_MS = 90_000;
 /**
  * Wait for the host to reopen a lost room under its old code: CHECK_CODE every REOPEN_POLL_MS (inside
  * the relay's lookup-miss budget of a burst of 20, then one per 3 s) for up to REOPEN_WAIT_MS.
- * Resolves true once the code is OPEN, false when the wait ends or the caller gave up.
+ * Resolves true once a join is worth a try (the code is OPEN), false when the wait ends or the caller gave up.
  */
 export async function awaitReopen(
   code: string,
@@ -575,7 +575,8 @@ export async function awaitReopen(
   while (opts.stillWanted() && now() < until) {
     const r = await getRelay().checkCode(code);
     if (!opts.stillWanted()) return false;
-    if (r?.status === 'OPEN') return true;
+    // A page older than the relay may not wait either: the join then says that a reload is needed.
+    if (r?.status === 'OPEN' || r?.status === 'PROTOCOL_MISMATCH' || r?.status === 'VERSION_MISMATCH') return true;
     await new Promise((resolve) => setTimeout(resolve, interval));
   }
   return false;

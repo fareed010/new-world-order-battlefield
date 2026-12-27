@@ -171,3 +171,6 @@ Prompt: on a unit nothing says how to pause. A small "Pause P" stands under the 
 
 ### 214 One house cannot fill the server
 Prompt: the logs that let a reloaded page back in may take 256 MB on a machine of 512, and players from one address drive the server to 481 MB; a crash there ends every battle. 96 MB for all logs, a limit for the heap, 32 running battles an address. The same attack now ends at 254 MB.
+
+### 215 An invite after an update
+Prompt: a page older than the server that opens an invite is offered a quick battle, which fails too. It says that there is a new version, with a button to reload.
