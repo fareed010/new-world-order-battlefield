@@ -18,6 +18,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { aiDisplayName, splitAiName } from '@/shared/aiNames';
 import { FINALE_MS, Finale } from '../finale';
+import { emblemPlace } from '../victoryBanner';
 import { battleAwards, drivenKills, driverRank, emptyCareer, emptyTally, medalProgress, validCareer, withBattle, type BattleTally } from '@/lib/career';
 import type { HistoryEntry } from '@/lib/history';
 import { HighlightLog, defeatTip, highlightCards, personalChallenge } from '../highlights';
@@ -32,6 +33,15 @@ function check(cond: unknown, msg: string) {
     console.error(`  FAIL ${msg}`);
   }
 }
+
+// The winner's emblem is whole in the picture or not there at all: a country in the middle, over an edge, and outside.
+for (const [land, shown] of [
+  [{ x0: 500, y0: 300, x1: 800, y1: 500 }, true],
+  [{ x0: -400, y0: -300, x1: 1900, y1: 1200 }, true],
+  [{ x0: 920, y0: 200, x1: 1900, y1: 980 }, false],
+  [{ x0: 100, y0: 610, x1: 700, y1: 1300 }, false],
+  [{ x0: 1500, y0: 300, x1: 1800, y1: 500 }, false],
+] as const) check((emblemPlace(land, 1440, 810) !== null) === shown, `the winner's emblem over a country at ${land.x0}, ${land.y0} is ${shown ? 'missing' : 'cut off'}`);
 
 const [A, B, C, D] = ['n-a', 'n-b', 'n-c', 'n-d'];
 const NATIONS = [

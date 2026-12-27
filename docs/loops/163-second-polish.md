@@ -99,3 +99,6 @@ Prompt: the turning speed is one constant for every mouse. A level from 25% to 3
 
 ### 236 A lock on what is locked
 Prompt: missions that cannot be played yet are only a little greyer. A lock stands in place of the number.
+
+### 237 No broken emblem behind the report
+Prompt: behind the defeat report the winner's emblem is cut off and looks like grey blocks. It is drawn only where it fits whole.

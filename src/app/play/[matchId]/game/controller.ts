@@ -2432,7 +2432,7 @@ export class GameController {
         ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
         ctx.clearRect(0, 0, this.cam.viewW, this.cam.viewH);
         if (this.finale && battle.overGlobe) {
-          this.banner?.draw(ctx, (out) => battle.earthSeat(out), { w: this.cam.viewW, h: this.cam.viewH, nowMs: reducedMotion ? 0 : now, spread: this.finale.spread(now), won: this.finale.won });
+          this.banner?.draw(ctx, (out) => battle.earthSeat(out), { w: this.cam.viewW, h: this.cam.viewH, nowMs: reducedMotion ? 0 : now, spread: this.finale.spread(now), won: this.finale.won, bare: this.finalePlaying });
         }
       }
       if (!this.finalePlaying && !this.strikeView && !pilot) this.drawReach(ctx);
