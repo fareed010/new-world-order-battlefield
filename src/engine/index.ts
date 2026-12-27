@@ -17,5 +17,5 @@ export { airliftRefusal, canFly, frontOf, landingSpot } from './airlift';
 export { Pathfinder } from './pathfinding';
 export { generateMap, spawnPoints, type GeneratedMap } from './map';
 export { AIController, AI_DIFFICULTIES, aiDiplomacyStance, type AIDifficulty, type AIDiplomacyStance } from './ai/AIController';
-export { SkirmishHost, type SkirmishBot } from './SkirmishHost';
+export { SkirmishHost, type BattleDiary, type SkirmishBot } from './SkirmishHost';
 export { LocalAIDriver, type LocalAISeat } from './ai/LocalAIDriver';

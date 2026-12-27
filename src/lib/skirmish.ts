@@ -22,6 +22,7 @@ import { AI_NAVAL_MAPS } from '@/config/ai';
 import { difficultyLevels } from '@/config/aiLabels';
 import { BLOCS, NONALIGNED_PARTNERS, blocOf } from '@/config/blocs';
 import { fairSeed } from '@/app/play/[matchId]/game3d/sky/weather';
+import { clearDiary } from './battleDiary';
 import { isDayTime, isWeather, seedFor, type Conditions } from './battleConditions';
 import { CAMPAIGN } from '@/config/campaign';
 import { campaignProgress, matchObjective, withWin } from './campaign';
@@ -549,6 +550,7 @@ export function markSkirmishFinished(matchId: string, result: 'win' | 'loss' | '
   if (!s || s.finished) return;
   const campaignId = s.setup?.operation?.campaignId;
   if (campaignId && result === 'win') campaignProgress.update((p) => withWin(p, campaignId, durationS));
+  clearDiary(matchId);
   try {
     sessionStorage.setItem(STORAGE_PREFIX + matchId, JSON.stringify({ ...s, finished: { result, durationS: Math.max(0, Math.floor(durationS)) } }));
   } catch {
@@ -597,6 +599,7 @@ export function showsSkirmishResult(s: Pick<SkirmishSession, 'finished' | 'confi
  * then shows "Skirmish ended" instead of restarting the battle.
  */
 export function clearSkirmish(matchId: string): void {
+  clearDiary(matchId);
   try {
     sessionStorage.removeItem(STORAGE_PREFIX + matchId);
   } catch {

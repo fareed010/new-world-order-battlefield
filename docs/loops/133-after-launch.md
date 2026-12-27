@@ -53,3 +53,8 @@ Prompt: World Crisis is the first and lit item, and yet the menu fetches 1.2 MB 
 ### 142 A battle alone starts without waiting for the server
 Prompt: a battle against bots needs no server, and yet every start waits 0.75 to 1 s for one: its address is new each time, so no cache has it. Choose the next address when the menu opens, and fetch its page then. Measured with a server
 one second away: the page opens 0.12 s after the press, and nothing is asked for after it.
+
+### 143 A battle outlives a reload
+Prompt: reload the page eight minutes into a battle against bots, and it starts again at 0:00 without a word. A phone does the same by itself when it puts a tab away. The game is deterministic: keep what the player ordered, and play it again
+up to the same moment, as an online battle does. Prove that the state is the same, that the battle goes on from there, and that a second reload works too; in a battle and in World Crisis. In the browser: three strikes ordered at ticks 63,
+113 and 164, reloaded at 216, all three there afterwards.

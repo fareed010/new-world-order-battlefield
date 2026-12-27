@@ -132,6 +132,7 @@ import { batterySpot } from './theatre/nextStep';
 import { reachLines } from './theatre/preview';
 import { heldChairs, purseOf } from './theatre/view';
 import { WHEEL_PHRASES, pingName } from './theatre/words';
+import { keepDiary, loadDiary } from '@/lib/battleDiary';
 import { CHAIR_SHORT } from '@/lib/crisis';
 import { CHAIR_GROUND, CHAIR_NAVY, CHAIR_SPECIAL } from '@/config/theatre';
 import { QUICK_TEXT, type QuickId } from '@/shared/talk';
@@ -1314,6 +1315,8 @@ export class GameController {
   private readonly aiLevel = new Map<PlayerId, AIDifficultyId>();
   /** Replaying the relay's tick history after a page-reload rejoin (presentation hooks muted). */
   private catchingUp = false;
+  /** A battle against bots: the host in this page, whose diary outlives a reload. */
+  private readonly host: SkirmishHost | null;
 
   constructor(config: MatchConfig, localSeatId: PlayerId, bots?: readonly SkirmishBot[]) {
     this.config = config;
@@ -1336,9 +1339,8 @@ export class GameController {
     }
     const relay = getRelay();
     // Skirmish: an in-process host plays the relay's role and runs the AI seats.
-    const transport: LockstepTransport = bots
-      ? new SkirmishHost(this.sim, localSeatId, bots)
-      : {
+    this.host = bots ? new SkirmishHost(this.sim, localSeatId, bots, loadDiary(config.matchId)) : null;
+    const transport: LockstepTransport = this.host ?? {
           drainTicks: () => relay.drainTicks(),
           submit: (tick, commands) => relay.submitCommands(tick, commands),
           ack: (tick, checksum, parts) => relay.send({ type: 'TICK_ACK', tick, checksum, parts }),
@@ -1885,6 +1887,7 @@ export class GameController {
     this.detach();
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
+    if (this.host) this.detachFns.push(keepDiary(this.config.matchId, this.host.diary, () => this.sim.state.phase === 'running'));
     this.phone = window.matchMedia('(pointer: coarse)');
     const on = <K extends keyof HTMLElementEventMap>(
       target: HTMLElement,
@@ -2184,10 +2187,9 @@ export class GameController {
    * it; else -1 (playing live).
    */
   private replayTarget(): number {
-    if (this.offline) return -1;
     const relay = getRelay();
-    if (relay.getSnapshot().match?.matchId !== this.config.matchId) return -1;
-    const target = relay.replayThrough;
+    if (!this.host && relay.getSnapshot().match?.matchId !== this.config.matchId) return -1;
+    const target = this.host ? this.host.replayThrough : relay.replayThrough;
     return this.sim.tick < target ? target : -1;
   }
 

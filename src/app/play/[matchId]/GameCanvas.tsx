@@ -392,7 +392,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const resultsTitle = hud.finishedCopy?.title ?? (hud.isWinner ? 'Victory' : hud.winnerName ? 'Defeat' : 'Draw');
   const resultsTone = hud.finishedCopy?.tone ?? (hud.isWinner ? 'win' : hud.winnerName ? 'loss' : 'neutral');
   const guardUnload = !isSkirmish && !finished && !hud.localDefeated && !connectionLost;
-  // A skirmish cannot resume after a reload (it restarts from 0:00), so a running one asks first.
+  // A skirmish outlives a reload (lib/battleDiary.ts), but not a closed tab, and the page cannot tell them apart: it asks first.
   // Online matches get no native "Leave site?" prompt (playtest 6): while it is open the page's JS is
   // blocked, so this seat stops submitting and the lockstep battle freezes for every player until the
   // relay stall-drops it. A reload resumes the seat anyway (REJOIN), and a closed tab is held for the
@@ -1596,9 +1596,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
 
         {hud.catchUp && !connectionLost && (
           <div role="status" aria-live="polite" className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--shade)] p-3">
-            <Message kicker="Connection restored" title="Reconnecting to your battle…" className="w-[min(34rem,100%)]">
+            <Message kicker={isSkirmish ? 'Battle kept' : 'Connection restored'} title={isSkirmish ? 'Returning to your battle…' : 'Reconnecting to your battle…'} className="w-[min(34rem,100%)]">
               <p>
-                Catching up on what happened while you were away
+                {isSkirmish ? 'Playing again what happened before the page was reloaded' : 'Catching up on what happened while you were away'}
                 {hud.catchUp.secondsLeft > 0 ? ` (${formatClock(hud.catchUp.secondsLeft)} of battle to replay)` : ''}.
               </p>
               <div className="flex items-center gap-3">
