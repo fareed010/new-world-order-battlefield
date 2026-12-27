@@ -85,7 +85,7 @@ export interface PlanOption extends TrainOption {
   strength: number;
 }
 
-/** More units than this are not counted out: the plan says 'many more'. */
+/** More units than this are not counted out. */
 const PLAN_MOST = 40;
 
 /**
@@ -105,12 +105,4 @@ export function armyPlan(options: readonly PlanOption[], mix: ArmyMix, missing: 
     left -= next.strength;
   }
   return plan;
-}
-
-/** 'about 6 more Light Tanks', or 'about 9 more units' where the plan is mixed. `plural`: hudText.pluralUnit. */
-export function planText(plan: readonly PlanOption[], plural: (name: string, n: number) => string): string {
-  const n = plan.length;
-  const kinds = new Set(plan.map((p) => p.id));
-  const what = kinds.size === 1 ? plural(plan[0].name, n) : 'units';
-  return n >= PLAN_MOST ? `many more ${what}` : n === 1 ? `1 more ${what}` : `about ${n} more ${what}`;
 }

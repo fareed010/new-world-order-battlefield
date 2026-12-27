@@ -147,3 +147,6 @@ Prompt: "28 of 44 there", "0 of 45", "35 of 47", "0 of 48": each leg of the marc
 
 ### 221 No buggies for the attack
 Prompt: during the attack the lit button trains Recon Buggies, as a tank is a little too dear for a moment. The tank stays, greyed out, with its price.
+
+### 220 An army of 45 percent
+Prompt: a newcomer who has just trained five units reads "Train about 35 more units", and the number jumps. Say how far the army is, "Army 45% ready to attack", and the next batch. The stand-in won 61 of 80 battles before and after loops 219-222.

@@ -9,7 +9,7 @@ import { DERRICK_ENROUTE_TEXT, DERRICK_ORDER_TEXT, DERRICK_ORDER_WHY, type Derri
 import type { GoalOrder } from './game/operationGoal';
 import { MCV_UNIT_ID } from '@/engine/constants';
 import type { LeadUnit } from '@/config/leadUnits';
-import { NO_ARMY, armyPlan, enoughFoot, nextToTrain, planText, type ArmyMix, type PlanOption } from './game/armyAdvice';
+import { NO_ARMY, armyPlan, enoughFoot, nextToTrain, type ArmyMix, type PlanOption } from './game/armyAdvice';
 import type { SideAim } from './game/sideAim';
 import type { AttackPower } from './game/attackPower';
 import { type AttackUnderway, ATTACK_ORDER_SHORT_TEXT, EVEN_FIGHT_TEXT, evenFight, LOW_INCOME_PER_MIN, attackReadyUnits, mostlyInfantry, smallForceText, strengthTrainCount, REBUILD_ARMY_TEXT, SURPLUS_CREDITS, rebuildArmyWhy, armyTrainCount, surplusTrainCount, uncommittedCredits, attackOrderText, expandGoalText, expandNoRoomWhy, heldLateGoal, isRebuildGoal, nextLateGoal, noYardOrder, pluralUnit, withArticle, dutyHolder, waitingForText, seatAdvice } from './game/hudText';
@@ -78,10 +78,18 @@ export const HARVESTER_FIGHT_TEXT = 'Your harvester is under attack';
 export const engagedText = (n: number) => `${n} of your units are in a fight without orders`;
 /** ...and it is the one that follows the player's own unit. */
 export const withYouText = (n: number) => `With you: ${n} ${n === 1 ? 'unit' : 'units'}`;
-/** A force still too small: the line says what the bright Train beside it is for. `queued`: units on their way are enough. */
-export function buildUpText(plan: readonly PlanOption[], queued = 0, then = 'attack'): string {
-  if (plan.length) return `Train ${planText(plan, pluralUnit)}, then ${then}`;
-  return queued > 0 ? `${queued} ${queued === 1 ? 'unit' : 'units'} in training: once they are ready, ${then}` : `Your army is still too small to ${then}`;
+/** How far the army is, in steps of five: it moves with what stands in the field, not with every press of Train or trooper lost. */
+export function readyPercent(strength: number, readyAt: number): number {
+  return Math.max(0, Math.min(95, Math.floor((strength / readyAt) * 20 + 1e-9) * 5));
+}
+/** What an army still too small waits for: the bright Train beside the line, a batch there is no money for yet, or its queues. */
+export type BuildUp = { kind: 'press' } | { kind: 'money'; name: string; count: number } | { kind: 'queue' } | null;
+export function buildUpText(percent: number, wait: BuildUp, then = 'attack'): string {
+  const army = `Army ${percent}% ready to ${then}`;
+  if (!wait) return army;
+  if (wait.kind === 'press') return `${army}: train more`;
+  if (wait.kind === 'money') return `${army}. Next: ${wait.count} ${pluralUnit(wait.name, wait.count)}`;
+  return `${army}: the rest is in training`;
 }
 /** What a mixed plan is made of: '6 Light Tanks, 3 Rocket Troopers'. */
 function planParts(plan: readonly PlanOption[]): string {
@@ -790,6 +798,13 @@ export default function FieldOrders({
     light || rebuild
       ? Math.min(strengthTrainCount(readyAt, strength, queuedStrength, trainUnit?.strength ?? 1), payable)
       : armyTrainCount(ARMY_GOAL, armyCount, queuedArmy);
+  const percent = readyPercent(strength, readyAt);
+  const buildUp: BuildUp =
+    plan.length === 0
+      ? queuedCombat > 0 ? { kind: 'queue' } : null
+      : trainUnit && trainCount > 0 && onTrain
+        ? { kind: 'press' }
+        : { kind: 'money', name: plan[0].name, count: Math.max(1, strengthTrainCount(readyAt, strength, queuedStrength, plan[0].strength)) };
   const harvesterButton = noHarvester ? (units.find((u) => u.harvester) ?? null) : null;
   // The second-harvester step's one-tap Train (polish loop 62), the same button as the replacement's.
   const harvesterStep = next >= 0 && STEPS[next].key === 'harvester2' && !noYard ? (units.find((u) => u.harvester && u.permitted) ?? null) : null;
@@ -951,7 +966,7 @@ export default function FieldOrders({
     );
   }
   const attack = goalOrder && !rebuild && !attackRunning
-    ? (light && goalOrder.then ? buildUpText(plan, queuedArmy, goalOrder.then) : goalOrder.text)
+    ? (light && goalOrder.then ? buildUpText(percent, buildUp, goalOrder.then) : goalOrder.text)
     : armyHeld && next === -1 && !attackRunning
     ? waitingForText(armyHeld, enemyDirection && enemyDirection !== 'near your base' ? `lead the attack to the ${enemyDirection}` : 'lead the attack')
     : rebuild
@@ -961,7 +976,7 @@ export default function FieldOrders({
         ? gatheringText(attackUnderway)
         : attackUnderwayText(attackUnderway.live, attackUnderway.sent, enemyDirection, enemyBuildingsKnown, enemyRemnantsOnly)
       : smallForce && onAttack
-      ? `${buildUpText(plan, queuedArmy)}. ${winText ?? ATTACK_ORDER_SHORT_TEXT}.`
+      ? `${buildUpText(percent, buildUp)}. ${winText ?? ATTACK_ORDER_SHORT_TEXT}.`
       : attackOrderText(enemyDirection, touch, simple, enemyRemnantsOnly, !!onAttack, armyKey, winText);
   const canBuildMcv = owned('war_factory') > 0 && owned('tech_center') > 0;
   const mcvJob = mcv === 'field' ? 'deploy the MCV' : mcv === 'queued' ? 'deploy the MCV once it rolls out' : canBuildMcv ? 'build an MCV and deploy it' : null;
@@ -1290,7 +1305,6 @@ export default function FieldOrders({
   // Playtest 12: a big infantry army has the numbers but not the strength: the confirm says which.
   // Playtest 13: only when most of it is infantry (8 Light Tanks + 6 Riflemen read 'Mostly infantry?').
   const manyWeak = force >= readyAt;
-  const tooFew = plan.length > 1 ? `${plan.length} units short` : 'Too few';
   const weakInfantry = manyWeak && mostlyInfantry(force, attackArmyInfantry);
   const attackAction = rebuild ? (
     actionButton(null, REBUILD_ARMY_TEXT, true)
@@ -1326,8 +1340,8 @@ export default function FieldOrders({
                   ? 'Attack with mostly infantry? Click again'
                   : 'Attack with a light army? Click again'
               : touch
-                ? `${tooFew}? Tap again`
-                : `Attack ${tooFew.toLowerCase()}? Click again`
+                ? `Only ${percent}% ready? Tap again`
+                : `Attack with an army ${percent}% ready? Click again`
             : 'Attack early'}
         </button>
       ) : force > 0 ? (
@@ -1501,7 +1515,7 @@ export default function FieldOrders({
       : !expanded && shownText === attack && oneTapOrder && homeward && !smallForce
       ? homewardText(comingHome)
       : !expanded && shownText === attack && oneTapOrder
-      ? smallForce ? buildUpText(plan, queuedArmy) : (winText ?? (evenFight(strength, readyAt, enemyLevel, enemyWorn) ? EVEN_FIGHT_TEXT : ATTACK_ORDER_SHORT_TEXT))
+      ? smallForce ? buildUpText(percent, buildUp) : (winText ?? (evenFight(strength, readyAt, enemyLevel, enemyWorn) ? EVEN_FIGHT_TEXT : ATTACK_ORDER_SHORT_TEXT))
       : !expanded && shownText === attack && attackRunning && attackUnderway
         ? attackUnderway.gathering ? gatheringText(attackUnderway) : attackUnderwayShortText(attackUnderway.live, attackUnderway.sent, enemyDirection, enemyRemnantsOnly)
         : shownText;

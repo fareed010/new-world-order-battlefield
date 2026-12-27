@@ -185,6 +185,16 @@ const usa = { leadUnit: leadUnitOf('usa'), attackArmyCount: 25, attackArmyStreng
 }
 
 {
+  // 'Train about 35 more units' read 30, 28, 23, 21 as the bright button was pressed, with not one of them in the field yet.
+  const army = (credits: number, queued: number, strength = 9) => look({ owned: OPENING, credits, queued, more: { attackArmyCount: 12, attackArmyStrength: strength, enemyLevel: 'easy', enemyDefences: 2 } });
+  const pressed = [0, 2, 4].map((queued) => army(4000, queued));
+  check(pressed.every((r) => r.line.includes('Army 45% ready to attack: train more') && offers(r, /^Train \d/)), `each press of Train changes how far the army is: ${pressed.map((r) => r.line).join(' / ')}`);
+  check(/Army 45% ready to attack. Next: \d Light Tanks?/.test(army(100, 0).line), `without money nothing says what comes next: ${army(100, 0).line}`);
+  check(/Army 45% ready to attack: the rest is in training/.test(army(300, 10).line), `a queue that is enough: ${army(300, 10).line}`);
+  check(/Army 95% ready/.test(army(4000, 0, 19.9).line) && !/ready to attack/.test(army(4000, 0, 20).line), 'the count does not end where the attack begins');
+}
+
+{
   // With $400 in the bank and the army on its way, a bright 'Train Recon Buggies' took the money for the next tank.
   const [buggy, tank] = [UNITS.recon_buggy.cost, UNITS.light_tank.cost];
   const between = Math.floor((buggy + tank) / 2);

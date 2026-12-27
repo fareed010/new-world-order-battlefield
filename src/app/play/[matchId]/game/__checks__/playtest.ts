@@ -622,7 +622,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     check(ready.includes(ATTACK_ORDER_SHORT_TEXT) && (ready.match(/data-tone="go"/g) ?? []).length === 1 && />Attack</.test(ready), 'field orders: with an army ready the line gives the win rule and Attack alone is bright');
     // The sentence said 'Press Attack' while Train was the bright button.
     const early = line({ attackArmyCount: 5 });
-    check(/Your army is still too small to attack/.test(early) && !early.includes(ATTACK_ORDER_SHORT_TEXT), 'field orders: with a small force the line says to build up first');
+    check(/Army 25% ready to attack/.test(early) && !early.includes(ATTACK_ORDER_SHORT_TEXT), 'field orders: with a small force the line says to build up first');
     // In a fight the orders do not talk of money and buildings.
     const base = line({ attackArmyCount: 22, fight: 'base', credits: 90000 });
     check(base.includes(BASE_FIGHT_TEXT) && !/>Build (?!gun_turret)/.test(base) && />Build gun_turret</.test(base), 'field orders: with the base under fire and nothing to train the line offers a turret, and no other building');
@@ -727,7 +727,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const wiped = render({ attackArmyCount: 0 });
   check(wiped.includes(REBUILD_ARMY_TEXT) && /Train 5 Light Tanks/.test(wiped) && !/>Attack</.test(wiped), 'field orders: no live army shows the rebuild order with Train');
   const seven = render({ attackArmyCount: 7 });
-  check(/>Attack early</.test(seven) && /Train about 13 more Light Tanks, then attack/.test(seven) && /Train 5 Light Tanks/.test(seven), 'field orders: 7 live units show the amber Attack early with Train 5 (at most 5 a tap), and how many more it takes');
+  check(/>Attack early</.test(seven) && /Army \d+% ready to attack: train more/.test(seven) && /Train 5 Light Tanks/.test(seven), 'field orders: 7 live units show the amber Attack early with Train 5 (at most 5 a tap), and how many more it takes');
   const twelve = render({ attackArmyCount: 22 });
   check(/>Attack</.test(twelve) && !/Attack early/.test(twelve), 'field orders: strength 20+ shows the plain Attack');
   // An operation's own goal takes the attack order's place.
@@ -738,7 +738,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const checkpoints: OperationGoal = { kind: 'hold', structureId: 'border_checkpoint', count: 2, minutes: 4 };
   check(/Take and hold 2 Border Checkpoints/.test(operation(checkpoints, 1)) && /Guard 2 Border Checkpoints: 4:00 to go/.test(operation(checkpoints, 2)), 'field orders: a goal of holding says take, then guard');
   const few = render({ attackArmyCount: 7, goalOrder: goalOrder(status(checkpoints, 0)) });
-  check(/Train about 13 more Light Tanks, then take 2 Border Checkpoints/.test(few) && /Train 5 Light Tanks/.test(few) && !/>Attack/.test(few), 'field orders: too few to take the goal train first');
+  check(/Army \d+% ready to take 2 Border Checkpoints: train more/.test(few) && /Train 5 Light Tanks/.test(few) && !/>Attack/.test(few), 'field orders: too few to take the goal train first');
   const fewGuards = render({ attackArmyCount: 7, goalOrder: goalOrder(status(checkpoints, 2)) });
   check(/Guard 2 Border Checkpoints/.test(fewGuards) && /Train 5 Light Tanks/.test(fewGuards), 'field orders: too few to guard the goal still train');
   const raided = (defenders: number) => render({ attackArmyCount: 22, fight: 'base', defenders, onDefend: () => {} }).split('aria-labelledby')[0];
@@ -753,13 +753,13 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     const strength = 29 * rifle + 4 * lt.strength;
     check(Math.abs(strength - 8.5) < 1e-9 && shownStrength(9.9999) === 9 && shownStrength(10) === 10, `strength: 29 Riflemen + 4 Light Tanks is 8.5 (${strength})`);
     const infantry = render({ attackArmyCount: 33, attackArmyStrength: strength, attackArmyInfantry: 29, enemyDefences: 1, units: [lt], factoryUnits: [lt] });
-    check(/>Attack early</.test(infantry) && /Mostly infantry: turrets/.test(infantry) && /Train about 9 more Light Tanks/.test(infantry) && /Train 5 Light Tanks/.test(infantry), 'field orders: 33 mostly-infantry units are not ready: amber Attack early, why, and Train 5 Light Tanks');
+    check(/>Attack early</.test(infantry) && /Mostly infantry: turrets/.test(infantry) && /Army \d+% ready to attack: train more/.test(infantry) && /Train 5 Light Tanks/.test(infantry), 'field orders: 33 mostly-infantry units are not ready: amber Attack early, why, and Train 5 Light Tanks');
     const armour = render({ attackArmyCount: 21, attackArmyStrength: 6 * rifle + 15 * lt.strength, attackArmyInfantry: 6, enemyDefences: 1, units: [lt], factoryUnits: [lt] });
     check(/>Attack</.test(armour) && !/Attack early/.test(armour), 'field orders: 15 Light Tanks and 6 Riflemen (strength 21.6) show the plain Attack');
     // Playtest 13: 10 Light Tanks + 6 Riflemen (strength 14.6) read as ready (14) and were wiped by
     // Recruit; with 16 units the not-ready line blamed infantry though most of the force was tanks.
     const light = render({ attackArmyCount: 21, attackArmyStrength: 10 * rifle + 11 * lt.strength, attackArmyInfantry: 10, enemyDefences: 1, units: [lt], factoryUnits: [lt] });
-    check(/>Attack early</.test(light) && /Too light: light tanks/.test(light) && /Train about 3 more Light Tanks/.test(light) && !/Mostly infantry/.test(light), 'field orders: 11 Light Tanks + 10 Riflemen are not ready, and the line says too light, not mostly infantry');
+    check(/>Attack early</.test(light) && /Too light: light tanks/.test(light) && /Army \d+% ready to attack: train more/.test(light) && !/Mostly infantry/.test(light), 'field orders: 11 Light Tanks + 10 Riflemen are not ready, and the line says too light, not mostly infantry');
     check(attackReadyUnits(null) > 10 * lt.strength + 6 * rifle && attackReadyUnits(1) > 10 * lt.strength + 6 * rifle, 'attack size: the wiped 10 Light Tanks + 6 Riflemen push is below the ready bar, scouted or not');
     check(strengthTrainCount(10, 8.5, 0, 1.4) === 2 && strengthTrainCount(10, 8.5, 1.4, 1.4) === 1 && strengthTrainCount(10, 8.5, 2.8, 1.4) === 0 && strengthTrainCount(30, 0, 0, 1.4) === 5, 'strength train count: what is missing, counting the queue, at most 5');
     // Playtest 12 (wording): 'gather 10+ before you push' right after a 13-unit push was wiped.
@@ -771,7 +771,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   {
     const lt = { ...tank, cost: 700, strength: unitStrength(700, false) };
     const short = render({ attackArmyCount: 11, attackArmyStrength: 12.3, units: [lt], factoryUnits: [lt] });
-    check(/Train about 6 more Light Tanks, then attack/.test(short) && !/strength|\d\/\d/i.test(short.replace(/<[^>]*>/g, ' ')), 'field orders: strength 12.3 of 20 reads as six more Light Tanks, and no figure of strength is shown');
+    check(/Army \d+% ready to attack: train more/.test(short) && !/strength|\d\/\d/i.test(short.replace(/<[^>]*>/g, ' ')), 'field orders: strength 12.3 of 20 reads as a share, and no figure of strength is shown');
   }
   // Phones: the small-force Train shortcut sits beside the amber ATTACK, on its own row.
   const phone = render({ attackArmyCount: 5, touch: true }).split('aria-labelledby')[0];
