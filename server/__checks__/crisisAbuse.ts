@@ -462,4 +462,66 @@ test('23: whoever takes the seat of somebody who flooded the war with orders may
   check(!cem.errors.includes('BAD_MESSAGE'), `his orders are refused: ${cem.errors}`);
 });
 
+test('24: no field of any message can stop the handler, whatever is in it', () => {
+  // Each message, with one field after the other replaced by what a client of ours never sends.
+  const whole: Record<string, object> = {
+    CREATE_ROOM: { name: 'E', settings: { theatre: null, maxPlayers: 4, mapId: 'random', diplomacy: 'off', aiNations: [], maxSeatsPerNation: 2, partnerMode: 'off', mapEvents: true, listed: true }, reopen: 'ABCDE' },
+    JOIN_ROOM: { matchId: 'CODE', name: 'E', countryId: 'usa', chair: 1 },
+    JOIN_LISTED: { listingId: 'AAAAAAAA', name: 'E', countryId: 'usa', chair: 1 },
+    QUICK_PLAY: { name: 'E', theatre: 'gulf', countryId: 'usa', chair: 1, held: { matchId: 'CODE', seat: 's', token: 't' } },
+    CHECK_CODE: { code: 'CODE' },
+    LIST_MATCHES: {},
+    REJOIN: { matchId: 'CODE', seat: 'SEAT', token: 't', lastTick: -1, submittedThrough: -1 },
+    REGROUP: { matchId: 'CODE', seat: 'SEAT', token: 't', watch: true },
+    UPDATE_SETTINGS: { settings: { listed: true } },
+    SELECT_COUNTRY: { countryId: 'usa' },
+    REORDER_SLOTS: { order: ['usa', 'iran'] },
+    CLAIM_ROLES: { roles: 1 },
+    SELECT_PARTNER: { partnerId: null },
+    LOCK_NATION: { locked: true },
+    KICK: { seat: 'SEAT' },
+    SET_READY: { ready: true },
+    CHAT: { text: 'hi', channel: 'all', quick: 'yes' },
+    MAP_PING: { x: 1, y: 1, channel: 'nation', mark: 'look' },
+    SUBMIT_COMMANDS: { tick: 1, commands: [{ type: 'PRESENT', seq: 1 }] },
+    TICK_ACK: { tick: 100, checksum: 1, parts: [1] },
+    STOP_WAITING: { tick: 1 },
+    REPORT_EVENT: { events: [{ kind: 'match_over', winnerId: null }] },
+    PING: { clientTime: 1, rttMs: 1, replayedTick: 1 },
+    SUBSCRIBE_FEED: { schema: 2 },
+  };
+  const trap = { toString: 1, valueOf: 1 };
+  const junk = [trap, [trap], [[trap]], { length: 3 }, null, true, '', -1, 1e308, 0.5, [], {}];
+  const said = console.error;
+  const broken = new Set<string>();
+  let at = '';
+  console.error = (...a: unknown[]) => void broken.add(`${at}: ${a.map(String).join(' ').slice(0, 120)}`);
+  try {
+    for (const running of [false, true]) {
+      const w = new World();
+      const { people, code } = crisisRoom(w, ['Ann', 'Ben', 'Eve']);
+      if (running) start(people);
+      w.steps(2_000);
+      const stranger = w.person('Zed');
+      for (const [type, body] of Object.entries(whole))
+        for (const path of Object.keys(body))
+          for (const bad of junk) {
+            const real = JSON.parse(JSON.stringify(body).replaceAll('CODE', code).replaceAll('SEAT', people[1].id)) as Record<string, unknown>;
+            const variants: Record<string, unknown>[] = [{ ...real, [path]: bad }];
+            const inner = real[path];
+            if (inner !== null && typeof inner === 'object' && !Array.isArray(inner)) for (const k of Object.keys(inner)) variants.push({ ...real, [path]: { ...inner, [k]: bad } });
+            if (Array.isArray(inner) && inner.length > 0 && typeof inner[0] === 'object') for (const k of Object.keys(inner[0] as object)) variants.push({ ...real, [path]: [{ ...(inner[0] as object), [k]: bad }] });
+            for (const v of variants) {
+              at = `${running ? 'in the war' : 'before it'}, ${type}.${path} = ${JSON.stringify(v[path])}`;
+              for (const p of [people[2], stranger]) p.ask(type, v);
+              w.now += 1_000;
+            }
+          }
+    }
+  } finally {
+    console.error = said;
+  }
+  check(broken.size === 0, `${broken.size} stop it: ${[...broken].slice(0, 4).join(' | ')}`);
+});
+
 runCases('World Crisis abuse', cases);
