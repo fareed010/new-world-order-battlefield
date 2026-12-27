@@ -1010,6 +1010,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       : null;
 
   const aim = aimText(hud, touch);
+  /** The operation panel says what wins. */
+  const ownGoal = !!skirmishSetup?.operation?.campaignId || config.objective !== undefined;
   // Without a touch screen (that one has its briefing chip): the objective once at the start, then how to give the
   // first order. One thing at a time.
   const offerS = !narrow && firstRide ? RIDE_OFFER_FIRST_S : 0;
@@ -1017,7 +1019,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     crisis || touch || finished || hud.localDefeated || hud.elapsedSeconds < offerS
       ? null
       : hud.elapsedSeconds < offerS + MISSION_SECONDS
-        ? missionText(hud.enemyDirection, hud.enemyDirections)
+        ? missionText(ownGoal, hud.enemyDirection, hud.enemyDirections)
         : !newcomer || hud.orderGiven || hud.controlsOpen || aim
           ? null
           : hud.view?.pad
@@ -1221,7 +1223,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           </div>
         )}
         {rideHudUp && (
-          <RideHud scale={rideScale} ownGoal={!!campaignId} hud={hud} ctrl={ctrl} riding={riding} narrow={narrow} touch={touch} order={order} onPointerUp={refocusBattlefield} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
+          <RideHud scale={rideScale} ownGoal={ownGoal} hud={hud} ctrl={ctrl} riding={riding} narrow={narrow} touch={touch} order={order} onPointerUp={refocusBattlefield} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
         )}
         {rideHudUp && !riding && (
           // Over the globe the rest of the HUD is folded away, but not the way out of the battle.
@@ -1361,9 +1363,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               <HudNote tone="main" className={`flex items-center gap-1 ${HUD_CHIP}`}>
                 <span className="hud-label flex flex-col gap-1 py-0.5">
                   {/* Stays as long as the briefing chip (playtest 11: it went after ~5 s, often while a toast covered it). */}
-                  {!finished && !hud.localDefeated && (
+                  {!finished && !hud.localDefeated && !ownGoal && (
                     <span role="status" className="text-[var(--cta)]">
-                      {missionShortText(hud.enemyDirection, hud.enemyDirections)}
+                      {missionShortText(ownGoal, hud.enemyDirection, hud.enemyDirections)}
                     </span>
                   )}
                   <span>{TOUCH_TIP_TEXT}</span>

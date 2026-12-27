@@ -640,12 +640,13 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     const push = render(done.filter((b) => b.id !== 'radar'), { onAttack: () => {}, onTrain: () => {}, onRecall: () => {}, fight: 'army', attackUnderway: { live: 6, sent: 12, losing: true } }).split('aria-labelledby')[0];
     check(/Attacking east: 6 of 12 units in/.test(push) && />\s*Pull back\s*</.test(push) && !/Build a Radar/.test(push), 'field orders: a push that is being lost offers the way back even with a step still open');
   }
-  check(missionText('north-east') === 'Objective: destroy every enemy building. Enemy HQ: north-east.', 'mission line: objective and enemy HQ direction');
-  check(missionText(null) === 'Objective: destroy every enemy building.', 'mission line: no direction when unknown');
-  check(missionText('south', ['south', 'east']) === 'Objective: destroy every enemy building. Enemy HQs: south, east.', 'mission line: several enemies list every HQ (playtest 9)');
-  check(missionShortText('south') === 'Destroy every enemy building · HQ south', 'phone briefing: short objective with the HQ direction (polish loop 48)');
-  check(missionShortText('near your base') === 'Destroy every enemy building', 'phone briefing: no direction when the HQ is near');
-  check(missionShortText('south', ['south', 'east']) === 'Destroy every enemy building · HQs south, east', 'phone briefing: several HQs listed');
+  check(missionText(false, 'north-east') === 'Objective: destroy every enemy building. Enemy HQ: north-east.', 'mission line: objective and enemy HQ direction');
+  check(missionText(false, null) === 'Objective: destroy every enemy building.', 'mission line: no direction when unknown');
+  check(missionText(false, 'south', ['south', 'east']) === 'Objective: destroy every enemy building. Enemy HQs: south, east.', 'mission line: several enemies list every HQ (playtest 9)');
+  check(missionShortText(false, 'south') === 'Destroy every enemy building · HQ south', 'phone briefing: short objective with the HQ direction (polish loop 48)');
+  check(missionText(true, 'south') === null && missionShortText(true, 'south', ['south', 'east']) === null, 'an operation whose goal is to survive is not told to destroy every building');
+  check(missionShortText(false, 'near your base') === 'Destroy every enemy building', 'phone briefing: no direction when the HQ is near');
+  check(missionShortText(false, 'south', ['south', 'east']) === 'Destroy every enemy building · HQs south, east', 'phone briefing: several HQs listed');
   check(TOUCH_TIP_TEXT.length <= 72, 'phone briefing: the tip stays short (two lines at 390 px)');
   {
     const seats = [
@@ -675,7 +676,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     check(t.chip?.delta === -600, 'funds chip: one-sign changes add up');
     check(trackFunds(t, 6100, false) === t, 'funds chip: no change keeps the state');
   }
-  check(missionText('south', ['south']) === 'Objective: destroy every enemy building. Enemy HQ: south.', 'mission line: one direction stays singular');
+  check(missionText(false, 'south', ['south']) === 'Objective: destroy every enemy building. Enemy HQ: south.', 'mission line: one direction stays singular');
   // The whole army gone after the opening (a ticked army step, so not testable in one static render):
   // FieldOrders shows REBUILD_ARMY_TEXT with a Train button; the controller says the force was lost.
   check(REBUILD_ARMY_TEXT.length > 0, 'field orders: a rebuild order exists');

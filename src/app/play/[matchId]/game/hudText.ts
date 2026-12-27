@@ -110,8 +110,10 @@ export const MISSION_SECONDS = 10;
 /**
  * The one-time mission line at match start (HUD chip column). `all`: every enemy HQ's direction,
  * nearest first; with more than one it lists them (playtest 9: a 3-nation match said 'Enemy HQ: south').
+ * `ownGoal`: an operation shows a goal of its own, which may be to survive, so this line is not said.
  */
-export function missionText(enemyDirection: string | null, all: readonly string[] = []): string {
+export function missionText(ownGoal: boolean, enemyDirection: string | null, all: readonly string[] = []): string | null {
+  if (ownGoal) return null;
   if (all.length > 1) return `Objective: destroy every enemy building. Enemy HQs: ${all.join(', ')}.`;
   return `Objective: destroy every enemy building.${enemyDirection && enemyDirection !== 'near your base' ? ` Enemy HQ: ${enemyDirection}.` : ''}`;
 }
@@ -120,7 +122,8 @@ export function missionText(enemyDirection: string | null, all: readonly string[
  * The phone briefing's short objective line (polish loop 48): the full mission line plus the touch tip
  * stacked to ~27% of a 390x844 screen.
  */
-export function missionShortText(enemyDirection: string | null, all: readonly string[] = []): string {
+export function missionShortText(ownGoal: boolean, enemyDirection: string | null, all: readonly string[] = []): string | null {
+  if (ownGoal) return null;
   if (all.length > 1) return `Destroy every enemy building · HQs ${all.join(', ')}`;
   return `Destroy every enemy building${enemyDirection && enemyDirection !== 'near your base' ? ` · HQ ${enemyDirection}` : ''}`;
 }

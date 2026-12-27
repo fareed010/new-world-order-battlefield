@@ -24,7 +24,7 @@ export default function RideHud({ scale, ownGoal, hud, ctrl, riding, narrow, tou
   const mapShown = !!view?.wholeMap && hud.minimapOpen && !fallen;
   const building = !!view && !fallen && hud.deck.armed;
   const { crisis } = hud;
-  const lesson = riding && !ownGoal && !crisis && hud.elapsedSeconds < MISSION_SECONDS * 3 ? (narrow ? missionShortText : missionText)(hud.enemyDirection, hud.enemyDirections) : null;
+  const lesson = riding && !crisis && hud.elapsedSeconds < MISSION_SECONDS * 3 ? (narrow ? missionShortText : missionText)(ownGoal, hud.enemyDirection, hud.enemyDirections) : null;
   const round = 2 * tacMapPlace(window.innerWidth / scale, window.innerHeight / scale, false).r + 4;
   // Under the funds in the corner; without those, over the notices.
   const cornered = !!view && !fallen && !narrow && !crisis;
