@@ -7,6 +7,7 @@ import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHA
 import type { LocalCommand, Simulation } from '@/engine';
 import type { FlightView } from '@/engine/theatre/view';
 import { CHAIR_LINES, CHAIR_SHORT } from '@/lib/crisis';
+import { answerTo } from './answers';
 import { AskWatch } from './askWatch';
 import { SteadyStep } from './steady';
 import { GREAT_LOSS, WillToll } from './toll';
@@ -161,6 +162,8 @@ const REPORTS_SHOWN = 2;
 /** Two results for one target within this time are one. */
 const SAME_MS = 7_000;
 const LOOK_TICKS = 20;
+/** A bot answers after half a second. */
+const REPLY_TICKS = 10;
 /** What the holder of a chair is told of his own work. */
 const OWN_NEWS: readonly NewsKind[] = ['op_done', 'op_failed'];
 
@@ -483,13 +486,23 @@ export class CrisisDesk {
 
   // --- talk ------------------------------------------------------------------------------------
 
-  /** The request a mark or a phrase stands for, sent to the chair it fits. Bots act on it, people see it on a card. */
+  /** The request a mark or a phrase stands for, sent to the chair it fits. Bots act on it, people see it on a card; to what is no request a bot says how it stands. */
   askFor(what: MapMark | QuickId, at: TilePos): void {
     const means = MEANS[what];
     const c = this.now();
+    const answer = c && answerTo(c, what);
+    if (answer && 'panel' in answer) this.panel = answer.panel;
+    else if (answer) this.replies.push({ ...answer, tick: c.view.tick + REPLY_TICKS });
     if (!means || !c) return;
     const chair = means.of.find((o) => (this.roles & o) === 0 && c.sim.askRefusal(c.seatId, { chair: o, ask: means.ask }) === null);
     if (chair && this.host.issue({ type: 'ASK_CHAIR', chair, ask: means.ask, target: at })) this.asksOut.sent(c, { chair, ask: means.ask, target: at });
+  }
+
+  /** What bots answer in a moment: behind the words that were said, which may still be on their way through the relay. */
+  private replies: { chair: number; text: string; tick: number }[] = [];
+  private reply(tick: number): void {
+    for (const r of this.replies) if (r.tick <= tick) this.tell(`${CHAIR_SHORT[r.chair]} (bot)`, r.chair, r.text);
+    this.replies = this.replies.filter((r) => r.tick > tick);
   }
 
   /** A line of the side's talk that nobody sent over the network. */
@@ -517,6 +530,7 @@ export class CrisisDesk {
       }
       else if ((roles & this.chair) === 0) this.sit(firstOffered(roles));
     }
+    if (this.replies.length) this.reply(tick);
     const news = sim.getTheatreNews(this.heardTick);
     const watched = this.strikesOut.busy || this.scouts.busy || (this.marches.busy && tick % MARCH_LOOK_TICKS === 0) || this.hosts.waiting || news.length > 0 ? this.now() : null;
     const reports = watched ? [...this.strikesOut.step(watched, news), ...this.hosts.step(watched, news), ...this.scouts.step(watched), ...this.marches.step(watched)] : [];

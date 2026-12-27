@@ -111,7 +111,7 @@ const CARDS: Readonly<Partial<Record<FlightKind, string>>> = { drone: 'drones', 
 const botContext = ({ sim, view, nationId, seatId }: Crisis): ChairContext => ({ sim, view, nationId, seatId, rng: new Mulberry32(1 + Math.floor(view.tick / 1_200)), plan: { ...newPlan(), aim: view.aim?.id ?? null }, sharePct: SHARE_PCT, issue: () => {} });
 
 /** What the bot of a chair would order now, in its order. */
-function botOrders(c: Crisis, think: (ctx: ChairContext) => void): LocalCommand[] {
+export function botOrders(c: Crisis, think: (ctx: ChairContext) => void): LocalCommand[] {
   const orders: LocalCommand[] = [];
   think({
     ...botContext(c),

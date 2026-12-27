@@ -13,6 +13,8 @@ import { hasCrisisIcon } from '@/app/components/icons/CrisisIcon';
 import { talkLines } from '../../../hud/crisis/talkLines';
 import { attackEffect, hunters, weakText } from '../../matchup';
 import { gateCommand } from '../../roleGate';
+import { QUICK_TEXT } from '@/shared/talk';
+import { answerTo } from '../answers';
 import { cannot, counters, dealTerms, wishStep } from '../advice';
 import { CHAIR_DECKS, FIRST_PANEL, type PanelKind } from '../decks';
 import { CrisisDesk } from '../desk';
@@ -501,6 +503,32 @@ for (const side of [0, 1] as const)
   }
   check(sent > 10 && few.length === 0, `${sent} waves offered, too few would arrive of: ${few.join(' | ')}`);
   console.log(`  ${sent} waves offered, ${waits} waits`);
+}
+
+// A phrase that is no request of the rules is answered too, by the chair it is for and at once; whose own work it is gets the list for it.
+{
+  const t = table(0, CHAIR_AIR);
+  t.run(100);
+  const ask = (phrase: 'peace' | 'careful' | 'wait') => {
+    const known = t.desk.hud()!.lines.at(-1)?.id ?? 0;
+    t.desk.askFor(phrase, { x: 100, y: 100 });
+    t.run(12);
+    return t.desk.hud()!.lines.filter((l) => l.id > known);
+  };
+  for (const [phrase, chair, says] of [['peace', CHAIR_PRESIDENT, /talks open in [45] min[.]$/], ['careful', CHAIR_DEFENCE, /interceptors|fire at/], ['wait', CHAIR_NAVY, /of ours reach.* in \d+ s|^No strike/]] as const) {
+    const line = ask(phrase).find((l) => l.chair === chair && says.test(l.text));
+    check(line && / [(]bot[)]$/.test(line.who ?? '') && /^[A-Z\d].*[.]$/.test(line.text), `nobody answers "${QUICK_TEXT[phrase]}"`);
+    if (line) console.log(`  "${QUICK_TEXT[phrase]}" ${line.who}: ${line.text}`);
+  }
+  // Whatever the state of the war is, the words are whole, and nothing is promised that the bot would not do.
+  const c = t.crisis();
+  const at = (tick: number, will: [number, number], more = {}) => answerTo({ ...c, view: { ...c.view, tick, will, ...more } } as never, 'peace');
+  const said = [at(7_000, [800, 700]), at(7_000, [800, 300]), at(7_000, [300, 800]), at(7_000, [500, 100]), at(7_000, [500, 500], { peaceAt: 6_800 }), at(7_000, [500, 500], { offer: { terms: 'truce', until: 7_400 } })].map((a) => (a && 'text' in a ? a.text : ''));
+  check(new Set(said).size === said.length && said.every((s) => /^[A-Z].*[.]$/.test(s)) && /I ask them to give in[.]$/.test(said[3]), `answers about peace: ${said.join(' | ')}`);
+  const own = table(0, CHAIR_PRESIDENT);
+  own.run(20);
+  own.desk.askFor('peace', { x: 100, y: 100 });
+  check(own.desk.openPanel === 'peace', 'a President who speaks of peace has its list open');
 }
 
 // Two launchers near one town are two names, the same in the list and behind "to", and they stay.

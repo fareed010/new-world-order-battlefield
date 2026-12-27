@@ -279,3 +279,6 @@ Prompt: the menu loads 99 KB of a font that only a battle shows. It comes with t
 
 ### 204 A President who waits knows for what
 Prompt: with nothing to order the President reads "Hypersonic: ready in 6:12". Say what the war aim still takes, with a button that shows its list.
+
+### 205 Three phrases that nobody answered
+Prompt: "Let us talk peace", "Save interceptors" and "Wait for me" are said into the void. The bot they are for says how things stand, and only what is true.

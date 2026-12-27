@@ -377,8 +377,8 @@ with a neighbour. What is sent together arrives together, and with another strik
 in their sea lane lower it. When it falls 15 below what a base needs, they close it after a minute's notice. Between minutes 4 and 11 of every war one firm friend of each
 side falls out with it: the first President to answer has it. Two of your units in a host's country make it feel safe.
 
-**With people.** Up to eight on a side. You can join a war that runs until minute 14. Bots answer when you ask a chair for something (**B**, or a mark on
-the map). Whoever loses the connection is replaced by bots after a few seconds and gets the chairs back on return; so is a page too slow to keep pace. Press a name in the talk, or open the
+**With people.** Up to eight on a side. You can join a war that runs until minute 14. Bots answer when you ask a chair for something (**B**, a phrase
+or a mark on the map). "Let us talk peace", "Save interceptors" and "Wait for me" are answered with how things stand: a bot signs no truce for you. Whoever loses the connection is replaced by bots after a few seconds and gets the chairs back on return; so is a page too slow to keep pace. Press a name in the talk, or open the
 Cabinet, to **Mute** somebody: lines, marks and requests are gone. **Remove** asks the others to vote a person out;
 in a private room the host decides that alone for his own side.
 
