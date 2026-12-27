@@ -57,6 +57,13 @@ const eslintConfig = defineConfig([
     rules: { "frontline/known-entities": "error" },
   },
   {
+    // One thing has one name in everything a player reads.
+    files: ["src/app/**/*.ts", "src/app/**/*.tsx", "src/lib/**/*.ts", "src/config/**/*.ts", "server/**/*.ts"],
+    ignores: ["**/__checks__/**", "src/app/dev3d/**"],
+    plugins: { frontline },
+    rules: { "frontline/player-words": "error" },
+  },
+  {
     // The simulation: the same on every machine, and nothing of the page in it (CLAUDE.md, rules 1, 3 and 4).
     files: ["src/engine/**/*.ts", "src/shared/**/*.ts", "src/config/**/*.ts"],
     ignores: ["**/__checks__/**"],

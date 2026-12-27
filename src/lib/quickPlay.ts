@@ -151,7 +151,7 @@ async function seat(lobby: LobbyState, autoReady: boolean, team: CountryId | nul
 export function joinCodeErrorCopy(code: ErrorCode | 'TIMEOUT' | 'OFFLINE', roomCode: string): string | null {
   if (code === 'ROOM_NOT_FOUND') return `No room with code ${roomCode}. Check the code: the room may also have closed.`;
   if (code === 'ROOM_FULL' || code === 'LISTING_GONE') return `Room ${roomCode} is full or just closed.`;
-  if (code === 'WRONG_PHASE') return `Room ${roomCode} already deployed: its match has started.`;
+  if (code === 'WRONG_PHASE') return `Room ${roomCode} already deployed: its battle has started.`;
   if (code === 'KICKED') return `The host removed you from room ${roomCode}. You cannot rejoin it.`;
   return null;
 }
@@ -168,7 +168,7 @@ export function joinErrorToast(code: ErrorCode | 'TIMEOUT') {
   } else if (code === 'ROOM_NOT_FOUND') {
     showToast({ title: 'No room with that code', body: 'Check the 5-character code. The room may also have closed.', tone: 'info', key: 'gone' });
   } else if (code === 'WRONG_PHASE') {
-    showToast({ title: 'That room already deployed', body: 'Its match has started. Play finds another one.', tone: 'info', key: 'gone' });
+    showToast({ title: 'That room already deployed', body: 'Its battle has started. Play finds another one.', tone: 'info', key: 'gone' });
   } else if (code === 'KICKED') {
     showToast({ title: 'Removed from that room', body: 'The host removed you. You cannot rejoin it.', tone: 'warning' });
   } else if (code === 'TIMEOUT') {
@@ -219,7 +219,7 @@ export function startSkirmish(setup: SkirmishSetup): string {
   const lobby = relay.getSnapshot().lobby;
   if (lobby?.phase === 'waiting') {
     relay.leaveRoom();
-    showToast({ title: `Left room ${lobby.matchId} to start a skirmish`, tone: 'info' });
+    showToast({ title: `Left room ${lobby.matchId} to start a battle`, tone: 'info' });
   }
   if (!setup.oneOff) saveSetup(setup);
   // Every new skirmish starts at 1x (playtest 8: a rematch at 2x; playtest 10: a fresh skirmish from the
@@ -318,7 +318,7 @@ export async function quickPlay(navigate: (url: string) => void, opts: { force?:
       set({ state: 'idle' });
       showToast({
         title: 'You are in a battle in another tab',
-        body: `Match ${live} is still live in another tab or window. Finish or leave it there before starting a new one.`,
+        body: `Battle ${live} is still live in another tab or window. Finish or leave it there before starting a new one.`,
         tone: 'warning',
         key: 'quick-play-live-elsewhere',
         actions: [{ label: 'Play here anyway', onClick: () => void quickPlay(navigate, { ...opts, force: true }) }],
@@ -345,7 +345,7 @@ export async function quickPlay(navigate: (url: string) => void, opts: { force?:
         // The button promised a quick match: never swap it for a skirmish without asking.
         showToast({
           title: 'HQ did not answer',
-          body: 'Online play is unreachable right now. Try again, or play a skirmish against the AI.',
+          body: 'Online play is unreachable right now. Try again, or play a battle against the AI.',
           tone: 'warning',
           key: 'offline-play',
           actions: [{ label: PLAY_VS_AI, onClick: () => navigate(playVsAiUrl()) }],

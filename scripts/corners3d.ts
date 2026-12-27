@@ -395,7 +395,7 @@ const CASES: Record<string, Case> = {
       await t.page.keyboard.down('w');
       await sleep(400);
       await t.page.evaluate('history.back()');
-      const leave = t.page.getByRole('alertdialog').getByRole('button', { name: 'Leave skirmish' });
+      const leave = t.page.getByRole('alertdialog').getByRole('button', { name: 'Leave battle' });
       await leave.waitFor({ timeout: 5000 });
       await t.until('the mouse to be free under the question', (s) => !s.locked, 2000);
       await t.shot('4-leaving');

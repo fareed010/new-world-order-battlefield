@@ -101,9 +101,9 @@ export default function TopBar({
                 role="switch"
                 aria-checked={!!room.listed}
                 // Polish loop 66: a fixed name; the state word flipped it ("Invite only, switch, off" = private).
-                aria-label="List in Matches"
+                aria-label="List in Battles"
                 onClick={() => lobbyActions.setListed(!room.listed)}
-                title={room.listed ? 'Listed in Matches: anyone can join' : 'Invite only: link or code needed'}
+                title={room.listed ? 'Listed in Battles: anyone can join' : 'Invite only: link or code needed'}
                 className={`hidden menu-word-small min-h-[44px] whitespace-nowrap px-2 md:block ${room.listed ? 'text-[var(--cta)]' : 'text-[#c3ccd6] hover:text-white'}`}
               >
                 <span aria-hidden>{room.listed ? 'Open to all' : 'Invite only'}</span>

@@ -110,7 +110,7 @@ export default function PlayHub() {
                 ? 'Reopen it with the same settings and code: your invite link works again.'
                 : awaiting === lostRoom.code
                   ? `Waiting for the host to reopen ${lostRoom.code}…`
-                  : 'Press Quick match, or ask your host for a new invite.'}
+                  : 'Press Quick battle, or ask your host for a new invite.'}
             </p>
           </div>
           <div className="flex gap-2">
@@ -178,7 +178,7 @@ export default function PlayHub() {
       <SquadStrip />
       <HomeLive />
       <Link href="/matches" className="menu-link self-start">
-        All matches and live battles
+        All open rooms and live battles
       </Link>
     </>
   );

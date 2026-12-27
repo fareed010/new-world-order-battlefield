@@ -251,7 +251,7 @@ for (let seats = 1; seats <= 4; seats++) {
   check(aiToDeploy({ ...l, matchId: 'QWERT' })[0]?.countryId === aiToDeploy({ ...l, matchId: 'QWERT' })[0]?.countryId, 'aiToDeploy is stable for one room');
   check(nations?.text === 'Need at least 2 nations (1 now)', `nations text: ${nations?.text}`);
   // Polish 18: the "All ready, but …" clause never changes a call sign's case.
-  check(nations?.clause === 'the match needs at least 2 nations (1 now)', `nations clause: ${nations?.clause}`);
+  check(nations?.clause === 'the battle needs at least 2 nations (1 now)', `nations clause: ${nations?.clause}`);
   const caps = lobby([player('me', { isHost: true }), player('VIPER-7', { countryId: 'usa', slot: 0, order: 0, connected: false, name: 'VIPER-7' })]);
   const offline = startBlockers(caps, caps.players[0]).find((b) => b.id === 'offline-VIPER-7');
   check(!!offline && (offline.clause ?? offline.text) === 'VIPER-7 is offline', `offline clause keeps the call sign: ${offline?.clause ?? offline?.text}`);
@@ -402,7 +402,7 @@ for (let seats = 1; seats <= 4; seats++) {
   check(!/can change/i.test(blocDisclaimer('locked')) && /locked/i.test(blocDisclaimer('locked')), `locked disclaimer: ${blocDisclaimer('locked')}`);
   check(!/alliance/i.test(blocDisclaimer('off')), `free-for-all disclaimer mentions no alliances: ${blocDisclaimer('off')}`);
   check(/can change alliances/.test(blocDisclaimer('blocs')) && /can change alliances/.test(blocDisclaimer('open')), 'blocs / open: Presidents can change alliances');
-  check(/can change alliances in a match/.test(blocDisclaimer(null)), 'no mode (nation primer): generic wording');
+  check(/can change alliances in a battle/.test(blocDisclaimer(null)), 'no mode (nation primer): generic wording');
   for (const d of ROOM_DIPLOMACY_SETTINGS) check(blocDisclaimer(d).startsWith('Starting alignment loosely based on present-day agreements; not a judgement.'), `${d}: neutral base text`);
 }
 

@@ -3611,7 +3611,7 @@ export function createRelay(options: RelayOptions): Relay {
     // Whoever has seen the end himself may go, and those who have too: one silent page does not keep them.
     const over = room.feed.finishedAt !== null;
     const mayGo = over || (room.lobby.settings.theatre !== null && sawEnd(room, seatId));
-    if (room.lobby.phase !== 'in_game' || !mayGo) return fail(client.ws, 'WRONG_PHASE', 'Regroup after the match ends', 'REGROUP');
+    if (room.lobby.phase !== 'in_game' || !mayGo) return fail(client.ws, 'WRONG_PHASE', 'Regroup after the battle ends', 'REGROUP');
     const me = room.lobby.players.find((p) => p.id === seatId);
     const name = me?.name ?? 'Commander';
     const existing = room.regroupCode === null ? undefined : rooms.get(room.regroupCode);
@@ -3683,7 +3683,7 @@ export function createRelay(options: RelayOptions): Relay {
         if (client.room === room) return broadcastLobby(room);
         if (runningCrisis(room) && !isKicked(room, client) && joinRunning(room, client, sanitizeName(msg.name), wishOf(msg))) return;
         if (runningCrisis(room) && isKicked(room, client)) return fail(ws, 'KICKED', 'You were removed from this room');
-        if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Match already started');
+        if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Battle already started');
         if (isKicked(room, client)) return fail(ws, 'KICKED', 'The host removed you from this room');
         if (room.lobby.players.length >= room.lobby.settings.maxPlayers || !hasJoinableSeat(room)) return fail(ws, 'ROOM_FULL', 'Room is full');
         return admit(room, client, sanitizeName(msg.name), wishOf(msg));
@@ -3693,7 +3693,7 @@ export function createRelay(options: RelayOptions): Relay {
         // Not a lobby mutation: its own bucket, and no room needed.
         if (msg.protocolVersion !== PROTOCOL_VERSION)
           return fail(ws, 'PROTOCOL_MISMATCH', `Server speaks protocol v${PROTOCOL_VERSION}`);
-        if (!takeListToken(client)) return fail(ws, 'RATE_LIMITED', 'Slow down: too many match list requests');
+        if (!takeListToken(client)) return fail(ws, 'RATE_LIMITED', 'Slow down: too many battle list requests');
         // Every room on this relay runs SIM_CONTENT_HASH: another build sees no compatible rooms.
         const matches = matchesContentHash(msg.contentHash) ? listMatches() : [];
         return send(ws, { type: 'MATCH_LIST', serverTime: Date.now(), matches });
@@ -3845,7 +3845,7 @@ export function createRelay(options: RelayOptions): Relay {
 
       case 'MAP_PING': {
         // Render-only (design (c)): forwarded like chat, never part of a TICK.
-        if (room.lobby.phase !== 'in_game') return fail(ws, 'WRONG_PHASE', 'Map pings are for running matches');
+        if (room.lobby.phase !== 'in_game') return fail(ws, 'WRONG_PHASE', 'Map pings are for running battles');
         const { x, y } = msg;
         const inRange = (v: unknown): v is number => isWhole(v) && v >= 0 && v <= MAP_PING_MAX_COORD;
         if (!inRange(x) || !inRange(y)) return fail(ws, 'BAD_MESSAGE', `MAP_PING needs integer x, y in 0..${MAP_PING_MAX_COORD}`);
@@ -3864,7 +3864,7 @@ export function createRelay(options: RelayOptions): Relay {
 
       case 'UPDATE_SETTINGS': {
         if (room.lobby.hostId !== client.id) return fail(ws, 'NOT_HOST', 'Only the host can change settings');
-        if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Match already started');
+        if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Battle already started');
         const { listed, theatre } = fieldsOf<'listed' | 'theatre'>(msg.settings);
         if (listed !== undefined && typeof listed !== 'boolean') return fail(ws, 'BAD_MESSAGE', 'listed must be a boolean');
         if (theatre !== undefined && theatre !== room.lobby.settings.theatre) return fail(ws, 'BAD_MESSAGE', 'A room keeps the kind it was made with');
@@ -3961,7 +3961,7 @@ export function createRelay(options: RelayOptions): Relay {
       }
 
       case 'CLAIM_ROLES': {
-        if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Roles are fixed once the match starts');
+        if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Roles are fixed once the battle starts');
         if (me.ready) return fail(ws, 'WRONG_PHASE', 'Un-ready before claiming roles');
         if (me.countryId === null) return fail(ws, 'NOT_READY', 'Join a nation first');
         const roles: unknown = msg.roles;
@@ -3982,7 +3982,7 @@ export function createRelay(options: RelayOptions): Relay {
       }
 
       case 'LOCK_NATION': {
-        if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Match already started');
+        if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Battle already started');
         if (crisisOf(room)) return fail(ws, 'BAD_MESSAGE', 'The sides of a crisis stay open');
         if (me.countryId === null) return fail(ws, 'NOT_READY', 'Join a nation first');
         if (nationSeats(room, me.countryId)[0]?.id !== me.id)
@@ -3994,7 +3994,7 @@ export function createRelay(options: RelayOptions): Relay {
       }
 
       case 'SELECT_PARTNER': {
-        if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Partners are fixed once the match starts');
+        if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Partners are fixed once the battle starts');
         if (me.ready) return fail(ws, 'WRONG_PHASE', 'Un-ready before picking a partner');
         if (me.countryId === null) return fail(ws, 'NOT_READY', 'Join a nation first');
         if ((me.roles & ROLE_PRESIDENT) === 0) return fail(ws, 'FORBIDDEN_ROLE', "Only the nation's President picks its partner");
@@ -4014,7 +4014,7 @@ export function createRelay(options: RelayOptions): Relay {
       case 'KICK': {
         if (runningCrisis(room)) return voteOut(room, client, msg.seat);
         if (room.lobby.hostId !== client.id) return fail(ws, 'NOT_HOST', 'Only the host can remove seats');
-        if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Match already started');
+        if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Battle already started');
         // A seat inside its waiting-room grace has no connection: it is removed now and may not come back.
         if (typeof msg.seat === 'string' && msg.seat !== client.id && room.away.has(msg.seat)) {
           // Its address is banned too (polish loop 30: the reloaded tab's JOIN_ROOM on a new id got
@@ -4037,7 +4037,7 @@ export function createRelay(options: RelayOptions): Relay {
 
       case 'REORDER_SLOTS': {
         if (room.lobby.hostId !== client.id) return fail(ws, 'NOT_HOST', 'Only the host can reorder slots');
-        if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Match already started');
+        if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Battle already started');
         if (crisisOf(room)) return fail(ws, 'BAD_MESSAGE', 'The sides of a crisis have fixed places');
         const nations = nationSlots(room);
         const order: unknown = msg.order;
@@ -4063,7 +4063,7 @@ export function createRelay(options: RelayOptions): Relay {
       }
 
       case 'SET_READY': {
-        if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Match already started');
+        if (room.lobby.phase !== 'waiting') return fail(ws, 'WRONG_PHASE', 'Battle already started');
         if (msg.ready && !me.countryId) return fail(ws, 'NOT_READY', 'Lock in a country first');
         me.ready = msg.ready === true;
         broadcastLobby(room);
@@ -4071,7 +4071,7 @@ export function createRelay(options: RelayOptions): Relay {
       }
 
       case 'SUBMIT_COMMANDS': {
-        if (room.lobby.phase !== 'in_game') return fail(ws, 'WRONG_PHASE', 'Match not running');
+        if (room.lobby.phase !== 'in_game') return fail(ws, 'WRONG_PHASE', 'Battle not running');
         const sentTick = msg.tick;
         if (!isWhole(sentTick) || !Array.isArray(msg.commands))
           return fail(ws, 'BAD_MESSAGE', 'SUBMIT_COMMANDS needs integer tick and commands[]');

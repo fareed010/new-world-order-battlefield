@@ -63,7 +63,7 @@ function safeDecode(s: string): string {
 
 export default function PlayClient() {
   // The relay socket and sessionStorage exist only in the browser.
-  use(browser('The match is driven by a browser WebSocket and sessionStorage.'));
+  use(browser('The battle is driven by a browser WebSocket and sessionStorage.'));
 
   const params = useParams<{ matchId: string }>();
   const search = useSearchParams();
@@ -195,7 +195,7 @@ export default function PlayClient() {
       return (
         <Screen kicker="Seat in use" title="Playing in another tab" tone="warn" newBattle={false}>
           <p>
-            Match <b className="text-[var(--text-strong)]">{matchId || '—'}</b> is live in another tab or window of this browser.
+            Battle <b className="text-[var(--text-strong)]">{matchId || '—'}</b> is live in another tab or window of this browser.
             Switch to that tab to keep playing; you can close this one (it leaves your seat alone). Closed that tab instead? This one
             takes your seat back within a few seconds.
           </p>
@@ -210,9 +210,9 @@ export default function PlayClient() {
     }
     if (snap.leftMatchId === matchId && !snap.lastError) {
       return (
-        <Screen kicker="Seat released" title="You left this match" tone="warn">
+        <Screen kicker="Seat released" title="You left this battle" tone="warn">
           <p>
-            You left match <b className="text-[var(--text-strong)]">{matchId || '—'}</b>. Your seat was released; start or join a new
+            You left battle <b className="text-[var(--text-strong)]">{matchId || '—'}</b>. Your seat was released; start or join a new
             battle from HQ.
           </p>
         </Screen>
@@ -248,7 +248,7 @@ export default function PlayClient() {
             >
               {seatLink ? (
                 <p>
-                  Match <b className="text-[var(--text-strong)]">{matchId || '—'}</b> was played in another tab, and only
+                  Battle <b className="text-[var(--text-strong)]">{matchId || '—'}</b> was played in another tab, and only
                   that tab can take its seat back. If that tab froze or closed for too long, your seat was released and the battle
                   went on without you; it may be over by now. Start a new battle, or ask your squad for their invite link
                   or room code to regroup.
@@ -257,7 +257,7 @@ export default function PlayClient() {
                 <p>
                   {printableMatchId(matchId) ? (
                     <>
-                      Match <b className="text-[var(--text-strong)]">{printableMatchId(matchId)}</b> is not running in this tab.
+                      Battle <b className="text-[var(--text-strong)]">{printableMatchId(matchId)}</b> is not running in this tab.
                     </>
                   ) : (
                     // Playtest 12: /play/%00 printed 'Match   is not running' with an empty name.
@@ -281,7 +281,7 @@ export default function PlayClient() {
       return (
         <Screen kicker="Seat released" title="You were removed" tone="warn">
           <p>
-            {removedWhy(snap.lastError.removedBy)} A bot took your chair in match <b className="text-[var(--text-strong)]">{matchId || '—'}</b>; start or
+            {removedWhy(snap.lastError.removedBy)} A bot took your chair in battle <b className="text-[var(--text-strong)]">{matchId || '—'}</b>; start or
             join another battle.
           </p>
         </Screen>
@@ -309,17 +309,17 @@ export default function PlayClient() {
         <p>
           {elsewhere ? (
             <>
-              Your seat in match <b className="text-[var(--text-strong)]">{matchId || '—'}</b> is still connected in another tab
+              Your seat in battle <b className="text-[var(--text-strong)]">{matchId || '—'}</b> is still connected in another tab
               or window. Carry on there, or close it: this tab then takes the seat back within a few seconds.
             </>
           ) : gaveUp ? (
             <>
-              HQ did not answer in time, so your seat in match <b className="text-[var(--text-strong)]">{matchId || '—'}</b> was
+              HQ did not answer in time, so your seat in battle <b className="text-[var(--text-strong)]">{matchId || '—'}</b> was
               released and the battle went on without you. Start a new battle, or ask your squad for their invite link or room code.
             </>
           ) : (
             <>
-              There is no live connection to match <b className="text-[var(--text-strong)]">{matchId || '—'}</b>. A dropped link or
+              There is no live connection to battle <b className="text-[var(--text-strong)]">{matchId || '—'}</b>. A dropped link or
               a page reload reconnects on its own for up to {RESUME_WINDOW} while the battle goes on; after that the seat is released.
             </>
           )}
@@ -330,8 +330,8 @@ export default function PlayClient() {
 
   if (seedHint !== null && Number(seedHint) !== live.matchSeed) {
     return (
-      <Screen kicker="Link out of date" title="Match mismatch" tone="warn">
-        <p>The link&apos;s seed does not match the running match. Go back to HQ and open the battle from your room.</p>
+      <Screen kicker="Link out of date" title="Wrong battle" tone="warn">
+        <p>The link&apos;s seed does not match the running battle. Go back to HQ and open the battle from your room.</p>
       </Screen>
     );
   }
@@ -341,8 +341,8 @@ export default function PlayClient() {
   const nationId = nationOfSeat(live, playerId);
   if (!live.players.some((p) => p.id === nationId)) {
     return (
-      <Screen kicker="Multiplayer" title="Not in this match" tone="warn">
-        <p>This connection is not one of the players in match {live.matchId}.</p>
+      <Screen kicker="Multiplayer" title="Not in this battle" tone="warn">
+        <p>This connection is not one of the players in battle {live.matchId}.</p>
       </Screen>
     );
   }
@@ -416,7 +416,7 @@ function RejoinRefused({ matchId, error, endedAway, seen }: { matchId: string; e
       }
     >
       <p>
-        Match <b className="text-[var(--text-strong)]">{matchId || '—'}</b>: {copy.body}
+        Battle <b className="text-[var(--text-strong)]">{matchId || '—'}</b>: {copy.body}
       </p>
     </Screen>
   );

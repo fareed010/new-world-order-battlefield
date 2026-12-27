@@ -118,8 +118,8 @@ function Gameplay() {
     <div className="menu-options">
       <Toggle id="pref-field-orders" label="Field orders" note="What to build first, step by step in battle" value={fieldOrdersOn(orders, newcomer)} onChange={(v) => fieldOrders.set(v)} />
       <Toggle id="pref-damage-numbers" label="Damage numbers" note="They rise from what the unit you drive hits" value={numbers} onChange={(v) => damageNumbers.set(v)} />
-      <Toggle id="pref-autoready" label="Ready at once" note="In a quick match" value={prefs.autoReadyQuickPlay} onChange={(v) => saveProfile({ prefs: { autoReadyQuickPlay: v } })} />
-      <Toggle id="pref-autodeploy" label="AI when nobody comes" note="A quick match starts against the AI after 55 seconds" value={prefs.autoDeployAlone} onChange={(v) => saveProfile({ prefs: { autoDeployAlone: v } })} />
+      <Toggle id="pref-autoready" label="Ready at once" note="In a quick battle" value={prefs.autoReadyQuickPlay} onChange={(v) => saveProfile({ prefs: { autoReadyQuickPlay: v } })} />
+      <Toggle id="pref-autodeploy" label="AI when nobody comes" note="A quick battle starts against the AI after 55 seconds" value={prefs.autoDeployAlone} onChange={(v) => saveProfile({ prefs: { autoDeployAlone: v } })} />
     </div>
   );
 }
@@ -196,7 +196,7 @@ function Commander() {
 
 type Danger = 'history' | 'contacts' | 'all' | null;
 const DANGER_COPY: Record<Exclude<Danger, null>, { title: string; body: string; label: string }> = {
-  history: { title: 'Clear your match history?', body: 'Your service record, driver rank and medals start again from zero.', label: 'Clear history' },
+  history: { title: 'Clear your battle history?', body: 'Your service record, driver rank and medals start again from zero.', label: 'Clear history' },
   contacts: { title: 'Clear your contacts?', body: 'Recent and pinned call signs are forgotten.', label: 'Clear contacts' },
   all: { title: 'Reset everything?', body: 'History, contacts, the campaign and your profile are removed. You get a new call sign.', label: 'Reset everything' },
 };

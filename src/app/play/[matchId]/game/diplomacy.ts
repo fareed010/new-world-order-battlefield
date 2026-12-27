@@ -28,7 +28,7 @@ export function secondsOf(ticks: number): number {
 export function proposeReason(sim: Simulation, fromId: PlayerId, toId: PlayerId, block: DiplomacyBlock): string {
   switch (block) {
     case 'locked':
-      return 'Alliances are locked for this match';
+      return 'Alliances are locked for this battle';
     case 'unknown':
       return 'Unknown nation';
     case 'self':
@@ -79,7 +79,7 @@ export function proposeReason(sim: Simulation, fromId: PlayerId, toId: PlayerId,
 export function leaveReason(sim: Simulation, nationId: PlayerId, block: LeaveBlock): string {
   switch (block) {
     case 'locked':
-      return 'Alliances are locked for this match';
+      return 'Alliances are locked for this battle';
     case 'defeated':
       return 'Eliminated';
     case 'solo':
@@ -611,7 +611,7 @@ export function diplomacyEvents(
     out.push({
       kind: 'seat_left',
       key: `dip-seat-${s.id}`,
-      title: `${s.name} left the match`,
+      title: `${s.name} left the battle`,
       body: p.roles === 0 ? undefined : heir ? `${titlesOf(p.roles)} passed to ${heir.id === localSeatId ? 'you' : heir.name}.` : `${titlesOf(p.roles)} is vacant.`,
       tone: 'warning',
     });

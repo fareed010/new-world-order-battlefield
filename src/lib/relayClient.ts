@@ -1596,7 +1596,7 @@ export class RelayClient {
             lastError: {
               type: 'ERROR',
               code: 'VERSION_MISMATCH',
-              message: 'This match uses different game data than your client; reload to update',
+              message: 'This battle uses different game data than your client; reload to update',
             },
           });
           return;

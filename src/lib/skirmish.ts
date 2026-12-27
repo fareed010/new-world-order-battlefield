@@ -50,8 +50,8 @@ export function isSkirmishMode(v: unknown): v is SkirmishMode {
 
 /** Mode cards (setup screen), in display order. 'ffa' is the newcomer default. */
 export const SKIRMISH_MODES: ReadonlyArray<{ id: SkirmishMode; label: string; hint: string; diplomacy: DiplomacyMode | null }> = [
-  { id: 'ffa', label: 'Free-for-all', hint: 'Every nation for itself. No alliances. The classic skirmish.', diplomacy: null },
-  { id: 'open', label: 'Open diplomacy', hint: 'Everyone starts alone. Propose alliances in the match; AIs court their bloc mates.', diplomacy: 'open' },
+  { id: 'ffa', label: 'Free-for-all', hint: 'Every nation for itself. No alliances.', diplomacy: null },
+  { id: 'open', label: 'Open diplomacy', hint: 'Everyone starts alone. Propose alliances in the battle; AIs court their bloc mates.', diplomacy: 'open' },
   { id: 'balanced', label: 'Balanced blocs', hint: 'Start in your bloc with even sides; extra bloc members start alone.', diplomacy: 'blocs' },
   { id: 'blocs', label: 'Starting blocs', hint: 'Start allied with your real-world bloc, even if the sides are uneven. Alliances can change.', diplomacy: 'blocs' },
   { id: 'locked', label: 'Locked blocs', hint: 'Start in your bloc; alliances can never change.', diplomacy: 'locked' },

@@ -40,7 +40,7 @@ export interface MapCatalogEntry {
 
 /** The maps to choose from. Those of World Crisis are in THEATRE_MAP_CATALOG. */
 export const MAP_CATALOG: readonly (MapCatalogEntry & { id: BattlefieldId })[] = Object.freeze([
-  { id: RANDOM_MAP_ID, name: 'Random map', maxPlayers: 8, width: 64, height: 64, blurb: 'A new field every match: rocks, ponds and ore in the middle.' },
+  { id: RANDOM_MAP_ID, name: 'Random map', maxPlayers: 8, width: 64, height: 64, blurb: 'A new field every battle: rocks, ponds and ore in the middle.' },
   { id: 'aus', name: 'Australia', maxPlayers: 4, width: 128, height: 128, blurb: 'Vast outback, long coastlines, ore far apart.' },
   { id: 'jpn', name: 'Japan', maxPlayers: 4, width: 128, height: 128, blurb: 'Narrow island chain, tight fronts and beaches.' },
   { id: 'deu', name: 'Germany', maxPlayers: 4, width: 128, height: 128, blurb: 'Compact heartland split by river fords.' },

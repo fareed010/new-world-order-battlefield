@@ -105,3 +105,6 @@ Prompt: behind the defeat report the winner's emblem is cut off and looks like g
 
 ### 238 Any key, at any time
 Prompt: "Press any key" stands there before the page listens: on a slowed machine five of five early presses are lost. The first script keeps them: none of 15.
+
+### 183 A battle is a battle
+Prompt: the menu says "Custom battle", the way out "Leave skirmish", the report "Skirmish left", the lobby "match". Everything a player reads says battle, and a lint rule refuses the other words: 18 on the old files.

@@ -22,5 +22,37 @@ const knownEntities = {
   }),
 };
 
-const plugin = { rules: { "known-entities": knownEntities } };
+/** What a player reads. One battle was called skirmish, match, battle and custom battle, sometimes on one screen. */
+const WORDS = [
+  { wrong: /\bskirmish(es)?\b/i, use: "'battle' (or 'custom battle' for the page where one is set up)" },
+  { wrong: /\b(a|the|this|that|your|every|quick|online|leave|running) match(es)?\b(?! (the|this|your|its|of)\b)|^\s*match(es)? (over|is|was|already|not|length|chat)\b|^Matches$/i, use: "'battle'" },
+];
+/** An address, a class, a key or a name in the code, not words: it has no space and no capital first. */
+const isCode = (text) => !/\s/.test(text.trim()) && !/^\s*[A-Z][a-z]/.test(text);
+
+const playerWords = {
+  meta: { type: "problem", schema: [], messages: { word: "A player reads this: say {{use}}, not '{{found}}'." } },
+  create(context) {
+    /** `'skirmish'` alone is a mode in the code, unless it is put into a sentence: `Ends this ${war ? 'war' : 'skirmish'}`. */
+    const inSentence = (node) => {
+      let at = node.parent;
+      while (at?.type === "ConditionalExpression" || at?.type === "LogicalExpression") at = at.parent;
+      return at?.type === "TemplateLiteral" && at.quasis.some((q) => /\s/.test(q.value.cooked ?? ""));
+    };
+    const read = (node, text) => {
+      if (isCode(text) && !inSentence(node)) return;
+      for (const { wrong, use } of WORDS) {
+        const found = wrong.exec(text)?.[0].trim();
+        if (found) context.report({ node, messageId: "word", data: { use, found } });
+      }
+    };
+    return {
+      JSXText: (node) => read(node, node.value),
+      Literal: (node) => typeof node.value === "string" && node.parent.type !== "ImportDeclaration" && read(node, node.value),
+      TemplateElement: (node) => read(node, node.value.cooked ?? ""),
+    };
+  },
+};
+
+const plugin = { rules: { "known-entities": knownEntities, "player-words": playerWords } };
 export default plugin;

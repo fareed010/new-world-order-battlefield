@@ -121,8 +121,8 @@ function InviteBody({ lobby, self, initial }: { lobby: LobbyState; self: LobbyPl
           {needsAi && (
             <p className="text-[13px] text-[var(--text-muted)]">
               {isHost
-                ? `A match needs two nations, so a ${aiDifficultyLabel(defaultVsAiDifficulty(loadHistory()))} AI opponent joins when your friend does.`
-                : 'A match needs two nations: ask the host to add an AI opponent.'}
+                ? `A battle needs two nations, so a ${aiDifficultyLabel(defaultVsAiDifficulty(loadHistory()))} AI opponent joins when your friend does.`
+                : 'A battle needs two nations: ask the host to add an AI opponent.'}
             </p>
           )}
           <p className="flex items-baseline gap-3 text-[14px] text-[var(--text)]">

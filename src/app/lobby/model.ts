@@ -225,7 +225,7 @@ export const JOIN_REASON_COPY: Record<Exclude<BlockReason, 'MINE'>, (cap: number
   AI_CONTROLLED: () => 'Controlled by AI',
   NO_SPAWN: () => 'Map has no spawn left',
   NOT_PLAYABLE: () => 'Not available yet',
-  ROOM_STARTING: () => 'The match is starting',
+  ROOM_STARTING: () => 'The battle is starting',
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -551,7 +551,7 @@ export function startBlockers(lobby: LobbyState, self: LobbyPlayer | null): Bloc
     out.push({
       id: 'nations',
       text: `Need at least ${min} nations (${have} now)`,
-      clause: `the match needs at least ${min} nations (${have} now)`,
+      clause: `the battle needs at least ${min} nations (${have} now)`,
       // With others in the room it cannot deploy at once: a new AI nation asks everyone to ready up again.
       fix: isHost
         ? lobby.players.length > 1
@@ -906,9 +906,9 @@ const BLOC_DISCLAIMER_BASE = 'Starting alignment loosely based on present-day ag
  * nation primer): the generic "in a match" wording.
  */
 export function blocDisclaimer(diplomacy: RoomDiplomacy | null): string {
-  if (diplomacy === null) return `${BLOC_DISCLAIMER_BASE} Presidents can change alliances in a match.`;
-  if (diplomacy === 'locked') return `${BLOC_DISCLAIMER_BASE} Alliances are locked for this match.`;
-  if (diplomacy === 'blocs' || diplomacy === 'open') return `${BLOC_DISCLAIMER_BASE} Presidents can change alliances in the match.`;
+  if (diplomacy === null) return `${BLOC_DISCLAIMER_BASE} Presidents can change alliances in a battle.`;
+  if (diplomacy === 'locked') return `${BLOC_DISCLAIMER_BASE} Alliances are locked for this battle.`;
+  if (diplomacy === 'blocs' || diplomacy === 'open') return `${BLOC_DISCLAIMER_BASE} Presidents can change alliances in the battle.`;
   return BLOC_DISCLAIMER_BASE;
 }
 

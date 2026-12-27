@@ -6,7 +6,7 @@ can take the wheel of any of your units. This guide describes the game
 as it plays today. Numbers come from the game's data (`src/config`, `src/engine/constants.ts`), and
 `npm run test:relay` checks that this guide still matches them (`scripts/checkDocs.ts`).
 
-## 1. Getting into a match
+## 1. Getting into a battle
 
 - **The main menu** opens on your nation's forward base. **PLAY** starts a battle at once, and the line under it says
   which. Every other page lies over the same scene. Mouse, touch, arrow keys with Enter and Esc, or a gamepad all work.
@@ -18,7 +18,7 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
   in the panel. Until you pick another it is your nation's homeland. The panel shows terrain, climate and rivals.
 - **PLAY** (or press P): one press into an offline battle there, your nation against one AI nation, a different one after each
   battle. On World War you face the other four. The AI starts at Recruit.
-- **Quick match** (**Multiplayer**): online. It finds an open room or starts one and takes you to the
+- **Quick battle** (**Multiplayer**): online. It finds an open room or starts one and takes you to the
   room with your nation. If another commander already leads that nation you get the next free one.
 - **Custom battle**: pick the nation, the map, the weather and how strong the
   opponents are. Alliances, more AI nations and partner nations unfold below. It remembers your last setup.
@@ -32,20 +32,20 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
   invite, choose **Same team** (friends join your nation and share its roles; an AI opponent joins with them if
   there is no other nation yet) or **Versus** (they lead their own nation). Friends who type the code lead their own nation.
   The code stands large at the top of the room. The host can open the room to everyone in Multiplayer.
-- In a room you see your nation with its four roles, the other nations and the chat. Press **Ready up**; the match
+- In a room you see your nation with its four roles, the other nations and the chat. Press **Ready up**; the battle
   starts when everyone is ready and enough nations have joined (AI nations count). If something changes after you
   were ready, the room says what and the button reads **Ready again**.
 - Reloading the page or losing the connection is not fatal: you can rejoin your seat for about 15 s
   ("Reconnecting to your battle…"). If a teammate is still playing, the battle then goes on without you
   but your seat is kept for another 45 s, so a sleeping laptop can still come back. Choosing **Leave** in
-  a match surrenders your seat. (In World Crisis bots take over instead: section 8.)
+  a battle surrenders your seat. (In World Crisis bots take over instead: section 8.)
 - If another commander stops responding, the battle waits for them. After 10 s a **Continue without them**
   button appears on the waiting banner: the battle goes on at once, and they can still rejoin their seat for a while.
 
 ### Your first ten minutes
 
 1. **Start.** Press **PLAY**. The camera comes down from space to your base. The line at the top says what wins the
-   match and where the enemy headquarters is.
+   battle and where the enemy headquarters is.
 2. **Follow Field orders** (bottom left). It names one building at a time: Power Plant, Ore Refinery, Barracks, Gun Turret,
    War Factory. Press its **Build** button and it goes up on a good spot. To pick the ground yourself, use its build card:
    a red outline means it cannot stand there.
@@ -79,7 +79,7 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
 | Third person | **V**, or zoom in on a selected unit | Drive a unit from over its shoulder |
 | First person | **V** again, or zoom in once more | See through its eyes; **V** goes back over its shoulder, **Esc** to the command view |
 
-**Graphics** (in **Menu** during a match): Auto, High, Med, Low or 2D. Auto suits most machines and draws less when frames come
+**Graphics** (in **Menu** during a battle): Auto, High, Med, Low or 2D. Auto suits most machines and draws less when frames come
 slowly. 2D is the flat map; it has no globe and no driving. The game uses it by itself in a browser without WebGL2.
 
 ## 2. Nations
@@ -115,7 +115,7 @@ harvesters and artillery.
   Resource Partnership (Australia, ore yield +8%) are open to the Atlantic–Pacific bloc; Riverine Logistics
   (Brazil, naval cost -10% and speed +10%) and Domestic Supply Chains (structure cost -5%, the default) are open
   to everyone. Several nations may pick the same partner.
-- **Partner nation** (skirmish alliance modes): "+ Partner nation" adds one of them as a whole AI nation with
+- **Partner nation** (custom battles with alliances): "+ Partner nation" adds one of them as a whole AI nation with
   its own traits. It joins the side with fewer nations.
 
 **Support powers** need a structure and recharge on a timer: Recon Drone (Radar Dome; reveals a wide area for
@@ -151,7 +151,7 @@ treasury and one army, and split four roles:
   have claimed nothing, you may claim at most your share (4 divided by the seats in the nation, rounded up). "Mining
   Command alone is a light role."
 - Controls you cannot use stay visible but dimmed, with "Held by <name> (<role>)".
-- In the match the President can **Assign role** to a teammate. Any teammate can **Claim vacant role** when its
+- In the battle the President can **Assign role** to a teammate. Any teammate can **Claim vacant role** when its
   holder has left or has given no order for 3 min.
 - When a commander leaves, their roles pass to the next teammate. A nation with nobody left is defeated
   1 min later (at once if every remaining manned nation is already allied, or when the last commander
@@ -159,7 +159,7 @@ treasury and one army, and split four roles:
 
 ## 4. Diplomacy and alliances
 
-Alliances exist only in the alliance modes (online setting "Alliances", skirmish "Alliances" cards). Press
+Alliances exist only in the alliance modes (online setting "Alliances", "Alliances" cards of a custom battle). Press
 **B** to open Players: it shows your alliance, every nation and what you can do about each. Only the President
 acts; others see the same drawer and can send the President a suggestion, which arrives in chat with an
 **Open Players** button.
@@ -173,7 +173,7 @@ acts; others see the same drawer and can send the President a suggestion, which 
 - **Cancel** your own offer (10 s cooldown before you can offer the same nation again). A decline, or a
   **Veto** by any member of either alliance, blocks the pair for 1 min.
 - Alliances grow one nation at a time (two alliances never merge), up to half the nations, rounded up
-  (2 of 3 or 4, 3 of 5). At least one nation must always stay outside any alliance, so a match is never won by
+  (2 of 3 or 4, 3 of 5). At least one nation must always stay outside any alliance, so a battle is never won by
   signing a treaty.
 - **Leave** an alliance after at least 1 min in it: press and hold the button (with a keyboard, press it twice).
   This cannot be undone. You leave after a 30 s notice, counted down on screen for both sides. During the notice shared
@@ -188,15 +188,15 @@ acts; others see the same drawer and can send the President a suggestion, which 
 
 ### Alliance modes
 
-| Skirmish mode | Online setting | What happens |
+| Custom battle | Online setting | What happens |
 |---|---|---|
-| Free-for-all | Free-for-all | Every nation for itself. No alliances. The classic skirmish. The default. |
-| Open diplomacy | Open diplomacy | Everyone starts alone. Propose alliances in the match; AIs court their bloc mates. |
-| Balanced blocs | (skirmish only) | Start in your bloc with even sides; extra bloc members start alone. |
+| Free-for-all | Free-for-all | Every nation for itself. No alliances. The default. |
+| Open diplomacy | Open diplomacy | Everyone starts alone. Propose alliances in the battle; AIs court their bloc mates. |
+| Balanced blocs | (custom battle only) | Start in your bloc with even sides; extra bloc members start alone. |
 | Starting blocs | Starting blocs | Start allied with your real-world bloc, even if the sides are uneven. Alliances can change. |
 | Locked blocs | Locked blocs | Start in your bloc; alliances can never change. |
 
-In skirmish, Starting blocs and Locked blocs are greyed out when there are more nations than the map has
+In a custom battle, Starting blocs and Locked blocs are greyed out when there are more nations than the map has
 spawns, and play as Balanced blocs.
 
 ## 5. AI difficulties
@@ -236,12 +236,12 @@ An AI on your side helps defend allied bases near its own and sends its waves at
 
 ## 6. Maps
 
-The host (or your skirmish setup) picks the theatre. A map needs one spawn per nation, AI nations included.
+The host (or you, in a custom battle) picks the theatre. A map needs one spawn per nation, AI nations included.
 World Crisis has a map of its own, the Gulf from Iraq to Pakistan.
 
 | Map | Size | Spawns | Character |
 |---|---|---|---|
-| Random map (random) | 64×64 | 8 | Rocks, ponds and central ore; new every match. |
+| Random map (random) | 64×64 | 8 | Rocks, ponds and central ore; new every battle. |
 | Australia | 128×128 | 4 | Vast outback, long coastlines, ore far apart. |
 | Japan | 128×128 | 4 | Narrow island chain, tight fronts and beaches. |
 | Germany | 128×128 | 4 | Compact heartland split by river fords. |
@@ -254,13 +254,13 @@ World Crisis has a map of its own, the Gulf from Iraq to Pakistan.
 | World War | 224×128 | 8 | The whole Earth. Nations start at home; armies cross at the real straits. |
 
 Two nations of equal strength win about equally often from either of the first two starting places. In an online room the first nation's side is drawn, and
-two rivals who meet again in a new room after the match change sides.
+two rivals who meet again in a new room after the battle change sides.
 
-A five-nation match needs World War, Russia, China, Iran or the random map. Every map has neutral tech buildings
+A five-nation battle needs World War, Russia, China, Iran or the random map. Every map has neutral tech buildings
 (Oil Derrick, Field Hospital, Radar Tower) that engineers capture, and Border Checkpoints that widen your
 territory while your ground units hold them.
 
-**Weather and time.** Every match has its own start hour and its own weather, which changes every five minutes or so:
+**Weather and time.** Every battle has its own start hour and its own weather, which changes every five minutes or so:
 clear, overcast, rain, snow or blown dust, as the country's climate allows. All players see the same. It changes the
 picture only, never speed, sight or damage. At night bases light their yards, vehicles drive with headlights, and flares
 go up over fighting you can see. The Low graphics setting leaves out the night lamps, puddles and lying snow.
@@ -276,7 +276,7 @@ on the battlefield, the minimap and the compass of a unit you drive:
 | Supply corridor | Be the only side inside the ring | $40 a second while you hold it |
 
 Do it from inside a unit and it pays half as much again, and a satellite is taken twice as fast. AI nations go for the same
-prizes. New skirmishes have these events; online the host can switch **Map events** off.
+prizes. New battles against the AI have these events; online the host can switch **Map events** off.
 
 ## 7. Winning and losing
 
@@ -289,15 +289,15 @@ prizes. New skirmishes have these events; online the host can switch **Map event
   harvester has lost its base too, even if a power plant still stands: the same 45 s run.
 - **A long war:** from minute 14 on every weapon does 15% more damage to buildings, and 15% more again each minute, up to
   150%. A message says so when it begins. It holds for every side: whoever wins a battle then can finish the war with it.
-- The match ends when every nation still alive is in one alliance. Every member of that alliance wins,
+- The battle ends when every nation still alive is in one alliance. Every member of that alliance wins,
   including members who were defeated earlier ("Allied victory"). A defeated member sees "Your nation has
-  fallen. Your alliance fights on." while the match continues.
-- If nobody is left, the match is a draw.
+  fallen. Your alliance fights on." while the battle continues.
+- If nobody is left, the battle is a draw.
 
 **Medals and driver rank.** The results card and your profile show what you have earned: twelve medals, a driver rank
 (Cadet to Ace) from the kills you make while driving, and mastery of each unit type (3, 10 and 25 driven kills). They
 come from what happened in your battles, never expire, change nothing in a battle, and stay on this device. Clearing
-the match history in Settings clears them too.
+the battle history in Settings clears them too.
 
 ## 8. World Crisis
 
@@ -386,7 +386,7 @@ What to expect: between bots both sides win about equally often and a war lasts 
 ## 9. Sound
 
 - Sound starts **muted**. The first key or click on the title screen turns it on, unless you choose **Start without sound**. After that use the
-  speaker button or **M** (in a match too). Your choice is saved.
+  speaker button or **M** (in a battle too). Your choice is saved.
 - In World Crisis the war is a far murmur on the War map and opens up as the camera comes down.
 - The mixer (speaker button or `/settings`) has Master, Music, Effects, Voice and Interface volumes. Defaults:
   master 80%, music 50%, effects 80%, voice 90%, interface 60%.
@@ -395,7 +395,7 @@ What to expect: between bots both sides win about equally often and a war lasts 
 
 ## 10. Controls
 
-Press **?** or **F1** in a match for the Controls card. It opens on the tab for what you are doing (Command, Build, Riding or Gamepad) with
+Press **?** or **F1** in a battle for the Controls card. It opens on the tab for what you are doing (Command, Build, Riding or Gamepad) with
 the dozen keys you need; **Every key** there lists the rest. Touch devices get their own gestures (see *Touch* below). On desktop the setting
 "Simple controls" (on for newcomers; switch it in `/settings` or on the card) lets a left-click give orders: on the
 ground it is an attack-move (armed units fight what they meet on the way), on an enemy an attack; a right-click on
@@ -431,8 +431,8 @@ browser has it (an iPhone does not). In Chrome and Edge a short Esc still belong
 | Space | Show the largest fight, whole (none: go to the latest alert) |
 | WASD / arrows | Pan the map |
 | Arrows / Enter (placing) | Move the outline of a building / build it there |
-| P | Pause (skirmish) |
-| [ / ] | Game speed (skirmish) |
+| P | Pause (against the AI) |
+| [ / ] | Game speed (against the AI) |
 | M | Mute sound |
 | C | Colours: team / you-ally-enemy |
 | Esc | Cancel; with nothing to cancel, the menu |
@@ -533,7 +533,7 @@ queue. **G** puts you in another of your units that is under fire. When yours is
 and what you destroyed; choose one of up to three to go on with
 (**1-3**); after 6.5 seconds the first one is taken for you. **Esc** goes back to the command view.
 
-Online matches add **Enter** (chat; Tab switches between nation, allies and all) and **Alt + click** (ping the
+Online battles add **Enter** (chat; Tab switches between nation, allies and all) and **Alt + click** (ping the
 map for your side).
 
 ### World Crisis
@@ -583,8 +583,8 @@ beside what it can do. The view buttons (**Globe**, **Cmd**, **3rd**, **1st**) s
 | Army | Select all combat units |
 | Base | Centre on your base |
 | Map | Open or close the minimap (needs a Radar Dome): tap or drag it to move the camera |
-| Pause | Pause / resume (skirmish) |
+| Pause | Pause / resume (against the AI) |
 | Chat / Ping | Online only: open the chat (tap the channel to switch); ping a spot for your side |
 | Build | Opens the build cards over the lower half of the screen (the right half when the phone is sideways), with **Repair** and **Sell**. It closes when you pick a structure, so you can see where to place it |
 | Move / Attack / Stop / Deploy | Orders for the selected units: move without fighting, attack-move, hold position, unpack an MCV |
-| Menu | Sound, all controls, game speed (skirmish), graphics, full screen, damage numbers, which thumb fires (left-handed: the stick, the build button and the fire button change sides) and leaving the match |
+| Menu | Sound, all controls, game speed (against the AI), graphics, full screen, damage numbers, which thumb fires (left-handed: the stick, the build button and the fire button change sides) and leaving the match |

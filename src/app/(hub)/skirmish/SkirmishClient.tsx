@@ -188,7 +188,7 @@ function AIRow({ label, value, choices, randomLabel, onChange, onRemove, badge, 
 /** Single-player setup: country, map and up to (map seats - 1) AI opponents. Runs fully offline. */
 export default function SkirmishClient() {
   // Defaults come from localStorage: render only in the browser.
-  use(browser('The skirmish setup reads the local profile.'));
+  use(browser('The battle setup reads the local profile.'));
   const router = useRouter();
   // ?country=<id> (the homepage nation cards) preselects a playable nation; a one-off's link (Daily
   // operation Customise, Change setup after one) also carries map, ai, partners and mode (polish loop 63).

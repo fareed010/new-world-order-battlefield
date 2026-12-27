@@ -56,8 +56,8 @@ export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['Space', 'Show the largest fight, whole (none: go to the latest alert)'],
   ['WASD / arrows', 'Pan the map'],
   ['Arrows / Enter (placing)', 'Move the outline of a building / build it there'],
-  ['P', 'Pause (skirmish)'],
-  ['[ / ]', 'Game speed (skirmish)'],
+  ['P', 'Pause (against the AI)'],
+  ['[ / ]', 'Game speed (against the AI)'],
   ['M', 'Mute sound'],
   ['C', 'Colours: team / you-ally-enemy'],
   ['Esc', 'Cancel; with nothing to cancel, the menu'],
@@ -360,7 +360,7 @@ export default function ControlsCard({
   const relabel = (rows: Rows) => rows.map(([k, v]) => [k === 'Q' ? armyKey : k, v] as const);
   const keys = relabel([...(crisis ? CRISIS_KEYS : []), ...KEYS.filter(([k]) => !crisis || !NOT_IN_CRISIS.test(k))].filter(([k]) => (pause || (k !== 'P' && k !== '[ / ]')) && (diplomacy || k !== 'B')));
   const field = (touch
-    ? [...TOUCH, ...(pause ? ([['Pause button', 'Pause / resume (skirmish)']] as const) : []), ...(comms ? COMMS_TOUCH : [])]
+    ? [...TOUCH, ...(pause ? ([['Pause button', 'Pause / resume (against the AI)']] as const) : []), ...(comms ? COMMS_TOUCH : [])]
     : [...byPlace(mouseRows(simple, mac)).field, ...byPlace(keys).field, ...(comms ? COMMS_KEYS : [])]).filter(([k]) => k !== 'Gamepad');
   const riding = [...byPlace(mouseRows(simple, mac)).riding, ...byPlace(keys).riding];
   const rest: Rows =

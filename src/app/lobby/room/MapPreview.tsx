@@ -123,7 +123,7 @@ export default function MapPreview({ mapId, markers, label }: { mapId: string; m
         </svg>
         <span className="lobby-word text-[var(--text-strong)]">Random map</span>
         <span className="max-w-[16rem] text-[13px] text-[var(--text-muted)]">
-          Terrain and spawns are generated from the match seed when the match starts.
+          Terrain and spawns are generated from the battle seed when the battle starts.
         </span>
       </div>
     );

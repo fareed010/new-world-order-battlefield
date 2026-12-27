@@ -7,12 +7,12 @@ import { cancelQuickPlay, isBusy, quickPlay, quickPlayStore } from '@/lib/quickP
 import LaunchButton from './LaunchButton';
 
 const LABEL = {
-  idle: 'Quick match',
+  idle: 'Quick battle',
   connecting: 'Contacting HQ…',
   searching: 'Finding a room…',
   joined: 'Deploying…',
-  offline: 'Quick match',
-  error: 'Quick match',
+  offline: 'Quick battle',
+  error: 'Quick battle',
 } as const;
 
 /** QUICK MATCH (docs/player-flows.md 7.1): into the best open room, for `nation` when it is known. A second press cancels. */

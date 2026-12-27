@@ -1580,7 +1580,7 @@ export class GameController {
   /** "Held by <name> (<title>)" for the roles in `mask`. */
   private heldByText(mask: RoleMask): string {
     // A defeated nation (or a finished match) holds no roles any more: say why plainly, not in role jargon.
-    if (this.sim.state.phase !== 'running') return 'Match over';
+    if (this.sim.state.phase !== 'running') return 'Battle over';
     if (this.sim.findPlayer(this.localNationId)?.defeated) return 'Defeated';
     return heldBy(this.sim, this.localSeatId, mask) ?? 'Not permitted';
   }
@@ -5307,7 +5307,7 @@ export class GameController {
     if (!ev.metaKey && (printedBracket || physicalBracket)) {
       const dir: -1 | 1 = (printedBracket ? ev.key === '[' : ev.code === 'BracketLeft') ? -1 : 1;
       if (this.offline) this.stepSpeed(dir);
-      else this.notice('Online matches always run at normal speed');
+      else this.notice('Online battles always run at normal speed');
       ev.preventDefault();
       return;
     }
@@ -5401,7 +5401,7 @@ export class GameController {
     } else if (k === 'p' || k === 'Pause') {
       if (this.canPause) this.togglePause();
       else if (this.offline) return;
-      else this.notice('Online matches cannot be paused');
+      else this.notice('Online battles cannot be paused');
       ev.preventDefault();
     } else if (k === 'g') {
       // Attack-move: armed units engage what they meet on the way to the clicked spot.
@@ -7951,7 +7951,7 @@ export class GameController {
         if (e.ownerId === me.id && e.kind === 'structure' && e.complete && e.hp > 0) ownedByType.set(e.typeId, (ownedByType.get(e.typeId) ?? 0) + 1);
     // After the result nothing can be built (the world keeps running behind the results card).
     const over = st.phase === 'finished';
-    const outReason = over ? 'Match over' : me?.defeated ? 'Defeated' : null;
+    const outReason = over ? 'Battle over' : me?.defeated ? 'Defeated' : null;
     const structures: HudStructureButton[] = me
       ? sim.getBuildableStructures(me.id).map(({ def, available, reason }) => {
           let best: number | null = null;

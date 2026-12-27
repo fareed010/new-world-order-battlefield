@@ -52,7 +52,7 @@ export default function MatchesClient() {
               : shown.length === 0
                 ? list.matches.length > 0
                   ? 'No room like that right now.'
-                  : 'Nobody is waiting. Open a room, or take a quick match.'
+                  : 'Nobody is waiting. Open a room, or take a quick battle.'
                 : `${shown.length} ${shown.length === 1 ? 'room' : 'rooms'}`}
         </p>
         {shown.length > 0 && (

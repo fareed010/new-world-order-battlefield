@@ -233,8 +233,8 @@ async function makeAllies(a: Player, b: Player): Promise<{ ally: Player; rival: 
 
 async function win(ally: Player, rival: Player): Promise<void> {
   await rival.page.getByRole('button', { name: 'Menu', exact: true }).click();
-  await rival.page.getByRole('button', { name: 'Leave match' }).click();
-  await rival.page.getByRole('alertdialog').getByRole('button', { name: 'Leave match' }).click();
+  await rival.page.getByRole('button', { name: 'Leave battle' }).click();
+  await rival.page.getByRole('alertdialog').getByRole('button', { name: 'Leave battle' }).click();
   await until('the victory', () => ally.probe((p) => p.won()), 8000);
   await ally.page.getByRole('heading', { name: /victory/i }).first().waitFor({ timeout: 10_000 });
   await ally.shot('5-victory');

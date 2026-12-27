@@ -98,7 +98,7 @@ export default function RoomScreen({
     if (p.ready !== ready.ready || p.sub !== sub) {
       if (sub === 'blocked') {
         const b = blockers.find((x) => !x.id.startsWith('me-'));
-        announce(`All ready, but ${b ? (b.clause ?? b.text) : 'the match cannot start yet'}`);
+        announce(`All ready, but ${b ? (b.clause ?? b.text) : 'the battle cannot start yet'}`);
       }
       else announce(`${ready.ready} of ${ready.total} commanders ready.`);
     }

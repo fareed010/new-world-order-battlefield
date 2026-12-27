@@ -62,7 +62,7 @@ const nameClass = (r: MatchStatsRow) => (r.eliminated ? 'line-through' : '');
 function PhoneStats({ rows, best }: { rows: MatchStatsRow[]; best: ReadonlyMap<keyof MatchStatsRow, number | null> }) {
   return (
     <table className="hud-score table-fixed @min-[600px]:hidden">
-      <caption className="sr-only">Match statistics. A star marks the best value in each line (fewest for losses).</caption>
+      <caption className="sr-only">Battle statistics. A star marks the best value in each line (fewest for losses).</caption>
       <thead>
         <tr>
           <td className="w-[31%]" />
@@ -107,7 +107,7 @@ function PhoneStats({ rows, best }: { rows: MatchStatsRow[]; best: ReadonlyMap<k
 export default function MatchStats({
   rows,
   durationSeconds,
-  label = 'Match length',
+  label = 'Battle length',
   grouped = false,
 }: {
   rows: MatchStatsRow[];
@@ -152,7 +152,7 @@ export default function MatchStats({
             {/* Polish loop 63: the column definitions were only in title tooltips (never shown on touch
                 or to the keyboard), and the best value in a column only had a colour. */}
             <caption className="sr-only">
-              Match statistics. {COLUMNS.map((c) => `${c.label}: ${c.title}.`).join(' ')} A star marks the best value in each column (fewest for losses).
+              Battle statistics. {COLUMNS.map((c) => `${c.label}: ${c.title}.`).join(' ')} A star marks the best value in each column (fewest for losses).
             </caption>
             <thead>
               <tr>

@@ -1068,7 +1068,7 @@ export default function FieldOrders({
   const mcvUnit = (noYard || expandNoRoom) && mcv === 'none' ? (units.find((u) => u.id === MCV_UNIT_ID && u.permitted) ?? null) : null;
   // Nothing left that could win the match: the way out is said here, not looked for in the menu.
   const giveUp = onGiveUp ? (
-    <button type="button" onClick={onGiveUp} data-tone={beaten ? 'go' : 'main'} className={ORDER_CLASS} title="Ends the match as a defeat. You are asked once more.">
+    <button type="button" onClick={onGiveUp} data-tone={beaten ? 'go' : 'main'} className={ORDER_CLASS} title="Ends the battle as a defeat. You are asked once more.">
       Give up
     </button>
   ) : null;

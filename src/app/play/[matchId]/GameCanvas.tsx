@@ -259,7 +259,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const isSkirmish = !!bots;
   /** World Crisis has its own orders, talk and results (docs/theatre-design.md, section 17). */
   const crisis = config.theatre !== undefined;
-  const matchLabel = crisis ? 'World Crisis' : isSkirmish ? 'Skirmish' : `Op ${config.matchId}`;
+  const matchLabel = crisis ? 'World Crisis' : isSkirmish ? 'Battle' : `Op ${config.matchId}`;
   const finished = hud.phase === 'finished';
   /** A phone aiming a support power: the HUD steps aside so the map is visible to aim in. */
   const aimingTouch = touch && !!hud.powerTargeting;
@@ -851,7 +851,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   };
   const stats = finished && history.some((e) => e.id === config.matchId && e.result !== 'abandoned') ? deriveStats(history) : null;
   const recordLine = stats
-    ? `Service record: ${stats.matches} ${stats.matches === 1 ? 'operation' : 'operations'} · ${stats.wins} ${stats.wins === 1 ? 'win' : 'wins'}${
+    ? `Service record: ${stats.matches} ${stats.matches === 1 ? 'battle' : 'battles'} · ${stats.wins} ${stats.wins === 1 ? 'win' : 'wins'}${
         stats.currentStreak > 1 ? ` · streak ${stats.currentStreak}` : ''
       }`
     : null;
@@ -1589,7 +1589,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               onSpeed={isSkirmish ? (pct) => ctrl.setSpeed(pct) : undefined}
               onControls={() => ctrl.toggleControls()}
               onLeave={guardBack ? () => setBackConfirm(true) : leave}
-              leaveLabel={crisis ? 'Leave the war' : isSkirmish ? 'Leave skirmish' : 'Leave match'}
+              leaveLabel={crisis ? 'Leave the war' : 'Leave battle'}
               onClose={() => ctrl.toggleMenu(false)}
             />
           </div>
@@ -1597,19 +1597,18 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         {backConfirmShown && (
           <LeaveDialog
             ref={backDialogRef}
-            skirmish={isSkirmish}
             crisis={crisis}
             cost={
               isSkirmish
                 ? hud.elapsedSeconds >= SKIRMISH_FORFEIT_AFTER_S && !hud.localDefeated
-                  ? `Ends this ${crisis ? 'war' : 'skirmish'} and counts as a loss: it cannot be resumed.`
-                  : `Ends this ${crisis ? 'war' : 'skirmish'}: it cannot be resumed.`
+                  ? `Ends this ${crisis ? 'war' : 'battle'} and counts as a loss: it cannot be resumed.`
+                  : `Ends this ${crisis ? 'war' : 'battle'}: it cannot be resumed.`
                 : // Playtest 10: the defeat was only said in the toast after leaving.
                   hud.localDefeated
-                  ? 'Your nation has fallen (recorded as a defeat): you cannot rejoin a running online match.'
+                  ? 'Your nation has fallen (recorded as a defeat): you cannot rejoin a running online battle.'
                   : crisis
                     ? 'A bot takes your chair and it counts as a defeat. You can come back only while the crisis still takes people in.'
-                    : 'Forfeits your seat and counts as a defeat: you cannot rejoin a running online match.'
+                    : 'Forfeits your seat and counts as a defeat: you cannot rejoin a running online battle.'
             }
             onStay={() => {
               setBackConfirm(false);
@@ -1740,7 +1739,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 <HudLabel className="block text-[20px]">{desyncCopy().title}</HudLabel>
                 <div className="mt-0.5">{desyncCopy().detail}</div>
               </div>
-              <HudButton label="Leave match" tone="danger" onClick={leave} />
+              <HudButton label="Leave battle" tone="danger" onClick={leave} />
             </HudNote>
           )}
         </div>
@@ -1871,7 +1870,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
 
         {forfeit && (
           <ResultsOverlay
-            title={forfeit.counted ? 'Defeat' : crisis ? 'You left the war' : 'Skirmish left'}
+            title={forfeit.counted ? 'Defeat' : crisis ? 'You left the war' : 'Battle left'}
             tone={forfeit.counted ? 'loss' : 'neutral'}
             body={
               forfeit.crisis

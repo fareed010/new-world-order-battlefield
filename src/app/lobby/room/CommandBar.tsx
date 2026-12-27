@@ -125,7 +125,7 @@ export default function CommandBar({
         </span>
       ) : (
         <span className="text-[var(--warn)]">
-          <span aria-hidden>⚠ </span>All ready, but {firstOther ? (firstOther.clause ?? firstOther.text) : 'the match cannot start yet'}
+          <span aria-hidden>⚠ </span>All ready, but {firstOther ? (firstOther.clause ?? firstOther.text) : 'the battle cannot start yet'}
         </span>
       );
       if (!searching && firstOther?.fix) {

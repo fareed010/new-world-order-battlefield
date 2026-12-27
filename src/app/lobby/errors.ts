@@ -104,7 +104,7 @@ export const ERROR_COPY: Record<ErrorCode, ErrorCopy> = {
   },
   NOT_ENOUGH_NATIONS: {
     title: 'More nations needed',
-    body: 'At least {min} nations must be in the match. Join another nation or ask the host to add an AI nation.',
+    body: 'At least {min} nations must be in the battle. Join another nation or ask the host to add an AI nation.',
     placement: 'inline',
     tone: 'warning',
   },
@@ -128,7 +128,7 @@ export const ERROR_COPY: Record<ErrorCode, ErrorCopy> = {
   },
   NOT_HOST: { title: 'Host only', body: 'Only the host can change room orders.', placement: 'toast', tone: 'error' },
   NOT_READY: { title: 'Join a nation first', body: 'You need a nation for that.', placement: 'inline', tone: 'error' },
-  WRONG_PHASE: { title: 'Room closed', body: 'The match is already starting.', placement: 'toast', tone: 'info' },
+  WRONG_PHASE: { title: 'Room closed', body: 'The battle is already starting.', placement: 'toast', tone: 'info' },
   ROOM_NOT_FOUND: {
     title: 'Room not found',
     body: 'Check the 5-character code. The room may have closed.',
@@ -148,7 +148,7 @@ export const ERROR_COPY: Record<ErrorCode, ErrorCopy> = {
   PROTOCOL_MISMATCH: updateRequired,
   REJOIN_FAILED: {
     title: 'Seat no longer held',
-    body: 'The match moved on without you.',
+    body: 'The battle moved on without you.',
     action: { label: 'Back to lobby', kind: 'dismiss' },
     placement: 'screen',
     tone: 'error',
@@ -211,7 +211,7 @@ export function placeError(err: ErrorMsg, last: LastAction | null, ctx: ErrorCon
   let copy = fill(ERROR_COPY[err.code] ?? something, ctx);
   if (err.code === 'RATE_LIMITED' && last?.kind === 'chat') copy = { ...copy, body: 'Wait a few seconds before sending again.' };
   if (err.code === 'NOT_ENOUGH_NATIONS' && ctx.host)
-    copy = { ...copy, body: `At least ${ctx.minNations ?? 2} nations must be in the match: add an AI nation (Add AI & deploy) or invite a friend.` };
+    copy = { ...copy, body: `At least ${ctx.minNations ?? 2} nations must be in the battle: add an AI nation (Add AI & deploy) or invite a friend.` };
   // The relay refuses nation, role and partner changes from a ready seat with the code it also uses for a
   // started match; 'The match is already starting' was simply untrue then.
   if (err.code === 'WRONG_PHASE' && err.message.startsWith(UNREADY_FIRST))
