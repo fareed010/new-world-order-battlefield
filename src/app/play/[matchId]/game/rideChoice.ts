@@ -104,13 +104,17 @@ function fresh(sim: Simulation, units: readonly Entity[], x: number, y: number):
   return best;
 }
 
-/** Up to three different armed units to go on with after a loss: a fresh tank at the front, the nearest, one under fire, the strongest. */
+/** Two units of a type are two choices only where this much hull (share) or this many tiles lie between them. */
+const APART = { hull: 0.3, tiles: 10 } as const;
+
+/** Up to three different armed units to go on with after a loss, no two of them alike: a fresh tank at the front, the nearest, one under fire, the strongest. */
 export function afterLoss(sim: Simulation, units: readonly Entity[], x: number, y: number, squad: ReadonlySet<EntityId>): RideOption[] {
   let left = units.filter((e) => e.hp > 0 && e.transportId === null && sim.getUnitDef(e)?.weapon);
   const out: RideOption[] = [];
   const take = (e: Entity | null, why: string) => {
     if (!e) return;
-    left = left.filter((o) => o !== e);
+    const alike = (o: Entity) => o.typeId === e.typeId && Math.abs(o.hp / o.maxHp - e.hp / e.maxHp) < APART.hull && Math.abs(distance(o, x, y) - distance(e, x, y)) < APART.tiles;
+    left = left.filter((o) => o !== e && !alike(o));
     out.push({ id: e.id, typeId: e.typeId, name: sim.getUnitDef(e)?.name ?? e.typeId, why, hull: e.hp / e.maxHp, tiles: Math.round(distance(e, x, y)) });
   };
   take(fresh(sim, left, x, y), 'Fresh');

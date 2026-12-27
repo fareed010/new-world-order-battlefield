@@ -599,7 +599,7 @@ export interface HudSnapshot {
     trouble: { name: string; hull: number; tiles: number } | null;
     /** The ridden unit was lost: where to go next, and how long there is to choose. */
     /** `airlift`: the unit that can fly back to that place at once. */
-    fallen: { name: string; cause: string; ride: string; options: readonly RideOption[]; ms: number; airlift: string | null } | null;
+    fallen: { name: string; cause: string; ride: string; options: readonly RideOption[]; ms: number; /** Whole seconds until the first is taken. */ inS: number; airlift: string | null } | null;
     /** The Airlift for the ridden unit: where it goes, and its price or what it waits for (`wait` in seconds). */
     airlift: { ready: boolean; to: string; note: string; wait: number } | null;
     wholeMap: boolean;
@@ -2580,7 +2580,7 @@ export class GameController {
       firstRide: nameOf(views.firstRide()),
       squad: { count: p?.unit ? views.squad.members(p.drive).length : 0, order: views.squad.order, away: p?.unit ? views.squad.away(p.drive).length : 0 },
       trouble: p && hurt ? { name: nameOf(hurt)!, hull: hurt.hp / hurt.maxHp, tiles: Math.round(Math.hypot(hurt.x / SUBTILES_PER_TILE - p.drive.x, hurt.y / SUBTILES_PER_TILE - p.drive.z)) } : null,
-      fallen: p && views.fallen ? { name: p.name, cause: views.fallen.last.cause, ride: views.fallen.last.ride, options: views.fallen.options, ms: CHOICE_MS, airlift: nameOf(this.flightBack()) } : null,
+      fallen: p && views.fallen ? { name: p.name, cause: views.fallen.last.cause, ride: views.fallen.last.ride, options: views.fallen.options, ms: CHOICE_MS, inS: Math.max(1, Math.ceil((views.fallen.untilMs - performance.now()) / 1000)), airlift: nameOf(this.flightBack()) } : null,
       airlift: this.rideAirlift(),
       wholeMap: views.wholeMap,
       mapHint: views.lessons.shown('map', views.onPad, performance.now()) > 0,

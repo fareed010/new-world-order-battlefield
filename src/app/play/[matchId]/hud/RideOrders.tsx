@@ -88,7 +88,10 @@ export function AfterLoss({ fallen, pad, views, onDone }: { pad: boolean; fallen
               <button key={o.id} type="button" data-next={i === 0 || undefined} onClick={go(() => views.choose(i))} className="hud-card pointer-events-auto relative min-w-0 max-w-[224px] flex-1 pb-3 pl-5 pr-4 pt-2.5 max-[480px]:pl-4 max-[480px]:pr-3">
                 <span className="flex min-h-[18px] items-center justify-between gap-1">
                   <HudFact tone={o.why === 'Under fire' ? 'err' : 'dim'} className="text-[17px]">{o.why}</HudFact>
-                  <KeyCap k={pad ? PAD_CHOICES[i] : String(i + 1)} className={i === 0 ? 'text-[var(--cta)]' : ''} />
+                  <span className="flex shrink-0 items-center gap-1.5">
+                    {i === 0 && <HudFact aria-hidden className="text-[17px] normal-case text-[var(--cta)]">in {fallen.inS} s</HudFact>}
+                    <KeyCap k={pad ? PAD_CHOICES[i] : String(i + 1)} className={i === 0 ? 'text-[var(--cta)]' : ''} />
+                  </span>
                 </span>
                 <HardwareIcon id={o.typeId} className="mx-auto my-1.5 h-12 w-24 max-w-full short:h-8" />
                 <HudLabel className="line-clamp-2 text-[21px] short:text-[18px] max-[480px]:text-[17px] max-[480px]:tracking-[0.02em]">{o.name}</HudLabel>

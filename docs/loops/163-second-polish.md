@@ -156,3 +156,6 @@ Prompt: in an attack that razes ten buildings for nine units the notices tell on
 
 ### 225 Space goes where something is
 Prompt: Space flies to a supply drop that is over. Events that have ended and alerts older than 30 seconds do not count; with nothing left it says so.
+
+### 224 A choice of three different things
+Prompt: after losing a unit "Where to next?" offers three equal riflemen. One card a type, unless health or distance differ clearly, and the first says when it is taken by itself.

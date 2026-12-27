@@ -10,7 +10,7 @@ import { SUBTILES_PER_TILE as S, type Entity, type LocalCommand, type MapEvent }
 import type { MatchConfig } from '@/shared/types';
 import { airliftRefusal } from '@/engine/airlift';
 import { LandingGround } from '../airliftPlan';
-import { frontRide } from '../rideChoice';
+import { afterLoss, frontRide } from '../rideChoice';
 import { Squad } from '../squad';
 import type { BattleView } from '../../game3d/BattleView';
 
@@ -631,6 +631,21 @@ async function main(): Promise<void> {
   await new Promise((r) => setTimeout(r, 500));
   press('2');
   check(views.pilot?.unitId === options[1]?.id, 'the second choice does not take the second unit');
+
+  // Three rifles beside each other were three cards that said the same.
+  {
+    const [x, y] = [home.x, home.y];
+    const kept = own().filter((e) => e.typeId === 'rifleman').map((e) => [e, e.hp] as const);
+    for (const [e] of kept) e.hp = 0;
+    const rifles = [0, 1, 2].map((i) => spawn('rifleman', x + i, y + 9));
+    const cards = () => afterLoss(sim, rifles, x, y + 9, new Set()).map((o) => o.id);
+    check(cards().length === 1, `three rifles side by side are ${cards().length} choices`);
+    rifles[1].hp = Math.floor(rifles[1].maxHp / 3);
+    rifles[2].y += 15 * S;
+    check(cards().length === 3, `a whole, a badly hit and a distant rifle are ${cards().length} choices`);
+    for (const e of rifles) e.hp = 0;
+    for (const [e, hp] of kept) e.hp = hp;
+  }
 
   // Y: the ridden unit flies back to where the last one fell, its player with it.
   {
