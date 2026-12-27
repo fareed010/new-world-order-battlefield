@@ -282,3 +282,6 @@ Prompt: with nothing to order the President reads "Hypersonic: ready in 6:12". S
 
 ### 205 Three phrases that nobody answered
 Prompt: "Let us talk peace", "Save interceptors" and "Wait for me" are said into the void. The bot they are for says how things stand, and only what is true.
+
+### 206 An answer comes at once
+Prompt: a bot asked for something it has no money for answers after many seconds or never. It answers within half a second, a no as well.

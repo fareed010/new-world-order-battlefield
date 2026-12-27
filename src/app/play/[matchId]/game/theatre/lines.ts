@@ -2,10 +2,11 @@
  * What the news of a World Crisis sound like: a line of a chair in the side's talk ("Navy (bot): We lost a ship at sea."), or a
  * line of the war itself. Bots speak without the network: every client makes the same lines from the same news. Pure.
  */
-import { CALL, CHAIR_FINANCE, CHAIR_TITLES, FLIGHTS, INFLUENCE, type AskId, type FlightKind, type NewsKind } from '@/config/theatre';
+import { CALL, CHAIR_FINANCE, CHAIR_TITLES, FLIGHTS, INFLUENCE, MONEY_ASK_CREDITS, type AskId, type FlightKind, type NewsKind } from '@/config/theatre';
 import type { TheatreNews } from '@/engine/theatre/news';
 import { AIM_WORDS, ASK_WORDS, aimWords } from './words';
-import { chairOf, countOf, distance, foeWords, groundAt, middleOf, nearWords, placeWords, withThe, type Crisis, type Foe, type PlaceWords } from './view';
+import { CHAIR_SHORT } from '@/lib/crisis';
+import { chairOf, countOf, distance, foeWords, groundAt, middleOf, money, nearWords, placeWords, withThe, type Crisis, type Foe, type PlaceWords } from './view';
 
 /** What a sentence may be made of. */
 interface Told extends PlaceWords {
@@ -149,11 +150,17 @@ export function lineOf(c: Crisis, n: TheatreNews, sought: string | null = null):
   if (n.kind === 'chair_taken' && n.id !== c.seatId && holder) return { chair: 0, text: `${holder.name} took the chair of ${chairWord(n.chair)}.`, at: null };
   if (n.kind === 'chair_bot') return { chair: 0, text: `A bot took over ${chairWord(n.chair)}.`, at: null };
   if (!holder || !holder.bot) return null;
-  if (n.kind === 'request' && n.id && n.id in ASK_WORDS) return n.id === 'money' ? null : { chair: n.chair, text: `Understood: ${ASK_WORDS[n.id as AskId].yes} ${named(placeWords(c, at ?? c.look))}.`, at };
+  if (n.kind === 'request' && n.id && n.id in ASK_WORDS) return n.id === 'money' ? { chair: n.chair, text: moneyWords(c), at: null } : { chair: n.chair, text: `Understood: ${ASK_WORDS[n.id as AskId].yes} ${named(placeWords(c, at ?? c.look))}.`, at };
   const text = sentenceOf(c, n, sought);
   if (text === null) return null;
   const foe = n.kind === 'op_done' && n.id === 'confirm' && at ? foundAt(c, at)?.id : undefined;
   return { chair: n.chair, text, at, ...(foe === undefined ? {} : { foe }) };
+}
+
+/** What the bot of the treasury does about a request for money (thinkFinance): all of it at once, or a larger share until there is enough. */
+function moneyWords(c: Crisis): string {
+  const who = CHAIR_SHORT[c.view.requests.find((r) => r.ask === 'money')?.forChair ?? 0] ?? 'You';
+  return c.view.treasury >= MONEY_ASK_CREDITS ? `Understood: ${money(MONEY_ASK_CREDITS)} for ${who}.` : `Only ${money(c.view.treasury)} in the treasury: a larger share for ${who} now, and ${money(MONEY_ASK_CREDITS)} once it is there.`;
 }
 
 const named = ({ name, where }: PlaceWords) => name ?? (where === 'at sea' ? 'the open sea' : where.replace(/^on /, ''));
@@ -169,12 +176,20 @@ export const byWeight = (news: readonly TheatreNews[]): TheatreNews[] => {
 /** What stays true for long is not said again and again. */
 const RARELY_S: Partial<Record<NewsKind, number>> = { out_of_stock: 120 };
 
-/** At most one line a chair every 8 s and one in all every 2 s (section 5); what comes too soon is dropped, it would be old news. */
+/** What a person asked for is answered at once, whoever spoke last. */
+const ANSWERS: readonly NewsKind[] = ['request', 'request_done'];
+
+/** At most one line a chair every 8 s and one in all every 2 s (section 5); what comes too soon is dropped, it would be old news. Answers to a person are outside of it. */
 export class LinePace {
   private readonly last = new Map<number, number>();
   private any = -Infinity;
   private readonly rare = new Map<NewsKind, number>();
   allow(chair: number, tick: number, hz: number, kind?: NewsKind): boolean {
+    if (kind && ANSWERS.includes(kind)) {
+      this.any = tick;
+      this.last.set(chair, tick);
+      return true;
+    }
     if (tick - this.any < 2 * hz) return false;
     const pause = kind && (RARELY_S[kind] ?? 0) * hz;
     if (kind && pause && tick - (this.rare.get(kind) ?? -Infinity) < pause) return false;

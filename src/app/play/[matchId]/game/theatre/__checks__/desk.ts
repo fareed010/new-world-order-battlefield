@@ -200,6 +200,8 @@ check(movedShares([25, 25, 25, 25, 0, 0], 0, 1) === null && movedShares([20, 20,
 {
   const p = new LinePace();
   check(p.allow(16, 0, 20) && !p.allow(32, 39, 20) && p.allow(32, 40, 20) && !p.allow(16, 100, 20) && p.allow(16, 160, 20), 'the pace of the talk');
+  const q = new LinePace();
+  check(q.allow(16, 0, 20) && q.allow(16, 1, 20, 'request') && q.allow(4, 2, 20, 'request_done') && !q.allow(16, 45, 20), 'an answer to a person waits for nobody, and the chatter goes on after it');
   check(p.allow(32, 400, 20, 'out_of_stock') && !p.allow(32, 2_700, 20, 'out_of_stock') && p.allow(32, 2_810, 20, 'out_of_stock'), 'that the stores are empty is said once in two minutes');
   const c = table(0, CHAIR_PRESIDENT).crisis();
   for (const kind of NEWS_KINDS)
@@ -529,6 +531,32 @@ for (const side of [0, 1] as const)
   own.run(20);
   own.desk.askFor('peace', { x: 100, y: 100 });
   check(own.desk.openPanel === 'peace', 'a President who speaks of peace has its list open');
+}
+
+// What is asked of a bot is answered within a second, also for money the treasury does not have, or that was given a moment ago.
+{
+  const t = table(0, CHAIR_AIR);
+  t.run(200);
+  const ask = (phrase: 'cover' | 'help' | 'money', chair: number) => {
+    const known = t.desk.hud()!.lines.at(-1)?.id ?? 0;
+    t.desk.askFor(phrase, middleOf(t.crisis().own.find((e) => e.kind === 'structure')!));
+    t.run(20);
+    return t.desk.hud()!.lines.find((l) => l.id > known && l.chair === chair)?.text ?? '';
+  };
+  const treasury = (n: number) => (t.sim.nationOfSeat('me')!.credits = n);
+  let late = 0;
+  for (let i = 0; i < 12; i++) {
+    if (!/^Understood: /.test(ask(i % 2 ? 'cover' : 'help', i % 2 ? CHAIR_DEFENCE : CHAIR_GROUND))) late++;
+    t.run(40);
+  }
+  check(late === 0, `${late} of 12 requests were not answered within a second`);
+  treasury(100);
+  const poor = ask('money', CHAIR_FINANCE);
+  check(/^Only [$][\d,]+ in the treasury: a larger share for Air now, and [$]600 once it is there[.]$/.test(poor), `money that is not there: "${poor}"`);
+  treasury(5_000);
+  t.run(100);
+  const again = ask('money', CHAIR_FINANCE);
+  check(again === 'You had money from the treasury a moment ago.', `money a second time: "${again}"`);
 }
 
 // Two launchers near one town are two names, the same in the list and behind "to", and they stay.

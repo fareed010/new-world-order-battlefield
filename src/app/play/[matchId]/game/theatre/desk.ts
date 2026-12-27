@@ -20,7 +20,7 @@ import { panelOf, type Panel, type Row } from './panels';
 import { isMuted, toggleMuted } from '@/lib/muted';
 import { crisisTip, reportOf, tallyKey, type CrisisReport } from './report';
 import { planAttack } from './preview';
-import { cabinetOf, chairTitle, countOf, crisisFor, distance, heldChairs, middleOf, money, nameOf, placeName, purseOf, ready, secondsOf, whoHolds, foeWords, withThe, type Crisis } from './view';
+import { cabinetOf, chairTitle, countOf, crisisFor, distance, heldChairs, middleOf, money, nameOf, placeName, purseOf, ready, secondsOf, whoHolds, foeWords, withThe, type Crisis, chairOf } from './view';
 import { ASK_WORDS, aimWords } from './words';
 import { aimNow } from './aimNow';
 import { ATTACKS, HostWatch, StrikeWatch, type BestStrike, type Report } from './strikes';
@@ -494,7 +494,11 @@ export class CrisisDesk {
     if (answer && 'panel' in answer) this.panel = answer.panel;
     else if (answer) this.replies.push({ ...answer, tick: c.view.tick + REPLY_TICKS });
     if (!means || !c) return;
-    const chair = means.of.find((o) => (this.roles & o) === 0 && c.sim.askRefusal(c.seatId, { chair: o, ask: means.ask }) === null);
+    const others = means.of.filter((o) => (this.roles & o) === 0);
+    const no = (o: number) => c.sim.askRefusal(c.seatId, { chair: o, ask: means.ask });
+    const chair = others.find((o) => no(o) === null);
+    // What cannot be asked now is answered with the reason.
+    if (!chair && others.length && chairOf(c.view, others[0])?.bot) this.replies.push({ chair: others[0], text: `${no(others[0])}.`, tick: c.view.tick + REPLY_TICKS });
     if (chair && this.host.issue({ type: 'ASK_CHAIR', chair, ask: means.ask, target: at })) this.asksOut.sent(c, { chair, ask: means.ask, target: at });
   }
 
