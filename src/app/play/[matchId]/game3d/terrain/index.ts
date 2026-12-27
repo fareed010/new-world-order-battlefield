@@ -251,7 +251,7 @@ export async function create(ctx: ModuleContext): Promise<Terrain> {
   const [ground, detail, atlas] = await Promise.all([
     offThread(() => new Worker(new URL('./survey.worker.ts', import.meta.url), { type: 'module' }), job, survey),
     loadDetail(quality, anisotropy),
-    loadFoliage(anisotropy),
+    loadFoliage(anisotropy, quality),
   ]);
   const { imagery, borders, cover, rock, country: places } = ground;
   const { field, relief } = revive(job, ground);

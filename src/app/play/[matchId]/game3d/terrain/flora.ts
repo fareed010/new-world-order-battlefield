@@ -25,7 +25,7 @@ import { clamp01, fbm, noise2, randomFrom, smoothstep } from './noise';
 import { DRY_GRASS_SHIFT, grassGeometry, plantGeometry } from './plantModels';
 import { edges, type Country } from './places';
 import { PLACE_GLSL, Placements, Scatter } from './scatter';
-import { GROUND_GLSL, LAND_GLSL, MATT_GLSL, NODE_UV_GLSL, NOISE_GLSL, TILE_GLSL, patchMaterial, patchShader, rgb, uploadOnce, type SharedUniforms } from './shading';
+import { GROUND_GLSL, LAND_GLSL, MATT_GLSL, NODE_UV_GLSL, NOISE_GLSL, TILE_GLSL, foliagePicture, landSize, patchMaterial, patchShader, rgb, uploadOnce, type SharedUniforms } from './shading';
 import type { TileTexture } from './tileTexture';
 
 /** Height range of each plant in tiles, and how near a vehicle must pass to flatten it. */
@@ -49,9 +49,10 @@ const GRASS: Readonly<Record<Quality, { side: number; spacing: number }>> = { lo
 /** Camera height above the ground up to which single tufts are drawn. */
 const GRASS_CEILING = 8;
 
-export async function loadFoliage(anisotropy: number): Promise<Texture> {
-  const response = await fetch('/terrain/foliage.webp');
-  if (!response.ok) throw new Error(`foliage.webp: HTTP ${response.status}`);
+export async function loadFoliage(anisotropy: number, quality: Quality): Promise<Texture> {
+  const url = foliagePicture(landSize(quality));
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
   const texture = new Texture(await createImageBitmap(await response.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }));
   texture.flipY = false;
   texture.colorSpace = SRGBColorSpace;

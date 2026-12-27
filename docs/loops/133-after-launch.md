@@ -81,3 +81,7 @@ says which chair is yours, and the war opens as near as it stands while a target
 ### 149 Never a black battlefield
 Prompt: on a phone with 1.6 Mbit/s the cover lifts after 25 s whether the ground is there or not: at least 12 s of black. Wait as long as files keep coming; after 45 s of silence go on without what is missing, in 2D when it is the ground.
 After 8 s say how much has come, after 10 s of silence that the line is to blame. Proved with files that never answer (the foliage: 2D after 65 s; the clouds: 3D after 91 s) and with the slow phone: 31 s, then the globe, no black picture.
+
+### 150 Half the land for a phone
+Prompt: a phone downloads 3.5 MB of ground pictures and shrinks them to 512 px at once. Make them at half size, let one rule choose the size for the battle and for the menu that fetches ahead, and compare the ground side by side: 910 KB, the
+largest mean difference in four places 1.3 of 255.

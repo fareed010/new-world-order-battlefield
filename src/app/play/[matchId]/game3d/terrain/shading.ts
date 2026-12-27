@@ -350,7 +350,16 @@ export function patchMaterial(material: Material, key: string, patch: (shader: W
 // Textures
 // ---------------------------------------------------------------------------
 
-const DETAIL_SIZE: Readonly<Record<Quality, number>> = { low: 512, medium: 1024, high: 1024 };
+type LandSize = 'full' | 'half';
+const DETAIL_SIZE: Readonly<Record<LandSize, number>> = { full: 1024, half: 512 };
+
+/** Phones, and whoever draws at low quality, get the pictures of the land at half their size (scripts/buildLightLand.ts). */
+export const landSize = (quality: Quality): LandSize => (quality === 'low' || window.matchMedia('(pointer: coarse)').matches ? 'half' : 'full');
+
+const landPicture = (name: string, size: LandSize) => `/terrain/${name}${size === 'half' ? '-half' : ''}.webp`;
+export const foliagePicture = (size: LandSize) => landPicture('foliage', size);
+/** Every picture loadDetail and loadFoliage ask for. */
+export const landPictures = (size: LandSize): string[] => [foliagePicture(size), ...LAYERS.flatMap((l) => [landPicture(l.name, size), landPicture(`${l.name}_nh`, size)])];
 
 /** Let go of a texture's pixels once they are on the graphics card; only for textures that never change again. */
 export function uploadOnce<T extends Texture>(texture: T): T {
@@ -375,12 +384,13 @@ export interface DetailTextures {
 }
 
 export async function loadDetail(quality: Quality, anisotropy: number): Promise<DetailTextures> {
-  const size = DETAIL_SIZE[quality];
+  const land = landSize(quality);
+  const size = DETAIL_SIZE[land];
   const layers = LAYERS.length;
   const canvas = new OffscreenCanvas(size, size);
   const g = canvas.getContext('2d', { willReadFrequently: true })!;
   const build = async (suffix: string) => {
-    const bitmaps = await Promise.all(LAYERS.map((l) => fetchBitmap(`/terrain/${l.name}${suffix}.webp`)));
+    const bitmaps = await Promise.all(LAYERS.map((l) => fetchBitmap(landPicture(`${l.name}${suffix}`, land))));
     const data = new Uint8Array(size * size * 4 * layers);
     bitmaps.forEach((bitmap, i) => {
       g.drawImage(bitmap, 0, 0, size, size);
