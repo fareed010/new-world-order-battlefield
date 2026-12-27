@@ -266,6 +266,10 @@ const VOICE_GAIN: Partial<Record<VoiceId, number>> = { base_under_attack: 1.3, s
 const SFX_TOTAL_CAP = 34;
 /** The field before a blow somebody watches: how much of it is left, how fast it goes and how slowly it comes back (s). */
 const STEP_BACK = { level: 0.2, inS: 0.14, outS: 0.6 } as const;
+/** Sounds that did not arrive because the connection or the server failed are asked for again after this long (ms), then twice as long. */
+const RETRY = { firstMs: 4_000, mostMs: 60_000 } as const;
+/** The server's answers that mean 'not now' (as does every one from 500 on): anything else is final. */
+const NOT_NOW: ReadonlySet<number> = new Set([408, 425, 429]);
 /** A voice that has to make room fades this fast (s). */
 const CUT_S = 0.05;
 
@@ -382,7 +386,12 @@ class Looper {
     if (!id) return;
     const buf = await this.engine.load(id);
     const ctx = this.engine.context;
-    if (this.stopped || !ctx || !buf) return;
+    if (this.stopped || !ctx) return;
+    if (!buf) {
+      // Music goes on once the connection is back.
+      if (!this.engine.isLost(id)) this.wake(0, RETRY.firstMs, first);
+      return;
+    }
     const xf = Math.min(LOOP_XFADE_S[id] ?? 0.5, buf.duration / 3);
     const t = Math.max(ctx.currentTime + 0.03, when);
     const src = ctx.createBufferSource();
@@ -408,17 +417,17 @@ class Looper {
     const nextAt = end - xf;
     // Wake up a little early to load/decode the next buffer and schedule it sample-accurately.
     const wakeMs = Math.max(0, (nextAt - ctx.currentTime - 1.5) * 1000);
-    this.wake(nextAt, wakeMs);
+    this.wake(nextAt, wakeMs, false);
   }
 
   /** Schedule the next track; while the context is suspended (tab hidden) keep waiting. */
-  private wake(nextAt: number, ms: number): void {
+  private wake(nextAt: number, ms: number, first: boolean): void {
     this.timer = setTimeout(() => {
       this.timer = null;
       if (this.stopped) return;
       const ctx = this.engine.context;
-      if (ctx && ctx.state !== 'running') return this.wake(nextAt, 500);
-      void this.scheduleNext(nextAt, false);
+      if (ctx && ctx.state !== 'running') return this.wake(nextAt, 500, first);
+      void this.scheduleNext(nextAt, first);
     }, ms);
   }
 
@@ -489,10 +498,15 @@ export class AudioEngine {
   /** True while the engine suspended the context because the page is in the background. */
   private hiddenSuspend = false;
 
-  private bytes = new Map<AudioId, Promise<ArrayBuffer | null>>();
+  private bytes = new Map<AudioId, Promise<ArrayBuffer | 'not now' | null>>();
   private decoding = new Map<AudioId, Promise<AudioBuffer | null>>();
   private decoded = new Map<AudioId, AudioBuffer>();
+  /** There is no such file, or it cannot be decoded. */
   private failed = new Set<AudioId>();
+  /** Could not be fetched this time: asked for again when `retryTimer` runs out or the browser is online again. */
+  private readonly away = new Set<AudioId>();
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private retryMs: number = RETRY.firstMs;
 
   private lastSfx = new Map<string, number>();
   private namedCueAtMs = -Infinity;
@@ -623,6 +637,7 @@ export class AudioEngine {
       window.addEventListener('blur', () => this.onVisibility());
       window.addEventListener('focus', () => this.onVisibility());
       subscribeAudioSettings(() => this.onVisibility());
+      window.addEventListener('online', () => this.fetchAway());
     }
     if (this.inBackground()) return;
     // 'suspended' (autoplay policy) or Safari's 'interrupted' (calls, other audio): resume in the gesture.
@@ -698,44 +713,54 @@ export class AudioEngine {
   // Loading
   // -------------------------------------------------------------------------
 
-  private fetchBytes(id: AudioId): Promise<ArrayBuffer | null> {
+  private fetchBytes(id: AudioId): Promise<ArrayBuffer | 'not now' | null> {
     let p = this.bytes.get(id);
-    if (!p) {
-      p = isMissing(id)
-        ? Promise.resolve(null)
-        : fetch(AUDIO_ASSETS[id].file)
-            .then((r) => (r.ok ? r.arrayBuffer() : null))
-            .catch(() => null);
-      this.bytes.set(id, p);
-    }
+    if (!p) this.bytes.set(id, (p = isMissing(id) ? Promise.resolve(null) : fetchFile(AUDIO_ASSETS[id].file)));
     return p;
   }
 
-  /** Decoded buffer (fetches on first need). Null if it failed or there is no context yet. */
+  /** Asks again for what the connection swallowed. Music is asked for by whoever plays it. */
+  private fetchAway(): void {
+    if (this.retryTimer !== null) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    const ids = [...this.away].filter((id) => AUDIO_ASSETS[id].kind !== 'music');
+    this.away.clear();
+    if (ids.length) this.preload(ids);
+  }
+
+  private waitFor(id: AudioId): void {
+    this.away.add(id);
+    if (this.retryTimer !== null) return;
+    this.retryTimer = setTimeout(() => this.fetchAway(), this.retryMs);
+    this.retryMs = Math.min(RETRY.mostMs, this.retryMs * 2);
+  }
+
+  /** Decoded buffer (fetches on first need). Null if it failed, is not to be had now, or there is no context yet. */
   load(id: AudioId): Promise<AudioBuffer | null> {
     const have = this.decoded.get(id);
     if (have) return Promise.resolve(have);
-    if (this.failed.has(id)) return Promise.resolve(null);
+    if (this.failed.has(id) || this.away.has(id)) return Promise.resolve(null);
     const ctx = this.ctx;
     if (!ctx) {
       void this.fetchBytes(id);
       return Promise.resolve(null);
     }
     let p = this.decoding.get(id);
-    if (!p) {
-      p = this.fetchBytes(id)
-        .then((ab) => (ab ? decode(ctx, ab) : null))
-        .catch(() => null)
-        .then((buf) => {
-          this.bytes.delete(id); // decodeAudioData detaches the bytes
-          if (buf) this.decoded.set(id, buf);
-          else this.failed.add(id);
-          this.decoding.delete(id);
-          return buf;
-        });
-      this.decoding.set(id, p);
-    }
+    if (!p) this.decoding.set(id, (p = this.fetchAndDecode(ctx, id)));
     return p;
+  }
+
+  private async fetchAndDecode(ctx: AudioContext, id: AudioId): Promise<AudioBuffer | null> {
+    const got = await this.fetchBytes(id);
+    const buf = got && got !== 'not now' ? await decode(ctx, got).catch(() => null) : null;
+    this.bytes.delete(id); // decodeAudioData detaches the bytes
+    this.decoding.delete(id);
+    if (buf) {
+      this.decoded.set(id, buf);
+      this.retryMs = RETRY.firstMs;
+    } else if (got === 'not now') this.waitFor(id);
+    else this.failed.add(id);
+    return buf;
   }
 
   /**
@@ -997,7 +1022,7 @@ export class AudioEngine {
     this.placedLoops.hold(key, id, heard, audible ? (opts.level ?? 1) : 0, opts.rate ?? 1, performance.now());
   }
 
-  /** It could not be fetched or decoded. */
+  /** It is not to be had: no such file, or it cannot be decoded. */
   isLost(id: AudioId): boolean {
     return this.failed.has(id);
   }
@@ -1351,6 +1376,17 @@ const priorityOf = (id: CueId): number => (isMade(id) ? MADE_PRIORITY : AUDIO_AS
 function audible(bus: BusId): boolean {
   const s = getAudioSettings();
   return busGain(s, 'master') > 0 && busGain(s, bus) > 0;
+}
+
+/** 'not now': the connection or the server failed. Null: there is no such file. */
+async function fetchFile(url: string): Promise<ArrayBuffer | 'not now' | null> {
+  try {
+    const r = await fetch(url);
+    if (r.ok) return await r.arrayBuffer();
+    return r.status >= 500 || NOT_NOW.has(r.status) ? 'not now' : null;
+  } catch {
+    return 'not now';
+  }
 }
 
 /** decodeAudioData as a promise (older Safari's webkitAudioContext only supports callbacks). */

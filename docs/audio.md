@@ -202,6 +202,10 @@ Known to drown at times, by design: `money_tick` and `casing`.
 5. Update `durationMs` in `public/audio/manifest.json` (ffprobe the new file). Keep the whole `public/audio` folder under ~12 MB (currently ~6 MB).
 6. Never generate the same asset twice to retry a running job: each call is charged. Retry only after a reported failure, with an adjusted prompt.
 
+## When a sound does not arrive
+
+A lost connection or an answer of 500 and above, 408, 425 or 429 is not final: `AudioEngine` asks again when the browser is online, or after 4 s, then twice as long each time, at most 60 s. Music asks for itself. A 404 and a file that cannot be decoded are final for that page; the few cues with a sound in `synth.ts` use it in both cases.
+
 ## Defaults and background play
 
 - Sound starts **muted** (master bus). A saved choice in `fc:audio:v1` wins; M toggles master on every screen (the match handles its own M with a HUD notice), and the speaker button reads "Sound off" while muted.

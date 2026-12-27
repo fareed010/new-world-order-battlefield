@@ -213,3 +213,6 @@ Prompt: with the voice at zero the battle still goes quiet for every line that n
 
 ### 251 A pause is quiet, and an ending ends
 Prompt: a repair workshop hammers on through a pause, and the music of a defeat plays on in the menu for ten seconds. Both stop with what they belong to.
+
+### 252 Sounds come back with the line
+Prompt: sounds that fail to load in a short break of the connection are gone until the page is loaded again. They are asked for again: 66 of 67 were there four seconds later, the last is music, which asks for itself.

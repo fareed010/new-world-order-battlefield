@@ -2,7 +2,7 @@
  * Sounds and their moment, in the real AudioEngine on a fake sound card (fakeContext.ts): what nobody hears moves nothing,
  * and what is over is silent.
  */
-import { net, settle, setTime, sources } from './fakeContext';
+import { emit, net, settle, setTime, sources } from './fakeContext';
 import { getAudio } from '../engine';
 import { updateBus } from '../settings';
 
@@ -64,6 +64,43 @@ async function main() {
   audio.playSting('defeat_sting');
   await settle();
   check(ofFile('defeat_sting').length === 1 && ofFile('defeat_sting')[0].until > at + 9, 'the end music is not heard to its end when the player stays');
+
+  // The connection drops while sounds are on their way, and comes back.
+  const timers: (() => void)[] = [];
+  const timer = globalThis.setTimeout;
+  globalThis.setTimeout = ((f: () => void) => timers.push(f)) as unknown as typeof setTimeout;
+  const asked = (name: string) => net.asked.filter((f) => f.includes(name)).length;
+  const back = { 'some seconds later': () => timers.splice(0).forEach((f) => f()), 'when the browser is online again': () => emit('online') };
+  const lost = [['sell', 'power_down', 'down'], ['radar_online', 'money_tick', 503]] as const;
+  for (const [i, [how, comeBack]] of Object.entries(back).entries()) {
+    const [one, two, answer] = lost[i];
+    net.answer = answer;
+    await audio.load(one);
+    await audio.load(two);
+    await audio.load(one);
+    check(asked(one) === 1, `${one} is asked for ${asked(one)} times while the connection is gone (${answer})`);
+    net.answer = 'ok';
+    comeBack();
+    await settle();
+    check((await audio.load(one)) !== null && (await audio.load(two)) !== null, `sounds lost to an answer of '${answer}' are not back ${how}`);
+  }
+  net.answer = 404;
+  await audio.load('harvester_unload');
+  net.answer = 'ok';
+  emit('online');
+  timers.splice(0).forEach((f) => f());
+  await settle();
+  check((await audio.load('harvester_unload')) === null && asked('harvester_unload') === 1, 'a file that does not exist is asked for again');
+  // Music starts by itself then.
+  net.answer = 'down';
+  audio.setMusicScene('menu');
+  await settle();
+  net.answer = 'ok';
+  sources.length = 0;
+  timers.splice(0).forEach((f) => f());
+  await settle();
+  check(ofFile('menu_lobby_loop').length === 1, 'the music does not begin once the connection is back');
+  globalThis.setTimeout = timer;
 }
 
 void main().then(() => {
