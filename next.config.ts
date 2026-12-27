@@ -15,7 +15,7 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return [{ source: "/favicon.ico", destination: "/icon.svg" }];
   },
-  // The battlefield's pictures are megabytes and change with a release at most: play from the browser's copy,
+  // The battlefield's pictures and sounds are megabytes and change with a release at most: play from the browser's copy,
   // and look for a newer one in the background.
   async headers() {
     const kept = [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=2592000" }];
@@ -30,9 +30,7 @@ const nextConfig: NextConfig = {
     ];
     return [
       { source: "/:path*", headers: safe },
-      { source: "/terrain/:file*", headers: kept },
-      { source: "/geo/:file*", headers: kept },
-      { source: "/menu/:file*", headers: kept },
+      ...["audio", "fx", "geo", "menu", "sprites", "terrain"].map((folder) => ({ source: `/${folder}/:file*`, headers: kept })),
     ];
   },
   turbopack: {

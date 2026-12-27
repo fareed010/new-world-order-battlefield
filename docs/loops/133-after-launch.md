@@ -25,3 +25,7 @@ first, as it answers. Measured: 6000 players 145 MB; Fly.io turned people away a
 ### 135 The site's pages cannot be framed or misread
 Prompt: look at the response headers of the public site. Only HTTPS is enforced. Forbid other sites to frame the game, stop browsers guessing file types, keep room codes out of referrers, and refuse devices the
 game never uses. Nothing the game loads may break. Check the configuration in `check:all`, and the real answer in `test:live`.
+
+### 136 The second visit does not ask for every sound again
+Prompt: the 82 sound files, the sprites and the effects answer `max-age=0`: a returning player's browser asks for each again before it plays. Keep them as the terrain is kept: a day, then the old copy while a newer one is
+fetched. A check reads `public/`, so that the next folder is not forgotten.
