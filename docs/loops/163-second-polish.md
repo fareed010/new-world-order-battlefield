@@ -141,3 +141,6 @@ Prompt: reduced motion is called "Calm camera", the map's colours can be changed
 
 ### 219 Saving comes after the queue
 Prompt: the orders ask for ten units and then for an airfield, and the bank falls to $4 while the promised wait grows from 45 to 65 seconds. Say what is true: "Save for an Airfield ($1,320) after the 10 units in training".
+
+### 222 The army does not fall apart on its way
+Prompt: "28 of 44 there", "0 of 45", "35 of 47", "0 of 48": each leg of the march counts anew. On the way it says "Army on the way: 47 units", and counts only at the last line.

@@ -63,7 +63,10 @@ export function attackUnderwayShortText(live: number, sent: number, enemyDirecti
 }
 /** While the army draws together short of the enemy: tanks that stand still then are waiting, not stuck. */
 export function gatheringText({ live, inLine = 0, struck = false, onTheWay = false }: AttackUnderway): string {
-  return `Army ${onTheWay ? 'moving up in line' : 'forming a line'}${struck ? ' under fire' : onTheWay ? '' : ' short of the enemy'}: ${inLine} of ${live} ${live === 1 ? 'unit' : 'units'} there`;
+  const units = live === 1 ? 'unit' : 'units';
+  // Every leg of the march has a line of its own: counted there, the number fell back to 0 at each.
+  if (onTheWay) return `Army on the way${struck ? ' under fire' : ''}: ${live} ${units}`;
+  return `Army forming a line${struck ? ' under fire' : ' short of the enemy'}: ${inLine} of ${live} ${units} there`;
 }
 /** The Field Orders 'Keep training' (Repeat) button's title (polish loop 61). */
 export const BASE_FIGHT_TEXT = 'Your base is under attack';

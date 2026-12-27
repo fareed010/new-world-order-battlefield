@@ -185,6 +185,13 @@ const usa = { leadUnit: leadUnitOf('usa'), attackArmyCount: 25, attackArmyStreng
 }
 
 {
+  // The way to the enemy has several lines: '35 of 47 units there' fell back to '0 of 48' at each of them.
+  const march = (inLine: number, onTheWay: boolean) => look({ owned: OPENING, credits: 300, more: { attackArmyCount: 47, attackArmyStrength: 40, attackUnderway: { live: 47, sent: 47, losing: false, gathering: true, onTheWay, inLine } } }).line;
+  check(march(35, true) === march(0, true) && /Army on the way: 47 units/.test(march(0, true)), `the count starts again at each leg of the march: ${march(35, true)} / ${march(0, true)}`);
+  check(/12 of 47 units there/.test(march(12, false)), `the last line does not say how many stand in it: ${march(12, false)}`);
+}
+
+{
   // Review 3: $9,300 in the bank, the base overrun, and nothing bright to press.
   const razed: Record<string, number>[] = [{ refinery: 0 }, { war_factory: 0, refinery: 0 }, { barracks: 0, refinery: 0 }, { war_factory: 0, barracks: 0 }, { war_factory: 0, barracks: 0, refinery: 0 }, { power_plant: 1, radar: 0 }];
   for (const loss of razed) for (const harvesters of [0, 2]) for (const fight of ['base', 'harvester', 'army']) for (const strength of [0, 12, 60]) for (const credits of [2600, 9300]) {
