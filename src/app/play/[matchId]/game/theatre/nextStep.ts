@@ -2,7 +2,7 @@
  * The one best next step of a chair (docs/theatre-design.md, section 17): what a good bot would do now, in one sentence and one
  * press. It makes a newcomer useful in the first minute. Pure.
  */
-import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_PRESIDENT, CHAIR_SPECIAL, MONEY_ASK_CREDITS, AID_TIERS, ALERT, DEALS, ENVOY, FLIGHTS, GRANT_SLACK, OPS, PACT, SERVICE_CHAIRS, SPOT, MINES, LANE_WEIGHTS, chairIndex, grantNeeds, priceOf as stockPrice, type FlightKind, type GrantLevel, type StockId } from '@/config/theatre';
+import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_PRESIDENT, CHAIR_SPECIAL, MONEY_ASK_CREDITS, AID_TIERS, ALERT, DEALS, ENVOY, FLIGHTS, GRANT_MIN, GRANT_SLACK, OPS, PACT, SERVICE_CHAIRS, SPOT, MINES, LANE_WEIGHTS, chairIndex, grantNeeds, priceOf as stockPrice, type FlightKind, type GrantLevel, type StockId } from '@/config/theatre';
 import type { Entity, LocalCommand } from '@/engine';
 import type { TheatreOrder } from '@/engine/theatre/Theatre';
 import { SUBTILES_PER_TILE } from '@/config/units';
@@ -284,6 +284,24 @@ function president(c: Crisis): NextStep | null {
 /** With this much in the treasury half of it goes to whoever has the least. */
 const GRANT_FROM = 300;
 
+/** Little in the treasury: it goes to whoever can buy something at once with it, first to what hits the enemy. */
+function completes(c: Crisis): NextStep | null {
+  const units = c.sim.findPlayer(c.nationId)?.techTree.units;
+  const side = c.view.def.sides[c.side];
+  const salvo = side.arms[0];
+  const buys: readonly (readonly [number, number, string])[] = [
+    [CHAIR_AIR, WAVE[salvo] * stockPrice(side, salvo), countOf(WAVE[salvo], salvo)],
+    [CHAIR_NAVY, units?.missile_boat?.cost ?? 0, 'a missile boat'],
+    [CHAIR_SPECIAL, OPS.sabotage.cost + OPS.rescue.cost, 'a raid'],
+    [CHAIR_INTEL, OPS.trace.cost, 'a search for launchers'],
+  ];
+  for (const [chair, price, what] of buys) {
+    const amount = Math.ceil((price - purseOf(c, chair)) / GRANT_MIN) * GRANT_MIN;
+    if (amount > 0 && amount <= c.view.treasury) return step(`Give ${service(chair)} ${money(amount)}: enough for ${what}`, { type: 'GRANT_FUNDS', chair, amount }, 'grant');
+  }
+  return null;
+}
+
 function finance(c: Crisis): NextStep | null {
   const { view } = c;
   const asked = view.requests.find((r) => r.chair === CHAIR_FINANCE && r.ask === 'money' && r.forChair !== 0);
@@ -318,7 +336,7 @@ function finance(c: Crisis): NextStep | null {
   }
   const deal = fromBot(c, thinkFinance, ['GRANT_FUNDS']) ?? freeStep(c, thinkFinance);
   if (deal) return deal;
-  if (view.treasury < GRANT_FROM) return teamwork(c);
+  if (view.treasury < GRANT_FROM) return completes(c) ?? teamwork(c);
   const poorest = [...SERVICE_CHAIRS].sort((a, b) => purseOf(c, a) - purseOf(c, b))[0];
   const amount = Math.floor(view.treasury / 200) * 100;
   return step(`Give ${service(poorest)} ${money(amount)}: they have the least`, { type: 'GRANT_FUNDS', chair: poorest, amount: Math.min(5_000, amount) }, 'grant');
@@ -616,6 +634,17 @@ function eyes(c: Crisis): NextStep | null {
 }
 const SCOUTS = 4;
 
+/** Too little for anything larger: what was seen last is found again, so that our missiles hit it (16 matches: the side loses less by it than by saving). */
+function holdOn(c: Crisis): NextStep | null {
+  const prey = c.view.contacts.filter((q) => q.typeId.endsWith('_launcher') || q.typeId === 'submarine' || q.typeId === 'destroyer').sort((a, b) => b.tick - a.tick || a.id - b.id);
+  for (const q of prey) {
+    const order: LocalCommand = { type: 'RUN_OP', op: 'confirm', targetId: q.id };
+    const said = refusal(c, order) === null ? describe(c, order) : null;
+    if (said) return step(said.text, order, cardOf(c.chair, said.card ?? null)?.id);
+  }
+  return null;
+}
+
 function intel(c: Crisis): NextStep | null {
   const asked = request(c);
   const look = asked?.ask === 'scout' ? offer(c, `Satellite over ${placeName(c, asked.target)}`, { type: 'RUN_OP', op: 'satellite', target: { ...asked.target } }, 'satellite') : null;
@@ -629,7 +658,7 @@ function intel(c: Crisis): NextStep | null {
     const sway = s.grant[1 - c.side] >= 2 ? offer(c, `Influence in ${s.name}: it hosts them`, { type: 'RUN_OP', op: 'influence', stateId: s.id }, 'influence') : null;
     if (sway) return sway;
   }
-  return fromBot(c, thinkIntel) ?? eyes(c) ?? freeStep(c, thinkIntel) ?? askMoney(c, OPS.trace.cost) ?? teamwork(c);
+  return fromBot(c, thinkIntel) ?? eyes(c) ?? freeStep(c, thinkIntel) ?? holdOn(c) ?? askMoney(c, OPS.trace.cost) ?? teamwork(c);
 }
 
 /** What is saved for, in a sentence: a card has only room for a word. Every card with a price is here (__checks__/desk.ts). */

@@ -303,3 +303,6 @@ Prompt: the tanks card counts only the heavy ones, 6 of 10. All of them.
 
 ### 212 Numbers with their nouns
 Prompt: "1 units", "Need 200", a line cut in the middle. Singular and plural, what a number counts, and words short enough for their card.
+
+### 213 Two chairs with more to do
+Prompt: Finance and Intelligence have a decision of their own less than half of the time. Finance gives the sum that completes a purchase, Intelligence finds a known launcher again: over half of the time now. In 48 matches the war went no worse for it. Special Forces stay as they were: nothing tried was better.

@@ -4,7 +4,7 @@
  * armed fires at the place that was pressed (a first touch only shows it); the side's talk keeps its pace; and with the rules of
  * flights and operations in the view, the strip, the preview and the panels are filled.
  */
-import { AIM_IDS, CHAIR_AIR, CHAIR_SPECIAL, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_NAVY, CHAIR_ORDER, CHAIR_PRESIDENT, FLIGHTS, FLIGHT_KINDS, NEWS_KINDS, OP_IDS, WILL_CAUSES, getTheatre, matchConfigFor } from '@/config/theatre';
+import { AIM_IDS, CHAIR_AIR, CHAIR_SPECIAL, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_ORDER, CHAIR_PRESIDENT, DEFAULT_SHARES, FLIGHTS, FLIGHT_KINDS, NEWS_KINDS, OP_IDS, WILL_CAUSES, getTheatre, matchConfigFor } from '@/config/theatre';
 import { Simulation, type Entity, type LocalCommand } from '@/engine';
 import { LocalAIDriver } from '@/engine/ai/LocalAIDriver';
 import { compareCommands, type GameCommand } from '@/shared/types';
@@ -651,6 +651,42 @@ for (const chair of [CHAIR_AIR, CHAIR_PRESIDENT]) {
   const named = heard.filter((x) => DEF.states.some((s) => x.toLowerCase().startsWith(withThe(s.name).toLowerCase())));
   check(heard.length > 0 && named.length === heard.length, `${heard.length} calls, ${named.length} with a name: ${heard[0]}`);
   console.log(`  ${heard.length} calls: ${heard[0]}`);
+}
+
+// Little in the treasury and nobody to win over: it goes to whoever can buy something at once with it, and only as much as is missing.
+{
+  const t = table(0, CHAIR_FINANCE);
+  t.run(100);
+  const c = t.crisis();
+  // Everybody can do his work, the usual budget holds, and no convoy, deal or neighbour is to be had.
+  const calm = (navy: number, treasury: number) => {
+    const purses = CHAIR_ORDER.map((q) => (q === CHAIR_NAVY ? navy : 2_000));
+    const view = { ...c.view, purses, treasury, shares: [...DEFAULT_SHARES], requests: [], deals: [], states: [], lanes: c.view.lanes.map((l) => ({ ...l, forces: l.forces.map((f) => ({ ...f, ships: 99 })) })) };
+    return nextStep({ ...c, view } as never);
+  };
+  const boat = c.sim.findPlayer(c.nationId)!.techTree.units.missile_boat.cost;
+  const go = calm(boat - 150, 250);
+  const cmd = go?.act.do === 'command' ? go.act.cmds[0] : null;
+  check(cmd?.type === 'GRANT_FUNDS' && cmd.chair === CHAIR_NAVY && cmd.amount === 200 && /^Give the Navy [$]200: enough for a missile boat$/.test(go!.text), `$250 in the treasury and a boat lacks $150: "${go?.text}"`);
+  check(!/enough for/.test(calm(boat - 150, 150)?.text ?? '') && !/enough for/.test(calm(boat, 250)?.text ?? ''), 'what is not enough, or not needed, is not given');
+}
+
+// Intelligence never waits or asks for money while it could find a launcher or a ship again for our missiles.
+for (const side of [0, 1] as const) {
+  const t = table(side, CHAIR_INTEL);
+  let idle = 0;
+  let held = 0;
+  for (let i = 0; i < 90; i++) {
+    t.run(80);
+    const c = t.crisis();
+    const s = nextStep(c);
+    const cmd = s?.act.do === 'command' ? s.act.cmds[0] : null;
+    const can = c.view.contacts.some((q) => (q.typeId.endsWith('_launcher') || q.typeId === 'submarine' || q.typeId === 'destroyer') && t.sim.theatreRefusal('me', { type: 'RUN_OP', op: 'confirm', targetId: q.id }) === null);
+    if (cmd?.type === 'RUN_OP' && cmd.op === 'confirm') held++;
+    if (can && s && (s.wait || /^Ask the treasury/.test(s.text))) idle++;
+    t.desk.doNext();
+  }
+  check(idle === 0 && held > 0, `Intelligence of ${DEF.sides[side].countryId} waited ${idle} times while it could find something again, and found ${held}`);
 }
 
 // Two launchers near one town are two names, the same in the list and behind "to", and they stay.
