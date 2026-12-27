@@ -2,7 +2,7 @@
  * Sounds and their moment, in the real AudioEngine on a fake sound card (fakeContext.ts): what nobody hears moves nothing,
  * and what is over is silent.
  */
-import { emit, net, settle, setTime, sources } from './fakeContext';
+import { emit, net, oscillators, settle, setTime, sources } from './fakeContext';
 import { getAudio } from '../engine';
 import { updateBus } from '../settings';
 
@@ -33,6 +33,8 @@ async function main() {
   updateBus('voice', { muted: true });
   check(levels() === open, `the battle stays down after the announcer is muted in the middle of a line (${levels()}, open ${open})`);
   check(ofFile('base_under_attack')[0]?.until < 1, 'a line goes on after the announcer is muted');
+  ofFile('base_under_attack')[0].onended?.();
+  await new Promise((done) => setTimeout(done, 250));
   for (const mute of [() => updateBus('voice', { muted: true }), () => updateBus('voice', { muted: false, volume: 0 })]) {
     mute();
     audio.say('unit_ready');
@@ -101,6 +103,14 @@ async function main() {
   await settle();
   check(ofFile('menu_lobby_loop').length === 1, 'the music does not begin once the connection is back');
   globalThis.setTimeout = timer;
+
+  // A copy of the game without the generated files: the made-up tune of a finished building sounds once, not again for the line.
+  process.env.NEXT_PUBLIC_GENERATED_AUDIO = '0';
+  oscillators.length = 0;
+  audio.playSfx('construction_complete');
+  audio.say('structure_online');
+  await settle();
+  check(oscillators.length === 4, `the four notes for a finished building are ${oscillators.length} without the generated files`);
 }
 
 void main().then(() => {

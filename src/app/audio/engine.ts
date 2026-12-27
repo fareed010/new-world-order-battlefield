@@ -288,8 +288,8 @@ function ceilingCurve(): Float32Array<ArrayBuffer> {
 /** Made with ElevenLabs and not in a public copy of the repository, while next.config.ts did not find the files. */
 const isMissing = (id: AudioId) => process.env.NEXT_PUBLIC_GENERATED_AUDIO === '0' && isGenerated(id);
 
-/** Synth fallbacks when the file for a cue cannot be loaded. */
-const SYNTH_FALLBACK: Partial<Record<AudioId, SynthKind>> = {
+/** Synth fallbacks when the file for a cue cannot be loaded. None for the announcer: a cue is played beside each of his lines that needs one. */
+const SYNTH_FALLBACK: Partial<Record<SfxId, SynthKind>> = {
   unit_ack: 'ack',
   ui_click: 'click',
   ui_confirm: 'confirm',
@@ -299,11 +299,8 @@ const SYNTH_FALLBACK: Partial<Record<AudioId, SynthKind>> = {
   ui_unready: 'error',
   ui_alliance_broken: 'error',
   construction_complete: 'construction_complete',
-  structure_online: 'construction_complete',
   power_down: 'low_power',
-  low_power: 'low_power',
   alarm: 'under_attack',
-  base_under_attack: 'under_attack',
 };
 
 /** Seconds of crossfade at loop seams / track changes. */
@@ -807,7 +804,7 @@ export class AudioEngine {
   // SFX
   // -------------------------------------------------------------------------
 
-  private fallback(id: AudioId, bus: Exclude<BusId, 'master'>): void {
+  private fallback(id: SfxId, bus: Exclude<BusId, 'master'>): void {
     const kind = SYNTH_FALLBACK[id];
     const ctx = this.ctx;
     const dest = this.buses[bus];
@@ -1201,17 +1198,9 @@ export class AudioEngine {
       const ctx = this.ctx;
       const dest = this.voiceIn;
       const stale = performance.now() - next.atMs > (VOICE_STALE_MS[next.priority] ?? 3000) + 1500;
-      if (!ctx || !dest || stale || !audible('voice')) {
+      if (!ctx || !dest || !buf || stale || !audible('voice')) {
         this.speaking = false;
         this.pumpVoice();
-        return;
-      }
-      if (!buf) {
-        this.fallback(recording, 'voice');
-        setTimeout(() => {
-          this.speaking = false;
-          this.pumpVoice();
-        }, 600);
         return;
       }
       const src = ctx.createBufferSource();

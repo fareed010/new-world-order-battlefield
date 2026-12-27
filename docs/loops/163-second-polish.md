@@ -219,3 +219,6 @@ Prompt: sounds that fail to load in a short break of the connection are gone unt
 
 ### 253 A weapon sounds like what it fires
 Prompt: a gunboat's machine gun booms like a battleship, helicopters fire rockets with the sound of a gun, and a dust storm is one bang. The warhead chooses the sound, and the storm is wind for as long as it blows.
+
+### 254 What matters is heard, once
+Prompt: a building captured from the player and the fall of a nation are silent, and an attack on the base sounds its alarm twice. Each kind of alert names its sound or says that it has none; the compiler asks for it.

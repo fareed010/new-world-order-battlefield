@@ -28,7 +28,7 @@ import { HOMES } from './theatre/desk';
 import { nameOf } from './theatre/view';
 import { applyPct, getCountry, isCountryId } from '@/config/countries';
 import { VETERANCY_RANKS } from '@/config/veterancy';
-import { CRISIS_PRELOAD, MATCH_PRELOAD, getAudio, type ScreenPos } from '@/app/audio/engine';
+import { CRISIS_PRELOAD, MATCH_PRELOAD, getAudio, type ScreenPos, type SpokenId, type UiSfxId } from '@/app/audio/engine';
 import type { FieldId, SfxId } from '@/app/audio/catalog';
 import { FINAL_RULES } from '@/config/finalRules';
 import { LONG_WAR_TEXT, compassName, holdAlertsForPause, pluralUnit } from './hudText';
@@ -140,6 +140,7 @@ export type AlertKind =
   | 'harvester_idle'
   | 'ore_low'
   | 'structure_lost'
+  | 'structure_taken'
   | 'ally_attack'
   | 'ally_defeated'
   | 'enemy_defeated'
@@ -166,39 +167,48 @@ export interface MatchAlert {
   told: { atMs: number; count: number }[];
 }
 
-const ALERT_TEXT: Record<AlertKind, { text: string; tone: AlertTone }> = {
-  base_attack: { text: 'Base under attack', tone: 'danger' },
-  enemy_sighted: { text: 'Enemy forces approaching', tone: 'danger' },
-  major_attack: { text: 'Major attack approaching', tone: 'danger' },
-  units_attack: { text: 'Units under attack', tone: 'warn' },
-  harvester_attack: { text: 'Harvester under attack', tone: 'danger' },
-  low_power: { text: 'Low power: build a Power Plant', tone: 'warn' },
-  enemy_superweapon: { text: 'Enemy superweapon detected', tone: 'danger' },
+/** What is heard with an alert, once, whatever else goes on. The interface sounds are in every copy of the game, the other two need not be. */
+interface Cue {
+  ui?: UiSfxId;
+  sfx?: SfxId;
+  say?: SpokenId;
+}
+
+/** `cue: null`: this one is only read. */
+const ALERT_TEXT: Record<AlertKind, { text: string; tone: AlertTone; cue: Cue | null }> = {
+  base_attack: { text: 'Base under attack', tone: 'danger', cue: { sfx: 'alarm', say: 'base_under_attack' } },
+  enemy_sighted: { text: 'Enemy forces approaching', tone: 'danger', cue: { sfx: 'alarm' } },
+  major_attack: { text: 'Major attack approaching', tone: 'danger', cue: { sfx: 'alarm', say: 'warning' } },
+  units_attack: { text: 'Units under attack', tone: 'warn', cue: { sfx: 'alarm' } },
+  harvester_attack: { text: 'Harvester under attack', tone: 'danger', cue: { say: 'harvester_under_attack' } },
+  low_power: { text: 'Low power: build a Power Plant', tone: 'warn', cue: { sfx: 'power_down', say: 'low_power' } },
+  enemy_superweapon: { text: 'Enemy superweapon detected', tone: 'danger', cue: { say: 'enemy_superweapon_detected' } },
   // Polish loop 47: a hostile superweapon landing read the same as spotting its site.
-  enemy_superweapon_fired: { text: 'Enemy superweapon launched', tone: 'danger' },
-  superweapon_ready: { text: 'Superweapon ready', tone: 'info' },
-  alliance_proposal: { text: 'Alliance proposal received', tone: 'info' },
-  structure_online: { text: 'Structure online', tone: 'info' },
-  unit_ready: { text: 'Unit ready', tone: 'info' },
+  enemy_superweapon_fired: { text: 'Enemy superweapon launched', tone: 'danger', cue: { say: 'enemy_superweapon_detected' } },
+  superweapon_ready: { text: 'Superweapon ready', tone: 'info', cue: { say: 'superweapon_ready' } },
+  alliance_proposal: { text: 'Alliance proposal received', tone: 'info', cue: { ui: 'ui_notify', say: 'alliance_proposal' } },
+  structure_online: { text: 'Structure online', tone: 'info', cue: { sfx: 'construction_complete', say: 'structure_online' } },
+  unit_ready: { text: 'Unit ready', tone: 'info', cue: { say: 'unit_ready' } },
   // Polish loop 36: promotions (+damage, +hp, self-repair) went by unnoticed.
-  unit_promoted: { text: 'Unit promoted', tone: 'info' },
-  production_stalled: { text: 'Production waiting for funds', tone: 'warn' },
-  unit_lost: { text: 'Unit lost', tone: 'danger' },
+  unit_promoted: { text: 'Unit promoted', tone: 'info', cue: { ui: 'ui_notify' } },
+  production_stalled: { text: 'Production waiting for funds', tone: 'warn', cue: { say: 'insufficient_funds' } },
+  unit_lost: { text: 'Unit lost', tone: 'danger', cue: { say: 'unit_lost' } },
   // Polish loop 26: a newcomer's only harvester died and funds froze with no word why.
-  harvester_lost: { text: 'Harvester lost', tone: 'danger' },
+  harvester_lost: { text: 'Harvester lost', tone: 'danger', cue: { say: 'unit_lost' } },
   // Playtest 6: a harvester walled in by its own base (or with the ore used up) froze funds silently.
-  harvester_idle: { text: 'Harvester idle: no ore it can reach', tone: 'warn' },
+  harvester_idle: { text: 'Harvester idle: no ore it can reach', tone: 'warn', cue: null },
   // Polish loop 51: the base field ran dry with no warning; the expand advice came after the drought.
-  ore_low: { text: 'Ore near your base is running low: expand to fresh ore', tone: 'warn' },
-  structure_lost: { text: 'Structure lost', tone: 'danger' },
+  ore_low: { text: 'Ore near your base is running low: expand to fresh ore', tone: 'warn', cue: null },
+  structure_lost: { text: 'Structure lost', tone: 'danger', cue: { say: 'structure_lost' } },
+  structure_taken: { text: 'Building captured by the enemy', tone: 'danger', cue: { ui: 'ui_alliance_broken', say: 'structure_lost' } },
   // Playtest 5: a Hard partner AI lost its whole base with no word to the player.
-  ally_attack: { text: 'Ally base under attack', tone: 'warn' },
-  ally_defeated: { text: 'Ally defeated', tone: 'danger' },
-  enemy_defeated: { text: 'Enemy defeated', tone: 'info' },
+  ally_attack: { text: 'Ally base under attack', tone: 'warn', cue: { ui: 'ui_notify' } },
+  ally_defeated: { text: 'Ally defeated', tone: 'danger', cue: { ui: 'ui_alliance_broken' } },
+  enemy_defeated: { text: 'Enemy defeated', tone: 'info', cue: { ui: 'ui_notify' } },
   // Polish loop 54: every own loss was announced, a destroyed enemy building said nothing.
-  enemy_structure_destroyed: { text: 'Enemy building destroyed', tone: 'info' },
-  event_prize: { text: 'Prize on the map', tone: 'warn' },
-  event_news: { text: 'Prize on the map', tone: 'info' },
+  enemy_structure_destroyed: { text: 'Enemy building destroyed', tone: 'info', cue: { ui: 'ui_notify' } },
+  event_prize: { text: 'Prize on the map', tone: 'warn', cue: { sfx: 'radar_online' } },
+  event_news: { text: 'Prize on the map', tone: 'info', cue: null },
 };
 /**
  * Text of a merged alert: one occurrence keeps its own text (e.g. "Rifleman ready"), several become
@@ -357,6 +367,8 @@ export class MatchAudio {
   /** Ring buffer of recent alerts, oldest first (recorded even when sound is muted). */
   private alertLog: MatchAlert[] = [];
   private nextAlertId = 1;
+  /** Of the alerts of this update. */
+  private cues: Cue[] = [];
 
   constructor(
     private readonly sim: Simulation,
@@ -388,9 +400,12 @@ export class MatchAudio {
   /**
    * Record a visual alert (shown whether or not sound is on). `text` overrides the kind's default;
    * `count` occurrences at once (merged as "<n> units ready"). A repeat within ALERT_MERGE_MS
-   * refreshes the entry: kinds with a plural add up, others merge only with the same text.
+   * refreshes the entry: kinds with a plural add up, others merge only with the same text. Its cue
+   * (ALERT_TEXT) is heard at the end of the update, unless `quiet`.
    */
-  private alert(kind: AlertKind, subX: number | null, subY: number | null, nowMs: number, text?: string, count = 1): void {
+  private alert(kind: AlertKind, subX: number | null, subY: number | null, nowMs: number, text?: string, count = 1, quiet = false): void {
+    const { tone, cue } = ALERT_TEXT[kind];
+    if (cue && !quiet) this.cues.push(cue);
     const tileX = subX === null ? null : Math.floor(subX / SUBTILES_PER_TILE);
     const tileY = subY === null ? null : Math.floor(subY / SUBTILES_PER_TILE);
     const plural = ALERT_PLURAL[kind];
@@ -407,7 +422,6 @@ export class MatchAudio {
       }
       return;
     }
-    const { tone } = ALERT_TEXT[kind];
     const shown = count > 1 && plural ? plural(count) : own;
     this.alertLog.push({ id: this.nextAlertId++, kind, text: shown, tone, tileX, tileY, atMs: nowMs, firstAtMs: nowMs, count, told: [{ atMs: nowMs, count }] });
     if (this.alertLog.length > ALERT_BUFFER) this.alertLog.shift();
@@ -687,7 +701,6 @@ export class MatchAudio {
             // A war has news enough: only a unit of his own chair is worth it.
             if (!sim.config.theatre || (unitDutyOf(sim, e) & roles) !== 0) this.alert('unit_promoted', e.x, e.y, nowMs, rankName ? `${name} promoted to ${rankName}` : undefined);
             this.fxSink?.promoted?.(e.id);
-            fx.push(() => audio.playUi('ui_notify'));
           }
         }
       } else {
@@ -743,23 +756,22 @@ export class MatchAudio {
             const name = sim.getStructureDef(e)?.name;
             this.alert('structure_online', c.x, c.y, nowMs, name ? `${name} online` : undefined);
             this.fxSink?.completed?.(c.x, c.y, e.tileW, e.tileH);
-            fx.push(() => {
-              audio.playSfx('construction_complete');
-              audio.say('structure_online');
-            });
           }
           if (!first && prevS && prevS.ownerId !== e.ownerId) fx.push(() => (byTreaty(e) ? audio.playUi('ui_notify') : audio.say('structure_captured')));
-        } else if (!first && me && prevS?.ownerId === me.id && byTreaty(e)) fx.push(() => audio.playUi('ui_alliance_broken'));
+        } else if (!first && me && prevS?.ownerId === me.id) {
+          if (byTreaty(e)) fx.push(() => audio.playUi('ui_alliance_broken'));
+          else if (!me.defeated) {
+            const taker = sim.findPlayer(e.ownerId);
+            this.alert('structure_taken', c.x, c.y, nowMs, `${sim.getStructureDef(e)?.name ?? 'Building'} captured by ${taker ? countryName(taker.countryId) : 'the enemy'}`);
+          }
+        }
         // A hostile superweapon structure the local player can see.
         if (me && !allied(e.ownerId) && e.complete && audible && !this.announcedSites.has(e.id)) {
           const owner = sim.findPlayer(e.ownerId);
           if (owner && owner.techTree.superweapon.requiresStructure === e.typeId) {
             this.announcedSites.add(e.id);
             this.announcedOwners.add(e.ownerId);
-            if (!first) {
-              fx.push(() => audio.say('enemy_superweapon_detected'));
-              this.alert('enemy_superweapon', c.x, c.y, nowMs);
-            }
+            if (!first) this.alert('enemy_superweapon', c.x, c.y, nowMs);
           }
         }
       }
@@ -775,7 +787,6 @@ export class MatchAudio {
         this.announcedOwners.add(p.id);
         if (first) continue;
         const text = `${p.techTree.country.name} ${p.techTree.superweapon.name} detected`;
-        fx.push(() => audio.say('enemy_superweapon_detected'));
         this.alert('enemy_superweapon', null, null, nowMs, text);
       }
     }
@@ -819,7 +830,6 @@ export class MatchAudio {
       if (!line) continue;
       const [x, y] = [(n.x + 0.5) * SUBTILES_PER_TILE, (n.y + 0.5) * SUBTILES_PER_TILE];
       this.alert(line.call ? 'event_prize' : 'event_news', x, y, nowMs, line.text);
-      if (line.call) fx.push(() => audio.playSfx('radar_online'));
       if (n.playerId === me!.id && n.credits > 0) this.fxSink?.income?.(x, y, n.credits);
     }
 
@@ -830,8 +840,6 @@ export class MatchAudio {
     }
 
     // --- destroyed / sold -------------------------------------------------
-    /** Outside a World Crisis every loss is spoken of. */
-    let dearLost = !sim.config.theatre;
     if (!first) {
       const lostGrowth = new Map<PlayerId, { units: number; structures: number }>();
       for (const p of st.players) {
@@ -863,7 +871,6 @@ export class MatchAudio {
               myKills--;
               const name = sim.findPlayer(owner)?.techTree.structures[s.typeId]?.name;
               this.alert('enemy_structure_destroyed', s.cx, s.cy, nowMs, name ? `Enemy ${name} destroyed` : undefined);
-              fx.push(() => audio.playUi('ui_notify'));
             }
             if (s.audible) {
               this.heat += HEAT.structureLost;
@@ -903,7 +910,6 @@ export class MatchAudio {
             const left = ownEntities(sim, me.id).some((e) => e.kind === 'unit' && e.hp > 0 && e.cargoCapacity > 0);
             this.alert('harvester_lost', u.x, u.y, nowMs, left ? undefined : 'Harvester lost: income stopped');
           } else if (u.dear) this.alert('unit_lost', u.x, u.y, nowMs, sim.config.theatre && u.name ? `${u.name} lost` : undefined);
-          dearLost ||= u.dear;
         }
         if (u.audible && !boarded) {
           this.heat += HEAT.unitLost;
@@ -935,7 +941,6 @@ export class MatchAudio {
           fx.push(() => audio.playSfx('superweapon_launch'));
           if (!friendly) {
             this.sirenUntilMs = nowMs + SIREN_MS;
-            fx.push(() => audio.say('enemy_superweapon_detected'));
             const sw = owner.techTree.superweapon;
             this.alert('enemy_superweapon_fired', sx, sy, nowMs, `${countryName(owner.countryId)} ${sw.name} launched`);
           }
@@ -979,13 +984,7 @@ export class MatchAudio {
       if (me.radarOnline && !prevMe.radarOnline) fx.push(() => audio.playSfx('radar_online'));
       if (me.lowPower && !prevMe.lowPower) {
         this.alert('low_power', null, null, nowMs);
-        fx.push(() => {
-          audio.playSfx('power_down');
-          audio.say('low_power');
-        });
       }
-      if (me.unitsLost > prevMe.unitsLost && dearLost && !me.defeated) fx.push(() => audio.say('unit_lost'));
-      if (me.structuresLost > prevMe.structuresLost) fx.push(() => audio.say('structure_lost'));
       if (me.unitsProduced > prevMe.unitsProduced) {
         let n = me.unitsProduced - prevMe.unitsProduced;
         // Name the unit when one is ready: a new own unit this tick (not one leaving a transport).
@@ -1009,13 +1008,9 @@ export class MatchAudio {
         if (n > 0) {
           const one = n === 1 ? at : null;
           this.alert('unit_ready', one?.x ?? null, one?.y ?? null, nowMs, n === 1 && name ? `${name} ready` : undefined, n);
-          fx.push(() => audio.say('unit_ready'));
         }
       }
-      if (me.superweaponReady && !prevMe.superweaponReady) {
-        fx.push(() => audio.say('superweapon_ready'));
-        this.alert('superweapon_ready', null, null, nowMs);
-      }
+      if (me.superweaponReady && !prevMe.superweaponReady) this.alert('superweapon_ready', null, null, nowMs);
       // Support powers only: the superweapon has its own voice line.
       if (!me.defeated && me.powerCooldowns.some((left, i) => left === 0 && prevMe.powerCooldowns[i] > 0)) fx.push(() => audio.playUi('ui_power_ready'));
       // A nation beside us that was not before. Not a change of our own allianceId: that is the lowest
@@ -1048,7 +1043,7 @@ export class MatchAudio {
         const hitAtAlly = allyHit.get(p.id);
         if (hitAtAlly && !p.defeated && nowMs - (this.allyAttackAtMs.get(p.id) ?? -Infinity) >= ALLY_ATTACK_THROTTLE_MS) {
           this.allyAttackAtMs.set(p.id, nowMs);
-          this.alert('ally_attack', hitAtAlly.x, hitAtAlly.y, nowMs, `Ally ${name} under attack`);
+          this.alert('ally_attack', hitAtAlly.x, hitAtAlly.y, nowMs, `Ally ${name} under attack`, 1, !!sim.config.theatre);
         }
         if (p.superweaponReady === false && prev.superweaponReady && !allied(p.id)) {
           // Hostile superweapon spent (fired): the PowerEvent path above also covers it when it resolves.
@@ -1064,10 +1059,6 @@ export class MatchAudio {
         const before = this.proposals ? this.proposals[from * n + me.index] : 0;
         if (v > st.tick && v !== before) {
           this.alert('alliance_proposal', null, null, nowMs);
-          fx.push(() => {
-            audio.playUi('ui_notify');
-            audio.say('alliance_proposal');
-          });
         }
       }
     }
@@ -1078,7 +1069,6 @@ export class MatchAudio {
       const stalled = sim.getProductionQueues(me.id).some((q) => q.waitingForFunds);
       if (!first && stalled && !this.stalled) {
         this.alert('production_stalled', null, null, nowMs);
-        fx.push(() => audio.say('insufficient_funds'));
       }
       this.stalled = stalled;
     }
@@ -1097,10 +1087,6 @@ export class MatchAudio {
       const at = superSiteAt ?? hitAt;
       if (this.raises(nowMs, baseLoss, ownChairHit)) {
         this.alert('base_attack', at?.x ?? null, at?.y ?? null, nowMs, superSiteHit ?? (hitName ? `${hitName} under attack` : undefined));
-        fx.push(() => {
-          audio.playSfx('alarm');
-          audio.say('base_under_attack');
-        });
       }
     }
     // Early warning: a hostile force closing on the base, before anything is hit.
@@ -1119,10 +1105,6 @@ export class MatchAudio {
         this.sightedAtMs = nowMs;
         this.sirenUntilMs = nowMs + SIREN_MS;
         this.alert('major_attack', major.x, major.y, nowMs, major.text);
-        fx.push(() => {
-          audio.playSfx('alarm');
-          audio.say('warning');
-        });
       }
       this.majorAtMs = nowMs;
     }
@@ -1132,22 +1114,19 @@ export class MatchAudio {
     if (!first && (closing || defenceFiredAt) && nowMs - this.sightedAtMs >= SIGHTED_THROTTLE_MS) {
       this.sightedAtMs = nowMs;
       const at = closing ? threatAt : (defenceFiredAt ?? threatAt);
-      this.alert('enemy_sighted', at?.x ?? null, at?.y ?? null, nowMs);
-      if (this.raises(nowMs, 0, false)) fx.push(() => audio.playSfx('alarm'));
+      this.alert('enemy_sighted', at?.x ?? null, at?.y ?? null, nowMs, undefined, 1, !this.raises(nowMs, 0, false));
     }
     this.threatCount = threat;
     // Own combat units taking fire away from the base (the first hit after a quiet spell).
     if (!first && ownUnitHit) {
       if (nowMs - this.unitHitAtMs >= UNITS_HIT_QUIET_MS) {
-        this.alert('units_attack', unitHitAt?.x ?? null, unitHitAt?.y ?? null, nowMs);
-        if (!ownStructureHit && this.raises(nowMs, 0, ownChairUnitHit)) fx.push(() => audio.playSfx('alarm'));
+        this.alert('units_attack', unitHitAt?.x ?? null, unitHitAt?.y ?? null, nowMs, undefined, 1, ownStructureHit || !this.raises(nowMs, 0, ownChairUnitHit));
       }
       this.unitHitAtMs = nowMs;
       this.heat += HEAT.hit;
     }
     if (!first && harvesterHit) {
       this.alert('harvester_attack', harvesterAt?.x ?? null, harvesterAt?.y ?? null, nowMs);
-      fx.push(() => audio.say('harvester_under_attack'));
     }
 
     this.wail(nowMs, ownStructures[0]);
@@ -1186,7 +1165,14 @@ export class MatchAudio {
     this.seenHp = seenHp;
     for (const p of st.players) this.players.set(p.id, snapPlayer(p));
     // The end-of-match tick plays only the sting and the result line.
-    if (!endedNow) for (const f of fx) f();
+    const cues = this.cues.splice(0);
+    if (endedNow) return;
+    for (const f of fx) f();
+    for (const { ui, sfx, say } of cues) {
+      if (ui) audio.playUi(ui);
+      if (sfx) audio.playSfx(sfx);
+      if (say) audio.say(say);
+    }
   }
 
   /** The large force in sight that closes on the base: where it is and what to say of it. Null without one. */

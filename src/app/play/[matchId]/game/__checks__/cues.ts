@@ -113,6 +113,43 @@ async function main() {
     engine.setEar(null);
     audio.dispose();
   }
+
+  // News that has to be heard: each has a sound that every copy of the game has, and it comes once.
+  {
+    const { sim, audio, turn } = begin();
+    const heard: string[] = [];
+    const { say, playUi, playSfx } = engine;
+    engine.say = (id) => void heard.push(id);
+    engine.playUi = (id) => void heard.push(id);
+    engine.playSfx = (id) => (heard.push(id), true);
+    const [me, germany, iran] = ['n-a', 'n-b', 'n-c'].map((id) => sim.findPlayer(id)!);
+    const during = async (change: () => void) => {
+      heard.length = 0;
+      const before = audio.alerts.length;
+      await turn(change);
+      const sounds = heard.join();
+      await turn();
+      return { sounds, again: heard.join().slice(sounds.length), alerts: audio.alerts.slice(before).map((a) => `${a.tone}: ${a.text}`).join() };
+    };
+    await turn();
+    await turn();
+    const taken = sim.state.entities.find((e) => e.kind === 'structure' && sim.getStructureDef(e)?.tech)!;
+    const name = sim.getStructureDef(taken)!.name;
+    const ours = await during(() => (taken.ownerId = me.id));
+    check(ours.sounds === 'structure_captured', `a building we take: ${ours.sounds}`);
+    const lost = await during(() => (taken.ownerId = germany.id));
+    check(lost.sounds === 'ui_alliance_broken,structure_lost' && lost.again === '' && lost.alerts === `danger: ${name} captured by Germany`, `a building taken from us: ${JSON.stringify(lost)}`);
+    const passed = await during(() => (taken.ownerId = iran.id));
+    check(passed.sounds === '' && passed.alerts === '', `a building that goes from one enemy to another: ${JSON.stringify(passed)}`);
+    const enemy = await during(() => (iran.defeated = true));
+    check(enemy.sounds.split(',').filter((s) => s === 'ui_notify').length === 1 && enemy.alerts.includes('Iran defeated'), `an enemy's fall: ${JSON.stringify(enemy)}`);
+    germany.allianceId = me.allianceId;
+    await turn();
+    const ally = await during(() => (germany.defeated = true));
+    check(ally.sounds.split(',').filter((s) => s === 'ui_alliance_broken').length === 1 && ally.alerts.includes('Ally Germany defeated'), `an ally's fall: ${JSON.stringify(ally)}`);
+    Object.assign(engine, { say, playUi, playSfx });
+    audio.dispose();
+  }
 }
 
 void main().then(() => {
