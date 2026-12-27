@@ -189,7 +189,7 @@ export default function RoomScreen({
       type="button"
       aria-expanded={full}
       onClick={() => setFull((f) => !f)}
-      className="menu-act menu-act-small menu-act-plain mb-2 self-start"
+      className="menu-act menu-act-small menu-act-plain mb-2 shrink-0 self-start"
     >
       {full ? 'Fewer details' : 'All details'}
     </button>
@@ -199,7 +199,9 @@ export default function RoomScreen({
     return (
       <>
         <div className={`pointer-events-none! grid flex-1 grid-cols-1 content-start gap-4 pb-4 lg:min-h-0 lg:grid-rows-[minmax(0,1fr)] lg:content-stretch ${ROOM_COLUMNS}`}>
-          <div className="pointer-events-auto flex min-w-0 flex-col gap-4 lg:overflow-y-auto">
+          {/* On a low window the columns scroll above what must stay in reach: "All details" here, the chat's field there. */}
+          <div className="pointer-events-auto flex min-w-0 flex-col gap-4 lg:min-h-0">
+            <div className="flex min-w-0 flex-col gap-4 lg:min-h-0 lg:overflow-y-auto">
             {quick && alone && self && <QuickPlayWait lobby={lobby} self={self} frozen={frozen} />}
             {/* Polish loop 62: 'Add AI & deploy' started the match on a map, mode and AI level the host never saw. */}
             <div className="flex min-h-11 items-center gap-3 text-[14px] text-[var(--text)]">
@@ -217,16 +219,19 @@ export default function RoomScreen({
                 {blockers.some((b) => b.id === 'nations') ? 'Add AI & deploy starts at once. Or invite friends first.' : 'Deploy vs AI starts at once. Or invite friends first.'}
               </p>
             )}
+            </div>
             {toggle}
           </div>
-          <div className="pointer-events-auto flex min-w-0 flex-col gap-4 lg:col-start-3 lg:overflow-y-auto">
-            <NationList
-              nations={groups.flatMap((g) => g.nations)}
-              lobby={lobby}
-              self={self}
-              pending={pending}
-              target={session.pending === 'selectCountry' ? (session.last?.target ?? null) : null}
-            />
+          <div className="pointer-events-auto flex min-w-0 flex-col gap-4 lg:col-start-3 lg:min-h-0">
+            <div className="min-w-0 lg:min-h-0 lg:overflow-y-auto">
+              <NationList
+                nations={groups.flatMap((g) => g.nations)}
+                lobby={lobby}
+                self={self}
+                pending={pending}
+                target={session.pending === 'selectCountry' ? (session.last?.target ?? null) : null}
+              />
+            </div>
           {isPhone ? (
             <details className="group min-w-0">
               <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between menu-word-small bg-[rgba(7,9,11,0.88)] px-4 text-white [&::-webkit-details-marker]:hidden">

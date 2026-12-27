@@ -120,3 +120,6 @@ Prompt: removing a contact throws the focus away, with eight seconds to find Und
 
 ### 187 Left and right are told
 Prompt: every row changes with left and right, and the hint says only "Select"; the first press lands on "Back". Say "Change", and start at the first setting.
+
+### 188 The whole room at 1280x720
+Prompt: the field for chat, Send and "All details" are cut by the bar at the bottom. All three stand above it.

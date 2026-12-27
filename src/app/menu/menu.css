@@ -1340,6 +1340,17 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
 .lobby .menu-entry {
   padding-inline: 16px 14px;
 }
+/* A laptop's low window: both columns of a room fit without scrolling at 1280 x 720. */
+@media (min-width: 1024px) and (max-height: 800px) {
+  .lobby-plate {
+    gap: 7px;
+    padding-block: 10px 11px;
+  }
+  .lobby .menu-entry {
+    min-height: 48px;
+    padding-block: 2px 3px;
+  }
+}
 .menu-word-small {
   font: 700 21px / 1.1 var(--display);
   letter-spacing: 0.04em;
