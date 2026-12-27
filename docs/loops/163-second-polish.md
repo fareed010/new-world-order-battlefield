@@ -35,3 +35,6 @@ Prompt: Esc in the command view cancels one thing after the other and then does 
 
 ### 178 Friend and enemy differ by shape
 Prompt: on the minimap and the round map every unit is the same dot, told apart by colour alone. Enemies are triangles.
+
+### 179 One hull, one judgement
+Prompt: at 70% the bar over a unit is yellow and its tile green. All panels take the thresholds of the bar; a check compares them.

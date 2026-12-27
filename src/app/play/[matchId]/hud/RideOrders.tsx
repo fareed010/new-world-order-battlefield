@@ -126,7 +126,7 @@ export function TroubleCall({ trouble, pad, views, touch, onDone }: { trouble: N
       <HudFact className="shrink-0 normal-case pointer-coarse:hidden">
         {trouble.tiles} {trouble.tiles === 1 ? 'tile' : 'tiles'}
       </HudFact>
-      <Meter share={Math.max(0.06, trouble.hull)} tone={trouble.hull > 0.4 ? 'warn' : 'err'} className="w-12 shrink-0 pointer-coarse:hidden" />
+      <Meter share={Math.max(0.06, trouble.hull)} tone={hullTone(trouble.hull)} className="w-12 shrink-0 pointer-coarse:hidden" />
     </HudButton>
   );
 }

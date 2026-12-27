@@ -1,11 +1,13 @@
 import HardwareIcon from '@/app/components/icons/HardwareIcon';
+import { hpCondition } from '../game/colors';
 import type { HudSnapshot } from '../game/controller';
 import { Figure, HudFact, HudLabel, Meter } from './ui';
 
 type Selection = HudSnapshot['selection'];
 
+const HULL_TONE = { healthy: 'ok', damaged: 'warn', critical: 'err' } as const;
 /** Hull colours, as on the bars over the units. */
-export const hullTone = (share: number) => (share > 0.6 ? 'ok' : share > 0.3 ? 'warn' : 'err');
+export const hullTone = (share: number) => HULL_TONE[hpCondition(share)];
 
 /** How many kinds have a tile of their own before the rest is a number. */
 const MOST = { wide: 6, narrow: 4 } as const;
@@ -33,7 +35,7 @@ export default function SelectionTiles({ sel, onKeep, narrow = false }: { sel: S
           </span>
           <span className="mt-1 flex items-center gap-2">
             <Meter share={one.share} tone={hullTone(one.share)} className="max-w-[150px] flex-1" />
-            <Figure size="s" tone={one.share > 0.6 ? undefined : hullTone(one.share)}>
+            <Figure size="s" tone={hpCondition(one.share) === 'healthy' ? undefined : hullTone(one.share)}>
               {Math.round(one.share * 100)}%
             </Figure>
           </span>

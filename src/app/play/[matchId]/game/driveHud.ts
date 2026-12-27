@@ -3,6 +3,7 @@
 import { MCV_UNIT_ID, mendsIn, type Entity, type Simulation } from '@/engine';
 import { FINAL_RULES } from '@/config/finalRules';
 import { TICK_RATE_HZ, type EntityId, type PlayerId } from '@/shared/types';
+import { hpCondition } from './colors';
 import { COMPASS_SPAN, offLook, placeNames, type PlacedName } from './compassNames';
 import { PAD } from './gamepad';
 import { drawAimers, drawCover, drawDanger, drawKiller, drawIncoming, drawCrosshair, drawHits, drawLead, drawLowHull, drawSight, drawSplash, drawThreats, recordText, type GunHudInput } from './gunHud';
@@ -301,7 +302,9 @@ export function driveBoxes(w: number, h: number, touch: boolean): Box[] {
   ];
 }
 
-const hullColor = (share: number) => (share > 0.6 ? READY : share > 0.3 ? WARN : HOSTILE);
+const HULL_COLOR = { healthy: READY, damaged: WARN, critical: HOSTILE } as const;
+/** As on the bars over the units. */
+export const hullColor = (share: number) => HULL_COLOR[hpCondition(share)];
 
 /** The hull in large figures, whose it is, and what its next rank takes. */
 function drawVitals({ ctx, h, w, touch }: DriveHudInput, unit: Entity, sim: Simulation, felt: Felt): void {
