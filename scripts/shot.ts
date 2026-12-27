@@ -3,10 +3,11 @@
  *
  *   npm run shot -- '/dev3d?module=units&map=irn&view=third&t=12' out.png
  *     --size=1600x900   viewport in CSS pixels
+ *     --touch           a touch screen without a mouse, as a phone has: other buttons, larger ones, no key hints
  *     --wait=0          extra ms between ready (and --eval) and the picture
  *     --do=STEP         what a player does once the page is ready; may be given many times, done in order:
  *                         click:NAME (a button, link, tab or choice by its accessible name), key:KeyB (hold:KeyW:2000 = held for 2 s),
- *                         type:words, wait:ms, see:TEXT and gone:TEXT (fail when it is not so within 15 s)
+ *                         tap:X,Y and swipe:X,Y,X,Y (with --touch), type:words, wait:ms, reload:, see:TEXT and gone:TEXT (fail when it is not so within 15 s)
  *     --eval=js         runs in the page once it is ready; its value is printed (window.__world, window.__battle)
  *
  * Uses the dev server on port 3100, shared by everyone on this machine, and starts it when nothing
@@ -41,6 +42,28 @@ const STEPS: Readonly<Record<string, (page: Page, what: string) => Promise<void>
     await named(false).first().waitFor({ timeout: STEP_MS });
     await ((await named(true).count()) > 0 ? named(true) : named(false)).first().click({ timeout: STEP_MS });
   },
+  tap: async (page, at) => {
+    const [x, y] = at.split(',').map(Number);
+    await page.touchscreen.tap(x, y);
+  },
+  swipe: async (page, what) => {
+    const [x0, y0, x1, y1] = what.split(',').map(Number);
+    const line = await page.context().newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', at?: number) =>
+      line.send('Input.dispatchTouchEvent', { type, touchPoints: at === undefined ? [] : [{ x: x0 + (x1 - x0) * at, y: y0 + (y1 - y0) * at }] });
+    await touch('touchStart', 0);
+    for (let i = 1; i <= 12; i++) {
+      await touch('touchMove', i / 12);
+      await page.waitForTimeout(16);
+    }
+    await touch('touchEnd');
+    await line.detach();
+  },
+  reload: async (page) => {
+    // The question whether to leave, which a battle asks.
+    page.once('dialog', (d) => void d.accept());
+    await page.reload({ waitUntil: 'load' });
+  },
   key: (page, key) => page.keyboard.press(key),
   hold: async (page, what) => {
     const [key, ms] = what.split(':');
@@ -59,13 +82,16 @@ const steps = process.argv.filter((a) => a.startsWith('--do=')).map((a) => {
   return { kind, what };
 });
 
+const TOUCH = process.argv.includes('--touch');
+const FLAGS = /^--(touch|(size|wait|do|eval)=[^]*)$/;
+
 function usage(message: string): never {
-  console.error(`${message}\nusage: npm run shot -- <url path> <out.png> [--size=WxH] [--wait=ms] [--do=step]... [--eval=js]`);
+  console.error(`${message}\nusage: npm run shot -- <url path> <out.png> [--size=WxH] [--touch] [--wait=ms] [--do=step]... [--eval=js]`);
   process.exit(2);
 }
 
 async function shoot(browser: Browser, url: string, out: string, size: { width: number; height: number }): Promise<boolean> {
-  const page = await browser.newPage({ viewport: size });
+  const page = await browser.newPage(TOUCH ? { viewport: size, hasTouch: true, isMobile: true, deviceScaleFactor: 2 } : { viewport: size });
   await ignoreHotUpdates(page);
   const errors: string[] = [];
   page.on('console', (m) => {
@@ -102,6 +128,8 @@ async function shoot(browser: Browser, url: string, out: string, size: { width: 
 }
 
 async function main(): Promise<void> {
+  const unknown = process.argv.slice(2).find((a) => a.startsWith('--') && !FLAGS.test(a));
+  if (unknown) usage(`there is no option ${unknown}`);
   const [urlPath, outArg] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
   if (!urlPath?.startsWith('/') || !outArg) usage('a url path and an output file are needed');
   const size = /^(\d+)x(\d+)$/.exec(flag('size') ?? '1600x900');

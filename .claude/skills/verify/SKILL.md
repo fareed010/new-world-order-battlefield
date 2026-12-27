@@ -25,7 +25,7 @@ npm run shot -- '/skirmish?country=usa&mode=ffa' OUT.png --do='click:Start battl
 ```
 
 - Steps are done in order: `click:NAME`, `key:KeyB`, `hold:KeyW:2000`, `type:words`, `wait:ms`, `see:TEXT`, `gone:TEXT`. A step that fails ends the run with exit code 1.
-- `--eval='window.__game.sim.state.tick'` reads the match, `--size=390x844` is a phone.
+- `--eval='window.__game.sim.state.tick'` reads the match, `--size=390x844 --touch` is a phone; without `--touch` it is a small window with a mouse.
 - `/dev3d?...` shows one moment of a battle at once; its parameters are at the top of `src/app/dev3d/params.ts`.
 - The recipes for each part of the game are in [features/README.md](features/README.md). Take the one for what has changed, and every way in that it lists.
 

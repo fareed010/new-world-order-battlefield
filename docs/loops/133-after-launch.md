@@ -61,3 +61,7 @@ up to the same moment, as an online battle does. Prove that the state is the sam
 
 ### 144 Scrolling the settings leaves the volume alone
 Prompt: on a phone a finger that scrolls the settings from a sound's bar changes that sound (Voice from 90 to 60). Up and down scrolls and leaves the level as it was; sideways still sets it. Seen both ways with `--touch`.
+
+### 145 The screenshot tool can be a phone
+Prompt: `npm run shot` has no touch screen, so its pictures of a phone show the buttons of a small window with a mouse, and it ignores an unknown option without a word: two of us believed `--touch` worked. Add touch, a swipe, a tap at a
+place and a reload, refuse what it does not know, and say so in the skills.

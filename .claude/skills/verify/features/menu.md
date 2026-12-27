@@ -15,7 +15,7 @@ The first thing a player sees: a living 3D scene, one big choice, and the pages 
 ## Driving it with shot
 
 - **Start.** `npm run shot -- / OUT.png --do=key:Enter --do='see:Quick battle'`. The list of ways to play is there.
-- **Phone.** The same with `--size=390x844`. Nothing is cut off.
+- **Phone.** The same with `--size=390x844 --touch`. Nothing is cut off.
 - **Pages.** `npm run shot -- /play OUT.png`, and so on. No console errors.
 - **The scene alone.** `npm run shot -- '/menu/scene?nation=usa&posed=1' OUT.png`.
 
