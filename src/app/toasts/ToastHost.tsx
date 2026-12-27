@@ -23,6 +23,14 @@ export default function ToastHost() {
     if (!newest.silent) getAudio().playUi(newest.tone === 'error' ? 'ui_error' : 'ui_notify');
   }, [toasts]);
 
+  // Where the focus was before it went to a toast: it goes back there when that toast is gone, not to the top of the page.
+  const from = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!from.current || document.activeElement !== document.body) return;
+    from.current.focus({ preventScroll: true });
+    from.current = null;
+  }, [toasts]);
+
   const inLobby = pathname.startsWith('/lobby');
   const inGame = pathname.startsWith('/play/');
   // In the menus the lower edge holds the words, the mission or a page's main action. In the lobby, on a desktop, over the
@@ -37,7 +45,14 @@ export default function ToastHost() {
   const placeInGame = `inset-x-0 top-[60px] items-center px-3 short:right-1/2 wide:left-auto wide:w-[380px] wide:items-stretch wide:px-0 ${top ? 'wide:top-5 wide:right-5' : 'wide:top-[124px] wide:right-[var(--hud-toast-right,12px)]'}`;
   return (
     <div
+      data-toasts
       aria-live="polite"
+      onFocus={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) from.current = e.relatedTarget instanceof HTMLElement ? e.relatedTarget : null;
+      }}
+      onBlur={(e) => {
+        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) from.current = null;
+      }}
       className={`pointer-events-none fixed z-[60] flex flex-col gap-2 ${inGame ? placeInGame : place}`}
     >
       {toasts.map((t) => (

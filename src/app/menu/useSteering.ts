@@ -18,6 +18,9 @@ const shown = (el: HTMLElement) => el.getClientRects().length > 0 && !el.closest
 /** A dialog over the page takes the keys and the gamepad while it is open. */
 const dialogOver = () => [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].filter((d) => d.getClientRects().length > 0).at(-1) ?? null;
 
+/** The messages at the edge (toasts/ToastHost.tsx) lie outside every screen; the keys reach those that are shown. */
+const messages = () => document.querySelector<HTMLElement>('[data-toasts]');
+
 /** How far an arrow key moves the page when there is nothing to go to that way, px. */
 const SCROLL = 140;
 function scroll(root: HTMLElement, dir: Direction): boolean {
@@ -39,9 +42,11 @@ const placeOf = (el: HTMLElement) => (el.closest('.menu-option') ?? el).getBound
 
 /** Moves the focus over what is on the screen. In a group of radios it chooses as it goes. False when nothing lies there. */
 function steer(root: HTMLElement, dir: Direction): boolean {
-  const all = [...root.querySelectorAll<HTMLElement>(REACHABLE)].filter(shown);
+  // Behind a dialog nothing else can be reached.
+  const beside = root instanceof HTMLDialogElement ? null : messages();
+  const all = [root, beside].flatMap((r) => [...(r?.querySelectorAll<HTMLElement>(REACHABLE) ?? [])]).filter(shown);
   const active = document.activeElement as HTMLElement | null;
-  const from = active && active !== root && root.contains(active) ? active : lit(root);
+  const from = active && active !== root && (root.contains(active) || beside?.contains(active)) ? active : lit(root);
   if (!from) {
     all[0]?.focus();
     return all.length > 0;
@@ -84,7 +89,7 @@ export function useSteering(root: RefObject<HTMLElement | null>, { anyKey, back,
     const active = document.activeElement;
     const scope = dialogOver() ?? root.current;
     if (!scope) return;
-    if (active instanceof HTMLElement && scope.contains(active) && active.matches(REACHABLE)) active.click();
+    if (active instanceof HTMLElement && (scope.contains(active) || messages()?.contains(active)) && active.matches(REACHABLE)) active.click();
     else (lit(scope) ?? mainOf(scope))?.click();
   };
   const onKey = useEffectEvent((e: KeyboardEvent) => {
@@ -93,7 +98,7 @@ export function useSteering(root: RefObject<HTMLElement | null>, { anyKey, back,
     const over = dialogOver();
     // A click beside everything, or the skip link, leaves the focus on what the menu stands in.
     const nowhere = at.contains(root.current) && at !== root.current;
-    if (!nowhere && !root.current.contains(at) && !over?.contains(at)) return;
+    if (!nowhere && !root.current.contains(at) && !over?.contains(at) && !messages()?.contains(at)) return;
     setDevice('keys');
     if (anyKey) {
       if (e.repeat || e.key === 'Shift' || e.key === 'Tab') return;

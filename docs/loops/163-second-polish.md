@@ -111,3 +111,6 @@ Prompt: the menu says "Custom battle", the way out "Leave skirmish", the report 
 
 ### 184 HQ is a base
 Prompt: "HQ is not answering" means the server, "Back to HQ" the menu, "Enemy HQ" a base. Only the base keeps the name; the same lint rule holds it.
+
+### 185 A message waits for its reader
+Prompt: a message with an Undo button goes after eight seconds even while the button has the focus, and arrows never reach it. It waits under pointer and focus, and arrows and a gamepad find it. The question about analytics is one of them.
