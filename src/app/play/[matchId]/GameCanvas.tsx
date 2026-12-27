@@ -158,6 +158,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const sideways = useMedia('(max-height: 520px)');
   /** A phone while a World Crisis asks for a place: everything but the strip of the order steps aside. */
   const aimStrip = narrow && !!hud.crisis?.armed && hud.phase !== 'finished';
+  /** The cabinet on a phone on its side: two columns over the whole width, so that all eight chairs are seen. */
+  const wideCabinet = narrow && sideways && hud.crisis?.panel?.kind === 'cabinet';
   const [mapOpen, setMapOpen] = useState(false);
   const [touchTipClosed, setTouchTipClosed] = useState(false);
   // Browser Back during a running online match asks first (history guard below).
@@ -1236,8 +1238,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             </div>
           )}
           {hud.crisis?.panel && ctrl.crisis && !finished && !(narrow && hud.watching) && (
-            <div data-keep className="flex min-h-0 w-full max-w-[380px] shrink" onPointerUp={refocusBattlefield}>
-              <SidePanel panel={hud.crisis.panel} desk={ctrl.crisis} touch={touch} onChange={ctrl.refreshHud} />
+            <div data-keep className={`flex min-h-0 w-full shrink ${wideCabinet ? '' : 'max-w-[380px]'}`} onPointerUp={refocusBattlefield}>
+              <SidePanel panel={hud.crisis.panel} desk={ctrl.crisis} touch={touch} twoColumns={wideCabinet} onChange={ctrl.refreshHud} />
             </div>
           )}
           <div data-keep className="flex flex-col items-start gap-1 text-[13px]">
@@ -1373,7 +1375,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             {narrow && firstRide && hud.selection.count === 0 && hud.alerts.length === 0 && !briefing && <FirstRide name={firstRide} views={ctrl.views} narrow onDone={() => canvasRef.current?.focus({ preventScroll: true })} />}
             {phoneHud && (
               <div className={`flex w-full flex-col gap-1.5 ${sheetOpen ? 'invisible short:visible' : ''}`}>
-                {hud.crisis && ctrl.crisis && !hud.talkOpen && !hud.placing && (
+                {hud.crisis && ctrl.crisis && !hud.talkOpen && !hud.placing && !wideCabinet && (
                   <ChairDeck crisis={hud.crisis} desk={ctrl.crisis} touch={touch} narrow folded={hud.watching !== null || hud.crisis.panel?.kind === 'cabinet'} onChange={ctrl.refreshHud} />
                 )}
                 <PhoneDock

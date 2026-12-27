@@ -24,6 +24,7 @@ import { RideRecord, type LastRide } from './lastRide';
 import { openLook } from './openLook';
 import { SelfDrive, type Course, type PlaceKind } from './selfDrive';
 import { frameOf } from './fightFrame';
+import { PHONE_CRISIS_AIMING_INSETS } from '../hud/hudLayout';
 import { CALL_ALL, SQUAD_ORDERS, Squad, type SquadOrder } from './squad';
 
 /** Why there is no such view: switched off by the player, or beyond this browser. */
@@ -57,6 +58,8 @@ const RETURN_MS = 2200;
 const REFIT_MS = 320;
 /** How much of the theatre may be moved out of the free part of the screen, on its map. */
 const THEATRE_MARGIN = 0.12;
+/** A phone on its side is no higher: the `short:` of globals.css. */
+const LOW_VIEW = 520;
 
 /** Wheel travel at the end of the zoom that carries on into the next view, and the pause after each change. */
 const WHEEL_THROUGH = 160;
@@ -416,8 +419,8 @@ export class ViewControl {
     this.opened = true;
     const { cam } = this.host;
     // World Crisis opens on the map of the whole theatre: who stands where comes before any one base.
-    const over = this.crisisOn ? this.theatreMiddle : null;
-    const to = this.crisisOn ? this.clampZoom(0) : this.battleZoom;
+    const to = this.crisisOn ? this.theatreOpens : this.battleZoom;
+    const over = this.crisisOn ? this.theatreMiddleAt(to) : null;
     if (this.host.reducedMotion()) {
       cam.zoom = to;
       this.goOver(over);
@@ -457,13 +460,14 @@ export class ViewControl {
     if (!this.battle) return this.host.notice(without3D('The globe needs'));
     this.leave();
     const up = !this.battle.overGlobe;
-    const over = this.crisisOn ? this.theatreMiddle : this.middle();
+    const wide = this.crisisOn ? this.theatreOpens : this.clampZoom(0);
+    const over = this.crisisOn ? this.theatreMiddleAt(wide) : this.middle();
     if (up) this.cameFrom = this.crisisOn ? this.middle() : null;
     if (!up) this.returnTo(this.cameFrom);
     else if (this.host.reducedMotion()) {
-      cam.zoom = this.clampZoom(0);
+      cam.zoom = wide;
       this.goOver(over);
-    } else this.flight = { from: cam.zoom, to: this.clampZoom(0), startMs: performance.now(), ms: ORBIT_MS, over, start: this.crisisOn ? this.middle() : undefined, opening: false };
+    } else this.flight = { from: cam.zoom, to: wide, startMs: performance.now(), ms: ORBIT_MS, over, start: this.crisisOn ? this.middle() : undefined, opening: false };
     this.host.changed();
   }
 
@@ -563,10 +567,17 @@ export class ViewControl {
   private get crisisOn(): boolean {
     return this.host.sim.config.theatre !== undefined;
   }
-  /** The ground in mid-screen when the theatre stands in the middle of what no panel covers. North is up there. */
-  private get theatreMiddle(): { x: number; y: number } {
-    return this.theatreMiddleAt(this.clampZoom(0));
+  /**
+   * How near the map of the theatre comes up. On a phone on its side the cards leave so little that the whole theatre in it would be
+   * tiny: there it comes as near as it stands while a place is chosen, its south under the cards.
+   */
+  private get theatreOpens(): number {
+    const { cam } = this.host;
+    const free = clearRect(cam);
+    const h = cam.viewH - PHONE_CRISIS_AIMING_INSETS.top - PHONE_CRISIS_AIMING_INSETS.bottom;
+    return this.clampZoom((cam.viewH <= LOW_VIEW && this.battle?.theatreZoom({ w: free.x1 - free.x0, h }, cam.viewH)) || 0);
   }
+  /** The ground in mid-screen when the theatre stands in the middle of what no panel covers. North is up there. */
   private theatreMiddleAt(zoom: number): { x: number; y: number } {
     const { cam, sim } = this.host;
     const free = clearRect(cam);
@@ -692,9 +703,9 @@ export class ViewControl {
     if (!this.warMap || (this.flight && !this.flight.fit)) return;
     const { cam } = this.host;
     const stood = this.flight?.to ?? cam.zoom;
-    const to = this.clampZoom(0);
+    const to = this.theatreOpens;
     if (stood > before * 1.02) return this.keepTheatre();
-    this.flight = { from: cam.zoom, to, startMs: performance.now(), ms: REFIT_MS, over: this.theatreMiddle, start: this.middle(), level: true, fit: true, opening: false };
+    this.flight = { from: cam.zoom, to, startMs: performance.now(), ms: REFIT_MS, over: this.theatreMiddleAt(to), start: this.middle(), level: true, fit: true, opening: false };
     if (this.host.reducedMotion()) this.land();
   }
 

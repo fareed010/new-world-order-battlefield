@@ -144,7 +144,7 @@ export function HudButton({
     <button type="button" aria-disabled={off || undefined} aria-pressed={rest['aria-expanded'] === undefined && !rest.role ? on : undefined} aria-keyshortcuts={k} data-on={on || undefined} data-tone={tone === 'plain' ? undefined : tone} data-stack={stack || undefined} className={`hud-btn ${className}`} {...rest}>
       {icon && <Glyph id={icon} className="h-[18px] w-[18px]" />}
       <span className="flex min-w-0 max-w-full items-center gap-1.5">
-        <span className={iconOnly ? 'sr-only' : wrap ? 'line-clamp-2 leading-[1.15]' : 'truncate'}>{label}</span>
+        <span className={iconOnly ? 'sr-only' : wrap ? 'line-clamp-2 whitespace-normal leading-[1.15]' : 'truncate'}>{label}</span>
         {k && <KeyCap k={k} />}
       </span>
       {children}

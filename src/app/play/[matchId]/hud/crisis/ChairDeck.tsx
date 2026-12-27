@@ -139,7 +139,15 @@ export default function ChairDeck({ crisis, desk, touch, narrow = false, folded 
             ))}
           </div>
         )}
-        {crisis.next && <NextLine next={crisis.next} touch={touch} onPress={() => desk.doNext()} />}
+        <div className="flex items-center gap-2 empty:hidden">
+          {narrow && crisis.held.length === 1 && (
+            <span className="hidden shrink-0 items-center gap-1.5 pl-1.5 short:flex">
+              <ChairSeal chair={crisis.chair} size={18} className="text-[var(--cta)]" />
+              <HudLabel>{CHAIR_SHORT[crisis.chair]}</HudLabel>
+            </span>
+          )}
+          {crisis.next && <NextLine next={crisis.next} touch={touch} className="min-w-0 flex-1" onPress={() => desk.doNext()} />}
+        </div>
         <div className={`grid gap-1 ${narrow ? 'grid-cols-3 short:grid-flow-col short:grid-cols-none short:auto-cols-fr' : 'grid-flow-col auto-cols-fr'}`}>
           {crisis.cards.map((card, i) => (
             <button

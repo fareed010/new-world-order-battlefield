@@ -55,12 +55,12 @@ function Line({ row, touch, run, onPress, onLight }: { row: Row; touch: boolean;
 }
 
 /** What the open card shows: neighbours, money, bases, targets... every list in one form, with its presses in the rows. */
-export default function SidePanel({ panel, desk, touch, onChange }: { panel: Panel; desk: CrisisDesk; touch: boolean; onChange: () => void }) {
+export default function SidePanel({ panel, desk, touch, twoColumns = false, onChange }: { panel: Panel; desk: CrisisDesk; touch: boolean; /** The screen is wide and low: the rows stand side by side. */ twoColumns?: boolean; onChange: () => void }) {
   const run = (a: RowAct) => void desk.run(a.off ? { do: 'why', text: a.off } : a.act);
   return (
     <section aria-label={panel.title} onClick={onChange} className={`${PANEL} hud-solid flex max-h-full min-h-0 w-full flex-col`}>
-      <header className="flex shrink-0 items-start gap-2 p-2 pl-3">
-        <div className="min-w-0 flex-1">
+      <header className={`flex shrink-0 gap-2 pl-3 ${twoColumns ? 'items-center' : 'items-start p-2'}`}>
+        <div className={`min-w-0 flex-1 ${twoColumns ? 'flex items-baseline gap-3' : ''}`}>
           <h2 className="hud-label block text-[20px]">{panel.title}</h2>
           {panel.note && <p className="mt-0.5 text-[13px] leading-snug text-[var(--text)]">{panel.note}</p>}
         </div>
@@ -74,7 +74,7 @@ export default function SidePanel({ panel, desk, touch, onChange }: { panel: Pan
           ))}
         </div>
       ))}
-      <ul className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-2">
+      <ul className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 ${twoColumns ? 'grid grid-cols-2 gap-x-4 [&>li:nth-child(2)]:border-t-0' : 'pb-2'}`}>
         {panel.rows.map((row) => (
           <Line
             key={row.id}

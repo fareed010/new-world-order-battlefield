@@ -73,23 +73,25 @@ export default function CrisisTalk({ crisis, desk, online, more, touch, onGo, on
       {!touch && <HudButton icon="chat" iconOnly label="Talk to your side" k="I" title="Phrases and marks (I)" className="h-9 shrink-0" onClick={onTalk} />}
       <ol role="log" aria-live="polite" aria-label="Talk of your side" className="flex min-w-0 flex-1 flex-col gap-0.5 short:[&>li:not([data-single])]:hidden">
         {said.map((l) => (
-          <li key={l.key} data-single={l === single || undefined} className={`line-clamp-2 w-fit max-w-full bg-[var(--plate)] px-2.5 py-1 text-left text-[14px] leading-snug [overflow-wrap:anywhere] short:line-clamp-1 ${l.who ? 'text-[var(--text-strong)]' : 'text-[var(--cta)]'}`}>
+          <li key={l.key} data-single={l === single || undefined} className={`relative w-fit max-w-full bg-[var(--plate)] px-2.5 py-1 text-left text-[14px] leading-snug [overflow-wrap:anywhere] ${l.at ? 'pointer-coarse:grid pointer-coarse:min-h-9 pointer-coarse:content-center' : ''} ${l.who ? 'text-[var(--text-strong)]' : 'text-[var(--cta)]'}`}>
+            <div className="line-clamp-2 short:line-clamp-1">
             {l.channel && <HudFact tone="main">{l.channel} </HudFact>}
             {l.country && <span className="mr-1 inline-block align-[-2px]" title={getCountry(l.country).name}><NationEmblem nation={l.country} size={14} /></span>}
             {l.who && l.other !== null ? (
-              <button type="button" title={`Mute ${l.who}`} onClick={() => setPicked({ name: l.who!, id: l.other!, doneUntilMs: null })} className="pointer-events-auto hover:underline pointer-coarse:py-1.5">
+              <button type="button" title={`Mute ${l.who}`} onClick={() => setPicked({ name: l.who!, id: l.other!, doneUntilMs: null })} className="pointer-events-auto relative z-[1] hover:underline pointer-coarse:py-1.5">
                 <HudLabel className="text-[var(--info)]">{l.who}: </HudLabel>
               </button>
             ) : (
               l.who && <HudLabel className="text-[var(--info)]">{l.who}: </HudLabel>
             )}
             {l.at ? (
-              <button type="button" title={l.foe === undefined ? 'Go there' : 'Take aim at it'} onClick={() => (l.foe === undefined ? onGo(l.at!) : desk.aimFound(l.at!, l.foe))} className="pointer-events-auto text-left hover:text-[var(--cta-hover)]">
+              <button type="button" title={l.foe === undefined ? 'Go there' : 'Take aim at it'} onClick={() => (l.foe === undefined ? onGo(l.at!) : desk.aimFound(l.at!, l.foe))} className="pointer-events-auto text-left pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1 hover:text-[var(--cta-hover)]">
                 {l.text}
               </button>
             ) : (
               l.text
             )}
+            </div>
           </li>
         ))}
       </ol>

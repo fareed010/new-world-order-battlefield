@@ -73,3 +73,7 @@ Earth and hides who sits where behind a see-through bar: the Earth steps aside t
 ### 147 Choosing a target with a thumb
 Prompt: on a phone held upright a chosen card leaves the map hidden under its own panel, the messages and the cards; the view buttons lie on Cancel; GO is lit for empty land and then only repeats its question. While a place is chosen only a
 strip of two lines stays at the bottom, as on its side. A tap within 12 tiles of a target takes the target. GO is lit only when the order would be accepted. Every button is 44 px.
+
+### 148 The war room on a phone
+Prompt: the recommended order is cut in the middle of the place it names: two lines. A message that leads somewhere is 19 px high: 44 px of touch without looking larger. On its side the cabinet shows all eight chairs in two columns, the deck
+says which chair is yours, and the war opens as near as it stands while a target is chosen, not from Libya to Myanmar.
