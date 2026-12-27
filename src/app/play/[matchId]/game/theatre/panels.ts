@@ -492,8 +492,9 @@ function cabinet(c: Crisis): Panel {
         id: `c${chair}`,
         chair,
         title: chairTitle(chair),
-        note: open ? `${ASK_WORDS[open.ask].short}${open.ask === 'money' ? ` for ${CHAIR_SHORT[open.forChair] ?? ''}` : `: ${placeName(c, open.target)}`}` : CHAIR_LINES[chair].does,
-        figure: mine ? 'You' : q && !q.bot ? q.name : 'Bot',
+        note: open ? `${ASK_WORDS[open.ask].short}${open.ask === 'money' ? ` for ${CHAIR_SHORT[open.forChair] ?? ''}` : `: ${placeName(c, open.target)}`}` : mine ? CHAIR_LINES[chair].does : undefined,
+        // A bot's chair is known by the press that takes it.
+        figure: mine ? 'You' : q?.bot ? undefined : (q?.name ?? 'Bot'),
         tone: mine ? 'main' : q && !q.bot ? 'ok' : 'dim',
         acts: mine
           ? own > 1

@@ -34,3 +34,7 @@ fetched. A check reads `public/`, so that the next folder is not forgotten.
 Prompt: paste the address into a chat and search for it. The preview is a plain diamond, the page's title only the name, and nothing says that it is free, in the browser, or what one does. Invitations show no preview where the crawler
 obeys `robots.txt`. Make the preview from the menu's own picture and logo, small enough for every chat; give each page its own address for search engines, the game a description they understand, and let invitations be previewed while
 they stay unlisted.
+
+### 138 The whole cabinet on a phone
+Prompt: in World Crisis on a phone the list of the cabinet shows five of eight chairs (390x844), three on a small one. Whoever wants to ask Intelligence must know to scroll. Make each chair one line, drop what the press beside it already
+says, and fold the cards away while the list is open. Look at 390x844 and 360x640.

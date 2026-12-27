@@ -6,14 +6,16 @@ import type { Panel, Row, RowAct } from '../../game/theatre/panels';
 import { Figure, HudButton, HudFact, HudLabel, Meter, PANEL } from '../ui';
 
 function Line({ row, touch, run, onPress, onLight }: { row: Row; touch: boolean; run: (a: RowAct) => void; onPress: (() => void) | null; /** Its mark on the map is lit while the pointer or the focus is on it. */ onLight: (on: boolean) => void }) {
+  /** A chair is one line, so that the whole cabinet is seen at once. More presses than two need a line of their own. */
+  const inline = row.chair !== undefined && (row.acts?.length ?? 0) <= 2;
   const name = (
     <>
       {row.chair !== undefined && <ChairSeal chair={row.chair} size={18} className={row.tone === 'main' ? 'text-[var(--cta)]' : 'text-[var(--text-muted)]'} />}
       <span className="min-w-0 flex-1">
-        <HudLabel tone={row.tone === 'dim' ? undefined : row.tone} className="block truncate text-[17px]">
+        <HudLabel tone={row.tone === 'dim' ? undefined : row.tone} className={`block text-[17px] ${inline ? 'leading-[18px]' : 'truncate'}`}>
           {row.title}
         </HudLabel>
-        {row.note && <HudFact className="line-clamp-2 leading-[15px]">{row.note}</HudFact>}
+        {row.note && <HudFact className={`${row.chair !== undefined && row.acts?.length ? 'line-clamp-1' : 'line-clamp-2'} leading-[15px]`}>{row.note}</HudFact>}
       </span>
       {row.bars && (
         <span className="flex shrink-0 flex-col gap-1">
@@ -33,7 +35,7 @@ function Line({ row, touch, run, onPress, onLight }: { row: Row; touch: boolean;
   );
   const box = 'flex w-full min-w-0 items-center gap-2 text-left';
   return (
-    <li className="border-t border-[var(--wash-hover)] py-1.5 first:border-t-0">
+    <li className={`border-t border-[var(--wash-hover)] first:border-t-0 ${inline ? 'flex items-center gap-2 py-1' : 'py-1.5'}`}>
       {onPress ? (
         <button type="button" onClick={onPress} onPointerEnter={() => onLight(true)} onPointerLeave={() => onLight(false)} onFocus={() => onLight(true)} onBlur={() => onLight(false)} className={`${box} hover:bg-[var(--wash)] ${touch ? 'min-h-11' : 'min-h-8'}`}>
           {name}
@@ -42,7 +44,7 @@ function Line({ row, touch, run, onPress, onLight }: { row: Row; touch: boolean;
         <div className={`${box} ${touch ? 'min-h-11' : 'min-h-8'}`}>{name}</div>
       )}
       {!!row.acts?.length && (
-        <div className="mt-1 flex flex-wrap justify-end gap-0.5">
+        <div className={`flex justify-end gap-0.5 ${inline ? 'shrink-0' : 'mt-1 flex-wrap'}`}>
           {row.acts.map((a) => (
             <HudButton key={a.id} label={a.label} tone={a.tone ?? 'plain'} on={a.on} off={!!a.off} title={a.off ?? undefined} className={`${touch ? 'h-11 min-w-11' : 'h-7'} ${a.tone === 'main' ? 'pl-5 pr-3' : 'px-2.5'}`} onClick={() => run(a)} />
           ))}
