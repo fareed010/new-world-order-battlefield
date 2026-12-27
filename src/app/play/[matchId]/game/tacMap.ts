@@ -7,9 +7,9 @@ import { NEUTRAL_OWNER_ID, SUBTILES_PER_TILE, Terrain, type Entity, type Simulat
 import type { EntityId, PlayerId } from '@/shared/types';
 import type { Box } from '../game3d/hudBoxes';
 import type { RememberedStructure } from './fogMemory';
-import { BONE, DISC, HOSTILE, INFO, INK, PLATE, READY, SHADOW, WARN, DIM, text } from './hudInk';
+import { BONE, DISC, HOSTILE, INK, PLATE, SHADOW, WARN, DIM, text } from './hudInk';
 import type { Pilot } from './pilot';
-import { relationOf } from './relations';
+import { RELATION_MARKS, relationOf } from './relations';
 import type { Landmark } from './viewControl';
 
 /** Tiles from the middle to the rim. */
@@ -19,7 +19,7 @@ const VIEW_ANGLE = 0.5;
 /** A unit hit this recently blinks (ticks). */
 const BLINK_TICKS = 60;
 
-const COLOR = { self: READY, ally: INFO, enemy: HOSTILE, leaving: WARN, neutral: DIM } as const;
+const COLOR = { ...RELATION_MARKS, neutral: DIM } as const;
 const GROUND: Readonly<Record<number, readonly [number, number, number]>> = {
   [Terrain.Grass]: [74, 88, 62],
   [Terrain.Rock]: [104, 101, 95],
@@ -189,7 +189,7 @@ export class TacMap {
     ctx.strokeStyle = SHADOW;
     ctx.lineWidth = 3;
     ctx.stroke();
-    ctx.fillStyle = pilot.unit && pilot.unit.hp / pilot.unit.maxHp < 0.3 ? HOSTILE : READY;
+    ctx.fillStyle = pilot.unit && pilot.unit.hp / pilot.unit.maxHp < 0.3 ? HOSTILE : COLOR.self;
     ctx.fill();
     ctx.restore();
   }

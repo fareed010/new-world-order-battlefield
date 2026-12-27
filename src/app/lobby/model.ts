@@ -827,7 +827,7 @@ export function slotOrder(lobby: LobbyState): Array<{ countryId: CountryId; slot
 
 /**
  * How the local nation `mine` will see `countryId` when the match starts (playtest 13: DEPLOYING showed
- * slot colours while the match showed you green / enemy red). Allies are nations that start in the
+ * slot colours while the match showed you and the enemy by relation). Allies are nations that start in the
  * same bloc group (blocPreview), as the sim allies them at tick 0; everyone else is an enemy.
  */
 export function deployRelation(lobby: LobbyState, mine: CountryId | null, countryId: CountryId): 'self' | 'ally' | 'enemy' {

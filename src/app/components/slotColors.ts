@@ -29,15 +29,20 @@ export function displaySlot(slot: number, mine: number | undefined): number {
   return slot === mine ? 0 : slot === 0 ? mine : slot;
 }
 
-/** Own / ally / enemy palette for the match's relation colour mode (C key), also used by DEPLOYING. */
+/**
+ * Own / ally / enemy palette for the match's relation colour mode (C key), also used by DEPLOYING. Blue, teal and red stay
+ * apart for eyes that see no red or no green (__checks__/colourSight.ts), which green and red do not.
+ */
 export type RelationColour = 'self' | 'ally' | 'leaving' | 'enemy';
 export const RELATION_COLORS: Readonly<Record<RelationColour, string>> = {
-  self: '#22c55e',
-  ally: '#38bdf8',
+  self: '#3b82f6',
+  ally: '#2dd4bf',
   /** The --warn token's orange: a leaving ally looks alike in the HUD, on units and on buildings. */
   leaving: '#fb923c',
   enemy: '#ef4444',
 };
+/** The same sides as small marks: rings, triangles, dots and pips over the picture, a shade lighter to be seen there. */
+export const RELATION_MARKS: Readonly<Record<RelationColour, string>> = { self: '#60a5fa', ally: '#5eead4', leaving: '#fb923c', enemy: '#f87171' };
 
 export const GLYPH_IDS = ['circle', 'square', 'triangle', 'diamond', 'hexagon', 'star', 'cross', 'ring'] as const;
 export type GlyphId = (typeof GLYPH_IDS)[number];

@@ -26,3 +26,6 @@ names its buttons. Proved with a simulated pad, not with a real one.
 
 ### 175 Start is Start
 Prompt: no button of a gamepad pauses the battle or opens the menu. Start does both, on a unit too; the Airlift moves to R3. The menu becomes a file of its own that a pad can walk through. A battle against bots stands still while it is open.
+
+### 177 Colours for every eye
+Prompt: a newcomer's own green and the enemy's red are 13 apart for an eye without green, where 30 is wanted. Own side blue, allies teal, enemies red. A check measures the distance for full sight and two kinds of colour blindness, and fails on the old pair.

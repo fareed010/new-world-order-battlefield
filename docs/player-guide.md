@@ -480,8 +480,8 @@ How armies fight: units choose different targets, keep their distance and spread
 half a minute or more. Telling several units to shoot at one target still wins the fight. A vehicle takes 20% less from
 a straight shot into its front and 40% more into its rear, whoever fires; artillery shells and warship guns make no difference.
 
-Watching a fight from above: **Space** flies to a view of the largest one your units are in, and a second press on an alert to that alert's own. A fight too wide for the screen is shown where most of it is. Your units stand on a green
-ring, allies between blue brackets and enemies on a red diamond with a red triangle over them. An army of more than eight on the attack
+Watching a fight from above: **Space** flies to a view of the largest one your units are in, and a second press on an alert to that alert's own. A fight too wide for the screen is shown where most of it is. Your units stand on a blue
+ring, allies between teal brackets and enemies on a red diamond with a red triangle over them. An army of more than eight on the attack
 is not left selected, so the fight is not hidden under its marks: **Q** selects it again. Trees duck around units and
 under the pointer. Black smoke over burning wrecks and distant thunder tell you from afar where a battle is.
 
@@ -523,7 +523,7 @@ way, your crew falls back behind the army and mends the hull; those who follow y
 You are still the general in there. Armed units within 9 tiles are your squad: **1** has them follow you, **2** attack
 what you aim at (or go where you point), after which they fall in again if they were following, and **3** hold here. Call the units of an attack under way with **1** and you lead it. Following, they also answer whoever shoots at you. The round map shows the
 ground around you, ahead always up; the squad under orders has a white ring. With radar, **Tab** shows the whole map.
-On both maps the green diamond is your base, a red one is where an enemy started, and a white ring marks who is being hit.
+On both maps the blue diamond is your base, a red one is where an enemy started, and a white ring marks who is being hit.
 **Z** opens the build cards and the number keys pick: buildings go up at a good spot in your base, units join the
 queue. **G** puts you in another of your units that is under fire. When yours is lost, the screen says what hit it and from where, how long you lasted
 and what you destroyed; choose one of up to three to go on with

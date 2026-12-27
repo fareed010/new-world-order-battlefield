@@ -1,14 +1,14 @@
 /**
- * Who is who from a unit's own height: a red triangle over every enemy in sight nearby, a small green or blue
- * one over the own side. A mark fades out while a hill or a building stands in front of its unit.
+ * Who is who from a unit's own height: a red triangle over every enemy in sight nearby, a small blue one
+ * over the player's own and a teal one over allies. A mark fades out while a hill or a building stands in front of its unit.
  */
 
 import { SUBTILES_PER_TILE, type Entity, type Simulation } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
 import { drawnAt, type DrawnPlace } from './drawnAt';
-import { DIM, HOSTILE, INFO, READY, SHADOW, WARN, line, text } from './hudInk';
+import { DIM, HOSTILE, SHADOW, line, text } from './hudInk';
 import { meetsBox, type PilotEyes } from './pilot';
-import { relationOf } from './relations';
+import { RELATION_MARKS, relationOf } from './relations';
 import type { Point } from './iso';
 
 /** How far marks reach, in tiles. */
@@ -17,7 +17,6 @@ const MOST = 40;
 /** Fades per second, and tiles in front of the target where cover stops counting. */
 const FADE_RATE = 7;
 const BODY = 0.45;
-const COLOR = { enemy: HOSTILE, self: READY, ally: INFO, leaving: WARN } as const;
 
 export interface MarkEyes extends PilotEyes {
   /** Screen point `up` tiles over the ground, written to `out`; false when it is behind the camera. */
@@ -86,7 +85,7 @@ export class UnitMarks {
       const edge = 1 - Math.max(0, far / (enemy ? REACH.enemy : REACH.friend) - 0.8) * 4;
       ctx.globalAlpha = a * edge * (enemy ? 0.95 : 0.7);
       const aims = enemy && inp.aiming.has(e.id);
-      triangle(ctx, sx, sy, aims ? 8 : enemy ? 6.5 : 4, COLOR[rel as keyof typeof COLOR] ?? DIM);
+      triangle(ctx, sx, sy, aims ? 8 : enemy ? 6.5 : 4, RELATION_MARKS[rel] ?? DIM);
       if (aims) line(ctx, HOSTILE, 2, () => corners(ctx, sx, sy - 6, 14));
     }
     for (const s of this.walls) {

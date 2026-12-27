@@ -14,7 +14,7 @@ const RELATION_WORD = { self: 'You', ally: 'Ally', enemy: 'Enemy' } as const;
 
 /**
  * Full-screen "Deploying" while /play loads. Focus moves to its heading. Playtest 13: each nation
- * wears the colour it will have in the match (you green / ally blue / enemy red, or team colours
+ * wears the colour it will have in the match (you blue / ally teal / enemy red, or team colours
  * with your nation first), not its raw lobby slot colour.
  */
 export default function DeployingOverlay({ lobby, playerId }: { lobby: LobbyState | null; playerId: PlayerId | null }) {

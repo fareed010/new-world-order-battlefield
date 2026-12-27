@@ -103,7 +103,7 @@ import { EVENT_COLOR, EVENT_RGB, currentMapEvent, drawMapEvents, eventTile } fro
 import { MAP_EVENTS } from '@/config/mapEvents';
 import { FogMemory } from './fogMemory';
 import { nextStallBanner, parkedSeatForfeits, type ParkedSeat, type StallBanner } from './waitingNotice';
-import { RELATION_COLORS, leavingSecondsLeft, relationOf, rightClickOrder, seesAsOwn, type Relation } from './relations';
+import { RELATION_COLORS, RELATION_MARKS, leavingSecondsLeft, relationOf, rightClickOrder, seesAsOwn, type Relation } from './relations';
 import { VETERANCY_RANKS, describeRank } from '@/config/veterancy';
 import { HARVESTER_IDLE_TICKS, MatchAudio, alertPluralText, type AlertTone, type MatchAlert } from './matchAudio';
 import { followFocus } from './armyMarch';
@@ -2474,7 +2474,7 @@ export class GameController {
     if (cache.tick >= 0 && tick >= cache.tick && tick - cache.tick < 10) return cache.marks;
     const marks: Landmark[] = [];
     const yard = ownEntities(this.sim, this.localNationId).find((e) => e.hp > 0 && e.kind === 'structure' && this.sim.getStructureDef(e)?.role === 'construction');
-    if (yard) marks.push({ x: yard.x / SUBTILES_PER_TILE + yard.tileW / 2, y: yard.y / SUBTILES_PER_TILE + yard.tileH / 2, label: 'BASE', name: 'your base', color: READY, far: false, weight: 1, kind: 'home' });
+    if (yard) marks.push({ x: yard.x / SUBTILES_PER_TILE + yard.tileW / 2, y: yard.y / SUBTILES_PER_TILE + yard.tileH / 2, label: 'BASE', name: 'your base', color: RELATION_MARKS.self, far: false, weight: 1, kind: 'home' });
     const pilot = this.views.pilot;
     let seen: { x: number; y: number } | null = null;
     let nearest = Infinity;
@@ -5375,7 +5375,7 @@ export class GameController {
     } else if (k === 'c') {
       this.toggleRelationColors();
       // Playtest 12: the key changed every colour with no word about it.
-      this.notice(this.relationColors ? 'Colours: you green, allies blue, enemies red (C for team colours)' : 'Colours: team colours (C for you green, allies blue, enemies red)');
+      this.notice(this.relationColors ? 'Colours: you blue, allies teal, enemies red (C for team colours)' : 'Colours: team colours (C for you blue, allies teal, enemies red)');
     } else if (k === 'h') {
       this.showBase();
     } else if (k === 'f') {
@@ -7321,7 +7321,7 @@ export class GameController {
   }
 
   /**
-   * The bases, large enough to find at a glance: the own yards in green, and in red where each enemy started, which
+   * The bases, large enough to find at a glance: the own yards in blue, and in red where each enemy started, which
    * everybody knows from the outset (Field orders name the way there).
    */
   private drawMinimapBases(canvas: HTMLCanvasElement): void {
@@ -7346,7 +7346,7 @@ export class GameController {
     };
     ctx.save();
     for (const e of this.sim.state.entities)
-      if (e.hp > 0 && e.ownerId === this.localNationId && e.kind === 'structure' && this.sim.getStructureDef(e)?.role === 'construction') mark(e.x / SUBTILES_PER_TILE + e.tileW / 2, e.y / SUBTILES_PER_TILE + e.tileH / 2, READY);
+      if (e.hp > 0 && e.ownerId === this.localNationId && e.kind === 'structure' && this.sim.getStructureDef(e)?.role === 'construction') mark(e.x / SUBTILES_PER_TILE + e.tileW / 2, e.y / SUBTILES_PER_TILE + e.tileH / 2, RELATION_MARKS.self);
     for (const p of this.sim.state.players)
       if (p.id !== this.localNationId && !p.defeated && p.baseLostAtTick < 0 && relationOf(this.sim, this.localNationId, p.id) === 'enemy') mark(p.spawn.x + 0.5, p.spawn.y + 0.5, HOSTILE);
     ctx.restore();
@@ -8270,7 +8270,7 @@ export class GameController {
       minimapOpen: this.minimapOpen(),
       // A shared nation's name lists its commanders ("Ana & Ben"); drop the ones who left.
       playerName: me ? (teammates.length > 1 && teammates.some((t) => t.active) ? teammates.filter((t) => t.active).map((t) => t.name).join(' & ') : me.name) : 'Spectator',
-      // The active colour mode's 'you' colour (playtest 12: the header stayed team blue while the map drew you green).
+      // The active colour mode's 'you' colour (playtest 12: the header kept its team colour while the map drew you in another).
       playerColor: me ? this.colorOf(me.id) : '#9ca3af',
       countryName: country?.name ?? '',
       countryColor: country?.color ?? '#9ca3af',

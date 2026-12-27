@@ -24,7 +24,7 @@ import { FOG_COLORS, TERRAIN_COLORS, hpColor, initials, shade } from './colors';
 import type { FogMemory } from './fogMemory';
 import { MinimapGround, hex } from './minimapGround';
 import { MEDIUM_ORE_TRIP_TILES, SHORT_ORE_TRIP_TILES } from '@/engine/placementHint';
-import { ALLY_RING_COLOR, LEAVING_RING_COLOR, RELATION_COLORS, drawsBorder, leavingFraction, leavingTicksLeft, relationOf, seesAsOwn, structurePip, territoryFriendship, type Relation } from './relations';
+import { ALLY_RING_COLOR, LEAVING_RING_COLOR, RELATION_COLORS, RELATION_MARKS, drawsBorder, leavingFraction, leavingTicksLeft, relationOf, seesAsOwn, structurePip, territoryFriendship, type Relation } from './relations';
 import { AIR_UP, type DrawnPlace } from './drawnAt';
 import { PX_PER_TILE, commandPitch, stretchY, facingScreenAngle, gridToScreen, gridTransform, type Camera, type GroundProjection, type Point } from './iso';
 import { strokeDashed } from './dashedRoute';
@@ -3292,7 +3292,7 @@ function drawGroundRing(inp: RenderInput, e: Entity, at: Point, box: ScreenBox, 
   const rel = relationOf(inp.sim, inp.localNationId, e.ownerId);
   const rx = Math.max(8, box.w * 0.62);
   const ry = rx * (stretchY(cam) / 2);
-  const color = selected ? SELECT_COLOR : rel === 'enemy' ? ENEMY_RING_COLOR : rel === 'ally' ? ALLY_RING_COLOR : rel === 'leaving' ? LEAVING_RING_COLOR : inp.colorOf(e.ownerId);
+  const color = selected ? SELECT_COLOR : rel === 'enemy' ? ENEMY_RING_COLOR : rel === 'ally' ? ALLY_RING_COLOR : rel === 'leaving' ? LEAVING_RING_COLOR : inp.relationColors ? RELATION_MARKS.self : inp.colorOf(e.ownerId);
   const arc = (from: number, to: number) => {
     ctx.beginPath();
     ctx.ellipse(at.x, at.y, rx, ry, 0, from, to);
