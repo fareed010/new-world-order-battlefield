@@ -3,18 +3,20 @@
 import NationEmblem from '@/app/components/NationEmblem';
 import { nationAccent } from '@/app/theme/nations';
 import { getCountry } from '@/config/countries';
+import { foeAimLine, ownAimLine } from '../../game/theatre/aimNow';
 import type { CrisisHud } from '../../game/theatre/desk';
 import { Figure, HudButton, HudFact, HudLabel, KeyCap, Meter, STRIP, clock, edge } from '../ui';
 
 type Aim = NonNullable<CrisisHud['aim'] | CrisisHud['foeAim']>;
-/** "Coalition 0%: 2 of 3": how far an aim is, and what the own one waits for. */
+/** Whose aim it is, what it is and how far; on a phone whose and how far, and a press tells the rest. */
 function AimLine({ aim, compact }: { aim: Aim; compact: boolean }) {
-  const share = `${Math.round(aim.share * 100)}%`;
-  if (!('now' in aim)) return <span className={aim.share > 0.5 ? 'text-[var(--err)]' : undefined}>{compact ? `Aim ${share}` : `${share} ${aim.short}`}</span>;
+  const own = 'now' in aim;
+  const line = compact ? { what: own ? 'Our aim ' : 'Their aim ', state: `${Math.round(aim.share * 100)}%` } : own ? ownAimLine(aim) : foeAimLine(aim);
+  const tone = !own ? (aim.share > 0.5 ? 'text-[var(--err)]' : undefined) : aim.now.met ? 'text-[var(--ok)]' : 'text-[var(--warn)]';
   return (
     <>
-      {compact ? `Aim ${share}` : aim.counted ? aim.short : `${aim.short} ${share}`}
-      {!compact && <span className={aim.now.met ? 'text-[var(--ok)]' : 'text-[var(--warn)]'}>: {aim.now.short}</span>}
+      {line.what}
+      <span className={tone}>{line.state}</span>
     </>
   );
 }
@@ -25,7 +27,7 @@ function Will({ countryId, will, aim, own, compact, onOpen }: { countryId: strin
   const name = getCountry(countryId).name;
   const Box = onOpen ? 'button' : 'div';
   return (
-    <Box {...(onOpen ? { type: 'button' as const, onClick: onOpen } : {})} className={`flex min-w-0 flex-col gap-[5px] text-left ${onOpen ? 'pointer-events-auto self-stretch justify-center hover:bg-[var(--wash-hover)]' : ''} ${compact ? 'w-[52px] shrink-0' : own ? 'w-[148px]' : 'w-[116px]'}`} title={`${name}: ${percent}% of the will to fight is left. At zero the war is lost.${onOpen ? ' Press to see what it was lost by.' : ''}${aim ? ` War aim: ${aim.name}, ${Math.round(aim.share * 100)}%.${'now' in aim ? ` ${aim.how}. ${aim.now.full}.` : ''}` : ''}`}>
+    <Box {...(onOpen ? { type: 'button' as const, onClick: onOpen } : {})} className={`flex shrink-0 flex-col gap-[5px] whitespace-nowrap text-left ${onOpen ? 'pointer-events-auto self-stretch justify-center hover:bg-[var(--wash-hover)]' : ''} ${compact ? 'min-w-[52px]' : own ? 'min-w-[130px]' : 'min-w-[110px]'}`} title={`${name}: ${percent}% of the will to fight is left. At zero the war is lost.${onOpen ? ' Press to see what it was lost by.' : ''}${aim ? ` War aim: ${aim.name}, ${Math.round(aim.share * 100)}%.${'now' in aim ? ` ${aim.how}. ${aim.now.full}.` : ''}` : ''}`}>
       <div className={`flex items-center ${compact ? 'gap-1' : 'gap-1.5'}`}>
         <NationEmblem nation={countryId} size={compact ? 14 : 18} />
         <Figure size={compact ? 's' : undefined} className={compact ? '' : 'text-[24px]'} tone={percent <= 25 ? 'err' : compact && percent <= 50 ? 'warn' : undefined}>
@@ -33,26 +35,29 @@ function Will({ countryId, will, aim, own, compact, onOpen }: { countryId: strin
         </Figure>
         {!compact && <Meter share={will / 1000} tone={tone} className="ml-auto w-10" />}
       </div>
-      <HudFact className="truncate">{aim ? <AimLine aim={aim} compact={compact} /> : own ? 'Your will' : compact ? 'Their will' : `Will of ${name}`}</HudFact>
+      <HudFact>{aim ? <AimLine aim={aim} compact={compact} /> : own ? 'Your will' : compact ? 'Their will' : `Will of ${name}`}</HudFact>
     </Box>
   );
 }
 
-/** What decides the war, always on the screen: both wills, the time that is left and the money of this chair. */
+const TIME_UP = 'when it is up, the side with more will wins';
+/** What decides the war, always on the screen (with its longest words it ends where the buttons of the views begin, at 1440 px, and the menu, at 360 px): both wills, the time that is left and the money of this chair. On a phone the time stands under the money. */
 export default function CrisisTop({ crisis, compact = false, onWill }: { crisis: CrisisHud; compact?: boolean; /** Opens what both sides lost their will by. */ onWill?: () => void }) {
   const [own, foe] = crisis.countries;
   return (
-    <div className={`${STRIP} flex items-center ${compact ? 'h-11 min-w-0 gap-2 pl-5 pr-3' : 'h-[56px] gap-3 pl-6 pr-4'}`} style={edge(nationAccent(own))}>
+    <div className={`${STRIP} flex items-center ${compact ? 'h-11 min-w-0 gap-[5px] pl-[18px] pr-4' : 'h-[56px] gap-2 pl-[22px] pr-2.5'}`} style={edge(nationAccent(own))}>
       <Will countryId={own} will={crisis.will[0]} aim={crisis.aim} own compact={compact} onOpen={onWill} />
       <Will countryId={foe} will={crisis.will[1]} aim={crisis.foeAim} own={false} compact={compact} onOpen={onWill} />
-      <div className={`flex min-w-0 flex-col gap-[5px] ${compact ? 'w-[50px]' : 'w-[100px]'}`} title="The money this chair can spend">
+      <div className={`flex shrink-0 flex-col gap-[5px] whitespace-nowrap ${compact ? 'min-w-[46px]' : 'min-w-[76px]'}`} title={`The money this chair can spend${compact ? `, and the time that is left: ${TIME_UP}` : ''}`}>
         <Figure size={compact ? 's' : undefined} className={compact ? '' : 'text-[24px]'}>{crisis.purse}</Figure>
-        <HudFact className="truncate">{compact ? 'Purse' : crisis.treasury ? `Treasury ${crisis.treasury}` : 'Treasury'}</HudFact>
+        <HudFact>{compact ? `${clock(crisis.secondsLeft)} left` : crisis.treasury ? `Treasury ${crisis.treasury}` : 'Treasury'}</HudFact>
       </div>
-      <div className={`flex flex-col gap-[5px] ${compact ? 'w-[34px] shrink-0' : 'w-[46px]'}`} title="When the time is up, the side with more will wins">
-        <Figure size={compact ? 's' : undefined} className={compact ? '' : 'text-[24px]'}>{clock(crisis.secondsLeft)}</Figure>
-        <HudFact className="truncate">Left</HudFact>
-      </div>
+      {!compact && (
+        <div className="flex w-[46px] shrink-0 flex-col gap-[5px]" title={`The time that is left: ${TIME_UP}`}>
+          <Figure className="text-[24px]">{clock(crisis.secondsLeft)}</Figure>
+          <HudFact>Left</HudFact>
+        </div>
+      )}
     </div>
   );
 }

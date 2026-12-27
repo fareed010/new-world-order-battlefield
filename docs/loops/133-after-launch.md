@@ -93,3 +93,7 @@ looks: on a phone the code alone, the rest once World Crisis or Nation is touche
 ### 152 A report that adds up
 Prompt: the report after a World Crisis lists losses of 48, 35, 20, 10, 3 and 2 percent of a will that began at 100 and ended at 0: 118. Say what was won back, so that the lines add up as shown (20,000 made-up wars). Then one sentence:
 what cost most, and what to do about it next time; for the winner, how to win by more. In the enemy's column "their aims" and "neighbours with them" meant the wrong side.
+
+### 153 Whose aim is what
+Prompt: nobody knows what "Strait 45%" at the top left means. "Our aim: coalition, 2 of 5" and "Their aim: blockade, 64%"; on a phone "Our aim 0%". The money and the time run into each other at 360 px: one stands under the other. With the
+longest words the bar ends 10 px before the next button at 360 px and 12 px at 1440. The words stand beside the theatre's file, whose content hash stays.

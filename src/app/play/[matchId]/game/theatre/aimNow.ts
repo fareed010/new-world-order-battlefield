@@ -63,3 +63,14 @@ export function aimNow(c: Crisis, aim: AimId): AimNow {
   const from = clock(secondsOf(TIME_LIMIT_TICKS - AIM_COUNT_FROM_TICK));
   return { met: false, short: now.met || aim === 'blockade' ? `from ${from}` : now.short, full: aim === 'blockade' ? `Time counts from ${from} on the clock` : `${now.full}. Time counts from ${from} on the clock` };
 }
+
+/** A line of the bar at the top: what is aimed at, and how it stands. */
+export interface AimLine {
+  what: string;
+  state: string;
+}
+const percent = (share: number) => `${Math.round(share * 100)}%`;
+/** "Our aim: coalition, 2 of 5" while it waits for something, "Our aim: coalition, 45%" while its time runs. */
+export const ownAimLine = ({ short, share, counted, now }: { short: string; share: number; /** `now` says how far it is. */ counted: boolean; now: Pick<AimNow, 'met' | 'short'> }): AimLine => ({ what: `Our aim: ${short}, `, state: now.met && !counted ? percent(share) : now.short });
+/** "Their aim: blockade, 64%". */
+export const foeAimLine = ({ short, share }: { short: string; share: number }): AimLine => ({ what: `Their aim: ${short}, `, state: percent(share) });

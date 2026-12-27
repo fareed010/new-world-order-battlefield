@@ -7,19 +7,22 @@ const NUMBERS = ['no', 'one', 'two', 'three', 'four', 'five', 'six'] as const;
 /** "four minutes": how long an aim must hold. */
 const held = (aim: AimId) => `${NUMBERS[Math.round(AIMS[aim].ticks / 1_200)]} minutes`;
 
+/** `short`: after "Our aim:" and "Their aim:", so it must be true from both sides. */
 export const AIM_WORDS: Readonly<Record<AimId, { name: string; short: string; how: string; done: (whose: string) => string }>> = {
-  strait: { name: 'Close the strait', short: 'Strait', how: `Keep the Strait of Hormuz shut to them, with your ships in it, for ${held('strait')}`, done: () => 'closed the strait' },
-  disarm: { name: 'Break their strike forces', short: 'Disarm', how: `Destroy ${DISARM_PCT}% of their air bases, launchers and warships`, done: (whose) => `broke ${whose} strike forces` },
-  blockade: { name: 'Cut off their trade', short: 'Blockade', how: `Hold their trade under ${BLOCKADE_PCT}% for ${held('blockade')}`, done: (whose) => `cut off ${whose} trade` },
-  coalition: { name: 'Build a coalition', short: 'Coalition', how: `Have ${NUMBERS[COALITION_STATES]} neighbours open their bases to you for ${held('coalition')}`, done: () => 'built a coalition' },
-  foothold: { name: 'Take a foothold', short: 'Foothold', how: `Hold a post on the strait for ${held('foothold')}`, done: () => 'took a foothold on the strait' },
-  expel: { name: 'Push them out', short: 'Expel', how: `Leave them the bases of ${NUMBERS[EXPEL_STATES]} neighbours at most for ${held('expel')}`, done: (whose) => `closed the neighbours to ${whose} forces` },
+  strait: { name: 'Close the strait', short: 'close strait', how: `Keep the Strait of Hormuz shut to them, with your ships in it, for ${held('strait')}`, done: () => 'closed the strait' },
+  disarm: { name: 'Break their strike forces', short: 'disarm', how: `Destroy ${DISARM_PCT}% of their air bases, launchers and warships`, done: (whose) => `broke ${whose} strike forces` },
+  blockade: { name: 'Cut off their trade', short: 'blockade', how: `Hold their trade under ${BLOCKADE_PCT}% for ${held('blockade')}`, done: (whose) => `cut off ${whose} trade` },
+  coalition: { name: 'Build a coalition', short: 'coalition', how: `Have ${NUMBERS[COALITION_STATES]} neighbours open their bases to you for ${held('coalition')}`, done: () => 'built a coalition' },
+  foothold: { name: 'Take a foothold', short: 'foothold', how: `Hold a post on the strait for ${held('foothold')}`, done: () => 'took a foothold on the strait' },
+  expel: { name: 'Push them out', short: 'expulsion', how: `Leave them the bases of ${NUMBERS[EXPEL_STATES]} neighbours at most for ${held('expel')}`, done: (whose) => `closed the neighbours to ${whose} forces` },
 };
 
+/** The short words of a side that wants it the other way round. Those in the theatre's file count to the content hash, so they are not read. */
+const OWN_SHORT: Readonly<Partial<Record<AimId, string>>> = { strait: 'open strait' };
 /** The words of an aim for a side: its own where the usual ones do not fit it. */
 export function aimWords(side: Pick<SideSpec, 'aimWords'>, aim: AimId): (typeof AIM_WORDS)[AimId] {
   const own = side.aimWords?.[aim];
-  return own ? { ...own, done: () => own.done } : AIM_WORDS[aim];
+  return own ? { ...own, short: OWN_SHORT[aim] ?? AIM_WORDS[aim].short, done: () => own.done } : AIM_WORDS[aim];
 }
 
 /** What an aim is worth against this enemy: of the rules. */
