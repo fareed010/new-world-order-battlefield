@@ -57,9 +57,10 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
    second refinery and a Radar Dome, and for an army of several kinds that leans on your nation's best unit (section 2).
    While it grows, **Send 7 units** (or as many as it says) sends part of it to the event on the map; they do the job and come home by themselves.
 6. **Attack.** When Field orders shows **Attack**, press it (or **E** in the command view): your army moves up from line to line,
-   the last one outside the enemy's reach, then goes in together. Units you train while it gathers follow it. The numbers on the button compare your strength with what is advised:
-   to begin with 20 against Recruit, 34 against Regular, 44 against Seasoned and 52 against Ruthless. His defences and every army of his you have
-   seen raise it; what he has just lost lowers it, and so does time from minute 9 on. A light tank counts for about one, a rifleman for less than a tenth. **Scout** sends one
+   the last one outside the enemy's reach, then goes in together. Units you train while it gathers follow it. Before your army is
+   strong enough the line says about how many units are missing, and the button says **Attack early**. How many depends on the level: about 20 light tanks to begin with against Recruit,
+   34 against Regular, 44 against Seasoned and 52 against Ruthless; a rifleman counts for less than a tenth of one. His defences and every army of his you have
+   seen raise it; what he has just lost lowers it, and so does time from minute 9 on. **Scout** sends one
    fast unit to look first. Train tanks first, then the rocket troops and artillery the orders ask for. Ride
    along with **V**. "An even fight" means that this level has about as much as you: go, but keep training. While it fights, a
    ready support power that helps it gets a button of its own: Airstrike on what stands in its way, Emergency Repair, Paratrooper Drop.

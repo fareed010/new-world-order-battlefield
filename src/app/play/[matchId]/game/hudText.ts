@@ -305,19 +305,18 @@ export function strengthTrainCount(readyAt: number, strength: number, queuedStre
  * The small force's line (playtest 12): a big but infantry-heavy army is told why it is not ready (it
  * has the numbers, not the strength); a small one is told to train.
  */
-export function smallForceText(units: number, strength: number, readyAt: number, enemyDefences: number | null, infantry = units, enemyArmySeen = 0, level: AIDifficultyId | null = 'easy'): string {
-  const s = shownStrength(strength);
+export function smallForceText(units: number, readyAt: number, enemyDefences: number | null, infantry = units, enemyArmySeen = 0, level: AIDifficultyId | null = 'easy'): string {
   // Polish loop 67: the enemy army seen sets the bar, so say so (not 'small force' against defences).
   const armySets = enemyArmySeen > 0 && readyAt === seenReadyAt(enemyDefences, enemyArmySeen, level) && readyAt > attackReadyUnits(enemyDefences, 0, 0, level);
   if (armySets)
-    return `Enemy army seen: about strength ${shownStrength(enemyArmySeen)}. Train up to strength ${readyAt} for a strong push`;
+    return 'You have seen a large enemy army: bring more than it has';
   if (units >= readyAt && mostlyInfantry(units, infantry))
-    return `Mostly infantry: strength ${s} of ${readyAt}. Turrets cut infantry down and shrug off rifle fire. Add tanks for a strong push`;
+    return 'Mostly infantry: turrets cut infantry down and shrug off rifle fire. Add tanks';
   // Playtest 13: 8 Light Tanks and 6 Riflemen were told 'Mostly infantry'.
-  if (units >= readyAt) return `Too light: strength ${s} of ${readyAt}. Light tanks and infantry melt under turret fire. Add heavier tanks or artillery for a strong push`;
-  if (enemyDefences === null) return `${UNSCOUTED_TEXT}. Scout it, or train up to strength ${readyAt} for a strong push`;
-  if (enemyDefences > 2) return `The enemy base has ${enemyDefences} defences: train up to strength ${readyAt} (your heaviest tanks or artillery) for a strong push`;
-  return `Small force (strength ${s} of ${readyAt}): train tanks for a strong push`;
+  if (units >= readyAt) return 'Too light: light tanks and infantry melt under turret fire. Add heavier tanks or artillery';
+  if (enemyDefences === null) return `${UNSCOUTED_TEXT}. Scout it: with few defences you need fewer units`;
+  if (enemyDefences > 2) return `The enemy base has ${enemyDefences} defences: your heaviest tanks or artillery do best against them`;
+  return 'A smaller army would be shot down one by one at his base: tanks count most, riflemen hardly at all';
 }
 
 /**
@@ -380,7 +379,7 @@ export function attackCounterText(top: AttackKiller | undefined, readyPower: str
   }
   // Playtest 12: 'gather 10+ before you push' after a 13-unit push. A push that size already failed:
   // the next one needs the strength the ATTACK button asks for.
-  if (lost >= ATTACK_READY_UNITS) return `${capitalize(COUNTER_HINT[top.cls ?? 'none'])}: bring more of those, and push again once Attack shows full strength.`;
+  if (lost >= ATTACK_READY_UNITS) return `${capitalize(COUNTER_HINT[top.cls ?? 'none'])}: bring more of those, and push again once Field orders say to attack.`;
   return `${capitalize(COUNTER_HINT[top.cls ?? 'none'])}: bring more of those, and gather ${ATTACK_READY_UNITS}+ before you push.`;
 }
 

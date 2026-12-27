@@ -30,7 +30,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { OperationGoal } from '@/config/campaign';
 import { matchObjective } from '@/lib/campaign';
 import { goalOrder, goalWinText } from '../operationGoal';
-import FieldOrders, { ARMY_WAIT_TEXT, BASE_FIGHT_TEXT, HARVESTER_FIGHT_TEXT, engagedText, savingText, buildUpText, POWER_LOW_UNDERWAY, FACTORY_WAIT_HINT, HARVESTER2_TEXT, HARVESTER_IN_PRODUCTION, REFINERY2_TEXT, RECALL_WHY, REPEAT_WHY, UNDERWAY_PREFIX, attackUnderwayShortText, attackUnderwayText } from '../../FieldOrders';
+import FieldOrders, { ARMY_WAIT_TEXT, BASE_FIGHT_TEXT, HARVESTER_FIGHT_TEXT, engagedText, savingText, POWER_LOW_UNDERWAY, FACTORY_WAIT_HINT, HARVESTER2_TEXT, HARVESTER_IN_PRODUCTION, REFINERY2_TEXT, RECALL_WHY, REPEAT_WHY, UNDERWAY_PREFIX, attackUnderwayShortText, attackUnderwayText } from '../../FieldOrders';
 import type { HudStructureButton, HudUnitButton } from '../controller';
 import { BuildCard, CARD_HEIGHT_CLASS } from '../../hud/BuildDeck';
 import type { DeckCard } from '../buildDeck';
@@ -591,11 +591,11 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(/Harvester idle: no ore it can reach/.test(stalled) && />Show</.test(stalled) && /Sell<span class="sr-only"> a building in the way/.test(stalled), 'field orders: a stalled harvester warns with Show and Sell');
   check(!/Harvester idle/.test(render(done, { harvesters: 1, harvestersStalled: 0 })), 'field orders: no stall warning while harvesting');
   // Playtest 7 batch 2: next to the ATTACK button the order says what the button does.
-  const oneTap = render(done, { onAttack: () => {} });
+  const oneTap = render(done, { onAttack: () => {}, attackArmyCount: 22 });
   check(/press Attack/.test(oneTap) && !/select your army \(Q\)/.test(oneTap), 'field orders: with ATTACK the text matches the one tap');
   check(/select your army \(Q\)/.test(render(done)), 'field orders: without ATTACK the manual steps stay');
   // Polish loop 41: the one-tap order (what every newcomer sees) still says how to win.
-  check(/to win/.test(oneTap) && /to win/.test(attackOrderText('north', false, true, false, true)), 'field orders: the one-tap ATTACK order says how to win');
+  check(/to win/.test(oneTap) && /to win/.test(render(done, { onAttack: () => {} })) && /to win/.test(attackOrderText('north', false, true, false, true)), 'field orders: the one-tap ATTACK order says how to win');
   {
     // Playtest 10 (phone): the collapsed strip clamps to two lines (~90 chars at 390 px); the win rule must fit in them.
     check(ATTACK_ORDER_SHORT_TEXT.length <= 40 && !/press/i.test(ATTACK_ORDER_SHORT_TEXT) && /to win/.test(ATTACK_ORDER_SHORT_TEXT), 'field orders: the one-tap order gives the win rule on one line and leaves its button to speak for itself');
@@ -607,7 +607,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     check(ready.includes(ATTACK_ORDER_SHORT_TEXT) && (ready.match(/data-tone="go"/g) ?? []).length === 1 && />Attack</.test(ready), 'field orders: with an army ready the line gives the win rule and Attack alone is bright');
     // The sentence said 'Press Attack' while Train was the bright button.
     const early = line({ attackArmyCount: 5 });
-    check(early.includes(buildUpText(20)) && !early.includes(ATTACK_ORDER_SHORT_TEXT), 'field orders: with a small force the line says to build up first');
+    check(/Your army is still too small to attack/.test(early) && !early.includes(ATTACK_ORDER_SHORT_TEXT), 'field orders: with a small force the line says to build up first');
     // In a fight the orders do not talk of money and buildings.
     const base = line({ attackArmyCount: 22, fight: 'base', credits: 90000 });
     check(base.includes(BASE_FIGHT_TEXT) && !/>Build (?!gun_turret)/.test(base) && />Build gun_turret</.test(base), 'field orders: with the base under fire and nothing to train the line offers a turret, and no other building');
@@ -712,9 +712,9 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const wiped = render({ attackArmyCount: 0 });
   check(wiped.includes(REBUILD_ARMY_TEXT) && /Train 5 Light Tanks/.test(wiped) && !/>Attack</.test(wiped), 'field orders: no live army shows the rebuild order with Train');
   const seven = render({ attackArmyCount: 7 });
-  check(/Attack \(7\/20\)/.test(seven) && /Train 5 Light Tanks/.test(seven), 'field orders: 7 live units show the amber Attack (7/20) with Train 5 (at most 5 a tap)');
+  check(/>Attack early</.test(seven) && /Train about 13 more Light Tanks, then attack/.test(seven) && /Train 5 Light Tanks/.test(seven), 'field orders: 7 live units show the amber Attack early with Train 5 (at most 5 a tap), and how many more it takes');
   const twelve = render({ attackArmyCount: 22 });
-  check(/>Attack</.test(twelve) && !/\/20\)/.test(twelve), 'field orders: strength 20+ shows the plain Attack');
+  check(/>Attack</.test(twelve) && !/Attack early/.test(twelve), 'field orders: strength 20+ shows the plain Attack');
   // An operation's own goal takes the attack order's place.
   const status = (goal: OperationGoal, count: number) => ({ goal: matchObjective(goal, 'p1'), ticks: 0, count, met: false });
   const operation = (goal: OperationGoal, count: number) => render({ attackArmyCount: 22, goalOrder: goalOrder(status(goal, count)), winText: goalWinText(status(goal, count)) });
@@ -723,7 +723,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const checkpoints: OperationGoal = { kind: 'hold', structureId: 'border_checkpoint', count: 2, minutes: 4 };
   check(/Take and hold 2 Border Checkpoints/.test(operation(checkpoints, 1)) && /Guard 2 Border Checkpoints: 4:00 to go/.test(operation(checkpoints, 2)), 'field orders: a goal of holding says take, then guard');
   const few = render({ attackArmyCount: 7, goalOrder: goalOrder(status(checkpoints, 0)) });
-  check(/Build up to strength 20, then take 2 Border Checkpoints/.test(few) && /Train 5 Light Tanks/.test(few) && !/>Attack/.test(few), 'field orders: too few to take the goal train first');
+  check(/Train about 13 more Light Tanks, then take 2 Border Checkpoints/.test(few) && /Train 5 Light Tanks/.test(few) && !/>Attack/.test(few), 'field orders: too few to take the goal train first');
   const fewGuards = render({ attackArmyCount: 7, goalOrder: goalOrder(status(checkpoints, 2)) });
   check(/Guard 2 Border Checkpoints/.test(fewGuards) && /Train 5 Light Tanks/.test(fewGuards), 'field orders: too few to guard the goal still train');
   const raided = (defenders: number) => render({ attackArmyCount: 22, fight: 'base', defenders, onDefend: () => {} }).split('aria-labelledby')[0];
@@ -738,32 +738,31 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     const strength = 29 * rifle + 4 * lt.strength;
     check(Math.abs(strength - 8.5) < 1e-9 && shownStrength(9.9999) === 9 && shownStrength(10) === 10, `strength: 29 Riflemen + 4 Light Tanks is 8.5 (${strength})`);
     const infantry = render({ attackArmyCount: 33, attackArmyStrength: strength, attackArmyInfantry: 29, enemyDefences: 1, units: [lt], factoryUnits: [lt] });
-    check(/Attack \(8\/20\)/.test(infantry) && /Mostly infantry: strength 8 of 20/.test(infantry) && /Train 5 Light Tanks/.test(infantry), `field orders: 33 mostly-infantry units are not ready: amber Attack (8/20), why, and Train 5 Light Tanks`);
+    check(/>Attack early</.test(infantry) && /Mostly infantry: turrets/.test(infantry) && /Train about 9 more Light Tanks/.test(infantry) && /Train 5 Light Tanks/.test(infantry), 'field orders: 33 mostly-infantry units are not ready: amber Attack early, why, and Train 5 Light Tanks');
     const armour = render({ attackArmyCount: 21, attackArmyStrength: 6 * rifle + 15 * lt.strength, attackArmyInfantry: 6, enemyDefences: 1, units: [lt], factoryUnits: [lt] });
-    check(/>Attack</.test(armour) && !/\/20\)/.test(armour), 'field orders: 15 Light Tanks and 6 Riflemen (strength 21.6) show the plain Attack');
+    check(/>Attack</.test(armour) && !/Attack early/.test(armour), 'field orders: 15 Light Tanks and 6 Riflemen (strength 21.6) show the plain Attack');
     // Playtest 13: 10 Light Tanks + 6 Riflemen (strength 14.6) read as ready (14) and were wiped by
     // Recruit; with 16 units the not-ready line blamed infantry though most of the force was tanks.
     const light = render({ attackArmyCount: 21, attackArmyStrength: 10 * rifle + 11 * lt.strength, attackArmyInfantry: 10, enemyDefences: 1, units: [lt], factoryUnits: [lt] });
-    check(/Attack \(16\/20\)/.test(light) && /Too light: strength 16 of 20/.test(light) && !/Mostly infantry/.test(light), 'field orders: 11 Light Tanks + 10 Riflemen are not ready, and the line says too light, not mostly infantry');
+    check(/>Attack early</.test(light) && /Too light: light tanks/.test(light) && /Train about 3 more Light Tanks/.test(light) && !/Mostly infantry/.test(light), 'field orders: 11 Light Tanks + 10 Riflemen are not ready, and the line says too light, not mostly infantry');
     check(attackReadyUnits(null) > 10 * lt.strength + 6 * rifle && attackReadyUnits(1) > 10 * lt.strength + 6 * rifle, 'attack size: the wiped 10 Light Tanks + 6 Riflemen push is below the ready bar, scouted or not');
     check(strengthTrainCount(10, 8.5, 0, 1.4) === 2 && strengthTrainCount(10, 8.5, 1.4, 1.4) === 1 && strengthTrainCount(10, 8.5, 2.8, 1.4) === 0 && strengthTrainCount(30, 0, 0, 1.4) === 5, 'strength train count: what is missing, counting the queue, at most 5');
     // Playtest 12 (wording): 'gather 10+ before you push' right after a 13-unit push was wiped.
     const rockets: AttackKiller[] = [{ name: 'Rocket Trooper', count: 9, kind: 'unit', cls: 'none' }];
     const after13 = attackCounterText(rockets[0], null, null, 13);
-    check(!/10\+/.test(after13) && /full strength/.test(after13) && /10\+/.test(attackCounterText(rockets[0], null, null, 4)), `wipe counter: a push bigger than 10 is not told to gather 10+ (${after13})`);
+    check(!/10\+/.test(after13) && /once Field orders say to attack/.test(after13) && /10\+/.test(attackCounterText(rockets[0], null, null, 4)), `wipe counter: a push bigger than 10 is not told to gather 10+ (${after13})`);
   }
-  // Playtest 13: 'ATTACK (12/14)' then 'Attack with only 11? Click again': the confirm uses the button's figure.
+  // Playtest 13: 'ATTACK (12/14)' then 'Attack with only 11? Click again': the confirm counts what is still missing, as the line does.
   {
     const lt = { ...tank, cost: 700, strength: unitStrength(700, false) };
-    const src = readFileSync(join(__dirname, '..', '..', 'FieldOrders.tsx'), 'utf8');
-    check(!/only \$\{force\}/i.test(src) && /Attack at \$\{shownStrength\(strength\)\}\/\$\{readyAt\}\? Click again/.test(src), 'field orders: the small-force confirm repeats the strength figure, not the unit count');
-    check(/Attack \(12\/20\)/.test(render({ attackArmyCount: 11, attackArmyStrength: 12.3, units: [lt], factoryUnits: [lt] })), 'field orders: strength 12.3 with 11 units reads Attack (12/20)');
+    const short = render({ attackArmyCount: 11, attackArmyStrength: 12.3, units: [lt], factoryUnits: [lt] });
+    check(/Train about 6 more Light Tanks, then attack/.test(short) && !/strength|\d\/\d/i.test(short.replace(/<[^>]*>/g, ' ')), 'field orders: strength 12.3 of 20 reads as six more Light Tanks, and no figure of strength is shown');
   }
   // Phones: the small-force Train shortcut sits beside the amber ATTACK, on its own row.
   const phone = render({ attackArmyCount: 5, touch: true }).split('aria-labelledby')[0];
-  check(/Train 5 Light Tanks/.test(phone) && !/Attack \(5\/20\)/.test(phone) && (phone.match(/data-tone="go"/g) ?? []).length === 1, 'field orders: a phone with a small force shows one button, Train, until the line is opened');
+  check(/Train 5 Light Tanks/.test(phone) && !/Attack early/.test(phone) && (phone.match(/data-tone="go"/g) ?? []).length === 1, 'field orders: a phone with a small force shows one button, Train, until the line is opened');
   const dock = render({ attackArmyCount: 5, dock: true }).split('aria-labelledby')[0];
-  check(/Train 5 Light Tanks/.test(dock) && /Attack \(5\/20\)/.test(dock), 'field orders: the wide line has both Train and the amber Attack (5/20)');
+  check(/Train 5 Light Tanks/.test(dock) && /Attack early/.test(dock), 'field orders: the wide line has both Train and the amber Attack early');
   // Playtest 8: the spare starting MCV is suggested once the opening is done (not when there is none).
   const spare = render({ attackArmyCount: 20, mcv: 'field', onDeployMcv: () => {} });
   check(spare.includes('Deploy your spare MCV') && />Deploy MCV</.test(spare), 'field orders: a spare MCV on the field is suggested with Deploy MCV');
@@ -922,7 +921,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   // Playtest 11: ATTACK is sized by the enemy defences seen (7 Gun Turrets wiped an 18-unit push).
   check(attackReadyUnits(0) === 20 && attackReadyUnits(2) === 20 && attackReadyUnits(7) === 30 && attackReadyUnits(30) === 32, 'attack size: 2 more per known defence past two, at most 32');
   const walled = render(twoWf, { credits: 23000, armyCount: 12, attackArmyCount: 12, enemyDefences: 7, factoryUnits: [tank, heavy], units: [tank, heavy], onAttack: () => {} });
-  check(/Attack \(12\/30\)/.test(walled) && /7 defences/.test(walled), `field orders: 12 units against 7 known defences is a small force (Attack 12/30)`);
+  check(/>Attack early</.test(walled) && /7 defences/.test(walled), 'field orders: 12 units against 7 known defences is a small force');
   // Playtest 13 (phone): a small force with the capped Train full ('Training… 5 queued') banked $96k:
   // the surplus row still offers a War Factory, or Keep training (Repeat) once there are two.
   {
@@ -930,7 +929,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     const smallRich = (wf: HudStructureButton[], touch: boolean) =>
       render(wf, { credits: 34000, armyCount: 7, attackArmyCount: 7, attackArmyStrength: 7, factoryUnits: [qt], units: [qt], onToggleRepeat: () => {}, touch });
     const one = smallRich(withRadar, false);
-    check(/Attack \(7\/20\)/.test(one) && /Funds piling up \(\$34,000\)/.test(one) && /Build<span class="sr-only"> War Factory<\/span>/.test(one), 'field orders: small force with $34k: the surplus row offers a second War Factory');
+    check(/>Attack early</.test(one) && /Funds piling up \(\$34,000\)/.test(one) && /Build<span class="sr-only"> War Factory<\/span>/.test(one), 'field orders: small force with $34k: the surplus row offers a second War Factory');
     const two = smallRich(twoWf, false).split('aria-labelledby')[1];
     check(/>Keep training Light Tanks<\/button>/.test(two) && (two.match(/>Train \d/g) ?? []).length <= 1, 'field orders: small force, two factories, $34k: Keep training (Repeat), no second Train');
     const phoneOne = smallRich(withRadar, true).split('aria-labelledby')[0];
@@ -950,7 +949,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     const heli = { unitId: 'attack_helicopter', structureId: 'airfield', plan: 'Build an Airfield early.', why: 'Lead with helicopters.' };
     const field = btn('airfield', { name: 'Airfield', cost: 2000, available: false, reason: 'Insufficient funds' });
     const at = (over: Partial<Parameters<typeof FieldOrders>[0]>, site = field) => render([...done, site], { units: [tank], factoryUnits: [tank], credits: 900, enemyLevel: 'medium', enemyDefences: 1, leadUnit: heli, attackArmyCount: 22, dock: true, onAttack: () => {}, onTrain: () => {}, ...over });
-    check(at({}).includes(savingText('Airfield', 2000, 900)) && !/>\s*Train /.test(at({})), 'field orders: the money for the airfield goes into the next tank');
+    check(at({}).includes(savingText('Airfield', 2000, 900)) && !/data-tone[^>]*>\s*Train /.test(at({})), 'field orders: the money for the airfield goes into the next tank');
     check(/data-tone="go"[^>]*>Build[^/]*Airfield/.test(at({ credits: 2400 }, { ...field, available: true, reason: undefined })), 'field orders: with the money there the airfield is not built');
     check(!/Save for/.test(at({ leadUnit: null })) && !/Save for/.test(at({ attackArmyCount: 6 })) && !/Save for/.test(at({ fight: 'army' })), 'field orders: money is saved for an airfield by whoever does not need one, or by an army too small or in a fight');
   }
@@ -961,12 +960,12 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(attackReadyUnits(0, 0, 30) > 16, 'attack size: 16 strength against 30 seen enemy strength is not ready');
   {
     const armySeen = render(twoWf, { credits: 23000, armyCount: 12, attackArmyCount: 12, attackArmyStrength: 16.8, enemyDefences: 0, enemyArmySeen: 30, factoryUnits: [tank, heavy], units: [tank, heavy], onAttack: () => {} });
-    check(!/Attack \(16\/20\)/.test(armySeen) && /Attack \(16\/38\)/.test(armySeen) && /Enemy army seen: about strength 30\. Train up to strength 38/.test(armySeen), 'field orders: 16 strength against a 30-strength enemy army seen stays amber and says why');
+    check(/>Attack early</.test(armySeen) && /You have seen a large enemy army/.test(armySeen), 'field orders: 16 strength against a 30-strength enemy army seen stays amber and says why');
     const noArmy = render(twoWf, { credits: 23000, armyCount: 12, attackArmyCount: 12, attackArmyStrength: 21, enemyDefences: 0, factoryUnits: [tank, heavy], units: [tank, heavy], onAttack: () => {} });
-    check(!/Attack \(21\//.test(noArmy) && !/Enemy army seen/.test(noArmy), 'field orders: with no enemy army seen 21 strength is ready');
+    check(!/Attack early/.test(noArmy) && !/large enemy army/.test(noArmy), 'field orders: with no enemy army seen 21 strength is ready');
   }
   const unseen = render(twoWf, { credits: 23000, armyCount: 12, attackArmyCount: 12, enemyDefences: null, factoryUnits: [tank, heavy], units: [tank, heavy], onAttack: () => {}, onScout: () => {} });
-  check(/Attack \(12\/24\)/.test(unseen) && /Enemy base unscouted: expect turrets/.test(unseen) && />Scout<\/button>/.test(unseen), 'field orders: an unscouted base keeps 12 units amber (12/24) and offers Scout');
+  check(/>Attack early</.test(unseen) && /Enemy base unscouted: expect turrets/.test(unseen) && />Scout<\/button>/.test(unseen), 'field orders: an unscouted base keeps 12 units amber and offers Scout');
   const seen = render(twoWf, { credits: 23000, armyCount: 12, attackArmyCount: 12, enemyDefences: 0, factoryUnits: [tank, heavy], units: [tank, heavy], onAttack: () => {}, onScout: () => {} });
   check(!/unscouted/.test(seen) && !/>Scout<\/button>/.test(seen), 'field orders: no Scout once the enemy base has been seen');
   check(surplusTrainCount(0) === 5 && surplusTrainCount(4) === 1 && surplusTrainCount(20) === 0, 'surplus train count: capped by the combat queue');
@@ -1032,7 +1031,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(attackUnderwayText(8, 10, 'west', 0) === attackUnderwayText(8, 10, 'west'), 'attack under way: no known building left reads as before');
   const leftRun = render(done, { attackArmyCount: 8, attackUnderway: { live: 8, sent: 10, losing: false }, enemyBuildingsKnown: 2, units: [tank], factoryUnits: [tank], credits: 500 });
   check(leftRun.includes('2 enemy buildings spotted to the west: 8 of 10 units pushing in'), 'field orders: the running ATTACK says how many enemy buildings are spotted (polish loop 61: not "left", the count rises as the base is revealed)');
-  check(/Attack \(8\/20\)/.test(render(done, { attackArmyCount: 8, attackUnderway: null, units: [tank], factoryUnits: [tank] })), 'field orders: once it is over, ATTACK is back');
+  check(/>Attack early</.test(render(done, { attackArmyCount: 8, attackUnderway: null, units: [tank], factoryUnits: [tank] })), 'field orders: once it is over, ATTACK is back');
   // Issue 8 / polish loop 51: a big force wiped: the lesson names what killed it (never a blind 'defences' guess).
   check(!/defences/.test(rebuildArmyWhy(28)) && !/gather 10\+/.test(rebuildArmyWhy(28)) && /gather 10\+/.test(rebuildArmyWhy(4)), 'rebuild lesson: a 28-unit wipe with no killer known guesses no cause');
   check(/28-unit attack was destroyed/.test(attackWipedText(28)) && !/defences/.test(attackWipedText(28)) && /gather 10\+/.test(attackWipedText(3)), 'wipe notice: names the force, no blind defences guess');

@@ -9,10 +9,10 @@ import { DERRICK_ENROUTE_TEXT, DERRICK_ORDER_TEXT, DERRICK_ORDER_WHY, type Derri
 import type { GoalOrder } from './game/operationGoal';
 import { MCV_UNIT_ID } from '@/engine/constants';
 import type { LeadUnit } from '@/config/leadUnits';
-import { NO_ARMY, enoughFoot, nextToTrain, type ArmyMix } from './game/armyAdvice';
+import { NO_ARMY, armyPlan, enoughFoot, nextToTrain, planText, type ArmyMix, type PlanOption } from './game/armyAdvice';
 import type { SideAim } from './game/sideAim';
 import type { AttackPower } from './game/attackPower';
-import { type AttackUnderway, ATTACK_ORDER_SHORT_TEXT, EVEN_FIGHT_TEXT, evenFight, LOW_INCOME_PER_MIN, attackReadyUnits, mostlyInfantry, shownStrength, smallForceText, strengthTrainCount, REBUILD_ARMY_TEXT, SURPLUS_CREDITS, rebuildArmyWhy, armyTrainCount, surplusTrainCount, uncommittedCredits, attackOrderText, expandGoalText, expandNoRoomWhy, heldLateGoal, isRebuildGoal, nextLateGoal, noYardOrder, pluralUnit, withArticle, dutyHolder, waitingForText, seatAdvice } from './game/hudText';
+import { type AttackUnderway, ATTACK_ORDER_SHORT_TEXT, EVEN_FIGHT_TEXT, evenFight, LOW_INCOME_PER_MIN, attackReadyUnits, mostlyInfantry, smallForceText, strengthTrainCount, REBUILD_ARMY_TEXT, SURPLUS_CREDITS, rebuildArmyWhy, armyTrainCount, surplusTrainCount, uncommittedCredits, attackOrderText, expandGoalText, expandNoRoomWhy, heldLateGoal, isRebuildGoal, nextLateGoal, noYardOrder, pluralUnit, withArticle, dutyHolder, waitingForText, seatAdvice } from './game/hudText';
 
 const ORDER_CLASS = 'hud-btn h-8 pointer-coarse:h-11';
 
@@ -75,9 +75,16 @@ export const HARVESTER_FIGHT_TEXT = 'Your harvester is under attack';
 export const engagedText = (n: number) => `${n} of your units are in a fight without orders`;
 /** ...and it is the one that follows the player's own unit. */
 export const withYouText = (n: number) => `With you: ${n} ${n === 1 ? 'unit' : 'units'}`;
-/** A force still too small: the line says what the bright Train beside it is for. */
-export function buildUpText(readyAt: number, then = 'attack'): string {
-  return `Build up to strength ${readyAt}, then ${then}`;
+/** A force still too small: the line says what the bright Train beside it is for. `queued`: units on their way are enough. */
+export function buildUpText(plan: readonly PlanOption[], queued = 0, then = 'attack'): string {
+  if (plan.length) return `Train ${planText(plan, pluralUnit)}, then ${then}`;
+  return queued > 0 ? `${queued} ${queued === 1 ? 'unit' : 'units'} in training: once they are ready, ${then}` : `Your army is still too small to ${then}`;
+}
+/** What a mixed plan is made of: '6 Light Tanks, 3 Rocket Troopers'. */
+function planParts(plan: readonly PlanOption[]): string {
+  const count = new Map<string, number>();
+  for (const { name } of plan) count.set(name, (count.get(name) ?? 0) + 1);
+  return [...count].map(([name, n]) => `${n} ${pluralUnit(name, n)}`).join(', ');
 }
 export const REPEAT_WHY = 'Repeat: every War Factory keeps building it while the money lasts.';
 export const ATTACK_UNDERWAY_WHY = 'Your army is on its way in. Keep training: new units follow it while it gathers, later ones join the next attack.';
@@ -696,11 +703,9 @@ export default function FieldOrders({
   const defencesAhead = lastAttackLostToDefences || (enemyDefences ?? 0) > 2;
   // Tanks first, then rockets, artillery and a few riflemen: one cheap unit over and over fell to the first turret.
   const inFactory = new Set(factoryUnits.map((u) => u.id));
-  const mixed = nextToTrain(
-    units.flatMap((u) => (u.warhead !== null && !u.harvester && (inFactory.has(u.id) || u.infantry || u.id === leadUnit?.unitId) ? [{ id: u.id, cost: u.cost, warhead: u.warhead, infantry: !!u.infantry, lead: u.id === leadUnit?.unitId, available: u.available && u.permitted }] : [])),
-    armyMix,
-    { rich: credits >= SURPLUS_CREDITS, factory: owned('war_factory') > 0, defences: enemyDefences ?? 0, footEnough: enoughFoot(force + queuedCombat, attackArmyInfantry + queuedFoot), leadShare: leadUnit?.share },
-  );
+  const options = units.flatMap((u) => (u.warhead !== null && !u.harvester && (inFactory.has(u.id) || u.infantry || u.id === leadUnit?.unitId) ? [{ ...u, warhead: u.warhead, strength: u.strength ?? 1, infantry: !!u.infantry, lead: u.id === leadUnit?.unitId, available: u.available && u.permitted }] : []));
+  const training = { rich: credits >= SURPLUS_CREDITS, factory: owned('war_factory') > 0, defences: enemyDefences ?? 0, leadShare: leadUnit?.share };
+  const mixed = nextToTrain(options, armyMix, { ...training, footEnough: enoughFoot(force + queuedCombat, attackArmyInfantry + queuedFoot) });
   const mixPick = units.find((u) => u.id === mixed?.id) ?? null;
   const awaitFactory = !factoryPick && building('war_factory');
   // A refinery with no harvester earns nothing (its free harvester comes once): say so and offer one.
@@ -749,6 +754,10 @@ export default function FieldOrders({
   const queuedArmy = queuedCombat;
   // 0 once the queue covers the step: the button turns into a disabled "Training… n queued".
   const queuedStrength = units.reduce((n, u) => (u.matchup !== null && !u.harvester ? n + u.queued * (u.strength ?? 1) : n), 0);
+  /** What is still to be trained for an attack; a unit that only the money is missing for counts, so that the number does not jump with the bank. */
+  const plan = light
+    ? armyPlan(options.map((o) => ({ ...o, available: o.permitted && (o.available || o.reason === 'Insufficient funds') })), armyMix, readyAt - strength - queuedStrength, { ...training, units: force + queuedCombat, infantry: attackArmyInfantry + queuedFoot })
+    : [];
   const trainCount =
     light || rebuild
       ? Math.min(strengthTrainCount(readyAt, strength, queuedStrength, trainUnit?.strength ?? 1), payable)
@@ -914,7 +923,7 @@ export default function FieldOrders({
     );
   }
   const attack = goalOrder && !rebuild && !attackRunning
-    ? (light && goalOrder.then ? buildUpText(readyAt, goalOrder.then) : goalOrder.text)
+    ? (light && goalOrder.then ? buildUpText(plan, queuedArmy, goalOrder.then) : goalOrder.text)
     : armyHeld && next === -1 && !attackRunning
     ? waitingForText(armyHeld, enemyDirection && enemyDirection !== 'near your base' ? `lead the attack to the ${enemyDirection}` : 'lead the attack')
     : rebuild
@@ -923,6 +932,8 @@ export default function FieldOrders({
       ? attackUnderway.gathering
         ? gatheringText(attackUnderway)
         : attackUnderwayText(attackUnderway.live, attackUnderway.sent, enemyDirection, enemyBuildingsKnown, enemyRemnantsOnly)
+      : smallForce && onAttack
+      ? `${buildUpText(plan, queuedArmy)}. ${winText ?? ATTACK_ORDER_SHORT_TEXT}.`
       : attackOrderText(enemyDirection, touch, simple, enemyRemnantsOnly, !!onAttack, armyKey, winText);
   const canBuildMcv = owned('war_factory') > 0 && owned('tech_center') > 0;
   const mcvJob = mcv === 'field' ? 'deploy the MCV' : mcv === 'queued' ? 'deploy the MCV once it rolls out' : canBuildMcv ? 'build an MCV and deploy it' : null;
@@ -1240,10 +1251,11 @@ export default function FieldOrders({
   const rebuildWhy =
     rebuildArmyWhy(lastAttackLost, lastAttackLostReason) +
     (lastAttackLostToDefences && siegeLocked && trainUnit ? ` ${siegeLocked.name} ${siegeLocked.reason?.replace(/^Requires /, 'needs a ')}: until then, bring more ${pluralUnit(trainUnit.name, 2)} than last time.` : '');
-  const smallForceHint = `${smallForceText(force, strength, readyAt, enemyDefences, attackArmyInfantry, enemyArmySeen, enemyLevel)}${leadUnit ? `. Plan: ${leadUnit.plan.replace(/\.$/, '')}` : ''}`;
+  const smallForceHint = `${smallForceText(force, readyAt, enemyDefences, attackArmyInfantry, enemyArmySeen, enemyLevel)}${plan.some((p) => p.id !== plan[0].id) ? `. For example ${planParts(plan)}` : ''}${leadUnit ? `. Plan: ${leadUnit.plan.replace(/\.$/, '')}` : ''}`;
   // Playtest 12: a big infantry army has the numbers but not the strength: the confirm says which.
   // Playtest 13: only when most of it is infantry (8 Light Tanks + 6 Riflemen read 'Mostly infantry?').
   const manyWeak = force >= readyAt;
+  const tooFew = plan.length > 1 ? `${plan.length} units short` : 'Too few';
   const weakInfantry = manyWeak && mostlyInfantry(force, attackArmyInfantry);
   const attackAction = rebuild ? (
     actionButton(null, REBUILD_ARMY_TEXT, true)
@@ -1278,11 +1290,10 @@ export default function FieldOrders({
                 : weakInfantry
                   ? 'Attack with mostly infantry? Click again'
                   : 'Attack with a light army? Click again'
-              : // Playtest 13: 'ATTACK (12/14)' asked 'Attack with only 11?' (units, not strength): the same figure.
-                touch
-                ? `${shownStrength(strength)}/${readyAt}? Tap again`
-                : `Attack at ${shownStrength(strength)}/${readyAt}? Click again`
-            : `Attack (${shownStrength(strength)}/${readyAt})`}
+              : touch
+                ? `${tooFew}? Tap again`
+                : `Attack ${tooFew.toLowerCase()}? Click again`
+            : 'Attack early'}
         </button>
       ) : force > 0 ? (
         <button type="button" onClick={onAttack} data-tone={homeward ? 'main' : 'go'} className={ORDER_CLASS} title={homeward ? homewardText(comingHome) : 'Send your whole army: it attack-moves there and fights on the way'}>
@@ -1455,7 +1466,7 @@ export default function FieldOrders({
       : !expanded && shownText === attack && oneTapOrder && homeward && !smallForce
       ? homewardText(comingHome)
       : !expanded && shownText === attack && oneTapOrder
-      ? smallForce ? buildUpText(readyAt) : (winText ?? (evenFight(strength, readyAt, enemyLevel, enemyWorn) ? EVEN_FIGHT_TEXT : ATTACK_ORDER_SHORT_TEXT))
+      ? smallForce ? buildUpText(plan, queuedArmy) : (winText ?? (evenFight(strength, readyAt, enemyLevel, enemyWorn) ? EVEN_FIGHT_TEXT : ATTACK_ORDER_SHORT_TEXT))
       : !expanded && shownText === attack && attackRunning && attackUnderway
         ? attackUnderway.gathering ? gatheringText(attackUnderway) : attackUnderwayShortText(attackUnderway.live, attackUnderway.sent, enemyDirection, enemyRemnantsOnly)
         : shownText;

@@ -6084,8 +6084,8 @@ export class GameController {
         // Playtest 12: 33 units, 29 of them Riflemen, read as ready and died to one Gun Turret.
         return this.notice(
           army.length >= readyAt
-            ? `${mostlyInfantry(army.length, this.infantryCount(army)) ? 'Mostly infantry' : 'Too light'} (strength ${shownStrength(strength)} of ${readyAt}): add ${mostlyInfantry(army.length, this.infantryCount(army)) ? 'tanks' : 'heavier tanks or artillery'}, or press E again to attack`
-            : `Strength ${shownStrength(strength)} of ${readyAt}: train more, or press E again to attack`,
+            ? `${mostlyInfantry(army.length, this.infantryCount(army)) ? 'Mostly infantry' : 'Too light'} for their base: add ${mostlyInfantry(army.length, this.infantryCount(army)) ? 'tanks' : 'heavier tanks or artillery'}, or press E again to attack`
+            : 'Your army is still too small for their base: train more, or press E again to attack',
         );
       }
     }

@@ -1,6 +1,6 @@
 /** Field orders' Attack arrives as an army, not as a column, and a player who only does what they say beats Recruit. Run by test:relay. */
 import assert from 'node:assert/strict';
-import { NO_ARMY, nextToTrain, type TrainOption } from '../armyAdvice';
+import { NO_ARMY, armyPlan, nextToTrain, planText, type TrainOption } from '../armyAdvice';
 import { Assault, LINE_TILES } from '../assault';
 import { sendArmy, type StartMarch } from './assaultField';
 import { Follower } from './follower';
@@ -18,6 +18,16 @@ const middle = (ns: readonly number[]) => [...ns].sort((a, b) => a - b)[ns.lengt
   assert.equal(pick(all, { tank: 4000 }), 'rocket_trooper');
   assert.equal(pick(all, { tank: 4000, rocket: 1300, foot: 500 }), 'artillery');
   assert.equal(pick(poor, { tank: 1000 }), null, 'saving for a tank, it asks for riflemen');
+  // 'Build up to strength 24' was no unit count. What is left to train falls by one with each unit trained as advised.
+  const named = all.map((u) => ({ ...u, name: u.id, strength: u.infantry ? u.cost / 1000 : u.cost / 500 }));
+  const how = { rich: false, factory: true, units: 6, infantry: 0 };
+  const few = armyPlan(named, { ...NO_ARMY, tank: 525 }, 2.5, how);
+  assert.equal(planText(few, (n) => `${n}s`), 'about 3 more light_tanks');
+  const long = armyPlan(named, { ...NO_ARMY, tank: 3000 }, 14, how);
+  const [one] = long;
+  assert(new Set(long.map((u) => u.id)).size > 1 && /^about \d+ more units$/.test(planText(long, String)), 'a mixed plan names one kind');
+  assert.equal(armyPlan(named, { ...NO_ARMY, tank: 3000 + one.cost }, 14 - one.strength, { ...how, units: 7 }).length, long.length - 1, 'a unit trained as advised does not lower the number by one');
+  assert.equal(armyPlan([], NO_ARMY, 14, how).length, 0);
   assert.equal(pick(all.filter((u) => u.infantry), { foot: 100 }, false, false), 'rocket_trooper', 'without a factory there is nothing to wait for');
 }
 

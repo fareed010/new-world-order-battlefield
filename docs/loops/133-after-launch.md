@@ -120,3 +120,7 @@ yours does, on one screen.
 ### 159 What a press does on a unit
 Prompt: begin to place a building, then get into a buggy: the notice goes on saying "Placing: tap the outline to build", where there is no outline and a tap turns the view. On a phone on its side it is so long that the order under it slides
 behind the buttons. On a unit only the building that waits is named, and where to go for it.
+
+### 160 No more "strength 24"
+Prompt: "Build up to strength 24, then attack" and "Attack (6/24)" count in something the game never explains. Follow the advice on what to train until the force is large enough, and say that: "Train about 13 more Light Tanks, then attack",
+"Attack early". The E key and the player's guide say the same. The measured stand-in plays as before.

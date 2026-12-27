@@ -78,3 +78,39 @@ export function nextToTrain<T extends TrainOption>(options: readonly T[], mix: A
   if (best && !tank && best !== 'siege' && best !== 'lead' && mix.tank * (100 - SHARES.tank) < (mix.foot + mix.rocket + mix.siege) * SHARES.tank) return null;
   return best && pick[best];
 }
+
+export interface PlanOption extends TrainOption {
+  name: string;
+  /** What one adds to an attack (unitStrength). */
+  strength: number;
+}
+
+/** More units than this are not counted out: the plan says 'many more'. */
+const PLAN_MOST = 40;
+
+/**
+ * The units still to train for `missing` strength, picked one after another as Train would offer them. Empty when
+ * nothing can be trained. `units`, `infantry`: heads in the army and its queues.
+ */
+export function armyPlan(options: readonly PlanOption[], mix: ArmyMix, missing: number, { units, infantry, ...how }: { rich: boolean; factory: boolean; defences?: number; leadShare?: number; units: number; infantry: number }): PlanOption[] {
+  const plan: PlanOption[] = [];
+  const at = { ...mix };
+  for (let left = missing; left > 1e-9 && plan.length < PLAN_MOST; ) {
+    const next = nextToTrain(options, at, { ...how, footEnough: enoughFoot(units, infantry) });
+    if (!next || next.strength <= 0) break;
+    plan.push(next);
+    at[armyRole(next.warhead, next.infantry, next.lead)] += next.cost;
+    units++;
+    if (next.infantry) infantry++;
+    left -= next.strength;
+  }
+  return plan;
+}
+
+/** 'about 6 more Light Tanks', or 'about 9 more units' where the plan is mixed. `plural`: hudText.pluralUnit. */
+export function planText(plan: readonly PlanOption[], plural: (name: string, n: number) => string): string {
+  const n = plan.length;
+  const kinds = new Set(plan.map((p) => p.id));
+  const what = kinds.size === 1 ? plural(plan[0].name, n) : 'units';
+  return n >= PLAN_MOST ? `many more ${what}` : n === 1 ? `1 more ${what}` : `about ${n} more ${what}`;
+}
