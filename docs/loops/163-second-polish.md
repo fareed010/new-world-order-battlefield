@@ -306,3 +306,6 @@ Prompt: "1 units", "Need 200", a line cut in the middle. Singular and plural, wh
 
 ### 213 Two chairs with more to do
 Prompt: Finance and Intelligence have a decision of their own less than half of the time. Finance gives the sum that completes a purchase, Intelligence finds a known launcher again: over half of the time now. In 48 matches the war went no worse for it. Special Forces stay as they were: nothing tried was better.
+
+### 242 The look speed in the battle
+Prompt: who finds the view too fast or too slow finds it out in a battle, and can change it only in the settings. A row in the battle's menu, in effect at once. (The number was free: models made ahead of the battle gained nothing once 241 was in.)

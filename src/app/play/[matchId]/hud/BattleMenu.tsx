@@ -5,11 +5,12 @@ import AudioSettingsButton from '@/app/audio/AudioSettingsButton';
 import { useSteering } from '@/app/menu/useSteering';
 import { SKIRMISH_SPEEDS_PCT } from '@/engine/LockstepLoop';
 import { leftHanded } from '@/lib/leftHanded';
+import { lookSpeed, lookSpeedBy } from '@/lib/lookSettings';
 import { fullScreen } from '@/app/shell/fullScreen';
 import type { HudSnapshot } from '../game/controller';
 import { PAD } from '../game/gamepad';
 import { GRAPHICS_CHOICES, GRAPHICS_LABEL, damageNumbers, graphics } from '../game/graphics';
-import { HudButton, HudFact, HudTab, POPOVER } from './ui';
+import { Figure, HudButton, HudFact, HudTab, POPOVER } from './ui';
 
 /** What opens it: a press on one of these closes it by itself. */
 export const MENU_BUTTON = 'data-menu-button';
@@ -38,6 +39,7 @@ export default function BattleMenu({
 }) {
   const picture = useSyncExternalStore(graphics.subscribe, graphics.get, () => graphics.initial);
   const numbers = useSyncExternalStore(damageNumbers.subscribe, damageNumbers.get, () => damageNumbers.initial);
+  const look = useSyncExternalStore(lookSpeed.subscribe, lookSpeed.get, () => lookSpeed.initial);
   const left = useSyncExternalStore(leftHanded.subscribe, leftHanded.get, () => leftHanded.initial);
   const whole = useSyncExternalStore(fullScreen.subscribe, fullScreen.get, fullScreen.initial);
   const root = useRef<HTMLDivElement>(null);
@@ -102,6 +104,18 @@ export default function BattleMenu({
           </HudFact>
           <HudTab label="Off" chosen={!whole} onClick={() => void fullScreen.set(false)} />
           <HudTab label="On" chosen={whole} onClick={() => void fullScreen.set(true)} />
+        </div>
+      )}
+      {hud.view && (
+        <div role="group" aria-labelledby="look-label" className="mt-1.5 flex items-center gap-0.5" title="How fast the view turns on a unit: mouse, finger and gamepad">
+          <HudFact id="look-label" className="flex-1">
+            Look speed
+          </HudFact>
+          <HudButton label="−" aria-label="Look slower" off={lookSpeedBy(-1, look) === look} onClick={() => lookSpeed.set(lookSpeedBy(-1, look))} />
+          <Figure size="s" role="status" className="w-14 text-center">
+            {`${look}%`}
+          </Figure>
+          <HudButton label="+" aria-label="Look faster" off={lookSpeedBy(1, look) === look} onClick={() => lookSpeed.set(lookSpeedBy(1, look))} />
         </div>
       )}
       <div role="group" aria-labelledby="numbers-label" className="mt-1.5 flex items-center gap-0.5" title="Numbers over what you hit while riding a unit">
