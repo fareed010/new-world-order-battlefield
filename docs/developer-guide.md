@@ -8,7 +8,7 @@ a change. Start with the [README](../README.md) for setup; the [docs index](READ
 | Path | What lives there | Rules |
 |---|---|---|
 | `src/engine` | The deterministic simulation (`Simulation.ts`), pathfinding, the lockstep loop, the skirmish host and the AI (`ai/AIController.ts`, `ai/LocalAIDriver.ts`) | Pure TypeScript: never imports `react` or `next`. |
-| `src/config` | Data: countries, partner grants, blocs, units, structures, support powers, roles and duties, AI tables, veterancy, maps | Country stats and traits live only here. The simulation never branches on a country name. |
+| `src/config` | Data: World Crisis (`theatre/`), countries, partner grants, blocs, units, structures, support powers, roles and duties, AI tables, veterancy, maps | Country stats and traits live only here. The simulation never branches on a country name. |
 | `src/shared` | Wire types and constants shared by the client and the relay (`types.ts`), roles (`roles.ts`), the content hash, the feed schema | Imported by both `src` and `server`. |
 | `server` | The standalone WebSocket relay (`relay.ts`, started by `index.ts`), the public feed (`feed.ts`) | Never imports `react` or `next`. Deployed separately from Vercel (Fly.io or Railway). |
 | `src/app` | Next.js pages: the main menu (`menu/`, with its live 3D scene in `menu/scene/`), `/play`, `/matches`, `/profile`, `/settings`, `/skirmish`, `/lobby`, `/join/[code]`, the game at `/play/[matchId]` | React holds lobby and HUD state only, refreshed on a throttled pass (250 ms). The game is loaded with `ssr: false`. |
@@ -47,6 +47,30 @@ commands do. The full contract, with the drawing budget, is [loops/00-contract.m
 - The HUD over both is built from one kit, `hud/ui.tsx`; the note at the top of `hud/hud.css` says how to build a part.
 - Work on one module at a time in `/dev3d` (development only; parameters in `src/app/dev3d/params.ts`) and take pictures
   with `npm run shot`. In a match, the console has `window.__game`.
+
+### World Crisis
+
+A mode of its own, switched on by one match setting: `MatchConfig.theatre`. Without it none of its rules apply. The design, kept in step with the
+code, is [theatre-design.md](theatre-design.md); the chairs, weapons and aims for players are in the [player guide](player-guide.md#8-world-crisis).
+
+| Path | What lives there |
+|---|---|
+| `src/config/theatre/` | All numbers and data: `chairs.ts`, `rules.ts` (money, will, aims, peace), `weapons.ts`, `forces.ts`, `states.ts` (neighbours, their offers), `ops.ts` (raids, spies, free decisions), and `gulf.ts`, the one theatre: sides, sites, states, lanes, reserves. `match.ts` builds the config for the relay and for solo play |
+| `src/engine/theatre/` | The rules: `Theatre.ts` runs them; `flights.ts`, `airDefence.ts`, `sight.ts`, `aims.ts`, `states.ts`, `ops.ts`, `money.ts` and others. `view.ts` is what one side may know |
+| `src/engine/ai/cabinet/` | The bots, one small program per chair. One bot seat per side holds every chair no person holds, so a handover only moves a role bit |
+| `play/[matchId]/game/theatre/` | The screens' logic, without React: `desk.ts` (one person's desk), `decks.ts` (all cards in one table), `nextStep.ts` and `steady.ts` (the lit step), `panels.ts`, `strikes.ts` and `toll.ts` (what became of strikes, what a loss cost), `lines.ts` (what bots say), `report.ts` |
+| `play/[matchId]/hud/crisis/` | The React parts that draw them |
+| `game3d/crisis.ts`, `crisisSound.ts`, `globe/crisis.ts`, `fx/flights.ts`; `game/strikeView.ts` | What the picture and the sound may know, the war map, what flies, and the camera that watches a strike |
+| `server/crisis.ts` | What a crisis room does differently: 16 people, joining a running match, slow and broken lines, votes |
+
+- **Never read around `sim.theatreView(side)`.** Bots, screens, picture and sound all read it, so that nobody sees a hidden launcher.
+- A rule number belongs in `src/config/theatre`, and every text that quotes one is built from it.
+- **A card:** a row in `CHAIR_DECKS` (`decks.ts`). It says itself why it is off; ask the engine (`refusal`) instead of repeating a rule.
+- **The lit step** must be something the match accepts now, or be marked as waiting. `game/theatre/__checks__/desk.ts` goes through both.
+- **Another theatre** is a file like `gulf.ts`, a map from `scripts/generateTheatreMap.ts` and pictures from `scripts/buildMapGeo.ts`. `proving`, a small test field that players are never offered, goes the same way.
+- **To see it:** `/dev3d?theatre=gulf&war=1&t=300` (the bots fight; `side=1` for Iran) or `&staged=1` (flights, mines and lost crews on a timetable).
+- **One bad line must not stop fifteen others.** The relay hands the chairs of a lost connection to the bots after 3 s, of a silent page after 5 s, and of a page that
+  kept the others waiting for more than 4 of the last 20 seconds. The page keeps watching and plays again once it keeps pace. From the third break on it waits longer each time.
 
 ### Field orders and the driver's seat
 
@@ -105,12 +129,13 @@ The full design is [superpowers-design.md](superpowers-design.md); the step-by-s
 **Match settings.** A rule change never alters an old match: it goes behind an optional field of `MatchConfig`, absent = as before, and its numbers
 go into a file of their own in `src/config`. New matches carry all of them: `mapEvents` (if chosen), `airlift`, `raids`, `navies`, `steadyWar`, `longGuns`, `spacing`,
 `lastingOre`, `bigFights` (`bigFights.ts`) and `finalRules` (`finalRules.ts`: gunners who need time to find a driver's range, road speed,
-the long war; the nations' present bonuses, even starting places and AI levels depend on it too). A new setting has to be switched on in `src/lib/skirmish.ts` and `server/relay.ts`, and
+the long war; the nations' present bonuses, even starting places and AI levels depend on it too). World Crisis has `theatre` instead and builds its
+config in one place, `src/config/theatre/match.ts`. A new setting has to be switched on in `src/lib/skirmish.ts` and `server/relay.ts`, and
 in the scripts that build a config of their own: `balance.ts`, `fights.ts`, `standIn.ts` and `/dev3d`. Hash new state only when it is set.
 
 **Golden baseline.** `src/engine/__checks__/golden.json` holds fixed-seed per-part hash sequences (3 seeds × 2
 configs, ticks 0..6000). `npm run test:determinism` asserts them on every run. Legacy free-for-all and skirmish
-must reproduce them exactly. Re-record (`npx tsx src/engine/__checks__/determinism.ts --record-golden`) only for
+must reproduce them exactly. World Crisis is held by a recorded match of its own, `theatreGolden.json`, read by `theatreSeats.ts`. Re-record `golden.json` (`npx tsx src/engine/__checks__/determinism.ts --record-golden`) only for
 a deliberate behaviour change, and add a history note to `golden.ts` saying why.
 
 ## 4. Checks
@@ -121,7 +146,7 @@ Run all five before finishing a change:
 |---|---|
 | `npm run typecheck` | `tsc --noEmit` for the app and for `server/` (its own tsconfig). |
 | `npm run lint` | ESLint (Next.js config). |
-| `npm run test:determinism` | `src/engine/__checks__/determinism.ts`: the golden baseline, every map, and the engine scenario checks next to it (alliances, diplomacy, seats, roles, guardrails, online AI, partners, Iran, tone, defences, skirmish modes, maps, remnants, …). |
+| `npm run test:determinism` | `src/engine/__checks__/determinism.ts`: the golden baseline, every map, and the engine scenario checks next to it (alliances, diplomacy, seats, roles, guardrails, online AI, partners, Iran, tone, defences, skirmish modes, maps, remnants, World Crisis (`theatre*.ts`), …). |
 | `npm run test:relay` | The relay with fake sockets (`server/__checks__`), the relay client, the lobby model, the feed schema, the home globe, audio, the in-game HUD checks, the 3D modules (import rules, fog, terrain budget, models), the release preflight rules (`scripts/__checks__/release.ts`), and the docs check (`scripts/checkDocs.ts`). |
 | `npm run build` | `next build` (runs `sprites:manifest` first). |
 
@@ -129,13 +154,18 @@ While working, `npm run check:all` runs the first four side by side, in about a 
 do. It compiles the checks once (`scripts/checkBundle.ts`), keeps ESLint's result for unchanged files, and starts what took
 longest last time first; `-- --times` lists every part, `-- --only=det` runs some. The first run on a fresh clone takes longer.
 
-The reports and browser tests below are not part of these. The browser tests (`test:online3d`, `crisis`, `soak`, `long`, `corners`, `sound`, and the reports `test:play` and
+The reports and browser tests below are not part of these. The browser tests (`test:online3d`, `test:crisis`, `test:soak`, `test:long`, `test:corners`, `test:sound`, `test:war-sound`, and the reports `test:play` and
 `test:fight`) need Chrome, and start the dev server when it is not running.
 
 `npm run balance` plays AI-vs-AI duels between every pair of nations and prints win rates and match length (a report,
 not a check). Run it after changes to `src/config` or the AI: 45-55% per nation, 65-75% for a level against the one below (`-- --versus=normal,hard`) and 10-18 minutes are the aim.
 With `-- --mirror` both sides are the same nation, so it shows what each starting place of a map is worth. It plays one duel to a seed (`--duels=30`): the seed
 decides much of who wins, so more duels of one seed say little.
+
+`npm run crisis` plays whole World Crisis matches between the two bots, without a browser. Run it after any change to `src/config/theatre`, `src/engine/theatre` or the
+cabinet's bots: `-- --matches=200 --seed=<a new one> --check`. The aim is 45-55% for each side and a median of 15 to 25 minutes. 200 matches are only sure to about
+7 points, and a seed that was used for tuning flatters: judge on one nobody has used. The balance is delicate, one missile boat more has moved it by 20 points.
+`-- --without=navy` tells what a chair is worth, and `-- --press=navy` plays it as somebody who only takes the lit step: run that after changes to `nextStep.ts`.
 
 `npm run fights` stages equal armies, a tank driven well and badly, and AI matches, and prints how long fights last and how large
 they get (a report; `bigFights` in the determinism checks holds the bounds). Run it with and without `-- --before` after
@@ -171,6 +201,12 @@ each way: they drive, shoot, one falls, one page reloads, one line is cut, an al
 on differing state hashes, a match slower than real time, a unit left driven, or an enemy drawn that the nation
 cannot see. Run it after touching the relay, the lockstep loop, direct control or fog (`-- --shots=dir` keeps pictures).
 
+`npm run test:crisis` takes one to two minutes. Three browsers go through the menu into one World Crisis: two sides, one joins late, one reloads, one leaves and a bot
+takes over. It fails on differing hashes, a chair that takes no orders, words that do not arrive or reach the enemy, a slow match or a page error. Run it after touching the relay, seats, chat or the crisis screens.
+
+`npm run test:sound` and `npm run test:war-sound` render a battle's and a World Crisis's sound without a sound card and measure it, in about half a minute each. The second fails when the war map
+is not clearly quieter than the place of a strike, or a siren is heard too long. Neither can say whether it sounds good.
+
 `npm run docs:check` runs the docs check alone. It fails when a document drifts from the code: a nation, mode,
 difficulty, map, role, key or timing missing from the player guide; a trait missing from the fact sheet; an npm
 script missing from the README; a broken relative link; or wording that breaks the tone rules (real politicians'
@@ -191,6 +227,7 @@ Before a release, follow that checklist.
 - **A map:** generate with `npm run map:generate` (commands in `src/config/maps/index.ts`), add it to
   `src/config/maps/catalog.ts` and the map table in the player guide. `maps.ts` in test:determinism checks
   reachability and fairness, of `starts` as well. Measure the first two places with `npm run balance -- --mirror --maps=<id>`.
+- **World Crisis:** see "World Crisis" in section 1. Bump `SIM_VERSION`, run `npm run crisis` on a new seed, and correct [theatre-design.md](theatre-design.md) in the same commit.
 - **A map event:** numbers in `src/config/mapEvents.ts`, rules in `src/engine/mapEvents.ts` (own random stream; hashed only
   when `MatchConfig.mapEvents` is set), picture in `game3d/fx/prizes.ts`. To see one: `/dev3d?events=1`, then
   `__battle.sim.mapEvents.announce('convoy')` in the console.
@@ -216,4 +253,5 @@ Environment variables:
 | `ALLOW_NO_ORIGIN` | unset | With `ALLOWED_ORIGINS` set, `1` also admits upgrades without an Origin header (CLI and test clients). |
 
 The relay keys KICK bans and the public listing's per-host cap on the client address (`server/address.ts`).
+World Crisis rooms have rules of their own (`server/crisis.ts`, section 1). Words of slurs and threats are starred out in chat and names in every room (`server/wordFilter.ts`); muting is done in the client.
 It never sends room codes, seat ids, tokens or addresses to the public feed.

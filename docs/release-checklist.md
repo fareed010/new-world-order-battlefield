@@ -104,7 +104,7 @@ Otherwise the app or the relay may deploy alone.
 ### Audio defaults
 
 - [ ] In a fresh browser profile (no saved settings) the game starts muted: the speaker button shows muted, no
-      sound plays on the homepage, lobby or in a match until the player turns it on (speaker button or `M`).
+      sound plays before the first key or click on the title screen. That press turns the sound on; **Start without sound** leaves it off, and the speaker button and `M` work everywhere.
 - [ ] After unmuting, the setting survives a reload; music, effects, voice and interface buses keep their levels.
 
 ### Browser tests on the release machine
@@ -118,18 +118,24 @@ They need Chrome and start the dev server themselves; run one at a time (what ea
 - [ ] `npm run test:corners`: no WebGL2, a lost graphics card, leaving from a unit, phones on which nothing covers anything else.
 - [ ] `npm run test:long`: a large battle stays above 45 frames a second.
 - [ ] `npm run test:sound`: loudness and clipping. Listen as well.
+- [ ] `npm run test:war-sound`: the same for World Crisis: quieter from the war map than at a strike, and no siren without end. Listen as well.
 - [ ] `npm run test:play -- --online --rival=iran`: a whole online match in two browsers, at real speed (about twenty minutes). The state hashes agree
       and nobody sees through the fog. Run it when rules, relay or fog changed.
+
+After a change to World Crisis also run `npm run crisis -- --matches=200 --check --seed=<one nobody has used>` (some minutes, no browser): each side wins 45-55%, the median is 15 to 25 minutes.
 
 After a rule or AI change also read the reports `npm run balance` and `npm run standin` (what to aim for: [developer guide](developer-guide.md#4-checks)).
 They never fail a release; write down what misses its aim in [loops/README.md](loops/README.md).
 
 ### A person plays
 
-Up to 2026-12-26 only scripts and AI reviewers have played this version, on one Mac.
+Up to 2026-12-27 only scripts and AI reviewers have played this version, on one Mac.
 
 - [ ] Somebody who does not know the game plays Recruit and then Regular to the end. Regular is known to be gentle: say so if it bores.
-- [ ] A real phone, upright and sideways, for a whole battle; a weak laptop at Auto for ten minutes.
+- [ ] Somebody who does not know the game plays one World Crisis to the end, in a chair of his choice, and can say afterwards why it was won or lost.
+- [ ] Several people play one World Crisis together, on both sides: they talk, ask one another for help, and one of them mutes another.
+- [ ] Somebody listens to World Crisis with headphones and on speakers: sirens, missiles, blows, the war map. Nobody has heard it yet, and nobody has checked that no word is left in the radio chatter.
+- [ ] A real phone, upright and sideways, for a whole battle and a whole World Crisis; a weak laptop at Auto for ten minutes.
 - [ ] Two people play one online match and then meet again: they start on changed sides.
 
 ### Browser smoke tests
@@ -140,6 +146,7 @@ deployment). Clear the site's storage first.
 Desktop (a Chromium browser and Firefox or Safari):
 
 - [ ] The main menu loads: the nation's base behind it (live, or a still), all items open, no console errors. Multiplayer says so when the relay is down.
+- [ ] World Crisis: pick a side and a chair, **Play**; do the lit step (Z), send a strike and watch it (Space), take another chair (B), leave: the report names the reason.
 - [ ] PLAY: a battle against the AI starts; follow Field orders, ride a unit (V), attack, win or give up; the results screen shows, after a defeat with a tip.
 - [ ] The daily operation starts a match in one click.
 - [ ] Settings and profile pages open; audio settings change and persist.
@@ -148,6 +155,7 @@ Phone (a real phone or device emulation, portrait and landscape):
 
 - [ ] The main menu and its panels fit; every target is easy to tap.
 - [ ] A skirmish is playable with touch: select, move, build, use a support power.
+- [ ] World Crisis with touch, upright and sideways: card, place, send; the talk; a watched strike is not covered.
 - [ ] Text does not overflow the HUD; the controls card is readable.
 
 Online (two browsers or devices against the release relay):
@@ -155,6 +163,7 @@ Online (two browsers or devices against the release relay):
 - [ ] Create a room, join it by invite link or code, pick nations, ready up and start.
 - [ ] Both clients stay in sync for several minutes of play (no desync banner).
 - [ ] Close one tab mid-match and reopen it within the disconnect grace: the seat rejoins.
+- [ ] **Play with people** in World Crisis: a second browser joins the running war, on a side with a free seat; closing it hands its chair to a bot within seconds.
 - [ ] Quick match brings two players together; the match appears in `/matches`.
 - [ ] An outdated client (previous release, after a protocol bump) is refused with a version message.
 
@@ -173,11 +182,12 @@ deploy was made then, and none is recorded since).
 
 ### Waiting for the next release
 
-The code on 2026-12-26. The protocol and the content differ from the baseline above, so the relay and Vercel deploy
+The code on 2026-12-27, after the third review of World Crisis. The protocol and the content differ from the baseline above, so the relay and Vercel deploy
 together (section 5). What is known to fall short is listed in [loops/README.md](loops/README.md). Preflight prints the values that count on the day.
 
 | Value | Next |
 |---|---|
-| Protocol | 43 |
-| Simulation | 100 |
+| Protocol | 45 |
+| Simulation | 110 |
+| Content hash | `768c91b6` |
 | Feed schema | 2 |

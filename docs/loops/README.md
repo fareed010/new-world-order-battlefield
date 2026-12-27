@@ -1,6 +1,6 @@
-# Loops 1-120: what was done, how it scored, what is still weak
+# Loops 1-132: what was done, how it scored, what is still weak
 
-Written at the end of loop 100, 2026-12-23, and carried on to loop 120, 2026-12-26. A loop is one piece of work with a written task, done by an AI agent and
+Written at the end of loop 100, 2026-12-23, and carried on to loop 120, 2026-12-26, and to loop 132, 2026-12-27. A loop is one piece of work with a written task, done by an AI agent and
 committed with proof. The tasks are in the numbered files beside this one; the rules they shared are in
 [00-contract.md](00-contract.md). What each loop did is taken from its commits; the branch `feat/globe-3d` holds them all.
 
@@ -20,10 +20,16 @@ Fun / realism, out of 10. Reviewers changed from round to round, so differences 
 | 116, first review | 7 / 8.5 | 7 / 7 | 7.5 / 7.8 | 7.5 / 8 |
 | 116, second review | 7.5 / 9 | 6 / 8 | 7.8 / 8.3 | 7.5 / 8.3 |
 | 116, third review | 8.5 / 9.2 | 7.6 / 8.7 | 8 / 8.8 | 7.6 / 8.4 |
+| 130, World Crisis, first review | 6 / 7 | 6 / 6 | 7 / 6.5 | 7 / 7 |
+| 131, World Crisis, second review | 7 / 8 | 7 / 8 | 7.5 / 7.5 | 7 / 7.5 |
+| 132, World Crisis, third review | 7.5 / 8.5 | 7 / 8 | 7.5 / 8.5 | 7.5 / 8 |
 
 From loop 116 on the second figure is for looks as a whole, and an experienced player who also ran whole matches by script takes the driver's place. No scores are
 on record for loops 101-112. Up to loop 100 fun stood still near 7; in the last three reviews both figures rose. The third found no blocker and one
-major, the uneven starting places. That and other findings were worked on afterwards, and nobody has scored the game since.
+major, the uneven starting places. That and other findings were worked on afterwards, and nobody has scored those battles since.
+
+The last three rows judge World Crisis alone, a new mode, so they do not continue the rows above them. Fun and looks rose in each round. The third found no blocker and five majors;
+they were worked on afterwards, and nobody has scored the mode since.
 
 ## What each loop did
 
@@ -147,6 +153,17 @@ major, the uneven starting places. That and other findings were worked on afterw
 | 116 | Orders that train and defend in goal operations; whole online matches as a test; a third less ground drawn |
 | 117-119 | Three rounds of blind review and repair: the three tables "Loop 113" below |
 | 120 | The guides, this summary and the final runs |
+| 121 | The brief and the design of World Crisis, reviewed against the code before anything was built |
+| 122 | Eight chairs a side, one bot seat for all that nobody holds, purses and requests; sixteen people online, joining a running match, talk |
+| 123 | The Gulf: a real map from Iraq to Pakistan with ten neighbours, their bases, the strait and the sea lanes |
+| 124 | A battlefield of real recordings, near and far, and the sounds of a missile war |
+| 125 | Craters that stay, stony roads, a livelier sea, stronger sunlight |
+| 126 | Missiles, drones, jets, air defence with magazines, hidden launchers, mines, war aims, peace, and bots that wage it (`npm run crisis`) |
+| 127 | Neighbours with goodwill, raids, satellites, spies and false launchers |
+| 128 | Models of carriers, launchers, bases and batteries; trails, interceptions, and the theatre from orbit |
+| 129 | Side and chair from the main menu; a screen for every chair with the best next step; a report that says why it ended |
+| 130 | All of it joined and balanced over whole matches; a test with three browsers |
+| 131-132 | Three rounds of blind review and repair: "World Crisis: three reviews" below |
 
 ## Loop 100: the majors of the last review
 
@@ -218,11 +235,67 @@ The same stand-in in 80 battles at Regular and Seasoned, seeds 7501-7502 on Germ
 | Trees, smoke and buildings hide the driven tank | Eased: crowns near the camera shrink, and fire close to the eye is thinned. First-person woods look much as before |
 | Nations' armies look alike | Partly: Russia and Iran bring more rocket batteries. The lists of Britain and the United States are as before |
 
+## World Crisis: three reviews
+
+Four reviewers a round: a newcomer, a player who knows strategy games, an art director and an engineer. "Now" is the state after the third round's repairs. Numbers are from bot matches or scripts, by those who made the repair.
+
+**First review** (after loop 130): eleven majors, some found by two reviewers.
+
+| Finding | Now |
+|---|---|
+| Whoever follows the President's lit step loses slowly and is not told why | Fixed as far as is known: it changes an aim that is stuck and answers the enemy's. The newcomer won with it in the third review. Over 48 matches it won 44%, the bot in the same seat 31%, within luck |
+| Your own strikes report nothing; Watch shows bare ground | Fixed: every strike has a result, the base that is known stands there, and the camera follows the weapon in |
+| A war aim does not say why it stands still, nor who reached it | Fixed: what it waits for, a banner, and why a neighbour closes its bases |
+| Iran shells the neighbours' docks, the carrier is never touched | Fixed: no base takes more than about 9% of a side's weapons; a carrier is hit in nine matches of ten |
+| Most chairs have nothing to decide most of the time | Eased, see the third review |
+| At the limit of 60 units the lit step orders tanks that never come | Fixed: "Army full" |
+| Riding a unit brings back the old battle's screen and a false goal | Fixed: both wills, the clock, the aim and the next strike stay |
+| An enemy cannot be muted; a muted friend floods the map with marks | Fixed: anybody can be muted, with marks and requests |
+
+**Second review:** six majors.
+
+| Finding | Now |
+|---|---|
+| The will falls and nothing says why | Fixed: each loss with its name and price |
+| The President's lit step gives up an aim that is nearly reached | Fixed: it keeps what is well under way and holds on to hosts first |
+| The strait falls to Iran by the clock | Eased: ships hold it, mines only close it. It fell at the first possible minute in 93% of matches, now in about 21%, but then always to Iran |
+| The Defence Minister has no money from minute three | Fixed: repairs and interceptors have money of their own; a battery can be paid for nearly always |
+| Upright phone: panels cover the strike that is watched | Fixed |
+| One page that freezes stops the war for all, again and again | Fixed: 20.9 of 120 seconds were played before, 112 after |
+
+**Third review:** five majors.
+
+| Finding | Now |
+|---|---|
+| The war at sea is over by minute three | Fixed: warships come with the reserves. Two or more at minute 12 in 90% (USA) and 78% (Iran) of matches, before 66% and 29% |
+| Iran's aim stands still while another would count | Fixed: 92 seconds at most, before over 20 minutes |
+| Five chairs mostly wait; the lit step counts savings | Eased: every chair has decisions that cost nothing and come again. A decision of its own was lit 35 to 49% of the time in the chairs that were measured again; the wish was 40% in each |
+| Phone held sideways: choosing a target pushes the buttons off the screen | Fixed for the sizes that were tried |
+| A page that answers slowly, but never freezes, slows everybody | Fixed: bots take its chairs until it keeps pace. A page at a quarter of a second a tick cost 144 of 180 seconds, now 6 of 100 |
+
 ## What still falls short
 
-**Difficulty and fairness**
+**World Crisis**
 
-- **Nobody has played it.** Difficulty was tuned with scripts that stand in for a newcomer.
+- **Nobody has played it.** No person has judged whether it is fun, whether a chair is clear, or how a war among sixteen people feels.
+- **Nobody has listened to it.** Loudness and timing are measured; whether sirens, missiles and blows sound right is not known. Real quiet between fights is rare.
+- The balance is delicate: one missile boat more moved wins by about 20 points. When the strait falls at the first possible minute it always falls to Iran.
+- Defence (Iran) and Intelligence have a decision of their own for less than 40% of the time. The rest is waiting, asking others or saving.
+- Breaking the enemy's forces, a foothold and pushing the enemy out are reached far less often than the strait or a coalition.
+- About half of the USA's drones and more than half of Iran's are shot down, and the forecast on the button does not foresee it well. In about four matches of ten Iran ends with 15 or more ballistic missiles unfired.
+- Iran's raids work about four times in ten.
+- Ships and launchers that share one badge on the war map part only when you zoom in. Names there can still lie behind the bars at the top.
+- Sideways on a phone the lit step and the talk cover the lower part of a watched base. While riding, rows of notices can hide missiles overhead.
+- The screen stays black behind the loading note until the 3D world is there.
+- Online, a page that never keeps pace only watches and is dropped after about five minutes. Ordinary battles still wait for a slow page. In a public room the host can remove a single team-mate alone.
+- A texture of size zero was reported once on three pages at the same moment and never again; the cause is unknown.
+- Seen only in checks, never in a live match: the waiting line with a person's name and its Remove button, the answer to a neighbour's quarrel, listening for submarines.
+- One theatre. A second one is a matter of data and a map, but nobody has made one.
+
+
+**Battles: difficulty and fairness**
+
+- **Nobody has played them either.** Difficulty was tuned with scripts that stand in for a newcomer.
 - Regular is far too easy for whoever follows Field orders: about nine in ten battles won, wanted 45-65%. More harvesters, larger waves
   or earlier artillery either did too little, made Regular as strong as Seasoned, or left China without a chance. It is now described as gentle.
 - Seasoned became easier with every improvement of the orders: from about half to nearly three quarters won by the stand-in. Nations differ there; China did worst in the second and third
@@ -259,7 +332,9 @@ The same stand-in in 80 battles at Regular and Seasoned, seeds 7501-7502 on Germ
 
 ## The final runs
 
-On 2026-12-26, after loop 120, on one Mac, protocol 43 and simulation 100. The browser tests ran one at a time.
+### After loop 120
+
+On 2026-12-26, on one Mac, protocol 43 and simulation 100. The browser tests ran one at a time.
 
 | Run | Result |
 |---|---|

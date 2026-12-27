@@ -1,5 +1,8 @@
 # Credits for third-party assets
 
+Checked against `public/` on 27 December 2026, at the end of loop 132. The licence of the Sentinel-2 pictures asks for its line to be shown: it stands in the **Menu** of every match. All models of units, buildings, ships and missiles, and all effects
+of fire, smoke, dust and water, are made by this project's own code. World Crisis brought two things from outside: the map of the Gulf and the recordings of the battlefield, both listed below.
+
 ## Earth and map data (loop 2, `scripts/buildMapGeo.ts`)
 
 | Used for | Source | Licence | Attribution to show |
@@ -17,6 +20,8 @@
 The world map's tiles (`src/config/maps/world.json`, `scripts/generateWorldMap.ts`) come from Natural Earth 1:50m land (via `world-atlas`), rivers and lakes (<https://github.com/nvkelso/natural-earth-vector>, public domain) and the elevation tiles above.
 
 The Gulf's tiles and zones (`src/config/maps/gulf.json`, `scripts/generateTheatreMap.ts`, loop 123) come from Natural Earth 1:10m: land and countries via `world-atlas`, river centerlines and lakes from <https://github.com/nvkelso/natural-earth-vector> v5.1.2 (public domain), and from the elevation tiles above. The places of bases, towns and ports in `src/config/theatre/gulf.ts` are rounded to tiles of 10 km from public maps.
+
+Borders and country names on the globe (`public/geo/globe.json`, `nations.json`, `names.json`, `scripts/buildGlobe.ts`) come from Natural Earth 1:110m and 1:50m via `world-atlas`, public domain. The countries that the war map colours are those of `gulf.json`. The lights of the towns by night are NASA Black Marble, `night.webp` above.
 
 All imagery was resampled and colour graded.
 
@@ -89,3 +94,5 @@ Real recordings, cut, mixed and filtered by `scripts/sound/build.ts` as `scripts
 | `radio_chatter` | [Walkie-talkie being keyed](https://bigsoundbank.com/walkie-talkie-conversation-s0591.html) | Joseph Sardin | CC0 1.0 |
 
 `radio_chatter` is real radio traffic cut into pieces of about a tenth of a second, each turned round and moved, so that no word should be left. Nobody has listened to confirm it.
+
+Everything else that sounds is no recording: the announcer, the music and a few effects were generated for this project with ElevenLabs, and the interface sounds, `ui_talk` and `ui_request` among them, are made by `scripts/buildUiSounds.ts`. See [audio.md](../audio.md).

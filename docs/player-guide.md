@@ -10,13 +10,9 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
 
 - **The main menu** opens on your nation's forward base. **PLAY** starts a battle at once, and the line under it says
   which. Every other page lies over the same scene. Mouse, touch, arrow keys with Enter and Esc, or a gamepad all work.
-- **World Crisis** (the first entry): an invented war between real countries, side against side. Pick a side and one of eight
-  chairs: President, Defence, Finance, Ground, Navy, Air and Missile Forces, Special Forces or Intelligence. **Play** starts at
-  once with bots in every other chair; **Play with people** joins a crisis that runs or opens one; **Friends** makes a room with a
-  code. In the match you see at most six cards of your chair and one lit line with the best next step. Both sides have a **will to
-  fight**: at zero the war is lost, and when the time is up the side with more of it wins. Neighbours come to the President and to
-  Finance with offers that cost money or goodwill. You can ask any chair for help, take one
-  from a bot, and talk with your side. The results say why it ended and what each side lost its will to.
+- **World Crisis** (the first entry): the United States against Iran over the Gulf, an invented war run by a small cabinet. Pick a
+  side and one of eight chairs; bots sit in all the others. **Play** starts at once, **Play with people** joins a crisis that runs or opens one,
+  **Friends** makes a room with a code. It has rules of its own: see [section 8](#8-world-crisis).
 - **Choose your nation** (**Nation**): it is remembered, the base behind the menu becomes its own, and every way to play uses it.
 - **Choose a battlefield** (**Nation**, **Battlefield** tab): the camera lifts to the Earth. Click a country there or its name
   in the panel. Until you pick another it is your nation's homeland. The panel shows terrain, climate and rivals.
@@ -42,7 +38,7 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
 - Reloading the page or losing the connection is not fatal: you can rejoin your seat for about 15 s
   ("Reconnecting to your battle…"). If a teammate is still playing, the battle then goes on without you
   but your seat is kept for another 45 s, so a sleeping laptop can still come back. Choosing **Leave** in
-  a match surrenders your seat.
+  a match surrenders your seat. (In World Crisis bots take over instead: section 8.)
 - If another commander stops responding, the battle waits for them. After 10 s a **Continue without them**
   button appears on the waiting banner: the battle goes on at once, and they can still rejoin their seat for a while.
 
@@ -240,6 +236,7 @@ An AI on your side helps defend allied bases near its own and sends its waves at
 ## 6. Maps
 
 The host (or your skirmish setup) picks the theatre. A map needs one spawn per nation, AI nations included.
+World Crisis has a map of its own, the Gulf from Iraq to Pakistan.
 
 | Map | Size | Spawns | Character |
 |---|---|---|---|
@@ -301,15 +298,101 @@ prizes. New skirmishes have these events; online the host can switch **Map event
 come from what happened in your battles, never expire, change nothing in a battle, and stay on this device. Clearing
 the match history in Settings clears them too.
 
-## 8. Sound
+## 8. World Crisis
 
-- Sound starts **muted**. Turn it on with the speaker button or **M** (in a match too). Your choice is saved.
+Two countries far apart are at war, so nobody drives a tank from one capital to the other. They fight with aircraft, missiles, drones and
+ships, and on land only where a neighbour lets them in or a coast can be taken. There is no ore, no power grid and no base to build up:
+the bases stand from the start and money comes by itself. The war is invented; the coasts, borders and distances are real.
+
+**How it is won.** Each side has a **will to fight**, shown at the top. A side whose will is gone has lost. After 25 minutes the side
+with more of it wins; less than 5% apart is a draw. From minute 5 the Presidents can also make peace: a truce is a draw and is
+possible while the wills are at most 30% apart, and only a side under 30% can accept that it lost. No bot gives up while a person sits in its cabinet.
+
+| What happens | Your will |
+|---|---|
+| A carrier is lost | -18%, and 1% for each tenth of its strength on the way there |
+| A fleet anchorage or the command centre is lost | -11% / -5% |
+| They reach a war aim | -11% for the United States, -9% for Iran |
+| You reach a war aim | +10% |
+| An aircraft is lost; its crew is not found; its crew comes home | -1%; -1.5%; +2.5% |
+| A base is sabotaged | about -1% |
+| The war drags on, from minute 12 | a little, then more from minutes 17 and 21 |
+
+Every loss of forces and bases also gives the other side a third of it back, roughly. Click your will to see what it was lost to.
+
+**War aims.** The President chooses one and can change it after 90 seconds; what was done for it is kept. Time counts from
+minute 3, and at half way the enemy is told. The line at the top says what it still waits for.
+
+| Aim | Reached when |
+|---|---|
+| Keep the strait open (United States) / Close the strait (Iran) | your ships hold the Strait of Hormuz, with none of theirs in it, for four minutes in all. Mines and troops ashore can close it to them, but only ships hold it |
+| Break their strike forces | 36% of their air bases, launchers and warships are destroyed |
+| Cut off their trade | their trade stays under 70% for four minutes |
+| Build a coalition | three neighbours (five for the United States) have opened their bases to you for four minutes |
+| Take a foothold (United States) | you hold a post on the strait for two minutes |
+| Push them out (Iran) | they have the bases of three neighbours at most for three minutes |
+
+**The eight chairs.** You see at most six cards of your chair, and one lit line with the best next step: **Z** or a press does it. A line in
+grey only says what you wait for. Whatever a chair does not hold, a bot does; you can take its chair or give yours back at any time (**B**).
+
+| Chair | What it does | Cards |
+|---|---|---|
+| President | War aim, neighbours, peace | War aim, Envoy, Base rights, Hypersonic (ready every 7 minutes), Peace, Cabinet |
+| Defence Minister | Air defence, repairs, new bases | Point, Medium and Long range batteries, Radar, Outpost, Repair all |
+| Finance Minister | Who gets how much | Budget, Grant, Trade, Aid, Convoy |
+| Ground Forces | Tanks, infantry, landings | Infantry, Tanks, Artillery, Landing, Dig in, Volunteers |
+| Navy | Fleet, sea lanes, mines | Boat, Destroyer, Submarine, Cruise, Mines, Sweep |
+| Air and Missile Forces | Everything that flies at the enemy | Drones, Cruise, Ballistic, Jets, Patrol, Buy |
+| Special Forces | Raids and rescue | Sabotage, Watch, Rescue, Guide |
+| Intelligence | Finding, deceiving, persuading | Satellite, Trace, Drone, Influence, Decoy, Guard |
+
+**Money, store, ready.** The Finance Minister splits the income between six services. Each buys from its own purse into the **store**; bases,
+ships and launchers load from there, and what is **ready** can go now. Nothing in a purse helps anybody, so ask Finance if yours is empty.
+
+**Attacking.** Press a card, then the target: the strip shows the way, the time, the batteries that are known there and what it costs you
+with a neighbour. What is sent together arrives together, and with another strike if you choose so.
+
+| Weapon | Price | What it is good for |
+|---|---|---|
+| Drone | $70 | Slow and cheap. Empties their batteries before something better comes |
+| Cruise missile | $260 | Low and precise, follows a ship |
+| Ballistic missile | $420 (Iran $240) | Very fast; only long-range batteries stop many |
+| Strike jet | $1,300 (Iran $1,900) | The heaviest blow, and it comes back, if it is not shot down |
+| Hypersonic missile | the President's | Gets through more than nine times in ten |
+
+- Few weapons at a well-kept battery are wasted: half of all drones or more are shot down. Send many, or several kinds at once.
+- When its target is gone, a drone, cruise missile or jet goes on to the nearest other one your side knows.
+- Launchers and submarines are hidden until they fire or somebody comes close. Satellites, Trace, scout drones and teams find them; destroyers
+  hunt submarines, and submarines hunt destroyers and carriers. See-through ships and launchers stand where they were last seen.
+- Batteries run out of interceptors. They refill by themselves from money set aside for it, then from the Defence purse.
+- Iran has more missiles and drones, the United States more jets and a carrier that cannot be replaced. Both get weapons and ships from home during the war.
+
+**Neighbours.** Ten states around the Gulf each have a goodwill towards you. From 25 they let you fly over, from 45 use their bases, from
+65 they supply you; Oman and Pakistan ask more for bases. Envoys, calls, trade, aid, and answers to their offers raise it. Strikes on their soil, flights without leave, uninvited troops and mines
+in their sea lane lower it. When it falls 15 below what a base needs, they close it after a minute's notice. Between minutes 4 and 11 of every war one firm friend of each
+side falls out with it: the first President to answer has it. Two of your units in a host's country make it feel safe.
+
+**With people.** Up to eight on a side. You can join a war that runs until minute 14. Bots answer when you ask a chair for something (**B**, or a mark on
+the map). Whoever loses the connection is replaced by bots after a few seconds and gets the chairs back on return; so is a page too slow to keep pace. Press a name in the talk, or open the
+Cabinet, to **Mute** somebody: lines, marks and requests are gone. **Remove** asks the others to vote a person out;
+in a private room the host decides that alone for his own side.
+
+**Watching it.** The **War map** shows the whole theatre from space; the wheel brings you down to the battlefield. **Space** goes to a strike and shows the blow, your own first. **V** rides along with it. The results
+say why it ended, what each side lost its will to and the best number of every chair; **Again** and **Change sides** start the next war.
+
+What to expect: between bots both sides win about equally often and a war lasts about 18 to 20 minutes. No person has tested the balance yet.
+
+## 9. Sound
+
+- Sound starts **muted**. The first key or click on the title screen turns it on, unless you choose **Start without sound**. After that use the
+  speaker button or **M** (in a match too). Your choice is saved.
+- In World Crisis the war is a far murmur on the War map and opens up as the camera comes down.
 - The mixer (speaker button or `/settings`) has Master, Music, Effects, Voice and Interface volumes. Defaults:
   master 80%, music 50%, effects 80%, voice 90%, interface 60%.
 - Sound pauses when the tab is hidden or the window loses focus. "Play in background" (off by default) keeps an
   unfocused but visible window audible.
 
-## 9. Controls
+## 10. Controls
 
 Press **?** or **F1** in a match for the Controls card. It opens on the tab for what you are doing (Command, Build, Riding or Gamepad) with
 the dozen keys you need; **Every key** there lists the rest. Touch devices get their own gestures (see *Touch* below). On desktop the setting
@@ -448,7 +531,10 @@ map for your side).
 
 ### World Crisis
 
-World Crisis (the first entry of the main menu) has cards for your chair in place of the build deck. The other keys above stay, except those for Field orders and support powers. In a chair without units **V** rides along with a strike of yours, and again goes on to a ship; see-through ships and launchers stand where they were last seen.
+World Crisis ([section 8](#8-world-crisis)) has cards for your chair in place of the build deck. The other keys above stay, except those for
+Field orders and support powers. **Space** watches a strike, **H** goes from the War map down to your base, and **Esc** undoes one thing at a time: the
+armed card, the open panel, then the map. In a chair without units **V** rides along with a strike of yours, and again goes on to a ship.
+On a phone tap a card, tap the place to see what it would mean, and tap again to send.
 
 | Key | Action |
 |---|---|

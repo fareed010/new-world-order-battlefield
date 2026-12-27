@@ -1,9 +1,14 @@
 # Frontline Command
 
-A browser real-time strategy game on a 3D Earth, with deterministic lockstep multiplayer. Start on the globe, command a
-country's battlefield from above, or drive any unit in third or first person. Pick one of five superpowers (United
-States, China, United Kingdom, Russia, Iran), share a nation with up to three friends in separate roles, form
-and break alliances, or play a skirmish against the AI offline.
+A browser real-time strategy game on a 3D Earth, with deterministic lockstep multiplayer. Two ways to play:
+
+- **World Crisis:** the United States against Iran over a real map of the Gulf, with missiles, drones, jets, ships and neighbours to win
+  over. Eight chairs run each side, from President to Intelligence; people take the ones they want, up to 16 in a match, and bots hold the rest.
+- **Battle:** build a base and an army on a country's battlefield. Pick one of five superpowers (United States, China, United
+  Kingdom, Russia, Iran), share it with up to three friends in separate roles, form and break alliances, or play the campaign or a skirmish
+  against the AI offline.
+
+In both you command from above or ride a unit in third or first person.
 
 - **Players:** [docs/player-guide.md](docs/player-guide.md)
 - **Developers:** [docs/developer-guide.md](docs/developer-guide.md)
@@ -21,7 +26,7 @@ npm run dev      # terminal 2: the Next.js app on http://localhost:3000
 
 The battlefield is drawn with three.js and needs WebGL2; without it the game falls back to a 2D map.
 
-Open http://localhost:3000 and press PLAY for a battle against the AI, or Multiplayer for an online game. To test an online match alone, start the relay with
+Open http://localhost:3000. World Crisis and PLAY both start at once against bots, without a relay; Multiplayer and "Play with people" need it. To test an online match alone, start the relay with
 `MIN_PLAYERS=1 npm run server`, or add an AI nation in the room. Skirmish vs AI (`/skirmish`) needs no relay at
 all.
 
@@ -39,13 +44,13 @@ all.
 | `npm run test:determinism` | Engine checks: the golden fixed-seed hashes, every map, alliances, diplomacy, roles, AI, remnants and more. |
 | `npm run test:relay` | Relay checks with fake sockets, the lobby model, feed schema, homepage, audio, HUD checks and the docs check. |
 | `npm run fights` | Set-piece fights without a browser: 6v6 to 20v20, a tank driven well and badly in a lasting battle, and how large the fights of AI matches get (`--before`: without `MatchConfig.bigFights`; `--without=finalRules`: without that one; `--only=fights`, `driver`, `matches` or `rides`; `--seeds=12`). A report, not a check; half a minute. |
-| `npm run crisis` | Whole World Crisis matches between the two bots: who wins, how long, by what, and the cost of a tick (`--matches=200`, `--seed=121`, `--jobs=3`, `--each`; `--without=air`: what one chair is worth; `--ticks=6000 --check`: the short run of `check:all`). About a quarter of a minute of processor time a match. |
+| `npm run crisis` | Whole World Crisis matches between the two bots: who wins, how long, by what, and the cost of a tick (`--matches=200`, `--seed=121`, `--jobs=3`, `--each`; `--without=air`: what one chair is worth; `--press=air`: a newcomer who only takes the lit next step; `--check`: fail when a limit is broken, most of them from 40 matches on). `check:all` plays one shortened match. Judge balance on seeds nobody tuned on. About a quarter of a minute of processor time a match. |
 | `npm run balance` | AI-vs-AI duels between every pair of nations on several maps, side by side: win rates and match length (`--maps=deu,usa`, `--seeds=1,2`, `--levels=medium,hard`, `--versus=normal,hard`, `--by-map`, `--undecided`; `--mirror`, `--duels=30`: what each starting place is worth). A report, not a check; a minute or two. |
 | `npm run standin` | A player who only follows Field orders plays skirmishes without a browser: how many it wins at each level, when, and how much money lies unused (`--levels=easy,medium,normal`, `--seeds=1,2`, `--maps=deu,usa`, `--nations=iran`, `--verbose`, `--log`, `--without=finalRules`), or the campaign (`--campaign`). A report, not a check; two minutes. |
 | `npm run check:all` | Typecheck, lint, test:determinism and test:relay as parallel processes: the same checks in about a minute (`--times`, `--only=det`, `--jobs=4`). One run at a time per machine; a second one queues. |
 | `npm run shot` | Screenshot a page in headless Chrome, e.g. `npm run shot -- '/dev3d?map=irn&view=third&t=120' out.png` (`--size=WxH`, `--wait=ms`, `--eval=js`). `/dev3d` is the 3D workbench (development only); its URL parameters are listed in `src/app/dev3d/params.ts`. |
 | `npm run test:online3d` | Two headless Chromes and an AI play one online 3D match through the real relay over a slow, uneven line: drive, shoot, fall, reload, cut line, alliance, win (`--delay=150`, `--jitter=50`, `--limit=110`, `--shots=dir`). One to two minutes; not part of `check:all`. |
-| `npm run test:crisis` | Three headless Chromes play one World Crisis from the menu through the real relay: two sides, one joins late, talk, a reload, one leaves and a bot takes over (`--shots=dir`) |
+| `npm run test:crisis` | Three headless Chromes play one World Crisis from the menu through the real relay: two sides, one joins late, talk, a reload, one leaves and a bot takes over (`--shots=dir`, `--seconds=40`). One to two minutes; not part of `check:all`. |
 | `npm run test:soak` | One tab plays three whole 3D matches on three maps at ten times the speed: an AI commands, a scripted driver rides, each is left through its results. A match still going after 20 minutes of play is called off: its enemies give up. Fails on page errors, units or drivers that get stuck, slowing frames and growing memory (`--speed=10`, `--only=deu`, `--minutes=20`, `--shots=dir`). About five minutes; not part of `check:all`. |
 | `npm run test:long` | Fifteen minutes of a four-nation battle in 3D, simulated at speed and drawn at real speed for three seconds at every minute, over the player's largest army. Fails below 45 frames a second. `--costs` lists what each step of Auto and each part of the picture saves the graphics card (`--map=rus`, `--seed=7`, `--quality=high`, `--shots=dir`). About four minutes; takes both browser slots; not part of `check:all`. |
 | `npm run test:play` | Whole matches in the browser at three levels, from above and from the seat of a tank driven with the keys: size of fights, how long the driver lasts and what he destroys, how it ends (`--levels=easy`, `--views=careful`, `--before`, `--shots=dir`), or two browsers against each other and an AI (`--online --rival=iran`). About 25 minutes; a report, not a check. |
@@ -82,6 +87,7 @@ Before finishing any change, run `npm run typecheck`, `npm run lint`, `npm run t
 - The 3D view (`src/app/play/[matchId]/game3d`) only draws the simulation. Nothing it computes flows back, and it never shows
   what fog of war hides.
 - React never holds unit positions, health or tick counters; it renders the lobby and a throttled HUD.
+- World Crisis is one match setting, `theatre`: its data is in `src/config/theatre`, its rules in `src/engine/theatre`. Without it a match plays as before.
 - Country data lives in `src/config`; the simulation never branches on a country name.
 - Clients send commands, never coordinates. Bump `PROTOCOL_VERSION` for wire changes and `SIM_VERSION` for
   simulation changes (see the developer guide).

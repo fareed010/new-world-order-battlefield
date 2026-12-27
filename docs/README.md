@@ -8,18 +8,18 @@ relative links resolve.
 
 | Document | Status | Contents |
 |---|---|---|
-| [player-guide.md](player-guide.md) | Current | How to start a match, the first ten minutes, the four views, the five nations with a plan for each, partners, roles, diplomacy and alliance modes, AI difficulties, maps, winning and the remnant surrender rule, sound defaults, controls. |
+| [player-guide.md](player-guide.md) | Current | How to start a match, the first ten minutes, the four views, World Crisis and its eight chairs, the five nations with a plan for each, partners, roles, diplomacy and alliance modes, AI difficulties, maps, winning and the remnant surrender rule, sound defaults, controls. |
 
 ## For developers
 
 | Document | Status | Contents |
 |---|---|---|
-| [developer-guide.md](developer-guide.md) | Current | Architecture, the 3D battlefield, determinism rules, versioning (SIM_VERSION, content hash, protocol, feed schema), match settings and old matches, Field orders and the driver's seat, the checks and browser tests, common changes, relay environment. |
+| [developer-guide.md](developer-guide.md) | Current | Architecture, the 3D battlefield, World Crisis, determinism rules, versioning (SIM_VERSION, content hash, protocol, feed schema), match settings and old matches, Field orders and the driver's seat, the checks and browser tests, common changes, relay environment. |
 | [release-checklist.md](release-checklist.md) | Current procedure | Pre-release checks (`npm run preflight`), versions and golden, relay deploy configuration, environment variables, deploy order, content and audio checks, browser smoke tests, the last release record. |
 | [loops/00-contract.md](loops/00-contract.md) | Current contract | The 3D battlefield: architecture, world space, drawing budget, fog rule, working rules. The numbered files beside it are the work plans it was built from. |
-| [theatre-design.md](theatre-design.md) | Design, being built (loops 122-132) | World Crisis: eight chairs a side, the Gulf theatre, flights and air defence, neighbours, war aims, commands, hashing, relay, bots, screens, who builds what. |
-| [loops/README.md](loops/README.md) | Record, 2026-12-26 | What each of the loops 1-120 did, the reviewers' scores over time, the findings of the last three reviews, and what still falls short. |
-| [loops/credits.md](loops/credits.md) | Current reference | Sources, licences and attributions of map, terrain and globe data. |
+| [theatre-design.md](theatre-design.md) | Current design, as built by loops 122-132 | World Crisis: eight chairs a side, the Gulf theatre, flights and air defence, neighbours, war aims, commands, hashing, relay, bots, screens, who builds what. |
+| [loops/README.md](loops/README.md) | Record, 2026-12-27 | What each of the loops 1-132 did, the reviewers' scores over time, the findings of the reviews of battles and of World Crisis, and what still falls short. |
+| [loops/credits.md](loops/credits.md) | Current reference | Sources, licences and attributions of map, terrain and globe data, textures, lettering and recorded sounds. |
 | [superpowers-design.md](superpowers-design.md) | Current design | Nations, seats, roles, alliances and diplomacy: data model, commands, permissions, alliance semantics, Iran and partners, blocs, AI, relay, HUD, hashing. |
 | [superpowers-backlog.md](superpowers-backlog.md) | Plan with progress | The implementation steps M1-M5 and the playtest fun gaps (F), with acceptance criteria and what was done. |
 | [feed-schema.md](feed-schema.md) | Current contract | The public live feed (FEED_SNAPSHOT, FEED_EVENT, FEED_BATTLES): versions, negotiation, compatibility, privacy, field tables. |
