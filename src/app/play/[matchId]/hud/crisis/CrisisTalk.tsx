@@ -31,7 +31,7 @@ interface Said extends TalkLine {
 
 const UNDO_MS = 6000;
 
-/** The talk of the own side: the last two lines are always up, whoever said them: a person, a bot, or the war itself. */
+/** The talk of the own side: the last two lines are always up, whoever said them: a person, a bot, or the war itself. A question and its answer stay together for a moment. */
 export default function CrisisTalk({ crisis, desk, online, more, brief, roomy = false, touch, onGo, onTalk }: { crisis: CrisisHud; desk: CrisisDesk; online: boolean; more: boolean; /** One line: a list needs the room. */ brief: boolean; /** In a narrow column a line may take two rows on a low screen too. */ roomy?: boolean; touch: boolean; onGo: (at: { x: number; y: number }) => void; onTalk: () => void }) {
   const relay = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
   /** The name that was pressed; once he is muted, until when that can be taken back here. */
@@ -40,7 +40,7 @@ export default function CrisisTalk({ crisis, desk, online, more, brief, roomy = 
   const done = picked?.doneUntilMs != null;
   const wall = performance.timeOrigin;
   const lines: Said[] = [
-    ...crisis.lines.map((l) => ({ key: `b${l.id}`, who: l.who, person: false, other: null, country: null, text: l.text, channel: null, at: l.at, foe: l.foe, ms: l.bornMs })),
+    ...crisis.lines.map((l) => ({ key: `b${l.id}`, who: l.who, person: l.kept, other: null, country: null, text: l.text, channel: null, at: l.at, foe: l.foe, ms: l.bornMs })),
     ...(online ? relay.chat : [])
       .map((l) => {
         const by = l.pingBy ?? l.fromId;

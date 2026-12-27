@@ -448,6 +448,29 @@ for (const side of [0, 1] as const)
   check(keys(60_000) === 'bot2,bot3', 'not for ever');
 }
 
+// And so are his own words when he plays alone, with the answer to them: no report pushes them out for ten seconds.
+{
+  const t = table(0, CHAIR_AIR);
+  const clock = performance.now;
+  performance.now = () => t.sim.state.tick * 50;
+  t.run(300);
+  const shown = () => talkLines(t.desk.hud()!.lines.map((l) => ({ ...l, key: `${l.id}`, person: l.kept, ms: l.bornMs })), performance.now(), 2);
+  t.desk.tell({ who: 'You', chair: 0, text: QUICK_TEXT.cover, at: null, kept: true });
+  t.desk.askFor('cover', middleOf(t.crisis().own.find((e) => e.kind === 'structure')!));
+  let gone = 0;
+  let later = 0;
+  for (let i = 0; i < 18; i++) {
+    t.run(10);
+    const lines = shown();
+    if (!lines.some((l) => l.who === 'You')) gone++;
+    if (i > 2 && !lines.some((l) => /^Understood/.test(l.text))) gone++;
+    if (lines.at(-1)!.person === false) later++;
+    check(lines.length <= 3, `${lines.length} lines of talk`);
+  }
+  check(gone === 0 && later > 0, `his own words or the answer were gone at ${gone} of 18 looks, news at ${later}`);
+  performance.now = clock;
+}
+
 // A request is answered for: by what that chair sends, or with why nothing came.
 {
   const t = table(0, CHAIR_GROUND);

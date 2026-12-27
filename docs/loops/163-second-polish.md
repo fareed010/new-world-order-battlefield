@@ -285,3 +285,6 @@ Prompt: "Let us talk peace", "Save interceptors" and "Wait for me" are said into
 
 ### 206 An answer comes at once
 Prompt: a bot asked for something it has no money for answers after many seconds or never. It answers within half a second, a no as well.
+
+### 207 Question and answer stay together
+Prompt: the words one has just said are pushed away by the news before the answer comes. Both stay for a moment, with one more line.

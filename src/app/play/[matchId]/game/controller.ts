@@ -4710,7 +4710,7 @@ export class GameController {
   say(quick: QuickId): void {
     const at = this.talkAt ?? this.viewTile();
     this.setTalk(false);
-    if (this.offline) this.crisis?.tell('You', 0, QUICK_TEXT[quick]);
+    if (this.offline) this.crisis?.tell({ who: 'You', chair: 0, text: QUICK_TEXT[quick], at: null, kept: true });
     else getRelay().sendQuick(quick, 'nation');
     this.crisis?.askFor(quick, at);
     this.uiListener?.();

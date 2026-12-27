@@ -177,7 +177,7 @@ export const byWeight = (news: readonly TheatreNews[]): TheatreNews[] => {
 const RARELY_S: Partial<Record<NewsKind, number>> = { out_of_stock: 120 };
 
 /** What a person asked for is answered at once, whoever spoke last. */
-const ANSWERS: readonly NewsKind[] = ['request', 'request_done'];
+export const ANSWERS: readonly NewsKind[] = ['request', 'request_done'];
 
 /** At most one line a chair every 8 s and one in all every 2 s (section 5); what comes too soon is dropped, it would be old news. Answers to a person are outside of it. */
 export class LinePace {

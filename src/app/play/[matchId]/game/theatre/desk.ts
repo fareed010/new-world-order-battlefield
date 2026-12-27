@@ -14,7 +14,7 @@ import { GREAT_LOSS, WillToll } from './toll';
 import type { MapMark, PlayerId, TilePos } from '@/shared/types';
 import type { QuickId } from '@/shared/talk';
 import { CHAIR_DECKS, FIRST_PANEL, cardOf, priceOf, type Act, type CrisisCard, type PanelKind } from './decks';
-import { LinePace, byWeight, lineOf, sentenceOf } from './lines';
+import { ANSWERS, LinePace, byWeight, lineOf, sentenceOf } from './lines';
 import type { NextStep } from './nextStep';
 import { panelOf, type Panel, type Row } from './panels';
 import { isMuted, toggleMuted } from '@/lib/muted';
@@ -79,6 +79,8 @@ export interface LineHud {
   chair: number;
   text: string;
   at: TilePos | null;
+  /** A person's own words, or what a bot answers to them: the reports of the bots do not push it out. */
+  kept: boolean;
   /** An enemy that was found there: a press takes aim at it. */
   foe?: number;
   bornMs: number;
@@ -505,13 +507,13 @@ export class CrisisDesk {
   /** What bots answer in a moment: behind the words that were said, which may still be on their way through the relay. */
   private replies: { chair: number; text: string; tick: number }[] = [];
   private reply(tick: number): void {
-    for (const r of this.replies) if (r.tick <= tick) this.tell(`${CHAIR_SHORT[r.chair]} (bot)`, r.chair, r.text);
+    for (const r of this.replies) if (r.tick <= tick) this.tell({ who: `${CHAIR_SHORT[r.chair]} (bot)`, chair: r.chair, text: r.text, at: null, kept: true });
     this.replies = this.replies.filter((r) => r.tick > tick);
   }
 
   /** A line of the side's talk that nobody sent over the network. */
-  tell(who: string | null, chair: number, text: string, at: TilePos | null = null, foe?: number): void {
-    this.lines.push({ id: ++this.lineId, who, chair, text, at, foe, bornMs: performance.now() });
+  tell(line: Omit<LineHud, 'id' | 'bornMs'>): void {
+    this.lines.push({ ...line, id: ++this.lineId, bornMs: performance.now() });
     if (this.lines.length > KEPT_LINES) this.lines.shift();
     this.host.cue('talk');
   }
@@ -556,7 +558,7 @@ export class CrisisDesk {
       if (n.kind === 'aim_done') this.celebrate(c, n.id as AimId, n.n === c.side);
       if (OWN_NEWS.includes(n.kind) && (this.roles & OPS[n.id as OpId].chair) !== 0) this.report({ text: sentenceOf(c, n, this.soughtBy(n))!.replace(/\.$/, ''), tone: n.kind === 'op_done' ? 'ok' : 'err', at: n.x === undefined || n.y === undefined ? null : { x: n.x, y: n.y } });
       const line = lineOf(c, n, this.soughtBy(n));
-      if (line && this.pace.allow(line.chair, tick, hz, n.kind)) this.tell(line.chair ? `${CHAIR_SHORT[line.chair]} (bot)` : null, line.chair, line.text, line.at, line.foe);
+      if (line && this.pace.allow(line.chair, tick, hz, n.kind)) this.tell({ ...line, who: line.chair ? `${CHAIR_SHORT[line.chair]} (bot)` : null, kept: ANSWERS.includes(n.kind) });
     }
   }
 
