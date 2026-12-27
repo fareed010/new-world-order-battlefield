@@ -10,6 +10,7 @@
  *   npm run check:all                 everything
  *   npm run check:all -- --jobs=4     at most 4 processes at once (default: 6)
  *   npm run check:all -- --only=det   only parts whose name contains 'det'
+ *   npm run check:all -- --shard=1/4 the first of four shares that together are everything (.github/workflows/check.yml)
  *   npm run check:all -- --times      also print every part's duration
  *
  * One run at a time per machine: a second one queues until the first ends (processLock.ts).
@@ -29,6 +30,8 @@ const BIN = path.join(ROOT, 'node_modules', '.bin');
 const flag = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1];
 const jobs = Math.max(1, Number(flag('jobs')) || Math.min(6, Math.max(1, os.cpus().length - 4)));
 const only = flag('only') ?? '';
+const [share, shares] = (flag('shard') ?? '1/1').split('/').map(Number);
+if (!(share >= 1 && share <= shares)) throw new Error('--shard=1/4 to --shard=4/4');
 
 interface Part {
   name: string;
@@ -62,6 +65,7 @@ const parts: Part[] = [
   ...relayFiles.map((f) => ({ name: `relay:${f}`, run: f, args: [] })),
 ]
   .filter((p) => p.name.includes(only))
+  .filter((_, i) => i % shares === share - 1)
   .sort((a, b) => (rank(a) === rank(b) ? 0 : rank(b) - rank(a)));
 
 const done: { name: string; ok: boolean; s: number }[] = [];
