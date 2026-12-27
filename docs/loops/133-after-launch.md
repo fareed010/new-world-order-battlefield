@@ -85,3 +85,7 @@ After 8 s say how much has come, after 10 s of silence that the line is to blame
 ### 150 Half the land for a phone
 Prompt: a phone downloads 3.5 MB of ground pictures and shrinks them to 512 px at once. Make them at half size, let one rule choose the size for the battle and for the menu that fetches ahead, and compare the ground side by side: 910 KB, the
 largest mean difference in four places 1.3 of 255.
+
+### 151 The Earth of a phone
+Prompt: the loading screen and the battle's globe fetch 2.2 MB of Earth on a phone, in front of the battlefield they stand for. A phone or a slow line gets the 1k set (115 to 150 KB). And the menu fetches a whole battle for somebody who only
+looks: on a phone the code alone, the rest once World Crisis or Nation is touched.

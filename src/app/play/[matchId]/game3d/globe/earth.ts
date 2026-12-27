@@ -263,7 +263,8 @@ export class Earth {
     if (picture) this.showPatch(picture);
     try {
       const [pictures, nations] = await Promise.all([
-        loadEarth(this.renderer, quality, signal, 'whole'),
+        // The battle waits for these: on a phone they are 150 KB in place of 2.2 MB, and its globe is no wider than they are.
+        loadEarth(this.renderer, quality, signal, quality === 'low' ? 'small' : 'whole'),
         loadNations(signal),
         mapId === null || picture ? null : loadMapPicture(this.renderer, mapId, quality, signal).then((t) => this.setPatch(t)),
       ]);

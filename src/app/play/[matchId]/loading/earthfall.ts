@@ -20,6 +20,8 @@ export interface FallJob {
   readonly seed: number;
   /** The Earth hangs still at its end position. */
   readonly still: boolean;
+  /** The Earth's pictures at a quarter of their width: 115 KB in place of 1.5 MB, for a phone or a slow line that is loading the battlefield as well. */
+  readonly small: boolean;
 }
 
 const RAD = Math.PI / 180;
@@ -32,6 +34,7 @@ const FALL_S = 1.2;
 const TURN = 65;
 const VIEW_ANGLE = 45;
 const PICTURES = { day: ['/geo/earth/day-4k.webp', 2048], clouds: ['/geo/earth/clouds.webp', 1024], night: ['/geo/earth/night.webp', 1024] } as const;
+const SMALL_PICTURES = { day: ['/geo/earth/day-1k.webp', 1024], clouds: ['/geo/earth/clouds-1k.webp', 1024], night: ['/geo/earth/night-1k.webp', 1024] } as const;
 const FADE_S = 0.5;
 
 const VERTEX = `#version 300 es
@@ -120,7 +123,7 @@ void main() {
 }`;
 
 /** Starts the fall; the function it returns ends it and frees the graphics card. */
-export async function fall({ canvas, width, height, lon, lat, seconds, seed, still }: FallJob): Promise<() => void> {
+export async function fall({ canvas, width, height, lon, lat, seconds, seed, still, small }: FallJob): Promise<() => void> {
   canvas.width = width;
   canvas.height = height;
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: 'high-performance' });
@@ -160,7 +163,7 @@ export async function fall({ canvas, width, height, lon, lat, seconds, seed, sti
   let over = false;
   let readyMs = 0;
   void Promise.all(
-    Object.entries(PICTURES).map(async ([name, [url, size]], unit) => {
+    Object.entries(small ? SMALL_PICTURES : PICTURES).map(async ([name, [url, size]], unit) => {
       const response = await fetch(url);
       if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
       const picture = await createImageBitmap(await response.blob(), { resizeWidth: size, resizeQuality: 'high', colorSpaceConversion: 'none' });

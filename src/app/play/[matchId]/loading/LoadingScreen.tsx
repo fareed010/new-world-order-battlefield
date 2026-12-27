@@ -9,6 +9,14 @@ const FADE_MS = 650;
 /** Sharper than this gains nothing in a picture that moves. */
 const MAX_PIXEL_RATIO = 1.5;
 
+/** Below this many Mbit/s the battlefield needs all of the line. */
+const SLOW_MBIT = 5;
+
+function wantsSmallPictures(): boolean {
+  const { connection } = navigator as Navigator & { connection?: { saveData?: boolean; downlink?: number } };
+  return window.matchMedia('(pointer: coarse)').matches || connection?.saveData === true || (connection?.downlink ?? Infinity) < SLOW_MBIT;
+}
+
 export interface Destination {
   /** Where the battle is, in words and on the Earth (degrees). */
   readonly name: string;
@@ -52,7 +60,7 @@ export function LoadingScreen({ active, to, space, doing }: { active: boolean; t
     // The words are enough without it.
     worker.onerror = () => canvas.remove();
     worker.postMessage(
-      { canvas: surface, width: Math.max(1, Math.round(box.clientWidth * ratio)), height: Math.max(1, Math.round(box.clientHeight * ratio)), lon, lat, seconds: start.current, seed, still: reducedMotionNow() },
+      { canvas: surface, width: Math.max(1, Math.round(box.clientWidth * ratio)), height: Math.max(1, Math.round(box.clientHeight * ratio)), lon, lat, seconds: start.current, seed, still: reducedMotionNow(), small: wantsSmallPictures() },
       [surface],
     );
     return () => {
