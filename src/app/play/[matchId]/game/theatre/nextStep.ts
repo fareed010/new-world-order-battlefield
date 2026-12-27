@@ -2,14 +2,13 @@
  * The one best next step of a chair (docs/theatre-design.md, section 17): what a good bot would do now, in one sentence and one
  * press. It makes a newcomer useful in the first minute. Pure.
  */
-import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_PRESIDENT, CHAIR_SPECIAL, MONEY_ASK_CREDITS, AID_TIERS, ALERT, DEALS, ENVOY, FLIGHTS, GRANT_SLACK, OPS, OPS_AT_ONCE, PACT, SERVICE_CHAIRS, SPOT, MINES, LANE_WEIGHTS, chairIndex, grantNeeds, priceOf as stockPrice, type FlightKind, type GrantLevel, type StockId } from '@/config/theatre';
+import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_PRESIDENT, CHAIR_SPECIAL, MONEY_ASK_CREDITS, AID_TIERS, ALERT, DEALS, ENVOY, FLIGHTS, GRANT_SLACK, OPS, PACT, SERVICE_CHAIRS, SPOT, MINES, LANE_WEIGHTS, chairIndex, grantNeeds, priceOf as stockPrice, type FlightKind, type GrantLevel, type StockId } from '@/config/theatre';
 import type { Entity, LocalCommand } from '@/engine';
 import type { TheatreOrder } from '@/engine/theatre/Theatre';
 import { SUBTILES_PER_TILE } from '@/config/units';
 import { withArticle } from '@/lib/article';
 import { TICK_RATE_HZ, type TilePos } from '@/shared/types';
-import { CHAIR_SHORT } from '@/lib/crisis';
-import { CHAIR_DECKS, FIRST_PANEL, buildersOf, cardOf, damaged, foeAt, priceOf, sweepAct, type Act, type PanelKind } from './decks';
+import { CHAIR_DECKS, FIRST_PANEL, buildersOf, cardOf, damaged, foeAt, priceOf, sweepAct, teamsOut, type Act, type PanelKind } from './decks';
 import type { ChairContext } from '@/engine/ai/cabinet';
 import { thinkGround } from '@/engine/ai/cabinet/ground';
 import { launchersShort, thinkAir } from '@/engine/ai/cabinet/air';
@@ -27,7 +26,7 @@ import { harmTo, planAttack } from './preview';
 import { FLIGHT_WORDS, countOf, defendersAt, distance, foeWords, isDown, launchers, middleOf, money, nameOf, placeName, purseOf, ready, refusal, share, tileOf, withThe, type Crisis, type Foe } from './view';
 import { ASK_WORDS, aimWords } from './words';
 import { aimNow } from './aimNow';
-import { counters, dealTerms, dealTitle, describe, fitShips, march, wishStep, wishes, type Wish } from './advice';
+import { counters, dealTerms, dealTitle, describe, fitShips, march, service, wishStep, wishes, type Wish } from './advice';
 
 export interface NextStep {
   text: string;
@@ -222,7 +221,7 @@ function attack(c: Crisis, near: TilePos | null, hold: Aimed | null): NextStep |
     }
   const small = weak?.parts[0];
   if (!weak || !small) return null;
-  if (small.count < WAVE[small.kind]) return wait(`Next wave: ${small.count} of ${WAVE[small.kind]} ${FLIGHT_WORDS[small.kind][1]} are loaded`, 'targets');
+  if (small.count < WAVE[small.kind]) return wait(`Next wave: ${small.count} of ${WAVE[small.kind]} ${FLIGHT_WORDS[small.kind][1]} loaded`, 'targets');
   const foe = c.foes.find((e) => e.id === weak.target.id);
   return wait(`Loading a larger wave: ${foe ? foeWords(c, foe) : 'their air defence'} would stop most of ${countOf(small.count, small.kind)}`, 'targets');
 }
@@ -290,7 +289,7 @@ function finance(c: Crisis): NextStep | null {
   const asked = view.requests.find((r) => r.chair === CHAIR_FINANCE && r.ask === 'money' && r.forChair !== 0);
   if (asked && view.treasury >= 100) {
     const amount = Math.min(MONEY_ASK_CREDITS, view.treasury);
-    return step(`Give ${CHAIR_SHORT[asked.forChair]} ${money(amount)}: they asked`, { type: 'GRANT_FUNDS', chair: asked.forChair, amount }, 'grant');
+    return step(`Give ${service(asked.forChair)} ${money(amount)}: they asked`, { type: 'GRANT_FUNDS', chair: asked.forChair, amount }, 'grant');
   }
   const keep = keepHosts(c);
   if (keep) return keep;
@@ -322,7 +321,7 @@ function finance(c: Crisis): NextStep | null {
   if (view.treasury < GRANT_FROM) return teamwork(c);
   const poorest = [...SERVICE_CHAIRS].sort((a, b) => purseOf(c, a) - purseOf(c, b))[0];
   const amount = Math.floor(view.treasury / 200) * 100;
-  return step(`Give ${CHAIR_SHORT[poorest]} ${money(amount)}: it has the least`, { type: 'GRANT_FUNDS', chair: poorest, amount: Math.min(5_000, amount) }, 'grant');
+  return step(`Give ${service(poorest)} ${money(amount)}: they have the least`, { type: 'GRANT_FUNDS', chair: poorest, amount: Math.min(5_000, amount) }, 'grant');
 }
 
 function defence(c: Crisis): NextStep | null {
@@ -571,7 +570,7 @@ function shoreOf(c: Crisis, lane: Readonly<TilePos & { radius: number }>): TileP
 /** Nothing to order: what the teams wait for. */
 function teamsNow(c: Crisis): NextStep {
   const out = c.view.ops.filter((o) => OPS[o.op].chair === CHAIR_SPECIAL).length;
-  return wait(out ? `${out} of ${OPS_AT_ONCE} teams are out: see the raids` : 'No quiet way in now: see what stands guard', 'raids');
+  return wait(out ? `${teamsOut(out)}: see the raids` : 'No quiet way in now: see what stands guard', 'raids');
 }
 
 /** Beyond what its bot does: strikes that are under way are guided in, and a team goes to look at what is worth a strike and not guarded. */
@@ -633,6 +632,15 @@ function intel(c: Crisis): NextStep | null {
   return fromBot(c, thinkIntel) ?? eyes(c) ?? freeStep(c, thinkIntel) ?? askMoney(c, OPS.trace.cost) ?? teamwork(c);
 }
 
+/** What is saved for, in a sentence: a card has only room for a word. Every card with a price is here (__checks__/desk.ts). */
+export const SAVED_FOR: Readonly<Record<string, string>> = {
+  sam_point: 'a point defence', sam_medium: 'a medium battery', sam_long: 'a long-range battery', early_radar: 'a radar', forward_base: 'an outpost',
+  aid: 'aid to a neighbour', convoy: 'a convoy',
+  infantry: 'a squad of infantry', tanks: 'a tank', artillery: 'artillery', landing_group: 'a landing', dig_in: 'digging in', muster: 'volunteers',
+  missile_boat: 'a missile boat', destroyer: 'a destroyer', submarine: 'a submarine', mines: 'mines',
+  sabotage: 'a sabotage raid', spot: 'a watch team', rescue: 'a rescue', guide: 'a team to guide strikes',
+  satellite: 'a satellite picture', trace: 'a search for launchers', influence: 'influence on a neighbour', decoy: 'a false launcher', counter_spy: 'a guard against spies',
+};
 /** Nothing to decide for now: what this chair saves for, and how far it is. What was named once stays the goal until it can be had. */
 function saving(c: Crisis, goal: string | null): NextStep | null {
   const purse = purseOf(c, c.chair);
@@ -640,7 +648,7 @@ function saving(c: Crisis, goal: string | null): NextStep | null {
   const wish = wants.find((q) => q.card.id === goal) ?? wants.sort((a, b) => a.price - b.price)[0];
   if (!wish) return null;
   if (wish.price <= purse) return { text: `${wish.card.label}, ${money(wish.price)}: choose the place`, act: wish.card.press(c), card: wish.card.id };
-  return wait(`Saving for ${wish.card.label.toLowerCase()}: ${money(purse)} of ${money(wish.price)}`, FIRST_PANEL[c.chair], wish.card.id);
+  return wait(`Saving for ${SAVED_FOR[wish.card.id] ?? wish.card.label.toLowerCase()}: ${money(purse)} of ${money(wish.price)}`, FIRST_PANEL[c.chair], wish.card.id);
 }
 
 /** What comes back later than this is nothing to wait for with open eyes. */

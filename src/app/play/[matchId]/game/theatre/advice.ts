@@ -29,7 +29,7 @@ import { withArticle } from '@/lib/article';
 import { CHAIR_SHORT } from '@/lib/crisis';
 import type { TilePos } from '@/shared/types';
 import { harmTo, lineTiles } from './preview';
-import { chairOf, countOf, distance, foeWords, groundAt, middleOf, money, nameOf, placeWords, purseOf, refusal, share, sourcesFor, tileOf, withThe, type Crisis, type Foe } from './view';
+import { chairOf, countOf, distance, foeWords, groundAt, middleOf, money, nameOf, placeWords, purseOf, refusal, share, sourcesFor, tileOf, unitCount, withThe, type Crisis, type Foe } from './view';
 import { percentOf } from './toll';
 import { aimWords } from './words';
 
@@ -69,6 +69,9 @@ export function dealTerms(d: DealView): string {
 }
 export const dealTitle = (c: Crisis, d: DealView): string => DEAL_WORDS[d.deal](stateName(c, d.stateId));
 
+/** "the Navy", "Special Forces": who gets money, in a sentence. */
+export const service = (chair: number): string => ({ [CHAIR_AIR]: 'the Air Forces', [CHAIR_NAVY]: 'the Navy', [CHAIR_GROUND]: 'the Ground Forces', [CHAIR_DEFENCE]: 'Defence', [CHAIR_SPECIAL]: 'the Special Forces', [CHAIR_INTEL]: 'Intelligence' })[chair] ?? CHAIR_SHORT[chair];
+
 /** An order in one sentence, or null for one that is no step of its own. */
 export function describe(c: Crisis, o: LocalCommand): Advice | null {
   switch (o.type) {
@@ -86,7 +89,7 @@ export function describe(c: Crisis, o: LocalCommand): Advice | null {
     }
     case 'SET_BUDGET': {
       const more = SERVICE_CHAIRS.filter((_, i) => o.shares[i] > c.view.shares[i]);
-      return { text: more.length === 1 || more.length === 2 ? `Budget: more for the ${more.map((q) => CHAIR_SHORT[q]).join(' and the ')}` : 'Share the budget anew', card: 'budget' };
+      return { text: more.length === 1 || more.length === 2 ? `Budget: more for ${more.map(service).join(' and ')}` : more.length ? 'Spread the budget over more services' : 'Budget: keep more in the treasury', card: 'budget' };
     }
     case 'TRADE_PACT':
       return { text: `Trade with ${stateName(c, o.stateId)}`, card: 'trade' };
@@ -111,7 +114,7 @@ export function describe(c: Crisis, o: LocalCommand): Advice | null {
     case 'BUY':
       return { text: `Buy ${countOf(o.count, o.item)}`, card: 'buy' };
     case 'LOAD':
-      return { text: `Take ${o.unitIds.length} aboard for a landing`, card: 'landing_group' };
+      return { text: `Take ${unitCount(o.unitIds.length)} aboard for a landing`, card: 'landing_group' };
     case 'UNLOAD':
       return { text: 'Land the troops here', card: 'landing_group' };
     case 'MOVE':
@@ -170,8 +173,8 @@ function moving(c: Crisis, ids: readonly number[], to: TilePos): Advice {
   if (units.some((e) => e.naval)) return { text: `Send ${units.length === 1 ? `the ${nameOf(c, units[0]).toLowerCase()}` : `${units.length} ships`} to ${where}${units.every((e) => share(e) < HOME_FOR_REPAIR) ? ' for repair' : ''}` };
   // Who stands on the ground of a neighbour that did not open its bases is only being called back.
   const g = units.length ? groundAt(c, tileOf(units[0])) : null;
-  if (g?.kind === 'state' && c.view.states[g.index].grant[c.side] < 2) return { text: `Call ${ids.length} back from ${withThe(g.state.name)}` };
-  return { text: `Send ${ids.length} to guard ${where}` };
+  if (g?.kind === 'state' && c.view.states[g.index].grant[c.side] < 2) return { text: `Call ${unitCount(ids.length)} back from ${withThe(g.state.name)}` };
+  return { text: `Send ${unitCount(ids.length)} to guard ${where}` };
 }
 
 // --- requests to other chairs --------------------------------------------------------------------
@@ -329,7 +332,7 @@ export function march(c: Crisis, troops: readonly Entity[], attacksOnly = false)
       if (far % 1_000 > MARCH_TILES || (best && far >= best.far) || !c.sim.sameGroundRegion(from, to) || !isFree(c, from, to)) return;
       if (attacks && guards(c, from, to) > group.slice(0, MARCH_MOST).reduce((n, q) => n + worthOf(c, q), 0)) return;
       const ids = group.slice(0, attacks ? MARCH_MOST : POST_LEAST).map((q) => q.id);
-      best = { text: `${attacks ? `Attack ${withThe(nameOf(c, e))} with` : `Guard ${withThe(nameOf(c, e))} with`} ${ids.length}`, order: { type: 'MOVE', unitIds: ids, target: to, attackMove: true }, far };
+      best = { text: `${attacks ? `Attack ${withThe(nameOf(c, e))} with` : `Guard ${withThe(nameOf(c, e))} with`} ${unitCount(ids.length)}`, order: { type: 'MOVE', unitIds: ids, target: to, attackMove: true }, far };
     };
     for (const e of c.foes) if (e.kind === 'structure' && groundAt(c, tileOf(e)).kind === 'foe') look(e, true);
     if (!attacksOnly) for (const e of bare) look(e, false);

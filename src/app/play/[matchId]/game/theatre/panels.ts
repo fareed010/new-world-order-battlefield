@@ -20,7 +20,6 @@ import {
   CHAIR_SPECIAL,
   DEALS,
   FIRE_POLICIES,
-  OPS_AT_ONCE,
   SERVICE_CHAIRS,
   STOCK_IDS,
   DEBT_PCT,
@@ -36,9 +35,9 @@ import type { TheatreOrder } from '@/engine/theatre/Theatre';
 import { CHAIR_LINES, CHAIR_SHORT } from '@/lib/crisis';
 import { isMuted } from '@/lib/muted';
 import { TICK_RATE_HZ, type TilePos } from '@/shared/types';
-import { GRANT_WORDS, PEACE_FROM_TICK, armyFull, buildersOf, nextGrant, opsOf, type Act, type PanelKind } from './decks';
+import { GRANT_WORDS, PEACE_FROM_TICK, armyFull, buildersOf, nextGrant, opsOf, teamsOut, type Act, type PanelKind } from './decks';
 import { targetsOf } from './nextStep';
-import { FLIGHT_WORDS, chairTitle, distance, groundAt, inLane, isDown, listName, middleOf, money, nameOf, placeName, purseOf, refusal, secondsOf, share, sourcesFor, flightTicks, tileOf, withThe, type Crisis } from './view';
+import { FLIGHT_WORDS, chairTitle, distance, groundAt, inLane, isDown, listName, middleOf, missing, money, nameOf, placeName, purseOf, refusal, secondsOf, share, sourcesFor, flightTicks, tileOf, withThe, type Crisis } from './view';
 import { ASK_WORDS, aimWords, aimWorthWords } from './words';
 import { causeWords, willSum } from './report';
 import { lossPlace, percentOf, wordsOf, type Loss } from './toll';
@@ -266,7 +265,7 @@ function unitRows(c: Crisis, duty: number): Row[] {
     else groups.push({ typeId: e.typeId, at, all: [e] });
   }
   const guns = holds(c, CHAIR_GROUND) && duty === CHAIR_GROUND ? c.own.filter((e) => e.battery && refusal(c, { type: 'RUN_OP', op: 'resupply', targetId: e.id }) === null) : [];
-  const low = guns.sort((a, b) => a.battery!.rounds - b.battery!.rounds || a.id - b.id).slice(0, 3).map((e): Row => ({ id: `b${e.id}`, title: nameOf(c, e), note: `${e.battery!.rounds} interceptors left`, tone: 'warn', at: middleOf(e), acts: [{ id: 'resupply', label: 'Resupply', tone: 'main', act: cmd({ type: 'RUN_OP', op: 'resupply', targetId: e.id }, `Interceptors for ${withThe(nameOf(c, e))}`) }] }));
+  const low = guns.sort((a, b) => a.battery!.rounds - b.battery!.rounds || a.id - b.id).slice(0, 3).map((e): Row => ({ id: `b${e.id}`, title: nameOf(c, e), note: `${e.battery!.rounds} ${e.battery!.rounds === 1 ? 'interceptor' : 'interceptors'} left`, tone: 'warn', at: middleOf(e), acts: [{ id: 'resupply', label: 'Resupply', tone: 'main', act: cmd({ type: 'RUN_OP', op: 'resupply', targetId: e.id }, `Interceptors for ${withThe(nameOf(c, e))}`) }] }));
   return [...low, ...groups.map((g): Row => {
     const s = g.all.reduce((n, e) => n + share(e), 0) / g.all.length;
     const busy = g.all.filter((e) => e.order !== 'idle').length;
@@ -360,7 +359,7 @@ function stores(c: Crisis): Panel {
           acts: LOTS[id].map((n) => ({
             id: `n${n}`,
             label: `+${n}`,
-            off: purse < price * n ? `Need ${money(price * n - purse)} more` : null,
+            off: missing(c, c.chair, price * n),
             act: cmd({ type: 'BUY', item: id, count: n }, `Bought ${n} ${FLIGHT_WORDS[id][n === 1 ? 0 : 1]}`),
           })),
         };
@@ -377,7 +376,7 @@ function stores(c: Crisis): Panel {
                 title: def.name,
                 note: `${money(def.cost)} · built at ${nameOf(c, base)}`,
                 figure: String(have),
-                acts: [{ id: 'one', label: '+1', off: armyFull(c, id) ?? (purse < def.cost ? `Need ${money(def.cost - purse)} more` : null), act: cmd({ type: 'BUILD_UNIT', producerId: base.id, unitTypeId: id, count: 1 }, `${def.name} ordered`) }],
+                acts: [{ id: 'one', label: '+1', off: armyFull(c, id) ?? missing(c, c.chair, def.cost), act: cmd({ type: 'BUILD_UNIT', producerId: base.id, unitTypeId: id, count: 1 }, `${def.name} ordered`) }],
               },
             ];
           })
@@ -392,7 +391,7 @@ function raids(c: Crisis): Panel {
   return {
     kind: 'raids',
     title: 'Raids',
-    note: `${opsOf(c, CHAIR_SPECIAL).length} of ${OPS_AT_ONCE} teams are out`,
+    note: teamsOut(opsOf(c, CHAIR_SPECIAL).length),
     rows: [
       ...crews.map((q): Row => ({ id: `c${q.id}`, title: 'Crew down', note: `near ${placeName(c, q)} · ${secondsOf(q.untilTick - c.view.tick)} s left`, tone: 'err', at: { x: q.x, y: q.y }, acts: raid('rescue', 'Rescue', { type: 'RUN_OP', op: 'rescue', targetId: q.id, target: { x: q.x, y: q.y } }, 'A team leaves for the crew') })),
       ...targetsOf(c)
@@ -401,7 +400,7 @@ function raids(c: Crisis): Panel {
         .map(({ e, guards }): Row => ({
           id: `e${e.id}`,
           title: nameOf(c, e),
-          note: isDown(e) ? 'out of action already' : guards ? `${guards} batteries see your helicopters` : 'a quiet way in',
+          note: isDown(e) ? 'out of action already' : guards ? `${guards} ${guards === 1 ? 'battery sees' : 'batteries see'} your helicopters` : 'a quiet way in',
           tone: isDown(e) ? 'dim' : guards ? 'warn' : 'ok',
           at: middleOf(e),
 acts: raid('sabotage', 'Sabotage', { type: 'RUN_OP', op: 'sabotage', targetId: e.id, target: middleOf(e) }, `A team leaves for ${nameOf(c, e)}`),

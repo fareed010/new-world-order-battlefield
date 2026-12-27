@@ -92,7 +92,7 @@ export class AskWatch {
     const units = this.goers(c, a.chair, a.target).filter((e) => !a.there.has(e.id));
     if (!units.length) return null;
     const first = units.reduce((n, e) => Math.min(n, (distance(tileOf(e), a.target) * SUBTILES_PER_TILE) / Math.max(1, c.sim.getUnitDef(e)?.speed ?? 1)), Infinity);
-    return `${units.length === 1 ? '1 is' : `${units.length} are`} on the way to ${where(c, a.target)}, about ${secondsOf(first)} s`;
+    return `${units.length} ${units.every((e) => e.naval) ? (units.length === 1 ? 'ship is' : 'ships are') : units.length === 1 ? 'unit is' : 'units are'} on the way to ${where(c, a.target)}, about ${secondsOf(first)} s`;
   }
 }
 

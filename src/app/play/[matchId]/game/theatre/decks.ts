@@ -27,7 +27,7 @@ import {
 } from '@/config/theatre';
 import type { Entity, LocalCommand } from '@/engine';
 import type { StructureTypeId, TilePos, UnitTypeId } from '@/shared/types';
-import { cabinetOf, countOf, distance, groundAt, isDown, launchers, middleOf, money, nameOf, placeName, purseOf, ready, refusal, secondsOf, share, tileOf, withThe, type Crisis, type Foe } from './view';
+import { cabinetOf, countOf, distance, groundAt, isDown, launchers, middleOf, money, nameOf, placeName, purseOf, ready, refusal, secondsOf, share, tileOf, withThe, type Crisis, type Foe, missing } from './view';
 import { harmTo, harmWords, planAttack, planLines, type AttackPlan } from './preview';
 import { aimNow, clock } from './aimNow';
 
@@ -77,10 +77,6 @@ export interface Aim {
 const unmet = (text: string): { text: string; bad?: boolean }[] => [/^Choose /.test(text) ? { text } : { text, bad: true }];
 const why = (text: string): Act => ({ do: 'why', text });
 const command = (cmd: LocalCommand, said?: string): Act => ({ do: 'command', cmds: [cmd], said });
-const short = (c: Crisis, chair: number, cost: number): string | null => {
-  const missing = cost - purseOf(c, chair);
-  return missing > 0 ? `Need ${money(missing)} more` : null;
-};
 
 // --- buying units ------------------------------------------------------------------------------
 
@@ -122,7 +118,7 @@ function train(id: string, label: string, chair: number, batch: readonly { unit:
       return card.off(c) ?? `${have} in service${coming ? `, ${coming} on the way` : ''}`;
     },
     off(c) {
-      return buildersOf(c, types[0]).length === 0 ? 'No base of yours builds it' : (armyFull(c, types[0]) ?? short(c, chair, costIn(c)));
+      return buildersOf(c, types[0]).length === 0 ? 'No base builds it' : (armyFull(c, types[0]) ?? missing(c, chair, costIn(c)));
     },
     press(c) {
       const no = card.off(c);
@@ -173,7 +169,7 @@ function build(id: StructureTypeId, label: string): CrisisCard {
       const have = c.own.filter((e) => e.typeId === id).length;
       return card.off(c) ?? (have ? `${have} standing` : 'None yet');
     },
-    off: (c) => short(c, CHAIR_DEFENCE, c.sim.findPlayer(c.nationId)?.techTree.structures[id]?.cost ?? 0),
+    off: (c) => missing(c, CHAIR_DEFENCE, c.sim.findPlayer(c.nationId)?.techTree.structures[id]?.cost ?? 0),
     press: (c) => (card.off(c) ? why(card.off(c)!) : { do: 'place', typeId: id }),
   };
   return card;
@@ -237,7 +233,7 @@ function flight(id: string, label: string, kind: FlightKind, ask: string, anywhe
       return `${ready(c, kind)} ready, ${stock ? c.view.stock[stock] : 0} in store`;
     },
     off(c) {
-      if (orders(c)) return short(c, CHAIR_AIR, launcherCost(c));
+      if (orders(c)) return missing(c, CHAIR_AIR, launcherCost(c));
       if (launchers(c, kind).length === 0) return 'Nothing of yours can launch it';
       return null;
     },
@@ -287,6 +283,8 @@ const stateCard = (id: string, label: string, picture: string, cost: number | nu
   press: () => ({ do: 'panel', panel: 'states' }),
 });
 
+/** "2 of 3 teams are out". */
+export const teamsOut = (n: number): string => `${n} of ${OPS_AT_ONCE} teams ${n === 1 ? 'is' : 'are'} out`;
 /** Own operations of this chair under way. */
 export const opsOf = (c: Crisis, chair: number) => c.view.ops.filter((o) => OPS[o.op].chair === chair && !OPS[o.op].everyTicks);
 
@@ -327,7 +325,7 @@ function op(id: OpId, label: string, text: string, target: { ask: string; radius
       if (id === 'rescue' && !c.view.crews.length) return 'No crew is down';
       if (id === 'satellite' && c.view.satelliteAt > c.view.tick) return `Back in ${secondsOf(c.view.satelliteAt - c.view.tick)} s`;
       if (!everyTicks && opsOf(c, chair).length >= OPS_AT_ONCE) return `${OPS_AT_ONCE} are under way`;
-      return short(c, chair, cost);
+      return missing(c, chair, cost);
     },
     press(c) {
       const no = card.off(c);
@@ -396,8 +394,8 @@ const MINE_CARD: CrisisCard = {
   label: 'Mines',
   picture: 'mines',
   cost: MINES.cost,
-  line: (c) => MINE_CARD.off(c) ?? `${boats(c).length} boats can lay them`,
-  off: (c) => (boats(c).length === 0 ? 'Needs a missile boat' : short(c, CHAIR_NAVY, MINES.cost)),
+  line: (c) => MINE_CARD.off(c) ?? `${boats(c).length} ${boats(c).length === 1 ? 'boat' : 'boats'} can lay them`,
+  off: (c) => (boats(c).length === 0 ? 'Needs a missile boat' : missing(c, CHAIR_NAVY, MINES.cost)),
   press: (c) => (MINE_CARD.off(c) ? why(MINE_CARD.off(c)!) : { do: 'arm', card: 'mines' }),
   aim: {
     ask: 'Choose a place at sea',
@@ -458,7 +456,7 @@ const cabinetLine = ({ people, bots }: ReturnType<typeof cabinetOf>): string => 
 export const CHAIR_DECKS: Readonly<Record<number, readonly CrisisCard[]>> = {
   [CHAIR_PRESIDENT]: [
     opened('aim', 'War aim', 'aim', 'aims', (c) => (c.view.aim ? aimLine(c.view.aim, aimNow(c, c.view.aim.id)) : 'Not chosen')),
-    stateCard('envoy', 'Envoy', 'neighbour', null, 'Wins a neighbour over'),
+    stateCard('envoy', 'Envoy', 'neighbour', null, 'Wins goodwill'),
     stateCard('ask_base', 'Base rights', 'forward_base', null, 'Fly from next door'),
     HYPERSONIC,
     opened('peace', 'Peace', 'peace', 'peace', (c) => (c.view.offer ? 'They made an offer' : c.view.tick < PEACE_FROM_TICK ? `Talks open in ${Math.ceil(secondsOf(PEACE_FROM_TICK - c.view.tick) / 60)} min` : 'Talks are open')),

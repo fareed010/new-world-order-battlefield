@@ -10,6 +10,7 @@ import {
   CHAIR_TITLES,
   FLIGHTS,
   FLIGHT_KINDS,
+  OPS,
   chairIndex,
   type BatteryId,
   type FlightKind,
@@ -82,12 +83,20 @@ export const middleOf = (e: Readonly<Pick<Entity, 'x' | 'y' | 'kind' | 'tileW' |
   const t = tileOf(e);
   return e.kind === 'structure' ? { x: t.x + (e.tileW >> 1), y: t.y + (e.tileH >> 1) } : t;
 };
+/** Troops, tanks and guns together: "3 units". */
+export const unitCount = (n: number): string => `${n} ${n === 1 ? 'unit' : 'units'}`;
 export const distance = (a: TilePos, b: TilePos) => Math.hypot(a.x - b.x, a.y - b.y);
 export const secondsOf = (ticks: number) => Math.max(0, Math.ceil(ticks / TICK_RATE_HZ));
 /** Out of action: by damage, or because a team was there. */
 export { isDown };
-/** Why the match would refuse this order of the seat now, or null: its own rules, asked before a press. */
-export const refusal = (c: Pick<Crisis, 'sim' | 'seatId'>, order: TheatreOrder): string | null => c.sim.theatreRefusal(c.seatId, order);
+/** What a chair lacks for something, or null: "Need $73 more". */
+export const missing = (c: Pick<Crisis, 'view'>, chair: number, cost: number): string | null => (cost > purseOf(c, chair) ? `Need ${money(cost - purseOf(c, chair))} more` : null);
+/** Why the match would refuse this order of the seat now, or null: its own rules, asked before a press; for want of money, how much. */
+export function refusal(c: Pick<Crisis, 'sim' | 'seatId' | 'view' | 'roles'>, order: TheatreOrder): string | null {
+  const no = c.sim.theatreRefusal(c.seatId, order);
+  const { chair, cost } = order.type === 'RUN_OP' ? OPS[order.op] : { chair: 0, cost: 0 };
+  return no !== null && (c.roles & chair) !== 0 ? (missing(c, chair, cost) ?? no) : no;
+}
 export const share = (e: Readonly<Entity>) => e.hp / Math.max(1, e.maxHp);
 export const money = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
 

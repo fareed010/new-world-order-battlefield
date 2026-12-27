@@ -300,3 +300,6 @@ Prompt: the chosen aim is cut off and says 0% without a reason. Shown whole, wit
 
 ### 211 A light tank is a tank
 Prompt: the tanks card counts only the heavy ones, 6 of 10. All of them.
+
+### 212 Numbers with their nouns
+Prompt: "1 units", "Need 200", a line cut in the middle. Singular and plural, what a number counts, and words short enough for their card.

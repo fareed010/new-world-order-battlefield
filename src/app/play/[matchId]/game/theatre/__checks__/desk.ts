@@ -16,12 +16,12 @@ import { gateCommand } from '../../roleGate';
 import { QUICK_TEXT } from '@/shared/talk';
 import { answerTo } from '../answers';
 import { cannot, counters, dealTerms, wishStep } from '../advice';
-import { CHAIR_DECKS, FIRST_PANEL, type PanelKind } from '../decks';
+import { CHAIR_DECKS, FIRST_PANEL, priceOf, type PanelKind } from '../decks';
 import { CrisisDesk } from '../desk';
 import { LinePace, OP_LINES, lineOf } from '../lines';
 import { aimNow } from '../aimNow';
 import { HostWatch, StrikeWatch } from '../strikes';
-import { nextStep, targetsOf, type NextStep } from '../nextStep';
+import { SAVED_FOR, nextStep, targetsOf, type NextStep } from '../nextStep';
 import { planAttack } from '../preview';
 import { movedShares, panelOf } from '../panels';
 import { MarchWatch, ScoutWatch, seenAt } from '../fieldReports';
@@ -43,6 +43,13 @@ const DEF = getTheatre('gulf');
 const PANELS: readonly PanelKind[] = ['states', 'money', 'bases', 'units', 'lanes', 'targets', 'stores', 'raids', 'aims', 'peace', 'cabinet', 'will'];
 /** Words that have no place in this game. */
 const BANNED = /\b(?:kill|killed|dead|death|nuclear|nuke|chemical|biological|terror\w*|martyr\w*|infidel\w*|civilian\w*)\b/i;
+
+/** "1 batteries", "1 are", "2 is": what counts one thing speaks of one. "1 of your ships" is right. */
+const ONE_AS_MANY = /(?<![\d,.$:/-])1 (?:[a-z]+ )?(?:batteries|boats|drones|jets|missiles|fighters|helicopters|interceptors|ships|warships|submarines|destroyers|launchers|troops|units|tanks|teams|neighbours|bases|places|minefields|people)\b|(?<![\d,.$:/-])1 (?:are|were|of \d+ (?:teams )?are)\b/;
+/** Words that say nothing to a newcomer: what is missing has a number, what is saved for a name, and a number says of what. */
+const HALF_SAID = /Not enough in|budget anew|^Saving for (?:point|medium|long range|boat|landing|spot|watch|guard|drone)\b|(?:Send|Call|Take|with) \d+(?: to guard| back| aboard|$)|^\d+ (?:reached|to|are on)\b/;
+const badWords = (text: string): boolean => ONE_AS_MANY.test(text) || HALF_SAID.test(text);
+check(['1 batteries see your helicopters', '1 of 3 teams are out', 'Not enough in your purse', 'Saving for landing: $1 of $2', '3 reached Iraq'].every(badWords) && !['1 of your ships', '11 batteries guard it', '1 battery guards it', '1 of 3 teams is out', '0.1 s'].some(badWords), 'the words are looked at');
 
 /** One person's machine with the bots of both sides. */
 function table(side: 0 | 1, chair: number, later: Record<string, unknown> | null = null) {
@@ -93,13 +100,20 @@ function table(side: 0 | 1, chair: number, later: Record<string, unknown> | null
   return { sim, desk, run, crisis, queue, told, refused, placed };
 }
 
+/** How many lines this takes with so many letters in each. */
+const linesOf = (text: string, letters: number): number => text.split(' ').reduce(([n, used], w) => (used && used + 1 + w.length > letters ? [n + 1, w.length] : [n, used ? used + 1 + w.length : w.length]), [1, 0])[0];
 // The decks.
+const first = table(0, CHAIR_PRESIDENT).crisis();
 for (const chair of CHAIR_ORDER) {
   const deck = CHAIR_DECKS[chair];
   check(deck.length >= 3 && deck.length <= 6, `chair ${chair} has ${deck.length} cards`);
   check(new Set(deck.map((c) => c.id)).size === deck.length, `chair ${chair}: two cards have one name`);
   for (const c of deck) {
     check(hasCrisisIcon(c.picture), `no picture for ${c.picture}`);
+    check(SAVED_FOR[c.id] !== undefined || priceOf(first, c) === null || c.id === 'hypersonic', `saving for ${c.id} has no words`);
+    // Six cards beside each other leave room for two lines of thirteen letters.
+    const fixed = c.line(first);
+    if (deck.length >= 6 && !/[0-9]/.test(fixed)) check(linesOf(fixed, 13) <= 2, `${c.label}: "${fixed}" is cut`);
     check(c.label.length <= (deck.length === 6 ? 11 : 14), `"${c.label}" is too long for a card`);
   }
   check(FIRST_PANEL[chair] !== undefined, `chair ${chair} has no panel of its own`);
@@ -117,6 +131,7 @@ for (const side of [0, 1] as const)
     t.run(40);
     for (const kind of PANELS) {
       const p = panelOf(t.crisis(), kind);
+      for (const r of p.rows) for (const text of [r.title, r.note ?? '', ...(r.acts ?? []).map((a) => a.off ?? '')]) check(!badWords(text), `${at}, panel ${kind}: "${text}"`);
       check(p.title.length > 0 && new Set(p.rows.map((r) => r.id)).size === p.rows.length, `${at}: the panel ${kind} has two rows with one name`);
     }
     let did = 0;
@@ -138,7 +153,7 @@ for (const side of [0, 1] as const)
       t.run(100);
       const hud = t.desk.hud()!;
       check(hud.cards.length === CHAIR_DECKS[chair].length && hud.seals.length === 8 && hud.will[0] > 0, `${at}: the screen is not whole`);
-      for (const text of [...hud.cards.map((c) => `${c.label} ${c.line}`), hud.next?.text ?? '', ...hud.lines.map((l) => l.text)]) check(!BANNED.test(text) && !/undefined|NaN|\[object/.test(text), `${at}: "${text}"`);
+      for (const text of [...hud.cards.map((c) => `${c.label} ${c.line}`), hud.next?.text ?? '', ...hud.lines.map((l) => l.text), ...hud.reports.map((r) => r.text)]) check(!BANNED.test(text) && !/undefined|NaN|\[object/.test(text) && !badWords(text), `${at}: "${text}"`);
     }
     steps += did;
     if ([CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_NAVY, CHAIR_AIR].includes(chair)) check(shown > 0, `${at}: nothing to do in a minute`);
@@ -683,10 +698,10 @@ for (const chair of [CHAIR_AIR, CHAIR_PRESIDENT]) {
   const watch = new MarchWatch();
   check(watch.order(c, { type: 'MOVE', unitIds: group.map((e) => e.id), target: from, attackMove: false }) === null, 'a plain move is no march');
   const said = watch.order(c, { type: 'MOVE', unitIds: group.map((e) => e.id), target: { x: from.x + 20, y: from.y }, attackMove: true });
-  check(new RegExp(`^${group.length} to .+, about \\d+ s$`).test(said ?? ''), `a march is answered: ${said}`);
-  check(watch.lines(c).length === 1 && watch.lines(c)[0].what === `${group.length} troops` && watch.step(c).length === 0, 'it stands in the list while it is under way');
+  check(new RegExp(`^${group.length} units to .+, about \\d+ s$`).test(said ?? ''), `a march is answered: ${said}`);
+  check(watch.lines(c).length === 1 && watch.lines(c)[0].what === `${group.length} units` && watch.step(c).length === 0, 'it stands in the list while it is under way');
   const gone = { ...c, own: c.own.filter((e) => !group.includes(e)) };
-  check(/^Our \d+ were lost on the way to /.test(watch.step(gone)[0]?.text ?? '') && !watch.busy, 'a group that is lost is reported once');
+  check(/^Our \d+ units were lost on the way to /.test(watch.step(gone)[0]?.text ?? '') && !watch.busy, 'a group that is lost is reported once');
   const base = DEF.sites.find((s) => s.owner === DEF.sides[0].countryId) ?? DEF.sites[0];
   const jet = (id: number, typeId: string) => ({ id, typeId, kind: 'unit', ownerId: c.foeId, x: base.x * 256, y: base.y * 256, tileW: 1, tileH: 1, hp: 100, maxHp: 100 }) as never;
   const seen = seenAt({ ...c, foes: [jet(1, 'ballistic_launcher'), jet(2, 'heavy_tank'), jet(3, 'heavy_tank')] } as never, { x: base.x, y: base.y });
