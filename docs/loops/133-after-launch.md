@@ -46,3 +46,6 @@ a frame. Measured with `/dev3d?theatre=gulf&war=1&t=60`, twice each: longest tas
 ### 140 The pictures of the buildings are asked for at once
 Prompt: 1.5 MB of pictures for buildings and smoke are asked for only when the terrain has been built, four to eight seconds after the press. Let every module name its pictures, and fetch them beside the terrain, and in the menu ahead of
 the battle.
+
+### 141 The menu fetches the right land
+Prompt: World Crisis is the first and lit item, and yet the menu fetches 1.2 MB of the United States for a quick battle, which then hold up the Gulf. Fetch the land of what is lit or open, and call off the other one.

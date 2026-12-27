@@ -10,10 +10,12 @@ const SETTLED_MS = 1500;
 const LAND = ['height.png', 'albedo.webp', 'around.png', 'around.webp'];
 
 /** Into the browser's cache, behind whatever the page itself wants. */
-const fetchAhead = (urls: readonly string[]) => Promise.all(urls.map((url) => fetch(url, { priority: 'low' }).then((r) => r.blob())));
+const fetchAhead = (urls: readonly string[], signal?: AbortSignal) => Promise.all(urls.map((url) => fetch(url, { priority: 'low', signal }).then((r) => r.blob())));
 
 let code: Promise<unknown> | null = null;
 const lands = new Set<MapId>();
+/** The one land on its way. Another one asked for takes its place on the line. */
+let coming: { mapId: MapId; stop: AbortController } | null = null;
 
 const fetchCode = () =>
   Promise.all([
@@ -29,16 +31,24 @@ async function warm(mapId: MapId): Promise<void> {
   code ??= fetchCode();
   if (!lands.has(mapId)) {
     lands.add(mapId);
-    await fetchAhead(LAND.map((file) => `/geo/maps/${mapId}/${file}`));
+    const mine = (coming = { mapId, stop: new AbortController() });
+    await fetchAhead(LAND.map((file) => `/geo/maps/${mapId}/${file}`), mine.stop.signal);
+    if (coming === mine) coming = null;
   }
   await code;
 }
 
-/** Call when the battlefield is known. Returns the way to call it off. Nothing on a connection that asks for little, or for a 2D battle. */
+/** Call when it is known which land is likely next. Returns the way to call it off. Nothing on a connection that asks for little, or for a 2D battle. */
 export function warmBattle(mapId: MapId): () => void {
   if (!earthQuality()) return () => {};
+  if (coming && coming.mapId !== mapId) {
+    coming.stop.abort();
+    lands.delete(coming.mapId);
+    coming = null;
+  }
   const timer = setTimeout(() => {
-    warm(mapId).catch(() => {
+    warm(mapId).catch((e: unknown) => {
+      if (e instanceof DOMException && e.name === 'AbortError') return;
       // The battle loads what is missing, and says so when it cannot.
       code = null;
       lands.delete(mapId);

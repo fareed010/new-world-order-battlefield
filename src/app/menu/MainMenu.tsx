@@ -56,7 +56,9 @@ export default function MainMenu() {
   /** Until React knows this device, menu.css shows what the boot script found. */
   const stage = !hydrated ? 'boot' : seen || panel ? 'menu' : 'title';
 
-  useEffect(() => warmBattle(battlefield), [battlefield]);
+  // The land of what is lit or open. World Crisis is lit first, and is fought elsewhere than a quick battle.
+  const land = panel === 'crisis' || (!panel && lit === 'crisis') ? CRISES[0].mapId : battlefield;
+  useEffect(() => warmBattle(land), [land]);
 
   // Into the panel, and back to the item it came from.
   const was = useRef<PanelId | null>(null);
