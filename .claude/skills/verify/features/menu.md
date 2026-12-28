@@ -22,7 +22,7 @@ The first thing a player sees: a living 3D scene, one big choice, and the pages 
 - **Phone.** The same with `--size=390x844 --touch`. Nothing is cut off.
 - **Large screen.** The same with `--size=2560x1440` and `/#nation`: the panel takes about as much of the width as at 1440x900.
 - **Pages.** `npm run shot -- /play OUT.png`, and so on. No console errors.
-- **All of it measured.** `npm run test:menus`, or one part of it: `npm run test:menus -- --only=loading --shots=DIR`. The parts are `settings`, `hint`, `nation`, `press`, `sound`, `loading` and `online`.
+- **All of it measured.** `npm run test:menus`, or one part of it: `npm run test:menus -- --only=loading --shots=DIR`. The parts are `settings`, `hint`, `nation`, `press`, `sound`, `stills`, `loading` and `online`. `stills` fails when the first picture is no longer that of the live scene: `npx tsx scripts/menuStills.ts` takes it anew.
 - **The scene alone.** `npm run shot -- '/menu/scene?nation=usa&posed=1' OUT.png`.
 
 ## Gotchas

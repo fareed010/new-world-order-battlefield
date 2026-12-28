@@ -213,7 +213,7 @@ on low graphics with reduced motion, a graphics card lost while loading and on a
 five small screens on which no button may cover another. Run it after touching how a match starts, ends or falls back to 2D, or where the battle's buttons stand (`-- --only=lost` picks a case).
 
 `npm run test:menus` goes through the menus at a desktop and at phone sizes: what is in sight, what "More below" hides, whether a button
-shows that it is pressed, how often a setting sounds, and what stands on the loading screen. `--only=press,sound` runs parts of it.
+shows that it is pressed, how often a setting sounds, whether the first picture is that of the live scene, and what stands on the loading screen. `--only=press,sound` runs parts of it.
 
 `npm run test:online3d` takes one to two minutes. Two real browsers and an AI nation play one 3D match through the real relay over a line with 150 to 200 ms delay
 each way: they drive, shoot, one falls, one page reloads, one line is cut, an alliance forms and wins. It fails

@@ -85,7 +85,7 @@ const eslintConfig = defineConfig([
   {
     // One set of rules for every new battle. The menu's picture is a match that nobody plays; World Crisis has rules of its own.
     files: ["src/**/*.ts", "src/**/*.tsx", "server/**/*.ts", "scripts/**/*.ts"],
-    ignores: ["**/__checks__/**", "src/app/menu/scene/cast.ts", "src/config/theatre/match.ts"],
+    ignores: ["**/__checks__/**", "src/config/theatre/match.ts"],
     plugins: { frontline },
     rules: { "frontline/new-battle": "error" },
   },

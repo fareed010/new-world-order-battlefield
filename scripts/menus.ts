@@ -2,9 +2,10 @@
  * The menus as a player meets them, in a real Chrome: what is in sight, what a press shows and what it sounds like.
  *
  *   npm run test:menus                  everything (needs Chrome; about six minutes)
- *   npm run test:menus -- --only=hint   one of: settings, hint, nation, press, sound, loading, online
+ *   npm run test:menus -- --only=hint   one of: settings, hint, nation, press, sound, stills, loading, online
  *   npm run test:menus -- --shots=DIR   keeps a picture of every screen it looks at
  *
+ * `stills` compares the picture that stands there first with the live scene that comes up over it, for every nation.
  * `online` also plays on a slow machine and without 3D: from the buttons to the battlefield nobody looks at a black screen.
  *
  * Uses this folder's dev server as `npm run shot` does (DEV_PORT). The menus are looked at offline; `online` starts a relay of its own.
@@ -13,9 +14,12 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import sharp from 'sharp';
-import { GPU_ARGS, ORIGIN, ensureServer, ignoreHotUpdates } from './devServer';
+import { GPU_ARGS, ORIGIN, ROOT, ensureServer, ignoreHotUpdates } from './devServer';
 import { Line, brief, freePort, hashes, startRelay } from './onlineLine';
 import { acquireLock } from './processLock';
+import { STILL_SIZE, type StillShape } from '../src/app/menu/scene/poster';
+import { MENU_NATIONS } from '../src/app/menu/scene/posters';
+import { stillUrl } from '../src/app/menu/scene/stills';
 
 const flag = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const shots = flag('shots');
@@ -387,6 +391,26 @@ async function neverBlack(page: Page, name: string, late: boolean): Promise<void
   if (late) check(free, `${name}: the buttons work while the battlefield loads`);
 }
 
+/** Shades (of 255) between a still and the live scene: 3 for one just taken, 12 and more for those of before the nations had their own machines. */
+const STILL_FAR = 6;
+/** The first picture is the one of the live scene. */
+async function stills(browser: Browser): Promise<void> {
+  const small = (picture: string | Buffer) => sharp(picture).resize(96, 54, { fit: 'fill' }).removeAlpha().greyscale().raw().toBuffer();
+  for (const nation of MENU_NATIONS)
+    for (const [shape, deviceScaleFactor] of [['wide', 1], ['tall', 2]] as const satisfies readonly (readonly [StillShape, number])[]) {
+      const [width, height] = STILL_SIZE[shape];
+      const page = await browser.newPage({ viewport: { width: width / deviceScaleFactor, height: height / deviceScaleFactor }, deviceScaleFactor });
+      await ignoreHotUpdates(page);
+      await page.goto(`${ORIGIN}/menu/scene?nation=${nation}&posed=1`, { waitUntil: 'load', timeout: 60_000 });
+      await page.waitForFunction('window.__menuScene', undefined, { timeout: 60_000 });
+      const shown = await page.evaluate('window.__menuScene.ready');
+      const [still, live] = await Promise.all([small(path.join(ROOT, 'public', stillUrl(nation, shape))), small(await page.screenshot())]);
+      const far = Math.sqrt(still.reduce((n, x, i) => n + (x - live[i]) ** 2, 0) / still.length);
+      check(shown === 'live' && far < STILL_FAR, `${nation}, ${shape}: the first picture is ${far.toFixed(1)} shades from the live scene${far < STILL_FAR ? '' : ' (npx tsx scripts/menuStills.ts takes it anew)'}`);
+      await page.close();
+    }
+}
+
 /** Two people in one room, at a desk and on a phone, through a relay of its own: both read both names. */
 async function online(browser: Browser): Promise<void> {
   const port = await freePort();
@@ -441,7 +465,7 @@ async function online(browser: Browser): Promise<void> {
   }
 }
 
-const PARTS = { settings, hint, nation, press, sound, loading, online };
+const PARTS = { settings, hint, nation, press, sound, stills, loading, online };
 
 async function main(): Promise<void> {
   const only = flag('only')?.split(',');

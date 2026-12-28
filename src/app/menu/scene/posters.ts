@@ -48,10 +48,10 @@ export const POSTERS: Readonly<Record<MenuNation, Poster>> = {
     wide: { eye: [0, 0, 0.17], look: [1.5, 0.04, 0.17], fov: 35 },
     tall: { eye: [-0.55, 0.2, 0.24], look: [1.4, 0.42, -0.5], fov: 58 },
   },
-  // Evening on the road to the front, one tank behind the other.
+  // Evening above the river, one tank behind the other.
   china: {
     map: 'chn',
-    origin: [83, 91],
+    origin: [76, 92],
     yaw: 165,
     hour: 17.7,
     weather: 'clear',
@@ -66,7 +66,7 @@ export const POSTERS: Readonly<Record<MenuNation, Poster>> = {
       { type: 'jade_guard', at: [2, -0.1], turn: 205 },
       { type: 'jade_guard', at: [2.2, 0.03], turn: 205 },
       { type: 'jade_guard', at: [2.42, -0.14], turn: 205 },
-      patrol(6.4, 0.6),
+      patrol(4.9, 0.4),
     ],
     buildings: [
       { type: 'war_factory', at: [8.4, 3.6] },
