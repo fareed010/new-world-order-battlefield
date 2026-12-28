@@ -566,7 +566,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     return () => window.removeEventListener('keydown', onKey, true);
   }, [sheetOpen, backConfirmShown, closeSheet]);
   useEffect(() => {
-    if (!commsOn) return;
+    if (!commsOn || hud.menuOpen) return;
     const onKey = (ev: KeyboardEvent) => {
       // While a building is being placed, Enter puts it up.
       if (ev.key !== 'Enter' || ev.defaultPrevented || ctrl.placingType || ev.isComposing || ev.altKey || ev.ctrlKey || ev.metaKey) return;
@@ -578,7 +578,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [ctrl, commsOn, narrow, closeSheet]);
+  }, [ctrl, commsOn, hud.menuOpen, narrow, closeSheet]);
   // B toggles the Players drawer, with the same text-field / button guards as Enter.
   // Not under the Defeat / Connection-lost cards either: the panel would sit on top of them.
   const riding = hud.view?.kind === 'third' || hud.view?.kind === 'first';
@@ -603,7 +603,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   useEffect(() => {
     ctrl.views.suspend(modalUp);
   }, [ctrl, modalUp]);
-  const diplomacyKeyOn = !crisis && !hudFolded && !finished && !showDefeat && !connectionLost && !backConfirmShown;
+  const diplomacyKeyOn = !crisis && !hudFolded && !finished && !showDefeat && !connectionLost && !backConfirmShown && !menuUp;
   if (diplomacyOpen && (finished || showDefeat || connectionLost)) setDiplomacyOpen(false);
   // Open alliance offers stay pinned under the Players button; the open drawer shows them itself.
   const pinnedOffers = narrow || diplomacyOpen || finished || showDefeat || connectionLost || hud.localDefeated ? [] : pendingOffers(hud.nations);

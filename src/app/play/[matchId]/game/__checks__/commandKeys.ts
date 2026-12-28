@@ -93,7 +93,28 @@ async function main(): Promise<void> {
   check(!c.selection.size && !menu(), 'Esc with units selected does more or less than let them go');
   press('Escape');
   check(menu(), 'Esc with nothing left to cancel does not open the menu');
+
+  // Behind the open menu no key gives an order, and P goes back to the battle. The page pauses it while the menu is up.
+  c.togglePause(true);
+  for (const key of ['q', 'v', 'e', 'o', 'z', '1']) press(key);
+  check(!c.selection.size && !c.buildHudSnapshot().deck.armed && c.isPaused && menu(), 'a key gives an order behind the menu');
+  press('p');
+  check(!c.isPaused && !menu(), 'P in the menu does not go back to the battle');
+  c.toggleMenu(true);
+  press('?');
+  check(c.buildHudSnapshot().controlsOpen, '? in the menu does not open the controls');
+  c.toggleControls(false);
   c.toggleMenu(false);
+
+  // Online nothing can be paused: P says so and leaves the menu alone.
+  {
+    const online = new GameController({ ...config, matchId: 'COMMAND-KEYS-ONLINE' }, 'me');
+    online.toggleMenu(true);
+    for (const key of ['q', 'p']) (online as unknown as typeof inner).onKeyDown({ key, code: `Key${key.toUpperCase()}`, target: null, preventDefault() {} });
+    const hud = online.buildHudSnapshot();
+    check(hud.menuOpen && !hud.paused && !online.selection.size && /cannot be paused/.test(JSON.stringify(hud)), 'online, a key gives an order behind the menu, or P shuts it or says nothing');
+    online.dispose();
+  }
 
   // The same with a gamepad. The 3D view here only says where the camera hangs.
   const { views } = c;

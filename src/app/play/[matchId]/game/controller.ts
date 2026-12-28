@@ -5279,6 +5279,7 @@ export class GameController {
       ev.preventDefault();
       return;
     }
+    if (this.menuOpen && !MENU_KEYS.has(letterKey(ev) ?? normKey(ev.key))) return;
     this.leftRide = ev.key.toLowerCase() === 'v' && !!this.strikeView?.rides;
     // Any key but the ones that go with another gives the view back; Escape does nothing else.
     if (this.strikeView && !ev.repeat && !['Shift', 'Control', 'Alt', 'Meta'].includes(ev.key)) {
@@ -5414,7 +5415,10 @@ export class GameController {
       // is free on every layout (polish loop 39).
       this.selectArmy();
     } else if (k === 'p' || k === 'Pause') {
-      if (this.canPause) this.togglePause();
+      if (this.canPause && this.menuOpen) {
+        this.toggleMenu(false);
+        this.togglePause(false);
+      } else if (this.canPause) this.togglePause();
       else if (this.offline) return;
       else this.notice('Online battles cannot be paused');
       ev.preventDefault();
@@ -8484,6 +8488,9 @@ export class GameController {
     return matchStatsRows(this.sim, this.localNationId, (p) => this.colorOf(p.id), this.landTiles);
   }
 }
+
+/** What the keyboard still does behind the open menu; its other keys belong to the menu. */
+const MENU_KEYS: ReadonlySet<string> = new Set(['escape', 'p', 'Pause', 'm', '?', 'F1', '[', ']']);
 
 function normKey(key: string): string {
   return key.length === 1 ? key.toLowerCase() : key === 'Escape' ? 'escape' : key;
