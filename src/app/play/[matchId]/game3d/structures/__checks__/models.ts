@@ -273,15 +273,15 @@ const MAX_BANK = 0.55;
 function earthworks(yards: readonly { x: number; z: number }[], ground: (x: number, z: number) => number): number[][] {
   const structureGrid = new Array<number>(LAND * LAND).fill(0);
   for (const { x, z } of yards) for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) structureGrid[(z - 1 + j) * LAND + x - 1 + i] = 1;
-  const ctx = { width: LAND, height: LAND, env: { snow: 0, wet: 0 }, terrain: { heightAt: ground } } as unknown as ModuleContext;
+  const ctx = { width: LAND, height: LAND, env: { snow: 0, wet: 0 }, terrain: { heightAt: ground, moved: [] } } as unknown as ModuleContext;
   const works = new Earthworks(ctx, { value: null as never });
   works.begin();
   yards.forEach((at, id) => works.keep({ id, type: 'power_plant', w: 2, d: 2, ...at, y: ground(at.x, at.z) - SUNK, look: { dim: 0, seed: 0.3 } } as unknown as Yard, { state: { structureGrid, width: LAND, height: LAND } } as unknown as Frame));
   works.end();
   const points: number[][] = [];
-  // The first mesh is the worn ground, which units walk on.
-  for (const mesh of works.object.children.slice(1) as Mesh[]) {
-    if (!mesh.visible) continue;
+  for (const mesh of works.object.children as Mesh[]) {
+    // Units walk on the worn ground.
+    if (!mesh.visible || (mesh.material as { transparent?: boolean }).transparent) continue;
     const p = mesh.geometry.getAttribute('position');
     for (let i = 0; i < p.count; i++) points.push([p.getX(i), p.getY(i), p.getZ(i)]);
   }

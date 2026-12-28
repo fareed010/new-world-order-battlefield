@@ -145,7 +145,7 @@ for (const { id, map } of maps) {
   const blasts = () => [...craters.take({ fx: { strikes: [strike], powers: [], deaths: [] } } as unknown as Frame)];
   const landed = blasts();
   assert(landed.length === 1 && blasts().length === 0, 'a strike must dig one crater');
-  assert(craters.strike(landed[0]), 'the strike moved no ground');
+  assert(craters.strike(landed[0], field.heights), 'the strike moved no ground');
   assert(before - field.heightAt(x + 0.5, y + 0.5) > 0.25, `the crater is ${before - field.heightAt(x + 0.5, y + 0.5)} deep`);
   assert(Math.abs(field.heightAt(x + 3, y + 1) - yard) < 1e-6, 'the blast moved the ground under a building');
   for (let i = 0; i < tiles.length; i += 5) field.crater((i % width) + 0.5, Math.floor(i / width) + 0.5, 2, 0.6);

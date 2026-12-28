@@ -32,10 +32,17 @@ const RAMP = { run: 3, least: 0.025, most: 0.6, reach: 0.62 } as const;
 const WORN = { reach: 1.0, steps: 3 } as const;
 /** Frames between two looks at the ground under a yard. */
 const LOOK_AGAIN = 90;
-/** Steps in which the ground fades with its building: each one builds all worn ground anew. */
+/** Steps in which the ground fades with its building: each one builds the worn ground round it anew. */
 const SHADES = 16;
 /** Side of the squares of the map whose earthworks are drawn together, in tiles. */
 const CELL = 24;
+/** The same for the worn ground, which changes more often. */
+const WORN_CELL = 8;
+const WORN_SIDE = WORN_CELL * WORN.steps + 1;
+/** Room to work one square out in, per node: how worn and how dark it is, whether it lies under a yard, and its place in the mesh. */
+const WORN_NODES = { worn: new Float64Array(WORN_SIDE ** 2), dark: new Float64Array(WORN_SIDE ** 2), under: new Uint8Array(WORN_SIDE ** 2), order: new Int16Array(WORN_SIDE ** 2) } as const;
+/** Farthest a slope of the worn ground is felt for. */
+const FEEL = 0.17;
 
 const KIND = { plain: 0, stone: 1, soil: 2, leaf: 3, track: 4 } as const;
 type P3 = readonly [number, number, number];
@@ -239,10 +246,12 @@ export class Earthworks {
   private readonly works = new Map<number, Mesh<BufferGeometry, MeshStandardMaterial>>();
   private readonly stale = new Set<number>();
   private readonly built: MeshStandardMaterial;
-  private readonly worn: Mesh<BufferGeometry, MeshStandardMaterial>;
+  /** One mesh per small square that has worn ground. */
+  private readonly worn = new Map<number, Mesh<BufferGeometry, MeshStandardMaterial>>();
+  private readonly wornStale = new Set<number>();
+  private readonly bare: MeshStandardMaterial;
   private readonly uniforms: Record<string, IUniform>;
   private frameNo = 0;
-  private dirty = false;
 
   constructor(private readonly ctx: ModuleContext, color: IUniform<DataArrayTexture>) {
     this.uniforms = {
@@ -254,7 +263,7 @@ export class Earthworks {
       uWet: { value: 0 },
     };
     this.built = this.material('works', new MeshStandardMaterial({ roughness: 0.95 }), SURFACE);
-    this.worn = this.mesh(this.material('worn', new MeshStandardMaterial({ roughness: 1, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), WORN_SURFACE));
+    this.bare = this.material('worn', new MeshStandardMaterial({ roughness: 1, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), WORN_SURFACE);
   }
 
   private material(name: string, material: MeshStandardMaterial, surface: string): MeshStandardMaterial {
@@ -286,8 +295,14 @@ export class Earthworks {
   }
 
   private change(b: Yard): void {
-    this.dirty = true;
     this.stale.add(this.cellOf(b));
+    const [w, d] = [b.w / 2 + WORN.reach, b.d / 2 + WORN.reach];
+    this.wearOff(b.x - w, b.z - d, b.x + w, b.z + d);
+  }
+
+  /** The worn ground here is out of date. */
+  private wearOff(x0: number, z0: number, x1: number, z1: number): void {
+    for (let j = Math.floor(z0 / WORN_CELL); j <= Math.floor(z1 / WORN_CELL); j++) for (let i = Math.floor(x0 / WORN_CELL); i <= Math.floor(x1 / WORN_CELL); i++) this.wornStale.add(j * 1000 + i);
   }
 
   begin(): void {
@@ -328,11 +343,11 @@ export class Earthworks {
     this.uniforms.uWet.value = env.wet;
     this.uniforms.uPicture.value = terrain.picture ?? null;
     this.uniforms.uPictured.value = terrain.picture ? 1 : 0;
-    if (!this.dirty) return;
-    this.dirty = false;
     for (const cell of this.stale) this.pour(cell);
     this.stale.clear();
-    this.wear();
+    for (const m of terrain.moved) this.wearOff(m.x0 - FEEL, m.z0 - FEEL, m.x1 + FEEL, m.z1 + FEEL);
+    for (const cell of this.wornStale) this.wear(cell);
+    this.wornStale.clear();
   }
 
   // -------------------------------------------------------------------------
@@ -666,65 +681,76 @@ export class Earthworks {
     });
   }
 
-  /** Bare ground: most between buildings that stand close together, less on the open side of one. */
-  private wear(): void {
+  /** Bare ground in one square: most between buildings that stand close together, less on the open side of one. */
+  private wear(cell: number): void {
     const { width, height, terrain } = this.ctx;
-    const row = width * WORN.steps + 1;
-    const nodes = new Map<number, { x: number; z: number; worn: number; dim: number; under: boolean }>();
+    const { worn, dark, under, order } = WORN_NODES;
+    const n = WORN_CELL * WORN.steps;
+    const row = n + 1;
+    const [fromI, fromJ] = [(cell % 1000) * n, Math.floor(cell / 1000) * n];
+    worn.fill(0);
+    dark.fill(1);
+    under.fill(0);
+    order.fill(-1);
+    let count = 0;
     for (const { yard: b, dim } of this.sites.values()) {
-      const span = (from: number, to: number, most: number) => [Math.max(0, Math.ceil((from - WORN.reach) * WORN.steps)), Math.min(most * WORN.steps, Math.floor((to + WORN.reach) * WORN.steps))];
-      const [i0, i1] = span(b.x - b.w / 2, b.x + b.w / 2, width);
-      const [j0, j1] = span(b.z - b.d / 2, b.z + b.d / 2, height);
+      const [halfW, halfD] = [b.w / 2, b.d / 2];
+      const i0 = Math.max(0, fromI, Math.ceil((b.x - halfW - WORN.reach) * WORN.steps));
+      const i1 = Math.min(width * WORN.steps, fromI + n, Math.floor((b.x + halfW + WORN.reach) * WORN.steps));
+      const j0 = Math.max(0, fromJ, Math.ceil((b.z - halfD - WORN.reach) * WORN.steps));
+      const j1 = Math.min(height * WORN.steps, fromJ + n, Math.floor((b.z + halfD + WORN.reach) * WORN.steps));
       for (let j = j0; j <= j1; j++)
         for (let i = i0; i <= i1; i++) {
-          const [x, z] = [i / WORN.steps, j / WORN.steps];
-          const off = Math.hypot(Math.max(0, Math.abs(x - b.x) - b.w / 2), Math.max(0, Math.abs(z - b.z) - b.d / 2));
-          const worn = 0.8 * (1 - smooth(0.1, WORN.reach, off));
-          if (worn <= 0) continue;
-          const node = nodes.get(j * row + i);
-          if (!node) nodes.set(j * row + i, { x, z, worn, dim, under: off <= 0 });
-          else {
-            node.worn = Math.min(1, node.worn + worn);
-            node.dim = Math.min(node.dim, dim);
-            node.under ||= off <= 0;
-          }
+          const off = Math.hypot(Math.max(0, Math.abs(i / WORN.steps - b.x) - halfW), Math.max(0, Math.abs(j / WORN.steps - b.z) - halfD));
+          const share = 0.8 * (1 - smooth(0.1, WORN.reach, off));
+          if (share <= 0) continue;
+          const k = (j - fromJ) * row + i - fromI;
+          if (order[k] < 0) order[k] = count++;
+          worn[k] = Math.min(1, worn[k] + share);
+          dark[k] = Math.min(dark[k], dim);
+          if (off <= 0) under[k] = 1;
         }
     }
-    const index = new Map<number, number>();
-    const at: number[] = [];
-    for (const [key, node] of nodes) {
-      index.set(key, index.size);
-      at.push(node.x, terrain.heightAt(node.x, node.z) + 0.006, node.z);
+    let mesh = this.worn.get(cell);
+    if (!mesh) {
+      if (!count) return;
+      this.worn.set(cell, (mesh = this.mesh(this.bare)));
     }
     const triangles: number[] = [];
-    for (const key of nodes.keys()) {
-      const [a, b, c, d] = [key, key + 1, key + row, key + row + 1].map((k) => index.get(k));
-      if (a === undefined || b === undefined || c === undefined || d === undefined) continue;
-      // Nothing shows under a yard.
-      if ([key, key + 1, key + row, key + row + 1].every((k) => nodes.get(k)?.under)) continue;
-      triangles.push(a, c, b, b, c, d);
-    }
-    this.fill(this.worn, nodes.size, (place, normal, _tint, kind) => {
-      place.set(at);
-      let i = 0;
-      const v = { x: 0, y: 1, z: 0 };
-      for (const node of nodes.values()) {
-        const e = 0.17;
-        v.x = terrain.heightAt(node.x - e, node.z) - terrain.heightAt(node.x + e, node.z);
-        v.z = terrain.heightAt(node.x, node.z - e) - terrain.heightAt(node.x, node.z + e);
-        const l = Math.hypot(v.x, 2 * e, v.z);
-        normal.set([(v.x / l) * 127, ((2 * e) / l) * 127, (v.z / l) * 127], i * 4);
-        kind.set([node.worn, 0, 1, node.dim], i * 4);
-        i++;
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        const k = j * row + i;
+        const [a, b, c, d] = [order[k], order[k + 1], order[k + row], order[k + row + 1]];
+        // Nothing shows under a yard.
+        if (a < 0 || b < 0 || c < 0 || d < 0 || (under[k] && under[k + 1] && under[k + row] && under[k + row + 1])) continue;
+        triangles.push(a, c, b, b, c, d);
+      }
+    this.fill(mesh, triangles.length ? count : 0, (place, normal, _tint, kind) => {
+      if (!triangles.length) return;
+      for (let k = 0; k < order.length; k++) {
+        const o = order[k];
+        if (o < 0) continue;
+        const [x, z] = [(fromI + (k % row)) / WORN.steps, (fromJ + Math.floor(k / row)) / WORN.steps];
+        place[o * 3] = x;
+        place[o * 3 + 1] = terrain.heightAt(x, z) + 0.006;
+        place[o * 3 + 2] = z;
+        const [dx, dz] = [terrain.heightAt(x - FEEL, z) - terrain.heightAt(x + FEEL, z), terrain.heightAt(x, z - FEEL) - terrain.heightAt(x, z + FEEL)];
+        const l = Math.hypot(dx, 2 * FEEL, dz);
+        normal[o * 4] = (dx / l) * 127;
+        normal[o * 4 + 1] = ((2 * FEEL) / l) * 127;
+        normal[o * 4 + 2] = (dz / l) * 127;
+        kind[o * 4] = worn[k];
+        kind[o * 4 + 2] = 1;
+        kind[o * 4 + 3] = dark[k];
       }
     });
-    this.worn.geometry.setIndex(triangles);
+    mesh.geometry.setIndex(triangles);
   }
 
   dispose(): void {
-    for (const m of [...this.works.values(), this.worn]) m.geometry.dispose();
+    for (const m of [...this.works.values(), ...this.worn.values()]) m.geometry.dispose();
     this.built.dispose();
-    this.worn.material.dispose();
+    this.bare.dispose();
     this.sites.clear();
   }
 }

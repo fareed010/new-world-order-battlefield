@@ -272,8 +272,8 @@ export class Structures implements StructureVisuals {
     this.blows(frame);
     this.exits.update(frame, this.buildings);
 
-    for (const e of frame.structures) this.live(e, frame);
-    for (const e of frame.remembered) this.remembered(e, frame);
+    for (const e of frame.structures) if (this.stands(e)) this.live(e, frame);
+    for (const e of frame.remembered) if (this.stands(e)) this.remembered(e, frame);
     for (const b of this.buildings.values()) if (b.drawn !== this.frameNo) this.gone(b, frame);
     this.ruins.update(frame, this.seconds);
     this.earth.end();
@@ -283,6 +283,11 @@ export class Structures implements StructureVisuals {
     this.threat.end();
     this.smoke.end(env, frame.camera);
     this.scars.end();
+  }
+
+  /** A building that has come into sight stands there as soon as its ground is level. */
+  private stands(e: Readonly<Entity>): boolean {
+    return this.buildings.has(e.id) || !this.ctx.terrain.moving(e.x / SUBTILES_PER_TILE, e.y / SUBTILES_PER_TILE, e.tileW, e.tileH);
   }
 
   private track(e: Readonly<Entity>, frame: Frame): Building {

@@ -19,6 +19,9 @@ function geometryOf({ position, normal, look, index, shown }: Rock): BufferGeome
   return g;
 }
 
+/** Longest that the ground under the rock is copied in one go. */
+const CUT_MS = 3;
+
 export class Crags {
   readonly object = new Group();
   private readonly meshes = new Map<number, Mesh<BufferGeometry, MeshStandardMaterial>>();
@@ -87,10 +90,16 @@ export class Crags {
 
   private async recarve(keys: readonly number[]): Promise<void> {
     const { field, grain, seed } = this;
-    const blocks = keys.map((key) => {
-      const [cx, cz] = [key % this.across, Math.floor(key / this.across)];
-      return { cx, cz, land: cut(field, cx, cz, grain) };
-    });
+    const blocks: CarveJob['blocks'][number][] = [];
+    await inSlices(
+      keys,
+      (key) => {
+        const [cx, cz] = [key % this.across, Math.floor(key / this.across)];
+        blocks.push({ cx, cz, land: cut(field, cx, cz, grain) });
+      },
+      CUT_MS,
+    );
+    if (this.over) return;
     const job: CarveJob = { seed, grain, blocks };
     const carved = await offThread(() => new Worker(new URL('./rock.worker.ts', import.meta.url), { type: 'module' }), job, carveBlocks);
     await inSlices(carved.keys(), (i) => {

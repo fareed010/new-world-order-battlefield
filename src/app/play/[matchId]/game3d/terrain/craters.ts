@@ -48,8 +48,8 @@ export class Craters {
     this.landed.push({ x, z, radius, depth });
   }
 
-  /** Burn the ground, and dig the crater. Returns the nodes whose height changed, or null. */
-  strike({ x, z, radius, depth }: Blast): NodeArea | null {
+  /** Burn the ground, and dig the crater into `heights`. Returns the nodes whose height changed, or null. */
+  strike({ x, z, radius, depth }: Blast, heights: Float32Array): NodeArea | null {
     const { field, scars, seed } = this;
     const reach = radius * 2.1;
     const node = (v: number, most: number) => Math.min(most, Math.max(0, Math.round((v + PAD) * NODES_PER_TILE)));
@@ -70,7 +70,7 @@ export class Craters {
       }
     this.texture.needsUpdate = true;
     // Ground that is churned already gives way less.
-    return depth > 0 ? field.crater(x, z, radius, depth * (1 - 0.6 * (before / 255))) : null;
+    return depth > 0 ? field.crater(x, z, radius, depth * (1 - 0.6 * (before / 255)), heights) : null;
   }
 
   dispose(): void {

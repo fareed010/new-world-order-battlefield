@@ -15,7 +15,9 @@ import { MECHANISMS } from '../silo';
 /** Kits that may stay. */
 const SHARED = Object.keys(ROOFS).length + Object.keys(LANDMARKS).length + Object.keys(MECHANISMS).length;
 
-for (const kind of ['.webp', '.jpg']) require.extensions[kind] = (module, file) => void (module.exports = { src: file });
+// Compiled by check:all, this program has no pictures and needs none of this.
+const loaders = require.extensions as NodeJS.RequireExtensions | undefined;
+if (loaders) for (const kind of ['.webp', '.jpg']) loaders[kind] = (module, file) => void (module.exports = { src: file });
 const drawing = new Proxy({}, { get: (_, name) => (name === 'getImageData' ? (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }) : name === 'createRadialGradient' || name === 'createLinearGradient' ? () => ({ addColorStop() {} }) : () => undefined), set: () => true });
 Object.assign(globalThis, {
   document: { createElement: () => ({ getContext: () => drawing }) },

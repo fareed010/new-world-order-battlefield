@@ -6,6 +6,7 @@ import type { RayHit, Terrain } from './contract';
 export class FlatTerrain implements Terrain {
   readonly object = new Group();
   readonly waterLevel = 0;
+  readonly moved = [];
 
   constructor(
     private readonly width: number,
@@ -32,6 +33,10 @@ export class FlatTerrain implements Terrain {
     out.z = z;
     out.distance = distance;
     return true;
+  }
+
+  moving(): boolean {
+    return false;
   }
 
   update(): void {}

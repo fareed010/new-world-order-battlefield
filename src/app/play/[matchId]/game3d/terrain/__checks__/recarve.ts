@@ -100,7 +100,10 @@ async function onThePage(): Promise<void> {
   const shapes = () => crags.object.children.map((m) => (m as unknown as { geometry: object }).geometry);
   const before = shapes();
   crags.settle(build(field, rock));
-  for (let frame = 0; frame < 5; frame++) crags.update();
+  for (let frame = 0; frame < 5; frame++) {
+    crags.update();
+    await new Promise((r) => setTimeout(r, 16));
+  }
   assert.deepEqual(shapes().map((g, i) => g === before[i]), before.map(() => true), 'a piece of rock was carved in a frame: that holds up the picture for a tenth of a second or more');
   assert.equal(Idle.all.length, 1, `${Idle.all.length} workers for one change of the ground`);
   const due = Idle.all[0].job!.blocks.length;

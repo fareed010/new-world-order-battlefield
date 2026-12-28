@@ -205,6 +205,14 @@ export interface RayHit {
   distance: number;
 }
 
+/** A rectangle of the ground, in tiles. */
+export interface GroundArea {
+  readonly x0: number;
+  readonly z0: number;
+  readonly x1: number;
+  readonly z1: number;
+}
+
 export interface Terrain extends Module3D {
   /** Ground height; the only source of it. Points off the map clamp to its edge. */
   heightAt(x: number, z: number): number;
@@ -218,6 +226,10 @@ export interface Terrain extends Module3D {
   raycast(origin: Readonly<Vector3>, direction: Readonly<Vector3>, out: RayHit, maxDistance?: number): boolean;
   /** Fire has been at the ground here: no grass stands on it any more. */
   singe?(x: number, z: number, radius: number): void;
+  /** Where the ground has changed its height in this frame. */
+  readonly moved: readonly GroundArea[];
+  /** The ground of a building here is still to be levelled, within a few frames: until then it is not drawn. */
+  moving(x: number, z: number, w: number, d: number): boolean;
   /** Y of the water surface. */
   readonly waterLevel: number;
   /** How dry, and so how pale, the country is on average, 0..1; absent = green. */
