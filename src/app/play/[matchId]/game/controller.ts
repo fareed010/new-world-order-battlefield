@@ -6705,6 +6705,8 @@ export class GameController {
     if (spot && this.attackUnderway() && !this.spotInView(spot, def.footprint.w, def.footprint.h, refinery).seen) return this.placeAtBase(typeId, spot);
     this.placement = { typeId, w: def.footprint.w, h: def.footprint.h, refinery, suggest: spot };
     this.ghostCache = this.ghostTile = null;
+    // Enter on the card that was pressed would put the building away again.
+    this.canvas?.focus({ preventScroll: true });
     // Touch: no ghost until the first tap, so a stale tap position never builds on the next tap.
     if (this.touchInput) this.mouse.inside = false;
     if (spot) {

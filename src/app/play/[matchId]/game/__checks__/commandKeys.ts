@@ -74,8 +74,12 @@ async function main(): Promise<void> {
   press('Escape');
   check(c.placingType === null, 'Esc does not put the building away');
 
-  // Enter builds it at the outline.
+  // Enter builds it at the outline. A card chosen with Tab and Enter gives the keys to the battlefield, or Enter would press the card again.
+  let focused = 0;
+  (c as unknown as { canvas: unknown }).canvas = { focus: () => void focused++, style: {} };
   press('1');
+  check(focused === 1, 'after a card is chosen the keys stay on the card');
+  (c as unknown as { canvas: unknown }).canvas = null;
   const spot = inner.currentGhost();
   press('Enter');
   run(4);
