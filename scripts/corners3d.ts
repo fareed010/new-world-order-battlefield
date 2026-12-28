@@ -13,7 +13,7 @@
  *   lost   the graphics card is taken away on the way in, on a unit, and once more at once; 3D comes back when asked for
  *   small  phones and a small window, for either hand: no button of the battle covers another, is cut short or leaves the screen,
  *          and the arrow keys reach every row of the menu and of the sound settings in it, all of them on the screen
- *   mouse  a small window with a mouse, on a unit: the call for help names the unit in full, and nothing in its column is cut or covered
+ *   mouse  a small window with a mouse, on a unit: the call for help names the unit as its nation does, and nothing in its column is cut or covered
  *   phone  a newcomer's first minute on a phone: the first order is there with the HUD, and the gestures are told one at a time, each until it is done;
  *          the opened orders keep clear of the view buttons, and the screen is kept on while the battle runs, and only then
  *   seat   the thumbs on a unit, phones and tablets: orders and build cards by finger, Deploy and Unload by thumb and by gamepad, Fire that aims, the menu, and no button on the fight, the unit's plate or the round map
