@@ -1001,6 +1001,20 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
 .menu-option:hover {
   background: rgba(207, 214, 221, 0.2);
 }
+/* A row and what it opens. */
+.menu-fold {
+  scroll-margin-block: 2px 26px;
+}
+.menu-fold:not([data-open], .menu-fold-phone) > .menu-fold-in,
+.menu-fold-phone > .menu-option {
+  display: none;
+}
+.menu-fold > .menu-option + .menu-fold-in {
+  margin-top: 12px;
+}
+.menu-fold-phone > .menu-option + .menu-fold-in {
+  margin-top: 0;
+}
 .menu-option:focus-visible,
 .menu-option:has(:focus-visible) {
   outline: none;
@@ -1816,6 +1830,23 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
 }
 @media (max-width: 47.99rem), (max-height: 520px) {
   .menu-option:has(.menu-option-level) small {
+    display: none;
+  }
+  /* The settings before what is said about them. */
+  .menu-fold-phone > .menu-option {
+    display: flex;
+    min-height: 44px;
+  }
+  .menu-fold-phone:not([data-open]) > .menu-fold-in {
+    display: none;
+  }
+  .menu-fold-phone > .menu-option + .menu-fold-in {
+    margin-top: 6px;
+  }
+  .menu-panel-body .menu-ground {
+    order: 1;
+  }
+  .menu-panel-body .menu-ground[data-random] {
     display: none;
   }
   .menu-hints {

@@ -2,6 +2,8 @@
 
 /** The menus' controls: rows over the full width that light up as one, with their value at the right. */
 import { useId, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
+import { reducedMotionNow } from '@/app/shell/motion';
 
 /** One of a few in a row: left and right change it, and so does a press. */
 export function Choice<T>({ id, label, note, value, options, onChange }: { id?: string; label: string; note?: ReactNode; value: T; options: readonly { value: T; label: string }[]; onChange: (v: T) => void }) {
@@ -108,6 +110,24 @@ export function Order({ label, note, says, danger = false, onClick, ...rest }: {
       </span>
       <span className="menu-option-value">{says ?? <i data-step="1" />}</span>
     </button>
+  );
+}
+
+/** A row that opens what belongs to it below itself, and brings that into sight. `phone`: only a phone folds it, elsewhere it always stands open. */
+export function Fold({ id, label, note, open, onOpen, phone = false, children }: { id: string; label: string; note?: ReactNode; open: boolean; onOpen: (open: boolean) => void; phone?: boolean; children: ReactNode }) {
+  const part = useRef<HTMLElement>(null);
+  const press = () => {
+    flushSync(() => onOpen(!open));
+    // The whole of it, or its beginning when it is higher than the list.
+    if (!open) part.current?.scrollIntoView({ block: 'nearest', behavior: reducedMotionNow() ? 'auto' : 'smooth' });
+  };
+  return (
+    <section ref={part} aria-label={label} data-open={open || undefined} className={`menu-fold ${phone ? 'menu-fold-phone' : ''}`}>
+      <Order label={label} note={note} says={<i data-step="1" className={open ? 'rotate-90' : ''} />} aria-expanded={open} aria-controls={id} onClick={press} />
+      <div id={id} className="menu-fold-in">
+        {children}
+      </div>
+    </section>
   );
 }
 

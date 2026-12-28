@@ -36,7 +36,7 @@ import { leaveFor } from '@/app/menu/stage';
 import Screen from '@/app/shell/Screen';
 import MapThumb from '@/app/components/MapThumb';
 import NationRadios from '@/app/components/NationRadios';
-import { Choice, Order, Toggle } from '@/app/menu/controls';
+import { Choice, Fold, Order, Toggle } from '@/app/menu/controls';
 import { AI_ALLY_BRIEF, AI_ALLY_HINT, AI_DIFFICULTY_BRIEF, AI_DIFFICULTY_HINT, AI_DIFFICULTY_LABEL, difficultyLevels } from '@/config/aiLabels';
 
 const DIFFICULTIES: { id: AIDifficulty; label: string; hint: string }[] = (['easy', 'medium', 'normal', 'hard'] as const).map((id) => ({
@@ -202,6 +202,7 @@ export default function SkirmishClient() {
   const [partners, setPartners] = useState<SkirmishOpponent[]>(initial.partners);
   const [conditions, setConditions] = useState<BattleConditions>(initial.conditions);
   const [advanced, setAdvanced] = useState(() => needsAdvanced(initial));
+  const [strengths, setStrengths] = useState(false);
   // Playtest 13: the URL kept the old daily-op setup while the page changed, so a refresh or a shared
   // link brought it back. The query follows what is on screen (replaceState, below).
   const stateQuery = skirmishSetupQuery({ countryId: countryId as CountryId, mapId, opponents, mode, partners, ...conditions });
@@ -297,7 +298,13 @@ export default function SkirmishClient() {
     setOpponents(all);
     setPartners(all);
   };
-  const against = shown.length === 1 ? (shown[0].countryId === 'random' ? '1 AI nation, drawn at random' : `1 AI nation: ${getCountry(shown[0].countryId).name}`) : `${shown.length} AI nations`;
+  /** Who stands against you and beside you, counted as the battle will start. */
+  const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const enemies = playedMode === 'ffa' ? aiCount : foes;
+  const against =
+    playedMode === 'open'
+      ? `${count(aiCount, 'AI nation', 'AI nations')}, nobody allied yet`
+      : `${count(enemies, 'enemy', 'enemies')}${enemies === 1 && shown.length === 1 ? (shown[0].countryId === 'random' ? ', drawn at random' : `: ${getCountry(shown[0].countryId).name}`) : ''}${allies > 0 ? `, ${count(allies, 'ally', 'allies')}` : ''}`;
   /** Rivals already known: random ones are drawn at the start. */
   const rivalNations = plan.nations.flatMap((n) => (n.start !== 'self' && n.start !== 'ally' && n.countryId !== 'random' && n.countryId !== countryId ? [n.countryId] : []));
   const updatePartner = (i: number, patch: Partial<SkirmishOpponent>) =>
@@ -362,10 +369,12 @@ export default function SkirmishClient() {
           Your nation
         </h2>
         <NationRadios value={countryId} onChange={setCountryId} labelledBy="skirmish-nation-title" />
-        <NationSummary countryId={countryId as CountryId} />
+        <Fold id="skirmish-nation" label="Strengths" note={isCountryId(countryId) ? getCountry(countryId).tagline : undefined} open={strengths} onOpen={setStrengths} phone>
+          <NationSummary countryId={countryId as CountryId} />
+        </Fold>
       </section>
       <section aria-label="Battlefield" className="menu-options">
-        <div className="menu-ground">
+        <div className="menu-ground" data-random={map.id === 'random' || undefined}>
           <MapThumb mapId={map.id} compact />
           <p>
             <b className="menu-entry-name block">{map.name}</b>
@@ -401,9 +410,8 @@ export default function SkirmishClient() {
           value={conditions.mapEvents}
           onChange={(mapEvents) => setConditions((c) => ({ ...c, mapEvents }))}
         />
-        <Order label="Armies" note={advanced ? 'Alliances and every nation on the field' : `${against}. Alliances, more nations`} says={<i data-step="1" className={advanced ? 'rotate-90' : ''} />} aria-expanded={advanced} aria-controls="skirmish-advanced" onClick={() => setAdvanced((v) => !v)} />
       </section>
-      <section id="skirmish-advanced" aria-label="Armies" hidden={!advanced}>
+      <Fold id="skirmish-advanced" label="Enemies and allies" note={advanced ? against : `${against}. Add more, or an ally`} open={advanced} onOpen={setAdvanced}>
         <div className="flex flex-col gap-4">
           <div className="menu-options">
             <Choice<SkirmishMode> label="Alliances" note={SKIRMISH_MODES.find((m) => m.id === mode)!.hint} value={mode} options={SKIRMISH_MODES.filter((m) => m.id === mode || !skirmishModeBlockedReason(m.id, roster)).map((m) => ({ value: m.id, label: m.label }))} onChange={setMode} />
@@ -483,7 +491,7 @@ export default function SkirmishClient() {
             )}
           </div>
         </div>
-      </section>
+      </Fold>
     </Screen>
   );
 }
