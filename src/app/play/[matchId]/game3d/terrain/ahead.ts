@@ -13,6 +13,9 @@ interface Waiting {
   readonly ground: Promise<Survey>;
 }
 let waiting: Waiting | null = null;
+let begun = 0;
+/** How many battles have asked for their ground: the menu surveys nothing for one that has. */
+export const battlesBegun = () => begun;
 
 export const surveyWorker = () => new Worker(new URL('./survey.worker.ts', import.meta.url), { type: 'module' });
 
@@ -45,6 +48,7 @@ const sameTiles = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.e
 
 /** The survey for this job, for its one battle; null when there is none. A match joined in the middle has other tiles than its map. */
 export function takeSurvey({ mapId, map }: SurveyJob): Promise<Survey | null> {
+  begun++;
   if (waiting?.job.mapId !== mapId || !sameTiles(waiting.job.map.tiles, map.tiles)) {
     forgetSurvey();
     return Promise.resolve(null);

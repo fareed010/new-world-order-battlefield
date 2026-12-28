@@ -57,11 +57,12 @@ const away = () => {
   if (document.hidden) forget();
 };
 
-async function surveyLand(mapId: MapId): Promise<void> {
+/** `begun`: the battles there had been when its files were asked for. One more, and that battle surveys for itself. */
+async function surveyLand(mapId: MapId, begun: number): Promise<void> {
   if (((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? LEAST_GB) < LEAST_GB) return;
   if (onPhone()) document.addEventListener('visibilitychange', away);
   const m = await terrain();
-  if (likely === mapId) m.surveyAhead(mapId);
+  if (likely === mapId && m.battlesBegun() === begun) m.surveyAhead(mapId);
 }
 
 async function warm(mapId: MapId, quality: Quality): Promise<void> {
@@ -74,8 +75,8 @@ async function warm(mapId: MapId, quality: Quality): Promise<void> {
     });
     lands.set(mapId, files);
   }
-  await lands.get(mapId);
-  await surveyLand(mapId);
+  const [begun] = await Promise.all([terrain().then((m) => m.battlesBegun()), lands.get(mapId)]);
+  await surveyLand(mapId, begun);
   await Promise.all([code, pictures]);
 }
 

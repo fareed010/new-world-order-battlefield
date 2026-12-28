@@ -1,0 +1,84 @@
+/** The land fetched ahead of a battle (warm.ts): one survey for one battle, whether its files arrive before the battle asks for the ground or after. */
+import assert from 'node:assert/strict';
+import { getMapDefinition } from '@/config/maps';
+import { loadMapDefinition } from '@/engine/map';
+
+let surveys = 0;
+class Survey {
+  constructor() {
+    surveys++;
+  }
+  postMessage(): void {}
+  terminate(): void {}
+}
+/** The files of a land on their way, by land. */
+const onTheWay = new Map<string, (() => void)[]>();
+const arrived = { blob: async () => new Blob() };
+const slowly = (url: string) => {
+  const land = /^\/geo\/maps\/(\w+)\//.exec(url)?.[1];
+  if (!land) return Promise.resolve(arrived);
+  return new Promise((resolve) => onTheWay.set(land, [...(onTheWay.get(land) ?? []), () => resolve(arrived)]));
+};
+const canvas = { getContext: () => ({ getExtension: () => null, getParameter: () => 'a card' }) };
+const nothing = () => {};
+Object.assign(globalThis, {
+  Worker: Survey,
+  fetch: slowly,
+  window: { matchMedia: () => ({ matches: false }), addEventListener: nothing, localStorage: { getItem: () => null, setItem: nothing } },
+  document: { addEventListener: nothing, removeEventListener: nothing, hidden: false, createElement: () => canvas },
+});
+/** What only a bundler can read. */
+for (const kind of ['.css', '.webp', '.png', '.jpg']) require.extensions[kind] = (module, file) => void (module.exports = { src: file });
+
+const wait = setTimeout;
+/** Only the menu's own delays are skipped; the minute it keeps a survey for never ends here. */
+globalThis.setTimeout = ((run: () => void, ms = 0) => wait(run, ms > 10_000 ? 2 ** 30 : 0).unref()) as unknown as typeof setTimeout;
+async function until(what: string, ok: () => boolean): Promise<void> {
+  for (let i = 0; !ok(); i++) {
+    assert(i < 2000, `never: ${what}`);
+    await new Promise((r) => wait(r, 10));
+  }
+}
+const settled = () => new Promise((r) => wait(r, 100));
+
+async function main(): Promise<void> {
+  const { warmBattle } = await import('../warm');
+  const { takeSurvey } = await import('@/app/play/[matchId]/game3d/terrain/ahead');
+  const { surveyJob } = await import('@/app/play/[matchId]/game3d/terrain/job');
+  type Land = 'gulf' | 'gbr';
+  /** The battle asks for its ground; true = the menu's survey is there for it. */
+  const battleGetsIt = async (id: Land) => {
+    const ground = takeSurvey(surveyJob(id, loadMapDefinition(getMapDefinition(id))));
+    return (await Promise.race([ground, settled().then(() => 'on its way')])) !== null;
+  };
+  const menuThenPlay = async (id: Land) => {
+    const leave = warmBattle(id);
+    await until(`the files of ${id} are asked for`, () => onTheWay.get(id)?.length === 4);
+    await settled();
+    leave();
+  };
+  const arrive = async (id: Land) => {
+    for (const come of onTheWay.get(id)!) come();
+    await settled();
+  };
+
+  await menuThenPlay('gulf');
+  assert.equal(await battleGetsIt('gulf'), false, 'setup: the files are still on their way');
+  await arrive('gulf');
+  assert.equal(surveys, 0, 'the battle has begun its own survey, and the menu makes a second one that nobody takes');
+
+  await menuThenPlay('gbr');
+  await arrive('gbr');
+  assert.equal(surveys, 1, 'the files arrive between Play and the battle: the survey begins at once');
+  assert.equal(await battleGetsIt('gbr'), true, 'and the battle gets it');
+
+  warmBattle('gulf');
+  await until('back in the menu, the next battle is surveyed', () => surveys === 2);
+  console.log('warm: ok');
+  process.exit(0);
+}
+
+void main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});
