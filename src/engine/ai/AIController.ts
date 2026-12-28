@@ -72,7 +72,7 @@ import { HASH_SEED, finalizeHash, hashInt, isqrt } from '../math';
 import { Mulberry32 } from '../prng';
 import type { MapEvent } from '../mapEvents';
 import type { Simulation } from '../Simulation';
-import { SUBTILES_PER_TILE as S, entityCenter, isTerrainPassable, type Entity, type PlayerState } from '../types';
+import { SUBTILES_PER_TILE as S, Terrain, entityCenter, isTerrainBuildable, isTerrainPassable, type Entity, type PlayerState } from '../types';
 
 export { AI_DIFFICULTIES, type AIDifficulty } from '@/config/ai';
 
@@ -669,11 +669,24 @@ export class AIController {
       }
     }
     const candidates: { x: number; y: number; d: number }[] = [];
+    // The ground and the build area rule out most places, before anything is sorted or asked of the simulation one by one.
+    // A Construction Yard is unpacked from its vehicle, wherever that stands.
+    const zone = def.role === 'construction' ? null : sim.getBuildZone(me.id);
+    const mayHold = (x: number, y: number): boolean => {
+      let near = zone === null;
+      for (let ty = y; ty < y + h; ty++)
+        for (let i = ty * st.width + x; i < ty * st.width + x + w; i++) {
+          if (st.structureGrid[i] !== 0 || !(def.placement === 'water' ? st.tiles[i] === Terrain.Water : isTerrainBuildable(st.tiles[i]))) return false;
+          near ||= zone?.[i] === 1;
+        }
+      return near;
+    };
     for (let dy = -PLACEMENT_RADIUS_TILES; dy <= PLACEMENT_RADIUS_TILES; dy++) {
       for (let dx = -PLACEMENT_RADIUS_TILES; dx <= PLACEMENT_RADIUS_TILES; dx++) {
         const x = yx + dx;
         const y = yy + dy;
         if (x < 1 || y < 1 || x + w >= st.width || y + h >= st.height) continue;
+        if (!mayHold(x, y)) continue;
         const cx = x + (w >> 1) - ax;
         const cy = y + (h >> 1) - ay;
         candidates.push({ x, y, d: cx * cx + cy * cy });

@@ -173,6 +173,7 @@ import {
 import { enrichHomeOre, generateMap, loadMapDefinition } from './map';
 import { assignSpawns, getMapDefinition, isMapId, RANDOM_MAP_ID, startsOf } from '@/config/maps';
 import { HASH_SEED, clampInt, finalizeHash, hashInt, hashString, isqrt } from './math';
+import { Nearby } from './nearby';
 import { Pathfinder, computeComponents } from './pathfinding';
 import { AIM_ONE, activeAbility, mendsAlone, sideHit, aimMiss, coverBetween, coverOf, drivePose, driveSpeed, facingOfHeading, fliesOver, handWeapon, hullsInWay, keepOff, turnHeading, headingCos, headingOf, headingSin, rangedPct, stepDrive, TRIG_ONE, type Cover, type DriveAim } from './drive';
 import { Mulberry32 } from './prng';
@@ -366,6 +367,9 @@ export class Simulation {
   private readonly final: boolean;
   /** Units of all nations aiming at each entity, counted anew at the start of updateUnits (not state). */
   private readonly aimers = new Map<EntityId, number>();
+  /** Where everybody stands, while updateUnits runs; null: look through the whole list. Built anew each tick, not state. */
+  private near: Nearby | null = null;
+  private readonly nearby: Nearby;
   private readonly pathfinder: Pathfinder;
   /** Static terrain connectivity per movement domain (computed once at map load; -1 = not traversable). */
   private readonly groundComp: Int32Array;
@@ -405,6 +409,7 @@ export class Simulation {
         : generateMap(this.prng, MAP_WIDTH, MAP_HEIGHT);
     const n = map.width * map.height;
     this.pathfinder = new Pathfinder(map.width, map.height);
+    this.nearby = new Nearby(map.width, map.height);
     this.roles = roleSetOf(config);
     this.harvestInterval = config.lastingOre === true ? LASTING_HARVEST_INTERVAL_TICKS : config.steadyWar === true ? STEADY_HARVEST_INTERVAL_TICKS : HARVEST_INTERVAL_TICKS;
     this.big = config.bigFights === true;
@@ -4386,6 +4391,7 @@ export class Simulation {
 
   private updateUnits(): void {
     const list = this.st.entities;
+    this.near = this.nearby.build(list);
     this.pathBudget = PATH_SEARCHES_PER_TICK;
     if (this.big) {
       this.aimers.clear();
@@ -4433,6 +4439,7 @@ export class Simulation {
           this.tickIdle(e, def);
       }
     }
+    this.near = null;
   }
 
   /** Within two tiles of an own refinery: where an order onto the refinery ends, for each unit of a group. */
@@ -4589,8 +4596,7 @@ export class Simulation {
     const near = (i: number, t: Entity) => {
       const x = (i % W) * S + HALF;
       const y = Math.floor(i / W) * S + HALF;
-      const p = this.closestPoint(t, x, y);
-      return (p.x - x) ** 2 + (p.y - y) ** 2;
+      return this.distSqFrom(x, y, t);
     };
     // Back from the target step by step.
     const staysNear = (end: number, t: Entity): boolean => {
@@ -4641,8 +4647,7 @@ export class Simulation {
     const serves = (i: number): boolean => {
       const x = (i % W) * S + HALF;
       const y = Math.floor(i / W) * S + HALF;
-      const p = this.closestPoint(t, x, y);
-      return (p.x - x) ** 2 + (p.y - y) ** 2 <= reach * reach && this.clearShot(e, t, w, x, y);
+      return this.distSqFrom(x, y, t) <= reach * reach && this.clearShot(e, t, w, x, y);
     };
     if (e.pathGoal !== -1 && comp[e.pathGoal] === comp[this.tileOf(e)] && serves(e.pathGoal)) return e.pathGoal;
     if (e.pathGoal !== -1 && !slot && (e.pathGoal === own || e.pathIndex < e.path.length)) return e.pathGoal;
@@ -4677,9 +4682,9 @@ export class Simulation {
     const w = def.weapon;
     if (!w) return null;
     // Holding position: only what it can shoot from where it stands.
-    const within = (tiles: number) => (inReachOnly ? tiles * S + HALF : Math.max(def.sightTiles, tiles) * S) ** 2;
+    const looks = (tiles: number) => (inReachOnly ? tiles * S + HALF : Math.max(def.sightTiles, tiles) * S);
     const farthest = farthestReach(w);
-    const range = within(farthest);
+    const range = looks(farthest) ** 2;
     const sight = def.sightTiles * S + HALF;
     const vis = this.visibility.get(e.ownerId);
     const W = this.st.width;
@@ -4693,14 +4698,14 @@ export class Simulation {
     let bestD = 0;
     let bestScore = 0;
     let walk: ((t: Entity) => boolean) | null = null;
-    for (const t of this.st.entities) {
-      if (t.hp <= 0 || !this.isHostile(e.ownerId, t.ownerId) || !w.targets.includes(t.layer) || this.isTechStructure(t) || t.transportId !== null) continue;
-      // A defeated nation's inert husks are not worth an auto-target (an explicit ATTACK still works).
-      if (this.playersById.get(t.ownerId)?.defeated) continue;
+    for (const t of this.near?.around(e.x, e.y, looks(farthest)) ?? this.st.entities) {
+      // The distance first: it costs least and rules out nearly all of them.
       const d = this.distSq(e, t);
-      if (d > range || !this.mayAim(e, t)) continue;
+      if (d > range || t.hp <= 0 || t.transportId !== null || !w.targets.includes(t.layer) || !this.isHostile(e.ownerId, t.ownerId) || this.isTechStructure(t)) continue;
+      // A defeated nation's inert husks are not worth an auto-target (an explicit ATTACK still works).
+      if (this.playersById.get(t.ownerId)?.defeated || !this.mayAim(e, t)) continue;
       const tiles = reachTo(w, t);
-      if (tiles < farthest && d > within(tiles)) continue;
+      if (tiles < farthest && d > looks(tiles) ** 2) continue;
       const reach = tiles * S + HALF;
       if (guarded) {
         const g = this.closestPoint(t, gx, gy);
@@ -4723,7 +4728,8 @@ export class Simulation {
         if (!vis || vis[Math.floor(c.y / S) * W + Math.floor(c.x / S)] !== 2) continue;
       }
       const score = this.big ? this.targetScore(e, t, d) : 0;
-      if ((!best || score < bestScore || (score === bestScore && d < bestD)) && this.clearShot(e, t, w)) {
+      // As good and as near: the older one, in whatever order they come.
+      if ((!best || score < bestScore || (score === bestScore && (d < bestD || (d === bestD && t.id < best.id)))) && this.clearShot(e, t, w)) {
         best = t;
         bestD = d;
         bestScore = score;
@@ -5412,9 +5418,14 @@ export class Simulation {
   }
 
   private distSq(e: Entity, t: Entity): number {
-    const p = this.closestPoint(t, e.x, e.y);
-    const dx = p.x - e.x;
-    const dy = p.y - e.y;
+    return this.distSqFrom(e.x, e.y, t);
+  }
+
+  /** From (x, y) to the closestPoint of t, without an object for each of the thousands of calls a tick. */
+  private distSqFrom(x: number, y: number, t: Entity): number {
+    const structure = t.kind === 'structure';
+    const dx = (structure ? clampInt(x, t.x, t.x + t.tileW * S - 1) : t.x) - x;
+    const dy = (structure ? clampInt(y, t.y, t.y + t.tileH * S - 1) : t.y) - y;
     return dx * dx + dy * dy;
   }
 
@@ -6259,10 +6270,19 @@ export class Simulation {
     return null;
   }
 
+  /** Lights the tiles within `r` of (cx, cy) on each of these maps, row by row: how far a row goes is worked out once, not tile by tile. */
+  private light(maps: readonly Uint8Array[], cx: number, cy: number, r: number): void {
+    const { width: W, height: H } = this.st;
+    for (let y = Math.max(0, cy - r); y <= Math.min(H - 1, cy + r); y++) {
+      const half = isqrt(r * r + r - (y - cy) * (y - cy));
+      const from = y * W + Math.max(0, cx - half);
+      const to = y * W + Math.min(W - 1, cx + half);
+      for (const vis of maps) for (let i = from; i <= to; i++) vis[i] = 2;
+    }
+  }
+
   private updateFog(): void {
     const st = this.st;
-    const W = st.width;
-    const H = st.height;
     for (const p of st.players) {
       const vis = this.visibility.get(p.id);
       if (!vis) continue;
@@ -6276,26 +6296,12 @@ export class Simulation {
         const v = this.visibility.get(p.id);
         if (v && this.sharesVision(z.ownerId, p.id)) zoneTargets.push(v);
       }
-      if (!zoneTargets.length) continue;
-      const r = z.radiusTiles;
-      for (let dy = -r; dy <= r; dy++) {
-        const y = z.y + dy;
-        if (y < 0 || y >= H) continue;
-        for (let dx = -r; dx <= r; dx++) {
-          const x = z.x + dx;
-          if (x < 0 || x >= W || dx * dx + dy * dy > r * r + r) continue;
-          for (const vis of zoneTargets) vis[y * W + x] = 2;
-        }
-      }
+      this.light(zoneTargets, z.x, z.y, z.radiusTiles);
     }
     if (this.theatre) {
       for (const p of st.players) {
-        const vis = this.visibility.get(p.id)!;
-        for (const { x: cx, y: cy, radiusTiles: r } of this.theatre.revealers(p.index as SideIndex)) {
-          for (let y = Math.max(0, cy - r); y <= Math.min(H - 1, cy + r); y++) {
-            for (let x = Math.max(0, cx - r); x <= Math.min(W - 1, cx + r); x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r + r) vis[y * W + x] = 2;
-          }
-        }
+        const own = [this.visibility.get(p.id)!];
+        for (const { x, y, radiusTiles } of this.theatre.revealers(p.index as SideIndex)) this.light(own, x, y, radiusTiles);
       }
     }
     if (this.mapEvents?.intel.length) for (const p of st.players) if (this.mapIntelUntil(p.id) >= 0) this.visibility.get(p.id)?.fill(2);
@@ -6321,16 +6327,7 @@ export class Simulation {
       const gun = e.drive ? this.getUnitDef(e)?.weapon : null;
       const driven = e.drive ? Math.max(e.sightTiles + DRIVEN_BONUS.sightTiles, (gun ? farthestAimed(gun) : 0) + 1) : e.sightTiles;
       const r = driven + (e.kind === 'structure' ? Math.floor(Math.max(e.tileW, e.tileH) / 2) : 0);
-      const r2 = r * r + r;
-      for (let dy = -r; dy <= r; dy++) {
-        const y = cy + dy;
-        if (y < 0 || y >= H) continue;
-        for (let dx = -r; dx <= r; dx++) {
-          const x = cx + dx;
-          if (x < 0 || x >= W || dx * dx + dy * dy > r2) continue;
-          for (const vis of targets) vis[y * W + x] = 2;
-        }
-      }
+      this.light(targets, cx, cy, r);
     }
     for (const p of st.players) {
       let known = this.sighted.get(p.id);
