@@ -15,7 +15,8 @@ export function mapEventLine(n: MapEventNews, me: PlayerId, nameOf: (id: PlayerI
   const extra = mine && n.inPerson ? ' (+50% for going yourself)' : '';
   switch (n.what) {
     case 'announced':
-      return { text: `${rule.name} in ${seconds(rule.warnTicks)} s: ${rule.goal}`, call: true };
+      // The label on the map counts: a number here would stand still beside it.
+      return { text: `${rule.name} soon: ${rule.goal}`, call: true };
     case 'taken':
       if (!mine) return n.kind === 'supply' ? { text: `${who} took a crate`, call: false } : { text: `${who} destroyed a convoy truck`, call: false };
       return { text: `${n.kind === 'supply' ? 'Crate' : 'Truck'}: +$${n.credits}${extra}`, call: false };

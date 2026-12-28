@@ -133,7 +133,7 @@ function announce(): void {
   if (!g || !home) return;
   // The word of an event that is over is not shown (loop 225), and this one never was.
   (g as unknown as { eventGone(): boolean }).eventGone = () => false;
-  audio?.alert('event_prize', home.x, home.y, performance.now(), 'Supply drop in 15 s: drive over the crates');
+  audio?.alert('event_prize', home.x, home.y, performance.now(), 'Supply drop soon: drive over the crates');
 }
 
 /** Buttons that cover each other, are cut short or stand off the screen; an open sheet may cover what is under it. */
@@ -713,7 +713,7 @@ const CASES: Record<string, Case> = {
           if (width < 1000) {
             await press('Whole map');
             await t.run(announce);
-            await t.page.getByRole('button', { name: /^Supply drop in/ }).first().waitFor({ timeout: 3000 });
+            await t.page.getByRole('button', { name: /^Supply drop soon/ }).first().waitFor({ timeout: 3000 });
             await fits(`the whole map while riding, ${at}`);
             await t.shot(`ride-map-${at.replace(' ', '-')}`);
             await press('Close');

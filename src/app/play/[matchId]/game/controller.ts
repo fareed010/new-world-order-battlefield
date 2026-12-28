@@ -665,7 +665,8 @@ export interface HudSnapshot {
   /** `placed`: the alert has a spot on the map (jumpToAlert centres on it). */
   /** The alert Space goes to, if any: the others are gone to by a click. */
   spaceAlert: number | null;
-  alerts: { id: number; text: string; tone: AlertTone; placed: boolean }[];
+  /** `here`: its place is in view already. */
+  alerts: { id: number; text: string; tone: AlertTone; placed: boolean; here: boolean }[];
   /** Attack-move armed (G): the next left-click orders an attack-move. */
   attackMoveArmed: boolean;
   /** Ping armed (the Ping button, online): the next tap / left-click pings that spot. */
@@ -8002,8 +8003,16 @@ export class GameController {
       .sort((a, b) => rank(a.tone) - rank(b.tone) || b.atMs - a.atMs)
       .slice(0, HUD_ALERTS)
       .sort((a, b) => b.atMs - a.atMs)
-      .map((a) => ({ id: a.id, text: a.text, tone: a.tone, placed: a.tileX !== null && a.tileY !== null }));
+      .map((a) => ({ id: a.id, text: a.text, tone: a.tone, placed: a.tileX !== null && a.tileY !== null, here: a.tileX !== null && a.tileY !== null && this.looksAt(a.tileX, a.tileY) }));
     return stackAlerts(list);
+  }
+
+  /** From above, this tile is on the screen and under none of the rows of the HUD. */
+  private looksAt(x: number, y: number): boolean {
+    if (!this.views.commanding) return false;
+    const { x0, y0, x1, y1 } = clearRect(this.cam);
+    const p = gridToScreen(this.cam, x + 0.5, y + 0.5);
+    return p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1;
   }
 
   buildHudSnapshot(): HudSnapshot {

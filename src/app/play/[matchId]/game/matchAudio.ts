@@ -158,7 +158,8 @@ export type AlertKind =
   | 'enemy_structure_destroyed'
   | 'event_prize'
   | 'event_news';
-export type AlertTone = 'danger' | 'warn' | 'info';
+/** `good`: a fight that is being won. It comes from both sides of it (tellBothSides), never from one event. */
+export type AlertTone = 'danger' | 'warn' | 'info' | 'good';
 
 export interface MatchAlert {
   id: number;

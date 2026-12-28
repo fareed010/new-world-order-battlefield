@@ -28,7 +28,7 @@ export default function BuildSheet({
   hud: HudSnapshot;
   nextId: string | null;
   /** Why the last tap did nothing, or the newest alert. */
-  message: { text: string; tone: 'info' | 'warn' | 'danger' } | null;
+  message: Pick<HudSnapshot['alerts'][number], 'text' | 'tone'> | null;
   onTab: (tab: DeckTab) => void;
   onTool: (mode: 'repair' | 'sell') => void;
   onExplain: (text: string) => void;

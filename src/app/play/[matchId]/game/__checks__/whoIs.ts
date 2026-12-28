@@ -50,6 +50,9 @@ for (const kind of Object.keys(MAP_EVENTS) as MapEventKind[])
       check(!/\bAI\b|Bastion/.test(text), `${kind} ${what}: no call sign (${text})`);
       if (what !== 'over' || kind === 'satellite') check(text.startsWith(`${name} `), `${kind} ${what}: says ${name} (${text})`);
     }
+    // The label on the map counts down; a number in the notice would stand still beside it.
+    const call = mapEventLine({ tick: 0, eventId: 1, kind, what: 'announced', playerId: null, credits: 0, inPerson: false, x: 0, y: 0 }, 'me', said)?.text ?? '';
+    check(call.startsWith(`${MAP_EVENTS[kind].name} soon`) && !/\d/.test(call), `${kind}: the call to it holds a number that does not count (${call})`);
     const e: MapEvent = { id: 1, kind, x: 0, y: 0, announcedTick: 0, startTick: 0, endTick: 900, overTick: -1, crates: [], route: [], truckIds: [], trucksSent: 0, holderId: id, contested: false, progress: 0 };
     const { detail } = mapEventLabel(e, 10, 'me', said);
     check(!/\bAI\b|Bastion/.test(detail), `${kind}: the label has no call sign (${detail})`);

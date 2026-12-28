@@ -843,12 +843,12 @@ export function stackAlerts<T extends { tone: string; placed: boolean }>(alerts:
 }
 
 /**
- * The alert Space jumps to (polish loop 36): the HUD's first tappable chip, the one that reads
- * 'Click or Space: go there'. It used to be the newest placed alert in the whole log, which could be
+ * The alert Space jumps to (polish loop 36): the HUD's first chip that reads 'Go there', so none whose
+ * place is in view already. It used to be the newest placed alert in the whole log, which could be
  * one mergeCombatAlerts had hidden (Space went to the units' fight under a 'Base under attack' chip).
  */
-export function spaceAlertTarget<T extends { tone: string; placed: boolean }>(chips: readonly T[]): T | null {
-  return chips.find((a) => a.placed && a.tone !== 'info') ?? null;
+export function spaceAlertTarget<T extends { tone: string; placed: boolean; here?: boolean }>(chips: readonly T[]): T | null {
+  return chips.find((a) => a.placed && !a.here && a.tone !== 'info') ?? null;
 }
 
 /** Combat alerts, most urgent first: one chip stands for all of them (see mergeCombatAlerts). */
@@ -870,14 +870,20 @@ export function mergeCombatAlerts<T extends { kind: string }>(alerts: readonly T
   return alerts.filter((a) => a === best || !told(a));
 }
 
+/** A building brought down is worth this many units lost. */
+const BUILDING_WEIGHS = 2;
+
 /**
  * One line for both sides of a fight: a winning attack told only of '8 units lost', as its danger line stood before the news of
- * every building it brought down. `razed`: enemy buildings destroyed in the time the losses are counted over.
+ * every building it brought down. `razed`: enemy buildings destroyed in the time the losses are counted over. It is an alarm only
+ * while the losses weigh more.
  */
-export function tellBothSides<T extends { kind: string; count: number; text: string }>(alerts: readonly T[], razed: number): T[] {
+export function tellBothSides<T extends { kind: string; count: number; text: string; tone: string }>(alerts: readonly T[], razed: number): (T | (T & { tone: 'good' }))[] {
   if (razed <= 0 || !alerts.some((a) => a.kind === 'unit_lost')) return [...alerts];
-  const text = (lost: number) => `${razed} ${razed === 1 ? 'building' : 'buildings'} destroyed, ${lost} ${lost === 1 ? 'unit' : 'units'} lost`;
-  return alerts.filter((a) => a.kind !== 'enemy_structure_destroyed').map((a) => (a.kind === 'unit_lost' ? { ...a, text: text(a.count) } : a));
+  const text = (lost: number) => `${razed} ${razed === 1 ? 'building' : 'buildings'} down, ${lost} ${lost === 1 ? 'unit' : 'units'} lost`;
+  return alerts
+    .filter((a) => a.kind !== 'enemy_structure_destroyed')
+    .map((a) => (a.kind !== 'unit_lost' ? a : razed * BUILDING_WEIGHS < a.count ? { ...a, text: text(a.count) } : { ...a, text: text(a.count), tone: 'good' as const }));
 }
 
 /** Short building names that fit a 56 px support-power tile (the full name is in its tooltip / label). */

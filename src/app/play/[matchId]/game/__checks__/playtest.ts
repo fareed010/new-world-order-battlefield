@@ -397,6 +397,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     const chips = stackAlerts(mergeCombatAlerts(log).sort((x, y) => y.atMs - x.atMs));
     check(spaceAlertTarget(chips)?.id === 10, `alerts: Space goes to the shown 'Base under attack' chip (got ${spaceAlertTarget(chips)?.id})`);
     check(spaceAlertTarget([{ id: 1, tone: 'info', placed: true }]) === null, 'alerts: no tappable chip, Space falls back');
+    check(spaceAlertTarget([{ id: 1, tone: 'danger', placed: true, here: true }, { id: 2, tone: 'warn', placed: true, here: false }])?.id === 2, 'alerts: Space goes to a fight that is in view already, not to the one that reads Go there');
   }
   const withoutToast = stackAlerts(a.filter((x) => x.id !== 3));
   check(withoutToast.findIndex((x) => x.id === 2) === stackAlerts(a).findIndex((x) => x.id === 2), 'alerts: a toast expiring does not move the tappable chip');
@@ -1256,8 +1257,12 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     check(alertShown({ tone: 'danger', placed: true, atMs: 60_000, firstAtMs: 0 }, 61_000, true), 'alerts: the cap is for info chips only (a long fight keeps its losses chip)');
     const plural = (k: string, n: number) => (k === 'unit_lost' ? `${n} units lost` : null);
     // A won attack told of its losses alone: 'Enemy building destroyed' is plain info and stood behind them.
-    const fight = [{ kind: 'unit_lost', count: 8, text: '8 units lost' }, { kind: 'enemy_structure_destroyed', count: 1, text: 'Enemy Radar Dome destroyed' }, { kind: 'unit_ready', count: 1, text: 'Unit ready' }];
-    check(tellBothSides(fight, 4).map((a) => a.text).join() === '4 buildings destroyed, 8 units lost,Unit ready' && tellBothSides(fight.slice(1), 4).length === 2 && tellBothSides(fight.slice(0, 1), 0)[0].text === '8 units lost', `alerts: one line for both sides of a fight (${tellBothSides(fight, 4).map((a) => a.text).join()})`);
+    const fight = [{ kind: 'unit_lost', count: 8, text: '8 units lost', tone: 'danger' }, { kind: 'enemy_structure_destroyed', count: 1, text: 'Enemy Radar Dome destroyed', tone: 'info' }, { kind: 'unit_ready', count: 1, text: 'Unit ready', tone: 'info' }];
+    check(tellBothSides(fight, 4).map((a) => a.text).join() === '4 buildings down, 8 units lost,Unit ready' && tellBothSides(fight.slice(1), 4).length === 2 && tellBothSides(fight.slice(0, 1), 0)[0].text === '8 units lost', `alerts: one line for both sides of a fight (${tellBothSides(fight, 4).map((a) => a.text).join()})`);
+    // It is an alarm only while the losses weigh more: a won attack stood there as red as 'Base under attack'.
+    const balance = (razed: number, lost: number) => tellBothSides([{ ...fight[0], count: lost }], razed)[0];
+    check(balance(8, 1).tone === 'good' && balance(8, 1).text === '8 buildings down, 1 unit lost', `alerts: 8 buildings for 1 unit is good news (${balance(8, 1).tone}: ${balance(8, 1).text})`);
+    check(balance(1, 8).tone === 'danger' && balance(1, 1).tone === 'good' && balance(0, 1).tone === 'danger', `alerts: 8 units for 1 building is an alarm, one for one is not (${balance(1, 8).tone}, ${balance(1, 1).tone})`);
     const merged = collapseAlerts(
       [
         { id: 1, kind: 'unit_lost', count: 2, atMs: 1000, text: '2 units lost' },

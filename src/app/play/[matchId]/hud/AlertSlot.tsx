@@ -6,11 +6,11 @@ import type { BreakNotice } from '../game/diplomacy';
 import { Bar, BarButton } from './Message';
 import { Figure, HudLabel, KeyCap, clock } from './ui';
 
-const TONE = { danger: 'err', warn: 'warn', info: 'dim' } as const;
+const TONE = { danger: 'err', warn: 'warn', info: 'dim', good: 'main' } as const;
 
 /**
  * Attack warnings, top centre and always in the same place: the most urgent is large with its own
- * "Go there"; anything else waits in one line under it. An alliance breaking up holds the top line for
+ * "Go there", unless the view is there already; anything else waits in one line under it. An alliance breaking up holds the top line for
  * as long as its notice runs.
  */
 export default function AlertSlot({
@@ -60,10 +60,10 @@ export default function AlertSlot({
         </Bar>
       ))}
       {alerts.map((a, i) => {
-        const tone = TONE[a.tone === 'danger' || a.tone === 'warn' ? a.tone : 'info'];
-        const lead = i === 0 && !(compact && a.tone === 'info');
+        const tone = TONE[a.tone];
+        const lead = i === 0 && !(compact && (a.tone === 'info' || a.tone === 'good'));
         const wide = lead ? 'w-full' : '';
-        if (!a.placed || a.tone === 'info')
+        if (!a.placed || a.here || a.tone === 'info')
           return (
             <Bar key={a.id} tone={tone} lead={lead} className={wide}>
               {a.text}
