@@ -5,7 +5,8 @@
  */
 
 import { ARMIES, type Army } from '../armies';
-import { attackHelicopter, talonVtol } from './aircraft';
+import { talonVtol } from './aircraft';
+import { apache, ka52, toufan, wildcat, z10 } from './helicopters';
 import { engineer, highlandRanger, jadeGuard, rifleman, rocketTrooper } from './infantry';
 import { destroyer, gunboat, hoverTransport, riverMonitor } from './naval';
 import { alike, type ByArmy, type UnitModel } from './model';
@@ -32,7 +33,7 @@ export const MODELS: Readonly<Record<string, ByArmy>> = {
   dingo_raider: alike(dingoRaider),
   volna_battery: alike(volnaBattery),
   zagros_battery: alike(zagrosBattery),
-  attack_helicopter: alike(attackHelicopter),
+  attack_helicopter: { usa: apache, united_kingdom: wildcat, russia: ka52, china: z10, iran: toufan },
   talon_vtol: alike(talonVtol),
   raijin_walker: alike(raijinWalker),
   harvester: fitted(harvester, HAULER),

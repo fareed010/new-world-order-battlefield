@@ -12,8 +12,12 @@ import { drawnAt, type DrawsUnits, type OwnedUnit } from '../../drawnAt';
 import { Pilot, type Vec3 } from '../../../game/pilot';
 import { BattleView } from '../../BattleView';
 import type { Frame, ModuleContext, UnitPose } from '../../contract';
+import { ARMIES, type Army } from '../armies';
 import { BERTH_REACH } from '../landing';
 import { Units } from '../index';
+import { buildModel } from '../batch';
+import { FINISH, PART } from '../kit';
+import { modelFor } from '../models';
 
 const DT = 1 / 60;
 const S = SUBTILES_PER_TILE;
@@ -50,7 +54,7 @@ interface Seen {
   off: number;
 }
 
-export function watch(typeId: string, count: number, fights: boolean, foe: boolean): Seen {
+export function watch(typeId: string, count: number, fights: boolean, foe: boolean, army: Army = 'usa'): Seen {
   const ctx = { terrain, modules: {}, state: { players: [] }, env: { daylight: 1 }, quality: 'low', camera: new PerspectiveCamera(), veils: [] } as unknown as ModuleContext;
   // The models are built on the spot here; a worker that never answers keeps the module from trying.
   (globalThis as { Worker?: unknown }).Worker ??= class { postMessage(): void {} terminate(): void {} };
@@ -66,7 +70,7 @@ export function watch(typeId: string, count: number, fights: boolean, foe: boole
   camera.updateMatrixWorld();
   const frame = {
     dt: DT, alpha: 0, nowMs: 0, drive: null, reducedMotion: false, state: { tick: 0 }, units: list, viewH: 900, dpr: 1, camera, view: { mode: 'command', followId: null, focusX: 0, focusZ: 0 },
-    structures: [], fx: { shots: [], deaths: [] }, sees: () => true, relationOf: () => (foe ? 'enemy' : 'self'), colorOf: () => '#ffffff', sim: { getEntity: () => target, findPlayer: () => undefined, getUnitDef: () => undefined },
+    structures: [], fx: { shots: [], deaths: [] }, sees: () => true, relationOf: () => (foe ? 'enemy' : 'self'), colorOf: () => '#ffffff', sim: { getEntity: () => target, findPlayer: () => ({ countryId: army }), getUnitDef: () => undefined },
   };
   const [px, zoom] = [60, 1];
   const pitch = commandPitch(zoom);
@@ -117,8 +121,49 @@ export function watch(typeId: string, count: number, fights: boolean, foe: boole
   return { ...out, clicked: out.clicked / n, met: out.met / n, pace: out.pace / n };
 }
 
-/** Idle helicopters by their airfield: down on the ground with still rotors and room between them, up on orders, by the way they are drawn. */
-function checkLanding(): void {
+/** Metres a wheel or a skid may stand above the ground or reach into it. */
+const FEET = 0.08;
+
+/**
+ * What turns on an army's helicopter, and what it stands on. Each has a rotor of its own beat; the count of turns starts over
+ * after sixty (rig.ts), so that a speed that is no sixtieth would make the blades jump. Returns the reach of its blades in tiles.
+ */
+function checkMachine(army: Army, beats: Map<number, Army>): number {
+  const m = modelFor('attack_helicopter', army)!;
+  const g = buildModel(m, 1);
+  const { position, aInfo, aRig } = g.attributes;
+  const speeds = new Set<number>();
+  let tail = false;
+  let reach = 0;
+  const [noseUp, lower] = m.parked ?? [0, 0];
+  const lowest = { front: Infinity, back: Infinity };
+  for (let i = 0; i < position.count; i++) {
+    const part = aInfo.getX(i);
+    const [x, y, z] = [position.getX(i), position.getY(i), position.getZ(i)];
+    if (part === PART.rotorTail) tail = true;
+    else if (part === PART.rotorMain) {
+      speeds.add(Math.round(aRig.getW(i) * 6000) / 6000);
+      if (aInfo.getY(i) !== FINISH.blur) reach = Math.max(reach, Math.hypot(x - aRig.getX(i), z - aRig.getZ(i)));
+    } else {
+      const end = x > 0.6 ? 'front' : 'back';
+      lowest[end] = Math.min(lowest[end], x * Math.sin(noseUp) + y * Math.cos(noseUp) - lower);
+    }
+  }
+  g.dispose();
+  for (const [end, y] of Object.entries(lowest)) assert.ok(Math.abs(y) < FEET, `${army}: on the ground the ${end} of its helicopter is ${y.toFixed(2)} m off it: see \`parked\` in models/helicopters.ts`);
+  const turns = [...speeds];
+  assert.ok(turns.every((s) => Math.abs(s * 60 - Math.round(s * 60)) < 1e-3), `${army}: a rotor that turns ${turns.join(' and ')} times as fast jumps every ten seconds: use whole sixtieths`);
+  // Two rotors on one mast hold each other straight; one alone needs another at the tail.
+  if (turns.length === 1) assert.ok(tail, `${army}: one rotor and none at the tail`);
+  else assert.ok(turns.length === 2 && Math.abs(turns[0] + turns[1]) < 1e-3 && !tail, `${army}: two rotors turn against each other, with none at the tail`);
+  const beat = Math.max(...turns);
+  assert.ok(!beats.has(beat), `the rotors of ${army} and ${beats.get(beat)} turn alike`);
+  beats.set(beat, army);
+  return reach * m.scale;
+}
+
+/** Idle helicopters by their airfield: down on the ground with still rotors and room between them, up on orders, by the way they are drawn. `reach`: of their blades. */
+function checkLanding(army: Army, reach: number): void {
   const width = 40;
   // A gentle slope, water to the south and a building on their station.
   const heightAt = (x: number, z: number) => (z > 14 ? -2 : x * 0.05);
@@ -140,7 +185,7 @@ function checkLanding(): void {
   const camera = new PerspectiveCamera();
   const frame = {
     dt: DT, alpha: 0, nowMs: 0, drive: null as unknown, reducedMotion: false, state: { tick: 0, width, height: width, tiles: new Uint8Array(width * width), structureGrid }, units: all, structures: [airfield], viewH: 900, dpr: 1, camera, view: { mode: 'command', followId: null, focusX: 0, focusZ: 0 },
-    fx: { shots: [], deaths: [] }, sees: () => true, seesPoint: () => true, relationOf: () => 'self', colorOf: () => '#ffffff', sim: { getEntity: (id: number) => all.find((e) => e.id === id), findPlayer: () => undefined, getUnitDef: () => ({ producedBy: 'airfield' }) },
+    fx: { shots: [], deaths: [] }, sees: () => true, seesPoint: () => true, relationOf: () => 'self', colorOf: () => '#ffffff', sim: { getEntity: (id: number) => all.find((e) => e.id === id), findPlayer: () => ({ countryId: army }), getUnitDef: () => ({ producedBy: 'airfield' }) },
   };
   const view = viewOf(units, heightAt);
   const place = { x: 0, y: 0, up: 0 };
@@ -184,7 +229,7 @@ function checkLanding(): void {
     assert.ok(seen.x > box.x && seen.x < box.x + box.w && seen.y > box.y && seen.y < box.y + box.h, `a click on parked helicopter ${e.id} misses it`);
     assert.ok(Math.hypot(ring.x - toScreen(p.x, p.y).x, ring.y - toScreen(p.x, p.y).y) < 1, `the ring of parked helicopter ${e.id} lies beside it`);
     assert.ok(Math.abs(aimedAt(view, e).y - heightAt(p.x, p.y) - 0.15) < 0.03, 'a gun aims over a parked helicopter');
-    for (const o of near) if (o.id < e.id) assert.ok(Math.hypot(p.x - at(o).x, p.y - at(o).y) > 1.12, `the rotors of parked helicopters ${o.id} and ${e.id} meet`);
+    for (const o of near) if (o.id < e.id) assert.ok(Math.hypot(p.x - at(o).x, p.y - at(o).y) > reach * 2, `${army}: the rotors of parked helicopters ${o.id} and ${e.id} meet: see CLEAR in landing.ts`);
   }
   assert.ok(at(away).up > 1.2, 'a helicopter far from any airfield of its own landed');
 
@@ -219,17 +264,22 @@ function checkLanding(): void {
 }
 
 export function checkFlight(): void {
-  for (const type of ['attack_helicopter', 'talon_vtol'])
-    for (const [count, fights] of [[1, false], [1, true], [4, false], [4, true]] as const)
-      for (const foe of [false, true]) {
-        const s = watch(type, count, fights, foe);
-        const name = `${count} ${foe ? 'enemy' : 'own'} ${type} ${fights ? 'fighting' : 'waiting'}`;
-        if (process.env.VERBOSE) console.log(name.padEnd(44), Object.entries(s).map(([k, v]) => `${k} ${v.toFixed(2)}`).join('  '));
-        assert.ok(s.clicked > 0.97, `${name}: a click on the drawn body misses it in ${((1 - s.clicked) * 100).toFixed(0)}% of frames: see unitAt in BattleView.ts and unitOnScreen in renderer.ts`);
-        assert.ok(s.met > 0.97, `${name}: a driver's gun on the drawn body misses it in ${((1 - s.met) * 100).toFixed(0)}% of frames`);
-        assert.ok(s.apart > 0.15, `${name}: two fly through each other (${s.apart.toFixed(2)} tiles apart in height): see LAYERS in flight.ts`);
-        assert.ok(s.pace > (type === 'talon_vtol' ? 0.6 : 0.03), `${name}: hangs still (${s.pace.toFixed(2)} tiles a second)`);
-        assert.ok(s.off < 45, `${name}: fires ${s.off.toFixed(0)} degrees off its nose`);
-      }
-  checkLanding();
+  for (const army of ARMIES)
+    for (const type of army === 'usa' ? ['attack_helicopter', 'talon_vtol'] : ['attack_helicopter'])
+      for (const [count, fights] of [[1, false], [1, true], [4, false], [4, true]] as const)
+        for (const foe of [false, true]) {
+          // How a flight behaves is the same for all; what differs is the size of the machine that must be hit and passed.
+          if (army !== 'usa' && (count === 1 || foe !== fights)) continue;
+          const s = watch(type, count, fights, foe, army);
+          const name = `${count} ${foe ? 'enemy' : 'own'} ${type}@${army} ${fights ? 'fighting' : 'waiting'}`;
+          if (process.env.VERBOSE) console.log(name.padEnd(44), Object.entries(s).map(([k, v]) => `${k} ${v.toFixed(2)}`).join('  '));
+          assert.ok(s.clicked > 0.97, `${name}: a click on the drawn body misses it in ${((1 - s.clicked) * 100).toFixed(0)}% of frames: see unitAt in BattleView.ts and unitOnScreen in renderer.ts`);
+          assert.ok(s.met > 0.97, `${name}: a driver's gun on the drawn body misses it in ${((1 - s.met) * 100).toFixed(0)}% of frames`);
+          assert.ok(s.apart > 0.15, `${name}: two fly through each other (${s.apart.toFixed(2)} tiles apart in height): see LAYERS in flight.ts`);
+          assert.ok(s.pace > (type === 'talon_vtol' ? 0.6 : 0.03), `${name}: hangs still (${s.pace.toFixed(2)} tiles a second)`);
+          assert.ok(s.off < 45, `${name}: fires ${s.off.toFixed(0)} degrees off its nose`);
+        }
+  const beats = new Map<number, Army>();
+  for (const army of ARMIES) checkLanding(army, checkMachine(army, beats));
+  console.log(`flight: helicopters of ${ARMIES.length} armies fly, land and lift off; rotors turn at ${[...beats].map(([s, a]) => `${a} ${s}`).join(', ')}`);
 }

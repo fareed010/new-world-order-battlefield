@@ -20,6 +20,7 @@ import { checkFlight } from './flight';
 import { checkFormation } from './formation';
 import { kindsOf } from './kinds';
 import { checkFooting, checkMotion } from './motion';
+import { checkOutlines } from './outlines';
 import { checkRider } from './rider';
 import { checkSightline } from './sightline';
 import { checkStance } from './stance';
@@ -174,6 +175,7 @@ for (const [id, unit] of types) {
   }
   for (const shape of shapesOf(id)) checkShape(shape, modelOf(shape));
 }
+checkOutlines();
 checkFlight();
 checkCrowd();
 checkFleet();
