@@ -131,7 +131,7 @@ export function Incoming({ crisis, most, watching = null, onGo, onAim }: { crisi
         return (
           <li key={`f${f.id}`}>
             <button type="button" onClick={() => onGo(f.at)} aria-keyshortcuts={f.watch ? 'Space' : undefined} className={ROW} style={edge(`var(--${tone})`)}>
-              <span className="min-w-0 flex-1 truncate short:line-clamp-2 short:whitespace-normal">
+              <span className="min-w-0 flex-1 truncate short:line-clamp-2 short:whitespace-normal max-sm:line-clamp-2 max-sm:whitespace-normal">
                 <HudLabel tone={tone} className="mr-2">
                   {f.what}
                 </HudLabel>

@@ -64,7 +64,7 @@ import CrisisTop, { Asked, Incoming, WarBanner } from './hud/crisis/CrisisTop';
 import SidePanel from './hud/crisis/SidePanel';
 import CrisisReport from './hud/crisis/CrisisReport';
 import TouchDrive from './hud/TouchDrive';
-import ViewSwitch from './hud/ViewSwitch';
+import ViewSwitch, { ViewFold } from './hud/ViewSwitch';
 import { INK } from './game/hudInk';
 import { Bar, BarButton, Message } from './hud/Message';
 import { Figure, HudButton, HudLabel, HudNote, KeyCap, Meter, OnGamepad } from './hud/ui';
@@ -76,7 +76,7 @@ import { useBattleWorld } from './useBattleWorld';
 import { useEarthLanding } from './useEarthLanding';
 import type { Insets } from './game/iso';
 import { breakNotices, pendingOffers } from './game/diplomacy';
-import { CHAIR_COLUMN_W, CHAIR_DECK_H, CHAIR_TABS_H, HUD_GAP, HUD_INSETS, HUD_SCALE, HUGE_QUERY, LARGE_QUERY, NARROW_QUERY, PHONE_CRISIS_INSETS, PHONE_CRISIS_SIDEWAYS_INSETS, PHONE_INSETS, PHONE_SIDEWAYS_INSETS, STACK_QUERY, TIGHT_QUERY } from './hud/hudLayout';
+import { CHAIR_COLUMN_W, CHAIR_DECK_H, CHAIR_DECK_PHONE_H, CHAIR_TABS_H, HUD_GAP, HUD_INSETS, HUD_SCALE, HUGE_QUERY, LARGE_QUERY, NARROW_QUERY, PHONE_CRISIS_INSETS, PHONE_CRISIS_SIDEWAYS_INSETS, PHONE_INSETS, PHONE_SIDEWAYS_INSETS, STACK_QUERY, TIGHT_QUERY } from './hud/hudLayout';
 import { useDiplomacyToasts } from './useDiplomacyToasts';
 import { useMedia } from './useMedia';
 import { useReducedMotion } from '@/app/shell/useReducedMotion';
@@ -168,6 +168,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const wideCabinet = narrow && sideways && hud.crisis?.panel?.kind === 'cabinet';
   /** World Crisis on a phone on its side: the cards stand at the left of the map. */
   const cardsAside = narrow && sideways && config.theatre !== undefined;
+  /** World Crisis on an upright phone: one row between the map and the cards holds a line of talk and the button of the views. */
+  const oneRow = narrow && !sideways && config.theatre !== undefined;
   const [mapOpen, setMapOpen] = useState(false);
   const [touchTipClosed, setTouchTipClosed] = useState(false);
   // Browser Back during a running online match asks first (history guard below).
@@ -200,15 +202,14 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     ctrl.setRideScale(rideScale);
   }, [ctrl, rideScale]);
   /** World Crisis: what is reserved for the cards of the chair; it grows with them and begins anew with another number of chairs. */
-  const [deck, setDeck] = useState({ chairs: 1, px: CHAIR_DECK_H });
+  const [deck, setDeck] = useState({ chairs: 1, narrow, px: 0 });
   const deckTall = useCallback((px: number, chairs: number) => {
-    setDeck((d) => {
-      const least = d.chairs === chairs ? d.px : CHAIR_DECK_H + (chairs > 1 ? CHAIR_TABS_H : 0);
-      return d.chairs === chairs && px <= least ? d : { chairs, px: Math.max(least, px) };
-    });
-  }, []);
-  const wideInsets = useMemo(() => ({ ...HUD_INSETS, top: HUD_INSETS.top * scale, bottom: (config.theatre === undefined ? HUD_INSETS.bottom : deck.px + 2 * HUD_GAP) * scale }), [scale, config.theatre, deck.px]);
-  const restInsets = !narrow ? wideInsets : config.theatre !== undefined ? (sideways ? PHONE_CRISIS_SIDEWAYS_INSETS : PHONE_CRISIS_INSETS) : sideways ? PHONE_SIDEWAYS_INSETS : PHONE_INSETS;
+    setDeck((d) => (d.chairs === chairs && d.narrow === narrow && px <= d.px ? d : { chairs, narrow, px }));
+  }, [narrow]);
+  const deckPx = Math.max(deck.narrow === narrow ? deck.px : 0, (narrow ? CHAIR_DECK_PHONE_H : CHAIR_DECK_H) + (deck.chairs > 1 ? CHAIR_TABS_H : 0));
+  const wideInsets = useMemo(() => ({ ...HUD_INSETS, top: HUD_INSETS.top * scale, bottom: (config.theatre === undefined ? HUD_INSETS.bottom : deckPx + 2 * HUD_GAP) * scale }), [scale, config.theatre, deckPx]);
+  const uprightInsets = useMemo(() => ({ ...PHONE_CRISIS_INSETS, bottom: PHONE_CRISIS_INSETS.bottom + deckPx }), [deckPx]);
+  const restInsets = !narrow ? wideInsets : config.theatre !== undefined ? (sideways ? PHONE_CRISIS_SIDEWAYS_INSETS : uprightInsets) : sideways ? PHONE_SIDEWAYS_INSETS : PHONE_INSETS;
   // Before attach, so the first frame already centres the base in the part of the view the HUD leaves clear.
   useEffect(() => {
     ctrl.setInsets(restInsets);
@@ -1179,6 +1180,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   /** On an upright phone the whole map, the build cards and the choice after a loss stand where the button does. */
   const seatMenu = touch && riding && !finished && !(narrow && !sideways && (hud.view?.wholeMap || hud.deck.armed || hud.view?.fallen));
   /** On a unit or over the globe: the notices are RideHud's to show. */
+  const viewsInRow = oneRow && !hudFolded && !finished;
   const rideHudUp = hudFolded && !finished && !hud.view?.opening && !hud.localDefeated && !connectionLost && !forfeit && !backConfirmShown;
 
   const allianceActions: AllianceActions = {
@@ -1256,9 +1258,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           space={graphicsChoice !== '2d'}
           doing={restoring ? 'Graphics were reset, restoring 3D…' : undefined}
         />
-        {hud.view && !hud.view.opening && (finished ? dismissedResults : !hud.localDefeated) && !connectionLost && !forfeit && !backConfirmShown && !(narrow && (mapOpen || sheetOpen || hud.talkOpen || hud.crisis?.panel) && !riding && !hudFolded) && (
+        {hud.view && !hud.view.opening && (finished ? dismissedResults : !hud.localDefeated) && !connectionLost && !forfeit && !backConfirmShown && !(narrow && (mapOpen || sheetOpen || hud.talkOpen || hud.crisis?.panel) && !riding && !hudFolded) && !viewsInRow && (
           // On a phone the open map and the build cards stand where these buttons do, and a chair's cards (300 px) under them.
-          <div inert={hud.controlsOpen} style={{ zoom: narrow ? 1 : riding ? rideScale : scale }} className={`absolute z-[6] ${narrow ? (riding ? 'right-2 top-2 z-20' : `right-2 -translate-y-1/2 short:top-[42%] ${crisis ? 'top-[min(50%,calc(100%-408px))]' : 'top-1/2'}`) : riding ? 'right-3 top-3' : tight ? 'left-[max(50%,620px)] top-3 -translate-x-1/2 max-[1159px]:z-[4] max-[1159px]:left-auto max-[1159px]:right-3 max-[1159px]:top-[68px] max-[1159px]:translate-x-0' : 'left-[max(50%,696px)] top-3 -translate-x-1/2'}`}>
+          <div inert={hud.controlsOpen} style={{ zoom: narrow ? 1 : riding ? rideScale : scale }} className={`absolute z-[6] ${narrow ? (riding ? 'right-2 top-2 z-20' : 'right-2 top-1/2 -translate-y-1/2 short:top-[42%]') : riding ? 'right-3 top-3' : tight ? 'left-[max(50%,620px)] top-3 -translate-x-1/2 max-[1159px]:z-[4] max-[1159px]:left-auto max-[1159px]:right-3 max-[1159px]:top-[68px] max-[1159px]:translate-x-0' : 'left-[max(50%,696px)] top-3 -translate-x-1/2'}`}>
             <ViewSwitch crisis={crisis} view={hud.view} views={ctrl.views} compact={narrow || tight || (touch && riding)} column={narrow && !riding} watching={finished} menuOpen={hud.menuOpen} onMenu={seatMenu ? () => ctrl.toggleMenu() : undefined} onPause={riding && !narrow && hud.canPause && !hud.paused ? () => ctrl.togglePause() : undefined} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
           </div>
         )}
@@ -1432,10 +1434,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           <div className={`mt-auto flex w-full flex-col items-start gap-2 ${crisis ? 'short:gap-1' : ''}`} onPointerUp={refocusBattlefield}>
             {/* Polish loop 53 (390x844): the floating chat input covered the touch buttons and powers; it
                 sits in this column, above everything else in it. */}
-            {hud.crisis && ctrl.crisis && !finished && !(narrow && (hud.crisis.panel || hud.talkOpen || hud.watching)) && (
-              // Clear of the buttons of the views on the right.
-              <div className={`flex w-full ${narrow ? 'pr-[68px]' : ''} ${cardsAside ? (hud.crisis.held.length > 1 ? 'hidden' : '[@media(max-height:407px)]:group-has-[ul]/column:hidden') : ''}`} style={cardsAside ? { maxWidth: CHAIR_COLUMN_W, paddingRight: 0 } : undefined}>
-              <CrisisTalk crisis={hud.crisis} desk={ctrl.crisis} online={!isSkirmish} more={chatOpen} brief={hud.crisis.panel !== null} roomy={cardsAside} touch={touch} onGo={goToTile} onTalk={() => ctrl.setTalk(!hud.talkOpen)} />
+            {hud.crisis && ctrl.crisis && !finished && !(narrow && (hud.crisis.panel || hud.talkOpen || (hud.watching && !oneRow))) && (
+              <div className={`flex w-full ${oneRow ? 'items-end justify-end gap-1' : narrow ? 'pr-[68px]' : ''} ${cardsAside ? (hud.crisis.held.length > 1 ? 'hidden' : '[@media(max-height:407px)]:group-has-[ul]/column:hidden') : ''}`} style={cardsAside ? { maxWidth: CHAIR_COLUMN_W, paddingRight: 0 } : undefined}>
+              {!(oneRow && hud.watching) && <CrisisTalk crisis={hud.crisis} desk={ctrl.crisis} online={!isSkirmish} more={chatOpen} brief={hud.crisis.panel !== null} single={oneRow} roomy={cardsAside} touch={touch} onGo={goToTile} onTalk={() => ctrl.setTalk(!hud.talkOpen)} />}
+              {viewsInRow && hud.view && !mapOpen && <ViewFold crisis view={hud.view} views={ctrl.views} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />}
               </div>
             )}
             {narrow && talkBoard}
@@ -1472,7 +1474,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               <div className={`flex w-full flex-col gap-1.5 ${sheetOpen ? 'invisible short:visible' : ''}`}>
                 {hud.crisis && ctrl.crisis && !hud.talkOpen && !hud.placing && !wideCabinet && (
                   <div data-keep style={cardsAside ? { width: CHAIR_COLUMN_W } : undefined}>
-                    <ChairDeck crisis={hud.crisis} desk={ctrl.crisis} touch={touch} narrow aside={cardsAside} folded={hud.watching !== null || hud.crisis.panel?.kind === 'cabinet'} onChange={ctrl.refreshHud} />
+                    <ChairDeck crisis={hud.crisis} desk={ctrl.crisis} touch={touch} narrow aside={cardsAside} folded={hud.watching !== null || hud.crisis.panel?.kind === 'cabinet'} onTall={oneRow ? deckTall : undefined} onChange={ctrl.refreshHud} />
                   </div>
                 )}
                 <PhoneDock

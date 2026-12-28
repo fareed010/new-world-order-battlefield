@@ -13,6 +13,7 @@
  *          and the arrow keys reach every row of the menu and of the sound settings in it, all of them on the screen
  *   seat   the thumbs on a unit, phones and tablets: orders and build cards by finger, Fire that aims, the menu, and no button on the fight, the unit's plate or the round map
  *   crisis a phone on its side in a World Crisis: every base, army and lane is seen beside the panels and a finger takes it, and while a place is chosen every button is on the screen and 60 % of the picture is free
+ *   upright a phone held upright in a World Crisis: the sea the war is fought over is free of the HUD in three chairs, and the button of the views opens them
  *   panels a small desktop in a World Crisis: every list shows at least five rows under its heading, no name of the map is under a plate, and the map keeps clear of the deck and stands still while a weapon is chosen
  *   plates an ordinary battle with two enemy superweapons, an army followed and the build cards open: every plate over the battlefield is known to the words on the map
  *   kinds  nine kinds of units selected: each has its tile and a press on it keeps that kind; a mobile yard and a loaded transport, whose six buttons are read whole
@@ -313,6 +314,20 @@ function warHidden(): { marks: number; hidden: string[]; missed: number } {
       if (!at || Math.hypot(at.x - m.tileX, at.y - m.tileY) > 1) missed++;
     }
   return { marks: marks.length, hidden, missed };
+}
+/** What of the sea is under a plate of the HUD: the lanes and every place where ships lie. */
+function seaHidden(): string[] {
+  const g = (window as { __game?: GameController }).__game;
+  const globe = (g?.views as unknown as { battle?: { world: { modules: { globe: { projector: { tile(x: number, y: number, up: number, out: object): void }; war: { spot: { x: number; y: number } } } } } } } | undefined)?.battle?.world.modules.globe;
+  const def = g?.sim.theatreView(g.localNationId)?.def;
+  if (!def || !globe) return ['the map'];
+  const plates = [...document.querySelectorAll('[data-keep]')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+  const { spot } = globe.war;
+  return [...def.lanes, ...def.sites.filter((s) => s.typeId === 'fleet_anchorage' || s.typeId === 'naval_base')].flatMap((p) => {
+    globe.projector.tile(p.x + 0.5, p.y + 0.5, 0, spot);
+    const off = spot.x < 4 || spot.x > innerWidth - 4 || plates.some((r) => spot.x > r.left - 8 && spot.x < r.right + 8 && spot.y > r.top - 8 && spot.y < r.bottom + 8);
+    return off ? [`${p.name} at ${Math.round(spot.x)}, ${Math.round(spot.y)}`] : [];
+  });
 }
 /** Plates of the HUD that the names of the map do not know of: they would be written under them. */
 function unkept(): string[] {
@@ -1020,6 +1035,52 @@ const CASES: Record<string, Case> = {
           const { hidden } = (await t.run(warHidden)) as ReturnType<typeof warHidden>;
           check(!hidden.length, `three chairs, ${width}x${height}: under a panel or off the screen: ${hidden.join('; ')}`);
           await t.shot(`${name}-tabs-${width}`);
+        }
+      }
+    },
+  },
+  upright: {
+    graphics: 'low',
+    touch: true,
+    async play(t) {
+      await t.page.addInitScript(`{ const chair = new URLSearchParams(location.search).get('chair'); if (chair) localStorage.setItem('rts.crisis', JSON.stringify({ theatre: 'gulf', side: 0, chair: Number(chair) })); }`);
+      for (const [name, chair] of [['air', CHAIR_AIR], ['navy', CHAIR_NAVY], ['finance', CHAIR_FINANCE]] as const) {
+        await t.page.setViewportSize({ width: 390, height: 844 });
+        await t.page.goto(`${ORIGIN}/?chair=${chair}#crisis`, { waitUntil: 'domcontentloaded' });
+        const play = t.page.getByRole('button', { name: /^Play(?! with)/ });
+        await play.waitFor({ timeout: 60_000 });
+        await sleep(800);
+        await play.click();
+        await t.until('the war', (s) => s.drawing && s.tick > 20 && !s.opening, 90_000);
+        for (const [width, height] of [[390, 844], [360, 740]] as const) {
+          await t.page.setViewportSize({ width, height });
+          await sleep(1500);
+          const at = `${name} chair, ${width}x${height}`;
+          for (const [what, text, wait] of [['start', null, false], ...STEPS.filter(([what]) => what === 'long' || what === 'wait')] as const) {
+            await t.run(setStep, text, wait);
+            await sleep(700);
+            const hidden = (await t.run(seaHidden)) as string[];
+            said(`upright: ${at}, ${what}: ${hidden.length} places of the sea are under the HUD`);
+            await t.shot(`${name}-${what}-${width}`);
+            check(!hidden.length, `${at}, ${what}: under the HUD: ${hidden.join('; ')}`);
+            const wrong = (await t.run(misfits)) as string[];
+            check(!wrong.length, `${at}, ${what}: ${wrong.join('; ')}`);
+          }
+          await t.run(setStep, null, false);
+          const view = t.page.getByRole('button', { name: 'View', exact: true });
+          await view.click();
+          await sleep(300);
+          const open = (await t.run(misfits)) as string[];
+          check(!open.length, `${at}, the views open: ${open.join('; ')}`);
+          await t.shot(`${name}-views-${width}`);
+          await t.page.getByRole('button', { name: 'Command', exact: true }).click();
+          await sleep(300);
+          check(await t.page.getByRole('button', { name: 'Command', exact: true }).isHidden(), `${at}: the views stay open after the choice`);
+          // The camera is on its way down.
+          await sleep(3000);
+          await view.click();
+          await t.page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Map', exact: true }).click();
+          await sleep(3000);
         }
       }
     },

@@ -12,7 +12,7 @@ import NationEmblem from '@/app/components/NationEmblem';
 import type { CrisisDesk, CrisisHud } from '../../game/theatre/desk';
 import { talkLines, type TalkLine } from './talkLines';
 import { WHEEL_PHRASES } from '../../game/theatre/words';
-import { HudButton, HudFact, HudLabel, KeyCap, POPOVER } from '../ui';
+import { HudButton, HudFact, HudLabel, HudNote, KeyCap, POPOVER } from '../ui';
 
 const channelWord = (c: ChatChannel | undefined): string | null => (c === undefined || c === 'all' ? 'To all' : c === 'presidents' ? 'Presidents' : typeof c === 'object' && 'chair' in c ? `To ${CHAIR_SHORT[c.chair]}` : null);
 
@@ -32,7 +32,7 @@ interface Said extends TalkLine {
 const UNDO_MS = 6000;
 
 /** The talk of the own side: the last two lines are always up, whoever said them: a person, a bot, or the war itself. A question and its answer stay together for a moment. */
-export default function CrisisTalk({ crisis, desk, online, more, brief, roomy = false, touch, onGo, onTalk }: { crisis: CrisisHud; desk: CrisisDesk; online: boolean; more: boolean; /** One line: a list needs the room. */ brief: boolean; /** In a narrow column a line may take two rows on a low screen too. */ roomy?: boolean; touch: boolean; onGo: (at: { x: number; y: number }) => void; onTalk: () => void }) {
+export default function CrisisTalk({ crisis, desk, online, more, brief, single = false, roomy = false, touch, onGo, onTalk }: { crisis: CrisisHud; desk: CrisisDesk; online: boolean; more: boolean; /** One line: a list needs the room. */ brief: boolean; /** One line of talk, or what the chair is for, and nothing over it: the map is right above. */ single?: boolean; /** In a narrow column a line may take two rows on a low screen too. */ roomy?: boolean; touch: boolean; onGo: (at: { x: number; y: number }) => void; onTalk: () => void }) {
   const relay = useSyncExternalStore(relayStore.subscribe, relayStore.getSnapshot, relayStore.getServerSnapshot);
   /** The name that was pressed; once he is muted, until when that can be taken back here. */
   const [asked, setPicked] = useState<{ name: string; id: string; doneUntilMs: number | null } | null>(null);
@@ -52,7 +52,13 @@ export default function CrisisTalk({ crisis, desk, online, more, brief, roomy = 
   // The HUD is drawn again four times a second: that is its clock.
   const said = talkLines(lines, crisis.nowMs, more ? 6 : brief ? 1 : 2);
   // One line on a phone held sideways: the word of a person before that of a bot.
-  const single = said.findLast((l) => l.person) ?? said.at(-1);
+  const word = said.findLast((l) => l.person) ?? said.at(-1);
+  if (single && crisis.job && !word?.person)
+    return (
+      <HudNote role="status" tone="main" className="min-w-0 flex-1">
+        {crisis.job}
+      </HudNote>
+    );
   return (
     <div className="flex w-full min-w-0 max-w-[28rem] flex-col items-start gap-1">
       {picked && (
@@ -72,24 +78,25 @@ export default function CrisisTalk({ crisis, desk, online, more, brief, roomy = 
       <div className="flex w-full min-w-0 items-end gap-1.5">
       {!touch && <HudButton icon="chat" iconOnly label="Talk to your side" k="I" title="Phrases and marks (I)" className="h-9 shrink-0" onClick={onTalk} />}
       <ol role="log" aria-live="polite" aria-label="Talk of your side" className="flex min-w-0 flex-1 flex-col gap-0.5 short:[&>li:not([data-single])]:hidden">
-        {said.map((l) => (
-          <li key={l.key} data-keep data-single={l === single || undefined} className={`relative w-fit max-w-full bg-[var(--plate)] px-2.5 py-1 text-left text-[14px] leading-snug [overflow-wrap:anywhere] ${l.at ? 'pointer-coarse:grid pointer-coarse:min-h-9 pointer-coarse:content-center' : ''} ${l.who ? 'text-[var(--text-strong)]' : 'text-[var(--cta)]'}`}>
-            <div className={`line-clamp-2 ${roomy ? '' : 'short:line-clamp-1'}`}>
-            {l.channel && <HudFact tone="main">{l.channel} </HudFact>}
+        {(single && !more ? said.filter((l) => l === word) : said).map((l) => (
+          <li key={l.key} data-keep data-single={l === word || undefined} className={`relative w-fit max-w-full bg-[var(--plate)] px-2.5 text-left text-[14px] leading-snug [overflow-wrap:anywhere] ${single ? 'py-0.5' : 'py-1'} ${l.at ? 'pointer-coarse:grid pointer-coarse:min-h-9 pointer-coarse:content-center' : ''} ${l.who ? 'text-[var(--text-strong)]' : 'text-[var(--cta)]'}`}>
+            {/* A button in the text begins a line of its own: in the one row the name stands beside it, and two lines are all. */}
+            <div className={single ? 'flex items-baseline gap-1' : `line-clamp-2 ${roomy ? '' : 'short:line-clamp-1'}`}>
+            {l.channel && <HudFact tone="main" className="shrink-0">{l.channel} </HudFact>}
             {l.country && <span className="mr-1 inline-block align-[-2px]" title={getCountry(l.country).name}><NationEmblem nation={l.country} size={14} /></span>}
             {l.who && l.other !== null ? (
               <button type="button" title={`Mute ${l.who}`} onClick={() => setPicked({ name: l.who!, id: l.other!, doneUntilMs: null })} className="pointer-events-auto relative z-[1] hover:underline pointer-coarse:py-1.5">
                 <HudLabel className="text-[var(--info)]">{l.who}: </HudLabel>
               </button>
             ) : (
-              l.who && <HudLabel className="text-[var(--info)]">{l.who}: </HudLabel>
+              l.who && <HudLabel className="shrink-0 text-[var(--info)]">{l.who}: </HudLabel>
             )}
             {l.at ? (
               <button type="button" title={l.foe === undefined ? 'Go there' : 'Take aim at it'} onClick={() => (l.foe === undefined ? onGo(l.at!) : desk.aimFound(l.at!, l.foe))} className="pointer-events-auto text-left pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1 hover:text-[var(--cta-hover)]">
-                {l.text}
+                {single ? <span className="line-clamp-2">{l.text}</span> : l.text}
               </button>
             ) : (
-              l.text
+              single ? <span className="line-clamp-2 min-w-0">{l.text}</span> : l.text
             )}
             </div>
           </li>

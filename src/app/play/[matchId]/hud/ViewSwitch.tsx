@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { HudSnapshot } from '../game/controller';
 import { PAD } from '../game/gamepad';
 import type { ViewControl } from '../game/viewControl';
@@ -16,10 +17,11 @@ const VIEWS = [
 /** Where to look from: the Earth, the battlefield, over a unit's shoulder, through its eyes. */
 export default function ViewSwitch({ crisis = false, view, views, compact = false, column = false, watching = false, menuOpen = false, onPause, onMenu, onDone }: { /** The map of the theatre stands where the globe does. */ crisis?: boolean; view: NonNullable<HudSnapshot['view']>; views: ViewControl; compact?: boolean; column?: boolean; /** The match is over: only the Earth and the battlefield are left to look at. */ watching?: boolean; menuOpen?: boolean; /** On a unit, in a battle that can pause: the other buttons that say so are folded away. */ onPause?: () => void; /** On a unit on a touch screen, which has no key for it: beside the view buttons, on an upright phone under the round map. */ onMenu?: () => void; onDone: () => void }) {
   const go = (id: (typeof VIEWS)[number]['id']) => {
+    // Where the camera is now: the HUD hears of it a moment later, and a quick second press would do nothing.
+    const { kind } = views;
     if (id === 'globe' || id === 'command') {
-      if (view.kind === id) return;
-      if (view.kind === 'third' || view.kind === 'first') views.leave();
-      if (id === 'globe' || view.kind === 'globe') views.toggleGlobe();
+      if (kind === 'third' || kind === 'first') views.leave();
+      if (kind !== id && (id === 'globe' || kind === 'globe')) views.toggleGlobe();
     } else views.ride(id);
     onDone();
   };
@@ -41,6 +43,28 @@ export default function ViewSwitch({ crisis = false, view, views, compact = fals
           <HudButton icon="menu" iconOnly label="Menu" on={menuOpen} aria-expanded={menuOpen} {...{ [MENU_BUTTON]: '' }} onClick={onMenu} className="h-11 w-11 px-0" />
         </div>
       ) : onPause && <HudButton icon="pause" label="Pause" k={view.pad ? PAD.menu.name : 'P'} title={`Pause (${view.pad ? PAD.menu.name : 'P'})`} onClick={onPause} className="absolute right-0 top-full mt-1 h-9" />}
+    </div>
+  );
+}
+
+/** The same behind one button, where four would cover what the war is about: they come up over it, and go again with the choice. */
+export function ViewFold({ onDone, ...rest }: Pick<Parameters<typeof ViewSwitch>[0], 'crisis' | 'view' | 'views' | 'onDone'>) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="pointer-events-auto relative shrink-0">
+      {open && (
+        <div className="absolute bottom-full right-0 z-10 mb-1">
+          <ViewSwitch
+            {...rest}
+            compact
+            onDone={() => {
+              setOpen(false);
+              onDone();
+            }}
+          />
+        </div>
+      )}
+      <HudButton data-keep label="View" on={open} aria-expanded={open} className="h-11 min-w-[54px] px-2" onClick={() => setOpen(!open)} />
     </div>
   );
 }
