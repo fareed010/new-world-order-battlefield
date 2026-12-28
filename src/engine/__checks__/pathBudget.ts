@@ -3,11 +3,12 @@
  * one tick. A 200-tank MOVE across RUS and a 200-tank chase of a moving tank stay within
  * PATH_SEARCHES_PER_TICK deferrable searches per tick (plus the few non-deferred ones), every tank
  * still gets its path within a second or so, and the chase still closes in on the target.
+ * SIM_VERSION 113: far ways count by their length too (PATH_TILES_PER_TICK).
  */
 
 import type { GameCommand, MatchConfig } from '@/shared/types';
 import { Simulation } from '../Simulation';
-import { PATH_SEARCHES_PER_TICK } from '../constants';
+import { PATH_SEARCHES_PER_TICK, PATH_TILES_PER_TICK } from '../constants';
 import { SUBTILES_PER_TILE as S, Terrain, type Entity, type PlayerState } from '../types';
 import { spotted } from './spotted';
 
@@ -67,6 +68,69 @@ export function checkFarBankBudget(): void {
   console.log(`pathBudget: 150 buggies after a ship: at most ${worst} searches for a tile to fire from in one tick, ${all} in 200`);
 }
 
+/** Far ways are paid for by their length: a fleet sent across the oceans searched 28,000 tiles in one tick (loop 276). Nobody waits long, and nobody forever. */
+export function checkPathTiles(): void {
+  const sim = new Simulation({ matchId: 'PATHT', matchSeed: 5, tickRateHz: 20, inputDelayTicks: 1, mapId: 'world', navies: true, players: [{ id: 'a', name: 'A', slot: 0, countryId: 'usa' }, { id: 'b', name: 'B', slot: 1, countryId: 'russia' }] } as MatchConfig);
+  type Sea = Omit<Priv, 'pathfinder'> & { pathfinder: { findPath: (...a: unknown[]) => number[]; expanded: number }; waterComp: Int32Array; walkDistances: (...a: unknown[]) => number; bfsTail: number };
+  const priv = sim as unknown as Sea;
+  const [A, B] = ['a', 'b'].map((id) => sim.getPlayer(id)!);
+  const { width: W } = sim.state;
+  const sizes = new Map<number, number>();
+  for (const c of priv.waterComp) if (c >= 0) sizes.set(c, (sizes.get(c) ?? 0) + 1);
+  const ocean = [...sizes].sort((p, q) => q[1] - p[1])[0][0];
+  const from = (i: number, s: { x: number; y: number }) => Math.hypot((i % W) - s.x, Math.floor(i / W) - s.y);
+  const water = Array.from(priv.waterComp.keys()).filter((i) => priv.waterComp[i] === ocean);
+  const nearest = (s: { x: number; y: number }) => water.reduce((p, q) => (from(q, s) < from(p, s) ? q : p));
+  const at = (i: number) => ({ x: (i % W) * S + S / 2, y: Math.floor(i / W) * S + S / 2 });
+  const [home, away] = [nearest(A.spawn), nearest(B.spawn)];
+  const fleet = Array.from({ length: 8 }, () => priv.spawnUnitNear(A, A.techTree.units['destroyer'], { ...sim.state.entities[0], kind: 'unit', ...at(home) } as Entity));
+  let [tiles, longest] = [0, 0];
+  const search = priv.pathfinder.findPath.bind(priv.pathfinder);
+  priv.pathfinder.findPath = (...a) => {
+    const way = search(...a);
+    tiles += priv.pathfinder.expanded;
+    longest = Math.max(longest, priv.pathfinder.expanded);
+    return way;
+  };
+  const look = priv.walkDistances.bind(sim);
+  let looks = 0;
+  priv.walkDistances = (...a) => {
+    if (a[3]) looks++;
+    return look(...a);
+  };
+  let [seq, most] = [0, 0];
+  const step = (c?: Record<string, unknown>) => {
+    tiles = 0;
+    sim.step(c ? [{ playerId: 'a', seq: seq++, tick: sim.tick + 1, ...c } as unknown as GameCommand] : []);
+    most = Math.max(most, tiles);
+  };
+  const unitIds = fleet.map((e) => e.id);
+  step({ type: 'MOVE', unitIds, target: { x: away % W, y: Math.floor(away / W) } });
+  let waited = 1;
+  for (; fleet.some((e) => e.needsPath) && waited < 100; waited++) step();
+  if (most <= PATH_TILES_PER_TICK / 2 || fleet.some((e) => e.path.length < 40)) fail(`ways of ${fleet.map((e) => e.path.length)} tiles, ${most} searched in one tick: this checks nothing`);
+  if (most >= PATH_TILES_PER_TICK + longest) fail(`8 warships sent across the oceans searched ${most} tiles in one tick (limit ${PATH_TILES_PER_TICK} and the end of one search, ${longest})`);
+  if (waited > 5) fail(`8 warships sent across the oceans: the last one waited ${waited} ticks for its way`);
+
+  // Somebody ashore over there: to look for a tile to fire from is dearer than a tick's budget. The way to it comes in the same tick.
+  const ashore = priv.spawnUnitNear(B, B.techTree.units['rifleman'], sim.state.entities.find((e) => e.ownerId === 'b' && e.kind === 'structure')!);
+  const shore = Array.from({ length: W * sim.state.height }, (_, i) => i).filter((i) => (sim as unknown as { passable: (i: number) => boolean }).passable(i));
+  const awayAt = { x: away % W, y: Math.floor(away / W) };
+  Object.assign(ashore, at(shore.reduce((p, q) => (from(q, awayAt) < from(p, awayAt) ? q : p))));
+  ashore.hp = ashore.maxHp = 1e9;
+  const [ship] = fleet;
+  step({ type: 'STOP', unitIds });
+  looks = 0;
+  step({ type: 'ATTACK', unitIds: [ship.id], targetId: spotted(sim, 'a', ashore.id) });
+  for (let t = 0; t < 4; t++) {
+    spotted(sim, 'a', ashore.id);
+    step();
+  }
+  if (looks === 0 || priv.bfsTail < PATH_TILES_PER_TICK) fail(`a warship after somebody ashore: ${looks} searches of ${priv.bfsTail} tiles: this checks nothing`);
+  if (ship.path.length === 0) fail(`a warship after somebody ashore has no way after 5 ticks and ${looks} searches for a tile to fire from`);
+  console.log(`pathBudget: 8 warships sent across the oceans: at most ${most} tiles in one tick, the last has its way after ${waited}; one after somebody ashore looks ${looks} times and sails`);
+}
+
 export function checkPathBudget(): void {
   const cfg = {
     matchId: 'PATHB',
@@ -110,7 +174,8 @@ export function checkPathBudget(): void {
     if (allPathed < 0 && tanks.every((t) => !t.needsPath)) allPathed = i + 1;
   }
   if (worst > limit) fail(`a 200-tank MOVE ran ${worst} searches in one tick (limit ${limit})`);
-  const pathCap = Math.ceil(200 / PATH_SEARCHES_PER_TICK) + 4;
+  // Across the whole of RUS every way is about 1,300 tiles: 200 of them take a second and a half since SIM_VERSION 113 (21 ticks before).
+  const pathCap = 35;
   if (allPathed < 0 || allPathed > pathCap) fail(`a 200-tank MOVE took ${allPathed} ticks to path every tank (want <= ${pathCap})`);
   if (tanks.some((t) => t.order !== 'move' || t.path.length === 0)) fail('a tank of the MOVE is not walking a path');
   const moveWorst = worst;

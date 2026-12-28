@@ -101,7 +101,7 @@ import { checkHomeRepair } from './homeRepair';
 import { checkSellFire } from './sellFire';
 import { checkBaseDefence } from './baseDefence';
 import { checkThreatTargets } from './threatTargets';
-import { checkAttackMoveTurnsAround, checkFarBankBudget, checkPathBudget } from './pathBudget';
+import { checkAttackMoveTurnsAround, checkFarBankBudget, checkPathBudget, checkPathTiles } from './pathBudget';
 import { checkGuardLeash } from './guardLeash';
 import { checkCover } from './cover';
 import { checkDirectControl } from './directControl';
@@ -413,6 +413,7 @@ const PARTS: readonly (readonly [string, () => void])[] = [
   ['threatTargets', checkThreatTargets],
   ['guardLeash', checkGuardLeash],
   ['pathBudget', checkPathBudget],
+  ['pathTiles', checkPathTiles],
   ['farBankBudget', checkFarBankBudget],
   ['directControl', checkDirectControl],
   ['cover', checkCover],

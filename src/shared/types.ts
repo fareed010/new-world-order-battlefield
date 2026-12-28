@@ -410,8 +410,10 @@ export const PARKED_HOLD_MS = 45_000;
  *     a building may close off one or two empty tiles; ATTACK needs a target that
  *     the nation sees, or a building that it has seen.
  * 112: a unit goes for a target on the other element (a ship, for a tank) by the nearest tile it can fire from.
+ * 113: (loop 276) searches for a way share a budget in tiles (PATH_TILES_PER_TICK), not only in number, and whoever looked for a
+ *     tile to fire from gets his way there in the same tick: of a large group sent far the last set off up to a second later.
  */
-export const SIM_VERSION = 112;
+export const SIM_VERSION = 113;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

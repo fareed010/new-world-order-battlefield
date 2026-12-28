@@ -168,6 +168,7 @@ import {
   PATH_BOX,
   PATH_MAX_EXPANSIONS,
   PATH_SEARCHES_PER_TICK,
+  PATH_TILES_PER_TICK,
   UNLOAD_TICKS,
 } from './constants';
 import { enrichHomeOre, generateMap, loadMapDefinition } from './map';
@@ -379,6 +380,10 @@ export class Simulation {
   private readonly pathMaxExpansions: number;
   /** Deferrable A* searches left this tick (PATH_SEARCHES_PER_TICK, reset in updateUnits; not state). */
   private pathBudget = 0;
+  /** Tiles those searches may still look at this tick (PATH_TILES_PER_TICK); the last one may go past it. */
+  private pathTiles = 0;
+  /** Whose turn it is: whoever has looked for a tile to fire from gets his way there in the same tick, or he would look again in the next. */
+  private pathTurn = -1;
   /** Unit types delivered as freeUnit by 'refinery' role structures (data driven). */
   private readonly harvesterTypes = new Set<string>();
   private readonly strHashCache = new Map<string, number>();
@@ -4262,10 +4267,18 @@ export class Simulation {
   }
 
   /** Takes one deferrable A* search from this tick's budget (false: none left, try next tick). */
-  private takePathSearch(): boolean {
-    if (this.pathBudget <= 0) return false;
+  private takePathSearch(e: Entity): boolean {
+    if (this.pathTurn !== e.id && (this.pathBudget <= 0 || this.pathTiles <= 0)) return false;
+    this.pathTurn = e.id;
     this.pathBudget--;
     return true;
+  }
+
+  /** A way for a unit, paid for in tiles whoever asked for it. */
+  private findWay(e: Entity, start: number, goal: number, most: number): number[] {
+    const way = this.pathfinder.findPath(start, goal, this.passFor(e), most);
+    this.pathTiles -= this.pathfinder.expanded;
+    return way;
   }
 
   /**
@@ -4281,7 +4294,7 @@ export class Simulation {
     }
     const start = Math.floor(e.y / S) * W + Math.floor(e.x / S);
     const aim = this.reachableGoal(e, start, goal);
-    const path = this.pathfinder.findPath(start, aim, this.passFor(e), PATH_MAX_EXPANSIONS);
+    const path = this.findWay(e, start, aim, PATH_MAX_EXPANSIONS);
     if (!path.length || path[path.length - 1] !== aim) return;
     e.moveTarget = { x: goal % W, y: Math.floor(goal / W) };
     e.pathGoal = goal;
@@ -4308,8 +4321,7 @@ export class Simulation {
       if (start === goal && (e.x !== dest.x * S + HALF || e.y !== dest.y * S + HALF)) e.path = [goal];
       return;
     }
-    const pass = this.passFor(e);
-    e.path = this.pathfinder.findPath(start, this.reachableGoal(e, start, goal), pass, this.pathMaxExpansions);
+    e.path = this.findWay(e, start, this.reachableGoal(e, start, goal), this.pathMaxExpansions);
     if (e.path.length === 0 && (e.x !== dest.x * S + HALF || e.y !== dest.y * S + HALF) && start === goal) e.path = [goal];
   }
 
@@ -4395,6 +4407,8 @@ export class Simulation {
     const list = this.st.entities;
     this.near = this.nearby.build(list);
     this.pathBudget = PATH_SEARCHES_PER_TICK;
+    this.pathTiles = PATH_TILES_PER_TICK;
+    this.pathTurn = -1;
     if (this.big) {
       this.aimers.clear();
       for (const e of list) if (e.kind === 'unit' && e.order === 'attack' && e.targetId !== null) this.aimers.set(e.targetId, (this.aimers.get(e.targetId) ?? 0) + 1);
@@ -4472,7 +4486,7 @@ export class Simulation {
   private tickMove(e: Entity, def: ResolvedUnit): void {
     // A deferred MOVE search (SIM_VERSION 51): wait here until this tick's budget has room.
     if (e.needsPath) {
-      if (!e.moveTarget || !this.takePathSearch()) return;
+      if (!e.moveTarget || !this.takePathSearch(e)) return;
       this.setPath(e, e.moveTarget);
     }
     if (e.attackMove && def.weapon && (this.st.tick + e.id) % AUTO_ACQUIRE_INTERVAL_TICKS === 0) {
@@ -4655,8 +4669,9 @@ export class Simulation {
     if (e.pathGoal !== -1 && !slot && (e.pathGoal === own || e.pathIndex < e.path.length)) return e.pathGoal;
     if (!this.canReachFiringSpot(e, t, reachTo(w, t))) return own;
     // As dear as a way: a large group takes turns.
-    if (!this.takePathSearch()) return e.pathGoal === -1 ? own : e.pathGoal;
+    if (!this.takePathSearch(e)) return e.pathGoal === -1 ? own : e.pathGoal;
     const spot = this.walkDistances(this.tileOf(e), this.passFor(e), undefined, serves);
+    this.pathTiles -= this.bfsTail;
     return spot === -1 ? own : spot;
   }
 
@@ -4910,10 +4925,10 @@ export class Simulation {
         drop();
         return;
       }
-      if (slot && this.takePathSearch()) this.setPath(e, { x: tTile % W, y: Math.floor(tTile / W) });
+      if (slot && this.takePathSearch(e)) this.setPath(e, { x: tTile % W, y: Math.floor(tTile / W) });
     } else if (exhausted) {
       // SIM_VERSION 51: searches share this tick's budget; without one the unit waits a tick.
-      if (!this.takePathSearch()) return;
+      if (!this.takePathSearch(e)) return;
       this.setPath(e, { x: tTile % W, y: Math.floor(tTile / W) });
     } else if (
       !sameGoal &&
@@ -4921,7 +4936,7 @@ export class Simulation {
       // only once the target is 2+ tiles from the path's goal, with a capped search.
       slot &&
       Math.max(Math.abs((tTile % W) - (e.pathGoal % W)), Math.abs(Math.floor(tTile / W) - Math.floor(e.pathGoal / W))) >= 2 &&
-      this.takePathSearch()
+      this.takePathSearch(e)
     ) {
       this.refreshChasePath(e, tTile);
     }
@@ -4987,7 +5002,7 @@ export class Simulation {
         bestD = d;
       }
     }
-    if (best === -1 || !this.takePathSearch()) return;
+    if (best === -1 || !this.takePathSearch(e)) return;
     this.setPath(e, { x: best % W, y: Math.floor(best / W) });
     // Behind a wall it is no step aside.
     if (e.path.length === 0 || e.path.length > 2 * search) this.clearPath(e);
@@ -5682,7 +5697,10 @@ export class Simulation {
     dist[start] = 0;
     while (head < tail) {
       const cur = q[head++];
-      if (wanted?.(cur)) return cur;
+      if (wanted?.(cur)) {
+        this.bfsTail = tail;
+        return cur;
+      }
       if (dist[cur] >= most) break;
       const cx = cur % W;
       const cy = Math.floor(cur / W);

@@ -44,7 +44,8 @@ const column: StartMarch = (host, ids, target) => ({
 for (const [level, size, after] of [['easy', 40, 8], ['easy', 60, 10], ['medium', 40, 8], ['medium', 60, 10]] as const) {
   const runs = [1, 2, 3].map((seed) => sendArmy({ seed, mapId: 'deu', level, size, after }));
   const gap = middle(runs.map((r) => r.gap));
-  const alone = middle([1, 2, 3].map((seed) => sendArmy({ seed, mapId: 'deu', level, size, after, march: column }).gap));
+  // Five seeds: where the column dies on the way, two of them say little.
+  const alone = middle([1, 2, 3, 4, 5].map((seed) => sendArmy({ seed, mapId: 'deu', level, size, after, march: column }).gap));
   assert(runs.every((r) => r.arrived >= 5) && gap >= 0 && gap <= 30 && gap <= 0.75 * alone, `${size} units against ${level} reach the base over ${runs.map((r) => r.gap.toFixed(0)).join(', ')} s, in a column ${alone.toFixed(0)} s`);
   assert(runs.every((r) => r.together >= 0.5), `${size} units against ${level} go in with ${runs.map((r) => Math.round(100 * r.together)).join(', ')}% in line`);
   if (level === 'easy') assert(middle(runs.map((r) => r.left)) >= size / 2, `${size} units lose to Recruit's base`);
