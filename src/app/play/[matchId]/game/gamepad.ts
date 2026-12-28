@@ -71,6 +71,12 @@ export function stickOf(x: number, y: number): { x: number; y: number } {
   return { x: x * k, y: y * k };
 }
 
+export function padNow(): Gamepad | null {
+  if (typeof navigator === 'undefined' || !navigator.getGamepads || !document.hasFocus()) return null;
+  for (const p of navigator.getGamepads()) if (p?.connected && p.mapping === 'standard') return p;
+  return null;
+}
+
 export class PadReader {
   drive = { x: 0, y: 0 };
   look = { x: 0, y: 0 };
@@ -103,6 +109,10 @@ export class PadReader {
     return true;
   }
 
+  get anyPressed(): boolean {
+    return [...this.changed.values()].includes(true);
+  }
+
   pressed(a: PadAction): boolean {
     return this.changed.get(a) === true;
   }
@@ -111,6 +121,17 @@ export class PadReader {
   turned(a: PadAction): boolean | null {
     return this.changed.get(a) ?? null;
   }
+}
+
+/** Calls `fn` for every press of a button, until the returned function is called. One already held is no press. */
+export function onPadPress(fn: () => void): () => void {
+  const pad = new PadReader();
+  pad.read(padNow());
+  let frame = requestAnimationFrame(function poll() {
+    frame = requestAnimationFrame(poll);
+    if (pad.read(padNow()) && pad.anyPressed) fn();
+  });
+  return () => cancelAnimationFrame(frame);
 }
 
 /** Fine near the middle, quick at the rim. */

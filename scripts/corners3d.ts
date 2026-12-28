@@ -5,7 +5,7 @@
  *     --only=flat,lost             some of the cases (their names are the keys of CASES)
  *     --shots=dir                  save pictures of the key moments
  *
- *   flat   no WebGL2: the battle is drawn, commanded and lost in 2D
+ *   flat   no WebGL2: the battle is drawn, commanded and lost in 2D, and a gamepad skips the word before the report
  *   snow   a snowy night, low graphics, reduced motion: no flights, a readable picture; the player leaves from a unit
  *   night  the same sky on medium graphics, with the flight down
  *   lost   the graphics card is taken away on the way in, on a unit, and once more at once; 3D comes back when asked for
@@ -466,16 +466,26 @@ const CASES: Record<string, Case> = {
     graphics: 'auto',
     noWebGL: true,
     async play(t) {
+      await t.page.addInitScript(`window.__pad = { connected: true, mapping: 'standard', id: 'test', index: 0, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+        Object.defineProperty(navigator, 'getGamepads', { value: () => [window.__pad] });`);
       await t.start({ map: 'deu', ai: 'russia:easy' });
       await t.until('the 2D battle to run', (s) => !s.threeD && s.tick > 40, 40_000);
       await t.readable('the 2D battlefield');
       await t.shot('1-battle');
       for (const key of ['v', 'o']) await t.page.keyboard.press(key);
+      await t.page.evaluate('__pad.buttons[0] = { pressed: true, value: 1 }');
       check((await t.see())?.riding === null, 'a unit is ridden without a 3D view');
       await t.shot('2-asked-for-3d');
       await t.run(fell);
       await t.until('the defeat', (s) => s.phase === 'finished');
-      await t.page.getByRole('heading', { name: /defeat/i }).first().waitFor({ timeout: 15_000 });
+      // The word before the report, which stays for 2.5 s, is skipped with a gamepad, but not by a button still held from the battle.
+      const report = t.page.getByRole('heading', { name: /defeat/i }).first();
+      await sleep(1000);
+      check(!(await report.isVisible()), 'the report does not wait for the word before it');
+      await t.page.evaluate('__pad.buttons[0] = { pressed: false, value: 0 }');
+      await sleep(100);
+      await t.page.evaluate('__pad.buttons[0] = { pressed: true, value: 1 }');
+      await report.waitFor({ timeout: 700 });
       await t.shot('3-defeat');
       await t.home();
     },

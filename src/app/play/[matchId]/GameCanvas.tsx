@@ -29,7 +29,7 @@ import Finale from './Finale';
 import ResultsOverlay, { type ResultAction } from './ResultsOverlay';
 import FieldOrders, { type OrderTold } from './FieldOrders';
 import SuperweaponTimers from './hud/SuperweaponTimers';
-import { PAD } from './game/gamepad';
+import { PAD, onPadPress } from './game/gamepad';
 import { aimText, nationNotices } from './game/notices';
 import OperationGoal from './hud/OperationGoal';
 import { CAMPAIGN } from '@/config/campaign';
@@ -368,7 +368,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // The end of the match gets a beat before the results card (polish loop 44): a VICTORY / DEFEAT
   // banner over the battlefield while the camera eases to the deciding spot. None with reduced motion,
   // behind a connection-lost or desync card, or when the match ended during a reload catch-up.
-  // Any click or key skips it.
+  // Any click, key or gamepad button skips it.
   const [holdStarted, setHoldStarted] = useState(false);
   const [holding, setHolding] = useState(false);
   if (finished && !holdStarted) {
@@ -383,7 +383,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       setHolding(false);
     };
     // The trigger or a steering key of a battle just won is no wish to skip its end.
-    const skip = (ev: Event) => {
+    const skip = (ev?: Event) => {
       if ((ev instanceof KeyboardEvent && ev.repeat) || performance.now() - since < FINISH_DEAF_MS) return;
       end();
     };
@@ -392,8 +392,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     const t = setTimeout(end, ctrl.finaleMs || FINISH_HOLD_MS);
     window.addEventListener('keydown', skip);
     window.addEventListener('pointerdown', skip);
+    const padOff = onPadPress(skip);
     return () => {
       clearTimeout(t);
+      padOff();
       window.removeEventListener('keydown', skip);
       window.removeEventListener('pointerdown', skip);
     };
@@ -1837,7 +1839,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         )}
 
         {finished && holding && (
-          <Finale title={resultsTitle} tone={resultsTone} line={ctrl.finaleMs > 0 ? (resultsTone === 'loss' ? `You held for ${heldFor}` : `Won in ${heldFor}`) : null} skip={touch ? 'Tap to skip' : 'Press any key to skip'}>
+          <Finale title={resultsTitle} tone={resultsTone} line={ctrl.finaleMs > 0 ? (resultsTone === 'loss' ? `You held for ${heldFor}` : `Won in ${heldFor}`) : null} skip={hud.view?.pad ? 'Press any button to skip' : touch ? 'Tap to skip' : 'Press any key to skip'}>
             {ctrl.victor && (
               <span ref={emblemRef} hidden>
                 <NationEmblem nation={ctrl.victor} color={INK} size={256} />

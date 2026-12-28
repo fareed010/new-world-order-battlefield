@@ -12,7 +12,7 @@ import { PX_PER_TILE } from '../game3d/commandCamera';
 import { getAudio } from '@/app/audio/engine';
 import { lookBy } from '@/lib/lookSettings';
 import { bearingOf } from './driveHud';
-import { DECK_PAD, PadReader, curve, type DeckPadAct } from './gamepad';
+import { DECK_PAD, PadReader, curve, padNow, type DeckPadAct } from './gamepad';
 import { hullLow, sightOf } from './gunHud';
 import { HOSTILE, READY } from './hudInk';
 import { KeyLessons, type Lesson } from './keyLessons';
@@ -245,12 +245,6 @@ interface Flight {
   /** The map of the theatre fills the free part of the screen again. */
   fit?: boolean;
   opening: boolean;
-}
-
-function padNow(): Gamepad | null {
-  if (typeof navigator === 'undefined' || !navigator.getGamepads || !document.hasFocus()) return null;
-  for (const p of navigator.getGamepads()) if (p?.connected && p.mapping === 'standard') return p;
-  return null;
 }
 
 export class ViewControl {
