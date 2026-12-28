@@ -5,17 +5,12 @@ import { usePathname } from 'next/navigation';
 import { useNationChoice } from '@/app/home/useNationChoice';
 import { graphics } from '@/app/play/[matchId]/game/graphics';
 import { useReducedMotion } from '@/app/shell/useReducedMotion';
-import { showPictures, type PanelId } from './boot';
+import { showPictures } from './boot';
+import { sceneUse } from './form';
 import { usePanel } from './panels';
 import { isMenuNation } from './scene/posters';
-import { directScene, showScene, type SceneUse } from './stage';
+import { directScene, showScene } from './stage';
 import { useHydrated } from './useHydrated';
-
-function useOf(path: string, panel: PanelId | null): SceneUse {
-  if (path === '/skirmish' || (path === '/' && (panel === 'battlefield' || panel === 'campaign'))) return 'earth';
-  // A battle's own dead ends (/play/CODE) and the lobby want no more than a picture.
-  return path.startsWith('/play/') || path === '/lobby' ? 'covered' : 'live';
-}
 
 /**
  * What stands behind every menu page: the nation's forward base, live where the machine can, a picture of it at once. It
@@ -27,7 +22,7 @@ export default function Backdrop() {
   const hydrated = useHydrated();
   const path = usePathname() ?? '/';
   const panel = usePanel();
-  const use = useOf(path, panel);
+  const use = sceneUse(path, panel);
   const [nation] = useNationChoice();
   const calm = useReducedMotion();
   const choice = useSyncExternalStore(graphics.subscribe, graphics.get, () => graphics.initial);

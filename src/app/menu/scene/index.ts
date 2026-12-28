@@ -54,6 +54,8 @@ export interface MenuScene {
   /** Draw nothing until resume(): something covers the scene. A hidden tab needs no call. */
   pause(): void;
   resume(): void;
+  /** A page stands before part of it: it moves on at a rate that costs little. */
+  aside(on: boolean): void;
   dispose(): void;
 }
 
@@ -84,6 +86,7 @@ class Scene implements MenuScene {
   /** The way to `view`, for whoever asks for it again. */
   private moving: Promise<void> = Promise.resolve();
   private paused: boolean;
+  private beside = false;
   /** The live scene is due, but something covers it. */
   private due = false;
   private disposed = false;
@@ -158,6 +161,7 @@ class Scene implements MenuScene {
         this.options.onTooSlow?.();
       });
       this.live = live;
+      live.aside(this.beside);
       if (this.paused) live.pause();
       await live.shown;
       if (over()) return;
@@ -238,6 +242,7 @@ class Scene implements MenuScene {
         // Whole at once: the still under it would stay behind as a ghost.
         this.dawning?.finish();
         live.hold(false);
+        live.aside(false);
         live.climb(true);
         this.resume();
         const { CLIMB_S } = await import('./live');
@@ -279,6 +284,11 @@ class Scene implements MenuScene {
     this.paused = false;
     this.live?.resume();
     if (this.due && this.view === 'base') void this.bring(0);
+  }
+
+  aside(on: boolean): void {
+    this.beside = on;
+    this.live?.aside(on);
   }
 
   dispose(): void {

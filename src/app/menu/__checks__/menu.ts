@@ -7,8 +7,9 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { PROFILE_KEY } from '@/lib/profile';
 import { MENU_BOOT_SCRIPT, stillOf } from '../boot';
-import { sceneForm, type Machine } from '../form';
+import { sceneForm, sceneUse, type Machine } from '../form';
 import { panelOf } from '../panels';
+import { Beat } from '../scene/beat';
 import { MENU_NATIONS } from '../scene/posters';
 import { TALL_MEDIA, stillUrl } from '../scene/stills';
 import { nearest, placeOf, readPad, type Box, type Direction } from '../steer';
@@ -133,6 +134,39 @@ eq(formOf('auto', { touch: false, memoryGb: undefined, cores: 4 }), 'full', 'a d
 eq([formOf('auto', { memoryGb: undefined, cores: 6 }), formOf('auto', { memoryGb: undefined, cores: 2 })], ['light', null], 'without word of the memory the cores decide');
 eq([{ memoryGb: 2 }, { cores: 4 }, { cores: undefined, memoryGb: undefined }, { network: '3g' }, { saveData: true }, { slow: true }].map((c) => formOf('auto', c)), [null, null, null, null, null, null], 'a small, old, metered or slow phone keeps the still');
 eq([formOf('high'), formOf('medium'), formOf('low'), formOf('2d')], ['full', null, null, null], 'a choice of graphics is kept');
+
+eq(['/', '/settings', '/profile', '/matches', '/play', '/join/ABCDE', '/lobby', '/play/ABCDE', '/skirmish'].map((at) => sceneUse(at, null)), ['live', 'beside', 'beside', 'beside', 'beside', 'beside', 'covered', 'covered', 'earth'], 'only the menu itself has the whole scene');
+
+/** A screen of `hz` before a graphics chip that needs `ms` for a picture: what is drawn in `seconds`, and the share that came late for its rate. */
+function watch(beat: Beat, hz: number, ms: (atMs: number) => number, seconds: number, from = 0): { fps: number; late: number } {
+  let [drawn, late, free, last] = [0, 0, 0, -1];
+  for (let i = 0; i < seconds * hz; i++) {
+    const now = from + (i * 1000) / hz;
+    // The browser holds one picture back at most.
+    if (free > now + 1000 / hz || !beat.due(now)) continue;
+    free = Math.max(free, now) + ms(now);
+    if (last >= 0 && now - last > 1400 / beat.fps) late++;
+    last = now;
+    drawn++;
+    beat.drawn(now, true);
+  }
+  return { fps: Math.round(drawn / seconds), late: late / drawn };
+}
+const seen = (beat: Beat, ms: number, hz = 60) => {
+  watch(beat, hz, () => ms, 40);
+  const { fps, late } = watch(beat, hz, () => ms, 60, 40_000);
+  return [fps, late < 0.02];
+};
+eq([seen(new Beat(), 8), seen(new Beat(), 8, 120)], [[60, true], [60, true]], 'a quick machine draws the scene 60 times a second, whatever the screen');
+eq([seen(new Beat(), 22), seen(new Beat(), 19), seen(new Beat(), 22, 120)], [[30, true], [30, true], [30, true]], 'one that misses 60 draws an even 30, not 45 by fits');
+const busy = new Beat();
+eq([watch(busy, 60, () => 24, 10).fps < 50, watch(busy, 60, () => 8, 60, 10_000).fps > 45, busy.fps], [true, true, 60], 'one that was only busy at the start gets its 60 back');
+const beside = new Beat();
+beside.aside = true;
+eq(seen(beside, 8), [20, true], 'beside a page a third of it does');
+beside.aside = false;
+eq(beside.fps, 60, 'and back on the menu all of it');
+eq(seen(new Beat(30), 8), [30, true], 'a phone never draws more than 30');
 
 console.log(`menu: ${passed} passed, ${failures} failed`);
 if (failures > 0) process.exit(1);

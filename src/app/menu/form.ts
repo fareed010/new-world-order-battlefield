@@ -1,6 +1,7 @@
-/** Which machines get the live scene behind the menus, and in what form. */
+/** Which machines get the live scene behind the menus and in what form, and how much of it each page wants. */
 
 import type { GraphicsChoice } from '@/app/play/[matchId]/game/graphics';
+import type { PanelId } from './boot';
 import type { SceneForm } from './scene';
 
 /** What a browser says of the machine it runs on. Safari and Firefox keep the memory to themselves. */
@@ -29,4 +30,14 @@ export function sceneForm(choice: GraphicsChoice, machine: Machine): SceneForm |
   if (machine.slow) return null;
   if (!machine.touch) return 'full';
   return carriesLight(machine) ? 'light' : null;
+}
+
+/** `live`: seen and moving. `beside`: a page stands before half of it. `covered`: something nearly hides it, so it holds still. `earth`: the Earth takes its place. */
+export type SceneUse = 'live' | 'beside' | 'covered' | 'earth';
+
+export function sceneUse(path: string, panel: PanelId | null): SceneUse {
+  if (path === '/skirmish' || (path === '/' && (panel === 'battlefield' || panel === 'campaign'))) return 'earth';
+  if (path === '/') return 'live';
+  // A battle's own dead ends (/play/CODE) and the lobby want no more than a picture.
+  return path.startsWith('/play/') || path === '/lobby' ? 'covered' : 'beside';
 }
