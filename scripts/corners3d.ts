@@ -9,7 +9,8 @@
  *   snow   a snowy night, low graphics, reduced motion: no flights, a readable picture; the player leaves from a unit
  *   night  the same sky on medium graphics, with the flight down
  *   lost   the graphics card is taken away on the way in, on a unit, and once more at once; 3D comes back when asked for
- *   small  phones and a small window, for either hand: no button of the battle covers another, is cut short or leaves the screen
+ *   small  phones and a small window, for either hand: no button of the battle covers another, is cut short or leaves the screen,
+ *          and the menu can be read and left with the sound settings open in it
  *   crisis a phone on its side in a World Crisis: every base, army and lane is seen beside the panels and a finger takes it, and while a place is chosen every button is on the screen and 60 % of the picture is free
  *   panels a small desktop in a World Crisis: every list shows at least five rows under its heading, no name of the map is under a plate, and the map keeps clear of the deck and stands still while a weapon is chosen
  *   orders the line of Field orders after an attack lost everybody, on a desktop: its words stay wide enough to read
@@ -168,6 +169,12 @@ function misfits(): string[] {
     }
   });
   return out;
+}
+
+/** Pixels of the sound settings that the menu cuts off at its sides. */
+function soundCut(): number {
+  const [menu, sound] = ['[role="group"][aria-label="Menu"]', '[role="dialog"][aria-label="Audio settings"]'].map((q) => document.querySelector(q)?.getBoundingClientRect());
+  return menu && sound ? Math.max(0, menu.left - sound.left, sound.right - menu.right) : NaN;
 }
 
 /** The share of the screen on which the battlefield is seen, 0..1: what no part of the HUD covers. */
@@ -518,6 +525,28 @@ const CASES: Record<string, Case> = {
       await t.start({ map: 'deu', ai: 'russia:easy' });
       await t.until('the battlefield', (s) => s.drawing && s.tick > 5 && !s.opening && !s.away, 60_000);
       await t.run(arm);
+      for (const [width, height] of [[360, 560], [375, 553], [360, 640], [375, 667], [667, 375], [844, 390], [1280, 560], [1280, 720]] as const) {
+        const at = `the menu, ${width}x${height}`;
+        await t.page.setViewportSize({ width, height });
+        await sleep(300);
+        await press('Menu');
+        // The sound has a button of its own on a large screen.
+        const sound = width < 1000 || height < 600;
+        if (sound) {
+          await t.page.getByRole('button', { name: 'Sound is off: turn sound on' }).last().focus();
+          await t.page.keyboard.press('Enter');
+          await t.page.keyboard.press('Enter');
+          await sleep(200);
+          const cut = (await t.run(soundCut)) as number;
+          check(cut === 0, `${at}: ${cut} px of the sound settings are cut off`);
+          await t.shot(`menu-${width}x${height}`);
+          await press('Turn sound off');
+        }
+        await press('Leave battle');
+        await t.page.getByRole('alertdialog').waitFor({ timeout: 3000 });
+        await t.page.keyboard.press('Escape');
+        await t.page.getByRole('alertdialog').waitFor({ state: 'detached', timeout: 3000 });
+      }
       for (const hand of ['', ' left-handed']) {
         await t.page.setViewportSize({ width: 844, height: 390 });
         await press('Menu');

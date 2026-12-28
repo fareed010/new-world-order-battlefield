@@ -1,4 +1,7 @@
-/** The menu of a running battle (npm run test:relay): the look speed is set in it, step by step, and only where a view turns. */
+/**
+ * The menu of a running battle (npm run test:relay): the look speed is set in it, step by step, and only where a view turns; it
+ * scrolls wherever it is higher than the screen. In a browser: `small` of test:corners.
+ */
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { createElement, type ComponentProps } from 'react';
@@ -24,6 +27,9 @@ async function main() {
   check(/>Look speed</.test(html) && />100%</.test(html), 'the menu does not show the look speed');
   check(/aria-label="Look slower"/.test(html) && /aria-label="Look faster"/.test(html), 'the menu cannot change the look speed');
   check(!/>Look speed</.test(menu(null)), 'the 2D battlefield has no view to turn, but its menu has a look speed');
+
+  const classes = /aria-label="Menu" class="([^"]*)"/.exec(html)?.[1].split(' ') ?? [];
+  check(classes.includes('overflow-y-auto') && classes.some((c) => c.startsWith('max-h-')), 'the menu does not scroll on every screen that is too low for it');
 
   if (typeof look.lookSpeedBy === 'function') {
     const walk: look.LookSpeed[] = [look.LOOK_SPEEDS[0]];
