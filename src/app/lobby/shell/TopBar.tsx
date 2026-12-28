@@ -77,7 +77,7 @@ export default function TopBar({
               <path d="M15 4 7 12l8 8" fill="none" stroke="var(--cta)" strokeWidth="3" />
             </svg>
             {/* A room's bar needs the space on a phone. */}
-            <span className={room ? 'max-sm:sr-only' : undefined}>Room</span>
+            <span className={room ? 'max-lg:sr-only' : undefined}>Room</span>
           </Link>
         </Title>
         {room && <RoomCodeChip code={room.code} offline={offline} />}

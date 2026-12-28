@@ -10,6 +10,7 @@
  * copy   the button that copies the invite answers, also when the browser refuses, and a message shows over the panel
  * talk   a friend's message is seen on a phone without scrolling, and one tap opens the chat
  * again  after a battle in a private room the lit button brings the same people into one room, as rivals and as a team
+ * wait   alone in a quick match: every button of the waiting card is inside it and can be pressed
  *
  * Not part of check:all. Takes one of the two browser slots of `npm run shot`.
  */
@@ -87,7 +88,10 @@ class Person {
     await this.page.locator('#ready').waitFor({ timeout: 30_000 });
   }
 
-  close = () => this.page.context().close();
+  async close(): Promise<void> {
+    await this.page.context().close();
+    this.line.hangUp();
+  }
 }
 
 /** Somebody in the room without a page: only his seat matters. */
@@ -384,7 +388,57 @@ async function again(browser: Browser, port: number): Promise<void> {
   }
 }
 
-const PARTS: Record<string, (browser: Browser, port: number) => Promise<void>> = { names, copy, talk, again };
+// ---------------------------------------------------------------------------
+// The waiting card
+// ---------------------------------------------------------------------------
+
+const SIDEWAYS = { width: 844, height: 390 };
+
+/** A quick match, alone; its room's code. */
+async function quickMatch(p: Person): Promise<string> {
+  await p.page.goto(`${ORIGIN}/play`, { waitUntil: 'domcontentloaded' });
+  const quick = p.page.locator('.menu-quick').first();
+  await quick.waitFor({ timeout: 60_000 });
+  // A second press calls the first one off.
+  for (let i = 0; i < 6 && !p.page.url().includes('/lobby'); i++) {
+    await sleep(1000);
+    await quick.click();
+    await p.page.waitForURL('**/lobby**', { timeout: 10_000 }).catch(() => undefined);
+  }
+  const code = await until('a room code', () => p.line.room);
+  await p.page.locator('#ready').waitFor({ timeout: 60_000 });
+  return code;
+}
+
+async function wait(browser: Browser, port: number): Promise<void> {
+  const p = await Person.create(browser, port, DESK, 'VECTOR-02');
+  await quickMatch(p);
+  const card = p.page.locator('section[aria-labelledby="qp-title"]');
+  await card.getByRole('button', { name: 'Keep waiting' }).waitFor({ timeout: 15_000 });
+  const faults: string[] = [];
+  for (const size of [{ width: 1024, height: 768 }, DESK, { width: 1920, height: 1080 }, PHONE, SIDEWAYS]) {
+    await p.page.setViewportSize(size);
+    await sleep(400);
+    await p.shot(`wait-${size.width}x${size.height}`);
+    const wrong = await card.evaluate((el) => {
+      const c = el.getBoundingClientRect();
+      const out = [...el.querySelectorAll('button')].flatMap((b) => {
+        b.scrollIntoView({ block: 'center', inline: 'nearest' });
+        const r = b.getBoundingClientRect();
+        const hit = b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        return r.right <= c.right && r.left >= c.left && hit ? [] : [`"${b.textContent}" ends at ${Math.round(r.right)}, the card at ${Math.round(c.right)}${hit ? '' : ', and a press misses it'}`];
+      });
+      for (let e: Element | null = el; e && e !== document.body; e = e.parentElement) if (e.scrollWidth > e.clientWidth + 1) out.push(`${e.className.slice(0, 40)} can be pushed sideways: ${e.scrollWidth} in ${e.clientWidth}`);
+      return out;
+    });
+    faults.push(...wrong.map((w) => `${size.width}x${size.height}: ${w}`));
+  }
+  check(faults.length === 0, faults.join('\n    '));
+  said('all buttons of the waiting card stand inside it at five sizes');
+  await finish(p);
+}
+
+const PARTS: Record<string, (browser: Browser, port: number) => Promise<void>> = { names, copy, talk, again, wait };
 
 async function main(): Promise<void> {
   if (SHOTS) mkdirSync(SHOTS, { recursive: true });

@@ -123,6 +123,11 @@ export class Line {
     relay.on('close', () => back(() => this.route === route && void route.close()));
   }
 
+  /** A page that closes with its browser context does not end its line: the relay would keep the seat. */
+  hangUp(): void {
+    this.relay?.close();
+  }
+
   /** What the lobby's settings sheet and nation board send. */
   say(m: ClientMessage): void {
     this.relay?.send(JSON.stringify(m));
