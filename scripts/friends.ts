@@ -8,6 +8,7 @@
  *
  * names  every call sign can be read, with two, three and four commanders in one nation, on a phone and on a desktop
  * copy   the button that copies the invite answers, also when the browser refuses, and a message shows over the panel
+ * invite a friend who has played before is on his way in at once, with the line to himself, and Cancel undoes it
  * talk   a friend's message is seen on a phone without scrolling, and one tap opens the chat
  * again  after a battle in a private room the lit button brings the same people into one room, as rivals and as a team
  * wait   alone in a quick match: every button of the waiting card is inside it and can be pressed
@@ -184,6 +185,47 @@ async function finish(...people: Person[]): Promise<void> {
   const wrong = people.flatMap((p) => [...p.errors, ...p.line.errors].map((e) => `${p.name}: ${e}`));
   for (const p of people) await p.close();
   check(wrong.length === 0, wrong.join('\n    '));
+}
+
+// ---------------------------------------------------------------------------
+// An invited friend
+// ---------------------------------------------------------------------------
+
+/** On a line this slow an answer takes long enough to press Cancel first. */
+const FAR_MS = 250;
+
+async function invite(browser: Browser, port: number): Promise<void> {
+  const host = await Person.create(browser, port, DESK, 'VECTOR-02');
+  const code = await host.makeRoom();
+  const joining = (p: Person) => p.page.getByText(`Joining room ${code}`);
+
+  const friend = await Person.create(browser, port, DESK, 'PALADIN-47');
+  friend.line.delayMs = FAR_MS;
+  const pictures: string[] = [];
+  friend.page.on('request', (r) => /\/terrain\/|\/surface[^/]*\.jpg/.test(r.url()) && pictures.push(new URL(r.url()).pathname));
+  await friend.page.goto(`${ORIGIN}/join/${code}`, { waitUntil: 'domcontentloaded' });
+  await joining(friend).waitFor({ timeout: 60_000 });
+  const from = performance.now();
+  await until('the relay to seat the friend', () => friend.line.room === code);
+  const took = performance.now() - from;
+  await friend.page.locator('#ready').waitFor({ timeout: 60_000 });
+  const before = [...pictures];
+  await friend.shot('invite-room');
+  check(took < 1400, `the friend read "Joining room" for ${Math.round(took)} ms before he had a seat`);
+  check(before.length === 0, `${before.length} pictures of a 3D scene came before the room: ${before.slice(0, 3).join(', ')}`);
+
+  const doubter = await Person.create(browser, port, PHONE, 'WARDEN-88');
+  doubter.line.delayMs = 4 * FAR_MS;
+  await doubter.page.goto(`${ORIGIN}/join/${code}`, { waitUntil: 'domcontentloaded' });
+  await joining(doubter).waitFor({ timeout: 60_000 });
+  await doubter.page.getByRole('button', { name: 'Cancel' }).click();
+  await doubter.page.getByRole('button', { name: 'Join room' }).waitFor({ timeout: 2000 });
+  await doubter.page.getByText('2 of').waitFor({ timeout: 20_000 }).catch(() => Promise.reject(new Failure('after Cancel the card does not say who is in the room')));
+  await doubter.shot('invite-cancelled');
+  check(doubter.page.url().includes('/join/'), `Cancel led to ${doubter.page.url()}`);
+  check(!(await host.page.getByText('WARDEN-88').count()), 'after Cancel the host still sees the friend');
+  said(`a returning friend had his seat after ${Math.round(took)} ms, with no picture before it, and Cancel took another one back`);
+  await finish(host, friend, doubter);
 }
 
 // ---------------------------------------------------------------------------
@@ -616,7 +658,7 @@ async function ready(browser: Browser, port: number): Promise<void> {
   await finish(first);
 }
 
-const PARTS: Record<string, (browser: Browser, port: number) => Promise<void>> = { names, copy, talk, again, wait, globe, sight, ready };
+const PARTS: Record<string, (browser: Browser, port: number) => Promise<void>> = { names, copy, invite, talk, again, wait, globe, sight, ready };
 
 async function main(): Promise<void> {
   if (SHOTS) mkdirSync(SHOTS, { recursive: true });

@@ -135,7 +135,7 @@ eq([formOf('auto', { memoryGb: undefined, cores: 6 }), formOf('auto', { memoryGb
 eq([{ memoryGb: 2 }, { cores: 4 }, { cores: undefined, memoryGb: undefined }, { network: '3g' }, { saveData: true }, { slow: true }].map((c) => formOf('auto', c)), [null, null, null, null, null, null], 'a small, old, metered or slow phone keeps the still');
 eq([formOf('high'), formOf('medium'), formOf('low'), formOf('2d')], ['full', null, null, null], 'a choice of graphics is kept');
 
-eq(['/', '/settings', '/profile', '/matches', '/play', '/join/ABCDE', '/lobby', '/play/ABCDE', '/skirmish'].map((at) => sceneUse(at, null)), ['live', 'beside', 'beside', 'beside', 'beside', 'beside', 'covered', 'covered', 'earth'], 'only the menu itself has the whole scene');
+eq(['/', '/settings', '/profile', '/matches', '/play', '/join/ABCDE', '/lobby', '/play/ABCDE', '/skirmish'].map((at) => sceneUse(at, null)), ['live', 'beside', 'beside', 'beside', 'beside', 'covered', 'covered', 'covered', 'earth'], 'only the menu itself has the whole scene, and an invitation none of its own');
 
 /** A screen of `hz` before a graphics chip that needs `ms` for a picture: what is drawn in `seconds`, and the share that came late for its rate. */
 function watch(beat: Beat, hz: number, ms: (atMs: number) => number, seconds: number, from = 0): { fps: number; late: number } {

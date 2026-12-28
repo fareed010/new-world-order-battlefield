@@ -38,6 +38,6 @@ export type SceneUse = 'live' | 'beside' | 'covered' | 'earth';
 export function sceneUse(path: string, panel: PanelId | null): SceneUse {
   if (path === '/skirmish' || (path === '/' && (panel === 'battlefield' || panel === 'campaign'))) return 'earth';
   if (path === '/') return 'live';
-  // A battle's own dead ends (/play/CODE) and the lobby want no more than a picture.
-  return path.startsWith('/play/') || path === '/lobby' ? 'covered' : 'beside';
+  // A battle's own dead ends (/play/CODE), an invitation and the lobby want no more than a picture: the line is the room's.
+  return path.startsWith('/play/') || path.startsWith('/join/') || path === '/lobby' ? 'covered' : 'beside';
 }

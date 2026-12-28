@@ -4,6 +4,7 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { usePathname } from 'next/navigation';
 import { useNationChoice } from '@/app/home/useNationChoice';
 import { graphics } from '@/app/play/[matchId]/game/graphics';
+import { isBusy, quickPlayStore } from '@/lib/quickPlay';
 import { useReducedMotion } from '@/app/shell/useReducedMotion';
 import { showPictures } from './boot';
 import { sceneUse } from './form';
@@ -24,14 +25,15 @@ export default function Backdrop() {
   const panel = usePanel();
   const use = sceneUse(path, panel);
   const [nation] = useNationChoice();
+  const waiting = useSyncExternalStore(quickPlayStore.subscribe, () => isBusy(quickPlayStore.getSnapshot().state), () => false);
   const calm = useReducedMotion();
   const choice = useSyncExternalStore(graphics.subscribe, graphics.get, () => graphics.initial);
 
   useEffect(() => {
     if (!hydrated || !isMenuNation(nation)) return;
     showPictures(nation);
-    directScene(nation, use);
-  }, [hydrated, nation, use]);
+    directScene(nation, use, waiting);
+  }, [hydrated, nation, use, waiting]);
   // `calm` is read by the scene itself: a change of it builds another one.
   useEffect(() => (hydrated && host.current ? showScene(host.current, choice) : undefined), [hydrated, choice, calm]);
 

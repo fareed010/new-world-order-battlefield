@@ -28,6 +28,7 @@ function thisMachine(): Machine {
 
 let scene: MenuScene | null = null;
 let use: SceneUse = 'live';
+let waiting = false;
 let nation: MenuNation = 'usa';
 
 clearsForEarth(async () => scene?.setView('globe'));
@@ -35,16 +36,20 @@ clearsForEarth(async () => scene?.setView('globe'));
 function follow(): void {
   if (!scene) return;
   scene.setNation(nation);
-  if (use === 'covered') scene.pause();
+  if (use === 'covered' || (waiting && scene.picture === 'still')) scene.pause();
   else scene.resume();
   scene.aside(use === 'beside');
   void scene.setView(use === 'earth' ? 'globe' : 'base');
 }
 
-/** How much of the scene is wanted, and whose it is. Holds for the scene there is and for the next one. */
-export function directScene(of: MenuNation, wanted: SceneUse): void {
+/**
+ * How much of the scene is wanted, and whose it is. Holds for the scene there is and for the next one. `answerDue`: a press waits
+ * for the game server, so a scene that is not up yet leaves the line to the answer.
+ */
+export function directScene(of: MenuNation, wanted: SceneUse, answerDue: boolean): void {
   nation = of;
   use = wanted;
+  waiting = answerDue;
   follow();
 }
 
@@ -58,7 +63,7 @@ export function showScene(host: HTMLElement, choice: GraphicsChoice): () => void
       nation,
       form: sceneForm(choice, thisMachine()),
       reducedMotion: reducedMotionNow(),
-      paused: use === 'covered' || use === 'earth',
+      paused: waiting || use === 'covered' || use === 'earth',
       makeRoom: freeEarth,
       onTooSlow: () => tooSlow.set(Date.now()),
     });
