@@ -10,7 +10,7 @@ import { restrictCallSign } from '@/lib/callSign';
 import { strikeReportText } from '../matchAudio';
 import { createSkirmish, holdSkirmishMounted, loadSkirmish, markSkirmishFinished, showsSkirmishResult, skirmishEndedCard } from '@/lib/skirmish';
 import { buildHistoryEntry } from '../matchRecord';
-import { STALL_BANNER_HOLD_MS, STALL_BANNER_SHOW_MS, nextStallBanner, parkedNotice, parkedSeatForfeits, waitingNotice, type StallBanner } from '../waitingNotice';
+import { STALL_BANNER_HOLD_MS, STALL_BANNER_SHOW_MS, nextStallBanner, parkedNotice, parkedSeatForfeits, tellsSlowLine, waitingNotice, type StallBanner } from '../waitingNotice';
 import { followFocus, goInBands } from '../armyMarch';
 import { assaultText } from '../assault';
 import { voidRegroupLeader } from '@/lib/quickPlay';
@@ -167,6 +167,11 @@ function check(cond: unknown, msg: string) {
 
 // --- Lockstep stall banner (playtest 3): elapsed time, stall drop countdown, then grace countdown -------
 {
+  // Loop 359: a page that was building its battlefield was told that its connection is slow.
+  check(!tellsSlowLine(null, 60), 'a line is called slow while the battlefield is still loading');
+  check(!tellsSlowLine(1000, 60), 'a line is called slow right after a slow page came up');
+  check(!tellsSlowLine(9000, 9), 'a line is called slow while the other pages may still be loading');
+  check(tellsSlowLine(5000, 15), 'a line that is really slow is never named');
   const silent = waitingNotice({ names: ['JAVELIN-09'], elapsedS: 12, stallS: 18, graceS: null });
   check(silent.title === 'Waiting for JAVELIN-09… · 12s', `stall: title shows how long (${silent.title})`);
   // Playtest 8: one countdown to when the battle goes on (stall timeout + the grace after the drop).

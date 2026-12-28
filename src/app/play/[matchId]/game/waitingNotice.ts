@@ -57,6 +57,15 @@ export function waitingNotice({ names, elapsedS, stallS, graceS, catchingUp = fa
   return { title, detail: null };
 }
 
+/** Pages build their battlefields while the war begins, and answer late then: nobody's line is slow because of that. */
+const SETTLING_S = 15;
+const SETTLED_MS = 5_000;
+
+/** Whether a line may be called slow yet. `shownForMs`: how long this page has shown the battlefield, null = not yet. */
+export function tellsSlowLine(shownForMs: number | null, warSeconds: number): boolean {
+  return shownForMs !== null && shownForMs >= SETTLED_MS && warSeconds >= SETTLING_S;
+}
+
 /** The match keeps moving, but slower than real time: whose line it is. */
 export function slowNotice(slow: { name: string; own: boolean } | null): string | null {
   if (!slow) return null;

@@ -35,6 +35,7 @@ export function useEarthLanding(ctrl: GameController, loading: boolean, online: 
     const show = () => {
       if (ctrl.sim.tick === 0) return;
       if (backdrop.current) hangBehind(matchId, backdrop.current);
+      ctrl.startOnGround();
       setBehind(true);
     };
     const timer = setInterval(() => {

@@ -16,7 +16,7 @@ import { DECK_PAD, PadReader, curve, padNow, type DeckPadAct } from './gamepad';
 import { hullLow, sightOf } from './gunHud';
 import { HOSTILE, READY } from './hudInk';
 import { KeyLessons, type Lesson } from './keyLessons';
-import { hasRidden } from './graphics';
+import { hasLanded, hasRidden } from './graphics';
 import { RideOffer } from './rideOffer';
 import { clearRect, focusOffset, gridToWorld, worldToGrid, type Camera } from './iso';
 import { CONTROL_GRACE_TICKS, Pilot, turnBetween, type PilotHost, type PilotMode } from './pilot';
@@ -54,7 +54,8 @@ const FRAME = { min: 0.7, max: 1.15, ms: 420, perTile: 14, most: 1100 } as const
 /** Below this the wheel climbs faster: there is nothing to see on the way up. */
 const HIGH_ZOOM = 0.45;
 
-const DESCENT_MS = 3000;
+/** Down from orbit: the first battle's flight shows where on Earth it is, the later ones only lead the eye there. */
+const DESCENT_MS = { first: 3000, again: 1200 } as const;
 const ORBIT_MS = 2600;
 const RETURN_MS = 2200;
 const REFIT_MS = 320;
@@ -276,6 +277,7 @@ export class ViewControl {
   /** When and where the last ridden unit fell. */
   private fellAt: { ms: number; tile: TilePos } = { ms: -Infinity, tile: { x: 0, y: 0 } };
   private opened = false;
+  private firstLanding = false;
   private readonly marks: CompassMark[] = [];
   private readonly pilotHost: PilotHost;
   private releasedTick = -Infinity;
@@ -346,7 +348,9 @@ export class ViewControl {
   }
 
   get kind(): ViewKind {
-    return this.pilot?.mode ?? (this.battle?.overGlobe ? 'globe' : 'command');
+    // A short way in ends before anybody could look round up there: the HUD is the base's from the start.
+    const passing = this.opening && !this.arriving && !this.crisisOn;
+    return this.pilot?.mode ?? (this.battle?.overGlobe && !passing ? 'globe' : 'command');
   }
 
   /** World Crisis is run from a map of the whole theatre: it takes the globe's place, and orders are given from it. */
@@ -374,9 +378,14 @@ export class ViewControl {
     return this.fallen ? this.fallen.untilMs - (this.heldMs ?? performance.now()) : 0;
   }
 
-  /** The opening descent is running: the HUD waits for the landing. */
+  /** The opening descent is running. */
   get opening(): boolean {
     return this.flight?.opening === true;
+  }
+
+  /** The opening descent of the player's first battle is running: the HUD waits for the landing. */
+  get arriving(): boolean {
+    return this.opening && this.firstLanding;
   }
 
   /** The battlefield under the pointer can be pointed at: the camera hangs over it and has arrived there. */
@@ -459,22 +468,24 @@ export class ViewControl {
     return true;
   }
 
-  /** The battle's first picture: down from orbit to the base. */
-  open(nowMs: number): void {
+  /** The battle's first picture: down from orbit to the base. `there`: the player has the HUD already, and is not taken away from the ground. */
+  open(nowMs: number, there = false): void {
     if (this.opened || !this.battle) return;
     this.opened = true;
     const { cam } = this.host;
     // World Crisis opens on the map of the whole theatre: who stands where comes before any one base.
     const to = this.crisisOn ? this.theatreOpens : this.battleZoom;
-    const over = this.crisisOn ? this.theatreMiddleAt(to) : null;
-    if (this.host.reducedMotion()) {
+    const over = this.crisisOn ? this.theatreMiddleAt(to) : there ? this.middle() : null;
+    if (there || this.host.reducedMotion()) {
       cam.zoom = to;
       this.goOver(over);
       this.battle.snap();
       return;
     }
     cam.zoom = this.battle.globeZoom(cam.viewW, cam.viewH);
-    this.flight = { from: cam.zoom, to, startMs: nowMs, ms: DESCENT_MS, over, opening: true };
+    this.firstLanding = !hasLanded.get();
+    if (this.firstLanding) hasLanded.set(true);
+    this.flight = { from: cam.zoom, to, startMs: nowMs, ms: this.firstLanding ? DESCENT_MS.first : DESCENT_MS.again, over, opening: true };
     this.goOver(over);
     this.battle.snap();
     this.host.changed();

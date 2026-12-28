@@ -9,6 +9,7 @@
  *   snow   a snowy night, low graphics, reduced motion: no flights, a readable picture; the player leaves from a unit
  *   night  the same sky on medium graphics, with the flight down
  *   still  a battle that is paused, has its menu open or is over: under a quarter of the draw calls of the running one, and at full pace again while a key moves the map
+ *   again  the first battle flies down from orbit with a line that says how to land; the second is there in half the time, with its HUD up on the way
  *   lost   the graphics card is taken away on the way in, on a unit, and once more at once; 3D comes back when asked for
  *   small  phones and a small window, for either hand: no button of the battle covers another, is cut short or leaves the screen,
  *          and the arrow keys reach every row of the menu and of the sound settings in it, all of them on the screen
@@ -888,6 +889,28 @@ const CASES: Record<string, Case> = {
       await t.page.getByRole('heading', { name: /defeat/i }).first().waitFor({ timeout: 20_000 });
       await sleep(3000);
       least('the results', await t.drawsPerSecond());
+    },
+  },
+  again: {
+    graphics: 'medium',
+    async play(t) {
+      const line = t.page.getByText('Press any key to land');
+      const map = t.page.getByRole('button', { name: 'Build', exact: true }).first();
+      const flight = async (which: string) => {
+        await t.start({ map: 'deu', ai: 'russia:easy' });
+        await t.until(`the ${which} flight`, (s) => s.drawing && s.opening, 40_000);
+        const from = performance.now();
+        await sleep(300);
+        const seen = { line: await line.isVisible(), hud: await map.isVisible() };
+        await t.shot(which);
+        await t.until(`the ${which} landing`, (s) => !s.opening, 6000);
+        return { ...seen, ms: performance.now() - from };
+      };
+      const [first, second] = [await flight('first'), await flight('second')];
+      said(`again: the flights took ${first.ms.toFixed(0)} and ${second.ms.toFixed(0)} ms`);
+      check(first.line && !first.hud, 'the first flight does not say how to land, or has the HUD over it');
+      check(!second.line && second.hud, 'the second flight has no HUD, or still explains itself');
+      check(second.ms < 1800 && first.ms - second.ms > 1200, `the second flight is not short: ${second.ms.toFixed(0)} ms after ${first.ms.toFixed(0)}`);
     },
   },
   lost: {

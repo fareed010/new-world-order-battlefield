@@ -105,7 +105,7 @@ import { crossingsOf, drawCrossingNames, drawMinimapCrossings } from './crossing
 import { EVENT_COLOR, EVENT_RGB, currentMapEvent, drawMapEvents, eventTile } from './mapEventMarks';
 import { MAP_EVENTS } from '@/config/mapEvents';
 import { FogMemory } from './fogMemory';
-import { nextStallBanner, parkedSeatForfeits, type ParkedSeat, type StallBanner } from './waitingNotice';
+import { nextStallBanner, parkedSeatForfeits, tellsSlowLine, type ParkedSeat, type StallBanner } from './waitingNotice';
 import { RELATION_COLORS, RELATION_MARKS, leavingSecondsLeft, relationOf, rightClickOrder, seesAsOwn, type Relation } from './relations';
 import { VETERANCY_RANKS, describeRank } from '@/config/veterancy';
 import { HARVESTER_IDLE_TICKS, MatchAudio, alertPluralText, type AlertTone, type MatchAlert } from './matchAudio';
@@ -604,7 +604,7 @@ export interface HudSnapshot {
   /** The 3D battlefield's view; null while the match is drawn in 2D. */
   view: {
     kind: ViewKind;
-    /** The opening descent from orbit is running. */
+    /** The opening descent of the player's first battle is running: there is no HUD yet. */
     opening: boolean;
     /** An own unit is selected that V would take the player to. */
     canRide: boolean;
@@ -2181,6 +2181,14 @@ export class GameController {
     this.openingHoldMs = ms;
   }
   private openingHoldMs = 0;
+
+  /** The war did not wait and the player has the HUD: no descent takes it away again. */
+  startOnGround(): void {
+    this.onGround = true;
+  }
+  private onGround = false;
+  /** When the battlefield could first be drawn, ms. */
+  private shownSinceMs: number | null = null;
   private worldPending = false;
 
   /** Draw through the 3D view from now on; the canvas on top keeps the input and the markings. */
@@ -2774,8 +2782,9 @@ export class GameController {
   private worldLoaded(now: number): void {
     if (this.worldPending) return;
     this.artReady = true;
+    this.shownSinceMs ??= now;
     if (this.catchingUp || this.sim.tick > OPENING_BEFORE_TICK) this.views.skipOpening();
-    else this.views.open(now + this.openingHoldMs);
+    else this.views.open(now + this.openingHoldMs, this.onGround);
     this.uiListener?.();
   }
 
@@ -8111,7 +8120,7 @@ export class GameController {
           .map(whoIs),
       ),
     ];
-    const { slowSeat } = this.loop;
+    const slowSeat = tellsSlowLine(this.artReady ? performance.now() - (this.shownSinceMs ?? 0) : null, this.sim.tick / TICK_RATE_HZ) ? this.loop.slowSeat : null;
     if (slowSeat !== this.slowSince?.seat) this.slowSince = slowSeat === null ? null : { seat: slowSeat, ms: performance.now() };
     // Count down only for waited-on seats the relay holds in their disconnect grace (WAITING.away):
     // a seat that is connected but slow is not on a timer, so no countdown is promised for it.
@@ -8635,7 +8644,7 @@ export class GameController {
       view: this.views.battle
         ? {
             kind: this.views.kind,
-            opening: this.views.opening,
+            opening: this.views.arriving,
             canRide: this.selectedOwnUnits().length > 0,
             armed: !!this.views.pilot?.unit && !!sim.getUnitDef(this.views.pilot.unit)?.weapon,
             looksOn: this.looksOn,

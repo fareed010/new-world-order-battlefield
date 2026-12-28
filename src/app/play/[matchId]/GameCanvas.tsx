@@ -1743,6 +1743,12 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             </HudNote>
           )}
 
+          {hud.view?.opening && !finished && (
+            <HudNote role="status">
+              {touch ? 'Tap to land' : hud.view.pad ? `Press ${PAD.ability.name} to land` : 'Press any key to land'}
+            </HudNote>
+          )}
+
           {behind && !restoring && hud.artLoading && !hud.catchUp && !connectionLost && !finished && <StillLoading />}
 
           {reconnecting && (

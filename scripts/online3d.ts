@@ -283,6 +283,7 @@ async function main(): Promise<void> {
     all.push(a, b);
     said(`both ready in room ${await brief(a, b, { mapId: 'world', diplomacy: 'open', mapEvents: false, aiNations: [{ countryId: 'china', difficulty: 'easy' }] })}`);
     await Promise.all([a.landed(), b.landed()]);
+    for (const p of all) check(!(await p.probe((q) => q.liftedOff())), `${p.name} had the buttons of the battle, and was taken back to orbit`);
     clearTimeout(guard);
     guard = giveUpAfter(LIMIT_MS, 'The match after landing');
     said(`both landed; commands take ${await a.probe((p) => p.inputDelay())} ticks`);
