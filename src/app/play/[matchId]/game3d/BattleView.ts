@@ -5,7 +5,7 @@
 
 import { Vector3 } from 'three';
 import type { EntityId } from '@/shared/types';
-import type { DrawnPlace, OwnedUnit } from '../game/drawnAt';
+import type { DrawnPlace, OwnedUnit } from './drawnAt';
 import type { GroundProjection, Point } from '../game/iso';
 import { commandDistance } from './commandCamera';
 import type { DriveState, EarthSeat, MapState, Quality, RayHit, UnitMotion, UnitPose, ViewState } from './contract';

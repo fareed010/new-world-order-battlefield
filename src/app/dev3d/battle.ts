@@ -12,8 +12,9 @@ import { MatchAudio } from '../play/[matchId]/game/matchAudio';
 import { seesAsOwn } from '../play/[matchId]/game/relations';
 import {
   COMPLETE_FX_MS,
-  DEFENCE_MUZZLE_UP,
   HIT_FLASH_MS,
+  hitUp,
+  muzzleUp,
   INCOME_FX_MS,
   PROMOTE_FX_MS,
   STRIKE_FX_MS,
@@ -26,6 +27,7 @@ import {
   type StrikeFx,
 } from '../play/[matchId]/game/renderer';
 import { gridToWorld, type Camera } from '../play/[matchId]/game/iso';
+import { flightUp } from '../play/[matchId]/game3d/drawnAt';
 import type { WorldInput } from '../play/[matchId]/game3d/frame';
 import type { Dev3DParams } from './params';
 import { stageCrisis } from './stagedCrisis';
@@ -151,7 +153,7 @@ export class DevBattle {
     }
     if (this.tick < 0) this.step();
     this.differ = new MatchAudio(this.sim, this.localId, this.localId, () => ({ x: 0, y: 0, viewW: 1, viewH: 1 }), {
-      destroyed: (x, y, size, tileW, tileH, air) => this.events.deaths.push({ x, y, size, tileW, tileH, air, bornMs: performance.now() }),
+      destroyed: (x, y, size, tileW, tileH, air, up) => this.events.deaths.push({ x, y, size, tileW, tileH, air, up, bornMs: performance.now() }),
       hit: (id) => this.events.hits.set(id, performance.now()),
       completed: (x, y, tileW, tileH) => this.events.completes.push({ x, y, tileW, tileH, bornMs: performance.now() }),
       promoted: (id) => this.events.promotes.set(id, performance.now()),
@@ -172,10 +174,10 @@ export class DevBattle {
       targetId: target.id,
       fromX: from.x,
       fromY: from.y,
-      fromUp: shooter.kind === 'structure' ? (DEFENCE_MUZZLE_UP[shooter.tileW] ?? 12) : shooter.layer === 'air' ? 26 : 4,
+      fromUp: muzzleUp(shooter, flightUp(shooter)),
       toX: to.x,
       toY: to.y,
-      toUp: target.kind === 'structure' ? 12 : target.layer === 'air' ? 24 : 2,
+      toUp: hitUp(target, flightUp(target)),
       warhead: fired.warhead,
       at: fired.at,
       splashTiles: fired.splashTiles,

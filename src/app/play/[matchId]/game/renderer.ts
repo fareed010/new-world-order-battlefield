@@ -25,7 +25,7 @@ import type { FogMemory } from './fogMemory';
 import { MinimapGround, hex } from './minimapGround';
 import { MEDIUM_ORE_TRIP_TILES, SHORT_ORE_TRIP_TILES } from '@/engine/placementHint';
 import { ALLY_RING_COLOR, LEAVING_RING_COLOR, RELATION_COLORS, RELATION_MARKS, drawsBorder, leavingFraction, leavingTicksLeft, relationOf, seesAsOwn, structurePip, territoryFriendship, type Relation } from './relations';
-import { AIR_UP, type DrawnPlace } from './drawnAt';
+import { flatUp, flightUp, type DrawnPlace } from '../game3d/drawnAt';
 import { PX_PER_TILE, commandPitch, stretchY, facingScreenAngle, gridToScreen, gridTransform, type Camera, type GroundProjection, type Point } from './iso';
 import { strokeDashed } from './dashedRoute';
 import { computeViewArea, gridBoxInView, screenBoxInView, type ViewArea } from './viewCulling';
@@ -127,6 +127,8 @@ export interface DeathFx {
   tileW: number;
   tileH: number;
   air: boolean;
+  /** Tiles over the ground at which it was drawn. */
+  up: number;
   bornMs: number;
 }
 /** One blast's life; structures stagger three of them. */
@@ -289,9 +291,12 @@ const ROLE_HEIGHT: Record<string, number> = {
 };
 
 /** Screen height (px at zoom 1) of a base defence's gun / launcher above its footprint centre (muzzle origin). */
-export const DEFENCE_MUZZLE_UP: Readonly<Record<number, number>> = { 1: 12, 2: 17 };
+const DEFENCE_MUZZLE_UP: Readonly<Record<number, number>> = { 1: 12, 2: 17 };
 
-const AIR_OFFSET = 22;
+/** Pixels at zoom 1 by which a unit is painted over the ground point under it, and those of a shot that leaves it or meets it. */
+const liftOf = (e: Readonly<Entity>): number => flatUp(flightUp(e));
+export const muzzleUp = (shooter: Readonly<Entity>, up: number): number => (shooter.kind === 'structure' ? (DEFENCE_MUZZLE_UP[shooter.tileW] ?? 12) : flatUp(up) + 4);
+export const hitUp = (target: Readonly<Entity>, up: number): number => (target.kind === 'structure' ? 12 : flatUp(up) + 2);
 
 interface DrawItem {
   /** null = decor (tree / bush / boulder) at grid point (gx, gy). */
@@ -310,7 +315,6 @@ let frameView: ViewArea | null = null;
 /** How far sprites may rise above their footprint (world px at zoom 1): roofs, aircraft, bars. */
 const STRUCTURE_UP_PX = 160;
 const UNIT_UP_PX = 50;
-const AIR_UP_PX = AIR_OFFSET + 50;
 const DECOR_UP_PX = 90;
 const liveStructureIds = new Set<EntityId>();
 const airList: DrawItem[] = [];
@@ -804,14 +808,14 @@ function flushUnitPrewarm(): void {
 const lastUnitSprite = new Map<string, { spr: Sprite; mirror: boolean }>();
 
 /** Screen box of a unit's sprite (sprite px * zoom around the ground anchor), tightened to the body. */
-function spriteUnitBox(art: UnitArt, gx: number, gy: number, air: boolean, z: number): ScreenBox {
+function spriteUnitBox(art: UnitArt, gx: number, gy: number, lift: number, z: number): ScreenBox {
   const m = art.meta;
   const left = art.mirror ? gx - (m.w - m.ax) * z : gx - m.ax * z;
   const w = m.w * z;
   const insetX = w * 0.14;
   const top = gy - m.ay * z + m.h * z * 0.06;
   // Air: the sprite's lower part is the ground shadow; the box wraps only the aircraft above it.
-  const bottom = air ? gy - (AIR_OFFSET - 8) * z : Math.min(gy + (m.h - m.ay) * z, gy + 5 * z);
+  const bottom = lift > 0 ? gy - (lift - 8) * z : Math.min(gy + (m.h - m.ay) * z, gy + 5 * z);
   return { x: left + insetX, y: top, w: w - 2 * insetX, h: Math.max(6 * z, bottom - top) };
 }
 
@@ -820,10 +824,10 @@ function spriteUnitBox(art: UnitArt, gx: number, gy: number, air: boolean, z: nu
  * Matches the sprite when there is one, else the primitive shape drawn by drawUnit.
  */
 export function unitScreenBox(e: Readonly<Entity>, gx: number, gy: number, z: number): ScreenBox {
-  const air = e.layer === 'air';
+  const lift = liftOf(e);
   const art = unitArt(e.typeId, e.facing);
-  if (art) return spriteUnitBox(art, gx, gy, air, z);
-  return primitiveUnitBox(e, gx, air ? gy - AIR_OFFSET * z : gy, air, z);
+  if (art) return spriteUnitBox(art, gx, gy, lift, z);
+  return primitiveUnitBox(e, gx, gy - lift * z, e.layer === 'air', z);
 }
 
 const UNKNOWN_SIZE = { radius: 0.4, height: 0.4 };
@@ -835,9 +839,9 @@ export function unitOnScreen(cam: Camera, e: Readonly<Entity>, tx: number, ty: n
   const view = cam.projection;
   const air = e.layer === 'air';
   if (view?.unitAt?.(e.id, drawn)) [tx, ty] = [drawn.x, drawn.y];
-  else drawn.up = air ? AIR_UP : 0;
+  else drawn.up = flightUp(e);
   const ground = gridToScreen(cam, tx, ty);
-  if (!view) return { ground, body: { x: ground.x, y: ground.y - (air ? AIR_OFFSET * cam.zoom : 0) }, box: unitScreenBox(e, ground.x, ground.y, cam.zoom) };
+  if (!view) return { ground, body: { x: ground.x, y: ground.y - liftOf(e) * cam.zoom }, box: unitScreenBox(e, ground.x, ground.y, cam.zoom) };
   const { radius, height } = view.unitSize(e) ?? UNKNOWN_SIZE;
   const px = view.pxPerTile(tx, ty);
   const base = air ? view.toScreen(tx, ty, drawn.up) : ground;
@@ -1870,12 +1874,12 @@ function drawUnit(inp: RenderInput, e: Entity, air: boolean): void {
   const g = gridToScreen(cam, p.x / SUBTILES_PER_TILE, p.y / SUBTILES_PER_TILE);
   const color = inp.colorOf(e.ownerId);
   const selected = inp.selection.has(e.id);
-  const lift = air ? AIR_OFFSET * z : 0;
+  const lift = liftOf(e);
   const sx = g.x;
-  const sy = g.y - lift;
+  const sy = g.y - lift * z;
 
   const art = unitArt(e.typeId, e.facing);
-  const box = art ? spriteUnitBox(art, g.x, g.y, air, z) : primitiveUnitBox(e, sx, sy, air, z);
+  const box = art ? spriteUnitBox(art, g.x, g.y, lift, z) : primitiveUnitBox(e, sx, sy, air, z);
   const spr = art ? getSprite(art.key, color) : null;
   const lastKey = `${e.typeId}|${e.ownerId}`;
   // Art still loading: draw this type's last sprite for this owner (another facing or the previous
@@ -2490,11 +2494,11 @@ function drawDeathFx(inp: RenderInput): void {
   const { ctx, cam } = inp;
   const blast = getSprite('fx/explosion');
   ctx.save();
-  const one = (gx: number, gy: number, air: boolean, age: number, scale: number) => {
+  const one = (gx: number, gy: number, up: number, age: number, scale: number) => {
     if (age < 0 || age >= DEATH_BLAST_MS) return;
     const t = age / DEATH_BLAST_MS;
     const p = gridToScreen(cam, gx, gy);
-    if (air) p.y -= AIR_OFFSET * cam.zoom;
+    p.y -= flatUp(up) * cam.zoom;
     const s = (0.5 + 0.9 * t) * scale * cam.zoom;
     if (frameView && !screenBoxInView(frameView, p.x, p.y, p.x, p.y, 40 * s)) return;
     ctx.globalAlpha = 1 - t * t;
@@ -2510,9 +2514,9 @@ function drawDeathFx(inp: RenderInput): void {
     const age = inp.nowMs - f.bornMs;
     const gx = f.x / SUBTILES_PER_TILE;
     const gy = f.y / SUBTILES_PER_TILE;
-    if (f.size === 'small') one(gx, gy, f.air, age, 0.8);
+    if (f.size === 'small') one(gx, gy, f.up, age, 0.8);
     else
-      LARGE_BLASTS.forEach(([ox, oy], k) => one(gx + ox * f.tileW, gy + oy * f.tileH, false, age - k * LARGE_BLAST_STAGGER_MS, 1.3));
+      LARGE_BLASTS.forEach(([ox, oy], k) => one(gx + ox * f.tileW, gy + oy * f.tileH, 0, age - k * LARGE_BLAST_STAGGER_MS, 1.3));
   }
   ctx.restore();
 }
@@ -2615,8 +2619,7 @@ function drawHitFlash(inp: RenderInput): void {
     } else {
       const lp = lerpPosition(e, inp.alpha);
       p = gridToScreen(cam, lp.x / SUBTILES_PER_TILE, lp.y / SUBTILES_PER_TILE);
-      if (e.layer === 'air') p.y -= AIR_OFFSET * cam.zoom;
-      p.y -= 6 * cam.zoom;
+      p.y -= (liftOf(e) + 6) * cam.zoom;
       r = 12 * cam.zoom;
     }
     if (frameView && !screenBoxInView(frameView, p.x, p.y, p.x, p.y, r)) continue;
@@ -3163,7 +3166,7 @@ export function renderFrame(given: RenderInput): void {
     const ty = e.y / SUBTILES_PER_TILE;
     // Structures are anchored at their top-left corner, units at their centre.
     if (e.kind === 'structure') return gridBoxInView(range, tx, ty, e.tileW, e.tileH, STRUCTURE_UP_PX);
-    return gridBoxInView(range, tx - 0.5, ty - 0.5, 1, 1, e.layer === 'air' ? AIR_UP_PX : UNIT_UP_PX);
+    return gridBoxInView(range, tx - 0.5, ty - 0.5, 1, 1, UNIT_UP_PX + liftOf(e));
   };
   liveStructureIds.clear();
   for (const e of st.entities) {

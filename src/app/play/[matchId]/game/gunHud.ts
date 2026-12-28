@@ -8,6 +8,7 @@ import { VETERANCY_RANKS } from '@/config/veterancy';
 import { SUBTILES_PER_TILE, entityCenter, type Entity, type IncomingShell, type Simulation } from '@/engine';
 import { TICK_RATE_HZ } from '@/shared/types';
 import { CTA, DIM, HOSTILE, PLATE, INK, OPTICS, READY, RIM, SHADOW, VEIL, WARN, figure, line, setFont, text } from './hudInk';
+import { drawnAt, type DrawsUnits } from '../game3d/drawnAt';
 import type { Box } from '../game3d/hudBoxes';
 import { SIDEWAYS_H, tacMapBox } from './tacMap';
 import type { Point } from './iso';
@@ -48,7 +49,7 @@ const CHAIN_NAMES = ['', '', 'DOUBLE KILL', 'TRIPLE KILL', 'QUAD KILL', 'RAMPAGE
 const TAU = Math.PI * 2;
 const GLASS = OPTICS.glass;
 
-export interface GunHudInput {
+export interface GunHudInput extends DrawsUnits {
   ctx: CanvasRenderingContext2D;
   w: number;
   h: number;
@@ -686,9 +687,11 @@ export function drawDanger(inp: GunHudInput, { aimers, ahead, bare, shells }: { 
 }
 
 /** What did it, still in sight: a mark over it. The loss screen names it, and keeps the middle to itself. */
-export function drawKiller({ ctx, w, h, markAt }: GunHudInput, killer: Entity): void {
+export function drawKiller(inp: GunHudInput, killer: Entity): void {
+  const { ctx, w, h } = inp;
   const c = entityCenter(killer);
-  if (!markAt(c.x / SUBTILES_PER_TILE, c.y / SUBTILES_PER_TILE, killer.kind === 'structure' ? 1.6 : 0.9, spot)) return;
+  const on = killer.kind === 'structure' ? { x: c.x / SUBTILES_PER_TILE, y: c.y / SUBTILES_PER_TILE, up: 1.6 } : drawnAt(inp, killer, inp.alpha, { x: 0, y: 0, up: 0 });
+  if (!inp.markAt(on.x, on.y, on.up + (killer.kind === 'structure' ? 0 : 0.9), spot)) return;
   const { x, y } = spot;
   if (Math.abs(x - w / 2) < Math.min(360, w / 2) && y > h * 0.18 && y < h * 0.65) return;
   line(ctx, HOSTILE, 3, () => {

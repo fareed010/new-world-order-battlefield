@@ -119,6 +119,7 @@ import { getAudio } from '@/app/audio/engine';
 import { getAudioSettings, toggleMasterMute } from '@/app/audio/settings';
 import { claimMuteKey, letterKey } from '@/app/audio/muteKey';
 import { isTextEntry } from '@/app/audio/textEntry';
+import { drawnAt, flatUp, flightUp, type DrawnPlace } from '../game3d/drawnAt';
 import { clampCamera, clearRect, focusOffset, gridToScreen, gridToWorld, homeCameraY, screenToGrid, screenToTile, screenToWorld, stretchY, worldToGrid, type Camera, type Insets, type Point } from './iso';
 import type { BattleView } from '../game3d/BattleView';
 import { LandingGround, canBeLifted, hasAirlift, planAirlift } from './airliftPlan';
@@ -170,7 +171,6 @@ import { fightAt, fightNear, fightersOf, largestFight, ownFight, type Fighter } 
 import { tellBothSides, compassName, losingFight, withArticle, ENEMY_ARMY_SEEN_SECONDS, LOW_INCOME_PER_MIN, mostlyInfantry, alertShown, attackReadyUnits, collapseAlerts, shownStrength, unitStrength, strengthOf, enemyWornBy, WORN_SECONDS, ORE_LOW_SECONDS, attackCounterText, attackLostReason, type AttackKiller, type AttackUnderway, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pingEdgeArrow, pluralUnit, queuedToastText, spaceAlertTarget, spreadQueue, stackAlerts } from './hudText';
 import {
   COMPLETE_FX_MS,
-  DEFENCE_MUZZLE_UP,
   INCOME_FX_MS,
   PROMOTE_FX_MS,
   HIT_FLASH_MS,
@@ -180,6 +180,8 @@ import {
   shotFxLifetime,
   renderOverlay,
   unitOnScreen,
+  hitUp,
+  muzzleUp,
   dropRenderCaches,
   isEntityVisibleTo,
   lastFrameArtPending,
@@ -1296,7 +1298,7 @@ export class GameController {
   /** Local nation's creditsHarvested once per game second, the last 60 s (the HUD income rate). */
   private harvestSamples: { tick: number; harvested: number }[] = [];
   /** Enemy remnants (no structures left), recomputed at most every REMNANT_REFRESH_MS. */
-  private remnantCache: { atMs: number; tick: number; nations: HudSnapshot['remnants']; units: { x: number; y: number; air: boolean }[] } | null = null;
+  private remnantCache: { atMs: number; tick: number; nations: HudSnapshot['remnants']; units: { x: number; y: number; up: number }[] } | null = null;
   private hitFlash = new Map<EntityId, number>();
   /** Own units just promoted -> when (the rising chevron burst; presentation only). */
   private promoteFx = new Map<EntityId, number>();
@@ -1498,17 +1500,18 @@ export class GameController {
       this.sim,
       this.localNationId,
       localSeatId,
-      (sx, sy, air) => {
+      (sx, sy, up) => {
         // From a unit, sounds are placed around it as if seen from above: the map's compass, not the view's.
         const cam = this.views.pilot ? { ...this.cam, projection: undefined } : this.cam;
         const s = gridToScreen(cam, sx / SUBTILES_PER_TILE, sy / SUBTILES_PER_TILE);
-        return { x: s.x, y: air ? s.y - 22 * this.cam.zoom : s.y, viewW: this.cam.viewW, viewH: this.cam.viewH };
+        return { x: s.x, y: s.y - flatUp(up) * this.cam.zoom, viewW: this.cam.viewW, viewH: this.cam.viewH };
       },
       {
         // Presentation only (never read by the sim): explosions, scorch marks, hit flashes.
-        destroyed: (x, y, size, tileW, tileH, air, ownerId) => {
+        drawnUp: (e) => this.drawnUp(e),
+        destroyed: (x, y, size, tileW, tileH, air, up, ownerId) => {
           const now = this.pictureMs();
-          this.deathFx.push({ x, y, size, tileW, tileH, air, bornMs: now });
+          this.deathFx.push({ x, y, size, tileW, tileH, air, up, bornMs: now });
           if (size === 'large' && ownerId) this.lastStructureDeath = { x, y, ownerId };
           // Polish loop 49: a building falling on screen punches the view (smaller than a superweapon's).
           if (size === 'large' && !this.catchingUp && !reducedMotionNow()) {
@@ -1527,7 +1530,7 @@ export class GameController {
         shot: (shooter, target) => {
           this.armyHit(shooter, target);
           const at = entityCenter(target);
-          this.pushShot(shooter, target, at.x, at.y, target.kind === 'structure' ? 12 : target.layer === 'air' ? 24 : 2);
+          this.pushShot(shooter, target, at.x, at.y, hitUp(target, this.drawnUp(target)));
         },
         groundShot: (shooter, at) => this.pushShot(shooter, null, at.x, at.y, 0),
         // Polish loop 47: the player never learned what a superweapon strike did.
@@ -2709,6 +2712,7 @@ export class GameController {
       },
       pxPerTile: (x, z) => battle.pxPerTile(x, z) / scale,
       heightAt: (x, z) => battle.heightAt(x, z),
+      unitAt: (id, out) => battle.unitAt(id, out),
       fov: battle.world.camera.fov,
       pad: this.views.onPad,
       numbers: damageNumbers.get(),
@@ -3640,6 +3644,12 @@ export class GameController {
     return Math.round(((b.harvested - a.harvested) * 60 * hz) / (b.tick - a.tick));
   }
 
+  /** Tiles over the ground at which a unit is drawn now. */
+  private drawnUp(e: Entity): number {
+    return drawnAt(this.views.battle ?? {}, e, 1, this.drawn).up;
+  }
+  private readonly drawn: DrawnPlace = { x: 0, y: 0, up: 0 };
+
   /** Records one shot for the weapon fx (renderer drawShots): ends, warhead and splash at fire time. */
   private pushShot(shooter: Entity, target: Entity | null, toX: number, toY: number, toUp: number): void {
     const fired = firedOf(this.sim, shooter, target && damageClassOf(this.sim, target));
@@ -3652,7 +3662,7 @@ export class GameController {
       targetId: target?.id ?? -1,
       fromX: from.x,
       fromY: from.y,
-      fromUp: shooter.kind === 'structure' ? (DEFENCE_MUZZLE_UP[shooter.tileW] ?? 12) : shooter.layer === 'air' ? 26 : 4,
+      fromUp: muzzleUp(shooter, this.drawnUp(shooter)),
       toX,
       toY,
       toUp,
@@ -7580,7 +7590,7 @@ export class GameController {
       const n = hunted.get(e.ownerId);
       if (n === undefined) continue;
       n.units++;
-      if (!n.self) out.units.push({ x: e.x, y: e.y, air: e.layer === 'air' });
+      if (!n.self) out.units.push({ x: e.x, y: e.y, up: flightUp(e) });
     }
     for (const n of hunted.values()) if (n.units > 0) out.nations.push(n);
     return out;
@@ -7597,7 +7607,7 @@ export class GameController {
     ctx.lineWidth = 2;
     for (const u of units) {
       const c = gridToScreen(this.cam, u.x / SUBTILES_PER_TILE, u.y / SUBTILES_PER_TILE);
-      if (u.air && !this.cam.projection) c.y -= 22 * this.cam.zoom;
+      if (!this.cam.projection) c.y -= flatUp(u.up) * this.cam.zoom;
       if (c.x < -40 || c.y < -40 || c.x > this.cam.viewW + 40 || c.y > this.cam.viewH + 40) continue;
       ctx.beginPath();
       ctx.ellipse(c.x, c.y, (8 + phase * 14) * this.cam.zoom, (4 + phase * 7) * this.cam.zoom, 0, 0, Math.PI * 2);

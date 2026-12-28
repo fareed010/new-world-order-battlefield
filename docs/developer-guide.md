@@ -41,6 +41,8 @@ commands do. The full contract, with the drawing budget, is [loops/00-contract.m
 - `frame.ts` turns the match into the `Frame` that modules read, and is the one place that applies fog of war. Never read
   `SimState` around it, or hidden enemies show.
 - `heightAt(x, z)` from the terrain is the only source of ground height. 1 unit is 1 tile, X east, Z south, Y up.
+- `drawnAt.ts` is the only source of how high a unit is drawn, for aim, bars, marks, shots and sounds alike. What flies at a
+  height of its own gets it in `flightUp` there; the lint rule `frontline/flight-height` refuses a number elsewhere.
 - `pacing.ts` lowers the drawing effort when frames come slowly. `BattleView.ts` is what `GameController` draws through.
 - **2D fallback:** `useBattleWorld.ts` keeps the 2D canvas (`game/renderer.ts`) without WebGL2, when 3D cannot be built, or
   when the player picks 2D. The HUD and orders work on both, so try a HUD or input change in both.

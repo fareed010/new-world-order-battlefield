@@ -69,6 +69,13 @@ const eslintConfig = defineConfig([
     rules: { "frontline/weapon-tables": "error" },
   },
   {
+    // Picture, aim, bar and sound of one aircraft are at one height, also while it lands (loop 284).
+    files: ["src/app/**/*.ts", "src/app/**/*.tsx"],
+    ignores: ["**/__checks__/**", "src/app/play/[[]matchId]/game3d/drawnAt.ts"],
+    plugins: { frontline },
+    rules: { "frontline/flight-height": "error" },
+  },
+  {
     // One thing has one name in everything a player reads.
     files: ["src/app/**/*.ts", "src/app/**/*.tsx", "src/lib/**/*.ts", "src/config/**/*.ts", "server/**/*.ts"],
     ignores: ["**/__checks__/**", "src/app/dev3d/**"],

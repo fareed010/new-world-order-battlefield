@@ -16,6 +16,7 @@ import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import { TICK_RATE_HZ, type EntityId } from '@/shared/types';
 import type { Frame, ModuleTypes, ShotFx, UnitPose } from './contract';
 import { CrisisSound } from './crisisSound';
+import { bodyAt, tilesUp } from './drawnAt';
 import { flightS, passing, type Pass } from './shotPath';
 
 /** Engines heard at once: the loudest ones. */
@@ -60,6 +61,9 @@ const MAGAZINE = 8;
 const OVER_THEATRE = 0.14;
 /** Up there the thunder of the whole theatre is one roll as if so many tiles off, and rare (s). */
 const ORBIT_THUNDER = { away: 60, every: [5, 11] } as const;
+
+/** Tiles over the ground at which a rider hears all of the wind. */
+const WINDY_UP = 3.2;
 
 const WIND = [{ sound: 'wind_open', made: 'wind' }] as const;
 
@@ -235,9 +239,8 @@ export class Soundstage {
         const def = frame.sim.getUnitDef(e);
         const running = def && runningOf(def);
         if (!running) continue;
-        const x = e.x / SUBTILES_PER_TILE;
-        const z = e.y / SUBTILES_PER_TILE;
-        if (!hear(engineEar, x, this.world.groundAt(x, z), z, running.reach, heard)) continue;
+        const { x, y, z } = this.body(frame, e);
+        if (!hear(engineEar, x, y, z, running.reach, heard)) continue;
         // A voice that sounds already is kept unless another is clearly louder.
         const gain = e === own ? 2 : heard.gain * (voices.some((v) => v.id === e.id) ? 1.6 : 1);
         if (candidates.length === VOICES && gain <= candidates[VOICES - 1].gain) continue;
@@ -285,13 +288,19 @@ export class Soundstage {
     return out && sounds && audio.context ? new RunningVoice(audio.context, out, sounds, running, inside, (e.id * 0.618) % 1, standIn) : null;
   }
 
+  private body(frame: Frame, e: Entity): UnitPose {
+    return bodyAt(this.world.modules.units, e, frame.alpha, this.groundAt, this.pose);
+  }
+
+  /** Tiles over the ground at which it is drawn. */
+  private upOf(frame: Frame, e: Entity): number {
+    const { x, y, z } = this.body(frame, e);
+    return Math.max(0, y - this.world.groundAt(x, z));
+  }
+
   private run(frame: Frame, e: Entity, v: Voice, isOwn: boolean, within: boolean, inside: number, riding: boolean, dt: number): void {
-    const { pose, heard, engineEar } = this;
-    if (!this.world.modules.units?.pose(e.id, pose)) {
-      pose.x = e.x / SUBTILES_PER_TILE;
-      pose.z = e.y / SUBTILES_PER_TILE;
-      pose.y = this.world.groundAt(pose.x, pose.z);
-    }
+    const { heard, engineEar } = this;
+    const pose = this.body(frame, e);
     const top = Math.max(1, frame.sim.getUnitDef(e)?.speed ?? 1);
     const speed = Math.min(1, Math.hypot(e.x - e.prevX, e.y - e.prevY) / top);
     // Turning on the spot works an engine as well.
@@ -328,7 +337,7 @@ export class Soundstage {
     }
     const { windX, windZ } = this.world.wind;
     const breeze = Math.min(1, Math.hypot(windX, windZ) / 2);
-    const high = own?.layer === 'air' ? 0.5 : riding ? 0 : Math.min(1, frame.view.altitude / 60);
+    const high = own ? Math.min(1, this.upOf(frame, own) / WINDY_UP) : riding ? 0 : Math.min(1, frame.view.altitude / 60);
     const level = live ? 0.05 + 0.1 * breeze + 0.16 * high + (riding ? 0.4 * this.rush : 0) : 0;
     this.wind.set(0, level, 0.85 + 0.35 * high + (riding ? 0.4 * this.rush : 0));
   }
@@ -384,7 +393,8 @@ export class Soundstage {
     const { audio, ear } = this;
     const [ax, az, bx, bz] = [s.fromX / SUBTILES_PER_TILE, s.fromY / SUBTILES_PER_TILE, s.toX / SUBTILES_PER_TILE, s.toY / SUBTILES_PER_TILE];
     const target = frame.sim.getEntity(s.targetId);
-    const up = target?.layer === 'air' ? 1.6 : 0.2;
+    // What a shot destroyed is gone from the simulation; the shot still says how high that was.
+    const up = Math.max(0.2, target?.kind === 'unit' ? this.upOf(frame, target) : target || s.at === 'structure' ? 0 : tilesUp(s.toUp));
     const reach = Math.hypot(bx - ax, bz - az);
     const flight = flightS(s.warhead, reach);
     const def = target?.kind === 'unit' ? frame.sim.getUnitDef(target) : undefined;
@@ -466,7 +476,7 @@ export class Soundstage {
     this.toReload = -1;
     // Within the hull it is right beside the listener; from behind the unit it is out there.
     if (frame.view.mode === 'first') this.audio.playSfx(sound, { gain: 0.9, rate: rateToFit(sound, own.cooldown) });
-    else this.audio.playInWorld(sound, x, z, 0.3, { gain: 0.6, rate: rateToFit(sound, own.cooldown) });
+    else this.audio.playInWorld(sound, x, z, 0.3 + this.upOf(frame, own), { gain: 0.6, rate: rateToFit(sound, own.cooldown) });
   }
 
   // -------------------------------------------------------------------------

@@ -2,7 +2,8 @@
 
 import { Color, CustomBlending, DoubleSide, FogExp2, Frustum, Group, MathUtils, Matrix4, Mesh, OneFactor, PlaneGeometry, PointLight, ShaderMaterial, Sphere, Vector2, Vector3, Vector4, ZeroFactor } from 'three';
 import { SUBTILES_PER_TILE, Terrain, type Entity } from '@/engine';
-import type { Environment, Frame, ModuleContext, Quality } from '../contract';
+import type { Environment, Frame, ModuleContext, Quality, UnitPose } from '../contract';
+import { bodyAt } from '../drawnAt';
 import { fromAbove } from '../drawnScale';
 import { SOUND_SPEED } from '../shotPath';
 import { Beams } from './beams';
@@ -92,6 +93,7 @@ export class Stage {
   private riding = false;
   private readonly sightLine = new Vector3();
   private readonly mark = new Vector3();
+  private readonly pose: UnitPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, turretYaw: 0, barrelPitch: 0 };
   private readonly lamps: Lamp[] = [];
   private readonly cues: Cue[] = [];
   private readonly flashPlane: Mesh<PlaneGeometry, ShaderMaterial>;
@@ -168,6 +170,8 @@ export class Stage {
   ground(x: number, z: number): number {
     return this.isWater(x, z) ? Math.max(this.ctx.terrain.waterLevel, this.ctx.terrain.heightAt(x, z)) : this.ctx.terrain.heightAt(x, z);
   }
+
+  readonly groundAt = (x: number, z: number): number => this.ground(x, z);
 
   tile(x: number, z: number): number {
     const { width, height, state } = this.ctx;
@@ -585,11 +589,18 @@ export class Stage {
       const line = this.sightLine;
       if (drive) line.copy(drive.aim).sub(camera.position).normalize();
       else camera.getWorldDirection(line);
-      const consider = (e: Entity, up: number, radius: number): void => {
+      const p = this.pose;
+      const consider = (e: Entity, radius: number): void => {
         if (e.id === view.followId || e.transportId !== null || !frame.sim.isHostile(frame.localNationId, e.ownerId)) return;
-        const x = e.x / SUBTILES_PER_TILE;
-        const z = e.y / SUBTILES_PER_TILE;
-        const to = this.ball.center.set(x, this.ground(x, z) + up, z).sub(camera.position);
+        const to = this.ball.center;
+        if (e.kind === 'unit') {
+          bodyAt(this.ctx.modules.units, e, frame.alpha, this.groundAt, p);
+          to.set(p.x, p.y + 0.2, p.z);
+        } else {
+          const [x, z] = [e.x / SUBTILES_PER_TILE, e.y / SUBTILES_PER_TILE];
+          to.set(x, this.ground(x, z) + 0.5, z);
+        }
+        to.sub(camera.position);
         const along = to.dot(line);
         if (along < 0.5 || along > nearest) return;
         if (Math.sqrt(Math.max(0, to.lengthSq() - along * along)) > radius + AIM_SLACK + along * 0.015) return;
@@ -597,8 +608,8 @@ export class Stage {
         this.mark.copy(to).add(camera.position);
         clearAt.value.z = radius + 0.35;
       };
-      for (const e of frame.units) consider(e, e.layer === 'air' ? 1.6 : 0.2, 0.5);
-      for (const e of frame.structures) consider(e, 0.5, Math.max(e.tileW, e.tileH) * 0.5);
+      for (const e of frame.units) consider(e, 0.5);
+      for (const e of frame.structures) consider(e, Math.max(e.tileW, e.tileH) * 0.5);
     }
     clearing.value = Math.max(0, Math.min(1, clearing.value + ((nearest < Infinity ? 1 : -1) * frame.dt) / PART_S));
     if (nearest === Infinity) return;

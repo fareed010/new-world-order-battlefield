@@ -2,7 +2,7 @@
  * How aircraft pass the time. The simulation holds them still in the air; here a jet flies rounds over its place and
  * attack runs at its target, and a helicopter drifts on its station and weaves while it fires. Only the picture moves,
  * and never farther from the simulated place than PATTERN and STATION allow. Clicks and guns meet what is drawn: they ask
- * game/drawnAt.ts where that is.
+ * game3d/drawnAt.ts where that is.
  */
 
 import { MathUtils } from 'three';

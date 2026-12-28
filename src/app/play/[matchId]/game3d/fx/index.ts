@@ -10,6 +10,7 @@ import { SUPPORT_POWERS } from '@/config/supportPowers';
 import type { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { STRIKE_WARNING_S, flightS } from '../shotPath';
 import type { WarheadId } from '@/config/units';
+import { flightUp, tilesUp } from '../drawnAt';
 import { firedAt } from '../arms';
 import type { CompleteFx, DeathFx, Frame, IncomeFx, Marker, Module3D, ModuleContext, ModuleFactory, OwnedUnit, ShotFx, UnitPose } from '../contract';
 import { AbilityFx } from './abilities';
@@ -33,8 +34,6 @@ import { Stage } from './stage';
 
 /** Events older than this when first seen (the module was still loading) are not replayed. */
 const STALE_MS = 1000;
-/** The 2D renderer lifts shot ends by screen pixels; this many make a tile here. */
-const UP_PX_PER_TILE = 16;
 
 /** A place that goes on burning. */
 interface Fire {
@@ -182,7 +181,7 @@ class BattleFx implements Module3D {
     }
     const x = s.fromX / SUBTILES_PER_TILE;
     const z = s.fromY / SUBTILES_PER_TILE;
-    out.set(x, this.stage.ground(x, z) + Math.max(0.25, s.fromUp / UP_PX_PER_TILE), z);
+    out.set(x, this.stage.ground(x, z) + Math.max(0.25, tilesUp(s.fromUp)), z);
   }
   private barrel = 0;
   /** The gun belongs to a building. */
@@ -207,7 +206,7 @@ class BattleFx implements Module3D {
       this.to.set(this.pose.x + spread() * 0.12 * grown, this.pose.y + 0.18 * grown, this.pose.z + spread() * 0.12 * grown);
       return;
     }
-    this.to.set(x, this.stage.ground(x, z) + (s.toUp > 14 ? s.toUp / UP_PX_PER_TILE : 0.15), z);
+    this.to.set(x, this.stage.ground(x, z) + Math.max(0.15, s.at === 'structure' ? 0 : tilesUp(s.toUp)), z);
     if (target?.kind !== 'structure') return;
     const dx = this.from.x - x;
     const dz = this.from.z - z;
@@ -394,7 +393,7 @@ class BattleFx implements Module3D {
         st.dust(x, z, 7, 0.16, 0.2, 1.1, 0.45);
         return;
       case 'aircraft': {
-        const top = was?.y ?? y + 1.6;
+        const top = was?.y ?? y + d.up;
         explode(st, x, top, z, 0.5, { debris: 0, scorch: 0, smoke: 0.7, air: true });
         const ex = x + Math.cos(yaw) * 1.7;
         const ez = z + Math.sin(yaw) * 1.7;
@@ -554,7 +553,7 @@ class BattleFx implements Module3D {
       this.to.set(x + length / 2, st.ground(x + length / 2, z + off) + 0.15, z + off);
       this.fire(warhead, damage, true, true);
     };
-    const die = (size: DeathFx['size'], tiles: number, air: boolean) => this.death({ x: x * SUBTILES_PER_TILE, y: z * SUBTILES_PER_TILE, size, tileW: tiles, tileH: tiles, air, bornMs: 0 });
+    const die = (size: DeathFx['size'], tiles: number, air: boolean) => this.death({ x: x * SUBTILES_PER_TILE, y: z * SUBTILES_PER_TILE, size, tileW: tiles, tileH: tiles, air, up: air ? flightUp({ layer: 'air' }) : 0, bornMs: 0 });
     const own: Readonly<Record<string, () => void>> = {
       small_arms: () => lane('small_arms', 0, 4),
       cannon: () => lane('cannon', 0, 5),

@@ -18,6 +18,7 @@ import { COUNTRIES, COUNTRY_IDS } from '@/config/countries';
 import { BASE_UNITS, type UnitDefinition } from '@/config/units';
 import { THEATRE_UNITS } from '@/config/theatre/forces';
 import type { DeathFx, Frame, ModuleContext, UnitPose, UnitVisuals, ViewState } from '../contract';
+import { flightUp } from '../drawnAt';
 import { lookTurn, pointOnUnit } from '../unitPoint';
 import { ARMIES, armyOf } from './armies';
 import { Units } from './index';
@@ -172,7 +173,7 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
   const step = () => {
     tick++;
     if (act === 'die' && (tick - START) % every === 40) {
-      for (const e of entities) deaths.push({ x: e.x, y: e.y, size: 'small', tileW: 1, tileH: 1, air: e.layer === 'air', bornMs: performance.now() });
+      for (const e of entities) deaths.push({ x: e.x, y: e.y, size: 'small', tileW: 1, tileH: 1, air: e.layer === 'air', up: flightUp(e), bornMs: performance.now() });
       shown = [];
     }
     if ((tick - START) % every === 0) {
@@ -247,7 +248,7 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
     const far = num('far', single ? r * (foot ? 3.7 : 3) : name === 'lineup' ? 13 : name === 'armies' ? 11 : 18);
     const turn = MathUtils.degToRad(num('turn', single ? 38 : 90));
     const tilt = MathUtils.degToRad(num('tilt', single ? 18 : 32));
-    const air = single && (single.motion === 'jet' || single.motion === 'helicopter') ? 1.6 : 0;
+    const air = single ? flightUp(first) : 0;
     const up = air + num('up', single ? r * (foot ? 0.8 : 0.28) : 0);
     const side = num('side', 0);
     const look = new Vector3(cx - Math.sin(turn) * side, up, cz + Math.cos(turn) * side);

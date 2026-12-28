@@ -13,7 +13,7 @@ import type { EntityId, PlayerId } from '@/shared/types';
 import type { UnitMotion } from '../game3d/contract';
 import { HANDLING } from '../game3d/handling';
 import { flightS } from '../game3d/shotPath';
-import { drawnAt, type DrawnPlace, type DrawsUnits, type OwnedUnit } from './drawnAt';
+import { drawnAt, middleOver, type DrawnPlace, type DrawsUnits, type OwnedUnit } from '../game3d/drawnAt';
 import { Gunnery } from './gunnery';
 
 const TAU = Math.PI * 2;
@@ -45,8 +45,6 @@ const REPEAT_TICKS = 20;
 /** Seconds without a key, a shot or the sight after which the unit looks after itself again: at once shooting back, or resting while its crew mends it. */
 const IDLE_RELEASE_S = 4;
 
-/** The middle of an aircraft over its lowest point, in tiles. */
-const BELLY_UP = 0.15;
 /** Looking at the sky: the aim is this far out along the look. */
 const SKY_AIM = 40;
 /** Tiles a target may stand behind the ground in front of it and still be the one meant. */
@@ -258,7 +256,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     this.next = { x: unit.x, y: unit.y };
     this.nextHeading = unit.heading;
     this.shotTick = unit.lastFireTick;
-    this.gunnery = new Gunnery(host, unit);
+    this.gunnery = new Gunnery(host, unit, eyes);
     this.inputTick = host.sim.tick;
     this.name = host.sim.getUnitDef(unit)?.name ?? 'Your unit';
   }
@@ -721,7 +719,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
       const at = drawnAt(this.eyes, e, 1, this.drawn);
       out.x = at.x;
       out.z = at.y;
-      up = at.up + (e.layer === 'air' ? BELLY_UP : (this.eyes.unitSize(e)?.height ?? 0.4) * 0.55);
+      up = at.up + middleOver(e, this.eyes.unitSize(e)?.height);
     }
     out.y = this.eyes.heightAt(out.x, out.z) + up;
   }

@@ -21,7 +21,7 @@
  */
 
 import { TILE_H, TILE_W, commandPitch, worldToGrid } from '../game3d/commandCamera';
-import type { DrawsUnits, OwnedUnit } from './drawnAt';
+import type { DrawsUnits, OwnedUnit } from '../game3d/drawnAt';
 
 export { PX_PER_TILE, TILE_H, TILE_W, commandDistance, commandPitch, worldToGrid } from '../game3d/commandCamera';
 

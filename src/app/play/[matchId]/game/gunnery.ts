@@ -7,6 +7,7 @@
 import { SUBTILES_PER_TILE, type Entity, type Simulation } from '@/engine';
 import type { WarheadId } from '@/config/units';
 import type { EntityId, PlayerId } from '@/shared/types';
+import { drawnAt, middleOver, type DrawnPlace, type DrawsUnits, type OwnedUnit } from '../game3d/drawnAt';
 import { closeness, flightS, passing, type Pass } from '../game3d/shotPath';
 
 export type HitSide = 'flank' | 'rear' | null;
@@ -61,6 +62,8 @@ const REAR = 0.7;
 /** Tiles round the unit within which targets are watched. */
 const WATCH = 16;
 const FULL_SHOT = 90;
+/** Tiles over the middle of what was hit at which the damage is told. */
+const TOLD_OVER = 0.5;
 
 interface Watched {
   hp: number;
@@ -78,6 +81,10 @@ export interface GunneryHost {
   readonly sim: Simulation;
   readonly nationId: PlayerId;
   sees(e: Readonly<Entity>): boolean;
+}
+
+export interface GunneryEyes extends DrawsUnits {
+  unitSize?(unit: OwnedUnit): { height: number } | null;
 }
 
 const centreX = (e: Entity) => e.x / SUBTILES_PER_TILE + (e.kind === 'structure' ? e.tileW / 2 : 0);
@@ -98,10 +105,12 @@ export class Gunnery {
   private watched = new Map<EntityId, Watched>();
   private spare = new Map<EntityId, Watched>();
   private readonly pass: Pass = { x: 0, z: 0, miss: 0, along: 0 };
+  private readonly drawn: DrawnPlace = { x: 0, y: 0, up: 0 };
 
   constructor(
     private readonly host: GunneryHost,
     unit: Entity,
+    private readonly eyes: GunneryEyes = {},
   ) {
     this.tick = host.sim.tick;
     this.hp = unit.hp;
@@ -144,7 +153,7 @@ export class Gunnery {
       const def = e.kind === 'structure' ? sim.getStructureDef(e) : sim.getUnitDef(e);
       const w = this.watched.get(e.id) ?? { hp: 0, x: 0, z: 0, up: 0, heading: 0, name: def?.name ?? e.typeId, soldier: e.category === 'infantry', sided: e.kind === 'unit' && e.layer === 'ground' && !e.naval && (sim.getUnitDef(e)?.armorClass ?? 'none') !== 'none' };
       [w.hp, w.x, w.z, w.heading] = [e.hp, x, z, e.heading];
-      w.up = e.kind === 'structure' ? 1.1 : e.layer === 'air' ? 2.1 : 0.75;
+      w.up = e.kind === 'structure' ? 1.1 : drawnAt(this.eyes, e, 1, this.drawn).up + middleOver(e, this.eyes.unitSize?.(e)?.height) + TOLD_OVER;
       next.set(e.id, w);
     }
     this.spare = this.watched;

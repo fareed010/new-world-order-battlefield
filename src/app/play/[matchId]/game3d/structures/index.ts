@@ -7,7 +7,8 @@ import { Color, Frustum, Group, Matrix4, Quaternion, Vector3 } from 'three';
 import { afloat, aimOf, defOf, isStructureType, type StructureTypeId } from './kinds';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
-import type { Frame, GuidedPose, ModuleContext, ModuleExports, StructureVisuals } from '../contract';
+import type { Frame, GuidedPose, ModuleContext, ModuleExports, StructureVisuals, UnitPose } from '../contract';
+import { bodyAt } from '../drawnAt';
 import { breathe, inSlices } from '../offthread';
 import { Batch, Shape, kitsOf, type Look } from './batch';
 import { Earthworks, SUNK } from './earthworks';
@@ -519,6 +520,9 @@ export class Structures implements StructureVisuals {
   // Defences
   // -------------------------------------------------------------------------
 
+  private readonly groundAt = (x: number, z: number): number => this.ctx.terrain.heightAt(x, z);
+  private readonly aimPose: UnitPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, turretYaw: 0, barrelPitch: 0 };
+
   private aim(b: Building, e: Entity, frame: Frame): void {
     const { look } = b;
     const { sim, state, dt } = frame;
@@ -533,16 +537,19 @@ export class Structures implements StructureVisuals {
     let aimed: Vector3 | null = null;
     const round = frame.theatre?.intercepts.findLast((i) => i.batteryId === e.id);
     if (e.complete && target && target.hp > 0 && frame.sees(target)) {
-      const half = target.kind === 'structure' ? 0.5 : 0;
-      const dx = target.x / SUBTILES_PER_TILE + target.tileW * half - b.x;
-      const dz = target.y / SUBTILES_PER_TILE + target.tileH * half - b.z;
-      const flat = Math.hypot(dx, dz);
-      const ground = this.ctx.terrain.heightAt(b.x + dx, b.z + dz);
-      const lift = ground + (target.layer === 'air' ? 1.6 : 0.2) - (b.y + 0.35);
+      aimed = this.mark;
+      if (target.kind === 'structure') {
+        const [x, z] = [target.x / SUBTILES_PER_TILE + target.tileW / 2, target.y / SUBTILES_PER_TILE + target.tileH / 2];
+        aimed.set(x, this.groundAt(x, z), z);
+      } else {
+        const at = bodyAt(this.ctx.modules.units, target, frame.alpha, this.groundAt, this.aimPose);
+        aimed.set(at.x, at.y, at.z);
+      }
+      aimed.y += 0.15;
+      const [dx, dz] = [aimed.x - b.x, aimed.z - b.z];
       yaw = Math.atan2(dz, dx);
-      pitch = Math.max(-0.18, Math.min(1.2, Math.atan2(lift, flat))) + (missile ? 0.2 : 0);
+      pitch = Math.max(-0.18, Math.min(1.2, Math.atan2(aimed.y - (b.y + 0.35), Math.hypot(dx, dz)))) + (missile ? 0.2 : 0);
       b.idle = 0;
-      aimed = this.mark.set(b.x + dx, ground + (target.layer === 'air' ? 1.6 : 0.1), b.z + dz);
     } else if (e.complete && round) {
       // A flight it has just fired at.
       yaw = Math.atan2(round.y / SUBTILES_PER_TILE - b.z, round.x / SUBTILES_PER_TILE - b.x);

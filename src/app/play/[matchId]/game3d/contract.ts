@@ -15,7 +15,7 @@ import type { Entity, PowerEvent, PowerZone, SimState, Simulation } from '@/engi
 import type { EntityId, PlayerId } from '@/shared/types';
 import type { FogMemory, RememberedStructure } from '../game/fogMemory';
 import type { Camera } from '../game/iso';
-import type { OwnedUnit } from '../game/drawnAt';
+import type { OwnedUnit } from './drawnAt';
 import type { Relation } from '../game/relations';
 import type {
   CompleteFx,

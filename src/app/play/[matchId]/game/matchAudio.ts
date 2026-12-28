@@ -34,17 +34,20 @@ import type { FieldId, SfxId } from '@/app/audio/catalog';
 import { FINAL_RULES } from '@/config/finalRules';
 import { LONG_WAR_TEXT, compassName, holdAlertsForPause, pluralUnit } from './hudText';
 import { ownEntities } from './known';
+import { flightUp } from '../game3d/drawnAt';
 
-/** Map a subtile position to the current screen (camera) position. */
-export type ScreenOf = (subX: number, subY: number, air: boolean) => ScreenPos;
+/** Map a subtile position, `up` tiles over the ground, to the current screen (camera) position. */
+export type ScreenOf = (subX: number, subY: number, up: number) => ScreenPos;
 
 /**
  * Visual twins of the destruction / hit cues (they work with sound off). Fed from the same diff and the
  * same visibility rule as the sounds, so fog never leaks.
  */
 export interface MatchFxSink {
-  /** A visible unit or structure was destroyed at subtile (x, y); structures pass their footprint and owner. */
-  destroyed(x: number, y: number, size: 'small' | 'large', tileW: number, tileH: number, air: boolean, ownerId?: PlayerId): void;
+  /** Tiles over the ground at which a unit is drawn now; without it, where it flies. */
+  drawnUp?(e: Entity): number;
+  /** A visible unit or structure was destroyed at subtile (x, y), `up` tiles over the ground; structures pass their footprint and owner. */
+  destroyed(x: number, y: number, size: 'small' | 'large', tileW: number, tileH: number, air: boolean, up: number, ownerId?: PlayerId): void;
   /** A visible unit or structure lost hp since the last tick. */
   hit(id: number): void;
   /** An own structure finished construction at subtile (x, y) (centre) with this footprint. */
@@ -91,6 +94,8 @@ interface SeenUnit {
   x: number;
   y: number;
   air: boolean;
+  /** Tiles over the ground at which it was drawn. */
+  up: number;
   audible: boolean;
   /** For the notice of a loss in a World Crisis. */
   name?: string;
@@ -262,9 +267,10 @@ const CRISIS_ALARM = { restMs: 50_000, ownRestMs: 20_000, heavier: 2 } as const;
 const INTENSITY_HOLD_MS = 30_000;
 /** Battle heat (0..1, for the music): what a shot, a hit on an own unit and a loss in sight add, and how it dies down. */
 const HEAT = { shot: 0.025, perDamage: 1 / 2500, hit: 0.03, unitLost: 0.08, structureLost: 0.2, fadeTicks: 260, tense: 0.7 } as const;
-/** Tiles above the ground a sound comes from: an aircraft, anything else. */
-const AIR_UP = 1.6;
+/** The least height a sound comes from, in tiles: engines and guns do not lie on the ground. */
 const LOW_UP = 0.25;
+/** Planes of a support power are no units; they pass as high as those that are. */
+const PLANES_UP = flightUp({ layer: 'air' });
 /** Delay from a launch / shot to its impact sound. */
 const IMPACT_DELAY_MS = 350;
 const STRIKE_DELAY_MS = 1200;
@@ -485,18 +491,22 @@ export class MatchAudio {
     if (t) this.fxSink.shot(e, t);
   }
 
+  private upOf(e: Entity): number {
+    return this.fxSink?.drawnUp?.(e) ?? flightUp(e);
+  }
+
   /** A sound of the battlefield at a place: around the 3D camera, or by where it is on the 2D screen. */
-  private playAt(id: SfxId, subX: number, subY: number, air = false, gain = 1, delayS = 0): void {
+  private playAt(id: SfxId, subX: number, subY: number, up = 0, gain = 1, delayS = 0): void {
     const { audio } = this;
-    if (audio.placed) audio.playInWorld(id, subX / SUBTILES_PER_TILE, subY / SUBTILES_PER_TILE, air ? AIR_UP : LOW_UP, { gain, delayS });
-    else audio.playSfxAt(id, this.screenOf(subX, subY, air), gain);
+    if (audio.placed) audio.playInWorld(id, subX / SUBTILES_PER_TILE, subY / SUBTILES_PER_TILE, Math.max(LOW_UP, up), { gain, delayS });
+    else audio.playSfxAt(id, this.screenOf(subX, subY, up), gain);
   }
 
   /** An explosion at a place. `size` 0..1: how much comes down again, and how it hits whoever stands beside it. */
-  private blastAt(id: FieldId, subX: number, subY: number, size: number, air = false, gain = 1, delayS = 0): void {
+  private blastAt(id: FieldId, subX: number, subY: number, size: number, up = 0, gain = 1, delayS = 0): void {
     const { audio } = this;
-    if (audio.placed) audio.blastInWorld(id, subX / SUBTILES_PER_TILE, subY / SUBTILES_PER_TILE, air ? AIR_UP : LOW_UP, size, { gain, delayS });
-    else audio.playSfxAt(id, this.screenOf(subX, subY, air), gain);
+    if (audio.placed) audio.blastInWorld(id, subX / SUBTILES_PER_TILE, subY / SUBTILES_PER_TILE, Math.max(LOW_UP, up), size, { gain, delayS });
+    else audio.playSfxAt(id, this.screenOf(subX, subY, up), gain);
   }
 
   /** Whether an attack is worth the alarm now: always, but in a World Crisis (CRISIS_ALARM). `weight`: the health it cost. */
@@ -651,7 +661,7 @@ export class MatchAudio {
         if (e.transportId !== null) continue;
         const air = e.layer === 'air';
         const audible = mine || tileVisible(e.x, e.y);
-        units.set(e.id, { ownerId: e.ownerId, rank: e.rank, x: e.x, y: e.y, air, audible, harvestState: e.harvestState, armour: damageClassOf(sim, e), harvester: e.cargoCapacity > 0, cargo: e.cargo, targetId: e.targetId, name: sim.config.theatre ? sim.getUnitDef(e)?.name : undefined, dear: dear(e) });
+        units.set(e.id, { ownerId: e.ownerId, rank: e.rank, x: e.x, y: e.y, air, up: air ? this.upOf(e) : 0, audible, harvestState: e.harvestState, armour: damageClassOf(sim, e), harvester: e.cargoCapacity > 0, cargo: e.cargo, targetId: e.targetId, name: sim.config.theatre ? sim.getUnitDef(e)?.name : undefined, dear: dear(e) });
         if (me && !allied(e.ownerId) && e.ownerId !== NEUTRAL_OWNER_ID && e.cargoCapacity === 0 && tileVisible(e.x, e.y)) {
           const def = sim.getUnitDef(e);
           if (def?.weapon && e.typeId !== MCV_UNIT_ID) hostiles.push({ x: e.x, y: e.y, ownerId: e.ownerId });
@@ -886,7 +896,7 @@ export class MatchAudio {
                 const name = sim.findPlayer(owner)?.techTree.structures[s.typeId]?.name ?? 'Structure';
                 z.structures.set(name, (z.structures.get(name) ?? 0) + 1);
               }
-              this.fxSink?.destroyed(s.cx, s.cy, 'large', s.tileW, s.tileH, false, owner);
+              this.fxSink?.destroyed(s.cx, s.cy, 'large', s.tileW, s.tileH, false, 0, owner);
               fx.push(() => {
                 this.playAt('building_collapse', s.cx, s.cy);
                 this.blastAt('explosion_large', s.cx, s.cy, 0.9);
@@ -922,8 +932,8 @@ export class MatchAudio {
           this.heat += HEAT.unitLost;
           const z = strikeAt(u.x, u.y, SUBTILES_PER_TILE / 2, u.ownerId);
           if (z) z.units++;
-          this.fxSink?.destroyed(u.x, u.y, 'small', 1, 1, u.air);
-          fx.push(() => this.blastAt('explosion_small', u.x, u.y, 0.55, u.air, 1.1));
+          this.fxSink?.destroyed(u.x, u.y, 'small', 1, 1, u.air, u.up);
+          fx.push(() => this.blastAt('explosion_small', u.x, u.y, 0.55, u.up, 1.1));
         }
       }
     }
@@ -955,7 +965,7 @@ export class MatchAudio {
           // over empty ground (polish loop 47).
           const storm = audio.placed && isDust(owner);
           if (ev.kind === 'strike' || (ev.kind === 'damage_over_time' && !storm)) {
-            fx.push(() => this.blastAt('impact_heavy', sx, sy, 1, false, 1, ev.kind === 'strike' ? STRIKE_WARNING_S : 0));
+            fx.push(() => this.blastAt('impact_heavy', sx, sy, 1, 0, 1, ev.kind === 'strike' ? STRIKE_WARNING_S : 0));
           }
           if (ev.kind === 'spawn' && local) fx.push(() => audio.say('reinforcements'));
           continue;
@@ -963,12 +973,12 @@ export class MatchAudio {
         if (ev.kind === 'strike') {
           if (seen) {
             fx.push(() => {
-              this.playAt('jet_pass', sx, sy, true);
+              this.playAt('jet_pass', sx, sy, PLANES_UP);
               this.blastAt('explosion_large', sx, sy, 0.8);
             });
           }
         } else if (ev.kind === 'spawn') {
-          if (seen) fx.push(() => this.playAt('jet_pass', sx, sy, true));
+          if (seen) fx.push(() => this.playAt('jet_pass', sx, sy, PLANES_UP));
           if (local) this.later(STRIKE_DELAY_MS, () => audio.say('reinforcements'));
         }
       }
@@ -1243,12 +1253,12 @@ export class MatchAudio {
     if (!def || !w) return;
     const target = e.lastFireTargetId === null ? undefined : this.sim.getEntity(e.lastFireTargetId);
     const report = firedOf(this.sim, e, at)?.report;
-    if (report) this.playAt(report, e.x, e.y, e.layer === 'air');
+    if (report) this.playAt(report, e.x, e.y, this.upOf(e));
     // Splash weapons: impact at the target (in 3D, game3d/soundstage.ts plays every impact as its shell lands).
     if (w.splashTiles >= 1 && !this.audio.placed) {
       const c = target ? entityCenter(target) : e.lastFireAim;
       if (c) {
-        this.later(IMPACT_DELAY_MS, () => this.playAt('explosion_small', c.x, c.y, false, 0.8));
+        this.later(IMPACT_DELAY_MS, () => this.playAt('explosion_small', c.x, c.y, 0, 0.8));
       }
     }
   }

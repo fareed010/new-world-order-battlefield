@@ -84,5 +84,39 @@ const weaponTables = {
   }),
 };
 
-const plugin = { rules: { "weapon-tables": weaponTables, "known-entities": knownEntities, "player-words": playerWords } };
+/** `e.layer === 'air'`, or a flag of that name, alone or beside other conditions. */
+const asksForAir = (node) =>
+  node.type === "LogicalExpression"
+    ? asksForAir(node.left) || asksForAir(node.right)
+    : node.type === "BinaryExpression"
+      ? /^===?$/.test(node.operator) && [node.left, node.right].some((n) => n.value === "air") && [node.left, node.right].some((n) => (n.type === "ChainExpression" ? n.expression : n).property?.name === "layer")
+      : (node.name ?? node.property?.name) === "air";
+/** A number of one's own, or a constant that is named as a height, anywhere in a sum. */
+const statesHeight = (node) =>
+  node.type === "BinaryExpression" ? statesHeight(node.left) || statesHeight(node.right) : node.type === "Literal" ? typeof node.value === "number" && node.value !== 0 : node.type === "Identifier" && /(^|_)(UP|HEIGHT|OFFSET|ALTITUDE|HIGH)(_|$)/.test(node.name);
+
+/** The height of aircraft was written down in twelve files: guns pointed, and sounds came from, 1.6 tiles over a helicopter that stood on the ground (loop 284). */
+const flightHeight = {
+  meta: {
+    type: "problem",
+    schema: [],
+    messages: {
+      copy: "How high something flies is known in one place: ask drawnAt(view, e, alpha, out).up, in a 3D module bodyAt(units, e, alpha, groundAt, out).y, without a picture flightUp(e), and flatUp(tiles) for pixels in 2D (src/app/play/[matchId]/game3d/drawnAt.ts).",
+    },
+  },
+  create: (context) => ({
+    ConditionalExpression(node) {
+      if (asksForAir(node.test) && statesHeight(node.consequent)) context.report({ node, messageId: "copy" });
+    },
+    "IfStatement AssignmentExpression[operator=/^[-+]=$/]"(node) {
+      const at = node.parent.type === "ExpressionStatement" && node.parent.parent.type === "BlockStatement" ? node.parent.parent.parent : node.parent.parent;
+      if (at.type === "IfStatement" && asksForAir(at.test) && node.left.property?.name === "y" && statesHeight(node.right)) context.report({ node, messageId: "copy" });
+    },
+    VariableDeclarator(node) {
+      if (/^(AIR|AIRCRAFT|FLY|FLIGHT|CRUISE)_(UP|HEIGHT|OFFSET|ALTITUDE|HIGH)(_|$)/.test(node.id.name ?? "") && node.init && statesHeight(node.init)) context.report({ node, messageId: "copy" });
+    },
+  }),
+};
+
+const plugin = { rules: { "flight-height": flightHeight, "weapon-tables": weaponTables, "known-entities": knownEntities, "player-words": playerWords } };
 export default plugin;

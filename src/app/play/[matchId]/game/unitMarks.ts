@@ -5,7 +5,7 @@
 
 import { SUBTILES_PER_TILE, type Entity, type Simulation } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
-import { drawnAt, type DrawnPlace } from './drawnAt';
+import { drawnAt, type DrawnPlace } from '../game3d/drawnAt';
 import { DIM, HOSTILE, SHADOW, line, text } from './hudInk';
 import { meetsBox, type PilotEyes } from './pilot';
 import { RELATION_MARKS, relationOf } from './relations';

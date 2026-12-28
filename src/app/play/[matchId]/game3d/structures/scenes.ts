@@ -94,7 +94,7 @@ class Showcase implements StructureVisuals {
       // The workbench reuses one frame, so everything else reads through to it.
       const deaths: DeathFx[] = [];
       this.raze = () => {
-        for (const e of structures) deaths.push({ x: e.x + (e.tileW * SUBTILES_PER_TILE) / 2, y: e.y + (e.tileH * SUBTILES_PER_TILE) / 2, size: 'large', tileW: e.tileW, tileH: e.tileH, air: false, bornMs: frame.nowMs });
+        for (const e of structures) deaths.push({ x: e.x + (e.tileW * SUBTILES_PER_TILE) / 2, y: e.y + (e.tileH * SUBTILES_PER_TILE) / 2, size: 'large', tileW: e.tileW, tileH: e.tileH, air: false, up: 0, bornMs: frame.nowMs });
         structures.length = 0;
         byId.clear();
       };

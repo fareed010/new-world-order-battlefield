@@ -8,7 +8,7 @@ import { PerspectiveCamera, Vector3 } from 'three';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import { commandPitch, type Camera } from '../../../game/iso';
 import { unitOnScreen } from '../../../game/renderer';
-import { drawnAt, type DrawsUnits, type OwnedUnit } from '../../../game/drawnAt';
+import { drawnAt, type DrawsUnits, type OwnedUnit } from '../../drawnAt';
 import { Pilot, type Vec3 } from '../../../game/pilot';
 import { BattleView } from '../../BattleView';
 import type { Frame, ModuleContext, UnitPose } from '../../contract';
@@ -27,6 +27,7 @@ function viewOf(units: Units, heightAt: (x: number, z: number) => number): Draws
   return Object.create(BattleView.prototype, {
     overGlobe: { value: false }, world: { value: { modules: { units }, terrain: { heightAt, waterLevel: -1 } } },
     pose: { value: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, turretYaw: 0, barrelPitch: 0 } },
+    size: { value: { radius: 0, height: 0 } },
   }) as BattleView;
 }
 
