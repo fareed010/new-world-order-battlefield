@@ -28,7 +28,7 @@ import {
 import type { Entity, LocalCommand } from '@/engine';
 import type { StructureTypeId, TilePos, UnitTypeId } from '@/shared/types';
 import { cabinetOf, countOf, distance, groundAt, isDown, launchers, middleOf, money, nameOf, placeName, purseOf, ready, refusal, secondsOf, share, tileOf, withThe, type Crisis, type Foe, missing } from './view';
-import { harmTo, harmWords, planAttack, planLines, type AttackPlan } from './preview';
+import { harmTo, harmWords, planAttack, planLines, raidOdds, raidWay, type AttackPlan } from './preview';
 import { aimNow, clock } from './aimNow';
 
 export type PanelKind = 'states' | 'money' | 'bases' | 'units' | 'lanes' | 'targets' | 'stores' | 'raids' | 'aims' | 'peace' | 'cabinet' | 'will';
@@ -339,7 +339,14 @@ function op(id: OpId, label: string, text: string, target: { ask: string; radius
         radius: target.radius,
         about(c: Crisis, at: TilePos) {
           const order = orderAt(c, at);
-          return typeof order === 'string' ? unmet(order) : [{ text: placeName(c, at) }, { text: everyTicks ? `Free, once in ${secondsOf(everyTicks)} s` : `${money(cost)}, works ${OPS[id].chancePct} times in 100` }];
+          if (typeof order === 'string') return unmet(order);
+          const way = OPS[id].flies && order.target ? raidWay(c, id, order.target) : null;
+          const odds = way && order.target ? raidOdds(c, id, order.target) : OPS[id].chancePct;
+          return [
+            { text: placeName(c, at) },
+            { text: everyTicks ? `Free, once in ${secondsOf(everyTicks)} s` : `${money(cost)}, works about ${odds} times in 100`, bad: odds < 50 },
+            ...(way?.batteries.length ? [{ text: `${way.batteries.length} known ${way.batteries.length === 1 ? 'battery' : 'batteries'} on the way`, bad: true }] : []),
+          ];
         },
         fire(c: Crisis, at: TilePos): Act {
           const order = orderAt(c, at);

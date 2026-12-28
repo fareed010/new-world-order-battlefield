@@ -371,6 +371,8 @@ with a neighbour. What is sent together arrives together, and with another strik
 - When its target is gone, a drone, cruise missile or jet goes on to the nearest other one your side knows.
 - Launchers and submarines are hidden until they fire or somebody comes close. Satellites, Trace, scout drones and teams find them; destroyers
   hunt submarines, and submarines hunt destroyers and carriers. See-through ships and launchers stand where they were last seen.
+- One battery on its way brings a raid helicopter down more often than not. Sabotage, Watch and Rescue say how likely they work, with the batteries you
+  know of counted; the lit step offers a rescue only where the way is open enough, and else asks the Air chair to strike what guards it.
 - Batteries run out of interceptors. They refill by themselves from money set aside for it, then from the Defence purse.
 - Iran has more missiles and drones, the United States more jets and a carrier that cannot be replaced. Both get weapons and ships from home during the war.
 

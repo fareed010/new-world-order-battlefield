@@ -1,11 +1,12 @@
 /** What an attack would mean before it is ordered: the way, whose sky it crosses, how long it takes and what waits there. Pure. */
-import { FLIGHTS, OFFENCE, type FlightKind, type StockId } from '@/config/theatre';
+import { FLIGHTS, HIT_CLASSES, OFFENCE, OPS, RAID_SOURCES, type FlightKind, type OpId, type StockId } from '@/config/theatre';
+import { SUBTILES_PER_TILE } from '@/config/units';
 import type { LocalCommand } from '@/engine';
 import { entityCenter, type Entity } from '@/engine/types';
 import { batteries, leak } from '@/engine/ai/cabinet/strike';
 import { pathLength, ticksFor } from '@/engine/theatre/flights';
 import type { EntityId, TilePos } from '@/shared/types';
-import { FLIES_ABOVE, batteriesOf, defendersAt, distance, groundAt, inReach, launchers, middleOf, placeName, readyOn, secondsOf, sourcesFor, tileOf, withThe, type Crisis } from './view';
+import { FLIES_ABOVE, batteriesOf, defendersAt, distance, groundAt, inReach, isDown, launchers, middleOf, placeName, readyOn, secondsOf, sourcesFor, tileOf, withThe, type Crisis } from './view';
 
 export interface AttackPlan {
   kind: FlightKind;
@@ -127,6 +128,33 @@ export function planAttack(c: Crisis, kind: FlightKind, to: TilePos, count: numb
     batteries: batteriesOf(c).filter((b) => way.some((t) => distance(middleOf(b.e), t) <= b.reach)).length,
     through: FLIGHTS[kind].damage > 0 ? Math.round(slowed(kind, leak(going.map((s) => ({ kind: kind as StockId, count: s.count, from: tileOf(s.e) })), to, batteries(c)).reduce((a, k) => a + k, 0)) / 100) : null,
   };
+}
+
+/** The way of a raid helicopter to a place, from the base it would start from: the known batteries that reach it, the worst first, and how likely it comes through, percent. */
+export function raidWay(c: Crisis, op: OpId, to: TilePos): { batteries: { at: TilePos; volleys: number }[]; pct: number } {
+  const from = c.own.filter((e) => RAID_SOURCES.includes(e.typeId) && e.complete && !isDown(e)).map(middleOf).sort((a, b) => distance(a, to) - distance(b, to))[0];
+  if (!from) return { batteries: [], pct: 100 };
+  const way = lineTiles(from, to);
+  const speed = FLIGHTS.raid_helo.speed / SUBTILES_PER_TILE;
+  let pct = 100;
+  const on = batteries(c).flatMap(({ x, y, spec }) => {
+    const near = way.filter((t) => distance({ x, y }, t) <= spec.rangeTiles);
+    if (!near.length) return [];
+    // Over the place it waits for the team.
+    const ticks = near.length / speed + (distance({ x, y }, to) <= spec.rangeTiles ? OPS[op].ticks : 0);
+    const volleys = Math.min(spec.magazine, 1 + Math.floor(ticks / spec.volleyTicks));
+    pct *= (1 - spec.chances[HIT_CLASSES.indexOf('helicopter')] / 100) ** volleys;
+    return [{ at: { x, y }, volleys }];
+  });
+  return { batteries: on.sort((a, b) => b.volleys - a.volleys), pct };
+}
+
+/** What the known batteries leave out: some nobody knew of stand on a clear way, and some known ones never see what flies so low. Of 100 teams that should have come through so many did, and so many of those that should not (479 flights in 10 wars; said and happened agree in 10 others). */
+const MET = { clear: 82, guarded: 12 } as const;
+/** How many times in 100 such a team does its work, the batteries on its way counted. */
+export function raidOdds(c: Crisis, op: OpId, to: TilePos): number {
+  const { pct } = raidWay(c, op, to);
+  return Math.round((OPS[op].chancePct * (MET.guarded + ((MET.clear - MET.guarded) * pct) / 100)) / 100);
 }
 
 /** What striking the enemy there costs with the neighbour who lets him in, or null. */

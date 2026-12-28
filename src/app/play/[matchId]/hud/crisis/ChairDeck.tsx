@@ -95,7 +95,7 @@ export function AimStrip({ armed, desk, refused, onChange }: { armed: NonNullabl
         </span>
       )}
       <span className="order-1 flex min-h-11 w-full min-w-0 items-center gap-1.5 short:contents">
-      <span className="line-clamp-2 min-w-0 flex-1 text-[13px] leading-[17px] text-[var(--text-strong)]">
+      <span className="line-clamp-3 short:line-clamp-2 min-w-0 flex-1 text-[13px] leading-[17px] text-[var(--text-strong)]">
         {refused
           ? <span className="text-[var(--warn)]">{refused}</span>
           : armed.lines.length

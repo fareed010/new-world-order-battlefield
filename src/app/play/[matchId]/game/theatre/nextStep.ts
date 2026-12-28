@@ -22,7 +22,7 @@ import { thinkSpecial } from '@/engine/ai/cabinet/special';
 import { planStrike, type Strike, type StrikePart } from '@/engine/ai/cabinet/strike';
 import { Mulberry32 } from '@/engine/prng';
 import type { FlightView } from '@/engine/theatre/view';
-import { harmTo, planAttack, slowed } from './preview';
+import { harmTo, planAttack, raidOdds, raidWay, slowed } from './preview';
 import { FLIGHT_WORDS, countOf, defendersAt, distance, foeWords, isDown, launchers, middleOf, money, nameOf, placeName, purseOf, ready, refusal, share, tileOf, withThe, type Crisis, type Foe } from './view';
 import { ASK_WORDS, aimWords } from './words';
 import { aimNow } from './aimNow';
@@ -562,10 +562,11 @@ function refillAir(c: Crisis): NextStep | null {
 }
 
 function special(c: Crisis, _: Aimed | null, goal: string | null): NextStep | null {
-  for (const crew of c.view.crews) {
-    const go = offer(c, `Bring the crew near ${placeName(c, crew)} home`, { type: 'RUN_OP', op: 'rescue', targetId: crew.id, target: { x: crew.x, y: crew.y } }, 'rescue');
-    if (go) return go;
-  }
+  const crew = c.view.crews.find((q) => !struckNear(c, q) && raidOdds(c, 'rescue', q) >= RESCUE_ODDS);
+  const home = crew && offer(c, `Bring the crew near ${placeName(c, crew)} home`, { type: 'RUN_OP', op: 'rescue', targetId: crew.id, target: { x: crew.x, y: crew.y } }, 'rescue');
+  if (home) return home;
+  const opened = askOthers(c, [...c.view.crews].sort((a, b) => b.untilTick - a.untilTick).map((q) => opensWay(c, q)));
+  if (opened) return opened;
   const asked = request(c);
   const wanted = asked && foeAt(c, asked.target, true);
   // The bot knows which ways are quiet.
@@ -575,6 +576,20 @@ function special(c: Crisis, _: Aimed | null, goal: string | null): NextStep | nu
   const go = wanted && offer(c, `Sabotage ${nameOf(c, wanted)}`, { type: 'RUN_OP', op: 'sabotage', targetId: wanted.id, target: middleOf(wanted) }, 'sabotage');
   if (go) return go;
   return fromBot(c, thinkSpecial) ?? moreForTeams(c) ?? askMoney(c, OPS.sabotage.cost) ?? teamwork(c) ?? saving(c, goal) ?? teamsNow(c);
+}
+
+/** A crew at home is worth more than a helicopter: 40 times in 100 is enough. Over 8 wars more came home so than on quiet ways alone. */
+const RESCUE_ODDS = 40;
+/** Where one was just shot down stands what nobody knows of. */
+const STRUCK = { ticks: 1_200, tiles: 12 } as const;
+const struckNear = (c: Crisis, to: TilePos): boolean =>
+  c.view.news.some((n) => n.kind === 'aircraft_lost' && n.id === 'raid_helo' && c.view.tick - n.tick < STRUCK.ticks && n.x !== undefined && n.y !== undefined && distance({ x: n.x, y: n.y }, to) < STRUCK.tiles);
+
+/** What lets a helicopter through to a crew: a strike on the battery that reaches its way the longest. */
+function opensWay(c: Crisis, crew: TilePos): Wish | null {
+  const [worst] = raidWay(c, 'rescue', crew).batteries;
+  const battery = worst && foeAt(c, worst.at, true);
+  return battery ? { chair: CHAIR_AIR, ask: 'strike', target: middleOf(battery), what: `strike ${nameOf(c, battery)}: it keeps us from our crew` } : null;
 }
 
 /** The ground nearest to the middle of a lane. */
@@ -589,6 +604,8 @@ function shoreOf(c: Crisis, lane: Readonly<TilePos & { radius: number }>): TileP
 /** Nothing to order: what the teams wait for. */
 function teamsNow(c: Crisis): NextStep {
   const out = c.view.ops.filter((o) => OPS[o.op].chair === CHAIR_SPECIAL).length;
+  const crew = out ? undefined : c.view.crews[0];
+  if (crew) return wait(`The crew near ${placeName(c, crew)} waits: the way there is guarded`, 'raids');
   return wait(out ? `${teamsOut(out)}: see the raids` : 'No quiet way in now: see what stands guard', 'raids');
 }
 
