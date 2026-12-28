@@ -67,7 +67,9 @@ for (const side of [0, 1] as const)
       const next = desk.hud()?.next;
       const ring = desk.nextPlace;
       if (!next || next.wait) {
-        check(!ring, `${who}: a ring though there is nothing to press: ${next?.text}`);
+        // Something to watch has a ring, and its Look goes there.
+        if (ring && next?.look) desk.lookNext();
+        check(!ring || (look.x === ring.at.x && look.y === ring.at.y), `${who}: a ring though there is nothing to press: ${next?.text}`);
         continue;
       }
       steps++;

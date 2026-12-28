@@ -299,7 +299,7 @@ for (const side of [0, 1] as const)
   const idle = (chair: number, readyIn: number, hosts: number) => {
     const c = { ...t.crisis(), chair };
     const states = c.view.states.map((s, i) => ({ ...s, grant: [i < hosts ? 3 : 0, 0], standing: [i < hosts ? 100 : -100, 0], pact: [true, true], envoyAt: -1, endsAt: [-1, -1] }));
-    return { ...c, foes: [], own: [], sim: Object.assign(Object.create(c.sim), { theatreRefusal: () => 'No', askRefusal: () => 'No' }), view: { ...c.view, tick: 5_000, treasury: 0, purses: c.view.purses.map(() => 0), states, deals: [], offer: null, foeAim: null, contacts: [], requests: [], flights: [], aim: { id: 'coalition', progress: 0 }, aimSetAt: 4_900, opAt: c.view.opAt.map(() => 5_000 + readyIn), hyperReadyAt: 5_000 + readyIn } } as never;
+    return { ...c, foes: [], own: [], sim: Object.assign(Object.create(c.sim), { theatreRefusal: () => 'No', askRefusal: () => 'No' }), view: { ...c.view, tick: 5_000, treasury: 0, purses: c.view.purses.map(() => 0), states, deals: [], offer: null, foeAim: null, contacts: [], requests: [], flights: [], ops: [], aim: { id: 'coalition', progress: 0 }, aimSetAt: 4_900, opAt: c.view.opAt.map(() => 5_000 + readyIn), hyperReadyAt: 5_000 + readyIn } } as never;
   };
   const far = nextStep(idle(CHAIR_PRESIDENT, 7_440, 3));
   check(far?.text === 'Coalition: 2 more neighbours. Money comes in 5 s' && far.wait && far.act.do === 'panel' && far.act.panel === 'aims', `the President waits for: ${far?.text}`);

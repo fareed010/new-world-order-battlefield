@@ -70,7 +70,8 @@ function placeOfOrder(c: Crisis, o: LocalCommand): StepPlace | null {
 
 /** Null for a step that happens nowhere: money, the budget, a war aim, a list to open, or waiting. */
 export function placeOf(c: Crisis, s: NextStep | null): StepPlace | null {
-  if (!s || s.wait) return null;
+  // Of a wait only what can be watched has a place.
+  if (!s || (s.wait && s.act.do !== 'look')) return null;
   if (s.act.do === 'command') return s.act.cmds[0] ? placeOfOrder(c, s.act.cmds[0]) : null;
   const at = s.act.do === 'arm' || s.act.do === 'look' ? s.act.at : undefined;
   return at ? { at, name: named(c, at), from: [] } : null;

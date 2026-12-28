@@ -5,7 +5,7 @@ import { REPAIR_COST_PCT } from '@/engine/constants';
 import { TICK_RATE_HZ, type TilePos } from '@/shared/types';
 import { CHAIR_DECKS } from './decks';
 import { ATTACKS } from './strikes';
-import { countOf, distance, foeWords, middleOf, nameOf, placeName, purseOf, readyOn, secondsOf, tileOf, withThe, type Crisis } from './view';
+import { countOf, distance, foeWords, middleOf, money, nameOf, placeName, purseOf, readyOn, secondsOf, tileOf, withThe, type Crisis } from './view';
 
 // --- money -----------------------------------------------------------------------------------------
 
@@ -81,10 +81,17 @@ export function comingBack(c: Crisis): Coming | null {
     if (seconds > 0 && !AGAIN[card.id as OpId]) list.push({ text: `${card.label} again`, seconds });
   }
   for (const [op, { chair, text }] of Object.entries(AGAIN)) {
+    // Before the next one sails the last one arrives, and that is to be seen.
+    if (op === 'convoy' && view.ops.some((o) => o.op === op)) continue;
     const seconds = secondsOf(view.opAt[OP_IDS.indexOf(op as OpId)] - view.tick);
     if (chair === c.chair && seconds > 0) list.push({ text, seconds });
   }
   for (const o of view.ops) if (OPS[o.op].chair === c.chair && !OPS[o.op].everyTicks) list.push({ text: `Our team at ${placeName(c, o.target)} is done`, seconds: secondsOf(o.endTick - view.tick), at: o.target });
+  const sails = c.chair === CHAIR_FINANCE ? view.ops.find((o) => o.op === 'convoy') : undefined;
+  if (sails) {
+    const lane = view.def.lanes.find((l) => distance(l, sails.target) <= l.radius);
+    if (lane) list.push({ text: `Our convoy brings ${money(lane.convoy)} through ${withThe(lane.name)}`, seconds: secondsOf(sails.endTick - view.tick), at: lane });
+  }
   if (c.chair === CHAIR_PRESIDENT) for (const s of view.states) if (s.envoyAt > view.tick) list.push({ text: `Our envoy reaches ${withThe(s.name)}`, seconds: secondsOf(s.envoyAt - view.tick) });
   const next = list.filter((q) => q.seconds > 0 && q.seconds <= SOON_S).sort((a, b) => a.seconds - b.seconds)[0];
   return next ? { ...next, text: `${next.text} in ${next.seconds} s` } : null;

@@ -13,6 +13,7 @@ import type { ChairContext } from '@/engine/ai/cabinet';
 import { thinkGround } from '@/engine/ai/cabinet/ground';
 import { launchersShort, thinkAir } from '@/engine/ai/cabinet/air';
 import { thinkDefence } from '@/engine/ai/cabinet/defence';
+import { courted } from '@/engine/ai/cabinet/court';
 import { thinkFinance } from '@/engine/ai/cabinet/finance';
 import { thinkIntel } from '@/engine/ai/cabinet/intel';
 import { shipWanted, thinkNavy } from '@/engine/ai/cabinet/navy';
@@ -27,6 +28,7 @@ import { FLIGHT_WORDS, countOf, defendersAt, distance, foeWords, isDown, launche
 import { ASK_WORDS, aimWords } from './words';
 import { aimNow } from './aimNow';
 import { blowComing, comingBack, loadedIn, mending, savedIn } from './waits';
+import { isFresh, raisedShares } from './funds';
 import { withBusy } from '../known';
 import { counters, dealTerms, dealTitle, describe, fitShips, march, service, wishStep, wishes, type Wish } from './advice';
 
@@ -314,9 +316,19 @@ function completes(c: Crisis): NextStep | null {
   ];
   for (const [chair, price, what] of buys) {
     const amount = Math.ceil((price - purseOf(c, chair)) / GRANT_MIN) * GRANT_MIN;
-    if (amount > 0 && amount <= c.view.treasury) return step(`Give ${service(chair)} ${money(amount)}: enough for ${what}`, { type: 'GRANT_FUNDS', chair, amount }, 'grant');
+    // A larger share costs the treasury nothing.
+    const gift = amount > 0 ? give(c, chair, amount, `enough for ${what}`) : null;
+    if (gift) return gift;
   }
   return null;
+}
+
+/** A gift, or for a service that had one a moment ago a larger share for good; null when it has both. */
+function give(c: Crisis, chair: number, amount: number, why: string): NextStep | null {
+  const shares = isFresh(c, chair) ? raisedShares(c, chair) : null;
+  if (!shares) return isFresh(c, chair) || amount < GRANT_MIN || amount > c.view.treasury ? null : step(`Give ${service(chair)} ${money(amount)}: ${why}`, { type: 'GRANT_FUNDS', chair, amount }, 'grant');
+  const i = SERVICE_CHAIRS.indexOf(chair);
+  return step(`${capital(service(chair))} ran dry again: ${c.view.shares[i]}% to ${shares[i]}% of the income for good`, { type: 'SET_BUDGET', shares }, 'budget');
 }
 
 function finance(c: Crisis): NextStep | null {
@@ -324,7 +336,8 @@ function finance(c: Crisis): NextStep | null {
   const asked = view.requests.find((r) => r.chair === CHAIR_FINANCE && r.ask === 'money' && r.forChair !== 0);
   if (asked && view.treasury >= 100) {
     const amount = Math.min(MONEY_ASK_CREDITS, view.treasury);
-    return step(`Give ${service(asked.forChair)} ${money(amount)}: they asked`, { type: 'GRANT_FUNDS', chair: asked.forChair, amount }, 'grant');
+    const gift = give(c, asked.forChair, amount, 'they asked');
+    if (gift) return gift;
   }
   const keep = keepHosts(c);
   if (keep) return keep;
@@ -333,11 +346,15 @@ function finance(c: Crisis): NextStep | null {
   const bare = side.arms.slice(0, 3).filter((id) => view.stock[id] === 0 && launchers(c, id).length > 0);
   if (bare.length >= 2 && view.treasury >= GRANT_FROM && purseOf(c, CHAIR_AIR) < 6 * stockPrice(side, bare[0])) {
     const amount = Math.min(5_000, Math.floor(view.treasury / 100) * 100);
-    return step(`Give the Air Forces ${money(amount)}: their stores are empty`, { type: 'GRANT_FUNDS', chair: CHAIR_AIR, amount }, 'grant');
+    const gift = give(c, CHAIR_AIR, amount, 'their stores are empty');
+    if (gift) return gift;
   }
   const boat = c.sim.findPlayer(c.nationId)?.techTree.units.missile_boat?.cost ?? 0;
   const lacks = Math.ceil((boat - purseOf(c, CHAIR_NAVY)) / 100) * 100;
-  if (lacks > 0 && view.treasury >= lacks && !fitShips(c).length) return step(`Give the Navy ${money(lacks)}: it has no ship left`, { type: 'GRANT_FUNDS', chair: CHAIR_NAVY, amount: lacks }, 'grant');
+  if (lacks > 0 && view.treasury >= lacks && !fitShips(c).length) {
+    const gift = give(c, CHAIR_NAVY, lacks, 'it has no ship left');
+    if (gift) return gift;
+  }
   if (view.states.filter((s) => s.pact[c.side]).length < PACT.most)
     for (const s of [...view.states].sort((a, b) => b.standing[c.side] - a.standing[c.side])) {
       const trade = s.pact[c.side] ? null : offer(c, `Trade with ${s.name}`, { type: 'TRADE_PACT', stateId: s.id, on: true }, 'trade');
@@ -351,12 +368,23 @@ function finance(c: Crisis): NextStep | null {
     const aid = missing > 0 && tier >= 0 ? offer(c, `Aid for ${s.name}, ${money(AID_TIERS[tier].cost)}: it wavers`, { type: 'SEND_AID', stateId: s.id, tier }, 'aid') : null;
     if (aid) return aid;
   }
-  const deal = fromBot(c, thinkFinance, ['GRANT_FUNDS']) ?? freeStep(c, thinkFinance);
+  // Whoever has set the shares himself is not asked to take them back.
+  const deal = fromBot(c, thinkFinance, c.funds?.raised.size ? ['GRANT_FUNDS', 'SET_BUDGET'] : ['GRANT_FUNDS']) ?? freeStep(c, thinkFinance);
   if (deal) return deal;
   if (view.treasury < GRANT_FROM) return completes(c) ?? teamwork(c);
-  const poorest = [...SERVICE_CHAIRS].sort((a, b) => purseOf(c, a) - purseOf(c, b))[0];
-  const amount = Math.floor(view.treasury / 200) * 100;
-  return step(`Give ${service(poorest)} ${money(amount)}: they have the least`, { type: 'GRANT_FUNDS', chair: poorest, amount: Math.min(5_000, amount) }, 'grant');
+  const amount = Math.min(5_000, Math.floor(view.treasury / 200) * 100);
+  // Whoever had something a moment ago comes last.
+  const poorest = [...SERVICE_CHAIRS].sort((a, b) => Number(isFresh(c, a)) - Number(isFresh(c, b)) || purseOf(c, a) - purseOf(c, b));
+  for (const chair of poorest) {
+    const gift = give(c, chair, amount, 'they have the least');
+    if (gift) return gift;
+  }
+  // Everybody has something: the rest wins friends.
+  const next = courted(botContext(c), CHAIR_FINANCE);
+  const tier = next ? AID_TIERS.findLastIndex((t) => t.cost <= view.treasury) : -1;
+  const aid = next && tier >= 0 ? offer(c, `Aid for ${view.states.find((s) => s.id === next.id)!.name}, ${money(AID_TIERS[tier].cost)}: goodwill +${AID_TIERS[tier].standing}`, { type: 'SEND_AID', stateId: next.id, tier }, 'aid') : null;
+  if (aid) return aid;
+  return teamwork(c);
 }
 
 function defence(c: Crisis): NextStep | null {
@@ -725,14 +753,17 @@ function saving(c: Crisis, goal: string | null): NextStep | null {
   return wait(`Saving for ${what}: ${sum}`, FIRST_PANEL[c.chair], wish.card.id);
 }
 
+const BLOW_S = 20;
 /** Nothing to order and nothing to save for: a blow that can be watched, what is back in a moment, and what the war aim still takes. */
 function held(c: Crisis): NextStep {
   const aim = c.view.aim?.id;
   const need = aim ? `${capital(aimWords(c.view.def.sides[c.side], aim).short)}: ${aimNow(c, aim).need}` : 'No war aim is chosen yet';
   const next = comingBack(c);
   const blow = blowComing(c);
-  if (blow?.at && (!next || blow.seconds < next.seconds)) return { ...wait(capital(blow.text), 'aims'), act: { do: 'look', at: blow.at } };
+  // A blow in a moment is more to look at than anything that only comes back.
+  if (blow?.at && (!next || blow.seconds < Math.max(next.seconds, BLOW_S))) return { ...wait(capital(blow.text), 'aims'), act: { do: 'look', at: blow.at } };
   // The aim counts by the minute, the money comes every few seconds.
+  if (next?.at) return { ...wait(next.text, 'aims'), act: { do: 'look', at: next.at } };
   return wait(next ? (c.chair === CHAIR_PRESIDENT ? `${need}. ${next.text}` : next.text) : `${need}. Money comes in ${secondsOf(INCOME_TICKS - (c.view.tick % INCOME_TICKS))} s`, 'aims');
 }
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);

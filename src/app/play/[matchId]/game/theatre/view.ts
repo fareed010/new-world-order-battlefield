@@ -32,6 +32,11 @@ import { SUBTILES_PER_TILE } from '@/config/units';
 /** What is known of an enemy's base, ship or launcher: itself while it is in sight, else what was last seen of it (or what he wants seen). */
 export type Foe = Pick<Entity, 'id' | 'kind' | 'typeId' | 'ownerId' | 'x' | 'y' | 'tileW' | 'tileH' | 'hp' | 'maxHp' | 'downUntil'>;
 
+/** By chair, the tick of the last gift and of the last larger share. */
+export interface Funds {
+  readonly given: ReadonlyMap<number, number>;
+  readonly raised: ReadonlyMap<number, number>;
+}
 export interface Post {
   at: TilePos;
   /** A place of the own side; else one of the enemy's that is to be taken. */
@@ -57,6 +62,8 @@ export interface Crisis {
   readonly look: TilePos;
   /** Ground troops this person has posted, and until which tick they stay there: the lit step leaves them alone. */
   readonly posted?: ReadonlyMap<number, Post>;
+  /** What this person gave which service. */
+  readonly funds?: Funds;
   /** New ships are paid before damaged ones are mended. */
   readonly shipsFirst?: boolean;
   /** The weapon that waits for its target. */

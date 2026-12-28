@@ -9,6 +9,7 @@ import type { FlightView } from '@/engine/theatre/view';
 import { CHAIR_LINES, CHAIR_SHORT } from '@/lib/crisis';
 import { answerTo } from './answers';
 import { AskWatch } from './askWatch';
+import { FundsMemory } from './funds';
 import { Posts } from './posts';
 import { berthFor, mending, yardOf } from './waits';
 import { SteadyStep } from './steady';
@@ -232,7 +233,7 @@ export class CrisisDesk {
     const key = `${tick}/${this.chair}/${this.roles}/${look.x}/${look.y}/${weapon ?? ''}/${this.shipsFirst}`;
     if (this.shown?.key !== key) {
       const at = crisisFor(this.host.sim, this.host.seatId, this.chair, look);
-      this.shown = at && { key, at: { ...at, weapon, posted: this.guards.held(at), shipsFirst: this.shipsFirst } };
+      this.shown = at && { key, at: { ...at, weapon, posted: this.guards.held(at), funds: this.funds, shipsFirst: this.shipsFirst } };
     }
     return this.shown?.at ?? null;
   }
@@ -383,6 +384,7 @@ export class CrisisDesk {
           if (c) this.strikesOut.order(c, cmd);
           if (c) this.scouts.order(c, cmd);
           if (c) this.guards.order(c, cmd);
+          if (c) this.funds.order(c, cmd);
           if (cmd.type === 'BUILD_UNIT' && this.chair === CHAIR_NAVY) this.shipsFirst = false;
           const march = c && this.marches.order(c, cmd);
           if (march && !answered) this.host.notice(march);
@@ -396,6 +398,7 @@ export class CrisisDesk {
   }
 
   private readonly guards = new Posts();
+  private readonly funds = new FundsMemory();
   private shipsFirst = false;
   /** Ships that are not mended cost nothing: they leave the yard until the new one is paid, or come back in. */
   private putFirst(on: boolean): boolean {
