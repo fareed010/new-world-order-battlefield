@@ -8,7 +8,8 @@ import { ARMIES, type Army } from '../armies';
 import { talonVtol } from './aircraft';
 import { apache, ka52, toufan, wildcat, z10 } from './helicopters';
 import { engineer, highlandRanger, jadeGuard, rifleman, rocketTrooper } from './infantry';
-import { destroyer, gunboat, hoverTransport, riverMonitor } from './naval';
+import { hoverTransport, riverMonitor } from './naval';
+import { burke, gorshkov, markVI, moudge, raptor, river, seraj, type022, type055, type45 } from './warships';
 import { alike, type ByArmy, type UnitModel } from './model';
 import { raijinWalker } from './walker';
 import { dingoRaider, harvester, mcv, reconBuggy, volnaBattery, zagrosBattery } from './wheeled';
@@ -38,9 +39,9 @@ export const MODELS: Readonly<Record<string, ByArmy>> = {
   raijin_walker: alike(raijinWalker),
   harvester: fitted(harvester, HAULER),
   mcv: alike(mcv),
-  gunboat: alike(gunboat),
+  gunboat: { usa: markVI, united_kingdom: river, russia: raptor, china: type022, iran: seraj },
   river_monitor: alike(riverMonitor),
-  destroyer: alike(destroyer),
+  destroyer: { usa: burke, united_kingdom: type45, russia: gorshkov, china: type055, iran: moudge },
   hover_transport: alike(hoverTransport),
   // The forces of World Crisis (src/config/theatre/forces.ts). A landing group sails as the transport it is.
   ballistic_launcher: alike(ballisticLauncher),

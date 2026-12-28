@@ -209,15 +209,17 @@ export function cockpit(k: Kit, eye: P3, scale: number, flat: boolean): void {
   });
 }
 
-/** Bridge of a vessel: a console under wide windows, `half` metres to each side. */
-export function bridge(k: Kit, eye: P3, scale: number, half: number): void {
+/** Bridge of a vessel: a console under wide windows, `half` metres to each side. `open`: the wheel stand of a boat without walls or a roof. */
+export function bridge(k: Kit, eye: P3, scale: number, half: number, open = false): void {
   const [top, floor] = [0.58, -1.25];
   around(k, eye, scale, [[-1.18, floor, -half], [1.34, top + 0.4, half]], () => {
     k.paint('navalDark').side([[1.26, -0.4], [1.1, -0.4], [0.86, -0.45], [0.82, -0.49], [0.88, -0.85], [1.0, floor], [1.26, floor]], half, 0.015);
-    k.paint('naval').side([[1.34, -0.385], [1.24, -0.385], [1.24, floor], [1.34, floor]], half, 0.01);
+    k.paint('naval').side([[1.34, -0.392], [1.24, -0.392], [1.24, floor], [1.34, floor]], half, 0.01);
     const post = (z: number, r = 0.03) => k.paint('naval').bar([[1.28, -0.39, z], [1.02, top, z]], r, 8);
-    for (let z = 0.8; z < half - 0.1; z += 0.72) k.both((s) => post(s * z));
-    k.both((s) => post(s * half, 0.05));
+    if (!open) {
+      for (let z = 0.8; z < half - 0.1; z += 0.72) k.both((s) => post(s * z));
+      k.both((s) => post(s * half, 0.05));
+    }
     k.at([0.9, -0.385, -0.42], () => screen(k, 'radar', 0.26, 0.165, [0, 0, 0]), 0, 0.2, -0.32);
     k.at([0.9, -0.385, 0.42], () => screen(k, 'status', 0.24, 0.165, [0, 0, 0]), 0, -0.2, -0.32);
     // Binnacle between them, wheel below it.
@@ -232,17 +234,19 @@ export function bridge(k: Kit, eye: P3, scale: number, half: number): void {
     k.both((s) => {
       switches(k, 0.95, -0.42, s * 0.72, 4, 5);
       k.paint('gun').box(0.1, 0.08, 0.1, 0.02, [0.78, -0.46, s * 0.3]);
+      if (open) return;
       sideWall(k, s * half, -1.1, 1.2, -0.42, top, floor, 'naval');
       // Handset on its hook.
       k.paint('dark').bar([[0.98, top - 0.28, s * (half - 0.08)], [0.96, top - 0.14, s * (half - 0.08)]], 0.018, 8);
     });
-    // Aft wall with a door, deckhead with pipes and lamps, deck.
+    k.paint('deck').box(2.4, 0.03, half * 2, 0, [0.05, floor, 0]);
+    if (open) return;
+    // Aft wall with a door, deckhead with pipes and lamps.
     k.paint('naval').box(0.06, top - floor, half * 2, 0.02, [-1.15, (top + floor) / 2, 0]);
     k.paint('navalDark').box(0.04, 1.5, 0.62, 0.05, [-1.1, floor + 0.8, 0.1]);
     k.paint('steel').torus(0.09, 0.012, 'x', [-1.06, floor + 0.85, 0.1], 18);
     k.paint('naval').box(2.4, 0.05, half * 2, 0.01, [0.05, top + 0.05, 0]).box(0.12, 0.14, half * 2, 0.03, [1.04, top, 0]);
     k.both((s) => k.paint('white').bar([[1.0, top - 0.02, s * 0.3], [-1.1, top - 0.02, s * 0.3]], 0.025, 8));
-    k.paint('deck').box(2.4, 0.03, half * 2, 0, [0.05, floor, 0]);
   });
 }
 

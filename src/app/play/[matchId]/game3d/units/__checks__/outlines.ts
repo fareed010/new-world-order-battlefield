@@ -1,6 +1,7 @@
 /**
- * Whose machine it is shows from above, by its outline and without its colours: the flat shape of every army's own build of a
- * type, at the size it is drawn and without its turning rotors, laid over those of the others. Run by units.ts.
+ * Whose machine it is shows from above, by its shape and without its colours: every army's own build of a type, at the size it is
+ * drawn and without its turning rotors, laid over those of the others. Two share a place where both stand about as high there: ships
+ * are long and narrow in every navy, and what tells them apart is what stands on them. Run by units.ts.
  */
 
 import assert from 'node:assert/strict';
@@ -12,11 +13,13 @@ import { modelFor } from '../models';
 /** Tiles to a cell: about two pixels at the usual height of the command view. */
 const CELL = 0.03;
 const SIDE = 140;
+/** Two roofs within this of each other, in tiles, look like one. */
+const STEP = 0.07;
 /** The types that differ in their whole shape, and the most two of them may share: cells of both over cells of either. */
-const OWN = { attack_helicopter: 0.72 } as const;
+const OWN = { attack_helicopter: 0.72, gunboat: 0.6, destroyer: 0.6 } as const;
 
-/** What a model covers seen from straight above, nose to the right, about the middle of its length. */
-function outline(typeId: string, army: Army): Uint8Array {
+/** How high a model stands over each cell seen from straight above, nose to the right, about the middle of its length; -Infinity beside it. */
+function relief(typeId: string, army: Army): Float32Array {
   const m = modelFor(typeId, army)!;
   const g = buildModel(m, 1);
   const { position, aInfo } = g.attributes;
@@ -24,7 +27,7 @@ function outline(typeId: string, army: Army): Uint8Array {
   const still = (v: number) => aInfo.getX(v) !== PART.rotorMain && aInfo.getX(v) !== PART.rotorTail;
   let [back, front] = [Infinity, -Infinity];
   for (let v = 0; v < position.count; v++) if (still(v)) [back, front] = [Math.min(back, position.getX(v)), Math.max(front, position.getX(v))];
-  const cells = new Uint8Array(SIDE * SIDE);
+  const cells = new Float32Array(SIDE * SIDE).fill(-Infinity);
   const at = (v: number): readonly [number, number] => [((position.getX(v) - (back + front) / 2) * m.scale) / CELL + SIDE / 2, (position.getZ(v) * m.scale) / CELL + SIDE / 2];
   for (let i = 0; i < index.count; i += 3) {
     if (!still(index.getX(i))) continue;
@@ -36,7 +39,9 @@ function outline(typeId: string, army: Army): Uint8Array {
         const [px, py] = [x + 0.5, y + 0.5];
         const u = ((b[0] - px) * (c[1] - py) - (b[1] - py) * (c[0] - px)) / area;
         const v = ((c[0] - px) * (a[1] - py) - (c[1] - py) * (a[0] - px)) / area;
-        if (u >= 0 && v >= 0 && u + v <= 1) cells[y * SIDE + x] = 1;
+        if (u < 0 || v < 0 || u + v > 1) continue;
+        const up = (position.getY(index.getX(i)) * u + position.getY(index.getX(i + 1)) * v + position.getY(index.getX(i + 2)) * (1 - u - v)) * m.scale;
+        cells[y * SIDE + x] = Math.max(cells[y * SIDE + x], up);
       }
   }
   g.dispose();
@@ -45,19 +50,20 @@ function outline(typeId: string, army: Army): Uint8Array {
 
 export function checkOutlines(): void {
   for (const [typeId, most] of Object.entries(OWN)) {
-    const seen = ARMIES.map((army) => outline(typeId, army));
+    const seen = ARMIES.map((army) => relief(typeId, army));
     let nearest = { share: 0, pair: '' };
     for (let a = 1; a < ARMIES.length; a++)
       for (let b = 0; b < a; b++) {
         let [both, either] = [0, 0];
         seen[a].forEach((v, i) => {
-          both += v & seen[b][i];
-          either += v | seen[b][i];
+          const w = seen[b][i];
+          if (v > -Infinity || w > -Infinity) either++;
+          if (Math.abs(v - w) < STEP) both++;
         });
         const pair = `${ARMIES[b]} and ${ARMIES[a]}`;
         const share = both / either;
-        if (process.env.VERBOSE) console.log(`${typeId}: ${pair} share ${(share * 100).toFixed(0)}% of their outline`);
-        assert.ok(share <= most, `${typeId}: seen from above, ${pair} have ${(share * 100).toFixed(0)}% of their outline in common (most ${most * 100}%): change the shape of one, not its colour`);
+        if (process.env.VERBOSE) console.log(`${typeId}: ${pair} share ${(share * 100).toFixed(0)}% of their shape`);
+        assert.ok(share <= most, `${typeId}: seen from above, ${pair} have ${(share * 100).toFixed(0)}% of their shape in common (most ${most * 100}%): change the shape of one, not its colour`);
         if (share > nearest.share) nearest = { share, pair };
       }
     console.log(`outlines: ${typeId}: the most alike from above are ${nearest.pair}, ${(nearest.share * 100).toFixed(0)}% the same`);
