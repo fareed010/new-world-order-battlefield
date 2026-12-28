@@ -139,7 +139,7 @@ export function HudButton({
   off?: boolean;
   /** The label is for screen readers only. */
   iconOnly?: boolean;
-  /** The icon stands over the words. */
+  /** The icon and the key stand over the words, which so have the whole width. */
   stack?: boolean;
   /** A sentence: it takes a second line before it is cut. */
   wrap?: boolean;
@@ -147,10 +147,15 @@ export function HudButton({
 } & Press) {
   return (
     <button type="button" aria-disabled={off || undefined} aria-pressed={rest['aria-expanded'] === undefined && !rest.role ? on : undefined} aria-keyshortcuts={k} data-on={on || undefined} data-tone={tone === 'plain' ? undefined : tone} data-stack={stack || undefined} className={`hud-btn ${className}`} {...rest}>
-      {icon && <Glyph id={icon} className="h-[18px] w-[18px]" />}
+      {icon && (
+        <span className="flex items-center gap-1.5">
+          <Glyph id={icon} className="h-[18px] w-[18px]" />
+          {stack && k && <KeyCap k={k} />}
+        </span>
+      )}
       <span className="flex min-w-0 max-w-full items-center gap-1.5">
         <span className={iconOnly ? 'sr-only' : wrap ? 'line-clamp-2 whitespace-normal leading-[1.15]' : 'truncate'}>{label}</span>
-        {k && <KeyCap k={k} />}
+        {!(stack && icon) && k && <KeyCap k={k} />}
       </span>
       {children}
     </button>

@@ -75,7 +75,7 @@ export default function PhoneDock({
             </button>
           </div>
           {(sel.building || sel.ownUnits > 0) && (
-            <div role="toolbar" aria-label="Commands for the selection" className="flex gap-0.5 p-1 pt-0 short:shrink-0 short:pt-1 [&>button]:flex-1 short:[&>button]:flex-none">
+            <div role="toolbar" aria-label="Commands for the selection" className="flex gap-0.5 p-1 pt-0 short:shrink-0 short:pt-1 [&>button]:flex-1 short:[&>button]:min-w-16 short:[&>button]:flex-none">
               <SelectionButtons hud={hud} actions={a} />
             </div>
           )}

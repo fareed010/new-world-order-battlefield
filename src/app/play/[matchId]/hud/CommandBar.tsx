@@ -34,21 +34,21 @@ export interface CommandActions extends SelectionActions {
 }
 
 /** What the selection can do; with nothing selected, the repair and sell tools. */
-export function SelectionButtons({ hud, actions: a, stack = false }: { hud: HudSnapshot; actions: SelectionActions; /** Icons over words: the wide command bar. */ stack?: boolean }) {
+export function SelectionButtons({ hud, actions: a }: { hud: HudSnapshot; actions: SelectionActions }) {
   const sel = hud.selection;
   const b = sel.building;
   const sellConfirm = useArmedConfirm(SELL_CONFIRM_S, !!b && !b.sell.heldBy);
-  const held = (label: string, icon: string, why: string) => <HudButton stack={stack} icon={icon} label={label} off title={why} onClick={() => a.onExplain(why)} />;
+  const held = (label: string, icon: string, why: string) => <HudButton stack icon={icon} label={label} off title={why} onClick={() => a.onExplain(why)} />;
   return (
     <>
       {b ? (
         <>
-          {b.repair.heldBy ? held('Repair', 'cmd_repair', b.repair.heldBy) : <HudButton stack={stack} icon="cmd_repair" label={b.repair.active ? 'Stop repair' : b.repair.label} on={b.repair.active} off={!b.repair.enabled} onClick={() => (b.repair.enabled ? a.onRepair() : a.onExplain(b.repair.label))} title="Repairs cost credits" />}
+          {b.repair.heldBy ? held('Repair', 'cmd_repair', b.repair.heldBy) : <HudButton stack icon="cmd_repair" label={b.repair.active ? 'Stop repair' : b.repair.label} on={b.repair.active} off={!b.repair.enabled} onClick={() => (b.repair.enabled ? a.onRepair() : a.onExplain(b.repair.label))} title="Repairs cost credits" />}
           {b.sell.heldBy ? (
             held('Sell', 'cmd_sell', b.sell.heldBy)
           ) : (
             <HudButton
-              stack={stack}
+              stack
               icon="cmd_sell"
               label={sellConfirm.armed ? 'Sure? Sell' : b.sell.label.split(' · ')[0]}
               tone={sellConfirm.armed ? 'danger' : 'plain'}
@@ -63,16 +63,16 @@ export function SelectionButtons({ hud, actions: a, stack = false }: { hud: HudS
         </>
       ) : sel.ownUnits > 0 ? (
         <>
-          <HudButton stack={stack} icon="cmd_move" label="Move" on={hud.moveArmed} onClick={a.onMove} title="Go there without stopping to fight: click a spot next" />
-          <HudButton stack={stack} icon="cmd_attack" label="Attack" k="G" on={hud.attackMoveArmed} off={!sel.canAttackMove} onClick={a.onAttackMove} title="Go there and fight whatever is on the way: click a spot next (G)" />
-          <HudButton stack={stack} icon="cmd_stop" label="Stop" k="X" onClick={a.onStop} title="Hold position (X)" />
-          {sel.canDeploy && <HudButton stack={stack} icon="cmd_deploy" label="Deploy" k="F" tone="main" onClick={a.onDeploy} title="Unpack into a Construction Yard (F)" />}
-          {sel.canUnload && <HudButton stack={stack} icon="cmd_unload" label="Unload" k="U" tone="main" onClick={a.onUnload} title="Put passengers ashore within 2 tiles (U)" />}
+          <HudButton stack icon="cmd_move" label="Move" on={hud.moveArmed} onClick={a.onMove} title="Go there without stopping to fight: click a spot next" />
+          <HudButton stack icon="cmd_attack" label="Attack" k="G" on={hud.attackMoveArmed} off={!sel.canAttackMove} onClick={a.onAttackMove} title="Go there and fight whatever is on the way: click a spot next (G)" />
+          <HudButton stack icon="cmd_stop" label="Stop" k="X" onClick={a.onStop} title="Hold position (X)" />
+          {sel.canDeploy && <HudButton stack icon="cmd_deploy" label="Deploy" k="F" tone="main" onClick={a.onDeploy} title="Unpack into a Construction Yard (F)" />}
+          {sel.canUnload && <HudButton stack icon="cmd_unload" label="Unload" k="U" tone="main" onClick={a.onUnload} title="Put passengers ashore within 2 tiles (U)" />}
         </>
       ) : (
         <>
-          {hud.crisis && hud.tools.repair ? null : hud.tools.repair ? held('Repair', 'cmd_repair', hud.tools.repair) : <HudButton stack={stack} icon="cmd_repair" label="Repair" k="R" on={hud.cursorMode === 'repair'} onClick={() => a.onTool('repair')} title="Click damaged buildings to repair them (R)" />}
-          {hud.crisis && hud.tools.sell ? null : hud.tools.sell ? held('Sell', 'cmd_sell', hud.tools.sell) : <HudButton stack={stack} icon="cmd_sell" label="Sell" k="N" on={hud.cursorMode === 'sell'} onClick={() => a.onTool('sell')} title="Click buildings to sell them (N)" />}
+          {hud.crisis && hud.tools.repair ? null : hud.tools.repair ? held('Repair', 'cmd_repair', hud.tools.repair) : <HudButton stack icon="cmd_repair" label="Repair" k="R" on={hud.cursorMode === 'repair'} onClick={() => a.onTool('repair')} title="Click damaged buildings to repair them (R)" />}
+          {hud.crisis && hud.tools.sell ? null : hud.tools.sell ? held('Sell', 'cmd_sell', hud.tools.sell) : <HudButton stack icon="cmd_sell" label="Sell" k="N" on={hud.cursorMode === 'sell'} onClick={() => a.onTool('sell')} title="Click buildings to sell them (N)" />}
         </>
       )}
       {!sel.canDeploy && sel.deployHeldBy && held('Deploy', 'cmd_deploy', sel.deployHeldBy)}
@@ -126,7 +126,7 @@ export default function CommandBar({ hud, orders, actions: a }: { hud: HudSnapsh
       {/* The orders and their buttons stand on the bottom edge: what is selected opens above them and never moves them. */}
       <section aria-label="Commands" className="flex flex-col gap-1">
         {(sel.count > 0 || info) && (
-          <div className={`${STRIP} flex h-[50px] items-center gap-3 overflow-hidden pl-5 pr-6`}>
+          <div className={`${STRIP} flex min-h-[50px] items-center gap-3 overflow-hidden py-[3px] pl-5 pr-6`}>
             {sel.types.length > 0 && <SelectionTiles sel={sel} onKeep={a.onKeep} />}
             {sel.types.length === 0 && sel.iconId && <HardwareIcon id={sel.iconId} className="h-7 w-14 text-[var(--text-strong)]" />}
             {(sel.types.length === 0 || info) && <div className={`min-w-0 ${sel.types.length > 1 ? 'max-w-[34%]' : 'flex-1'}`}>
@@ -148,7 +148,7 @@ export default function CommandBar({ hud, orders, actions: a }: { hud: HudSnapsh
         )}
         {orders && <div className={PANEL}>{orders}</div>}
         <div role="toolbar" aria-label="Commands for the selection" className="flex gap-0.5 [&>button]:flex-1">
-          <SelectionButtons hud={hud} actions={a} stack />
+          <SelectionButtons hud={hud} actions={a} />
           <HudButton stack icon="cmd_army" label="Army" k={pad ? 'Q' : armyKey} onClick={a.onArmy} title={`Select every combat unit (${armyKey})`} />
           <HudButton stack icon="cmd_base" label="Base" k="H" onClick={a.onBase} title="Look at your base (H)" />
         </div>

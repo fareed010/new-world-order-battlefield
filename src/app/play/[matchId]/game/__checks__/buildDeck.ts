@@ -13,7 +13,7 @@ import { BASE_UNITS } from '@/config/units';
 import { PLAYABLE_COUNTRY_IDS, type PlayableCountryId } from '@/config/countries';
 import type { Entity } from '@/engine/types';
 import { ownEntities } from '../known';
-import { DECK_MAX_CARDS, DECK_TABS, cardUsable, deckCards, deckTabOf, missingStructure, moveCursor, nextDeckTab } from '../buildDeck';
+import { DECK_MAX_CARDS, DECK_TABS, cardUsable, deckCards, deckTabOf, missingStructure, moveCursor, nextDeckTab, tabWork } from '../buildDeck';
 import { clampCamera, clearRect, focusOffset, gridToScreen, gridToWorld, type Camera } from '../iso';
 import { pingEdgeArrow } from '../hudText';
 import { HUD_INSETS, NARROW_QUERY, PHONE_INSETS, PHONE_SIDEWAYS_INSETS } from '../../hud/hudLayout';
@@ -215,6 +215,21 @@ check('lock' in GLYPH_SHAPES && 'cmd_attack' in GLYPH_SHAPES, 'command glyphs ex
     check(turned && after && turned.x === after.x && turned.y === after.y, `rotate to ${w}x${h}: the outline keeps its tile (${turned?.x},${turned?.y})`);
     check(at.x > view.x0 && at.x < view.x1 && at.y > view.y0 && at.y < view.y1, `rotate to ${w}x${h}: the outline is in the clear view (${Math.round(at.x)},${Math.round(at.y)})`);
   }
+}
+
+// The bar on a tab: the thing that is ready first, by the time left and not by its share; what waits for funds only when nothing else is made.
+{
+  const hud = newSkirmish('usa').buildHudSnapshot();
+  const group = hud.unitGroups.find((g) => g.producerType === 'barracks')!;
+  const [slow, quick] = group.units;
+  const put = (a: Partial<typeof slow>, b: Partial<typeof quick>) => tabWork({ structures: hud.structures, unitGroups: [{ ...group, units: [{ ...slow, ...a }, { ...quick, ...b }] }] }, 'infantry');
+  check(put({ progress: null }, { progress: null }) === null, 'a tab where nothing is made has a bar');
+  check(put({ progress: 0.8, buildSeconds: 60 }, { progress: 0.5, buildSeconds: 10 })?.share === 0.5, 'the tab does not show the unit that is ready first');
+  const held = put({ progress: 0.9, buildSeconds: 10, waitingForFunds: true }, { progress: 0.2, buildSeconds: 10 });
+  check(held?.share === 0.2 && !held.waiting, 'a unit that waits for funds hides the one that is trained');
+  check(put({ progress: 0.9, buildSeconds: 10, waitingForFunds: true }, { progress: null })?.waiting === true, 'a tab where all waits for funds does not say so');
+  const site = hud.structures.find((b) => b.defence === null)!;
+  check(tabWork({ structures: [{ ...site, constructing: 0.4 }], unitGroups: [] }, 'structures')?.share === 0.4, 'a building under way has no bar on its tab');
 }
 
 console.log(`buildDeck: ${passed} passed, ${failed} failed`);

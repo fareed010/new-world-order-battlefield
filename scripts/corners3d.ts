@@ -15,6 +15,7 @@
  *   crisis a phone on its side in a World Crisis: every base, army and lane is seen beside the panels and a finger takes it, and while a place is chosen every button is on the screen and 60 % of the picture is free
  *   panels a small desktop in a World Crisis: every list shows at least five rows under its heading, no name of the map is under a plate, and the map keeps clear of the deck and stands still while a weapon is chosen
  *   plates an ordinary battle with two enemy superweapons, an army followed and the build cards open: every plate over the battlefield is known to the words on the map
+ *   kinds  nine kinds of units selected: each has its tile and a press on it keeps that kind; a mobile yard and a loaded transport, whose six buttons are read whole
  *   orders the line of Field orders after an attack lost everybody, on a desktop: its words stay wide enough to read
  *   fall   a pause over the choice after a loss covers nothing; the nation falls while its player rides, with the fire and drive keys held, and the others fight on
  *
@@ -368,6 +369,29 @@ function threaten(): void {
             break place;
           }
   }
+}
+/** Selects one unit of each of `n` kinds beside the base (made if need be), or the first of `type`; a transport gets a passenger. Says the kinds selected. */
+function selectKinds({ n, type }: { n: number; type?: string }): string[] {
+  const g = (window as { __game?: GameController }).__game;
+  const me = g?.sim.findPlayer(g.localNationId);
+  const home = g?.sim.state.entities.find((e) => e.kind === 'structure' && e.ownerId === g.localNationId);
+  if (!g || !me || !home) return [];
+  type Def = { id: string; role?: string; category: string; transportCapacity?: number };
+  const sim = g.sim as unknown as { spawnUnitNear(p: unknown, d: Def, near: Entity): Entity };
+  const own = (id: string) => g.sim.state.entities.find((e) => e.ownerId === me.id && e.typeId === id && e.hp > 0);
+  const kinds = (Object.values(me.techTree.units) as unknown as Def[]).filter((u) => (type ? u.id === type : u.category !== 'naval' && u.category !== 'aircraft'));
+  const inner = g as unknown as { selection: Set<number>; refreshHud(): void };
+  inner.selection.clear();
+  for (const d of kinds.slice(0, n)) {
+    const e = own(d.id) ?? sim.spawnUnitNear(me, d, home);
+    if (!e) continue;
+    inner.selection.add(e.id);
+    if (!type || !d.transportCapacity || g.sim.passengersOf(e.id).length) continue;
+    const rider = sim.spawnUnitNear(me, (Object.values(me.techTree.units) as unknown as Def[]).find((u) => u.id === 'rifleman')!, home);
+    rider.transportId = e.id;
+  }
+  inner.refreshHud();
+  return kinds.slice(0, n).map((d) => d.id);
 }
 /** What a finger on the words "Go there" of the alert presses. */
 function goThere(): string {
@@ -1057,6 +1081,37 @@ const CASES: Record<string, Case> = {
         }
         if (phone) await t.page.getByRole('button', { name: 'Close the build cards' }).click({ timeout: 5000 });
         else await t.page.getByRole('button', { name: 'Build', exact: true }).first().click({ timeout: 5000 });
+      }
+    },
+  },
+  kinds: {
+    graphics: 'low',
+    async play(t) {
+      await t.page.setViewportSize({ width: 1440, height: 900 });
+      await t.start({ map: 'deu', ai: 'russia:easy' });
+      await t.until('the battlefield', (s) => s.drawing && s.tick > 5 && !s.opening && !s.away, 60_000);
+      await t.run(arm);
+      const tiles = t.page.locator('[aria-label^="Selected:"] button');
+      for (const [width, height] of [[1440, 900], [1280, 720], [2560, 1440], [844, 390], [390, 844]] as const) {
+        const at = `${width}x${height}`;
+        await t.page.setViewportSize({ width, height });
+        await sleep(700);
+        const kinds = (await t.run(selectKinds, { n: 9 })) as string[];
+        await sleep(500);
+        await t.shot(`nine-${at}`);
+        check((await tiles.count()) === kinds.length && kinds.length === 9, `${at}: ${kinds.length} kinds are selected and ${await tiles.count()} have a tile`);
+        await tiles.last().click({ timeout: 5000 });
+        await sleep(400);
+        check((await tiles.count()) === 0, `${at}: a press on the last tile does not keep its kind alone`);
+        for (const type of ['mcv', 'hover_transport']) {
+          const [got] = (await t.run(selectKinds, { n: 1, type })) as string[];
+          await sleep(400);
+          await t.page.getByRole('button', { name: type === 'mcv' ? 'Deploy' : 'Unload' }).first().waitFor({ timeout: 5000 });
+          await t.shot(`${type}-${at}`);
+          // What lies on what on a phone is the matter of other cases.
+          const wrong = ((await t.run(misfits)) as string[]).filter((w) => width >= 1024 || w.includes('cut short'));
+          check(got === type && !wrong.length, `${at}, ${type}: ${wrong.join('; ')}`);
+        }
       }
     },
   },

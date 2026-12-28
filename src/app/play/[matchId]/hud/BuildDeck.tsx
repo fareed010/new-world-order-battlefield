@@ -4,7 +4,7 @@ import { useContext, useRef, useState } from 'react';
 import HardwareIcon from '@/app/components/icons/HardwareIcon';
 import Glyph from '@/app/components/icons/Glyph';
 import type { HudSnapshot } from '../game/controller';
-import { DECK_TABS, cardUsable, cursorCard, deckCards, deckTabOf, deckTabUsable, type DeckCard, type DeckTab } from '../game/buildDeck';
+import { DECK_TABS, cardUsable, cursorCard, deckCards, deckTabOf, deckTabUsable, tabWork, type DeckCard, type DeckTab } from '../game/buildDeck';
 import { unitCardGestures } from '../game/hudText';
 import { useIsMac } from '../useMedia';
 import { DECK_W } from './hudLayout';
@@ -247,6 +247,7 @@ export function DeckTabs({ hud, nextId, onTab }: { hud: HudSnapshot; nextId: str
         const usable = deckTabUsable(hud, t.id);
         const busy = deckCards(hud, t.id).reduce((n, c) => n + (c.kind === 'structure' ? c.item.constructingCount : c.item.queued), 0);
         const on = open && tab === t.id;
+        const work = tabWork(hud, t.id);
         return (
           <HudTab
             key={t.id}
@@ -268,6 +269,7 @@ export function DeckTabs({ hud, nextId, onTab }: { hud: HudSnapshot; nextId: str
                 <span className="sr-only">Next step is here</span>
               </span>
             )}
+            {work && <span aria-hidden className="hud-card-work" style={{ width: `${Math.round(work.share * 100)}%`, background: work.waiting ? 'var(--warn)' : undefined }} />}
           </HudTab>
         );
       })}
