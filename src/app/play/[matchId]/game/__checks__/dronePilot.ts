@@ -258,7 +258,8 @@ for (const delay of [0, 200]) {
     let t = 0;
     return (dt) => {
       t += dt;
-      if (t < 0.6) s.pilot.turn(0.06, 0);
+      // Past the target and across the map: that way there is room for the longest reach of any nation.
+      if (t < 0.2) s.pilot.turn(0.06, 0);
     };
   });
   ends_('battery', 'battery', delay, (s) => {
