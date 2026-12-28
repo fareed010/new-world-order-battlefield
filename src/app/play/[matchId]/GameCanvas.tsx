@@ -1161,6 +1161,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   ) : null;
 
   const campaignId = skirmishSetup?.operation?.campaignId;
+  /** On an upright phone the whole map, the build cards and the choice after a loss stand where the button does. */
+  const seatMenu = touch && riding && !finished && !(narrow && !sideways && (hud.view?.wholeMap || hud.deck.armed || hud.view?.fallen));
   /** On a unit or over the globe: the notices are RideHud's to show. */
   const rideHudUp = hudFolded && !finished && !hud.view?.opening && !hud.localDefeated && !connectionLost && !forfeit && !backConfirmShown;
 
@@ -1231,7 +1233,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         {hud.view && !hud.view.opening && (finished ? dismissedResults : !hud.localDefeated) && !connectionLost && !forfeit && !backConfirmShown && !(narrow && (mapOpen || sheetOpen || hud.talkOpen || hud.crisis?.panel) && !riding && !hudFolded) && (
           // On a phone the open map and the build cards stand where these buttons do, and a chair's cards (300 px) under them.
           <div inert={hud.controlsOpen} style={{ zoom: narrow ? 1 : riding ? rideScale : scale }} className={`absolute z-[6] ${narrow ? (riding ? 'right-2 top-2 z-20' : `right-2 -translate-y-1/2 short:top-[42%] ${crisis ? 'top-[min(50%,calc(100%-408px))]' : 'top-1/2'}`) : riding ? 'right-3 top-3' : tight ? 'left-[max(50%,620px)] top-3 -translate-x-1/2 max-[1159px]:z-[4] max-[1159px]:left-auto max-[1159px]:right-3 max-[1159px]:top-[68px] max-[1159px]:translate-x-0' : 'left-[max(50%,696px)] top-3 -translate-x-1/2'}`}>
-            <ViewSwitch crisis={crisis} view={hud.view} views={ctrl.views} compact={narrow || tight} column={narrow && !riding} watching={finished} onPause={riding && !narrow && hud.canPause && !hud.paused ? () => ctrl.togglePause() : undefined} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
+            <ViewSwitch crisis={crisis} view={hud.view} views={ctrl.views} compact={narrow || tight || (touch && riding)} column={narrow && !riding} watching={finished} menuOpen={hud.menuOpen} onMenu={seatMenu ? () => ctrl.toggleMenu() : undefined} onPause={riding && !narrow && hud.canPause && !hud.paused ? () => ctrl.togglePause() : undefined} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
           </div>
         )}
         {touch && riding && hud.view && !hud.view.fallen && !hud.deck.armed && !finished && <TouchDrive view={hud.view} views={ctrl.views} onBuild={crisis ? undefined : () => ctrl.stepDeck()} />}
@@ -1256,8 +1258,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           </div>
         )}
         {campaignId && hudFolded && riding && !narrow && !finished && !hud.view?.opening && !hud.view?.fallen && !hud.localDefeated && !connectionLost && !forfeit && !backConfirmShown && (
-          // Under the view buttons and Pause.
-          <div className="absolute right-3 top-[104px] z-[6]" style={{ zoom: rideScale }}>
+          // Under the view buttons and Pause; on a touch screen the plate of the unit and the round map stand there.
+          <div className={`absolute right-3 z-[6] ${touch ? 'top-[318px]' : 'top-[104px]'}`} style={{ zoom: rideScale }}>
             <OperationGoal campaignId={campaignId} ctrl={ctrl} riding />
           </div>
         )}
@@ -1610,7 +1612,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           <div className={`absolute z-40 ${narrow ? 'right-2 top-[58px]' : 'right-3 top-[62px]'}`} style={{ zoom: narrow ? 1 : riding ? rideScale : scale }}>
             <BattleMenu
               hud={hud}
-              compact={narrow}
+              compact={narrow || (touch && riding)}
               onSpeed={isSkirmish ? (pct) => ctrl.setSpeed(pct) : undefined}
               onControls={() => ctrl.toggleControls()}
               onLeave={guardBack ? () => setBackConfirm(true) : leave}

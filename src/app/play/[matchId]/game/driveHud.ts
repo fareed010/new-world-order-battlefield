@@ -18,6 +18,8 @@ import type { CompassMark } from './viewControl';
 
 /** Room the compact view buttons take in the top right corner. */
 const SWITCH_W = 234;
+/** Beside them, on a phone held sideways, the button of the menu. */
+const MENU_W = 46;
 /** Room the full ones take. */
 const WIDE_SWITCH_W = 430;
 const POINTS: readonly (readonly [number, string])[] = [[0, 'N'], [45, 'NE'], [90, 'E'], [135, 'SE'], [180, 'S'], [225, 'SW'], [270, 'W'], [315, 'NW']];
@@ -192,10 +194,10 @@ function drawTarget({ ctx, w, h, sim, pilot, colorOf }: DriveHudInput): void {
 
 const PLACE_PX = 17;
 
-function drawCompass({ ctx, w, pilot, marks }: DriveHudInput): void {
+function drawCompass({ ctx, w, h, touch, pilot, marks }: DriveHudInput): void {
   // Small windows: beside the view buttons in the corner, not under them.
   const small = w < 1024;
-  const width = small ? w - SWITCH_W - 16 : Math.max(180, Math.min(420, w - 2 * WIDE_SWITCH_W));
+  const width = small ? w - SWITCH_W - 16 - (touch && h < w ? MENU_W : 0) : Math.max(180, Math.min(420, w - 2 * WIDE_SWITCH_W));
   const cx = small ? 8 + width / 2 : w / 2;
   const x0 = cx - width / 2;
   const y = 14;
