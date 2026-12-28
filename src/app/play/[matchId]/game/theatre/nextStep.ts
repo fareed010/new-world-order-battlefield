@@ -7,8 +7,8 @@ import type { Entity, LocalCommand } from '@/engine';
 import type { TheatreOrder } from '@/engine/theatre/Theatre';
 import { SUBTILES_PER_TILE } from '@/config/units';
 import { withArticle } from '@/lib/article';
-import { TICK_RATE_HZ, type TilePos } from '@/shared/types';
-import { CHAIR_DECKS, FIRST_PANEL, buildersOf, cardOf, damaged, foeAt, priceOf, sweepAct, teamsOut, type Act, type PanelKind } from './decks';
+import { TICK_RATE_HZ, type TilePos, type UnitTypeId } from '@/shared/types';
+import { CHAIR_DECKS, FIRST_PANEL, buildersOf, cardOf, damaged, foeAt, priceOf, sweepAct, teamsOut, type Act, type PanelKind, type CrisisCard } from './decks';
 import type { ChairContext } from '@/engine/ai/cabinet';
 import { thinkGround } from '@/engine/ai/cabinet/ground';
 import { launchersShort, thinkAir } from '@/engine/ai/cabinet/air';
@@ -24,7 +24,7 @@ import { planStrike, type Strike, type StrikePart } from '@/engine/ai/cabinet/st
 import { Mulberry32 } from '@/engine/prng';
 import type { FlightView } from '@/engine/theatre/view';
 import { harmTo, planAttack, raidOdds, raidWay, slowed } from './preview';
-import { FLIGHT_WORDS, countOf, defendersAt, distance, foeWords, isDown, launchers, middleOf, money, nameOf, nearWords, placeName, purseOf, ready, refusal, secondsOf, share, tileOf, withThe, type Crisis, type Foe } from './view';
+import { countOf, flightWords, defendersAt, distance, foeWords, isDown, launchers, middleOf, money, nameOf, nearWords, placeName, purseOf, ready, refusal, secondsOf, share, tileOf, withThe, type Crisis, type Foe, inSentence } from './view';
 import { ASK_WORDS, aimWords } from './words';
 import { aimNow } from './aimNow';
 import { coverOf, isBare, spotBeside, type Cover } from './cover';
@@ -195,12 +195,12 @@ function attack(c: Crisis, near: TilePos | null, hold: Aimed | null): NextStep |
   const send = (strike: Strike, part: StrikePart, first?: FlightView): NextStep | null => {
     const { id, x, y } = strike.target;
     const foe = c.foes.find((e) => e.id === id);
-    const what = countOf(part.count, part.kind);
+    const what = countOf(c, part.count, part.kind);
     const harm = harmTo(c, { x, y });
     const order: LocalCommand & TheatreOrder = { type: 'LAUNCH', sourceIds: part.sourceIds, weapon: part.kind, count: part.count, target: { x, y }, targetId: id, ...(first ? { withId: first.id } : {}) };
     if (refusal(c, order) !== null) return null;
     return step(
-      first ? `Add ${what}: arrive with the ${FLIGHT_WORDS[first.kind][1]}` : `Send ${what} to ${foe ? foeWords(c, foe) : placeName(c, { x, y })}${forecast(part)}${harm ? `. ${harm.name}: goodwill -${harm.standing}` : ''}`,
+      first ? `Add ${what}: arrive with the ${flightWords(c, first.kind)}` : `Send ${what} to ${foe ? foeWords(c, foe) : placeName(c, { x, y })}${forecast(part)}${harm ? `. ${harm.name}: goodwill -${harm.standing}` : ''}`,
       order,
       fleet ? 'cruise_strike' : CARDS[part.kind],
       `${what} on the way`,
@@ -241,9 +241,9 @@ function attack(c: Crisis, near: TilePos | null, hold: Aimed | null): NextStep |
   const seconds = loadedIn(c, small.kind, sources, more);
   // What is not in the store is not loaded either.
   if (seconds === null) return null;
-  if (small.count < WAVE[small.kind]) return wait(`Next wave: ${small.count} of ${WAVE[small.kind]} ${FLIGHT_WORDS[small.kind][1]} loaded, the rest in ${seconds} s`, 'targets');
+  if (small.count < WAVE[small.kind]) return wait(`Next wave: ${small.count} of ${WAVE[small.kind]} ${flightWords(c, small.kind)} loaded, the rest in ${seconds} s`, 'targets');
   const foe = c.foes.find((e) => e.id === weak.target.id);
-  return wait(`${foe ? capital(foeWords(c, foe)) : 'Their air defence'} would stop most of ${countOf(small.count, small.kind)}: ${more} more in ${seconds} s`, 'targets');
+  return wait(`${foe ? capital(foeWords(c, foe)) : 'Their air defence'} would stop most of ${countOf(c, small.count, small.kind)}: ${more} more in ${seconds} s`, 'targets');
 }
 
 /** One that is being built will guard as well. */
@@ -308,8 +308,8 @@ function completes(c: Crisis): NextStep | null {
   const side = c.view.def.sides[c.side];
   const salvo = side.arms[0];
   const buys: readonly (readonly [number, number, string])[] = [
-    [CHAIR_AIR, WAVE[salvo] * stockPrice(side, salvo), countOf(WAVE[salvo], salvo)],
-    [CHAIR_NAVY, units?.missile_boat?.cost ?? 0, 'a missile boat'],
+    [CHAIR_AIR, WAVE[salvo] * stockPrice(side, salvo), countOf(c, WAVE[salvo], salvo)],
+    [CHAIR_NAVY, units?.missile_boat?.cost ?? 0, unitIn(c, 'missile_boat')],
     [CHAIR_SPECIAL, OPS.sabotage.cost + OPS.rescue.cost, 'a raid'],
     [CHAIR_INTEL, OPS.trace.cost, 'a search for launchers'],
   ];
@@ -427,7 +427,7 @@ function standBy(c: Crisis): NextStep | null {
   const guns = c.own.filter((e) => e.battery && e.battery.rounds > 0);
   const places = c.own.filter((e) => e.kind === 'structure' && (WORTH[e.typeId] ?? 0) >= 55 && e.complete && !isDown(e) && guns.some((g) => distance(tileOf(g), tileOf(e)) <= ALERT.withinTiles)).sort((a, b) => WORTH[b.typeId] - WORTH[a.typeId] || a.id - b.id);
   const next = places.length ? places[Math.floor(c.view.tick / ALERT.ticks) % Math.min(places.length, 6)] : null;
-  return next && offer(c, `Ready the batteries at ${nameOf(c, next)}`, { type: 'RUN_OP', op: 'alert', target: middleOf(next) }, 'sam_medium');
+  return next && offer(c, `Ready the batteries at ${withThe(nameOf(c, next))}`, { type: 'RUN_OP', op: 'alert', target: middleOf(next) }, 'sam_medium');
 }
 
 /** Every other minute the step is a bold one: an attack over land, or a landing and what is still missing for it. */
@@ -573,11 +573,17 @@ function navy(c: Crisis, hold: Aimed | null): NextStep | null {
   // The next ship is saved for: nothing else is bought until it is ordered.
   const next = shipWanted(botContext(c), ships);
   const price = c.sim.findPlayer(c.nationId)?.techTree.units[next ?? 'missile_boat']?.cost ?? 0;
-  const own = (strike?.act.do === 'command' ? strike : null) ?? sail(c) ?? (next ? press(c, `Order ${withArticle(next.replace('_', ' '))}`, next) : fromBot(c, thinkNavy)) ?? freeStep(c, thinkNavy) ?? askMoney(c, price) ?? teamwork(c);
+  const own = (strike?.act.do === 'command' ? strike : null) ?? sail(c) ?? (next ? press(c, `Order ${unitIn(c, next)}`, next) : fromBot(c, thinkNavy)) ?? freeStep(c, thinkNavy) ?? askMoney(c, price) ?? teamwork(c);
   if (own) return own;
   const busy = sweeping(c);
   if (busy) return wait(`${nameOf(c, busy.ship)} sweeps, ${busy.seconds} s left`, 'lanes', 'sweep');
   return (next ? saving(c, next) : null) ?? strike;
+}
+
+/** "an Arleigh Burke Destroyer", "a submarine": one of what the own side orders. */
+function unitIn(c: Crisis, id: UnitTypeId): string {
+  const def = c.sim.findPlayer(c.nationId)?.techTree.units[id];
+  return withArticle(def ? inSentence(def) : id.replace('_', ' '));
 }
 
 function air(c: Crisis, hold: Aimed | null): NextStep | null {
@@ -597,7 +603,7 @@ function air(c: Crisis, hold: Aimed | null): NextStep | null {
     if (plan) return step(`Fighters over ${plan.place}`, { type: 'LAUNCH', sourceIds: plan.sourceIds, weapon: 'fighter', count: 2, target: asked.target }, 'patrol');
   }
   const price = short ? (c.sim.findPlayer(c.nationId)?.techTree.units.ballistic_launcher?.cost ?? 0) : 420;
-  return fromBot(c, thinkAir, ['BUY']) ?? askMoney(c, price) ?? teamwork(c) ?? (short ? wait(`Saving for a ballistic launcher: ${money(purseOf(c, CHAIR_AIR))} of ${money(price)}${savedIn(c, CHAIR_AIR, price)}`, 'stores', 'ballistic') : go);
+  return fromBot(c, thinkAir, ['BUY']) ?? askMoney(c, price) ?? teamwork(c) ?? (short ? wait(`Saving for ${unitIn(c, 'ballistic_launcher')}: ${money(purseOf(c, CHAIR_AIR))} of ${money(price)}${savedIn(c, CHAIR_AIR, price)}`, 'stores', 'ballistic') : go);
 }
 
 /** What the Air Forces keep in store, and what they buy at once when less is left. */
@@ -613,7 +619,7 @@ function refillAir(c: Crisis): NextStep | null {
   const { arms } = c.view.def.sides[c.side];
   for (const { item, least, lot } of [...KEEP].sort((a, b) => arms.indexOf(a.item) - arms.indexOf(b.item))) {
     if (c.view.stock[item] >= least || ready(c, item) >= lot * LOADED_LOTS || purse < stockPrice(c.view.def.sides[c.side], item) * lot || !launchers(c, item).length) continue;
-    return step(`Buy ${countOf(lot, item)}: ${c.view.stock[item] ? `only ${c.view.stock[item]} in store` : 'the store is empty'}`, { type: 'BUY', item, count: lot }, 'buy');
+    return step(`Buy ${countOf(c, lot, item)}: ${c.view.stock[item] ? `only ${c.view.stock[item]} in store` : 'the store is empty'}`, { type: 'BUY', item, count: lot }, 'buy');
   }
   return null;
 }
@@ -646,7 +652,7 @@ const struckNear = (c: Crisis, to: TilePos): boolean =>
 function opensWay(c: Crisis, crew: TilePos): Wish | null {
   const [worst] = raidWay(c, 'rescue', crew).batteries;
   const battery = worst && foeAt(c, worst.at, true);
-  return battery ? { chair: CHAIR_AIR, ask: 'strike', target: middleOf(battery), what: `strike ${nameOf(c, battery)}: it keeps us from our crew` } : null;
+  return battery ? { chair: CHAIR_AIR, ask: 'strike', target: middleOf(battery), what: `strike ${foeWords(c, battery)}: it keeps us from our crew` } : null;
 }
 
 /** The ground nearest to the middle of a lane. */
@@ -673,7 +679,7 @@ function moreForTeams(c: Crisis): NextStep | null {
   const struck = view.flights.filter((f) => f.own && f.targetId !== null && FLIGHTS[f.kind].damage > 0 && (f.phase === 'ready' || f.phase === 'out'));
   for (const f of struck) {
     const base = c.foes.find((e) => e.id === f.targetId && e.kind === 'structure');
-    const guide = base && offer(c, `Guide the ${FLIGHT_WORDS[f.kind][1]} onto ${nameOf(c, base)}`, { type: 'RUN_OP', op: 'guide', targetId: base.id, target: middleOf(base) }, 'guide');
+    const guide = base && offer(c, `Guide the ${flightWords(c, f.kind)} onto ${nameOf(c, base)}`, { type: 'RUN_OP', op: 'guide', targetId: base.id, target: middleOf(base) }, 'guide');
     if (guide) return guide;
   }
   // The money to bring a crew home stays. A raid its bot would not fly costs more crews than it is worth.
@@ -746,13 +752,18 @@ export const SAVED_FOR: Readonly<Record<string, string>> = {
   sabotage: 'a sabotage raid', spot: 'a watch team', rescue: 'a rescue', guide: 'a team to guide strikes',
   satellite: 'a satellite picture', trace: 'a search for launchers', influence: 'influence on a neighbour', decoy: 'a false launcher', counter_spy: 'a guard against spies',
 };
+/** The same with the side's own name, where the card is of one type: "a Moudge Frigate". */
+function savedFor(c: Crisis, card: CrisisCard): string {
+  const own = card.own?.(c);
+  return own?.name ? withArticle(own.name) : (SAVED_FOR[card.id] ?? card.label.toLowerCase());
+}
 /** Nothing to decide for now: what this chair saves for, and how far it is. What was named once stays the goal until it can be had. */
 function saving(c: Crisis, goal: string | null): NextStep | null {
   const purse = purseOf(c, c.chair);
   const wants = (CHAIR_DECKS[c.chair] ?? []).map((card) => ({ card, price: priceOf(c, card) ?? 0 })).filter(({ card, price }) => price > 0 && (/^Need /.test(card.off(c) ?? '') || (card.id === goal && card.off(c) === null)));
   const wish = wants.find((q) => q.card.id === goal) ?? wants.sort((a, b) => a.price - b.price)[0];
   if (!wish) return null;
-  const what = SAVED_FOR[wish.card.id] ?? wish.card.label.toLowerCase();
+  const what = savedFor(c, wish.card);
   if (wish.price <= purse) {
     const act = wish.card.press(c);
     return { text: act.do === 'command' ? `Order ${what}, ${money(wish.price)}` : `${wish.card.label}, ${money(wish.price)}: choose the place`, act, card: wish.card.id };
@@ -760,7 +771,7 @@ function saving(c: Crisis, goal: string | null): NextStep | null {
   const { units, cost } = mending(c, c.chair);
   const sum = `${money(purse)} of ${money(wish.price)}${savedIn(c, c.chair, wish.price)}`;
   if (cost > 0 && c.shipsFirst) return wait(`The damaged ${units.length === 1 ? 'ship leaves' : 'ships leave'} repair, then ${what}: ${sum}`, FIRST_PANEL[c.chair], wish.card.id);
-  if (cost > 0) return wait(`Repairs of ${units.length} ${c.chair === CHAIR_NAVY ? (units.length === 1 ? 'ship' : 'ships') : units.length === 1 ? 'unit' : 'units'} take ${money(cost)} first, then ${what}: ${sum}`, FIRST_PANEL[c.chair], wish.card.id);
+  if (cost > 0) return wait(`Repairs of ${units.length} ${c.chair === CHAIR_NAVY ? (units.length === 1 ? 'ship' : 'ships') : units.length === 1 ? 'unit' : 'units'} (${money(cost)}), then ${what}: ${sum}`, FIRST_PANEL[c.chair], wish.card.id);
   return wait(`Saving for ${what}: ${sum}`, FIRST_PANEL[c.chair], wish.card.id);
 }
 

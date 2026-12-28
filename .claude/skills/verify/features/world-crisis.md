@@ -19,6 +19,7 @@ Two cabinets fight a war on real geography. A person or a bot holds each chair.
 - **Give an order.** Add `--do=key:KeyZ --do=wait:4000`. The lit step changes, or a flight starts.
 - **What a step means.** The gold ring on the war map is where it goes. After `key:KeyZ` with `wait:400` the row of the chair's name says what was done ("Sent: ..."); on a phone on its side it stands over the step. `window.__game.crisis.nextPlace` and `.hud().answer` read both.
 - **A mark of the war map.** A mouse on a base, a flag or a badge shows its plate. On a phone the first tap shows it, the second goes there.
+- **Names on the cards.** `npm run test:corners -- --only=cards --shots=DIR`: all eight chairs of both sides at four sizes, each weapon with the name its side has for it and nothing cut.
 - **An upright phone.** `npm run test:corners -- --only=upright --shots=DIR`: the sea is free of the HUD in three chairs, and View opens the four views.
 - **What is uncovered.** In the Defence chair the list "Bases" is `.hud().panel.rows` after `window.__game.crisis.setPanel('bases')`: note and buttons of each base.
 - **Asking for help.** `--do=key:KeyB` opens the cabinet: each button names a place. `key:KeyI` opens the talk board: `window.__game.crisis.hud().mark` is the place it says, `.nextPlace` the ring, and the message goes to the same tile.

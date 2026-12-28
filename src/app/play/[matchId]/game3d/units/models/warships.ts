@@ -134,6 +134,8 @@ const PATROL = {
   look: NAVAL_LOOK,
 } as const satisfies Partial<UnitModel>;
 
+const MARK_VI_EYE: P3 = [2.4, 5.0, 0];
+const MARK_VI_SCALE = 0.078;
 const MARK_VI: Station[] = [
   { x: 13, deck: 0.35, water: 0.03, top: 2.3 },
   { x: 11.4, deck: 1.5, water: 0.5, top: 2.2 },
@@ -145,20 +147,50 @@ const MARK_VI: Station[] = [
   { x: -13, deck: 3.0, water: 2.75, top: 1.4 },
 ];
 
-/** Mark VI: a cabin in steps, a gun before it and one behind, and a ramp in the stern for a dinghy. */
-export const markVI: UnitModel = {
+/** A small gun that nobody aims. */
+function fixedGun(k: Kit, x: number, y: number, faces: 1 | -1): void {
+  k.at([x, y, 0], () => {
+    k.paint('navalDark').cyl(0.55, 0.3, 'y', 18, [0, 0.12, 0]);
+    k.paint('naval').box(1.1, 1.1, 0.95, 0.08, [0, 0.75, 0]);
+    k.paint('gun').box(1.2, 0.36, 0.45, 0.05, [faces * 0.2, 1.3, 0]).cyl(0.07, 1.9, 'x', 10, [faces * 1.6, 1.3, 0]);
+  });
+}
+/** Four square missile boxes behind the cabin, leaning up over it: where the middle of the block is, and which way it looks. */
+const BOXES = { x: -6.4, y: 3.3, up: 0.62, long: 3.1, places: [[0.36, -0.62], [0.36, 0.62], [-0.36, -0.62], [-0.36, 0.62]] } as const;
+const boxMouth = ([up, z]: readonly [number, number]): P3 => {
+  const [c, s] = [Math.cos(BOXES.up), Math.sin(BOXES.up)];
+  return [BOXES.x + (c * BOXES.long) / 2 - s * up, BOXES.y + (s * BOXES.long) / 2 + c * up, z];
+};
+function missileBoxes(k: Kit): void {
+  k.paint('navalDark').box(2.2, 0.3, 2.3, 0.04, [BOXES.x, 1.62, 0]);
+  k.both((s) => k.paint('naval').bar([[BOXES.x + 0.8, 1.7, s * 0.9], [BOXES.x + 0.9, 3.5, s * 0.9]], 0.12, 8).bar([[BOXES.x - 0.8, 1.7, s * 0.9], [BOXES.x - 0.9, 2.5, s * 0.9]], 0.12, 8));
+  k.at([BOXES.x, BOXES.y, 0], () => {
+    for (const [up, z] of BOXES.places) {
+      k.paint('naval').box(BOXES.long, 0.68, 1.16, 0.05, [0, up, z]);
+      k.mid(() => {
+        for (const t of [-0.4, 0, 0.4]) k.paint('navalDark').box(0.1, 0.72, 1.2, 0.02, [BOXES.long * t, up, z]);
+        k.paint('white').box(0.04, 0.54, 1.0, 0.02, [BOXES.long / 2, up, z]);
+        k.fine(() => k.paint('navalDark').cyl(0.12, 0.05, 'x', 12, [BOXES.long / 2 + 0.02, up, z]));
+      });
+    }
+    k.paint('team').box(0.6, 0.02, 2.36, 0, [0.6, 0.72, 0]);
+  }, 0, 0, BOXES.up);
+}
+
+/** Mark VI: a cabin in steps, a gun before it and one behind, and a ramp in the stern for a dinghy; with missiles instead of guns to fight with where `missiles`. */
+const patrolMarkVI = (missiles: boolean): UnitModel => ({
   ...PATROL,
-  scale: 0.078,
-  turret: [8.0, 2.0, 0],
-  trunnion: [8.0, 3.05, 0],
-  muzzles: [[10.7, 3.05, 0]],
-  eye: [2.4, 5.0, 0],
+  scale: MARK_VI_SCALE,
+  ...(missiles
+    ? { nimble: 1.4, turret: null, trunnion: [BOXES.x, BOXES.y, 0], recoil: 0, kick: 0.6, muzzles: BOXES.places.map(boxMouth) }
+    : { turret: [8.0, 2.0, 0], trunnion: [8.0, 3.05, 0], muzzles: [[10.7, 3.05, 0]] }),
+  eye: MARK_VI_EYE,
   radius: 13.5,
   wake: [[12.8, 0, 0], [-13, 0, 0]],
   hull: [-13, 13, 3.13],
   build(k) {
     vessel(k, MARK_VI, 1.2, 0.25, 0.14);
-    bridge(k, markVI.eye, markVI.scale, 1.5);
+    bridge(k, MARK_VI_EYE, MARK_VI_SCALE, 1.5);
     rails(k, MARK_VI, 11.4, -13, 0.85, 0.025);
     const low: Block = { x1: 6.0, x0: -5.2, w: 2.45, y0: 1.6, y1: 3.4, lean: [1.1, 0.1, 0.2], cut: 1.0 };
     const high: Block = { x1: 4.3, x0: -2.4, w: 2.1, y0: 3.4, y1: 5.3, lean: [1.0, 0.7, 0.35], cut: 0.8 };
@@ -182,13 +214,14 @@ export const markVI: UnitModel = {
     });
     aerial(k, [-1.7, 6.5, 0.9], 2.6);
     aerial(k, [-1.7, 6.5, -0.9], 2.6);
-    smallGun(k, [8.0, 2.0], [10.7, 3.05, 0], 1);
-    // The second gun looks astern.
-    k.at([-7.2, 1.5, 0], () => {
-      k.paint('navalDark').cyl(0.55, 0.3, 'y', 18, [0, 0.12, 0]);
-      k.paint('naval').box(1.1, 1.1, 0.95, 0.08, [0, 0.75, 0]);
-      k.paint('gun').box(1.2, 0.36, 0.45, 0.05, [-0.2, 1.3, 0]).cyl(0.07, 1.9, 'x', 10, [-1.6, 1.3, 0]);
-    });
+    if (missiles) {
+      fixedGun(k, 8.0, 1.85, 1);
+      missileBoxes(k);
+    } else {
+      smallGun(k, [8.0, 2.0], [10.7, 3.05, 0], 1);
+      // The second gun looks astern.
+      fixedGun(k, -7.2, 1.5, -1);
+    }
     // Ramp down to the water between two side decks.
     k.paint('dark').box(4.0, 0.06, 2.7, 0, [-11.0, 1.44, 0]);
     k.paint('naval').both((s) => k.box(4.0, 0.7, 0.16, 0.03, [-11.0, 1.7, s * 1.45]));
@@ -197,7 +230,10 @@ export const markVI: UnitModel = {
     k.paint('team').box(1.5, 0.03, 2.2, 0, [1.6, 5.31, 0]);
     beacon(k, [-1.7, 6.95, 0], 3.2);
   },
-};
+});
+export const markVI = patrolMarkVI(false);
+/** In World Crisis it hunts ships with missiles. */
+export const missileMarkVI = patrolMarkVI(true);
 
 const SKI: Station[] = [
   { x: 21, deck: 0.12, water: 0.02, top: 3.4 },

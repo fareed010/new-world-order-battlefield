@@ -115,6 +115,8 @@ function foundAt(c: Crisis, at: { x: number; y: number }): Foe | null {
   return near.sort((a, b) => Number(a.kind === 'structure') - Number(b.kind === 'structure') || distance(middleOf(a), at) - distance(middleOf(b), at))[0] ?? null;
 }
 
+/** News of what the enemy flies: all other news of a flight is of the own side's. */
+const OF_THEIRS: ReadonlySet<string> = new Set(['siren', 'launch_seen', 'intercepted', 'leaked']);
 /** The sentence for one piece of news, whoever says it, or null when there is none. */
 export function sentenceOf(c: Crisis, n: TheatreNews, sought: string | null = null): string | null {
   const say = WAR[n.kind] ?? SPOKEN[n.kind];
@@ -125,7 +127,7 @@ export function sentenceOf(c: Crisis, n: TheatreNews, sought: string | null = nu
   const ours = n.kind === 'low_will' ? c.view.def.sides[c.side].countryId === id : n.side === -1 && n.n === c.side;
   const thing = n.x === undefined || n.y === undefined ? null : foundAt(c, { x: n.x, y: n.y });
   const g = n.x === undefined || n.y === undefined ? null : groundAt(c, { x: n.x, y: n.y });
-  return capital(say({ ...place, near: g ? nearWords(c, { x: n.x!, y: n.y! }) : place.where, state: g?.kind === 'state' ? capital(withThe(g.state.name)) : null, sought, thing: thing && foeWords(c, thing), n: count, what: id in FLIGHTS ? countOf(count, id as FlightKind) : `${count}`, about: nameIn(c, id, n.side === -1 ? (n.n ?? c.side) : c.side), ours, id, chair: n.chair }));
+  return capital(say({ ...place, near: g ? nearWords(c, { x: n.x!, y: n.y! }) : place.where, state: g?.kind === 'state' ? capital(withThe(g.state.name)) : null, sought, thing: thing && foeWords(c, thing), n: count, what: id in FLIGHTS ? countOf(c, count, id as FlightKind, OF_THEIRS.has(n.kind) ? 1 - c.side : c.side) : `${count}`, about: nameIn(c, id, n.side === -1 ? (n.n ?? c.side) : c.side), ours, id, chair: n.chair }));
 }
 
 export interface CrisisLine {

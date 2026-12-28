@@ -79,7 +79,7 @@ export class AskWatch {
   private answer(c: Crisis, a: Asked): string | null {
     const { view } = c;
     const flight = view.flights.find((f) => f.own && f.id > a.after && WITH[a.ask]?.(f.kind) && distance(f.target, a.target) <= NEAR && f.phase === 'out');
-    if (flight) return `${countOf(flight.count, flight.kind)} to ${where(c, a)}, ${secondsOf(flight.legEnd - view.tick)} s`;
+    if (flight) return `${countOf(c, flight.count, flight.kind)} to ${where(c, a)}, ${secondsOf(flight.legEnd - view.tick)} s`;
     const state = view.states[stateAt(c, a.target)];
     const team = view.ops.find((o) => OPS[o.op].chair === a.chair && o.startTick >= a.since && (o.stateId === null ? distance(o.target, a.target) <= NEAR : o.stateId === state?.id));
     if (team && TEAMS[team.op]) return `${TEAMS[team.op]} for ${where(c, a)}, ${secondsOf(team.endTick - view.tick)} s`;

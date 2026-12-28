@@ -10,12 +10,14 @@ import './headless';
 import { NEW_MATCH_RULES, PLAYABLE_COUNTRY_IDS, getCountryTechTree, type PlayableCountryId } from '@/config/countries';
 import { ARSENALS } from '@/config/arsenal';
 import { BASE_STRUCTURES } from '@/config/structures';
-import type { Entity } from '@/engine';
+import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import { BATTERIES, CALLS, fallsOf } from '@/app/arsenal/calls';
 import type { ModuleContext } from '../../contract';
 import { Kit } from '../kit';
 import { modelOf } from '../models';
-import { BATTERY_MODELS, BATTERY_NATIONS, type BatteryNation } from '../modelsBattery';
+import { BATTERY_MODELS, BATTERY_NATIONS, ownModel, type BatteryNation } from '../modelsBattery';
+import { THEATRE_ARMS } from '@/config/theatre/arms';
+import { theatreTechTree } from '@/config/theatre/forces';
 import { MECHANISMS, OWN_MECHANISMS, mechanismOf } from '../silo';
 
 /** Tubes or rails of the real launcher. */
@@ -97,9 +99,9 @@ interface Inside {
 }
 
 /** The module as a match makes it, with every nation in it. */
-async function built(rules: typeof NEW_MATCH_RULES) {
+async function built(rules: typeof NEW_MATCH_RULES, crisisTree: (id: PlayableCountryId) => ReturnType<typeof theatreTechTree> | null = () => null) {
   const { create } = await import('../index');
-  const players = PLAYABLE_COUNTRY_IDS.map((id) => ({ id, countryId: id, techTree: getCountryTechTree(id, null, rules) }));
+  const players = PLAYABLE_COUNTRY_IDS.map((id) => ({ id, countryId: id, techTree: crisisTree(id) ?? getCountryTechTree(id, null, rules) }));
   const ctx = { quality: 'high', width: 32, height: 32, env: {}, terrain: { heightAt: () => 0, waterLevel: -9 }, modules: {}, state: { players } } as unknown as ModuleContext;
   const structures = (await create(ctx)) as unknown as Inside;
   const entity = (n: number, ownerId: string, typeId: string) => ({ id: n, typeId, ownerId, x: 0, y: 0, tileW: 2, tileH: 2, complete: true, lastFireTick: 0 }) as Entity & { lastFireTick: number };
@@ -109,7 +111,8 @@ async function built(rules: typeof NEW_MATCH_RULES) {
     sim: { findPlayer: (id: string) => players.find((p) => p.id === id), getEntity: () => shown, getStructureDef: () => BASE_STRUCTURES.missile_emplacement },
   };
   structures.frame = frame;
-  const stand = (n: number, nation: PlayableCountryId, typeId: string) => structures.track((shown = entity(n, nation, typeId)), frame);
+  /** With `theatre` it stands on the tile 9, 9. */
+  const stand = (n: number, nation: PlayableCountryId, typeId: string, theatre: object | null = null) => structures.track((shown = { ...entity(n, nation, typeId), ...(theatre && { x: 9 * SUBTILES_PER_TILE, y: 9 * SUBTILES_PER_TILE }) }), { ...frame, theatre });
   const shotsOf = (n: number, count: number): string[] =>
     Array.from({ length: count }, (_, i) => {
       shown.lastFireTick = 1000 + i * BASE_STRUCTURES.missile_emplacement.weapon!.cooldownTicks;
@@ -141,6 +144,26 @@ async function main() {
   PLAYABLE_COUNTRY_IDS.forEach((nation, i) => {
     for (const [j, type] of ['missile_emplacement', 'superweapon_site'].entries()) assert.equal(plain.structures.houseOf(plain.stand(i * 2 + j + 1, nation, type)), plain.structures.houses[type], `${nation}: ${type} has changed although its own weapons are off`);
   });
+
+  // World Crisis: each side has its own three sizes, and what a neighbour lends stays what everybody has.
+  const SIZES = { sam_long: 0, sam_medium: 0, sam_point: 0 };
+  const TYPES = Object.keys(SIZES) as (keyof typeof SIZES)[];
+  const crisis = await built(NATIVE, (id) => (THEATRE_ARMS[id] ? theatreTechTree(id) : null));
+  const lent = { def: { sites: [{ x: 9, y: 9, stateId: 'kuwait', owner: null }] } };
+  for (const [i, type] of TYPES.entries()) {
+    const [usa, iran, common] = [crisis.structures.houseOf(crisis.stand(i * 3 + 1, 'usa', type)), crisis.structures.houseOf(crisis.stand(i * 3 + 2, 'iran', type)), crisis.structures.houses[type]];
+    assert.notEqual(iran, common, `iran: its ${type} is that of everybody`);
+    assert.notEqual(iran, usa, `${type}: both sides have the same`);
+    // Six slanted boxes on a turntable: that is the NASAMS.
+    assert.equal(usa !== common, type !== 'sam_medium', `usa: ${type}`);
+    assert.equal(crisis.structures.houseOf(crisis.stand(i * 3 + 3, 'iran', type, lent)), common, `${type}: a neighbour's battery turns into one of Iran's`);
+    for (const nation of ['usa', 'iran'] as const) {
+      const own = ownModel(type, nation);
+      if (own) SIZES[type] = Math.max(SIZES[type], new Set(kitOf(own.build).muzzles.map((m) => m.toArray().join(' '))).size);
+    }
+  }
+  assert.ok(crisis.structures.houseOf(crisis.stand(99, 'iran', 'missile_emplacement')) === crisis.structures.houses.missile_emplacement, 'World Crisis makes models that nobody can build there');
+  assert.deepEqual(SIZES, { sam_long: 4, sam_medium: 3, sam_point: 8 }, 'a missile leaves from where there is no tube');
 
   const { siloWorks, BUILDS } = await import('../modelsSilo');
   /** Position, normal, uv, tint, material and edge of a vertex. */

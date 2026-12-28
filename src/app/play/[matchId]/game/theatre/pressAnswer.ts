@@ -46,7 +46,7 @@ function answerOf(c: Crisis, o: LocalCommand): string | null {
   switch (o.type) {
     case 'LAUNCH': {
       const go = launchOf(c, o);
-      return `Sent: ${countOf(go?.count ?? o.count, o.weapon)} to ${target(o.targetId, o.target)}${go ? `, ${go.seconds} s` : ''}`;
+      return `Sent: ${countOf(c, go?.count ?? o.count, o.weapon)} to ${target(o.targetId, o.target)}${go ? `, ${go.seconds} s` : ''}`;
     }
     case 'MOVE': {
       const units = own(o.unitIds);
@@ -78,7 +78,7 @@ function answerOf(c: Crisis, o: LocalCommand): string | null {
       return places.length === 1 ? `Crews sent to ${withThe(nameOf(c, places[0]))}` : `Crews sent to ${places.length} places`;
     }
     case 'BUY':
-      return `Bought: ${countOf(o.count, o.item)}, ${c.view.stock[o.item] + o.count} in store`;
+      return `Bought: ${countOf(c, o.count, o.item)}, ${c.view.stock[o.item] + o.count} in store`;
     case 'GRANT_FUNDS':
       return `${money(o.amount)} sent to ${service(o.chair)}`;
     case 'SET_BUDGET':

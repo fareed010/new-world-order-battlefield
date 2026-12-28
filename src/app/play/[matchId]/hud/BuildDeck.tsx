@@ -147,7 +147,7 @@ export function BuildCard({
           {own && (
             <>
               <HudFact className="mt-px -mb-1 pb-1 line-clamp-2 text-[14px] leading-[13px] tracking-[0.01em] text-[var(--text-strong)]">{item.name}</HudFact>
-              <HudFact className="mt-px -mb-1 pb-1 block truncate text-[14px] leading-[13px] tracking-[0.01em]">{own.trait}</HudFact>
+              {own.trait && <HudFact className="mt-px -mb-1 pb-1 block truncate text-[14px] leading-[13px] tracking-[0.01em]">{own.trait}</HudFact>}
             </>
           )}
           <HudFact tone={STATUS_TONE[status.tone]} className="mt-0.5 -mb-1 pb-1 line-clamp-2 leading-[13px] tracking-[0.01em]">
@@ -224,7 +224,8 @@ export function CardDetail({ card, hud, touch = false, className }: { card: Deck
       </div>
       {own && (
         <p className="font-medium text-[var(--text-strong)]">
-          {item.name} · {own.trait}
+          {item.name}
+          {own.trait && ` · ${own.trait}`}
         </p>
       )}
       <p className="mt-1 text-[var(--text-muted)]">{item.description}</p>

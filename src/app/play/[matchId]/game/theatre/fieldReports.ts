@@ -6,9 +6,8 @@ import type { Entity, LocalCommand } from '@/engine';
 import { FLIGHTS } from '@/config/theatre';
 import { SUBTILES_PER_TILE } from '@/config/units';
 import type { TilePos } from '@/shared/types';
-import { pluralUnit } from '../hudText';
 import type { Report } from './strikes';
-import { distance, foeWords, middleOf, nameOf, placeWords, secondsOf, tileOf, unitCount, type Crisis } from './view';
+import { distance, foeWords, middleOf, nameOf, placeWords, secondsOf, tileOf, unitCount, unitWords, type Crisis, type Foe } from './view';
 
 /** A place on the ground is reached from this many tiles. */
 const THERE = 6;
@@ -153,10 +152,10 @@ export function seenAt(c: Crisis, at: TilePos): Report {
   const place = placeWords(c, at);
   if (!near.length) return { text: `Our drone sees nothing ${place.where}`, tone: 'warn', at };
   const lead = near.find((e) => e.kind === 'structure') ?? near[0];
-  const kinds = new Map<string, number>();
+  const kinds = new Map<string, Foe[]>();
   // A base has a name of its own, a vehicle is one of a number.
   const bases = near.filter((e) => e !== lead && e.kind === 'structure').map((e) => nameOf(c, e));
-  for (const e of near) if (e.kind === 'unit' && e !== lead) kinds.set(nameOf(c, e), (kinds.get(nameOf(c, e)) ?? 0) + 1);
-  const rest = [...[...kinds].map(([name, n]) => `${n} ${pluralUnit(name, n).toLowerCase()}`), ...bases].slice(0, 3);
+  for (const e of near) if (e.kind === 'unit' && e !== lead) kinds.set(nameOf(c, e), [...(kinds.get(nameOf(c, e)) ?? []), e]);
+  const rest = [...[...kinds.values()].map((es) => `${es.length} ${unitWords(c, es[0], es.length)}`), ...bases].slice(0, 3);
   return { text: `${capital(foeWords(c, lead))}: ${rest.length ? rest.join(', ') : 'nothing else beside it'}`, tone: 'ok', at: middleOf(lead), target: true };
 }

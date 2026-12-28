@@ -6,6 +6,7 @@
 import { Color, Frustum, Matrix4, Quaternion, Vector3, type Group } from 'three';
 import { afloat, aimOf, defOf, isStructureType, type StructureTypeId } from './kinds';
 import type { PlayableCountryId } from '@/config/countries';
+import { isLent } from '@/config/theatre/arms';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
 import type { Frame, GuidedPose, ModuleContext, ModuleExports, Spare, StructureVisuals, UnitPose } from '../contract';
@@ -22,12 +23,12 @@ import { Launches } from './launches';
 import { LIFE_MODELS, Life, type Mood } from './life';
 import type { SharedUniforms } from './material';
 import { MODEL_IDS, modelOf } from './models';
-import { BATTERY_MODELS, BATTERY_NATIONS, hasBattery, type Battery, type BatteryNation } from './modelsBattery';
+import { BATTERY_NATIONS, OWN_IDS, ownModel, partsOf, type Battery, type OwnId } from './modelsBattery';
 import { BAY, CRANE_HEIGHT, scaffoldBay, siteCrane } from './modelsField';
 import { mechanismAt, styleOf } from './nations';
 import { chunk, roofWreck, scrap, wreckage } from './modelsRuin';
 import { Ruins } from './ruins';
-import { batteries, batteryRuins, crisis, launches, lineup, nations, night, ownLaunches, ruins, stages } from './scenes';
+import { batteries, batteryRuins, crisis, crisisBatteries, launches, lineup, nations, night, ownLaunches, ruins, stages } from './scenes';
 import { FLIGHT_S, flownFar } from './silo';
 import type { Parting } from './sight';
 import { Smoke } from './smoke';
@@ -105,7 +106,7 @@ const seedOf = (id: number) => {
 const ease = (now: number, goal: number, k: number) => now + (goal - now) * k;
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 /** The nation's own missile battery that stands there, if it is one. */
-const batteryAt = (b: Pick<Building, 'type' | 'native'>): Battery | null => (b.type === 'missile_emplacement' && hasBattery(b.native) ? BATTERY_MODELS[b.native] : null);
+const batteryAt = (b: Pick<Building, 'type' | 'native'>): Battery | null => ownModel(b.type, b.native);
 const wrap = (a: number) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 
 export class Structures implements StructureVisuals {
@@ -113,7 +114,7 @@ export class Structures implements StructureVisuals {
   readonly ready: Promise<void>;
   private readonly houses = {} as Record<StructureTypeId, House>;
   /** What nations with their own weapons build otherwise. */
-  private readonly batteries = new Map<BatteryNation, House>();
+  private readonly batteries = new Map<OwnId, House>();
   private readonly ownSite: House;
   private readonly eye = new Eye();
   private readonly parting: Parting;
@@ -172,18 +173,18 @@ export class Structures implements StructureVisuals {
       ...LIFE_MODELS.map((m) => ({ ...m, parts: 'whole' as const })),
     ];
     this.shared.uShade.value = shadeTexture([...models, ...batteries.map(([, m]) => m)].map((m) => m.relief.map).concat(new Float32Array(SHADE_SIZE * SHADE_SIZE)));
-    const parts = new NationParts(this.shared, this.object, this.all, stock.natives.length > 0);
+    const parts = new NationParts(this.shared, this.object, this.all, stock.ownSites);
     MODEL_IDS.forEach((id, i) => {
       const { shape, relief } = models[i];
       this.all.push(...shape.levels);
       this.houses[id] = new House(id, shape, relief, parts, this.eye);
     });
-    for (const [nation, { shape, relief }] of batteries) {
+    for (const [id, { shape, relief }] of batteries) {
       this.all.push(...shape.levels);
-      this.batteries.set(nation, new House('missile_emplacement', shape, relief, parts, this.eye));
+      this.batteries.set(id, new House(partsOf(id)[0], shape, relief, parts, this.eye));
     }
     const site = models[MODEL_IDS.indexOf('superweapon_site')];
-    this.ownSite = new House('superweapon_site', site.shape, site.relief, parts, this.eye, stock.natives.length > 0);
+    this.ownSite = new House('superweapon_site', site.shape, site.relief, parts, this.eye, stock.ownSites);
     const batches = props.map((s) => {
       const k = new Kit();
       s.build(k);
@@ -271,7 +272,7 @@ export class Structures implements StructureVisuals {
   /** What a building is drawn as: its type's model, or what its owner's nation has instead. */
   private houseOf({ type, native }: Pick<Building, 'type' | 'native'>): House {
     if (type === 'superweapon_site' && native) return this.ownSite;
-    return (type === 'missile_emplacement' && hasBattery(native) && this.batteries.get(native)) || this.houses[type];
+    return (native && this.batteries.get(`${type}@${native}`)) || this.houses[type];
   }
 
   private typeOf(typeId: string): StructureTypeId {
@@ -382,7 +383,8 @@ export class Structures implements StructureVisuals {
     // Neutral buildings stay what they were, whoever holds them.
     const owner = frame.sim.findPlayer(e.ownerId);
     b.look.style = defOf(b.type).role === 'tech' ? 0 : styleOf(owner?.countryId);
-    b.native = nationOf(owner?.techTree);
+    // What a neighbour lends is his.
+    b.native = frame.theatre && isLent(frame.theatre.def.sites, { x: Math.floor(e.x / SUBTILES_PER_TILE), y: Math.floor(e.y / SUBTILES_PER_TILE) }) ? undefined : nationOf(owner?.techTree);
     if (batteryAt(b)?.aim.still) b.look.yaw = 0;
     return b;
   }
@@ -762,13 +764,14 @@ export class Structures implements StructureVisuals {
 }
 
 export const pictures = PICTURES;
+const BASE_BATTERIES = BATTERY_NATIONS.map((nation): OwnId => `missile_emplacement@${nation}`);
 
 export async function create(ctx: ModuleContext): Promise<StructureVisuals> {
-  // Only the batteries that somebody in this match can build.
-  const natives = new Set((ctx.state?.players ?? []).flatMap((p) => nationOf(p.techTree) ?? []));
-  const stock = new Stock(ctx.quality, [...natives]);
+  // Only what somebody in this match can build.
+  const own = new Set((ctx.state?.players ?? []).flatMap((p) => OWN_IDS.filter((id) => partsOf(id)[1] === nationOf(p.techTree) && p.techTree.structures[partsOf(id)[0]])));
+  const stock = new Stock(ctx.quality, [...own]);
   await inSlices(MODEL_IDS, (id) => stock.add(id));
-  await inSlices(stock.natives, (nation) => stock.addBattery(nation));
+  await inSlices(stock.own, (id) => stock.addBattery(id));
   await breathe();
   const smoke = new Smoke(ctx.quality);
   await breathe();
@@ -779,11 +782,12 @@ export const scenes: ModuleExports<'structures'>['scenes'] = {
   nations: (ctx) => nations(ctx, new Structures(ctx)),
   lineup: (ctx) => lineup(ctx, new Structures(ctx)),
   crisis: (ctx) => crisis(ctx, new Structures(ctx)),
+  crisisBatteries: (ctx) => crisisBatteries(ctx, new Structures(ctx, Stock.full(ctx.quality, OWN_IDS))),
   stages: (ctx) => stages(ctx, new Structures(ctx)),
   night: (ctx) => night(ctx, new Structures(ctx)),
   launches: (ctx) => launches(ctx, new Structures(ctx)),
   ruins: (ctx) => ruins(ctx, new Structures(ctx)),
-  batteryRuins: (ctx) => batteryRuins(ctx, new Structures(ctx, Stock.full(ctx.quality, BATTERY_NATIONS))),
-  batteries: (ctx) => batteries(ctx, new Structures(ctx, Stock.full(ctx.quality, BATTERY_NATIONS))),
-  ownLaunches: (ctx) => ownLaunches(ctx, new Structures(ctx, Stock.full(ctx.quality, BATTERY_NATIONS))),
+  batteryRuins: (ctx) => batteryRuins(ctx, new Structures(ctx, Stock.full(ctx.quality, BASE_BATTERIES))),
+  batteries: (ctx) => batteries(ctx, new Structures(ctx, Stock.full(ctx.quality, BASE_BATTERIES))),
+  ownLaunches: (ctx) => ownLaunches(ctx, new Structures(ctx, Stock.full(ctx.quality, BASE_BATTERIES))),
 };

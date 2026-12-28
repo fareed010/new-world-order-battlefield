@@ -128,8 +128,8 @@ card shows the kind large, the real name under it, and what is special about it:
 | Warship | Arleigh Burke Destroyer (guns and missiles) | Type 055 Destroyer (toughest ship) | Type 45 Destroyer (guards the sky) | Admiral Gorshkov Frigate (longest reach) | Moudge Frigate (cheapest warship) |
 | Missile battery | Patriot Battery | Hongqi-9 Battery | Sky Sabre Battery | S-400 Battery | 3rd Khordad Battery |
 
-The names are of real types, the numbers are the game's own. In a World Crisis both sides have the same common weapons, and so do partner
-countries. Engineers, harvesters and construction vehicles do the same work for everybody.
+The names are of real types, the numbers are the game's own. In a World Crisis each side has the names and the looks of its own
+weapons, but both fight with the same common numbers, and so do partner countries. Engineers, harvesters and construction vehicles do the same work for everybody.
 
 **Active protection.** The M1A2 Abrams shoots the first two rockets or missiles fired at it out of the air: two lamps on its turret show
 what is left. Both come back once nothing has hit it for 20 s. Tank shells and artillery get through, so

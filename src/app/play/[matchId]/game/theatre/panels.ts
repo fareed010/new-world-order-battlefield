@@ -37,7 +37,7 @@ import { isMuted } from '@/lib/muted';
 import { TICK_RATE_HZ, type StructureTypeId, type TilePos } from '@/shared/types';
 import { GRANT_WORDS, PEACE_FROM_TICK, armyFull, buildersOf, nextGrant, opsOf, teamsOut, type Act, type PanelKind } from './decks';
 import { targetsOf } from './nextStep';
-import { FLIGHT_WORDS, chairTitle, distance, groundAt, inLane, isDown, listName, middleOf, missing, money, nameOf, nearWords, placeName, purseOf, refusal, requestName, secondsOf, share, sourcesFor, flightTicks, tileOf, withThe, type Crisis } from './view';
+import { chairTitle, countOf, distance, flightWords, groundAt, inLane, isDown, listName, middleOf, missing, money, nameOf, nearWords, placeName, purseOf, refusal, requestName, secondsOf, share, sourcesFor, flightTicks, tileOf, withThe, type Crisis } from './view';
 import { CHAIR_ASKS, askPlaces, bestAsk } from './askPlaces';
 import { ASK_WORDS, aimWords, aimWorthWords } from './words';
 import { causeWords, willSum } from './report';
@@ -376,14 +376,14 @@ function targets(c: Crisis): Panel {
   return {
     kind: 'targets',
     title: 'Targets',
-    note: weapon ? `In reach of your ${FLIGHT_WORDS[weapon][1]} first, with the time to get there` : 'The best first. Press a weapon, then a target',
+    note: weapon ? `In reach of your ${flightWords(c, weapon)} first, with the time to get there` : 'The best first. Press a weapon, then a target',
     rows: rows.slice(0, 14).map(({ e, guards, at, seconds, harm }): Row => {
       const guarded = guards === 0 ? 'no known air defence' : `${guards} ${guards === 1 ? 'battery guards' : 'batteries guard'} it`;
       const far = weapon !== undefined && seconds === null;
       return {
         id: `e${e.id}`,
         title: listName(c, e),
-        note: far ? `out of reach of your ${FLIGHT_WORDS[weapon][1]}` : harm ? `${guarded}, ${harm}` : guarded,
+        note: far ? `out of reach of your ${flightWords(c, weapon)}` : harm ? `${guarded}, ${harm}` : guarded,
         tone: far ? 'dim' : guards === 0 ? 'ok' : guards > 1 ? 'err' : 'warn',
         figure: seconds === null ? undefined : `${seconds} s`,
         at,
@@ -405,7 +405,7 @@ function stores(c: Crisis): Panel {
     note: `${money(purse)} in your purse`,
     rows: [
       ...STOCK_IDS.filter((id) => (STOCK_BUYERS[id] & c.chair) !== 0).map((id): Row => {
-        const name = FLIGHT_WORDS[id][1];
+        const name = flightWords(c, id);
         const price = stockPrice(c.view.def.sides[c.side], id);
         return {
           id,
@@ -416,7 +416,7 @@ function stores(c: Crisis): Panel {
             id: `n${n}`,
             label: `+${n}`,
             off: missing(c, c.chair, price * n),
-            act: cmd({ type: 'BUY', item: id, count: n }, `Bought ${n} ${FLIGHT_WORDS[id][n === 1 ? 0 : 1]}`),
+            act: cmd({ type: 'BUY', item: id, count: n }, `Bought ${countOf(c, n, id)}`),
           })),
         };
       }),

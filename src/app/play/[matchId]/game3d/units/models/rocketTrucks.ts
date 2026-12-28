@@ -110,15 +110,26 @@ function pod(k: Kit, x0: number, x1: number, y: number, z: number, high: number,
 
 const HIMARS_TUBES = grid(3, 2, 0.32, 0.36);
 const HIMARS_AT = [0.55, 2.22] as const;
+const HIMARS_EYE: P3 = [2.42, 2.44, -0.52];
+const HIMARS_SCALE = 0.106;
 
-/** Short and square: an armoured box of a cab, and one pod of six held in a cage. */
-export const himars: UnitModel = {
+/** What is in the cage behind the cab: where its lids are, and how wide each is. */
+interface Pod {
+  readonly places: Places;
+  readonly r: number;
+}
+const SIX: Pod = { places: HIMARS_TUBES, r: 0.138 };
+/** Two long missiles in the place of six rockets. */
+const TWO: Pod = { places: grid(2, 1, 0.5), r: 0.215 };
+
+/** Short and square: an armoured box of a cab, and one pod held in a cage. */
+const onHimars = ({ places, r }: Pod): UnitModel => ({
   ...LAUNCHER,
-  scale: 0.106,
+  scale: HIMARS_SCALE,
   turret: [-1.95, 1.4, 0],
   trunnion: [-3.3, 1.75, 0],
   muzzles: muzzles(...HIMARS_AT, HIMARS_TUBES),
-  eye: [2.42, 2.44, -0.52],
+  eye: HIMARS_EYE,
   boom: [2.0, 0.8],
   stance: [2.6, 1.0],
   radius: 4.2,
@@ -151,7 +162,7 @@ export const himars: UnitModel = {
       steps(k, 2.45, 1.12, half - 0.08);
       aerial(k, [1.9, top, -1.0], 2.4);
     });
-    truckCab(k, himars.eye, himars.scale, { left: 0.68, right: 1.6 });
+    truckCab(k, HIMARS_EYE, HIMARS_SCALE, { left: 0.68, right: 1.6 });
     // The machinery between cab and launcher, tanks under it.
     k.paint('camo').box(0.62, 0.95, 2.1, 0.05, [1.3, 1.6, 0]);
     k.mid(() => {
@@ -171,7 +182,7 @@ export const himars: UnitModel = {
     });
     k.on('mount', [0, 0, 0], () => {
       const [x1, y] = HIMARS_AT;
-      pod(k, -3.62, x1, y, 0, 0.84, 1.08, HIMARS_TUBES, 0.138, 5);
+      pod(k, -3.62, x1, y, 0, 0.84, 1.08, places, r, 5);
       // The cage: a floor, walls of the boom housing left and right, and two hoist beams that reach out over the pod.
       k.paint('camo').box(4.0, 0.12, 1.9, 0.03, [-1.65, 1.74, 0]);
       k.both((s) => {
@@ -182,7 +193,10 @@ export const himars: UnitModel = {
       k.paint('team').box(0.42, 0.012, 1.5, 0, [-2.25, 2.875, 0]).box(0.42, 0.06, 1.5, 0, [-2.25, 2.84, 0]);
     });
   },
-};
+});
+export const himars = onHimars(SIX);
+/** PrSM: the same lorry with two tubes. It has no gun of its own in World Crisis, so nothing leaves from it as a shot. */
+export const prsmLauncher: UnitModel = { ...onHimars(TWO), muzzles: [] };
 
 // ---------------------------------------------------------------------------
 // China: PHL-16

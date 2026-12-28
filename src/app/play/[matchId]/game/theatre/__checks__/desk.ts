@@ -262,7 +262,8 @@ for (const side of [0, 1] as const)
   const [port, sea] = [DEF.sites.find((s) => s.id === 'sea_anchorage')!, { x: 230, y: 175 }];
   const said = (kind: string, at: { x: number; y: number }, id = 'drone') => lineOf(crew, { kind, side: 0, tick: 1, chair: CHAIR_NAVY, x: at.x, y: at.y, n: 6, id } as never)?.text;
   for (const kind of ['ship_lost', 'aircraft_lost', 'carrier_hit', 'base_down']) check(said(kind, sea, 'destroyer') === undefined, `the row of the losses tells it, and a bot once more: ${said(kind, sea, 'destroyer')}`);
-  check(said('launched', port) === '6 drones away, target the fleet anchorage.' && said('launched', sea) === '6 drones away.', `a launch: ${said('launched', port)} / ${said('launched', sea)}`);
+  check(said('launched', port) === '6 LUCAS drones away, target the fleet anchorage.' && said('launched', sea) === '6 LUCAS drones away.', `a launch: ${said('launched', port)} / ${said('launched', sea)}`);
+  check(/^We shot down 6 Shahed drones /.test(said('intercepted', port) ?? '') && /^6 Shahed drones got through /.test(said('leaked', port) ?? ''), `what comes at us has the enemy's names: ${said('intercepted', port)} / ${said('leaked', port)}`);
   check(said('spy_caught', port, 'sabotage') === 'Their spies were caught at the fleet anchorage.', `spies: ${said('spy_caught', port, 'sabotage')}`);
   for (const id of OP_IDS) {
     check(OP_LINES[id] !== undefined, `no words for what became of ${id}`);
@@ -341,7 +342,7 @@ for (const side of [0, 1] as const)
   check(/out of action, 10% left$/.test(shot({ hp: 10 }, 6)), `out of action: ${shot({ hp: 10 }, 6)}`);
   check(/destroyed$/.test(shot(null, 6)), `destroyed: ${shot(null, 6)}`);
   check(/^Missed/.test(shot({ hp: 100 }, 6)), `a miss: ${shot({ hp: 100 }, 6)}`);
-  check(/^Shot down: 6 drones/.test(shot({ hp: 100 }, 0)) && /^Shot down: 2 strike jets lost/.test(shot({ hp: 100 }, 0, 'strike_jet', 2)), `shot down: ${shot({ hp: 100 }, 0, 'strike_jet', 2)}`);
+  check(/^Shot down: 6 (?:LUCAS|Shahed) drones/.test(shot({ hp: 100 }, 0)) && /^Shot down: 2 strike jets lost/.test(shot({ hp: 100 }, 0, 'strike_jet', 2)), `shot down: ${shot({ hp: 100 }, 0, 'strike_jet', 2)}`);
 }
 // And in a real match: every strike that is sent with the lit step is answered for.
 {
@@ -667,7 +668,7 @@ for (const chair of [CHAIR_AIR, CHAIR_PRESIDENT]) {
   const boat = c.sim.findPlayer(c.nationId)!.techTree.units.missile_boat.cost;
   const go = calm(boat - 150, 250);
   const cmd = go?.act.do === 'command' ? go.act.cmds[0] : null;
-  check(cmd?.type === 'GRANT_FUNDS' && cmd.chair === CHAIR_NAVY && cmd.amount === 200 && /^Give the Navy [$]200: enough for a missile boat$/.test(go!.text), `$250 in the treasury and a boat lacks $150: "${go?.text}"`);
+  check(cmd?.type === 'GRANT_FUNDS' && cmd.chair === CHAIR_NAVY && cmd.amount === 200 && /^Give the Navy [$]200: enough for a Mark VI Patrol Boat$/.test(go!.text), `$250 in the treasury and a boat lacks $150: "${go?.text}"`);
   check(!/enough for/.test(calm(boat - 150, 150)?.text ?? '') && !/enough for/.test(calm(boat, 250)?.text ?? ''), 'what is not enough, or not needed, is not given');
 }
 
@@ -884,7 +885,7 @@ for (const chair of [CHAIR_INTEL, CHAIR_SPECIAL]) {
     t.desk.hover(place);
     const a = t.desk.hud()!.armed!;
     check(a.lines.length >= 2 && a.count !== null, `the preview says what it would mean: ${JSON.stringify(a)}`);
-    check(a.withOne?.text === 'Arrive with the 6 drones', `an attack can arrive with the one that flies: ${a.withOne?.text}`);
+    check(a.withOne?.text === 'Arrive with the 6 Shahed drones', `an attack can arrive with the one that flies: ${a.withOne?.text}`);
     t.desk.toggleWith();
     t.desk.aimAt(place, true);
     check(t.queue.length === 0 && t.desk.hud()!.armed!.aimed, 'a first touch only shows the place');

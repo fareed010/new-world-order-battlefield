@@ -19,6 +19,7 @@ import { tacMapBox, tacMapPlace } from './tacMap';
 import type { SeatWatch } from './seatWatch';
 import type { UnitMarks } from './unitMarks';
 import type { CompassMark } from './viewControl';
+import { structureName } from './theatre/view';
 
 const POINTS: readonly (readonly [number, string])[] = [[0, 'N'], [45, 'NE'], [90, 'E'], [135, 'SE'], [180, 'S'], [225, 'SW'], [270, 'W'], [315, 'NW']];
 
@@ -221,7 +222,7 @@ function feel({ pilot, nowMs, reducedMotion }: DriveHudInput, unit: Entity): Fel
 function drawTarget({ ctx, w, h, sim, pilot, colorOf }: DriveHudInput): void {
   const e = pilot.sighted.entity;
   if (!e) return;
-  const name = (e.kind === 'structure' ? sim.getStructureDef(e)?.name : sim.getUnitDef(e)?.name) ?? e.typeId;
+  const name = (e.kind === 'structure' ? structureName(sim, e) : sim.getUnitDef(e)?.name) ?? e.typeId;
   const y = h / 2 - 66;
   const width = 136;
   const x = w / 2 - width / 2;

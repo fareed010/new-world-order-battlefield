@@ -5,7 +5,7 @@
 
 import { commonRunning, type Running } from '@/app/audio/running';
 import { commonReport } from '@/app/play/[matchId]/game/gunSounds';
-import type { ResolvedUnit } from '@/config/countries';
+import { playedTree, type ResolvedUnit } from '@/config/countries';
 import type { DamageClass, WarheadId, WeaponDefinition } from '@/config/units';
 import { rhythmOf, type RoundLook } from '@/app/play/[matchId]/game3d/fx/rounds';
 import { AIR } from './air';
@@ -13,7 +13,7 @@ import type { CueId, PlayOpts } from '@/app/audio/engine';
 import type { Arms, Heard } from './arms';
 import { FOOT } from './foot';
 import { GUARDS } from './guards';
-import { ROLES } from './roles';
+import { CRISIS_ROLES, ROLES } from './roles';
 import { SEA } from './sea';
 import { TRACKS } from './tracks';
 import { WHEELS } from './wheels';
@@ -28,7 +28,14 @@ export const ARMS: Readonly<Record<string, Readonly<Record<string, Arms>>>> = ((
 })();
 
 /** What is special about this nation's weapon, or undefined. */
-export const armsOf = (def: Pick<Unit, 'id' | 'native'> | undefined): Arms | undefined => def?.native && ARMS[def.native.nation]?.[def.id];
+export const armsOf = (def: Pick<Unit, 'id' | 'native'> | undefined): Arms | undefined => def?.native && ARMS[def.native.nation]?.[def.native.as ?? def.id];
+
+/** The same for what it fires: World Crisis gives a side the nation's machine with the common gun, and a jeep whose bullets hit is not seen to fire missiles. */
+function gunOf(def: Unit, weapon: WeaponDefinition): Arms | undefined {
+  if (!def.native) return undefined;
+  const usual = playedTree(def.native.nation).units[def.native.as ?? def.id]?.weapon?.warhead;
+  return usual === undefined || usual === weapon.warhead ? armsOf(def) : undefined;
+}
 
 /** Null = it goes on its own feet. */
 export const runningOf = (def: Unit): Running | null => armsOf(def)?.running ?? commonRunning(def);
@@ -44,7 +51,7 @@ export interface Fired extends Heard {
 
 /** `at`: the armour class of what it fires at, or null for the open ground. `turn`: which of its shots it is, for a second weapon that has only one in so many. */
 export function firedAt(def: Unit, weapon: WeaponDefinition, at: DamageClass | null, turn = 0): Fired {
-  const arms = armsOf(def);
+  const arms = gunOf(def, weapon);
   const other = at === null ? undefined : arms?.at?.[at];
   const second = other && turn % (other.every ?? 1) === 0 ? other : undefined;
   const own = second ?? arms;
@@ -67,15 +74,16 @@ export function lookAt(def: Unit, weapon: WeaponDefinition, at: DamageClass | nu
   return (own.warhead === warhead ? own : firedAt(def, weapon, at, 1)).shot;
 }
 
-/** The name of a unit's silhouette for HardwareIcon: `heavy_tank@russia` where the nation has a weapon of its own. */
-export const iconOf = ({ id, native }: Pick<Unit, 'id' | 'native'>): string => (native ? `${id}@${native.nation}` : id);
+/** The name of a unit's silhouette for HardwareIcon and CrisisIcon: `heavy_tank@russia` where the nation has a weapon of its own. */
+export const iconOf = ({ id, native }: Pick<Unit, 'id' | 'native'>): string => (native ? `${native.as ?? id}@${native.nation}` : id);
 
 /** What stands on the card of a nation's own weapon beside its name. */
 export interface OwnCard {
   role: string;
-  trait: string;
+  /** What only this one does; left out where it does what everybody's does. */
+  trait?: string;
 }
 export function ownCard({ id, native }: Pick<Unit, 'id' | 'native'>): OwnCard | null {
-  const role = (ROLES as Readonly<Record<string, string | undefined>>)[id];
-  return native && role ? { role, trait: native.trait } : null;
+  const role = ({ ...ROLES, ...CRISIS_ROLES } as Readonly<Record<string, string | undefined>>)[id];
+  return native && role ? { role, ...(native.trait && { trait: native.trait }) } : null;
 }

@@ -66,10 +66,10 @@ function resultOf(c: Crisis, s: Salvo): Report {
   const lost = s.launched - s.struck;
   const crewed = FLIGHTS[s.kind].crewed;
   const { at } = s;
-  if (s.struck === 0) return { text: crewed ? `Shot down: ${countOf(lost, s.kind)} lost on the way to ${s.name}` : `Shot down: ${countOf(lost, s.kind)} for ${s.name}`, tone: 'err', at };
+  if (s.struck === 0) return { text: crewed ? `Shot down: ${countOf(c, lost, s.kind)} lost on the way to ${s.name}` : `Shot down: ${countOf(c, lost, s.kind)} for ${s.name}`, tone: 'err', at };
   const also = lost > 0 ? `, ${lost} of ${s.launched} ${crewed ? 'jets lost' : 'shot down'}` : '';
   const after = stateOf(foeOf(c, s.targetId, at));
-  if (!after) return s.before ? { text: `${capital(s.name)} destroyed${also}`, tone: 'ok', at } : { text: `${capital(countOf(s.struck, s.kind))} came down at ${s.name}${also}`, tone: 'warn', at };
+  if (!after) return s.before ? { text: `${capital(s.name)} destroyed${also}`, tone: 'ok', at } : { text: `${capital(countOf(c, s.struck, s.kind))} came down at ${s.name}${also}`, tone: 'warn', at };
   if (s.before && after.pct >= s.before.pct && !after.down) return { text: `Missed: ${s.name} took no harm${also}`, tone: 'err', at };
   return { text: `${capital(s.name)} ${after.down && !s.before?.down ? 'is out of action' : 'hit'}, ${after.pct}% left${also}`, tone: 'ok', at };
 }
@@ -92,7 +92,7 @@ export class StrikeWatch {
     const took = s.before.pct - (after?.pct ?? 0);
     const score = took * s.worth * (after ? 1 : 2);
     if (took <= 0 || score <= (this.best?.score ?? 0)) return;
-    this.best = { what: countOf(s.launched, s.kind), target: capital(s.name), km: s.km, fate: after ? (after.down && !s.before.down ? 'put out of action' : `${took}% of it destroyed`) : 'destroyed', score };
+    this.best = { what: countOf(c, s.launched, s.kind), target: capital(s.name), km: s.km, fate: after ? (after.down && !s.before.down ? 'put out of action' : `${took}% of it destroyed`) : 'destroyed', score };
   }
 
   private orders: Order[] = [];
@@ -160,7 +160,7 @@ export class StrikeWatch {
       } else if (s.struck === 0) s.before = stateOf(foeOf(c, s.targetId, s.at)) ?? s.before;
     }
     this.salvos = [...this.salvos.filter((s) => s.flights.size > 0), ...onward];
-    for (const s of onward) out.push({ text: `Their target is gone: ${countOf(s.launched, s.kind)} ${s.launched === 1 ? 'goes' : 'go'} on to ${s.name}`, tone: 'warn', at: s.at, about: s.name });
+    for (const s of onward) out.push({ text: `Their target is gone: ${countOf(c, s.launched, s.kind)} ${s.launched === 1 ? 'goes' : 'go'} on to ${s.name}`, tone: 'warn', at: s.at, about: s.name });
     return out;
   }
 

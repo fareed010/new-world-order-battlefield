@@ -10,6 +10,7 @@ import {
   CHAIR_TITLES,
   FLIGHTS,
   FLIGHT_KINDS,
+  getTheatre,
   OPS,
   chairIndex,
   type AskId,
@@ -18,7 +19,11 @@ import {
   type LaneSpec,
   type SiteSpec,
   type StateSpec,
+  type TheatreStructureId,
 } from '@/config/theatre';
+import { THEATRE_ARMS, isLent } from '@/config/theatre/arms';
+import { THEATRE_STRUCTURES } from '@/config/theatre/forces';
+import type { ResolvedUnit } from '@/config/countries';
 import { ZONE_HOME, ZONE_NONE, zonesOf } from '@/config/theatre/zones';
 import type { Entity, Simulation } from '@/engine';
 import { isDown } from '@/engine/theatre/field';
@@ -29,6 +34,7 @@ import type { TheatreView } from '@/engine/theatre/view';
 import { CHAIR_SHORT } from '@/lib/crisis';
 import { TICK_RATE_HZ, type PlayerId, type TilePos } from '@/shared/types';
 import { SUBTILES_PER_TILE } from '@/config/units';
+import { pluralUnit } from '../plural';
 
 /** What is known of an enemy's base, ship or launcher: itself while it is in sight, else what was last seen of it (or what he wants seen). */
 export type Foe = Pick<Entity, 'id' | 'kind' | 'typeId' | 'ownerId' | 'x' | 'y' | 'tileW' | 'tileH' | 'hp' | 'maxHp' | 'downUntil'>;
@@ -145,10 +151,23 @@ export const siteAt = (c: Named, e: Readonly<Foe>): SiteSpec | undefined => {
   return c.view.def.sites.find((s) => s.x === t.x && s.y === t.y);
 };
 
+/** What a structure is, in the words of whoever has it: a battery lent by a neighbour is not called as the side calls its own. */
+export function structureName(sim: Pick<Simulation, 'config' | 'getStructureDef'>, e: Readonly<Foe>): string | undefined {
+  const { theatre } = sim.config;
+  if (theatre && isLent(getTheatre(theatre).sites, tileOf(e))) return THEATRE_STRUCTURES[e.typeId as TheatreStructureId]?.name;
+  return sim.getStructureDef(e as Entity)?.name;
+}
 /** A structure's own name: "Bandar Abbas air base", or what it is. */
 export function nameOf(c: Named & Pick<Crisis, 'sim'>, e: Readonly<Foe>): string {
   const site = e.kind === 'structure' ? siteAt(c, e) : undefined;
   return site?.name ?? (e.kind === 'structure' ? c.sim.getStructureDef(e as Entity)?.name : c.sim.getUnitDef(e as Entity)?.name) ?? e.typeId;
+}
+/** A name inside a sentence: a type keeps its capitals ("Moudge Frigate"), a plain word loses them ("submarine"). */
+export const inSentence = ({ name, native }: Pick<ResolvedUnit, 'name' | 'native'>, n = 1): string => (native ? pluralUnit(name, n) : pluralUnit(name, n).toLowerCase());
+/** The same of a unit that is there. */
+export function unitWords(c: Pick<Crisis, 'sim'>, e: Readonly<Foe>, n = 1): string {
+  const def = c.sim.getUnitDef(e as Entity);
+  return def ? inSentence(def, n) : e.typeId;
 }
 
 export type Ground = { kind: 'home' | 'foe' } | { kind: 'state'; state: StateSpec; index: number } | { kind: 'sea' };
@@ -175,9 +194,18 @@ export function placeName(c: Pick<Crisis, 'view' | 'side'>, t: TilePos): string 
   return g.kind === 'state' ? g.state.name : g.kind === 'sea' ? 'the open sea' : 'open country';
 }
 
+/** What a card shows of the side's own weapon: its picture, its name in the small line, and the whole name where the card is of one type. */
+export interface OwnFace {
+  icon: string;
+  short: string;
+  name?: string;
+}
+
 /** Names that are no name of a town or a country want an article in a sentence. */
 const COMMON = /^(?:Fleet|Supply|North|South|Home) /;
-export const withThe = (name: string): string => (COMMON.test(name) ? `the ${name[0].toLowerCase()}${name.slice(1)}` : /^The /.test(name) ? `the ${name.slice(4)}` : /^(?:Strait|Gulf|Sea) of |^United /.test(name) ? `the ${name}` : name);
+/** A type is one of many: "the Patriot Battery". */
+const OWN_BATTERIES: ReadonlySet<string> = new Set(Object.values(THEATRE_ARMS).flatMap((arms) => Object.values(arms?.structures ?? {}).map((s) => s.name)));
+export const withThe = (name: string): string => (OWN_BATTERIES.has(name) ? `the ${name}` : COMMON.test(name) ? `the ${name[0].toLowerCase()}${name.slice(1)}` : /^The /.test(name) ? `the ${name.slice(4)}` : /^(?:Strait|Gulf|Sea) of |^United /.test(name) ? `the ${name}` : name);
 
 export interface PlaceWords {
   /** "at Kharg terminal", "in the Strait of Hormuz", "at sea": always fits behind a sentence. */
@@ -230,7 +258,7 @@ export function listName(c: Pick<Crisis, 'view' | 'sim' | 'side'>, e: Readonly<F
 }
 /** A base by its name, a ship or launcher by what it is and where: "their submarine off Chabahar", "launcher 2 near Shiraz". Fits behind "to". */
 export const foeWords = (c: Pick<Crisis, 'view' | 'sim' | 'side'>, e: Readonly<Foe>): string =>
-  e.kind === 'structure' ? withThe(nameOf(c, e)) : isLauncher(e) ? `${launcherName(c, e).no ? `launcher${launcherName(c, e).no}` : 'the launcher'} ${nearWords(c, middleOf(e))}` : `their ${nameOf(c, e).toLowerCase()} ${nearWords(c, middleOf(e))}`;
+  e.kind === 'structure' ? withThe(nameOf(c, e)) : isLauncher(e) ? `${launcherName(c, e).no ? `launcher${launcherName(c, e).no}` : 'the launcher'} ${nearWords(c, middleOf(e))}` : `their ${unitWords(c, e)} ${nearWords(c, middleOf(e))}`;
 
 /** The ship or launcher a request goes for, "launcher 2 near Shiraz", or null where it means the place itself. */
 export function hunted(c: Pick<Crisis, 'view' | 'sim' | 'side' | 'foes'>, at: TilePos): string | null {
@@ -258,8 +286,8 @@ export const inLane = (e: Readonly<Entity>, l: LaneSpec) => distance(tileOf(e), 
 
 /** Missiles that climb out of the air: no leave from a state is needed. */
 export const FLIES_ABOVE: readonly FlightKind[] = ['ballistic', 'hypersonic'];
-/** How they are counted in a sentence. */
-export const FLIGHT_WORDS: Readonly<Record<FlightKind, readonly [one: string, many: string]>> = {
+/** How they are counted in a sentence, where a side has no name of its own for them. */
+const FLIGHT_WORDS: Readonly<Record<FlightKind, readonly [one: string, many: string]>> = {
   drone: ['drone', 'drones'],
   cruise: ['cruise missile', 'cruise missiles'],
   ballistic: ['ballistic missile', 'ballistic missiles'],
@@ -269,7 +297,13 @@ export const FLIGHT_WORDS: Readonly<Record<FlightKind, readonly [one: string, ma
   fighter: ['fighter', 'fighters'],
   raid_helo: ['raid helicopter', 'raid helicopters'],
 };
-export const countOf = (n: number, kind: FlightKind) => `${n} ${FLIGHT_WORDS[kind][n === 1 ? 0 : 1]}`;
+type Sided = { readonly view: Pick<TheatreView, 'def'>; readonly side: number };
+/** "Shahed drones": one or several of what a side flies; the own side unless said. */
+export function flightWords(c: Sided, kind: FlightKind, n = 2, side = c.side): string {
+  const own = THEATRE_ARMS[c.view.def.sides[side].countryId]?.flights[kind];
+  return own ? (n === 1 ? own.one : own.many) : FLIGHT_WORDS[kind][n === 1 ? 0 : 1];
+}
+export const countOf = (c: Sided, n: number, kind: FlightKind, side = c.side) => `${n} ${flightWords(c, kind, n, side)}`;
 
 export const flightTicks = (kind: FlightKind, tiles: number) => FLIGHTS[kind].prepareTicks + Math.ceil((tiles * SUBTILES_PER_TILE) / FLIGHTS[kind].speed);
 

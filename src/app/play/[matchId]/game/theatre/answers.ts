@@ -65,7 +65,7 @@ function ofWaiting(c: Crisis): string {
   const where = foe ? foeWords(c, foe) : withThe(placeName(c, f.target));
   const left = secondsOf(f.arriveAt - c.view.tick);
   const flies = (c.roles & (CHAIR_AIR | CHAIR_NAVY)) !== 0;
-  return `${countOf(f.count, f.kind)} of ours ${f.count === 1 ? 'reaches' : 'reach'} ${where} in ${left} s: ${left < JOIN_S ? 'too soon to join, wait for the next' : flies ? 'yours can arrive together' : 'be ready by then'}.`;
+  return `${countOf(c, f.count, f.kind)} of ours ${f.count === 1 ? 'reaches' : 'reach'} ${where} in ${left} s: ${left < JOIN_S ? 'too soon to join, wait for the next' : flies ? 'yours can arrive together' : 'be ready by then'}.`;
 }
 
 /** Who answers, the first chair that is not the asker's own; and where he does it himself when it is. */

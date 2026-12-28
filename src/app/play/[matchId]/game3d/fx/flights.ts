@@ -6,6 +6,7 @@
 
 import { Color, DynamicDrawUsage, Euler, Group, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3, type BufferGeometry } from 'three';
 import { FLIGHT_KINDS, type FlightKind } from '@/config/theatre';
+import { THEATRE_ARMS } from '@/config/theatre/arms';
 import { SUBTILES_PER_TILE } from '@/engine';
 import type { Frame, ModuleContext } from '../contract';
 import type { CrisisFlight, Intercept } from '../crisis';
@@ -327,7 +328,7 @@ export class Flights {
       for (let k = 0; k < st.many(7); k++) st.smoke(mx, my, mz, spread() * 0.6, spread() * 0.5, spread() * 0.6, 0.12, between(0.25, 0.5), between(0.7, 1.6), 0.3, 0.55, 0.3);
     };
     if (st.calm) return st.later(0, burst);
-    const guns = battery?.typeId === 'sam_point' && far < 7;
+    const guns = battery?.typeId === 'sam_point' && far < 7 && !THEATRE_ARMS[frame.sim.findPlayer(battery.ownerId)?.countryId ?? '']?.structures.sam_point.gunless;
     st.later(wait, () => {
       st.glow(ax, ay, az, guns ? 0.4 : 1.1, 0.12, 9, 5.4, 2);
       if (guns) {

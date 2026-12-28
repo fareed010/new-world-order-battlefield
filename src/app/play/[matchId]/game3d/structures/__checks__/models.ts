@@ -16,7 +16,7 @@ import type { Yard } from '../life';
 import { MAX_WOUNDS, heightOn, suffer, type Blow, type Relief, type Wound } from '../damage';
 import { FITTED, Kit, SHADE_SIZE, fitted } from '../kit';
 import { MODEL_IDS, modelOf } from '../models';
-import { BATTERY_MODELS, BATTERY_NATIONS } from '../modelsBattery';
+import { OWN_IDS, ownModel, partsOf } from '../modelsBattery';
 import { LANDMARKS, REACH, ROOFS } from '../modelsNation';
 import { STANDS, STYLES, roofFits, standFit, styleAt } from '../nations';
 import { FORK, worker, workerClose } from '../modelsLife';
@@ -82,10 +82,12 @@ const check = (ok: boolean, what: string) => {
   if (!ok) failures.push(what);
 };
 
-/** Every type, and in the place of the Missile Emplacement every nation's own battery. */
+/** What nations build otherwise. */
+const OWN = OWN_IDS.map((name) => ({ name, id: partsOf(name)[0], own: ownModel(...partsOf(name))! }));
+/** Every type, and in its place every nation's own. */
 const STANDING = [
   ...MODEL_IDS.map((id) => ({ id, name: id as string, model: modelOf(id) })),
-  ...BATTERY_NATIONS.map((nation) => ({ id: 'missile_emplacement' as const, name: `battery of ${nation}`, model: { ...modelOf('missile_emplacement'), build: BATTERY_MODELS[nation].build } })),
+  ...OWN.map(({ name, id, own }) => ({ id, name, model: { ...modelOf(id), build: own.build } })),
 ];
 for (const { id, name, model } of STANDING) {
   const def: StructureDefinition = defOf(id);
@@ -345,7 +347,7 @@ check(SEAT.battery.every > 0.6, 'barrels fire before they have run out again');
 for (const [id, build, spots] of [
   ['gun_turret', modelOf('gun_turret').build, [TURRET_LIGHT]],
   ['missile_emplacement', modelOf('missile_emplacement').build, [LAUNCHER_LIGHT]],
-  ...BATTERY_NATIONS.map((nation) => [`battery of ${nation}`, BATTERY_MODELS[nation].build, [BATTERY_MODELS[nation].light]] as const),
+  ...OWN.map(({ name, own }) => [name, own.build, [own.light]] as const),
   ['superweapon_site', modelOf('superweapon_site').build, [{ x: PYLON.x - PYLON.beaconIn * Math.SQRT1_2, y: PYLON.beacon, z: PYLON.x - PYLON.beaconIn * Math.SQRT1_2 }]],
 ] as const) {
   const k = new Kit();
@@ -415,4 +417,4 @@ if (failures.length) {
   console.error([...new Set(failures)].map((f) => `FAIL ${f}`).join('\n'));
   process.exit(1);
 }
-console.log(`structure models OK: ${MODEL_IDS.length} types, ${BATTERY_NATIONS.length} batteries of nations`);
+console.log(`structure models OK: ${MODEL_IDS.length} types, ${OWN.length} batteries of nations`);

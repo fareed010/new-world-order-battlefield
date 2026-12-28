@@ -221,6 +221,29 @@ const SHAPES: Readonly<Record<string, ReactNode>> = {
     </>
   ),
 };
+/** What one side has instead, by `id@nation`; its other weapons keep the picture above. */
+const OWN: Readonly<Record<string, ReactNode>> = {
+  // Four big boxes slanted on a trailer, and a square radar face.
+  'sam_long@usa': (
+    <>
+      <path d="M4 23h54v4H4Z" opacity="0.75" />
+      <path d="m16 14 27-12 4 8-27 12Z" />
+      <path d="m19.6 13.6 23-10.3.5 1.1-23 10.3ZM21.6 18l23-10.3.5 1.1-23 10.3Z" opacity="0.35" />
+      <path d="M26 17h8v6h-8Z" opacity="0.6" />
+      <path d="m52 6 6 1-3 15h-6Z" />
+    </>
+  ),
+  // Three bare missiles on rails.
+  'sam_medium@iran': (
+    <>
+      <path d="M4 22h52v5H4Z" opacity="0.75" />
+      <path d="m14 14 28-9 7-1-6 4-28 9Z" />
+      <path d="m16 20 28-9 7-1-6 4-28 9Z" />
+      <path d="m10 12 6-1 2 5-6 2ZM12 18l6-1 1 4-6 1Z" opacity="0.6" />
+      <path d="M48 14h9v8h-9Z" />
+    </>
+  ),
+};
 /** The same silhouette under another name. */
 const SAME: Readonly<Record<string, string>> = {
   fighter: 'strike_jet',
@@ -233,9 +256,15 @@ const SAME: Readonly<Record<string, string>> = {
   muster: 'cabinet',
 };
 
+/** `sam_long@usa` (iconOf, src/app/arsenal): the side's own picture of it, or what all have. */
+const shapeOf = (icon: string): ReactNode => {
+  const id = icon.split('@')[0];
+  return OWN[icon] ?? SHAPES[SAME[id] ?? id];
+};
+
 /** A card's picture: a weapon, a unit, a building or a deed. Its name is always printed beside it. */
 export default function CrisisIcon({ id, className = 'h-8 w-16' }: { id: string; className?: string }) {
-  const shape = SHAPES[SAME[id] ?? id];
+  const shape = shapeOf(id);
   if (shape)
     return (
       <svg viewBox="0 0 64 32" aria-hidden fill="currentColor" className={`shrink-0 ${className}`}>
@@ -253,4 +282,4 @@ export default function CrisisIcon({ id, className = 'h-8 w-16' }: { id: string;
 }
 
 /** Whether there is a picture under this name (game/theatre/__checks__). */
-export const hasCrisisIcon = (id: string): boolean => !!SHAPES[SAME[id] ?? id] || !!GLYPH_SHAPES[id] || hasHardwareIcon(id) || id in MODEL_FALLBACK;
+export const hasCrisisIcon = (id: string): boolean => !!shapeOf(id) || !!GLYPH_SHAPES[id] || hasHardwareIcon(id) || id in MODEL_FALLBACK;

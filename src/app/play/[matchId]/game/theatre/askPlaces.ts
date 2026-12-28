@@ -9,7 +9,7 @@ import type { MapMark, TilePos } from '@/shared/types';
 import { cannot } from './advice';
 import { targetsOf } from './nextStep';
 import { raidOdds } from './preview';
-import { chairOf, defendersAt, distance, groundAt, isDown, listName, middleOf, nameOf, nearWords, share, siteAt, tileOf, type Crisis, type Foe } from './view';
+import { chairOf, defendersAt, distance, groundAt, isDown, listName, middleOf, nameOf, nearWords, share, siteAt, tileOf, type Crisis, type Foe, unitWords } from './view';
 
 export interface AskPlace {
   at: TilePos;
@@ -51,7 +51,7 @@ function shortOf(name: string): string {
 }
 
 type Found = Omit<AskPlace, 'no'>;
-const placeOfFoe = (c: Crisis, e: Foe, note: string): Found => ({ at: middleOf(e), name: listName(c, e), short: e.kind === 'structure' ? shortOf(nameOf(c, e)) : listName(c, e).startsWith('Launcher') ? 'launcher' : nameOf(c, e).toLowerCase(), note });
+const placeOfFoe = (c: Crisis, e: Foe, note: string): Found => ({ at: middleOf(e), name: listName(c, e), short: e.kind === 'structure' ? shortOf(nameOf(c, e)) : listName(c, e).startsWith('Launcher') ? 'launcher' : unitWords(c, e), note });
 const placeOfOwn = (c: Crisis, e: Entity, note: string): Found => ({ at: middleOf(e), name: nameOf(c, e), short: shortOf(nameOf(c, e)), note });
 const guardWords = (n: number): string => (n === 0 ? 'no known air defence' : `${n} ${n === 1 ? 'battery guards' : 'batteries guard'} it`);
 const standWords = (e: Entity): string => (isDown(e) ? 'out of action' : share(e) < 0.99 ? `damaged, ${Math.ceil(share(e) * 100)}% left` : 'stands');

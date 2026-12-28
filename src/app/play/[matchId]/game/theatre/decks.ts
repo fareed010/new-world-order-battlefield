@@ -26,9 +26,11 @@ import {
   type StateAct,
   type StockId,
 } from '@/config/theatre';
+import { iconOf } from '@/app/arsenal';
+import { THEATRE_ARMS, type SideArms } from '@/config/theatre/arms';
 import type { Entity, LocalCommand } from '@/engine';
 import type { StructureTypeId, TilePos, UnitTypeId } from '@/shared/types';
-import { cabinetOf, countOf, distance, groundAt, isDown, launchers, middleOf, money, nameOf, placeName, purseOf, ready, refusal, secondsOf, share, tileOf, withThe, type Crisis, type Foe, missing } from './view';
+import { cabinetOf, countOf, distance, groundAt, isDown, launchers, middleOf, money, nameOf, placeName, purseOf, ready, refusal, secondsOf, share, tileOf, withThe, missing, type Crisis, type Foe, type OwnFace } from './view';
 import { harmTo, harmWords, planAttack, planLines, raidOdds, raidWay, type AttackPlan } from './preview';
 import { aimNow, clock } from './aimNow';
 
@@ -52,6 +54,8 @@ export type Act =
 export interface CrisisCard {
   id: string;
   label: string;
+  /** The side's own weapon behind it, where there is one: the label says what it is for, this what it is. */
+  own?(c: Crisis): OwnFace | null;
   /** CrisisIcon. */
   picture: string;
   /** What one press costs, or null when it costs nothing or the panel says. */
@@ -110,12 +114,22 @@ export const armyFull = (c: Crisis, unit: UnitTypeId): string | null => (c.sim.u
 /** What a card counts beside what it orders: what the side began with is in service too. */
 const OF_THE_KIND: Readonly<Record<string, readonly UnitTypeId[]>> = { tanks: ['light_tank'] };
 
+const armsHere = (c: Crisis) => THEATRE_ARMS[c.view.def.sides[c.side].countryId];
+/** Of a squad of two types both are named: "M7, Javelin". */
+function ownUnits(c: Crisis, types: readonly UnitTypeId[]): OwnFace | null {
+  const arms = armsHere(c)?.units;
+  const names = types.flatMap((id) => arms?.[id as keyof SideArms['units']] ?? []);
+  const def = c.sim.findPlayer(c.nationId)?.techTree.units[types[0]];
+  return names.length && def ? { icon: iconOf(def), short: names.map((n) => n.short).join(', '), ...(types.length === 1 && { name: names[0].name }) } : null;
+}
+
 function train(id: string, label: string, chair: number, batch: readonly { unit: UnitTypeId; count: number }[]): CrisisCard {
   const types = batch.map((b) => b.unit);
   const costIn = (c: Crisis) => batch.reduce((n, b) => n + (c.sim.findPlayer(c.nationId)?.techTree.units[b.unit]?.cost ?? 0) * b.count, 0);
   const card: CrisisCard = {
     id,
     label,
+    own: (c) => ownUnits(c, types),
     picture: types[0],
     cost: null,
     line(c) {
@@ -132,7 +146,7 @@ function train(id: string, label: string, chair: number, batch: readonly { unit:
       return {
         do: 'command',
         cmds: batch.map((b) => ({ type: 'BUILD_UNIT', producerId: base.id, unitTypeId: b.unit, count: b.count })),
-        said: `${label}: ordered at ${nameOf(c, base)}`,
+        said: `${card.own?.(c)?.name ?? label}: ordered at ${nameOf(c, base)}`,
       };
     },
   };
@@ -168,6 +182,10 @@ function build(id: StructureTypeId, label: string): CrisisCard {
   const card: CrisisCard = {
     id,
     label,
+    own(c) {
+      const arms = armsHere(c)?.structures[id as keyof SideArms['structures']];
+      return arms ? { icon: `${id}@${armsHere(c)!.nation}`, short: arms.short, name: arms.name } : null;
+    },
     picture: id,
     cost: null,
     line(c) {
@@ -232,6 +250,10 @@ function flight(id: string, label: string, kind: FlightKind, ask: string, anywhe
   const card: CrisisCard = {
     id,
     label,
+    own(c) {
+      const arms = armsHere(c)?.flights[kind];
+      return arms ? { icon: kind, short: arms.short } : null;
+    },
     picture: kind,
     cost: null,
     line(c) {
@@ -246,7 +268,7 @@ function flight(id: string, label: string, kind: FlightKind, ask: string, anywhe
     press(c) {
       const no = card.off(c);
       if (no) return why(no);
-      if (orders(c)) return command({ type: 'BUILD_UNIT', producerId: buildersOf(c, LAUNCHER)[0].id, unitTypeId: LAUNCHER, count: 1 }, `Launcher ordered at ${nameOf(c, buildersOf(c, LAUNCHER)[0])}`);
+      if (orders(c)) return command({ type: 'BUILD_UNIT', producerId: buildersOf(c, LAUNCHER)[0].id, unitTypeId: LAUNCHER, count: 1 }, `${c.sim.findPlayer(c.nationId)?.techTree.units[LAUNCHER]?.name ?? 'Launcher'} ordered at ${nameOf(c, buildersOf(c, LAUNCHER)[0])}`);
       return ready(c, kind) > 0 ? { do: 'arm', card: id } : { do: 'panel', panel: 'stores' };
     },
     aim: {
@@ -265,7 +287,7 @@ function flight(id: string, label: string, kind: FlightKind, ask: string, anywhe
         const foe = anywhere ? null : foeAt(c, at);
         return command(
           { type: 'LAUNCH', sourceIds: p.sourceIds, weapon: kind, count: p.count, target: foe ? middleOf(foe) : at, ...(foe ? { targetId: foe.id } : {}), ...(withId === null ? {} : { withId }) },
-          `${countOf(p.count, kind)} to ${p.place}, ${p.seconds} s`,
+          `${countOf(c, p.count, kind)} to ${p.place}, ${p.seconds} s`,
         );
       },
     },

@@ -1035,8 +1035,12 @@ export interface ResolvedUnit extends UnitDefinition {
   replaces: UnitTypeId | null;
   /** Labels of passives that changed this unit (for tooltips). */
   appliedModifiers: readonly string[];
-  /** Set where the nation has a weapon of its own in this slot (ARSENALS, `nativeArms`): its looks and sounds are in src/app/arsenal. */
-  native?: { nation: PlayableCountryId; trait: string };
+  /**
+   * Set where the nation has a weapon of its own in this slot (ARSENALS, `nativeArms`; THEATRE_ARMS in World Crisis): its looks and
+   * sounds are in src/app/arsenal, in the row of the slot `as` where that is not its own id. No `trait`: nothing tells it from the
+   * others' but its name.
+   */
+  native?: { nation: PlayableCountryId; trait?: string; as?: UnitTypeId };
 }
 
 export type ResolvedStructure = StructureDefinition;

@@ -11,18 +11,18 @@ import { apache, ka52, toufan, wildcat, z10 } from './helicopters';
 import { fpvDrone } from './drone';
 import { droneTeam, engineer, highlandRanger, jadeGuard, rifleman, rocketTrooper } from './infantry';
 import { hoverTransport, riverMonitor } from './naval';
-import { burke, gorshkov, markVI, moudge, raptor, river, seraj, type022, type055, type45 } from './warships';
+import { burke, gorshkov, markVI, missileMarkVI, moudge, raptor, river, seraj, type022, type055, type45 } from './warships';
 import { alike, type ByArmy, type UnitModel } from './model';
 import { raijinWalker } from './walker';
 import { jackal2, jltv, mengshi, safir, tigrM } from './scouts';
 import { dingoRaider, harvester, mcv } from './wheeled';
-import { archer, fajr5, himars, phl16, tornadoS } from './rocketTrucks';
+import { archer, fajr5, himars, phl16, prsmLauncher, tornadoS } from './rocketTrucks';
 import { lightTank } from './lightTanks';
 import { heavyTank } from './mainTanks';
 import { HAULER, fitted } from './national';
 import { bastionTank } from './tanks';
 import { carrier, missileBoat, submarine } from './fleet';
-import { ballisticLauncher, cruiseLauncher, droneLauncher } from './launchers';
+import { ballisticLauncher, cruiseLauncher, droneLauncher, lucasLauncher, typhonLauncher } from './launchers';
 
 export const MODELS: Readonly<Record<string, ByArmy>> = {
   rifleman,
@@ -52,10 +52,10 @@ export const MODELS: Readonly<Record<string, ByArmy>> = {
   destroyer: { usa: burke, united_kingdom: type45, russia: gorshkov, china: type055, iran: moudge },
   hover_transport: alike(hoverTransport),
   // The forces of World Crisis (src/config/theatre/forces.ts). A landing group sails as the transport it is.
-  ballistic_launcher: alike(ballisticLauncher),
-  cruise_launcher: alike(cruiseLauncher),
-  drone_launcher: alike(droneLauncher),
-  missile_boat: alike(missileBoat),
+  ballistic_launcher: { ...alike(ballisticLauncher), usa: prsmLauncher },
+  cruise_launcher: { ...alike(cruiseLauncher), usa: typhonLauncher },
+  drone_launcher: { ...alike(droneLauncher), usa: lucasLauncher },
+  missile_boat: { ...alike(missileBoat), usa: missileMarkVI },
   submarine: alike(submarine),
   carrier: alike(carrier),
   landing_group: alike(hoverTransport),

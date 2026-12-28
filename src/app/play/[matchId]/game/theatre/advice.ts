@@ -30,7 +30,7 @@ import { CHAIR_SHORT } from '@/lib/crisis';
 import type { TilePos } from '@/shared/types';
 import { isBare } from './cover';
 import { harmTo, lineTiles } from './preview';
-import { chairOf, countOf, distance, foeWords, groundAt, middleOf, money, nameOf, placeWords, purseOf, refusal, share, sourcesFor, tileOf, unitCount, withThe, type Crisis, type Foe } from './view';
+import { chairOf, countOf, distance, foeWords, groundAt, middleOf, money, nameOf, placeWords, purseOf, refusal, share, sourcesFor, tileOf, unitCount, withThe, type Crisis, type Foe, inSentence, unitWords } from './view';
 import { percentOf } from './toll';
 import { aimWords } from './words';
 
@@ -108,12 +108,13 @@ export function describe(c: Crisis, o: LocalCommand): Advice | null {
       return { text: `${c.sim.findPlayer(c.nationId)?.techTree.structures[o.structureTypeId]?.name ?? 'Building'} beside ${at(c, o.position)}`, card: o.structureTypeId };
     case 'BUILD_UNIT': {
       const base = c.own.find((e) => e.id === o.producerId);
-      return { text: `Order ${withArticle((c.sim.findPlayer(c.nationId)?.techTree.units[o.unitTypeId]?.name ?? 'unit').toLowerCase())}${base ? ` at ${withThe(nameOf(c, base))}` : ''}`, card: o.unitTypeId };
+      const wanted = c.sim.findPlayer(c.nationId)?.techTree.units[o.unitTypeId];
+      return { text: `Order ${withArticle(wanted ? inSentence(wanted) : 'unit')}${base ? ` at ${withThe(nameOf(c, base))}` : ''}`, card: o.unitTypeId };
     }
     case 'LAY_MINES':
       return { text: `Lay mines in ${at(c, o.target)}`, card: 'mines' };
     case 'BUY':
-      return { text: `Buy ${countOf(o.count, o.item)}`, card: 'buy' };
+      return { text: `Buy ${countOf(c, o.count, o.item)}`, card: 'buy' };
     case 'LOAD':
       return { text: `Take ${unitCount(o.unitIds.length)} aboard for a landing`, card: 'landing_group' };
     case 'UNLOAD':
@@ -121,7 +122,7 @@ export function describe(c: Crisis, o: LocalCommand): Advice | null {
     case 'MOVE':
       return moving(c, o.unitIds, o.target);
     case 'LAUNCH': {
-      const what = countOf(o.count, o.weapon);
+      const what = countOf(c, o.count, o.weapon);
       if (FLIGHTS[o.weapon].damage === 0) return { text: `${what} over ${at(c, o.target)}`, card: FLIGHT_CARDS[o.weapon] };
       const harm = harmTo(c, o.target);
       return { text: `Send ${what} to ${foeName(c, o.targetId, o.target)}${harm ? `. ${harm.name}: goodwill -${harm.standing}` : ''}`, card: c.chair === CHAIR_NAVY ? 'cruise_strike' : FLIGHT_CARDS[o.weapon] };
@@ -170,8 +171,8 @@ function moving(c: Crisis, ids: readonly number[], to: TilePos): Advice {
     const there = shore && distance(shore, to) <= SHORE_TILES ? withThe(shore.name) : where;
     return { text: c.sim.passengersOf(units[0].id).length ? `Sail the landing group to ${there}` : `Bring the transport to ${there}` };
   }
-  if (units.length && units.every((e) => e.load && !e.naval)) return { text: `Move ${units.length === 1 ? `the ${nameOf(c, units[0]).toLowerCase()}` : `${units.length} launchers`} to ${where}` };
-  if (units.some((e) => e.naval)) return { text: `Send ${units.length === 1 ? `the ${nameOf(c, units[0]).toLowerCase()}` : `${units.length} ships`} to ${where}${units.every((e) => share(e) < HOME_FOR_REPAIR) ? ' for repair' : ''}` };
+  if (units.length && units.every((e) => e.load && !e.naval)) return { text: `Move ${units.length === 1 ? `the ${unitWords(c, units[0])}` : `${units.length} launchers`} to ${where}` };
+  if (units.some((e) => e.naval)) return { text: `Send ${units.length === 1 ? `the ${unitWords(c, units[0])}` : `${units.length} ships`} to ${where}${units.every((e) => share(e) < HOME_FOR_REPAIR) ? ' for repair' : ''}` };
   // Who stands on the ground of a neighbour that did not open its bases is only being called back.
   const g = units.length ? groundAt(c, tileOf(units[0])) : null;
   if (g?.kind === 'state' && c.view.states[g.index].grant[c.side] < 2) return { text: `Call ${unitCount(ids.length)} back from ${withThe(g.state.name)}` };

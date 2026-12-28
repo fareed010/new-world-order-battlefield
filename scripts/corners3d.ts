@@ -19,6 +19,7 @@
  *   seat   the thumbs on a unit, phones and tablets: orders and build cards by finger, Deploy and Unload by thumb and by gamepad, Fire that aims, the menu, and no button on the fight, the unit's plate or the round map
  *   crisis a phone on its side in a World Crisis: every base, army and lane is seen beside the panels and a finger takes it, and while a place is chosen every button is on the screen and 60 % of the picture is free
  *   upright a phone held upright in a World Crisis: the sea the war is fought over is free of the HUD in three chairs, and the button of the views opens them
+ *   cards  World Crisis, all eight chairs of both sides on a desktop and on phones: each weapon's card has the side's own name for it, no word on a card or of a long order is cut
  *   panels a small desktop in a World Crisis: every list shows at least five rows under its heading, no name of the map is under a plate, and the map keeps clear of the deck and stands still while a weapon is chosen
  *   plates an ordinary battle with two enemy superweapons, an army followed and the build cards open: every plate over the battlefield is known to the words on the map
  *   kinds  nine kinds of units selected: each has its tile and a press on it keeps that kind; a mobile yard and a loaded transport, whose six buttons are read whole
@@ -43,7 +44,9 @@ import { DANGER, dangerPlace, lowHullPlace } from '../src/app/play/[matchId]/gam
 import { TOUCH_LESSON_TEXT } from '../src/app/play/[matchId]/game/touchLessons';
 import type { PanelKind } from '../src/app/play/[matchId]/game/theatre/decks';
 import type { Entity } from '../src/engine';
-import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_NAVY, CHAIR_SPECIAL } from '../src/config/theatre/chairs';
+import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_NAVY, CHAIR_ORDER, CHAIR_SHORT, CHAIR_SPECIAL } from '../src/config/theatre/chairs';
+import { THEATRE_ARMS } from '../src/config/theatre/arms';
+import { withArticle } from '../src/lib/article';
 import { GPU_ARGS, ORIGIN, ensureServer, ignoreHotUpdates, sleep } from './devServer';
 import { orderLines } from './orderLines';
 import { acquireLock } from './processLock';
@@ -430,6 +433,11 @@ function takeChairs(...roles: number[]): void {
   const desk = (window as { __game?: GameController }).__game?.crisis;
   desk?.run({ do: 'command', cmds: roles.map((role) => ({ type: 'CLAIM_VACANT_ROLE' as const, role })) });
 }
+function openChair(chair: number): void {
+  const desk = (window as { __game?: GameController }).__game?.crisis;
+  desk?.setChair(chair);
+  if (desk?.openPanel) desk.setPanel(null);
+}
 function openList(chair: number, kind: PanelKind): void {
   const desk = (window as { __game?: GameController }).__game?.crisis;
   desk?.setChair(chair);
@@ -507,6 +515,28 @@ function setStep(text: string | null, wait: boolean): void {
   const steady = (window as unknown as { __game: { crisis: { steady: { next?: unknown } } } }).__game.crisis.steady;
   if (text === null) delete steady.next;
   else steady.next = () => ({ text, wait, act: { do: 'panel', panel: 'aims' } });
+}
+/** The cards of the chair: how many have a name of their own, and what on them is cut or stands over their edge. */
+function cardFaults(): { names: string[]; wrong: string[] } {
+  const wrong: string[] = [];
+  const names: string[] = [];
+  const cards = (window as { __game?: GameController }).__game?.crisis?.hud()?.cards ?? [];
+  document.querySelectorAll<HTMLElement>('[aria-label] .hud-card').forEach((card, i) => {
+    const { label = '', name = null } = cards[i] ?? {};
+    const all = [...card.querySelectorAll<HTMLElement>('*')].filter((e) => e.clientWidth > 1);
+    const named = all.find((e) => !e.children.length && e.textContent === name);
+    if (name && named) names.push(name);
+    if (name && !named) wrong.push(`${label} does not say ${name}`);
+    const edge = card.getBoundingClientRect();
+    for (const e of all) {
+      const clamped = getComputedStyle(e).webkitLineClamp !== 'none';
+      // What a card counts may be longer than its line; its two names never.
+      if (clamped && [label, name].includes(e.textContent) && (e.scrollHeight > e.clientHeight + 5 || e.scrollWidth > e.clientWidth + 1)) wrong.push(`"${e.textContent}" on ${label} is cut`);
+      const r = e.getBoundingClientRect();
+      if (clamped && (r.top < edge.top - 1 || r.bottom > edge.bottom + 1)) wrong.push(`"${e.textContent}" stands over the edge of ${label}`);
+    }
+  });
+  return { names, wrong };
 }
 /** Sentences of several lines that lose their end, and where the buttons beside the step stand. */
 function stepFits(): { cut: string[]; tops: string } {
@@ -1696,6 +1726,48 @@ const CASES: Record<string, Case> = {
           await t.shot(`${name}-tabs-${width}`);
         }
       }
+    },
+  },
+  cards: {
+    graphics: 'low',
+    touch: true,
+    async play(t) {
+      await t.page.addInitScript(`{ const side = new URLSearchParams(location.search).get('side'); if (side) localStorage.setItem('rts.crisis', JSON.stringify({ theatre: 'gulf', side: Number(side), chair: ${CHAIR_AIR} })); }`);
+      const wrong: string[] = [];
+      for (const [side, own, foe] of [[0, 'usa', 'iran'], [1, 'iran', 'usa']] as const) {
+        await t.page.setViewportSize({ width: 1440, height: 900 });
+        await t.page.goto(`${ORIGIN}/?side=${side}#crisis`, { waitUntil: 'domcontentloaded' });
+        const play = t.page.getByRole('button', { name: /^Play(?! with)/ }).first();
+        await play.waitFor({ timeout: 60_000 });
+        await sleep(800);
+        await play.click();
+        await t.until('the war', (s) => s.drawing && s.tick > 20 && !s.opening, 90_000);
+        await t.run(takeChairs, ...CHAIR_ORDER);
+        await sleep(2000);
+        const shorts = (nation: 'usa' | 'iran') => [THEATRE_ARMS[nation]!.units, THEATRE_ARMS[nation]!.structures, THEATRE_ARMS[nation]!.flights].flatMap((of) => Object.values(of).flatMap((n) => n?.short ?? []));
+        for (const [width, height] of [[1440, 900], [844, 390], [390, 844], [360, 740]] as const) {
+          await t.page.setViewportSize({ width, height });
+          const names: string[] = [];
+          for (const chair of CHAIR_ORDER) {
+            await t.run(openChair, chair);
+            await t.run(setStep, `Repairs of 3 ships ($1,900), then ${withArticle(THEATRE_ARMS[own]!.units.destroyer!.name)}: $1,200 of $1,600, 140 s`, true);
+            await sleep(700);
+            const at = `${own}, ${CHAIR_SHORT[chair]}, ${width}x${height}`;
+            const cards = (await t.run(cardFaults)) as ReturnType<typeof cardFaults>;
+            names.push(...cards.names);
+            const { cut } = (await t.run(stepFits)) as ReturnType<typeof stepFits>;
+            wrong.push(...[...cards.wrong, ...cut.filter((c) => c.startsWith('Repairs')).map((c) => `the end is cut off: ${c}`), ...((await t.run(misfits)) as string[])].map((w) => `${at}: ${w}`));
+            await t.shot(`${own}-${CHAIR_SHORT[chair]}-${width}`);
+            await t.run(setStep, null, false);
+          }
+          said(`cards: ${own}, ${width}x${height}: ${names.join(', ')}`);
+          // Four orders of ground and sea, three batteries, three weapons that fly.
+          check(names.length >= 10, `${own}, ${width}x${height}: only ${names.length} cards have a name of their own`);
+          const strange = names.flatMap((n) => n.split(', ')).filter((n) => !shorts(own).includes(n) || shorts(foe).includes(n));
+          check(!strange.length, `${own}, ${width}x${height}: the enemy's names on own cards: ${strange.join(', ')}`);
+        }
+      }
+      check(!wrong.length, [...new Set(wrong)].join('\n  '));
     },
   },
   upright: {

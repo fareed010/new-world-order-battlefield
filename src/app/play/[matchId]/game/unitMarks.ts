@@ -10,6 +10,7 @@ import { DIM, HOSTILE, SHADOW, line, text } from './hudInk';
 import { meetsBox, type PilotEyes } from './pilot';
 import { RELATION_MARKS, relationOf } from './relations';
 import type { Point } from './iso';
+import { structureName } from './theatre/view';
 
 /** How far marks reach, in tiles. */
 const REACH = { enemy: 16, friend: 9 } as const;
@@ -105,7 +106,7 @@ export class UnitMarks {
       ctx.globalAlpha = this.covered(x, eyes.heightAt(x, z) + eyes.roofOf(s.typeId) * 0.9, z, s) ? 0.5 : 0.95;
       triangle(ctx, sx, sy, 8, HOSTILE);
       line(ctx, HOSTILE, 2, () => corners(ctx, sx, sy - 6, 14));
-      text(ctx, (sim.getStructureDef(s)?.name ?? s.typeId).toUpperCase(), sx, sy - 34, HOSTILE, 17);
+      text(ctx, (structureName(sim, s) ?? s.typeId).toUpperCase(), sx, sy - 34, HOSTILE, 17);
     }
     ctx.globalAlpha = 1;
     if (this.shown.size > 200) this.shown.clear();

@@ -4,7 +4,6 @@
  */
 
 import { Group } from 'three';
-import type { PlayableCountryId } from '@/config/countries';
 import type { Quality } from '../contract';
 import { Shape, kitsOf } from './batch';
 import { Scars, type Relief } from './damage';
@@ -12,7 +11,7 @@ import type { StructureTypeId } from './kinds';
 import { SHADE_SIZE } from './kit';
 import type { SharedUniforms } from './material';
 import { MODEL_IDS, modelOf, type StructureModel } from './models';
-import { BATTERY_MODELS, hasBattery, type BatteryNation } from './modelsBattery';
+import { ownModel, partsOf, type OwnId } from './modelsBattery';
 import { styleTexture } from './nations';
 import { Parting } from './sight';
 import { SurfaceTextures } from './textures';
@@ -30,13 +29,13 @@ export class Stock {
   readonly shared: SharedUniforms;
   /** In the order of MODEL_IDS, which is also that of their layers in the contact shade. */
   readonly models: Model[] = [];
-  /** The nations' own missile batteries, for those in the match whose own weapons are switched on; their layers come next. */
-  readonly batteries = new Map<BatteryNation, Model>();
+  /** What nations in the match build otherwise; their layers come next. */
+  readonly batteries = new Map<OwnId, Model>();
 
-  /** `natives`: the nations in the match whose own weapons are switched on. */
+  /** `own`: what nations in the match build otherwise. */
   constructor(
     quality: Quality,
-    readonly natives: readonly PlayableCountryId[] = [],
+    readonly own: readonly OwnId[] = [],
   ) {
     this.textures = new SurfaceTextures(quality === 'low' ? 2 : 8);
     this.shared = {
@@ -57,9 +56,16 @@ export class Stock {
     this.models.push(this.make(modelOf(id), this.models.length));
   }
 
-  /** The own battery of a nation, if it has one; after every type of MODEL_IDS. */
-  addBattery(nation: PlayableCountryId): void {
-    if (hasBattery(nation)) this.batteries.set(nation, this.make({ ...modelOf('missile_emplacement'), build: BATTERY_MODELS[nation].build }, MODEL_IDS.length + this.batteries.size));
+  /** A nation's own model of a type; after every type of MODEL_IDS. */
+  addBattery(id: OwnId): void {
+    const [type, nation] = partsOf(id);
+    const own = ownModel(type, nation);
+    if (own) this.batteries.set(id, this.make({ ...modelOf(type), build: own.build }, MODEL_IDS.length + this.batteries.size));
+  }
+
+  /** A nation with a battery of its own on a base has a launch site of its own too. */
+  get ownSites(): boolean {
+    return this.own.some((id) => partsOf(id)[0] === 'missile_emplacement');
   }
 
   private make(model: StructureModel, layer: number): Model {
@@ -69,10 +75,10 @@ export class Stock {
   }
 
   /** Every type at once. */
-  static full(quality: Quality, natives: readonly PlayableCountryId[] = []): Stock {
-    const stock = new Stock(quality, natives);
+  static full(quality: Quality, own: readonly OwnId[] = []): Stock {
+    const stock = new Stock(quality, own);
     for (const id of MODEL_IDS) stock.add(id);
-    for (const nation of natives) stock.addBattery(nation);
+    for (const id of own) stock.addBattery(id);
     return stock;
   }
 }

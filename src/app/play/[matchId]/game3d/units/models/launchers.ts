@@ -205,3 +205,101 @@ export const droneLauncher: UnitModel = {
     aerial(k, [2.6, 2.73, -1.1], 2.3);
   },
 };
+
+/** United States, Typhon: a tractor that pulls a shipping container, and four missiles in it. */
+export const typhonLauncher: UnitModel = {
+  ...TRUCK,
+  scale: 0.092,
+  trunnion: [-3, 2.6, 0],
+  eye: [5.3, 2.75, -0.6],
+  stance: [3.6, 1.1],
+  radius: 6.8,
+  build(k) {
+    chassis(k, 6.0, -5.7, [4.8, 2.7, 1.6, -3.1, -4.15, -5.2], 0.62, 1.2, 1);
+    k.outside(() => {
+      cab(k, 6.5, 1.18, 2.0, 1.4, 1.7);
+      hatch(k.paint('camo'), 5.1, 2.87, 0.55, 0.3, 0);
+    });
+    truckCab(k, typhonLauncher.eye, typhonLauncher.scale, { right: 1.85 });
+    // Behind the cab: tanks, a spare wheel's rack and the plate the trailer hangs on.
+    k.mid(() => {
+      k.both((s) => k.paint('base').cyl(0.3, 1.3, 'x', 18, [3.9, 1.0, s * 1.0]));
+      k.paint('gun').box(1.6, 0.14, 1.5, 0.02, [2.4, 1.42, 0]);
+      k.paint('rust').cyl(0.09, 1.3, 'y', 12, [4.42, 2.3, 1.05]);
+    });
+    jacks(k, [0.1, -2.1]);
+    k.paint('base').box(8.6, 0.24, 2.0, 0.03, [-1.4, 1.56, 0]);
+    // The container: ribbed walls, posts at its corners, the lids of four cells in its rear.
+    const [front, back, floor, top, half] = [2.8, -5.8, 1.68, 3.9, 1.18];
+    k.paint('camo').box(front - back, top - floor, half * 2, 0.03, [(front + back) / 2, (top + floor) / 2, 0]);
+    k.mid(() => {
+      for (const x of [front, back]) k.both((s) => k.paint('camo').box(0.16, top - floor + 0.06, 0.16, 0.02, [x, (top + floor) / 2, s * half]));
+      k.both((s) => {
+        for (let i = 0; i < 15; i++) k.paint('camo').box(0.24, top - floor - 0.35, 0.07, 0.015, [back + 0.55 + i * 0.52, (top + floor) / 2, s * (half + 0.02)]);
+        k.paint('gun').box(front - back, 0.1, 0.05, 0.01, [(front + back) / 2, top - 0.03, s * half]);
+      });
+      // The roof opens along its middle, on hinges down both sides.
+      k.paint('gun').box(front - back - 0.6, 0.02, 0.06, 0, [(front + back) / 2, top + 0.005, 0]);
+      for (let i = 0; i < 5; i++) k.both((s) => k.paint('gun').box(0.3, 0.07, 0.14, 0.02, [back + 1.2 + i * 1.55, top + 0.02, s * (half - 0.12)]));
+      for (const y of [-0.5, 0.5])
+        k.both((s) => {
+          k.paint('gun').box(0.05, 0.92, 0.98, 0.02, [back - 0.03, (top + floor) / 2 + y, s * 0.55]);
+          k.paint('white').box(0.05, 0.78, 0.84, 0.03, [back - 0.06, (top + floor) / 2 + y, s * 0.55]);
+        });
+    });
+    k.paint('team').box(1.1, 0.014, half * 2 - 0.1, 0, [1.2, top + 0.014, 0]);
+    k.both((s) => k.paint('team').box(1.0, 0.4, 0.012, 0, [-1.95, 3.3, s * (half + 0.062)]));
+    k.outside(() => k.paint('team').box(0.75, 0.012, 1.7, 0, [5.0, 2.887, 0]));
+    k.both((s) => tailLamp(k, [-5.72, 1.5, s * 0.8]));
+    k.outside(() => beacon(k, [5.75, 2.88, 0.9], 1.6));
+    aerial(k, [4.6, 2.88, -1.15], 2.4);
+  },
+};
+
+/** United States, LUCAS: two darts on open ramps over a flat bed, and the crates of the next ones. */
+export const lucasLauncher: UnitModel = {
+  ...TRUCK,
+  scale: 0.108,
+  trunnion: [-3, 2.3, 0],
+  eye: [3.1, 2.65, -0.55],
+  boom: [2.0, 0.85],
+  stance: [2.9, 1.05],
+  radius: 5.0,
+  look: { blotch: 1.0, panel: 1.4, panelStrength: 0.35, dust: 1.35 },
+  build(k) {
+    chassis(k, 3.8, -4.3, [2.85, -1.75, -3.2], 0.62, 1.16, 1);
+    k.outside(() => {
+      cab(k, 4.2, 1.12, 1.75, 1.34, 1.6);
+      hatch(k.paint('camo'), 3.1, 2.72, 0.5, 0.29, 0);
+    });
+    truckCab(k, lucasLauncher.eye, lucasLauncher.scale);
+    k.paint('camo').box(6.7, 0.3, 2.3, 0.04, [-0.95, 1.4, 0]);
+    skirts(k, -4.2, -0.9, 1.5, 1.16);
+    // Crates of folded ones between cab and ramps.
+    for (const [y, z] of [[1.9, -0.58], [1.9, 0.58], [2.58, 0]] as const) {
+      k.paint('base').box(1.3, 0.64, 1.08, 0.03, [1.45, y, z]);
+      k.mid(() => {
+        for (const x of [-0.45, 0.45]) k.paint('gun').box(0.08, 0.68, 1.12, 0.01, [1.45 + x, y, z]);
+      });
+    }
+    // One ramp behind the other, both noses up and forward.
+    for (const x of [-0.75, -3.0]) {
+      k.at([x, 2.35, 0], () => {
+        k.both((s) => k.paint('steel').box(2.5, 0.12, 0.1, 0.02, [0, 0, s * 0.24]));
+        k.mid(() => {
+          for (const t of [-1.0, 0, 1.0]) k.paint('steel').box(0.08, 0.08, 0.58, 0.01, [t, -0.02, 0]);
+        });
+        deltaDrone(k, [0.05, 0.24, 0], 2.5);
+      }, 0, 0, 0.36);
+      k.both((s) => {
+        k.paint('base').bar([[x + 0.75, 1.5, s * 0.3], [x + 0.85, 2.64, s * 0.24]], 0.06, 6);
+        k.paint('base').bar([[x - 0.8, 1.5, s * 0.3], [x - 0.8, 2.07, s * 0.24]], 0.06, 6);
+      });
+    }
+    k.both((s) => k.paint('team').box(1.6, 0.22, 0.012, 0, [-1.5, 1.42, s * 1.157]));
+    k.both((s) => tailLamp(k, [-4.32, 1.35, s * 0.85]));
+    k.outside(() => k.paint('team').box(0.7, 0.012, 1.8, 0, [3.0, 2.727, 0]));
+    k.outside(() => beacon(k, [3.65, 2.73, 0.85], 1.6));
+    aerial(k, [2.6, 2.73, -1.1], 2.3);
+  },
+};

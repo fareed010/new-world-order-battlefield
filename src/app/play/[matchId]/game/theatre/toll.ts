@@ -8,7 +8,7 @@ import type { Entity } from '@/engine';
 import { willOf } from '@/engine/theatre/aims';
 import type { TheatreNews } from '@/engine/theatre/news';
 import type { TilePos } from '@/shared/types';
-import { FLIGHT_WORDS, middleOf, nameOf, placeWords, siteAt, type Crisis } from './view';
+import { flightWords, middleOf, nameOf, placeWords, siteAt, type Crisis } from './view';
 
 /** One thing that was lost; `points` of WILL_START. */
 export interface Loss {
@@ -111,7 +111,7 @@ export class WillToll {
     const cost = (cause: WillCause) => now[WILL_CAUSES.indexOf(cause)] - (before[WILL_CAUSES.indexOf(cause)] ?? 0);
     const gone = [...stood].filter(([id]) => !this.stood.has(id)).map(([, s]) => s);
     const field: Loss[] = gone.filter((s) => !s.base).map((s) => ({ name: s.name, fate: 'lost', n: 1, points: s.worth, at: s.at }));
-    for (const n of news) if (n.side === c.side && n.id && n.id in FLIGHTS) field.push({ name: FLIGHT_WORDS[n.id as FlightKind][0], fate: 'lost', n: n.n ?? 1, points: (n.n ?? 1) * (n.id === 'raid_helo' ? WILL.raidHelo : WILL.aircraft), at: n.x === undefined || n.y === undefined ? null : { x: n.x, y: n.y } });
+    for (const n of news) if (n.side === c.side && n.id && n.id in FLIGHTS) field.push({ name: flightWords(c, n.id as FlightKind, 1), fate: 'lost', n: n.n ?? 1, points: (n.n ?? 1) * (n.id === 'raid_helo' ? WILL.raidHelo : WILL.aircraft), at: n.x === undefined || n.y === undefined ? null : { x: n.x, y: n.y } });
     if (carrier && this.tenths < tenths) field.push({ name: nameOf(c, carrier), fate: 'hit', n: 1, points: (tenths - this.tenths) * WILL.carrierTenth, at: middleOf(carrier) });
     const bases: Loss[] = gone.filter((s) => s.base).map((s) => ({ name: s.name, fate: 'lost', n: 1, points: s.worth, at: s.at }));
     for (const [id, s] of this.stood) if (s.shutUntil !== undefined && stood.has(id) && stood.get(id)!.shutUntil !== s.shutUntil) bases.push({ name: s.name, fate: 'sabotaged', n: 1, points: WILL.sabotaged, at: s.at });

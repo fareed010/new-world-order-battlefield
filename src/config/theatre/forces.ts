@@ -1,8 +1,9 @@
-/** Units and structures of World Crisis (docs/theatre-design.md, section 8): the same for both sides. */
+/** Units and structures of World Crisis (docs/theatre-design.md, section 8): the same for both sides but for their names (./arms.ts). */
 import type { CountryId, StructureTypeId, UnitTypeId } from '@/shared/types';
 import { commonUnits, getCountryTechTree, type CountryTechTree, type ResolvedUnit } from '../countries';
 import type { BaseStructureId, StructureDefinition } from '../structures';
 import type { BaseUnitId, UnitDefinition } from '../units';
+import { THEATRE_ARMS } from './arms';
 import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_GROUND, CHAIR_NAVY } from './chairs';
 import type { TheatreStructureId, TheatreUnitId } from './types';
 
@@ -133,7 +134,7 @@ export const MODEL_FALLBACK: Readonly<Record<TheatreUnitId, BaseUnitId> & Record
 
 const cache = new Map<CountryId, CountryTechTree>();
 
-/** The tree of a side: no national bonus, no support powers, no prerequisites. Frozen and cached. */
+/** The tree of a side: its own names, no national bonus, no support powers, no prerequisites. Frozen and cached. */
 export function theatreTechTree(countryId: CountryId): CountryTechTree {
   const known = cache.get(countryId);
   if (known) return known;
@@ -143,6 +144,10 @@ export function theatreTechTree(countryId: CountryId): CountryTechTree {
   for (const id of Object.keys(plain)) units[id] = { ...plain[id], prerequisites: [], duty: id === 'attack_helicopter' ? CHAIR_AIR : CHAIR_GROUND };
   units.attack_helicopter = { ...units.attack_helicopter, cost: 1000, buildTimeTicks: 320 };
   for (const [id, u] of Object.entries(THEATRE_UNITS)) units[id] = { ...u, exclusive: false, replaces: null, appliedModifiers: [] };
+  const own = THEATRE_ARMS[countryId];
+  for (const [id, n] of Object.entries(own?.units ?? {})) if (own && n) units[id] = { ...units[id], name: n.name, native: { nation: own.nation, ...(n.as && { as: n.as }) } };
+  const structures: Record<StructureTypeId, StructureDefinition> = { ...THEATRE_STRUCTURES };
+  for (const [id, { name }] of Object.entries(own?.structures ?? {})) structures[id] = Object.freeze({ ...structures[id], name });
   const unitIds = Object.keys(units).sort();
   const tree: CountryTechTree = {
     countryId: usual.countryId,
@@ -150,8 +155,8 @@ export function theatreTechTree(countryId: CountryId): CountryTechTree {
     economy: usual.economy,
     units: Object.fromEntries(unitIds.map((id) => [id, Object.freeze(units[id])])),
     unitIds,
-    structures: THEATRE_STRUCTURES,
-    structureIds: Object.keys(THEATRE_STRUCTURES).sort(),
+    structures: Object.freeze(structures),
+    structureIds: Object.keys(structures).sort(),
     superweapon: usual.superweapon,
     supportPowers: [],
     startingUnits: [],

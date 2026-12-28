@@ -141,7 +141,7 @@ function checkPlayerGuide(): void {
     );
     const lead = nationWords(id);
     if (lead && !rows(t, c.name).some((r) => [lead.strong, lead.weak, lead.first, lead.plan].every((words) => r.includes(words)))) problem(`${doc}: "How to play each nation" must say of ${c.name} what src/config/leadUnits.ts says`);
-    for (const u of Object.values(playedTree(id).units)) if (u.native && !u.exclusive) need(doc, t, `${u.name} (${u.native.trait.toLowerCase()})`, `${id}: table of its own weapons (src/config/arsenal)`);
+    for (const u of Object.values(playedTree(id).units)) if (u.native?.trait && !u.exclusive) need(doc, t, `${u.name} (${u.native.trait.toLowerCase()})`, `${id}: table of its own weapons (src/config/arsenal)`);
     need(doc, t, playedTree(id).structures.missile_emplacement.name, `${id}: its missile battery`);
   }
   for (const g of [...Object.values(PARTNER_GRANTS), DOMESTIC_GRANT]) if (g) need(doc, t, g.name, 'partner grant');

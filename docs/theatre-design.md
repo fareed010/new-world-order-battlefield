@@ -258,6 +258,9 @@ Payout: `SET_BUDGET { shares }`, **six** integers 0..100 whose sum is at most 10
 
 `theatreTechTree(countryId, theatre)` returns a `CountryTechTree` with the same units and structures for both sides (no national bonuses in this mode), `supportPowers: []`, and no prerequisites. Reused units have the stats of `BASE_UNITS` after `LONG_GUNS` and `ARMY_MODIFIERS`.
 
+Each side reads the names of its own weapons and sees and hears its own machines. They are in `src/config/theatre/arms.ts` (a type, a short name for the card, and the slot of `src/app/arsenal` it looks and sounds like) and nothing else: no number, and no claim. `theatreTechTree` puts them on as the last step.
+They are not in `src/config/theatre/index.ts`, so a name never changes the content hash. What a neighbour lends keeps its plain name and model (`isLent`). A side has its own numbers for a weapon only once they are in `forces.ts`; until then no card may say that it is better (`src/app/arsenal/__checks__/crisisArms.ts`), and a gun whose common numbers are of another kind is not drawn or heard as the nation's (`gunOf` in `src/app/arsenal/index.ts`).
+
 | Unit | Duty | Built at | Cost | Ticks | HP / armour | Speed | Sight | Weapon and launch load |
 |---|---|---|---|---|---|---|---|---|
 | rifleman, rocket_trooper, recon_buggy, light_tank, heavy_tank, artillery | GROUND | army_base, forward_base, and an air_base in a state | as today | as today | as today | | | as today |

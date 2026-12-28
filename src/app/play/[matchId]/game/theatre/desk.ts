@@ -27,7 +27,7 @@ import { planAttack } from './preview';
 import { pressAnswer } from './pressAnswer';
 import type { TheatreOrder } from '@/engine/theatre/Theatre';
 import { placeOf, type StepPlace } from './stepPlace';
-import { cabinetOf, chairTitle, countOf, crisisFor, distance, heldChairs, middleOf, money, nameOf, placeName, purseOf, ready, refusal, requestName, secondsOf, whoHolds, foeWords, withThe, type Crisis, chairOf } from './view';
+import { cabinetOf, chairTitle, countOf, crisisFor, distance, heldChairs, middleOf, money, nameOf, placeName, purseOf, ready, refusal, requestName, secondsOf, whoHolds, foeWords, withThe, type Crisis, chairOf, unitWords } from './view';
 import { ASK_WORDS, aimWords } from './words';
 import { aimNow } from './aimNow';
 import { ATTACKS, HostWatch, StrikeWatch, type BestStrike, type Report } from './strikes';
@@ -62,6 +62,8 @@ export interface DeskHost {
 export interface CardHud {
   id: string;
   label: string;
+  /** The side's own weapon behind it, in few letters. */
+  name: string | null;
   picture: string;
   cost: string | null;
   line: string;
@@ -320,7 +322,7 @@ export class CrisisDesk {
     const lead = sent ?? (his ? undefined : own.filter((f) => f.phase === 'out').sort((a, b) => a.legEnd - b.legEnd || a.id - b.id)[0]);
     if (!lead) return null;
     const flights = own.filter((f) => (f.phase === lead.phase || sent) && f.kind === lead.kind && f.target.x === lead.target.x && f.target.y === lead.target.y);
-    return { at: lead.target, flights, what: `${countOf(flights.reduce((n, f) => n + f.count, 0), lead.kind)} to ${this.goalOf(c, lead)}` };
+    return { at: lead.target, flights, what: `${countOf(c, flights.reduce((n, f) => n + f.count, 0), lead.kind)} to ${this.goalOf(c, lead)}` };
   }
 
   /** An attack he has just ordered that the match has not taken up yet. */
@@ -787,13 +789,13 @@ export class CrisisDesk {
     const aimed = this.tapped !== null && this.orderFor(c, this.tapped) !== null;
     const lines = at ? card.aim.about(c, at, this.armed.count, this.armed.withId) : [];
     return {
-      label: flight ? countOf(plan?.count ?? this.armed.count, flight) : card.label,
+      label: flight ? countOf(c, plan?.count ?? this.armed.count, flight) : card.label,
       ask: card.aim.ask,
       // A finger has chosen this place, a mouse only rests there: only the first can be a mistake.
       lines: this.tapped && !aimed ? lines.map((l) => ({ ...l, bad: true })) : lines,
       count: flight ? (plan?.count ?? this.armed.count) : null,
       most: plan?.most ?? 24,
-      withOne: other ? { text: `Arrive with the ${countOf(other.count, other.kind)}`, on: this.armed.withId === other.id } : null,
+      withOne: other ? { text: `Arrive with the ${countOf(c, other.count, other.kind)}`, on: this.armed.withId === other.id } : null,
       aimed,
     };
   }
@@ -806,7 +808,7 @@ export class CrisisDesk {
     const foe = c.foes.find((e) => e.id === f.targetId);
     if (foe) this.goals.set(foe.id, foeWords(c, foe));
     const own = foe ? undefined : c.own.find((e) => e.id === f.targetId);
-    if (own) return own.kind === 'unit' ? `our ${nameOf(c, own).toLowerCase()}` : withThe(nameOf(c, own));
+    if (own) return own.kind === 'unit' ? `our ${unitWords(c, own)}` : withThe(nameOf(c, own));
     return this.goals.get(f.targetId) ?? withThe(placeName(c, f.target));
   }
 
@@ -836,7 +838,7 @@ export class CrisisDesk {
     const first = mine.map((s) => list.find((g) => soon(g, true) && g.ids.some((id) => s.flights.has(id)))).find((g) => g) ?? list[0];
     return (first ? [first, ...list.filter((g) => g !== first)] : [])
       .slice(0, most)
-      .map((g, i) => ({ watch: own && i === 0 && soon(g, his(g)) && (!mine.length || his(g)), id: g.id, what: countOf(g.count, g.kind), place: g.goal, seconds: secondsOf(g.end - tick), at: g.at }));
+      .map((g, i) => ({ watch: own && i === 0 && soon(g, his(g)) && (!mine.length || his(g)), id: g.id, what: countOf(c, g.count, g.kind, own ? c.side : 1 - c.side), place: g.goal, seconds: secondsOf(g.end - tick), at: g.at }));
   }
 
   /** Strikes and marches under way: two lines, one of them for the troops while there are any. */
@@ -905,7 +907,8 @@ export class CrisisDesk {
       treasury: this.chair === CHAIR_FINANCE ? null : money(view.treasury),
       cards: (CHAIR_DECKS[this.chair] ?? []).map((card) => {
         const price = priceOf(c, card);
-        return { id: card.id, label: card.label, picture: card.picture, cost: price === null ? null : money(price), line: card.line(c), off: card.off(c) !== null, armed: this.armed?.id === card.id, next: next?.card === card.id };
+        const own = card.own?.(c) ?? null;
+        return { id: card.id, label: card.label, name: own?.short ?? null, picture: own?.icon ?? card.picture, cost: price === null ? null : money(price), line: card.line(c), off: card.off(c) !== null, armed: this.armed?.id === card.id, next: next?.card === card.id };
       }),
       next: next && { text: next.text, wait: next.wait === true, look: next.wait === true && (next.act.do === 'look' || (next.act.do === 'panel' && next.act.panel !== this.panel)) },
       answer: this.answer && now - this.answer.bornMs < ANSWER_MS ? this.answer.text : null,

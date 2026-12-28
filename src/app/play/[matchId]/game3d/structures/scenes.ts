@@ -131,6 +131,14 @@ export function crisis(_ctx: ModuleContext, inner: StructureVisuals): StructureV
   return new Showcase(inner, (owners) => THEATRE_STRUCTURE_IDS.map((typeId, i) => exhibit(i + 1, typeId, i % 5, Math.floor(i / 5), owners[i % 2])));
 }
 
+/** The three sizes of battery of World Crisis, side by side as each side has them. */
+export function crisisBatteries(_ctx: ModuleContext, inner: StructureVisuals): StructureVisuals {
+  const nations = ['usa', 'iran'] as const;
+  const shown = new Map(nations.map((id) => [`nation-${id}`, id as string]));
+  const players = new Map(nations.map((id) => [`nation-${id}`, { countryId: id, lowPower: false, techTree: treeOf(id, id) }]));
+  return new Showcase(inner, () => nations.flatMap((id, row) => (['sam_long', 'sam_medium', 'sam_point'] as const).map((typeId, i) => exhibit(row * 10 + i + 1, typeId, i, row, `nation-${id}`))), undefined, shown, { findPlayer: (id: string) => players.get(id) } as unknown as Partial<Frame['sim']>);
+}
+
 export function stages(_ctx: ModuleContext, inner: StructureVisuals): StructureVisuals {
   return new Showcase(inner, (owners) => STAGE_TYPES.flatMap((typeId, row) => STAGES.map(([progress, hp], i) => exhibit(row * 10 + i + 1, typeId, i, row, owners[row % owners.length], progress, hp))));
 }

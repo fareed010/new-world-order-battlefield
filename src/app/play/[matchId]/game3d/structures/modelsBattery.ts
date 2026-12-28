@@ -5,7 +5,7 @@
  */
 
 import type { PlayableCountryId } from '@/config/countries';
-import type { Aim } from './kinds';
+import type { Aim, StructureTypeId } from './kinds';
 import type { Kit, P3, Surface } from './kit';
 import type { Spotlight } from './threat';
 import { flagSmall } from './modelsField';
@@ -313,6 +313,116 @@ function khordad(k: Kit): void {
   k.fire([0, Y + 0.25, 0], 0.26);
 }
 
+// ---------------------------------------------------------------------------
+// World Crisis: what its three sizes have beyond those (config/theatre/arms.ts)
+// ---------------------------------------------------------------------------
+
+/** The Patriot of a whole region: with the mast that ties it to the others. */
+function patriotLong(k: Kit): void {
+  patriot(k);
+  if (k.level === 3) k.box(0.8, Y, -0.24, 0.14, 0.96, 0.14, P.galvanised);
+  else lattice(k, 0.8, Y, -0.24, 0.96, 0.14, 0.07, k.level > 1 ? 2 : 4, P.galvanised, 0.012);
+  for (const y of [0.74, 0.86]) k.box(0.8, Y + y, -0.24, 0.05, 0.08, 0.22, P.pale, { bottom: true });
+}
+
+const BAVAR_LIGHT: Spotlight = { x: 0.62, y: Y + 0.36, z: -0.2, lamp: 0.56 };
+/** Four square boxes upright on a long sand lorry, a flat radar on a second one, and a tall mast beside them. */
+function bavar373(k: Kit): void {
+  plot(k, P.gravel);
+  line(k, 0, -0.2, 1.7, 0.5, P.asphalt);
+  bank(k, [-0.86, -0.64], [-0.86, 0.36], 0.24, P.sand);
+  bank(k, [-0.7, -0.84], [0.4, -0.84], 0.24, P.sand);
+  k.at(0.06, 0, -0.2, 0, () => {
+    lorry(k, 1.36, 0.34, [0.48, 0.3, -0.28, -0.44, -0.58], P.sand);
+    for (const x of [-0.08, -0.66]) feet(k, x, 0.26);
+    k.box(0.24, BED, 0, 0.26, 0.15, 0.3, P.sand, { bevel: 0.015 });
+  });
+  light(k, BAVAR_LIGHT, Y + 0.24);
+  const [px, pz, high] = [-0.4, -0.2, 0.9];
+  k.gunPart = k.moving('gun', [px, BED, pz], [0, px, pz], () => {
+    for (const [x, z] of grid([px - 0.1, px + 0.1], [pz - 0.1, pz + 0.1])) {
+      k.box(x, BED - 0.004, z, 0.185, high, 0.185, P.sand, { bevel: 0.012 });
+      k.box(x, BED + high - 0.006, z, 0.15, 0.014, 0.15, P.white);
+      k.detail(() => {
+        for (const f of [0.14, 0.5, 0.86]) k.box(x, BED + high * f, z, 0.194, 0.022, 0.194, P.dark, { bottom: true });
+      });
+      k.muzzle([x, BED + high + 0.03, z]);
+    }
+    k.box(px, BED + 0.64, pz, 0.4, 0.05, 0.4, P.team, { bottom: true });
+  });
+  k.at(-0.12, 0, 0.44, 0, () => {
+    lorry(k, 0.9, 0.26, [0.3, -0.14, -0.32], P.sand);
+    k.box(-0.18, BED, 0, 0.26, 0.09, 0.22, P.sand, { bevel: 0.012 });
+    k.at(-0.1, BED + 0.085, 0, 0, () => face(k, 0.42, 0.36, 0.28, P.sand));
+  });
+  lattice(k, 0.7, Y, 0.3, 0.86, 0.16, 0.1, k.level > 1 ? 2 : 4, P.galvanised, 0.014);
+  k.moving('spin', [0.7, 0, 0.3], [1, 1.1], () => {
+    k.box(0.7, Y + 0.86, 0.3, 0.06, 0.12, 0.4, P.sand, { bevel: 0.012, bottom: true });
+    k.box(0.733, Y + 0.875, 0.3, 0.008, 0.09, 0.36, P.dark, { bottom: true });
+  });
+  k.fire([px, Y + 0.45, pz], 0.24);
+}
+
+const STOUT_LIGHT: Spotlight = { x: -0.09, y: Y + 0.37, z: 0, lamp: -0.15 };
+/** A small armoured hull dug in up to its wheels: a gun on one side of the turret, four missiles in a box on the other. */
+function stoutPost(k: Kit): void {
+  pad(k, 1, 1, P.gravel);
+  bank(k, [0.38, -0.36], [0.38, 0.36], 0.11, P.bag);
+  k.box(-0.03, Y + 0.05, 0, 0.62, 0.1, 0.27, P.olive, { bevel: 0.025 });
+  if (k.level < 3)
+    for (const x of [-0.24, -0.09, 0.06, 0.2]) for (const s of [-1, 1]) k.bar([x, Y + 0.045, s * 0.12], [x, Y + 0.045, s * 0.165], 0.045, P.black, 10);
+  k.moving('yaw', [-0.05, 0, 0], [], () => {
+    k.cylinder(-0.05, Y + 0.148, 0, 0.12, 0.02, P.dark, 14);
+    k.box(-0.05, Y + 0.166, 0, 0.24, 0.1, 0.17, P.olive, { bevel: 0.02 });
+    k.box(-0.05, Y + 0.264, 0, 0.1, 0.004, 0.14, P.team);
+    light(k, STOUT_LIGHT, Y + 0.25);
+  });
+  const y = Y + 0.225;
+  k.gunPart = k.moving('gun', [-0.04, y, 0], [1, -0.05, 0], () => {
+    k.bar([-0.04, y, -0.16], [-0.04, y, 0.13], 0.018, P.dark, 8);
+    k.bar([0.04, y, 0.105], [0.33, y, 0.105], 0.011, P.black, 8);
+    k.box(-0.02, y - 0.03, 0.105, 0.16, 0.06, 0.05, P.dark, { bottom: true });
+    k.box(0, y - 0.05, -0.15, 0.24, 0.115, 0.1, P.olive, { bevel: 0.008, bottom: true });
+    for (const h of [-0.02, 0.035]) for (const z of [-0.173, -0.127]) k.bar([0.118, y + h, z], [0.123, y + h, z], 0.018, P.white, 8, 0.001);
+    k.muzzle([0.34, y, 0.105]);
+    k.muzzle([0.135, y + 0.008, -0.15]);
+  });
+  flagSmall(k, -0.4, -0.36);
+  k.fire([-0.05, Y + 0.12, 0], 0.18);
+}
+
+const MAJID_LIGHT: Spotlight = { x: -0.24, y: Y + 0.42, z: 0, lamp: -0.28 };
+/** An open sand-coloured lorry with two banks of four small tubes on its bed and an eye on a mast between them; it has no gun. */
+function majidPost(k: Kit): void {
+  pad(k, 1, 1, P.gravel);
+  bank(k, [-0.4, -0.34], [0.3, -0.4], 0.12, P.sand);
+  bank(k, [-0.3, 0.4], [0.36, 0.36], 0.12, P.sand);
+  k.at(0.02, 0, 0, 0, () => lorry(k, 0.74, 0.25, [0.25, -0.22], P.sand));
+  const [x0, y] = [-0.12, BED + 0.17];
+  k.moving('yaw', [x0, 0, 0], [], () => {
+    k.cylinder(x0, BED - 0.004, 0, 0.1, 0.035, P.dark, 14);
+    k.box(x0, BED + 0.03, 0, 0.1, 0.2, 0.09, P.sand, { bevel: 0.012 });
+    k.box(x0 + 0.03, BED + 0.225, 0, 0.1, 0.07, 0.08, P.dark, { bevel: 0.01 });
+    light(k, MAJID_LIGHT, BED + 0.1);
+    k.box(x0 - 0.1, BED + 0.07, 0, 0.14, 0.03, 0.05, P.sand);
+  });
+  k.gunPart = k.moving('gun', [x0, y, 0], [1, x0, 0], () => {
+    k.bar([x0, y, -0.17], [x0, y, 0.17], 0.018, P.dark, 8);
+    for (const s of [-1, 1]) {
+      for (const h of [-0.028, 0.028])
+        for (const z of [0.1, 0.156]) {
+          k.bar([x0 - 0.2, y + h, s * z], [x0 + 0.24, y + h, s * z], 0.026, P.olive, k.level ? 6 : 10);
+          k.bar([x0 + 0.24, y + h, s * z], [x0 + 0.245, y + h, s * z], 0.021, P.white, 8, 0.001);
+          k.muzzle([x0 + 0.26, y + h, s * z]);
+        }
+      k.box(x0 + 0.02, y + 0.055, s * 0.128, 0.1, 0.006, 0.11, P.team);
+    }
+  });
+  crates(k, 0.36, 0.1, 0.3);
+  flagSmall(k, -0.42, 0.2);
+  k.fire([-0.05, Y + 0.15, 0], 0.18);
+}
+
 /** By the nation whose own weapons they are; the Missile Emplacement stands for everybody else. */
 export const BATTERY_MODELS = {
   usa: { build: patriot, aim: turning(0.66), light: PATRIOT_LIGHT },
@@ -324,3 +434,22 @@ export const BATTERY_MODELS = {
 export type BatteryNation = keyof typeof BATTERY_MODELS;
 export const BATTERY_NATIONS = Object.keys(BATTERY_MODELS) as BatteryNation[];
 export const hasBattery = (nation: string | null | undefined): nation is BatteryNation => !!nation && Object.hasOwn(BATTERY_MODELS, nation);
+
+/**
+ * What a nation builds in the place of a type that all others have. World Crisis has three sizes of battery instead of the Missile
+ * Emplacement; its medium one is already the NASAMS, six boxes on a turntable, so that is what the USA and the neighbours have.
+ */
+const OWN_MODELS = {
+  missile_emplacement: BATTERY_MODELS,
+  sam_long: { usa: { ...BATTERY_MODELS.usa, build: patriotLong }, iran: { build: bavar373, aim: UPRIGHT, light: BAVAR_LIGHT } },
+  sam_medium: { iran: BATTERY_MODELS.iran },
+  sam_point: { usa: { build: stoutPost, aim: turning(0.12), light: STOUT_LIGHT }, iran: { build: majidPost, aim: turning(0.3), light: MAJID_LIGHT } },
+} as const satisfies Partial<Record<StructureTypeId, Readonly<Partial<Record<PlayableCountryId, Battery>>>>>;
+
+/** A type as one nation has it: `sam_long@iran`. */
+export type OwnId = `${StructureTypeId}@${PlayableCountryId}`;
+export const ownModel = (type: StructureTypeId, nation: string | null | undefined): Battery | null =>
+  (nation && (OWN_MODELS as Partial<Record<StructureTypeId, Partial<Record<string, Battery>>>>)[type]?.[nation]) || null;
+/** Every one there is. */
+export const OWN_IDS = Object.entries(OWN_MODELS).flatMap(([type, by]) => Object.keys(by).map((nation) => `${type}@${nation}` as OwnId));
+export const partsOf = (id: OwnId) => id.split('@') as [StructureTypeId, PlayableCountryId];

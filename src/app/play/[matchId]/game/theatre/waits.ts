@@ -105,7 +105,7 @@ export function blowComing(c: Crisis): Coming | null {
   const own = c.own.find((e) => e.id === f.targetId);
   const where = foe ? foeWords(c, foe) : withThe(own?.kind === 'structure' ? nameOf(c, own) : placeName(c, f.target));
   const seconds = secondsOf(f.legEnd - c.view.tick);
-  return { text: `${f.side === c.side ? '' : 'Theirs: '}${countOf(f.count, f.kind)} ${f.count === 1 ? 'reaches' : 'reach'} ${where} in ${seconds} s`, seconds, at: f.target };
+  return { text: `${f.side === c.side ? '' : 'Theirs: '}${countOf(c, f.count, f.kind, f.side)} ${f.count === 1 ? 'reaches' : 'reach'} ${where} in ${seconds} s`, seconds, at: f.target };
 }
 
 // --- the yards -------------------------------------------------------------------------------------

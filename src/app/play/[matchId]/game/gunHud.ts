@@ -14,6 +14,7 @@ import { SIDEWAYS_H, lowUpright, tacMapBox } from './tacMap';
 import type { Point } from './iso';
 import type { CoverSpot } from './seatWatch';
 import { turnBetween, type Pilot, type Vec3 } from './pilot';
+import { structureName } from './theatre/view';
 
 const HIT_MS = 260;
 const KILL_MS = 620;
@@ -302,7 +303,7 @@ function lockBox(inp: GunHudInput, maxW: number, maxH: number): void {
       ctx.lineTo(spot.x + dx * s * 0.45, spot.y + dy * s);
     }
   });
-  const name = (e.kind === 'structure' ? sim.getStructureDef(e)?.name : sim.getUnitDef(e)?.name) ?? e.typeId;
+  const name = (e.kind === 'structure' ? structureName(sim, e) : sim.getUnitDef(e)?.name) ?? e.typeId;
   text(ctx, locked ? `LOCK ${name.toUpperCase()}` : cover ? 'BLOCKED' : canHit ? 'TOO FAR' : 'NO LOCK', spot.x, spot.y + s + 16, color, 19);
 }
 
@@ -364,7 +365,7 @@ export function drawCrosshair(inp: GunHudInput, unit: Entity): void {
   else if (sighted.entity && !sighted.cover && sighted.hitPct < 100) text(ctx, `LONG SHOT · ${Math.round(sighted.hitPct)}% DAMAGE`, cx, cy + RING + 22, INK, 18);
   if (sighted.cover) {
     const wall = sighted.cover.structureId ? inp.sim.getEntity(sighted.cover.structureId) : undefined;
-    text(ctx, `BLOCKED BY ${(wall ? (inp.sim.getStructureDef(wall)?.name ?? 'a building') : sighted.coverIsHouse ? 'a house' : 'rock').toUpperCase()}`, cx, cy + RING + 22, WARN, 18);
+    text(ctx, `BLOCKED BY ${(wall ? (structureName(inp.sim, wall) ?? 'a building') : sighted.coverIsHouse ? 'a house' : 'rock').toUpperCase()}`, cx, cy + RING + 22, WARN, 18);
     // Where the shell would burst.
     if (inp.markAt(sighted.cover.x / SUBTILES_PER_TILE, sighted.cover.y / SUBTILES_PER_TILE, COVER_UP, spot)) {
       const [x, y] = [spot.x, spot.y];

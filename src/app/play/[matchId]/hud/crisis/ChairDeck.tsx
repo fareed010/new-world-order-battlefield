@@ -149,6 +149,8 @@ export default function ChairDeck({ crisis, desk, touch, narrow = false, aside =
     return () => seen.disconnect();
   }, [shown, chairs, onTall]);
   /** The line of a chosen weapon takes the place of the heading: together they are hardly taller than before, and the map under them stays in sight. */
+  /** A deck with weapons has a line more for their names, on all its cards: they stand in one row. A phone has no room to grow: there the lines move together. */
+  const named = crisis.cards.some((card) => card.name);
   const aiming = crisis.armed !== null && !narrow;
   if (crisis.gone)
     return (
@@ -196,14 +198,14 @@ export default function ChairDeck({ crisis, desk, touch, narrow = false, aside =
               aria-disabled={card.off || undefined}
               aria-pressed={card.armed}
               aria-keyshortcuts={String(i + 1)}
-              title={`${card.label}: ${card.line}`}
+              title={`${card.label}${card.name ? `, ${card.name}` : ''}: ${card.line}`}
               data-active={card.armed || undefined}
               data-next={card.next || undefined}
               data-poor={card.off || undefined}
               onClick={() => desk.press(card.id)}
-              className={`hud-card relative overflow-hidden ${narrow ? 'h-[62px] short:h-11' : 'h-[104px]'}`}
+              className={`hud-card relative overflow-hidden ${narrow ? `h-[62px] short:h-11 ${named ? '!py-[3px] short:!py-px' : ''}` : named ? 'h-[117px]' : 'h-[104px]'}`}
             >
-              <span className={`flex h-[18px] w-full shrink-0 items-center justify-between ${narrow ? 'short:hidden' : ''}`}>
+              <span className={`flex w-full shrink-0 items-center justify-between ${narrow && named ? 'h-3.5' : 'h-[18px]'} ${narrow ? 'short:hidden' : ''}`}>
                 <KeyCap k={String(i + 1)} />
                 {card.cost && (
                   <Figure size="s" className="ml-auto">
@@ -213,8 +215,9 @@ export default function ChairDeck({ crisis, desk, touch, narrow = false, aside =
               </span>
               <CrisisIcon id={card.picture} className={`mx-auto ${narrow ? 'hidden' : 'h-7 w-14'} ${card.off ? 'opacity-60' : ''}`} />
               <span className="mt-auto w-full min-w-0">
-                <HudLabel className="line-clamp-1 text-[16px] leading-[16px] tracking-[0.02em]">{card.label}</HudLabel>
-                <HudFact className={`mt-0.5 leading-[13px] ${narrow ? 'line-clamp-1' : 'line-clamp-2'}`}>{card.line}</HudFact>
+                <HudLabel className="line-clamp-1 text-[16px] leading-[16px] tracking-[0.02em] short:leading-[15px]">{card.label}</HudLabel>
+                {card.name && <HudFact className="line-clamp-1 leading-[13px] text-[var(--text)]">{card.name}</HudFact>}
+                <HudFact className={`leading-[13px] ${narrow && named ? '' : 'mt-0.5'} ${narrow ? 'line-clamp-1' : 'line-clamp-2'}`}>{card.line}</HudFact>
               </span>
             </button>
           ))}
