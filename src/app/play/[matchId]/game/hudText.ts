@@ -1,5 +1,6 @@
 /** Small pure HUD wording helpers (no React), shared by HUD components and their checks. */
 import { nationOfSeat, type AIDifficultyId, type MatchConfig, type PlayerId, type RemovedBy } from '@/shared/types';
+import type { SuperweaponDefinition } from '@/config/countries';
 import type { LeadUnit } from '@/config/leadUnits';
 import type { DamageClass, UnitDefinition } from '@/config/units';
 import { actsLike } from '@/config/weaponWords';
@@ -430,6 +431,14 @@ export function enemySuperweaponReadyText(holdUntilSeconds: number | null): stri
   const sec = holdUntilSeconds % 60;
   return `Expect a strike from ${m}:${String(sec).padStart(2, '0')}`;
 }
+
+/** What a hostile superweapon will do, for whoever has never seen it. */
+const SUPERWEAPON_DOES: Record<SuperweaponDefinition['kind'], string> = {
+  strike: 'One heavy blow on a small area',
+  damage_over_time: 'Wears down all in a wide area',
+  spawn: 'Lands infantry where they see',
+};
+export const superweaponDoes = (kind: SuperweaponDefinition['kind']): string => SUPERWEAPON_DOES[kind];
 
 /** HudSnapshot.lastAttackLostReason: 'mostly to Heavy Tank fire (14 lost) and Gun Turret fire (9 lost). <counter>'. */
 export function attackLostReason(killers: readonly AttackKiller[], counter: string): string | null {

@@ -150,6 +150,7 @@ import type { SquadOrder } from './squad';
 import { cardUsable, cursorCard, deckCards, deckTabOf, deckTabOfProducer, missingStructure, moveCursor, nextDeckTab, type DeckTab } from './buildDeck';
 import { DECK_PAD, PAD, curve, type DeckPadAct, type PadReader } from './gamepad';
 import { mapEventLine } from './mapEventText';
+import { named, nationCalled, whoIs } from './whoIs';
 import {
   dutiesOf,
   gateCommand,
@@ -170,7 +171,7 @@ import { structureDuty, unitDuty } from '@/config/roles';
 import { AI_DIFFICULTIES } from '@/config/ai';
 import { mcvDeploySpot, nearestOreTrip, nearestValidSpot, refinerySpot, structureSpot, type RefinerySpotOpts, type SpotLean } from '@/engine/placementHint';
 import { fightAt, fightNear, fightersOf, largestFight, ownFight, type Fighter } from './fightFrame';
-import { tellBothSides, compassName, losingFight, withArticle, ENEMY_ARMY_SEEN_SECONDS, LOW_INCOME_PER_MIN, mostlyInfantry, alertShown, attackReadyUnits, collapseAlerts, shownStrength, unitStrength, strengthOf, enemyWornBy, WORN_SECONDS, ORE_LOW_SECONDS, attackCounterText, attackLostReason, type AttackKiller, type AttackUnderway, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pingEdgeArrow, pluralUnit, queuedToastText, spaceAlertTarget, spreadQueue, stackAlerts } from './hudText';
+import { tellBothSides, compassName, losingFight, superweaponDoes, withArticle, ENEMY_ARMY_SEEN_SECONDS, LOW_INCOME_PER_MIN, mostlyInfantry, alertShown, attackReadyUnits, collapseAlerts, shownStrength, unitStrength, strengthOf, enemyWornBy, WORN_SECONDS, ORE_LOW_SECONDS, attackCounterText, attackLostReason, type AttackKiller, type AttackUnderway, attackWipedText, byBuildOrder, mergeCombatAlerts, byProducerOrder, byUnitCost, noArmyText, pingEdgeArrow, pluralUnit, queuedToastText, spaceAlertTarget, spreadQueue, stackAlerts } from './hudText';
 import {
   COMPLETE_FX_MS,
   INCOME_FX_MS,
@@ -451,7 +452,10 @@ export interface HudSnapshot {
     key: string;
     siteId: number | null;
     name: string;
+    /** The nation it belongs to (nationCalled). */
     country: string;
+    /** What it will do, in a few words. */
+    does: string;
     secondsLeft: number;
     ready: boolean;
     /**
@@ -1847,7 +1851,7 @@ export class GameController {
   }
 
   private nationName(id: PlayerId): string {
-    return this.sim.findPlayer(id)?.name ?? id;
+    return whoIs(named(this.sim.state.players), id);
   }
 
   proposeAlliance(to: PlayerId): boolean {
@@ -1877,7 +1881,7 @@ export class GameController {
   suggestToPresident(action: 'propose' | 'accept' | 'decline' | 'cancel' | 'veto' | 'leave', nationId?: PlayerId): boolean {
     if (!this.canSuggest()) return false;
     // The country, as the offer pin and the Players drawer name it.
-    const who = nationId ? (this.sim.findPlayer(nationId)?.techTree.country.name ?? nationId) : '';
+    const who = nationId ? nationCalled(named(this.sim.state.players), nationId) : '';
     const text =
       action === 'propose'
         ? `${SUGGESTION_PREFIX}propose an alliance to ${who}.`
@@ -2589,7 +2593,7 @@ export class GameController {
   /** How an event on the map ended, as the alert tells it. */
   private eventEnd(eventId: number): string {
     const news = this.sim.getMapEventNews(-1).findLast((n) => n.eventId === eventId && n.what === 'over');
-    const line = news && mapEventLine(news, this.localNationId, (id) => this.sim.findPlayer(id)?.name ?? id);
+    const line = news && mapEventLine(news, this.localNationId, (id) => whoIs(named(this.sim.state.players), id));
     return line ? line.text : 'It is over';
   }
 
@@ -5692,7 +5696,8 @@ export class GameController {
       key: siteId === null ? `nation-${owner.id}` : `site-${siteId}`,
       siteId,
       name: owner.techTree.superweapon.name,
-      country: owner.techTree.country.name,
+      country: nationCalled(named(this.sim.state.players), owner.id),
+      does: superweaponDoes(owner.techTree.superweapon.kind),
       secondsLeft: Math.ceil((left * (owner.lowPower ? 2 : 1)) / tickHz),
       ready: owner.superweaponReady,
       holdUntilSeconds: (() => {
@@ -8012,7 +8017,7 @@ export class GameController {
     }
     const me = sim.findPlayer(this.localNationId);
     const nameOf = (id: PlayerId) =>
-      id === NEUTRAL_OWNER_ID ? 'Neutral' : (this.config.players.find((p) => p.id === id)?.name ?? id);
+      id === NEUTRAL_OWNER_ID ? 'Neutral' : this.nationName(id);
     const seatName = (id: PlayerId) => {
       const nation = nationOfSeat(this.config, id);
       return nation === this.localNationId ? (sim.findSeat(id)?.name ?? nameOf(nation)) : nameOf(nation);

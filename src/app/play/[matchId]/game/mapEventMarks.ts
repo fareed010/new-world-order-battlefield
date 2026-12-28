@@ -4,6 +4,7 @@ import type { MapEvent, Simulation } from '@/engine';
 import type { PlayerId } from '@/shared/types';
 import { clearRect, gridToScreen, type Camera } from './iso';
 import { mapEventLabel } from './mapEventText';
+import { named, whoIs } from './whoIs';
 import { pingEdgeArrow } from './hudText';
 import { CTA, INK, SHADOW, plate as slant, setFont } from './hudInk';
 import type { Box } from '../game3d/hudBoxes';
@@ -76,7 +77,7 @@ function pointer(ctx: CanvasRenderingContext2D, x: number, y: number, angle: num
 export function drawMapEvents(ctx: CanvasRenderingContext2D, dpr: number, cam: Camera, sim: Simulation, me: PlayerId, rider: { x: number; y: number } | null, taken: readonly Box[]): void {
   const e = currentMapEvent(sim);
   if (!e) return;
-  const { title, detail } = mapEventLabel(e, sim.tick, me, (id) => sim.findPlayer(id)?.name ?? id);
+  const { title, detail } = mapEventLabel(e, sim.tick, me, (id) => whoIs(named(sim.state.players), id));
   const at = eventTile(e, rider ?? e);
   if (rider && Math.hypot(at.x + 0.5 - rider.x, at.y + 0.5 - rider.y) < ARRIVED_TILES) return;
   const c = gridToScreen(cam, at.x + 0.5, at.y + 0.5);

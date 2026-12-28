@@ -1,6 +1,7 @@
 import type { HudSnapshot } from './controller';
 import { AIRLIFT } from '@/config/supportPowers';
 import { PAD } from './gamepad';
+import { nationCalled } from './whoIs';
 import { remnantLiveText, remnantText } from './hudText';
 
 /**
@@ -78,8 +79,7 @@ export interface NationNotice {
 export function nationNotices(hud: Pick<HudSnapshot, 'players' | 'remnants'>): NationNotice[] {
   const out: NationNotice[] = [];
   for (const r of hud.remnants) {
-    const p = hud.players.find((x) => x.id === r.id);
-    const name = p?.countryName || p?.name || 'Enemy';
+    const name = nationCalled(hud.players, r.id);
     if (r.self)
       out.push({
         key: `remnant-${r.id}`,
@@ -92,7 +92,7 @@ export function nationNotices(hud: Pick<HudSnapshot, 'players' | 'remnants'>): N
   for (const p of hud.players) {
     if (p.abandonedInS === null || p.relation === 'self') continue;
     const end = p.relation === 'ally' ? 'leaves the field' : 'forfeits';
-    out.push({ key: `abandon-${p.id}`, kind: 'nation', text: `${p.countryName} abandoned · ${end} in ${p.abandonedInS}s`, live: `${p.countryName} abandoned: ${end} soon` });
+    out.push({ key: `abandon-${p.id}`, kind: 'nation', text: `${nationCalled(hud.players, p.id)} abandoned · ${end} in ${p.abandonedInS}s`, live: `${nationCalled(hud.players, p.id)} abandoned: ${end} soon` });
   }
   return out;
 }

@@ -12,9 +12,9 @@ type Hostile = HudSnapshot['enemySuperweapons'][number];
 /** The name and the countdown. A light flashes, not the plate: the figures stay readable. */
 export function Countdown({ w }: { w: Hostile }) {
   return (
-    <span className="flex items-center gap-2.5 whitespace-nowrap">
+    <span className="flex min-w-0 items-center gap-2.5 whitespace-nowrap">
       {(w.ready || w.secondsLeft < 30) && <span aria-hidden className="h-2.5 w-2.5 bg-[var(--err)] motion-safe:animate-pulse" />}
-      <HudLabel>Enemy {w.name}</HudLabel>
+      <HudLabel className="min-w-0 truncate">{w.country}: {w.name}</HudLabel>
       <Figure tone="err">{w.ready ? 'Ready' : clock(w.secondsLeft)}</Figure>
     </span>
   );
@@ -45,7 +45,8 @@ export default function SuperweaponTimers({ hud, ctrl, touch, fold }: { hud: Hud
           {(!fold || w.ready || w.secondsLeft < ADVICE_S) && (
             <span className="block text-[13px] leading-[17px]">
               {w.ready && <span className="block font-semibold text-[var(--text-strong)]">{enemySuperweaponReadyText(w.holdUntilSeconds)}</span>}
-              {w.siteId === null ? 'Scout to find its site, then destroy it' : `Destroy its site to stop it · ${touch ? 'tap' : 'click'} to look`}
+              {(w.ready || w.secondsLeft < ADVICE_S) && `${w.does}. `}
+              {w.siteId === null ? 'Find its site and destroy it' : `Destroy its site to stop it: ${touch ? 'tap' : 'click'} to look`}
             </span>
           )}
         </button>

@@ -9,6 +9,7 @@
 
 import { STRIKE_WARNING_S } from '../game3d/shotPath';
 import { mapEventLine } from './mapEventText';
+import { named, nationCalled, whoIs } from './whoIs';
 import type { DamageClass } from '@/config/units';
 import { damageClassOf, firedOf } from './fired';
 import {
@@ -23,12 +24,12 @@ import {
   type Simulation,
   wasStopped,
 } from '@/engine';
-import type { CountryId, PlayerId } from '@/shared/types';
+import type { PlayerId } from '@/shared/types';
 import { seatRoles, unitDutyOf } from './roleGate';
 import { STRIKE_TYPES, getTheatre } from '@/config/theatre';
 import { HOMES } from './theatre/desk';
 import { nameOf } from './theatre/view';
-import { applyPct, getCountry, isCountryId } from '@/config/countries';
+import { applyPct } from '@/config/countries';
 import { VETERANCY_RANKS } from '@/config/veterancy';
 import { CRISIS_PRELOAD, MATCH_PRELOAD, getAudio, type ScreenPos, type SpokenId, type UiSfxId } from '@/app/audio/engine';
 import type { FieldId, SfxId } from '@/app/audio/catalog';
@@ -303,10 +304,6 @@ interface StrikeTally {
   /** Destroyed structures by name. */
   structures: Map<string, number>;
   units: number;
-}
-
-function countryName(id: CountryId): string {
-  return isCountryId(id) ? getCountry(id).name : 'Enemy';
 }
 
 /** Playtest 13: '2 Ore Refinerys'; the HUD's own plural rules ('2 Ore Refineries', '2 Power Plants'). */
@@ -798,7 +795,7 @@ export class MatchAudio {
           if (byTreaty(e)) fx.push(() => audio.playUi('ui_alliance_broken'));
           else if (!me.defeated) {
             const taker = sim.findPlayer(e.ownerId);
-            this.alert('structure_taken', c.x, c.y, nowMs, `${sim.getStructureDef(e)?.name ?? 'Building'} captured by ${taker ? countryName(taker.countryId) : 'the enemy'}`);
+            this.alert('structure_taken', c.x, c.y, nowMs, `${sim.getStructureDef(e)?.name ?? 'Building'} captured by ${taker ? nationCalled(named(st.players), taker.id) : 'the enemy'}`);
           }
         }
         // A hostile superweapon structure the local player can see.
@@ -822,7 +819,7 @@ export class MatchAudio {
         if (p.defeated || allied(p.id) || !(p.superweaponCharge > 0 || p.superweaponReady) || this.announcedOwners.has(p.id)) continue;
         this.announcedOwners.add(p.id);
         if (first) continue;
-        const text = `${p.techTree.country.name} ${p.techTree.superweapon.name} detected`;
+        const text = `${nationCalled(named(st.players), p.id)} ${p.techTree.superweapon.name} detected`;
         this.alert('enemy_superweapon', null, null, nowMs, text);
       }
     }
@@ -836,7 +833,7 @@ export class MatchAudio {
         if (!owner || ev.kind !== 'strike' || owner.techTree.superweapon.id !== ev.powerId) continue;
         const friendly = allied(ev.ownerId);
         const name = owner.techTree.superweapon.name;
-        const by = ev.ownerId === me.id ? name : friendly ? `Allied ${name}` : `${countryName(owner.countryId)} ${name}`;
+        const by = ev.ownerId === me.id ? name : friendly ? `Allied ${name}` : `${nationCalled(named(st.players), owner.id)} ${name}`;
         strikes.push({
           x: ev.x * SUBTILES_PER_TILE + SUBTILES_PER_TILE / 2,
           y: ev.y * SUBTILES_PER_TILE + SUBTILES_PER_TILE / 2,
@@ -862,7 +859,7 @@ export class MatchAudio {
     // --- events on the map --------------------------------------------------
     const eventNews = first ? [] : sim.getMapEventNews(prevTick);
     for (const n of eventNews) {
-      const line = me && !me.defeated ? mapEventLine(n, me.id, (id) => sim.findPlayer(id)?.name ?? id) : null;
+      const line = me && !me.defeated ? mapEventLine(n, me.id, (id) => whoIs(named(st.players), id)) : null;
       if (!line) continue;
       const [x, y] = [(n.x + 0.5) * SUBTILES_PER_TILE, (n.y + 0.5) * SUBTILES_PER_TILE];
       this.alert(line.call ? 'event_prize' : 'event_news', x, y, nowMs, line.text);
@@ -978,7 +975,7 @@ export class MatchAudio {
           if (!friendly) {
             this.sirenUntilMs = nowMs + SIREN_MS;
             const sw = owner.techTree.superweapon;
-            this.alert('enemy_superweapon_fired', sx, sy, nowMs, `${countryName(owner.countryId)} ${sw.name} launched`);
+            this.alert('enemy_superweapon_fired', sx, sy, nowMs, `${nationCalled(named(st.players), owner.id)} ${sw.name} launched`);
           }
           // The damage lands on this tick (with its death blasts): the boom plays now, not 2.4 s later
           // over empty ground (polish loop 47).
@@ -1071,7 +1068,7 @@ export class MatchAudio {
         if (!prev) continue;
         if (p.leaveAtTick >= 0 && prev.leaveAtTick < 0 && prev.allianceId === me.allianceId) fx.push(() => audio.say('ally_leaving'));
         // Playtest 5: an ally's base fell with no word. Warn while it is hit, and say when it falls.
-        const name = getCountry(p.countryId)?.name || p.name;
+        const name = nationCalled(named(st.players), p.id);
         if (p.defeated && !prev.defeated && !me.defeated) {
           if (prev.allianceId === me.allianceId) this.alert('ally_defeated', p.spawn.x * SUBTILES_PER_TILE, p.spawn.y * SUBTILES_PER_TILE, nowMs, `Ally ${name} defeated`);
           else this.alert('enemy_defeated', null, null, nowMs, `${name} defeated`);
@@ -1237,7 +1234,7 @@ export class MatchAudio {
     if (n < MAJOR_MIN_UNITS) return null;
     const [only] = owners;
     const nation = owners.size === 1 ? this.sim.findPlayer(only) : undefined;
-    return { x: x / n, y: y / n, text: `${nation ? `${countryName(nation.countryId)}: major` : 'Major'} attack from the ${compassName(x - bx, y - by)}` };
+    return { x: x / n, y: y / n, text: `${nation ? `${nationCalled(named(this.sim.state.players), nation.id)}: major` : 'Major'} attack from the ${compassName(x - bx, y - by)}` };
   }
 
   private structureVisible(e: Entity, vis: Uint8Array, W: number, H: number): boolean {
