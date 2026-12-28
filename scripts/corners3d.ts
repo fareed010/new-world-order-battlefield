@@ -977,6 +977,8 @@ function setTeams(ready: boolean): void {
   for (const e of g?.sim.state.entities ?? []) if (e.typeId === 'drone_team' && e.ownerId === g!.localNationId) Object.assign(e, ready ? { cooldown: 0 } : { hp: 0 });
 }
 
+/** The card reads "Drone team: " and the nation's own name for it. */
+const TEAM_CARD = /^Drone team:/;
 const teamsOwned = `window.__game.sim.state.entities.filter((e) => e.typeId === 'drone_team' && e.hp > 0 && e.ownerId === window.__game.localNationId).length`;
 
 /** As far out as a gamepad takes the command view (PAD_FARTHEST_ZOOM); the globe comes after it. */
@@ -1040,7 +1042,7 @@ async function playDrones(t: Tab, how: 'mouse' | 'touch' | 'flat' | 'pad'): Prom
     await padPress(1);
     await t.page.keyboard.press('z');
     await t.page.getByRole('tab', { name: /^Infantry/ }).first().click({ timeout: 5000 });
-    const card = t.page.getByRole('button', { name: /^Drone team:/ }).first();
+    const card = t.page.getByRole('button', { name: TEAM_CARD }).first();
     await card.waitFor({ timeout: 5000 });
     await sleep(400);
     await t.shot('6-card');
@@ -2033,7 +2035,7 @@ const CASES: Record<string, Case> = {
       await sleep(400);
       await t.page.keyboard.press('z');
       await t.page.getByRole('tab', { name: /^Infantry/ }).first().click({ timeout: 5000 });
-      await t.page.getByRole('button', { name: /^Drone Team/ }).first().click({ timeout: 5000 });
+      await t.page.getByRole('button', { name: TEAM_CARD }).first().click({ timeout: 5000 });
       await sleep(700);
       await t.shot('7-training');
       for (const end = Date.now() + 40_000; !(await t.page.evaluate(teamsOwned)); await sleep(200)) check(Date.now() < end, 'a press on the card trains no Drone Team');
