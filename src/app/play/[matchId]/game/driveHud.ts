@@ -14,6 +14,7 @@ import { meets } from './keepOut';
 import type { KeyLessons, Lesson } from './keyLessons';
 import type { Pilot } from './pilot';
 import { PLATE_LEFT, PLATE_RIGHT, platePlan } from './seatPlate';
+import { shortName, wayOf } from './seatWords';
 import { tacMapBox, tacMapPlace } from './tacMap';
 import type { SeatWatch } from './seatWatch';
 import type { UnitMarks } from './unitMarks';
@@ -383,7 +384,7 @@ function drawVitals({ ctx, h, w, touch, pilot, nowMs }: DriveHudInput, unit: Ent
   const hp = Math.ceil(unit.hp);
   const guards = def?.guards;
   const { texts, tone } = seatNote(unit, sim, pilot, nowMs);
-  const plan = platePlan(width, { hp, maxHp: unit.maxHp }, [(def?.name ?? unit.typeId).toUpperCase()], texts, (s, px, face) => {
+  const plan = platePlan(width, { hp, maxHp: unit.maxHp }, (def ? [def.name, shortName(def)] : [unit.typeId]).map((s) => s.toUpperCase()), texts, (s, px, face) => {
     if (face === 'figure') return figureWidth(ctx, s, px);
     setFont(ctx, face, px);
     return ctx.measureText(s).width;
@@ -450,15 +451,15 @@ function drawKeys({ ctx, w, h, sim, pilot, mayDrive, nextName, course, deed, pad
     ? { drive: 'Left stick', look: 'Right stick', fire: `aim, ${PAD.fire.name} to fire`, sight: PAD.sight.name, ability: PAD.ability.name, view: PAD.view.name, course: PAD.course.name, next: PAD.next.name, out: PAD.command.name, deploy: PAD.deploy.name, unload: PAD.deploy.name }
     : { drive: 'WASD', look: 'Mouse', fire: 'aim, click to fire', sight: 'Right button', ability: 'Q', view: 'V', course: 'R', next: 'E', out: 'Esc', deploy: 'F', unload: 'U' };
   const ability = mayDrive ? pilot.ability() : null;
-  const foot = sim.getUnitDef(unit)?.category === 'infantry';
+  const way = wayOf(sim.getUnitDef(unit));
   const all: (readonly [Lesson, string, string] | null)[] = [
-    mayDrive ? ['drive', k.drive, foot ? 'walk' : 'drive'] : null,
+    mayDrive ? ['drive', k.drive, way.go] : null,
     mayDrive ? (armed ? ['fire', k.look, k.fire] : ['drive', k.look, 'look']) : null,
     mayDrive && armed ? ['sight', k.sight, 'sight'] : null,
     ability ? ['ability', k.ability, ability.def.hint] : null,
     ['view', k.view, pilot.mode === 'third' ? 'first person' : 'third person'],
     deed ? [deed.what, k[deed.what], deed.what === 'unload' ? `unload ${deed.count}` : 'deploy'] : null,
-    mayDrive && course ? ['course', k.course, course.on ? (foot ? 'take over' : 'take the wheel') : `${foot ? 'walk' : 'drive'} to ${course.label}`] : null,
+    mayDrive && course ? ['course', k.course, course.on ? way.take : `${way.go} to ${course.label}`] : null,
     nextName ? ['next', k.next, `next: ${nextName}`] : null,
     ['command', k.out, 'command'],
   ];

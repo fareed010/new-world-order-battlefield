@@ -998,7 +998,7 @@ export class ViewControl {
       this.squad.enlist(attack, p.drive);
       this.leads = true;
       const key = this.host.driveKey();
-      this.host.notice(`The army follows you: ${key ? `${key} drives to the enemy` : 'lead it to the enemy'}`);
+      this.host.notice(`The army follows you: ${key ? `${key} takes it to the enemy` : 'lead it to the enemy'}`);
       return this.host.changed();
     }
     const who = n === 1 ? '1 unit' : `${n} units`;

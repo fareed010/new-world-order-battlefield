@@ -11,7 +11,8 @@
  *   lost   the graphics card is taken away on the way in, on a unit, and once more at once; 3D comes back when asked for
  *   small  phones and a small window, for either hand: no button of the battle covers another, is cut short or leaves the screen,
  *          and the arrow keys reach every row of the menu and of the sound settings in it, all of them on the screen
- *   seat   the thumbs on a unit, phones and tablets: orders and build cards by finger, Fire that aims, the menu, and no button on the fight, the unit's plate or the round map
+ *   mouse  a small window with a mouse, on a unit: the call for help names the unit in full, and nothing in its column is cut or covered
+ *   seat   the thumbs on a unit, phones and tablets: orders and build cards by finger, Deploy and Unload by thumb and by gamepad, Fire that aims, the menu, and no button on the fight, the unit's plate or the round map
  *   crisis a phone on its side in a World Crisis: every base, army and lane is seen beside the panels and a finger takes it, and while a place is chosen every button is on the screen and 60 % of the picture is free
  *   upright a phone held upright in a World Crisis: the sea the war is fought over is free of the HUD in three chairs, and the button of the views opens them
  *   panels a small desktop in a World Crisis: every list shows at least five rows under its heading, no name of the map is under a plate, and the map keeps clear of the deck and stands still while a weapon is chosen
@@ -152,6 +153,24 @@ function warnLong(): void {
 function hush(): void {
   const audio = ((window as { __game?: GameController }).__game as unknown as { audio?: { alertLog: unknown[] } } | undefined)?.audio;
   if (audio) audio.alertLog.length = 0;
+}
+
+/** An own unit of this kind calls for help until told otherwise (null). */
+function callHelp(kind: string | null): void {
+  const g = (window as { __game?: GameController }).__game;
+  const me = g?.sim.findPlayer(g.localNationId);
+  const unit = g?.views.pilot?.unit;
+  if (!g || !me || !unit) return;
+  const views = g.views as unknown as { trouble?: () => Entity | null };
+  if (!kind) return void delete views.trouble;
+  const e = (g.sim as unknown as { spawnUnitNear(p: unknown, d: unknown, near: Entity): Entity }).spawnUnitNear(me, me.techTree.units[kind], unit);
+  views.trouble = () => e;
+}
+
+/** The words of the call for help that stands there, '' without one, and whether any of them are cut. */
+function helpSaid(): { says: string; cut: boolean } {
+  const label = document.querySelector<HTMLElement>('[data-hud="ride"] [data-hud="notice"] button span span');
+  return { says: label?.textContent ?? '', cut: !!label && (label.scrollHeight > label.clientHeight + 10 || label.scrollWidth > label.clientWidth + 1) };
 }
 
 /**
@@ -875,6 +894,32 @@ const CASES: Record<string, Case> = {
           await t.until('the command view', (s) => s.riding === null && !s.away, 8000);
         }
       }
+    },
+  },
+  mouse: {
+    graphics: 'low',
+    async play(t) {
+      await t.page.setViewportSize({ width: 720, height: 450 });
+      await t.start({ map: 'deu', ai: 'russia:easy' });
+      await t.until('the battlefield', (s) => s.drawing && s.tick > 5 && !s.opening && !s.away, 60_000);
+      await t.run(arm);
+      await t.ride();
+      const wrong: string[] = [];
+      for (const [width, height] of [[720, 450], [640, 360], [800, 560]] as const) {
+        await t.page.setViewportSize({ width, height });
+        for (const [kind, name] of [['artillery', 'Artillery'], ['rocket_trooper', 'Rocket Trooper'], ['hover_transport', 'Transport Hovercraft']] as const) {
+          await t.run(callHelp, kind);
+          await sleep(700);
+          const { says, cut } = (await t.run(helpSaid)) as ReturnType<typeof helpSaid>;
+          const at = `${width}x${height}, ${kind}`;
+          if (says !== `Help ${name}` || cut) wrong.push(`${at}: the call for help says "${says}"${cut ? ', cut short' : ''}`);
+          // With its key in the plate a long order takes a third line, and there is room for it.
+          wrong.push(...((await t.run(columnMisfits)) as string[]).filter((w) => !/ takes 3 lines$/.test(w)).map((w) => `${at}: ${w}`), ...((await t.run(misfits)) as string[]).map((w) => `${at}: ${w}`));
+          await t.shot(`${width}-${kind}`);
+        }
+        await t.run(callHelp, null);
+      }
+      check(!wrong.length, wrong.join('\n  '));
     },
   },
   seat: {

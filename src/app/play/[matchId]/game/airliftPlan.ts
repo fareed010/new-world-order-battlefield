@@ -5,6 +5,7 @@ import { airliftUnit, onOwnLand } from '@/engine/airlift';
 import { AIRLIFT } from '@/config/supportPowers';
 import { TICK_RATE_HZ, type EntityId, type PlayerId, type TilePos } from '@/shared/types';
 import { ownEntities } from './known';
+import { wayOf } from './seatWords';
 
 export type AirliftPlan =
   | { ok: true; unitId: EntityId; spot: TilePos }
@@ -41,7 +42,7 @@ export function planAirlift(sim: Simulation, nation: PlayerId, seat: PlayerId, u
   const spot = landingSpot(sim, nation, to);
   if (!spot) return no('no safe landing', 'No safe place to land near the front. Press Esc, then Y: green ground is where it can land');
   if (unit && !canFly(sim, unit, spot)) {
-    const go = sim.getUnitDef(unit)?.category === 'infantry' ? 'walk' : 'drive';
+    const go = wayOf(sim.getUnitDef(unit)).go;
     return no(`front is close: ${go}`, `The front is less than ${AIRLIFT.minTiles} tiles away: ${go} there`);
   }
   const why = airliftRefusal(sim, nation, seat, spot);

@@ -147,6 +147,7 @@ import { CHAIR_SHORT } from '@/lib/crisis';
 import { CHAIR_GROUND, CHAIR_NAVY, CHAIR_SPECIAL } from '@/config/theatre';
 import { QUICK_TEXT, type QuickId } from '@/shared/talk';
 import { CHOICE_MS, FINGER_PX, ViewControl, type Landmark, type ViewKind } from './viewControl';
+import { shortName, wayOf, type Way } from './seatWords';
 import type { Course } from './selfDrive';
 import type { RideOption } from './rideChoice';
 import type { SquadOrder } from './squad';
@@ -617,19 +618,21 @@ export interface HudSnapshot {
     deed: { what: 'deploy' | 'unload'; count: number } | null;
     /** The last input came from a gamepad: name its buttons. */
     pad: boolean;
-    /** The unit a newcomer is asked to take over, until they have ridden one. */
+    /** What a newcomer is asked to try, until they have ridden a unit: "Drive the Light Tank". */
     firstRide: string | null;
     /** On a unit: the armed units near it and what they are doing. */
     /** On a unit: the armed units near it, what they are doing, and how many idle ones farther off would come. */
     squad: { count: number; order: SquadOrder | null; away: number };
     /** Another own unit under fire that G goes to. */
-    trouble: { name: string; hull: number; tiles: number } | null;
+    trouble: { name: string; /** For a narrow column. */ short: string; hull: number; tiles: number } | null;
     /** The ridden unit was lost: where to go next, and how long there is to choose. */
     /** `airlift`: the unit that can fly back to that place at once. */
     fallen: { name: string; cause: string; ride: string; options: readonly RideOption[]; ms: number; /** Whole seconds until the first is taken. */ inS: number; /** The battle is paused, and that time with it. */ held: boolean; airlift: string | null } | null;
     /** The Airlift for the ridden unit: where it goes, and its price or what it waits for (`wait` in seconds). */
     airlift: { ready: boolean; to: string; note: string; wait: number } | null;
     wholeMap: boolean;
+    /** How the ridden unit gets about: "sail". */
+    go: Way['go'];
     /** The key of the whole map is still to be learned. */
     mapHint: boolean;
     /** The attack alert about the ridden unit itself, which needs no pointing out. */
@@ -2646,15 +2649,18 @@ export class GameController {
     return p && a && Math.hypot(a.tileX! + 0.5 - p.drive.x, a.tileY! + 0.5 - p.drive.z) < OWN_FIGHT_TILES ? a : null;
   }
 
-  private rideHud(): Pick<NonNullable<HudSnapshot['view']>, 'firstRide' | 'squad' | 'trouble' | 'fallen' | 'airlift' | 'wholeMap' | 'mapHint' | 'ownAlert'> {
+  private rideHud(): Pick<NonNullable<HudSnapshot['view']>, 'firstRide' | 'go' | 'squad' | 'trouble' | 'fallen' | 'airlift' | 'wholeMap' | 'mapHint' | 'ownAlert'> {
     const { views, sim } = this;
     const p = views.pilot;
     const nameOf = (e: Entity | null) => (e ? (sim.getUnitDef(e)?.name ?? e.typeId) : null);
     const hurt = p?.unit ? views.trouble() : null;
+    const hurtDef = hurt && sim.getUnitDef(hurt);
+    const first = views.firstRide();
     return {
-      firstRide: nameOf(views.firstRide()),
+      firstRide: first && `${wayOf(sim.getUnitDef(first)).ask} the ${nameOf(first)}`,
+      go: wayOf(p?.unit ? sim.getUnitDef(p.unit) : undefined).go,
       squad: { count: p?.unit ? views.squad.members(p.drive).length : 0, order: views.squad.order, away: p?.unit ? views.squad.away(p.drive).length : 0 },
-      trouble: p && hurt ? { name: nameOf(hurt)!, hull: hurt.hp / hurt.maxHp, tiles: Math.round(Math.hypot(hurt.x / SUBTILES_PER_TILE - p.drive.x, hurt.y / SUBTILES_PER_TILE - p.drive.z)) } : null,
+      trouble: p && hurt ? { name: nameOf(hurt)!, short: hurtDef ? shortName(hurtDef) : hurt.typeId, hull: hurt.hp / hurt.maxHp, tiles: Math.round(Math.hypot(hurt.x / SUBTILES_PER_TILE - p.drive.x, hurt.y / SUBTILES_PER_TILE - p.drive.z)) } : null,
       fallen: p && views.fallen ? { name: p.name, cause: views.fallen.last.cause, ride: views.fallen.last.ride, options: views.fallen.options, ms: CHOICE_MS, inS: Math.max(1, Math.ceil(views.choiceMs / 1000)), held: this.pausedNow, airlift: nameOf(this.flightBack()) } : null,
       airlift: this.rideAirlift(),
       wholeMap: views.wholeMap,
@@ -2705,7 +2711,7 @@ export class GameController {
     if (!u) return;
     const a = this.loop.renderAlpha;
     const p = gridToScreen(this.cam, (u.prevX + (u.x - u.prevX) * a) / SUBTILES_PER_TILE, (u.prevY + (u.y - u.prevY) * a) / SUBTILES_PER_TILE);
-    const key = this.touchInput || window.matchMedia('(pointer: coarse)').matches ? 'DRIVE' : this.views.onPad ? PAD.view.name : 'V';
+    const key = this.touchInput || window.matchMedia('(pointer: coarse)').matches ? wayOf(this.sim.getUnitDef(u)).ask.toUpperCase() : this.views.onPad ? PAD.view.name : 'V';
     const at = rideMarkerPlace(p.x, p.y, this.cam.zoom, rideMarkerHalf(ctx, key), { w: this.cam.viewW, h: this.cam.viewH }, taken);
     if (!at) return;
     this.rideSign = at.box;

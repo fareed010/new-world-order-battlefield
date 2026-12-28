@@ -1469,7 +1469,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               <HudButton data-keep label={hud.armyFollow === 'following' ? 'Following army' : 'Watch army'} on={hud.armyFollow === 'following'} aria-pressed={hud.armyFollow === 'following'} onClick={() => ctrl.toggleFollowArmy()} />
             )}
             </div>
-            {narrow && firstRide && hud.selection.count === 0 && hud.alerts.length === 0 && !briefing && <FirstRide name={firstRide} views={ctrl.views} narrow onDone={() => canvasRef.current?.focus({ preventScroll: true })} />}
+            {narrow && firstRide && hud.selection.count === 0 && hud.alerts.length === 0 && !briefing && <FirstRide ask={firstRide} views={ctrl.views} narrow onDone={() => canvasRef.current?.focus({ preventScroll: true })} />}
             {phoneHud && (
               <div className={`flex w-full flex-col gap-1.5 ${sheetOpen ? 'invisible short:visible' : ''}`}>
                 {hud.crisis && ctrl.crisis && !hud.talkOpen && !hud.placing && !wideCabinet && (

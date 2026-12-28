@@ -75,14 +75,14 @@ export default function RideHud({ scale, ownGoal, hud, ctrl, riding, narrow, tou
           )}
           </div>
           {mapShown ? (
-            <RideMap ctrl={ctrl} touch={false} />
+            <RideMap ctrl={ctrl} touch={false} go={view?.go ?? 'drive'} />
           ) : (
             // The round map of the surroundings is drawn on the battlefield's canvas (game/tacMap.ts).
             <div aria-hidden style={{ width: round, height: round }} />
           )}
         </div>
       )}
-      {touch && mapShown && !building && <RideMap ctrl={ctrl} touch />}
+      {touch && mapShown && !building && <RideMap ctrl={ctrl} touch go={view?.go ?? 'drive'} />}
       {building && <RideBuild hud={hud} ctrl={ctrl} narrow={narrow} touch={touch} pad={view.pad} />}
       {fallen && <AfterLoss fallen={fallen} pad={!!view?.pad} views={ctrl.views} onDone={onDone} />}
     </div>

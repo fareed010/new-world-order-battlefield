@@ -33,7 +33,7 @@ export default function NoticeSlot({
   aimWarning: string | null;
   /** What a new commander should know now. */
   lesson: string | null;
-  /** The unit a new commander is offered to drive. */
+  /** What a new commander is offered: "Drive the Light Tank". */
   offer: string | null;
   /** Where the slot stands. */
   place: string;
@@ -59,11 +59,11 @@ export default function NoticeSlot({
     ...(offer ? [{ kind: 'offer' as const, key: 'offer' }] : []),
   ];
   const top = topNotice(notices);
-  if (top?.kind === 'offer' && offer) return <FirstRide name={offer} views={ctrl.views} narrow={false} onDone={onDone} />;
+  if (top?.kind === 'offer' && offer) return <FirstRide ask={offer} views={ctrl.views} narrow={false} onDone={onDone} />;
   return (
     <div data-hud="notice" data-keep className={`flex ${compact ? 'justify-start' : 'justify-center'} ${place}`}>
       {top?.kind === 'help' && trouble && ride ? (
-        <TroubleCall trouble={trouble} pad={ride.pad} views={ctrl.views} touch={touch} onDone={onDone} />
+        <TroubleCall trouble={trouble} pad={ride.pad} views={ctrl.views} touch={touch} compact={compact} onDone={onDone} />
       ) : top?.text ? (
         <HudNote tone={top.bad ? 'err' : top.kind === 'answer' ? 'warn' : top.kind === 'aim' || (top.kind === 'lesson' && !(touch && ride)) ? 'main' : 'dim'} className="hud-enter w-fit max-w-full">
           <span role="status" className={top.live ? 'sr-only' : ''}>

@@ -219,7 +219,7 @@ async function main(): Promise<void> {
   const { FirstRide } = await import('../../hud/RideOrders');
   const { OnGamepad } = await import('../../hud/ui');
   for (const on of [false, true]) {
-    const html = renderToStaticMarkup(createElement(OnGamepad, { value: on }, createElement(FirstRide, { name: 'Tank', views, narrow: false, onDone() {} })));
+    const html = renderToStaticMarkup(createElement(OnGamepad, { value: on }, createElement(FirstRide, { ask: 'Drive the Tank', views, narrow: false, onDone() {} })));
     check(html.includes(`>${on ? 'Y' : 'V'}</kbd>`) && html.includes(`${on ? 'B' : 'Esc'} brings you back`), `the offer to drive names the wrong keys ${on ? 'on a gamepad' : 'on a keyboard'}`);
   }
 

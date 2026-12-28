@@ -1,6 +1,6 @@
 /**
  * The picture over a ridden unit, written on a canvas that knows the lettering: for every unit of every nation, whatever is
- * happening to it, no word on its plate meets another, and on a phone the arrow at who shoots stays off the danger words.
+ * happening to it, its name can be read and no word on its plate meets another, and on a phone the arrow at who shoots stays off the danger words.
  */
 
 import { FINAL_RULES } from '@/config/finalRules';
@@ -8,6 +8,7 @@ import { COUNTRY_IDS, TECH_RULES, getCountryTechTree } from '@/config/countries'
 import type { Entity } from '@/engine';
 import { drawDriveHud, driveBoxes, type DriveHudInput } from '../driveHud';
 import { DANGER, dangerPlace, drawThreats } from '../gunHud';
+import { shortName } from '../seatWords';
 import { paper, widthOf } from './lettering';
 
 let failures = 0;
@@ -55,7 +56,7 @@ function seat(w: number, h: number, touch: boolean, def: Def, { unit: own = {}, 
 }
 
 const rules = Object.fromEntries(TECH_RULES.map((r) => [r, true])) as Parameters<typeof getCountryTechTree>[2];
-const units: Def[] = COUNTRY_IDS.flatMap((id) => Object.values(getCountryTechTree(id, null, rules).units));
+const units: Def[] = [true, false].flatMap((nativeArms) => COUNTRY_IDS.flatMap((id) => Object.values(getCountryTechTree(id, null, { ...rules, nativeArms }).units)));
 const each = [...new Map(units.map((d) => [`${d.name} ${d.hp}`, d])).values()];
 check(each.length > 60, `setup: only ${each.length} units`);
 let met = 0;
@@ -70,6 +71,31 @@ for (const [w, h] of SIZES)
       if (wrong.length && met++ < 6) check(false, `${w}x${h}, ${def.name}, ${what}: ${wrong.join('; ')}`);
     }
 check(met <= 6, `... and ${met - 6} more plates on which words meet`);
+
+// Its name is read at 14 px or more on every plate: 'Javelin and Stinger Trooper' had 12 px, a mobile yard 10.
+for (const [w, h] of SIZES)
+  for (const def of each) {
+    const { words } = seat(w, h, w < 1000, def, {});
+    const name = words.find((b) => b.text === def.name.toUpperCase() || b.text === shortName(def).toUpperCase());
+    check(name && name.px >= 14, `${w}x${h}: the name of ${def.name} is written '${words[0].text}' at ${words[0].px} px`);
+  }
+// In the narrow column the call for help has two lines: no word of it is cut.
+for (const def of each) {
+  const rows = [''];
+  for (const word of `HELP ${shortName(def).toUpperCase()}`.split(' ')) {
+    const longer = `${rows.at(-1)} ${word}`.trim();
+    // The letters of a button stand 0.04 of their size apart; the key and the ends of the plate take 69 px of its 196.
+    if (widthOf(longer, '700 17px') + longer.length * 0.68 <= 127) rows[rows.length - 1] = longer;
+    else rows.push(word);
+  }
+  check(rows.length <= 2, `Help ${shortName(def)} takes ${rows.length} lines`);
+}
+// Nobody drives a ship.
+for (const [typeId, go, take] of [['rifleman', 'walk to the hill', 'take over'], ['light_tank', 'drive to the hill', 'take the wheel'], ['destroyer', 'sail to the hill', 'take the helm'], ['attack_helicopter', 'fly to the hill', 'take the stick']] as const)
+  for (const on of [false, true]) {
+    const { written } = seat(1440, 900, false, units.find((d) => d.id === typeId)!, {}, { course: { label: 'the hill', on }, lessons: { shown: () => 1 } as never });
+    check(written.some((b) => b.text === (on ? take : go)), `${typeId}: the keys say ${written.map((b) => b.text).filter((s) => /hill|take/.test(s)).join(', ')}, not '${on ? take : go}'`);
+  }
 
 // The arrow at who shoots, wherever he stands, and the words over the crosshair.
 for (const [w, h] of [[844, 390], [667, 375], [640, 360], [932, 430], [390, 844], [360, 640], [375, 667]] as const) {

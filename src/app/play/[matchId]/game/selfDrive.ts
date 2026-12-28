@@ -8,6 +8,7 @@ import { SUBTILES_PER_TILE, isTilePassable, type Entity, type LocalCommand, type
 import type { PlayerId } from '@/shared/types';
 import { currentMapEvent } from './mapEventMarks';
 import type { Pilot } from './pilot';
+import { wayOf } from './seatWords';
 import type { Squad } from './squad';
 import { ownEntities } from './known';
 
@@ -82,8 +83,8 @@ const FUTILE_SENDS = 4;
 
 type Phase = 'gather' | 'go' | 'wait' | 'retreat';
 
-/** What a player reads when the unit is his to steer again: a soldier has no wheel. */
-export const handBack = (sim: Simulation, u: Entity | undefined): string => (u && sim.getUnitDef(u)?.category === 'infantry' ? 'You are in control' : 'You have the wheel');
+/** What a player reads when the unit is his to steer again. */
+export const handBack = (sim: Simulation, u: Entity | undefined): string => wayOf(u && sim.getUnitDef(u)).back;
 const units = (n: number) => `${n} ${n === 1 ? 'unit' : 'units'}`;
 const away = (e: Entity, x: number, y: number) => Math.hypot(e.x / SUBTILES_PER_TILE - x, e.y / SUBTILES_PER_TILE - y);
 
@@ -145,10 +146,10 @@ export class SelfDrive {
       this.company
         ? this.goingText(u)
         : this.withArmy
-          ? `Driving on ${at.label} with the army around you: steer to take over`
+          ? `Moving on ${at.label} with the army around you: steer to take over`
         : at.kind === 'enemy' && armed
-          ? `No squad near: driving up to ${at.label} and stopping short of it. Steer to take over`
-          : `${sim.getUnitDef(u)?.category === 'infantry' ? 'Walking' : 'Driving'} to ${at.label} by itself: steer to take over`,
+          ? `No squad near: ${wayOf(sim.getUnitDef(u)).going.toLowerCase()} up to ${at.label} and stopping short of it. Steer to take over`
+          : `${wayOf(sim.getUnitDef(u)).going} to ${at.label} by itself: steer to take over`,
     );
     return true;
   }
@@ -295,7 +296,7 @@ export class SelfDrive {
       if (left <= ALONE_STANDOFF) return this.finish(p, 'Nobody came: too near the enemy to go in alone');
     }
     if (!this.go(p)) return this.stop(p);
-    if (first) this.host.notice(this.company ? this.goingText(u) : `Nobody came: driving up to ${this.course?.label} and stopping short of it`);
+    if (first) this.host.notice(this.company ? this.goingText(u) : `Nobody came: ${wayOf(this.host.sim.getUnitDef(u)).going.toLowerCase()} up to ${this.course?.label} and stopping short of it`);
   }
 
   /** Badly hit, or the squad it went in with is gone: home, without stopping to shoot. */

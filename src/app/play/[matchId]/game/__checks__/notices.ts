@@ -51,7 +51,7 @@ const slot = (from: number): string => {
   const player = { name: '', relation: 'enemy', abandonedInS: null, leavingInS: null, defeated: false };
   const alert = (id: number, k: 'danger' | 'warn' | 'info') => (on(k) ? [{ id, text: TEXT[k], tone: k, placed: k !== 'info' }] : []);
   const hud = {
-    view: { kind: 'third', pad: false, ownAlert: 9, trouble: on('help') ? { name: 'Light Tank', hull: 0.5, tiles: 7 } : null },
+    view: { kind: 'third', pad: false, ownAlert: 9, trouble: on('help') ? { name: 'Light Tank', short: 'Light Tank', hull: 0.5, tiles: 7 } : null },
     roleHint: on('answer') ? TEXT.answer : null,
     placing: on('aim'),
     cursorMode: 'sell',
@@ -65,7 +65,7 @@ const slot = (from: number): string => {
     remnants: [...(on('nation') ? [{ id: 'r', self: false, units: 3, surrenderInS: 41, hasMcv: false }] : []), ...(on('last_stand') ? [{ id: 'me', self: true, units: 3, surrenderInS: 41, hasMcv: false }] : [])],
   } as unknown as HudSnapshot;
   return renderToStaticMarkup(
-    createElement(NoticeSlot, { hud, ctrl: {} as GameController, touch: false, aimWarning: null, lesson: on('lesson') ? TEXT.lesson : null, offer: on('offer') ? TEXT.offer.slice(10) : null, place: '', onDone: () => undefined }),
+    createElement(NoticeSlot, { hud, ctrl: {} as GameController, touch: false, aimWarning: null, lesson: on('lesson') ? TEXT.lesson : null, offer: on('offer') ? TEXT.offer : null, place: '', onDone: () => undefined }),
   );
 };
 for (const [i, kind] of NOTICE_ORDER.entries()) {

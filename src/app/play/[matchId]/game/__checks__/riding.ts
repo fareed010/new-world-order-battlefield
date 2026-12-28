@@ -1011,7 +1011,7 @@ async function main(): Promise<void> {
   // 'You have the wheel' was said to a soldier on foot, and stood over the word DEFEAT.
   {
     const told = () => (c as unknown as { hint: { text: string } | null }).hint?.text ?? '';
-    for (const [typeId, sent, back] of [['rifleman', /^Walking to/, 'You are in control'], ['light_tank', /^Driving to/, 'You have the wheel']] as const) {
+    for (const [typeId, sent, back] of [['rifleman', /^Walking to/, 'You are in control'], ['light_tank', /^Driving to/, 'You have the wheel'], ['destroyer', /^Sailing to/, 'You have the helm'], ['attack_helicopter', /^Flying to/, 'You have the stick']] as const) {
       views.leave();
       const u = spawn(typeId, home.x + 3, home.y + 8);
       views.enter(u);
