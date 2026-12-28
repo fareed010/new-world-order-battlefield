@@ -607,6 +607,7 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
 .menu-panel {
   position: fixed;
   z-index: 1;
+  zoom: var(--grow, 1);
   inset: 0 auto var(--foot) 0;
   width: min(700px, 52vw);
   display: flex;
@@ -1935,5 +1936,53 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
 @media (min-width: 48rem) and (max-aspect-ratio: 1/1) {
   [data-screen='half'] > .menu-panel {
     width: min(700px, 74vw);
+  }
+}
+
+/*
+ * A large screen: a panel grows as a whole, as the main menu's words do. Each step is as wide as its widest panel needs (58vw of
+ * the custom battle), so the picture beside it keeps its share. Inside a grown panel the edge and the foot stay the menu's own.
+ */
+@media (min-width: 1560px) and (min-height: 1000px) {
+  .menu {
+    --grow: 1.1;
+  }
+  .menu-panel {
+    --edge: calc(clamp(16px, 5vw, 104px) / var(--grow));
+    --foot: calc(44px / var(--grow));
+  }
+  .menu-panel-title {
+    font-size: clamp(44px, calc(8vh / var(--grow)), 84px);
+  }
+  .menu-earth-box {
+    left: calc(700px * var(--grow) + 20px);
+  }
+  .menu[data-screen='earth'] .menu-earth-box {
+    left: calc(820px * var(--grow) + 30px);
+  }
+}
+@media (min-width: 1700px) and (min-height: 1060px) {
+  .menu {
+    --grow: 1.2;
+  }
+}
+@media (min-width: 1920px) and (min-height: 1200px) {
+  .menu {
+    --grow: 1.35;
+  }
+}
+@media (min-width: 2060px) and (min-height: 1300px) {
+  .menu {
+    --grow: 1.45;
+  }
+}
+@media (min-width: 2270px) and (min-height: 1420px) {
+  .menu {
+    --grow: 1.6;
+  }
+}
+@media (min-width: 2840px) and (min-height: 1800px) {
+  .menu {
+    --grow: 2;
   }
 }
