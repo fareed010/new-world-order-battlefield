@@ -42,7 +42,37 @@ const china: NationArms<'sea'> = {
   },
 };
 
-const united_kingdom: NationArms<'sea'> = {};
+const united_kingdom: NationArms<'sea'> = {
+  gunboat: {
+    shot: { ...rounds.MACHINE_GUN, count: 3, gap: 0.14, flash: 0.36, width: 0.022, hit: 1.8 },
+    // A ship's engine, not a racing boat's.
+    running: voiced(RUNNING.ship, 1.2),
+    icon: (
+      <>
+        <path d="M2 20.4h32l1.4-3h27l-5.8 9.2H4Z" />
+        <path fillRule="evenodd" d="M27 19.4V13h4V8.4h11.4l3 4v4H34.6l-1.4 3ZM34 10v2h8l-1.4-2Z" />
+        <path d="M35.6 1h1.2v7h-1.2ZM32.6 2.6h7.2v1.2h-7.2Z" opacity="0.75" />
+        <path d="M48.6 16.4v-2.6h3.2l.6.6h6v1h-6v1Z" />
+        <path d="M22 19.4v-5h3.6v5ZM11 19.4V9.6h1.2v5.2l8-4.8.6 1-8.6 5.4v3Z" opacity="0.6" />
+        <path d="M1.4 27.6h56v1.4h-56Z" opacity="0.35" />
+      </>
+    ),
+  },
+  destroyer: {
+    at: { air: { like: 'ap_rocket' } },
+    icon: (
+      <>
+        <path d="M1.4 20.6h43l18.4-2.8-6 8.8H3.6Z" />
+        <path d="M6 19.6v-3.8h9V11h7v4.8h3v3.8Z" />
+        <path fillRule="evenodd" d="M26 19.6v-6h4.6L33 5.6h4.4l2.4 8H44v6ZM34 15.4v1.6h7.4v-1.6Z" />
+        <path d="M35.2.2a2.9 2.9 0 1 1 0 5.8 2.9 2.9 0 0 1 0-5.8Z" />
+        <path d="M17.6 5.6h1v5h-1ZM15 6.4h6.2v2.2H15Z" opacity="0.75" />
+        <path d="M47 18.8v-3h4.4l.6 1h7.4V18H52v.8Z" />
+        <path d="M1.4 27.6h56v1.4h-56Z" opacity="0.35" />
+      </>
+    ),
+  },
+};
 
 const russia: NationArms<'sea'> = {
   gunboat: {

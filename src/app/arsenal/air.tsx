@@ -28,7 +28,22 @@ const china: NationArms<'air'> = {
   },
 };
 
-const united_kingdom: NationArms<'air'> = {};
+const united_kingdom: NationArms<'air'> = {
+  attack_helicopter: {
+    shot: { kind: 'missile', size: 0.6, count: 1 },
+    running: voiced(RUNNING.helicopter, 1.2),
+    icon: (
+      <>
+        <path d="M17 2.4h43v1.2H17ZM36.4 3.4h3.4v3h-3.4Z" opacity="0.75" />
+        <path fillRule="evenodd" d="M3 5.4h3.4l4 6.2 17 .4 3.6-5.4h16.8c5 .8 8 4.4 10.4 9l-.6 4-4 2H32.4l-6-5.6-17-1.6-3.4-.8ZM34.6 9v5h6V9ZM48.8 9v5.4h6.6c-1.6-2.8-3.6-4.8-6.6-5.4Z" />
+        <path fillRule="evenodd" d="M5 5.6a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM5 6.6a3 3 0 1 1 0 6 3 3 0 0 1 0-6Z" opacity="0.75" />
+        <path d="M30 22.4h11v1.5H30ZM30 24.6h11v1.5H30ZM42 22.8h2v.8h-2ZM42 25h2v.8h-2Z" />
+        <path fillRule="evenodd" d={wheels([25.6, 50.6], 2.2, 0.8)} />
+        <path d="M27 20.4h1.2l-1.4 5h-1.2ZM50 21h1.2v5H50Z" opacity="0.6" />
+      </>
+    ),
+  },
+};
 
 const russia: NationArms<'air'> = {
   attack_helicopter: {

@@ -39,7 +39,36 @@ const china: NationArms<'tracks'> = {
   },
 };
 
-const united_kingdom: NationArms<'tracks'> = {};
+const united_kingdom: NationArms<'tracks'> = {
+  light_tank: {
+    // A 30 mm that fires clips of three, slowly.
+    report: 'weapon_vehicle_mg',
+    shot: { ...rounds.MACHINE_GUN, count: 3, gap: 0.17, flash: 0.36, length: 1.3, width: 0.022, hit: 1.8 },
+    running: voiced(RUNNING.tank, 1.08),
+    icon: (
+      <>
+        <path fillRule="evenodd" d={track(6, 55, 6.4, 6)} opacity="0.6" />
+        <path fillRule="evenodd" d="M4 10.8h43.6l11 6.2-2 4.8H4ZM8 13v6.4h1.2V13ZM13 13v6.4h1.2V13ZM18 13v6.4h1.2V13ZM23 13v6.4h1.2V13ZM28 13v6.4h1.2V13ZM33 13v6.4h1.2V13ZM38 13v6.4h1.2V13Z" />
+        <path d="M22 10V5.2h12.4l4.4 2v2.8Z" />
+        <path d="M37.6 6.8H55v1.4H37.6ZM55 6.4h3v2.2h-3Z" />
+        <path d="M24.4 2.6h4.4v1.8h-4.4ZM20.4 0h.8v9h-.8Z" opacity="0.75" />
+      </>
+    ),
+  },
+  heavy_tank: {
+    at: { structure: { like: 'cannon', shot: { ...rounds.TANK_GUN, flash: 0.8, length: 0.8, width: 0.036, vapour: 0.04 } } },
+    running: voiced(RUNNING.tank, 0.9),
+    icon: (
+      <>
+        <path fillRule="evenodd" d={track(3, 58, 5.6, 7)} opacity="0.6" />
+        <path fillRule="evenodd" d="M2 14.4h48.6l10.8 3.4-1.6 4.8H3.6ZM15 17v5.6h.9V17ZM27 17v5.6h.9V17ZM39 17v5.6h.9V17Z" />
+        <path d="M6 13.4V6.4h9l3-1.8h13.4l12.4 5.4-2.8 3.4Z" />
+        <path d="M41 8.2h7.4v-.8h5.2v.8H64v2H53.6v.8h-5.2v-.8H41Z" />
+        <path d="M20.4 1.4h7v2.2h-7ZM10.6 0h.9v5.6h-.9ZM1.6 7.6h3.4v5H1.6Z" opacity="0.75" />
+      </>
+    ),
+  },
+};
 
 const russia: NationArms<'tracks'> = {
   light_tank: {

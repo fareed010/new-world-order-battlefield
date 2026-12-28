@@ -60,7 +60,55 @@ const china: NationArms<'foot'> = {
   },
 };
 
-const united_kingdom: NationArms<'foot'> = {};
+const united_kingdom: NationArms<'foot'> = {
+  rifleman: {
+    // Aimed, one at a time.
+    shot: { ...rounds.RIFLE, count: 1, length: 1.4 },
+    icon: (
+      <>
+        <path d="M16.4 10.6h6v11h-4.6l-1.4-1.8Z" opacity="0.6" />
+        <path d="M24.4 6.6c0-3.2 2.2-5.2 5.4-5.2s5.2 1.8 5.4 4.6l1.4.6v1.2H24.4Z" />
+        <path d="M27.8 8.8h5.8l-.2 1.8-1.4 1h-3.8Z" opacity="0.75" />
+        <path d="M22.8 12.2h7v8.4h-6.2Z" />
+        <path d="M31 12.8h15.4v1h7v1.3h-7v1.7h-2.6l.6 3.4h-2.4l-.8-3.4h-3.4l1.2 6.2h-3.6l-1.2-6.2H31Z" />
+        <path d="M36.4 9.4h6v2.4h-6Z" opacity="0.75" />
+        <path d="M29.8 21.4H35l1.6 5.4 3 .7V29h-6.8l-1.4-4.2Z" />
+        <path d="M24.2 21.4H29l-1.8 4.2-2.4 2.3V29h-5.8v-1.4l2.8-1.8Z" opacity="0.6" />
+      </>
+    ),
+  },
+  rocket_trooper: {
+    shot: { kind: 'missile', size: 0.85, count: 1 },
+    // Starstreak: three darts side by side, far too fast to follow.
+    at: { air: { like: 'cannon', report: 'weapon_rocket', shot: { kind: 'bullets', count: 3, gap: 0.03, flash: 0.4, length: 2.4, width: 0.014, tint: [9, 8, 6], vapour: 0.16, hit: 2 } } },
+    icon: (
+      <>
+        <path d="M26.4 5.6c0-3 1.8-4.8 4.6-4.8s4.4 1.6 4.8 4l.8.5v1.3H26.4Z" />
+        <g transform="rotate(-7 32 11)">
+          <path d="M13 7h3.8v8H13ZM17.6 7.8h24.8v6.4H17.6ZM43.2 7H47v8h-3.8Z" />
+          <path d="M36.4 14.8h2.2v3h-2.2Z" opacity="0.75" />
+        </g>
+        <path d="M23 16.6l11-1.4 4.6 1.2 1 2-5 .8-.6 2.4H24.2Z" />
+        <path d="M29.6 22.4h5.2l3 4.6 2.6.6V29h-6.2Z" />
+        <path d="M24.2 22.4h4.6l-2.4 4.4-2.4 1.2v1h-5.6v-1.4l2.6-1.2Z" opacity="0.6" />
+      </>
+    ),
+  },
+  highland_ranger: {
+    shot: rounds.MARKSMAN,
+    icon: (
+      <>
+        <path d="M1 27.2l1.2-2.6 7.4.8 9-3.6 3.4 4-10 3.2H1Z" opacity="0.6" />
+        <path d="M17.6 21.8l9-4.4 5.4-.4 2.2 2.4-1.4 4-7.4 3.2-6.2-.6Z" />
+        <path d="M24.8 15.8l1.4-4.6 3.2-1.6 3.8 1 1.4 3 .2 2.6-2.8 1.4h-5Z" />
+        <path d="M31 18.4h7.4v-1h9.4v.6h11v-.8h4.4V20h-4.4v-.8h-11v1.2h-8.4l-1.8 1.8h-3.4Z" />
+        <path d="M36.6 13.6h2.2v.6h5.4v-.8h2.4v3h-2.4v-.6h-5.4v.6h-2.2Z" opacity="0.75" />
+        <path d="M30 23.6l5.8-1.6 2 1.8-4.6 5.2h-5Z" />
+        <path d="M47.4 20.6h1.4l3.8 8.4H51l-2.8-6-2.8 6h-1.6Z" opacity="0.6" />
+      </>
+    ),
+  },
+};
 
 const russia: NationArms<'foot'> = {
   rifleman: {

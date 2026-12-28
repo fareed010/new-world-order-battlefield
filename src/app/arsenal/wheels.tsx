@@ -41,7 +41,38 @@ const china: NationArms<'wheels'> = {
   },
 };
 
-const united_kingdom: NationArms<'wheels'> = {};
+const united_kingdom: NationArms<'wheels'> = {
+  recon_buggy: {
+    shot: { ...rounds.MACHINE_GUN, count: 4, gap: 0.09, width: 0.02 },
+    // A diesel, and nobody sits behind glass.
+    running: { ...voiced(RUNNING.truck, 1.3), enclosed: 0.1 },
+    icon: (
+      <>
+        <path fillRule="evenodd" d="M4 21.6v-6h27l2-1.8h15.4l10.4 1.8 1.6 2.4v3.6H55A6.6 6.6 0 0 0 41.8 21.6H22.6A6.6 6.6 0 0 0 9.4 21.6H4Z" />
+        <path d="M12 14.6V5h1.4v9.6ZM27 14.6V5h1.4v9.6ZM12 4.6h16.4v1.2H12ZM36 13l-2.6-5h1.4l3 5Z" opacity="0.75" />
+        <path d="M17.6 14.6v-4l1.4-1.2-.4-2.4L20.4 6l1.8 1-.4 2.4 2.4 1.6v3.6ZM29.8 13.8l.4-3.2 1.2-.8-.4-1.8 1.4-.8 1.2.8.2 5.8Z" />
+        <path d="M16 1.6h7.6v-.8h4v.9h13.2v1.2H27.6v1H16Z" />
+        <path fillRule="evenodd" d={wheels([16, 48.4], 5.6, 2)} />
+      </>
+    ),
+  },
+  artillery: {
+    shot: { kind: 'shell' },
+    running: voiced(RUNNING.truck, 0.95),
+    icon: (
+      <>
+        <g transform="rotate(-9 14 12)">
+          <path d="M7 8.6h17v5.6H7Z" />
+          <path d="M24 10h34v2.2H24ZM58 9.2h4.4v3.8H58Z" />
+        </g>
+        <path d="M5 13.6h12l3 5H5Z" opacity="0.75" />
+        <path d="M2 19h42v3.2H2ZM.6 19.4h1.4v7.4H.6Z" opacity="0.6" />
+        <path fillRule="evenodd" d="M45 22.4V11.8h8.4l1.8 4.4 6 1.4 1 1.6v3.2ZM47.4 13.6v3h5.4l-1.2-3Z" />
+        <path fillRule="evenodd" d={wheels([11.6, 22.6, 51.8], 4.8, 1.8)} />
+      </>
+    ),
+  },
+};
 
 const russia: NationArms<'wheels'> = {
   recon_buggy: {
