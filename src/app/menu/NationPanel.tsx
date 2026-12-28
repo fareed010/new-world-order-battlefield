@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useSyncExternalStore, type ReactNode } from 'react';
+import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AI_DIFFICULTY_BRIEF, AI_DIFFICULTY_LABEL } from '@/config/aiLabels';
 import { getCountry, isPlayableCountryId, playedTree } from '@/config/countries';
 import { FACTS_SOURCES, HOME_NATION_ORDER, formatGdp, getCountryFacts } from '@/config/countryFacts';
@@ -23,7 +23,7 @@ import { playVsAiUrl } from '@/lib/quickPlay';
 import { partnerSkirmishHref } from '@/lib/skirmish';
 import { AI_DIFFICULTY_IDS } from '@/shared/types';
 import { Nations } from './CampaignPanel';
-import { Choice } from './controls';
+import { Choice, Fold } from './controls';
 import type { Launch } from './launch';
 import Panel, { BigButton, Fact } from './Panel';
 import { openPanel } from './panels';
@@ -56,7 +56,7 @@ function Strength({ mark, title, children }: { mark: ReactNode; title: string; c
   );
 }
 
-/** Who you lead: its strengths, its own unit and superweapon, and the real country behind them. */
+/** Who you lead, as it matters in battle: how it wins, its strengths, its own unit and superweapon, who fights beside it. The real country is one press away. */
 export function NationPanel({ launch, to }: Launch) {
   const { nation: id, chooseNation, battlefield, against } = useBattlePlan();
   const won = campaignWins(useHistory());
@@ -65,6 +65,7 @@ export function NationPanel({ launch, to }: Launch) {
   const { units, superweapon } = playedTree(id);
   const unit = c.exclusiveUnits[0] && units[c.exclusiveUnits[0].id];
   const lead = leadUnitOf(id);
+  const [about, setAbout] = useState(false);
   return (
     <Panel title="Nation" tabs={<Tabs open="nation" />} foot={<BigButton label={QUICK_BATTLE} note={`${c.name} vs ${against}, battlefield ${getMapCatalogEntry(battlefield).name}`} disabled={to !== null} onClick={() => launch(playVsAiUrl)} />}>
       <p id="nation-pick" className="sr-only">
@@ -76,6 +77,11 @@ export function NationPanel({ launch, to }: Launch) {
         <p className="text-[15px] text-[var(--text)]">{c.tagline}</p>
       </div>
       <ul className="flex flex-col gap-2">
+        {lead && (
+          <Strength mark={<span className="menu-arrow" />} title="Plan">
+            {lead.plan}
+          </Strength>
+        )}
         {c.passives.map((p) => (
           <Strength key={p.name} mark={<span className="menu-arrow" />} title={p.name}>
             {p.description}
@@ -86,28 +92,10 @@ export function NationPanel({ launch, to }: Launch) {
             {unit.description}
           </Strength>
         )}
-        {lead && (
-          <Strength mark={<span className="menu-arrow" />} title="Plan">
-            {lead.plan}
-          </Strength>
-        )}
         <Strength mark={<Glyph id="superweapon" className="h-5 w-5" />} title={superweapon.name}>
           {superweapon.description}
         </Strength>
       </ul>
-      {f && (
-        <>
-          <dl className="menu-facts menu-facts-two">
-            <Fact term="Capital">{f.capital}</Fact>
-            <Fact term="Population">{f.population}</Fact>
-            <Fact term="GDP">{formatGdp(f.gdp)}</Fact>
-            <Fact term="Land">{f.landArea}</Fact>
-          </dl>
-          <p className="text-[13px] leading-snug text-[var(--text-muted)]">
-            {f.terrain} Strengths grounded in: {f.groundedIn} Figures: {FACTS_SOURCES}.
-          </p>
-        </>
-      )}
       <div>
         <h3 className="menu-label">Fight beside an AI partner</h3>
         <ul className="mt-1 flex flex-wrap gap-1.5">
@@ -122,6 +110,19 @@ export function NationPanel({ launch, to }: Launch) {
           ))}
         </ul>
       </div>
+      {f && (
+        <Fold id="nation-country" label="About this country" open={about} onOpen={setAbout}>
+          <dl className="menu-facts menu-facts-two">
+            <Fact term="Capital">{f.capital}</Fact>
+            <Fact term="Population">{f.population}</Fact>
+            <Fact term="GDP">{formatGdp(f.gdp)}</Fact>
+            <Fact term="Land">{f.landArea}</Fact>
+          </dl>
+          <p className="mt-2 text-[13px] leading-snug text-[var(--text-muted)]">
+            {f.terrain} Strengths grounded in: {f.groundedIn} Figures: {FACTS_SOURCES}.
+          </p>
+        </Fold>
+      )}
     </Panel>
   );
 }
