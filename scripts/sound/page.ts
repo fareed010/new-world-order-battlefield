@@ -225,7 +225,7 @@ export function tap(ctx: OfflineAudioContext, audio: AudioEngine): Heard[] {
 }
 
 /** Middle of the spectrum, from the energy of the slope against that of the signal. */
-function centreOf(x: Float32Array, rate: number): number {
+export function centreOf(x: Float32Array, rate: number): number {
   let [all, slope] = [1e-12, 0];
   for (let i = 1; i < x.length; i++) {
     all += x[i] ** 2;
@@ -272,7 +272,7 @@ function banksOf(audio: AudioEngine): BankReport[] {
   return out;
 }
 
-function wav(channels: readonly Float32Array[]): string {
+export function wav(channels: readonly Float32Array[]): string {
   const n = channels[0].length;
   const pcm = new Int16Array(n * 2);
   for (let i = 0; i < n; i++) for (let c = 0; c < 2; c++) pcm[i * 2 + c] = Math.max(-32768, Math.min(32767, Math.round(channels[c][i] * 32767)));

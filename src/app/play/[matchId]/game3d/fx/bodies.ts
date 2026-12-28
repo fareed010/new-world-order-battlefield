@@ -23,7 +23,7 @@ import { rand, spread } from './random';
 
 export type Shape = 'missile' | 'shell' | 'bomb' | 'debris' | 'parachute' | 'jet' | 'transport' | 'drone' | 'hulk' | 'airframe';
 
-const CAPACITY: Readonly<Record<Shape, number>> = { missile: 64, shell: 64, bomb: 32, debris: 320, parachute: 32, jet: 4, transport: 4, drone: 4, hulk: 48, airframe: 12 };
+const CAPACITY: Readonly<Record<Shape, number>> = { missile: 160, shell: 64, bomb: 32, debris: 320, parachute: 32, jet: 4, transport: 4, drone: 4, hulk: 48, airframe: 12 };
 
 export const paint = (g: BufferGeometry, hex: number): BufferGeometry => {
   const flat = g.index ? g.toNonIndexed() : g;
@@ -193,6 +193,8 @@ export class Body {
   lifeSize = false;
   /** Smoke it leaves behind. */
   trail: Trail | null = null;
+  /** Times as far between two puffs of it: rockets of a long ripple share the smoke of a short one. */
+  thin = 1;
   owed = 0;
   /** Stays level instead of pointing along its flight. */
   level = false;
@@ -245,6 +247,7 @@ export class Bodies {
     b.life = life;
     b.size = size;
     b.trail = null;
+    b.thin = 1;
     b.owed = 0;
     b.arc = b.sway = b.sink = 0;
     b.level = b.loose = b.bends = b.lifeSize = false;

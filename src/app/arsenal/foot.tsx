@@ -5,8 +5,9 @@ import type { ArmsTable, NationArms } from './arms';
 
 const usa: NationArms<'foot'> = {
   rifleman: {
-    // Suppressed: hardly a flash, two heavy bullets.
-    shot: { ...rounds.RIFLE, count: 2, gap: 0.13, flash: 0.07, length: 1.2, width: 0.016 },
+    // Suppressed: hardly a flash, two heavy bullets, and a thump that is felt more than heard.
+    report: { sound: 'muffled', each: true, rate: 0.76, gain: 1.1 },
+    shot: { ...rounds.RIFLE, count: 2, gap: 0.17, flash: 0.07, length: 1.2, width: 0.016 },
     icon: (
       <>
         <path d="M17.6 11h5v9.6h-3.8l-1.2-1.6Z" opacity="0.6" />
@@ -21,7 +22,9 @@ const usa: NationArms<'foot'> = {
     ),
   },
   rocket_trooper: {
-    shot: { kind: 'missile', size: 1.1, count: 1 },
+    // Thrown out of the tube softly; its motor starts well before him, and it comes down on the roof.
+    report: { sound: 'cough', rate: 0.86, then: { sound: 'weapon_rocket', after: 0.34, gain: 0.7, rate: 0.96 } },
+    shot: { kind: 'missile', size: 1.1, climb: 0.22 },
     icon: (
       <>
         <path d="M25 6.2c0-3.2 1.8-5.1 4.6-5.1S34 2.8 34.4 5.3l.8.5V7H25Z" />
@@ -39,7 +42,8 @@ const usa: NationArms<'foot'> = {
 
 const china: NationArms<'foot'> = {
   rifleman: {
-    shot: { ...rounds.RIFLE, count: 4, gap: 0.05, length: 0.75 },
+    report: { sound: 'weapon_rifle', each: true, rate: 1.76, gain: 0.95, cutS: 0.4 },
+    shot: { ...rounds.RIFLE, count: 4, gap: 0.062, length: 0.75 },
     // At the ready with one knee forward: short rifle, optic, drum.
     icon: (
       <>
@@ -55,7 +59,8 @@ const china: NationArms<'foot'> = {
     ),
   },
   rocket_trooper: {
-    shot: { kind: 'missile', size: 0.95, count: 1 },
+    report: { sound: 'cough', rate: 1.22, gain: 0.8, then: { sound: 'weapon_rocket', after: 0.17, gain: 0.66, rate: 1.24 } },
+    shot: { kind: 'missile', size: 0.95, climb: 0.15 },
     // Tube on the shoulder, muzzle high: it climbs and comes down on the roof. A second tube on the back.
     icon: (
       <>
@@ -74,7 +79,8 @@ const china: NationArms<'foot'> = {
     ),
   },
   jade_guard: {
-    // Slow, fat grenades instead of a cannon's tracer.
+    // Slow, fat grenades instead of a cannon's tracer, and a hollow knock instead of a crack.
+    report: { sound: 'thunk' },
     shot: { ...rounds.LIGHT_GUN, flash: 0.3, length: 0.45, width: 0.03, vapour: 0.03 },
     // Down on one knee behind a long launcher on its two legs, drum below.
     icon: (
@@ -95,6 +101,7 @@ const china: NationArms<'foot'> = {
 const united_kingdom: NationArms<'foot'> = {
   rifleman: {
     // Aimed, one at a time.
+    report: { sound: 'weapon_rifle', each: true, gain: 1.1 },
     shot: { ...rounds.RIFLE, count: 1, length: 1.4 },
     icon: (
       <>
@@ -110,9 +117,11 @@ const united_kingdom: NationArms<'foot'> = {
     ),
   },
   rocket_trooper: {
-    shot: { kind: 'missile', size: 0.85, count: 1 },
+    // A sharp crack and no long motor.
+    report: { sound: 'weapon_rocket', rate: 1.42, cutS: 0.5, then: { sound: 'cough', after: 0, rate: 1.5 } },
+    shot: { kind: 'missile', size: 0.85, climb: 0.05 },
     // Starstreak: three darts side by side, far too fast to follow.
-    at: { air: { like: 'cannon', report: 'weapon_rocket', shot: { kind: 'bullets', count: 3, gap: 0.03, flash: 0.4, length: 2.4, width: 0.014, tint: [9, 8, 6], vapour: 0.16, hit: 2 } } },
+    at: { air: { like: 'cannon', report: { sound: 'dart' }, shot: { kind: 'darts', size: 0.8, apart: 0.13 } } },
     icon: (
       <>
         <path d="M26.4 5.6c0-3 1.8-4.8 4.6-4.8s4.4 1.6 4.8 4l.8.5v1.3H26.4Z" />
@@ -127,6 +136,7 @@ const united_kingdom: NationArms<'foot'> = {
     ),
   },
   highland_ranger: {
+    report: { sound: 'weapon_rifle', each: true, rate: 0.7, gain: 1.35 },
     shot: rounds.MARKSMAN,
     icon: (
       <>
@@ -144,7 +154,8 @@ const united_kingdom: NationArms<'foot'> = {
 
 const russia: NationArms<'foot'> = {
   rifleman: {
-    shot: { ...rounds.RIFLE, count: 4, gap: 0.06 },
+    report: { sound: 'weapon_rifle', each: true, rate: 0.8, gain: 0.95, cutS: 0.14 },
+    shot: { ...rounds.RIFLE, count: 4, gap: 0.094 },
     icon: (
       <>
         <path d="M17.6 11h5v9.6h-3.8l-1.2-1.6Z" opacity="0.6" />
@@ -158,7 +169,9 @@ const russia: NationArms<'foot'> = {
     ),
   },
   rocket_trooper: {
-    shot: { kind: 'missile', size: 1.25, count: 1 },
+    // Loud out of the tube, then a long hiss all the way.
+    report: { sound: 'weapon_rocket', rate: 0.78, then: { sound: 'hiss', after: 0.12 } },
+    shot: { kind: 'missile', size: 1.25 },
     icon: (
       <>
         <path d="M15.2 8.8c0-3 1.8-4.8 4.4-4.8s4.2 1.6 4.6 4l.8.5v1.1h-9.8Z" />
@@ -177,7 +190,8 @@ const russia: NationArms<'foot'> = {
 const iran: NationArms<'foot'> = {
   rifleman: {
     // One or two heavy rounds at a time, not a burst.
-    shot: { ...rounds.RIFLE, count: 2, gap: 0.13, flash: 0.24, length: 1.3, width: 0.015, hit: 1.4 },
+    report: { sound: 'weapon_rifle', each: true, rate: 0.76, gain: 1.15 },
+    shot: { ...rounds.RIFLE, count: 2, gap: 0.2, flash: 0.24, length: 1.3, width: 0.015, hit: 1.4 },
     icon: (
       <>
         <path d="M14.4 11.6h7.2v3.6h-7.2ZM15.6 16h6v4.4h-4.8Z" opacity="0.6" />
@@ -194,9 +208,11 @@ const iran: NationArms<'foot'> = {
     ),
   },
   rocket_trooper: {
-    shot: { kind: 'missile', size: 1.05, count: 1 },
+    // Two wires run out behind it.
+    report: { sound: 'weapon_rocket', rate: 1.08, then: { sound: 'whirr', after: 0.1 } },
+    shot: { kind: 'missile', size: 1.05 },
     // Misagh, from the shoulder.
-    at: { air: { like: 'ap_rocket', shot: { kind: 'missile', size: 0.7, count: 1 } } },
+    at: { air: { like: 'ap_rocket', report: { sound: 'weapon_rocket', rate: 1.38, cutS: 0.9, gain: 0.8 }, shot: { kind: 'missile', size: 0.7 } } },
     icon: (
       <>
         <path d="M13.2 10.8c0-3 1.8-4.8 4.4-4.8s4.2 1.6 4.6 4l.8.5v1.1h-9.8Z" />

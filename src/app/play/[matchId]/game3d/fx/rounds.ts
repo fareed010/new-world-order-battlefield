@@ -4,10 +4,29 @@ import type { WarheadId } from '@/config/units';
 
 export type RoundLook =
   | { kind: 'bullets'; count: number; gap: number; flash: number; length: number; width: number; tint: readonly [number, number, number]; vapour: number; hit: number }
-  | { kind: 'shot'; flash: number; length: number; width: number; tint: readonly [number, number, number]; vapour: number }
-  | { kind: 'missile'; size: number; count: number }
-  | { kind: 'shell' }
-  | { kind: 'salvo'; count: number; gap: number };
+  | { kind: 'shot'; flash: number; length: number; width: number; tint: readonly [number, number, number]; vapour: number; /** It is squashed against what it hits and goes off over a wide patch of it. */ squash?: true }
+  /** `climb`: it goes up first and comes down on the roof, this high for each tile of the way. */
+  | { kind: 'missile'; size: number; climb?: number }
+  /** Three darts side by side out of one missile, far too fast to follow. */
+  | { kind: 'darts'; size: number; apart: number }
+  /** A gun's shells: one, or several close together. */
+  | { kind: 'shell'; count?: number; gap?: number; flash?: number }
+  /** Rockets, each out of the next tube. `rest`: so many seconds more after so many of them, while the next pod takes its turn. */
+  | { kind: 'salvo'; count: number; gap: number; size?: number; rest?: { after: number; for: number } };
+
+const rhythms = new WeakMap<RoundLook, readonly number[]>();
+/** When each round of a shot leaves, in seconds after the first: the picture and the sound both go by it. */
+export function rhythmOf(look: RoundLook): readonly number[] {
+  let at = rhythms.get(look);
+  if (!at) {
+    const count = 'count' in look ? (look.count ?? 1) : 1;
+    const gap = 'gap' in look ? (look.gap ?? 0) : 0;
+    const rest = look.kind === 'salvo' ? look.rest : undefined;
+    at = Array.from({ length: count }, (_, i) => i * gap + (rest ? Math.floor(i / rest.after) * rest.for : 0));
+    rhythms.set(look, at);
+  }
+  return at;
+}
 
 /** The looks there are. A nation's own weapon may name one of these, or bring one of its own (src/app/arsenal). */
 export const RIFLE = { kind: 'bullets', count: 3, gap: 0.075, flash: 0.17, length: 0.9, width: 0.012, tint: [7, 4.6, 1.7], vapour: 0, hit: 1 } satisfies RoundLook;
@@ -28,7 +47,7 @@ export function lookOf(warhead: WarheadId, damage: number, barrels: number): Rou
     case 'cannon':
       return damage >= 90 ? LONG_ROD : damage < 45 ? LIGHT_GUN : TANK_GUN;
     case 'ap_rocket':
-      return { kind: 'missile', size: Math.min(1.25, 0.62 + damage * 0.011), count: 1 };
+      return { kind: 'missile', size: Math.min(1.25, 0.62 + damage * 0.011) };
     case 'he_shell':
       // Howitzers have one barrel, rocket artillery a block of tubes.
       return barrels > 1 ? { kind: 'salvo', count: 3, gap: 0.13 } : { kind: 'shell' };

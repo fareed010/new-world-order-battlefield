@@ -31,8 +31,10 @@ import { HOMES } from './theatre/desk';
 import { nameOf } from './theatre/view';
 import { applyPct } from '@/config/countries';
 import { VETERANCY_RANKS } from '@/config/veterancy';
-import { CRISIS_PRELOAD, MATCH_PRELOAD, getAudio, type ScreenPos, type SpokenId, type UiSfxId } from '@/app/audio/engine';
+import { CRISIS_PRELOAD, MATCH_PRELOAD, getAudio, type CueId, type PlayOpts, type ScreenPos, type SpokenId, type UiSfxId } from '@/app/audio/engine';
 import type { FieldId, SfxId } from '@/app/audio/catalog';
+import { soundsOf } from '@/app/arsenal';
+import type { Heard } from '@/app/arsenal/arms';
 import { FINAL_RULES } from '@/config/finalRules';
 import { LONG_WAR_TEXT, compassName, holdAlertsForPause, pluralUnit } from './hudText';
 import { ownEntities } from './known';
@@ -502,17 +504,22 @@ export class MatchAudio {
   }
 
   /** A sound of the battlefield at a place: around the 3D camera, or by where it is on the 2D screen. */
-  private playAt(id: SfxId, subX: number, subY: number, up = 0, gain = 1, delayS = 0): void {
+  private playAt(id: CueId, subX: number, subY: number, up = 0, opts: PlayOpts = {}): void {
     const { audio } = this;
-    if (audio.placed) audio.playInWorld(id, subX / SUBTILES_PER_TILE, subY / SUBTILES_PER_TILE, Math.max(LOW_UP, up), { gain, delayS });
-    else audio.playSfxAt(id, this.screenOf(subX, subY, up), gain);
+    if (audio.placed) audio.playInWorld(id, subX / SUBTILES_PER_TILE, subY / SUBTILES_PER_TILE, Math.max(LOW_UP, up), opts);
+    else audio.playSfxAt(id, this.screenOf(subX, subY, up), opts);
+  }
+
+  /** A gun or launcher as its nation's sounds, in the rhythm in which it is seen to fire. */
+  private report(heard: Heard, subX: number, subY: number, up: number): void {
+    for (const [sound, how] of soundsOf(heard)) this.playAt(sound, subX, subY, up, how);
   }
 
   /** An explosion at a place. `size` 0..1: how much comes down again, and how it hits whoever stands beside it. */
   private blastAt(id: FieldId, subX: number, subY: number, size: number, up = 0, gain = 1, delayS = 0): void {
     const { audio } = this;
     if (audio.placed) audio.blastInWorld(id, subX / SUBTILES_PER_TILE, subY / SUBTILES_PER_TILE, Math.max(LOW_UP, up), size, { gain, delayS });
-    else audio.playSfxAt(id, this.screenOf(subX, subY, up), gain);
+    else audio.playSfxAt(id, this.screenOf(subX, subY, up), { gain, delayS });
   }
 
   /** Whether an attack is worth the alarm now: always, but in a World Crisis (CRISIS_ALARM). `weight`: the health it cost. */
@@ -1269,13 +1276,13 @@ export class MatchAudio {
     const w = def?.weapon;
     if (!def || !w) return;
     const target = e.lastFireTargetId === null ? undefined : this.sim.getEntity(e.lastFireTargetId);
-    const report = firedOf(this.sim, e, at)?.report;
-    if (report) this.playAt(report, e.x, e.y, this.upOf(e));
+    const heard = firedOf(this.sim, e, at)?.heard;
+    if (heard) this.report(heard, e.x, e.y, this.upOf(e));
     // Splash weapons: impact at the target (in 3D, game3d/soundstage.ts plays every impact as its shell lands).
     if (w.splashTiles >= 1 && !this.audio.placed) {
       const c = target ? entityCenter(target) : e.lastFireAim;
       if (c) {
-        this.later(IMPACT_DELAY_MS, () => this.playAt('explosion_small', c.x, c.y, 0, 0.8));
+        this.later(IMPACT_DELAY_MS, () => this.playAt('explosion_small', c.x, c.y, 0, { gain: 0.8 }));
       }
     }
   }

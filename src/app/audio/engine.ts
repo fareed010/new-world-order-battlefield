@@ -21,7 +21,7 @@
  *   opens up with the fighting (setBattleHeat).
  */
 
-import { isGenerated, AUDIO_ASSETS, takesOf, type AudioAsset, type AudioId, type FieldId, type MusicId, type Range, type SfxId, type VoiceId } from './catalog';
+import { isGenerated, AUDIO_ASSETS, takesOf, oneRoundOf, type AudioAsset, type AudioId, type FieldId, type MusicId, type Range, type SfxId, type VoiceId } from './catalog';
 import { EchoField } from './echoField';
 import { LoudnessGuard } from './guard';
 import { getAudioSettings, getPlayInBackground, subscribeAudioSettings, busGain, type BusId } from './settings';
@@ -45,12 +45,27 @@ interface SfxRule {
   gain: number;
 }
 
+/** A sound that is played once, at once. */
+const ONCE: readonly number[] = [0];
+/** How far (share) one round of a burst strays from the pitch of the first. */
+const ROUND_PITCH = 0.025;
+/** The land goes on answering a dry report for so many times its length. */
+const FAR_CUT = 3;
+/** Share of a take cut short (PlayOpts.cutS) over which it dies away. */
+const CUT_FADE = 0.6;
+
+/** What counts as the same sound for caps and pauses: a chain gun made of a tank gun's takes silences no tank. */
+const keyOf = (id: CueId, { range, rounds }: PlayOpts): string => `${id}${range === 'far' ? '~far' : ''}${rounds ? '~burst' : ''}`;
+
 const DEFAULT_SFX_RULE: SfxRule = { cap: 4, throttleMs: 60, pitch: 0.04, gain: 1 };
 
-type CueId = SfxId | MadeCueId;
+export type CueId = SfxId | MadeCueId;
 const isMade = (id: string): id is MadeId => Object.hasOwn(RECIPES, id);
 /** Sounds made in code only add detail: the first to go when much is playing. */
 const MADE_PRIORITY = 5;
+/** But the report of a gun matters as much as a recorded one. */
+const MADE_REPORTS: ReadonlySet<CueId> = new Set<MadeCueId>(['muffled', 'cough', 'thunk', 'dart']);
+const REPORT_PRIORITY = AUDIO_ASSETS.weapon_rifle.priority;
 
 const SFX_RULES: Partial<Record<CueId, Partial<SfxRule>>> = {
   weapon_rifle: { cap: 6, throttleMs: 45, pitch: 0.05, gain: 0.6 },
@@ -98,6 +113,13 @@ const SFX_RULES: Partial<Record<CueId, Partial<SfxRule>>> = {
   alarm: { cap: 1, throttleMs: 12000, pitch: 0, gain: 0.7 },
   superweapon_launch: { cap: 1, throttleMs: 3000, pitch: 0 },
   unit_ack: { cap: 2, throttleMs: 140, pitch: 0.05, gain: 0.7 },
+  muffled: { cap: 5, throttleMs: 45, pitch: 0.04, gain: 0.5 },
+  cough: { cap: 4, throttleMs: 80, pitch: 0.05, gain: 0.7 },
+  thunk: { cap: 4, throttleMs: 60, pitch: 0.06, gain: 0.7 },
+  dart: { cap: 4, throttleMs: 80, pitch: 0.04, gain: 0.85 },
+  hiss: { cap: 3, throttleMs: 120, pitch: 0.05, gain: 0.45 },
+  whirr: { cap: 3, throttleMs: 120, pitch: 0.05, gain: 0.35 },
+  loader: { cap: 2, throttleMs: 200, pitch: 0.04, gain: 0.45 },
   step: { cap: 6, throttleMs: 35, pitch: 0.14 },
   stomp: { cap: 3, throttleMs: 60, pitch: 0.06 },
   ricochet: { cap: 2, throttleMs: 160, pitch: 0.22, gain: 0.5 },
@@ -114,6 +136,9 @@ const SFX_RULES: Partial<Record<CueId, Partial<SfxRule>>> = {
   ring: { cap: 1, throttleMs: 1500, pitch: 0.06, gain: 1 },
 };
 
+/** How far (share) the pitch of a sound strays from one play to the next. */
+export const pitchSpread = (id: CueId): number => SFX_RULES[id]?.pitch ?? DEFAULT_SFX_RULE.pitch;
+
 /** Tiles beyond the near field at which a battlefield sound is half as loud. */
 const REACH: Partial<Record<CueId, number>> = {
   weapon_rifle: 7,
@@ -125,6 +150,13 @@ const REACH: Partial<Record<CueId, number>> = {
   weapon_artillery: 22,
   explosion_small: 13,
   explosion_large: 32,
+  muffled: 4,
+  cough: 8,
+  thunk: 8,
+  dart: 14,
+  hiss: 7,
+  whirr: 4,
+  loader: 3,
   debris: 4,
   building_collapse: 18,
   launch_ballistic: 34,
@@ -162,6 +194,10 @@ const DISTANT_REST_MS: Partial<Record<CueId, number>> = {
   weapon_tank_cannon: 800,
   weapon_artillery: 1000,
   weapon_naval_gun: 1100,
+  muffled: 500,
+  cough: 800,
+  thunk: 800,
+  dart: 800,
   explosion_small: 900,
   debris: 900,
   whistle: 1500,
@@ -182,6 +218,10 @@ const ECHOED: Partial<Record<CueId, number>> = {
   weapon_tank_cannon: 0.9,
   weapon_naval_gun: 0.9,
   weapon_artillery: 1,
+  muffled: 0.2,
+  cough: 0.45,
+  thunk: 0.4,
+  dart: 0.7,
   explosion_small: 0.8,
   explosion_large: 1,
   launch_ballistic: 0.7,
@@ -266,6 +306,8 @@ const VOICE_PRESENCE = { hz: 3000, q: 0.6, db: 4 } as const;
 const VOICE_GAIN: Partial<Record<VoiceId, number>> = { base_under_attack: 1.3, structure_captured: 1.4, structure_lost: 1.5, insufficient_funds: 1.13, unit_lost: 1.4 };
 /** Hard ceiling on simultaneous one-shot effects across all sounds (large battles). */
 const SFX_TOTAL_CAP = 34;
+/** Rounds of bursts and ripples (PlayOpts.rounds) at once, over all voices: what comes on top is left out. */
+const ROUNDS_CAP = 72;
 /** The field before a blow somebody watches: how much of it is left, how fast it goes and how slowly it comes back (s). */
 const STEP_BACK = { level: 0.2, inS: 0.14, outS: 0.6 } as const;
 /** Sounds that did not arrive because the connection or the server failed are asked for again after this long (ms), then twice as long. */
@@ -331,6 +373,10 @@ export interface PlayOpts {
   front?: boolean;
   /** Which takes of a bank: as it sounds close by (default), or from far off. */
   range?: Range;
+  /** A take for each round of a burst or ripple, so many seconds after its start (rising, from 0). All of them are one voice. */
+  rounds?: readonly number[];
+  /** Only so much of each take (s): a dry report. */
+  cutS?: number;
 }
 
 /** One sounding effect. */
@@ -492,6 +538,8 @@ export class AudioEngine {
   private readonly heard: Heard = { gain: 0, pan: 0, cutoffHz: 0, delayS: 0, far: 0 };
   private made = new Map<MadeId, AudioBuffer>();
   private readonly sounding = new Set<Sounding>();
+  /** Rounds under way of all bursts and ripples (ROUNDS_CAP). */
+  private roundsLive = 0;
   /** Shuffled takes still to come, by bank and range. */
   private readonly packs = new Map<string, { left: number[]; last: number }>();
   /** True while the engine suspended the context because the page is in the background. */
@@ -823,7 +871,7 @@ export class AudioEngine {
     // Silent bus: skip it (no fetch / decode for a sound nobody can hear).
     if (!audible(bus)) return false;
     const rule = { ...DEFAULT_SFX_RULE, ...SFX_RULES[id] };
-    const key = opts.range === 'far' ? `${id}~far` : id;
+    const key = keyOf(id, opts);
     const nowMs = performance.now();
     const last = this.lastSfx.get(key);
     if (last !== undefined && nowMs - last < rule.throttleMs) return false;
@@ -897,14 +945,9 @@ export class AudioEngine {
     const ctx = this.ctx;
     if (!ctx) return;
     const range = opts.range ?? 'near';
-    const take = this.take(id, range);
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    src.playbackRate.value = (opts.rate ?? 1) * (rule.pitch > 0 ? 1 + (Math.random() * 2 - 1) * rule.pitch : 1);
     const g = ctx.createGain();
     const level = rule.gain * (opts.gain ?? 1);
     g.gain.value = level;
-    src.connect(g);
     let tail: AudioNode = g;
     const chain: AudioNode[] = [g];
     if (opts.cutoffHz !== undefined && opts.cutoffHz < OPEN_HZ * 0.9) {
@@ -930,27 +973,55 @@ export class AudioEngine {
       tail = p;
     }
     tail.connect(dest === this.worldIn && !opts.front ? (this.field ?? dest) : dest);
+    const from = Math.max(ctx.currentTime, opts.delayS ? ctx.currentTime + opts.delayS : 0);
+    const rate = (opts.rate ?? 1) * (rule.pitch > 0 ? 1 + (Math.random() * 2 - 1) * rule.pitch : 1);
+    const rounds = opts.rounds ? opts.rounds.slice(0, Math.max(1, ROUNDS_CAP - this.roundsLive)) : ONCE;
+    const single = opts.rounds && !isMade(id) ? oneRoundOf(id, range) : null;
+    const sources = rounds.map((after, i) => {
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      // No two rounds of a burst are quite alike.
+      src.playbackRate.value = rate * (i > 0 ? 1 + (Math.random() * 2 - 1) * ROUND_PITCH : 1);
+      const [at, length] = single ?? this.take(id, range) ?? [0, buf.duration];
+      if (opts.cutS === undefined || opts.cutS * rate >= length) {
+        src.connect(g);
+        src.start(from + after, at, length);
+        return src;
+      }
+      // Cut short, it dies away instead of ending in a click.
+      const fade = ctx.createGain();
+      const end = from + after + opts.cutS;
+      fade.gain.setValueAtTime(1, end - opts.cutS * CUT_FADE);
+      fade.gain.linearRampToValueAtTime(0, end);
+      src.connect(fade).connect(g);
+      chain.push(fade);
+      src.start(from + after, at, opts.cutS * rate);
+      return src;
+    });
+    const live = opts.rounds ? sources.length : 0;
+    this.roundsLive += live;
     const voice: Sounding = {
-      key: range === 'far' ? `${id}~far` : id,
+      key: keyOf(id, opts),
       priority: priorityOf(id),
       level,
       startedMs: performance.now(),
       stop: () => {
         this.sounding.delete(voice);
         g.gain.setTargetAtTime(0, ctx.currentTime, CUT_S / 3);
-        src.stop(ctx.currentTime + CUT_S);
+        for (const s of sources) s.stop(ctx.currentTime + CUT_S);
       },
     };
     this.sounding.add(voice);
-    src.onended = () => {
-      this.sounding.delete(voice);
-      src.disconnect();
-      for (const n of chain) n.disconnect();
-    };
+    let left = sources.length;
+    for (const src of sources)
+      src.onended = () => {
+        src.disconnect();
+        if (--left > 0) return;
+        this.roundsLive -= live;
+        this.sounding.delete(voice);
+        for (const n of chain) n.disconnect();
+      };
     if (dest !== this.worldIn && WARNS.has(id)) this.makeWay(Math.min(1.6, buf.duration));
-    const when = opts.delayS ? ctx.currentTime + opts.delayS : 0;
-    if (take) src.start(when, take[0], take[1]);
-    else src.start(when);
   }
 
   // -------------------------------------------------------------------------
@@ -1061,16 +1132,17 @@ export class AudioEngine {
   playInWorld(id: CueId, x: number, z: number, up: number, opts: PlayOpts = {}): boolean {
     const { ear, heard } = this;
     if (!ear || !hear(ear, x, this.groundAt(x, z) + up, z, REACH[id] ?? DEFAULT_REACH, heard)) return false;
-    const { gain, pan, cutoffHz, far } = heard;
+    const { gain, pan, far } = heard;
+    const cutoffHz = Math.min(heard.cutoffHz, opts.cutoffHz ?? Infinity);
     if (!opts.front && !this.takesTurn(id, gain, ear.orbit)) return false;
     const delayS = heard.delayS + (opts.delayS ?? 0);
     const level = gain * (opts.gain ?? 1);
     const both = !isMade(id) && takesOf(id, 'far') !== null;
     const [close, distant] = both ? [Math.cos((far * Math.PI) / 2), Math.sin((far * Math.PI) / 2)] : [1, 0];
     let played = false;
-    if (close > FAINT_SHARE) played = this.playSfx(id, { bus: 'world', gain: level * close, pan, cutoffHz, rate: opts.rate, delayS, front: opts.front });
+    if (close > FAINT_SHARE) played = this.playSfx(id, { bus: 'world', gain: level * close, pan, cutoffHz, rate: opts.rate, delayS, front: opts.front, rounds: opts.rounds, cutS: opts.cutS });
     // The far takes have lost their treble already: distance dulls them less, and spreads them out.
-    if (distant > FAINT_SHARE) played = this.playSfx(id, { bus: 'world', range: 'far', gain: level * distant, pan: pan * 0.7, cutoffHz: Math.max(900, cutoffHz * 2.5), rate: opts.rate, delayS, front: opts.front }) || played;
+    if (distant > FAINT_SHARE) played = this.playSfx(id, { bus: 'world', range: 'far', gain: level * distant, pan: pan * 0.7, cutoffHz: Math.max(900, cutoffHz * 2.5), rate: opts.rate, delayS, front: opts.front, rounds: opts.rounds, cutS: opts.cutS && opts.cutS * FAR_CUT }) || played;
     return played;
   }
 
@@ -1116,7 +1188,7 @@ export class AudioEngine {
    * Positional one-shot: pan by horizontal screen position, attenuate with distance outside the
    * view. Far off-screen sounds are skipped.
    */
-  playSfxAt(id: SfxId, pos: ScreenPos, extraGain = 1): boolean {
+  playSfxAt(id: CueId, pos: ScreenPos, opts: PlayOpts = {}): boolean {
     const hw = Math.max(1, pos.viewW / 2);
     const hh = Math.max(1, pos.viewH / 2);
     const nx = (pos.x - hw) / hw;
@@ -1125,7 +1197,7 @@ export class AudioEngine {
     // Full level on screen (d <= ~1.2), fading out over roughly one more screen.
     const att = d <= 1.2 ? 1 - d * 0.15 : Math.max(0, 0.82 - (d - 1.2) * 0.7);
     if (att < 0.06) return false;
-    return this.playSfx(id, { bus: 'world', pan: Math.max(-1, Math.min(1, nx)) * 0.75, gain: att * extraGain });
+    return this.playSfx(id, { bus: 'world', pan: Math.max(-1, Math.min(1, nx)) * 0.75, gain: att * (opts.gain ?? 1), rate: opts.rate, delayS: opts.delayS, cutoffHz: opts.cutoffHz, rounds: opts.rounds, cutS: opts.cutS });
   }
 
   /** UI-bus sound (clicks, hovers, confirms). */
@@ -1376,7 +1448,7 @@ export class AudioEngine {
   }
 }
 
-const priorityOf = (id: CueId): number => (isMade(id) ? MADE_PRIORITY : AUDIO_ASSETS[id].priority);
+const priorityOf = (id: CueId): number => (MADE_REPORTS.has(id) ? REPORT_PRIORITY : isMade(id) ? MADE_PRIORITY : AUDIO_ASSETS[id].priority);
 
 /** A bus (and master) is above zero gain: something played on it could be heard. */
 function audible(bus: BusId): boolean {

@@ -1,24 +1,49 @@
 /** The shape of the table in this folder: how one nation's own weapon looks and sounds where it differs from everybody's. */
 
 import type { ReactNode } from 'react';
-import type { SfxId } from '@/app/audio/catalog';
+import type { CueId } from '@/app/audio/engine';
 import type { Running } from '@/app/audio/running';
 import type { RoundLook } from '@/app/play/[matchId]/game3d/fx/rounds';
 import type { PlayableCountryId } from '@/config/countries';
 import type { DamageClass, WarheadId } from '@/config/units';
 
+/** What is heard when a weapon fires. A sound alone: as it was recorded, once a shot. */
+export interface Report {
+  sound: CueId;
+  /** Times as fast, and so as high (1 = as it is). */
+  rate?: number;
+  gain?: number;
+  /** Nothing above this many Hz is left of it. */
+  cutoffHz?: number;
+  /** Only so many seconds of it: a dry report. */
+  cutS?: number;
+  /** Once for every round of the shot that is seen, in the same rhythm (rhythmOf in game3d/fx/rounds.ts). */
+  each?: true;
+  /** What the crew or the missile adds: a loader's clank, a motor that starts late, a wire that runs out. */
+  then?: { sound: CueId; after: number; gain?: number; rate?: number };
+}
+
+/** One shot for the ear. */
+export interface Heard {
+  report: Report;
+  /** When each of its rounds goes, in seconds after the first. */
+  rhythm: readonly number[];
+}
+
 /** A second weapon of the same unit, for the eye and the ear: the simulation knows one. */
 export interface SecondGun {
   /** It flies, is drawn and is heard as a weapon with this warhead, but for what follows. */
   like: WarheadId;
-  report?: SfxId;
+  report?: CueId | Report;
   shot?: RoundLook;
+  /** Only one shot in so many is this weapon's, the others are the first one's. */
+  every?: number;
 }
 
 /** Whatever is left out stays as every nation has it. */
 export interface Arms {
   /** The report of its weapon. */
-  report?: SfxId;
+  report?: CueId | Report;
   /** The shot in the 3D view: one of game3d/fx/rounds.ts, or one of its own. */
   shot?: RoundLook;
   /** What it fires at these targets instead: a Bradley's missile at heavy armour, a warship's at aircraft. */

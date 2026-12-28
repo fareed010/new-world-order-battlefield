@@ -69,7 +69,7 @@ function shots(def: ResolvedUnit, at: DamageClass | null): string[] {
 }
 function heard(def: ResolvedUnit, at: DamageClass | null = null): string {
   const feet = footfallOf(def);
-  return [runningOf(def)?.layers.map((l) => l.made).join('+'), feet && `${feet.sound} ${feet.level}`, def.weapon && firedAt(def, def.weapon, at).report, ...shots(def, at)].filter(Boolean).join(', ');
+  return [runningOf(def)?.layers.map((l) => l.made).join('+'), feet && `${feet.sound} ${feet.level}`, def.weapon && firedAt(def, def.weapon, at).report.sound, ...shots(def, at)].filter(Boolean).join(', ');
 }
 let same = 0;
 for (const nation of COUNTRY_IDS)

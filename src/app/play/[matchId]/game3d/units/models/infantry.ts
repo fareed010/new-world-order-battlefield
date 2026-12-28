@@ -183,6 +183,8 @@ interface Drill {
   prone?: Hold;
   /** Where the wearer sees it: rear grip in front of the eye (forward, up, right) and where it points. */
   view: Hold;
+  /** Where his left hand is while he sees it, if the usual place is hidden from him by the weapon. */
+  viewL?: { grip: P3; grasp: Grasp };
   loading?: Loading & { pose: (t: number) => Change };
   /** The loose part is the legs of a stand, folded up unless he shoots. */
   stand?: boolean;
@@ -308,8 +310,9 @@ function skeleton(d: Drill): ReturnType<typeof bakeSkeleton> {
       weapon: [at[0] - kick * 1.6, at[1] + breath + kick * 0.25, at[2] + breath * 0.6],
       weaponTurn: [d.view.turn[0] + turn[0] + kick * 0.25, d.view.turn[1] + turn[1] + breath * 0.8 + kick * 1.7, d.view.turn[2] + turn[2] - kick * 0.8],
       gripR: c.gripR ?? d.gripR,
-      gripL: c.gripL ?? d.gripL,
-      ...grasps,
+      gripL: c.gripL ?? d.viewL?.grip ?? d.gripL,
+      graspR: d.graspR,
+      graspL: d.viewL?.grasp ?? d.graspL,
       ...(c.loose ? { loose: { ...c.loose, axisY: -0.03 } } : {}),
       footR: [-0.2, 0.1, 0.17],
       footL: [0.2, 0.095, -0.12],
@@ -434,6 +437,8 @@ export const rifleman: ByArmy = {
 };
 
 const MISSILES = { bulk: 1, helmet: 'combat', pack: 'rockets', vest: 'carrier', weapon: launcher } as const;
+/** Under the tube in front of the sight, far enough to the left that he sees it. */
+const UNDER_TUBE: P3 = [0.36, 0.05, -0.05];
 /** From the shoulder, on one knee. */
 const SHOULDER_DRILL: Drill = {
   ...RIFLE_DRILL,
@@ -445,7 +450,8 @@ const SHOULDER_DRILL: Drill = {
   aim: { at: [0.2, 1.42, 0.17], turn: [0, 0, 0] },
   kneels: true,
   prone: undefined,
-  view: { at: [0.31, -0.36, 0.16], turn: [-0.06, 0.03, 0] },
+  view: { at: [0.3, -0.31, 0.16], turn: [-0.06, 0.03, 0] },
+  viewL: { grip: UNDER_TUBE, grasp: CRADLE },
   spent: true,
   // A fresh missile comes up from the pack, over the muzzle and down the tube.
   loading: {
@@ -458,7 +464,7 @@ const SHOULDER_DRILL: Drill = {
       const out = 1 - step(t, 0.56, 0.72);
       const by: P3 = [0.26 * out + (POUCH[0] - 0.1) * down, POUCH[1] * down, POUCH[2] * down - 0.02 * out];
       const hand = during(t, 0.02, 0.2, 0.76, 0.96);
-      return { at: [-0.13 * tilt, 0.04 * tilt, -0.02 * tilt], turn: [-0.42 * tilt, 0.3 * tilt, -0.15 * tilt], gripL: mix([0.242, 0, 0], plus([0.56, 0.06, -0.02], by), hand), loose: { by } };
+      return { at: [-0.13 * tilt, 0.04 * tilt, -0.02 * tilt], turn: [-0.42 * tilt, 0.3 * tilt, -0.15 * tilt], gripL: mix(UNDER_TUBE, plus([0.56, 0.06, -0.02], by), hand), loose: { by } };
     },
   },
   shots: 1,

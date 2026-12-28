@@ -669,7 +669,7 @@ export class Stage {
     const dz = b.at.z - b.was.z;
     const run = Math.hypot(dx, dy, dz);
     if (run < 1e-4) return;
-    const step = (b.trail === 'rocket' ? 0.09 : b.trail === 'burning' ? 0.12 : b.trail === 'shell' ? 0.06 : b.trail === 'contrail' ? 0.1 : 0.07) / this.density;
+    const step = ((b.trail === 'rocket' ? 0.09 : b.trail === 'burning' ? 0.12 : b.trail === 'shell' ? 0.06 : b.trail === 'contrail' ? 0.1 : 0.07) * b.thin) / this.density;
     b.owed += run / step;
     const n = Math.min(60, Math.floor(b.owed));
     b.owed -= Math.floor(b.owed);

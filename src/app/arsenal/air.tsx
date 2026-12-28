@@ -7,9 +7,10 @@ import { wheels } from './draw';
 
 const usa: NationArms<'air'> = {
   attack_helicopter: {
-    shot: { kind: 'missile', size: 1.05, count: 1 },
+    report: { sound: 'weapon_rocket', rate: 0.92, gain: 1.05 },
+    shot: { kind: 'missile', size: 1.05 },
     // The chain gun under its nose.
-    at: { none: { like: 'small_arms', report: 'weapon_heli_gun', shot: rounds.MACHINE_GUN } },
+    at: { none: { like: 'small_arms', report: { sound: 'weapon_tank_cannon', each: true, rate: 1.86, gain: 0.45, cutS: 0.28 }, shot: { ...rounds.MACHINE_GUN, count: 6, gap: 0.096 } } },
     running: voiced(RUNNING.helicopter, 1.05),
     icon: (
       <>
@@ -39,7 +40,8 @@ const usa: NationArms<'air'> = {
 
 const china: NationArms<'air'> = {
   attack_helicopter: {
-    shot: { kind: 'missile', size: 0.85, count: 1 },
+    report: { sound: 'weapon_rocket', rate: 1.14 },
+    shot: { kind: 'missile', size: 0.85 },
     // Five blades and a light body: a quicker, higher beat.
     running: voiced(RUNNING.helicopter, 1.14),
     // As thin as a pencil: two glass steps, a long boom, the gun under the chin.
@@ -61,7 +63,9 @@ const china: NationArms<'air'> = {
 
 const united_kingdom: NationArms<'air'> = {
   attack_helicopter: {
-    shot: { kind: 'missile', size: 0.6, count: 1 },
+    // Small and many: short hisses.
+    report: { sound: 'weapon_rocket', rate: 1.5, gain: 0.7, cutS: 0.45 },
+    shot: { kind: 'missile', size: 0.6 },
     running: voiced(RUNNING.helicopter, 1.2),
     icon: (
       <>
@@ -78,7 +82,8 @@ const united_kingdom: NationArms<'air'> = {
 
 const russia: NationArms<'air'> = {
   attack_helicopter: {
-    shot: { kind: 'missile', size: 1.2, count: 1 },
+    report: { sound: 'weapon_rocket', rate: 0.74, gain: 1.1 },
+    shot: { kind: 'missile', size: 1.2 },
     // Two rotors one above the other: their beats run through each other.
     running: {
       ...RUNNING.helicopter,
@@ -102,9 +107,10 @@ const russia: NationArms<'air'> = {
 
 const iran: NationArms<'air'> = {
   attack_helicopter: {
-    shot: { kind: 'missile', size: 0.9, count: 1 },
-    // Two wide blades: a slow slap.
-    running: { ...RUNNING.helicopter, layers: [{ sound: 'run_rotor', made: 'rotor', level: [0.8, 1], pitch: [0.66, 0.74] }] },
+    report: { sound: 'weapon_rocket', rate: 1.02, then: { sound: 'whirr', after: 0.12, gain: 0.7 } },
+    shot: { kind: 'missile', size: 0.9 },
+    // Two wide blades: a slow slap that is heard long before the machine.
+    running: { ...RUNNING.helicopter, layers: [{ sound: null, made: 'slap', level: [0.8, 1], pitch: [0.96, 1.06] }] },
     icon: (
       <>
         <path d="M9 2.4h52v2H9Z" />

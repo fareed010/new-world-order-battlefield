@@ -128,6 +128,15 @@ export function takesOf(id: AudioId, range: Range): Takes | null {
   return TAKES.get(`${id}~${range}`) ?? null;
 }
 
+/** Takes of the banks of bursts that are a single round (scripts/sound/recordings.ts, RIFLE_TAKES), near and far. */
+const ONE_ROUND: Readonly<Record<string, Readonly<Record<Range, number>>>> = { weapon_rifle: { near: 4, far: 3 } };
+/** Banks whose every take is one round. */
+const SINGLE: ReadonlySet<string> = new Set<FieldId>(['weapon_tank_cannon', 'weapon_naval_gun', 'weapon_artillery', 'weapon_rocket']);
+/** Where the one round of a bank of bursts lies, or null: any take will do. */
+export const oneRoundOf = (id: AudioId, range: Range): Takes[number] | null => (ONE_ROUND[id] ? (takesOf(id, range)?.[ONE_ROUND[id][range]] ?? null) : null);
+/** Whether a burst can be put together from it, round by round. */
+export const hasRounds = (id: string): boolean => SINGLE.has(id) || id in ONE_ROUND;
+
 type IdOfKind<K extends AudioKind> = { [I in AudioId]: (typeof AUDIO_ASSETS)[I]['kind'] extends K ? I : never }[AudioId];
 export type SfxId = IdOfKind<'sfx'>;
 export type VoiceId = IdOfKind<'voice'>;

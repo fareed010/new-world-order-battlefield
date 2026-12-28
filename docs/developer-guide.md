@@ -241,7 +241,8 @@ Before a release, follow that checklist.
   `src/engine/__checks__/tone.ts` with a note.
 - **A nation's own weapon** (`nativeArms`): `russia` is the example. Its name, numbers, `trait` and `plural` go into the nation's file in `src/config/arsenal`, its sound, shot and
   silhouette into the nation's block in the file of its slot in `src/app/arsenal` (`foot`, `tracks`, `wheels`, `guards`, `air`, `sea`), where whatever is left out stays common; `at` is a second gun
-  against one class of target. A nation has all of its armed units or none; its `air_guard` is laid over `airGuard.ts` last, so its numbers are final. `src/engine/__checks__/arsenal.ts` computes every claim of a card ("Cheapest") and names a row that breaks a rule. Then compare
+  against one class of target, `every` gives it only one shot in so many. A `report` takes a sound and its rate, a dry end (`cutS`), what follows it (`then`), and with `each` one take for every round of the `shot`: picture and sound share
+  its rhythm (`rhythmOf`). A `salvo` has as many rockets as the model has muzzles. `voices.ts` beside `arms.ts` fails when two nations sound or fire alike in a slot; `npm run test:sound -- --arms` measures how far apart they are. A nation has all of its armed units or none; its `air_guard` is laid over `airGuard.ts` last, so its numbers are final. `src/engine/__checks__/arsenal.ts` computes every claim of a card ("Cheapest") and names a row that breaks a rule. Then compare
   `npm run fights -- --only=slots` with and without `--with=nativeArms`: no slot moves by more than 15 points; change the price first.
   `src/app/arsenal/__checks__/arms.ts` names a row for something that does not exist and words that do not fit the card.
   To see the card: `/dev3d?cards=1&arms=1`, with the longest words `/dev3d?cards=longest`; `__cardFaults()` in the console says what is cut off.

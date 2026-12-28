@@ -6,6 +6,7 @@ import type { Entity } from '@/engine';
 import type { Frame, ModuleContext } from '../../contract';
 import { Kit, PART } from '../kit';
 import type { Clip, UnitModel } from '../models/model';
+import { BONE } from '../models/skeleton';
 import { UnitRig } from '../rig';
 
 const DT = 1 / 60;
@@ -13,8 +14,8 @@ const DT = 1 / 60;
 const FLOATS = 0.05;
 const SINKS = 0.13;
 
-/** Height of the lowest vertex in one frame of a clip over ground that rises by `ahead` and `right`, metres a metre; legs are fitted to it as by onSlope() in shader.ts. */
-function lowest(model: UnitModel, clip: Clip, frame: number, ahead = 0, right = 0): number {
+/** Every vertex that hangs on bones, where it is in one frame of a clip. */
+function posed(model: UnitModel, clip: Clip, frame: number, visit: (x: number, y: number, z: number, bone: number) => void): void {
   const kit = new Kit(1);
   model.build(kit);
   const g = kit.build();
@@ -24,16 +25,34 @@ function lowest(model: UnitModel, clip: Clip, frame: number, ahead = 0, right = 
     const o = ((clip.row + frame) * width + bone * 3 + row) * 4;
     return data[o] * position.getX(v) + data[o + 1] * position.getY(v) + data[o + 2] * position.getZ(v) + data[o + 3];
   };
-  let least = Infinity;
   for (let v = 0; v < position.count; v++) {
     if (aInfo.getX(v) !== PART.bone) continue;
     const w = aRig.getZ(v);
     const at = (row: number) => along(row, aRig.getX(v), v) * (1 - w) + (w > 0 ? along(row, aRig.getY(v), v) * w : 0);
-    const [x, y, z] = [at(0), at(1), at(2)];
-    least = Math.min(least, y - (ahead * x + right * z) * MathUtils.smoothstep(y, 0.45, 1));
+    visit(at(0), at(1), at(2), aRig.getX(v));
   }
   g.dispose();
+}
+
+/** Height of the lowest vertex over ground that rises by `ahead` and `right`, metres a metre; legs are fitted to it as by onSlope() in shader.ts. */
+function lowest(model: UnitModel, clip: Clip, frame: number, ahead = 0, right = 0): number {
+  let least = Infinity;
+  posed(model, clip, frame, (x, y, z) => (least = Math.min(least, y - (ahead * x + right * z) * MathUtils.smoothstep(y, 0.45, 1))));
   return least;
+}
+
+/** Half the height of what is seen from the eye, a metre ahead: a lens of 58 degrees (camera/index.ts). */
+const HALF_VIEW = Math.tan((29 * Math.PI) / 180);
+/** Share of the left hand that its owner has in view while he holds his weapon. */
+function handInView(model: UnitModel, clip: Clip): number {
+  const [ex, ey] = model.eye;
+  let [all, seen] = [0, 0];
+  posed(model, clip, 0, (x, y, _z, bone) => {
+    if (bone !== BONE.handL) return;
+    all++;
+    if (x - ex > 0.1 && Math.abs(y - ey) < (x - ex) * HALF_VIEW) seen++;
+  });
+  return seen / Math.max(1, all);
 }
 
 export function checkStance(id: string, model: UnitModel): void {
@@ -46,6 +65,11 @@ export function checkStance(id: string, model: UnitModel): void {
       const y = lowest(model, clip, Math.floor(at * clip.frames));
       assert.ok(y < FLOATS && y > -SINKS, `${id}: its lowest point is ${y.toFixed(3)} m from the ground ${Math.round(at * 100)}% through "${name}": see models/infantry.ts`);
     }
+  }
+
+  if (s.hold) {
+    const share = handInView(model, s.hold);
+    assert.ok(share > 0.6, `${id}: looking out of him the player sees ${Math.round(share * 100)}% of the hand that holds the weapon: give his drill a viewL in models/infantry.ts`);
   }
 
   const e = { id: 1, x: 0, y: 0, prevX: 0, prevY: 0, hp: 100, heading: 0, facing: 0, lastFireTick: -1, lastFireTargetId: null, targetId: null, order: 'idle', holdPosition: false, drive: null, naval: false, layer: 'ground', kind: 'unit' } as unknown as Entity;

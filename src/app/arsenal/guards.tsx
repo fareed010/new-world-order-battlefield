@@ -6,7 +6,8 @@ import { track, wheels } from './draw';
 
 const usa: NationArms<'guards'> = {
   air_guard: {
-    shot: { kind: 'missile', size: 0.8, count: 1 },
+    report: { sound: 'cough', rate: 1.35, gain: 0.8, then: { sound: 'weapon_rocket', after: 0.12, gain: 0.75, rate: 1.22 } },
+    shot: { kind: 'missile', size: 0.8 },
     running: voiced(RUNNING.truck, 0.92),
     // Eight wheels under a tall box; a small turret with a square missile box, and a radar plate at each end of the roof.
     icon: (
@@ -25,8 +26,9 @@ const usa: NationArms<'guards'> = {
 
 const china: NationArms<'guards'> = {
   air_guard: {
-    report: 'weapon_heli_gun',
-    shot: { kind: 'bullets', count: 2, gap: 0.05, flash: 0.36, length: 1.9, width: 0.02, tint: [10, 5, 1.4], vapour: 0.03, hit: 1.6 },
+    // Both barrels in turn, without an end: at six ticks a shot three rounds each fill the time.
+    report: { sound: 'weapon_tank_cannon', each: true, rate: 1.82, gain: 0.45, cutS: 0.26 },
+    shot: { kind: 'bullets', count: 3, gap: 0.1, flash: 0.36, length: 1.9, width: 0.02, tint: [10, 5, 1.4], vapour: 0.03, hit: 1.6 },
     running: voiced(RUNNING.tank, 1.1),
     // Tracks; two very long barrels pointing up, and a wide dish on a post behind them.
     icon: (
@@ -43,9 +45,9 @@ const china: NationArms<'guards'> = {
 
 const united_kingdom: NationArms<'guards'> = {
   air_guard: {
-    report: 'weapon_rocket',
     // Three darts from one missile.
-    at: { air: { like: 'cannon', report: 'weapon_rocket', shot: { kind: 'bullets', count: 3, gap: 0.03, flash: 0.45, length: 2.8, width: 0.016, tint: [9, 8, 6], vapour: 0.2, hit: 2.2 } } },
+    report: { sound: 'dart' },
+    at: { air: { like: 'cannon', report: { sound: 'dart' }, shot: { kind: 'darts', size: 1, apart: 0.16 } } },
     running: voiced(RUNNING.tank, 1.28),
     // A small box on tracks; a rack of darts on its roof, its tubes one above the other.
     icon: (
@@ -63,7 +65,8 @@ const united_kingdom: NationArms<'guards'> = {
 
 const russia: NationArms<'guards'> = {
   air_guard: {
-    shot: { kind: 'missile', size: 1.2, count: 1 },
+    report: { sound: 'weapon_rocket', rate: 0.86, gain: 1.1 },
+    shot: { kind: 'missile', size: 1.2 },
     running: voiced(RUNNING.truck, 0.78),
     // A long lorry with its cab in front; a stack of fat tubes over twin guns, and a flat radar over all.
     icon: (
@@ -84,7 +87,8 @@ const russia: NationArms<'guards'> = {
 
 const iran: NationArms<'guards'> = {
   air_guard: {
-    shot: { kind: 'missile', size: 0.7, count: 1 },
+    report: { sound: 'weapon_rocket', rate: 1.5, cutS: 0.8, gain: 0.85 },
+    shot: { kind: 'missile', size: 0.7 },
     running: voiced(RUNNING.truck, 1.16),
     // A pickup: cab, low bed, four tubes on a post and a camera ball. No radar.
     icon: (

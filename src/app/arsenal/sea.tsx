@@ -7,8 +7,8 @@ import type { ArmsTable, NationArms } from './arms';
 const usa: NationArms<'sea'> = {
   gunboat: {
     // 25 mm, fore and aft.
-    report: 'weapon_heli_gun',
-    shot: { ...rounds.MACHINE_GUN, count: 4, gap: 0.08, length: 1.5, width: 0.02 },
+    report: { sound: 'weapon_tank_cannon', each: true, rate: 1.95, gain: 0.5, cutS: 0.34 },
+    shot: { ...rounds.MACHINE_GUN, count: 4, gap: 0.11, length: 1.5, width: 0.02 },
     running: voiced(RUNNING.boat, 1.1),
     icon: (
       <>
@@ -21,7 +21,9 @@ const usa: NationArms<'sea'> = {
     ),
   },
   destroyer: {
-    at: { air: { like: 'ap_rocket' } },
+    report: { sound: 'weapon_naval_gun' },
+    shot: { kind: 'shell', flash: 1 },
+    at: { air: { like: 'ap_rocket', report: { sound: 'weapon_rocket', rate: 0.84, gain: 1.1 }, shot: { kind: 'missile', size: 1.15 } } },
     icon: (
       <>
         <path d="M1.4 20.4h43l18.4-3-6.4 9.2H3.4Z" />
@@ -36,9 +38,10 @@ const usa: NationArms<'sea'> = {
 
 const china: NationArms<'sea'> = {
   gunboat: {
-    // All its missiles at once, low over the water; against aircraft one.
-    shot: { kind: 'salvo', count: 8, gap: 0.07 },
-    at: { air: { like: 'ap_rocket', shot: { kind: 'missile', size: 1, count: 1 } } },
+    // All eight in one go, from both sides in turn; against aircraft one.
+    report: { sound: 'weapon_rocket', each: true, gain: 0.42, rate: 0.9 },
+    shot: { kind: 'salvo', count: 8, gap: 0.15 },
+    at: { air: { like: 'ap_rocket', report: { sound: 'weapon_rocket', rate: 1.2 }, shot: { kind: 'missile', size: 1 } } },
     running: voiced(RUNNING.boat, 0.9),
     // Two sharp hulls under one bridge, launchers at the stern.
     icon: (
@@ -54,7 +57,9 @@ const china: NationArms<'sea'> = {
     ),
   },
   destroyer: {
-    at: { air: { like: 'ap_rocket' } },
+    report: { sound: 'weapon_naval_gun', rate: 0.86, gain: 1.05 },
+    shot: { kind: 'shell', flash: 1.15 },
+    at: { air: { like: 'ap_rocket', report: { sound: 'cough', rate: 0.72, gain: 1.1, then: { sound: 'weapon_rocket', after: 0.4, rate: 0.9 } }, shot: { kind: 'missile', size: 1.2, climb: 0.2 } } },
     running: voiced(RUNNING.ship, 0.9),
     // A long closed hull and one smooth tower that holds bridge, mast and radars.
     icon: (
@@ -72,7 +77,8 @@ const china: NationArms<'sea'> = {
 
 const united_kingdom: NationArms<'sea'> = {
   gunboat: {
-    shot: { ...rounds.MACHINE_GUN, count: 3, gap: 0.14, flash: 0.36, width: 0.022, hit: 1.8 },
+    report: { sound: 'weapon_tank_cannon', each: true, rate: 1.5, gain: 0.6, cutS: 0.6 },
+    shot: { ...rounds.MACHINE_GUN, count: 3, gap: 0.22, flash: 0.36, width: 0.022, hit: 1.8 },
     // A ship's engine, not a racing boat's.
     running: voiced(RUNNING.ship, 1.2),
     icon: (
@@ -87,7 +93,9 @@ const united_kingdom: NationArms<'sea'> = {
     ),
   },
   destroyer: {
-    at: { air: { like: 'ap_rocket' } },
+    report: { sound: 'weapon_naval_gun', rate: 1.32, gain: 0.95, cutS: 1.1 },
+    shot: { kind: 'shell', flash: 0.85 },
+    at: { air: { like: 'ap_rocket', report: { sound: 'weapon_rocket', rate: 0.72, gain: 1.15 }, shot: { kind: 'missile', size: 1.25, climb: 0.15 } } },
     icon: (
       <>
         <path d="M1.4 20.6h43l18.4-2.8-6 8.8H3.6Z" />
@@ -104,7 +112,8 @@ const united_kingdom: NationArms<'sea'> = {
 
 const russia: NationArms<'sea'> = {
   gunboat: {
-    shot: { ...rounds.MACHINE_GUN, count: 6, gap: 0.045 },
+    report: { sound: 'weapon_vehicle_mg', rate: 1.04 },
+    shot: { ...rounds.MACHINE_GUN, count: 6, gap: 0.06 },
     running: voiced(RUNNING.boat, 1.2),
     icon: (
       <>
@@ -116,7 +125,9 @@ const russia: NationArms<'sea'> = {
     ),
   },
   destroyer: {
-    at: { air: { like: 'ap_rocket' } },
+    report: { sound: 'weapon_naval_gun', rate: 0.72, gain: 1.1 },
+    shot: { kind: 'shell', flash: 1.3 },
+    at: { air: { like: 'ap_rocket', report: { sound: 'cough', rate: 0.9, then: { sound: 'weapon_rocket', after: 0.28, rate: 1.06 } }, shot: { kind: 'missile', size: 1.05, climb: 0.2 } } },
     icon: (
       <>
         <path d="M1.4 20.6h43l18.4-3.2-6 9.2H3.6Z" />
@@ -132,9 +143,10 @@ const russia: NationArms<'sea'> = {
 
 const iran: NationArms<'sea'> = {
   gunboat: {
-    shot: { kind: 'missile', size: 0.75, count: 1 },
+    report: { sound: 'weapon_rocket', rate: 1.36, gain: 0.85 },
+    shot: { kind: 'missile', size: 0.75 },
     // Petrol engines at full cry, and nothing round the crew.
-    running: { layers: [{ sound: null, made: 'petrol', level: [0.3, 0.85], pitch: [0.8, 1.9] }, RUNNING.boat.layers[1]], reach: 3.4, enclosed: 0.1 },
+    running: { layers: [{ sound: null, made: 'racer', level: [0.3, 0.85], pitch: [0.5, 1.2] }, RUNNING.boat.layers[1]], reach: 3.4, enclosed: 0.1 },
     icon: (
       <>
         <path d="M8 21.4 39.4 17 62 11.6 45.6 24.2 12 27Z" />
@@ -146,9 +158,10 @@ const iran: NationArms<'sea'> = {
     ),
   },
   destroyer: {
-    // One gun, one shell at a time.
-    shot: { kind: 'shell' },
-    at: { air: { like: 'ap_rocket' } },
+    // A small gun: quick, light, twice in a row.
+    report: { sound: 'weapon_naval_gun', each: true, rate: 1.42, gain: 0.7, cutS: 0.9 },
+    shot: { kind: 'shell', count: 2, gap: 0.5, flash: 0.7 },
+    at: { air: { like: 'ap_rocket', report: { sound: 'weapon_rocket', rate: 1.24 }, shot: { kind: 'missile', size: 0.8 } } },
     running: voiced(RUNNING.ship, 1.14),
     icon: (
       <>

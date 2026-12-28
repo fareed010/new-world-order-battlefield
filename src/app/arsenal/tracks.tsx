@@ -7,10 +7,10 @@ import type { ArmsTable, NationArms } from './arms';
 
 const usa: NationArms<'tracks'> = {
   light_tank: {
-    // A chain gun; its missile for heavy armour.
-    report: 'weapon_heli_gun',
-    shot: { ...rounds.MACHINE_GUN, count: 3, gap: 0.09, length: 1.5, width: 0.02 },
-    at: { heavy: { like: 'ap_rocket' } },
+    // A chain gun, round after round. At heavy armour every fourth shot is its missile: it has two in the box, not one for each burst.
+    report: { sound: 'weapon_tank_cannon', each: true, rate: 1.95, gain: 0.5, cutS: 0.34 },
+    shot: { ...rounds.MACHINE_GUN, count: 4, gap: 0.12, length: 1.5, width: 0.02 },
+    at: { heavy: { like: 'ap_rocket', every: 4, report: { sound: 'weapon_rocket', rate: 0.94 }, shot: { kind: 'missile', size: 1.05 } } },
     running: voiced(RUNNING.tank, 1.08),
     icon: (
       <>
@@ -24,8 +24,11 @@ const usa: NationArms<'tracks'> = {
     ),
   },
   heavy_tank: {
+    // A dry crack that is over at once.
+    report: { sound: 'weapon_tank_cannon', rate: 1.14, cutS: 1 },
+    shot: { ...rounds.TANK_GUN, flash: 0.62, length: 2.4, width: 0.018, tint: [9.5, 7.5, 5], vapour: 0.14 },
     // A gas turbine: a whine above the tracks, no diesel.
-    running: { ...RUNNING.tank, layers: [{ sound: 'run_jet', made: 'jet', level: [0.24, 0.46], pitch: [1.15, 1.6] }, RUNNING.tank.layers[1]] },
+    running: { ...RUNNING.tank, layers: [{ sound: null, made: 'turbine', level: [0.4, 0.8], pitch: [0.72, 1.16] }, RUNNING.tank.layers[1]] },
     icon: (
       <>
         <path fillRule="evenodd" d={track(4, 58, 6.6, 7)} opacity="0.6" />
@@ -41,6 +44,7 @@ const usa: NationArms<'tracks'> = {
 
 const china: NationArms<'tracks'> = {
   light_tank: {
+    report: { sound: 'weapon_tank_cannon', rate: 1.3, gain: 0.85 },
     shot: { ...rounds.TANK_GUN, length: 1.3, width: 0.018 },
     running: voiced(RUNNING.tank, 1.22),
     // Low and long: a small wedge of a turret far forward, a thin gun, a rack behind.
@@ -56,6 +60,8 @@ const china: NationArms<'tracks'> = {
     ),
   },
   heavy_tank: {
+    // The loader brings the next round up.
+    report: { sound: 'weapon_tank_cannon', rate: 1.03, then: { sound: 'loader', after: 0.75, rate: 1.12 } },
     shot: { ...rounds.TANK_GUN, length: 2.1, vapour: 0.12 },
     running: voiced(RUNNING.tank, 0.94),
     // The arrowhead turret, with the gun out of its point.
@@ -74,8 +80,8 @@ const china: NationArms<'tracks'> = {
 const united_kingdom: NationArms<'tracks'> = {
   light_tank: {
     // A 30 mm that fires clips of three, slowly.
-    report: 'weapon_vehicle_mg',
-    shot: { ...rounds.MACHINE_GUN, count: 3, gap: 0.17, flash: 0.36, length: 1.3, width: 0.022, hit: 1.8 },
+    report: { sound: 'weapon_tank_cannon', each: true, rate: 1.5, gain: 0.62, cutS: 0.6 },
+    shot: { ...rounds.MACHINE_GUN, count: 3, gap: 0.24, flash: 0.36, length: 1.3, width: 0.022, hit: 1.8 },
     running: voiced(RUNNING.tank, 1.08),
     icon: (
       <>
@@ -88,7 +94,10 @@ const united_kingdom: NationArms<'tracks'> = {
     ),
   },
   heavy_tank: {
-    at: { structure: { like: 'cannon', shot: { ...rounds.TANK_GUN, flash: 0.8, length: 0.8, width: 0.036, vapour: 0.04 } } },
+    // Rifled: long and low. At walls a soft round that spreads over them before it goes off.
+    report: { sound: 'weapon_tank_cannon', rate: 0.8, gain: 1.1 },
+    shot: { ...rounds.TANK_GUN, flash: 0.7, length: 1.7, width: 0.026, vapour: 0.1 },
+    at: { structure: { like: 'cannon', report: { sound: 'weapon_tank_cannon', rate: 0.74, gain: 1.1 }, shot: { ...rounds.TANK_GUN, flash: 0.8, length: 0.8, width: 0.036, vapour: 0.04, squash: true } } },
     running: voiced(RUNNING.tank, 0.9),
     icon: (
       <>
@@ -104,9 +113,11 @@ const united_kingdom: NationArms<'tracks'> = {
 
 const russia: NationArms<'tracks'> = {
   light_tank: {
+    // A low thump, its 30 mm rattling along.
+    report: { sound: 'weapon_tank_cannon', rate: 0.92, gain: 0.8, cutoffHz: 1500, then: { sound: 'weapon_vehicle_mg', after: 0.3, gain: 0.7, rate: 0.9 } },
     shot: { ...rounds.TANK_GUN, length: 1.1, vapour: 0.12 },
     // Its 30 mm beside the big gun.
-    at: { none: { like: 'small_arms', report: 'weapon_vehicle_mg', shot: rounds.MACHINE_GUN } },
+    at: { none: { like: 'small_arms', report: { sound: 'weapon_tank_cannon', each: true, rate: 1.72, gain: 0.48, cutS: 0.3 }, shot: { ...rounds.MACHINE_GUN, count: 5, gap: 0.085 } } },
     running: voiced(RUNNING.tank, 1.14),
     icon: (
       <>
@@ -119,6 +130,8 @@ const russia: NationArms<'tracks'> = {
     ),
   },
   heavy_tank: {
+    report: { sound: 'weapon_tank_cannon', rate: 0.9, then: { sound: 'loader', after: 0.6, rate: 0.86, gain: 1.1 } },
+    shot: { ...rounds.TANK_GUN, flash: 0.6, length: 1.9, tint: [11, 4.2, 1.1], vapour: 0.06 },
     running: voiced(RUNNING.tank, 1.06),
     icon: (
       <>
@@ -134,9 +147,9 @@ const russia: NationArms<'tracks'> = {
 
 const iran: NationArms<'tracks'> = {
   light_tank: {
-    report: 'weapon_vehicle_mg',
-    // A 30 mm cannon: few rounds, heavier than a machine gun's.
-    shot: { ...rounds.MACHINE_GUN, count: 3, gap: 0.1, flash: 0.34, length: 1.4, width: 0.02, hit: 1.8 },
+    report: { sound: 'weapon_tank_cannon', each: true, rate: 1.72, gain: 0.48, cutS: 0.3 },
+    // A 30 mm cannon: heavier than a machine gun's.
+    shot: { ...rounds.MACHINE_GUN, count: 5, gap: 0.082, flash: 0.34, length: 1.4, width: 0.02, hit: 1.8 },
     running: voiced(RUNNING.tank, 1.22),
     icon: (
       <>
@@ -149,6 +162,7 @@ const iran: NationArms<'tracks'> = {
     ),
   },
   heavy_tank: {
+    report: { sound: 'weapon_tank_cannon', rate: 0.88, cutoffHz: 2600 },
     shot: { ...rounds.TANK_GUN, flash: 0.66, vapour: 0.12 },
     running: voiced(RUNNING.tank, 0.93),
     icon: (

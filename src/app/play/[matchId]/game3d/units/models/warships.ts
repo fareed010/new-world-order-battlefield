@@ -209,6 +209,8 @@ const SKI: Station[] = [
 ];
 /** Two housings of four missiles each stand aft; their mouths look over the bridge. */
 const HOUSE_022 = { x: -9.5, y: 5.6, z: 3.0, front: -4.4 } as const;
+/** The four mouths of a housing, up and across from its middle. */
+const MOUTHS_022 = [[0.52, -0.75], [0.52, 0.75], [-0.56, -0.75], [-0.56, 0.75]] as const;
 
 /** Type 022: two narrow hulls that cut through the waves, a faceted deck across them, blue and grey blotches. */
 export const type022: UnitModel = {
@@ -219,7 +221,8 @@ export const type022: UnitModel = {
   trunnion: [HOUSE_022.front, HOUSE_022.y, 0],
   recoil: 0,
   kick: 0.6,
-  muzzles: [-1, 1].flatMap((s) => [-0.75, 0.75].map((z): P3 => [HOUSE_022.front, HOUSE_022.y, s * HOUSE_022.z + z])),
+  // From side to side in turn.
+  muzzles: MOUTHS_022.flatMap(([y, z]) => [-1, 1].map((s): P3 => [HOUSE_022.front, HOUSE_022.y + y, s * HOUSE_022.z + z])),
   eye: [4.4, 7.6, 0],
   boom: [3.2, 1.2],
   radius: 21.5,
@@ -240,7 +243,7 @@ export const type022: UnitModel = {
     k.both((s) => {
       // Housings: a slope in front, square behind; a lid on each missile.
       k.paint('naval').at([0, 0, s * HOUSE_022.z], () => k.side([[HOUSE_022.front, 4.3], [HOUSE_022.front - 0.2, 6.7], [-13.6, 6.7], [-15.6, 5.2], [-15.6, 3.3], [HOUSE_022.front - 0.6, 3.3]], 1.75, 0.08));
-      for (const z of [-0.75, 0.75]) k.paint('white').cyl(0.62, 0.08, 'x', 16, [HOUSE_022.front, HOUSE_022.y, s * HOUSE_022.z + z]).paint('navalDark').cyl(0.24, 0.12, 'x', 10, [HOUSE_022.front, HOUSE_022.y, s * HOUSE_022.z + z]);
+      for (const [y, z] of MOUTHS_022) k.paint('white').cyl(0.48, 0.08, 'x', 12, [HOUSE_022.front, HOUSE_022.y + y, s * HOUSE_022.z + z]).paint('navalDark').cyl(0.19, 0.12, 'x', 8, [HOUSE_022.front, HOUSE_022.y + y, s * HOUSE_022.z + z]);
       // Blotches of the sea's own colours.
       k.paint('navalDark').plate([[16.4, 3.17, s * 4.2], [12.0, 3.04, s * 5.6], [10.6, 3.02, s * 5.3], [13.4, 3.06, s * 3.6]], 0.06);
       k.plate([[-6.0, 6.72, s * 1.5], [-9.4, 6.72, s * 4.5], [-12.6, 6.72, s * 4.1], [-10.0, 6.72, s * 1.6]], 0.06);

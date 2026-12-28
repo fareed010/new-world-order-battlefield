@@ -3,14 +3,14 @@
  * its owner's tree, which says whether the nation has a weapon of its own (ResolvedUnit.native). Without a row: what all share.
  */
 
-import type { SfxId } from '@/app/audio/catalog';
 import { commonRunning, type Running } from '@/app/audio/running';
 import { commonReport } from '@/app/play/[matchId]/game/gunSounds';
 import type { ResolvedUnit } from '@/config/countries';
 import type { DamageClass, WarheadId, WeaponDefinition } from '@/config/units';
-import type { RoundLook } from '@/app/play/[matchId]/game3d/fx/rounds';
+import { rhythmOf, type RoundLook } from '@/app/play/[matchId]/game3d/fx/rounds';
 import { AIR } from './air';
-import type { Arms } from './arms';
+import type { CueId, PlayOpts } from '@/app/audio/engine';
+import type { Arms, Heard } from './arms';
 import { FOOT } from './foot';
 import { GUARDS } from './guards';
 import { ROLES } from './roles';
@@ -33,21 +33,38 @@ export const armsOf = (def: Pick<Unit, 'id' | 'native'> | undefined): Arms | und
 /** Null = it goes on its own feet. */
 export const runningOf = (def: Unit): Running | null => armsOf(def)?.running ?? commonRunning(def);
 
+const AT_ONCE: readonly number[] = [0];
+
 /** One shot as it is seen and heard. */
-export interface Fired {
+export interface Fired extends Heard {
   warhead: WarheadId;
-  report: SfxId;
   /** Null = the look every nation shares (lookOf). */
   shot: RoundLook | null;
 }
 
-/** `at`: the armour class of what it fires at, or null for the open ground. */
-export function firedAt(def: Unit, weapon: WeaponDefinition, at: DamageClass | null): Fired {
+/** `at`: the armour class of what it fires at, or null for the open ground. `turn`: which of its shots it is, for a second weapon that has only one in so many. */
+export function firedAt(def: Unit, weapon: WeaponDefinition, at: DamageClass | null, turn = 0): Fired {
   const arms = armsOf(def);
-  const second = at === null ? undefined : arms?.at?.[at];
+  const other = at === null ? undefined : arms?.at?.[at];
+  const second = other && turn % (other.every ?? 1) === 0 ? other : undefined;
   const own = second ?? arms;
   const warhead = second?.like ?? weapon.warhead;
-  return { warhead, report: own?.report ?? commonReport(def.category, { ...weapon, warhead }), shot: own?.shot ?? null };
+  const report = own?.report ?? commonReport(def.category, { ...weapon, warhead });
+  const shot = own?.shot ?? null;
+  return { warhead, report: typeof report === 'string' ? { sound: report } : report, rhythm: shot ? rhythmOf(shot) : AT_ONCE, shot };
+}
+
+/** What the audio engine is asked for when a weapon fires: every sound, and how. */
+export function soundsOf({ report, rhythm }: Heard): readonly (readonly [CueId, PlayOpts])[] {
+  const { sound, each, then, ...how } = report;
+  const own = [sound, each ? { ...how, rounds: rhythm } : how] as const;
+  return then ? [own, [then.sound, { gain: then.gain, rate: then.rate, delayS: then.after }]] : [own];
+}
+
+/** What a shot that flies with this `warhead` looks like: `at` has two weapons where one of them has only some of the shots. */
+export function lookAt(def: Unit, weapon: WeaponDefinition, at: DamageClass | null, warhead: WarheadId): RoundLook | null {
+  const own = firedAt(def, weapon, at);
+  return (own.warhead === warhead ? own : firedAt(def, weapon, at, 1)).shot;
 }
 
 /** The name of a unit's silhouette for HardwareIcon: `heavy_tank@russia` where the nation has a weapon of its own. */

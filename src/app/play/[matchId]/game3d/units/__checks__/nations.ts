@@ -111,7 +111,7 @@ for (const e of list) {
 {
   const table = ARMS as Record<string, Record<string, Arms>>;
   const before = table.russia;
-  table.russia = { ...before, heavy_tank: { shot: { kind: 'missile', size: 1, count: 1 } } };
+  table.russia = { ...before, heavy_tank: { shot: { kind: 'missile', size: 1 } } };
   (frame.sim as unknown as { getUnitDef(e: Entity): unknown }).getUnitDef = (e) => ({ id: e.typeId, category: 'vehicle', weapon: { warhead: 'cannon', damage: 70, splashTiles: 0, cooldownTicks: 40, rangeTiles: 5 }, native: { nation: e.ownerId, trait: '' } });
   fx.fire = fire;
   const flew: string[] = [];

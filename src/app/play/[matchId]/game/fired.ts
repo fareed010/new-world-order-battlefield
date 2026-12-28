@@ -1,9 +1,9 @@
 /** One shot as the picture and the sound have it: what this gun fires at this target. */
 
 import { firedAt } from '@/app/arsenal';
-import type { SfxId } from '@/app/audio/catalog';
+import type { Heard } from '@/app/arsenal/arms';
 import type { DamageClass } from '@/config/units';
-import type { Entity, Simulation } from '@/engine';
+import { wasStopped, type Entity, type Simulation } from '@/engine';
 import type { ShotFx } from './renderer';
 
 type Defs = Pick<Simulation, 'getUnitDef' | 'getStructureDef'>;
@@ -14,10 +14,12 @@ export function damageClassOf(sim: Defs, e: Entity): DamageClass {
 }
 
 /** Null = unarmed. `at`: the class of what it fired at (damageClassOf), or null for the ground. */
-export function firedOf(sim: Defs, shooter: Entity, at: DamageClass | null): (Pick<ShotFx, 'warhead' | 'splashTiles' | 'damage' | 'at'> & { report: SfxId | null }) | null {
+export function firedOf(sim: Defs, shooter: Entity, at: DamageClass | null): (Pick<ShotFx, 'warhead' | 'splashTiles' | 'damage' | 'at'> & { heard: Heard | null }) | null {
   const def = shooter.kind === 'unit' ? sim.getUnitDef(shooter) : undefined;
   const w = def?.weapon ?? (shooter.kind === 'structure' ? sim.getStructureDef(shooter)?.weapon : null);
   if (!w) return null;
-  const fired = def ? firedAt(def, w, at) : null;
-  return { warhead: fired?.warhead ?? w.warhead, splashTiles: w.splashTiles, damage: w.damage, at, report: fired?.report ?? null };
+  // Whatever active protection met was a missile, whichever weapon had its turn.
+  const turn = wasStopped(shooter, shooter.lastFireTargetId) ? 0 : Math.floor(shooter.lastFireTick / w.cooldownTicks);
+  const fired = def ? firedAt(def, w, at, turn) : null;
+  return { warhead: fired?.warhead ?? w.warhead, splashTiles: w.splashTiles, damage: w.damage, at, heard: fired };
 }

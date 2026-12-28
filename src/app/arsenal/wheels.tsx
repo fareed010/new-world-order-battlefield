@@ -7,7 +7,8 @@ import type { ArmsTable, NationArms } from './arms';
 
 const usa: NationArms<'wheels'> = {
   recon_buggy: {
-    shot: { ...rounds.MACHINE_GUN, count: 3, gap: 0.09 },
+    report: { sound: 'weapon_vehicle_mg', rate: 0.84 },
+    shot: { ...rounds.MACHINE_GUN, count: 4, gap: 0.12 },
     running: voiced(RUNNING.truck, 1.08),
     icon: (
       <>
@@ -20,7 +21,8 @@ const usa: NationArms<'wheels'> = {
   },
   artillery: {
     // One pod of six.
-    shot: { kind: 'salvo', count: 6, gap: 0.22 },
+    report: { sound: 'weapon_rocket', each: true, gain: 0.9, rate: 1, cutS: 0.42 },
+    shot: { kind: 'salvo', count: 6, gap: 0.24, size: 0.85 },
     running: voiced(RUNNING.truck, 0.96),
     icon: (
       <>
@@ -37,7 +39,9 @@ const usa: NationArms<'wheels'> = {
 
 const china: NationArms<'wheels'> = {
   recon_buggy: {
-    shot: { ...rounds.MACHINE_GUN, count: 3, gap: 0.085, length: 1.5, width: 0.02 },
+    // Heavy rounds one can count.
+    report: { sound: 'weapon_rifle', each: true, rate: 0.62, gain: 1.1, cutS: 0.5 },
+    shot: { ...rounds.MACHINE_GUN, count: 4, gap: 0.105, length: 1.5, width: 0.02 },
     running: voiced(RUNNING.truck, 1.06),
     // Flat nose, sloping back, a shielded gun on the roof and a spare wheel behind.
     icon: (
@@ -51,8 +55,9 @@ const china: NationArms<'wheels'> = {
     ),
   },
   artillery: {
-    // One pod: the other half and the pause between them in round 20 of the plan.
-    shot: { kind: 'salvo', count: 5, gap: 0.2 },
+    // Five out of one pod, a breath, five out of the other.
+    report: { sound: 'weapon_rocket', each: true, gain: 0.8, rate: 0.74, cutS: 0.6 },
+    shot: { kind: 'salvo', count: 10, gap: 0.19, size: 0.8, rest: { after: 5, for: 0.55 } },
     running: voiced(RUNNING.truck, 0.8),
     // Two closed boxes, one behind the other, high over a long lorry with its cab in front of the wheels.
     icon: (
@@ -71,7 +76,8 @@ const china: NationArms<'wheels'> = {
 
 const united_kingdom: NationArms<'wheels'> = {
   recon_buggy: {
-    shot: { ...rounds.MACHINE_GUN, count: 4, gap: 0.09, width: 0.02 },
+    report: { sound: 'weapon_vehicle_mg', rate: 0.68, gain: 1.1 },
+    shot: { ...rounds.MACHINE_GUN, count: 4, gap: 0.145, width: 0.024 },
     // A diesel, and nobody sits behind glass.
     running: { ...voiced(RUNNING.truck, 1.3), enclosed: 0.1 },
     icon: (
@@ -85,7 +91,9 @@ const united_kingdom: NationArms<'wheels'> = {
     ),
   },
   artillery: {
-    shot: { kind: 'shell' },
+    // Three rounds close together, and it is gone.
+    report: { sound: 'weapon_artillery', each: true, gain: 0.75, rate: 1.1 },
+    shot: { kind: 'shell', count: 3, gap: 0.42 },
     running: voiced(RUNNING.truck, 0.95),
     icon: (
       <>
@@ -104,7 +112,8 @@ const united_kingdom: NationArms<'wheels'> = {
 
 const russia: NationArms<'wheels'> = {
   recon_buggy: {
-    shot: { ...rounds.MACHINE_GUN, count: 4 },
+    report: { sound: 'weapon_vehicle_mg', rate: 1.2, gain: 0.85 },
+    shot: { ...rounds.MACHINE_GUN, count: 6, gap: 0.055, length: 0.95, width: 0.014 },
     running: voiced(RUNNING.truck, 1.18),
     icon: (
       <>
@@ -116,8 +125,9 @@ const russia: NationArms<'wheels'> = {
     ),
   },
   volna_battery: {
-    // A first ripple; as many as it has tubes in round 20 of the plan.
-    shot: { kind: 'salvo', count: 6, gap: 0.16 },
+    // Twelve tubes, one row after the other without a pause.
+    report: { sound: 'weapon_rocket', each: true, gain: 0.8, rate: 1.42, cutS: 0.2 },
+    shot: { kind: 'salvo', count: 12, gap: 0.125, size: 0.75 },
     running: voiced(RUNNING.truck, 0.86),
     icon: (
       <>
@@ -135,7 +145,8 @@ const russia: NationArms<'wheels'> = {
 
 const iran: NationArms<'wheels'> = {
   recon_buggy: {
-    shot: { kind: 'missile', size: 1.1, count: 1 },
+    report: { sound: 'weapon_rocket', rate: 1.04, then: { sound: 'whirr', after: 0.08, gain: 0.8 } },
+    shot: { kind: 'missile', size: 1.1 },
     running: voiced(RUNNING.buggy, 1.12),
     icon: (
       <>
@@ -151,7 +162,8 @@ const iran: NationArms<'wheels'> = {
   },
   zagros_battery: {
     // Its four tubes, one after another.
-    shot: { kind: 'salvo', count: 4, gap: 0.34 },
+    report: { sound: 'weapon_rocket', each: true, gain: 1.05, rate: 0.54 },
+    shot: { kind: 'salvo', count: 4, gap: 0.5, size: 1.3 },
     running: voiced(RUNNING.truck, 0.93),
     icon: (
       <>
