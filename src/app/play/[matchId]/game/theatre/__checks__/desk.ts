@@ -115,6 +115,8 @@ for (const chair of CHAIR_ORDER) {
     // Six cards beside each other leave room for two lines of thirteen letters.
     const fixed = c.line(first);
     if (deck.length >= 6 && !/[0-9]/.test(fixed)) check(linesOf(fixed, 13) <= 2, `${c.label}: "${fixed}" is cut`);
+    // A phone has one line for them.
+    check(fixed.length <= 18, `${c.label}: "${fixed}" is cut on a phone`);
     check(c.label.length <= (deck.length === 6 ? 11 : 14), `"${c.label}" is too long for a card`);
   }
   check(FIRST_PANEL[chair] !== undefined, `chair ${chair} has no panel of its own`);

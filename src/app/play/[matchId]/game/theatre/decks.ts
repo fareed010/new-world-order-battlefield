@@ -115,7 +115,7 @@ function train(id: string, label: string, chair: number, batch: readonly { unit:
     cost: null,
     line(c) {
       const { have, coming } = counts(c, [...types, ...(OF_THE_KIND[id] ?? [])]);
-      return card.off(c) ?? `${have} in service${coming ? `, ${coming} on the way` : ''}`;
+      return card.off(c) ?? (coming ? `${have} now, ${coming} coming` : `${have} in service`);
     },
     off(c) {
       return buildersOf(c, types[0]).length === 0 ? 'No base builds it' : (armyFull(c, types[0]) ?? missing(c, chair, costIn(c)));
@@ -230,7 +230,7 @@ function flight(id: string, label: string, kind: FlightKind, ask: string, anywhe
     cost: null,
     line(c) {
       if (orders(c)) return card.off(c) ?? `No launcher left: order one, ${money(launcherCost(c))}`;
-      return `${ready(c, kind)} ready, ${stock ? c.view.stock[stock] : 0} in store`;
+      return `${ready(c, kind)} ready, ${stock ? c.view.stock[stock] : 0} more`;
     },
     off(c) {
       if (orders(c)) return missing(c, CHAIR_AIR, launcherCost(c));
@@ -394,8 +394,8 @@ const MINE_CARD: CrisisCard = {
   label: 'Mines',
   picture: 'mines',
   cost: MINES.cost,
-  line: (c) => MINE_CARD.off(c) ?? `${boats(c).length} ${boats(c).length === 1 ? 'boat' : 'boats'} can lay them`,
-  off: (c) => (boats(c).length === 0 ? 'Needs a missile boat' : missing(c, CHAIR_NAVY, MINES.cost)),
+  line: (c) => MINE_CARD.off(c) ?? `${boats(c).length} ${boats(c).length === 1 ? 'boat' : 'boats'} ready`,
+  off: (c) => (boats(c).length === 0 ? 'No missile boat' : missing(c, CHAIR_NAVY, MINES.cost)),
   press: (c) => (MINE_CARD.off(c) ? why(MINE_CARD.off(c)!) : { do: 'arm', card: 'mines' }),
   aim: {
     ask: 'Choose a place at sea',
@@ -446,7 +446,7 @@ const SWEEP_CARD: CrisisCard = {
   label: 'Sweep',
   picture: 'mines',
   cost: null,
-  line: (c) => SWEEP_CARD.off(c) ?? `${c.view.lanes[0].forces[1 - c.side].fields} of theirs in the strait`,
+  line: (c) => SWEEP_CARD.off(c) ?? `${c.view.lanes[0].forces[1 - c.side].fields} to sweep`,
   off: (c) => (c.view.lanes[0].forces[1 - c.side].fields === 0 ? 'None in the strait' : sweepOrder(c) ? null : 'Needs a destroyer'),
   press: (c) => (SWEEP_CARD.off(c) ? why(SWEEP_CARD.off(c)!) : sweepAct(c)!),
 };
@@ -459,18 +459,18 @@ export const CHAIR_DECKS: Readonly<Record<number, readonly CrisisCard[]>> = {
     stateCard('envoy', 'Envoy', 'neighbour', null, 'Wins goodwill'),
     stateCard('ask_base', 'Base rights', 'forward_base', null, 'Fly from next door'),
     HYPERSONIC,
-    opened('peace', 'Peace', 'peace', 'peace', (c) => (c.view.offer ? 'They made an offer' : c.view.tick < PEACE_FROM_TICK ? `Talks open in ${Math.ceil(secondsOf(PEACE_FROM_TICK - c.view.tick) / 60)} min` : 'Talks are open')),
+    opened('peace', 'Peace', 'peace', 'peace', (c) => (c.view.offer ? 'They made an offer' : c.view.tick < PEACE_FROM_TICK ? `Talks in ${Math.ceil(secondsOf(PEACE_FROM_TICK - c.view.tick) / 60)} min` : 'Talks are open')),
     opened('cabinet', 'Cabinet', 'cabinet', 'cabinet', (c) => cabinetLine(cabinetOf(c.view))),
   ],
   [CHAIR_DEFENCE]: [build('sam_point', 'Point'), build('sam_medium', 'Medium'), build('sam_long', 'Long range'), build('early_radar', 'Radar'), build('forward_base', 'Outpost'), REPAIR_ALL],
   [CHAIR_FINANCE]: [
-    opened('budget', 'Budget', 'budget', 'money', (c) => `${100 - c.view.shares.reduce((a, b) => a + b, 0)}% to the treasury`),
+    opened('budget', 'Budget', 'budget', 'money', (c) => `${100 - c.view.shares.reduce((a, b) => a + b, 0)}% to treasury`),
     opened('grant', 'Grant', 'coins', 'money', (c) => `${money(c.view.treasury)} to give`),
-    stateCard('trade', 'Trade', 'neighbour', null, 'Pays every 5 seconds'),
-    stateCard('aid', 'Aid', 'paratrooper_drop', 500, 'Buys goodwill at once'),
-    op('convoy', 'Convoy', 'Pays when it is through', { ask: 'Choose a sea lane that is open to you', radius: 1, wants: 'any' }),
+    stateCard('trade', 'Trade', 'neighbour', null, 'Pays every 5 s'),
+    stateCard('aid', 'Aid', 'paratrooper_drop', 500, 'Instant goodwill'),
+    op('convoy', 'Convoy', 'Pays on arrival', { ask: 'Choose a sea lane that is open to you', radius: 1, wants: 'any' }),
   ],
-  [CHAIR_GROUND]: [trained('infantry', 'Infantry', CHAIR_GROUND), trained('tanks', 'Tanks', CHAIR_GROUND), trained('artillery', 'Artillery', CHAIR_GROUND), trained('landing_group', 'Landing', CHAIR_GROUND), op('dig_in', 'Dig in', 'Troops heal and repair', { ask: `Choose a place with ${DIG_IN.units} of your troops`, radius: DIG_IN.withinTiles, wants: 'any' }), op('muster', 'Volunteers', 'Two riflemen for a base', { ask: 'Choose a base of yours', radius: MUSTER.withinTiles, wants: 'any' })],
+  [CHAIR_GROUND]: [trained('infantry', 'Infantry', CHAIR_GROUND), trained('tanks', 'Tanks', CHAIR_GROUND), trained('artillery', 'Artillery', CHAIR_GROUND), trained('landing_group', 'Landing', CHAIR_GROUND), op('dig_in', 'Dig in', 'Troops heal', { ask: `Choose a place with ${DIG_IN.units} of your troops`, radius: DIG_IN.withinTiles, wants: 'any' }), op('muster', 'Volunteers', 'Two base guards', { ask: 'Choose a base of yours', radius: MUSTER.withinTiles, wants: 'any' })],
   [CHAIR_NAVY]: [
     trained('missile_boat', 'Boat', CHAIR_NAVY),
     trained('destroyer', 'Destroyer', CHAIR_NAVY),
@@ -488,18 +488,18 @@ export const CHAIR_DECKS: Readonly<Record<number, readonly CrisisCard[]>> = {
     opened('buy', 'Buy', 'coins', 'stores', (c) => `${money(purseOf(c, CHAIR_AIR))} to spend`),
   ],
   [CHAIR_SPECIAL]: [
-    op('sabotage', 'Sabotage', 'Shuts a base for a minute', { ask: 'Choose an enemy base', radius: 1, wants: 'foe' }),
-    op('spot', 'Watch', 'A team that sees far', { ask: 'Choose where to watch', radius: 7, wants: 'any' }),
+    op('sabotage', 'Sabotage', 'Shuts a base 60 s', { ask: 'Choose an enemy base', radius: 1, wants: 'foe' }),
+    op('spot', 'Watch', 'A team sees far', { ask: 'Choose where to watch', radius: 7, wants: 'any' }),
     op('rescue', 'Rescue', 'Bring a crew home', { ask: 'Choose the crew', radius: 2, wants: 'crew' }),
-    op('guide', 'Guide', 'Strikes on it do more', { ask: 'Choose a base your team watches', radius: 1, wants: 'foe' }),
+    op('guide', 'Guide', 'Strikes hit harder', { ask: 'Choose a base your team watches', radius: 1, wants: 'foe' }),
   ],
   [CHAIR_INTEL]: [
     op('satellite', 'Satellite', 'Lights a wide area', { ask: 'Choose where to look', radius: 12, wants: 'any' }),
-    op('trace', 'Trace', 'Finds two launchers', { ask: 'Choose where to listen', radius: 40, wants: 'any' }),
+    op('trace', 'Trace', 'Finds 2 launchers', { ask: 'Choose where to listen', radius: 40, wants: 'any' }),
     flight('recon', 'Drone', 'recon_drone', 'Choose where to look', true),
     op('influence', 'Influence', 'Turns a neighbour', { ask: 'Choose a neighbour', radius: 1, wants: 'state' }),
     op('decoy', 'Decoy', 'A false launcher', { ask: 'Choose friendly ground', radius: 1, wants: 'any' }),
-    op('counter_spy', 'Guard', 'Guards for two minutes', null),
+    op('counter_spy', 'Guard', 'Guards for 2 min', null),
   ],
 };
 
