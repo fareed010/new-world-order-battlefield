@@ -12,6 +12,7 @@
  * again  after a battle in a private room the lit button brings the same people into one room, as rivals and as a team
  * wait   alone in a quick match: every button of the waiting card is inside it and can be pressed
  * globe  the room's Earth shows the battlefield, and no name on it crosses the room's title or its button
+ * sight  in a room the other player and his state are seen on a phone, and at least four lines of the talk on a desktop
  *
  * Not part of check:all. Takes one of the two browser slots of `npm run shot`.
  */
@@ -479,7 +480,70 @@ async function globe(browser: Browser, port: number): Promise<void> {
   await finish(host);
 }
 
-const PARTS: Record<string, (browser: Browser, port: number) => Promise<void>> = { names, copy, talk, again, wait, globe };
+// ---------------------------------------------------------------------------
+// The others and the talk
+// ---------------------------------------------------------------------------
+
+async function sight(browser: Browser, port: number): Promise<void> {
+  const host = await Person.create(browser, port, DESK, 'VECTOR-02');
+  const code = await host.makeRoom();
+  const guest = await Person.create(browser, port, PHONE, 'RAPTOR-75');
+  await guest.follow(code);
+  const faults: string[] = [];
+  const other = guest.page.getByRole('region', { name: 'Other nations' }).getByText('VECTOR-02');
+  await other.waitFor({ timeout: 10_000 });
+  // Notices go by themselves.
+  await sleep(4500);
+  await guest.shot('sight-1-phone');
+  if (!(await inSight(other)) || !(await inSight(other.locator('span').last()))) faults.push('390x844: the other player and his state are not in sight without scrolling');
+  await guest.page.setViewportSize(SIDEWAYS);
+  await sleep(300);
+  await guest.shot('sight-2-sideways');
+  await guest.page.setViewportSize(PHONE);
+
+  const words = ['Hello there', 'Which map?', 'Germany', 'Fine by me', 'Go'];
+  for (const text of words) {
+    await host.page.locator('#composer').fill(text);
+    await host.page.locator('#composer').press('Enter');
+    await sleep(900);
+  }
+  await host.shot('sight-3-talk');
+  const talked = await host.page.locator('#comms-log').evaluate((log, said) => {
+    const b = log.getBoundingClientRect();
+    const whole = [...log.children].filter((c) => {
+      const r = c.getBoundingClientRect();
+      return said.some((w) => c.textContent?.endsWith(w)) && r.top >= b.top - 1 && r.bottom <= b.bottom + 1;
+    }).length;
+    const row = [...log.closest('section')!.querySelectorAll<HTMLElement>('[role=tab], [aria-haspopup]')].map((e) => Math.round(e.getBoundingClientRect().top));
+    return { whole, rows: new Set(row).size, height: b.height };
+  }, words);
+  if (talked.whole < 4 || talked.rows !== 1) faults.push(`1280x720: ${talked.whole} of 5 messages in sight (the list is ${talked.height} px high), the buttons over it take ${talked.rows} rows`);
+
+  guest.line.say({ type: 'SELECT_COUNTRY', countryId: 'usa' });
+  await until('both in one nation', () => guest.line.nations.size === 1, 5000);
+  await sleep(600);
+  await guest.shot('sight-4-team-phone');
+  await host.shot('sight-5-team-desk');
+  for (const p of [host, guest]) if ((await p.page.getByRole('list', { name: 'Roles' }).getByRole('listitem').filter({ visible: true }).count()) !== 4) faults.push(`${p.name}: the four jobs of a shared nation are not shown`);
+  await finish(host, guest);
+
+  const chief = await Person.create(browser, port, DESK, 'VECTOR-02');
+  await chief.page.goto(`${ORIGIN}/#crisis`, { waitUntil: 'domcontentloaded' });
+  const friends = chief.page.getByRole('button', { name: 'Play with people' });
+  await friends.waitFor({ timeout: 60_000 });
+  await until('the room of the crisis', async () => chief.page.url().includes('/lobby') || void (await friends.click({ timeout: 1000 }).catch(() => undefined)), 60_000);
+  const log = chief.page.locator('#comms-log');
+  await log.waitFor({ timeout: 60_000 });
+  await sleep(1500);
+  await chief.shot('sight-6-crisis');
+  const over = await log.evaluate((el) => ({ log: el.getBoundingClientRect().bottom, field: document.querySelector('#composer')!.getBoundingClientRect().top, cut: el.scrollHeight - el.clientHeight }));
+  if (over.log > over.field || over.cut > 1) faults.push(`World Crisis: the list ends at ${over.log}, the field begins at ${over.field}, and ${over.cut} px of the words are cut off`);
+  check(faults.length === 0, faults.join('\n    '));
+  said('the other player and the talk are in sight');
+  await finish(chief);
+}
+
+const PARTS: Record<string, (browser: Browser, port: number) => Promise<void>> = { names, copy, talk, again, wait, globe, sight };
 
 async function main(): Promise<void> {
   if (SHOTS) mkdirSync(SHOTS, { recursive: true });
