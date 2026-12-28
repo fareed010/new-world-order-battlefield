@@ -15,6 +15,7 @@ import {
   type FocusTarget,
 } from '../model';
 import { defaultVsAiDifficulty, loadHistory } from '@/lib/history';
+import { getRelay } from '@/lib/relayClient';
 import { lobbyActions, useLobbySession } from '../useLobbyActions';
 import { announce } from '../ui/LiveRegion';
 import NationBoard from '../room/NationBoard';
@@ -55,6 +56,19 @@ function useInSight(): [(el: HTMLElement | null) => void, boolean] {
   return [watch, shown];
 }
 
+/** The friends who were asked into this room by "Again with", have not come yet and still can. */
+function useAsked(lobby: LobbyState): readonly string[] {
+  const squad = getRelay().squadAsked(lobby.matchId);
+  const [over, setOver] = useState<string | null>(null);
+  const untilMs = squad?.untilMs;
+  useEffect(() => {
+    if (untilMs === undefined) return;
+    const t = setTimeout(() => setOver(lobby.matchId), untilMs - Date.now());
+    return () => clearTimeout(t);
+  }, [untilMs, lobby.matchId]);
+  return !squad || over === lobby.matchId ? [] : squad.names.filter((n) => !lobby.players.some((p) => p.name === n));
+}
+
 /** The room: nation board, briefing and comms (tabs on phones), plus the CommandBar. */
 export default function RoomScreen({
   lobby,
@@ -86,6 +100,7 @@ export default function RoomScreen({
   // The dense Nation Board, bloc history and map are one press away and stay open once chosen.
   const quick = lobby.settings.quickPlay;
   const alone = !!self && lobby.players.length === 1;
+  const asked = useAsked(lobby);
   const [full, setFull] = useState(false);
   const [tab, setTab] = useState<Tab>('nations');
   const [sheet, setSheet] = useState(false);
@@ -197,6 +212,7 @@ export default function RoomScreen({
       searching={quick && alone}
       notice={session.unready?.reason}
       news={newest ? { latest: newest, count: commsUnread.length, onOpen: openChat } : null}
+      asked={alone ? asked : []}
       onPrimary={() => {
         if (sub === 'no-nation') onFix('board');
         else if (sub === 'not-ready') lobbyActions.setReady(true);
@@ -240,7 +256,12 @@ export default function RoomScreen({
               )}
             </div>
             <CommandChain lobby={lobby} self={self} pending={pending} canInvite={connected && !frozen} />
-            {!quick && alone && (
+            {asked.length > 0 && (
+              <p role="status" className="text-[14px] text-[var(--text-strong)]">
+                {asked.join(', ')} {asked.length === 1 ? 'has' : 'have'} been asked to join.
+              </p>
+            )}
+            {!quick && alone && asked.length === 0 && (
               // Playtest 12: the one next step for a host on their own.
               <p className="text-[14px] text-[var(--text)]">
                 {blockers.some((b) => b.id === 'nations') ? 'Add AI & deploy starts at once. Or invite friends first.' : 'Deploy vs AI starts at once. Or invite friends first.'}

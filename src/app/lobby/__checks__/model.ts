@@ -242,7 +242,8 @@ for (let seats = 1; seats <= 4; seats++) {
     const bar = readFileSync(path.join(__dirname, '../room/CommandBar.tsx'), 'utf8');
     check(bar.includes('{fix.short}') && !/>\s*Fix\s*</.test(bar), 'CommandBar renders the blocker fix label, not a bare Fix');
     // Polish loop 62: in the blocked state the fix is the big primary button and Stand down the ghost one.
-    check(/variant="primary" size="lg" onClick=\{\(\) => onFix\(fix\.target\)\}/.test(bar) && /variant="ghost" busy=\{pending\} onClick=\{onPrimary\}>\s*Stand down/.test(bar), 'CommandBar: blocked with a fix makes the fix primary and Stand down secondary');
+    // Loop 309: except while a friend who was asked can still come.
+    check(/variant=\{asked\.length > 0 \? 'outline' : 'primary'\} size="lg" onClick=\{\(\) => onFix\(fix\.target\)\}/.test(bar) && /variant="ghost" busy=\{pending\} onClick=\{onPrimary\}>\s*Stand down/.test(bar), 'CommandBar: blocked with a fix makes the fix primary and Stand down secondary');
   }
   const ai = aiToDeploy(l);
   check(ai.length >= 1 && ai.every((n) => !l.players.some((p) => p.countryId === n.countryId)), 'aiToDeploy adds free nations only');

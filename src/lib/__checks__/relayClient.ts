@@ -23,7 +23,7 @@
 import { type ClientMessage, type ServerMessage } from '@/shared/types';
 import { createRelay, DISCONNECT_GRACE_MS, PARKED_HOLD_MS, type Relay, type RelayConnection, type RelayOptions } from '../../../server/relay';
 import { SOCKET_OPEN, type RelaySocket } from '../../../server/socket';
-import { RelayClient, getRelay, loadRejoin, type RegroupFailure } from '../relayClient';
+import { RelayClient, friendsStillHere, getRelay, loadRejoin, type RegroupFailure } from '../relayClient';
 import { isMuted, mutesInRoom, toggleMuted } from '../muted';
 import { askBeforeJoinLeaves, awaitReopen, joinAndSeat, quickPlay } from '../quickPlay';
 import { ERROR_COPY, TERMINAL_CODES } from '@/app/lobby/errors';
@@ -296,6 +296,27 @@ async function main() {
     assert(snap2.lobby?.phase === 'waiting' && !snap2.match, 'a is in the new room');
     assert(snap2.playerId !== seat && snap2.lobby.hostId === snap2.playerId, 'moving on adopts the fresh connection id');
     assert(b.getSnapshot().regroupOffer?.code === snap2.lobby.matchId, "the squadmate is offered a's room");
+  });
+
+  await test('after a private battle: the friends still at the report, and who was asked into the new room', async () => {
+    const { a, b } = await startMatch();
+    const { match, lobby, playerId } = a.getSnapshot();
+    const id = match!.matchId;
+    const other = b.getSnapshot().playerId!;
+    const name = lobby!.players.find((p) => p.id === other)!.name;
+    const here = (settings: Partial<NonNullable<typeof lobby>['settings']>) =>
+      friendsStillHere({ ...a.getSnapshot().lobby!, settings: { ...lobby!.settings, listed: false, quickPlay: false, ...settings } }, id, playerId).join();
+    assert(here({}) === name, `a friend still there is named (got "${here({})}")`);
+    assert(here({ listed: true }) === '' && here({ quickPlay: true }) === '', 'after a battle open to strangers nobody is');
+    assert(friendsStillHere(lobby, 'OTHER', playerId).length === 0, 'nor in another room than that of the battle');
+    for (const c of [a, b]) c.send({ type: 'REPORT_EVENT', events: [{ kind: 'match_over', winnerId: match!.players[0].id }] } as unknown as ClientMessage);
+    await settle();
+    await a.regroup(500);
+    await settle();
+    const room = a.getSnapshot().lobby!.matchId;
+    assert(a.squadAsked(room)?.names.join() === name && a.squadAsked(id) === null, 'the new room knows who was asked');
+    const left = friendsStillHere({ ...b.getSnapshot().lobby!, settings: { ...lobby!.settings, listed: false, quickPlay: false } }, id, other);
+    assert(left.length === 0, `whoever went ahead is no longer at the report (got "${left.join()}")`);
   });
 
   await test('polish 26: a post-finish drop still gets the squad offer after the last squadmate regrouped', async () => {

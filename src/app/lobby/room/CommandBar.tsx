@@ -33,6 +33,7 @@ export default function CommandBar({
   searching,
   notice,
   news,
+  asked,
 }: {
   sub: CommandSubState;
   readiness: Readiness;
@@ -48,6 +49,8 @@ export default function CommandBar({
   /** Why the relay took this commander's Ready away; the button then says Ready again. */
   notice?: string | null;
   news: News | null;
+  /** Alone after "Again with": the friends who were asked and can still come. Starting without them is not the lit button. */
+  asked: readonly string[];
 }) {
   const [open, setOpen] = useState(false);
   const checklistRef = useRef<HTMLDivElement>(null);
@@ -79,9 +82,22 @@ export default function CommandBar({
       summary = (
         <span>
           <span aria-hidden className="text-[var(--text-muted)]">○ </span>
-          {counts}
+          {asked.length > 0 ? `Waiting for ${names([...asked])}` : counts}
         </span>
       );
+      if (soloFix && asked.length > 0) {
+        primary = (
+          <Button id="ready" variant="primary" size="lg" busy={pending} busyText="Readying…" onClick={onPrimary} className="flex-1 sm:flex-none">
+            {readyLabel}
+          </Button>
+        );
+        secondary = (
+          <Button variant="outline" onClick={() => onFix(soloFix.target)} title={soloFix.label}>
+            {soloFix.short}
+          </Button>
+        );
+        break;
+      }
       if (soloFix) {
         primary = (
           <Button variant="primary" size="lg" onClick={() => onFix(soloFix.target)} title={soloFix.label} className="flex-1 sm:flex-none">
@@ -97,7 +113,7 @@ export default function CommandBar({
         break;
       }
       primary = (
-        <Button id="ready" variant="primary" size="lg" busy={pending} busyText="Readying…" onClick={onPrimary} className="flex-1 sm:flex-none">
+        <Button id="ready" variant={asked.length > 0 ? 'outline' : 'primary'} size="lg" busy={pending} busyText="Readying…" onClick={onPrimary} className="flex-1 sm:flex-none">
           {readyLabel}
         </Button>
       );
@@ -131,7 +147,7 @@ export default function CommandBar({
       ) : soloFix && firstOther?.id === 'nations' ? (
         <span>
           <span aria-hidden className="text-[var(--ok)]">✓ </span>
-          Standing by. Invite a friend, or add an AI opponent
+          Standing by. {asked.length > 0 ? `Waiting for ${names([...asked])}` : 'Invite a friend, or add an AI opponent'}
         </span>
       ) : (
         <span className="text-[var(--warn)]">
@@ -143,7 +159,7 @@ export default function CommandBar({
         // only undoes progress (polish loop 62).
         const fix = firstOther.fix;
         primary = (
-          <Button variant="primary" size="lg" onClick={() => onFix(fix.target)} title={fix.label} className="flex-1 sm:flex-none">
+          <Button variant={asked.length > 0 ? 'outline' : 'primary'} size="lg" onClick={() => onFix(fix.target)} title={fix.label} className="flex-1 sm:flex-none">
             {fix.short}
           </Button>
         );

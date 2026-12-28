@@ -410,6 +410,7 @@ Tabs again (`settings/parts.ts`), each a list of full-width rows; left and right
 - **ResultsRoster** (online): each human gets a "Pin" button.
 - **Actions** (one amber primary each):
   - Skirmish: **Rematch** (same setup, new seed via `createSkirmish`), "Change setup" → `/skirmish`, "Main menu".
+  - After a private battle with somebody still at the report: **Again with NAME** (REGROUP), then "New opponents" (quick play).
   - Online: **Play again** (quick play), "Regroup" (phase 2: shown only if the relay supports it, i.e. the protocol is 24 and REGROUP is enabled), "View battlefield" (closes the overlay), "Main menu".
 - **History:** written once on mount, keyed by matchId. The result comes from `hud.isWinner` / `hud.winnerName`; a match left before the outcome is recorded as `abandoned` on `pagehide`.
 

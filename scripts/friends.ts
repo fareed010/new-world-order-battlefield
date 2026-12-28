@@ -9,6 +9,7 @@
  * names  every call sign can be read, with two, three and four commanders in one nation, on a phone and on a desktop
  * copy   the button that copies the invite answers, also when the browser refuses, and a message shows over the panel
  * talk   a friend's message is seen on a phone without scrolling, and one tap opens the chat
+ * again  after a battle in a private room the lit button brings the same people into one room, as rivals and as a team
  *
  * Not part of check:all. Takes one of the two browser slots of `npm run shot`.
  */
@@ -303,7 +304,87 @@ async function talk(browser: Browser, port: number): Promise<void> {
   await finish(host, guest);
 }
 
-const PARTS: Record<string, (browser: Browser, port: number) => Promise<void>> = { names, copy, talk };
+// ---------------------------------------------------------------------------
+// Again with the same people
+// ---------------------------------------------------------------------------
+
+const lit = (p: Person) => p.page.locator('.hud-results-acts [data-tone="go"]');
+
+/** All his buildings are sold: with nobody else on the field his nation surrenders. The press on each building is not what is tested here. */
+const giveUp = (p: Person) =>
+  p.page.evaluate(`(() => { const g = window.__game; for (const e of g.sim.state.entities) if (e.kind === 'structure' && e.hp > 0 && e.ownerId === g.localNationId) g.issue({ type: 'SELL', structureId: e.id }); })()`);
+
+/** A shared nation may not sell its last headquarters. So the base falls on both pages in the same tick: they still simulate one match. */
+const loseBase = (p: Person, at: number) =>
+  p.page.evaluate(`(() => { const { sim, localNationId } = window.__game; if (sim.state.tick >= ${at}) throw new Error('too late to lose the base together'); const step = sim.step.bind(sim); sim.step = (...input) => { if (sim.state.tick === ${at}) for (const e of sim.state.entities) if (e.kind === 'structure' && e.ownerId === localNationId) e.hp = 0; return step(...input); }; })()`);
+
+async function again(browser: Browser, port: number): Promise<void> {
+  for (const team of [false, true]) {
+    const tag = team ? 'again-team' : 'again-rivals';
+    // Another battle with the same names and ticks.
+    hashes.bySeat.clear();
+    const host = await Person.create(browser, port, DESK, 'VECTOR-02');
+    const code = await host.makeRoom();
+    // After a Same team invite the AI opponent comes along with the friend.
+    if (team) {
+      await (await host.invite()).getByRole('button', { name: 'Copy link' }).click();
+      await host.closePanel();
+    }
+    const guest = await Person.create(browser, port, PHONE, 'RAPTOR-75');
+    await guest.follow(code, team ? 'usa' : undefined);
+    const nationsBefore = [...host.line.nations].sort().join();
+    await sleep(1500);
+    for (const p of [guest, host]) await p.page.locator('#ready').click({ timeout: 10_000 });
+    const tick = (p: Person) => p.page.evaluate<number>('window.__game?.sim.state.tick ?? -1').catch(() => -1);
+    for (const p of [host, guest]) await until(`${p.name}'s battle`, async () => (await tick(p)) > 40, 120_000);
+    if (team) {
+      const at = Math.max(await tick(host), await tick(guest)) + 100;
+      for (const p of [host, guest]) await loseBase(p, at);
+    } else await giveUp(guest);
+    for (const p of [host, guest]) await until(`${p.name}'s report`, async () => (await p.page.evaluate('window.__game.sim.state.phase').catch(() => '')) === 'finished' && (await lit(p).isVisible()), 240_000);
+    await sleep(800);
+    await host.shot(`${tag}-1-report-host`);
+    await guest.shot(`${tag}-1-report-guest`);
+    await guest.page.setViewportSize({ width: 844, height: 390 });
+    await sleep(500);
+    await guest.shot(`${tag}-1-report-guest-sideways`);
+    await guest.page.setViewportSize(PHONE);
+    for (const [p, other] of [[host, 'RAPTOR-75'], [guest, 'VECTOR-02']] as const) {
+      const says = (await lit(p).textContent()) ?? '';
+      check(says.includes('Again with') && says.includes(other), `after a private battle the lit button on ${p.name}'s report reads "${says}"`);
+      check((await lit(p).evaluate((b) => [...b.querySelectorAll<HTMLElement>('*')].every((e) => e.scrollWidth <= e.clientWidth + 1 || getComputedStyle(e).display === 'inline'))), `"${says}" is cut off on ${p.name}'s page`);
+    }
+    await lit(host).click();
+    await host.page.waitForURL('**/lobby**', { timeout: 60_000 });
+    const bar = host.page.locator('#lobby-status');
+    await bar.waitFor({ timeout: 30_000 });
+    await sleep(1200);
+    await host.shot(`${tag}-2-room-asked`);
+    check(host.line.room !== code, 'no new room was opened');
+    check(await host.page.getByText('RAPTOR-75 has been asked to join').isVisible(), 'the room does not say who has been asked');
+    const main = (await bar.locator('.menu-act-main').allTextContents()).join();
+    check(!/AI/.test(main), `while his friend can still come the lit button is "${main}"`);
+    await sleep(500);
+    await guest.shot(`${tag}-3-guest-asked`);
+    const second = guest.page.locator('.hud-results-acts button').nth(1);
+    check(((await second.textContent()) ?? '') === 'New opponents', `beside his waiting friend the second choice reads "${await second.textContent()}"`);
+    await lit(guest).click();
+    await guest.page.waitForURL('**/lobby**', { timeout: 60_000 });
+    await until('both in one room', () => guest.line.room !== code && guest.line.room === host.line.room, 15_000);
+    await guest.page.locator('#ready').waitFor({ timeout: 30_000 });
+    await until('the line about the friend to go', async () => (await host.page.getByText('has been asked to join').count()) === 0, 5000);
+    await until('both seated', () => !host.line.nations.has(null), 8000);
+    await sleep(500);
+    await host.shot(`${tag}-4-together-host`);
+    await guest.shot(`${tag}-4-together-guest`);
+    const now = [...host.line.nations].sort().join();
+    check(now === nationsBefore, `they played as ${nationsBefore} and now sit as ${now}`);
+    said(`${team ? 'a team' : 'two rivals'} came together again in one press each, as ${now}`);
+    await finish(host, guest);
+  }
+}
+
+const PARTS: Record<string, (browser: Browser, port: number) => Promise<void>> = { names, copy, talk, again };
 
 async function main(): Promise<void> {
   if (SHOTS) mkdirSync(SHOTS, { recursive: true });

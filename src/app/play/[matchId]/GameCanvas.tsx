@@ -11,7 +11,7 @@ import { CHAIR_PRESIDENT, firstOffered } from '@/config/theatre';
 import { operationResultLines } from '@/app/home/operations';
 import { CAMPAIGN_WON, campaignProgress, followingBattle, isFinale } from '@/lib/campaign';
 import { matchup } from '@/lib/matchup';
-import { getRelay, type RegroupFailure } from '@/lib/relayClient';
+import { friendsStillHere, getRelay, relayStore, type RegroupFailure } from '@/lib/relayClient';
 import { joinAndSeat, quickPlay, quickPlayStore, isBusy, regroupVoidBattle, startSkirmish, voidRegroupLeader } from '@/lib/quickPlay';
 import { showToast } from '@/app/toasts/toastStore';
 import { record, upgradeAbandoned, voidAbandoned, deriveStats, finishedCount, NEWCOMER_MATCHES, SKIRMISH_FORFEIT_AFTER_S, type HistoryEntry, type MatchResult } from '@/lib/history';
@@ -184,6 +184,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // The wide HUD pins offers; in a small window the open Players drawer shows them, and a toast would cover it.
   useDiplomacyToasts(ctrl, openDiplomacy, !narrow || diplomacyOpen);
   const qp = useSyncExternalStore(quickPlayStore.subscribe, quickPlayStore.getSnapshot, quickPlayStore.getServerSnapshot);
+  const roomNow = useSyncExternalStore(relayStore.subscribe, () => relayStore.getSnapshot().lobby, () => null);
   const simpleChoice = useSyncExternalStore(simpleControls.subscribe, simpleControls.get, () => simpleControls.initial);
   const ordersChoice = useSyncExternalStore(fieldOrders.subscribe, fieldOrders.get, () => fieldOrders.initial);
 
@@ -842,7 +843,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           const mine = config.players.find((p) => p.id === nationOfSeat(config, seatId));
           if (mine) getRelay().send({ type: 'SELECT_COUNTRY', countryId: mine.countryId });
         } else if (r.kind === 'offer') {
-          void joinAndSeat({ code: r.code }, (url) => router.replace(url)).then((err) => {
+          // Whoever shared my nation is found there again.
+          const nation = nationOfSeat(config, seatId);
+          const mate = config.seats?.some((s) => s.name === r.name && s.id !== seatId && s.nationId === nation);
+          void joinAndSeat({ code: r.code }, (url) => router.replace(url), { team: mate ? ownCountry : null }).then((err) => {
             if (err) setRegrouping(false);
           });
         }
@@ -881,6 +885,18 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
       : [];
   const heldFor = `${Math.floor(hud.elapsedSeconds / 60)}:${String(hud.elapsedSeconds % 60).padStart(2, '0')}`;
   const roster = humans.map((h) => ({ name: h.name, country: isCountryId(h.countryId) ? getCountry(h.countryId).name : '' }));
+  // A battle among friends goes on with the same people; whoever already waits in the new room is named first.
+  const friends = isSkirmish || !finished ? [] : friendsStillHere(roomNow, config.matchId, seatId);
+  const waitingFriend = finished ? hud.regroupWaiting : null;
+  const together = waitingFriend ? [waitingFriend] : friends;
+  const againAction: ResultAction = {
+    label: together.length > 0 ? 'Again with' : 'Regroup',
+    note: waitingFriend ? `${waitingFriend} · waiting for you` : friends.join(', ') || undefined,
+    onClick: regroup,
+    primary: together.length > 0,
+    busy: regrouping,
+  };
+  const newOpponents = together.length > 0 ? 'New opponents' : null;
   const endActions = (watchLabel: string, onWatch: () => void): ResultAction[] =>
     allianceAlive
       ? [
@@ -892,9 +908,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         ]
       : crisis
       ? [
-          { label: 'Again', onClick: isSkirmish && rematch ? rematch : () => playAgain(), primary: !hud.regroupWaiting, busy: !isSkirmish && isBusy(qp.state), launches: isSkirmish },
+          ...(together.length > 0 ? [againAction] : []),
+          { label: newOpponents ?? 'Again', onClick: isSkirmish && rematch ? rematch : () => playAgain(), primary: together.length === 0, busy: !isSkirmish && isBusy(qp.state), launches: isSkirmish },
           { label: 'Change sides', onClick: changeSides, launches: isSkirmish },
-          ...(isSkirmish ? [{ label: 'Another chair', onClick: changeSetup }] : [{ label: hud.regroupWaiting ? `Regroup · ${hud.regroupWaiting} waiting` : 'Regroup', onClick: regroup, primary: !!hud.regroupWaiting, busy: regrouping }]),
+          ...(isSkirmish ? [{ label: 'Another chair', onClick: changeSetup }] : together.length === 0 ? [againAction] : []),
           { label: watchLabel, onClick: onWatch },
           { label: 'Main menu', onClick: leave },
         ]
@@ -912,10 +929,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         ]
       : [
           // Playtest 11: once the 60 s rematch toast was gone nothing said a squadmate waited in a briefing.
-          { label: 'Play again', onClick: () => playAgain(), primary: !(finished && hud.regroupWaiting), busy: isBusy(qp.state) },
-          ...(finished
-            ? [{ label: hud.regroupWaiting ? `Regroup · ${hud.regroupWaiting} waiting` : 'Regroup', onClick: regroup, primary: !!hud.regroupWaiting, busy: regrouping }]
-            : []),
+          ...(together.length > 0 ? [againAction] : []),
+          { label: newOpponents ?? 'Play again', onClick: () => playAgain(), primary: together.length === 0, busy: isBusy(qp.state) },
+          ...(finished && together.length === 0 ? [againAction] : []),
           { label: watchLabel, onClick: onWatch },
           { label: 'Main menu', onClick: leave },
         ];

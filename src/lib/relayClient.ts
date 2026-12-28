@@ -287,6 +287,20 @@ export interface CodeAnswer {
   briefing: CodeBriefing | null;
 }
 
+/** How long people who are asked to a new room get to come: the offer stays that long on their report. */
+const REGROUP_ASKED_MS = 60_000;
+
+/** The other people who are still connected in this room. */
+const othersHere = (lobby: LobbyState | null, me: PlayerId | null): string[] => (lobby?.players ?? []).filter((p) => p.id !== me && p.connected).map((p) => p.name);
+
+/**
+ * The people of a private battle who are still at its report: the ones to play with again. Nobody after a battle that
+ * strangers could join.
+ */
+export function friendsStillHere(lobby: LobbyState | null, matchId: string, me: PlayerId | null): string[] {
+  return lobby?.matchId === matchId && !lobby.settings.listed && !lobby.settings.quickPlay ? othersHere(lobby, me) : [];
+}
+
 /** How the relay answered REGROUP: this socket moved to a new briefing, or a squadmate's briefing is offered. */
 export type RegroupResult = { kind: 'moved' } | { kind: 'offer'; code: string; name: string };
 /** Why REGROUP did not move this client (rejects regroup()). */
@@ -358,7 +372,7 @@ export class RelayClient {
   /** A regroup() is waiting for its answer (its REGROUP_OFFER is not shown as a squadmate's offer). */
   private regroupPending = false;
   /** Rooms this client opened with Regroup (see isSquadBriefing). */
-  private readonly squadBriefings = new Set<string>();
+  private readonly squadBriefings = new Map<string, { names: readonly string[]; untilMs: number }>();
   /**
    * A room-moving request (Regroup / join / create / quick play) went out while a match was still set:
    * the relay moves the socket at once, before its LOBBY_STATE clears `match` here, so lockstep traffic
@@ -1256,6 +1270,7 @@ export class RelayClient {
     if (!(await this.ensureConnected())) throw { code: 'OFFLINE', message: 'No connection to the relay' } satisfies RegroupFailure;
     const kept = this.finishedSeat?.ended ? this.finishedSeat.offer : undefined;
     if (kept) return { kind: 'offer', code: kept.code, name: kept.name };
+    const names = othersHere(this.snapshot.lobby, this.snapshot.playerId);
     return new Promise<RegroupResult>((resolve, reject) => {
       this.regroupPending = true;
       const done = () => {
@@ -1266,7 +1281,7 @@ export class RelayClient {
       const off = this.onMessage((m) => {
         if (m.type === 'LOBBY_STATE' && m.lobby.phase === 'waiting') {
           done();
-          this.squadBriefings.add(m.lobby.matchId);
+          this.squadBriefings.set(m.lobby.matchId, { names, untilMs: Date.now() + REGROUP_ASKED_MS });
           resolve({ kind: 'moved' });
         } else if (m.type === 'REGROUP_OFFER') {
           done();
@@ -1299,6 +1314,11 @@ export class RelayClient {
    */
   isSquadBriefing(matchId: string): boolean {
     return this.squadBriefings.has(matchId);
+  }
+
+  /** Who was asked to come along when this client opened the room with Regroup, and until when they can be expected. */
+  squadAsked(matchId: string): { names: readonly string[]; untilMs: number } | null {
+    return this.squadBriefings.get(matchId) ?? null;
   }
 
   clearRegroupOffer() {
