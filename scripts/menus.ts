@@ -244,12 +244,15 @@ async function sound(browser: Browser): Promise<void> {
     await page.waitForTimeout(1500);
     return page;
   };
+  let lastMs = 0;
   const heard = async (page: Page, what: string, act: () => Promise<unknown>) => {
-    await page.waitForTimeout(500);
+    // The announcer finishes his line before he says the next.
+    await page.waitForTimeout(500 + lastMs);
     await page.evaluate(() => void ((window as unknown as { __heard: number[] }).__heard.length = 0));
     await act();
     await page.waitForTimeout(500);
     const all = await page.evaluate(() => (window as unknown as { __heard: number[] }).__heard);
+    lastMs = Math.max(0, ...all);
     check(all.length === 1, `${what}: ${all.length} sounds${all.length ? ` (${all.join(', ')} ms)` : ''}`);
   };
   let page = await listen('/settings#graphics');
@@ -288,7 +291,6 @@ async function sound(browser: Browser): Promise<void> {
   await page.context().close();
 }
 
-/** From the press until the battle is there: what wins, a tip, and a bar that only rises. */
 /** Everything the loading screen says and how full its bar is, from now until the battle is there. */
 async function watchLoading(page: Page, name: string, fullBar = true): Promise<void> {
   const from = Date.now();

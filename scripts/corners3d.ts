@@ -1061,7 +1061,7 @@ const CASES: Record<string, Case> = {
       const wrong: string[] = [];
       for (const [width, height] of [[720, 450], [640, 360], [800, 560]] as const) {
         await t.page.setViewportSize({ width, height });
-        for (const [kind, name] of [['artillery', 'Artillery'], ['rocket_trooper', 'Rocket Trooper'], ['hover_transport', 'Transport Hovercraft']] as const) {
+        for (const [kind, name] of [['artillery', 'M142 HIMARS'], ['rocket_trooper', 'Missile troops'], ['hover_transport', 'Transport Hovercraft']] as const) {
           await t.run(callHelp, kind);
           await sleep(700);
           const { says, cut } = (await t.run(helpSaid)) as ReturnType<typeof helpSaid>;
