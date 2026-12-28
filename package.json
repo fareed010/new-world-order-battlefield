@@ -30,6 +30,7 @@
     "test:soak": "tsx scripts/soak3d.ts",
     "test:long": "tsx scripts/longBattle3d.ts",
     "test:corners": "tsx scripts/corners3d.ts",
+    "test:menus": "tsx scripts/menus.ts",
     "test:sound": "tsx scripts/sound/check.ts",
     "test:war-sound": "tsx scripts/sound/theatre.ts",
     "check:all": "tsx scripts/checkAll.ts",

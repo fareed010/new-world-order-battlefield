@@ -223,6 +223,21 @@ html[data-motion='reduce'] .outcome-in { animation: none; }
   font: 500 clamp(20px, 3vh, 30px) / 1.2 var(--display);
   letter-spacing: 0.05em;
 }
+/* What wins, then one tip: read in the seconds that loading takes. */
+.deploying-wins {
+  max-width: 640px;
+  margin-top: 6px;
+  font: 700 clamp(19px, 2.8vh, 28px) / 1.15 var(--display);
+  letter-spacing: 0.04em;
+  color: var(--cta);
+}
+.deploying-tip {
+  max-width: 560px;
+  margin-top: 6px;
+  font-size: clamp(14px, 1.9vh, 18px);
+  line-height: 1.35;
+  text-transform: none;
+}
 .deploying-bar {
   width: min(520px, 100%);
   height: 14px;
@@ -239,10 +254,15 @@ html[data-motion='reduce'] .outcome-in { animation: none; }
   background: var(--cta);
   animation: loading-sweep 1.4s ease-in-out infinite;
 }
-@media (prefers-reduced-motion: reduce) {
-  html:not([data-motion='full']) .deploying-bar > i { width: 100%; animation: none; }
+/* A battle's loading is counted (play/[matchId]/loading/share.ts): the bar fills. */
+.deploying-bar > i[data-share] {
+  transition: width 400ms ease-out;
+  animation: none;
 }
-html[data-motion='reduce'] .deploying-bar > i { width: 100%; animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion='full']) .deploying-bar > i:not([data-share]) { width: 100%; animation: none; }
+}
+html[data-motion='reduce'] .deploying-bar > i:not([data-share]) { width: 100%; animation: none; }
 /* The bar: work of unknown length. */
 @keyframes loading-sweep {
   from {

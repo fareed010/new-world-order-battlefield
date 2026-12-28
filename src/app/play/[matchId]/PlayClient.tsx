@@ -20,20 +20,17 @@ import { useHistory } from '@/app/identity/useProfile';
 import type { ErrorMsg } from '@/shared/types';
 import { useArmedConfirm } from './useArmedConfirm';
 import { Deploying } from '@/app/menu/Deploying';
+import { LoadingBattlefield } from './loading/LoadingBattlefield';
 import { Message } from './hud/Message';
 import { HudButton } from './hud/ui';
 
-/** Until it is known where the battle is: the deploying screen (Deploying.tsx) with its place still empty. */
+/** The deploying screen (Deploying.tsx) while something else than a battle loads. */
 function Working({ children }: { children: string }) {
   return (
     <div className="absolute inset-0 bg-[var(--bg)]">
-      <Deploying to={'\u00a0'}>{children}</Deploying>
+      <Deploying brief={null}>{children}</Deploying>
     </div>
   );
-}
-
-function LoadingBattlefield() {
-  return <Working>Deploying</Working>;
 }
 
 // Canvas + engine bundle: browser-only and code-split from the route (Next 16: ssr:false

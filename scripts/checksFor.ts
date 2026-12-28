@@ -34,6 +34,7 @@ export const NEEDS: readonly Need[] = [
   { run: 'test:friends', when: 'the room, invites, chat in the room, or what follows an online battle', files: at('src/app/lobby/', 'src/app/join/', 'src/app/identity/', 'src/app/toasts/', 'src/lib/(invite|quickPlay|relayClient)', `${PLAY}/(GameCanvas|PlayClient|ResultsOverlay)`) },
   { run: 'test:live', when: 'how the site and the relay are deployed; after the deploy, as it plays on the public site', files: at('vercel\\.json', '\\.vercelignore', 'fly\\.toml', 'Dockerfile', 'scripts/live'), long: true },
   { run: 'test:corners', when: 'how a match starts, ends or falls back to 2D, or where buttons stand', files: at(`${PLAY}/(GameCanvas|PlayClient|ResultsOverlay|Finale|useBattleWorld|useEarthLanding|FieldOrders)`, `${PLAY}/(hud|loading)/`, `${PLAY}/game/(renderer|theatre2d|graphics)`, `${PLAY}/game3d/(World3D|webgl|warmup|pacing)`) },
+  { run: 'test:menus', when: 'a menu, its buttons, its sounds, or the loading screen', files: at('src/app/menu/', 'src/app/.hub./', 'src/app/lobby/', 'src/app/earth/stage', 'src/app/globals', 'src/lib/battleBrief', `${PLAY}/loading/`) },
   { run: 'test:sound', when: 'the sound of a battle', files: at('src/app/audio/', `${PLAY}/game/matchAudio`, `${PLAY}/game3d/soundstage`), sounds: true },
   { run: 'test:war-sound', when: 'the sound of a World Crisis', files: at('src/app/audio/', `${PLAY}/game3d/crisisSound`), sounds: true },
   { run: 'build', when: 'pages, styles or the build', files: at('src/app/', 'src/lib/', 'next\\.config', 'package(-lock)?\\.json', 'tsconfig') },

@@ -165,7 +165,7 @@ GitHub runs `check:all` and the build on every push (`.github/workflows/check.ym
 `npm run check:for` names which of the reports and browser tests below the changed files need (`scripts/checksFor.ts`), and with `-- --run` runs the short ones.
 Claude Code finds its skills and agents for this project in `.claude/`: `/fix`, `/feature`, `/faster`, `/balance`, `/work`, `/verify` and `/break-it`.
 
-The reports and browser tests below are not part of these. The browser tests (`test:online3d`, `test:crisis`, `test:soak`, `test:long`, `test:corners`, `test:sound`, `test:war-sound`, and the reports `test:play` and
+The reports and browser tests below are not part of these. The browser tests (`test:online3d`, `test:crisis`, `test:soak`, `test:long`, `test:corners`, `test:menus`, `test:sound`, `test:war-sound`, and the reports `test:play` and
 `test:fight`) need Chrome, and start the dev server when it is not running. It stands on port 3100, or on `DEV_PORT`: in a worktree run
 `DEV_PORT=3417 npm run test:corners`, with any free port, so that your own code is tested. A server that serves another folder is refused.
 
@@ -207,6 +207,9 @@ speed over a slow line, and fails if the two games differ or one shows what fog 
 `npm run test:corners` plays the corners that ordinary play seldom reaches, in about two minutes: no WebGL2, a snowy night
 on low graphics with reduced motion, a graphics card lost while loading and on a unit, the nation's fall on a unit, leaving from one, and
 five small screens on which no button may cover another. Run it after touching how a match starts, ends or falls back to 2D, or where the battle's buttons stand (`-- --only=lost` picks a case).
+
+`npm run test:menus` goes through the menus at a desktop and at phone sizes: what is in sight, what "More below" hides, whether a button
+shows that it is pressed, how often a setting sounds, and what stands on the loading screen. `--only=press,sound` runs parts of it.
 
 `npm run test:online3d` takes one to two minutes. Two real browsers and an AI nation play one 3D match through the real relay over a line with 150 to 200 ms delay
 each way: they drive, shoot, one falls, one page reloads, one line is cut, an alliance forms and wins. It fails

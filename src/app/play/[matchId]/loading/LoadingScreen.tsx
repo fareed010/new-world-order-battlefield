@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Deploying } from '@/app/menu/Deploying';
 import { reducedMotionNow } from '@/app/shell/motion';
+import type { BattleBrief } from '@/lib/battleBrief';
 import { tellArrivals } from './arrivals';
 
 const FADE_MS = 650;
@@ -18,10 +19,8 @@ function wantsSmallPictures(): boolean {
 }
 
 export interface Destination {
-  /** Where the battle is, in words and on the Earth (degrees). */
-  readonly name: string;
-  /** Who fights whom. */
-  readonly who?: string;
+  readonly brief: BattleBrief;
+  /** Where the battle is on the Earth (degrees). */
   readonly lon: number;
   readonly lat: number;
   /** Seconds the match has run, and its seed: together the time of day. */
@@ -76,9 +75,7 @@ export function LoadingScreen({ active, to, space, doing }: { active: boolean; t
       className={`fixed inset-0 z-50 overflow-hidden bg-[var(--bg)] transition-opacity duration-[650ms] motion-reduce:transition-none ${active ? '' : 'pointer-events-none opacity-0'}`}
     >
       <div className="absolute inset-0 bg-gradient-to-t from-[var(--plate)] via-transparent to-transparent" aria-hidden />
-      <Deploying to={to.name} who={to.who}>
-        {doing ?? slow}
-      </Deploying>
+      <Deploying brief={to.brief}>{doing ?? slow}</Deploying>
     </div>
   );
 }

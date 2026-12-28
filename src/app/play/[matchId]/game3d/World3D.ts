@@ -208,6 +208,13 @@ export class World3D {
     });
   }
 
+  /** How much of the loading is done, 0 to 1: every part built, then woken, then the graphics card warm. */
+  get loaded(): number {
+    if (this.stage === 'drawing') return 1;
+    const there = MODULE_NAMES.filter((n) => this.modules[n] || this.failures.has(n)).length;
+    return (there + this.awake) / (2 * MODULE_NAMES.length + 1);
+  }
+
   get terrain(): Terrain {
     return this.modules.terrain ?? this.fallbackTerrain;
   }

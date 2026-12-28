@@ -204,7 +204,7 @@ export default function MainMenu() {
       <Hints device={device} canGoBack={panel !== null} />
       {flight.to !== null && (
         <div className="menu-curtain">
-          <Deploying to={flight.to} who={flight.who} />
+          <Deploying brief={flight.to} />
         </div>
       )}
     </div>

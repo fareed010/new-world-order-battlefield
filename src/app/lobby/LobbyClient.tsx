@@ -9,6 +9,8 @@ import { TERMINAL_CODES, placeError } from './errors';
 import { leaveDestination, me as findMe, minNations, type LeaveChoice } from './model';
 import { dismissToast, lobbyActions, reconnectNow, showToast, useLobbySession } from './useLobbyActions';
 import { fallInto } from '@/app/earth/stage';
+import { Deploying } from '@/app/menu/Deploying';
+import { briefOf } from '@/lib/battleBrief';
 import LobbyEarth from './shell/LobbyEarth';
 import LobbyShell from './shell/LobbyShell';
 import TopBar from './shell/TopBar';
@@ -231,7 +233,7 @@ export default function LobbyClient() {
     const leaving = snap.lobby ?? session.heldLobby;
     return (
       <LobbyShell topBar={topBar(null)} backdrop={leaving && <LobbyEarth lobby={leaving} playerId={snap.playerId ?? session.heldPlayerId} frozen />}>
-        <DeployingOverlay lobby={snap.lobby ?? session.heldLobby} playerId={snap.playerId ?? session.heldPlayerId} />
+        {match ? <Deploying brief={briefOf(match.matchId)} /> : <DeployingOverlay lobby={snap.lobby ?? session.heldLobby} playerId={snap.playerId ?? session.heldPlayerId} />}
       </LobbyShell>
     );
   }

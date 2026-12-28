@@ -10,7 +10,7 @@ import { CRISIS_WIN, crisisChoice, startCrisis } from '@/lib/crisis';
 import { CHAIR_PRESIDENT, firstOffered } from '@/config/theatre';
 import { operationResultLines } from '@/app/home/operations';
 import { CAMPAIGN_WON, campaignProgress, followingBattle, isFinale } from '@/lib/campaign';
-import { matchup } from '@/lib/matchup';
+import { battleBrief, briefOf } from '@/lib/battleBrief';
 import { friendsStillHere, getRelay, relayStore, type RegroupFailure } from '@/lib/relayClient';
 import { joinAndSeat, quickPlay, quickPlayStore, isBusy, regroupVoidBattle, startSkirmish, voidRegroupLeader } from '@/lib/quickPlay';
 import { showToast } from '@/app/toasts/toastStore';
@@ -69,6 +69,7 @@ import { Bar, BarButton, Message } from './hud/Message';
 import { Figure, HudButton, HudLabel, HudNote, KeyCap, Meter, OnGamepad } from './hud/ui';
 import { destinationOf } from './loading/destination';
 import { LoadingScreen } from './loading/LoadingScreen';
+import { loadingShare } from './loading/share';
 import { useBattleWorld } from './useBattleWorld';
 import { useEarthLanding } from './useEarthLanding';
 import type { Insets } from './game/iso';
@@ -258,6 +259,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   }, [ctrl]);
 
   const { choice: graphicsChoice, restoring } = useBattleWorld(ctrl, worldRef);
+  // Without the tab's storage the setup itself still says most of it.
+  const [brief] = useState(() => briefOf(config.matchId) ?? battleBrief(config, seatId, { hands: touch ? 'touch' : 'keys' }));
+  useEffect(() => loadingShare.reach(config.matchId, hud.artLoading ? 'code' : 'open'), [config.matchId, hud.artLoading]);
   const fromEarth = useEarthLanding(ctrl, hud.artLoading);
 
   const isSkirmish = !!bots;
@@ -1675,7 +1679,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
 
         <LoadingScreen
           active={hud.artLoading && !hud.catchUp && (!fromEarth || restoring) && !connectionLost}
-          to={{ ...destinationOf(config.mapId, localCountryId), who: matchup(config.players, nationOfSeat(config, seatId) ?? seatId), seconds: hud.elapsedSeconds, seed: config.matchSeed }}
+          to={{ ...destinationOf(config.mapId, localCountryId), brief, seconds: hud.elapsedSeconds, seed: config.matchSeed }}
           space={graphicsChoice !== '2d'}
           doing={restoring ? 'Graphics were reset, restoring 3D…' : undefined}
         />
