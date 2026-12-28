@@ -5,7 +5,35 @@ import * as rounds from '@/app/play/[matchId]/game3d/fx/rounds';
 import { wheels } from './draw';
 import type { ArmsTable, NationArms } from './arms';
 
-const usa: NationArms<'wheels'> = {};
+const usa: NationArms<'wheels'> = {
+  recon_buggy: {
+    shot: { ...rounds.MACHINE_GUN, count: 3, gap: 0.09 },
+    running: voiced(RUNNING.truck, 1.08),
+    icon: (
+      <>
+        <path fillRule="evenodd" d="M4.6 21.4v-8h11.8L18.8 6h19l5.6 6.4 13 2 2.4 2.4v4.6H53A7 7 0 0 0 39 21.4H25.4A7 7 0 0 0 11.4 21.4ZM31.4 8v4.4h7.8L35.8 8ZM21 8l-1.4 4.4h9V8Z" />
+        <path fillRule="evenodd" d={wheels([18.4, 46], 6.2, 2.2)} />
+        <path d="M26 22.4h12.4L34 26h-3.6Z" opacity="0.6" />
+        <path d="M22.4 5V1.4h1.8l3.4 1h5v.5h13v1.3h-13V5Z" />
+      </>
+    ),
+  },
+  artillery: {
+    // One pod of six.
+    shot: { kind: 'salvo', count: 6, gap: 0.22 },
+    running: voiced(RUNNING.truck, 0.96),
+    icon: (
+      <>
+        <g transform="rotate(-24 20 12)">
+          <path fillRule="evenodd" d="M6 3.4h27v11.4H6ZM8.4 6.2v1.2h22.2V6.2ZM8.4 10.6v1.2h22.2v-1.2Z" />
+        </g>
+        <path d="M4 20h37.4v2.8H4ZM12 16h9.6l2 4H10Z" opacity="0.6" />
+        <path fillRule="evenodd" d="M42.4 22.6V9.4h11.8l5 6.6 1.4 1.4v5.2ZM45 11.6v4h11l-3-4Z" />
+        <path fillRule="evenodd" d={wheels([11.6, 22.4, 51], 4.8, 1.8)} />
+      </>
+    ),
+  },
+};
 
 const china: NationArms<'wheels'> = {
   recon_buggy: {

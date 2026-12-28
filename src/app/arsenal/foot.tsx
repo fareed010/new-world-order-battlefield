@@ -3,7 +3,39 @@
 import * as rounds from '@/app/play/[matchId]/game3d/fx/rounds';
 import type { ArmsTable, NationArms } from './arms';
 
-const usa: NationArms<'foot'> = {};
+const usa: NationArms<'foot'> = {
+  rifleman: {
+    // Suppressed: hardly a flash, two heavy bullets.
+    shot: { ...rounds.RIFLE, count: 2, gap: 0.13, flash: 0.07, length: 1.2, width: 0.016 },
+    icon: (
+      <>
+        <path d="M17.6 11h5v9.6h-3.8l-1.2-1.6Z" opacity="0.6" />
+        <path d="M25.2 6.8c0-3 2-5 4.8-5s4.8 1.8 5 4.4l1 .5v1.1H25.2Z" />
+        <path d="M28 8.6h5.8l-.2 2-1.4 1H28.4Z" opacity="0.75" />
+        <path d="M23.6 12.2h8.6l3.4 2H30v4.6h5.4l-.4 1.8H24.2Z" />
+        <path d="M31 14.6h12v.4h4.4v-.8h12.8v3.4H47.4v-.8H43v.6h-1.4l.4 4.4h-3.2l-.4-4.4h-1.8l.8 2.8H35l-.9-2.8H31Z" />
+        <path d="M35.6 10h7.4l1.2 1v2.4h-8.6Z" opacity="0.75" />
+        <path d="M29.8 21.4H35l1.6 5.4 3 .7V29h-6.8l-1.4-4.2Z" />
+        <path d="M24.2 21.4H29l-1.8 4.2-2.4 2.3V29h-5.8v-1.4l2.8-1.8Z" opacity="0.6" />
+      </>
+    ),
+  },
+  rocket_trooper: {
+    shot: { kind: 'missile', size: 1.1, count: 1 },
+    icon: (
+      <>
+        <path d="M25 6.2c0-3.2 1.8-5.1 4.6-5.1S34 2.8 34.4 5.3l.8.5V7H25Z" />
+        <path d="M36.8 1.6h8.4v6h-8.4Z" />
+        <path d="M45.8 2.8h1.6v3.6h-1.6Z" opacity="0.75" />
+        <path d="M12.4 7.6h4.8v1h27.4v-1h4.8v8.2h-4.8v-1H17.2v1h-4.8Z" />
+        <path d="M23 15.8h11l2.6 1.4 3.4-1 .8 2-5.4 1.8-1.8-.6-.4 3h-8.4l-1.8-3.6Z" />
+        <path d="m9.6 17.8 2.6-1.4 6.8 9-2.6 1.4Z" opacity="0.6" />
+        <path d="M27.8 23.2h11l2.2 1.2v3.2l2.6.4v1h-6.2v-2.6l-9.6.4Z" />
+        <path d="M22.4 23.2H27l-.8 3 .2 2.8H15.8l-.6-1.6 1.8-.6 4.6-.4Z" opacity="0.6" />
+      </>
+    ),
+  },
+};
 
 const china: NationArms<'foot'> = {
   rifleman: {

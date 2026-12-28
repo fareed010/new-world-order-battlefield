@@ -1,10 +1,41 @@
 /** Helicopters and jets of the nations: looks and sounds of their own (what a row may hold: ./arms.ts). Each nation has a block of its own, so that several can be built at once. */
 
 import { RUNNING, voiced } from '@/app/audio/running';
+import * as rounds from '@/app/play/[matchId]/game3d/fx/rounds';
 import type { ArmsTable, NationArms } from './arms';
 import { wheels } from './draw';
 
-const usa: NationArms<'air'> = {};
+const usa: NationArms<'air'> = {
+  attack_helicopter: {
+    shot: { kind: 'missile', size: 1.05, count: 1 },
+    // The chain gun under its nose.
+    at: { none: { like: 'small_arms', report: 'weapon_heli_gun', shot: rounds.MACHINE_GUN } },
+    running: voiced(RUNNING.helicopter, 1.05),
+    icon: (
+      <>
+        <path d="M11 4.2h49v1.4H11Z" opacity="0.75" />
+        <path d="M31 2.4c0-1.6 2-2.4 4.6-2.4s4.6.8 4.6 2.4-2 1.4-4.6 1.4-4.6.2-4.6-1.4ZM34 5.6h3.2V8H34Z" />
+        <path fillRule="evenodd" d="M2.4 5h4l3.4 7.4 14.6-.2 3-4h12.4l3.4 1.6 3 .2 2.2 3 3.6.4 3.8 2.8 3.4 1.2-.6 3-6 .8H31l-7.4-3.6-14.4-1.4-4.4-1ZM41 11.2v2.6h4.4l-1.8-2.4ZM47.4 14.8v2.4h5l-2-2.2Z" />
+        <path d="M27 22.2h12.6l2.4 1.2-2.4 1.2H27ZM27 25.4h12.6l2.4 1.2-2.4 1.2H27Z" opacity="0.75" />
+        <path d="M49.4 22.2h3v1.2h8.4v1.3h-9.6l-1.8-1Z" />
+        <path fillRule="evenodd" d={wheels([45.6, 8.6], 2.2, 0.8)} />
+        <path d="M8 16.4h1.4v8H8ZM44.8 22h1.6v3.4h-1.6Z" opacity="0.6" />
+      </>
+    ),
+  },
+  talon_vtol: {
+    icon: (
+      <>
+        <path d="M31.4 9.8 29.6 3h7.6l1.6 6.8Z" opacity="0.6" />
+        <path fillRule="evenodd" d="M3.4 13.4 6 11.2h30l5.4-2.6h6l5.4 3 9 3.6-8.6 2.8H20l-8.4.8-7.2-2ZM42.4 10.2l-1.6 2h8.6l-2.8-2Z" />
+        <path d="M6.2 10.4 2 2.4h6.4l7.8 8Z" />
+        <path d="M16.4 14.6h19l-10 3.6H12.8Z" opacity="0.6" />
+        <path d="M5.6 18.8h6.6l-.6 6.4H6.8ZM35.6 19h5.4l-.8 5h-3.8Z" />
+        <path d="M7.4 26.2h3.6v2.6H7.4ZM37 25h2.6v3.8H37Z" opacity="0.35" />
+      </>
+    ),
+  },
+};
 
 const china: NationArms<'air'> = {
   attack_helicopter: {

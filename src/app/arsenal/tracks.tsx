@@ -5,7 +5,39 @@ import * as rounds from '@/app/play/[matchId]/game3d/fx/rounds';
 import { track } from './draw';
 import type { ArmsTable, NationArms } from './arms';
 
-const usa: NationArms<'tracks'> = {};
+const usa: NationArms<'tracks'> = {
+  light_tank: {
+    // A chain gun; its missile for heavy armour.
+    report: 'weapon_heli_gun',
+    shot: { ...rounds.MACHINE_GUN, count: 3, gap: 0.09, length: 1.5, width: 0.02 },
+    at: { heavy: { like: 'ap_rocket' } },
+    running: voiced(RUNNING.tank, 1.08),
+    icon: (
+      <>
+        <path fillRule="evenodd" d={track(6, 55, 6.4, 6)} opacity="0.6" />
+        <path fillRule="evenodd" d="M4.6 12.2h41l13.6 6.6-3.6 3.2H5.6ZM15 14.4v5.4h.9v-5.4ZM26 14.4v5.4h.9v-5.4ZM37 14.4v5.4h.9v-5.4Z" />
+        <path d="M18.6 11.2V7.4h21l4.2 2.2v1.6Z" />
+        <path d="M43 8.2h15.6v1.4H43Z" />
+        <path d="M19.4 1h17v5.2h-17Z" />
+        <path d="M37.2 1.8h1.6v3.6h-1.6ZM11 3h.9v8.2H11Z" opacity="0.75" />
+      </>
+    ),
+  },
+  heavy_tank: {
+    // A gas turbine: a whine above the tracks, no diesel.
+    running: { ...RUNNING.tank, layers: [{ sound: 'run_jet', made: 'jet', level: [0.24, 0.46], pitch: [1.15, 1.6] }, RUNNING.tank.layers[1]] },
+    icon: (
+      <>
+        <path fillRule="evenodd" d={track(4, 58, 6.6, 7)} opacity="0.6" />
+        <path fillRule="evenodd" d="M2.2 15.4h48.6l11 2.8-2.2 3.4H3.6ZM17 17.4v4.2h.9v-4.2ZM33 17.4v4.2h.9v-4.2Z" />
+        <path d="M9.4 14.4V7.6h25.4L47 11.4l-3 3Z" />
+        <path d="M46 10.6h4.4v-.8h5v.8H63v1.8h-7.6v.8h-5v-.8H46Z" />
+        <path d="M3 7.8h5.4v4.6H3Z" opacity="0.75" />
+        <path d="M23.6 3.8h6.8v.8h8v1.2h-8v1h-6.8ZM14 4.8h5v2h-5Z" opacity="0.75" />
+      </>
+    ),
+  },
+};
 
 const china: NationArms<'tracks'> = {
   light_tank: {

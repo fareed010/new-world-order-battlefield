@@ -4,7 +4,35 @@ import { RUNNING, voiced } from '@/app/audio/running';
 import * as rounds from '@/app/play/[matchId]/game3d/fx/rounds';
 import type { ArmsTable, NationArms } from './arms';
 
-const usa: NationArms<'sea'> = {};
+const usa: NationArms<'sea'> = {
+  gunboat: {
+    // 25 mm, fore and aft.
+    report: 'weapon_heli_gun',
+    shot: { ...rounds.MACHINE_GUN, count: 4, gap: 0.08, length: 1.5, width: 0.02 },
+    running: voiced(RUNNING.boat, 1.1),
+    icon: (
+      <>
+        <path d="M2.6 20h41l17.8-2.6-8 8.8H5Z" />
+        <path fillRule="evenodd" d="M16 19v-4.6h5.4V8.6h13.2l4 5.8h4.8l2.4 4.6ZM24 10.4v2.8h4v-2.8ZM30 10.4v2.8h5.2l-1.8-2.8Z" />
+        <path d="M27 1h1.4v6.8H27ZM23.6 2.4h8.2v1.3h-8.2Z" opacity="0.75" />
+        <path d="M47.4 17.6v-3l1.2-1.4h3l.6.6h8.4v1.3h-8.4l.4 1.8ZM14 19v-3l-1.2-1.4h-3l-.6.6H1.6v1.3h7.6V19Z" />
+        <path d="M2 27.4h53v1.6H2Z" opacity="0.35" />
+      </>
+    ),
+  },
+  destroyer: {
+    at: { air: { like: 'ap_rocket' } },
+    icon: (
+      <>
+        <path d="M1.4 20.4h43l18.4-3-6.4 9.2H3.4Z" />
+        <path fillRule="evenodd" d="M8 19.4v-4h5l1.4-6h4.8l1 6h2.6l1.4-6H29l.8 4.6h2V8.4L34 6.2h6.6l3.4 3.2v10ZM36 9.2l-1.4 1.4v2.2L36 14.2h2.4l1.4-1.4v-2.2l-1.4-1.4Z" />
+        <path d="m35.6 5.4-4-5.4h1.8l5 5.4ZM28.6 2h8.6v1.2h-8.6Z" opacity="0.75" />
+        <path d="M46.6 18.6v-2.4l1.4-1.8h3.4l.6.8h8v1.2h-8v1.6Z" />
+        <path d="M1.4 27.6h56v1.4h-56Z" opacity="0.35" />
+      </>
+    ),
+  },
+};
 
 const china: NationArms<'sea'> = {
   gunboat: {
