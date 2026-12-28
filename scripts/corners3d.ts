@@ -14,7 +14,7 @@
  *   crisis a phone on its side in a World Crisis: every base, army and lane is seen beside the panels and a finger takes it, and while a place is chosen every button is on the screen and 60 % of the picture is free
  *   panels a small desktop in a World Crisis: every list shows at least five rows under its heading, no name of the map is under a plate, and the map keeps clear of the deck and stands still while a weapon is chosen
  *   orders the line of Field orders after an attack lost everybody, on a desktop: its words stay wide enough to read
- *   fall   the nation falls while its player rides, with the fire and drive keys held, and the others fight on
+ *   fall   a pause over the choice after a loss covers nothing; the nation falls while its player rides, with the fire and drive keys held, and the others fight on
  *
  * An error on the page fails the case. Not part of check:all. Takes one of the two browser slots of `npm run shot`.
  * An allied win online is part of test:online3d.
@@ -84,6 +84,13 @@ function fell(): void {
   if (!g) return;
   const sim = g.sim as unknown as { damage(t: Entity, n: number, source: null, by: null, ignoreArmor: boolean): void };
   for (const e of [...g.sim.state.entities]) if (e.ownerId === g.localNationId && e.hp > 0) sim.damage(e, 1e7, null, null, true);
+}
+
+/** The ridden unit is destroyed. */
+function loseRidden(): void {
+  const g = (window as { __game?: GameController }).__game;
+  const unit = g?.views.pilot?.unit;
+  if (g && unit) (g.sim as unknown as { damage(t: Entity, n: number, source: null, by: null, ignoreArmor: boolean): void }).damage(unit, 1e7, null, null, true);
 }
 
 /** The player's nation gets a base with radar and an army, so that the HUD has everything to show. */
@@ -830,6 +837,27 @@ const CASES: Record<string, Case> = {
       await t.start({ map: 'deu', ai: 'russia:easy,china:easy' });
       await t.skipFlight();
       await t.until('the base', (s) => !s.opening);
+      await t.run(arm);
+      await t.ride();
+      await t.run(loseRidden);
+      const choice = t.page.getByRole('region', { name: 'Choose where to go next' });
+      await choice.waitFor({ timeout: 5000 });
+      await t.page.keyboard.press('p');
+      const bar = t.page.getByRole('button', { name: /^Paused/ });
+      await bar.waitFor({ timeout: 3000 });
+      for (const [width, height] of [[1280, 720], [1024, 768], [844, 390], [390, 844]] as const) {
+        await t.page.setViewportSize({ width, height });
+        await sleep(400);
+        const [a, b] = [await bar.boundingBox(), await choice.boundingBox()];
+        check(a && b && a.y >= 0 && a.y + a.height <= b.y, `${width}x${height}: "Paused" lies on the title of the unit that was lost`);
+        await t.shot(`0-paused-${width}`);
+      }
+      await t.page.setViewportSize({ width: 1280, height: 720 });
+      await t.page.keyboard.press('p');
+      await bar.waitFor({ state: 'detached', timeout: 3000 });
+      await t.page.keyboard.press('Escape');
+      await t.until('the command view', (s) => s.riding === null, 3000);
+      await sleep(1600);
       await t.ride();
       await t.page.keyboard.down('w');
       await t.page.keyboard.down('Space');

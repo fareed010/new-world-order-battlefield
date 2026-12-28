@@ -1681,7 +1681,10 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             and alerts instead of on top of them (playtest 4 batch 2: PAUSED hid the match clock). */}
         <div
           className={`pointer-events-none absolute flex flex-col items-center gap-2 ${
-            sheetOpen
+            hud.view?.fallen
+              ? // Over the title of what was lost, not on it.
+                'inset-x-3 top-[60px] z-10 short:top-2 md:top-3'
+              : sheetOpen
               ? 'inset-x-3 top-[60px] z-30 short:right-[calc(50%+8px)]'
               : `inset-x-3 top-[38%] z-10 md:left-[23.5rem] md:top-[60px] wide:left-3 ${crisis ? 'wide:top-[56%]' : 'wide:top-[156px]'}`
           }`}
