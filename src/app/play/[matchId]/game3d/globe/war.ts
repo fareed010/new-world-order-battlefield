@@ -6,9 +6,9 @@
 
 import { Color, DataTexture, NearestFilter, RedFormat, Vector3, type Object3D } from 'three';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
-import type { PlayerId } from '@/shared/types';
+import type { EntityId, PlayerId } from '@/shared/types';
 import { HudBoxes } from '../hudBoxes';
-import type { Frame, ShotFx, StrikeFx } from '../contract';
+import type { Frame, GlobeMark, ShotFx, StrikeFx } from '../contract';
 import { UNKNOWN_CODE, basesOf, chartClaims, muster, rankOf, type Arm, type Army, type Base, type Muster } from './armies';
 import { CrisisMap, type Letter } from './crisis';
 import { Glows } from './glows';
@@ -52,6 +52,7 @@ interface Label {
 interface Flag {
   readonly spot: Spot;
   units: number;
+  ids: readonly EntityId[];
   strength: number;
 }
 interface Mark {
@@ -61,6 +62,7 @@ interface Mark {
   tileX: number;
   tileY: number;
   base: boolean;
+  ids: readonly EntityId[];
 }
 
 export class War {
@@ -143,15 +145,27 @@ export class War {
 
   /** The army or base drawn at a point of the canvas, as the tile to fly to. */
   markAt(sx: number, sy: number, out: { x: number; y: number }, reach = 0): boolean {
+    const m = this.nearest(sx, sy, reach);
+    if (m) [out.x, out.y] = [m.tileX, m.tileY];
+    return m !== null;
+  }
+
+  /** What the mark drawn there stands for. */
+  marked(sx: number, sy: number, reach = 0): GlobeMark | null {
+    const m = this.nearest(sx, sy, reach);
+    return m && { x: m.tileX, y: m.tileY, ids: m.ids };
+  }
+
+  private nearest(sx: number, sy: number, reach: number): Mark | null {
     let best = Infinity;
+    let found: Mark | null = null;
     for (const m of this.marks) {
       const d = Math.hypot(m.x - sx, m.y - sy) / Math.max(reach, m.reach);
       if (d > 1 || d >= best) continue;
       best = d;
-      out.x = m.tileX;
-      out.y = m.tileY;
+      found = m;
     }
-    return best < Infinity;
+    return found;
   }
 
   // -------------------------------------------------------------------------
@@ -364,16 +378,17 @@ export class War {
     }
 
     if (frame.theatre) {
-      this.crisis.sites(ctx, frame, frame.theatre, at, amount, scale, this.font, (x, y, tileX, tileY) => {
-        marks.push({ x, y, reach: 13, tileX, tileY, base: true });
-        boxes.push(x - 8, y - 8, x + 8, y + 8);
+      this.crisis.sites(ctx, frame, frame.theatre, at, amount, scale, this.font, (x, y, tileX, tileY, ids, theirs) => {
+        // Flags and names keep clear of the enemy's alone: the own ones stand under their troops.
+        marks.push({ x, y, reach: 13, tileX, tileY, base: theirs, ids });
+        if (theirs) boxes.push(x - 8, y - 8, x + 8, y + 8);
       });
     } else this.eachBase(at, amount, (b, alpha) => this.base(b, spot, alpha, frame));
     // The strongest are drawn last, on top.
     this.armies.sort((a, b) => a.strength - b.strength);
     const ease = reducedMotion ? 1 : 1 - Math.exp(-6 * dt);
     const { flags } = this;
-    while (flags.length < this.armies.length) flags.push({ spot: newSpot(), units: 0, strength: 0 });
+    while (flags.length < this.armies.length) flags.push({ spot: newSpot(), units: 0, ids: [], strength: 0 });
     this.armies.forEach((a, i) => {
       a.atX += (a.x - a.atX) * ease;
       a.atY += (a.y - a.atY) * ease;
@@ -381,6 +396,7 @@ export class War {
       const f = flags[i];
       at.tile(a.atX, a.atY, 0, f.spot);
       f.units = a.units;
+      f.ids = a.ids;
       f.strength = a.strength;
     });
     // Towards the edge of the Earth places crowd together: a weaker army joins the flag it would hide behind.
@@ -394,6 +410,7 @@ export class War {
       }
       if (into) {
         into.units += f.units;
+        into.ids = [...into.ids, ...f.ids];
         into.strength += f.strength;
         continue;
       }
@@ -446,7 +463,7 @@ export class War {
     if (own) star(ctx, x, y, 5);
     else ctx.fillRect(x - 2.5, y - 2.5, 5, 5);
 
-    this.marks.push({ x, y, reach: 20, tileX: b.x, tileY: b.y, base: true });
+    this.marks.push({ x, y, reach: 20, tileX: b.x, tileY: b.y, base: true, ids: [] });
     this.boxes.push(x - 12, y - 12, x + 12, y + 12);
   }
 
@@ -466,7 +483,7 @@ export class War {
   }
 
   /** A flag on a staff planted where the army stands: arm of service, how many, and pips for its strength. */
-  private army(a: Army, { spot: { x, y }, units, strength }: Flag, alpha: number, frame: Frame): void {
+  private army(a: Army, { spot: { x, y }, units, ids, strength }: Flag, alpha: number, frame: Frame): void {
     const { ctx } = this;
     const rank = rankOf(strength);
     const size = 11 + rank * 1.6;
@@ -518,7 +535,7 @@ export class War {
     for (let i = 0; i < rank; i++) ctx.fillRect(x - rank * 2.5 + i * 5 + 0.5, top - 5, 4, 3);
     // The flag, and its staff: a name may stand beside that.
     this.boxes.push(left - 2, top - 6, left + wide + 2, top + tall + 2, x - 4, top + tall, x + 4, y + 4);
-    this.marks.push({ x, y: top + tall / 2, reach: Math.max(18, wide * 0.65), tileX: a.x, tileY: a.y, base: false });
+    this.marks.push({ x, y: top + tall / 2, reach: Math.max(18, wide * 0.65), tileX: a.x, tileY: a.y, base: false, ids });
   }
 
   private readonly letter: Letter = (text, x, y, size, color, alpha) => {

@@ -8,7 +8,7 @@ import { Group, MathUtils, Vector3, type Object3D, type PerspectiveCamera } from
 import { getMapDefinition } from '@/config/maps';
 import { THEATRE_MAP_IDS, isEarthMapId, type EarthMapId } from '@/config/maps/catalog';
 import { GEOREF, tileToLonLat, unmagnify } from '@/config/maps/georef';
-import type { EarthSeat, Frame, Globe, ModuleContext, ModuleFactory, ModuleName } from '../contract';
+import type { EarthSeat, Frame, Globe, GlobeMark, ModuleContext, ModuleFactory, ModuleName } from '../contract';
 import { Earth } from './earth';
 import { blendAt, handoverRange, stagesAt, swellAt, theatreDistance, wholeEarthDistance, type AltitudeRange, type Stages } from './handover';
 import { homeOf } from './nations';
@@ -156,6 +156,10 @@ class EarthGlobe implements Globe {
     return this.shown && (this.war.markAt(sx, sy, out, reach) || this.projector.tileAt(sx, sy, out));
   }
 
+  markAt(sx: number, sy: number, reach?: number): GlobeMark | null {
+    return this.shown ? this.war.marked(sx, sy, reach) : null;
+  }
+
   /** Mean height of the ground, where the flat picture parts least from it. */
   private groundLevel(): number {
     const { terrain, width, height } = this.ctx;
@@ -207,6 +211,7 @@ const view: ModuleFactory<'globe'> = async (ctx) => {
     northAt: 0.8,
     wholeDistance: () => 1,
     placeAt: () => false,
+    markAt: () => null,
     seat: () => {},
     radius: 1,
     tilesAround: 0,

@@ -8,7 +8,7 @@ import type { EntityId } from '@/shared/types';
 import type { DrawnPlace, OwnedUnit } from './drawnAt';
 import type { GroundProjection, Point } from '../game/iso';
 import { commandDistance } from './commandCamera';
-import type { DriveState, EarthSeat, MapState, Quality, RayHit, UnitMotion, UnitPose, ViewState } from './contract';
+import type { DriveState, EarthSeat, GlobeMark, MapState, Quality, RayHit, UnitMotion, UnitPose, ViewState } from './contract';
 import type { WorldInput } from './frame';
 import { Pacer } from './pacing';
 import { World3D } from './World3D';
@@ -85,6 +85,11 @@ export class BattleView implements GroundProjection {
   /** Over the globe: the place on the battlefield under a point of the canvas, or null. */
   placeOnGlobe(sx: number, sy: number, reach?: number): Point | null {
     return this.world.modules.globe?.placeAt(sx, sy, this.grid, reach) ? { x: this.grid.x, y: this.grid.y } : null;
+  }
+
+  /** What a mark of the war map stands for, or null beside every mark. */
+  markOnGlobe(sx: number, sy: number, reach?: number): GlobeMark | null {
+    return this.world.modules.globe?.markAt(sx, sy, reach) ?? null;
   }
 
   /** Where the camera stands over the Earth, for the globe of the home page to hand over to this one. */

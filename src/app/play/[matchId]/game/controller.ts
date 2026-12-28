@@ -136,6 +136,7 @@ import { CrisisDesk, type Blow, type CrisisHud } from './theatre/desk';
 import { batterySpot } from './theatre/nextStep';
 import { reachLines } from './theatre/preview';
 import { drawStepMark } from './stepMark';
+import { MarkPlate } from './markPlate';
 import { heldChairs, purseOf } from './theatre/view';
 import { WHEEL_PHRASES, pingName } from './theatre/words';
 import { keepDiary, loadDiary } from '@/lib/battleDiary';
@@ -1411,6 +1412,7 @@ export class GameController {
       nationId: this.localNationId,
       cam: this.cam,
       aiming: () => !!this.crisis?.armedCard,
+      asksWhat: (x, y, reach) => this.markPlate.tap(this.crisis?.now() ?? null, this.views.battle?.markOnGlobe(x, y, reach) ?? null, performance.now()),
       canvas: () => this.canvas,
       send: (cmd) => this.canSend() && gateCommand(this.sim, this.localSeatId, this.localNationId, cmd) === null && this.loop.issue(cmd),
       lag: () => this.loop.lag,
@@ -7672,11 +7674,17 @@ export class GameController {
     return ping && performance.now() - ping.receivedAt < SPACE_AGE_MS ? ping : null;
   }
 
+  private readonly markPlate = new MarkPlate();
   /** How far the armed weapon goes from where it stands: one line round all of its launchers. */
   private drawReach(ctx: CanvasRenderingContext2D): void {
     this.drawRoutes(ctx);
     const step = this.crisis?.nextPlace;
-    if (step && this.finishTick === null) drawStepMark(ctx, this.dpr, this.cam, step, this.hudBoxes.at(performance.now()));
+    const now = performance.now();
+    const map = this.views.warMap ? this.crisis?.now() : null;
+    const { mouse } = this;
+    const pointed = map && mouse.inside && !mouse.overHud && !this.touchInput ? (this.views.battle?.markOnGlobe(mouse.x, mouse.y) ?? null) : null;
+    const plate = !!map && this.markPlate.draw(ctx, this.dpr, this.cam, map, pointed, this.hudBoxes.at(now), now);
+    if (step && this.finishTick === null) drawStepMark(ctx, this.dpr, this.cam, step, this.hudBoxes.at(now), plate);
     const c = this.crisis?.armedCard ? this.crisis.now() : null;
     const lines = c?.weapon ? reachLines(c, c.weapon) : [];
     if (!lines.length) return;

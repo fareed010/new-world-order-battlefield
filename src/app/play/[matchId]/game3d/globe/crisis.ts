@@ -8,6 +8,7 @@ import { Color } from 'three';
 import { LANE_WEIGHTS } from '@/config/theatre';
 import { ZONE_HOME, ZONE_NONE, zonesOf } from '@/config/theatre/zones';
 import { SUBTILES_PER_TILE, Terrain } from '@/engine';
+import type { EntityId } from '@/shared/types';
 import type { Frame } from '../contract';
 import type { CrisisFlight, CrisisFrame } from '../crisis';
 import { arcs, flightAt, newPoint, spent, struck } from '../flightPath';
@@ -246,11 +247,11 @@ export class CrisisMap {
   }
 
   /**
-   * Every base by what it is, on both sides, and whatever is known of the enemy's ships and launchers; the enemy's are pushed to
-   * `marks`, so that a press near one means it. One that is out of action is crossed out, a damaged one has its bar. Ships that lie
+   * Every base by what it is, on both sides, and whatever is known of the enemy's ships and launchers; all go to `put`, so
+   * that a press near one means it. One that is out of action is crossed out, a damaged one has its bar. Ships that lie
    * close together on the screen, and launchers, are one badge with their number; a battery on top of what it guards is left out.
    */
-  sites(ctx: CanvasRenderingContext2D, frame: Frame, theatre: CrisisFrame, at: Projector, amount: number, scale: number, font: string, put: (x: number, y: number, tileX: number, tileY: number) => void): void {
+  sites(ctx: CanvasRenderingContext2D, frame: Frame, theatre: CrisisFrame, at: Projector, amount: number, scale: number, font: string, put: (x: number, y: number, tileX: number, tileY: number, ids: readonly EntityId[], theirs: boolean) => void): void {
     const { spot } = this;
     const own = frame.colorOf(frame.state.players[theatre.side].id);
     const foe = frame.colorOf(frame.state.players[1 - theatre.side].id);
@@ -315,27 +316,30 @@ export class CrisisMap {
         if (!pass && !c.site) {
           const kind = LANE_WEIGHTS[c.typeId] ? 0 : 1;
           at.tile(c.x + 0.5, c.y + 0.5, 0, spot);
-          put(spot.x, spot.y, c.x, c.y);
           let g = crowd.findIndex((o, i) => i < groups && o.kind === kind && Math.hypot(o.x - spot.x, o.y - spot.y) < CROWD_PX);
           if (g < 0) {
             g = groups++;
-            crowd[g] ??= { kind, x: 0, y: 0, n: 0, first: c };
-            Object.assign(crowd[g], { kind, x: spot.x, y: spot.y, n: 0, first: c });
+            crowd[g] ??= { kind, x: 0, y: 0, n: 0, first: c, ids: [] };
+            Object.assign(crowd[g], { kind, x: spot.x, y: spot.y, n: 0, first: c, ids: [] });
           }
           const own = crowd[g];
           own.n++;
+          own.ids.push(c.id);
+          // A press on any of them means the badge they share.
+          put(spot.x, spot.y, c.x, c.y, own.ids, true);
           // The heaviest gives its picture, and of two alike the one seen last.
           const [w, v] = [LANE_WEIGHTS[c.typeId] ?? 0, LANE_WEIGHTS[own.first.typeId] ?? 0];
           if (w > v || (w === v && c.tick > own.first.tick)) own.first = c;
           continue;
         }
         draw(c.typeId, c.x + 0.5, c.y + 0.5, foe, c.site ? 1 : Math.max(0.4, 1 - (frame.state.tick - c.tick) / 1800), c.hpPct, !c.site);
-        put(spot.x, spot.y, c.x, c.y);
+        put(spot.x, spot.y, c.x, c.y, [c.id], true);
       }
       for (const e of frame.structures) {
         if (SMALL.has(e.typeId) !== pass || !e.complete || (e.ownerId && e.ownerId !== frame.localNationId)) continue;
         if (pass && e.ownerId && covered(e.x / SUBTILES_PER_TILE + e.tileW / 2, e.y / SUBTILES_PER_TILE + e.tileH / 2, 0)) continue;
         draw(e.typeId, e.x / SUBTILES_PER_TILE + e.tileW / 2, e.y / SUBTILES_PER_TILE + e.tileH / 2, e.ownerId ? own : '#cfc8b4', e.ownerId ? 1 : 0.6, (e.hp * 100) / e.maxHp, false);
+        put(spot.x, spot.y, Math.floor(e.x / SUBTILES_PER_TILE) + (e.tileW >> 1), Math.floor(e.y / SUBTILES_PER_TILE) + (e.tileH >> 1), [e.id], false);
       }
     }
     for (let i = 0; i < groups; i++) {
@@ -355,7 +359,7 @@ export class CrisisMap {
     }
   }
   /** What sites() gathers for one picture, kept for the next. */
-  private readonly crowd: { kind: number; x: number; y: number; n: number; first: CrisisFrame['contacts'][number] }[] = [];
+  private readonly crowd: { kind: number; x: number; y: number; n: number; first: CrisisFrame['contacts'][number]; ids: EntityId[] }[] = [];
   private readonly stand: { x: number; y: number; side: number }[] = [];
 
   private sign(ctx: CanvasRenderingContext2D, at: Projector, x: number, y: number, text: string, color: string, alpha: number): void {

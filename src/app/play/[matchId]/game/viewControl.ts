@@ -161,6 +161,8 @@ export interface ViewHost {
   readonly cam: Camera;
   /** The next press chooses a place for an armed order: it is the match's, wherever the view hangs. */
   aiming(): boolean;
+  /** A finger on the map of the theatre: true when it only asks what is there. */
+  asksWhat(sx: number, sy: number, reach: number): boolean;
   canvas(): HTMLCanvasElement | null;
   /** Queue a command, silently refused while nothing may be sent. */
   send(cmd: LocalCommand): boolean;
@@ -1571,6 +1573,8 @@ export class ViewControl {
       this.look = null;
       const lifted = ev.changedTouches[0];
       if (lifted && Math.hypot(lifted.clientX - x, lifted.clientY - y) > CLICK_SLACK * 2) return false;
+      const p = this.host.canvasPoint({ clientX: x, clientY: y });
+      if (this.warMap && this.host.asksWhat(p.x, p.y, FINGER_PX)) return true;
       this.diveAt({ clientX: x, clientY: y }, FINGER_PX);
       return true;
     }

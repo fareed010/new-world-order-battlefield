@@ -312,6 +312,14 @@ export interface StructureVisuals extends Module3D {
   heightOf(typeId: string): number;
 }
 
+/** A base, or the units of one flag or badge, on the map from above. */
+export interface GlobeMark {
+  /** Its tile. */
+  readonly x: number;
+  readonly y: number;
+  readonly ids: readonly EntityId[];
+}
+
 export interface Globe extends Module3D {
   /** 0 at battlefield height, 1 where only the sphere shows. */
   blendAt(altitude: number): number;
@@ -331,6 +339,8 @@ export interface Globe extends Module3D {
   readonly swell: number;
   /** The battlefield tile drawn at a point of the canvas (CSS pixels), a mark's own place first; false = none. `reach`: a finger takes a mark at least this near, in pixels. */
   placeAt(sx: number, sy: number, out: { x: number; y: number }, reach?: number): boolean;
+  /** What a mark drawn there stands for, or null: only what the picture shows can be found. */
+  markAt(sx: number, sy: number, reach?: number): GlobeMark | null;
   /** Where the camera stands over the Earth, so that another picture of it can take over unseen. */
   seat(camera: PerspectiveCamera, out: EarthSeat): void;
 }
