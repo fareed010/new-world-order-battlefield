@@ -8,7 +8,7 @@ import { PerspectiveCamera, Vector3 } from 'three';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import { commandPitch, type Camera } from '../../../game/iso';
 import { unitOnScreen } from '../../../game/renderer';
-import { drawnAt, type DrawsUnits } from '../../../game/drawnAt';
+import { drawnAt, type DrawsUnits, type OwnedUnit } from '../../../game/drawnAt';
 import { Pilot, type Vec3 } from '../../../game/pilot';
 import { BattleView } from '../../BattleView';
 import type { Frame, ModuleContext, UnitPose } from '../../contract';
@@ -71,9 +71,9 @@ export function watch(typeId: string, count: number, fights: boolean, foe: boole
   const pitch = commandPitch(zoom);
   const toScreen = (x: number, y: number, up = 0) => ({ x: x * px, y: (y * Math.sin(pitch) - up * Math.cos(pitch)) * px });
   const view = viewOf(units, terrain.heightAt);
-  const cam = { x: 0, y: 0, zoom, viewW: 1600, viewH: 900, projection: { unitAt: view.unitAt!.bind(view), toScreen, pxPerTile: () => px, unitSize: (t: string) => units.sizeOf(t) ?? null } } as unknown as Camera;
+  const cam = { x: 0, y: 0, zoom, viewW: 1600, viewH: 900, projection: { unitAt: view.unitAt!.bind(view), toScreen, pxPerTile: () => px, unitSize: (u: OwnedUnit) => units.sizeOf(u) ?? null } } as unknown as Camera;
   const poses = list.map((): UnitPose => ({ x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, turretYaw: 0, barrelPitch: 0 }));
-  const { radius } = units.sizeOf(typeId)!;
+  const { radius } = units.sizeOf(list[0])!;
   const hull = units.rig.bind(units);
   const out: Seen = { clicked: 0, met: 0, apart: Infinity, pace: 0, far: 0, off: 0 };
   let n = 0;
@@ -165,7 +165,7 @@ function checkLanding(): void {
   };
   const pitch = commandPitch(1);
   const toScreen = (x: number, y: number, up = 0) => ({ x: x * 60, y: (y * Math.sin(pitch) - (heightAt(x, y) + up) * Math.cos(pitch)) * 60 });
-  const cam = { x: 0, y: 0, zoom: 1, viewW: 1600, viewH: 900, projection: { unitAt: view.unitAt!.bind(view), toScreen, pxPerTile: () => 60, unitSize: (t: string) => units.sizeOf(t) ?? null } } as unknown as Camera;
+  const cam = { x: 0, y: 0, zoom: 1, viewW: 1600, viewH: 900, projection: { unitAt: view.unitAt!.bind(view), toScreen, pxPerTile: () => 60, unitSize: (u: OwnedUnit) => units.sizeOf(u) ?? null } } as unknown as Camera;
   const rotor = (e: Entity) => units.rig(e.id)!.rotor;
 
   run(2);

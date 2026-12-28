@@ -3,7 +3,7 @@
 import { BufferAttribute, BufferGeometry } from 'three';
 import { buildModel } from './batch';
 import type { Lod } from './kit';
-import { modelOf } from './models';
+import { modelOf, type ShapeId } from './models';
 
 const LODS: readonly Lod[] = [0, 1, 2];
 
@@ -17,11 +17,11 @@ export interface Shape {
   readonly attributes: Readonly<Record<string, PlainAttribute>>;
 }
 /** Per shape (models/index.ts), one geometry per level of detail. */
-export type Forged = Readonly<Record<string, readonly Shape[]>>;
+export type Forged = Readonly<Record<ShapeId, readonly Shape[]>>;
 
 const plain = ({ array, itemSize, normalized }: PlainAttribute): PlainAttribute => ({ array, itemSize, normalized });
 
-export function forge(shapes: readonly string[]): Forged {
+export function forge(shapes: readonly ShapeId[]): Forged {
   return Object.fromEntries(
     shapes.map((id) => [
       id,

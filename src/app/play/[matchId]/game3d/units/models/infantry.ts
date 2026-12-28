@@ -3,7 +3,7 @@
 import type { Vector3 } from 'three';
 import { ARMIES, type Army } from '../armies';
 import type { Kit, P3, PaintName } from '../kit';
-import type { Loading, UnitModel } from './model';
+import { builtBy, type ByArmy, type Loading, type UnitModel } from './model';
 import { chain, joint, oval, rigid, wrap } from './cloth';
 import { between, falls } from './falls';
 import { breachingBar, launcher, marksmanRifle, rifle, rotaryCannon } from './firearms';
@@ -388,9 +388,17 @@ const RIFLE_DRILL: Drill = {
   fireSeconds: 0.55,
 };
 
-/** `army`: the one nation that fields them; without it every army has its own kit for the trade. */
-function soldier(o: Omit<Outfit, 'army'>, d: Drill, muzzle: P3, army?: Army): UnitModel {
-  const wears = (a: Army) => (k: Kit) => body(k, { ...o, army: a });
+const wears = (o: Omit<Outfit, 'army'>, army: Army) => (k: Kit) => body(k, { ...o, army });
+
+/** Every army has its own kit for the trade. */
+const soldiers = (o: Omit<Outfit, 'army'>, d: Drill, muzzle: P3): ByArmy =>
+  builtBy(bearing(d, muzzle), Object.fromEntries(ARMIES.map((a) => [a, wears(o, a)])) as Record<Army, UnitModel['build']>);
+
+/** Only `army` fields them. */
+const soldier = (o: Omit<Outfit, 'army'>, d: Drill, muzzle: P3, army: Army): UnitModel => ({ ...bearing(d, muzzle), build: wears(o, army) });
+
+/** How anybody on foot stands, moves and holds his weapon. */
+function bearing(d: Drill, muzzle: P3): Omit<UnitModel, 'build'> {
   return {
     scale: SOLDIER_SCALE,
     motion: 'foot',
@@ -410,14 +418,12 @@ function soldier(o: Omit<Outfit, 'army'>, d: Drill, muzzle: P3, army?: Army): Un
     radius: 1.15,
     look: { blotch: 0.13, panel: 0.4, panelStrength: 0, dust: 0.42 },
     skeleton: skeleton(d),
-    build: wears(army ?? 'usa'),
-    ...(army ? {} : { armies: Object.fromEntries(ARMIES.map((a) => [a, wears(a)])) as Record<Army, (k: Kit) => void> }),
   };
 }
 
-export const rifleman = soldier({ bulk: 1, helmet: 'combat', pack: 'assault', vest: 'carrier', weapon: rifle }, RIFLE_DRILL, [0.85, 1.42, 0.1]);
+export const rifleman = soldiers({ bulk: 1, helmet: 'combat', pack: 'assault', vest: 'carrier', weapon: rifle }, RIFLE_DRILL, [0.85, 1.42, 0.1]);
 
-export const rocketTrooper = soldier(
+export const rocketTrooper = soldiers(
   { bulk: 1, helmet: 'combat', pack: 'rockets', vest: 'carrier', weapon: launcher },
   {
     ...RIFLE_DRILL,
@@ -452,7 +458,7 @@ export const rocketTrooper = soldier(
   [0.74, 1.12, 0.17],
 );
 
-export const engineer = soldier({ bulk: 1, helmet: 'combat', pack: 'tools', vest: 'hivis', weapon: breachingBar }, { ...RIFLE_DRILL, loading: undefined, prone: undefined, view: { at: [0.26, -0.26, 0.16], turn: [-0.5, 0.45, 0] }, gripR: [0, 0, 0], gripL: [0.32, 0, 0], graspR: BAR_R, rest: { at: [0.2, 1.0, 0.18], turn: [-1.0, 0.35, 0] }, carry: { at: [0.2, 1.05, 0.18], turn: [-1.0, 0.4, 0] } }, [0.6, 1.2, 0]);
+export const engineer = soldiers({ bulk: 1, helmet: 'combat', pack: 'tools', vest: 'hivis', weapon: breachingBar }, { ...RIFLE_DRILL, loading: undefined, prone: undefined, view: { at: [0.26, -0.26, 0.16], turn: [-0.5, 0.45, 0] }, gripR: [0, 0, 0], gripL: [0.32, 0, 0], graspR: BAR_R, rest: { at: [0.2, 1.0, 0.18], turn: [-1.0, 0.35, 0] }, carry: { at: [0.2, 1.05, 0.18], turn: [-1.0, 0.4, 0] } }, [0.6, 1.2, 0]);
 
 export const jadeGuard: UnitModel = {
   ...soldier(

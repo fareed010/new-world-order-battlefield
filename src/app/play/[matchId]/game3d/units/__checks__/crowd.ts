@@ -62,7 +62,7 @@ export function checkCrowd(): void {
         if (foe) assert.ok(off < FOUND - 0.05, `${who} ${e.typeId}: drawn ${off.toFixed(2)} tiles from where a shot meets it: see MOST in room.ts`);
       });
     }
-    const { long, wide } = units.bodyOf('heavy_tank');
+    const { long, wide } = units.bodyOf(list[0]);
     let inside = 0;
     for (let a = 0; a < TANKS; a++) {
       const p = poses[a];

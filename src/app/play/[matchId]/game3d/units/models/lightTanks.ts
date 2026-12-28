@@ -1,10 +1,9 @@
 /** The light tank, as each army builds it. All five share footprint, gun position and hatch (`lightTank`). */
 
-import type { Army } from '../armies';
 import type { Kit, P3 } from '../kit';
 import { TANK_LOOK, VEHICLE_SCALE, bricks, cannon, collar, dome, kitbags, plan, plates, slats, tub, turretMarks, type HullPlan } from './armour';
 import { openHatch, roofWear } from './cabins';
-import type { UnitModel } from './model';
+import { builtBy } from './model';
 import { aerial, ammoBox, backpack, basket, beacon, cable, grille, hatch, jerryCan, machineGun, roll, runningGear, sight, smokeTubes, tools } from './parts';
 
 const EYE: P3 = [0.1, 2.56, 0.25];
@@ -439,25 +438,24 @@ function iran(k: Kit): void {
 
 // ---------------------------------------------------------------------------
 
-const armies: Readonly<Record<Army, (k: Kit) => void>> = { usa, united_kingdom: unitedKingdom, russia, china, iran };
-
-export const lightTank: UnitModel = {
-  scale: VEHICLE_SCALE,
-  motion: 'tracked',
-  turret: [RING, 1.38, 0],
-  trunnion: [0.65, GUN, 0],
-  elevation: [-10, 24],
-  lob: 0,
-  recoil: 0.3,
-  kick: 1.8,
-  muzzles: [[4.45, GUN, 0]],
-  eye: EYE,
-  boom: [1.8, 0.65],
-  stance: [2.0, 1.2],
-  swayY: 0.75,
-  radius: 4.2,
-  look: TANK_LOOK,
-  hull: [-3.15, 3.15, 1.55],
-  build: usa,
-  armies,
-};
+export const lightTank = builtBy(
+  {
+    scale: VEHICLE_SCALE,
+    motion: 'tracked',
+    turret: [RING, 1.38, 0],
+    trunnion: [0.65, GUN, 0],
+    elevation: [-10, 24],
+    lob: 0,
+    recoil: 0.3,
+    kick: 1.8,
+    muzzles: [[4.45, GUN, 0]],
+    eye: EYE,
+    boom: [1.8, 0.65],
+    stance: [2.0, 1.2],
+    swayY: 0.75,
+    radius: 4.2,
+    look: TANK_LOOK,
+    hull: [-3.15, 3.15, 1.55],
+  },
+  { usa, united_kingdom: unitedKingdom, russia, china, iran },
+);

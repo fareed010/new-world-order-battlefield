@@ -19,9 +19,9 @@ import { BASE_UNITS, type UnitDefinition } from '@/config/units';
 import { THEATRE_UNITS } from '@/config/theatre/forces';
 import type { DeathFx, Frame, ModuleContext, UnitPose, UnitVisuals, ViewState } from '../contract';
 import { lookTurn, pointOnUnit } from '../unitPoint';
-import { ARMIES } from './armies';
+import { ARMIES, armyOf } from './armies';
 import { Units } from './index';
-import { MODELS } from './models';
+import { MODELS, modelFor, shapesOf } from './models';
 import { noiseTexture } from './noise';
 
 const CENTRE = 64;
@@ -81,7 +81,7 @@ function lineup(only: string | null): Extra[] {
 
 /** One column per army: tanks behind, soldiers before them. */
 function armies(only: string | null, gap: number): Extra[] {
-  const own = Object.keys(MODELS).filter((t) => MODELS[t].armies && (!only || only.split(',').includes(t)));
+  const own = Object.keys(MODELS).filter((t) => shapesOf(t).length > 1 && (!only || only.split(',').includes(t)));
   const out: Extra[] = [];
   let z = 0;
   for (const types of [own.filter((t) => categories.get(t) === 'infantry'), ...own.filter((t) => categories.get(t) !== 'infantry').map((t) => [t])]) {
@@ -109,9 +109,9 @@ function formation(n: number): Extra[] {
 export function showcase(real: ModuleContext, name: string): UnitVisuals {
   const q = new URLSearchParams(window.location.search);
   const num = (key: string, or: number) => Number(q.get(key) ?? or);
-  const single = MODELS[name];
   const act = q.get('act') ?? (name === 'march' ? 'move' : 'idle');
   const nationParam = COUNTRY_IDS.findIndex((id) => id === q.get('nation'));
+  const single = modelFor(name, armyOf(COUNTRY_IDS[nationParam >= 0 ? nationParam : (homes.get(name) ?? COUNTRY_IDS.indexOf('iran'))]));
   const list: Extra[] = single && q.has('squad')
     ? Array.from({ length: num('squad', 6) }, (_, i) => ({ id: i + 1, typeId: name, x: (i % 3) * 0.02, z: 0, facing: 0, nation: nationParam >= 0 ? nationParam : COUNTRY_IDS.indexOf('iran') }))
     : single
@@ -220,7 +220,7 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
   const gaze = new Vector3();
   /** As the camera module sits in a unit. */
   const sit = ({ camera, view: out }: Frame) => {
-    const a = units.anchors(name);
+    const a = units.anchors(entities[0]);
     if (!a || !units.pose(1, seat)) return;
     const look = seat.yaw + MathUtils.degToRad(num('aim', 0));
     eyes.lookYaw = look;
@@ -265,13 +265,13 @@ export function showcase(real: ModuleContext, name: string): UnitVisuals {
     ready: units.ready.then(() => {
       for (const l of list) units.warm(l.typeId, COUNTRY_IDS[l.nation]);
     }),
-    anchors: (t) => units.anchors(t),
+    anchors: (u) => units.anchors(u),
     get aftermath() {
       return units.aftermath;
     },
     mourns: (d) => units.mourns(d),
     pose: (id, out) => units.pose(id, out),
-    sizeOf: (t) => units.sizeOf(t),
+    sizeOf: (u) => units.sizeOf(u),
     update(frame) {
       owed += frame.dt * TICKS_PER_SECOND;
       while (owed >= 1) {

@@ -10,7 +10,7 @@ import { SUPPORT_POWERS } from '@/config/supportPowers';
 import type { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { STRIKE_WARNING_S, flightS } from '../shotPath';
 import type { WarheadId } from '@/config/units';
-import type { CompleteFx, DeathFx, Frame, IncomeFx, Marker, Module3D, ModuleContext, ModuleFactory, ShotFx, UnitPose } from '../contract';
+import type { CompleteFx, DeathFx, Frame, IncomeFx, Marker, Module3D, ModuleContext, ModuleFactory, OwnedUnit, ShotFx, UnitPose } from '../contract';
 import { AbilityFx } from './abilities';
 import { playAftermath } from './aftermath';
 import { Atmosphere } from './atmosphere';
@@ -172,8 +172,7 @@ class BattleFx implements Module3D {
     this.bore.set(0, 0, 0);
     this.barrels = 1;
     if ((this.walled = !!structures?.muzzle(s.shooterId, out))) return;
-    const e = this.shooterType;
-    const a = e ? units?.anchors(e) : undefined;
+    const a = this.shooter && units?.anchors(this.shooter);
     const p = this.pose;
     if (a && a.muzzles.length > 0 && units!.pose(s.shooterId, p)) {
       this.barrels = a.muzzles.length;
@@ -190,7 +189,7 @@ class BattleFx implements Module3D {
   /** The shot meets a unit: its pieces come from the units module, in its own paint. */
   private onUnit = false;
   private surface: Surface = 'earth';
-  private shooterType: string | null = null;
+  private shooter: OwnedUnit | undefined;
 
   /** Where it strikes, into `to`: the target's body, or the near wall of a building. */
   private mark(frame: Frame, s: ShotFx): void {
@@ -227,7 +226,7 @@ class BattleFx implements Module3D {
   private shot(frame: Frame, s: ShotFx): void {
     const sight = frame.shotSight(s);
     if (sight === 0) return;
-    this.shooterType = frame.sim.getEntity(s.shooterId)?.typeId ?? null;
+    this.shooter = frame.sim.getEntity(s.shooterId);
     this.gun(s);
     this.mark(frame, s);
     this.fire(s.warhead, s.damage, (sight & 1) !== 0, (sight & 2) !== 0);

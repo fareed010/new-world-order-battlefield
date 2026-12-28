@@ -12,7 +12,7 @@ import type { EntityId, PlayerId } from '@/shared/types';
 import type { UnitMotion } from '../game3d/contract';
 import { HANDLING } from '../game3d/handling';
 import { flightS } from '../game3d/shotPath';
-import { drawnAt, type DrawnPlace, type DrawsUnits } from './drawnAt';
+import { drawnAt, type DrawnPlace, type DrawsUnits, type OwnedUnit } from './drawnAt';
 import { Gunnery } from './gunnery';
 
 const TAU = Math.PI * 2;
@@ -95,15 +95,15 @@ export interface PilotEyes extends DrawsUnits {
   readonly look: Readonly<Vec3>;
   groundAhead(): number | null;
   heightAt(x: number, z: number): number;
-  unitSize(typeId: string): { radius: number; height: number } | null;
+  unitSize(unit: OwnedUnit): { radius: number; height: number } | null;
   roofOf(typeId: string): number;
   /** A house of the country, not rock, stands on the closed ground at a point. */
   houseAt(x: number, z: number): boolean;
   /** The gun turns without the body. */
-  hasTurret(typeId: string): boolean;
+  hasTurret(unit: OwnedUnit): boolean;
   /** Its rider sits in a cabin that does not turn with him. */
-  cabinOf(typeId: string): boolean;
-  motionOf(typeId: string): UnitMotion;
+  cabinOf(unit: OwnedUnit): boolean;
+  motionOf(unit: OwnedUnit): UnitMotion;
 }
 
 export interface PilotHost {
@@ -279,7 +279,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
   /** Out of a cabin the first look goes over the bow, not into the wall behind the seat. */
   lookOut(): void {
     const { unit, drive } = this;
-    if (this.mode === 'first' && unit && this.eyes.cabinOf(unit.typeId) && Math.abs(turnBetween(drive.yaw, this.lookYaw)) > CABIN_LOOK) this.lookYaw = drive.yaw;
+    if (this.mode === 'first' && unit && this.eyes.cabinOf(unit) && Math.abs(turnBetween(drive.yaw, this.lookYaw)) > CABIN_LOOK) this.lookYaw = drive.yaw;
   }
 
   /** Turn the look by an angle (radians, right and up positive). */
@@ -393,7 +393,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
 
   /** What has a turret, and every ship, stays as it is parked. */
   private keepsHull(u: Entity): boolean {
-    return u.naval || this.eyes.hasTurret(u.typeId);
+    return u.naval || this.eyes.hasTurret(u);
   }
 
   /** The unit's weapon as it fires in the player's hands. */
@@ -587,7 +587,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
   private pullAway(x: number, z: number, dt: number, u: Entity): void {
     const perTile = this.host.sim.config.tickRateHz / SUBTILES_PER_TILE;
     const v = Math.hypot(this.next.x - this.prev.x, this.next.y - this.prev.y) * perTile;
-    const left = Math.exp(-dt / HANDLING[this.eyes.motionOf(u.typeId)].gather);
+    const left = Math.exp(-dt / HANDLING[this.eyes.motionOf(u)].gather);
     const missing = Math.max(0, v - this.gathered) * left;
     this.gathered = v - missing;
     const keep = Math.exp(-dt / LATE_TAU_S);
@@ -609,7 +609,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
   /** How far the hull turns this frame towards a course `off` radians away: a critically damped swing, so it starts and ends softly. */
   private swing(off: number, dt: number, u: Entity): number {
     if (dt <= 0) return 0;
-    const { swing, swingMax } = HANDLING[this.eyes.motionOf(u.typeId)];
+    const { swing, swingMax } = HANDLING[this.eyes.motionOf(u)];
     const w = 2 / swing;
     const reach = clamp(off, -swingMax * swing, swingMax * swing);
     const keep = Math.exp(-w * dt);
@@ -718,7 +718,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
       const at = drawnAt(this.eyes, e, 1, this.drawn);
       out.x = at.x;
       out.z = at.y;
-      up = at.up + (e.layer === 'air' ? BELLY_UP : (this.eyes.unitSize(e.typeId)?.height ?? 0.4) * 0.55);
+      up = at.up + (e.layer === 'air' ? BELLY_UP : (this.eyes.unitSize(e)?.height ?? 0.4) * 0.55);
     }
     out.y = this.eyes.heightAt(out.x, out.z) + up;
   }
@@ -739,7 +739,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
       return meetsBox(eye, look, x0, y0, z0, x0 + e.tileW, y0 + 0.2 + this.eyes.roofOf(e.typeId), z0 + e.tileH);
     }
     const miss = Math.hypot(eye.x + look.x * along - c.x, eye.y + look.y * along - c.y, eye.z + look.z * along - c.z);
-    const size = this.eyes.unitSize(e.typeId);
+    const size = this.eyes.unitSize(e);
     const body = Math.max(0.16, (size?.radius ?? 0.4) * 0.75);
     return miss <= body + along * AIM_HELP ? along : null;
   }

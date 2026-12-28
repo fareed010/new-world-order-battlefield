@@ -15,6 +15,7 @@ import type { Entity, PowerEvent, PowerZone, SimState, Simulation } from '@/engi
 import type { EntityId, PlayerId } from '@/shared/types';
 import type { FogMemory, RememberedStructure } from '../game/fogMemory';
 import type { Camera } from '../game/iso';
+import type { OwnedUnit } from '../game/drawnAt';
 import type { Relation } from '../game/relations';
 import type {
   CompleteFx,
@@ -30,7 +31,7 @@ import type {
 } from '../game/renderer';
 
 export type { CompleteFx, DeathFx, IncomeFx, Marker, OrderHover, PlacementGhost, PowerGhost, ShotFx, StrikeFx, ToolHover };
-export type { RememberedStructure, Relation };
+export type { OwnedUnit, RememberedStructure, Relation };
 
 // ---------------------------------------------------------------------------
 // Views and camera
@@ -229,7 +230,7 @@ export interface Terrain extends Module3D {
 
 export type UnitMotion = 'tracked' | 'wheeled' | 'foot' | 'walker' | 'helicopter' | 'jet' | 'ship' | 'hover';
 
-/** Fixed facts about one unit type's model, in its local space (+X forward, Y up, origin on the ground). */
+/** Fixed facts about one model: a unit type as one nation has it, in its local space (+X forward, Y up, origin on the ground). */
 export interface UnitAnchors {
   readonly muzzles: readonly Readonly<Vector3>[];
   /** First-person eye: hatch, cockpit, bridge or helmet. */
@@ -282,15 +283,15 @@ export interface UnitVisuals extends Module3D {
   readonly aftermath?: readonly Readonly<Aftermath>[];
   /** Whether this module shows the end of the unit that died there, so nobody else needs to. */
   mourns?(death: DeathFx): boolean;
-  anchors(typeId: string): UnitAnchors | undefined;
+  anchors(unit: OwnedUnit): UnitAnchors | undefined;
   /** Pose drawn this frame, written to `out`; false when the unit is not drawn. */
   pose(id: EntityId, out: UnitPose): boolean;
-  /** Life-size bounding radius and height of a type's model in tiles; times `growOf` for picking and rings on the ground. */
-  sizeOf(typeId: string): { readonly radius: number; readonly height: number } | undefined;
-  /** Times life size the type is drawn this frame: more than 1 from a height (drawnScale.ts). */
-  growOf?(typeId: string): number;
-  /** Half the length and width of a type's hull, and how far its middle lies before the unit's, in tiles. */
-  bodyOf?(typeId: string): { readonly long: number; readonly wide: number; readonly ahead: number };
+  /** Life-size bounding radius and height of a unit's model in tiles; times `growOf` for picking and rings on the ground. */
+  sizeOf(unit: OwnedUnit): { readonly radius: number; readonly height: number } | undefined;
+  /** Times life size it is drawn this frame: more than 1 from a height (drawnScale.ts). */
+  growOf?(unit: OwnedUnit): number;
+  /** Half the length and width of a unit's hull, and how far its middle lies before the unit's, in tiles. */
+  bodyOf?(unit: OwnedUnit): { readonly long: number; readonly wide: number; readonly ahead: number };
 }
 
 /** Where a building shows a unit on its way out of it. */

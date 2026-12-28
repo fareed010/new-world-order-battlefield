@@ -6,7 +6,7 @@ import { PerspectiveCamera, Texture, Triangle, Vector3, type BufferAttribute, ty
 import { Terrain as Tile } from '@/engine';
 import { getMapDefinition } from '@/config/maps';
 import { loadMapDefinition } from '@/engine/map';
-import type { Frame, ModuleContext } from '../../contract';
+import type { Frame, ModuleContext, OwnedUnit } from '../../contract';
 import { climateOf } from '../../terrain/climate';
 import { buildCover } from '../../terrain/cover';
 import { Furniture } from '../../terrain/furniture';
@@ -139,7 +139,7 @@ for (const id of ['gbr', 'irn', 'jpn'] as const) {
     const units = {
       pose: (id: number, out: { x: number }) => !!Object.assign(out, { yaw: 0, pitch: 0, roll: 0, turretYaw: 0, barrelPitch: 0 }, { x: poseOf(id).x, z: poseOf(id).z, y: heightAt(poseOf(id).x) }),
       anchors: () => anchors,
-      sizeOf: (typeId: string) => (side === 'own' && typeId === 'truck' ? { radius: 0.8, height: 2 * roof } : size),
+      sizeOf: ({ typeId }: OwnedUnit) => (side === 'own' && typeId === 'truck' ? { radius: 0.8, height: 2 * roof } : size),
     };
     const rig = create({ terrain: { waterLevel: -100, heightAt }, modules: { units } } as unknown as ModuleContext);
     const camera = new PerspectiveCamera(50, 16 / 9);

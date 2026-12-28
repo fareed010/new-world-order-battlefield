@@ -74,7 +74,7 @@ export class UnitMarks {
         continue;
       }
       count++;
-      const height = eyes.unitSize(e.typeId)?.height ?? 0.5;
+      const height = eyes.unitSize(e)?.height ?? 0.5;
       const want = this.covered(x, eyes.heightAt(x, z) + base + height * 0.8, z) ? 0 : 1;
       const was = this.shown.get(e.id) ?? 0;
       const a = want > was ? Math.min(want, was + step) : Math.max(want, was - step);

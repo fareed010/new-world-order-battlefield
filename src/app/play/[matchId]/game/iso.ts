@@ -21,7 +21,7 @@
  */
 
 import { TILE_H, TILE_W, commandPitch, worldToGrid } from '../game3d/commandCamera';
-import type { DrawsUnits } from './drawnAt';
+import type { DrawsUnits, OwnedUnit } from './drawnAt';
 
 export { PX_PER_TILE, TILE_H, TILE_W, commandDistance, commandPitch, worldToGrid } from '../game3d/commandCamera';
 
@@ -45,8 +45,8 @@ export interface GroundProjection extends DrawsUnits {
   toGrid(sx: number, sy: number): Point;
   /** Screen px that one tile, facing the camera, covers at this ground point. */
   pxPerTile(tx: number, ty: number): number;
-  /** Bounding radius and height in tiles of a unit type's model; null = unknown. */
-  unitSize(typeId: string): { radius: number; height: number } | null;
+  /** Bounding radius and height in tiles of a unit's model; null = unknown. */
+  unitSize(unit: OwnedUnit): { radius: number; height: number } | null;
   /** Roof height in tiles of a structure type. */
   roofOf(typeId: string): number;
   /** Tiles once round the Earth, while a map of all of it is seen from orbit; else 0. */

@@ -1,10 +1,9 @@
 /** The main battle tank, as each army builds it. All five share footprint, gun position and hatch (`heavyTank`). */
 
-import type { Army } from '../armies';
 import type { Kit, P3 } from '../kit';
 import { TANK_LOOK, VEHICLE_SCALE, bricks, cannon, collar, dome, kitbags, plan, plates, roofGun, slats, tub, turretMarks, type HullPlan } from './armour';
 import { openHatch, roofWear } from './cabins';
-import type { UnitModel } from './model';
+import { builtBy } from './model';
 import { aerial, ammoBox, backpack, basket, beacon, cable, grille, hatch, jerryCan, machineGun, roll, runningGear, sight, smokeTubes, tools } from './parts';
 
 const EYE: P3 = [0.55, 2.8, 0.3];
@@ -548,25 +547,24 @@ function canopy(k: Kit, roof: number): void {
 
 // ---------------------------------------------------------------------------
 
-const armies: Readonly<Record<Army, (k: Kit) => void>> = { usa, united_kingdom: unitedKingdom, russia, china, iran };
-
-export const heavyTank: UnitModel = {
-  scale: VEHICLE_SCALE,
-  motion: 'tracked',
-  turret: [RING, 1.44, 0],
-  trunnion: [1.35, GUN, 0],
-  elevation: [-9, 20],
-  lob: 0,
-  recoil: 0.36,
-  kick: 1.6,
-  muzzles: [[6.35, GUN, 0]],
-  eye: EYE,
-  boom: [2.1, 0.75],
-  stance: [2.5, 1.4],
-  swayY: 0.8,
-  radius: 5.4,
-  look: TANK_LOOK,
-  hull: [-3.85, 3.85, 1.855],
-  build: usa,
-  armies,
-};
+export const heavyTank = builtBy(
+  {
+    scale: VEHICLE_SCALE,
+    motion: 'tracked',
+    turret: [RING, 1.44, 0],
+    trunnion: [1.35, GUN, 0],
+    elevation: [-9, 20],
+    lob: 0,
+    recoil: 0.36,
+    kick: 1.6,
+    muzzles: [[6.35, GUN, 0]],
+    eye: EYE,
+    boom: [2.1, 0.75],
+    stance: [2.5, 1.4],
+    swayY: 0.8,
+    radius: 5.4,
+    look: TANK_LOOK,
+    hull: [-3.85, 3.85, 1.855],
+  },
+  { usa, united_kingdom: unitedKingdom, russia, china, iran },
+);

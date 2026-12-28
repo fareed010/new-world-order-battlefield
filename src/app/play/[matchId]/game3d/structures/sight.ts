@@ -1,7 +1,7 @@
 /** Smoke of buildings stands aside where a unit is behind it: the player must be able to see what he fights with. */
 
 import { Vector2, Vector3, Vector4 } from 'three';
-import type { Frame, UnitPose } from '../contract';
+import type { Frame, UnitPose, UnitVisuals } from '../contract';
 
 /** Units looked after at once. */
 const MOST_UNITS = 96;
@@ -30,10 +30,7 @@ export function gap(ax: number, ay: number, az: number, bx: number, by: number, 
 /** Room kept clear round a rider's eye, and round his line of sight at the eye and at the end of it, in tiles. */
 const CLEAR = { eye: 0.3, from: 0.14, to: 0.26 } as const;
 
-interface UnitQueries {
-  pose(id: number, out: UnitPose): boolean;
-  sizeOf(typeId: string): { readonly radius: number; readonly height: number } | undefined;
-}
+type UnitQueries = Pick<UnitVisuals, 'pose' | 'sizeOf'>;
 
 /**
  * Scaffolds, cranes and crew stand aside near the eye of somebody riding a unit, and between it and the unit. In view
@@ -51,8 +48,8 @@ export class Parting {
     this.room.set(0, 0);
     if ((view.mode !== 'third' && view.mode !== 'first') || view.followId === null) return;
     this.room.set(CLEAR.eye, 0);
-    const typeId = sim.getEntity(view.followId)?.typeId;
-    const size = typeId === undefined ? undefined : units?.sizeOf(typeId);
+    const unit = sim.getEntity(view.followId);
+    const size = unit && units?.sizeOf(unit);
     if (view.mode === 'first' || !size || !units!.pose(view.followId, this.pose)) return;
     const { x, y, z } = this.pose;
     this.at.set(x, y + size.height * 0.55, z).applyMatrix4(camera.matrixWorldInverse);

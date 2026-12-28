@@ -193,8 +193,8 @@ export function installFight(seed: number): void {
         const at = battle.toScreen(e.x / S, e.y / S);
         if (at.x > 0 && at.y > 0 && at.x < W && at.y < H) framed++;
         const kind = sim.getUnitDef(e)?.category === 'infantry' ? 'foot' : 'machine';
-        const size = battle.unitSize(e.typeId);
-        const life = world.modules.units?.sizeOf(e.typeId);
+        const size = battle.unitSize(e);
+        const life = world.modules.units?.sizeOf(e);
         if (!size || !life) continue;
         const h = held.get(e.id);
         // What the eye sees: the model as drawn, from its feet to its top.

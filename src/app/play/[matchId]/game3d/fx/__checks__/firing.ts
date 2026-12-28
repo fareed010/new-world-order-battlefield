@@ -8,7 +8,7 @@ import { lookOf } from '../rounds';
 import type { UnitAnchors, UnitPose } from '../../contract';
 import { Kit } from '../../structures/kit';
 import { missileEmplacement } from '../../structures/modelsField';
-import { MODELS } from '../../units/models';
+import { MODELS, modelFor, modelOf, shapesOf } from '../../units/models';
 import { pointOnUnit } from '../../unitPoint';
 
 /** Farthest a flash may sit from the mouth of its barrel, in tiles: a big gun's flash is 0.75 long. */
@@ -20,7 +20,8 @@ const truth = new Vector3();
 const level = new Vector3();
 let worst = 0;
 let worstLevel = 0;
-for (const [id, m] of Object.entries(MODELS)) {
+for (const id of Object.keys(MODELS).flatMap(shapesOf)) {
+  const m = modelOf(id);
   if (!m.muzzles.length || m.eyeOn === 'head') continue;
   const v = (p: readonly [number, number, number]) => new Vector3(...p).multiplyScalar(m.scale);
   const a = { muzzles: m.muzzles.map(v), hasTurret: m.turret !== null, eyeOn: 'turret', turretPivot: v(m.turret ?? [0, m.trunnion[1], 0]) } as unknown as UnitAnchors;
@@ -93,7 +94,7 @@ console.log(`firing check passed (flash at most ${worst.toFixed(2)} tiles off th
 
 // Near the ground a helicopter's missile in flight is the one that hung under its wing; from above it is as large as reads from there.
 {
-  const HANGING = 1.6 * MODELS.attack_helicopter.scale;
+  const HANGING = 1.6 * modelFor('attack_helicopter', 'usa')!.scale;
   const look = lookOf('ap_rocket', 35, 1);
   assert.ok(look.kind === 'missile');
   const long = (above: number): number => {

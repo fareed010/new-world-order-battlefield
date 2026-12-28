@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { PerspectiveCamera, Vector3 } from 'three';
-import type { Frame } from '../../contract';
+import type { Frame, OwnedUnit } from '../../contract';
 import { Parting } from '../sight';
 
 const SIZE = { rifleman: { radius: 0.16, height: 0.42 }, tank: { radius: 0.55, height: 0.5 } } as const;
@@ -10,7 +10,7 @@ const parting = new Parting();
 const camera = new PerspectiveCamera();
 const unit = new Vector3();
 let type: keyof typeof SIZE = 'rifleman';
-const units = { pose: (_: number, out: object) => !!Object.assign(out, { x: unit.x, y: unit.y, z: unit.z }), sizeOf: (id: string) => SIZE[id as keyof typeof SIZE] };
+const units = { pose: (_: number, out: object) => !!Object.assign(out, { x: unit.x, y: unit.y, z: unit.z }), sizeOf: ({ typeId }: OwnedUnit) => SIZE[typeId as keyof typeof SIZE] };
 const view = { mode: 'third', followId: 1 as number | null };
 const frame = { view, camera, sim: { getEntity: () => ({ typeId: type }) } } as unknown as Frame;
 

@@ -286,7 +286,7 @@ class Rig implements CameraRig {
     const { view, sim, dt } = frame;
     const p = this.pose;
     const unit = sim.getEntity(view.followId!);
-    const anchors = this.ctx.modules.units!.anchors(unit?.typeId ?? '');
+    const anchors = unit && this.ctx.modules.units!.anchors(unit);
     const handling = HANDLING[anchors?.motion ?? 'tracked'];
     const cosP = Math.cos(view.lookPitch);
     this.dir.set(Math.cos(view.lookYaw) * cosP, Math.sin(view.lookPitch), Math.sin(view.lookYaw) * cosP);
@@ -330,7 +330,7 @@ class Rig implements CameraRig {
     const level = Math.min(view.lookPitch, 0);
     this.back.set(Math.cos(view.lookYaw) * Math.cos(level), Math.sin(level), Math.sin(view.lookYaw) * Math.cos(level));
     const free = boomReach(this.pivot, this.back, boom, this.blocks, this.blockCount, this.floorAt, undefined, this.solidAt);
-    const roof = p.y + (unit ? (this.ctx.modules.units!.sizeOf(unit.typeId)?.height ?? ROOF) : ROOF);
+    const roof = p.y + (unit ? (this.ctx.modules.units!.sizeOf(unit)?.height ?? ROOF) : ROOF);
     const open = this.downhill(Math.min(free, reachPastHulls(this.pivot, this.back, boom, this.hulls, this.hullCount)), view.lookPitch, roof);
     // In at once when a wall is in the way, quickly for a passing unit, and out again gently.
     if (snap || this.reach === 0) this.reach = open;
@@ -505,7 +505,7 @@ class Rig implements CameraRig {
     for (const e of frame.units) {
       if (e.id === frame.view.followId || (over && frame.relationOf(e.ownerId) !== 'enemy')) continue;
       if (Math.abs(e.x / SUBTILES_PER_TILE - at.x) > room + 1.5 || Math.abs(e.y / SUBTILES_PER_TILE - at.z) > room + 1.5) continue;
-      const size = units.sizeOf(e.typeId);
+      const size = units.sizeOf(e);
       if (!size || !units.pose(e.id, p)) continue;
       const h = (this.hulls[this.hullCount++] ??= { x: 0, z: 0, c: 1, s: 0, long: 0, wide: 0, base: 0, top: 0 });
       [h.x, h.z, h.c, h.s] = [p.x, p.z, Math.cos(p.yaw), Math.sin(p.yaw)];

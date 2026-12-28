@@ -100,7 +100,7 @@ export class Movers {
       }
       let m = this.movers.get(e.id);
       if (!m) {
-        m = { build: this.buildOf(frame, e), hull: units?.bodyOf?.(e.typeId) ?? PLAIN, x: p.x, y: p.y, z: p.z, yaw: p.yaw, speed: 0, markX: p.x, markZ: p.z, driven: 0, owed: 0, seenAt: now };
+        m = { build: this.buildOf(frame, e), hull: units?.bodyOf?.(e) ?? PLAIN, x: p.x, y: p.y, z: p.z, yaw: p.yaw, speed: 0, markX: p.x, markZ: p.z, driven: 0, owed: 0, seenAt: now };
         this.movers.set(e.id, m);
       }
       const run = Math.hypot(p.x - m.x, p.z - m.z);

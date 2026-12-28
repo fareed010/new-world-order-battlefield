@@ -835,7 +835,7 @@ export function unitOnScreen(cam: Camera, e: Readonly<Entity>, tx: number, ty: n
   else drawn.up = air ? AIR_UP : 0;
   const ground = gridToScreen(cam, tx, ty);
   if (!view) return { ground, body: { x: ground.x, y: ground.y - (air ? AIR_OFFSET * cam.zoom : 0) }, box: unitScreenBox(e, ground.x, ground.y, cam.zoom) };
-  const { radius, height } = view.unitSize(e.typeId) ?? UNKNOWN_SIZE;
+  const { radius, height } = view.unitSize(e) ?? UNKNOWN_SIZE;
   const px = view.pxPerTile(tx, ty);
   const base = air ? view.toScreen(tx, ty, drawn.up) : ground;
   const pitch = commandPitch(cam.zoom);

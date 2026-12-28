@@ -46,7 +46,7 @@ export function checkFleet(): void {
       }
       poses.forEach((p, i) => assert.ok(units.pose(i + 1, p)));
       let deepest = -Infinity;
-      for (let a = 1; a < poses.length; a++) for (let b = 0; b < a; b++) deepest = Math.max(deepest, depth(poses[a], units.bodyOf(SHIPS[a]), poses[b], units.bodyOf(SHIPS[b])));
+      for (let a = 1; a < poses.length; a++) for (let b = 0; b < a; b++) deepest = Math.max(deepest, depth(poses[a], units.bodyOf(list[a]), poses[b], units.bodyOf(list[b])));
       said.push(`${foe ? 'enemy' : 'own'} ${mode} ${deepest.toFixed(2)}`);
       if (mode === 'command') assert.ok(deepest < BRUSH, `${foe ? 'enemy' : 'own'} ships lie ${deepest.toFixed(2)} tiles inside each other: see fleetRoom in room.ts`);
       else if (foe)
@@ -89,7 +89,7 @@ function checkQuay(): void {
       };
       run(SETTLED_S, () => {});
       const wall: UnitPose = { ...at, x: 18.5, z: 16.5, yaw: 0, scale: 1 };
-      const deep = depth(at, units.bodyOf(typeId), wall, { long: 1.5, wide: 1.5, ahead: 0 });
+      const deep = depth(at, units.bodyOf(ship), wall, { long: 1.5, wide: 1.5, ahead: 0 });
       assert.ok(deep < BRUSH, `a ${typeId} with heading ${heading} lies ${deep.toFixed(2)} tiles inside the yard it stopped at`);
       assert.ok(Math.abs(at.z - 16.5) < 0.05, `a ${typeId} is pushed along the wall, by ${(at.z - 16.5).toFixed(2)}`);
       // Away from the yard, at a tile a second.

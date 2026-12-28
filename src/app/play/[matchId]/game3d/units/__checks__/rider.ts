@@ -8,7 +8,7 @@ import { PerspectiveCamera, type Vector3 } from 'three';
 import { SUBTILES_PER_TILE as S, type Entity } from '@/engine';
 import type { Frame, ModuleContext, UnitPose } from '../../contract';
 import { Units } from '../index';
-import { MODELS } from '../models';
+import { modelFor } from '../models';
 
 const DT = 1 / 30;
 const FRIENDS = 7;
@@ -19,7 +19,8 @@ const OPEN_SKY = { far: 1.5, off: 0.7 } as const;
 export function checkRider(): void {
   (globalThis as { Worker?: unknown }).Worker ??= class { postMessage(): void {} terminate(): void {} };
   for (const typeId of ['attack_helicopter', 'talon_vtol', 'heavy_tank', 'harvester', 'raijin_walker', 'rifleman']) {
-    const air = MODELS[typeId].motion === 'helicopter' || MODELS[typeId].motion === 'jet';
+    const motion = modelFor(typeId, 'usa')?.motion;
+    const air = motion === 'helicopter' || motion === 'jet';
     const terrain = { heightAt: () => 0, normalAt: (_x: number, _z: number, out: Vector3) => out.set(0, 1, 0), waterLevel: -1 };
     const camera = new PerspectiveCamera();
     camera.position.set(16, 2, 16);
@@ -47,7 +48,7 @@ export function checkRider(): void {
     };
     run(6);
     const me = pose(1);
-    const { long, wide } = units.bodyOf(typeId);
+    const { long, wide } = units.bodyOf(friends[0]);
     for (let id = 2; id <= FRIENDS + 1; id++) {
       const p = pose(id);
       const [dx, dz] = [p.x - me.x, p.z - me.z];

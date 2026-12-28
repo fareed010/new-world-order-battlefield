@@ -6,15 +6,15 @@
 import type { Army } from '../armies';
 import type { Kit, P3 } from '../kit';
 import { bricks, kitbags, slats } from './armour';
-import type { UnitModel } from './model';
+import { builtBy, type ByArmy, type UnitModel } from './model';
 import { roll } from './parts';
 
 type Fittings = Readonly<Record<Army, (k: Kit) => void>>;
 
 /** The machine with every army's own fittings on it. */
-export function fitted(base: UnitModel, fittings: Fittings): UnitModel {
-  const armies = Object.fromEntries(Object.entries(fittings).map(([army, fit]) => [army, (k: Kit) => (base.build(k), fit(k))]));
-  return { ...base, armies: armies as Record<Army, UnitModel['build']> };
+export function fitted(base: UnitModel, fittings: Fittings): ByArmy {
+  const builds = Object.fromEntries(Object.entries(fittings).map(([army, fit]) => [army, (k: Kit) => (base.build(k), fit(k))]));
+  return builtBy(base, builds as Record<Army, UnitModel['build']>);
 }
 
 /** Bent tubes over a load, with canvas over the hindmost of them. */

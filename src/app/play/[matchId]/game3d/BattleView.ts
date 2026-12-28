@@ -5,7 +5,7 @@
 
 import { Vector3 } from 'three';
 import type { EntityId } from '@/shared/types';
-import type { DrawnPlace } from '../game/drawnAt';
+import type { DrawnPlace, OwnedUnit } from '../game/drawnAt';
 import type { GroundProjection, Point } from '../game/iso';
 import { commandDistance } from './commandCamera';
 import type { DriveState, EarthSeat, MapState, Quality, RayHit, UnitMotion, UnitPose, ViewState } from './contract';
@@ -181,11 +181,11 @@ export class BattleView implements GroundProjection {
     return true;
   }
 
-  unitSize(typeId: string): { radius: number; height: number } | null {
+  unitSize(unit: OwnedUnit): { radius: number; height: number } | null {
     const { units } = this.world.modules;
-    const life = units?.sizeOf(typeId);
+    const life = units?.sizeOf(unit);
     if (!life) return null;
-    const grown = units?.growOf?.(typeId) ?? 1;
+    const grown = units?.growOf?.(unit) ?? 1;
     this.size.radius = life.radius * grown;
     this.size.height = life.height * grown;
     return this.size;
@@ -199,17 +199,17 @@ export class BattleView implements GroundProjection {
     return this.world.terrain.houseAt?.(x, z) ?? false;
   }
 
-  hasTurret(typeId: string): boolean {
-    return this.world.modules.units?.anchors(typeId)?.hasTurret ?? false;
+  hasTurret(unit: OwnedUnit): boolean {
+    return this.world.modules.units?.anchors(unit)?.hasTurret ?? false;
   }
 
   /** Its rider sits in a cabin that does not turn with him: behind him there is a wall. */
-  cabinOf(typeId: string): boolean {
-    return this.world.modules.units?.anchors(typeId)?.eyeOn === 'hull';
+  cabinOf(unit: OwnedUnit): boolean {
+    return this.world.modules.units?.anchors(unit)?.eyeOn === 'hull';
   }
 
-  motionOf(typeId: string): UnitMotion {
-    return this.world.modules.units?.anchors(typeId)?.motion ?? 'tracked';
+  motionOf(unit: OwnedUnit): UnitMotion {
+    return this.world.modules.units?.anchors(unit)?.motion ?? 'tracked';
   }
 
   // Aiming -------------------------------------------------------------------

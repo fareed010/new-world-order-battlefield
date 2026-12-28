@@ -17,6 +17,9 @@ export interface DrawnPlace {
   up: number;
 }
 
+/** Whose unit it is decides which machine stands for its type, and so its size, muzzle, eye and motion: a type alone does not say. */
+export type OwnedUnit = Readonly<Pick<Entity, 'typeId' | 'ownerId'>>;
+
 /** A view that knows where it drew its units; false = it did not draw this one. */
 export interface DrawsUnits {
   unitAt?(id: EntityId, out: DrawnPlace): boolean;
