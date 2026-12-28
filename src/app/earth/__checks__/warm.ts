@@ -46,6 +46,8 @@ async function main(): Promise<void> {
   const { warmBattle } = await import('../warm');
   const { takeSurvey } = await import('@/app/play/[matchId]/game3d/terrain/ahead');
   const { surveyJob } = await import('@/app/play/[matchId]/game3d/terrain/job');
+  // Its code is there, as in a menu that has been open for a moment: how long that takes is not what this looks at.
+  await import('@/app/play/[matchId]/game3d/terrain');
   type Land = 'gulf' | 'gbr';
   /** The battle asks for its ground; true = the menu's survey is there for it. */
   const battleGetsIt = async (id: Land) => {
