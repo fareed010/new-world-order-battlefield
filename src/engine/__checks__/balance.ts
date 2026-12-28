@@ -52,7 +52,7 @@ function play(duel: Duel): Result {
     tickRateHz: TICK_RATE_HZ,
     inputDelayTicks: 1,
     mapId: duel.mapId,
-    players: duel.countries.map((countryId, i) => ({ id: `n-${i}`, name: `N${i}`, slot: duel.swapped ? 1 - i : i, countryId })),
+    players: duel.countries.map((countryId, i) => ({ id: `n-${i}`, name: `N${i}`, slot: duel.swapped ? 1 - i : i, countryId, control: 'ai' as const })),
     mapEvents: true,
     ...NEW_BATTLE,
   };

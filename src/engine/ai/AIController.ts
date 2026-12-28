@@ -61,6 +61,15 @@ import {
   AI_REPROPOSE_GAP_TICKS,
   AI_RETARGET_INTERVAL_THINKS,
   AI_ARMY_UNIT_PRICE,
+  AI_BREAK_OFF_PCT,
+  AI_BUILDING_STRENGTH,
+  AI_CROWD,
+  AI_FINISH_WEAK_TICK,
+  AI_LEADER_PCT,
+  AI_SIEGE_TILES,
+  AI_SIEGE_UNITS,
+  AI_SPARE_PCT,
+  AI_TURN_TICKS,
   AI_UNITS_PER_AIR_GUARD,
   type AIDifficulty,
   type DifficultyProfile,
@@ -1079,7 +1088,10 @@ export class AIController {
     return this.sim.state.players.some((p) => !p.defeated && p.id !== me.id && humans.has(p.id) && this.sim.isHostile(me.id, p.id));
   }
 
-  /** A gathering point a few tiles from the base anchor (the yard's centre) toward the nearest enemy. */
+  /**
+   * A gathering point a few tiles from the base anchor (the yard's centre) toward the nearest enemy. With three sides or more it is
+   * the base itself: the armies of two neighbours gathered in sight of one another and were both gone by minute 4.
+   */
   private stagingPoint(me: PlayerState, anchor: TilePos): TilePos {
     const st = this.sim.state;
     const yx = anchor.x;
@@ -1089,9 +1101,10 @@ export class AIController {
     const dx = enemy.x - yx;
     const dy = enemy.y - yy;
     const len = Math.max(1, Math.abs(dx) + Math.abs(dy));
+    const ahead = this.manySided(me) ? 0 : 7;
     const want = {
-      x: Math.min(st.width - 1, Math.max(0, yx + Math.trunc((dx * 7) / len))),
-      y: Math.min(st.height - 1, Math.max(0, yy + Math.trunc((dy * 7) / len))),
+      x: Math.min(st.width - 1, Math.max(0, yx + Math.trunc((dx * ahead) / len))),
+      y: Math.min(st.height - 1, Math.max(0, yy + Math.trunc((dy * ahead) / len))),
     };
     // The point may fall on a structure (playtest 6: a partner's staging tile was inside its own war
     // factory, so every unit stopped on the one free tile beside it): use the nearest open tile.
@@ -1463,6 +1476,8 @@ export class AIController {
       } else if (!victim || victim.defeated || !sim.isHostile(me.id, victim.id)) this.pushers.clear();
     }
     this.sendFormed(army, launched, out);
+    const worth = this.worthAttacking(me, own, enemies);
+    this.breakOff(me, army, worth, out);
     const waveReady =
       !defending &&
       !this.forming &&
@@ -1473,7 +1488,7 @@ export class AIController {
     // otherwise piled up at home while waves of 3-6 trickled out.
     const partner = this.alliedWithHuman(me);
     this.watchStarved(enemies);
-    const beaten = !defending && !partner && !push && !this.forming && home.length ? this.beatenRival(enemies, army) : null;
+    const beaten = !defending && !partner && !push && !this.forming && home.length ? this.beatenRival(worth ? enemies.filter((e) => worth.finish.has(e.ownerId)) : enemies, army) : null;
     const last = beaten && this.waveTarget(me, enemies.filter((e) => e.ownerId === beaten), home);
     if (last) {
       const ids = home.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id);
@@ -1496,7 +1511,7 @@ export class AIController {
             ? this.waveSize
             : Math.max(this.waveSize, Math.min(this.profile.maxWave, home.length - AI_PARTNER_HOME_GUARD));
       const wave = home.slice(0, Math.min(take, MAX_UNITS_PER_COMMAND));
-      const target = this.waveTarget(me, enemies, wave);
+      const target = this.waveTarget(me, worth ? enemies.filter((e) => e.ownerId === worth.next) : enemies, wave);
       if (target) {
         const ids = wave.map((u) => u.id);
         for (const id of ids) {
@@ -1535,9 +1550,85 @@ export class AIController {
     // target they cannot reach or engage (not their current target again).
     if (this.thinks % RETARGET_INTERVAL_THINKS === 0) {
       const idle = army.filter((u) => this.attackers.has(u.id) && !launched.has(u.id) && (u.order === 'idle' || this.isStuckAttacking(u)));
-      this.attackNearestEach(idle, enemies, out, true, true);
+      this.attackNearestEach(idle, worth ? enemies.filter((e) => e.ownerId === worth.next) : enemies, out, true, true);
+      if (worth && worth.next === null) this.goHome(me, idle, out);
       this.escort(army, idle.filter((u) => this.airOnly(u)), out);
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // Three sides or more: whom to attack (SIM_VERSION 114)
+  // -------------------------------------------------------------------------
+
+  /** Whether two of this nation's rivals are also rivals of one another. */
+  private manySided(me: PlayerState): boolean {
+    const { sim } = this;
+    if (sim.config.finalRules !== true) return false;
+    const rivals = sim.state.players.filter((p) => !p.defeated && sim.isHostile(me.id, p.id));
+    return rivals.some((p, i) => rivals.slice(i + 1).some((q) => sim.isHostile(p.id, q.id)));
+  }
+
+  /**
+   * With three sides or more: `next` gets the next wave (null: nobody), `finish` may be finished, `weak` are left alone to recover.
+   * Null with two sides. Every wave used to go to the nearest rival and every last blow to the weakest, so the nations in the middle
+   * fell one after the other and the outer two had the war between them.
+   * - A rival who leads by far comes first. Otherwise they take turns by seat, so that each of them is the next of only one other.
+   * - Nobody marches at a rival whom AI_CROWD others are at already.
+   * - A weak nation is left alone until AI_FINISH_WEAK_TICK, and by all but the strongest after it. A person is never too weak.
+   */
+  private worthAttacking(me: PlayerState, own: readonly Entity[], enemies: readonly Entity[]): { next: PlayerId | null; finish: ReadonlySet<PlayerId>; weak: readonly PlayerState[] } | null {
+    if (!this.manySided(me)) return null;
+    const { sim } = this;
+    const { players, tick } = sim.state;
+    const rivals = players.filter((p) => !p.defeated && sim.isHostile(me.id, p.id));
+    // Without its allies: `enemies` does not hold their units.
+    const live = [me, ...rivals];
+    const strength = new Map(live.map((p) => [p.id, 0]));
+    for (const e of [...own, ...enemies]) {
+      const s = strength.get(e.ownerId);
+      if (s === undefined || e.hp <= 0) continue;
+      const def = e.kind === 'unit' ? sim.getUnitDef(e) : undefined;
+      strength.set(e.ownerId, s + (e.kind === 'structure' ? AI_BUILDING_STRENGTH : def?.weapon ? def.cost : 0));
+    }
+    const of = (p: PlayerState) => strength.get(p.id) ?? 0;
+    const sum = live.reduce((n, p) => n + of(p), 0);
+    const share = (p: PlayerState) => Math.floor((of(p) * live.length * 100) / Math.max(1, sum));
+    const finisher = tick >= AI_FINISH_WEAK_TICK && rivals.every((p) => of(p) <= of(me));
+    const weakerThan = (pct: number) => rivals.filter((p) => !finisher && !this.humanNations?.has(p.id) && share(p) < pct);
+    const spared = weakerThan(AI_SPARE_PCT);
+    const open = rivals.filter((p) => !spared.includes(p) && this.besiegers(p, enemies) < AI_CROWD);
+    const leader = open.reduce<PlayerState | null>((a, b) => (a && of(a) >= of(b) ? a : b), null);
+    let next = leader && share(leader) >= AI_LEADER_PCT ? leader : null;
+    const turn = players.indexOf(me) + 1 + (Math.floor(tick / AI_TURN_TICKS) % (players.length - 1));
+    for (let i = 0; i < players.length && !next; i++) next = open.find((p) => p === players[(turn + i) % players.length]) ?? null;
+    return { next: next?.id ?? null, finish: new Set(finisher ? rivals.map((p) => p.id) : []), weak: weakerThan(AI_BREAK_OFF_PCT) };
+  }
+
+  /** How many other nations have a party at this one's base. */
+  private besiegers(victim: PlayerState, enemies: readonly Entity[]): number {
+    const { sim } = this;
+    const at = new Map<PlayerId, number>();
+    for (const e of enemies) {
+      if (e.kind !== 'unit' || !sim.isHostile(e.ownerId, victim.id) || !sim.getUnitDef(e)?.weapon) continue;
+      if (this.nearStart(e, victim, AI_SIEGE_TILES)) at.set(e.ownerId, (at.get(e.ownerId) ?? 0) + 1);
+    }
+    return [...at.values()].filter((n) => n >= AI_SIEGE_UNITS).length;
+  }
+
+  private nearStart(e: Entity, p: PlayerState, tiles: number): boolean {
+    return (e.x - p.spawn.x * S) ** 2 + (e.y - p.spawn.y * S) ** 2 <= (tiles * S) ** 2;
+  }
+
+  /** Whoever is at the base of a nation that has become weak goes home. */
+  private breakOff(me: PlayerState, army: Entity[], worth: { weak: readonly PlayerState[] } | null, out: LocalCommand[]): void {
+    if (!worth?.weak.length) return;
+    this.goHome(me, army.filter((u) => this.attackers.has(u.id) && worth.weak.some((p) => this.nearStart(u, p, AI_SIEGE_TILES))), out);
+  }
+
+  private goHome(me: PlayerState, units: Entity[], out: LocalCommand[]): void {
+    if (!units.length) return;
+    for (const u of units) this.attackers.delete(u.id);
+    out.push({ type: 'MOVE', unitIds: units.slice(0, MAX_UNITS_PER_COMMAND).map((u) => u.id), target: this.nearestOpen(me.spawn, SPAWN_SEARCH_RADIUS_TILES, null) ?? me.spawn });
   }
 
   /** What only fires at aircraft finds nothing to attack where a wave has arrived: it stays beside the nearest of those who do. */

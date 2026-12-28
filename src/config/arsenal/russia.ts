@@ -21,7 +21,7 @@ export const russia: NationalArms = {
       name: 'Kornet and Verba Trooper',
       trait: 'Outranges tanks',
       description: 'Kornet missiles for vehicles, Verba for aircraft, both from afar. Slow on its feet; hits from the front do less.',
-      cost: 308,
+      cost: 295,
       hp: 118,
       speed: 11,
       sightTiles: 7,

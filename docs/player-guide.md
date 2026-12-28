@@ -238,6 +238,9 @@ Expect company about three minutes in: the nearest AI enemy sends a small raid (
 Seasoned, four on Ruthless), even across the oceans of World War. Your starting units can meet a Recruit raid. Later raids
 may come from the others in turn.
 
+With three sides or more the AI nations take turns: each goes for another rival, two at most for whoever leads by far, and they let a
+beaten AI nation recover for the first twelve minutes. You get no such mercy.
+
 On World War, Japan and the United Kingdom the war is at sea too. From Regular up, AI nations build a Naval Yard and a small
 fleet (up to two warships on Regular, five on Seasoned, eight on Ruthless) and shell bases near the coast. Seasoned and
 Ruthless also land soldiers by transport while their army attacks over land. When warships lie off your base, Field orders say
@@ -248,7 +251,7 @@ and patrol boats escort them against aircraft. Your own ships are cheaper and st
 | Level | How it plays |
 |---|---|
 | Recruit | Slow decisions, a small probe after about 4½ minutes, then small waves and one big attack at about 9 minutes, no support powers. Keeps a modest army and builds one Gun Turret. The place to learn: following Field orders wins. |
-| Regular | First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers. From about 7 minutes up to eight artillery pieces come with them. A gentle level: a script that only follows Field orders wins about nine battles in ten. Scout, keep Gun Turrets up, mix tanks with artillery, and attack when your army is the stronger one. |
+| Regular | First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers. From about 7 minutes up to eight artillery pieces come with them. A gentle level: a script that presses every Field order as soon as it lights up won 96 of 100 battles against one nation, 20 with each nation. Another, which takes ten seconds over each step, won 16 of 240: speed counts here. Scout, keep Gun Turrets up, mix tanks with artillery, and attack when your army is the stronger one. |
 | Seasoned | A real step up from Regular. First attack around 4 minutes, then bigger waves every 2½ minutes, uses support powers, superweapon strikes from about 12 minutes. |
 | Ruthless | Seasoned's timing with quicker decisions, more harvesters, bigger waves, and a bank spent on its best units; uses powers and its superweapon from the start. Goes all in only with twice your army. |
 

@@ -391,9 +391,10 @@ export const FINAL_AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
   easy: { ...BIG_AI_DIFFICULTIES.easy },
   medium: { ...BIG_AI_DIFFICULTIES.medium, starves: true, pressPct: 200, siege: { fromTick: MINUTE * 7, most: 8 } },
   // Fewer, larger waves than Regular's: with ten every two minutes it won 58% of 100 matches against Regular, with these 67%. A larger
-  // army cap changed nothing.
-  normal: { ...BIG_AI_DIFFICULTIES.normal, starves: true, pressPct: 200, firstWave: 14, waveIntervalTicks: (MINUTE * 5) / 2 },
-  hard: { ...BIG_AI_DIFFICULTIES.hard, starves: true, pressPct: 200, pressLeastPct: 200, extraHarvesters: 2, thinkIntervalTicks: 7 },
+  // army cap changed nothing. One more harvester: 76% of 100.
+  normal: { ...BIG_AI_DIFFICULTIES.normal, starves: true, pressPct: 200, firstWave: 14, waveIntervalTicks: (MINUTE * 5) / 2, extraHarvesters: 1 },
+  // The same two means against that Seasoned: 48% of 100 without them, 61% with the harvesters, 66% with the waves, 72% with both.
+  hard: { ...BIG_AI_DIFFICULTIES.hard, starves: true, pressPct: 200, pressLeastPct: 200, firstWave: 18, waveIntervalTicks: (MINUTE * 5) / 2, extraHarvesters: 4, thinkIntervalTicks: 7 },
 };
 
 /** A wave of at least AI_FORM_UP_LEAST gathers in a line this far (tiles) from its target, so many abreast, and attacks together. */
@@ -427,6 +428,25 @@ const AMONG_AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
   ...FINAL_AI_DIFFICULTIES,
   easy: { ...FINAL_AI_DIFFICULTIES.easy, finishes: true, starves: true, pressPct: 200 },
 };
+
+/**
+ * Three sides or more (AIController.worthAttacking). A nation's strength is the price of its armed units and so much for each building;
+ * percentages are of the average over the nations still in the war.
+ */
+export const AI_BUILDING_STRENGTH = 100;
+/** Weaker than this it gets no new wave, and below the second number those at its base go home. */
+export const AI_SPARE_PCT = 80;
+export const AI_BREAK_OFF_PCT = 70;
+/** From this strength on the leader is everybody's first target... */
+export const AI_LEADER_PCT = 115;
+/** ...but nobody joins this many others: a party of so many units within so many tiles of the start counts. */
+export const AI_CROWD = 2;
+export const AI_SIEGE_UNITS = 4;
+export const AI_SIEGE_TILES = 18;
+/** The turn passes to the next rival this often. */
+export const AI_TURN_TICKS = MINUTE * 2;
+/** From here on the strongest may finish the weak, or the war would not end. */
+export const AI_FINISH_WEAK_TICK = MINUTE * 12;
 
 /** The profiles a match with these settings plays by. */
 export function aiProfiles(config: {
