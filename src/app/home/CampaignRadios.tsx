@@ -12,7 +12,6 @@ export default function CampaignRadios({ labelledBy }: { labelledBy: string }) {
   const radio = useRovingRadio(
     CAMPAIGN.map((op) => op.id),
     chosen.id,
-    lookAtOperation,
   );
   return (
     <div role="radiogroup" aria-labelledby={labelledBy} className="grid grid-cols-4 gap-1.5 lg:grid-cols-8">

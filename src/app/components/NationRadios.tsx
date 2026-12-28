@@ -8,7 +8,7 @@ import NationEmblem from './NationEmblem';
 
 /** The playable nations as one row of emblem buttons (Home and the skirmish setup). `won` ticks the ones you have won with. */
 export default function NationRadios({ value, onChange, labelledBy, won = [] }: { value: string; onChange: (id: CountryId) => void; labelledBy: string; won?: readonly string[] }) {
-  const radio = useRovingRadio<string>(PLAYABLE_NATION_ORDER, value, onChange);
+  const radio = useRovingRadio<string>(PLAYABLE_NATION_ORDER, value);
   return (
     <div role="radiogroup" aria-labelledby={labelledBy} className="grid grid-cols-5 gap-1.5 lg:gap-2">
       {PLAYABLE_NATION_ORDER.map((id, i) => {

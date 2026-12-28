@@ -6,9 +6,9 @@ import { useRef, type KeyboardEvent } from 'react';
  * The ARIA radiogroup keyboard pattern of Segmented, for radio buttons that keep their own visuals
  * (the skirmish country, alliance mode, map and difficulty tiles): only the checked option (or the
  * first enabled one) is a Tab stop, and the arrow keys move to the next / previous enabled option
- * and select it. Spread `radioProps(i)` onto option i's button.
+ * and press it. Spread `radioProps(i)` onto option i's button, beside its onClick.
  */
-export function useRovingRadio<T>(values: readonly T[], value: T, onChange: (v: T) => void, isDisabled?: (v: T) => boolean) {
+export function useRovingRadio<T>(values: readonly T[], value: T, isDisabled?: (v: T) => boolean) {
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   const enabled = values.map((v, i) => (isDisabled?.(v) ? -1 : i)).filter((i) => i >= 0);
   const selected = values.indexOf(value);
@@ -19,7 +19,8 @@ export function useRovingRadio<T>(values: readonly T[], value: T, onChange: (v: 
     const pos = enabled.indexOf(from);
     const next = pos === -1 ? enabled[0] : enabled[(pos + dir + enabled.length) % enabled.length];
     refs.current[next]?.focus();
-    onChange(values[next]);
+    // As a click, which is also heard (AudioBinder).
+    refs.current[next]?.click();
   };
 
   return (i: number) => ({

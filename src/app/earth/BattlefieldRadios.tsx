@@ -8,7 +8,6 @@ export default function BattlefieldRadios({ value, onChange, labelledBy }: { val
   const radio = useRovingRadio<string>(
     MAP_CATALOG.map((m) => m.id),
     value,
-    (id) => onChange(id as MapId),
   );
   return (
     <div role="radiogroup" aria-labelledby={labelledBy} className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 lg:grid-cols-6">

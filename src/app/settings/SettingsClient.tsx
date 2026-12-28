@@ -15,6 +15,7 @@ import { fieldOrders, fieldOrdersOn } from '@/lib/fieldOrders';
 import { clearContacts } from '@/lib/contacts';
 import { career } from '@/lib/career';
 import { RECORD_MAX_BYTES, readRecord, recordSummary, recordText, replaceRecord, type PlayerRecord } from '@/lib/recordFile';
+import { getAudio } from '@/app/audio/engine';
 import { BUS_IDS, DEFAULT_SETTINGS, resetAudioSettings, setPlayInBackground, updateBus } from '@/app/audio/settings';
 import { BUS_LABELS } from '@/app/audio/AudioMixer';
 import { useAudioSettings, usePlayInBackground } from '@/app/audio/useAudioSettings';
@@ -63,6 +64,7 @@ function Audio() {
             off={off}
             onChange={(v) => updateBus(id, { volume: v / 100, muted: false })}
             onOff={() => updateBus(id, bus.volume === 0 ? { muted: false, volume: DEFAULT_SETTINGS[id].volume } : { muted: !bus.muted })}
+            onSet={() => getAudio().playSample(id)}
           />
         );
       })}

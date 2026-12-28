@@ -340,7 +340,7 @@ interface Sounding {
   stop(): void;
 }
 
-type OutBus = 'sfx' | 'ui' | 'world';
+type OutBus = 'sfx' | 'ui' | 'voice' | 'world';
 
 /** Screen-space position of a sound relative to the visible view. */
 export interface ScreenPos {
@@ -1131,6 +1131,19 @@ export class AudioEngine {
     const nowMs = performance.now();
     if (id === 'ui_notify' && nowMs - this.namedCueAtMs < NOTIFY_HOLD_MS) return;
     if (this.playSfx(id, { bus: 'ui' }) && NAMED_CUES.has(id)) this.namedCueAtMs = nowMs;
+  }
+
+  /** How loud a bus is now, for whoever has just set it. Music is heard anyway; what is silent answers with the click of a switch. */
+  playSample(bus: BusId): void {
+    if (bus === 'music') return;
+    if (bus === 'sfx' && this.playSfx('weapon_tank_cannon', { bus: 'world', gain: 0.7 })) return;
+    if (bus === 'voice' && audible('voice')) {
+      this.lastVoice.delete('unit_ready');
+      if (this.isLost('unit_ready')) this.playSfx('ui_talk', { bus: 'voice' });
+      else this.say('unit_ready');
+      return;
+    }
+    this.playUi('ui_confirm');
   }
 
   /** Start (or keep) a looping SFX under a key; idempotent. */

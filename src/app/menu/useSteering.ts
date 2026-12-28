@@ -68,11 +68,13 @@ function steer(root: HTMLElement, dir: Direction): boolean {
   // The main menu goes round.
   if (!to && column) to = dir === 'down' ? others[0] : others.at(-1);
   if (!to) return scroll(root, dir);
-  if (to.role === 'radio' && to.closest('[role="radiogroup"]')?.contains(from)) to.click();
+  const chooses = to.role === 'radio' && to.closest('[role="radiogroup"]')?.contains(from);
+  if (chooses) to.click();
   else to = chosenOf(to) ?? to;
   to.focus({ preventScroll: true });
   to.scrollIntoView({ block: 'nearest' });
-  getAudio().playUi('ui_hover');
+  // A choice is heard already, as the click it is.
+  if (!chooses) getAudio().playUi('ui_hover');
   return true;
 }
 
