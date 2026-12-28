@@ -4405,6 +4405,24 @@ test('loop 217: with one ready seat left the room is his; whoever presses Ready 
   eq([host.errors(), heldUp(friend)], [[], undefined], 'friends in a private room are left alone');
 }, PROD_ABUSE);
 
+test('loop 217: a quick-play room closed to others waits for the invited friend as long as it likes, and the count begins afresh once it is open again', 2, (relay) => {
+  clock.t = 1_000_000;
+  const ann = quickPlayer(relay, 'Ann', 'usa');
+  ann.send({ type: 'SET_READY', ready: true });
+  const ben = new TestClient(relay);
+  join(ben, ann.lastLobby().matchId, 'Ben');
+  pick(ben, 'germany');
+  eq(heldUp(ben)?.map((h) => h.id), [ben.id], 'setup: open to all, he is waited for');
+  clock.t += HELD_UP_MS / 2;
+  ann.send({ type: 'UPDATE_SETTINGS', settings: { listed: false } });
+  eq(heldUp(ben), undefined, 'the countdown he saw is gone');
+  clock.t += HELD_UP_MS * 10;
+  relay.sweep();
+  eq([ben.errors(), ann.lastLobby().players.length], [[], 2], 'he may stay');
+  ann.send({ type: 'UPDATE_SETTINGS', settings: { listed: true } });
+  eq(heldUp(ben)?.[0].msLeft, HELD_UP_MS, 'open to all again: a whole minute');
+}, PROD_ABUSE);
+
 test('loop 217: quick play does not lead back to the room one has just left, unless it was a search called off', 2, (relay) => {
   clock.t = 1_000_000;
   const idle = quickPlayer(relay, 'Idle', 'usa');

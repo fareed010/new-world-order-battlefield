@@ -832,7 +832,7 @@ interface Room {
   /** A connection leaves with its own end, so nothing of it is left for the next. */
   sockets: SeatMap<RelaySocket>;
   config: MatchConfig | null;
-  /** Quick play, waiting: seats that are not ready, and since when somebody who is waits for them (HELD_UP_MS). */
+  /** Quick play, waiting and open to all: seats that are not ready, and since when somebody who is waits for them (HELD_UP_MS). */
   heldUp: PersonMap<number>;
   /** Seats whose own page reported the end of the match, agreed or not: they may Regroup. */
   sawEnd: PersonSet;
@@ -1296,11 +1296,11 @@ export function createRelay(options: RelayOptions): Relay {
     send(ws, re ? { type: 'ERROR', code, message, re } : { type: 'ERROR', code, message });
   }
 
-  /** Who is waited for in a quick-play room, and since when. A seat whose line is down has its own grace. */
+  /** Who is waited for in a quick-play room that is open to all, and since when. A seat whose line is down has its own grace. */
   function noteHeldUp(room: Room) {
     const ready = (p: LobbyPlayer) => p.ready && p.countryId !== null;
     const { players, phase, settings } = room.lobby;
-    const waits = phase === 'waiting' && settings.quickPlay && players.some((p) => p.connected && ready(p));
+    const waits = phase === 'waiting' && settings.quickPlay && settings.listed && players.some((p) => p.connected && ready(p));
     for (const p of players) {
       if (!waits || !p.connected || ready(p)) room.heldUp.delete(p.id);
       else if (!room.heldUp.has(p.id)) room.heldUp.set(p.id, now());
