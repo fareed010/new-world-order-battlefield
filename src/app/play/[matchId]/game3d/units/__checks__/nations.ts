@@ -110,8 +110,9 @@ for (const e of list) {
 // Russia's tank fires a missile where the others fire a shell, in the table of looks (src/app/arsenal) and nowhere else.
 {
   const table = ARMS as Record<string, Record<string, Arms>>;
-  table.heavy_tank = { russia: { shot: { kind: 'missile', size: 1, count: 1 } } };
-  (frame.sim as unknown as { getUnitDef(e: Entity): unknown }).getUnitDef = (e) => ({ id: e.typeId, native: { nation: e.ownerId, trait: '' } });
+  const before = table.russia;
+  table.russia = { ...before, heavy_tank: { shot: { kind: 'missile', size: 1, count: 1 } } };
+  (frame.sim as unknown as { getUnitDef(e: Entity): unknown }).getUnitDef = (e) => ({ id: e.typeId, category: 'vehicle', weapon: { warhead: 'cannon', damage: 70, splashTiles: 0, cooldownTicks: 40, rangeTiles: 5 }, native: { nation: e.ownerId, trait: '' } });
   fx.fire = fire;
   const flew: string[] = [];
   const { bodies } = fx.stage;
@@ -123,6 +124,7 @@ for (const e of list) {
     fx.shot(frame, { shooterId: e.id, targetId: -1, fromX: e.x, fromY: e.y, toX: e.x + 5 * S, toY: e.y, fromUp: 0, toUp: 0, warhead: 'cannon', damage: 70, bornMs: 0 } as unknown as ShotFx);
   }
   assert.deepEqual(flew, ['russia missile'], 'only the tank with a shot of its own fires it');
+  table.russia = before;
 }
 
 // Whoever asks by type alone does not compile.

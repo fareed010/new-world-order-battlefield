@@ -872,6 +872,8 @@ export class AIController {
     const buyBest = this.profile.surplusBuysBest && me.credits >= AI_ALLY_SURPLUS_CREDITS;
     const maxRange = this.profile.maxUnitRangeTiles && this.profile.maxUnitRangeTiles + (this.sim.config.longGuns === true ? LONG_GUNS.rangeTiles : 0);
     const { siege } = this.profile;
+    // With weapons of their own a trooper or a helicopter may reach further: only a gun that shells a defence in an arc from beyond its reach is kept back.
+    const withinLimit = (w: WeaponDefinition) => maxRange === 0 || reachToBuildings(w) <= maxRange || (this.sim.config.nativeArms === true && !arcs(w));
     const isSiege = (w: WeaponDefinition | null | undefined) => !!w && arcs(w) && reachToBuildings(w) > maxRange;
     // Those being built count, so that two War Factories do not order one each for the last place.
     let siegeLeft = siege && maxRange > 0 && this.sim.tick >= siege.fromTick ? siege.most : 0;
@@ -945,7 +947,7 @@ export class AIController {
       // Easy keeps to units a newcomer's turret and starting army can answer (SIM_VERSION 42).
       const combat = options.filter(
         (b) =>
-          b.def.weapon && spendable >= b.def.cost && (maxRange === 0 || reachToBuildings(b.def.weapon) <= maxRange || (siegeLeft > 0 && isSiege(b.def.weapon))) && (heavyOk || b.def.armorClass !== 'heavy'),
+          b.def.weapon && spendable >= b.def.cost && (withinLimit(b.def.weapon) || (siegeLeft > 0 && isSiege(b.def.weapon))) && (heavyOk || b.def.armorClass !== 'heavy'),
       );
       if (!combat.length) continue;
       if (buyBest) {

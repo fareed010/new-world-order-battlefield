@@ -8,6 +8,8 @@
  *   npm run fights -- --seeds=12        more fights of each kind (default 6)
  *   npm run fights -- --only=rides --from=home   rides in the tank furthest from the enemy, not the foremost
  *   npm run fights -- --only=fights     only 'fights', 'driver', 'matches' or 'rides'
+ *   npm run fights -- --only=slots      equal money of one slot, nation against nation: how often each wins (rules of a new match)
+ *   npm run fights -- --only=slots --with=nativeArms --slot=heavy_tank   with nations' own weapons, one slot; --jobs=1 for one process
  *
  * A report, not a check: bigFights.ts holds a few of these numbers to their bounds. Same seed, same numbers.
  */
@@ -17,6 +19,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { TICK_RATE_HZ, compareCommands, type GameCommand, type MatchConfig } from '@/shared/types';
 import type { AIDifficulty } from '@/config/ai';
+import { NEW_MATCH_RULES, PLAYABLE_COUNTRY_IDS, getCountryTechTree, type PlayableCountryId } from '@/config/countries';
 import { ABILITIES, abilityOf, arcs, drivenWeapon } from '@/config/driving';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
 import { AIController } from '../ai/AIController';
@@ -44,6 +47,13 @@ const ROW = 5;
 const seconds = (ticks: number) => ticks / TICK_RATE_HZ;
 const tiles = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y) / S;
 
+interface Duel {
+  nations: readonly [PlayableCountryId, PlayableCountryId];
+  armies: readonly [{ id: string; count: number }, { id: string; count: number }];
+  nativeArms: boolean;
+  water: boolean;
+}
+
 /** An open field with rocks, the same for both sides, and two armies of one nation's units. */
 export class Battle {
   readonly sim: Simulation;
@@ -51,17 +61,18 @@ export class Battle {
   readonly rng: Mulberry32;
   private seq = 0;
 
-  constructor(seed: number, bigFights: boolean, size: number, private readonly kinds: readonly string[] = ARMY) {
+  /** `duel`: two nations, the units each brings, and the rules of a new match. */
+  constructor(seed: number, bigFights: boolean, size: number, private readonly kinds: readonly string[] = ARMY, duel?: Duel) {
     this.rng = new Mulberry32(seed * 7919 + 13);
     this.sim = new Simulation({
       matchId: 'FIGHTS', matchSeed: seed, tickRateHz: TICK_RATE_HZ, inputDelayTicks: 1, mapId: 'random',
       // A third nation, so that nobody wins.
-      players: ['usa', 'usa', 'usa'].map((countryId, i) => ({ id: `n-${i}`, name: `N${i}`, slot: i, countryId })),
-      ...rules(bigFights),
+      players: [...(duel?.nations ?? ['usa', 'usa']), 'usa'].map((countryId, i) => ({ id: `n-${i}`, name: `N${i}`, slot: i, countryId })),
+      ...(duel ? { ...NEW_MATCH_RULES, steadyWar: true, spacing: true, lastingOre: true, nativeArms: duel.nativeArms } : rules(bigFights)),
     });
     const { state } = this.sim;
     this.sides = [this.sim.getPlayer('n-0'), this.sim.getPlayer('n-1')];
-    state.tiles.fill(Terrain.Grass);
+    state.tiles.fill(duel?.water ? Terrain.Water : Terrain.Grass);
     state.ore.fill(0);
     // Only the armies count; the Construction Yards stay in their corners.
     for (const e of state.entities) if (e.kind === 'unit') e.hp = 0;
@@ -75,7 +86,7 @@ export class Battle {
         state.tiles[W * H - 1 - i] = Terrain.Rock;
       }
     }
-    for (const side of [0, 1] as const) for (let k = 0; k < size; k++) this.enter(side, k, APART / 2 + Math.floor(k / ROW));
+    for (const side of [0, 1] as const) for (let k = 0; k < (duel?.armies[side].count ?? size); k++) this.enter(side, k, APART / 2 + Math.floor(k / ROW), duel?.armies[side].id);
   }
 
   below(n: number): number {
@@ -83,14 +94,14 @@ export class Battle {
   }
 
   /** The k-th unit of an army takes its place this many tiles from the middle. */
-  enter(side: 0 | 1, k: number, back: number): Entity {
+  enter(side: 0 | 1, k: number, back: number, kind = this.kinds[k % this.kinds.length]): Entity {
     const p = this.sides[side];
     const { width: W, height: H } = this.sim.state;
     const make = this.sim as unknown as { spawnUnitNear(p: PlayerState, def: unknown, near: Entity): Entity };
     const out = side ? 1 : -1;
     const x = (W >> 1) + out * back;
     const y = (H >> 1) + ((k % ROW) - (ROW >> 1)) * 2 + (this.below(2) ? 1 : 0);
-    const u = make.spawnUnitNear(p, p.techTree.units[this.kinds[k % this.kinds.length]], this.sim.state.entities[0]);
+    const u = make.spawnUnitNear(p, p.techTree.units[kind], this.sim.state.entities[0]);
     u.x = u.prevX = x * S + (S >> 1);
     u.y = u.prevY = y * S + (S >> 1);
     return u;
@@ -198,6 +209,50 @@ export function fight(seed: number, size: number, bigFights: boolean, focus = fa
   const end = b.sim.tick - first;
   const [mine, theirs] = [b.army(0).length, b.army(1).length];
   return { quarter: seconds(gone[0] ?? end), half: seconds(gone[1] ?? end), whole: seconds(gone[2] ?? end), range, inAction: (100 * action) / Math.max(1, looks), front, winner: mine === theirs ? -1 : mine > theirs ? 0 : 1, left: Math.max(mine, theirs) };
+}
+
+const SLOT_IDS = ['rifleman', 'rocket_trooper', 'recon_buggy', 'light_tank', 'heavy_tank', 'artillery', 'attack_helicopter', 'gunboat', 'destroyer'] as const;
+type SlotName = (typeof SLOT_IDS)[number];
+
+const slotUnit = (nation: PlayableCountryId, slot: SlotName, nativeArms: boolean) => {
+  const { units } = getCountryTechTree(nation, null, { ...NEW_MATCH_RULES, nativeArms });
+  return Object.values(units).find((u) => (u.replaces ?? u.id) === slot)!;
+};
+
+/** How many times their price the troopers count against helicopters: from never beaten to always, so in turns. */
+const TROOPER_WORTH = [1.8, 2.1, 2.4, 2.7, 3] as const;
+
+/** Between four and a dozen each, for sums as equal as they get; of equal ones the pair nearest to eight. */
+function equalMoney(a: number, b: number): [number, number] {
+  let best: [number, number] = [8, 8];
+  const off = ([m, n]: [number, number]) => Math.abs(m * a - n * b) / Math.max(m * a, n * b) + Math.abs(m + n - 16) / 1000;
+  for (let m = 4; m <= 12; m++) for (let n = 4; n <= 12; n++) if (off([m, n]) < off(best)) best = [m, n];
+  return best;
+}
+
+/** Equal money of one slot, `nations` from left and right: 1 when the first wins, 0 when the second does, a half when neither. Helicopters cannot hit each other: there the other side brings rocket troopers, for less money, or no helicopter ever wins. */
+export function slotFight(seed: number, slot: SlotName, nations: readonly [PlayableCountryId, PlayableCountryId], nativeArms: boolean): number {
+  const [a, b] = [slotUnit(nations[0], slot, nativeArms), slotUnit(nations[1], slot === 'attack_helicopter' ? 'rocket_trooper' : slot, nativeArms && slot !== 'attack_helicopter')];
+  const [m, n] = equalMoney(a.cost, slot === 'attack_helicopter' ? b.cost * TROOPER_WORTH[(seed >> 1) % TROOPER_WORTH.length] : b.cost);
+  // Odd seeds change places.
+  const swap = seed % 2 === 1;
+  const two = <T>(x: T, y: T): readonly [T, T] => (swap ? [y, x] : [x, y]);
+  const f = new Battle(seed >> 1, true, 0, ARMY, { nations: two(nations[0], nations[1]), armies: two({ id: a.id, count: m }, { id: b.id, count: n }), nativeArms, water: a.category === 'naval' });
+  f.step([f.advance(0, f.army(0)), f.advance(1, f.army(1))]);
+  const worth = (side: 0 | 1) => f.army(side).reduce((sum, e) => sum + (e.hp / e.maxHp) * f.sim.getUnitDef(e)!.cost, 0);
+  while (f.sim.tick < 20 * 240 && f.army(0).length && f.army(1).length) {
+    const orders: (Body & { side: 0 | 1 })[] = [];
+    if (f.sim.tick % 60 === 0) {
+      for (const side of [0, 1] as const) {
+        const idle = f.army(side).filter((u) => u.order === 'idle');
+        const foe = f.army(side ? 0 : 1)[0];
+        if (idle.length && foe) orders.push({ side, type: 'MOVE', attackMove: true, unitIds: idle.map((u) => u.id), target: { x: Math.floor(foe.x / S), y: Math.floor(foe.y / S) } });
+      }
+    }
+    f.step(orders);
+  }
+  const [mine, theirs] = swap ? [worth(1), worth(0)] : [worth(0), worth(1)];
+  return mine === theirs ? 0.5 : mine > theirs ? 1 : 0;
 }
 
 /** auto: on the army's orders. careless: straight at the nearest enemy. careful: see `Driver`. */
@@ -468,17 +523,19 @@ export function rides(seed: number, mapId: string, level: AIDifficulty, play: Pl
 // Report
 // ---------------------------------------------------------------------------
 
-type Job = { kind: 'fight'; seed: number; size: number; focus: boolean } | { kind: 'driver'; seed: number; play: Play } | { kind: 'match'; seed: number; mapId: string; level: AIDifficulty } | { kind: 'rides'; seed: number; mapId: string; level: AIDifficulty; play: Play };
-type Done = Job & { result: FightResult | DriveResult | MatchResult | DriveResult[] };
+type Job = { kind: 'fight'; seed: number; size: number; focus: boolean } | { kind: 'driver'; seed: number; play: Play } | { kind: 'match'; seed: number; mapId: string; level: AIDifficulty } | { kind: 'rides'; seed: number; mapId: string; level: AIDifficulty; play: Play } | { kind: 'slot'; seed: number; slot: SlotName; nations: readonly [PlayableCountryId, PlayableCountryId] };
+type Done = Job & { result: number | FightResult | DriveResult | MatchResult | DriveResult[] };
 
-const run = (j: Job, big: boolean) => (j.kind === 'fight' ? fight(j.seed, j.size, big, j.focus) : j.kind === 'driver' ? driven(j.seed, j.play, big) : j.kind === 'rides' ? rides(j.seed, j.mapId, j.level, j.play, big) : match(j.seed, j.mapId, j.level, big));
+/** `--with=nativeArms` */
+const NATIVE = process.argv.includes('--with=nativeArms');
+const run = (j: Job, big: boolean) => (j.kind === 'slot' ? slotFight(j.seed, j.slot, j.nations, NATIVE) : j.kind === 'fight' ? fight(j.seed, j.size, big, j.focus) : j.kind === 'driver' ? driven(j.seed, j.play, big) : j.kind === 'rides' ? rides(j.seed, j.mapId, j.level, j.play, big) : match(j.seed, j.mapId, j.level, big));
 const flag = (name: string, fallback: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1] ?? fallback;
 export const middle = (v: readonly number[], q = 0.5) => [...v].sort((a, b) => a - b)[Math.min(v.length - 1, Math.floor(v.length * q))] ?? 0;
 const mean = (v: readonly number[]) => v.reduce((a, b) => a + b, 0) / Math.max(1, v.length);
 
 function all(jobs: Job[]): Promise<Done[]> {
   const done: Done[] = [];
-  const workers = Math.min(jobs.length, Math.max(1, os.cpus().length - 3));
+  const workers = Math.min(jobs.length, Number(flag('jobs', String(Math.max(1, os.cpus().length - 3)))));
   return Promise.all(
     Array.from({ length: workers }, () => new Promise<void>((resolve, reject) => {
       const child = fork(fileURLToPath(import.meta.url), [...process.argv.slice(2), '--worker'], { execArgv: process.execArgv });
@@ -497,12 +554,32 @@ function all(jobs: Job[]): Promise<Done[]> {
   ).then(() => done);
 }
 
+/** A row a slot: how many percent of its fights each nation wins, a draw being half a win. */
+async function slots(fights: number): Promise<void> {
+  const chosen = SLOT_IDS.filter((s) => !flag('slot', '') || flag('slot', '').split(',').includes(s));
+  const jobs: Job[] = [];
+  for (const slot of chosen) {
+    for (const [i, a] of PLAYABLE_COUNTRY_IDS.entries()) {
+      // Helicopters all meet the same troopers.
+      const others = slot === 'attack_helicopter' ? PLAYABLE_COUNTRY_IDS : PLAYABLE_COUNTRY_IDS.slice(i + 1);
+      for (const b of others) for (let seed = 2; seed < fights + 2; seed++) jobs.push({ kind: 'slot', seed, slot, nations: [a, b] });
+    }
+  }
+  const done = (await all(jobs)) as (Extract<Job, { kind: 'slot' }> & { result: number })[];
+  console.log(`Percent of fights won with equal money of one slot, ${fights} a pair${NATIVE ? ', with nativeArms' : ''}\n${''.padEnd(18)}${PLAYABLE_COUNTRY_IDS.map((n) => n.slice(0, 7).padStart(8)).join('')}`);
+  for (const slot of chosen) {
+    const of = (n: PlayableCountryId) => done.filter((d) => d.slot === slot).flatMap((d) => (d.nations[0] === n ? [d.result] : d.nations[1] === n && slot !== 'attack_helicopter' ? [1 - d.result] : []));
+    console.log(`${slot.padEnd(18)}${PLAYABLE_COUNTRY_IDS.map((n) => String(Math.round(100 * mean(of(n)))).padStart(8)).join('')}`);
+  }
+}
+
 async function main(): Promise<void> {
   const t0 = performance.now();
   const big = !process.argv.includes('--before');
   const seeds = Array.from({ length: Number(flag('seeds', '6')) }, (_, i) => i + 1);
   const only = flag('only', '');
   const jobs: Job[] = [];
+  if (only === 'slots') return slots(seeds.length * 2);
   if (!only || only === 'matches') for (const level of ['easy', 'medium', 'normal'] as const) for (const mapId of ['random', 'usa', 'deu']) jobs.push({ kind: 'match', seed: 1, mapId, level });
   if (!only || only === 'rides')
     for (const play of ['careful', 'auto', 'careless'] as const) for (const level of ['easy', 'medium'] as const) for (const mapId of ['random', 'usa', 'deu']) for (const seed of seeds) jobs.push({ kind: 'rides', seed, mapId, level, play });

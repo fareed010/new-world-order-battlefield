@@ -234,10 +234,12 @@ Before a release, follow that checklist.
   check tells you what is missing. Its lead unit and plan are in
   `src/config/leadUnits.ts`; copy a changed plan into the guide's plan table by hand. If stats move, re-record `STATS_FINGERPRINT` in
   `src/engine/__checks__/tone.ts` with a note.
-- **A nation's own weapon** (`nativeArms`): its name, numbers, `trait` and `plural` go into its row of `src/config/arsenal`, its sound, shot and
-  silhouette into the file of its slot in `src/app/arsenal` (`foot`, `tracks`, `wheels`, `air`, `sea`), where whatever is left out stays common.
+- **A nation's own weapon** (`nativeArms`): `russia` is the example. Its name, numbers, `trait` and `plural` go into the nation's file in `src/config/arsenal`, its sound, shot and
+  silhouette into the nation's block in the file of its slot in `src/app/arsenal` (`foot`, `tracks`, `wheels`, `air`, `sea`), where whatever is left out stays common; `at` is a second gun
+  against one class of target. A nation has all of its armed units or none. `src/engine/__checks__/arsenal.ts` computes every claim of a card ("Cheapest") and names a row that breaks a rule. Then compare
+  `npm run fights -- --only=slots` with and without `--with=nativeArms`: no slot moves by more than 15 points; change the price first.
   `src/app/arsenal/__checks__/arms.ts` names a row for something that does not exist and words that do not fit the card.
-  To see the card: `/dev3d?cards=1&arms=1`; `__cardFaults()` in the console says what is cut off.
+  To see the card: `/dev3d?cards=1&arms=1`, with the longest words `/dev3d?cards=longest`; `__cardFaults()` in the console says what is cut off.
 - **A map:** generate with `npm run map:generate` (commands in `src/config/maps/index.ts`), add it to
   `src/config/maps/catalog.ts` and the map table in the player guide. `maps.ts` in test:determinism checks
   reachability and fairness, of `starts` as well. Measure the first two places with `npm run balance -- --mirror --maps=<id>`.

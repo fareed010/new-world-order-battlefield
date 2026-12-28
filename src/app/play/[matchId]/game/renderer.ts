@@ -31,7 +31,7 @@ import { strokeDashed } from './dashedRoute';
 import { computeViewArea, gridBoxInView, screenBoxInView, type ViewArea } from './viewCulling';
 import { firstSprite, getSprite, manifestReady, prewarmSprites, spriteMeta, spritePending, unitArtFallback, type Sprite, type SpriteMeta } from './sprites';
 import type { AttackEffect } from './matchup';
-import type { WarheadId } from '@/config/units';
+import type { DamageClass, WarheadId } from '@/config/units';
 
 export interface PlacementGhost {
   x: number;
@@ -185,7 +185,10 @@ export interface ShotFx {
   toX: number;
   toY: number;
   toUp: number;
+  /** As it is seen and heard: a second weapon has its own (Arms.at). */
   warhead: WarheadId;
+  /** The class of what it was fired at; null or absent: the ground. */
+  at?: DamageClass | null;
   splashTiles: number;
   damage: number;
   bornMs: number;

@@ -1,21 +1,29 @@
 /**
  * Native weapons (MatchConfig.nativeArms, src/config/arsenal):
  * - a nation without a row has the same tree with the setting as without, whatever its partner and the other settings;
- * - a row comes before the national bonuses, reaches the nation's exclusive unit, and names only what the nation has.
+ * - a row comes before the national bonuses, reaches the nation's exclusive unit, and names only what the nation has;
+ * - every real row keeps the rules of section 3 of docs/loops/263-native-weapons-and-fpv.md, on the final numbers (`faults`),
+ *   and every computer level orders one unit of every role (`refused`). Both are tried on rows that are wrong.
+ * How the names and traits fit a card, and plurals: src/app/arsenal/__checks__/arms.ts.
  */
 import assert from 'node:assert/strict';
-import { ARSENALS, type NationalArms } from '@/config/arsenal';
-import { COUNTRIES, COUNTRY_IDS, LONG_GUNS, NEW_MATCH_RULES, OLD_MATCH_RULES, applyPct, buildTechTree, getCountryTechTree, isPartnerId } from '@/config/countries';
+import { aiProfiles, type AIDifficulty } from '@/config/ai';
+import { ARSENALS, hasOwnArms, type NationalArms } from '@/config/arsenal';
+import { COUNTRIES, COUNTRY_IDS, LONG_GUNS, NEW_MATCH_RULES, OLD_MATCH_RULES, applyPct, buildTechTree, getCountryTechTree, isPartnerId, type CountryTechTree, type PlayableCountryId, type ResolvedUnit } from '@/config/countries';
 import { ARMY_MODIFIERS } from '@/config/bigFights';
-import { BASE_UNITS } from '@/config/units';
+import { arcs } from '@/config/driving';
+import { farthestReach, plainReach, reachToBuildings } from '@/config/reach';
+import { BASE_UNITS, vsPct, type DamageClass, type UnitDefinition } from '@/config/units';
 import { DOMESTIC_PARTNER, type MatchConfig } from '@/shared/types';
+import { AIController } from '../ai/AIController';
 import { Simulation } from '../Simulation';
+import type { Entity, PlayerState } from '../types';
 
 const partners = [null, DOMESTIC_PARTNER, ...COUNTRY_IDS.filter(isPartnerId)];
 const settings = [OLD_MATCH_RULES, { ...OLD_MATCH_RULES, longGuns: true, bigFights: true }, NEW_MATCH_RULES];
 let same = 0;
 for (const id of COUNTRY_IDS) {
-  if (ARSENALS[id]) continue;
+  if (hasOwnArms(id)) continue;
   for (const partner of partners) for (const rules of settings) {
     const [common, native] = [false, true].map((nativeArms) => getCountryTechTree(id, partner, { ...rules, nativeArms }));
     assert.notEqual(native, common, `${id}: both settings share one cached tree`);
@@ -55,4 +63,177 @@ assert.deepEqual([tree.superweapon.name, tree.superweapon.kind], ['Own Lance', C
 assert.throws(() => buildTechTree('usa', null, rules, { units: { no_such_unit: { trait: '' } } }), /no_such_unit/);
 assert.throws(() => buildTechTree('usa', null, rules, { units: {}, structures: { no_such_place: { name: '', description: '' } } }), /no_such_place/);
 
-console.log(`arsenal: ${same} trees the same with the setting and no row; a row comes before the bonuses`);
+
+// ---------------------------------------------------------------------------
+// The rules every row keeps
+// ---------------------------------------------------------------------------
+
+type Rows = Partial<Record<PlayableCountryId, NationalArms>>;
+interface Fielded {
+  nation: PlayableCountryId;
+  tree: CountryTechTree;
+  u: ResolvedUnit;
+}
+/** Base unit whose place it has: the same for all nations. */
+const slotOf = (u: Pick<ResolvedUnit, 'id' | 'replaces'>): string => u.replaces ?? u.id;
+const toughness = (u: UnitDefinition) => (u.hp * 100) / (100 - u.armor);
+const hits = (u: UnitDefinition, cls: DamageClass) => vsPct(u.weapon!, cls);
+
+/** What a card may claim. `most`: more of it than every other nation's in this slot; `is`: true of the unit by itself. */
+const CLAIMS: readonly { says: RegExp; most?: (u: ResolvedUnit) => number; is?: (u: ResolvedUnit, all: readonly Fielded[]) => boolean }[] = [
+  { says: /\bsees (?:the )?furthest\b/gi, most: (u) => u.sightTiles },
+  { says: /\b(?:trains (?:the )?fastest|quickest to train)\b/gi, most: (u) => -u.buildTimeTicks },
+  { says: /\bcheapest\b/gi, most: (u) => -u.cost },
+  { says: /\bdearest\b/gi, most: (u) => u.cost },
+  { says: /\b(?:fastest|quickest)\b/gi, most: (u) => u.speed },
+  { says: /\bslowest\b/gi, most: (u) => -u.speed },
+  { says: /\b(?:longest reach|reaches (?:the )?furthest|from further away than any other)\b/gi, most: (u) => plainReach(u.weapon!) },
+  { says: /\bshortest reach\b/gi, most: (u) => -plainReach(u.weapon!) },
+  { says: /\btoughest\b/gi, most: toughness },
+  { says: /\bfalls sooner\b/gi, most: (u) => -toughness(u) },
+  { says: /\bthickest armou?r\b/gi, most: (u) => u.armor },
+  { says: /\b(?:hardest (?:single )?hit|biggest gun)\b/gi, most: (u) => u.weapon!.damage },
+  { says: /\boutranges tanks\b/gi, is: (u, all) => all.every((t) => slotOf(t.u) !== 'heavy_tank' || plainReach(u.weapon!) > plainReach(t.u.weapon!)) },
+  { says: /\bbreaks buildings\b/gi, is: (u) => hits(u, 'structure') >= 100 },
+  { says: /\bwide splash\b/gi, is: (u) => u.weapon!.splashTiles >= 2 },
+  { says: /\b(?:top attack|roof)\b/gi, is: (u) => u.weapon!.topAttack === true },
+  { says: /\baircraft\b/gi, is: (u) => u.weapon!.targets.includes('air') },
+];
+/** Any other comparison with the rest of the world. */
+const UNPROVEN = /\b(?!forest|harvest|rest\b|test\b|west\b)[a-z]{2,}est\b|\bany other\b|\bthan (?:all|most)\b/i;
+
+function faults(rows: Rows): string[] {
+  const nations = (Object.entries(rows) as [PlayableCountryId, NationalArms][]).filter(([, arms]) => Object.keys(arms.units).length > 0);
+  const trees = nations.map(([nation, arms]) => ({ nation, arms, tree: buildTechTree(nation, null, rules, arms) }));
+  const all: Fielded[] = trees.flatMap(({ nation, tree: t }) => t.unitIds.map((id) => t.units[id]).filter((u) => u.weapon).map((u) => ({ nation, tree: t, u })));
+  const out: string[] = [];
+  for (const { nation, arms, tree: t } of trees) {
+    for (const [id, own] of Object.entries(arms.units)) {
+      // What a passive replaces, the row says for nothing.
+      const { weapon: gun = {}, ...rest } = COUNTRIES[nation].unitOverrides[id] ?? {};
+      for (const key of [...Object.keys(rest).filter((k) => k in own), ...Object.keys(gun ?? {}).filter((k) => k in (own.weapon ?? {}))]) out.push(`${nation}, ${id}: a passive in countries.ts replaces its ${key}, so the row's has no effect: make the passive a unitModifier (flat or pct)`);
+      if (/\d+ ?(?:tiles?\b|%|credits|\$|seconds?\b)|\$\d/.test(`${own.description ?? ''} ${own.trait}`)) out.push(`${nation}, ${id}: its text names a number that bonuses change`);
+      if (!own.description) out.push(`${nation}, ${id}: has no description, so its card describes the common one`);
+      if (!t.units[id].weapon) out.push(`${nation}, ${id}: is unarmed`);
+    }
+    for (const { u } of all.filter((x) => x.nation === nation)) {
+      const say = (why: string) => out.push(`${nation}, ${u.id}: ${why}`);
+      const w = u.weapon!;
+      if (!u.native) {
+        say('is still the common one: a nation that has weapons of its own has all of them');
+        continue;
+      }
+      if (arcs(w) ? u.sightTiles < farthestReach(w) && !/\bspotter\b/i.test(u.description) : u.sightTiles < farthestReach(w)) say(arcs(w) ? `shoots ${farthestReach(w)} tiles and sees ${u.sightTiles}: its description has to say that it needs a spotter` : `shoots ${farthestReach(w)} tiles straight and sees only ${u.sightTiles}: raise sightTiles`);
+      // Britain's marksman always has: no soldier does who did not.
+      const before = buildTechTree(nation, null, { ...rules, nativeArms: false }, undefined).units[u.id].weapon!;
+      const turret = reachToBuildings(t.structures.gun_turret.weapon!);
+      if (u.category === 'infantry' && reachToBuildings(w) > Math.max(turret, reachToBuildings(before))) say(`a soldier who hits buildings from ${reachToBuildings(w)} tiles outranges a Gun Turret (${turret}): give it rangeVs.structure`);
+      if (w.rangeVs?.air !== undefined && !w.targets.includes('air')) say('has a range at aircraft and cannot hit them: add air to targets');
+      let text = `${u.native.trait}. ${u.description}`;
+      const rivals = all.filter((x) => x.nation !== nation && slotOf(x.u) === slotOf(u));
+      for (const { says, most, is } of CLAIMS) {
+        const claim = text.match(says)?.[0];
+        if (!claim) continue;
+        text = text.replace(says, '');
+        const better = most && rivals.find((x) => most(x.u) >= most(u));
+        if (better) say(`"${claim}" is not true: ${better.nation} has ${better.u.name} (${Math.abs(most(better.u))} against ${Math.abs(most(u))})`);
+        if (is && !is(u, all)) say(`"${claim}" is not true`);
+      }
+      const unproven = text.match(UNPROVEN)?.[0];
+      if (unproven) say(`claims "${unproven}", which nothing here computes: add it to CLAIMS`);
+    }
+  }
+  return out;
+}
+
+const LEVELS: readonly AIDifficulty[] = ['easy', 'medium', 'normal', 'hard'];
+interface Priv {
+  st: { tick: number };
+  spawnUnitNear(p: PlayerState, def: unknown, near: Entity): Entity;
+  placeStructure(p: PlayerState, def: unknown, x: number, y: number, complete: boolean): Entity;
+  footprintError(owner: string, x: number, y: number, w: number, h: number, ignore: number, unitBlocks: undefined, water: boolean): string | null;
+}
+
+/** The armed units of this tree that a computer nation with every building and money never orders, in ten minutes' worth of decisions. */
+function ordersNot(level: AIDifficulty, nation: PlayableCountryId, own: CountryTechTree): string[] {
+  const sim = new Simulation({
+    matchId: 'ORDERS', matchSeed: 5, tickRateHz: 20, inputDelayTicks: 1, mapId: 'gbr', ...rules, players: [nation, 'japan'].map((countryId, slot) => ({ id: `n-${slot}`, name: countryId, slot, countryId })),
+  });
+  const priv = sim as unknown as Priv;
+  const me = sim.getPlayer('n-0');
+  me.techTree = own;
+  const yard = sim.state.entities.find((e) => e.ownerId === me.id)!;
+  const [x0, y0] = [me.spawn.x, me.spawn.y];
+  const profile = aiProfiles(sim.config)[level];
+  // All it would build itself, so that it saves for nothing, and what two levels never build: they are asked what they would order there.
+  for (const id of new Set(['construction_yard', ...profile.buildOrder, 'tech_center', 'airfield', 'naval_yard'])) {
+    const def = own.structures[id];
+    const { w, h } = def.footprint;
+    const spots = Array.from({ length: 81 * 81 }, (_, i) => [(i % 81) - 40, Math.floor(i / 81) - 40]).sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
+    const at = spots.find(([dx, dy]) => priv.footprintError(me.id, x0 + dx, y0 + dy, w, h, -1, undefined, def.placement === 'water') === null);
+    assert.ok(at, `setup: no room for ${id}`);
+    priv.placeStructure(me, def, x0 + at[0], y0 + at[1], true);
+  }
+  for (let i = 0; i < 8; i++) priv.spawnUnitNear(me, own.units.harvester, yard);
+  // Slot 0 thinks on the multiples of its interval; by now every level may build all it ever does.
+  priv.st.tick = profile.thinkIntervalTicks * Math.ceil((20 * 60 * 9) / profile.thinkIntervalTicks);
+  const ai = new AIController(sim, me.id, level, new Set());
+  const ordered = new Set<string>();
+  for (let think = 0; think < 400; think++) {
+    // With a full purse the hardest level buys only the dearest.
+    me.credits = think % 2 ? 2_900 : 200_000;
+    priv.st.tick += profile.thinkIntervalTicks;
+    // Its fleet wants an escort beside the first large ship.
+    if (think === 200) priv.spawnUnitNear(me, own.units.destroyer, sim.state.entities.find((e) => e.typeId === 'naval_yard')!);
+    for (const c of ai.update()) if (c.type === 'BUILD_UNIT') ordered.add(c.unitTypeId);
+  }
+  return own.unitIds.filter((id) => own.units[id].weapon && !ordered.has(id));
+}
+
+/** Roles that a level leaves out against its own rules: a Recruit has no navy and no siege guns, everybody else has everything. */
+function refused(nation: PlayableCountryId, arms: NationalArms): string[] {
+  const own = buildTechTree(nation, null, rules, arms);
+  return LEVELS.flatMap((level) => {
+    const profile = aiProfiles(rules)[level];
+    const leavesOut = (u: ResolvedUnit) => (u.category === 'naval' ? profile.fleetSize === 0 : slotOf(u) === 'artillery' && profile.maxUnitRangeTiles > 0 && !profile.siege);
+    return ordersNot(level, nation, own).filter((id) => !leavesOut(own.units[id])).map((id) => `${nation}, ${id}: a computer at level ${level} never orders one`);
+  });
+}
+
+const real = (Object.entries(ARSENALS) as [PlayableCountryId, NationalArms][]).filter(([nation]) => hasOwnArms(nation));
+assert.deepEqual([...faults(ARSENALS), ...real.flatMap(([nation, arms]) => refused(nation, arms))], []);
+
+// The same on rows that are wrong: Russia's with one thing changed, beside a rival who is cheaper, faster and tougher in everything.
+const { russia } = ARSENALS;
+assert.ok(russia, 'the wrong rows are made from Russia\'s');
+const change = (id: string, to: Partial<NationalArms['units'][string]>): NationalArms => {
+  const u = russia.units[id];
+  return { units: { ...russia.units, [id]: { ...u, ...to, ...(to.weapon && { weapon: { ...u.weapon, ...to.weapon } }) } } };
+};
+const rival = (id: string, to: Partial<NationalArms['units'][string]>): Rows => {
+  const units = Object.fromEntries(getCountryTechTree('iran', null, rules).unitIds.filter((u) => u in BASE_UNITS || u === 'zagros_battery').filter((u) => getCountryTechTree('iran', null, rules).units[u].weapon).map((u) => [u, { trait: 'Made up', description: 'Needs a spotter.' }]));
+  return { russia, iran: { units: { ...units, [id]: { ...units[id], ...to } } } };
+};
+const WRONG: readonly [what: string, rows: Rows, fault: RegExp][] = [
+  ['a trooper who shoots further than he sees', { russia: change('rocket_trooper', { sightTiles: 5 }) }, /rocket_trooper: shoots 8 tiles straight and sees only/],
+  ['a launcher that does not ask for a spotter', { russia: change('volna_battery', { description: 'Rockets.' }) }, /volna_battery: .*needs a spotter/],
+  ['a trooper who outranges a Gun Turret', { russia: change('rocket_trooper', { weapon: { rangeVs: {} } }) }, /rocket_trooper: a soldier who hits buildings from 8 tiles/],
+  ['a slot left out', { russia: { units: Object.fromEntries(Object.entries(russia.units).filter(([id]) => id !== 'gunboat')) } }, /gunboat: is still the common one/],
+  ['a range at aircraft without aircraft', { russia: change('destroyer', { weapon: { targets: ['ground'] } }) }, /destroyer: has a range at aircraft and cannot hit them/],
+  ['a cheaper rifle', rival('rifleman', { cost: russia.units.rifleman.cost }), /rifleman: "Cheapest" is not true: iran/],
+  ['a "cheapest" that a national discount takes away', { ...rival('heavy_tank', { cost: 1090 }), russia: change('heavy_tank', { trait: 'Cheapest tank' }) }, /heavy_tank: "Cheapest" is not true: iran .*\(744 against 788\)/],
+  ['a helicopter that reaches as far', rival('attack_helicopter', { weapon: { rangeTiles: 7 } }), /attack_helicopter: "Longest reach" is not true/],
+  ['a tank with the trooper\'s reach', rival('heavy_tank', { weapon: { rangeTiles: 7 } }), /rocket_trooper: "Outranges tanks" is not true/],
+  ['a gun that no longer breaks buildings', { russia: change('light_tank', { weapon: { vs: {} } }) }, /light_tank: "Breaks buildings" is not true/],
+  ['a claim that nobody computes', { russia: change('gunboat', { trait: 'Loudest boat' }) }, /gunboat: claims "Loudest"/],
+  ['a number in a text', { russia: change('gunboat', { description: 'Reaches 5 tiles.' }) }, /gunboat: its text names a number/],
+  ['a number that a passive replaces', { china: { units: { rifleman: { trait: 'Quick', description: 'Quick.', hp: 120 } } } }, /china, rifleman: a passive in countries\.ts replaces its hp/],
+];
+for (const [what, rows, fault] of WRONG) assert.ok(faults(rows).some((f) => fault.test(f)), `${what} passes: ${faults(rows).join('; ') || 'no fault'}`);
+// What the level's rule was: a helicopter whose shells fall in an arc, from beyond a Gun Turret.
+assert.deepEqual(
+  refused('russia', change('attack_helicopter', { weapon: { warhead: 'he_shell' } })).filter((f) => !f.includes('normal') && !f.includes('hard')),
+  ['russia, attack_helicopter: a computer at level easy never orders one'],
+);
+
+console.log(`arsenal: ${same} trees the same with the setting and no row; a row comes before the bonuses; ${real.map(([n, a]) => `${n}'s ${Object.keys(a.units).length} rows`).join(', ')} keep the rules, every level orders every role it may, ${WRONG.length + 1} wrong rows are found`);

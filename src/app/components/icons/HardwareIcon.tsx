@@ -9,7 +9,7 @@ import { UNIT_SHAPES } from './units';
  */
 const shapeOf = (icon: string) => {
   const [id, nation] = icon.split('@');
-  return (nation && ARMS[id]?.[nation]?.icon) || UNIT_SHAPES[id] || STRUCTURE_SHAPES[id];
+  return (nation && ARMS[nation]?.[id]?.icon) || UNIT_SHAPES[id] || STRUCTURE_SHAPES[id];
 };
 
 export const hasHardwareIcon = (id: string): boolean => !!shapeOf(id);

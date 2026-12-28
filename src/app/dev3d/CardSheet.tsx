@@ -11,7 +11,7 @@ import { STRIP } from '../play/[matchId]/hud/ui';
 import { GameController } from '../play/[matchId]/game/controller';
 import type { DeckTab } from '../play/[matchId]/game/buildDeck';
 import { useMedia } from '../play/[matchId]/useMedia';
-import { ARSENALS, type NationalArms } from '@/config/arsenal';
+import { hasOwnArms } from '@/config/arsenal';
 import type { PlayableCountryId } from '@/config/countries';
 import { createSkirmish } from '@/lib/skirmish';
 import { madeUpArms } from './madeUpArms';
@@ -39,13 +39,17 @@ function cardFaults(): string {
   return `${document.querySelectorAll('[data-build-card]').length} cards at ${innerWidth}x${innerHeight}, ${words.length} texts, none cut off`;
 }
 
-/** The build cards and the selected unit at the real sizes, with the longest words they may carry (arms=1) or as they are today. */
-export default function CardSheet({ nation, arms }: { nation: PlayableCountryId; arms: boolean }) {
+/** The build cards and the selected unit at the real sizes, as they are today, with the nation's own weapons, or with the longest words they may carry. */
+export default function CardSheet({ nation, arms }: { nation: PlayableCountryId; arms: 'own' | 'longest' | null }) {
   const narrow = useMedia(NARROW_QUERY);
   const [ctrl] = useState(() => {
-    if (arms) (ARSENALS as Partial<Record<PlayableCountryId, NationalArms>>)[nation] = madeUpArms(nation);
     const { config, bots } = createSkirmish({ playerName: 'Me', countryId: nation, mapId: 'random', opponents: [{ countryId: 'random', difficulty: 'easy' }] });
     const c = new GameController({ ...config, ...(arms ? { nativeArms: true } : {}) }, config.players[0].id, bots);
+    if (arms === 'longest' || (arms && !hasOwnArms(nation))) {
+      const me = c.sim.getPlayer(config.players[0].id);
+      const words = Object.entries(madeUpArms(nation).units).map(([id, { name, trait }]) => [id, { ...me.techTree.units[id], name: name!, native: { nation, trait } }]);
+      me.techTree = { ...me.techTree, units: { ...me.techTree.units, ...Object.fromEntries(words) } };
+    }
     c.setDeckTab('armour');
     return c;
   });

@@ -10,7 +10,7 @@ import { SUPPORT_POWERS } from '@/config/supportPowers';
 import type { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { STRIKE_WARNING_S, flightS } from '../shotPath';
 import type { WarheadId } from '@/config/units';
-import { armsOf } from '../arms';
+import { firedAt } from '../arms';
 import type { CompleteFx, DeathFx, Frame, IncomeFx, Marker, Module3D, ModuleContext, ModuleFactory, OwnedUnit, ShotFx, UnitPose } from '../contract';
 import { AbilityFx } from './abilities';
 import { playAftermath } from './aftermath';
@@ -192,7 +192,7 @@ class BattleFx implements Module3D {
   private surface: Surface = 'earth';
   private shooter: OwnedUnit | undefined;
   /** How the shooter's own nation fires, where that differs. */
-  private ownShot: RoundLook | undefined;
+  private ownShot: RoundLook | null = null;
 
   /** Where it strikes, into `to`: the target's body, or the near wall of a building. */
   private mark(frame: Frame, s: ShotFx): void {
@@ -231,7 +231,8 @@ class BattleFx implements Module3D {
     if (sight === 0) return;
     const shooter = frame.sim.getEntity(s.shooterId);
     this.shooter = shooter;
-    this.ownShot = shooter && armsOf(frame.sim.getUnitDef(shooter))?.shot;
+    const def = shooter?.kind === 'unit' ? frame.sim.getUnitDef(shooter) : undefined;
+    this.ownShot = def?.weapon ? firedAt(def, def.weapon, s.at ?? null).shot : null;
     this.gun(s);
     this.mark(frame, s);
     this.fire(s.warhead, s.damage, (sight & 1) !== 0, (sight & 2) !== 0);
@@ -548,7 +549,7 @@ class BattleFx implements Module3D {
       this.bore.set(Math.cos(up), Math.sin(up), 0);
       this.surface = surface;
       this.barrels = barrels;
-      this.ownShot = undefined;
+      this.ownShot = null;
       this.from.set(x - length / 2, st.ground(x - length / 2, z + off) + 0.35, z + off);
       this.to.set(x + length / 2, st.ground(x + length / 2, z + off) + 0.15, z + off);
       this.fire(warhead, damage, true, true);

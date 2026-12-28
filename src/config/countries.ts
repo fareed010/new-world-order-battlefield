@@ -959,8 +959,8 @@ export function getCountry(countryId: CountryId): CountryDefinition {
   return COUNTRIES[countryId];
 }
 
-/** Effect lines for one passive (economy, unit modifiers, base-unit overrides), for lobby cards / tooltips. */
-export function describePassive(p: CountryPassive): string[] {
+/** Effect lines for one passive (economy, unit modifiers, base-unit overrides), for lobby cards / tooltips, with the names of this nation's tree. */
+export function describePassive(p: CountryPassive, tree: Pick<CountryTechTree, 'units'>): string[] {
   const out: string[] = [];
   const e = p.economy ?? {};
   const pctText = (pct: number) => `${pct > 100 ? '+' : ''}${pct - 100}%`;
@@ -970,13 +970,8 @@ export function describePassive(p: CountryPassive): string[] {
   if (e.structureBuildTimePct !== undefined) out.push(`Structure build time ${pctText(e.structureBuildTimePct)}`);
   if (e.powerOutputPct !== undefined) out.push(`Power output ${pctText(e.powerOutputPct)}`);
   for (const m of p.unitModifiers ?? []) out.push(m.label);
-  out.push(...describeUnitOverrides(p.unitOverrides ?? {}));
+  out.push(...describeUnitOverrides(p.unitOverrides ?? {}, tree));
   return out;
-}
-
-/** Player-facing list of every passive bonus line across both passives. */
-export function describeCountryPassives(c: CountryDefinition): string[] {
-  return c.passives.flatMap(describePassive);
 }
 
 const STAT_LABELS: Record<string, string> = {
@@ -992,16 +987,16 @@ const STAT_LABELS: Record<string, string> = {
   splashTiles: 'splash',
 };
 
-/** Human-readable "Unit stat base -> new" lines for unit overrides (diffed against BASE_UNITS). */
-function describeUnitOverrides(overrides: Readonly<Record<UnitTypeId, UnitOverride>>): string[] {
+/** Human-readable "Unit stat base -> new" lines for unit overrides (diffed against BASE_UNITS; a nation's own weapon has no such base). */
+function describeUnitOverrides(overrides: Readonly<Record<UnitTypeId, UnitOverride>>, { units }: Pick<CountryTechTree, 'units'>): string[] {
   const out: string[] = [];
   const fmt = (v: unknown) => (Array.isArray(v) ? v.join('/') : String(v));
   for (const id of Object.keys(overrides).sort()) {
     const o = overrides[id];
-    const base = Object.prototype.hasOwnProperty.call(BASE_UNITS, id)
+    const base = !units[id]?.native && Object.prototype.hasOwnProperty.call(BASE_UNITS, id)
       ? (BASE_UNITS as Record<string, UnitDefinition>)[id]
       : undefined;
-    const name = base?.name ?? id;
+    const name = units[id]?.name ?? id;
     const { weapon, ...rest } = o;
     for (const key of Object.keys(rest).sort()) {
       const next = (rest as Record<string, unknown>)[key];

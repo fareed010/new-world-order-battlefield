@@ -1,11 +1,13 @@
 /** Small pure HUD wording helpers (no React), shared by HUD components and their checks. */
-import { ARSENALS, type NationalArms } from '@/config/arsenal';
 import { nationOfSeat, type AIDifficultyId, type MatchConfig, type PlayerId, type RemovedBy } from '@/shared/types';
 import type { LeadUnit } from '@/config/leadUnits';
-import type { DamageClass } from '@/config/units';
+import type { DamageClass, UnitDefinition } from '@/config/units';
+import { actsLike } from '@/config/weaponWords';
 import { COUNTER_HINT } from './matchup';
+import { pluralUnit } from './plural';
 
 export { withArticle } from '@/lib/article';
+export { pluralUnit, pluralsOf } from './plural';
 
 const COMPASS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'] as const;
 
@@ -278,8 +280,8 @@ export function unitStrength(cost: number, infantry: boolean): number {
   return infantry ? cost / 1000 : cost / 500;
 }
 /** Soldiers with a cannon (Jade Guard) stand up to armour like a tank does, so they count in full. */
-export function strengthOf(def: { cost: number; category: string; weapon: { warhead: string } | null }): number {
-  return unitStrength(def.cost, def.category === 'infantry' && def.weapon?.warhead !== 'cannon');
+export function strengthOf(def: Pick<UnitDefinition, 'cost' | 'category' | 'weapon'>): number {
+  return unitStrength(def.cost, def.category === 'infantry' && (!def.weapon || actsLike(def.weapon) !== 'cannon'));
 }
 
 /** Known defences alone ask for at most this much more than the level does. */
@@ -874,22 +876,6 @@ const TILE_SHORT_NAMES: Readonly<Record<string, string>> = { 'Superweapon Site':
 /** A support-power tile's 'needs ...' line: a short name, else the building's first word ("Radar", "Airfield"). */
 export function requiresTileLabel(structureName: string): string {
   return TILE_SHORT_NAMES[structureName] ?? structureName.split(' ')[0];
-}
-
-type Units = NationalArms['units'];
-/** The plurals that nations' own weapons bring with them, by name. */
-export const pluralsOf = (units: Units): [name: string, plural: string][] => Object.values(units).flatMap((u) => (u.name && u.plural ? [[u.name, u.plural] as [string, string]] : []));
-const OWN_PLURALS = new Map(Object.values(ARSENALS).flatMap((arms) => pluralsOf(arms.units)));
-
-/** "Light Tank" -> "Light Tanks", "Rifleman" -> "Riflemen", "Recon Buggy" -> "Recon Buggies"; n === 1 keeps the name. */
-export function pluralUnit(name: string, n: number, own: ReadonlyMap<string, string> = OWN_PLURALS): string {
-  const plural = own.get(name);
-  if (n !== 1 && plural) return plural;
-  if (n === 1 || /(?:artillery|infantry|cavalry)$/i.test(name)) return name;
-  if (/man$/.test(name)) return `${name.slice(0, -3)}men`;
-  if (/[^aeiou]y$/i.test(name)) return `${name.slice(0, -1)}ies`;
-  if (/(?:s|x|z|ch|sh)$/i.test(name)) return `${name}es`;
-  return `${name}s`;
 }
 
 /** The selection's condition word: 'building 12%' for a structure under construction (playtest 9: it read 'healthy'). */

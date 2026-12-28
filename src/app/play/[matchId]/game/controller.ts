@@ -20,9 +20,10 @@
  */
 
 import { iconOf, ownCard, type OwnCard } from '@/app/arsenal';
-import { plainReach } from '@/config/reach';
-import { WARHEAD_MATCHUP, type DamageClass, type UnitDefinition, type WeaponDefinition } from '@/config/units';
+import type { UnitDefinition, WeaponDefinition } from '@/config/units';
+import { actsLike, matchupWords, rangeWords } from '@/config/weaponWords';
 import { strokeDashed } from './dashedRoute';
+import { damageClassOf, firedOf } from './fired';
 import { COUNTER_HINT, attackEffect, hunters, weakText, type AttackEffect } from './matchup';
 import { reducedMotionNow } from '@/app/shell/motion';
 import { describePassive, type ResolvedStructure } from '@/config/countries';
@@ -245,7 +246,7 @@ export function defenceLine(def: Pick<ResolvedStructure, 'role' | 'weapon'> | un
   const w = def?.role === 'defense' ? def.weapon : undefined;
   if (!w) return null;
   const layers = w.targets.includes('air') ? (w.targets.includes('ground') ? 'ground and air' : 'air') : 'ground';
-  return `Defence · range ${plainReach(w)} tiles · hits ${layers} · ${WARHEAD_MATCHUP[w.warhead] ?? ''}`.replace(/ · $/, '');
+  return `Defence · range ${rangeWords(w, ' tiles')} · hits ${layers} · ${matchupWords(w, w.vs !== undefined)}`;
 }
 
 export interface HudStructureButton {
@@ -304,7 +305,7 @@ export interface HudUnitButton {
   description: string;
   /** Warhead matchup line ("Strong vs vehicles, weak vs infantry"); null when unarmed. */
   matchup: string | null;
-  /** The weapon's warhead id ('cannon' marks a main battle line unit for Field orders); null when unarmed. */
+  /** The warhead it acts like ('cannon' marks a main battle line unit for Field orders); null when unarmed. */
   warhead: string | null;
   infantry?: boolean;
   /** A refinery's free unit (the harvester): Field orders' "replace your harvester" Train. */
@@ -1526,9 +1527,9 @@ export class GameController {
         shot: (shooter, target) => {
           this.armyHit(shooter, target);
           const at = entityCenter(target);
-          this.pushShot(shooter, target.id, at.x, at.y, target.kind === 'structure' ? 12 : target.layer === 'air' ? 24 : 2);
+          this.pushShot(shooter, target, at.x, at.y, target.kind === 'structure' ? 12 : target.layer === 'air' ? 24 : 2);
         },
-        groundShot: (shooter, at) => this.pushShot(shooter, -1, at.x, at.y, 0),
+        groundShot: (shooter, at) => this.pushShot(shooter, null, at.x, at.y, 0),
         // Polish loop 47: the player never learned what a superweapon strike did.
         strikeReport: (text) => this.notice(text, STRIKE_REPORT_MS),
       },
@@ -3640,24 +3641,25 @@ export class GameController {
   }
 
   /** Records one shot for the weapon fx (renderer drawShots): ends, warhead and splash at fire time. */
-  private pushShot(shooter: Entity, targetId: EntityId, toX: number, toY: number, toUp: number): void {
-    const w = shooter.kind === 'structure' ? this.sim.getStructureDef(shooter)?.weapon : this.sim.getUnitDef(shooter)?.weapon;
-    if (!w) return;
+  private pushShot(shooter: Entity, target: Entity | null, toX: number, toY: number, toUp: number): void {
+    const fired = firedOf(this.sim, shooter, target && damageClassOf(this.sim, target));
+    if (!fired) return;
     // A big battle fires hundreds of shots a second: keep the newest.
     if (this.shotFx.length >= SHOT_FX_CAP) this.shotFx.splice(0, this.shotFx.length - SHOT_FX_CAP + 1);
     const from = shooter.kind === 'structure' ? entityCenter(shooter) : { x: shooter.x, y: shooter.y };
     this.shotFx.push({
       shooterId: shooter.id,
-      targetId,
+      targetId: target?.id ?? -1,
       fromX: from.x,
       fromY: from.y,
       fromUp: shooter.kind === 'structure' ? (DEFENCE_MUZZLE_UP[shooter.tileW] ?? 12) : shooter.layer === 'air' ? 26 : 4,
       toX,
       toY,
       toUp,
-      warhead: w.warhead,
-      splashTiles: w.splashTiles,
-      damage: w.damage,
+      warhead: fired.warhead,
+      at: fired.at,
+      splashTiles: fired.splashTiles,
+      damage: fired.damage,
       bornMs: this.pictureMs(),
     });
   }
@@ -3762,7 +3764,7 @@ export class GameController {
       first ??= d.name;
     }
     if (!weapons.length) return null;
-    const cls: DamageClass = e.kind === 'structure' ? (this.sim.getStructureDef(e)?.armorClass ?? 'structure') : (this.sim.getUnitDef(e)?.armorClass ?? 'none');
+    const cls = damageClassOf(this.sim, e);
     const effect = attackEffect(weapons, cls, e.armor, hunts) ?? 'ok';
     const target = e.kind === 'structure' ? (this.sim.getStructureDef(e)?.name ?? 'this target') : (this.sim.getUnitDef(e)?.name ?? 'this target');
     return {
@@ -6008,7 +6010,7 @@ export class GameController {
     const defs = me?.techTree.units ?? {};
     const lead = leadUnitOf(me?.countryId)?.unitId;
     const queued = this.sim.state.entities.flatMap((e) => (e.kind === 'structure' && e.hp > 0 && e.ownerId === this.localNationId ? e.productionQueue : []));
-    return armyMix([...army.map((e) => e.typeId), ...queued].flatMap((id) => (defs[id]?.weapon ? [{ cost: defs[id].cost, warhead: defs[id].weapon.warhead, infantry: defs[id].category === 'infantry', lead: id === lead }] : [])));
+    return armyMix([...army.map((e) => e.typeId), ...queued].flatMap((id) => (defs[id]?.weapon ? [{ cost: defs[id].cost, warhead: actsLike(defs[id].weapon), infantry: defs[id].category === 'infantry', lead: id === lead }] : [])));
   }
 
   private infantryCount(units: readonly Entity[]): number {
@@ -8066,8 +8068,8 @@ export class GameController {
           icon: iconOf(def),
           own: ownCard(def),
           description: def.description,
-          matchup: def.weapon ? (WARHEAD_MATCHUP[def.weapon.warhead] ?? null) : null,
-          warhead: def.weapon ? def.weapon.warhead : null,
+          matchup: def.weapon ? matchupWords(def.weapon, !!def.native) : null,
+          warhead: def.weapon ? actsLike(def.weapon) : null,
           infantry: def.category === 'infantry',
           harvester: this.harvesterTypeIds(me).has(def.id),
           cost: def.cost,
@@ -8322,7 +8324,7 @@ export class GameController {
       countryName: country?.name ?? '',
       countryColor: country?.color ?? '#9ca3af',
       passiveName: country?.passiveName ?? '',
-      passiveDetail: country ? country.passives.map((p) => `${p.name}: ${describePassive(p).join(', ') || p.description}`).join('\n') : '',
+      passiveDetail: country ? country.passives.map((p) => `${p.name}: ${describePassive(p, me!.techTree).join(', ') || p.description}`).join('\n') : '',
       superweapon: {
         name: sw?.name ?? '',
         charge: me?.superweaponCharge ?? 0,

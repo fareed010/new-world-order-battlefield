@@ -18,11 +18,12 @@ import type { HudUnitButton } from '@/app/play/[matchId]/game/controller';
 import { pluralUnit, pluralsOf, withArticle } from '@/app/play/[matchId]/game/hudText';
 import { LONG_ROD, lookOf } from '@/app/play/[matchId]/game3d/fx/rounds';
 import { BuildCard } from '@/app/play/[matchId]/hud/BuildDeck';
-import { ARSENALS, type NationalArms } from '@/config/arsenal';
+import { ARSENALS, hasOwnArms, type NationalArms } from '@/config/arsenal';
 import { COUNTRY_IDS, NEW_MATCH_RULES, buildTechTree, getCountryTechTree, type PlayableCountryId, type ResolvedUnit } from '@/config/countries';
+import type { DamageClass } from '@/config/units';
 import type { Arms, ArmsTable } from '../arms';
 import { SLOTS } from '../arms';
-import { ARMS, armsOf, iconOf, ownCard, reportOf, runningOf } from '../index';
+import { ARMS, firedAt, iconOf, ownCard, runningOf } from '../index';
 import { ROLES } from '../roles';
 
 const NATIVE = { ...NEW_MATCH_RULES, nativeArms: true };
@@ -56,17 +57,18 @@ const SHARED: Readonly<Record<string, string>> = {
   destroyer: 'ship+wash, weapon_naval_gun, shell, salvo 3',
   hover_transport: 'fan+wash',
 };
-function shots(def: ResolvedUnit): string[] {
+function shots(def: ResolvedUnit, at: DamageClass | null): string[] {
   const w = def.weapon;
   if (!w) return [];
-  const [one, many] = [1, 2].map((barrels) => armsOf(def)?.shot ?? lookOf(w.warhead, w.damage, barrels));
+  const { shot, warhead } = firedAt(def, w, at);
+  const [one, many] = [1, 2].map((barrels) => shot ?? lookOf(warhead, w.damage, barrels));
   if (one.kind === 'bullets' && many.kind === 'bullets') return [`bullets ${one.count} ${many.count}`];
   if (one.kind === 'shot' && many.kind === 'shot') return [`shot ${one.length} ${many.length}`];
   return [...new Set([one, many].map((l) => (l.kind === 'salvo' ? `salvo ${l.count}` : l.kind)))];
 }
-function heard(def: ResolvedUnit): string {
+function heard(def: ResolvedUnit, at: DamageClass | null = null): string {
   const feet = footfallOf(def);
-  return [runningOf(def)?.layers.map((l) => l.made).join('+'), feet && `${feet.sound} ${feet.level}`, def.weapon && reportOf(def, def.weapon), ...shots(def)].filter(Boolean).join(', ');
+  return [runningOf(def)?.layers.map((l) => l.made).join('+'), feet && `${feet.sound} ${feet.level}`, def.weapon && firedAt(def, def.weapon, at).report, ...shots(def, at)].filter(Boolean).join(', ');
 }
 let same = 0;
 for (const nation of COUNTRY_IDS)
@@ -100,37 +102,39 @@ function faults(nation: PlayableCountryId, arms: NationalArms): string[] {
 }
 /** Rows of looks and sounds for something that is not there. */
 const strays = (table: typeof ARMS, arsenals: Readonly<Partial<Record<string, NationalArms>>>): string[] =>
-  Object.entries(table).flatMap(([id, rows]) =>
-    Object.keys(rows ?? {}).flatMap((nation) => {
+  Object.entries(table).flatMap(([nation, rows]) =>
+    Object.keys(rows).flatMap((id) => {
       if (!(id in common(nation as PlayableCountryId))) return [`src/app/arsenal: ${nation} has no ${id}`];
       return arsenals[nation]?.units[id] ? [] : [`src/app/arsenal: ${nation} has no ${id} of its own in src/config/arsenal, so its row is never used`];
     }),
   );
-const real = Object.entries(ARSENALS) as [PlayableCountryId, NationalArms][];
-assert.deepEqual([...real.flatMap(([nation, arms]) => faults(nation, arms)), ...strays(ARMS, ARSENALS)], []);
-assert.equal(Object.keys(ARMS).length, new Set(Object.keys(ARMS)).size);
+/** Weapons of a nation's own that would be drawn as everybody's. */
+const bare = (table: typeof ARMS, nation: string, arms: NationalArms): string[] => Object.keys(arms.units).flatMap((id) => (table[nation]?.[id]?.icon ? [] : [`${nation}, ${id}: has no icon of its own in src/app/arsenal`]));
+const real = (Object.entries(ARSENALS) as [PlayableCountryId, NationalArms][]).filter(([nation]) => hasOwnArms(nation));
+assert.deepEqual([...real.flatMap(([nation, arms]) => [...faults(nation, arms), ...bare(ARMS, nation, arms)]), ...strays(ARMS, ARSENALS)], []);
 
 // The same on rows that are wrong.
-assert.deepEqual(strays({ artillery: { russia: {} }, heavy_tank: { russia: {} } }, {}), [
+assert.deepEqual(strays({ russia: { artillery: {}, heavy_tank: {} } }, {}), [
   'src/app/arsenal: russia has no artillery',
   'src/app/arsenal: russia has no heavy_tank of its own in src/config/arsenal, so its row is never used',
 ]);
+assert.equal(bare({}, 'usa', { units: { heavy_tank: { trait: '' } } }).length, 1);
 assert.equal(faults('usa', { units: { heavy_tank: { name: 'M1A2 Abrams', trait: 'Stops two rockets and drones' }, engineer: { name: 'Sapper', trait: '' } } }).length, 5);
 assert.deepEqual(faults('usa', { units: { heavy_tank: { name: 'M1A2 Abrams', plural: 'M1A2 Abrams', trait: 'Stops two rockets' } } }), []);
 // @ts-expect-error -- no such unit
-void ({ no_such_tank: {} } satisfies ArmsTable<'tracks'>);
+void ({ russia: { no_such_tank: {} } } satisfies ArmsTable<'tracks'>);
 // @ts-expect-error -- a ship stands in another file
-void ({ destroyer: {} } satisfies ArmsTable<'tracks'>);
+void ({ russia: { destroyer: {} } } satisfies ArmsTable<'tracks'>);
 // @ts-expect-error -- no such nation
-void ({ heavy_tank: { atlantis: {} } } satisfies ArmsTable<'tracks'>);
+void ({ atlantis: {} } satisfies ArmsTable<'tracks'>);
 // @ts-expect-error -- no such sound
 void ({ report: 'weapon_catapult' } satisfies Arms);
 
 // --- A made-up row for Russia's main tank, here and never in the game. ---
 const row: Arms = { report: 'weapon_naval_gun', shot: LONG_ROD, running: RUNNING.jet, icon: createElement('path', { d: 'M0 0h64v29H0Z' }) };
 const table = ARMS as Record<string, Record<string, Arms>>;
-const before = table.heavy_tank;
-table.heavy_tank = { ...before, russia: row };
+const before = table.russia;
+table.russia = { heavy_tank: row };
 const tanks = { russia: native('russia', madeUpArms('russia')).heavy_tank, japan: native('japan', madeUpArms('japan')).heavy_tank, off: common('russia').heavy_tank };
 const changed = heard(tanks.russia);
 assert.equal(changed, 'jet, weapon_naval_gun, shot 3.2 3.2');
@@ -139,7 +143,12 @@ for (const [who, def] of [['Japan', tanks.japan], ['Russia without its own weapo
   assert.equal(heard(def), SHARED.heavy_tank, `${who} got Russia's row`);
   assert.equal(drawn(iconOf(def)), drawn('heavy_tank'), `${who} got Russia's silhouette`);
 }
-table.heavy_tank = before;
+
+// A second weapon, at one class of target only: a missile at heavy armour, a gun at everything else.
+table.russia = { heavy_tank: { ...row, at: { heavy: { like: 'ap_rocket' }, air: { like: 'ap_rocket', report: 'weapon_heli_gun', shot: LONG_ROD } } } };
+assert.deepEqual(([null, 'light', 'heavy', 'air'] as const).map((at) => heard(tanks.russia, at)), [changed, changed, 'jet, weapon_rocket, missile', 'jet, weapon_heli_gun, shot 3.2 3.2']);
+assert.deepEqual([firedAt(tanks.russia, tanks.russia.weapon!, 'heavy').warhead, firedAt(tanks.off, tanks.off.weapon!, 'heavy').warhead], ['ap_rocket', 'cannon'], 'it flies as the gun does');
+table.russia = before;
 
 // --- Words. ---
 const own = new Map(pluralsOf({ heavy_tank: { name: 'M1A2 Abrams', plural: 'M1A2 Abrams', trait: '' } }));
@@ -157,7 +166,7 @@ assert.deepEqual(said(card(tanks.russia, seen(tanks.russia))), ['Main tank', 'Ch
 assert.equal(card(tanks.off, seen(tanks.off)), card(tanks.off, {}), 'a card without a weapon of its own has changed');
 assert.deepEqual(said(card(tanks.off, seen(tanks.off))), ['Heavy Tank']);
 
-// The pictures of /dev3d?cards=1&arms=1 prove the room there is only while the made-up words fill it.
+// The pictures of /dev3d?cards=longest prove the room there is only while the made-up words fill it.
 const longest = COUNTRY_IDS.flatMap((nation) => Object.values(madeUpArms(nation).units));
 assert.equal(Math.max(...longest.map((u) => u.name!.length)), CARD_ROOM.name);
 assert.equal(Math.min(...longest.map((u) => u.trait.length)), CARD_ROOM.trait);
@@ -166,7 +175,7 @@ assert.equal(Object.keys(ROLES).length, Object.values(SLOTS).flat().length);
 // --- Nobody goes round the table or the tree. ---
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const round = (file: string, source: string): string[] => [
-  ...(/\bcommon(Running|Report)\b/.test(source) && !/^(arsenal\/index|audio\/running|play\/\[matchId\]\/game\/gunSounds)\.ts$/.test(file) ? [`${file} asks for the sound every nation shares: use runningOf or reportOf of src/app/arsenal`] : []),
+  ...(/\bcommon(Running|Report)\b/.test(source) && !/^(arsenal\/index|audio\/running|play\/\[matchId\]\/game\/gunSounds)\.ts$/.test(file) ? [`${file} asks for the sound every nation shares: use runningOf or firedAt of src/app/arsenal`] : []),
   // The one name no tree has: the unit that a nation's own replaces.
   ...(/BASE_UNITS\[[^\]]+\]!?\.name|getCountry\([^)]*\)\.(superweapon|exclusiveUnits\S*)\.name/.test(source) && file !== 'lobby/room/NationIntel.tsx' ? [`${file} takes a name from the common table: take it from the nation's tree (playedTree, getUnitDef)`] : []),
 ];

@@ -88,6 +88,12 @@ export const RUNNING = {
   },
 } as const satisfies Record<string, Running>;
 
+/** The same kind of machine in another voice: higher or deeper (1 = as it is). */
+export const voiced = (machine: Running, pitch: number): Running => ({
+  ...machine,
+  layers: machine.layers.map((l) => ({ ...l, pitch: [l.pitch[0] * pitch, l.pitch[1] * pitch] as const })),
+});
+
 /** Unit types that do not sound like the rest of their kind. */
 const BY_TYPE: Readonly<Record<string, keyof typeof RUNNING>> = {
   recon_buggy: 'buggy',

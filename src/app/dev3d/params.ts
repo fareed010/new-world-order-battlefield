@@ -15,7 +15,8 @@
  *   sky=match              weather and start hour from the seed, as in a match (default: a clear day from 9:00)
  *   events=1               supply drops, a satellite, convoys (MatchConfig.mapEvents)
  *   arms=1                 every nation's own weapons (MatchConfig.nativeArms)
- *   cards=1                no battle: the build cards and unit cards of `country`; with arms=1 the longest words they may carry
+ *   cards=1                no battle: the build cards and unit cards of `country`; with arms=1 its own weapons (made-up words while it has none);
+ *                          cards=longest: made-up ones with the longest words a card may carry
  *   fog=0                  see the whole map
  *   view=globe|command|third|first
  *   follow=main_tank       unit type or entity id for third / first person (default: an armed own unit)
@@ -59,6 +60,7 @@ export interface Dev3DParams {
   events: boolean;
   arms: boolean;
   cards: boolean;
+  longestCards: boolean;
   view: ViewMode;
   follow: string | null;
   yaw: number | null;
@@ -134,7 +136,8 @@ export function parseParams(search: string): Dev3DParams {
     fog: q.get('fog') !== '0',
     events: q.get('events') === '1',
     arms: q.get('arms') === '1',
-    cards: q.get('cards') === '1',
+    cards: q.get('cards') === '1' || q.get('cards') === 'longest',
+    longestCards: q.get('cards') === 'longest',
     view: pick('view', isViewMode, 'command', ['globe', 'command', 'third', 'first']),
     follow: q.get('follow'),
     yaw: num('yaw', null),

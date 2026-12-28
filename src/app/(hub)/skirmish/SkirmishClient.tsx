@@ -501,7 +501,7 @@ function NationSummary({ countryId }: { countryId: CountryId }) {
     <div className="grid gap-x-4 gap-y-1 text-[13px] leading-snug text-[var(--text-muted)] sm:grid-cols-2">
       {country.passives.map((p) => (
         <p key={p.name}>
-          <span className="font-semibold text-[var(--text-strong)]">{p.name}:</span> {describePassive(p).join(' · ') || p.description}
+          <span className="font-semibold text-[var(--text-strong)]">{p.name}:</span> {describePassive(p, tree).join(' · ') || p.description}
         </p>
       ))}
       {exclusives.length > 0 && (

@@ -36,7 +36,7 @@ Design, 28 December 2026. Read against commit 8c248917 (`SIM_VERSION` 112, `PROT
 - **Damage by class:** Bradley 110% on heavy armour (drawn as its missile), BMP-3 110% and Challenger 2 125% on buildings.
 - **Top attack:** Javelin, HJ-12 and NLAW do 100% whatever side they meet. Kornet and Toophan do 80 / 100 / 140% front / flank / rear, like every straight shot today.
 - **Range by target** where it differs: Starstreak 8 against aircraft; Kornet and Toophan 6 against buildings, so that no trooper outranges a Gun Turret; Toophan's partner Misagh 6 against aircraft.
-- **Ships against aircraft:** all five large ones (8, 8, 11, 7, 6 as in the tables), and all patrol boats but Iran's.
+- **Ships against aircraft:** all five large ones (8, 8, 11, 7, 6 as in the tables), and all patrol boats but Iran's. `navies` adds 2 to every range of a large ship, so `rangeVs.air` in its row is **2 lower than the table** (Gorshkov: 5).
 - **Starting units:** Iran starts with one Safir jeep and two riflemen instead of three riflemen; its engineer stays.
 
 ### USA
@@ -55,6 +55,8 @@ Design, 28 December 2026. Read against commit 8c248917 (`SIM_VERSION` 112, `PROT
 | destroyer | Warship: **Arleigh Burke Destroyer** | 1600 / 1100 / 45 / 16 / 90 / 55 / 8 | 1830 / 1150 / 45 / 16 / 104 / 60 / 9 (1.02) | All-rounder: land at 9, aircraft at 8 | raked mast, eight-sided panels | 127 mm gun |
 
 ### China
+**Before its row:** the passive in `countries.ts` sets a rifleman's health to 140, whatever the row says. It has to become a `unitModifier` of +15 first; `arsenal.ts` refuses the row until then.
+
 **Quick and in one blow.** Strong at: fast start, salvos, drones in threes. Weak at: thin light vehicles. Try first: many riflemen early, then Type 15.
 
 | Id | On the card: role, then name | Today | Native (value) | What the player feels | Look | Sound |
@@ -85,19 +87,21 @@ Design, 28 December 2026. Read against commit 8c248917 (`SIM_VERSION` 112, `PROT
 | destroyer | Warship: **Type 45 Destroyer** | 1600 / 1100 / 45 / 16 / 90 / 55 / 8 | 1640 / 1020 / 45 / 17 / 80 / 52 / 8 (1.02) | Aircraft at 11, the furthest of all ships; weaker against land | tall pyramid mast with a spinning ball: new model | 114 mm gun; missile for aircraft |
 
 ### Russia
+Built in round 6 with other prices and one ship's health than first planned here: at the first ones seven slots were more than 15 points from today's table. Measured by `npm run fights -- --only=slots`, 20 fights a pair, Russia without and with its own weapons: rifles 49 / 46, missile troops 63 / 66, scouts 71 / 66, light armour 56 / 66, main tanks 49 / 39, long-range fire 81 / 73, helicopters 30 / 20, patrol boats 39 / 40, warships 38 / 39. The values in brackets are those of the first prices.
+
 **Mass and reach.** Strong at: cheap riflemen and tanks, long missiles, a drone nobody can jam. Weak at: each unit alone. Try first: two squads and a BMP-3.
 
 | Id | On the card: role, then name | Today | Native (value) | What the player feels | Look | Sound |
 |---|---|---|---|---|---|---|
-| rifleman | Rifle squad: **AK-12 Rifleman** | 100 / 125 / 0 / 15 / 15 / 20 / 4 | 84 / 102 / 0 / 15 / 11 / 16 / 4 (1.05) | **Early trait:** cheapest rifle and trains in 4 s: comes in numbers, falls sooner | AK line, curved magazine | dry AK bursts |
+| rifleman | Rifle squad: **AK-12 Rifleman** | 100 / 125 / 0 / 15 / 15 / 20 / 4 | 80 / 102 / 0 / 15 / 11 / 16 / 4 (1.05) | **Early trait:** cheapest rifle and trains in 4 s: comes in numbers, falls sooner | AK line, curved magazine | dry AK bursts |
 | rocket_trooper | Missile troops: **Kornet and Verba Trooper** | 300 / 100 / 0 / 14 / 45 / 40 / 6 | 325 / 115 / 0 / 11 / 62 / 60 / 7 (0.97) | Reach 7 against vehicles and aircraft, 6 against buildings; hits plates like a gun, so front hits do less; slow feet | long tube on a low stand, fired from one knee | loud launch, long hiss to the hit |
-| recon_buggy | Scout: **Tigr-M** | 400 / 220 / 10 / 45 / 12 / 11 / 4 | 410 / 215 / 8 / 47 / 10 / 8 / 4 (1.03) | Quick gun, thin plates | tall square 4x4 with a bonnet | PK or 12.7 mm remote gun |
-| light_tank | Light armour: **BMP-3** | 700 / 400 / 25 / 29 / 40 / 27 / 5 | 680 / 330 / 20 / 30 / 52 / 31 / 5 (0.99) | Biggest gun on a thin hull; good on buildings | today's Russian light tank is this vehicle; TWO barrels | 100 mm thump with 30 mm rattle |
-| heavy_tank | Main tank: **T-90M** | 1200 / 700 / 35 / 20 / 70 / 40 / 5 | 1050 / 600 / 32 / 22 / 60 / 37 / 5 (1.01) | Cheapest full tank: comes in numbers | today's fits; add the cage roof | 125 mm, autoloader clank |
-| volna_battery | Long-range fire: **Tornado-S Rocket Battery** | 1100 / 300 / 10 / 18 / 70 / 90 / 10 | 1180 / 300 / 10 / 18 / 74 / 100 / 12 (0.99) | Reach 12, wide splash, slow reload: saturates a place, does not pick out a unit | 8x8 with TWELVE round tubes: rework of Volna | twelve-tube ripple |
-| attack_helicopter | Attack helicopter: **Ka-52** | 1200 / 350 / 15 / 41 / 35 / 16 / 5 | 1430 / 380 / 20 / 37 / 64 / 32 / 7 (0.99) | Reach 7, slow | two rotors one above the other, no tail rotor: new model | double beat of the stacked rotors |
-| gunboat | Patrol boat: **Raptor Patrol Boat** | 600 / 400 / 20 / 30 / 25 / 20 / 5 | 590 / 340 / 28 / 40 / 20 / 17 / 5 (1.00) | Armoured cabin, 40 speed | 17 m, wedge cabin: new model | 12.7 mm, racing diesel |
-| destroyer | Warship: **Admiral Gorshkov Frigate** | 1600 / 1100 / 45 / 16 / 90 / 55 / 8 | 1520 / 800 / 42 / 18 / 138 / 96 / 10 (0.96) | Small hull, longest reach over land (10), hardest single hit; aircraft at 7 | smooth pyramid mast: new model | 130 mm gun or missile |
+| recon_buggy | Scout: **Tigr-M** | 400 / 220 / 10 / 45 / 12 / 11 / 4 | 430 / 215 / 8 / 47 / 10 / 8 / 4 (1.03) | Quick gun, thin plates | tall square 4x4 with a bonnet | PK or 12.7 mm remote gun |
+| light_tank | Light armour: **BMP-3** | 700 / 400 / 25 / 29 / 40 / 27 / 5 | 660 / 330 / 20 / 30 / 52 / 31 / 5 (0.99) | Biggest gun on a thin hull; good on buildings | today's Russian light tank is this vehicle; TWO barrels | 100 mm thump with 30 mm rattle |
+| heavy_tank | Main tank: **T-90M** | 1200 / 700 / 35 / 20 / 70 / 40 / 5 | 1050 / 600 / 32 / 22 / 60 / 37 / 5 (1.01) | Comes in numbers. Not the cheapest: Karrar costs less after Iran's discount | today's fits; add the cage roof | 125 mm, autoloader clank |
+| volna_battery | Long-range fire: **Tornado-S Rocket Battery** | 1100 / 300 / 10 / 18 / 70 / 90 / 10 | 1120 / 300 / 10 / 18 / 74 / 100 / 12 (0.99) | Reach 12, wide splash, slow reload: saturates a place, does not pick out a unit | 8x8 with TWELVE round tubes: rework of Volna | twelve-tube ripple |
+| attack_helicopter | Attack helicopter: **Ka-52** | 1200 / 350 / 15 / 41 / 35 / 16 / 5 | 1350 / 380 / 20 / 37 / 64 / 32 / 7 (0.99) | Reach 7, slow | two rotors one above the other, no tail rotor: new model | double beat of the stacked rotors |
+| gunboat | Patrol boat: **Raptor Patrol Boat** | 600 / 400 / 20 / 30 / 25 / 20 / 5 | 540 / 340 / 28 / 40 / 20 / 17 / 5 (1.00) | Armoured cabin, 40 speed | 17 m, wedge cabin: new model | 12.7 mm, racing diesel |
+| destroyer | Warship: **Admiral Gorshkov Frigate** | 1600 / 1100 / 45 / 16 / 90 / 55 / 8 | 1280 / 860 / 42 / 18 / 138 / 96 / 10 (0.96) | Small hull, longest reach over land (10), hardest single hit; aircraft at 7 | smooth pyramid mast: new model | 130 mm gun or missile |
 
 ### Iran
 **Cheap swarms.** Strong at: price, jeeps and boats with rockets, the cheapest drones. Weak at: armour, aircraft, jamming. Try first: Safir jeeps at a lone tank.
@@ -278,7 +282,7 @@ Saturation is the knob, not luck. At boost speed the lone drone gets past the mi
 
 **Files**
 - `src/config/arsenal/`: one file per nation (names, numbers, card texts), `drones.ts` (drone guns, shared drone values), `index.ts`.
-- `src/app/arsenal/`: looks and sounds, one file per **group of slots** (`foot`, `tracks`, `wheels`, `air`, `sea`), because that is how they are built. Two builders never share a file.
+- `src/app/arsenal/`: looks and sounds, one file per **group of slots** (`foot`, `tracks`, `wheels`, `air`, `sea`), because that is how they are built. In each file every nation has a block of its own, so that several builders can fill theirs at once; `at` gives a unit a second shot and sound against one class of target.
 
 ```ts
 export interface NationalArms {
@@ -326,7 +330,7 @@ export const ARSENALS: Partial<Record<CountryId, NationalArms>>;  // no row: COM
 ### Checks that carry the rules (`arsenal.ts`, from round 6)
 - Whatever fires straight sees as far as it shoots (artillery, large ships and the drone team need a spotter, and say so). No trooper outranges a Gun Turret against buildings.
 - **Every "cheapest", "fastest" or "furthest" on a card is true** in the final tree with national bonuses. Several in earlier drafts of this document were not, two of them only once national discounts were counted.
-- **Every AI level of every nation can order one unit of every role.** Seen in a run: with longer troopers, Recruit and Regular of three nations stopped buying anti-tank infantry, because their limit is a bare range of 7. Under `nativeArms` the limit becomes a rule about the role: no gun that fires in an arc *and* outranges a Gun Turret.
+- **Every AI level of every nation can order one unit of every role.** Seen in a run: with longer troopers, Recruit and Regular of three nations stopped buying anti-tank infantry, because their limit is a bare range of 7. Under `nativeArms` the limit becomes a rule about the role: no gun that fires in an arc *and* outranges a Gun Turret. Two exceptions follow from a Recruit's own rules: he has no navy and orders no such gun.
 - Every name has a right plural. Role, name and trait fit the card on a phone.
 
 ## 4. Budgets

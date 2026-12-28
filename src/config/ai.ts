@@ -65,7 +65,8 @@ export interface DifficultyProfile {
   /**
    * Longest weapon range (tiles) of a combat unit the AI builds; 0 = no limit. Polish loop 34: Easy
    * fielded Artillery / Volna batteries (range 10-11, splash) that outranged the Gun Turret (range 6)
-   * Field Orders teach a newcomer to build.
+   * Field Orders teach a newcomer to build. With MatchConfig.nativeArms it holds only guns that fire in an arc: soldiers and
+   * helicopters of some nations reach further, and an AI without them has no answer to tanks.
    */
   maxUnitRangeTiles: number;
   /**

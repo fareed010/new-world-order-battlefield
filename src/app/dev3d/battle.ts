@@ -6,6 +6,7 @@ import { displaySlot, slotColor } from '@/app/components/slotColors';
 import { planSkirmish, skirmishAiSeats, skirmishPlayers, HUMAN_PLAYER_ID, type SkirmishSetup } from '@/lib/skirmish';
 import { TICK_RATE_HZ, type EntityId, type PlayerId, type TheatreId } from '@/shared/types';
 import { CHAIR_AIR, getTheatre, matchConfigFor } from '@/config/theatre';
+import { damageClassOf, firedOf } from '../play/[matchId]/game/fired';
 import { FogMemory } from '../play/[matchId]/game/fogMemory';
 import { MatchAudio } from '../play/[matchId]/game/matchAudio';
 import { seesAsOwn } from '../play/[matchId]/game/relations';
@@ -162,8 +163,8 @@ export class DevBattle {
 
   /** As GameController.pushShot. */
   private shot(shooter: Entity, target: Entity): void {
-    const weapon = (shooter.kind === 'structure' ? this.sim.getStructureDef(shooter) : this.sim.getUnitDef(shooter))?.weapon;
-    if (!weapon) return;
+    const fired = firedOf(this.sim, shooter, damageClassOf(this.sim, target));
+    if (!fired) return;
     const from = entityCenter(shooter);
     const to = entityCenter(target);
     this.events.shots.push({
@@ -175,9 +176,10 @@ export class DevBattle {
       toX: to.x,
       toY: to.y,
       toUp: target.kind === 'structure' ? 12 : target.layer === 'air' ? 24 : 2,
-      warhead: weapon.warhead,
-      splashTiles: weapon.splashTiles,
-      damage: weapon.damage,
+      warhead: fired.warhead,
+      at: fired.at,
+      splashTiles: fired.splashTiles,
+      damage: fired.damage,
       bornMs: performance.now(),
     });
   }

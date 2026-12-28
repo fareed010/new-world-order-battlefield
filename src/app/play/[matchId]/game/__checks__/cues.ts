@@ -77,11 +77,34 @@ async function main() {
       for (const def of Object.values(getCountryTechTree(country, null, OLD_MATCH_RULES).units)) {
         if (!def.weapon) continue;
         let heard = '';
-        const ears = new MatchAudio({ getUnitDef: () => def, config: {} } as unknown as Simulation, 'n-a', 'n-a', () => ({ x: 0, y: 0, viewW: 1, viewH: 1 })) as unknown as { playAt(id: string): void; weapon(e: unknown): void };
+        const ears = new MatchAudio({ getUnitDef: () => def, config: {} } as unknown as Simulation, 'n-a', 'n-a', () => ({ x: 0, y: 0, viewW: 1, viewH: 1 })) as unknown as { playAt(id: string): void; weapon(e: unknown, at: null): void };
         ears.playAt = (id) => void (heard ||= id);
-        ears.weapon({ layer: 'ground', x: 0, y: 0, lastFireTargetId: null });
+        ears.weapon({ kind: 'unit', layer: 'ground', x: 0, y: 0, lastFireTargetId: null }, null);
         check(FITS[def.weapon.warhead].test(heard), `${country}: ${def.id} fires ${def.weapon.warhead} and sounds like ${heard}`);
       }
+  }
+
+  // A second gun is heard at what it is for, even when its shot leaves nothing of the target: a BMP-3's small one at a soldier.
+  for (const [target, hp, sound] of [['rifleman', 1, 'weapon_vehicle_mg'], ['rifleman', 400, 'weapon_vehicle_mg'], ['heavy_tank', 1, 'weapon_tank_cannon']] as const) {
+    const sim = new Simulation({ ...config, nativeArms: true, players: config.players.map((p, i) => (i ? p : { ...p, countryId: 'russia' })) });
+    const audio = new MatchAudio(sim, 'n-a', 'n-a', () => ({ x: 0, y: 0, viewW: 1, viewH: 1 }));
+    const heard: string[] = [];
+    (audio as unknown as { playAt(id: string): void }).playAt = (id) => void heard.push(id);
+    const make = sim as unknown as { spawnUnitNear(p: unknown, def: unknown, near: unknown): { id: number; hp: number } };
+    const [me, foe] = ['n-a', 'n-c'].map((id) => sim.findPlayer(id)!);
+    const yard = sim.state.entities.find((e) => e.ownerId === 'n-a' && e.kind === 'structure')!;
+    make.spawnUnitNear(me, me.techTree.units.light_tank, yard);
+    const victim = make.spawnUnitNear(foe, foe.techTree.units[target], yard);
+    victim.hp = hp;
+    for (const e of sim.state.entities) if (e.kind === 'unit' && e.ownerId === 'n-a' && e.typeId !== 'light_tank') e.hp = 0;
+    for (let i = 0; i < 100 && !heard.some((id) => id.startsWith('weapon_') && id !== 'weapon_rifle'); i++) {
+      sim.step([]);
+      audio.update();
+    }
+    const first = heard.find((id) => id.startsWith('weapon_') && id !== 'weapon_rifle');
+    check(first === sound, `a BMP-3 fires at a ${target} with ${hp} health left and sounds like ${first}`);
+    check(hp > 1 || !sim.getEntity(victim.id), `setup: the ${target} outlived the shot`);
+    audio.dispose();
   }
 
   // A dust storm blows as long as it lasts, for whoever can see it, and is no missile.

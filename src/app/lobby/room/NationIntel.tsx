@@ -2,8 +2,8 @@
 
 import { describePassive, getCountry, playedTree, type CountryTechTree, type SuperweaponDefinition } from '@/config/countries';
 import { getCountryFacts, FACTS_SOURCES, formatGdp } from '@/config/countryFacts';
-import { plainReach } from '@/config/reach';
 import { BASE_UNITS, SUBTILES_PER_TILE, isBaseUnitId } from '@/config/units';
+import { rangeWords } from '@/config/weaponWords';
 import { TICK_RATE_HZ, type CountryId } from '@/shared/types';
 import Stencil from '../ui/Stencil';
 import UnitSprite from '../ui/UnitSprite';
@@ -45,7 +45,7 @@ export default function NationIntel({ countryId }: { countryId: CountryId }) {
             </Stencil>
             <p className="mt-1 text-[13px] text-[var(--text-muted)]">{p.description}</p>
             <ul className="mt-1.5 space-y-0.5">
-              {describePassive(p).map((line) => (
+              {describePassive(p, tree).map((line) => (
                 <li key={line} className="before:mr-2 before:text-[var(--cta)] before:content-['▸']">
                   {line}
                 </li>
@@ -73,7 +73,7 @@ export default function NationIntel({ countryId }: { countryId: CountryId }) {
                 <Stat label="Armor" value={u.armor} />
                 <Stat label="Speed" value={`${tilesPerSecond(u.speed)} t/s`} />
                 <Stat label="Damage" value={u.weapon ? u.weapon.damage : '—'} />
-                <Stat label="Range" value={u.weapon ? plainReach(u.weapon) : '—'} />
+                <Stat label="Range" value={u.weapon ? rangeWords(u.weapon) : '—'} />
               </dl>
             </div>
           ))}

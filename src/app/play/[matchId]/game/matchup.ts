@@ -3,7 +3,9 @@
  * a target, from the same tables the simulation uses (vsPct, then the target's armour). Display
  * only: never read by the sim.
  */
-import { vsPct, type DamageClass, type UnitDefinition, type WeaponDefinition } from '@/config/units';
+import type { ResolvedUnit } from '@/config/countries';
+import { pluralUnit } from './plural';
+import { vsPct, type DamageClass, type WeaponDefinition } from '@/config/units';
 
 export type AttackEffect = 'strong' | 'ok' | 'weak';
 
@@ -36,9 +38,12 @@ export const COUNTER_HINT: Readonly<Record<DamageClass, string>> = {
   structure: 'artillery and tank guns beat buildings',
 };
 
+/** "destroyers", but "Type 055 Destroyers": a nation's own weapon keeps its name. */
+const inSentence = ({ name, native }: Pick<ResolvedUnit, 'name' | 'native'>): string => (native ? pluralUnit(name, 2) : pluralUnit(name, 2).toLowerCase());
+
 /** Which of a side's own ships beat a ship, in a sentence, or null: for ships the hint for land has no answer. */
-export function hunters(units: Readonly<Partial<Record<string, UnitDefinition>>>, typeId: string, cls: DamageClass, armor: number): string | null {
-  const names = Object.values(units).flatMap((u) => (u?.movement === 'naval' && u.weapon?.targets.includes('ground') && attackEffect([u.weapon], cls, armor, [u.hunts?.[typeId] ?? 100]) === 'strong' ? [`${u.name.toLowerCase()}s`] : []));
+export function hunters(units: Readonly<Partial<Record<string, ResolvedUnit>>>, typeId: string, cls: DamageClass, armor: number): string | null {
+  const names = Object.values(units).flatMap((u) => (u?.movement === 'naval' && u.weapon?.targets.includes('ground') && attackEffect([u.weapon], cls, armor, [u.hunts?.[typeId] ?? 100]) === 'strong' ? [inSentence(u)] : []));
   return names.length ? `${names.join(' and ')} beat them` : null;
 }
 

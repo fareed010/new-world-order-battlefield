@@ -7,9 +7,10 @@
  * country or power id.
  */
 
-import { reportOf } from '@/app/arsenal';
 import { STRIKE_WARNING_S } from '../game3d/shotPath';
 import { mapEventLine } from './mapEventText';
+import type { DamageClass } from '@/config/units';
+import { damageClassOf, firedOf } from './fired';
 import {
   CREDITS_PER_ORE,
   MCV_UNIT_ID,
@@ -96,6 +97,8 @@ interface SeenUnit {
   /** A blow to it, and its loss, are worth a notice: in a World Crisis a ship, a launcher, or what the own chair commands. */
   dear: boolean;
   harvestState: string;
+  /** For the sound of the shot that ends it. */
+  armour: DamageClass;
   /** Carries ore (cargoCapacity > 0): its loss gets the 'harvester_lost' line. */
   harvester: boolean;
   /** Ore carried (the payout when an unload ends). */
@@ -648,7 +651,7 @@ export class MatchAudio {
         if (e.transportId !== null) continue;
         const air = e.layer === 'air';
         const audible = mine || tileVisible(e.x, e.y);
-        units.set(e.id, { ownerId: e.ownerId, rank: e.rank, x: e.x, y: e.y, air, audible, harvestState: e.harvestState, harvester: e.cargoCapacity > 0, cargo: e.cargo, targetId: e.targetId, name: sim.config.theatre ? sim.getUnitDef(e)?.name : undefined, dear: dear(e) });
+        units.set(e.id, { ownerId: e.ownerId, rank: e.rank, x: e.x, y: e.y, air, audible, harvestState: e.harvestState, armour: damageClassOf(sim, e), harvester: e.cargoCapacity > 0, cargo: e.cargo, targetId: e.targetId, name: sim.config.theatre ? sim.getUnitDef(e)?.name : undefined, dear: dear(e) });
         if (me && !allied(e.ownerId) && e.ownerId !== NEUTRAL_OWNER_ID && e.cargoCapacity === 0 && tileVisible(e.x, e.y)) {
           const def = sim.getUnitDef(e);
           if (def?.weapon && e.typeId !== MCV_UNIT_ID) hostiles.push({ x: e.x, y: e.y, ownerId: e.ownerId });
@@ -657,7 +660,8 @@ export class MatchAudio {
         if (!first && e.lastFireTick > prevTick && (e.lastFireTargetId !== null || e.lastFireAim)) {
           if (audible) {
             this.heat += HEAT.shot + (sim.getUnitDef(e)?.weapon?.damage ?? 0) * HEAT.perDamage;
-            fx.push(() => this.weapon(e));
+            const at = this.firedAtClass(e);
+            fx.push(() => this.weapon(e, at));
           }
           this.shotFx(e);
         }
@@ -1225,16 +1229,24 @@ export class MatchAudio {
     this.playAt(w.warhead === 'small_arms' ? 'weapon_vehicle_mg' : 'weapon_rocket', c.x, c.y);
   }
 
+  /** The class of what it fired at. What that shot destroyed is gone from the simulation, so it is asked of the last tick. */
+  private firedAtClass(e: Entity): DamageClass | null {
+    if (e.lastFireTargetId === null) return null;
+    const target = this.sim.getEntity(e.lastFireTargetId);
+    return target ? damageClassOf(this.sim, target) : (this.units.get(e.lastFireTargetId)?.armour ?? (this.structures.has(e.lastFireTargetId) ? 'structure' : null));
+  }
+
   /** Weapon report for a unit that fired this tick. */
-  private weapon(e: Entity): void {
+  private weapon(e: Entity, at: DamageClass | null): void {
     const def = this.sim.getUnitDef(e);
     const w = def?.weapon;
     if (!def || !w) return;
-    this.playAt(reportOf(def, w), e.x, e.y, e.layer === 'air');
+    const target = e.lastFireTargetId === null ? undefined : this.sim.getEntity(e.lastFireTargetId);
+    const report = firedOf(this.sim, e, at)?.report;
+    if (report) this.playAt(report, e.x, e.y, e.layer === 'air');
     // Splash weapons: impact at the target (in 3D, game3d/soundstage.ts plays every impact as its shell lands).
     if (w.splashTiles >= 1 && !this.audio.placed) {
-      const t = e.lastFireTargetId === null ? undefined : this.sim.getEntity(e.lastFireTargetId);
-      const c = t ? entityCenter(t) : e.lastFireAim;
+      const c = target ? entityCenter(target) : e.lastFireAim;
       if (c) {
         this.later(IMPACT_DELAY_MS, () => this.playAt('explosion_small', c.x, c.y, false, 0.8));
       }
