@@ -169,7 +169,7 @@ const LEVELS = DIFFICULTIES.map((d) => ({ value: d.id, label: d.label }));
 function AIRow({ label, value, choices, randomLabel, onChange, onRemove, badge, note, ally }: AIRowProps) {
   return (
     <li className="flex flex-col gap-[5px]">
-      <div className="flex min-h-11 items-center gap-3">
+      <div className="menu-army-head">
         <h3 className="menu-label">{label}</h3>
         {badge}
         {note && <span className="text-[13px] text-[var(--text-muted)]">{note}</span>}
@@ -365,7 +365,7 @@ export default function SkirmishClient() {
     <Screen title="Custom battle" earth={earth} foot={foot}>
       <MenuMusic scene={starting ? 'off' : 'menu'} />
       <section aria-labelledby="skirmish-nation-title" className="flex flex-col gap-2">
-        <h2 id="skirmish-nation-title" className="menu-label">
+        <h2 id="skirmish-nation-title" className="menu-label menu-label-roomy">
           Your nation
         </h2>
         <NationRadios value={countryId} onChange={setCountryId} labelledBy="skirmish-nation-title" />
@@ -412,7 +412,7 @@ export default function SkirmishClient() {
         />
       </section>
       <Fold id="skirmish-advanced" label="Enemies and allies" note={advanced ? against : `${against}. Add more, or an ally`} open={advanced} onOpen={setAdvanced}>
-        <div className="flex flex-col gap-4">
+        <div className="menu-armies">
           <div className="menu-options">
             <Choice<SkirmishMode> label="Alliances" note={SKIRMISH_MODES.find((m) => m.id === mode)!.hint} value={mode} options={SKIRMISH_MODES.filter((m) => m.id === mode || !skirmishModeBlockedReason(m.id, roster)).map((m) => ({ value: m.id, label: m.label }))} onChange={setMode} />
           </div>

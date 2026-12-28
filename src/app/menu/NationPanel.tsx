@@ -23,7 +23,7 @@ import { playVsAiUrl } from '@/lib/quickPlay';
 import { partnerSkirmishHref } from '@/lib/skirmish';
 import { AI_DIFFICULTY_IDS } from '@/shared/types';
 import { Nations } from './CampaignPanel';
-import { Choice, Fold } from './controls';
+import { Choice } from './controls';
 import type { Launch } from './launch';
 import Panel, { BigButton, Fact } from './Panel';
 import { openPanel } from './panels';
@@ -73,8 +73,31 @@ export function NationPanel({ launch, to }: Launch) {
       </p>
       <NationRadios value={id} onChange={chooseNation} labelledBy="nation-pick" won={won} />
       <div>
-        <h3 className="menu-name">{c.name}</h3>
+        <div className="flex items-start justify-between gap-3">
+          <h3 className="menu-name min-w-0">{c.name}</h3>
+          {f && (
+            <button type="button" data-sfx="confirm" aria-expanded={about} aria-controls="nation-country" onClick={() => setAbout(!about)} className="menu-link shrink-0 gap-2 px-2">
+              <span>
+                About<span className="max-sm:sr-only"> this country</span>
+              </span>
+              <span aria-hidden className={`menu-arrow ${about ? 'rotate-90' : ''}`} />
+            </button>
+          )}
+        </div>
         <p className="text-[15px] text-[var(--text)]">{c.tagline}</p>
+        {f && (
+          <div id="nation-country" hidden={!about} className="mt-2">
+            <dl className="menu-facts menu-facts-two">
+              <Fact term="Capital">{f.capital}</Fact>
+              <Fact term="Population">{f.population}</Fact>
+              <Fact term="GDP">{formatGdp(f.gdp)}</Fact>
+              <Fact term="Land">{f.landArea}</Fact>
+            </dl>
+            <p className="mt-2 text-[13px] leading-snug text-[var(--text-muted)]">
+              {f.terrain} Strengths grounded in: {f.groundedIn} Figures: {FACTS_SOURCES}.
+            </p>
+          </div>
+        )}
       </div>
       <ul className="flex flex-col gap-2">
         {lead && (
@@ -110,19 +133,6 @@ export function NationPanel({ launch, to }: Launch) {
           ))}
         </ul>
       </div>
-      {f && (
-        <Fold id="nation-country" label="About this country" open={about} onOpen={setAbout}>
-          <dl className="menu-facts menu-facts-two">
-            <Fact term="Capital">{f.capital}</Fact>
-            <Fact term="Population">{f.population}</Fact>
-            <Fact term="GDP">{formatGdp(f.gdp)}</Fact>
-            <Fact term="Land">{f.landArea}</Fact>
-          </dl>
-          <p className="mt-2 text-[13px] leading-snug text-[var(--text-muted)]">
-            {f.terrain} Strengths grounded in: {f.groundedIn} Figures: {FACTS_SOURCES}.
-          </p>
-        </Fold>
-      )}
     </Panel>
   );
 }

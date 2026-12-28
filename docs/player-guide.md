@@ -22,7 +22,7 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
 - **Find players** (**Multiplayer**): online. It finds an open room or starts one and takes you to the
   room with your nation. If another commander already leads that nation you get the next free one.
 - **Custom battle**: pick the nation, the map, the weather and how strong the
-  opponents are. Alliances, more AI nations and partner nations unfold below. It remembers your last setup.
+  opponents are. **Enemies and allies** opens alliances, more AI nations and partner nations. It remembers your last setup.
 - **Daily operation** (the card at the lower right): a one-click battle that changes every UTC day: a superpower against an AI
   superpower from the other starting bloc. After a battle the card also offers a rematch.
 - **Campaign**: eight linked operations around the Earth, from a first landing in Australia to a

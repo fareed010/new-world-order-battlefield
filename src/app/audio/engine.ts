@@ -1138,10 +1138,12 @@ export class AudioEngine {
     if (bus === 'music') return;
     if (bus === 'sfx' && this.playSfx('weapon_tank_cannon', { bus: 'world', gain: 0.7 })) return;
     if (bus === 'voice' && audible('voice')) {
-      this.lastVoice.delete('unit_ready');
-      if (this.isLost('unit_ready')) this.playSfx('ui_talk', { bus: 'voice' });
-      else this.say('unit_ready');
-      return;
+      // Without its recording, as in a copy made from the public code, a short tone on the same bus.
+      return void this.load('unit_ready').then((line) => {
+        if (!line) return this.playSfx('ui_talk', { bus: 'voice' });
+        this.lastVoice.delete('unit_ready');
+        this.say('unit_ready');
+      });
     }
     this.playUi('ui_confirm');
   }

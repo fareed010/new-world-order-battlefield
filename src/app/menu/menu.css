@@ -1010,6 +1010,17 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
 .menu-option:hover {
   background: rgba(207, 214, 221, 0.2);
 }
+.menu-armies {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.menu-army-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+}
 /* A row and what it opens. */
 .menu-fold {
   scroll-margin-block: 2px 26px;
@@ -1760,6 +1771,30 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
     margin-bottom: 0;
     font-size: 14px;
   }
+  /* Few rows have room: they stand closer, and what is clear without its heading goes without. */
+  .menu-panel-body {
+    margin-top: 6px;
+  }
+  .menu-option {
+    min-height: 44px;
+    padding-block: 3px;
+  }
+  .menu-label-roomy {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .menu-fold {
+    scroll-margin-block: 0 4px;
+  }
+  .menu-fold > .menu-option + .menu-fold-in {
+    margin-top: 5px;
+  }
+  .menu-armies {
+    gap: 5px;
+  }
+  .menu-army-head {
+    min-height: 22px;
+  }
   .menu-big,
   .menu-panel .menu-quick {
     min-height: 52px;
@@ -2114,6 +2149,7 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
 }
 .menu-option-level:active::before {
   inset-block: 6px;
+  background: linear-gradient(90deg, #fff1cf var(--fill), rgba(207, 214, 221, 0.6) var(--fill));
 }
 @media (prefers-reduced-motion: reduce) {
   html:not([data-motion='full']) :is(.menu, .lobby) {
