@@ -138,6 +138,7 @@ import { reachLines } from './theatre/preview';
 import { drawStepMark } from './stepMark';
 import { TALK_TAP_PX, talkFar } from './talkMark';
 import { MarkPlate } from './markPlate';
+import { withoutLosses } from './theatre/toll';
 import { heldChairs, purseOf } from './theatre/view';
 import { WHEEL_PHRASES, pingName } from './theatre/words';
 import { keepDiary, loadDiary } from '@/lib/battleDiary';
@@ -8005,7 +8006,7 @@ export class GameController {
     const coarse = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
     const touch = this.touchInput || coarse;
     const shown = this.audio.alerts.filter((a) => !this.eventGone(a) && alertShown({ ...a, placed: a.tileX !== null && a.tileY !== null }, now, touch));
-    const list = mergeCombatAlerts(tellBothSides(collapseAlerts(shown, alertPluralText), this.audio.razedLately(now)))
+    const list = mergeCombatAlerts(tellBothSides(collapseAlerts(this.crisis ? withoutLosses(shown) : shown, alertPluralText), this.audio.razedLately(now)))
       .sort((a, b) => rank(a.tone) - rank(b.tone) || b.atMs - a.atMs)
       .slice(0, HUD_ALERTS)
       .sort((a, b) => b.atMs - a.atMs)

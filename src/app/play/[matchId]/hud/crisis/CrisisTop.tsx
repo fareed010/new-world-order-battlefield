@@ -62,7 +62,7 @@ export default function CrisisTop({ crisis, compact = false, onWill }: { crisis:
   );
 }
 
-/** A war aim was reached, by the own side or by the enemy, or a loss took a good part of the will: it changes the war, so it stands in the middle for a moment. */
+/** A war aim was reached, by the own side or by the enemy: it changes the war, so it stands in the middle for a moment. */
 export function WarBanner({ banner }: { banner: NonNullable<CrisisHud['banner']> }) {
   return (
     <div role="status" className={`${STRIP} flex max-w-full flex-col items-center gap-1 px-8 py-3 text-center short:px-5 short:py-1.5`} style={edge(banner.good ? 'var(--ok)' : 'var(--err)')}>
@@ -105,11 +105,12 @@ export function Incoming({ crisis, most, watching = null, onGo, onAim }: { crisi
       {lines.map((l, i) => {
         const rest = more > 0 && i === lines.length - 1 && <HudFact className="shrink-0">+{more} more</HudFact>;
         if (l.kind === 'report') {
-          const { id, text, tone, at, aim } = l.report;
+          const { id, text, tone, at, aim, loss } = l.report;
           const body = (
             <>
               <span className="min-w-0 flex-1 text-balance text-[var(--text-strong)]">{text}</span>
               {aim && <HudLabel className="shrink-0 text-[var(--cta)]">{aim}</HudLabel>}
+              {loss && at && <HudLabel className="shrink-0 short:hidden">Go there</HudLabel>}
               {rest}
             </>
           );

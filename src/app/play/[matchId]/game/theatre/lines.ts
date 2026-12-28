@@ -56,14 +56,11 @@ export const OP_LINES: Readonly<Record<string, readonly [worked: Say, failed: Sa
 };
 const op = (t: Told, failed: 0 | 1): string => `${OP_LINES[t.id]?.[failed](t) ?? (failed ? `The operation ${t.where} failed` : `The operation ${t.where} worked`)}.`;
 
-/** News a chair speaks of in its own words. */
+/** News a chair speaks of in its own words. What was lost is not among them: one row tells it with its price (toll.ts). */
 const SPOKEN: Partial<Record<NewsKind, Say>> = {
   launched: ({ what, name }) => (name ? `${what} away, target ${name}.` : `${what} away.`),
   impact: ({ what, name }) => (name ? `${what} hit ${name}.` : `${what} hit their target.`),
   intercepted: ({ what, where }) => `We shot down ${what} ${where}.`,
-  carrier_hit: ({ n }) => `The carrier is hit, ${n}% of it left.`,
-  ship_lost: ({ where }) => `We lost a ship ${where}.`,
-  aircraft_lost: ({ what, where }) => `We lost ${what} ${where}.`,
   crew_home: () => 'The crew is home.',
   out_of_stock: () => 'Our stores are empty.',
   mines_laid: ({ where }) => `Our mines are down ${where}.`,
@@ -85,7 +82,6 @@ const SPOKEN: Partial<Record<NewsKind, Say>> = {
 
 /** News of the war itself: nobody's line. */
 const WAR: Partial<Record<NewsKind, Say>> = {
-  base_down: ({ name, where }) => (name ? `${name} is out of action.` : `We lost a base ${where}.`),
   base_up: ({ name, where }) => (name ? `${name} works again.` : `Our base ${where} works again.`),
   leaked: ({ what, where }) => `${what} got through ${where}.`,
   crew_down: ({ where }) => `Our crew is down ${where}. Bring them home.`,
@@ -167,7 +163,7 @@ const named = ({ name, where }: PlaceWords) => name ?? (where === 'at sea' ? 'th
 const chairWord = (chair: number) => CHAIR_TITLES[chair] ?? 'nobody';
 
 /** What decides something is said before the rest of the same moment. */
-const FIRST: readonly NewsKind[] = ['aim_done', 'peace_offer', 'grant_ending', 'grant_lost', 'low_will', 'base_down', 'lane_closed'];
+const FIRST: readonly NewsKind[] = ['aim_done', 'peace_offer', 'grant_ending', 'grant_lost', 'low_will', 'lane_closed'];
 export const byWeight = (news: readonly TheatreNews[]): TheatreNews[] => {
   const weight = (n: TheatreNews) => (FIRST.includes(n.kind) ? FIRST.indexOf(n.kind) : FIRST.length);
   return [...news].sort((a, b) => weight(a) - weight(b));

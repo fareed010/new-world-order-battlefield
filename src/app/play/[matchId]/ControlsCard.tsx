@@ -79,7 +79,7 @@ export const KEYS: ReadonlyArray<readonly [string, string]> = [
 export const CRISIS_KEYS: ReadonlyArray<readonly [string, string]> = [
   ['1-6', 'Your cards: press one, then the place'],
   ['Z', 'Do the next step that is lit'],
-  ['I', 'Talk to your side: 1-8 say a phrase, a mark goes under the pointer'],
+  ['I', 'Talk to your side: 1-8 say a phrase, a mark goes to the named place with the gold ring'],
   ['B', 'Cabinet: ask a chair, or take one from a bot'],
   ['U', 'Neighbours (with a loaded transport: unload)'],
   ['7-9', 'Select group (twice: centre)'],

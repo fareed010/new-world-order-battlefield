@@ -325,7 +325,7 @@ possible while the wills are at most 30% apart, and only a side under 30% can ac
 | A base is sabotaged | about -1% |
 | The war drags on, from minute 12 | a little, then more from minutes 17 and 21 |
 
-Every loss of forces and bases also gives the other side a third of it back, roughly. Click your will to see what it was lost to.
+Every loss of forces and bases also gives the other side a third of it back, roughly. What you lose stands in one red row: what it was, what it cost, and a press goes there. Click your will to see what it was lost to.
 
 **War aims.** The President chooses one and can change it after 90 seconds; what was done for it is kept. Time counts from
 minute 3, and at half way the enemy is told. The line at the top says what it still waits for.

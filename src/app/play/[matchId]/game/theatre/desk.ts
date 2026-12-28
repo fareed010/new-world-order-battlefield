@@ -13,7 +13,7 @@ import { FundsMemory } from './funds';
 import { Posts } from './posts';
 import { berthFor, mending, yardOf } from './waits';
 import { SteadyStep } from './steady';
-import { GREAT_LOSS, WillToll } from './toll';
+import { WillToll } from './toll';
 import { MAP_MARKS, type MapMark, type PlayerId, type TilePos } from '@/shared/types';
 import type { QuickId } from '@/shared/talk';
 import { CHAIR_DECKS, FIRST_PANEL, cardOf, priceOf, type Act, type CrisisCard, type PanelKind } from './decks';
@@ -128,7 +128,7 @@ export interface CrisisHud {
   /** The own side's strikes in the air: his own that can be watched, then the next to arrive. `watch`: Space follows it down. */
   outgoing: { id: number; what: string; place: string; seconds: number; at: TilePos; watch: boolean }[];
   /** What became of the last own strikes, and what changed next door: the newest last, each for some seconds. */
-  reports: { id: number; text: string; tone: Report['tone']; at: TilePos | null; /** What became of an own strike. */ ofStrike: boolean; /** What a press does beyond going there: "Aim", or "Ask Air" for a chair without weapons. */ aim: string | null }[];
+  reports: { id: number; text: string; tone: Report['tone']; at: TilePos | null; /** What became of an own strike. */ ofStrike: boolean; /** What a press does beyond going there: "Aim", or "Ask Air" for a chair without weapons. */ aim: string | null; /** Something was lost there. */ loss: boolean }[];
   /** A war aim was reached. */
   banner: { id: number; title: string; text: string; good: boolean } | null;
   /** A bot sits in the chair this person was silent in for too long. */
@@ -690,8 +690,7 @@ export class CrisisDesk {
     if (quiet) return;
     for (const r of answers) this.report(r);
     for (const l of losses) {
-      this.report({ text: `${l.what}: ${l.price}`, tone: 'err', at: l.at });
-      if (l.points >= GREAT_LOSS) this.banner = { id: ++this.lineId, title: l.what, text: l.price[0].toUpperCase() + l.price.slice(1), good: false, bornMs: performance.now() };
+      this.report({ text: `${l.what}: ${l.price}`, tone: 'err', at: l.at, loss: true, ...(l.row < 0 ? {} : { about: `loss/${l.row}` }) });
     }
   }
 
@@ -725,13 +724,16 @@ export class CrisisDesk {
   }
 
   private report(r: Report): void {
-    const old = r.about ? this.reports.findIndex((q) => q.about === r.about && performance.now() - q.bornMs < SAME_MS) : -1;
+    const old = r.about ? this.reports.findIndex((q) => q.about === r.about && (r.loss || performance.now() - q.bornMs < SAME_MS)) : -1;
+    // A row of losses that grows stays the same row.
+    let id = ++this.lineId;
     if (old >= 0) {
       // The rest of the same blow: a target that is gone was not missed.
       const [was] = this.reports.splice(old, 1);
+      if (r.loss) id = was.id;
       if (was.tone === 'ok' && r.tone !== 'ok') r = { ...r, text: was.text, tone: was.tone };
     }
-    this.reports.push({ ...r, id: ++this.lineId, bornMs: performance.now() });
+    this.reports.push({ ...r, id, bornMs: performance.now() });
     if (this.reports.length > REPORTS_SHOWN) this.reports.shift();
   }
 
@@ -905,7 +907,7 @@ export class CrisisDesk {
       armed: this.armedHud(c),
       incoming: this.strikes(c, false, 3),
       outgoing: this.outgoing(c),
-      reports: this.reports.filter((r) => now - r.bornMs < REPORT_MS).map(({ id, text, tone, at, about, target }) => ({ id, text, tone, at, ofStrike: about !== undefined && !about.startsWith('march'), aim: target ? (this.weaponCard(c) ? 'Aim' : this.asksAir(c, at) ? 'Ask Air' : null) : null })),
+      reports: this.reports.filter((r) => now - r.bornMs < REPORT_MS).map(({ id, text, tone, at, about, target, loss }) => ({ id, text, tone, at, loss: loss === true, ofStrike: about !== undefined && !loss && !about.startsWith('march'), aim: target ? (this.weaponCard(c) ? 'Aim' : this.asksAir(c, at) ? 'Ask Air' : null) : null })),
       banner: this.banner && now - this.banner.bornMs < BANNER_MS ? this.banner : null,
       gone: this.chair || !this.lost ? null : heldChairs(this.lost).map(chairTitle).join(', '),
       behind: this.behind,

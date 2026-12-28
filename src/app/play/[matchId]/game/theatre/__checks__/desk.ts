@@ -5,7 +5,7 @@
  * flights and operations in the view, the strip, the preview and the panels are filled.
  */
 import { AIM_IDS, CHAIR_AIR, CHAIR_SPECIAL, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_ORDER, CHAIR_PRESIDENT, DEFAULT_SHARES, FLIGHTS, FLIGHT_KINDS, NEWS_KINDS, OPS, OP_IDS, WILL_CAUSES, getTheatre, matchConfigFor, type OpId } from '@/config/theatre';
-import { Simulation, type Entity, type LocalCommand } from '@/engine';
+import { Simulation, type LocalCommand } from '@/engine';
 import { LocalAIDriver } from '@/engine/ai/LocalAIDriver';
 import { truceDue } from '@/engine/ai/cabinet/president';
 import { compareCommands, type GameCommand } from '@/shared/types';
@@ -27,7 +27,7 @@ import { planAttack } from '../preview';
 import { movedShares, panelOf } from '../panels';
 import { MarchWatch, ScoutWatch, seenAt } from '../fieldReports';
 import { crisisFor, foeWords, groundAt, listName, middleOf, ready, withThe } from '../view';
-import { GREAT_LOSS, WillToll } from '../toll';
+import { WillToll } from '../toll';
 import { AIM_WORDS, CAUSE_WORDS, WHEEL_PHRASES, aimWords } from '../words';
 
 let passed = 0;
@@ -261,7 +261,7 @@ for (const side of [0, 1] as const)
   const crew = { ...c, view: { ...c.view, chairs: c.view.chairs.map((q) => ({ ...q, bot: true })) } };
   const [port, sea] = [DEF.sites.find((s) => s.id === 'sea_anchorage')!, { x: 230, y: 175 }];
   const said = (kind: string, at: { x: number; y: number }, id = 'drone') => lineOf(crew, { kind, side: 0, tick: 1, chair: CHAIR_NAVY, x: at.x, y: at.y, n: 6, id } as never)?.text;
-  check(said('ship_lost', sea, 'destroyer') === 'We lost a ship at sea.', `a ship lost at sea: ${said('ship_lost', sea, 'destroyer')}`);
+  for (const kind of ['ship_lost', 'aircraft_lost', 'carrier_hit', 'base_down']) check(said(kind, sea, 'destroyer') === undefined, `the row of the losses tells it, and a bot once more: ${said(kind, sea, 'destroyer')}`);
   check(said('launched', port) === '6 drones away, target the fleet anchorage.' && said('launched', sea) === '6 drones away.', `a launch: ${said('launched', port)} / ${said('launched', sea)}`);
   check(said('spy_caught', port, 'sabotage') === 'Their spies were caught at the fleet anchorage.', `spies: ${said('spy_caught', port, 'sabotage')}`);
   for (const id of OP_IDS) {
@@ -415,7 +415,7 @@ for (const side of [0, 1] as const)
   toll.step(after(c.own, zero));
   check(toll.step(after(c.own, zero)).length === 0, 'nothing lost, nothing said');
   const lost = toll.step(after(c.own.filter((e) => e !== ship), [140, ...zero.slice(1)]))[0];
-  check(lost?.what === 'Carrier lost' && lost.price === 'our will -14%' && lost.points >= GREAT_LOSS, `the price of a carrier: ${lost?.what}: ${lost?.price}`);
+  check(lost?.what === 'Carrier lost' && lost.price === 'our will -14%' && lost.points === 140, `the price of a carrier: ${lost?.what}: ${lost?.price}`);
   check(panelOf(c, 'will', toll.worst).rows.some((r) => /Carrier lost/.test(r.title) && r.figure === '-14%'), 'the list of the will names it');
   check(!toll.step(after(c.own.filter((e) => e !== ship), [145, ...zero.slice(1)])).length, 'half a percent waits for more');
 }
@@ -429,19 +429,6 @@ for (const side of [0, 1] as const)
   toll.step(after(undefined, 0, 100));
   const [first, second] = [toll.step(after(900, 12, 200))[0], toll.step(after(1_100, 24, 400))[0]];
   check(/sabotaged$/.test(first?.what ?? '') && second?.what === first?.what, `a base sabotaged twice: "${first?.what}", then "${second?.what}"`);
-}
-
-// And a great one stands in the middle of the screen.
-{
-  const t = table(0, CHAIR_NAVY);
-  t.run(60);
-  const entities = t.sim.state.entities as Entity[];
-  const at = entities.findIndex((e) => e.typeId === 'carrier' && e.ownerId === t.sim.nationOfSeat('me')!.id);
-  entities.splice(at, 1);
-  (t.sim as unknown as { theatre: { s: { sides: { willLost: number[] }[] } } }).theatre.s.sides[0].willLost[0] += 140;
-  t.run(21);
-  const banner = t.desk.hud()!.banner;
-  check(banner && /Carrier/.test(banner.title) && /Our will -1\d%/.test(banner.text) && !banner.good, `the banner of a carrier: ${banner?.title}: ${banner?.text}`);
 }
 
 // The lit step stays for eight seconds unless it is pressed or can no longer be done.

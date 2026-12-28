@@ -246,6 +246,12 @@ function freeShare(): number {
   return free / of;
 }
 
+/** A row of losses as long as they get (WORDS_MOST in theatre/toll.ts) comes up on the left. */
+function tellLoss(): void {
+  const desk = (window as unknown as { __game: { crisis: { report(r: object): void } } }).__game.crisis;
+  desk.report({ text: 'Bahrain naval base lost, Transport Hovercraft lost and 13 more: our will -12%', tone: 'err', at: { x: 50, y: 50 }, loss: true, about: 'loss/test' });
+}
+
 /** Arms the first card of the chair that asks for a place and can be used; false = there is none. */
 function armCard(): boolean {
   const desk = (window as { __game?: GameController }).__game?.crisis;
@@ -916,7 +922,9 @@ const CASES: Record<string, Case> = {
           const wrong: string[] = [];
           for (const [width, height] of [[844, 390], [740, 360], [667, 375]] as const) {
             await t.page.setViewportSize({ width, height });
-            let stood = '';
+            await sleep(700);
+            const stood = ((await t.run(stepFits)) as ReturnType<typeof stepFits>).tops;
+            await t.run(tellLoss);
             for (const [what, text, wait] of STEPS) {
               await t.run(setStep, text, wait);
               await sleep(700);
@@ -925,7 +933,7 @@ const CASES: Record<string, Case> = {
               said(`crisis: ${at}: the buttons beside it stand at ${tops}`);
               await t.shot(`step-${what}-${width}`);
               if (cut.length) wrong.push(`${at}: the end is cut off: ${cut.join('; ')}`);
-              if (tops !== (stood ||= tops)) wrong.push(`${at}: the buttons beside it move from ${stood} to ${tops}`);
+              if (tops !== stood) wrong.push(`${at}: the buttons beside it move from ${stood} to ${tops}`);
             }
             await t.run(setStep, null, false);
           }
