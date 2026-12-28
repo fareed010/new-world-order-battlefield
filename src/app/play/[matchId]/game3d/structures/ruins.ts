@@ -7,6 +7,7 @@
 
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { afloat, type StructureTypeId } from './kinds';
+import type { PlayableCountryId } from '@/config/countries';
 import { SUBTILES_PER_TILE } from '@/engine';
 import type { Frame, ModuleContext } from '../contract';
 import type { Batch, Look, Shape } from './batch';
@@ -89,6 +90,7 @@ const TICK_LINE = 1000;
 export interface Fallen extends Gate {
   readonly look: Look;
   readonly wounds: readonly Wound[];
+  readonly native: PlayableCountryId | undefined;
 }
 
 interface Section {
@@ -145,7 +147,7 @@ const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const smooth = (v: number) => v * v * (3 - 2 * v);
 
 export interface RuinParts {
-  readonly house: (type: Gate['type']) => House;
+  readonly house: (b: Fallen) => House;
   /** Heaps: of masonry, of steel. */
   readonly wreckage: Shape;
   readonly scrap: Shape;
@@ -271,7 +273,7 @@ export class Ruins {
       this.crush(r, frame);
       const since = age - r.lag;
       this.fumes(r, since, frame.reducedMotion ? b.look.seed * 10 : seconds);
-      if (!this.parts.inView(b, this.parts.house(b.type).height(b.look.style))) continue;
+      if (!this.parts.inView(b, this.parts.house(b).height(b.look.style))) continue;
       if (since < COLLAPSE_S) this.fall(r, since, frame);
       this.debris(r, since);
       this.heap(r, since);
@@ -285,7 +287,7 @@ export class Ruins {
 
   /** Sold: it comes down the way it went up. */
   private dismantle(b: Fallen, age: number, frame: Frame, seconds: number): void {
-    const house = this.parts.house(b.type);
+    const house = this.parts.house(b);
     const left = 1 - age / DISMANTLE_S;
     b.look.line = 0.03 + house.height(b.look.style) * smooth(left);
     b.look.light = 0;
@@ -300,7 +302,7 @@ export class Ruins {
   /** The sections, each standing, going or gone. */
   private fall(r: Ruin<Fallen>, age: number, frame: Frame): void {
     const b = r.building;
-    const house = this.parts.house(b.type);
+    const house = this.parts.house(b);
     const { look } = b;
     const height = house.height(look.style);
     look.damage = Math.max(look.damage, 0.8 + 0.2 * clamp01(age / BUCKLE_S));
@@ -334,7 +336,7 @@ export class Ruins {
     const sink = clamp01((age - COLLAPSE_S - RUBBLE_S) / SINK_S);
     this.paint(b);
     this.look.damage = 0.7;
-    const top = this.parts.house(b.type).height(b.look.style);
+    const top = this.parts.house(b).height(b.look.style);
     for (let i = 0; i < CHUNKS; i++) {
       const s = r.sections[i % r.sections.length];
       const t = age - s.start - chance(seed, i, 61) * 0.35;
@@ -435,7 +437,7 @@ export class Ruins {
   /** Open the walls near a point of the yard, the nearest first. */
   private breach(r: Ruin<Fallen>, x: number, z: number, dt: number): void {
     const b = r.building;
-    const relief = this.parts.house(b.type).relief(b.look.style);
+    const relief = this.parts.house(b).relief(b.look.style);
     for (let ring = 0; ring <= 3; ring++) {
       for (let i = 0; i < (ring ? 8 : 1); i++) {
         const a = (i / 8) * Math.PI * 2;
@@ -452,7 +454,7 @@ export class Ruins {
   private remains(r: Ruin<Fallen>, age: number): void {
     const b = r.building;
     const { look } = b;
-    const house = this.parts.house(b.type);
+    const house = this.parts.house(b);
     const settle = smooth(clamp01((age - COLLAPSE_S * 0.8) / 2.2));
     const sink = clamp01((age - COLLAPSE_S - RUBBLE_S) / SINK_S);
     const { piece } = r;
@@ -472,7 +474,7 @@ export class Ruins {
     const width = Math.min(b.w, b.d);
     // Whatever can burn goes up while it buckles.
     if (age > 0 && age < COLLAPSE_S * 0.6) {
-      const { fires } = this.parts.house(b.type).full;
+      const { fires } = this.parts.house(b).full;
       for (let i = 0; i < fires.length; i++) smoke.flames(b.x + fires[i].at.x, b.y + fires[i].at.y * (1 - age / COLLAPSE_S), b.z + fires[i].at.z, fires[i].size * Math.min(1.2, age * 4), time, 1, seed + i * 0.43);
     }
     // Dust bursts out at the foot of each section as it lands, and hangs.

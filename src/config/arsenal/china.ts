@@ -110,4 +110,7 @@ export const china: NationalArms = {
       weapon: { damage: 120, cooldownTicks: 66, rangeTiles: 9, rangeVs: { air: 6 }, targets: ['ground', 'air'] },
     },
   },
+  // Names and words alone: the numbers are everybody's.
+  structures: { missile_emplacement: { name: 'Hongqi-9 Battery', description: 'Four big missiles, thrown straight up. Fires at enemy aircraft and armour, weak against infantry.' } },
+  superweapon: { name: 'Y-20 Airborne Drop', description: 'Big transports drop a full infantry company by parachute, anywhere you can see.' },
 };

@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
+import './headless';
 import type { ModuleContext } from '../../contract';
 import { Kit } from '../kit';
 import { LANDMARKS, ROOFS } from '../modelsNation';
@@ -14,19 +15,6 @@ import { MECHANISMS } from '../silo';
 
 /** Kits that may stay. */
 const SHARED = Object.keys(ROOFS).length + Object.keys(LANDMARKS).length + Object.keys(MECHANISMS).length;
-
-// Compiled by check:all, this program has no pictures and needs none of this.
-const loaders = require.extensions as NodeJS.RequireExtensions | undefined;
-if (loaders) for (const kind of ['.webp', '.jpg']) loaders[kind] = (module, file) => void (module.exports = { src: file });
-const drawing = new Proxy({}, { get: (_, name) => (name === 'getImageData' ? (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }) : name === 'createRadialGradient' || name === 'createLinearGradient' ? () => ({ addColorStop() {} }) : () => undefined), set: () => true });
-Object.assign(globalThis, {
-  document: { createElement: () => ({ getContext: () => drawing }) },
-  // The photographs are not what this is about: they never come.
-  Worker: class {
-    postMessage() {}
-    terminate() {}
-  },
-});
 
 /** The numbers of every kit that became geometry, and whether anything still holds them. */
 const made: WeakRef<readonly number[]>[] = [];

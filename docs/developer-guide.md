@@ -247,6 +247,8 @@ Before a release, follow that checklist.
   `src/app/arsenal/__checks__/arms.ts` names a row for something that does not exist and words that do not fit the card.
   Its special weapon, its calls for support and the missile battery of its base have their looks and sounds in `src/app/arsenal/calls.ts`, by the id of the power, never their numbers; `calls.ts` in `__checks__` fails when one is missing or alike,
   when a blow falls outside the circle, or when what is seen and what is heard differ. To see one: `/dev3d?module=fx,terrain&scene=russia.airstrike`.
+  The names of both are in the nation's file in `src/config/arsenal` (`structures`, `superweapon`: words, no numbers). The battery's shape is in `game3d/structures/modelsBattery.ts`, one muzzle to a tube; the launch site keeps
+  that of everybody unless `OWN_MECHANISMS` in `silo.ts` has another, as many leaving as fall. `batteries.ts` in `__checks__` fails when two batteries look alike from above. To see them: `/dev3d?module=structures&scene=batteries`, `scene=ownLaunches`.
   To see the card: `/dev3d?cards=1&arms=1`, with the longest words `/dev3d?cards=longest`; `__cardFaults()` in the console says what is cut off.
 - **A map:** generate with `npm run map:generate` (commands in `src/config/maps/index.ts`), add it to
   `src/config/maps/catalog.ts` and the map table in the player guide. `maps.ts` in test:determinism checks

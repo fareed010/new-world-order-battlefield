@@ -112,7 +112,8 @@ export const BATTERIES: Readonly<Partial<Record<PlayableCountryId, { report: Rep
   russia: { report: { sound: 'cough', rate: 0.86, gain: 1.1, then: { sound: 'weapon_rocket', after: 0.3, rate: 0.7, gain: 1.1 } }, shot: { kind: 'missile', size: 1.45, climb: 0.3 } },
   iran: { report: { sound: 'weapon_rocket', rate: 1.12 }, shot: { kind: 'missile', size: 0.95 } },
 };
-const nationOf = (tree: CountryTechTree | undefined): PlayableCountryId | undefined => tree && Object.values(tree.units).find((u) => u.native)?.native?.nation;
+/** The nation whose own weapons are in this tree (`nativeArms`), if any. */
+export const nationOf = (tree: Pick<CountryTechTree, 'units'> | undefined): PlayableCountryId | undefined => tree && Object.values(tree.units).find((u) => u.native)?.native?.nation;
 /** How the base battery of a nation sounds and fires, or null: as everybody's. */
 export function batteryOf(tree: CountryTechTree | undefined, structureId: string): (Heard & { shot: RoundLook }) | null {
   const nation = structureId === 'missile_emplacement' ? nationOf(tree) : undefined;

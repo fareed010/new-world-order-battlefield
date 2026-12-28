@@ -117,4 +117,7 @@ export const united_kingdom: NationalArms = {
       weapon: { damage: 80, cooldownTicks: 52, rangeVs: { air: 9 }, targets: ['ground', 'air'] },
     },
   },
+  // Names and words alone: the numbers are everybody's.
+  structures: { missile_emplacement: { name: 'Sky Sabre Battery', description: 'Eight slim missiles in one block. Fires at enemy aircraft and armour, weak against infantry.' } },
+  superweapon: { name: 'Storm Shadow Salvo', description: 'Cruise missiles come in low from one side and strike a wide area.' },
 };

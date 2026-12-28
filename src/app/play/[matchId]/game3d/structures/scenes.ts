@@ -4,6 +4,9 @@
  *   stages  one type per row: four steps of construction, then damaged, then nearly destroyed
  *   night   the line-up with the lights on
  *   launches  every nation's superweapon site, over and over: the last seconds of the countdown, then the launch
+ *   batteries  the missile battery of every nation that has its own, a row each: two steps of construction, finished, damaged, nearly destroyed
+ *   batteryRuins  the same, shot down as soon as they have been seen
+ *   ownLaunches  as launches, for the nations whose own weapons are switched on
  *   nations one base per nation: a row of what it builds, west to east
  *   ruins   eight types as eight nations build them, shot down as soon as they have been seen
  */
@@ -14,7 +17,8 @@ import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import type { DeathFx, Frame, ModuleContext, StructureVisuals } from '../contract';
 import { MODEL_IDS } from './models';
 import { ARCHITECTURE_IDS } from '@/config/architecture';
-import { getCountry } from '@/config/countries';
+import { getCountry, type PlayableCountryId } from '@/config/countries';
+import { BATTERY_NATIONS } from './modelsBattery';
 import { THEATRE_STRUCTURE_IDS } from '@/config/theatre/types';
 
 const FIRST = 10;
@@ -161,19 +165,39 @@ export function ruins(_ctx: ModuleContext, inner: StructureVisuals): StructureVi
   return show;
 }
 
+/** As much of a player's tree as the structures look at; `native`: with the own weapons of this nation. */
+const treeOf = (country: string, native?: PlayableCountryId) => ({ superweapon: getCountry(country).superweapon, units: native ? { rifleman: { native: { nation: native } } } : {} });
+
+export function batteryRuins(ctx: ModuleContext, inner: StructureVisuals): StructureVisuals {
+  const show = batteries(ctx, inner);
+  show.fallsIn = 0.5;
+  return show;
+}
+
+export function batteries(_ctx: ModuleContext, inner: StructureVisuals): Showcase {
+  const shown = new Map(BATTERY_NATIONS.map((id) => [`nation-${id}`, id as string]));
+  const players = new Map(BATTERY_NATIONS.map((id) => [`nation-${id}`, { countryId: id, lowPower: false, techTree: treeOf(id, id) }]));
+  const steps = [[0.4, 1], [0.75, 1], [1, 1], [1, 0.55], [1, 0.15]] as const;
+  return new Showcase(inner, () => BATTERY_NATIONS.flatMap((id, row) => steps.map(([progress, hp], i) => exhibit(row * 10 + i + 1, 'missile_emplacement', i, row, `nation-${id}`, progress, hp))), undefined, shown, { findPlayer: (id: string) => players.get(id) } as unknown as Partial<Frame['sim']>);
+}
+
 /** A round of the launch scene: the order comes this long after its start, and the next round this long after that. */
 const ORDER_S = 9;
 const AFTER_S = 19;
 const BATTERY = 100;
 
-export function launches(_ctx: ModuleContext, inner: StructureVisuals): StructureVisuals {
-  const owners = new Map(ARCHITECTURE_IDS.map((id) => [`nation-${id}`, id as string]));
+export const ownLaunches = (ctx: ModuleContext, inner: StructureVisuals): StructureVisuals => launches(ctx, inner, BATTERY_NATIONS);
+
+/** `natives`: these nations, with their own weapons. */
+export function launches(_ctx: ModuleContext, inner: StructureVisuals, natives?: readonly PlayableCountryId[]): StructureVisuals {
+  const shown: readonly PlayableCountryId[] = natives ?? ARCHITECTURE_IDS;
+  const owners = new Map(shown.map((id) => [`nation-${id}`, id as string]));
   let clock = 0;
   const player = (id: string) => {
-    const { superweapon } = getCountry(owners.get(id)!);
+    const country = owners.get(id)!;
     // Charge left over at the start of a round, so that the doors open before the order.
     const left = clock < ORDER_S ? ORDER_S - 1 - clock : BATTERY;
-    return { countryId: owners.get(id), lowPower: false, techTree: { superweapon, units: {} }, superweaponCharge: (BATTERY - Math.max(0, left)) * 20, superweaponChargeTicks: BATTERY * 20 };
+    return { countryId: country, lowPower: false, techTree: treeOf(country, natives?.find((n) => n === country)), superweaponCharge: (BATTERY - Math.max(0, left)) * 20, superweaponChargeTicks: BATTERY * 20 };
   };
   const answers = {
     findPlayer: (id: string) => (owners.has(id) ? player(id) : undefined),
@@ -184,5 +208,5 @@ export function launches(_ctx: ModuleContext, inner: StructureVisuals): Structur
     // Seconds since the order, for scripts that take pictures.
     inner.object.userData.launchS = clock - ORDER_S;
   };
-  return new Showcase(inner, () => ARCHITECTURE_IDS.map((id, i) => exhibit(i + 1, 'superweapon_site', (i % 3) * 2, Math.floor(i / 3) * 2, `nation-${id}`)), count, owners, answers);
+  return new Showcase(inner, () => shown.map((id, i) => exhibit(i + 1, 'superweapon_site', (i % 3) * 2, Math.floor(i / 3) * 2, `nation-${id}`)), count, owners, answers);
 }

@@ -122,6 +122,28 @@ const unlike = (nation: string, unit: ResolvedUnit, w = unit.weapon!): string[] 
 const real = (Object.entries(ARSENALS) as [PlayableCountryId, NationalArms][]).filter(([nation]) => hasOwnArms(nation));
 assert.deepEqual([...real.flatMap(([nation, arms]) => [...faults(nation, arms), ...bare(ARMS, nation, arms)]), ...strays(ARMS, ARSENALS)], []);
 
+// --- The battery and the special weapon: a name and a line of its own for whoever has his own weapons, everybody's with them off. ---
+{
+  const words = (nation: PlayableCountryId, rules: typeof NATIVE) => {
+    const { structures, superweapon } = getCountryTechTree(nation, null, rules);
+    return { battery: structures.missile_emplacement, 'special weapon': superweapon };
+  };
+  const taken = new Set<string>();
+  for (const [nation] of real)
+    for (const [what, { name, description }] of Object.entries(words(nation, NATIVE))) {
+      const everybodys = Object.entries(words(nation, { ...NATIVE, nativeArms: false })).find(([w]) => w === what)![1];
+      assert.notEqual(name, everybodys.name, `${nation}: its ${what} has everybody's name: give it one in src/config/arsenal/${nation}.ts`);
+      assert.notEqual(description, everybodys.description, `${nation}: its ${what} has everybody's description`);
+      assert.ok(name.length <= CARD_ROOM.name, `${nation}: "${name}" has ${name.length} letters, the card has room for ${CARD_ROOM.name}`);
+      assert.ok(description.endsWith('.') && description.length <= 110, `${nation}: "${description}" is not one or two short sentences`);
+      assert.ok(!taken.has(name), `two nations have a ${name}`);
+      taken.add(name);
+    }
+  // Numbers are everybody's: with other words, it is the same battery and the same strike.
+  const numbers = (nation: PlayableCountryId, rules: typeof NATIVE) => JSON.stringify(words(nation, rules), (key, v: unknown) => (key === 'name' || key === 'description' ? undefined : v));
+  for (const [nation] of real) assert.equal(numbers(nation, NATIVE), numbers(nation, { ...NATIVE, nativeArms: false }), `${nation}: a number of its battery or special weapon has changed`);
+}
+
 const missiles = (Object.keys(ARSENALS) as PlayableCountryId[]).flatMap((nation) => Object.values(getCountryTechTree(nation, null, NATIVE).units).filter((u) => u.weapon).flatMap((u) => unlike(nation, u)));
 assert.deepEqual(missiles, []);
 {

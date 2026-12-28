@@ -103,4 +103,7 @@ export const usa: NationalArms = {
       weapon: { damage: 104, cooldownTicks: 60, rangeTiles: 9, rangeVs: { air: 6 }, targets: ['ground', 'air'] },
     },
   },
+  // Names and words alone: the numbers are everybody's.
+  structures: { missile_emplacement: { name: 'Patriot Battery', description: 'Four slanted boxes of missiles. Fires at enemy aircraft and armour, weak against infantry.' } },
+  superweapon: { name: 'B-2 Strike', description: 'A black flying wing crosses over and lays a row of heavy bombs on a small area.' },
 };

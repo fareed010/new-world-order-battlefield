@@ -113,4 +113,7 @@ export const iran: NationalArms = {
       weapon: { damage: 66, cooldownTicks: 52, rangeTiles: 7, rangeVs: { air: 4 }, targets: ['ground', 'air'] },
     },
   },
+  // Names and words alone: the numbers are everybody's.
+  structures: { missile_emplacement: { name: '3rd Khordad Battery', description: 'Three missiles on open rails. Fires at enemy aircraft and armour, weak against infantry.' } },
+  superweapon: { name: 'Shahed Wave', description: 'Slow, loud drones fall one after another on a wide area and wear down whoever stays in it.' },
 };

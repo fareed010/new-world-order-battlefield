@@ -68,7 +68,7 @@ export default function PowerRail({
             title={`${p.name}${p.superweapon ? ' (superweapon)' : ''}\n${p.description}\n${usable ? `Press ${keyCap} or click, then click a target. Right-click or Esc cancels.` : why}`}
             data-on={aiming || undefined}
             data-tone={ready && !aiming ? 'ready' : undefined}
-            className={`hud-btn h-11 ${folded ? 'w-auto px-3' : `${compact ? 'min-w-0 max-w-[182px] flex-auto' : tight ? 'min-w-0 max-w-[182px] flex-1' : 'w-[182px]'} px-3 max-[480px]:gap-0.5 max-[480px]:px-1.5 short:gap-1 short:px-1.5 short:max-[760px]:pl-2.5`} justify-start text-left`}
+            className={`hud-btn h-11 ${folded ? 'w-auto px-3' : `${compact ? 'min-w-0 max-w-[182px] flex-auto' : tight ? 'min-w-0 max-w-[182px] flex-1' : p.superweapon ? 'w-auto min-w-[182px] shrink-0' : 'w-[182px] min-w-0'} px-3 max-[480px]:gap-0.5 max-[480px]:px-1.5 short:gap-1 short:px-1.5 short:max-[760px]:pl-2.5`} justify-start text-left`}
           >
             <Glyph id={p.superweapon ? 'superweapon' : p.id} className="h-[22px] w-[22px] max-[480px]:h-[18px] max-[480px]:w-[18px] short:h-[18px] short:w-[18px] short:max-[760px]:hidden" />
             <span className="min-w-0 flex-1">

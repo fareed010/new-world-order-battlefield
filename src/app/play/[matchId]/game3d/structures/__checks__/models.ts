@@ -16,6 +16,7 @@ import type { Yard } from '../life';
 import { MAX_WOUNDS, heightOn, suffer, type Blow, type Relief, type Wound } from '../damage';
 import { FITTED, Kit, SHADE_SIZE, fitted } from '../kit';
 import { MODEL_IDS, modelOf } from '../models';
+import { BATTERY_MODELS, BATTERY_NATIONS } from '../modelsBattery';
 import { LANDMARKS, REACH, ROOFS } from '../modelsNation';
 import { STANDS, STYLES, roofFits, standFit, styleAt } from '../nations';
 import { FORK, worker, workerClose } from '../modelsLife';
@@ -25,7 +26,7 @@ import { gap } from '../sight';
 import { Smoke } from '../smoke';
 import { EXITS, ROUTES, Track, deckOf } from '../routes';
 import { SHAFT, siloWorks } from '../modelsSilo';
-import { FLIGHT_S, MECHANISMS, PLAIN, RISE, SEAT, flownFar, fly } from '../silo';
+import { FLIGHT_S, MECHANISMS, OWN_MECHANISMS, PLAIN, RISE, SEAT, flownFar, fly, type Mechanism } from '../silo';
 import { LAUNCHER_LIGHT, PYLON, RAISED_S, TURRET_LIGHT, Threat, siloOpen, type Post } from '../threat';
 
 const MAX_CORE = 6500;
@@ -81,15 +82,19 @@ const check = (ok: boolean, what: string) => {
   if (!ok) failures.push(what);
 };
 
-for (const id of MODEL_IDS) {
+/** Every type, and in the place of the Missile Emplacement every nation's own battery. */
+const STANDING = [
+  ...MODEL_IDS.map((id) => ({ id, name: id as string, model: modelOf(id) })),
+  ...BATTERY_NATIONS.map((nation) => ({ id: 'missile_emplacement' as const, name: `battery of ${nation}`, model: { ...modelOf('missile_emplacement'), build: BATTERY_MODELS[nation].build } })),
+];
+for (const { id, name, model } of STANDING) {
   const def: StructureDefinition = defOf(id);
-  const model = modelOf(id);
   const k = new Kit();
   model.build(k);
   let lowest = 0;
   let out = 0;
   for (const { position, normal, mat } of [k.core, k.fine]) {
-    check(position.every(Number.isFinite) && normal.every(Number.isFinite), `${id}: a vertex is not a number`);
+    check(position.every(Number.isFinite) && normal.every(Number.isFinite), `${name}: a vertex is not a number`);
     for (let i = 0; i < position.length; i += 3) {
       if (mat[(i / 3) * 4 + 2] !== 0) continue;
       lowest = Math.min(lowest, position[i + 1]);
@@ -97,66 +102,66 @@ for (const id of MODEL_IDS) {
     }
   }
   const loose = adrift([...k.core.position, ...k.fine.position], null, AIR, (p) => p.lo[1] < SLAB);
-  check(loose.length === 0, `${id}: ${loose.length} pieces hang in the air: ${loose.slice(0, 4).map(describe).join('; ')}`);
-  check(out <= OVERHANG, `${id}: reaches ${out.toFixed(2)} tiles outside its ${model.w}x${model.d} footprint`);
-  check(lowest <= -1, `${id}: no foundation below the ground, it would float on a slope`);
-  check(k.core.position.length / 9 <= MAX_CORE, `${id}: ${k.core.position.length / 9} core triangles (at most ${MAX_CORE})`);
-  check(k.fine.position.length / 9 <= MAX_DETAIL, `${id}: ${k.fine.position.length / 9} detail triangles (at most ${MAX_DETAIL})`);
+  check(loose.length === 0, `${name}: ${loose.length} pieces hang in the air: ${loose.slice(0, 4).map(describe).join('; ')}`);
+  check(out <= OVERHANG, `${name}: reaches ${out.toFixed(2)} tiles outside its ${model.w}x${model.d} footprint`);
+  check(lowest <= -1, `${name}: no foundation below the ground, it would float on a slope`);
+  check(k.core.position.length / 9 <= MAX_CORE, `${name}: ${k.core.position.length / 9} core triangles (at most ${MAX_CORE})`);
+  check(k.fine.position.length / 9 <= MAX_DETAIL, `${name}: ${k.fine.position.length / 9} detail triangles (at most ${MAX_DETAIL})`);
   const armed = !!def.weapon || !!def.airDefence;
-  check(armed === k.muzzles.length > 0, `${id}: ${armed ? 'armed but has no muzzle' : 'has a muzzle but no weapon'}`);
-  check(!armed || k.parts[k.gunPart].kind === 'gun', `${id}: armed but nothing aims (Kit.gunPart)`);
-  check(model.roof > 0 && model.roof <= k.height, `${id}: roof ${model.roof} is above the model (${k.height.toFixed(2)})`);
+  check(armed === k.muzzles.length > 0, `${name}: ${armed ? 'armed but has no muzzle' : 'has a muzzle but no weapon'}`);
+  check(!armed || k.parts[k.gunPart].kind === 'gun', `${name}: armed but nothing aims (Kit.gunPart)`);
+  check(model.roof > 0 && model.roof <= k.height, `${name}: roof ${model.roof} is above the model (${k.height.toFixed(2)})`);
   (ROUTES[id] ?? []).forEach((r, i) => {
     const hit = obstacle(k, new Track(r.path), BODY[r.who], deckOf(id));
-    check(!hit, `${id}: round ${i} (${r.who}) runs into something at ${hit}`);
+    check(!hit, `${name}: round ${i} (${r.who}) runs into something at ${hit}`);
     if (r.who === 'forklift') {
       const track = new Track(r.path);
       const at = track.distanceTo(r.stop);
       const yaw = track.forkYaw(at, at);
       const spot: [number, number] = [track.x(at) + Math.cos(yaw) * FORK.reach, track.z(at) + Math.sin(yaw) * FORK.reach];
-      check(!blocked(k, spot, 0.055, deckOf(id)), `${id}: round ${i} sets its load down on something at ${blocked(k, spot, 0.055, deckOf(id))}`);
+      check(!blocked(k, spot, 0.055, deckOf(id)), `${name}: round ${i} sets its load down on something at ${blocked(k, spot, 0.055, deckOf(id))}`);
     }
-    check(r.stop > 0 && r.stop < r.path.length - 1, `${id}: round ${i} stops at a doorway`);
+    check(r.stop > 0 && r.stop < r.path.length - 1, `${name}: round ${i} stops at a doorway`);
   });
   const exit = EXITS[id];
   if (exit && exit.path.length > 1) {
     const hit = obstacle(k, new Track(exit.path), id === 'barracks' ? 0.06 : 0.27, deckOf(id));
-    check(!hit, `${id}: new units run into something at ${hit}`);
+    check(!hit, `${name}: new units run into something at ${hit}`);
   }
-  check(!!def.productionQueue === !!exit, `${id}: ${exit ? 'has an exit but builds no units' : 'builds units but has no exit (EXITS)'}`);
+  check(!!def.productionQueue === !!exit, `${name}: ${exit ? 'has an exit but builds no units' : 'builds units but has no exit (EXITS)'}`);
   const relief: Relief = { w: model.w, d: model.d, map: k.heightMap(model.w, model.d, SHADE_SIZE) };
   for (const [dx, dz] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
     const blow: Blow = { dx, dz, above: false };
     const wounds: Wound[] = [];
     suffer(relief, wounds, 0.37, 0.2, blow, 0);
     const first = wounds[0];
-    check(wounds.length === 1 && first.r > 0.03, `${id}: a fifth of its strength gone and no hole to show for it`);
-    if (first && !first.roof) check(heightOn(relief, first.x + dx * 0.06, first.z + dz * 0.06) < first.y, `${id}: hit from (${dx}, ${dz}), but the hole is not in a wall facing that way`);
+    check(wounds.length === 1 && first.r > 0.03, `${name}: a fifth of its strength gone and no hole to show for it`);
+    if (first && !first.roof) check(heightOn(relief, first.x + dx * 0.06, first.z + dz * 0.06) < first.y, `${name}: hit from (${dx}, ${dz}), but the hole is not in a wall facing that way`);
     suffer(relief, wounds, 0.37, 0.99, blow, 0);
-    check(wounds.length === MAX_WOUNDS, `${id}: ${wounds.length} holes when nearly destroyed (${MAX_WOUNDS} wanted)`);
-    for (const w of wounds) check(Math.abs(w.x) <= model.w / 2 && Math.abs(w.z) <= model.d / 2, `${id}: a hole outside the building`);
+    check(wounds.length === MAX_WOUNDS, `${name}: ${wounds.length} holes when nearly destroyed (${MAX_WOUNDS} wanted)`);
+    for (const w of wounds) check(Math.abs(w.x) <= model.w / 2 && Math.abs(w.z) <= model.d / 2, `${name}: a hole outside the building`);
     suffer(relief, wounds, 0.37, 0, null, 0);
-    check(wounds.length === 0, `${id}: ${wounds.length} holes left after a full repair`);
+    check(wounds.length === 0, `${name}: ${wounds.length} holes left after a full repair`);
   }
   for (const { level, share, least } of COARSE) {
     const coarse = new Kit(level);
     model.build(coarse);
     const [n, most] = [coarse.core.position.length / 9, Math.max(least, (k.core.position.length / 9) * share)];
-    check(n > 20 && n <= most, `${id}: ${n} triangles at level ${level} (at most ${Math.round(most)})`);
-    check(level <= FITTED ? coarse.fine.position.length <= k.fine.position.length : coarse.fine.position.length === 0, `${id}: ${coarse.fine.position.length / 9} triangles of small fittings at level ${level}`);
-    check(coarse.height >= model.roof, `${id}: ${coarse.height.toFixed(2)} high at level ${level}, below its own roof (${model.roof})`);
+    check(n > 20 && n <= most, `${name}: ${n} triangles at level ${level} (at most ${Math.round(most)})`);
+    check(level <= FITTED ? coarse.fine.position.length <= k.fine.position.length : coarse.fine.position.length === 0, `${name}: ${coarse.fine.position.length / 9} triangles of small fittings at level ${level}`);
+    check(coarse.height >= model.roof, `${name}: ${coarse.height.toFixed(2)} high at level ${level}, below its own roof (${model.roof})`);
   }
   const stand = STANDS[id];
   if (stand) {
     const room = REACH * stand.scale;
     const hit = blocked(k, [stand.x, stand.z], room * 0.8, stand.y);
-    check(!hit, `${id}: the nation's tower stands in something at ${hit}`);
+    check(!hit, `${name}: the nation's tower stands in something at ${hit}`);
     const ways = [...(ROUTES[id] ?? []).map((r) => ({ track: new Track(r.path), half: BODY[r.who] })), ...(exit && exit.path.length > 1 ? [{ track: new Track(exit.path), half: id === 'barracks' ? 0.06 : 0.27 }] : [])];
     for (const { track, half } of ways) {
       for (let s = 0; s < track.length; s += 0.03) {
         const gap = Math.hypot(track.x(s) - stand.x, track.z(s) - stand.z) - room - half;
         if (gap >= 0) continue;
-        check(false, `${id}: the nation's tower blocks a way through the yard at (${track.x(s).toFixed(2)}, ${track.z(s).toFixed(2)}) by ${(-gap).toFixed(2)}`);
+        check(false, `${name}: the nation's tower blocks a way through the yard at (${track.x(s).toFixed(2)}, ${track.z(s).toFixed(2)}) by ${(-gap).toFixed(2)}`);
         break;
       }
     }
@@ -171,15 +176,15 @@ for (const id of MODEL_IDS) {
       build(part);
       const at = fitted(part.core.position, fit);
       triangles += at.length / 9;
-      for (let i = 0; i < at.length; i += 3) check(Math.abs(at[i]) <= model.w / 2 + OVERHANG && Math.abs(at[i + 2]) <= model.d / 2 + OVERHANG, `${id}: ${roofForm} or ${landmark} reaches out of the footprint`);
+      for (let i = 0; i < at.length; i += 3) check(Math.abs(at[i]) <= model.w / 2 + OVERHANG && Math.abs(at[i + 2]) <= model.d / 2 + OVERHANG, `${name}: ${roofForm} or ${landmark} reaches out of the footprint`);
       part.heightMap(model.w, model.d, SHADE_SIZE, onIt.map, fit);
     }
-    check(triangles <= MAX_NATION, `${id}: ${triangles} triangles for ${roofForm} and ${landmark} (at most ${MAX_NATION})`);
+    check(triangles <= MAX_NATION, `${name}: ${triangles} triangles for ${roofForm} and ${landmark} (at most ${MAX_NATION})`);
     const wounds: Wound[] = [];
     suffer(onIt, wounds, 0.37, 0.99, { dx: 1, dz: 0, above: false }, 0);
-    check(wounds.length === MAX_WOUNDS, `${id} under ${roofForm}: ${wounds.length} holes when nearly destroyed (${MAX_WOUNDS} wanted)`);
+    check(wounds.length === MAX_WOUNDS, `${name} under ${roofForm}: ${wounds.length} holes when nearly destroyed (${MAX_WOUNDS} wanted)`);
   }
-  check(k.fires.length > 0, `${id}: nowhere to burn (Kit.fire)`);
+  check(k.fires.length > 0, `${name}: nowhere to burn (Kit.fire)`);
 }
 
 for (const [name, build] of Object.entries(LANDMARKS)) {
@@ -303,9 +308,10 @@ check(siloOpen(RAISED_S) === 1 && siloOpen(0) === 1 && siloOpen(30) === 0, 'the 
 // Every nation's superweapon has works of its own: they fit in the shaft under the door, come up through it, and
 // what is fired leaves for good.
 const MAX_WORKS = 2600;
-check(new Set(Object.values(MECHANISMS).map((m) => m.drill)).size === Object.keys(MECHANISMS).length, 'two superweapons are fired the same way');
+const WORKS = [...Object.entries(MECHANISMS), ...Object.entries(OWN_MECHANISMS).map(([id, m]): [string, Mechanism] => [`${id} (own)`, m])];
+check(new Set(WORKS.map(([, m]) => m.drill)).size === WORKS.length, 'two superweapons are fired the same way');
 for (const c of Object.values(COUNTRIES)) check(Object.hasOwn(MECHANISMS, c.superweapon.id), `${c.id}: no works for ${c.superweapon.id}`);
-for (const [id, m] of Object.entries(MECHANISMS)) {
+for (const [id, m] of WORKS) {
   const k = new Kit();
   siloWorks(k, m);
   const { position, mat, normal } = k.core;
@@ -329,20 +335,21 @@ for (const [id, m] of Object.entries(MECHANISMS)) {
   check(m.vent >= m.fires && m.lasts >= m.fires, `${id}: the door shuts while it still fires`);
   // The door takes 1 / 0.3 s to shut, and the smoke is no longer drawn after that.
   check(m.lasts <= m.vent + 1 / 0.3, `${id}: its smoke outlives the launch`);
-  for (const s of m.shots) check(s.at <= m.fires && ((m.drill !== 'rocket' && m.drill !== 'cells' && m.drill !== 'rack') || s.at + FLIGHT_S <= m.vent + 0.01), `${id}: the door shuts on a rocket in flight`);
+  for (const s of m.shots) check(s.at <= m.fires && (flownFar(m, s.at + 1) === 0 || s.at + FLIGHT_S <= m.vent + 0.01), `${id}: the door shuts on a rocket in flight`);
 }
 const flown = fly('rocket', FLIGHT_S, { along: 0, up: 0, lean: 0 });
 check(flown.up > 40 && flown.along < 1e-6, 'the heavy rocket does not climb straight up');
 check(flownFar(PLAIN, FLIGHT_S - 0.01) > 40 && flownFar(PLAIN, 99) === 0, 'a site is not drawn while its rocket can be seen');
 check(SEAT.battery.every > 0.6, 'barrels fire before they have run out again');
 // Lamps sit on the model they belong to.
-for (const [id, spots] of [
-  ['gun_turret', [TURRET_LIGHT]],
-  ['missile_emplacement', [LAUNCHER_LIGHT]],
-  ['superweapon_site', [{ x: PYLON.x - PYLON.beaconIn * Math.SQRT1_2, y: PYLON.beacon, z: PYLON.x - PYLON.beaconIn * Math.SQRT1_2 }]],
+for (const [id, build, spots] of [
+  ['gun_turret', modelOf('gun_turret').build, [TURRET_LIGHT]],
+  ['missile_emplacement', modelOf('missile_emplacement').build, [LAUNCHER_LIGHT]],
+  ...BATTERY_NATIONS.map((nation) => [`battery of ${nation}`, BATTERY_MODELS[nation].build, [BATTERY_MODELS[nation].light]] as const),
+  ['superweapon_site', modelOf('superweapon_site').build, [{ x: PYLON.x - PYLON.beaconIn * Math.SQRT1_2, y: PYLON.beacon, z: PYLON.x - PYLON.beaconIn * Math.SQRT1_2 }]],
 ] as const) {
   const k = new Kit();
-  modelOf(id).build(k);
+  build(k);
   const p = k.core.position;
   for (const at of spots) {
     let gap = Infinity;
@@ -408,4 +415,4 @@ if (failures.length) {
   console.error([...new Set(failures)].map((f) => `FAIL ${f}`).join('\n'));
   process.exit(1);
 }
-console.log(`structure models OK: ${MODEL_IDS.length} types`);
+console.log(`structure models OK: ${MODEL_IDS.length} types, ${BATTERY_NATIONS.length} batteries of nations`);

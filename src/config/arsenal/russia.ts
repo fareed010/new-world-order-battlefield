@@ -108,4 +108,7 @@ export const russia: NationalArms = {
       weapon: { damage: 138, cooldownTicks: 96, rangeTiles: 10, rangeVs: { air: 5 }, targets: ['ground', 'air'] },
     },
   },
+  // Names and words alone: the numbers are everybody's.
+  structures: { missile_emplacement: { name: 'S-400 Battery', description: 'Four tall tubes under a radar tower. Fires at enemy aircraft and armour, weak against infantry.' } },
+  superweapon: { name: 'Iskander Salvo', description: 'Missiles fall steeply on a wide area, two by two. Hits very hard and takes long to charge.' },
 };

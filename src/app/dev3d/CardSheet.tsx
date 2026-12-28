@@ -4,15 +4,18 @@ import { useEffect, useState } from 'react';
 import SelectionTiles from '../play/[matchId]/hud/SelectionTiles';
 import BuildDeck from '../play/[matchId]/hud/BuildDeck';
 import BuildSheet from '../play/[matchId]/hud/BuildSheet';
+import PowerRail from '../play/[matchId]/hud/PowerRail';
+import SuperweaponTimers from '../play/[matchId]/hud/SuperweaponTimers';
 import { figureFont } from '../play/[matchId]/hud/font';
 import '../play/[matchId]/hud/hud.css';
 import { NARROW_QUERY } from '../play/[matchId]/hud/hudLayout';
 import { STRIP } from '../play/[matchId]/hud/ui';
 import { GameController } from '../play/[matchId]/game/controller';
 import type { DeckTab } from '../play/[matchId]/game/buildDeck';
+import { superweaponDoes } from '../play/[matchId]/game/hudText';
 import { useMedia } from '../play/[matchId]/useMedia';
 import { hasOwnArms } from '@/config/arsenal';
-import type { PlayableCountryId } from '@/config/countries';
+import { getCountry, type PlayableCountryId } from '@/config/countries';
 import { createSkirmish } from '@/lib/skirmish';
 import { madeUpArms } from './madeUpArms';
 
@@ -25,7 +28,7 @@ declare global {
 
 function cardFaults(): string {
   const wrong: string[] = [];
-  const words = document.querySelectorAll<HTMLElement>('[data-build-card] :is(.hud-label, .hud-fact), [data-own-unit] :is(.hud-label, .hud-fact)');
+  const words = document.querySelectorAll<HTMLElement>('[data-build-card] :is(.hud-label, .hud-fact), [data-own-unit] :is(.hud-label, .hud-fact), [data-powers] .hud-label:not(.sr-only)');
   for (const el of words) {
     // A line-clamp cuts at the bottom, `truncate` and a word without a break at the side.
     if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 3) wrong.push(`"${el.textContent}" is cut off (${el.scrollWidth}x${el.scrollHeight} in ${el.clientWidth}x${el.clientHeight})`);
@@ -39,7 +42,7 @@ function cardFaults(): string {
   return `${document.querySelectorAll('[data-build-card]').length} cards at ${innerWidth}x${innerHeight}, ${words.length} texts, none cut off`;
 }
 
-/** The build cards and the selected unit at the real sizes, as they are today, with the nation's own weapons, or with the longest words they may carry. */
+/** The build cards, the selected unit, the special weapon ready to use, and the warning of one that is near, at the real sizes, as they are today, with the nation's own weapons, or with the longest words they may carry. */
 export default function CardSheet({ nation, arms }: { nation: PlayableCountryId; arms: 'own' | 'longest' | null }) {
   const narrow = useMedia(NARROW_QUERY);
   const [ctrl] = useState(() => {
@@ -68,6 +71,9 @@ export default function CardSheet({ nation, arms }: { nation: PlayableCountryId;
   };
   const none = () => {};
   const handlers = { onPick: none, onCancel: none, onRepeat: none };
+  const special = hud.powers.filter((p) => p.superweapon).map((p) => ({ ...p, ready: true, online: true, permitted: true, secondsLeft: 0 }));
+  const rail = { targeting: null, onSelect: none, onExplain: none };
+  const warned = { ...hud, enemySuperweapons: special.map((p) => ({ key: p.id, siteId: 1, name: p.name, country: getCountry(nation).name, does: superweaponDoes(ctrl.sim.getPlayer(ctrl.localNationId).techTree.superweapon.kind), secondsLeft: 42, ready: false, holdUntilSeconds: null })) };
   const units = hud.unitGroups.flatMap((g) => g.units).filter((u) => u.own);
   return (
     <div className={`${figureFont.variable} fixed inset-0 bg-[var(--bg)] text-[var(--text)]`}>
@@ -77,6 +83,11 @@ export default function CardSheet({ nation, arms }: { nation: PlayableCountryId;
             <SelectionTiles sel={{ ...hud.selection, rank: 0, types: [{ id: u.id, name: u.name, icon: u.icon ?? u.id, own: u.own ?? null, count: 12, share: 1, hurt: 0 }] }} onKeep={none} narrow={narrow} />
           </div>
         ))}
+      </div>
+      <div data-powers className={`absolute left-0 z-50 flex flex-col items-start gap-1 ${narrow ? 'bottom-2 w-full' : 'top-[46%] short:left-1/2 short:top-0'}`}>
+        <SuperweaponTimers hud={warned} ctrl={ctrl} touch={false} narrow={narrow} />
+        {!narrow && <PowerRail powers={special} {...rail} />}
+        <PowerRail powers={special} {...rail} compact />
       </div>
       {narrow ? (
         <BuildSheet hud={open} nextId={null} message={null} onTab={onTab} onTool={none} onExplain={none} onClose={none} onCover={none} {...handlers} />

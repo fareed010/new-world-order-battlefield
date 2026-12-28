@@ -1378,7 +1378,7 @@ export default function FieldOrders({
     if (warship && shipsWanted > 0) return `train ${shipsWanted} ${pluralUnit(warship.name, shipsWanted)}`;
     if (shipsQueued > 0) return `${shipsQueued} on the way`;
     if (shipsSave) return brief ? saveText(shipsSave) : saveText(shipsSave).replace(/^./, (c) => c.toLowerCase());
-    if (shipsBuild) return shipsBuild === 'missile_emplacement' ? 'build a Missile Emplacement by the shore' : 'build a Naval Yard to answer them';
+    if (shipsBuild) return `build ${withArticle(structures.find((x) => x.id === shipsBuild)?.name ?? '')} ${shipsBuild === 'missile_emplacement' ? 'by the shore' : 'to answer them'}`;
     return 'keep your army off the shore';
   };
   const shipsText = shipsNear ? `${brief && shipsSave ? 'Warships' : WARSHIPS_TEXT}: ${shipsAdvice()}` : '';

@@ -288,10 +288,13 @@ class BattleFx implements Module3D {
     const flies = seesGun && seesHit && !st.calm;
     const debris = this.onUnit ? 0 : 1;
     const { bore, surface } = this;
-    if (this.walled && warhead === 'ap_rocket') launcherBore(dx, dy, dz, bore);
+    const look = this.ownShot ?? lookOf(warhead, damage, this.barrels);
+    /** Thrown straight up out of a tube that stands upright. */
+    const thrown = this.walled && look.kind === 'missile' && !!look.climb;
+    if (thrown) bore.set(0, 1, 0);
+    else if (this.walled && warhead === 'ap_rocket') launcherBore(dx, dy, dz, bore);
     else trueUp(bore, dx, dy, dz);
     const { x: ux, y: uy, z: uz } = bore;
-    const look = this.ownShot ?? lookOf(warhead, damage, this.barrels);
     const rhythm = rhythmOf(look);
     if (seesGun) this.atmosphere.shot(ax, az, warhead !== 'small_arms');
     switch (look.kind) {
@@ -342,7 +345,10 @@ class BattleFx implements Module3D {
           const on = leadOf(reach);
           b.lead.set(ax + ux * on, ay + uy * on, az + uz * on);
           // High over the last third of the way, so that it comes down steeply.
-          if (look.climb) b.lead.set(ax + (bx - ax) * 0.62, Math.max(ay, by) + look.climb * reach * 2, az + (bz - az) * 0.62);
+          if (look.climb) {
+            const along = thrown ? 0.2 : 0.62;
+            b.lead.set(ax + (bx - ax) * along, Math.max(ay, by) + look.climb * reach * 2, az + (bz - az) * along);
+          }
           b.bends = true;
           b.trail = 'rocket';
           b.lifeSize = true;
