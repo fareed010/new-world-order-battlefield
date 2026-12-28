@@ -8,7 +8,8 @@
  *  - deploy the MCV, then follow a build order (with extra power plants on demand);
  *  - keep production structures busy (harvesters first, then weighted-random combat units);
  *  - repair damaged structures; rally new units to a staging point;
- *  - with `nativeArms`, once an enemy aircraft was in sight, a few air defence vehicles among them;
+ *  - with `nativeArms`, once an enemy aircraft or drone was in sight, a few air defence vehicles among them;
+ *  - from Regular on, Drone Teams behind the base (MatchConfig.drones, DroneForce.ts);
  *  - defend when enemies enter the base, otherwise attack in growing waves;
  *  - early on, raid each hostile nation in turn with a few quick units (MatchConfig.raids);
  *  - where the sea matters, build a fleet and land troops (MatchConfig.navies, Navy.ts);
@@ -31,6 +32,7 @@ import {
   AI_ALLY_SURPLUS_CREDITS,
   AI_BASE_RADIUS_TILES,
   AI_DEFENCE_OFFSET_TILES,
+  AI_DRONE_FRONT_UNITS,
   AI_ESCORT_TILES,
   AI_FORM_UP_ABREAST,
   AI_FINISH_INTERVAL_TICKS,
@@ -72,6 +74,7 @@ import type { UnitDefinition, WeaponDefinition } from '@/config/units';
 import { airliftRefusal, airliftUnit, landingSpot, onOwnLand } from '../airlift';
 import { MCV_UNIT_ID, MAX_UNITS_PER_COMMAND, NEUTRAL_OWNER_ID, PROPOSAL_TTL } from '../constants';
 import type { LocalCommand } from '../LockstepLoop';
+import { DroneForce, isDroneTeam } from './DroneForce';
 import { Navy } from './Navy';
 import { HASH_SEED, finalizeHash, hashInt, isqrt } from '../math';
 import { Mulberry32 } from '../prng';
@@ -149,6 +152,7 @@ export class AIController {
   private raidSince = -1;
   private readonly raided = new Set<PlayerId>();
   private readonly navy: Navy;
+  private readonly drones: DroneForce;
   /** The profile's build order, with a Naval Yard in it for a nation that goes to sea. */
   private readonly buildOrder: readonly string[];
   /** Whether there was a place for a Naval Yard, and the think that looked. */
@@ -189,7 +193,9 @@ export class AIController {
    * powers aim only at these: a tile explored once while empty hid nothing built there later.
    */
   private readonly seenStructures = new Set<number>();
-  /** An enemy aircraft has been in sight (MatchConfig.nativeArms): from then on air defence vehicles come along. */
+  /** Enemy units in sight at this think, for the Drone Teams (MatchConfig.drones). Nothing of it is kept, so it is not in the digest. */
+  private seenUnits: Entity[] = [];
+  /** An enemy aircraft or drone has been in sight (MatchConfig.nativeArms): from then on air defence vehicles come along. */
   private airSeen = false;
   /** Structures whose crew the below-reserve vital rule started (SIM_VERSION 59): kept on up to 70% hp. */
   private readonly vitalCrews = new Set<number>();
@@ -223,6 +229,7 @@ export class AIController {
     this.offset = (slot * 7) % this.profile.thinkIntervalTicks;
     this.waveSize = this.profile.firstWave;
     this.navy = new Navy(sim, this.profile);
+    this.drones = new DroneForce(sim, this.nationId, Object.hasOwn(profiles, difficulty) ? difficulty : 'normal', (near) => this.nearestOpen(near, SPAWN_SEARCH_RADIUS_TILES, null));
     this.buildOrder = this.navy.enabled ? this.profile.buildOrder.flatMap((id) => (id === this.profile.navalYardAfter ? [id, NAVAL_YARD_ID] : [id])) : this.profile.buildOrder;
   }
 
@@ -319,7 +326,13 @@ export class AIController {
     const anchor = yard ? this.centerOf(yard) : this.baseAnchor(me, own);
     // A collapsed economy keeps its money for a harvester (SIM_VERSION 27): no REPAIR drain.
     if (roles & (ROLE_PREMIER | ROLE_MINING) && !this.collapsed(me, own)) this.repair(me, own, roles, out);
-    if (roles & (ROLE_PREMIER | ROLE_MINING | ROLE_MILITARY)) this.produce(me, own, anchor, !yard, roles, out);
+    let forDrones = 0;
+    if (roles & ROLE_MILITARY && this.drones.enabled) {
+      // The economy comes first: nothing while it has collapsed, nor out of the price of a missing harvester.
+      const bank = this.collapsed(me, own) ? 0 : me.credits - this.reserve(me, own).harvester;
+      forDrones = this.drones.command(me, own, { anchor, enemy: this.enemySpawn(me), front: this.frontOf(me, own) }, { units: this.seenUnits, structures: this.seenStructures }, bank, out);
+    }
+    if (roles & (ROLE_PREMIER | ROLE_MINING | ROLE_MILITARY)) this.produce(me, own, anchor, !yard, roles, forDrones, out);
     if (roles & ROLE_MILITARY) this.manageArmy(me, own, yard ?? null, out);
     if (this.profile.usePowers && roles & ROLE_PRESIDENT) this.usePowers(me, own, anchor, out);
     return out;
@@ -837,8 +850,9 @@ export class AIController {
   /**
    * `rebuildYard`: the nation has no construction yard. Unless an MCV already exists (on the field
    * or queued), one producer that can build it queues one first so deployMcv can rebuild the base.
+   * `forDrones`: credits its Drone Teams need for the launches they are at.
    */
-  private produce(me: PlayerState, own: Entity[], anchor: TilePos, rebuildYard: boolean, roles: RoleMask, out: LocalCommand[]): void {
+  private produce(me: PlayerState, own: Entity[], anchor: TilePos, rebuildYard: boolean, roles: RoleMask, forDrones: number, out: LocalCommand[]): void {
     const tree = me.techTree;
     const harvesterId = tree.structureIds.map((id) => tree.structures[id]).find((d) => d.role === 'refinery')?.freeUnit ?? null;
     const refineries = own.filter((e) => e.kind === 'structure' && tree.structures[e.typeId]?.role === 'refinery' && e.complete).length;
@@ -855,7 +869,7 @@ export class AIController {
     const { nextId, reserve } = this.reserve(me, own);
     // Credits above the reserve not yet committed in this think (SIM_VERSION 30): every unit queued
     // below spends from it, so several idle factories together cannot eat the reserve.
-    let spendable = me.credits - reserve;
+    let spendable = me.credits - reserve - forDrones;
     // Only units this seat's roles may queue (unit duty); every unit with all roles, as before.
     const buildable = this.sim.getBuildableUnits(me.id).filter((b) => (unitDuty(b.def) & roles) !== 0);
     const staging = this.stagingPoint(me, anchor);
@@ -906,6 +920,7 @@ export class AIController {
     // Its price is kept from everything else: a tank costs less, and would always be bought first.
     let guard = broke ? null : this.airGuardWanted(own, buildable);
     if (guard) spendable -= guard.cost;
+    let crew = broke || harvesters < wantHarvesters ? null : this.drones.wanted(buildable, this.armyOf(own).length);
     let wantMcv =
       rebuildYard &&
       !own.some((e) => (e.kind === 'unit' && e.typeId === MCV_UNIT_ID) || (e.kind === 'structure' && e.productionQueue.includes(MCV_UNIT_ID)));
@@ -969,6 +984,12 @@ export class AIController {
         guard = null;
         continue;
       }
+      if (crew && crew.producedBy === sdef.productionQueue && spendable >= crew.cost) {
+        out.push({ type: 'BUILD_UNIT', producerId: prod.id, unitTypeId: crew.id });
+        spendable -= crew.cost;
+        crew = null;
+        continue;
+      }
       if (!surplus && !push && this.profile.capArmyAtWave && this.armySize(this.homeArmy(own)) >= this.waveSize) continue;
       // A surplus lifts the cap only to partnerMaxArmy (SIM_VERSION 49; playtest 8: a Recruit partner
       // fielded 72+ units and won matches on its own).
@@ -977,7 +998,7 @@ export class AIController {
       // Easy keeps to units a newcomer's turret and starting army can answer (SIM_VERSION 42).
       const combat = options.filter(
         (b) =>
-          b.def.weapon && !b.def.weapon.sends && b.def.id !== AIR_GUARD.id && spendable >= b.def.cost && (withinLimit(b.def.weapon) || (siegeLeft > 0 && isSiege(b.def.weapon))) && (heavyOk || b.def.armorClass !== 'heavy'),
+          b.def.weapon && !isDroneTeam(b.def) && b.def.id !== AIR_GUARD.id && spendable >= b.def.cost && (withinLimit(b.def.weapon) || (siegeLeft > 0 && isSiege(b.def.weapon))) && (heavyOk || b.def.armorClass !== 'heavy'),
       );
       if (!combat.length) continue;
       if (buyBest) {
@@ -1007,7 +1028,7 @@ export class AIController {
   }
 
   /**
-   * Credits held back from combat units and repairs, and the structure they are saved for.
+   * Credits held back from combat units and repairs, the structure they are saved for, and how much of them is for a missing harvester.
    * Keep the next structure's full price while the build order is unfinished (SIM_VERSION 18): a
    * capped reserve let combat units eat every credit above it, so a structure dearer than the cap
    * (the 5000-credit superweapon site) was never affordable for a hard AI's many producers. After
@@ -1016,7 +1037,7 @@ export class AIController {
    * Short of harvesters (SIM_VERSION 23): keep one harvester's price too, so combat buys cannot
    * starve the rebuild of the economy.
    */
-  private reserve(me: PlayerState, own: Entity[]): { nextId: string | null; reserve: number } {
+  private reserve(me: PlayerState, own: Entity[]): { nextId: string | null; reserve: number; harvester: number } {
     const tree = me.techTree;
     const nextId = this.nextStructure(me, own);
     if (nextId !== this.savingFor) {
@@ -1025,6 +1046,7 @@ export class AIController {
     }
     let reserve = nextId ? (tree.structures[nextId]?.cost ?? 0) : 0;
     if (nextId && this.sim.tick - this.savingSince > RESERVE_RELAX_TICKS) reserve >>= 1;
+    const building = reserve;
     const harvesterId = tree.structureIds.map((id) => tree.structures[id]).find((d) => d.role === 'refinery')?.freeUnit ?? null;
     if (harvesterId) {
       let refineries = 0;
@@ -1040,7 +1062,7 @@ export class AIController {
       }
       if (harvesters < refineries) reserve += tree.units[harvesterId]?.cost ?? 0;
     }
-    return { nextId, reserve };
+    return { nextId, reserve, harvester: reserve - building };
   }
 
   /** True when a live human-led nation (see humanNations) is allied with and not hostile to `me`. */
@@ -1158,12 +1180,12 @@ export class AIController {
     );
   }
 
-  /** Combat ground units the AI commands (no MCV, naval or transports). */
+  /** Combat ground units the AI commands (no MCV, naval or transports, and no Drone Team: that never goes along with an attack). */
   private armyOf(own: Entity[]): Entity[] {
     return own.filter((e) => {
       if (e.kind !== 'unit' || e.typeId === MCV_UNIT_ID || e.naval || this.navy.isRider(e.id)) return false;
       const d = this.sim.getUnitDef(e);
-      return !!d?.weapon && !d.weapon.sends && !e.flight && !d.transportCapacity;
+      return !!d?.weapon && !isDroneTeam(d) && !e.flight && !d.transportCapacity;
     });
   }
 
@@ -1174,6 +1196,13 @@ export class AIController {
   private armySize(army: Entity[]): number {
     if (this.sim.config.nativeArms !== true) return army.length;
     return Math.floor(army.reduce((sum, e) => sum + (this.sim.getUnitDef(e)?.cost ?? 0), 0) / AI_ARMY_UNIT_PRICE);
+  }
+
+  /** Where the army that is out attacking stands: the one of its land units with as many further from home as nearer. Null = hardly anybody is out. */
+  private frontOf(me: PlayerState, own: Entity[]): TilePos | null {
+    const away = (u: Entity) => (u.x - me.spawn.x * S) ** 2 + (u.y - me.spawn.y * S) ** 2;
+    const out = own.filter((u) => this.attackers.has(u.id) && u.layer !== 'air').sort((a, b) => away(a) - away(b) || a.id - b.id);
+    return out.length < AI_DRONE_FRONT_UNITS ? null : this.centerOf(out[out.length >> 1]);
   }
 
   /** Army units not committed to an attack wave. */
@@ -1632,7 +1661,7 @@ export class AIController {
         if (def?.weapon) r.defences++;
         r.producer ||= e.complete && !!def?.productionQueue;
       } else if (e.cargoCapacity > 0) r.harvester = true;
-      else if (this.sim.getUnitDef(e)?.weapon) r.armed++;
+      else if (this.sim.getUnitDef(e)?.weapon && !e.flight && !isDroneTeam(this.sim.getUnitDef(e))) r.armed++;
     }
     const broke = (r: { armed: number; refinery: boolean; harvester: boolean }) => army.length >= firstWave && !(r.refinery && r.harvester) && r.armed * AI_FINISH_TIMES <= army.length;
     const outnumbered = (r: { armed: number; defences: number }) => press > 0 && (r.armed + r.defences * AI_PRESS_DEFENCE_UNITS) * press <= army.length * 100;
@@ -1821,7 +1850,7 @@ export class AIController {
   /**
    * Polish loop 67: remember enemy structures with a footprint tile in full vision (2) now; forget the
    * dead and those no longer enemies. Explored-once tiles (1) say nothing about what was built later.
-   * With `nativeArms` also whether an enemy aircraft was ever in sight.
+   * With `nativeArms` also whether an enemy aircraft or drone was ever in sight.
    */
   private noteSeenStructures(me: PlayerState): void {
     const sim = this.sim;
@@ -1831,7 +1860,9 @@ export class AIController {
       const e = sim.getEntity(id);
       if (!e || !this.isEnemy(me, e)) this.seenStructures.delete(id);
     }
+    this.seenUnits = [];
     for (const e of sim.state.entities) {
+      if (e.kind === 'unit' && sim.config.drones === true && !e.flight && this.isEnemy(me, e) && sim.canSee(me.id, e)) this.seenUnits.push(e);
       if (e.kind === 'unit' && e.layer === 'air' && !this.airSeen && sim.config.nativeArms === true) this.airSeen = this.isEnemy(me, e) && sim.canSee(me.id, e);
       if (e.kind !== 'structure' || this.seenStructures.has(e.id) || !this.isEnemy(me, e)) continue;
       const tx = Math.floor(e.x / S);
@@ -1953,7 +1984,8 @@ export class AIController {
           if (!wave || me.credits < AIRLIFT.cost * AI_AIRLIFT_RESERVE) break;
           const spot = landingSpot(sim, me.id, tileOf(wave));
           const flies = spot && airliftRefusal(sim, me.id, this.playerId, spot) === null ? airliftUnit(sim, me.id, this.playerId, spot) : null;
-          if (!flies) break;
+          // It takes the dearest unit at home, whatever that is: a Drone Team stays there.
+          if (!flies || isDroneTeam(this.sim.getUnitDef(flies))) break;
           this.attackers.add(flies.id);
           target = spot;
           break;

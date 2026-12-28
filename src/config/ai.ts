@@ -525,3 +525,38 @@ export const AI_UNITS_PER_AIR_GUARD = 10;
 export const AI_ARMY_UNIT_PRICE = 270;
 /** One that has nothing to fire at stays this near to a unit of its wave. */
 export const AI_ESCORT_TILES = 4;
+
+/**
+ * FPV drones (MatchConfig.drones, src/engine/ai/DroneForce.ts), by level: the most Drone Teams it keeps, and whether it sends drones at
+ * harvesters as well as at tanks and artillery. Null = it has none. The simulation allows one with the Radar, three with the Tech Center.
+ */
+export const AI_DRONES: Readonly<Record<AIDifficulty, { readonly teams: number; readonly harvesters: boolean } | null>> = {
+  easy: null,
+  medium: { teams: 1, harvesters: false },
+  normal: { teams: 2, harvesters: true },
+  hard: { teams: 3, harvesters: true },
+};
+/** The army comes first: so many other armed units for each team. */
+export const AI_DRONE_ARMY = 14;
+/**
+ * A launch leaves this much in the bank. An AI spends its money as it comes, so it keeps the price of a launch from other units while there
+ * is something worth it, as it does for an air defence vehicle.
+ */
+export const AI_DRONE_BANK = 150;
+/** The next launch of an order has to be paid for by so long before the team is ready. */
+export const AI_DRONE_SOON_TICKS = TICK_RATE_HZ * 2;
+/** A launch goes only where so many of a hundred would arrive, by the drone guns that its nation knows of. */
+export const AI_DRONE_LEAST_PCT = 45;
+/**
+ * Where a team waits: this far behind the middle of its base; while a wave of at least AI_DRONE_FRONT_UNITS is out, so far behind the middle
+ * of that instead, but never beyond half the way to the enemy. It is sent there when it is further away than AI_DRONE_STRAY_TILES, and
+ * walks at most AI_DRONE_WALK_TILES further than it could reach from there.
+ */
+export const AI_DRONE_POST_TILES = 5;
+export const AI_DRONE_BEHIND_TILES = 18;
+export const AI_DRONE_FRONT_UNITS = 5;
+export const AI_DRONE_STRAY_TILES = 5;
+export const AI_DRONE_WALK_TILES = 6;
+/** It is found: a hostile gun in sight this near, or it was hit this recently. */
+export const AI_DRONE_FOUND_TILES = 10;
+export const AI_DRONE_FOUND_TICKS = TICK_RATE_HZ * 5;

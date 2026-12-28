@@ -280,6 +280,7 @@ Saturation is the knob, not luck. At boost speed the lone drone gets past the mi
 ### The AI
 - **With them:** Recruit none; Regular 1 team, at tanks and artillery only; Seasoned 2, harvesters as well but never a nation's last one; the hardest level 3. It obeys the same "will be jammed" forecast, from what its nation knows.
 - **Against them:** once it has seen anything that flies it buys an air defence vehicle, at most one for every ten units.
+- **How (round 25, `src/engine/ai/DroneForce.ts`):** 14 other armed units for each team. A team waits behind its base, or 18 tiles behind the middle of the army that is out, never beyond half the way to the enemy, and runs when it is found. A launch goes only where at least 45 of a hundred would arrive past the drone guns its nation knows of, several teams at once if that takes it there, and leaves $150 in the bank. "Never the last harvester" means the last one it *sees*: more it cannot know.
 - **The first drone a new player meets** brings a Field order that says what stops it.
 
 ### Limits

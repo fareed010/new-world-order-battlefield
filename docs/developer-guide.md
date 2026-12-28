@@ -250,6 +250,8 @@ Before a release, follow that checklist.
   What a person sees and is told from above is in `game/droneDesk.ts` (words, which team answers, the button, the warning; its `DroneWatch` is stepped every tick, as a drone whose flight is over is there for one
   tick only) and `game/droneMarks.ts` (rings and marks, over 3D and 2D alike). A flight's end reaches both pictures as `RenderInput.droneFx`; `firedOf` answers null for a launch, or a rocket would cross the map. A drone in the
   air is not picked, selected or counted as army (`pick`, `mayCommandUnit`).
+  How a computer player uses them is in `src/engine/ai/DroneForce.ts`, its numbers in `src/config/ai.ts` (`AI_DRONES`). `npx tsx src/engine/__checks__/droneMatches.ts --duels=100 --seed=<a new one>` plays whole matches with drones, without them and with
+  them on one side, and says how many arrive, what they destroy and who wins; `droneAi.ts` keeps the rules of the orders.
 - **A nation's own weapon** (`nativeArms`): `russia` is the example. Its name, numbers, `trait` and `plural` go into the nation's file in `src/config/arsenal`, its sound, shot and
   silhouette into the nation's block in the file of its slot in `src/app/arsenal` (`foot`, `tracks`, `wheels`, `guards`, `air`, `sea`), where whatever is left out stays common; `at` is a second gun
   against one class of target, `every` gives it only one shot in so many. A `report` takes a sound and its rate, a dry end (`cutS`), what follows it (`then`), and with `each` one take for every round of the `shot`: picture and sound share

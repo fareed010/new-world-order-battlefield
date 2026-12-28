@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { NO_ARMY, armyPlan, nextToTrain, type TrainOption } from '../armyAdvice';
 import { Assault, LINE_TILES } from '../assault';
 import { sendArmy, type StartMarch } from './assaultField';
+import { DRONE_TEAM } from '@/config/arsenal';
 import { PLAYABLE_COUNTRY_IDS, playedTree } from '@/config/countries';
 import { strengthOf } from '../hudText';
 import { Follower } from './follower';
@@ -20,6 +21,11 @@ const middle = (ns: readonly number[]) => [...ns].sort((a, b) => a - b)[ns.lengt
   assert.equal(pick(all, { tank: 4000 }), 'rocket_trooper');
   assert.equal(pick(all, { tank: 4000, rocket: 1300, foot: 500 }), 'artillery');
   assert.equal(pick(poor, { tank: 1000 }), null, 'saving for a tank, it asks for riflemen');
+  // A Drone Team stays behind the lines: it looks like a rocket trooper, but no attack gets stronger by it.
+  const { cost, weapon } = DRONE_TEAM;
+  const team = unit(DRONE_TEAM.id, cost, weapon!.warhead, true);
+  assert.equal(pick([team, all[3]], { tank: 4000 }), 'light_tank', 'asks for a Drone Team to attack with');
+  assert.equal(pick([team], {}, false, false), null, 'asks for a Drone Team before there is a factory');
   // 'Build up to strength 24' was no unit count. What is left to train falls by one with each unit trained as advised.
   const named = all.map((u) => ({ ...u, name: u.id, strength: u.infantry ? u.cost / 1000 : u.cost / 500 }));
   const how = { rich: false, factory: true, units: 6, infantry: 0 };
