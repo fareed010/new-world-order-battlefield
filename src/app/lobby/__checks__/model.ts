@@ -5,6 +5,8 @@
  * (bloc members missing from COUNTRIES are skipped) and placeError anchors.
  */
 import { battlefieldAt } from '@/config/maps/battlefields';
+import { MAP_CATALOG, WORLD_MAP_ID } from '@/config/maps/catalog';
+import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
 import { readFileSync } from 'node:fs';
 import { announce, announcements, clearAnnouncements } from '../ui/LiveRegion';
 import path from 'node:path';
@@ -643,7 +645,17 @@ for (let seats = 1; seats <= 4; seats++) {
   const s = earthSides(l, 'a');
   check(s.mine === 'usa' && s.rivals.join() === 'iran' && s.allies.join() === 'uk', 'earth: mine, rivals and allies as the match will start');
   check(s.leaders.usa === 'You' && s.leaders.iran === 'B +1' && s.leaders.uk === 'AI', 'earth: each nation lit names who leads it');
-  check(near(s.facing, battlefieldAt('aus')) > 0.1, 'earth: the battlefield is on the near side, however far the nations are');
+  // Behind the rim, from the menus' distance, at about 73 degrees.
+  const farthest = Math.cos((60 * Math.PI) / 180);
+  const hidden = MAP_CATALOG.filter((m) => m.id !== WORLD_MAP_ID).flatMap((m) =>
+    PLAYABLE_NATION_ORDER.flatMap((a) =>
+      [null, ...PLAYABLE_NATION_ORDER].flatMap((b) => {
+        const people = [player('a', { countryId: a }), ...(b && b !== a ? [player('b', { countryId: b, slot: 1, order: 1 })] : [])];
+        return near(earthSides(lobby(people, {}, { mapId: m.id }), 'a').facing, battlefieldAt(m.id)) < farthest ? [`${m.id} with ${a} and ${b}`] : [];
+      }),
+    ),
+  );
+  check(hidden.length === 0, `earth: the battlefield is well on the near side, whoever fights there: ${hidden.join(', ')}`);
   const war = earthSides(lobby([player('a', { countryId: 'usa' })], {}, { mapId: 'gulf', theatre: 'gulf' }), 'a');
   check(war.closed && war.mine === 'usa' && war.rivals.join() === 'iran' && war.leaders.iran === 'Bots', `earth: a crisis shows both sides, also the one without people: ${JSON.stringify(war)}`);
   const undecided = earthSides(l, 'd');

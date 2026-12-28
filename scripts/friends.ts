@@ -11,6 +11,7 @@
  * talk   a friend's message is seen on a phone without scrolling, and one tap opens the chat
  * again  after a battle in a private room the lit button brings the same people into one room, as rivals and as a team
  * wait   alone in a quick match: every button of the waiting card is inside it and can be pressed
+ * globe  the room's Earth shows the battlefield, and no name on it crosses the room's title or its button
  *
  * Not part of check:all. Takes one of the two browser slots of `npm run shot`.
  */
@@ -438,7 +439,47 @@ async function wait(browser: Browser, port: number): Promise<void> {
   await finish(p);
 }
 
-const PARTS: Record<string, (browser: Browser, port: number) => Promise<void>> = { names, copy, talk, again, wait };
+// ---------------------------------------------------------------------------
+// The room's Earth
+// ---------------------------------------------------------------------------
+
+async function globe(browser: Browser, port: number): Promise<void> {
+  const host = await Person.create(browser, port, PHONE, 'VECTOR-02');
+  await host.makeRoom();
+  await host.page.locator('[data-earth=ready]').waitFor({ timeout: 60_000 });
+  const faults: string[] = [];
+  for (const mapId of ['aus', 'bra', 'random'])
+    for (const rival of [null, 'china'] as const) {
+      host.line.say({ type: 'UPDATE_SETTINGS', settings: { mapId, aiNations: rival ? [{ countryId: rival, difficulty: 'easy' }] : [] } });
+      for (const size of [PHONE, { width: 360, height: 740 }, DESK]) {
+        await host.page.setViewportSize(size);
+        // The Earth turns there.
+        await sleep(2500);
+        const tag = `${mapId}-${rival ?? 'alone'}-${size.width}`;
+        await host.shot(`globe-${tag}`);
+        const seen = await host.page.evaluate(() => {
+          const names = [...document.querySelectorAll<HTMLElement>('[data-earth] [data-lon]')].filter((e) => e.style.visibility === 'visible');
+          const button = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Room settings')!;
+          const line = button.parentElement!.querySelector('p')!;
+          const crossed = names.flatMap((n) => {
+            const a = n.getBoundingClientRect();
+            return [button, line].flatMap((e) => {
+              const b = e.getBoundingClientRect();
+              return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top ? [`"${n.textContent}" lies on "${e.textContent}"`] : [];
+            });
+          });
+          return { crossed, field: names.some((n) => n.textContent!.startsWith('Battlefield')), dot: names.length };
+        });
+        faults.push(...seen.crossed.map((c) => `${tag}: ${c}`));
+        if (size === DESK && !seen.field) faults.push(`${tag}: the battlefield has no name on the Earth`);
+      }
+    }
+  check(faults.length === 0, faults.join('\n    '));
+  said("the Earth shows the battlefield, and no name lies on the room's title or button");
+  await finish(host);
+}
+
+const PARTS: Record<string, (browser: Browser, port: number) => Promise<void>> = { names, copy, talk, again, wait, globe };
 
 async function main(): Promise<void> {
   if (SHOTS) mkdirSync(SHOTS, { recursive: true });
