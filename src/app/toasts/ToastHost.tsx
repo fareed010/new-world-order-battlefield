@@ -23,6 +23,15 @@ export default function ToastHost() {
     if (!newest.silent) getAudio().playUi(newest.tone === 'error' ? 'ui_error' : 'ui_notify');
   }, [toasts]);
 
+  // An open panel (a modal dialog) lies over the whole page, and only what is shown after it lies over the panel.
+  const stack = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = stack.current;
+    if (!el) return;
+    if (el.matches(':popover-open')) el.hidePopover();
+    if (toasts.length > 0 && document.querySelector('dialog:modal')) el.showPopover();
+  }, [toasts]);
+
   // Where the focus was before it went to a toast: it goes back there when that toast is gone, not to the top of the page.
   const from = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -45,6 +54,8 @@ export default function ToastHost() {
   const placeInGame = `inset-x-0 top-[60px] items-center px-3 short:right-1/2 wide:left-auto wide:w-[380px] wide:items-stretch wide:px-0 ${top ? 'wide:top-5 wide:right-5' : 'wide:top-[124px] wide:right-[var(--hud-toast-right,12px)]'}`;
   return (
     <div
+      ref={stack}
+      popover="manual"
       data-toasts
       aria-live="polite"
       onFocus={(e) => {
@@ -53,7 +64,7 @@ export default function ToastHost() {
       onBlur={(e) => {
         if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) from.current = null;
       }}
-      className={`pointer-events-none fixed z-[60] flex flex-col gap-2 ${inGame ? placeInGame : place}`}
+      className={`pointer-events-none fixed bottom-auto z-[60] flex h-auto w-auto flex-col gap-2 overflow-visible bg-transparent text-inherit ${inGame ? placeInGame : place}`}
     >
       {toasts.map((t) => (
         <Toast key={t.id} toast={t} />

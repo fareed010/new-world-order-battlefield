@@ -2,22 +2,23 @@
  * Friends play together: two real pages in one room, through the real relay.
  *
  *   npm run test:friends                    everything (needs Chrome)
- *     --only=names                          some of the parts
+ *     --only=names,copy                     some of the parts
  *     --relay=8132                          the relay's port instead of a free one
  *     --shots=dir                           save a picture of every step
  *
  * names  every call sign can be read, with two, three and four commanders in one nation, on a phone and on a desktop
+ * copy   the button that copies the invite answers, also when the browser refuses, and a message shows over the panel
  *
  * Not part of check:all. Takes one of the two browser slots of `npm run shot`.
  */
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { chromium, type Browser, type Page } from 'playwright-core';
+import { chromium, type Browser, type Locator, type Page } from 'playwright-core';
 import WebSocket from 'ws';
 import { SIM_CONTENT_HASH } from '../src/shared/contentHash';
 import { PROTOCOL_VERSION, type ClientMessage, type CountryId } from '../src/shared/types';
-import { GPU_ARGS, ORIGIN, ensureServer, ignoreHotUpdates } from './devServer';
-import { Failure, Line, check, freePort, startRelay, until } from './onlineLine';
+import { GPU_ARGS, ORIGIN, ensureServer, ignoreHotUpdates, sleep } from './devServer';
+import { Failure, Line, check, freePort, hashes, startRelay, until } from './onlineLine';
 import { acquireLock } from './processLock';
 
 const flag = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -65,6 +66,17 @@ class Person {
     const code = await until('a room code', () => this.line.room);
     await this.page.locator('#ready').waitFor({ timeout: 60_000 });
     return code;
+  }
+
+  async invite(): Promise<Locator> {
+    const panel = this.page.getByRole('dialog', { name: 'Invite friends' });
+    await this.page.getByRole('button', { name: 'Add teammate' }).click();
+    await panel.waitFor({ timeout: 10_000 });
+    return panel;
+  }
+
+  async closePanel(): Promise<void> {
+    await this.page.getByRole('button', { name: 'Close Invite friends' }).click();
   }
 
   async follow(code: string, team?: CountryId): Promise<void> {
@@ -165,7 +177,67 @@ async function finish(...people: Person[]): Promise<void> {
   check(wrong.length === 0, wrong.join('\n    '));
 }
 
-const PARTS: Record<string, (browser: Browser, port: number) => Promise<void>> = { names };
+// ---------------------------------------------------------------------------
+// Copy link answers
+// ---------------------------------------------------------------------------
+
+async function copy(browser: Browser, port: number): Promise<void> {
+  for (const [size, tag] of [[DESK, 'desk'], [PHONE, 'phone']] as const) {
+    const host = await Person.create(browser, port, size, 'VECTOR-02');
+    await host.page.addInitScript(`localStorage['rts.contacts.v1'] ??= JSON.stringify({ recent: [], pinned: [{ name: 'RAPTOR-75', pinnedAt: 1 }] })`);
+    const context = host.page.context();
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ORIGIN });
+    const code = await host.makeRoom();
+    const panel = await host.invite();
+    const link = `${ORIGIN}/join/${code}?team=usa`;
+
+    for (const [button, what] of [[panel.getByRole('button', { name: 'Copy link' }), 'link'], [panel.getByRole('button', { name: 'Copy invite for RAPTOR-75' }), 'squad']] as const) {
+      const handle = (await button.elementHandle())!;
+      await host.page.evaluate(() => navigator.clipboard.writeText('nothing'));
+      await button.click();
+      await until(`the ${what} button to say Copied`, async () => /copied/i.test((await handle.textContent()) ?? ''), 300);
+      await host.shot(`copy-${tag}-${what}`);
+      check((await host.page.evaluate(() => navigator.clipboard.readText())) === link, `the clipboard does not hold ${link}`);
+      await until(`the ${what} button to offer itself again`, async () => /^copy/i.test((await handle.textContent()) ?? '') && !/copied/i.test((await handle.textContent()) ?? ''), 4000);
+    }
+
+    // Too many presses in a few seconds: the relay's refusal comes as a message, and the panel is open.
+    const listed = panel.locator('#invite-listed');
+    for (let i = 0; i < 14; i++) await listed.press(i % 2 ? 'ArrowLeft' : 'ArrowRight');
+    const message = host.page.locator('[data-toasts] .hud-toast').first();
+    await message.waitFor({ timeout: 5000 });
+    await sleep(400);
+    await host.shot(`copy-${tag}-message`);
+    const inFront = await message.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const words = el.querySelector('.text-\\[20px\\]')!.getBoundingClientRect();
+      return { top: r.top, shown: document.elementsFromPoint(words.left + 5, words.top + words.height / 2).some((e) => el.contains(e)), layer: !!el.closest(':popover-open') };
+    });
+    check(inFront.layer, `a message lies under the open panel (${JSON.stringify(inFront)})`);
+
+    // The browser refuses, as it does where a person or a company has shut the clipboard.
+    const { targetInfo } = await (await context.newCDPSession(host.page)).send('Target.getTargetInfo');
+    const whole = await browser.newBrowserCDPSession();
+    await whole.send('Browser.setPermission', { permission: { name: 'clipboard-write' }, setting: 'denied', origin: ORIGIN, browserContextId: targetInfo.browserContextId });
+    await panel.getByRole('button', { name: 'Copy link' }).click();
+    const own = panel.getByLabel('Copy this link');
+    await own.waitFor({ timeout: 2000 }).catch(() => Promise.reject(new Failure('the browser refused to copy and the panel shows no link to take by hand')));
+    await sleep(200);
+    await host.shot(`copy-${tag}-refused`);
+    const [value, chosen, inside] = await own.evaluate((e) => {
+      const f = e as HTMLInputElement;
+      const r = f.getBoundingClientRect();
+      return [f.value, f.value.slice(f.selectionStart ?? 0, f.selectionEnd ?? 0), r.top >= 0 && r.bottom <= innerHeight] as const;
+    });
+    check(value === link && chosen === link && inside, `the link to copy by hand: ${value}, selected "${chosen}", on the screen: ${inside}`);
+    // The refusal of too many presses is what was asked for.
+    host.line.errors.length = 0;
+    await finish(host);
+  }
+  said('Copy link and Copy invite answer, a refused copy leaves the link selected, messages show over the panel');
+}
+
+const PARTS: Record<string, (browser: Browser, port: number) => Promise<void>> = { names, copy };
 
 async function main(): Promise<void> {
   if (SHOTS) mkdirSync(SHOTS, { recursive: true });
