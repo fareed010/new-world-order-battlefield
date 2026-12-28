@@ -75,13 +75,7 @@ export interface RelaySnapshot {
   matchList: OpenMatch[] | null;
   /** When (Date.now) matchList arrived. */
   matchListAt: number | null;
-  /** A squadmate regrouped after the match (phase 2): the room to JOIN_ROOM. */
-  regroupOffer: { code: string; name: string } | null;
-  /**
-   * The last regroup offer for a finished match, kept after its toast is gone (clearRegroupOffer does not
-   * clear it): the results card still says who waits in a briefing (playtest 11: after the 60 s toast
-   * nothing did). `matchId`: the finished match it belongs to. Cleared once this client moves on.
-   */
+  /** Who waits in a new room after a finished match (`matchId`), for the report's button. Cleared once this client moves on. */
   regroupWaiting: { code: string; name: string; matchId: string | null } | null;
   /** After a page reload: the match whose stored seat is being reclaimed (REJOIN in flight), else null. */
   restoring: string | null;
@@ -200,7 +194,6 @@ const EMPTY: RelaySnapshot = {
   pings: [],
   matchList: null,
   matchListAt: null,
-  regroupOffer: null,
   regroupWaiting: null,
   restoring: null,
   leftMatchId: null,
@@ -1321,10 +1314,6 @@ export class RelayClient {
     return this.squadBriefings.get(matchId) ?? null;
   }
 
-  clearRegroupOffer() {
-    this.update({ regroupOffer: null });
-  }
-
   /**
    * Leave the current room. The server sends nothing back to the leaver, so the local
    * lobby snapshot is cleared here.
@@ -1809,10 +1798,9 @@ export class RelayClient {
         this.update({ matchList: msg.matches, matchListAt: Date.now() });
         break;
       case 'REGROUP_OFFER':
-        // The answer to this client's own REGROUP is handled by regroup()'s caller, not offered as a toast.
+        // The answer to this client's own REGROUP is handled by regroup()'s caller.
         if (!this.regroupPending)
           this.update({
-            regroupOffer: { code: msg.code, name: msg.name },
             regroupWaiting: { code: msg.code, name: msg.name, matchId: this.snapshot.match?.matchId ?? this.snapshot.endedAway },
           });
         // A seat released while away keeps its squad's offer: the finished room may be gone (the last

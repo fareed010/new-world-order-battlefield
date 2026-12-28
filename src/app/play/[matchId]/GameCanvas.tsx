@@ -13,7 +13,7 @@ import { CAMPAIGN_WON, campaignProgress, followingBattle, isFinale } from '@/lib
 import { battleBrief, briefOf } from '@/lib/battleBrief';
 import { friendsStillHere, getRelay, relayStore, type RegroupFailure } from '@/lib/relayClient';
 import { joinAndSeat, quickPlay, quickPlayStore, isBusy, regroupVoidBattle, startSkirmish, voidRegroupLeader } from '@/lib/quickPlay';
-import { showToast } from '@/app/toasts/toastStore';
+import { dismissToast, showToast } from '@/app/toasts/toastStore';
 import { record, upgradeAbandoned, voidAbandoned, deriveStats, finishedCount, NEWCOMER_MATCHES, SKIRMISH_FORFEIT_AFTER_S, type HistoryEntry, type MatchResult } from '@/lib/history';
 import { battleAwards, countBattle } from '@/lib/career';
 import { useCareer, useHistory } from '@/app/identity/useProfile';
@@ -41,7 +41,7 @@ import { getGameController, type HudSnapshot } from './game/controller';
 import { parkedNotice, slowNotice, waitingNotice } from './game/waitingNotice';
 import type { MatchStatsRow } from './game/results';
 import { goalOrder, goalWinText } from './game/operationGoal';
-import { MISSION_SECONDS, TOUCH_TIP_TEXT, connectionLostCopy, desyncCopy, missionShortText, missionText } from './game/hudText';
+import { MISSION_SECONDS, TOUCH_TIP_TEXT, connectionLostCopy, desyncCopy, missionShortText, missionText, regroupOfferCopy } from './game/hudText';
 import MatchStats from './MatchStats';
 import HudErrorBoundary from './HudErrorBoundary';
 import SkirmishEnded from './SkirmishEnded';
@@ -902,6 +902,15 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
     primary: together.length > 0,
     busy: regrouping,
   };
+  // The report's lit button offers it; over the battlefield, where no report stands, a notice does.
+  const offeredBy = dismissedResults ? waitingFriend : null;
+  const accept = useEffectEvent(regroup);
+  useEffect(() => {
+    if (!offeredBy) return;
+    const { match, playerId } = getRelay().getSnapshot();
+    const id = showToast({ ...regroupOfferCopy(match, playerId, offeredBy), tone: 'info', durationMs: 60_000, actions: [{ label: 'Join', onClick: () => accept() }] });
+    return () => dismissToast(id);
+  }, [offeredBy]);
   const newOpponents = together.length > 0 ? 'New opponents' : null;
   const endActions = (watchLabel: string, onWatch: () => void): ResultAction[] =>
     allianceAlive

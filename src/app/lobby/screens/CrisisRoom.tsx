@@ -7,6 +7,7 @@ import { CHAIR_ORDER, CHAIR_TITLES, getTheatre } from '@/config/theatre';
 import { CHAIR_LINES, CHAIR_SHORT } from '@/lib/crisis';
 import CommsPanel from '../room/CommsPanel';
 import InviteSheet, { openInviteSheet } from '../room/InviteSheet';
+import { useReadyPress } from '../room/useReadyPress';
 import { ROOM_COLUMNS } from '../shell/LobbyEarth';
 import AnchoredError from '../ui/AnchoredError';
 import Button from '../ui/Button';
@@ -74,6 +75,7 @@ function Side({ countryId, lobby, self, busy }: SideProps) {
 export default function CrisisRoom({ lobby, playerId, chat, connected }: { lobby: LobbyState; playerId: PlayerId | null; chat: readonly ChatMessage[]; connected: boolean }) {
   const session = useLobbySession();
   const self = findMe(lobby, playerId);
+  const pressReady = useReadyPress(self?.ready ?? false);
   if (!self || lobby.settings.theatre === null) return null;
   const def = getTheatre(lobby.settings.theatre);
   const [left, right] = def.sides[1].countryId === self.countryId ? [def.sides[1], def.sides[0]] : def.sides;
@@ -102,7 +104,7 @@ export default function CrisisRoom({ lobby, playerId, chat, connected }: { lobby
           {self.ready ? `Ready.${waiting.length ? ` Waiting for ${waiting.join(', ')}` : ''}` : alone ? 'Friends can also join while you play.' : `${lobby.players.length} people here`}
         </p>
         <Button onClick={() => openInviteSheet()}>Invite</Button>
-        <Button id="ready" variant={self.ready ? 'outline' : 'primary'} size="lg" busy={session.pending === 'ready'} onClick={() => lobbyActions.setReady(!self.ready)}>
+        <Button id="ready" variant={self.ready ? 'ghost' : 'primary'} size={self.ready ? 'md' : 'lg'} busy={session.pending === 'ready'} onClick={pressReady}>
           {self.ready ? 'Not ready' : alone ? 'Play' : 'Ready'}
         </Button>
         </div>

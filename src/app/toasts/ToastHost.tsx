@@ -43,9 +43,10 @@ export default function ToastHost() {
   const inLobby = pathname.startsWith('/lobby');
   const inGame = pathname.startsWith('/play/');
   // In the menus the lower edge holds the words, the mission or a page's main action. In the lobby, on a desktop, over the
-  // Earth between the columns, above the CommandBar: at the right it covered the chat box.
+  // Earth between the columns, above the CommandBar: at the right it covered the chat box. On a phone under the line that says
+  // how long the others still wait (LobbyShell's strip).
   const place = inLobby
-    ? `inset-x-0 top-[60px] mx-auto items-center px-3 md:w-[380px] md:items-stretch md:px-0 ${top ? 'md:top-5' : 'md:bottom-24 md:top-auto'}`
+    ? `inset-x-0 top-[calc(60px+var(--lobby-strip,0px))] mx-auto items-center px-3 md:w-[380px] md:items-stretch md:px-0 ${top ? 'md:top-5' : 'md:bottom-24 md:top-auto'}`
     : 'inset-x-0 top-[76px] items-center px-3 md:left-auto md:right-5 md:top-[120px] md:w-[380px] md:items-stretch md:px-0 short:md:top-[64px]';
   // In a match the bottom edge holds the commands at every size, so toasts go under the top row: across
   // an upright phone, on the left of a sideways one (its Build sheet is on the right), and on a wide

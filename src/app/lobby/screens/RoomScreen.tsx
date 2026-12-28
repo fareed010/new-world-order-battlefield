@@ -27,6 +27,7 @@ import InviteSheet from '../room/InviteSheet';
 import QuickPlayWait from '../room/QuickPlayWait';
 import CommandChain from '../room/CommandChain';
 import NationList from '../room/NationList';
+import { useReadyPress } from '../room/useReadyPress';
 import { ROOM_COLUMNS } from '../shell/LobbyEarth';
 import Button from '../ui/Button';
 
@@ -146,6 +147,7 @@ export default function RoomScreen({
   // 'Join a nation' from a ready seat: stand down first (the relay refuses it otherwise), then offer the nations.
   const joinAfterStandDown = useRef(false);
   const selfReady = self?.ready ?? false;
+  const pressReady = useReadyPress(selfReady);
   useEffect(() => {
     if (selfReady || !joinAfterStandDown.current) return;
     joinAfterStandDown.current = false;
@@ -215,8 +217,7 @@ export default function RoomScreen({
       asked={alone ? asked : []}
       onPrimary={() => {
         if (sub === 'no-nation') onFix('board');
-        else if (sub === 'not-ready') lobbyActions.setReady(true);
-        else if (sub === 'standing-by' || sub === 'blocked') lobbyActions.setReady(false);
+        else if (sub === 'not-ready' || sub === 'standing-by' || sub === 'blocked') pressReady();
       }}
       onSecondary={sub === 'not-ready' ? () => lobbyActions.selectCountry(null) : undefined}
     />

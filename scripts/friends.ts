@@ -13,6 +13,7 @@
  * wait   alone in a quick match: every button of the waiting card is inside it and can be pressed
  * globe  the room's Earth shows the battlefield, and no name on it crosses the room's title or its button
  * sight  in a room the other player and his state are seen on a phone, and at least four lines of the talk on a desktop
+ * ready  two quick taps leave a player ready, notices cover nothing that matters, and the new host is told so
  *
  * Not part of check:all. Takes one of the two browser slots of `npm run shot`.
  */
@@ -372,6 +373,8 @@ async function again(browser: Browser, port: number): Promise<void> {
     check(!/AI/.test(main), `while his friend can still come the lit button is "${main}"`);
     await sleep(500);
     await guest.shot(`${tag}-3-guest-asked`);
+    const notices = await guest.page.locator('[data-toasts] .hud-toast').allTextContents();
+    check(notices.length === 0, `the lit button offers the rematch, and a notice over the report says it again: "${notices.join('", "')}"`);
     const second = guest.page.locator('.hud-results-acts button').nth(1);
     check(((await second.textContent()) ?? '') === 'New opponents', `beside his waiting friend the second choice reads "${await second.textContent()}"`);
     await lit(guest).click();
@@ -543,7 +546,77 @@ async function sight(browser: Browser, port: number): Promise<void> {
   await finish(chief);
 }
 
-const PARTS: Record<string, (browser: Browser, port: number) => Promise<void>> = { names, copy, talk, again, wait, globe, sight };
+// ---------------------------------------------------------------------------
+// Ready, and the notices
+// ---------------------------------------------------------------------------
+
+async function ready(browser: Browser, port: number): Promise<void> {
+  const faults: string[] = [];
+  const host = await Person.create(browser, port, DESK, 'VECTOR-02');
+  const code = await host.makeRoom();
+  const guest = await Person.create(browser, port, PHONE, 'RAPTOR-75');
+  await guest.follow(code);
+  const button = guest.page.locator('#ready');
+  const says = async () => ((await button.textContent()) ?? '').toLowerCase();
+  const area = () => button.evaluate((b) => b.getBoundingClientRect().width * b.getBoundingClientRect().height);
+  await sleep(1500);
+  const lit = await area();
+  for (const gap of [100, 200, 400]) {
+    const b = (await button.boundingBox())!;
+    const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
+    await guest.page.touchscreen.tap(x, y);
+    await sleep(gap);
+    await guest.page.touchscreen.tap(x, y);
+    await sleep(1200);
+    if (!/stand down/.test(await says())) faults.push(`two taps ${gap} ms apart: the button says "${await says()}"`);
+    else {
+      if (gap === 100) {
+        await guest.shot('ready-1-standing-by');
+        if ((await area()) > lit * 0.6) faults.push(`Stand down takes ${Math.round(((await area()) / lit) * 100)} % of the room of Ready`);
+      }
+      await button.tap();
+      await until('to stand down again', async () => /ready/.test(await says()), 3000).catch(() => faults.push('a press after a second does not stand down'));
+      await sleep(900);
+    }
+  }
+  const notice = guest.page.locator('[data-toasts] .hud-toast');
+  await until('the notices to go', async () => (await notice.count()) === 0, 10_000);
+  await host.page.goto(`${ORIGIN}/play`, { waitUntil: 'domcontentloaded' });
+  await host.close();
+  await notice.first().waitFor({ timeout: 90_000 });
+  await sleep(300);
+  await guest.shot('ready-2-host-left');
+  const left = (await notice.allTextContents()).join(' ');
+  if (!/you are the host now/i.test(left)) faults.push(`the host has left, and the other reads "${left}"`);
+  await finish(guest);
+
+  const first = await Person.create(browser, port, DESK, 'VECTOR-02');
+  const open = await quickMatch(first);
+  if (/ready/i.test((await first.page.locator('#ready').textContent()) ?? '')) await first.page.locator('#ready').click();
+  for (const size of [PHONE, DESK]) {
+    const late = await Person.create(browser, port, size, 'WARDEN-88');
+    await late.follow(open);
+    const line = late.page.getByText(/The others are ready/);
+    await line.waitFor({ timeout: 10_000 });
+    await late.page.locator('[data-toasts] .hud-toast').first().waitFor({ timeout: 5000 }).catch(() => faults.push(`${size.width}: no notice came to look at`));
+    await sleep(300);
+    await late.shot(`ready-3-notice-${size.width}`);
+    const crossed = await line.evaluate((el) => {
+      const b = el.parentElement!.getBoundingClientRect();
+      return [...document.querySelectorAll('[data-toasts] .hud-toast')].filter((t) => {
+        const a = t.getBoundingClientRect();
+        return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+      }).map((t) => t.textContent);
+    });
+    if (crossed.length) faults.push(`${size.width}: "${crossed.join('", "')}" covers how long the others wait`);
+    await finish(late);
+  }
+  check(faults.length === 0, faults.join('\n    '));
+  said('two taps leave a player ready, notices cover nothing, and the new host knows it');
+  await finish(first);
+}
+
+const PARTS: Record<string, (browser: Browser, port: number) => Promise<void>> = { names, copy, talk, again, wait, globe, sight, ready };
 
 async function main(): Promise<void> {
   if (SHOTS) mkdirSync(SHOTS, { recursive: true });

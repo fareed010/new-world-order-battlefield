@@ -295,7 +295,7 @@ async function main() {
     const snap2 = a.getSnapshot();
     assert(snap2.lobby?.phase === 'waiting' && !snap2.match, 'a is in the new room');
     assert(snap2.playerId !== seat && snap2.lobby.hostId === snap2.playerId, 'moving on adopts the fresh connection id');
-    assert(b.getSnapshot().regroupOffer?.code === snap2.lobby.matchId, "the squadmate is offered a's room");
+    assert(b.getSnapshot().regroupWaiting?.code === snap2.lobby.matchId, "the squadmate is offered a's room");
   });
 
   await test('after a private battle: the friends still at the report, and who was asked into the new room', async () => {
@@ -329,13 +329,13 @@ async function main() {
     await settle(80);
     assert(a.getSnapshot().status === 'open', 'reconnected plainly');
     assert(socketOf(a).sent.some((m) => m.type === 'REGROUP' && (m as { watch?: boolean }).watch === true), 'the plain reconnect proves its seat (REGROUP watch)');
-    assert(a.getSnapshot().lastError === null && a.getSnapshot().regroupOffer === null, 'the watch raises no error and no offer yet');
+    assert(a.getSnapshot().lastError === null && a.getSnapshot().regroupWaiting === null, 'the watch raises no error and no offer yet');
     // b is the last connected seat: its regroup destroys the finished room.
     const moved = await b.regroup(500).catch((f: RegroupFailure) => f);
     assert(!('code' in moved) && moved.kind === 'moved', `b moves (got ${JSON.stringify(moved)})`);
     await settle();
     const code = b.getSnapshot().lobby?.matchId;
-    assert(code !== undefined && a.getSnapshot().regroupOffer?.code === code, `a is offered b's room (got ${JSON.stringify(a.getSnapshot().regroupOffer)})`);
+    assert(code !== undefined && a.getSnapshot().regroupWaiting?.code === code, `a is offered b's room (got ${JSON.stringify(a.getSnapshot().regroupWaiting)})`);
     const result = await a.regroup(500).catch((f: RegroupFailure) => f);
     assert('kind' in result && result.kind === 'offer' && result.code === code, `a's own Regroup lands on b's room (got ${JSON.stringify(result)})`);
   });
@@ -350,7 +350,7 @@ async function main() {
     assert(code === 'WRONG_PHASE', `expected WRONG_PHASE, got ${code}`);
   });
 
-  await test("regroup() resolves with a squadmate's offer and raises no offer toast", async () => {
+  await test("regroup() resolves with a squadmate's offer and raises no second one", async () => {
     const { a, b } = await startMatch();
     // Finish the match on the relay: both seats report match_over (the relay's result vote).
     const winnerId = a.getSnapshot().match!.players[0].id;
@@ -361,12 +361,11 @@ async function main() {
     const first = await a.regroup(500).catch((f: RegroupFailure) => f);
     assert(!('code' in first) && first.kind === 'moved', `the first regroup moves its sender (got ${JSON.stringify(first)})`);
     await settle();
-    // b saw a's offer (a squadmate's regroup: shown as a toast); dismiss it, then b presses Regroup itself.
-    assert(b.getSnapshot().regroupOffer !== null, "a squadmate's regroup is offered");
-    b.clearRegroupOffer();
+    const offered = b.getSnapshot().regroupWaiting;
+    assert(offered !== null, "a squadmate's regroup is offered");
     const second = await b.regroup(500);
     assert(second.kind === 'offer', `expected an offer, got ${second.kind}`);
-    assert(b.getSnapshot().regroupOffer === null, 'own regroup answer is not shown as an offer toast');
+    assert(b.getSnapshot().regroupWaiting === offered, 'the answer to an own regroup is no second offer');
   });
 
   await test('lockstep traffic sent while a regroup is in flight earns no WRONG_PHASE toast (playtest 3)', async () => {
@@ -774,7 +773,7 @@ async function main() {
     const code = b.getSnapshot().lobby!.matchId;
     await settle();
     snap = a2.getSnapshot();
-    assert(snap.regroupOffer?.code === code, `the released seat gets b's regroup offer (got ${JSON.stringify(snap.regroupOffer)})`);
+    assert(snap.regroupWaiting?.code === code, `the released seat gets b's regroup offer (got ${JSON.stringify(snap.regroupWaiting)})`);
     const r = await a2.regroup().catch((f: RegroupFailure) => { throw new Error(`a2 regroup: ${f.code} ${f.message}`); });
     assert(r.kind === 'offer' && r.code === code, `Regroup answers with the squad's room (got ${JSON.stringify(r)})`);
     // No parking (polish loop 33: a parked seat still votes, so b alone could not end the battle).

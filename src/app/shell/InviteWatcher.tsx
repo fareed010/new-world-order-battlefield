@@ -81,7 +81,7 @@ export default function InviteWatcher() {
     dismissToast(t.id);
     deployedToast.current = null;
   }, [currentMatch, pathname]);
-  const seen = useRef<{ room: string; names: Map<string, string> } | null>(null);
+  const seen = useRef<{ room: string; host: string; names: Map<string, string> } | null>(null);
   useEffect(() => {
     const lobby = snap.lobby && snap.lobby.phase === 'waiting' ? snap.lobby : null;
     if (!lobby) {
@@ -90,14 +90,14 @@ export default function InviteWatcher() {
     }
     const names = new Map(lobby.players.filter((p) => p.id !== snap.playerId).map((p) => [p.id, p.name]));
     const prev = seen.current;
-    seen.current = { room: lobby.matchId, names };
+    seen.current = { room: lobby.matchId, host: lobby.hostId, names };
     if (!prev || prev.room !== lobby.matchId) return;
     const iHost = lobby.hostId === snap.playerId;
     for (const [id, name] of names) {
       if (!prev.names.has(id)) showToast({ title: `${name} joined ${iHost ? 'your' : 'the'} room`, tone: 'ok', silent: location.pathname.startsWith('/lobby') });
     }
     for (const [id, name] of prev.names) {
-      if (!names.has(id)) showToast({ title: `${name} left`, tone: 'info', silent: location.pathname.startsWith('/lobby') });
+      if (!names.has(id)) showToast({ title: `${name} left`, body: iHost && prev.host === id ? 'You are the host now.' : undefined, tone: 'info', silent: location.pathname.startsWith('/lobby') });
     }
   }, [snap.lobby, snap.playerId]);
   return null;

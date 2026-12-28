@@ -245,7 +245,7 @@ for (let seats = 1; seats <= 4; seats++) {
     check(bar.includes('{fix.short}') && !/>\s*Fix\s*</.test(bar), 'CommandBar renders the blocker fix label, not a bare Fix');
     // Polish loop 62: in the blocked state the fix is the big primary button and Stand down the ghost one.
     // Loop 309: except while a friend who was asked can still come.
-    check(/variant=\{asked\.length > 0 \? 'outline' : 'primary'\} size="lg" onClick=\{\(\) => onFix\(fix\.target\)\}/.test(bar) && /variant="ghost" busy=\{pending\} onClick=\{onPrimary\}>\s*Stand down/.test(bar), 'CommandBar: blocked with a fix makes the fix primary and Stand down secondary');
+    check(/variant=\{asked\.length > 0 \? 'outline' : 'primary'\} size="lg" onClick=\{\(\) => onFix\(fix\.target\)\}/.test(bar) && /const standDown = \(\s*<Button id="ready" variant="ghost"/.test(bar) && bar.includes('secondary = standDown;'), 'CommandBar: blocked with a fix makes the fix primary and Stand down secondary');
   }
   const ai = aiToDeploy(l);
   check(ai.length >= 1 && ai.every((n) => !l.players.some((p) => p.countryId === n.countryId)), 'aiToDeploy adds free nations only');
@@ -603,7 +603,7 @@ for (let seats = 1; seats <= 4; seats++) {
   const other = heldUpLine(held, waiting, ann, 20_000);
   check(other?.mine === false && other.seconds === 23 && other.text.includes('Cem'), 'held up: the others read whom they wait for first');
   check(heldUpLine([], waiting, ann, 0) === null, 'held up: no line when nobody is waited for');
-  check(/<div className="relative z-10">\{strip\}<\/div>/.test(readFileSync(path.join(__dirname, '..', 'shell', 'LobbyShell.tsx'), 'utf8')), 'the line under the top bar (countdown, uplink lost) is in front of the Earth');
+  check(/<div ref=\{stripRef\} className="relative z-10">\s*\{strip\}/.test(readFileSync(path.join(__dirname, '..', 'shell', 'LobbyShell.tsx'), 'utf8')), 'the line under the top bar (countdown, uplink lost) is in front of the Earth');
   check(p.anchor === 'ready' && /network/.test(p.copy.body) && !/few seconds/.test(p.copy.body), 'too many battles from one network: said at Ready, not as "slow down"');
 }
 

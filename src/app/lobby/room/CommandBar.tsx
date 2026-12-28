@@ -65,6 +65,13 @@ export default function CommandBar({
   const startsNow = r.total === 1 && !searching && !blockers.some((b) => b.id === 'nations');
   const readyLabel = startsNow ? 'Deploy vs AI' : notice ? 'Ready again' : 'Ready up';
 
+  // Quieter than Ready and out of its place: it only takes something back.
+  const standDown = (
+    <Button id="ready" variant="ghost" busy={pending} busyText="Standing down…" onClick={onPrimary} className="ml-auto">
+      Stand down
+    </Button>
+  );
+
   let summary: ReactNode;
   let primary: ReactNode;
   let secondary: ReactNode = null;
@@ -132,11 +139,7 @@ export default function CommandBar({
           Standing by.{waitingOthers.length ? ` Waiting on ${names(waitingOthers)}` : ''}
         </span>
       );
-      primary = (
-        <Button id="ready" variant="outline" size="lg" busy={pending} busyText="Standing down…" onClick={onPrimary} className="flex-1 sm:flex-none">
-          Stand down
-        </Button>
-      );
+      primary = standDown;
       break;
     case 'blocked':
       summary = searching ? (
@@ -163,17 +166,9 @@ export default function CommandBar({
             {fix.short}
           </Button>
         );
-        secondary = (
-          <Button id="ready" variant="ghost" busy={pending} onClick={onPrimary}>
-            Stand down
-          </Button>
-        );
+        secondary = standDown;
       } else {
-        primary = (
-          <Button id="ready" variant="outline" size="lg" busy={pending} onClick={onPrimary} className="flex-1 sm:flex-none">
-            Stand down
-          </Button>
-        );
+        primary = standDown;
       }
       break;
     case 'reconnecting':
