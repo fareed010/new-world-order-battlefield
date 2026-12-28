@@ -6,7 +6,7 @@ import type { BreakNotice } from '../game/diplomacy';
 import { Bar, BarButton } from './Message';
 import { Figure, HudLabel, KeyCap, clock } from './ui';
 
-const TONE = { danger: 'err', warn: 'warn', info: 'dim', good: 'main' } as const;
+const TONE = { danger: 'err', warn: 'warn', info: 'dim', good: 'ok' } as const;
 
 /**
  * Attack warnings, top centre and always in the same place: the most urgent is large with its own

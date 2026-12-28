@@ -11,11 +11,15 @@ import { compassPlace, markAt, placeNames, yields } from '../compassNames';
 import { driveBoxes } from '../driveHud';
 import { DIM, HOSTILE, INK, PLATE, READY, WARN } from '../hudInk';
 import { RELATION_MARKS } from '../relations';
-import { widthOf } from './lettering';
+import { paper, widthOf } from './lettering';
 import { KeyLessons } from '../keyLessons';
 import type { CompassMark } from '../viewControl';
 import { NOTICE_ORDER, topNotice, type NoticeKind } from '../notices';
 import NoticeSlot from '../../hud/NoticeSlot';
+import AlertSlot from '../../hud/AlertSlot';
+import { UnitMarks, type MarkEyes } from '../unitMarks';
+import { Simulation } from '@/engine';
+import type { MatchConfig } from '@/shared/types';
 
 let passed = 0;
 let failures = 0;
@@ -130,6 +134,29 @@ for (const [w, h] of [[390, 844], [375, 667], [360, 640], [768, 1024]] as const)
     const contrast = (of([1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16))) + 0.05) / (ground + 0.05);
     check(contrast >= 4.5, `a name in ${color} on the compass has a contrast of ${contrast.toFixed(1)} over snow`);
   }
+}
+
+// A fight that was won is told in the green of good news, and a loss in red.
+{
+  const told = (tone: 'good' | 'danger') => renderToStaticMarkup(createElement(AlertSlot, { alerts: [{ id: 1, kind: 'x', text: '8 buildings down, 1 unit lost', count: 1, tone, target: null }] as unknown as HudSnapshot['alerts'], breaks: [], onGo: () => {} }));
+  check(told('good').includes('data-tone="ok"') && !told('good').includes('var(--cta)'), 'a won fight is not told in green');
+  check(told('danger').includes('data-tone="err"'), 'a loss is not told in red');
+}
+
+// An enemy marked where the notices of a rider stand is known, for a moment longer than it is there.
+{
+  const sim = new Simulation({ matchId: 'm', matchSeed: 3, tickRateHz: 20, fogOfWar: false, players: [{ id: 'a', name: 'a', countryId: 'usa' }, { id: 'b', name: 'b', countryId: 'russia' }] } as unknown as MatchConfig);
+  const [mine, foe] = ['a', 'b'].map((id) => sim.state.entities.find((e) => e.kind === 'unit' && e.ownerId === id)!);
+  const place = { x: 0, y: 0 };
+  const eyes = { eye: { x: foe.x / 256, y: 9, z: foe.y / 256 }, unitSize: () => null, heightAt: () => 0, roofOf: () => 1, groundToward: () => null, markAt: (_x: number, _z: number, _up: number, out: { x: number; y: number }) => !!Object.assign(out, place) };
+  const seen = (x: number, y: number) => {
+    Object.assign(place, { x, y });
+    const marks = new UnitMarks(eyes as unknown as MarkEyes);
+    for (const nowMs of [1000, 1100, 1200]) marks.draw({ ctx: paper().ctx, w: 1440, h: 900, sim, nationId: 'a', riddenId: mine.id, aiming: new Set([foe.id]), alpha: 1, nowMs, scale: 1, sees: () => true });
+    return marks;
+  };
+  check(seen(700, 110).behindNotices(2500) && !seen(700, 110).behindNotices(4000), 'an enemy high in the middle is not known to be behind the notices');
+  check(!seen(700, 400).behindNotices(1200) && !seen(200, 110).behindNotices(1200), 'an enemy elsewhere takes the notice away');
 }
 
 // Words on the battlefield find the nearest free place, or are not written.

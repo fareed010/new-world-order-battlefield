@@ -24,7 +24,8 @@ export default function RideHud({ scale, ownGoal, hud, ctrl, riding, narrow, tou
   const mapShown = !!view?.wholeMap && hud.minimapOpen && !fallen;
   const building = !!view && !fallen && hud.deck.armed;
   const { crisis } = hud;
-  const lesson = riding && !crisis && hud.elapsedSeconds < MISSION_SECONDS * 3 ? (narrow ? missionShortText : missionText)(ownGoal, hud.enemyDirection, hud.enemyDirections) : null;
+  // The goal can wait; an enemy high in front of the player cannot.
+  const lesson = riding && !crisis && (narrow || !view?.foeHigh) && hud.elapsedSeconds < MISSION_SECONDS * 3 ? (narrow ? missionShortText : missionText)(ownGoal, hud.enemyDirection, hud.enemyDirections) : null;
   // A warning comes before the order, unless the order answers it.
   const oneOf = touch && riding && oneNotice(window.innerWidth, window.innerHeight);
   const answers = oneOf && (order?.defend ?? 0) > 0;

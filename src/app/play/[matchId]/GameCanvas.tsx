@@ -1263,7 +1263,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         />
         {hud.view && !hud.view.opening && (finished ? dismissedResults : !hud.localDefeated) && !connectionLost && !forfeit && !backConfirmShown && !(narrow && (mapOpen || sheetOpen || hud.talkOpen || hud.crisis?.panel) && !riding && !hudFolded) && !viewsInRow && (
           // On a phone the open map and the build cards stand where these buttons do, and a chair's cards (300 px) under them.
-          <div inert={hud.controlsOpen} style={{ zoom: narrow ? 1 : riding ? rideScale : scale }} className={`absolute z-[6] ${narrow ? (riding ? 'right-2 top-2 z-20' : 'right-2 top-1/2 -translate-y-1/2 short:top-[42%]') : riding ? 'right-3 top-3' : tight ? 'left-[max(50%,620px)] top-3 -translate-x-1/2 max-[1159px]:z-[4] max-[1159px]:left-auto max-[1159px]:right-3 max-[1159px]:top-[68px] max-[1159px]:translate-x-0' : 'left-[max(50%,696px)] top-3 -translate-x-1/2'}`}>
+          <div inert={hud.controlsOpen} style={{ zoom: narrow ? 1 : riding ? rideScale : scale }} className={`absolute z-[6] ${narrow ? (riding ? 'right-2 top-2 z-20' : `right-2 -translate-y-1/2 short:top-[42%] ${crisis ? 'top-[min(50%,calc(100%-408px))]' : 'top-[min(60%,calc(100%-300px))]'}`) : riding ? 'right-3 top-3' : tight ? 'left-[max(50%,620px)] top-3 -translate-x-1/2 max-[1159px]:z-[4] max-[1159px]:left-auto max-[1159px]:right-3 max-[1159px]:top-[68px] max-[1159px]:translate-x-0' : 'left-[max(50%,696px)] top-3 -translate-x-1/2'}`}>
             <ViewSwitch crisis={crisis} view={hud.view} views={ctrl.views} compact={narrow || tight || (touch && riding)} column={narrow && !riding} watching={finished} menuOpen={hud.menuOpen} onMenu={seatMenu ? () => ctrl.toggleMenu() : undefined} onPause={riding && !narrow && hud.canPause && !hud.paused ? () => ctrl.togglePause() : undefined} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
           </div>
         )}
@@ -1396,7 +1396,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             {/* Role gating: why the last action was refused (another seat of this nation holds the role).
                 Under the alerts, so a hint coming and going never moves a tappable alert chip (playtest 6). */}
             {narrow && !sheetOpen && hud.roleHint && !(hud.paused && !finished) && (
-              <HudNote role="status" tone="warn" className={HUD_CHIP}>
+              <HudNote role="status" tone="warn" className={HUD_CHIP_COLUMN}>
                 {hud.roleHint}
               </HudNote>
             )}

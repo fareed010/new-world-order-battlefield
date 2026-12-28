@@ -47,10 +47,17 @@ export class UnitMarks {
   private readonly dir = { x: 0, y: 0, z: 0 };
   private walls: Entity[] = [];
   private lastMs = 0;
+  /** When an enemy was last marked where the notices stand, high in the middle. */
+  private highMs = -Infinity;
 
   private readonly drawn: DrawnPlace = { x: 0, y: 0, up: 0 };
 
   constructor(private readonly eyes: MarkEyes) {}
+
+  /** The notices have an enemy behind them, or had a moment ago. */
+  behindNotices(nowMs: number): boolean {
+    return nowMs - this.highMs < 2000;
+  }
 
   draw(inp: MarkInput): void {
     const { ctx, sim, w, h } = inp;
@@ -85,6 +92,7 @@ export class UnitMarks {
       const edge = 1 - Math.max(0, far / (enemy ? REACH.enemy : REACH.friend) - 0.8) * 4;
       ctx.globalAlpha = a * edge * (enemy ? 0.95 : 0.7);
       const aims = enemy && inp.aiming.has(e.id);
+      if (enemy && sy < 150 && Math.abs(sx - w / 2) < 230) this.highMs = inp.nowMs;
       triangle(ctx, sx, sy, aims ? 8 : enemy ? 6.5 : 4, RELATION_MARKS[rel] ?? DIM);
       if (aims) line(ctx, HOSTILE, 2, () => corners(ctx, sx, sy - 6, 14));
     }

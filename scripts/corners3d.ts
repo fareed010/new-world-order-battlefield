@@ -13,7 +13,7 @@
  *          and the arrow keys reach every row of the menu and of the sound settings in it, all of them on the screen
  *   mouse  a small window with a mouse, on a unit: the call for help names the unit in full, and nothing in its column is cut or covered
  *   phone  a newcomer's first minute on a phone: the first order is there with the HUD, and the gestures are told one at a time, each until it is done;
- *          the screen is kept on while the battle runs, and only then
+ *          the opened orders keep clear of the view buttons, and the screen is kept on while the battle runs, and only then
  *   seat   the thumbs on a unit, phones and tablets: orders and build cards by finger, Deploy and Unload by thumb and by gamepad, Fire that aims, the menu, and no button on the fight, the unit's plate or the round map
  *   crisis a phone on its side in a World Crisis: every base, army and lane is seen beside the panels and a finger takes it, and while a place is chosen every button is on the screen and 60 % of the picture is free
  *   upright a phone held upright in a World Crisis: the sea the war is fought over is free of the HUD in three chairs, and the button of the views opens them
@@ -1019,7 +1019,7 @@ const CASES: Record<string, Case> = {
           wrong.push(`${at}: ${what}, the hint says "${String(says)}" and not "${String(want)}"`);
         };
         await t.page.setViewportSize({ width, height });
-        await t.start({ map: 'deu', ai: 'russia:easy' });
+        await t.start({ map: 'deu', ai: 'russia:easy,iran:easy,china:easy' });
         await t.until('the battlefield', (s) => s.drawing && s.tick > 5 && !s.opening && !s.away, 60_000);
         await t.page.waitForFunction('__seen.hud && __seen.order', undefined, { timeout: 30_000 });
         const { hud, order } = (await t.page.evaluate('__seen')) as { hud: number; order: number };
@@ -1062,6 +1062,19 @@ const CASES: Record<string, Case> = {
         // The next phone is a newcomer's again.
         await t.page.evaluate(`localStorage.removeItem('rts.touchLessons')`);
       }
+      // Three countdowns and the orders opened, with all their buttons, reach far down an upright phone.
+      await t.page.setViewportSize({ width: 390, height: 844 });
+      await t.run(arm);
+      await t.run(threaten);
+      await sleep(600);
+      await t.run(sendArmy);
+      await sleep(900);
+      const more = t.page.locator('[aria-label="Field orders"] button[aria-expanded="false"]').first();
+      if (await more.isVisible()) await tap(await middle(more));
+      await sleep(500);
+      await t.shot('orders-open');
+      // The name of a weapon is there for a screen reader alone.
+      wrong.push(...((await t.run(misfits)) as string[]).filter((w) => !/ is cut short$/.test(w)).map((w) => `390x844, the orders opened: ${w}`));
       // The dev server mounts every part of a page twice, so the battle may have asked twice by now.
       const first = Number(await t.page.evaluate('__wake.asked'));
       const wake = async (what: string, again: number, held: number) => {
@@ -1079,8 +1092,8 @@ const CASES: Record<string, Case> = {
       await wake('the page hidden', 1, 0);
       await t.run(setHidden, false);
       await wake('the page back', 2, 1);
-      await t.run(fell);
-      await t.until('the defeat', (s) => s.phase === 'finished');
+      await t.run(winNow);
+      await t.until('the victory', (s) => s.phase === 'finished');
       await wake('at the report', 2, 0);
       check(!wrong.length, wrong.join('\n  '));
     },

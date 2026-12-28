@@ -632,6 +632,8 @@ export interface HudSnapshot {
     /** The Airlift for the ridden unit: where it goes, and its price or what it waits for (`wait` in seconds). */
     airlift: { ready: boolean; to: string; note: string; wait: number } | null;
     wholeMap: boolean;
+    /** An enemy is marked high in the middle, where the notices stand. */
+    foeHigh: boolean;
     /** How the ridden unit gets about: "sail". */
     go: Way['go'];
     /** The key of the whole map is still to be learned. */
@@ -2653,7 +2655,7 @@ export class GameController {
     return p && a && Math.hypot(a.tileX! + 0.5 - p.drive.x, a.tileY! + 0.5 - p.drive.z) < OWN_FIGHT_TILES ? a : null;
   }
 
-  private rideHud(): Pick<NonNullable<HudSnapshot['view']>, 'firstRide' | 'go' | 'squad' | 'trouble' | 'fallen' | 'airlift' | 'wholeMap' | 'mapHint' | 'ownAlert'> {
+  private rideHud(): Pick<NonNullable<HudSnapshot['view']>, 'firstRide' | 'go' | 'squad' | 'trouble' | 'fallen' | 'airlift' | 'wholeMap' | 'foeHigh' | 'mapHint' | 'ownAlert'> {
     const { views, sim } = this;
     const p = views.pilot;
     const nameOf = (e: Entity | null) => (e ? (sim.getUnitDef(e)?.name ?? e.typeId) : null);
@@ -2668,6 +2670,7 @@ export class GameController {
       fallen: p && views.fallen ? { name: p.name, cause: views.fallen.last.cause, ride: views.fallen.last.ride, options: views.fallen.options, ms: CHOICE_MS, inS: Math.max(1, Math.ceil(views.choiceMs / 1000)), held: this.pausedNow, airlift: nameOf(this.flightBack()) } : null,
       airlift: this.rideAirlift(),
       wholeMap: views.wholeMap,
+      foeHigh: this.unitMarks?.marks.behindNotices(performance.now()) ?? false,
       mapHint: views.lessons.shown('map', views.onPad, performance.now()) > 0,
       ownAlert: this.alertOnRider()?.id ?? null,
     };
