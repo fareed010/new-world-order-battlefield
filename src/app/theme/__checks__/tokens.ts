@@ -69,6 +69,11 @@ for (const [where, on, names] of [
   for (const t of names) need(contrast(hex(t), on) >= 4.5, `${t} on ${where} (${on}) is ${contrast(hex(t), on).toFixed(2)}:1, needs 4.5:1`);
 for (const s of ['warn', 'err', 'info']) atLeast(hex(`--${s}`), `--${s}`, 4.5, [`--${s}-bg`]);
 
+// In high contrast a sign takes the system's text colour. Over the page's own dark ground a black one is not seen.
+const contrastRules = [...globals.slice(globals.indexOf('@media (forced-colors: active)')).matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+for (const what of ["[role='radio']", '.menu-option', '.menu-back'])
+  need(contrastRules.some(([, names, rules]) => names.split(',').some((n) => n.trim() === what) && /background(-color)?: Canvas\b/.test(rules)), `${what} has no ground of the system's colour (Canvas) in the forced-colors block of globals.css`);
+
 for (const m of briefing.matchAll(/(--[\w-]+):/g)) need(!tokens.has(m[1]), `briefing.css redefines ${m[1]}: change it in globals.css :root`);
 
 function files(dir: string): string[] {

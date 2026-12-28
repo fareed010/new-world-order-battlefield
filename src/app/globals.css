@@ -285,6 +285,12 @@ html[data-motion='reduce'] .earth-route { animation: none; }
   :is(.menu-act, .menu-mission, .menu-chip) {
     border: 1px solid ButtonText !important;
   }
+  /* Signs and arrows on these take the system's text colour, and unlike words they get no ground of their own. */
+  [role='radio'],
+  .menu-option,
+  .menu-back {
+    background-color: Canvas !important;
+  }
   [aria-pressed='true'],
   [aria-checked='true'],
   [aria-selected='true'] {
