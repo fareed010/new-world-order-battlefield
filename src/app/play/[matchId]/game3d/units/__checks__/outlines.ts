@@ -16,7 +16,9 @@ const SIDE = 140;
 /** Two roofs within this of each other, in tiles, look like one. */
 const STEP = 0.07;
 /** The types that differ in their whole shape, and the most two of them may share: cells of both over cells of either. */
-const OWN = { attack_helicopter: 0.72, gunboat: 0.6, destroyer: 0.6 } as const;
+const OWN = { attack_helicopter: 0.72, gunboat: 0.6, destroyer: 0.6, recon_buggy: 0.72, artillery: 0.6 } as const;
+/** Rockets in one salvo of the real launcher, and as many tubes on the model; the gun has one, or its shell would be drawn as a salvo (`lookOf` in fx). */
+const TUBES = { usa: 6, united_kingdom: 1, russia: 12, china: 10, iran: 4 } as const satisfies Record<Army, number>;
 
 /** How high a model stands over each cell seen from straight above, nose to the right, about the middle of its length; -Infinity beside it. */
 function relief(typeId: string, army: Army): Float32Array {
@@ -48,7 +50,19 @@ function relief(typeId: string, army: Army): Float32Array {
   return cells;
 }
 
+/** Whoever has a launcher of his own keeps the shape of his army's long-range fire, and every tube of it can fire. */
+function checkTubes(): void {
+  for (const army of ARMIES) {
+    const m = modelFor('artillery', army)!;
+    const mouths = new Set(m.muzzles.map(([, y, z]) => `${y.toFixed(2)} ${z.toFixed(2)}`)).size;
+    assert.equal(mouths, TUBES[army], `artillery@${army}: ${mouths} muzzles, and ${TUBES[army]} leave in one salvo of the real one`);
+  }
+  for (const [typeId, army] of [['volna_battery', 'russia'], ['zagros_battery', 'iran']] as const)
+    assert.equal(modelFor(typeId, army), modelFor('artillery', army), `${typeId} is the long-range fire of ${army}: give it the same model`);
+}
+
 export function checkOutlines(): void {
+  checkTubes();
   for (const [typeId, most] of Object.entries(OWN)) {
     const seen = ARMIES.map((army) => relief(typeId, army));
     let nearest = { share: 0, pair: '' };

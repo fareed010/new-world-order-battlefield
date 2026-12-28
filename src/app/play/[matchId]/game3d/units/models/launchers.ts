@@ -4,7 +4,7 @@ import type { Kit, P3 } from '../kit';
 import { truckCab } from './cabins';
 import type { UnitModel } from './model';
 import { aerial, beacon, cable, grille, hatch, tailLamp } from './parts';
-import { cab, chassis, volnaBattery } from './wheeled';
+import { cab, chassis } from './wheeled';
 
 const LOOK = { blotch: 1.0, panel: 1.3, panelStrength: 0.35, dust: 1.3 };
 
@@ -168,7 +168,7 @@ export const droneLauncher: UnitModel = {
   boom: [2.0, 0.85],
   stance: [2.9, 1.05],
   radius: 5.0,
-  look: volnaBattery.look,
+  look: { blotch: 1.0, panel: 1.4, panelStrength: 0.35, dust: 1.35 },
   build(k) {
     chassis(k, 3.8, -4.3, [2.85, -1.75, -3.2], 0.62, 1.16, 1);
     k.outside(() => {

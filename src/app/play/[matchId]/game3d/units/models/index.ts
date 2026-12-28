@@ -12,11 +12,13 @@ import { hoverTransport, riverMonitor } from './naval';
 import { burke, gorshkov, markVI, moudge, raptor, river, seraj, type022, type055, type45 } from './warships';
 import { alike, type ByArmy, type UnitModel } from './model';
 import { raijinWalker } from './walker';
-import { dingoRaider, harvester, mcv, reconBuggy, volnaBattery, zagrosBattery } from './wheeled';
+import { jackal2, jltv, mengshi, safir, tigrM } from './scouts';
+import { dingoRaider, harvester, mcv } from './wheeled';
+import { archer, fajr5, himars, phl16, tornadoS } from './rocketTrucks';
 import { lightTank } from './lightTanks';
 import { heavyTank } from './mainTanks';
-import { BUGGY, HAULER, HOWITZER, fitted } from './national';
-import { artillery, bastionTank } from './tanks';
+import { HAULER, fitted } from './national';
+import { bastionTank } from './tanks';
 import { carrier, missileBoat, submarine } from './fleet';
 import { ballisticLauncher, cruiseLauncher, droneLauncher } from './launchers';
 
@@ -29,11 +31,11 @@ export const MODELS: Readonly<Record<string, ByArmy>> = {
   light_tank: lightTank,
   heavy_tank: heavyTank,
   bastion_tank: alike(bastionTank),
-  artillery: fitted(artillery, HOWITZER),
-  recon_buggy: fitted(reconBuggy, BUGGY),
+  artillery: { usa: himars, united_kingdom: archer, russia: tornadoS, china: phl16, iran: fajr5 },
+  recon_buggy: { usa: jltv, united_kingdom: jackal2, russia: tigrM, china: mengshi, iran: safir },
   dingo_raider: alike(dingoRaider),
-  volna_battery: alike(volnaBattery),
-  zagros_battery: alike(zagrosBattery),
+  volna_battery: alike(tornadoS),
+  zagros_battery: alike(fajr5),
   attack_helicopter: { usa: apache, united_kingdom: wildcat, russia: ka52, china: z10, iran: toufan },
   talon_vtol: alike(talonVtol),
   raijin_walker: alike(raijinWalker),
