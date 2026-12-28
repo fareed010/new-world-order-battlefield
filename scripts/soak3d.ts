@@ -43,6 +43,11 @@ const MATCH_LIMIT_MS = 420_000;
 /** Seconds on a unit, then over the battlefield. */
 const RIDE_S = 9;
 const COMMAND_S = 4;
+const VIEW = { width: 1280, height: 720 };
+/** The menu's scene has at least so many pixels to each of the page's (app/menu/scene/live.ts). */
+const LEAST_DENSITY = 1.4;
+/** Ten quick seconds for each of three steps, and as long again. */
+const WHOLE_PICTURE_MS = 60_000;
 /** What may stay behind after a match, back at HQ, in megabytes. */
 const HEAP_GROWTH_MB = 15;
 const GRAPHICS_GROWTH_MB = 20;
@@ -80,8 +85,14 @@ class Tab {
     return this.page.evaluate(`(${run.toString()})(window.__soak)`) as Promise<T>;
   }
 
-  /** Once the page has loaded what it shows. */
+  /**
+   * Once the page has loaded what it shows. While frames come slowly the scene behind the menu is drawn at 90, 75 or 60% of its
+   * size (game3d/pacing.ts), up to 80 MB less: a reading then says nothing beside one of the whole picture.
+   */
   async settled(): Promise<Weight> {
+    const whole = Math.round(VIEW.width * LEAST_DENSITY);
+    const drawn = () => this.page.evaluate(() => Math.max(0, ...[...document.querySelectorAll('canvas')].filter((c) => c.getClientRects().length).map((c) => c.width)));
+    await until(`the scene behind the menu to be drawn ${whole} pixels wide (other programs keep this machine busy)`, async () => (await drawn()) >= whole, WHOLE_PICTURE_MS);
     for (let [was, now] = [-1, 0], i = 0; i < 6 && was !== now; i++) {
       was = now;
       await sleep(2500);
@@ -212,7 +223,7 @@ async function main(): Promise<void> {
   let tab: Tab | null = null;
   try {
     browser = await chromium.launch({ channel: 'chrome', headless: true, args: GPU_ARGS });
-    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    const page = await browser.newPage({ viewport: VIEW });
     page.on('pageerror', (e) => errors.push(`uncaught: ${e.message}`));
     page.on('console', (c) => (c.type() === 'error' || c.text().includes('GL_INVALID')) && errors.push(c.text().slice(0, 400)));
     await ignoreHotUpdates(page);
