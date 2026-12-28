@@ -5,7 +5,7 @@
  * How many arrive: droneArrival.ts.
  */
 import assert from 'node:assert/strict';
-import { DRONE_GUNS, DRONE_RULES, DRONE_TEAM, FPV_DRONE } from '@/config/arsenal';
+import { AIR_GUARD, DRONE_ROWS, DRONE_RULES, DRONE_TEAM, FPV_DRONE, againstDrones, dronesOf, hasOwnArms } from '@/config/arsenal';
 import { COUNTRY_IDS, NEW_MATCH_RULES, getCountryTechTree, type PlayableCountryId } from '@/config/countries';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
 import type { MatchConfig } from '@/shared/types';
@@ -22,10 +22,11 @@ type Order = Parameters<Field['step']>[0];
 const attack = (team: Entity, t: Entity, who = 'n-0'): Order => [who, { type: 'ATTACK', unitIds: [team.id], targetId: t.id }];
 const fireAt = (u: Entity, aim: unknown): Order => ['n-0', { type: 'FIRE_AT', unitId: u.id, aim }];
 
-/** n-0 has the drones, n-1 (Russia unless told otherwise) is their target; nothing shoots and nothing jams unless a check wants it. */
+/** n-0 has the drones, the common ones unless told otherwise; n-1 (Russia unless told otherwise) is their target. Nothing shoots and nothing jams unless a check wants it. */
 class Sky extends Field {
-  constructor(victim?: PlayableCountryId, rules: Partial<MatchConfig> = RULES) {
+  constructor(victim?: PlayableCountryId, rules: Partial<MatchConfig> = RULES, sender: PlayableCountryId = 'japan') {
     super(undefined, rules);
+    if (rules.drones) this.a.techTree = getCountryTechTree(sender, null, { ...NEW_MATCH_RULES, drones: true });
     if (victim) this.b.techTree = getCountryTechTree(victim, null, { ...NEW_MATCH_RULES, drones: true });
     this.a.credits = 10_000;
   }
@@ -74,9 +75,17 @@ for (const c of COUNTRY_IDS) {
   const on = getCountryTechTree(c, null, { ...NEW_MATCH_RULES, drones: true });
   assert.ok(![...Object.values(off.units), ...Object.values(off.structures)].some((u) => 'flight' in u || 'droneGun' in u || 'jamsTiles' in u || 'mostOwned' in u), `${c}: drones without the setting`);
   assert.deepEqual(Object.keys(on.units).filter((id) => !off.units[id]).sort(), [DRONE_TEAM.id, FPV_DRONE.id].sort(), c);
-  const { cost, weapon, hp } = on.units[DRONE_TEAM.id];
-  assert.deepEqual([cost, weapon!.rangeTiles, hp], [DRONE_TEAM.cost, DRONE_TEAM.weapon!.rangeTiles, DRONE_TEAM.hp], `${c}: a bonus on the team`);
-  for (const id of Object.keys(off.units)) assert.deepEqual({ ...on.units[id], droneGun: undefined, jamsTiles: undefined }, { ...off.units[id], droneGun: undefined, jamsTiles: undefined }, `${c}: ${id} is another unit with drones`);
+  const { row, ...own } = dronesOf(c);
+  assert.equal(!!row, hasOwnArms(c), `${c}: weapons of its own and the common drone, or the other way round`);
+  for (const u of [own.team, own.drone]) for (const [key, value] of Object.entries(u)) assert.deepEqual(on.units[u.id][key as keyof typeof u], value, `${c}: the ${key} of ${u.name} is not as written`);
+  for (const id of Object.keys(off.units)) {
+    const { says } = againstDrones(row && c, id);
+    const plain = { ...on.units[id], description: off.units[id].description };
+    delete plain.droneGun;
+    delete plain.jamsTiles;
+    assert.deepEqual(plain, off.units[id], `${c}: ${id} is another unit with drones`);
+    assert.equal(on.units[id].description, says ? `${off.units[id].description} ${says}` : off.units[id].description);
+  }
 }
 {
   const f = new Sky(undefined, { ...RULES, drones: undefined });
@@ -409,7 +418,7 @@ for (const early of [6, 12]) {
     if (d.hp < hp) losses.push(hp - d.hp);
     if (d.hp < 45) d.hp = 60;
   }
-  const { damage } = DRONE_GUNS.rifleman;
+  const { damage } = againstDrones('russia', 'rifleman').gun!;
   assert.ok(losses.length >= 2 && losses[0] === damage && losses.at(-1) === 2 * damage, `a rifleman's shots at a drone: ${losses}`);
   d.hp = 1;
   const how = f.end(d, () => {
@@ -567,4 +576,81 @@ for (const early of [6, 12]) {
   assert.notEqual(f.sim.checksum(), plain, 'the launches of a team are not hashed');
 }
 
-console.log('drones: eight rules, signal, box, commitment, boost, smoke, guns, warning, limits, forecast (60 placements), junk and hashes ok');
+// ---- Each nation's own: the table of the plan (section 2, "The link"), a target in the middle of the circle ----
+type Flown = 'sent' | 'by hand' | 'with boost';
+function jamOwn(sender: PlayableCountryId, tiles: number, how: Flown): string | undefined {
+  const f = new Sky(undefined, RULES, sender);
+  no({ jamsTiles: tiles, droneGun: undefined }, f.b, AIR_GUARD.id);
+  const { team, t } = f.scene(AIR_GUARD.id);
+  if (how === 'sent') {
+    const lead = f.launch(team, t);
+    f.end(lead);
+    for (const d of f.drones) f.end(d);
+    return lead.flight!.end?.why;
+  }
+  f.step(fireAt(team, t.id));
+  const [d] = f.drones;
+  return f.end(d, () => {
+    const steer: Order[] = [fireAt(d, t.id), ['n-0', { type: 'DRIVE', unitId: d.id, heading: headingOf(t.x - d.x, t.y - d.y), throttle: 0 }]];
+    // A pilot keeps it for the circle.
+    return how === 'with boost' && gap(d, t) < (tiles + 0.5) * S ? [...steer, ['n-0', { type: 'USE_ABILITY', unitId: d.id }]] : steer;
+  })?.why;
+}
+const [FALLS, THROUGH] = ['jammed', 'hit'];
+const JAMMED: Readonly<Record<string, readonly [tiles: number, sent: string, byHand: string, withBoost: string][]>> = {
+  usa: [[7, FALLS, THROUGH, THROUGH], [10, FALLS, FALLS, FALLS]],
+  united_kingdom: [[7, FALLS, THROUGH, THROUGH], [10, FALLS, FALLS, FALLS]],
+  china: [[7, FALLS, FALLS, THROUGH], [10, FALLS, FALLS, FALLS]],
+  iran: [[7, FALLS, FALLS, FALLS], [10, FALLS, FALLS, FALLS]],
+  russia: [[7, THROUGH, THROUGH, THROUGH], [10, THROUGH, THROUGH, THROUGH]],
+};
+assert.deepEqual(Object.keys(JAMMED).sort(), Object.keys(DRONE_ROWS).sort());
+for (const [nation, rows] of Object.entries(JAMMED) as [PlayableCountryId, (typeof JAMMED)[string]][])
+  for (const [tiles, ...want] of rows) assert.deepEqual((['sent', 'by hand', 'with boost'] as const).map((how) => jamOwn(nation, tiles, how)), want, `${nation}, a circle of ${tiles} tiles: sent from above, by hand, by hand with boost`);
+
+// ---- A launch of several ----
+{
+  const f = new Sky(undefined, RULES, 'china');
+  const { team, t } = f.scene('heavy_tank');
+  const others = [28, 36].map((y) => Object.assign(f.still(f.a, 'drone_team', 20, y), { cooldown: 0 }));
+  const money = f.a.credits;
+  f.step(attack(team, t));
+  const { sends } = f.a.techTree.units.drone_team.weapon!;
+  assert.deepEqual([f.drones.length, money - f.a.credits, team.launches?.sent], [3, sends!.cost, 1], 'three for one price, and one launch');
+  assert.equal(new Set(f.drones.map((d) => d.x)).size, 3, 'they start inside each other');
+  f.step(attack(others[0], t));
+  assert.equal(f.drones.length, 6);
+  f.drones.at(-1)!.flight!.end = { why: 'shot', tick: f.sim.tick }; // five are left: no room for three
+  f.step(attack(others[1], t));
+  assert.equal(f.drones.length, 5, 'more in the air than the nation may have');
+  const hits = f.drones.map((d) => f.end(d)?.why);
+  assert.deepEqual(hits, Array(5).fill('hit'), 'those behind do not arrive');
+}
+{
+  // A drone never picks its own prey: when the first of a flight destroys the target, the others leave the tank behind it alone.
+  const f = new Sky(undefined, RULES, 'china');
+  const { team, t } = f.scene('light_tank');
+  const next = f.still(f.b, 'light_tank', 44, 32);
+  f.silence(2);
+  f.step(attack(team, t));
+  const flight = f.drones;
+  t.hp = 1;
+  const ends = flight.map((d) => f.end(d)?.why);
+  assert.equal(ends[0], 'hit', 'setup');
+  assert.ok(ends.slice(1).every((why) => why !== 'hit'), `the others found prey of their own: ${ends}`);
+  assert.equal(next.hp, next.maxHp, 'the next tank was hit by drones sent at another');
+}
+{
+  // He flies the first, the others go where he sent them; the team is his again when his own is over.
+  const f = new Sky(undefined, RULES, 'china');
+  const { team, t } = f.scene('heavy_tank');
+  f.step(fireAt(team, t.id));
+  const [lead, ...rest] = f.drones;
+  assert.deepEqual([!!lead.drive, rest.map((d) => !!d.drive), !!team.drive], [true, [false, false], false], 'who is flown');
+  for (const d of rest) assert.equal(f.end(d, () => [['n-0', { type: 'DRIVE', unitId: lead.id, heading: 64, throttle: 0 }]])?.why, 'hit', 'they follow him away from the target');
+  assert.ok(!lead.flight!.end && gap(lead, t) > 9 * S, 'setup: he did not turn away');
+  f.end(lead, () => [['n-0', { type: 'DRIVE', unitId: lead.id, heading: 64, throttle: 0 }]]);
+  assert.ok(team.drive, 'the team is not his again');
+}
+
+console.log('drones: eight rules, signal, box, commitment, boost, smoke, guns, warning, limits, the jamming of the drones of five nations, flights of three, forecast (60 placements), junk and hashes ok');

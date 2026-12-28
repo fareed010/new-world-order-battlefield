@@ -26,7 +26,7 @@ import { BIG_FIGHTS } from '@/config/bigFights';
 import type { ResolvedUnit } from '@/config/countries';
 import { arcs } from '@/config/driving';
 import { mayHit, plainReach } from '@/config/reach';
-import { vsPct, type Launch, type UnitDefinition } from '@/config/units';
+import { vsPct, type DroneGun, type Launch, type UnitDefinition } from '@/config/units';
 import type { TilePos } from '@/shared/types';
 import type { LocalCommand } from '../LockstepLoop';
 import { isqrt } from '../math';
@@ -62,13 +62,25 @@ interface Picture {
   readonly units: readonly Entity[];
   /** Hostile drone guns: units in sight, buildings it has seen. */
   readonly guns: readonly Entity[];
-  /** What a drone or an ordered team of this nation is already after, by id, and how many drones are in the air to it. */
+  /** What a drone or an ordered team of this nation is already after, by id, and how many drones are in the air to it or about to be. */
   readonly hunted: Map<number, number>;
 }
 
 const tileOf = (e: Entity): TilePos => ({ x: Math.floor(e.x / S), y: Math.floor(e.y / S) });
 const gapSq = (a: { x: number; y: number }, b: { x: number; y: number }) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
 const within = (a: { x: number; y: number }, b: { x: number; y: number }, tiles: number) => gapSq(a, b) <= (tiles * S) ** 2;
+
+const reachOf = (gun: DroneGun): number => gun.reachTiles * S + (S >> 1);
+
+/**
+ * How many of a hundred drones arrive if so many come at once past these guns: what the guns do to one on its way in, shared by all, but
+ * for shells that burst: those hit each. droneArrival.ts holds it against real flights.
+ */
+export function shareArriving({ speed, hp }: Pick<UnitDefinition, 'speed' | 'hp'>, atOnce: number, guns: readonly DroneGun[]): number {
+  const drones = Math.max(1, atOnce);
+  const harm = guns.reduce((sum, g) => sum + Math.floor((g.damage * reachOf(g) * (g.splashTiles ? drones : 1)) / (speed * g.ticks)), 0);
+  return Math.max(0, Math.min(100, 107 - Math.floor((70 * harm) / (hp * drones))));
+}
 
 export class DroneForce {
   private readonly plan: (typeof AI_DRONES)[AIDifficulty];
@@ -128,7 +140,7 @@ export class DroneForce {
       if (pays(crews.length)) out.push({ type: 'ATTACK', unitIds: crews.map((c) => c.id), targetId: target.id });
       kept += crews.length * cost;
       for (const c of crews) ready.splice(ready.indexOf(c), 1);
-      seen.hunted.set(target.id, (seen.hunted.get(target.id) ?? 0) + crews.length);
+      seen.hunted.set(target.id, (seen.hunted.get(target.id) ?? 0) + crews.length * arms.sends.count);
     }
     for (const team of ready) this.sendHome(team, post, out);
     return kept > 0 ? kept + AI_DRONE_BANK : 0;
@@ -219,13 +231,13 @@ export class DroneForce {
     return this.isPrey(t, seen) && this.arrive(t, together, arms, seen) >= AI_DRONE_LEAST_PCT && this.getsThrough(team, t);
   }
 
-  /** The dearest target for what it takes, and as many crews at once as its guns call for. */
+  /** The dearest target for the launches it takes, and as many crews at once as its guns call for. */
   private pick(crews: readonly Entity[], post: TilePos | null, arms: Arms, seen: Picture): { target: Entity; crews: Entity[] } | null {
     const reach = arms.reachTiles + AI_DRONE_WALK_TILES;
     const ranked: { t: Entity; need: number; worth: number }[] = [];
     for (const t of seen.units) {
       if ((post && gapSq(tileOf(t), post) > reach * reach) || !this.isPrey(t, seen)) continue;
-      const need = this.hitsToKill(t, arms) - (seen.hunted.get(t.id) ?? 0);
+      const need = Math.ceil((this.hitsToKill(t, arms) - (seen.hunted.get(t.id) ?? 0)) / arms.sends.count);
       if (need <= 0) continue;
       const share = this.arrive(t, crews.length, arms, seen);
       if (share >= AI_DRONE_LEAST_PCT) ranked.push({ t, need, worth: Math.floor((this.sim.getUnitDef(t)!.cost * share) / need) });
@@ -260,17 +272,9 @@ export class DroneForce {
     return Math.ceil(t.hp / Math.max(1, hit)) + (def.guards?.against.includes('drone') ? chargesLeft(t, def.guards, this.sim.tick) : 0);
   }
 
-  /**
-   * How many of a hundred would arrive if so many come at once, by the known guns that reach its target: what those do to one drone on its
-   * way in, shared by all. Beside the escorts of droneArrival.ts it is right within 12 points, but beside two air defence vehicles 19 too hopeful.
-   */
-  private arrive(t: Entity, atOnce: number, { drone }: Arms, { guns }: Picture): number {
-    let harm = 0;
-    for (const e of guns) {
-      const gun = (e.kind === 'unit' ? this.sim.getUnitDef(e) : this.sim.getStructureDef(e))!.droneGun!;
-      const reach = gun.reachTiles * S + (S >> 1);
-      if (gapSq(entityCenter(e), t) <= reach * reach) harm += Math.floor((gun.damage * reach) / (drone.speed * gun.ticks));
-    }
-    return Math.max(0, Math.min(100, 110 - Math.floor((66 * harm) / (drone.hp * Math.max(1, atOnce)))));
+  /** What shareArriving says, for so many crews at once and the guns this nation knows of that reach the target. */
+  private arrive(t: Entity, crews: number, { drone, sends }: Arms, { guns }: Picture): number {
+    const near = guns.map((e) => ({ e, gun: (e.kind === 'unit' ? this.sim.getUnitDef(e) : this.sim.getStructureDef(e))!.droneGun! })).filter(({ e, gun }) => gapSq(entityCenter(e), t) <= reachOf(gun) ** 2);
+    return shareArriving(drone, crews * sends.count, near.map(({ gun }) => gun));
   }
 }

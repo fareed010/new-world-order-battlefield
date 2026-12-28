@@ -3,7 +3,7 @@
  * flies there. Every nation gets three teams near the local base and three targets on the far side of it, which do not die; the
  * teams are sent again whenever they are done. With eight nations that is 24 drones in the air, the most of a full battle.
  */
-import { DRONE_JAMMERS, DRONE_TEAM } from '@/config/arsenal';
+import { AIR_GUARD, DRONE_TEAM } from '@/config/arsenal';
 import type { ResolvedUnit } from '@/config/countries';
 import { SUBTILES_PER_TILE as S, isTilePassable, type Entity, type PlayerState, type Simulation } from '@/engine';
 import type { EntityId, GameCommand } from '@/shared/types';
@@ -59,8 +59,7 @@ export function stageDrones(sim: Simulation, localId: string): (tick: number) =>
       sent.push({ p, team, targetId: target.id });
     }
   });
-  const jams = Object.keys(DRONE_JAMMERS).find((id) => rivals[0].techTree.units[id]);
-  if (jams) put(rivals[0], jams, me.spawn.x + 14, me.spawn.y + 9);
+  if (rivals[0].techTree.units[AIR_GUARD.id]?.jamsTiles) put(rivals[0], AIR_GUARD.id, me.spawn.x + 14, me.spawn.y + 9);
   let seq = 0;
   return (tick) =>
     sent

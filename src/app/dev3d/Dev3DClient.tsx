@@ -22,7 +22,7 @@ declare global {
 const CardSheet = dynamic(() => import('./CardSheet'), { ssr: false });
 
 export default function Dev3DClient() {
-  const [cards, setCards] = useState<Pick<Dev3DParams, 'countryId' | 'arms' | 'longestCards'> | null>(null);
+  const [cards, setCards] = useState<Pick<Dev3DParams, 'countryId' | 'arms' | 'longestCards' | 'drones'> | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const line = useRef<HTMLPreElement>(null);
 
@@ -55,7 +55,7 @@ export default function Dev3DClient() {
     };
   }, []);
 
-  if (cards) return <CardSheet nation={cards.countryId} arms={cards.longestCards ? 'longest' : cards.arms ? 'own' : null} />;
+  if (cards) return <CardSheet nation={cards.countryId} arms={cards.longestCards ? 'longest' : cards.arms ? 'own' : null} drones={cards.drones} />;
   return (
     <>
       <div ref={box} className="absolute inset-0" />

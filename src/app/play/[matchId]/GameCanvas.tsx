@@ -42,6 +42,7 @@ import { getGameController, type HudSnapshot } from './game/controller';
 import { parkedNotice, slowNotice, waitingNotice } from './game/waitingNotice';
 import type { MatchStatsRow } from './game/results';
 import { goalOrder, goalWinText } from './game/operationGoal';
+import { DroneLesson } from './game/droneLesson';
 import { TOUCH_LESSON_TEXT } from './game/touchLessons';
 import { MISSION_SECONDS, connectionLostCopy, desyncCopy, missionShortText, missionText, regroupOfferCopy } from './game/hudText';
 import MatchStats from './MatchStats';
@@ -968,6 +969,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
    */
   const ordersMount = fieldOrdersMount(ordersChoice, newcomer);
   const showOrders = ordersMount !== 'off' && !crisis;
+  const droneLesson = useMemo(() => new DroneLesson(ctrl.sim, ctrl.localNationId), [ctrl]);
+  const droneOrder = useSyncExternalStore(droneLesson.subscribe, droneLesson.now, droneLesson.now);
   /** A Field Orders action was used: with no stored choice, keep the panel on after the newcomer matches. */
   const ordersUsed = () => {
     const pin = usedOrdersChoice(ordersChoice);
@@ -1167,6 +1170,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         ordersUsed();
         ctrl.toggleRepeat(id);
       }}
+      droneOrder={droneOrder}
+      onDroneOrderRead={droneLesson.read}
       goalOrder={goalOrder(ctrl.sim.objectiveStatus)}
       winText={goalWinText(ctrl.sim.objectiveStatus)}
       onAttack={() => {

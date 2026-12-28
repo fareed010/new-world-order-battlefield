@@ -86,6 +86,18 @@ const offers = (r: { buttons: Pressable[] }, what: RegExp) => r.buttons.some((b)
   check(lineRoom('Army 20% ready to attack: train more') === 'Army 20% ready'.length * 7, 'an order without a price has no room of its own');
 }
 
+// The first enemy drone: one order, one button for what stops it, after a fight and whatever stops the economy.
+{
+  const droneOrder = { text: 'Drones: keep a Sgt Stout and riflemen beside your tanks', why: 'Why.', unitId: 'light_tank' };
+  const met = look({ owned: OPENING, credits: 4000, more: { droneOrder } });
+  check(met.line.includes(droneOrder.text) && met.bright.length === 1 && /^Train 1/.test(met.bright[0].label), `the first drone: ${met.line}, ${met.shown.join(' / ')}`);
+  check(met.told?.text === undefined || (met.told.text === droneOrder.text && !!met.told.train), 'a rider is told something else');
+  const poor = look({ owned: OPENING, credits: 10, more: { droneOrder } });
+  check(poor.line.includes(droneOrder.text) && !offers(poor, /^Train/), 'without the money it is told all the same');
+  for (const [what, more] of [['a fight at the base', { fight: 'base' }], ['no harvester', { harvesters: 0 }]] as const) check(!look({ owned: OPENING, credits: 4000, more: { droneOrder, ...more } }).line.includes('Drones:'), `${what} is covered by the drones`);
+  check(!look({ owned: OPENING, credits: 4000 }).line.includes('Drones:'), 'told of drones that nobody met');
+}
+
 // The faults of review round 2, each as it stood on the screen.
 const usa = { leadUnit: leadUnitOf('usa'), attackArmyCount: 25, attackArmyStrength: 25, wipedPushMax: 40 };
 {

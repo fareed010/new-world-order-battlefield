@@ -8,7 +8,7 @@
  */
 import assert from 'node:assert/strict';
 import { aiProfiles, type AIDifficulty } from '@/config/ai';
-import { AIR_GUARD, ARSENALS, hasOwnArms, type NationalArms } from '@/config/arsenal';
+import { AIR_GUARD, ARSENALS, DRONE_ROWS, DRONE_TEAM, hasOwnArms, type NationalArms } from '@/config/arsenal';
 import { COUNTRIES, COUNTRY_IDS, LONG_GUNS, NEW_MATCH_RULES, OLD_MATCH_RULES, applyPct, buildTechTree, describePassive, getCountryTechTree, isPartnerId, type CountryTechTree, type PlayableCountryId, type ResolvedUnit } from '@/config/countries';
 import { ARMY_MODIFIERS } from '@/config/bigFights';
 import { arcs } from '@/config/driving';
@@ -49,7 +49,7 @@ const row: NationalArms = {
   structures: { gun_turret: { name: 'Own Turret', description: 'Fires within 7 tiles.' } },
   superweapon: { name: 'Own Lance', description: 'Own words.' },
 };
-const rules = { ...NEW_MATCH_RULES, nativeArms: true };
+const rules = { ...NEW_MATCH_RULES, nativeArms: true, drones: true };
 const tree = buildTechTree('usa', null, rules, row);
 const { attack_helicopter: helicopter, talon_vtol: jet, heavy_tank: tank } = tree.units;
 assert.deepEqual([helicopter.id, helicopter.name, helicopter.cost], ['attack_helicopter', 'Own Helicopter', applyPct(applyPct(1000, bonus), army)], 'bonuses come on top of the row');
@@ -87,10 +87,17 @@ const slotOf = (u: Pick<ResolvedUnit, 'id' | 'replaces'>): string => u.replaces 
 const toughness = (u: UnitDefinition) => (u.hp * 100) / (100 - u.armor);
 const hits = (u: UnitDefinition, cls: DamageClass) => vsPct(u.weapon!, cls);
 
+/** The drone that a team sends, or the drone itself. */
+const droneOf = ({ u, tree: t }: Pick<Fielded, 'u' | 'tree'>): ResolvedUnit => t.units[u.weapon!.sends?.unit ?? u.id];
 /** What a card may claim. `most`: more of it than every other nation's in this slot; `is`: true of the unit by itself. */
-const CLAIMS: readonly { says: RegExp; most?: (u: ResolvedUnit) => number; is?: (u: ResolvedUnit, all: readonly Fielded[]) => boolean }[] = [
+const CLAIMS: readonly { says: RegExp; most?: (u: ResolvedUnit, x: Fielded) => number; is?: (u: ResolvedUnit, all: readonly Fielded[]) => boolean }[] = [
   { says: /\bsees (?:the )?furthest\b/gi, most: (u) => u.sightTiles },
   { says: /\b(?:trains (?:the )?fastest|quickest to train)\b/gi, most: (u) => -u.buildTimeTicks },
+  { says: /\bcheapest to send\b/gi, most: (u) => -u.weapon!.sends!.cost },
+  { says: /\bfastest drones?\b/gi, most: (_, x) => droneOf(x).speed },
+  { says: /\bfor longer than other radio drones\b/gi, most: (_, x) => droneOf(x).flight!.linkTicks ?? 0 },
+  { says: /\b(?:nothing jams it|no jammer stops)\b/gi, is: (u, all) => droneOf(all.find((x) => x.u === u)!).flight!.linkTicks === null },
+  { says: /\b(?:sends three|comes in threes)\b/gi, is: (u, all) => all.find((x) => x.u === u)!.tree.units.drone_team.weapon!.sends!.count === 3 },
   { says: /\bcheapest\b/gi, most: (u) => -u.cost },
   { says: /\bdearest\b/gi, most: (u) => u.cost },
   { says: /\b(?:fastest|quickest)\b/gi, most: (u) => u.speed },
@@ -113,27 +120,31 @@ const UNPROVEN = /\b(?!forest|harvest|rest\b|test\b|west\b)[a-z]{2,}est\b|\bany 
 
 function faults(rows: Rows): string[] {
   const nations = (Object.entries(rows) as [PlayableCountryId, NationalArms][]).filter(([, arms]) => Object.keys(arms.units).length > 0);
+  const drones = (nation: PlayableCountryId) => (DRONE_ROWS[nation] ? { drone_team: DRONE_ROWS[nation].team, fpv_drone: DRONE_ROWS[nation].drone } : {});
   const trees = nations.map(([nation, arms]) => ({ nation, arms, tree: buildTechTree(nation, null, rules, arms) }));
   const all: Fielded[] = trees.flatMap(({ nation, tree: t }) => t.unitIds.map((id) => t.units[id]).filter((u) => u.weapon).map((u) => ({ nation, tree: t, u })));
   const out: string[] = [];
   for (const { nation, arms, tree: t } of trees) {
-    for (const [id, own] of Object.entries(arms.units)) {
+    for (const [id, own] of Object.entries({ ...arms.units, ...drones(nation) } as NationalArms['units'])) {
       if (/\d+ ?(?:tiles?\b|%|credits|\$|seconds?\b)|\$\d/.test(`${own.description ?? ''} ${own.trait}`)) out.push(`${nation}, ${id}: its text names a number that bonuses change`);
       if (!own.description) out.push(`${nation}, ${id}: has no description, so its card describes the common one`);
       if (!t.units[id].weapon) out.push(`${nation}, ${id}: is unarmed`);
     }
-    for (const { u } of all.filter((x) => x.nation === nation)) {
+    for (const me of all.filter((x) => x.nation === nation)) {
+      const { u } = me;
       const say = (why: string) => out.push(`${nation}, ${u.id}: ${why}`);
       const w = u.weapon!;
       if (!u.native) {
         say('is still the common one: a nation that has weapons of its own has all of them');
         continue;
       }
-      if (arcs(w) ? u.sightTiles < farthestReach(w) && !/\bspotter\b/i.test(u.description) : u.sightTiles < farthestReach(w)) say(arcs(w) ? `shoots ${farthestReach(w)} tiles and sees ${u.sightTiles}: its description has to say that it needs a spotter` : `shoots ${farthestReach(w)} tiles straight and sees only ${u.sightTiles}: raise sightTiles`);
+      // A drone flies further than it sees; its team is told so like a gun that fires in an arc.
+      const blind = arcs(w) || !!w.sends;
+      if (!u.flight && (blind ? u.sightTiles < farthestReach(w) && !/\bspotter\b|\bsomebody has to see the target\b/i.test(u.description) : u.sightTiles < farthestReach(w))) say(blind ? `shoots ${farthestReach(w)} tiles and sees ${u.sightTiles}: its description has to say that it needs a spotter` : `shoots ${farthestReach(w)} tiles straight and sees only ${u.sightTiles}: raise sightTiles`);
       // Britain's marksman always has: no soldier does who did not.
       const before = buildTechTree(nation, null, { ...rules, nativeArms: false }, undefined).units[u.id]?.weapon;
       const turret = reachToBuildings(t.structures.gun_turret.weapon!);
-      if (u.category === 'infantry' && reachToBuildings(w) > Math.max(turret, before ? reachToBuildings(before) : 0)) say(`a soldier who hits buildings from ${reachToBuildings(w)} tiles outranges a Gun Turret (${turret}): give it rangeVs.structure`);
+      if (u.category === 'infantry' && !w.sends && reachToBuildings(w) > Math.max(turret, before ? reachToBuildings(before) : 0)) say(`a soldier who hits buildings from ${reachToBuildings(w)} tiles outranges a Gun Turret (${turret}): give it rangeVs.structure`);
       if (w.rangeVs?.air !== undefined && !w.targets.includes('air')) say('has a range at aircraft and cannot hit them: add air to targets');
       let text = `${u.native.trait}. ${u.description}`;
       const rivals = all.filter((x) => x.nation !== nation && slotOf(x.u) === slotOf(u));
@@ -141,8 +152,8 @@ function faults(rows: Rows): string[] {
         const claim = text.match(says)?.[0];
         if (!claim) continue;
         text = text.replace(says, '');
-        const better = most && rivals.find((x) => most(x.u) >= most(u));
-        if (better) say(`"${claim}" is not true: ${better.nation} has ${better.u.name} (${Math.abs(most(better.u))} against ${Math.abs(most(u))})`);
+        const better = most && rivals.find((x) => most(x.u, x) >= most(u, me));
+        if (better) say(`"${claim}" is not true: ${better.nation} has ${better.u.name} (${Math.abs(most(better.u, better))} against ${Math.abs(most(u, me))})`);
         if (is && !is(u, all)) say(`"${claim}" is not true`);
       }
       const unproven = text.match(UNPROVEN)?.[0];
@@ -195,7 +206,8 @@ function ordersNot(level: AIDifficulty, nation: PlayableCountryId, own: CountryT
     if (think === 300) Object.assign(ai, { airSeen: true });
     for (const c of ai.update()) if (c.type === 'BUILD_UNIT') ordered.add(c.unitTypeId);
   }
-  return own.unitIds.filter((id) => own.units[id].weapon && !ordered.has(id));
+  // Drones come from their team, and that is trained behind an army: droneAi.ts.
+  return own.unitIds.filter((id) => own.units[id].weapon && !own.units[id].flight && id !== DRONE_TEAM.id && !ordered.has(id));
 }
 
 /** Roles that a level leaves out against its own rules: a Recruit has no navy and no siege guns, everybody else has everything. */

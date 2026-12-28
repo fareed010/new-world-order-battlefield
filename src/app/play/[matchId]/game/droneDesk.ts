@@ -91,10 +91,10 @@ export function dronesHud(sim: Simulation, nationId: PlayerId, may: May, aiming:
   const teams = droneTeams(sim, nationId, may);
   if (!teams.length) return null;
   const ready = readyTeams(sim, nationId, may).length;
-  const cost = launchOf(sim, teams[0])!.cost;
+  const { cost, count } = launchOf(sim, teams[0])!;
   const poor = (sim.findPlayer(nationId)?.credits ?? 0) < cost;
   const flying = airborne(sim, nationId).length > 0;
-  const why = ready === 0 ? (flying ? 'Your drone is still in the air' : 'Your drone team is on its way to a target') : poor ? `A drone costs $${cost}` : null;
+  const why = ready === 0 ? (flying ? 'Your drone is still in the air' : 'Your drone team is on its way to a target') : poor ? count > 1 ? `${count} drones cost $${cost}` : `A drone costs $${cost}` : null;
   const status = aiming ? 'Pick an enemy' : ready === 0 ? (flying ? 'In the air' : 'On its way') : poor ? `Need $${cost}` : 'Ready';
   return { ready, all: teams.length, aiming, status, why, again: againOf(sim, nationId, teams) };
 }
@@ -103,21 +103,22 @@ function againOf(sim: Simulation, nationId: PlayerId, teams: readonly Entity[]):
   let last: Entity | null = null;
   for (const t of teams) {
     const { launches } = t;
-    const most = launchOf(sim, t)!.most;
+    const { most } = launchOf(sim, t)!;
     if (!launches || launches.sent < most || t.order === 'attack' || sim.state.tick - t.lastFireTick > AGAIN_TICKS) continue;
     const target = sim.getEntity(launches.targetId);
     if (!target || !targetFor(sim, t, target)) continue;
     if (!last || t.lastFireTick > last.lastFireTick) last = t;
   }
-  return last && { teamId: last.id, targetId: last.launches!.targetId, text: `${last.launches!.sent} sent. Again?` };
+  return last && { teamId: last.id, targetId: last.launches!.targetId, text: `${last.launches!.sent * launchOf(sim, last)!.count} sent. Again?` };
 }
 
 /** On the plate of a team that is selected by itself. */
 export function teamHint(sim: Simulation, team: Entity, how: 'tap' | 'click' | 'right-click'): string | null {
   const sends = launchOf(sim, team);
   if (!sends) return null;
-  if (team.order === 'attack' && team.launches) return `${team.launches.sent} of ${sends.most} drones sent · X stops`;
-  return `${how[0].toUpperCase()}${how.slice(1)} an enemy: up to ${sends.most} drones, $${sends.cost} each`;
+  const { count, most, cost } = sends;
+  if (team.order === 'attack' && team.launches) return `${team.launches.sent * count} of ${most * count} drones sent · X stops`;
+  return `${how[0].toUpperCase()}${how.slice(1)} an enemy: up to ${most * count} drones, ${count > 1 ? `${count} for $${cost}` : `$${cost} each`}`;
 }
 
 // ---------------------------------------------------------------------------

@@ -145,10 +145,10 @@ War Factory, needs the Radar. It has two separate jobs with separate numbers: it
 
 | Nation | Vehicle | Cost / health / armour / speed | Main weapon: damage / ticks / range | Drone guns: damage / ticks / range | Jammer | Felt difference | Look |
 |---|---|---|---|---|---|---|---|
-| USA | Sgt Stout | 700 / 380 / 18 / 29 | missile 40 / 26 / 8, aircraft | 30 / 24 / 8 | 7 tiles | does everything | 8x8, small turret, missile box, radar plates |
-| China | PGZ-09 | 700 / 380 / 20 / 26 | twin 35 mm 14 / 6 / 6, aircraft and ground | 30 / 18 / 6, **bursts: all within 2 tiles** | 7 tiles | stops a whole flight; weak against boosted drones | tracks, two long barrels, radar dish |
+| USA | Sgt Stout | 700 / 380 / 18 / 29 | missile 40 / 26 / 8, aircraft | 30 / 20 / 8 | 7 tiles | does everything | 8x8, small turret, missile box, radar plates |
+| China | PGZ-09 | 700 / 380 / 20 / 26 | twin 35 mm 14 / 6 / 6, aircraft and ground | 30 / 20 / 7, **bursts: all within 2 tiles** | 7 tiles | stops a whole flight; weak against boosted drones | tracks, two long barrels, radar dish |
 | UK | Stormer HVM | 610 / 340 / 18 / 32 | darts 74 / 48 / 9, aircraft | 60 / 56 / 9 | none | longest reach, one drone a shot | small tracked box, eight darts on the roof |
-| Russia | Pantsir-S1 | 740 / 400 / 10 / 24 | missile 54 / 28 / 8, aircraft | 30 / 20 / 8 | 7 tiles | best against single drones; dearest | 8x8, tubes left and right of twin guns |
+| Russia | Pantsir-S1 | 740 / 400 / 10 / 24 | missile 54 / 28 / 8, aircraft | 30 / 18 / 8 | 7 tiles | best against single drones; dearest | 8x8, tubes left and right of twin guns |
 | Iran | Majid | 480 / 290 / 8 / 32 | heat seeker 50 / 38 / 7, aircraft | 60 / 80 / 7 | none | cheapest: have two | light 4x4, four tubes, no dish |
 
 Run: share of drones that reach a tank with one vehicle beside it, for 1, 2 and 3 drones at once.
@@ -157,6 +157,8 @@ Run: share of drones that reach a tank with one vehicle beside it, for 1, 2 and 
 |---|---|---|---|---|---|
 | Sent from above | 8 / 56 / 75% | 13 / 9 / 7% | 8 / 50 / 63% | 0 / 46 / 68% | 50 / 73 / 82% |
 | Boosted all the way (more than a pilot has) | 25 / 71 / 85% | 54 / 48 / 42% | 33 / 65 / 74% | 25 / 63 / 81% | 67 / 83 / 88% |
+
+That run was too kind to the defenders, as section 2 says, so round 28 made the guns of Stout, PGZ-09 and Pantsir better (the table above has them as they are now). Measured since then (`droneArrival.ts`, every beat of the guns), sent from above: 7 / 53 / 69, 17 / 13 / 13, 15 / 55 / 71, 1 / 47 / 65 and 54 / 74 / 82%; boosted: 33 / 63 / 75, 51 / 49 / 50, 26 / 67 / 78, 25 / 61 / 74 and 74 / 83 / 87%.
 
 ### Special weapons and calls for support
 
@@ -227,6 +229,8 @@ So a circle always stops what is merely clicked at its middle, and a good pilot 
 | Price of a team | 450 | 450 | 450 | 420 | 300 |
 | Character | goes deepest into jamming | three wear out the guns | quickest from order to hit | nothing jams it; its thread leads to the crew | cheap, for many tries |
 
+China's three fly in file, three quarters of a tile apart, so that what is said before the launch is true of all of them. When the first destroys the target, the others do not look for another (rule 6): they are lost.
+
 Shared: health 60, sight 5, in the air for 20 s at most. Damage 40% on soldiers, 125% on light and 200% on heavy vehicles, 30% on buildings, and 60% of that on harvesters.
 
 Calculated with `bigFights`, front / flank / rear: USA's drone needs 4 / 4 / 3 hits on a T-90M and 6 / 5 / 4 on a Challenger 2. A harvester takes 6 to 8, China's small ones 15. No source confirms one FPV type for China or the UK, so those names are descriptive. Never claimed in the game: a Chinese vehicle-launched swarm, drone strikes by the Royal Marines.
@@ -256,7 +260,7 @@ Run (3 seeds, 72 or 216 drones a row, speed 44, straight flights from many direc
 | the same and one Stout | 1% | 45% |
 | the same and two Stouts | | 13% |
 
-**Round 23 found this run too kind to the defenders.** Its drones were shoved about by the escort they flew over, and met the tank at 108 subtiles, not 128. Without that, the same guns (20 / 80 / 4, scouts 20 / 40 / 5, Stout 30 / 24 / 8) let about 90 / 83 / 65%, 51 / 95%, 1 / 67% and 28% through. The table stayed the aim and the guns were made better: roof guns 72 ticks and 5 tiles, scouts 36 ticks, the common air defence vehicle 20 ticks. Now 89 / 63 / 47%, 21 / 83%, 0 / 50% and 10% arrive (`src/engine/__checks__/droneArrival.ts`, 1080 flights at every beat of the guns). The air defence vehicles of section 1 need the same look in round 28.
+**Round 23 found this run too kind to the defenders.** Its drones were shoved about by the escort they flew over, and met the tank at 108 subtiles, not 128. Without that, the same guns (20 / 80 / 4, scouts 20 / 40 / 5, Stout 30 / 24 / 8) let about 90 / 83 / 65%, 51 / 95%, 1 / 67% and 28% through. The table stayed the aim and the guns were made better: roof guns 72 ticks and 5 tiles, scouts 36 ticks, the common air defence vehicle 20 ticks. Now 89 / 63 / 47%, 21 / 83%, 0 / 50% and 10% arrive (`src/engine/__checks__/droneArrival.ts`, 1080 flights at every beat of the guns). Round 28 did the same for the air defence vehicles of section 1.
 
 Saturation is the knob, not luck. At boost speed the lone drone gets past the mixed escort in 54% of cases, at the cable's speed of 38 in 4%. **Russia's slowness is therefore a heavy price;** if round 28 finds it too heavy, raise its speed first.
 
@@ -280,7 +284,7 @@ Saturation is the knob, not luck. At boost speed the lone drone gets past the mi
 ### The AI
 - **With them:** Recruit none; Regular 1 team, at tanks and artillery only; Seasoned 2, harvesters as well but never a nation's last one; the hardest level 3. It obeys the same "will be jammed" forecast, from what its nation knows.
 - **Against them:** once it has seen anything that flies it buys an air defence vehicle, at most one for every ten units.
-- **How (round 25, `src/engine/ai/DroneForce.ts`):** 14 other armed units for each team. A team waits behind its base, or 18 tiles behind the middle of the army that is out, never beyond half the way to the enemy, and runs when it is found. A launch goes only where at least 45 of a hundred would arrive past the drone guns its nation knows of, several teams at once if that takes it there, and leaves $150 in the bank. "Never the last harvester" means the last one it *sees*: more it cannot know.
+- **How (round 25, `src/engine/ai/DroneForce.ts`):** 14 other armed units for each team. A team waits behind its base, or 18 tiles behind the middle of the army that is out, never beyond half the way to the enemy, and runs when it is found. A launch goes only where at least 45 of a hundred would arrive past the drone guns its nation knows of, several teams at once if that takes it there, and leaves $150 in the bank. Since round 28 it reckons with the health, speed and number of its own nation's drones. "Never the last harvester" means the last one it *sees*: more it cannot know.
 - **The first drone a new player meets** brings a Field order that says what stops it.
 
 ### Limits

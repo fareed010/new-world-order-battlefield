@@ -62,6 +62,7 @@ export const SLOTS = {
   guards: ['air_guard'],
   air: ['attack_helicopter', 'talon_vtol'],
   sea: ['gunboat', 'destroyer'],
+  drones: ['drone_team', 'fpv_drone'],
 } as const;
 export type SlotGroup = keyof typeof SLOTS;
 export type SlotId = (typeof SLOTS)[SlotGroup][number];

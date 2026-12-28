@@ -20,6 +20,8 @@ const WORDS: Readonly<Record<SlotId, readonly [one: string, several: string, car
   talon_vtol: ['strike jet', 'strike jets'],
   gunboat: ['patrol boat', 'patrol boats'],
   destroyer: ['warship', 'warships'],
+  drone_team: ['drone team', 'drone teams'],
+  fpv_drone: ['drone', 'drones'],
 };
 
 export const inOrders = (id: SlotId, count: number): string => WORDS[id][count === 1 ? 0 : 1];

@@ -12,6 +12,7 @@ import type { LeadUnit } from '@/config/leadUnits';
 import { NO_ARMY, armyPlan, enoughFoot, nextToTrain, type ArmyMix, type PlanOption } from './game/armyAdvice';
 import { inOrders } from '@/app/arsenal/roles';
 import type { SlotId } from '@/app/arsenal/arms';
+import type { DroneOrder } from './game/droneLesson';
 import type { SideAim } from './game/sideAim';
 import type { AttackPower } from './game/attackPower';
 import { type AttackUnderway, ATTACK_ORDER_SHORT_TEXT, EVEN_FIGHT_TEXT, evenFight, LOW_INCOME_PER_MIN, attackReadyUnits, mostlyInfantry, smallForceText, strengthTrainCount, REBUILD_ARMY_TEXT, SURPLUS_CREDITS, rebuildArmyWhy, armyTrainCount, surplusTrainCount, uncommittedCredits, attackOrderText, expandGoalText, expandNoRoomWhy, heldLateGoal, isRebuildGoal, nextLateGoal, noYardOrder, pluralUnit, withArticle, dutyHolder, waitingForText, seatAdvice } from './game/hudText';
@@ -206,6 +207,8 @@ function jobOf(text: string): string {
   return text.replace(/^(Expand|Their army is stronger): /, '').replace(/^./, (c) => c.toLowerCase());
 }
 
+const READ_MS = 4000;
+
 interface OrdersState {
   owned: (id: string) => number;
   armyCount: number;
@@ -239,6 +242,15 @@ function TellOrder({ text, status, ready, build, unitId, count, fight, defend, o
     onOrder(text || status || ready ? { text, status, ready, build, train: !build && unitId && count > 0 ? { unitId, count } : null, fight, defend } : null);
   }, [text, status, ready, build, unitId, count, fight, defend, onOrder]);
   useEffect(() => () => onOrder(null), [onOrder]);
+  return null;
+}
+
+/** What is told only once counts as told when it has stood there long enough to be read. */
+function ReadOnce({ onRead }: { onRead?: () => void }) {
+  useEffect(() => {
+    const timer = setTimeout(() => onRead?.(), READ_MS);
+    return () => clearTimeout(timer);
+  }, [onRead]);
   return null;
 }
 
@@ -373,6 +385,8 @@ export default function FieldOrders({
   onBuild,
   onTrain,
   onToggleRepeat,
+  droneOrder = null,
+  onDroneOrderRead,
   goalOrder = null,
   winText,
   onAttack,
@@ -450,6 +464,9 @@ export default function FieldOrders({
   onTrain?: (unitTypeId: string, producerId: EntityId | null, count: number) => void;
   /** Repeat on / off for a unit type (the build card's ↻): the surplus row's 'Keep training' (polish loop 61). */
   onToggleRepeat?: (unitTypeId: string) => void;
+  /** The first enemy drone this player meets: what stops it (game/droneLesson.ts). */
+  droneOrder?: DroneOrder | null;
+  onDroneOrderRead?: () => void;
   /** An operation won by holding or surviving: its order takes the place of the final attack order. */
   goalOrder?: GoalOrder | null;
   /** What wins, where that is not defeating every rival. */
@@ -1524,11 +1541,15 @@ export default function FieldOrders({
         Send {sideAim.units} units
       </button>
     ) : null;
+  const droneLine = droneOrder && !beaten && fightText === null && !noYard && !noRefinery && !noHarvester && !stalled && !lowPower ? droneOrder : null;
+  const droneGuard = droneLine ? (units.find((u) => u.id === droneLine.unitId && u.available) ?? null) : null;
   const phoneText =
     beaten
       ? BEATEN_TEXT
       : fightText !== null
       ? fightText
+      : droneLine
+      ? droneLine.text
       : !expanded && aimAction && sideAim && !(urgentGoal && goalBuild)
       ? sideAim.text
       : !expanded && shownText === attack && urgentText && !attackRunning
@@ -1544,8 +1565,8 @@ export default function FieldOrders({
         : shownText;
   // Phones: the army step carries its count on the line itself, and tapping the line shows the step's
   // 'why' (the desktop list's hint). Playtest 5: phone players never saw progress or guidance.
-  const phoneProgress = !fightText && !shipsNear && !noYard && !noRefinery && !noHarvester && !stalled && !lowPower && !orePhone && next >= 0 && STEPS[next].key === 'army' ? ` · ${Math.min(armyCount, ARMY_GOAL)}/${ARMY_GOAL} trained` : '';
-  const phoneHint = noYard ? deploy : noRefinery ? refineryHint : brokeText ? brokeText.why : shipsNear && !noHarvester && !stalled && !lowPower ? shipsWhy : stalled ? stalledHint : noHarvester || lowPower ? (lowPower ? baseHeld : harvesterHeld) ? advice : null : rebuild ? rebuildWhy : attackRunning ? runningWhy : aimAction && sideAim ? `${sideAim.why} ${smallForceHint}.` : smallForce ? `${smallForceHint}.` : next === -1 ? ([armyHeld ? advice : null, spareMcv ? `${SPARE_MCV_TEXT}: ${SPARE_MCV_WHY}` : null, lateGoal ? `Next goal: ${lateText}. ${latePowerFirst ? (latePowerText ?? 'Build a Power Plant first: it needs more power than you have spare.') : lateWhy}` : null, surplus ? `${surplusText}. ${surplusWhy}` : null].filter(Boolean).join(' ') || null) : orePhone && lateWhy ? `Ore near your base is running out. ${lateWhy}` : hint(next);
+  const phoneProgress = !fightText && !droneLine && !shipsNear && !noYard && !noRefinery && !noHarvester && !stalled && !lowPower && !orePhone && next >= 0 && STEPS[next].key === 'army' ? ` · ${Math.min(armyCount, ARMY_GOAL)}/${ARMY_GOAL} trained` : '';
+  const phoneHint = droneLine ? droneLine.why : noYard ? deploy : noRefinery ? refineryHint : brokeText ? brokeText.why : shipsNear && !noHarvester && !stalled && !lowPower ? shipsWhy : stalled ? stalledHint : noHarvester || lowPower ? (lowPower ? baseHeld : harvesterHeld) ? advice : null : rebuild ? rebuildWhy : attackRunning ? runningWhy : aimAction && sideAim ? `${sideAim.why} ${smallForceHint}.` : smallForce ? `${smallForceHint}.` : next === -1 ? ([armyHeld ? advice : null, spareMcv ? `${SPARE_MCV_TEXT}: ${SPARE_MCV_WHY}` : null, lateGoal ? `Next goal: ${lateText}. ${latePowerFirst ? (latePowerText ?? 'Build a Power Plant first: it needs more power than you have spare.') : lateWhy}` : null, surplus ? `${surplusText}. ${surplusWhy}` : null].filter(Boolean).join(' ') || null) : orePhone && lateWhy ? `Ore near your base is running out. ${lateWhy}` : hint(next);
   // Playtest 10: with ATTACK, SURPLUS, SPARE MCV and NEXT GOAL all up the panel grew to ~480 px over
   // the west third of the battlefield. Only the first of these extra rows keeps its explanation; the
   // others are one line with their button (the explanation moves to the hover title).
@@ -1576,6 +1597,7 @@ export default function FieldOrders({
   const orderButtons = (): LineItem[] => {
     if (beaten) return [giveUp, sellOne];
     if (fightText) return fightButtons;
+    if (droneLine) return [droneGuard && trainButton(droneGuard, 1), attackRunning && attackAction];
     if (noYard) return attackRunning ? [losing && attackAction, trainExtra, attackAction] : yardButtons;
     if (noRefinery) return [refineryAction];
     if (noHarvester) return [harvesterAction];
@@ -1665,17 +1687,19 @@ export default function FieldOrders({
   const wide = oneBright(offered, dock ? LINE_BUTTONS : 6);
   const bright = wide.find((b) => b.props['data-tone'] === 'go' && !b.props.disabled);
   /** A phone has room for one button until its line is opened: what money to spare buys before more units. A fight without a clear answer shows two. */
-  const spending = !fightText && surplusShown && (light || (next >= 0 && STEPS[next].key === 'army')) ? wide.find((b) => b.props.title === namedSurplus?.props.title && !b.props.disabled) : undefined;
+  const spending = !fightText && !droneLine && surplusShown && (light || (next >= 0 && STEPS[next].key === 'army')) ? wide.find((b) => b.props.title === namedSurplus?.props.title && !b.props.disabled) : undefined;
   const lineButtons = dock || expanded ? wide : spending ? [spending] : bright ? [bright] : wide.slice(0, fightText ? 2 : 1);
   return (
     <>
-      {onOrder && <TellOrder fight={!!fightText} defend={canDefend ? defenders : 0} text={riderText} status={riderStatus} ready={riderReady} build={riderBuild} unitId={riderTrain?.unit.id ?? null} count={riderTrain?.count ?? 0} onOrder={onOrder} />}
+      {droneLine && <ReadOnce onRead={onDroneOrderRead} />}
+      {onOrder && droneLine && <TellOrder fight={false} defend={0} text={droneLine.text} status={null} ready={null} build={null} unitId={droneGuard?.id ?? null} count={droneGuard ? 1 : 0} onOrder={onOrder} />}
+      {onOrder && !droneLine && <TellOrder fight={!!fightText} defend={canDefend ? defenders : 0} text={riderText} status={riderStatus} ready={riderReady} build={riderBuild} unitId={riderTrain?.unit.id ?? null} count={riderTrain?.count ?? 0} onOrder={onOrder} />}
       {/* Phones (narrow or short, as GameCanvas's `narrow`): the current step only, one line. */}
       <section
         aria-label="Field orders"
         data-keep={dock ? undefined : ''}
         onPointerUp={onPointerUp}
-        className={dock ? `flex min-h-11 items-center gap-2 px-3 py-1 text-[14px] leading-snug text-[var(--text-strong)] flex-wrap` : `pointer-events-auto flex flex-wrap max-w-[calc(100vw-1rem)] items-center gap-2 short:max-w-[calc(100vw-5rem)] border-l-[6px] border-[var(--cta)] bg-[var(--plate)] py-1 pl-2.5 pr-2 text-[14px] leading-snug text-[var(--text-strong)] sm:hidden short:flex`}
+        className={dock ? `flex min-h-11 items-center gap-2 px-3 py-1 text-[14px] leading-snug text-[var(--text-strong)] flex-wrap` : `pointer-events-auto flex flex-wrap max-w-[calc(100vw-1rem)] items-center gap-2 short:max-w-[calc(100vw-6rem)] border-l-[6px] border-[var(--cta)] bg-[var(--plate)] py-1 pl-2.5 pr-2 text-[14px] leading-snug text-[var(--text-strong)] sm:hidden short:flex`}
       >
         <span className="hud-label text-[var(--cta)]">Orders</span>
         {/* Tap the line to read it whole with its hint (the final attack order does not fit one phone line).
@@ -1760,6 +1784,13 @@ export default function FieldOrders({
             {powerLowText}
             <span className="block text-[12px] font-normal text-[var(--text-muted)]">Production and repairs run at half speed, turrets and emplacements fire at half rate, and the radar is off until power is back.</span>
             {powerBuild && onBuild && <span className="mt-1 block">{actionButton(powerBuild, 'Power Plant', false)}</span>}
+          </p>
+        )}
+        {droneLine && (
+          <p role="status" className="mt-2 border-l-[5px] border-[var(--warn)] pl-2.5 text-[14px] font-semibold leading-snug text-[var(--warn)]">
+            {droneLine.text}
+            <span className="block text-[12px] font-normal text-[var(--text-muted)]">{droneLine.why}</span>
+            {droneGuard && <span className="mt-1 block">{trainButton(droneGuard, 1)}</span>}
           </p>
         )}
         {shipsNear && (

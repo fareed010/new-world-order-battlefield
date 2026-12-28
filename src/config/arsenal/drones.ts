@@ -1,58 +1,153 @@
 /**
  * FPV drones (MatchConfig.drones; docs/loops/263-native-weapons-and-fpv.md, section 2): every number of them. The rules are in
- * src/engine/drones.ts. One common radio drone and one set of drone guns for all nations; a nation's own are to come. Nothing
- * here gets a national bonus, longer guns or bigger fights: buildTechTree adds it last, as written.
+ * src/engine/drones.ts. A nation with weapons of its own has a row in DRONE_ROWS, everybody else COMMON. Nothing here gets a
+ * national bonus, longer guns or bigger fights: buildTechTree adds it last, as written.
  */
 
 import type { StructureTypeId, UnitTypeId } from '@/shared/types';
+import type { PlayableCountryId } from '../countries';
 import type { DroneGun, UnitDefinition, WeaponDefinition } from '../units';
 
-/** What a launch costs, which is also what the drone is worth. */
-const LAUNCH_COST = 130;
-/** What a hit does, before the side of a vehicle it meets (BIG_FIGHTS). A team's card shows the same as its drone does. */
-const CHARGE: Pick<WeaponDefinition, 'warhead' | 'damage' | 'vs' | 'targets' | 'splashTiles'> = {
-  warhead: 'ap_rocket', damage: 190, vs: { none: 40, light: 125, heavy: 200, structure: 30 }, targets: ['ground'], splashTiles: 0,
+interface Named {
+  name: string;
+  description: string;
+}
+/** Trait and plural: as in NationalUnit (./types). */
+type Own = Named & { trait: string; plural?: string };
+
+/** One nation's drone and the team that sends it. */
+export interface DroneRow<N extends Named = Own> {
+  drone: N;
+  team: N & { cost: number; reachTiles: number; reloadTicks: number; mostWithTechCenter: number };
+  /** What one launch costs, how many it sends for that, and how many the nation may have in the air. */
+  launch: { cost: number; count: number; aloft: number };
+  /** Of each drone. */
+  damage: number;
+  speed: number;
+  boostSpeed: number | null;
+  turn: number;
+  /** null = on a cable. */
+  linkTicks: number | null;
+}
+
+const COMMON: DroneRow<Named> = {
+  drone: { name: 'FPV Drone', description: 'Flies into what its team was sent at. It needs a signal until it commits to its target.' },
+  team: {
+    name: 'Drone Team', description: 'Sends a drone at what you order it to attack, three at most, then waits for your word. Somebody has to see the target. Weak up close.',
+    cost: 450, reachTiles: 28, reloadTicks: 180, mostWithTechCenter: 3,
+  },
+  launch: { cost: 130, count: 1, aloft: 3 },
+  damage: 190, speed: 44, boostSpeed: 60, turn: 4, linkTicks: 11,
 };
 
-export const FPV_DRONE: UnitDefinition = {
-  id: 'fpv_drone',
-  name: 'FPV Drone',
-  description: 'Flies into what its team was sent at. It needs a signal until it commits to its target.',
-  category: 'aircraft',
-  producedBy: 'barracks',
-  prerequisites: [],
-  cost: LAUNCH_COST,
-  buildTimeTicks: 1,
-  hp: 60,
-  armor: 0,
-  armorClass: 'air',
-  speed: 44,
-  sightTiles: 5,
-  weapon: { ...CHARGE, rangeTiles: 1, cooldownTicks: 1 },
-  hunts: { harvester: 60 },
-  flight: { ticks: 400, linkTicks: 11, reachTiles: 28, turn: 4, committedTurn: 2, boostSpeed: 60 },
+/** Launches at one target before a team waits for a new order. */
+const MOST_LAUNCHES = 3;
+
+function unitsOf({ drone, team, launch, damage, speed, boostSpeed, turn, linkTicks }: DroneRow<Named>): { team: UnitDefinition; drone: UnitDefinition } {
+  /** What a hit does, before the side of a vehicle it meets (BIG_FIGHTS). A team's card shows the same as its drone does. */
+  const charge: Pick<WeaponDefinition, 'warhead' | 'damage' | 'vs' | 'targets' | 'splashTiles'> = {
+    warhead: 'ap_rocket', damage, vs: { none: 40, light: 125, heavy: 200, structure: 30 }, targets: ['ground'], splashTiles: 0,
+  };
+  return {
+    drone: {
+      id: 'fpv_drone',
+      name: drone.name,
+      description: drone.description,
+      category: 'aircraft',
+      producedBy: 'barracks',
+      prerequisites: [],
+      cost: Math.floor(launch.cost / launch.count),
+      buildTimeTicks: 1,
+      hp: 60,
+      armor: 0,
+      armorClass: 'air',
+      speed,
+      sightTiles: 5,
+      weapon: { ...charge, rangeTiles: 1, cooldownTicks: 1 },
+      hunts: { harvester: 60 },
+      flight: { ticks: 400, linkTicks, reachTiles: team.reachTiles, turn, committedTurn: 2, boostSpeed },
+    },
+    team: {
+      id: 'drone_team',
+      name: team.name,
+      description: team.description,
+      category: 'infantry',
+      producedBy: 'barracks',
+      prerequisites: ['barracks', 'radar'],
+      cost: team.cost,
+      buildTimeTicks: 160,
+      hp: 100,
+      armor: 0,
+      armorClass: 'none',
+      speed: 12,
+      sightTiles: 5,
+      weapon: { ...charge, rangeTiles: team.reachTiles, cooldownTicks: team.reloadTicks, sends: { unit: 'fpv_drone', count: launch.count, cost: launch.cost, most: MOST_LAUNCHES, aloft: launch.aloft } },
+      mostOwned: { most: 1, with: { structure: 'tech_center', most: team.mostWithTechCenter } },
+    },
+  };
+}
+
+export const { team: DRONE_TEAM, drone: FPV_DRONE } = unitsOf(COMMON);
+
+/** No source confirms one type for China or Britain: their names say what it is. */
+export const DRONE_ROWS: Readonly<Partial<Record<PlayableCountryId, DroneRow>>> = {
+  usa: {
+    drone: { name: 'Archer FPV', trait: 'Deep into jamming', description: 'Holds on without a signal for longer than other radio drones. Flown by hand, it gets through the jammer of a vehicle.' },
+    team: {
+      name: 'Archer FPV Team', trait: 'Deep into jamming', description: 'Its drone holds on without a signal for longer than other radio drones. Three launches at what you order it to attack, then it waits. Somebody has to see the target.',
+      cost: 450, reachTiles: 32, reloadTicks: 180, mostWithTechCenter: 3,
+    },
+    launch: { cost: 130, count: 1, aloft: 3 },
+    damage: 190, speed: 44, boostSpeed: 60, turn: 4, linkTicks: 14,
+  },
+  china: {
+    drone: { name: 'Flight FPV', trait: 'Comes in threes', description: 'One of three that fly together. Each is weak: what they do is wear out the guns.' },
+    team: {
+      name: 'FPV Flight Team', trait: 'Sends three', description: 'Every launch sends three small drones, for one price: they wear out the guns at the target. Three launches, then it waits. Somebody has to see the target.',
+      cost: 450, reachTiles: 28, reloadTicks: 220, mostWithTechCenter: 2,
+    },
+    launch: { cost: 150, count: 3, aloft: 6 },
+    damage: 75, speed: 44, boostSpeed: 60, turn: 4, linkTicks: 9,
+  },
+  united_kingdom: {
+    drone: { name: 'Strike FPV', trait: 'Fastest drone', description: 'Quick from the crew to the hit: less time for guns to stop it.' },
+    team: {
+      name: 'Strike FPV Team', trait: 'Fastest drones', description: 'Its drones are fast and it reloads quickly: little warning for the enemy. Three launches, then it waits. Somebody has to see the target.',
+      cost: 450, reachTiles: 30, reloadTicks: 140, mostWithTechCenter: 3,
+    },
+    launch: { cost: 130, count: 1, aloft: 3 },
+    damage: 200, speed: 48, boostSpeed: 64, turn: 4, linkTicks: 11,
+  },
+  russia: {
+    drone: { name: 'KVN "Prince Vandal"', plural: 'KVN "Prince Vandal" Drones', trait: 'Nothing jams it', description: 'Flies on a thread of glass: no jammer stops it. Slow, without a boost, and it falls when its crew is gone.' },
+    team: {
+      name: 'KVN Drone Team', trait: 'Nothing jams it', description: 'Its drone flies on a thread of glass that no jammer stops, but slowly. Three launches at what you order it to attack, then it waits. Somebody has to see the target.',
+      cost: 420, reachTiles: 28, reloadTicks: 200, mostWithTechCenter: 3,
+    },
+    launch: { cost: 135, count: 1, aloft: 3 },
+    damage: 200, speed: 38, boostSpeed: null, turn: 3, linkTicks: null,
+  },
+  iran: {
+    drone: { name: 'Army FPV', trait: 'Cheap to lose', description: 'Simple and cheap, made for many tries. A jammer stops it almost at once.' },
+    team: {
+      name: 'Army FPV Team', trait: 'Cheapest to send', description: 'Cheap drones and a short reload, for many tries. Any jammer stops them. Three launches, then it waits. Somebody has to see the target.',
+      cost: 300, reachTiles: 28, reloadTicks: 130, mostWithTechCenter: 3,
+    },
+    launch: { cost: 80, count: 1, aloft: 3 },
+    damage: 150, speed: 44, boostSpeed: 60, turn: 4, linkTicks: 6,
+  },
 };
 
-export const DRONE_TEAM: UnitDefinition = {
-  id: 'drone_team',
-  name: 'Drone Team',
-  description: 'Sends a drone at what you order it to attack, three at most, then waits for your word. Somebody has to see the target. Weak up close.',
-  category: 'infantry',
-  producedBy: 'barracks',
-  prerequisites: ['barracks', 'radar'],
-  cost: 450,
-  buildTimeTicks: 160,
-  hp: 100,
-  armor: 0,
-  armorClass: 'none',
-  speed: 12,
-  sightTiles: 5,
-  weapon: { ...CHARGE, rangeTiles: 28, cooldownTicks: 180, sends: { unit: FPV_DRONE.id, count: 1, cost: LAUNCH_COST, most: 3, aloft: 3 } },
-  mostOwned: { most: 1, with: { structure: 'tech_center', most: 3 } },
-};
+/** The team and the drone this nation has; `row` = its own one, for what a definition does not hold: trait and plural. */
+export function dronesOf(nation: PlayableCountryId | null): { team: UnitDefinition; drone: UnitDefinition; row: DroneRow | null } {
+  const row = (nation && DRONE_ROWS[nation]) ?? null;
+  return row ? { ...unitsOf(row), row } : { team: DRONE_TEAM, drone: FPV_DRONE, row };
+}
 
 /** The same for every drone. Ticks before contact are reckoned at its plain speed, so a boost changes no distance. */
 export const DRONE_RULES = {
+  /** Drones of one launch fly in file, so far apart: all on the course that was reckoned before, and none hidden in another. In subtiles. */
+  fileGap: 192,
   /** Contact: so near to the middle of a unit, or to the wall of a building, in subtiles. */
   contact: 128,
   wallContact: 58,
@@ -83,23 +178,39 @@ const ROOF_GUN: DroneGun = { damage: 20, ticks: 72, reachTiles: 5 };
 const SCOUT_GUN: DroneGun = { damage: 20, ticks: 36, reachTiles: 5 };
 const SHIP_GUN: DroneGun = { damage: 30, ticks: 24, reachTiles: 6 };
 
-/** Who shoots at drones. Missile troops, artillery, harvesters and the rest have nothing: they need company. */
-export const DRONE_GUNS: Readonly<Record<UnitTypeId, DroneGun>> = {
-  rifleman: ROOF_GUN,
-  light_tank: ROOF_GUN,
-  heavy_tank: ROOF_GUN,
-  bastion_tank: ROOF_GUN,
-  recon_buggy: SCOUT_GUN,
-  dingo_raider: SCOUT_GUN,
-  gunboat: SHIP_GUN,
-  river_monitor: SHIP_GUN,
-  destroyer: SHIP_GUN,
-  air_guard: { damage: 30, ticks: 20, reachTiles: 8 },
-};
-/** A scout with a missile instead of a gun has none. */
-export const droneGunOf = (u: Pick<UnitDefinition, 'id' | 'category' | 'weapon'>): DroneGun | undefined =>
-  DRONE_GUNS[u.id] === SCOUT_GUN && u.weapon?.warhead !== 'small_arms' ? undefined : DRONE_GUNS[u.id];
-export const DRONE_POSTS: Readonly<Record<StructureTypeId, DroneGun>> = { gun_turret: { damage: 20, ticks: 40, reachTiles: 7 } };
+/** What a unit has against drones; `says` stands after its description. */
+export interface AgainstDrones {
+  gun?: DroneGun;
+  /** The circle, in tiles, in which hostile radio drones lose their signal. */
+  jamsTiles?: number;
+  says?: string;
+}
 
-/** The circle, in tiles, in which hostile radio drones lose their signal. */
-export const DRONE_JAMMERS: Readonly<Record<UnitTypeId | StructureTypeId, number>> = { air_guard: 7, radar: 10 };
+/** Who shoots at drones. Missile troops, artillery, harvesters and the rest have nothing: they need company. */
+const COMMON_GUNS: Readonly<Record<UnitTypeId, AgainstDrones>> = {
+  rifleman: { gun: ROOF_GUN },
+  light_tank: { gun: ROOF_GUN },
+  heavy_tank: { gun: ROOF_GUN },
+  bastion_tank: { gun: ROOF_GUN },
+  recon_buggy: { gun: SCOUT_GUN },
+  gunboat: { gun: SHIP_GUN },
+  river_monitor: { gun: SHIP_GUN },
+  destroyer: { gun: SHIP_GUN },
+  air_guard: { gun: { damage: 30, ticks: 20, reachTiles: 8 }, jamsTiles: 7, says: 'It also shoots down drones, and jams radio drones close by.' },
+};
+/** What a nation's own weapon has instead; the Safir carries a missile and no gun. */
+const OWN_GUNS: Readonly<Partial<Record<PlayableCountryId, Readonly<Record<UnitTypeId, AgainstDrones>>>>> = {
+  china: { air_guard: { gun: { damage: 30, ticks: 20, reachTiles: 7, splashTiles: 2 }, jamsTiles: 7, says: 'Its shells burst among drones and hit all that fly close together. It jams radio drones close by.' } },
+  united_kingdom: {
+    air_guard: { gun: { damage: 60, ticks: 56, reachTiles: 9 }, says: 'It also shoots down drones from far away, one at a time. It has no jammer.' },
+    attack_helicopter: { gun: SCOUT_GUN, says: 'It also shoots at drones.' },
+  },
+  russia: { air_guard: { gun: { damage: 30, ticks: 18, reachTiles: 8 }, jamsTiles: 7, says: 'It also shoots down drones, and jams radio drones close by.' } },
+  iran: {
+    recon_buggy: {},
+    air_guard: { gun: { damage: 60, ticks: 80, reachTiles: 7 }, says: 'It also shoots down drones, with a long pause after every shot. It has no jammer.' },
+  },
+};
+/** `nation`: null = the common arms. */
+export const againstDrones = (nation: PlayableCountryId | null, unitId: UnitTypeId): AgainstDrones => (nation && OWN_GUNS[nation]?.[unitId]) ?? COMMON_GUNS[unitId] ?? {};
+export const POSTS_AGAINST_DRONES: Readonly<Record<StructureTypeId, AgainstDrones>> = { gun_turret: { gun: { damage: 20, ticks: 40, reachTiles: 7 } }, radar: { jamsTiles: 10 } };

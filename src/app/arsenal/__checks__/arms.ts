@@ -18,7 +18,7 @@ import type { HudUnitButton } from '@/app/play/[matchId]/game/controller';
 import { pluralUnit, pluralsOf, withArticle } from '@/app/play/[matchId]/game/hudText';
 import { LONG_ROD, lookOf } from '@/app/play/[matchId]/game3d/fx/rounds';
 import { BuildCard } from '@/app/play/[matchId]/hud/BuildDeck';
-import { ARSENALS, hasOwnArms, type NationalArms } from '@/config/arsenal';
+import { ARSENALS, DRONE_ROWS, DRONE_TEAM, FPV_DRONE, hasOwnArms, type NationalArms } from '@/config/arsenal';
 import { COUNTRY_IDS, NEW_MATCH_RULES, buildTechTree, getCountryTechTree, type PlayableCountryId, type ResolvedUnit } from '@/config/countries';
 import { incomingOf, type DamageClass } from '@/config/units';
 import type { Arms, ArmsTable } from '../arms';
@@ -26,8 +26,8 @@ import { SLOTS } from '../arms';
 import { ARMS, firedAt, iconOf, ownCard, runningOf } from '../index';
 import { ROLES } from '../roles';
 
-const NATIVE = { ...NEW_MATCH_RULES, nativeArms: true };
-const common = (nation: PlayableCountryId) => getCountryTechTree(nation, null, { ...NEW_MATCH_RULES, nativeArms: false }).units;
+const NATIVE = { ...NEW_MATCH_RULES, nativeArms: true, drones: true };
+const common = (nation: PlayableCountryId) => getCountryTechTree(nation, null, { ...NEW_MATCH_RULES, nativeArms: false, drones: true }).units;
 const native = (nation: PlayableCountryId, arms: NationalArms) => buildTechTree(nation, null, NATIVE, arms).units;
 const drawn = (icon: string) => renderToStaticMarkup(createElement(HardwareIcon, { id: icon }));
 
@@ -57,6 +57,8 @@ const SHARED: Readonly<Record<string, string>> = {
   river_monitor: 'ship+wash, weapon_naval_gun, shot 1.5 1.5',
   destroyer: 'ship+wash, weapon_naval_gun, shell, salvo 3',
   hover_transport: 'fan+wash',
+  drone_team: 'step 0.4, weapon_rocket, missile',
+  fpv_drone: 'scream, weapon_rocket, missile',
 };
 function shots(def: ResolvedUnit, at: DamageClass | null): string[] {
   const w = def.weapon;
@@ -119,8 +121,13 @@ const unlike = (nation: string, unit: ResolvedUnit, w = unit.weapon!): string[] 
     const seen = firedAt(unit, w, cls).warhead === 'ap_rocket';
     return seen === (incomingOf(w, cls) === 'rocket') ? [] : [`${nation}, ${unit.id}: at ${cls} it ${seen ? 'is drawn as a missile, which active protection lets through: add missileAt' : 'counts as a missile and is not drawn as one'} (src/config/arsenal, src/app/arsenal)`];
   });
-const real = (Object.entries(ARSENALS) as [PlayableCountryId, NationalArms][]).filter(([nation]) => hasOwnArms(nation));
-assert.deepEqual([...real.flatMap(([nation, arms]) => [...faults(nation, arms), ...bare(ARMS, nation, arms)]), ...strays(ARMS, ARSENALS)], []);
+/** Every weapon of a nation's own, with its drones. */
+const OWN = Object.fromEntries((Object.entries(ARSENALS) as [PlayableCountryId, NationalArms][]).filter(([nation]) => hasOwnArms(nation)).map(([nation, arms]) => {
+  const row = DRONE_ROWS[nation]!;
+  return [nation, { ...arms, units: { ...arms.units, [DRONE_TEAM.id]: row.team, [FPV_DRONE.id]: row.drone } }];
+})) as Readonly<Partial<Record<PlayableCountryId, NationalArms>>>;
+const real = Object.entries(OWN) as [PlayableCountryId, NationalArms][];
+assert.deepEqual([...real.flatMap(([nation, arms]) => [...faults(nation, arms), ...bare(ARMS, nation, arms)]), ...strays(ARMS, OWN)], []);
 
 // --- The battery and the special weapon: a name and a line of its own for whoever has his own weapons, everybody's with them off. ---
 {

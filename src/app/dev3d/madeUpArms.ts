@@ -23,6 +23,8 @@ const NAMES: Readonly<Record<SlotId, string>> = {
   talon_vtol: 'F-35B Lightning',
   gunboat: 'River-class Patrol Ship',
   destroyer: 'Admiral Gorshkov Frigate',
+  drone_team: 'Prince Vandal Drone Team',
+  fpv_drone: 'KVN Prince Vandal',
 };
 
 export function madeUpArms(nation: PlayableCountryId): NationalArms {

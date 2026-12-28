@@ -12,7 +12,7 @@ import { DRONE_RULES } from '@/config/arsenal';
 import { SUBTILES_PER_TILE, type DroneGun, type Flight, type WeaponDefinition } from '@/config/units';
 import { mayHit, plainReach } from '@/config/reach';
 import { AIM_ASSIST, AIM_BODY_RADIUS } from './constants';
-import { AIM_ONE, activeAbility, aimMiss, facingOfHeading, headingCos, headingOf, headingSin, sideHit, stepDrive, turnHeading } from './drive';
+import { AIM_ONE, TRIG_ONE, activeAbility, aimMiss, facingOfHeading, headingCos, headingOf, headingSin, sideHit, stepDrive, turnHeading } from './drive';
 import { clampInt, hashInt, isqrt } from './math';
 import type { Entity, SimState } from './types';
 
@@ -237,9 +237,14 @@ export class Drones {
     return e.hp > 0 && e.transportId === null && e.complete && this.circleOf(e) !== null && (e.kind === 'unit' || this.air.hasPower(e.ownerId));
   }
 
-  /** A fresh drone over its team, on its way to t. */
-  launch(d: Entity, team: Entity, t: Entity, { linkTicks }: Flight): void {
+  /** A fresh drone over its team, on its way to t; `place` 0 is the first of its launch, the others start behind it. */
+  launch(d: Entity, team: Entity, t: Entity, { linkTicks }: Flight, place: number): void {
     const at = middle(t);
+    const { width, height } = this.air.state;
+    const course = courseTo(d, at) ?? team.heading;
+    const back = place * R.fileGap;
+    d.x = d.prevX = clampInt(d.x - Math.trunc((back * headingCos(course)) / TRIG_ONE), 0, width * S - 1);
+    d.y = d.prevY = clampInt(d.y - Math.trunc((back * headingSin(course)) / TRIG_ONE), 0, height * S - 1);
     d.order = 'attack';
     d.targetId = t.id;
     d.heading = courseTo(d, at) ?? team.heading;

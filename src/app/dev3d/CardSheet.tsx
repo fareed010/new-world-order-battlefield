@@ -43,11 +43,11 @@ function cardFaults(): string {
 }
 
 /** The build cards, the selected unit, the special weapon ready to use, and the warning of one that is near, at the real sizes, as they are today, with the nation's own weapons, or with the longest words they may carry. */
-export default function CardSheet({ nation, arms }: { nation: PlayableCountryId; arms: 'own' | 'longest' | null }) {
+export default function CardSheet({ nation, arms, drones }: { nation: PlayableCountryId; arms: 'own' | 'longest' | null; drones: boolean }) {
   const narrow = useMedia(NARROW_QUERY);
   const [ctrl] = useState(() => {
     const { config, bots } = createSkirmish({ playerName: 'Me', countryId: nation, mapId: 'random', opponents: [{ countryId: 'random', difficulty: 'easy' }] });
-    const c = new GameController({ ...config, nativeArms: arms !== null }, config.players[0].id, bots);
+    const c = new GameController({ ...config, nativeArms: arms !== null, drones }, config.players[0].id, bots);
     if (arms === 'longest' || (arms && !hasOwnArms(nation))) {
       const me = c.sim.getPlayer(config.players[0].id);
       const words = Object.entries(madeUpArms(nation).units).map(([id, { name, trait }]) => [id, { ...me.techTree.units[id], name: name!, native: { nation, trait } }]);

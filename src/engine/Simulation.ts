@@ -5210,7 +5210,7 @@ export class Simulation {
     const owner = this.playersById.get(e.ownerId);
     const duty = unitDuty(this.getUnitDef(e)!);
     const def = owner?.techTree.units[sends.unit];
-    if (!drones || !owner || !def?.flight || drones.ofTeam(e.id) || drones.aloft(owner.id) >= sends.aloft) return;
+    if (!drones || !owner || !def?.flight || drones.ofTeam(e.id) || drones.aloft(owner.id) + sends.count > sends.aloft) return;
     if (!this.seenBy(owner.id, t) || this.funds(owner, duty) < sends.cost) return;
     this.charge(owner, duty, sends.cost);
     this.startShot(e, w, t.id, null);
@@ -5219,7 +5219,7 @@ export class Simulation {
     const { drive } = e;
     for (let k = 0; k < sends.count; k++) {
       const d = this.addEntity(this.freshUnit(owner, def, e.x, e.y));
-      drones.launch(d, e, t, def.flight);
+      drones.launch(d, e, t, def.flight, k);
       if (k > 0 || !drive) continue;
       d.flight!.backTo = drive.seatIndex;
       d.drive = { ...drive, throttle: 0, aim: null, heardTick: this.st.tick, stillTicks: 0 };

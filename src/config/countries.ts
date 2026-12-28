@@ -16,7 +16,7 @@ import {
   BASE_STRUCTURES,
   type StructureDefinition,
 } from './structures';
-import { AIR_GUARD, ARSENALS, DRONE_JAMMERS, DRONE_POSTS, DRONE_TEAM, FPV_DRONE, droneGunOf, type NationalArms, type NationalUnit } from './arsenal';
+import { AIR_GUARD, ARSENALS, POSTS_AGAINST_DRONES, againstDrones, dronesOf, type AgainstDrones, type NationalArms, type NationalUnit } from './arsenal';
 import { ARMY_MODIFIERS, BIG_FIGHTS } from './bigFights';
 import { arcs } from './driving';
 import { reaches, withReach } from './reach';
@@ -24,7 +24,6 @@ import { SUPPORT_POWERS, type SupportPowerDefinition, type SupportPowerId } from
 import {
   BASE_UNITS,
   MAX_ARMOR,
-  type DroneGun,
   type ModifiableUnitStat,
   type ModifiableWeaponStat,
   type UnitCategory,
@@ -1261,7 +1260,9 @@ export function commonUnits(ids: readonly UnitTypeId[]): Record<UnitTypeId, Reso
   );
 }
 
-const againstDrones = (gun: DroneGun | undefined, id: string) => ({ ...(gun && { droneGun: gun }), ...(DRONE_JAMMERS[id] && { jamsTiles: DRONE_JAMMERS[id] }) });
+const armedAgainstDrones = <U extends { description: string }>(u: U, { gun, jamsTiles, says }: AgainstDrones = {}): U => ({
+  ...u, ...(gun && { droneGun: gun }), ...(jamsTiles !== undefined && { jamsTiles }), ...(says !== undefined && { description: `${u.description} ${says}` }),
+});
 
 /** Keyed by country, partner and every one of TECH_RULES (design (e)). */
 const techTreeCache = new Map<string, CountryTechTree>();
@@ -1377,8 +1378,13 @@ export function buildTechTree(countryId: PlayableCountryId, partnerId: PartnerId
     units.set(AIR_GUARD.id, row ? applyArms(common, row, countryId) : common);
   }
   if (drones) {
-    for (const [id, u] of units) units.set(id, { ...u, ...againstDrones(droneGunOf(u), id) });
-    for (const own of [DRONE_TEAM, FPV_DRONE]) units.set(own.id, { ...own, exclusive: false, replaces: null, appliedModifiers: [] });
+    const nation = arms ? countryId : null;
+    const { row, ...own } = dronesOf(nation);
+    for (const [id, u] of units) units.set(id, armedAgainstDrones(u, againstDrones(nation, id)));
+    for (const which of ['team', 'drone'] as const) {
+      const u = own[which];
+      units.set(u.id, { ...u, exclusive: false, replaces: null, appliedModifiers: [], ...(row && { native: { nation: countryId, trait: row[which].trait } }) });
+    }
   }
 
   // 6. structures
@@ -1387,14 +1393,14 @@ export function buildTechTree(countryId: PlayableCountryId, partnerId: PartnerId
   for (const common of Object.values(BASE_STRUCTURES) as StructureDefinition[]) {
     const base = { ...common, ...arms?.structures?.[common.id] };
     const s = bigFights && base.weapon ? { ...base, weapon: { ...base.weapon, damage: applyPct(base.weapon.damage, BIG_FIGHTS.defenceDamagePct) } } : base;
-    structures[s.id] = {
+    const built: ResolvedStructure = {
       ...s,
       cost: Math.max(0, applyPct(s.cost, economy.structureCostPct)),
       buildTimeTicks: s.buildTimeTicks === 0 ? 0 : Math.max(1, applyPct(s.buildTimeTicks, economy.structureBuildTimePct)),
       power: s.power > 0 ? applyPct(s.power, economy.powerOutputPct) : s.power,
       ...(longGuns && s.weapon ? longDefence(s, s.weapon) : {}),
-      ...(drones && againstDrones(DRONE_POSTS[s.id], s.id)),
     };
+    structures[s.id] = drones ? armedAgainstDrones(built, POSTS_AGAINST_DRONES[s.id]) : built;
   }
 
   const startingUnits = arms?.startingUnits ?? c.startingUnits;

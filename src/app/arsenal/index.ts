@@ -11,6 +11,7 @@ import { rhythmOf, type RoundLook } from '@/app/play/[matchId]/game3d/fx/rounds'
 import { AIR } from './air';
 import type { CueId, PlayOpts } from '@/app/audio/engine';
 import type { Arms, Heard } from './arms';
+import { DRONES } from './drones';
 import { FOOT } from './foot';
 import { GUARDS } from './guards';
 import { CRISIS_ROLES, ROLES } from './roles';
@@ -23,7 +24,7 @@ type Unit = Pick<ResolvedUnit, 'id' | 'category' | 'armorClass' | 'native'>;
 /** By nation, then by the unit's shared id: the rows of all files. */
 export const ARMS: Readonly<Record<string, Readonly<Record<string, Arms>>>> = (() => {
   const all: Record<string, Record<string, Arms>> = {};
-  for (const file of [FOOT, TRACKS, WHEELS, GUARDS, AIR, SEA]) for (const [nation, rows] of Object.entries(file)) Object.assign((all[nation] ??= {}), rows);
+  for (const file of [FOOT, TRACKS, WHEELS, GUARDS, AIR, SEA, DRONES]) for (const [nation, rows] of Object.entries(file)) Object.assign((all[nation] ??= {}), rows);
   return all;
 })();
 

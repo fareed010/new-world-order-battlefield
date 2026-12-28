@@ -25,6 +25,8 @@
  *   kinds  nine kinds of units selected: each has its tile and a press on it keeps that kind; a mobile yard and a loaded transport, whose six buttons are read whole
  *   drones, dronesTouch, dronesPad, dronesFlat   FPV drones by mouse, by finger at night, by gamepad, and in 2D: the forecast stands at the target before the launch, one press sends a drone and it hits,
  *          the hunted is told in time, and the button covers nothing at any size
+ *   dronesOwn   drones of the nations' own, by day and by night: China's come in threes after one press, a thread leads back from Russia's to its crew, and the first enemy drone brings one
+ *          Field order with what his nation has against it, never again in the next battle
  *   report the word over the report of a battle won and lost keeps the same margin on both sides at every size; the panels open softly, and stand at once under reduced motion
  *   orders the line of Field orders after an attack lost everybody, on a desktop: its words stay wide enough to read
  *   words  every line of Field orders of every nation, with its buttons, on phones upright and on their side, beside the open build cards too: no word is cut, split or covered
@@ -1007,7 +1009,7 @@ async function playDrones(t: Tab, how: 'mouse' | 'touch' | 'flat' | 'pad'): Prom
     await padPress(1);
     await t.page.keyboard.press('z');
     await t.page.getByRole('tab', { name: /^Infantry/ }).first().click({ timeout: 5000 });
-    const card = t.page.getByRole('button', { name: /^Drone Team/ }).first();
+    const card = t.page.getByRole('button', { name: /^Drone team:/ }).first();
     await card.waitFor({ timeout: 5000 });
     await sleep(400);
     await t.shot('6-card');
@@ -1888,6 +1890,42 @@ const CASES: Record<string, Case> = {
       await dronesFromAbove(t, hunt, [[390, 844], [844, 390]]);
     },
   },
+  dronesOwn: {
+    graphics: 'high',
+    async play(t) {
+      await t.page.addInitScript(WITH_DRONES);
+      await t.page.setViewportSize({ width: 1440, height: 900 });
+      const lesson = t.page.getByText('Drones: keep a PGZ-09 and riflemen beside your tanks').filter({ visible: true }).first();
+      for (const [country, time, aloft] of [['china', 'day', 3], ['china', 'night', 3], ['russia', 'day', 1], ['russia', 'night', 1]] as const) {
+        const met = country === 'china' && time === 'night';
+        await t.start({ country, map: 'deu', ai: 'usa:easy', time, weather: 'clear' });
+        await t.until('the battlefield', (s) => s.drawing && s.tick > 5 && !s.opening && !s.away, 60_000);
+        await t.run(arm);
+        const staged = (await t.run(stageDrones)) as NonNullable<ReturnType<typeof stageDrones>>;
+        const state = () => t.run(droneState, staged.target) as Promise<ReturnType<typeof droneState>>;
+        await t.page.locator('[data-drones]').first().click();
+        await sleep(300);
+        const { x, y } = await state();
+        await t.page.mouse.click(x, y);
+        // Over the last of them, so that all of the flight is on the way.
+        for (const end = Date.now() + 4000; (await state()).aloft < aloft; await sleep(50)) check(Date.now() < end, `${country}: ${(await state()).aloft} drones after one press, not ${aloft}`);
+        await sleep(1300);
+        await t.shot(`${country}-${time}`);
+        if (country !== 'china') continue;
+        await t.run(huntHarvester, staged.hunter, staged.harvester);
+        if (met) {
+          for (const end = Date.now() + 20_000; !(await state()).told.some((w) => /^Drone at Harvester/.test(w)); await sleep(60)) check(Date.now() < end, 'the second battle: no enemy drone comes');
+          await sleep(1500);
+          check(!(await lesson.isVisible()), 'told of drones a second time');
+        } else {
+          await lesson.waitFor({ timeout: 25_000 });
+          await t.shot('lesson');
+          // Told is what has stood there for a while: the fight for the harvester takes its place first.
+          for (const end = Date.now() + 40_000; !/true/.test(String(await t.page.evaluate("localStorage.getItem('rts.droneLesson')"))); await sleep(200)) check(Date.now() < end, 'the order about drones is never taken as read');
+        }
+      }
+    },
+  },
   dronesPad: {
     graphics: 'low',
     async play(t) {
@@ -2041,7 +2079,7 @@ const CASES: Record<string, Case> = {
       await words('the army lost');
     },
   },
-  words: { graphics: 'low', touch: true, play: (t) => everyOrder(t, false, [[390, 844, 374], [360, 740, 344], [844, 390, 764], [844, 390, 406]]) },
+  words: { graphics: 'low', touch: true, play: (t) => everyOrder(t, false, [[390, 844, 374], [360, 740, 344], [844, 390, 748], [844, 390, 406]]) },
   desk: { graphics: 'low', play: (t) => everyOrder(t, true, [[1280, 720, Math.min(480, 1280 - 2 * HUD_GAP - 8 - DECK_W - MINIMAP_W - 8)], [1024, 768, 1024 - 2 * HUD_GAP - 8 - DECK_W]]) },
   fall: {
     graphics: 'medium',

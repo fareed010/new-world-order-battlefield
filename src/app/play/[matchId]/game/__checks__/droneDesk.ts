@@ -4,12 +4,13 @@
  */
 import assert from 'node:assert/strict';
 import { DRONE_TEAM } from '@/config/arsenal';
+import { NEW_MATCH_RULES, getCountryTechTree, type PlayableCountryId } from '@/config/countries';
 import { TICK_RATE_HZ, type MatchConfig } from '@/shared/types';
 import type { Entity, FlightEnd } from '@/engine';
 import { Field } from '@/engine/__checks__/directControl';
 import { firedOf } from '../fired';
 import { mayCommandUnit } from '../roleGate';
-import { DroneWatch, answers, calledBy, dronesHud, endWords, fallsInside, forecastWords, readyTeams, type DroneNews } from '../droneDesk';
+import { DroneWatch, answers, calledBy, dronesHud, endWords, fallsInside, forecastWords, readyTeams, teamHint, type DroneNews } from '../droneDesk';
 
 const RULES: Partial<MatchConfig> = { steadyWar: true, spacing: true, longGuns: true, bigFights: true, finalRules: true, nativeArms: true, drones: true };
 const any = () => true;
@@ -80,7 +81,28 @@ assert.deepEqual(
   t.hp = 0;
   f.step();
   assert.equal(dronesHud(f.sim, 'n-0', any, false)?.again, null, 'it asks about a target that is gone');
-  assert.ok(fallsInside(f.sim, 'n-0')! > 1.9 && fallsInside(f.sim, 'n-0')! < 2.2, 'the inner line');
+}
+{
+  // Each nation's own: where its drone falls inside a circle, and what a launch is and costs.
+  const said = (nation: PlayableCountryId) => {
+    const f = new Desk();
+    f.a.techTree = getCountryTechTree(nation, null, { ...NEW_MATCH_RULES, drones: true });
+    const team = f.team(24, 32);
+    const t = f.put('b', 'harvester', 44, 32);
+    f.put('a', 'engineer', 46, 32);
+    f.step();
+    const before = teamHint(f.sim, team, 'click');
+    f.send(team, t);
+    const during = teamHint(f.sim, team, 'click');
+    for (let i = 0; i < 1200 && team.order === 'attack'; i++) f.step();
+    const again = dronesHud(f.sim, 'n-0', any, false)?.again?.text;
+    f.a.credits = 0;
+    return [fallsInside(f.sim, 'n-0')!.toFixed(1), before, during, again, dronesHud(f.sim, 'n-0', any, false)!.why];
+  };
+  assert.deepEqual(said('japan'), ['2.1', 'Click an enemy: up to 3 drones, $130 each', '1 of 3 drones sent · X stops', '3 sent. Again?', 'Your drone is still in the air']);
+  assert.deepEqual(said('china'), ['1.7', 'Click an enemy: up to 9 drones, 3 for $150', '3 of 9 drones sent · X stops', '9 sent. Again?', 'Your drone is still in the air']);
+  assert.deepEqual(said('russia').slice(0, 2), ['Infinity', 'Click an enemy: up to 3 drones, $135 each']);
+  assert.deepEqual((['usa', 'united_kingdom', 'iran'] as const).map((n) => said(n)[0]), ['2.6', '2.3', '1.2']);
 }
 
 // ---- The hunted ----

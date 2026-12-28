@@ -251,18 +251,19 @@ Before a release, follow that checklist.
   tick only) and `game/droneMarks.ts` (rings and marks, over 3D and 2D alike). A flight's end reaches both pictures as `RenderInput.droneFx`; `firedOf` answers null for a launch, or a rocket would cross the map. A drone in the
   air is not picked, selected or counted as army (`pick`, `mayCommandUnit`).
   How a computer player uses them is in `src/engine/ai/DroneForce.ts`, its numbers in `src/config/ai.ts` (`AI_DRONES`). `npx tsx src/engine/__checks__/droneMatches.ts --duels=100 --seed=<a new one>` plays whole matches with drones, without them and with
-  them on one side, and says how many arrive, what they destroy and who wins; `droneAi.ts` keeps the rules of the orders.
+  them on one side, and says how many arrive, what they destroy and who wins; `droneAi.ts` keeps the rules of the orders. The one Field order about the first enemy drone is `game/droneLesson.ts`.
 - **A nation's own weapon** (`nativeArms`): `russia` is the example. Its name, numbers, `trait` and `plural` go into the nation's file in `src/config/arsenal`, its sound, shot and
   silhouette into the nation's block in the file of its slot in `src/app/arsenal` (`foot`, `tracks`, `wheels`, `guards`, `air`, `sea`), where whatever is left out stays common; `at` is a second gun
   against one class of target, `every` gives it only one shot in so many. A `report` takes a sound and its rate, a dry end (`cutS`), what follows it (`then`), and with `each` one take for every round of the `shot`: picture and sound share
   its rhythm (`rhythmOf`). A `salvo` has as many rockets as the model has muzzles. `voices.ts` beside `arms.ts` fails when two nations sound or fire alike in a slot; `npm run test:sound -- --arms` measures how far apart they are. A nation has all of its armed units or none; its `air_guard` is laid over `airGuard.ts` last, so its numbers are final. `src/engine/__checks__/arsenal.ts` computes every claim of a card ("Cheapest") and names a row that breaks a rule. Judge it in whole matches:
   `npm run balance -- --levels=easy,medium,normal`, 45-55% for each nation; even fights of one slot (`npm run fights -- --only=slots`) do not make even matches, but none should be won more than about 80% of the time.
   `src/app/arsenal/__checks__/arms.ts` names a row for something that does not exist and words that do not fit the card.
+  Its drone, its Drone Team and what each of its vehicles has against drones are rows of `DRONE_ROWS` and `OWN_GUNS` in `src/config/arsenal/drones.ts`; a nation without a row has the common ones. Their icons are in `src/app/arsenal/drones.tsx`.
   Its special weapon, its calls for support and the missile battery of its base have their looks and sounds in `src/app/arsenal/calls.ts`, by the id of the power, never their numbers; `calls.ts` in `__checks__` fails when one is missing or alike,
   when a blow falls outside the circle, or when what is seen and what is heard differ. To see one: `/dev3d?module=fx,terrain&scene=russia.airstrike`.
   The names of both are in the nation's file in `src/config/arsenal` (`structures`, `superweapon`: words, no numbers). The battery's shape is in `game3d/structures/modelsBattery.ts`, one muzzle to a tube; the launch site keeps
   that of everybody unless `OWN_MECHANISMS` in `silo.ts` has another, as many leaving as fall. `batteries.ts` in `__checks__` fails when two batteries look alike from above. To see them: `/dev3d?module=structures&scene=batteries`, `scene=ownLaunches`.
-  To see the card: `/dev3d?cards=1`, with the longest words `/dev3d?cards=longest`; `__cardFaults()` in the console says what is cut off.
+  To see the card: `/dev3d?cards=1`, with the longest words `/dev3d?cards=longest`, the Drone Team with `drones=1`; `__cardFaults()` in the console says what is cut off.
 - **A map:** generate with `npm run map:generate` (commands in `src/config/maps/index.ts`), add it to
   `src/config/maps/catalog.ts` and the map table in the player guide. `maps.ts` in test:determinism checks
   reachability and fairness, of `starts` as well. Measure the first two places with `npm run balance -- --mirror --maps=<id>`.
