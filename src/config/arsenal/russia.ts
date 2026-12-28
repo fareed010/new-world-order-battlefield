@@ -1,7 +1,7 @@
 /**
  * What Russia builds: mass and reach (section 1 of docs/loops/263-native-weapons-and-fpv.md). Base numbers: national bonuses,
  * longer guns and bigger fights come on top, so no text here names a number of tiles or a price. The numbers are
- * measured in whole matches (`npm run balance -- --with=nativeArms`): even fights of one slot do not make even matches.
+ * measured in whole matches (`npm run balance`): even fights of one slot do not make even matches.
  */
 
 import type { NationalArms } from './types';
