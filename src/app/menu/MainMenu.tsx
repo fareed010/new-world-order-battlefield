@@ -128,7 +128,8 @@ export default function MainMenu() {
       data-stage={stage}
       data-panel={panel ?? undefined}
       className="menu"
-      onFocus={(e) => setLit(((e.target as HTMLElement).dataset.item as ItemId | undefined) ?? null)}
+      // The title's own buttons are gone after the press: the first word stays lit under them.
+      onFocus={(e) => stage !== 'title' && setLit(((e.target as HTMLElement).dataset.item as ItemId | undefined) ?? null)}
       onBlur={(e) => {
         if (!e.relatedTarget) setLit(((e.target as HTMLElement).dataset.item as ItemId | undefined) ?? FIRST);
       }}
@@ -155,7 +156,7 @@ export default function MainMenu() {
               </span>
             </button>
           )}
-          <button type="button" data-sfx="deploy" aria-keyshortcuts="P" disabled={flight.to !== null} onClick={play} className={`menu-item ${FIRST === 'play' ? 'menu-play' : ''}`} {...item('play')}>
+          <button type="button" data-sfx="deploy" aria-keyshortcuts="P" disabled={flight.to !== null} onClick={play} className={`menu-item ${FIRST === 'play' ? 'menu-play' : 'menu-battle'}`} {...item('play')}>
             <span className="menu-word">{FIRST === 'play' ? 'Play' : QUICK_BATTLE}</span>
             {FIRST === 'play' ? (
               <span className="menu-plan">

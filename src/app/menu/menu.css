@@ -1986,3 +1986,52 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
     --grow: 2;
   }
 }
+
+/* A thumb lights nothing up before it presses: there the two ways straight into a battle are buttons from the start, the first in amber. */
+@media (pointer: coarse) {
+  .menu-item:is(.menu-play, .menu-battle)::before {
+    opacity: 1;
+    transform: none;
+  }
+  .menu-item:is(.menu-play, .menu-battle) {
+    width: 100%;
+    transform: none;
+  }
+  .menu-item.menu-play::before {
+    background: var(--cta);
+  }
+  .menu-item.menu-play {
+    margin-bottom: 6px;
+    color: var(--ink);
+  }
+  .menu-play .menu-word {
+    text-shadow: none;
+  }
+  .menu-play .menu-plan {
+    margin: 0;
+    padding: 0;
+    clip-path: none;
+    background: none;
+    color: inherit;
+    text-shadow: none;
+  }
+  .menu-play .menu-plan b {
+    color: inherit;
+  }
+  .menu-play .menu-plan i {
+    background: var(--ink);
+  }
+  .menu-item.menu-battle::before {
+    background: linear-gradient(rgba(207, 214, 221, 0.24), rgba(207, 214, 221, 0.24)), var(--plate);
+  }
+  .menu-item.menu-battle {
+    grid-column: 1 / -1;
+    min-height: 50px;
+    margin-bottom: 4px;
+    color: #fff;
+  }
+  .menu-item.menu-battle .menu-note {
+    display: block;
+    font-size: 17px;
+  }
+}
