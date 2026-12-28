@@ -11,7 +11,7 @@ import { sceneForm, type Machine } from '../form';
 import { panelOf } from '../panels';
 import { MENU_NATIONS } from '../scene/posters';
 import { TALL_MEDIA, stillUrl } from '../scene/stills';
-import { nearest, readPad, type Box, type Direction } from '../steer';
+import { nearest, placeOf, readPad, type Box, type Direction } from '../steer';
 
 let failures = 0;
 let passed = 0;
@@ -49,6 +49,24 @@ eq(go('customise', 'left'), 'launch', 'and back');
 eq(go('daily', 'up'), 'launch', 'up into the operation');
 eq(go('rematch', 'left'), 'settings', 'left to the menu');
 eq(go('settings', 'down'), null, 'nothing below the last word');
+
+// The battle's menu at 1280x720: the buttons of two of its rows stand at the right.
+const line = (top: number): Box => box(979, top, 278, 36);
+const control = (at: Box, row?: Box) => ({ closest: (q: string) => (row && q.includes('[data-row]') ? { getBoundingClientRect: () => row } : null), getBoundingClientRect: () => at }) as unknown as Element;
+const rows: Record<string, Element> = {
+  auto: control(box(979, 293, 53, 36)),
+  windowed: control(box(1163, 335, 46, 36), line(335)),
+  whole: control(box(1211, 335, 46, 36), line(335)),
+  slower: control(box(1125, 381, 34, 36), line(381)),
+  leave: control(line(473)),
+};
+const along = (from: string, dir: Direction): string | null => {
+  const names = Object.keys(rows).filter((n) => n !== from);
+  return names[nearest(placeOf(rows[from], dir), names.map((n) => placeOf(rows[n], dir)), dir)] ?? null;
+};
+eq([along('auto', 'down'), along('windowed', 'down'), along('slower', 'down')], ['windowed', 'slower', 'leave'], "Down goes through every row of the battle's menu");
+eq([along('leave', 'up'), along('slower', 'up'), along('whole', 'up')], ['slower', 'windowed', 'auto'], 'and Up goes back through them');
+eq([along('windowed', 'right'), along('whole', 'left')], ['whole', 'windowed'], 'left and right stay within a row');
 
 const pad = (pressed: number[], axes = [0, 0]) => readPad({ axes, buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: pressed.includes(i) })) });
 eq(pad([]), { direction: null, confirm: false, back: false }, 'a gamepad at rest');

@@ -10,7 +10,7 @@
  *   night  the same sky on medium graphics, with the flight down
  *   lost   the graphics card is taken away on the way in, on a unit, and once more at once; 3D comes back when asked for
  *   small  phones and a small window, for either hand: no button of the battle covers another, is cut short or leaves the screen,
- *          and the menu can be read and left with the sound settings open in it
+ *          and the arrow keys reach every row of the menu, all of them on the screen
  *   crisis a phone on its side in a World Crisis: every base, army and lane is seen beside the panels and a finger takes it, and while a place is chosen every button is on the screen and 60 % of the picture is free
  *   panels a small desktop in a World Crisis: every list shows at least five rows under its heading, no name of the map is under a plate, and the map keeps clear of the deck and stands still while a weapon is chosen
  *   orders the line of Field orders after an attack lost everybody, on a desktop: its words stay wide enough to read
@@ -169,6 +169,17 @@ function misfits(): string[] {
     }
   });
   return out;
+}
+
+/** Where the keys are: the row of the menu, or else the button; and whether a player sees all of it. */
+function focused(): { name: string; seen: boolean } {
+  const e = document.activeElement as HTMLElement;
+  const r = e.getBoundingClientRect();
+  const m = document.querySelector('[role="group"][aria-label="Menu"]')?.getBoundingClientRect();
+  const label = e.closest('[aria-labelledby]')?.getAttribute('aria-labelledby');
+  const name = (label && document.getElementById(label)?.textContent) || (e as HTMLInputElement).labels?.[0]?.textContent || e.getAttribute('aria-label') || e.textContent || '';
+  const seen = !!m && r.left >= m.left && r.right <= m.right && r.top >= m.top - 1 && r.bottom <= Math.min(m.bottom, innerHeight) + 1;
+  return { name: name.trim().replace(/^Mute /, '').slice(0, 30), seen };
 }
 
 /** Pixels of the sound settings that the menu cuts off at its sides. */
@@ -525,6 +536,13 @@ const CASES: Record<string, Case> = {
       await t.start({ map: 'deu', ai: 'russia:easy' });
       await t.until('the battlefield', (s) => s.drawing && s.tick > 5 && !s.opening && !s.away, 60_000);
       await t.run(arm);
+      const walk = async (what: string, key: string, names: string[]) => {
+        for (const name of names) {
+          await t.page.keyboard.press(key);
+          const at = (await t.run(focused)) as { name: string; seen: boolean };
+          check(at.name.startsWith(name) && at.seen, `${what}: ${key} leads to "${at.name}"${at.seen ? '' : ', which is not all on the screen'}, not to "${name}"`);
+        }
+      };
       for (const [width, height] of [[360, 560], [375, 553], [360, 640], [375, 667], [667, 375], [844, 390], [1280, 560], [1280, 720]] as const) {
         const at = `the menu, ${width}x${height}`;
         await t.page.setViewportSize({ width, height });
@@ -532,8 +550,9 @@ const CASES: Record<string, Case> = {
         await press('Menu');
         // The sound has a button of its own on a large screen.
         const sound = width < 1000 || height < 600;
+        await walk(at, 'ArrowDown', [...(sound ? ['Sound is off'] : []), 'All controls', 'Game speed', 'Graphics', 'Full screen', 'Look speed', 'Damage numbers', 'Fire with the', 'Leave battle']);
         if (sound) {
-          await t.page.getByRole('button', { name: 'Sound is off: turn sound on' }).last().focus();
+          await walk(at, 'ArrowUp', ['Fire with the', 'Damage numbers', 'Look speed', 'Full screen', 'Graphics', 'Game speed', 'All controls', 'Sound is off']);
           await t.page.keyboard.press('Enter');
           await t.page.keyboard.press('Enter');
           await sleep(200);

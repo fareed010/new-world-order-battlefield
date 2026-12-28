@@ -98,7 +98,7 @@ export default function BattleMenu({
         </div>
       </div>
       {whole !== null && (
-        <div role="group" aria-labelledby="whole-label" className="mt-1.5 flex items-center gap-0.5">
+        <div data-row role="group" aria-labelledby="whole-label" className="mt-1.5 flex items-center gap-0.5">
           <HudFact id="whole-label" className="flex-1">
             Full screen
           </HudFact>
@@ -107,7 +107,7 @@ export default function BattleMenu({
         </div>
       )}
       {hud.view && (
-        <div role="group" aria-labelledby="look-label" className="mt-1.5 flex items-center gap-0.5" title="How fast the view turns on a unit: mouse, finger and gamepad">
+        <div data-row role="group" aria-labelledby="look-label" className="mt-1.5 flex items-center gap-0.5" title="How fast the view turns on a unit: mouse, finger and gamepad">
           <HudFact id="look-label" className="flex-1">
             Look speed
           </HudFact>
@@ -118,14 +118,14 @@ export default function BattleMenu({
           <HudButton label="+" aria-label="Look faster" off={lookSpeedBy(1, look) === look} onClick={() => lookSpeed.set(lookSpeedBy(1, look))} />
         </div>
       )}
-      <div role="group" aria-labelledby="numbers-label" className="mt-1.5 flex items-center gap-0.5" title="Numbers over what you hit while riding a unit">
+      <div data-row role="group" aria-labelledby="numbers-label" className="mt-1.5 flex items-center gap-0.5" title="Numbers over what you hit while riding a unit">
         <HudFact id="numbers-label" className="flex-1">
           Damage numbers
         </HudFact>
         <HudTab label="Off" chosen={!numbers} onClick={() => damageNumbers.set(false)} />
         <HudTab label="On" chosen={numbers} onClick={() => damageNumbers.set(true)} />
       </div>
-      <div role="group" aria-labelledby="hand-label" className="hidden items-center gap-0.5 pointer-coarse:flex">
+      <div data-row role="group" aria-labelledby="hand-label" className="hidden items-center gap-0.5 pointer-coarse:flex">
         <HudFact id="hand-label" className="flex-1">
           Fire with the
         </HudFact>

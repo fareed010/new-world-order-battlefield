@@ -5,7 +5,7 @@ import { getAudio } from '@/app/audio/engine';
 import { letterKey } from '@/app/audio/muteKey';
 import { isTextEntry } from '@/app/audio/textEntry';
 import { getProfileSnapshot } from '@/lib/profile';
-import { adjust, nearest, readPad, type Direction } from './steer';
+import { adjust, nearest, placeOf, readPad, type Direction } from './steer';
 
 const ARROWS: Readonly<Record<string, Direction>> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
 /** Not the skip links: they are for Tab, and unseen until it reaches them. */
@@ -37,9 +37,6 @@ const lit = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[data
 /** What a panel is there for: its large button, unless the keys are on something else. */
 const mainOf = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[data-main]:not(:disabled)')].find(shown) ?? null;
 
-/** The place of a control on the screen: a row's slider stands for the whole row. */
-const placeOf = (el: HTMLElement) => (el.closest('.menu-option') ?? el).getBoundingClientRect();
-
 /** A group of radios is entered at the one that is chosen. */
 const chosenOf = (el?: HTMLElement) => (el?.role === 'radio' ? el.closest('[role="radiogroup"]')?.querySelector<HTMLElement>('[aria-checked="true"]') : null) ?? null;
 
@@ -59,7 +56,7 @@ function steer(root: HTMLElement, dir: Direction): boolean {
   const upright = dir === 'up' || dir === 'down';
   const column = upright ? from.closest('[data-column]') : null;
   const others = all.filter((el) => el !== from && (!column || column.contains(el)));
-  let to: HTMLElement | undefined = others[nearest(placeOf(from), others.map(placeOf), dir)];
+  let to: HTMLElement | undefined = others[nearest(placeOf(from, dir), others.map((el) => placeOf(el, dir)), dir)];
   // The main menu goes round.
   if (!to && column) to = dir === 'down' ? others[0] : others.at(-1);
   if (!to) return scroll(root, dir);

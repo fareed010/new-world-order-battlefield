@@ -38,6 +38,15 @@ export function nearest(from: Box, boxes: readonly Box[], dir: Direction): numbe
   return best;
 }
 
+/**
+ * The place of a control on the screen. A row's slider stands for the whole row. The buttons at the right end of a `data-row`
+ * do so for up and down alone, as left and right go from one of them to the next.
+ */
+export function placeOf(el: Pick<Element, 'closest' | 'getBoundingClientRect'>, dir: Direction): Box {
+  const row = dir === 'up' || dir === 'down' ? '.menu-option, [data-row]' : '.menu-option';
+  return (el.closest(row) ?? el).getBoundingClientRect();
+}
+
 /** Steps a slider or a list to the left or right, as its own arrow keys do. False for anything else. */
 export function adjust(el: Element | null, dir: Direction): boolean {
   if (dir !== 'left' && dir !== 'right') return false;

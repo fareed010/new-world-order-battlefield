@@ -1,6 +1,6 @@
 /**
  * The menu of a running battle (npm run test:relay): the look speed is set in it, step by step, and only where a view turns; it
- * scrolls wherever it is higher than the screen. In a browser: `small` of test:corners.
+ * scrolls wherever it is higher than the screen, and Down goes through all its rows. In a browser: `small` of test:corners.
  */
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -30,6 +30,9 @@ async function main() {
 
   const classes = /aria-label="Menu" class="([^"]*)"/.exec(html)?.[1].split(' ') ?? [];
   check(classes.includes('overflow-y-auto') && classes.some((c) => c.startsWith('max-h-')), 'the menu does not scroll on every screen that is too low for it');
+  const rows = [...html.matchAll(/<div ([^>]*)class="[^"]*\bitems-center\b[^"]*"[^>]*><span [^>]*\bid="([^"]+)-label"/g)];
+  check(rows.length >= 3, `only ${rows.length} rows with their buttons at the right were found`);
+  for (const [, attributes, name] of rows) check(/\bdata-row\b/.test(attributes), `the row "${name}" has no data-row: Down goes past it (menu/steer.ts, placeOf)`);
 
   if (typeof look.lookSpeedBy === 'function') {
     const walk: look.LookSpeed[] = [look.LOOK_SPEEDS[0]];
