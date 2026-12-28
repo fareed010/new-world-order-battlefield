@@ -1,4 +1,4 @@
-/** Scouts and long-range fire of the nations: looks and sounds of their own (what a row may hold: ./arms.ts). Each nation has a block of its own, so that several can be built at once. */
+/** Scouts and artillery of the nations: looks and sounds of their own (what a row may hold: ./arms.ts). Each nation has a block of its own, so that several can be built at once. */
 
 import { RUNNING, voiced } from '@/app/audio/running';
 import * as rounds from '@/app/play/[matchId]/game3d/fx/rounds';

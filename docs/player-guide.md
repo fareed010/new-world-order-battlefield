@@ -121,7 +121,7 @@ card shows the kind large, the real name under it, and what is special about it:
 | Scout | JLTV (toughest scout) | Mengshi CSK-181 (shoots from afar) | Jackal 2 (fastest scout) | Tigr-M (quick gun) | Safir Jeep (hunts tanks) |
 | Light armour | M2A4 Bradley (missile for tanks) | Type 15 Light Tank (quickest tank) | Warrior (toughest) | BMP-3 (breaks buildings) | Makran (cheapest armour) |
 | Main tank | M1A2 Abrams (stops two rockets) | Type 99A Tank (longest reach) | Challenger 2 (thickest armour) | T-90M (comes in numbers) | Karrar (cheapest tank) |
-| Long-range fire | M142 HIMARS (fastest launcher) | PHL-16 Rocket Artillery (far and wide) | Archer 155 mm Gun (fires and leaves) | Tornado-S Rocket Battery (wide splash) | Fajr-5 Rocket Launcher (heavy rockets) |
+| Artillery | M142 HIMARS (fastest launcher) | PHL-16 Rocket Artillery (far and wide) | Archer 155 mm Gun (fires and leaves) | Tornado-S Rocket Battery (wide splash) | Fajr-5 Rocket Launcher (heavy rockets) |
 | Air defence | Sgt Stout (rapid missiles) | PGZ-09 (also hits ground) | Stormer HVM (longest reach) | Pantsir-S1 (heavy missiles) | Majid (cheapest guard) |
 | Attack helicopter | AH-64E Apache (heavy missiles) | Z-10 Attack Helicopter (narrow and fast) | Wildcat with Martlet (hits aircraft too) | Ka-52 (longest reach) | Toufan (cheapest gunship) |
 | Patrol boat | Mark VI Patrol Boat (rapid guns) | Type 022 Missile Boat (hardest hit) | River-class Patrol Ship (slow but tough) | Raptor Patrol Boat (armoured cabin) | Seraj Speedboat (fastest boat) |

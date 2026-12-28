@@ -1,29 +1,11 @@
-/** What a slot is for, in the same words for every nation: large on the card, over the weapon's own name. */
+/** What a slot is for, in the same words for every nation: large on the card over the weapon's own name, and in every order. */
 
 import type { SlotId } from './arms';
 
-export const ROLES: Readonly<Record<SlotId, string>> = {
-  rifleman: 'Rifle squad',
-  rocket_trooper: 'Missile troops',
-  jade_guard: 'Grenadier',
-  highland_ranger: 'Sniper',
-  recon_buggy: 'Scout',
-  light_tank: 'Light armour',
-  heavy_tank: 'Main tank',
-  artillery: 'Long-range fire',
-  volna_battery: 'Long-range fire',
-  zagros_battery: 'Long-range fire',
-  air_guard: 'Air defence',
-  attack_helicopter: 'Attack helicopter',
-  talon_vtol: 'Strike jet',
-  gunboat: 'Patrol boat',
-  destroyer: 'Warship',
-};
-
-/** The same in an order: of one, and of several. */
-const IN_ORDERS: Readonly<Record<SlotId, readonly [one: string, several: string]>> = {
+/** Of one, and of several; the card says the first, unless it shows a troop. */
+const WORDS: Readonly<Record<SlotId, readonly [one: string, several: string, card?: 'several']>> = {
   rifleman: ['rifle squad', 'rifle squads'],
-  rocket_trooper: ['missile trooper', 'missile troops'],
+  rocket_trooper: ['missile trooper', 'missile troops', 'several'],
   jade_guard: ['grenadier', 'grenadiers'],
   highland_ranger: ['sniper', 'snipers'],
   recon_buggy: ['scout', 'scouts'],
@@ -38,4 +20,7 @@ const IN_ORDERS: Readonly<Record<SlotId, readonly [one: string, several: string]
   gunboat: ['patrol boat', 'patrol boats'],
   destroyer: ['warship', 'warships'],
 };
-export const inOrders = (id: SlotId, count: number): string => IN_ORDERS[id][count === 1 ? 0 : 1];
+
+export const inOrders = (id: SlotId, count: number): string => WORDS[id][count === 1 ? 0 : 1];
+const onCard = (id: SlotId): string => inOrders(id, WORDS[id][2] ? 2 : 1).replace(/^./, (c) => c.toUpperCase());
+export const ROLES = Object.fromEntries((Object.keys(WORDS) as SlotId[]).map((id) => [id, onCard(id)])) as Readonly<Record<SlotId, string>>;
