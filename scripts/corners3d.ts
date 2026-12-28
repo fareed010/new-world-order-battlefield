@@ -10,7 +10,7 @@
  *   night  the same sky on medium graphics, with the flight down
  *   lost   the graphics card is taken away on the way in, on a unit, and once more at once; 3D comes back when asked for
  *   small  phones and a small window, for either hand: no button of the battle covers another, is cut short or leaves the screen,
- *          and the arrow keys reach every row of the menu, all of them on the screen
+ *          and the arrow keys reach every row of the menu and of the sound settings in it, all of them on the screen
  *   crisis a phone on its side in a World Crisis: every base, army and lane is seen beside the panels and a finger takes it, and while a place is chosen every button is on the screen and 60 % of the picture is free
  *   panels a small desktop in a World Crisis: every list shows at least five rows under its heading, no name of the map is under a plate, and the map keeps clear of the deck and stands still while a weapon is chosen
  *   orders the line of Field orders after an attack lost everybody, on a desktop: its words stay wide enough to read
@@ -558,8 +558,10 @@ const CASES: Record<string, Case> = {
           await sleep(200);
           const cut = (await t.run(soundCut)) as number;
           check(cut === 0, `${at}: ${cut} px of the sound settings are cut off`);
+          await walk(`${at}, with the sound settings`, 'ArrowDown', ['Music', 'Effects', 'Voice', 'Interface', 'Play in background']);
+          await walk(`${at}, with the sound settings`, 'ArrowUp', ['Interface', 'Voice', 'Effects', 'Music', 'Master', 'Reset', 'Turn sound off']);
           await t.shot(`menu-${width}x${height}`);
-          await press('Turn sound off');
+          await t.page.keyboard.press('Enter');
         }
         await press('Leave battle');
         await t.page.getByRole('alertdialog').waitFor({ timeout: 3000 });

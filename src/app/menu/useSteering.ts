@@ -37,6 +37,9 @@ const lit = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[data
 /** What a panel is there for: its large button, unless the keys are on something else. */
 const mainOf = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[data-main]:not(:disabled)')].find(shown) ?? null;
 
+/** What a button has opened over the page. The controls under it are still there: the arrows leave it by that button alone. */
+const popoverIn = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[role="dialog"]')].find(shown) ?? null;
+
 /** A group of radios is entered at the one that is chosen. */
 const chosenOf = (el?: HTMLElement) => (el?.role === 'radio' ? el.closest('[role="radiogroup"]')?.querySelector<HTMLElement>('[aria-checked="true"]') : null) ?? null;
 
@@ -53,10 +56,15 @@ function steer(root: HTMLElement, dir: Direction): boolean {
     (chosenOf(first) ?? first)?.focus();
     return all.length > 0;
   }
+  const popover = popoverIn(root);
+  const opener = popover?.parentElement?.querySelector<HTMLElement>('[aria-haspopup="dialog"][aria-expanded="true"]');
+  const within = popover?.contains(from) ?? false;
   const upright = dir === 'up' || dir === 'down';
-  const column = upright ? from.closest('[data-column]') : null;
+  const column = upright && !within ? from.closest('[data-column]') : null;
   const others = all.filter((el) => el !== from && (!column || column.contains(el)));
-  let to: HTMLElement | undefined = others[nearest(placeOf(from, dir), others.map((el) => placeOf(el, dir)), dir)];
+  const nearestOf = (some: HTMLElement[]): HTMLElement | undefined => some[nearest(placeOf(from, dir), some.map((el) => placeOf(el, dir)), dir)];
+  let to = within || from === opener ? nearestOf(others.filter((el) => el === opener || popover?.contains(el))) : undefined;
+  if (!to && !within) to = nearestOf(others);
   // The main menu goes round.
   if (!to && column) to = dir === 'down' ? others[0] : others.at(-1);
   if (!to) return scroll(root, dir);
