@@ -8,8 +8,8 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
 
 ## 1. Getting into a battle
 
-- **The main menu** opens on your nation's forward base. **Quick battle** starts a battle at once, and the line under it says
-  which. Every other page lies over the same scene. Mouse, touch, arrow keys with Enter and Esc, or a gamepad all work.
+- **The main menu** opens on your nation's forward base. **Quick battle** starts a battle at once, and the words beside it say
+  against whom. Every other page lies over the same scene. Mouse, touch, arrow keys with Enter and Esc, or a gamepad all work.
 - **World Crisis** (the first entry): the United States against Iran over the Gulf, an invented war run by a small cabinet. Pick a
   side and one of eight chairs; bots sit in all the others. **Play** starts at once, **Play with people** joins a crisis that runs or opens one,
   **Friends** makes a room with a code. It has rules of its own: see [section 8](#8-world-crisis).
@@ -17,7 +17,8 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
 - **Choose a battlefield** (**Nation**, **Battlefield** tab): the camera lifts to the Earth. Click a country there or its name
   in the panel. Until you pick another it is your nation's homeland. The panel shows terrain, climate and rivals.
 - **Quick battle** (or press P): one press into an offline battle there, your nation against one AI nation, a different one after each
-  battle. On World War you face the other four. The AI starts at Recruit.
+  battle. On World War you face the other four. The AI starts at Recruit and
+  gets harder as you win; under **Level** in the **Battlefield** tab you can choose one level for every quick battle.
 - **Find players** (**Multiplayer**): online. It finds an open room or starts one and takes you to the
   room with your nation. If another commander already leads that nation you get the next free one.
 - **Custom battle**: pick the nation, the map, the weather and how strong the

@@ -14,10 +14,10 @@ import { isAIDifficultyId, type CountryId, type ErrorCode, type LobbyState, type
 import { showToast } from '@/app/toasts/toastStore';
 import { askLiveMatchElsewhere, getRelay } from './relayClient';
 import { loadProfile, saveProfile, type Profile } from './profile';
-import { defaultSkirmishDifficulty, finishedCount, loadHistory, type HistoryEntry } from './history';
+import { finishedCount, loadHistory, type HistoryEntry } from './history';
 import { createSkirmish, type SkirmishSetup } from './skirmish';
 import { QUICK_BATTLE } from '@/config/playNames';
-import { battlefieldChoice, battlefieldFor, rivalsFor } from './battlefieldChoice';
+import { battlefieldChoice, battlefieldFor, levelChoice, levelFor, rivalsFor } from './battlefieldChoice';
 import { selectedNation, type NationChoiceProfile } from './nationChoice';
 import { requestInviteSheet } from './invite';
 
@@ -176,14 +176,14 @@ export function joinErrorToast(code: ErrorCode | 'TIMEOUT') {
 }
 
 /**
- * Play vs AI: always the selected nation against the AI at the level the service record suits, on the
+ * Play vs AI: always the selected nation against the AI at the level chosen (else the one the service record suits), on the
  * battlefield and against the rivals Home shows (battlefieldChoice). The button can therefore say exactly
  * what it starts. A one-off: a custom setup saved from the skirmish screen stays the player's own (rematchUrl).
  */
-export function playVsAiSetup(profile: Profile, history: readonly HistoryEntry[], choice = battlefieldChoice.initial): SkirmishSetup {
+export function playVsAiSetup(profile: Profile, history: readonly HistoryEntry[], choice = battlefieldChoice.initial, level = levelChoice.initial): SkirmishSetup {
   const countryId = selectedNation(profile, history);
   const mapId = battlefieldFor(countryId, choice);
-  const difficulty = defaultSkirmishDifficulty(history);
+  const difficulty = levelFor(level, history);
   return {
     playerName: profile.callSign,
     countryId,
@@ -196,7 +196,7 @@ export function playVsAiSetup(profile: Profile, history: readonly HistoryEntry[]
 
 /** Starts Play vs AI (D9: also what PLAY does while the relay is down). Returns the play URL. */
 export function playVsAiUrl(): string {
-  return startSkirmish(playVsAiSetup(loadProfile(), loadHistory(), battlefieldChoice.get()));
+  return startSkirmish(playVsAiSetup(loadProfile(), loadHistory(), battlefieldChoice.get(), levelChoice.get()));
 }
 
 /** Starts the last custom skirmish again, exactly as it was set up (Play vs AI without one). */
