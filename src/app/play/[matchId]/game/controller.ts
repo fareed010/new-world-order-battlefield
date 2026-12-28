@@ -2123,7 +2123,9 @@ export class GameController {
       const fps = this.frameRate(now);
       if (!this.frameLimit.due(now, fps)) return;
       if (this.views.battle) this.views.battle.frameCap = fps;
+      const began = performance.now();
       this.frame(now);
+      if (this.views.battle) this.views.battle.workMs = performance.now() - began;
     };
     this.rafId = requestAnimationFrame(frame);
     // Background tabs stop rAF and throttle timers, and every peer waits on this client's

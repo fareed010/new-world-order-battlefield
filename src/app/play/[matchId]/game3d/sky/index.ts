@@ -26,7 +26,7 @@ import { SunLight } from 'three/examples/jsm/lights/SunLight.js';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import type { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import type { Frame, Module3D, ModuleContext, ModuleFactory } from '../contract';
+import type { Frame, Module3D, ModuleContext, ModuleFactory, Spare } from '../contract';
 import { SUN_EDGE } from '../sunShade';
 import { TICK_RATE_HZ } from '@/shared/types';
 import { AirPass } from './airPass';
@@ -36,14 +36,12 @@ import { Lamps } from './lamps';
 import { Mist } from './mist';
 import { cloudNoise } from './noise';
 import { hideGroundFirst } from './order';
-import { FittedSunShadow } from './shadow';
+import { FittedSunShadow, shadowTurns } from './shadow';
 import { airColor, airTint, FIRST_HOUR, hourAt, sunAt, sunColor, type Air } from './sun';
 import type { WeatherKind } from '@/config/conditions';
 import { hazeOf, settled, startHour, weatherAt, type Weather } from './weather';
 
 const SHADOW_MAP: Readonly<Record<ModuleContext['quality'], number>> = { low: 1024, medium: 1536, high: 2048 };
-/** From this height on (tiles), shadows are drawn every other frame: nothing there moves far in between. */
-const CALM_HEIGHT = 9;
 /** The light moves in steps this small (radians), and the light from the sky follows in larger ones. */
 const SUN_STEP = 0.002;
 const PROBE_STEP = 0.03;
@@ -181,9 +179,11 @@ class DaySky implements Module3D {
   private lift = 0;
   /** How far the night is lifted for a strike that is watched. */
   private watched = 0;
-  private turn = false;
+  private turn = 0;
   /** The machine is slow: small shadow maps, every other frame. */
   private lean = false;
+  private sparing: Spare = 0;
+  private light: 0 | 1 | 2 = 0;
 
   constructor(
     private readonly ctx: ModuleContext,
@@ -256,7 +256,8 @@ class DaySky implements Module3D {
   }
 
   lighten(level: 0 | 1 | 2): void {
-    if (this.bloom) this.bloom.enabled = level < 1;
+    this.light = level;
+    this.glow();
     this.air?.occlude(level < 1);
     this.lean = level > 1;
     this.mist.lighten(level);
@@ -264,6 +265,16 @@ class DaySky implements Module3D {
     this.lamps.lighten(level);
     const size = Math.min(SHADOW_MAP[this.ctx.quality], this.ctx.renderer.capabilities.maxTextureSize / 2) / (this.lean ? 2 : 1);
     this.shadow.resize(size, this.ctx.renderer);
+  }
+
+  spare(level: Spare): void {
+    this.sparing = level;
+    this.glow();
+  }
+
+  /** Bloom draws a dozen pictures for one. */
+  private glow(): void {
+    if (this.bloom) this.bloom.enabled = this.light < 1 && this.sparing < 2;
   }
 
   /** Hold the clock at a local hour (null lets it run with the match again). */
@@ -450,8 +461,9 @@ class DaySky implements Module3D {
     const height = Math.max(0.3, camera.position.y - this.ctx.terrain.heightAt(camera.position.x, camera.position.z));
     this.shadow.from = height < 6 ? 0.1 : height * 0.55;
     this.shadow.to = Math.min(420, Math.max(45, height * 4.5));
-    this.shadow.autoUpdate = height < (this.lean ? 0 : CALM_HEIGHT);
-    this.shadow.needsUpdate = (this.turn = !this.turn) && space < 1;
+    const turns = shadowTurns(height, this.lean, this.sparing);
+    this.shadow.autoUpdate = turns === 1;
+    this.shadow.needsUpdate = ++this.turn % turns === 0 && space < 1;
   }
 
   /** The sky overhead, and what a white sheet in the open looks like now. */

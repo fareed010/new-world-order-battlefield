@@ -3,6 +3,18 @@
 import { DepthFormat, DepthTexture, LessEqualCompare, LinearFilter, PerspectiveCamera, RedFormat, UnsignedIntType, WebGLRenderTarget, type Camera, type WebGLRenderer } from 'three';
 import { SunLightShadow } from 'three/examples/jsm/lights/SunLightShadow.js';
 import type { SunLight } from 'three/examples/jsm/lights/SunLight.js';
+import type { Spare } from '../contract';
+
+/** From this height on (tiles) nothing on the ground moves far between two frames; below EYE_LEVEL somebody rides. */
+const CALM_HEIGHT = 9;
+const EYE_LEVEL = 4;
+
+/** Every how many frames the shadows are drawn. They are a third of all that is sent to the graphics card, and most of it stands still. */
+export function shadowTurns(height: number, lean: boolean, spare: Spare): number {
+  if (height >= CALM_HEIGHT) return spare ? 3 : 2;
+  if (spare === 2 && height >= EYE_LEVEL) return 3;
+  return spare || lean ? 2 : 1;
+}
 
 export class FittedSunShadow extends SunLightShadow {
   /** Distances from the eye between which shadows are drawn. */

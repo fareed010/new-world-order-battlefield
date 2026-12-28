@@ -83,6 +83,7 @@ class Layer {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.frustumCulled = false;
+    mesh.matrixAutoUpdate = false;
     mesh.count = 0;
     mesh.visible = false;
     mesh.onBeforeRender = () => {

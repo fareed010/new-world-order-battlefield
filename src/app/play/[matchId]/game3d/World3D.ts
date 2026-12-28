@@ -315,7 +315,10 @@ export class World3D {
   /** Draw less than everything, so a slow machine keeps its frame rate. */
   setEffort(effort: Effort): void {
     this.effort = effort;
-    for (const name of MODULE_NAMES) this.modules[name]?.lighten?.(effort.lighten);
+    for (const name of MODULE_NAMES) {
+      this.modules[name]?.lighten?.(effort.lighten);
+      this.modules[name]?.spare?.(effort.spare);
+    }
     this.picture.smooth(effort.smooth);
     this.resize();
   }

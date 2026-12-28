@@ -183,6 +183,9 @@ export interface Frame {
 // Modules
 // ---------------------------------------------------------------------------
 
+/** How much work the processor is spared (pacing.ts): 0 nothing, 2 the most. */
+export type Spare = 0 | 1 | 2;
+
 export interface Module3D {
   /** Added to the scene by World3D. */
   readonly object: Object3D;
@@ -192,6 +195,8 @@ export interface Module3D {
   readonly passes?: readonly Pass[];
   /** Leave costly extras out (1), and more of them (2), or bring them back (0): the machine cannot keep up. */
   lighten?(level: 0 | 1 | 2): void;
+  /** Leave out work of the processor (1), and more of it (2), or do it all again (0): it cannot send off its frames in time. */
+  spare?(level: Spare): void;
   /** Called once per rendered frame. Must not allocate in hot paths. */
   update(frame: Frame): void;
   /** Free every geometry, material, texture, target and listener the module created. */

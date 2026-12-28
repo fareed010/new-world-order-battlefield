@@ -8,7 +8,7 @@ import { afloat, aimOf, defOf, isStructureType, type StructureTypeId } from './k
 import type { PlayableCountryId } from '@/config/countries';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
-import type { Frame, GuidedPose, ModuleContext, ModuleExports, StructureVisuals, UnitPose } from '../contract';
+import type { Frame, GuidedPose, ModuleContext, ModuleExports, Spare, StructureVisuals, UnitPose } from '../contract';
 import { nationOf } from '../arms';
 import { bodyAt } from '../drawnAt';
 import { breathe, inSlices } from '../offthread';
@@ -145,9 +145,13 @@ export class Structures implements StructureVisuals {
   private readonly one = new Vector3(1, 1, 1);
   private readonly size = new Vector3();
   private readonly up = new Vector3(0, 1, 0);
-  private readonly spare: Look = { r: 1, g: 1, b: 1, line: BUILT, damage: 0, light: 0, dim: 0, yaw: 0, pitch: 0, recoil: 0, door: 0, clock: 0, wind: 0, seed: 0, scar: 0, style: 0 };
+  private readonly blank: Look = { r: 1, g: 1, b: 1, line: BUILT, damage: 0, light: 0, dim: 0, yaw: 0, pitch: 0, recoil: 0, door: 0, clock: 0, wind: 0, seed: 0, scar: 0, style: 0 };
   private frame: Frame | null = null;
   private frameNo = 0;
+  private sparing: Spare = 0;
+  /** Seconds of a frame that was left out. */
+  private missed: number | null = null;
+  private readonly stood = new Matrix4();
   private seconds = 0;
 
   constructor(
@@ -260,6 +264,10 @@ export class Structures implements StructureVisuals {
     this.life.crowded = level < 2;
   }
 
+  spare(level: Spare): void {
+    this.sparing = level;
+  }
+
   /** What a building is drawn as: its type's model, or what its owner's nation has instead. */
   private houseOf({ type, native }: Pick<Building, 'type' | 'native'>): House {
     if (type === 'superweapon_site' && native) return this.ownSite;
@@ -274,7 +282,21 @@ export class Structures implements StructureVisuals {
   // Frame
   // -------------------------------------------------------------------------
 
+  /** Seen from a camera that stands still, dishes and smoke may move every other frame. While it moves, buildings come into view. */
+  private rests({ camera, dt }: Frame): boolean {
+    const still = this.stood.equals(camera.matrixWorldInverse);
+    this.stood.copy(camera.matrixWorldInverse);
+    if (!still || this.sparing < 2 || this.missed !== null) return false;
+    this.missed = dt;
+    return true;
+  }
+
   update(frame: Frame): void {
+    if (this.rests(frame)) return;
+    if (this.missed !== null) {
+      frame = Object.create(frame, { dt: { value: frame.dt + this.missed } }) as Frame;
+      this.missed = null;
+    }
     this.frame = frame;
     this.frameNo++;
     this.seconds += frame.dt;
@@ -328,7 +350,7 @@ export class Structures implements StructureVisuals {
         x: e.x / SUBTILES_PER_TILE + e.tileW / 2,
         z: e.y / SUBTILES_PER_TILE + e.tileH / 2,
         y: 0,
-        look: { ...this.spare, seed, clock: seed * 40, wind: seed * 9, yaw: 0.9 + (seed - 0.5) * 1.6 },
+        look: { ...this.blank, seed, clock: seed * 40, wind: seed * 9, yaw: 0.9 + (seed - 0.5) * 1.6 },
         rate: 1,
         idle: 0,
         heading: seed * Math.PI * 2,
@@ -508,7 +530,7 @@ export class Structures implements StructureVisuals {
   /** What fell in under a hole in the roof, and out under a hole in a wall. */
   private wreck(b: Building): void {
     const relief = this.houseOf(b).relief(b.look.style);
-    const look = this.spare;
+    const look = this.blank;
     look.r = b.look.r;
     look.g = b.look.g;
     look.b = b.look.b;
@@ -644,7 +666,7 @@ export class Structures implements StructureVisuals {
 
   private site(b: { readonly type: StructureTypeId; readonly x: number; readonly y: number; readonly z: number; readonly w: number; readonly d: number; readonly look: Look }, progress: number): void {
     if (b.w * b.d < 2) return;
-    const look = this.spare;
+    const look = this.blank;
     look.r = b.look.r;
     look.g = b.look.g;
     look.b = b.look.b;

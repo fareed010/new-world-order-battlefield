@@ -51,13 +51,16 @@ export class BattleView implements GroundProjection {
   private readonly pacer: Pacer;
   /** The most frames a second the match asks for now (game/frameLimit.ts); null = all the screen shows. */
   frameCap: number | null = null;
+  /** How long the scripts of the last frame took, ms: the match with everything it draws. */
+  workMs = 0;
   private loaded = false;
 
   constructor(opts: BattleViewOptions) {
     this.world = new World3D(opts);
-    this.pacer = new Pacer(SLOW_FPS);
+    this.pacer = new Pacer(SLOW_FPS, opts.quality === 'low' ? 2 : 0);
     this.ready = this.world.ready.then(() => {
       this.loaded = true;
+      this.world.setEffort(this.pacer.effort);
       if (this.world.failures.has('terrain') || this.world.failures.has('camera')) opts.onFailed();
     });
   }
@@ -139,7 +142,7 @@ export class BattleView implements GroundProjection {
   }
 
   render(input: WorldInput, drive: DriveState | null): void {
-    if (this.pacer.frame(input.nowMs, this.loaded && !this.flying, this.frameCap)) this.world.setEffort(this.pacer.effort);
+    if (this.pacer.frame(input.nowMs, this.loaded && !this.flying, this.frameCap, this.workMs)) this.world.setEffort(this.pacer.effort);
     this.world.render(input, drive);
     this.eye.copy(this.world.camera.position);
     const { mode, lookYaw, lookPitch } = this.world.view;
