@@ -2081,3 +2081,45 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
     font-size: 17px;
   }
 }
+
+/*
+ * Held down, by mouse, finger or key: every control of the menus and the room flashes and drops by a pixel, as the battle's buttons
+ * do (hud.css). The face is paler than any that the pointer or the keys light up. A level is dragged, so only its bar answers.
+ */
+:is(.menu, .lobby) :is(button, a[href], summary, .menu-more, .menu-option:not(:has(.menu-option-level))):not(:disabled, [aria-disabled='true'], .menu-start, .menu-item):active {
+  background: #fff1cf;
+  color: var(--ink);
+  translate: 0 var(--drop, 1px);
+  transition: none;
+}
+:is(.menu, .lobby) :is(button, a[href], summary, .menu-option:not(:has(.menu-option-level))):not(:disabled, [aria-disabled='true'], .menu-start):active * {
+  color: inherit;
+  text-shadow: none;
+}
+.menu .menu-item:not(:disabled):active {
+  color: var(--ink);
+  translate: 0 var(--drop, 1px);
+}
+.menu .menu-item:not(:disabled):active::before {
+  opacity: 1;
+  transform: none;
+  background: #fff1cf;
+  transition: none;
+}
+.menu .menu-item:active .menu-plan {
+  background: none;
+}
+.menu .menu-start:active {
+  color: var(--cta-hover);
+}
+.menu-option-level:active::before {
+  inset-block: 6px;
+}
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion='full']) :is(.menu, .lobby) {
+    --drop: 0px;
+  }
+}
+html[data-motion='reduce'] :is(.menu, .lobby) {
+  --drop: 0px;
+}
