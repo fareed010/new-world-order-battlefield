@@ -1272,6 +1272,8 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
       plural,
     );
     const lost = merged.filter((a) => a.kind === 'unit_lost');
+    const more = collapseAlerts([{ id: 3, kind: 'unit_lost', count: 1, atMs: 9000, text: 'Unit lost' }, { id: 4, kind: 'unit_lost', count: 1, atMs: 9900, text: 'Unit lost' }], plural);
+    check(more[0].id === 4 && more[0].key === lost[0].key && merged[1].key !== lost[0].key, `alerts: one more unit lost brings the chip in anew (${lost[0].key}, then ${more[0].key})`);
     check(lost.length === 1 && lost[0].text === '3 units lost' && lost[0].id === 3 && merged.length === 2, `alerts: shown losses are one chip with the summed count (${JSON.stringify(merged)})`);
   }
 

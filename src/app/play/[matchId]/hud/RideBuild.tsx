@@ -139,7 +139,7 @@ export default function RideBuild({ hud, ctrl, narrow, touch, pad }: { hud: HudS
     el.querySelector(`[data-build-card="${cursor}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [ctrl, cursor]);
   return (
-    <section aria-label="Build" data-keep className={`${POPOVER} absolute z-30 ${narrow ? 'inset-x-0 bottom-0 flex h-[min(56%,460px)] flex-col short:left-1/2 short:h-[calc(100%-60px)]' : 'bottom-[140px] right-4'}`} style={narrow ? undefined : { width: DECK_W }}>
+    <section aria-label="Build" data-keep className={`${POPOVER} hud-enter absolute z-30 ${narrow ? 'inset-x-0 bottom-0 flex h-[min(56%,460px)] flex-col short:left-1/2 short:h-[calc(100%-60px)]' : 'bottom-[140px] right-4'}`} style={narrow ? undefined : { width: DECK_W }}>
       <header className="flex h-12 shrink-0 items-center gap-3 pl-4 pr-1.5">
         <h2 className="hud-label text-[22px] text-[var(--cta)]">Build</h2>
         <Figure className="text-[22px]">${hud.credits.toLocaleString('en-US')}</Figure>

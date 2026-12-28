@@ -153,7 +153,7 @@ export function BuildCard({
             {status.text}
           </HudFact>
         </span>
-        {progress !== null && <span aria-hidden className="hud-card-work" style={{ width: `${Math.round(progress * 100)}%` }} />}
+        {progress !== null && <WorkBar share={progress} />}
       </button>
       {card.kind === 'unit' && (usable || count > 0 || repeat) && (
         // On touch both stay up while the card is usable: one appearing under a thumb would take the next tap.
@@ -237,6 +237,13 @@ export function CardDetail({ card, hud, touch = false, className }: { card: Deck
   );
 }
 
+/** How far the work has come. It glides from one figure of the HUD to the next; the next piece of work begins at its own figure at once. */
+function WorkBar({ share, waiting = false }: { share: number; waiting?: boolean }) {
+  const [run, setRun] = useState({ n: 0, share });
+  if (share !== run.share) setRun({ n: share < run.share ? run.n + 1 : run.n, share });
+  return <span key={run.n} aria-hidden className="hud-card-work" style={{ transform: `scaleX(${share})`, background: waiting ? 'var(--warn)' : undefined }} />;
+}
+
 /** The five build categories: which is open, which has something under way, where the next step is. */
 export function DeckTabs({ hud, nextId, onTab }: { hud: HudSnapshot; nextId: string | null; onTab: (tab: DeckTab) => void }) {
   const { open, tab } = hud.deck;
@@ -269,7 +276,7 @@ export function DeckTabs({ hud, nextId, onTab }: { hud: HudSnapshot; nextId: str
                 <span className="sr-only">Next step is here</span>
               </span>
             )}
-            {work && <span aria-hidden className="hud-card-work" style={{ width: `${Math.round(work.share * 100)}%`, background: work.waiting ? 'var(--warn)' : undefined }} />}
+            {work && <WorkBar share={work.share} waiting={work.waiting} />}
           </HudTab>
         );
       })}
@@ -362,7 +369,7 @@ export default function BuildDeck({
           <DeckTabs hud={hud} nextId={nextId} onTab={onTab} />
         </div>
         {open && (
-          <div role="tabpanel" aria-label={DECK_TABS.find((t) => t.id === tab)?.label} className={`${PANEL} grid min-h-[250px] ${deckColumns(hud, false)} content-start gap-1 p-1.5`}>
+          <div role="tabpanel" aria-label={DECK_TABS.find((t) => t.id === tab)?.label} className={`${PANEL} hud-enter grid min-h-[250px] ${deckColumns(hud, false)} content-start gap-1 p-1.5`}>
             <DeckCards hud={hud} nextId={nextId} cursorId={cursor} onPick={onPick} onCancel={onCancel} onRepeat={onRepeat} onDetail={setDetail} />
           </div>
         )}

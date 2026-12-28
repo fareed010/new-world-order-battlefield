@@ -75,7 +75,7 @@ export default function BattleMenu({
     run();
   };
   return (
-    <div ref={root} role="group" aria-label="Menu" className={`${POPOVER} flex w-[300px] flex-col gap-1 p-2.5 max-h-[calc(100dvh-66px)] overflow-y-auto overscroll-contain [&>*]:shrink-0 [&>button]:h-10 [&>button]:justify-start pointer-coarse:[&>button]:h-11`}>
+    <div ref={root} role="group" aria-label="Menu" className={`${POPOVER} hud-enter flex w-[300px] flex-col gap-1 p-2.5 max-h-[calc(100dvh-66px)] overflow-y-auto overscroll-contain [&>*]:shrink-0 [&>button]:h-10 [&>button]:justify-start pointer-coarse:[&>button]:h-11`}>
       <HudButton icon="play" label="Back to the battle" k={hud.view?.pad ? PAD.command.name : 'Esc'} onClick={onClose} />
       {compact && <AudioSettingsButton variant="hud" placement="below-end" className="w-full [&_[role=dialog]]:max-h-none [&_[role=dialog]]:w-full" />}
       <HudButton icon="help" label="All controls" k={hud.view?.pad ? undefined : '?'} onClick={pick(onControls)} />

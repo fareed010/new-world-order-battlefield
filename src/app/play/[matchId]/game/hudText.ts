@@ -1049,15 +1049,17 @@ export function alertShown(a: { tone: string; placed: boolean; atMs: number; fir
  * Shown alerts of a kind that counts ('unit lost' -> '3 units lost') as one chip (playtest 12, phone:
  * '2 UNITS LOST' and 'UNIT LOST' stacked as separate red chips): the newest stands for them all, with
  * their counts summed. `plural(kind, n)`: the merged text, null for a kind that does not count.
+ * `key` stays while a chip only counts on, so that it does not come in anew with every unit lost.
  */
-export function collapseAlerts<T extends { kind: string; count: number; atMs: number; text: string }>(alerts: readonly T[], plural: (kind: string, n: number) => string | null): T[] {
-  const out: T[] = [];
+export function collapseAlerts<T extends { id: number; kind: string; count: number; atMs: number; text: string }>(alerts: readonly T[], plural: (kind: string, n: number) => string | null): (T & { key: string })[] {
+  const out: (T & { key: string })[] = [];
   const head = new Map<string, T>();
   for (const a of [...alerts].sort((x, y) => y.atMs - x.atMs)) {
     const first = head.get(a.kind);
     if (!first) {
-      const copy = { ...a };
-      if (plural(a.kind, 2) !== null) head.set(a.kind, copy);
+      const counts = plural(a.kind, 2) !== null;
+      const copy = { ...a, key: counts ? a.kind : `${a.kind} ${a.id}` };
+      if (counts) head.set(a.kind, copy);
       out.push(copy);
       continue;
     }

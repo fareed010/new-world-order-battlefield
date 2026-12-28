@@ -665,8 +665,8 @@ export interface HudSnapshot {
   /** `placed`: the alert has a spot on the map (jumpToAlert centres on it). */
   /** The alert Space goes to, if any: the others are gone to by a click. */
   spaceAlert: number | null;
-  /** `here`: its place is in view already. */
-  alerts: { id: number; text: string; tone: AlertTone; placed: boolean; here: boolean }[];
+  /** `here`: its place is in view already. `key`: the same for as long as it only counts on. */
+  alerts: { id: number; key: string; text: string; tone: AlertTone; placed: boolean; here: boolean }[];
   /** Attack-move armed (G): the next left-click orders an attack-move. */
   attackMoveArmed: boolean;
   /** Ping armed (the Ping button, online): the next tap / left-click pings that spot. */
@@ -8003,7 +8003,7 @@ export class GameController {
       .sort((a, b) => rank(a.tone) - rank(b.tone) || b.atMs - a.atMs)
       .slice(0, HUD_ALERTS)
       .sort((a, b) => b.atMs - a.atMs)
-      .map((a) => ({ id: a.id, text: a.text, tone: a.tone, placed: a.tileX !== null && a.tileY !== null, here: a.tileX !== null && a.tileY !== null && this.looksAt(a.tileX, a.tileY) }));
+      .map((a) => ({ id: a.id, key: a.key, text: a.text, tone: a.tone, placed: a.tileX !== null && a.tileY !== null, here: a.tileX !== null && a.tileY !== null && this.looksAt(a.tileX, a.tileY) }));
     return stackAlerts(list);
   }
 

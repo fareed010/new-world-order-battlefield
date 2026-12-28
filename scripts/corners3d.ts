@@ -16,6 +16,7 @@
  *   panels a small desktop in a World Crisis: every list shows at least five rows under its heading, no name of the map is under a plate, and the map keeps clear of the deck and stands still while a weapon is chosen
  *   plates an ordinary battle with two enemy superweapons, an army followed and the build cards open: every plate over the battlefield is known to the words on the map
  *   kinds  nine kinds of units selected: each has its tile and a press on it keeps that kind; a mobile yard and a loaded transport, whose six buttons are read whole
+ *   report the word over the report of a battle won and lost keeps the same margin on both sides at every size; the panels open softly, and stand at once under reduced motion
  *   orders the line of Field orders after an attack lost everybody, on a desktop: its words stay wide enough to read
  *   fall   a pause over the choice after a loss covers nothing; the nation falls while its player rides, with the fire and drive keys held, and the others fight on
  *
@@ -393,6 +394,24 @@ function selectKinds({ n, type }: { n: number; type?: string }): string[] {
   inner.refreshHud();
   return kinds.slice(0, n).map((d) => d.id);
 }
+/** Every enemy falls: the battle is won. */
+function winNow(): void {
+  const g = (window as { __game?: GameController }).__game;
+  if (!g?.localNationId) return;
+  const sim = g.sim as unknown as { damage(t: Entity, n: number, source: null, by: null, ignoreArmor: boolean): void };
+  for (const e of [...g.sim.state.entities]) if (e.hp > 0 && e.ownerId !== g.localNationId && g.sim.isHostile(g.localNationId, e.ownerId)) sim.damage(e, 1e7, null, null, true);
+}
+/** The word of the report, written as `text`: its margins to the left and to the right of its column. */
+function wordMargins(text: string): { left: number; right: number } {
+  const word = document.querySelector('.hud-results-word')!;
+  word.textContent = text;
+  const words = document.createRange();
+  words.selectNodeContents(word);
+  const [a, c] = [words.getBoundingClientRect(), word.closest('.hud-results-front')!.getBoundingClientRect()];
+  return { left: Math.round(a.left - c.left), right: Math.round(c.right - a.right) };
+}
+/** How a panel comes in: the name of its movement. */
+const entry = (panel: string) => getComputedStyle(document.querySelector(panel)!).animationName;
 /** What a finger on the words "Go there" of the alert presses. */
 function goThere(): string {
   const words = [...document.querySelectorAll('button .hud-label')].find((e) => e.textContent?.trim() === 'Go there');
@@ -1112,6 +1131,37 @@ const CASES: Record<string, Case> = {
           const wrong = ((await t.run(misfits)) as string[]).filter((w) => width >= 1024 || w.includes('cut short'));
           check(got === type && !wrong.length, `${at}, ${type}: ${wrong.join('; ')}`);
         }
+      }
+    },
+  },
+  report: {
+    graphics: 'low',
+    async play(t) {
+      await t.page.setViewportSize({ width: 1440, height: 900 });
+      await t.start({ map: 'deu', ai: 'russia:easy' });
+      await t.until('the battlefield', (s) => s.drawing && s.tick > 5 && !s.opening && !s.away, 60_000);
+      await t.page.keyboard.press('z');
+      const cards = '[role="tabpanel"]';
+      await t.page.locator(cards).waitFor({ timeout: 5000 });
+      const soft = await t.run(entry, cards);
+      await t.page.emulateMedia({ reducedMotion: 'reduce' });
+      const still = await t.run(entry, cards);
+      await t.page.emulateMedia({ reducedMotion: 'no-preference' });
+      check(soft !== 'none' && still === 'none', `the build cards come in by ${String(soft)}, and by ${String(still)} under reduced motion`);
+      await t.page.keyboard.press('z');
+      await t.run(winNow);
+      await sleep(2500);
+      await t.page.keyboard.press('Enter');
+      await t.page.locator('.hud-results-word').waitFor({ timeout: 20_000 });
+      for (const [width, height] of [[1280, 720], [1440, 900], [1920, 1080], [2560, 1440], [844, 390], [390, 844]] as const) {
+        await t.page.setViewportSize({ width, height });
+        await sleep(700);
+        for (const text of ['Defeat', 'Victory']) {
+          const { left, right } = (await t.run(wordMargins, text)) as { left: number; right: number };
+          said(`report: ${text}, ${width}x${height}: ${left} px to the left, ${right} px to the right`);
+          check(right >= left - 1, `${width}x${height}: "${text}" has ${left} px on its left and only ${right} px on its right`);
+        }
+        await t.shot(`word-${width}`);
       }
     },
   },

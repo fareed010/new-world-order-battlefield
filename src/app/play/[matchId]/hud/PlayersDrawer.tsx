@@ -163,7 +163,7 @@ export default function PlayersDrawer({
   const weLeave = d?.leave.leavingInS != null;
   const allies = hud.nations.filter((n) => (n.relation === 'ally' || n.relation === 'leaving') && !n.defeated).map((n) => n.countryName);
   return (
-    <section aria-labelledby="players-title" className={`${POPOVER} flex max-h-full w-[min(352px,calc(100vw-1.5rem))] flex-col overflow-y-auto [scrollbar-width:thin]`}>
+    <section aria-labelledby="players-title" className={`${POPOVER} hud-enter flex max-h-full w-[min(352px,calc(100vw-1.5rem))] flex-col overflow-y-auto [scrollbar-width:thin]`}>
       <header className="flex h-12 shrink-0 items-center justify-between pl-4 pr-1.5">
         <h2 id="players-title" className="hud-title text-[30px]">
           Players

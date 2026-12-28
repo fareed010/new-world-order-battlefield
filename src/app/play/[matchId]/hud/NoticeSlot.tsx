@@ -65,7 +65,7 @@ export default function NoticeSlot({
       {top?.kind === 'help' && trouble && ride ? (
         <TroubleCall trouble={trouble} pad={ride.pad} views={ctrl.views} touch={touch} onDone={onDone} />
       ) : top?.text ? (
-        <HudNote tone={top.bad ? 'err' : top.kind === 'answer' ? 'warn' : top.kind === 'aim' || (top.kind === 'lesson' && !(touch && ride)) ? 'main' : 'dim'} className="w-fit max-w-full">
+        <HudNote tone={top.bad ? 'err' : top.kind === 'answer' ? 'warn' : top.kind === 'aim' || (top.kind === 'lesson' && !(touch && ride)) ? 'main' : 'dim'} className="hud-enter w-fit max-w-full">
           <span role="status" className={top.live ? 'sr-only' : ''}>
             {top.live ?? top.text}
           </span>
