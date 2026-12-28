@@ -4,9 +4,10 @@
  * shown on the compass gets him there without ever being held up.
  */
 import assert from 'node:assert/strict';
-import { SUBTILES_PER_TILE as S, Simulation, Terrain, type LocalCommand } from '@/engine';
+import { Pathfinder, SUBTILES_PER_TILE as S, Simulation, Terrain, isTerrainPassable, type LocalCommand } from '@/engine';
 import { TICK_RATE_HZ, type GameCommand } from '@/shared/types';
-import { DriveWay } from '../driveWay';
+import { DriveWay, TILES_A_TICK } from '../driveWay';
+import { WaySearch } from '../waySearch';
 import { Pilot, type PilotEyes } from '../pilot';
 
 const DELAY = 2;
@@ -75,7 +76,7 @@ for (const [how, held] of [['holding W', () => true], ['pressing W in short push
 {
   const r = start();
   const way = new DriveWay(r.sim, () => true);
-  const first = way.next(r.unit, r.at(), r.hq, r.sim.tick);
+  const first = way.next(r.unit, r.at(), r.hq, r.sim.tick, true);
   assert(first && Math.abs(yaw(r.at(), first) - yaw(r.at(), r.hq)) > 0.35, 'the first heading leads straight into the brook');
   const from = Math.hypot(r.hq.x - r.at().x, r.hq.y - r.at().y);
   let held = 0;
@@ -99,9 +100,46 @@ for (const [how, held] of [['holding W', () => true], ['pressing W in short push
   // A building the player cannot know of does not bend the way: that would show it.
   const r = start();
   const seen = new DriveWay(r.sim, () => true);
-  const straight = seen.next(r.unit, r.at(), r.hq, 1)!;
+  const straight = seen.next(r.unit, r.at(), r.hq, 1, true)!;
   const { width, structureGrid } = r.sim.state;
   for (let y = 40; y < 62; y++) for (let x = 18; x < 40; x++) if (Math.hypot(x - straight.x, y - straight.y) < 3) structureGrid[y * width + x] = 9999;
-  assert.deepEqual(new DriveWay(r.sim, () => false).next(r.unit, r.at(), r.hq, 1), straight, 'the way goes round a building hidden by the fog');
-  assert.notDeepEqual(new DriveWay(r.sim, () => true).next(r.unit, r.at(), r.hq, 1), straight, 'the way goes through a building');
+  assert.deepEqual(new DriveWay(r.sim, () => false).next(r.unit, r.at(), r.hq, 1, true), straight, 'the way goes round a building hidden by the fog');
+  assert.notDeepEqual(new DriveWay(r.sim, () => true).next(r.unit, r.at(), r.hq, 1, true), straight, 'the way goes through a building');
+}
+{
+  // Searched a part at a time, it is the way the engine's own search finds, also to where nobody can stand or get to.
+  const { width, height, tiles, structureGrid } = start().sim.state;
+  const open = Uint8Array.from(tiles, (t, i) => (isTerrainPassable(t) && structureGrid[i] === 0 ? 1 : 0));
+  const land = [...open.keys()].filter((i) => open[i]);
+  const whole = new Pathfinder(width, height);
+  let cutOff = 0;
+  for (let i = 0; i < 300; i++) {
+    const [from, to] = [land[(i * 7919) % land.length], (i * 104729) % (width * height)];
+    const search = new WaySearch(width, height, from, to, open);
+    while (!search.go(500));
+    assert.deepEqual(search.way, whole.findPath(from, to, (t) => open[t] === 1, width * height), `the way from ${from} to ${to} is another`);
+    if (!search.reached) cutOff++;
+  }
+  assert(cutOff > 20, `only ${cutOff} places cannot be reached, so this proves little`);
+}
+{
+  // A place nobody can get to is searched for once, a few tiles of the map a tick, until the unit is somewhere else.
+  const r = start();
+  const { width, height, tiles } = r.sim.state;
+  const island = { x: Math.floor(r.hq.x), y: Math.floor(r.hq.y) };
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (Math.max(Math.abs(x - island.x), Math.abs(y - island.y)) === 14) tiles[y * width + x] = Terrain.Water;
+  let most = 0;
+  const go = WaySearch.prototype.go;
+  const seen = new Set<WaySearch>();
+  WaySearch.prototype.go = function (n) {
+    seen.add(this);
+    most = Math.max(most, n);
+    return go.call(this, n);
+  };
+  const way = new DriveWay(r.sim, () => true);
+  const at = r.at();
+  for (let t = 1; t <= 500; t++) way.next(r.unit, at, r.hq, t);
+  assert.equal(seen.size, 1, `the way to a place that cannot be reached was searched for ${seen.size} times in 25 s`);
+  assert.equal(most, TILES_A_TICK, 'a tick searched more than its share');
+  WaySearch.prototype.go = go;
 }

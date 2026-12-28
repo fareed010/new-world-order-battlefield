@@ -569,7 +569,7 @@ export class ViewControl {
     const foe = this.nearestFoe(x, z);
     const place = foe || was ? null : this.firstLook(unit);
     // Not across the brook, but along the way that leads over it.
-    const up = foe ?? (place && (this.wayTo(unit, place) ?? place));
+    const up = foe ?? (place && (this.wayTo(unit, place, true) ?? place));
     this.pilot.lookYaw = openLook(this.host.sim.state, x, z, up ? Math.atan2(up.y - z, up.x - x) : this.pilot.lookYaw, up ? Math.hypot(up.x - x, up.y - z) : Infinity);
     this.pilot.lookOut();
     this.ridden.add(unit.id);
@@ -582,9 +582,9 @@ export class ViewControl {
   }
 
   /** The next point of the way to a place for a ground unit, where that is not simply straight ahead. */
-  private wayTo(unit: Entity, to: { x: number; y: number }): { x: number; y: number } | null {
+  private wayTo(unit: Entity, to: { x: number; y: number }, whole = false): { x: number; y: number } | null {
     const at = { x: unit.x / SUBTILES_PER_TILE, y: unit.y / SUBTILES_PER_TILE };
-    const by = this.driveWay.next(unit, at, to, this.host.sim.tick);
+    const by = this.driveWay.next(unit, at, to, this.host.sim.tick, whole);
     if (!by) return null;
     const off = turnBetween(Math.atan2(to.y - at.y, to.x - at.x), Math.atan2(by.y - at.y, by.x - at.x));
     return Math.abs(off) >= WAY_OFF ? by : null;

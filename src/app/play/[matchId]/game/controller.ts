@@ -3641,7 +3641,7 @@ export class GameController {
     let room: boolean | null = null;
     if (id) {
       const vis = this.sim.getVisibility(this.localNationId);
-      room = refinerySpot(this.sim, this.localNationId, id, (u) => isEntityVisibleTo(this.sim, vis, this.localNationId, u), this.refineryOpts(fresh)) !== null;
+      room = refinerySpot(this.sim, this.localNationId, id, (u) => isEntityVisibleTo(this.sim, vis, this.localNationId, u), { ...this.refineryOpts(fresh), any: true }) !== null;
     }
     this.refineryRoomCache = { tick, room };
     return room;

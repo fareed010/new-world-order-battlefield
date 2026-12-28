@@ -16,6 +16,15 @@ function fail(msg: string): never {
   process.exit(1);
 }
 
+/** The quick question whether there is room at all has the answer of the full search. */
+function checkAny(sim: Simulation, seed: number): void {
+  for (const opts of [{}, { freshFrom: 12 }]) {
+    const [best, any] = [refinerySpot(sim, 'a', 'refinery', undefined, opts), refinerySpot(sim, 'a', 'refinery', undefined, { ...opts, any: true })];
+    if (!best !== !any) fail(`seed ${seed}: is there room for a refinery: ${!!any}, but the full search says ${!!best}`);
+    if (any && !sim.canPlaceStructure('a', 'refinery', any)) fail(`seed ${seed}: the first refinery spot ${JSON.stringify(any)} is not valid`);
+  }
+}
+
 export function checkPlacementHint(): void {
   const trips: string[] = [];
   let expansions = 0;
@@ -58,6 +67,7 @@ export function checkPlacementHint(): void {
     const spot = refinerySpot(sim, 'a', 'refinery');
     if (sim.stateHashParts().join('.') !== before) fail(`seed ${seed}: refinerySpot changed the simulation state`);
     if (!spot) fail(`seed ${seed}: no refinery spot suggested`);
+    checkAny(sim, seed);
     if (!sim.canPlaceStructure('a', 'refinery', spot)) fail(`seed ${seed}: the suggested spot ${JSON.stringify(spot)} is not valid`);
     // Polish loop 52: a short purse is not "no room". At 0 credits (or 1 short) the hint gives the
     // same spot; it returned null and Field orders told a broke player to buy an MCV.
@@ -177,6 +187,7 @@ export function checkPlacementHint(): void {
     if (!dry.length) fail(`seed ${seed}: setup: no tile beside the refinery for the dry field`);
     if (!refinerySpot(sim, 'a', 'refinery')) fail(`seed ${seed}: setup: no plain refinery spot by the dry field`);
     const byDry = refinerySpot(sim, 'a', 'refinery', undefined, { freshFrom: 12 });
+    checkAny(sim, seed);
     if (byDry) fail(`seed ${seed}: the expand refinery spot ${JSON.stringify(byDry)} is by the field already mined`);
     // Playtest 11: a spare MCV by the dry field only gets the open-ground fallback, and says so
     // (fresh: false); the notice read 'by fresh ore'.

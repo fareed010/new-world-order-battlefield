@@ -148,6 +148,8 @@ export interface RefinerySpotOpts {
    * a spot still far out toward it comes back `contested` (an expansion there died at once, twice).
    */
   enemy?: TilePos | null;
+  /** Only whether there is a spot at all: the first one found will do. */
+  any?: boolean;
 }
 
 /** Tiles toward the enemy past the yard at which a refinery spot counts as contested. */
@@ -187,7 +189,7 @@ export function refinerySpot(
     const contested = !!lane && lane(spot.x + (def.footprint.w >> 1), spot.y + (def.footprint.h >> 1)) >= CONTESTED_LANE_TILES;
     return { x: spot.x, y: spot.y, contested };
   };
-  const atYard = refinerySpotAround(sim, playerId, typeId, def.footprint, y0.x, y0.y, unitBlocks, skip, lane);
+  const atYard = refinerySpotAround(sim, playerId, typeId, def.footprint, y0.x, y0.y, !!opts.any, unitBlocks, skip, lane);
   if (atYard) return done(atYard);
   // Playtest 9 re-run: once the ore by the yard ran out, the Field orders "Expand: build a second
   // Refinery near fresh ore" BUILD found no spot (no ore within reach of the yard) and armed a ghost
@@ -203,7 +205,7 @@ export function refinerySpot(
   }
   anchors.sort((a, b) => a.d - b.d || a.y - b.y || a.x - b.x);
   for (const a of anchors.slice(0, REFINERY_FALLBACK_ANCHORS)) {
-    const spot = refinerySpotAround(sim, playerId, typeId, def.footprint, a.x, a.y, unitBlocks, skip, lane);
+    const spot = refinerySpotAround(sim, playerId, typeId, def.footprint, a.x, a.y, !!opts.any, unitBlocks, skip, lane);
     if (spot) return done(spot);
   }
   return null;
@@ -212,7 +214,7 @@ export function refinerySpot(
 /** Other structures refinerySpot tries (nearest ore first) when the yard has no ore within reach. */
 const REFINERY_FALLBACK_ANCHORS = 6;
 
-/** refinerySpot's search around one structure centred on (yx, yy). */
+/** refinerySpot's search around one structure centred on (yx, yy); `any` = the first that will do. */
 function refinerySpotAround(
   sim: Simulation,
   playerId: PlayerId,
@@ -220,6 +222,7 @@ function refinerySpotAround(
   footprint: { w: number; h: number },
   yx: number,
   yy: number,
+  any: boolean,
   unitBlocks?: (unit: Readonly<Entity>) => boolean,
   skip?: Uint8Array | null,
   lane?: ((tx: number, ty: number) => number) | null,
@@ -265,7 +268,7 @@ function refinerySpotAround(
     // A tile toward the enemy costs as much as one more step of harvester trip.
     const key = (trip ? trip.steps : 99) * 2 + (clear(c.x, c.y) ? 0 : 1) + (lane ? 2 * lane(c.x + (w >> 1), c.y + (h >> 1)) : 0);
     if ((trip || !skip) && (!best || key < best.key)) best = { x: c.x, y: c.y, key };
-    if (++seen >= REFINERY_SPOT_CANDIDATES) break;
+    if ((any && best) || ++seen >= REFINERY_SPOT_CANDIDATES) break;
   }
   return best ? { x: best.x, y: best.y } : null;
 }
