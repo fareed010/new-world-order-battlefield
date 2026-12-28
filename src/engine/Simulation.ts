@@ -64,8 +64,9 @@ import {
   type ResolvedStructure,
   type ResolvedUnit,
 } from '@/config/countries';
-import { BASE_UNITS, SUBTILES_PER_TILE, incomingOf, vsPct, type DamageClass, type Incoming } from '@/config/units';
-import { farthestAimed, farthestReach, plainReach, reachTo } from '@/config/reach';
+import { DRONE_RULES } from '@/config/arsenal';
+import { BASE_UNITS, SUBTILES_PER_TILE, incomingOf, vsPct, type DamageClass, type Incoming, type Launch } from '@/config/units';
+import { farthestAimed, farthestReach, mayHit, plainReach, reachTo } from '@/config/reach';
 import { BASE_STRUCTURES, MAP_TECH_BUILDINGS, type StructureDefinition } from '@/config/structures';
 import { COMMAND_TYPES, DIPLOMACY_MODES, RELAY_COMMAND_TYPES, RELAY_SEAT_ID, STATE_HASH_INTERVAL_TICKS } from '@/shared/types';
 import {
@@ -175,6 +176,7 @@ import { enrichHomeOre, generateMap, loadMapDefinition } from './map';
 import { assignSpawns, getMapDefinition, isMapId, RANDOM_MAP_ID, startsOf } from '@/config/maps';
 import { HASH_SEED, clampInt, finalizeHash, hashInt, hashString, isqrt } from './math';
 import { Nearby } from './nearby';
+import { Drones, forecast, hashFlight, hashLaunches, type Circle, type Forecast, type HitSide } from './drones';
 import { meetHit } from './protection';
 import { Pathfinder, computeComponents } from './pathfinding';
 import { AIM_ONE, activeAbility, mendsAlone, sideHit, aimMiss, coverBetween, coverOf, drivePose, driveSpeed, facingOfHeading, fliesOver, handWeapon, hullsInWay, keepOff, turnHeading, headingCos, headingOf, headingSin, rangedPct, stepDrive, TRIG_ONE, type Cover, type DriveAim } from './drive';
@@ -363,6 +365,8 @@ export class Simulation {
   private readonly harvestInterval: number;
   /** Only with MatchConfig.spacing. */
   private readonly spacing: Spacing | null = null;
+  /** Null without MatchConfig.drones. */
+  private readonly drones: Drones | null = null;
   /** MatchConfig.bigFights. */
   private readonly big: boolean;
   /** MatchConfig.finalRules. */
@@ -503,6 +507,24 @@ export class Simulation {
         crisis.id,
         config.matchSeed,
       );
+    }
+
+    if (config.drones === true) {
+      this.drones = new Drones({
+        state: this.st,
+        entity: (id) => this.byId.get(id),
+        unitDef: (e) => this.getUnitDef(e),
+        structureDef: (e) => this.getStructureDef(e),
+        isHostile: (a, b) => this.isHostile(a, b),
+        sees: (nation, e) => this.seenBy(nation, e),
+        isTarget: (e) => e.hp > 0 && e.transportId === null && !this.isTechStructure(e),
+        inSmoke: (e) => this.inSmoke(e),
+        isFlown: (e) => this.isFlown(e),
+        hasPower: (nation) => this.playersById.get(nation)?.lowPower === false,
+        defeated: (nation) => this.playersById.get(nation)?.defeated !== false,
+        strike: (drone, t, side) => this.strikeWithDrone(drone, t, side),
+        giveBack: (team, seatIndex) => this.giveBack(team, seatIndex),
+      });
     }
 
     const sorted = [...config.players].sort((a, b) => a.slot - b.slot || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -1238,7 +1260,7 @@ export class Simulation {
       if (e.kind === 'unit') {
         e.hp = 0;
         // Counted as lost (SIM_VERSION 50), passengers too (removeDead skips units already at 0 hp).
-        p.unitsLost++;
+        if (!e.flight) p.unitsLost++;
         continue;
       }
       e.repairing = false;
@@ -1567,6 +1589,7 @@ export class Simulation {
     this.updateUnits();
     this.spacing?.update(st.entities);
     this.updateDefences();
+    this.drones?.shoot();
     this.landShells();
     this.theatre?.update();
     this.updateZones();
@@ -1930,6 +1953,8 @@ export class Simulation {
         if (d.sinceTick !== undefined) h = hashInt(hashInt(h, 0x5349), d.sinceTick); // SIM_VERSION 95
         if (d.ranged !== undefined) h = hashInt(hashInt(hashInt(h, 0x524e), d.ranged), d.road ? 1 : 0); // SIM_VERSION 96
       }
+      if (e.flight) h = hashFlight(h, e.flight); // SIM_VERSION 114
+      if (e.launches) h = hashLaunches(h, e.launches);
       if (e.guard) h = hashInt(hashInt(hashInt(h, 0x4744), e.guard.left), e.guard.fullAt); // only once hit
       if (e.rangedBefore !== undefined) h = hashInt(hashInt(h, 0x5242), e.rangedBefore); // SIM_VERSION 96
       // SIM_VERSION 102; only in a theatre.
@@ -2123,6 +2148,7 @@ export class Simulation {
     const out: BuildableUnitInfo[] = [];
     for (const uid of p.techTree.unitIds) {
       const def = p.techTree.units[uid];
+      if (def.flight) continue; // only a team launches one
       const producer = this.pickProducer(p, def);
       const producerId = producer ? producer.id : null;
       let reason: string | undefined;
@@ -2130,6 +2156,7 @@ export class Simulation {
       if (p.defeated) reason = 'Defeated';
       else if (missing.length) reason = `Requires ${missing.map((m) => this.structureName(p, m)).join(', ')}`;
       else if (!producer) reason = this.theatre ? 'No base of yours builds it' : `Requires ${this.structureName(p, def.producedBy)}`;
+      else if (this.ownable(p, def) <= 0) reason = this.mostOwnedReason(p, def);
       else if (producer.productionQueue.length >= MAX_PRODUCTION_QUEUE) reason = 'Queue full';
       else if (this.funds(p, unitDuty(def)) < def.cost) reason = 'Insufficient funds';
       out.push(reason ? { def, available: false, producerId, reason } : { def, available: true, producerId });
@@ -2505,9 +2532,9 @@ export class Simulation {
   /**
    * The nation's live, unloaded units among `ids` (deduped, capped, sorted by id) that a seat
    * holding `roles` may command (unit duty, design (b)). A unit somebody drives takes no group orders:
-   * it is left out unless `allowDriven` says otherwise.
+   * it is left out unless `allowDriven` says otherwise, and so is a drone in the air unless `allowFlight`.
    */
-  private ownUnits(player: PlayerState, ids: unknown, roles: RoleMask, allowDriven?: (e: Entity) => boolean): Entity[] {
+  private ownUnits(player: PlayerState, ids: unknown, roles: RoleMask, allowDriven?: (e: Entity) => boolean, allowFlight = false): Entity[] {
     if (!Array.isArray(ids)) return [];
     const uniq: number[] = [];
     const seen = new Set<number>();
@@ -2523,7 +2550,7 @@ export class Simulation {
       const e = this.byId.get(id);
       // A STOP hold ends only where a unit actually gets a new order (cmdMove, cmdAttack, cmdLoad;
       // SIM_VERSION 29): a unit the command skips keeps holding, and its ATTACK-resume target (SIM_VERSION 65).
-      if (e && e.kind === 'unit' && e.ownerId === player.id && e.hp > 0 && e.transportId === null && this.mayCommandUnit(e, roles) && (!this.isDriven(e) || allowDriven?.(e))) out.push(e);
+      if (e && e.kind === 'unit' && e.ownerId === player.id && e.hp > 0 && e.transportId === null && this.mayCommandUnit(e, roles) && (!this.isDriven(e) || allowDriven?.(e)) && (!e.flight || (allowFlight && !e.flight.end))) out.push(e);
     }
     return out;
   }
@@ -2565,6 +2592,12 @@ export class Simulation {
   private releaseUnit(e: Entity): void {
     if (e.drive?.ranged) e.rangedBefore = e.drive.ranged;
     e.drive = null;
+    if (e.flight) {
+      // Let go, it flies on to what it was sent at.
+      e.flight.backTo = -1;
+      e.flight.want = null;
+      return;
+    }
     this.clearOrders(e);
     if (this.harvesterTypes.has(e.typeId)) {
       e.order = 'harvest';
@@ -2574,14 +2607,14 @@ export class Simulation {
 
   /** Puts the seat at the unit's controls (it leaves any other unit). Null when it may not drive it. */
   private takeControls(player: PlayerState, unitId: unknown, roles: RoleMask, seatIndex: number): NonNullable<Entity['drive']> | null {
-    const e = this.ownUnits(player, [unitId], roles, (u) => u.drive?.seatIndex === seatIndex)[0];
-    if (!e) return null;
+    const e = this.ownUnits(player, [unitId], roles, (u) => u.drive?.seatIndex === seatIndex, true)[0];
+    if (!e || this.drones?.isAway(e.id, seatIndex)) return null;
     if (e.drive) {
       e.drive.heardTick = this.st.tick;
       return e.drive;
     }
     for (const o of this.st.entities) if (o.drive?.seatIndex === seatIndex) this.releaseUnit(o);
-    this.clearOrders(e);
+    if (!e.flight) this.clearOrders(e);
     const ranged = this.st.tick - e.lastHitTick < FINAL_RULES.ranging.quietTicks ? (e.rangedBefore ?? 0) : 0;
     e.rangedBefore = undefined;
     e.drive = { seatIndex, throttle: 0, fracX: 0, fracY: 0, aim: null, heardTick: this.st.tick, stillTicks: 0, ...(this.big ? { sinceTick: this.st.tick } : {}), ...(this.final ? { ranged, road: false } : {}) };
@@ -2597,6 +2630,10 @@ export class Simulation {
     drive.throttle = throttle;
     if (heading === null) return;
     const e = this.byId.get(cmd.unitId)!;
+    if (e.flight) {
+      e.flight.want = heading;
+      return;
+    }
     e.heading = heading;
     e.facing = facingOfHeading(heading);
   }
@@ -2621,12 +2658,16 @@ export class Simulation {
     }
     if (!this.getUnitDef(e)?.weapon) return;
     const drive = this.takeControls(player, e.id, roles, seatIndex);
-    if (drive) drive.aim = to;
+    if (!drive) return;
+    if (e.flight) this.drones!.press(e);
+    else drive.aim = to;
   }
 
   private cmdReleaseUnit(cmd: ReleaseUnitCommand, seatIndex: number): void {
     const e = isInt(cmd.unitId) ? this.byId.get(cmd.unitId) : undefined;
-    if (e?.drive?.seatIndex === seatIndex) this.releaseUnit(e);
+    // He leaves his team while he flies its drone: he lets go of that.
+    const held = e && this.drones?.isAway(e.id, seatIndex) ? this.drones.ofTeam(e.id) : e;
+    if (held?.drive?.seatIndex === seatIndex) this.releaseUnit(held);
   }
 
   /** Starts the unit's ability (config abilityOf); refused, and the controls left alone, while it is not ready. */
@@ -2634,7 +2675,7 @@ export class Simulation {
     const e = isInt(cmd.unitId) ? this.byId.get(cmd.unitId) : undefined;
     const def = e && e.kind === 'unit' ? this.getUnitDef(e) : undefined;
     const { tick } = this.st;
-    if (!e || !def || (e.ability && tick < e.ability.readyTick)) return;
+    if (!e || !def || (e.ability && tick < e.ability.readyTick) || (def.flight && (e.flight?.committed || def.flight.boostSpeed === null))) return;
     if (!this.takeControls(player, e.id, roles, seatIndex)) return;
     const id = abilityOf(def);
     e.ability = { id, untilTick: tick + ABILITIES[id].durationTicks, readyTick: tick + ABILITIES[id].cooldownTicks };
@@ -2667,7 +2708,7 @@ export class Simulation {
     if (tick - Math.max(e.lastHitTick, e.lastFireTick) < road.quietTicks || e.layer === 'air') drive.road = false;
     else if (tick % road.everyTicks === 0) {
       const r = road.clearTiles * S;
-      drive.road = !this.st.entities.some((o) => o.hp > 0 && o.transportId === null && this.threatens(o, e.layer) && this.isHostile(e.ownerId, o.ownerId) && this.distSq(e, o) <= r * r && this.seenBy(e.ownerId, o));
+      drive.road = !this.st.entities.some((o) => o.hp > 0 && o.transportId === null && this.threatens(o, e) && this.isHostile(e.ownerId, o.ownerId) && this.distSq(e, o) <= r * r && this.seenBy(e.ownerId, o));
     }
   }
 
@@ -2700,7 +2741,8 @@ export class Simulation {
     if (moves && crushes(def)) this.runOver(e, pose.x - from.x, pose.y - from.y);
     const aim = drive.aim;
     if (!def.weapon || aim === null || braked || e.cooldown > 0) return;
-    const w = handWeapon(e, def.weapon, tick);
+    // A launch is no shot of his hand: it reaches no further.
+    const w: Weapon = def.weapon.sends ? def.weapon : handWeapon(e, def.weapon, tick);
     if (typeof aim === 'number') {
       const t = this.byId.get(aim);
       if (!t || t.hp <= 0) drive.aim = null;
@@ -2726,6 +2768,7 @@ export class Simulation {
       this.fire(e, t, w, true);
       return;
     }
+    if (w.sends) return;
     const reach = plainReach(w) * S + HALF;
     const far = dist > reach;
     const x = far ? e.x + Math.trunc((ux * reach) / AIM_ONE) : aim.x;
@@ -2775,7 +2818,7 @@ export class Simulation {
 
   /** A driven unit may hit t from where it stands: hostile, of a layer its weapon hits, in range and in sight. */
   private canShootNow(e: Entity, t: Entity, w: Weapon): boolean {
-    if (t.hp <= 0 || t.transportId !== null || !this.isHostile(e.ownerId, t.ownerId) || !w.targets.includes(t.layer) || this.isTechStructure(t)) return false;
+    if (t.hp <= 0 || t.transportId !== null || !this.isHostile(e.ownerId, t.ownerId) || !mayHit(w, t) || this.isTechStructure(t)) return false;
     const r = reachTo(w, t) * S + HALF;
     return this.distSq(e, t) <= r * r && this.seenBy(e.ownerId, t) && this.mayAim(e, t);
   }
@@ -3256,7 +3299,7 @@ export class Simulation {
     if (!this.mayKnowOf(player.id, target)) return;
     for (const u of this.ownUnits(player, cmd.unitIds, roles)) {
       const def = this.getUnitDef(u);
-      if (!def || !def.weapon || !def.weapon.targets.includes(target.layer)) continue;
+      if (!def || !def.weapon || !mayHit(def.weapon, target)) continue;
       if (!this.mayAim(u, target)) continue;
       // SIM_VERSION 61 (polish loop 52): a unit that can never reach the target (a tank told to attack
       // a ship offshore) keeps its order; it froze at the shore for good, deaf to anyone shooting it.
@@ -3264,6 +3307,7 @@ export class Simulation {
       u.holdPosition = false;
       u.resumeTargetId = null;
       u.guardTile = -1;
+      if (def.weapon.sends) u.launches = { targetId: target.id, sent: 0, waitingSince: -1 };
       u.order = 'attack';
       u.targetId = target.id;
       u.autoTarget = false;
@@ -3315,6 +3359,7 @@ export class Simulation {
       }
     }
     if (this.theatre) room = Math.min(room, this.unitRoom(player.id, udef.id));
+    room = Math.min(room, this.ownable(player, udef));
     const n = Math.max(0, Math.min(count, room));
     for (let k = 0; k < n; k++) {
       queue.splice(at + k, 0, udef.id);
@@ -3446,6 +3491,7 @@ export class Simulation {
 
   /** Whether this structure builds that unit. */
   private produces(p: PlayerState, e: Entity, unit: ResolvedUnit): boolean {
+    if (unit.flight) return false;
     const queue = p.techTree.structures[e.typeId]?.productionQueue;
     return this.theatre ? this.producedAt(p, e).includes(unit.id) : !!queue && queue === unit.producedBy;
   }
@@ -3900,6 +3946,19 @@ export class Simulation {
     return e;
   }
 
+  private freshUnit(p: PlayerState, def: ResolvedUnit, x: number, y: number): Entity {
+    const e = this.baseEntity(p, 'unit', def.id);
+    e.x = e.prevX = x;
+    e.y = e.prevY = y;
+    e.hp = e.maxHp = def.hp;
+    e.armor = def.armor;
+    e.sightTiles = def.sightTiles;
+    e.layer = def.armorClass === 'air' || def.category === 'aircraft' ? 'air' : 'ground';
+    e.naval = def.movement === 'naval';
+    e.category = def.category;
+    return e;
+  }
+
   private spawnUnitNear(p: PlayerState, def: ResolvedUnit, near: Pick<Entity, 'x' | 'y' | 'tileW' | 'tileH'>): Entity {
     const air = def.category === 'aircraft';
     const naval = def.movement === 'naval';
@@ -3917,15 +3976,7 @@ export class Simulation {
       x: clampInt(ntx + near.tileW, 0, this.st.width - 1),
       y: clampInt(nty + near.tileH, 0, this.st.height - 1),
     };
-    const e = this.baseEntity(p, 'unit', def.id);
-    e.x = e.prevX = tile.x * S + HALF;
-    e.y = e.prevY = tile.y * S + HALF;
-    e.hp = e.maxHp = def.hp;
-    e.armor = def.armor;
-    e.sightTiles = def.sightTiles;
-    e.layer = def.armorClass === 'air' || air ? 'air' : 'ground';
-    e.naval = naval;
-    e.category = def.category;
+    const e = this.freshUnit(p, def, tile.x * S + HALF, tile.y * S + HALF);
     if (this.harvesterTypes.has(def.id)) {
       e.order = 'harvest';
       e.harvestState = 'seek';
@@ -4405,13 +4456,14 @@ export class Simulation {
 
   private updateUnits(): void {
     const list = this.st.entities;
+    this.drones?.begin();
     this.near = this.nearby.build(list);
     this.pathBudget = PATH_SEARCHES_PER_TICK;
     this.pathTiles = PATH_TILES_PER_TICK;
     this.pathTurn = -1;
     if (this.big) {
       this.aimers.clear();
-      for (const e of list) if (e.kind === 'unit' && e.order === 'attack' && e.targetId !== null) this.aimers.set(e.targetId, (this.aimers.get(e.targetId) ?? 0) + 1);
+      for (const e of list) if (e.kind === 'unit' && e.order === 'attack' && e.targetId !== null && !e.flight) this.aimers.set(e.targetId, (this.aimers.get(e.targetId) ?? 0) + 1);
     }
     for (let i = 0; i < list.length; i++) {
       const e = list[i];
@@ -4431,6 +4483,10 @@ export class Simulation {
       const def = this.getUnitDef(e);
       if (!def) continue;
       if (e.cooldown > 0) e.cooldown--;
+      if (e.flight) {
+        if (def.flight) this.drones!.fly(e, { ...def, flight: def.flight });
+        continue;
+      }
       if (this.isDriven(e)) {
         this.tickDriven(e, def);
         continue;
@@ -4683,7 +4739,7 @@ export class Simulation {
   canEngage(unit: Readonly<Entity>, target: Readonly<Entity>): boolean {
     const def = this.getUnitDef(unit as Entity);
     const w = def?.weapon;
-    if (!w || !w.targets.includes(target.layer) || (def.naturalPrey === 'ships' && !target.naval)) return false;
+    if (!w || !mayHit(w, target) || (def.naturalPrey === 'ships' && !target.naval)) return false;
     const tiles = reachTo(w, target);
     const r = tiles * S + HALF;
     if (this.distSq(unit as Entity, target as Entity) <= r * r) return true;
@@ -4697,7 +4753,7 @@ export class Simulation {
    */
   private acquireTarget(e: Entity, def: ResolvedUnit, inReachOnly = false): Entity | null {
     const w = def.weapon;
-    if (!w) return null;
+    if (!w || w.sends) return null; // nothing is launched without an order
     // Holding position: only what it can shoot from where it stands.
     const looks = (tiles: number) => (inReachOnly ? tiles * S + HALF : Math.max(def.sightTiles, tiles) * S);
     const farthest = farthestReach(w);
@@ -4718,7 +4774,7 @@ export class Simulation {
     for (const t of this.near?.around(e.x, e.y, looks(farthest)) ?? this.st.entities) {
       // The distance first: it costs least and rules out nearly all of them.
       const d = this.distSq(e, t);
-      if (d > range || t.hp <= 0 || t.transportId !== null || !w.targets.includes(t.layer) || !this.isHostile(e.ownerId, t.ownerId) || this.isTechStructure(t)) continue;
+      if (d > range || t.hp <= 0 || t.transportId !== null || !mayHit(w, t) || !this.isHostile(e.ownerId, t.ownerId) || this.isTechStructure(t)) continue;
       // A defeated nation's inert husks are not worth an auto-target (an explicit ATTACK still works).
       if (this.playersById.get(t.ownerId)?.defeated || !this.mayAim(e, t)) continue;
       const tiles = reachTo(w, t);
@@ -4761,7 +4817,7 @@ export class Simulation {
     const crowd = Math.max(0, aiming - BIG_FIGHTS.shareFree) * BIG_FIGHTS.shareStep;
     const w = this.getUnitDef(e)?.weapon;
     const moving = t.drive && t.drive.throttle !== 0 && w && arcs(w) ? BIG_FIGHTS.movingStep : 0;
-    return isqrt(dSq) + crowd + moving + (this.inSmoke(t) ? BIG_FIGHTS.smokeStep : 0) + (this.threatens(t, e.layer) ? 0 : BIG_FIGHTS.unarmedStep);
+    return isqrt(dSq) + crowd + moving + (this.inSmoke(t) ? BIG_FIGHTS.smokeStep : 0) + (this.threatens(t, e) ? 0 : BIG_FIGHTS.unarmedStep);
   }
 
   private inSmoke(t: Entity): boolean {
@@ -4840,9 +4896,14 @@ export class Simulation {
         e.attackMove = false;
       }
     };
-    if (!w || !t || t.hp <= 0 || !this.isHostile(e.ownerId, t.ownerId) || !w.targets.includes(t.layer) || this.isTechStructure(t) || t.transportId !== null || !this.mayAim(e, t)) {
+    if (!w || !t || t.hp <= 0 || !this.isHostile(e.ownerId, t.ownerId) || !mayHit(w, t) || this.isTechStructure(t) || t.transportId !== null || !this.mayAim(e, t)) {
       drop();
       return;
+    }
+    if (w.sends) {
+      const wait = this.waitToLaunch(e, t, w, w.sends);
+      if (wait === 'over') drop();
+      if (wait) return;
     }
     // An auto target whose nation was defeated since it was acquired (abandoned, surrendered) is an
     // inert husk: let it go like acquireTarget would (SIM_VERSION 40). An explicit ATTACK still works.
@@ -4945,7 +5006,7 @@ export class Simulation {
 
   /** SIM_VERSION 93: a vehicle backs away from an armed enemy who came too close, its front to him (BIG_FIGHTS.standOffPct). */
   private standOff(e: Entity, def: ResolvedUnit, t: Entity, dSq: number, reach: number): void {
-    if (e.holdPosition || e.layer === 'air' || t.kind !== 'unit' || !this.threatens(t, e.layer)) return;
+    if (e.holdPosition || e.layer === 'air' || t.kind !== 'unit' || !this.threatens(t, e)) return;
     const least = Math.floor((reach * BIG_FIGHTS.standOffPct) / 100);
     if (dSq >= least * least || sideHit(e.heading, e.x - t.x, e.y - t.y) !== 'front') return;
     const pose = stepDrive(this.st, e, { x: e.x, y: e.y, heading: e.heading, fracX: 0, fracY: 0 }, def.speed, null, -1);
@@ -5053,12 +5114,12 @@ export class Simulation {
         return this.clearShot(e, t, w, p.x, p.y, e.id);
       };
       const valid = (t: Entity | undefined): t is Entity =>
-        !!t && t.kind === 'unit' && t.hp > 0 && t.transportId === null && this.isHostile(e.ownerId, t.ownerId) && w.targets.includes(t.layer) && inRange(t) && sees(t);
+        !!t && t.kind === 'unit' && t.hp > 0 && t.transportId === null && this.isHostile(e.ownerId, t.ownerId) && mayHit(w, t) && inRange(t) && sees(t);
       let t = e.targetId !== null ? this.byId.get(e.targetId) : undefined;
       const slot = (this.st.tick + e.id) % AUTO_ACQUIRE_INTERVAL_TICKS === 0;
       // SIM_VERSION 39: armed units in range come before unarmed ones (a harvester driving past no
       // longer shields the tanks shelling the defence). An unarmed target is re-checked on its slot.
-      const retarget = valid(t) && slot && !this.threatens(t, e.layer);
+      const retarget = valid(t) && slot && !this.threatens(t, e);
       if (!valid(t) || retarget) {
         // Lost its target (killed, left range): pick the next one at once, else scan on its slot.
         const hadTarget = e.targetId !== null;
@@ -5073,7 +5134,7 @@ export class Simulation {
             const o = list[k];
             if (!valid(o)) continue;
             const d = reachSq(o);
-            const armed = this.threatens(o, e.layer);
+            const armed = this.threatens(o, e);
             if (!t || (armed && !bestArmed) || (armed === bestArmed && d < bestD)) {
               t = o;
               bestD = d;
@@ -5096,6 +5157,10 @@ export class Simulation {
 
   /** `onlySeen` (a driven unit): the splash too spares what the shooter's nation does not see. */
   private fire(e: Entity, t: Entity, w: Weapon, onlySeen = false): void {
+    if (w.sends) {
+      this.launchDrones(e, t, w, w.sends);
+      return;
+    }
     if (this.big && t.drive && t.layer === 'ground' && arcs(w)) {
       this.lobShell(e, t, w, onlySeen);
       return;
@@ -5113,6 +5178,148 @@ export class Simulation {
     for (const o of this.st.entities) {
       if (o !== t && this.inSplash(e, o, w, c.x, c.y, layer) && (!onlySeen || this.seenBy(e.ownerId, o))) this.damage(o, this.warheadDamage(dmg, w, o), e);
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // FPV drones (MatchConfig.drones, ./drones)
+  // -------------------------------------------------------------------------
+
+  /**
+   * An ordered team between two launches: null = go on (walk into reach, or launch when loaded), 'stay' = wait where it is,
+   * 'over' = it has waited long enough. It never walks after a unit nobody sees: where that went is not for it to know.
+   */
+  private waitToLaunch(e: Entity, t: Entity, w: Weapon, sends: Launch): 'stay' | 'over' | null {
+    const order = (e.launches ??= { targetId: t.id, sent: 0, waitingSince: -1 });
+    const reach = reachTo(w, t) * S + HALF;
+    const inReach = this.distSq(e, t) <= reach * reach;
+    const sees = this.seenBy(e.ownerId, t);
+    const owner = this.playersById.get(e.ownerId)!;
+    const stuck = inReach ? !sees || this.funds(owner, unitDuty(this.getUnitDef(e)!)) < sends.cost : !sees && t.kind === 'unit';
+    if (!stuck) {
+      order.waitingSince = -1;
+      return null;
+    }
+    if (order.waitingSince < 0) order.waitingSince = this.st.tick;
+    if (inReach) this.clearPath(e);
+    return this.st.tick - order.waitingSince >= DRONE_RULES.waitTicks ? 'over' : 'stay';
+  }
+
+  /** One launch at t, if its nation sees t, can pay and has room in the air. By hand, the controls go with the first drone. */
+  private launchDrones(e: Entity, t: Entity, w: Weapon, sends: Launch): void {
+    const drones = this.drones;
+    const owner = this.playersById.get(e.ownerId);
+    const duty = unitDuty(this.getUnitDef(e)!);
+    const def = owner?.techTree.units[sends.unit];
+    if (!drones || !owner || !def?.flight || drones.ofTeam(e.id) || drones.aloft(owner.id) >= sends.aloft) return;
+    if (!this.seenBy(owner.id, t) || this.funds(owner, duty) < sends.cost) return;
+    this.charge(owner, duty, sends.cost);
+    this.startShot(e, w, t.id, null);
+    // A radio gives its place away.
+    if (def.flight.linkTicks !== null) this.revealShooter(e, t);
+    const { drive } = e;
+    for (let k = 0; k < sends.count; k++) {
+      const d = this.addEntity(this.freshUnit(owner, def, e.x, e.y));
+      drones.launch(d, e, t, def.flight);
+      if (k > 0 || !drive) continue;
+      d.flight!.backTo = drive.seatIndex;
+      d.drive = { ...drive, throttle: 0, aim: null, heardTick: this.st.tick, stillTicks: 0 };
+      e.drive = null;
+    }
+    if (!e.launches || e.order !== 'attack') return;
+    e.launches.sent++;
+    if (e.launches.sent >= sends.most) this.endOrder(e);
+  }
+
+  /** The nation loses no unit when it goes off; its team gets the kill, and nobody can shoot back at where it came from. */
+  private strikeWithDrone(d: Entity, t: Entity, side: HitSide): boolean {
+    const def = this.getUnitDef(d)!;
+    const w = def.weapon!;
+    const plated = this.big && t.kind === 'unit' && t.layer === 'ground' && !t.naval && this.getUnitDef(t)?.armorClass !== 'none';
+    const plate = !plated ? 100 : side === 'rear' ? BIG_FIGHTS.rearDamagePct : side === 'flank' ? BIG_FIGHTS.flankDamagePct : BIG_FIGHTS.frontDamagePct;
+    const hit = applyPct(this.warheadDamage(w.damage, w, t), def.hunts?.[t.typeId] ?? 100);
+    d.lastFireTick = this.st.tick;
+    d.lastFireTargetId = t.id;
+    const stopped = this.damage(t, applyPct(hit, plate), null, d.ownerId, false, 'drone');
+    if (stopped) d.lastShotStopped = true;
+    const team = this.byId.get(d.flight!.teamId);
+    if (t.hp <= 0 && team && team.hp > 0) this.creditKill(team);
+    return stopped;
+  }
+
+  /** isDriven for a drone, which has no brake: a pilot who has been silent for long has let go. */
+  private isFlown(d: Entity): boolean {
+    if (d.drive && this.st.tick - d.drive.heardTick >= DRIVE_ABANDON_TICKS) this.releaseUnit(d);
+    return this.isDriven(d);
+  }
+
+  private giveBack(team: Entity, seatIndex: number): void {
+    const seat = this.st.seats[seatIndex];
+    const nation = this.st.players[seat.nationIndex];
+    if (seat.active && nation.id === team.ownerId && !nation.defeated) this.takeControls(nation, team.id, seat.roles, seatIndex);
+  }
+
+  /** The nation of its target sees a drone that is about to arrive, and the ground just under it. */
+  private lightDrone(d: Entity, tileX: number, tileY: number): void {
+    const target = d.targetId === null ? undefined : this.byId.get(d.targetId);
+    if (!target) return;
+    this.light(this.st.players.filter((p) => this.sharesVision(target.ownerId, p.id)).map((p) => this.visibility.get(p.id)!), tileX, tileY, 1);
+  }
+
+  /** UnitDefinition.mostOwned: how many more of these p may order; those alive and those ordered count. */
+  private ownable(p: PlayerState, unit: ResolvedUnit): number {
+    const limit = this.unitLimit(p.id, unit.id);
+    return limit ? Math.max(0, limit.most - limit.have) : MAX_PRODUCTION_QUEUE;
+  }
+
+  /** How many of this type the nation has or has ordered, and how many it may have now; null = as many as it likes. */
+  unitLimit(playerId: PlayerId, unitTypeId: UnitTypeId): { have: number; most: number } | null {
+    const p = this.playersById.get(playerId);
+    const limit = p && hasOwn(p.techTree.units, unitTypeId) ? p.techTree.units[unitTypeId].mostOwned : undefined;
+    if (!p || !limit) return null;
+    let have = 0;
+    for (const e of this.st.entities) {
+      if (e.ownerId !== p.id || e.hp <= 0) continue;
+      if (e.kind === 'unit') have += e.typeId === unitTypeId ? 1 : 0;
+      else for (const id of e.productionQueue) if (id === unitTypeId) have++;
+    }
+    return { have, most: limit.with && this.hasCompletedStructure(p, limit.with.structure) ? limit.with.most : limit.most };
+  }
+
+  private mostOwnedReason(p: PlayerState, unit: ResolvedUnit): string {
+    const { most } = this.unitLimit(p.id, unit.id)!;
+    const more = unit.mostOwned!.with;
+    return more && most < more.most ? `${most} at most without ${this.structureName(p, more.structure)}` : `${most} at most`;
+  }
+
+  /**
+   * The jammers this nation knows of: units it sees, buildings it has seen. One out of sight counts as working: what has become of it
+   * is not known. A drone is jammed up to half a tile further out than `tiles`, as every weapon reaches.
+   */
+  knownJammers(nationId: PlayerId): Circle[] {
+    const { drones } = this;
+    if (!drones) return [];
+    const out: Circle[] = [];
+    for (const e of this.st.entities) {
+      const circle = e.hp > 0 && e.transportId === null && e.ownerId !== NEUTRAL_OWNER_ID && this.isHostile(nationId, e.ownerId) ? drones.circleOf(e) : null;
+      if (!circle) continue;
+      const sees = this.canSee(nationId, e);
+      if (sees ? e.complete : e.kind === 'structure' && this.mayKnowOf(nationId, e)) out.push(circle);
+    }
+    return out;
+  }
+
+  /**
+   * How a drone of this team would fare against this target, from what the team's nation knows (./drones, forecast): nothing else may go
+   * into it, or the cursor would give hidden jammers away. Null = no such team, or no target its nation sees.
+   */
+  droneForecast(teamId: EntityId, targetId: EntityId): Forecast | null {
+    const team = this.byId.get(teamId);
+    const t = this.byId.get(targetId);
+    const w = team && this.getUnitDef(team)?.weapon;
+    const drone = w?.sends && this.playersById.get(team!.ownerId)?.techTree.units[w.sends.unit];
+    if (!team || !t || !w || !drone || !drone.flight || t.hp <= 0 || t.transportId !== null) return null;
+    if (!mayHit(w, t) || !this.isHostile(team.ownerId, t.ownerId) || this.isTechStructure(t) || !this.canSee(team.ownerId, t)) return null;
+    return forecast(this.st, team, t, w, { speed: drone.speed, flight: drone.flight }, this.knownJammers(team.ownerId));
   }
 
   /** SIM_VERSION 93: a heavy shell at a driven unit takes its time. SIM_VERSION 95: it is aimed ahead on the unit's course. */
@@ -5260,6 +5467,10 @@ export class Simulation {
     if (dmg <= 0 || this.isTechStructure(t)) return false; // tech buildings can only change hands, never fall
     // Defence in depth: another nation's damage never lands on a non-hostile (allied) target.
     if (byPlayer !== null && byPlayer !== t.ownerId && !this.isHostile(byPlayer, t.ownerId)) return false;
+    if (t.flight) {
+      this.drones!.hurt(t, applyPct(dmg, 100 - t.armor), source?.id);
+      return false;
+    }
     const wasAlive = t.hp > 0;
     const force = this.final && source && t.kind === 'structure' ? applyPct(dmg, siegePct(this.st.tick)) : dmg;
     const through = ignoreArmor ? force : applyPct(force, 100 - t.armor);
@@ -5272,7 +5483,7 @@ export class Simulation {
       // an armed unit whose weapon cannot hit the attacker: a tank under a helicopter; SIM_VERSION 23).
       const answered = !!source && t.kind === 'unit' && this.retaliate(t, source);
       // A driven unit answers only when its driver does, so its neighbours do it.
-      if (source && t.kind === 'unit' && (answered || t.drive || !this.canEngage(t, source))) {
+      if (source && t.kind === 'unit' && (answered || t.drive || !!this.getUnitDef(t)?.weapon?.sends || !this.canEngage(t, source))) {
         const rr = RETALIATE_GROUP_TILES * S;
         for (const o of this.st.entities) {
           if (o === t || o.kind !== 'unit' || o.ownerId !== t.ownerId || o.hp <= 0) continue;
@@ -5337,7 +5548,7 @@ export class Simulation {
     if (!this.isHostile(u.ownerId, src.ownerId)) return false;
     const def = this.getUnitDef(u);
     const w = def?.weapon;
-    if (!def || !w) return false;
+    if (!def || !w || w.sends) return false;
     if (u.order === 'attack') {
       // SIM_VERSION 57: already answering this attacker, and it fired again: refresh the window so
       // the leash does not drop the chase halfway to an attacker that outranges its sight.
@@ -5350,7 +5561,7 @@ export class Simulation {
         // SIM_VERSION 64: an explicit ATTACK on a target that cannot shoot back (a building, a
         // harvester) answers an armed attacker first, then goes back to it (drop). An ordered target
         // that is itself armed keeps the focus fire.
-        if (!cur || cur.hp <= 0 || this.threatens(cur, u.layer) || !this.canEngage(u, src)) return false;
+        if (!cur || cur.hp <= 0 || this.threatens(cur, u) || !this.canEngage(u, src)) return false;
         if (u.holdPosition) {
           const r = reachTo(w, src) * S + HALF;
           if (this.distSq(u, src) > r * r) return false;
@@ -5366,7 +5577,7 @@ export class Simulation {
         const r = reachTo(w, cur) * S + HALF;
         // Busy shooting something it can hit, and that can hit back. SIM_VERSION 39: an auto target
         // that is no threat (a power plant, a harvester) is dropped for the armed attacker.
-        if (this.distSq(u, cur) <= r * r && this.threatens(cur, u.layer)) return false;
+        if (this.distSq(u, cur) <= r * r && this.threatens(cur, u)) return false;
       }
     } else if (u.order !== 'idle' && !(u.order === 'move' && u.attackMove)) {
       // SIM_VERSION 45: a unit on an attack-move leg answers too (an attacker that outranges its
@@ -5397,10 +5608,10 @@ export class Simulation {
     return true;
   }
 
-  /** Does t carry a weapon that can hit the given layer (an armed unit or an armed defence)? */
-  private threatens(t: Entity, layer: Entity['layer']): boolean {
+  /** Does t carry a weapon that can hit `by` (an armed unit or an armed defence)? */
+  private threatens(t: Entity, by: Pick<Entity, 'layer' | 'flight'>): boolean {
     const w = t.kind === 'unit' ? this.getUnitDef(t)?.weapon : this.getStructureDef(t)?.weapon;
-    return !!w && w.targets.includes(layer);
+    return !!w && mayHit(w, by);
   }
 
   /** Count a kill and promote: max hp (and current hp by the same amount) follow the new rank. */
@@ -6227,7 +6438,7 @@ export class Simulation {
       for (const e of st.entities) {
         if (e.ownerId === p.id && e.kind === 'unit' && e.hp > 0) {
           e.hp = 0;
-          p.unitsLost++;
+          if (!e.flight) p.unitsLost++;
         }
       }
     }
@@ -6289,7 +6500,9 @@ export class Simulation {
   isKeyEntity(e: Readonly<Entity>): boolean {
     if (e.kind === 'structure') return !this.isTechStructure(e);
     if (e.typeId === MCV_UNIT_ID) return true;
-    return !!this.getUnitDef(e as Entity)?.weapon;
+    // A drone and its team take no ground: a beaten nation does not live on in them.
+    const def = this.getUnitDef(e as Entity);
+    return !!def?.weapon && !def.weapon.sends && !def.flight;
   }
 
   /** The lowest-index nation in `mask`, or null for an empty mask (a draw). */
@@ -6353,9 +6566,10 @@ export class Simulation {
       const cy = Math.floor(c.y / S);
       // A driver sees a tile further than his own aim carries.
       const gun = e.drive ? this.getUnitDef(e)?.weapon : null;
-      const driven = e.drive ? Math.max(e.sightTiles + DRIVEN_BONUS.sightTiles, (gun ? farthestAimed(gun) : 0) + 1) : e.sightTiles;
+      const driven = e.drive && !e.flight ? Math.max(e.sightTiles + DRIVEN_BONUS.sightTiles, (gun ? farthestAimed(gun) : 0) + 1) : e.sightTiles;
       const r = driven + (e.kind === 'structure' ? Math.floor(Math.max(e.tileW, e.tileH) / 2) : 0);
       this.light(targets, cx, cy, r);
+      if (e.flight?.lit && !e.flight.end) this.lightDrone(e, cx, cy);
     }
     for (const p of st.players) {
       let known = this.sighted.get(p.id);

@@ -38,6 +38,9 @@ export const MODELS: Readonly<Record<string, ByArmy>> = {
   volna_battery: alike(tornadoS),
   zagros_battery: alike(fajr5),
   air_guard: airGuard,
+  // MatchConfig.drones, off in every battle so far. Both stand in: a soldier, and a small aircraft.
+  drone_team: rifleman,
+  fpv_drone: alike({ ...talonVtol, scale: talonVtol.scale / 3 }),
   attack_helicopter: { usa: apache, united_kingdom: wildcat, russia: ka52, china: z10, iran: toufan },
   talon_vtol: alike(talonVtol),
   raijin_walker: alike(raijinWalker),

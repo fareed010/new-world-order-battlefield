@@ -5,7 +5,7 @@
 
 import type { StructureTypeId, UnitTypeId } from '@/shared/types';
 import type { BatteryId, FlightKind } from './theatre/types';
-import type { DamageClass, ProductionStructureId, WeaponDefinition } from './units';
+import type { DamageClass, DroneGun, ProductionStructureId, WeaponDefinition } from './units';
 import { ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT, type RoleMask } from '@/shared/roles';
 
 export type StructureRole = 'construction' | 'power' | 'production' | 'refinery' | 'support' | 'superweapon' | 'tech' | 'defense';
@@ -66,6 +66,9 @@ export interface StructureDefinition {
    * the footprint centre. Defences fire at half rate on low power and are not build-zone anchors.
    */
   weapon?: WeaponDefinition;
+  /** MatchConfig.drones only: as of a unit (./arsenal/drones). A jammer needs power, like the radar. */
+  droneGun?: DroneGun;
+  jamsTiles?: number;
   /**
    * Class incoming warheads are scaled against (config WARHEAD_VS). Absent = 'structure'.
    * Hardened defences use 'heavy' (shrugs off rifles and shells, weak to anti-tank rockets).

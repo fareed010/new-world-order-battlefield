@@ -431,7 +431,8 @@ function checkSkill(): void {
   const trigger = (u: Entity, who = 'n-0') => f.step([who, { type: 'USE_ABILITY', unitId: u.id }]);
   const seen = new Set<string>();
   for (const p of sim.state.players) for (const def of Object.values(p.techTree.units)) seen.add(abilityOf(def));
-  ok(seen.size === Object.keys(ABILITIES).length, `abilities in use: ${[...seen].join()}`);
+  ok(seen.size === Object.keys(ABILITIES).length - 1 && !seen.has('boost'), // of drones: drones.ts
+    `abilities in use: ${[...seen].join()}`);
 
   // Faster on foot and on wheels, as predicted tick by tick; over in time; not again before it is ready.
   for (const typeId of ['rifleman', 'recon_buggy']) {

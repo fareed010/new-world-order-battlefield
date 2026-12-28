@@ -66,7 +66,7 @@ import {
 import { AIR_GUARD } from '@/config/arsenal';
 import { LONG_GUNS } from '@/config/countries';
 import { arcs } from '@/config/driving';
-import { plainReach, reachTo, reachToBuildings } from '@/config/reach';
+import { mayHit, plainReach, reachTo, reachToBuildings } from '@/config/reach';
 import { AIRLIFT } from '@/config/supportPowers';
 import type { UnitDefinition, WeaponDefinition } from '@/config/units';
 import { airliftRefusal, airliftUnit, landingSpot, onOwnLand } from '../airlift';
@@ -977,7 +977,7 @@ export class AIController {
       // Easy keeps to units a newcomer's turret and starting army can answer (SIM_VERSION 42).
       const combat = options.filter(
         (b) =>
-          b.def.weapon && b.def.id !== AIR_GUARD.id && spendable >= b.def.cost && (withinLimit(b.def.weapon) || (siegeLeft > 0 && isSiege(b.def.weapon))) && (heavyOk || b.def.armorClass !== 'heavy'),
+          b.def.weapon && !b.def.weapon.sends && b.def.id !== AIR_GUARD.id && spendable >= b.def.cost && (withinLimit(b.def.weapon) || (siegeLeft > 0 && isSiege(b.def.weapon))) && (heavyOk || b.def.armorClass !== 'heavy'),
       );
       if (!combat.length) continue;
       if (buyBest) {
@@ -1163,7 +1163,7 @@ export class AIController {
     return own.filter((e) => {
       if (e.kind !== 'unit' || e.typeId === MCV_UNIT_ID || e.naval || this.navy.isRider(e.id)) return false;
       const d = this.sim.getUnitDef(e);
-      return !!d?.weapon && !d.transportCapacity;
+      return !!d?.weapon && !d.weapon.sends && !e.flight && !d.transportCapacity;
     });
   }
 
@@ -1388,7 +1388,7 @@ export class AIController {
         // just outside the base walked home without firing back (a raider could kite the defenders).
         if (u.retaliateUntil > sim.tick) continue;
         const tw = t.kind === 'unit' ? sim.getUnitDef(t)?.weapon : undefined;
-        if (tw && tw.targets.includes(u.layer)) {
+        if (tw && mayHit(tw, u)) {
           const reach = reachTo(tw, u) * S + (S >> 1);
           if ((u.x - t.x) ** 2 + (u.y - t.y) ** 2 <= reach * reach) continue;
         }

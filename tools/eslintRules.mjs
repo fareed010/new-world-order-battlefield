@@ -77,6 +77,7 @@ const weaponTables = {
     schema: [],
     messages: {
       range: "{{name}} is not how far a weapon reaches at a given target. Use reachTo(weapon, target); without a target, plainReach, farthestReach, farthestAimed or reachToBuildings (src/config/reach.ts).",
+      layer: "The layer alone does not say what a weapon can hit: a drone flies in the air and only drone guns reach it. Use mayHit(weapon, target) (src/config/reach.ts).",
       percent: "A weapon may have percentages of its own (WeaponDefinition.vs). Use vsPct(weapon, armourClass) (src/config/units.ts).",
     },
   },
@@ -88,6 +89,10 @@ const weaponTables = {
     "ObjectPattern > Property"(node) {
       const name = node.key.name ?? node.key.value;
       if (RANGES.test(name)) context.report({ node, messageId: "range", data: { name } });
+    },
+    // targets.includes(x.layer)
+    CallExpression({ callee, arguments: [what], ...node }) {
+      if (callee.type === "MemberExpression" && callee.property.name === "includes" && callee.object.property?.name === "targets" && what?.type === "MemberExpression" && what.property.name === "layer") context.report({ loc: node.loc, messageId: "layer" });
     },
     ImportSpecifier(node) {
       if (node.imported.name === "WARHEAD_VS") context.report({ node, messageId: "percent" });

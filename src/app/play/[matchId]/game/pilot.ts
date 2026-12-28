@@ -6,7 +6,7 @@
  * over instead of jumping.
  */
 
-import { plainReach, reachTo } from '@/config/reach';
+import { mayHit, plainReach, reachTo } from '@/config/reach';
 import { SUBTILES_PER_TILE, Terrain, coverOf, drivePose, handWeapon, predictDrive, type DrivePose, type Entity, type LocalCommand, type Simulation, type Cover } from '@/engine';
 import { ABILITIES, DRIVEN_BONUS, abilityOf, aimedPct, type AbilityDefinition } from '@/config/driving';
 import type { EntityId, PlayerId } from '@/shared/types';
@@ -659,7 +659,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     s.reach = !weapon ? 0 : best ? reachTo(weapon, best) : plainReach(weapon);
     s.inRange = !!weapon && s.range <= s.reach + 0.5;
     s.hitPct = weapon ? aimedPct(weapon, s.range * SUBTILES_PER_TILE, best) : 100;
-    s.canHit = !!weapon && (!best || weapon.targets.includes(best.layer));
+    s.canHit = !!weapon && (!best || mayHit(weapon, best));
     s.cover = weapon && best && s.inRange && s.canHit ? coverOf(sim.state, u, weapon, best) : null;
     s.coverIsHouse = !!s.cover && s.cover.structureId === 0 && this.houseBehind(s.cover, u, at);
   }
@@ -680,7 +680,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     const was = lead.entity;
     lead.entity = null;
     if (!weapon) return;
-    const moves = (e: Entity) => e.kind === 'unit' && Math.hypot(e.x - e.prevX, e.y - e.prevY) >= LEAD_FROM && weapon.targets.includes(e.layer);
+    const moves = (e: Entity) => e.kind === 'unit' && Math.hypot(e.x - e.prevX, e.y - e.prevY) >= LEAD_FROM && mayHit(weapon, e);
     const c = this.centre;
     if (on) lead.entity = moves(on) ? on : null;
     else {

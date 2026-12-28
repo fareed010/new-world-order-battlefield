@@ -4,7 +4,7 @@
  */
 
 import { Frustum, Group, MathUtils, Matrix4, Sphere, Vector3 } from 'three';
-import { farthestReach } from '@/config/reach';
+import { farthestReach, mayHit } from '@/config/reach';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import { TICK_RATE_HZ, type EntityId, type PlayerId } from '@/shared/types';
 import type { Aftermath, DeathFx, Frame, GuidedPose, ModuleContext, ModuleFactory, OwnedUnit, Quality, UnitAnchors, UnitPose, UnitVisuals } from '../contract';
@@ -534,7 +534,7 @@ export class Units implements UnitVisuals {
       const dx = o.x + (building ? o.tileW * SUBTILES_PER_TILE * 0.5 : 0) - e.x;
       const dy = o.y + (building ? o.tileH * SUBTILES_PER_TILE * 0.5 : 0) - e.y;
       const d = dx * dx + dy * dy;
-      if (d >= least || o.ownerId === e.ownerId || !weapon.targets.includes(o.layer) || !frame.sim.isHostile(e.ownerId, o.ownerId)) continue;
+      if (d >= least || o.ownerId === e.ownerId || !mayHit(weapon, o) || !frame.sim.isHostile(e.ownerId, o.ownerId)) continue;
       least = d;
       best = o.id;
     }

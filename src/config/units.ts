@@ -89,6 +89,43 @@ export interface WeaponDefinition {
   targets: readonly TargetLayer[];
   /** Splash radius in tiles; 0 = single target. */
   splashTiles: number;
+  /** A shot launches these instead of doing damage, and only at what somebody ordered it to attack (src/engine/drones.ts). */
+  sends?: Launch;
+}
+
+export interface Launch {
+  unit: UnitTypeId;
+  /** So many at once, for one price. */
+  count: number;
+  /** Credits. */
+  cost: number;
+  /** After so many launches at one target it waits for a new order. */
+  most: number;
+  /** A nation has at most so many of them in the air. */
+  aloft: number;
+}
+
+/** It always flies forward and ends in its target (src/engine/drones.ts). Turns are in steps of 256 to a full circle, a tick. */
+export interface Flight {
+  /** In the air at most. */
+  ticks: number;
+  /** So long it can do without a signal; null = on a cable, which nothing jams. */
+  linkTicks: number | null;
+  reachTiles: number;
+  turn: number;
+  /** Once committed it only corrects its course. */
+  committedTurn: number;
+  /** Subtiles per tick with the ability `boost`; null = it has none. */
+  boostSpeed: number | null;
+}
+
+/** A small second weapon that fires at drones on a rhythm of its own, whatever the unit does; no other weapon can hit one. */
+export interface DroneGun {
+  damage: number;
+  ticks: number;
+  reachTiles: number;
+  /** Every drone within so many tiles of the one it hits. */
+  splashTiles?: number;
 }
 
 export interface UnitDefinition {
@@ -114,6 +151,13 @@ export interface UnitDefinition {
   weapon: WeaponDefinition | null;
   /** Active protection: what is aimed at it and stopped (src/engine/protection.ts). */
   guards?: Protection;
+  // MatchConfig.drones only (./arsenal/drones):
+  flight?: Flight;
+  droneGun?: DroneGun;
+  /** Hostile radio drones have no signal within so many tiles. */
+  jamsTiles?: number;
+  /** A nation may own so many, those in training counted; more with this structure. */
+  mostOwned?: { readonly most: number; readonly with?: { readonly structure: string; readonly most: number } };
   /** Can capture neutral tech buildings (consumed on capture). */
   canCapture?: boolean;
   /** 'naval' = moves on open water and rivers only (default: ground or air by category). */

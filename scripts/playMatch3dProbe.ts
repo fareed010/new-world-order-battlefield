@@ -330,7 +330,7 @@ export function installPlay({ seed, old }: { seed: number | null; old: boolean }
       if (!away && share < 0.34) away = true;
       // Mended, or nothing has come of it for half a minute.
       if (away && (share > 0.75 || sim.tick - quietSince > 600)) away = false;
-      const target = foes.find((e) => far(e, u) <= range && weapon?.targets.includes(e.layer)) ?? buildings.find((e) => far(e, u) <= range - 1 && seen(e)) ?? null;
+      const target = foes.find((e) => far(e, u) <= range && !e.flight && weapon?.targets.includes(e.layer)) ?? buildings.find((e) => far(e, u) <= range - 1 && seen(e)) ?? null;
 
       /** Where the hull should go; null = stand. */
       let to: { x: number; y: number } | null = null;

@@ -131,8 +131,8 @@ The full design is [superpowers-design.md](superpowers-design.md); the step-by-s
 **Match settings.** A rule change never alters an old match: it goes behind an optional field of `MatchConfig`, absent = as before, and its numbers
 go into a file of their own in `src/config`. Every new battle spreads `NEW_BATTLE` (`countries.ts`), the one place where a setting is
 switched on: `airlift`, `raids`, `navies`, `steadyWar`, `longGuns`, `spacing`, `lastingOre`, `bigFights` (`bigFights.ts`), `finalRules` (`finalRules.ts`: gunners who need
-time to find a driver's range, road speed, the long war; the nations' present bonuses, even starting places and AI levels depend on it too) and `nativeArms`
-(`src/config/arsenal`: each nation's own weapons). A new setting does not compile until it is decided there, and ESLint (`frontline/new-battle`) refuses a config that leaves
+time to find a driver's range, road speed, the long war; the nations' present bonuses, even starting places and AI levels depend on it too), `nativeArms`
+(`src/config/arsenal`: each nation's own weapons) and `drones` (FPV drones; still off, so `--with=drones` and `/dev3d?drones=1`). A new setting does not compile until it is decided there, and ESLint (`frontline/new-battle`) refuses a config that leaves
 `NEW_BATTLE` out. `mapEvents` is the host's choice. A battle that has begun keeps its config, also when it is reloaded or rejoined. World Crisis has `theatre` instead and builds its
 config in one place, `src/config/theatre/match.ts`: both sides have the common weapons there, equal on purpose, until rounds 29 and 30 of `docs/loops/263-native-weapons-and-fpv.md`. A setting that changes what a nation builds
 is also named in `TECH_RULES` (`countries.ts`); menus show `playedTree`. To see what one changes: `npm run balance -- --without=nativeArms`, `npm run standin -- --without=nativeArms`,
@@ -242,6 +242,9 @@ Before a release, follow that checklist.
   check tells you what is missing. Its lead unit and plan are in
   `src/config/leadUnits.ts`; copy changed words into the guide's table by hand (the docs check compares them). If stats move, re-record `STATS_FINGERPRINT` in
   `src/engine/__checks__/tone.ts` with a note.
+- **FPV drones** (`drones`): every number is in `src/config/arsenal/drones.ts`, every rule of a flight in `src/engine/drones.ts`; a team's launch is an ordinary attack (`WeaponDefinition.sends`, `Simulation.launchDrones`).
+  A drone is a unit in the layer `air` with `Entity.flight`; only a `droneGun` hits it, so ask `mayHit(weapon, target)` (`src/config/reach.ts`), never the layer. What a player or the AI is told before a launch comes from
+  `Simulation.droneForecast`, which knows only what that nation knows. `drones.ts` in `__checks__` keeps the rules; `droneArrival.ts` says how many arrive beside which escort: change a gun and look there first.
 - **A nation's own weapon** (`nativeArms`): `russia` is the example. Its name, numbers, `trait` and `plural` go into the nation's file in `src/config/arsenal`, its sound, shot and
   silhouette into the nation's block in the file of its slot in `src/app/arsenal` (`foot`, `tracks`, `wheels`, `guards`, `air`, `sea`), where whatever is left out stays common; `at` is a second gun
   against one class of target, `every` gives it only one shot in so many. A `report` takes a sound and its rate, a dry end (`cutS`), what follows it (`then`), and with `each` one take for every round of the `shot`: picture and sound share

@@ -9,8 +9,8 @@ import type { Stage } from './stage';
 
 /** A smoke screen is meant to be seen, from above too: haze keeps most of its thickness there. */
 const SCREEN_HAZE = 0.7;
-/** Puffs, sparks or flares a second. */
-const RATE = { smoke: 26, sprint: 9, dash: 24, siege: 3, flares: 11, repair: 16 } as const;
+/** Puffs, sparks or flares a second. A drone's boost shows in its speed. */
+const RATE = { smoke: 26, sprint: 9, dash: 24, siege: 3, flares: 11, repair: 16, boost: 0 } as const;
 const RING_EVERY_S = 1;
 
 export class AbilityFx {
@@ -87,6 +87,8 @@ export class AbilityFx {
         for (let i = 0; i < n; i++) st.dust(x, z, 1, 0.3, 0.2, 1, 0.2);
         return;
       }
+      case 'boost':
+        return;
       case 'flares': {
         for (let i = 0; i < (fresh ? 4 : n); i++) this.flare(x, y, z, fx, fz, i % 2 ? 1 : -1);
         return;

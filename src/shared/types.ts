@@ -413,8 +413,9 @@ export const PARKED_HOLD_MS = 45_000;
  * 112: a unit goes for a target on the other element (a ship, for a tank) by the nearest tile it can fire from.
  * 113: (loop 276) searches for a way share a budget in tiles (PATH_TILES_PER_TICK), not only in number, and whoever looked for a
  *     tile to fire from gets his way there in the same tick: of a large group sent far the last set off up to a second later.
+ * 114: (loop 285) FPV drones (MatchConfig.drones, src/engine/drones.ts). Matches without the setting play as before.
  */
-export const SIM_VERSION = 113;
+export const SIM_VERSION = 114;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;
@@ -1146,6 +1147,8 @@ export interface MatchConfig {
   finalRules?: boolean;
   /** Every nation builds its own weapons (ARSENALS in src/config/arsenal). Absent = the common ones, as in every match before loop 276. */
   nativeArms?: boolean;
+  /** FPV drones, their teams and what stops them (src/config/arsenal/drones.ts, src/engine/drones.ts). Absent = none, as in every match before SIM_VERSION 114. */
+  drones?: boolean;
   /**
    * World Crisis in this theatre (docs/theatre-design.md); such a config comes from matchConfigFor (src/config/theatre/match.ts).
    * Absent = none of its rules apply, as in every match before SIM_VERSION 101.

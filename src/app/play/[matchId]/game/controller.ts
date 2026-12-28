@@ -21,6 +21,7 @@
 
 import { iconOf, ownCard, type OwnCard } from '@/app/arsenal';
 import type { UnitDefinition, WeaponDefinition } from '@/config/units';
+import { mayHit } from '@/config/reach';
 import { actsLike, matchupWords, rangeWords } from '@/config/weaponWords';
 import { strokeDashed } from './dashedRoute';
 import { damageClassOf, firedOf } from './fired';
@@ -3886,7 +3887,7 @@ export class GameController {
     let first: string | null = null;
     for (const u of units) {
       const d = this.sim.getUnitDef(u);
-      if (!d?.weapon?.targets.includes(e.layer)) continue;
+      if (!d?.weapon || !mayHit(d.weapon, e)) continue;
       weapons.push(d.weapon);
       hunts.push(d.hunts?.[e.typeId] ?? 100);
       first ??= d.name;

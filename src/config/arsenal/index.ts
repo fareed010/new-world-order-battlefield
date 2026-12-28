@@ -13,6 +13,7 @@ import { united_kingdom } from './united_kingdom';
 import { usa } from './usa';
 
 export { AIR_GUARD } from './airGuard';
+export { DRONE_GUNS, DRONE_JAMMERS, DRONE_POSTS, DRONE_RULES, DRONE_TEAM, FPV_DRONE, droneGunOf } from './drones';
 export type { NationalArms, NationalUnit } from './types';
 
 export const ARSENALS: Readonly<Partial<Record<PlayableCountryId, NationalArms>>> = { usa, china, united_kingdom, russia, iran };

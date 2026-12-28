@@ -24,7 +24,7 @@ import {
   UniformsUtils,
   Vector3,
 } from 'three';
-import { farthestReach } from '@/config/reach';
+import { farthestReach, mayHit } from '@/config/reach';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import type { EntityId } from '@/shared/types';
 import type { Frame, ModuleContext } from '../contract';
@@ -382,7 +382,7 @@ export class Threat {
     let least = farthestReach(weapon) + WATCH_BEYOND;
     let found: EntityId | null = null;
     for (const o of frame.units) {
-      if (o.ownerId === e.ownerId || o.hp <= 0 || o.transportId !== null || !weapon.targets.includes(o.layer)) continue;
+      if (o.ownerId === e.ownerId || o.hp <= 0 || o.transportId !== null || !mayHit(weapon, o)) continue;
       const d = Math.hypot(o.x / SUBTILES_PER_TILE - b.x, o.y / SUBTILES_PER_TILE - b.z);
       if (d >= least || !frame.sim.isHostile(e.ownerId, o.ownerId)) continue;
       least = d;

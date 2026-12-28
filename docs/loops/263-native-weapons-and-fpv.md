@@ -236,8 +236,8 @@ Seen in a run: when ordinary weapons simply may hit drones, either none arrives 
 
 | Who | Damage / ticks / range |
 |---|---|
-| Riflemen, main tanks and light armour (roof gun) | 20 / 80 / 4 |
-| Scouts with a gun, Wildcat | 20 / 40 / 5 |
+| Riflemen, main tanks and light armour (roof gun) | 20 / 72 / 5 |
+| Scouts with a gun, Wildcat | 20 / 36 / 5 |
 | Gun Turret | 20 / 40 / 7 |
 | Patrol boats, large ships | 30 / 24 / 6 |
 | Air defence vehicles | table in section 1 |
@@ -253,12 +253,14 @@ Run (3 seeds, 72 or 216 drones a row, speed 44, straight flights from many direc
 | the same and one Stout | 1% | 45% |
 | the same and two Stouts | | 13% |
 
+**Round 23 found this run too kind to the defenders.** Its drones were shoved about by the escort they flew over, and met the tank at 108 subtiles, not 128. Without that, the same guns (20 / 80 / 4, scouts 20 / 40 / 5, Stout 30 / 24 / 8) let about 90 / 83 / 65%, 51 / 95%, 1 / 67% and 28% through. The table stayed the aim and the guns were made better: roof guns 72 ticks and 5 tiles, scouts 36 ticks, the common air defence vehicle 20 ticks. Now 89 / 63 / 47%, 21 / 83%, 0 / 50% and 10% arrive (`src/engine/__checks__/droneArrival.ts`, 1080 flights at every beat of the guns). The air defence vehicles of section 1 need the same look in round 28.
+
 Saturation is the knob, not luck. At boost speed the lone drone gets past the mixed escort in 54% of cases, at the cable's speed of 38 in 4%. **Russia's slowness is therefore a heavy price;** if round 28 finds it too heavy, raise its speed first.
 
 **A player who rides** a unit with a drone gun can aim it himself: twice the damage. Shooting one down gets its own line and counts in the report.
 
 ### Being hunted is fair
-- **The defender sees it coming, by the rule the game already has.** A radio launch lights up the place of launch for 2 s, as a muzzle flash does today. From 4 s before contact (about 14 tiles) the drone itself is lit up for its target's owner. It is then truly seen, so sound, arrow and "Drone at Harvester 2" (one click goes there) need no exception from the fog rule. Naming the target already at launch was considered and left out: nobody could know it.
+- **The defender sees it coming, by the rule the game already has.** A radio launch lights up the place of launch for 3 s, as a muzzle flash does today. From 4 s before contact (about 14 tiles) the drone itself is lit up for its target's owner. It is then truly seen, so sound, arrow and "Drone at Harvester 2" (one click goes there) need no exception from the fog rule. Naming the target already at launch was considered and left out: nobody could know it.
 - **There is something to do:** roof gun, smoke (an uncommitted drone loses its target), turning or dashing away from a committed one, driving into a circle or to the infantry.
 - A cable is drawn as a thread leading back to the crew.
 - **What each nation leans on:** USA, Abrams' two charges and Stout; China, PGZ-09 against flights; UK, Stormer's reach and Wildcat; Russia, Pantsir; Iran, two Majids and few machines worth a drone.
@@ -360,9 +362,9 @@ export const ARSENALS: Partial<Record<CountryId, NationalArms>>;  // no row: COM
 | `weapon.vs?` | percent by armour class instead of its warhead's | HESH, Bradley, BMP-3, drones |
 | `weapon.topAttack?` | always 100%, whatever side it meets | Javelin, HJ-12, NLAW |
 | `weapon.rangeVs?: { air?, structure? }` | another range for that kind of target, read only through `reachTo(weapon, target)`; `longGuns` lengthens it too | Starstreak, Kornet, ships |
-| `weapon.sends?: { unit, count, cost, most }` | a shot launches these units instead of doing damage; after `most` it waits for a new order | drone team |
-| `unit.flight?` | `{ ticks, linkTicks or null, reachTiles, turn, committedTurn }`: flies forward and ends in its target | drones |
-| `unit.droneGun?` | `{ damage, ticks, rangeTiles, splashTiles? }`, also on structures; merged only under `drones` | section 2 |
+| `weapon.sends?: { unit, count, cost, most, aloft }` | a shot launches these units instead of doing damage; after `most` it waits for a new order | drone team |
+| `unit.flight?` | `{ ticks, linkTicks or null, reachTiles, turn, committedTurn, boostSpeed or null }`: flies forward and ends in its target | drones |
+| `unit.droneGun?` | `{ damage, ticks, reachTiles, splashTiles? }`, also on structures; merged only under `drones` | section 2 |
 | `unit.guards?` | `{ against, charges, refillTicks }` | Abrams: 2, 400 |
 | `jamsTiles?` | circle in which hostile radio drones lose signal | three vehicles, Radar |
 | `unit.mostOwned?` | `{ most, with?: { structure, most } }` | drone team |

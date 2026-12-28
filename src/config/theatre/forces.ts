@@ -137,7 +137,7 @@ const cache = new Map<CountryId, CountryTechTree>();
 export function theatreTechTree(countryId: CountryId): CountryTechTree {
   const known = cache.get(countryId);
   if (known) return known;
-  const usual = getCountryTechTree(countryId, null, { navies: false, longGuns: true, bigFights: true, finalRules: true, nativeArms: false });
+  const usual = getCountryTechTree(countryId, null, { navies: false, longGuns: true, bigFights: true, finalRules: true, nativeArms: false, drones: false });
   const plain = commonUnits([...GROUND_UNITS, 'attack_helicopter', 'hover_transport']);
   const units: Record<UnitTypeId, ResolvedUnit> = {};
   for (const id of Object.keys(plain)) units[id] = { ...plain[id], prerequisites: [], duty: id === 'attack_helicopter' ? CHAIR_AIR : CHAIR_GROUND };

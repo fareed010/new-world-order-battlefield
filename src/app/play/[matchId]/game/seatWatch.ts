@@ -1,6 +1,6 @@
 /** What a player in the seat ought to know of his danger: who in sight aims at him, where the nearest cover from them is, and which shells are on their way. */
 
-import { reachTo } from '@/config/reach';
+import { mayHit, reachTo } from '@/config/reach';
 import { SUBTILES_PER_TILE as S, Terrain, aimedBy, coverBetween, entityCenter, type Entity, type IncomingShell, type Simulation } from '@/engine';
 import type { EntityId } from '@/shared/types';
 
@@ -102,7 +102,7 @@ export class SeatWatch {
         if (e.hp <= 0 || e.transportId !== null || !e.complete || !sim.isHostile(unit.ownerId, e.ownerId)) return false;
         const w = e.kind === 'structure' ? sim.getStructureDef(e)?.weapon : sim.getUnitDef(e)?.weapon;
         const c = entityCenter(e);
-        return !!w && w.targets.includes(unit.layer) && Math.hypot(c.x - at.x, c.y - at.y) <= (reachTo(w, unit) + e.tileW / 2) * S && sees(e);
+        return !!w && mayHit(w, unit) && Math.hypot(c.x - at.x, c.y - at.y) <= (reachTo(w, unit) + e.tileW / 2) * S && sees(e);
       }).length;
     }
   }

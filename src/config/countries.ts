@@ -16,7 +16,7 @@ import {
   BASE_STRUCTURES,
   type StructureDefinition,
 } from './structures';
-import { AIR_GUARD, ARSENALS, type NationalArms, type NationalUnit } from './arsenal';
+import { AIR_GUARD, ARSENALS, DRONE_JAMMERS, DRONE_POSTS, DRONE_TEAM, FPV_DRONE, droneGunOf, type NationalArms, type NationalUnit } from './arsenal';
 import { ARMY_MODIFIERS, BIG_FIGHTS } from './bigFights';
 import { arcs } from './driving';
 import { reaches, withReach } from './reach';
@@ -24,6 +24,7 @@ import { SUPPORT_POWERS, type SupportPowerDefinition, type SupportPowerId } from
 import {
   BASE_UNITS,
   MAX_ARMOR,
+  type DroneGun,
   type ModifiableUnitStat,
   type ModifiableWeaponStat,
   type UnitCategory,
@@ -1065,7 +1066,7 @@ export interface CountryTechTree {
 }
 
 /** The settings of a match (MatchConfig) that change what a nation builds. */
-export const TECH_RULES = ['navies', 'longGuns', 'bigFights', 'finalRules', 'nativeArms'] as const satisfies readonly (keyof MatchConfig)[];
+export const TECH_RULES = ['navies', 'longGuns', 'bigFights', 'finalRules', 'nativeArms', 'drones'] as const satisfies readonly (keyof MatchConfig)[];
 export type TechRule = (typeof TECH_RULES)[number];
 /** Each of them, on or off: whoever asks for a tree has to say. */
 export type TechRules = Readonly<Record<TechRule, boolean>>;
@@ -1100,6 +1101,8 @@ export const NEW_BATTLE = Object.freeze({
   bigFights: true,
   finalRules: true,
   nativeArms: true,
+  // Not before they are fair, and the computer has learnt to use and to fear them.
+  drones: false,
 } satisfies Record<Exclude<Setting, 'mapEvents'>, boolean>);
 /** What a nation builds in one; menus show playedTree. */
 export const NEW_MATCH_RULES: TechRules = Object.freeze(techRulesOf(NEW_BATTLE));
@@ -1254,6 +1257,8 @@ export function commonUnits(ids: readonly UnitTypeId[]): Record<UnitTypeId, Reso
   );
 }
 
+const againstDrones = (gun: DroneGun | undefined, id: string) => ({ ...(gun && { droneGun: gun }), ...(DRONE_JAMMERS[id] && { jamsTiles: DRONE_JAMMERS[id] }) });
+
 /** Keyed by country, partner and every one of TECH_RULES (design (e)). */
 const techTreeCache = new Map<string, CountryTechTree>();
 
@@ -1296,7 +1301,7 @@ export function getCountryTechTree(countryId: CountryId, partnerId: PartnerId | 
 export const playedTree = (countryId: CountryId, partnerId: PartnerId | null = null): CountryTechTree => getCountryTechTree(countryId, partnerId, NEW_MATCH_RULES);
 
 /** getCountryTechTree without its cache, with this row of ARSENALS. */
-export function buildTechTree(countryId: PlayableCountryId, partnerId: PartnerId | null, { navies, longGuns, bigFights, finalRules, nativeArms }: TechRules, arms: NationalArms | undefined): CountryTechTree {
+export function buildTechTree(countryId: PlayableCountryId, partnerId: PartnerId | null, { navies, longGuns, bigFights, finalRules, nativeArms, drones }: TechRules, arms: NationalArms | undefined): CountryTechTree {
   const big: Readonly<Partial<Record<PlayableCountryId, CountryDefinition>>> = BIG_COUNTRIES;
   const c: CountryDefinition = (finalRules ? undefined : ((bigFights ? undefined : EARLIER_COUNTRIES[countryId]) ?? big[countryId])) ?? COUNTRIES[countryId];
   const grant = partnerId === null ? null : getPartnerGrant(partnerId);
@@ -1367,6 +1372,10 @@ export function buildTechTree(countryId: PlayableCountryId, partnerId: PartnerId
     const row = arms?.units[AIR_GUARD.id];
     units.set(AIR_GUARD.id, row ? applyArms(common, row, countryId) : common);
   }
+  if (drones) {
+    for (const [id, u] of units) units.set(id, { ...u, ...againstDrones(droneGunOf(u), id) });
+    for (const own of [DRONE_TEAM, FPV_DRONE]) units.set(own.id, { ...own, exclusive: false, replaces: null, appliedModifiers: [] });
+  }
 
   // 6. structures
   const structures: Record<StructureTypeId, ResolvedStructure> = {};
@@ -1380,6 +1389,7 @@ export function buildTechTree(countryId: PlayableCountryId, partnerId: PartnerId
       buildTimeTicks: s.buildTimeTicks === 0 ? 0 : Math.max(1, applyPct(s.buildTimeTicks, economy.structureBuildTimePct)),
       power: s.power > 0 ? applyPct(s.power, economy.powerOutputPct) : s.power,
       ...(longGuns && s.weapon ? longDefence(s, s.weapon) : {}),
+      ...(drones && againstDrones(DRONE_POSTS[s.id], s.id)),
     };
   }
 

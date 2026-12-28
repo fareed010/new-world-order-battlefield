@@ -15,6 +15,7 @@ import type { TargetLayer, UnitCategory, WarheadId, WeaponDefinition } from '@/c
 import { SUBTILES_PER_TILE } from '@/config/units';
 import type { AbilityId } from '@/config/driving';
 import type { DriveAim } from './drive';
+import type { FlightState, LaunchOrder } from './drones';
 import type { GuardState } from './protection';
 import type { MapEvent } from './mapEvents';
 
@@ -261,6 +262,14 @@ export interface Entity {
 
   /** Active protection, once hit (hashed when set). Read through chargesLeft (./protection). */
   guard?: GuardState;
+
+  // --- MatchConfig.drones (hashed when set) ------------------------------
+  /** A drone in the air; its target is `targetId`. */
+  flight?: FlightState;
+  /** A drone team's launches at its last ordered target. */
+  launches?: LaunchOrder;
+  /** The last shot of its drone gun. Render only. */
+  droneShot?: { readonly tick: number; readonly targetId: EntityId };
 
   // --- World Crisis (MatchConfig.theatre; hashed when set) ---------------
   /** What it has loaded, by the index of FLIGHT_KINDS, and the tick each kind gets one more (0 = full). Absent = it launches nothing. */

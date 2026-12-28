@@ -331,13 +331,13 @@ export function coverBetween(grid: Grid, ax: number, ay: number, bx: number, by:
   }
 }
 
-/** Shots of this weapon between these two fly over whatever stands on the ground. */
-export function fliesOver(w: Pick<WeaponDefinition, 'warhead'>, from: Pick<Entity, 'layer'>, to?: Pick<Entity, 'layer'>): boolean {
-  return arcs(w) || from.layer === 'air' || to?.layer === 'air';
+/** Shots of this weapon, or what it launches, between these two fly over whatever stands on the ground. */
+export function fliesOver(w: Pick<WeaponDefinition, 'warhead' | 'sends'>, from: Pick<Entity, 'layer'>, to?: Pick<Entity, 'layer'>): boolean {
+  return !!w.sends || arcs(w) || from.layer === 'air' || to?.layer === 'air';
 }
 
 /** What stands between a driven unit and the point or hostile it aims at, or null when its shot gets there. */
-export function coverOf(state: SimState, unit: Readonly<Entity>, w: Pick<WeaponDefinition, 'warhead'>, aim: { readonly x: number; readonly y: number } | Readonly<Entity>): Cover | null {
+export function coverOf(state: SimState, unit: Readonly<Entity>, w: Pick<WeaponDefinition, 'warhead' | 'sends'>, aim: { readonly x: number; readonly y: number } | Readonly<Entity>): Cover | null {
   const t = 'kind' in aim ? aim : undefined;
   if (fliesOver(w, unit, t)) return null;
   if (t?.kind !== 'structure') return coverBetween(state, unit.x, unit.y, aim.x, aim.y);

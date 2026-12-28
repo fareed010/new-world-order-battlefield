@@ -38,7 +38,7 @@ export const DRIVEN_BONUS = {
   duelTakenPct: 190,
 } as const;
 
-export type AbilityId = 'sprint' | 'dash' | 'smoke' | 'siege' | 'flares' | 'repair';
+export type AbilityId = 'sprint' | 'dash' | 'smoke' | 'siege' | 'flares' | 'repair' | 'boost';
 
 export interface AbilityDefinition {
   name: string;
@@ -72,6 +72,8 @@ export const ABILITIES: Readonly<Record<AbilityId, AbilityDefinition>> = {
   siege: ability({ name: 'Siege stance', hint: 'dig in: no driving, faster fire', durationTicks: 200, cooldownTicks: 500, speedPct: 0, reloadPct: 65 }),
   flares: ability({ name: 'Flares', hint: 'half the rockets lose you', durationTicks: 40, cooldownTicks: 360, damageTakenPct: 50, against: ['ap_rocket'] }),
   repair: ability({ name: 'Field repair', hint: 'mend yourself and what is near', durationTicks: 100, cooldownTicks: 600, heal: { everyTicks: 10, pctOfMax: 3, radiusTiles: 2 } }),
+  /** Of drones: how fast is in each one's Flight.boostSpeed. */
+  boost: ability({ name: 'Boost', hint: 'faster, but not once it dives at the target', durationTicks: 40, cooldownTicks: 120 }),
 };
 export const ABILITY_IDS = Object.keys(ABILITIES) as AbilityId[];
 
@@ -79,7 +81,8 @@ export const ABILITY_IDS = Object.keys(ABILITIES) as AbilityId[];
 const DASH_SPEED = 40;
 
 /** The ability of a unit, by what kind of unit it is: a new unit gets one without being named here. */
-export function abilityOf(u: Pick<UnitDefinition, 'category' | 'weapon' | 'speed'>): AbilityId {
+export function abilityOf(u: Pick<UnitDefinition, 'category' | 'weapon' | 'speed' | 'flight'>): AbilityId {
+  if (u.flight) return 'boost';
   if (!u.weapon) return 'repair';
   if (u.category === 'infantry') return 'sprint';
   if (u.category === 'aircraft') return 'flares';
