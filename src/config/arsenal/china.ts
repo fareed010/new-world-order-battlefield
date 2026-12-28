@@ -1,6 +1,6 @@
 /**
  * What China builds: a fast start and one hard blow (section 1 of docs/loops/263-native-weapons-and-fpv.md). ./russia.ts is the
- * pattern: base numbers, prices measured by `npm run fights -- --only=slots --with=nativeArms`.
+ * pattern: base numbers, measured in whole matches.
  */
 
 import type { NationalArms } from './types';
@@ -13,7 +13,7 @@ export const china: NationalArms = {
       description: 'A light rifle with quick shots. Squads are ready early: send many before the tanks come.',
       cost: 98,
       buildTimeTicks: 60,
-      hp: 120,
+      hp: 124,
       weapon: { damage: 12, cooldownTicks: 16 },
     },
     rocket_trooper: {
@@ -21,12 +21,16 @@ export const china: NationalArms = {
       trait: 'Quick top attack',
       description: 'Missiles that come down on the roof, so thick front plates do not help. Each hits lighter, but the next follows soon. Also for aircraft.',
       cost: 295,
-      weapon: { damage: 40, cooldownTicks: 38, topAttack: true },
+      hp: 106,
+      weapon: { damage: 42, cooldownTicks: 38, topAttack: true },
     },
     jade_guard: {
       name: 'QLU-11 Grenadier',
       trait: 'Armour on foot',
       description: 'Heavy body armour and a repeating grenade launcher: breaks up squads and light vehicles.',
+      cost: 625,
+      hp: 230,
+      weapon: { damage: 26 },
     },
     recon_buggy: {
       name: 'Mengshi CSK-181',
@@ -43,16 +47,17 @@ export const china: NationalArms = {
       name: 'Type 15 Light Tank',
       trait: 'Quickest tank',
       description: 'A full tank gun on a light hull. Drives round the enemy and hits him from the side; do not trade shots head on.',
-      cost: 680,
-      hp: 360,
+      cost: 640,
+      hp: 386,
       armor: 24,
       speed: 35,
+      weapon: { damage: 41 },
     },
     heavy_tank: {
       name: 'Type 99A Tank',
       trait: 'Longest reach',
       description: 'Opens fire before other main tanks can answer. Keep that distance: close up it is a tank like the others.',
-      cost: 1140,
+      cost: 1060,
       hp: 650,
       armor: 34,
       speed: 23,
@@ -62,7 +67,7 @@ export const china: NationalArms = {
       name: 'PHL-16 Rocket Artillery',
       trait: 'Far and wide',
       description: 'Two pods of rockets with a wide splash, from very far away. Dear and slow, and it needs a spotter near the target.',
-      cost: 1350,
+      cost: 1185,
       hp: 280,
       speed: 17,
       weapon: { damage: 88, cooldownTicks: 98, rangeTiles: 12, splashTiles: 2 },
@@ -71,9 +76,9 @@ export const china: NationalArms = {
       name: 'PGZ-09',
       trait: 'Also hits ground',
       description: 'Two quick guns for aircraft that come close, and for soldiers. Its shells do little to armour.',
-      cost: 680,
+      cost: 700,
       buildTimeTicks: 195,
-      hp: 400,
+      hp: 380,
       armor: 20,
       speed: 26,
       sightTiles: 6,
@@ -83,7 +88,7 @@ export const china: NationalArms = {
       name: 'Z-10 Attack Helicopter',
       trait: 'Narrow and fast',
       description: 'In, fire, and out again. Light armour: it does not survive long over missile troops. Only for targets on the ground.',
-      cost: 1100,
+      cost: 1040,
       hp: 295,
       armor: 14,
       speed: 46,

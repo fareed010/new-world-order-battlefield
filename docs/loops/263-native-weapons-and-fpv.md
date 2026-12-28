@@ -28,7 +28,24 @@ Design, 28 December 2026. Read against commit 8c248917 (`SIM_VERSION` 112, `PROT
 
 **How to read the numbers.** `cost / health / armour % / speed / damage / ticks between shots / range`, before national bonuses, `longGuns` (+1 range for all) and `bigFights`, which are added on top as today. 20 ticks are a second; speed 256 is a tile per tick. **Value** is strength for the money against today's shared unit (1.00), from `sqrt(damage per second x effective health) / cost` with guesses for range, speed, splash, top attack and targets.
 
-**The value is a starting point, not a proof.** Equal money of one slot against another is lopsided already today: in 12 fights a pair, main tanks win 21 (USA), 21 (China), 65 (UK), 54 (Russia) and 100% (Iran). So single slots are only held near today's table, and fairness is judged in whole matches. An earlier version of these tables played 80 whole matches: 45 to 58% per nation, give or take 9, median 15.6 minutes. That was at one AI level, and the numbers have changed since.
+**The value is a starting point, not a proof.** Equal money of one slot against another is lopsided already today: in 12 fights a pair, main tanks win 21 (USA), 21 (China), 65 (UK), 54 (Russia) and 100% (Iran). So single slots are only held near today's table, and fairness is judged in whole matches. Round 13 stopped holding slots near today's table, because even slots do not make even matches.
+
+**What round 13 measured** (these numbers, all pairs, five maps, seeds 9900-9909 that nothing was tuned on; "before" is 400 matches a level, give or take 4). Percent of matches won, an undecided one counted as half:
+
+| Level | Matches, noise | USA | China | UK | Russia | Iran | Median |
+|---|---|---|---|---|---|---|---|
+| Recruit, before | 400, 4 | 51 | 81 | 82 | 22 | 14 | 20.7 min |
+| Recruit | 600, 3.2 | 47 | 51 | 56 | 48 | 49 | 30 min, the limit: 437 undecided |
+| Regular, before | 400, 4 | 71 | 54 | 35 | 27 | 63 | 13.6 min |
+| Regular | 1000, 2.5 | 53 | 50 | 47 | 47 | 53 | 14.4 min |
+| Seasoned, before | 400, 4 | 60 | 57 | 60 | 28 | 46 | 15.2 min |
+| Seasoned | 1000, 2.5 | 46 | 56 | 53 | 48 | 48 | 15.7 min |
+| Hard, world map only | 160, 6.2 | 38 | 69 | 9 | 74 | 59 | 12.1 min |
+
+- **The cause at Recruit was the AI, not a weapon.** Its army cap counted heads, so a nation of dear units got the larger army. With `nativeArms` it counts money (`AI_ARMY_UNIT_PRICE` in `config/ai.ts`).
+- **Hard on the world map is decided by the place.** With everybody holding the USA's weapons the UK's place still won 4% (60 matches). That needs the map, and it changes matches without `nativeArms` too.
+- **Open: Seasoned beats Regular in only 55% of 400 matches** (64% before, 61% with common arms; aim 65-75%). With the cap counted in heads and the same numbers it is 63%, so the cap is the likely cause. Hard beats Seasoned in 68%, Regular beats Recruit in 100% (200 each).
+- **Open: single slots.** For equal money, above 80%: China's rifles 96, UK patrol boats 99, warships 87, missile troops 90 and light armour 82, USA helicopters 82, China's light tank 81. USA light armour, missile troops and rocket trucks win 0 or 1%.
 
 **Not in the columns**
 - **Sight** (base): L85A3 7, Jackal 10, Mengshi 9, River class 10, the rest as today. Whatever fires straight sees at least as far as it shoots; air defence vehicles see as far as their longest weapon.
@@ -44,15 +61,16 @@ Design, 28 December 2026. Read against commit 8c248917 (`SIM_VERSION` 112, `PROT
 
 | Id | On the card: role, then name | Today | Native (value) | What the player feels | Look | Sound |
 |---|---|---|---|---|---|---|
-| rifleman | Rifle squad: **M7 Rifleman** | 100 / 125 / 0 / 15 / 15 / 20 / 4 | 108 / 125 / 0 / 15 / 18 / 24 / 5 (1.00) | **Early trait:** reach 5, a tile more than any other rifle; slow, hard shots | AR shape, long suppressor, big optic; sand kit | deep suppressed thump, slower |
-| rocket_trooper | Missile troops: **Javelin and Stinger Trooper** | 300 / 100 / 0 / 14 / 45 / 40 / 6 | 330 / 100 / 0 / 14 / 84 / 72 / 6 (0.97) | Top attack: full damage whatever side it meets. One heavy hit, long reload | fat tube with end caps and a square sight; Stinger tube on the back | soft cough of the launch, then the motor |
-| recon_buggy | Scout: **JLTV** | 400 / 220 / 10 / 45 / 12 / 11 / 4 | 450 / 300 / 15 / 40 / 12 / 12 / 4 (1.00) | Survives a mine or a rocket; slowest scout | tall 4x4, V hull, roof gun | diesel, .50 machine gun |
-| light_tank | Light armour: **M2A4 Bradley** | 700 / 400 / 25 / 29 / 40 / 27 / 5 | 740 / 420 / 25 / 29 / 24 / 15 / 5 (1.02) | 25 mm chain gun; at heavy armour it fires its TOW missile (110%) | today's USA light tank is close: tall box, TOW pack; check turret | fast chain gun; missile when the target is heavy armour |
-| heavy_tank | Main tank: **M1A2 Abrams** | 1200 / 700 / 35 / 20 / 70 / 40 / 5 | 1480 / 770 / 40 / 21 / 84 / 46 / 5 (0.97) | Active protection: two charges, two lamps on the turret; each stops a rocket or drone. Both come back after 20 s without being hit | today's USA main tank; add protection boxes on the turret | turbine whine instead of a diesel; dry 120 mm crack |
-| artillery | Long-range fire: **M142 HIMARS** | 900 / 250 / 10 / 18 / 90 / 80 / 11 | 1020 / 240 / 8 / 30 / 130 / 104 / 11 (0.97) | One exact salvo at 11, then drives off fast | 6x6 truck, armoured cab, ONE pod of six: new model | six launches in a ripple |
-| attack_helicopter | Attack helicopter: **AH-64E Apache** | 1200 / 350 / 15 / 41 / 35 / 16 / 5 | 1320 / 360 / 18 / 40 / 56 / 27 / 6 (0.98) | Heavy missiles at reach 6; the USA's aircraft bonus makes it cheap for what it does | tandem cockpit, chin gun, dome over the rotor: close to today's | four-blade rotor |
-| gunboat | Patrol boat: **Mark VI Patrol Boat** | 600 / 400 / 20 / 30 / 25 / 20 / 5 | 640 / 390 / 18 / 36 / 17 / 12 / 5 (1.00) | Fast gun boat, hits air | 26 m, stepped cabin, guns fore and aft | 25 mm bursts, fast diesel |
-| destroyer | Warship: **Arleigh Burke Destroyer** | 1600 / 1100 / 45 / 16 / 90 / 55 / 8 | 1830 / 1150 / 45 / 16 / 104 / 60 / 9 (1.02) | All-rounder: land at 9, aircraft at 8 | raked mast, eight-sided panels | 127 mm gun |
+| rifleman | Rifle squad: **M7 Rifleman** | 100 / 125 / 0 / 15 / 15 / 20 / 4 | 103 / 125 / 0 / 15 / 19 / 24 / 5 (1.08) | **Early trait:** reach 5, a tile more than any other rifle; slow, hard shots | AR shape, long suppressor, big optic; sand kit | deep suppressed thump, slower |
+| rocket_trooper | Missile troops: **Javelin and Stinger Trooper** | 300 / 100 / 0 / 14 / 45 / 40 / 6 | 338 / 108 / 0 / 14 / 84 / 72 / 6 (0.99) | Top attack: full damage whatever side it meets. One heavy hit, long reload | fat tube with end caps and a square sight; Stinger tube on the back | soft cough of the launch, then the motor |
+| recon_buggy | Scout: **JLTV** | 400 / 220 / 10 / 45 / 12 / 11 / 4 | 450 / 312 / 15 / 40 / 12 / 12 / 4 (1.02) | Survives a mine or a rocket; slowest scout | tall 4x4, V hull, roof gun | diesel, .50 machine gun |
+| light_tank | Light armour: **M2A4 Bradley** | 700 / 400 / 25 / 29 / 40 / 27 / 5 | 882 / 400 / 25 / 29 / 23 / 15 / 5 (0.82) | 25 mm chain gun; at heavy armour it fires its TOW missile (110%) | today's USA light tank is close: tall box, TOW pack; check turret | fast chain gun; missile when the target is heavy armour |
+| heavy_tank | Main tank: **M1A2 Abrams** | 1200 / 700 / 35 / 20 / 70 / 40 / 5 | 1340 / 770 / 40 / 21 / 88 / 48 / 5 (1.07) | Active protection: two charges, two lamps on the turret; each stops a rocket or drone. Both come back after 20 s without being hit | today's USA main tank; add protection boxes on the turret | turbine whine instead of a diesel; dry 120 mm crack |
+| artillery | Long-range fire: **M142 HIMARS** | 900 / 250 / 10 / 18 / 90 / 80 / 11 | 1145 / 240 / 8 / 30 / 110 / 104 / 11 (0.79) | One exact salvo at 11, then drives off fast | 6x6 truck, armoured cab, ONE pod of six: new model | six launches in a ripple |
+| attack_helicopter | Attack helicopter: **AH-64E Apache** | 1200 / 350 / 15 / 41 / 35 / 16 / 5 | 1240 / 370 / 18 / 40 / 56 / 27 / 6 (1.05) | Heavy missiles at reach 6; the USA's aircraft bonus makes it cheap for what it does | tandem cockpit, chin gun, dome over the rotor: close to today's | four-blade rotor |
+| gunboat | Patrol boat: **Mark VI Patrol Boat** | 600 / 400 / 20 / 30 / 25 / 20 / 5 | 600 / 390 / 18 / 36 / 17 / 12 / 5 (1.07) | Fast gun boat, hits air | 26 m, stepped cabin, guns fore and aft | 25 mm bursts, fast diesel |
+| destroyer | Warship: **Arleigh Burke Destroyer** | 1600 / 1100 / 45 / 16 / 90 / 55 / 8 | 1700 / 1150 / 45 / 16 / 104 / 60 / 9 (1.10) | All-rounder: land at 9, aircraft at 8 | raked mast, eight-sided panels | 127 mm gun |
+| talon_vtol | Jet: **F-35B** | 1600 / 300 / 15 / 60 / 50 / 30 / 6 | 1540 / 300 / 15 / 60 / 50 / 30 / 6 (1.04 of today's) | Hunts aircraft and hits the ground; needs the Tech Center | see rounds 15-17 | see rounds 15-17 |
 
 ### China
 **Before its row:** the passive in `countries.ts` sets a rifleman's health to 140, whatever the row says. It has to become a `unitModifier` of +15 first; `arsenal.ts` refuses the row until then.
@@ -61,45 +79,45 @@ Design, 28 December 2026. Read against commit 8c248917 (`SIM_VERSION` 112, `PROT
 
 | Id | On the card: role, then name | Today | Native (value) | What the player feels | Look | Sound |
 |---|---|---|---|---|---|---|
-| rifleman | Rifle squad: **QBZ-191 Rifleman** | 100 / 125 / 0 / 15 / 15 / 20 / 4 | 98 / 120 / 0 / 15 / 12 / 16 / 4 (1.04) | **Early trait:** trains in 3 s instead of 5; light, quick shots; +15 HP stays its passive | conventional rifle, drum on one man; green-brown | light, quick bursts |
-| rocket_trooper | Missile troops: **HJ-12 Missile Trooper** | 300 / 100 / 0 / 14 / 45 / 40 / 6 | 295 / 100 / 0 / 14 / 40 / 38 / 6 (1.03) | Top attack, lighter hit, fires nearly twice as often | tube with the sight at the side; FN-6 on the back | shorter launch cough |
-| recon_buggy | Scout: **Mengshi CSK-181** | 400 / 220 / 10 / 45 / 12 / 11 / 4 | 430 / 240 / 12 / 44 / 14 / 14 / 5 (1.01) | Sees and shoots a tile further | flat-nosed armoured 4x4, digital camouflage | heavy machine gun |
-| light_tank | Light armour: **Type 15 Light Tank** | 700 / 400 / 25 / 29 / 40 / 27 / 5 | 700 / 360 / 24 / 35 / 40 / 27 / 5 (0.97) | Quickest tank in the game | today's China light tank fits | 105 mm, higher crack |
-| heavy_tank | Main tank: **Type 99A Tank** | 1200 / 700 / 35 / 20 / 70 / 40 / 5 | 1270 / 650 / 34 / 23 / 66 / 41 / 6 (0.96) | Gun-launched missile: outranges every tank by a tile | today's China main tank fits (arrowhead turret) | 125 mm, autoloader clank |
-| artillery | Long-range fire: **PHL-16 Rocket Artillery** | 900 / 250 / 10 / 18 / 90 / 80 / 11 | 1220 / 280 / 10 / 17 / 88 / 98 / 12 (1.01) | Reach 12 with a wide splash; dear and slow | 8x8 with TWO pods: new model | ten launches, long ripple |
-| attack_helicopter | Attack helicopter: **Z-10 Attack Helicopter** | 1200 / 350 / 15 / 41 / 35 / 16 / 5 | 1100 / 295 / 14 / 46 / 32 / 15 / 5 (1.00) | Fast and narrow, light armour | very thin tandem body: new model | five-blade, higher rotor |
-| gunboat | Patrol boat: **Type 022 Missile Boat** | 600 / 400 / 20 / 30 / 25 / 20 / 5 | 690 / 290 / 10 / 36 / 66 / 104 / 7 (1.04) | Eight missiles as one blow, thin skin | catamaran in blue splinter paint: new model | missile launch, water jets |
-| destroyer | Warship: **Type 055 Destroyer** | 1600 / 1100 / 45 / 16 / 90 / 55 / 8 | 2100 / 1350 / 46 / 16 / 120 / 66 / 9 (1.00) | Toughest and dearest ship; aircraft at 8 | smooth closed bow, one integrated mast: new model | 130 mm gun |
+| rifleman | Rifle squad: **QBZ-191 Rifleman** | 100 / 125 / 0 / 15 / 15 / 20 / 4 | 98 / 124 / 0 / 15 / 12 / 16 / 4 (1.06) | **Early trait:** trains in 3 s instead of 5; light, quick shots; +15 HP stays its passive | conventional rifle, drum on one man; green-brown | light, quick bursts |
+| rocket_trooper | Missile troops: **HJ-12 Missile Trooper** | 300 / 100 / 0 / 14 / 45 / 40 / 6 | 295 / 106 / 0 / 14 / 42 / 38 / 6 (1.09) | Top attack, lighter hit, fires nearly twice as often | tube with the sight at the side; FN-6 on the back | shorter launch cough |
+| recon_buggy | Scout: **Mengshi CSK-181** | 400 / 220 / 10 / 45 / 12 / 11 / 4 | 410 / 240 / 12 / 44 / 14 / 14 / 5 (1.06) | Sees and shoots a tile further | flat-nosed armoured 4x4, digital camouflage | heavy machine gun |
+| light_tank | Light armour: **Type 15 Light Tank** | 700 / 400 / 25 / 29 / 40 / 27 / 5 | 640 / 386 / 24 / 35 / 41 / 27 / 5 (1.12) | Quickest tank in the game | today's China light tank fits | 105 mm, higher crack |
+| heavy_tank | Main tank: **Type 99A Tank** | 1200 / 700 / 35 / 20 / 70 / 40 / 5 | 1060 / 650 / 34 / 23 / 66 / 41 / 6 (1.15) | Gun-launched missile: outranges every tank by a tile | today's China main tank fits (arrowhead turret) | 125 mm, autoloader clank |
+| artillery | Long-range fire: **PHL-16 Rocket Artillery** | 900 / 250 / 10 / 18 / 90 / 80 / 11 | 1185 / 280 / 10 / 17 / 88 / 98 / 12 (1.04) | Reach 12 with a wide splash; dear and slow | 8x8 with TWO pods: new model | ten launches, long ripple |
+| attack_helicopter | Attack helicopter: **Z-10 Attack Helicopter** | 1200 / 350 / 15 / 41 / 35 / 16 / 5 | 1040 / 295 / 14 / 46 / 32 / 15 / 5 (1.06) | Fast and narrow, light armour | very thin tandem body: new model | five-blade, higher rotor |
+| gunboat | Patrol boat: **Type 022 Missile Boat** | 600 / 400 / 20 / 30 / 25 / 20 / 5 | 560 / 290 / 10 / 36 / 66 / 104 / 7 (1.28) | Eight missiles as one blow, thin skin | catamaran in blue splinter paint: new model | missile launch, water jets |
+| destroyer | Warship: **Type 055 Destroyer** | 1600 / 1100 / 45 / 16 / 90 / 55 / 8 | 1900 / 1350 / 46 / 16 / 120 / 66 / 9 (1.11) | Toughest and dearest ship; aircraft at 8 | smooth closed bow, one integrated mast: new model | 130 mm gun |
+| jade_guard | Grenadier: **QLU-11 Grenadier** | 540 / 265 / 20 / 13 / 30 / 16 / 5 | 625 / 230 / 20 / 13 / 26 / 16 / 5 (0.75 of today's) | Body armour and quick grenades; lighter than the Jade Guard was, or China wins at every level | see rounds 15-17 | see rounds 15-17 |
 
 ### United Kingdom
 **Tough, steady, sees first.** Strong at: seeing, armour, hunting aircraft. Weak at: speed, reach on land. Try first: Jackal to find, Challenger to break.
 
 | Id | On the card: role, then name | Today | Native (value) | What the player feels | Look | Sound |
 |---|---|---|---|---|---|---|
-| rifleman | Rifle squad: **L85A3 Rifleman** | 100 / 125 / 0 / 15 / 15 / 20 / 4 | 104 / 130 / 0 / 14 / 17 / 22 / 4 (1.00) | **Early trait:** sees 7 tiles instead of 5, so it finds the enemy first; steady shots | bullpup: magazine behind the grip | steady single shots |
-| rocket_trooper | Missile troops: **NLAW and Starstreak Trooper** | 300 / 100 / 0 / 14 / 45 / 40 / 6 | 300 / 100 / 0 / 16 / 52 / 49 / 5 (1.02) | NLAW close (5), top attack; Starstreak far: aircraft at 8, the longest of all troopers | fat green tube, no sight box; three darts against aircraft | sharp crack, no long motor |
-| recon_buggy | Scout: **Jackal 2** | 400 / 220 / 10 / 45 / 12 / 11 / 4 | 400 / 200 / 8 / 52 / 20 / 16 / 4 (1.05) | Fastest scout, open top, sees furthest | open 4x4, gun ring, long nose | high diesel, .50 machine gun |
-| light_tank | Light armour: **Warrior** | 700 / 400 / 25 / 29 / 40 / 27 / 5 | 740 / 480 / 28 / 27 / 30 / 21 / 5 (1.03) | Toughest light vehicle | TRACKED, boxy, bar armour: rework of today's | 30 mm, slow heavy beats |
-| heavy_tank | Main tank: **Challenger 2** | 1200 / 700 / 35 / 20 / 70 / 40 / 5 | 1350 / 800 / 42 / 16 / 74 / 43 / 5 (1.00) | Thickest armour; HESH shells break buildings (125% instead of 80%) | today's UK main tank fits | rifled 120 mm: long low boom, squash hit |
-| artillery | Long-range fire: **Archer 155 mm Gun** | 900 / 250 / 10 / 18 / 90 / 80 / 11 | 960 / 260 / 14 / 26 / 68 / 54 / 10 (1.01) | Quickest rounds, shortest reach of the five (10); ready and gone. Swedish design: the card says "in British service" | 6x6 dumper chassis, long gun in a cover: new model | three rounds close together |
-| attack_helicopter | Attack helicopter: **Wildcat with Martlet** | 1200 / 350 / 15 / 41 / 35 / 16 / 5 | 1200 / 330 / 15 / 45 / 23 / 11 / 5 (1.01) | Many small missiles, also at aircraft and drones | small utility body, racks at the sides: new model | light quick rotor, short hisses |
+| rifleman | Rifle squad: **L85A3 Rifleman** | 100 / 125 / 0 / 15 / 15 / 20 / 4 | 99 / 130 / 0 / 14 / 17 / 22 / 4 (1.05) | **Early trait:** sees 7 tiles instead of 5, so it finds the enemy first; steady shots | bullpup: magazine behind the grip | steady single shots |
+| rocket_trooper | Missile troops: **NLAW and Starstreak Trooper** | 300 / 100 / 0 / 14 / 45 / 40 / 6 | 265 / 93 / 0 / 16 / 60 / 49 / 5 (1.20) | NLAW close (5), top attack; Starstreak far: aircraft at 8, the longest of all troopers | fat green tube, no sight box; three darts against aircraft | sharp crack, no long motor |
+| recon_buggy | Scout: **Jackal 2** | 400 / 220 / 10 / 45 / 12 / 11 / 4 | 390 / 185 / 8 / 52 / 20 / 16 / 4 (1.04) | Fastest scout, open top, sees furthest | open 4x4, gun ring, long nose | high diesel, .50 machine gun |
+| light_tank | Light armour: **Warrior** | 700 / 400 / 25 / 29 / 40 / 27 / 5 | 780 / 490 / 28 / 27 / 30 / 21 / 5 (0.99) | Toughest light vehicle | TRACKED, boxy, bar armour: rework of today's | 30 mm, slow heavy beats |
+| heavy_tank | Main tank: **Challenger 2** | 1200 / 700 / 35 / 20 / 70 / 40 / 5 | 1385 / 800 / 42 / 16 / 74 / 43 / 5 (0.97) | Thickest armour; HESH shells break buildings (125% instead of 80%) | today's UK main tank fits | rifled 120 mm: long low boom, squash hit |
+| artillery | Long-range fire: **Archer 155 mm Gun** | 900 / 250 / 10 / 18 / 90 / 80 / 11 | 884 / 270 / 14 / 26 / 83 / 54 / 10 (1.23) | Quickest rounds, shortest reach of the five (10); ready and gone. Swedish design: the card says "in British service" | 6x6 dumper chassis, long gun in a cover: new model | three rounds close together |
+| attack_helicopter | Attack helicopter: **Wildcat with Martlet** | 1200 / 350 / 15 / 41 / 35 / 16 / 5 | 1090 / 345 / 15 / 45 / 24 / 11 / 5 (1.16) | Many small missiles, also at aircraft and drones | small utility body, racks at the sides: new model | light quick rotor, short hisses |
 | gunboat | Patrol boat: **River-class Patrol Ship** | 600 / 400 / 20 / 30 / 25 / 20 / 5 | 690 / 520 / 22 / 24 / 30 / 22 / 5 (1.03) | Slow but tough, sees far, hits air | long flat stern, 30 mm: new model | 30 mm beats, ship diesel |
 | destroyer | Warship: **Type 45 Destroyer** | 1600 / 1100 / 45 / 16 / 90 / 55 / 8 | 1640 / 1020 / 45 / 17 / 80 / 52 / 8 (1.02) | Aircraft at 11, the furthest of all ships; weaker against land | tall pyramid mast with a spinning ball: new model | 114 mm gun; missile for aircraft |
+| highland_ranger | Sniper: **L115A3 Sniper** | 600 / 200 / 5 / 14 / 44 / 28 / 8 | 640 / 180 / 5 / 14 / 30 / 28 / 8 (0.73 of today's) | Outranges tanks at 8; one hit is lighter than the Highland Ranger's | see rounds 15-17 | see rounds 15-17 |
 
 ### Russia
-Built in round 6 with other prices and one ship's health than first planned here: at the first ones seven slots were more than 15 points from today's table. Measured by `npm run fights -- --only=slots`, 20 fights a pair, Russia without and with its own weapons: rifles 49 / 46, missile troops 63 / 66, scouts 71 / 66, light armour 56 / 66, main tanks 49 / 39, long-range fire 81 / 73, helicopters 30 / 20, patrol boats 39 / 40, warships 38 / 39. The values in brackets are those of the first prices.
-
 **Mass and reach.** Strong at: cheap riflemen and tanks, long missiles, a drone nobody can jam. Weak at: each unit alone. Try first: two squads and a BMP-3.
 
 | Id | On the card: role, then name | Today | Native (value) | What the player feels | Look | Sound |
 |---|---|---|---|---|---|---|
-| rifleman | Rifle squad: **AK-12 Rifleman** | 100 / 125 / 0 / 15 / 15 / 20 / 4 | 80 / 102 / 0 / 15 / 11 / 16 / 4 (1.05) | **Early trait:** cheapest rifle and trains in 4 s: comes in numbers, falls sooner | AK line, curved magazine | dry AK bursts |
-| rocket_trooper | Missile troops: **Kornet and Verba Trooper** | 300 / 100 / 0 / 14 / 45 / 40 / 6 | 325 / 115 / 0 / 11 / 62 / 60 / 7 (0.97) | Reach 7 against vehicles and aircraft, 6 against buildings; hits plates like a gun, so front hits do less; slow feet | long tube on a low stand, fired from one knee | loud launch, long hiss to the hit |
-| recon_buggy | Scout: **Tigr-M** | 400 / 220 / 10 / 45 / 12 / 11 / 4 | 430 / 215 / 8 / 47 / 10 / 8 / 4 (1.03) | Quick gun, thin plates | tall square 4x4 with a bonnet | PK or 12.7 mm remote gun |
-| light_tank | Light armour: **BMP-3** | 700 / 400 / 25 / 29 / 40 / 27 / 5 | 660 / 330 / 20 / 30 / 52 / 31 / 5 (0.99) | Biggest gun on a thin hull; good on buildings | today's Russian light tank is this vehicle; TWO barrels | 100 mm thump with 30 mm rattle |
-| heavy_tank | Main tank: **T-90M** | 1200 / 700 / 35 / 20 / 70 / 40 / 5 | 1050 / 600 / 32 / 22 / 60 / 37 / 5 (1.01) | Comes in numbers. Not the cheapest: Karrar costs less after Iran's discount | today's fits; add the cage roof | 125 mm, autoloader clank |
-| volna_battery | Long-range fire: **Tornado-S Rocket Battery** | 1100 / 300 / 10 / 18 / 70 / 90 / 10 | 1120 / 300 / 10 / 18 / 74 / 100 / 12 (0.99) | Reach 12, wide splash, slow reload: saturates a place, does not pick out a unit | 8x8 with TWELVE round tubes: rework of Volna | twelve-tube ripple |
-| attack_helicopter | Attack helicopter: **Ka-52** | 1200 / 350 / 15 / 41 / 35 / 16 / 5 | 1350 / 380 / 20 / 37 / 64 / 32 / 7 (0.99) | Reach 7, slow | two rotors one above the other, no tail rotor: new model | double beat of the stacked rotors |
+| rifleman | Rifle squad: **AK-12 Rifleman** | 100 / 125 / 0 / 15 / 15 / 20 / 4 | 80 / 112 / 0 / 15 / 11 / 16 / 4 (1.10) | **Early trait:** cheapest rifle and trains in 4 s: comes in numbers, falls sooner | AK line, curved magazine | dry AK bursts |
+| rocket_trooper | Missile troops: **Kornet and Verba Trooper** | 300 / 100 / 0 / 14 / 45 / 40 / 6 | 308 / 118 / 0 / 11 / 67 / 60 / 7 (1.08) | Reach 7 against vehicles and aircraft, 6 against buildings; hits plates like a gun, so front hits do less; slow feet | long tube on a low stand, fired from one knee | loud launch, long hiss to the hit |
+| recon_buggy | Scout: **Tigr-M** | 400 / 220 / 10 / 45 / 12 / 11 / 4 | 408 / 218 / 8 / 47 / 10 / 8 / 4 (1.09) | Quick gun, thin plates | tall square 4x4 with a bonnet | PK or 12.7 mm remote gun |
+| light_tank | Light armour: **BMP-3** | 700 / 400 / 25 / 29 / 40 / 27 / 5 | 648 / 335 / 20 / 30 / 52 / 31 / 5 (1.02) | Biggest gun on a thin hull; good on buildings | today's Russian light tank is this vehicle; TWO barrels | 100 mm thump with 30 mm rattle |
+| heavy_tank | Main tank: **T-90M** | 1200 / 700 / 35 / 20 / 70 / 40 / 5 | 1030 / 590 / 32 / 22 / 60 / 37 / 5 (1.02) | Comes in numbers. Not the cheapest: Karrar costs less after Iran's discount | today's fits; add the cage roof | 125 mm, autoloader clank |
+| volna_battery | Long-range fire: **Tornado-S Rocket Battery** | 1100 / 300 / 10 / 18 / 70 / 90 / 10 | 1040 / 300 / 10 / 18 / 84 / 100 / 12 (1.14) | Reach 12, wide splash, slow reload: saturates a place, does not pick out a unit | 8x8 with TWELVE round tubes: rework of Volna | twelve-tube ripple |
+| attack_helicopter | Attack helicopter: **Ka-52** | 1200 / 350 / 15 / 41 / 35 / 16 / 5 | 1190 / 395 / 20 / 37 / 64 / 32 / 7 (1.14) | Reach 7, slow | two rotors one above the other, no tail rotor: new model | double beat of the stacked rotors |
 | gunboat | Patrol boat: **Raptor Patrol Boat** | 600 / 400 / 20 / 30 / 25 / 20 / 5 | 540 / 340 / 28 / 40 / 20 / 17 / 5 (1.00) | Armoured cabin, 40 speed | 17 m, wedge cabin: new model | 12.7 mm, racing diesel |
 | destroyer | Warship: **Admiral Gorshkov Frigate** | 1600 / 1100 / 45 / 16 / 90 / 55 / 8 | 1280 / 860 / 42 / 18 / 138 / 96 / 10 (0.96) | Small hull, longest reach over land (10), hardest single hit; aircraft at 7 | smooth pyramid mast: new model | 130 mm gun or missile |
 
@@ -108,14 +126,14 @@ Built in round 6 with other prices and one ship's health than first planned here
 
 | Id | On the card: role, then name | Today | Native (value) | What the player feels | Look | Sound |
 |---|---|---|---|---|---|---|
-| rifleman | Rifle squad: **Masaf-2 Rifleman** | 100 / 125 / 0 / 15 / 15 / 20 / 4 | 95 / 120 / 0 / 15 / 22 / 31 / 4 (1.00) | Hard slow 7.62 mm shots. **Early trait of the nation:** starts with one Safir jeep | AR shape in tan, short magazine | heavy battle-rifle crack |
-| rocket_trooper | Missile troops: **Toophan and Misagh Trooper** | 300 / 100 / 0 / 14 / 45 / 40 / 6 | 255 / 82 / 0 / 13 / 42 / 44 / 7 (1.01) | Reach 7 for the lowest price, 6 against buildings and aircraft; frail; front hits do less | TOW-like tube on a low stand, fired from one knee | wire-guided whirr |
-| recon_buggy | Scout: **Safir Jeep** | 400 / 220 / 10 / 45 / 12 / 11 / 4 | 300 / 130 / 0 / 50 / 40 / 42 / 5 (1.00) | A jeep that kills tanks: fast, cheap, no armour | open little jeep, tube on the back: new model | petrol engine, rocket launch |
-| light_tank | Light armour: **Makran** | 700 / 400 / 25 / 29 / 40 / 27 / 5 | 600 / 325 / 18 / 30 / 26 / 18 / 5 (1.00) | Cheapest fighting vehicle, thin | long flat boat hull, small turret: rework | 30 mm bursts |
-| heavy_tank | Main tank: **Karrar** | 1200 / 700 / 35 / 20 / 70 / 40 / 5 | 1090 / 660 / 34 / 21 / 72 / 45 / 5 (1.02) | Hard single hits for the price | wedges and side skirts, sand: today's egg turret with lattice must be rebuilt | 125 mm |
-| zagros_battery | Long-range fire: **Fajr-5 Rocket Launcher** | 1050 / 280 / 10 / 20 / 85 / 70 / 11 | 1050 / 280 / 10 / 20 / 112 / 90 / 11 (0.97) | Few huge rockets, each a heavy hit | 6x6 lorry with FOUR very big tubes: rework of Zagros | one rocket after another, deep |
-| attack_helicopter | Attack helicopter: **Toufan** | 1200 / 350 / 15 / 41 / 35 / 16 / 5 | 960 / 285 / 10 / 36 / 30 / 15 / 5 (1.03) | Cheapest helicopter | thin Cobra body, TWO wide blades, skids: new model | slow two-blade slap |
-| gunboat | Patrol boat: **Seraj Speedboat** | 600 / 400 / 20 / 30 / 25 / 20 / 5 | 390 / 150 / 5 / 48 / 22 / 40 / 5 (1.02) | Swarm: fastest and cheapest thing afloat | open racing hull with a rocket rack: new model | screaming petrol engine |
+| rifleman | Rifle squad: **Masaf-2 Rifleman** | 100 / 125 / 0 / 15 / 15 / 20 / 4 | 95 / 134 / 0 / 15 / 24 / 31 / 4 (1.10) | Hard slow 7.62 mm shots. **Early trait of the nation:** starts with one Safir jeep | AR shape in tan, short magazine | heavy battle-rifle crack |
+| rocket_trooper | Missile troops: **Toophan and Misagh Trooper** | 300 / 100 / 0 / 14 / 45 / 40 / 6 | 280 / 95 / 0 / 13 / 55 / 44 / 7 (1.13) | Reach 7 for the lowest price, 6 against buildings and aircraft; frail; front hits do less | TOW-like tube on a low stand, fired from one knee | wire-guided whirr |
+| recon_buggy | Scout: **Safir Jeep** | 400 / 220 / 10 / 45 / 12 / 11 / 4 | 310 / 130 / 0 / 50 / 40 / 42 / 5 (0.97) | A jeep that kills tanks: fast, cheap, no armour | open little jeep, tube on the back: new model | petrol engine, rocket launch |
+| light_tank | Light armour: **Makran** | 700 / 400 / 25 / 29 / 40 / 27 / 5 | 662 / 340 / 18 / 30 / 27 / 18 / 5 (0.95) | Cheapest fighting vehicle, thin | long flat boat hull, small turret: rework | 30 mm bursts |
+| heavy_tank | Main tank: **Karrar** | 1200 / 700 / 35 / 20 / 70 / 40 / 5 | 1125 / 660 / 34 / 21 / 72 / 45 / 5 (0.99) | Hard single hits for the price | wedges and side skirts, sand: today's egg turret with lattice must be rebuilt | 125 mm |
+| zagros_battery | Long-range fire: **Fajr-5 Rocket Launcher** | 1050 / 280 / 10 / 20 / 85 / 70 / 11 | 1190 / 280 / 10 / 20 / 110 / 90 / 11 (0.85) | Few huge rockets, each a heavy hit | 6x6 lorry with FOUR very big tubes: rework of Zagros | one rocket after another, deep |
+| attack_helicopter | Attack helicopter: **Toufan** | 1200 / 350 / 15 / 41 / 35 / 16 / 5 | 1030 / 292 / 10 / 36 / 29 / 15 / 5 (0.96) | Cheapest helicopter | thin Cobra body, TWO wide blades, skids: new model | slow two-blade slap |
+| gunboat | Patrol boat: **Seraj Speedboat** | 600 / 400 / 20 / 30 / 25 / 20 / 5 | 360 / 180 / 5 / 48 / 22 / 40 / 5 (1.21) | Swarm: fastest and cheapest thing afloat | open racing hull with a rocket rack: new model | screaming petrol engine |
 | destroyer | Warship: **Moudge Frigate** | 1600 / 1100 / 45 / 16 / 90 / 55 / 8 | 980 / 660 / 36 / 18 / 66 / 52 / 7 (1.00) | Half a destroyer for little more than half the price; aircraft at 6 | 95 m, thin, helicopter deck: new model | 76 mm, quick |
 
 ### New for everybody: the air defence vehicle (`air_guard`)
@@ -125,10 +143,10 @@ War Factory, needs the Radar. It has two separate jobs with separate numbers: it
 | Nation | Vehicle | Cost / health / armour / speed | Main weapon: damage / ticks / range | Drone guns: damage / ticks / range | Jammer | Felt difference | Look |
 |---|---|---|---|---|---|---|---|
 | USA | Sgt Stout | 700 / 380 / 18 / 29 | missile 40 / 26 / 8, aircraft | 30 / 24 / 8 | 7 tiles | does everything | 8x8, small turret, missile box, radar plates |
-| China | PGZ-09 | 680 / 400 / 20 / 26 | twin 35 mm 14 / 6 / 6, aircraft and ground | 30 / 18 / 6, **bursts: all within 2 tiles** | 7 tiles | stops a whole flight; weak against boosted drones | tracks, two long barrels, radar dish |
-| UK | Stormer HVM | 660 / 340 / 18 / 32 | darts 74 / 48 / 9, aircraft | 60 / 56 / 9 | none | longest reach, one drone a shot | small tracked box, eight darts on the roof |
-| Russia | Pantsir-S1 | 760 / 340 / 10 / 24 | missile 48 / 28 / 8, aircraft | 30 / 20 / 8 | 7 tiles | best against single drones; dearest | 8x8, tubes left and right of twin guns |
-| Iran | Majid | 480 / 250 / 8 / 32 | heat seeker 42 / 38 / 7, aircraft | 60 / 80 / 7 | none | cheapest: have two | light 4x4, four tubes, no dish |
+| China | PGZ-09 | 700 / 380 / 20 / 26 | twin 35 mm 14 / 6 / 6, aircraft and ground | 30 / 18 / 6, **bursts: all within 2 tiles** | 7 tiles | stops a whole flight; weak against boosted drones | tracks, two long barrels, radar dish |
+| UK | Stormer HVM | 610 / 340 / 18 / 32 | darts 74 / 48 / 9, aircraft | 60 / 56 / 9 | none | longest reach, one drone a shot | small tracked box, eight darts on the roof |
+| Russia | Pantsir-S1 | 740 / 400 / 10 / 24 | missile 54 / 28 / 8, aircraft | 30 / 20 / 8 | 7 tiles | best against single drones; dearest | 8x8, tubes left and right of twin guns |
+| Iran | Majid | 480 / 290 / 8 / 32 | heat seeker 50 / 38 / 7, aircraft | 60 / 80 / 7 | none | cheapest: have two | light 4x4, four tubes, no dish |
 
 Run: share of drones that reach a tank with one vehicle beside it, for 1, 2 and 3 drones at once.
 
@@ -149,7 +167,7 @@ Their numbers and rules stay. What changes is what one sees, hears and reads.
 | Russia | Northern Bombardment (the heaviest) | **Iskander Salvo**: steep, very fast, two by two | Su-34 with glide bombs / S-400 |
 | Iran | Plateau Dust Front (damage over 12 s) | **Shahed Wave**: slow, loud deltas fall one after another as long as the damage lasts | Fateh-110 missiles, no aeroplane / 3rd Khordad |
 
-Special units keep id and numbers: Talon VTOL becomes the **F-35B**, Highland Ranger a **sniper with the L115A3**, Jade Guard a **grenadier with the QLU-11** (to be checked against a source).
+Special units keep their ids; since round 13 their numbers are in the tables above. Talon VTOL becomes the **F-35B**, Highland Ranger a **sniper with the L115A3**, Jade Guard a **grenadier with the QLU-11** (to be checked against a source).
 
 **Partner nations** (Germany, Japan, Australia, Brazil: AI allies only) keep today's shared units and their own special unit, with a common air defence vehicle (Stout's numbers) and a common radio drone team (USA's, 1 drone). A nation without a row in the table is therefore always complete.
 
@@ -418,7 +436,7 @@ export const ARSENALS: Partial<Record<CountryId, NationalArms>>;  // no row: COM
 | 10 | N | **Iran** likewise, with its start. | `iran.ts` | as 6; the opening still beats a Recruit |
 | 11 | E | **Active protection.** Two charges, two lamps, a flash and a crack. | `Simulation.ts`, `config/units.ts`, `usa.ts`, `fx/abilities.ts`, `RideHud.tsx` | Two rockets stopped, the third hits; the tank answers a stopped one; back after 400 quiet ticks; a lone trooper can kill an Abrams |
 | 12 | E, A | **Air defence vehicles** against aircraft; the AI buys them once it has seen something fly. | `config/arsenal/*`, `models/airGuard.ts`, `AIController.ts` | Helicopters alone lose to a mixed army with two; an AI that saw none buys none |
-| 13 | M | **Fair again.** All pairs, five maps, tuned on one seed and judged on fresh ones, at Recruit, Regular and Seasoned. | `config/arsenal/*` only | 45-55% each, 10-18 minutes, number of matches stated; 65-75% against the level below; helicopters still worth their price now that all ships hit them |
+| 13 | M | **Fair again.** All pairs, five maps, tuned on one seed and judged on fresh ones, at Recruit, Regular and Seasoned. | `config/arsenal/*`; the army cap in `ai/AIController.ts` and `config/ai.ts` | 45-55% each, 10-18 minutes, number of matches stated; 65-75% against the level below; helicopters still worth their price now that all ships hit them |
 | 14 | H | **Switched on** in skirmish, campaign and online. Guide, nation panel with three lines (strong at, weak at, try first), Field orders in role words, the note about a restarted battle. | `skirmish.ts`, `relay.ts`, `leadUnits.ts`, `NationPanel`, `NationCard`, docs, `checkDocs.ts` | `standin --campaign`; `test:online3d`; golden and an old config play as before; **with names hidden a player tells his nation from five minutes of play** |
 | 15 | P | **Helicopters and jet:** Apache, Z-10, Wildcat, Ka-52, Toufan, F-35B, each with its rotor. | new model files, `arsenal/air.ts` | Told apart as silhouettes from above; `units.ts`, `flight.ts` |
 | 16 | P | **Ships:** five boats, five large ones. | new model files, `arsenal/sea.ts` | as 15; wakes and muzzles right |

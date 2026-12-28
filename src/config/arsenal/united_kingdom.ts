@@ -1,7 +1,7 @@
 /**
  * What the United Kingdom builds: tough, steady, sees first (section 1 of docs/loops/263-native-weapons-and-fpv.md). Base numbers:
- * national bonuses, longer guns and bigger fights come on top, so no text here names a number of tiles or a price. The prices are
- * measured: `npm run fights -- --only=slots --with=nativeArms` stays within 15 points of the same table without it.
+ * national bonuses, longer guns and bigger fights come on top, so no text here names a number of tiles or a price. The numbers are
+ * measured in whole matches (`npm run balance -- --with=nativeArms`): even fights of one slot do not make even matches.
  */
 
 import type { NationalArms } from './types';
@@ -22,22 +22,25 @@ export const united_kingdom: NationalArms = {
       name: 'NLAW and Starstreak Trooper',
       trait: 'Aircraft hunter',
       description: 'Starstreak darts hit aircraft from very far. NLAW has to come close to vehicles, but strikes the roof, so it does not matter which side it meets.',
-      cost: 280,
+      cost: 265,
       speed: 16,
       sightTiles: 8,
       hp: 93,
-      weapon: { damage: 52, cooldownTicks: 49, rangeTiles: 5, rangeVs: { air: 8 }, topAttack: true },
+      weapon: { damage: 60, cooldownTicks: 49, rangeTiles: 5, rangeVs: { air: 8 }, vs: { heavy: 230 }, topAttack: true },
     },
     highland_ranger: {
       name: 'L115A3 Sniper',
       trait: 'Outranges tanks',
       description: 'One man and a long rifle. Hits soldiers and vehicles from afar; keep others in front of him.',
+      cost: 640,
+      hp: 180,
+      weapon: { damage: 30 },
     },
     recon_buggy: {
       name: 'Jackal 2',
       trait: 'Fastest scout',
       description: 'Open patrol car with a heavy machine gun. Sees furthest and gets away, but nothing covers its crew.',
-      cost: 410,
+      cost: 390,
       hp: 185,
       armor: 8,
       speed: 52,
@@ -48,8 +51,8 @@ export const united_kingdom: NationalArms = {
       name: 'Warrior',
       trait: 'Toughest',
       description: 'Heavy fighting vehicle behind bar armour. Its cannon fires slow, hard beats: it wins by lasting.',
-      cost: 790,
-      hp: 480,
+      cost: 780,
+      hp: 490,
       armor: 28,
       speed: 27,
       weapon: { damage: 30, cooldownTicks: 21 },
@@ -58,7 +61,7 @@ export const united_kingdom: NationalArms = {
       name: 'Challenger 2',
       trait: 'Thickest armour',
       description: 'Slow, and very hard to stop from the front. Its squash-head shells break buildings.',
-      cost: 1390,
+      cost: 1385,
       hp: 800,
       armor: 42,
       speed: 16,
@@ -68,17 +71,17 @@ export const united_kingdom: NationalArms = {
       name: 'Archer 155 mm Gun',
       trait: 'Fires and leaves',
       description: 'Swedish gun on a lorry, in British service. Quick rounds, then away. Shortest reach of its kind, and it needs a spotter near the target.',
-      cost: 960,
-      hp: 260,
+      cost: 884,
+      hp: 270,
       armor: 14,
       speed: 26,
-      weapon: { damage: 68, cooldownTicks: 54, rangeTiles: 10 },
+      weapon: { damage: 83, cooldownTicks: 54, rangeTiles: 10 },
     },
     air_guard: {
       name: 'Stormer HVM',
       trait: 'Longest reach',
       description: 'Fast darts that hit aircraft hard from far away, then a pause. It cannot fire at anything on the ground.',
-      cost: 660,
+      cost: 610,
       buildTimeTicks: 190,
       hp: 340,
       speed: 32,
@@ -91,9 +94,9 @@ export const united_kingdom: NationalArms = {
       trait: 'Hits aircraft too',
       description: 'Light, quick helicopter with many small missiles, for targets on the ground and in the air.',
       cost: 1090,
-      hp: 330,
+      hp: 345,
       speed: 45,
-      weapon: { damage: 23, cooldownTicks: 11, targets: ['ground', 'air'] },
+      weapon: { damage: 24, cooldownTicks: 11, targets: ['ground', 'air'] },
     },
     gunboat: {
       name: 'River-class Patrol Ship',

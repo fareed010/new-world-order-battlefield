@@ -58,6 +58,7 @@ import {
   AI_RAID_TICKS,
   AI_REPROPOSE_GAP_TICKS,
   AI_RETARGET_INTERVAL_THINKS,
+  AI_ARMY_UNIT_PRICE,
   AI_UNITS_PER_AIR_GUARD,
   type AIDifficulty,
   type DifficultyProfile,
@@ -968,11 +969,11 @@ export class AIController {
         guard = null;
         continue;
       }
-      if (!surplus && !push && this.profile.capArmyAtWave && this.homeArmy(own).length >= this.waveSize) continue;
+      if (!surplus && !push && this.profile.capArmyAtWave && this.armySize(this.homeArmy(own)) >= this.waveSize) continue;
       // A surplus lifts the cap only to partnerMaxArmy (SIM_VERSION 49; playtest 8: a Recruit partner
       // fielded 72+ units and won matches on its own).
       const cap = surplus ? (maxArmy > 0 && this.profile.partnerMaxArmy > 0 ? Math.max(maxArmy, this.profile.partnerMaxArmy) : 0) : maxArmy;
-      if (cap > 0 && this.armyOf(own).length >= cap) continue;
+      if (cap > 0 && this.armySize(this.armyOf(own)) >= cap) continue;
       // Easy keeps to units a newcomer's turret and starting army can answer (SIM_VERSION 42).
       const combat = options.filter(
         (b) =>
@@ -1164,6 +1165,15 @@ export class AIController {
       const d = this.sim.getUnitDef(e);
       return !!d?.weapon && !d.transportCapacity;
     });
+  }
+
+  /**
+   * How much of an army cap these units fill. With MatchConfig.nativeArms by price: nations' own weapons cost from a third less to a third
+   * more, and by heads a nation of dear units got the larger army for the same cap (a Recruit's price did not matter at all).
+   */
+  private armySize(army: Entity[]): number {
+    if (this.sim.config.nativeArms !== true) return army.length;
+    return Math.floor(army.reduce((sum, e) => sum + (this.sim.getUnitDef(e)?.cost ?? 0), 0) / AI_ARMY_UNIT_PRICE);
   }
 
   /** Army units not committed to an attack wave. */
