@@ -59,7 +59,7 @@ const ORBIT_MS = 2600;
 const RETURN_MS = 2200;
 const REFIT_MS = 320;
 /** A finger means what is this near to it, in pixels: half of the 44 that a button has. */
-const FINGER_PX = 22;
+export const FINGER_PX = 22;
 /** How much of the theatre may be moved out of the free part of the screen, on its map. */
 const THEATRE_MARGIN = 0.12;
 

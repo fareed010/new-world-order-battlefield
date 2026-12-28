@@ -146,7 +146,7 @@ import { keepDiary, loadDiary } from '@/lib/battleDiary';
 import { CHAIR_SHORT } from '@/lib/crisis';
 import { CHAIR_GROUND, CHAIR_NAVY, CHAIR_SPECIAL } from '@/config/theatre';
 import { QUICK_TEXT, type QuickId } from '@/shared/talk';
-import { CHOICE_MS, ViewControl, type Landmark, type ViewKind } from './viewControl';
+import { CHOICE_MS, FINGER_PX, ViewControl, type Landmark, type ViewKind } from './viewControl';
 import type { Course } from './selfDrive';
 import type { RideOption } from './rideChoice';
 import type { SquadOrder } from './squad';
@@ -4860,12 +4860,14 @@ export class GameController {
     return t.x >= 0 && t.y >= 0 && t.x < this.sim.state.width && t.y < this.sim.state.height;
   }
 
-  /** Entity under the cursor that the local player can see (units first, then structures). */
+  /** Entity under the cursor that the local player can see (units first, then structures). A finger that hits nothing takes the nearest unit beside it. */
   private pick(sx: number, sy: number): Entity | null {
     const vis = this.viewVisibility();
     const radius = 12 * Math.max(this.cam.zoom, this.cam.projection ? 1 : 0);
     let best: Entity | null = null;
     let bestD = radius * radius;
+    let beside: Entity | null = null;
+    let besideD = this.touchInput ? FINGER_PX * FINGER_PX : -1;
     for (const e of this.sim.state.entities) {
       if (e.kind !== 'unit' || e.hp <= 0) continue;
       if (!isEntityVisibleTo(this.sim, vis, this.localNationId, e)) continue;
@@ -4879,6 +4881,11 @@ export class GameController {
       if (d <= bestD) {
         bestD = d;
         best = e;
+      }
+      const off = (b.x + b.w / 2 - sx) ** 2 + (b.y + b.h / 2 - sy) ** 2;
+      if (off <= besideD) {
+        besideD = off;
+        beside = e;
       }
     }
     if (best) return best;
@@ -4900,11 +4907,11 @@ export class GameController {
     }
     if (front) return front;
     const t = screenToTile(this.cam, sx, sy);
-    if (!this.inMap(t)) return null;
+    if (!this.inMap(t)) return beside;
     const st = this.sim.state;
     const sid = st.structureGrid[t.y * st.width + t.x];
     const s = sid ? this.sim.getEntity(sid) : undefined;
-    if (!s || !isEntityVisibleTo(this.sim, vis, this.localNationId, s)) return null;
+    if (!s || !isEntityVisibleTo(this.sim, vis, this.localNationId, s)) return beside;
     return s;
   }
 

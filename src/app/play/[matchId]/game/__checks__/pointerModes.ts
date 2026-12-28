@@ -47,7 +47,7 @@ import type { MatchConfig } from '@/shared/types';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
 import type { Entity, PlayerState } from '@/engine/types';
 import { ROLE_MILITARY, ROLE_MINING, ROLE_PREMIER, ROLE_PRESIDENT } from '@/shared/roles';
-import { RALLY_FLAG_COLOR } from '../renderer';
+import { RALLY_FLAG_COLOR, unitOnScreen } from '../renderer';
 import { gridToScreen } from '../iso';
 import { Assault } from '../assault';
 import { attackCounterText, type AttackKiller } from '../hudText';
@@ -1936,6 +1936,81 @@ async function main() {
     check(fp.ghostTile !== null && far.cam.x === x && far.cam.y === y, `build from afar: the view drifts away from the outline (${far.cam.x - x}, ${far.cam.y - y})`);
     g.document = doc;
     far.dispose();
+  }
+
+  // Loop 332: a finger that lands within 22 px of a unit takes it when nothing is nearer; an exact hit always wins, and a mouse stays exact.
+  {
+    const gc = new GameController({ ...cfg, matchId: 'SKIRMISH-FINGER' }, 'me', []);
+    const gp = gc as unknown as Priv & { selection: Set<number> };
+    gc.sim.step([]);
+    const nation = gc.sim.getPlayer('me');
+    const home = gc.sim.state.entities.find((e) => e.ownerId === 'me' && e.kind === 'structure')!;
+    const sent: { type: string; unitIds?: number[]; targetId?: number }[] = [];
+    (gc as unknown as { issue: (x: { type: string }) => boolean }).issue = (x) => (sent.push(x), true);
+    const soldier = (owner: PlayerState) => (gc.sim as unknown as SimPriv).spawnUnitNear(owner, owner.techTree.units.rifleman, home);
+    const one = soldier(nation);
+    const middle = (e: Entity) => {
+      const { box } = unitOnScreen(gc.cam, e, e.x / S, e.y / S);
+      return { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+    };
+    const put = (e: Entity, x: number, y: number) => {
+      e.x = e.prevX = Math.round(x * S);
+      e.y = e.prevY = Math.round(y * S);
+    };
+    const [hx, hy] = [home.x / S, home.y / S];
+    // Open, seen ground with nothing on it for 60 px round.
+    const free = (x: number, y: number) => {
+      const s = gridToScreen(gc.cam, x, y);
+      return [-60, -30, 0, 30, 60].every((dx) => [-60, -30, 0, 30].every((dy) => !gp.pick(s.x + dx, s.y + dy)));
+    };
+    put(one, hx, hy);
+    const spots = Array.from({ length: 169 }, (_, i) => [hx - 6 + (i % 13), hy - 6 + Math.floor(i / 13)] as const);
+    const [x, y] = spots.find(([sx, sy]) => sx > 3 && sy > 3 && free(sx, sy))!;
+    put(one, x, y);
+    const at = middle(one);
+    const touchAt = (px: number, py: number) => {
+      gp.onTouchStart({ preventDefault() {}, touches: [{ clientX: px, clientY: py }] });
+      gp.onTouchEnd({ preventDefault() {}, touches: [] });
+    };
+    const taken = (px: number, py: number) => {
+      gp.selection.clear();
+      (gc as unknown as { lastUnitClick: unknown }).lastUnitClick = null;
+      touchAt(px, py);
+      return [...gp.selection];
+    };
+    for (const off of [0, 12, 20, -20]) check(taken(at.x + off, at.y).includes(one.id), `finger: a tap ${off} px beside a soldier does not select him`);
+    check(!taken(at.x + 30, at.y).length, 'finger: a tap 30 px beside a soldier selects him');
+    // A mouse is exact.
+    gp.selection.clear();
+    const click = { clientX: at.x + 20, clientY: at.y, button: 0, target: null, preventDefault() {} };
+    gp.onMouseDown(click);
+    check(gp.pick(at.x + 20, at.y) === null, 'finger: the mouse reaches as far as a finger');
+    gp.onMouseUp(click);
+    // Of two, the nearer.
+    const two = soldier(nation);
+    put(two, x + 0.65, y - 0.65);
+    const other = middle(two);
+    const gap = other.x - at.x;
+    check(gap > 30, `setup: the two soldiers stand ${gap.toFixed(0)} px apart`);
+    check(taken(at.x + gap * 0.4, at.y).includes(one.id) && taken(at.x + gap * 0.6, at.y).includes(two.id), 'finger: between two soldiers the farther one is selected');
+    put(two, hx, hy);
+    // With somebody selected a tap on open ground sends him, and one beside an enemy attacks.
+    taken(at.x, at.y);
+    sent.length = 0;
+    touchAt(at.x + 30, at.y);
+    check(sent.length === 1 && /MOVE/.test(sent[0].type), `finger: a tap on open ground 30 px beside a soldier sends nobody (${JSON.stringify(sent)})`);
+    const foe = soldier(gc.sim.getPlayer('ai'));
+    put(foe, x + 1, y - 1);
+    const his = middle(foe);
+    sent.length = 0;
+    touchAt(his.x + 20, his.y);
+    check(sent[0]?.type === 'ATTACK' && sent[0].targetId === foe.id, `finger: a tap 20 px beside an enemy does not attack him (${JSON.stringify(sent)})`);
+    // Nobody whom the fog hides is found this way.
+    const visible = gc as unknown as { viewVisibility(): Uint8Array };
+    const dark = new Uint8Array(gc.sim.state.width * gc.sim.state.height);
+    visible.viewVisibility = () => dark;
+    check(gp.pick(his.x + 20, his.y) === null, 'finger: a tap finds an enemy in the fog');
+    gc.dispose();
   }
 
   console.log(`pointerModes: ${passed} passed, ${failures} failed`);
