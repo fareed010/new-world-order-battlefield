@@ -242,6 +242,12 @@ async function main() {
     }
   });
 
+  await check("the announcer lets a short tone finish, and never waits long", async () => {
+    const { lineStartS } = await import("../engine");
+    assert.ok(lineStartS(10, 10.245) >= 10.245, "he speaks over the error tone");
+    assert.ok(lineStartS(10, 12) <= 10.3 && lineStartS(10, 3) < 10.1, "he waits for a siren, or for a tone long over");
+  });
+
   console.log(`audio settings: ${passed} passed`);
 }
 

@@ -300,6 +300,10 @@ const WORLD_WARN_LEVEL = 0.45;
 const WORLD_GAP = { hz: 2400, q: 0.45, db: -10 } as const;
 /** The world steps back before the first word (s). */
 const VOICE_LEAD_S = 0.09;
+/** A line waits at most this long for a tone that has just begun: spoken over, a short one is not heard at all. */
+const TONE_FIRST_S = 0.3;
+/** When a line begins that is asked for now, in the audio clock's seconds. */
+export const lineStartS = (nowS: number, toneEndsS: number): number => Math.max(nowS + VOICE_LEAD_S, Math.min(toneEndsS, nowS + TONE_FIRST_S));
 /** Consonants, which gunfire covers first, are lifted. */
 const VOICE_PRESENCE = { hz: 3000, q: 0.6, db: 4 } as const;
 /** Lines recorded quieter than the rest (which are at -17.5 LUFS), or with weak consonants, brought up to them. */
@@ -561,6 +565,8 @@ export class AudioEngine {
 
   private voiceQueue: QueuedLine[] = [];
   private speaking = false;
+  /** When the last tone that tells of something is over (audio clock). */
+  private toneEndsS = 0;
   /** The line that is heard now. */
   private spoken: AudioBufferSourceNode | null = null;
   private lastVoice = new Map<SpokenId, number>();
@@ -1021,7 +1027,10 @@ export class AudioEngine {
         this.sounding.delete(voice);
         for (const n of chain) n.disconnect();
       };
-    if (dest !== this.worldIn && WARNS.has(id)) this.makeWay(Math.min(1.6, buf.duration));
+    if (dest !== this.worldIn && WARNS.has(id)) {
+      this.toneEndsS = (this.ctx?.currentTime ?? 0) + buf.duration;
+      this.makeWay(Math.min(1.6, buf.duration));
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -1308,7 +1317,7 @@ export class AudioEngine {
           this.pumpVoice();
         }, 180);
       };
-      src.start(ctx.currentTime + VOICE_LEAD_S, 0, next.id === 'warning' ? WARNING_WORD.endS : undefined);
+      src.start(lineStartS(ctx.currentTime, this.toneEndsS), 0, next.id === 'warning' ? WARNING_WORD.endS : undefined);
     });
   }
 
