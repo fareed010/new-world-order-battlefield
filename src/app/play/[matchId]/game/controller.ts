@@ -141,7 +141,7 @@ import { drawStepMark } from './stepMark';
 import { TALK_TAP_PX, talkFar } from './talkMark';
 import { MarkPlate } from './markPlate';
 import { withoutLosses } from './theatre/toll';
-import { heldChairs, purseOf } from './theatre/view';
+import { heldChairs, purseOf, structureName } from './theatre/view';
 import { WHEEL_PHRASES, pingName } from './theatre/words';
 import { diaryOutdated, keepDiary, loadDiary } from '@/lib/battleDiary';
 import { CHAIR_SHORT } from '@/lib/crisis';
@@ -4008,7 +4008,7 @@ export class GameController {
     if (!weapons.length) return null;
     const cls = damageClassOf(this.sim, e);
     const effect = attackEffect(weapons, cls, e.armor, hunts) ?? 'ok';
-    const target = e.kind === 'structure' ? (this.sim.getStructureDef(e)?.name ?? 'this target') : (this.sim.getUnitDef(e)?.name ?? 'this target');
+    const target = e.kind === 'structure' ? (structureName(this.sim, e) ?? 'this target') : (this.sim.getUnitDef(e)?.name ?? 'this target');
     return {
       effect,
       weakText: weakText(first === null ? 'these units' : pluralUnit(first, 2), pluralUnit(target, 2), (e.kind === 'unit' && e.naval && hunters(this.sim.findPlayer(this.localNationId)?.techTree.units ?? {}, e.typeId, cls, e.armor)) || COUNTER_HINT[cls]),
@@ -8439,7 +8439,7 @@ export class GameController {
       const cap = e.kind === 'unit' ? sim.getUnitDef(e)?.transportCapacity : undefined;
       if (cap) hint = `${sim.passengersOf(e.id).length}/${cap} aboard · ${this.touchInput ? 'tap it with land units selected to board' : 'right-click it with land units to board, U to unload at the shore'}`;
       const owner = e.ownerId === this.localNationId ? '' : ` (${nameOf(e.ownerId)})`;
-      label = `${def?.name ?? e.typeId}${owner}`;
+      label = `${(e.kind === 'structure' ? structureName(sim, e) : def?.name) ?? e.typeId}${owner}`;
       const frac = e.maxHp > 0 ? e.hp / e.maxHp : 0;
       condition = hpCondition(frac);
       if (e.kind === 'structure' && !e.complete) {
@@ -8454,8 +8454,7 @@ export class GameController {
       let hp = 0;
       let maxHp = 0;
       for (const e of group) {
-        const def = e.kind === 'unit' ? sim.getUnitDef(e) : sim.getStructureDef(e);
-        const name = def?.name ?? e.typeId;
+        const name = (e.kind === 'unit' ? sim.getUnitDef(e)?.name : structureName(sim, e)) ?? e.typeId;
         counts.set(name, (counts.get(name) ?? 0) + 1);
         hp += Math.max(0, e.hp);
         maxHp += e.maxHp;
