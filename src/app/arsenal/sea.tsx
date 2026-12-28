@@ -6,7 +6,41 @@ import type { ArmsTable, NationArms } from './arms';
 
 const usa: NationArms<'sea'> = {};
 
-const china: NationArms<'sea'> = {};
+const china: NationArms<'sea'> = {
+  gunboat: {
+    // All its missiles at once, low over the water; against aircraft one.
+    shot: { kind: 'salvo', count: 8, gap: 0.07 },
+    at: { air: { like: 'ap_rocket', shot: { kind: 'missile', size: 1, count: 1 } } },
+    running: voiced(RUNNING.boat, 0.9),
+    // Two sharp hulls under one bridge, launchers at the stern.
+    icon: (
+      <>
+        <path d="M4 17.6h38l19.6 2.6L50 23.4H5.4Z" />
+        <path d="M5.6 24.2h15.6l-1.6 2.8H7ZM30 24.2h19.6l-7 2.8H31.4Z" />
+        <path fillRule="evenodd" d="M21.6 16.8 25 8h10.4l7.6 8.8ZM29.6 10v2.6h7.2L34.6 10Z" />
+        <path d="M5 16.8v-6l3-1.6h10.6v7.6Z" />
+        <path d="M8 11.4h8.6v1.2H8ZM8 14h8.6v1.2H8Z" opacity="0.35" />
+        <path d="M27.4 1h1.2v6.4h-1.2ZM24.8 2.8h6.4v1.2h-6.4ZM45.6 14.6h3l.4 1h5v1h-5l-.4.8h-3Z" opacity="0.75" />
+        <path d="M2 27.8h53v1.2H2Z" opacity="0.35" />
+      </>
+    ),
+  },
+  destroyer: {
+    at: { air: { like: 'ap_rocket' } },
+    running: voiced(RUNNING.ship, 0.9),
+    // A long closed hull and one smooth tower that holds bridge, mast and radars.
+    icon: (
+      <>
+        <path d="M.8 18.6h45.6l17-3.4-6.6 11.6H2.6Z" />
+        <path fillRule="evenodd" d="M25.4 17.8 27.6 7.4h4L33 1.4h5.6L40 7.4h2.6l3.8 10.4ZM30.6 9.4v4.2h4.2V9.4ZM36.6 9.4v4.2h5l-1.6-4.2Z" />
+        <path d="M5.6 17.8v-6.4h10.2l1-2.8h5l1.6 9.2Z" />
+        <path d="M10 14h4v3.8h-4Z" opacity="0.35" />
+        <path d="M48.6 17v-2.6l2-1.6h3.4l.6.6h6.8v1.2h-6.8v1.4Z" />
+        <path d="M.8 27.8h57V29H.8Z" opacity="0.35" />
+      </>
+    ),
+  },
+};
 
 const united_kingdom: NationArms<'sea'> = {};
 

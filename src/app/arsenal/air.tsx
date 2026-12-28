@@ -1,12 +1,32 @@
 /** Helicopters and jets of the nations: looks and sounds of their own (what a row may hold: ./arms.ts). Each nation has a block of its own, so that several can be built at once. */
 
-import { RUNNING } from '@/app/audio/running';
+import { RUNNING, voiced } from '@/app/audio/running';
 import type { ArmsTable, NationArms } from './arms';
 import { wheels } from './draw';
 
 const usa: NationArms<'air'> = {};
 
-const china: NationArms<'air'> = {};
+const china: NationArms<'air'> = {
+  attack_helicopter: {
+    shot: { kind: 'missile', size: 0.85, count: 1 },
+    // Five blades and a light body: a quicker, higher beat.
+    running: voiced(RUNNING.helicopter, 1.14),
+    // As thin as a pencil: two glass steps, a long boom, the gun under the chin.
+    icon: (
+      <>
+        <path d="M13 3h42v1.1H13Z" opacity="0.75" />
+        <path d="M32.6 1.8h3v5.6h-3Z" />
+        <path fillRule="evenodd" d="M1.6 5.4h3.2l3.6 6.8 18.4.6 3.4-5.4h8l3 2.2h4l3.2 3h3.6l6.6 4.2-.6 1.8-9.4 1.2H33l-7.6-3.2-18-1.6-2.6-1ZM40.6 11l-.4 2h3.6l-1.4-2ZM48.6 14.2v1.6h5L51 14.2Z" />
+        <path fillRule="evenodd" d={wheels([4.4], 4.2, 3.3, 14)} opacity="0.75" />
+        <path d="M25.6 20.8h13l2 1.2-2 1.2h-13ZM30.6 18.6h2.4v2.4h-2.4Z" opacity="0.75" />
+        <path d="M49.4 19.6h2.2v1.4h7v1.1h-8.4Z" />
+        <path fillRule="evenodd" d={wheels([44], 2.4, 0.9)} />
+        <path fillRule="evenodd" d={wheels([12], 1.6, 0.6, 21)} />
+        <path d="M43.4 19.4h1.2v5h-1.2Z" opacity="0.6" />
+      </>
+    ),
+  },
+};
 
 const united_kingdom: NationArms<'air'> = {};
 

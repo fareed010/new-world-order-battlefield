@@ -7,7 +7,39 @@ import type { ArmsTable, NationArms } from './arms';
 
 const usa: NationArms<'wheels'> = {};
 
-const china: NationArms<'wheels'> = {};
+const china: NationArms<'wheels'> = {
+  recon_buggy: {
+    shot: { ...rounds.MACHINE_GUN, count: 3, gap: 0.085, length: 1.5, width: 0.02 },
+    running: voiced(RUNNING.truck, 1.06),
+    // Flat nose, sloping back, a shielded gun on the roof and a spare wheel behind.
+    icon: (
+      <>
+        <path fillRule="evenodd" d="M7 22 9.6 11.4 17 7.2h21.6l4.2 5.4h13.6l1.6 1.6V22h-4.9A6.8 6.8 0 0 0 39.5 22H25.3A6.8 6.8 0 0 0 11.9 22ZM31.6 9v3.8h7.2L35.8 9ZM20.6 9v3.8h8.2V9Z" />
+        <path fillRule="evenodd" d={wheels([18.6, 46.2], 5.8, 2.4)} />
+        <path fillRule="evenodd" d={wheels([4.6], 4, 1.4, 17)} opacity="0.75" />
+        <path d="M22 6.4V1.6h2.2l1.2 1.6h4V2.6h4.4v.8h13v1.4h-13v.6h-4.4v1Z" />
+        <path d="M26 22.8h12.8l-.8 2.4H26.8Z" opacity="0.6" />
+      </>
+    ),
+  },
+  artillery: {
+    // One pod: the other half and the pause between them in round 20 of the plan.
+    shot: { kind: 'salvo', count: 5, gap: 0.2 },
+    running: voiced(RUNNING.truck, 0.8),
+    // Two closed boxes, one behind the other, high over a long lorry with its cab in front of the wheels.
+    icon: (
+      <>
+        <g transform="rotate(-17 21 10)">
+          <path fillRule="evenodd" d="M1 4.4h18.8v10H1ZM3 6.6v1.2h14.8V6.6ZM3 10.8V12h14.8v-1.2Z" />
+          <path fillRule="evenodd" d="M21.4 4.4h18.8v10H21.4ZM23.4 6.6v1.2h14.8V6.6ZM23.4 10.8V12h14.8v-1.2Z" />
+        </g>
+        <path d="M2 19.8h45v2.8H2ZM12 16.4h9l3 3.4H9Z" opacity="0.6" />
+        <path fillRule="evenodd" d="M48.4 24V9.8h11.2l2.4 2.4V24ZM52.4 12v4.6h7.8V13l-1-1Z" />
+        <path fillRule="evenodd" d={wheels([7, 16.4, 34, 43.4], 3.9, 1.4)} />
+      </>
+    ),
+  },
+};
 
 const united_kingdom: NationArms<'wheels'> = {};
 

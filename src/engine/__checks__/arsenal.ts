@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { aiProfiles, type AIDifficulty } from '@/config/ai';
 import { ARSENALS, hasOwnArms, type NationalArms } from '@/config/arsenal';
-import { COUNTRIES, COUNTRY_IDS, LONG_GUNS, NEW_MATCH_RULES, OLD_MATCH_RULES, applyPct, buildTechTree, getCountryTechTree, isPartnerId, type CountryTechTree, type PlayableCountryId, type ResolvedUnit } from '@/config/countries';
+import { COUNTRIES, COUNTRY_IDS, LONG_GUNS, NEW_MATCH_RULES, OLD_MATCH_RULES, applyPct, buildTechTree, describePassive, getCountryTechTree, isPartnerId, type CountryTechTree, type PlayableCountryId, type ResolvedUnit } from '@/config/countries';
 import { ARMY_MODIFIERS } from '@/config/bigFights';
 import { arcs } from '@/config/driving';
 import { farthestReach, plainReach, reachToBuildings } from '@/config/reach';
@@ -60,6 +60,12 @@ assert.equal(tank.name, BASE_UNITS.heavy_tank.name, 'a slot the row leaves out s
 assert.deepEqual(tree.startingUnits, row.startingUnits);
 assert.equal(tree.structures.gun_turret.name, 'Own Turret');
 assert.deepEqual([tree.superweapon.name, tree.superweapon.kind], ['Own Lance', COUNTRIES.usa.superweapon.kind]);
+// A passive that sets a number of the common unit adds as much to the nation's own: China's riflemen (125 to 140), Germany's guns (11 to 12).
+const plain = { ...OLD_MATCH_RULES, nativeArms: true };
+const kit = buildTechTree('china', null, plain, { units: { rifleman: { name: 'Own Rifleman', trait: 'Own trait', hp: 120 } } });
+assert.equal(kit.units.rifleman.hp, 135, 'the bonus of a passive comes on top of the row');
+assert.deepEqual(kit.country.passives.flatMap((p) => describePassive(p, kit)).filter((line) => /rifle/i.test(line)), ['Own Rifleman HP +15'], 'and its text says so');
+assert.equal(buildTechTree('germany', null, plain, { units: { artillery: { trait: 'Own trait', weapon: { rangeTiles: 9 } } } }).units.artillery.weapon!.rangeTiles, 10);
 assert.throws(() => buildTechTree('usa', null, rules, { units: { no_such_unit: { trait: '' } } }), /no_such_unit/);
 assert.throws(() => buildTechTree('usa', null, rules, { units: {}, structures: { no_such_place: { name: '', description: '' } } }), /no_such_place/);
 
@@ -109,9 +115,6 @@ function faults(rows: Rows): string[] {
   const out: string[] = [];
   for (const { nation, arms, tree: t } of trees) {
     for (const [id, own] of Object.entries(arms.units)) {
-      // What a passive replaces, the row says for nothing.
-      const { weapon: gun = {}, ...rest } = COUNTRIES[nation].unitOverrides[id] ?? {};
-      for (const key of [...Object.keys(rest).filter((k) => k in own), ...Object.keys(gun ?? {}).filter((k) => k in (own.weapon ?? {}))]) out.push(`${nation}, ${id}: a passive in countries.ts replaces its ${key}, so the row's has no effect: make the passive a unitModifier (flat or pct)`);
       if (/\d+ ?(?:tiles?\b|%|credits|\$|seconds?\b)|\$\d/.test(`${own.description ?? ''} ${own.trait}`)) out.push(`${nation}, ${id}: its text names a number that bonuses change`);
       if (!own.description) out.push(`${nation}, ${id}: has no description, so its card describes the common one`);
       if (!t.units[id].weapon) out.push(`${nation}, ${id}: is unarmed`);
@@ -227,7 +230,6 @@ const WRONG: readonly [what: string, rows: Rows, fault: RegExp][] = [
   ['a gun that no longer breaks buildings', { russia: change('light_tank', { weapon: { vs: {} } }) }, /light_tank: "Breaks buildings" is not true/],
   ['a claim that nobody computes', { russia: change('gunboat', { trait: 'Loudest boat' }) }, /gunboat: claims "Loudest"/],
   ['a number in a text', { russia: change('gunboat', { description: 'Reaches 5 tiles.' }) }, /gunboat: its text names a number/],
-  ['a number that a passive replaces', { china: { units: { rifleman: { trait: 'Quick', description: 'Quick.', hp: 120 } } } }, /china, rifleman: a passive in countries\.ts replaces its hp/],
 ];
 for (const [what, rows, fault] of WRONG) assert.ok(faults(rows).some((f) => fault.test(f)), `${what} passes: ${faults(rows).join('; ') || 'no fault'}`);
 // What the level's rule was: a helicopter whose shells fall in an arc, from beyond a Gun Turret.

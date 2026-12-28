@@ -5,7 +5,60 @@ import type { ArmsTable, NationArms } from './arms';
 
 const usa: NationArms<'foot'> = {};
 
-const china: NationArms<'foot'> = {};
+const china: NationArms<'foot'> = {
+  rifleman: {
+    shot: { ...rounds.RIFLE, count: 4, gap: 0.05, length: 0.75 },
+    // At the ready with one knee forward: short rifle, optic, drum.
+    icon: (
+      <>
+        <path d="M14.6 11.4h5.2v9h-4l-1.2-1.6Z" opacity="0.6" />
+        <path d="M22.4 7c0-3.2 2-5.2 4.8-5.2s4.6 1.8 5 4.4l1.2.6v1.3h-11Z" />
+        <path d="M25 9h5.8l-.2 2-1.4.9h-3.8Z" opacity="0.75" />
+        <path d="M20.6 12.6h9l3.4 1.8v3.8l5 .2-.2 1.9H21.4Z" />
+        <path d="M29.4 14h5.2l.6-.8h8.6v.8h8v1.4h-8v1H29.4ZM35 10.6h6v1.8h-6Z" />
+        <path d="M40.4 16.8a3 3 0 1 0 .01 6 3 3 0 0 0-.01-6Z" />
+        <path d="M27.4 21.4h6l5.4 3v3.4l2.4.2v1h-6l-.4-3.2-5.4-1.4Z" />
+        <path d="M21.4 21.4h5.4l-3.6 4.4-5.6 2.4V29h-3.8v-2.4l5-2.2Z" opacity="0.6" />
+      </>
+    ),
+  },
+  rocket_trooper: {
+    shot: { kind: 'missile', size: 0.95, count: 1 },
+    // Tube on the shoulder, muzzle high: it climbs and comes down on the roof. A second tube on the back.
+    icon: (
+      <>
+        <g transform="rotate(-24 30 11)">
+          <path d="M9.4 6.2h5.2v7.6H9.4ZM45.4 6.2h5.2v7.6h-5.2Z" />
+          <path d="M14.6 7.4h30.8v5.2H14.6Z" />
+          <path d="M32 13.2h6.4v4.4H32Z" opacity="0.75" />
+        </g>
+        <path d="M20.6 9.4c0-3 1.8-4.8 4.4-4.8 1.6 0 2.8.6 3.6 1.8L20.6 10Z" />
+        <path d="M27.6 13.6h4.6v1.8h-4.6Z" opacity="0.75" />
+        <path d="M22.4 14.8h8.8l3 1.6 4-2.2 1.2 1.8-5 3.4-2.4-.6-.4 2.6h-8Z" />
+        <path d="M13.6 15.4h6.6v7h-6.6Z" opacity="0.6" />
+        <path d="M27.6 22.4H34l1.8 5 3 .5V29h-6.6l-1.6-4Z" />
+        <path d="M23.4 22.4h4l-1.6 3.4-2 2.2v1h-6v-1.3l2.6-1.7Z" opacity="0.6" />
+      </>
+    ),
+  },
+  jade_guard: {
+    // Slow, fat grenades instead of a cannon's tracer.
+    shot: { ...rounds.LIGHT_GUN, flash: 0.3, length: 0.45, width: 0.03, vapour: 0.03 },
+    // Down on one knee behind a long launcher on its two legs, drum below.
+    icon: (
+      <>
+        <path fillRule="evenodd" d="M15 8.8V5.4L17.2 3h5l2.2 2v3.8l-1.6 1.6h-6.4ZM20 5.4v1.8h4.4V5.4Z" />
+        <path d="M11 11.6l3-.8 9 .6 3.4 2.6 5-.2v2.6l-6 .8-1 4.4H13l-2.4-4.6Z" />
+        <path d="M23.6 11.2h13.6v-1h6v1h13V10h5.4v5h-5.4v-1.2h-13l-1.6 1.6H28l-4.4 1.4Z" />
+        <path d="M30 7.4h7v2.6h-7Z" opacity="0.75" />
+        <path d="M36.6 15.6a3.6 3.6 0 1 0 .01 7.2 3.6 3.6 0 0 0-.01-7.2Z" />
+        <path d="M49.6 14.6h2L56 29h-1.8L50.6 18 47 29h-1.8Z" opacity="0.6" />
+        <path d="M14.6 22.6h9.6l5 .8 1 4.4 2.2.2v1h-6.2l-1-3-6.6.6Z" />
+        <path d="M11.4 22.6h4.4l-1.4 3.6.6 2.8H4.6v-2.2l5.4-.6Z" opacity="0.6" />
+      </>
+    ),
+  },
+};
 
 const united_kingdom: NationArms<'foot'> = {};
 

@@ -987,32 +987,36 @@ const STAT_LABELS: Record<string, string> = {
   splashTiles: 'splash',
 };
 
-/** Human-readable "Unit stat base -> new" lines for unit overrides (diffed against BASE_UNITS; a nation's own weapon has no such base). */
+/** Human-readable "Unit stat base -> new" lines for unit overrides (diffed against BASE_UNITS); "Unit stat +n" for a nation's own weapon (overrideOwn). */
 function describeUnitOverrides(overrides: Readonly<Record<UnitTypeId, UnitOverride>>, { units }: Pick<CountryTechTree, 'units'>): string[] {
   const out: string[] = [];
   const fmt = (v: unknown) => (Array.isArray(v) ? v.join('/') : String(v));
+  const line = (id: UnitTypeId, key: string, prev: unknown, next: unknown) => {
+    const what = `${units[id]?.name ?? id} ${STAT_LABELS[key] ?? key}`;
+    if (prev === undefined) return `${what} ${fmt(next)}`;
+    if (!units[id]?.native) return `${what} ${fmt(prev)} → ${fmt(next)}`;
+    const more = Number(next) - Number(prev);
+    return `${what} ${more > 0 ? '+' : ''}${more}`;
+  };
   for (const id of Object.keys(overrides).sort()) {
     const o = overrides[id];
-    const base = !units[id]?.native && Object.prototype.hasOwnProperty.call(BASE_UNITS, id)
+    const base = Object.prototype.hasOwnProperty.call(BASE_UNITS, id)
       ? (BASE_UNITS as Record<string, UnitDefinition>)[id]
       : undefined;
-    const name = units[id]?.name ?? id;
     const { weapon, ...rest } = o;
     for (const key of Object.keys(rest).sort()) {
       const next = (rest as Record<string, unknown>)[key];
       const prev = base ? (base as unknown as Record<string, unknown>)[key] : undefined;
       if (prev === next) continue;
-      const label = STAT_LABELS[key] ?? key;
-      out.push(prev === undefined ? `${name} ${label} ${fmt(next)}` : `${name} ${label} ${fmt(prev)} → ${fmt(next)}`);
+      out.push(line(id, key, prev, next));
     }
-    if (weapon === null) out.push(`${name} unarmed`);
+    if (weapon === null) out.push(`${units[id]?.name ?? id} unarmed`);
     else if (weapon) {
       for (const key of Object.keys(weapon).sort()) {
         const next = (weapon as Record<string, unknown>)[key];
         const prev = base?.weapon ? (base.weapon as unknown as Record<string, unknown>)[key] : undefined;
         if (prev === next) continue;
-        const label = STAT_LABELS[key] ?? key;
-        out.push(prev === undefined ? `${name} ${label} ${fmt(next)}` : `${name} ${label} ${fmt(prev)} → ${fmt(next)}`);
+        out.push(line(id, key, prev, next));
       }
     }
   }
@@ -1132,6 +1136,22 @@ function applyOverride(unit: ResolvedUnit, o: UnitOverride): ResolvedUnit {
   return { ...unit, ...rest, weapon: nextWeapon };
 }
 
+/** `o` as it reads on a nation's own weapon: what it adds to the common unit's number, it adds to the own one's. */
+function overrideOwn(own: ResolvedUnit, o: UnitOverride): UnitOverride {
+  const common = (BASE_UNITS as Readonly<Record<string, UnitDefinition>>)[own.id];
+  const add = (to: object, over: object, from: object): object =>
+    Object.fromEntries(
+      Object.entries(over).map(([key, next]) => {
+        const [now, was] = [to, from].map((u) => (u as Record<string, unknown>)[key]);
+        if (typeof now !== 'number' || typeof was !== 'number' || typeof next !== 'number') throw new Error(`${own.id}: a passive sets ${key}, which is no number to add to a nation's own weapon`);
+        return [key, now + next - was];
+      }),
+    );
+  const { weapon, ...rest } = o;
+  if (weapon === null) throw new Error(`${own.id}: a passive disarms a nation's own weapon`);
+  return { ...add(own, rest, common), ...(weapon && { weapon: add(own.weapon!, weapon, common.weapon!) }) };
+}
+
 /** A unit with the nation's row of ARSENALS. How the name reads in the plural is the pages' business (pluralUnit). */
 function applyArms(unit: ResolvedUnit, arms: NationalUnit, nation: PlayableCountryId): ResolvedUnit {
   const own: Partial<NationalUnit> = { ...arms };
@@ -1223,7 +1243,8 @@ const techTreeCache = new Map<string, CountryTechTree>();
  * Order (each step sees the previous step's output):
  *   1. Copy every base unit.
  *   2. Drop base units replaced by an exclusive unit.
- *   3. Apply the nation's row of ARSENALS (`nativeArms`), then `unitOverrides` (stat replacement, weapon fields shallow-merged).
+ *   3. Apply the nation's row of ARSENALS (`nativeArms`), then `unitOverrides` (stat replacement, weapon fields shallow-merged;
+ *      on a unit of that row the difference from the common unit is added instead: overrideOwn).
  *   4. Add exclusive units, each with its own entry of that row.
  *   5. Apply passive `unitModifiers` in declaration order to every in-scope unit
  *      (exclusive units included).
@@ -1291,7 +1312,7 @@ export function buildTechTree(countryId: PlayableCountryId, partnerId: PartnerId
   for (const id of Object.keys(c.unitOverrides).sort()) {
     const u = units.get(id);
     if (!u) throw new Error(`${c.id}: override targets unknown or replaced unit ${id}`);
-    units.set(id, applyOverride(u, c.unitOverrides[id]));
+    units.set(id, applyOverride(u, u.native ? overrideOwn(u, c.unitOverrides[id]) : c.unitOverrides[id]));
   }
 
   // 4. exclusive units

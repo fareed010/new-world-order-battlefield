@@ -7,7 +7,37 @@ import type { ArmsTable, NationArms } from './arms';
 
 const usa: NationArms<'tracks'> = {};
 
-const china: NationArms<'tracks'> = {};
+const china: NationArms<'tracks'> = {
+  light_tank: {
+    shot: { ...rounds.TANK_GUN, length: 1.3, width: 0.018 },
+    running: voiced(RUNNING.tank, 1.22),
+    // Low and long: a small wedge of a turret far forward, a thin gun, a rack behind.
+    icon: (
+      <>
+        <path fillRule="evenodd" d={track(7, 53, 5.8, 6)} opacity="0.6" />
+        <path d="M4 17.4 7 15.6h40.6l11.4 4-2.6 2.8H5.6Z" />
+        <path d="M20.6 14.8v-3.4l5.4-2h9.6l9.4 3.4-2 2Z" />
+        <path d="M43.4 11.4h8.4v-.5h3v.5H62v1.3H43.4Z" />
+        <path fillRule="evenodd" d="M12.4 9.8h7.4v4.6h-7.4ZM13.8 11v.8h4.6V11ZM13.8 12.6v.8h4.6v-.8Z" opacity="0.75" />
+        <path d="M29.6 6h4.6v2.6h-4.6ZM23.4 1.6h.8v7.4h-.8Z" opacity="0.75" />
+      </>
+    ),
+  },
+  heavy_tank: {
+    shot: { ...rounds.TANK_GUN, length: 2.1, vapour: 0.12 },
+    running: voiced(RUNNING.tank, 0.94),
+    // The arrowhead turret, with the gun out of its point.
+    icon: (
+      <>
+        <path fillRule="evenodd" d={track(4, 57, 6.8, 6)} opacity="0.6" />
+        <path d="M2.4 16h47.4l10.6 2.2-1.8 3.2H4Z" />
+        <path d="M7.6 15V7.4h9.2l3-1.8h12.6L46.6 11l-9 4Z" />
+        <path d="M44 9.8h5.4v-.6h5.2v.6h9V12H44Z" />
+        <path d="M26 2h7.4v2.8H26ZM10.4 0h.9v6.4h-.9ZM15 4h6v1.4h-6Z" opacity="0.75" />
+      </>
+    ),
+  },
+};
 
 const united_kingdom: NationArms<'tracks'> = {};
 
