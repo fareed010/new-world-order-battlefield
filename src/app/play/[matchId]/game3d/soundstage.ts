@@ -242,7 +242,9 @@ export class Soundstage {
         const { x, y, z } = this.body(frame, e);
         if (!hear(engineEar, x, y, z, running.reach, heard)) continue;
         // A voice that sounds already is kept unless another is clearly louder.
-        const gain = e === own ? 2 : heard.gain * (voices.some((v) => v.id === e.id) ? 1.6 : 1);
+        // The one that comes for the player is never drowned by his own tanks.
+        const hunts = e.flight?.lit && e.ownerId !== frame.localNationId ? 3 : 1;
+        const gain = e === own ? 2 : heard.gain * hunts * (voices.some((v) => v.id === e.id) ? 1.6 : 1);
         if (candidates.length === VOICES && gain <= candidates[VOICES - 1].gain) continue;
         let at = candidates.length;
         while (at > 0 && candidates[at - 1].gain < gain) at--;
@@ -310,7 +312,8 @@ export class Soundstage {
     v.work += (wanted - v.work) * Math.min(1, dt * (wanted > v.work ? REV_UP : REV_DOWN));
     hear(engineEar, pose.x, pose.y + 0.2, pose.z, v.running.reach, heard);
     const d = Math.hypot(pose.x - engineEar.x, pose.y - engineEar.y, pose.z - engineEar.z);
-    const bend = riding && !isOwn && v.distance >= 0 && dt > 0 ? doppler((v.distance - d) / dt) : 1;
+    // A drone is heard to come nearer from above as well.
+    const bend = (riding || e.flight) && !isOwn && v.distance >= 0 && dt > 0 ? doppler((v.distance - d) / dt) : 1;
     v.distance = d;
     if (within) {
       // Felt through the seat: all of the low end, less of the rest the better it is shut.

@@ -4,10 +4,11 @@ import { Mulberry32, SUBTILES_PER_TILE, SkirmishHost, Simulation, Visibility, en
 import { LocalAIDriver } from '@/engine/ai/LocalAIDriver';
 import { displaySlot, slotColor } from '@/app/components/slotColors';
 import { planSkirmish, skirmishAiSeats, skirmishPlayers, HUMAN_PLAYER_ID, type SkirmishSetup } from '@/lib/skirmish';
-import { TICK_RATE_HZ, type EntityId, type PlayerId, type TheatreId } from '@/shared/types';
+import { TICK_RATE_HZ, type EntityId, type GameCommand, type PlayerId, type TheatreId } from '@/shared/types';
 import { NEW_BATTLE } from '@/config/countries';
 import { CHAIR_AIR, getTheatre, matchConfigFor } from '@/config/theatre';
 import { damageClassOf, firedOf } from '../play/[matchId]/game/fired';
+import { DroneWatch } from '../play/[matchId]/game/droneDesk';
 import { FogMemory } from '../play/[matchId]/game/fogMemory';
 import { MatchAudio } from '../play/[matchId]/game/matchAudio';
 import { seesAsOwn } from '../play/[matchId]/game/relations';
@@ -23,6 +24,8 @@ import {
   shotFxLifetime,
   type CompleteFx,
   type DeathFx,
+  DRONE_FX_MS,
+  type DroneFx,
   type IncomeFx,
   type ShotFx,
   type StrikeFx,
@@ -32,6 +35,7 @@ import { flightUp } from '../play/[matchId]/game3d/drawnAt';
 import type { WorldInput } from '../play/[matchId]/game3d/frame';
 import type { Dev3DParams } from './params';
 import { stageCrisis } from './stagedCrisis';
+import { stageDrones } from './stagedDrones';
 
 const STEP_MS = 1000 / TICK_RATE_HZ;
 const INPUT_DELAY_TICKS = 1;
@@ -110,6 +114,10 @@ export class DevBattle {
     hits: new Map<EntityId, number>(),
     promotes: new Map<EntityId, number>(),
   };
+  /** Drone Teams on the stage, and what they are told in a tick. */
+  private stagedOrders: ((tick: number) => GameCommand[]) | null = null;
+  private readonly droneWatch: DroneWatch;
+  private readonly droneFx: DroneFx[] = [];
   private lastMs = -1;
   private owedMs = 0;
 
@@ -120,6 +128,10 @@ export class DevBattle {
     this.localId = localId;
     this.cabinets = params.war ? LocalAIDriver.forSim(sim) : null;
     this.memory = new FogMemory(localId);
+    this.droneWatch = new DroneWatch(sim, localId);
+    if (params.drones && params.staged && !params.theatre) {
+      this.stagedOrders = stageDrones(sim, localId);
+    }
     for (const p of this.sim.state.players) this.colors.set(p.id, slotColor(displaySlot(p.slot, 0)));
     this.allVisible = new Uint8Array(this.sim.state.width * this.sim.state.height).fill(Visibility.Visible);
   }
@@ -130,7 +142,8 @@ export class DevBattle {
 
   private step(): void {
     for (const t of this.host.drainTicks()) {
-      this.sim.step(this.cabinets?.merge(t.tick, t.commands) ?? t.commands);
+      const staged = this.stagedOrders?.(t.tick) ?? [];
+      this.sim.step([...(this.cabinets?.merge(t.tick, t.commands) ?? t.commands), ...staged]);
       this.cabinets?.afterStep(t.tick);
     }
     this.host.submit(this.sim.state.tick + INPUT_DELAY_TICKS, []);
@@ -189,6 +202,19 @@ export class DevBattle {
     }
   }
 
+  /** As GameController.stepDrones. */
+  private drones(now: number): void {
+    const { news, shots } = this.droneWatch.step();
+    for (const n of news) {
+      const d = this.sim.getEntity(n.drone.id);
+      if (n.end) this.droneFx.push({ x: n.drone.x, y: n.drone.y, up: d ? flightUp(d) : 0, way: n.way, why: n.end, bornMs: now });
+    }
+    for (const { gun, drone } of shots) {
+      const from = entityCenter(gun);
+      this.events.shots.push({ shooterId: gun.id, targetId: drone.id, fromX: from.x, fromY: from.y, fromUp: muzzleUp(gun, flightUp(gun)), toX: drone.x, toY: drone.y, toUp: flightUp(drone), warhead: 'small_arms', at: null, splashTiles: 0, damage: 5, bornMs: now });
+    }
+  }
+
   private advance(now: number): void {
     const dt = this.lastMs < 0 ? 0 : Math.min(250, now - this.lastMs);
     this.lastMs = now;
@@ -198,6 +224,7 @@ export class DevBattle {
       this.owedMs -= STEP_MS;
       if (this.sim.state.phase !== 'running') continue;
       this.step();
+      this.drones(now);
       this.differ?.update();
       this.strikes(now);
     }
@@ -212,6 +239,7 @@ export class DevBattle {
     };
     keep(e.shots, (f) => shotFxLifetime(f, this.params.reducedMotion));
     keep(e.deaths, deathFxLifetime);
+    keep(this.droneFx, () => DRONE_FX_MS);
     keep(e.strikes, () => STRIKE_FX_MS);
     keep(e.completes, () => COMPLETE_FX_MS);
     keep(e.incomes, () => INCOME_FX_MS);
@@ -246,6 +274,7 @@ export class DevBattle {
       completeFx: e.completes,
       promoteFx: e.promotes,
       shotFx: e.shots,
+      droneFx: this.droneFx,
       incomeFx: e.incomes,
       strikeFx: e.strikes,
       reducedMotion: this.params.reducedMotion,

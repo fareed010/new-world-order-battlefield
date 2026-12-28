@@ -284,6 +284,17 @@ export const RECIPES = {
       return finish(looped(r, 2, (_, t) => air(noise()) * 1.3 + blades(t) * 0.24), 0.7, 1.3);
     },
   },
+  /** Four small electric motors at full power: a thin scream that beats, as no two of them turn alike. */
+  scream: {
+    rate: 32000,
+    loop: true,
+    make: (r) => {
+      const noise = noiseOf(479);
+      const air = biquad('band', r, 3400, 0.8);
+      const motors = hum(r, 2, [[612, 0.5], [619, 0.5], [631, 0.45], [640, 0.4], [1224, 0.5], [1238, 0.4], [1893, 0.3], [2476, 0.28], [2560, 0.2], [3740, 0.12]]);
+      return finish(looped(r, 2, (_, t) => motors(t) * (0.8 + 0.2 * Math.sin(TAU * 9 * t)) + air(noise()) * 0.7), 0.7, 1.8);
+    },
+  },
   /** Hydraulics of a walking machine. */
   servo: {
     rate: 22050,

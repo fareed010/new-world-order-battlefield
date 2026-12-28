@@ -8,8 +8,8 @@ export interface Outfit {
   army: Army;
   /** 1 = regular; thicker limbs and torso for the armoured guard. */
   bulk: number;
-  helmet: 'combat' | 'boonie' | 'shield';
-  pack: 'assault' | 'rockets' | 'tools' | 'ammo' | 'none';
+  helmet: 'combat' | 'boonie' | 'shield' | 'goggles';
+  pack: 'assault' | 'rockets' | 'tools' | 'ammo' | 'drones' | 'none';
   vest: 'carrier' | 'hivis' | 'plates' | 'cape';
   weapon: (k: Kit, army: Army) => void;
 }
@@ -122,6 +122,17 @@ export function vest(k: Kit, o: Outfit): void {
       k.box(0.05, 0.05, 0.05, 0.01, [back - 0.08, 1.76, 0.16]);
       k.paint('rust').torus(0.1, 0.018, 'z', [back - 0.07, 1.23, -0.165], 18);
       k.paint('wood').cyl(0.016, 0.7, 'y', 8, [back - 0.1, 1.42, -0.1]);
+    });
+  } else if (o.pack === 'drones') {
+    // A hard case for the drones, and an aerial that stands over everybody.
+    k.paint('dark').box(0.2, 0.46, 0.4, 0.03, [back - 0.11, 1.22, 0]);
+    k.paint('steel').bar([[back - 0.1, 1.42, 0.15], [back - 0.13, 2.25, 0.15]], 0.012, 5);
+    k.paint('team').box(0.012, 0.16, 0.3, 0, [back - 0.216, 1.3, 0]).box(0.16, 0.012, 0.3, 0, [back - 0.11, 1.457, 0]);
+    k.paint('teamLight').ellipsoid(0.035, 0.035, 0.035, [back - 0.13, 2.27, 0.15], 6);
+    k.mid(() => {
+      k.paint('steel').both((s) => k.box(0.03, 0.05, 0.05, 0.006, [back - 0.215, 1.12, s * 0.12]));
+      // A folded drone strapped to the top.
+      k.paint('polymer').at([back - 0.11, 1.5, -0.04], () => k.box(0.05, 0.025, 0.34, 0, [0, 0, 0]).box(0.12, 0.04, 0.07, 0.01));
     });
   } else if (o.pack === 'ammo') {
     k.paint('camo').box(0.2, 0.44, 0.36, 0.04, [back - 0.1, 1.22, 0]);
@@ -260,6 +271,17 @@ export function head(k: Kit, o: Outfit): void {
     k.paint(lens);
     wrap(k, 0.008, 0, y - 0.006, y + 0.04, 0.097, 0.086, -62, 62, 0.009);
   });
+  if (o.helmet === 'goggles') {
+    // A cap, and a box over the eyes that shows what the drone sees. It is all he sees.
+    k.paint('cloth').ellipsoid(0.112, 0.1, 0.1, [-0.008, y + 0.055, 0], 14);
+    k.paint('dark').box(0.11, 0.105, 0.185, 0.018, [0.125, y + 0.008, 0]).box(0.24, 0.03, 0.205, 0, [0, y + 0.012, 0]);
+    k.paint('team').box(0.17, 0.012, 0.17, 0, [-0.01, y + 0.152, 0]);
+    k.mid(() => {
+      k.paint('teamLight').box(0.006, 0.014, 0.12, 0, [0.182, y + 0.036, 0]);
+      k.paint('dark').both((s) => k.bar([[0.12, y + 0.055, s * 0.08], [0.11, y + 0.17, s * 0.1]], 0.007, 5));
+    });
+    return;
+  }
   if (o.helmet === 'boonie') {
     k.paint('cloth').lathe([[0.205, -0.012], [0.21, -0.004], [0.12, 0.018], [0.108, 0.085], [0.095, 0.1], [0.01, 0.106]], 'y', 22, [0, y + 0.055, 0]);
     k.mid(() => k.paint('team').lathe([[0.121, 0.018], [0.119, 0.048], [0.112, 0.048], [0.114, 0.018]], 'y', 22, [0, y + 0.055, 0], true));

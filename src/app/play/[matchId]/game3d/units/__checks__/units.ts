@@ -30,6 +30,8 @@ import { checkWreck } from './wrecks';
 
 /** Most triangles a model may use close up, at middle distance and far away. */
 const BUDGET: readonly number[] = [50_000, 6_000, 1_300];
+/** Of an FPV drone at any distance: nations have nine of them in the air at once. */
+const DRONE_BUDGET = 800;
 
 /** Share of the middle of the first-person picture (60% of its width and height, 58 degree lens, 16:9) that a machine may cover itself. */
 const MAX_COVERED = 0.04;
@@ -102,7 +104,8 @@ function checkShape(shape: string, m: UnitModel): void {
     const kit = new Kit(lod);
     m.build(kit);
     const g = kit.build();
-    assert.ok(kit.triangles <= BUDGET[lod], `${shape} LOD${lod}: ${kit.triangles} triangles, budget ${BUDGET[lod]}`);
+    const budget = shape.startsWith(FPV_DRONE.id) ? DRONE_BUDGET : BUDGET[lod];
+    assert.ok(kit.triangles <= budget, `${shape} LOD${lod}: ${kit.triangles} triangles, budget ${budget}`);
     const [pos, index] = [g.getAttribute('position'), g.getIndex()];
     const at = (i: number): P3 => {
       const v = index ? index.getX(i) : i;

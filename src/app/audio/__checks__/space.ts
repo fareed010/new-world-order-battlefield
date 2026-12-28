@@ -4,6 +4,7 @@
  */
 import { BASE_UNITS } from '@/config/units';
 import { COUNTRIES } from '@/config/countries';
+import { FPV_DRONE } from '@/config/arsenal';
 import { RECIPES, type Recipe } from '../recipes';
 import { commonRunning, footfallOf } from '../running';
 import { GUARD_LUFS, guardDb } from '../guard';
@@ -70,6 +71,21 @@ for (const [id, r] of Object.entries(RECIPES) as [string, Recipe][]) {
 
 const units = [...Object.values(BASE_UNITS), ...Object.values(COUNTRIES).flatMap((c) => [...c.exclusiveUnits])];
 for (const u of units) check(commonRunning(u) !== null || footfallOf(u) !== null, `${u.id}: moves without a sound`);
+
+// An FPV drone is heard as one: far higher than an engine, and it grows louder and higher as it comes. (Crossings of zero: twice a turn.)
+{
+  const pitchOf = (id: keyof typeof RECIPES) => {
+    const s = RECIPES[id].make(RECIPES[id].rate);
+    let n = 0;
+    for (let i = 1; i < s.length; i++) if (s[i - 1] < 0 !== s[i] < 0) n++;
+    return (n / 2 / s.length) * RECIPES[id].rate;
+  };
+  const drone = commonRunning(FPV_DRONE);
+  check(drone?.layers[0].made === 'scream', 'an FPV drone sounds like a helicopter');
+  check(pitchOf('scream') > 2 * pitchOf('rotor'), `the scream of a drone is at ${pitchOf('scream').toFixed(0)} Hz, a rotor at ${pitchOf('rotor').toFixed(0)}`);
+  const [come, away] = [at(12, 10), at(20, 10)];
+  check(come.audible && away.audible && come.gain > 1.5 * away.gain, `a drone at 2 tiles is ${come.gain} loud, at 10 tiles ${away.gain}`);
+}
 
 if (failures.length) {
   console.error(`space check FAILED:\n  ${failures.join('\n  ')}`);

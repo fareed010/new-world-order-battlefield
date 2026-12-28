@@ -25,12 +25,13 @@ import type {
   OrderHover,
   PlacementGhost,
   PowerGhost,
+  DroneFx,
   ShotFx,
   StrikeFx,
   ToolHover,
 } from '../game/renderer';
 
-export type { CompleteFx, DeathFx, IncomeFx, Marker, OrderHover, PlacementGhost, PowerGhost, ShotFx, StrikeFx, ToolHover };
+export type { CompleteFx, DeathFx, DroneFx, IncomeFx, Marker, OrderHover, PlacementGhost, PowerGhost, ShotFx, StrikeFx, ToolHover };
 export type { OwnedUnit, RememberedStructure, Relation };
 
 // ---------------------------------------------------------------------------
@@ -105,6 +106,8 @@ export interface FxEvents {
   deaths: readonly DeathFx[];
   strikes: readonly StrikeFx[];
   completes: readonly CompleteFx[];
+  /** FPV drones whose flight ended in sight. */
+  drones: readonly DroneFx[];
   incomes: readonly IncomeFx[];
   /** Entity id -> when it was last hit / promoted. */
   hits: ReadonlyMap<EntityId, number>;

@@ -544,7 +544,7 @@ export class Units implements UnitVisuals {
   /** Let a helicopter nobody needs go down near its airfield, and get it up again. */
   private settle(h: Held, e: Entity, frame: Frame): void {
     const { landing, rig } = h;
-    if (!landing) return;
+    if (!landing || e.flight) return;
     const still = e.x === e.prevX && e.y === e.prevY;
     const watched = frame.view.followId === e.id && frame.view.mode !== 'command' && frame.view.mode !== 'globe';
     const cold = e.lastFireTick < 0 || frame.state.tick - e.lastFireTick > GUNS_COLD_S * TICK_RATE_HZ;
@@ -563,7 +563,8 @@ export class Units implements UnitVisuals {
   private spread(h: Held, e: Entity, frame: Frame): void {
     const { rig } = h;
     const { model } = rig;
-    if (steered(e, frame)) {
+    // An FPV drone meets what it is sent at: it is drawn where it is.
+    if (steered(e, frame) || e.flight) {
       rig.asideX = rig.asideZ = rig.layer = 0;
       return;
     }

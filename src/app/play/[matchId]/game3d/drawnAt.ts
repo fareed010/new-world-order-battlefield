@@ -13,6 +13,8 @@ import { facingYaw, type UnitPose } from './contract';
 
 /** Aircraft fly this high over the ground, in tiles. Not exported: ask for the height of a unit. */
 const CRUISE = 1.6;
+/** An FPV drone flies far lower than any aircraft, and goes down on what it is about to hit. */
+const DRONE = { cruise: 0.95, dive: 0.3 } as const;
 /** Pixels at zoom 1 by which the flat picture lifts what is one tile up: its aircraft are painted 22 over their shadow. */
 const FLAT_PX = 22 / CRUISE;
 
@@ -37,7 +39,8 @@ interface PosesUnits {
 }
 
 /** Tiles over the ground at which a unit flies once it is up; 0 for all others. Where it is drawn now, on its way up or down, say `drawnAt` and `bodyAt`. */
-export const flightUp = (e: Readonly<Pick<Entity, 'layer'>>): number => (e.layer === 'air' ? CRUISE : 0);
+export const flightUp = ({ layer, flight }: Readonly<Pick<Entity, 'layer' | 'flight'>>): number =>
+  layer !== 'air' ? 0 : flight ? (flight.committed || flight.end?.why === 'hit' ? DRONE.dive : DRONE.cruise) : CRUISE;
 
 /** From the lowest point of a unit, which `drawnAt` gives, to its middle: aircraft are drawn about theirs. `height`: of its model. */
 export const middleOver = (e: Readonly<Pick<Entity, 'layer'>>, height = 0.4): number => (e.layer === 'air' ? 0.15 : height * 0.55);

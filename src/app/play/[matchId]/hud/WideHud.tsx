@@ -13,6 +13,7 @@ import MinimapPanel from './MinimapPanel';
 import NoticeSlot from './NoticeSlot';
 import OfferPins from './OfferPins';
 import PlayersDrawer, { type AllianceActions } from './PlayersDrawer';
+import DroneButton from './DroneButton';
 import PowerRail from './PowerRail';
 import ResourceBar from './ResourceBar';
 import TopActions from './TopActions';
@@ -196,6 +197,7 @@ export default function WideHud({
       )}
       {commanding && !hud.crisis && (
         <div className="absolute bottom-3 right-3 flex flex-col items-end gap-2">
+          {hud.drones && <DroneButton drones={hud.drones} onAim={() => ctrl.aimDrones()} onAgain={() => ctrl.sendDronesAgain()} />}
           <HudErrorBoundary>
             <PowerRail powers={hud.powers} targeting={hud.powerTargeting} onSelect={(id) => ctrl.togglePowerTargeting(id)} onExplain={(text) => ctrl.explainUnavailable(text)} />
           </HudErrorBoundary>

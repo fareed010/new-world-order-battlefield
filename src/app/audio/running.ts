@@ -62,6 +62,11 @@ export const RUNNING = {
     reach: 6.5,
     enclosed: 0.85,
   },
+  fpv: {
+    layers: [{ sound: null, made: 'scream', level: [0.6, 1], pitch: [0.8, 1.15] }],
+    reach: 6.5,
+    enclosed: 0,
+  },
   ship: {
     layers: [
       { sound: 'run_ship', made: 'ship', level: [0.4, 0.75], pitch: [0.8, 1.2] },
@@ -100,6 +105,7 @@ const BY_TYPE: Readonly<Record<string, keyof typeof RUNNING>> = {
   dingo_raider: 'buggy',
   raijin_walker: 'walker',
   talon_vtol: 'jet',
+  fpv_drone: 'fpv',
   gunboat: 'boat',
   hover_transport: 'hovercraft',
 };

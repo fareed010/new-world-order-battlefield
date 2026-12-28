@@ -187,6 +187,8 @@ import {
   STRIKE_FX_MS,
   deathFxLifetime,
   shotFxLifetime,
+  DRONE_FX_MS,
+  type DroneFx,
   renderOverlay,
   unitOnScreen,
   hitUp,
@@ -220,6 +222,8 @@ import {
 import { dropRasterCache, rasterCacheLost } from './sprites';
 import { derrickOrder, homeDerrick, nearestDerrickByWalk, type DerrickOrder } from './derrick';
 import { FLING_WINDOW_MS, decayFling, flingVelocity, type TouchSample } from './touchCamera';
+import { DroneWatch, answers, droneTeams, dronesHud, forecastWords, isDroneTeam, readyTeams, targetFor, teamHint, type HudDrones } from './droneDesk';
+import { DRONE_WORD_MS, drawDroneMarks, type DroneWord } from './droneMarks';
 import { ownEntities } from './known';
 import { OnTheWay, type QueueOrder } from './onTheWay';
 
@@ -227,6 +231,8 @@ import { OnTheWay, type QueueOrder } from './onTheWay';
 const FINISH_PAN_MS = 900;
 /** Most weapon fx kept at once (the newest win). */
 const SHOT_FX_CAP = 240;
+/** For so long a second tap on a target sends what would be jammed. */
+const JAM_ASK_MS = 8000;
 /** Units this close to a building held for an operation's goal stay there as its guards. */
 const GOAL_GUARD_TILES = 4;
 /** A unit farther than this from a building under fire is no help to it; once called it has so long to get there before it is asked again. */
@@ -327,6 +333,8 @@ export interface HudUnitButton {
   /** A refinery's free unit (the harvester): Field orders' "replace your harvester" Train. */
   harvester: boolean;
   cost: number;
+  /** Of a unit of which a nation may have only so many. */
+  limit?: { have: number; most: number } | null;
   /** Seconds to train at full power (absent in test fixtures). */
   buildSeconds?: number;
   /** What one adds to the ATTACK's strength (unitStrength, playtest 12); absent (test fixtures): 1. */
@@ -475,6 +483,8 @@ export interface HudSnapshot {
   powers: HudPower[];
   /** Power currently being aimed (left-click fires), or null. */
   powerTargeting: string | null;
+  /** MatchConfig.drones and a Drone Team; null = nothing of it is on the screen. */
+  drones: HudDrones | null;
   /** Aiming a strike with the enemy HQ out of view: jumpToStrikeIntel() centres on its last-known spot. */
   strikeIntel: boolean;
   structures: HudStructureButton[];
@@ -1217,6 +1227,8 @@ export class GameController {
    * could not retreat. The touch MOVE button arms one plain move (no fighting) for the next tap.
    */
   private plainMoveArmed = false;
+  /** The next click on an enemy sends a drone (the Drones button). */
+  private dronesArmed = false;
   /** The last Simple-controls ground click (a second one there within SELECT_DOUBLE_CLICK_MS is a plain move). */
   private lastGroundOrder: { x: number; y: number; atMs: number } | null = null;
   /** The retreat notice was shown once this match. */
@@ -1307,6 +1319,8 @@ export class GameController {
   private readonly weakTapHinted = new Set<string>();
   /** Recent shots and harvester payouts (presentation only; pruned every frame). */
   private shotFx: ShotFx[] = [];
+  private droneFx: DroneFx[] = [];
+  private droneWords: DroneWord[] = [];
   private incomeFx: IncomeFx[] = [];
   /** The last visible structure destroyed (the end-of-match camera goes there). */
   private lastStructureDeath: { x: number; y: number; ownerId: PlayerId } | null = null;
@@ -1576,6 +1590,7 @@ export class GameController {
         strikeReport: (text) => this.notice(text, STRIKE_REPORT_MS),
       },
     );
+    this.droneWatch = new DroneWatch(this.sim, this.localNationId);
     this.strikeSeenTick = this.sim.state.tick;
     for (const p of this.sim.state.players) this.colorByOwner.set(p.id, slotColor(this.displaySlot(p.slot)));
     // Polish loop 59: the colour mode is a saved preference, on by default for newcomers (as Simple controls).
@@ -1753,6 +1768,7 @@ export class GameController {
         this.uiListener?.();
       }
     }
+    this.stepDrones();
     if (this.finishTick === null) this.highlightLog.afterStep();
     if (this.finishTick === null && this.sim.state.phase === 'finished') {
       this.finishTick = this.sim.state.tick;
@@ -1768,6 +1784,7 @@ export class GameController {
       this.attackMoveArmed = false;
       this.pingArmed = false;
       this.plainMoveArmed = false;
+      this.dronesArmed = false;
       this.powerTarget = null;
       this.crisis?.disarm();
       this.cancelPlacement();
@@ -2489,6 +2506,7 @@ export class GameController {
     if (this.completeFx.length) this.completeFx = this.completeFx.filter((f) => seen - f.bornMs < COMPLETE_FX_MS);
     const reducedMotion = reducedMotionNow();
     this.stepFinishMoment(now, reducedMotion);
+    if (this.droneFx.length) this.droneFx = this.droneFx.filter((f) => seen - f.bornMs < DRONE_FX_MS);
     if (this.shotFx.length) this.shotFx = this.shotFx.filter((f) => seen - f.bornMs < shotFxLifetime(f, reducedMotion));
     if (this.incomeFx.length) this.incomeFx = this.incomeFx.filter((f) => seen - f.bornMs < INCOME_FX_MS);
     for (const [id, at] of this.hitFlash) if (seen - at >= HIT_FLASH_MS) this.hitFlash.delete(id);
@@ -2534,6 +2552,7 @@ export class GameController {
       hitFlash: this.hitFlash,
       promoteFx: this.promoteFx,
       shotFx: this.shotFx,
+      droneFx: this.droneFx,
       incomeFx: this.incomeFx,
       strikeFx: this.strikeFx,
       reducedMotion,
@@ -2571,6 +2590,11 @@ export class GameController {
       }
     }
     this.drawRemnants(ctx, now);
+    if (this.sim.config.drones) {
+      const teams = this.dronesArmed ? readyTeams(this.sim, this.localNationId, this.mayCommand) : droneTeams(this.sim, this.localNationId, this.mayCommand).filter((e) => this.selection.has(e.id));
+      if (this.droneWords.length) this.droneWords = this.droneWords.filter((w) => seen - w.bornMs < DRONE_WORD_MS);
+      drawDroneMarks({ words: this.droneWords, ctx, dpr: this.dpr, cam: this.cam, sim: this.sim, nationId: this.localNationId, vis, alpha: this.loop.renderAlpha, teams, taken: [...this.hudBoxes.at(now)] });
+    }
     // Every word takes its place from those after it: the most urgent comes first.
     const taken = [...this.hudBoxes.at(now)];
     this.drawStrikeIntel(ctx, now, taken);
@@ -3086,12 +3110,88 @@ export class GameController {
     const ids = me.techTree.supportPowers.map((sp) => sp.id);
     if (me.techTree.superweapon) ids.unshift(me.techTree.superweapon.id);
     const ready = ids.filter((id) => this.sim.isPowerReady(this.localNationId, id));
+    // The drones have the turn after the last power.
+    const drones = readyTeams(this.sim, this.localNationId, this.mayCommand).length > 0;
+    if (drones && !this.dronesArmed && (!ready.length || this.powerTarget === ready.at(-1))) return this.aimDrones(true);
+    if (this.dronesArmed) this.aimDrones(false);
     if (!ready.length) {
+      if (drones) return;
       if (this.powerTarget) this.powerTarget = null;
       return this.notice(ids.length ? 'No support power is ready yet (T aims the next ready one)' : 'No support powers');
     }
     const at = this.powerTarget ? ready.indexOf(this.powerTarget) : -1;
     this.togglePowerTargeting(ready[(at + 1) % ready.length]);
+  }
+
+  private readonly mayCommand = (e: Entity): boolean => this.canCommand(e);
+
+  /** I, the Drones button: the next click on an enemy sends one, whatever is selected. */
+  aimDrones(on = !this.dronesArmed): void {
+    if (on) {
+      const hud = dronesHud(this.sim, this.localNationId, this.mayCommand, false);
+      if (!hud) {
+        if (this.sim.config.drones) this.refuse('You have no Drone Team: train one at the Barracks');
+        return;
+      }
+      if (this.pausedNow) return this.explainUnavailable(this.pausedRefusal());
+      if (hud.why) return this.refuse(hud.why);
+      this.disarmPointer('drones');
+    }
+    this.dronesArmed = on;
+    this.uiListener?.();
+  }
+
+  /** "3 sent. Again?": the same team at the same target. */
+  sendDronesAgain(): void {
+    const again = dronesHud(this.sim, this.localNationId, this.mayCommand, false)?.again;
+    if (again && this.issue({ type: 'ATTACK', unitIds: [again.teamId], targetId: again.targetId })) this.uiListener?.();
+  }
+
+  /** The click or tap after aimDrones. It stays armed until it hits something a drone can be sent at. */
+  private sendDroneAt(sx: number, sy: number): void {
+    const target = this.pick(sx, sy);
+    const hostile = target && rightClickOrder(this.sim, this.localNationId, target.ownerId) === 'ATTACK';
+    const best = hostile ? answers(this.sim, readyTeams(this.sim, this.localNationId, this.mayCommand), target) : null;
+    if (!target || !best) return this.refuse(hostile ? 'A drone cannot hit that' : this.touchInput ? 'Tap an enemy you can see' : 'Click an enemy you can see');
+    if (!this.dronesMayGo([best.team], target)) return;
+    if (!this.issue({ type: 'ATTACK', unitIds: [best.team.id], targetId: target.id })) return;
+    this.dronesArmed = false;
+    const c = entityCenter(target);
+    this.markers.push({ tx: Math.floor(c.x / SUBTILES_PER_TILE), ty: Math.floor(c.y / SUBTILES_PER_TILE), color: '#f87171', bornMs: performance.now() });
+    this.uiListener?.();
+  }
+
+  /** A finger has no cursor to read at: it is told how the drone will fare, and what would be jammed takes a second tap. */
+  private dronesMayGo(teams: readonly Entity[], target: Entity): boolean {
+    if (!this.touchInput) return true;
+    const best = answers(this.sim, teams, target);
+    if (!best) return true;
+    const now = performance.now();
+    const asked = this.jamAsked?.id === target.id && now - this.jamAsked.atMs < JAM_ASK_MS;
+    this.jamAsked = best.forecast.jammed && !asked ? { id: target.id, atMs: now } : null;
+    const { text } = forecastWords(best.forecast);
+    this.notice(this.jamAsked ? `${text}: tap again to send it all the same` : best.forecast.says === 'far' ? `${text}: the team walks closer first` : text);
+    return !this.jamAsked;
+  }
+  private jamAsked: { id: EntityId; atMs: number } | null = null;
+
+  private readonly droneWatch: DroneWatch;
+  /** A flight that is over is in the simulation for one tick, so this looks at every tick. */
+  private stepDrones(): void {
+    const { news, shots } = this.droneWatch.step();
+    if (this.catchingUp || this.finishTick !== null) return;
+    for (const n of news) {
+      const d = this.sim.getEntity(n.drone.id);
+      const up = d ? this.drawnUp(d) : 0;
+      this.audio.drone(n, up);
+      if (n.end && n.text) this.droneWords.push({ x: n.drone.x, y: n.drone.y, text: n.text, bornMs: this.pictureMs() });
+      if (n.end) this.droneFx.push({ x: n.drone.x, y: n.drone.y, up, way: n.way, why: n.end, bornMs: this.pictureMs() });
+    }
+    for (const { gun, drone } of shots) {
+      const from = entityCenter(gun);
+      this.audio.droneGun(from.x, from.y);
+      this.shotFx.push({ shooterId: gun.id, targetId: drone.id, fromX: from.x, fromY: from.y, fromUp: muzzleUp(gun, this.drawnUp(gun)), toX: drone.x, toY: drone.y, toUp: this.drawnUp(drone), warhead: 'small_arms', at: null, splashTiles: 0, damage: 5, bornMs: this.pictureMs() });
+    }
   }
 
   /** J, K: the nation's own support powers; L: the superweapon; Y: the Airlift. */
@@ -3234,7 +3334,7 @@ export class GameController {
     this.mouse.overHud = false;
     this.ghostTile = null;
     if (pad.active) this.endStrikeView();
-    const armed = this.placement || this.powerTarget || this.mode !== 'normal';
+    const armed = this.placement || this.powerTarget || this.dronesArmed || this.mode !== 'normal';
     if (this.deckArmed && !armed) {
       if (pad.pressed('command')) this.releaseDeck();
       else for (const [button, act] of DECK_PAD) if (pad.pressed(button)) this.padDeck(act);
@@ -3485,8 +3585,9 @@ export class GameController {
    * Only one pointer action is ever armed: arming `keep` (placement, a tool mode, a power aim or
    * attack-move) disarms the others, so the next click does what the HUD says it will.
    */
-  private disarmPointer(keep: 'placement' | 'mode' | 'power' | 'attackMove' | 'ping' | 'move'): void {
+  private disarmPointer(keep: 'placement' | 'mode' | 'power' | 'attackMove' | 'ping' | 'move' | 'drones'): void {
     this.crisis?.disarm();
+    if (keep !== 'drones') this.dronesArmed = false;
     if (keep !== 'ping') this.pingArmed = false;
     if (keep !== 'move') this.plainMoveArmed = false;
     if (keep !== 'power') this.powerTarget = null;
@@ -3853,6 +3954,11 @@ export class GameController {
   private orderHover(): OrderHover | null {
     if (this.mode !== 'normal' || !this.mouse.inside || this.touchInput || this.drag?.active) return null;
     if (this.placement || this.powerTarget || this.pingArmed || this.attackMoveArmed || this.plainMoveArmed) return null;
+    if (this.dronesArmed) {
+      const at = this.pick(this.mouse.x, this.mouse.y);
+      const best = at && rightClickOrder(this.sim, this.localNationId, at.ownerId) === 'ATTACK' ? answers(this.sim, readyTeams(this.sim, this.localNationId, this.mayCommand), at) : null;
+      return at && best ? { kind: 'attack', id: at.id, tile: null, says: forecastWords(best.forecast) } : null;
+    }
     const units = this.selectedOwnUnits();
     if (!units.length) return null;
     const e = this.pick(this.mouse.x, this.mouse.y);
@@ -3868,7 +3974,14 @@ export class GameController {
       const capture = this.sim.isEngineerCapturable(e) && units.some((u) => !!this.sim.getUnitDef(u)?.canCapture);
       return capture ? { kind: 'capture', id: e.id, tile: null } : null;
     }
-    const m = this.matchup(units, e);
+    const teams = units.filter((u) => isDroneTeam(this.sim, u));
+    const best = teams.length ? answers(this.sim, teams, e) : null;
+    const others = teams.length ? units.filter((u) => !teams.includes(u)) : units;
+    const m = this.matchup(others, e);
+    if (best) {
+      const { text, color } = forecastWords(best.forecast);
+      return { kind: 'attack', id: e.id, tile: null, says: { text: m ? `Attack · drone: ${text}` : text, color } };
+    }
     if (!m) return null;
     if (m.effect === 'weak' && !this.weakMatchupHinted) {
       this.weakMatchupHinted = true;
@@ -3909,6 +4022,7 @@ export class GameController {
     if (this.views.pilot) cursor = this.views.mourning ? 'default' : 'none';
     else if (this.views.kind === 'globe') cursor = this.crisis?.armedCard ? 'crosshair' : 'zoom-in';
     else if (this.mode !== 'normal') cursor = this.toolHover()?.valid ? 'pointer' : 'not-allowed';
+    else if (this.dronesArmed) cursor = order ? 'crosshair' : 'not-allowed';
     else if (order) cursor = order.kind === 'attack' ? 'crosshair' : order.kind === 'capture' ? 'pointer' : 'move';
     if (this.canvas.style.cursor !== cursor) this.canvas.style.cursor = cursor;
   }
@@ -4934,7 +5048,8 @@ export class GameController {
     let beside: Entity | null = null;
     let besideD = this.touchInput ? FINGER_PX * FINGER_PX : -1;
     for (const e of this.sim.state.entities) {
-      if (e.kind !== 'unit' || e.hp <= 0) continue;
+      // A drone in the air takes no orders and is no target of one: a click goes to what is under it.
+      if (e.kind !== 'unit' || e.hp <= 0 || e.flight) continue;
       if (!isEntityVisibleTo(this.sim, vis, this.localNationId, e)) continue;
       // Hit = inside the drawn sprite's box (or near the old centre point); nearest box centre wins.
       const p = lerpPosition(e, this.loop.renderAlpha);
@@ -5021,6 +5136,7 @@ export class GameController {
         this.firePowerAt(p.x, p.y);
         return;
       }
+      if (this.dronesArmed) return this.sendDroneAt(p.x, p.y);
       if (this.placement) {
         this.tryPlace(ev.shiftKey);
         return;
@@ -5053,6 +5169,7 @@ export class GameController {
         this.uiListener?.();
         return;
       }
+      if (this.dronesArmed) return this.aimDrones(false);
       if (this.powerTarget) {
         this.powerTarget = null;
         return;
@@ -5350,6 +5467,7 @@ export class GameController {
       return;
     }
     if (this.aimCrisis(sx, sy, true)) return;
+    if (this.dronesArmed) return this.sendDroneAt(sx, sy);
     if (this.powerTarget) {
       // Like placement: the first tap shows the blast circle there, a tap on the shown circle fires at
       // its centre, a tap elsewhere moves it (polish loop 54: one imprecise tap spent a superweapon).
@@ -5420,7 +5538,7 @@ export class GameController {
    * enemy base let an army be shot apart without firing back.
    */
   private armedSelection(): boolean {
-    return this.selectedOwnUnits().some((u) => !!this.sim.getUnitDef(u)?.weapon);
+    return this.selectedOwnUnits().some((u) => !!this.sim.getUnitDef(u)?.weapon && !isDroneTeam(this.sim, u));
   }
 
   private onKeyUp(ev: Pick<KeyboardEvent, 'code' | 'key' | 'shiftKey'>): void {
@@ -5439,7 +5557,7 @@ export class GameController {
 
   /** What the player holds in his hand: what is selected, armed or being placed, and the last thing said to him. */
   private inHand(): string {
-    return [this.mode, this.attackMoveArmed, this.plainMoveArmed, this.pingArmed, this.powerTarget, this.placement?.typeId, this.hint?.atMs, ...this.selection].join();
+    return [this.mode, this.attackMoveArmed, this.plainMoveArmed, this.dronesArmed, this.pingArmed, this.powerTarget, this.placement?.typeId, this.hint?.atMs, ...this.selection].join();
   }
 
   private shownInHand = '';
@@ -5570,6 +5688,8 @@ export class GameController {
       this.stepDeck();
     } else if (k === 'j' || k === 'k' || k === 'l' || k === 'y') {
       this.armPowerKey(k);
+    } else if (k === 'i' && this.sim.config.drones) {
+      this.aimDrones();
     } else if (k === 'm') {
       this.toggleSound();
     } else if (k === 'c') {
@@ -5630,6 +5750,7 @@ export class GameController {
     else if (this.talkOpen) this.setTalk(false);
     else if (this.crisis?.disarm()) this.uiListener?.();
     else if (this.plainMoveArmed) this.armPlainMove(false);
+    else if (this.dronesArmed) this.aimDrones(false);
     else if (this.attackMoveArmed) this.attackMoveArmed = false;
     else if (this.powerTarget) this.powerTarget = null;
     else if (this.placement) this.cancelPlacement();
@@ -6259,7 +6380,7 @@ export class GameController {
   }
 
   private isCombatUnit(e: Entity): boolean {
-    return e.kind === 'unit' && e.typeId !== MCV_UNIT_ID && !(e.cargoCapacity > 0) && !!this.sim.getUnitDef(e)?.weapon;
+    return e.kind === 'unit' && !e.flight && e.typeId !== MCV_UNIT_ID && !(e.cargoCapacity > 0) && !!this.sim.getUnitDef(e)?.weapon && !isDroneTeam(this.sim, e);
   }
 
   /** Own living, commandable units outside transports matching `keep`. */
@@ -6779,11 +6900,14 @@ export class GameController {
       return;
     }
     if (target && targetVisible && hostileTarget) {
+      const teams = units.filter((u) => isDroneTeam(this.sim, u));
+      if (teams.length === units.length && !teams.some((t) => targetFor(this.sim, t, target))) return this.refuse('A drone cannot hit that');
+      if (teams.length && !this.dronesMayGo(teams, target) && teams.length === units.length) return;
       if (!this.issue({ type: 'ATTACK', unitIds, targetId: target.id })) return;
       // Playtest 9: touch has no hover, so riflemen tapped onto a tank got no matchup warning. A weak
       // attack tap says so (once per unit / target pair, so repeated taps do not nag).
       if (this.touchInput) {
-        const m = this.matchup(units, target);
+        const m = this.matchup(units.filter((u) => !teams.includes(u)), target);
         if (m?.effect === 'weak' && !this.weakTapHinted.has(m.key)) {
           this.weakTapHinted.add(m.key);
           this.notice(m.weakText);
@@ -6986,6 +7110,7 @@ export class GameController {
     if (this.pingArmed) this.pingArmed = false;
     else if (this.crisis?.disarm()) this.uiListener?.();
     else if (this.plainMoveArmed) this.plainMoveArmed = false;
+    else if (this.dronesArmed) this.dronesArmed = false;
     else if (this.attackMoveArmed) this.attackMoveArmed = false;
     else if (this.powerTarget) this.powerTarget = null;
     else if (this.placement) this.cancelPlacement();
@@ -8262,6 +8387,7 @@ export class GameController {
           harvester: this.harvesterTypeIds(me).has(def.id),
           cost: def.cost,
           buildSeconds: Math.ceil(def.buildTimeTicks / hz),
+          limit: def.mostOwned ? sim.unitLimit(this.localNationId, def.id) : null,
           strength: strengthOf(def),
           available: available && !outReason,
           reason: outReason ?? reason,
@@ -8296,6 +8422,7 @@ export class GameController {
         kills = e.kills;
         rankName = VETERANCY_RANKS[e.rank]?.name ?? null;
         if (e.rank > 0) hint = `${rankName}: ${describeRank(e.rank)}`;
+        if (this.canCommand(e)) hint = teamHint(sim, e, this.touchInput ? 'tap' : this.simpleControls ? 'click' : 'right-click') ?? hint;
       }
       const def = e.kind === 'unit' ? sim.getUnitDef(e) : sim.getStructureDef(e);
       if (sim.isTechStructure(e)) hint = def?.description ?? null;
@@ -8522,6 +8649,7 @@ export class GameController {
       enemySuperweapons: this.enemySuperweapons(tickHz),
       powers,
       powerTargeting: this.powerTarget,
+      drones: over ? null : dronesHud(sim, this.localNationId, this.mayCommand, this.dronesArmed),
       strikeIntel: this.strikeIntel().length > 0,
       structures,
       // Barracks first, then War Factory, then the rest by producer cost; cheapest units first in each.

@@ -11,6 +11,7 @@
  *   country=irn            the local nation's country
  *   theatre=gulf  side=1   World Crisis there, seen from the second side (default: the first); `map` and the roster are then its own
  *   staged=1               flights, mines and lost crews on a timetable, laid over that match; staged=8 is a full sky
+ *                          with drones=1 and no theatre: three Drone Teams of every nation at the local base, sent again and again
  *   war=1                  the bots of both cabinets fight that match (default: nobody gives an order)
  *   sky=match              weather and start hour from the seed, as in a match (default: a clear day from 9:00)
  *   events=1               supply drops, a satellite, convoys (MatchConfig.mapEvents)
@@ -41,7 +42,7 @@ import type { AIDifficulty } from '@/engine';
 export type Triple = readonly [number, number, number];
 
 export interface Dev3DParams {
-  /** World Crisis in this theatre, seen from side 0 or 1; `staged` = flights on a timetable, that many times over. */
+  /** World Crisis in this theatre, seen from side 0 or 1; `staged` = flights on a timetable, that many times over. Without a theatre: Drone Teams. */
   theatre: TheatreId | null;
   side: 0 | 1;
   staged: number;
@@ -122,7 +123,7 @@ export function parseParams(search: string): Dev3DParams {
   return {
     theatre,
     side: num('side', 0) === 1 ? 1 : 0,
-    staged: theatre ? Math.max(0, Math.floor(num('staged', 0))) : 0,
+    staged: theatre || q.get('drones') === '1' ? Math.max(0, Math.floor(num('staged', 0))) : 0,
     war: q.get('war') === '1',
     modules,
     scenes: scene ? { [named[0]]: scene } : {},

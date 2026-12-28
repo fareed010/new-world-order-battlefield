@@ -420,3 +420,13 @@ export function grenadeLauncher(k: Kit): void {
     k.outside(() => k.paint('webbing').bar([[0.5, 0.01, -0.03], [0.24, -0.09, -0.06], [0.0, -0.14, -0.07], [-0.24, -0.03, -0.022]], 0.008, 5));
   });
 }
+
+/** What an FPV drone is flown with: a box with two sticks and an aerial. The origin is its middle, held at both sides. */
+export function controller(k: Kit): void {
+  k.paint('polymer').box(0.13, 0.05, 0.2, 0.012);
+  k.mid(() => {
+    k.paint('glass').box(0.035, 0.006, 0.09, 0, [-0.035, 0.027, 0]);
+    k.paint('steel').both((s) => k.bar([[0.015, 0.024, s * 0.055], [0.022, 0.055, s * 0.055]], 0.006, 5));
+  });
+  k.paint('dark').bar([[0.06, 0.02, 0.05], [0.1, 0.2, 0.05]], 0.007, 5);
+}

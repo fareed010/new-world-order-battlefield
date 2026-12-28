@@ -54,6 +54,7 @@ import RideHud from './hud/RideHud';
 import { FirstRide } from './hud/RideOrders';
 import BuildSheet from './hud/BuildSheet';
 import MinimapPanel from './hud/MinimapPanel';
+import DroneButton from './hud/DroneButton';
 import PhoneDock from './hud/PhoneDock';
 import ResourceBar from './hud/ResourceBar';
 import BattleMenu from './hud/BattleMenu';
@@ -1325,7 +1326,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           {narrow && fieldOrdersPanel && (
             // Playtest 10 (phone): aiming a support power, the orders, banner, CANCEL and alerts left under half
             // the map to aim in. The orders step aside then too.
-            <div className={(touch && (hud.placing || hud.powerTargeting)) || (hud.fight === 'base' && hud.alerts.length > 0) ? 'hidden' : sheetOpen && sideways ? 'max-w-[calc(50vw-1rem)]' : 'contents'}>
+            <div className={(touch && (hud.placing || hud.powerTargeting || hud.drones?.aiming)) || (hud.fight === 'base' && hud.alerts.length > 0) ? 'hidden' : sheetOpen && sideways ? 'max-w-[calc(50vw-1rem)]' : 'contents'}>
             {fieldOrdersPanel}
             </div>
           )}
@@ -1357,7 +1358,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               <HudButton label="Enemy HQ" tone="danger" onClick={() => ctrl.jumpToStrikeIntel()} aria-label="Look at the enemy HQ (last intel)" />
             )}
             {/* Touch has no right-click or Esc: a real button cancels placement, attack-move, power aim and tool modes. */}
-            {touch && !finished && (hud.placing || hud.attackMoveArmed || hud.moveArmed || hud.pingArmed || hud.powerTargeting || hud.cursorMode !== 'normal') && (
+            {touch && !finished && (hud.placing || hud.attackMoveArmed || hud.moveArmed || hud.pingArmed || hud.drones?.aiming || hud.powerTargeting || hud.cursorMode !== 'normal') && (
               <HudButton icon="close" label="Cancel" tone="danger" onClick={() => ctrl.cancelArmedAction()} className="min-w-24" />
             )}
             {/* Phone aiming a power (playtest 11): no minimap and the ARMY/BASE cluster steps aside, so the
@@ -1465,6 +1466,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               <HudButton data-keep label={hud.armyFollow === 'following' ? 'Following army' : 'Watch army'} on={hud.armyFollow === 'following'} aria-pressed={hud.armyFollow === 'following'} onClick={() => ctrl.toggleFollowArmy()} />
             )}
             </div>
+            {phoneHud && hud.drones && !hud.crisis && !finished && !hud.localDefeated && !hud.placing && !aimingTouch && !sheetOpen && <DroneButton drones={hud.drones} onAim={() => ctrl.aimDrones()} onAgain={() => ctrl.sendDronesAgain()} />}
             {narrow && firstRide && hud.selection.count === 0 && hud.alerts.length === 0 && !(touch && hud.elapsedSeconds < TOUCH_RIDE_OFFER_S) && <FirstRide ask={firstRide} views={ctrl.views} narrow onDone={() => canvasRef.current?.focus({ preventScroll: true })} />}
             {phoneHud && (
               <div className={`flex w-full flex-col gap-1.5 ${sheetOpen ? 'invisible short:visible' : ''}`}>

@@ -56,6 +56,8 @@ const CATCH_UP = 1.3;
 const BRAKE_S = 0.12;
 /** Tracks and wheels do not go sideways: how fast a standing hull may shift, in tiles per second, and the share of its drive. */
 const SCRUB = { still: 0.03, rolling: 0.35 } as const;
+/** Tiles over the ground at which its crew lets an FPV drone go. */
+const HAND_UP = 0.2;
 /** A jump farther than this is a new place, not a drive. */
 const TELEPORT = 2.5;
 
@@ -620,7 +622,7 @@ export class UnitRig {
     this.effort = lerp(this.effort, pull, 1 - Math.exp(-3 * dt));
     // A pattern dives in time with its runs; whoever still flies towards its target drops while it fires.
     this.dive = lerp(this.dive, ridden ? 0 : flight.weight > 0.5 ? flight.dive : this.sinceFire < 1.6 ? calm : 0, 1 - Math.exp(-4 * dt));
-    this.flown = this.fresh ? goal : lerp(this.flown, goal - this.dive * (jet ? 0.05 : 0.08) - this.effort * 0.03 * (1 - flight.weight), 1 - Math.exp(-2.6 * dt));
+    this.flown = this.fresh ? (e.flight && frame.state.tick - e.flight.launchedTick < 4 ? floor + HAND_UP : goal) : lerp(this.flown, goal - this.dive * (jet ? 0.05 : 0.08) - this.effort * 0.03 * (1 - flight.weight), 1 - Math.exp(-2.6 * dt));
     if (this.berth && this.airborne === 0) this.rotor = Math.max(0, this.rotor - dt / LAND.stop);
     else this.rotor = Math.min(1, this.rotor + dt / LAND.runUp);
     if (this.overBerth && flight.weight < 0.05) this.airborne = Math.max(0, this.airborne - dt / LAND.down);

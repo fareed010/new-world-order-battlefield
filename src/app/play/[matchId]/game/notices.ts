@@ -41,7 +41,7 @@ export function topNotice<T extends { kind: NoticeKind }>(notices: readonly T[])
   return top;
 }
 
-type AimState = Pick<HudSnapshot, 'placing' | 'cursorMode' | 'attackMoveArmed' | 'moveArmed' | 'pingArmed' | 'powerTargeting' | 'view'> & { powers: readonly { id: string; name: string }[] };
+type AimState = Pick<HudSnapshot, 'placing' | 'cursorMode' | 'attackMoveArmed' | 'moveArmed' | 'pingArmed' | 'powerTargeting' | 'view'> & { drones?: { aiming: boolean } | null } & { powers: readonly { id: string; name: string }[] };
 
 /** What the next click does while an order, a tool or a power is armed; null with nothing armed. */
 export function aimText(hud: AimState, touch: boolean, riding = false): string | null {
@@ -50,7 +50,7 @@ export function aimText(hud: AimState, touch: boolean, riding = false): string |
   if (hud.view?.pad) {
     const { ability: a, command: b } = PAD;
     if (hud.placing) return `Placing: ${a.name} builds, the left stick moves it, ${b.name} cancels`;
-    const what = hud.powerTargeting ? (hud.powers.find((p) => p.id === hud.powerTargeting)?.name ?? 'Power') : hud.cursorMode === 'repair' ? 'Repair' : hud.cursorMode === 'sell' ? 'Sell' : hud.attackMoveArmed ? 'Attack-move' : hud.moveArmed ? 'Move' : hud.pingArmed ? 'Ping' : null;
+    const what = hud.powerTargeting ? (hud.powers.find((p) => p.id === hud.powerTargeting)?.name ?? 'Power') : hud.cursorMode === 'repair' ? 'Repair' : hud.cursorMode === 'sell' ? 'Sell' : hud.attackMoveArmed ? 'Attack-move' : hud.moveArmed ? 'Move' : hud.pingArmed ? 'Ping' : hud.drones?.aiming ? 'Drone' : null;
     return what && `${what}: aim with the left stick, ${a.name} does it, ${b.name} cancels`;
   }
   if (hud.placing) return touch ? 'Placing: tap the outline to build, or tap elsewhere to move it' : 'Placing: click or Enter builds, arrow keys move it, Esc cancels';
@@ -59,6 +59,7 @@ export function aimText(hud: AimState, touch: boolean, riding = false): string |
   if (hud.attackMoveArmed) return touch ? 'Attack-move: tap a destination' : 'Attack-move: left-click a destination, right-click / Esc to cancel';
   if (hud.moveArmed) return touch ? 'Move: tap a spot: units go there without stopping to fight' : 'Move: click a spot: units go there without stopping to fight';
   if (hud.pingArmed) return touch ? 'Ping: tap a spot' : 'Ping: click a spot, right-click / Esc to cancel';
+  if (hud.drones?.aiming) return touch ? 'Drone: tap an enemy' : 'Drone: click an enemy, right-click / Esc to cancel';
   if (hud.powerTargeting) {
     if (hud.powerTargeting === AIRLIFT.id && touch) return `Airlift, $${AIRLIFT.cost}: tap green ground, tap again to land`;
     const name = hud.powers.find((p) => p.id === hud.powerTargeting)?.name ?? 'Power';

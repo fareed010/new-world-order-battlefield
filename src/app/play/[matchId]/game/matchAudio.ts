@@ -11,6 +11,7 @@ import { STRIKE_WARNING_S } from '../game3d/shotPath';
 import { mapEventLine } from './mapEventText';
 import { named, nationCalled, whoIs } from './whoIs';
 import type { DamageClass } from '@/config/units';
+import type { DroneNews } from './droneDesk';
 import { damageClassOf, firedOf } from './fired';
 import {
   CREDITS_PER_ORE,
@@ -139,6 +140,8 @@ export type AlertKind =
   | 'major_attack'
   | 'units_attack'
   | 'rocket_stopped'
+  | 'drone_near'
+  | 'drone_end'
   | 'harvester_attack'
   | 'low_power'
   | 'enemy_superweapon'
@@ -196,6 +199,8 @@ const ALERT_TEXT: Record<AlertKind, { text: string; tone: AlertTone; cue: Cue | 
   major_attack: { text: 'Major attack approaching', tone: 'danger', cue: { sfx: 'alarm', say: 'warning' } },
   units_attack: { text: 'Units under attack', tone: 'warn', cue: { sfx: 'alarm' } },
   rocket_stopped: { text: 'Rocket stopped: use guns, or fire again', tone: 'info', cue: null },
+  drone_near: { text: 'Drone coming at you', tone: 'danger', cue: { sfx: 'alarm' } },
+  drone_end: { text: 'Drone lost', tone: 'info', cue: null },
   harvester_attack: { text: 'Harvester under attack', tone: 'danger', cue: { say: 'harvester_under_attack' } },
   low_power: { text: 'Low power: build a Power Plant', tone: 'warn', cue: { sfx: 'power_down', say: 'low_power' } },
   enemy_superweapon: { text: 'Enemy superweapon detected', tone: 'danger', cue: { say: 'enemy_superweapon_detected' } },
@@ -565,6 +570,21 @@ export class MatchAudio {
     this.alert('ore_low', tile ? sub(tile.x) : null, tile ? sub(tile.y) : null, performance.now(), text);
   }
 
+  /** What a DroneWatch saw: its line, and what the end of a flight sounds like. `up`: tiles over the ground. */
+  drone(n: DroneNews, up: number): void {
+    if (this.ended) return;
+    if (n.text) this.alert(n.kind, n.x, n.y, performance.now(), n.text);
+    if (n.end === 'hit' || n.end === 'slipped') this.blastAt('explosion_small', n.drone.x, n.drone.y, 0.5, up);
+    else if (n.end === 'stopped') this.playAt('stopped', n.drone.x, n.drone.y, up);
+    else if (n.end === 'shot') this.blastAt('explosion_small', n.drone.x, n.drone.y, 0.2, up, 0.6);
+    else if (n.end) this.playAt('ricochet', n.drone.x, n.drone.y, up, { rate: 0.6 });
+  }
+
+  /** A gun that fires at a drone: many short rounds. */
+  droneGun(x: number, y: number): void {
+    this.playAt('weapon_vehicle_mg', x, y, 0, { rate: 1.25, gain: 0.7 });
+  }
+
   unitOrder(): void {
     this.audio.playSfx('unit_ack', { gain: 0.9 });
   }
@@ -692,7 +712,7 @@ export class MatchAudio {
         units.set(e.id, { ownerId: e.ownerId, rank: e.rank, x: e.x, y: e.y, air, up: air ? this.upOf(e) : 0, audible, harvestState: e.harvestState, armour: damageClassOf(sim, e), harvester: e.cargoCapacity > 0, cargo: e.cargo, targetId: e.targetId, name: sim.config.theatre ? sim.getUnitDef(e)?.name : undefined, dear: dear(e) });
         if (me && !allied(e.ownerId) && e.ownerId !== NEUTRAL_OWNER_ID && e.cargoCapacity === 0 && tileVisible(e.x, e.y)) {
           const def = sim.getUnitDef(e);
-          if (def?.weapon && e.typeId !== MCV_UNIT_ID) hostiles.push({ x: e.x, y: e.y, ownerId: e.ownerId });
+          if (def?.weapon && !e.flight && e.typeId !== MCV_UNIT_ID) hostiles.push({ x: e.x, y: e.y, ownerId: e.ownerId });
         }
         if (audible) this.trackHit(e, seenHp, first);
         if (!first && e.lastFireTick > prevTick && (e.lastFireTargetId !== null || e.lastFireAim)) {
@@ -708,7 +728,7 @@ export class MatchAudio {
             if (met.ownerId === me.id) {
               ownUnitHit = true;
               if (dear(met)) unitHitAt = { x: met.x, y: met.y };
-            } else if (mine && tileVisible(met.x, met.y) && nowMs - this.stoppedAtMs >= STOPPED_REST_MS) {
+            } else if (mine && !e.flight && tileVisible(met.x, met.y) && nowMs - this.stoppedAtMs >= STOPPED_REST_MS) {
               this.stoppedAtMs = nowMs;
               this.alert('rocket_stopped', met.x, met.y, nowMs, `${sim.getUnitDef(met)?.name ?? 'It'} stops rockets: use guns, or fire again`);
             }
@@ -1312,8 +1332,11 @@ export class MatchAudio {
     const w = def?.weapon;
     if (!def || !w) return;
     const target = e.lastFireTargetId === null ? undefined : this.sim.getEntity(e.lastFireTargetId);
-    const heard = firedOf(this.sim, e, at)?.heard;
-    if (heard) this.report(heard, e.x, e.y, this.upOf(e));
+    const fired = firedOf(this.sim, e, at);
+    // A drone let go: the scream that follows is its own (audio/running.ts).
+    if (w.sends) this.playAt('thunk', e.x, e.y, 0, { gain: 0.5, rate: 1.5 });
+    if (!fired) return;
+    if (fired.heard) this.report(fired.heard, e.x, e.y, this.upOf(e));
     // Splash weapons: impact at the target (in 3D, game3d/soundstage.ts plays every impact as its shell lands).
     if (w.splashTiles >= 1 && !this.audio.placed) {
       const c = target ? entityCenter(target) : e.lastFireAim;

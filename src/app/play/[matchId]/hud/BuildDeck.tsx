@@ -135,6 +135,7 @@ export function BuildCard({
           <span className="flex items-center gap-1">
             {armed && !cursor && <KeyCap k={String(n)} className={active ? '' : 'text-[var(--cta)]'} />}
             {count > 0 && <Figure size="s" tone="main">×{count}</Figure>}
+            {card.kind === 'unit' && card.item.limit && <HudFact>{card.item.limit.have} of {card.item.limit.most}</HudFact>}
           </span>
           <Figure size="s">
             ${item.cost.toLocaleString('en-US')}

@@ -210,7 +210,8 @@ speed over a slow line, and fails if the two games differ or one shows what fog 
 
 `npm run test:corners` plays the corners that ordinary play seldom reaches, in about two minutes: no WebGL2, a snowy night
 on low graphics with reduced motion, a graphics card lost while loading and on a unit, the nation's fall on a unit, leaving from one, and
-five small screens on which no button may cover another. Run it after touching how a match starts, ends or falls back to 2D, or where the battle's buttons stand (`-- --only=lost` picks a case).
+five small screens on which no button may cover another. FPV drones are sent and suffered
+there too, by mouse, finger, gamepad and in 2D. Run it after touching how a match starts, ends or falls back to 2D, or where the battle's buttons stand (`-- --only=lost` picks a case).
 
 `npm run test:menus` goes through the menus at a desktop and at phone sizes: what is in sight, what "More below" hides, whether a button
 shows that it is pressed, how often a setting sounds, whether the first picture is that of the live scene, and what stands on the loading screen. `--only=press,sound` runs parts of it.
@@ -246,6 +247,9 @@ Before a release, follow that checklist.
 - **FPV drones** (`drones`): every number is in `src/config/arsenal/drones.ts`, every rule of a flight in `src/engine/drones.ts`; a team's launch is an ordinary attack (`WeaponDefinition.sends`, `Simulation.launchDrones`).
   A drone is a unit in the layer `air` with `Entity.flight`; only a `droneGun` hits it, so ask `mayHit(weapon, target)` (`src/config/reach.ts`), never the layer. What a player or the AI is told before a launch comes from
   `Simulation.droneForecast`, which knows only what that nation knows. `drones.ts` in `__checks__` keeps the rules; `droneArrival.ts` says how many arrive beside which escort: change a gun and look there first.
+  What a person sees and is told from above is in `game/droneDesk.ts` (words, which team answers, the button, the warning; its `DroneWatch` is stepped every tick, as a drone whose flight is over is there for one
+  tick only) and `game/droneMarks.ts` (rings and marks, over 3D and 2D alike). A flight's end reaches both pictures as `RenderInput.droneFx`; `firedOf` answers null for a launch, or a rocket would cross the map. A drone in the
+  air is not picked, selected or counted as army (`pick`, `mayCommandUnit`).
 - **A nation's own weapon** (`nativeArms`): `russia` is the example. Its name, numbers, `trait` and `plural` go into the nation's file in `src/config/arsenal`, its sound, shot and
   silhouette into the nation's block in the file of its slot in `src/app/arsenal` (`foot`, `tracks`, `wheels`, `guards`, `air`, `sea`), where whatever is left out stays common; `at` is a second gun
   against one class of target, `every` gives it only one shot in so many. A `report` takes a sound and its rate, a dry end (`cutS`), what follows it (`then`), and with `each` one take for every round of the `shot`: picture and sound share

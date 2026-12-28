@@ -13,6 +13,26 @@ export const UNIT_SHAPES: Readonly<Record<string, ReactNode>> = {
       <path d="M24.2 21.4H29l-1.8 4.2-2.4 2.3V29h-5.8v-1.4l2.8-1.8Z" opacity="0.6" />
     </>
   ),
+  drone_team: (
+    <>
+      <path d="M12.6 12.4h8.8v10h-8.8Z" opacity="0.6" />
+      <path d="M13.6.8h1.2v11.6h-1.2Z" />
+      <path d="M22.6 6.6c0-3 2-4.9 4.8-4.9s4.6 1.7 4.9 4.1v1.4h-9.7Z" />
+      <path d="M26.6 6.4h9v4.2h-9Z" />
+      <path d="M22.4 12.2h8.4l5 3.4h4.4V18h-5.6L31 16.4v4.2h-8Z" />
+      <path d="M39 14.8h6.6v3.8H39ZM43.8 9.6H45v5.2h-1.2Z" opacity="0.75" />
+      <path d="M22.8 21.4h9.6l3.4 1.4V29h-3.2v-3.8l-6-.6-2.6 3.2V29h-6.4v-1.4l3.4-1.6Z" />
+      <path d="M50 6.4h9v2.4h-9ZM52.6 8.8H56.4v2.6h-3.8ZM47.4 4.4h6v1.2h-6ZM55.6 4.4h6v1.2h-6Z" />
+    </>
+  ),
+  fpv_drone: (
+    <>
+      <path d="M22 13.6h20v4H22ZM27 9.8h10v3.8H27Z" />
+      <path d="M24 19.4h15l5.4 2.4-5.4 2.4H24Z" />
+      <path d="M12 12.6h12v2H12ZM40 12.6h12v2H40Z" />
+      <path d="M6 9.4h16v1.8H6ZM42 9.4h16v1.8H42Z" opacity="0.6" />
+    </>
+  ),
   rocket_trooper: (
     <>
       <path d="M28 5.8c0-3.2 1.8-5.1 4.6-5.1s4.4 1.7 4.8 4.2l.8.5v1.2H28Z" />

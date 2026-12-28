@@ -15,6 +15,7 @@ import {
   type PowerZone,
   type Simulation,
   type SimState,
+  type FlightEnd,
 } from '@/engine';
 import type { EntityId, PlayerId, TilePos } from '@/shared/types';
 import { setFont, unitSpot } from './hudInk';
@@ -97,6 +98,8 @@ export interface OrderHover {
   tile: { x: number; y: number } | null;
   /** Attack only: how well the selected units' weapons do against the target (matchup.ts). */
   effect?: AttackEffect;
+  /** Said in place of that: how a drone would fare. */
+  says?: { text: string; color: string };
 }
 
 const ORDER_HOVER_COLOR: Readonly<Record<OrderHover['kind'], string>> = { attack: '#f87171', capture: '#38bdf8', move: '#86efac' };
@@ -106,6 +109,7 @@ const ATTACK_EFFECT_SUFFIX: Readonly<Record<AttackEffect, string>> = { strong: '
 
 /** The hover label and its colour: 'Attack · strong' (green), 'Attack' (red) or 'Attack · weak' (amber). */
 export function orderHoverLabel(order: OrderHover): { text: string; color: string } {
+  if (order.says) return order.says;
   if (order.kind === 'attack' && order.effect) return { text: ORDER_HOVER_LABEL.attack + ATTACK_EFFECT_SUFFIX[order.effect], color: ATTACK_EFFECT_COLOR[order.effect] };
   return { text: ORDER_HOVER_LABEL[order.kind], color: ORDER_HOVER_COLOR[order.kind] };
 }
@@ -116,6 +120,19 @@ export interface Marker {
   color: string;
   bornMs: number;
 }
+
+/** An FPV drone whose flight ended in sight (client-only presentation; subtiles). */
+export interface DroneFx {
+  x: number;
+  y: number;
+  /** Tiles over the ground at which it was drawn. */
+  up: number;
+  /** Its way, a unit vector. */
+  way: { x: number; y: number };
+  why: FlightEnd['why'];
+  bornMs: number;
+}
+export const DRONE_FX_MS = 900;
 
 export const MARKER_LIFETIME_MS = 650;
 
@@ -270,6 +287,7 @@ export interface RenderInput {
   /** Recent shots (weapon fx by warhead). */
   shotFx?: readonly ShotFx[];
   /** Recent harvester payouts ('+$N' floaters). */
+  droneFx?: readonly DroneFx[];
   incomeFx?: readonly IncomeFx[];
   /** Superweapon strikes that landed (flash, shockwave, blasts, crater). */
   strikeFx?: readonly StrikeFx[];
@@ -2320,6 +2338,28 @@ function drawBlast(ctx: CanvasRenderingContext2D, blast: Sprite | null, x: numbe
  * shell then a large blast and a ground ring of the splash radius. Wall-clock lifetimes, so fast game
  * speeds no longer flicker. Reduced motion: no travel, the impact only. Visibility per shotParts.
  */
+/** A drone that hit or was shot bursts; one without a signal goes down in a wisp of smoke. */
+function drawDroneEnds(inp: RenderInput): void {
+  const { ctx, cam } = inp;
+  const blast = getSprite('fx/explosion');
+  for (const d of inp.droneFx ?? []) {
+    const t = (inp.nowMs - d.bornMs) / DRONE_FX_MS;
+    if (t < 0 || t >= 1) continue;
+    const burst = d.why === 'hit' || d.why === 'stopped' || d.why === 'shot' || d.why === 'slipped';
+    const p = shotPoint(cam, d.x, d.y, burst ? d.up : d.up * (1 - t));
+    ctx.save();
+    if (burst) drawBlast(ctx, blast, p.x, p.y, t, d.why === 'hit' ? 0.8 : 0.45, cam.zoom);
+    else {
+      ctx.globalAlpha = 0.7 * (1 - t);
+      ctx.fillStyle = '#475569';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, (3 + 5 * t) * cam.zoom, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
 function drawShots(inp: RenderInput): void {
   const list = inp.shotFx;
   if (!list?.length) return;
@@ -3205,6 +3245,7 @@ export function renderFrame(given: RenderInput): void {
   }
   for (const item of airList) drawUnit(inp, item.e as Entity, true);
   drawShots(inp);
+  drawDroneEnds(inp);
   drawHitFlash(inp);
   drawDeathFx(inp);
   drawCompleteFx(inp);

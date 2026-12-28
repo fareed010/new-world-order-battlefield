@@ -94,7 +94,7 @@ export function unitDutyOf(sim: Simulation, e: Entity): RoleMask {
 
 /** True when a seat holding `roles` may command this unit of `nationId` (MOVE, ATTACK, LOAD, UNLOAD). */
 export function mayCommandUnit(sim: Simulation, roles: RoleMask, nationId: PlayerId, e: Entity): boolean {
-  return e.kind === 'unit' && e.ownerId === nationId && e.hp > 0 && (unitDutyOf(sim, e) & roles) !== 0;
+  return e.kind === 'unit' && !e.flight && e.ownerId === nationId && e.hp > 0 && (unitDutyOf(sim, e) & roles) !== 0;
 }
 
 /** True when a seat holding `roles` may queue this unit (its duty). */

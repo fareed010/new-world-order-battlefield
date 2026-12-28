@@ -6,7 +6,7 @@ import type { Kit, P3, PaintName } from '../kit';
 import { builtBy, type ByArmy, type Loading, type UnitModel } from './model';
 import { chain, joint, oval, rigid, wrap } from './cloth';
 import { between, falls } from './falls';
-import { BEHIND, STAND_AT, breachingBar, grenadeLauncher, launcher, marksmanRifle, rifle } from './firearms';
+import { BEHIND, STAND_AT, breachingBar, controller, grenadeLauncher, launcher, marksmanRifle, rifle } from './firearms';
 import { STYLE, head, vest, type Outfit } from './gear';
 import { BONE, HELD, RUN_STEP, WALK_STEP, bakeSkeleton, type Figure, type Grasp, type Pose } from './skeleton';
 
@@ -536,4 +536,30 @@ export const highlandRanger = soldier(
   },
   [1.28, 1.07, 0.1],
   'united_kingdom',
+);
+
+/** Both hands on the sides of a box held level before him. */
+const BOX_R: Grasp = { points: [0.95, 0.2, -0.25], faces: [0.05, 0.1, -1] };
+const BOX_L: Grasp = { points: [0.95, 0.2, 0.25], faces: [0.05, 0.1, 1] };
+/** Flies with his hands at his belt and his eyes behind the goggles, down on one knee. */
+export const droneTeam = soldiers(
+  { bulk: 1, helmet: 'goggles', pack: 'drones', vest: 'carrier', weapon: controller },
+  {
+    ...RIFLE_DRILL,
+    gripR: [0, 0, 0.115],
+    gripL: [0, 0, -0.115],
+    graspR: BOX_R,
+    graspL: BOX_L,
+    rest: { at: [0.3, 1.1, 0], turn: [0, -0.1, 0] },
+    carry: { at: [0.29, 1.12, 0], turn: [0, 0.1, 0] },
+    aim: { at: [0.33, 1.17, 0], turn: [0, 0.12, 0] },
+    kneels: true,
+    prone: undefined,
+    view: { at: [0.47, -0.17, 0], turn: [0, 0.35, 0] },
+    loading: undefined,
+    shots: 1,
+    kick: 0,
+    fireSeconds: 0.5,
+  },
+  [0.45, 1.0, 0],
 );

@@ -18,6 +18,7 @@ import { playAftermath } from './aftermath';
 import { Atmosphere } from './atmosphere';
 import { burstSize, explode, muzzle } from './blasts';
 import { boreOf, launcherBore, leadOf, lobOf, trueUp } from './bore';
+import { endOfDrone } from './drones';
 import { Flights } from './flights';
 import { Frontiers } from './frontiers';
 import { bulletHit, burst, type Surface } from './impacts';
@@ -159,6 +160,7 @@ class BattleFx implements Module3D {
       this.power(frame, ev?.ownerId, ev?.powerId, 'strike', s.x + 0.5, s.y + 0.5, s.radiusTiles);
     }
     for (const p of fx.powers) if (this.fresh(p, nowMs, nowMs)) this.power(frame, p.ownerId, p.powerId, p.kind, p.x + 0.5, p.y + 0.5, p.radiusTiles);
+    for (const d of fx.drones) if (this.fresh(d, d.bornMs, nowMs)) endOfDrone(this.stage, d);
     for (const c of fx.completes) if (this.fresh(c, c.bornMs, nowMs)) this.completed(c);
     for (const i of fx.incomes) if (this.fresh(i, i.bornMs, nowMs)) this.income(i);
     for (const m of overlay.markers) if (this.fresh(m, m.bornMs, nowMs)) this.order(m);

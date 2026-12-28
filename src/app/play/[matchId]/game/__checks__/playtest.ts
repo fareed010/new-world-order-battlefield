@@ -1209,7 +1209,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(!/toggleControls\(true/.test(gc), 'controls card: opens only when the player asks for it');
   const sheet = readFileSync(join(__dirname, '..', '..', 'hud', 'BuildSheet.tsx'), 'utf8');
   check(/role="status"\s*className=\{`h-7 shrink-0 truncate/.test(sheet), 'build sheet: the message line always holds a fixed one-line slot (the cards never jump)');
-  check(gc.includes("(touch && (hud.placing || hud.powerTargeting)) || (hud.fight") && /hud\.alerts\.slice\(0, 1\)/.test(gc), 'phone: aiming a power hides the orders; one alert chip at a time');
+  check(gc.includes("(touch && (hud.placing || hud.powerTargeting || hud.drones?.aiming)) || (hud.fight") && /hud\.alerts\.slice\(0, 1\)/.test(gc), 'phone: aiming a power or a drone hides the orders; one alert chip at a time');
   const mini = readFileSync(join(__dirname, '..', '..', 'hud', 'MinimapPanel.tsx'), 'utf8');
   check(/onClick=\{\(\) => onPoint\(0, 0, 1, false\)\}/.test(mini), 'minimap: a click on it while offline says why it does not work');
 }

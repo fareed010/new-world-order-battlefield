@@ -17,7 +17,8 @@ export function damageClassOf(sim: Defs, e: Entity): DamageClass {
 export function firedOf(sim: Defs, shooter: Entity, at: DamageClass | null): (Pick<ShotFx, 'warhead' | 'splashTiles' | 'damage' | 'at'> & { heard: Heard | null }) | null {
   const def = shooter.kind === 'unit' ? sim.getUnitDef(shooter) : undefined;
   const w = def?.weapon ?? (shooter.kind === 'structure' ? sim.getStructureDef(shooter)?.weapon : null);
-  if (!w) return null;
+  // A team lets a drone go, and that flies by itself: no shot crosses the map. What a drone does at its end is told by its flight.
+  if (!w || w.sends || shooter.flight) return null;
   // Whatever active protection met was a missile, whichever weapon had its turn.
   const turn = wasStopped(shooter, shooter.lastFireTargetId) ? 0 : Math.floor(shooter.lastFireTick / w.cooldownTicks);
   const fired = def ? firedAt(def, w, at, turn) : null;
