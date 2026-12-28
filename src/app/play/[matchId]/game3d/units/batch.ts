@@ -218,11 +218,17 @@ function upload(a: InstancedBufferAttribute, count: number): void {
   a.needsUpdate = true;
 }
 
+/** Where the close-up model's corners are and how they are shaded (Kit.build). */
+export interface Outside {
+  readonly position: Float32Array;
+  readonly surf: Uint8Array;
+}
+
 export class UnitBatch {
   readonly object = new Group();
   private readonly layers: Layer[];
   private readonly nearShadow: Layer;
-  /** The model from within, built when a player first boards one. */
+  /** The model from within, for whoever looks out of one. */
   private own: Layer | null = null;
   private readonly near: BufferGeometry;
   readonly body: Body;
@@ -241,9 +247,8 @@ export class UnitBatch {
 
   /** Queue a unit for this frame. Off-screen units may still throw a shadow into the picture. */
   add(d: Drawn, lod: Lod, onScreen: boolean): void {
-    if (d.inside) {
-      this.board();
-      this.own!.shown.push(d);
+    if (d.inside && this.own) {
+      this.own.shown.push(d);
       this.nearShadow.shades.push(d);
       this.layers[2].wide.push(d);
       return;
@@ -257,9 +262,20 @@ export class UnitBatch {
     if (lod === 1) this.layers[2].shades.push(d);
   }
 
-  /** Somebody is about to look out of one. */
-  board(): void {
-    this.own ??= new Layer(this.object, buildModel(this.model, 0, true, this.near), this.materials);
+  /** Its model from within is there; until then even its rider sees it from outside. */
+  get furnished(): boolean {
+    return this.own !== null;
+  }
+
+  /** What a worker needs of the close-up model to build the one from within (insides.ts). */
+  get outside(): Outside {
+    const { position, aSurf } = this.near.attributes;
+    return { position: position.array as Float32Array, surf: aSurf.array as Uint8Array };
+  }
+
+  /** `inside` = as a worker built it. Without it the model is built here and now, which takes several frames. */
+  furnish(inside = buildModel(this.model, 0, true, this.near)): void {
+    this.own ??= new Layer(this.object, inside, this.materials);
   }
 
   flush(): void {

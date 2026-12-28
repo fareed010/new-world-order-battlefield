@@ -18,6 +18,7 @@ import { Debris, type Source } from './debris';
 import { Flares } from './flares';
 import { LAYERS, STATION } from './flight';
 import { Formation, March } from './formation';
+import { Insides } from './insides';
 import { Landing } from './landing';
 import { readInstruments } from './instruments';
 import type { Lod } from './kit';
@@ -139,6 +140,7 @@ export class Units implements UnitVisuals {
   private readonly ball = new Sphere();
   private readonly debris: Debris;
   private readonly wrecks: Wrecks;
+  private readonly insides = new Insides();
   private readonly flares = new Flares();
   private readonly room: Room;
   private readonly formation = new Formation();
@@ -349,7 +351,9 @@ export class Units implements UnitVisuals {
       h.z = e.y / SUBTILES_PER_TILE;
       // Through the sight nothing of the own machine is in the picture; the models leave out what is in the way of the plain eye.
       h.inside = e.id === inside;
-      if (e.id === frame.view.followId && frame.view.mode !== 'command') h.batch.board();
+      if (e.ownerId === frame.localNationId || (e.id === frame.view.followId && frame.view.mode !== 'command')) this.insides.want(shapeOf(e.typeId, this.nation(e.ownerId).army), h.batch);
+      // The eye has arrived and nothing is there to see from within: it cannot wait any longer.
+      if (h.inside && !h.batch.furnished && eye.distanceTo(this.riderEye) < model.radius * model.scale) h.batch.furnish();
       if (h.inside && frame.view.sight > 0) continue;
       if (h.inside) readInstruments(frame, e, rig, Math.max(ctx.terrain.waterLevel, ctx.terrain.heightAt(rig.pose.x, rig.pose.z)), model.turret !== null && model.eyeOn === undefined);
       h.grow = model.motion === 'foot' ? this.grown.foot : this.grown.machine;
@@ -751,6 +755,7 @@ export class Units implements UnitVisuals {
 
   dispose(): void {
     this.disposed = true;
+    this.insides.dispose();
     for (const b of this.batches.values()) b.dispose();
     this.batches.clear();
     this.debris.dispose();
