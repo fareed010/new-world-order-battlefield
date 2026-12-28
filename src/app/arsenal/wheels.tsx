@@ -42,6 +42,38 @@ const russia: NationArms<'wheels'> = {
   },
 };
 
-const iran: NationArms<'wheels'> = {};
+const iran: NationArms<'wheels'> = {
+  recon_buggy: {
+    shot: { kind: 'missile', size: 1.1, count: 1 },
+    running: voiced(RUNNING.buggy, 1.12),
+    icon: (
+      <>
+        <path d="M8 22v-6.4h19.6l2 2.6h7.6v-3.4l18.6 1.6 1.4 2V22h-5.4a6 6 0 0 0-11.6 0H26a6 6 0 0 0-11.6 0Z" />
+        <path fillRule="evenodd" d={wheels([20.2, 46], 5, 1.9)} />
+        <path d="m36.6 14 -3-6.4h1.4l3.2 6.4Z" />
+        <path d="M27.4 11.4h3l1.4 5.6h-3.6Z" opacity="0.6" />
+        <path d="M15.4 9.4H19l1.2 5.6h-6ZM12 9.4h1.2v5.6H12Z" opacity="0.6" />
+        <path d="M4 5h4l1 .9h31V5h2v4.4h-2v-.9H9l-1 .9H4Z" />
+        <path d="M4.6 12.8h2.6v7H4.6Z" opacity="0.75" />
+      </>
+    ),
+  },
+  zagros_battery: {
+    // Its four tubes, one after another.
+    shot: { kind: 'salvo', count: 4, gap: 0.34 },
+    running: voiced(RUNNING.truck, 0.93),
+    icon: (
+      <>
+        <g transform="rotate(-15 20 10)">
+          <path d="M0 2.8h38v5.4H0ZM0 9.4h38v5.4H0Z" />
+          <path d="M6.6 1.8h1.8v14H6.6ZM27.6 1.8h1.8v14h-1.8Z" opacity="0.6" />
+        </g>
+        <path d="M4 19h40v3.2H4ZM15 16.4h9l3 2.6H12Z" opacity="0.6" />
+        <path fillRule="evenodd" d="M45 22.2V8.6h8l1.6 6.4 6 1.2 1 1.4v4.6ZM47.4 10.6v4h5l-1-4Z" />
+        <path fillRule="evenodd" d={wheels([11.6, 22.4, 51.4], 4.8, 1.8)} />
+      </>
+    ),
+  },
+};
 
 export const WHEELS: ArmsTable<'wheels'> = { usa, china, united_kingdom, russia, iran };

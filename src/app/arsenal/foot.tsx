@@ -41,6 +41,44 @@ const russia: NationArms<'foot'> = {
   },
 };
 
-const iran: NationArms<'foot'> = {};
+const iran: NationArms<'foot'> = {
+  rifleman: {
+    // One or two heavy rounds at a time, not a burst.
+    shot: { ...rounds.RIFLE, count: 2, gap: 0.13, flash: 0.24, length: 1.3, width: 0.015, hit: 1.4 },
+    icon: (
+      <>
+        <path d="M14.4 11.6h7.2v3.6h-7.2ZM15.6 16h6v4.4h-4.8Z" opacity="0.6" />
+        <path d="M25.2 6.8c0-3 2-5 4.8-5s4.8 1.8 5 4.4l1 .5v1.1H25.2Z" />
+        <path d="M28 8.6h5.8l-.2 2-1.4 1H28.4Z" opacity="0.75" />
+        <path d="M23.6 12.2h5.6l1.4 6.4 4.4-1.4.8 1.8-4.6 1.6h-7Z" />
+        <g transform="translate(-1 2.2) rotate(-22 32 15)">
+          <path d="M31.4 13.4h4.4v-.6h10.4v.7h14v1.4h-14v1.3h-3.4v4h-3.2v-4h-3.8l-4.4 1.4Z" />
+          <path d="M38 10.4h5v1.5h-5ZM56 11.4h1.2v1.4H56Z" opacity="0.75" />
+        </g>
+        <path d="M29.8 21.4H35l1.6 5.4 3 .7V29h-6.8l-1.4-4.2Z" />
+        <path d="M24.2 21.4H29l-1.8 4.2-2.4 2.3V29h-5.8v-1.4l2.8-1.8Z" opacity="0.6" />
+      </>
+    ),
+  },
+  rocket_trooper: {
+    shot: { kind: 'missile', size: 1.05, count: 1 },
+    // Misagh, from the shoulder.
+    at: { air: { like: 'ap_rocket', shot: { kind: 'missile', size: 0.7, count: 1 } } },
+    icon: (
+      <>
+        <path d="M13.2 10.8c0-3 1.8-4.8 4.4-4.8s4.2 1.6 4.6 4l.8.5v1.1h-9.8Z" />
+        <path d="M15.4 12.4H21l-.2 1.6h-5Z" opacity="0.75" />
+        <path d="M10.6 14.8h9l3 1.6 6.4-.4.4 2-7.2 1.4-.6 2.8H11l-1.2-3Z" />
+        <path d="M12 23.2h10.4l2.4 1.2v3.4l2.4.3v.9h-6v-2.6l-8.4.4Z" />
+        <path d="M7.4 23.2H12l-.8 3.2.4 2.6H1.8l-1-3.2 2-.2 1 1.2 3.4-.5Z" opacity="0.6" />
+        <path d="M2.6 5.2 4.8 4l7.4 14.4-2.2 1.2Z" opacity="0.6" />
+        <path d="M27.4 9.8h28v5.4h-28ZM56.2 9h2.6v7h-2.6Z" />
+        <path d="M33 4.2h9.4v4.8H33Z" opacity="0.75" />
+        <path d="M37 16h7v2.6h-7Z" opacity="0.75" />
+        <path d="M39.2 19.2h2.8l12.6 8.4V29h-2.4L42 23v6h-2v-6l-9.4 6h-2.4v-1.4Z" />
+      </>
+    ),
+  },
+};
 
 export const FOOT: ArmsTable<'foot'> = { usa, china, united_kingdom, russia, iran };

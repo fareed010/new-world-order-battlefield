@@ -38,6 +38,37 @@ const russia: NationArms<'sea'> = {
   },
 };
 
-const iran: NationArms<'sea'> = {};
+const iran: NationArms<'sea'> = {
+  gunboat: {
+    shot: { kind: 'missile', size: 0.75, count: 1 },
+    // Petrol engines at full cry, and nothing round the crew.
+    running: { layers: [{ sound: null, made: 'petrol', level: [0.3, 0.85], pitch: [0.8, 1.9] }, RUNNING.boat.layers[1]], reach: 3.4, enclosed: 0.1 },
+    icon: (
+      <>
+        <path d="M8 21.4 39.4 17 62 11.6 45.6 24.2 12 27Z" />
+        <path d="M30.4 17.4l3.4-5h1.4l-1 4.6ZM5.4 17.6h4.4l.6 6.6H6.6Z" opacity="0.75" />
+        <path d="M25 11.2c0-1.4.9-2.3 2.2-2.3s2.2.9 2.2 2.3-.9 2.2-2.2 2.2-2.2-.8-2.2-2.2ZM24.6 14h5l.8 3.4-6 .9Z" />
+        <path d="M11 11.6 21.6 8.4l1.6 5.2-10.6 3.2ZM16 17.4h3v2H16Z" />
+        <path d="M0 27.6h8L4.6 25ZM10 28h38v1.2H10Z" opacity="0.35" />
+      </>
+    ),
+  },
+  destroyer: {
+    // One gun, one shell at a time.
+    shot: { kind: 'shell' },
+    at: { air: { like: 'ap_rocket' } },
+    running: voiced(RUNNING.ship, 1.14),
+    icon: (
+      <>
+        <path d="M1.4 21.8h46l15.4-2.6-5.4 7.6H4Z" />
+        <path d="M20 20.8v-5.2h4.4l.8-3.6h4l.6 3.6h2.6l1-4.4h6l3.2 4.4v5.2Z" />
+        <path d="M34.6 1h1.1l1.7 9.6h-1.2l-.5-3h-1.1l-.5 3h-1.2ZM32.4 3.4h5.6v1.1h-5.6Z" opacity="0.75" />
+        <path d="M46.6 20.4v-2.2l1.2-1.4h2.4l.6.6h6.6v1.1h-6.6v1.9Z" />
+        <path d="M3 17.4h10.6v.9H3ZM5.6 19.6c0-1 .8-1.5 2-1.5h2.2l1.2 1.5v1.2H5.6Z" opacity="0.6" />
+        <path d="M1.4 27.6h56v1.4h-56Z" opacity="0.35" />
+      </>
+    ),
+  },
+};
 
 export const SEA: ArmsTable<'sea'> = { usa, china, united_kingdom, russia, iran };

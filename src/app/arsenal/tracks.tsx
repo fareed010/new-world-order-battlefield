@@ -41,6 +41,35 @@ const russia: NationArms<'tracks'> = {
   },
 };
 
-const iran: NationArms<'tracks'> = {};
+const iran: NationArms<'tracks'> = {
+  light_tank: {
+    report: 'weapon_vehicle_mg',
+    // A 30 mm cannon: few rounds, heavier than a machine gun's.
+    shot: { ...rounds.MACHINE_GUN, count: 3, gap: 0.1, flash: 0.34, length: 1.4, width: 0.02, hit: 1.8 },
+    running: voiced(RUNNING.tank, 1.22),
+    icon: (
+      <>
+        <path fillRule="evenodd" d={track(6, 57, 5.6, 7)} opacity="0.6" />
+        <path d="M2 13.4h51l10.4 1.4-7.6 7.8H5.4L2 20Z" />
+        <path d="M27 12.6l1.2-3.4h8l2.6 3.4Z" />
+        <path d="M36.8 9.8h18.2V11H37.6Z" />
+        <path d="M29.6 6.8H33v1.8h-3.4ZM6 11h11v1.6H6ZM22 3.4h.8v9.2H22Z" opacity="0.75" />
+      </>
+    ),
+  },
+  heavy_tank: {
+    shot: { ...rounds.TANK_GUN, flash: 0.66, vapour: 0.12 },
+    running: voiced(RUNNING.tank, 0.93),
+    icon: (
+      <>
+        <path fillRule="evenodd" d={track(5, 57, 5.4, 6)} opacity="0.6" />
+        <path fillRule="evenodd" d="M2.6 15h47.8l10.4 3.4-2.6 3H52v3H8.6v-3H4ZM17.4 18v6h.9v-6ZM28.4 18v6h.9v-6ZM39.4 18v6h.9v-6Z" />
+        <path d="M9 14.2V8.4h9.6L22 6h13.4l12.2 6.2-6.4 2Z" />
+        <path d="M41.6 9.4h9v-.7h4.8v.7H63.4v1.7h-8v.7h-4.8v-.7h-5.4Z" />
+        <path d="M24.4 2.4h5.4V3h7.4v1h-7.4v1.2h-5.4ZM4.4 8.8h3.6v4.6H4.4Z" opacity="0.75" />
+      </>
+    ),
+  },
+};
 
 export const TRACKS: ArmsTable<'tracks'> = { usa, china, united_kingdom, russia, iran };
