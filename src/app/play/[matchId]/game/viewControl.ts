@@ -277,6 +277,8 @@ export class ViewControl {
   private readonly marks: CompassMark[] = [];
   private readonly pilotHost: PilotHost;
   private releasedTick = -Infinity;
+  /** When the battle was paused; null = it runs. */
+  private heldMs: number | null = null;
   /** The ridden unit was lost: where to go next, the first one by itself when the time is up. */
   fallen: { fromMs: number; untilMs: number; options: readonly RideOption[]; last: LastRide } | null = null;
   private record: RideRecord | null = null;
@@ -346,6 +348,26 @@ export class ViewControl {
   /** World Crisis is run from a map of the whole theatre: it takes the globe's place, and orders are given from it. */
   get warMap(): boolean {
     return this.host.sim.config.theatre !== undefined && this.pilot === null && !!this.battle?.overGlobe;
+  }
+
+  /** The battle is paused or goes on: the time to choose after a loss, and to fly back there, stands still with it. */
+  hold(on: boolean): void {
+    if (on) {
+      this.heldMs ??= performance.now();
+      return;
+    }
+    if (this.heldMs === null) return;
+    const ms = performance.now() - this.heldMs;
+    this.heldMs = null;
+    this.fellAt.ms += ms;
+    if (!this.fallen) return;
+    this.fallen.fromMs += ms;
+    this.fallen.untilMs += ms;
+  }
+
+  /** What is left of the time to choose, ms. */
+  get choiceMs(): number {
+    return this.fallen ? this.fallen.untilMs - (this.heldMs ?? performance.now()) : 0;
   }
 
   /** The opening descent is running: the HUD waits for the landing. */
@@ -1332,6 +1354,7 @@ export class ViewControl {
       return deaf;
     }
     if (this.fallen) {
+      if (letter === 'p' || letter === 'Pause') return false;
       if (ev.key === 'Escape') this.leave();
       else if (letter === 'e' && !ev.repeat) this.moveOn();
       else if (letter === 'y' && !ev.repeat) this.airlift();
@@ -1376,7 +1399,7 @@ export class ViewControl {
 
   /** Where the last ridden unit fell, for as long as the Airlift goes back there. */
   fellPlace(): TilePos | null {
-    return performance.now() - this.fellAt.ms < FELL_RECENTLY_MS ? this.fellAt.tile : null;
+    return (this.heldMs ?? performance.now()) - this.fellAt.ms < FELL_RECENTLY_MS ? this.fellAt.tile : null;
   }
 
   /** Y: the ridden unit flies to the front, or to where the last one fell; right after a loss, another unit does with its player. */

@@ -629,7 +629,25 @@ async function main(): Promise<void> {
   press('2');
   check(views.mourning, 'a key pressed as the unit fell already chose');
   await new Promise((r) => setTimeout(r, 500));
-  press('2');
+  // P stops the battle there too, and the choice waits with it.
+  {
+    const left = () => c.buildHudSnapshot().view?.fallen?.inS;
+    const clock = performance.now;
+    const before = left();
+    press('p');
+    check(c.isPaused, 'P does not pause while the player chooses where to go next');
+    c.togglePause(true);
+    performance.now = () => clock.call(performance) + 20_000;
+    check(left() === before && c.buildHudSnapshot().view?.fallen?.held, `20 s of pause leave ${left()} of ${before} s to choose`);
+    press('p');
+    check(!c.isPaused, 'P does not end the pause while the player chooses');
+    c.togglePause(false);
+    run(1);
+    check(views.mourning, 'a pause uses up the time to choose');
+    await new Promise((r) => setTimeout(r, 500));
+    press('2');
+    performance.now = clock;
+  }
   check(views.pilot?.unitId === options[1]?.id, 'the second choice does not take the second unit');
 
   // Three rifles beside each other were three cards that said the same.

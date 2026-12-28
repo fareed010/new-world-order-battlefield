@@ -99,7 +99,7 @@ export function AfterLoss({ fallen, pad, views, onDone }: { pad: boolean; fallen
                   {o.tiles} {o.tiles === 1 ? 'tile' : 'tiles'} away
                 </HudFact>
                 <Meter share={Math.max(0.04, o.hull)} tone={hullTone(o.hull)} className="mt-auto w-full shrink-0" />
-                {i === 0 && <span aria-hidden className="absolute bottom-0 left-0 h-1 w-full origin-left bg-[var(--cta)] [animation:ride-choice_linear_forwards]" style={{ animationDuration: `${fallen.ms}ms` }} />}
+                {i === 0 && <span aria-hidden className="absolute bottom-0 left-0 h-1 w-full origin-left bg-[var(--cta)] [animation:ride-choice_linear_forwards]" style={{ animationDuration: `${fallen.ms}ms`, animationPlayState: fallen.held ? 'paused' : 'running' }} />}
               </button>
             ))}
           </div>
