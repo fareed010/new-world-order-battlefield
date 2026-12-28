@@ -20,6 +20,7 @@ import { panelOf, type Panel, type Row } from './panels';
 import { isMuted, toggleMuted } from '@/lib/muted';
 import { crisisTip, reportOf, tallyKey, type CrisisReport } from './report';
 import { planAttack } from './preview';
+import { placeOf, type StepPlace } from './stepPlace';
 import { cabinetOf, chairTitle, countOf, crisisFor, distance, heldChairs, middleOf, money, nameOf, placeName, purseOf, ready, secondsOf, whoHolds, foeWords, withThe, type Crisis, chairOf } from './view';
 import { ASK_WORDS, aimWords } from './words';
 import { aimNow } from './aimNow';
@@ -450,6 +451,12 @@ export class CrisisDesk {
     const { lit } = this;
     return (lit && this.panel && lit.panel === this.panel && lit.chair === this.chair && this.rows.ids.includes(lit.row.id) && lit.row.at) || null;
   }
+  /** Where the step on the screen happens, as of the last look of the HUD. */
+  private stepAt: { place: StepPlace | null; chair: number } | null = null;
+  /** The ring of the lit step. It makes way for the row under the pointer and for a card that waits for its own place. */
+  get nextPlace(): StepPlace | null {
+    return this.armed || this.litPlace || this.stepAt?.chair !== this.chair ? null : this.stepAt.place;
+  }
   /** A press on a row: with a weapon armed it is the target, else the view goes there. */
   pressRow(at: TilePos | undefined, ids: readonly number[] | undefined, touch: boolean): void {
     if (!at) return;
@@ -785,6 +792,7 @@ export class CrisisDesk {
     if (!c) return null;
     const { view } = c;
     const next: NextStep | null = this.steady.next(c);
+    this.stepAt = { place: placeOf(c, next), chair: this.chair };
     const now = performance.now();
     const { aim, foeAim } = view;
     const words = aim && aimWords(view.def.sides[c.side], aim.id);

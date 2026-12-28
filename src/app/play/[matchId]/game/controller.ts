@@ -135,6 +135,7 @@ import { TacMap } from './tacMap';
 import { CrisisDesk, type Blow, type CrisisHud } from './theatre/desk';
 import { batterySpot } from './theatre/nextStep';
 import { reachLines } from './theatre/preview';
+import { drawStepMark } from './stepMark';
 import { heldChairs, purseOf } from './theatre/view';
 import { WHEEL_PHRASES, pingName } from './theatre/words';
 import { keepDiary, loadDiary } from '@/lib/battleDiary';
@@ -7674,6 +7675,8 @@ export class GameController {
   /** How far the armed weapon goes from where it stands: one line round all of its launchers. */
   private drawReach(ctx: CanvasRenderingContext2D): void {
     this.drawRoutes(ctx);
+    const step = this.crisis?.nextPlace;
+    if (step && this.finishTick === null) drawStepMark(ctx, this.dpr, this.cam, step, this.hudBoxes.at(performance.now()));
     const c = this.crisis?.armedCard ? this.crisis.now() : null;
     const lines = c?.weapon ? reachLines(c, c.weapon) : [];
     if (!lines.length) return;
