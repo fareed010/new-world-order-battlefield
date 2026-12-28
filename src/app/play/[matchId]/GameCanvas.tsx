@@ -80,6 +80,7 @@ import { breakNotices, pendingOffers } from './game/diplomacy';
 import { CHAIR_COLUMN_W, CHAIR_DECK_H, CHAIR_DECK_PHONE_H, CHAIR_TABS_H, HUD_GAP, HUD_INSETS, HUD_SCALE, HUGE_QUERY, LARGE_QUERY, NARROW_QUERY, PHONE_CRISIS_INSETS, PHONE_CRISIS_SIDEWAYS_INSETS, PHONE_INSETS, PHONE_SIDEWAYS_INSETS, STACK_QUERY, TIGHT_QUERY } from './hud/hudLayout';
 import { useDiplomacyToasts } from './useDiplomacyToasts';
 import { useMedia } from './useMedia';
+import { useWakeLock } from './useWakeLock';
 import { useReducedMotion } from '@/app/shell/useReducedMotion';
 import { letterKey } from '@/app/audio/muteKey';
 import { AI_DIFFICULTY_LABEL } from '@/config/aiLabels';
@@ -373,6 +374,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // already gone).
   // Also a seat released while away whose battle has since ended (its fresh connection stays open for Regroup).
   const connectionLost = hud.connection === 'closed' || hud.connection === 'idle' || hud.connectionEndedAway;
+  useWakeLock(touch && !finished && !hud.paused && !connectionLost);
   // The end of the match gets a beat before the results card (polish loop 44): a VICTORY / DEFEAT
   // banner over the battlefield while the camera eases to the deciding spot. None with reduced motion,
   // behind a connection-lost or desync card, or when the match ended during a reload catch-up.

@@ -12,7 +12,8 @@
  *   small  phones and a small window, for either hand: no button of the battle covers another, is cut short or leaves the screen,
  *          and the arrow keys reach every row of the menu and of the sound settings in it, all of them on the screen
  *   mouse  a small window with a mouse, on a unit: the call for help names the unit in full, and nothing in its column is cut or covered
- *   phone  a newcomer's first minute on a phone: the first order is there with the HUD, and the gestures are told one at a time, each until it is done
+ *   phone  a newcomer's first minute on a phone: the first order is there with the HUD, and the gestures are told one at a time, each until it is done;
+ *          the screen is kept on while the battle runs, and only then
  *   seat   the thumbs on a unit, phones and tablets: orders and build cards by finger, Deploy and Unload by thumb and by gamepad, Fire that aims, the menu, and no button on the fight, the unit's plate or the round map
  *   crisis a phone on its side in a World Crisis: every base, army and lane is seen beside the panels and a finger takes it, and while a place is chosen every button is on the screen and 60 % of the picture is free
  *   upright a phone held upright in a World Crisis: the sea the war is fought over is free of the HUD in three chairs, and the button of the views opens them
@@ -597,6 +598,35 @@ function watchOrder(): void {
   };
   requestAnimationFrame(look);
 }
+/** Counts how often the page asks to keep the screen on, and how often it still does. */
+function countWakeLocks(): void {
+  const wake = { asked: 0, held: 0 };
+  (window as unknown as { __wake: typeof wake }).__wake = wake;
+  const held = new Set<() => void>();
+  // As the browser does it: a hidden page loses the lock.
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && [...held].forEach((drop) => drop()), true);
+  const request = async () => {
+    wake.asked++;
+    wake.held++;
+    const lock = { released: false, release: async () => drop() };
+    const drop = () => {
+      if (lock.released) return;
+      lock.released = true;
+      wake.held--;
+      held.delete(drop);
+    };
+    held.add(drop);
+    return lock;
+  };
+  Object.defineProperty(navigator, 'wakeLock', { value: { request } });
+}
+function setHidden(hidden: boolean): void {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') });
+  document.dispatchEvent(new Event('visibilitychange'));
+}
+function pauseGame(): void {
+  (window as { __game?: GameController }).__game?.togglePause();
+}
 /** The gesture that the phone's hint asks for now. */
 function hintSaid(): string | null {
   return document.querySelector('[aria-label="Close hint"]')?.parentElement?.querySelector('[role="status"]')?.textContent ?? null;
@@ -979,7 +1009,7 @@ const CASES: Record<string, Case> = {
         const b = (await e.boundingBox())!;
         return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
       };
-      await t.page.addInitScript(`(${watchOrder.toString()})()`);
+      await t.page.addInitScript(`(${watchOrder.toString()})(); (${countWakeLocks.toString()})()`);
       const wrong: string[] = [];
       for (const [width, height] of [[390, 844], [844, 390]] as const) {
         const at = `${width}x${height}`;
@@ -1032,6 +1062,26 @@ const CASES: Record<string, Case> = {
         // The next phone is a newcomer's again.
         await t.page.evaluate(`localStorage.removeItem('rts.touchLessons')`);
       }
+      // The dev server mounts every part of a page twice, so the battle may have asked twice by now.
+      const first = Number(await t.page.evaluate('__wake.asked'));
+      const wake = async (what: string, again: number, held: number) => {
+        const asked = first + again;
+        await sleep(600);
+        const is = (await t.page.evaluate('__wake')) as { asked: number; held: number };
+        if (is.asked !== asked || is.held !== held) wrong.push(`the screen, ${what}: asked for ${is.asked} times and held ${is.held}, not ${asked} and ${held}`);
+      };
+      await wake('the battle runs', 0, 1);
+      await t.run(pauseGame);
+      await wake('paused', 0, 0);
+      await t.run(pauseGame);
+      await wake('going on', 1, 1);
+      await t.run(setHidden, true);
+      await wake('the page hidden', 1, 0);
+      await t.run(setHidden, false);
+      await wake('the page back', 2, 1);
+      await t.run(fell);
+      await t.until('the defeat', (s) => s.phase === 'finished');
+      await wake('at the report', 2, 0);
       check(!wrong.length, wrong.join('\n  '));
     },
   },
