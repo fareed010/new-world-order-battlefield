@@ -178,14 +178,17 @@ function attack(c: Crisis, near: TilePos | null, hold: Aimed | null): NextStep |
   const ctx = botContext(c);
   const fleet = c.chair === CHAIR_NAVY;
   const sources = c.own.filter((e) => e.load && e.complete && !isDown(e) && (fleet ? e.naval && e.typeId !== 'carrier' : !e.naval || e.typeId === 'carrier'));
-  const send = (strike: Strike, part: StrikePart, first?: FlightView): NextStep => {
+  /** Null when the match would not take it: the side has all in the air that it may. */
+  const send = (strike: Strike, part: StrikePart, first?: FlightView): NextStep | null => {
     const { id, x, y } = strike.target;
     const foe = c.foes.find((e) => e.id === id);
     const what = countOf(part.count, part.kind);
     const harm = harmTo(c, { x, y });
+    const order: LocalCommand & TheatreOrder = { type: 'LAUNCH', sourceIds: part.sourceIds, weapon: part.kind, count: part.count, target: { x, y }, targetId: id, ...(first ? { withId: first.id } : {}) };
+    if (refusal(c, order) !== null) return null;
     return step(
       first ? `Add ${what}: arrive with the ${FLIGHT_WORDS[first.kind][1]}` : `Send ${what} to ${foe ? foeWords(c, foe) : placeName(c, { x, y })}${forecast(part)}${harm ? `. ${harm.name}: goodwill -${harm.standing}` : ''}`,
-      { type: 'LAUNCH', sourceIds: part.sourceIds, weapon: part.kind, count: part.count, target: { x, y }, targetId: id, ...(first ? { withId: first.id } : {}) },
+      order,
       fleet ? 'cruise_strike' : CARDS[part.kind],
       `${what} on the way`,
     );

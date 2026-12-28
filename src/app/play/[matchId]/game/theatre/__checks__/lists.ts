@@ -16,6 +16,8 @@ function check(ok: unknown, what: string): void {
 const def = getTheatre('gulf');
 function sit(chairs: number, wide = true) {
   const sim = new Simulation(matchConfigFor({ def, matchId: 'LISTS', matchSeed: 129, tickRateHz: 20, inputDelayTicks: 1, people: [{ id: 'me', name: 'Ann', countryId: def.sides[0].countryId, chairs }] }));
+  // From the first tick on the side knows where the enemy's bases are.
+  sim.step([]);
   for (const e of sim.state.entities) if (e.naval) (e as { load?: number[] }).load = FLIGHT_KINDS.map(() => 4);
   const desk = new CrisisDesk({ sim, seatId: 'me', issue: () => true, notice: () => {}, refuse: () => {}, place: () => {}, look: () => ({ x: 100, y: 100 }), goTo: () => {}, remove: () => {}, cue: () => {}, listBeside: () => wide });
   return desk;

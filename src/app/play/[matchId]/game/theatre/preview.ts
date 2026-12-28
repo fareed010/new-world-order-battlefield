@@ -1,5 +1,8 @@
 /** What an attack would mean before it is ordered: the way, whose sky it crosses, how long it takes and what waits there. Pure. */
 import { FLIGHTS, OFFENCE, type FlightKind } from '@/config/theatre';
+import type { LocalCommand } from '@/engine';
+import { entityCenter, type Entity } from '@/engine/types';
+import { pathLength, ticksFor } from '@/engine/theatre/flights';
 import type { EntityId, TilePos } from '@/shared/types';
 import { FLIES_ABOVE, batteriesOf, defendersAt, distance, flightTicks, groundAt, launchers, middleOf, placeName, readyOn, secondsOf, sourcesFor, withThe, type Crisis } from './view';
 
@@ -62,6 +65,24 @@ function deal(ready: readonly number[], count: number): number[] {
       left--;
     }
   return out;
+}
+
+/** Seconds until all of a salvo is there: the last to arrive sets the time, or the own flight they arrive with. */
+function arrival(c: Crisis, kind: FlightKind, from: readonly Entity[], to: TilePos, withId?: number | null): number {
+  const other = withId == null ? undefined : c.view.flights.find((f) => f.id === withId && f.side === c.side && (f.phase === 'ready' || f.phase === 'out'));
+  const ticks = FLIGHTS[kind].prepareTicks + Math.max(...from.map((e) => ticksFor(pathLength(entityCenter(e), null, to), kind)));
+  return secondsOf(Math.max(ticks, other ? other.arriveAt - c.view.tick : 0));
+}
+
+/** What a LAUNCH that is given now sends, and when it is there; null when nothing of it can go. */
+export function launchOf(c: Crisis, o: Extract<LocalCommand, { type: 'LAUNCH' }>): { count: number; seconds: number } | null {
+  const seen = o.targetId === undefined ? undefined : c.view.contacts.find((q) => q.id === o.targetId);
+  const to = seen ?? o.target;
+  const range = FLIGHTS[o.weapon].rangeTiles;
+  const able = c.own.filter((e) => o.sourceIds.includes(e.id) && readyOn(e, o.weapon) > 0 && (!range || distance(middleOf(e), to) <= range)).sort((a, b) => a.id - b.id);
+  const dealt = deal(able.map((e) => readyOn(e, o.weapon)), o.count);
+  const count = dealt.reduce((n, k) => n + k, 0);
+  return count ? { count, seconds: arrival(c, o.weapon, able.filter((_, i) => dealt[i] > 0), to, o.withId) } : null;
 }
 
 export function planAttack(c: Crisis, kind: FlightKind, to: TilePos, count: number): AttackPlan | null {

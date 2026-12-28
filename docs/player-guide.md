@@ -338,7 +338,8 @@ minute 3, and at half way the enemy is told. The line at the top says what it st
 | Take a foothold (United States) | you hold a post on the strait for two minutes |
 | Push them out (Iran) | they have the bases of three neighbours at most for three minutes |
 
-**The eight chairs.** You see at most six cards of your chair, and one lit line with the best next step: **Z** or a press does it. A line in
+**The eight chairs.** You see at most six cards of your chair, and one lit line with the best next step: **Z** or a press does it, and
+your chair's name gives way for a moment to what was done and when it is there. A gold ring on the War map shows where the step goes. A line in
 grey only says what you wait for, or what your war aim still takes, and **Look** opens its list. Whatever a chair does not hold, a bot does; you can take its chair or give yours back at any time (**B**).
 
 | Chair | What it does | Cards |
@@ -383,7 +384,7 @@ or a mark on the map). "Let us talk peace", "Save interceptors" and "Wait for me
 Cabinet, to **Mute** somebody: lines, marks and requests are gone. **Remove** asks the others to vote a person out;
 in a private room the host decides that alone for his own side.
 
-**Watching it.** The **War map** shows the whole theatre from space; the wheel brings you down to the battlefield. **Space** goes to a strike and shows the blow, your own first. **V** rides along with it. The results
+**Watching it.** The **War map** shows the whole theatre from space; the wheel brings you down to the battlefield. Point at a mark to read its name and health; on a phone the first tap reads it, the second goes there. **Space** goes to a strike and shows the blow, your own first. **V** rides along with it. The results
 say why it ended, what each side lost its will to and the best number of every chair; **Again** and **Change sides** start the next war.
 
 What to expect: between bots both sides win about equally often and a war lasts about 18 to 20 minutes. No person has tested the balance yet.

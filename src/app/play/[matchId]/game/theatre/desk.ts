@@ -20,8 +20,10 @@ import { panelOf, type Panel, type Row } from './panels';
 import { isMuted, toggleMuted } from '@/lib/muted';
 import { crisisTip, reportOf, tallyKey, type CrisisReport } from './report';
 import { planAttack } from './preview';
+import { pressAnswer } from './pressAnswer';
+import type { TheatreOrder } from '@/engine/theatre/Theatre';
 import { placeOf, type StepPlace } from './stepPlace';
-import { cabinetOf, chairTitle, countOf, crisisFor, distance, heldChairs, middleOf, money, nameOf, placeName, purseOf, ready, secondsOf, whoHolds, foeWords, withThe, type Crisis, chairOf } from './view';
+import { cabinetOf, chairTitle, countOf, crisisFor, distance, heldChairs, middleOf, money, nameOf, placeName, purseOf, ready, refusal, secondsOf, whoHolds, foeWords, withThe, type Crisis, chairOf } from './view';
 import { ASK_WORDS, aimWords } from './words';
 import { aimNow } from './aimNow';
 import { ATTACKS, HostWatch, StrikeWatch, type BestStrike, type Report } from './strikes';
@@ -89,6 +91,9 @@ export interface LineHud {
 /** The troops under way are looked after twice a second. */
 const MARCH_LOOK_TICKS = 10;
 
+/** Long enough to read, gone before the next step is decided. */
+const ANSWER_MS = 4_000;
+
 export interface CrisisHud {
   side: 0 | 1;
   countries: readonly [string, string];
@@ -107,6 +112,8 @@ export interface CrisisHud {
   cards: CardHud[];
   /** `wait`: nothing to order, only what the chair waits for. `look`: its list is not open yet. */
   next: { text: string; wait: boolean; look: boolean } | null;
+  /** What the last press on the lit step did, for some seconds. */
+  answer: string | null;
   /** What the armed card asks for and what its place would mean. */
   armed: { label: string; ask: string; lines: { text: string; bad?: boolean }[]; count: number | null; most: number; withOne: { text: string; on: boolean } | null; /** A place is chosen where the order can be given. */ aimed: boolean } | null;
   incoming: { id: number; what: string; place: string; seconds: number; at: TilePos }[];
@@ -252,7 +259,10 @@ export class CrisisDesk {
     const s = c && this.steady.next(c);
     this.steady.done(c);
     if (s?.wait) this.host.notice(`Nothing to order this second. ${s.text}`);
-    else if (s) this.run(s.act);
+    else if (c && s) {
+      const text = pressAnswer(c, s.act);
+      this.answer = this.run(s.act, text !== null) && text ? { text, bornMs: performance.now() } : null;
+    }
     else this.host.notice('Nothing needs you this second: watch the front');
   }
 
@@ -264,6 +274,7 @@ export class CrisisDesk {
   }
 
   private readonly steady = new SteadyStep();
+  private answer: { text: string; bornMs: number } | null = null;
 
   /** The chairs a bot took over while this person was silent. */
   private lost = 0;
@@ -311,7 +322,8 @@ export class CrisisDesk {
   }
 
   private removing: { seatId: PlayerId; at: number } | null = null;
-  run(act: Act): boolean {
+  /** `answered`: whoever pressed says himself what it did. */
+  run(act: Act, answered = false): boolean {
     switch (act.do) {
       case 'why':
         this.host.refuse(act.text);
@@ -345,15 +357,21 @@ export class CrisisDesk {
       case 'command': {
         const c = this.now();
         const sent = act.cmds.every((cmd) => {
+          // The match would drop it without a word.
+          const no = c && refusal(c, cmd as TheatreOrder);
+          if (no) {
+            this.host.refuse(no);
+            return false;
+          }
           if (!this.host.issue(cmd)) return false;
           if (c) this.strikesOut.order(c, cmd);
           if (c) this.scouts.order(c, cmd);
           const march = c && this.marches.order(c, cmd);
-          if (march) this.host.notice(march);
+          if (march && !answered) this.host.notice(march);
           if (c && cmd.type === 'ASK_CHAIR') this.asksOut.sent(c, cmd);
           return true;
         });
-        if (sent && act.said) this.host.notice(act.said);
+        if (sent && act.said && !answered) this.host.notice(act.said);
         return sent;
       }
     }
@@ -817,6 +835,7 @@ export class CrisisDesk {
         return { id: card.id, label: card.label, picture: card.picture, cost: price === null ? null : money(price), line: card.line(c), off: card.off(c) !== null, armed: this.armed?.id === card.id, next: next?.card === card.id };
       }),
       next: next && { text: next.text, wait: next.wait === true, look: next.wait === true && next.act.do === 'panel' && next.act.panel !== this.panel },
+      answer: this.answer && now - this.answer.bornMs < ANSWER_MS ? this.answer.text : null,
       armed: this.armedHud(c),
       incoming: this.strikes(c, false, 3),
       outgoing: this.outgoing(c),

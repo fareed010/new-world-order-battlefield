@@ -20,6 +20,10 @@ const TAKE_UP_TICKS = 100;
 const MARCHES = 4;
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 
+/** Seconds until the slowest of a group is there. */
+export const wayThere = (c: Crisis, group: readonly Entity[], to: TilePos): number =>
+  Math.max(0, ...group.map((e) => secondsOf((distance(tileOf(e), to) * SUBTILES_PER_TILE * DETOUR) / Math.max(1, c.sim.getUnitDef(e)?.speed ?? 1))));
+
 interface March {
   id: number;
   ids: readonly number[];
@@ -94,8 +98,7 @@ export class MarchWatch {
 
   private readonly group = (c: Crisis, ids: readonly number[]): Entity[] => c.own.filter((e) => e.kind === 'unit' && ids.includes(e.id));
   /** Until the slowest is there. */
-  private readonly seconds = (c: Crisis, m: March, group: readonly Entity[]): number =>
-    Math.max(...group.map((e) => secondsOf((distance(tileOf(e), m.to) * SUBTILES_PER_TILE * DETOUR) / Math.max(1, c.sim.getUnitDef(e)?.speed ?? 1))));
+  private readonly seconds = (c: Crisis, m: March, group: readonly Entity[]): number => wayThere(c, group, m.to);
 }
 
 /** A drone looks around for so long before it reports. */

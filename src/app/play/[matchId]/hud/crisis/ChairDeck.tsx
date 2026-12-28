@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 
 import ChairSeal from '@/app/components/icons/ChairSeal';
 import CrisisIcon from '@/app/components/icons/CrisisIcon';
@@ -32,6 +32,18 @@ export function NextLine({ next, touch, className = 'w-full', k = 'Z', onPress, 
       </div>
     );
   return <HudButton icon="play" label={next.text} k={k || undefined} tone="go" wrap className={`pointer-events-auto justify-start text-left ${touch ? 'h-auto min-h-11' : 'h-auto min-h-9'} py-1.5 ${className}`} onClick={onPress} />;
+}
+
+/** What the last press did, right over the lit step and without moving it: for places without a heading, which else gives way to it. */
+export function Pressed({ answer, className = 'w-full', children }: { answer: string | null; className?: string; children: ReactNode }) {
+  return (
+    <div className={`relative ${className}`}>
+      <p role="status" className="pointer-events-none absolute bottom-full left-0 z-20 mb-0.5 max-w-full">
+        {answer && <span className="hud-note block !px-3 !py-1.5 !text-[16px]" style={{ '--edge': 'var(--ok)' } as CSSProperties}>{answer}</span>}
+      </p>
+      {children}
+    </div>
+  );
 }
 
 /** The line over the cards while one is armed: what it asks for, what it would mean there, and how many. */
@@ -114,7 +126,9 @@ export function ChairStep({ crisis, desk, onChange }: { crisis: CrisisHud; desk:
         <ChairSeal chair={crisis.chair} size={18} className="text-[var(--cta)]" />
         <HudLabel>{CHAIR_SHORT[crisis.chair]}</HudLabel>
       </span>
-      <NextLine next={crisis.next} touch className={`min-w-0 flex-1 !py-0 ${long ? '!text-[14px] [&_.line-clamp-2]:line-clamp-3 [&_.line-clamp-2]:!text-[14px] [&_.line-clamp-2]:!leading-[14px]' : ''}`} onPress={() => desk.doNext()} onLook={() => desk.lookNext()} />
+      <Pressed answer={crisis.answer} className="min-w-0 flex-1">
+        <NextLine next={crisis.next} touch className={`w-full !py-0 ${long ? '!text-[14px] [&_.line-clamp-2]:line-clamp-3 [&_.line-clamp-2]:!text-[14px] [&_.line-clamp-2]:!leading-[14px]' : ''}`} onPress={() => desk.doNext()} onLook={() => desk.lookNext()} />
+      </Pressed>
     </div>
   );
 }
@@ -148,7 +162,7 @@ export default function ChairDeck({ crisis, desk, touch, narrow = false, aside =
     );
   // Just come in: the chair is on its way.
   if (!crisis.chair) return null;
-  if (folded) return !aside && crisis.next && <NextLine next={crisis.next} touch onPress={() => (desk.doNext(), onChange())} />;
+  if (folded) return !aside && crisis.next && <Pressed answer={crisis.answer}><NextLine next={crisis.next} touch onPress={() => (desk.doNext(), onChange())} /></Pressed>;
   return (
     <section aria-label={crisis.title} className={`pointer-events-auto flex w-full flex-col gap-1.5 `} onClick={onChange}>
       {crisis.armed && !narrow && <Armed armed={crisis.armed} desk={desk} touch={touch} />}
@@ -160,8 +174,11 @@ export default function ChairDeck({ crisis, desk, touch, narrow = false, aside =
       <div ref={plate} className={`${PANEL} flex w-full flex-col gap-1.5 p-1.5`}>
         {!aiming && <header className="flex min-w-0 items-center gap-2 pl-1.5 short:hidden">
           <ChairSeal chair={crisis.chair} size={20} className="text-[var(--cta)]" />
-          <h2 className="hud-label min-w-0 flex-1 truncate text-[20px]">{narrow ? (CHAIR_SHORT[crisis.chair] ?? crisis.title) : crisis.title}</h2>
-          <CabinetStrip crisis={crisis} touch={touch} onOpen={() => desk.setPanel('cabinet')} />
+          <h2 className={crisis.answer ? 'sr-only' : 'hud-label min-w-0 flex-1 truncate text-[20px]'}>{narrow ? (CHAIR_SHORT[crisis.chair] ?? crisis.title) : crisis.title}</h2>
+          <p role="status" className={crisis.answer ? `flex min-w-0 flex-1 items-center ${touch ? 'min-h-11' : 'min-h-8'}` : 'sr-only'}>
+            {crisis.answer && <HudFact className="line-clamp-2 !text-[16px] !leading-[17px] text-[var(--ok)]">{crisis.answer}</HudFact>}
+          </p>
+          {!crisis.answer && <CabinetStrip crisis={crisis} touch={touch} onOpen={() => desk.setPanel('cabinet')} />}
         </header>}
         {crisis.held.length > 1 && !aiming && (
           <div role="tablist" aria-label="Your chairs" className="flex gap-0.5 overflow-x-auto">

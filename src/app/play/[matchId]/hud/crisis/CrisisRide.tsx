@@ -2,7 +2,7 @@
 
 import type { CrisisHud } from '../../game/theatre/desk';
 import { Figure, HudFact, HudLabel, edge } from '../ui';
-import { NextLine } from './ChairDeck';
+import { NextLine, Pressed } from './ChairDeck';
 import CrisisTop from './CrisisTop';
 
 const LINE = 'hud-fade flex min-h-7 max-w-full items-center gap-2 py-0.5 pl-3 pr-10';
@@ -46,7 +46,7 @@ export default function CrisisRide({ crisis, touch, onNext }: { crisis: CrisisHu
           {said.text}
         </p>
       )}
-      {crisis.next && <NextLine next={crisis.next} touch={touch} k={touch ? '' : 'Z'} className="max-w-full" onPress={onNext} />}
+      {crisis.next && <Pressed answer={crisis.answer} className="max-w-full"><NextLine next={crisis.next} touch={touch} k={touch ? '' : 'Z'} className="max-w-full" onPress={onNext} /></Pressed>}
     </section>
   );
 }
