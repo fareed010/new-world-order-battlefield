@@ -5,7 +5,7 @@ import type { MapCrossing } from '@/config/maps/types';
 import type { SimState } from '@/engine';
 import { clearRect, focusOffset, gridToScreen, worldToGrid, type Camera, type Point } from './iso';
 import { setFont } from './hudInk';
-import { minimapLayout } from './renderer';
+import { minimapLayout, minimapPoint } from './renderer';
 
 const COLOR = '#ffe2a8';
 const HALO = 'rgba(4,9,16,0.75)';
@@ -93,7 +93,7 @@ export function drawMinimapCrossings(canvas: HTMLCanvasElement, st: SimState, ca
   setFont(ctx, 'label', 14);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const spots = crossings.map((c) => ({ name: c.name, x: ((c.x - c.y) * 32 - L.minX) * L.k, y: (c.x + c.y + 1) * 16 * L.k }));
+  const spots = crossings.map((c) => ({ name: c.name, ...minimapPoint(L, c.x + 0.5, c.y + 0.5) }));
   ctx.fillStyle = COLOR;
   ctx.strokeStyle = HALO;
   ctx.lineWidth = 1;

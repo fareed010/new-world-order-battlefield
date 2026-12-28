@@ -187,7 +187,9 @@ import {
   dropRenderCaches,
   isEntityVisibleTo,
   lastFrameArtPending,
+  minimapGrid,
   minimapLayout,
+  minimapPoint,
   prewarmUnitArt,
   renderFrame,
   FULL_HEALTH,
@@ -7465,7 +7467,8 @@ export class GameController {
     const L = minimapLayout(this.sim.state, canvas.clientWidth || 256);
     const r = Math.max(5, Math.min(9, L.width / 60));
     const mark = (tx: number, ty: number, color: string) => {
-      ctx.setTransform(dpr, 0, 0, dpr, ((tx - ty) * 32 - L.minX) * L.k * dpr, (tx + ty) * 16 * L.k * dpr);
+      const at = minimapPoint(L, tx, ty, r);
+      ctx.setTransform(dpr, 0, 0, dpr, at.x * dpr, at.y * dpr);
       ctx.beginPath();
       for (const [x, y] of [[0, -r], [r, 0], [0, r], [-r, 0]]) ctx.lineTo(x, y);
       ctx.closePath();
@@ -7623,18 +7626,14 @@ export class GameController {
     if (!ctx) return;
     const dpr = window.devicePixelRatio || 1;
     const L = minimapLayout(this.sim.state, canvas.clientWidth || 256);
-    const gx = tileX + 0.5;
-    const gy = tileY + 0.5;
-    const s = L.k * dpr;
-    const mx = ((gx - gy) * 32 - L.minX) * s;
-    const my = (gx + gy) * 16 * s;
+    const at = minimapPoint(L, tileX + 0.5, tileY + 0.5, 5);
     const phase = (age % 1000) / 1000;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.strokeStyle = `rgba(${rgb},${(1 - phase) * 0.9 + 0.1})`;
     ctx.lineWidth = 2 * dpr;
     ctx.beginPath();
-    ctx.arc(mx, my, (5 + phase * Math.max(9, L.width / 30)) * dpr, 0, Math.PI * 2);
+    ctx.arc(at.x * dpr, at.y * dpr, (5 + phase * Math.max(9, L.width / 30)) * dpr, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }
@@ -7887,10 +7886,8 @@ export class GameController {
   }
 
   private minimapTile(mx: number, my: number, cssW: number): TilePos {
-    const L = minimapLayout(this.sim.state, cssW);
-    const a = mx / L.k + L.minX; // (gx - gy) * 32
-    const b = my / L.k; // (gx + gy) * 16
-    return { x: Math.floor((a / 32 + b / 16) / 2), y: Math.floor((b / 16 - a / 32) / 2) };
+    const at = minimapGrid(minimapLayout(this.sim.state, cssW), mx, my);
+    return { x: Math.floor(at.x), y: Math.floor(at.y) };
   }
 
   /** Alt+click on the minimap: a map ping at that point (online only). */
@@ -7964,7 +7961,7 @@ export class GameController {
       return true;
     }
     const L = minimapLayout(this.sim.state, cssW);
-    this.jumpCamera(mx / L.k + L.minX, my / L.k);
+    this.jumpCamera(mx / L.k + L.minX, my / L.k + L.minY);
     // Redraw now so the viewport box tracks the pointer instead of waiting for the 250 ms HUD tick.
     if (this.minimapCanvas?.isConnected) this.drawMinimap(this.minimapCanvas);
     return false;

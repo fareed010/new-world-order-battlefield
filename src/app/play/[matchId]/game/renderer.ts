@@ -3440,15 +3440,58 @@ export interface MinimapLayout {
   /** CSS size of the minimap canvas. */
   width: number;
   height: number;
-  /** World px -> minimap px scale and offset: mx = (wx - minX) * k, my = wy * k. */
+  /** World px -> minimap px scale and offset: mx = (wx - minX) * k, my = (wy - minY) * k. Go through minimapPoint and minimapGrid. */
   k: number;
   minX: number;
+  minY: number;
 }
 
+/** Free room around the land, as a share of the panel on each side. */
+const MINIMAP_MARGIN = 0.04;
+/** World px of the box around the land and the starting places of a map, by its terrain (which keeps its coasts for the whole match). */
+const landBoxes = new WeakMap<Uint8Array, { x0: number; y0: number; x1: number; y1: number }>();
+
+function landBox(st: SimState): { x0: number; y0: number; x1: number; y1: number } {
+  const known = landBoxes.get(st.tiles);
+  if (known) return known;
+  const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  const take = (x: number, y: number) => {
+    box.x0 = Math.min(box.x0, (x - y - 1) * 32);
+    box.x1 = Math.max(box.x1, (x - y + 1) * 32);
+    box.y0 = Math.min(box.y0, (x + y) * 16);
+    box.y1 = Math.max(box.y1, (x + y + 2) * 16);
+  };
+  for (let i = 0; i < st.tiles.length; i++) if (st.tiles[i] !== Terrain.Water) take(i % st.width, Math.floor(i / st.width));
+  for (const p of st.players) take(p.spawn.x, p.spawn.y);
+  landBoxes.set(st.tiles, box);
+  return box;
+}
+
+/**
+ * The land and the starting places as large as the panel allows, the open sea around them left out. What is out there
+ * stands on the edge (minimapPoint with `keep`).
+ */
 export function minimapLayout(st: SimState, cssW: number): MinimapLayout {
-  const worldW = (st.width + st.height) * 32;
-  const k = cssW / worldW;
-  return { width: cssW, height: Math.round((st.width + st.height) * 16 * k), k, minX: -st.height * 32 };
+  const whole = (st.width + st.height) * 32;
+  const height = Math.round(cssW / 2);
+  const box = landBox(st);
+  const free = 1 - 2 * MINIMAP_MARGIN;
+  const k = Math.max(cssW / whole, Math.min((cssW * free) / (box.x1 - box.x0), (height * free) / (box.y1 - box.y0)));
+  return { width: cssW, height, k, minX: (box.x0 + box.x1 - cssW / k) / 2, minY: (box.y0 + box.y1 - height / k) / 2 };
+}
+
+/** Where a place (tile units) is on the minimap, in CSS px. `keep`: no nearer to the edge than this, for what must not be lost at sea. */
+export function minimapPoint(L: MinimapLayout, gx: number, gy: number, keep?: number): { x: number; y: number } {
+  const x = ((gx - gy) * 32 - L.minX) * L.k;
+  const y = ((gx + gy) * 16 - L.minY) * L.k;
+  return keep === undefined ? { x, y } : { x: Math.max(keep, Math.min(L.width - keep, x)), y: Math.max(keep, Math.min(L.height - keep, y)) };
+}
+
+/** The place (tile units) under a point of the minimap. */
+export function minimapGrid(L: MinimapLayout, mx: number, my: number): { x: number; y: number } {
+  const a = (mx / L.k + L.minX) / 32;
+  const b = (my / L.k + L.minY) / 16;
+  return { x: (a + b) / 2, y: (b - a) / 2 };
 }
 
 /** Minimap with radar offline: blank scanline panel (no terrain, units or camera box). */
@@ -3495,9 +3538,9 @@ export function renderMinimap(
   if (!ctx) return L;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, pw, ph);
-  // grid -> minimap device px: mx = ((tx - ty) * 32 - minX) * k * dpr ; my = (tx + ty) * 16 * k * dpr
+  // grid -> minimap device px, as minimapPoint
   const s = L.k * dpr;
-  ctx.setTransform(32 * s, 16 * s, -32 * s, 16 * s, -L.minX * s, 0);
+  ctx.setTransform(32 * s, 16 * s, -32 * s, 16 * s, -L.minX * s, -L.minY * s);
   const unitDots: { gx: number; gy: number; color: string; own: boolean; enemy: boolean; hit: boolean }[] = [];
 
   // Hostile-only borders, as on the main view: no edge between two allies' territories.
@@ -3513,37 +3556,40 @@ export function renderMinimap(
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(ground, 0, 0);
 
-  for (const e of st.entities) {
-    if (e.hp <= 0 || e.transportId !== null) continue;
+  /** A building on its ground; one out at sea, beyond the panel, as a dot on the edge. */
+  const building = (e: { x: number; y: number; tileW: number; tileH: number; ownerId: PlayerId }, own: boolean) => {
     const tx = Math.floor(e.x / SUBTILES_PER_TILE);
     const ty = Math.floor(e.y / SUBTILES_PER_TILE);
+    const at = minimapPoint(L, tx + e.tileW / 2, ty + e.tileH / 2);
+    if (at.x < 0 || at.y < 0 || at.x > L.width || at.y > L.height) {
+      unitDots.push({ gx: tx + e.tileW / 2, gy: ty + e.tileH / 2, color: colorOf(e.ownerId), own, enemy: !own, hit: false });
+      return;
+    }
+    ctx.fillStyle = colorOf(e.ownerId);
+    ctx.fillRect(tx, ty, e.tileW, e.tileH);
+  };
+  for (const e of st.entities) {
+    if (e.hp <= 0 || e.transportId !== null) continue;
     if (e.kind === 'structure') {
       // Own and allied structures live; enemy structures are drawn from memory below.
-      if (!seesAsOwn(sim, localNationId, e.ownerId)) continue;
-      ctx.fillStyle = colorOf(e.ownerId);
-      ctx.fillRect(tx, ty, e.tileW, e.tileH);
+      if (seesAsOwn(sim, localNationId, e.ownerId)) building(e, true);
     } else {
       if (!isEntityVisibleTo(sim, vis, localNationId, e)) continue;
       // Collected and drawn in screen space on top of structures (below).
       unitDots.push({ gx: e.x / SUBTILES_PER_TILE, gy: e.y / SUBTILES_PER_TILE, color: colorOf(e.ownerId), own: seesAsOwn(sim, localNationId, e.ownerId), enemy: relationOf(sim, localNationId, e.ownerId) === 'enemy', hit: st.tick - e.lastHitTick < HIT_BLIP_TICKS });
     }
   }
-  // The enemy's on top: they are what the map is looked at for.
-  unitDots.sort((a, b) => Number(b.own) - Number(a.own));
-
   // Enemy structures as last seen (memory is refreshed with current vision before this call; it never
   // holds allied structures).
-  for (const m of memory.values()) {
-    ctx.fillStyle = colorOf(m.ownerId);
-    ctx.fillRect(Math.floor(m.x / SUBTILES_PER_TILE), Math.floor(m.y / SUBTILES_PER_TILE), m.tileW, m.tileH);
-  }
+  for (const m of memory.values()) building(m, false);
+  // The enemy's on top: they are what the map is looked at for.
+  unitDots.sort((a, b) => Number(b.own) - Number(a.own));
 
   // Units in the owning player's faction color, outlined so they stand out over same-colored bases; enemies are triangles.
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const dotR = Math.max(2.3, Math.min(4.5, L.width / 125));
   for (const d of unitDots) {
-    const mx = ((d.gx - d.gy) * 32 - L.minX) * L.k;
-    const my = (d.gx + d.gy) * 16 * L.k;
+    const { x: mx, y: my } = minimapPoint(L, d.gx, d.gy, dotR + 1);
     unitSpot(ctx, mx, my, dotR, d.enemy);
     ctx.fillStyle = d.color;
     ctx.fill();
@@ -3558,12 +3604,13 @@ export function renderMinimap(
     ctx.stroke();
   }
 
-  drawTheatreSmall(ctx, sim, localNationId, (x, y) => ({ x: ((x - y) * 32 - L.minX) * L.k, y: (x + y) * 16 * L.k }), colorOf, (x, y) => vis[y * st.width + x] === Visibility.Visible);
+  drawTheatreSmall(ctx, sim, localNationId, (x, y) => minimapPoint(L, x, y, 6), colorOf, (x, y) => vis[y * st.width + x] === Visibility.Visible);
 
   if (rider) {
     const [dx, dy] = [Math.cos(rider.yaw), Math.sin(rider.yaw)];
     ctx.save();
-    ctx.translate(((rider.x - rider.y) * 32 - L.minX) * L.k, (rider.x + rider.y) * 16 * L.k);
+    const at = minimapPoint(L, rider.x, rider.y, 8);
+    ctx.translate(at.x, at.y);
     ctx.rotate(Math.atan2((dx + dy) * 16, (dx - dy) * 32));
     ctx.beginPath();
     ctx.moveTo(11, 0);
@@ -3585,7 +3632,10 @@ export function renderMinimap(
     ctx.strokeStyle = 'rgba(255,255,255,0.9)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    for (const q of quad) ctx.lineTo(((q.x - q.y) * 32 - L.minX) * L.k, (q.x + q.y) * 16 * L.k);
+    for (const q of quad) {
+      const at = minimapPoint(L, q.x, q.y);
+      ctx.lineTo(at.x, at.y);
+    }
     ctx.closePath();
     ctx.stroke();
     return L;
@@ -3595,6 +3645,6 @@ export function renderMinimap(
   const halfH = cam.viewH / 2 / cam.zoom;
   ctx.strokeStyle = 'rgba(255,255,255,0.9)';
   ctx.lineWidth = 1;
-  ctx.strokeRect((cam.x - halfW - L.minX) * L.k + 0.5, (cam.y - halfH) * L.k + 0.5, halfW * 2 * L.k, halfH * 2 * L.k);
+  ctx.strokeRect((cam.x - halfW - L.minX) * L.k + 0.5, (cam.y - halfH - L.minY) * L.k + 0.5, halfW * 2 * L.k, halfH * 2 * L.k);
   return L;
 }

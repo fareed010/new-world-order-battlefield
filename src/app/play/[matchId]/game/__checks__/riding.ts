@@ -598,10 +598,11 @@ async function main(): Promise<void> {
   (c as unknown as { minimapOpen(): boolean }).minimapOpen = () => true;
   tap(PAD_BUTTON.back);
   check(views.wholeMap, 'Back does not show the whole map');
-  const { minimapLayout } = await import('../renderer');
+  const { minimapLayout, minimapPoint } = await import('../renderer');
   const L = minimapLayout(sim.state, 360);
   const to = { x: bx + 4, y: by + 6 };
-  c.driveToMapPoint(((to.x - to.y) * 32 - L.minX) * L.k, (to.x + to.y + 1) * 16 * L.k, 360);
+  const spot = minimapPoint(L, to.x + 0.5, to.y + 0.5);
+  c.driveToMapPoint(spot.x, spot.y, 360);
   const heading = views.course as { x: number; y: number } | null;
   check(heading?.x === to.x + 0.5 && heading.y === to.y + 0.5 && !views.wholeMap, `a tap on the map sends the unit to ${JSON.stringify(heading)}, or leaves the map open`);
   views.toggleCourse();
