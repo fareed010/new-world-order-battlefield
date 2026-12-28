@@ -4423,6 +4423,21 @@ test('loop 217: a quick-play room closed to others waits for the invited friend 
   eq(heldUp(ben)?.[0].msLeft, HELD_UP_MS, 'open to all again: a whole minute');
 }, PROD_ABUSE);
 
+test('loop 217: a quick-play host who is not ready cannot hold a ready player by closing the room and opening it again', 2, (relay) => {
+  clock.t = 1_000_000;
+  const idle = quickPlayer(relay, 'Idle', 'usa');
+  const ben = quickPlayer(relay, 'Ben', 'germany');
+  ben.send({ type: 'SET_READY', ready: true });
+  clock.t += HELD_UP_MS - 1000;
+  idle.send({ type: 'UPDATE_SETTINGS', settings: { listed: false } });
+  idle.send({ type: 'UPDATE_SETTINGS', settings: { listed: true } });
+  eq(heldUp(ben)?.[0].msLeft, 1000, 'the count goes on');
+  idle.send({ type: 'UPDATE_SETTINGS', settings: { listed: false } });
+  clock.t += 1000;
+  relay.sweep();
+  eq([idle.ofType('ERROR').map((e) => e.removedBy), ben.lastLobby().hostId], [['wait'], ben.id], 'he is removed, closed or not');
+}, PROD_ABUSE);
+
 test('loop 217: whoever was removed for the wait and presses Quick battle finds the player who still waits', 2, (relay) => {
   clock.t = 1_000_000;
   const ann = quickPlayer(relay, 'Ann', 'usa');

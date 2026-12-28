@@ -1296,11 +1296,11 @@ export function createRelay(options: RelayOptions): Relay {
     send(ws, re ? { type: 'ERROR', code, message, re } : { type: 'ERROR', code, message });
   }
 
-  /** Who is waited for in a quick-play room that is open to all, and since when. A seat whose line is down has its own grace. */
+  /** Who is waited for in a quick-play room, and since when. A ready host who closes it waits for a friend; one who is not ready keeps the others. A seat whose line is down has its own grace. */
   function noteHeldUp(room: Room) {
     const ready = (p: LobbyPlayer) => p.ready && p.countryId !== null;
     const { players, phase, settings } = room.lobby;
-    const waits = phase === 'waiting' && settings.quickPlay && settings.listed && players.some((p) => p.connected && ready(p));
+    const waits = phase === 'waiting' && settings.quickPlay && (settings.listed || !players.some((p) => p.id === room.lobby.hostId && ready(p))) && players.some((p) => p.connected && ready(p));
     for (const p of players) {
       if (!waits || !p.connected || ready(p)) room.heldUp.delete(p.id);
       else if (!room.heldUp.has(p.id)) room.heldUp.set(p.id, now());
