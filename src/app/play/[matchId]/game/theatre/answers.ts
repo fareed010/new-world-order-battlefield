@@ -4,7 +4,7 @@
  */
 import { BATTERIES, CHAIR_AIR, CHAIR_DEFENCE, CHAIR_NAVY, CHAIR_PRESIDENT, PEACE, type FirePolicy } from '@/config/theatre';
 import { thinkDefence } from '@/engine/ai/cabinet/defence';
-import { thinkPresident } from '@/engine/ai/cabinet/president';
+import { TRUCE_UNDER, TRUCE_WITHIN, thinkPresident, truceDue } from '@/engine/ai/cabinet/president';
 import type { MapMark } from '@/shared/types';
 import type { QuickId } from '@/shared/talk';
 import { botOrders } from './nextStep';
@@ -17,6 +17,14 @@ export interface Answer {
   text: string;
 }
 
+/** Whether their President could sign a truce now: a person decides for himself, a bot asks his program and signs nothing for people. */
+function truceWith(c: Crisis, mine: number, theirs: number): 'may' | 'people' | 'early' {
+  const people = c.sim.state.seats.filter((s) => s.kind === 'human' && s.active && s.nationIndex === 1 - c.side);
+  if (people.some((s) => (s.roles & CHAIR_PRESIDENT) !== 0)) return 'may';
+  if (people.length) return 'people';
+  return truceDue(theirs, mine) ? 'may' : 'early';
+}
+
 function ofPeace(c: Crisis): string {
   const { view } = c;
   const [mine, theirs] = [view.will[c.side], view.will[1 - c.side]];
@@ -25,7 +33,12 @@ function ofPeace(c: Crisis): string {
   const again = view.peaceAt < 0 ? 0 : view.peaceAt + PEACE.betweenTicks - view.tick;
   if (again > 0) return `We made an offer already: the next can go out in ${secondsOf(again)} s.`;
   if (botOrders(c, thinkPresident).some((o) => o.type === 'OFFER_PEACE')) return 'Their will is nearly gone: I ask them to give in.';
-  if (Math.abs(mine - theirs) <= PEACE.truceWithin) return 'They may take a truce. I sign none without you: take my chair (B) and offer it.';
+  if (Math.abs(mine - theirs) <= PEACE.truceWithin) {
+    const truce = truceWith(c, mine, theirs);
+    if (truce === 'may') return 'They may take a truce. I sign none without you: take my chair (B) and offer it.';
+    if (truce === 'people') return 'No truce yet: their President is a bot and signs nothing for his people. One of them must take his chair.';
+    return `No truce yet: a bot signs one only when both wills are under ${TRUCE_UNDER / 10}% and within ${TRUCE_WITHIN / 10}% of each other.`;
+  }
   return mine > theirs ? `We are ahead: I ask them to give in when their will is nearly gone. It is at ${Math.ceil(theirs / 10)}%.` : `They are too far ahead for a truce: we must come within ${PEACE.truceWithin / 10}% of their will.`;
 }
 

@@ -7,6 +7,7 @@
 import { AIM_IDS, CHAIR_AIR, CHAIR_SPECIAL, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_ORDER, CHAIR_PRESIDENT, DEFAULT_SHARES, FLIGHTS, FLIGHT_KINDS, NEWS_KINDS, OPS, OP_IDS, WILL_CAUSES, getTheatre, matchConfigFor, type OpId } from '@/config/theatre';
 import { Simulation, type Entity, type LocalCommand } from '@/engine';
 import { LocalAIDriver } from '@/engine/ai/LocalAIDriver';
+import { truceDue } from '@/engine/ai/cabinet/president';
 import { compareCommands, type GameCommand } from '@/shared/types';
 import { toggleMuted } from '@/lib/muted';
 import { hasCrisisIcon } from '@/app/components/icons/CrisisIcon';
@@ -596,6 +597,14 @@ for (const side of [0, 1] as const)
   const at = (tick: number, will: [number, number], more = {}) => answerTo({ ...c, view: { ...c.view, tick, will, ...more } } as never, 'peace');
   const said = [at(7_000, [800, 700]), at(7_000, [800, 300]), at(7_000, [300, 800]), at(7_000, [500, 100]), at(7_000, [500, 500], { peaceAt: 6_800 }), at(7_000, [500, 500], { offer: { terms: 'truce', until: 7_400 } })].map((a) => (a && 'text' in a ? a.text : ''));
   check(new Set(said).size === said.length && said.every((s) => /^[A-Z].*[.]$/.test(s)) && /I ask them to give in[.]$/.test(said[3]), `answers about peace: ${said.join(' | ')}`);
+  // A truce is promised only where the enemy's President would sign it: a bot when both peoples are tired and nobody sits with him, a person at any will.
+  const seat = (roles: number) => ({ ...c, sim: Object.create(c.sim, { state: { value: { ...c.sim.state, seats: [...c.sim.state.seats, { id: 'foe', kind: 'human', active: true, nationIndex: 1 - c.side, roles }] } } }) });
+  const truce = (will: [number, number], from: object = c) => {
+    const a = answerTo({ ...from, view: { ...c.view, tick: 7_000, will } } as never, 'peace');
+    return a && 'text' in a && /They may take a truce/.test(a.text);
+  };
+  for (const will of [[810, 746], [320, 310], [329, 240], [329, 235], [331, 329], [500, 500], [140, 130]] as [number, number][]) check(truce(will) === truceDue(...will), `a truce at ${will}: he says ${truce(will)}, a bot signs it: ${truceDue(...will)}`);
+  check(truce([810, 746], seat(CHAIR_PRESIDENT)) && !truce([810, 400], seat(CHAIR_PRESIDENT)) && !truce([320, 310], seat(CHAIR_NAVY)), 'a truce is promised by who sits in the chair of their President');
   const flight = (seconds: number) => {
     const a = answerTo({ ...c, view: { ...c.view, flights: [{ id: 1, own: true, kind: 'drone', phase: 'out', count: 3, targetId: null, target: { x: 100, y: 100 }, arriveAt: c.view.tick + seconds * 20 }] } } as never, 'wait');
     return a && 'text' in a ? a.text : '';
