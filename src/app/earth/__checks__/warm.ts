@@ -70,7 +70,8 @@ async function main(): Promise<void> {
 
   await menuThenPlay('gbr');
   await arrive('gbr');
-  assert.equal(surveys, 1, 'the files arrive between Play and the battle: the survey begins at once');
+  await until('the files arrive between Play and the battle: the survey begins at once', () => surveys > 0);
+  assert.equal(surveys, 1, 'one survey, not two');
   assert.equal(await battleGetsIt('gbr'), true, 'and the battle gets it');
 
   warmBattle('gulf');
