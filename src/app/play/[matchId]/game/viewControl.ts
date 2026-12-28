@@ -1126,7 +1126,11 @@ export class ViewControl {
   /** Before each picture: moves the flight and the pilot along, and tells the 3D view where to look from. */
   frame(nowMs: number, dtMs: number, alpha: number): void {
     const { battle, pilot } = this;
-    if (!battle) return;
+    if (!battle) {
+      // In 2D a gamepad has only the menu, where 3D can be chosen again.
+      if (this.pad.read(padNow())) this.padStart();
+      return;
+    }
     this.fly(nowMs);
     this.readPad(dtMs / 1000);
     if (this.pilot !== pilot) return this.frame(nowMs, 0, alpha);
@@ -1198,6 +1202,13 @@ export class ViewControl {
     void motor?.playEffect('dual-rumble', { duration: ms, strongMagnitude: force, weakMagnitude: force * 0.6 }).catch(() => undefined);
   }
 
+  /** Start, unless another dialog than the menu is up. */
+  private padStart(): boolean {
+    if (!this.pad.pressed('menu') || this.opening || (this.suspended && !this.host.menuUp())) return false;
+    this.host.pressStart();
+    return true;
+  }
+
   /** The gamepad has no events: it is asked before every picture. */
   private readPad(dt: number): void {
     const { pad } = this;
@@ -1210,7 +1221,7 @@ export class ViewControl {
       return;
     }
     if (pad.active) this.onPad = true;
-    if (pad.pressed('menu') && !this.opening && (!this.suspended || this.host.menuUp())) return this.host.pressStart();
+    if (this.padStart()) return;
     // The button that closed a dialog is not one for the battlefield.
     if (!this.onPad || this.suspended || unsettled) return;
     if (this.opening) {

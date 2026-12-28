@@ -223,6 +223,17 @@ async function main(): Promise<void> {
     check(html.includes(`>${on ? 'Y' : 'V'}</kbd>`) && html.includes(`${on ? 'B' : 'Esc'} brings you back`), `the offer to drive names the wrong keys ${on ? 'on a gamepad' : 'on a keyboard'}`);
   }
 
+  // In 2D too, or the choice of 2D could not be taken back; but not under another dialog.
+  views.unmount();
+  tap('menu');
+  check(menu(), 'Start does not open the menu in 2D');
+  views.suspend(true);
+  tap('menu');
+  check(!menu(), 'Start does not shut the menu in 2D');
+  tap('menu');
+  check(!menu(), 'Start opens the menu under a dialog in 2D');
+  views.suspend(false);
+
   if (failures) process.exit(1);
   console.log('command keys check passed (a building placed by key; a gamepad selects, sends, builds, and is told its buttons)');
   process.exit(0);
