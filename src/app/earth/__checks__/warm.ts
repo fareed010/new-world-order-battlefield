@@ -1,4 +1,4 @@
-/** The land fetched ahead of a battle (warm.ts): one survey for one battle, whether its files arrive before the battle asks for the ground or after. */
+/** The land fetched ahead of a battle (warm.ts): one survey for one battle, whether its files arrive before the battle asks for the ground or after; a phone waits until its player means it. */
 import assert from 'node:assert/strict';
 import { getMapDefinition } from '@/config/maps';
 import { loadMapDefinition } from '@/engine/map';
@@ -21,10 +21,11 @@ const slowly = (url: string) => {
 };
 const canvas = { getContext: () => ({ getExtension: () => null, getParameter: () => 'a card' }) };
 const nothing = () => {};
+let phone = false;
 Object.assign(globalThis, {
   Worker: Survey,
   fetch: slowly,
-  window: { matchMedia: () => ({ matches: false }), addEventListener: nothing, localStorage: { getItem: () => null, setItem: nothing } },
+  window: { matchMedia: () => ({ matches: phone }), addEventListener: nothing, localStorage: { getItem: () => null, setItem: nothing } },
   document: { addEventListener: nothing, removeEventListener: nothing, hidden: false, createElement: () => canvas },
 });
 /** What only a bundler can read. */
@@ -74,6 +75,14 @@ async function main(): Promise<void> {
 
   warmBattle('gulf');
   await until('back in the menu, the next battle is surveyed', () => surveys === 2);
+
+  phone = true;
+  const leave = warmBattle('jpn');
+  await settled();
+  assert.equal(onTheWay.has('jpn'), false, 'a phone whose player only looks pays for no land');
+  leave();
+  warmBattle('jpn', true);
+  await until('a player who has said Ready gets the land at once', () => onTheWay.get('jpn')?.length === 4);
   console.log('warm: ok');
   process.exit(0);
 }

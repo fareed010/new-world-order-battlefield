@@ -167,8 +167,8 @@ export interface Guest {
   readonly nation: CountryId;
 }
 
-/** Both ready in one room, made by the first and joined by invite; the room's code. */
-export async function brief(a: Guest, b: Guest, settings: Partial<RoomSettings>): Promise<string> {
+/** Both ready in one room, made by the first and joined by invite; the room's code. `beforeReady` runs once both are seated. */
+export async function brief(a: Guest, b: Guest, settings: Partial<RoomSettings>, beforeReady?: () => Promise<void>): Promise<string> {
   await Promise.all([a.page.goto(`${ORIGIN}/play`, { waitUntil: 'domcontentloaded' }), b.page.goto(`${ORIGIN}/play`, { waitUntil: 'domcontentloaded' })]);
   const create = a.page.locator('#entry-create');
   // A click before the page has woken up does nothing.
@@ -183,6 +183,7 @@ export async function brief(a: Guest, b: Guest, settings: Partial<RoomSettings>)
   a.line.say({ type: 'UPDATE_SETTINGS', settings });
   // The relay picks the match's input delay from the pings the pages report.
   await sleep(2500);
+  await beforeReady?.();
   for (const p of [a, b]) await p.page.locator('#ready').click({ timeout: 10_000 });
   return code;
 }

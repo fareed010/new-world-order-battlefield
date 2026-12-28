@@ -69,6 +69,7 @@ import { Bar, BarButton, Message } from './hud/Message';
 import { Figure, HudButton, HudLabel, HudNote, KeyCap, Meter, OnGamepad } from './hud/ui';
 import { destinationOf } from './loading/destination';
 import { LoadingScreen } from './loading/LoadingScreen';
+import { StillLoading } from './loading/StillLoading';
 import { loadingShare } from './loading/share';
 import { useBattleWorld } from './useBattleWorld';
 import { useEarthLanding } from './useEarthLanding';
@@ -139,6 +140,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const [skirmishEnded, setSkirmishEnded] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
   const minimapRef = useRef<HTMLCanvasElement>(null);
   /** Phones after the match ('View battlefield'): the dock, home of the minimap, is gone. */
   const obsMinimapRef = useRef<HTMLCanvasElement>(null);
@@ -262,7 +264,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   // Without the tab's storage the setup itself still says most of it.
   const [brief] = useState(() => briefOf(config.matchId) ?? battleBrief(config, seatId, { hands: touch ? 'touch' : 'keys' }));
   useEffect(() => loadingShare.reach(config.matchId, hud.artLoading ? 'code' : 'open'), [config.matchId, hud.artLoading]);
-  const fromEarth = useEarthLanding(ctrl, hud.artLoading);
+  const { fromEarth, behind } = useEarthLanding(ctrl, hud.artLoading, !bots, backdropRef);
 
   const isSkirmish = !!bots;
   /** World Crisis has its own orders, talk and results (docs/theatre-design.md, section 17). */
@@ -1232,8 +1234,18 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           className={`absolute inset-0 block touch-none outline-none data-[tabbed]:focus:outline-solid data-[tabbed]:focus:outline-3 data-[tabbed]:focus:-outline-offset-3 data-[tabbed]:focus:outline-[var(--cta)] ${hud.placing || hud.powerTargeting ? 'cursor-crosshair' : 'cursor-default'}`}
         />
 
+        {/* Where the menu's Earth hangs while the war goes on and the 3D battlefield is not there yet (useEarthLanding). */}
+        <div ref={backdropRef} aria-hidden className="pointer-events-none absolute inset-0 isolate" />
+
         {/* A render error in a HUD piece stays here (canvas and seat survive), not in app/error.tsx. */}
         <HudErrorBoundary>
+        <LoadingScreen
+          active={hud.artLoading && !hud.catchUp && (!fromEarth || restoring) && !connectionLost}
+          behind={behind && !restoring}
+          to={{ ...destinationOf(config.mapId, localCountryId), brief, seconds: hud.elapsedSeconds, seed: config.matchSeed }}
+          space={graphicsChoice !== '2d'}
+          doing={restoring ? 'Graphics were reset, restoring 3D…' : undefined}
+        />
         {hud.view && !hud.view.opening && (finished ? dismissedResults : !hud.localDefeated) && !connectionLost && !forfeit && !backConfirmShown && !(narrow && (mapOpen || sheetOpen || hud.talkOpen || hud.crisis?.panel) && !riding && !hudFolded) && (
           // On a phone the open map and the build cards stand where these buttons do, and a chair's cards (300 px) under them.
           <div inert={hud.controlsOpen} style={{ zoom: narrow ? 1 : riding ? rideScale : scale }} className={`absolute z-[6] ${narrow ? (riding ? 'right-2 top-2 z-20' : `right-2 -translate-y-1/2 short:top-[42%] ${crisis ? 'top-[min(50%,calc(100%-408px))]' : 'top-1/2'}`) : riding ? 'right-3 top-3' : tight ? 'left-[max(50%,620px)] top-3 -translate-x-1/2 max-[1159px]:z-[4] max-[1159px]:left-auto max-[1159px]:right-3 max-[1159px]:top-[68px] max-[1159px]:translate-x-0' : 'left-[max(50%,696px)] top-3 -translate-x-1/2'}`}>
@@ -1677,13 +1689,6 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           </div>
         )}
 
-        <LoadingScreen
-          active={hud.artLoading && !hud.catchUp && (!fromEarth || restoring) && !connectionLost}
-          to={{ ...destinationOf(config.mapId, localCountryId), brief, seconds: hud.elapsedSeconds, seed: config.matchSeed }}
-          space={graphicsChoice !== '2d'}
-          doing={restoring ? 'Graphics were reset, restoring 3D…' : undefined}
-        />
-
         {hud.catchUp && !connectionLost && (
           <div role="status" aria-live="polite" className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--shade)] p-3">
             <Message kicker={isSkirmish ? 'Battle kept' : 'Connection restored'} title={isSkirmish ? 'Returning to your battle…' : 'Reconnecting to your battle…'} className="w-[min(34rem,100%)]">
@@ -1730,11 +1735,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             </HudNote>
           )}
 
-          {fromEarth && hud.artLoading && !hud.catchUp && !connectionLost && !finished && (
-            <HudNote role="status" tone="main" className="max-w-full">
-              Loading the battlefield. Your orders work already.
-            </HudNote>
-          )}
+          {behind && !restoring && hud.artLoading && !hud.catchUp && !connectionLost && !finished && <StillLoading />}
 
           {reconnecting && (
             <Bar role="status" tone="warn" lead>

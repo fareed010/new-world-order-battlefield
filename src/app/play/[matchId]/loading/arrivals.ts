@@ -41,6 +41,27 @@ export class Arrivals {
   }
 }
 
+/** So long nothing may come before what is missing is given up. */
+export const PATIENCE_MS = 45_000;
+
+/** `work`, unless the line goes silent for `patienceMs`: then it fails, and does not hang for ever. */
+export async function whileArriving<T>(work: Promise<T>, patienceMs = PATIENCE_MS): Promise<T> {
+  const arrivals = new Arrivals();
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const silence = new Promise<never>((_, fail) => {
+    timer = setInterval(() => {
+      arrivals.watch(performance.now());
+      if (arrivals.quietMs >= patienceMs) fail(new Error('its files stopped arriving'));
+    }, Math.min(500, patienceMs / 4));
+  });
+  try {
+    return await Promise.race([work, silence]);
+  } finally {
+    clearInterval(timer);
+    arrivals.stop();
+  }
+}
+
 /** Until then the loading screen says what it always says. */
 const SLOW_MS = 8000;
 const SILENT_MS = 10_000;

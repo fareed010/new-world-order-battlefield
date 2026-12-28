@@ -5,6 +5,7 @@ import type { GameController } from './game/controller';
 import { graphics, graphicsQuality, rememberEffort, type GraphicsChoice } from './game/graphics';
 import type { Whereabouts } from './game/viewControl';
 import type { BattleView } from './game3d/BattleView';
+import { whileArriving } from './loading/arrivals';
 import { loadingShare } from './loading/share';
 
 /** A graphics card lost twice within this time is left alone until the player asks for it. */
@@ -62,7 +63,7 @@ export function useBattleWorld(ctrl: GameController, host: RefObject<HTMLDivElem
     };
     const build = (before: Whereabouts | null) => {
       ctrl.awaitWorld();
-      import('./game3d/BattleView')
+      whileArriving(import('./game3d/BattleView'))
         .then((m) => {
           if (!live) return;
           if (!m.hasWebGL2()) return fail();

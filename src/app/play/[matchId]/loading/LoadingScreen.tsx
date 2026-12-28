@@ -28,8 +28,11 @@ export interface Destination {
   readonly seed: number;
 }
 
-/** Covers the battlefield while it is being built: the Earth, coming closer. Fades into the match when `active` ends. */
-export function LoadingScreen({ active, to, space, doing }: { active: boolean; to: Destination; space: boolean; doing?: string }) {
+/**
+ * Covers the battlefield while it is being built: the Earth, coming closer. Fades into the match when `active` ends.
+ * `behind`: the war goes on already, so the picture alone stands behind the buttons that come after it in the page.
+ */
+export function LoadingScreen({ active, behind, to, space, doing }: { active: boolean; behind: boolean; to: Destination; space: boolean; doing?: string }) {
   const host = useRef<HTMLDivElement>(null);
   const [gone, setGone] = useState(!active);
   if (active && gone) setGone(false);
@@ -72,10 +75,10 @@ export function LoadingScreen({ active, to, space, doing }: { active: boolean; t
   return (
     <div
       ref={host}
-      className={`fixed inset-0 z-50 overflow-hidden bg-[var(--bg)] transition-opacity duration-[650ms] motion-reduce:transition-none ${active ? '' : 'pointer-events-none opacity-0'}`}
+      className={`${behind ? 'pointer-events-none absolute' : 'fixed z-50'} inset-0 overflow-hidden bg-[var(--bg)] transition-opacity duration-[650ms] motion-reduce:transition-none ${active ? '' : 'pointer-events-none opacity-0'}`}
     >
       <div className="absolute inset-0 bg-gradient-to-t from-[var(--plate)] via-transparent to-transparent" aria-hidden />
-      <Deploying brief={to.brief}>{doing ?? slow}</Deploying>
+      {!behind && <Deploying brief={to.brief}>{doing ?? slow}</Deploying>}
     </div>
   );
 }

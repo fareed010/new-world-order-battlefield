@@ -3,7 +3,7 @@
  * be fought on come in and are surveyed, so that Play vs AI falls straight to the ground. A phone gets the code alone, and the
  * rest once a battle's item or panel is touched: many only look, and pay for what comes. Framework-free.
  */
-import type { MapId } from '@/config/maps/catalog';
+import { isEarthMapId, type MapId } from '@/config/maps/catalog';
 import type { Quality } from '@/app/play/[matchId]/game3d/contract';
 import { earthQuality } from './stage';
 
@@ -70,7 +70,7 @@ async function warm(mapId: MapId, quality: Quality): Promise<void> {
   pictures ??= fetchPictures(quality);
   if (!lands.has(mapId)) {
     const mine = (coming = { mapId, stop: new AbortController() });
-    const files = fetchAhead(LAND.map((file) => `/geo/maps/${mapId}/${file}`), mine.stop.signal).then(() => {
+    const files = fetchAhead(isEarthMapId(mapId) ? LAND.map((file) => `/geo/maps/${mapId}/${file}`) : [], mine.stop.signal).then(() => {
       if (coming === mine) coming = null;
     });
     lands.set(mapId, files);
@@ -80,8 +80,11 @@ async function warm(mapId: MapId, quality: Quality): Promise<void> {
   await Promise.all([code, pictures]);
 }
 
-/** Call when it is known which land is likely next. Returns the way to call it off. Nothing on a connection that asks for little, or for a 2D battle. */
-export function warmBattle(mapId: MapId): () => void {
+/**
+ * Call when it is known which land is likely next. `certain`: the player has said Ready, so everything comes at once, on a phone too.
+ * Returns the way to call it off. Nothing on a connection that asks for little, or for a 2D battle.
+ */
+export function warmBattle(mapId: MapId, certain = false): () => void {
   const quality = earthQuality();
   if (!quality) return () => {};
   if (coming && coming.mapId !== mapId) {
@@ -102,8 +105,8 @@ export function warmBattle(mapId: MapId): () => void {
       lands.delete(mapId);
     });
   };
-  if (wanted || !onPhone()) {
-    const timer = setTimeout(all, SETTLED_MS);
+  if (certain || wanted || !onPhone()) {
+    const timer = setTimeout(all, certain ? 0 : SETTLED_MS);
     return () => {
       clearTimeout(timer);
       leave();

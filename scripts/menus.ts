@@ -5,6 +5,8 @@
  *   npm run test:menus -- --only=hint   one of: settings, hint, nation, press, sound, loading, online
  *   npm run test:menus -- --shots=DIR   keeps a picture of every screen it looks at
  *
+ * `online` also plays on a slow machine and without 3D: from the buttons to the battlefield nobody looks at a black screen.
+ *
  * Uses this folder's dev server as `npm run shot` does (DEV_PORT). The menus are looked at offline; `online` starts a relay of its own.
  */
 import { mkdirSync } from 'node:fs';
@@ -336,17 +338,68 @@ async function loading(browser: Browser): Promise<void> {
     }
 }
 
+/** An old machine on a poor line, from now on. */
+async function slowDown(page: Page): Promise<void> {
+  const chrome = await page.context().newCDPSession(page);
+  await chrome.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await chrome.send('Network.enable');
+  await chrome.send('Network.emulateNetworkConditions', { offline: false, latency: 80, downloadThroughput: (10 * 2 ** 20) / 8, uploadThroughput: (5 * 2 ** 20) / 8 });
+}
+
+const withoutWebGL2 = (page: Page) =>
+  page.addInitScript(`{ const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...a) { return kind.startsWith('webgl') ? null : get.call(this, kind, ...a); }; }`);
+
+/** The pictures of the land are asked for and never come. */
+const withoutLand = (page: Page) => page.route(/\/geo\/maps\//, () => undefined);
+
+/** The code of the 3D battlefield is asked for and never comes. The small file named after BattleView only asks for the rest, and the page needs it too. */
+const withoutCode = (page: Page) => page.route(/_next\/.*_game3d_(?!BattleView_ts)/, () => undefined);
+
+/** From the buttons to the battlefield: a picture stands behind them all the time, and they can be pressed. `late`: the battlefield is not there yet. */
+async function neverBlack(page: Page, name: string, late: boolean): Promise<void> {
+  const { width, height } = page.viewportSize()!;
+  const clip = { x: width * 0.15, y: height * 0.3, width: width * 0.7, height: height * 0.28 };
+  const from = Date.now();
+  const lit: number[] = [];
+  let free = false;
+  for (;;) {
+    const loading = await page.evaluate(() => {
+      const game = (window as { __game?: unknown }).__game as { artReady: boolean } | undefined;
+      return !game?.artReady;
+    });
+    const { data } = await sharp(await page.screenshot({ clip, path: shots && loading && !lit.length ? path.join(shots, `${name.replace(/\W+/g, '-')}-behind.png`) : undefined })).greyscale().raw().toBuffer({ resolveWithObject: true });
+    lit.push(data.filter((v) => v > 24).length / data.length);
+    if (!loading) break;
+    free ||= await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('button')].some((b) => {
+        const r = b.getBoundingClientRect();
+        return /^menu/i.test(b.getAttribute('aria-label') ?? b.textContent ?? '') && r.width > 0 && b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }),
+    );
+    if (Date.now() - from > 90_000) break;
+    await page.waitForTimeout(150);
+  }
+  await picture(page, `${name}-battlefield`);
+  const least = Math.min(...lit);
+  check(least > 0.1, `${name}: ${((Date.now() - from) / 1000).toFixed(1)} s from the buttons to the battlefield, ${Math.round(least * 100)} % of the middle lit at the least (${lit.slice(-40).map((l) => Math.round(l * 100)).join(' ')})`);
+  if (late) check(free, `${name}: the buttons work while the battlefield loads`);
+}
+
 /** Two people in one room, at a desk and on a phone, through a relay of its own: both read both names. */
 async function online(browser: Browser): Promise<void> {
   const port = await freePort();
   const relay = await startRelay(port);
   try {
-    const rooms: readonly (readonly [name: string, settings: Parameters<typeof brief>[2], still: boolean])[] = [
+    const rooms: readonly (readonly [name: string, settings: Parameters<typeof brief>[2], still: boolean, how?: 'slow' | 'no 3D' | 'no 3D code'])[] = [
+      ['online slow', { mapId: 'deu' }, false, 'slow'],
+      ['online slow reduced motion', { mapId: 'deu' }, true, 'slow'],
+      ['online no 3D', { mapId: 'deu' }, false, 'no 3D'],
+      ['online no 3D code', { mapId: 'deu' }, false, 'no 3D code'],
       ['online reduced motion', { mapId: 'deu' }, true],
       ['online', { mapId: 'deu' }, false],
       ['online four nations', { mapId: 'world', aiNations: [{ countryId: 'iran', difficulty: 'easy' }, { countryId: 'russia', difficulty: 'easy' }] }, false],
     ];
-    for (const [name, settings, still] of rooms) {
+    for (const [name, settings, still, how] of rooms) {
       const guests = await Promise.all(
         ([[DESK, 'china', 'RAPTOR-75'], [UPRIGHT, 'usa', 'VECTOR-02']] as const).map(async ([size, nation, callSign]) => {
           const [width, height] = size.split('x').map(Number);
@@ -356,6 +409,8 @@ async function online(browser: Browser): Promise<void> {
           const page = await context.newPage();
           page.on('console', (m) => m.type() === 'error' && console.log(`  page ${callSign}: ${m.text().slice(0, 200)}`));
           await ignoreHotUpdates(page);
+          if (how === 'no 3D') await (size === DESK ? withoutWebGL2(page) : withoutLand(page));
+          if (how === 'no 3D code') await withoutCode(page);
           const line = new Line(callSign, port, 20, 5);
           await line.attach(page);
           return { size, page, line, nation };
@@ -363,9 +418,13 @@ async function online(browser: Browser): Promise<void> {
       );
       // Another room is another match: its ticks hash differently.
       hashes.bySeat.clear();
-      await brief(guests[0], guests[1], settings);
-      // A war with people begins at once: its cover lifts a moment later, loaded or not (useEarthLanding.ts).
-      await Promise.all(guests.map((g) => watchLoading(g.page, `loading-${g.size}-${name}`, false)));
+      await brief(guests[0], guests[1], settings, how === 'slow' ? () => Promise.all(guests.map((g) => slowDown(g.page))).then(() => undefined) : undefined);
+      // A war with people begins at once: its words give way to the buttons a moment later, loaded or not (useEarthLanding.ts).
+      await Promise.all(guests.map(async (g) => {
+        await watchLoading(g.page, `loading-${g.size}-${name}`, false);
+        await neverBlack(g.page, `loading-${g.size}-${name}`, how === 'slow');
+        if (how?.startsWith('no 3D')) check(await g.page.evaluate('window.__game.views.battle === null'), `loading-${g.size}-${name}: the battle is drawn in 2D`);
+      }));
       for (const g of guests) {
         const said = await g.page.evaluate(() => sessionStorage.getItem('rts.match') ?? '');
         check(said.includes('RAPTOR-75') && said.includes('VECTOR-02'), `${g.size} ${name}: both names came with the match`);

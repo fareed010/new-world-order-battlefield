@@ -47,7 +47,7 @@ import { LIGHT, ScenePass } from './scenePass';
 import { Soundstage } from './soundstage';
 import { lightenShadows } from './sunShade';
 import { compileModule, warmUp } from './warmup';
-import { Arrivals } from '../loading/arrivals';
+import { Arrivals, PATIENCE_MS } from '../loading/arrivals';
 
 type Loader<N extends ModuleName> = () => Promise<ModuleExports<N>>;
 export type ModuleLoaders = { readonly [N in ModuleName]?: Loader<N> };
@@ -96,9 +96,7 @@ const MAX_PIXEL_RATIO: Readonly<Record<Quality, number>> = { low: 1, medium: 1.2
 const MIN_PIXEL_RATIO = 0.75;
 const MSAA_SAMPLES: Readonly<Record<Quality, number>> = { low: 0, medium: 2, high: 2 };
 
-/** Once nothing has arrived for this long, the battle goes on without what is missing. A slow line that still brings something is waited for. */
-const PATIENCE_MS = 45_000;
-/** And after this long in any case. */
+/** After this long, or once nothing has arrived for PATIENCE_MS, the battle goes on without what is missing. A slow line that still brings something is waited for. */
 const MOST_PATIENCE_MS = 300_000;
 
 /** A point nearer than this to the camera's plane (tiles) has no place on the screen. */

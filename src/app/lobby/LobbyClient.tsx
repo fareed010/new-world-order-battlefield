@@ -9,6 +9,8 @@ import { TERMINAL_CODES, placeError } from './errors';
 import { leaveDestination, me as findMe, minNations, type LeaveChoice } from './model';
 import { dismissToast, lobbyActions, reconnectNow, showToast, useLobbySession } from './useLobbyActions';
 import { fallInto } from '@/app/earth/stage';
+import { warmBattle } from '@/app/earth/warm';
+import type { MapId } from '@/config/maps/catalog';
 import { Deploying } from '@/app/menu/Deploying';
 import { briefOf } from '@/lib/battleBrief';
 import LobbyEarth from './shell/LobbyEarth';
@@ -184,6 +186,10 @@ export default function LobbyClient() {
   const lobby = snap.lobby && snap.lobby.phase === 'waiting' ? snap.lobby : null;
   const self = findMe(lobby, snap.playerId);
   const connected = snap.status === 'open' && !!snap.playerId;
+  // A war with people waits for nobody's battlefield: it comes while the room is read, and all of it once this player is ready.
+  const land = lobby && self ? (lobby.settings.mapId as MapId) : null;
+  const certain = !!self?.ready;
+  useEffect(() => (land ? warmBattle(land, certain) : undefined), [land, certain]);
   const err = snap.lastError;
   // Where the page goes once the room is gone (playtest 13: the way back to the main menu landed on /play, because
   // the no-room redirect below replaced the router.push('/') it raced).

@@ -55,6 +55,7 @@ let keep: ReturnType<typeof setTimeout> | undefined;
 interface Fall {
   readonly matchId: string;
   readonly layer: HTMLElement;
+  readonly caption: HTMLElement;
   /** The line that says what is happening. */
   readonly now: HTMLElement;
   /** Ends what keeps that line true while the battle loads. */
@@ -211,7 +212,7 @@ export function fallInto(url: string, onlineMap?: string): string {
   view.setChosen(ownerOf(mapId));
   view.followSeat(seat, FALL_S);
   layer.appendChild(caption);
-  fall = { matchId, layer, now: caption.querySelector<HTMLElement>('.deploying-now')!, landing: false, lost: setTimeout(endFall, LOST_MS) };
+  fall = { matchId, layer, caption, now: caption.querySelector<HTMLElement>('.deploying-now')!, landing: false, lost: setTimeout(endFall, LOST_MS) };
   return url;
 }
 
@@ -281,6 +282,15 @@ export function awaitLanding(matchId: string): void {
     fall.quiet = tellArrivals((words) => (now.textContent = words));
   }
   if (ascent?.matchId === matchId) ascent.arrived();
+}
+
+/** The war does not wait for its picture: the Earth hangs in `host`, behind the battle's buttons, until land(). Those buttons say the rest. */
+export function hangBehind(matchId: string, host: HTMLElement): void {
+  const f = fall;
+  if (!f || f.matchId !== matchId || f.landing || f.layer.parentElement === host) return;
+  f.quiet?.();
+  f.caption.remove();
+  host.appendChild(f.layer);
 }
 
 /** The battle's picture is up. `seat`: where its camera is, now and in the frames to come; none = the 2D battlefield. */
