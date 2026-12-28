@@ -809,9 +809,9 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     check(/>Train 1 more Light Tank</.test(more), `field orders: after Train 5 the rest reads 'Train 1 more' (playtest 12: 'Train 1 Light Tank' looked like the tap had queued one)`);
   }
   check(!render({ attackArmyCount: 20, mcv: 'field', mcvDeploying: true, onDeployMcv: () => {} }).includes('spare MCV'), 'field orders: the spare-MCV row goes once DEPLOY MCV sent it (playtest 12)');
-  // Playtest 8 (phone): the 2-line clamp sits on an inner span, not on the 40 px touch button.
+  // Loop 276 (phone): the order's words are never clamped; the line asks for the room they need, so its buttons go below.
   const phoneLine = render({ attackArmyCount: 20, touch: true }).split('aria-labelledby')[0];
-  check(!/<button[^>]*line-clamp-2/.test(phoneLine) && /<span class="hud-label line-clamp-2 [^"]*">/.test(phoneLine), 'field orders: phone order clamp is on an inner span');
+  check(!/line-clamp|truncate/.test(phoneLine) && /<button[^>]*style="min-width:min\(\d+px, calc\(100% - \d+px\)\)"/.test(phoneLine), 'field orders (phone): no word of the order is clamped, and the line asks for the room it needs');
 }
 
 // --- Polish 38: the play page's reconnect copy follows the resume window (grace + parked hold) ---
@@ -1486,9 +1486,9 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(marching.includes('Attacking west: 11 of 13 units in') && />Train Light Tanks<\/button>/.test(marching) && !/>Build [A-Z]/.test(marching), 'field orders (phone): attack line shows progress, its button reinforces (no unrelated BUILD)');
   // Issue 12 (phone): expanded, the text keeps most of the row and buttons wrap below.
   const src = readFileSync(join(__dirname, '..', '..', 'FieldOrders.tsx'), 'utf8');
-  check(/expanded \? 'flex-wrap'/.test(src) && /expanded \? 'min-w-\[45%\]'/.test(src), 'field orders (phone): an expanded order wraps its buttons below the text');
+  check(/pointer-events-auto flex flex-wrap max-w-/.test(src) && /expanded \? 'min-w-\[45%\]'/.test(src), 'field orders (phone): an expanded order wraps its buttons below the text');
   // Issue 9 (phone): the attack row wraps and the confirm labels stay short.
-  check(/flex w-full flex-wrap justify-end gap-1\.5/.test(src) && !/'Mostly infantry\? Tap again'/.test(src), 'field orders (phone): the Train / confirm / Scout row wraps, short confirm labels');
+  check(/flex max-w-full flex-wrap justify-end gap-1\.5/.test(src) && !/'Mostly infantry\? Tap again'/.test(src), 'field orders (phone): the Train / confirm / Scout row wraps, short confirm labels');
   // Issue 5: the stalled harvester line and the Expand goal agree when no refinery fits by fresh ore.
   const stalled = render({ attackArmyCount: 20, harvestersStalled: 1, refineryRoom: false, mcv: 'field', units: [tank], factoryUnits: [tank] });
   check(/if the ore nearby is used up: drive your MCV to a field with ore/.test(stalled) && !/build a Refinery by fresh ore/.test(stalled), 'field orders: no refinery room: the stalled harvester line says to drive the MCV, as the Expand goal does');
