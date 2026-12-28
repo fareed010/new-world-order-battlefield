@@ -613,6 +613,8 @@ export interface HudSnapshot {
     sight: boolean;
     /** The ridden unit's ability, where this player may use it: seconds it still works, and until it is ready again. */
     ability: { name: string; left: number; wait: number } | null;
+    /** What the ridden unit does on the spot (ViewControl.deed): become a base, or set down so many who are aboard. */
+    deed: { what: 'deploy' | 'unload'; count: number } | null;
     /** The last input came from a gamepad: name its buttons. */
     pad: boolean;
     /** The unit a newcomer is asked to take over, until they have ridden one. */
@@ -1444,6 +1446,8 @@ export class GameController {
       building: () => this.deckArmed,
       padBuild: (act) => this.padDeck(act),
       padCommand: (pad, dt) => this.padCommand(pad, dt),
+      deploy: () => this.deploySelected(),
+      unload: () => this.unloadSelected(),
       menuUp: () => this.menuOpen,
       pressStart: () => (this.pausedNow && !this.menuOpen ? this.togglePause(false) : this.toggleMenu()),
       mapReady: () => {
@@ -2763,7 +2767,7 @@ export class GameController {
       killer: this.views.fallen ? (this.sim.getEntity(this.views.fallen.last.killerId ?? -1) ?? null) : null,
       nationId: this.localNationId,
       alpha: this.loop.renderAlpha,
-      cargo: unit ? this.sim.passengersOf(unit.id).length : 0,
+      deed: this.views.deed(),
       explored: (x, z) => this.explored(x, z),
       markAt: (x, z, up, out) => {
         const ahead = battle.markAt(x, z, up, out);
@@ -5840,6 +5844,7 @@ export class GameController {
       else this.notice('Select a loaded transport to unload');
       return;
     }
+    if (!trs.some((e) => this.sim.canLandFrom({ x: Math.floor(e.x / SUBTILES_PER_TILE), y: Math.floor(e.y / SUBTILES_PER_TILE) }))) return this.refuse('Too far from land to unload: sail up to the shore');
     this.issue({ type: 'UNLOAD', transportIds: trs.slice(0, MAX_UNITS_PER_COMMAND).map((e) => e.id) });
   }
 
@@ -8579,6 +8584,7 @@ export class GameController {
             looksOn: this.looksOn,
             sight: this.views.pilot?.sight ?? false,
             ability: this.riddenAbility(),
+            deed: this.views.deed(),
             pad: this.views.onPad,
             ...this.rideHud(),
           }

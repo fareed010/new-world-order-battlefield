@@ -48,7 +48,7 @@ function seat(w: number, h: number, touch: boolean, def: Def, { unit: own = {}, 
   const lessons = { shown: () => 0 };
   drawDriveHud({
     ctx, w, h, touch, sim, pilot, nowMs: NOW, alpha: 1, dpr: 1, scale: 1, pad: false, marks: [], mapOpen: false, lessons, unitMarks: { draw() {} }, watch: { aiming: new Set(), aimers: [], shells: [], cover: null, ahead: 0, bare: false },
-    killer: null, nationId: 'me', cargo: 0, nextName: null, course: null, sees: () => true, mayDrive: true, colorOf: () => '#fff', numbers: false, reducedMotion: true, ...more,
+    killer: null, nationId: 'me', deed: null, nextName: null, course: null, sees: () => true, mayDrive: true, colorOf: () => '#fff', numbers: false, reducedMotion: true, ...more,
   } as unknown as DriveHudInput);
   const plate = driveBoxes(w, h, touch)[1];
   return { plate, words: written.filter((b) => b.x1 > plate.x0 && b.x0 < plate.x1 && b.y1 > plate.y0 && b.y0 < plate.y1), written, drawn };
@@ -84,6 +84,13 @@ for (const [w, h] of [[844, 390], [667, 375], [640, 360], [932, 430], [390, 844]
     }
   }
   check(!crossed, `${w}x${h}: the arrow lies on '${crossed}'`);
+}
+
+// The keys at the bottom name the button that the player has in his hand.
+for (const [pad, what, key, words] of [[false, 'deploy', 'F', 'deploy'], [true, 'deploy', 'L3', 'deploy'], [false, 'unload', 'U', 'unload 3'], [true, 'unload', 'L3', 'unload 3']] as const) {
+  const { written } = seat(1440, 900, false, each[0], {}, { pad, deed: { what, count: 3 }, lessons: { shown: () => 1 } as never });
+  const i = written.findIndex((b) => b.text === words);
+  check(i > 0 && written[i - 1].text === key, `${pad ? 'a gamepad' : 'the keyboard'}: '${words}' stands beside '${written[i - 1]?.text}', not '${key}'`);
 }
 
 if (failures) process.exit(1);

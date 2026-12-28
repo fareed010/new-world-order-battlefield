@@ -1,7 +1,7 @@
 /** The picture over the third- and first-person views: crosshair, sight, target, hull, reload and compass. */
 
 import type { Protection } from '@/config/units';
-import { MCV_UNIT_ID, chargesLeft, mendsIn, refillLeft, type Entity, type Simulation } from '@/engine';
+import { chargesLeft, mendsIn, refillLeft, type Entity, type Simulation } from '@/engine';
 import { FINAL_RULES } from '@/config/finalRules';
 import { TICK_RATE_HZ, type EntityId, type PlayerId } from '@/shared/types';
 import { hpCondition } from './colors';
@@ -38,8 +38,8 @@ export interface DriveHudInput extends GunHudInput {
   /** What ended the ride, while the player chooses the next. */
   killer: Entity | null;
   nationId: PlayerId;
-  /** Units aboard. */
-  cargo: number;
+  /** What the unit does on the spot (ViewControl.deed). */
+  deed: { what: 'deploy' | 'unload'; count: number } | null;
   /** The unit E goes to. */
   nextName: string | null;
   /** Where the unit drives by itself (`on`), or would with R. */
@@ -444,11 +444,11 @@ const HINT_PX = 17;
 const HINTS_CLEAR = 620;
 
 /** The keys the player has yet to learn; each fades once it has been used, and the line with the last. */
-function drawKeys({ ctx, w, h, sim, pilot, mayDrive, nextName, course, cargo, pad, lessons, nowMs }: DriveHudInput, unit: Entity): void {
+function drawKeys({ ctx, w, h, sim, pilot, mayDrive, nextName, course, deed, pad, lessons, nowMs }: DriveHudInput, unit: Entity): void {
   const armed = !!sim.getUnitDef(unit)?.weapon;
   const k = pad
-    ? { drive: 'Left stick', look: 'Right stick', fire: `aim, ${PAD.fire.name} to fire`, sight: PAD.sight.name, ability: PAD.ability.name, view: PAD.view.name, course: PAD.course.name, next: PAD.next.name, out: PAD.command.name }
-    : { drive: 'WASD', look: 'Mouse', fire: 'aim, click to fire', sight: 'Right button', ability: 'Q', view: 'V', course: 'R', next: 'E', out: 'Esc' };
+    ? { drive: 'Left stick', look: 'Right stick', fire: `aim, ${PAD.fire.name} to fire`, sight: PAD.sight.name, ability: PAD.ability.name, view: PAD.view.name, course: PAD.course.name, next: PAD.next.name, out: PAD.command.name, deploy: PAD.deploy.name, unload: PAD.deploy.name }
+    : { drive: 'WASD', look: 'Mouse', fire: 'aim, click to fire', sight: 'Right button', ability: 'Q', view: 'V', course: 'R', next: 'E', out: 'Esc', deploy: 'F', unload: 'U' };
   const ability = mayDrive ? pilot.ability() : null;
   const foot = sim.getUnitDef(unit)?.category === 'infantry';
   const all: (readonly [Lesson, string, string] | null)[] = [
@@ -457,8 +457,7 @@ function drawKeys({ ctx, w, h, sim, pilot, mayDrive, nextName, course, cargo, pa
     mayDrive && armed ? ['sight', k.sight, 'sight'] : null,
     ability ? ['ability', k.ability, ability.def.hint] : null,
     ['view', k.view, pilot.mode === 'third' ? 'first person' : 'third person'],
-    unit.typeId === MCV_UNIT_ID ? ['deploy', 'F', 'deploy'] : null,
-    cargo ? ['unload', 'U', `unload ${cargo}`] : null,
+    deed ? [deed.what, k[deed.what], deed.what === 'unload' ? `unload ${deed.count}` : 'deploy'] : null,
     mayDrive && course ? ['course', k.course, course.on ? (foot ? 'take over' : 'take the wheel') : `${foot ? 'walk' : 'drive'} to ${course.label}`] : null,
     nextName ? ['next', k.next, `next: ${nextName}`] : null,
     ['command', k.out, 'command'],

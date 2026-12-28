@@ -272,6 +272,38 @@ function seat(): { yaw: number; trigger: boolean; id: number; mode: string; buil
   if (!g || !p) return null;
   return { yaw: p.lookYaw, trigger: p.trigger, id: p.unitId, mode: p.mode, built: g.sim.state.entities.filter((e) => e.kind === 'structure' && e.ownerId === g.localNationId).length };
 }
+/** Puts the player on an MCV with open ground round it, or on a transport by the shore with three soldiers aboard; its id, or null without a place. */
+function crewRide(kind: string): number | null {
+  const g = (window as { __game?: GameController }).__game;
+  const me = g?.sim.findPlayer(g.localNationId);
+  const home = g?.sim.state.entities.find((e) => e.kind === 'structure' && e.ownerId === g.localNationId);
+  if (!g || !me || !home) return null;
+  const sim = g.sim as unknown as { spawnUnitNear(p: unknown, d: unknown, near: Entity): Entity; footprintError(p: unknown, x: number, y: number, w: number, h: number): string | null };
+  const { width, height, tiles } = g.sim.state;
+  const [hx, hy] = [home.x / 256, home.y / 256];
+  let best: { x: number; y: number } | null = null;
+  let least = Infinity;
+  for (let y = 6; y < height - 6; y++)
+    for (let x = 6; x < width - 6; x++) {
+      const far = Math.hypot(x - hx, y - hy);
+      if (far >= least) continue;
+      if (kind === 'mcv' ? sim.footprintError(me, x - 3, y - 3, 7, 7) !== null : tiles[y * width + x] !== 2 || !g.sim.canLandFrom({ x, y })) continue;
+      [best, least] = [{ x, y }, far];
+    }
+  if (!best) return null;
+  const unit = sim.spawnUnitNear(me, me.techTree.units[kind], home);
+  unit.x = unit.prevX = best.x * 256 + 128;
+  unit.y = unit.prevY = best.y * 256 + 128;
+  if (kind !== 'mcv') for (let i = 0; i < 3; i++) sim.spawnUnitNear(me, me.techTree.units.rifleman, home).transportId = unit.id;
+  g.views.enter(unit);
+  return unit.id;
+}
+
+function crewDone(id: number): { yards: number; aboard: number } {
+  const g = (window as { __game?: GameController }).__game!;
+  return { yards: g.sim.state.entities.filter((e) => e.ownerId === g.localNationId && e.kind === 'structure' && e.hp > 0 && g.sim.getStructureDef(e)?.role === 'construction').length, aboard: g.sim.passengersOf(id).length };
+}
+
 /** The ridden unit has this share of its hull left, and holds still. */
 function wound(share: number): void {
   const u = (window as { __game?: GameController }).__game?.views.pilot?.unit;
@@ -1000,6 +1032,31 @@ const CASES: Record<string, Case> = {
               await sleep(300);
               check(await t.page.getByRole('button', { name: 'Next unit' }).isVisible(), 'after an order to the squad the row is not back');
             }
+          });
+      for (const how of ['a thumb', 'a gamepad'] as const)
+        for (const [kind, name] of [['mcv', 'Deploy'], ['hover_transport', 'Unload 3']] as const)
+          await part(`${name} by ${how}`, async () => {
+            await size(how === 'a thumb' ? 390 : 844, how === 'a thumb' ? 844 : 390);
+            const id = (await t.run(crewRide, kind)) as number | null;
+            check(id !== null, `setup: no place for a ${kind}`);
+            const button = t.page.getByRole('button', { name, exact: true });
+            await button.waitFor({ timeout: 3000 });
+            await sleep(1200);
+            const before = (await t.run(crewDone, id)) as ReturnType<typeof crewDone>;
+            check(before.aboard === (kind === 'mcv' ? 0 : 3), `setup: ${before.aboard} aboard`);
+            await t.shot(`${name.split(' ')[0].toLowerCase()}-${how.split(' ')[1]}`);
+            if (how === 'a thumb') await button.tap();
+            else {
+              await t.page.evaluate(`(() => { const b = Array.from({ length: 17 }, (_, i) => ({ pressed: i === 10, value: i === 10 ? 1 : 0 }));
+                const pad = { connected: true, mapping: 'standard', id: 'test', index: 0, axes: [0, 0, 0, 0], buttons: b };
+                Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [pad] });
+                setTimeout(() => { b[10] = { pressed: false, value: 0 }; }, 250);
+                setTimeout(() => Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [] }), 600); })()`);
+            }
+            await sleep(1500);
+            const after = (await t.run(crewDone, id)) as ReturnType<typeof crewDone>;
+            await t.shot(`${name.split(' ')[0].toLowerCase()}-${how.split(' ')[1]}-done`);
+            check(kind === 'mcv' ? after.yards === before.yards + 1 : after.aboard === 0, `${after.yards} Construction Yards after ${before.yards}, ${after.aboard} still aboard`);
           });
       check(!wrong.length, wrong.join('\n  '));
     },

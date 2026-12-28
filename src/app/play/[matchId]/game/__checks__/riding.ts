@@ -892,6 +892,66 @@ async function main(): Promise<void> {
     for (const e of [soldier, gun]) e.hp = 0;
   }
 
+  // Deploy and Unload were on the keyboard only: a thumb and a gamepad had no button for them (loop 334).
+  {
+    const pad = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
+    Object.defineProperty(globalThis.navigator, 'getGamepads', { configurable: true, value: () => [pad] });
+    const doc = (g.document ??= {}) as { hasFocus?: () => boolean };
+    doc.hasFocus ??= () => true;
+    const push = (button: number) => {
+      for (const on of [true, false]) {
+        pad.buttons[button] = { pressed: on, value: on ? 1 : 0 };
+        views.frame(performance.now(), 16, 1);
+      }
+      run(4);
+    };
+    const said = () => (c as unknown as { hint: { text: string } | null }).hint?.text ?? '';
+    const near = (land: boolean) => {
+      for (let y = 6; y < sim.state.height - 6; y++) for (let x = 6; x < sim.state.width - 6; x++) if (sim.canLandFrom({ x, y }) === land) return { x, y };
+      return { x: 6, y: 6 };
+    };
+    const load = (at: { x: number; y: number }) => {
+      const boat = spawn('hover_transport', at.x, at.y);
+      for (let i = 0; i < 3; i++) spawn('rifleman', at.x, at.y).transportId = boat.id;
+      views.enter(boat);
+      return boat;
+    };
+    const aboard = (id: number) => sim.passengersOf(id).length;
+    const by = near(true);
+    for (const how of ['the button', 'L3'] as const) {
+      const boat = load(by);
+      const deed = c.buildHudSnapshot().view?.deed;
+      check(deed?.what === 'unload' && deed.count === 3, `a transport with 3 aboard offers ${JSON.stringify(deed)}`);
+      if (how === 'L3') push(10);
+      else {
+        views.doDeed();
+        run(4);
+      }
+      check(aboard(boat.id) === 0, `${how} leaves ${aboard(boat.id)} of 3 aboard at the shore`);
+      check(c.buildHudSnapshot().view?.deed === null, 'an empty transport still offers to unload');
+      views.leave();
+      boat.hp = 0;
+      run(2);
+    }
+    // Out at sea nothing happened, and nobody said why.
+    const { tiles } = sim.state;
+    const kept = tiles.slice();
+    tiles.fill(2);
+    const boat = load({ x: 30, y: 30 });
+    views.doDeed();
+    check(aboard(boat.id) === 3 && /shore/.test(said()), `far from land the player is told "${said()}"`);
+    tiles.set(kept);
+    views.leave();
+    boat.hp = 0;
+    run(2);
+    const tank = spawn('light_tank', home.x + 3, home.y + 8);
+    views.enter(tank);
+    check(c.buildHudSnapshot().view?.deed === null, 'a tank offers to deploy');
+    views.leave();
+    Object.defineProperty(globalThis.navigator, 'getGamepads', { configurable: true, value: () => [] });
+    views.frame(performance.now(), 16, 1);
+  }
+
   // Broke with a full queue: one press empties it.
   c.cancelQueues();
   run(3);

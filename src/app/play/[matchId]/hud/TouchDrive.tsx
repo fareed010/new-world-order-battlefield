@@ -18,7 +18,7 @@ const FIRE_SLACK = 4;
  * crosshair and the ridden unit under it. Mirrored for the left hand.
  *
  *   stick       lower left
- *   Fire        lower right, the largest: whatever the seat does first (LAUNCH of a drone, Deploy of what has no gun)
+ *   Fire        lower right, the largest: whatever the seat does first (LAUNCH of a drone, Deploy or Unload of what has no gun)
  *   Sight       beside Fire, towards the middle; the ability (a boost) over it, held sideways beside it
  *   two rows    over the stick: the squad's orders, and Next unit, Build and Airlift. One line where they fit side by side.
  *               A low upright phone has room for one: there the squad's orders wait behind the button Squad.
@@ -91,7 +91,11 @@ export default function TouchDrive({ view, views, onBuild }: { view: NonNullable
             </button>
           )}
         </div>
-        {view.armed && <FireButton views={views} />}
+        {view.armed ? <FireButton views={views} /> : view.deed && (
+          <button type="button" onClick={() => views.doDeed()} className="hud-round h-[92px] w-[92px] border-[3px] text-[22px] text-[var(--cta)] [--ring:var(--cta)]">
+            {view.deed.what === 'unload' ? `Unload ${view.deed.count}` : 'Deploy'}
+          </button>
+        )}
       </div>
       {/* Held sideways, the whole map stands where they are. */}
       <div className={`absolute bottom-full mb-2 flex justify-between gap-1 ${low ? '-inset-x-3' : 'inset-x-0 flex-wrap-reverse short:-inset-x-3'} ${left ? 'flex-row-reverse' : ''} ${view.wholeMap ? 'short:hidden' : ''}`}>

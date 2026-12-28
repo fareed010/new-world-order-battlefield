@@ -4,7 +4,7 @@
  * while a unit is being driven. The GameController asks it first with every input and draws what it says.
  */
 
-import { SUBTILES_PER_TILE, type Entity, type LocalCommand, type Simulation } from '@/engine';
+import { MCV_UNIT_ID, SUBTILES_PER_TILE, type Entity, type LocalCommand, type Simulation } from '@/engine';
 import { theatreFor } from '@/config/theatre';
 import type { EntityId, PlayerId, TilePos } from '@/shared/types';
 import type { BattleView } from '../game3d/BattleView';
@@ -217,6 +217,9 @@ export interface ViewHost {
   attackers(): { units: Entity[]; front: { x: number; y: number } } | null;
   /** No attack or defence is under way or was a moment ago. */
   quiet(): boolean;
+  /** What the selection does on the spot: an MCV becomes a base, a transport sets down who is aboard. */
+  deploy(): void;
+  unload(): void;
   /** Fly the ridden unit to the front, or to `near` when given. */
   airlift(unitId: EntityId, near: TilePos | null): void;
   /** The unit the Airlift can take back to where the last one fell, or null. */
@@ -1279,6 +1282,7 @@ export class ViewControl {
     if (pad.pressed('build')) return this.host.stepBuild();
     if (pad.pressed('ability')) this.useAbility();
     if (pad.pressed('airlift')) this.airlift();
+    if (pad.pressed('deploy')) this.doDeed();
     if (pad.pressed('course')) this.toggleCourse();
     for (const { order } of SQUAD_ORDERS) if (pad.pressed(order)) this.command(order);
     if (pad.pressed('alert')) this.help();
@@ -1419,8 +1423,8 @@ export class ViewControl {
     else if (ARMY_KEYS.has(letter)) this.host.notice('Orders to the army work from the command view (Esc)');
     // Sound, pause, help, speed, and the unit's own deploy and unload work from here too.
     else {
-      if (letter === 'f') this.learn('deploy');
-      else if (letter === 'u') this.learn('unload');
+      const deed = letter === 'f' ? 'deploy' : letter === 'u' ? 'unload' : null;
+      if (deed && this.deed()?.what === deed) this.learn(deed);
       return false;
     }
     ev.preventDefault();
@@ -1442,6 +1446,23 @@ export class ViewControl {
     if (!unit) return this.host.notice('No unit can fly there now');
     this.enter(unit, p.mode);
     this.host.airlift(unit.id, this.fellPlace());
+  }
+
+  /** What the ridden unit does on the spot besides shooting: an MCV becomes a base, a transport sets down so many. Null = nothing, or it is not the player's to order. */
+  deed(): { what: 'deploy' | 'unload'; count: number } | null {
+    const unit = this.pilot?.unit;
+    if (!unit || this.fallen || this.host.commander(unit) !== null) return null;
+    if (unit.typeId === MCV_UNIT_ID) return { what: 'deploy', count: 1 };
+    const count = this.host.sim.passengersOf(unit.id).length;
+    return count ? { what: 'unload', count } : null;
+  }
+
+  /** The button for it. */
+  doDeed(): void {
+    const deed = this.suspended ? null : this.deed();
+    if (!deed) return;
+    this.learn(deed.what);
+    this.host[deed.what]();
   }
 
   /** The ridden unit's ability (Q). */
