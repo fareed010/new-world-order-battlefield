@@ -68,11 +68,12 @@ export interface PadState {
 }
 const STICK = 0.55;
 
-export function readPad(pad: Pick<Gamepad, 'axes'> & { buttons: readonly { pressed: boolean }[] }): PadState {
+/** `start`: whether Start confirms too. Not where it opens and shuts the menu itself. */
+export function readPad(pad: Pick<Gamepad, 'axes'> & { buttons: readonly { pressed: boolean }[] }, start = true): PadState {
   const down = (i: number) => pad.buttons[i]?.pressed ?? false;
   const [x = 0, y = 0] = pad.axes;
   const upright = Math.abs(y) >= Math.abs(x);
   const direction: Direction | null =
     down(12) || (upright && y < -STICK) ? 'up' : down(13) || (upright && y > STICK) ? 'down' : down(14) || x < -STICK ? 'left' : down(15) || x > STICK ? 'right' : null;
-  return { direction, confirm: down(0) || down(9), back: down(1) };
+  return { direction, confirm: down(0) || (start && down(9)), back: down(1) };
 }

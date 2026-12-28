@@ -69,7 +69,7 @@ export default function BattleMenu({
       });
     };
   }, []);
-  useSteering(root, { anyKey: null, back: onClose });
+  useSteering(root, { anyKey: null, back: onClose, start: false });
   const pick = (run: () => void) => () => {
     onClose();
     run();

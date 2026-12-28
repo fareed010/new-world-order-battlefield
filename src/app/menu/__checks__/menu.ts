@@ -74,6 +74,8 @@ eq(pad([13]).direction, 'down', 'the directional pad');
 eq(pad([], [0.3, -0.9]).direction, 'up', 'the stick, held a little askew');
 eq(pad([], [0.2, 0.2]).direction, null, 'a stick that does not quite rest');
 eq([pad([0]).confirm, pad([9]).confirm, pad([1]).back], [true, true, true], 'A and Start confirm, B goes back');
+const inBattle = (pressed: number) => readPad({ axes: [0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: i === pressed })) }, false).confirm;
+eq([inBattle(0), inBattle(9)], [true, false], "in the battle's menu Start shuts it and presses nothing");
 
 eq(['#crisis', '#campaign', '#battlefield', '#join', ''].map(panelOf), ['crisis', 'campaign', 'battlefield', null, null], 'addresses that open a panel');
 

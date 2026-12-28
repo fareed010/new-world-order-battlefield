@@ -83,12 +83,14 @@ export interface Steering {
   anyKey: (() => void) | null;
   /** Without it the page answers Esc itself, and a gamepad's B is pressed as Esc. */
   back?: () => void;
+  /** False where Start of a gamepad has another meaning than A. */
+  start?: boolean;
   /** The P key, where there is a battle to start. */
   play?: () => void;
 }
 
 /** Keyboard and gamepad for everything under `root`. Returns which of the two was used last. */
-export function useSteering(root: RefObject<HTMLElement | null>, { anyKey, back, play }: Steering): Device {
+export function useSteering(root: RefObject<HTMLElement | null>, { anyKey, back, play, start: startConfirms = true }: Steering): Device {
   const [device, setDevice] = useState<Device>('keys');
 
   const press = () => {
@@ -157,6 +159,7 @@ export function useSteering(root: RefObject<HTMLElement | null>, { anyKey, back,
     return () => window.removeEventListener('keydown', listen, true);
   }, []);
 
+  const read = useEffectEvent((pad: Gamepad) => readPad(pad, startConfirms));
   useEffect(() => {
     let frame = 0;
     let held: Direction | null = null;
@@ -167,7 +170,7 @@ export function useSteering(root: RefObject<HTMLElement | null>, { anyKey, back,
       const pad = navigator.getGamepads().find((p) => p?.connected);
       frame = pad ? requestAnimationFrame(poll) : 0;
       if (!pad || !document.hasFocus()) return;
-      const s = readPad(pad);
+      const s = read(pad);
       if (s.direction && (s.direction !== held || now >= again)) {
         again = now + REPEAT_MS[s.direction === held ? 1 : 0];
         onPad(s.direction);
