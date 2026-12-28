@@ -38,6 +38,7 @@ export interface CampaignView {
   level: CampaignLevel;
   chooseMap: (mapId: MapId) => void;
   nation: CountryId;
+  chooseNation: (id: CountryId) => void;
   rivals: CountryId[];
   allies: CountryId[];
   stops: EarthStop[];
@@ -47,7 +48,7 @@ export const useCampaignProgress = (): CampaignProgress => useSyncExternalStore(
 
 /** The campaign as Home shows it: how far it is, and the operation being looked at. */
 export function useCampaign(): CampaignView {
-  const [nation] = useNationChoice();
+  const [nation, chooseNation] = useNationChoice();
   const progress = useCampaignProgress();
   const id = useSyncExternalStore(subscribe, () => looked, () => null);
   const level = useSyncExternalStore(campaignLevel.subscribe, campaignLevel.get, () => campaignLevel.initial);
@@ -61,6 +62,7 @@ export function useCampaign(): CampaignView {
       if (op) lookAtOperation(op.id);
     },
     nation,
+    chooseNation,
     rivals: campaignRivals(chosen, nation),
     allies: chosen.partner ? [chosen.partner] : [],
     stops: PLACES.map((op) => ({ at: battlefieldAt(op.mapId), name: `${CAMPAIGN.indexOf(op) + 1}. ${op.codename}`, state: isWon(op, progress) ? 'won' : isOpen(op, progress) ? 'next' : 'later' })),

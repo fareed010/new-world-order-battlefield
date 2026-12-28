@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { AI_DIFFICULTY_BRIEF, AI_DIFFICULTY_LABEL } from '@/config/aiLabels';
 import { CAMPAIGN, CAMPAIGN_LEVELS } from '@/config/campaign';
 import { getCountry } from '@/config/countries';
+import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import NationEmblem from '@/app/components/NationEmblem';
 import CampaignRadios from '@/app/home/CampaignRadios';
@@ -16,9 +17,9 @@ import type { CountryId } from '@/shared/types';
 import { Choice } from './controls';
 import type { Launch } from './launch';
 import Panel, { BigButton, Fact } from './Panel';
-import { openPanel } from './panels';
 
 const LEVELS = CAMPAIGN_LEVELS.map((value) => ({ value, label: AI_DIFFICULTY_LABEL[value] }));
+const NATIONS = PLAYABLE_NATION_ORDER.map((value) => ({ value, label: getCountry(value).name }));
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
 export function Nations({ ids, children }: { ids: readonly CountryId[]; children?: ReactNode }) {
@@ -38,7 +39,7 @@ export function Nations({ ids, children }: { ids: readonly CountryId[]; children
 /** Eight operations around the Earth: the one looked at, and the way into it. */
 export default function CampaignPanel({ launch, to }: Launch) {
   const { callSign } = useProfile();
-  const { progress, chosen: op, level, nation, rivals, allies } = useCampaign();
+  const { progress, chosen: op, level, nation, chooseNation, rivals, allies } = useCampaign();
   const number = CAMPAIGN.indexOf(op) + 1;
   const won = isWon(op, progress);
   const next = nextOperation(progress);
@@ -82,17 +83,14 @@ export default function CampaignPanel({ launch, to }: Launch) {
         <p className="text-[15px] leading-snug text-[var(--text)]">{op.opening}</p>
         <p className="menu-order">{op.objective}</p>
       </div>
+      <div className="menu-options">
+        <Choice<CountryId> label="You lead" value={nation} onChange={chooseNation} options={NATIONS} />
+        <Choice label="Level" note={AI_DIFFICULTY_BRIEF[level]} value={level} onChange={chooseLevel} options={LEVELS} />
+      </div>
       <dl className="menu-facts">
         <Fact term="Battlefield">{getMapCatalogEntry(op.mapId).name}</Fact>
         <Fact term="Conditions">
           {WEATHER_LABEL[op.weather]}, {TIME_LABEL[op.time].toLowerCase()}
-        </Fact>
-        <Fact term="You lead">
-          <Nations ids={[nation]}>
-            <button type="button" onClick={() => openPanel('nation')} className="menu-link">
-              Change<span className="sr-only"> nation</span>
-            </button>
-          </Nations>
         </Fact>
         {allies.length > 0 && (
           <Fact term="Ally">
@@ -106,7 +104,6 @@ export default function CampaignPanel({ launch, to }: Launch) {
         </Fact>
         <Fact term="Star">{starTask(op)}</Fact>
       </dl>
-      <Choice label="Level" note={AI_DIFFICULTY_BRIEF[level]} value={level} onChange={chooseLevel} options={LEVELS} />
     </Panel>
   );
 }
