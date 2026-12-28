@@ -142,14 +142,14 @@ export function BuildCard({
         </span>
         <HardwareIcon id={(card.kind === 'unit' && card.item.icon) || item.id} className={`${card.kind === 'unit' ? '-ml-1 pointer-coarse:h-7 pointer-coarse:w-14' : 'mx-auto'} h-8 w-16 ${poor || !usable ? 'opacity-60' : ''}`} />
         <span className={`mt-auto w-full ${card.kind === 'unit' && (usable || count > 0 || repeat) ? 'pointer-coarse:pr-9' : ''}`}>
-          <HudLabel className="line-clamp-2 text-[16px] leading-[14px] tracking-[0.02em]">{own?.role ?? CARD_NAME[item.id] ?? item.name}</HudLabel>
+          <HudLabel className="-mb-1 pb-1 line-clamp-2 text-[16px] leading-[14px] tracking-[0.02em]">{own?.role ?? CARD_NAME[item.id] ?? item.name}</HudLabel>
           {own && (
             <>
-              <HudFact className="mt-px line-clamp-2 text-[14px] leading-[13px] tracking-[0.01em] text-[var(--text-strong)]">{item.name}</HudFact>
-              <HudFact className="mt-px block truncate text-[14px] leading-[13px] tracking-[0.01em]">{own.trait}</HudFact>
+              <HudFact className="mt-px -mb-1 pb-1 line-clamp-2 text-[14px] leading-[13px] tracking-[0.01em] text-[var(--text-strong)]">{item.name}</HudFact>
+              <HudFact className="mt-px -mb-1 pb-1 block truncate text-[14px] leading-[13px] tracking-[0.01em]">{own.trait}</HudFact>
             </>
           )}
-          <HudFact tone={STATUS_TONE[status.tone]} className="mt-0.5 line-clamp-2 leading-[13px] tracking-[0.01em]">
+          <HudFact tone={STATUS_TONE[status.tone]} className="mt-0.5 -mb-1 pb-1 line-clamp-2 leading-[13px] tracking-[0.01em]">
             {status.text}
           </HudFact>
         </span>

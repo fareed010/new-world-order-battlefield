@@ -28,7 +28,7 @@ function cardFaults(): string {
   const words = document.querySelectorAll<HTMLElement>('[data-build-card] :is(.hud-label, .hud-fact), [data-own-unit] :is(.hud-label, .hud-fact)');
   for (const el of words) {
     // A line-clamp cuts at the bottom, `truncate` and a word without a break at the side.
-    if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 4) wrong.push(`"${el.textContent}" is cut off (${el.scrollWidth}x${el.scrollHeight} in ${el.clientWidth}x${el.clientHeight})`);
+    if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 3) wrong.push(`"${el.textContent}" is cut off (${el.scrollWidth}x${el.scrollHeight} in ${el.clientWidth}x${el.clientHeight})`);
     const r = document.createRange();
     r.selectNodeContents(el);
     const corners = [...(el.closest('[data-build-card]')?.parentElement?.querySelectorAll<HTMLElement>('.hud-corner') ?? [])].map((c) => c.getBoundingClientRect());
