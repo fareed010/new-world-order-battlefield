@@ -11,19 +11,20 @@ import { answerTo } from './answers';
 import { AskWatch } from './askWatch';
 import { SteadyStep } from './steady';
 import { GREAT_LOSS, WillToll } from './toll';
-import type { MapMark, PlayerId, TilePos } from '@/shared/types';
+import { MAP_MARKS, type MapMark, type PlayerId, type TilePos } from '@/shared/types';
 import type { QuickId } from '@/shared/talk';
 import { CHAIR_DECKS, FIRST_PANEL, cardOf, priceOf, type Act, type CrisisCard, type PanelKind } from './decks';
 import { ANSWERS, LinePace, byWeight, lineOf, sentenceOf } from './lines';
 import type { NextStep } from './nextStep';
-import { panelOf, type Panel, type Row } from './panels';
+import { panelOf, type Asking, type Panel, type Row } from './panels';
+import { askNo, markNo, markable, plainMark, type Marked } from './askPlaces';
 import { isMuted, toggleMuted } from '@/lib/muted';
 import { crisisTip, reportOf, tallyKey, type CrisisReport } from './report';
 import { planAttack } from './preview';
 import { pressAnswer } from './pressAnswer';
 import type { TheatreOrder } from '@/engine/theatre/Theatre';
 import { placeOf, type StepPlace } from './stepPlace';
-import { cabinetOf, chairTitle, countOf, crisisFor, distance, heldChairs, middleOf, money, nameOf, placeName, purseOf, ready, refusal, secondsOf, whoHolds, foeWords, withThe, type Crisis, chairOf } from './view';
+import { cabinetOf, chairTitle, countOf, crisisFor, distance, heldChairs, hunted, middleOf, money, nameOf, placeName, purseOf, ready, refusal, secondsOf, whoHolds, foeWords, withThe, type Crisis, chairOf } from './view';
 import { ASK_WORDS, aimWords } from './words';
 import { aimNow } from './aimNow';
 import { ATTACKS, HostWatch, StrikeWatch, type BestStrike, type Report } from './strikes';
@@ -88,6 +89,8 @@ export interface LineHud {
   foe?: number;
   bornMs: number;
 }
+/** A press on the map this near to the middle of a place means the place. */
+const MARK_TILES = 3;
 /** The troops under way are looked after twice a second. */
 const MARCH_LOOK_TICKS = 10;
 
@@ -133,6 +136,8 @@ export interface CrisisHud {
   /** People in the cabinet; one of them may have several chairs. */
   people: number;
   panel: Panel | null;
+  /** The place the open talk board marks, and which marks say nothing there. */
+  mark: { name: string; off: readonly MapMark[] } | null;
   /** For eight seconds after taking a chair. */
   job: string | null;
   lines: LineHud[];
@@ -332,6 +337,11 @@ export class CrisisDesk {
         this.setPanel(act.panel);
         this.disarm();
         return true;
+      case 'ask':
+        this.disarm();
+        this.asking = { chair: act.chair, ask: act.ask };
+        this.panel = 'ask';
+        return true;
       case 'place':
         this.disarm();
         this.host.place(act.typeId);
@@ -452,6 +462,8 @@ export class CrisisDesk {
     if (this.tapped) this.aimAt(this.tapped, true);
   }
 
+  /** Whose places are listed while the panel 'ask' is open. */
+  private asking: Asking | null = null;
   setPanel(kind: PanelKind | null): void {
     this.covered = null;
     this.panel = this.panel === kind ? null : kind;
@@ -473,6 +485,7 @@ export class CrisisDesk {
   private stepAt: { place: StepPlace | null; chair: number } | null = null;
   /** The ring of the lit step. It makes way for the row under the pointer and for a card that waits for its own place. */
   get nextPlace(): StepPlace | null {
+    if (this.marked) return { at: this.marked.at, name: this.marked.name, from: [] };
     return this.armed || this.litPlace || this.stepAt?.chair !== this.chair ? null : this.stepAt.place;
   }
   /** A press on a row: with a weapon armed it is the target, else the view goes there. */
@@ -508,10 +521,34 @@ export class CrisisDesk {
     this.shown = null;
     this.jobUntil = this.host.sim.state.tick + JOB_TICKS;
     // The cabinet and the will are those of the whole side.
-    this.panel = panel && chair ? (panel === 'cabinet' || panel === 'will' ? panel : FIRST_PANEL[chair]) : null;
+    this.panel = panel && chair ? (panel === 'cabinet' || panel === 'ask' || panel === 'will' ? panel : FIRST_PANEL[chair]) : null;
   }
 
   // --- talk ------------------------------------------------------------------------------------
+
+  /** The place the words and marks of the open talk board go to. */
+  private marked: Marked | null = null;
+  /**
+   * Chooses that place: the one with a name that is nearest to where he points. `far`: how far a place on the screen is from there, more where it
+   * is not seen beside the board. With `only` ground that is further from every name keeps its own place.
+   */
+  mark(at: TilePos | null, far: (p: TilePos) => number = () => 0, only = Infinity): TilePos | null {
+    const c = at && this.now();
+    if (!at || !c) return (this.marked = null);
+    let best: { m: Marked; d: number } | null = null;
+    for (const m of markable(c)) {
+      const d = far(m.at);
+      // Whoever presses on a building means the building, however large it looks.
+      if ((d <= only || distance(m.at, at) <= MARK_TILES) && (!best || d < best.d)) best = { m, d };
+    }
+    this.marked = best?.m ?? plainMark(c, at);
+    return this.marked.at;
+  }
+  /** Why that mark says nothing at the marked place, or null. */
+  markRefusal(mark: MapMark): string | null {
+    return this.marked && markNo(mark, this.marked);
+  }
+
 
   /** The request a mark or a phrase stands for, sent to the chair it fits. Bots act on it, people see it on a card; to what is no request a bot says how it stands. */
   askFor(what: MapMark | QuickId, at: TilePos): void {
@@ -523,7 +560,8 @@ export class CrisisDesk {
     if (!means || !c) return;
     const others = means.of.filter((o) => (this.roles & o) === 0);
     const no = (o: number) => c.sim.askRefusal(c.seatId, { chair: o, ask: means.ask });
-    const chair = others.find((o) => no(o) === null);
+    // Whoever can do something about it now goes before whoever could only say no.
+    const chair = others.find((o) => no(o) === null && (means.ask === 'money' || askNo(c, o, means.ask, at) === null)) ?? others.find((o) => no(o) === null);
     // What cannot be asked now is answered with the reason.
     if (!chair && others.length && chairOf(c.view, others[0])?.bot) this.replies.push({ chair: others[0], text: `${no(others[0])}.`, tick: c.view.tick + REPLY_TICKS });
     if (chair && this.host.issue({ type: 'ASK_CHAIR', chair, ask: means.ask, target: at })) this.asksOut.sent(c, { chair, ask: means.ask, target: at });
@@ -798,7 +836,7 @@ export class CrisisDesk {
   /** The order of the open list, kept while it is open: a row never moves away under the pointer. */
   private rows: { key: string; ids: string[] } = { key: '', ids: [] };
   private inOrder(p: Panel): Panel {
-    const key = `${p.kind}/${this.chair}/${this.armed?.id ?? ''}`;
+    const key = `${p.kind}/${this.chair}/${this.armed?.id ?? ''}/${this.asking?.chair}/${this.asking?.ask}`;
     const known = this.rows.key === key ? this.rows.ids.filter((id) => p.rows.some((r) => r.id === id)) : [];
     const ids = [...known, ...p.rows.map((r) => r.id).filter((id) => !known.includes(id))];
     this.rows = { key, ids };
@@ -815,7 +853,7 @@ export class CrisisDesk {
     const { aim, foeAim } = view;
     const words = aim && aimWords(view.def.sides[c.side], aim.id);
     if (!this.panel) this.rows = { key: '', ids: [] };
-    const panel = this.panel && this.inOrder(panelOf(c, this.panel, this.toll.worst));
+    const panel = this.panel && this.inOrder(panelOf(c, this.panel, this.toll.worst, this.asking));
     // A row that went from under the pointer never says that the pointer left it.
     if (!this.litPlace) this.lit = null;
     return {
@@ -846,7 +884,7 @@ export class CrisisDesk {
       asked: this.asks(view.requests).map((r) => {
           const from = c.sim.state.seats[r.fromSeat];
           const by = r.forChair ? whoHolds(view, r.forChair) : (from?.name ?? 'Somebody');
-          return { id: r.id, chair: r.chair, text: `${by} ${ASK_WORDS[r.ask].ask}${r.ask === 'money' ? '' : ` ${placeName(c, r.target)}`}`, at: r.ask === 'money' ? null : r.target };
+          return { id: r.id, chair: r.chair, text: `${by} ${ASK_WORDS[r.ask].ask}${r.ask === 'money' ? '' : ` ${hunted(c, r.target) ?? placeName(c, r.target)}`}`, at: r.ask === 'money' ? null : r.target };
         }),
       people: cabinetOf(view).people,
       seals: CHAIR_ORDER.map((chair) => {
@@ -855,6 +893,7 @@ export class CrisisDesk {
         return { chair, title: chairTitle(chair), who: you ? 'You' : q && !q.bot ? q.name : 'Bot', bot: !you && (!q || q.bot), you, asked: view.requests.some((r) => r.chair === chair) };
       }),
       panel,
+      mark: this.marked && { name: withThe(this.marked.name), off: MAP_MARKS.filter((m) => this.markRefusal(m) !== null) },
       job: view.tick < this.jobUntil && chairIndex(this.chair) >= 0 ? CHAIR_LINES[this.chair].first : null,
       lines: this.lines.slice(-12),
       nowMs: now,

@@ -20,6 +20,7 @@ import {
   OPS_AT_ONCE,
   PEACE,
   type AimId,
+  type AskId,
   type FlightKind,
   type OpId,
   type StateAct,
@@ -31,7 +32,7 @@ import { cabinetOf, countOf, distance, groundAt, isDown, launchers, middleOf, mo
 import { harmTo, harmWords, planAttack, planLines, raidOdds, raidWay, type AttackPlan } from './preview';
 import { aimNow, clock } from './aimNow';
 
-export type PanelKind = 'states' | 'money' | 'bases' | 'units' | 'lanes' | 'targets' | 'stores' | 'raids' | 'aims' | 'peace' | 'cabinet' | 'will';
+export type PanelKind = 'states' | 'money' | 'bases' | 'units' | 'lanes' | 'targets' | 'stores' | 'raids' | 'aims' | 'peace' | 'cabinet' | 'ask' | 'will';
 
 /** What a press leads to. Commands go through the one way every order takes (GameController.issue). */
 export type Act =
@@ -39,6 +40,8 @@ export type Act =
   | { do: 'arm'; card: string; at?: TilePos }
   | { do: 'place'; typeId: StructureTypeId }
   | { do: 'panel'; panel: PanelKind }
+  /** The places another chair can be asked about. */
+  | { do: 'ask'; chair: number; ask: AskId }
   | { do: 'look'; at: TilePos; ids?: number[] }
   | { do: 'mute'; name: string; seatId: string }
   | { do: 'remove'; name: string; seatId: string }

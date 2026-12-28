@@ -88,8 +88,11 @@ export default function SidePanel({ panel, desk, touch, twoColumns = false, onCh
             run={run}
             onLight={(on) => desk.light(on ? row : null)}
             onPress={
-              row.at
-                ? () => desk.pressRow(row.at, row.ids, touch) : null
+              row.open
+                ? () => void desk.run(row.open!)
+                : row.at
+                  ? () => desk.pressRow(row.at, row.ids, touch)
+                  : null
             }
           />
         ))}

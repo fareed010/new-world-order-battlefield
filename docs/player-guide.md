@@ -383,7 +383,7 @@ in their sea lane lower it. When it falls 15 below what a base needs, they close
 side falls out with it: the first President to answer has it. Two of your units in a host's country make it feel safe.
 
 **With people.** Up to eight on a side. You can join a war that runs until minute 14. Bots answer when you ask a chair for something (**B**, a phrase
-or a mark on the map). "Let us talk peace", "Save interceptors" and "Wait for me" are answered with how things stand: a bot signs no truce for you. Whoever loses the connection is replaced by bots after a few seconds and gets the chairs back on return; so is a page too slow to keep pace. Press a name in the talk, or open the
+or a mark on the map). Each button of the Cabinet names the best place for it now ("Strike Shiraz"); press the name of the chair for other places and other requests. The talk board (**I**) says which place its words and marks go to, with a gold ring on the map: click or tap another one. "Let us talk peace", "Save interceptors" and "Wait for me" are answered with how things stand: a bot signs no truce for you. Whoever loses the connection is replaced by bots after a few seconds and gets the chairs back on return; so is a page too slow to keep pace. Press a name in the talk, or open the
 Cabinet, to **Mute** somebody: lines, marks and requests are gone. **Remove** asks the others to vote a person out;
 in a private room the host decides that alone for his own side.
 
@@ -561,7 +561,7 @@ On a phone tap a card, tap the place to see what it would mean, and tap again to
 |---|---|
 | 1-6 | Your cards: press one, then the place |
 | Z | Do the next step that is lit |
-| I | Talk to your side: 1-8 say a phrase, a mark goes under the pointer |
+| I | Talk to your side: 1-8 say a phrase, a mark goes to the named place with the gold ring |
 | B | Cabinet: ask a chair, or take one from a bot |
 | U | Neighbours (with a loaded transport: unload) |
 | 7-9 | Select group (twice: centre) |

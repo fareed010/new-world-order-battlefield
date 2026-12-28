@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { relayStore } from '@/lib/relayClient';
 import { toggleMuted } from '@/lib/muted';
 import { CHAIR_SHORT } from '@/lib/crisis';
@@ -101,10 +101,15 @@ export default function CrisisTalk({ crisis, desk, online, more, brief, roomy = 
 }
 
 /** Eight phrases and five marks: a word to the own side without typing. Bots act on a mark, people see and hear it. */
-export function TalkBoard({ ctrl, touch, onWrite }: { ctrl: GameController; touch: boolean; onWrite?: () => void }) {
+export function TalkBoard({ ctrl, mark, touch, onWrite }: { ctrl: GameController; /** The place they go to. */ mark: CrisisHud['mark']; touch: boolean; onWrite?: () => void }) {
+  // Only now is it known what the board covers.
+  useEffect(() => {
+    ctrl.markTalk();
+    ctrl.refreshHud();
+  }, [ctrl]);
   const tall = touch ? 'h-12 short:h-11' : 'h-10';
   return (
-    <div role="dialog" aria-label="Talk to your side" className={`${POPOVER} flex w-full max-w-[520px] flex-col gap-2 p-2.5 short:max-w-none short:gap-1 short:p-1.5`}>
+    <div role="dialog" aria-label="Talk to your side" data-keep className={`${POPOVER} flex w-full max-w-[520px] flex-col gap-2 p-2.5 short:max-w-none short:gap-1 short:p-1.5`}>
       <div className="flex items-center gap-2">
         <h2 className="hud-label min-w-0 flex-1 text-[20px]">To your side</h2>
         {onWrite && <HudButton icon="chat" label="Write" k="Enter" className={touch ? 'h-11' : 'h-8'} onClick={onWrite} />}
@@ -118,10 +123,15 @@ export function TalkBoard({ ctrl, touch, onWrite }: { ctrl: GameController; touc
           </button>
         ))}
       </div>
-      <HudFact className="short:hidden">Mark the place {touch ? 'in the middle of the view' : 'under the pointer'}</HudFact>
+      {mark && (
+        <p className="flex min-w-0 items-baseline gap-2">
+          <HudLabel tone="main" className="truncate text-[17px]">Mark {mark.name}</HudLabel>
+          <HudFact className="shrink-0">or {touch ? 'tap' : 'click'} another place</HudFact>
+        </p>
+      )}
       <div className="grid grid-cols-5 gap-1 max-[479px]:grid-cols-3 short:grid-cols-5">
         {MAP_MARKS.map((m) => (
-          <HudButton key={m} label={MARK_TEXT[m]} tone={m === 'danger' ? 'danger' : m === 'attack' ? 'main' : 'plain'} className={`${tall} px-1`} onClick={() => ctrl.markMap(m)} />
+          <HudButton key={m} label={MARK_TEXT[m]} off={mark?.off.includes(m)} tone={m === 'danger' ? 'danger' : m === 'attack' && !mark?.off.includes(m) ? 'main' : 'plain'} className={`${tall} px-1`} onClick={() => ctrl.markMap(m)} />
         ))}
       </div>
     </div>

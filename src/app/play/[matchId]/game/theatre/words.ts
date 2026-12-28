@@ -29,15 +29,15 @@ export function aimWords(side: Pick<SideSpec, 'aimWords'>, aim: AimId): (typeof 
 export const aimWorthWords = (enemy: SideSpec): string => `takes ${Math.round(aimTakenOf(enemy) / 10)}% of their will and gives you ${Math.round(WILL.aimReached / 10)}%`;
 
 /** `yes`: a bot takes it on, "Understood: a strike on Shiraz air base." */
-export const ASK_WORDS: Readonly<Record<AskId, { ask: string; short: string; button: string; yes: string }>> = {
-  strike: { ask: 'asks for a strike on', short: 'Strike here', button: 'Ask for a strike', yes: 'a strike on' },
-  cover: { ask: 'asks for cover over', short: 'Cover this place', button: 'Ask for cover', yes: 'we cover' },
-  scout: { ask: 'wants eyes on', short: 'Look here', button: 'Ask for eyes', yes: 'we look at' },
-  land: { ask: 'asks for a landing at', short: 'Land here', button: 'Ask for a landing', yes: 'a landing at' },
-  hold: { ask: 'asks you to hold', short: 'Hold this place', button: 'Ask to hold', yes: 'we hold' },
-  raid: { ask: 'asks for a raid on', short: 'Raid this', button: 'Ask for a raid', yes: 'a raid on' },
-  money: { ask: 'asks for money', short: 'Money', button: 'Ask for money', yes: 'money for' },
-  court: { ask: 'asks you to win over', short: 'Win them over', button: 'Ask to win them over', yes: 'we talk to' },
+export const ASK_WORDS: Readonly<Record<AskId, { ask: string; short: string; button: string; /** Before the name of a place. */ verb: string; yes: string }>> = {
+  strike: { ask: 'asks for a strike on', short: 'Strike here', button: 'Ask for a strike', verb: 'Strike', yes: 'a strike on' },
+  cover: { ask: 'asks for cover over', short: 'Cover this place', button: 'Ask for cover', verb: 'Cover', yes: 'we cover' },
+  scout: { ask: 'wants eyes on', short: 'Look here', button: 'Ask for eyes', verb: 'Look at', yes: 'we look at' },
+  land: { ask: 'asks for a landing at', short: 'Land here', button: 'Ask for a landing', verb: 'Land at', yes: 'a landing at' },
+  hold: { ask: 'asks you to hold', short: 'Hold this place', button: 'Ask to hold', verb: 'Hold', yes: 'we hold' },
+  raid: { ask: 'asks for a raid on', short: 'Raid this', button: 'Ask for a raid', verb: 'Raid', yes: 'a raid on' },
+  money: { ask: 'asks for money', short: 'Money', button: 'Ask for money', verb: 'Ask', yes: 'money for' },
+  court: { ask: 'asks you to win over', short: 'Win them over', button: 'Ask to win them over', verb: 'Win over', yes: 'we talk to' },
 };
 
 /** Why a side lost will, for the bars and the results. */

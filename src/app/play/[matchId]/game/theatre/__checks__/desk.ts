@@ -622,16 +622,17 @@ for (const side of [0, 1] as const)
 {
   const t = table(0, CHAIR_AIR);
   t.run(200);
-  const ask = (phrase: 'cover' | 'help' | 'money', chair: number) => {
+  /** Without a chair: whoever of those it can be asked of could do it. */
+  const ask = (phrase: 'cover' | 'help' | 'money', chair?: number) => {
     const known = t.desk.hud()!.lines.at(-1)?.id ?? 0;
     t.desk.askFor(phrase, middleOf(t.crisis().own.find((e) => e.kind === 'structure')!));
     t.run(20);
-    return t.desk.hud()!.lines.find((l) => l.id > known && l.chair === chair)?.text ?? '';
+    return t.desk.hud()!.lines.find((l) => l.id > known && (chair === undefined ? /^Understood/.test(l.text) : l.chair === chair))?.text ?? '';
   };
   const treasury = (n: number) => (t.sim.nationOfSeat('me')!.credits = n);
   let late = 0;
   for (let i = 0; i < 12; i++) {
-    if (!/^Understood: /.test(ask(i % 2 ? 'cover' : 'help', i % 2 ? CHAIR_DEFENCE : CHAIR_GROUND))) late++;
+    if (!/^Understood: /.test(ask(i % 2 ? 'cover' : 'help'))) late++;
     t.run(40);
   }
   check(late === 0, `${late} of 12 requests were not answered within a second`);

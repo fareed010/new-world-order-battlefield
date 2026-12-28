@@ -1207,6 +1207,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const talkBoard = hud.crisis && hud.talkOpen ? (
     <TalkBoard
       ctrl={ctrl}
+      mark={hud.crisis.mark}
       touch={touch}
       onWrite={
         commsOn
@@ -1576,7 +1577,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           </div>
         )}
         {!narrow && talkBoard && !finished && (
-          <div className="absolute bottom-[230px] left-1/2 z-20 w-[min(520px,60vw)] -translate-x-1/2" style={{ zoom: scale }}>
+          <div className={`absolute bottom-[230px] z-20 w-[min(520px,46vw)] ${ctrl.talkOnRight ? 'right-3' : 'left-3'}`} style={{ zoom: scale }}>
             {talkBoard}
           </div>
         )}

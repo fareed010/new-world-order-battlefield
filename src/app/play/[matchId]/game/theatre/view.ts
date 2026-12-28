@@ -214,6 +214,12 @@ export function listName(c: Pick<Crisis, 'view' | 'sim' | 'side'>, e: Readonly<F
 export const foeWords = (c: Pick<Crisis, 'view' | 'sim' | 'side'>, e: Readonly<Foe>): string =>
   e.kind === 'structure' ? withThe(nameOf(c, e)) : isLauncher(e) ? `${launcherName(c, e).no ? `launcher${launcherName(c, e).no}` : 'the launcher'} ${nearWords(c, middleOf(e))}` : `their ${nameOf(c, e).toLowerCase()} ${nearWords(c, middleOf(e))}`;
 
+/** The ship or launcher a request goes for, "launcher 2 near Shiraz", or null where it means the place itself. */
+export function hunted(c: Pick<Crisis, 'view' | 'sim' | 'side' | 'foes'>, at: TilePos): string | null {
+  const foe = c.foes.find((e) => e.kind === 'unit' && distance(middleOf(e), at) === 0);
+  return foe ? foeWords(c, foe) : null;
+}
+
 /** Own ships and enemy ships in sight around a lane. */
 export const inLane = (e: Readonly<Entity>, l: LaneSpec) => distance(tileOf(e), l) <= l.radius;
 

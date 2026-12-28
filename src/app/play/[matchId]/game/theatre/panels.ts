@@ -8,7 +8,6 @@ import {
   CALL,
   AIM_COUNT_FROM_TICK,
   AIM_IDS,
-  ASK_CHAIRS,
   CHAIR_AIR,
   CHAIR_DEFENCE,
   CHAIR_FINANCE,
@@ -26,6 +25,7 @@ import {
   UPKEEP,
   priceOf as stockPrice,
   type AimId,
+  type AskId,
   type FirePolicy,
   type StockId,
 } from '@/config/theatre';
@@ -37,7 +37,8 @@ import { isMuted } from '@/lib/muted';
 import { TICK_RATE_HZ, type TilePos } from '@/shared/types';
 import { GRANT_WORDS, PEACE_FROM_TICK, armyFull, buildersOf, nextGrant, opsOf, teamsOut, type Act, type PanelKind } from './decks';
 import { targetsOf } from './nextStep';
-import { FLIGHT_WORDS, chairTitle, distance, groundAt, inLane, isDown, listName, middleOf, missing, money, nameOf, placeName, purseOf, refusal, secondsOf, share, sourcesFor, flightTicks, tileOf, withThe, type Crisis } from './view';
+import { FLIGHT_WORDS, chairTitle, distance, groundAt, inLane, isDown, listName, middleOf, hunted, missing, money, nameOf, nearWords, placeName, placeWords, purseOf, refusal, secondsOf, share, sourcesFor, flightTicks, tileOf, withThe, type Crisis } from './view';
+import { CHAIR_ASKS, askPlaces, bestAsk } from './askPlaces';
 import { ASK_WORDS, aimWords, aimWorthWords } from './words';
 import { causeWords, willSum } from './report';
 import { lossPlace, percentOf, wordsOf, type Loss } from './toll';
@@ -69,6 +70,8 @@ export interface Row {
   /** A press on the title goes there. */
   at?: TilePos;
   ids?: number[];
+  /** What a press on the title opens instead. */
+  open?: Act;
   acts?: RowAct[];
 }
 export interface Panel {
@@ -475,6 +478,33 @@ const others = (c: Crisis): Row[] =>
 const muteAct = (name: string, seatId: string): RowAct => ({ id: 'mute', label: isMuted(name, seatId) ? 'Unmute' : 'Mute', act: { do: 'mute', name, seatId } });
 const removeAct = (name: string, seatId: string): RowAct => ({ id: 'remove', label: 'Remove', act: { do: 'remove', name, seatId } });
 
+const askFor = (chair: number, ask: AskId, at: TilePos, name?: string): Act => cmd({ type: 'ASK_CHAIR', chair, ask, target: { x: at.x, y: at.y } }, `Asked ${CHAIR_SHORT[chair]}${name ? `: ${ASK_WORDS[ask].verb.toLowerCase()} ${withThe(name)}` : ''}`);
+
+/** The places one chair can be asked about, the best first: its button is lit. */
+function asking(c: Crisis, { chair, ask }: Asking): Panel {
+  const places = askPlaces(c, chair, ask);
+  const open = c.view.requests.find((r) => r.chair === chair && r.ask === ask);
+  const others = CHAIR_ASKS[chair].filter((a) => a !== 'money');
+  return {
+    kind: 'ask',
+    title: `Ask ${CHAIR_SHORT[chair]}`,
+    note: places.length ? undefined : 'There is no place for it now',
+    rows: places.map((p, i): Row => {
+      const asked = open !== undefined && distance(open.target, p.at) === 0;
+      return {
+        id: `p${p.at.x}/${p.at.y}`,
+        title: p.name,
+        note: p.no ?? p.note,
+        tone: asked ? 'ok' : p.no ? 'dim' : i === 0 ? 'main' : undefined,
+        at: p.at,
+        figure: asked ? 'Asked' : undefined,
+        acts: asked ? [] : [{ id: 'ask', label: ASK_WORDS[ask].verb, tone: i === 0 && !p.no ? 'main' : undefined, off: p.no, act: askFor(chair, ask, p.at, p.name) }],
+      };
+    }),
+    choices: others.length > 1 ? [{ id: 'what', label: 'What for', options: others.map((a) => ({ id: a, label: ASK_WORDS[a].verb, on: a === ask, act: { do: 'ask', chair, ask: a } })) }] : [],
+  };
+}
+
 /** The eight chairs: who sits there, what is asked of them, and what one can do about it. */
 function cabinet(c: Crisis): Panel {
   const own = CHAIR_ORDER.filter((b) => holds(c, b)).length;
@@ -486,24 +516,23 @@ function cabinet(c: Crisis): Panel {
       const q = c.view.chairs.find((o) => o.chair === chair);
       const mine = holds(c, chair);
       const open = c.view.requests.find((r) => r.chair === chair);
-      const asks = (['strike', 'cover', 'scout', 'land', 'hold', 'raid', 'money', 'court'] as const).filter((a) => (ASK_CHAIRS[a] & chair) !== 0);
-      // One request that fits the chair best: the rest are marks on the map (the talk wheel).
-      const ask = chair === CHAIR_DEFENCE ? 'cover' : chair === CHAIR_PRESIDENT ? 'court' : asks[0];
-      const no = ask ? c.sim.askRefusal(c.seatId, { chair, ask }) : 'Nothing to ask';
+      const { ask, place } = bestAsk(c, chair);
+      const no = ask === 'money' ? c.sim.askRefusal(c.seatId, { chair, ask }) : (place?.no ?? (place ? null : 'There is no place for it now'));
       return {
         id: `c${chair}`,
         chair,
         title: chairTitle(chair),
-        note: open ? `${ASK_WORDS[open.ask].short}${open.ask === 'money' ? ` for ${CHAIR_SHORT[open.forChair] ?? ''}` : `: ${placeName(c, open.target)}`}` : mine ? CHAIR_LINES[chair].does : undefined,
+        note: open ? `${ASK_WORDS[open.ask].short}${open.ask === 'money' ? ` for ${CHAIR_SHORT[open.forChair] ?? ''}` : `: ${hunted(c, open.target) ?? placeWords(c, open.target).name ?? nearWords(c, open.target)}`}` : mine ? CHAIR_LINES[chair].does : ask === 'money' ? undefined : 'Or another place',
         // A bot's chair is known by the press that takes it.
         figure: mine ? 'You' : q?.bot ? undefined : (q?.name ?? 'Bot'),
         tone: mine ? 'main' : q && !q.bot ? 'ok' : 'dim',
+        ...(mine || ask === 'money' ? {} : { open: { do: 'ask', chair, ask } as const }),
         acts: mine
           ? own > 1
             ? [{ id: 'back', label: 'Give to a bot', act: cmd({ type: 'RELEASE_ROLE', role: chair }) }]
             : []
           : [
-              { id: 'ask', label: ask ? ASK_WORDS[ask].button : 'Ask', off: no, act: cmd({ type: 'ASK_CHAIR', chair, ask: ask ?? 'cover', target: { ...c.look } }, `Asked ${CHAIR_SHORT[chair]}`) },
+              { id: 'ask', label: place ? `${ASK_WORDS[ask].verb} ${place.short}` : ASK_WORDS[ask].button, off: no, act: askFor(chair, ask, place?.at ?? c.look, place?.name) },
               ...(q && !q.bot ? [muteAct(q.name, q.seatId), removeAct(q.name, q.seatId)] : []),
               ...(q?.bot ? [{ id: 'take', label: 'Take', tone: 'main' as const, act: cmd({ type: 'CLAIM_VACANT_ROLE', role: chair }) }] : []),
             ],
@@ -536,6 +565,11 @@ function will(c: Crisis, worst: readonly Loss[]): Panel {
   };
 }
 
-const PANELS: Readonly<Record<PanelKind, (c: Crisis, worst: readonly Loss[]) => Panel>> = { states, money: budget, bases, units, lanes, targets, stores, raids, aims, peace, cabinet, will };
+/** The chair and the request whose places are listed. */
+export interface Asking {
+  chair: number;
+  ask: AskId;
+}
+const PANELS: Readonly<Record<Exclude<PanelKind, 'ask'>, (c: Crisis, worst: readonly Loss[]) => Panel>> = { states, money: budget, bases, units, lanes, targets, stores, raids, aims, peace, cabinet, will };
 /** `worst`: the costliest losses, for the panel of the will. */
-export const panelOf = (c: Crisis, kind: PanelKind, worst: readonly Loss[] = []): Panel => PANELS[kind](c, worst);
+export const panelOf = (c: Crisis, kind: PanelKind, worst: readonly Loss[] = [], ask: Asking | null = null): Panel => (kind !== 'ask' ? PANELS[kind](c, worst) : ask ? asking(c, ask) : cabinet(c));

@@ -136,6 +136,7 @@ import { CrisisDesk, type Blow, type CrisisHud } from './theatre/desk';
 import { batterySpot } from './theatre/nextStep';
 import { reachLines } from './theatre/preview';
 import { drawStepMark } from './stepMark';
+import { TALK_TAP_PX, talkFar } from './talkMark';
 import { MarkPlate } from './markPlate';
 import { heldChairs, purseOf } from './theatre/view';
 import { WHEEL_PHRASES, pingName } from './theatre/words';
@@ -4711,9 +4712,10 @@ export class GameController {
 
   /** A click on the battlefield while a card of a chair is armed. */
   private aimCrisis(sx: number, sy: number, touch: boolean): boolean {
-    if (!this.crisis?.armedCard) return false;
+    if (!this.crisis || !(this.crisis.armedCard || this.talkOpen)) return false;
     const t = this.tileUnder(sx, sy);
-    if (this.inMap(t)) this.crisis.aimAt(t, touch, this.views.fingerTiles);
+    if (this.talkOpen) this.markTalk(t, TALK_TAP_PX);
+    else if (this.inMap(t)) this.crisis.aimAt(t, touch, this.views.fingerTiles);
     this.uiListener?.();
     return true;
   }
@@ -4762,15 +4764,23 @@ export class GameController {
   /** The talk wheel, and the place its marks go to: under the pointer when it opened. */
   private talkOpen = false;
   private talkAt: TilePos | null = null;
+  /** The board stands on the other half of a wide screen than the place it opened for. */
+  talkOnRight = false;
   setTalk(open: boolean): void {
     if (open === this.talkOpen || (open && this.finishTick !== null)) return;
     this.talkOpen = open;
     if (open && this.crisis?.openPanel) this.crisis.setPanel(null);
     if (open) {
       const t = this.mouse.inside && !this.mouse.overHud && !this.touchInput ? this.tileUnder(this.mouse.x, this.mouse.y) : null;
-      this.talkAt = t && this.inMap(t) ? t : this.viewTile();
-    }
+      this.markTalk(t && this.inMap(t) ? t : this.viewTile());
+      this.talkOnRight = gridToScreen(this.cam, this.talkAt!.x, this.talkAt!.y).x < this.cam.viewW / 2;
+    } else this.crisis?.mark(null);
     this.uiListener?.();
+  }
+
+  /** What the open board marks: the nearest place with a name that is seen beside it; after a press on the map only one that was meant. */
+  markTalk(at: TilePos = this.talkAt ?? this.viewTile(), only = Infinity): void {
+    this.talkAt = this.crisis?.mark(at, talkFar(this.cam, at), only) ?? at;
   }
 
   /** A ready phrase to the own side: people read it, bots act on it. */
@@ -4786,6 +4796,8 @@ export class GameController {
   /** A mark with a meaning for the own side. */
   markMap(mark: MapMark): void {
     const at = this.talkAt ?? this.viewTile();
+    const no = this.crisis?.markRefusal(mark);
+    if (no) return this.explainUnavailable(no);
     this.setTalk(false);
     if (this.offline) this.goalPing = { type: 'MAP_PING', ...at, name: 'You', fromId: this.localSeatId, person: this.localSeatId, channel: 'nation', mark, serverTime: 0, receivedAt: performance.now() };
     else getRelay().sendMapPing(at.x, at.y, 'nation', mark);

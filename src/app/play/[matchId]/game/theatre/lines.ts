@@ -6,7 +6,7 @@ import { CALL, CHAIR_FINANCE, CHAIR_TITLES, FLIGHTS, INFLUENCE, MONEY_ASK_CREDIT
 import type { TheatreNews } from '@/engine/theatre/news';
 import { AIM_WORDS, ASK_WORDS, aimWords } from './words';
 import { CHAIR_SHORT } from '@/lib/crisis';
-import { chairOf, countOf, distance, foeWords, groundAt, middleOf, money, nearWords, placeWords, withThe, type Crisis, type Foe, type PlaceWords } from './view';
+import { chairOf, countOf, distance, foeWords, groundAt, hunted, middleOf, money, nearWords, placeWords, withThe, type Crisis, type Foe, type PlaceWords } from './view';
 
 /** What a sentence may be made of. */
 interface Told extends PlaceWords {
@@ -150,7 +150,7 @@ export function lineOf(c: Crisis, n: TheatreNews, sought: string | null = null):
   if (n.kind === 'chair_taken' && n.id !== c.seatId && holder) return { chair: 0, text: `${holder.name} took the chair of ${chairWord(n.chair)}.`, at: null };
   if (n.kind === 'chair_bot') return { chair: 0, text: `A bot took over ${chairWord(n.chair)}.`, at: null };
   if (!holder || !holder.bot) return null;
-  if (n.kind === 'request' && n.id && n.id in ASK_WORDS) return n.id === 'money' ? { chair: n.chair, text: moneyWords(c), at: null } : { chair: n.chair, text: `Understood: ${ASK_WORDS[n.id as AskId].yes} ${named(placeWords(c, at ?? c.look))}.`, at };
+  if (n.kind === 'request' && n.id && n.id in ASK_WORDS) return n.id === 'money' ? { chair: n.chair, text: moneyWords(c), at: null } : { chair: n.chair, text: `Understood: ${ASK_WORDS[n.id as AskId].yes} ${(at && hunted(c, at)) ?? named(placeWords(c, at ?? c.look))}.`, at };
   const text = sentenceOf(c, n, sought);
   if (text === null) return null;
   const foe = n.kind === 'op_done' && n.id === 'confirm' && at ? foundAt(c, at)?.id : undefined;
