@@ -111,7 +111,7 @@ import { RELATION_COLORS, RELATION_MARKS, leavingSecondsLeft, relationOf, rightC
 import { VETERANCY_RANKS, describeRank } from '@/config/veterancy';
 import { HARVESTER_IDLE_TICKS, MatchAudio, alertPluralText, type AlertTone, type MatchAlert } from './matchAudio';
 import { followFocus } from './armyMarch';
-import { armyMix, type ArmyMix } from './armyAdvice';
+import { armyMix, marches, type ArmyMix } from './armyAdvice';
 import { SideParty, partyFor, sideAim, type SideAim } from './sideAim';
 import { attackPower, type AttackPower } from './attackPower';
 import { leadUnitOf, type LeadUnit } from '@/config/leadUnits';
@@ -6313,7 +6313,7 @@ export class GameController {
     const defs = me?.techTree.units ?? {};
     const lead = leadUnitOf(me?.countryId)?.unitId;
     const queued = this.sim.state.entities.flatMap((e) => (e.kind === 'structure' && e.hp > 0 && e.ownerId === this.localNationId ? e.productionQueue : []));
-    return armyMix([...army.map((e) => e.typeId), ...queued].flatMap((id) => (defs[id]?.weapon?.targets.includes('ground') ? [{ cost: defs[id].cost, warhead: actsLike(defs[id].weapon), infantry: defs[id].category === 'infantry', lead: id === lead }] : [])));
+    return armyMix([...army.map((e) => e.typeId), ...queued].filter(marches).flatMap((id) => (defs[id]?.weapon?.targets.includes('ground') ? [{ cost: defs[id].cost, warhead: actsLike(defs[id].weapon), infantry: defs[id].category === 'infantry', lead: id === lead }] : [])));
   }
 
   private infantryCount(units: readonly Entity[]): number {

@@ -201,6 +201,22 @@ for (const lag of [0, 3, 5, 10]) {
 
 // ---- Rule 3: nothing is launched without an order ----
 {
+  // Nor does a drone turn on whoever shoots at a friend it passes.
+  const f = new Sky();
+  const { team, t } = f.scene();
+  const friend = f.still(f.a, 'engineer', 30, 32);
+  const shooter = f.still(f.b, 'rifleman', 30, 35);
+  const d = f.launch(team, t);
+  const aims = new Set<number | null>();
+  const how = f.end(d, () => {
+    aims.add(d.targetId);
+    shooter.cooldown = 0;
+    return [];
+  });
+  assert.ok(friend.lastHitTick > d.flight!.launchedTick, 'setup: nobody shot at the friend');
+  assert.deepEqual([how?.why, [...aims]], ['hit', [t.id]], 'rule 3: it turned on whoever shot at a friend');
+}
+{
   const f = new Sky();
   const { team, t } = f.scene();
   const other = f.still(f.b, 'rifleman', 24, 32);

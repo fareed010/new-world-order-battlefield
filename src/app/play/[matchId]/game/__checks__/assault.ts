@@ -43,6 +43,7 @@ const middle = (ns: readonly number[]) => [...ns].sort((a, b) => a - b)[ns.lengt
 for (const nation of PLAYABLE_COUNTRY_IDS) {
   const { air_guard: guard, light_tank: tank } = playedTree(nation).units;
   assert.equal(strengthOf(guard) > 0, guard.weapon!.targets.includes('ground'), `${guard.name} (${nation}) counts ${strengthOf(guard)} for an attack`);
+  assert.equal(strengthOf(DRONE_TEAM), 0, 'a Drone Team counts for an attack');
   assert(strengthOf(tank) > 0.5, `${tank.name} (${nation}) counts ${strengthOf(tank)}`);
 }
 

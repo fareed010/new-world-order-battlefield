@@ -5548,7 +5548,8 @@ export class Simulation {
     if (!this.isHostile(u.ownerId, src.ownerId)) return false;
     const def = this.getUnitDef(u);
     const w = def?.weapon;
-    if (!def || !w || w.sends) return false;
+    // A drone in the air keeps to what it was sent at.
+    if (!def || !w || w.sends || def.flight) return false;
     if (u.order === 'attack') {
       // SIM_VERSION 57: already answering this attacker, and it fired again: refresh the window so
       // the leash does not drop the chase halfway to an attacker that outranges its sight.

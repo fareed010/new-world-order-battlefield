@@ -277,9 +277,9 @@ export const ENEMY_ARMY_SEEN_SECONDS = 90;
 export function unitStrength(cost: number, infantry: boolean): number {
   return infantry ? cost / 1000 : cost / 500;
 }
-/** Soldiers with a cannon stand up to armour like a tank does, so they count in full. What only shoots at aircraft takes no base and holds none. */
+/** Soldiers with a cannon stand up to armour like a tank does, so they count in full. What only shoots at aircraft takes no base and holds none, and a Drone Team waits behind the lines. */
 export function strengthOf(def: Pick<UnitDefinition, 'cost' | 'category' | 'weapon'>): number {
-  if (def.weapon && !def.weapon.targets.includes('ground')) return 0;
+  if (def.weapon && (def.weapon.sends || !def.weapon.targets.includes('ground'))) return 0;
   return unitStrength(def.cost, def.category === 'infantry' && (!def.weapon || actsLike(def.weapon) !== 'cannon'));
 }
 
