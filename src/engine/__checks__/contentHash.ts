@@ -77,6 +77,7 @@ export function checkContentHash(): void {
     { ...base, baseStructures: { ...(base.baseStructures as object), extra: 1 } },
     { ...base, unitLimits: { ...(base.unitLimits as object), maxArmor: 81 } },
     { ...base, roleTables: { ...(base.roleTables as object), maxSeatsPerNation: 5 } },
+    { ...base, arsenal: { ...(base.arsenal as object), ARSENALS: { usa: { units: { heavy_tank: { cost: 1 } } } } } },
     { ...base, blocs: { ...(base.blocs as object), nonalignedPartners: [] } },
     { ...base, aiTables: { ...(base.aiTables as object), AI_BASE_RADIUS_TILES: 99 } },
     // Polish loop 43: left out of the hash, so builds differing in it shared a room and desynced.

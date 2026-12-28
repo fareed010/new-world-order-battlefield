@@ -3,7 +3,7 @@
  * - Every grant (PARTNER_GRANTS and DOMESTIC_GRANT) is in the same value class
  *   (PARTNER_GRANT_VALUE_CLASS): percentage changes only, each within the class's band.
  * - The null-partner tree is byte-identical to before partners existed (a fingerprint recorded from
- *   the pre-M2.9 getCountryTechTree), and getCountryTechTree(c) / (c, null) are the same tree.
+ *   the pre-M2.9 getCountryTechTree).
  * - The grant merges as a third passive, keyed by partner (cache key `${country}|${partner}`).
  * - The sim merges MatchConfig.players[].partnerId (unknown values = no grant) and never checks
  *   eligibility; absent and null partnerIds hash identically.
@@ -18,6 +18,7 @@ import {
   PARTNER_GRANTS,
   PARTNER_GRANT_VALUE_CLASS,
   applyPct,
+  OLD_MATCH_RULES,
   getCountryTechTree,
   getPartnerGrant,
   isPartnerId,
@@ -39,7 +40,7 @@ function eq(label: string, got: unknown, want: unknown): void {
 }
 
 /**
- * fnv1a32 of JSON.stringify(getCountryTechTree(c)) for every COUNTRY_IDS entry, joined by '\n',
+ * fnv1a32 of JSON.stringify(getCountryTechTree(c, null, OLD_MATCH_RULES)) for every COUNTRY_IDS entry, joined by '\n',
  * recorded from the tree code before partners existed (M2.9). Re-record only together with an
  * intentional change to the country or unit data (a new country, a stat change).
  */
@@ -111,20 +112,19 @@ function checkNullTree(): void {
   // the trees themselves are unchanged.
   // Countries added after the recording (Iran, M4.2) are left out, so the bytes still prove every
   // earlier country's tree is unchanged.
-  const all = COUNTRY_IDS.filter((c) => !ADDED_AFTER_RECORDING.has(c)).map((c) => JSON.stringify(getCountryTechTree(c), (k, v) => (k === 'playable' ? undefined : v))).join('\n');
+  const all = COUNTRY_IDS.filter((c) => !ADDED_AFTER_RECORDING.has(c)).map((c) => JSON.stringify(getCountryTechTree(c, null, OLD_MATCH_RULES), (k, v) => (k === 'playable' ? undefined : v))).join('\n');
   eq('null-partner trees fingerprint (pre-M2.9 bytes)', fnv1a32(all), PRE_PARTNER_TREES_FINGERPRINT);
   for (const c of COUNTRY_IDS) {
-    const t = getCountryTechTree(c);
-    if (getCountryTechTree(c, null) !== t) fail(`${c}: (c, null) is not the partner-less tree`);
+    const t = getCountryTechTree(c, null, OLD_MATCH_RULES);
     if ('partnerId' in t || 'partnerGrant' in t) fail(`${c}: a partner-less tree carries partner keys`);
   }
 }
 
 function checkMerge(): void {
-  const base = getCountryTechTree('usa');
+  const base = getCountryTechTree('usa', null, OLD_MATCH_RULES);
   // Germany: vehicle hp 108%, nothing else.
-  const de = getCountryTechTree('usa', 'germany');
-  if (de === base || getCountryTechTree('usa', 'germany') !== de) fail('trees are not cached per partner');
+  const de = getCountryTechTree('usa', 'germany', OLD_MATCH_RULES);
+  if (de === base || getCountryTechTree('usa', 'germany', OLD_MATCH_RULES) !== de) fail('trees are not cached per partner');
   eq('germany partnerId', [de.partnerId, de.partnerGrant?.name], ['germany', 'Engineering Partnership']);
   eq('germany economy', de.economy, base.economy);
   eq('germany unit ids', de.unitIds, base.unitIds);
@@ -142,7 +142,7 @@ function checkMerge(): void {
   eq('germany structures unchanged', de.structures, base.structures);
 
   // Domestic: structureCostPct 95 multiplies the country's; units unchanged.
-  const dom = getCountryTechTree('usa', DOMESTIC_PARTNER);
+  const dom = getCountryTechTree('usa', DOMESTIC_PARTNER, OLD_MATCH_RULES);
   eq('domestic economy', dom.economy, { ...base.economy, structureCostPct: applyPct(base.economy.structureCostPct, 95) });
   eq('domestic units', dom.units, base.units);
   let cheaper = 0;
@@ -153,18 +153,18 @@ function checkMerge(): void {
   if (cheaper === 0) fail('domestic grant made no structure cheaper');
 
   // Australia: harvest yield; Brazil: naval cost and speed; Japan: vehicle speed.
-  eq('australia yield', getCountryTechTree('china', 'australia').economy.harvestYieldPct,
-    applyPct(getCountryTechTree('china').economy.harvestYieldPct, 108));
-  const ru = getCountryTechTree('russia');
-  const br = getCountryTechTree('russia', 'brazil');
+  eq('australia yield', getCountryTechTree('china', 'australia', OLD_MATCH_RULES).economy.harvestYieldPct,
+    applyPct(getCountryTechTree('china', null, OLD_MATCH_RULES).economy.harvestYieldPct, 108));
+  const ru = getCountryTechTree('russia', null, OLD_MATCH_RULES);
+  const br = getCountryTechTree('russia', 'brazil', OLD_MATCH_RULES);
   for (const id of ru.unitIds) {
     const b = ru.units[id];
     if (b.category !== 'naval') continue;
     eq(`brazil ${id} cost`, br.units[id].cost, Math.max(0, applyPct(b.cost, 90)));
     eq(`brazil ${id} speed`, br.units[id].speed, Math.max(1, applyPct(b.speed, 110)));
   }
-  const jp = getCountryTechTree('united_kingdom', 'japan');
-  const uk = getCountryTechTree('united_kingdom');
+  const jp = getCountryTechTree('united_kingdom', 'japan', OLD_MATCH_RULES);
+  const uk = getCountryTechTree('united_kingdom', null, OLD_MATCH_RULES);
   for (const id of uk.unitIds) if (uk.units[id].category === 'vehicle') eq(`japan ${id} speed`, jp.units[id].speed, Math.max(1, applyPct(uk.units[id].speed, 108)));
 
   // Unknown partners are refused by the tree; isPartnerId is the gate.
@@ -172,7 +172,7 @@ function checkMerge(): void {
     if (isPartnerId(bad)) fail(`${bad} is not a partner`);
     let threw = false;
     try {
-      getCountryTechTree('usa', bad as PartnerId);
+      getCountryTechTree('usa', bad as PartnerId, OLD_MATCH_RULES);
     } catch {
       threw = true;
     }
@@ -215,12 +215,12 @@ function checkSim(): void {
   eq('absent / null / unknown partnerId hash identically', nulls.parts, absent.parts);
   for (const p of nulls.sim.state.players) {
     if (p.partnerId !== null) fail(`${p.id}: partnerId should be null`);
-    if (p.techTree !== getCountryTechTree(p.countryId)) fail(`${p.id}: not the partner-less tree`);
+    if (p.techTree !== getCountryTechTree(p.countryId, null, OLD_MATCH_RULES)) fail(`${p.id}: not the partner-less tree`);
   }
 
   // The sim merges any known partner, eligible or not (eligibility is the relay's job).
   const withPartners = new Simulation(config(['germany', DOMESTIC_PARTNER, 'australia']));
-  const got = withPartners.state.players.map((p) => [p.id, p.partnerId, p.techTree === getCountryTechTree(p.countryId, p.partnerId)]);
+  const got = withPartners.state.players.map((p) => [p.id, p.partnerId, p.techTree === getCountryTechTree(p.countryId, p.partnerId, OLD_MATCH_RULES)]);
   eq('sim partner trees', got, [
     ['n-usa', 'germany', true],
     ['n-russia', DOMESTIC_PARTNER, true],

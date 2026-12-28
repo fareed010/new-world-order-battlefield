@@ -22,6 +22,7 @@ import { BASE_STRUCTURES, MAP_TECH_BUILDINGS } from '@/config/structures';
 import { SUPPORT_POWERS } from '@/config/supportPowers';
 import { VETERANCY_RANKS } from '@/config/veterancy';
 import { ABILITIES, DRIVEN_BONUS } from '@/config/driving';
+import * as ARSENAL_CONFIG from '@/config/arsenal';
 import * as BIG_FIGHT_CONFIG from '@/config/bigFights';
 import * as FINAL_CONFIG from '@/config/finalRules';
 import * as MAP_EVENT_CONFIG from '@/config/mapEvents';
@@ -66,6 +67,8 @@ export interface ContentTables {
   bigFights: unknown;
   /** What MatchConfig.finalRules does (src/config/finalRules.ts). */
   finalRules: unknown;
+  /** What MatchConfig.nativeArms gives each nation: every export of src/config/arsenal. */
+  arsenal: unknown;
   /** World Crisis (src/config/theatre): every export but tile data. */
   theatre: unknown;
   /** Country map data, one digest per map (src/config/maps/catalog.ts MAP_CONTENT_DIGESTS). */
@@ -106,6 +109,7 @@ export function currentContentTables(): ContentTables {
     longGuns: LONG_GUNS,
     bigFights: { ...BIG_FIGHT_CONFIG },
     finalRules: { ...FINAL_CONFIG },
+    arsenal: { ...ARSENAL_CONFIG },
     theatre: { ...THEATRE_CONFIG, commands: CABINET_ROLES.commands },
     mapDigests: MAP_CONTENT_DIGESTS,
     engineConstants: { ...ENGINE_CONSTANTS },

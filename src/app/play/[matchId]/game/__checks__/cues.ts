@@ -5,7 +5,7 @@
 import { settle, sources } from '@/app/audio/__checks__/fakeContext';
 import { getAudio } from '@/app/audio/engine';
 import { updateBus } from '@/app/audio/settings';
-import { COUNTRY_IDS, getCountryTechTree } from '@/config/countries';
+import { COUNTRY_IDS, OLD_MATCH_RULES, getCountryTechTree } from '@/config/countries';
 import { Simulation, Visibility } from '@/engine';
 import type { MatchConfig } from '@/shared/types';
 import { MatchAudio } from '../matchAudio';
@@ -74,7 +74,7 @@ async function main() {
   {
     const FITS = { small_arms: /rifle|_mg|heli_gun/, ap_rocket: /rocket/, cannon: /gun|cannon|_mg|artillery|rifle/, he_shell: /naval_gun|artillery/ } as const;
     for (const country of COUNTRY_IDS)
-      for (const def of Object.values(getCountryTechTree(country).units)) {
+      for (const def of Object.values(getCountryTechTree(country, null, OLD_MATCH_RULES).units)) {
         if (!def.weapon) continue;
         let heard = '';
         const ears = new MatchAudio({ getUnitDef: () => def, config: {} } as unknown as Simulation, 'n-a', 'n-a', () => ({ x: 0, y: 0, viewW: 1, viewH: 1 })) as unknown as { playAt(id: string): void; weapon(e: unknown): void };

@@ -87,6 +87,7 @@ function skirmish(params: Dev3DParams): Match {
     lastingOre: true,
     bigFights: true,
     finalRules: true,
+    ...(params.arms ? { nativeArms: true } : {}),
   });
   return { sim, localId: HUMAN_PLAYER_ID, host: new SkirmishHost(sim, HUMAN_PLAYER_ID, [{ playerId: HUMAN_PLAYER_ID, difficulty }, ...bots]) };
 }

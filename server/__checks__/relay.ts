@@ -35,7 +35,7 @@ import { Simulation } from '../../src/engine/Simulation';
 import { LockstepLoop, type LockstepTransport } from '../../src/engine/LockstepLoop';
 import { LocalAIDriver } from '../../src/engine/ai/LocalAIDriver';
 import { isDeepStrictEqual } from 'node:util';
-import { COUNTRY_IDS, PLAYABLE_COUNTRY_IDS, getCountryTechTree, isCountryId, isPlayableCountryId, type CountryTechTree } from '../../src/config/countries';
+import { COUNTRY_IDS, PLAYABLE_COUNTRY_IDS, isCountryId, isPlayableCountryId, playedTree, type CountryTechTree } from '../../src/config/countries';
 import { AIRLIFT } from '../../src/config/supportPowers';
 import { BLOCS, NONALIGNED_PARTNERS, blocOf } from '../../src/config/blocs';
 import { BASE_STRUCTURES } from '../../src/config/structures';
@@ -3504,7 +3504,7 @@ test("M2.9: partnerMode setting: default 'off' (no partnerIds at start, today's 
   const config = readyAll([a, b]);
   assert(config.players.every((p) => !('partnerId' in p)), "'off': the start config carries no partnerId");
   const sim = new Simulation(config);
-  assert(sim.state.players.every((p) => p.partnerId === null && grownFrom(p.techTree, getCountryTechTree(p.countryId, null, true, true, true, true))), "'off': partner-less trees");
+  assert(sim.state.players.every((p) => p.partnerId === null && grownFrom(p.techTree, playedTree(p.countryId))), "'off': partner-less trees");
 });
 
 test('M2.9: SELECT_PARTNER: PARTNER_INELIGIBLE (off, other bloc, no grant, unknown), President only, bad input', 3, (relay) => {
@@ -3593,7 +3593,7 @@ test('M2.9: start: picks and the domestic default become partnerIds; the sim mer
   );
   const sim = new Simulation(config);
   eq(
-    sim.state.players.map((p) => [p.countryId, p.partnerId, grownFrom(p.techTree, getCountryTechTree(p.countryId, p.partnerId, true, true, true, true))]),
+    sim.state.players.map((p) => [p.countryId, p.partnerId, grownFrom(p.techTree, playedTree(p.countryId, p.partnerId))]),
     [
       ['usa', 'australia', true],
       ['russia', 'domestic', true],

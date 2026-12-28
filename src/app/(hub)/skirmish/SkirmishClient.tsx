@@ -3,7 +3,7 @@
 import { use, useEffect, useRef, useState, type ReactNode } from 'react';
 import { browser } from 'react-dom';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { describePassive, getCountry, getCountryTechTree, isCountryId } from '@/config/countries';
+import { describePassive, getCountry, isCountryId, playedTree } from '@/config/countries';
 import type { CountryId } from '@/shared/types';
 import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
 import { MAP_CATALOG, WORLD_MAP_ID, getMapCatalogEntry, type MapId } from '@/config/maps/catalog';
@@ -495,7 +495,7 @@ export default function SkirmishClient() {
 function NationSummary({ countryId }: { countryId: CountryId }) {
   if (!isCountryId(countryId)) return null;
   const country = getCountry(countryId);
-  const tree = getCountryTechTree(countryId);
+  const tree = playedTree(countryId);
   const exclusives = tree.unitIds.map((u) => tree.units[u]).filter((u) => u.exclusive);
   return (
     <div className="grid gap-x-4 gap-y-1 text-[13px] leading-snug text-[var(--text-muted)] sm:grid-cols-2">

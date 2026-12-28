@@ -510,7 +510,7 @@ export const DOMESTIC_PARTNER = 'domestic';
 /**
  * A nation's partner (design (e), backlog M2.9): a country with a partner grant (PARTNER_GRANTS in
  * src/config/countries.ts) or DOMESTIC_PARTNER. Its grant is merged into the nation's tech tree as a
- * third passive (getCountryTechTree(countryId, partnerId)).
+ * third passive (getCountryTechTree).
  */
 export type PartnerId = CountryId | typeof DOMESTIC_PARTNER;
 /**
@@ -1141,6 +1141,8 @@ export interface MatchConfig {
    * and AI levels follow FINAL_AI_DIFFICULTIES. Absent = no, as in every match before SIM_VERSION 96.
    */
   finalRules?: boolean;
+  /** Every nation builds its own weapons (ARSENALS in src/config/arsenal). Absent = the common ones, as in every match before; no match has it yet. */
+  nativeArms?: boolean;
   /**
    * World Crisis in this theatre (docs/theatre-design.md); such a config comes from matchConfigFor (src/config/theatre/match.ts).
    * Absent = none of its rules apply, as in every match before SIM_VERSION 101.

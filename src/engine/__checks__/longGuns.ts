@@ -10,7 +10,7 @@
  * Fair duels with longer guns: duels.ts (part longGunDuels).
  */
 
-import { LONG_GUNS, PLAYABLE_COUNTRY_IDS, getCountryTechTree } from '@/config/countries';
+import { LONG_GUNS, OLD_MATCH_RULES, PLAYABLE_COUNTRY_IDS, getCountryTechTree } from '@/config/countries';
 import { DRIVEN_BONUS, drivenWeapon } from '@/config/driving';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
 import type { Entity } from '../types';
@@ -26,7 +26,7 @@ const field = (longGuns = true) => new Field(undefined, longGuns ? { longGuns } 
 
 function checkTrees(): void {
   for (const id of PLAYABLE_COUNTRY_IDS) {
-    const [old, long] = [getCountryTechTree(id), getCountryTechTree(id, null, false, true)];
+    const [old, long] = [false, true].map((longGuns) => getCountryTechTree(id, null, { ...OLD_MATCH_RULES, longGuns }));
     for (const kind of ['units', 'structures'] as const) {
       for (const [type, def] of Object.entries(old[kind])) {
         const now = long[kind][type];

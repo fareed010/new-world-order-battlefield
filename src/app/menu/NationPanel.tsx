@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { AI_DIFFICULTY_LABEL } from '@/config/aiLabels';
-import { getCountry, getCountryTechTree, isPlayableCountryId } from '@/config/countries';
+import { getCountry, isPlayableCountryId, playedTree } from '@/config/countries';
 import { FACTS_SOURCES, HOME_NATION_ORDER, formatGdp, getCountryFacts } from '@/config/countryFacts';
 import { leadUnitOf } from '@/config/leadUnits';
 import { MAP_CLIMATE } from '@/config/maps/battlefields';
@@ -57,9 +57,9 @@ export function NationPanel({ launch, to }: Launch) {
   const won = campaignWins(useHistory());
   const c = getCountry(id);
   const f = getCountryFacts(id);
-  const unit = c.exclusiveUnits[0];
+  const { units, superweapon } = playedTree(id);
+  const unit = c.exclusiveUnits[0] && units[c.exclusiveUnits[0].id];
   const lead = leadUnitOf(id);
-  const superweapon = getCountryTechTree(id).superweapon;
   return (
     <Panel title="Nation" tabs={<Tabs open="nation" />} foot={<BigButton label="Play" note={`${c.name}, battlefield ${getMapCatalogEntry(battlefield).name}`} disabled={to !== null} onClick={() => launch(playVsAiUrl)} />}>
       <p id="nation-pick" className="sr-only">

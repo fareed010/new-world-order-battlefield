@@ -131,7 +131,9 @@ go into a file of their own in `src/config`. New matches carry all of them: `map
 `lastingOre`, `bigFights` (`bigFights.ts`) and `finalRules` (`finalRules.ts`: gunners who need time to find a driver's range, road speed,
 the long war; the nations' present bonuses, even starting places and AI levels depend on it too). World Crisis has `theatre` instead and builds its
 config in one place, `src/config/theatre/match.ts`. A new setting has to be switched on in `src/lib/skirmish.ts` and `server/relay.ts`, and
-in the scripts that build a config of their own: `balance.ts`, `fights.ts`, `standIn.ts` and `/dev3d`. Hash new state only when it is set.
+in the scripts that build a config of their own: `balance.ts`, `fights.ts`, `standIn.ts` and `/dev3d`. One that changes what a nation builds
+is also named in `TECH_RULES` (`countries.ts`) and switched on in `NEW_MATCH_RULES` there, which every menu shows. `nativeArms`
+(`src/config/arsenal`) is not switched on yet: `npm run balance -- --with=nativeArms`, `npm run standin -- --with=nativeArms`, `/dev3d?arms=1`. Hash new state only when it is set.
 
 **Golden baseline.** `src/engine/__checks__/golden.json` holds fixed-seed per-part hash sequences (3 seeds × 2
 configs, ticks 0..6000). `npm run test:determinism` asserts them on every run. Legacy free-for-all and skirmish

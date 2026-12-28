@@ -7,7 +7,7 @@
  */
 
 import { AI_LANDING_SEARCH_TILES, AI_NAVAL_MAPS, type AIDifficulty } from '@/config/ai';
-import { getCountryTechTree } from '@/config/countries';
+import { OLD_MATCH_RULES, getCountryTechTree } from '@/config/countries';
 import { TICK_RATE_HZ, compareCommands, type GameCommand, type MatchConfig } from '@/shared/types';
 import { AIController } from '../ai/AIController';
 import { Simulation } from '../Simulation';
@@ -90,7 +90,7 @@ export function checkNavies(): void {
   }
   for (const navies of [false, true]) {
     const { techTree } = new Match('jpn', 2, 'normal', navies).sim.getPlayer('n-0');
-    const old = getCountryTechTree('united_kingdom').units;
+    const old = getCountryTechTree('united_kingdom', null, OLD_MATCH_RULES).units;
     assert(JSON.stringify(techTree.units) === JSON.stringify(old) === !navies, `ships ${navies ? 'keep' : 'lose'} their old figures ${navies ? 'with' : 'without'} the setting`);
     assert(techTree.units.rifleman.cost === old.rifleman.cost, 'the war at sea changes a land unit');
   }

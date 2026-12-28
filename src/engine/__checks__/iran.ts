@@ -15,7 +15,7 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BIG_COUNTRIES, COUNTRIES, COUNTRY_IDS, EARLIER_COUNTRIES, PLAYABLE_COUNTRY_IDS, applyPct, getCountryTechTree, isPlayableCountryId } from '@/config/countries';
+import { BIG_COUNTRIES, COUNTRIES, COUNTRY_IDS, EARLIER_COUNTRIES, OLD_MATCH_RULES, PLAYABLE_COUNTRY_IDS, applyPct, getCountryTechTree, isPlayableCountryId } from '@/config/countries';
 import { COUNTRY_FACTS, formatGdp, getCountryFacts } from '@/config/countryFacts';
 import { blocOf, eligiblePartners } from '@/config/blocs';
 import { BASE_UNITS } from '@/config/units';
@@ -57,7 +57,7 @@ function checkSpec(): void {
   ]);
   eq('superweapon', [c.superweapon.id, c.superweapon.kind, c.superweapon.radiusTiles], ['plateau_dust_front', 'damage_over_time', 4]);
 
-  const tree = getCountryTechTree('iran');
+  const tree = getCountryTechTree('iran', null, OLD_MATCH_RULES);
   if (tree.units.artillery) fail('artillery must be replaced by zagros_battery');
   const z = tree.units.zagros_battery ?? fail('zagros_battery missing from the tree');
   eq('zagros replaces', z.replaces, 'artillery');
@@ -105,7 +105,7 @@ function checkTrees(): void {
         replaced.add(ex.replaces);
       }
     }
-    const tree = getCountryTechTree(id); // throws on any other inconsistency
+    const tree = getCountryTechTree(id, null, OLD_MATCH_RULES); // throws on any other inconsistency
     for (const r of replaced) if (tree.units[r]) fail(`${id}: replaced ${r} still in the tree`);
     if (new Set(tree.unitIds).size !== tree.unitIds.length) fail(`${id}: duplicate unit ids`);
   }

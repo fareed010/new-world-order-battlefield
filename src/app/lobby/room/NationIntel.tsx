@@ -1,15 +1,14 @@
 'use client';
 
-import { describePassive, getCountry, getCountryTechTree, type SuperweaponDefinition } from '@/config/countries';
+import { describePassive, getCountry, playedTree, type CountryTechTree, type SuperweaponDefinition } from '@/config/countries';
 import { getCountryFacts, FACTS_SOURCES, formatGdp } from '@/config/countryFacts';
 import { BASE_UNITS, SUBTILES_PER_TILE, isBaseUnitId } from '@/config/units';
 import { TICK_RATE_HZ, type CountryId } from '@/shared/types';
 import Stencil from '../ui/Stencil';
 import UnitSprite from '../ui/UnitSprite';
 
-function unitName(id: string, tree: ReturnType<typeof getCountryTechTree>): string {
-  if (isBaseUnitId(id)) return BASE_UNITS[id].name;
-  return tree.units[id]?.name ?? id;
+function unitName(id: string, tree: CountryTechTree): string {
+  return tree.units[id]?.name ?? (isBaseUnitId(id) ? BASE_UNITS[id].name : id);
 }
 
 /** Display-only: subtiles per tick -> tiles per second. */
@@ -32,7 +31,7 @@ function superweaponDetail(sw: SuperweaponDefinition): string {
 /** Passives, exclusive units, superweapon, support powers and real-world facts of one nation. */
 export default function NationIntel({ countryId }: { countryId: CountryId }) {
   const country = getCountry(countryId);
-  const tree = getCountryTechTree(countryId, null, true, true, true, true);
+  const tree = playedTree(countryId);
   const facts = getCountryFacts(countryId);
   const exclusives = tree.unitIds.map((u) => tree.units[u]).filter((u) => u.exclusive);
   return (

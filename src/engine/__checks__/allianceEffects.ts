@@ -16,7 +16,7 @@
  */
 
 import { SUPPORT_POWERS } from '@/config/supportPowers';
-import { COUNTRY_IDS, getCountryTechTree } from '@/config/countries';
+import { COUNTRY_IDS, OLD_MATCH_RULES, getCountryTechTree } from '@/config/countries';
 import type { DiplomacyMode, GameCommand, MatchConfig, TilePos } from '@/shared/types';
 import { Simulation } from '../Simulation';
 import { NEUTRAL_OWNER_ID } from '../constants';
@@ -198,7 +198,7 @@ function checkStrikesAndDot(): void {
   }
   // Superweapons, fired with USE_POWER for real: everything except allies, own units included.
   for (const kind of ['strike', 'damage_over_time'] as const) {
-    const country = COUNTRY_IDS.find((id) => getCountryTechTree(id).superweapon.kind === kind);
+    const country = COUNTRY_IDS.find((id) => getCountryTechTree(id, null, OLD_MATCH_RULES).superweapon.kind === kind);
     if (!country) fail(`no country has a ${kind} superweapon`);
     const sim = makeSim('blocs', [country, ...DEFAULT_COUNTRIES.slice(1)]);
     const p0 = nation(sim, 0);

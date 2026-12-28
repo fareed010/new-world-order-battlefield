@@ -4,6 +4,7 @@
  *   npm run standin                                       Recruit, Regular and Seasoned, all nations, four maps
  *   npm run standin -- --levels=medium --seeds=1,2,3 --maps=deu,usa --nations=iran --verbose
  *   npm run standin -- --without=finalRules               play without a setting, to see what it changes
+ *   npm run standin -- --with=nativeArms                  play with one that new matches do not have yet (TECH_RULES)
  *   npm run standin -- --campaign --seeds=1,2,3             the eight operations of the campaign, or --campaign=first-light,dry-wind;
  *                                                          against Recruit, or --levels=easy,medium,normal
  *   npm run standin -- --log                              with one battle: every order pressed, with its time
@@ -18,7 +19,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import type { AIDifficulty } from '@/config/ai';
 import { CAMPAIGN, CAMPAIGN_LEVELS, type CampaignOperation } from '@/config/campaign';
-import { PLAYABLE_COUNTRY_IDS } from '@/config/countries';
+import { PLAYABLE_COUNTRY_IDS, techRule, type TechRule } from '@/config/countries';
 import type { SkirmishBot } from '@/engine';
 import { campaignSetup } from '@/lib/campaign';
 import { createSkirmish } from '@/lib/skirmish';
@@ -45,6 +46,7 @@ interface Battle {
   /** An operation of the campaign instead of a duel; map and rivals are its own. */
   operation: string | null;
   without: string[];
+  added: TechRule[];
   log: boolean;
   /** The whole list of orders is open; else only what the line shows can be pressed. */
   list: boolean;
@@ -125,6 +127,7 @@ export async function playOrders(b: Battle): Promise<StandInResult> {
   const op = b.operation === null ? null : operationOf(b.operation);
   const { config, bots, playerId: me } = op ? campaignBattle(op, b) : duel(b);
   for (const key of b.without) Reflect.deleteProperty(config, key);
+  for (const key of b.added) config[key] = true;
   const ctrl = new GameController(config, me, bots);
   const inside = ctrl as unknown as { frame(now: number): void; phone: { matches: boolean }; placement: { typeId: string; suggest: { x: number; y: number } | null } | null; issue(c: unknown): boolean };
   inside.phone = { matches: false };
@@ -246,7 +249,7 @@ const list = (name: string, fallback: string) => flag(name, fallback).split(',')
 function schedule(): Battle[] {
   const out: Battle[] = [];
   const nations = list('nations', PLAYABLE_COUNTRY_IDS.join());
-  const common = { without: list('without', ''), log: process.argv.includes('--log'), list: process.argv.includes('--list') };
+  const common = { without: list('without', ''), added: list('with', '').map(techRule), log: process.argv.includes('--log'), list: process.argv.includes('--list') };
   if (process.argv.some((a) => a === '--campaign' || a.startsWith('--campaign='))) {
     const campaignLevels = CAMPAIGN_LEVELS.filter((l) => list('levels', CAMPAIGN_LEVELS[0]).includes(l));
     for (const id of list('campaign', CAMPAIGN.map((o) => o.id).join())) {

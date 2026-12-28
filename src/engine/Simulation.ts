@@ -58,6 +58,7 @@ import {
   PLAYABLE_COUNTRY_IDS,
   applyPct,
   getCountryTechTree,
+  techRulesOf,
   isCountryId,
   isPartnerId,
   type ResolvedStructure,
@@ -496,13 +497,14 @@ export class Simulation {
     const nations = sorted.filter((p, i) => p.id !== NEUTRAL_OWNER_ID && sorted.findIndex((o) => o.id === p.id) === i);
     const spawnOf = assignSpawns(map.spawns, nations);
     if (config.lastingOre === true) enrichHomeOre(map, nations.map((_, i) => map.spawns[spawnOf[i]]), HOME_ORE_REACH_TILES, config.finalRules === true ? HOME_ORE_FINAL : HOME_ORE_LASTING);
+    const rules = techRulesOf(config);
     sorted.forEach((p, index) => {
       if (this.playersById.has(p.id) || p.id === NEUTRAL_OWNER_ID) return; // duplicate / reserved id: ignore
       const countryId = isCountryId(p.countryId) ? p.countryId : PLAYABLE_COUNTRY_IDS[0]; // unknown id: the first playable country (M4.1)
       // Partner grant (backlog M2.9): any known partner value is merged; absent / null / unknown = none.
       const partnerId = isPartnerId(p.partnerId) ? p.partnerId : null;
       const side = crisis?.sides[index];
-      const tree = side ? theatreTechTree(countryId) : getCountryTechTree(countryId, partnerId, config.navies === true, config.longGuns === true, this.big, this.final);
+      const tree = side ? theatreTechTree(countryId) : getCountryTechTree(countryId, partnerId, rules);
       const techTree = config.airlift === true ? { ...tree, supportPowers: [...tree.supportPowers, AIRLIFT] } : tree;
       const spawn = side?.home ?? map.spawns[spawnOf[nations.indexOf(p)]];
       const player: PlayerState = {
