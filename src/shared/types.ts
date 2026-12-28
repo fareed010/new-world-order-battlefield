@@ -409,8 +409,9 @@ export const PARKED_HOLD_MS = 45_000;
  *     power with nothing to mend is not spent; a refinery sells without the price of its harvester while that lives;
  *     a building may close off one or two empty tiles; ATTACK needs a target that
  *     the nation sees, or a building that it has seen.
+ * 112: a unit goes for a target on the other element (a ship, for a tank) by the nearest tile it can fire from.
  */
-export const SIM_VERSION = 111;
+export const SIM_VERSION = 112;
 
 /** Simulation rate shared by server, engine and config (all *Ticks stats assume this). */
 export const TICK_RATE_HZ = 20;

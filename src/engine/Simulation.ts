@@ -4618,9 +4618,33 @@ export class Simulation {
         return false;
       }
       const r = range * S + HALF;
-      for (let k = 0; k < reached; k++) if (near(this.bfsQueue[k], t) <= r * r) return true;
+      for (let k = 0; k < reached; k++) if (near(this.bfsQueue[k], t) <= r * r) return staysNear(this.bfsQueue[k], t);
       return false;
     };
+  }
+
+  /**
+   * The tile a chase of t walks to: t's own, or for a target e cannot walk to (a ship, for a tank) the first one it can fire
+   * from. The way to t's own tile would end on the bank nearest to t, often out of range or round a headland. One that no longer
+   * serves is kept until the end of the path or the unit's next `slot`, so a chase does not search on every tick.
+   */
+  private chaseTile(e: Entity, t: Entity, w: Weapon, slot: boolean): number {
+    const W = this.st.width;
+    const c = this.centerOf(t);
+    const own = Math.floor(c.y / S) * W + Math.floor(c.x / S);
+    if (this.canWalkTo(e, t)) return own;
+    const comp = e.naval ? this.waterComp : this.groundComp;
+    const reach = w.rangeTiles * S + HALF;
+    const serves = (i: number): boolean => {
+      const x = (i % W) * S + HALF;
+      const y = Math.floor(i / W) * S + HALF;
+      const p = this.closestPoint(t, x, y);
+      return (p.x - x) ** 2 + (p.y - y) ** 2 <= reach * reach && this.clearShot(e, t, w, x, y);
+    };
+    if (e.pathGoal !== -1 && comp[e.pathGoal] === comp[this.tileOf(e)] && serves(e.pathGoal)) return e.pathGoal;
+    if (e.pathGoal !== -1 && !slot && (e.pathGoal === own || e.pathIndex < e.path.length)) return e.pathGoal;
+    const spot = this.walkDistances(this.tileOf(e), this.passFor(e), undefined, serves);
+    return spot === -1 ? own : spot;
   }
 
   /**
@@ -4851,9 +4875,9 @@ export class Simulation {
     }
     // Chase.
     const W = this.st.width;
-    const c = this.centerOf(t);
-    const tTile = Math.floor(c.y / S) * W + Math.floor(c.x / S);
     const exhausted = e.pathIndex >= e.path.length;
+    const slot = (this.st.tick + e.id) % CHASE_REPATH_TICKS === 0;
+    const tTile = this.chaseTile(e, t, w, slot);
     const sameGoal = tTile === e.pathGoal;
     if (exhausted && sameGoal) {
       // Walked to the end of a path to the target's tile and still out of range: the target is
@@ -4865,7 +4889,7 @@ export class Simulation {
         drop();
         return;
       }
-      if ((this.st.tick + e.id) % CHASE_REPATH_TICKS === 0 && this.takePathSearch()) this.setPath(e, { x: tTile % W, y: Math.floor(tTile / W) });
+      if (slot && this.takePathSearch()) this.setPath(e, { x: tTile % W, y: Math.floor(tTile / W) });
     } else if (exhausted) {
       // SIM_VERSION 51: searches share this tick's budget; without one the unit waits a tick.
       if (!this.takePathSearch()) return;
@@ -4874,7 +4898,7 @@ export class Simulation {
       !sameGoal &&
       // SIM_VERSION 51: each unit refreshes on its own slot (a group no longer re-paths in one tick),
       // only once the target is 2+ tiles from the path's goal, with a capped search.
-      (this.st.tick + e.id) % CHASE_REPATH_TICKS === 0 &&
+      slot &&
       Math.max(Math.abs((tTile % W) - (e.pathGoal % W)), Math.abs(Math.floor(tTile / W) - Math.floor(e.pathGoal / W))) >= 2 &&
       this.takePathSearch()
     ) {
@@ -5600,8 +5624,11 @@ export class Simulation {
     return order.map((k) => found[k].s);
   }
 
-  /** BFS (8-dir, no corner cutting, `pass` tiles, at most `most` steps) from `start` filling bfsSeen / bfsDist. */
-  private walkDistances(start: number, pass = this.passable, most = 0x7fffffff): void {
+  /**
+   * BFS (8-dir, no corner cutting, `pass` tiles, at most `most` steps) from `start` filling bfsSeen / bfsDist. Stops at the
+   * first tile that is what `wanted` asks for and returns it (-1: none).
+   */
+  private walkDistances(start: number, pass = this.passable, most = 0x7fffffff, wanted?: (i: number) => boolean): number {
     const st = this.st;
     const W = st.width;
     const H = st.height;
@@ -5620,6 +5647,7 @@ export class Simulation {
     dist[start] = 0;
     while (head < tail) {
       const cur = q[head++];
+      if (wanted?.(cur)) return cur;
       if (dist[cur] >= most) break;
       const cx = cur % W;
       const cy = Math.floor(cur / W);
@@ -5638,6 +5666,7 @@ export class Simulation {
       }
     }
     this.bfsTail = tail;
+    return -1;
   }
 
   /** Fewest BFS steps (walkDistances) to a ring tile of `ref`; unreached: a large sentinel. */

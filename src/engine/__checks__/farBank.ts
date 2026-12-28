@@ -4,7 +4,9 @@
  * 290 tiles in 90 seconds. On an attack-move it never arrived. Held here, at places of six maps where the walk round is long:
  * - an idle buggy stays at its post;
  * - an attack-move past such an enemy arrives, or stops to shoot at him;
- * - an enemy it can get to is still chased, and an explicit ATTACK still goes the long way round.
+ * - an enemy it can get to is still chased, and an explicit ATTACK still goes the long way round;
+ * - an enemy on the other element (a ship, for a buggy; a soldier ashore, for a gunboat) is shot from the nearest tile that
+ *   serves (SIM_VERSION 112). They made for the shore nearest to him, out of range, and so paced as well.
  */
 import { TICK_RATE_HZ, type GameCommand, type MatchConfig } from '@/shared/types';
 import { Simulation } from '../Simulation';
@@ -145,5 +147,32 @@ export function checkFarBank(): void {
   const prey = open.put('n-1', 'harvester', [spot % W, Math.floor(spot / W)]);
   for (let t = 0; t < 20 * SECONDS && hunter.lastFireTick <= 0; t++) open.step();
   assert(spot >= 0 && hunter.lastFireTick > 0 && prey.hp < prey.maxHp, 'an idle buggy no longer goes for an enemy on open ground');
+
+  for (const [mapId, type, at, foeType, foe] of [
+    ['aus', 'recon_buggy', [101, 117], 'hover_transport', [94, 116]],
+    ['gbr', 'gunboat', [40, 117], 'engineer', [47, 117]],
+  ] as const) {
+    const shore = field(mapId);
+    const unit = shore.put('n-0', type, at);
+    shore.put('n-1', foeType, foe);
+    let walked = 0;
+    for (let t = 0; t < 60 * SECONDS; t++) {
+      shore.step();
+      walked += Math.hypot(unit.x - unit.prevX, unit.y - unit.prevY) / S;
+    }
+    assert(unit.lastFireTick > 0 && walked < 25, `${mapId}: an idle ${type} at ${at} drove ${walked.toFixed(0)} tiles in a minute before a ${foeType} at ${foe} and ${unit.lastFireTick > 0 ? 'fired' : 'never fired'}`);
+  }
+  const coast = field('usa');
+  const patrol = coast.put('n-0', 'gunboat', [127, 48]);
+  coast.put('n-1', 'engineer', [116, 45]);
+  coast.step({ type: 'MOVE', unitIds: [patrol.id], target: { x: 118, y: 49 }, attackMove: true });
+  for (let t = 0; t < 60 * SECONDS && patrol.order !== 'idle'; t++) coast.step();
+  assert(patrol.order === 'idle', 'a gunboat on an attack-move past a soldier ashore does not arrive in a minute');
+  const sent = field('jpn');
+  const raider = sent.put('n-0', 'gunboat', [126, 22]);
+  const ashore = sent.put('n-1', 'engineer', [112, 39]);
+  sent.step({ type: 'ATTACK', unitIds: [raider.id], targetId: spotted(sent.sim, 'n-0', ashore.id) });
+  for (let t = 0; t < 60 * SECONDS && raider.lastFireTick <= 0; t++) sent.step();
+  assert(raider.lastFireTick > 0, 'a gunboat told to attack a soldier ashore never fires at him');
   console.log(`farBank: ${posts} posts kept and ${marches} attack-moves past an enemy on the other bank`);
 }
