@@ -3,6 +3,7 @@
  * army orders are left out), he trains what they offer, a batch at a time, and presses Attack when it turns bright.
  */
 import type { AIDifficulty } from '@/config/ai';
+import { NEW_BATTLE } from '@/config/countries';
 import { AIController, MCV_UNIT_ID, SUBTILES_PER_TILE as S, Simulation, type Entity, type LocalCommand } from '@/engine';
 import { TICK_RATE_HZ, compareCommands, type CountryId, type EntityId, type GameCommand, type MatchConfig, type TilePos } from '@/shared/types';
 import { armyMix, nextToTrain } from '../armyAdvice';
@@ -22,7 +23,8 @@ export interface Follows {
   nation: CountryId;
   enemy: CountryId;
   minutes: number;
-  bigFights?: boolean;
+  /** Other rules than a new battle has, to compare. */
+  rules?: Partial<MatchConfig>;
   /** Seconds between two things he does at the panel (a building, a batch of units, Attack). */
   pace?: number;
   /** Other marches and other advice, to compare. */
@@ -88,8 +90,9 @@ export class Follower {
     const config: MatchConfig = {
       matchId: 'FOLLOW', matchSeed: how.seed, tickRateHz: TICK_RATE_HZ, inputDelayTicks: 1, mapId: how.mapId,
       players: [how.nation, how.enemy].map((countryId, i) => ({ id: `n-${i}`, name: `N${i}`, slot: i, countryId })),
-      airlift: true, mapEvents: true, raids: true, navies: true, steadyWar: true, longGuns: true, spacing: true, lastingOre: true,
-      ...(how.bigFights === false ? {} : { bigFights: true }),
+      ...NEW_BATTLE,
+      mapEvents: true,
+      ...how.rules,
     };
     this.sim = new Simulation(config);
     [this.me, this.foe] = config.players.map((p) => p.id);
@@ -143,10 +146,10 @@ export class Follower {
     const me = sim.getPlayer(this.me);
     const built = sim.getBuildableUnits(this.me);
     const defs = me.techTree.units;
-    const options = built.filter(({ def }) => def.weapon && def.category !== 'naval' && def.category !== 'aircraft').map(({ def, available }) => ({ id: def.id, cost: def.cost, warhead: def.weapon!.warhead, infantry: def.category === 'infantry', available }));
+    const options = built.filter(({ def }) => def.weapon?.targets.includes('ground') && def.category !== 'naval' && def.category !== 'aircraft').map(({ def, available }) => ({ id: def.id, cost: def.cost, warhead: def.weapon!.warhead, infantry: def.category === 'infantry', available }));
     const factory = sim.state.entities.some((e) => e.ownerId === this.me && e.typeId === 'war_factory' && e.hp > 0);
     const queued = this.queued();
-    const mix = armyMix([...this.army().map((e) => e.typeId), ...queued].flatMap((id) => (defs[id]?.weapon ? [{ cost: defs[id].cost, warhead: defs[id].weapon!.warhead, infantry: defs[id].category === 'infantry' }] : [])));
+    const mix = armyMix([...this.army().map((e) => e.typeId), ...queued].flatMap((id) => (defs[id]?.weapon?.targets.includes('ground') ? [{ cost: defs[id].cost, warhead: defs[id].weapon.warhead, infantry: defs[id].category === 'infantry' }] : [])));
     const pick = nextToTrain(options, mix, { rich: me.credits >= SURPLUS_CREDITS, factory });
     if (!pick) return null;
     const per = unitStrength(pick.cost, pick.infantry);

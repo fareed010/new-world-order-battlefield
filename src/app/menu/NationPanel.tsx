@@ -5,7 +5,7 @@ import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AI_DIFFICULTY_BRIEF, AI_DIFFICULTY_LABEL } from '@/config/aiLabels';
 import { getCountry, isPlayableCountryId, playedTree } from '@/config/countries';
 import { FACTS_SOURCES, HOME_NATION_ORDER, formatGdp, getCountryFacts } from '@/config/countryFacts';
-import { leadUnitOf } from '@/config/leadUnits';
+import { nationWords } from '@/config/leadUnits';
 import { MAP_CLIMATE } from '@/config/maps/battlefields';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import { QUICK_BATTLE } from '@/config/playNames';
@@ -64,7 +64,7 @@ export function NationPanel({ launch, to }: Launch) {
   const f = getCountryFacts(id);
   const { units, superweapon } = playedTree(id);
   const unit = c.exclusiveUnits[0] && units[c.exclusiveUnits[0].id];
-  const lead = leadUnitOf(id);
+  const lead = nationWords(id);
   const [about, setAbout] = useState(false);
   return (
     <Panel title="Nation" tabs={<Tabs open="nation" />} foot={<BigButton label={QUICK_BATTLE} note={`${c.name} vs ${against}, battlefield ${getMapCatalogEntry(battlefield).name}`} disabled={to !== null} onClick={() => launch(playVsAiUrl)} />}>
@@ -99,12 +99,13 @@ export function NationPanel({ launch, to }: Launch) {
           </div>
         )}
       </div>
-      <ul className="flex flex-col gap-2">
-        {lead && (
-          <Strength mark={<span className="menu-arrow" />} title="Plan">
-            {lead.plan}
-          </Strength>
-        )}
+      <ul className="flex flex-col gap-1">
+        {lead &&
+          ([['Strong at', lead.strong], ['Weak spot', lead.weak], ['Try first', lead.first]] as const).map(([title, words]) => (
+            <Strength key={title} mark={<span className="menu-arrow" />} title={title}>
+              {words}
+            </Strength>
+          ))}
         {c.passives.map((p) => (
           <Strength key={p.name} mark={<span className="menu-arrow" />} title={p.name}>
             {p.description}

@@ -54,7 +54,7 @@ assert.deepEqual(faults, []);
 
 // Nobody else has them.
 for (const nation of COUNTRY_IDS)
-  for (const rules of [NEW_MATCH_RULES, ...(NATIONS.includes(nation) ? [] : [NATIVE])]) {
+  for (const rules of [{ ...NEW_MATCH_RULES, nativeArms: false }, ...(NATIONS.includes(nation) ? [] : [NATIVE])]) {
     const tree = getCountryTechTree(nation, null, rules);
     assert.equal(batteryOf(tree, 'missile_emplacement'), null, `${nation}: its missile battery has changed without weapons of its own`);
     for (const id of [tree.superweapon, ...tree.supportPowers].map((p) => p.id)) assert.equal(callOf(tree, id), null, `${nation}: ${id} has changed without weapons of its own`);

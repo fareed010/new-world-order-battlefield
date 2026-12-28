@@ -49,8 +49,9 @@ import type { QuickId } from './talk';
  *     phrases, and marks on the map.
  * 45 (review round 1): World Crisis: ACCEPT_DEAL.
  * 46 (review of online play): LobbyPlayer.person, and `person` on chat lines and map pings.
+ * 47 (loop 276): MatchConfig.nativeArms. A relay of before would start battles with the common weapons, while every menu names each nation's own.
  */
-export const PROTOCOL_VERSION = 46;
+export const PROTOCOL_VERSION = 47;
 
 /** Default disconnect grace: a dropped seat is held this long for REJOIN before SEAT_LEFT (server/relay.ts). */
 export const DISCONNECT_GRACE_MS = 15_000;
@@ -1143,7 +1144,7 @@ export interface MatchConfig {
    * and AI levels follow FINAL_AI_DIFFICULTIES. Absent = no, as in every match before SIM_VERSION 96.
    */
   finalRules?: boolean;
-  /** Every nation builds its own weapons (ARSENALS in src/config/arsenal). Absent = the common ones, as in every match before; no match has it yet. */
+  /** Every nation builds its own weapons (ARSENALS in src/config/arsenal). Absent = the common ones, as in every match before loop 276. */
   nativeArms?: boolean;
   /**
    * World Crisis in this theatre (docs/theatre-design.md); such a config comes from matchConfigFor (src/config/theatre/match.ts).

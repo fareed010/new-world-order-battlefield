@@ -18,8 +18,9 @@ Earth, terrain, units, buildings, effects and weather, from the globe down to th
 - **From a unit.** `npm run shot -- '/dev3d?view=third&t=120&freeze=1' OUT.png`, and `view=first`.
 - **The globe.** `npm run shot -- '/skirmish?country=usa&mode=ffa' OUT.png --do='click:Start battle' --do=wait:15000 --do=click:Globe --do=wait:5000`.
 - **One part.** Add `module=units`, and `scene=lineup` for its showcase.
-- **Nations' own weapons.** Add `arms=1`: until new matches have `nativeArms`, only this page shows them. A rocket fired at an M1A2 Abrams bursts short of it, and one of the two lamps on its turret goes dark. `npm run test:sound -- --arms` renders each of them and measures how far apart two nations sound.
+- **Nations' own weapons.** Every battle has them; `arms=0` shows the common ones of before. A rocket fired at an M1A2 Abrams bursts short of it, and one of the two lamps on its turret goes dark. `npm run test:sound -- --arms` renders each of them and measures how far apart two nations sound.
 - **A nation's special weapon or call for support.** `npm run shot -- '/dev3d?module=fx,terrain&scene=usa.orbital_lance' OUT.png --wait=1000`; the names are the nations and power ids in `src/app/arsenal/calls.ts`. A blow falls 0.4 s after the order.
+- **Own missile batteries and launch sites.** `npm run shot -- '/dev3d?module=structures&scene=batteries' OUT.png` shows all five, `scene=batteryRuins` what is left of them, `scene=ownLaunches` the special weapon leaving its site.
 - **Weak machines.** Add `quality=low`, and `motion=reduced`.
 - **Before and after.** The same address with `freeze=1` on both versions; then `npm run test:fight -- --out=DIR` for size, trees, night and snow.
 

@@ -63,10 +63,10 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
    While it grows, **Send 7 units** (or as many as it says) sends part of it to the event on the map; they do the job and come home by themselves.
 6. **Attack.** When Field orders shows **Attack**, press it (or **E** in the command view): your army moves up from line to line,
    the last one outside the enemy's reach, then goes in together. Units you train while it gathers follow it. Before your army is
-   strong enough the line says how ready it is, in percent, and the button says **Attack early**. How many depends on the level: about 20 light tanks to begin with against Recruit,
+   strong enough the line says how ready it is, in percent, and the button says **Attack early**. How many depends on the level: about 20 tanks of $500 to begin with against Recruit,
    34 against Regular, 44 against Seasoned and 52 against Ruthless; a rifleman counts for less than a tenth of one. His defences and every army of his you have
    seen raise it; what he has just lost lowers it, and so does time from minute 9 on. **Scout** sends one
-   fast unit to look first. Train tanks first, then the rocket troops and artillery the orders ask for. Ride
+   fast unit to look first. Train tanks first, then the missile troops and long-range guns the orders ask for. Ride
    along with **V**. "An even fight" means that this level has about as much as you: go, but keep training. While it fights, a
    ready support power that helps it gets a button of its own: Airstrike on what stands in its way, Emergency Repair, Paratrooper Drop.
 7. **Defend.** When the base is under fire and your army stands elsewhere, Field orders shows **Defend**: one press calls every
@@ -89,30 +89,56 @@ slowly. 2D is the flat map; it has no globe and no driving. The game uses it by 
 
 ## 2. Nations
 
-Five superpowers are playable. Each has two passive traits, one unique unit, one superweapon and two
-support powers. Traits rest on geography, economy and industry only (background in
+Five superpowers are playable. Each builds its own real weapons and has two passive traits,
+one unique unit, one superweapon and two support powers. Traits rest on geography, economy and industry only (background in
 [country-facts.md](country-facts.md)).
 
 | Nation | Traits | Unique unit | Superweapon | Support powers |
 |---|---|---|---|---|
-| United States | Air Dominance (aircraft cost -25%, damage +30%); Rapid Construction (structures build 15% faster, cost -12%) | Talon VTOL (jet that hits ground and air) | Orbital Lance (heavy strike on a small area) | Airstrike, Recon Drone |
-| China | Manufacturing Scale (infantry cost -12%, train 20% faster); Standardised Kit (Rifleman HP 140, structure cost -3%) | Jade Guard (armoured shock infantry) | Rally Call (airdrops an infantry company) | Paratrooper Drop, Recon Drone |
-| United Kingdom | Naval Tradition (naval HP +20%, build 15% faster); Intelligence Network (all units sight +1, damage +13%) | Highland Ranger (long-range marksman, good against vehicles too) | Tempest Salvo (cruise-missile strike on a wide zone) | Airstrike, Paratrooper Drop |
-| Russia | Winter Hardened (infantry HP +6%, vehicle armour +5); Heavy Industry (power +25%, structure cost -11%, build time +10%) | Volna Rocket Battery (replaces Artillery) | Northern Bombardment (the heaviest strike, long charge) | Airstrike, Paratrooper Drop |
-| Iran | Energy Reserves (power +15%, aircraft cost -10%, ore yield +1%); Steel and Vehicle Industry (vehicle cost -9%) | Zagros Rocket Battery (replaces Artillery) | Plateau Dust Front (a dust field that damages everything inside it) | Airstrike, Emergency Repair |
+| United States | Air Dominance (aircraft cost -25%, damage +30%); Rapid Construction (structures build 15% faster, cost -12%) | F-35B (jet that hits ground and air) | B-2 Strike (a row of heavy bombs on a small area) | Airstrike, Recon Drone |
+| China | Manufacturing Scale (infantry cost -12%, train 20% faster); Standardised Kit (tougher riflemen, structure cost -3%) | QLU-11 Grenadier (body armour and quick grenades) | Y-20 Airborne Drop (an infantry company by parachute) | Paratrooper Drop, Recon Drone |
+| United Kingdom | Naval Tradition (naval HP +20%, build 15% faster); Intelligence Network (all units sight +1, damage +13%) | L115A3 Sniper (long-range marksman, good against vehicles too) | Storm Shadow Salvo (cruise missiles on a wide area) | Airstrike, Paratrooper Drop |
+| Russia | Winter Hardened (infantry HP +6%, vehicle armour +5); Heavy Industry (power +25%, structure cost -11%, build time +10%) | Tornado-S Rocket Battery (twelve rockets with a wide splash) | Iskander Salvo (steep missiles on the widest area, long charge) | Airstrike, Paratrooper Drop |
+| Iran | Energy Reserves (power +15%, aircraft cost -10%, ore yield +1%); Steel and Vehicle Industry (vehicle cost -9%) | Fajr-5 Rocket Launcher (four very big rockets) | Shahed Wave (drones fall for 12 s and wear down whoever stays inside) | Airstrike, Emergency Repair |
 
-**How each nation wins.** The Nation panel shows this plan, and Field orders trains the army for it:
+**How to play each nation.** The Nation panel shows the first three; Field orders trains the army for the plan:
 
-| Nation | Plan |
-|---|---|
-| United States | Build an Airfield early and lead every attack with helicopters. |
-| China | Tanks in front take the fire, and Jade Guard beside them break the line. |
-| United Kingdom | Highland Rangers outrange most tanks. Send many, with a few tanks to take the fire. |
-| Russia | Hold with thick armour in front, and let Volna Batteries break the base from afar. |
-| Iran | Keep Zagros Batteries behind your tanks and shell every defence before you close in. |
+| Nation | Strong at | Weak spot | Try first | Plan |
+|---|---|---|---|---|
+| United States | Rifles that outrange all others, helicopters, heavy single hits. | Costly units: every loss hurts. | Riflemen at full reach, then an Airfield for Apaches. | Build an Airfield early and lead every attack with Apache helicopters. |
+| China | Squads that train fastest, tanks that open fire first, wide salvos. | Thin helicopters and boats. | Many riflemen early, then quick Type 15 tanks. | Tanks in front take the fire, and QLU-11 Grenadiers beside them break up squads. |
+| United Kingdom | Seeing first, thick armour, hunting aircraft. | Slow tanks, and guns with a short reach on land. | A Jackal to find the enemy, Challengers to break him. | L115A3 Snipers outrange most tanks. Send many, with a few Challengers to take the fire. |
+| Russia | Cheap riflemen, tanks in numbers, missiles that reach far. | Each unit alone is outgunned. | Two squads and a BMP-3, then T-90M tanks together. | Send T-90M tanks in numbers, and let Tornado-S batteries break the base from afar. |
+| Iran | Low prices, and jeeps and boats with rockets. | Thin armour: what is hit falls quickly. | Safir jeeps at a lone tank, from behind. | Keep Fajr-5 launchers behind your tanks and shell every defence before you close in. |
 
-Tanks, riflemen, rocket troopers and engineers look different in every nation, and so do the fittings of its scout buggies,
-harvesters and artillery.
+**Each nation's own weapons.** The kinds are the same for everybody, so what you learn with one nation helps with the next. The
+card shows the kind large, the real name under it, and what is special about it:
+
+| Kind | United States | China | United Kingdom | Russia | Iran |
+|---|---|---|---|---|---|
+| Rifle squad | M7 Rifleman (longest reach) | QBZ-191 Rifleman (trains fastest) | L85A3 Rifleman (sees furthest) | AK-12 Rifleman (cheapest rifle) | Masaf-2 Rifleman (hardest hit) |
+| Missile troops | Javelin and Stinger Trooper (hits the roof) | HJ-12 Missile Trooper (quick top attack) | NLAW and Starstreak Trooper (aircraft hunter) | Kornet and Verba Trooper (outranges tanks) | Toophan and Misagh Trooper (cheap long reach) |
+| Scout | JLTV (toughest scout) | Mengshi CSK-181 (shoots from afar) | Jackal 2 (fastest scout) | Tigr-M (quick gun) | Safir Jeep (hunts tanks) |
+| Light armour | M2A4 Bradley (missile for tanks) | Type 15 Light Tank (quickest tank) | Warrior (toughest) | BMP-3 (breaks buildings) | Makran (cheapest armour) |
+| Main tank | M1A2 Abrams (stops two rockets) | Type 99A Tank (longest reach) | Challenger 2 (thickest armour) | T-90M (comes in numbers) | Karrar (cheapest tank) |
+| Long-range fire | M142 HIMARS (fastest launcher) | PHL-16 Rocket Artillery (far and wide) | Archer 155 mm Gun (fires and leaves) | Tornado-S Rocket Battery (wide splash) | Fajr-5 Rocket Launcher (heavy rockets) |
+| Air defence | Sgt Stout (rapid missiles) | PGZ-09 (also hits ground) | Stormer HVM (longest reach) | Pantsir-S1 (heavy missiles) | Majid (cheapest guard) |
+| Attack helicopter | AH-64E Apache (heavy missiles) | Z-10 Attack Helicopter (narrow and fast) | Wildcat with Martlet (hits aircraft too) | Ka-52 (longest reach) | Toufan (cheapest gunship) |
+| Patrol boat | Mark VI Patrol Boat (rapid guns) | Type 022 Missile Boat (hardest hit) | River-class Patrol Ship (slow but tough) | Raptor Patrol Boat (armoured cabin) | Seraj Speedboat (fastest boat) |
+| Warship | Arleigh Burke Destroyer (guns and missiles) | Type 055 Destroyer (toughest ship) | Type 45 Destroyer (guards the sky) | Admiral Gorshkov Frigate (longest reach) | Moudge Frigate (cheapest warship) |
+| Missile battery | Patriot Battery | Hongqi-9 Battery | Sky Sabre Battery | S-400 Battery | 3rd Khordad Battery |
+
+The names are of real types, the numbers are the game's own. In a World Crisis both sides have the same common weapons, and so do partner
+countries. Engineers, harvesters and construction vehicles do the same work for everybody.
+
+**Active protection.** The M1A2 Abrams shoots the first two rockets or missiles fired at it out of the air: two lamps on its turret show
+what is left. Both come back once nothing has hit it for 20 s. Tank shells and artillery get through, so
+answer it with tanks, or with many missile troops at once. An M2A4 Bradley fires its gun at soldiers and
+light vehicles and a missile at main tanks; that missile an Abrams stops too.
+
+**Air defence vehicles** (War Factory, after the Radar Dome) shoot at aircraft from further away than most helicopters can fire. Two among your tanks
+are enough. Only China's PGZ-09 also fires at soldiers on the ground; the others need tanks beside them, and Field orders does not
+count them for an attack. AI nations build some once they have seen your aircraft.
 
 **Partner countries.** Germany, Japan, Australia and Brazil are not playable, but they take part in two ways:
 - **Partner grant** (online rooms with "Partners" on): your nation's President picks one small bonus in the
@@ -131,7 +157,7 @@ onto ground you can see), Emergency Repair (Construction Yard; restores 40% heal
 explored ground outside enemy borders. While you ride, **Y** takes you and your unit back to where your last one
 fell, or to the front. A unit under fire cannot fly (the button says what it waits for), and nobody lands next to an enemy in view.
 
-**Superweapons** need a Superweapon Site and charge for 5 min (Northern Bombardment: 6 min 15 s). Strikes and damage fields hit everything in
+**Superweapons** need a Superweapon Site and charge for 5 min (Iskander Salvo: 6 min 15 s). Strikes and damage fields hit everything in
 the area except your allies, including your own units.
 
 **Base defences.** The Gun Turret (after the Barracks) and the Missile Emplacement (after the Radar Dome) shoot
@@ -215,8 +241,8 @@ may come from the others in turn.
 On World War, Japan and the United Kingdom the war is at sea too. From Regular up, AI nations build a Naval Yard and a small
 fleet (up to two warships on Regular, five on Seasoned, eight on Ruthless) and shell bases near the coast. Seasoned and
 Ruthless also land soldiers by transport while their army attacks over land. When warships lie off your base, Field orders say
-so and offer what stops them. Their Destroyers outrange a Gun Turret; aircraft and Rocket Troopers sink them,
-and Gunboats escort them against aircraft. Your own ships are cheaper and stronger than the lobby's base figures on every map:
+so and offer what stops them. Their warships outrange a Gun Turret; aircraft and missile troops sink them,
+and patrol boats escort them against aircraft. Your own ships are cheaper and stronger than the lobby's base figures on every map:
 40% cheaper, 30% faster to build, 40% more health and 30% more damage.
 
 | Level | How it plays |

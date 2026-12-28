@@ -83,6 +83,18 @@ const eslintConfig = defineConfig([
     rules: { "frontline/player-words": "error" },
   },
   {
+    // One set of rules for every new battle. The menu's picture is a match that nobody plays; World Crisis has rules of its own.
+    files: ["src/**/*.ts", "src/**/*.tsx", "server/**/*.ts", "scripts/**/*.ts"],
+    ignores: ["**/__checks__/**", "src/app/menu/scene/cast.ts", "src/config/theatre/match.ts"],
+    plugins: { frontline },
+    rules: { "frontline/new-battle": "error" },
+  },
+  {
+    files: ["src/engine/__checks__/balance.ts", "src/app/play/[[]matchId]/game/__checks__/standIn.ts"],
+    plugins: { frontline },
+    rules: { "frontline/new-battle": "error" },
+  },
+  {
     // The simulation: the same on every machine, and nothing of the page in it (CLAUDE.md, rules 1, 3 and 4).
     files: ["src/engine/**/*.ts", "src/shared/**/*.ts", "src/config/**/*.ts"],
     ignores: ["**/__checks__/**"],

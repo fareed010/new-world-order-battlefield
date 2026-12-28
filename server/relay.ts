@@ -53,7 +53,7 @@ import { fieldsOf, isWhole, oneOf, parseInbound, textOf, type Inbound, type Inbo
 import { SeatBook, type NationSet, type PersonMap, type PersonMaps, type PersonSet, type SeatMap, type SeatSet } from './seatBook';
 import { BLOCK_BUDGET_FACTOR, addressBlockKey, addressKey } from './address';
 import { MAX_UNITS_PER_COMMAND } from '../src/engine/constants';
-import { COUNTRY_IDS, isCountryId, isPartnerId, isPlayableCountryId } from '../src/config/countries';
+import { COUNTRY_IDS, NEW_BATTLE, isCountryId, isPartnerId, isPlayableCountryId } from '../src/config/countries';
 import { blocOf, isPartnerEligible } from '../src/config/blocs';
 import {
   ALL_ROLES,
@@ -2177,15 +2177,7 @@ export function createRelay(options: RelayOptions): Relay {
       seats,
       ...(diplomacy === 'off' ? {} : { diplomacy }),
       ...(room.lobby.settings.mapEvents ? { mapEvents: true } : {}),
-      airlift: true,
-      raids: true,
-      navies: true,
-      steadyWar: true,
-      longGuns: true,
-      spacing: true,
-      lastingOre: true,
-      bigFights: true,
-      finalRules: true,
+      ...NEW_BATTLE,
     };
     seats = room.config.seats!;
     // The role mirror starts from the seats exactly as every sim validates them (the relay built

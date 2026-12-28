@@ -27,6 +27,13 @@ const WORDS = [
   { wrong: /\bskirmish(es)?\b/i, use: "'battle' (or 'custom battle' for the page where one is set up)" },
   { wrong: /\b(a|the|this|that|your|every|quick|online|leave|running) match(es)?\b(?! (the|this|your|its|of)\b)|^\s*match(es)? (over|is|was|already|not|length|chat)\b|^Matches$/i, use: "'battle'" },
   { wrong: /\bquick (battle|match)\b/i, use: "QUICK_BATTLE (at once, against the AI) or FIND_PLAYERS (online) of src/config/playNames.ts" },
+  // Loop 276: tips, plans and warnings went on naming the weapons that nobody has any more.
+  {
+    wrong: /\b(Volna|Zagros (Rocket )?Batter(y|ies)|Talon VTOLs?|Jade Guards?|Highland Rangers?|Orbital Lance|Rally Call|Tempest Salvo|Northern Bombardment|Plateau Dust Front|Rocket Troopers?|Recon Bugg(y|ies)|Heavy Tanks?|Gunboats?)\b/,
+    use: "the name in the nation's own tree (playedTree, techTree.units[id].name), or its role ('missile troops', 'main tank', 'patrol boat')",
+    // Where the common weapons are written down: World Crisis, partners and battles from before have them.
+    not: /src\/config\/(countries|units)\.ts$/,
+  },
   { wrong: /(?<!enemy |· )\bHQ\b/i, use: "'the game server' for the relay and 'main menu' for the start page (HQ is a base, as in 'enemy HQ')" },
 ];
 /** An address, a class, a key or a name in the code, not words: it has no space and no capital first. */
@@ -45,7 +52,8 @@ const playerWords = {
       if (isCode(text) && !inSentence(node)) return;
       // The one place where the name is written out.
       if (node.parent.type === "VariableDeclarator" && node.parent.id.name === "QUICK_BATTLE") return;
-      for (const { wrong, use } of WORDS) {
+      for (const { wrong, use, not } of WORDS) {
+        if (not?.test(context.filename)) continue;
         const found = wrong.exec(text)?.[0].trim();
         if (found) context.report({ node, messageId: "word", data: { use, found } });
       }
@@ -121,5 +129,20 @@ const flightHeight = {
   }),
 };
 
-const plugin = { rules: { "flight-height": flightHeight, "weapon-tables": weaponTables, "known-entities": knownEntities, "player-words": playerWords } };
+/** Quick battles, online rooms, the dev page and the measuring tools each wrote the rules of a new battle down for themselves: ten lines in five files (loop 276). */
+const newBattle = {
+  meta: {
+    type: "problem",
+    schema: [],
+    messages: { own: "This makes the config of a battle: spread ...NEW_BATTLE (src/config/countries.ts), so that it is played by the same rules as every other. What differs comes after it." },
+  },
+  create: (context) => ({
+    ObjectExpression(node) {
+      const has = (name) => node.properties.some((p) => p.type === "Property" && (p.key.name ?? p.key.value) === name);
+      if (has("mapId") && has("players") && (has("matchSeed") || has("seats")) && !node.properties.some((p) => p.type === "SpreadElement" && p.argument.name === "NEW_BATTLE")) context.report({ node, messageId: "own" });
+    },
+  }),
+};
+
+const plugin = { rules: { "new-battle": newBattle, "flight-height": flightHeight, "weapon-tables": weaponTables, "known-entities": knownEntities, "player-words": playerWords } };
 export default plugin;

@@ -21,7 +21,7 @@ type Advance = { type: 'MOVE'; attackMove: true; unitIds: number[]; target: { x:
 
 // ---- The trees ----
 for (const c of COUNTRY_IDS) {
-  assert.ok(!(ID in getCountryTechTree(c, null, NEW_MATCH_RULES).units), `${c} has one without nativeArms`);
+  assert.ok(!(ID in getCountryTechTree(c, null, { ...NEW_MATCH_RULES, nativeArms: false }).units), `${c} has one without nativeArms`);
   const row = ARSENALS[c]?.units[ID];
   for (const rules of [RULES, { ...OLD_MATCH_RULES, nativeArms: true }]) {
     const u = getCountryTechTree(c, null, rules).units[ID];

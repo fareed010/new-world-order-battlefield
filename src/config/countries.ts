@@ -215,7 +215,7 @@ export const COUNTRIES = {
     id: 'usa',
     playable: true,
     name: 'United States',
-    tagline: 'Rule the skies, strike from orbit.',
+    tagline: 'Rule the skies, strike once and hard.',
     color: '#3b82f6',
     passives: [
       {
@@ -1082,8 +1082,27 @@ export const techRulesOf = (config: Pick<MatchConfig, TechRule>): TechRules =>
 
 /** A match without any of them. */
 export const OLD_MATCH_RULES: TechRules = Object.freeze(techRulesOf({}));
-/** What every new skirmish, operation and online match is played by; menus show playedTree. src/app/menu/__checks__/playedTree.ts holds it to the real ones. */
-export const NEW_MATCH_RULES: TechRules = Object.freeze({ navies: true, longGuns: true, bigFights: true, finalRules: true, nativeArms: false });
+/** The settings of a match that are only on or off. */
+type Setting = { [K in keyof MatchConfig]-?: NonNullable<MatchConfig[K]> extends boolean ? K : never }[keyof MatchConfig];
+/**
+ * The rules of every new battle, alone, in the campaign and online: whoever makes a MatchConfig spreads this (ESLint
+ * `frontline/new-battle`). A new setting has to be decided here. The host chooses `mapEvents` himself, and World Crisis has rules
+ * and forces of its own (src/config/theatre/match.ts). A battle that has begun keeps the config it began with.
+ */
+export const NEW_BATTLE = Object.freeze({
+  airlift: true,
+  raids: true,
+  navies: true,
+  steadyWar: true,
+  longGuns: true,
+  spacing: true,
+  lastingOre: true,
+  bigFights: true,
+  finalRules: true,
+  nativeArms: true,
+} satisfies Record<Exclude<Setting, 'mapEvents'>, boolean>);
+/** What a nation builds in one; menus show playedTree. */
+export const NEW_MATCH_RULES: TechRules = Object.freeze(techRulesOf(NEW_BATTLE));
 
 /** Integer percent scaling with round-half-up. Exact for all realistic stat ranges. */
 export function applyPct(value: number, pct: number): number {

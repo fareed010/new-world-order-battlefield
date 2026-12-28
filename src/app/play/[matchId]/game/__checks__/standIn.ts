@@ -4,7 +4,7 @@
  *   npm run standin                                       Recruit, Regular and Seasoned, all nations, four maps
  *   npm run standin -- --levels=medium --seeds=1,2,3 --maps=deu,usa --nations=iran --verbose
  *   npm run standin -- --without=finalRules               play without a setting, to see what it changes
- *   npm run standin -- --with=nativeArms                  play with one that new matches do not have yet (TECH_RULES)
+ *   npm run standin -- --with=RULE                        play with one that new battles do not have yet (TECH_RULES)
  *   npm run standin -- --campaign --seeds=1,2,3             the eight operations of the campaign, or --campaign=first-light,dry-wind;
  *                                                          against Recruit, or --levels=easy,medium,normal
  *   npm run standin -- --log                              with one battle: every order pressed, with its time
@@ -19,7 +19,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import type { AIDifficulty } from '@/config/ai';
 import { CAMPAIGN, CAMPAIGN_LEVELS, type CampaignOperation } from '@/config/campaign';
-import { PLAYABLE_COUNTRY_IDS, techRule, type TechRule } from '@/config/countries';
+import { NEW_BATTLE, PLAYABLE_COUNTRY_IDS, techRule, type TechRule } from '@/config/countries';
 import type { SkirmishBot } from '@/engine';
 import { campaignSetup } from '@/lib/campaign';
 import { createSkirmish } from '@/lib/skirmish';
@@ -34,7 +34,6 @@ const FRAME_MS = 100;
 const AFTERMATH_S = 240;
 /** Where the goal is to hold buildings it presses Send army once the panel says to take them, and again this long after. */
 const PARTY_AGAIN_S = 60;
-const SKIRMISH_RULES = { airlift: true, mapEvents: true, raids: true, navies: true, steadyWar: true, longGuns: true, spacing: true, lastingOre: true, bigFights: true, finalRules: true } as const;
 
 interface Battle {
   mapId: string;
@@ -107,7 +106,7 @@ function duel(b: Battle): Seats {
     config: {
       matchId: 'SKIRMISH-STANDIN', matchSeed: b.seed, tickRateHz: TICK_RATE_HZ, inputDelayTicks: 1, mapId: b.mapId,
       players: [{ id: 'me', name: 'Me', slot: 0, countryId: b.nation }, { id: 'ai', name: 'AI', slot: 1, countryId: b.rival }],
-      ...SKIRMISH_RULES,
+      mapEvents: true, ...NEW_BATTLE,
     },
     bots: [{ playerId: 'ai', difficulty: b.level }],
     playerId: 'me',

@@ -17,7 +17,7 @@
  */
 
 import type { AIDifficulty, SkirmishBot } from '@/engine';
-import { PLAYABLE_COUNTRY_IDS, getCountry, isCountryId, isPlayableCountryId } from '@/config/countries';
+import { NEW_BATTLE, PLAYABLE_COUNTRY_IDS, getCountry, isCountryId, isPlayableCountryId } from '@/config/countries';
 import { AI_NAVAL_MAPS } from '@/config/ai';
 import { difficultyLevels } from '@/config/aiLabels';
 import { BLOCS, NONALIGNED_PARTNERS, blocOf } from '@/config/blocs';
@@ -498,15 +498,7 @@ export function createSkirmish(setup: SkirmishSetup, first = false): SkirmishSes
       players,
       ...(plan.diplomacy ? { diplomacy: plan.diplomacy } : {}),
       ...(setup.mapEvents === false ? {} : { mapEvents: true }),
-      airlift: true,
-      raids: true,
-      navies: true,
-      steadyWar: true,
-      longGuns: true,
-      spacing: true,
-      lastingOre: true,
-      bigFights: true,
-      finalRules: true,
+      ...NEW_BATTLE,
       ...(goal ? { objective: matchObjective(goal, HUMAN_PLAYER_ID) } : {}),
     },
   };

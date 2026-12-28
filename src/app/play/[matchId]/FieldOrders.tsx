@@ -10,6 +10,8 @@ import type { GoalOrder } from './game/operationGoal';
 import { MCV_UNIT_ID } from '@/engine/constants';
 import type { LeadUnit } from '@/config/leadUnits';
 import { NO_ARMY, armyPlan, enoughFoot, nextToTrain, type ArmyMix, type PlanOption } from './game/armyAdvice';
+import { inOrders } from '@/app/arsenal/roles';
+import type { SlotId } from '@/app/arsenal/arms';
 import type { SideAim } from './game/sideAim';
 import type { AttackPower } from './game/attackPower';
 import { type AttackUnderway, ATTACK_ORDER_SHORT_TEXT, EVEN_FIGHT_TEXT, evenFight, LOW_INCOME_PER_MIN, attackReadyUnits, mostlyInfantry, smallForceText, strengthTrainCount, REBUILD_ARMY_TEXT, SURPLUS_CREDITS, rebuildArmyWhy, armyTrainCount, surplusTrainCount, uncommittedCredits, attackOrderText, expandGoalText, expandNoRoomWhy, heldLateGoal, isRebuildGoal, nextLateGoal, noYardOrder, pluralUnit, withArticle, dutyHolder, waitingForText, seatAdvice } from './game/hudText';
@@ -77,25 +79,29 @@ export const HARVESTER_FIGHT_TEXT = 'Your harvester is under attack';
 /** Nobody leads them: they stand where they are until told. */
 export const engagedText = (n: number) => `${n} of your units are in a fight without orders`;
 /** ...and it is the one that follows the player's own unit. */
+/** What an order asks for: with weapons of its own what the card says large, as a real name fills a phone's line; else the unit's name. */
+const upperFirst = (s: string) => s[0].toUpperCase() + s.slice(1);
+const asked = (u: Pick<HudUnitButton, 'id' | 'name' | 'own'>, count: number): string => (u.own ? inOrders(u.id as SlotId, count) : pluralUnit(u.name, count));
 export const withYouText = (n: number) => `With you: ${n} ${n === 1 ? 'unit' : 'units'}`;
 /** How far the army is, in steps of five: it moves with what stands in the field, not with every press of Train or trooper lost. */
 export function readyPercent(strength: number, readyAt: number): number {
   return Math.max(0, Math.min(95, Math.floor((strength / readyAt) * 20 + 1e-9) * 5));
 }
 /** What an army still too small waits for: the bright Train beside the line, a batch there is no money for yet, or its queues. */
-export type BuildUp = { kind: 'press' } | { kind: 'money'; name: string; count: number } | { kind: 'queue' } | null;
+export type BuildUp = { kind: 'press' } | { kind: 'money'; what: string; count: number } | { kind: 'queue' } | null;
 export function buildUpText(percent: number, wait: BuildUp, then = 'attack'): string {
   const army = `Army ${percent}% ready to ${then}`;
   if (!wait) return army;
   if (wait.kind === 'press') return `${army}: train more`;
-  if (wait.kind === 'money') return `${army}. Next: ${wait.count} ${pluralUnit(wait.name, wait.count)}`;
+  if (wait.kind === 'money') return `${army}. Next: ${wait.count} ${wait.what}`;
   return `${army}: the rest is in training`;
 }
+const moneyFor = (u: Pick<HudUnitButton, 'id' | 'name' | 'own'>, count: number): BuildUp => ({ kind: 'money', what: asked(u, count), count });
 /** What a mixed plan is made of: '6 Light Tanks, 3 Rocket Troopers'. */
-function planParts(plan: readonly PlanOption[]): string {
+function planParts(plan: readonly (PlanOption & Pick<HudUnitButton, 'own'>)[]): string {
   const count = new Map<string, number>();
-  for (const { name } of plan) count.set(name, (count.get(name) ?? 0) + 1);
-  return [...count].map(([name, n]) => `${n} ${pluralUnit(name, n)}`).join(', ');
+  for (const { id } of plan) count.set(id, (count.get(id) ?? 0) + 1);
+  return [...count].map(([id, n]) => `${n} ${asked(plan.find((p) => p.id === id)!, n)}`).join(', ');
 }
 export const REPEAT_WHY = 'Repeat: every War Factory keeps building it while the money lasts.';
 export const ATTACK_UNDERWAY_WHY = 'Your army is on its way in. Keep training: new units follow it while it gathers, later ones join the next attack.';
@@ -720,7 +726,7 @@ export default function FieldOrders({
   // arms make weak against armour, so its cheapest main-line unit (cannon warhead: a battle tank, or a
   // country's unique tank) comes first ("Tanks win battles"), then its cheapest armed unit, then any.
   const cheapest = (list: readonly HudUnitButton[]) =>
-    list.filter((u) => u.available && u.permitted && u.matchup !== null).reduce<HudUnitButton | null>((best, u) => (!best || u.cost < best.cost ? u : best), null);
+    list.filter((u) => u.available && u.permitted && u.matchup !== null && u.strength !== 0).reduce<HudUnitButton | null>((best, u) => (!best || u.cost < best.cost ? u : best), null);
   const lineUnit = (list: readonly HudUnitButton[]) => cheapest(list.filter((u) => u.warhead === 'cannon'));
   // Polish loop 38: while the War Factory is still going up its units are not available yet, and the
   // Barracks fallback offered 'TRAIN 5 RIFLEMEN' (an infantry army that ticked the step off and lost to
@@ -741,7 +747,7 @@ export default function FieldOrders({
   const defencesAhead = lastAttackLostToDefences || (enemyDefences ?? 0) > 2;
   // Tanks first, then rockets, artillery and a few riflemen: one cheap unit over and over fell to the first turret.
   const inFactory = new Set(factoryUnits.map((u) => u.id));
-  const options = units.flatMap((u) => (u.warhead !== null && !u.harvester && (inFactory.has(u.id) || u.infantry || u.id === leadUnit?.unitId) ? [{ ...u, warhead: u.warhead, strength: u.strength ?? 1, infantry: !!u.infantry, lead: u.id === leadUnit?.unitId, available: u.available && u.permitted }] : []));
+  const options = units.flatMap((u) => (u.warhead !== null && !u.harvester && u.strength !== 0 && (inFactory.has(u.id) || u.infantry || u.id === leadUnit?.unitId) ? [{ ...u, warhead: u.warhead, strength: u.strength ?? 1, infantry: !!u.infantry, lead: u.id === leadUnit?.unitId, available: u.available && u.permitted }] : []));
   const training = { rich: credits >= SURPLUS_CREDITS, factory: owned('war_factory') > 0, defences: enemyDefences ?? 0, leadShare: leadUnit?.share };
   const mixed = nextToTrain(options, armyMix, { ...training, footEnough: enoughFoot(force + queuedCombat, attackArmyInfantry + queuedFoot) });
   const mixPick = units.find((u) => u.id === mixed?.id) ?? null;
@@ -804,7 +810,7 @@ export default function FieldOrders({
       ? queuedCombat > 0 ? { kind: 'queue' } : null
       : trainUnit && trainCount > 0 && onTrain
         ? { kind: 'press' }
-        : { kind: 'money', name: plan[0].name, count: Math.max(1, strengthTrainCount(readyAt, strength, queuedStrength, plan[0].strength)) };
+        : moneyFor(plan[0], Math.max(1, strengthTrainCount(readyAt, strength, queuedStrength, plan[0].strength)));
   const harvesterButton = noHarvester ? (units.find((u) => u.harvester) ?? null) : null;
   // The second-harvester step's one-tap Train (polish loop 62), the same button as the replacement's.
   const harvesterStep = next >= 0 && STEPS[next].key === 'harvester2' && !noYard ? (units.find((u) => u.harvester && u.permitted) ?? null) : null;
@@ -927,7 +933,7 @@ export default function FieldOrders({
       ? `${factoryGain}, but it uses ${factoryPowerUse} power and you have ${Math.max(0, powerSpare ?? 0)} spare. Build a Power Plant first: press Build.`
       : `${factoryGain}. Press Build.`
     : surplusUnit
-      ? `Unspent money does not fight. Queue more ${pluralUnit(surplusUnit.name, 2)}.`
+      ? `Unspent money does not fight. Queue more ${asked(surplusUnit, 2)}.`
       : 'Unspent money does not fight: train more units.';
   // Repeat keeps the price of what the orders pursue (polish loop 58). Playtest 12: shownBuild is null
   // while that structure is unaffordable, so repeat spent the bank to $44 and the $2,000 Expand refinery
@@ -1065,7 +1071,7 @@ export default function FieldOrders({
         {/* The unit is on the button (playtest 6: 'TRAIN ×5' did not say what it trains). Playtest 12: after
             'Train 5 Light Tanks' the button read 'Train 1 Light Tank', as if the tap had queued one: with
             some already queued it asks for 'more'. */}
-        Train {count} {queuedArmy > 0 ? 'more ' : ''}{pluralUnit(unit.name, count)}
+        Train {count} {queuedArmy > 0 ? 'more ' : ''}{asked(unit, count)}
       </button>
     );
   const actionButton = (build: string | null, label: string, allowTrain: boolean) =>
@@ -1217,7 +1223,7 @@ export default function FieldOrders({
       </button>
     ) : count === 0 || factories >= 2 || bigBank ? (
       <button type="button" onClick={() => onToggleRepeat(u.id)} data-tone="main" className={ORDER_CLASS} title={REPEAT_WHY}>
-        Keep training {pluralUnit(u.name, 2)}
+        Keep training {asked(u, 2)}
       </button>
     ) : null;
   /** The money the opening still asks for. */
@@ -1265,7 +1271,7 @@ export default function FieldOrders({
           : `Train ${surplusCount} ${pluralUnit(surplusUnit.name, surplusCount)} ($${surplusUnit.cost} each)`
       }
     >
-      Train {pluralUnit(surplusUnit.name, 2)}
+      Train {asked(surplusUnit, 2)}
     </button>
   ) : null;
   // The line has no 'Funds piling up' row above the button: it names what it builds.
@@ -1274,7 +1280,7 @@ export default function FieldOrders({
   const tankWait: LineButton | null =
     tankShort && !tankShort.available && queuedCombat === 0 && onTrain && !armyHeld ? (
       <button key="tank wait" type="button" disabled data-tone="go" className={ORDER_CLASS} title={`The money goes into the next ${tankShort.name}: lighter units fall to the first turret`}>
-        {tankShort.name} at ${tankShort.cost.toLocaleString('en-US')}
+        {upperFirst(asked(tankShort, 1))} at ${tankShort.cost.toLocaleString('en-US')}
       </button>
     ) : null;
   const keepTrainRepeat = keepTrainUnit ? repeatAction(keepTrainUnit, keepTrainCount) : null;
@@ -1292,7 +1298,7 @@ export default function FieldOrders({
             : `Train ${keepTrainCount} ${pluralUnit(keepTrainUnit.name, keepTrainCount)} ($${keepTrainUnit.cost} each): they follow the army while it gathers`
         }
       >
-        Train {pluralUnit(keepTrainUnit.name, 2)}
+        Train {asked(keepTrainUnit, 2)}
       </button>
     ) : null;
   // The final order's one tap (polish loop 28): newcomers finished the checklist and stalled at a
@@ -1302,7 +1308,7 @@ export default function FieldOrders({
   const rebuildWhy =
     rebuildArmyWhy(lastAttackLost, lastAttackLostReason) +
     (lastAttackLostToDefences && siegeLocked && trainUnit ? ` ${siegeLocked.name} ${siegeLocked.reason?.replace(/^Requires /, 'needs a ')}: until then, bring more ${pluralUnit(trainUnit.name, 2)} than last time.` : '');
-  const smallForceHint = `${smallForceText(force, readyAt, enemyDefences, attackArmyInfantry, enemyArmySeen, enemyLevel)}${plan.some((p) => p.id !== plan[0].id) ? `. For example ${planParts(plan)}` : ''}${leadUnit ? `. Plan: ${leadUnit.plan.replace(/\.$/, '')}` : ''}`;
+  const smallForceHint = `${smallForceText(force, readyAt, enemyDefences, attackArmyInfantry, enemyArmySeen, enemyLevel)}${plan.some((p) => p.id !== plan[0].id) ? `. For example ${planParts(plan)}` : ''}${leadUnit?.plan ? `. Plan: ${leadUnit.plan.replace(/\.$/, '')}` : ''}`;
   // Playtest 12: a big infantry army has the numbers but not the strength: the confirm says which.
   // Playtest 13: only when most of it is infantry (8 Light Tanks + 6 Riflemen read 'Mostly infantry?').
   const manyWeak = force >= readyAt;
@@ -1375,7 +1381,7 @@ export default function FieldOrders({
       : null;
   const shipsAdvice = () => {
     if (building('naval_yard')) return 'Naval Yard under construction…';
-    if (warship && shipsWanted > 0) return `train ${shipsWanted} ${pluralUnit(warship.name, shipsWanted)}`;
+    if (warship && shipsWanted > 0) return `train ${shipsWanted} ${asked(warship, shipsWanted)}`;
     if (shipsQueued > 0) return `${shipsQueued} on the way`;
     if (shipsSave) return brief ? saveText(shipsSave) : saveText(shipsSave).replace(/^./, (c) => c.toLowerCase());
     if (shipsBuild) return `build ${withArticle(structures.find((x) => x.id === shipsBuild)?.name ?? '')} ${shipsBuild === 'missile_emplacement' ? 'by the shore' : 'to answer them'}`;
@@ -1385,7 +1391,7 @@ export default function FieldOrders({
   const shipsWhy = 'Tanks cannot follow them out to sea. Keep your army off the shore until you have ships of your own.';
   const shipsAction = !shipsNear ? null : warship && onTrain ? (
     <button type="button" disabled={shipsWanted === 0} onClick={() => onTrain(warship.id, warship.producerId, shipsWanted)} data-tone="go" className={ORDER_CLASS} title={`$${warship.cost} each`}>
-      {shipsWanted === 0 ? 'Training…' : `Train ${shipsWanted} ${pluralUnit(warship.name, shipsWanted)}`}
+      {shipsWanted === 0 ? 'Training…' : `Train ${shipsWanted} ${asked(warship, shipsWanted)}`}
     </button>
   ) : shipsBuild && onBuild ? (
     <button type="button" onClick={() => onBuild(shipsBuild)} data-tone="go" className={ORDER_CLASS}>
@@ -1625,9 +1631,9 @@ export default function FieldOrders({
                     : null);
   const riderBuild = fightTrain ? null : fight === 'base' && fightText ? (idleMoney ? lastStandId : null) : finalOrder && urgentBuild ? lateBuild : finalOrder && surplusBuild ? surplusBuild : finalOrder && riderTrain ? null : shownOrder;
   /** What B does, in the order's own words where they name it. */
-  const deed = riderBuild ? `Build ${withArticle(structures.find((x) => x.id === riderBuild)?.name ?? '')}` : riderTrain ? `Train ${riderTrain.count} ${pluralUnit(riderTrain.unit.name, riderTrain.count)}` : null;
+  const deed = riderBuild ? `Build ${withArticle(structures.find((x) => x.id === riderBuild)?.name ?? '')}` : riderTrain ? `Train ${riderTrain.count} ${asked(riderTrain.unit, riderTrain.count)}` : null;
   const names = (text: string) => {
-    const name = riderBuild ? structures.find((x) => x.id === riderBuild)?.name : riderTrain?.unit.name;
+    const name = riderBuild ? structures.find((x) => x.id === riderBuild)?.name : riderTrain && asked(riderTrain.unit, 2);
     return !!name && text.toLowerCase().includes(name.toLowerCase());
   };
   // The attack order is about buttons a rider does not have: they lead it themselves.

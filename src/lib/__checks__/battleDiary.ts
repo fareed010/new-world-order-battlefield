@@ -33,7 +33,7 @@ function play(config: MatchConfig, bots: readonly SkirmishBot[], ticks: number, 
 }
 
 async function main() {
-  const { clearDiary, keepDiary, loadDiary } = await import('../battleDiary');
+  const { clearDiary, diaryOutdated, keepDiary, loadDiary } = await import('../battleDiary');
   function survives(what: string, config: MatchConfig, bots: readonly SkirmishBot[], orders: () => Orders, least: number) {
     const whole = play(config, bots, 1400, null, orders());
     const first = play(config, bots, 1400, null, orders());
@@ -60,6 +60,8 @@ async function main() {
   // Rules that have changed since would lead to another battle.
   store.set('rts:orders:old', JSON.stringify({ rules: 'other', through: 5, orders: [] }));
   assert.equal(loadDiary('old'), null);
+  assert.equal(diaryOutdated('old'), true, 'the player is not told why his battle starts again');
+  assert.equal(diaryOutdated('none'), false);
   console.log('battle diary: ok');
 }
 void main();

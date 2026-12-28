@@ -58,7 +58,7 @@ function checkSpec(): void {
   // With its own weapons (MatchConfig.nativeArms) a jeep stands beside two riflemen, and it hunts tanks.
   const native = getCountryTechTree('iran', null, { ...NEW_MATCH_RULES, nativeArms: true });
   eq('starting units with its own weapons', native.startingUnits.map((su) => [su.count, native.units[su.unitTypeId].name]), [[1, 'Mobile Construction Vehicle'], [1, 'Safir Jeep'], [2, 'Masaf-2 Rifleman'], [1, 'Engineer']]);
-  eq('starting units of a new match', getCountryTechTree('iran', null, NEW_MATCH_RULES).startingUnits, c.startingUnits);
+  eq('starting units without them', getCountryTechTree('iran', null, { ...NEW_MATCH_RULES, nativeArms: false }).startingUnits, c.startingUnits);
   eq('superweapon', [c.superweapon.id, c.superweapon.kind, c.superweapon.radiusTiles], ['plateau_dust_front', 'damage_over_time', 4]);
 
   const tree = getCountryTechTree('iran', null, OLD_MATCH_RULES);

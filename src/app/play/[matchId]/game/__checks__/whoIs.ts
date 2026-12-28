@@ -61,7 +61,7 @@ for (const kind of Object.keys(MAP_EVENTS) as MapEventKind[])
 
 // The timers name the nation, and in the last minute what comes.
 const timers = (secondsLeft: number, narrow = false) => {
-  const hud = { enemySuperweapons: [{ key: 'a', siteId: 4, name: 'Rally Call', country: 'China', does: superweaponDoes('spawn'), secondsLeft, ready: false, holdUntilSeconds: null }] } as unknown as HudSnapshot;
+  const hud = { enemySuperweapons: [{ key: 'a', siteId: 4, name: 'Rally Call', country: 'China', does: superweaponDoes({ kind: 'spawn', radiusTiles: 2 }), secondsLeft, ready: false, holdUntilSeconds: null }] } as unknown as HudSnapshot;
   return renderToStaticMarkup(createElement(SuperweaponTimers, { hud, ctrl: {} as never, touch: false, narrow }));
 };
 /** What is seen of it: without what only a screen reader says. */

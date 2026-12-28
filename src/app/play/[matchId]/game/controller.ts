@@ -142,7 +142,7 @@ import { MarkPlate } from './markPlate';
 import { withoutLosses } from './theatre/toll';
 import { heldChairs, purseOf } from './theatre/view';
 import { WHEEL_PHRASES, pingName } from './theatre/words';
-import { keepDiary, loadDiary } from '@/lib/battleDiary';
+import { diaryOutdated, keepDiary, loadDiary } from '@/lib/battleDiary';
 import { CHAIR_SHORT } from '@/lib/crisis';
 import { CHAIR_GROUND, CHAIR_NAVY, CHAIR_SPECIAL } from '@/config/theatre';
 import { QUICK_TEXT, type QuickId } from '@/shared/talk';
@@ -1378,6 +1378,8 @@ export class GameController {
   private readonly aiLevel = new Map<PlayerId, AIDifficultyId>();
   /** Replaying the relay's tick history after a page-reload rejoin (presentation hooks muted). */
   private catchingUp = false;
+  /** It was kept before an update of the game: said once, in its first tick. */
+  private startsAgain = false;
   /** A battle against bots: the host in this page, whose diary outlives a reload. */
   private readonly host: SkirmishHost | null;
 
@@ -1402,6 +1404,7 @@ export class GameController {
     }
     const relay = getRelay();
     // Skirmish: an in-process host plays the relay's role and runs the AI seats.
+    this.startsAgain = !!bots && diaryOutdated(config.matchId);
     this.host = bots ? new SkirmishHost(this.sim, localSeatId, bots, loadDiary(config.matchId)) : null;
     const transport: LockstepTransport = this.host ?? {
           drainTicks: () => relay.drainTicks(),
@@ -1716,6 +1719,10 @@ export class GameController {
   private finalCredits: number | null = null;
 
   private afterStep(commands: readonly GameCommand[]): void {
+    if (this.startsAgain) {
+      this.startsAgain = false;
+      this.notice('The game was updated, so this battle starts again from its beginning', 10_000);
+    }
     this.crisis?.afterStep(this.catchingUp, this.config.tickRateHz > 0 ? this.config.tickRateHz : TICK_RATE_HZ);
     if (!this.catchingUp) this.views.afterStep(performance.now());
     if (this.pendingSells.size) this.settleSells(commands);
@@ -5752,7 +5759,7 @@ export class GameController {
       siteId,
       name: owner.techTree.superweapon.name,
       country: nationCalled(named(this.sim.state.players), owner.id),
-      does: superweaponDoes(owner.techTree.superweapon.kind),
+      does: superweaponDoes(owner.techTree.superweapon),
       secondsLeft: Math.ceil((left * (owner.lowPower ? 2 : 1)) / tickHz),
       ready: owner.superweaponReady,
       holdUntilSeconds: (() => {
@@ -6150,7 +6157,7 @@ export class GameController {
     const defs = me?.techTree.units ?? {};
     const lead = leadUnitOf(me?.countryId)?.unitId;
     const queued = this.sim.state.entities.flatMap((e) => (e.kind === 'structure' && e.hp > 0 && e.ownerId === this.localNationId ? e.productionQueue : []));
-    return armyMix([...army.map((e) => e.typeId), ...queued].flatMap((id) => (defs[id]?.weapon ? [{ cost: defs[id].cost, warhead: actsLike(defs[id].weapon), infantry: defs[id].category === 'infantry', lead: id === lead }] : [])));
+    return armyMix([...army.map((e) => e.typeId), ...queued].flatMap((id) => (defs[id]?.weapon?.targets.includes('ground') ? [{ cost: defs[id].cost, warhead: actsLike(defs[id].weapon), infantry: defs[id].category === 'infantry', lead: id === lead }] : [])));
   }
 
   private infantryCount(units: readonly Entity[]): number {
@@ -8444,7 +8451,7 @@ export class GameController {
       enemyWorn: this.enemyWorn(),
       sideAim: this.sideAimNow(),
       attackPower: this.attackPowerNow(),
-      leadUnit: leadUnitOf(me?.countryId),
+      leadUnit: leadUnitOf(me?.countryId, this.config),
       lastAttackLostReason: this.lastAttackLostReason,
       lastAttackLostToDefences: this.lastAttackLostToDefences,
       enemyDefences: this.knownEnemyDefences(),

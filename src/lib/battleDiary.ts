@@ -18,6 +18,16 @@ interface Kept extends BattleDiary {
 
 const key = (matchId: string) => PREFIX + matchId;
 
+/** The game was updated since this battle was kept: its orders lead nowhere now, and it starts again. */
+export function diaryOutdated(matchId: string): boolean {
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(key(matchId)) ?? 'null') as Kept | null;
+    return !!kept && kept.rules !== SIM_CONTENT_HASH;
+  } catch {
+    return false;
+  }
+}
+
 export function loadDiary(matchId: string): BattleDiary | null {
   try {
     const kept = JSON.parse(sessionStorage.getItem(key(matchId)) ?? 'null') as Kept | null;

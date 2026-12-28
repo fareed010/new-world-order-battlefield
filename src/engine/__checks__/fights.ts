@@ -9,8 +9,8 @@
  *   npm run fights -- --only=rides --from=home   rides in the tank furthest from the enemy, not the foremost
  *   npm run fights -- --only=fights     only 'fights', 'driver', 'matches' or 'rides'
  *   npm run fights -- --only=slots      equal money of one slot, nation against nation: how often each wins (rules of a new match)
- *   npm run fights -- --only=slots --with=nativeArms --slot=heavy_tank   with nations' own weapons, one slot; --jobs=1 for one process
- *   npm run fights -- --only=versus --with=nativeArms --slot=heavy_tank --against=rocket_trooper   one slot against another for equal money, every nation against every other
+ *   npm run fights -- --only=slots --slot=heavy_tank   one slot, or with --without=nativeArms the common weapons; --jobs=1 for one process
+ *   npm run fights -- --only=versus --slot=heavy_tank --against=rocket_trooper   one slot against another for equal money, every nation against every other
  *
  * A report, not a check: bigFights.ts holds a few of these numbers to their bounds. Same seed, same numbers.
  */
@@ -540,8 +540,8 @@ export function rides(seed: number, mapId: string, level: AIDifficulty, play: Pl
 type Job = { kind: 'fight'; seed: number; size: number; focus: boolean } | { kind: 'driver'; seed: number; play: Play } | { kind: 'match'; seed: number; mapId: string; level: AIDifficulty } | { kind: 'rides'; seed: number; mapId: string; level: AIDifficulty; play: Play } | { kind: 'slot'; seed: number; slot: SlotName; nations: readonly [PlayableCountryId, PlayableCountryId]; against?: SlotName };
 type Done = Job & { result: number | FightResult | DriveResult | MatchResult | DriveResult[] };
 
-/** `--with=nativeArms` */
-const NATIVE = process.argv.includes('--with=nativeArms');
+/** As new battles have it, unless `--without=nativeArms`. */
+const NATIVE = !WITHOUT.includes('nativeArms');
 const run = (j: Job, big: boolean) => (j.kind === 'slot' ? (j.against ? versus(j.seed, j.slot, j.against, j.nations, NATIVE) : slotFight(j.seed, j.slot, j.nations, NATIVE)) : j.kind === 'fight' ? fight(j.seed, j.size, big, j.focus) : j.kind === 'driver' ? driven(j.seed, j.play, big) : j.kind === 'rides' ? rides(j.seed, j.mapId, j.level, j.play, big) : match(j.seed, j.mapId, j.level, big));
 const flag = (name: string, fallback: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1] ?? fallback;
 export const middle = (v: readonly number[], q = 0.5) => [...v].sort((a, b) => a - b)[Math.min(v.length - 1, Math.floor(v.length * q))] ?? 0;

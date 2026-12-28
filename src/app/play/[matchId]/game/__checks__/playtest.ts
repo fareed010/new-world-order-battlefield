@@ -766,12 +766,16 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
     check(Math.abs(strength - 8.5) < 1e-9 && shownStrength(9.9999) === 9 && shownStrength(10) === 10, `strength: 29 Riflemen + 4 Light Tanks is 8.5 (${strength})`);
     const infantry = render({ attackArmyCount: 33, attackArmyStrength: strength, attackArmyInfantry: 29, enemyDefences: 1, units: [lt], factoryUnits: [lt] });
     check(/>Attack early</.test(infantry) && /Mostly infantry: turrets/.test(infantry) && /Army \d+% ready to attack: train more/.test(infantry) && /Train 5 Light Tanks/.test(infantry), 'field orders: 33 mostly-infantry units are not ready: amber Attack early, why, and Train 5 Light Tanks');
+    // Loop 276: 'Train 5 Javelin and Stinger Troopers' filled a phone's line; the card says large what it is.
+    const native = { ...lt, name: 'M2A4 Bradley', own: { role: 'Light armour' } as HudUnitButton['own'] };
+    const own = render({ attackArmyCount: 33, attackArmyStrength: strength, attackArmyInfantry: 29, enemyDefences: 1, units: [native], factoryUnits: [native] });
+    check(/Train 5 light armour/.test(own) && /title="Train 5 M2A4 Bradleys/.test(own), 'field orders: with weapons of its own an order says the kind, and the real name when pointed at');
     const armour = render({ attackArmyCount: 21, attackArmyStrength: 6 * rifle + 15 * lt.strength, attackArmyInfantry: 6, enemyDefences: 1, units: [lt], factoryUnits: [lt] });
     check(/>Attack</.test(armour) && !/Attack early/.test(armour), 'field orders: 15 Light Tanks and 6 Riflemen (strength 21.6) show the plain Attack');
     // Playtest 13: 10 Light Tanks + 6 Riflemen (strength 14.6) read as ready (14) and were wiped by
     // Recruit; with 16 units the not-ready line blamed infantry though most of the force was tanks.
     const light = render({ attackArmyCount: 21, attackArmyStrength: 10 * rifle + 11 * lt.strength, attackArmyInfantry: 10, enemyDefences: 1, units: [lt], factoryUnits: [lt] });
-    check(/>Attack early</.test(light) && /Too light: light tanks/.test(light) && /Army \d+% ready to attack: train more/.test(light) && !/Mostly infantry/.test(light), 'field orders: 11 Light Tanks + 10 Riflemen are not ready, and the line says too light, not mostly infantry');
+    check(/>Attack early</.test(light) && /Too light: light vehicles/.test(light) && /Army \d+% ready to attack: train more/.test(light) && !/Mostly infantry/.test(light), 'field orders: 11 Light Tanks + 10 Riflemen are not ready, and the line says too light, not mostly infantry');
     check(attackReadyUnits(null) > 10 * lt.strength + 6 * rifle && attackReadyUnits(1) > 10 * lt.strength + 6 * rifle, 'attack size: the wiped 10 Light Tanks + 6 Riflemen push is below the ready bar, scouted or not');
     check(strengthTrainCount(10, 8.5, 0, 1.4) === 2 && strengthTrainCount(10, 8.5, 1.4, 1.4) === 1 && strengthTrainCount(10, 8.5, 2.8, 1.4) === 0 && strengthTrainCount(30, 0, 0, 1.4) === 5, 'strength train count: what is missing, counting the queue, at most 5');
     // Playtest 12 (wording): 'gather 10+ before you push' right after a 13-unit push was wiped.

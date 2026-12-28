@@ -7,6 +7,8 @@ import { COUNTRY_IDS, NEW_MATCH_RULES, buildTechTree, describePassive, getCountr
 import { WARHEAD_MATCHUP, type WeaponDefinition } from '@/config/units';
 import { actsLike, matchupWords, rangeWords } from '@/config/weaponWords';
 
+/** Everybody's weapons, as battles before loop 276 have them. */
+const COMMON = { ...NEW_MATCH_RULES, nativeArms: false };
 const own = (nation: PlayableCountryId) => getCountryTechTree(nation, null, { ...NEW_MATCH_RULES, nativeArms: true });
 const gun = (id: string): WeaponDefinition => own('russia').units[id].weapon!;
 
@@ -26,7 +28,7 @@ assert.equal(actsLike({ warhead: 'cannon', vs: { none: 200, light: 40, heavy: 10
 
 let same = 0;
 for (const nation of COUNTRY_IDS) {
-  const tree = playedTree(nation);
+  const tree = getCountryTechTree(nation, null, COMMON);
   for (const u of Object.values(tree.units)) {
     if (!u.weapon) continue;
     assert.equal(matchupWords(u.weapon, !!u.native), WARHEAD_MATCHUP[u.weapon.warhead]);
@@ -39,7 +41,8 @@ for (const nation of COUNTRY_IDS) {
 // The bonus on China's riflemen names what China fields.
 const named = (tree: CountryTechTree) => tree.country.passives.flatMap((p) => describePassive(p, tree)).filter((line) => /rifle/i.test(line));
 const china = buildTechTree('china', null, NEW_MATCH_RULES, { units: { rifleman: { name: 'QBZ-191 Rifleman', trait: 'Quick' } } });
-assert.ok(named(playedTree('china')).every((line) => line.startsWith('Rifleman')), named(playedTree('china')).join());
+assert.ok(named(getCountryTechTree('china', null, COMMON)).every((line) => line.startsWith('Rifleman')));
+assert.ok(named(playedTree('china')).every((line) => line.startsWith('QBZ-191 Rifleman')), 'the menus show another rifle than is played');
 assert.ok(named(china).length > 0 && named(china).every((line) => line.startsWith('QBZ-191 Rifleman')), named(china).join());
 
 console.log(`words: ${same} common weapons read as before; the BMP-3 is "${matchupWords(bmp, true)}", Kornet reaches ${rangeWords(gun('rocket_trooper'))}`);

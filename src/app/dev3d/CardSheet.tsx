@@ -47,7 +47,7 @@ export default function CardSheet({ nation, arms }: { nation: PlayableCountryId;
   const narrow = useMedia(NARROW_QUERY);
   const [ctrl] = useState(() => {
     const { config, bots } = createSkirmish({ playerName: 'Me', countryId: nation, mapId: 'random', opponents: [{ countryId: 'random', difficulty: 'easy' }] });
-    const c = new GameController({ ...config, ...(arms ? { nativeArms: true } : {}) }, config.players[0].id, bots);
+    const c = new GameController({ ...config, nativeArms: arms !== null }, config.players[0].id, bots);
     if (arms === 'longest' || (arms && !hasOwnArms(nation))) {
       const me = c.sim.getPlayer(config.players[0].id);
       const words = Object.entries(madeUpArms(nation).units).map(([id, { name, trait }]) => [id, { ...me.techTree.units[id], name: name!, native: { nation, trait } }]);
@@ -73,7 +73,7 @@ export default function CardSheet({ nation, arms }: { nation: PlayableCountryId;
   const handlers = { onPick: none, onCancel: none, onRepeat: none };
   const special = hud.powers.filter((p) => p.superweapon).map((p) => ({ ...p, ready: true, online: true, permitted: true, secondsLeft: 0 }));
   const rail = { targeting: null, onSelect: none, onExplain: none };
-  const warned = { ...hud, enemySuperweapons: special.map((p) => ({ key: p.id, siteId: 1, name: p.name, country: getCountry(nation).name, does: superweaponDoes(ctrl.sim.getPlayer(ctrl.localNationId).techTree.superweapon.kind), secondsLeft: 42, ready: false, holdUntilSeconds: null })) };
+  const warned = { ...hud, enemySuperweapons: special.map((p) => ({ key: p.id, siteId: 1, name: p.name, country: getCountry(nation).name, does: superweaponDoes(ctrl.sim.getPlayer(ctrl.localNationId).techTree.superweapon), secondsLeft: 42, ready: false, holdUntilSeconds: null })) };
   const units = hud.unitGroups.flatMap((g) => g.units).filter((u) => u.own);
   return (
     <div className={`${figureFont.variable} fixed inset-0 bg-[var(--bg)] text-[var(--text)]`}>

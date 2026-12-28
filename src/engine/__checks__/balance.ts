@@ -8,7 +8,7 @@
  *   npm run balance -- --undecided                        also name the matches nobody won
  *
  *   npm run balance -- --without=lastingOre               play without a setting, to see what it changes
- *   npm run balance -- --with=nativeArms                  play with one that new matches do not have yet (TECH_RULES)
+ *   npm run balance -- --with=RULE                        play with one that new battles do not have yet (TECH_RULES)
  *
  * A report, not a pass/fail check: `npm run check:all` does not run it. Each pair plays every map and seed twice
  * with the seats swapped, so a good spawn helps both nations equally. Matches run with a skirmish's settings
@@ -18,7 +18,7 @@
 import { fork } from 'node:child_process';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { PLAYABLE_COUNTRY_IDS, techRule, type TechRule } from '@/config/countries';
+import { NEW_BATTLE, PLAYABLE_COUNTRY_IDS, techRule, type TechRule } from '@/config/countries';
 import { TICK_RATE_HZ, compareCommands, isAIDifficultyId, type GameCommand, type MatchConfig } from '@/shared/types';
 import type { AIDifficulty } from '@/config/ai';
 import { AIController } from '../ai/AIController';
@@ -53,16 +53,8 @@ function play(duel: Duel): Result {
     inputDelayTicks: 1,
     mapId: duel.mapId,
     players: duel.countries.map((countryId, i) => ({ id: `n-${i}`, name: `N${i}`, slot: duel.swapped ? 1 - i : i, countryId })),
-    airlift: true,
     mapEvents: true,
-    raids: true,
-    navies: true,
-    steadyWar: true,
-    longGuns: true,
-    spacing: true,
-    lastingOre: true,
-    bigFights: true,
-    finalRules: true,
+    ...NEW_BATTLE,
   };
   for (const key of duel.without) if (!Reflect.deleteProperty(config, key)) throw new Error(`cannot leave out ${key}`);
   for (const key of duel.added) config[key] = true;

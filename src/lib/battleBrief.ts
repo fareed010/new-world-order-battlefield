@@ -30,7 +30,7 @@ const MOST_PEOPLE = 2;
 /** What a hand can do in 3D, with keys and by touch. The flat map has no wheel to take and no Earth. */
 const TIPS_BY_KEYS = ['Press V to drive any of your units yourself.', 'Press Space to see the largest fight.', 'Zoom all the way out to see the whole Earth.'];
 const TIPS_BY_TOUCH = ['Pick a unit and take the wheel: you can drive any of them yourself.', 'Pinch all the way out to see the whole Earth.'];
-const TIPS = ['Rocket Troopers stop tanks. Riflemen stop infantry.', 'Put up a Gun Turret early: the first raid comes within minutes.', 'Bring tanks and artillery together, and go in with everyone at once.'];
+const TIPS = ['Missile troops hurt tanks. Riflemen stop infantry.', 'Put up a Gun Turret early: the first raid comes within minutes.', 'Bring tanks and artillery together, and go in with everyone at once.'];
 
 /** Who fights whom, in one line. With other people in the battle every side has their names. */
 export function matchup(config: Pick<MatchConfig, 'players' | 'seats' | 'diplomacy'>, seatId: PlayerId): string {
@@ -62,7 +62,7 @@ export function battleBrief(config: MatchConfig, seatId: PlayerId, { operation, 
   const place = { mapId: config.mapId, to: isMapId(config.mapId) ? getMapCatalogEntry(config.mapId).name : 'Battlefield', who: matchup(config, seatId) };
   if (config.theatre) return { ...place, ...crisisOrder(config, seatId) };
   const nation = config.players.find((p) => p.id === nationOfSeat(config, seatId));
-  const plan = leadUnitOf(nation?.countryId)?.plan;
+  const plan = leadUnitOf(nation?.countryId, config)?.plan;
   const tips = [...(plan ? [plan] : []), ...(hands === 'flat' ? [] : hands === 'touch' ? TIPS_BY_TOUCH : TIPS_BY_KEYS), ...TIPS];
   return {
     ...place,

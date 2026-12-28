@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { NO_ARMY, armyPlan, nextToTrain, type TrainOption } from '../armyAdvice';
 import { Assault, LINE_TILES } from '../assault';
 import { sendArmy, type StartMarch } from './assaultField';
+import { PLAYABLE_COUNTRY_IDS, playedTree } from '@/config/countries';
+import { strengthOf } from '../hudText';
 import { Follower } from './follower';
 
 const middle = (ns: readonly number[]) => [...ns].sort((a, b) => a - b)[ns.length >> 1];
@@ -29,6 +31,13 @@ const middle = (ns: readonly number[]) => [...ns].sort((a, b) => a - b)[ns.lengt
   assert.equal(armyPlan(named, { ...NO_ARMY, tank: 3000 + one.cost }, 14 - one.strength, { ...how, units: 7 }).length, long.length - 1, 'a unit trained as advised does not lower the number by one');
   assert.equal(armyPlan([], NO_ARMY, 14, how).length, 0);
   assert.equal(pick(all.filter((u) => u.infantry), { foot: 100 }, false, false), 'rocket_trooper', 'without a factory there is nothing to wait for');
+}
+
+// A vehicle that only shoots at aircraft takes no base: it is no part of the strength to attack with. China's also fires at soldiers.
+for (const nation of PLAYABLE_COUNTRY_IDS) {
+  const { air_guard: guard, light_tank: tank } = playedTree(nation).units;
+  assert.equal(strengthOf(guard) > 0, guard.weapon!.targets.includes('ground'), `${guard.name} (${nation}) counts ${strengthOf(guard)} for an attack`);
+  assert(strengthOf(tank) > 0.5, `${tank.name} (${nation}) counts ${strengthOf(tank)}`);
 }
 
 const said: string[] = [];

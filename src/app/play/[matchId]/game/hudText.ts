@@ -277,8 +277,9 @@ export const ENEMY_ARMY_SEEN_SECONDS = 90;
 export function unitStrength(cost: number, infantry: boolean): number {
   return infantry ? cost / 1000 : cost / 500;
 }
-/** Soldiers with a cannon (Jade Guard) stand up to armour like a tank does, so they count in full. */
+/** Soldiers with a cannon stand up to armour like a tank does, so they count in full. What only shoots at aircraft takes no base and holds none. */
 export function strengthOf(def: Pick<UnitDefinition, 'cost' | 'category' | 'weapon'>): number {
+  if (def.weapon && !def.weapon.targets.includes('ground')) return 0;
   return unitStrength(def.cost, def.category === 'infantry' && (!def.weapon || actsLike(def.weapon) !== 'cannon'));
 }
 
@@ -317,7 +318,7 @@ export function smallForceText(units: number, readyAt: number, enemyDefences: nu
   if (units >= readyAt && mostlyInfantry(units, infantry))
     return 'Mostly infantry: turrets cut infantry down and shrug off rifle fire. Add tanks';
   // Playtest 13: 8 Light Tanks and 6 Riflemen were told 'Mostly infantry'.
-  if (units >= readyAt) return 'Too light: light tanks and infantry melt under turret fire. Add heavier tanks or artillery';
+  if (units >= readyAt) return 'Too light: light vehicles and infantry melt under turret fire. Add heavier tanks or artillery';
   if (enemyDefences === null) return `${UNSCOUTED_TEXT}. Scout it: with few defences you need fewer units`;
   if (enemyDefences > 2) return `The enemy base has ${enemyDefences} defences: your heaviest tanks or artillery do best against them`;
   return 'A smaller army would be shot down one by one at his base: tanks count most, riflemen hardly at all';
@@ -430,12 +431,12 @@ export function enemySuperweaponReadyText(holdUntilSeconds: number | null): stri
 }
 
 /** What a hostile superweapon will do, for whoever has never seen it. */
-const SUPERWEAPON_DOES: Record<SuperweaponDefinition['kind'], string> = {
-  strike: 'One heavy blow on a small area',
-  damage_over_time: 'Wears down all in a wide area',
-  spawn: 'Lands infantry where they see',
-};
-export const superweaponDoes = (kind: SuperweaponDefinition['kind']): string => SUPERWEAPON_DOES[kind];
+export function superweaponDoes({ kind, radiusTiles }: Pick<SuperweaponDefinition, 'kind' | 'radiusTiles'>): string {
+  if (kind === 'spawn') return 'Lands infantry where they see';
+  if (kind === 'damage_over_time') return 'Wears down all in a wide area';
+  return radiusTiles >= WIDE_STRIKE_TILES ? 'Heavy blows on a wide area' : 'Heavy blows on a small area';
+}
+const WIDE_STRIKE_TILES = 3;
 
 /** HudSnapshot.lastAttackLostReason: 'mostly to Heavy Tank fire (14 lost) and Gun Turret fire (9 lost). <counter>'. */
 export function attackLostReason(killers: readonly AttackKiller[], counter: string): string | null {

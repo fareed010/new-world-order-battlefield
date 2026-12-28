@@ -9,12 +9,13 @@ import { Figure, HudFact, HudLabel, KeyCap, clock } from './ui';
 /** A nation's own two powers, the superweapon, and the Airlift every nation has. */
 const powerKey = (p: Pick<HudPower, 'kind' | 'superweapon'>, i: number): string => (p.superweapon ? 'L' : p.kind === 'airlift' ? 'Y' : 'JK'[i]);
 
-/** A support power's short name; a superweapon's first word. */
+/** A support power's short name, by id; a superweapon's first word says enough, but for this one. */
 const POWER_SHORT: Readonly<Record<string, string>> = {
   airstrike: 'Airstrike',
   recon_drone: 'Recon',
   paratrooper_drop: 'Paradrop',
   emergency_repair: 'Repair',
+  tempest_salvo: 'Storm Shadow',
 };
 export function powerShortName(p: Pick<HudPower, 'id' | 'name'>): string {
   return POWER_SHORT[p.id] ?? p.name.split(' ')[0];

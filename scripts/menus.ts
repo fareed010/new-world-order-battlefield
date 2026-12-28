@@ -139,7 +139,7 @@ async function hint(browser: Browser): Promise<void> {
 /** The Nation panel: the battle first, the country behind one press. */
 async function nation(browser: Browser): Promise<void> {
   for (const size of [DESK, UPRIGHT, SIDEWAYS])
-    for (const id of ['usa', 'united_kingdom', 'iran']) {
+    for (const id of ['usa', 'united_kingdom', 'iran', ...(size === DESK ? ['china', 'russia'] : [])]) {
       const page = await open(browser, size, '/#nation', { 'rts.profile.v1': JSON.stringify({ v: 1, callSign: 'ADA-01', favouriteNation: id }) });
       const at = await page.evaluate(() => {
         const list = document.querySelector('.menu-panel-body')!;

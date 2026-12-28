@@ -129,13 +129,14 @@ The full design is [superpowers-design.md](superpowers-design.md); the step-by-s
 | `FEED_SCHEMA_VERSION` | `src/shared/types.ts` | The public feed gains a field. Additive only; see [feed-schema.md](feed-schema.md). |
 
 **Match settings.** A rule change never alters an old match: it goes behind an optional field of `MatchConfig`, absent = as before, and its numbers
-go into a file of their own in `src/config`. New matches carry all of them: `mapEvents` (if chosen), `airlift`, `raids`, `navies`, `steadyWar`, `longGuns`, `spacing`,
-`lastingOre`, `bigFights` (`bigFights.ts`) and `finalRules` (`finalRules.ts`: gunners who need time to find a driver's range, road speed,
-the long war; the nations' present bonuses, even starting places and AI levels depend on it too). World Crisis has `theatre` instead and builds its
-config in one place, `src/config/theatre/match.ts`. A new setting has to be switched on in `src/lib/skirmish.ts` and `server/relay.ts`, and
-in the scripts that build a config of their own: `balance.ts`, `fights.ts`, `standIn.ts` and `/dev3d`. One that changes what a nation builds
-is also named in `TECH_RULES` (`countries.ts`) and switched on in `NEW_MATCH_RULES` there, which every menu shows. `nativeArms`
-(`src/config/arsenal`) is not switched on yet: `npm run balance -- --with=nativeArms`, `npm run standin -- --with=nativeArms`, `/dev3d?arms=1`. Hash new state only when it is set.
+go into a file of their own in `src/config`. Every new battle spreads `NEW_BATTLE` (`countries.ts`), the one place where a setting is
+switched on: `airlift`, `raids`, `navies`, `steadyWar`, `longGuns`, `spacing`, `lastingOre`, `bigFights` (`bigFights.ts`), `finalRules` (`finalRules.ts`: gunners who need
+time to find a driver's range, road speed, the long war; the nations' present bonuses, even starting places and AI levels depend on it too) and `nativeArms`
+(`src/config/arsenal`: each nation's own weapons). A new setting does not compile until it is decided there, and ESLint (`frontline/new-battle`) refuses a config that leaves
+`NEW_BATTLE` out. `mapEvents` is the host's choice. A battle that has begun keeps its config, also when it is reloaded or rejoined. World Crisis has `theatre` instead and builds its
+config in one place, `src/config/theatre/match.ts`: both sides have the common weapons there, equal on purpose, until rounds 29 and 30 of `docs/loops/263-native-weapons-and-fpv.md`. A setting that changes what a nation builds
+is also named in `TECH_RULES` (`countries.ts`); menus show `playedTree`. To see what one changes: `npm run balance -- --without=nativeArms`, `npm run standin -- --without=nativeArms`,
+`/dev3d?arms=0`; one that is still off: `--with=`. Hash new state only when it is set.
 
 **Golden baseline.** `src/engine/__checks__/golden.json` holds fixed-seed per-part hash sequences (3 seeds × 2
 configs, ticks 0..6000). `npm run test:determinism` asserts them on every run. Legacy free-for-all and skirmish
@@ -239,19 +240,19 @@ Before a release, follow that checklist.
 - **A country trait or unit:** edit `src/config/countries.ts`. The content hash changes by itself. Update
   [country-facts.md](country-facts.md) and the nations table in [player-guide.md](player-guide.md); the docs
   check tells you what is missing. Its lead unit and plan are in
-  `src/config/leadUnits.ts`; copy a changed plan into the guide's plan table by hand. If stats move, re-record `STATS_FINGERPRINT` in
+  `src/config/leadUnits.ts`; copy changed words into the guide's table by hand (the docs check compares them). If stats move, re-record `STATS_FINGERPRINT` in
   `src/engine/__checks__/tone.ts` with a note.
 - **A nation's own weapon** (`nativeArms`): `russia` is the example. Its name, numbers, `trait` and `plural` go into the nation's file in `src/config/arsenal`, its sound, shot and
   silhouette into the nation's block in the file of its slot in `src/app/arsenal` (`foot`, `tracks`, `wheels`, `guards`, `air`, `sea`), where whatever is left out stays common; `at` is a second gun
   against one class of target, `every` gives it only one shot in so many. A `report` takes a sound and its rate, a dry end (`cutS`), what follows it (`then`), and with `each` one take for every round of the `shot`: picture and sound share
   its rhythm (`rhythmOf`). A `salvo` has as many rockets as the model has muzzles. `voices.ts` beside `arms.ts` fails when two nations sound or fire alike in a slot; `npm run test:sound -- --arms` measures how far apart they are. A nation has all of its armed units or none; its `air_guard` is laid over `airGuard.ts` last, so its numbers are final. `src/engine/__checks__/arsenal.ts` computes every claim of a card ("Cheapest") and names a row that breaks a rule. Judge it in whole matches:
-  `npm run balance -- --with=nativeArms --levels=easy,medium,normal`, 45-55% for each nation; even fights of one slot (`npm run fights -- --only=slots --with=nativeArms`) do not make even matches, but none should be won more than about 80% of the time.
+  `npm run balance -- --levels=easy,medium,normal`, 45-55% for each nation; even fights of one slot (`npm run fights -- --only=slots`) do not make even matches, but none should be won more than about 80% of the time.
   `src/app/arsenal/__checks__/arms.ts` names a row for something that does not exist and words that do not fit the card.
   Its special weapon, its calls for support and the missile battery of its base have their looks and sounds in `src/app/arsenal/calls.ts`, by the id of the power, never their numbers; `calls.ts` in `__checks__` fails when one is missing or alike,
   when a blow falls outside the circle, or when what is seen and what is heard differ. To see one: `/dev3d?module=fx,terrain&scene=russia.airstrike`.
   The names of both are in the nation's file in `src/config/arsenal` (`structures`, `superweapon`: words, no numbers). The battery's shape is in `game3d/structures/modelsBattery.ts`, one muzzle to a tube; the launch site keeps
   that of everybody unless `OWN_MECHANISMS` in `silo.ts` has another, as many leaving as fall. `batteries.ts` in `__checks__` fails when two batteries look alike from above. To see them: `/dev3d?module=structures&scene=batteries`, `scene=ownLaunches`.
-  To see the card: `/dev3d?cards=1&arms=1`, with the longest words `/dev3d?cards=longest`; `__cardFaults()` in the console says what is cut off.
+  To see the card: `/dev3d?cards=1`, with the longest words `/dev3d?cards=longest`; `__cardFaults()` in the console says what is cut off.
 - **A map:** generate with `npm run map:generate` (commands in `src/config/maps/index.ts`), add it to
   `src/config/maps/catalog.ts` and the map table in the player guide. `maps.ts` in test:determinism checks
   reachability and fairness, of `starts` as well. Measure the first two places with `npm run balance -- --mirror --maps=<id>`.

@@ -5,6 +5,7 @@ import { LocalAIDriver } from '@/engine/ai/LocalAIDriver';
 import { displaySlot, slotColor } from '@/app/components/slotColors';
 import { planSkirmish, skirmishAiSeats, skirmishPlayers, HUMAN_PLAYER_ID, type SkirmishSetup } from '@/lib/skirmish';
 import { TICK_RATE_HZ, type EntityId, type PlayerId, type TheatreId } from '@/shared/types';
+import { NEW_BATTLE } from '@/config/countries';
 import { CHAIR_AIR, getTheatre, matchConfigFor } from '@/config/theatre';
 import { damageClassOf, firedOf } from '../play/[matchId]/game/fired';
 import { FogMemory } from '../play/[matchId]/game/fogMemory';
@@ -81,16 +82,8 @@ function skirmish(params: Dev3DParams): Match {
     players,
     ...(diplomacy ? { diplomacy } : {}),
     ...(params.events ? { mapEvents: true } : {}),
-    airlift: true,
-    raids: true,
-    navies: true,
-    steadyWar: true,
-    longGuns: true,
-    spacing: true,
-    lastingOre: true,
-    bigFights: true,
-    finalRules: true,
-    ...(params.arms ? { nativeArms: true } : {}),
+    ...NEW_BATTLE,
+    ...(params.arms ? {} : { nativeArms: false }),
   });
   return { sim, localId: HUMAN_PLAYER_ID, host: new SkirmishHost(sim, HUMAN_PLAYER_ID, [{ playerId: HUMAN_PLAYER_ID, difficulty }, ...bots]) };
 }

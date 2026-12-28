@@ -1,5 +1,6 @@
 /** An army of a given size sent by Field orders' Attack against the base that a real AI has built by then: how it arrives and what becomes of it. */
 import type { AIDifficulty } from '@/config/ai';
+import { NEW_BATTLE } from '@/config/countries';
 import { AIController, SUBTILES_PER_TILE as S, Simulation, type Entity, type LocalCommand } from '@/engine';
 import { TICK_RATE_HZ, compareCommands, type CountryId, type EntityId, type GameCommand, type TilePos } from '@/shared/types';
 import { Assault, type AssaultHost, type AssaultNews } from '../assault';
@@ -52,7 +53,7 @@ export function sendArmy({ seed, mapId, level, size, after, kinds = MIXED, march
   const sim = new Simulation({
     matchId: 'ASSAULT', matchSeed: seed, tickRateHz: TICK_RATE_HZ, inputDelayTicks: 1, mapId,
     players: nations.map((countryId, i) => ({ id: `n-${i}`, name: `N${i}`, slot: i, countryId })),
-    steadyWar: true, longGuns: true, spacing: true, lastingOre: true, bigFights: true, finalRules: true,
+    ...NEW_BATTLE,
   });
   const [me, foe] = [sim.getPlayer('n-0'), sim.getPlayer('n-1')];
   const ai = new AIController(sim, foe.id, level, new Set([me.id]));

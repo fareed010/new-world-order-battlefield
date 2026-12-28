@@ -27,7 +27,7 @@ import { ARMS, firedAt, iconOf, ownCard, runningOf } from '../index';
 import { ROLES } from '../roles';
 
 const NATIVE = { ...NEW_MATCH_RULES, nativeArms: true };
-const common = (nation: PlayableCountryId) => getCountryTechTree(nation, null, NEW_MATCH_RULES).units;
+const common = (nation: PlayableCountryId) => getCountryTechTree(nation, null, { ...NEW_MATCH_RULES, nativeArms: false }).units;
 const native = (nation: PlayableCountryId, arms: NationalArms) => buildTechTree(nation, null, NATIVE, arms).units;
 const drawn = (icon: string) => renderToStaticMarkup(createElement(HardwareIcon, { id: icon }));
 
