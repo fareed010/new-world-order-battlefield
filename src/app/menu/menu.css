@@ -658,32 +658,41 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
 .menu-panel-body > * {
   flex-shrink: 0;
 }
-/* No room of its own: it lies over the edge where the page fades out. */
+/* A strip of its own between a list that is too long and the button under it, so that it covers nothing. It stays when the end is reached: nothing jumps. */
 .menu-more {
-  position: relative;
-  z-index: 1;
+  display: none;
+}
+.menu-more[data-scrolls] {
   display: flex;
+  flex-shrink: 0;
+  align-items: center;
   justify-content: center;
-  height: 0;
-  visibility: hidden;
-}
-.menu-more[data-on] {
-  visibility: visible;
-}
-.menu-more > span {
-  position: absolute;
-  bottom: 2px;
-  padding: 5px 12px 4px;
-  background: #11161b;
-  border-bottom: 2px solid var(--cta);
+  height: 24px;
+  margin: 0 28px -8px 4px;
+  background: linear-gradient(90deg, transparent, rgba(207, 214, 221, 0.1) 30% 70%, transparent);
   color: var(--cta);
-  font: 600 15px / 1 var(--display);
+  font: 600 16px / 1 var(--display);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   cursor: pointer;
 }
-.menu-more > span::after {
-  content: ' \25BE';
+.menu-more[data-scrolls]:last-child {
+  margin-bottom: 4px;
+}
+.menu-more:not([data-on]) {
+  visibility: hidden;
+}
+.menu-more::after {
+  content: '';
+  width: 12px;
+  height: 7px;
+  margin-left: 8px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+/* The strip shows where the list goes on: the last line in sight need not fade. */
+.menu-panel-body:has(+ [data-scrolls]) {
+  mask-image: linear-gradient(0deg, transparent, #000 6px);
 }
 .menu-panel :is(input, [type='submit']) {
   border-radius: 0;
@@ -1513,6 +1522,7 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   }
   .menu-logo {
     width: min(48vw, 300px);
+    max-width: 100%;
   }
   .menu[data-stage='title'] .menu-logo,
   html:not([data-menu-seen]) .menu[data-stage='boot'] .menu-logo {
@@ -1744,6 +1754,11 @@ html[data-menu-seen] .menu[data-stage='boot'] .menu-title {
   }
   .menu-panel-foot {
     padding-block: 4px 6px;
+  }
+  .menu-more[data-scrolls] {
+    height: 18px;
+    margin-bottom: 0;
+    font-size: 14px;
   }
   .menu-big,
   .menu-panel .menu-quick {

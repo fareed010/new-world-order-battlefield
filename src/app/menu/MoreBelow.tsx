@@ -1,15 +1,24 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { reducedMotionNow } from '@/app/shell/motion';
 
-/** Over the lower edge of the scroller right before it, as long as something of it is out of sight below: that there is more, and the way there. */
+/** Less than this out of sight is the list's own lower edge. */
+const EDGE_PX = 28;
+
+/** Under the scroller right before it, when that is too long to be seen whole: a strip that says so while there is more below, and leads there. */
 export default function MoreBelow() {
   const mark = useRef<HTMLSpanElement>(null);
+  const [scrolls, setScrolls] = useState(false);
   const [more, setMore] = useState(false);
   useEffect(() => {
     const box = mark.current?.previousElementSibling;
     if (!box) return;
-    const look = () => setMore(box.scrollHeight - box.clientHeight - box.scrollTop > 28);
+    const look = () => {
+      const beyond = box.scrollHeight - box.clientHeight;
+      setScrolls(beyond > EDGE_PX);
+      setMore(beyond - box.scrollTop > EDGE_PX);
+    };
     const sizes = new ResizeObserver(look);
     const watch = () => {
       sizes.disconnect();
@@ -26,9 +35,16 @@ export default function MoreBelow() {
     };
   }, []);
   return (
-    <span ref={mark} aria-hidden className="menu-more" data-on={more || undefined}>
-      {/* The arrow keys reach what is below by themselves. */}
-      <span onClick={() => mark.current?.previousElementSibling?.scrollBy({ top: 240, behavior: 'smooth' })}>More below</span>
+    // The arrow keys reach what is below by themselves.
+    <span
+      ref={mark}
+      aria-hidden
+      className="menu-more"
+      data-scrolls={scrolls || undefined}
+      data-on={more || undefined}
+      onClick={() => mark.current?.previousElementSibling?.scrollBy({ top: 240, behavior: reducedMotionNow() ? 'auto' : 'smooth' })}
+    >
+      More below
     </span>
   );
 }
