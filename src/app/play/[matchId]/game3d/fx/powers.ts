@@ -26,7 +26,7 @@ function flight(st: Stage, seconds: number): number {
 // ---------------------------------------------------------------------------
 
 /** What a big weapon leaves behind: fires that die down one by one, haze over the ground, embers and falling ash. */
-function ruin(st: Stage, x: number, z: number, radius: number, fires: number, seconds: number): void {
+export function ruin(st: Stage, x: number, z: number, radius: number, fires: number, seconds: number): void {
   for (let i = 0; i < fires; i++) {
     const a = i * 2.4 + rand();
     const r = radius * Math.sqrt((i + 0.3) / fires) * 0.95;
@@ -322,7 +322,7 @@ const airstrike: Effect = (st, x, z, radius) => {
 // Arrivals
 // ---------------------------------------------------------------------------
 
-const airdrop =
+export const airdrop =
   (count: number, plane: boolean): Effect =>
   (st, x, z, radius) => {
     st.dust(x, z, 14, radius * 0.4, 0.5, 1.6, 0.35);

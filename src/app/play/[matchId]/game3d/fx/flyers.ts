@@ -2,7 +2,7 @@
 
 import { CylinderGeometry, SphereGeometry, type BufferGeometry } from 'three';
 import type { FlightKind } from '@/config/theatre';
-import { box, merge, paint, tube, wings } from './bodies';
+import { box, merge, paint, tube, wings } from './shapes';
 
 /** A missile standing on its fins: body, nose, four fins, bands. `l` long, `r` thick. */
 function rocket(l: number, r: number, body: number, nose: number, sides: number): BufferGeometry[] {

@@ -11,7 +11,7 @@ import type { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { STRIKE_WARNING_S, flightS } from '../shotPath';
 import type { WarheadId } from '@/config/units';
 import { flightUp, tilesUp } from '../drawnAt';
-import { lookAt } from '../arms';
+import { CALLS, batteryOf, callOf, lookAt } from '../arms';
 import type { CompleteFx, DeathFx, Frame, IncomeFx, Marker, Module3D, ModuleContext, ModuleFactory, ShotFx, UnitPose } from '../contract';
 import { AbilityFx } from './abilities';
 import { playAftermath } from './aftermath';
@@ -24,6 +24,7 @@ import { bulletHit, burst, type Surface } from './impacts';
 import { BORDER, TARGET, WAVE } from './marks';
 import { Movers, burn } from './movers';
 import { PUFF, PUFFS_URL, SPARK } from './particles';
+import { Wave, playCall } from './calls';
 import { Field, playPower, type FieldStyle } from './powers';
 import { ProtectionFx, STOPPED_AT } from './protection';
 import { Prizes } from './prizes';
@@ -51,6 +52,8 @@ interface ShowField {
   until: number;
 }
 
+/** A strike is looked up among the events of so many ticks: as long as it may wait for its picture. */
+const STRIKE_TICKS = 40;
 /** Whoever fires: its gun is asked for again while its salvo lasts. */
 type Shooter = Readonly<Pick<Entity, 'id' | 'typeId' | 'ownerId'>>;
 
@@ -70,6 +73,8 @@ class BattleFx implements Module3D {
   private readonly frontiers: Frontiers;
   private readonly played = new WeakSet<object>();
   private readonly fields = new WeakMap<PowerZone, Field>();
+  /** Zones that are a wave of drones; null: another weapon's. */
+  private readonly waves = new WeakMap<PowerZone, Wave | null>();
   private readonly rings = new WeakMap<PowerZone, { at: number }>();
   private readonly fires: Fire[] = [];
   private readonly shows: ShowField[] = [];
@@ -150,16 +155,22 @@ class BattleFx implements Module3D {
     for (const d of fx.deaths) if (this.fresh(d, d.bornMs, nowMs)) this.stage.later(this.struck(fx.strikes, d) ? STRIKE_WARNING_S : 0, () => this.death(d));
     for (const s of fx.strikes) {
       if (!this.fresh(s, s.bornMs, nowMs)) continue;
-      // The event carries no power id; the nations' strike weapons differ in radius.
-      const owner = state.players.find((p) => p.techTree.superweapon.kind === 'strike' && p.techTree.superweapon.radiusTiles === s.radiusTiles);
-      playPower(this.stage, owner?.techTree.superweapon.id, 'strike', s.x + 0.5, s.y + 0.5, s.radiusTiles);
+      const ev = frame.sim.getPowerEvents(state.tick - STRIKE_TICKS).find((p) => p.kind === 'strike' && p.x === s.x && p.y === s.y && p.radiusTiles === s.radiusTiles);
+      this.power(frame, ev?.ownerId, ev?.powerId, 'strike', s.x + 0.5, s.y + 0.5, s.radiusTiles);
     }
-    for (const p of fx.powers) if (this.fresh(p, nowMs, nowMs)) playPower(this.stage, p.powerId, p.kind, p.x + 0.5, p.y + 0.5, p.radiusTiles);
+    for (const p of fx.powers) if (this.fresh(p, nowMs, nowMs)) this.power(frame, p.ownerId, p.powerId, p.kind, p.x + 0.5, p.y + 0.5, p.radiusTiles);
     for (const c of fx.completes) if (this.fresh(c, c.bornMs, nowMs)) this.completed(c);
     for (const i of fx.incomes) if (this.fresh(i, i.bornMs, nowMs)) this.income(i);
     for (const m of overlay.markers) if (this.fresh(m, m.bornMs, nowMs)) this.order(m);
     for (const [id, at] of fx.promotes) if (nowMs - at < frame.dt * 1000 + 1) this.promoted(frame, id);
     for (const z of fx.zones) this.zone(frame, z);
+  }
+
+  /** What a special weapon or a call for support looks like: its nation's own way, or everybody's. */
+  private power(frame: Frame, ownerId: string | undefined, id: string | undefined, kind: string, x: number, z: number, radius: number): void {
+    const look = ownerId && id ? callOf(frame.sim.findPlayer(ownerId)?.techTree, id)?.look : undefined;
+    if (look && look.kind !== 'wave') playCall(this.stage, look, x, z, radius);
+    else playPower(this.stage, id, kind, x, z, radius);
   }
 
   /** Killed by a strike that is still on its way down in the picture. */
@@ -247,7 +258,7 @@ class BattleFx implements Module3D {
     const shooter = frame.sim.getEntity(s.shooterId);
     this.shooter = shooter;
     const def = shooter?.kind === 'unit' ? frame.sim.getUnitDef(shooter) : undefined;
-    this.ownShot = def?.weapon ? lookAt(def, def.weapon, s.at ?? null, s.warhead) : null;
+    this.ownShot = def?.weapon ? lookAt(def, def.weapon, s.at ?? null, s.warhead) : shooter?.kind === 'structure' ? (batteryOf(frame.sim.findPlayer(shooter.ownerId)?.techTree, shooter.typeId)?.shot ?? null) : null;
     this.gun(s);
     this.mark(frame, s);
     this.met = wasStopped(shooter, s.targetId) ? (frame.sim.getEntity(s.targetId) ?? null) : null;
@@ -545,6 +556,13 @@ class BattleFx implements Module3D {
     const x = z.x + 0.5;
     const y = z.y + 0.5;
     if (z.kind === 'damage_over_time') {
+      let wave = this.waves.get(z);
+      if (wave === undefined) {
+        const look = callOf(frame.sim.findPlayer(z.ownerId)?.techTree, z.powerId)?.look;
+        wave = look?.kind === 'wave' ? new Wave(look, x, y, z.radiusTiles, z.superweaponTicks ?? z.untilTick - frame.state.tick) : null;
+        this.waves.set(z, wave);
+      }
+      if (wave) return wave.update(st, z.untilTick - frame.state.tick);
       let field = this.fields.get(z);
       if (!field) {
         const weapon = frame.sim.findPlayer(z.ownerId)?.techTree.superweapon;
@@ -658,6 +676,20 @@ class BattleFx implements Module3D {
       completed: () => this.completed({ x: x * SUBTILES_PER_TILE, y: z * SUBTILES_PER_TILE, tileW: 3, tileH: 3, bornMs: 0 }),
     };
     if (Object.hasOwn(own, name)) return own[name]();
+    const [nation, call] = name.split('.');
+    const look = CALLS[nation as keyof typeof CALLS]?.[call]?.look;
+    if (look) {
+      const { radiusTiles: r } = POWERS.find((p) => p.id === call)!;
+      if (look.kind !== 'wave') return playCall(st, look, x, z, r);
+      const wave = new Wave(look, x, z, r, SHOWN_WAVE_TICKS);
+      const from = st.now;
+      const step = () => {
+        const left = SHOWN_WAVE_TICKS - (st.now - from) * 20;
+        wave.update(st, left);
+        if (left > 0) st.later(0.05, step);
+      };
+      return step();
+    }
     const power = POWERS.find((p) => p.id === name);
     if (!power) throw new Error(`fx has no effect "${name}" (it has: ${SHOWS.join(', ')})`);
     if (power.kind === 'damage_over_time') this.shows.push({ field: new Field(x, z, power.radiusTiles, 'fieldStyle' in power ? (power.fieldStyle ?? 'generic') : 'generic'), until: st.now + power.durationTicks / 20 });
@@ -678,7 +710,9 @@ class BattleFx implements Module3D {
 }
 
 const POWERS = [...Object.values(COUNTRIES).map((c) => c.superweapon), ...Object.values(SUPPORT_POWERS)];
-const SHOWS = ['small_arms', 'cannon', 'ap_rocket', 'he_shell', 'arsenal', 'explosion', 'vehicle_death', 'aircraft_death', 'building_death', 'completed', ...POWERS.map((p) => p.id)];
+const SHOWS = ['small_arms', 'cannon', 'ap_rocket', 'he_shell', 'arsenal', 'explosion', 'vehicle_death', 'aircraft_death', 'building_death', 'completed', ...POWERS.map((p) => p.id), ...Object.entries(CALLS).flatMap(([nation, calls]) => Object.keys(calls).map((id) => `${nation}.${id}`))];
+/** How long a wave of drones lasts in the showcase. */
+const SHOWN_WAVE_TICKS = 240;
 
 export const pictures = [PUFFS_URL];
 

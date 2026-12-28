@@ -245,6 +245,8 @@ Before a release, follow that checklist.
   its rhythm (`rhythmOf`). A `salvo` has as many rockets as the model has muzzles. `voices.ts` beside `arms.ts` fails when two nations sound or fire alike in a slot; `npm run test:sound -- --arms` measures how far apart they are. A nation has all of its armed units or none; its `air_guard` is laid over `airGuard.ts` last, so its numbers are final. `src/engine/__checks__/arsenal.ts` computes every claim of a card ("Cheapest") and names a row that breaks a rule. Then compare
   `npm run fights -- --only=slots` with and without `--with=nativeArms`: no slot moves by more than 15 points; change the price first.
   `src/app/arsenal/__checks__/arms.ts` names a row for something that does not exist and words that do not fit the card.
+  Its special weapon, its calls for support and the missile battery of its base have their looks and sounds in `src/app/arsenal/calls.ts`, by the id of the power, never their numbers; `calls.ts` in `__checks__` fails when one is missing or alike,
+  when a blow falls outside the circle, or when what is seen and what is heard differ. To see one: `/dev3d?module=fx,terrain&scene=russia.airstrike`.
   To see the card: `/dev3d?cards=1&arms=1`, with the longest words `/dev3d?cards=longest`; `__cardFaults()` in the console says what is cut off.
 - **A map:** generate with `npm run map:generate` (commands in `src/config/maps/index.ts`), add it to
   `src/config/maps/catalog.ts` and the map table in the player guide. `maps.ts` in test:determinism checks

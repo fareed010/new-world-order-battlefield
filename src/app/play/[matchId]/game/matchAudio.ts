@@ -34,6 +34,7 @@ import { VETERANCY_RANKS } from '@/config/veterancy';
 import { CRISIS_PRELOAD, MATCH_PRELOAD, getAudio, type CueId, type PlayOpts, type ScreenPos, type SpokenId, type UiSfxId } from '@/app/audio/engine';
 import type { FieldId, SfxId } from '@/app/audio/catalog';
 import { soundsOf } from '@/app/arsenal';
+import { CALLS, batteryOf, callOf, fallsOf, waveFalls, waveSpot, type Call } from '@/app/arsenal/calls';
 import type { Heard } from '@/app/arsenal/arms';
 import { FINAL_RULES } from '@/config/finalRules';
 import { LONG_WAR_TEXT, compassName, holdAlertsForPause, pluralUnit } from './hudText';
@@ -286,6 +287,10 @@ const IMPACT_DELAY_MS = 350;
 const STRIKE_DELAY_MS = 1200;
 /** A dust storm: the recorded wind, slower and so deeper, which swells and dies down. */
 const DUST = { level: 1, rate: 0.8, riseTicks: 24, fallTicks: 40 } as const;
+/** The engines of a wave of drones. */
+const WAVE = { up: 2, level: 1.3, rate: 0.85, fallTicks: 20 } as const;
+/** Banks only the nations' own special weapons need in a match that is no World Crisis. */
+const CALL_BANKS = ['drone_engine', 'launch_cruise', 'missile_incoming', 'jet_boom'] as const satisfies readonly FieldId[];
 const isDust = (owner: PlayerState | undefined) => owner?.techTree.superweapon.kind === 'damage_over_time' && owner.techTree.superweapon.fieldStyle === 'dust';
 /** Tiles beyond the listener's near field at which a workshop is still heard. */
 const REPAIR_HEARD = 14;
@@ -451,7 +456,8 @@ export class MatchAudio {
 
   /** Match is on screen: preload the in-match set and start the battle music. */
   start(): void {
-    this.audio.preload(this.sim.config.theatre ? [...MATCH_PRELOAD, ...CRISIS_PRELOAD] : MATCH_PRELOAD);
+    const calls = this.sim.state.players.some((p) => Object.keys(CALLS[p.countryId as keyof typeof CALLS] ?? {}).some((id) => callOf(p.techTree, id)));
+    this.audio.preload(this.sim.config.theatre ? [...MATCH_PRELOAD, ...CRISIS_PRELOAD] : calls ? [...MATCH_PRELOAD, ...CALL_BANKS] : MATCH_PRELOAD);
     if (this.sim.state.phase === 'running' && !this.sim.findPlayer(this.localNationId)?.defeated) {
       this.audio.setMusicScene('battle');
     }
@@ -520,6 +526,15 @@ export class MatchAudio {
     const { audio } = this;
     if (audio.placed) audio.blastInWorld(id, subX / SUBTILES_PER_TILE, subY / SUBTILES_PER_TILE, Math.max(LOW_UP, up), size, { gain, delayS });
     else audio.playSfxAt(id, this.screenOf(subX, subY, up), { gain, delayS });
+  }
+
+  /** A special weapon or a call for support as its nation's own: what brings it, then every blow when it is seen. */
+  private call(call: Call, subX: number, subY: number, heavy: boolean): void {
+    for (const { sound, after, rate, gain } of call.sounds) this.playAt(sound, subX, subY, PLANES_UP, { rate, gain, delayS: after });
+    if (!('blows' in call.look)) return;
+    const [first, ...rest] = [...new Set(fallsOf(call.look.blows))];
+    this.blastAt(heavy ? 'impact_heavy' : 'explosion_large', subX, subY, heavy ? 1 : 0.8, 0, 1, first);
+    if (rest.length) this.playAt('explosion_large', subX, subY, 0, { gain: heavy ? 0.6 : 0.75, delayS: rest[0], rounds: rest.map((t) => t - rest[0]) });
   }
 
   /** Whether an attack is worth the alarm now: always, but in a World Crisis (CRISIS_ALARM). `weight`: the health it cost. */
@@ -977,6 +992,7 @@ export class MatchAudio {
         const friendly = allied(ev.ownerId);
         const seen = friendly || tileVisible(sx, sy);
         const local = !!me && ev.ownerId === me.id;
+        const own = callOf(owner?.techTree, ev.powerId);
         if (isSuper) {
           this.superweaponAtMs = nowMs;
           fx.push(() => audio.playSfx('superweapon_launch'));
@@ -988,13 +1004,17 @@ export class MatchAudio {
           // The damage lands on this tick (with its death blasts): the boom plays now, not 2.4 s later
           // over empty ground (polish loop 47).
           const storm = audio.placed && isDust(owner);
-          if (ev.kind === 'strike' || (ev.kind === 'damage_over_time' && !storm)) {
+          if (own) fx.push(() => this.call(own, sx, sy, true));
+          else if (ev.kind === 'strike' || (ev.kind === 'damage_over_time' && !storm)) {
             fx.push(() => this.blastAt('impact_heavy', sx, sy, 1, 0, 1, ev.kind === 'strike' ? STRIKE_WARNING_S : 0));
           }
           if (ev.kind === 'spawn' && local) fx.push(() => audio.say('reinforcements'));
           continue;
         }
-        if (ev.kind === 'strike') {
+        if (own) {
+          if (seen) fx.push(() => this.call(own, sx, sy, false));
+          if (ev.kind === 'spawn' && local) this.later(STRIKE_DELAY_MS, () => audio.say('reinforcements'));
+        } else if (ev.kind === 'strike') {
           if (seen) {
             fx.push(() => {
               this.playAt('jet_pass', sx, sy, PLANES_UP);
@@ -1011,6 +1031,20 @@ export class MatchAudio {
     // A dust storm blows for as long as it lasts, where it can be seen.
     for (const z of sim.getPowerZones()) {
       const owner = sim.findPlayer(z.ownerId);
+      const look = callOf(owner?.techTree, z.powerId)?.look;
+      if (look?.kind === 'wave') {
+        const lasts = z.superweaponTicks ?? 0;
+        const start = z.untilTick - lasts;
+        if (!allied(z.ownerId) && !tileVisible((z.x + 0.5) * SUBTILES_PER_TILE, (z.y + 0.5) * SUBTILES_PER_TILE)) continue;
+        // Their engines never stop while they last: one is falling, the next is already on its way.
+        audio.holdInWorld(`wave ${z.ownerId}`, 'drone_engine', z.x + 0.5, z.y + 0.5, WAVE.up, { level: WAVE.level * Math.min(1, (z.untilTick - st.tick) / WAVE.fallTicks), rate: WAVE.rate });
+        waveFalls(look, lasts).forEach((at, i) => {
+          if (start + at <= prevTick || start + at > st.tick) return;
+          const [ox, oy] = waveSpot(i);
+          fx.push(() => this.blastAt('explosion_large', (z.x + 0.5 + ox * z.radiusTiles) * SUBTILES_PER_TILE, (z.y + 0.5 + oy * z.radiusTiles) * SUBTILES_PER_TILE, 0.7, 0, 0.85));
+        });
+        continue;
+      }
       if (!isDust(owner) || owner?.techTree.superweapon.id !== z.powerId) continue;
       const [sx, sy] = [(z.x + 0.5) * SUBTILES_PER_TILE, (z.y + 0.5) * SUBTILES_PER_TILE];
       const age = (z.superweaponTicks ?? 0) - (z.untilTick - st.tick);
@@ -1260,6 +1294,8 @@ export class MatchAudio {
   private defenceWeapon(e: Entity, c: { x: number; y: number }): void {
     const w = this.sim.getStructureDef(e)?.weapon;
     if (!w) return;
+    const own = batteryOf(this.sim.findPlayer(e.ownerId)?.techTree, e.typeId);
+    if (own) return this.report(own, c.x, c.y, 0);
     this.playAt(w.warhead === 'small_arms' ? 'weapon_vehicle_mg' : 'weapon_rocket', c.x, c.y);
   }
 
