@@ -290,10 +290,11 @@ function setStep(text: string | null, wait: boolean): void {
   if (text === null) delete steady.next;
   else steady.next = () => ({ text, wait, act: { do: 'panel', panel: 'aims' } });
 }
-/** Where the buttons beside the step stand. */
-function stepFits(): { tops: string } {
+/** Sentences of several lines that lose their end, and where the buttons beside the step stand. */
+function stepFits(): { cut: string[]; tops: string } {
+  const cut = [...document.querySelectorAll<HTMLElement>('body *')].filter((e) => e.clientWidth > 1 && getComputedStyle(e).webkitLineClamp !== 'none' && e.scrollHeight > e.clientHeight + 5 && !e.closest('[inert]'));
   const beside = [...document.querySelectorAll('button')].filter((b) => /^(Map|Pause|Talk)$/.test((b.getAttribute('aria-label') ?? b.textContent ?? '').trim()) && b.getBoundingClientRect().top > innerHeight / 2);
-  return { tops: beside.map((b) => Math.round(b.getBoundingClientRect().top)).join(' ') };
+  return { cut: cut.map((e) => e.textContent!.trim()), tops: beside.map((b) => Math.round(b.getBoundingClientRect().top)).join(' ') };
 }
 /** What the game says when an order cannot be given. */
 function sayNo(): void {
@@ -697,9 +698,10 @@ const CASES: Record<string, Case> = {
               await t.run(setStep, text, wait);
               await sleep(700);
               const at = `the step ${what}, ${width}x${height}`;
-              const { tops } = (await t.run(stepFits)) as ReturnType<typeof stepFits>;
+              const { cut, tops } = (await t.run(stepFits)) as ReturnType<typeof stepFits>;
               said(`crisis: ${at}: the buttons beside it stand at ${tops}`);
               await t.shot(`step-${what}-${width}`);
+              if (cut.length) wrong.push(`${at}: the end is cut off: ${cut.join('; ')}`);
               if (tops !== (stood ||= tops)) wrong.push(`${at}: the buttons beside it move from ${stood} to ${tops}`);
             }
             await t.run(setStep, null, false);

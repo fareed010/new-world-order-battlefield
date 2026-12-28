@@ -106,13 +106,15 @@ export function AimStrip({ armed, desk, refused, onChange }: { armed: NonNullabl
 /** A phone on its side: the lit step stands in the bottom row, between the buttons, with the name of the chair where there is room. */
 export function ChairStep({ crisis, desk, onChange }: { crisis: CrisisHud; desk: CrisisDesk; onChange: () => void }) {
   if (crisis.gone || !crisis.chair || !crisis.next) return null;
+  // Two lines of the usual letters hold about so many beside the buttons.
+  const long = crisis.next.text.length > 50;
   return (
     <div className="pointer-events-auto flex min-w-0 items-center gap-2" onClick={onChange}>
-      <span className={`${PANEL} flex h-11 shrink-0 items-center gap-1.5 px-2.5 max-[760px]:hidden`}>
+      <span className={`${PANEL} ${long ? 'hidden' : 'flex max-[760px]:hidden'} h-11 shrink-0 items-center gap-1.5 px-2.5`}>
         <ChairSeal chair={crisis.chair} size={18} className="text-[var(--cta)]" />
         <HudLabel>{CHAIR_SHORT[crisis.chair]}</HudLabel>
       </span>
-      <NextLine next={crisis.next} touch className="min-w-0 flex-1 !py-0" onPress={() => desk.doNext()} onLook={() => desk.lookNext()} />
+      <NextLine next={crisis.next} touch className={`min-w-0 flex-1 !py-0 ${long ? '!text-[14px] [&_.line-clamp-2]:line-clamp-3 [&_.line-clamp-2]:!text-[14px] [&_.line-clamp-2]:!leading-[14px]' : ''}`} onPress={() => desk.doNext()} onLook={() => desk.lookNext()} />
     </div>
   );
 }
