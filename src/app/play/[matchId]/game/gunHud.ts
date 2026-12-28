@@ -631,11 +631,11 @@ export function drawCover(inp: GunHudInput, unit: Entity, at: CoverSpot): void {
 /** Height of the letters on one line, and on each of two; at least so much on a low screen. */
 const DANGER_PX = { one: 22, two: 19, least: 17 } as const;
 /** What the compass and its names, and the target's name and hull, take over the crosshair of a phone held sideways. */
-const COMPASS_END = 70;
+const COMPASS_END = 54;
 const TARGET_FROM = 76;
-/** The notices of a phone end about here; upright, an alert of four lines and an order of two under it end this far down. */
+/** The notices of a phone end about here; upright, an alert of four lines ends this far down. */
 const NOTICES_W = 204;
-const NOTICES_END = 214;
+const NOTICES_END = 206;
 
 /** A wedge under the danger words is at least so tall. */
 const WEDGE_LEAST = 13;

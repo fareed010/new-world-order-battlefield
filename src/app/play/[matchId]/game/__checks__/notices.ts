@@ -7,7 +7,11 @@ import path from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { GameController, HudSnapshot } from '../controller';
-import { placeNames } from '../compassNames';
+import { compassPlace, markAt, placeNames, yields } from '../compassNames';
+import { driveBoxes } from '../driveHud';
+import { DIM, HOSTILE, INK, PLATE, READY, WARN } from '../hudInk';
+import { RELATION_MARKS } from '../relations';
+import { widthOf } from './lettering';
 import { KeyLessons } from '../keyLessons';
 import type { CompassMark } from '../viewControl';
 import { NOTICE_ORDER, topNotice, type NoticeKind } from '../notices';
@@ -80,23 +84,53 @@ check(!/import .*(AlertSlot|FirstRide)/.test(wide), 'WideHud shows no notice of 
 const ride = readFileSync(path.join(process.cwd(), 'src/app/play/[matchId]/hud/RideHud.tsx'), 'utf8');
 check(!/AlertSlot|FirstRide|TroubleCall|roleHint/.test(ride), 'RideHud shows no notice of its own: give it to hud/NoticeSlot.tsx, with a place in NOTICE_ORDER');
 
-// Names under the compass of a ridden unit: all round, in a wide window and on a phone, none touches another.
+// Names under the compass of a ridden unit: all round, in a wide window and on a phone, none touches another, each stands
+// under its own mark, and no mark of another place is left over it.
 const names: CompassMark[] = [['BASE', null, 1], ['ENEMY', 41, 3], ['ENEMY HQ', 58, 4], ['UNDER ATTACK', 112, 5], ['SUPPLY DROP', 33, 2]].map(([label, tiles, weight]) => ({ label: label as string, tiles: tiles as number | null, weight: weight as number, bearing: 0, color: '' }));
-const measure = (s: string) => s.length * 6.7;
+const measure = (s: string) => widthOf(s, '700 17px');
 let clash = '';
 let lost = '';
-for (const [width, rows] of [[420, 2], [147, 1]])
+let astray = '';
+for (const width of [420, 180, 144, 360, 390])
   for (let spread = 0; spread < 180; spread += 7)
     for (let heading = 0; heading < 360; heading += 5) {
-      const placed = placeNames(names.map((m, i) => ({ ...m, bearing: (350 + i * spread) % 360 })), heading, 8, width, rows, measure);
+      const marks = names.map((m, i) => ({ ...m, bearing: (350 + i * spread) % 360 }));
+      const placed = placeNames(marks, heading, 8, width, measure);
+      const at = `at ${heading}, ${spread} apart, ${width} px`;
       for (const a of placed) {
         if (a.left < 8 || a.right > 8 + width + 0.01) clash ||= `${a.text} leaves the strip at ${heading}`;
-        for (const b of placed) if (a !== b && a.row === b.row && a.left < b.right + 8 && b.left < a.right + 8) clash ||= `${a.text} touches ${b.text} at ${heading}, ${spread} apart`;
+        for (const b of placed) if (a !== b && a.left < b.right + 8 && b.left < a.right + 8) clash ||= `${a.text} touches ${b.text} ${at}`;
+        const own = markAt(a.mark.bearing, heading, 8, width);
+        if (!a.side && (own === null || own < a.left - 0.01 || own > a.right + 0.01)) astray ||= `${a.text} does not stand under its mark ${at}`;
+        for (const m of marks) {
+          const x = markAt(m.bearing, heading, 8, width);
+          if (m !== a.mark && x !== null && x > a.left && x < a.right && !yields(m, x, placed)) astray ||= `${a.text} stands under the mark of ${m.label} ${at}`;
+        }
       }
       if (placed[0]?.mark.label !== 'UNDER ATTACK') lost ||= `heading ${heading}, ${width} px`;
     }
 check(!clash, `compass names: ${clash}`);
+check(!astray, `compass names: ${astray}`);
 check(!lost, `the compass leaves out the attack at ${lost}`);
+
+// On an upright phone the compass has its middle over the crosshair, in a row of its own under the view buttons (8 to 52 px).
+for (const [w, h] of [[390, 844], [375, 667], [360, 640], [768, 1024]] as const) {
+  const { x0, width, y } = compassPlace(w, h, true, false);
+  const [strip, plate, map] = driveBoxes(w, h, true);
+  check(x0 + width / 2 === w / 2 && width > w * 0.9, `${w}x${h}: the compass runs from ${x0} to ${x0 + width}, its middle at ${x0 + width / 2}`);
+  check(y >= 52 && strip.y1 <= plate.y0 && strip.y1 <= map.y0 && strip.y1 <= 112, `${w}x${h}: the compass (${y} to ${strip.y1}) meets a button or a plate`);
+}
+// Its names are written on a plate that hides even snow.
+{
+  const light = (c: number) => (c / 255 <= 0.03928 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4);
+  const of = ([r, g, b]: number[]) => 0.2126 * light(r) + 0.7152 * light(g) + 0.0722 * light(b);
+  const [r, g, b, a] = PLATE.match(/[\d.]+/g)!.map(Number);
+  const ground = of([r, g, b].map((c) => c * a + 255 * (1 - a)));
+  for (const color of [HOSTILE, WARN, READY, RELATION_MARKS.self, INK, DIM]) {
+    const contrast = (of([1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16))) + 0.05) / (ground + 0.05);
+    check(contrast >= 4.5, `a name in ${color} on the compass has a contrast of ${contrast.toFixed(1)} over snow`);
+  }
+}
 
 // Words on the battlefield find the nearest free place, or are not written.
 {

@@ -6,6 +6,7 @@
 import { NEUTRAL_OWNER_ID, SUBTILES_PER_TILE, Terrain, type Entity, type Simulation } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
 import type { Box } from '../game3d/hudBoxes';
+import { compassRow } from './compassNames';
 import type { RememberedStructure } from './fogMemory';
 import { BONE, DISC, HOSTILE, INK, PLATE, SHADOW, WARN, DIM, text, unitSpot } from './hudInk';
 import type { Pilot } from './pilot';
@@ -52,7 +53,7 @@ export interface TacMapInput {
 export function tacMapPlace(w: number, h: number, touch: boolean): { x: number; y: number; r: number } {
   if (!touch) return w < 640 || h < 600 ? { x: 74, y: h - 74, r: 62 } : { x: 108, y: h - 108, r: 92 };
   // On the lowest screens it moves up, off the buttons over a left-handed player's stick, as far as the view buttons let it.
-  return h < SIDEWAYS_H ? { x: w - 276, y: Math.max(105, Math.min(120, h - 255)), r: 44 } : lowUpright(w, h) ? { x: w - 52, y: 180, r: 42 } : { x: w - 62, y: 194, r: 54 };
+  return h < SIDEWAYS_H ? { x: w - 276, y: Math.max(105, Math.min(120, h - 255)), r: 44 } : lowUpright(w, h) ? { x: w - 52, y: 180 + compassRow(w, h), r: 42 } : { x: w - 62, y: 194 + compassRow(w, h), r: 54 };
 }
 
 /**
@@ -63,6 +64,9 @@ export const lowUpright = (w: number, h: number) => w < h && h < 800;
 
 /** A touch screen lower than this is a phone held sideways. */
 export const SIDEWAYS_H = 500;
+
+/** Under the compass a phone has room for a notice or for the order, not for both: only the tallest have it. */
+export const oneNotice = (w: number, h: number) => h < SIDEWAYS_H || (w < h && h < 840);
 /** What stands out over the rim, and the name of the button under it (hud/TouchDrive.tsx). */
 const RIM = 6;
 const NAME_H = 14;

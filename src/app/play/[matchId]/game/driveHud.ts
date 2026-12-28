@@ -5,10 +5,10 @@ import { chargesLeft, mendsIn, refillLeft, type Entity, type Simulation } from '
 import { FINAL_RULES } from '@/config/finalRules';
 import { TICK_RATE_HZ, type EntityId, type PlayerId } from '@/shared/types';
 import { hpCondition } from './colors';
-import { COMPASS_SPAN, compassPlace, offLook, placeNames, type PlacedName } from './compassNames';
+import { STRIP_END, compassPlace, compassRow, markAt, placeNames, stripHeight, yields, type PlacedName } from './compassNames';
 import { PAD } from './gamepad';
 import { drawAimers, drawCover, drawDanger, drawKiller, drawIncoming, drawCrosshair, drawHits, drawLead, drawLowHull, drawSight, drawSplash, drawThreats, recordText, type GunHudInput } from './gunHud';
-import { BONE, CTA, DARK, DIM, HOSTILE, INK, READY, SHADOW, WARN, figure, figureWidth, key, keyWidth, line, meter, plate, setFont, shadeBand, text } from './hudInk';
+import { BONE, CTA, DARK, DIM, HOSTILE, INK, PLATE, READY, SHADOW, WARN, figure, figureWidth, key, keyWidth, line, meter, plate, setFont, shadeBand, text } from './hudInk';
 import type { Box } from '../game3d/hudBoxes';
 import { meets } from './keepOut';
 import type { KeyLessons, Lesson } from './keyLessons';
@@ -255,76 +255,80 @@ function lamps(ctx: CanvasRenderingContext2D, x: number, y: number, guards: Prot
 }
 
 const PLACE_PX = 17;
+/** The strip from its top: the middle of the letters, the foot of the scale, the middle of the names; and the size of the letters. */
+const STRIP = { small: { letters: 9, scale: 21, names: 36, main: 17, between: 15 }, wide: { letters: 11, scale: 30, names: 45, main: 21, between: 16 } } as const;
 
 function drawCompass({ ctx, w, h, touch, sim, pilot, marks }: DriveHudInput): void {
   const small = w < 1024;
-  const { x0, width } = compassPlace(w, h, touch, !!sim.config.theatre);
+  const { x0, width, y } = compassPlace(w, h, touch, !!sim.config.theatre);
+  const at = small ? STRIP.small : STRIP.wide;
   const cx = x0 + width / 2;
-  const y = 14;
-  const height = 30;
+  const foot = y + at.scale;
   const heading = bearingOf(pilot.lookYaw);
-  const at = (bearing: number): number | null => {
-    const d = offLook(bearing, heading);
-    return Math.abs(d) <= COMPASS_SPAN ? cx + (d / COMPASS_SPAN) * (width / 2) : null;
-  };
-  shadeBand(ctx, x0 - 24, y - 4, width + 48, height + 5);
+  const spot = (bearing: number) => markAt(bearing, heading, x0, width);
+  ctx.fillStyle = PLATE;
+  ctx.fillRect(x0 - STRIP_END, y, width + 2 * STRIP_END, stripHeight(w));
   ctx.save();
   ctx.beginPath();
-  ctx.rect(x0, y - 4, width, height + 48);
+  ctx.rect(x0, y, width, stripHeight(w));
   ctx.clip();
   ctx.strokeStyle = DIM;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   for (let b = 0; b < 360; b += 5) {
-    const x = at(b);
+    const x = spot(b);
     if (x === null) continue;
-    ctx.moveTo(x, y + height);
-    ctx.lineTo(x, y + height - (b % 15 === 0 ? 8 : 4));
+    ctx.moveTo(x, foot);
+    ctx.lineTo(x, foot - (b % 15 === 0 ? 8 : 4) * (small ? 0.6 : 1));
   }
   ctx.stroke();
   for (const [b, label] of POINTS) {
-    const x = at(b);
+    const x = spot(b);
     if (x === null) continue;
     // Gone before the end of the strip cuts it.
     ctx.globalAlpha = Math.max(0, Math.min(1, (width / 2 - Math.abs(x - cx) - 8) / 18));
-    text(ctx, label, x, y + 9, b % 90 === 0 ? INK : DIM, b % 90 === 0 ? 21 : 16, 'center', b % 90 === 0 ? 'label' : 'fact');
+    text(ctx, label, x, y + at.letters, b % 90 === 0 ? INK : DIM, b % 90 === 0 ? at.main : at.between, 'center', b % 90 === 0 ? 'label' : 'fact');
   }
   ctx.globalAlpha = 1;
+  setFont(ctx, 'label', PLACE_PX);
+  const names = placeNames(marks, heading, x0, width, (s) => ctx.measureText(s).width);
   for (const m of marks) {
-    const x = at(m.bearing);
-    if (x === null) continue;
+    const x = spot(m.bearing);
+    if (x === null || yields(m, x, names)) continue;
     ctx.fillStyle = m.color;
+    // An enemy in sight has no name: a stroke on the scale, so that the name of a place is never read under it.
+    if (!m.label) {
+      ctx.fillRect(x - 1.5, foot - 8, 3, 8);
+      continue;
+    }
     ctx.beginPath();
-    ctx.moveTo(x, y + height + 1);
-    ctx.lineTo(x - 5, y + height + 9);
-    ctx.lineTo(x + 5, y + height + 9);
+    ctx.moveTo(x, foot + 1);
+    ctx.lineTo(x - 5, foot + 8);
+    ctx.lineTo(x + 5, foot + 8);
     ctx.fill();
   }
   ctx.restore();
   ctx.fillStyle = BONE;
-  ctx.fillRect(cx - 1, y + height - 12, 2, 12);
-  setFont(ctx, 'label', PLACE_PX);
-  // On a small window the notices begin where a second row would stand.
-  drawPlaces(ctx, placeNames(marks, heading, x0, width, small ? 1 : 2, (s) => ctx.measureText(s).width), y + height + (small ? 18 : 21));
+  ctx.fillRect(cx - 1, foot - (small ? 7 : 12), 2, small ? 7 : 12);
+  drawPlaces(ctx, names, y + at.names);
 }
 
-/** Names under the strip, with an arrow the way to turn for what lies off it. */
+/** Names under the scale, with an arrow the way to turn for what lies off it. */
 function drawPlaces(ctx: CanvasRenderingContext2D, names: readonly PlacedName[], y: number): void {
-  for (const { mark, text: name, left, right, row, side } of names) {
-    const top = y + row * 18;
+  for (const { mark, text: name, left, right, side } of names) {
     if (!side) {
-      text(ctx, name, (left + right) / 2, top, mark.color, PLACE_PX);
+      text(ctx, name, (left + right) / 2, y, mark.color, PLACE_PX);
       continue;
     }
     const from = side === 'left' ? left : right;
     const d = side === 'left' ? 1 : -1;
     ctx.fillStyle = mark.color;
     ctx.beginPath();
-    ctx.moveTo(from, top);
-    ctx.lineTo(from + 8 * d, top - 5);
-    ctx.lineTo(from + 8 * d, top + 5);
+    ctx.moveTo(from, y);
+    ctx.lineTo(from + 8 * d, y - 5);
+    ctx.lineTo(from + 8 * d, y + 5);
     ctx.fill();
-    text(ctx, name, from + 13 * d, top, mark.color, PLACE_PX, side);
+    text(ctx, name, from + 13 * d, y, mark.color, PLACE_PX, side);
   }
 }
 
@@ -348,15 +352,18 @@ function drawBlocked({ ctx, w, h, touch, pilot, nowMs, reducedMotion }: DriveHud
 /** Held sideways, a phone has the round map beside it. */
 const panelOf = (w: number, h: number) => (w < 640 ? { x: w - 178, width: 170 } : h < 500 ? { x: w - 224, width: 216 } : { x: w - 276, width: 260 });
 const VITALS_H = 66;
+/** On a touch screen the panel is at the top, under the view buttons. */
+const vitalsTop = (w: number, h: number, touch: boolean) => (touch ? 66 + compassRow(w, h) : h - VITALS_H - 16);
 const ABILITY_H = 42;
 
 /** Where this HUD writes, for whoever else would write over the battlefield. */
 export function driveBoxes(w: number, h: number, touch: boolean): Box[] {
   const { x, width } = panelOf(w, h);
   const map = tacMapPlace(w, h, touch);
-  const [top, bottom] = touch ? [66, 66 + VITALS_H] : [h - VITALS_H - ABILITY_H - 20, h];
+  const top0 = vitalsTop(w, h, touch);
+  const [top, bottom] = touch ? [top0, top0 + VITALS_H] : [h - VITALS_H - ABILITY_H - 20, h];
   return [
-    { x0: 0, y0: 0, x1: w, y1: 88 },
+    { x0: 0, y0: 0, x1: w, y1: compassPlace(w, h, touch, false).y + stripHeight(w) },
     { x0: x, y0: top, x1: x + width, y1: bottom },
     touch ? tacMapBox(w, h) : { x0: map.x - map.r, y0: map.y - map.r, x1: map.x + map.r, y1: map.y + map.r },
     // The crosshair, the name over it and the range beside it.
@@ -376,7 +383,7 @@ const SAVED_MS = 2600;
 function drawVitals({ ctx, h, w, touch, pilot, nowMs }: DriveHudInput, unit: Entity, sim: Simulation, felt: Felt): void {
   const def = sim.getUnitDef(unit);
   const { x, width } = panelOf(w, h);
-  const y = touch ? 66 : h - VITALS_H - 16;
+  const y = vitalsTop(w, h, touch);
   const share = Math.max(0, unit.hp / unit.maxHp);
   const color = hullColor(share);
   plate(ctx, x, y, width, VITALS_H, color);
