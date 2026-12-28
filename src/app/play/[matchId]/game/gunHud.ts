@@ -539,10 +539,16 @@ export function recordText(unit: Entity): string {
 // Under fire
 // ---------------------------------------------------------------------------
 
+/** The ring round the crosshair on which those who shoot are pointed out, and how far a wedge may stand out from it: on a low phone the danger words are right over it. */
+export function ringPlace(w: number, h: number, touch: boolean): { at: number; most: number } {
+  const line = dangerLine(w, h, touch);
+  return line ? { at: TARGET_FROM, most: h / 2 - TARGET_FROM - line.from - line.px } : { at: Math.min(w, h) * 0.24, most: Infinity };
+}
+
 /** Wedges round the crosshair point at whoever is shooting; near misses are thin, hidden shooters blurred. */
-export function drawThreats({ ctx, w, h, pilot, nowMs, reducedMotion }: GunHudInput): void {
+export function drawThreats({ ctx, w, h, touch, pilot, nowMs, reducedMotion }: GunHudInput): void {
   const [cx, cy] = [w / 2, h / 2];
-  const at = Math.min(w, h) * 0.24;
+  const { at, most } = ringPlace(w, h, touch);
   let blow = 0;
   for (const t of pilot.gunnery.threats) {
     const age = (nowMs - t.atMs) / (t.hit ? THREAT_MS : NEAR_MS);
@@ -552,7 +558,7 @@ export function drawThreats({ ctx, w, h, pilot, nowMs, reducedMotion }: GunHudIn
     if (t.yaw === null) continue;
     const a = turnBetween(pilot.lookYaw, t.yaw) - Math.PI / 2;
     const half = (t.hit ? 0.17 + 0.1 * t.force : 0.1) * (t.exact ? 1 : 1.9);
-    const thick = t.hit ? 12 + 14 * t.force : 4;
+    const thick = Math.min(most, t.hit ? 12 + 14 * t.force : 4);
     ctx.globalAlpha = (1 - age) * (t.hit ? 0.95 : 0.7) * (t.exact ? 1 : 0.65);
     ctx.fillStyle = t.hit ? HOSTILE : WARN;
     ctx.strokeStyle = SHADOW;
@@ -569,9 +575,9 @@ export function drawThreats({ ctx, w, h, pilot, nowMs, reducedMotion }: GunHudIn
 }
 
 /** Where those who aim at the player stand: a thin dash each on the ring that blows light up, for whoever is not in the picture. */
-export function drawAimers({ ctx, w, h, pilot }: GunHudInput, unit: Entity, aimers: readonly Entity[]): void {
+export function drawAimers({ ctx, w, h, touch, pilot }: GunHudInput, unit: Entity, aimers: readonly Entity[]): void {
   if (!aimers.length) return;
-  const at = Math.min(w, h) * 0.24;
+  const { at } = ringPlace(w, h, touch);
   line(ctx, HOSTILE, 3, () => {
     for (const e of aimers) {
       const c = entityCenter(e);
@@ -627,23 +633,30 @@ const DANGER_PX = { one: 22, two: 19, least: 17 } as const;
 /** What the compass and its names, and the target's name and hull, take over the crosshair of a phone held sideways. */
 const COMPASS_END = 70;
 const TARGET_FROM = 76;
-/** The notices of a phone end about here; upright, an alert of three lines and an order under it end this far down. */
+/** The notices of a phone end about here; upright, an alert of four lines and an order of two under it end this far down. */
 const NOTICES_W = 204;
-const NOTICES_END = 210;
+const NOTICES_END = 214;
+
+/** A wedge under the danger words is at least so tall. */
+const WEDGE_LEAST = 13;
+
+/** A low phone has height for one line of danger words between what stands at the top and the wedges: where it begins, and its height. Null = there is room. */
+function dangerLine(w: number, h: number, touch: boolean): { from: number; px: number } | null {
+  if (!touch || !(h < SIDEWAYS_H || lowUpright(w, h))) return null;
+  const from = h < SIDEWAYS_H ? COMPASS_END : NOTICES_END;
+  return { from, px: Math.max(DANGER_PX.least, Math.min(DANGER_PX.one, Math.floor(h / 2 - TARGET_FROM - from - WEDGE_LEAST))) };
+}
 
 /**
  * Where danger is named, over the crosshair: the first of the wordings (each one or more lines) that fits beside the round
  * map, as near the middle as that leaves room. `measure`: the width of a line at so many pixels.
  */
-export function dangerPlace(w: number, h: number, touch: boolean, wordings: readonly (readonly string[])[], measure: (s: string, px: number) => number): { lines: readonly string[]; px: number; x: number; y: number; box: Box } {
+export function dangerPlace(w: number, h: number, touch: boolean, all: readonly (readonly string[])[], measure: (s: string, px: number) => number): { lines: readonly string[]; px: number; x: number; y: number; box: Box } {
   const sideways = touch && h < SIDEWAYS_H;
-  const low = touch && lowUpright(w, h);
-  /** Between what stands at the top and the target's name. */
-  const from = low ? NOTICES_END : COMPASS_END;
-  const two = sideways || low ? Math.max(DANGER_PX.least, Math.min(DANGER_PX.two, Math.floor((h / 2 - TARGET_FROM - from) / 2))) : DANGER_PX.two;
-  const free = h / 2 - Math.min(touch ? 142 : 146, h * 0.2);
-  const y = sideways ? (from + h / 2 - TARGET_FROM) / 2 : low ? Math.max(free, Math.min(from + two, h / 2 - TARGET_FROM - two)) : free;
-  const size = (lines: readonly string[]) => (lines.length > 1 ? two : DANGER_PX.one);
+  const line = dangerLine(w, h, touch);
+  const wordings = line ? all.filter((l) => l.length === 1) : all;
+  const y = line ? line.from + line.px / 2 : h / 2 - Math.min(touch ? 142 : 146, h * 0.2);
+  const size = (lines: readonly string[]) => (lines.length > 1 ? DANGER_PX.two : (line?.px ?? DANGER_PX.one));
   const tall = (lines: readonly string[]) => lines.length * size(lines);
   let [x0, x1] = [8, w - 8];
   if (touch) {
@@ -664,7 +677,7 @@ export function dangerPlace(w: number, h: number, touch: boolean, wordings: read
 /** How far up a damage number may go: a phone has the danger's words right over the crosshair. */
 export function numbersEnd(w: number, h: number, touch: boolean): number {
   if (!touch) return h / 2 + NUMBERS_TOP;
-  return dangerPlace(w, h, touch, [['', '']], () => 0).box.y1 + NUMBER_HALF;
+  return dangerPlace(w, h, touch, [['', ''], ['']], () => 0).box.y1 + NUMBER_HALF;
 }
 
 /** How far down one may stand: over the range beside the crosshair, with its word if it has one. */
@@ -674,10 +687,10 @@ export function numbersFrom(h: number, noted: boolean): number {
 
 /** The same, shorter each time, for what a phone has room for. */
 export const DANGER = {
-  bare: (n: number) => [[`${n} AIM AT YOU, NO COVER: BACK OFF`], [`${n} AIM AT YOU: BACK OFF`], [`${n} AIM AT YOU`, 'BACK OFF']],
+  bare: (n: number) => [[`${n} AIM AT YOU, NO COVER: BACK OFF`], [`${n} AIM AT YOU: BACK OFF`], [`${n} AIM AT YOU`, 'BACK OFF'], [`${n} AIM: BACK OFF`]],
   aimed: (n: number) => [[`${n} AIM AT YOU`]],
-  ahead: (n: number) => [[`${n} GUNS REACH YOU AHEAD`], [`${n} GUNS REACH`, 'YOU AHEAD']],
-  shell: (todo: 'TURN' | 'MOVE') => [[`SHELL INCOMING: ${todo}`], ['SHELL INCOMING', todo]],
+  ahead: (n: number) => [[`${n} GUNS REACH YOU AHEAD`], [`${n} GUNS REACH`, 'YOU AHEAD'], [`${n} GUNS AHEAD`]],
+  shell: (todo: 'TURN' | 'MOVE') => [[`SHELL INCOMING: ${todo}`], ['SHELL INCOMING', todo], [`SHELL: ${todo}`]],
 } as const;
 
 function sayDanger({ ctx, w, h, touch }: GunHudInput, wordings: readonly (readonly string[])[], color: string): void {

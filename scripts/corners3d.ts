@@ -139,6 +139,59 @@ function announce(): void {
   audio?.alert('event_prize', home.x, home.y, performance.now(), 'Supply drop soon: drive over the crates');
 }
 
+/** The longest word of danger there is, and nothing else. */
+function warnLong(): void {
+  const g = (window as { __game?: GameController }).__game;
+  const home = g?.sim.state.entities.find((e) => e.kind === 'structure' && e.ownerId === g.localNationId);
+  const audio = (g as unknown as { audio?: { alertLog: unknown[]; alert(kind: string, x: number, y: number, nowMs: number, text: string): void } } | undefined)?.audio;
+  if (!audio || !home) return;
+  audio.alertLog.length = 0;
+  audio.alert('major_attack', home.x, home.y, performance.now(), 'United Kingdom: major attack from the north-east');
+}
+
+function hush(): void {
+  const audio = ((window as { __game?: GameController }).__game as unknown as { audio?: { alertLog: unknown[] } } | undefined)?.audio;
+  if (audio) audio.alertLog.length = 0;
+}
+
+/**
+ * What the left column of a ridden unit says, how many lines its order has, and how many pixels of it lie on a button or on the
+ * compass's place. The longest orders are put into the plate of the one that stands there.
+ */
+function columnMisfits(): string[] {
+  const column = document.querySelector('[data-hud="ride"]');
+  if (!column) return ['there is no column'];
+  const seen = (e: Element) => e.getBoundingClientRect().height > 1 && getComputedStyle(e).visibility !== 'hidden';
+  const others = [...document.querySelectorAll('button')].filter((b) => seen(b) && !column.contains(b) && !b.closest('[inert]'));
+  const out: string[] = [];
+  const look = (what: string, e: Element) => {
+    const r = e.getBoundingClientRect();
+    if (r.top < 0 || r.left < 0) out.push(`${what} begins off the screen`);
+    for (const b of others) {
+      const q = b.getBoundingClientRect();
+      const [across, down] = [Math.min(r.right, q.right) - Math.max(r.left, q.left), Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top)];
+      if (across > 1 && down > 1) out.push(`${what} lies ${down.toFixed(0)} px under "${(b.getAttribute('aria-label') ?? b.textContent ?? '').trim()}"`);
+    }
+  };
+  const notice = column.querySelector('[data-hud="notice"] > *');
+  if (notice) look(`the notice "${notice.textContent?.trim()}"`, notice);
+  const plate = [...column.querySelectorAll('button, p')].filter((e) => seen(e) && !e.closest('[data-hud="notice"]')).at(-1);
+  if (plate) {
+    const words = plate.querySelector('span:last-child') ?? plate;
+    const was = words.textContent;
+    for (const s of ['Build a second Refinery near fresh ore', 'Superweapon Site, next ore: $12,400 / $15,000', 'Train 12 Mobile Rocket Artillery Vehicles', 'Attacking north-east: 24 of 28 units in']) {
+      words.textContent = s;
+      look(`the order "${s}"`, plate);
+      const style = getComputedStyle(plate);
+      const lines = Math.round((plate.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)) / 18);
+      if (lines > 2 && plate.clientHeight > 50) out.push(`the order "${s}" takes ${lines} lines`);
+    }
+    words.textContent = was;
+  }
+  if (!notice && !plate) out.push('the column says nothing');
+  return out;
+}
+
 /** Buttons that cover each other, are cut short or stand off the screen; an open sheet may cover what is under it. */
 function misfits(): string[] {
   const seen = (e: Element) => {
@@ -767,6 +820,16 @@ const CASES: Record<string, Case> = {
           if (height < 500) {
             const end = (await t.run(noticeEnd)) as number;
             check(end <= 204, `riding, ${at}: a notice reaches ${end.toFixed(0)} px, over the danger warning`);
+            await t.run(warnLong);
+            await t.page.getByRole('button', { name: /^United Kingdom: major attack/ }).first().waitFor({ timeout: 3000 });
+            await sleep(500);
+            const told = (await t.run(columnMisfits)) as string[];
+            await t.shot(`notice-${at.replace(' ', '-')}`);
+            await t.run(hush);
+            await t.page.getByRole('button', { name: /^United Kingdom: major attack/ }).first().waitFor({ state: 'detached', timeout: 3000 });
+            await sleep(500);
+            const ordered = (await t.run(columnMisfits)) as string[];
+            check(!told.length && !ordered.length, `riding, ${at}: ${[...told, ...ordered].join('; ')}`);
           }
           if (width < 1000) {
             await press('Whole map');

@@ -79,11 +79,16 @@ function cell(ctx: CanvasRenderingContext2D, c: string, px: number): number {
   return w;
 }
 
-/** A number, whose digits keep their place while it changes. Returns its width. */
-export function figure(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, color: string, px: number, align: 'left' | 'center' | 'right' = 'left'): number {
+export function figureWidth(ctx: CanvasRenderingContext2D, s: string, px: number): number {
   setFont(ctx, 'figure', px);
   let width = 0;
   for (const c of s) width += cell(ctx, c, px);
+  return width;
+}
+
+/** A number, whose digits keep their place while it changes. Returns its width. */
+export function figure(ctx: CanvasRenderingContext2D, s: string, x: number, y: number, color: string, px: number, align: 'left' | 'center' | 'right' = 'left'): number {
+  const width = figureWidth(ctx, s, px);
   const from = align === 'left' ? x : align === 'right' ? x - width : x - width / 2;
   ctx.textAlign = 'center';
   halo(ctx, px);

@@ -1,0 +1,90 @@
+/**
+ * The picture over a ridden unit, written on a canvas that knows the lettering: for every unit of every nation, whatever is
+ * happening to it, no word on its plate meets another, and on a phone the arrow at who shoots stays off the danger words.
+ */
+
+import { FINAL_RULES } from '@/config/finalRules';
+import { COUNTRY_IDS, TECH_RULES, getCountryTechTree } from '@/config/countries';
+import type { Entity } from '@/engine';
+import { drawDriveHud, driveBoxes, type DriveHudInput } from '../driveHud';
+import { DANGER, dangerPlace, drawThreats } from '../gunHud';
+import { paper, widthOf } from './lettering';
+
+let failures = 0;
+function check(ok: unknown, what: string): void {
+  if (ok) return;
+  failures++;
+  console.error(`FAIL: ${what}`);
+}
+
+const TICK = 5000;
+const NOW = 100_000;
+const SIZES = [[844, 390], [667, 375], [640, 360], [390, 844], [360, 640], [1440, 900], [720, 450]] as const;
+
+type Def = NonNullable<ReturnType<DriveHudInput['sim']['getUnitDef']>>;
+
+/** Everything a seat can say about its unit. */
+const STATES: Record<string, { unit?: object; saved?: boolean; left?: number }> = {
+  quiet: {},
+  'nearly gone': { left: 7 },
+  'ranged in 0%': { unit: { lastHitTick: TICK - 1, drive: { ranged: 1 } } },
+  'ranged in 100%': { unit: { lastHitTick: TICK - 1, drive: { ranged: FINAL_RULES.ranging.fullTicks } } },
+  'waits for its crew': { unit: { hp: 5, lastHitTick: TICK - 20 } },
+  'on a road': { unit: { drive: { road: true } } },
+  'one kill': { unit: { kills: 1 } },
+  elite: { unit: { kills: 100, rank: 2 } },
+  'a rocket stopped': { saved: true },
+};
+
+function seat(w: number, h: number, touch: boolean, def: Def, { unit: own = {}, saved = false, left }: (typeof STATES)[string], more: Partial<DriveHudInput> = {}) {
+  const { ctx, written, drawn } = paper();
+  const unit = { id: 1, kind: 'unit', typeId: def.id, hp: left ?? def.hp, maxHp: def.hp, kills: 0, rank: 0, lastHitTick: -9999, lastFireTick: -9999, x: 0, y: 0, ...own } as unknown as Entity;
+  const pilot = {
+    unit, mode: 'third', sight: 0, lookYaw: 0, sighted: { entity: null, inRange: false, canHit: false, cover: null }, drive: { x: 0, z: 0 }, firedMs: -Infinity, firedForce: 0, blocked: null, barred: null,
+    gunnery: { savedMs: saved ? NOW - 100 : -Infinity, threats: [], numbers: [], kills: [], hits: [] },
+    weaponOf: () => null, ability: () => null, steadiness: () => 0,
+  };
+  const sim = { tick: TICK, config: { bigFights: true, tickRateHz: 20 }, getUnitDef: () => def };
+  const lessons = { shown: () => 0 };
+  drawDriveHud({
+    ctx, w, h, touch, sim, pilot, nowMs: NOW, alpha: 1, dpr: 1, scale: 1, pad: false, marks: [], mapOpen: false, lessons, unitMarks: { draw() {} }, watch: { aiming: new Set(), aimers: [], shells: [], cover: null, ahead: 0, bare: false },
+    killer: null, nationId: 'me', cargo: 0, nextName: null, course: null, sees: () => true, mayDrive: true, colorOf: () => '#fff', numbers: false, reducedMotion: true, ...more,
+  } as unknown as DriveHudInput);
+  const plate = driveBoxes(w, h, touch)[1];
+  return { plate, words: written.filter((b) => b.x1 > plate.x0 && b.x0 < plate.x1 && b.y1 > plate.y0 && b.y0 < plate.y1), written, drawn };
+}
+
+const rules = Object.fromEntries(TECH_RULES.map((r) => [r, true])) as Parameters<typeof getCountryTechTree>[2];
+const units: Def[] = COUNTRY_IDS.flatMap((id) => Object.values(getCountryTechTree(id, null, rules).units));
+const each = [...new Map(units.map((d) => [`${d.name} ${d.hp}`, d])).values()];
+check(each.length > 60, `setup: only ${each.length} units`);
+let met = 0;
+for (const [w, h] of SIZES)
+  for (const def of each)
+    for (const [what, state] of Object.entries(STATES)) {
+      const { plate, words } = seat(w, h, w < 1000, def, state);
+      const wrong = words.flatMap((a, i) => [
+        ...(a.x0 < plate.x0 + 10 || a.x1 > plate.x1 - 6 ? [`'${a.text}' leaves the plate`] : []),
+        ...words.slice(i + 1).flatMap((b) => (a.x0 < b.x1 - 0.5 && b.x0 < a.x1 - 0.5 && a.y0 < b.y1 && b.y0 < a.y1 ? [`'${a.text}' lies on '${b.text}'`] : [])),
+      ]);
+      if (wrong.length && met++ < 6) check(false, `${w}x${h}, ${def.name}, ${what}: ${wrong.join('; ')}`);
+    }
+check(met <= 6, `... and ${met - 6} more plates on which words meet`);
+
+// The arrow at who shoots, wherever he stands, and the words over the crosshair.
+for (const [w, h] of [[844, 390], [667, 375], [640, 360], [932, 430], [390, 844], [360, 640], [375, 667]] as const) {
+  let crossed = '';
+  for (let turn = -180; turn < 180 && !crossed; turn += 3) {
+    const { ctx, drawn } = paper();
+    const threat = { atMs: NOW - 10, hit: true, force: 1, exact: true, yaw: (turn * Math.PI) / 180 };
+    drawThreats({ ctx, w, h, touch: true, nowMs: NOW, reducedMotion: true, pilot: { lookYaw: 0, gunnery: { threats: [threat] } } } as unknown as Parameters<typeof drawThreats>[0]);
+    for (const wordings of [DANGER.bare(12), DANGER.aimed(12), DANGER.ahead(12), DANGER.shell('MOVE'), DANGER.shell('TURN')]) {
+      const { box, lines } = dangerPlace(w, h, true, wordings, (s, px) => widthOf(s, `700 ${px}px`));
+      if (drawn.some((p) => p.x > box.x0 && p.x < box.x1 && p.y > box.y0 && p.y < box.y1)) crossed = `${lines.join(' / ')}, shot at from ${turn} degrees`;
+    }
+  }
+  check(!crossed, `${w}x${h}: the arrow lies on '${crossed}'`);
+}
+
+if (failures) process.exit(1);
+console.log(`the seat's picture: fine (${each.length} units, ${SIZES.length} windows)`);

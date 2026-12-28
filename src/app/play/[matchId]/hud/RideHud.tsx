@@ -33,17 +33,17 @@ export default function RideHud({ scale, ownGoal, hud, ctrl, riding, narrow, tou
   // Under the funds in the corner; without those, over the notices.
   const cornered = !!view && !fallen && !narrow && !crisis;
   const war = crisis && view && !fallen ? <CrisisRide crisis={crisis} touch={touch} onNext={() => ctrl.stepRide()} /> : null;
-  // On a phone held sideways the notices end where the danger warning may begin (NOTICES_W in game/gunHud.ts).
+  // On a phone held sideways the notices end where the compass and the danger warning may begin (NOTICES_END in game/compassNames.ts, NOTICES_W in game/gunHud.ts).
   return (
     <div className="pointer-events-none absolute inset-0" style={{ zoom: scale, '--zoom': scale } as CSSProperties}>
       <div
         data-hud="ride"
         data-keep
-        className={`pointer-events-none absolute z-[6] flex flex-col gap-1 ${narrow ? `left-2 ${touch && mapShown && !building ? `${BELOW_MAP} short:top-[72px]` : war ? 'top-[136px] short:top-2' : 'top-[72px]'} ${war ? 'w-[min(256px,calc(100%-1rem))] items-start short:w-[270px]' : 'w-[min(300px,calc(100%-12.25rem))] items-start short:w-[196px]'}` : `left-1/2 w-[min(420px,40vw)] -translate-x-1/2 items-center ${riding ? 'top-[90px]' : 'top-[68px]'}`}`}
+        className={`pointer-events-none absolute z-[6] flex flex-col gap-1 ${narrow ? `left-2 ${touch && mapShown && !building ? BELOW_MAP : war ? 'top-[136px]' : 'top-[72px]'} short:top-2 ${war ? 'w-[min(256px,calc(100%-1rem))] items-start short:w-[270px]' : 'w-[min(300px,calc(100%-12.25rem))] items-start short:w-[196px]'}` : `left-1/2 w-[min(420px,40vw)] -translate-x-1/2 items-center ${riding ? 'top-[90px]' : 'top-[68px]'}`}`}
         onPointerUp={onPointerUp}
       >
         {narrow && war}
-        {!crisis && !cornered && <RideSuperweapons hud={hud} />}
+        {!crisis && !cornered && <RideSuperweapons hud={hud} most={oneOf ? 1 : undefined} />}
         {!fallen && !answers && <NoticeSlot hud={hud} ctrl={ctrl} touch={touch} spaceId={spaceAlertTarget(hud.alerts)?.id} aimWarning={null} lesson={oneOf && order ? null : lesson} offer={null} place="w-full" compact={narrow} onDone={onDone} />}
         {/* A phone has room above its buttons for two lines: the countdown comes before the order. */}
         {!crisis && !cornered && !fallen && !(narrow && hud.enemySuperweapons.length > 0) && (

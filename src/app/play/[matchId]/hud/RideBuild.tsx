@@ -70,9 +70,10 @@ export function OrderLine({ hud, order, pad, riding, onDo, brief = false }: { hu
   );
 }
 
-/** Enemy superweapons and their countdown. */
-export function RideSuperweapons({ hud }: { hud: HudSnapshot }) {
-  return hud.enemySuperweapons.map((w) => (
+/** Enemy superweapons and their countdown; `most`: only so many, the soonest. */
+export function RideSuperweapons({ hud, most }: { hud: HudSnapshot; most?: number }) {
+  const left = (w: HudSnapshot['enemySuperweapons'][number]) => (w.ready ? 0 : w.secondsLeft);
+  return [...hud.enemySuperweapons].sort((a, b) => left(a) - left(b)).slice(0, most).map((w) => (
     <p key={w.key} role="status" style={edge('var(--err)')} className={`${STRIP} flex h-8 items-center pl-6 pr-5`}>
       <Countdown w={w} />
     </p>

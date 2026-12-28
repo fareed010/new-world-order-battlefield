@@ -5,25 +5,20 @@ import { MCV_UNIT_ID, chargesLeft, mendsIn, refillLeft, type Entity, type Simula
 import { FINAL_RULES } from '@/config/finalRules';
 import { TICK_RATE_HZ, type EntityId, type PlayerId } from '@/shared/types';
 import { hpCondition } from './colors';
-import { COMPASS_SPAN, offLook, placeNames, type PlacedName } from './compassNames';
+import { COMPASS_SPAN, compassPlace, offLook, placeNames, type PlacedName } from './compassNames';
 import { PAD } from './gamepad';
 import { drawAimers, drawCover, drawDanger, drawKiller, drawIncoming, drawCrosshair, drawHits, drawLead, drawLowHull, drawSight, drawSplash, drawThreats, recordText, type GunHudInput } from './gunHud';
-import { BONE, CTA, DARK, DIM, HOSTILE, INK, READY, SHADOW, WARN, figure, key, keyWidth, line, meter, plate, setFont, shadeBand, text } from './hudInk';
+import { BONE, CTA, DARK, DIM, HOSTILE, INK, READY, SHADOW, WARN, figure, figureWidth, key, keyWidth, line, meter, plate, setFont, shadeBand, text } from './hudInk';
 import type { Box } from '../game3d/hudBoxes';
 import { meets } from './keepOut';
 import type { KeyLessons, Lesson } from './keyLessons';
 import type { Pilot } from './pilot';
+import { PLATE_LEFT, PLATE_RIGHT, platePlan } from './seatPlate';
 import { tacMapBox, tacMapPlace } from './tacMap';
 import type { SeatWatch } from './seatWatch';
 import type { UnitMarks } from './unitMarks';
 import type { CompassMark } from './viewControl';
 
-/** Room the compact view buttons take in the top right corner. */
-const SWITCH_W = 234;
-/** Beside them, on a phone held sideways, the button of the menu. */
-const MENU_W = 46;
-/** Room the full ones take. */
-const WIDE_SWITCH_W = 430;
 const POINTS: readonly (readonly [number, string])[] = [[0, 'N'], [45, 'NE'], [90, 'E'], [135, 'SE'], [180, 'S'], [225, 'SW'], [270, 'W'], [315, 'NW']];
 
 export interface DriveHudInput extends GunHudInput {
@@ -260,12 +255,10 @@ function lamps(ctx: CanvasRenderingContext2D, x: number, y: number, guards: Prot
 
 const PLACE_PX = 17;
 
-function drawCompass({ ctx, w, h, touch, pilot, marks }: DriveHudInput): void {
-  // Small windows: beside the view buttons in the corner, not under them.
+function drawCompass({ ctx, w, h, touch, sim, pilot, marks }: DriveHudInput): void {
   const small = w < 1024;
-  const width = small ? w - SWITCH_W - 16 - (touch && h < w ? MENU_W : 0) : Math.max(180, Math.min(420, w - 2 * WIDE_SWITCH_W));
-  const cx = small ? 8 + width / 2 : w / 2;
-  const x0 = cx - width / 2;
+  const { x0, width } = compassPlace(w, h, touch, !!sim.config.theatre);
+  const cx = x0 + width / 2;
   const y = 14;
   const height = 30;
   const heading = bearingOf(pilot.lookYaw);
@@ -374,44 +367,53 @@ const HULL_COLOR = { healthy: READY, damaged: WARN, critical: HOSTILE } as const
 /** As on the bars over the units. */
 export const hullColor = (share: number) => HULL_COLOR[hpCondition(share)];
 
-/** The hull in large figures, whose it is, and what its next rank takes. */
 /** A charge of active protection beside the hull, and how long the panel says that one was used. */
 const LAMP_PX = 12;
 const SAVED_MS = 2600;
 
+/** Whose hull it is, how much of it is left in large figures, and what is happening to it. */
 function drawVitals({ ctx, h, w, touch, pilot, nowMs }: DriveHudInput, unit: Entity, sim: Simulation, felt: Felt): void {
   const def = sim.getUnitDef(unit);
   const { x, width } = panelOf(w, h);
-  const small = width < 200;
   const y = touch ? 66 : h - VITALS_H - 16;
   const share = Math.max(0, unit.hp / unit.maxHp);
   const color = hullColor(share);
   plate(ctx, x, y, width, VITALS_H, color);
-  const [left, right] = [x + 24, x + width - 16];
-  const wide = figure(ctx, `${Math.ceil(unit.hp)}`, left, y + 24, color === READY ? INK : color, small ? 28 : 36);
-  if (!small) text(ctx, `/ ${unit.maxHp}`, left + wide + 6, y + 30, DIM, 17, 'left', 'fact');
-  const name = (def?.name ?? unit.typeId).toUpperCase();
-  setFont(ctx, 'label', 19);
-  // A long name gives way to the figures.
-  const room = right - left - wide - (small ? 8 : 64);
-  const long = ctx.measureText(name).width;
-  text(ctx, name, right, y + (small || !def?.weapon ? 25 : 16), INK, long > room ? Math.max(12, Math.floor((19 * room) / long)) : 19, 'right');
-  const mends = sim.config.bigFights ? mendsIn(unit, sim.tick) : null;
-  const repair = mends === null ? null : mends > 0 ? `MENDS IN ${Math.ceil(mends / sim.config.tickRateHz)}` : 'MENDING';
-  const ranged = unit.drive?.ranged ?? 0;
+  const [left, right] = [x + PLATE_LEFT, x + width - PLATE_RIGHT];
+  const hp = Math.ceil(unit.hp);
   const guards = def?.guards;
-  const saved = nowMs - pilot.gunnery.savedMs;
-  if (guards && saved >= 0 && saved < SAVED_MS) {
-    const left = chargesLeft(unit, guards, sim.tick);
-    text(ctx, small ? `STOPPED, ${left} LEFT` : left ? `ROCKET STOPPED, ${left} LEFT` : 'STOPPED, NONE LEFT', right - 2, y + (small ? 40 : 35), left ? READY : HOSTILE, small ? 13 : 16, 'right');
-  } else if (ranged > 0 && (!repair || sim.tick - unit.lastHitTick <= FINAL_RULES.ranging.underFireTicks)) {
-    text(ctx, `${small ? 'RANGED' : 'THEY RANGE IN'} ${Math.floor((ranged * 100) / FINAL_RULES.ranging.fullTicks)}%`, right - 2, y + (small ? 40 : 35), HOSTILE, small ? 13 : 16, 'right');
-  } else if (unit.drive?.road && !repair) text(ctx, def?.category === 'infantry' ? 'FASTER ON ROAD' : 'ROAD SPEED', right - 2, y + (small ? 40 : 35), READY, small ? 13 : 16, 'right');
-  else if (repair) text(ctx, repair, right - 2, y + (small ? 40 : 35), mends ? WARN : READY, small ? 14 : 17, 'right');
-  else if (!small && def?.weapon) text(ctx, recordText(unit), right - 2, y + 35, unit.kills ? CTA : DIM, 16, 'right', 'fact');
+  const { texts, tone } = seatNote(unit, sim, pilot, nowMs);
+  const plan = platePlan(width, { hp, maxHp: unit.maxHp }, [(def?.name ?? unit.typeId).toUpperCase()], texts, (s, px, face) => {
+    if (face === 'figure') return figureWidth(ctx, s, px);
+    setFont(ctx, face, px);
+    return ctx.measureText(s).width;
+  });
+  text(ctx, plan.name.text, left, y + 14, INK, plan.name.px, 'left');
+  figure(ctx, `${hp}`, left, y + 35, color === READY ? INK : color, plan.figurePx);
+  if (plan.max) text(ctx, plan.max.text, x + plan.max.x, y + 38, DIM, plan.max.px, 'left', 'fact');
+  if (plan.note) text(ctx, plan.note.text, right, y + 36, tone, plan.note.px, 'right');
   const beside = guards ? guards.charges * (LAMP_PX + 5) + 7 : 0;
   meter(ctx, left - 4, y + VITALS_H - 18, width - 36 - beside, 10, share, color, felt.hull);
   if (guards) lamps(ctx, left - 4 + width - 36 - beside + 12, y + VITALS_H - 13, guards, unit, sim.tick, LAMP_PX, READY);
+}
+
+/** What is happening to the unit, in one colour and in wordings from long to short; its kills when nothing is. */
+function seatNote(unit: Entity, sim: Simulation, pilot: Pilot, nowMs: number): { texts: readonly string[]; tone: string } {
+  const def = sim.getUnitDef(unit);
+  const saved = nowMs - pilot.gunnery.savedMs;
+  if (def?.guards && saved >= 0 && saved < SAVED_MS) {
+    const left = chargesLeft(unit, def.guards, sim.tick);
+    return left ? { texts: [`ROCKET STOPPED, ${left} LEFT`, `STOPPED, ${left} LEFT`], tone: READY } : { texts: ['STOPPED, NONE LEFT', 'NONE LEFT'], tone: HOSTILE };
+  }
+  const mends = sim.config.bigFights ? mendsIn(unit, sim.tick) : null;
+  const ranged = unit.drive?.ranged ?? 0;
+  if (ranged > 0 && (mends === null || sim.tick - unit.lastHitTick <= FINAL_RULES.ranging.underFireTicks)) {
+    const share = Math.floor((ranged * 100) / FINAL_RULES.ranging.fullTicks);
+    return { texts: [`THEY RANGE IN ${share}%`, `RANGED ${share}%`], tone: HOSTILE };
+  }
+  if (mends !== null) return mends > 0 ? { texts: [`MENDS IN ${Math.ceil(mends / sim.config.tickRateHz)}`], tone: WARN } : { texts: ['MENDING'], tone: READY };
+  if (unit.drive?.road) return { texts: [def?.category === 'infantry' ? 'FASTER ON ROAD' : 'ROAD SPEED', 'ON ROAD'], tone: READY };
+  return { texts: def?.weapon ? [recordText(unit)] : [], tone: unit.kills ? CTA : DIM };
 }
 
 /** The unit's ability over its hull: ready, working (time left) or on its way back. */
