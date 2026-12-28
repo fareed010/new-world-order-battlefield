@@ -55,7 +55,7 @@ export interface Pose {
   /** How far the hands have let go: 0 = closed on the grips, 1 = limp. */
   limp?: number;
   /** The part of the weapon that comes away in the hand or turns (magazine, rocket, bolt, barrels): moved along the weapon, and rolled about its long axis at a height. */
-  loose?: { by: P3; roll?: number; axisY?: number };
+  loose?: { by: P3; roll?: number; axisY?: number; /** Swung up about a hinge on the weapon, as legs are, and closed to this share of their spread. */ fold?: { at: P3; pitch: number; spread: number } };
   /** Ankles in the unit's space, and foot pitch. */
   footR: P3;
   footL: P3;
@@ -116,9 +116,13 @@ function solve(f: Figure, p: Pose): Matrix4[] {
   const weaponTurn = rotation(p.weaponTurn);
   const weapon = new Vector3(...p.weapon);
   out[BONE.weapon] = rigid(weapon, weaponTurn, f.weapon);
-  const { by, roll, axisY } = p.loose ?? { by: [0, 0, 0] as P3, roll: 0, axisY: 0 };
+  const { by, roll, axisY, fold } = p.loose ?? { by: [0, 0, 0] as P3, roll: 0, axisY: 0, fold: undefined };
   const axis = f.weapon[1] + (axisY ?? 0);
   out[BONE.loose] = out[BONE.weapon].clone().multiply(new Matrix4().makeTranslation(by[0], by[1] + axis, by[2] + f.weapon[2])).multiply(new Matrix4().makeRotationX(roll ?? 0)).multiply(new Matrix4().makeTranslation(0, -axis, -f.weapon[2]));
+  if (fold) {
+    const hinge = new Vector3(...fold.at).add(new Vector3(...f.weapon));
+    out[BONE.loose].multiply(new Matrix4().makeTranslation(hinge)).multiply(new Matrix4().makeRotationZ(fold.pitch)).multiply(new Matrix4().makeScale(fold.spread, 1, fold.spread)).multiply(new Matrix4().makeTranslation(hinge.negate()));
+  }
   for (const s of [1, -1] as const) {
     const right = s > 0;
     const shoulder = new Vector3(f.shoulder[0], f.shoulder[1], f.shoulder[2] * s).applyMatrix4(out[BONE.chest]);

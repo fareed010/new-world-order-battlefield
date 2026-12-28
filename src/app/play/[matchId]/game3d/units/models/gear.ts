@@ -103,9 +103,16 @@ export function vest(k: Kit, o: Outfit): void {
   } else if (o.pack === 'rockets') {
     k.paint('canvas').box(0.12, 0.34, 0.25, 0.04, [back - 0.05, 1.24, 0]);
     k.both((s) => {
-      k.paint('issue').cyl(0.055, 0.72, 'y', 14, [back - 0.12, 1.32, s * 0.075]);
-      k.mid(() => k.paint('dark').cyl(0.058, 0.05, 'y', 14, [back - 0.12, 1.67, s * 0.075]).cyl(0.058, 0.05, 'y', 14, [back - 0.12, 0.98, s * 0.075]));
-      k.paint('team').cyl(0.057, 0.12, 'y', 12, [back - 0.12, 1.5, s * 0.075]);
+      // On his left a second missile for the tube; on his right the long thin tube against aircraft, over his shoulder.
+      const [r, long, y] = s < 0 ? [0.062, 0.7, 1.31] : [0.038, 1.02, 1.39];
+      const z = s * 0.078;
+      k.paint(s < 0 ? 'issue' : 'olive').cyl(r, long, 'y', 14, [back - 0.12, y, z]);
+      k.mid(() => {
+        k.paint('dark');
+        for (const e of [-1, 1]) k.cyl(r + 0.007, 0.05, 'y', 14, [back - 0.12, y + e * (long / 2 - 0.02), z]);
+        if (s > 0) k.box(0.05, 0.2, 0.05, 0.01, [back - 0.17, 1.62, z]);
+      });
+      k.paint('team').cyl(r + 0.003, 0.12, 'y', 12, [back - 0.12, 1.5, z]);
     });
   } else if (o.pack === 'tools') {
     k.paint('stripe').box(0.15, 0.36, 0.28, 0.03, [back - 0.07, 1.25, 0]);
@@ -119,10 +126,9 @@ export function vest(k: Kit, o: Outfit): void {
   } else if (o.pack === 'ammo') {
     k.paint('camo').box(0.2, 0.44, 0.36, 0.04, [back - 0.1, 1.22, 0]);
     k.mid(() => {
-      k.paint('gun').cyl(0.085, 0.38, 'y', 16, [back - 0.15, 1.22, -0.22]);
+      // Full drums at both sides, and a strap across.
+      k.both((s) => k.paint('olive').cyl(0.088, 0.075, 'z', 20, [back - 0.1, 1.14, s * 0.22]).paint('phosphate').cyl(0.024, 0.09, 'z', 12, [back - 0.1, 1.14, s * 0.22]));
       k.paint('dark').box(0.05, 0.26, 0.26, 0.02, [back - 0.21, 1.22, 0]);
-      // Feed chute round to the gun.
-      k.paint('brass').bar([[back - 0.08, 1.02, 0.2], [-0.05, 0.92, 0.29], [0.16, 0.95, 0.3], [0.3, 1.03, 0.2]], 0.028, 8);
     });
     k.paint('team').box(0.012, 0.14, 0.28, 0, [back - (k.lod === 2 ? 0.205 : 0.24), 1.32, 0]);
     k.box(0.14, 0.012, 0.28, 0, [back - 0.1, 1.445, 0]);
