@@ -558,7 +558,7 @@ async function main() {
   );
   check(c.minimapJump(100, 50, 200) === false, 'a plain minimap click still just moves the camera');
 
-  // --- Playtest 6: Simple controls: a minimap right-click attack-moves an armed selection ---
+  // --- With Simple controls the right button is a plain move on the minimap as on the ground; G first fights on the way ---
   c.setSimpleControls(true);
   c.selection.clear();
   c.selection.add(mine.id);
@@ -569,8 +569,13 @@ async function main() {
     return realIssue(cmd);
   };
   c.minimapCommand(100, 50, 200, false);
+  check(rmSent.length === 1 && rmSent[0].type === 'MOVE' && !rmSent[0].attackMove, `simple controls: a right-click on the minimap is a plain move, as on the ground (sent ${JSON.stringify(rmSent)})`);
+  check(/without a fight/.test(hintText()), `simple controls: the first one says what it does (hint: ${hintText()})`);
+  (p as unknown as { retreatExplained: boolean }).retreatExplained = false;
+  p.attackMoveArmed = true;
+  c.minimapCommand(100, 50, 200, false);
   queued.issue = realIssue;
-  check(rmSent.some((m) => m.type === 'MOVE' && m.attackMove === true), `simple controls: minimap right-click attack-moves (sent ${JSON.stringify(rmSent)})`);
+  check(rmSent.length === 2 && rmSent[1].attackMove === true && !p.attackMoveArmed, `simple controls: G, then a right-click on the minimap attack-moves (sent ${JSON.stringify(rmSent)})`);
 
   // --- Polish loop 59: an armed MOVE (retreat) makes the minimap order a plain move, and is used up ---
   {

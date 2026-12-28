@@ -40,7 +40,7 @@ export default function PowerRail({
   // Four tiles share the build cards' width, and leave the commands beside them free.
   const tight = compact || powers.length > 3;
   return (
-    <div role="group" aria-label="Support powers" className="flex justify-end gap-0.5" style={compact ? undefined : { width: DECK_W }}>
+    <div role="group" aria-label="Support powers" data-keep className="flex justify-end gap-0.5" style={compact ? undefined : { width: DECK_W }}>
       {powers.map((p) => {
         const keyCap = powerKey(p, all.indexOf(p));
         const aiming = targeting === p.id;

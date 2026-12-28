@@ -14,6 +14,7 @@
  *   seat   the thumbs on a unit, phones and tablets: orders and build cards by finger, Fire that aims, the menu, and no button on the fight, the unit's plate or the round map
  *   crisis a phone on its side in a World Crisis: every base, army and lane is seen beside the panels and a finger takes it, and while a place is chosen every button is on the screen and 60 % of the picture is free
  *   panels a small desktop in a World Crisis: every list shows at least five rows under its heading, no name of the map is under a plate, and the map keeps clear of the deck and stands still while a weapon is chosen
+ *   plates an ordinary battle with two enemy superweapons, an army followed and the build cards open: every plate over the battlefield is known to the words on the map
  *   orders the line of Field orders after an attack lost everybody, on a desktop: its words stay wide enough to read
  *   fall   a pause over the choice after a loss covers nothing; the nation falls while its player rides, with the fire and drive keys held, and the others fight on
  *
@@ -314,10 +315,12 @@ function warHidden(): { marks: number; hidden: string[]; missed: number } {
 /** Plates of the HUD that the names of the map do not know of: they would be written under them. */
 function unkept(): string[] {
   const out: string[] = [];
-  for (const el of document.querySelectorAll<HTMLElement>('[data-hud] *, [role="log"] *, section, section *')) {
+  const bare = (s: CSSStyleDeclaration) => /^(transparent|rgba\(.*, 0\))$/.test(s.backgroundColor);
+  for (const el of document.querySelectorAll<HTMLElement>('[data-hud] *, [role="log"] *, section, section *, button')) {
     const r = el.getBoundingClientRect();
     const s = getComputedStyle(el);
-    if (r.width < 90 || r.height < 24 || r.width > innerWidth * 0.95 || s.visibility === 'hidden' || /^(transparent|rgba\(.*, 0\))$/.test(s.backgroundColor)) continue;
+    // A slanted strip has its plate behind it.
+    if (r.width < 90 || r.height < 24 || r.width > innerWidth * 0.95 || s.visibility === 'hidden' || (bare(s) && bare(getComputedStyle(el, '::before')))) continue;
     if (!el.closest('[data-keep]') && !el.querySelector('[data-keep]')) out.push(`"${(el.textContent ?? '').trim().slice(0, 30)}" at ${Math.round(r.left)}, ${Math.round(r.top)}`);
   }
   return out;
@@ -347,6 +350,24 @@ function warn(): void {
   const base = g?.sim.state.entities.find((e) => e.kind === 'structure' && e.ownerId === g.localNationId);
   const audio = (g as unknown as { audio?: { alert(kind: string, x: number, y: number, nowMs: number, text: string): void } } | undefined)?.audio;
   if (base) audio?.alert('structure_taken', base.x, base.y, performance.now(), 'Emirates naval base under attack');
+}
+/** Every enemy gets a superweapon site: its countdown is told to all. */
+function threaten(): void {
+  const g = (window as { __game?: GameController }).__game;
+  if (!g) return;
+  type Def = { id: string; role?: string; footprint: { w: number; h: number } };
+  const sim = g.sim as unknown as { footprintError(p: unknown, x: number, y: number, w: number, h: number): string | null; placeStructure(p: unknown, d: Def, x: number, y: number, complete: boolean): Entity };
+  for (const p of g.sim.state.players) {
+    const d = p.techTree.superweapon && (Object.values(p.techTree.structures) as unknown as Def[]).find((s) => s.id === p.techTree.superweapon!.requiresStructure);
+    if (!d || !g.sim.isHostile(g.localNationId, p.id)) continue;
+    place: for (let r = 4; r < 20; r++)
+      for (let dy = -r; dy <= r; dy++)
+        for (let dx = -r; dx <= r; dx++)
+          if (sim.footprintError(p, p.spawn.x + dx, p.spawn.y + dy, d.footprint.w, d.footprint.h) === null) {
+            sim.placeStructure(p, d, p.spawn.x + dx, p.spawn.y + dy, true);
+            break place;
+          }
+  }
 }
 /** What a finger on the words "Go there" of the alert presses. */
 function goThere(): string {
@@ -1002,6 +1023,40 @@ const CASES: Record<string, Case> = {
         const under = (await t.run(unkept)) as string[];
         check(!under.length, `names of the map are written under ${under.join('; ')}`);
         await t.shot(list[1]);
+      }
+    },
+  },
+  plates: {
+    graphics: 'low',
+    async play(t) {
+      await t.page.setViewportSize({ width: 1440, height: 900 });
+      await t.start({ map: 'deu', ai: 'russia:easy,iran:easy' });
+      await t.until('the battlefield', (s) => s.drawing && s.tick > 5 && !s.opening && !s.away, 60_000);
+      await t.run(arm);
+      await t.run(threaten);
+      await sleep(600);
+      await t.page.locator('[data-hud="superweapons"] button').nth(1).waitFor({ timeout: 5000 });
+      await t.run(sendArmy);
+      await t.page.getByRole('button', { name: /army$/ }).first().waitFor({ timeout: 5000 });
+      for (const [width, height] of [[1440, 900], [1280, 720], [844, 390], [390, 844]] as const) {
+        const at = `${width}x${height}`;
+        await t.page.setViewportSize({ width, height });
+        await sleep(900);
+        await t.run(announce);
+        await sleep(500);
+        const phone = width < 1024;
+        for (const cards of [false, true]) {
+          if (cards) {
+            if (phone) await t.page.getByRole('button', { name: 'Build', exact: true }).last().click({ timeout: 5000 });
+            else await t.page.keyboard.press('z');
+            await sleep(400);
+          }
+          const under = (await t.run(unkept)) as string[];
+          await t.shot(`${cards ? 'cards' : 'battle'}-${at}`);
+          check(!under.length, `${at}${cards ? ', the build cards open' : ''}: words on the map are written under ${under.join('; ')}`);
+        }
+        if (phone) await t.page.getByRole('button', { name: 'Close the build cards' }).click({ timeout: 5000 });
+        else await t.page.getByRole('button', { name: 'Build', exact: true }).first().click({ timeout: 5000 });
       }
     },
   },

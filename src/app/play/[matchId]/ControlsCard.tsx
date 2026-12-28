@@ -21,7 +21,8 @@ export const MOUSE: ReadonlyArray<readonly [string, string]> = [
   ['Right-click (factory selected)', 'Set its rally point'],
   // Polish loop 68: the free Engineer and the Oil Derricks were never explained.
   ['Right-click derrick (Engineer selected)', `Capture it: +$${derrickIncomePerMin()}/min`],
-  ['Right-click minimap', 'Send selected units there (needs radar)'],
+  ['Right-click minimap', 'Move there (needs radar)'],
+  ['G, then click minimap', 'Attack-move there'],
   ['Shift + click', 'Keep placing structures'],
   // The build card, not a unit on the map (playtest 6).
   ['Shift + click a build card', 'Queue 5 of that unit'],

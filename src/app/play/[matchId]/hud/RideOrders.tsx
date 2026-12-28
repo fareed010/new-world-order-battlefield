@@ -142,6 +142,7 @@ export function FirstRide({ name, views, narrow, onDone }: { name: string; views
     <button
       type="button"
       data-hud="first-ride"
+      data-keep
       data-tone="main"
       onClick={() => {
         views.takeFirstRide();

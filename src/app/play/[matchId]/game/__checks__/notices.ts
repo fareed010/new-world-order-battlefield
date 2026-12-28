@@ -1,6 +1,7 @@
 /** However much happens at once, the command view of a wide window and a ridden unit show one notice: the most urgent. */
 import type { Box } from '../../game3d/hudBoxes';
-import { meets, roomFor } from '../keepOut';
+import { mapWord, meets, roomFor, signAt } from '../keepOut';
+import type { Camera } from '../iso';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createElement } from 'react';
@@ -112,6 +113,22 @@ check(!lost, `the compass leaves out the attack at ${lost}`);
   check(roomFor(want, [screen], screen, 150) === null, 'words are written although nothing is free');
   const edge = roomFor({ x0: -40, y0: 280, x1: 60, y1: 310 }, [], screen, 150);
   check(!!edge && edge.x0 >= 0 && edge.y1 <= 300, 'words leave the screen');
+}
+
+// Every word drawn on the map ('ENEMY HQ', a ping, an event) keeps off the panels and off the words before it.
+{
+  const written: { text: string; x: number; y: number }[] = [];
+  const ctx = { measureText: (s: string) => ({ width: s.length * 8 }), fillRect: () => undefined, fillText: (text: string, x: number, y: number) => written.push({ text, x, y }) } as unknown as CanvasRenderingContext2D;
+  const cam = { viewW: 400, viewH: 300, zoom: 1, x: 0, y: 0 } as Camera;
+  const timers = { x0: 12, y0: 72, x1: 300, y1: 120 };
+  const taken: Box[] = [timers];
+  const tip = signAt(cam, 30, 90, 14, taken);
+  check(!meets({ x0: tip.x - 14, y0: tip.y - 14, x1: tip.x + 14, y1: tip.y + 14 }, timers), 'the arrow to the enemy HQ stands under the timers');
+  mapWord(ctx, cam, 'ENEMY HQ', 60, 100, '', taken);
+  mapWord(ctx, cam, 'Ally', 60, 100, '', taken);
+  check(written.length === 2 && taken.length === 4 && taken.every((a, i) => taken.every((b, j) => i === j || !meets(a, b))), `words on the map are written on a panel or on each other (${JSON.stringify(taken)})`);
+  mapWord(ctx, cam, 'Nowhere', 60, 100, '', [{ x0: 0, y0: 0, x1: 400, y1: 300 }]);
+  check(written.length === 2, 'a word is written although nothing is free');
 }
 
 // Key hints of a ridden unit: gone for good once used, on a gamepad apart from the keys.

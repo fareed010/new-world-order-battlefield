@@ -8,7 +8,7 @@ import { named, whoIs } from './whoIs';
 import { pingEdgeArrow } from './hudText';
 import { CTA, INK, SHADOW, plate as slant, setFont } from './hudInk';
 import type { Box } from '../game3d/hudBoxes';
-import { roomFor } from './keepOut';
+import { MOST_AWAY, roomFor, signAt, wordRoom } from './keepOut';
 
 export const EVENT_COLOR = CTA;
 export const EVENT_RGB = '242,181,68';
@@ -32,18 +32,15 @@ export function eventTile(e: MapEvent, from: { x: number; y: number }): { x: num
 /** A rider this close has the prize in front of them: no label over it. */
 const ARRIVED_TILES = 2;
 
-/** A label is moved this far at most to keep clear of the HUD; beyond that only its pointer stays. */
-const MOST_AWAY = 150;
-
 /** The label nearest to (x, y) that covers nothing. False where there is no room for one. */
-function plate(ctx: CanvasRenderingContext2D, cam: Camera, x: number, y: number, title: string, detail: string, taken: readonly Box[], far: number): boolean {
+function plate(ctx: CanvasRenderingContext2D, cam: Camera, x: number, y: number, title: string, detail: string, taken: Box[], far: number): boolean {
   setFont(ctx, 'label', 18);
   const wide = ctx.measureText(title).width;
   setFont(ctx, 'fact', 16);
   const w = Math.max(wide, ctx.measureText(detail).width) + 42;
-  const { x0, y0, x1, y1 } = clearRect(cam);
-  const box = roomFor({ x0: x - w / 2, y0: y, x1: x + w / 2, y1: y + 42 }, taken, { x0: x0 + 6, y0: y0 + 6, x1: x1 - 6, y1: y1 - 6 }, far);
+  const box = roomFor({ x0: x - w / 2, y0: y, x1: x + w / 2, y1: y + 42 }, taken, wordRoom(cam), far);
   if (!box) return false;
+  taken.push(box);
   const cx = (box.x0 + box.x1) / 2;
   slant(ctx, box.x0, box.y0, w, 42, EVENT_COLOR);
   setFont(ctx, 'label', 18);
@@ -74,7 +71,7 @@ function pointer(ctx: CanvasRenderingContext2D, x: number, y: number, angle: num
 }
 
 /** `ctx` is the overlay canvas; `rider`: where the ridden unit is. Its compass shows the way, so no arrow on the edge. */
-export function drawMapEvents(ctx: CanvasRenderingContext2D, dpr: number, cam: Camera, sim: Simulation, me: PlayerId, rider: { x: number; y: number } | null, taken: readonly Box[]): void {
+export function drawMapEvents(ctx: CanvasRenderingContext2D, dpr: number, cam: Camera, sim: Simulation, me: PlayerId, rider: { x: number; y: number } | null, taken: Box[]): void {
   const e = currentMapEvent(sim);
   if (!e) return;
   const { title, detail } = mapEventLabel(e, sim.tick, me, (id) => whoIs(named(sim.state.players), id));
@@ -87,7 +84,8 @@ export function drawMapEvents(ctx: CanvasRenderingContext2D, dpr: number, cam: C
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.textAlign = 'center';
   if (edge) {
-    pointer(ctx, edge.x, edge.y, edge.angle, 14);
+    const tip = signAt(cam, edge.x, edge.y, 14, taken);
+    pointer(ctx, tip.x, tip.y, edge.angle, 14);
     plate(ctx, cam, edge.x - Math.cos(edge.angle) * 74, edge.y - Math.sin(edge.angle) * 40 - 17, title, detail, taken, Infinity);
   } else if (!plate(ctx, cam, c.x, c.y - 92, title, detail, taken, MOST_AWAY)) pointer(ctx, c.x, c.y - 40, Math.PI / 2, 9);
   ctx.restore();

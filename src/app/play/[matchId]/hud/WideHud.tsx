@@ -138,14 +138,14 @@ export default function WideHud({
         </HudErrorBoundary>
       </div>
       {offers.length > 0 && hud.diplomacy && (
-        <div className="absolute right-3 top-[72px] z-20 w-[320px]">
+        <div data-keep className="absolute right-3 top-[72px] z-20 w-[320px]">
           <HudErrorBoundary>
             <OfferPins offers={offers} diplomacy={hud.diplomacy} onRespond={allianceActions.onRespond} onVeto={allianceActions.onVeto} onSuggest={allianceActions.onSuggest} />
           </HudErrorBoundary>
         </div>
       )}
       {playersOpen && !hud.crisis && (
-        <div className="absolute right-3 top-[72px] z-20 flex max-h-[max(260px,calc(100%-400px))]">
+        <div data-keep className="absolute right-3 top-[72px] z-20 flex max-h-[max(260px,calc(100%-400px))]">
           <HudErrorBoundary>
             <PlayersDrawer
               hud={hud}

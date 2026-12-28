@@ -417,7 +417,7 @@ Press **?** or **F1** in a battle for the Controls card. It opens on the tab for
 the dozen keys you need; **Every key** there lists the rest. Touch devices get their own gestures (see *Touch* below). On desktop the setting
 "Simple controls" (on for newcomers, that is until five battles are finished, World Crisis not counted; switch it in `/settings` or on the card) lets a left-click give orders: on the
 ground it is an attack-move (armed units fight what they meet on the way), on an enemy an attack. A right-click gives orders
-with or without the setting: on the ground a plain move, on an enemy an attack; **Esc** lets go of the selection. Tapping the ground on touch is an attack-move too. The tables below are the classic controls
+with or without the setting: on the ground and on the minimap a plain move, on an enemy an attack; **Esc** lets go of the selection. Tapping the ground on touch is an attack-move too. The tables below are the classic controls
 ("a build card" is the unit's card in the Build panel, bottom right; in a small window the **Build** button opens it), then what Simple controls change.
 
 How the view turns while you ride a unit is set under `/settings`, Controls: **Look speed** (25% to 300%) and **Invert look** (push forward
@@ -477,7 +477,8 @@ menu too, and counts at once. **Full screen** is under Graphics in the settings 
 | Shift + right-click | Queue waypoints |
 | Right-click (factory selected) | Set its rally point |
 | Right-click derrick (Engineer selected) | Capture it: +$450/min |
-| Right-click minimap | Send selected units there (needs radar) |
+| Right-click minimap | Move there (needs radar) |
+| G, then click minimap | Attack-move there |
 | Shift + click | Keep placing structures |
 | Shift + click a build card | Queue 5 of that unit |
 | Ctrl / Cmd + click a build card, or its ↻ | Keep training it (repeat) |

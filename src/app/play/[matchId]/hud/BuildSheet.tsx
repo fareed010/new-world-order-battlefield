@@ -59,6 +59,7 @@ export default function BuildSheet({
       ref={root}
       id={SHEET_ID}
       aria-label="Build"
+      data-keep
       className={`${POPOVER} absolute inset-x-0 bottom-0 z-20 flex h-[min(52%,460px)] flex-col short:left-1/2 short:top-[60px] short:h-auto`}
     >
       {shown && <CardDetail card={shown} hud={hud} touch className="inset-x-2 bottom-full mb-2 short:inset-x-auto short:bottom-auto short:right-full short:top-0 short:mb-0 short:mr-2 short:w-[320px]" />}

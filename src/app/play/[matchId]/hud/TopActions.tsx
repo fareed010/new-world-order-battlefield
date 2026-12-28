@@ -41,7 +41,7 @@ export default function TopActions({
       {onPause && hud.canPause && <HudButton icon={hud.paused ? 'play' : 'pause'} iconOnly className="h-11 w-[68px]" label={hud.paused ? 'Resume' : 'Pause'} title={hud.paused ? 'Resume (P)' : 'Pause (P)'} k="P" on={hud.paused} onClick={onPause} />}
       {onChat && <HudButton icon="chat" iconOnly className="h-11" label="Chat" k="Enter" onClick={onChat} title="Chat (Enter)" />}
       {!compact && <AudioSettingsButton variant="hud-icon" placement="below-end" />}
-      <HudButton icon="menu" iconOnly={compact} className="h-11" label="Menu" k="Esc" on={hud.menuOpen} aria-expanded={hud.menuOpen} {...{ [MENU_BUTTON]: '' }} onClick={onMenu} />
+      <HudButton icon="menu" iconOnly={compact} className="h-11" label="Menu" k={hud.menuOpen || (hud.view && hud.view.kind !== 'command') ? undefined : 'Esc'} on={hud.menuOpen} aria-expanded={hud.menuOpen} {...{ [MENU_BUTTON]: '' }} onClick={onMenu} />
     </div>
   );
 }

@@ -25,7 +25,7 @@ export default function OperationGoal({ campaignId, ctrl, riding = false, onDone
   );
   if (riding) {
     return (
-      <p data-hud="operation" style={edge('var(--cta)')} className={`${STRIP} pointer-events-none w-fit max-w-[19rem] py-1.5 pl-6 pr-5 text-[13px] leading-snug`}>
+      <p data-hud="operation" data-keep style={edge('var(--cta)')} className={`${STRIP} pointer-events-none w-fit max-w-[19rem] py-1.5 pl-6 pr-5 text-[13px] leading-snug`}>
         <span className="block font-semibold text-[var(--text-strong)]">{op.objective}</span>
         <span className="flex flex-wrap items-baseline gap-x-3">
           {status && <HudFact className="text-[17px]">{goalProgress(status)}</HudFact>}
@@ -39,6 +39,7 @@ export default function OperationGoal({ campaignId, ctrl, riding = false, onDone
     <section
       aria-label="Operation"
       data-hud="operation"
+      data-keep
       style={edge('var(--cta)')}
       className={`${STRIP} w-[19rem] max-w-[calc(100vw-1rem)] py-2 pl-7 pr-5 text-[13px] leading-snug`}
     >

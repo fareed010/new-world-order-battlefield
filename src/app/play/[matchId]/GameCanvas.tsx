@@ -1306,7 +1306,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           // Between the top row and the bottom edge; on wide windows above the command bar, which stands alone under the map of the theatre.
           style={narrow ? { top: crisis ? 56 : 60, bottom: crisis ? 4 : 8, left: 8, right: 8 } : { top: 72, bottom: stacked && !crisis ? 356 : crisis && hud.view?.kind === 'globe' ? 72 + (hud.selection.count > 0 ? 54 : 0) + (hud.groups.length > 0 ? 36 : 0) : 216, left: 12, right: '50%', marginRight: 220, zoom: scale }}
         >
-          {!crisis && !finished && !aimingTouch && <SuperweaponTimers hud={hud} ctrl={ctrl} touch={touch} fold={!narrow} />}
+          {!crisis && !finished && !aimingTouch && <SuperweaponTimers hud={hud} ctrl={ctrl} touch={touch} narrow={narrow} />}
           {campaignId && !finished && !hud.localDefeated && !aimingTouch && !(narrow && hud.placing) && (
             <OperationGoal campaignId={campaignId} ctrl={ctrl} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
           )}
@@ -1464,7 +1464,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             <div className={aimingTouch ? 'hidden' : 'contents'}>
             {/* The one-tap ATTACK's army (playtest 6): the camera follows it; this chip stops or resumes that. */}
             {!finished && hud.armyFollow && (
-              <HudButton label={hud.armyFollow === 'following' ? 'Following army' : 'Watch army'} on={hud.armyFollow === 'following'} aria-pressed={hud.armyFollow === 'following'} onClick={() => ctrl.toggleFollowArmy()} />
+              <HudButton data-keep label={hud.armyFollow === 'following' ? 'Following army' : 'Watch army'} on={hud.armyFollow === 'following'} aria-pressed={hud.armyFollow === 'following'} onClick={() => ctrl.toggleFollowArmy()} />
             )}
             </div>
             {narrow && firstRide && hud.selection.count === 0 && hud.alerts.length === 0 && !briefing && <FirstRide name={firstRide} views={ctrl.views} narrow onDone={() => canvasRef.current?.focus({ preventScroll: true })} />}

@@ -57,13 +57,16 @@ for (const kind of Object.keys(MAP_EVENTS) as MapEventKind[])
   }
 
 // The timers name the nation, and in the last minute what comes.
-const timers = (secondsLeft: number, fold = true) => {
+const timers = (secondsLeft: number, narrow = false) => {
   const hud = { enemySuperweapons: [{ key: 'a', siteId: 4, name: 'Rally Call', country: 'China', does: superweaponDoes('spawn'), secondsLeft, ready: false, holdUntilSeconds: null }] } as unknown as HudSnapshot;
-  return renderToStaticMarkup(createElement(SuperweaponTimers, { hud, ctrl: {} as never, touch: false, fold }));
+  return renderToStaticMarkup(createElement(SuperweaponTimers, { hud, ctrl: {} as never, touch: false, narrow }));
 };
-check(timers(181).includes('China: Rally Call') && !timers(181).includes('Enemy'), 'a timer says whose it is');
+/** What is seen of it: without what only a screen reader says. */
+const seen = (html: string) => html.replace(/<span class="sr-only">.*?<\/span>/g, '').replace(/<[^>]*>/g, '');
+check(seen(timers(181)).includes('China: Rally Call') && !timers(181).includes('Enemy'), 'a timer says whose it is');
 check(!timers(181).includes('>Lands infantry') && timers(50).includes('Lands infantry') && timers(50).includes('Destroy its site'), 'in the last minute it says what comes and what to do');
-check(timers(181, false).includes('Destroy its site') && !timers(181, false).includes('Lands infantry'), 'on a phone a timer far off stays one short line');
+check(seen(timers(181, true)) === 'China3:01' && timers(181, true).includes(': Rally Call'), `on a phone a timer far off is whose and when, and the weapon for a screen reader (${seen(timers(181, true))})`);
+check(seen(timers(50, true)).includes('China: Rally Call') && timers(50, true).includes('Lands infantry'), 'on a phone too the last minute says what comes');
 
 // A battle line that takes the raw name brings the call sign back.
 const RAW = /findPlayer\([^)]*\)\?\.name\b/;

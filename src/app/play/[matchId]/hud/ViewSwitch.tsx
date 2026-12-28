@@ -25,9 +25,9 @@ export default function ViewSwitch({ crisis = false, view, views, compact = fals
   };
   const upright = compact && window.innerWidth < window.innerHeight;
   // One key goes between the two views on a unit: it stands on the one it leads to. With the pointer caught by the
-  // unit's view, the keys are the only way.
+  // unit's view, the keys are the only way. Over the battlefield Esc is the Menu button's, and in the open menu it closes that.
   const next = view.kind === 'third' ? 'first' : 'third';
-  const keyOf = (v: (typeof VIEWS)[number]) => ((v.id === 'third' || v.id === 'first') && v.id !== next ? '' : view.pad ? v.pad : v.k);
+  const keyOf = (v: (typeof VIEWS)[number]) => (((v.id === 'third' || v.id === 'first') && v.id !== next) || (v.id === 'command' && (view.kind === 'command' || menuOpen)) ? '' : view.pad ? v.pad : v.k);
   return (
     <div role="group" aria-label="View" data-keep className={`relative flex gap-0.5 ${column ? 'flex-col' : ''}`}>
       {VIEWS.slice(0, watching ? 2 : undefined).map((v) => (

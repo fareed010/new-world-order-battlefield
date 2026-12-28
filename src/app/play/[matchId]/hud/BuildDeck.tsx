@@ -344,7 +344,7 @@ export default function BuildDeck({
   const cursor = useContext(OnGamepad) && armed && !hud.placing ? (cursorCard(deckCards(hud, tab), cursorId)?.item.id ?? null) : null;
   const shown = open ? deckCards(hud, tab).find((c) => c.item.id === (cursor ?? detail)) : undefined;
   return (
-    <section aria-label="Build" className="relative" style={{ width: DECK_W }}>
+    <section aria-label="Build" data-keep className="relative" style={{ width: DECK_W }}>
       {shown && <CardDetail card={shown} hud={hud} className="bottom-full right-0 mb-2 w-[340px]" />}
       <div className="flex flex-col gap-0.5">
         <div className="flex h-10 items-stretch gap-0.5 pointer-coarse:h-[45px]">

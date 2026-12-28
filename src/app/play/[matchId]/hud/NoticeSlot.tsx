@@ -61,7 +61,7 @@ export default function NoticeSlot({
   const top = topNotice(notices);
   if (top?.kind === 'offer' && offer) return <FirstRide name={offer} views={ctrl.views} narrow={false} onDone={onDone} />;
   return (
-    <div data-hud="notice" className={`flex ${compact ? 'justify-start' : 'justify-center'} ${place}`}>
+    <div data-hud="notice" data-keep className={`flex ${compact ? 'justify-start' : 'justify-center'} ${place}`}>
       {top?.kind === 'help' && trouble && ride ? (
         <TroubleCall trouble={trouble} pad={ride.pad} views={ctrl.views} touch={touch} onDone={onDone} />
       ) : top?.text ? (

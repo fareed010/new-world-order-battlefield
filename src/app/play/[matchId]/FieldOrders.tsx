@@ -958,6 +958,7 @@ export default function FieldOrders({
         onClick={() => setHidden(false)}
         onPointerUp={onPointerUp}
         aria-label={urgent ? 'Show field orders (urgent advice)' : 'Show field orders'}
+        data-keep
         data-tone="main"
         className={`${ORDER_CLASS} ${urgent ? 'text-[var(--warn)] motion-safe:animate-pulse [--bar:var(--warn)]' : ''}`}
       >
@@ -1651,6 +1652,7 @@ export default function FieldOrders({
       {/* Phones (narrow or short, as GameCanvas's `narrow`): the current step only, one line. */}
       <section
         aria-label="Field orders"
+        data-keep={dock ? undefined : ''}
         onPointerUp={onPointerUp}
         className={dock ? `flex min-h-11 items-center gap-2 px-3 py-1 text-[14px] leading-snug text-[var(--text-strong)] flex-wrap` : `pointer-events-auto flex ${expanded ? 'flex-wrap' : saving ? 'flex-wrap' : ''} max-w-[calc(100vw-1rem)] items-center gap-2 short:max-w-[calc(100vw-5rem)] border-l-[6px] border-[var(--cta)] bg-[var(--plate)] py-1 pl-2.5 pr-2 text-[14px] leading-snug text-[var(--text-strong)] sm:hidden short:flex`}
       >

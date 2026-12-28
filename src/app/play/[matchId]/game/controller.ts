@@ -126,7 +126,7 @@ import { LandingGround, canBeLifted, hasAirlift, planAirlift } from './airliftPl
 import { drawDriveHud, drawPadCursor, drawRideMarker, driveBoxes } from './driveHud';
 import { NARROW_QUERY } from '../hud/hudLayout';
 import { HudBoxes, type Box } from '../game3d/hudBoxes';
-import { meets } from './keepOut';
+import { mapWord, meets, signAt } from './keepOut';
 import { CTA, HOSTILE, PLATE, READY, WARN, setFont } from './hudInk';
 import { damageNumbers } from './graphics';
 import { SeatWatch } from './seatWatch';
@@ -2488,8 +2488,9 @@ export class GameController {
       // The battle over, a ridden unit has nothing more to tell.
       if (pilot && this.finishTick === null) {
         this.drawPilot(ctx, now);
-        drawCrossingNames(ctx, this.dpr, this.cam, this.crossings, 1, { x: pilot.drive.x, y: pilot.drive.z, markAt: (x, y, up, out) => battle.markAt(x, y, up, out) });
-        if (!this.views.mourning) drawMapEvents(ctx, this.dpr, this.cam, this.sim, this.localNationId, { x: pilot.drive.x, y: pilot.drive.z }, this.rideBoxes(now));
+        const taken = this.rideBoxes(now);
+        if (!this.views.mourning) drawMapEvents(ctx, this.dpr, this.cam, this.sim, this.localNationId, { x: pilot.drive.x, y: pilot.drive.z }, taken);
+        drawCrossingNames(ctx, this.dpr, this.cam, this.crossings, 1, { x: pilot.drive.x, y: pilot.drive.z, markAt: (x, y, up, out) => battle.markAt(x, y, up, out) }, taken);
       }
       else if (this.views.commanding && !this.finalePlaying && !this.strikeView) renderOverlay(input);
       else {
@@ -2512,13 +2513,15 @@ export class GameController {
         this.uiListener?.();
       }
     }
-    // The globe writes its own as its picture closes in.
-    drawCrossingNames(ctx, this.dpr, this.cam, this.crossings, battle ? 1 - battle.view.globeBlend * 5 : 1, null);
     this.drawRemnants(ctx, now);
-    this.drawPings(ctx, now);
-    this.drawStrikeIntel(ctx, now);
-    if (this.views.kind !== 'globe') drawMapEvents(ctx, this.dpr, this.cam, this.sim, this.localNationId, null, this.hudBoxes.at(now));
-    this.drawFirstRide(ctx, now);
+    // Every word takes its place from those after it: the most urgent comes first.
+    const taken = [...this.hudBoxes.at(now)];
+    this.drawStrikeIntel(ctx, now, taken);
+    this.drawPings(ctx, now, taken);
+    if (this.views.kind !== 'globe') drawMapEvents(ctx, this.dpr, this.cam, this.sim, this.localNationId, null, taken);
+    this.drawFirstRide(ctx, now, taken);
+    // The globe writes its own as its picture closes in.
+    drawCrossingNames(ctx, this.dpr, this.cam, this.crossings, battle ? 1 - battle.view.globeBlend * 5 : 1, null, taken);
     if (this.views.onPad && (this.views.commanding || this.views.warMap) && this.finishTick === null && !this.strikeView) drawPadCursor(ctx, this.dpr, this.mouse.x, this.mouse.y);
   }
 
@@ -2681,13 +2684,14 @@ export class GameController {
   }
 
   /** "Drive me" over the unit a newcomer is asked to take. */
-  private drawFirstRide(ctx: CanvasRenderingContext2D, now: number): void {
+  private drawFirstRide(ctx: CanvasRenderingContext2D, now: number, taken: Box[]): void {
     const u = this.views.firstRide();
     if (!u) return;
     const a = this.loop.renderAlpha;
     const p = gridToScreen(this.cam, (u.prevX + (u.x - u.prevX) * a) / SUBTILES_PER_TILE, (u.prevY + (u.y - u.prevY) * a) / SUBTILES_PER_TILE);
     const at: Box = { x0: p.x - 34, y0: p.y - 34 * this.cam.zoom - 50, x1: p.x + 34, y1: p.y - 34 * this.cam.zoom };
-    if (at.y0 < 0 || this.hudBoxes.at(now).some((b) => meets(b, at))) return;
+    if (at.y0 < 0 || taken.some((b) => meets(b, at))) return;
+    taken.push(at);
     drawRideMarker(ctx, this.dpr, p.x, p.y - 34 * this.cam.zoom, this.touchInput || window.matchMedia('(pointer: coarse)').matches ? 'DRIVE' : this.views.onPad ? PAD.view.name : 'V', reducedMotionNow() ? 0 : now);
   }
 
@@ -2835,22 +2839,21 @@ export class GameController {
     this.uiListener?.();
   }
 
-  private drawStrikeIntel(ctx: CanvasRenderingContext2D, now: number): void {
+  private drawStrikeIntel(ctx: CanvasRenderingContext2D, now: number, taken: Box[]): void {
     const intel = this.strikeIntel();
     if (!intel.length) return;
     const z = this.cam.zoom;
     const phase = (now % 1400) / 1400;
     ctx.save();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    setFont(ctx, 'label', 17);
-    ctx.textAlign = 'center';
     for (const t of intel) {
       const c = gridToScreen(this.cam, t.x + 0.5, t.y + 0.5);
       // Off screen (playtest 13: radar offline, so no minimap either): a red arrow on the view's edge.
       const edge = pingEdgeArrow(c.x, c.y, this.cam.viewW, this.cam.viewH, 36, clearRect(this.cam));
       if (edge) {
+        const tip = signAt(this.cam, edge.x, edge.y, 14, taken);
         ctx.save();
-        ctx.translate(edge.x, edge.y);
+        ctx.translate(tip.x, tip.y);
         ctx.rotate(edge.angle);
         ctx.fillStyle = `rgba(248,113,113,${0.6 + 0.4 * (1 - phase)})`;
         ctx.strokeStyle = 'rgba(0,0,0,0.7)';
@@ -2863,14 +2866,7 @@ export class GameController {
         ctx.fill();
         ctx.stroke();
         ctx.restore();
-        const label = 'ENEMY HQ';
-        const lw = ctx.measureText(label).width + 14;
-        const lx = Math.min(this.cam.viewW - lw / 2 - 4, Math.max(lw / 2 + 4, edge.x - Math.cos(edge.angle) * 30));
-        const ly = Math.min(this.cam.viewH - 12, Math.max(20, edge.y - Math.sin(edge.angle) * 24));
-        ctx.fillStyle = PLATE;
-        ctx.fillRect(lx - lw / 2, ly - 16, lw, 21);
-        ctx.fillStyle = HOSTILE;
-        ctx.fillText(label, lx, ly);
+        mapWord(ctx, this.cam, 'ENEMY HQ', tip.x - Math.cos(edge.angle) * 30, tip.y - Math.sin(edge.angle) * 24 + 5, HOSTILE, taken, Infinity);
         continue;
       }
       ctx.strokeStyle = `rgba(248,113,113,${0.55 + 0.4 * (1 - phase)})`;
@@ -2886,12 +2882,7 @@ export class GameController {
       ctx.moveTo(c.x, c.y - 6 * z);
       ctx.lineTo(c.x, c.y + 6 * z);
       ctx.stroke();
-      const label = 'ENEMY HQ · LAST INTEL';
-      const w = ctx.measureText(label).width + 14;
-      ctx.fillStyle = PLATE;
-      ctx.fillRect(c.x - w / 2, c.y - 35 * z - 21, w, 21);
-      ctx.fillStyle = HOSTILE;
-      ctx.fillText(label, c.x, c.y - 35 * z - 5);
+      mapWord(ctx, this.cam, 'ENEMY HQ · LAST INTEL', c.x, c.y - 35 * z, HOSTILE, taken);
     }
     ctx.restore();
   }
@@ -7799,7 +7790,8 @@ export class GameController {
     ctx.stroke();
     // Its name, once, where the line is well inside what no panel covers.
     const free = clearRect(this.cam);
-    const spots = lines.flat().map((p) => gridToScreen(this.cam, p.x, p.y)).filter((p) => p.x > free.x0 + 90 && p.x < free.x1 - 90 && p.y > free.y0 + 30 && p.y < free.y1 - 30);
+    const hud = this.hudBoxes.at(performance.now());
+    const spots = lines.flat().map((p) => gridToScreen(this.cam, p.x, p.y)).filter((p) => p.x > free.x0 + 90 && p.x < free.x1 - 90 && p.y > free.y0 + 30 && p.y < free.y1 - 30 && !hud.some((b) => meets(b, { x0: p.x - 32, y0: p.y - 11, x1: p.x + 32, y1: p.y + 11 })));
     const at = spots[spots.length >> 1];
     if (at) {
       setFont(ctx, 'label', 16);
@@ -7845,13 +7837,11 @@ export class GameController {
   }
 
   /** Pulsing amber markers with the sender's name on the battlefield for live map pings; an edge arrow when off-screen. */
-  private drawPings(ctx: CanvasRenderingContext2D, now: number): void {
+  private drawPings(ctx: CanvasRenderingContext2D, now: number, taken: Box[]): void {
     const pings = this.livePings(now);
     if (!pings.length) return;
     ctx.save();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    setFont(ctx, 'label', 17);
-    ctx.textAlign = 'center';
     for (const p of pings) {
       const age = now - p.receivedAt;
       const c = gridToScreen(this.cam, p.x + 0.5, p.y + 0.5);
@@ -7860,8 +7850,9 @@ export class GameController {
       const edge = pingEdgeArrow(c.x, c.y, this.cam.viewW, this.cam.viewH, 28, clearRect(this.cam));
       if (edge) {
         // Off-screen (playtest 10): an amber arrow on the edge pointing at it, with the sender's name.
+        const tip = signAt(this.cam, edge.x, edge.y, 12, taken);
         ctx.save();
-        ctx.translate(edge.x, edge.y);
+        ctx.translate(tip.x, tip.y);
         ctx.rotate(edge.angle);
         ctx.fillStyle = `rgba(242,181,68,${(0.55 + 0.45 * (1 - phase)) * fade})`;
         ctx.strokeStyle = `rgba(0,0,0,${0.7 * fade})`;
@@ -7874,15 +7865,8 @@ export class GameController {
         ctx.fill();
         ctx.stroke();
         ctx.restore();
-        const label = `${pingName(p)} · Space`;
-        const w = ctx.measureText(label).width + 14;
-        const lx = Math.min(this.cam.viewW - w / 2 - 4, Math.max(w / 2 + 4, edge.x - Math.cos(edge.angle) * 26));
-        const ly = Math.min(this.cam.viewH - 12, Math.max(20, edge.y - Math.sin(edge.angle) * 22));
         ctx.globalAlpha = fade;
-        ctx.fillStyle = PLATE;
-        ctx.fillRect(lx - w / 2, ly - 16, w, 21);
-        ctx.fillStyle = CTA;
-        ctx.fillText(label, lx, ly);
+        mapWord(ctx, this.cam, `${pingName(p)} · Space`, tip.x - Math.cos(edge.angle) * 26, tip.y - Math.sin(edge.angle) * 22 + 5, CTA, taken, Infinity);
         ctx.globalAlpha = 1;
         continue;
       }
@@ -7892,12 +7876,7 @@ export class GameController {
       ctx.ellipse(c.x, c.y, (10 + phase * 22) * this.cam.zoom, (5 + phase * 11) * this.cam.zoom, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.globalAlpha = fade;
-      ctx.fillStyle = PLATE;
-      const label = pingName(p);
-      const w = ctx.measureText(label).width + 14;
-      ctx.fillRect(c.x - w / 2, c.y - 35, w, 21);
-      ctx.fillStyle = CTA;
-      ctx.fillText(label, c.x, c.y - 19);
+      mapWord(ctx, this.cam, pingName(p), c.x, c.y - 14, CTA, taken);
       ctx.globalAlpha = 1;
     }
     ctx.restore();
@@ -7916,8 +7895,8 @@ export class GameController {
   }
 
   /**
-   * Right-click on the minimap: order the selected units to that spot (Shift queues; an armed
-   * attack-move is used, and Simple controls / touch attack-move an armed selection as on the ground). Radar offline: no order, but a hint says why (as for minimap navigation).
+   * Right-click on the minimap: what it is on the ground, a plain move of the selected units (Shift queues; an armed
+   * attack-move is used, and by touch an armed selection attack-moves). Radar offline: no order, but a hint says why (as for minimap navigation).
    */
   minimapCommand(mx: number, my: number, cssW: number, shift: boolean): void {
     if (!this.minimapOpen()) return this.radarOfflineRefusal();
@@ -7929,11 +7908,9 @@ export class GameController {
     }
     const t = this.minimapTile(mx, my, cssW);
     if (!this.inMap(t)) return;
-    // Simple controls and touch: an armed selection attack-moves, like a click / tap on the ground
-    // (playtest 6: a minimap order walked the army past an enemy squad that razed the Tech Center).
     // An armed MOVE (retreat) wins: a plain move, and it is used up like a click on the ground.
     const plain = this.plainMoveArmed;
-    const attackMove = !plain && (this.attackMoveArmed || ((this.simpleControls || this.touchInput) && this.armedSelection()));
+    const attackMove = !plain && (this.attackMoveArmed || (this.touchInput && this.armedSelection()));
     this.attackMoveArmed = false;
     this.plainMoveArmed = false;
     if (plain) {
@@ -7947,6 +7924,7 @@ export class GameController {
       ...(shift ? { queue: true } : {}),
       ...(attackMove ? { attackMove: true } : {}),
     });
+    if (sent && !plain && !attackMove && this.simpleControls && this.armedSelection()) this.noteRetreat('Moving without a fight · G, then click the map: fight on the way');
     if (sent) this.markers.push({ tx: t.x, ty: t.y, color: attackMove ? ATTACK_MOVE_COLOR : '#86efac', bornMs: performance.now() });
   }
 
