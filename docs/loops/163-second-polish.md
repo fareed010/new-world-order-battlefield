@@ -66,8 +66,23 @@ Prompt: one lost rifleman gets the largest red alert in all eight chairs. Keep i
 ### 198 Alerts say which base
 Prompt: "AIR BASE LOST", with up to 35 bases a side. Name it: "CHABAHAR AIR BASE LOST".
 
+### 200 A ring only while its row is there
+Prompt: the gold ring of a row under the pointer stays on the map through five other panels, as a row that is taken away never tells that the pointer left. The ring holds only for the same panel, the same chair and a row that is still listed.
+
+### 202 People, not chairs
+Prompt: alone with two chairs the cabinet says "2 of 8 are people". Count people: "1 person, 6 bots".
+
+### 201 A weapon brings its targets
+Prompt: the Navy chooses a cruise missile and gets no list of targets, the Air chair does. Choosing any attack weapon opens the list, and afterwards the panel from before comes back. Not on a phone, where a list would cover the map.
+
+### 197 A rifleman is not a carrier
+Prompt: one lost rifleman gets the largest red alert in all eight chairs. Keep it for ships, launchers, the carrier and the units of one's own chair; the line about the will tells the rest.
+
+### 198 Alerts say which base
+Prompt: "AIR BASE LOST", with up to 35 bases a side. Name it: "CHABAHAR AIR BASE LOST".
+
 ### 199 Lists that show their rows
-Prompt: at 1280x720 the President sees 2 of 10 neighbours. One or two buttons stand on the row's own line, and the talk is one line while a list is open: 10 of 10. A case of the browser test counts them.
+Prompt: at 1280x720 the President sees 2 of 10 neighbours. One or two buttons stand on the row's own line, and the talk is one line while a list is open: 9 or 10 of 10 for the chairs that cannot act on them. The President still sees 5 (3 before): his rows have three or four buttons. The browser test counts the other lists, not his.
 
 ### 196 The strait has a name
 Prompt: the war turns on the Strait of Hormuz, and no picture of the map names it, as a lane tries one place and gives up. Names try several places, then a shorter form, and keep their place for some seconds so that they do not dance. The strait goes first.
@@ -315,3 +330,19 @@ Prompt: in World Crisis "Units under attack" speaks for every soldier of the sid
 
 ### 247 An early "Start without sound" counts, without sound
 Prompt: loop 238 kept an early key; an early click on "Start without sound" is still lost, and Enter on it starts with sound. The first script remembers which it was. (The number was free: keeping the building kits did not bring the first picture sooner.)
+
+## A second look
+
+With all hundred loops together, six agents attacked the places where the work of different builders meets, and six others repeated every finding on the branch and on the live version. Of 22 findings 20 were real, 15 of them new. All are
+settled, nearly all with a check that fails on the code before:
+
+- **Gamepad and keys.** Start ends a pause, as the bar says. P in the open menu goes back to the battle, and no key gives an order behind it. Every row of the menu and every slider of the sound settings can be reached. A building chosen with Tab goes up with Enter. In 2D Start opens the menu. A button skips the word before the report.
+- **Pause.** The time to choose on "Where to next?" stands still, and the two titles no longer lie on each other.
+- **Phones.** "Leave battle" can be reached at every size. In World Crisis the lit step is read with its price, the bottom row stands still, "Go there" is free, and the words on the cards fit.
+- **Online.** A room closed to others waits for the invited friend. Whoever was removed for the wait finds the waiting player again.
+- **World Crisis.** The President promises a truce only when one would be signed.
+- **Simulation.** An idle scout or gunboat no longer runs up and down the bank before an enemy on the other element (`SIM_VERSION` 112).
+- **The rest.** One survey of the land instead of two (100 MB less for up to a minute), the campaign's level after a reload, locks in a light high-contrast theme.
+
+One more agent then attacked the joined repairs and found three faults, now settled: 150 units sent at a target across the shore searched the map on every tick (up to 178 ms; now they take turns), a host who was not ready could hold others by closing
+and opening his room, and Start in the battle's menu also pressed the row under it.

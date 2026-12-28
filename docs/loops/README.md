@@ -1,8 +1,8 @@
-# Loops 1-162: what was done, how it scored, what is still weak
+# Loops 1-262: what was done, how it scored, what is still weak
 
-Written at the end of loop 100, 2026-12-23, and carried on to loop 120, 2026-12-26, to loop 132, 2026-12-27, and to loop 162, 2026-12-28. A loop is one piece of work with a written task, done by an AI agent and
+Written at the end of loop 100, 2026-12-23, and carried on to loop 120, 2026-12-26, to loop 132, 2026-12-27, and to loops 162 and 262, both 2026-12-28. A loop is one piece of work with a written task, done by an AI agent and
 committed with proof. The tasks are in the numbered files beside this one; the rules they shared are in
-[00-contract.md](00-contract.md). What each loop did is taken from its commits; the branch `feat/globe-3d` holds them all.
+[00-contract.md](00-contract.md). What each loop did is taken from its commits.
 
 **No human has play-tested the result.** Every score below was given by AI reviewers who played in a real browser. They
 compare one round with the next; they do not measure whether people will enjoy the game.
@@ -173,6 +173,20 @@ they were worked on afterwards, and nobody has scored the mode since.
 | 152, 153, 155 | World Crisis in plain words: a report that adds up, whose aim is what, send before you buy |
 | 154 | Pause and menu over the globe, no rings that look like targets |
 | 159-162 | Orders in plain words, waits with their time, a first drive that does not end in a brook |
+| 163, 164, 183, 184 | One word for each thing: a battle, a base, an objective without abbreviations; a lint rule keeps it so |
+| 165-172 | Rules of the simulation: ships that can leave their yard, Shift + click that waits its turn, nobody attacks what he has not seen (`SIM_VERSION` 112) |
+| 173-182 | Controls: a menu on Esc, pause, pad and keyboard reach everything |
+| 185-193, 235, 242 | Menus and settings: messages that wait, high contrast, a backup that can be loaded, look speed, full screen |
+| 194-203, 248 | The war map: names that stay clear of the panels, longer lists, the whole theatre on a phone held sideways |
+| 204-213, 246 | World Crisis in talk and advice: answers at once, aims shown whole, more to decide for Finance and Intelligence |
+| 214-218 | Online: a limit to the relay's memory, nobody waits for ever for Ready, pings that are measured |
+| 219-229 | Orders and riding: true sums, an army's readiness in percent, Pause on a unit, a real choice after a loss |
+| 230-234, 236-238, 260, 261 | The picture: shadows at the boots, fog over craters and fields, roads to the fords, weather and water that agree |
+| 239-241, 243-245 | Speed: World Crisis on the screen in half the time, no freeze as it opens, 63 MB less on the graphics card |
+| 247 | A click before the page listens counts |
+| 249, 262 | For contributors: a test tests its own folder, a fresh clone does what the README says |
+| 250-254 | Sound: every weapon its own, a pause that is quiet, lost sounds that come back |
+| 255-259 | The campaign: three levels, stars that can be earned, an end |
 
 ## Loop 100: the majors of the last review
 
@@ -289,14 +303,13 @@ Four reviewers a round: a newcomer, a player who knows strategy games, an art di
 - **Nobody has played it.** No person has judged whether it is fun, whether a chair is clear, or how a war among sixteen people feels.
 - **Nobody has listened to it.** Loudness and timing are measured; whether sirens, missiles and blows sound right is not known. Real quiet between fights is rare.
 - The balance is delicate: one missile boat more moved wins by about 20 points. When the strait falls at the first possible minute it always falls to Iran.
-- Intelligence (both sides) and Iran's Special Forces have a decision of their own for less than 40% of the time. In every chair much of the rest is saving, waiting or asking others.
+- Iran's Special Forces have a decision of their own for about 40% of the time; Finance and Intelligence have one for over half of it since loop 213. In every chair much of the rest is saving, waiting or asking others.
 - Whoever only follows the lit step as Intelligence or Special Forces probably does worse than the bot in that chair: see the final runs.
 - Breaking the enemy's forces is seldom reached: by the USA in 14 of the 222 matches in which it was chosen, by Iran in 29 of 150. A foothold and pushing the enemy out are reached in about a third.
 - About half of the USA's drones and six in ten of Iran's are shot down, and the forecast on the button does not foresee it well. In more than a quarter of matches Iran ends with 15 or more ballistic missiles unfired.
 - Iran's raids work about four times in ten.
 - Ships and launchers that share one badge on the war map part only when you zoom in. Names there can still lie behind the bars at the top.
 - Sideways on a phone the lit step and the talk cover the lower part of a watched base. While riding, rows of notices can hide missiles overhead.
-- The screen stays black behind the loading note until the 3D world is there.
 - Online, a page that never keeps pace only watches and is dropped after about five minutes. Ordinary battles still wait for a slow page. In a public room the host can remove a single team-mate alone.
 - A texture of size zero was reported once on three pages at the same moment and never again; the cause is unknown.
 - Seen only in checks, never in a live match: the waiting line with a person's name and its Remove button, the answer to a neighbour's quarrel, listening for submarines.
@@ -337,10 +350,44 @@ Four reviewers a round: a newcomer, a player who knows strategy games, an art di
 - The ground budget is nearly used up: about 950,000 of 980,000 triangles on the World War map, so more detail there needs savings first.
 - The code for windows exists twice (`glazing.ts` for houses, `structures/material.ts` for bases) and should become one.
 - Speed was measured on one Mac. No weak laptop and no real phone was tried.
-- Nothing is deployed. Protocol and simulation differ from the last release, so relay and site must go out together
+- The live site runs loop 162, its relay the same with the memory limit of loop 214. The simulation has changed since, so relay and site must go out together
   ([release checklist](../release-checklist.md)).
+- High contrast was seen only in Chrome's imitation of it, and gamepads were simulated.
+- Attacks on the relay from many addresses at once were not tried.
 
 ## The final runs
+
+### After loop 262
+
+On 2026-12-28. Protocol 46, simulation 112. Twelve builders worked side by side; every one of their commits was compared with what arrived on the branch, after one had lost its code on the way.
+
+| Measured | Before | After |
+|---|---|---|
+| First picture of World Crisis, desktop / slowed phone | 5.9 s / 8.8 s | 2.7 s / 6.2 s |
+| Long tasks as World Crisis opens, desktop / slowed phone | 0.8-1.0 s / 4.3 s | none / 0.3-0.5 s |
+| Graphics memory in a quick battle | 376 MB | 313 MB |
+| Requests at the start of a quick battle | 110 | 37 |
+| Relay under the worst attack from one address, on a machine of 512 MB | 481 MB | 254 MB |
+| `balance`, 100 matches: median length; share won by each nation, noise 8 | 15.6 min; 43-65% | 15.6 min; 45-53% |
+| Stand-in at Regular, 80 battles | 61 won | 61 won |
+
+| Run | Result |
+|---|---|
+| `npm run check:all`, `npm run build` | 188 of 188 parts pass in 93 s; the build succeeds |
+| `npm run test:online3d` | Pass in 75 s: 20.0 ticks a second after a line got worse, 10 state hashes compared |
+| `npm run test:crisis` | Pass in 57 s, 11 state hashes compared |
+| `npm run test:corners` | Pass in 234 s |
+| `npm run test:long` | Pass: 15 minutes, never under 60 frames a second |
+| `npm run test:soak` | Pass, three matches in 296 s: 339, 332 and 341 MB on the graphics card between them |
+| `npm run test:fight` | Pass |
+| `npm run test:sound`, `npm run test:war-sound` | Pass: the war map is 11 dB quieter than the target (median of five wars) |
+| `npm run crisis -- --matches=200`, seed 9120001 | USA 51%, Iran 47%, draws 3%; median 18.3 min; before the last change to the simulation, which only spreads a search over several ticks |
+
+The long tests ran one at a time. Beside other heavy programs `test:online3d`, `test:long` and `test:soak` fail for want of computing time.
+
+**Security.** On the same day four agents looked for ways in: the relay, the site, the code with all it is built from, and the live setup. One fault was real: ws 8.23.2 needs six times the computing time of 8.23.4 for messages that arrive byte by byte; the
+branch has the newer one. Markup in names, talk, links and backup files did nothing, and no secret is in the files or their history. Not done: an attack of its own on a running relay; there the existing checks (`crisisAbuse.ts`, `relay.ts`) and a reading of most of the code stand alone.
+Not played by people yet. Nobody has listened to the new sounds.
 
 ### After loop 162
 
