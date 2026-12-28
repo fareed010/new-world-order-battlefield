@@ -816,6 +816,42 @@ async function main() {
   check(c.selection.has(mine.id), 'Simple controls: Shift + right-click on the ground keeps the selection');
   check(shSent.some((m) => m.type === 'MOVE' && m.queue === true), `Simple controls: Shift + right-click queues a MOVE (sent ${JSON.stringify(shSent)})`);
 
+  // --- Loop 341: a right-click on the ground sends the units, whatever the setting ---
+  for (const simple of [false, true]) {
+    const name = simple ? 'Simple controls' : 'classic controls';
+    const sent: { type: string; attackMove?: boolean; queue?: boolean; unitIds?: number[] }[] = [];
+    queued.issue = (cmd) => {
+      sent.push(cmd as (typeof sent)[number]);
+      return realIssue(cmd);
+    };
+    c.setSimpleControls(simple);
+    c.selection.clear();
+    c.selection.add(mine.id);
+    const right = () => p.onMouseDown({ button: 2, clientX: scGround.x, clientY: scGround.y, shiftKey: false, altKey: false, preventDefault() {} });
+    right();
+    check(sent.length === 1 && sent[0].type === 'MOVE' && sent[0].unitIds?.join() === String(mine.id) && !sent[0].attackMove && !sent[0].queue, `${name}: a right-click on the ground is a plain move (sent ${JSON.stringify(sent)})`);
+    check(c.selection.has(mine.id), `${name}: and the unit stays selected`);
+    press('Escape');
+    check(c.selection.size === 0, `${name}: Esc lets go of it`);
+    // Armed orders are still put away by the right button, not carried out.
+    c.selection.add(mine.id);
+    sent.length = 0;
+    p.attackMoveArmed = true;
+    right();
+    check(!p.attackMoveArmed && sent.length === 0 && c.selection.has(mine.id), `${name}: with attack-move armed a right-click only puts it away`);
+    // A building that is only looked at has nobody to send.
+    const plant = place('power_plant');
+    c.selection.clear();
+    c.selection.add(plant.id);
+    right();
+    check(sent.length === 0 && c.selection.has(plant.id) === !simple, `${name}: a right-click with only a Power Plant selected (${c.selection.size} selected)`);
+    queued.issue = realIssue;
+  }
+  c.setSimpleControls(false);
+  (p as unknown as { retreatExplained: boolean }).retreatExplained = false;
+  c.selection.clear();
+  c.selection.add(mine.id);
+
   // --- Polish 43: Simple controls and touch have a plain move (a retreat that does not stop to fight) ---
   {
     const pm = p as unknown as { plainMoveArmed: boolean; lastGroundOrder: unknown; retreatExplained: boolean };

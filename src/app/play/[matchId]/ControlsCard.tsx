@@ -61,7 +61,7 @@ export const KEYS: ReadonlyArray<readonly [string, string]> = [
   ['[ / ]', 'Game speed (against the AI)'],
   ['M', 'Mute sound'],
   ['C', 'Colours: team / you-ally-enemy'],
-  ['Esc', 'Cancel; with nothing to cancel, the menu'],
+  ['Esc', 'Cancel, deselect; with nothing left, the menu'],
   ['? / F1', 'This card'],
   ['WASD (riding)', 'Drive the way you look'],
   ['Q (riding)', 'Unit ability: smoke, sprint, dash, siege, flares or repair'],
@@ -95,11 +95,11 @@ export const SIMPLE_MOUSE: ReadonlyArray<readonly [string, string]> = [
   ['Click enemy', 'Attack it'],
   ['Click ground (factory selected)', 'Set its rally point'],
   ['Shift + click ground', 'Queue waypoints'],
-  ['Right-click ground', 'Deselect'],
+  ['Right-click ground', 'Move (retreat, no fighting)'],
 ];
 /**
  * The mouse column for the Simple controls setting: with it on, the Simple rows replace the classic
- * "Right-click: Move or attack" (a right-click on the ground deselects then). 'Ctrl / Cmd' names the
+ * "Right-click: Move or attack" (they say what each button does on the ground). 'Ctrl / Cmd' names the
  * one modifier this device uses (`mac`: ⌘, else Ctrl), as the build tile's title does.
  */
 export function mouseRows(simple: boolean, mac = false): ReadonlyArray<readonly [string, string]> {
@@ -250,7 +250,7 @@ function basics(tab: ControlsTab, touch: boolean, simple: boolean, armyKey: stri
     case 'command':
       return [
         ...((simple
-          ? [['Click', 'Select, send, attack'], ['Double-click', 'Move, no fighting'], ['Right-click', 'Deselect']]
+          ? [['Click', 'Select, send, attack'], ['Right-click', 'Move, attack'], ['Esc', 'Deselect']]
           : [['Click', 'Select'], ['Right-click', 'Move, attack']]) as Rows),
         ['Drag', 'Box select'],
         [armyKey, 'Whole army'],

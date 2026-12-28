@@ -412,8 +412,8 @@ What to expect: between bots both sides win about equally often and a war lasts 
 Press **?** or **F1** in a battle for the Controls card. It opens on the tab for what you are doing (Command, Build, Riding or Gamepad) with
 the dozen keys you need; **Every key** there lists the rest. Touch devices get their own gestures (see *Touch* below). On desktop the setting
 "Simple controls" (on for newcomers, that is until five battles are finished, World Crisis not counted; switch it in `/settings` or on the card) lets a left-click give orders: on the
-ground it is an attack-move (armed units fight what they meet on the way), on an enemy an attack; a right-click on
-the ground deselects. Tapping the ground on touch is an attack-move too. The tables below are the classic controls
+ground it is an attack-move (armed units fight what they meet on the way), on an enemy an attack. A right-click gives orders
+with or without the setting: on the ground a plain move, on an enemy an attack; **Esc** lets go of the selection. Tapping the ground on touch is an attack-move too. The tables below are the classic controls
 ("a build card" is the unit's card in the Build panel, bottom right; in a small window the **Build** button opens it), then what Simple controls change.
 
 How the view turns while you ride a unit is set under `/settings`, Controls: **Look speed** (25% to 300%) and **Invert look** (push forward
@@ -449,7 +449,7 @@ menu too, and counts at once. **Full screen** is under Graphics in the settings 
 | [ / ] | Game speed (against the AI) |
 | M | Mute sound |
 | C | Colours: team / you-ally-enemy |
-| Esc | Cancel; with nothing to cancel, the menu |
+| Esc | Cancel, deselect; with nothing left, the menu |
 | ? / F1 | This card |
 | WASD (riding) | Drive the way you look |
 | Q (riding) | Unit ability: smoke, sprint, dash, siege, flares or repair |
@@ -492,7 +492,7 @@ With Simple controls on (units or a factory selected):
 | Click enemy | Attack it |
 | Click ground (factory selected) | Set its rally point |
 | Shift + click ground | Queue waypoints |
-| Right-click ground | Deselect |
+| Right-click ground | Move (retreat, no fighting) |
 
 How armies fight: units choose different targets, keep their distance and spread into a line, so two equal armies fight for
 half a minute or more. Telling several units to shoot at one target still wins the fight. A vehicle takes 20% less from

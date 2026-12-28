@@ -1050,7 +1050,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               : `Left stick moves the map · ${PAD.ability.name} selects · ${PAD.next.name} takes the whole army`
           : hud.selection.ownUnits > 0
             ? hud.simpleControls
-              ? 'Click the ground to send them · click an enemy to attack (? for more)'
+              ? 'Click the ground to send them · click an enemy to attack · Esc lets go'
               : 'Right-click the ground to move · right-click an enemy to attack'
             : hud.selection.count === 0 && hud.elapsedSeconds < FIRST_CLICK_LESSON_S
               ? 'Click a unit or building, or drag a box around several'

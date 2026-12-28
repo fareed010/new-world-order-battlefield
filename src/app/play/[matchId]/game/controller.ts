@@ -1345,7 +1345,7 @@ export class GameController {
   private repeatSavingFor: string | null = null;
   /** The player left this skirmish (endLocally): paused for good, keys ignored. */
   private endedLocally = false;
-  /** Simple controls (setting): left-click on ground / enemy orders the selection, right-click on ground deselects. */
+  /** Simple controls (setting): left-click on ground / enemy orders the selection, right-click moves them without a fight. */
   private simpleControls = false;
   /** A unit order (MOVE / ATTACK / LOAD / UNLOAD) went out this match. */
   private orderGiven = false;
@@ -3873,10 +3873,10 @@ export class GameController {
   }
 
   /** A plain move (retreat) was ordered: say once what it means. */
-  private noteRetreat(): void {
+  private noteRetreat(text = 'Retreating: units will not stop to fight'): void {
     if (this.retreatExplained) return;
     this.retreatExplained = true;
-    this.notice('Retreating: units will not stop to fight');
+    this.notice(text);
   }
 
   /** Fire the armed ping at screen point (sx, sy) and disarm it. */
@@ -4978,14 +4978,16 @@ export class GameController {
         this.uiListener?.();
         return;
       }
-      // Simple controls: left-click gives orders, so a plain right-click on empty ground deselects
-      // (with a factory selected it sets the rally point, as everywhere else). Shift + right-click
-      // still queues a waypoint, as the Controls card says (polish loop 33).
-      if (this.simpleControls && !ev.shiftKey && !this.pick(p.x, p.y) && this.selectedOwnProducers().length === 0) {
+      // The right button gives orders whatever the setting, as in every other strategy game. With nobody to send (a
+      // building looked at, an enemy), Simple controls let go of what is selected.
+      const nobody = !this.selectedOwnUnits().length && !this.selectedLockedUnits().length && !this.selectedOwnProducers().length;
+      const ground = !this.pick(p.x, p.y);
+      if (this.simpleControls && nobody && ground) {
         this.selection.clear();
         return;
       }
       this.commandAt(p.x, p.y, ev.shiftKey);
+      if (this.simpleControls && ground && this.armedSelection()) this.noteRetreat('Moving without a fight · left-click: fight on the way');
     }
   }
 
