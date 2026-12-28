@@ -58,18 +58,23 @@ async function main(): Promise<void> {
   assert.deepEqual(Object.keys(pass.material.defines).sort(), ['AGX_TONE_MAPPING', 'SRGB_TRANSFER'], 'the last pass would be built again at the first picture');
 
   // The globe hides the effects of the battlefield; with their lamps gone every shader would be built again for fewer lights.
-  const field = new Scene();
-  const stage = new Stage({ terrain: { heightAt: () => 0, waterLevel: -1, fog: {} }, quality: 'high', reducedMotion: true, sceneDepth: new Texture(), veils: [], camera: {}, env: {} } as unknown as ModuleContext);
-  field.add(stage.object);
-  const lamps = () => {
+  const lamps = (quality: ModuleContext['quality'], whileFlying: boolean) => {
+    const field = new Scene();
+    const stage = new Stage({ terrain: { heightAt: () => 0, waterLevel: -1, fog: {} }, quality, reducedMotion: true, sceneDepth: new Texture(), veils: [], camera: {}, env: {} } as unknown as ModuleContext);
+    field.add(stage.object);
+    stage.object.visible = !whileFlying;
     let n = 0;
     field.traverseVisible((o) => void (o instanceof PointLight && n++));
     return n;
   };
-  const before = lamps();
-  assert.ok(before > 0, 'setup: explosions light the ground');
-  stage.object.visible = false;
-  assert.equal(lamps(), before, 'the number of lights changes with the climb to the globe');
+  assert.ok(lamps('high', false) > 0, 'setup: explosions light the ground');
+  assert.equal(lamps('high', true), lamps('high', false), 'the number of lights changes with the climb to the globe');
+  const said: unknown[][] = [];
+  const { error } = console;
+  console.error = (...words) => void said.push(words);
+  assert.equal(lamps('low', false), 0, 'setup: Low has no lamps');
+  console.error = error;
+  assert.deepEqual(said, [], 'three.js complains about a stage without lamps');
   console.log('warmup: ok');
   process.exit(0);
 }

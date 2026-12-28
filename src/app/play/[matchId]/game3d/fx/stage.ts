@@ -138,7 +138,7 @@ export class Stage {
       const light = new PointLight(0xffffff, 0, 1, 2);
       this.lamps.push({ light, born: 0, life: 0, power: 0 });
     }
-    this.object.addEventListener('added', () => this.object.parent!.add(...this.lamps.map((l) => l.light)));
+    this.object.addEventListener('added', () => this.lamps.forEach((l) => this.object.parent!.add(l.light)));
     this.flashPlane = new Mesh(
       new PlaneGeometry(2, 2),
       new ShaderMaterial({
