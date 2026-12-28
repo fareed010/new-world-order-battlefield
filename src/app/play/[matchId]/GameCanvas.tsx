@@ -1329,8 +1329,8 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
             {/* Visual twin of the voice alerts (works with sound off). Phones: one, and how many
                 more there are, so the map stays clear. */}
             {narrow && !finished && !hud.localDefeated && !(crisis && (hud.watching || hud.talkOpen || hud.crisis?.panel)) && (
-              // Beside the column of cards an alert has the top row, between the figures and the buttons.
-              <div data-keep={cardsAside || undefined} className={cardsAside ? 'absolute -left-[50px] -top-[50px] w-[calc(100vw-348px)]' : 'contents'}>
+              // Beside the column of cards an alert has the top row, between the figures and the buttons; upright it ends beside the view buttons.
+              <div data-keep={cardsAside || undefined} className={cardsAside ? 'absolute -left-[50px] -top-[50px] w-[calc(100vw-348px)]' : crisis ? 'flex w-full pr-[68px] short:pr-0' : 'contents'}>
                 <AlertSlot
                   compact
                   alerts={hud.alerts.slice(0, 1)}

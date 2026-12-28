@@ -296,6 +296,21 @@ function stepFits(): { cut: string[]; tops: string } {
   const beside = [...document.querySelectorAll('button')].filter((b) => /^(Map|Pause|Talk)$/.test((b.getAttribute('aria-label') ?? b.textContent ?? '').trim()) && b.getBoundingClientRect().top > innerHeight / 2);
   return { cut: cut.map((e) => e.textContent!.trim()), tops: beside.map((b) => Math.round(b.getBoundingClientRect().top)).join(' ') };
 }
+/** A base with a long name is attacked. */
+function warn(): void {
+  const g = (window as { __game?: GameController }).__game;
+  const base = g?.sim.state.entities.find((e) => e.kind === 'structure' && e.ownerId === g.localNationId);
+  const audio = (g as unknown as { audio?: { alert(kind: string, x: number, y: number, nowMs: number, text: string): void } } | undefined)?.audio;
+  if (base) audio?.alert('structure_taken', base.x, base.y, performance.now(), 'Emirates naval base under attack');
+}
+/** What a finger on the words "Go there" of the alert presses. */
+function goThere(): string {
+  const words = [...document.querySelectorAll('button .hud-label')].find((e) => e.textContent?.trim() === 'Go there');
+  if (!words) return 'no alert';
+  const r = words.getBoundingClientRect();
+  const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)?.closest('button');
+  return hit?.contains(words) ? 'the alert' : (hit?.getAttribute('aria-label') ?? hit?.textContent ?? 'nothing');
+}
 /** What the game says when an order cannot be given. */
 function sayNo(): void {
   const g = (window as { __game?: unknown }).__game as { notice(text: string): void } | undefined;
@@ -706,6 +721,13 @@ const CASES: Record<string, Case> = {
             }
             await t.run(setStep, null, false);
           }
+          await t.page.setViewportSize({ width: 360, height: 640 });
+          await sleep(1200);
+          await t.run(warn);
+          await sleep(500);
+          const hit = (await t.run(goThere)) as string;
+          await t.shot('alert-360');
+          if (hit !== 'the alert') wrong.push(`"Go there" of an alert at 360x640 presses ${hit}`);
           check(!wrong.length, wrong.join('\n  '));
         }
         // The tabs of several chairs stand over the same cards.
