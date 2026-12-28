@@ -278,6 +278,46 @@ Saturation is the knob, not luck. At boost speed the lone drone gets past the mi
 - **Then the pairs of equal worth,** one at a time, each judged by `npm run crisis` before the next: JLTV / Safir, Abrams / Karrar, Mark VI / Zolfaghar, Stout / Majid. A pair that moves the balance out of 45-55% is retuned or taken back.
 - It mirrors a living conflict: types only, no real units, places of real strikes, people or losses.
 
+### What the trial showed (round 2, 28 December 2026)
+
+**Verdict: build it, with the changes below.** Every part of the flight works by mouse, thumb and gamepad, and 200 ms of delay does not spoil it. Whether it is *fun* is still open: a script flew, no person has. The owner's ten flights come before round 23.
+
+The prototype is on the branch `work/loop-264` (`src/app/dronetrial`), never merged. A scripted pilot saw only the picture as it was 200-300 ms before, with a trembling hand. Nobody shot at the drone and nothing jammed it, so these shares say how easy it is to steer, not how many arrive.
+
+| Ten flights a row, three inputs, on the Germany map | Hit | Rear |
+|---|---|---|
+| Straight at a standing, driving or turning tank, a harvester behind houses, a power plant | 150 of 150 | |
+| From the front round to the rear of what stands still | 59 of 60 | 56 |
+| The same against a tank that drives or turns | 43 of 60 | 3 |
+| With 200 ms: driving, turning, and to the rear of a standing tank | 87 of 90 | 28 of 30 |
+
+A flight of 18 tiles takes 4.5 s straight and 7-9 s to the rear.
+
+| For rounds 23 and 26 | Value | Plan |
+|---|---|---|
+| Speed / boost, boost time, turn | 44 / 60, 2 s every 6 s, 4 a tick | the same |
+| Turn once committed | **2 a tick, straight at the target, no lead** | "gently" |
+| Contact | **128 subtiles** from the middle of a vehicle | open |
+| Lock / commit before contact; a press this much too early still counts | 2.5 s / 1.5 s; **0.4 s** | no early press |
+| Height; looks ahead for roofs | **0.45 tiles; 1.2 s** | 0.55 |
+| View across, with boost | **95 degrees, +8, never over 75 from top to bottom** | 100, +8 |
+| Bank; the look may run ahead of the nose by | **25 degrees; 60 degrees** | 35; open |
+
+**What the plan had wrong**
+- **Committing does not pay against what moves.** Uncommitted flights at a driving tank always hit (front, 80%). Committed ones hit in 75% of 60 flights calculated without the picture, though in all 30 straight ones with it. Only jamming and smoke make it worth it there, so they must ship with the drone. Against what stands still, the rear (140%) is reason enough.
+- **"Front to rear can be flown" is true for standing targets only.** Whoever keeps moving does not show his rear.
+- **A buggy that dashes at the right moment always escapes a committed drone** (0 of 10) and never an uncommitted one (10 of 10). At 45 it is faster than the drone. A good duel; the card should say so.
+- **The middle of the picture is not where it flies,** as the horizon lies in the upper third. It needs a mark of its own.
+- **100 degrees across is impossible on an upright phone,** hence the limit from top to bottom.
+
+**What surprised**
+- Delay costs almost nothing when it is hidden as driving hides it: the drone is shown where it will be. The picture then jumps by 0.07 tiles at most. A hit shown that does not come true is rare (1 of 110 flights at 100 or 200 ms); round 26 must handle it.
+- **The target is seen late.** Behind houses the harvester was in sight for the last 0.5 s only, and a tank looks like a tank from 6 to 8 tiles. The box leads the pilot, and it locks through walls: round 23 decides whether a lock needs sight.
+- Over a crag or a large building the camera climbs at up to 4 tiles a second, and in 7 of 400 flights it cut into a roof for some frames. Round 26 needs a softer climb. Over open water nothing shows the speed.
+- The box must follow the unit as drawn (`drawnAt.ts`); at its simulated place it sits half a tank beside a driving one.
+
+**Only a person can say:** 1. Do you want an eleventh flight after ten? 2. Does the turn to the rear, or the climb over a house, make you queasy? 3. Do you press STRIKE because you decided to, or because it lights up?
+
 ## 3. Shape of the data
 
 **Files**
