@@ -27,6 +27,10 @@
  *          the hunted is told in time, and the button covers nothing at any size
  *   dronesOwn   drones of the nations' own, by day and by night: China's come in threes after one press, a thread leads back from Russia's to its crew, and the first enemy drone brings one
  *          Field order with what his nation has against it, never again in the next battle
+ *   pilot, pilotTouch, pilotPad   a drone flown by hand with 200 ms on the line: by mouse by day, by thumb on a rainy night, by gamepad in snow with less motion. Three quick presses
+ *          launch one drone, a scripted hand hits, every way to lose one is told for what it was, and no button covers another
+ *     --flights=2                  flights by the scripted hand in each of them
+ *     --delay=4                    ticks (50 ms) between a hand and its effect; 1 is the least, as no battle starts with none
  *   report the word over the report of a battle won and lost keeps the same margin on both sides at every size; the panels open softly, and stand at once under reduced motion
  *   orders the line of Field orders after an attack lost everybody, on a desktop: its words stay wide enough to read
  *   words  every line of Field orders of every nation, with its buttons, on phones upright and on their side, beside the open build cards too: no word is cut, split or covered
@@ -49,6 +53,7 @@ import type { Entity } from '../src/engine';
 import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_NAVY, CHAIR_ORDER, CHAIR_SHORT, CHAIR_SPECIAL } from '../src/config/theatre/chairs';
 import { THEATRE_ARMS } from '../src/config/theatre/arms';
 import { withArticle } from '../src/lib/article';
+import { Flights, dronesWithDelay, type Trouble } from './droneFlights';
 import { GPU_ARGS, ORIGIN, ensureServer, ignoreHotUpdates, sleep } from './devServer';
 import { orderLines } from './orderLines';
 import { acquireLock } from './processLock';
@@ -56,6 +61,10 @@ import { acquireLock } from './processLock';
 const flag = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const ONLY = flag('only')?.split(',');
 const SHOTS = flag('shots');
+/** Flights by the scripted hand in each of the cases pilot, pilotTouch and pilotPad. */
+/** Ticks between a hand and its effect there: 4 = 200 ms. */
+const DELAY = Number(flag('delay') ?? 4);
+const FLIGHTS = Number(flag('flights') ?? 2);
 
 class Failure extends Error {}
 function check(ok: unknown, what: string): asserts ok {
@@ -1040,6 +1049,73 @@ async function dronesFromAbove(t: Tab, hunt: () => Promise<void>, sizes: readonl
   }
 }
 
+/** What each kind of trouble may end a flight with. A target in smoke is lost, and the drone circles until something else ends it. */
+const ENDED: Readonly<Record<Trouble, readonly string[]>> = { none: ['hit'], jam: ['jammed'], guns: ['shot'], smoke: ['battery', 'far', 'slipped'], far: ['far'], miss: ['slipped'], crew: ['crew'], battery: ['battery'], stopped: ['stopped'] };
+
+/** A drone flown by hand: one press is one drone whatever the finger does, it hits, and each way to lose it is told for what it was. */
+async function playPilot(t: Tab, hand: 'mouse' | 'thumb' | 'pad', spoiled: readonly Trouble[], sizes: readonly (readonly [number, number])[]): Promise<void> {
+  const f = new Flights(t, hand);
+  await f.stage();
+  await f.wait('the team to be ready', (s) => s.word === 'LAUNCH', 5000);
+  await sleep(1600);
+  await t.shot('1-team');
+  await f.launch(3);
+  await sleep(700);
+  const up = await f.look();
+  check(up.aloft === 1, `${up.aloft} drones after three quick presses`);
+  await t.shot('2-off');
+  await f.robot();
+  await f.wait('the box to lock', (s) => s.to < 1.9 || s.phase !== 'flight', 25_000);
+  await t.shot('3-near');
+  await f.wait('the press to count', (s) => s.committed || s.phase !== 'flight', 10_000);
+  await t.shot('4-committed');
+  const hit = await f.wait('the view from above', (s) => s.phase === 'above', 10_000);
+  await sleep(250);
+  await t.shot('5-above');
+  check(hit.why === 'hit' && /^Drone hit /.test(hit.line), `the first flight ended with ${hit.why}: "${hit.line}"`);
+  const flights = await f.fly(FLIGHTS, 7);
+  said(`${t.name}: ${flights.filter((w) => w.startsWith('hit')).length} of ${flights.length} hit (${flights.join(', ')})`);
+  check(flights.filter((w) => w.startsWith('hit')).length >= FLIGHTS * 0.7, `of ${flights.length} flights: ${flights.join(', ')}`);
+  for (const how of spoiled) {
+    await f.wait('the team', (s) => s.phase === 'team', 10_000);
+    await f.stage(how === 'far' ? 24 : 15, 'light_tank');
+    await f.wait('a team that is ready', (s) => s.phase === 'team' && s.word === 'LAUNCH', 6000);
+    await f.launch();
+    await f.robot(5, 'straight', how === 'far');
+    await f.set('__strike', how === 'miss');
+    if (how === 'miss') await f.wait('the strike', (s) => s.committed, 25_000);
+    else await sleep(1200);
+    if (how !== 'none' && how !== 'far') await f.spoil(how);
+    await f.wait('something to be wrong', (s) => s.noise > 1 || s.phase !== 'flight' || s.committed || how === 'smoke', 30_000);
+    await sleep(how === 'smoke' ? 700 : 0);
+    await t.shot(`6-${how}-a`);
+    const end = await f.wait('the end', (s) => s.phase === 'above', 30_000);
+    await sleep(250);
+    await t.shot(`6-${how}-b`);
+    said(`${t.name}: ${how}: ${end.why}, "${end.line}"`);
+    check(end.why && ENDED[how].includes(end.why) && end.line, `${how}: it ended with ${end.why}, "${end.line}"`);
+  }
+  for (const [width, height] of sizes) {
+    await f.wait('the team', (s) => s.phase === 'team', 10_000);
+    await t.page.setViewportSize({ width, height });
+    await f.stage(20);
+    await f.wait('a team that is ready', (s) => s.phase === 'team' && s.word === 'LAUNCH', 6000);
+    await sleep(600);
+    const wrong = [...((await t.run(misfits)) as string[])];
+    await t.shot(`fit-${width}x${height}-team`);
+    await f.launch();
+    await f.robot();
+    await sleep(1500);
+    wrong.push(...((await t.run(misfits)) as string[]));
+    await t.shot(`fit-${width}x${height}-flight`);
+    await f.wait('the view from above', (s) => s.phase === 'above', 30_000);
+    await sleep(250);
+    wrong.push(...((await t.run(misfits)) as string[]));
+    await t.shot(`fit-${width}x${height}-above`);
+    check(!wrong.length, `flying, ${width}x${height}: ${wrong.join('; ')}`);
+  }
+}
+
 interface Case {
   graphics: string;
   still?: boolean;
@@ -1935,6 +2011,38 @@ const CASES: Record<string, Case> = {
       await t.until('the battlefield', (s) => s.drawing && s.tick > 5 && !s.opening && !s.away, 60_000);
       await t.run(arm);
       await playDrones(t, 'pad');
+    },
+  },
+  pilot: {
+    graphics: 'high',
+    async play(t) {
+      await t.page.addInitScript(dronesWithDelay(DELAY));
+      await t.page.setViewportSize({ width: 1440, height: 900 });
+      await t.start({ map: 'deu', ai: 'russia:easy', time: 'day', weather: 'clear' });
+      await t.until('the battlefield', (s) => s.drawing && s.tick > 5 && !s.opening && !s.away, 60_000);
+      await playPilot(t, 'mouse', ['jam', 'guns', 'smoke', 'far', 'miss', 'crew', 'battery'], [[1280, 720], [1024, 768]]);
+    },
+  },
+  pilotTouch: {
+    graphics: 'medium',
+    touch: true,
+    async play(t) {
+      await t.page.addInitScript(dronesWithDelay(DELAY));
+      await t.page.setViewportSize({ width: 390, height: 844 });
+      await t.start({ map: 'deu', ai: 'russia:easy', time: 'night', weather: 'rain' });
+      await t.until('the battlefield', (s) => s.drawing && s.tick > 5 && !s.opening && !s.away, 60_000);
+      await playPilot(t, 'thumb', ['jam'], [[844, 390], [360, 740], [667, 375], [1024, 768]]);
+    },
+  },
+  pilotPad: {
+    graphics: 'low',
+    still: true,
+    async play(t) {
+      await t.page.addInitScript(TEST_PAD);
+      await t.page.addInitScript(dronesWithDelay(DELAY));
+      await t.start({ map: 'rus', ai: 'russia:easy', time: 'day', weather: 'snow' });
+      await t.until('the battlefield', (s) => s.drawing && s.tick > 5 && !s.opening && !s.away, 60_000);
+      await playPilot(t, 'pad', ['jam'], []);
     },
   },
   dronesFlat: {

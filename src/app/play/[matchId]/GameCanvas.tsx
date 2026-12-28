@@ -66,7 +66,7 @@ import CrisisTalk, { TalkBoard } from './hud/crisis/CrisisTalk';
 import CrisisTop, { Asked, Incoming, WarBanner } from './hud/crisis/CrisisTop';
 import SidePanel from './hud/crisis/SidePanel';
 import CrisisReport from './hud/crisis/CrisisReport';
-import TouchDrive from './hud/TouchDrive';
+import TouchDrive, { TouchDrone } from './hud/TouchDrive';
 import ViewSwitch, { ViewFold } from './hud/ViewSwitch';
 import { INK } from './game/hudInk';
 import { Bar, BarButton, Message } from './hud/Message';
@@ -1271,19 +1271,20 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           space={graphicsChoice !== '2d'}
           doing={restoring ? 'Graphics were reset, restoring 3D…' : undefined}
         />
-        {hud.view && !hud.view.opening && (finished ? dismissedResults : !hud.localDefeated) && !connectionLost && !forfeit && !backConfirmShown && !(narrow && (mapOpen || sheetOpen || hud.talkOpen || hud.crisis?.panel) && !riding && !hudFolded) && !viewsInRow && (
+        {hud.view && !hud.view.opening && !hud.view.drone?.away && (finished ? dismissedResults : !hud.localDefeated) && !connectionLost && !forfeit && !backConfirmShown && !(narrow && (mapOpen || sheetOpen || hud.talkOpen || hud.crisis?.panel) && !riding && !hudFolded) && !viewsInRow && (
           // On a phone the open map and the build cards stand where these buttons do, and a chair's cards (300 px) under them.
           <div inert={hud.controlsOpen} style={{ zoom: narrow ? 1 : riding ? rideScale : scale }} className={`absolute z-[6] ${narrow ? (riding ? 'right-2 top-2 z-20' : `right-2 -translate-y-1/2 short:top-[42%] ${crisis ? 'top-[min(50%,calc(100%-408px))]' : 'top-[min(60%,calc(100%-300px))]'}`) : riding ? 'right-3 top-3' : tight ? 'left-[max(50%,620px)] top-3 -translate-x-1/2 max-[1159px]:z-[4] max-[1159px]:left-auto max-[1159px]:right-3 max-[1159px]:top-[68px] max-[1159px]:translate-x-0' : 'left-[max(50%,696px)] top-3 -translate-x-1/2'}`}>
             <ViewSwitch crisis={crisis} view={hud.view} views={ctrl.views} compact={narrow || tight || (touch && riding)} column={narrow && !riding} watching={finished} menuOpen={hud.menuOpen} onMenu={seatMenu ? () => ctrl.toggleMenu() : undefined} onPause={riding && !narrow && hud.canPause && !hud.paused ? () => ctrl.togglePause() : undefined} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
           </div>
         )}
-        {touch && riding && hud.view && !hud.view.fallen && !hud.deck.armed && !finished && <TouchDrive view={hud.view} views={ctrl.views} onBuild={crisis ? undefined : () => ctrl.stepDeck()} />}
+        {touch && riding && hud.view?.drone?.away && !finished && <TouchDrone drone={hud.view.drone} views={ctrl.views} />}
+        {touch && riding && hud.view && !hud.view.drone?.away && !hud.view.fallen && !hud.deck.armed && !finished && <TouchDrive view={hud.view} views={ctrl.views} onBuild={crisis ? undefined : () => ctrl.stepDeck()} />}
         {rideHudUp && !riding && (
           <div data-keep className={`pointer-events-none absolute z-[6] ${narrow ? 'left-2 top-2' : 'left-3 top-3'}`} style={{ zoom: narrow ? 1 : scale }}>
             {hud.crisis ? <CrisisTop crisis={hud.crisis} compact={narrow} /> : <ResourceBar hud={hud} nationId={localCountryId} matchLabel={matchLabel} compact={narrow} />}
           </div>
         )}
-        {rideHudUp && (
+        {rideHudUp && !hud.view?.drone?.away && (
           <RideHud scale={rideScale} ownGoal={ownGoal} hud={hud} ctrl={ctrl} riding={riding} narrow={narrow} touch={touch} order={order} onPointerUp={refocusBattlefield} onDone={() => canvasRef.current?.focus({ preventScroll: true })} />
         )}
         {rideHudUp && !riding && (

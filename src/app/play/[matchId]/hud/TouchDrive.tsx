@@ -91,7 +91,7 @@ export default function TouchDrive({ view, views, onBuild }: { view: NonNullable
             </button>
           )}
         </div>
-        {view.armed ? <FireButton views={views} /> : view.deed && (
+        {view.armed ? <FireButton views={views} drone={view.drone} /> : view.deed && (
           <button type="button" onClick={() => views.doDeed()} className="hud-round h-[92px] w-[92px] border-[3px] text-[22px] text-[var(--cta)] [--ring:var(--cta)]">
             {view.deed.what === 'unload' ? `Unload ${view.deed.count}` : 'Deploy'}
           </button>
@@ -143,8 +143,28 @@ export default function TouchDrive({ view, views, onBuild }: { view: NonNullable
   );
 }
 
+/** In a drone, and over the place where one ended: the picture is dragged to look, so all it needs is what to press. */
+export function TouchDrone({ drone, views }: { drone: NonNullable<NonNullable<HudSnapshot['view']>['drone']>; views: ViewControl }) {
+  const left = useSyncExternalStore(leftHanded.subscribe, leftHanded.get, () => leftHanded.initial);
+  const { boost } = drone;
+  return (
+    <div data-drone className={`pointer-events-none absolute inset-x-5 bottom-6 z-20 flex items-end justify-between short:bottom-3 ${left ? 'flex-row-reverse' : ''}`}>
+      <HudButton label="Command" onClick={() => views.leave()} />
+      <div className={`flex items-end gap-3 ${left ? 'flex-row-reverse' : ''}`}>
+        {boost !== null && (
+          <button type="button" data-on={drone.boosts || undefined} onClick={() => views.useAbility()} aria-label="Boost" className={`hud-round h-[68px] w-[68px] px-1 ${drone.boosts ? '' : boost > 0 ? 'text-[var(--text-muted)] [--ring:var(--text-dim)]' : '[--ring:var(--ok)]'}`}>
+            Boost
+            {boost > 0 && !drone.boosts && <Figure className="text-inherit">{Math.ceil(boost)}</Figure>}
+          </button>
+        )}
+        <FireButton views={views} drone={drone} />
+      </div>
+    </div>
+  );
+}
+
 /** Fires for as long as it is held, and the same thumb aims: from there on it turns the view as a finger on the picture does. */
-function FireButton({ views }: { views: ViewControl }) {
+function FireButton({ views, drone = null }: { views: ViewControl; drone?: NonNullable<HudSnapshot['view']>['drone'] }) {
   const thumb = useRef<{ id: number; x: number; y: number; aims: boolean } | null>(null);
   const letGo = (e: PointerEvent) => {
     if (thumb.current?.id !== e.pointerId) return;
@@ -176,9 +196,10 @@ function FireButton({ views }: { views: ViewControl }) {
       }}
       onPointerUp={letGo}
       onPointerCancel={letGo}
-      className="hud-round h-[92px] w-[92px] border-[3px] text-[24px] [--ring:var(--err)]"
+      aria-disabled={drone ? !drone.ready : undefined}
+      className={`hud-round h-[92px] w-[92px] border-[3px] px-1.5 text-center leading-none ${!drone ? 'text-[24px] [--ring:var(--err)]' : `${drone.word.length > 6 ? 'text-[17px]' : 'text-[21px]'} ${drone.lit ? 'text-[var(--cta)] [--ring:var(--cta)]' : 'text-[var(--text-muted)] [--ring:var(--text-dim)]'}`}`}
     >
-      Fire
+      {drone ? drone.word : 'Fire'}
     </button>
   );
 }

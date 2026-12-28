@@ -314,6 +314,18 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     this.sentAim = null;
   }
 
+  /** Its drone is in his hands (dronePilot.ts): until that is over nobody steers here, and the unit is not given back. */
+  stepAside(): void {
+    this.driving = this.trigger = this.sight = this.abilityAsked = false;
+    this.sentAim = null;
+  }
+
+  /** Hands on the controls, also without a key: before a drone is launched, and when it is over. */
+  takeOver(): boolean {
+    this.inputTick = this.host.sim.tick;
+    return (this.driving ||= this.takeControls());
+  }
+
   private takeControls(): boolean {
     const s = steer(this.lookYaw, this.ahead, this.side);
     const heading = s?.heading ?? null;
@@ -708,23 +720,10 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     lead.inRange = Math.hypot(lead.x - this.drive.x, lead.z - this.drive.z) <= reachTo(weapon, e) + 0.5;
   }
 
-  /** The middle of an entity as it is drawn: what the player aims at. */
   middle(e: Entity, out: Vec3): void {
-    let up: number;
-    if (e.kind === 'structure') {
-      out.x = e.x / SUBTILES_PER_TILE + e.tileW * 0.5;
-      out.z = e.y / SUBTILES_PER_TILE + e.tileH * 0.5;
-      up = this.eyes.roofOf(e.typeId) * 0.5;
-    } else {
-      const at = drawnAt(this.eyes, e, 1, this.drawn);
-      out.x = at.x;
-      out.z = at.y;
-      up = at.up + middleOver(e, this.eyes.unitSize(e)?.height);
-    }
-    out.y = this.eyes.heightAt(out.x, out.z) + up;
+    middleOf(this.eyes, e, out);
   }
 
-  private readonly drawn: DrawnPlace = { x: 0, y: 0, up: 0 };
   private readonly centre: Vec3 = { x: 0, y: 0, z: 0 };
 
   /** Distance along the look at which it meets this entity (generously), or null. */
@@ -744,6 +743,24 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     const body = Math.max(0.16, (size?.radius ?? 0.4) * 0.75);
     return miss <= body + along * AIM_HELP ? along : null;
   }
+}
+
+const drawn: DrawnPlace = { x: 0, y: 0, up: 0 };
+
+/** The middle of an entity as it is drawn: what the player aims at. */
+export function middleOf(eyes: Pick<PilotEyes, 'unitAt' | 'roofOf' | 'unitSize' | 'heightAt'>, e: Readonly<Entity>, out: Vec3): void {
+  let up: number;
+  if (e.kind === 'structure') {
+    out.x = e.x / SUBTILES_PER_TILE + e.tileW * 0.5;
+    out.z = e.y / SUBTILES_PER_TILE + e.tileH * 0.5;
+    up = eyes.roofOf(e.typeId) * 0.5;
+  } else {
+    const at = drawnAt(eyes, e, 1, drawn);
+    out.x = at.x;
+    out.z = at.y;
+    up = at.up + middleOver(e, eyes.unitSize(e)?.height);
+  }
+  out.y = eyes.heightAt(out.x, out.z) + up;
 }
 
 function clamp(v: number, lo: number, hi: number): number {

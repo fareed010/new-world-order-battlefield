@@ -125,6 +125,7 @@ import { clampCamera, clearRect, focusOffset, gridToScreen, gridToWorld, homeCam
 import type { BattleView } from '../game3d/BattleView';
 import { LandingGround, canBeLifted, hasAirlift, planAirlift } from './airliftPlan';
 import { drawDriveHud, drawPadCursor, drawRideMarker, driveBoxes, rideMarkerHalf, rideMarkerPlace } from './driveHud';
+import { drawGoggles, drawLaunch } from './goggles';
 import { NARROW_QUERY } from '../hud/hudLayout';
 import { HudBoxes, type Box } from '../game3d/hudBoxes';
 import { mapWord, meets, signAt } from './keepOut';
@@ -626,6 +627,8 @@ export interface HudSnapshot {
     sight: boolean;
     /** The ridden unit's ability, where this player may use it: seconds it still works, and until it is ready again. */
     ability: { name: string; left: number; wait: number } | null;
+    /** The one button of a ridden drone team, and whether the picture is its drone's (`away`). `boost`: seconds until it can. */
+    drone: { away: boolean; word: string; ready: boolean; lit: boolean; boost: number | null; boosts: boolean } | null;
     /** What the ridden unit does on the spot (ViewControl.deed): become a base, or set down so many who are aboard. */
     deed: { what: 'deploy' | 'unload'; count: number } | null;
     /** The last input came from a gamepad: name its buttons. */
@@ -2562,8 +2565,10 @@ export class GameController {
       battle.render(input, pilot?.driving ? pilot.drive : null);
       if (!this.artReady) this.worldLoaded(now);
       // The battle over, a ridden unit has nothing more to tell.
-      if (pilot && this.finishTick === null) {
+      if (pilot && this.finishTick === null && this.views.sortie?.away) this.drawSortie(ctx, now);
+      else if (pilot && this.finishTick === null) {
         this.drawPilot(ctx, now);
+        if (this.views.sortie && !this.views.mourning) this.drawSortie(ctx, now);
         const taken = this.rideBoxes(now);
         if (!this.views.mourning) drawMapEvents(ctx, this.dpr, this.cam, this.sim, this.localNationId, { x: pilot.drive.x, y: pilot.drive.z }, taken);
         drawCrossingNames(ctx, this.dpr, this.cam, this.crossings, 1, { x: pilot.drive.x, y: pilot.drive.z, markAt: (x, y, up, out) => battle.markAt(x, y, up, out) }, taken);
@@ -2811,6 +2816,32 @@ export class GameController {
     if (this.catchingUp || this.sim.tick > OPENING_BEFORE_TICK) this.views.skipOpening();
     else this.views.open(now + this.openingHoldMs, this.onGround);
     this.uiListener?.();
+  }
+
+  /** What a drone team's pilot has over the picture: the launch, the flight and its end. */
+  private drawSortie(ctx: CanvasRenderingContext2D, now: number): void {
+    const { battle, sortie, onPad, wholeMap } = this.views;
+    if (!battle || !sortie || (!sortie.away && wholeMap && this.minimapOpen())) return;
+    const scale = this.rideScale;
+    const draw = sortie.away ? drawGoggles : drawLaunch;
+    draw({
+      ctx, dpr: this.dpr, scale, w: this.cam.viewW / scale, h: this.cam.viewH / scale, sim: this.sim, sortie, battle,
+      markAt: (x, z, up, out) => {
+        const ahead = battle.markAt(x, z, up, out);
+        out.x /= scale;
+        out.y /= scale;
+        return ahead;
+      },
+      pxPerTile: (x, z) => battle.pxPerTile(x, z) / scale,
+      touch: this.touchInput || window.matchMedia('(pointer: coarse)').matches,
+      pad: onPad, nowMs: now, reducedMotion: reducedMotionNow(),
+    });
+  }
+
+  private sortieHud(): NonNullable<HudSnapshot['view']>['drone'] {
+    const s = this.views.sortie;
+    if (!s) return null;
+    return { away: s.away, ...s.button, lit: s.button.ready || s.committed, boost: s.phase === 'flight' && !s.committed ? s.boostWait() : null, boosts: s.boostLeft() > 0 };
   }
 
   /** What stands on the screen of a ridden unit: the HUD's own parts, and what its canvas draws. */
@@ -3184,6 +3215,7 @@ export class GameController {
       const d = this.sim.getEntity(n.drone.id);
       const up = d ? this.drawnUp(d) : 0;
       this.audio.drone(n, up);
+      if (n.end && n.text) this.views.sortie?.ended(n.drone.id, n.text);
       if (n.end && n.text) this.droneWords.push({ x: n.drone.x, y: n.drone.y, text: n.text, bornMs: this.pictureMs() });
       if (n.end) this.droneFx.push({ x: n.drone.x, y: n.drone.y, up, way: n.way, why: n.end, bornMs: this.pictureMs() });
     }
@@ -8778,6 +8810,7 @@ export class GameController {
             looksOn: this.looksOn,
             sight: this.views.pilot?.sight ?? false,
             ability: this.riddenAbility(),
+            drone: this.sortieHud(),
             deed: this.views.deed(),
             pad: this.views.onPad,
             ...this.rideHud(),

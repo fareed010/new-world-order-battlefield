@@ -62,6 +62,8 @@ export interface ViewState {
   sight: number;
   /** Circle this place instead of hanging over the logical camera, 'command' only: tiles, and radians from it to the camera. */
   orbit?: { x: number; z: number; yaw: number; reach: number; rise: number; /** How far the night is lifted meanwhile, as a share. */ light?: number; /** The place moves with something this high over the ground, in tiles: look at that. */ up?: number } | null;
+  /** The camera is a drone's; `mode` is 'first' and `followId` the drone. */
+  fpv?: FpvView | null;
   /** Ground point the camera looks at. */
   focusX: number;
   focusZ: number;
@@ -69,6 +71,24 @@ export interface ViewState {
   altitude: number;
   /** 0 = battlefield, 1 = globe; in between while one dissolves into the other. */
   globeBlend: number;
+}
+
+/** A drone flown by hand (game/dronePilot.ts): where the camera is and what moves it. Tiles, radians, seconds. */
+export interface FpvView {
+  x: number;
+  z: number;
+  /** The nose; the look may run ahead of it. */
+  yaw: number;
+  lookYaw: number;
+  lookPitch: number;
+  /** Tiles per second, and how fast the nose turns (radians per second, right positive). */
+  speed: number;
+  turn: number;
+  boost: boolean;
+  /** The building it flies at: this one it does not hop over. */
+  over: EntityId | null;
+  /** Committed: the point it dives at, in world coordinates, and the seconds until it is there. */
+  dive: { x: number; y: number; z: number; s: number } | null;
 }
 
 /** The unit the player drives, with the client-side predicted pose the renderer must show for it. */

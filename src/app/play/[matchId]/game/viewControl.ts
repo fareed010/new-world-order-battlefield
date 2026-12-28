@@ -12,6 +12,8 @@ import { PX_PER_TILE } from '../game3d/commandCamera';
 import { getAudio } from '@/app/audio/engine';
 import { lookBy } from '@/lib/lookSettings';
 import { bearingOf } from './driveHud';
+import { isDroneTeam } from './droneDesk';
+import { DronePilot } from './dronePilot';
 import { DECK_PAD, PadReader, curve, padNow, type DeckPadAct } from './gamepad';
 import { hullLow, sightOf } from './gunHud';
 import { HOSTILE, READY } from './hudInk';
@@ -80,6 +82,9 @@ const SIGHT_TURN = { third: 0.55, first: 0.28 } as const;
 /** Radians per second of a stick pushed all the way, and what a target under the crosshair leaves of it. */
 const PAD_TURN = { yaw: 2.9, pitch: 1.7 } as const;
 const PAD_GRIP = 0.5;
+
+/** Radians per second that a held key, or the on-screen stick, turns a drone by. */
+const DRONE_KEY_TURN = 1.9;
 
 const DRIVE_KEYS: Readonly<Record<string, readonly [ahead: number, side: number]>> = {
   KeyW: [1, 0],
@@ -259,6 +264,9 @@ interface Flight {
 export class ViewControl {
   battle: BattleView | null = null;
   pilot: Pilot<BattleView['aim']> | null = null;
+  /** The drones of the ridden team; null on every other unit. */
+  sortie: DronePilot | null = null;
+  private sortieSaid = '';
   private flight: Flight | null = null;
   private readonly held = new Set<string>();
   private stick: { ahead: number; side: number } | null = null;
@@ -550,11 +558,13 @@ export class ViewControl {
     if (!this.battle) return this.host.notice(without3D('Third and first person need'));
     if (this.pilot?.unitId === unit.id) return this.setMode(mode);
     const was = this.pilot;
+    this.sortie?.release();
     was?.release();
     this.land();
     this.fallen = null;
     this.selfDrive.forget();
     this.pilot = new Pilot(this.pilotHost, this.battle, unit, mode, this.battle.aim);
+    this.sortie = isDroneTeam(this.host.sim, unit) && this.host.commander(unit) === null ? new DronePilot(this.pilotHost, this.battle, unit.id) : null;
     this.record = new RideRecord(this.host.sim, unit.id, (e) => this.host.sees(e));
     this.told.low = hullLow(unit);
     if (was) this.pilot.lookPitch = was.lookPitch;
@@ -677,6 +687,7 @@ export class ViewControl {
   }
 
   setMode(mode: PilotMode): void {
+    if (this.sortie?.away) return;
     this.pilot?.setMode(mode);
     this.host.changed();
   }
@@ -685,6 +696,9 @@ export class ViewControl {
   leave(): void {
     const p = this.pilot;
     if (!p) return;
+    this.sortie?.release();
+    this.sortie = null;
+    if (this.battle) this.battle.view.fpv = this.battle.view.orbit = null;
     p.release();
     this.squad.dismiss();
     this.leads = false;
@@ -908,6 +922,10 @@ export class ViewControl {
 
   /** G: into the unit under fire that needs it most, else over to the latest attack. */
   help(): void {
+    if (this.sortie?.away) {
+      const at = this.host.alertPlace();
+      return at ? this.toCommand(at) : this.host.notice('No attack to go to right now');
+    }
     const to = this.trouble();
     if (to) {
       this.enter(to, this.pilot?.mode ?? 'third');
@@ -1022,6 +1040,7 @@ export class ViewControl {
   /** Number keys on a unit: the choice after a loss, else an order to the squad. */
   onDigit(n: number): void {
     if (this.fallen) return this.choose(n - 1);
+    if (this.sortie?.away) return;
     const o = SQUAD_ORDERS[n - 1];
     if (o) this.command(o.order);
   }
@@ -1052,6 +1071,7 @@ export class ViewControl {
       if (nowMs >= this.fallen.untilMs) this.moveOn();
       return;
     }
+    if (this.stepSortie(p, nowMs)) return;
     const goal = this.course ? null : this.goal();
     p.way = goal && p.unit ? this.wayTo(p.unit, goal) : null;
     if (p.afterStep(nowMs)) {
@@ -1084,6 +1104,41 @@ export class ViewControl {
     this.held.clear();
     this.applyInput();
     this.host.changed();
+  }
+
+  /** The drone of the ridden team, after every tick. True = the picture is not the team's. */
+  private stepSortie(p: Pilot, nowMs: number): boolean {
+    const s = this.sortie;
+    if (!s) return false;
+    const what = s.afterStep(p.lookYaw, p.drive.x, p.drive.z);
+    if (what === 'launched') p.stepAside();
+    else if (what === 'over' && p.unit) {
+      p.takeOver();
+      const { target } = s;
+      if (target) p.face(Math.atan2(target.y / SUBTILES_PER_TILE - p.drive.z, target.x / SUBTILES_PER_TILE - p.drive.x));
+    }
+    const { word, ready } = s.button;
+    const said = `${s.phase}${word}${ready}${Math.ceil(s.boostWait() ?? 0)}${s.boostLeft() > 0}`;
+    if (said !== this.sortieSaid) this.host.changed();
+    this.sortieSaid = said;
+    if (!s.away) return false;
+    // The seat is at the team again before the picture is: its controls stay his.
+    if (!s.flying && p.unit) p.afterStep(nowMs);
+    this.record?.afterStep();
+    return true;
+  }
+
+  /** The one button of a drone team: launch, strike, the next one. */
+  private fireDrone(): void {
+    const { pilot: p, sortie: s } = this;
+    if (!p || !s || this.fallen || this.suspended) return;
+    if (s.phase === 'team' && !p.takeOver()) return;
+    if (s.press()) {
+      if (s.phase === 'team') this.learn('fire');
+      getAudio().playSfx('ui_confirm');
+      this.rumble(0.5, 90);
+      this.host.changed();
+    } else if (!s.away && !s.launching) getAudio().playSfx('ui_error');
   }
 
   /** Set down somewhere else by the Airlift, the unit and its rider turn to the nearest enemy in sight, or else to where the enemy is known to be. */
@@ -1147,7 +1202,7 @@ export class ViewControl {
    */
   private reconcile(): void {
     const { sim, seatId } = this.host;
-    if (this.pilot?.driving || sim.tick <= this.releasedTick + this.host.lag() + CONTROL_GRACE_TICKS) return;
+    if (this.pilot?.driving || this.sortie?.flying || sim.tick <= this.releasedTick + this.host.lag() + CONTROL_GRACE_TICKS) return;
     const driven = sim.drivenUnitOf(seatId);
     if (driven) this.release(driven.id);
   }
@@ -1170,6 +1225,7 @@ export class ViewControl {
     const { view } = battle;
     view.mode = pilot?.mode ?? 'command';
     view.followId = pilot?.unitId ?? null;
+    if (pilot && this.sortie && this.filmSortie(battle, this.sortie, dtMs / 1000, alpha)) return;
     if (!pilot) {
       view.sight = 0;
       return;
@@ -1187,6 +1243,37 @@ export class ViewControl {
     const w = gridToWorld(pilot.drive.x, pilot.drive.z);
     cam.x = w.x;
     cam.y = w.y;
+  }
+
+  /** The picture of a drone: its own, and then the one from above. False = it is the team's. */
+  private filmSortie(battle: BattleView, s: DronePilot, dt: number, alpha: number): boolean {
+    const { view } = battle;
+    if (s.phase === 'flight') {
+      let side = this.stick?.side ?? 0;
+      for (const k of this.held) side += DRIVE_KEYS[k][1];
+      if (side) s.turn(Math.max(-1, Math.min(1, side)) * DRONE_KEY_TURN * dt, 0);
+    }
+    const turned = s.frame(dt, alpha);
+    if (turned) {
+      // A cut: the torn picture has covered it.
+      if (s.phase === 'above') battle.snap();
+      this.host.changed();
+    }
+    const above = s.phase === 'above';
+    view.fpv = s.phase === 'flight' || s.phase === 'static' ? s.fpv : null;
+    view.orbit = above ? s.orbit(this.host.reducedMotion()) : null;
+    if (!s.away) return false;
+    view.mode = above ? 'command' : 'first';
+    view.followId = above ? null : (s.drone?.id ?? view.followId);
+    view.sight = 0;
+    view.lookYaw = s.fpv.lookYaw;
+    view.lookPitch = s.fpv.lookPitch;
+    const at = view.orbit ?? s.fpv;
+    const { cam } = this.host;
+    const w = gridToWorld(at.x, at.z);
+    cam.x = w.x;
+    cam.y = w.y;
+    return true;
   }
 
   private sightStrength(p: Pilot): number {
@@ -1276,10 +1363,17 @@ export class ViewControl {
       else if (pad.pressed('hold')) this.choose(2);
       return;
     }
-    const grip = p.sighted.entity ? PAD_GRIP : 1;
+    const grip = p.sighted.entity && !this.sortie?.away ? PAD_GRIP : 1;
     const k = dt * this.sightTurn(p) * grip;
-    p.turn(...lookBy(curve(pad.look.x) * PAD_TURN.yaw * k, -curve(pad.look.y) * PAD_TURN.pitch * k));
-    p.trigger = pad.turned('fire') ?? p.trigger;
+    this.turnLook(p, curve(pad.look.x) * PAD_TURN.yaw * k, -curve(pad.look.y) * PAD_TURN.pitch * k);
+    const fire = pad.turned('fire');
+    if (fire !== null) this.setTrigger(fire);
+    if (this.sortie?.away) {
+      if (pad.pressed('ability')) this.useAbility();
+      else if (pad.pressed('alert')) this.help();
+      else if (pad.pressed('command')) this.leave();
+      return;
+    }
     const sight = pad.turned('sight');
     if (sight) this.learn('sight');
     p.sight = sight ?? p.sight;
@@ -1410,6 +1504,15 @@ export class ViewControl {
       if (!ev.repeat) this.held.add(ev.code);
       this.applyInput();
     } else if (ev.repeat) return true;
+    else if (this.sortie?.away) {
+      // Sound, pause and the menu work as everywhere; what is the team's waits for its return.
+      if (ev.key === 'Escape') this.leave();
+      else if (ev.code === 'Space') this.setTrigger(true);
+      else if (letter === 'q') this.useAbility();
+      else if (letter === 'g') this.help();
+      else if (letter === 'e') this.next(ev.shiftKey);
+      else return !['p', 'm', '?', 'F1', 'Pause'].includes(letter);
+    }
     else if (ev.key === 'Escape') {
       if (!this.host.closeBuild()) {
         this.learn('command');
@@ -1427,7 +1530,7 @@ export class ViewControl {
     }
     else if (letter === 'o') this.toggleGlobe();
     else if (letter === 'q') this.useAbility();
-    else if (ev.code === 'Space') p.trigger = true;
+    else if (ev.code === 'Space') this.setTrigger(true);
     else if (letter === 'g') this.help();
     else if (letter === 'y') this.airlift();
     else if (letter === 'r') this.toggleCourse();
@@ -1480,6 +1583,7 @@ export class ViewControl {
   useAbility(): void {
     const p = this.pilot;
     if (!p || this.fallen || this.suspended) return;
+    if (this.sortie?.away) return void (this.sortie.boost() && this.host.changed());
     if (p.useAbility()) return this.learn('ability');
     const a = p.ability();
     if (a) this.host.notice(`${a.def.name}: ready in ${Math.ceil(a.wait)} s`);
@@ -1487,7 +1591,7 @@ export class ViewControl {
 
   onKeyUp(ev: Pick<KeyboardEvent, 'code'>): void {
     this.held.delete(ev.code);
-    if (ev.code === 'Space' && this.pilot) this.pilot.trigger = false;
+    if (ev.code === 'Space') this.setTrigger(false);
     this.applyInput();
   }
 
@@ -1515,8 +1619,8 @@ export class ViewControl {
     if (this.suspended) return true;
     if (this.fallen) return true;
     this.lock();
-    if (ev.button === 0) p.trigger = true;
-    else if (ev.button === 2) {
+    if (ev.button === 0) this.setTrigger(true);
+    else if (ev.button === 2 && !this.sortie?.away) {
       p.sight = true;
       this.learn('sight');
     }
@@ -1532,7 +1636,7 @@ export class ViewControl {
       return true;
     }
     if (!p) return false;
-    if (ev.button === 0) p.trigger = false;
+    if (ev.button === 0) this.setTrigger(false);
     else if (ev.button === 2) p.sight = false;
     return true;
   }
@@ -1554,7 +1658,7 @@ export class ViewControl {
     if (this.suspended || this.fallen) return true;
     this.lookedMs = performance.now();
     const k = MOUSE_TURN * this.sightTurn(p);
-    p.turn(...lookBy(ev.movementX * k, -ev.movementY * k));
+    this.turnLook(p, ev.movementX * k, -ev.movementY * k);
     return true;
   }
 
@@ -1588,6 +1692,7 @@ export class ViewControl {
       }
       return true;
     }
+    if (this.sortie?.away) return true;
     this.wheel = Math.sign(this.wheel) === -Math.sign(ev.deltaY) ? this.wheel - ev.deltaY : -ev.deltaY;
     if (Math.abs(this.wheel) < WHEEL_THROUGH * 0.6) return true;
     const closer = this.wheel > 0;
@@ -1659,7 +1764,13 @@ export class ViewControl {
     const p = this.pilot;
     if (!p) return;
     const k = TOUCH_TURN * this.sightTurn(p);
-    p.turn(...lookBy(dx * k, -dy * k));
+    this.turnLook(p, dx * k, -dy * k, true);
+  }
+
+  private turnLook(p: Pilot, yaw: number, pitch: number, finger = false): void {
+    const by = lookBy(yaw, pitch);
+    if (this.sortie?.away) this.sortie.turn(by[0], by[1], finger);
+    else p.turn(...by);
   }
 
   /** The on-screen stick, each axis -1..1 (null = let go). */
@@ -1669,7 +1780,10 @@ export class ViewControl {
   }
 
   setTrigger(on: boolean): void {
-    if (this.pilot) this.pilot.trigger = on;
+    if (!this.pilot) return;
+    if (!this.sortie) this.pilot.trigger = on;
+    // A press is one drone: holding it does nothing more.
+    else if (on) this.fireDrone();
   }
 
   toggleSight(): void {

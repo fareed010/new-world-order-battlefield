@@ -250,6 +250,8 @@ Before a release, follow that checklist.
   What a person sees and is told from above is in `game/droneDesk.ts` (words, which team answers, the button, the warning; its `DroneWatch` is stepped every tick, as a drone whose flight is over is there for one
   tick only) and `game/droneMarks.ts` (rings and marks, over 3D and 2D alike). A flight's end reaches both pictures as `RenderInput.droneFx`; `firedOf` answers null for a launch, or a rocket would cross the map. A drone in the
   air is not picked, selected or counted as army (`pick`, `mayCommandUnit`).
+  Flown by hand they are in `game/dronePilot.ts` (from the press at the team to the view from above; it shows the drone where the input just sent will have it, by the simulation's own `stepFlight`), owned by `ViewControl.sortie`;
+  the camera's height, lens and lean are in `game3d/camera/fpv.ts`, everything written over the picture in `game/goggles.ts`. One press is one drone: only `DronePilot.press()` sends a launch, and it waits for the simulation's answer.
   How a computer player uses them is in `src/engine/ai/DroneForce.ts`, its numbers in `src/config/ai.ts` (`AI_DRONES`). `npx tsx src/engine/__checks__/droneMatches.ts --duels=100 --seed=<a new one>` plays whole matches with drones, without them and with
   them on one side, and says how many arrive, what they destroy and who wins; `droneAi.ts` keeps the rules of the orders. The one Field order about the first enemy drone is `game/droneLesson.ts`.
 - **A nation's own weapon** (`nativeArms`): `russia` is the example. Its name, numbers, `trait` and `plural` go into the nation's file in `src/config/arsenal`, its sound, shot and

@@ -454,10 +454,12 @@ const HINTS_CLEAR = 620;
 
 /** The keys the player has yet to learn; each fades once it has been used, and the line with the last. */
 function drawKeys({ ctx, w, h, sim, pilot, mayDrive, nextName, course, deed, pad, lessons, nowMs }: DriveHudInput, unit: Entity): void {
-  const armed = !!sim.getUnitDef(unit)?.weapon;
+  const weapon = sim.getUnitDef(unit)?.weapon;
+  const armed = !!weapon;
+  const shoot = weapon?.sends ? 'launch' : 'fire';
   const k = pad
-    ? { drive: 'Left stick', look: 'Right stick', fire: `aim, ${PAD.fire.name} to fire`, sight: PAD.sight.name, ability: PAD.ability.name, view: PAD.view.name, course: PAD.course.name, next: PAD.next.name, out: PAD.command.name, deploy: PAD.deploy.name, unload: PAD.deploy.name }
-    : { drive: 'WASD', look: 'Mouse', fire: 'aim, click to fire', sight: 'Right button', ability: 'Q', view: 'V', course: 'R', next: 'E', out: 'Esc', deploy: 'F', unload: 'U' };
+    ? { drive: 'Left stick', look: 'Right stick', fire: `aim, ${PAD.fire.name} to ${shoot}`, sight: PAD.sight.name, ability: PAD.ability.name, view: PAD.view.name, course: PAD.course.name, next: PAD.next.name, out: PAD.command.name, deploy: PAD.deploy.name, unload: PAD.deploy.name }
+    : { drive: 'WASD', look: 'Mouse', fire: `aim, click to ${shoot}`, sight: 'Right button', ability: 'Q', view: 'V', course: 'R', next: 'E', out: 'Esc', deploy: 'F', unload: 'U' };
   const ability = mayDrive ? pilot.ability() : null;
   const way = wayOf(sim.getUnitDef(unit));
   const all: (readonly [Lesson, string, string] | null)[] = [
