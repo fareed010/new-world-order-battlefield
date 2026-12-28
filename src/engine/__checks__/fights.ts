@@ -10,6 +10,7 @@
  *   npm run fights -- --only=fights     only 'fights', 'driver', 'matches' or 'rides'
  *   npm run fights -- --only=slots      equal money of one slot, nation against nation: how often each wins (rules of a new match)
  *   npm run fights -- --only=slots --with=nativeArms --slot=heavy_tank   with nations' own weapons, one slot; --jobs=1 for one process
+ *   npm run fights -- --only=versus --with=nativeArms --slot=heavy_tank --against=rocket_trooper   one slot against another for equal money, every nation against every other
  *
  * A report, not a check: bigFights.ts holds a few of these numbers to their bounds. Same seed, same numbers.
  */
@@ -19,7 +20,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { TICK_RATE_HZ, compareCommands, type GameCommand, type MatchConfig } from '@/shared/types';
 import type { AIDifficulty } from '@/config/ai';
-import { NEW_MATCH_RULES, PLAYABLE_COUNTRY_IDS, getCountryTechTree, type PlayableCountryId } from '@/config/countries';
+import { NEW_MATCH_RULES, PLAYABLE_COUNTRY_IDS, getCountryTechTree, type PlayableCountryId, type ResolvedUnit } from '@/config/countries';
 import { ABILITIES, abilityOf, arcs, drivenWeapon } from '@/config/driving';
 import { SUBTILES_PER_TILE as S } from '@/config/units';
 import { AIController } from '../ai/AIController';
@@ -233,7 +234,12 @@ function equalMoney(a: number, b: number): [number, number] {
 /** Equal money of one slot, `nations` from left and right: 1 when the first wins, 0 when the second does, a half when neither. Helicopters cannot hit each other: there the other side brings rocket troopers, for less money, or no helicopter ever wins. */
 export function slotFight(seed: number, slot: SlotName, nations: readonly [PlayableCountryId, PlayableCountryId], nativeArms: boolean): number {
   const [a, b] = [slotUnit(nations[0], slot, nativeArms), slotUnit(nations[1], slot === 'attack_helicopter' ? 'rocket_trooper' : slot, nativeArms && slot !== 'attack_helicopter')];
-  const [m, n] = equalMoney(a.cost, slot === 'attack_helicopter' ? b.cost * TROOPER_WORTH[(seed >> 1) % TROOPER_WORTH.length] : b.cost);
+  return moneyFight(seed, nations, [a, b], slot === 'attack_helicopter' ? b.cost * TROOPER_WORTH[(seed >> 1) % TROOPER_WORTH.length] : b.cost, nativeArms);
+}
+
+/** Equal money of `a` and `b`, of these nations: 1 when the first wins, 0 when the second does, a half when neither. `price`: what one b counts for. */
+function moneyFight(seed: number, nations: readonly [PlayableCountryId, PlayableCountryId], [a, b]: readonly [ResolvedUnit, ResolvedUnit], price: number, nativeArms: boolean): number {
+  const [m, n] = equalMoney(a.cost, price);
   // Odd seeds change places.
   const swap = seed % 2 === 1;
   const two = <T>(x: T, y: T): readonly [T, T] => (swap ? [y, x] : [x, y]);
@@ -253,6 +259,12 @@ export function slotFight(seed: number, slot: SlotName, nations: readonly [Playa
   }
   const [mine, theirs] = swap ? [worth(1), worth(0)] : [worth(0), worth(1)];
   return mine === theirs ? 0.5 : mine > theirs ? 1 : 0;
+}
+
+/** The same with two slots: `slot` of the first nation against `against` of the second. */
+export function versus(seed: number, slot: SlotName, against: SlotName, nations: readonly [PlayableCountryId, PlayableCountryId], nativeArms: boolean): number {
+  const [a, b] = [slotUnit(nations[0], slot, nativeArms), slotUnit(nations[1], against, nativeArms)];
+  return moneyFight(seed, nations, [a, b], b.cost, nativeArms);
 }
 
 /** auto: on the army's orders. careless: straight at the nearest enemy. careful: see `Driver`. */
@@ -523,12 +535,12 @@ export function rides(seed: number, mapId: string, level: AIDifficulty, play: Pl
 // Report
 // ---------------------------------------------------------------------------
 
-type Job = { kind: 'fight'; seed: number; size: number; focus: boolean } | { kind: 'driver'; seed: number; play: Play } | { kind: 'match'; seed: number; mapId: string; level: AIDifficulty } | { kind: 'rides'; seed: number; mapId: string; level: AIDifficulty; play: Play } | { kind: 'slot'; seed: number; slot: SlotName; nations: readonly [PlayableCountryId, PlayableCountryId] };
+type Job = { kind: 'fight'; seed: number; size: number; focus: boolean } | { kind: 'driver'; seed: number; play: Play } | { kind: 'match'; seed: number; mapId: string; level: AIDifficulty } | { kind: 'rides'; seed: number; mapId: string; level: AIDifficulty; play: Play } | { kind: 'slot'; seed: number; slot: SlotName; nations: readonly [PlayableCountryId, PlayableCountryId]; against?: SlotName };
 type Done = Job & { result: number | FightResult | DriveResult | MatchResult | DriveResult[] };
 
 /** `--with=nativeArms` */
 const NATIVE = process.argv.includes('--with=nativeArms');
-const run = (j: Job, big: boolean) => (j.kind === 'slot' ? slotFight(j.seed, j.slot, j.nations, NATIVE) : j.kind === 'fight' ? fight(j.seed, j.size, big, j.focus) : j.kind === 'driver' ? driven(j.seed, j.play, big) : j.kind === 'rides' ? rides(j.seed, j.mapId, j.level, j.play, big) : match(j.seed, j.mapId, j.level, big));
+const run = (j: Job, big: boolean) => (j.kind === 'slot' ? (j.against ? versus(j.seed, j.slot, j.against, j.nations, NATIVE) : slotFight(j.seed, j.slot, j.nations, NATIVE)) : j.kind === 'fight' ? fight(j.seed, j.size, big, j.focus) : j.kind === 'driver' ? driven(j.seed, j.play, big) : j.kind === 'rides' ? rides(j.seed, j.mapId, j.level, j.play, big) : match(j.seed, j.mapId, j.level, big));
 const flag = (name: string, fallback: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1] ?? fallback;
 export const middle = (v: readonly number[], q = 0.5) => [...v].sort((a, b) => a - b)[Math.min(v.length - 1, Math.floor(v.length * q))] ?? 0;
 const mean = (v: readonly number[]) => v.reduce((a, b) => a + b, 0) / Math.max(1, v.length);
@@ -573,6 +585,20 @@ async function slots(fights: number): Promise<void> {
   }
 }
 
+/** A row a nation: how many percent of its fights one slot wins against another slot of each other nation. */
+async function pairs(fights: number): Promise<void> {
+  const [slot, against] = [flag('slot', ''), flag('against', '')] as SlotName[];
+  if (!SLOT_IDS.includes(slot) || !SLOT_IDS.includes(against)) throw new Error(`--slot and --against: each one of ${SLOT_IDS.join(', ')}`);
+  const jobs: Job[] = [];
+  for (const a of PLAYABLE_COUNTRY_IDS) for (const b of PLAYABLE_COUNTRY_IDS) if (a !== b) for (let seed = 2; seed < fights + 2; seed++) jobs.push({ kind: 'slot', seed, slot, against, nations: [a, b] });
+  const done = (await all(jobs)) as (Extract<Job, { kind: 'slot' }> & { result: number })[];
+  console.log(`Percent of fights ${slot} wins against ${against} for equal money, ${fights} a pair${NATIVE ? ', with nativeArms' : ''}`);
+  for (const a of PLAYABLE_COUNTRY_IDS) {
+    const mine = done.filter((d) => d.nations[0] === a);
+    console.log(`${a.padEnd(16)}${String(Math.round(100 * mean(mine.map((d) => d.result)))).padStart(4)}   ${PLAYABLE_COUNTRY_IDS.filter((b) => b !== a).map((b) => `${b.slice(0, 7)} ${Math.round(100 * mean(mine.filter((d) => d.nations[1] === b).map((d) => d.result)))}`).join(', ')}`);
+  }
+}
+
 async function main(): Promise<void> {
   const t0 = performance.now();
   const big = !process.argv.includes('--before');
@@ -580,6 +606,7 @@ async function main(): Promise<void> {
   const only = flag('only', '');
   const jobs: Job[] = [];
   if (only === 'slots') return slots(seeds.length * 2);
+  if (only === 'versus') return pairs(seeds.length * 2);
   if (!only || only === 'matches') for (const level of ['easy', 'medium', 'normal'] as const) for (const mapId of ['random', 'usa', 'deu']) jobs.push({ kind: 'match', seed: 1, mapId, level });
   if (!only || only === 'rides')
     for (const play of ['careful', 'auto', 'careless'] as const) for (const level of ['easy', 'medium'] as const) for (const mapId of ['random', 'usa', 'deu']) for (const seed of seeds) jobs.push({ kind: 'rides', seed, mapId, level, play });

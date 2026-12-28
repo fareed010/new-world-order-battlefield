@@ -6,7 +6,7 @@ import { settle, sources } from '@/app/audio/__checks__/fakeContext';
 import { getAudio } from '@/app/audio/engine';
 import { updateBus } from '@/app/audio/settings';
 import { COUNTRY_IDS, OLD_MATCH_RULES, getCountryTechTree } from '@/config/countries';
-import { Simulation, Visibility } from '@/engine';
+import { Simulation, Visibility, type Entity } from '@/engine';
 import type { MatchConfig } from '@/shared/types';
 import { MatchAudio } from '../matchAudio';
 
@@ -104,6 +104,31 @@ async function main() {
     const first = heard.find((id) => id.startsWith('weapon_') && id !== 'weapon_rifle');
     check(first === sound, `a BMP-3 fires at a ${target} with ${hp} health left and sounds like ${first}`);
     check(hp > 1 || !sim.getEntity(victim.id), `setup: the ${target} outlived the shot`);
+    audio.dispose();
+  }
+
+  // A rocket that active protection stops costs no health: the owner's alarm sounds all the same, and whoever fired it is told what to do.
+  for (const mine of ['heavy_tank', 'rocket_trooper'] as const) {
+    const sim = new Simulation({ ...config, nativeArms: true, players: config.players.map((p) => ({ ...p, countryId: 'usa' })) });
+    const audio = new MatchAudio(sim, 'n-a', 'n-a', () => ({ x: 0, y: 0, viewW: 1, viewH: 1 }));
+    const make = sim as unknown as { spawnUnitNear(p: unknown, def: unknown, near: unknown): Entity };
+    const [me, foe] = ['n-a', 'n-c'].map((id) => sim.findPlayer(id)!);
+    const yard = sim.state.entities.find((e) => e.ownerId === 'n-a' && e.kind === 'structure')!;
+    for (const e of sim.state.entities) if (e.kind === 'unit') e.hp = 0;
+    sim.step([]);
+    audio.update();
+    const own = make.spawnUnitNear(me, me.techTree.units[mine], yard);
+    const other = make.spawnUnitNear(foe, foe.techTree.units[mine === 'heavy_tank' ? 'rocket_trooper' : 'heavy_tank'], yard);
+    const [tank, trooper] = mine === 'heavy_tank' ? [own, other] : [other, own];
+    tank.cooldown = 10_000;
+    for (let i = 0; i < 60 && trooper.lastFireTick < 0; i++) {
+      sim.step([]);
+      audio.update();
+    }
+    const told = audio.alerts.map((a) => a.text);
+    check(trooper.lastShotStopped === true && tank.hp === tank.maxHp, `setup: the rocket was not stopped (${tank.hp} of ${tank.maxHp})`);
+    const want = mine === 'heavy_tank' ? 'Units under attack' : 'M1A2 Abrams stops rockets: use guns, or fire again';
+    check(told.includes(want), `a stopped rocket, seen from the ${mine}: ${JSON.stringify(told)}`);
     audio.dispose();
   }
 

@@ -489,12 +489,20 @@ export function drawHits(inp: GunHudInput): void {
       // Beside the crosshair, not on it, and each over the one before.
       const beside = Math.max(w / 2 + 62, spot.x + 26);
       const x = map && beside < map.x1 ? Math.min(beside, map.x0 - NUMBER_W) : beside;
-      const noted = !!n.side || n.weak;
+      const noted = !!n.side || n.weak || n.stopped !== undefined;
       const y = Math.min(top - (noted ? 50 : 32), Math.max(end + NUMBER_RISE, Math.min(spot.y, h / 2)) - rise, numbersFrom(h, noted));
       if (y < end) break;
       told.push(n.targetId);
       top = y;
       ctx.globalAlpha = Math.min(1, (1 - t) * 2.4);
+      if (n.stopped !== undefined) {
+        // Wider than a number: beside the round map it stands left of the target's bar.
+        const [at, side] = map ? ([w / 2 - 88, 'right'] as const) : ([x, 'left'] as const);
+        text(ctx, 'STOPPED', at, y, WARN, Math.round(26 * pop), side);
+        text(ctx, n.stopped > 0 ? `${n.stopped} MORE, OR USE GUNS` : 'NEXT ONE HITS', at, y + NOTE_DROP, n.stopped > 0 ? INK : READY, 16, side);
+        ctx.globalAlpha = 1;
+        continue;
+      }
       figure(ctx, `${n.total}`, x, y, n.kill ? HOSTILE : n.side === 'rear' ? WARN : n.weak ? DIM : INK, Math.round((n.side === 'rear' || n.kill ? 32 : n.weak ? 20 : 26) * pop));
       const note = n.side === 'rear' ? 'REAR HIT' : n.side === 'flank' ? 'FLANK' : n.weak ? 'ARMOUR HELD' : '';
       if (note) text(ctx, note, x, y + NOTE_DROP, n.side === 'rear' ? WARN : INK, 16, 'left');

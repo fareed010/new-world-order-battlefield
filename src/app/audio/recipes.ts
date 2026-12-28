@@ -340,6 +340,19 @@ export const RECIPES = {
       }), 0.8);
     },
   },
+  /** Active protection: the charge on the turret, and at once the rocket it meets. */
+  stopped: {
+    rate: 32000,
+    make: (r) => {
+      const noise = noiseOf(351);
+      const body = biquad('low', r, 420);
+      const air = biquad('band', r, 2600, 0.8);
+      return finish(once(r, 0.9, (t) => {
+        const n = noise();
+        return n * strike(t, 0, 0.0022) * 1.8 + n * strike(t, 0.055, 0.005) * 1.5 + body(n) * strike(t, 0.055, 0.09) * 4 + air(n) * strike(t, 0.06, 0.12) * 0.7 + clang(t, 0.056, 1480, 0.16) * 0.35 + clang(t, 0.06, 2310, 0.1) * 0.2;
+      }), 0.9, 1.6);
+    },
+  },
   /** A shell coming down. */
   whistle: {
     rate: 32000,

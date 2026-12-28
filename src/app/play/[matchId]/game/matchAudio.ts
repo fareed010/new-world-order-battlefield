@@ -21,6 +21,7 @@ import {
   type Entity,
   type PlayerState,
   type Simulation,
+  wasStopped,
 } from '@/engine';
 import type { CountryId, PlayerId } from '@/shared/types';
 import { seatRoles, unitDutyOf } from './roleGate';
@@ -133,6 +134,7 @@ export type AlertKind =
   | 'enemy_sighted'
   | 'major_attack'
   | 'units_attack'
+  | 'rocket_stopped'
   | 'harvester_attack'
   | 'low_power'
   | 'enemy_superweapon'
@@ -188,6 +190,7 @@ const ALERT_TEXT: Record<AlertKind, { text: string; tone: AlertTone; cue: Cue | 
   enemy_sighted: { text: 'Enemy forces approaching', tone: 'danger', cue: { sfx: 'alarm' } },
   major_attack: { text: 'Major attack approaching', tone: 'danger', cue: { sfx: 'alarm', say: 'warning' } },
   units_attack: { text: 'Units under attack', tone: 'warn', cue: { sfx: 'alarm' } },
+  rocket_stopped: { text: 'Rocket stopped: use guns, or fire again', tone: 'info', cue: null },
   harvester_attack: { text: 'Harvester under attack', tone: 'danger', cue: { say: 'harvester_under_attack' } },
   low_power: { text: 'Low power: build a Power Plant', tone: 'warn', cue: { sfx: 'power_down', say: 'low_power' } },
   enemy_superweapon: { text: 'Enemy superweapon detected', tone: 'danger', cue: { say: 'enemy_superweapon_detected' } },
@@ -262,6 +265,9 @@ const UNITS_HIT_QUIET_MS = 10_000;
  * a unit of the player's own chair is hit, and not at all for a blow so many times heavier than the one that last raised it.
  */
 const CRISIS_ALARM = { restMs: 50_000, ownRestMs: 20_000, heavier: 2 } as const;
+
+/** What to do about active protection is said at most once per this window. */
+const STOPPED_REST_MS = 60_000;
 
 /** Base attacked within this window keeps the battle music tense. */
 const INTENSITY_HOLD_MS = 30_000;
@@ -367,6 +373,8 @@ export class MatchAudio {
   private unitHitAtMs = -Infinity;
   /** Own harvesters with no ore to go to: the tick the stall began (-1 once alerted for this stall). */
   private harvesterIdleSince = new Map<number, number>();
+  /** Last 'rocket_stopped'. */
+  private stoppedAtMs = -Infinity;
   private superweaponAtMs = -Infinity;
   /** The last alarm of a World Crisis, and the health the blow that raised it cost. */
   private alarmed = { atMs: -Infinity, weight: 0 };
@@ -674,6 +682,17 @@ export class MatchAudio {
             fx.push(() => this.weapon(e, at));
           }
           this.shotFx(e);
+          const met = e.lastFireTargetId !== null && wasStopped(e, e.lastFireTargetId) ? sim.getEntity(e.lastFireTargetId) : undefined;
+          if (met && me) {
+            // It cost no health, and is an attack all the same.
+            if (met.ownerId === me.id) {
+              ownUnitHit = true;
+              if (dear(met)) unitHitAt = { x: met.x, y: met.y };
+            } else if (mine && tileVisible(met.x, met.y) && nowMs - this.stoppedAtMs >= STOPPED_REST_MS) {
+              this.stoppedAtMs = nowMs;
+              this.alert('rocket_stopped', met.x, met.y, nowMs, `${sim.getUnitDef(met)?.name ?? 'It'} stops rockets: use guns, or fire again`);
+            }
+          }
         }
         // An unload that just ended paid its cargo (Simulation: unloading -> seek, cargo -> 0).
         if (!first && e.cargoCapacity > 0 && (mine || (allied(e.ownerId) && tileVisible(e.x, e.y)))) {

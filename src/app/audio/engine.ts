@@ -102,6 +102,7 @@ const SFX_RULES: Partial<Record<CueId, Partial<SfxRule>>> = {
   stomp: { cap: 3, throttleMs: 60, pitch: 0.06 },
   ricochet: { cap: 2, throttleMs: 160, pitch: 0.22, gain: 0.5 },
   crack: { cap: 3, throttleMs: 60, pitch: 0.15, gain: 0.7 },
+  stopped: { cap: 3, throttleMs: 90, pitch: 0.05, gain: 1.1 },
   whistle: { cap: 2, throttleMs: 200, pitch: 0.05, gain: 0.6 },
   hull: { cap: 2, throttleMs: 120, pitch: 0.16, gain: 0.8 },
   reload: { cap: 1, throttleMs: 300, pitch: 0.03, gain: 0.6 },
@@ -145,6 +146,7 @@ const REACH: Partial<Record<CueId, number>> = {
   stomp: 3.5,
   ricochet: 4,
   crack: 2,
+  stopped: 20,
   whistle: 5,
   hull: 3,
 };

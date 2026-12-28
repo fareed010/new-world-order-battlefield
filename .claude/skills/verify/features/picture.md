@@ -18,6 +18,7 @@ Earth, terrain, units, buildings, effects and weather, from the globe down to th
 - **From a unit.** `npm run shot -- '/dev3d?view=third&t=120&freeze=1' OUT.png`, and `view=first`.
 - **The globe.** `npm run shot -- '/skirmish?country=usa&mode=ffa' OUT.png --do='click:Start battle' --do=wait:15000 --do=click:Globe --do=wait:5000`.
 - **One part.** Add `module=units`, and `scene=lineup` for its showcase.
+- **Nations' own weapons.** Add `arms=1`: until new matches have `nativeArms`, only this page shows them. A rocket fired at an M1A2 Abrams bursts short of it, and one of the two lamps on its turret goes dark.
 - **Weak machines.** Add `quality=low`, and `motion=reduced`.
 - **Before and after.** The same address with `freeze=1` on both versions; then `npm run test:fight -- --out=DIR` for size, trees, night and snow.
 

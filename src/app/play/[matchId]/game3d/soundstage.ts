@@ -12,7 +12,7 @@ import { footfallOf, type Running } from '@/app/audio/running';
 import { SOUND_SPEED, doppler, echoesOf, hear, type Ear, type Heard } from '@/app/audio/space';
 import { RunningVoice, WorldLoop, loopSounds, recordingsReady } from '@/app/audio/worldLoop';
 import { drivenWeapon } from '@/config/driving';
-import { SUBTILES_PER_TILE, type Entity } from '@/engine';
+import { SUBTILES_PER_TILE, wasStopped, type Entity } from '@/engine';
 import { TICK_RATE_HZ, type EntityId } from '@/shared/types';
 import type { Frame, ModuleTypes, ShotFx, UnitPose } from './contract';
 import { CrisisSound } from './crisisSound';
@@ -398,6 +398,10 @@ export class Soundstage {
     const reach = Math.hypot(bx - ax, bz - az);
     const flight = flightS(s.warhead, reach);
     const def = target?.kind === 'unit' ? frame.sim.getUnitDef(target) : undefined;
+    if (wasStopped(frame.sim.getEntity(s.shooterId), s.targetId)) {
+      audio.playInWorld('stopped', bx, bz, up + 0.3, { delayS: flight });
+      return;
+    }
     const hard = !target || target.kind === 'structure' || (def !== undefined && def.category !== 'infantry');
     if (s.warhead === 'small_arms') {
       if (hard && Math.random() < RICOCHET_CHANCE) audio.playInWorld('ricochet', bx, bz, up, { delayS: flight + Math.random() * 0.15 });

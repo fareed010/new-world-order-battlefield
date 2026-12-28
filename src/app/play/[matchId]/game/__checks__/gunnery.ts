@@ -6,6 +6,8 @@
 
 import { SUBTILES_PER_TILE as S, Terrain, Simulation, type Entity } from '@/engine';
 import type { WarheadId } from '@/config/units';
+import { NEW_MATCH_RULES, getCountryTechTree } from '@/config/countries';
+import { Field } from '@/engine/__checks__/directControl';
 import type { GameCommand } from '@/shared/types';
 import { closeness, passing } from '../../game3d/shotPath';
 import { PadReader, stickOf, type PadLike } from '../gamepad';
@@ -167,6 +169,31 @@ check(close('he_shell', 5, 1) > 0.2 && close('he_shell', 2, 0) === 0, 'a shell i
   const told = guns.kills.length;
   for (let i = 0; i < 30 && man.hp > 0; i++) tick({ type: 'DRIVE', unitId: me.id, heading: 0, throttle: 1 });
   check(man.hp <= 0 && guns.kills.length === told + 1 && guns.hits.at(-1)?.kill, `a soldier run over is not told as a kill (${man.hp} hp, ${guns.kills.length - told} told)`);
+}
+
+// Active protection, from both ends: a stopped rocket is told as stopped with what is left, and is no hit; the crew of the tank hears of it too.
+{
+  const f = new Field(undefined, { bigFights: true, nativeArms: true });
+  f.a.techTree = f.b.techTree = getCountryTechTree('usa', null, { ...NEW_MATCH_RULES, nativeArms: true });
+  const [trooper, tank] = [f.unit(f.a, 'rocket_trooper', 40, 40), f.unit(f.b, 'heavy_tank', 43, 40)];
+  trooper.holdPosition = tank.holdPosition = true;
+  const notes = [new Gunnery({ sim: f.sim, nationId: 'n-0', sees: () => true }, trooper), new Gunnery({ sim: f.sim, nationId: 'n-1', sees: () => true }, tank)] as const;
+  let at = 5000;
+  const told: string[] = [];
+  for (let shot = 0; shot < 3; shot++) {
+    Object.assign(trooper, { cooldown: 0, hp: trooper.maxHp });
+    tank.cooldown = 10_000;
+    const count = notes[0].hits.length;
+    for (let i = 0; i < 40 && notes[0].hits.length === count; i++) {
+      f.step(['n-0', { type: 'ATTACK', unitIds: [trooper.id], targetId: tank.id }]);
+      at += 50;
+      notes[0].afterStep(trooper, at);
+      notes[1].afterStep(tank, at);
+    }
+    const n = notes[0].hits.at(-1);
+    told.push(n?.stopped === undefined ? `hit ${n && n.amount > 0}` : `stopped, ${n.stopped} left, marker ${notes[0].landed(n.atMs).hit !== null}, crew ${notes[1].savedMs === n.atMs}`);
+  }
+  check(told.join('; ') === 'stopped, 1 left, marker false, crew true; stopped, 0 left, marker false, crew true; hit true', `three rockets at a tank with active protection: ${told.join('; ')}`);
 }
 
 for (const id of Object.keys(sim.getPlayer('n-0').techTree.units)) {

@@ -64,7 +64,7 @@ import {
   type ResolvedStructure,
   type ResolvedUnit,
 } from '@/config/countries';
-import { BASE_UNITS, SUBTILES_PER_TILE, vsPct, type DamageClass } from '@/config/units';
+import { BASE_UNITS, SUBTILES_PER_TILE, incomingOf, vsPct, type DamageClass, type Incoming } from '@/config/units';
 import { farthestAimed, farthestReach, plainReach, reachTo } from '@/config/reach';
 import { BASE_STRUCTURES, MAP_TECH_BUILDINGS, type StructureDefinition } from '@/config/structures';
 import { COMMAND_TYPES, DIPLOMACY_MODES, RELAY_COMMAND_TYPES, RELAY_SEAT_ID, STATE_HASH_INTERVAL_TICKS } from '@/shared/types';
@@ -174,6 +174,7 @@ import { enrichHomeOre, generateMap, loadMapDefinition } from './map';
 import { assignSpawns, getMapDefinition, isMapId, RANDOM_MAP_ID, startsOf } from '@/config/maps';
 import { HASH_SEED, clampInt, finalizeHash, hashInt, hashString, isqrt } from './math';
 import { Nearby } from './nearby';
+import { meetHit } from './protection';
 import { Pathfinder, computeComponents } from './pathfinding';
 import { AIM_ONE, activeAbility, mendsAlone, sideHit, aimMiss, coverBetween, coverOf, drivePose, driveSpeed, facingOfHeading, fliesOver, handWeapon, hullsInWay, keepOff, turnHeading, headingCos, headingOf, headingSin, rangedPct, stepDrive, TRIG_ONE, type Cover, type DriveAim } from './drive';
 import { Mulberry32 } from './prng';
@@ -1924,6 +1925,7 @@ export class Simulation {
         if (d.sinceTick !== undefined) h = hashInt(hashInt(h, 0x5349), d.sinceTick); // SIM_VERSION 95
         if (d.ranged !== undefined) h = hashInt(hashInt(hashInt(h, 0x524e), d.ranged), d.road ? 1 : 0); // SIM_VERSION 96
       }
+      if (e.guard) h = hashInt(hashInt(hashInt(h, 0x4744), e.guard.left), e.guard.fullAt); // only once hit
       if (e.rangedBefore !== undefined) h = hashInt(hashInt(h, 0x5242), e.rangedBefore); // SIM_VERSION 96
       // SIM_VERSION 102; only in a theatre.
       if (e.load && e.loadAt) {
@@ -5088,8 +5090,9 @@ export class Simulation {
     const direct = applyPct(this.warheadDamage(dmg, w, t), this.getUnitDef(e)?.hunts?.[t.typeId] ?? 100);
     const duel = !e.drive && t.drive && e.category === 'infantry' && t.category === 'infantry';
     const side = e.drive || (this.big && !arcs(w)) ? this.facingDamagePct(e, t, w) : 100;
-    this.damage(t, e.drive ? applyPct(applyPct(direct, this.handPct(e, w, t)), side) : duel ? applyPct(direct, DRIVEN_BONUS.duelTakenPct) : applyPct(direct, side), e);
-    if (w.splashTiles <= 0) return;
+    const stopped = this.damage(t, e.drive ? applyPct(applyPct(direct, this.handPct(e, w, t)), side) : duel ? applyPct(direct, DRIVEN_BONUS.duelTakenPct) : applyPct(direct, side), e, e.ownerId, false, incomingOf(w, this.classOf(t)));
+    if (stopped) e.lastShotStopped = true;
+    if (stopped || w.splashTiles <= 0) return;
     const c = this.centerOf(t);
     const layer = t.layer;
     for (const o of this.st.entities) {
@@ -5196,6 +5199,7 @@ export class Simulation {
     if (this.theatre && this.getUnitDef(e)?.stealth) e.exposedUntil = this.st.tick + EXPOSED_TICKS;
     e.lastFireTargetId = targetId;
     e.lastFireAim = aim;
+    if (e.lastShotStopped) e.lastShotStopped = false;
     return dmg;
   }
 
@@ -5220,10 +5224,13 @@ export class Simulation {
     this.zones.push({ kind: 'reveal', ownerId: t.ownerId, x, y, radiusTiles: 1, damagePerTick: 0, untilTick: until, powerId: MUZZLE_REVEAL_ID });
   }
 
+  private classOf(t: Entity): DamageClass {
+    return t.kind === 'structure' ? (this.getStructureDef(t)?.armorClass ?? 'structure') : (this.getUnitDef(t)?.armorClass ?? 'none');
+  }
+
   /** A shot's damage against t scaled for t's class (config vsPct; integer percent). */
   private warheadDamage(dmg: number, w: Pick<Weapon, 'warhead' | 'vs'>, t: Entity): number {
-    const cls: DamageClass = t.kind === 'structure' ? (this.getStructureDef(t)?.armorClass ?? 'structure') : (this.getUnitDef(t)?.armorClass ?? 'none');
-    const hit = applyPct(dmg, vsPct(w, cls));
+    const hit = applyPct(dmg, vsPct(w, this.classOf(t)));
     // SIM_VERSION 79: a driver behind smoke, or whose flares draw the rockets off.
     const guard = activeAbility(t, this.st.tick);
     return guard && (!guard.against || guard.against.includes(w.warhead)) ? applyPct(hit, guard.damageTakenPct) : hit;
@@ -5231,16 +5238,18 @@ export class Simulation {
 
   /**
    * Apply armor-reduced damage; `source` (a firing unit) is credited with the kill if this one finishes t.
-   * `ignoreArmor` (superweapons, SIM_VERSION 57) applies dmg in full.
+   * `ignoreArmor` (superweapons, SIM_VERSION 57) applies dmg in full. `incoming`: what was aimed at t itself, where its active
+   * protection can stop that. True = stopped: no damage, but an attack like any other, which is answered and sounds the alarm.
    */
-  private damage(t: Entity, dmg: number, source: Entity | null = null, byPlayer: PlayerId | null = source?.ownerId ?? null, ignoreArmor = false): void {
-    if (dmg <= 0 || this.isTechStructure(t)) return; // tech buildings can only change hands, never fall
+  private damage(t: Entity, dmg: number, source: Entity | null = null, byPlayer: PlayerId | null = source?.ownerId ?? null, ignoreArmor = false, incoming: Incoming | null = null): boolean {
+    if (dmg <= 0 || this.isTechStructure(t)) return false; // tech buildings can only change hands, never fall
     // Defence in depth: another nation's damage never lands on a non-hostile (allied) target.
-    if (byPlayer !== null && byPlayer !== t.ownerId && !this.isHostile(byPlayer, t.ownerId)) return;
+    if (byPlayer !== null && byPlayer !== t.ownerId && !this.isHostile(byPlayer, t.ownerId)) return false;
     const wasAlive = t.hp > 0;
     const force = this.final && source && t.kind === 'structure' ? applyPct(dmg, siegePct(this.st.tick)) : dmg;
     const through = ignoreArmor ? force : applyPct(force, 100 - t.armor);
-    t.hp -= Math.max(1, t.drive ? applyPct(applyPct(through, DRIVEN_BONUS.damageTakenPct), source?.kind === 'unit' && !source.drive ? rangedPct(t.drive) : 100) : through);
+    const stopped = t.kind === 'unit' && meetHit(t, this.getUnitDef(t)?.guards, incoming, this.st.tick);
+    if (!stopped) t.hp -= Math.max(1, t.drive ? applyPct(applyPct(through, DRIVEN_BONUS.damageTakenPct), source?.kind === 'unit' && !source.drive ? rangedPct(t.drive) : 100) : through);
     t.lastHitTick = this.st.tick;
     if (wasAlive && t.hp > 0) {
       // Still standing: an idle unit (and its idle neighbours) answers a hostile unit's fire.
@@ -5269,9 +5278,9 @@ export class Simulation {
           if (dx * dx + dy * dy <= rr * rr) this.retaliate(o, source);
         }
       }
-      return;
+      return stopped;
     }
-    if (!wasAlive) return;
+    if (!wasAlive) return stopped;
     // Destroyed this hit: match stats for both sides, veterancy for the firing unit.
     const owner = this.playersById.get(t.ownerId);
     if (owner) {
@@ -5298,6 +5307,7 @@ export class Simulation {
         if (source && source.kind === 'unit' && source.hp > 0 && source.ownerId !== p.ownerId) this.creditKill(source);
       }
     }
+    return false;
   }
 
   /**

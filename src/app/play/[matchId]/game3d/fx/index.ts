@@ -4,7 +4,7 @@
  */
 
 import { Vector3, type Object3D } from 'three';
-import { MUZZLE_REVEAL_ID, SUBTILES_PER_TILE, type Entity, type PowerZone } from '@/engine';
+import { wasStopped, MUZZLE_REVEAL_ID, SUBTILES_PER_TILE, type Entity, type PowerZone } from '@/engine';
 import { COUNTRIES } from '@/config/countries';
 import { SUPPORT_POWERS } from '@/config/supportPowers';
 import type { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
@@ -25,6 +25,7 @@ import { BORDER, TARGET, WAVE } from './marks';
 import { Movers, burn } from './movers';
 import { PUFF, PUFFS_URL, SPARK } from './particles';
 import { Field, playPower, type FieldStyle } from './powers';
+import { ProtectionFx, STOPPED_AT } from './protection';
 import { Prizes } from './prizes';
 import { between, rand, spread } from './random';
 import { lookOf, type RoundLook } from './rounds';
@@ -58,6 +59,7 @@ class BattleFx implements Module3D {
   readonly atmosphere: Atmosphere;
   private readonly movers: Movers;
   private readonly abilities: AbilityFx;
+  private readonly protection: ProtectionFx;
   private readonly prizes: Prizes;
   private readonly flights: Flights;
   private readonly sea: SeaLanes;
@@ -86,6 +88,7 @@ class BattleFx implements Module3D {
     this.stage = new Stage(ctx);
     this.movers = new Movers(this.stage);
     this.abilities = new AbilityFx(this.stage, ctx);
+    this.protection = new ProtectionFx(this.stage, ctx);
     this.prizes = new Prizes(this.stage);
     this.flights = new Flights(this.stage, ctx);
     this.sea = new SeaLanes(this.stage, ctx);
@@ -97,7 +100,7 @@ class BattleFx implements Module3D {
     this.stage.ignite = (x, y, z, size, seconds) => this.ignite(x, y, z, size, seconds);
     this.ready = this.stage.particles.ready;
     this.object = this.stage.object;
-    this.object.add(this.prizes.object, this.frontiers.mesh, this.sea.object, this.hides.object, this.flights.object);
+    this.object.add(this.protection.object, this.prizes.object, this.frontiers.mesh, this.sea.object, this.hides.object, this.flights.object);
   }
 
   update(frame: Frame): void {
@@ -108,6 +111,7 @@ class BattleFx implements Module3D {
     this.focus.z = frame.view.focusZ;
     this.movers.update(frame);
     this.abilities.update(frame);
+    this.protection.update(frame);
     this.prizes.update(frame);
     this.frontiers.update(frame);
     this.sea.update(frame);
@@ -234,7 +238,19 @@ class BattleFx implements Module3D {
     this.ownShot = def?.weapon ? firedAt(def, def.weapon, s.at ?? null).shot : null;
     this.gun(s);
     this.mark(frame, s);
+    this.met = wasStopped(shooter, s.targetId) ? (frame.sim.getEntity(s.targetId) ?? null) : null;
+    if (this.met) this.fallShort();
     this.fire(s.warhead, s.damage, (sight & 1) !== 0, (sight & 2) !== 0);
+  }
+
+  /** What this shot was aimed at, if its active protection stops the shot. */
+  private met: Entity | null = null;
+  /** `to`, moved to where the rocket is met. */
+  private fallShort(): void {
+    const { from, to } = this;
+    const far = from.distanceTo(to);
+    to.lerp(from, Math.min(0.6, STOPPED_AT / Math.max(far, 0.1)));
+    to.y += 0.12;
   }
 
   /** One shot between `from` and `to`. */
@@ -291,7 +307,8 @@ class BattleFx implements Module3D {
           muzzle(st, ax, ay, az, ux, uy, uz, 0.3 * look.size, false);
           this.backblast(ax, ay, az, ux, uy, uz, look.size, 6);
         }
-        const hit = () => burst(st, bx, by, bz, dx, dy, dz, burstSize(damage) * 1.1, surface, { debris: 4 * debris, scorch: 14, smoke: 0.45, fireball: false, air: by - st.ground(bx, bz) > 0.8 });
+        const { met } = this;
+        const hit = () => met ? this.protection.stop(met, bx, by, bz, dx, dz) : burst(st, bx, by, bz, dx, dy, dz, burstSize(damage) * 1.1, surface, { debris: 4 * debris, scorch: 14, smoke: 0.45, fireball: false, air: by - st.ground(bx, bz) > 0.8 });
         if (flies) {
           const b = st.bodies.launch('missile', st.now, life, look.size, ax, ay, az, bx, by, bz);
           const on = leadOf(reach);
@@ -585,6 +602,7 @@ class BattleFx implements Module3D {
   dispose(): void {
     this.movers.clear();
     this.fires.length = this.shows.length = 0;
+    this.protection.dispose();
     this.prizes.dispose();
     this.flights.dispose();
     this.sea.dispose();

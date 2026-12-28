@@ -46,6 +46,9 @@ export const WARHEAD_VS: Readonly<Record<WarheadId, Readonly<Record<DamageClass,
 /** Percent of its damage that a weapon does to this class, before armour. */
 export const vsPct = (w: Pick<WeaponDefinition, 'warhead' | 'vs'>, cls: DamageClass): number => w.vs?.[cls] ?? WARHEAD_VS[w.warhead][cls];
 
+/** What a shot of this weapon at this class is to active protection; null = bullets and shells, which nothing stops. */
+export const incomingOf = (w: Pick<WeaponDefinition, 'warhead' | 'missileAt'>, cls: DamageClass): Incoming | null => (w.warhead === 'ap_rocket' || w.missileAt?.includes(cls) ? 'rocket' : null);
+
 /** Player-facing matchup line per warhead (HUD tooltips). */
 export const WARHEAD_MATCHUP: Readonly<Record<WarheadId, string>> = {
   small_arms: 'Strong vs infantry, weak vs vehicles',
@@ -54,6 +57,16 @@ export const WARHEAD_MATCHUP: Readonly<Record<WarheadId, string>> = {
   he_shell: 'Strong vs structures and infantry, weak vs heavy armor',
 };
 
+/** What active protection can stop: a rocket or missile, or a drone. */
+export type Incoming = 'rocket' | 'drone';
+export interface Protection {
+  against: readonly Incoming[];
+  /** So many of them, one each. */
+  charges: number;
+  /** All of them are back after so many ticks without a hit. */
+  refillTicks: number;
+}
+
 export interface WeaponDefinition {
   /** Damage per shot (integer), before the warhead's percent for the target's class. */
   damage: number;
@@ -61,6 +74,8 @@ export interface WeaponDefinition {
   warhead: WarheadId;
   /** Percent by the target's class instead of its warhead's, for the classes named here. Read through vsPct. */
   vs?: Readonly<Partial<Record<DamageClass, number>>>;
+  /** It fires a missile at targets of these classes, whatever its warhead: active protection stops that. Read through incomingOf. */
+  missileAt?: readonly DamageClass[];
   /** It comes down on the roof: the same damage whatever side of a vehicle it meets. */
   topAttack?: true;
   /** Range in whole tiles. Read through reachTo and its neighbours (./reach). */
@@ -97,6 +112,8 @@ export interface UnitDefinition {
   sightTiles: number;
   /** null = unarmed (engineers, harvesters, MCV). */
   weapon: WeaponDefinition | null;
+  /** Active protection: what is aimed at it and stopped (src/engine/protection.ts). */
+  guards?: Protection;
   /** Can capture neutral tech buildings (consumed on capture). */
   canCapture?: boolean;
   /** 'naval' = moves on open water and rivers only (default: ground or air by category). */

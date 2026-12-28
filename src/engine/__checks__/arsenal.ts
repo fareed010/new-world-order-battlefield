@@ -103,6 +103,7 @@ const CLAIMS: readonly { says: RegExp; most?: (u: ResolvedUnit) => number; is?: 
   { says: /\bbreaks buildings\b/gi, is: (u) => hits(u, 'structure') >= 100 },
   { says: /\bwide splash\b/gi, is: (u) => u.weapon!.splashTiles >= 2 },
   { says: /\b(?:top attack|roof)\b/gi, is: (u) => u.weapon!.topAttack === true },
+  { says: /\bstops two rockets\b/gi, is: (u) => u.guards?.charges === 2 && u.guards.against.includes('rocket') },
   { says: /\baircraft\b/gi, is: (u) => u.weapon!.targets.includes('air') },
 ];
 /** Any other comparison with the rest of the world. */

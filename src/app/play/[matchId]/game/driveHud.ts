@@ -1,6 +1,7 @@
 /** The picture over the third- and first-person views: crosshair, sight, target, hull, reload and compass. */
 
-import { MCV_UNIT_ID, mendsIn, type Entity, type Simulation } from '@/engine';
+import type { Protection } from '@/config/units';
+import { MCV_UNIT_ID, chargesLeft, mendsIn, refillLeft, type Entity, type Simulation } from '@/engine';
 import { FINAL_RULES } from '@/config/finalRules';
 import { TICK_RATE_HZ, type EntityId, type PlayerId } from '@/shared/types';
 import { hpCondition } from './colors';
@@ -187,9 +188,29 @@ function drawTarget({ ctx, w, h, sim, pilot, colorOf }: DriveHudInput): void {
   ctx.fillStyle = SHADOW;
   ctx.fillRect(x - 11, y + 11, width + 15, 11);
   meter(ctx, x, y + 13, width, 7, e.hp / e.maxHp, HOSTILE);
+  const guards = e.kind === 'unit' ? sim.getUnitDef(e)?.guards : undefined;
+  if (guards) lamps(ctx, x + width + 12, y + 16.5, guards, e, sim.tick, 9, HOSTILE);
   // Whose it is.
   ctx.fillStyle = colorOf(e.ownerId);
   ctx.fillRect(x - 9, y + 13, 5, 7);
+}
+
+/** One square for each charge of active protection, filled while it is there; the empty ones fill as they come back. Returns the width. */
+function lamps(ctx: CanvasRenderingContext2D, x: number, y: number, guards: Protection, e: Entity, tick: number, size: number, color: string): number {
+  const left = chargesLeft(e, guards, tick);
+  const back = 1 - refillLeft(e, guards, tick) / guards.refillTicks;
+  for (let i = 0; i < guards.charges; i++) {
+    const at = x + i * (size + 5);
+    ctx.fillStyle = SHADOW;
+    ctx.fillRect(at - 3, y - size / 2 - 3, size + 6, size + 6);
+    ctx.fillStyle = i < left ? color : DIM;
+    const tall = i < left ? size : size * back;
+    ctx.fillRect(at, y + size / 2 - tall, size, tall);
+    ctx.strokeStyle = i < left ? color : DIM;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(at, y - size / 2, size, size);
+  }
+  return guards.charges * (size + 5) - 5;
 }
 
 const PLACE_PX = 17;
@@ -309,7 +330,11 @@ const HULL_COLOR = { healthy: READY, damaged: WARN, critical: HOSTILE } as const
 export const hullColor = (share: number) => HULL_COLOR[hpCondition(share)];
 
 /** The hull in large figures, whose it is, and what its next rank takes. */
-function drawVitals({ ctx, h, w, touch }: DriveHudInput, unit: Entity, sim: Simulation, felt: Felt): void {
+/** A charge of active protection beside the hull, and how long the panel says that one was used. */
+const LAMP_PX = 12;
+const SAVED_MS = 2600;
+
+function drawVitals({ ctx, h, w, touch, pilot, nowMs }: DriveHudInput, unit: Entity, sim: Simulation, felt: Felt): void {
   const def = sim.getUnitDef(unit);
   const { x, width } = panelOf(w, h);
   const small = width < 200;
@@ -329,12 +354,19 @@ function drawVitals({ ctx, h, w, touch }: DriveHudInput, unit: Entity, sim: Simu
   const mends = sim.config.bigFights ? mendsIn(unit, sim.tick) : null;
   const repair = mends === null ? null : mends > 0 ? `MENDS IN ${Math.ceil(mends / sim.config.tickRateHz)}` : 'MENDING';
   const ranged = unit.drive?.ranged ?? 0;
-  if (ranged > 0 && (!repair || sim.tick - unit.lastHitTick <= FINAL_RULES.ranging.underFireTicks)) {
+  const guards = def?.guards;
+  const saved = nowMs - pilot.gunnery.savedMs;
+  if (guards && saved >= 0 && saved < SAVED_MS) {
+    const left = chargesLeft(unit, guards, sim.tick);
+    text(ctx, small ? `STOPPED, ${left} LEFT` : left ? `ROCKET STOPPED, ${left} LEFT` : 'STOPPED, NONE LEFT', right - 2, y + (small ? 40 : 35), left ? READY : HOSTILE, small ? 13 : 16, 'right');
+  } else if (ranged > 0 && (!repair || sim.tick - unit.lastHitTick <= FINAL_RULES.ranging.underFireTicks)) {
     text(ctx, `${small ? 'RANGED' : 'THEY RANGE IN'} ${Math.floor((ranged * 100) / FINAL_RULES.ranging.fullTicks)}%`, right - 2, y + (small ? 40 : 35), HOSTILE, small ? 13 : 16, 'right');
   } else if (unit.drive?.road && !repair) text(ctx, def?.category === 'infantry' ? 'FASTER ON ROAD' : 'ROAD SPEED', right - 2, y + (small ? 40 : 35), READY, small ? 13 : 16, 'right');
   else if (repair) text(ctx, repair, right - 2, y + (small ? 40 : 35), mends ? WARN : READY, small ? 14 : 17, 'right');
   else if (!small && def?.weapon) text(ctx, recordText(unit), right - 2, y + 35, unit.kills ? CTA : DIM, 16, 'right', 'fact');
-  meter(ctx, left - 4, y + VITALS_H - 18, width - 36, 10, share, color, felt.hull);
+  const beside = guards ? guards.charges * (LAMP_PX + 5) + 7 : 0;
+  meter(ctx, left - 4, y + VITALS_H - 18, width - 36 - beside, 10, share, color, felt.hull);
+  if (guards) lamps(ctx, left - 4 + width - 36 - beside + 12, y + VITALS_H - 13, guards, unit, sim.tick, LAMP_PX, READY);
 }
 
 /** The unit's ability over its hull: ready, working (time left) or on its way back. */

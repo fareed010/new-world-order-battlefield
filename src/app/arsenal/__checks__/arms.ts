@@ -20,7 +20,7 @@ import { LONG_ROD, lookOf } from '@/app/play/[matchId]/game3d/fx/rounds';
 import { BuildCard } from '@/app/play/[matchId]/hud/BuildDeck';
 import { ARSENALS, hasOwnArms, type NationalArms } from '@/config/arsenal';
 import { COUNTRY_IDS, NEW_MATCH_RULES, buildTechTree, getCountryTechTree, type PlayableCountryId, type ResolvedUnit } from '@/config/countries';
-import type { DamageClass } from '@/config/units';
+import { incomingOf, type DamageClass } from '@/config/units';
 import type { Arms, ArmsTable } from '../arms';
 import { SLOTS } from '../arms';
 import { ARMS, firedAt, iconOf, ownCard, runningOf } from '../index';
@@ -110,8 +110,23 @@ const strays = (table: typeof ARMS, arsenals: Readonly<Partial<Record<string, Na
   );
 /** Weapons of a nation's own that would be drawn as everybody's. */
 const bare = (table: typeof ARMS, nation: string, arms: NationalArms): string[] => Object.keys(arms.units).flatMap((id) => (table[nation]?.[id]?.icon ? [] : [`${nation}, ${id}: has no icon of its own in src/app/arsenal`]));
+/** Armour of the units that have active protection, in all nations. */
+const guarded = [...new Set((Object.keys(ARSENALS) as PlayableCountryId[]).flatMap((nation) => Object.values(getCountryTechTree(nation, null, NATIVE).units).flatMap((u) => (u.guards ? [u.armorClass] : []))))];
+/** Whatever is drawn as a missile at them is one to active protection (incomingOf), and nothing else is. */
+const unlike = (nation: string, unit: ResolvedUnit, w = unit.weapon!): string[] =>
+  guarded.flatMap((cls) => {
+    const seen = firedAt(unit, w, cls).warhead === 'ap_rocket';
+    return seen === (incomingOf(w, cls) === 'rocket') ? [] : [`${nation}, ${unit.id}: at ${cls} it ${seen ? 'is drawn as a missile, which active protection lets through: add missileAt' : 'counts as a missile and is not drawn as one'} (src/config/arsenal, src/app/arsenal)`];
+  });
 const real = (Object.entries(ARSENALS) as [PlayableCountryId, NationalArms][]).filter(([nation]) => hasOwnArms(nation));
 assert.deepEqual([...real.flatMap(([nation, arms]) => [...faults(nation, arms), ...bare(ARMS, nation, arms)]), ...strays(ARMS, ARSENALS)], []);
+
+const missiles = (Object.keys(ARSENALS) as PlayableCountryId[]).flatMap((nation) => Object.values(getCountryTechTree(nation, null, NATIVE).units).filter((u) => u.weapon).flatMap((u) => unlike(nation, u)));
+assert.deepEqual(missiles, []);
+{
+  const bradley = getCountryTechTree('usa', null, NATIVE).units.light_tank;
+  assert.deepEqual(unlike('usa', bradley, { ...bradley.weapon!, missileAt: undefined }).length, 1, 'a missile that active protection lets through goes unnoticed');
+}
 
 // The same on rows that are wrong.
 assert.deepEqual(strays({ russia: { artillery: {}, heavy_tank: {} } }, {}), [
