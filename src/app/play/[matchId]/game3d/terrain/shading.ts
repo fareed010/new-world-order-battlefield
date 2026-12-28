@@ -23,6 +23,7 @@ import {
   type WebGLProgramParametersWithUniforms,
 } from 'three';
 import type { Quality } from '../contract';
+import { smallPictures } from '../line';
 import { OUT_OF_SIGHT } from '../outOfSight';
 import { NODES_PER_TILE, PAD, type Heightfield, type NodeArea } from './heightfield';
 import { clamp01, noise2 } from './noise';
@@ -346,8 +347,8 @@ export function patchMaterial(material: Material, key: string, patch: (shader: W
 type LandSize = 'full' | 'half';
 const DETAIL_SIZE: Readonly<Record<LandSize, number>> = { full: 1024, half: 512 };
 
-/** Phones, and whoever draws at low quality, get the pictures of the land at half their size (scripts/buildLightLand.ts). */
-export const landSize = (quality: Quality): LandSize => (quality === 'low' || window.matchMedia('(pointer: coarse)').matches ? 'half' : 'full');
+/** Phones, slow lines, and whoever draws at low quality, get the pictures of the land at half their size (scripts/buildLightLand.ts). */
+export const landSize = (quality: Quality): LandSize => (quality === 'low' || smallPictures() ? 'half' : 'full');
 
 const landPicture = (name: string, size: LandSize) => `/terrain/${name}${size === 'half' ? '-half' : ''}.webp`;
 export const foliagePicture = (size: LandSize) => landPicture('foliage', size);

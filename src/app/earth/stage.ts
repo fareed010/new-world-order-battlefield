@@ -56,10 +56,8 @@ interface Fall {
   readonly matchId: string;
   readonly layer: HTMLElement;
   readonly caption: HTMLElement;
-  /** The line that says what is happening. */
-  readonly now: HTMLElement;
-  /** Ends what keeps that line true while the battle loads. */
-  quiet?: () => void;
+  /** Ends what keeps its first line true while the battle loads. */
+  readonly quiet: () => void;
   lost: ReturnType<typeof setTimeout>;
   landing: boolean;
 }
@@ -164,12 +162,12 @@ function overBattlefield(mapId: string): (out: EarthSeat) => void {
 const matchIn = (url: string) => decodeURIComponent(/^\/play\/([^/?]+)/.exec(url)?.[1] ?? '');
 
 /** The layer over every page in which the menus' picture goes on while the page changes. */
-function openLayer(url: string): { layer: HTMLElement; caption: HTMLElement } {
+function openLayer(url: string): { layer: HTMLElement; caption: HTMLElement; quiet: () => void } {
   const layer = document.createElement('div');
   layer.className = 'fixed inset-0 z-[70] overflow-hidden';
   const matchId = matchIn(url);
   const brief = briefOf(matchId);
-  loadingShare.reach(matchId, 'pressed');
+  loadingShare.reach(matchId, 'pressed', brief?.mapId);
   // As menu/Deploying.tsx has it.
   const caption = document.createElement('div');
   caption.setAttribute('role', 'status');
@@ -194,17 +192,18 @@ function openLayer(url: string): { layer: HTMLElement; caption: HTMLElement } {
   const off = loadingShare.subscribe(fill);
   document.body.appendChild(layer);
   fill();
-  return { layer, caption };
+  const quiet = tellArrivals((words) => (caption.firstElementChild!.textContent = words));
+  return { layer, caption, quiet };
 }
 
 /** The match at `url` starts: let the Earth fall to its battlefield while the page changes. A skirmish's own map is known here. Returns `url`. */
 export function fallInto(url: string, onlineMap?: string): string {
   const matchId = matchIn(url);
-  loadingShare.reach(matchId, 'pressed');
   const mapId = onlineMap ?? loadSkirmish(matchId)?.config.mapId;
+  loadingShare.reach(matchId, 'pressed', mapId);
   if (!mapId || !view || !ready || !place || fall || reducedMotionNow()) return url;
   const from = place.box.getBoundingClientRect();
-  const { layer, caption } = openLayer(url);
+  const { layer, caption, quiet } = openLayer(url);
   layer.style.background = '#020409';
   layer.dataset.earthFall = mapId;
   const seat = overBattlefield(mapId);
@@ -212,7 +211,7 @@ export function fallInto(url: string, onlineMap?: string): string {
   view.setChosen(ownerOf(mapId));
   view.followSeat(seat, FALL_S);
   layer.appendChild(caption);
-  fall = { matchId, layer, caption, now: caption.querySelector<HTMLElement>('.deploying-now')!, landing: false, lost: setTimeout(endFall, LOST_MS) };
+  fall = { matchId, layer, caption, quiet, landing: false, lost: setTimeout(endFall, LOST_MS) };
   return url;
 }
 
@@ -230,7 +229,7 @@ let ascent: Ascent | null = null;
  */
 export function climbInto(url: string, climb: (layer: HTMLElement) => Promise<void>, onLost: () => void): void {
   const matchId = matchIn(url);
-  const { layer, caption } = openLayer(url);
+  const { layer, caption, quiet } = openLayer(url);
   layer.dataset.climb = matchId;
   const dark = document.createElement('div');
   dark.className = 'absolute inset-0 bg-[#05080c]';
@@ -256,6 +255,7 @@ export function climbInto(url: string, climb: (layer: HTMLElement) => Promise<vo
     },
     end() {
       clearTimeout(lost);
+      quiet();
       layer.remove();
       if (ascent === a) ascent = null;
     },
@@ -275,12 +275,7 @@ export const isFallingInto = (url: string): boolean => isFalling(matchIn(url));
 
 /** The battle's page is there: wait for it as long as it takes to load. */
 export function awaitLanding(matchId: string): void {
-  if (fall?.matchId === matchId) {
-    const { lost, now, quiet } = fall;
-    clearTimeout(lost);
-    quiet?.();
-    fall.quiet = tellArrivals((words) => (now.textContent = words));
-  }
+  if (fall?.matchId === matchId) clearTimeout(fall.lost);
   if (ascent?.matchId === matchId) ascent.arrived();
 }
 
@@ -288,7 +283,7 @@ export function awaitLanding(matchId: string): void {
 export function hangBehind(matchId: string, host: HTMLElement): void {
   const f = fall;
   if (!f || f.matchId !== matchId || f.landing || f.layer.parentElement === host) return;
-  f.quiet?.();
+  f.quiet();
   f.caption.remove();
   host.appendChild(f.layer);
 }
@@ -298,7 +293,7 @@ export function land(matchId: string, seat: ((out: EarthSeat) => void) | null): 
   const f = fall;
   if (!f || f.matchId !== matchId || f.landing) return;
   f.landing = true;
-  f.quiet?.();
+  f.quiet();
   f.layer.style.pointerEvents = 'none';
   const fade = () => {
     f.layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE_MS, easing: 'ease-in-out', fill: 'forwards' }).onfinish = () => fall === f && endFall();
@@ -317,7 +312,7 @@ function endFall(): void {
   const f = fall;
   if (!f) return;
   fall = null;
-  f.quiet?.();
+  f.quiet();
   clearTimeout(f.lost);
   // The page never changed: the Earth goes back to where it was.
   if (place && view && place.host.isConnected) {

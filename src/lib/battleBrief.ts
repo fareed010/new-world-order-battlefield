@@ -14,6 +14,7 @@ import { loadMatchSession } from './relayClient';
 import { loadSkirmish, startingAllies } from './skirmish';
 
 export interface BattleBrief {
+  mapId: string;
   to: string;
   who: string;
   wins: string;
@@ -58,7 +59,7 @@ function crisisOrder(config: MatchConfig, seatId: PlayerId): Pick<BattleBrief, '
 }
 
 export function battleBrief(config: MatchConfig, seatId: PlayerId, { operation, hands }: { /** Of the campaign. */ operation?: string; hands: 'keys' | 'touch' | 'flat' }): BattleBrief {
-  const place = { to: isMapId(config.mapId) ? getMapCatalogEntry(config.mapId).name : 'Battlefield', who: matchup(config, seatId) };
+  const place = { mapId: config.mapId, to: isMapId(config.mapId) ? getMapCatalogEntry(config.mapId).name : 'Battlefield', who: matchup(config, seatId) };
   if (config.theatre) return { ...place, ...crisisOrder(config, seatId) };
   const nation = config.players.find((p) => p.id === nationOfSeat(config, seatId));
   const plan = leadUnitOf(nation?.countryId)?.plan;

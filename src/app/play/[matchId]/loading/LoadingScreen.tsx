@@ -4,19 +4,11 @@ import { useEffect, useRef, useState } from 'react';
 import { Deploying } from '@/app/menu/Deploying';
 import { reducedMotionNow } from '@/app/shell/motion';
 import type { BattleBrief } from '@/lib/battleBrief';
-import { tellArrivals } from './arrivals';
+import { smallPictures } from '../game3d/line';
 
 const FADE_MS = 650;
 /** Sharper than this gains nothing in a picture that moves. */
 const MAX_PIXEL_RATIO = 1.5;
-
-/** Below this many Mbit/s the battlefield needs all of the line. */
-const SLOW_MBIT = 5;
-
-function wantsSmallPictures(): boolean {
-  const { connection } = navigator as Navigator & { connection?: { saveData?: boolean; downlink?: number } };
-  return window.matchMedia('(pointer: coarse)').matches || connection?.saveData === true || (connection?.downlink ?? Infinity) < SLOW_MBIT;
-}
 
 export interface Destination {
   readonly brief: BattleBrief;
@@ -39,11 +31,6 @@ export function LoadingScreen({ active, behind, to, space, doing }: { active: bo
   const { lon, lat, seconds, seed } = to;
   const start = useRef(seconds);
 
-  const [slow, setSlow] = useState<string>();
-  useEffect(() => {
-    if (active) return tellArrivals(setSlow);
-  }, [active]);
-
   useEffect(() => {
     if (active) return;
     const t = setTimeout(() => setGone(true), reducedMotionNow() ? 0 : FADE_MS);
@@ -62,7 +49,7 @@ export function LoadingScreen({ active, behind, to, space, doing }: { active: bo
     // The words are enough without it.
     worker.onerror = () => canvas.remove();
     worker.postMessage(
-      { canvas: surface, width: Math.max(1, Math.round(box.clientWidth * ratio)), height: Math.max(1, Math.round(box.clientHeight * ratio)), lon, lat, seconds: start.current, seed, still: reducedMotionNow(), small: wantsSmallPictures() },
+      { canvas: surface, width: Math.max(1, Math.round(box.clientWidth * ratio)), height: Math.max(1, Math.round(box.clientHeight * ratio)), lon, lat, seconds: start.current, seed, still: reducedMotionNow(), small: smallPictures('loadingEarth') },
       [surface],
     );
     return () => {
@@ -78,7 +65,7 @@ export function LoadingScreen({ active, behind, to, space, doing }: { active: bo
       className={`${behind ? 'pointer-events-none absolute' : 'fixed z-50'} inset-0 overflow-hidden bg-[var(--bg)] transition-opacity duration-[650ms] motion-reduce:transition-none ${active ? '' : 'pointer-events-none opacity-0'}`}
     >
       <div className="absolute inset-0 bg-gradient-to-t from-[var(--plate)] via-transparent to-transparent" aria-hidden />
-      {!behind && <Deploying brief={to.brief}>{doing ?? slow}</Deploying>}
+      {!behind && <Deploying brief={to.brief}>{doing}</Deploying>}
     </div>
   );
 }

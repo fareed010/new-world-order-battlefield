@@ -13,13 +13,14 @@ import colorStrip from './textures/color.webp';
 import colorHalf from './textures/color-half.webp';
 import surfaceStrip from './textures/surface.jpg';
 import surfaceHalf from './textures/surface-half.jpg';
+import { smallPictures } from '../line';
 import { offThread } from '../offthread';
 import { LAYER, LAYER_COUNT, PHOTO_LAYERS, SHADE_SIZE, STENCIL_ROWS, type Stencil } from './kit';
 import { unpackStrips, type StripJob } from './strips';
 
-/** Photographed colours and surfaces, a strip each. A phone gets them at half size: 0.3 MB in place of 1.4 MB (scripts/buildLightWalls.ts). */
-const PHONE = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
-const [COLOR_URL, SURFACE_URL] = (PHONE ? [colorHalf, surfaceHalf] : [colorStrip, surfaceStrip]).map((picture) => picture.src);
+/** Photographed colours and surfaces, a strip each. A phone or a slow line gets them at half size: 0.3 MB in place of 1.4 MB (scripts/buildLightWalls.ts). */
+const SMALL = typeof window !== 'undefined' && smallPictures();
+const [COLOR_URL, SURFACE_URL] = (SMALL ? [colorHalf, surfaceHalf] : [colorStrip, surfaceStrip]).map((picture) => picture.src);
 
 /** What SurfaceTextures reads (ModuleExports.pictures). */
 export const PICTURES: readonly string[] = [COLOR_URL, SURFACE_URL];

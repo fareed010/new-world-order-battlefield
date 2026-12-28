@@ -1,9 +1,21 @@
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import type { NextConfig } from "next";
+
+/** What a battle's pictures weigh, for the loading screen's "3.8 of 8.6 MB" (src/app/play/[matchId]/loading/haul.ts). */
+const weigh = (folder: string, is: (file: string) => boolean) => readdirSync(folder).filter(is).reduce((sum, file) => sum + statSync(`${folder}/${file}`).size, 0);
+const inTwoSizes = (folder: string, kind: RegExp) => ({
+  full: weigh(folder, (f) => kind.test(f) && !f.includes("-half.")),
+  half: weigh(folder, (f) => kind.test(f) && f.includes("-half.")),
+});
+const weights = {
+  land: inTwoSizes("public/terrain", /\.webp$/),
+  walls: inTwoSizes("src/app/play/[matchId]/game3d/structures/textures", /^(color|surface)/),
+  maps: Object.fromEntries(readdirSync("public/geo/maps").map((id) => [id, weigh(`public/geo/maps/${id}`, (f) => /\.(png|webp)$/.test(f))])),
+};
 
 const nextConfig: NextConfig = {
   // The music, the announcer and a few effects are not in the repository (docs/audio.md). Without them nothing asks for them.
-  env: { NEXT_PUBLIC_GENERATED_AUDIO: existsSync("public/audio/music/menu_lobby_loop.mp3") ? "1" : "0" },
+  env: { NEXT_PUBLIC_GENERATED_AUDIO: existsSync("public/audio/music/menu_lobby_loop.mp3") ? "1" : "0", NEXT_PUBLIC_WEIGHTS: JSON.stringify(weights) },
   cacheComponents: true,
   partialPrefetching: true,
   // The dev-tools badge sat on the bottom-left support-power button in every match. Build and runtime

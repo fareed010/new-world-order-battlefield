@@ -28,8 +28,9 @@ export function useLaunch(): Launch {
       if (to !== null) return;
       const url = start();
       const matchId = decodeURIComponent(url.split('/').pop() ?? '');
-      loadingShare.reach(matchId, 'pressed');
-      setTo(briefOf(matchId));
+      const brief = briefOf(matchId);
+      loadingShare.reach(matchId, 'pressed', brief?.mapId);
+      setTo(brief);
       router.push(leaveFor(url));
     },
   };

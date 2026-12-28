@@ -265,7 +265,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const { choice: graphicsChoice, restoring } = useBattleWorld(ctrl, worldRef);
   // Without the tab's storage the setup itself still says most of it.
   const [brief] = useState(() => briefOf(config.matchId) ?? battleBrief(config, seatId, { hands: touch ? 'touch' : 'keys' }));
-  useEffect(() => loadingShare.reach(config.matchId, hud.artLoading ? 'code' : 'open'), [config.matchId, hud.artLoading]);
+  useEffect(() => loadingShare.reach(config.matchId, hud.artLoading ? 'code' : 'open', config.mapId), [config.matchId, config.mapId, hud.artLoading]);
   const { fromEarth, behind } = useEarthLanding(ctrl, hud.artLoading, !bots, backdropRef);
 
   const isSkirmish = !!bots;

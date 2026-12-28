@@ -1,4 +1,5 @@
 /** What of a battle has come over the line so far, and how long nothing has. */
+import { loadingShare } from './share';
 
 /** A longer gap between two frames is a hidden tab or a sleeping machine, where nothing was missing. */
 const MOST_FRAME_MS = 1000;
@@ -62,28 +63,35 @@ export async function whileArriving<T>(work: Promise<T>, patienceMs = PATIENCE_M
   }
 }
 
-/** Until then the loading screen says what it always says. */
+/** Until then the loading screen says what it always says: sooner when much is still to come. */
 const SLOW_MS = 8000;
+const SOON_MS = 2500;
+const MUCH_BYTES = 1_000_000;
 const SILENT_MS = 10_000;
 
-/** What a slow loading screen says; null while it is not slow. */
-export function loadingWords({ bytes, quietMs }: Pick<Arrivals, 'bytes' | 'quietMs'>, waitedMs: number): string | null {
-  if (waitedMs < SLOW_MS) return null;
-  const mb = bytes / 2 ** 20;
-  const sofar = mb >= 0.1 ? `, ${mb.toFixed(1)} MB so far` : '';
-  return quietMs >= SILENT_MS ? `Waiting for your connection${sofar}` : `Loading the battlefield${sofar}`;
+/** In one piece: on a phone the line breaks before it. */
+const mb = (bytes: number) => (bytes / 1e6).toFixed(1);
+
+/** What a slow loading screen says; null while it is not slow. `line`: what this battle brings over it, where that is known. */
+export function loadingWords(line: { came: number; total: number } | null, quietMs: number, waitedMs: number): string | null {
+  const left = line ? line.total - line.came : 0;
+  if (waitedMs < (left > MUCH_BYTES ? SOON_MS : SLOW_MS)) return null;
+  // With everything here, the rest is building.
+  const count = line && left >= 1e5 ? `, ${mb(line.came)}\u00a0of\u00a0${mb(line.total)}\u00a0MB` : '';
+  return quietMs >= SILENT_MS ? `Waiting for your connection${count}` : `Loading the battlefield${count}`;
 }
 
-/** Tells `say` every few seconds what is happening. Returns the way to end it. */
+/** Tells `say` every second what is happening. Returns the way to end it. */
 export function tellArrivals(say: (words: string) => void): () => void {
   const arrivals = new Arrivals();
-  const from = performance.now();
-  const timer = setInterval(() => {
-    const now = performance.now();
-    arrivals.watch(now);
-    const words = loadingWords(arrivals, now - from);
+  const tell = () => {
+    arrivals.watch(performance.now());
+    const words = loadingWords(loadingShare.brought(), arrivals.quietMs, loadingShare.waitedMs());
     if (words) say(words);
-  }, 1000);
+  };
+  // One screen follows another while a battle loads: each goes on where the last one was.
+  tell();
+  const timer = setInterval(tell, 1000);
   return () => {
     clearInterval(timer);
     arrivals.stop();

@@ -24,8 +24,8 @@ export function LoadingBattlefield() {
   const matchId = useMemo(() => (here ? coming() : null), [here]);
   const brief = useMemo(() => (matchId ? briefOf(matchId) : null), [matchId]);
   useEffect(() => {
-    if (matchId) loadingShare.reach(matchId, 'page');
-  }, [matchId]);
+    if (matchId) loadingShare.reach(matchId, 'page', brief?.mapId);
+  }, [matchId, brief]);
   return (
     <div className="absolute inset-0 bg-[var(--bg)]">
       <Deploying brief={brief} />
