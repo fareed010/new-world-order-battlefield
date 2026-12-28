@@ -11,6 +11,7 @@
  *   lost   the graphics card is taken away on the way in, on a unit, and once more at once; 3D comes back when asked for
  *   small  phones and a small window, for either hand: no button of the battle covers another, is cut short or leaves the screen,
  *          and the arrow keys reach every row of the menu and of the sound settings in it, all of them on the screen
+ *   seat   the thumbs on a unit, phones and tablets: orders and build cards by finger, Fire that aims, the menu, and no button on the fight, the unit's plate or the round map
  *   crisis a phone on its side in a World Crisis: every base, army and lane is seen beside the panels and a finger takes it, and while a place is chosen every button is on the screen and 60 % of the picture is free
  *   panels a small desktop in a World Crisis: every list shows at least five rows under its heading, no name of the map is under a plate, and the map keeps clear of the deck and stands still while a weapon is chosen
  *   orders the line of Field orders after an attack lost everybody, on a desktop: its words stay wide enough to read
@@ -23,6 +24,8 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import type { GameController } from '../src/app/play/[matchId]/game/controller';
+import { driveBoxes } from '../src/app/play/[matchId]/game/driveHud';
+import { DANGER, dangerPlace, lowHullPlace } from '../src/app/play/[matchId]/game/gunHud';
 import type { PanelKind } from '../src/app/play/[matchId]/game/theatre/decks';
 import type { Entity } from '../src/engine';
 import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_NAVY, CHAIR_SPECIAL } from '../src/config/theatre/chairs';
@@ -187,6 +190,35 @@ function focused(): { name: string; seen: boolean } {
   const name = (label && document.getElementById(label)?.textContent) || (e as HTMLInputElement).labels?.[0]?.textContent || e.getAttribute('aria-label') || e.textContent || '';
   const seen = !!m && r.left >= m.left && r.right <= m.right && r.top >= m.top - 1 && r.bottom <= Math.min(m.bottom, innerHeight) + 1;
   return { name: name.trim().replace(/^Mute /, '').slice(0, 30), seen };
+}
+
+interface Spot {
+  name: string;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+/** Every button in sight and the stick, but for the round map, which is one by itself. */
+function buttonSpots(): Spot[] {
+  return [...document.querySelectorAll('button, [role="application"]')].flatMap((e) => {
+    const r = e.getBoundingClientRect();
+    const name = (e.getAttribute('aria-label') || e.textContent || '').trim();
+    if (r.width < 2 || r.height < 2 || name === 'Whole map' || e.closest('[inert]') || getComputedStyle(e).visibility === 'hidden') return [];
+    return [{ name, x0: r.left, y0: r.top, x1: r.right, y1: r.bottom }];
+  });
+}
+/** Where the ridden unit looks, whether it fires, what it is, and how many buildings its nation has. */
+function seat(): { yaw: number; trigger: boolean; id: number; mode: string; built: number } | null {
+  const g = (window as { __game?: GameController }).__game;
+  const p = g?.views.pilot;
+  if (!g || !p) return null;
+  return { yaw: p.lookYaw, trigger: p.trigger, id: p.unitId, mode: p.mode, built: g.sim.state.entities.filter((e) => e.kind === 'structure' && e.ownerId === g.localNationId).length };
+}
+/** The ridden unit has this share of its hull left, and holds still. */
+function wound(share: number): void {
+  const u = (window as { __game?: GameController }).__game?.views.pilot?.unit;
+  if (u) u.hp = Math.ceil(u.maxHp * share);
 }
 
 /** Pixels of the sound settings that the menu cuts off at its sides. */
@@ -663,6 +695,165 @@ const CASES: Record<string, Case> = {
           await t.until('the command view', (s) => s.riding === null && !s.away, 8000);
         }
       }
+    },
+  },
+  seat: {
+    graphics: 'low',
+    touch: true,
+    async play(t) {
+      const wrong: string[] = [];
+      const part = async (what: string, play: () => Promise<void>) => {
+        try {
+          await play();
+          said(`seat: ${what}: fine`);
+        } catch (e) {
+          wrong.push(`${what}: ${(e as Error).message.split('\n')[0]}`);
+          said(`seat: ${wrong.at(-1)}`);
+        }
+      };
+      const press = (name: string | RegExp) => t.page.getByRole('button', { name, exact: true }).last().click({ timeout: 3000 });
+      const size = async (width: number, height: number) => {
+        await t.page.setViewportSize({ width, height });
+        await sleep(700);
+      };
+      const at = async () => (await t.run(seat)) as NonNullable<ReturnType<typeof seat>>;
+      const stick = t.page.getByRole('application', { name: 'Drive' });
+      const ride = async () => {
+        await t.page.keyboard.press('Escape');
+        await sleep(300);
+        if ((await t.see())?.riding === null) await t.ride();
+        await stick.waitFor({ timeout: 3000 });
+      };
+      const cdp = await t.page.context().newCDPSession(t.page);
+      const finger = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+      await t.page.setViewportSize({ width: 1024, height: 768 });
+      await t.start({ map: 'deu', ai: 'russia:easy' });
+      await t.until('the battlefield', (s) => s.drawing && s.tick > 5 && !s.opening && !s.away, 60_000);
+      await t.run(arm);
+      await sleep(1500);
+      await t.ride();
+      for (const [width, height] of [[1024, 768], [1180, 820], [390, 844], [844, 390]] as const)
+        await part(`the build cards, ${width}x${height}`, async () => {
+          await size(width, height);
+          await ride();
+          for (const how of ['Close', 'a tap on the picture']) {
+            await press('Build');
+            await t.page.getByRole('region', { name: 'Build', exact: true }).waitFor({ timeout: 3000 });
+            await t.shot(`cards-${width}`);
+            if (how === 'Close') {
+              const close = t.page.getByRole('button', { name: 'Close the build cards' });
+              const box = await close.boundingBox({ timeout: 2000 });
+              check(box && box.height >= 44, `Close is ${box?.height} px high`);
+              await close.click({ timeout: 2000 });
+            } else {
+              await finger('touchStart', width * 0.3, height * 0.4);
+              await finger('touchEnd');
+            }
+            await stick.waitFor({ timeout: 2000 }).catch(() => check(false, `after ${how} the stick is not back`));
+          }
+        });
+      await part('an order that a finger carries out, 390x844', async () => {
+        await size(390, 844);
+        await ride();
+        const { built } = await at();
+        const order = t.page.locator('[data-hud="ride"] button').filter({ hasText: /^Build / }).first();
+        await order.waitFor({ timeout: 4000 });
+        const box = (await order.boundingBox())!;
+        await t.shot('order');
+        check(box.height >= 44, `the order is ${box.height} px high`);
+        await order.tap();
+        await sleep(1200);
+        await t.shot('order-done');
+        check((await at()).built === built + 1, `a tap on the order leaves ${(await at()).built} buildings of ${built}`);
+      });
+      for (const [width, height] of [[390, 844], [844, 390]] as const)
+        await part(`the thumb on Fire aims, ${width}x${height}`, async () => {
+          await size(width, height);
+          await ride();
+          const fire = (await t.page.getByRole('button', { name: 'Fire', exact: true }).boundingBox())!;
+          const turned = async (x: number, y: number, dx: number) => {
+            const from = (await at()).yaw;
+            await finger('touchStart', x, y);
+            for (let i = 1; i <= 12; i++) await finger('touchMove', x + (dx * i) / 12, y);
+            await sleep(120);
+            const now = await at();
+            await finger('touchEnd');
+            await sleep(120);
+            return { by: now.yaw - from, trigger: now.trigger, after: (await at()).trigger };
+          };
+          const [x, y] = [fire.x + fire.width / 2, fire.y + fire.height / 2];
+          const picture = await turned(width / 2 + 40, height * 0.42, -96);
+          const thumb = await turned(x, y, -96);
+          const tap = await turned(x, y, -2);
+          said(`seat: 96 px turn the view by ${picture.by.toFixed(3)} on the picture, by ${thumb.by.toFixed(3)} from Fire, a tap by ${tap.by.toFixed(3)}`);
+          check(Math.abs(picture.by) > 0.3, 'setup: a drag on the picture does not turn the view');
+          check(Math.abs(thumb.by / picture.by - 1) <= 0.05, `a drag from Fire turns the view by ${thumb.by.toFixed(3)}, on the picture by ${picture.by.toFixed(3)}`);
+          check(thumb.trigger && !thumb.after, 'Fire lets go while the thumb moves, or stays on after it');
+          check(tap.trigger && Math.abs(tap.by) < 0.005, `a tap on Fire turns the view by ${tap.by.toFixed(3)}`);
+        });
+      for (const [width, height] of [[390, 844], [360, 640], [844, 390], [667, 375], [1024, 768], [1180, 820]] as const)
+        await part(`the menu from the seat, ${width}x${height}`, async () => {
+          await size(width, height);
+          await ride();
+          const [, plate, map] = driveBoxes(width, height, true);
+          const over = ((await t.run(buttonSpots)) as Spot[]).filter((b) => [plate, map].some((o) => b.x0 < o.x1 - 4 && o.x0 < b.x1 - 4 && b.y0 < o.y1 - 4 && o.y0 < b.y1 - 4));
+          await t.shot(`menu-seat-${width}x${height}`);
+          // The corners of a slanted button and of the round map are empty.
+          check(!over.length, `on the unit's plate or the round map: ${over.map((b) => b.name).join(', ')}`);
+          const was = await at();
+          await press('Menu');
+          await t.page.getByRole('button', { name: 'Leave battle' }).waitFor({ timeout: 2000 });
+          await t.page.getByRole('button', { name: /^Sound is/ }).first().waitFor({ timeout: 2000 });
+          await sleep(200);
+          const tick = (await t.see())!.tick;
+          await sleep(700);
+          check((await t.see())!.tick === tick, 'the battle goes on behind the menu');
+          await t.shot(`menu-open-${width}x${height}`);
+          await press(/^Back to the battle/);
+          await t.until('the battle to go on', (s) => s.tick > tick, 3000);
+          const now = await at();
+          check(now?.id === was.id && now.mode === was.mode, 'the menu takes the player out of his unit');
+        });
+      for (const hand of ['', ' left-handed'])
+        for (const [width, height] of [[360, 640], [375, 667], [360, 740], [390, 844], [844, 390], [667, 375]] as const)
+          await part(`the fight is free, ${width}x${height}${hand}`, async () => {
+            await size(width, height);
+            await ride();
+            if (hand && width === 360 && height === 640) {
+              await press('Menu');
+              await press('Fire with the left thumb');
+              await press(/^Back to the battle/);
+              await sleep(300);
+            }
+            await t.run(wound, 0.2);
+            await sleep(500);
+            await t.shot(`fight-${width}x${height}${hand.trim()}`);
+            const upright = height > width;
+            const measure = (s: string, px: number) => s.length * px * 0.42;
+            const { y, adviceY } = lowHullPlace(width, height, true);
+            const [x0, x1] = upright ? [8, width - 8] : [width / 2 - 130, width / 2 + 130];
+            const fight = [
+              { name: 'the danger words', ...dangerPlace(width, height, true, DANGER.bare(12), measure).box },
+              { name: 'the crosshair and its range', ...driveBoxes(width, height, true)[3], ...(upright ? {} : { x0: width / 2 - 65, x1: width / 2 + 92 }) },
+              { name: 'HULL CRITICAL', x0, x1, y0: y - 15, y1: adviceY + 10 },
+              ...(upright ? [{ name: 'the ridden unit', x0: width * 0.22, x1: width * 0.62, y0: height / 2 + 31, y1: height * 0.675 }] : []),
+            ];
+            const spots = (await t.run(buttonSpots)) as Spot[];
+            const on = fight.flatMap((f) => spots.filter((b) => b.x0 < f.x1 - 2 && f.x0 < b.x1 - 2 && b.y0 < f.y1 - 2 && f.y0 < b.y1 - 2).map((b) => `${b.name} on ${f.name}`));
+            const crowd = (await t.run(misfits)) as string[];
+            check(!on.length && !crowd.length, [...on, ...crowd].join('; '));
+            if (upright && height < 800) {
+              await press(/^Squad of/);
+              await sleep(300);
+              await t.shot(`squad-${width}x${height}${hand.trim()}`);
+              const open = (await t.run(misfits)) as string[];
+              check(!open.length, `the squad's orders: ${open.join('; ')}`);
+              await press('Squad: Hold here');
+              await sleep(300);
+              check(await t.page.getByRole('button', { name: 'Next unit' }).isVisible(), 'after an order to the squad the row is not back');
+            }
+          });
+      check(!wrong.length, wrong.join('\n  '));
     },
   },
   crisis: {

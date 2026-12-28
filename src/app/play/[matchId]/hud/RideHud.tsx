@@ -4,7 +4,7 @@ import type { CSSProperties, PointerEvent } from 'react';
 import type { GameController, HudSnapshot } from '../game/controller';
 import { MISSION_SECONDS, missionShortText, missionText, spaceAlertTarget } from '../game/hudText';
 import { PAD } from '../game/gamepad';
-import { tacMapPlace } from '../game/tacMap';
+import { SIDEWAYS_H, tacMapPlace } from '../game/tacMap';
 import CrisisRide from './crisis/CrisisRide';
 import ChairDeck from './crisis/ChairDeck';
 import NoticeSlot from './NoticeSlot';
@@ -25,6 +25,9 @@ export default function RideHud({ scale, ownGoal, hud, ctrl, riding, narrow, tou
   const building = !!view && !fallen && hud.deck.armed;
   const { crisis } = hud;
   const lesson = riding && !crisis && hud.elapsedSeconds < MISSION_SECONDS * 3 ? (narrow ? missionShortText : missionText)(ownGoal, hud.enemyDirection, hud.enemyDirections) : null;
+  // Held sideways a phone has room over its buttons for a notice or the order: a warning comes before the order, unless the order answers it.
+  const oneOf = touch && riding && window.innerHeight < SIDEWAYS_H;
+  const answers = oneOf && (order?.defend ?? 0) > 0;
   const onDo = touch && riding ? () => ctrl.buildNext() : undefined;
   const round = 2 * tacMapPlace(window.innerWidth / scale, window.innerHeight / scale, false).r + 4;
   // Under the funds in the corner; without those, over the notices.
@@ -41,9 +44,13 @@ export default function RideHud({ scale, ownGoal, hud, ctrl, riding, narrow, tou
       >
         {narrow && war}
         {!crisis && !cornered && <RideSuperweapons hud={hud} />}
-        {!fallen && <NoticeSlot hud={hud} ctrl={ctrl} touch={touch} spaceId={spaceAlertTarget(hud.alerts)?.id} aimWarning={null} lesson={lesson} offer={null} place="w-full" compact={narrow} onDone={onDone} />}
+        {!fallen && !answers && <NoticeSlot hud={hud} ctrl={ctrl} touch={touch} spaceId={spaceAlertTarget(hud.alerts)?.id} aimWarning={null} lesson={oneOf && order ? null : lesson} offer={null} place="w-full" compact={narrow} onDone={onDone} />}
         {/* A phone has room above its buttons for two lines: the countdown comes before the order. */}
-        {!crisis && !cornered && !fallen && !(narrow && hud.enemySuperweapons.length > 0) && <OrderLine hud={hud} order={order} pad={!!view?.pad} riding={riding} onDo={onDo} />}
+        {!crisis && !cornered && !fallen && !(narrow && hud.enemySuperweapons.length > 0) && (
+          <div className={`flex w-full flex-col gap-1 ${narrow ? 'items-start' : 'items-center'} ${oneOf ? '[[data-hud=notice]:has(>*)~&]:hidden' : ''}`}>
+            <OrderLine hud={hud} order={order} pad={!!view?.pad} riding={riding} onDo={onDo} brief={narrow} />
+          </div>
+        )}
       </div>
       {!narrow && war && <div className="pointer-events-none absolute left-3 top-3 z-[6] w-[min(360px,28vw)]">{war}</div>}
       {/* Whoever looks on from a unit of another chair keeps the cards of his own, on the number keys, over the name and strength of the unit (driveHud.ts). */}

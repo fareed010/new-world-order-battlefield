@@ -10,7 +10,7 @@ import { TICK_RATE_HZ } from '@/shared/types';
 import { CTA, DIM, HOSTILE, PLATE, INK, OPTICS, READY, RIM, SHADOW, VEIL, WARN, figure, line, setFont, text } from './hudInk';
 import { drawnAt, type DrawsUnits } from '../game3d/drawnAt';
 import type { Box } from '../game3d/hudBoxes';
-import { SIDEWAYS_H, tacMapBox } from './tacMap';
+import { SIDEWAYS_H, lowUpright, tacMapBox } from './tacMap';
 import type { Point } from './iso';
 import type { CoverSpot } from './seatWatch';
 import { turnBetween, type Pilot, type Vec3 } from './pilot';
@@ -619,8 +619,9 @@ const DANGER_PX = { one: 22, two: 19, least: 17 } as const;
 /** What the compass and its names, and the target's name and hull, take over the crosshair of a phone held sideways. */
 const COMPASS_END = 70;
 const TARGET_FROM = 76;
-/** The notices of a phone end about here. */
+/** The notices of a phone end about here; upright, an alert of three lines and an order under it end this far down. */
 const NOTICES_W = 204;
+const NOTICES_END = 210;
 
 /**
  * Where danger is named, over the crosshair: the first of the wordings (each one or more lines) that fits beside the round
@@ -628,8 +629,12 @@ const NOTICES_W = 204;
  */
 export function dangerPlace(w: number, h: number, touch: boolean, wordings: readonly (readonly string[])[], measure: (s: string, px: number) => number): { lines: readonly string[]; px: number; x: number; y: number; box: Box } {
   const sideways = touch && h < SIDEWAYS_H;
-  const y = sideways ? (COMPASS_END + h / 2 - TARGET_FROM) / 2 : h / 2 - Math.min(touch ? 142 : 146, h * 0.2);
-  const two = sideways ? Math.max(DANGER_PX.least, Math.min(DANGER_PX.two, Math.floor((h / 2 - TARGET_FROM - COMPASS_END) / 2))) : DANGER_PX.two;
+  const low = touch && lowUpright(w, h);
+  /** Between what stands at the top and the target's name. */
+  const from = low ? NOTICES_END : COMPASS_END;
+  const two = sideways || low ? Math.max(DANGER_PX.least, Math.min(DANGER_PX.two, Math.floor((h / 2 - TARGET_FROM - from) / 2))) : DANGER_PX.two;
+  const free = h / 2 - Math.min(touch ? 142 : 146, h * 0.2);
+  const y = sideways ? (from + h / 2 - TARGET_FROM) / 2 : low ? Math.max(free, Math.min(from + two, h / 2 - TARGET_FROM - two)) : free;
   const size = (lines: readonly string[]) => (lines.length > 1 ? two : DANGER_PX.one);
   const tall = (lines: readonly string[]) => lines.length * size(lines);
   let [x0, x1] = [8, w - 8];
@@ -756,6 +761,12 @@ export function hullLow(unit: Readonly<Entity>): boolean {
   return unit.hp / unit.maxHp <= LOW_HULL;
 }
 
+/** Where the hull's last warning stands: its middle, and that of the way out under it. An upright phone has the ridden unit there and the buttons below. */
+export function lowHullPlace(w: number, h: number, touch: boolean): { y: number; adviceY: number } {
+  const y = touch && h > w ? h / 2 + 68 : h < 500 ? h / 2 + 72 : h - 92;
+  return { y, adviceY: y + 27 };
+}
+
 /** The hull is about to go: a red beat round the picture, and the way out. */
 export function drawLowHull({ ctx, w, h, touch, sim, nowMs, reducedMotion }: GunHudInput, unit: Entity, wayOut: string): void {
   if (!hullLow(unit)) return;
@@ -763,9 +774,11 @@ export function drawLowHull({ ctx, w, h, touch, sim, nowMs, reducedMotion }: Gun
   rim(ctx, w, h, 'dying', 0.24 + 0.24 * beat);
   const soldier = sim.getUnitDef(unit)?.category === 'infantry';
   // A low window has the squad and the keys along its lower edge.
-  const y = touch && h > w ? h / 2 + 68 : h < 500 ? h / 2 + 72 : h - 92;
+  const { y, adviceY } = lowHullPlace(w, h, touch);
   ctx.globalAlpha = 0.7 + 0.3 * beat;
   text(ctx, soldier ? 'BADLY WOUNDED' : 'HULL CRITICAL', w / 2, y, HOSTILE, 30);
   ctx.globalAlpha = 1;
-  text(ctx, wayOut, w / 2, y + 27, INK, 19, 'center', 'fact');
+  setFont(ctx, 'fact', 19);
+  const long = ctx.measureText(wayOut).width;
+  text(ctx, wayOut, w / 2, adviceY, INK, Math.min(19, Math.floor((19 * (w - 16)) / long)), 'center', 'fact');
 }

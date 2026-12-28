@@ -6,6 +6,7 @@ import { DECK_TABS, cursorCard, deckCards } from '../game/buildDeck';
 import { ORE_LOW_SECONDS, oreLeftText } from '../game/hudText';
 import type { OrderTold } from '../FieldOrders';
 import { PAD } from '../game/gamepad';
+import { lowUpright } from '../game/tacMap';
 import { DeckCards, DeckTabs, deckColumns } from './BuildDeck';
 import { DECK_W } from './hudLayout';
 import { Countdown } from './SuperweaponTimers';
@@ -31,13 +32,13 @@ export type RideOrder = OrderTold;
 
 /** The army is strong enough: how whoever drives takes it to the enemy. A touch screen has a button for the call and none for the drive. */
 function readyText(ready: 'call' | 'lead', pad: boolean): string {
-  if (window.matchMedia('(pointer: coarse)').matches) return ready === 'call' ? 'Army ready: Follow, then lead it to the enemy HQ' : 'Army ready: lead it to the enemy HQ';
+  if (window.matchMedia('(pointer: coarse)').matches) return ready === 'call' ? `Army ready: ${lowUpright(window.innerWidth, window.innerHeight) ? 'Squad, ' : ''}Follow, then lead it to the enemy HQ` : 'Army ready: lead it to the enemy HQ';
   const [call, drive] = pad ? [PAD.follow.name, PAD.course.name] : ['1', 'R'];
   return ready === 'call' ? `Army ready: ${call}, then ${drive} to the enemy HQ` : `Army ready: ${drive} to the enemy HQ`;
 }
 
 /** The order the command view shows, in its own words; B does what it asks for, and on a touch screen (`onDo`) a tap on it. */
-export function OrderLine({ hud, order, pad, riding, onDo }: { hud: HudSnapshot; order: RideOrder | null; pad: boolean; riding: boolean; onDo?: () => void }) {
+export function OrderLine({ hud, order, pad, riding, onDo, brief = false }: { hud: HudSnapshot; order: RideOrder | null; pad: boolean; riding: boolean; onDo?: () => void; /** A phone has room for what the button does, not for why. */ brief?: boolean }) {
   const rising = hud.structures.some((s) => s.id === 'power_plant' && s.constructing !== null);
   // Folded orders still leave low power to be told of.
   const text = order?.text ?? (hud.lowPower ? (rising ? 'Power low: Power Plant under construction…' : 'Power low: build a Power Plant') : null);
@@ -58,7 +59,7 @@ export function OrderLine({ hud, order, pad, riding, onDo }: { hud: HudSnapshot;
     )}
     {words && asks && onDo && (
       <button type="button" onClick={onDo} data-tone="main" className="hud-btn max-w-full justify-start whitespace-normal py-1.5 pr-5 text-left leading-[18px] pointer-coarse:h-auto pointer-coarse:min-h-11">
-        {words}
+        {brief ? words.replace(/^.*: (build|train) /, (_, deed: string) => `${deed === 'build' ? 'Build' : 'Train'} `) : words}
       </button>
     )}
     {words && !(asks && onDo) && <p role="status" style={edge(hud.lowPower ? 'var(--warn)' : asks ? 'var(--cta)' : 'var(--steel)')} className={`${plate} min-h-9`}>

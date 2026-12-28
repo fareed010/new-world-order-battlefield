@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useRef, useSyncExternalStore, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent } from 'react';
 import { leftHanded } from '@/lib/leftHanded';
 import type { HudSnapshot } from '../game/controller';
 import { SQUAD_ORDERS } from '../game/squad';
-import { tacMapPlace } from '../game/tacMap';
+import { lowUpright, tacMapPlace } from '../game/tacMap';
 import type { ViewControl } from '../game/viewControl';
 import { Figure, HudButton, HudLabel } from './ui';
 
@@ -13,7 +13,17 @@ const KNOB_R = 26;
 /** A thumb that presses Fire rolls by a few pixels: only what goes further aims. */
 const FIRE_SLACK = 4;
 
-/** Driving by thumb: a stick on the left, fire, sight and ability on the right, the squad and the next unit above the stick (mirrored for the left hand). The rest of the screen turns the view. */
+/**
+ * Driving by thumb. The rest of the screen turns the view, and the middle belongs to the fight: nothing stands between the
+ * crosshair and the ridden unit under it. Mirrored for the left hand.
+ *
+ *   stick       lower left
+ *   Fire        lower right, the largest: whatever the seat does first (LAUNCH of a drone, Deploy of what has no gun)
+ *   Sight       beside Fire, towards the middle; the ability (a boost) over it, held sideways beside it
+ *   two rows    over the stick: the squad's orders, and Next unit, Build and Airlift. One line where they fit side by side.
+ *               A low upright phone has room for one: there the squad's orders wait behind the button Squad.
+ *   round map   upper right; under it, held sideways beside the view buttons, the menu (ViewSwitch.tsx)
+ */
 export default function TouchDrive({ view, views, onBuild }: { view: NonNullable<HudSnapshot['view']>; views: ViewControl; /** Without it there is nothing to build from a unit. */ onBuild?: () => void }) {
   const knob = useRef<HTMLDivElement>(null);
   const stick = useRef<number | null>(null);
@@ -26,6 +36,11 @@ export default function TouchDrive({ view, views, onBuild }: { view: NonNullable
     [views],
   );
   const { ability } = view;
+  const low = lowUpright(window.innerWidth, window.innerHeight);
+  const orders = SQUAD_ORDERS.filter((o) => view.squad.count > 0 || (o.order === 'follow' && view.squad.away > 0));
+  const [squadOpen, setSquadOpen] = useState(false);
+  /** The squad's orders stand in the place of the other row. */
+  const squadFolds = low && squadOpen && orders.length > 1;
   const left = useSyncExternalStore(leftHanded.subscribe, leftHanded.get, () => leftHanded.initial);
   const move = (e: PointerEvent<HTMLDivElement>) => {
     if (stick.current !== e.pointerId) return;
@@ -45,7 +60,7 @@ export default function TouchDrive({ view, views, onBuild }: { view: NonNullable
   return (
     <>
     {!view.wholeMap && <MapDisc views={views} />}
-    <div className={`pointer-events-none absolute inset-x-5 bottom-6 z-20 flex items-end justify-between short:bottom-3 ${left ? 'flex-row-reverse' : ''}`}>
+    <div className={`pointer-events-none absolute inset-x-5 z-20 flex items-end justify-between short:bottom-3 ${low ? 'bottom-4' : 'bottom-6'} ${left ? 'flex-row-reverse' : ''}`}>
       <div
         role="application"
         aria-label="Drive"
@@ -62,52 +77,63 @@ export default function TouchDrive({ view, views, onBuild }: { view: NonNullable
       >
         <div ref={knob} className="rounded-full border-2 border-[var(--steel)] bg-[color-mix(in_srgb,var(--steel)_45%,transparent)]" style={{ width: KNOB_R * 2, height: KNOB_R * 2 }} />
       </div>
-      <div className={`flex flex-col gap-2 short:gap-3 ${left ? 'items-start short:flex-row-reverse short:items-end' : 'items-end short:flex-row'}`}>
-        {ability && (
-          <button type="button" data-on={ability.left > 0 || undefined} onClick={() => views.useAbility()} aria-label={`Ability: ${ability.name}`} className={`hud-round h-[68px] w-[68px] px-1 ${ability.left > 0 ? '' : ability.wait > 0 ? 'text-[var(--text-muted)] [--ring:var(--text-dim)]' : '[--ring:var(--ok)]'}`}>
-            {ability.name}
-            {(ability.left > 0 || ability.wait > 0) && <Figure className="text-inherit">{Math.ceil(ability.left || ability.wait)}</Figure>}
-          </button>
-        )}
-        {view.armed && (
-          <div className={`flex items-end gap-3 ${left ? 'flex-row-reverse' : ''}`}>
-          <button type="button" aria-pressed={view.sight} onClick={() => views.toggleSight()} data-on={view.sight || undefined} className="hud-round h-[60px] w-[60px]">
-            Sight
-          </button>
-          <FireButton views={views} />
+      <div className={`flex items-end gap-2 short:gap-3 ${left ? 'flex-row-reverse' : ''}`}>
+        <div className={`flex flex-col gap-2 short:items-end short:gap-3 ${left ? 'items-start short:flex-row-reverse' : 'items-end short:flex-row'}`}>
+          {ability && (
+            <button type="button" data-on={ability.left > 0 || undefined} onClick={() => views.useAbility()} aria-label={`Ability: ${ability.name}`} className={`hud-round h-[68px] w-[68px] px-1 ${ability.left > 0 ? '' : ability.wait > 0 ? 'text-[var(--text-muted)] [--ring:var(--text-dim)]' : '[--ring:var(--ok)]'}`}>
+              {ability.name}
+              {(ability.left > 0 || ability.wait > 0) && <Figure className="text-inherit">{Math.ceil(ability.left || ability.wait)}</Figure>}
+            </button>
+          )}
+          {view.armed && (
+            <button type="button" aria-pressed={view.sight} onClick={() => views.toggleSight()} data-on={view.sight || undefined} className="hud-round h-[60px] w-[60px]">
+              Sight
+            </button>
+          )}
+        </div>
+        {view.armed && <FireButton views={views} />}
+      </div>
+      {/* Held sideways, the whole map stands where they are. */}
+      <div className={`absolute bottom-full mb-2 flex justify-between gap-1 ${low ? '-inset-x-3' : 'inset-x-0 flex-wrap-reverse short:-inset-x-3'} ${left ? 'flex-row-reverse' : ''} ${view.wholeMap ? 'short:hidden' : ''}`}>
+        {orders.length > 0 && (low && !squadOpen && orders.length > 1 ? (
+          <HudButton label="Squad" aria-label={`Squad of ${view.squad.count}: orders`} aria-expanded={false} onClick={() => setSquadOpen(true)} />
+        ) : (
+          <div role="group" aria-label={`Squad of ${view.squad.count}`} className="flex gap-1 short:order-2">
+            {orders.map((o) => (
+              <HudButton
+                key={o.order}
+                label={o.order === 'follow' && view.squad.away > 0 && (view.squad.order === 'follow' || !view.squad.count) ? `Call ${view.squad.away}` : o.short}
+                on={view.squad.order === o.order}
+                aria-label={`Squad: ${o.label}`}
+                aria-pressed={view.squad.order === o.order}
+                onClick={() => {
+                  views.command(o.order);
+                  setSquadOpen(false);
+                }}
+              />
+            ))}
+            {squadFolds && <HudButton icon="close" iconOnly label="Close the squad's orders" onClick={() => setSquadOpen(false)} className="w-11 px-0" />}
+          </div>
+        ))}
+        {!squadFolds && (
+          <div className={`flex gap-1 ${left ? 'mr-auto' : 'ml-auto'} short:mx-0`}>
+            <HudButton label="Next unit" className="short:px-2.5" onClick={() => views.next()} />
+            {onBuild && <HudButton label="Build" tone="main" className="short:pl-[18px] short:pr-2.5" onClick={onBuild} />}
+            {view.airlift && (
+              <HudButton
+                label="Airlift"
+                className="short:px-2.5"
+                tone={view.airlift.ready ? 'ready' : 'plain'}
+                off={!view.airlift.ready}
+                aria-label={view.airlift.ready ? `Airlift to ${view.airlift.to}, ${view.airlift.note}` : `Airlift: ${view.airlift.note}`}
+                onClick={() => views.airlift()}
+              >
+                {view.airlift.wait > 0 && <Figure size="s" className="text-inherit">{view.airlift.wait}</Figure>}
+              </HudButton>
+            )}
           </div>
         )}
       </div>
-      {/* Upright they stand along the right edge: over the stick they would hide the unit itself. Held sideways, the whole map stands where they are. */}
-      <div className={`absolute bottom-full right-0 flex flex-col items-end gap-1 short:-top-14 short:bottom-auto short:mb-0 short:flex-row ${left ? 'mb-16' : 'mb-2 short:left-0 short:right-auto'} ${view.wholeMap ? 'short:hidden' : ''}`}>
-        <HudButton label="Next unit" onClick={() => views.next()} />
-        {onBuild && <HudButton label="Build" tone="main" onClick={onBuild} />}
-        {view.airlift && (
-          <HudButton
-            label="Airlift"
-            tone={view.airlift.ready ? 'ready' : 'plain'}
-            off={!view.airlift.ready}
-            aria-label={view.airlift.ready ? `Airlift to ${view.airlift.to}, ${view.airlift.note}` : `Airlift: ${view.airlift.note}`}
-            onClick={() => views.airlift()}
-          >
-            {view.airlift.wait > 0 && <Figure size="s" className="text-inherit">{view.airlift.wait}</Figure>}
-          </HudButton>
-        )}
-      </div>
-      {(view.squad.count > 0 || view.squad.away > 0) && (
-        <div role="group" aria-label={`Squad of ${view.squad.count}`} className={`absolute -top-14 flex gap-1 short:-top-12 ${left ? 'right-0 short:left-0 short:right-auto' : 'left-0 short:left-auto short:right-0'} ${view.wholeMap ? 'short:hidden' : ''}`}>
-          {SQUAD_ORDERS.filter((o) => view.squad.count > 0 || o.order === 'follow').map((o) => (
-            <HudButton
-              key={o.order}
-              label={o.order === 'follow' && view.squad.away > 0 && (view.squad.order === 'follow' || !view.squad.count) ? `Call ${view.squad.away}` : o.short}
-              on={view.squad.order === o.order}
-              aria-label={`Squad: ${o.label}`}
-              aria-pressed={view.squad.order === o.order}
-              onClick={() => views.command(o.order)}
-            />
-          ))}
-        </div>
-      )}
     </div>
     </>
   );
@@ -167,7 +193,7 @@ function MapDisc({ views }: { views: ViewControl }) {
   }, []);
   return (
     <button ref={disc} type="button" onClick={() => views.toggleMap()} className="absolute z-20 flex touch-none items-end justify-center rounded-full active:bg-[var(--wash-hover)]">
-      <HudLabel className="translate-y-1/2 whitespace-nowrap bg-[var(--plate)] px-2.5 py-1">Whole map</HudLabel>
+      <HudLabel className="translate-y-1/2 whitespace-nowrap bg-[var(--plate)] px-1.5 py-1">Whole map</HudLabel>
     </button>
   );
 }

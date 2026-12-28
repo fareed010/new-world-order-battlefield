@@ -587,6 +587,16 @@ On a phone tap a card, tap the place to see what it would mean, and tap again to
 | Tap ↻ on a unit card | Keep training it (repeat) |
 | Hold a build card | Read what it does |
 
+On a unit the thumbs do the rest:
+
+| Touch | Action |
+|---|---|
+| Hold Fire, then slide | Fire and aim with the same thumb |
+| Gold order at the top left | Do it: build or train what it says |
+| Build | The build cards; Close or a tap on the picture puts them away |
+| Squad (small upright phones) | Opens Follow, Attack and Hold |
+| Menu (three bars) | Stops a battle against the AI; closing it puts you back on your unit |
+
 The top row shows funds, power, the clock, **Players** (two figures and the number of nations left) and **Menu** (three bars). The bottom row holds the buttons below;
 what you have selected appears just above it, one tile for each kind with how many there are and their health (tap a tile to keep only that kind),
 beside what it can do. The view buttons (**Globe**, **Command**, **3rd**, **1st**) step aside while the minimap is open.

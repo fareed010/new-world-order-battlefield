@@ -52,8 +52,14 @@ export interface TacMapInput {
 export function tacMapPlace(w: number, h: number, touch: boolean): { x: number; y: number; r: number } {
   if (!touch) return w < 640 || h < 600 ? { x: 74, y: h - 74, r: 62 } : { x: 108, y: h - 108, r: 92 };
   // On the lowest screens it moves up, off the buttons over a left-handed player's stick, as far as the view buttons let it.
-  return h < SIDEWAYS_H ? { x: w - 276, y: Math.max(105, Math.min(120, h - 255)), r: 44 } : { x: w - 62, y: 194, r: 54 };
+  return h < SIDEWAYS_H ? { x: w - 276, y: Math.max(105, Math.min(120, h - 255)), r: 44 } : lowUpright(w, h) ? { x: w - 52, y: 180, r: 42 } : { x: w - 62, y: 194, r: 54 };
 }
+
+/**
+ * An upright phone this low has no height for two rows of buttons between the ridden unit and the thumbs: the squad's
+ * orders wait behind one button (hud/TouchDrive.tsx), and the round map is smaller, so that the danger words fit under it.
+ */
+export const lowUpright = (w: number, h: number) => w < h && h < 800;
 
 /** A touch screen lower than this is a phone held sideways. */
 export const SIDEWAYS_H = 500;

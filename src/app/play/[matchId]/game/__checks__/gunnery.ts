@@ -187,7 +187,7 @@ check(pad.turned('fire') === false && pad.drive.y === 0, 'an unplugged pad lets 
 check(Math.abs(Math.hypot(stickOf(1, 1).x, stickOf(1, 1).y) - 1) < 1e-9, 'a stick in the corner is not faster');
 
 // On phones the warning of danger is read whole: beside the round map, under the compass, over the target's name.
-for (const [w, h] of [[390, 844], [844, 390], [360, 640], [360, 780], [430, 932], [667, 375], [740, 360], [932, 430]]) {
+for (const [w, h] of [[390, 844], [844, 390], [360, 640], [375, 667], [390, 664], [360, 740], [360, 780], [430, 932], [667, 375], [740, 360], [932, 430]]) {
   const [compass, hull, , middle] = driveBoxes(w, h, true);
   const over = [tacMapBox(w, h), hull, { ...middle, y0: h / 2 - 76 }, { ...compass, y1: 70 }];
   // The HUD's lettering at its widest (measured in the browser: 0.40 of its height a letter).
@@ -195,6 +195,7 @@ for (const [w, h] of [[390, 844], [844, 390], [360, 640], [360, 780], [430, 932]
   for (const [name, wordings] of Object.entries({ bare: DANGER.bare(12), aimed: DANGER.aimed(12), ahead: DANGER.ahead(12), shell: DANGER.shell('MOVE') })) {
     const { box, lines, px } = dangerPlace(w, h, true, wordings, measure);
     check(box.x0 >= 0 && box.x1 <= w && !over.some((o) => box.x0 < o.x1 && o.x0 < box.x1 && box.y0 < o.y1 && o.y0 < box.y1), `${w}x${h}: '${lines.join(' / ')}' at ${[box.x0, box.y0, box.x1, box.y1].map(Math.round)} is covered`);
+    check(w > h || box.y0 >= 210, `${w}x${h}: '${lines.join(' / ')}' begins at ${box.y0}, over an alert of three lines and the order under it`);
     check(px >= 17, `${w}x${h}: '${lines.join(' / ')}' is ${px} px small`);
     check(numbersEnd(w, h, true) - NUMBER_HALF >= box.y1 && numbersEnd(w, h, true) < h / 2 - 40, `${w}x${h}: a damage number rises to ${numbersEnd(w, h, true)}, over '${lines.join(' / ')}' that ends at ${box.y1}`);
     check(name !== 'bare' || lines.join(' ').includes('BACK OFF'), `${w}x${h}: the warning lost its advice`);
