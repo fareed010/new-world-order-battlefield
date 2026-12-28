@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { ErrorCard, HqLink, errorBtn } from '@/app/shell/ErrorCard';
-import { PLAY_VS_AI } from '@/lib/quickPlay';
+import { QUICK_BATTLE } from '@/config/playNames';
 
 /** How long Retry shows "Retrying…" before the screen says the network is still unreachable. */
 const RETRY_FEEDBACK_MS = 1200;
@@ -51,11 +51,11 @@ export default function RelayDownScreen({
         <>
           {onOffline ? (
             <button type="button" data-sfx="deploy" onClick={onOffline} className={errorBtn.primary}>
-              {PLAY_VS_AI}
+              {QUICK_BATTLE}
             </button>
           ) : (
             <Link href="/skirmish" className={errorBtn.primary}>
-              {PLAY_VS_AI}
+              {QUICK_BATTLE}
             </Link>
           )}
           <button type="button" onClick={retry} disabled={working} aria-busy={working || undefined} className={errorBtn.outline}>
@@ -65,7 +65,7 @@ export default function RelayDownScreen({
         </>
       }
     >
-      <p>The game server is not answering right now. Your call sign is saved.</p>
+      <p>The game server is not answering right now. A battle against the AI needs no server. Your call sign is saved.</p>
       <p role="status" aria-live="polite" className="min-h-5">
         {working ? 'Calling the game server…' : attempts > 0 ? `Still unreachable · attempt ${attempts}` : ''}
       </p>

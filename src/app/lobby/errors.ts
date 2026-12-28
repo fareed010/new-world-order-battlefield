@@ -2,6 +2,7 @@
  * Player-facing copy for every relay error code, and where each error is shown
  * (docs/lobby-redesign.md section 8). Pure TS: no React, no DOM.
  */
+import { FIND_PLAYERS } from '@/config/playNames';
 import { TOO_MANY_BATTLES, type ErrorCode, type ErrorMsg } from '@/shared/types';
 
 export type Placement = 'inline' | 'toast' | 'screen';
@@ -66,7 +67,7 @@ const updateRequired: ErrorCopy = {
 /** KICKED with removedBy 'wait': nobody removed him, the wait of the others was over. */
 export const WAIT_OVER = {
   title: 'They went on without you',
-  body: 'The others were ready and waited a minute for you. Press Quick battle when you want to play.',
+  body: `The others were ready and waited a minute for you. Press ${FIND_PLAYERS} when you want to play.`,
 };
 
 export const ERROR_COPY: Record<ErrorCode, ErrorCopy> = {

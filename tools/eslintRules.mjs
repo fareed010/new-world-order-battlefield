@@ -26,6 +26,7 @@ const knownEntities = {
 const WORDS = [
   { wrong: /\bskirmish(es)?\b/i, use: "'battle' (or 'custom battle' for the page where one is set up)" },
   { wrong: /\b(a|the|this|that|your|every|quick|online|leave|running) match(es)?\b(?! (the|this|your|its|of)\b)|^\s*match(es)? (over|is|was|already|not|length|chat)\b|^Matches$/i, use: "'battle'" },
+  { wrong: /\bquick (battle|match)\b/i, use: "QUICK_BATTLE (at once, against the AI) or FIND_PLAYERS (online) of src/config/playNames.ts" },
   { wrong: /(?<!enemy |· )\bHQ\b/i, use: "'the game server' for the relay and 'main menu' for the start page (HQ is a base, as in 'enemy HQ')" },
 ];
 /** An address, a class, a key or a name in the code, not words: it has no space and no capital first. */
@@ -42,6 +43,8 @@ const playerWords = {
     };
     const read = (node, text) => {
       if (isCode(text) && !inSentence(node)) return;
+      // The one place where the name is written out.
+      if (node.parent.type === "VariableDeclarator" && node.parent.id.name === "QUICK_BATTLE") return;
       for (const { wrong, use } of WORDS) {
         const found = wrong.exec(text)?.[0].trim();
         if (found) context.report({ node, messageId: "word", data: { use, found } });

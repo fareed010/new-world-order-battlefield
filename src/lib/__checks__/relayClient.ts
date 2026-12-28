@@ -1233,7 +1233,7 @@ async function main() {
     toast.actions!.find((a) => a.label === 'Back to room')!.onClick();
     assert(navigated.join() === '/lobby', `Back to room goes to the lobby (${navigated})`);
     assert(!sent.includes('QUICK_PLAY'), 'Back to room sends no QUICK_PLAY');
-    toast.actions!.find((a) => a.label === 'Leave and quick play')!.onClick();
+    toast.actions!.find((a) => a.label === 'Leave and find players')!.onClick();
     await settle(80);
     assert(sent.includes('LEAVE_ROOM') && sent.includes('QUICK_PLAY'), `confirming leaves then quick plays (${sent})`);
     relay.send = realSend;
@@ -1312,7 +1312,7 @@ async function main() {
     page.disconnect();
     const src = readFileSync(joinPath(__dirname, '..', '..', 'app', 'join', 'InviteLanding.tsx'), 'utf8');
     const screen = src.indexOf('TERMINAL_CODES.has(e)) return <RemovedScreen');
-    assert(screen > 0 && screen < src.indexOf('A quick battle finds or opens another one'), 'the invite page shows the screen with Reload before it offers a quick match');
+    assert(screen > 0 && screen < src.indexOf('to get into another one'), 'the invite page shows the screen with Reload before it offers a quick match');
     const lobby = readFileSync(joinPath(__dirname, '..', '..', 'app', 'lobby', 'LobbyClient.tsx'), 'utf8');
     assert(/TERMINAL_CODES\.has\(err\.code\) && !lobby && inviteCode === null\) \{/.test(lobby), '/lobby?code= leaves the refusal to the invite page (it went round for ever)');
     assert(ERROR_COPY.PROTOCOL_MISMATCH.action?.kind === 'reload' && TERMINAL_CODES.has('VERSION_MISMATCH'), 'and that screen has Reload');

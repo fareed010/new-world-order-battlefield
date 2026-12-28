@@ -16,6 +16,7 @@ import { askLiveMatchElsewhere, getRelay } from './relayClient';
 import { loadProfile, saveProfile, type Profile } from './profile';
 import { defaultSkirmishDifficulty, finishedCount, loadHistory, type HistoryEntry } from './history';
 import { createSkirmish, type SkirmishSetup } from './skirmish';
+import { QUICK_BATTLE } from '@/config/playNames';
 import { battlefieldChoice, battlefieldFor, rivalsFor } from './battlefieldChoice';
 import { selectedNation, type NationChoiceProfile } from './nationChoice';
 import { requestInviteSheet } from './invite';
@@ -46,9 +47,6 @@ export const quickPlayStore = {
   getServerSnapshot: (): QuickPlaySnapshot => IDLE,
 };
 const IDLE: QuickPlaySnapshot = { state: 'idle', coolUntil: 0 };
-
-/** The one label for the offline PLAY (hero, nav, Matches, invite / relay-down screens; playtest 13 found three). */
-export const PLAY_VS_AI = 'Play vs AI';
 
 export const isBusy = (s: QuickPlayState) => s === 'connecting' || s === 'searching';
 
@@ -305,7 +303,7 @@ export async function quickPlay(navigate: (url: string) => void, opts: { force?:
   if (isBusy(snap.state) || Date.now() < snap.coolUntil) return;
   if (!opts.force) {
     const lobby = waitingBriefing();
-    if (lobby) return confirmLeaveBriefing(lobby, navigate, 'Leave and quick play', () => void quickPlay(navigate, { ...opts, force: true }));
+    if (lobby) return confirmLeaveBriefing(lobby, navigate, 'Leave and find players', () => void quickPlay(navigate, { ...opts, force: true }));
   }
   const my = ++run;
   // Playtest 7: a duplicated match tab hosted a public quick match as the commander who was mid-battle
@@ -348,7 +346,7 @@ export async function quickPlay(navigate: (url: string) => void, opts: { force?:
           body: 'Online play is unreachable right now. Try again, or play a battle against the AI.',
           tone: 'warning',
           key: 'offline-play',
-          actions: [{ label: PLAY_VS_AI, onClick: () => navigate(playVsAiUrl()) }],
+          actions: [{ label: QUICK_BATTLE, onClick: () => navigate(playVsAiUrl()) }],
         });
       }
       set({ state: 'idle' });
@@ -537,7 +535,7 @@ export async function createPrivateBriefing(
       title: 'Uplink offline',
       body: 'Could not reach the game server. Try again, or play vs AI.',
       tone: 'warning',
-      actions: [{ label: PLAY_VS_AI, onClick: () => go(playVsAiUrl()) }],
+      actions: [{ label: QUICK_BATTLE, onClick: () => go(playVsAiUrl()) }],
     });
     return null;
   }

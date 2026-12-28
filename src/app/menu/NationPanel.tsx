@@ -8,6 +8,7 @@ import { FACTS_SOURCES, HOME_NATION_ORDER, formatGdp, getCountryFacts } from '@/
 import { leadUnitOf } from '@/config/leadUnits';
 import { MAP_CLIMATE } from '@/config/maps/battlefields';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
+import { QUICK_BATTLE } from '@/config/playNames';
 import BattlefieldRadios from '@/app/earth/BattlefieldRadios';
 import Glyph from '@/app/components/icons/Glyph';
 import { iconOf } from '@/app/arsenal';
@@ -54,7 +55,7 @@ function Strength({ mark, title, children }: { mark: ReactNode; title: string; c
 
 /** Who you lead: its strengths, its own unit and superweapon, and the real country behind them. */
 export function NationPanel({ launch, to }: Launch) {
-  const { nation: id, chooseNation, battlefield } = useBattlePlan();
+  const { nation: id, chooseNation, battlefield, against } = useBattlePlan();
   const won = campaignWins(useHistory());
   const c = getCountry(id);
   const f = getCountryFacts(id);
@@ -62,7 +63,7 @@ export function NationPanel({ launch, to }: Launch) {
   const unit = c.exclusiveUnits[0] && units[c.exclusiveUnits[0].id];
   const lead = leadUnitOf(id);
   return (
-    <Panel title="Nation" tabs={<Tabs open="nation" />} foot={<BigButton label="Play" note={`${c.name}, battlefield ${getMapCatalogEntry(battlefield).name}`} disabled={to !== null} onClick={() => launch(playVsAiUrl)} />}>
+    <Panel title="Nation" tabs={<Tabs open="nation" />} foot={<BigButton label={QUICK_BATTLE} note={`${c.name} vs ${against}, battlefield ${getMapCatalogEntry(battlefield).name}`} disabled={to !== null} onClick={() => launch(playVsAiUrl)} />}>
       <p id="nation-pick" className="sr-only">
         Your nation
       </p>
@@ -124,11 +125,11 @@ export function NationPanel({ launch, to }: Launch) {
 
 /** Where PLAY drops you and who waits there. The Earth behind it takes the same choice. */
 export function BattlefieldPanel({ launch, to }: Launch) {
-  const { nation, battlefield, chooseField, rivals } = useBattlePlan();
+  const { nation, battlefield, chooseField, rivals, against } = useBattlePlan();
   const map = getMapCatalogEntry(battlefield);
   const level = AI_DIFFICULTY_LABEL[defaultSkirmishDifficulty(useHistory())];
   return (
-    <Panel title="Battlefield" tabs={<Tabs open="battlefield" />} foot={<BigButton label="Play" note={`${getCountry(nation).name}, battlefield ${map.name}`} disabled={to !== null} onClick={() => launch(playVsAiUrl)} />}>
+    <Panel title="Battlefield" tabs={<Tabs open="battlefield" />} foot={<BigButton label={QUICK_BATTLE} note={`${getCountry(nation).name} vs ${against}, battlefield ${map.name}`} disabled={to !== null} onClick={() => launch(playVsAiUrl)} />}>
       <p id="field-pick" className="sr-only">
         Battlefield
       </p>

@@ -347,8 +347,8 @@ A main menu, not a page: a live scene, a few large words, and one panel at a tim
 
 - **The scene** (`src/app/menu/scene`): the forward base of the selected nation in low sun. A still of it is there with the first paint; on a desktop the live one fades in over it. Phones and tablets, Medium and Low graphics chosen by hand, data saving, reduced motion and browsers without WebGL2 keep the still. A machine that cannot keep the scene moving goes back to the still for a week.
 - **The title moment:** on a first visit only, the logo and "Press any key".
-- **The words:** PLAY with what it starts (nation, rival, battlefield), then Campaign, Multiplayer, Custom battle, Nation, Profile and Settings. PLAY and `P` start a battle against the AI at once; quick match is the main action of Multiplayer.
-- **Panels** over the scene, each with an address: Campaign, Multiplayer (quick match, open matches, a room code, a room of your own), Nation and Battlefield. `Esc`, B on a gamepad and the browser's Back close them.
+- **The words:** World Crisis, Quick battle with whom it is against, then Campaign, Multiplayer, Custom battle, Nation, Profile and Settings. Quick battle and `P` start a battle against the AI at once; Find players is the main action of Multiplayer. The two names stand in `src/config/playNames.ts`.
+- **Panels** over the scene, each with an address: Campaign, Multiplayer (Find players, open matches, a room code, a room of your own), Nation and Battlefield. `Esc`, B on a gamepad and the browser's Back close them.
 - **The Earth** (`src/app/earth`) takes the scene's place while Campaign, Battlefield or Custom battle is open: the camera lifts from the base, then the globe is there, turned to the battlefield, with the rival in red. A click on it is a shortcut; the same choices are buttons in the panel. The scene and the Earth never stand on the graphics card together.
 - **The mission card**, lower right: the daily operation, and what can be continued (a rematch, the last squad, a room you were in).
 - **Into battle** (`menu/stage.ts`, `earth/stage.ts`): from the menu the camera climbs away from the base until the match shows the Earth it falls to; from an open globe that globe flies to the battlefield while the match loads. Not with reduced motion.
@@ -360,7 +360,7 @@ The same panel as **Multiplayer** in the main menu, on a page of its own (`menu/
 - "Create room" (`#entry-create`) → a private room in the mode chosen, then `/lobby`; every rule can be changed there, in Room settings.
 - "Join with code": the code typed large, then Join.
 - The open rooms, and "All matches" → `/matches`.
-- **Quick match** is the amber bar at the foot.
+- **Find players** is the amber bar at the foot. While the server does not answer it is **Quick battle**, against the AI.
 
 ### 6.3 Matches `/matches`
 

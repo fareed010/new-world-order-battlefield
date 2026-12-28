@@ -12,6 +12,7 @@ import { useBattlePlan } from '@/app/home/useBattlePlan';
 import { useCampaign } from '@/app/home/useCampaign';
 import { CAMPAIGN } from '@/config/campaign';
 import { getCountry } from '@/config/countries';
+import { QUICK_BATTLE } from '@/config/playNames';
 import { wonCount } from '@/lib/campaign';
 import { CRISES } from '@/lib/crisis';
 import { DESCRIPTION } from '@/lib/preview';
@@ -49,7 +50,7 @@ export default function MainMenu() {
   const hydrated = useHydrated();
   const seen = useSyncExternalStore(menuSeen.subscribe, menuSeen.get, () => false);
   const panel = usePanel();
-  const { nation, battlefield, rivals } = useBattlePlan();
+  const { nation, battlefield, against } = useBattlePlan();
   const { progress } = useCampaign();
   const flight = useLaunch();
   const [lit, setLit] = useState<ItemId | null>(FIRST);
@@ -155,12 +156,12 @@ export default function MainMenu() {
             </button>
           )}
           <button type="button" data-sfx="deploy" aria-keyshortcuts="P" disabled={flight.to !== null} onClick={play} className={`menu-item ${FIRST === 'play' ? 'menu-play' : ''}`} {...item('play')}>
-            <span className="menu-word">{FIRST === 'play' ? 'Play' : 'Quick battle'}</span>
+            <span className="menu-word">{FIRST === 'play' ? 'Play' : QUICK_BATTLE}</span>
             {FIRST === 'play' ? (
               <span className="menu-plan">
                 <NationEmblem nation={nation} size={22} />
                 <b>{me.name}</b>
-                <span>vs {rivals.length > 1 ? 'the world' : getCountry(rivals[0]).name}</span>
+                <span>vs {against}</span>
                 <i aria-hidden />
                 <span>
                   <span className="sr-only">on the </span>
@@ -168,7 +169,9 @@ export default function MainMenu() {
                 </span>
               </span>
             ) : (
-              <span className="menu-note">{me.name}</span>
+              <span className="menu-note">
+                {me.name} vs {against}
+              </span>
             )}
           </button>
           {items.map(({ id, label, note, opens }) => {

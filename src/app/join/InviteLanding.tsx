@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { FIND_PLAYERS } from '@/config/playNames';
 import { ROOM_CODE_RE, parseTeam } from '@/lib/invite';
 import { getCountry } from '@/config/countries';
 import NationEmblem from '@/app/components/NationEmblem';
@@ -184,7 +185,7 @@ export default function InviteLanding({ rawCode, rawTeam = null }: { rawCode: st
         <h1 id="invite-broken">
           Broken invite
         </h1>
-        <p className="menu-message-text">Room codes are 5 characters. Ask for a new link, or take a quick battle.</p>
+        <p className="menu-message-text">Room codes are 5 characters. Ask for a new link, or press {FIND_PLAYERS}.</p>
         <PlayButton />
         <FailureLinks />
       </section>
@@ -210,7 +211,7 @@ export default function InviteLanding({ rawCode, rawTeam = null }: { rawCode: st
                 : 'Could not join'}
         </h1>
         <p className="menu-message-text">
-          {e === 'ROOM_NOT_FOUND' ? 'Check the code, or ask for a new link. ' : ''}A quick battle finds or opens another one.
+          {e === 'ROOM_NOT_FOUND' ? 'Check the code, or ask for a new link. ' : ''}Press {FIND_PLAYERS} to get into another one.
         </p>
         <PlayButton />
         {/* Same pair as the broken-link card: a mistyped code is the likely cause (playtest 5). */}

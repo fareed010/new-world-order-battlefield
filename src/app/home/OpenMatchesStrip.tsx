@@ -1,6 +1,7 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
+import { FIND_PLAYERS } from '@/config/playNames';
 import { relayStore } from '@/lib/relayClient';
 import { roomList } from '@/lib/roomList';
 import MatchCard from '@/app/components/MatchCard';
@@ -20,7 +21,7 @@ export default function OpenMatchesStrip() {
       <h2 id="open-title" className="menu-label">
         Open rooms
       </h2>
-      {open.length === 0 && <p className="menu-empty">{list.status === 'offline' ? 'No link to the game server. Trying again…' : 'Nobody is waiting. Quick battle opens a room for others to join.'}</p>}
+      {open.length === 0 && <p className="menu-empty">{list.status === 'offline' ? 'No link to the game server. Trying again…' : `Nobody is waiting. Press ${FIND_PLAYERS} to open a room for others to join.`}</p>}
       {open.slice(0, CARDS).map((m) => (
         <MatchCard key={m.listingId} match={m} myPing={relay.pingMs} busy={busy === m.listingId} mine={mine(m.listingId)} onJoin={() => void join(m.listingId)} />
       ))}

@@ -8,7 +8,7 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
 
 ## 1. Getting into a battle
 
-- **The main menu** opens on your nation's forward base. **PLAY** starts a battle at once, and the line under it says
+- **The main menu** opens on your nation's forward base. **Quick battle** starts a battle at once, and the line under it says
   which. Every other page lies over the same scene. Mouse, touch, arrow keys with Enter and Esc, or a gamepad all work.
 - **World Crisis** (the first entry): the United States against Iran over the Gulf, an invented war run by a small cabinet. Pick a
   side and one of eight chairs; bots sit in all the others. **Play** starts at once, **Play with people** joins a crisis that runs or opens one,
@@ -16,9 +16,9 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
 - **Choose your nation** (**Nation**): it is remembered, the base behind the menu becomes its own, and every way to play uses it.
 - **Choose a battlefield** (**Nation**, **Battlefield** tab): the camera lifts to the Earth. Click a country there or its name
   in the panel. Until you pick another it is your nation's homeland. The panel shows terrain, climate and rivals.
-- **PLAY** (or press P): one press into an offline battle there, your nation against one AI nation, a different one after each
+- **Quick battle** (or press P): one press into an offline battle there, your nation against one AI nation, a different one after each
   battle. On World War you face the other four. The AI starts at Recruit.
-- **Quick battle** (**Multiplayer**): online. It finds an open room or starts one and takes you to the
+- **Find players** (**Multiplayer**): online. It finds an open room or starts one and takes you to the
   room with your nation. If another commander already leads that nation you get the next free one.
 - **Custom battle**: pick the nation, the map, the weather and how strong the
   opponents are. Alliances, more AI nations and partner nations unfold below. It remembers your last setup.
@@ -47,7 +47,7 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
 
 ### Your first ten minutes
 
-1. **Start.** Press **PLAY**. The camera comes down from space to your base. The line at the top says what wins the
+1. **Start.** Press **Quick battle**. The camera comes down from space to your base. The line at the top says what wins the
    battle and where the enemy headquarters is.
 2. **Follow Field orders** (bottom left). It names one building at a time: Power Plant, Ore Refinery, Barracks, Gun Turret,
    War Factory. Press its **Build** button and it goes up on a good spot. To pick the ground yourself, use its build card:

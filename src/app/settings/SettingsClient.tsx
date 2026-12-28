@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { use, useRef, useState, useSyncExternalStore } from 'react';
 import { browser } from 'react-dom';
+import { FIND_PLAYERS } from '@/config/playNames';
 import { resetProfile, saveProfile } from '@/lib/profile';
 import { clearHistory, finishedCount, NEWCOMER_MATCHES } from '@/lib/history';
 import { SIMPLE_CONTROLS, simpleControls, simpleControlsOn } from '@/lib/simpleControls';
@@ -132,8 +133,8 @@ function Gameplay() {
     <div className="menu-options">
       <Toggle id="pref-field-orders" label="Field orders" note="What to build first, step by step in battle" value={fieldOrdersOn(orders, newcomer)} onChange={(v) => fieldOrders.set(v)} />
       <Toggle id="pref-damage-numbers" label="Damage numbers" note="They rise from what the unit you drive hits" value={numbers} onChange={(v) => damageNumbers.set(v)} />
-      <Toggle id="pref-autoready" label="Ready at once" note="In a quick battle" value={prefs.autoReadyQuickPlay} onChange={(v) => saveProfile({ prefs: { autoReadyQuickPlay: v } })} />
-      <Toggle id="pref-autodeploy" label="AI when nobody comes" note="A quick battle starts against the AI after 55 seconds" value={prefs.autoDeployAlone} onChange={(v) => saveProfile({ prefs: { autoDeployAlone: v } })} />
+      <Toggle id="pref-autoready" label="Ready at once" note={`After you press ${FIND_PLAYERS}`} value={prefs.autoReadyQuickPlay} onChange={(v) => saveProfile({ prefs: { autoReadyQuickPlay: v } })} />
+      <Toggle id="pref-autodeploy" label="AI when nobody comes" note={`${FIND_PLAYERS} starts a battle against the AI after 55 seconds`} value={prefs.autoDeployAlone} onChange={(v) => saveProfile({ prefs: { autoDeployAlone: v } })} />
     </div>
   );
 }

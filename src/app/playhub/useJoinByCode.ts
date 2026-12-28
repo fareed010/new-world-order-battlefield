@@ -2,7 +2,8 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { PLAY_VS_AI, askBeforeJoinLeaves, joinAndSeat, joinCodeErrorCopy, joinErrorToast, playVsAiUrl } from '@/lib/quickPlay';
+import { QUICK_BATTLE } from '@/config/playNames';
+import { askBeforeJoinLeaves, joinAndSeat, joinCodeErrorCopy, joinErrorToast, playVsAiUrl } from '@/lib/quickPlay';
 import type { CountryId } from '@/shared/types';
 import { showToast } from '@/app/toasts/toastStore';
 
@@ -18,7 +19,7 @@ export function useJoinByCode() {
       title: 'Uplink offline',
       body: "Can't reach the game server right now. Play a battle vs AI, or try again in a moment.",
       tone: 'warning',
-      actions: [{ label: PLAY_VS_AI, onClick: () => router.push(playVsAiUrl()) }],
+      actions: [{ label: QUICK_BATTLE, onClick: () => router.push(playVsAiUrl()) }],
     });
   const join = async (code: string, team: CountryId | null = null, force = false): Promise<void> => {
     // Polish loop 69: joining another room drops the briefing this tab waits in; ask first.

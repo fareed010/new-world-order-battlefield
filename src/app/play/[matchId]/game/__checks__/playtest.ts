@@ -1211,14 +1211,14 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   const read = (...p: string[]) => readFileSync(join(app, ...p), 'utf8');
   const hub = read('playhub', 'PlayHub.tsx');
   const notice = hub.slice(hub.indexOf('id="playhub-offline"'), hub.indexOf('<OpenMatchesStrip />'));
-  check(notice.length > 0 && !/<button/.test(notice), 'play hub: the offline notice has no second Play vs AI button (the main menu PLAY is the one)');
+  check(notice.length > 0 && !/<button/.test(notice), 'play hub: the offline notice has no second button into a battle against the AI (the one at the foot is it)');
   check(/<Screen title="Profile"/.test(read('(hub)', 'profile', 'page.tsx')), 'profile: a visible Profile title like Play / Matches / Settings');
   check(/<StorageNotice \/>/.test(read('(hub)', 'layout.tsx')) && /<StorageNotice \/>/.test(read('join', '[code]', 'JoinClient.tsx')), 'blocked storage: the hub and the invite landing say settings will not be kept');
   // Playtest 13: /join wore the lobby TopBar (its header jumped).
   check(/<HubFrame>/.test(read('join', '[code]', 'JoinClient.tsx')) && !/import TopBar/.test(read('join', '[code]', 'JoinClient.tsx')), '/join uses the menus\' frame, not the lobby TopBar');
   // Playtest 13: three offline PLAY labels (PLAY vs AI / Play offline / PLAY vs AI (offline)).
   for (const f of [['components', 'PlayButton.tsx'], ['matches', 'MatchesClient.tsx'], ['lobby', 'screens', 'RelayDownScreen.tsx']])
-    check(!/Play offline|vs AI \(offline\)/i.test(read(...f).replace(/\/\*[\s\S]*?\*\//g, '')), `one offline PLAY label (PLAY_VS_AI) in ${f.join('/')}`);
+    check(!/Play offline|vs AI \(offline\)/i.test(read(...f).replace(/\/\*[\s\S]*?\*\//g, '')), `one offline PLAY label (QUICK_BATTLE) in ${f.join('/')}`);
   // Playtest 13: Play and Matches say you still hold a briefing (only Home did).
   check(/<ContinueCard rematch=\{false\} \/>/.test(hub) && /<ContinueCard rematch=\{false\} \/>/.test(read('matches', 'MatchesClient.tsx')), 'Play and Matches show the waiting-briefing card');
   // Playtest 13: Create briefing opens the room on the roster and Ready up, not under the invite sheet.
