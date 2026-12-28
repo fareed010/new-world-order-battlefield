@@ -10,6 +10,11 @@ import type { Entity, FlightEnd } from '@/engine';
 import { Field } from '@/engine/__checks__/directControl';
 import { firedOf } from '../fired';
 import { mayCommandUnit } from '../roleGate';
+import type { Box } from '../../game3d/hudBoxes';
+import { drawDroneMarks } from '../droneMarks';
+import { gridToScreen, type Camera } from '../iso';
+import { mapWord } from '../keepOut';
+import { droneLine } from '../results';
 import { DroneWatch, answers, calledBy, dronesHud, endWords, fallsInside, forecastWords, readyTeams, teamHint, type DroneNews } from '../droneDesk';
 
 const RULES: Partial<MatchConfig> = { steadyWar: true, spacing: true, longGuns: true, bigFights: true, finalRules: true, nativeArms: true, drones: true };
@@ -121,7 +126,7 @@ assert.deepEqual(
   const seconds = (end.tick - warnings[0].at) / TICK_RATE_HZ;
   assert.ok(seconds >= 4, `he is told ${seconds} s before`);
   assert.deepEqual([warnings[0].n.x, warnings[0].n.y], [t.x, t.y], 'the way to it leads elsewhere');
-  assert.deepEqual(mine.map((n) => n.text), ['Drone hit Harvester'], 'what the sender is told');
+  assert.deepEqual(mine.map((n) => n.text), ['Drone hit Harvester: side, 99% left'], 'what the sender is told');
   console.log(`droneDesk: the hunted has ${seconds.toFixed(1)} s`);
 }
 
@@ -154,12 +159,54 @@ assert.deepEqual(
   const seen = f.sim.getVisibility('n-0')[Math.floor(gun.y / 256) * f.sim.state.width + Math.floor(gun.x / 256)] === 2;
   assert.ok(!seen, 'setup: the turret is seen');
   assert.equal(mine.at(-1)?.text, 'Drone shot down', 'a gun in the fog is named');
+  assert.deepEqual(f.mine.tally, { launched: 1, hit: 0, shot: 1 });
+}
+
+// ---- A hit says where and how much is left, and the report counts ----
+{
+  const f = new Desk();
+  const team = f.team(20, 32);
+  // It looks away from the team, along the way the drone comes.
+  const t = Object.assign(f.put('b', 'light_tank', 40, 32), { heading: 0, hp: 500, maxHp: 1000 });
+  f.put('a', 'engineer', 43, 32);
+  f.step();
+  const { mine, end } = f.watch(f.send(team, t));
+  assert.deepEqual([end.why, end.side], ['hit', 'rear'], 'setup: not hit in the rear');
+  assert.ok(t.hp > 0, 'setup: it is destroyed');
+  assert.equal(mine.at(-1)?.text, `Drone hit ${f.sim.getUnitDef(t)!.name}: rear, ${Math.round(t.hp / 10)}% left`);
+  assert.deepEqual(f.mine.tally, { launched: 1, hit: 1, shot: 0 });
+  assert.deepEqual(f.his.tally, { launched: 0, hit: 0, shot: 0 }, 'he is told how many drones we launched');
+  assert.equal(droneLine(f.mine.tally), 'Your FPV drones: 1 launched, 1 hit, 0 shot down.');
+  assert.equal(droneLine(f.his.tally), null, 'a report of drones that never flew');
 }
 
 // ---- Every end has its line, short enough for a phone ----
 for (const why of ['hit', 'stopped', 'shot', 'slipped', 'battery', 'jammed', 'far', 'crew'] as const) {
-  const text = endWords(why, 'Bradley Fighting Vehicle', null, true);
+  const text = endWords(why, 'Bradley Fighting Vehicle', null, { side: 'rear', left: 100 });
   assert.ok(text.length > 8 && text.length <= 62, `${why}: "${text}"`);
+}
+
+// ---- No label is written over a drone ----
+{
+  const f = new Desk();
+  const team = f.team(20, 32);
+  const t = f.put('b', 'harvester', 46, 32);
+  f.put('a', 'engineer', 48, 32);
+  f.step();
+  const d = f.send(team, t);
+  for (let i = 0; i < 10; i++) f.step();
+  const cam: Camera = { x: 0, y: 0, zoom: 1, viewW: 1280, viewH: 720 };
+  const on = gridToScreen(cam, d.x / 256, d.y / 256);
+  Object.assign(cam, { x: on.x - 640, y: on.y - 360 });
+  const nothing: unknown = new Proxy(() => undefined, { get: (_t, k) => (k === 'measureText' ? (s: string) => ({ width: s.length * 8 }) : nothing), set: () => true, apply: () => undefined });
+  const ctx = nothing as CanvasRenderingContext2D;
+  const taken: Box[] = [];
+  drawDroneMarks({ words: [], ctx, dpr: 1, cam, sim: f.sim, nationId: 'n-0', vis: f.sim.getVisibility('n-0'), alpha: 1, teams: [], taken });
+  assert.equal(taken.length, 1, 'the mark of a drone keeps no place for itself');
+  const [m] = taken;
+  mapWord(ctx, cam, 'Supply drop', (m.x0 + m.x1) / 2, m.y1, '#fff', taken);
+  const word = taken[1];
+  assert.ok(word && (word.x1 <= m.x0 || word.x0 >= m.x1 || word.y1 <= m.y0 || word.y0 >= m.y1), 'a label is written over the drone');
 }
 
 // ---- Without the rule nothing of it is there ----

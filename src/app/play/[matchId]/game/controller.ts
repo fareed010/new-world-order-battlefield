@@ -627,8 +627,8 @@ export interface HudSnapshot {
     sight: boolean;
     /** The ridden unit's ability, where this player may use it: seconds it still works, and until it is ready again. */
     ability: { name: string; left: number; wait: number } | null;
-    /** The one button of a ridden drone team, and whether the picture is its drone's (`away`). `boost`: seconds until it can. */
-    drone: { away: boolean; word: string; ready: boolean; lit: boolean; boost: number | null; boosts: boolean } | null;
+    /** The one button of a ridden drone team, and whether the picture is its drone's (`away`). `boost`: seconds until it can. `alarm`: the own base is under attack. */
+    drone: { away: boolean; word: string; ready: boolean; lit: boolean; boost: number | null; boosts: boolean; alarm: boolean } | null;
     /** What the ridden unit does on the spot (ViewControl.deed): become a base, or set down so many who are aboard. */
     deed: { what: 'deploy' | 'unload'; count: number } | null;
     /** The last input came from a gamepad: name its buttons. */
@@ -846,6 +846,7 @@ const OWN_SQUAD_TILES = 9;
 /** An enemy last seen this lately before he fell, fell in sight. */
 const FALLEN_IN_SIGHT_TICKS = 20;
 const ATTACK_ALERT_KINDS: ReadonlySet<string> = new Set(['base_attack', 'harvester_attack']);
+const BASE_ALERT: ReadonlySet<string> = new Set(['base_attack']);
 const UNIT_ALERT_KINDS: ReadonlySet<string> = new Set(['units_attack']);
 
 /** Alerts shown in the HUD ticker, and for how long each. */
@@ -1501,6 +1502,7 @@ export class GameController {
       ended: (eventId) => this.eventEnd(eventId),
       driveKey: () => (this.touchInput || window.matchMedia('(pointer: coarse)').matches ? null : this.views.onPad ? PAD.course.name : 'R'),
       alertPlace: () => this.alertPlace(),
+      baseAttack: () => this.baseAttack(),
       graver: (of) => this.graverAlert(of),
       sees: (e) => isEntityVisibleTo(this.sim, this.viewVisibility(), this.localNationId, e),
       selectedUnits: () => this.selectedOwnUnits(),
@@ -2595,13 +2597,13 @@ export class GameController {
       }
     }
     this.drawRemnants(ctx, now);
+    // Every word takes its place from those after it: the most urgent comes first.
+    const taken = [...this.hudBoxes.at(now)];
     if (this.sim.config.drones) {
       const teams = this.dronesArmed ? readyTeams(this.sim, this.localNationId, this.mayCommand) : droneTeams(this.sim, this.localNationId, this.mayCommand).filter((e) => this.selection.has(e.id));
       if (this.droneWords.length) this.droneWords = this.droneWords.filter((w) => seen - w.bornMs < DRONE_WORD_MS);
-      drawDroneMarks({ words: this.droneWords, ctx, dpr: this.dpr, cam: this.cam, sim: this.sim, nationId: this.localNationId, vis, alpha: this.loop.renderAlpha, teams, taken: [...this.hudBoxes.at(now)] });
+      drawDroneMarks({ words: this.droneWords, ctx, dpr: this.dpr, cam: this.cam, sim: this.sim, nationId: this.localNationId, vis, alpha: this.loop.renderAlpha, teams, taken });
     }
-    // Every word takes its place from those after it: the most urgent comes first.
-    const taken = [...this.hudBoxes.at(now)];
     this.drawStrikeIntel(ctx, now, taken);
     this.drawPings(ctx, now, taken);
     if (this.views.kind !== 'globe') drawMapEvents(ctx, this.dpr, this.cam, this.sim, this.localNationId, null, taken);
@@ -2661,6 +2663,12 @@ export class GameController {
     const chip = spaceAlertTarget(this.hudAlerts().filter((x) => x.id !== own?.id));
     const a = chip ? this.audio.alerts.find((x) => x.id === chip.id) : own ? null : this.latestPlacedAlert();
     return a && a.tileX !== null && a.tileY !== null ? this.placeOf(a, a.tileX, a.tileY) : null;
+  }
+
+  /** The own base under attack a moment ago: what the pilot of a drone is told, and where his key takes him. */
+  private baseAttack(): Course | null {
+    const a = this.latestPlacedAlert(BASE_ALERT);
+    return a && performance.now() - a.atMs < COMPASS_ALERT_MS ? this.placeOf(a, a.tileX!, a.tileY!) : null;
   }
 
   /** A danger is told of that is neither the ridden unit's own fight nor that of `of`. */
@@ -2834,14 +2842,14 @@ export class GameController {
       },
       pxPerTile: (x, z) => battle.pxPerTile(x, z) / scale,
       touch: this.touchInput || window.matchMedia('(pointer: coarse)').matches,
-      pad: onPad, nowMs: now, reducedMotion: reducedMotionNow(),
+      pad: onPad, nowMs: now, reducedMotion: reducedMotionNow(), alarm: this.baseAttack() !== null,
     });
   }
 
   private sortieHud(): NonNullable<HudSnapshot['view']>['drone'] {
     const s = this.views.sortie;
     if (!s) return null;
-    return { away: s.away, ...s.button, lit: s.button.ready || s.committed, boost: s.phase === 'flight' && !s.committed ? s.boostWait() : null, boosts: s.boostLeft() > 0 };
+    return { away: s.away, ...s.button, lit: s.button.ready || s.committed, boost: s.phase === 'flight' && !s.committed ? s.boostWait() : null, boosts: s.boostLeft() > 0, alarm: this.baseAttack() !== null };
   }
 
   /** What stands on the screen of a ridden unit: the HUD's own parts, and what its canvas draws. */
@@ -8852,7 +8860,7 @@ export class GameController {
   private matchStats(): MatchStatsRow[] {
     const st = this.sim.state;
     if (this.landTiles < 0) this.landTiles = Math.max(1, st.tiles.filter((t) => t !== Terrain.Water).length);
-    return matchStatsRows(this.sim, this.localNationId, (p) => this.colorOf(p.id), this.landTiles);
+    return matchStatsRows(this.sim, this.localNationId, (p) => this.colorOf(p.id), this.landTiles, { ...this.droneWatch.tally });
   }
 }
 

@@ -39,8 +39,8 @@ const LEAN = { within: 0.2, reach: 14, pull: 3, most: 0.7, held: 0.25, heldS: 0.
 const SELF_BOOST = { aside: 0.09, afterS: 0.5, from: 2.5 } as const;
 
 /** Seconds of torn picture, and of the view from above after it. */
-export const STATIC_S = 0.35;
-export const STATIC_MOST_S = 0.5;
+const STATIC_S = 0.35;
+const STATIC_MOST_S = 0.5;
 const ABOVE_S = 2.6;
 /** The view from above: tiles from the place and over it, and how fast it drifts round (radians per second). */
 const ABOVE = { reach: 5, rise: 4.4, aside: 0.5, drift: 0.12 } as const;
@@ -264,11 +264,6 @@ export class DronePilot {
     if (this.flying || this.asked) this.host.release(this.teamId);
     this.droneId = this.asked = null;
     this.phase = 'team';
-  }
-
-  /** From above back to the team, before its time is up. */
-  back(): void {
-    if (this.phase === 'above' && !this.asked) this.go('team');
   }
 
   /** The line of the flight that has just ended. */

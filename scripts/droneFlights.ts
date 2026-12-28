@@ -91,6 +91,11 @@ function spoil(ids: Staged, how: Trouble): void {
     // Nobody sits at its controls here, so what a driver would do has to be held.
     const held = { ability: { id: 'smoke', untilTick: g.sim.tick + 400, readyTick: g.sim.tick + 900 }, drive: { seatIndex: 0, throttle: 0, fracX: 0, fracY: 0, aim: null, heardTick: g.sim.tick + 900, stillTicks: 0 } };
     for (const [k, v] of Object.entries(held)) Object.defineProperty(t, k, { configurable: true, get: () => v, set: () => undefined });
+  } else if (how === 'stopped') {
+    // Whoever has it: the rule is the same for every nation's.
+    const real = g.sim.getUnitDef.bind(g.sim);
+    const plated = { ...real(t)!, guards: { against: ['drone' as const], charges: 2, refillTicks: 400 } };
+    g.sim.getUnitDef = (e) => (e.id === t.id ? plated : real(e));
   } else if (how === 'crew') sim.damage(g.sim.getEntity(ids.team)!, 1e8, null, null, true);
   else if (how === 'battery' && d?.flight) (d.flight as { launchedTick: number }).launchedTick = g.sim.tick - 385;
   else if (how === 'miss' && d) {
@@ -103,6 +108,14 @@ function spoil(ids: Staged, how: Trouble): void {
       t.y = t.prevY = Math.round(t.y + Math.cos(yaw) * 900);
     }, 10);
   }
+}
+
+/** Somebody shoots at the base. */
+function raid(): void {
+  const g = (window as { __game?: GameController }).__game!;
+  const foe = g.sim.state.players.find((p) => p.id !== g.localNationId)!;
+  const home = g.sim.state.entities.find((e) => e.kind === 'structure' && e.ownerId === g.localNationId)!;
+  (g.sim as unknown as { damage(t: Entity, n: number, source: null, by: string, ignoreArmor: boolean): void }).damage(home, 20, null, foe.id, true);
 }
 
 /** The scripted hand takes over, from the next picture on. Every flight that ends is put down. */
@@ -201,13 +214,22 @@ export interface Sky {
   driven: string | null;
   tick: number;
   age: number;
+  /** "Base under attack" is up. */
+  alarm: boolean;
+  riding: boolean;
+  /** From the middle of the view from above to the base: 0.5 is the rim. */
+  fromHome: number;
 }
 
 function sky(): Sky {
   const w = window as unknown as { __game?: GameController; __flights?: string[] };
   const g = w.__game!;
   const s = g.views.sortie;
+  const inner = g as unknown as { baseAttack(): object | null; cam: { viewW: number; viewH: number }; unitScreenPos(e: Entity): { x: number; y: number } };
+  const home = g.sim.state.entities.find((e) => e.kind === 'structure' && e.ownerId === g.localNationId);
+  const at = home && inner.unitScreenPos(home);
   return {
+    alarm: inner.baseAttack() !== null, riding: g.views.pilot !== null, fromHome: at ? Math.max(Math.abs(at.x / inner.cam.viewW - 0.5), Math.abs(at.y / inner.cam.viewH - 0.5)) : 9,
     tick: g.sim.tick, age: s?.drone?.flight ? g.sim.tick - s.drone.flight.launchedTick : -1,
     phase: s?.phase ?? null, word: s?.button.word ?? null, to: s && Number.isFinite(s.to) ? s.to : 99, noise: s?.noise ?? 0, committed: s?.committed ?? false, line: s?.line ?? '', why: s?.end?.why ?? null, flights: w.__flights ?? [],
     aloft: g.sim.state.entities.filter((e) => e.flight && !e.flight.end && e.ownerId === g.localNationId).length,
@@ -245,6 +267,14 @@ export class Flights {
   }
 
   spoil = (how: Trouble) => this.t.run(spoil, this.staged!, how);
+
+  /** The base is shot at until the pilot is told of it. */
+  async alarm(): Promise<void> {
+    for (const end = Date.now() + 15_000; !(await this.look()).alarm; await sleep(300)) {
+      if (Date.now() > end) throw new Error(`${this.hand}: nobody tells the pilot that the base is under attack`);
+      await this.t.run(raid);
+    }
+  }
 
   robot = (seed = 11, goal: 'straight' | 'rear' = 'straight', away = false) => this.t.run(letRobotFly, DroneRobot.toString(), this.hand, this.staged!.target, seed, goal, away);
 

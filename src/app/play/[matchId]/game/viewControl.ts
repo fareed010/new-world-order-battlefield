@@ -207,6 +207,8 @@ export interface ViewHost {
   driveKey(): string | null;
   /** Where the latest attack or event is, or null. */
   alertPlace(): Course | null;
+  /** Where the own base is under attack right now, or null. */
+  baseAttack(): Course | null;
   /** An alert about something worse than the fight of unit `of` is up. */
   graver(of: Entity): boolean;
   sees(e: Readonly<Entity>): boolean;
@@ -923,7 +925,7 @@ export class ViewControl {
   /** G: into the unit under fire that needs it most, else over to the latest attack. */
   help(): void {
     if (this.sortie?.away) {
-      const at = this.host.alertPlace();
+      const at = this.host.baseAttack() ?? this.host.alertPlace();
       return at ? this.toCommand(at) : this.host.notice('No attack to go to right now');
     }
     const to = this.trouble();

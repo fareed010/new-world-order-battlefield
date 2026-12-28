@@ -27,6 +27,8 @@ export interface GogglesInput {
   pad: boolean;
   nowMs: number;
   reducedMotion: boolean;
+  /** The own base is under attack: one line and the key that goes there. */
+  alarm: boolean;
 }
 
 /** Where everything stands; the browser tests hold it against the buttons. */
@@ -81,6 +83,7 @@ export function drawGoggles(inp: GogglesInput): void {
   const plan = gogglesPlan(w, h);
   if (s.phase === 'above') {
     above(inp, plan);
+    alarm(inp, Math.max(plan.top + 34, h * 0.2) + 50);
     ctx.restore();
     return;
   }
@@ -91,6 +94,7 @@ export function drawGoggles(inp: GogglesInput): void {
     instruments(inp, plan);
     if (!inp.touch) prompt(inp, plan, s.button.word, s.open || s.committed, null);
     if (!inp.touch) keys(inp, plan);
+    alarm(inp, plan.top + 64);
   }
   ctx.restore();
 }
@@ -267,6 +271,17 @@ function keys({ ctx, sortie: s, pad, w }: GogglesInput, plan: GogglesPlan): void
   if (wait !== null && !s.committed) all.push([pad ? PAD.ability.name : 'Q', s.boostLeft() > 0 ? 'BOOST ON' : wait > 0 ? `BOOST ${Math.ceil(wait)}` : 'BOOST', s.boostLeft() > 0 ? CTA : wait > 0 ? DIM : READY]);
   all.push([pad ? PAD.command.name : 'ESC', 'LET IT FLY ON', DIM]);
   row(ctx, all, w / 2, plan.keys);
+}
+
+/** News from home. On a touch screen it is a button (TouchDrone). */
+function alarm({ ctx, w, pad, touch, alarm: on }: GogglesInput, y: number): void {
+  if (!on || touch) return;
+  const words = 'BASE UNDER ATTACK';
+  const cap = pad ? PAD.alert.name : 'G';
+  setFont(ctx, 'label', 18);
+  const wide = ctx.measureText(words).width + keyWidth(ctx, cap) + 9;
+  plate(ctx, w / 2 - wide / 2 - 16, y - 17, wide + 32, 34, HOSTILE);
+  text(ctx, words, w / 2 - wide / 2 + key(ctx, cap, w / 2 - wide / 2, y, HOSTILE) + 9, y + 1, INK, 18, 'left');
 }
 
 function row(ctx: CanvasRenderingContext2D, all: readonly (readonly [string, string, string])[], x: number, y: number): void {

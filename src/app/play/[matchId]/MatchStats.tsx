@@ -117,6 +117,7 @@ export default function MatchStats({
   grouped?: boolean;
 }) {
   const groups = groupMatchStats(rows, grouped);
+  const drones = rows.find((r) => r.isLocal)?.drones;
   // Lower is better for losses; higher for everything else. Ties across every nation highlight nothing.
   const best = bestColumnValues(
     rows,
@@ -212,6 +213,7 @@ export default function MatchStats({
           </table>
         </div>
       </div>
+      {drones && <p className="mt-2 text-[15px] leading-snug text-[var(--text)]">{drones}</p>}
       {/* Lost can exceed built (playtest 6): say why under the table, not only in a tooltip. */}
       <p className="mt-2 text-[12px] leading-snug text-[var(--text-muted)]">
         Units built counts factory production only; units lost also counts starting forces, free harvesters and air drops.

@@ -42,6 +42,7 @@ export interface DroneMarksInput {
   alpha: number;
   /** The teams about to be sent: those selected, or all that are ready while the button aims. */
   teams: readonly Entity[];
+  /** Where nothing may be written; every drone's mark is added, or an event's label hides it. */
   taken: Box[];
 }
 
@@ -79,11 +80,12 @@ export function drawDroneMarks(inp: DroneMarksInput): void {
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.lineJoin = ctx.lineCap = 'round';
+  // The drones first, so that every word keeps clear of them.
+  for (const d of seenEntities(sim, vis, nationId)) if (d.flight && !d.flight.end && d.hp > 0) drawDrone(inp, d);
   if (teams.length) {
     drawJammers(inp);
     for (const t of teams) stroke(ctx, ring(cam, t.x / SUBTILES_PER_TILE, t.y / SUBTILES_PER_TILE, reachOf(sim, t)), RING.reach, 2);
   }
-  for (const d of seenEntities(sim, vis, nationId)) if (d.flight && !d.flight.end && d.hp > 0) drawDrone(inp, d);
   for (const w of inp.words) {
     const at = gridToScreen(cam, w.x / SUBTILES_PER_TILE, w.y / SUBTILES_PER_TILE);
     if (shareInView(at, { x: at.x + 1, y: at.y }, cam)) mapWord(ctx, cam, w.text, at.x, at.y - 34, INK, taken);
@@ -129,7 +131,7 @@ function drawJammers({ ctx, cam, sim, nationId, taken }: DroneMarksInput): void 
 }
 
 /** Four corners round the drone; a hostile one stands on its point. Its line goes to what it hunts, if that is known. */
-function drawDrone({ ctx, cam, sim, nationId, vis, alpha }: DroneMarksInput, d: Entity): void {
+function drawDrone({ ctx, cam, sim, nationId, vis, alpha, taken }: DroneMarksInput, d: Entity): void {
   const mine = d.ownerId === nationId;
   const ally = mine || sim.isAllied(d.ownerId, nationId);
   const color = ally ? READY : HOSTILE;
@@ -150,6 +152,7 @@ function drawDrone({ ctx, cam, sim, nationId, vis, alpha }: DroneMarksInput, d: 
   const team = mine && sim.getUnitDef(d)?.flight?.linkTicks === null ? sim.getEntity(d.flight!.teamId) : undefined;
   if (team && team.hp > 0) stroke(ctx, [[gridToScreen(cam, team.x / SUBTILES_PER_TILE, team.y / SUBTILES_PER_TILE), body]], INK, 1);
   const r = Math.max(MARK, 13 * cam.zoom);
+  taken.push({ x0: body.x - r, y0: body.y - r, x1: body.x + r, y1: body.y + r });
   const turn = ally ? Math.PI / 4 : 0;
   const lines: [Point, Point][] = [];
   for (let i = 0; i < 4; i++) {

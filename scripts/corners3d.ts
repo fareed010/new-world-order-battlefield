@@ -25,10 +25,11 @@
  *   kinds  nine kinds of units selected: each has its tile and a press on it keeps that kind; a mobile yard and a loaded transport, whose six buttons are read whole
  *   drones, dronesTouch, dronesPad, dronesFlat   FPV drones by mouse, by finger at night, by gamepad, and in 2D: the forecast stands at the target before the launch, one press sends a drone and it hits,
  *          the hunted is told in time, and the button covers nothing at any size
+ *          Also: a press on the warning goes to the hunted, a jammed drone takes a second tap, and a team is trained from its card
  *   dronesOwn   drones of the nations' own, by day and by night: China's come in threes after one press, a thread leads back from Russia's to its crew, and the first enemy drone brings one
  *          Field order with what his nation has against it, never again in the next battle
  *   pilot, pilotTouch, pilotPad   a drone flown by hand with 200 ms on the line: by mouse by day, by thumb on a rainy night, by gamepad in snow with less motion. Three quick presses
- *          launch one drone, a scripted hand hits, every way to lose one is told for what it was, and no button covers another
+ *          launch one drone, a scripted hand hits, every way to lose one is told for what it was, one key goes home when the base is hit, and no button covers another
  *     --flights=2                  flights by the scripted hand in each of them
  *     --delay=4                    ticks (50 ms) between a hand and its effect; 1 is the least, as no battle starts with none
  *   report the word over the report of a battle won and lost keeps the same margin on both sides at every size; the panels open softly, and stand at once under reduced motion
@@ -957,6 +958,27 @@ function lookAtUnit(id: number): void {
   if (g && e) g.centerOnTile(e.x / 256, e.y / 256);
 }
 
+/** To the side of the map that is far from the base. */
+function lookAway(): void {
+  const g = (window as { __game?: GameController }).__game;
+  const home = g?.sim.state.entities.find((e) => e.kind === 'structure' && e.ownerId === g.localNationId);
+  if (g && home) g.centerOnTile(g.sim.state.width - home.x / 256, g.sim.state.height - home.y / 256);
+}
+
+function inMiddle(id: number): boolean {
+  const g = (window as { __game?: GameController }).__game as unknown as { sim: GameController['sim']; unitScreenPos(e: Entity): { x: number; y: number }; cam: { viewW: number; viewH: number } };
+  const { x, y } = g.unitScreenPos(g.sim.getEntity(id)!);
+  return Math.abs(x / g.cam.viewW - 0.5) < 0.3 && Math.abs(y / g.cam.viewH - 0.5) < 0.3;
+}
+
+/** The teams are ready again, or gone. */
+function setTeams(ready: boolean): void {
+  const g = (window as { __game?: GameController }).__game;
+  for (const e of g?.sim.state.entities ?? []) if (e.typeId === 'drone_team' && e.ownerId === g!.localNationId) Object.assign(e, ready ? { cooldown: 0 } : { hp: 0 });
+}
+
+const teamsOwned = `window.__game.sim.state.entities.filter((e) => e.typeId === 'drone_team' && e.hp > 0 && e.ownerId === window.__game.localNationId).length`;
+
 /** As far out as a gamepad takes the command view (PAD_FARTHEST_ZOOM); the globe comes after it. */
 function zoomOut(): void {
   const g = (window as { __game?: GameController }).__game as unknown as { cam: { viewW: number; viewH: number }; zoomAround(x: number, y: number, zoom: number): void } | undefined;
@@ -1025,12 +1047,36 @@ async function playDrones(t: Tab, how: 'mouse' | 'touch' | 'flat' | 'pad'): Prom
     check(/2 of \d/.test((await card.textContent()) ?? ''), `the card of the Drone Team reads "${await card.textContent()}"`);
     return hunt;
   }
-  await t.run(lookAtUnit, staged.harvester);
+  // Told while he looks elsewhere: a press on the warning goes there.
+  await t.run(lookAway);
   await hunt();
   await wait('the warning', (s) => s.told.some((w) => /^Drone at Harvester/.test(w)), 20_000);
+  const warning = t.page.getByRole('button', { name: /^Drone at Harvester/ }).first();
+  if (how === 'touch') await warning.tap({ timeout: 3000 });
+  else await warning.click({ timeout: 3000 });
+  for (const end = Date.now() + 3000; !(await t.run(inMiddle, staged.harvester)); await sleep(60)) check(Date.now() < end, 'a press on the warning does not go to the harvester');
   await sleep(600);
   await t.shot('5-hunted');
   await t.page.getByRole('button', { name: /^3 sent\. Again\?/ }).waitFor({ timeout: 60_000 });
+  if (how === 'touch') {
+    // A finger is told that it would be jammed, and only a second tap sends it.
+    await t.run(jamTarget, staged.target);
+    await t.run(lookAtUnit, staged.target);
+    await t.run(setTeams, true);
+    await sleep(1200);
+    const before = (await state()).aloft;
+    await button.tap();
+    await sleep(300);
+    const at = await state();
+    await press(at.x, at.y);
+    await t.page.getByText(/tap again to send it all the same/).first().waitFor({ timeout: 3000 });
+    await sleep(500);
+    await t.shot('6-tap-again');
+    check((await state()).aloft === before, 'one tap sends a drone that will be jammed');
+    const again = await state();
+    await press(again.x, again.y);
+    await wait('a drone after the second tap', (s) => s.aloft === before + 1, 3000);
+  }
   return hunt;
 }
 
@@ -1095,8 +1141,29 @@ async function playPilot(t: Tab, hand: 'mouse' | 'thumb' | 'pad', spoiled: reado
     said(`${t.name}: ${how}: ${end.why}, "${end.line}"`);
     check(end.why && ENDED[how].includes(end.why) && end.line, `${how}: it ended with ${end.why}, "${end.line}"`);
   }
+  // News from home, and the one key that goes there. The drone flies on by itself.
+  await f.wait('the team', (s) => s.phase === 'team', 10_000);
+  await f.stage(24);
+  await f.wait('a team that is ready', (s) => s.phase === 'team' && s.word === 'LAUNCH', 6000);
+  await f.launch();
+  await f.alarm();
+  await sleep(300);
+  await t.shot('7-alarm');
+  if (hand === 'mouse') await t.page.keyboard.press('g');
+  else if (hand === 'thumb') await t.page.getByRole('button', { name: 'Base under attack' }).tap();
+  else {
+    await t.page.evaluate('__pad.buttons[4] = { pressed: true, value: 1 }');
+    await sleep(150);
+    await t.page.evaluate('__pad.buttons[4] = { pressed: false, value: 0 }');
+  }
+  await f.wait('the view of the base', (s) => !s.riding && s.fromHome < 0.4, 5000);
+  // The order to let go takes as long as any other.
+  await f.wait('the drone to be let go', (s) => s.driven === null, 1000);
+  await sleep(700);
+  const home = await f.look();
+  check(home.aloft === 1 && home.driven === null, `after going home ${home.aloft} drones fly and ${home.driven} is driven`);
+  await t.shot('8-home');
   for (const [width, height] of sizes) {
-    await f.wait('the team', (s) => s.phase === 'team', 10_000);
     await t.page.setViewportSize({ width, height });
     await f.stage(20);
     await f.wait('a team that is ready', (s) => s.phase === 'team' && s.word === 'LAUNCH', 6000);
@@ -1105,7 +1172,8 @@ async function playPilot(t: Tab, hand: 'mouse' | 'thumb' | 'pad', spoiled: reado
     await t.shot(`fit-${width}x${height}-team`);
     await f.launch();
     await f.robot();
-    await sleep(1500);
+    await f.alarm();
+    await sleep(700);
     wrong.push(...((await t.run(misfits)) as string[]));
     await t.shot(`fit-${width}x${height}-flight`);
     await f.wait('the view from above', (s) => s.phase === 'above', 30_000);
@@ -1114,6 +1182,16 @@ async function playPilot(t: Tab, hand: 'mouse' | 'thumb' | 'pad', spoiled: reado
     await t.shot(`fit-${width}x${height}-above`);
     check(!wrong.length, `flying, ${width}x${height}: ${wrong.join('; ')}`);
   }
+  // The report counts them.
+  await t.run(winNow);
+  await sleep(2500);
+  await t.page.keyboard.press('Enter');
+  const line = t.page.getByText(/^Your FPV drones: \d+ launched, \d+ hit, \d+ shot down\.$/).first();
+  await line.waitFor({ timeout: 20_000 });
+  await line.scrollIntoViewIfNeeded();
+  await sleep(500);
+  await t.shot('9-report');
+  said(`${t.name}: ${await line.textContent()}`);
 }
 
 interface Case {
@@ -1950,6 +2028,15 @@ const CASES: Record<string, Case> = {
       const hunt = await playDrones(t, 'mouse');
       await t.dronesFit([[1440, 900], [1280, 720], [1024, 768]]);
       await dronesFromAbove(t, hunt, [[1440, 900]]);
+      // A team from its card.
+      await t.run(setTeams, false);
+      await sleep(400);
+      await t.page.keyboard.press('z');
+      await t.page.getByRole('tab', { name: /^Infantry/ }).first().click({ timeout: 5000 });
+      await t.page.getByRole('button', { name: /^Drone Team/ }).first().click({ timeout: 5000 });
+      await sleep(700);
+      await t.shot('7-training');
+      for (const end = Date.now() + 40_000; !(await t.page.evaluate(teamsOwned)); await sleep(200)) check(Date.now() < end, 'a press on the card trains no Drone Team');
     },
   },
   dronesTouch: {
@@ -2020,7 +2107,7 @@ const CASES: Record<string, Case> = {
       await t.page.setViewportSize({ width: 1440, height: 900 });
       await t.start({ map: 'deu', ai: 'russia:easy', time: 'day', weather: 'clear' });
       await t.until('the battlefield', (s) => s.drawing && s.tick > 5 && !s.opening && !s.away, 60_000);
-      await playPilot(t, 'mouse', ['jam', 'guns', 'smoke', 'far', 'miss', 'crew', 'battery'], [[1280, 720], [1024, 768]]);
+      await playPilot(t, 'mouse', ['jam', 'guns', 'smoke', 'far', 'miss', 'crew', 'battery', 'stopped'], [[1280, 720], [1024, 768]]);
     },
   },
   pilotTouch: {

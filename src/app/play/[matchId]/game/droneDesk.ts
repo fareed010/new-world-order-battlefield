@@ -152,10 +152,25 @@ interface Watched {
   target: string;
 }
 
+/** Drones of one nation since the battle began, for its report. */
+export interface DroneTally {
+  launched: number;
+  hit: number;
+  shot: number;
+}
+
+/** What a hit did to one that still stands, as far as it is seen. `side`: null = it makes no difference there. */
+interface HitSeen {
+  side: FlightEnd['side'] | null;
+  left: number;
+}
+
 /** Told every tick, as a drone that is over is there for one tick only. */
 export class DroneWatch {
   private readonly flights = new Map<EntityId, Watched>();
   private readonly warned = new Set<EntityId>();
+  private readonly counted = new Set<EntityId>();
+  readonly tally: DroneTally = { launched: 0, hit: 0, shot: 0 };
 
   constructor(
     private readonly sim: Simulation,
@@ -179,6 +194,10 @@ export class DroneWatch {
       const f = d.flight;
       if (!f) continue;
       const mine = d.ownerId === nationId;
+      if (mine && !this.counted.has(d.id)) {
+        this.counted.add(d.id);
+        this.tally.launched++;
+      }
       const target = d.targetId === null ? undefined : sim.getEntity(d.targetId);
       const hunted = !mine && !!target && target.hp > 0 && target.ownerId === nationId;
       if (target && target.hp > 0 && (mine ? isEntityVisibleTo(sim, vis, nationId, target) : hunted)) this.flights.set(d.id, { mine, target: this.nameOf(target) });
@@ -194,12 +213,20 @@ export class DroneWatch {
       const known = this.flights.get(d.id);
       const by = f.end.otherId === undefined ? undefined : sim.getEntity(f.end.otherId);
       const shooter = by && f.end.why === 'shot' && isEntityVisibleTo(sim, vis, nationId, by) ? this.nameOf(by) : null;
-      const text = mine ? endWords(f.end.why, known?.target ?? null, shooter, !!by && by.hp > 0) : this.warned.has(d.id) ? SAVED[f.end.why] : undefined;
+      const text = mine ? endWords(f.end.why, known?.target ?? null, shooter, by && by.hp > 0 ? this.hitSeen(by, f.end, vis) : null) : this.warned.has(d.id) ? SAVED[f.end.why] : undefined;
       news.push({ kind: 'drone_end', text: text ?? null, x: d.x, y: d.y, drone: at, way, end: f.end.why });
+      if (mine && f.end.why === 'hit') this.tally.hit++;
+      if (mine && f.end.why === 'shot') this.tally.shot++;
       this.flights.delete(d.id);
       this.warned.delete(d.id);
     }
     return { news, shots };
+  }
+
+  private hitSeen(e: Entity, end: FlightEnd, vis: Uint8Array): HitSeen | 'unseen' {
+    if (!isEntityVisibleTo(this.sim, vis, this.nationId, e)) return 'unseen';
+    const armored = e.kind === 'unit' && (this.sim.getUnitDef(e)?.armorClass ?? 'none') !== 'none';
+    return { side: armored ? end.side : null, left: Math.min(99, Math.max(1, Math.round((e.hp * 100) / e.maxHp))) };
   }
 
   private nameOf(e: Entity): string {
@@ -210,11 +237,15 @@ export class DroneWatch {
 
 const middleOf = (e: Entity): { x: number; y: number } => ({ x: e.x + (e.kind === 'structure' ? e.tileW * HALF : 0), y: e.y + (e.kind === 'structure' ? e.tileH * HALF : 0) });
 
-/** One plain line for each way a flight of one's own ends. */
-export function endWords(why: FlightEnd['why'], target: string | null, shooter: string | null, stands: boolean): string {
+const SIDE_WORD = { front: 'front', flank: 'side', rear: 'rear' } as const;
+
+/** One plain line for each way a flight of one's own ends. `stands`: what it hit is still there; null = it is not. */
+export function endWords(why: FlightEnd['why'], target: string | null, shooter: string | null, stands: HitSeen | 'unseen' | null): string {
   switch (why) {
     case 'hit':
-      return !target ? 'Drone hit its target' : stands ? `Drone hit ${target}` : `Drone destroyed ${target}`;
+      if (!target) return 'Drone hit its target';
+      if (!stands) return `Drone destroyed ${target}`;
+      return stands === 'unseen' ? `Drone hit ${target}` : `Drone hit ${target}: ${stands.side ? `${SIDE_WORD[stands.side]}, ` : ''}${stands.left}% left`;
     case 'stopped':
       return `${target ?? 'Its target'} stopped the drone: send another`;
     case 'shot':

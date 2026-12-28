@@ -7,7 +7,7 @@ import { DRONE_TEAM } from '@/config/arsenal';
 import { Mulberry32, SUBTILES_PER_TILE as S, type Entity, type FlightEnd, type LocalCommand } from '@/engine';
 import { Field } from '@/engine/__checks__/directControl';
 import type { MatchConfig } from '@/shared/types';
-import { DronePilot, STATIC_MOST_S } from '../dronePilot';
+import { DronePilot } from '../dronePilot';
 import { isEntityVisibleTo } from '../renderer';
 import { DroneRobot, type Hand } from './droneRobot';
 
@@ -225,7 +225,7 @@ function ends_(name: string, want: FlightEnd['why'], delay: number, stage: (s: S
   assert.equal(why, want, `${name}, ${delay} ms`);
   s.run(12);
   assert.equal(s.pilot.phase, 'above', `${name}: after the static`);
-  assert.ok(s.tornS <= STATIC_MOST_S, `${name}: static for ${s.tornS} s`);
+  assert.ok(s.tornS <= 0.5, `${name}: static for ${s.tornS} s`);
   assert.equal(s.sim.drivenUnitOf('n-0')?.id, s.team.hp > 0 ? s.team.id : undefined, `${name}: he is not back at his team`);
   return s;
 }
@@ -308,6 +308,21 @@ for (const delay of [0, 200]) {
   ends['smoked, 200 ms'] = end.why;
 }
 console.log(`dronePilot: ${Object.entries(ends).map(([k, v]) => `${k}: ${v}`).join(' · ')}`);
+
+// ---- The battle stalls just as a hit is shown: the static is over in half a second all the same ----
+{
+  const s = new Sky(200);
+  s.foe('light_tank', 32, 32);
+  s.launch();
+  for (let i = 0; i < 200 && s.pilot.phase !== 'static'; i++) s.tick(follow(s));
+  assert.ok(s.pilot.phase === 'static' && s.pilot.flying, 'setup: no hit is shown before its time');
+  let torn = 0;
+  for (let i = 0; i < 180; i++) {
+    s.pilot.frame(1 / 60, 0);
+    if (s.pilot.tear() > 0) torn += 1 / 60;
+  }
+  assert.ok(torn > 0.2 && torn <= 0.5, `static for ${torn.toFixed(2)} s`);
+}
 
 // ---- A hit that is shown and does not come true: it flies on ----
 {

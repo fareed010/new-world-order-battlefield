@@ -149,7 +149,10 @@ export function TouchDrone({ drone, views }: { drone: NonNullable<NonNullable<Hu
   const { boost } = drone;
   return (
     <div data-drone className={`pointer-events-none absolute inset-x-5 bottom-6 z-20 flex items-end justify-between short:bottom-3 ${left ? 'flex-row-reverse' : ''}`}>
-      <HudButton label="Command" onClick={() => views.leave()} />
+      <div className={`flex flex-col gap-2 ${left ? 'items-end' : 'items-start'}`}>
+        {drone.alarm && <HudButton tone="danger" wrap label="Base under attack" className="max-w-[118px]" onClick={() => views.help()} />}
+        <HudButton label="Command" onClick={() => views.leave()} />
+      </div>
       <div className={`flex items-end gap-3 ${left ? 'flex-row-reverse' : ''}`}>
         {boost !== null && (
           <button type="button" data-on={drone.boosts || undefined} onClick={() => views.useAbility()} aria-label="Boost" className={`hud-round h-[68px] w-[68px] px-1 ${drone.boosts ? '' : boost > 0 ? 'text-[var(--text-muted)] [--ring:var(--text-dim)]' : '[--ring:var(--ok)]'}`}>
