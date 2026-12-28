@@ -48,8 +48,8 @@ class EarthGlobe implements Globe {
   private readonly hidden: Object3D[] = [];
   private readonly nightSun = new Vector3();
   private shown = false;
-  /** It has only its small pictures: they do for the fall a battle opens with, and the sharp ones come when the camera first climbs. */
-  private unseen: boolean;
+  /** It has only its small pictures, which do for the fall a battle opens with. The sharp ones come when the camera first climbs, and a phone keeps the small ones. */
+  private small: boolean;
   /** How much of it was seen in the last frame, and how long it has been in the picture, in seconds. */
   private blend = 0;
   private seenFor = 0;
@@ -66,10 +66,8 @@ class EarthGlobe implements Globe {
     this.tilesAround = spansEarth(this.place) ? this.place.tilesPerRadian * Math.PI * 2 : 0;
     this.war = new War(ctx.renderer.domElement.parentElement, ctx.width, ctx.height, crossingsOf(country), WAR_ORDER);
     this.projector = new Projector(this.place, { plain: (x, y) => (country ? unmagnify(country, x, y) : [x, y]) });
-    // World Crisis opens on the globe. A phone keeps the small ones.
-    this.unseen = !this.theatre && ctx.quality !== 'low';
+    this.small = ctx.quality !== 'low';
     this.earth = new Earth(ctx.renderer, {
-      unseen: this.unseen,
       place: this.place,
       mapId: country,
       picture: ctx.modules.terrain?.picture,
@@ -105,10 +103,11 @@ class EarthGlobe implements Globe {
   update(frame: Frame): void {
     const { view, camera } = frame;
     const visible = view.globeBlend > 0;
-    if (this.unseen && visible) {
-      this.seenFor += frame.dt;
-      if ((this.shown && view.globeBlend > this.blend) || this.seenFor > FALL_S) {
-        this.unseen = false;
+    if (this.small) {
+      if (visible) this.seenFor += frame.dt;
+      // World Crisis is run from the globe: there they come as soon as all that the battle waits for is here.
+      if (this.theatre || (this.shown && view.globeBlend > this.blend) || this.seenFor > FALL_S) {
+        this.small = false;
         this.earth.sharpen();
       }
     }

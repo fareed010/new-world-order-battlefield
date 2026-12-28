@@ -21,6 +21,19 @@ export function breathe(): Promise<void> {
   });
 }
 
+/** Once the page draws its next picture; in a hidden tab, which draws none, a moment later. */
+export function nextFrame(): Promise<void> {
+  return new Promise((resolve) => {
+    const go = () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(late);
+      resolve();
+    };
+    const frame = requestAnimationFrame(go);
+    const late = setTimeout(go, 100);
+  });
+}
+
 /** Runs pieces of work in turn, pausing whenever `sliceMs` have passed since the last pause. */
 export async function inSlices<T>(items: Iterable<T>, work: (item: T) => void, sliceMs = 12): Promise<void> {
   let since = performance.now();
@@ -48,8 +61,9 @@ export function inWorker<Job, Result>(start: () => Worker, job: Job, stop?: Abor
 }
 
 /** The same, for work that has to be done: where workers are not to be had, `here` does it on the page. */
-export function offThread<Job, Result>(start: () => Worker, job: Job, here: (job: Job) => Result | Promise<Result>): Promise<Result> {
-  return inWorker<Job, Result>(start, job).catch((e) => {
+export function offThread<Job, Result>(start: () => Worker, job: Job, here: (job: Job) => Result | Promise<Result>, stop?: AbortSignal): Promise<Result> {
+  return inWorker<Job, Result>(start, job, stop).catch((e) => {
+    if (stop?.aborted) throw e;
     console.error('[world3d] loading on the page instead of in a worker:', e);
     return here(job);
   });

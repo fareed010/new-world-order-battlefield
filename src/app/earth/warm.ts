@@ -3,7 +3,7 @@
  * be fought on come in and are surveyed, so that Play vs AI falls straight to the ground. A phone gets the code alone, and the
  * rest once a battle's item or panel is touched: many only look, and pay for what comes. Framework-free.
  */
-import { isEarthMapId, type MapId } from '@/config/maps/catalog';
+import { THEATRE_MAP_IDS, isEarthMapId, type MapId } from '@/config/maps/catalog';
 import type { Quality } from '@/app/play/[matchId]/game3d/contract';
 import { earthQuality } from './stage';
 
@@ -24,6 +24,8 @@ const fetchAhead = (urls: readonly string[], signal?: AbortSignal) => Promise.al
 
 let code: Promise<unknown> | null = null;
 let pictures: Promise<unknown> | null = null;
+/** The sharp Earth, for a World Crisis: its battle opens without it, so it comes when all else is here. */
+let earth: Promise<unknown> | null = null;
 /** On a phone: a battle has been touched. */
 let wanted = false;
 /** Their files, on the way or in the browser's cache. */
@@ -78,6 +80,7 @@ async function warm(mapId: MapId, quality: Quality): Promise<void> {
   const [begun] = await Promise.all([terrain().then((m) => m.battlesBegun()), lands.get(mapId)]);
   await surveyLand(mapId, begun);
   await Promise.all([code, pictures]);
+  if ((THEATRE_MAP_IDS as readonly MapId[]).includes(mapId)) await (earth ??= import('@/app/play/[matchId]/game3d/globe/assets').then((m) => fetchAhead(m.sharpPictures(quality))));
 }
 
 /**
@@ -101,7 +104,7 @@ export function warmBattle(mapId: MapId, certain = false): () => void {
     warm(mapId, quality).catch((e: unknown) => {
       if (e instanceof DOMException && e.name === 'AbortError') return;
       // The battle loads what is missing, and says so when it cannot.
-      code = pictures = null;
+      code = pictures = earth = null;
       lands.delete(mapId);
     });
   };

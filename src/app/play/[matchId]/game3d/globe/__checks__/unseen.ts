@@ -11,10 +11,22 @@ g.fetch = (url: string) => {
   asked.push(url);
   return new Promise(() => {});
 };
+g.location = { href: 'http://localhost/play' };
+/** The sharp ones are unpacked away from the page: each would hold it for 40 ms. */
+let away: string[] = [];
+g.Worker = class {
+  postMessage(all: readonly { url: string }[]): void {
+    away.push(...all.map(({ url }) => new URL(url).pathname));
+  }
+  terminate(): void {}
+};
 /** Which pictures of the Earth were asked for since last time. */
 function pictures(): 'none' | 'small' | 'sharp' | 'both' {
-  const earth = asked.filter((url) => url.startsWith('/geo/earth/'));
+  const here = asked.map((url) => new URL(url, 'http://localhost').pathname).filter((url) => url.startsWith('/geo/earth/'));
+  assert.ok(here.every((url) => url.endsWith('-1k.webp')), 'sharp pictures are unpacked on the page: the first climb stops for them');
+  const earth = [...here, ...away];
   asked = [];
+  away = [];
   const small = earth.filter((url) => url.endsWith('-1k.webp')).length;
   return earth.length === 0 ? 'none' : small === earth.length ? 'small' : small === 0 ? 'sharp' : 'both';
 }
@@ -51,8 +63,10 @@ above(1);
 assert.equal(pictures(), 'small', 'the first moment over the Earth');
 for (let t = 0; t < 2.1; t += 0.1) above(1, 0.1);
 assert.equal(pictures(), 'sharp', 'a player who stays over the Earth');
-globe('gulf', 'medium');
-assert.equal(pictures(), 'sharp', 'World Crisis opens on the globe');
+const war = globe('gulf', 'medium');
+assert.equal(pictures(), 'small', 'World Crisis opens on the globe, but no battle waits for 2.2 MB of sharp pictures');
+war(0);
+assert.equal(pictures(), 'sharp', 'World Crisis, once all that it waits for is here');
 const phone = globe('gbr', 'low');
 assert.equal(pictures(), 'small', 'a phone');
 phone(1);

@@ -1,4 +1,4 @@
-/** The land fetched ahead of a battle (warm.ts): one survey for one battle, whether its files arrive before the battle asks for the ground or after; a phone waits until its player means it. */
+/** The land fetched ahead of a battle (warm.ts): one survey for one battle, whether its files arrive before the battle asks for the ground or after; the sharp Earth last, for a World Crisis; a phone waits until its player means it. */
 import assert from 'node:assert/strict';
 import { getMapDefinition } from '@/config/maps';
 import { loadMapDefinition } from '@/engine/map';
@@ -14,7 +14,11 @@ class Survey {
 /** The files of a land on their way, by land. */
 const onTheWay = new Map<string, (() => void)[]>();
 const arrived = { blob: async () => new Blob() };
+/** Everything asked for, in order. */
+const asked: string[] = [];
+const sharpEarth = () => asked.filter((url) => /^\/geo\/earth\/(day-4k|night|clouds|normal|ocean)\.webp$/.test(url));
 const slowly = (url: string) => {
+  asked.push(url);
   const land = /^\/geo\/maps\/(\w+)\//.exec(url)?.[1];
   if (!land) return Promise.resolve(arrived);
   return new Promise((resolve) => onTheWay.set(land, [...(onTheWay.get(land) ?? []), () => resolve(arrived)]));
@@ -70,10 +74,15 @@ async function main(): Promise<void> {
   await arrive('gulf');
   assert.equal(surveys, 0, 'the battle has begun its own survey, and the menu makes a second one that nobody takes');
 
+  await until('the sharp Earth of a World Crisis comes ahead of it', () => sharpEarth().length === 5);
+  assert.deepEqual(asked.slice(-5), sharpEarth(), 'after all that its battle cannot open without');
+  asked.length = 0;
+
   await menuThenPlay('gbr');
   await arrive('gbr');
   await until('the files arrive between Play and the battle: the survey begins at once', () => surveys > 0);
   assert.equal(surveys, 1, 'one survey, not two');
+  assert.equal(sharpEarth().length, 0, 'a battle on one land shows the sharp Earth to few');
   assert.equal(await battleGetsIt('gbr'), true, 'and the battle gets it');
 
   warmBattle('gulf');
