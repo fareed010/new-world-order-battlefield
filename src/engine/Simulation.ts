@@ -64,7 +64,8 @@ import {
   type ResolvedStructure,
   type ResolvedUnit,
 } from '@/config/countries';
-import { BASE_UNITS, SUBTILES_PER_TILE, WARHEAD_VS, type DamageClass } from '@/config/units';
+import { BASE_UNITS, SUBTILES_PER_TILE, vsPct, type DamageClass } from '@/config/units';
+import { farthestAimed, farthestReach, plainReach, reachTo } from '@/config/reach';
 import { BASE_STRUCTURES, MAP_TECH_BUILDINGS, type StructureDefinition } from '@/config/structures';
 import { COMMAND_TYPES, DIPLOMACY_MODES, RELAY_COMMAND_TYPES, RELAY_SEAT_ID, STATE_HASH_INTERVAL_TICKS } from '@/shared/types';
 import {
@@ -99,7 +100,7 @@ import { VETERANCY_RANKS, rankForKills } from '@/config/veterancy';
 import { BIG_FIGHTS } from '@/config/bigFights';
 import { EXPOSED_TICKS, MAX_UNITS_PER_SIDE, THEATRE_BUILDS_ABROAD, THEATRE_STRUCTURES, TREASURY_INDEX, theatreFor, theatreTechTree, type TheatreDefinition, type TheatreStructureId } from '@/config/theatre';
 import { FINAL_RULES, siegePct } from '@/config/finalRules';
-import { ABILITIES, ABILITY_IDS, CRUSH_RADIUS, DRIVEN_BONUS, abilityOf, aimedPct, crushes, arcs } from '@/config/driving';
+import { ABILITIES, ABILITY_IDS, CRUSH_RADIUS, DRIVEN_BONUS, abilityOf, aimedPct, crushes, arcs, type HandGun } from '@/config/driving';
 import { AIRLIFT, type PowerEffect } from '@/config/supportPowers';
 import {
   AUTO_ACQUIRE_INTERVAL_TICKS,
@@ -216,7 +217,7 @@ const HARVEST_CODES: Record<HarvestState, number> = {
 const hasOwn = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 /** In a player's hands with how far it does all its damage (handWeapon). */
-type Weapon = NonNullable<ResolvedUnit['weapon']> & { fullRangeTiles?: number };
+type Weapon = NonNullable<ResolvedUnit['weapon']> & Partial<Pick<HandGun, 'full'>>;
 /** Command types a seat may issue (everything except the relay-only ones). Lookup only. */
 const SEAT_COMMAND_TYPES: ReadonlySet<string> = new Set(
   COMMAND_TYPES.filter((t) => !(RELAY_COMMAND_TYPES as readonly string[]).includes(t)),
@@ -2713,7 +2714,7 @@ export class Simulation {
       this.fire(e, t, w, true);
       return;
     }
-    const reach = w.rangeTiles * S + HALF;
+    const reach = plainReach(w) * S + HALF;
     const far = dist > reach;
     const x = far ? e.x + Math.trunc((ux * reach) / AIM_ONE) : aim.x;
     const y = far ? e.y + Math.trunc((uy * reach) / AIM_ONE) : aim.y;
@@ -2763,7 +2764,7 @@ export class Simulation {
   /** A driven unit may hit t from where it stands: hostile, of a layer its weapon hits, in range and in sight. */
   private canShootNow(e: Entity, t: Entity, w: Weapon): boolean {
     if (t.hp <= 0 || t.transportId !== null || !this.isHostile(e.ownerId, t.ownerId) || !w.targets.includes(t.layer) || this.isTechStructure(t)) return false;
-    const r = w.rangeTiles * S + HALF;
+    const r = reachTo(w, t) * S + HALF;
     return this.distSq(e, t) <= r * r && this.seenBy(e.ownerId, t) && this.mayAim(e, t);
   }
 
@@ -4371,7 +4372,7 @@ export class Simulation {
     const t = e.order === 'attack' && e.targetId !== null ? this.byId.get(e.targetId) : undefined;
     const w = t && this.getUnitDef(e)?.weapon;
     if (!t || !w) return true;
-    const reach = (w.rangeTiles * S + HALF) ** 2;
+    const reach = (reachTo(w, t) * S + HALF) ** 2;
     const p = this.closestPoint(t, x, y);
     return (p.x - x) ** 2 + (p.y - y) ** 2 <= reach || this.distSq(e, t) > reach;
   }
@@ -4582,10 +4583,9 @@ export class Simulation {
    */
   private walkWithin(e: Entity, def: ResolvedUnit): (t: Entity) => boolean {
     const W = this.st.width;
-    const range = def.weapon?.rangeTiles ?? 0;
-    this.walkDistances(this.tileOf(e), this.passFor(e), def.sightTiles + GUARD_LEASH_EXTRA_TILES + range);
+    const w = def.weapon;
+    this.walkDistances(this.tileOf(e), this.passFor(e), def.sightTiles + GUARD_LEASH_EXTRA_TILES + (w ? farthestReach(w) : 0));
     const stamp = this.bfsStamp;
-    const leash = (Math.max(def.sightTiles, range) + 2) * S - HALF;
     const near = (i: number, t: Entity) => {
       const x = (i % W) * S + HALF;
       const y = Math.floor(i / W) * S + HALF;
@@ -4594,6 +4594,7 @@ export class Simulation {
     };
     // Back from the target step by step.
     const staysNear = (end: number, t: Entity): boolean => {
+      const leash = (Math.max(def.sightTiles, w ? reachTo(w, t) : 0) + 2) * S - HALF;
       let at = end;
       while (this.bfsDist[at] > 0) {
         if (near(at, t) > leash * leash) return false;
@@ -4619,7 +4620,7 @@ export class Simulation {
           for (let x = Math.max(0, tx - m); x < Math.min(W, tx + t.tileW + m); x++) if (this.bfsSeen[y * W + x] === stamp && staysNear(y * W + x, t)) return true;
         return false;
       }
-      const r = range * S + HALF;
+      const r = (w ? reachTo(w, t) : 0) * S + HALF;
       for (let k = 0; k < reached; k++) if (near(this.bfsQueue[k], t) <= r * r) return staysNear(this.bfsQueue[k], t);
       return false;
     };
@@ -4636,7 +4637,7 @@ export class Simulation {
     const own = Math.floor(c.y / S) * W + Math.floor(c.x / S);
     if (this.canWalkTo(e, t)) return own;
     const comp = e.naval ? this.waterComp : this.groundComp;
-    const reach = w.rangeTiles * S + HALF;
+    const reach = reachTo(w, t) * S + HALF;
     const serves = (i: number): boolean => {
       const x = (i % W) * S + HALF;
       const y = Math.floor(i / W) * S + HALF;
@@ -4645,7 +4646,7 @@ export class Simulation {
     };
     if (e.pathGoal !== -1 && comp[e.pathGoal] === comp[this.tileOf(e)] && serves(e.pathGoal)) return e.pathGoal;
     if (e.pathGoal !== -1 && !slot && (e.pathGoal === own || e.pathIndex < e.path.length)) return e.pathGoal;
-    if (!this.canReachFiringSpot(e, t, w.rangeTiles)) return own;
+    if (!this.canReachFiringSpot(e, t, reachTo(w, t))) return own;
     // As dear as a way: a large group takes turns.
     if (!this.takePathSearch()) return e.pathGoal === -1 ? own : e.pathGoal;
     const spot = this.walkDistances(this.tileOf(e), this.passFor(e), undefined, serves);
@@ -4661,9 +4662,10 @@ export class Simulation {
     const def = this.getUnitDef(unit as Entity);
     const w = def?.weapon;
     if (!w || !w.targets.includes(target.layer) || (def.naturalPrey === 'ships' && !target.naval)) return false;
-    const r = w.rangeTiles * S + HALF;
+    const tiles = reachTo(w, target);
+    const r = tiles * S + HALF;
     if (this.distSq(unit as Entity, target as Entity) <= r * r) return true;
-    return this.canReachFiringSpot(unit as Entity, target as Entity, w.rangeTiles);
+    return this.canReachFiringSpot(unit as Entity, target as Entity, tiles);
   }
 
   /**
@@ -4672,10 +4674,12 @@ export class Simulation {
    * a recon unit spotting it; SIM_VERSION 23), so long-range units never fire into fog.
    */
   private acquireTarget(e: Entity, def: ResolvedUnit, inReachOnly = false): Entity | null {
-    if (!def.weapon) return null;
-    const reach = def.weapon.rangeTiles * S + HALF;
+    const w = def.weapon;
+    if (!w) return null;
     // Holding position: only what it can shoot from where it stands.
-    const range = inReachOnly ? reach : Math.max(def.sightTiles, def.weapon.rangeTiles) * S;
+    const within = (tiles: number) => (inReachOnly ? tiles * S + HALF : Math.max(def.sightTiles, tiles) * S) ** 2;
+    const farthest = farthestReach(w);
+    const range = within(farthest);
     const sight = def.sightTiles * S + HALF;
     const vis = this.visibility.get(e.ownerId);
     const W = this.st.width;
@@ -4685,26 +4689,29 @@ export class Simulation {
     const guarded = e.guardTile !== -1 && !inReachOnly;
     const gx = guarded ? (e.guardTile % W) * S + HALF : 0;
     const gy = guarded ? Math.floor(e.guardTile / W) * S + HALF : 0;
-    const guardReach = (def.sightTiles + GUARD_LEASH_EXTRA_TILES) * S + reach;
     let best: Entity | null = null;
     let bestD = 0;
     let bestScore = 0;
     let walk: ((t: Entity) => boolean) | null = null;
     for (const t of this.st.entities) {
-      if (t.hp <= 0 || !this.isHostile(e.ownerId, t.ownerId) || !def.weapon.targets.includes(t.layer) || this.isTechStructure(t) || t.transportId !== null) continue;
+      if (t.hp <= 0 || !this.isHostile(e.ownerId, t.ownerId) || !w.targets.includes(t.layer) || this.isTechStructure(t) || t.transportId !== null) continue;
       // A defeated nation's inert husks are not worth an auto-target (an explicit ATTACK still works).
       if (this.playersById.get(t.ownerId)?.defeated) continue;
       const d = this.distSq(e, t);
-      if (d > range * range || !this.mayAim(e, t)) continue;
+      if (d > range || !this.mayAim(e, t)) continue;
+      const tiles = reachTo(w, t);
+      if (tiles < farthest && d > within(tiles)) continue;
+      const reach = tiles * S + HALF;
       if (guarded) {
         const g = this.closestPoint(t, gx, gy);
         const gdx = g.x - gx;
         const gdy = g.y - gy;
+        const guardReach = (def.sightTiles + GUARD_LEASH_EXTRA_TILES) * S + reach;
         if (gdx * gdx + gdy * gdy > guardReach * guardReach) continue;
       }
       // Out of weapon reach and no firing spot it can reach (a ship far offshore, a unit across a wide
       // strait): chasing it would only pace the shoreline (and stall an attack-move), so it is not acquired.
-      if (d > reach * reach && !this.canReachFiringSpot(e, t, def.weapon.rangeTiles)) continue;
+      if (d > reach * reach && !this.canReachFiringSpot(e, t, tiles)) continue;
       // SIM_VERSION 111: nor one across a river with the ford far away: the unit set off for the ford, let go at its
       // leash and saw the same target again, for ever.
       if (d > reach * reach && !this.straightWay(e, t)) {
@@ -4716,7 +4723,7 @@ export class Simulation {
         if (!vis || vis[Math.floor(c.y / S) * W + Math.floor(c.x / S)] !== 2) continue;
       }
       const score = this.big ? this.targetScore(e, t, d) : 0;
-      if ((!best || score < bestScore || (score === bestScore && d < bestD)) && this.clearShot(e, t, def.weapon)) {
+      if ((!best || score < bestScore || (score === bestScore && d < bestD)) && this.clearShot(e, t, w)) {
         best = t;
         bestD = d;
         bestScore = score;
@@ -4822,7 +4829,8 @@ export class Simulation {
     }
     const d = this.distSq(e, t);
     // A driver behind rock or a building: come round it for a clear shot, as if out of range.
-    const reach = w.rangeTiles * S + HALF;
+    const tiles = reachTo(w, t);
+    const reach = tiles * S + HALF;
     const hits = d <= reach * reach && this.clearShot(e, t, w);
     // SIM_VERSION 93: a target of its own choosing that got away, or is in smoke, is left for one it can hit now.
     if (this.big && e.autoTarget && (!hits || this.inSmoke(t)) && (this.st.tick + e.id) % AUTO_ACQUIRE_INTERVAL_TICKS === 0) {
@@ -4843,7 +4851,7 @@ export class Simulation {
     }
     // The leash is lifted while answering an attacker (retaliate): it may be shooting from beyond sight.
     if (e.autoTarget && this.st.tick >= e.retaliateUntil) {
-      const leash = (Math.max(def.sightTiles, w.rangeTiles) + 2) * S;
+      const leash = (Math.max(def.sightTiles, tiles) + 2) * S;
       if (d > leash * leash) {
         drop();
         return;
@@ -4890,7 +4898,7 @@ export class Simulation {
       // ordered one keeps the order but re-paths only on the chase interval, not every tick.
       // SIM_VERSION 61: an ordered target it can never reach a firing spot on (a ship that sailed far
       // offshore) is let go too (SIM_VERSION 62: a firing spot, not the target's own tile).
-      if (e.autoTarget || !this.canReachFiringSpot(e, t, w.rangeTiles)) {
+      if (e.autoTarget || !this.canReachFiringSpot(e, t, reachTo(w, t))) {
         drop();
         return;
       }
@@ -4948,7 +4956,7 @@ export class Simulation {
       if (!yields && (x - e.x) ** 2 + (y - e.y) ** 2 < gap * gap) crowded = true;
     }
     if (!crowded) return;
-    const reach = w.rangeTiles * S + HALF;
+    const reach = reachTo(w, t) * S + HALF;
     const pass = this.passFor(e);
     const comp = e.naval ? this.waterComp : this.groundComp;
     const start = this.tileOf(e);
@@ -5004,8 +5012,6 @@ export class Simulation {
       if (!w) continue;
       if (e.cooldown > 0 && this.canProgress(p)) e.cooldown--;
       const c = this.centerOf(e);
-      const r = w.rangeTiles * S + HALF;
-      const rr = r * r;
       // Measured from the defence's footprint point nearest the target, exactly like a unit's range
       // to a structure (distSq), so an equal-range unit can never outrange a defence.
       const reachSq = (t: Entity): number => {
@@ -5014,7 +5020,11 @@ export class Simulation {
         const dy = t.y - p.y;
         return dx * dx + dy * dy;
       };
-      const inRange = (t: Entity): boolean => reachSq(t) <= rr;
+      const farthest = (farthestReach(w) * S + HALF) ** 2;
+      const inRange = (t: Entity): boolean => {
+        const d = reachSq(t);
+        return d <= farthest && d <= (reachTo(w, t) * S + HALF) ** 2;
+      };
       const sees = (t: Entity): boolean => {
         const p = this.closestPoint(e, t.x, t.y);
         return this.clearShot(e, t, w, p.x, p.y, e.id);
@@ -5067,11 +5077,11 @@ export class Simulation {
       this.lobShell(e, t, w, onlySeen);
       return;
     }
-    const dmg = applyPct(this.startShot(e, w, t.id, null), this.longShotPct(w, this.distSq(e, t), t.kind === 'structure'));
+    const dmg = applyPct(this.startShot(e, w, t.id, null), this.longShotPct(w, this.distSq(e, t), t));
     this.revealShooter(e, t);
     const direct = applyPct(this.warheadDamage(dmg, w, t), this.getUnitDef(e)?.hunts?.[t.typeId] ?? 100);
     const duel = !e.drive && t.drive && e.category === 'infantry' && t.category === 'infantry';
-    const side = e.drive || (this.big && !arcs(w)) ? this.facingDamagePct(e, t) : 100;
+    const side = e.drive || (this.big && !arcs(w)) ? this.facingDamagePct(e, t, w) : 100;
     this.damage(t, e.drive ? applyPct(applyPct(direct, this.handPct(e, w, t)), side) : duel ? applyPct(direct, DRIVEN_BONUS.duelTakenPct) : applyPct(direct, side), e);
     if (w.splashTiles <= 0) return;
     const c = this.centerOf(t);
@@ -5088,14 +5098,14 @@ export class Simulation {
       x: clampInt(t.x + Math.trunc(((t.x - t.prevX) * lead) / 100), 0, this.st.width * S - 1),
       y: clampInt(t.y + Math.trunc(((t.y - t.prevY) * lead) / 100), 0, this.st.height * S - 1),
     };
-    const damage = applyPct(this.startShot(e, w, null, at), this.longShotPct(w, this.distSq(e, t), false));
+    const damage = applyPct(this.startShot(e, w, null, at), this.longShotPct(w, this.distSq(e, t), t));
     this.revealShooter(e, t);
     this.launch(e, w, at, t, damage, onlySeen);
   }
 
   private launch(e: Entity, w: Weapon, { x, y }: { x: number; y: number }, t: Entity, damage: number, onlySeen: boolean): void {
     const { tick } = this.st;
-    this.st.incoming.push({ x, y, radiusTiles: Math.max(1, w.splashTiles), firedTick: tick, landTick: tick + BIG_FIGHTS.shellTicks, ownerId: e.ownerId, sourceId: e.id, targetId: t.id, damage, warhead: w.warhead, onlySeen });
+    this.st.incoming.push({ x, y, radiusTiles: Math.max(1, w.splashTiles), firedTick: tick, landTick: tick + BIG_FIGHTS.shellTicks, ownerId: e.ownerId, sourceId: e.id, targetId: t.id, damage, warhead: w.warhead, ...(w.vs && { vs: w.vs }), onlySeen });
   }
 
   private landShells(): void {
@@ -5114,8 +5124,8 @@ export class Simulation {
   }
 
   /** What is left of a shot over this distance, percent: only a player's own long shots lose any of it. */
-  private longShotPct({ rangeTiles, fullRangeTiles }: Weapon, dSq: number, structure: boolean): number {
-    return fullRangeTiles === undefined ? 100 : aimedPct({ rangeTiles, fullRangeTiles }, isqrt(dSq), structure);
+  private longShotPct(w: Weapon, dSq: number, t: Entity | null): number {
+    return w.full ? aimedPct(w, isqrt(dSq), t) : 100;
   }
 
   /**
@@ -5125,14 +5135,14 @@ export class Simulation {
   private handPct(e: Entity, w: Weapon, t: Entity): number {
     if (t.kind !== 'unit') return 100;
     const def = this.getUnitDef(t);
-    if (def && !def.weapon) return Math.floor((DRIVEN_BONUS.unarmedDamagePct * 100) / WARHEAD_VS[w.warhead][def.armorClass]);
+    if (def && !def.weapon) return Math.floor((DRIVEN_BONUS.unarmedDamagePct * 100) / Math.max(1, vsPct(w, def.armorClass)));
     if (t.category !== 'infantry') return 100;
     return e.category === 'infantry' ? DRIVEN_BONUS.duelDamagePct : DRIVEN_BONUS.soldierDamagePct;
   }
 
   /** A driver who gets round a vehicle hits it harder: percent by the side of t that e's shot meets. */
-  private facingDamagePct(e: Entity, t: Entity): number {
-    if (t.kind !== 'unit' || t.layer !== 'ground' || t.naval || (this.getUnitDef(t)?.armorClass ?? 'none') === 'none') return 100;
+  private facingDamagePct(e: Entity, t: Entity, w: Weapon): number {
+    if (w.topAttack || t.kind !== 'unit' || t.layer !== 'ground' || t.naval || (this.getUnitDef(t)?.armorClass ?? 'none') === 'none') return 100;
     const side = sideHit(t.heading, t.x - e.x, t.y - e.y);
     const hand = side === 'rear' ? DRIVEN_BONUS.rearDamagePct : side === 'flank' ? DRIVEN_BONUS.flankDamagePct : 100;
     if (!this.big) return hand;
@@ -5145,7 +5155,7 @@ export class Simulation {
    * nation sees. Who is hit from beyond its sight sees the shooter, as with an aimed shot.
    */
   private fireAtGround(e: Entity, w: Weapon, x: number, y: number): void {
-    const dmg = applyPct(this.startShot(e, w, null, { x, y }), this.longShotPct(w, (x - e.x) ** 2 + (y - e.y) ** 2, false));
+    const dmg = applyPct(this.startShot(e, w, null, { x, y }), this.longShotPct(w, (x - e.x) ** 2 + (y - e.y) ** 2, null));
     if (w.splashTiles <= 0 || !w.targets.includes('ground')) return;
     // SIM_VERSION 95: aimed at the ground beside a driver, a heavy shell is as slow as one aimed at him.
     const driven = this.big && arcs(w) ? this.st.entities.find((o) => o.drive && this.inSplash(e, o, { ...w, splashTiles: Math.max(1, w.splashTiles) }, x, y, 'ground')) : undefined;
@@ -5204,11 +5214,10 @@ export class Simulation {
     this.zones.push({ kind: 'reveal', ownerId: t.ownerId, x, y, radiusTiles: 1, damagePerTick: 0, untilTick: until, powerId: MUZZLE_REVEAL_ID });
   }
 
-  /** A shot's damage against t scaled by the weapon's warhead for t's class (config WARHEAD_VS; integer percent). */
-  private warheadDamage(dmg: number, w: Pick<Weapon, 'warhead'>, t: Entity): number {
+  /** A shot's damage against t scaled for t's class (config vsPct; integer percent). */
+  private warheadDamage(dmg: number, w: Pick<Weapon, 'warhead' | 'vs'>, t: Entity): number {
     const cls: DamageClass = t.kind === 'structure' ? (this.getStructureDef(t)?.armorClass ?? 'structure') : (this.getUnitDef(t)?.armorClass ?? 'none');
-    const table = hasOwn(WARHEAD_VS, w.warhead) ? WARHEAD_VS[w.warhead] : null;
-    const hit = table ? applyPct(dmg, table[cls]) : dmg;
+    const hit = applyPct(dmg, vsPct(w, cls));
     // SIM_VERSION 79: a driver behind smoke, or whose flares draw the rockets off.
     const guard = activeAbility(t, this.st.tick);
     return guard && (!guard.against || guard.against.includes(w.warhead)) ? applyPct(hit, guard.damageTakenPct) : hit;
@@ -5312,7 +5321,7 @@ export class Simulation {
         // that is itself armed keeps the focus fire.
         if (!cur || cur.hp <= 0 || this.threatens(cur, u.layer) || !this.canEngage(u, src)) return false;
         if (u.holdPosition) {
-          const r = w.rangeTiles * S + HALF;
+          const r = reachTo(w, src) * S + HALF;
           if (this.distSq(u, src) > r * r) return false;
         }
         this.clearPath(u);
@@ -5323,7 +5332,7 @@ export class Simulation {
         return true;
       }
       if (cur && cur.hp > 0) {
-        const r = w.rangeTiles * S + HALF;
+        const r = reachTo(w, cur) * S + HALF;
         // Busy shooting something it can hit, and that can hit back. SIM_VERSION 39: an auto target
         // that is no threat (a power plant, a harvester) is dropped for the armed attacker.
         if (this.distSq(u, cur) <= r * r && this.threatens(cur, u.layer)) return false;
@@ -5336,10 +5345,10 @@ export class Simulation {
     }
     if (!this.canEngage(u, src)) return false;
     // SIM_VERSION 93: enough of them go after a gun out of reach already.
-    if (this.big && (this.aimers.get(src.id) ?? 0) >= BIG_FIGHTS.answerMost && this.distSq(u, src) > (w.rangeTiles * S + HALF) ** 2) return false;
+    if (this.big && (this.aimers.get(src.id) ?? 0) >= BIG_FIGHTS.answerMost && this.distSq(u, src) > (reachTo(w, src) * S + HALF) ** 2) return false;
     // Holding position (STOP): answer fire only from where it stands.
     if (u.holdPosition) {
-      const r = w.rangeTiles * S + HALF;
+      const r = reachTo(w, src) * S + HALF;
       if (this.distSq(u, src) > r * r) return false;
     }
     // Remember the leg being walked; tickAttack's drop() resumes it (and queued waypoints).
@@ -5351,7 +5360,7 @@ export class Simulation {
     // CHASE_REPATH_TICKS away from whoever shoots it.
     this.clearPath(u);
     // SIM_VERSION 93: with the attacker in reach, the whole squad does not have to answer the same gun.
-    const near = this.big && this.distSq(u, src) <= (w.rangeTiles * S + HALF) ** 2 ? this.acquireTarget(u, def, true) : null;
+    const near = this.big && this.distSq(u, src) <= (reachTo(w, src) * S + HALF) ** 2 ? this.acquireTarget(u, def, true) : null;
     this.aimAt(u, near ?? src);
     u.retaliateUntil = this.st.tick + RETALIATE_TICKS;
     return true;
@@ -6309,7 +6318,8 @@ export class Simulation {
       const cx = Math.floor(c.x / S);
       const cy = Math.floor(c.y / S);
       // A driver sees a tile further than his own aim carries.
-      const driven = e.drive ? Math.max(e.sightTiles + DRIVEN_BONUS.sightTiles, (this.getUnitDef(e)?.weapon?.aimedRangeTiles ?? 0) + 1) : e.sightTiles;
+      const gun = e.drive ? this.getUnitDef(e)?.weapon : null;
+      const driven = e.drive ? Math.max(e.sightTiles + DRIVEN_BONUS.sightTiles, (gun ? farthestAimed(gun) : 0) + 1) : e.sightTiles;
       const r = driven + (e.kind === 'structure' ? Math.floor(Math.max(e.tileW, e.tileH) / 2) : 0);
       const r2 = r * r + r;
       for (let dy = -r; dy <= r; dy++) {

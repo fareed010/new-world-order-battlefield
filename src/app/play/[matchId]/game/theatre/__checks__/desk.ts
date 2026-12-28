@@ -730,8 +730,8 @@ for (const chair of [CHAIR_INTEL, CHAIR_SPECIAL]) {
   const [ship, sub] = [units.destroyer, units.submarine];
   const said = weakText('Destroyers', 'Destroyers', hunters(units, ship.id, ship.armorClass, ship.armor) ?? '');
   check(/^Weak matchup: Destroyers barely scratch Destroyers[.] .*ubmarines/.test(said) && !/tank/.test(said), `against a destroyer: ${said}`);
-  check(attackEffect([ship.weapon!.warhead], sub.armorClass, sub.armor, [ship.hunts?.[sub.id] ?? 100]) === 'strong', 'a destroyer is no hunter of submarines');
-  check(attackEffect([sub.weapon!.warhead], ship.armorClass, ship.armor) === 'strong' && attackEffect([sub.weapon!.warhead], 'light', 25) !== 'weak', 'a submarine is no danger to a destroyer and a carrier');
+  check(attackEffect([ship.weapon!], sub.armorClass, sub.armor, [ship.hunts?.[sub.id] ?? 100]) === 'strong', 'a destroyer is no hunter of submarines');
+  check(attackEffect([sub.weapon!], ship.armorClass, ship.armor) === 'strong' && attackEffect([sub.weapon!], 'light', 25) !== 'weak', 'a submarine is no danger to a destroyer and a carrier');
   check(/[Dd]estroyers/.test(hunters(units, sub.id, sub.armorClass, sub.armor) ?? ''), `what beats a submarine: ${hunters(units, sub.id, sub.armorClass, sub.armor)}`);
 }
 

@@ -174,7 +174,7 @@ export function drawSight(inp: GunHudInput, unit: Entity): void {
         for (let i = 1; i <= 5; i++) for (const d of [-1, 1]) at(d * (36 + i * 30), i % 2 ? 0 : -6, 0, i % 2 ? 9 : 15);
         for (const d of [-1, 1]) at(d * 40, 0, d * r * 0.5, 0);
       });
-      drum(inp, r, weapon.rangeTiles, INK);
+      drum(inp, r, pilot.sighted.reach, INK);
       break;
     case 'artillery':
       ctx.fillStyle = OPTICS.night;
@@ -189,7 +189,7 @@ export function drawSight(inp: GunHudInput, unit: Entity): void {
         }
         for (let i = 1; i <= 6; i++) for (const d of [-1, 1]) at(d * (38 + (i * r * 0.5) / 6), -5, 0, 10);
       });
-      drum(inp, r, weapon.rangeTiles, GLASS);
+      drum(inp, r, pilot.sighted.reach, GLASS);
       break;
     case 'director':
       tube(ctx, w, h, r);
@@ -198,7 +198,7 @@ export function drawSight(inp: GunHudInput, unit: Entity): void {
         for (let i = 1; i <= 16; i++) for (const d of [-1, 1]) at(d * (36 + (i * r * 0.52) / 16), 0, 0, i % 4 ? -7 : -16);
         at(0, 36, 0, r * 0.3);
       });
-      drum(inp, r, weapon.rangeTiles, INK);
+      drum(inp, r, pilot.sighted.reach, INK);
       break;
     case 'missile': {
       const [bw, bh] = [Math.min(w * 0.36, r), r * 0.72];
@@ -356,10 +356,10 @@ export function drawCrosshair(inp: GunHudInput, unit: Entity): void {
   const { aim } = pilot.drive;
   if (sighted.entity || inp.explored(aim.x, aim.z)) {
     const wide = figure(ctx, sighted.range.toFixed(1), cx + RING + 12, cy, live ? INK : WARN, 23);
-    text(ctx, `/ ${weapon.rangeTiles}`, cx + RING + 17 + wide, cy + 2, DIM, 17, 'left', 'fact');
-  } else text(ctx, `Range ${weapon.rangeTiles}`, cx + RING + 12, cy + 1, DIM, 17, 'left', 'fact');
+    text(ctx, `/ ${sighted.reach}`, cx + RING + 17 + wide, cy + 2, DIM, 17, 'left', 'fact');
+  } else text(ctx, `Range ${sighted.reach}`, cx + RING + 12, cy + 1, DIM, 17, 'left', 'fact');
   if (sighted.entity && !sighted.canHit) text(ctx, 'WEAPON CANNOT HIT THIS', cx, cy + RING + 22, WARN, 18);
-  else if (sighted.entity && !sighted.inRange) text(ctx, `OUT OF RANGE · ${Math.ceil(sighted.range - weapon.rangeTiles - 0.5)} CLOSER`, cx, cy + RING + 22, WARN, 18);
+  else if (sighted.entity && !sighted.inRange) text(ctx, `OUT OF RANGE · ${Math.ceil(sighted.range - sighted.reach - 0.5)} CLOSER`, cx, cy + RING + 22, WARN, 18);
   else if (sighted.entity && !sighted.cover && sighted.hitPct < 100) text(ctx, `LONG SHOT · ${Math.round(sighted.hitPct)}% DAMAGE`, cx, cy + RING + 22, INK, 18);
   if (sighted.cover) {
     const wall = sighted.cover.structureId ? inp.sim.getEntity(sighted.cover.structureId) : undefined;

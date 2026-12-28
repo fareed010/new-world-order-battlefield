@@ -6,6 +6,7 @@
  * over instead of jumping.
  */
 
+import { plainReach, reachTo } from '@/config/reach';
 import { SUBTILES_PER_TILE, Terrain, coverOf, drivePose, handWeapon, predictDrive, type DrivePose, type Entity, type LocalCommand, type Simulation, type Cover } from '@/engine';
 import { ABILITIES, DRIVEN_BONUS, abilityOf, aimedPct, type AbilityDefinition } from '@/config/driving';
 import type { EntityId, PlayerId } from '@/shared/types';
@@ -126,6 +127,8 @@ export interface Sighted {
   entity: Entity | null;
   /** From the unit to the aimed point, in tiles. */
   range: number;
+  /** How far the weapon carries at what is aimed at, in tiles. */
+  reach: number;
   inRange: boolean;
   /** What is left of a shot over that distance, percent: 100 unless it is a long one. */
   hitPct: number;
@@ -205,7 +208,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
   private stuckY = 0;
   /** The way it is really going while a wall turns it aside, as world yaw. */
   private slideYaw: number | null = null;
-  readonly sighted: Sighted = { entity: null, range: 0, inRange: false, hitPct: 100, canHit: true, cover: null, coverIsHouse: false };
+  readonly sighted: Sighted = { entity: null, range: 0, reach: 0, inRange: false, hitPct: 100, canHit: true, cover: null, coverIsHouse: false };
   /** DriveState for the renderer, reused every frame. */
   readonly drive: { unitId: EntityId; x: number; z: number; yaw: number; aim: Aim };
 
@@ -655,8 +658,9 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     const at = best ? nearestOn(best, this.drive.x, this.drive.z) : aim;
     s.range = Math.hypot(at.x - this.drive.x, at.z - this.drive.z);
     // The simulation measures to the target's edge and allows half a tile more.
-    s.inRange = !!weapon && s.range <= weapon.rangeTiles + 0.5;
-    s.hitPct = weapon ? aimedPct(weapon, s.range * SUBTILES_PER_TILE, best?.kind === 'structure') : 100;
+    s.reach = !weapon ? 0 : best ? reachTo(weapon, best) : plainReach(weapon);
+    s.inRange = !!weapon && s.range <= s.reach + 0.5;
+    s.hitPct = weapon ? aimedPct(weapon, s.range * SUBTILES_PER_TILE, best) : 100;
     s.canHit = !!weapon && (!best || weapon.targets.includes(best.layer));
     s.cover = weapon && best && s.inRange && s.canHit ? coverOf(sim.state, u, weapon, best) : null;
     s.coverIsHouse = !!s.cover && s.cover.structureId === 0 && this.houseBehind(s.cover, u, at);
@@ -679,14 +683,13 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     lead.entity = null;
     if (!weapon) return;
     const moves = (e: Entity) => e.kind === 'unit' && Math.hypot(e.x - e.prevX, e.y - e.prevY) >= LEAD_FROM && weapon.targets.includes(e.layer);
-    const reach = weapon.rangeTiles + LEAD_BEYOND;
     const c = this.centre;
     if (on) lead.entity = moves(on) ? on : null;
     else {
       let least = LEAD_ANGLE;
       for (const e of sim.state.entities) {
         if (e.hp <= 0 || e.kind !== 'unit' || e.transportId !== null || !sim.isHostile(nationId, e.ownerId) || !moves(e) || !this.host.sees(e)) continue;
-        if (Math.hypot(e.x / SUBTILES_PER_TILE - this.drive.x, e.y / SUBTILES_PER_TILE - this.drive.z) > reach) continue;
+        if (Math.hypot(e.x / SUBTILES_PER_TILE - this.drive.x, e.y / SUBTILES_PER_TILE - this.drive.z) > reachTo(weapon, e) + LEAD_BEYOND) continue;
         this.middle(e, c);
         const [dx, dy, dz] = [c.x - eye.x, c.y - eye.y, c.z - eye.z];
         const cos = (dx * look.x + dy * look.y + dz * look.z) / (Math.hypot(dx, dy, dz) || 1);
@@ -704,7 +707,7 @@ export class Pilot<Aim extends Vec3 = Vec3> {
     lead.x += (this.courseX * ticks) / SUBTILES_PER_TILE;
     lead.z += (this.courseY * ticks) / SUBTILES_PER_TILE;
     lead.y = this.eyes.heightAt(lead.x, lead.z) + up;
-    lead.inRange = Math.hypot(lead.x - this.drive.x, lead.z - this.drive.z) <= weapon.rangeTiles + 0.5;
+    lead.inRange = Math.hypot(lead.x - this.drive.x, lead.z - this.drive.z) <= reachTo(weapon, e) + 0.5;
   }
 
   /** The middle of an entity as it is drawn: what the player aims at. */

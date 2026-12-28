@@ -7,7 +7,7 @@
  */
 
 import type { EntityId, PlayerId } from '@/shared/types';
-import { ABILITIES, HULL_RADIUS, arcs, drivenWeapon, type AbilityDefinition } from '@/config/driving';
+import { ABILITIES, HULL_RADIUS, arcs, drivenWeapon, type AbilityDefinition, type Gun } from '@/config/driving';
 import { BIG_FIGHTS } from '@/config/bigFights';
 import { FINAL_RULES } from '@/config/finalRules';
 import type { WeaponDefinition } from '@/config/units';
@@ -400,7 +400,7 @@ export function aimedBy(state: SimState, unit: Readonly<Entity>, reachTiles: (e:
 const hastened = new WeakMap<object, Map<number, unknown>>();
 
 /** The weapon as it fires in a driver's hands at `tick` (reused objects). */
-export function handWeapon<W extends Pick<WeaponDefinition, 'damage' | 'rangeTiles' | 'cooldownTicks' | 'aimedRangeTiles'>>(unit: Pick<Entity, 'drive' | 'ability'>, weapon: W, tick: number): ReturnType<typeof drivenWeapon<W>> {
+export function handWeapon<W extends Gun>(unit: Pick<Entity, 'drive' | 'ability'>, weapon: W, tick: number): ReturnType<typeof drivenWeapon<W>> {
   const w = drivenWeapon(weapon);
   const pct = activeAbility(unit, tick)?.reloadPct ?? 100;
   if (pct === 100) return w;

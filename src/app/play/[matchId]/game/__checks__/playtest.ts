@@ -837,11 +837,11 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
 
 // Polish loop 44: the Attack hover grades the matchup with the sim's own tables.
 {
-  check(attackEffect(['small_arms'], 'heavy', 25) === 'weak', 'matchup: rifles vs a 25-armour tank read weak');
-  check(attackEffect(['ap_rocket'], 'heavy', 25) === 'strong', 'matchup: rockets vs a tank read strong');
-  check(attackEffect(['small_arms'], 'none', 0) === 'strong', 'matchup: rifles vs infantry read strong');
-  check(attackEffect(['cannon'], 'heavy', 25) === 'ok', 'matchup: a tank gun vs a tank reads plain Attack');
-  check(attackEffect(['small_arms', 'ap_rocket'], 'heavy', 25) === 'ok', 'matchup: a mixed group averages');
+  check(attackEffect([{ warhead: 'small_arms' }], 'heavy', 25) === 'weak', 'matchup: rifles vs a 25-armour tank read weak');
+  check(attackEffect([{ warhead: 'ap_rocket' }], 'heavy', 25) === 'strong', 'matchup: rockets vs a tank read strong');
+  check(attackEffect([{ warhead: 'small_arms' }], 'none', 0) === 'strong', 'matchup: rifles vs infantry read strong');
+  check(attackEffect([{ warhead: 'cannon' }], 'heavy', 25) === 'ok', 'matchup: a tank gun vs a tank reads plain Attack');
+  check(attackEffect([{ warhead: 'small_arms' }, { warhead: 'ap_rocket' }], 'heavy', 25) === 'ok', 'matchup: a mixed group averages');
   check(attackEffect([], 'heavy', 0) === null, 'matchup: no armed unit, no grade');
   const weak = orderHoverLabel({ kind: 'attack', id: 1, tile: null, effect: 'weak' });
   const plain = orderHoverLabel({ kind: 'attack', id: 1, tile: null, effect: 'ok' });

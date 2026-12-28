@@ -185,7 +185,7 @@ export class Gunnery {
       const kill = dead && fell > 0;
       if (kill) fell--;
       let side: HitSide = null;
-      if (direct && w.sided) {
+      if (direct && w.sided && !weapon.topAttack) {
         const a = (w.heading * Math.PI) / 128;
         const d = Math.hypot(w.x - ux, w.z - uz) || 1;
         const along = ((w.x - ux) * Math.cos(a) + (w.z - uz) * Math.sin(a)) / d;

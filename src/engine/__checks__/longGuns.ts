@@ -69,7 +69,7 @@ function checkFalloff(): string {
   const edge = at(w.rangeTiles, S / 2);
   const say = `damage from 3 to ${w.rangeTiles} tiles: ${by.join(' ')}`;
   assert(by.every((v, i) => v > 0 && (i === 0 || v <= by[i - 1])), `it does not fall evenly: ${say}`);
-  assert(by[w.fullRangeTiles - 3] === by[0], `less than all of it within ${w.fullRangeTiles} tiles: ${say}`);
+  assert(by[w.full.rangeTiles - 3] === by[0], `less than all of it within ${w.full.rangeTiles} tiles: ${say}`);
   assert(Math.abs(edge - (by[0] * DRIVEN_BONUS.longShotPct) / 100) <= 2, `${edge} at the very end: ${say}`);
   assert(at(w.rangeTiles, S / 2 + 1) === 0, 'it hits beyond its aimed range');
   return say;

@@ -43,6 +43,9 @@ export const WARHEAD_VS: Readonly<Record<WarheadId, Readonly<Record<DamageClass,
   he_shell: { none: 100, light: 80, heavy: 50, air: 100, structure: 125 },
 };
 
+/** Percent of its damage that a weapon does to this class, before armour. */
+export const vsPct = (w: Pick<WeaponDefinition, 'warhead' | 'vs'>, cls: DamageClass): number => w.vs?.[cls] ?? WARHEAD_VS[w.warhead][cls];
+
 /** Player-facing matchup line per warhead (HUD tooltips). */
 export const WARHEAD_MATCHUP: Readonly<Record<WarheadId, string>> = {
   small_arms: 'Strong vs infantry, weak vs vehicles',
@@ -56,8 +59,14 @@ export interface WeaponDefinition {
   damage: number;
   /** What it is good against (WARHEAD_VS). */
   warhead: WarheadId;
-  /** Range in whole tiles. */
+  /** Percent by the target's class instead of its warhead's, for the classes named here. Read through vsPct. */
+  vs?: Readonly<Partial<Record<DamageClass, number>>>;
+  /** It comes down on the roof: the same damage whatever side of a vehicle it meets. */
+  topAttack?: true;
+  /** Range in whole tiles. Read through reachTo and its neighbours (./reach). */
   rangeTiles: number;
+  /** Another range against aircraft or buildings, in whole tiles. */
+  rangeVs?: Readonly<{ air?: number; structure?: number }>;
   /** How far a player's own aim carries it, in whole tiles, weaker with distance (MatchConfig.longGuns). Absent = DRIVEN_BONUS.rangePct. */
   aimedRangeTiles?: number;
   /** Ticks between shots. */

@@ -4,7 +4,7 @@
  * enough of it would get through.
  */
 import { BATTERIES, FLIGHTS, HIT_CLASSES, LANE_WEIGHTS, STOCK_IDS, STRIKE_TYPES, priceOf, type AimId, type StockId } from '@/config/theatre';
-import { WARHEAD_VS } from '@/config/units';
+import { vsPct } from '@/config/units';
 import type { EntityId, TilePos } from '@/shared/types';
 import { SUBTILES_PER_TILE as S, type Entity } from '../../types';
 import { willOf } from '../../theatre/aims';
@@ -148,7 +148,7 @@ export function planStrike(ctx: ChairContext, sources: readonly Entity[], shareP
       const reach = FLIGHTS[kind].rangeTiles ** 2;
       const able = from.filter((s) => loadOf(s.e, kind) > 0 && distSq(s.at, c) <= reach);
       const loaded = able.reduce((n, s) => n + loadOf(s.e, kind), 0);
-      const each = Math.floor((Math.floor((FLIGHTS[kind].damage * WARHEAD_VS.he_shell[cls]) / 100) * (100 - def.armor)) / 100);
+      const each = Math.floor((Math.floor((FLIGHTS[kind].damage * vsPct({ warhead: 'he_shell' }, cls)) / 100) * (100 - def.armor)) / 100);
       const room = from.filter((s) => distSq(s.at, c) <= reach).reduce((n, s) => n + (s.e.load ? (techUnit(ctx, s.e.typeId)?.launches?.[kind] ?? 0) : 0), 0);
       const least = Math.min(SALVO[kind] ?? 1, Math.max(1, room));
       if (loaded < least) return [];

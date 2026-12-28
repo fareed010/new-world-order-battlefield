@@ -61,7 +61,7 @@ export class RideRecord {
     const others = Math.max(this.firing, killer ? 1 : 0);
     const count = others > 1 ? ` ${others} were firing at you.` : '';
     const def = killer && (killer.kind === 'structure' ? sim.getStructureDef(killer) : sim.getUnitDef(killer));
-    const side = killer && this.armoured && !shell ? { front: ', into the front', flank: ', into the side', rear: ', into the rear' }[sideHit(this.heading, this.x - at(killer).x, this.y - at(killer).y)] : '';
+    const side = killer && this.armoured && !shell ? def?.weapon?.topAttack ? ', from above' : { front: ', into the front', flank: ', into the side', rear: ', into the rear' }[sideHit(this.heading, this.x - at(killer).x, this.y - at(killer).y)] : '';
     const tiles = killer ? Math.max(1, Math.round(away(killer))) : 0;
     const cause = killer ? `${def?.name ?? 'Enemy'}, ${tiles} ${tiles === 1 ? 'tile' : 'tiles'}${side}.${count}` : `${shell ? 'A shell' : 'Hit'} from out of sight.${count}`;
     const seconds = Math.max(0, Math.round((sim.tick - this.from.tick) / sim.config.tickRateHz));

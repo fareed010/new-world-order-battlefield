@@ -55,5 +55,34 @@ const playerWords = {
   },
 };
 
-const plugin = { rules: { "known-entities": knownEntities, "player-words": playerWords } };
+/** The tables of World Crisis have a `rangeTiles` too, and one range for everything they hit. */
+const isOwnTable = (node) => (node.type === "Identifier" ? /^(LONG_GUNS|spec)$/.test(node.name) : node.type === "MemberExpression" && (node.property.name === "spec" || /^(FLIGHTS|BATTERIES)$/.test(node.object.name)));
+const RANGES = /^(rangeTiles|rangeVs|aimedRangeTiles)$/;
+
+/** A Starstreak reaches 8 tiles at a helicopter and 5 at a tank, a HESH shell breaks walls: rangeTiles and WARHEAD_VS know nothing of the target. */
+const weaponTables = {
+  meta: {
+    type: "problem",
+    schema: [],
+    messages: {
+      range: "{{name}} is not how far a weapon reaches at a given target. Use reachTo(weapon, target); without a target, plainReach, farthestReach, farthestAimed or reachToBuildings (src/config/reach.ts).",
+      percent: "A weapon may have percentages of its own (WeaponDefinition.vs). Use vsPct(weapon, armourClass) (src/config/units.ts).",
+    },
+  },
+  create: (context) => ({
+    MemberExpression(node) {
+      const name = node.computed ? node.property.value : node.property.name;
+      if (RANGES.test(name) && !isOwnTable(node.object)) context.report({ node, messageId: "range", data: { name } });
+    },
+    "ObjectPattern > Property"(node) {
+      const name = node.key.name ?? node.key.value;
+      if (RANGES.test(name)) context.report({ node, messageId: "range", data: { name } });
+    },
+    ImportSpecifier(node) {
+      if (node.imported.name === "WARHEAD_VS") context.report({ node, messageId: "percent" });
+    },
+  }),
+};
+
+const plugin = { rules: { "weapon-tables": weaponTables, "known-entities": knownEntities, "player-words": playerWords } };
 export default plugin;

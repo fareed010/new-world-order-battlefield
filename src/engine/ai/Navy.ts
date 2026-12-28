@@ -16,6 +16,7 @@ import {
   AI_NAVAL_MAPS,
   type DifficultyProfile,
 } from '@/config/ai';
+import { reachTo } from '@/config/reach';
 import type { TilePos } from '@/shared/types';
 import { MCV_UNIT_ID, TRANSPORT_REACH_TILES } from '../constants';
 import type { LocalCommand } from '../LockstepLoop';
@@ -173,7 +174,8 @@ export class Navy {
       }
       if (!best) continue;
       engaged = true;
-      const range = sim.getUnitDef(u)?.weapon?.rangeTiles ?? 0;
+      const w = sim.getUnitDef(u)?.weapon;
+      const range = w ? reachTo(w, best) : 0;
       if (gapSq(from, tileOf(best)) <= range * range && sim.canSee(u.ownerId, best)) {
         out.push({ type: 'ATTACK', unitIds: [u.id], targetId: best.id });
         continue;

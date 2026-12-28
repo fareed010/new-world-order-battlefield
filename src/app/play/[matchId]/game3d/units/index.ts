@@ -4,6 +4,7 @@
  */
 
 import { Frustum, Group, MathUtils, Matrix4, Sphere, Vector3 } from 'three';
+import { farthestReach } from '@/config/reach';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import { TICK_RATE_HZ, type EntityId, type PlayerId } from '@/shared/types';
 import type { Aftermath, DeathFx, Frame, GuidedPose, ModuleContext, ModuleFactory, OwnedUnit, Quality, UnitAnchors, UnitPose, UnitVisuals } from '../contract';
@@ -523,7 +524,7 @@ export class Units implements UnitVisuals {
     const weapon = frame.sim.getUnitDef(e)?.weapon;
     if (!weapon) return null;
     let best: EntityId | null = null;
-    let least = ((weapon.rangeTiles + WATCH) * SUBTILES_PER_TILE) ** 2;
+    let least = ((farthestReach(weapon) + WATCH) * SUBTILES_PER_TILE) ** 2;
     for (const list of [frame.units, frame.structures]) for (const o of list) {
       const building = o.kind === 'structure';
       const dx = o.x + (building ? o.tileW * SUBTILES_PER_TILE * 0.5 : 0) - e.x;

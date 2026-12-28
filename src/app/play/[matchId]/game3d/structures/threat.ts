@@ -24,6 +24,7 @@ import {
   UniformsUtils,
   Vector3,
 } from 'three';
+import { farthestReach } from '@/config/reach';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import type { EntityId } from '@/shared/types';
 import type { Frame, ModuleContext } from '../contract';
@@ -371,7 +372,7 @@ export class Threat {
   private nearestFoe(b: Post, e: Entity, frame: Frame): EntityId | null {
     const weapon = frame.sim.getStructureDef(e)?.weapon;
     if (!weapon) return null;
-    let least = weapon.rangeTiles + WATCH_BEYOND;
+    let least = farthestReach(weapon) + WATCH_BEYOND;
     let found: EntityId | null = null;
     for (const o of frame.units) {
       if (o.ownerId === e.ownerId || o.hp <= 0 || o.transportId !== null || !weapon.targets.includes(o.layer)) continue;

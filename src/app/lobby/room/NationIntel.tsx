@@ -2,6 +2,7 @@
 
 import { describePassive, getCountry, playedTree, type CountryTechTree, type SuperweaponDefinition } from '@/config/countries';
 import { getCountryFacts, FACTS_SOURCES, formatGdp } from '@/config/countryFacts';
+import { plainReach } from '@/config/reach';
 import { BASE_UNITS, SUBTILES_PER_TILE, isBaseUnitId } from '@/config/units';
 import { TICK_RATE_HZ, type CountryId } from '@/shared/types';
 import Stencil from '../ui/Stencil';
@@ -72,7 +73,7 @@ export default function NationIntel({ countryId }: { countryId: CountryId }) {
                 <Stat label="Armor" value={u.armor} />
                 <Stat label="Speed" value={`${tilesPerSecond(u.speed)} t/s`} />
                 <Stat label="Damage" value={u.weapon ? u.weapon.damage : '—'} />
-                <Stat label="Range" value={u.weapon ? u.weapon.rangeTiles : '—'} />
+                <Stat label="Range" value={u.weapon ? plainReach(u.weapon) : '—'} />
               </dl>
             </div>
           ))}

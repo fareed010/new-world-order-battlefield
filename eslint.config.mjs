@@ -62,6 +62,13 @@ const eslintConfig = defineConfig([
     rules: { "frontline/known-entities": "error" },
   },
   {
+    // What a weapon does to this target, not to targets in general.
+    files: ["src/app/**/*.ts", "src/app/**/*.tsx", "src/lib/**/*.ts", "src/engine/**/*.ts", "server/**/*.ts"],
+    ignores: ["**/__checks__/**"],
+    plugins: { frontline },
+    rules: { "frontline/weapon-tables": "error" },
+  },
+  {
     // One thing has one name in everything a player reads.
     files: ["src/app/**/*.ts", "src/app/**/*.tsx", "src/lib/**/*.ts", "src/config/**/*.ts", "server/**/*.ts"],
     ignores: ["**/__checks__/**", "src/app/dev3d/**"],

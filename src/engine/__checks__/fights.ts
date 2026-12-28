@@ -251,7 +251,7 @@ class Driver {
     }
     const w = drivenWeapon(sim.getUnitDef(me)!.weapon!);
     const facing = headingOf(near.x - me.x || 1, near.y - me.y);
-    const target = foes.filter((f) => tiles(me, f) <= w.fullRangeTiles && !coverBetween(state, me.x, me.y, f.x, f.y)).sort((p, q) => tiles(me, p) - tiles(me, q) || p.e.id - q.e.id)[0];
+    const target = foes.filter((f) => tiles(me, f) <= w.full.rangeTiles && !coverBetween(state, me.x, me.y, f.x, f.y)).sort((p, q) => tiles(me, p) - tiles(me, q) || p.e.id - q.e.id)[0];
     if (play === 'careless') {
       go((facing + wobble) & 255, 1);
       out.push({ type: 'FIRE_AT', unitId: me.id, aim: target?.e.id ?? null });
@@ -279,8 +279,8 @@ class Driver {
       const way = headingOf(to.x - me.x || 1, to.y - me.y);
       const reverse = Math.abs(((way - facing + 384) & 255) - 128) > 64;
       go((way + (reverse ? 128 : 0)) & 255, reverse ? -1 : 1);
-    } else if (d > w.fullRangeTiles) go((facing + wobble) & 255, 1);
-    else if (d < w.fullRangeTiles - 1.5) back();
+    } else if (d > w.full.rangeTiles) go((facing + wobble) & 255, 1);
+    else if (d < w.full.rangeTiles - 1.5) back();
     else go(facing, 0);
     out.push({ type: 'FIRE_AT', unitId: me.id, aim: target?.e.id ?? null });
     return out;

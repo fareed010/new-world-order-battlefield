@@ -11,7 +11,7 @@
 
 import type { BlocId, CountryId, DiplomacyMode, EntityId, PartnerId, PlayerId, SeatKind, TilePos, UnitTypeId } from '@/shared/types';
 import type { CountryTechTree } from '@/config/countries';
-import type { TargetLayer, UnitCategory, WarheadId } from '@/config/units';
+import type { TargetLayer, UnitCategory, WarheadId, WeaponDefinition } from '@/config/units';
 import { SUBTILES_PER_TILE } from '@/config/units';
 import type { AbilityId } from '@/config/driving';
 import type { DriveAim } from './drive';
@@ -328,6 +328,8 @@ export interface IncomingShell {
   targetId: EntityId;
   damage: number;
   warhead: WarheadId;
+  /** WeaponDefinition.vs of the gun, which may be gone when the shell lands. */
+  vs?: WeaponDefinition['vs'];
   /** Fired by hand: its burst spares what the shooter's nation does not see. */
   onlySeen: boolean;
 }

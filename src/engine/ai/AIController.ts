@@ -61,6 +61,7 @@ import {
 } from '@/config/ai';
 import { LONG_GUNS } from '@/config/countries';
 import { arcs } from '@/config/driving';
+import { plainReach, reachTo, reachToBuildings } from '@/config/reach';
 import { AIRLIFT } from '@/config/supportPowers';
 import type { WeaponDefinition } from '@/config/units';
 import { airliftRefusal, airliftUnit, landingSpot, onOwnLand } from '../airlift';
@@ -871,7 +872,7 @@ export class AIController {
     const buyBest = this.profile.surplusBuysBest && me.credits >= AI_ALLY_SURPLUS_CREDITS;
     const maxRange = this.profile.maxUnitRangeTiles && this.profile.maxUnitRangeTiles + (this.sim.config.longGuns === true ? LONG_GUNS.rangeTiles : 0);
     const { siege } = this.profile;
-    const isSiege = (w: WeaponDefinition | null | undefined) => !!w && arcs(w) && w.rangeTiles > maxRange;
+    const isSiege = (w: WeaponDefinition | null | undefined) => !!w && arcs(w) && reachToBuildings(w) > maxRange;
     // Those being built count, so that two War Factories do not order one each for the last place.
     let siegeLeft = siege && maxRange > 0 && this.sim.tick >= siege.fromTick ? siege.most : 0;
     if (siegeLeft > 0) for (const e of own) for (const id of e.kind === 'unit' ? [e.typeId] : e.productionQueue) if (isSiege(tree.units[id]?.weapon)) siegeLeft--;
@@ -944,7 +945,7 @@ export class AIController {
       // Easy keeps to units a newcomer's turret and starting army can answer (SIM_VERSION 42).
       const combat = options.filter(
         (b) =>
-          b.def.weapon && spendable >= b.def.cost && (maxRange === 0 || b.def.weapon.rangeTiles <= maxRange || (siegeLeft > 0 && isSiege(b.def.weapon))) && (heavyOk || b.def.armorClass !== 'heavy'),
+          b.def.weapon && spendable >= b.def.cost && (maxRange === 0 || reachToBuildings(b.def.weapon) <= maxRange || (siegeLeft > 0 && isSiege(b.def.weapon))) && (heavyOk || b.def.armorClass !== 'heavy'),
       );
       if (!combat.length) continue;
       if (buyBest) {
@@ -1347,7 +1348,7 @@ export class AIController {
         if (u.retaliateUntil > sim.tick) continue;
         const tw = t.kind === 'unit' ? sim.getUnitDef(t)?.weapon : undefined;
         if (tw && tw.targets.includes(u.layer)) {
-          const reach = tw.rangeTiles * S + (S >> 1);
+          const reach = reachTo(tw, u) * S + (S >> 1);
           if ((u.x - t.x) ** 2 + (u.y - t.y) ** 2 <= reach * reach) continue;
         }
         recall.push(u.id);
@@ -1540,7 +1541,7 @@ export class AIController {
     };
     const rank = (u: Entity) => {
       const def = sim.getUnitDef(u);
-      return (def?.weapon?.rangeTiles ?? 0) > AI_FORM_UP_TILES / 2 ? 2 : def?.armorClass === 'heavy' ? 0 : 1;
+      return (def?.weapon ? plainReach(def.weapon) : 0) > AI_FORM_UP_TILES / 2 ? 2 : def?.armorClass === 'heavy' ? 0 : 1;
     };
     const places = new Map<number, TilePos>();
     ground.sort((a, b) => rank(a) - rank(b) || a.id - b.id);

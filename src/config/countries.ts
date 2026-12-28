@@ -19,6 +19,7 @@ import {
 import { ARSENALS, type NationalArms, type NationalUnit } from './arsenal';
 import { ARMY_MODIFIERS, BIG_FIGHTS } from './bigFights';
 import { arcs } from './driving';
+import { reaches, withReach } from './reach';
 import { SUPPORT_POWERS, type SupportPowerDefinition, type SupportPowerId } from './supportPowers';
 import {
   BASE_UNITS,
@@ -1118,7 +1119,8 @@ function applyModifier(unit: ResolvedUnit, mod: UnitStatModifier): ResolvedUnit 
   if (mod.stat.startsWith('weapon.')) {
     if (!unit.weapon) return unit; // unarmed units ignore weapon modifiers
     const key = mod.stat.slice('weapon.'.length) as ModifiableWeaponStat;
-    return { ...unit, weapon: { ...unit.weapon, [key]: scale(unit.weapon[key]) }, appliedModifiers: labels };
+    const weapon = key === 'rangeTiles' ? withReach(unit.weapon, scale) : { ...unit.weapon, [key]: scale(unit.weapon[key]) };
+    return { ...unit, weapon, appliedModifiers: labels };
   }
   const key = mod.stat as ModifiableUnitStat;
   return { ...unit, [key]: scale(unit[key]), appliedModifiers: labels };
@@ -1186,8 +1188,14 @@ export const LONG_GUNS = deepFreeze({
 
 /** A weapon under LONG_GUNS. */
 function longGun(w: WeaponDefinition, aimedTiles: number = LONG_GUNS.aimedTiles): WeaponDefinition {
-  const rangeTiles = w.rangeTiles + LONG_GUNS.rangeTiles;
-  return { ...w, rangeTiles, ...(arcs(w) ? {} : { aimedRangeTiles: rangeTiles + aimedTiles }) };
+  const long = withReach(w, (tiles) => tiles + LONG_GUNS.rangeTiles);
+  return { ...long, ...(arcs(w) ? {} : { aimedRangeTiles: long.rangeTiles + aimedTiles }) };
+}
+
+/** An armed unit under LONG_GUNS: where it saw as far as it shot, it still does, for each of its ranges. */
+function longUnit(u: ResolvedUnit, w: WeaponDefinition): ResolvedUnit {
+  const weapon = longGun(w, u.category === 'infantry' ? LONG_GUNS.soldierAimedTiles : LONG_GUNS.aimedTiles);
+  return { ...u, weapon, sightTiles: Math.max(u.sightTiles, ...reaches(w).filter((tiles) => u.sightTiles >= tiles).map((tiles) => tiles + LONG_GUNS.rangeTiles)) };
 }
 
 /** An armed structure under LONG_GUNS; its description names the range. */
@@ -1203,8 +1211,7 @@ export function commonUnits(ids: readonly UnitTypeId[]): Record<UnitTypeId, Reso
     ids.map((id) => {
       let u: ResolvedUnit = { ...base[id], exclusive: false, replaces: null, appliedModifiers: [] };
       if (u.weapon) {
-        const weapon = longGun(u.weapon, u.category === 'infantry' ? LONG_GUNS.soldierAimedTiles : LONG_GUNS.aimedTiles);
-        u = { ...u, weapon, sightTiles: u.sightTiles >= u.weapon!.rangeTiles ? Math.max(u.sightTiles, weapon.rangeTiles) : u.sightTiles };
+        u = longUnit(u, u.weapon);
         for (const mod of ARMY_MODIFIERS) if (inScope(u, mod.scope)) u = applyModifier(u, mod);
       }
       return [id, u];
@@ -1309,9 +1316,7 @@ export function buildTechTree(countryId: PlayableCountryId, partnerId: PartnerId
 
   if (longGuns) {
     for (const [id, u] of units) {
-      if (!u.weapon) continue;
-      const weapon = longGun(u.weapon, u.category === 'infantry' ? LONG_GUNS.soldierAimedTiles : LONG_GUNS.aimedTiles);
-      units.set(id, { ...u, weapon, sightTiles: u.sightTiles >= u.weapon.rangeTiles ? Math.max(u.sightTiles, weapon.rangeTiles) : u.sightTiles });
+      if (u.weapon) units.set(id, longUnit(u, u.weapon));
     }
   }
 

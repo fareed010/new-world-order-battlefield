@@ -1,5 +1,6 @@
 /** Where the command view has to stand, and how near, so that a whole fight is in the picture. */
 
+import { reachTo } from '@/config/reach';
 import { SUBTILES_PER_TILE, type Entity, type Simulation } from '@/engine';
 import { TICK_RATE_HZ, type EntityId, type PlayerId } from '@/shared/types';
 import { PX_PER_TILE, clearRect, commandPitch, type Camera, type Point } from './iso';
@@ -34,10 +35,10 @@ export function fightersOf(sim: Simulation, vis: Uint8Array, nationId: PlayerId)
   const all = new Map<EntityId, Fighter & { id: EntityId }>();
   const add = (e: Entity) => all.set(e.id, { id: e.id, x: e.x / SUBTILES_PER_TILE, y: e.y / SUBTILES_PER_TILE, firing: lately(e.lastFireTick), mine: e.ownerId === nationId });
   for (const e of seen) if (lately(e.lastFireTick) || lately(e.lastHitTick) || shotAt.has(e.id)) add(e);
-  const mine = [...all.values()].filter((f) => f.mine);
+  const mine = seen.filter((e) => all.get(e.id)?.mine);
   for (const e of seen) {
-    const reach = all.has(e.id) || relationOf(sim, nationId, e.ownerId) !== 'enemy' ? undefined : sim.getUnitDef(e)?.weapon?.rangeTiles;
-    if (reach !== undefined && mine.some((f) => Math.hypot(f.x - e.x / SUBTILES_PER_TILE, f.y - e.y / SUBTILES_PER_TILE) <= reach + 1)) add(e);
+    const weapon = all.has(e.id) || relationOf(sim, nationId, e.ownerId) !== 'enemy' ? undefined : sim.getUnitDef(e)?.weapon;
+    if (weapon && mine.some((f) => Math.hypot(f.x - e.x, f.y - e.y) / SUBTILES_PER_TILE <= reachTo(weapon, f) + 1)) add(e);
   }
   for (const e of seen) {
     const f = all.get(e.id);

@@ -20,7 +20,8 @@
  */
 
 import { iconOf, ownCard, type OwnCard } from '@/app/arsenal';
-import { WARHEAD_MATCHUP, type DamageClass, type UnitDefinition, type WarheadId } from '@/config/units';
+import { plainReach } from '@/config/reach';
+import { WARHEAD_MATCHUP, type DamageClass, type UnitDefinition, type WeaponDefinition } from '@/config/units';
 import { strokeDashed } from './dashedRoute';
 import { COUNTER_HINT, attackEffect, hunters, weakText, type AttackEffect } from './matchup';
 import { reducedMotionNow } from '@/app/shell/motion';
@@ -244,7 +245,7 @@ export function defenceLine(def: Pick<ResolvedStructure, 'role' | 'weapon'> | un
   const w = def?.role === 'defense' ? def.weapon : undefined;
   if (!w) return null;
   const layers = w.targets.includes('air') ? (w.targets.includes('ground') ? 'ground and air' : 'air') : 'ground';
-  return `Defence · range ${w.rangeTiles} tiles · hits ${layers} · ${WARHEAD_MATCHUP[w.warhead] ?? ''}`.replace(/ · $/, '');
+  return `Defence · range ${plainReach(w)} tiles · hits ${layers} · ${WARHEAD_MATCHUP[w.warhead] ?? ''}`.replace(/ · $/, '');
 }
 
 export interface HudStructureButton {
@@ -3746,23 +3747,23 @@ export class GameController {
   }
 
   /**
-   * Matchup (polish loop 44) of `units` against `e`: the same WARHEAD_VS and armour the sim uses, so
+   * Matchup (polish loop 44) of `units` against `e`: the same vsPct and armour the sim uses, so
    * the hover (and, on touch, the attack tap) teaches counters. Null when none of them can hit it.
    */
   private matchup(units: readonly Entity[], e: Entity): { effect: AttackEffect; weakText: string; key: string } | null {
-    const warheads: WarheadId[] = [];
+    const weapons: WeaponDefinition[] = [];
     const hunts: number[] = [];
     let first: string | null = null;
     for (const u of units) {
       const d = this.sim.getUnitDef(u);
       if (!d?.weapon?.targets.includes(e.layer)) continue;
-      warheads.push(d.weapon.warhead);
+      weapons.push(d.weapon);
       hunts.push(d.hunts?.[e.typeId] ?? 100);
       first ??= d.name;
     }
-    if (!warheads.length) return null;
+    if (!weapons.length) return null;
     const cls: DamageClass = e.kind === 'structure' ? (this.sim.getStructureDef(e)?.armorClass ?? 'structure') : (this.sim.getUnitDef(e)?.armorClass ?? 'none');
-    const effect = attackEffect(warheads, cls, e.armor, hunts) ?? 'ok';
+    const effect = attackEffect(weapons, cls, e.armor, hunts) ?? 'ok';
     const target = e.kind === 'structure' ? (this.sim.getStructureDef(e)?.name ?? 'this target') : (this.sim.getUnitDef(e)?.name ?? 'this target');
     return {
       effect,
