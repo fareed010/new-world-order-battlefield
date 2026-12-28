@@ -183,6 +183,55 @@
       "y": 92
     }
   ],
+  "starts": [
+    {
+      "slot": 0,
+      "x": 182,
+      "y": 53,
+      "home": "usa"
+    },
+    {
+      "slot": 1,
+      "x": 87,
+      "y": 62,
+      "home": "china"
+    },
+    {
+      "slot": 2,
+      "x": 20,
+      "y": 47,
+      "home": "united_kingdom"
+    },
+    {
+      "slot": 3,
+      "x": 59,
+      "y": 41,
+      "home": "russia"
+    },
+    {
+      "slot": 4,
+      "x": 53,
+      "y": 62,
+      "home": "iran"
+    },
+    {
+      "slot": 5,
+      "x": 212,
+      "y": 92,
+      "home": "brazil"
+    },
+    {
+      "slot": 6,
+      "x": 102,
+      "y": 99,
+      "home": "australia"
+    },
+    {
+      "slot": 7,
+      "x": 32,
+      "y": 92
+    }
+  ],
   "oreFields": [
     {
       "x": 182,

@@ -35,6 +35,15 @@ const SPAWNS: readonly { at: LonLat; home?: CountryId }[] = [
   { at: [134, -24], home: 'australia' },
   { at: [22, -14] },
 ];
+/**
+ * Where a nation starts in new matches, if not at its spawn (MapDefinition.starts), measured with five equal nations and with their own
+ * weapons. In the middle of England the second refinery found no room beside the ore, and the United Kingdom won 6 to 15%.
+ */
+const STARTS: Readonly<Partial<Record<CountryId, { x: number; y: number }>>> = {
+  usa: { x: 182, y: 53 },
+  united_kingdom: { x: 20, y: 47 },
+  russia: { x: 59, y: 41 },
+};
 const BASE_RADIUS = 5;
 
 /** Straits an army can cross, as the line it wades along. */
@@ -292,6 +301,7 @@ async function main(): Promise<void> {
     height: H,
     rows,
     spawns,
+    starts: spawns.map((s) => ({ ...s, ...(s.home && STARTS[s.home]) })),
     oreFields,
     crossings,
     features: { beachTiles: tally(C.BEACH), riverTiles: tally(C.RIVER), fords: fords + crossings.length, mountainTiles: tally(C.MOUNTAIN), passes: passes + more },

@@ -390,7 +390,9 @@ export const BIG_AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
 export const FINAL_AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
   easy: { ...BIG_AI_DIFFICULTIES.easy },
   medium: { ...BIG_AI_DIFFICULTIES.medium, starves: true, pressPct: 200, siege: { fromTick: MINUTE * 7, most: 8 } },
-  normal: { ...BIG_AI_DIFFICULTIES.normal, starves: true, pressPct: 200 },
+  // Fewer, larger waves than Regular's: with ten every two minutes it won 58% of 100 matches against Regular, with these 67%. A larger
+  // army cap changed nothing.
+  normal: { ...BIG_AI_DIFFICULTIES.normal, starves: true, pressPct: 200, firstWave: 14, waveIntervalTicks: (MINUTE * 5) / 2 },
   hard: { ...BIG_AI_DIFFICULTIES.hard, starves: true, pressPct: 200, pressLeastPct: 200, extraHarvesters: 2, thinkIntervalTicks: 7 },
 };
 
@@ -417,9 +419,24 @@ export const AI_PRESS_DEFENCE_UNITS = 2;
 /** DifficultyProfile.starves: a rival without a refinery or a harvester for so long is finished. */
 export const AI_STARVED_TICKS = MINUTE * 3;
 
+/**
+ * Where only computers play. Two Recruits sat behind full army caps with $10,000 banked, and 154 of 200 of their matches were undecided
+ * at 30 minutes; with an all-in attack they end. Against a person Recruit makes none: a slow beginner won 22% of 320 instead of 39%.
+ */
+const AMONG_AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
+  ...FINAL_AI_DIFFICULTIES,
+  easy: { ...FINAL_AI_DIFFICULTIES.easy, finishes: true, starves: true, pressPct: 200 },
+};
+
 /** The profiles a match with these settings plays by. */
-export function aiProfiles(config: { steadyWar?: boolean; lastingOre?: boolean; bigFights?: boolean; finalRules?: boolean }): Record<AIDifficulty, DifficultyProfile> {
-  if (config.finalRules === true) return FINAL_AI_DIFFICULTIES;
+export function aiProfiles(config: {
+  steadyWar?: boolean;
+  lastingOre?: boolean;
+  bigFights?: boolean;
+  finalRules?: boolean;
+  players?: readonly { control?: 'human' | 'ai' }[];
+}): Record<AIDifficulty, DifficultyProfile> {
+  if (config.finalRules === true) return config.players?.every((p) => p.control === 'ai') ? AMONG_AI_DIFFICULTIES : FINAL_AI_DIFFICULTIES;
   if (config.bigFights === true) return BIG_AI_DIFFICULTIES;
   if (config.lastingOre === true) return LASTING_AI_DIFFICULTIES;
   return config.steadyWar === true ? STEADY_AI_DIFFICULTIES : AI_DIFFICULTIES;

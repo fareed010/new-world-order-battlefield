@@ -31,7 +31,7 @@ export function difficultyLevels(ids: readonly string[]): string {
 export const AI_DIFFICULTY_HINT: Readonly<Record<AIDifficultyId, string>> = {
   easy: 'Two raiders at about 3 minutes. Slow decisions, a small probe of infantry and light vehicles after about 4½ minutes, then small waves (tanks only from about 7 minutes) and one big attack at about 9 minutes. No support powers.',
   medium: 'A gentle level: whoever follows Field orders usually wins. Two raiders at about 3 minutes, first attack around 4½ minutes, then waves every 2 minutes that grow slowly, with a few artillery pieces from about 7 minutes, no support powers. With partners, waves take turns between you and them.',
-  normal: 'A real step up from Regular. Three raiders at about 3 minutes, first attack around 4 minutes, then bigger waves every 2 minutes, uses support powers, superweapon strikes from about 12 minutes.',
+  normal: 'A real step up from Regular. Three raiders at about 3 minutes, first attack around 4 minutes, then bigger waves every 2½ minutes, uses support powers, superweapon strikes from about 12 minutes.',
   hard: 'Four raiders at about 3 minutes, first attack around 4 minutes, much bigger waves every 2 minutes, quicker decisions, more harvesters, spends its bank on its best units, uses powers and superweapon.',
 };
 

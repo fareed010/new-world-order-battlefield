@@ -249,7 +249,7 @@ and patrol boats escort them against aircraft. Your own ships are cheaper and st
 |---|---|
 | Recruit | Slow decisions, a small probe after about 4½ minutes, then small waves and one big attack at about 9 minutes, no support powers. Keeps a modest army and builds one Gun Turret. The place to learn: following Field orders wins. |
 | Regular | First attack around 4½ minutes, then waves every 2 minutes that grow slowly, no support powers. From about 7 minutes up to eight artillery pieces come with them. A gentle level: a script that only follows Field orders wins about nine battles in ten. Scout, keep Gun Turrets up, mix tanks with artillery, and attack when your army is the stronger one. |
-| Seasoned | A real step up from Regular. First attack around 4 minutes, then bigger waves every 2 minutes, uses support powers, superweapon strikes from about 12 minutes. |
+| Seasoned | A real step up from Regular. First attack around 4 minutes, then bigger waves every 2½ minutes, uses support powers, superweapon strikes from about 12 minutes. |
 | Ruthless | Seasoned's timing with quicker decisions, more harvesters, bigger waves, and a bank spent on its best units; uses powers and its superweapon from the start. Goes all in only with twice your army. |
 
 Before a larger attack the AI's units gather in a line some way short of you, tanks in front and artillery behind, and then
