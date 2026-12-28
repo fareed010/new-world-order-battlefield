@@ -135,6 +135,7 @@ import { TacMap } from './tacMap';
 import { CrisisDesk, type Blow, type CrisisHud } from './theatre/desk';
 import { batterySpot } from './theatre/nextStep';
 import { reachLines } from './theatre/preview';
+import { ReachLabel } from './reachLabel';
 import { drawStepMark } from './stepMark';
 import { TALK_TAP_PX, talkFar } from './talkMark';
 import { MarkPlate } from './markPlate';
@@ -7774,6 +7775,7 @@ export class GameController {
   }
 
   private readonly markPlate = new MarkPlate();
+  private readonly reachLabel = new ReachLabel();
   /** How far the armed weapon goes from where it stands: one line round all of its launchers. */
   private drawReach(ctx: CanvasRenderingContext2D): void {
     this.drawRoutes(ctx);
@@ -7783,7 +7785,9 @@ export class GameController {
     const { mouse } = this;
     const pointed = map && mouse.inside && !mouse.overHud && !this.touchInput ? (this.views.battle?.markOnGlobe(mouse.x, mouse.y) ?? null) : null;
     const plate = !!map && this.markPlate.draw(ctx, this.dpr, this.cam, map, pointed, this.hudBoxes.at(now), now);
-    if (step && this.finishTick === null) drawStepMark(ctx, this.dpr, this.cam, step, this.hudBoxes.at(now), plate);
+    // What is written on the war map, its marks and the panels.
+    const taken = [...(map ? (this.views.battle?.writtenOnGlobe ?? []) : []), ...this.hudBoxes.at(now).flatMap((b) => [b.x0, b.y0, b.x1, b.y1])];
+    const named = step && this.finishTick === null ? drawStepMark(ctx, this.dpr, this.cam, step, this.hudBoxes.at(now), plate, taken) : null;
     const c = this.crisis?.armedCard ? this.crisis.now() : null;
     const lines = c?.weapon ? reachLines(c, c.weapon) : [];
     if (!lines.length) return;
@@ -7805,18 +7809,8 @@ export class GameController {
     ctx.stroke();
     // Its name, once, where the line is well inside what no panel covers.
     const free = clearRect(this.cam);
-    const hud = this.hudBoxes.at(performance.now());
-    const spots = lines.flat().map((p) => gridToScreen(this.cam, p.x, p.y)).filter((p) => p.x > free.x0 + 90 && p.x < free.x1 - 90 && p.y > free.y0 + 30 && p.y < free.y1 - 30 && !hud.some((b) => meets(b, { x0: p.x - 32, y0: p.y - 11, x1: p.x + 32, y1: p.y + 11 })));
-    const at = spots[spots.length >> 1];
-    if (at) {
-      setFont(ctx, 'label', 16);
-      ctx.textAlign = 'center';
-      const w = ctx.measureText('Reach').width + 14;
-      ctx.fillStyle = PLATE;
-      ctx.fillRect(at.x - w / 2, at.y - 11, w, 22);
-      ctx.fillStyle = CTA;
-      ctx.fillText('Reach', at.x, at.y + 6);
-    }
+    const spots = lines.flat().map((p) => gridToScreen(this.cam, p.x, p.y)).filter((p) => p.x > free.x0 && p.x < free.x1 && p.y > free.y0 && p.y < free.y1);
+    this.reachLabel.draw(ctx, spots, { w: this.cam.viewW, h: this.cam.viewH }, named ? [...taken, named.x0, named.y0, named.x1, named.y1] : taken, now);
     ctx.restore();
   }
 

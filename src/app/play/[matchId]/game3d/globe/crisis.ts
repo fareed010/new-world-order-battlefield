@@ -48,8 +48,8 @@ interface Country {
   /** Tiles well inside it, the middle first: a name that finds the middle taken stands on one of them. */
   readonly inside: readonly (readonly [x: number, y: number])[];
 }
-/** Writes a name; false when there is no room for it. */
-export type Letter = (text: string, x: number, y: number, size: number, color: string, alpha: number) => boolean;
+/** Writes a name; false when there is no room for it. `plate`: on a dark plate with an edge of this colour. */
+export type Letter = (text: string, x: number, y: number, size: number, color: string, alpha: number, plate?: string) => boolean;
 
 export class CrisisMap {
   private zones: string[][] = [];
@@ -229,7 +229,7 @@ export class CrisisMap {
       ctx.globalAlpha = amount * spot.shown * 0.95;
       ctx.lineWidth = 2;
       const shut = closed[theatre.side];
-      ctx.strokeStyle = shut ? '#ff6a4d' : closed[1 - theatre.side] ? frame.colorOf(frame.state.players[theatre.side].id) : '#9fe3ff';
+      ctx.strokeStyle = laneInk(closed, theatre.side, frame);
       ctx.setLineDash([4, 4]);
       const r = Math.max(9, l.radius * scale);
       ctx.beginPath();
@@ -451,12 +451,12 @@ export class CrisisMap {
   names(frame: Frame, theatre: CrisisFrame, at: Projector, names: number, scale: number, write: Letter): void {
     if (names < 0.02) return;
     const first = (i: number) => i === 0 || theatre.lanes[i].closed.some((c) => c);
-    theatre.def.lanes.forEach((_, i) => first(i) && this.lane(theatre, i, at, names, scale, frame.nowMs, write));
+    theatre.def.lanes.forEach((_, i) => first(i) && this.lane(theatre, i, at, names, scale, frame, write));
     for (const c of this.countries) this.country(c, frame, theatre, at, names, scale, write);
-    theatre.def.lanes.forEach((_, i) => first(i) || this.lane(theatre, i, at, names, scale, frame.nowMs, write));
+    theatre.def.lanes.forEach((_, i) => first(i) || this.lane(theatre, i, at, names, scale, frame, write));
   }
 
-  private lane(theatre: CrisisFrame, i: number, at: Projector, names: number, scale: number, nowMs: number, write: Letter): void {
+  private lane(theatre: CrisisFrame, i: number, at: Projector, names: number, scale: number, frame: Frame, write: Letter): void {
     const { spot } = this;
     const l = theatre.def.lanes[i];
     const { closed, forces } = theatre.lanes[i];
@@ -467,6 +467,7 @@ export class CrisisMap {
     at.tile(l.x + 0.5, l.y + 0.5, 0, spot);
     const [x, y, alpha] = [spot.x, spot.y, names * spot.shown];
     const size = 15;
+    const laneColor = laneInk(closed, theatre.side, frame);
     // Round the ring: under it, over it, beside it, and a line further away.
     const off = Math.max(9, l.radius * scale) + 10;
     const round = (text: string, n: number) => {
@@ -474,7 +475,7 @@ export class CrisisMap {
       const [dx, dy] = ROUND[n];
       return [x + dx * (dy === 0 ? off + half : half), y + Math.sign(dy) * (off + (Math.abs(dy) - 1) * size * 1.3)] as const;
     };
-    this.berths.put(l.id, words, (text) => (i > 0 ? CLOSE_BY : (text.length > l.name.length ? NEAR : ROUND).length), round, nowMs, (text, tx, ty) => write(text, tx, ty, size, closed[theatre.side] ? '#ff9a80' : '#bdeaff', alpha));
+    this.berths.put(l.id, words, (text) => (i > 0 ? CLOSE_BY : (text.length > l.name.length ? NEAR : ROUND).length), round, frame.nowMs, (text, tx, ty) => write(text, tx, ty, size, closed[theatre.side] ? '#ffb3a0' : '#d3f1ff', alpha, laneColor));
   }
 
   private country(c: Country, frame: Frame, theatre: CrisisFrame, at: Projector, names: number, scale: number, write: Letter): void {
@@ -515,6 +516,8 @@ const ROUND = [...NEAR, [-1, 0] as const, ...LINES.flatMap((n) => [[-0.9, n], [-
 const CLOSE_BY = 5;
 /** Places beside a small country: half widths of the name, and pixels down. */
 const BESIDE: readonly (readonly [dx: number, dy: number])[] = [[0, 16], [0, -16], [-1, 0], [1, 0], [-1, 16], [1, 16], [-1, -16], [1, -16], [0, 32], [0, -32], [-1, 32], [1, 32], [-1, -32], [1, -32]];
+/** The ring of a lane and the edge of its name: closed to us, closed to them, or open. */
+const laneInk = (closed: readonly boolean[], side: 0 | 1, frame: Frame): string => (closed[side] ? '#ff6a4d' : closed[1 - side] ? frame.colorOf(frame.state.players[side].id) : '#9fe3ff');
 const WHITE = new Color(1, 1, 1);
 /** Ships, or launchers, this near each other on the screen are one badge. */
 const CROWD_PX = 25;

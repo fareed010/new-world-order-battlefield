@@ -353,6 +353,8 @@ export interface Globe extends Module3D {
   placeAt(sx: number, sy: number, out: { x: number; y: number }, reach?: number): boolean;
   /** What a mark drawn there stands for, or null: only what the picture shows can be found. */
   markAt(sx: number, sy: number, reach?: number): GlobeMark | null;
+  /** The rectangles that names, marks and panels take, four numbers (px) for each. */
+  readonly written: readonly number[];
   /** Where the camera stands over the Earth, so that another picture of it can take over unseen. */
   seat(camera: PerspectiveCamera, out: EarthSeat): void;
 }

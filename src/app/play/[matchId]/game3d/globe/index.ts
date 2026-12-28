@@ -160,6 +160,10 @@ class EarthGlobe implements Globe {
     return this.shown ? this.war.marked(sx, sy, reach) : null;
   }
 
+  get written(): readonly number[] {
+    return this.shown ? this.war.written : [];
+  }
+
   /** Mean height of the ground, where the flat picture parts least from it. */
   private groundLevel(): number {
     const { terrain, width, height } = this.ctx;
@@ -212,6 +216,7 @@ const view: ModuleFactory<'globe'> = async (ctx) => {
     wholeDistance: () => 1,
     placeAt: () => false,
     markAt: () => null,
+    written: [],
     seat: () => {},
     radius: 1,
     tilesAround: 0,

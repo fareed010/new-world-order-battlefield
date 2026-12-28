@@ -20,7 +20,7 @@ export function plateAt(x: number, y: number, wide: number, view: { w: number; h
   return null;
 }
 
-export function drawStepMark(ctx: CanvasRenderingContext2D, dpr: number, cam: Camera, { at, name, from }: StepPlace, hud: readonly Box[], /** Another plate is up: this one keeps quiet. */ bare = false): void {
+export function drawStepMark(ctx: CanvasRenderingContext2D, dpr: number, cam: Camera, { at, name, from }: StepPlace, hud: readonly Box[], /** Another plate is up: this one keeps quiet. */ bare = false, /** Names and marks, four numbers each: its own name keeps clear of them where it can. */ written: readonly number[] = []): Box | null {
   const p = gridToScreen(cam, at.x + 0.5, at.y + 0.5);
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -40,8 +40,12 @@ export function drawStepMark(ctx: CanvasRenderingContext2D, dpr: number, cam: Ca
     ctx.stroke();
   }
   setFont(ctx, 'label', NAME.px);
-  const b = bare ? null : plateAt(p.x, p.y, ctx.measureText(name).width + 12, { w: cam.viewW, h: cam.viewH }, hud);
-  if (b && p.x > -RING && p.y > -RING && p.x < cam.viewW + RING && p.y < cam.viewH + RING) {
+  const wide = ctx.measureText(name).width + 12;
+  const view = { w: cam.viewW, h: cam.viewH };
+  const names = Array.from({ length: written.length / 4 }, (_, i): Box => ({ x0: written[i * 4], y0: written[i * 4 + 1], x1: written[i * 4 + 2], y1: written[i * 4 + 3] }));
+  const seen = p.x > -RING && p.y > -RING && p.x < cam.viewW + RING && p.y < cam.viewH + RING;
+  const b = bare || !seen ? null : (plateAt(p.x, p.y, wide, view, [...hud, ...names]) ?? plateAt(p.x, p.y, wide, view, hud));
+  if (b) {
     ctx.fillStyle = PLATE;
     ctx.fillRect(b.x0, b.y0, b.x1 - b.x0, NAME.tall);
     ctx.fillStyle = CTA;
@@ -50,4 +54,5 @@ export function drawStepMark(ctx: CanvasRenderingContext2D, dpr: number, cam: Ca
     ctx.fillText(name, b.x0 + 6, b.y0 + NAME.tall / 2 + 0.5);
   }
   ctx.restore();
+  return b;
 }

@@ -92,6 +92,11 @@ export class BattleView implements GroundProjection {
     return this.world.modules.globe?.markAt(sx, sy, reach) ?? null;
   }
 
+  /** Over the globe: what is taken by names, marks and panels, four numbers (px) for each. */
+  get writtenOnGlobe(): readonly number[] {
+    return this.world.modules.globe?.written ?? [];
+  }
+
   /** Where the camera stands over the Earth, for the globe of the home page to hand over to this one. */
   earthSeat(out: EarthSeat): void {
     this.world.modules.globe?.seat(this.world.camera, out);
