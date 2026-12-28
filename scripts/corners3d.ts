@@ -12,6 +12,7 @@
  *   small  phones and a small window, for either hand: no button of the battle covers another, is cut short or leaves the screen,
  *          and the arrow keys reach every row of the menu and of the sound settings in it, all of them on the screen
  *   mouse  a small window with a mouse, on a unit: the call for help names the unit in full, and nothing in its column is cut or covered
+ *   phone  a newcomer's first minute on a phone: the first order is there with the HUD, and the gestures are told one at a time, each until it is done
  *   seat   the thumbs on a unit, phones and tablets: orders and build cards by finger, Deploy and Unload by thumb and by gamepad, Fire that aims, the menu, and no button on the fight, the unit's plate or the round map
  *   crisis a phone on its side in a World Crisis: every base, army and lane is seen beside the panels and a finger takes it, and while a place is chosen every button is on the screen and 60 % of the picture is free
  *   upright a phone held upright in a World Crisis: the sea the war is fought over is free of the HUD in three chairs, and the button of the views opens them
@@ -27,10 +28,11 @@
  */
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
-import { chromium, type Browser, type Page } from 'playwright-core';
+import { chromium, type Browser, type Locator, type Page } from 'playwright-core';
 import type { GameController } from '../src/app/play/[matchId]/game/controller';
 import { driveBoxes } from '../src/app/play/[matchId]/game/driveHud';
 import { DANGER, dangerPlace, lowHullPlace } from '../src/app/play/[matchId]/game/gunHud';
+import { TOUCH_LESSON_TEXT } from '../src/app/play/[matchId]/game/touchLessons';
 import type { PanelKind } from '../src/app/play/[matchId]/game/theatre/decks';
 import type { Entity } from '../src/engine';
 import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_NAVY, CHAIR_SPECIAL } from '../src/config/theatre/chairs';
@@ -580,6 +582,46 @@ function orderSize(): { width: number; height: number } {
   return { width, height };
 }
 
+/** When the HUD and the first order can first be pressed, ms after the page began. */
+function watchOrder(): void {
+  const seen: Record<string, number> = {};
+  (window as unknown as { __seen: Record<string, number> }).__seen = seen;
+  const open = (e: Element | null | undefined) => {
+    const r = e?.getBoundingClientRect();
+    return !!r?.width && !!document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)?.closest('button')?.isSameNode(e!.closest('button'));
+  };
+  const look = () => {
+    if (!seen.hud && [...document.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Build' && !b.closest('[aria-label="Field orders"]') && open(b))) seen.hud = performance.now();
+    if (!seen.order && open(document.querySelector('[aria-label="Field orders"] button'))) seen.order = performance.now();
+    if (!seen.hud || !seen.order) requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+}
+/** The gesture that the phone's hint asks for now. */
+function hintSaid(): string | null {
+  return document.querySelector('[aria-label="Close hint"]')?.parentElement?.querySelector('[role="status"]')?.textContent ?? null;
+}
+/** A unit of the player that a finger can reach, and bare ground beside it, on the screen. */
+function reachable(): { unit: { x: number; y: number }; ground: { x: number; y: number } } | null {
+  const g = (window as { __game?: GameController }).__game;
+  const battle = g?.views.battle;
+  if (!g || !battle) return null;
+  const free = (p: { x: number; y: number } | null) => !!p && document.elementFromPoint(p.x, p.y)?.tagName === 'CANVAS';
+  const mine = g.sim.state.entities.filter((e) => e.ownerId === g.localNationId);
+  for (const e of mine) {
+    if (e.kind !== 'unit' || e.typeId === 'harvester') continue;
+    const unit = battle.toScreen(e.x / 256, e.y / 256);
+    if (!free(unit)) continue;
+    for (const [dx, dy] of [[0, 4], [4, 0], [0, -4], [-4, 0], [5, 5], [-5, -5], [0, 9], [9, 0], [7, 7], [-7, 7], [10, 4], [4, 10]]) {
+      const [x, y] = [e.x / 256 + dx, e.y / 256 + dy];
+      const ground = battle.toScreen(x, y);
+      // Under every unit: the word Drive hangs over one of them.
+      if (free(ground) && mine.every((o) => o.kind !== 'unit' || (battle.toScreen(o.x / 256, o.y / 256)?.y ?? 0) < ground!.y - 20)) return { unit: unit!, ground: ground! };
+    }
+  }
+  return null;
+}
+
 /** The battlefield has the focus, and whether it shows that. */
 function ringed(): boolean | null {
   const map = document.activeElement;
@@ -918,6 +960,77 @@ const CASES: Record<string, Case> = {
           await t.shot(`${width}-${kind}`);
         }
         await t.run(callHelp, null);
+      }
+      check(!wrong.length, wrong.join('\n  '));
+    },
+  },
+  phone: {
+    graphics: 'low',
+    touch: true,
+    async play(t) {
+      const cdp = await t.page.context().newCDPSession(t.page);
+      const fingers = (type: 'touchStart' | 'touchMove' | 'touchEnd', ...touchPoints: { x: number; y: number }[]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+      const tap = async ({ x, y }: { x: number; y: number }, ms = 60) => {
+        await fingers('touchStart', { x, y });
+        await sleep(ms);
+        await fingers('touchEnd');
+      };
+      const middle = async (e: Locator) => {
+        const b = (await e.boundingBox())!;
+        return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+      };
+      await t.page.addInitScript(`(${watchOrder.toString()})()`);
+      const wrong: string[] = [];
+      for (const [width, height] of [[390, 844], [844, 390]] as const) {
+        const at = `${width}x${height}`;
+        const hint = async (what: string, want: string | null) => {
+          let says: unknown;
+          for (const end = Date.now() + 3000; Date.now() < end; await sleep(100)) if ((says = await t.run(hintSaid)) === want) return;
+          wrong.push(`${at}: ${what}, the hint says "${String(says)}" and not "${String(want)}"`);
+        };
+        await t.page.setViewportSize({ width, height });
+        await t.start({ map: 'deu', ai: 'russia:easy' });
+        await t.until('the battlefield', (s) => s.drawing && s.tick > 5 && !s.opening && !s.away, 60_000);
+        await t.page.waitForFunction('__seen.hud && __seen.order', undefined, { timeout: 30_000 });
+        const { hud, order } = (await t.page.evaluate('__seen')) as { hud: number; order: number };
+        said(`phone: ${at}: the HUD after ${(hud / 1000).toFixed(1)} s, the first order after ${(order / 1000).toFixed(1)} s`);
+        if (order - hud > 1000) wrong.push(`${at}: the first order comes ${((order - hud) / 1000).toFixed(1)} s after the HUD`);
+        await hint('at the start', TOUCH_LESSON_TEXT.pick);
+        await t.shot(`${width}-1-start`);
+        // Held sideways the first units stand behind the buttons: the player takes them with Army, which goes there.
+        const army = height < 500;
+        if (army) await tap(await middle(t.page.getByRole('button', { name: /^army/i }).first()));
+        await sleep(800);
+        const place = (await t.run(reachable)) as ReturnType<typeof reachable>;
+        check(place, `${at}: no unit is in reach of a finger`);
+        if (!army) await tap(place.unit);
+        await hint('a unit tapped', TOUCH_LESSON_TEXT.send);
+        await t.shot(`${width}-2-unit`);
+        // The panel of the selection has come up: the ground that is bare now.
+        const bare = (await t.run(reachable)) as ReturnType<typeof reachable>;
+        check(bare, `${at}: no ground is free beside the unit`);
+        await tap(bare.ground);
+        await hint('the unit sent', TOUCH_LESSON_TEXT.drag);
+        const { x, y } = bare.ground;
+        await fingers('touchStart', { x, y });
+        for (let i = 1; i <= 6; i++) await fingers('touchMove', { x: x - 5 * i, y });
+        await fingers('touchEnd');
+        await hint('the map dragged', TOUCH_LESSON_TEXT.pinch);
+        const [mx, my] = [width / 2, height * 0.42];
+        await fingers('touchStart', { x: mx - 30, y: my }, { x: mx + 30, y: my });
+        for (let i = 1; i <= 6; i++) await fingers('touchMove', { x: mx - 30 - 3 * i, y: my }, { x: mx + 30 + 3 * i, y: my });
+        await fingers('touchEnd');
+        await hint('zoomed', TOUCH_LESSON_TEXT.hold);
+        await tap({ x, y }, 600);
+        await sleep(300);
+        const says = String(await t.run(hintSaid));
+        if (!says.startsWith('Destroy every enemy building')) wrong.push(`${at}: all gestures done, the hint says "${says}"`);
+        await t.shot(`${width}-3-goal`);
+        await t.page.waitForTimeout(11_000);
+        await hint('ten seconds later', null);
+        await t.shot(`${width}-4-later`);
+        // The next phone is a newcomer's again.
+        await t.page.evaluate(`localStorage.removeItem('rts.touchLessons')`);
       }
       check(!wrong.length, wrong.join('\n  '));
     },

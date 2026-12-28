@@ -148,6 +148,7 @@ import { CHAIR_GROUND, CHAIR_NAVY, CHAIR_SPECIAL } from '@/config/theatre';
 import { QUICK_TEXT, type QuickId } from '@/shared/talk';
 import { CHOICE_MS, FINGER_PX, ViewControl, type Landmark, type ViewKind } from './viewControl';
 import { shortName, wayOf, type Way } from './seatWords';
+import { TouchLessons, type TouchLesson } from './touchLessons';
 import type { Course } from './selfDrive';
 import type { RideOption } from './rideChoice';
 import type { SquadOrder } from './squad';
@@ -695,6 +696,8 @@ export interface HudSnapshot {
   remnants: { id: PlayerId; units: number; surrenderInS: number; self: boolean; hasMcv: boolean }[];
   /** The local player has given a unit an order this match (the "how to order" hint hides after it). */
   orderGiven: boolean;
+  /** A finger's next gesture to learn, or what wins the battle; the page shows it on a touch screen. */
+  touchLesson: TouchLesson | null;
   /** Pausing is possible (a running single-player skirmish). */
   canPause: boolean;
   /**
@@ -1364,6 +1367,7 @@ export class GameController {
   private simpleControls = false;
   /** A unit order (MOVE / ATTACK / LOAD / UNLOAD) went out this match. */
   private orderGiven = false;
+  readonly touchLessons = new TouchLessons();
   private readonly colorByOwner = new Map<PlayerId, string>();
   /** Nations played by skirmish bots (no declared AI seat), for the Players drawer's AI policy hint. */
   private readonly skirmishAiNations: ReadonlySet<PlayerId>;
@@ -2712,7 +2716,13 @@ export class GameController {
     const a = this.loop.renderAlpha;
     const p = gridToScreen(this.cam, (u.prevX + (u.x - u.prevX) * a) / SUBTILES_PER_TILE, (u.prevY + (u.y - u.prevY) * a) / SUBTILES_PER_TILE);
     const key = this.touchInput || window.matchMedia('(pointer: coarse)').matches ? wayOf(this.sim.getUnitDef(u)).ask.toUpperCase() : this.views.onPad ? PAD.view.name : 'V';
-    const at = rideMarkerPlace(p.x, p.y, this.cam.zoom, rideMarkerHalf(ctx, key), { w: this.cam.viewW, h: this.cam.viewH }, taken);
+    // Never over another unit: whoever presses that one wants that one.
+    const others = ownEntities(this.sim, this.localNationId).flatMap((e): Box[] => {
+      if (e.kind !== 'unit' || e.id === u.id || e.transportId !== null) return [];
+      const q = gridToScreen(this.cam, e.x / SUBTILES_PER_TILE, e.y / SUBTILES_PER_TILE);
+      return [{ x0: q.x - 12, y0: q.y - 12, x1: q.x + 12, y1: q.y + 12 }];
+    });
+    const at = rideMarkerPlace(p.x, p.y, this.cam.zoom, rideMarkerHalf(ctx, key), { w: this.cam.viewW, h: this.cam.viewH }, [...taken, ...others]);
     if (!at) return;
     this.rideSign = at.box;
     taken.push(at.box);
@@ -5212,6 +5222,7 @@ export class GameController {
       // Polish loop 68: zoom, then keep the start anchor under the current midpoint, so moving both
       // fingers together pans (zoomAround alone kept the map still).
       this.cam.zoom = this.views.clampZoom((this.pinch.zoom * d) / this.pinch.dist);
+      if (Math.abs(d - this.pinch.dist) > TOUCH_TAP_SLOP) this.touchLessons.did('pinch');
       this.anchorCam(this.pinch.anchor, (a.x + b.x) / 2, (a.y + b.y) / 2);
       clampCamera(this.cam, this.sim.state.width, this.sim.state.height);
       this.views.keepTheatre();
@@ -5236,6 +5247,7 @@ export class GameController {
       return;
     }
     if (t.moved) {
+      this.touchLessons.did('drag');
       // Drag the map: the world point under the finger follows it.
       this.moveCam(t.x - p.x, t.y - p.y);
       const now = performance.now();
@@ -5334,6 +5346,7 @@ export class GameController {
       return;
     }
     if (long) {
+      if (this.selectedOwnUnits().length > 0) this.touchLessons.did('hold');
       this.selection.clear();
       return;
     }
@@ -5350,8 +5363,10 @@ export class GameController {
     const target = this.pick(sx, sy);
     if (target && target.ownerId === this.localNationId && this.doubleClickSelect(sx, sy)) return;
     if (target && target.ownerId === this.localNationId) this.clickSelect(sx, sy, false);
-    else if (this.selectedOwnUnits().length > 0 || this.selectedOwnProducers().length > 0) this.commandAt(sx, sy, false, this.armedSelection());
-    else this.clickSelect(sx, sy, false);
+    else if (this.selectedOwnUnits().length > 0 || this.selectedOwnProducers().length > 0) {
+      if (this.selectedOwnUnits().length > 0) this.touchLessons.did('send');
+      this.commandAt(sx, sy, false, this.armedSelection());
+    } else this.clickSelect(sx, sy, false);
   }
 
   /**
@@ -8488,6 +8503,7 @@ export class GameController {
       simpleControls: this.simpleControls,
       remnants: this.remnants(performance.now()).nations,
       orderGiven: this.orderGiven,
+      touchLesson: this.touchLessons.now(Math.floor(st.tick / TICK_RATE_HZ), this.selectedOwnUnits().length),
       canPause: this.canPause,
       seat: {
         name: localSeat?.name ?? me?.name ?? 'Spectator',

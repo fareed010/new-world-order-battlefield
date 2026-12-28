@@ -41,7 +41,7 @@ import { DERRICK_ENROUTE_TEXT, DERRICK_ORDER_TEXT, derrickIncomePerMin, derrickO
 import { Simulation as DerrickSim } from '@/engine';
 import { NEUTRAL_OWNER_ID as DERRICK_NEUTRAL } from '@/engine/constants';
 import { enemySuperweaponReadyText } from '../hudText';
-import { ALERT_VISIBLE_MS, holdAlertsForPause, alertShown, alertVisibleMs, collapseAlerts, tellBothSides, showTouchRallyHint, ATTACK_ORDER_SHORT_TEXT, ORE_LOW_SECONDS, REBUILD_ARMY_TEXT, attackCounterText, attackLostReason, shownStrength, strengthTrainCount, unitStrength, oreLeftText, type AttackKiller, rebuildArmyWhy, TOUCH_TIP_TEXT, attackWipedText, missionShortText, missionText, regroupOfferCopy, remnantLiveText, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, attackReadyUnits, enemyWornBy, GOAL_HOLD_SECONDS, heldLateGoal, nextLateGoal, DEFEND_TURRETS, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, spreadQueue, pingEdgeArrow, queuedToastText, uncommittedCredits, compassName, losingFight, withArticle } from '../hudText';
+import { ALERT_VISIBLE_MS, holdAlertsForPause, alertShown, alertVisibleMs, collapseAlerts, tellBothSides, showTouchRallyHint, ATTACK_ORDER_SHORT_TEXT, ORE_LOW_SECONDS, REBUILD_ARMY_TEXT, attackCounterText, attackLostReason, shownStrength, strengthTrainCount, unitStrength, oreLeftText, type AttackKiller, rebuildArmyWhy, attackWipedText, missionShortText, missionText, regroupOfferCopy, remnantLiveText, remnantText, trackFunds, mergeCombatAlerts, armyTrainCount, attackOrderText, attackReadyUnits, enemyWornBy, GOAL_HOLD_SECONDS, heldLateGoal, nextLateGoal, DEFEND_TURRETS, noArmyText, noYardOrder, byBuildOrder, hasSquadmates, connectionLostCopy, desyncCopy, pluralUnit, requiresTileLabel, spaceAlertTarget, stackAlerts, surplusTrainCount, spreadQueue, pingEdgeArrow, queuedToastText, uncommittedCredits, compassName, losingFight, withArticle } from '../hudText';
 import { bearingOf } from '../driveHud';
 import { battleTitle } from '../tabTitle';
 import ViewSwitch from '../../hud/ViewSwitch';
@@ -654,7 +654,6 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(missionText(true, 'south') === null && missionShortText(true, 'south', ['south', 'east']) === null, 'an operation whose goal is to survive is not told to destroy every building');
   check(missionShortText(false, 'near your base') === 'Destroy every enemy building', 'phone briefing: no direction when the HQ is near');
   check(missionShortText(false, 'south', ['south', 'east']) === 'Destroy every enemy building · HQs south, east', 'phone briefing: several HQs listed');
-  check(TOUCH_TIP_TEXT.length <= 72, 'phone briefing: the tip stays short (two lines at 390 px)');
   {
     const seats = [
       { id: 'a', name: 'ALPHA-1', nationId: 'n-us', roles: 0, order: 0, kind: 'human' as const },
@@ -1201,7 +1200,7 @@ check(connectionLostCopy(null).action === 'play' && connectionLostCopy('REJOIN_F
   check(!/toggleControls\(true/.test(gc), 'controls card: opens only when the player asks for it');
   const sheet = readFileSync(join(__dirname, '..', '..', 'hud', 'BuildSheet.tsx'), 'utf8');
   check(/role="status"\s*className=\{`h-7 shrink-0 truncate/.test(sheet), 'build sheet: the message line always holds a fixed one-line slot (the cards never jump)');
-  check(gc.includes("(touch && (hud.placing || hud.powerTargeting)) || briefing ||") && /hud\.alerts\.slice\(0, 1\)/.test(gc), 'phone: aiming a power hides the orders; one alert chip at a time');
+  check(gc.includes("(touch && (hud.placing || hud.powerTargeting)) || (hud.fight") && /hud\.alerts\.slice\(0, 1\)/.test(gc), 'phone: aiming a power hides the orders; one alert chip at a time');
   const mini = readFileSync(join(__dirname, '..', '..', 'hud', 'MinimapPanel.tsx'), 'utf8');
   check(/onClick=\{\(\) => onPoint\(0, 0, 1, false\)\}/.test(mini), 'minimap: a click on it while offline says why it does not work');
 }

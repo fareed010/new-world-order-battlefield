@@ -132,9 +132,6 @@ export function missionShortText(ownGoal: boolean, enemyDirection: string | null
   return `Destroy every enemy building${enemyDirection && enemyDirection !== 'near your base' ? ` · HQ ${enemyDirection}` : ''}`;
 }
 
-/** The phone briefing's control tip (one line under the objective). */
-export const TOUCH_TIP_TEXT = 'Drag: pan · Pinch: zoom · Tap unit, then ground: send · Hold: deselect';
-
 /**
  * Another nation's no-base chip. With an MCV it may have packed up (sold) its own yard, so it says
  * nothing was destroyed (playtest 9: a sold yard was announced as 'base destroyed').

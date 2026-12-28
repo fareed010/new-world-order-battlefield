@@ -42,7 +42,8 @@ import { getGameController, type HudSnapshot } from './game/controller';
 import { parkedNotice, slowNotice, waitingNotice } from './game/waitingNotice';
 import type { MatchStatsRow } from './game/results';
 import { goalOrder, goalWinText } from './game/operationGoal';
-import { MISSION_SECONDS, TOUCH_TIP_TEXT, connectionLostCopy, desyncCopy, missionShortText, missionText, regroupOfferCopy } from './game/hudText';
+import { TOUCH_LESSON_TEXT } from './game/touchLessons';
+import { MISSION_SECONDS, connectionLostCopy, desyncCopy, missionShortText, missionText, regroupOfferCopy } from './game/hudText';
 import MatchStats from './MatchStats';
 import HudErrorBoundary from './HudErrorBoundary';
 import SkirmishEnded from './SkirmishEnded';
@@ -107,8 +108,8 @@ export interface GameCanvasProps {
  * The Simulation / LockstepLoop live in GameController (plain TS), never in React state.
  */
 /** How wide a status line of the left HUD column may be. */
-/** How long the touch briefing stands before the first order takes its place, s. */
-const BRIEFING_S = 14;
+/** On a touch screen the offer to drive a unit waits so long: first the first order, s. */
+const TOUCH_RIDE_OFFER_S = 14;
 const HUD_CHIP = 'w-fit max-w-[calc(100vw-1rem)] short:max-w-[calc(50vw-0.75rem)]';
 /**
  * A HUD chip held to the left column's width (the Field orders panel, 17rem). Playtest 8: HUD_CHIP's
@@ -171,7 +172,6 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   /** World Crisis on an upright phone: one row between the map and the cards holds a line of talk and the button of the views. */
   const oneRow = narrow && !sideways && config.theatre !== undefined;
   const [mapOpen, setMapOpen] = useState(false);
-  const [touchTipClosed, setTouchTipClosed] = useState(false);
   // Browser Back during a running online match asks first (history guard below).
   const [backConfirm, setBackConfirm] = useState(false);
   /**
@@ -1068,8 +1068,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               ? 'Click a unit or building, or drag a box around several'
               : null;
 
-  /** A touch screen's first words: what wins and how to move. The orders take their place. */
-  const briefing = !crisis && touch && !touchTipClosed && !hud.orderGiven && !hud.controlsOpen && !hud.placing && hud.cursorMode === 'normal' && !hud.powerTargeting && hud.elapsedSeconds < BRIEFING_S && !(sideways && mapOpen);
+  /** A touch screen's lesson, a line of its own under the orders: one gesture at a time, then what wins. */
+  const gesture = crisis || !touch || finished || hud.localDefeated || hud.controlsOpen || aim || hud.placing || hud.alerts.length > 0 || sheetOpen || (sideways && mapOpen) ? null : hud.touchLesson;
+  const gestureText = gesture === 'goal' ? missionShortText(ownGoal, hud.enemyDirection, hud.enemyDirections) : gesture && TOUCH_LESSON_TEXT[gesture];
 
   const fieldOrdersPanel = showOrders && !finished && !hud.localDefeated ? (
     <FieldOrders
@@ -1318,7 +1319,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
           {narrow && fieldOrdersPanel && (
             // Playtest 10 (phone): aiming a support power, the orders, banner, CANCEL and alerts left under half
             // the map to aim in. The orders step aside then too.
-            <div className={(touch && (hud.placing || hud.powerTargeting)) || briefing || (hud.fight === 'base' && hud.alerts.length > 0) ? 'hidden' : sheetOpen && sideways ? 'max-w-[calc(50vw-1rem)]' : 'contents'}>
+            <div className={(touch && (hud.placing || hud.powerTargeting)) || (hud.fight === 'base' && hud.alerts.length > 0) ? 'hidden' : sheetOpen && sideways ? 'max-w-[calc(50vw-1rem)]' : 'contents'}>
             {fieldOrdersPanel}
             </div>
           )}
@@ -1402,27 +1403,16 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
                 {lesson}
               </HudNote>
             )}
-            {/* Playtest 9 (phone): the tip could not be closed, lasted past a minute and doubled the Controls
-                card. It closes with its X, after the first order, and while the Controls card is open.
-                Polish loop 48: one briefing chip (short objective over a short tip, one X) as wide as the
-                screen allows; the separate objective and 17rem tip chips stacked to ~27% of a 390x844 phone. */}
-            {briefing && (
-              // Playtest 10 (844x390): the 40 px X made a one-line chip two lines tall with the X sitting low.
-              // Centred, with negative margins so the touch target no longer sets the chip's height.
-              <HudNote tone="main" className={`flex items-center gap-1 ${HUD_CHIP}`}>
-                <span className="hud-label flex flex-col gap-1 py-0.5">
-                  {/* Stays as long as the briefing chip (playtest 11: it went after ~5 s, often while a toast covered it). */}
-                  {!finished && !hud.localDefeated && !ownGoal && (
-                    <span role="status" className="text-[var(--cta)]">
-                      {missionShortText(ownGoal, hud.enemyDirection, hud.enemyDirections)}
-                    </span>
-                  )}
-                  <span>{TOUCH_TIP_TEXT}</span>
-                </span>
+            {gestureText && (
+              <HudNote tone="main" className={`flex items-center gap-1 ${HUD_CHIP_COLUMN}`}>
+                <span role="status">{gestureText}</span>
                 <button
                   type="button"
-                  onClick={() => setTouchTipClosed(true)}
-                  aria-label="Close briefing"
+                  onClick={() => {
+                    ctrl.touchLessons.close();
+                    ctrl.refreshHud();
+                  }}
+                  aria-label="Close hint"
                   className="-my-2.5 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center text-sm text-[var(--text-muted)] active:text-[var(--text-strong)]"
                 >
                   ✕
@@ -1469,7 +1459,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
               <HudButton data-keep label={hud.armyFollow === 'following' ? 'Following army' : 'Watch army'} on={hud.armyFollow === 'following'} aria-pressed={hud.armyFollow === 'following'} onClick={() => ctrl.toggleFollowArmy()} />
             )}
             </div>
-            {narrow && firstRide && hud.selection.count === 0 && hud.alerts.length === 0 && !briefing && <FirstRide ask={firstRide} views={ctrl.views} narrow onDone={() => canvasRef.current?.focus({ preventScroll: true })} />}
+            {narrow && firstRide && hud.selection.count === 0 && hud.alerts.length === 0 && !(touch && hud.elapsedSeconds < TOUCH_RIDE_OFFER_S) && <FirstRide ask={firstRide} views={ctrl.views} narrow onDone={() => canvasRef.current?.focus({ preventScroll: true })} />}
             {phoneHud && (
               <div className={`flex w-full flex-col gap-1.5 ${sheetOpen ? 'invisible short:visible' : ''}`}>
                 {hud.crisis && ctrl.crisis && !hud.talkOpen && !hud.placing && !wideCabinet && (
