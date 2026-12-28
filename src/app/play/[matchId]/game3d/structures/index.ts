@@ -3,7 +3,7 @@
  * Reads the frame, keeps a little animation state per building, and fills one instanced batch per type.
  */
 
-import { Color, Frustum, Group, Matrix4, Quaternion, Vector3 } from 'three';
+import { Color, Frustum, Matrix4, Quaternion, Vector3, type Group } from 'three';
 import { afloat, aimOf, defOf, isStructureType, type StructureTypeId } from './kinds';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import type { EntityId, PlayerId } from '@/shared/types';
@@ -13,7 +13,7 @@ import { breathe, inSlices } from '../offthread';
 import { Batch, Shape, kitsOf, type Look } from './batch';
 import { Earthworks, SUNK } from './earthworks';
 import { Exits, type Gate } from './exits';
-import { Scars, WHOLE, heightOn, suffer, towards, type Blow, type Relief, type Wound } from './damage';
+import { WHOLE, heightOn, suffer, towards, type Blow, type Scars, type Wound } from './damage';
 import { Eye, House, NationParts } from './house';
 import { Kit, SHADE_SIZE } from './kit';
 import { Launches } from './launches';
@@ -21,15 +21,16 @@ import { LIFE_MODELS, Life, type Mood } from './life';
 import type { SharedUniforms } from './material';
 import { MODEL_IDS, modelOf } from './models';
 import { BAY, CRANE_HEIGHT, scaffoldBay, siteCrane } from './modelsField';
-import { mechanismAt, styleOf, styleTexture } from './nations';
+import { mechanismAt, styleOf } from './nations';
 import { chunk, roofWreck, scrap, wreckage } from './modelsRuin';
 import { Ruins } from './ruins';
 import { crisis, launches, lineup, nations, night, ruins, stages } from './scenes';
 import { FLIGHT_S, flownFar } from './silo';
-import { Parting } from './sight';
+import type { Parting } from './sight';
 import { Smoke } from './smoke';
+import { Stock } from './stock';
 import { CLEAR_S, Threat, chargeLeft, siloOpen, type Post } from './threat';
-import { PICTURES, SurfaceTextures, shadeTexture } from './textures';
+import { PICTURES, shadeTexture, type SurfaceTextures } from './textures';
 
 /** How far batteries raise their launchers against what flies. */
 const FLIGHT_PITCH = 0.85;
@@ -101,16 +102,16 @@ const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const wrap = (a: number) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 
 export class Structures implements StructureVisuals {
-  readonly object = new Group();
+  readonly object: Group;
   readonly ready: Promise<void>;
   private readonly houses = {} as Record<StructureTypeId, House>;
   private readonly eye = new Eye();
-  private readonly parting = new Parting();
+  private readonly parting: Parting;
   private readonly scaffold: Batch;
   private readonly crane: Batch;
   private readonly wreckage: Shape;
   private readonly roofWreck: Batch;
-  private readonly scars = new Scars();
+  private readonly scars: Scars;
   private readonly ruins: Ruins;
   private readonly textures: SurfaceTextures;
   private readonly shared: SharedUniforms;
@@ -141,21 +142,11 @@ export class Structures implements StructureVisuals {
 
   constructor(
     private readonly ctx: ModuleContext,
-    kits: readonly (readonly Kit[])[] = MODEL_IDS.map((id) => kitsOf(modelOf(id))),
+    stock = Stock.full(ctx.quality),
     smoke = new Smoke(ctx.quality),
   ) {
-    this.textures = new SurfaceTextures(ctx.quality === 'low' ? 2 : 8);
-    this.shared = {
-      uColor: { value: this.textures.color },
-      uSurface: { value: this.textures.surface },
-      uShade: { value: null },
-      uScars: { value: this.scars.texture },
-      uStyles: { value: styleTexture() },
-      uNight: { value: 0 },
-      uTime: { value: 0 },
-      uSightEnd: { value: this.parting.end },
-      uSightRoom: { value: this.parting.room },
-    };
+    const { models } = stock;
+    ({ object: this.object, textures: this.textures, scars: this.scars, parting: this.parting, shared: this.shared } = stock);
     const props = [
       { w: 1, d: 1, build: scaffoldBay, parts: 'cut' as const },
       { w: 1, d: 1, build: siteCrane, parts: 'cut' as const },
@@ -163,17 +154,13 @@ export class Structures implements StructureVisuals {
       { w: 1, d: 1, build: chunk },
       ...LIFE_MODELS.map((m) => ({ ...m, parts: 'whole' as const })),
     ];
-    const reliefs = MODEL_IDS.map((id, i): Relief => {
-      const { w, d } = modelOf(id);
-      return { w, d, map: kits[i][0].heightMap(w, d, SHADE_SIZE) };
-    });
     // The last layer is flat: nothing stands round the props.
-    this.shared.uShade.value = shadeTexture([...reliefs.map((r) => r.map), new Float32Array(SHADE_SIZE * SHADE_SIZE)]);
+    this.shared.uShade.value = shadeTexture([...models.map((m) => m.relief.map), new Float32Array(SHADE_SIZE * SHADE_SIZE)]);
     const parts = new NationParts(this.shared, this.object, this.all);
     MODEL_IDS.forEach((id, i) => {
-      const shape = new Shape(modelOf(id), kits[i], i, this.shared, this.object);
+      const { shape, relief } = models[i];
       this.all.push(...shape.levels);
-      this.houses[id] = new House(id, shape, reliefs[i], parts, this.eye);
+      this.houses[id] = new House(id, shape, relief, parts, this.eye);
     });
     const batches = props.map((s) => {
       const k = new Kit();
@@ -720,12 +707,12 @@ export class Structures implements StructureVisuals {
 export const pictures = PICTURES;
 
 export async function create(ctx: ModuleContext): Promise<StructureVisuals> {
-  const kits: Kit[][] = [];
-  await inSlices(MODEL_IDS, (id) => kits.push(kitsOf(modelOf(id))));
+  const stock = new Stock(ctx.quality);
+  await inSlices(MODEL_IDS, (id) => stock.add(id));
   await breathe();
   const smoke = new Smoke(ctx.quality);
   await breathe();
-  return new Structures(ctx, kits, smoke);
+  return new Structures(ctx, stock, smoke);
 }
 
 export const scenes: ModuleExports<'structures'>['scenes'] = {

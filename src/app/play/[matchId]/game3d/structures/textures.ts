@@ -13,7 +13,9 @@ import colorStrip from './textures/color.webp';
 import colorHalf from './textures/color-half.webp';
 import surfaceStrip from './textures/surface.jpg';
 import surfaceHalf from './textures/surface-half.jpg';
+import { offThread } from '../offthread';
 import { LAYER, LAYER_COUNT, PHOTO_LAYERS, SHADE_SIZE, STENCIL_ROWS, type Stencil } from './kit';
+import { unpackStrips, type StripJob } from './strips';
 
 /** Photographed colours and surfaces, a strip each. A phone gets them at half size: 0.3 MB in place of 1.4 MB (scripts/buildLightWalls.ts). */
 const PHONE = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
@@ -117,13 +119,10 @@ function drawTiles(color: Uint8Array, surface: Uint8Array): void {
   }
 }
 
-async function strip(src: string): Promise<Uint8ClampedArray> {
-  const image = new Image();
-  image.src = src;
-  await image.decode();
-  const g = context(SIZE, SIZE * PHOTO_LAYERS);
-  g.drawImage(image, 0, 0, SIZE, SIZE * PHOTO_LAYERS);
-  return g.getImageData(0, 0, SIZE, SIZE * PHOTO_LAYERS).data;
+/** Colours and surfaces, unpacked away from the page. */
+function photos(): Promise<Uint8ClampedArray[]> {
+  const jobs = PICTURES.map((url): StripJob => ({ url, width: SIZE, height: SIZE * PHOTO_LAYERS }));
+  return offThread(() => new Worker(new URL('./strips.worker.ts', import.meta.url), { type: 'module' }), jobs, unpackStrips);
 }
 
 export class SurfaceTextures {
@@ -156,7 +155,7 @@ export class SurfaceTextures {
   /** Until the photos arrive, and if they never do, surfaces are plain paint. */
   private async load(c: Uint8Array, s: Uint8Array): Promise<void> {
     try {
-      const [color, surface] = await Promise.all([strip(COLOR_URL), strip(SURFACE_URL)]);
+      const [color, surface] = await photos();
       if (this.disposed) return;
       c.set(color);
       s.set(surface);
