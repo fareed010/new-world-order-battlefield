@@ -40,7 +40,7 @@ interface Part {
   args: string[];
 }
 /** A fresh copy of one module per case needs `require`'s own cache, and a page's styles and pictures its extensions: a compiled program has neither. */
-const uncompiled = (file: string): boolean => /require\.cache|createRequire|\.extensions/.test(readFileSync(path.join(ROOT, file), 'utf8'));
+const uncompiled = (file: string): boolean => /require\.cache|createRequire|\.extensions/.test(readFileSync(path.join(ROOT, file), 'utf8'));
 const DET = 'src/engine/__checks__/determinism.ts';
 const relayFiles = checkFiles(ROOT);
 const detParts = execFileSync(path.join(BIN, 'tsx'), [DET, '--parts'], { cwd: ROOT, encoding: 'utf8' }).trim().split('\n');
