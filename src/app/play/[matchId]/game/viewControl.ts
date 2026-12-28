@@ -1598,13 +1598,20 @@ export class ViewControl {
     for (const t of ev.changedTouches) {
       if (ev.type === 'touchstart') this.look ??= { id: t.identifier, x: t.clientX, y: t.clientY, from: { x: t.clientX, y: t.clientY } };
       else if (t.identifier === this.look?.id) {
-        const k = TOUCH_TURN * this.sightTurn(p);
-        p.turn(...lookBy((t.clientX - this.look.x) * k, -(t.clientY - this.look.y) * k));
+        this.dragLook(t.clientX - this.look.x, t.clientY - this.look.y);
         this.look.x = t.clientX;
         this.look.y = t.clientY;
       }
     }
     return true;
+  }
+
+  /** A finger moved this many pixels, on the picture or on the Fire button: the view turns with it. */
+  dragLook(dx: number, dy: number): void {
+    const p = this.pilot;
+    if (!p) return;
+    const k = TOUCH_TURN * this.sightTurn(p);
+    p.turn(...lookBy(dx * k, -dy * k));
   }
 
   /** The on-screen stick, each axis -1..1 (null = let go). */

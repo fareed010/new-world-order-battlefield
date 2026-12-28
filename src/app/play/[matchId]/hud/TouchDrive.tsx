@@ -10,6 +10,8 @@ import { Figure, HudButton, HudLabel } from './ui';
 
 const STICK_R = 58;
 const KNOB_R = 26;
+/** A thumb that presses Fire rolls by a few pixels: only what goes further aims. */
+const FIRE_SLACK = 4;
 
 /** Driving by thumb: a stick on the left, fire, sight and ability on the right, the squad and the next unit above the stick (mirrored for the left hand). The rest of the screen turns the view. */
 export default function TouchDrive({ view, views, onBuild }: { view: NonNullable<HudSnapshot['view']>; views: ViewControl; /** Without it there is nothing to build from a unit. */ onBuild?: () => void }) {
@@ -72,18 +74,7 @@ export default function TouchDrive({ view, views, onBuild }: { view: NonNullable
           <button type="button" aria-pressed={view.sight} onClick={() => views.toggleSight()} data-on={view.sight || undefined} className="hud-round h-[60px] w-[60px]">
             Sight
           </button>
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.currentTarget.setPointerCapture(e.pointerId);
-              views.setTrigger(true);
-            }}
-            onPointerUp={() => views.setTrigger(false)}
-            onPointerCancel={() => views.setTrigger(false)}
-            className="hud-round h-[92px] w-[92px] border-[3px] text-[24px] [--ring:var(--err)]"
-          >
-            Fire
-          </button>
+          <FireButton views={views} />
           </div>
         )}
       </div>
@@ -119,6 +110,46 @@ export default function TouchDrive({ view, views, onBuild }: { view: NonNullable
       )}
     </div>
     </>
+  );
+}
+
+/** Fires for as long as it is held, and the same thumb aims: from there on it turns the view as a finger on the picture does. */
+function FireButton({ views }: { views: ViewControl }) {
+  const thumb = useRef<{ id: number; x: number; y: number; aims: boolean } | null>(null);
+  const letGo = (e: PointerEvent) => {
+    if (thumb.current?.id !== e.pointerId) return;
+    thumb.current = null;
+    views.setTrigger(false);
+  };
+  return (
+    <button
+      type="button"
+      onPointerDown={(e) => {
+        if (thumb.current) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        thumb.current = { id: e.pointerId, x: e.clientX, y: e.clientY, aims: false };
+        views.setTrigger(true);
+      }}
+      onPointerMove={(e) => {
+        const t = thumb.current;
+        if (t?.id !== e.pointerId) return;
+        let [dx, dy] = [e.clientX - t.x, e.clientY - t.y];
+        if (!t.aims) {
+          const far = Math.hypot(dx, dy);
+          if (far <= FIRE_SLACK) return;
+          t.aims = true;
+          const k = 1 - FIRE_SLACK / far;
+          [dx, dy] = [dx * k, dy * k];
+        }
+        [t.x, t.y] = [e.clientX, e.clientY];
+        views.dragLook(dx, dy);
+      }}
+      onPointerUp={letGo}
+      onPointerCancel={letGo}
+      className="hud-round h-[92px] w-[92px] border-[3px] text-[24px] [--ring:var(--err)]"
+    >
+      Fire
+    </button>
   );
 }
 
