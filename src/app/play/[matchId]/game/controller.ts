@@ -901,6 +901,7 @@ const STRUCTURE_SHAKE_AMP = 2.5;
 const STRIKE_REPORT_MS = 6_000;
 /** Hint shown when an order or a placement is tried while the skirmish is paused. */
 const PAUSED_REFUSAL = 'Paused: press P to resume, then give orders';
+const PAUSED_REFUSAL_PAD = `Paused: press ${PAD.menu.name} to resume, then give orders`;
 /** Touch twin: a phone has no P key (the PAUSE chip reads PLAY while paused, the drawer button RESUME). */
 export const PAUSED_REFUSAL_TOUCH = 'Paused: tap PLAY or RESUME, then give orders';
 /** Per animation frame, at most this long replaying history after a page-reload rejoin. */
@@ -1418,7 +1419,7 @@ export class GameController {
       padBuild: (act) => this.padDeck(act),
       padCommand: (pad, dt) => this.padCommand(pad, dt),
       menuUp: () => this.menuOpen,
-      toggleMenu: () => this.toggleMenu(),
+      pressStart: () => (this.pausedNow && !this.menuOpen ? this.togglePause(false) : this.toggleMenu()),
       mapReady: () => {
         if (!this.minimapOpen()) this.radarOfflineRefusal();
         return this.minimapOpen();
@@ -1617,6 +1618,7 @@ export class GameController {
 
   /** Why an order is refused while paused, worded for the input in use (touch has no P key). */
   private pausedRefusal(): string {
+    if (this.views.onPad) return PAUSED_REFUSAL_PAD;
     const coarse = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
     return this.touchInput || coarse ? PAUSED_REFUSAL_TOUCH : PAUSED_REFUSAL;
   }

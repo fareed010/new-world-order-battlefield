@@ -178,9 +178,10 @@ export interface ViewHost {
   padBuild(act: DeckPadAct): void;
   /** A gamepad over the battlefield, before each picture: it points with the middle of the screen. */
   padCommand(pad: PadReader, dt: number): void;
-  /** The menu of the battle, which a gamepad's Start opens and shuts. */
+  /** The menu of the battle is open. */
   menuUp(): boolean;
-  toggleMenu(): void;
+  /** A gamepad's Start: ends a pause, else opens or shuts the menu. */
+  pressStart(): void;
   /** The whole map can be shown; false says aloud why not. */
   mapReady(): boolean;
   /** Close them; false when they were not open. */
@@ -1187,7 +1188,7 @@ export class ViewControl {
       return;
     }
     if (pad.active) this.onPad = true;
-    if (pad.pressed('menu') && !this.opening && (!this.suspended || this.host.menuUp())) return this.host.toggleMenu();
+    if (pad.pressed('menu') && !this.opening && (!this.suspended || this.host.menuUp())) return this.host.pressStart();
     // The button that closed a dialog is not one for the battlefield.
     if (!this.onPad || this.suspended || unsettled) return;
     if (this.opening) {

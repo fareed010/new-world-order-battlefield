@@ -163,8 +163,20 @@ async function main(): Promise<void> {
     views.suspend(false);
     frame();
   }
+  // Paused with P, Start goes on, as the bar on the screen says; the next one is the menu again.
+  press('p');
+  tap('menu');
+  check(!c.isPaused && !menu(), 'Start does not end a pause that P made');
+  tap('menu');
+  check(menu(), 'Start does not open the menu after it ended a pause');
+  tap('menu');
   tap('command');
   check(!views.pilot, 'B does not leave the unit');
+  press('p');
+  tap('attack');
+  tap('attack');
+  check(/press Start/.test(c.buildHudSnapshot().roleHint ?? ''), `an order in a pause does not name Start: ${c.buildHudSnapshot().roleHint}`);
+  tap('menu');
   press('Escape');
   press('Escape');
   check(!menu(), 'Esc right after a unit was left opens the menu');
