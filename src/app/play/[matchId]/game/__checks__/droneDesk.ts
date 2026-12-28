@@ -100,7 +100,7 @@ assert.deepEqual(
     return [fallsInside(f.sim, 'n-0')!.toFixed(1), before, during, again, dronesHud(f.sim, 'n-0', any, false)!.why];
   };
   assert.deepEqual(said('japan'), ['2.1', 'Click an enemy: up to 3 drones, $130 each', '1 of 3 drones sent · X stops', '3 sent. Again?', 'Your drone is still in the air']);
-  assert.deepEqual(said('china'), ['1.7', 'Click an enemy: up to 9 drones, 3 for $150', '3 of 9 drones sent · X stops', '9 sent. Again?', 'Your drone is still in the air']);
+  assert.deepEqual(said('china'), ['1.7', 'Click an enemy: up to 9 drones, 3 for $150', '3 of 9 drones sent · X stops', '9 sent. Again?', 'Your drones are still in the air']);
   assert.deepEqual(said('russia').slice(0, 2), ['Infinity', 'Click an enemy: up to 3 drones, $135 each']);
   assert.deepEqual((['usa', 'united_kingdom', 'iran'] as const).map((n) => said(n)[0]), ['2.6', '2.3', '1.2']);
 }

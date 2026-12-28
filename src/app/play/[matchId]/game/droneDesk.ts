@@ -94,7 +94,7 @@ export function dronesHud(sim: Simulation, nationId: PlayerId, may: May, aiming:
   const { cost, count } = launchOf(sim, teams[0])!;
   const poor = (sim.findPlayer(nationId)?.credits ?? 0) < cost;
   const flying = airborne(sim, nationId).length > 0;
-  const why = ready === 0 ? (flying ? 'Your drone is still in the air' : 'Your drone team is on its way to a target') : poor ? count > 1 ? `${count} drones cost $${cost}` : `A drone costs $${cost}` : null;
+  const why = ready === 0 ? (flying ? (count > 1 ? 'Your drones are still in the air' : 'Your drone is still in the air') : 'Your drone team is on its way to a target') : poor ? count > 1 ? `${count} drones cost $${cost}` : `A drone costs $${cost}` : null;
   const status = aiming ? 'Pick an enemy' : ready === 0 ? (flying ? 'In the air' : 'On its way') : poor ? `Need $${cost}` : 'Ready';
   return { ready, all: teams.length, aiming, status, why, again: againOf(sim, nationId, teams) };
 }
