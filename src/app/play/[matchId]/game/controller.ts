@@ -153,7 +153,7 @@ import type { Course } from './selfDrive';
 import type { RideOption } from './rideChoice';
 import type { SquadOrder } from './squad';
 import { cardUsable, cursorCard, deckCards, deckTabOf, deckTabOfProducer, missingStructure, moveCursor, nextDeckTab, type DeckTab } from './buildDeck';
-import { DECK_PAD, PAD, curve, type DeckPadAct, type PadReader } from './gamepad';
+import { DECK_PAD, PAD, curve, padHeld, padNow, type DeckPadAct, type PadReader } from './gamepad';
 import { mapEventLine } from './mapEventText';
 import { named, nationCalled, whoIs } from './whoIs';
 import {
@@ -1278,6 +1278,10 @@ export class GameController {
   private touchInput = false;
   /** performance.now() of the last touchstart / touchend anywhere (ghost-mouse guard). */
   private lastTouchMs = -Infinity;
+  /** The last key, touch, button or move of the mouse, anywhere on the page: a battle that stands still is drawn at full pace for a while. */
+  private lastInputMs = -Infinity;
+  /** Where the camera stood in the last picture. */
+  private readonly stood = { x: 0, y: 0, zoom: 0 };
   /** Controls reference card (UI flag only). */
   private controlsOpen = false;
   private menuOpen = false;
@@ -2039,6 +2043,12 @@ export class GameController {
     // ghosts: they cleared the selection with a desktop hint (playtest 5).
     onWin('touchstart', () => (this.lastTouchMs = performance.now()));
     onWin('touchend', () => (this.lastTouchMs = performance.now()));
+    const stir = () => (this.lastInputMs = performance.now());
+    // Before anybody can keep the event to himself.
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown', 'keyup', 'resize'] as const) {
+      window.addEventListener(type, stir, { capture: true, passive: true });
+      this.detachFns.push(() => window.removeEventListener(type, stir, { capture: true }));
+    }
     const ghost = () => performance.now() - this.lastTouchMs < GHOST_MOUSE_MS;
     on(canvas, 'mousedown', (ev) => {
       if (ghost()) return;
@@ -2256,6 +2266,7 @@ export class GameController {
     canvas.width = Math.round(w * this.dpr);
     canvas.height = Math.round(h * this.dpr);
     this.setViewSize(w, h);
+    this.lastInputMs = performance.now();
   }
 
   /** The battlefield's size in screen px (a rotated phone, a resized window). */
@@ -2389,8 +2400,20 @@ export class GameController {
   /** Pictures a second to draw now; null = as many as the screen shows. */
   private frameRate(now: number): number | null {
     const { pilot, battle } = this.views;
-    const busy = !!pilot || !!battle?.flying || !!this.touch || !!this.pinch || !!this.fling || this.finalePlaying || this.catchingUp || this.worldPending;
-    return frameRate(this.phone.matches, busy, now - this.lastTouchMs);
+    const over = this.finishTick !== null && !this.finalePlaying;
+    const still = over ? (battle?.overGlobe ? 'waving' : 'paused') : this.pausedNow || this.endedLocally ? 'paused' : null;
+    const { cam, stood } = this;
+    // A map that glides or is pushed at its edge goes on without another press.
+    const slides = cam.x !== stood.x || cam.y !== stood.y || cam.zoom !== stood.zoom;
+    Object.assign(stood, { x: cam.x, y: cam.y, zoom: cam.zoom });
+    if (still && (slides || padHeld(padNow()))) this.lastInputMs = now;
+    return frameRate({
+      phone: this.phone.matches,
+      moving: !!battle?.flying || !!this.touch || !!this.pinch || !!this.fling || this.keys.size > 0 || this.finalePlaying || this.catchingUp || this.worldPending,
+      riding: !!pilot,
+      still,
+      sinceInputMs: now - this.lastInputMs,
+    });
   }
 
   private frame(now: number): void {

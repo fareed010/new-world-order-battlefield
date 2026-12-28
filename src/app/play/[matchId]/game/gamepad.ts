@@ -77,6 +77,13 @@ export function padNow(): Gamepad | null {
   return null;
 }
 
+/** Somebody's hand is on it. */
+export function padHeld(pad: PadLike | null): boolean {
+  if (!pad?.connected) return false;
+  const pushed = (i: number) => Math.hypot(pad.axes[i] ?? 0, pad.axes[i + 1] ?? 0) > DEAD;
+  return pushed(0) || pushed(2) || pad.buttons.some((b) => b.pressed || b.value > TRIGGER);
+}
+
 export class PadReader {
   drive = { x: 0, y: 0 };
   look = { x: 0, y: 0 };

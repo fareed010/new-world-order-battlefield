@@ -8,6 +8,7 @@
  *   flat   no WebGL2: the battle is drawn, commanded and lost in 2D, and a gamepad skips the word before the report
  *   snow   a snowy night, low graphics, reduced motion: no flights, a readable picture; the player leaves from a unit
  *   night  the same sky on medium graphics, with the flight down
+ *   still  a battle that is paused, has its menu open or is over: under a quarter of the draw calls of the running one, and at full pace again while a key moves the map
  *   lost   the graphics card is taken away on the way in, on a unit, and once more at once; 3D comes back when asked for
  *   small  phones and a small window, for either hand: no button of the battle covers another, is cut short or leaves the screen,
  *          and the arrow keys reach every row of the menu and of the sound settings in it, all of them on the screen
@@ -669,6 +670,21 @@ function takeCard(): boolean {
 const t0 = performance.now();
 const said = (text: string) => console.log(`${((performance.now() - t0) / 1000).toFixed(1).padStart(6)} s  ${text}`);
 
+/** Sent to the page as source: counts what is given to the graphics card to draw. */
+function countDraws(): void {
+  const page = window as unknown as { __draws: number };
+  page.__draws = 0;
+  const gl = WebGL2RenderingContext.prototype as unknown as Record<string, (...a: unknown[]) => void>;
+  for (const name of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements']) {
+    const draw = gl[name];
+    gl[name] = function (this: unknown, ...a: unknown[]) {
+      page.__draws++;
+      return draw.apply(this, a);
+    };
+  }
+}
+const drawsNow = (page: Page): Promise<{ draws: number; ms: number }> => page.evaluate('({ draws: window.__draws, ms: performance.now() })');
+
 class Tab {
   readonly errors: string[] = [];
   constructor(
@@ -718,6 +734,14 @@ class Tab {
       for (let k = 0; k < d.length; k += 4) { const v = 0.2126 * d[k] + 0.7152 * d[k + 1] + 0.0722 * d[k + 2]; s += v; q += v * v; }
       return { mean: s / n, spread: Math.sqrt(Math.max(0, q / n - (s / n) ** 2)) };
     })()`);
+  }
+
+  /** Of a page that countDraws was sent to. */
+  async drawsPerSecond(): Promise<number> {
+    const a = await drawsNow(this.page);
+    await sleep(2500);
+    const b = await drawsNow(this.page);
+    return ((b.draws - a.draws) * 1000) / (b.ms - a.ms);
   }
 
   async readable(what: string, least = 12): Promise<void> {
@@ -829,6 +853,41 @@ const CASES: Record<string, Case> = {
       await sleep(1500);
       await t.readable('third person');
       await t.shot('2-third');
+    },
+  },
+  still: {
+    graphics: 'medium',
+    async play(t) {
+      await t.page.addInitScript(countDraws);
+      await t.start({ map: 'deu', ai: 'russia:easy' });
+      await t.skipFlight();
+      await sleep(2000);
+      const running = await t.drawsPerSecond();
+      const least = (what: string, n: number) => {
+        said(`still: ${what}: ${n.toFixed(0)} draw calls a second, running ${running.toFixed(0)}`);
+        check(n > 0 && n < running / 4, `${what}: ${n.toFixed(0)} draw calls a second of ${running.toFixed(0)} in the running battle`);
+      };
+      await t.page.keyboard.press('p');
+      await sleep(2000);
+      const held = await t.see();
+      least('paused', await t.drawsPerSecond());
+      await t.shot('1-paused');
+      await t.page.keyboard.down('ArrowRight');
+      const moved = await t.drawsPerSecond();
+      await t.page.keyboard.up('ArrowRight');
+      check(moved > running / 2, `the paused map moves at ${moved.toFixed(0)} draw calls a second of ${running.toFixed(0)}`);
+      check((await t.see())?.tick === held?.tick, 'the battle went on while it was paused');
+      await t.page.keyboard.press('p');
+      await t.until('the battle to go on', (s) => s.tick > (held?.tick ?? 0) + 5, 2000);
+      await t.page.keyboard.press('Escape');
+      await sleep(2000);
+      least('the menu open', await t.drawsPerSecond());
+      await t.page.keyboard.press('Escape');
+      await sleep(500);
+      await t.run(fell);
+      await t.page.getByRole('heading', { name: /defeat/i }).first().waitFor({ timeout: 20_000 });
+      await sleep(3000);
+      least('the results', await t.drawsPerSecond());
     },
   },
   lost: {

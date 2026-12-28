@@ -2,12 +2,22 @@
 
 import assert from 'node:assert/strict';
 import { Pacer } from '../../game3d/pacing';
-import { ACTIVE_FPS, FrameLimit, LINGER_MS, REST_FPS, frameRate } from '../frameLimit';
+import { ACTIVE_FPS, FrameLimit, LINGER_MS, REST_FPS, STILL_FPS, WAVING_FPS, frameRate } from '../frameLimit';
 
-assert.equal(frameRate(false, false, Infinity), null, 'a computer is never held back');
-assert.equal(frameRate(true, true, Infinity), ACTIVE_FPS, 'riding is smooth');
-assert.equal(frameRate(true, false, LINGER_MS - 1), ACTIVE_FPS, 'the map glides out smoothly');
-assert.equal(frameRate(true, false, Infinity), REST_FPS);
+const scene = { phone: false, moving: false, riding: false, still: null, sinceInputMs: Infinity } as const;
+assert.equal(frameRate(scene), null, 'a computer is never held back in a running battle');
+assert.equal(frameRate({ ...scene, phone: true, riding: true }), ACTIVE_FPS, 'riding is smooth');
+assert.equal(frameRate({ ...scene, phone: true, moving: true }), ACTIVE_FPS, 'a finger on the map moves it smoothly');
+assert.equal(frameRate({ ...scene, phone: true, sinceInputMs: LINGER_MS - 1 }), ACTIVE_FPS, 'the map glides out smoothly');
+assert.equal(frameRate({ ...scene, phone: true }), REST_FPS);
+for (const phone of [false, true]) {
+  // A battle that stands still, also from the seat of a unit: under a quarter of the pictures, until somebody touches anything.
+  const paused = { ...scene, phone, riding: true, still: 'paused' } as const;
+  assert.equal(frameRate(paused), STILL_FPS, 'a paused battle is drawn at full pace');
+  assert.ok(STILL_FPS < 60 / 4);
+  assert.equal(frameRate({ ...paused, still: 'waving' }), WAVING_FPS, 'the flag behind the results does not wave smoothly');
+  for (const awake of [{ moving: true }, { sinceInputMs: 0 }]) assert.equal(frameRate({ ...paused, ...awake }), phone ? ACTIVE_FPS : null, 'a paused battle does not answer smoothly');
+}
 
 /** The times drawn in `seconds` on a screen of `hz`, whose refreshes come up to a millisecond off. */
 function drawn(limit: FrameLimit, hz: number, fps: number | null, seconds = 10, from = 0): number[] {
@@ -30,6 +40,10 @@ const limit = new FrameLimit();
 const rest = drawn(limit, 60, REST_FPS, 2);
 assert.ok(drawn(limit, 60, ACTIVE_FPS, 1, 2000)[0] - rest[rest.length - 1] < 35);
 assert.ok(limit.due(63_000, REST_FPS));
+// A key in a paused battle: the very next refresh is drawn.
+const pause = new FrameLimit();
+const last = drawn(pause, 60, STILL_FPS, 2).at(-1)!;
+for (const fps of [ACTIVE_FPS, null]) assert.ok(pause.due(last + 1000 / 60, fps), 'a key in a paused battle waits for the slow beat');
 
 // Drawing less on purpose is not a slow phone, nor proof of a quick one.
 const run = (p: Pacer, from: number, seconds: number, gap: number, cap: number | null) => {
@@ -40,6 +54,9 @@ const run = (p: Pacer, from: number, seconds: number, gap: number, cap: number |
 const calm = new Pacer(42);
 run(calm, 0, 60, 1000 / 30, REST_FPS);
 assert.equal(calm.step, 0, 'the held back picture was taken for a slow one');
+const pausing = new Pacer(42);
+for (let at = 0, i = 0; i < 40; i++) at = run(pausing, run(pausing, at, 6, 1000 / STILL_FPS, STILL_FPS), 3, 1000 / 60, null);
+assert.equal(pausing.step, 0, 'a pause was taken for a slow computer');
 const weak = new Pacer(42);
 let t = run(weak, 0, 5, 50, REST_FPS);
 assert.ok(weak.step >= 1, 'a phone that cannot even draw 30 was not helped');
