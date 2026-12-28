@@ -8,7 +8,7 @@ import { Figure, HudButton, HudFact, HudLabel, Meter, PANEL } from '../ui';
 const LONG_NOTE = 64;
 const THREE_LABELS = 14;
 
-function Line({ row, touch, run, onPress, onLight }: { row: Row; touch: boolean; run: (a: RowAct) => void; onPress: (() => void) | null; /** Its mark on the map is lit while the pointer or the focus is on it. */ onLight: (on: boolean) => void }) {
+function Line({ row, touch, run, onPress, onLight }: { row: Row; touch: boolean; run: (a: RowAct) => void; onPress: (() => void) | null; /** Its mark on the map is lit, and it keeps its place, while the pointer is on it or the focus on its name. */ onLight: (on: boolean) => void }) {
   const acts = row.acts ?? [];
   /** A row is one line, so that many are seen at once: two presses stand in it, or three small ones for a mouse. Only a long text keeps the width. */
   const inline = (row.note?.length ?? 0) <= LONG_NOTE && (acts.length <= 2 || (!touch && acts.length === 3 && acts.reduce((n, a) => n + a.label.length, 0) <= THREE_LABELS));
@@ -40,9 +40,9 @@ function Line({ row, touch, run, onPress, onLight }: { row: Row; touch: boolean;
   );
   const box = 'flex w-full min-w-0 items-center gap-2 text-left';
   return (
-    <li className={`border-t border-[var(--wash-hover)] first:border-t-0 ${inline ? 'flex items-center gap-2 py-1' : 'py-1.5'}`}>
+    <li onPointerEnter={() => onLight(true)} onPointerLeave={() => onLight(false)} className={`border-t border-[var(--wash-hover)] first:border-t-0 ${inline ? 'flex items-center gap-2 py-1' : 'py-1.5'}`}>
       {onPress ? (
-        <button type="button" onClick={onPress} onPointerEnter={() => onLight(true)} onPointerLeave={() => onLight(false)} onFocus={() => onLight(true)} onBlur={() => onLight(false)} className={`${box} hover:bg-[var(--wash)] ${touch ? 'min-h-11' : 'min-h-8'}`}>
+        <button type="button" onClick={onPress} onFocus={() => onLight(true)} onBlur={() => onLight(false)} className={`${box} hover:bg-[var(--wash)] ${touch ? 'min-h-11' : 'min-h-8'}`}>
           {name}
         </button>
       ) : (
@@ -62,6 +62,16 @@ function Line({ row, touch, run, onPress, onLight }: { row: Row; touch: boolean;
 /** What the open card shows: neighbours, money, bases, targets... every list in one form, with its presses in the rows. */
 export default function SidePanel({ panel, desk, touch, twoColumns = false, onChange }: { panel: Panel; desk: CrisisDesk; touch: boolean; /** The screen is wide and low: the rows stand side by side. */ twoColumns?: boolean; onChange: () => void }) {
   const run = (a: RowAct) => void desk.run(a.off ? { do: 'why', text: a.off } : a.act);
+  /** On a phone what is urgent is seen first, and what holds for all of it stands under the rows. */
+  const under = touch && !twoColumns && panel.urgent === true && !!panel.choices?.length;
+  const choices = panel.choices?.map((c) => (
+      <div key={c.id} role="group" aria-label={c.label} className="flex shrink-0 flex-wrap items-center gap-0.5 px-3 pb-2">
+        <HudFact className="w-full">{c.label}</HudFact>
+        {c.options.map((o) => (
+          <HudButton key={o.id} label={o.label} on={o.on} className={`${touch ? 'h-11' : 'h-7'} flex-1 px-2`} onClick={() => run(o)} />
+        ))}
+      </div>
+    ));
   return (
     <section aria-label={panel.title} onClick={onChange} className={`${PANEL} hud-solid flex max-h-full min-h-0 w-full flex-col`}>
       <header className={`flex shrink-0 gap-2 pl-3 ${twoColumns ? 'items-center' : 'items-start p-2'}`}>
@@ -71,14 +81,7 @@ export default function SidePanel({ panel, desk, touch, twoColumns = false, onCh
         </div>
         <HudButton icon="close" iconOnly label="Close" className={touch ? 'h-11' : 'h-8'} onClick={() => desk.setPanel(null)} />
       </header>
-      {panel.choices?.map((c) => (
-        <div key={c.id} role="group" aria-label={c.label} className="flex shrink-0 flex-wrap items-center gap-0.5 px-3 pb-2">
-          <HudFact className="w-full">{c.label}</HudFact>
-          {c.options.map((o) => (
-            <HudButton key={o.id} label={o.label} on={o.on} className={`${touch ? 'h-11' : 'h-7'} flex-1 px-2`} onClick={() => run(o)} />
-          ))}
-        </div>
-      ))}
+      {!under && choices}
       <ul className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 ${twoColumns ? 'grid grid-cols-2 gap-x-4 [&>li:nth-child(2)]:border-t-0' : 'pb-2'}`}>
         {panel.rows.map((row) => (
           <Line
@@ -96,6 +99,7 @@ export default function SidePanel({ panel, desk, touch, twoColumns = false, onCh
             }
           />
         ))}
+        {under && <li className="-mx-3 border-t border-[var(--wash-hover)] pt-2">{choices}</li>}
       </ul>
     </section>
   );

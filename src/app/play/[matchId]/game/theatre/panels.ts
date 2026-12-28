@@ -34,10 +34,10 @@ import { countsNow } from '@/engine/ai/cabinet/president';
 import type { TheatreOrder } from '@/engine/theatre/Theatre';
 import { CHAIR_LINES, CHAIR_SHORT } from '@/lib/crisis';
 import { isMuted } from '@/lib/muted';
-import { TICK_RATE_HZ, type TilePos } from '@/shared/types';
+import { TICK_RATE_HZ, type StructureTypeId, type TilePos } from '@/shared/types';
 import { GRANT_WORDS, PEACE_FROM_TICK, armyFull, buildersOf, nextGrant, opsOf, teamsOut, type Act, type PanelKind } from './decks';
 import { targetsOf } from './nextStep';
-import { FLIGHT_WORDS, chairTitle, distance, groundAt, inLane, isDown, listName, middleOf, hunted, missing, money, nameOf, nearWords, placeName, placeWords, purseOf, refusal, secondsOf, share, sourcesFor, flightTicks, tileOf, withThe, type Crisis } from './view';
+import { FLIGHT_WORDS, chairTitle, distance, groundAt, inLane, isDown, listName, middleOf, missing, money, nameOf, nearWords, placeName, purseOf, refusal, requestName, secondsOf, share, sourcesFor, flightTicks, tileOf, withThe, type Crisis } from './view';
 import { CHAIR_ASKS, askPlaces, bestAsk } from './askPlaces';
 import { ASK_WORDS, aimWords, aimWorthWords } from './words';
 import { causeWords, willSum } from './report';
@@ -45,6 +45,7 @@ import { lossPlace, percentOf, wordsOf, type Loss } from './toll';
 import { aimNow } from './aimNow';
 import { dealTerms, dealTitle } from './advice';
 import { mending } from './waits';
+import { batteryOf, coverOf, coverWords, isBare, spotBeside, type Cover } from './cover';
 import { harmTo, harmWords } from './preview';
 
 export interface RowAct {
@@ -81,6 +82,8 @@ export interface Panel {
   /** One line under the title. */
   note?: string;
   rows: Row[];
+  /** The first row is what presses most, and that changes by the second. */
+  urgent?: true;
   /** Choices for all of it (fire policy, whose production comes first). */
   choices?: { id: string; label: string; options: RowAct[] }[];
 }
@@ -221,23 +224,67 @@ function budget(c: Crisis): Panel {
 
 const POLICY_WORDS: Readonly<Record<FirePolicy, string>> = { all: 'Everything', save: 'Spare the best', hold: 'Only at us' };
 
+/** What presses first: a strike on its way, then what is down, bare or damaged. */
+const urgency = (e: Entity, v: Cover, empty: boolean): number => (v.strikeIn !== null ? 0 : isDown(e) ? 1 : v.guns === 0 || empty ? 2 : share(e) < 0.99 ? 3 : 4);
+
+/** A battery beside it, the better one when it can be paid. */
+function coverAct(c: Crisis, e: Entity): RowAct {
+  const tree = c.sim.findPlayer(c.nationId)?.techTree.structures;
+  const cost = (id: StructureTypeId) => tree?.[id]?.cost ?? 0;
+  const purse = purseOf(c, CHAIR_DEFENCE);
+  const id: StructureTypeId = purse < cost('sam_medium') && purse >= cost('sam_point') ? 'sam_point' : 'sam_medium';
+  const at = spotBeside(c, id, e);
+  return {
+    id: 'cover',
+    label: `Cover ${money(cost(id))}`,
+    tone: 'main',
+    off: at ? missing(c, CHAIR_DEFENCE, cost(id)) : 'No room for a battery beside it',
+    act: cmd({ type: 'BUILD_STRUCTURE', structureTypeId: id, position: at ?? middleOf(e) }, `${tree?.[id]?.name ?? 'A battery'} beside ${withThe(nameOf(c, e))}`),
+  };
+}
+
 function bases(c: Crisis): Panel {
   const mine = holds(c, CHAIR_DEFENCE);
-  const all = c.own.filter((e) => e.kind === 'structure' && e.complete).sort((a, b) => share(a) - share(b) || a.id - b.id);
-  const row = (e: Entity): Row => {
+  const all = c.own
+    .filter((e) => e.kind === 'structure' && e.complete)
+    .map((e) => {
+      const v = coverOf(c, e);
+      const gun = batteryOf(c, e) !== null && !isDown(e);
+      const empty = gun && !e.battery?.rounds;
+      return { e, v, gun, empty, rank: urgency(e, v, empty) };
+    })
+    .sort((a, b) => a.rank - b.rank || (a.v.strikeIn ?? 0) - (b.v.strikeIn ?? 0) || share(a.e) - share(b.e) || a.v.rounds - b.v.rounds || a.e.id - b.e.id);
+  const row = ({ e, v, gun, empty, rank }: (typeof all)[number]): Row => {
     const s = share(e);
+    const hurt = s < 1;
+    const acts: RowAct[] = [];
+    if (v.strikeIn !== null && v.alertable && !v.onAlert) {
+      const alert = { type: 'RUN_OP', op: 'alert', target: middleOf(e) } as const;
+      acts.push({ id: 'alert', label: 'Alert', tone: 'main', off: refusal(c, alert), act: cmd(alert, `Batteries on alert at ${withThe(nameOf(c, e))}`) });
+    }
+    const bare = isBare(c, e);
+    if (bare) acts.push(coverAct(c, e));
+    if (hurt && !acts.length) acts.push({ id: 'engineers', label: 'Engineers', off: refusal(c, { type: 'RUN_OP', op: 'engineers', targetId: e.id }), act: cmd({ type: 'RUN_OP', op: 'engineers', targetId: e.id }, `Engineers to ${withThe(nameOf(c, e))}`) });
+    if (hurt) acts.push({ id: 'repair', label: e.repairing ? 'Stop' : 'Repair', on: e.repairing, tone: acts.some((a) => a.tone === 'main') ? undefined : 'main', act: cmd({ type: 'REPAIR', structureIds: [e.id], enabled: !e.repairing }) });
+    const state = e.repairing ? 'crews at work' : isDown(e) ? 'out of action' : null;
+    const own = e.battery?.rounds ?? 0;
+    const guard = v.strikeIn === null && gun ? (empty ? 'no interceptors left' : `${own} ${own === 1 ? 'interceptor' : 'interceptors'} left`) : coverWords(v);
     return {
       id: `e${e.id}`,
       title: nameOf(c, e),
-      note: e.repairing ? 'crews at work' : isDown(e) ? 'out of action' : s < 1 ? 'damaged' : 'stands',
-      tone: isDown(e) ? 'err' : s < 0.99 ? 'warn' : 'dim',
-      figure: `${Math.ceil(s * 100)}%`,
+      note: v.strikeIn === null && state ? `${state}${bare ? ', no cover' : ''}` : guard,
+      tone: rank <= 1 ? 'err' : rank <= 3 ? 'warn' : 'dim',
+      figure: hurt ? `${Math.ceil(s * 100)}%` : undefined,
       bars: [{ share: s, tone: isDown(e) ? 'err' : s < 0.7 ? 'warn' : 'ok', label: 'Health' }],
       at: middleOf(e),
       ids: [e.id],
-      acts: mine && s < 1 ? [{ id: 'engineers', label: 'Engineers', off: refusal(c, { type: 'RUN_OP', op: 'engineers', targetId: e.id }), act: cmd({ type: 'RUN_OP', op: 'engineers', targetId: e.id }, `Engineers to ${withThe(nameOf(c, e))}`) }, { id: 'repair', label: e.repairing ? 'Stop' : 'Repair', on: e.repairing, tone: 'main', act: cmd({ type: 'REPAIR', structureIds: [e.id], enabled: !e.repairing }) }] : [],
+      acts: mine ? acts : [],
     };
   };
+  const count = (f: (q: (typeof all)[number]) => boolean) => all.filter(f).length;
+  const hit = count((q) => q.v.strikeIn !== null);
+  const open = count((q) => !q.gun && q.v.guns === 0 && !isDown(q.e));
+  const down = count((q) => isDown(q.e));
   const first = [
     { chair: 0, label: 'Even' },
     { chair: CHAIR_GROUND, label: 'Ground' },
@@ -247,8 +294,9 @@ function bases(c: Crisis): Panel {
   return {
     kind: 'bases',
     title: 'Bases',
-    note: `${all.filter(isDown).length} of ${all.length} out of action`,
+    note: [hit ? `${hit} under attack` : '', open ? `${open} without cover` : hit || down ? '' : 'All are covered', down ? `${down} of ${all.length} out of action` : ''].filter(Boolean).join(', '),
     rows: all.map(row),
+    urgent: true,
     choices: mine
       ? [
           { id: 'first', label: 'Built first', options: first.map((f) => ({ id: `p${f.chair}`, label: f.label, on: c.view.priority === f.chair, act: cmd({ type: 'SET_PRIORITY', chair: f.chair }) })) },
@@ -527,7 +575,7 @@ function cabinet(c: Crisis): Panel {
         id: `c${chair}`,
         chair,
         title: chairTitle(chair),
-        note: open ? `${ASK_WORDS[open.ask].short}${open.ask === 'money' ? ` for ${CHAIR_SHORT[open.forChair] ?? ''}` : `: ${hunted(c, open.target) ?? placeWords(c, open.target).name ?? nearWords(c, open.target)}`}` : mine ? CHAIR_LINES[chair].does : ask === 'money' ? undefined : 'Or another place',
+        note: open ? `${ASK_WORDS[open.ask].short}${open.ask === 'money' ? ` for ${CHAIR_SHORT[open.forChair] ?? ''}` : `: ${requestName(c, open.ask, open.target) ?? nearWords(c, open.target)}`}` : mine ? CHAIR_LINES[chair].does : ask === 'money' ? undefined : 'Or another place',
         // A bot's chair is known by the press that takes it.
         figure: mine ? 'You' : q?.bot ? undefined : (q?.name ?? 'Bot'),
         tone: mine ? 'main' : q && !q.bot ? 'ok' : 'dim',

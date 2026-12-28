@@ -27,7 +27,7 @@ import { planAttack } from './preview';
 import { pressAnswer } from './pressAnswer';
 import type { TheatreOrder } from '@/engine/theatre/Theatre';
 import { placeOf, type StepPlace } from './stepPlace';
-import { cabinetOf, chairTitle, countOf, crisisFor, distance, heldChairs, hunted, middleOf, money, nameOf, placeName, purseOf, ready, refusal, secondsOf, whoHolds, foeWords, withThe, type Crisis, chairOf } from './view';
+import { cabinetOf, chairTitle, countOf, crisisFor, distance, heldChairs, middleOf, money, nameOf, placeName, purseOf, ready, refusal, requestName, secondsOf, whoHolds, foeWords, withThe, type Crisis, chairOf } from './view';
 import { ASK_WORDS, aimWords } from './words';
 import { aimNow } from './aimNow';
 import { ATTACKS, HostWatch, StrikeWatch, type BestStrike, type Report } from './strikes';
@@ -152,6 +152,8 @@ export interface CrisisHud {
   report: CrisisReport | null;
 }
 
+/** An open list of what is urgent is put in order again this often. */
+const SORT_TICKS = 40;
 /** The bases a chair looks after, the first one first. */
 export const HOMES: Readonly<Record<number, readonly string[]>> = {
   [CHAIR_PRESIDENT]: ['command_centre'],
@@ -863,13 +865,14 @@ export class CrisisDesk {
     else if (this.asksAir(c, at)) this.run({ do: 'command', cmds: [{ type: 'ASK_CHAIR', chair: CHAIR_AIR, ask: 'strike', target: at }], said: `Asked Air to strike ${withThe(placeName(c, at))}` });
   }
 
-  /** The order of the open list, kept while it is open: a row never moves away under the pointer. */
-  private rows: { key: string; ids: string[] } = { key: '', ids: [] };
-  private inOrder(p: Panel): Panel {
+  /** The order of the open list, kept while it is open: a row never moves away under the pointer. Only a list of what is urgent is put in order again, now and then, while nobody points at it. */
+  private rows: { key: string; ids: string[]; sinceTick: number } = { key: '', ids: [], sinceTick: 0 };
+  private inOrder(p: Panel, tick: number): Panel {
     const key = `${p.kind}/${this.chair}/${this.armed?.id ?? ''}/${this.asking?.chair}/${this.asking?.ask}`;
-    const known = this.rows.key === key ? this.rows.ids.filter((id) => p.rows.some((r) => r.id === id)) : [];
+    const anew = this.rows.key !== key || (p.urgent === true && !this.lit && tick - this.rows.sinceTick >= SORT_TICKS);
+    const known = anew ? [] : this.rows.ids.filter((id) => p.rows.some((r) => r.id === id));
     const ids = [...known, ...p.rows.map((r) => r.id).filter((id) => !known.includes(id))];
-    this.rows = { key, ids };
+    this.rows = { key, ids, sinceTick: anew ? tick : this.rows.sinceTick };
     return { ...p, rows: ids.map((id) => p.rows.find((r) => r.id === id)!) };
   }
 
@@ -882,8 +885,8 @@ export class CrisisDesk {
     const now = performance.now();
     const { aim, foeAim } = view;
     const words = aim && aimWords(view.def.sides[c.side], aim.id);
-    if (!this.panel) this.rows = { key: '', ids: [] };
-    const panel = this.panel && this.inOrder(panelOf(c, this.panel, this.toll.worst, this.asking));
+    if (!this.panel) this.rows = { key: '', ids: [], sinceTick: 0 };
+    const panel = this.panel && this.inOrder(panelOf(c, this.panel, this.toll.worst, this.asking), c.view.tick);
     // A row that went from under the pointer never says that the pointer left it.
     if (!this.litPlace) this.lit = null;
     return {
@@ -914,7 +917,7 @@ export class CrisisDesk {
       asked: this.asks(view.requests).map((r) => {
           const from = c.sim.state.seats[r.fromSeat];
           const by = r.forChair ? whoHolds(view, r.forChair) : (from?.name ?? 'Somebody');
-          return { id: r.id, chair: r.chair, text: `${by} ${ASK_WORDS[r.ask].ask}${r.ask === 'money' ? '' : ` ${hunted(c, r.target) ?? placeName(c, r.target)}`}`, at: r.ask === 'money' ? null : r.target };
+          return { id: r.id, chair: r.chair, text: `${by} ${ASK_WORDS[r.ask].ask}${r.ask === 'money' ? '' : ` ${requestName(c, r.ask, r.target) ?? placeName(c, r.target)}`}`, at: r.ask === 'money' ? null : r.target };
         }),
       people: cabinetOf(view).people,
       seals: CHAIR_ORDER.map((chair) => {

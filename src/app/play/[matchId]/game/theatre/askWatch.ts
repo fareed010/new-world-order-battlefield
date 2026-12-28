@@ -8,7 +8,7 @@ import { CHAIR_SHORT } from '@/lib/crisis';
 import type { TilePos } from '@/shared/types';
 import { cannot } from './advice';
 import type { Report } from './strikes';
-import { chairOf, countOf, distance, groundAt, placeWords, secondsOf, tileOf, type Crisis } from './view';
+import { chairOf, countOf, distance, placeWords, requestName, secondsOf, stateAt, tileOf, type Crisis } from './view';
 
 interface Asked {
   chair: number;
@@ -66,7 +66,7 @@ export class AskWatch {
       const why = cannot(c, a);
       if (why) out.push({ text: `${who} ${why}`, tone: 'warn', at: null });
       else if (age < REQUEST_TICKS) return true;
-      else out.push({ text: `${who} ${NOTHING[a.ask]}${a.ask === 'money' ? '' : ` ${where(c, a.target)}`}`, tone: 'warn', at: null });
+      else out.push({ text: `${who} ${NOTHING[a.ask]}${a.ask === 'money' ? '' : ` ${where(c, a)}`}`, tone: 'warn', at: null });
       return false;
     });
     return out;
@@ -79,20 +79,19 @@ export class AskWatch {
   private answer(c: Crisis, a: Asked): string | null {
     const { view } = c;
     const flight = view.flights.find((f) => f.own && f.id > a.after && WITH[a.ask]?.(f.kind) && distance(f.target, a.target) <= NEAR && f.phase === 'out');
-    if (flight) return `${countOf(flight.count, flight.kind)} to ${where(c, a.target)}, ${secondsOf(flight.legEnd - view.tick)} s`;
-    const state = groundAt(c, a.target);
-    const team = view.ops.find((o) => OPS[o.op].chair === a.chair && o.startTick >= a.since && (o.stateId === null ? distance(o.target, a.target) <= NEAR : state.kind === 'state' && o.stateId === state.state.id));
-    if (team && TEAMS[team.op]) return `${TEAMS[team.op]} for ${where(c, a.target)}, ${secondsOf(team.endTick - view.tick)} s`;
-    if (a.chair === CHAIR_DEFENCE && view.alert && distance(view.alert, a.target) <= NEAR) return `the batteries at ${where(c, a.target)} stand ready`;
-    if (a.ask === 'court' && state.kind === 'state') {
-      const s = view.states[state.index];
-      if (a.chair === CHAIR_PRESIDENT && s.envoyAt > a.since) return `an envoy is on his way to ${where(c, a.target)}`;
-      if (a.chair === CHAIR_FINANCE && s.aidAt > a.since) return `aid for ${where(c, a.target)} is on its way`;
+    if (flight) return `${countOf(flight.count, flight.kind)} to ${where(c, a)}, ${secondsOf(flight.legEnd - view.tick)} s`;
+    const state = view.states[stateAt(c, a.target)];
+    const team = view.ops.find((o) => OPS[o.op].chair === a.chair && o.startTick >= a.since && (o.stateId === null ? distance(o.target, a.target) <= NEAR : o.stateId === state?.id));
+    if (team && TEAMS[team.op]) return `${TEAMS[team.op]} for ${where(c, a)}, ${secondsOf(team.endTick - view.tick)} s`;
+    if (a.chair === CHAIR_DEFENCE && view.alert && distance(view.alert, a.target) <= NEAR) return `the batteries at ${where(c, a)} stand ready`;
+    if (a.ask === 'court' && state) {
+      if (a.chair === CHAIR_PRESIDENT && state.envoyAt > a.since) return `an envoy is on the way to ${where(c, a)}`;
+      if (a.chair === CHAIR_FINANCE && state.aidAt > a.since) return `aid for ${where(c, a)} is on its way`;
     }
     const units = this.goers(c, a.chair, a.target).filter((e) => !a.there.has(e.id));
     if (!units.length) return null;
     const first = units.reduce((n, e) => Math.min(n, (distance(tileOf(e), a.target) * SUBTILES_PER_TILE) / Math.max(1, c.sim.getUnitDef(e)?.speed ?? 1)), Infinity);
-    return `${units.length} ${units.every((e) => e.naval) ? (units.length === 1 ? 'ship is' : 'ships are') : units.length === 1 ? 'unit is' : 'units are'} on the way to ${where(c, a.target)}, about ${secondsOf(first)} s`;
+    return `${units.length} ${units.every((e) => e.naval) ? (units.length === 1 ? 'ship is' : 'ships are') : units.length === 1 ? 'unit is' : 'units are'} on the way to ${where(c, a)}, about ${secondsOf(first)} s`;
   }
 }
 
@@ -100,7 +99,7 @@ const nameFor = (c: Crisis, chair: number): string => {
   const q = chairOf(c.view, chair);
   return q && !q.bot ? q.name : CHAIR_SHORT[chair];
 };
-const where = (c: Crisis, at: TilePos): string => {
-  const w = placeWords(c, at);
-  return w.name ?? (w.where === 'at sea' ? 'the open sea' : w.where === 'on our own ground' ? 'our own ground' : 'their ground');
+const where = (c: Crisis, { ask, target }: Pick<Asked, 'ask' | 'target'>): string => {
+  const w = placeWords(c, target);
+  return requestName(c, ask, target) ?? (w.where === 'at sea' ? 'the open sea' : w.where === 'on our own ground' ? 'our own ground' : 'their ground');
 };

@@ -12,6 +12,7 @@ import {
   FLIGHT_KINDS,
   OPS,
   chairIndex,
+  type AskId,
   type BatteryId,
   type FlightKind,
   type LaneSpec,
@@ -235,6 +236,19 @@ export const foeWords = (c: Pick<Crisis, 'view' | 'sim' | 'side'>, e: Readonly<F
 export function hunted(c: Pick<Crisis, 'view' | 'sim' | 'side' | 'foes'>, at: TilePos): string | null {
   const foe = c.foes.find((e) => e.kind === 'unit' && distance(middleOf(e), at) === 0);
   return foe ? foeWords(c, foe) : null;
+}
+
+/** The neighbour a place belongs to, its harbours on the water too, or -1. */
+export function stateAt(c: Pick<Crisis, 'view' | 'side'>, at: TilePos): number {
+  const site = c.view.def.sites.find((s) => distance(s, at) === 0);
+  const g = groundAt(c, at);
+  return site?.stateId ? c.view.def.states.findIndex((s) => s.id === site.stateId) : g.kind === 'state' ? g.index : -1;
+}
+
+/** What a request is about: the country that is to be won over, the ship or launcher that is hunted, or the place; null where nothing has a name. */
+export function requestName(c: Pick<Crisis, 'view' | 'sim' | 'side' | 'foes'>, ask: AskId, at: TilePos): string | null {
+  const state = ask === 'court' ? c.view.def.states[stateAt(c, at)] : undefined;
+  return state ? withThe(state.name) : (hunted(c, at) ?? placeWords(c, at).name);
 }
 
 /** Own ships and enemy ships in sight around a lane. */

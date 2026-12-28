@@ -27,6 +27,7 @@ import { harmTo, planAttack, raidOdds, raidWay, slowed } from './preview';
 import { FLIGHT_WORDS, countOf, defendersAt, distance, foeWords, isDown, launchers, middleOf, money, nameOf, nearWords, placeName, purseOf, ready, refusal, secondsOf, share, tileOf, withThe, type Crisis, type Foe } from './view';
 import { ASK_WORDS, aimWords } from './words';
 import { aimNow } from './aimNow';
+import { coverOf, isBare, spotBeside, type Cover } from './cover';
 import { blowComing, comingBack, loadedIn, mending, savedIn } from './waits';
 import { isFresh, raisedShares } from './funds';
 import { withBusy } from '../known';
@@ -245,22 +246,20 @@ function attack(c: Crisis, near: TilePos | null, hold: Aimed | null): NextStep |
   return wait(`${foe ? capital(foeWords(c, foe)) : 'Their air defence'} would stop most of ${countOf(small.count, small.kind)}: ${more} more in ${seconds} s`, 'targets');
 }
 
+/** One that is being built will guard as well. */
+const guardsOf = (v: Cover): number => v.guns + Number(v.building);
+
 /** Ground for a battery beside the own base that matters most and is guarded least. */
 export function batterySpot(c: Crisis, typeId: string): { at: TilePos; base: Entity } | null {
   const def = c.sim.findPlayer(c.nationId)?.techTree.structures[typeId];
   if (!def) return null;
-  const guards = c.own.filter((e) => e.kind === 'structure' && c.sim.getStructureDef(e)?.airDefence);
   const bases = c.own
     .filter((e) => e.kind === 'structure' && WORTH[e.typeId] !== undefined && !c.sim.getStructureDef(e)?.airDefence)
-    .map((e) => ({ e, score: WORTH[e.typeId] - 40 * guards.filter((g) => distance(middleOf(g), middleOf(e)) <= 12).length }))
+    .map((e) => ({ e, score: WORTH[e.typeId] - 40 * guardsOf(coverOf(c, e)) }))
     .sort((a, b) => b.score - a.score || a.e.id - b.e.id);
   for (const { e } of bases.slice(0, 5)) {
-    const m = middleOf(e);
-    for (let r = 3; r <= 8; r++)
-      for (const [dx, dy] of [[-1, 0], [0, 1], [1, 0], [0, -1], [-1, 1], [1, 1], [1, -1], [-1, -1]]) {
-        const at = { x: m.x + dx * r, y: m.y + dy * r };
-        if (c.sim.canPlaceStructureIgnoringFunds(c.nationId, typeId, at)) return { at, base: e };
-      }
+    const at = spotBeside(c, typeId, e);
+    if (at) return { at, base: e };
   }
   return null;
 }
@@ -331,6 +330,16 @@ function give(c: Crisis, chair: number, amount: number, why: string): NextStep |
   return step(`${capital(service(chair))} ran dry again: ${c.view.shares[i]}% to ${shares[i]}% of the income for good`, { type: 'SET_BUDGET', shares }, 'budget');
 }
 
+/** A base worth striking that nothing guards, and a Defence Minister who cannot pay for a battery there. */
+const COVER_WORTH = 55;
+function coverGift(c: Crisis): NextStep | null {
+  const price = c.sim.findPlayer(c.nationId)?.techTree.structures.sam_medium?.cost ?? 0;
+  const lacks = Math.ceil((price - purseOf(c, CHAIR_DEFENCE)) / GRANT_MIN) * GRANT_MIN;
+  if (lacks <= 0 || lacks > c.view.treasury) return null;
+  const bare = c.own.filter((e) => e.kind === 'structure' && (WORTH[e.typeId] ?? 0) >= COVER_WORTH && isBare(c, e)).sort((a, b) => WORTH[b.typeId] - WORTH[a.typeId] || a.id - b.id)[0];
+  return bare ? give(c, CHAIR_DEFENCE, lacks, `${nameOf(c, bare)} has no cover`) : null;
+}
+
 function finance(c: Crisis): NextStep | null {
   const { view } = c;
   const asked = view.requests.find((r) => r.chair === CHAIR_FINANCE && r.ask === 'money' && r.forChair !== 0);
@@ -355,6 +364,8 @@ function finance(c: Crisis): NextStep | null {
     const gift = give(c, CHAIR_NAVY, lacks, 'it has no ship left');
     if (gift) return gift;
   }
+  const cover = coverGift(c);
+  if (cover) return cover;
   if (view.states.filter((s) => s.pact[c.side]).length < PACT.most)
     for (const s of [...view.states].sort((a, b) => b.standing[c.side] - a.standing[c.side])) {
       const trade = s.pact[c.side] ? null : offer(c, `Trade with ${s.name}`, { type: 'TRADE_PACT', stateId: s.id, on: true }, 'trade');
@@ -401,7 +412,7 @@ function defence(c: Crisis): NextStep | null {
     const spot = batterySpot(c, id);
     if (spot) return step(`${tree[id].name} beside ${nameOf(c, spot.base)}`, { type: 'BUILD_STRUCTURE', structureTypeId: id, position: spot.at }, id);
   }
-  return fromBot(c, thinkDefence, ['REPAIR']) ?? standBy(c) ?? askMoney(c, 800) ?? teamwork(c);
+  return fromBot(c, thinkDefence, ['REPAIR']) ?? standBy(c) ?? askMoney(c, 800) ?? teamwork(c) ?? (c.own.some((e) => e.kind === 'structure' && isBare(c, e)) ? saving(c, 'sam_medium') : null);
 }
 
 function sendUnits(c: Crisis, units: readonly Entity[], to: TilePos, text: string): NextStep | null {

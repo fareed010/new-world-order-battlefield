@@ -28,6 +28,7 @@ import type { DealView } from '@/engine/theatre/view';
 import { withArticle } from '@/lib/article';
 import { CHAIR_SHORT } from '@/lib/crisis';
 import type { TilePos } from '@/shared/types';
+import { isBare } from './cover';
 import { harmTo, lineTiles } from './preview';
 import { chairOf, countOf, distance, foeWords, groundAt, middleOf, money, nameOf, placeWords, purseOf, refusal, share, sourcesFor, tileOf, unitCount, withThe, type Crisis, type Foe } from './view';
 import { percentOf } from './toll';
@@ -217,7 +218,7 @@ export function cannot(c: Crisis, { chair, ask, target }: Pick<Wish, 'chair' | '
       if (ask === 'court') return state && c.view.ops.some((o) => o.op === 'influence' && o.stateId === state.id) ? 'has people at work there already' : lacks(c, chair, OPS.influence.cost);
       return loaded(c, ['recon_drone'], target, chair) > 0 || (c.view.satelliteAt <= c.view.tick && !lacks(c, chair, OPS.satellite.cost)) ? null : 'has no scout drone ready and no satellite';
     case CHAIR_PRESIDENT:
-      return state && state.envoyAt >= 0 ? 'has an envoy on his way there already' : null;
+      return state && state.envoyAt >= 0 ? 'has an envoy on the way there already' : null;
     case CHAIR_FINANCE:
       return ask === 'court' ? (c.view.treasury >= AID_TIERS[0].cost ? null : `has only ${money(c.view.treasury)} left`) : c.view.treasury >= 100 ? null : 'has an empty treasury';
     default:
@@ -292,8 +293,15 @@ export function wishes(c: Crisis, prey: number | null, sore: number | null): (Wi
   const raid = known(c, sore, (_, name) => ({ chair: CHAIR_SPECIAL, ask: 'raid', what: `sabotage ${name}` }));
   const hold: Wish = { chair: CHAIR_NAVY, ask: 'hold', target: lane, what: `${shuts(c) || c.view.lanes[0].closed[c.side] ? 'win back' : 'hold'} ${withThe(lane.name)}` };
   const shore: Wish = { chair: CHAIR_GROUND, ask: 'hold', target: lane, what: 'hold the shore of the strait' };
-  const base = turn(c, c.own.filter((e) => e.kind === 'structure' && ['air_base', 'command_centre', 'naval_base', 'fleet_anchorage', 'missile_garrison'].includes(e.typeId)));
-  const cover: Wish | null = base ? { chair: CHAIR_DEFENCE, ask: 'cover', target: middleOf(base), what: `cover ${withThe(nameOf(c, base))}` } : null;
+  const homes = c.own.filter((e) => e.kind === 'structure' && ['air_base', 'command_centre', 'naval_base', 'fleet_anchorage', 'missile_garrison'].includes(e.typeId));
+  const base = turn(c, homes);
+  // What nothing guards comes before the others.
+  const open = turn(c, homes.filter((e) => isBare(c, e)));
+  const cover: Wish | null = open
+    ? { chair: CHAIR_DEFENCE, ask: 'cover', target: middleOf(open), what: `cover ${withThe(nameOf(c, open))}: no battery guards it` }
+    : base
+      ? { chair: CHAIR_DEFENCE, ask: 'cover', target: middleOf(base), what: `cover ${withThe(nameOf(c, base))}` }
+      : null;
   const patrol: Wish | null = base ? { chair: CHAIR_AIR, ask: 'cover', target: middleOf(base), what: `fly cover over ${withThe(nameOf(c, base))}` } : null;
   const friend = [...c.view.states].filter((s) => s.grant[c.side] < 2 && s.grant[1 - c.side] < 2).sort((a, b) => b.standing[c.side] - a.standing[c.side])[0];
   const site = friend && c.view.def.sites.find((s) => s.stateId === friend.id && s.owner === null);

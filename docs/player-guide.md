@@ -357,6 +357,9 @@ grey only says what you wait for, or what your war aim still takes, and **Look**
 **Money, store, ready.** The Finance Minister splits the income between six services. Each buys from its own purse into the **store**; bases,
 ships and launchers load from there, and what is **ready** can go now. Nothing in a purse helps anybody, so ask Finance if yours is empty.
 
+**What is uncovered.** The Defence Minister's **Bases** say for each one when a strike arrives, how many batteries reach it and what they have left, or that it has
+no cover, the most urgent first. The button beside it mends that: **Alert**, **Cover** (a battery next to it), **Engineers** or **Repair**.
+
 **Attacking.** Press a card, then the target: the strip shows the time, the known batteries, about how many get through for the number you chose, and what it costs you
 with a neighbour. What is sent together arrives together, and with another strike if you choose so.
 
