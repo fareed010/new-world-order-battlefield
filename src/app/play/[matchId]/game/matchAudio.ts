@@ -7,6 +7,7 @@
  * country or power id.
  */
 
+import { reportOf } from '@/app/arsenal';
 import { STRIKE_WARNING_S } from '../game3d/shotPath';
 import { mapEventLine } from './mapEventText';
 import {
@@ -21,7 +22,6 @@ import {
   type Simulation,
 } from '@/engine';
 import type { CountryId, PlayerId } from '@/shared/types';
-import { unitReport } from './gunSounds';
 import { seatRoles, unitDutyOf } from './roleGate';
 import { STRIKE_TYPES, getTheatre } from '@/config/theatre';
 import { HOMES } from './theatre/desk';
@@ -1230,7 +1230,7 @@ export class MatchAudio {
     const def = this.sim.getUnitDef(e);
     const w = def?.weapon;
     if (!def || !w) return;
-    this.playAt(unitReport(def.category, w), e.x, e.y, e.layer === 'air');
+    this.playAt(reportOf(def, w), e.x, e.y, e.layer === 'air');
     // Splash weapons: impact at the target (in 3D, game3d/soundstage.ts plays every impact as its shell lands).
     if (w.splashTiles >= 1 && !this.audio.placed) {
       const t = e.lastFireTargetId === null ? undefined : this.sim.getEntity(e.lastFireTargetId);

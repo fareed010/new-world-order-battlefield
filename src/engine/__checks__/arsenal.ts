@@ -34,7 +34,7 @@ for (const p of new Simulation(config).state.players) assert.equal(p.techTree, g
 const bonus = COUNTRIES.usa.unitModifiers.find((m) => m.stat === 'cost')!.pct!;
 const army = ARMY_MODIFIERS.find((m) => m.stat === 'cost')!.pct!;
 const row: NationalArms = {
-  units: { attack_helicopter: { name: 'Own Helicopter', cost: 1000, weapon: { rangeTiles: 9 } }, talon_vtol: { name: 'Own Jet', hp: 400 } },
+  units: { attack_helicopter: { name: 'Own Helicopter', trait: 'Own trait', plural: 'Own Helicopter', cost: 1000, weapon: { rangeTiles: 9 } }, talon_vtol: { name: 'Own Jet', trait: 'Fast', hp: 400 } },
   startingUnits: [{ unitTypeId: 'mcv', count: 1 }, { unitTypeId: 'light_tank', count: 1 }],
   structures: { gun_turret: { name: 'Own Turret', description: 'Fires within 7 tiles.' } },
   superweapon: { name: 'Own Lance', description: 'Own words.' },
@@ -46,11 +46,13 @@ assert.deepEqual([helicopter.id, helicopter.name, helicopter.cost], ['attack_hel
 assert.equal(helicopter.weapon!.rangeTiles, 9 + LONG_GUNS.rangeTiles, 'longer guns come on top of the row');
 assert.equal(helicopter.weapon!.warhead, BASE_UNITS.attack_helicopter.weapon!.warhead, 'the row keeps the rest of the weapon');
 assert.deepEqual([jet.name, jet.hp, jet.exclusive], ['Own Jet', applyPct(400, ARMY_MODIFIERS.find((m) => m.stat === 'hp')!.pct!), true], 'the exclusive unit has its own entry');
+assert.deepEqual([helicopter.native, jet.native, tank.native], [{ nation: 'usa', trait: 'Own trait' }, { nation: 'usa', trait: 'Fast' }, undefined], 'a unit knows whose own weapon it is');
+assert.ok(!('plural' in helicopter) && !('trait' in helicopter), 'texts of the row are among the numbers of the unit');
 assert.equal(tank.name, BASE_UNITS.heavy_tank.name, 'a slot the row leaves out stays common');
 assert.deepEqual(tree.startingUnits, row.startingUnits);
 assert.equal(tree.structures.gun_turret.name, 'Own Turret');
 assert.deepEqual([tree.superweapon.name, tree.superweapon.kind], ['Own Lance', COUNTRIES.usa.superweapon.kind]);
-assert.throws(() => buildTechTree('usa', null, rules, { units: { no_such_unit: {} } }), /no_such_unit/);
+assert.throws(() => buildTechTree('usa', null, rules, { units: { no_such_unit: { trait: '' } } }), /no_such_unit/);
 assert.throws(() => buildTechTree('usa', null, rules, { units: {}, structures: { no_such_place: { name: '', description: '' } } }), /no_such_place/);
 
 console.log(`arsenal: ${same} trees the same with the setting and no row; a row comes before the bonuses`);

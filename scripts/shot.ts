@@ -115,7 +115,7 @@ async function shoot(browser: Browser, url: string, out: string, size: { width: 
     const js = flag('eval');
     if (js) console.log('eval:', JSON.stringify(await page.evaluate(js)));
     await page.waitForTimeout(Math.max(Number(flag('wait') ?? 0), workbench ? STATS_MS : 0));
-    if (workbench) console.log('stats:', JSON.stringify(await page.evaluate('window.__stats()')));
+    if (workbench) console.log('stats:', JSON.stringify(await page.evaluate('window.__stats?.()')));
   } catch (e) {
     ok = false;
     console.error(`not ready: ${e instanceof Error ? e.message : String(e)}`);

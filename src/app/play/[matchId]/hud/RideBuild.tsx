@@ -6,7 +6,7 @@ import { DECK_TABS, cursorCard, deckCards } from '../game/buildDeck';
 import { ORE_LOW_SECONDS, oreLeftText } from '../game/hudText';
 import type { OrderTold } from '../FieldOrders';
 import { PAD } from '../game/gamepad';
-import { DeckCards, DeckTabs } from './BuildDeck';
+import { DeckCards, DeckTabs, deckColumns } from './BuildDeck';
 import { DECK_W } from './hudLayout';
 import { Countdown } from './SuperweaponTimers';
 import { Figure, HudButton, HudFact, HudLabel, KeyCap, POPOVER, STRIP, Ticker, clock, edge } from './ui';
@@ -150,7 +150,7 @@ export default function RideBuild({ hud, ctrl, narrow, pad }: { hud: HudSnapshot
       <div className="flex h-9 shrink-0 items-stretch px-1.5 pointer-coarse:h-11">
         <DeckTabs hud={hud} nextId={null} onTab={(tab) => ctrl.setDeckTab(tab)} />
       </div>
-      <div ref={grid} className={`grid min-h-0 content-start gap-1.5 overflow-y-auto p-2 ${narrow ? 'flex-1 grid-cols-[repeat(auto-fill,minmax(104px,1fr))]' : 'min-h-[230px] grid-cols-5'}`}>
+      <div ref={grid} className={`grid min-h-0 content-start gap-1.5 overflow-y-auto p-2 ${narrow ? 'flex-1' : 'min-h-[230px]'} ${deckColumns(hud, narrow)}`}>
         <DeckCards
           hud={hud}
           nextId={null}

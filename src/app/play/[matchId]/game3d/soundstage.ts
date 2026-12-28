@@ -7,7 +7,8 @@
 
 import { Vector3 } from 'three';
 import { getAudio, type AudioEngine } from '@/app/audio/engine';
-import { footfallOf, runningOf, type Running } from '@/app/audio/running';
+import { runningOf } from '@/app/arsenal';
+import { footfallOf, type Running } from '@/app/audio/running';
 import { SOUND_SPEED, doppler, echoesOf, hear, type Ear, type Heard } from '@/app/audio/space';
 import { RunningVoice, WorldLoop, loopSounds, recordingsReady } from '@/app/audio/worldLoop';
 import { drivenWeapon } from '@/config/driving';
@@ -204,7 +205,7 @@ export class Soundstage {
   private radio(frame: Frame, own: Entity | null): void {
     const { nowMs } = frame;
     const def = own && frame.sim.getUnitDef(own);
-    const inside = !!own && !!def && frame.view.mode === 'first' && runningOf(own.typeId, def) !== null;
+    const inside = !!own && !!def && frame.view.mode === 'first' && runningOf(def) !== null;
     if (inside && this.radioMs > 0 && nowMs < this.radioMs) return;
     const call = inside && this.radioMs > 0;
     const [least, most] = this.hotMs > nowMs - 6000 ? RADIO.fight : RADIO.calm;
@@ -218,7 +219,7 @@ export class Soundstage {
   private enclosure(frame: Frame, own: Entity | null, flying: boolean): number {
     if (!own || frame.view.mode !== 'first' || flying) return 0;
     const def = frame.sim.getUnitDef(own);
-    return (def && runningOf(own.typeId, def)?.enclosed) || 0;
+    return (def && runningOf(def)?.enclosed) || 0;
   }
 
   // -------------------------------------------------------------------------
@@ -232,7 +233,7 @@ export class Soundstage {
       for (const e of frame.units) {
         if (e.transportId !== null) continue;
         const def = frame.sim.getUnitDef(e);
-        const running = def && runningOf(e.typeId, def);
+        const running = def && runningOf(def);
         if (!running) continue;
         const x = e.x / SUBTILES_PER_TILE;
         const z = e.y / SUBTILES_PER_TILE;
@@ -344,7 +345,7 @@ export class Soundstage {
       const z = e.y / SUBTILES_PER_TILE;
       if (e.transportId !== null || Math.abs(x - ear.x) + Math.abs(z - ear.z) > FEET_WITHIN) continue;
       const def = frame.sim.getUnitDef(e);
-      const foot = def && footfallOf(e.typeId, def);
+      const foot = def && footfallOf(def);
       if (!foot || !this.world.modules.units?.pose(e.id, pose)) continue;
       const f = feet.get(e.id);
       if (!f) {

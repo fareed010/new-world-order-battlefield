@@ -22,11 +22,18 @@ export default function SelectionTiles({ sel, onKeep, narrow = false }: { sel: S
   if (types.length === 1)
     return (
       <div className="flex min-w-0 flex-1 items-center gap-2.5">
-        <HardwareIcon id={one.id} className={narrow ? 'h-6 w-11 shrink-0 text-[var(--text-strong)]' : 'h-7 w-14 shrink-0 text-[var(--text-strong)]'} />
+        <HardwareIcon id={one.icon} className={narrow ? 'h-6 w-11 shrink-0 text-[var(--text-strong)]' : 'h-7 w-14 shrink-0 text-[var(--text-strong)]'} />
         {one.count > 1 && <Figure className="text-[26px]">{one.count}</Figure>}
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-baseline gap-2">
-            <HudLabel className="truncate">{one.name}</HudLabel>
+            {one.own ? (
+              <>
+                <HudLabel className="shrink-0">{one.own.role}</HudLabel>
+                <HudFact className="min-w-0 truncate">{one.name}</HudFact>
+              </>
+            ) : (
+              <HudLabel className="truncate">{one.name}</HudLabel>
+            )}
             {sel.rank > 0 && sel.rankName && (
               <HudFact tone="main" className="shrink-0">
                 {sel.rankName}
@@ -50,7 +57,7 @@ export default function SelectionTiles({ sel, onKeep, narrow = false }: { sel: S
       {shown.map((t) => (
         <button key={t.id} type="button" onClick={() => onKeep(t.id)} title={`${t.count} ${t.name}: select only these`} aria-label={`${t.count} ${t.name}, ${Math.round(t.share * 100)}% hull${t.hurt ? `, ${t.hurt} nearly lost` : ''}: select only these`} className="hud-tile">
           <span className="flex items-center justify-center gap-1">
-            <HardwareIcon id={t.id} className="h-[18px] w-9 shrink-0" />
+            <HardwareIcon id={t.icon} className="h-[18px] w-9 shrink-0" />
             <Figure className="text-inherit">{t.count}</Figure>
           </span>
           <Meter share={t.share} tone={hullTone(t.share)} className="h-[7px] w-full" />

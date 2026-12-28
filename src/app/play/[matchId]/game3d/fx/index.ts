@@ -10,6 +10,7 @@ import { SUPPORT_POWERS } from '@/config/supportPowers';
 import type { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { STRIKE_WARNING_S, flightS } from '../shotPath';
 import type { WarheadId } from '@/config/units';
+import { armsOf } from '../arms';
 import type { CompleteFx, DeathFx, Frame, IncomeFx, Marker, Module3D, ModuleContext, ModuleFactory, OwnedUnit, ShotFx, UnitPose } from '../contract';
 import { AbilityFx } from './abilities';
 import { playAftermath } from './aftermath';
@@ -25,7 +26,7 @@ import { PUFF, PUFFS_URL, SPARK } from './particles';
 import { Field, playPower, type FieldStyle } from './powers';
 import { Prizes } from './prizes';
 import { between, rand, spread } from './random';
-import { lookOf } from './rounds';
+import { lookOf, type RoundLook } from './rounds';
 import { SeaLanes } from './sea';
 import { Hides } from './hides';
 import { Stage } from './stage';
@@ -190,6 +191,8 @@ class BattleFx implements Module3D {
   private onUnit = false;
   private surface: Surface = 'earth';
   private shooter: OwnedUnit | undefined;
+  /** How the shooter's own nation fires, where that differs. */
+  private ownShot: RoundLook | undefined;
 
   /** Where it strikes, into `to`: the target's body, or the near wall of a building. */
   private mark(frame: Frame, s: ShotFx): void {
@@ -226,7 +229,9 @@ class BattleFx implements Module3D {
   private shot(frame: Frame, s: ShotFx): void {
     const sight = frame.shotSight(s);
     if (sight === 0) return;
-    this.shooter = frame.sim.getEntity(s.shooterId);
+    const shooter = frame.sim.getEntity(s.shooterId);
+    this.shooter = shooter;
+    this.ownShot = shooter && armsOf(frame.sim.getUnitDef(shooter))?.shot;
     this.gun(s);
     this.mark(frame, s);
     this.fire(s.warhead, s.damage, (sight & 1) !== 0, (sight & 2) !== 0);
@@ -247,7 +252,7 @@ class BattleFx implements Module3D {
     if (this.walled && warhead === 'ap_rocket') launcherBore(dx, dy, dz, bore);
     else trueUp(bore, dx, dy, dz);
     const { x: ux, y: uy, z: uz } = bore;
-    const look = lookOf(warhead, damage, this.barrels);
+    const look = this.ownShot ?? lookOf(warhead, damage, this.barrels);
     if (seesGun) this.atmosphere.shot(ax, az, warhead !== 'small_arms');
     switch (look.kind) {
       case 'bullets': {
@@ -543,6 +548,7 @@ class BattleFx implements Module3D {
       this.bore.set(Math.cos(up), Math.sin(up), 0);
       this.surface = surface;
       this.barrels = barrels;
+      this.ownShot = undefined;
       this.from.set(x - length / 2, st.ground(x - length / 2, z + off) + 0.35, z + off);
       this.to.set(x + length / 2, st.ground(x + length / 2, z + off) + 0.15, z + off);
       this.fire(warhead, damage, true, true);

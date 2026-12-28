@@ -19,6 +19,7 @@
  * are no longer held up waiting for this client's submissions.
  */
 
+import { iconOf, ownCard, type OwnCard } from '@/app/arsenal';
 import { WARHEAD_MATCHUP, type DamageClass, type UnitDefinition, type WarheadId } from '@/config/units';
 import { strokeDashed } from './dashedRoute';
 import { COUNTER_HINT, attackEffect, hunters, weakText, type AttackEffect } from './matchup';
@@ -295,6 +296,10 @@ const REPEAT_REFUSAL_HOLD_TICKS = TICK_RATE_HZ * 45;
 export interface HudUnitButton {
   id: string;
   name: string;
+  /** Its silhouette, where that is not its id's (iconOf). */
+  icon?: string;
+  /** A nation's own weapon: the card says what it is for before its name. */
+  own?: OwnCard | null;
   description: string;
   /** Warhead matchup line ("Strong vs vehicles, weak vs infantry"); null when unarmed. */
   matchup: string | null;
@@ -464,10 +469,10 @@ export interface HudSnapshot {
   selection: {
     count: number;
     label: string;
-    /** Type id of the most numerous selected type (its silhouette), or null. */
+    /** Silhouette of the most numerous selected type (HardwareIcon), or null. */
     iconId: string | null;
     /** What is in it, the most numerous kind first (empty for a single building). `share`: hull left, in twentieths; `hurt`: how many are nearly gone. */
-    types: { id: string; name: string; count: number; share: number; hurt: number }[];
+    types: { id: string; name: string; icon: string; own: OwnCard | null; count: number; share: number; hurt: number }[];
     /** A selected unit this seat commands is armed (Attack-move applies). */
     canAttackMove: boolean;
     /** One own building selected: what Repair and Sell would do to it. */
@@ -5789,7 +5794,7 @@ export class GameController {
       if (!live.length) continue;
       const top = mostCommonType(live);
       const def = top.kind === 'unit' ? this.sim.getUnitDef(top) : this.sim.getStructureDef(top);
-      out.push({ n, count: live.length, iconId: top.typeId, name: def?.name ?? top.typeId, selected: live.length === this.selection.size && live.every((e) => this.selection.has(e.id)) });
+      out.push({ n, count: live.length, iconId: this.iconOf(top), name: def?.name ?? top.typeId, selected: live.length === this.selection.size && live.every((e) => this.selection.has(e.id)) });
     }
     return out;
   }
@@ -6335,11 +6340,17 @@ export class GameController {
     this.uiListener?.();
   }
 
+  private iconOf(e: Entity): string {
+    const def = this.sim.getUnitDef(e);
+    return def ? iconOf(def) : e.typeId;
+  }
+
   private selectionTypes(units: readonly Entity[]): HudSnapshot['selection']['types'] {
-    const by = new Map<string, { id: string; name: string; count: number; hp: number; maxHp: number; hurt: number }>();
+    const by = new Map<string, { id: string; name: string; icon: string; own: OwnCard | null; count: number; hp: number; maxHp: number; hurt: number }>();
     for (const e of units) {
       if (e.kind !== 'unit') continue;
-      const t = by.get(e.typeId) ?? { id: e.typeId, name: this.sim.getUnitDef(e)?.name ?? e.typeId, count: 0, hp: 0, maxHp: 0, hurt: 0 };
+      const def = this.sim.getUnitDef(e);
+      const t = by.get(e.typeId) ?? { id: e.typeId, name: def?.name ?? e.typeId, icon: this.iconOf(e), own: def ? ownCard(def) : null, count: 0, hp: 0, maxHp: 0, hurt: 0 };
       t.count++;
       t.hp += Math.max(0, e.hp);
       t.maxHp += e.maxHp;
@@ -6348,7 +6359,7 @@ export class GameController {
     }
     return [...by.values()]
       .sort((a, b) => b.count - a.count || (a.name < b.name ? -1 : 1))
-      .map(({ id, name, count, hp, maxHp, hurt }) => ({ id, name, count, hurt, share: Math.ceil((hp / Math.max(1, maxHp)) * 20) / 20 }));
+      .map(({ id, name, icon, own, count, hp, maxHp, hurt }) => ({ id, name, icon, own, count, hurt, share: Math.ceil((hp / Math.max(1, maxHp)) * 20) / 20 }));
   }
 
   /** Double-click / double-tap a unit: select every own unit of that type on screen. */
@@ -8051,6 +8062,8 @@ export class GameController {
         g.units.push({
           id: def.id,
           name: def.name,
+          icon: iconOf(def),
+          own: ownCard(def),
           description: def.description,
           matchup: def.weapon ? (WARHEAD_MATCHUP[def.weapon.warhead] ?? null) : null,
           warhead: def.weapon ? def.weapon.warhead : null,
@@ -8384,7 +8397,7 @@ export class GameController {
       selection: {
         count: sel.length,
         label,
-        iconId: sel.length ? mostCommonType(own.length ? own : sel).typeId : null,
+        iconId: sel.length ? this.iconOf(mostCommonType(own.length ? own : sel)) : null,
         types: this.selectionTypes(own.length ? own : sel),
         canAttackMove: this.armedSelection(),
         building: this.hudBuilding(),

@@ -15,6 +15,7 @@
  *   sky=match              weather and start hour from the seed, as in a match (default: a clear day from 9:00)
  *   events=1               supply drops, a satellite, convoys (MatchConfig.mapEvents)
  *   arms=1                 every nation's own weapons (MatchConfig.nativeArms)
+ *   cards=1                no battle: the build cards and unit cards of `country`; with arms=1 the longest words they may carry
  *   fog=0                  see the whole map
  *   view=globe|command|third|first
  *   follow=main_tank       unit type or entity id for third / first person (default: an armed own unit)
@@ -29,8 +30,8 @@
 import { THEATRES, getTheatre, isTheatreId } from '@/config/theatre';
 import type { TheatreId } from '@/shared/types';
 import { MODULE_NAMES, isQuality, isViewMode, type ModuleName, type Quality, type ViewMode } from '../play/[matchId]/game3d/contract';
-import { TICK_RATE_HZ, isAIDifficultyId, type CountryId } from '@/shared/types';
-import { PLAYABLE_COUNTRY_IDS, isPlayableCountryId } from '@/config/countries';
+import { TICK_RATE_HZ, isAIDifficultyId } from '@/shared/types';
+import { PLAYABLE_COUNTRY_IDS, isPlayableCountryId, type PlayableCountryId } from '@/config/countries';
 import { isMapId } from '@/config/maps/catalog';
 import { isSkirmishMode, type SkirmishMode } from '@/lib/skirmish';
 import type { AIDifficulty } from '@/engine';
@@ -52,11 +53,12 @@ export interface Dev3DParams {
   seed: number;
   difficulty: AIDifficulty;
   mode: SkirmishMode;
-  countryId: CountryId;
+  countryId: PlayableCountryId;
   matchSky: boolean;
   fog: boolean;
   events: boolean;
   arms: boolean;
+  cards: boolean;
   view: ViewMode;
   follow: string | null;
   yaw: number | null;
@@ -132,6 +134,7 @@ export function parseParams(search: string): Dev3DParams {
     fog: q.get('fog') !== '0',
     events: q.get('events') === '1',
     arms: q.get('arms') === '1',
+    cards: q.get('cards') === '1',
     view: pick('view', isViewMode, 'command', ['globe', 'command', 'third', 'first']),
     follow: q.get('follow'),
     yaw: num('yaw', null),

@@ -5,7 +5,7 @@
 import { BASE_UNITS } from '@/config/units';
 import { COUNTRIES } from '@/config/countries';
 import { RECIPES, type Recipe } from '../recipes';
-import { footfallOf, runningOf } from '../running';
+import { commonRunning, footfallOf } from '../running';
 import { GUARD_LUFS, guardDb } from '../guard';
 import { doppler, echoesOf, hear, stunOf, type Ear, type Heard } from '../space';
 
@@ -69,7 +69,7 @@ for (const [id, r] of Object.entries(RECIPES) as [string, Recipe][]) {
 }
 
 const units = [...Object.values(BASE_UNITS), ...Object.values(COUNTRIES).flatMap((c) => [...c.exclusiveUnits])];
-for (const u of units) check(runningOf(u.id, u) !== null || footfallOf(u.id, u) !== null, `${u.id}: moves without a sound`);
+for (const u of units) check(commonRunning(u) !== null || footfallOf(u) !== null, `${u.id}: moves without a sound`);
 
 if (failures.length) {
   console.error(`space check FAILED:\n  ${failures.join('\n  ')}`);

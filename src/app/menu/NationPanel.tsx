@@ -10,6 +10,7 @@ import { MAP_CLIMATE } from '@/config/maps/battlefields';
 import { getMapCatalogEntry } from '@/config/maps/catalog';
 import BattlefieldRadios from '@/app/earth/BattlefieldRadios';
 import Glyph from '@/app/components/icons/Glyph';
+import { iconOf } from '@/app/arsenal';
 import HardwareIcon from '@/app/components/icons/HardwareIcon';
 import NationEmblem from '@/app/components/NationEmblem';
 import NationRadios from '@/app/components/NationRadios';
@@ -77,7 +78,7 @@ export function NationPanel({ launch, to }: Launch) {
           </Strength>
         ))}
         {unit && (
-          <Strength mark={<HardwareIcon id={unit.id} className="h-[18px] w-9" />} title={unit.name}>
+          <Strength mark={<HardwareIcon id={iconOf(unit)} className="h-[18px] w-9" />} title={unit.name}>
             {unit.description}
           </Strength>
         )}

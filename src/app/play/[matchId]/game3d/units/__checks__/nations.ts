@@ -7,6 +7,8 @@
 import assert from 'node:assert/strict';
 import { PerspectiveCamera, Texture, Vector3 } from 'three';
 import { SUBTILES_PER_TILE as S, type Entity } from '@/engine';
+import { ARMS } from '@/app/arsenal';
+import type { Arms } from '@/app/arsenal/arms';
 import { BattleView } from '../../BattleView';
 import { create as createCamera } from '../../camera';
 import type { Frame, ModuleContext, ShotFx } from '../../contract';
@@ -69,7 +71,8 @@ const frame = {
 const battle = Object.create(BattleView.prototype, { world: { value: { modules } }, size: { value: { radius: 0, height: 0 } } }) as BattleView;
 
 /** The effects as the match has them, but for what they do with a shot once they know where it starts. */
-const fx = createFx(ctx) as unknown as { shot(frame: Frame, s: ShotFx): void; from: Vector3; mark(): void; fire(): void };
+const fx = createFx(ctx) as unknown as { shot(frame: Frame, s: ShotFx): void; from: Vector3; mark(): void; fire(): void; stage: { bodies: { launch(kind: string): unknown } } };
+const fire = fx.fire;
 fx.mark = fx.fire = () => {};
 
 const pose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, turretYaw: 0, barrelPitch: 0 };
@@ -102,6 +105,24 @@ for (const e of list) {
   assert.equal(units.anchors(e)!.boomLength, m.boom[0]);
   assert.ok(Math.abs(units.bodyOf(e).wide - m.hull![2] * m.scale) < 1e-6, `${army}: others keep clear of another machine's hull`);
   assert.equal(units.rig(e.id)!.model.motion, m.motion);
+}
+
+// Russia's tank fires a missile where the others fire a shell, in the table of looks (src/app/arsenal) and nowhere else.
+{
+  const table = ARMS as Record<string, Record<string, Arms>>;
+  table.heavy_tank = { russia: { shot: { kind: 'missile', size: 1, count: 1 } } };
+  (frame.sim as unknown as { getUnitDef(e: Entity): unknown }).getUnitDef = (e) => ({ id: e.typeId, native: { nation: e.ownerId, trait: '' } });
+  fx.fire = fire;
+  const flew: string[] = [];
+  const { bodies } = fx.stage;
+  const launch = bodies.launch.bind(bodies);
+  let who = '';
+  bodies.launch = (...args) => (flew.push(`${who} ${args[0]}`), launch(...args));
+  for (const e of list) {
+    who = e.ownerId;
+    fx.shot(frame, { shooterId: e.id, targetId: -1, fromX: e.x, fromY: e.y, toX: e.x + 5 * S, toY: e.y, fromUp: 0, toUp: 0, warhead: 'cannon', damage: 70, bornMs: 0 } as unknown as ShotFx);
+  }
+  assert.deepEqual(flew, ['russia missile'], 'only the tank with a shot of its own fires it');
 }
 
 // Whoever asks by type alone does not compile.

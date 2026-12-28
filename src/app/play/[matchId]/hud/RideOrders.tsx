@@ -93,8 +93,9 @@ export function AfterLoss({ fallen, pad, views, onDone }: { pad: boolean; fallen
                     <KeyCap k={pad ? PAD_CHOICES[i] : String(i + 1)} className={i === 0 ? 'text-[var(--cta)]' : ''} />
                   </span>
                 </span>
-                <HardwareIcon id={o.typeId} className="mx-auto my-1.5 h-12 w-24 max-w-full short:h-8" />
-                <HudLabel className="line-clamp-2 text-[21px] short:text-[18px] max-[480px]:text-[17px] max-[480px]:tracking-[0.02em]">{o.name}</HudLabel>
+                <HardwareIcon id={o.icon} className="mx-auto my-1.5 h-12 w-24 max-w-full short:h-8" />
+                <HudLabel className="line-clamp-2 text-[21px] short:text-[18px] max-[480px]:text-[17px] max-[480px]:tracking-[0.02em]">{o.own?.role ?? o.name}</HudLabel>
+                {o.own && <HudFact className="line-clamp-2 text-[var(--text)]">{o.name}</HudFact>}
                 <HudFact className="mb-1.5 mt-0.5">
                   {o.tiles} {o.tiles === 1 ? 'tile' : 'tiles'} away
                 </HudFact>

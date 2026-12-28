@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { HudSnapshot } from '../game/controller';
 import { DECK_TABS, deckCards, type DeckTab } from '../game/buildDeck';
 import type { Insets } from '../game/iso';
-import { CardDetail, DeckCards, DeckTabs, type DeckHandlers } from './BuildDeck';
+import { CardDetail, DeckCards, DeckTabs, deckColumns, type DeckHandlers } from './BuildDeck';
 import { HudButton, POPOVER } from './ui';
 
 export const SHEET_ID = 'build-sheet';
@@ -81,7 +81,7 @@ export default function BuildSheet({
         key={hud.deck.tab}
         role="tabpanel"
         aria-label={DECK_TABS.find((t) => t.id === hud.deck.tab)?.label}
-        className="grid min-h-0 flex-1 grid-cols-[repeat(auto-fill,minmax(104px,1fr))] content-start gap-1.5 overflow-y-auto overscroll-contain px-2 pb-2 [scrollbar-width:thin]"
+        className={`grid min-h-0 flex-1 ${deckColumns(hud, true)} content-start gap-1.5 overflow-y-auto overscroll-contain px-2 pb-2 [scrollbar-width:thin]`}
       >
         <DeckCards hud={hud} nextId={nextId} onDetail={setDetail} {...handlers} />
       </div>

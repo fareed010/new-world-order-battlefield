@@ -1,5 +1,6 @@
 /** Which unit to ride: the best one near a place, the one in trouble, and the choice after a loss. Pure TypeScript. */
 
+import { iconOf, ownCard, type OwnCard } from '@/app/arsenal';
 import { SUBTILES_PER_TILE, type Entity, type Simulation } from '@/engine';
 import { arcs } from '@/config/driving';
 import type { EntityId } from '@/shared/types';
@@ -18,6 +19,8 @@ export interface RideOption {
   id: EntityId;
   typeId: string;
   name: string;
+  icon: string;
+  own: OwnCard | null;
   why: string;
   /** Hull left, 0..1, and tiles away. */
   hull: number;
@@ -115,7 +118,8 @@ export function afterLoss(sim: Simulation, units: readonly Entity[], x: number, 
     if (!e) return;
     const alike = (o: Entity) => o.typeId === e.typeId && Math.abs(o.hp / o.maxHp - e.hp / e.maxHp) < APART.hull && Math.abs(distance(o, x, y) - distance(e, x, y)) < APART.tiles;
     left = left.filter((o) => o !== e && !alike(o));
-    out.push({ id: e.id, typeId: e.typeId, name: sim.getUnitDef(e)?.name ?? e.typeId, why, hull: e.hp / e.maxHp, tiles: Math.round(distance(e, x, y)) });
+    const def = sim.getUnitDef(e);
+    out.push({ id: e.id, typeId: e.typeId, name: def?.name ?? e.typeId, icon: def ? iconOf(def) : e.typeId, own: def ? ownCard(def) : null, why, hull: e.hp / e.maxHp, tiles: Math.round(distance(e, x, y)) });
   };
   take(fresh(sim, left, x, y), 'Fresh');
   const near = bestRide(sim, left, x, y);

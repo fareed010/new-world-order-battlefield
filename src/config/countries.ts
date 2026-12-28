@@ -16,7 +16,7 @@ import {
   BASE_STRUCTURES,
   type StructureDefinition,
 } from './structures';
-import { ARSENALS, type NationalArms } from './arsenal';
+import { ARSENALS, type NationalArms, type NationalUnit } from './arsenal';
 import { ARMY_MODIFIERS, BIG_FIGHTS } from './bigFights';
 import { arcs } from './driving';
 import { SUPPORT_POWERS, type SupportPowerDefinition, type SupportPowerId } from './supportPowers';
@@ -1034,6 +1034,8 @@ export interface ResolvedUnit extends UnitDefinition {
   replaces: UnitTypeId | null;
   /** Labels of passives that changed this unit (for tooltips). */
   appliedModifiers: readonly string[];
+  /** Set where the nation has a weapon of its own in this slot (ARSENALS, `nativeArms`): its looks and sounds are in src/app/arsenal. */
+  native?: { nation: PlayableCountryId; trait: string };
 }
 
 export type ResolvedStructure = StructureDefinition;
@@ -1131,6 +1133,14 @@ function applyOverride(unit: ResolvedUnit, o: UnitOverride): ResolvedUnit {
     nextWeapon = { ...unit.weapon, ...weapon };
   }
   return { ...unit, ...rest, weapon: nextWeapon };
+}
+
+/** A unit with the nation's row of ARSENALS. How the name reads in the plural is the pages' business (pluralUnit). */
+function applyArms(unit: ResolvedUnit, arms: NationalUnit, nation: PlayableCountryId): ResolvedUnit {
+  const own: Partial<NationalUnit> = { ...arms };
+  delete own.trait;
+  delete own.plural;
+  return { ...applyOverride(unit, own), native: { nation, trait: arms.trait } };
 }
 
 function deepFreeze<T>(obj: T): T {
@@ -1273,7 +1283,7 @@ export function buildTechTree(countryId: PlayableCountryId, partnerId: PartnerId
   // 3. the nation's own weapons, then overrides
   for (const id of Object.keys(arms?.units ?? {}).sort()) {
     const u = units.get(id);
-    if (u) units.set(id, applyOverride(u, arms!.units[id]));
+    if (u) units.set(id, applyArms(u, arms!.units[id], countryId));
     else if (!c.exclusiveUnits.some((ex) => ex.id === id)) throw new Error(`${c.id}: arsenal names unknown or replaced unit ${id}`);
   }
   for (const id of Object.keys(c.unitOverrides).sort()) {
@@ -1287,7 +1297,7 @@ export function buildTechTree(countryId: PlayableCountryId, partnerId: PartnerId
     if (units.has(ex.id)) throw new Error(`${c.id}: exclusive unit id ${ex.id} collides with an existing unit`);
     const own: ResolvedUnit = { ...ex, exclusive: true, replaces: replaces ?? null, appliedModifiers: [] };
     const row = arms?.units[ex.id];
-    units.set(ex.id, row ? applyOverride(own, row) : own);
+    units.set(ex.id, row ? applyArms(own, row, countryId) : own);
   }
 
   // 5. passives

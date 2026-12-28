@@ -5,8 +5,8 @@ import type { UnitDefinition, WeaponDefinition } from '@/config/units';
 
 type Gun = Pick<WeaponDefinition, 'warhead' | 'rangeTiles' | 'cooldownTicks' | 'splashTiles'>;
 
-/** The report of a unit's weapon. */
-export function unitReport(category: UnitDefinition['category'], w: Gun): SfxId {
+/** The report every nation's weapon of this kind has: the game asks reportOf in src/app/arsenal. */
+export function commonReport(category: UnitDefinition['category'], w: Gun): SfxId {
   switch (w.warhead) {
     case 'small_arms':
       return category === 'aircraft' ? 'weapon_heli_gun' : category === 'infantry' ? 'weapon_rifle' : 'weapon_vehicle_mg';
