@@ -17,6 +17,7 @@ const list = (words: readonly string[]) => words.join(', ').replace(/, ([^,]*)$/
 
 /** What it is good and bad against. `own`: a nation's own weapon is read from its percentages, all others keep their warhead's line. */
 export function matchupWords(w: WeaponDefinition, own: boolean): string {
+  if (!w.targets.includes('ground')) return 'Only for aircraft';
   if (!own) return WARHEAD_MATCHUP[w.warhead];
   const those = (is: (pct: number) => boolean) => {
     const hit = (cls: DamageClass) => is(vsPct(w, cls));

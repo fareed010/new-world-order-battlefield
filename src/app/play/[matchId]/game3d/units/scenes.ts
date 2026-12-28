@@ -15,6 +15,7 @@
 import { Color, Group, MathUtils, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, RepeatWrapping, Vector3, type Texture } from 'three';
 import { SUBTILES_PER_TILE, type Entity } from '@/engine';
 import { COUNTRIES, COUNTRY_IDS } from '@/config/countries';
+import { AIR_GUARD } from '@/config/arsenal';
 import { BASE_UNITS, type UnitDefinition } from '@/config/units';
 import { THEATRE_UNITS } from '@/config/theatre/forces';
 import type { DeathFx, Frame, ModuleContext, UnitPose, UnitVisuals, ViewState } from '../contract';
@@ -42,7 +43,7 @@ interface Extra {
   hp?: number;
 }
 
-const defs = new Map<string, UnitDefinition>([...Object.values(BASE_UNITS), ...Object.values(THEATRE_UNITS), ...Object.values(COUNTRIES).flatMap((c) => c.exclusiveUnits)].map((u) => [u.id, u]));
+const defs = new Map<string, UnitDefinition>([...Object.values(BASE_UNITS), AIR_GUARD, ...Object.values(THEATRE_UNITS), ...Object.values(COUNTRIES).flatMap((c) => c.exclusiveUnits)].map((u) => [u.id, u]));
 const categories = new Map<string, string>([...defs.values()].map((u) => [u.id, u.category]));
 const homes = new Map(COUNTRY_IDS.flatMap((id, i) => COUNTRIES[id].exclusiveUnits.map((u): [string, number] => [u.id, i])));
 

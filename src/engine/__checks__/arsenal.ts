@@ -1,6 +1,6 @@
 /**
  * Native weapons (MatchConfig.nativeArms, src/config/arsenal):
- * - a nation without a row has the same tree with the setting as without, whatever its partner and the other settings;
+ * - a nation without a row has the same tree with the setting as without, whatever its partner and the other settings, and the common air defence vehicle;
  * - a row comes before the national bonuses, reaches the nation's exclusive unit, and names only what the nation has;
  * - every real row keeps the rules of section 3 of docs/loops/263-native-weapons-and-fpv.md, on the final numbers (`faults`),
  *   and every computer level orders one unit of every role (`refused`). Both are tried on rows that are wrong.
@@ -8,7 +8,7 @@
  */
 import assert from 'node:assert/strict';
 import { aiProfiles, type AIDifficulty } from '@/config/ai';
-import { ARSENALS, hasOwnArms, type NationalArms } from '@/config/arsenal';
+import { AIR_GUARD, ARSENALS, hasOwnArms, type NationalArms } from '@/config/arsenal';
 import { COUNTRIES, COUNTRY_IDS, LONG_GUNS, NEW_MATCH_RULES, OLD_MATCH_RULES, applyPct, buildTechTree, describePassive, getCountryTechTree, isPartnerId, type CountryTechTree, type PlayableCountryId, type ResolvedUnit } from '@/config/countries';
 import { ARMY_MODIFIERS } from '@/config/bigFights';
 import { arcs } from '@/config/driving';
@@ -27,7 +27,9 @@ for (const id of COUNTRY_IDS) {
   for (const partner of partners) for (const rules of settings) {
     const [common, native] = [false, true].map((nativeArms) => getCountryTechTree(id, partner, { ...rules, nativeArms }));
     assert.notEqual(native, common, `${id}: both settings share one cached tree`);
-    assert.equal(JSON.stringify(native), JSON.stringify(common), `${id} with ${partner}: another tree without a row of its own`);
+    const { [AIR_GUARD.id]: guard, ...others } = native.units;
+    assert.ok(guard && !guard.native, `${id}: no common air defence vehicle`);
+    assert.equal(JSON.stringify({ ...native, units: others, unitIds: Object.keys(others) }), JSON.stringify(common), `${id} with ${partner}: another tree without a row of its own`);
     same++;
   }
 }
@@ -129,9 +131,9 @@ function faults(rows: Rows): string[] {
       }
       if (arcs(w) ? u.sightTiles < farthestReach(w) && !/\bspotter\b/i.test(u.description) : u.sightTiles < farthestReach(w)) say(arcs(w) ? `shoots ${farthestReach(w)} tiles and sees ${u.sightTiles}: its description has to say that it needs a spotter` : `shoots ${farthestReach(w)} tiles straight and sees only ${u.sightTiles}: raise sightTiles`);
       // Britain's marksman always has: no soldier does who did not.
-      const before = buildTechTree(nation, null, { ...rules, nativeArms: false }, undefined).units[u.id].weapon!;
+      const before = buildTechTree(nation, null, { ...rules, nativeArms: false }, undefined).units[u.id]?.weapon;
       const turret = reachToBuildings(t.structures.gun_turret.weapon!);
-      if (u.category === 'infantry' && reachToBuildings(w) > Math.max(turret, reachToBuildings(before))) say(`a soldier who hits buildings from ${reachToBuildings(w)} tiles outranges a Gun Turret (${turret}): give it rangeVs.structure`);
+      if (u.category === 'infantry' && reachToBuildings(w) > Math.max(turret, before ? reachToBuildings(before) : 0)) say(`a soldier who hits buildings from ${reachToBuildings(w)} tiles outranges a Gun Turret (${turret}): give it rangeVs.structure`);
       if (w.rangeVs?.air !== undefined && !w.targets.includes('air')) say('has a range at aircraft and cannot hit them: add air to targets');
       let text = `${u.native.trait}. ${u.description}`;
       const rivals = all.filter((x) => x.nation !== nation && slotOf(x.u) === slotOf(u));
@@ -189,6 +191,8 @@ function ordersNot(level: AIDifficulty, nation: PlayableCountryId, own: CountryT
     priv.st.tick += profile.thinkIntervalTicks;
     // Its fleet wants an escort beside the first large ship.
     if (think === 200) priv.spawnUnitNear(me, own.units.destroyer, sim.state.entities.find((e) => e.typeId === 'naval_yard')!);
+    // An air defence vehicle has to have a reason: see airGuard.ts.
+    if (think === 300) Object.assign(ai, { airSeen: true });
     for (const c of ai.update()) if (c.type === 'BUILD_UNIT') ordered.add(c.unitTypeId);
   }
   return own.unitIds.filter((id) => own.units[id].weapon && !ordered.has(id));
@@ -215,7 +219,7 @@ const change = (id: string, to: Partial<NationalArms['units'][string]>): Nationa
   return { units: { ...russia.units, [id]: { ...u, ...to, ...(to.weapon && { weapon: { ...u.weapon, ...to.weapon } }) } } };
 };
 const rival = (id: string, to: Partial<NationalArms['units'][string]>): Rows => {
-  const units = Object.fromEntries(getCountryTechTree('iran', null, rules).unitIds.filter((u) => u in BASE_UNITS || u === 'zagros_battery').filter((u) => getCountryTechTree('iran', null, rules).units[u].weapon).map((u) => [u, { trait: 'Made up', description: 'Needs a spotter.' }]));
+  const units = Object.fromEntries(getCountryTechTree('iran', null, rules).unitIds.filter((u) => u in BASE_UNITS || u === 'zagros_battery' || u === AIR_GUARD.id).filter((u) => getCountryTechTree('iran', null, rules).units[u].weapon).map((u) => [u, { trait: 'Made up', description: 'Needs a spotter.' }]));
   return { russia, iran: { units: { ...units, [id]: { ...units[id], ...to } } } };
 };
 const WRONG: readonly [what: string, rows: Rows, fault: RegExp][] = [

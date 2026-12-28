@@ -501,3 +501,8 @@ export const AI_PARTNER_HOME_GUARD = 4;
 export const AI_PARTNER_JOIN_INTERVAL_TICKS = TICK_RATE_HZ * 20;
 /** ...and only with at least this many spare units. */
 export const AI_PARTNER_JOIN_MIN_UNITS = 3;
+
+/** With `nativeArms`, once an enemy aircraft has been in sight: one air defence vehicle for so many other armed units, or part of so many. */
+export const AI_UNITS_PER_AIR_GUARD = 10;
+/** One that has nothing to fire at stays this near to a unit of its wave. */
+export const AI_ESCORT_TILES = 4;

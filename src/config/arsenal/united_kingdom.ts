@@ -74,6 +74,17 @@ export const united_kingdom: NationalArms = {
       speed: 26,
       weapon: { damage: 68, cooldownTicks: 54, rangeTiles: 10 },
     },
+    air_guard: {
+      name: 'Stormer HVM',
+      trait: 'Longest reach',
+      description: 'Fast darts that hit aircraft hard from far away, then a pause. It cannot fire at anything on the ground.',
+      cost: 660,
+      buildTimeTicks: 190,
+      hp: 340,
+      speed: 32,
+      sightTiles: 9,
+      weapon: { damage: 74, cooldownTicks: 48, rangeTiles: 9 },
+    },
     attack_helicopter: {
       name: 'Wildcat with Martlet',
       plural: 'Wildcats with Martlet',

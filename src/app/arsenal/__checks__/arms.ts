@@ -48,6 +48,7 @@ const SHARED: Readonly<Record<string, string>> = {
   artillery: 'truck+tyres, weapon_artillery, shell, salvo 3',
   volna_battery: 'truck+tyres, weapon_artillery, shell, salvo 3',
   zagros_battery: 'truck+tyres, weapon_artillery, shell, salvo 3',
+  air_guard: 'truck+tyres, weapon_rocket, missile',
   harvester: 'diesel+tracks',
   mcv: 'truck+tyres',
   attack_helicopter: 'rotor, weapon_rocket, missile',
@@ -104,7 +105,7 @@ function faults(nation: PlayableCountryId, arms: NationalArms): string[] {
 const strays = (table: typeof ARMS, arsenals: Readonly<Partial<Record<string, NationalArms>>>): string[] =>
   Object.entries(table).flatMap(([nation, rows]) =>
     Object.keys(rows).flatMap((id) => {
-      if (!(id in common(nation as PlayableCountryId))) return [`src/app/arsenal: ${nation} has no ${id}`];
+      if (!(id in getCountryTechTree(nation as PlayableCountryId, null, NATIVE).units)) return [`src/app/arsenal: ${nation} has no ${id}`];
       return arsenals[nation]?.units[id] ? [] : [`src/app/arsenal: ${nation} has no ${id} of its own in src/config/arsenal, so its row is never used`];
     }),
   );

@@ -12,6 +12,7 @@ import type { NationalArms } from './types';
 import { united_kingdom } from './united_kingdom';
 import { usa } from './usa';
 
+export { AIR_GUARD } from './airGuard';
 export type { NationalArms, NationalUnit } from './types';
 
 export const ARSENALS: Readonly<Partial<Record<PlayableCountryId, NationalArms>>> = { usa, china, united_kingdom, russia, iran };

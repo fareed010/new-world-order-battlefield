@@ -213,7 +213,9 @@ export function fight(seed: number, size: number, bigFights: boolean, focus = fa
 }
 
 const SLOT_IDS = ['rifleman', 'rocket_trooper', 'recon_buggy', 'light_tank', 'heavy_tank', 'artillery', 'attack_helicopter', 'gunboat', 'destroyer'] as const;
-type SlotName = (typeof SLOT_IDS)[number];
+/** One slot against another: these as well. */
+const VERSUS_IDS = [...SLOT_IDS, 'air_guard'] as const;
+type SlotName = (typeof VERSUS_IDS)[number];
 
 const slotUnit = (nation: PlayableCountryId, slot: SlotName, nativeArms: boolean) => {
   const { units } = getCountryTechTree(nation, null, { ...NEW_MATCH_RULES, nativeArms });
@@ -588,7 +590,7 @@ async function slots(fights: number): Promise<void> {
 /** A row a nation: how many percent of its fights one slot wins against another slot of each other nation. */
 async function pairs(fights: number): Promise<void> {
   const [slot, against] = [flag('slot', ''), flag('against', '')] as SlotName[];
-  if (!SLOT_IDS.includes(slot) || !SLOT_IDS.includes(against)) throw new Error(`--slot and --against: each one of ${SLOT_IDS.join(', ')}`);
+  if (!VERSUS_IDS.includes(slot) || !VERSUS_IDS.includes(against)) throw new Error(`--slot and --against: each one of ${VERSUS_IDS.join(', ')}`);
   const jobs: Job[] = [];
   for (const a of PLAYABLE_COUNTRY_IDS) for (const b of PLAYABLE_COUNTRY_IDS) if (a !== b) for (let seed = 2; seed < fights + 2; seed++) jobs.push({ kind: 'slot', seed, slot, against, nations: [a, b] });
   const done = (await all(jobs)) as (Extract<Job, { kind: 'slot' }> & { result: number })[];

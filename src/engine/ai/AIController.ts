@@ -8,6 +8,7 @@
  *  - deploy the MCV, then follow a build order (with extra power plants on demand);
  *  - keep production structures busy (harvesters first, then weighted-random combat units);
  *  - repair damaged structures; rally new units to a staging point;
+ *  - with `nativeArms`, once an enemy aircraft was in sight, a few air defence vehicles among them;
  *  - defend when enemies enter the base, otherwise attack in growing waves;
  *  - early on, raid each hostile nation in turn with a few quick units (MatchConfig.raids);
  *  - where the sea matters, build a fleet and land troops (MatchConfig.navies, Navy.ts);
@@ -30,6 +31,7 @@ import {
   AI_ALLY_SURPLUS_CREDITS,
   AI_BASE_RADIUS_TILES,
   AI_DEFENCE_OFFSET_TILES,
+  AI_ESCORT_TILES,
   AI_FORM_UP_ABREAST,
   AI_FINISH_INTERVAL_TICKS,
   AI_FINISH_TIMES,
@@ -56,14 +58,16 @@ import {
   AI_RAID_TICKS,
   AI_REPROPOSE_GAP_TICKS,
   AI_RETARGET_INTERVAL_THINKS,
+  AI_UNITS_PER_AIR_GUARD,
   type AIDifficulty,
   type DifficultyProfile,
 } from '@/config/ai';
+import { AIR_GUARD } from '@/config/arsenal';
 import { LONG_GUNS } from '@/config/countries';
 import { arcs } from '@/config/driving';
 import { plainReach, reachTo, reachToBuildings } from '@/config/reach';
 import { AIRLIFT } from '@/config/supportPowers';
-import type { WeaponDefinition } from '@/config/units';
+import type { UnitDefinition, WeaponDefinition } from '@/config/units';
 import { airliftRefusal, airliftUnit, landingSpot, onOwnLand } from '../airlift';
 import { MCV_UNIT_ID, MAX_UNITS_PER_COMMAND, NEUTRAL_OWNER_ID, PROPOSAL_TTL } from '../constants';
 import type { LocalCommand } from '../LockstepLoop';
@@ -71,7 +75,7 @@ import { Navy } from './Navy';
 import { HASH_SEED, finalizeHash, hashInt, isqrt } from '../math';
 import { Mulberry32 } from '../prng';
 import type { MapEvent } from '../mapEvents';
-import type { Simulation } from '../Simulation';
+import type { BuildableUnitInfo, Simulation } from '../Simulation';
 import { SUBTILES_PER_TILE as S, Terrain, entityCenter, isTerrainBuildable, isTerrainPassable, type Entity, type PlayerState } from '../types';
 
 export { AI_DIFFICULTIES, type AIDifficulty } from '@/config/ai';
@@ -184,6 +188,8 @@ export class AIController {
    * powers aim only at these: a tile explored once while empty hid nothing built there later.
    */
   private readonly seenStructures = new Set<number>();
+  /** An enemy aircraft has been in sight (MatchConfig.nativeArms): from then on air defence vehicles come along. */
+  private airSeen = false;
   /** Structures whose crew the below-reserve vital rule started (SIM_VERSION 59): kept on up to 70% hp. */
   private readonly vitalCrews = new Set<number>();
   /** Structure the build-order reserve currently saves for, and the tick saving began (SIM_VERSION 36). */
@@ -280,6 +286,7 @@ export class AIController {
       h = hashInt(hashInt(h, 0x5353), seen.length);
       for (const id of seen) h = hashInt(h, id);
     }
+    if (this.airSeen) h = hashInt(h, 0x4149);
     return finalizeHash(h);
   }
 
@@ -895,6 +902,9 @@ export class AIController {
     const heavyOk = this.sim.tick >= this.profile.heavyArmorFromTick;
     // A collapsed economy spends only on the harvester (SIM_VERSION 59): sale money went to infantry.
     const broke = this.collapsed(me, own);
+    // Its price is kept from everything else: a tank costs less, and would always be bought first.
+    let guard = broke ? null : this.airGuardWanted(own, buildable);
+    if (guard) spendable -= guard.cost;
     let wantMcv =
       rebuildYard &&
       !own.some((e) => (e.kind === 'unit' && e.typeId === MCV_UNIT_ID) || (e.kind === 'structure' && e.productionQueue.includes(MCV_UNIT_ID)));
@@ -952,6 +962,12 @@ export class AIController {
         }
       }
       if (broke) continue;
+      if (guard && guard.producedBy === sdef.productionQueue) {
+        if (spendable < 0) continue;
+        out.push({ type: 'BUILD_UNIT', producerId: prod.id, unitTypeId: guard.id });
+        guard = null;
+        continue;
+      }
       if (!surplus && !push && this.profile.capArmyAtWave && this.homeArmy(own).length >= this.waveSize) continue;
       // A surplus lifts the cap only to partnerMaxArmy (SIM_VERSION 49; playtest 8: a Recruit partner
       // fielded 72+ units and won matches on its own).
@@ -960,7 +976,7 @@ export class AIController {
       // Easy keeps to units a newcomer's turret and starting army can answer (SIM_VERSION 42).
       const combat = options.filter(
         (b) =>
-          b.def.weapon && spendable >= b.def.cost && (withinLimit(b.def.weapon) || (siegeLeft > 0 && isSiege(b.def.weapon))) && (heavyOk || b.def.armorClass !== 'heavy'),
+          b.def.weapon && b.def.id !== AIR_GUARD.id && spendable >= b.def.cost && (withinLimit(b.def.weapon) || (siegeLeft > 0 && isSiege(b.def.weapon))) && (heavyOk || b.def.armorClass !== 'heavy'),
       );
       if (!combat.length) continue;
       if (buyBest) {
@@ -1189,7 +1205,7 @@ export class AIController {
     const site = { x: event.x, y: event.y };
     const far = (u: Entity, t: TilePos) => (u.x - t.x * S) ** 2 + (u.y - t.y * S) ** 2;
     if (event.id !== this.squadEvent) {
-      const free = army.filter((u) => !this.attackers.has(u.id) && u.layer !== 'air' && !u.drive && (u.order === 'idle' || u.order === 'move'));
+      const free = army.filter((u) => !this.attackers.has(u.id) && u.layer !== 'air' && !u.drive && !this.airOnly(u) && (u.order === 'idle' || u.order === 'move'));
       // The home keeps at least as many as leave.
       if (tick >= event.endTick - 600 || free.length < size * 2) return army;
       free.sort((a, b) => far(a, site) - far(b, site) || a.id - b.id);
@@ -1268,7 +1284,7 @@ export class AIController {
     const speed = (u: Entity) => Math.max(1, sim.getUnitDef(u)?.speed ?? 0);
     const due = AI_RAID_DUE_TICK + (sent + late) * AI_RAID_INTERVAL_TICKS;
     const party = army
-      .filter((u) => !this.attackers.has(u.id) && !this.squad.has(u.id) && !this.raiders.has(u.id) && u.layer !== 'air' && !u.drive && (u.order === 'idle' || u.order === 'move'))
+      .filter((u) => !this.attackers.has(u.id) && !this.squad.has(u.id) && !this.raiders.has(u.id) && u.layer !== 'air' && !u.drive && !this.airOnly(u) && (u.order === 'idle' || u.order === 'move'))
       .sort((a, b) => speed(b) - speed(a) || a.id - b.id)
       .slice(0, opening ? this.profile.raidUnits : this.raidersToGo)
       .filter((u) => sim.tick + this.travelTicks(me, target, u) >= due);
@@ -1481,6 +1497,17 @@ export class AIController {
     if (this.thinks % RETARGET_INTERVAL_THINKS === 0) {
       const idle = army.filter((u) => this.attackers.has(u.id) && !launched.has(u.id) && (u.order === 'idle' || this.isStuckAttacking(u)));
       this.attackNearestEach(idle, enemies, out, true, true);
+      this.escort(army, idle.filter((u) => this.airOnly(u)), out);
+    }
+  }
+
+  /** What only fires at aircraft finds nothing to attack where a wave has arrived: it stays beside the nearest of those who do. */
+  private escort(army: Entity[], guards: Entity[], out: LocalCommand[]): void {
+    const far = (a: Entity, b: Entity) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+    const fighters = guards.length ? army.filter((u) => this.attackers.has(u.id) && u.layer !== 'air' && !this.airOnly(u)) : [];
+    for (const g of guards) {
+      const lead = fighters.reduce<Entity | null>((best, u) => (!best || far(g, u) < far(g, best) || (far(g, u) === far(g, best) && u.id < best.id) ? u : best), null);
+      if (lead && far(g, lead) > (AI_ESCORT_TILES * S) ** 2) out.push({ type: 'MOVE', unitIds: [g.id], target: this.centerOf(lead), attackMove: true });
     }
   }
 
@@ -1784,6 +1811,7 @@ export class AIController {
   /**
    * Polish loop 67: remember enemy structures with a footprint tile in full vision (2) now; forget the
    * dead and those no longer enemies. Explored-once tiles (1) say nothing about what was built later.
+   * With `nativeArms` also whether an enemy aircraft was ever in sight.
    */
   private noteSeenStructures(me: PlayerState): void {
     const sim = this.sim;
@@ -1794,6 +1822,7 @@ export class AIController {
       if (!e || !this.isEnemy(me, e)) this.seenStructures.delete(id);
     }
     for (const e of sim.state.entities) {
+      if (e.kind === 'unit' && e.layer === 'air' && !this.airSeen && sim.config.nativeArms === true) this.airSeen = this.isEnemy(me, e) && sim.canSee(me.id, e);
       if (e.kind !== 'structure' || this.seenStructures.has(e.id) || !this.isEnemy(me, e)) continue;
       const tx = Math.floor(e.x / S);
       const ty = Math.floor(e.y / S);
@@ -1801,6 +1830,21 @@ export class AIController {
       for (let y = ty; y < ty + e.tileH && !seen; y++) for (let x = tx; x < tx + e.tileW && !seen; x++) seen = vis[y * W + x] === 2;
       if (seen) this.seenStructures.add(e.id);
     }
+  }
+
+  /** The air defence vehicle to order now: one for every ten other armed units or part of ten, those being built counted, once something has flown in sight. */
+  private airGuardWanted(own: Entity[], buildable: readonly BuildableUnitInfo[]): UnitDefinition | null {
+    const guard = this.airSeen ? buildable.find((b) => b.available && b.def.id === AIR_GUARD.id)?.def : undefined;
+    if (!guard) return null;
+    let guards = 0;
+    for (const e of own) for (const id of e.kind === 'unit' ? [e.typeId] : e.productionQueue) if (id === guard.id) guards++;
+    const others = this.armyOf(own).filter((e) => e.typeId !== guard.id).length;
+    return guards * AI_UNITS_PER_AIR_GUARD < others ? guard : null;
+  }
+
+  /** It can do nothing about anything on the ground: it goes with others, never alone. */
+  private airOnly(u: Entity): boolean {
+    return this.sim.getUnitDef(u)?.weapon?.targets.includes('ground') === false;
   }
 
   private usePowers(me: PlayerState, own: Entity[], anchor: TilePos, out: LocalCommand[]): void {

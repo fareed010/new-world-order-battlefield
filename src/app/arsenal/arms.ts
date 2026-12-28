@@ -34,6 +34,7 @@ export const SLOTS = {
   foot: ['rifleman', 'rocket_trooper', 'jade_guard', 'highland_ranger'],
   tracks: ['light_tank', 'heavy_tank'],
   wheels: ['recon_buggy', 'artillery', 'volna_battery', 'zagros_battery'],
+  guards: ['air_guard'],
   air: ['attack_helicopter', 'talon_vtol'],
   sea: ['gunboat', 'destroyer'],
 } as const;

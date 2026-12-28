@@ -9,7 +9,7 @@ export type NationalUnit = UnitOverride & {
 };
 
 export interface NationalArms {
-  /** By the shared id, or by the id of the nation's exclusive unit. National bonuses come on top. Empty = not built yet: the common arms. */
+  /** By the shared id, or by the id of the nation's exclusive unit. National bonuses come on top, but not of `air_guard` (./airGuard). Empty = not built yet: the common arms. */
   units: Readonly<Record<UnitTypeId, NationalUnit>>;
   startingUnits?: readonly StartingUnit[];
   structures?: Readonly<Record<StructureTypeId, { name: string; description: string }>>;

@@ -63,6 +63,11 @@ export const usa: NationalArms = {
       speed: 30,
       weapon: { damage: 130, cooldownTicks: 104 },
     },
+    air_guard: {
+      name: 'Sgt Stout',
+      trait: 'Rapid missiles',
+      description: 'Small missiles for aircraft, one after the other. It cannot fire at anything on the ground.',
+    },
     attack_helicopter: {
       name: 'AH-64E Apache',
       trait: 'Heavy missiles',

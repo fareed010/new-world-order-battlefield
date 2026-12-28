@@ -1,7 +1,7 @@
 /** A made-up row of ARSENALS with the longest words a card may carry, for /dev3d?cards=1 and the checks. Never in the game. */
 
 import { SLOTS, type SlotId } from '@/app/arsenal/arms';
-import type { NationalArms } from '@/config/arsenal';
+import { AIR_GUARD, type NationalArms } from '@/config/arsenal';
 import { playedTree, type PlayableCountryId } from '@/config/countries';
 
 /** What a card has room for: src/app/arsenal/__checks__/arms.ts holds every real row to it. */
@@ -18,6 +18,7 @@ const NAMES: Readonly<Record<SlotId, string>> = {
   artillery: 'PHL-16 Rocket Artillery',
   volna_battery: 'Tornado-S Rocket Battery',
   zagros_battery: 'Fajr-5 Rocket Launcher',
+  air_guard: 'Pantsir-S1 Air Defence',
   attack_helicopter: 'Z-10 Attack Helicopter',
   talon_vtol: 'F-35B Lightning',
   gunboat: 'River-class Patrol Ship',
@@ -26,5 +27,5 @@ const NAMES: Readonly<Record<SlotId, string>> = {
 
 export function madeUpArms(nation: PlayableCountryId): NationalArms {
   const { units } = playedTree(nation);
-  return { units: Object.fromEntries(Object.values(SLOTS).flat().filter((id) => id in units).map((id) => [id, { name: NAMES[id], trait: 'Stops two rockets' }])) };
+  return { units: Object.fromEntries(Object.values(SLOTS).flat().filter((id) => id in units || id === AIR_GUARD.id).map((id) => [id, { name: NAMES[id], trait: 'Stops two rockets' }])) };
 }

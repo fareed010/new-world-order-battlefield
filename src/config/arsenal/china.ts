@@ -67,6 +67,18 @@ export const china: NationalArms = {
       speed: 17,
       weapon: { damage: 88, cooldownTicks: 98, rangeTiles: 12, splashTiles: 2 },
     },
+    air_guard: {
+      name: 'PGZ-09',
+      trait: 'Also hits ground',
+      description: 'Two quick guns for aircraft that come close, and for soldiers. Its shells do little to armour.',
+      cost: 680,
+      buildTimeTicks: 195,
+      hp: 400,
+      armor: 20,
+      speed: 26,
+      sightTiles: 6,
+      weapon: { warhead: 'small_arms', damage: 14, cooldownTicks: 6, rangeTiles: 6, targets: ['ground', 'air'], vs: { air: 175 } },
+    },
     attack_helicopter: {
       name: 'Z-10 Attack Helicopter',
       trait: 'Narrow and fast',

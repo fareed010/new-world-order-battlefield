@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { Ray, Vector3, type BufferGeometry } from 'three';
 import { COUNTRIES, type CountrySpec } from '@/config/countries';
+import { AIR_GUARD } from '@/config/arsenal';
 import { BASE_UNITS, type UnitDefinition } from '@/config/units';
 import { THEATRE_UNITS } from '@/config/theatre/forces';
 import type { UnitPose } from '../../contract';
@@ -152,7 +153,7 @@ function checkShape(shape: string, m: UnitModel): void {
   }
 }
 
-const types = new Map<string, UnitDefinition>([...Object.entries(BASE_UNITS), ...Object.entries(THEATRE_UNITS)]);
+const types = new Map<string, UnitDefinition>([...Object.entries(BASE_UNITS), [AIR_GUARD.id, AIR_GUARD], ...Object.entries(THEATRE_UNITS)]);
 for (const c of Object.values(COUNTRIES) as readonly CountrySpec[]) for (const u of c.exclusiveUnits) types.set(u.id, u);
 
 const missing = [...types.keys()].filter((id) => !MODELS[id]);

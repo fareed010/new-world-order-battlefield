@@ -65,6 +65,17 @@ export const russia: NationalArms = {
       cost: 1120,
       weapon: { damage: 74, cooldownTicks: 100, rangeTiles: 12 },
     },
+    air_guard: {
+      name: 'Pantsir-S1',
+      trait: 'Heavy missiles',
+      description: 'Heavy missiles for aircraft, in quick order. Thin plates and slow: keep it behind the tanks. Nothing for the ground.',
+      cost: 760,
+      buildTimeTicks: 215,
+      hp: 340,
+      armor: 10,
+      speed: 24,
+      weapon: { damage: 48, cooldownTicks: 28 },
+    },
     attack_helicopter: {
       name: 'Ka-52',
       trait: 'Longest reach',

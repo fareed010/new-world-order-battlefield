@@ -69,6 +69,18 @@ export const iran: NationalArms = {
       cost: 1230,
       weapon: { damage: 112, cooldownTicks: 90 },
     },
+    air_guard: {
+      name: 'Majid',
+      trait: 'Cheapest guard',
+      description: 'Heat-seeking missiles for aircraft on a light truck. One is weak: send two together. Nothing for the ground.',
+      cost: 480,
+      buildTimeTicks: 140,
+      hp: 250,
+      armor: 8,
+      speed: 32,
+      sightTiles: 7,
+      weapon: { damage: 42, cooldownTicks: 38, rangeTiles: 7 },
+    },
     attack_helicopter: {
       name: 'Toufan',
       trait: 'Cheapest gunship',

@@ -13,6 +13,7 @@ export const ROLES: Readonly<Record<SlotId, string>> = {
   artillery: 'Long-range fire',
   volna_battery: 'Long-range fire',
   zagros_battery: 'Long-range fire',
+  air_guard: 'Air defence',
   attack_helicopter: 'Attack helicopter',
   talon_vtol: 'Strike jet',
   gunboat: 'Patrol boat',

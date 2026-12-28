@@ -16,7 +16,7 @@ import {
   BASE_STRUCTURES,
   type StructureDefinition,
 } from './structures';
-import { ARSENALS, type NationalArms, type NationalUnit } from './arsenal';
+import { AIR_GUARD, ARSENALS, type NationalArms, type NationalUnit } from './arsenal';
 import { ARMY_MODIFIERS, BIG_FIGHTS } from './bigFights';
 import { arcs } from './driving';
 import { reaches, withReach } from './reach';
@@ -1176,6 +1176,7 @@ deepFreeze(BASE_STRUCTURES);
 deepFreeze(COUNTRIES);
 deepFreeze(EARLIER_COUNTRIES);
 deepFreeze(ARSENALS);
+deepFreeze(AIR_GUARD);
 deepFreeze(PARTNER_GRANTS);
 deepFreeze(DOMESTIC_GRANT);
 
@@ -1276,7 +1277,7 @@ export function getCountryTechTree(countryId: CountryId, partnerId: PartnerId | 
 export const playedTree = (countryId: CountryId, partnerId: PartnerId | null = null): CountryTechTree => getCountryTechTree(countryId, partnerId, NEW_MATCH_RULES);
 
 /** getCountryTechTree without its cache, with this row of ARSENALS. */
-export function buildTechTree(countryId: PlayableCountryId, partnerId: PartnerId | null, { navies, longGuns, bigFights, finalRules }: TechRules, arms: NationalArms | undefined): CountryTechTree {
+export function buildTechTree(countryId: PlayableCountryId, partnerId: PartnerId | null, { navies, longGuns, bigFights, finalRules, nativeArms }: TechRules, arms: NationalArms | undefined): CountryTechTree {
   const big: Readonly<Partial<Record<PlayableCountryId, CountryDefinition>>> = BIG_COUNTRIES;
   const c: CountryDefinition = (finalRules ? undefined : ((bigFights ? undefined : EARLIER_COUNTRIES[countryId]) ?? big[countryId])) ?? COUNTRIES[countryId];
   const grant = partnerId === null ? null : getPartnerGrant(partnerId);
@@ -1305,6 +1306,7 @@ export function buildTechTree(countryId: PlayableCountryId, partnerId: PartnerId
 
   // 3. the nation's own weapons, then overrides
   for (const id of Object.keys(arms?.units ?? {}).sort()) {
+    if (id === AIR_GUARD.id) continue;
     const u = units.get(id);
     if (u) units.set(id, applyArms(u, arms!.units[id], countryId));
     else if (!c.exclusiveUnits.some((ex) => ex.id === id)) throw new Error(`${c.id}: arsenal names unknown or replaced unit ${id}`);
@@ -1338,6 +1340,13 @@ export function buildTechTree(countryId: PlayableCountryId, partnerId: PartnerId
 
   if (bigFights) {
     for (const mod of ARMY_MODIFIERS) for (const [id, u] of units) if (u.weapon && inScope(u, mod.scope)) units.set(id, applyModifier(u, mod));
+  }
+
+  // Last, so that its numbers stay exactly as written.
+  if (nativeArms) {
+    const common: ResolvedUnit = { ...AIR_GUARD, exclusive: false, replaces: null, appliedModifiers: [] };
+    const row = arms?.units[AIR_GUARD.id];
+    units.set(AIR_GUARD.id, row ? applyArms(common, row, countryId) : common);
   }
 
   // 6. structures

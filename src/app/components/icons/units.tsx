@@ -184,4 +184,14 @@ export const UNIT_SHAPES: Readonly<Record<string, ReactNode>> = {
       <path d="M25.4 22.6H37l2 .8-2 .8H25.4Z" />
     </>
   ),
+  air_guard: (
+    <>
+      <path fillRule="evenodd" d="M12 19a5 5 0 1 0 0 10 5 5 0 0 0 0-10ZM12 22.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6ZM26 19a5 5 0 1 0 0 10 5 5 0 0 0 0-10ZM26 22.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6ZM48 19a5 5 0 1 0 0 10 5 5 0 0 0 0-10ZM48 22.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6Z" />
+      <path d="M4 21.4v-6h38V9.8h9l5 5.6 3 1.4v4.6Z" />
+      <path d="M17 14.6v-4h8v4ZM6 14.6V8.4H3.6V3.6H12v4.8H9.6v6.2Z" opacity="0.75" />
+      <g transform="rotate(-26 24 6)">
+        <path d="M13 1.4h23v3H13ZM13 5.6h23v3H13Z" />
+      </g>
+    </>
+  ),
 };
