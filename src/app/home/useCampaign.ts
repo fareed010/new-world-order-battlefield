@@ -6,6 +6,7 @@ import { CAMPAIGN, CAMPAIGN_LEVELS, type CampaignLevel, type CampaignOperation }
 import { battlefieldAt } from '@/config/maps/battlefields';
 import { WORLD_MAP_ID, type MapId } from '@/config/maps/catalog';
 import { campaignProgress, campaignRivals, isOpen, isWon, openOperation, type CampaignProgress } from '@/lib/campaign';
+import { localStore } from '@/lib/localStore';
 import type { CountryId } from '@/shared/types';
 import { useNationChoice } from './useNationChoice';
 
@@ -20,11 +21,13 @@ export function lookAtOperation(id: string | null): void {
   looked = id;
   for (const l of listeners) l();
 }
-/** The level to fight at, for every operation until another is chosen. */
-let chosenLevel: CampaignLevel = CAMPAIGN_LEVELS[0];
-export function chooseLevel(level: CampaignLevel): void {
-  chosenLevel = level;
-  for (const l of listeners) l();
+/** The level to fight at, for every operation until another is chosen. A preference of this browser: the record's file is without it. */
+const campaignLevel = localStore<CampaignLevel>('rts.campaign.level', () => CAMPAIGN_LEVELS[0], (raw) => CAMPAIGN_LEVELS.find((l) => l === raw) ?? null);
+export const chooseLevel = campaignLevel.set;
+/** The campaign from the start: nothing won, and the first level. */
+export function resetCampaign(): void {
+  campaignProgress.reset();
+  campaignLevel.reset();
 }
 /** The last operation is fought everywhere, so it has no place on the tour. */
 const PLACES = CAMPAIGN.filter((op) => op.mapId !== WORLD_MAP_ID);
@@ -47,7 +50,7 @@ export function useCampaign(): CampaignView {
   const [nation] = useNationChoice();
   const progress = useCampaignProgress();
   const id = useSyncExternalStore(subscribe, () => looked, () => null);
-  const level = useSyncExternalStore(subscribe, () => chosenLevel, () => CAMPAIGN_LEVELS[0]);
+  const level = useSyncExternalStore(campaignLevel.subscribe, campaignLevel.get, () => campaignLevel.initial);
   const chosen = CAMPAIGN.find((op) => op.id === id) ?? openOperation(progress) ?? CAMPAIGN[CAMPAIGN.length - 1];
   return {
     progress,
