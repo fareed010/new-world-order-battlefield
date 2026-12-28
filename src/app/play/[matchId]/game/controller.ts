@@ -212,6 +212,7 @@ import { dropRasterCache, rasterCacheLost } from './sprites';
 import { derrickOrder, homeDerrick, nearestDerrickByWalk, type DerrickOrder } from './derrick';
 import { FLING_WINDOW_MS, decayFling, flingVelocity, type TouchSample } from './touchCamera';
 import { ownEntities } from './known';
+import { OnTheWay, type QueueOrder } from './onTheWay';
 
 /** End-of-match camera ease to the deciding spot. */
 const FINISH_PAN_MS = 900;
@@ -226,6 +227,8 @@ const DEFEND_IDLE_TILES = 5;
 const CALLED_HOME_TICKS = 25 * TICK_RATE_HZ;
 /** A sent SELL that has not run after this many ticks (a dropped submission) stops blocking the structure. */
 const SELL_PENDING_MAX_TICKS = 200;
+/** Own orders whose outcome the build cards and the funds show. */
+const SHOWN_WHEN_RUN: ReadonlySet<string> = new Set(['BUILD_UNIT', 'CANCEL_QUEUE_ITEM', 'BUILD_STRUCTURE', 'SELL']);
 /** Tiles around each own refinery whose ore counts as the base field (HudSnapshot.baseOre). */
 const BASE_ORE_RADIUS_TILES = 12;
 /** A hide at least this long rebuilds the sprite canvases on return (phones evict GPU canvases). */
@@ -1161,6 +1164,7 @@ export class GameController {
   private wipeReturn: { atMs: number; cam: { x: number; y: number } } | null = null;
   /** A Deploy order for a moving MCV: STOP went out, deploySelected runs once it is idle (afterStep). */
   private pendingDeployId: EntityId | null = null;
+  private readonly onTheWay = new OnTheWay();
   /**
    * SELLs sent and not yet run (polish loop 51: a second sell tap in the input delay sent a second SELL
    * and copied the factory's queue twice; a refused SELL copied it while the factory kept it). Per
@@ -1642,6 +1646,23 @@ export class GameController {
     this.audio.invalidAction();
   }
 
+  /** How many of a kind stand in one queue. */
+  private readonly queuedIn = (producerId: EntityId, unitTypeId: string): number =>
+    this.sim.getEntity(producerId)?.productionQueue.filter((u) => u === unitTypeId).length ?? 0;
+
+  /** A training order ran and the simulation dropped it: its number leaves the card, and the reason is said. */
+  private sayWhyNotQueued(o: QueueOrder): void {
+    if (o.type !== 'BUILD_UNIT' || this.queuedIn(o.producerId, o.unitTypeId) > o.had) return;
+    const me = this.sim.findPlayer(this.localNationId);
+    const def = me?.techTree.units[o.unitTypeId];
+    if (!me || me.defeated || !def) return;
+    const e = this.sim.getEntity(o.producerId);
+    if (!e || e.hp <= 0) return this.refuse(`${def.name} not queued: its ${me.techTree.structures[def.producedBy]?.name ?? 'factory'} is gone`);
+    const why = this.sim.getBuildableUnits(me.id).find((b) => b.def.id === def.id);
+    if (why && !why.available && why.reason !== 'Insufficient funds') this.refuse(`${def.name} not queued: ${why.reason}`);
+    else if (this.sim.queueRoomFor(this.localSeatId, o.producerId).room <= 0) this.refuse(`${def.name} not queued: the queue is full`);
+  }
+
   /** A locked build tile was clicked: show why (HUD hint + refusal cue) right away. */
   explainUnavailable(reason: string): void {
     this.refuse(reason);
@@ -1674,6 +1695,9 @@ export class GameController {
     this.crisis?.afterStep(this.catchingUp, this.config.tickRateHz > 0 ? this.config.tickRateHz : TICK_RATE_HZ);
     if (!this.catchingUp) this.views.afterStep(performance.now());
     if (this.pendingSells.size) this.settleSells(commands);
+    for (const o of this.onTheWay.settle(commands, this.localSeatId, this.sim.tick, this.queuedIn)) this.sayWhyNotQueued(o);
+    // What the player bought, placed or took back shows in the tick in which it happens.
+    if (!this.catchingUp && commands.some((c) => c.playerId === this.localSeatId && SHOWN_WHEN_RUN.has(c.type))) this.uiListener?.();
     if (this.pendingDeployId !== null) {
       const u = this.sim.getEntity(this.pendingDeployId);
       if (!u || u.hp <= 0 || !this.selection.has(u.id)) this.pendingDeployId = null;
@@ -1907,6 +1931,7 @@ export class GameController {
     }
     this.stopRepeatOnCancel(unitTypeId, producerId);
     if (this.issue({ type: 'CANCEL_QUEUE_ITEM', producerId, index, unitTypeId })) this.audio.unitCancelled();
+    this.uiListener?.();
   }
 
   /** Broke: nothing in the queues of this seat's factories spends the last money, and no Repeat fills them again. */
@@ -1985,7 +2010,9 @@ export class GameController {
     onWin('touchend', () => (this.lastTouchMs = performance.now()));
     const ghost = () => performance.now() - this.lastTouchMs < GHOST_MOUSE_MS;
     on(canvas, 'mousedown', (ev) => {
-      if (!ghost()) this.onMouseDown(ev);
+      if (ghost()) return;
+      this.onMouseDown(ev);
+      this.answer();
     });
     // Browsers only allow audio after a gesture; any click/key in the match unlocks it.
     onWin('pointerdown', () => getAudio().unlock());
@@ -2018,7 +2045,10 @@ export class GameController {
     on(canvas, 'touchstart', (ev) => this.onTouchStart(ev), { passive: false });
     if (this.crisis) for (const kind of ['pointerdown', 'keydown'] as const) onWin(kind, () => this.atTheDesk());
     on(canvas, 'touchmove', (ev) => this.onTouchMove(ev), { passive: false });
-    on(canvas, 'touchend', (ev) => this.onTouchEnd(ev), { passive: false });
+    on(canvas, 'touchend', (ev) => {
+      this.onTouchEnd(ev);
+      this.answer();
+    }, { passive: false });
     on(canvas, 'touchcancel', () => {
       this.touch = null;
       this.pinch = null;
@@ -2035,7 +2065,9 @@ export class GameController {
       if (!ghost()) this.onMouseMove(ev);
     });
     onWin('mouseup', (ev) => {
-      if (!ghost()) this.onMouseUp(ev);
+      if (ghost()) return;
+      this.onMouseUp(ev);
+      this.answer();
     });
     onWin('keydown', (ev) => this.onKeyDown(ev));
     // The controller answers M while attached; AudioBinder steps aside (src/app/audio/muteKey.ts).
@@ -5296,6 +5328,23 @@ export class GameController {
   }
 
   private onKeyDown(ev: KeyboardEvent): void {
+    this.keyPressed(ev);
+    this.answer();
+  }
+
+  /** What the player holds in his hand: what is selected, armed or being placed, and the last thing said to him. */
+  private inHand(): string {
+    return [this.mode, this.attackMoveArmed, this.plainMoveArmed, this.pingArmed, this.powerTarget, this.placement?.typeId, this.hint?.atMs, ...this.selection].join();
+  }
+
+  private shownInHand = '';
+
+  /** After a press: what it changed in the hand shows now and not at the next beat of the HUD. */
+  private answer(): void {
+    if (this.inHand() !== this.shownInHand) this.uiListener?.();
+  }
+
+  private keyPressed(ev: KeyboardEvent): void {
     // A skirmish the player left (endLocally): its report is up, the battlefield takes no keys.
     if (this.endedLocally) return;
     const t = ev.target as HTMLElement | null;
@@ -5595,9 +5644,13 @@ export class GameController {
   }
 
   onUiChange(fn: () => void): () => void {
-    this.uiListener = fn;
+    const show = () => {
+      this.shownInHand = this.inHand();
+      fn();
+    };
+    this.uiListener = show;
     return () => {
-      if (this.uiListener === fn) this.uiListener = null;
+      if (this.uiListener === show) this.uiListener = null;
     };
   }
 
@@ -6483,6 +6536,10 @@ export class GameController {
       return false;
     }
     if (!this.loop.issue(cmd)) return false;
+    if (cmd.type === 'BUILD_UNIT' || (cmd.type === 'CANCEL_QUEUE_ITEM' && cmd.unitTypeId !== undefined)) {
+      const unitTypeId = cmd.unitTypeId as string;
+      this.onTheWay.add({ type: cmd.type, producerId: cmd.producerId, unitTypeId, n: cmd.type === 'BUILD_UNIT' ? (cmd.count ?? 1) : 1, tick: this.sim.tick, had: this.queuedIn(cmd.producerId, unitTypeId) });
+    }
     // A player's own order to the ATTACK's units: a target or a place to fight for is still the attack, without the
     // automatic push on; anything else takes them out of it.
     if (by === 'player' && !this.marchIssuing && 'unitIds' in cmd && Array.isArray(cmd.unitIds)) {
@@ -6946,6 +7003,12 @@ export class GameController {
     if (!keepPlacing) this.cancelPlacement();
   }
 
+  /** Room in a queue, with the orders on their way counted as in it. */
+  private queueRoom(producerId: EntityId): { room: number; cap: 'queue' | 'seat' } {
+    const space = this.sim.queueRoomFor(this.localSeatId, producerId);
+    return { ...space, room: Math.max(0, space.room - this.onTheWay.room(producerId)) };
+  }
+
   /**
    * Queue `count` units (Shift-click: 5, MAX_BUILD_COUNT). Prefers a selected own producer of the
    * right type, else the HUD's suggestion. The count is trimmed to the queue room left.
@@ -6965,13 +7028,13 @@ export class GameController {
     }
     if (producerId === null) return;
     // A full queue drops the click in the sim without a word: refuse it here, no confirm cue (polish loop 27).
-    const space = this.sim.queueRoomFor(this.localSeatId, producerId);
+    const space = this.queueRoom(producerId);
     if (space.room <= 0) return this.refuse(space.cap === 'seat' ? `Queue full: ${MAX_QUEUED_PER_SEAT} per commander` : 'Queue full');
     const want = Math.max(1, Math.min(MAX_BUILD_COUNT, Math.floor(count)));
     const n = Math.min(want, space.room);
     // Playtest 10 (phone): 'Queued 4 Light Tanks' beside 'Training… 6 queued' read as a wrong count.
     // The toast also names how many of the type are now in the queue in all.
-    let before = 0;
+    let before = this.onTheWay.more(unitTypeId);
     for (const q of this.sim.getProductionQueues(me.id)) for (const u of q.queue) if (u === unitTypeId) before++;
     if (!this.issue({ type: 'BUILD_UNIT', producerId, unitTypeId, count: n })) return;
     this.audio.unitQueued(me.credits < def.cost);
@@ -6993,14 +7056,14 @@ export class GameController {
     for (const e of this.sim.state.entities) {
       if (e.kind !== 'structure' || e.hp <= 0 || !e.complete || e.ownerId !== me.id) continue;
       if (me.techTree.structures[e.typeId]?.productionQueue !== def.producedBy) continue;
-      const space = this.sim.queueRoomFor(this.localSeatId, e.id);
-      producers.push({ id: e.id, queued: e.productionQueue.length, room: space.room, cap: space.cap });
+      const space = this.queueRoom(e.id);
+      producers.push({ id: e.id, queued: e.productionQueue.length + this.onTheWay.room(e.id), room: space.room, cap: space.cap });
     }
     if (!producers.length) return;
     const want = Math.max(1, Math.floor(count));
     const shares = spreadQueue(producers, want, MAX_BUILD_COUNT);
     if (shares.every((n) => n === 0)) return this.refuse(producers.some((p) => p.cap === 'seat') ? `Queue full: ${MAX_QUEUED_PER_SEAT} per commander` : 'Queue full');
-    let before = 0;
+    let before = this.onTheWay.more(unitTypeId);
     for (const q of this.sim.getProductionQueues(me.id)) for (const u of q.queue) if (u === unitTypeId) before++;
     let sent = 0;
     producers.forEach((p, i) => {
@@ -7010,6 +7073,7 @@ export class GameController {
     this.audio.unitQueued(me.credits < def.cost);
     if (sent < want) this.notice(`Queued ${sent} (queue full)`);
     else if (sent > 1) this.notice(queuedToastText(sent, def.name, before));
+    else this.uiListener?.();
   }
 
   /**
@@ -7185,6 +7249,7 @@ export class GameController {
       }
       this.stopRepeatOnCancel(unitTypeId, producerId);
       if (this.issue({ type: 'CANCEL_QUEUE_ITEM', producerId, index, unitTypeId })) this.audio.unitCancelled();
+      this.uiListener?.();
       return;
     }
     if (foreign) this.refuse(`Queued by another seat · ${this.heldByText(ROLE_PREMIER | ROLE_PRESIDENT)}`);
@@ -8081,6 +8146,9 @@ export class GameController {
             if (q.waitingForFunds) waitingForFunds = true;
           }
         }
+        // A press counts at once; the order itself runs a few ticks later.
+        queued = Math.max(0, queued + this.onTheWay.more(def.id));
+        cancellable = Math.max(0, cancellable - this.onTheWay.cancels(def.id));
         let g = groups.get(def.producedBy);
         if (!g) {
           g = {
