@@ -4,7 +4,7 @@
  * the terrain, so it is shaped once per yard and only again when its ground or its neighbours change.
  */
 
-import { BufferAttribute, BufferGeometry, Group, Mesh, MeshStandardMaterial, Vector2, type DataArrayTexture, type IUniform, type Texture } from 'three';
+import { BufferAttribute, BufferGeometry, Group, Mesh, MeshStandardMaterial, PlaneGeometry, Vector2, type DataArrayTexture, type IUniform, type Texture } from 'three';
 import type { EntityId } from '@/shared/types';
 import type { Frame, ModuleContext } from '../contract';
 import { LAYER } from './kit';
@@ -264,6 +264,8 @@ export class Earthworks {
     };
     this.built = this.material('works', new MeshStandardMaterial({ roughness: 0.95 }), SURFACE);
     this.bare = this.material('worn', new MeshStandardMaterial({ roughness: 1, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), WORN_SURFACE);
+    // Never drawn: with them the programs are made behind the loading screen and not when the first yard is dug (warmup.ts).
+    for (const m of [this.built, this.bare]) this.object.add(Object.assign(new Mesh(new PlaneGeometry(), m), { visible: false }));
   }
 
   private material(name: string, material: MeshStandardMaterial, surface: string): MeshStandardMaterial {

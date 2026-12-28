@@ -146,6 +146,9 @@ function satelliteGeometry(): BufferGeometry {
 const stakeGeometry = () => merged([rod(0x3a3c3e, 0.012, 0.8, 0, 0.4, 0), rod(0xd8d6cc, 0.0135, 0.1, 0, 0.62, 0), rod(0x222426, 0.025, 0.05, 0, 0.81, 0)]);
 const flagGeometry = () => merged([box(0xffffff, 0.24, 0.14, 0.006, 0.13, 0.7, 0)]);
 
+/** The flags of one zone: whoever holds it colours them. */
+const banner = () => new MeshStandardMaterial({ color: NOBODY, roughness: 0.85, side: 2 });
+
 /** What one event has on the field. */
 interface Scene {
   readonly event: MapEvent;
@@ -168,10 +171,19 @@ export class Prizes {
   private readonly material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.74, metalness: 0.08 });
   private readonly metal = new MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.45 });
   private readonly cloth = new MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: 2 });
+  private readonly flag = banner();
   private readonly shapes = new Map<string, BufferGeometry>();
   private readonly tint = new Color();
 
-  constructor(private readonly st: Stage) {}
+  constructor(private readonly st: Stage) {
+    // Never drawn: with them the programs are made behind the loading screen and not when the first prize is announced (warmup.ts).
+    const samples = [this.material, this.metal, this.cloth, this.flag].map((m) => new Mesh(this.shape('crate', crateGeometry), m));
+    for (const s of samples) {
+      s.castShadow = true;
+      s.visible = false;
+      this.object.add(s);
+    }
+  }
 
   update(frame: Frame): void {
     const events = frame.state.mapEvents;
@@ -232,7 +244,7 @@ export class Prizes {
       wreck.scale.setScalar(1.25);
       wreck.visible = false;
     } else if (event.kind === 'zone') {
-      flags = new MeshStandardMaterial({ color: NOBODY, roughness: 0.85, side: 2 });
+      flags = banner();
       const r = MAP_EVENTS.zone.radiusTiles + 0.5;
       for (let i = 0; i < STAKES; i++) {
         const a = (i / STAKES) * TAU;
@@ -418,5 +430,6 @@ export class Prizes {
     this.material.dispose();
     this.metal.dispose();
     this.cloth.dispose();
+    this.flag.dispose();
   }
 }

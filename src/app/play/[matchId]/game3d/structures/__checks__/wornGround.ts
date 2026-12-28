@@ -24,7 +24,7 @@ const earth = new Earthworks(ctx, { value: null as unknown as DataArrayTexture }
 const look = { dim: 0, seed: 0.5 };
 const yard = { id: 1, type: 'power_plant', x: 16, y: 1, z: 16, w: 2, d: 2, look } as unknown as Yard;
 
-const worn = () => (earth.object.children as Mesh[]).find((m) => (m.material as { transparent?: boolean }).transparent)!.geometry;
+const worn = () => (earth.object.children as Mesh[]).find((m) => m.visible && (m.material as { transparent?: boolean }).transparent)!.geometry;
 const show = () => {
   earth.begin();
   earth.keep(yard, frame);

@@ -39,7 +39,7 @@ export const NEEDS: readonly Need[] = [
   { run: 'test:war-sound', when: 'the sound of a World Crisis', files: at('src/app/audio/', `${PLAY}/game3d/crisisSound`), sounds: true },
   { run: 'build', when: 'pages, styles or the build', files: at('src/app/', 'src/lib/', 'next\\.config', 'package(-lock)?\\.json', 'tsconfig') },
   { run: 'test:fight', when: 'how a battle looks from above', files: at(`${PLAY}/game3d/(units|terrain|structures|sky|fx)/`, `${PLAY}/game3d/(commandCamera|drawnScale|outputPass|scenePass|sunShade)`), long: true },
-  { run: 'test:long', when: 'what is drawn, or the pacing of it', files: at(`${PLAY}/game3d/(units|terrain|structures|sky|fx|globe)/`, `${PLAY}/game3d/(pacing|World3D|scenePass|outputPass)`), long: true },
+  { run: 'test:long', when: 'what is drawn, or the pacing of it', files: at(`${PLAY}/game3d/(units|terrain|structures|sky|fx|globe)/`, `${PLAY}/game3d/(pacing|World3D|scenePass|outputPass|warmup)`), long: true },
   { run: 'test:soak', when: 'the 3D view, the results or anything that lives as long as a match', files: at(`${PLAY}/game3d/(World3D|BattleView|warmup)`, `${PLAY}/(ResultsOverlay|GameCanvas)`), long: true },
   { run: 'test:play', when: 'the rules of a fight, or an AI level', files: at('src/config/(ai|bigFights|finalRules|driving)\\.ts', 'src/engine/drive'), long: true },
   { run: 'balance', when: 'nations, units, or the AI', files: at('src/config/(ai|countries|units|structures|bigFights|finalRules|veterancy|supportPowers)\\.ts', 'src/engine/ai/(?!cabinet/)'), long: true },

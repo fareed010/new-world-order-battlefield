@@ -190,8 +190,10 @@ Send army where the goal is to hold buildings; `--levels=easy,medium,normal` pla
 `npm run test:soak` plays three whole matches in one tab, in about five minutes. Run it after changes to the 3D
 view, the results or anything that lives as long as a match.
 
-`npm run test:long` watches the frame rate through fifteen minutes of a four-nation battle, in about four minutes. Run it after
-changes to what is drawn or to `pacing.ts`; with `-- --costs` it lists what each step of Auto and each part of the picture
+`npm run test:long` watches the frame rate through fifteen minutes of a four-nation battle, in about four minutes. It also
+fails when a drawing program is built after the loading screen, as each may stop the picture: a mesh that first appears in
+battle needs a hidden sample in the scene from the start (`warmup.ts`, `fx/prizes.ts`). Run it after changes to what is drawn or
+to `pacing.ts`; with `-- --costs` it lists what each step of Auto and each part of the picture
 saves. It waits until no other browser test runs, but other programs that use the graphics card still count against it.
 
 `npm run test:fight` stages the same fight in the command view at three screen sizes, at dusk, at night, in snow and in the

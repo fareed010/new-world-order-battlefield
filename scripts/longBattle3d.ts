@@ -10,7 +10,7 @@
  *
  * Four hard AIs fight; seed 7 lasts 17 minutes, most others 12 to 14, with up to 200 units (--seed=6 --minutes=13). Between the minutes of the match the simulation runs as fast as it can; at each full minute
  * the camera stands over the thickest of the player's own units and the match runs at its real speed for three seconds.
- * Fails when any of those comes below 45 frames a second, or on an error on the page.
+ * Fails when any of those comes below 45 frames a second, when a drawing program is built after the loading screen (warmup.ts), or on an error on the page.
  * Not part of check:all: other programs on the graphics card count against it, so it takes both browser slots.
  */
 import { mkdirSync } from 'node:fs';
@@ -81,6 +81,9 @@ async function main(): Promise<void> {
           break;
         }
       }
+      const late = await ask<string[]>(page, 'late()');
+      console.log(`drawing programs built after the loading screen: ${late.length}`);
+      if (late.length) faults.push(`built after the loading screen, where each may stop the picture: ${late.join(', ')} (game3d/warmup.ts)`);
       console.log(`lowest ${lowest} fps; ${((performance.now() - t0) / 1000).toFixed(0)} s`);
     } finally {
       await browser.close();

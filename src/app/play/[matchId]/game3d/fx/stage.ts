@@ -133,12 +133,12 @@ export class Stage {
     this.bodies = new Bodies((x, z) => this.ground(x, z));
     if (this.soft) ctx.veils.push(this.scars.bare, this.particles.mesh);
     this.object.add(this.tracks.mesh, this.scars.mesh, this.marks.mesh, this.bodies.object, this.particles.mesh, this.beams.mesh);
-    // Always present and dark when idle: adding a light later would rebuild every shader.
+    // Always present and dark when idle, and beside the effects, not among them, as those are hidden from orbit: every shader is made for a number of lights.
     for (let i = 0; i < LIGHTS[quality]; i++) {
       const light = new PointLight(0xffffff, 0, 1, 2);
       this.lamps.push({ light, born: 0, life: 0, power: 0 });
-      this.object.add(light);
     }
+    this.object.addEventListener('added', () => this.object.parent!.add(...this.lamps.map((l) => l.light)));
     this.flashPlane = new Mesh(
       new PlaneGeometry(2, 2),
       new ShaderMaterial({
@@ -695,7 +695,10 @@ export class Stage {
     this.tracks.dispose();
     this.beams.dispose();
     this.bodies.dispose();
-    for (const l of this.lamps) l.light.dispose();
+    for (const { light } of this.lamps) {
+      light.removeFromParent();
+      light.dispose();
+    }
     this.flashPlane.geometry.dispose();
     this.flashPlane.material.dispose();
   }
