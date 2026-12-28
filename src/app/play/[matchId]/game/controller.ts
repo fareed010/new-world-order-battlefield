@@ -147,7 +147,7 @@ import { CHOICE_MS, ViewControl, type Landmark, type ViewKind } from './viewCont
 import type { Course } from './selfDrive';
 import type { RideOption } from './rideChoice';
 import type { SquadOrder } from './squad';
-import { cardUsable, cursorCard, deckCards, deckTabOf, missingStructure, moveCursor, nextDeckTab, type DeckTab } from './buildDeck';
+import { cardUsable, cursorCard, deckCards, deckTabOf, deckTabOfProducer, missingStructure, moveCursor, nextDeckTab, type DeckTab } from './buildDeck';
 import { DECK_PAD, PAD, curve, type DeckPadAct, type PadReader } from './gamepad';
 import { mapEventLine } from './mapEventText';
 import {
@@ -3019,6 +3019,12 @@ export class GameController {
     this.uiListener?.();
   }
 
+  /** The tab with what an own finished building makes, or null. */
+  private makerTab(e: Entity | null): DeckTab | null {
+    if (this.crisis || !e || e.kind !== 'structure' || e.ownerId !== this.localNationId || !e.complete) return null;
+    return deckTabOfProducer(this.buildHudSnapshot(), e.typeId);
+  }
+
   /** Z: open the deck and give it the number keys; again: the next tab this seat can use. */
   stepDeck(): void {
     if (this.sim.findPlayer(this.localNationId)?.defeated || this.finishTick !== null) return;
@@ -4862,7 +4868,8 @@ export class GameController {
     this.mouse.y = p.y;
     this.mouse.shift = ev.shiftKey;
     this.canvas?.focus();
-    this.releaseDeck();
+    // Another click on a building that makes something leaves the cards up: the release opens them on its tab.
+    if (ev.button !== 0 || !this.makerTab(this.pick(p.x, p.y))) this.releaseDeck();
     if (ev.button === 1) {
       // Middle-button drag pans the map (and never starts the browser's autoscroll).
       ev.preventDefault();
@@ -5871,6 +5878,8 @@ export class GameController {
     this.selection.clear();
     this.selection.add(e.id);
     this.cueSelection(before);
+    const makes = additive ? null : this.makerTab(e);
+    if (makes) this.setDeckTab(makes);
   }
 
   /**
@@ -8140,9 +8149,8 @@ export class GameController {
       rallySet = canRally && this.seatRally(e) !== null;
       const rallyName = this.setsMiningRally() ? 'mining rally point' : 'rally point';
       if (canRally)
-        hint = this.touchInput || this.simpleControls
-          ? `Click/tap the ground to ${rallySet ? 'move its' : 'set a'} ${rallyName} · queue units from the build cards`
-          : `Right-click the ground to ${rallySet ? 'move its' : 'set a'} ${rallyName} · queue units from the build cards`;
+        hint = `${this.touchInput ? 'Tap' : this.simpleControls ? 'Click' : 'Right-click'} the ground to ${rallySet ? 'move its' : 'set a'} ${rallyName}`;
+      if (!this.crisis && e.ownerId === this.localNationId && e.kind === 'structure' && e.complete && sim.getStructureDef(e)?.role === 'construction' && structures.some((x) => x.permitted)) hint = 'Pick what to build from the cards';
       const cap = e.kind === 'unit' ? sim.getUnitDef(e)?.transportCapacity : undefined;
       if (cap) hint = `${sim.passengersOf(e.id).length}/${cap} aboard · ${this.touchInput ? 'tap it with land units selected to board' : 'right-click it with land units to board, U to unload at the shore'}`;
       const owner = e.ownerId === this.localNationId ? '' : ` (${nameOf(e.ownerId)})`;

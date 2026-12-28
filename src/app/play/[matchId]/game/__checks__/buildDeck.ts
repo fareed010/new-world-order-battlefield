@@ -11,6 +11,8 @@ import { hasHardwareIcon } from '@/app/components/icons/HardwareIcon';
 import { BASE_STRUCTURES } from '@/config/structures';
 import { BASE_UNITS } from '@/config/units';
 import { PLAYABLE_COUNTRY_IDS, type PlayableCountryId } from '@/config/countries';
+import type { Entity } from '@/engine/types';
+import { ownEntities } from '../known';
 import { DECK_MAX_CARDS, DECK_TABS, cardUsable, deckCards, deckTabOf, missingStructure, moveCursor, nextDeckTab } from '../buildDeck';
 import { clampCamera, clearRect, focusOffset, gridToScreen, gridToWorld, type Camera } from '../iso';
 import { pingEdgeArrow } from '../hudText';
@@ -105,6 +107,63 @@ check('lock' in GLYPH_SHAPES && 'cmd_attack' in GLYPH_SHAPES, 'command glyphs ex
   press(ctrl, 'Escape', 'Escape');
   check(!snap().deck.armed && snap().deck.open, 'opened with its own button it stays, whatever Esc gives back');
   ctrl.setDeckOpen(false);
+}
+
+// A click on a finished building of one's own that makes something brings up what it makes.
+{
+  const ctrl = newSkirmish('usa');
+  ctrl.setViewSize(1440, 900);
+  ctrl.setSimpleControls(true);
+  const inner = ctrl as unknown as {
+    onMouseDown(e: unknown): void;
+    onMouseUp(e: unknown): void;
+    tap(x: number, y: number, long: boolean): void;
+    touchInput: boolean;
+    pick(x: number, y: number): { id: number } | null;
+    sim: { placeStructure(owner: unknown, def: unknown, x: number, y: number, complete: boolean): Entity };
+  };
+  const snap = () => ctrl.buildHudSnapshot();
+  const me = ctrl.sim.state.players.find((pl) => pl.id === 'me')!;
+  const home = ownEntities(ctrl.sim, 'me')[0];
+  const hx = Math.floor(home.x / 256);
+  const hy = Math.floor(home.y / 256);
+  const click = (x: number, y: number) => {
+    const ev = { button: 0, clientX: x, clientY: y, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, preventDefault() {} };
+    inner.onMouseDown(ev);
+    inner.onMouseUp(ev);
+  };
+  /** Its middle on the screen, with the view on it. */
+  const look = (e: { x: number; y: number; tileW: number; tileH: number }) => {
+    const gx = e.x / 256 + e.tileW / 2;
+    const gy = e.y / 256 + e.tileH / 2;
+    ctrl.centerOnTile(gx, gy);
+    return gridToScreen(ctrl.cam, gx, gy);
+  };
+  const makers = [['construction_yard', 'structures'], ['barracks', 'infantry'], ['war_factory', 'armour'], ['airfield', 'air_sea'], ['naval_yard', 'air_sea']] as const;
+  makers.forEach(([typeId, tab], i) => {
+    const e = inner.sim.placeStructure(me, me.techTree.structures[typeId], hx - 20 + (i % 3) * 14, hy - 14 + Math.floor(i / 3) * 14, true);
+    const at = look(e);
+    check(inner.pick(at.x, at.y)?.id === e.id, `setup: ${typeId} is under the pointer`);
+    ctrl.setDeckTab(tab === 'structures' ? 'defence' : 'structures');
+    ctrl.setDeckOpen(false);
+    click(at.x, at.y);
+    check(snap().deck.open && snap().deck.tab === tab, `a click on the ${typeId} opens ${tab} (${snap().deck.open ? snap().deck.tab : 'folded'})`);
+    const hint = snap().selection.hint ?? '';
+    check(typeId === 'construction_yard' ? /cards/.test(hint) : /^Click the ground/.test(hint), `${typeId}: a mouse is told to click (${hint})`);
+    check(hint.length <= 48, `${typeId}: the hint fits on its line (${hint.length} letters)`);
+    click(at.x + 420, at.y + 60);
+    check(!snap().deck.open, `${typeId}: a click on the ground folds the cards again`);
+    e.complete = false;
+    click(at.x, at.y);
+    check(!snap().deck.open, `${typeId}: nothing opens while it is still being built`);
+    e.complete = true;
+    inner.touchInput = true;
+    inner.tap(at.x, at.y, false);
+    check(typeId === 'construction_yard' || /^Tap the ground/.test(snap().selection.hint ?? ''), `${typeId}: a finger is told to tap`);
+    inner.touchInput = false;
+    ctrl.setDeckOpen(false);
+    ctrl.selection.clear();
+  });
 }
 
 {

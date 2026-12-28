@@ -52,7 +52,8 @@ as it plays today. Numbers come from the game's data (`src/config`, `src/engine/
    battle and where the enemy headquarters is.
 2. **Follow Field orders** (bottom left). It names one building at a time: Power Plant, Ore Refinery, Barracks, Gun Turret,
    War Factory. Press its **Build** button and it goes up on a good spot. To pick the ground yourself, use its build card:
-   a red outline means it cannot stand there.
+   a red outline means it cannot stand there. A click on a Barracks, a War Factory or any other
+   building that makes something opens the cards with what it makes; a click on the ground folds them.
 3. **Drive something.** From the start a prompt offers you a unit: press **V**. **WASD** drives, the mouse
    aims, a click fires, **Q** is the unit's ability. **E** moves you to the next unit and **Esc** takes you back above.
 4. **Keep the base growing from the driver's seat.** **B** puts up the building your base needs next, **Z** opens all the

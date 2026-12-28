@@ -18,6 +18,7 @@ export const DECK_TABS: readonly { id: DeckTab; label: string }[] = [
 export const DECK_MAX_CARDS = 9;
 
 const TAB_OF_PRODUCER: Readonly<Record<string, DeckTab>> = {
+  construction_yard: 'structures',
   barracks: 'infantry',
   war_factory: 'armour',
   airfield: 'air_sea',
@@ -35,6 +36,12 @@ export function deckCards(hud: DeckSource, tab: DeckTab): DeckCard[] {
       ? hud.structures.filter((s) => (s.defence !== null) === (tab === 'defence')).map((item) => ({ kind: 'structure', item }))
       : hud.unitGroups.filter((g) => (TAB_OF_PRODUCER[g.producerType] ?? 'armour') === tab).flatMap((g) => g.units.map((item): DeckCard => ({ kind: 'unit', item })));
   return [...cards.filter((c) => c.item.permitted), ...cards.filter((c) => !c.item.permitted)];
+}
+
+/** The tab with what this building makes, or null when it makes nothing or this seat may use none of it. */
+export function deckTabOfProducer(hud: DeckSource, typeId: string): DeckTab | null {
+  const tab = TAB_OF_PRODUCER[typeId];
+  return tab && deckTabUsable(hud, tab) ? tab : null;
 }
 
 /** False when another seat's roles hold every card in the tab. */
