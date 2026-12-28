@@ -640,8 +640,10 @@ export class CrisisDesk {
     this.heardTick = news[news.length - 1].tick;
     for (const n of news) {
       if (n.side !== this.host.sim.findSeat(this.host.seatId)?.nationIndex) continue;
-      const t = this.tally.get(tallyKey(n.chair, n.kind)) ?? { times: 0, sum: 0 };
-      this.tally.set(tallyKey(n.chair, n.kind), { times: t.times + 1, sum: t.sum + (n.n ?? 1) });
+      for (const key of new Set([tallyKey(n.chair, n.kind), tallyKey(n.chair, n.kind, n.id)])) {
+        const t = this.tally.get(key) ?? { times: 0, sum: 0 };
+        this.tally.set(key, { times: t.times + 1, sum: t.sum + (n.n ?? 1) });
+      }
     }
     if (quiet) return;
     const c = this.now();
@@ -938,8 +940,13 @@ export class CrisisDesk {
   leftReport(): { report: CrisisReport; tip: string } | null {
     const c = this.now();
     const report = c && reportOf(c, this.tally, true);
-    return c && report && { report, tip: crisisTip(c) };
+    return c && report && { report, tip: crisisTip(c, this.tally) };
   }
+  /** The chairs this person holds. */
+  get chairs(): number {
+    return this.roles;
+  }
+
   /** The best strike this person sent, for the results. */
   get bestStrike(): BestStrike | null {
     return this.strikesOut.best;

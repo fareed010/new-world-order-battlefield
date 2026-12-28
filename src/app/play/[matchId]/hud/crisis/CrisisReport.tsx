@@ -2,13 +2,40 @@ import ChairSeal from '@/app/components/icons/ChairSeal';
 import NationEmblem from '@/app/components/NationEmblem';
 import { getCountry } from '@/config/countries';
 import { CHAIR_SHORT } from '@/lib/crisis';
-import { causeWords, type CrisisReport as Report } from '../../game/theatre/report';
+import { causeWords, type CrisisReport as Report, type OwnChair } from '../../game/theatre/report';
 import { Figure, HudFact, HudLabel, Meter } from '../ui';
 
-/** What the war cost each side's will, and what every chair can be proud of. */
+/** His own chair: three things done there, and what to try in it next. */
+function Own({ own }: { own: OwnChair }) {
+  return (
+    <section aria-label={`Your war as ${own.title}`} className="hud-plate">
+      <div className="flex items-center gap-2.5">
+        <ChairSeal chair={own.chair} size={28} className="text-[var(--cta)]" />
+        <HudLabel className="min-w-0 flex-1 truncate text-[22px]">{own.title}</HudLabel>
+        <HudFact tone="main">You</HudFact>
+      </div>
+      <ul className="mt-2 grid gap-x-6 gap-y-1 sm:grid-cols-3">
+        {own.deeds.map((d) => (
+          <li key={d.fact} className="flex min-w-0 items-center gap-3 sm:flex-col sm:items-start sm:gap-0">
+            <Figure size="l" className="max-sm:w-20 max-sm:shrink-0">
+              {d.figure}
+            </Figure>
+            <span className="min-w-0 text-[14px] leading-snug text-[var(--text)]">{d.fact}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 border-t border-[var(--wash-hover)] pt-2 text-[16px] leading-snug text-[var(--text-strong)]">{own.tip}</p>
+    </section>
+  );
+}
+
+/** The own chair first; then what the war cost each side's will, and what every other chair can be proud of. */
 export default function CrisisReport({ report }: { report: Report }) {
   return (
     <>
+      {report.own.map((o) => (
+        <Own key={o.chair} own={o} />
+      ))}
       {report.lesson && <p className="hud-plate text-[15px] leading-snug text-[var(--text-strong)]">{report.lesson}</p>}
       <div className="hud-plate grid gap-x-8 gap-y-4 sm:grid-cols-2">
         {report.sides.map((s, i) => {
@@ -39,16 +66,16 @@ export default function CrisisReport({ report }: { report: Report }) {
           );
         })}
       </div>
-      <ul aria-label="The chairs of your side" className="hud-plate grid grid-cols-1 gap-1 sm:grid-cols-2">
-        {report.chairs.map((c) => (
+      <ul aria-label="The other chairs of your side" className="hud-plate grid grid-cols-1 gap-1 sm:grid-cols-2">
+        {report.chairs.filter((c) => !c.you).map((c) => (
           <li key={c.chair} className="hud-row flex min-w-0 items-center gap-2.5 px-3 py-1.5">
-            <ChairSeal chair={c.chair} size={22} className={c.you ? 'text-[var(--cta)]' : 'text-[var(--text-muted)]'} />
+            <ChairSeal chair={c.chair} size={22} className="text-[var(--text-muted)]" />
             <span className="min-w-0 flex-1">
               <HudLabel className="block truncate text-[17px]">
                 <span className="max-lg:hidden">{c.title}</span>
                 <span className="lg:hidden">{CHAIR_SHORT[c.chair]}</span>
               </HudLabel>
-              <HudFact tone={c.you ? 'main' : undefined}>{c.who}</HudFact>
+              <HudFact>{c.who}</HudFact>
             </span>
             <span className="shrink-0 text-right">
               <Figure className="block">{c.figure}</Figure>

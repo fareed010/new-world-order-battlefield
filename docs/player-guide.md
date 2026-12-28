@@ -395,7 +395,7 @@ Cabinet, to **Mute** somebody: lines, marks and requests are gone. **Remove** as
 in a private room the host decides that alone for his own side.
 
 **Watching it.** The **War map** shows the whole theatre from space; the wheel brings you down to the battlefield. Point at a mark to read its name and health; on a phone the first tap reads it, the second goes there. Upright, **View** beside the talk opens the four views, so that nothing lies on the sea. **Space** goes to a strike and shows the blow, your own first. **V** rides along with it. The results
-say why it ended, what each side lost its will to and the best number of every chair; **Again** and **Change sides** start the next war.
+say why it ended, three things done in your own chair and one to try there next, what each side lost its will to and the best number of every other chair; **Again** and **Change sides** start the next war.
 
 What to expect: between bots both sides win about equally often and a war lasts about 18 to 20 minutes. No person has tested the balance yet.
 

@@ -880,7 +880,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const highlights = finished || showDefeat || forfeit ? (
     <>
       {awards}
-      <MatchHighlights cards={highlightCards(ctrl.highlights, ctrl.crisis ? ctrl.crisis.bestStrike : undefined)} />
+      <MatchHighlights cards={highlightCards(ctrl.highlights, ctrl.crisis ? { strike: ctrl.crisis.bestStrike, chairs: ctrl.crisis.chairs } : undefined)} />
     </>
   ) : null;
   const tip = !crisis && hud.matchStats && (finished ? resultsTone === 'loss' : showDefeat && !allianceAlive) ? defeatTip(hud.matchStats.find((row) => row.isLocal), hud.matchStats, ctrl.highlights, hud.credits) : null;
