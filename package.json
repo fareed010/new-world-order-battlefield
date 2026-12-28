@@ -25,6 +25,7 @@
     "test:relay": "tsx scripts/checkAll.ts --only=relay:",
     "test:online3d": "tsx scripts/online3d.ts",
     "test:crisis": "tsx scripts/crisisOnline.ts",
+    "test:friends": "tsx scripts/friends.ts",
     "test:live": "tsx scripts/live.ts",
     "test:soak": "tsx scripts/soak3d.ts",
     "test:long": "tsx scripts/longBattle3d.ts",

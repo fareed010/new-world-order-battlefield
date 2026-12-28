@@ -39,7 +39,8 @@ export default function CallSignInput({
       <label htmlFor={id} className="menu-label">
         {label}
       </label>
-      <div className="flex gap-2">
+      {/* Where the longest call sign the game makes up does not fit beside it, "New" goes below. */}
+      <div className="flex flex-wrap gap-2">
         <input
           id={id}
           value={shown}
@@ -63,7 +64,7 @@ export default function CallSignInput({
           autoComplete="nickname"
           spellCheck={false}
           aria-describedby={`${id}-help`}
-          className="menu-field min-w-0 flex-1"
+          className="menu-field min-w-0 flex-[1_1_10rem]"
         />
         <button
           type="button"

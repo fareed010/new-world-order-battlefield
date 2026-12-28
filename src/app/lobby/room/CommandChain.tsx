@@ -99,19 +99,22 @@ export default function CommandChain({ lobby, self, pending, canInvite }: { lobb
         )}
       </div>
 
-      <ul aria-label="Commanders of your nation" className="flex flex-wrap gap-2">
+      <ul aria-label="Commanders of your nation" className="flex flex-col gap-2">
         {seats.map((p) => {
           const st = SEAT_STATE[seatStatus(p)];
           return (
-            <li key={p.id} className="flex min-w-0 flex-1 items-center gap-2.5 whitespace-nowrap text-[13px]">
+            <li key={p.id} className="flex min-w-0 items-center gap-2.5 text-[13px]">
               <Insignia callSign={p.name} emblem={p.id === self.id ? profile.emblem : null} size={32} />
-              <span className="menu-entry-name min-w-0 truncate">{p.name}</span>
-              {p.id === self.id && <span className="text-[var(--accent)]">You</span>}
-              {p.id === lobby.hostId && <span className="text-[var(--text-muted)]">Host</span>}
-              <span className={`whitespace-nowrap ${st.tone}`}>
-                <span aria-hidden>{st.glyph} </span>
-                {st.word}
-              </span>
+              {/* A long call sign takes the line for itself, and what is said about it goes below. */}
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5">
+                <span className="menu-entry-name min-w-0 [overflow-wrap:anywhere]">{p.name}</span>
+                {p.id === self.id && <span className="text-[var(--accent)]">You</span>}
+                {p.id === lobby.hostId && <span className="text-[var(--text-muted)]">Host</span>}
+                <span className={`whitespace-nowrap ${st.tone}`}>
+                  <span aria-hidden>{st.glyph} </span>
+                  {st.word}
+                </span>
+              </div>
             </li>
           );
         })}
