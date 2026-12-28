@@ -24,7 +24,7 @@ const check = (ok: boolean, what: string) => {
 for (let percent = 5; percent <= 100; percent += 5) {
   const share = percent / 100;
   const bar = TONE[hpColor(share)];
-  const type = { id: 'main_tank', name: 'Main Tank', count: 2, hurt: 0, share };
+  const type = { id: 'heavy_tank', icon: 'heavy_tank', own: null, name: 'Main Tank', count: 2, hurt: 0, share };
   for (const types of [[type], [type, { ...type, id: 'rifleman' }]]) {
     const html = renderToStaticMarkup(createElement(SelectionTiles, { sel: { types, label: '', rank: 0, rankName: null } as never, onKeep() {} }));
     const other = Object.values(TONE).filter((t) => t !== bar && html.includes(`var(${t.css})`));
