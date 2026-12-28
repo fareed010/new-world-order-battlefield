@@ -284,6 +284,17 @@ function rowsSeen(): { seen: number; all: number } {
   const rows = [...(list?.children ?? [])].map((r) => r.getBoundingClientRect());
   return { seen: box ? rows.filter((r) => r.top >= box.top - 1 && r.bottom <= box.bottom + 1).length : 0, all: rows.length };
 }
+/** The lit step says this, whatever the war needs; null = its own words again. */
+function setStep(text: string | null, wait: boolean): void {
+  const steady = (window as unknown as { __game: { crisis: { steady: { next?: unknown } } } }).__game.crisis.steady;
+  if (text === null) delete steady.next;
+  else steady.next = () => ({ text, wait, act: { do: 'panel', panel: 'aims' } });
+}
+/** Where the buttons beside the step stand. */
+function stepFits(): { tops: string } {
+  const beside = [...document.querySelectorAll('button')].filter((b) => /^(Map|Pause|Talk)$/.test((b.getAttribute('aria-label') ?? b.textContent ?? '').trim()) && b.getBoundingClientRect().top > innerHeight / 2);
+  return { tops: beside.map((b) => Math.round(b.getBoundingClientRect().top)).join(' ') };
+}
 /** What the game says when an order cannot be given. */
 function sayNo(): void {
   const g = (window as { __game?: unknown }).__game as { notice(text: string): void } | undefined;
@@ -307,6 +318,17 @@ function loseArmy(): void {
     if (e && e.hp > 0) sim.damage(e, 1e7, null, null, true);
   }
 }
+
+/** Steps of a real war: the price of an order is at its end. */
+const STEPS = [
+  ['order', 'Set the war aim: build a coalition', false],
+  ['fifty', 'Ask Saudi Arabia for its bases and buy goodwill now', false],
+  ['send', 'Send 12 drones to Saudi air base: about 6 get through. Saudi Arabia: goodwill -4', false],
+  ['long', 'Send 6 ballistic missiles to Turkmenistan air base: about 5 get through. Turkmenistan: goodwill -4', false],
+  ['deal', 'Pay for the bases in Saudi Arabia: -$400 now, goodwill +6, -4 if you do not answer', false],
+  ['wait', 'Open strait: bring more ships', true],
+  ['wait-long', 'Loading a larger wave: Khorramabad garrison would stop most of 12 ballistic missiles', true],
+] as const;
 
 /** The sentence in the line of Field orders, in px. */
 function orderSize(): { width: number; height: number } {
@@ -665,6 +687,24 @@ const CASES: Record<string, Case> = {
           await t.run(disarmCard);
           await sleep(500);
           check(await t.page.evaluate('[...document.querySelectorAll("*")].every((e) => !e.scrollTop || /auto|scroll/.test(getComputedStyle(e).overflowY))'), `${name} chair, ${width}x${height}: the page has scrolled`);
+        }
+        if (name === 'air') {
+          const wrong: string[] = [];
+          for (const [width, height] of [[844, 390], [740, 360], [667, 375]] as const) {
+            await t.page.setViewportSize({ width, height });
+            let stood = '';
+            for (const [what, text, wait] of STEPS) {
+              await t.run(setStep, text, wait);
+              await sleep(700);
+              const at = `the step ${what}, ${width}x${height}`;
+              const { tops } = (await t.run(stepFits)) as ReturnType<typeof stepFits>;
+              said(`crisis: ${at}: the buttons beside it stand at ${tops}`);
+              await t.shot(`step-${what}-${width}`);
+              if (tops !== (stood ||= tops)) wrong.push(`${at}: the buttons beside it move from ${stood} to ${tops}`);
+            }
+            await t.run(setStep, null, false);
+          }
+          check(!wrong.length, wrong.join('\n  '));
         }
         // The tabs of several chairs stand over the same cards.
         await t.run(takeChairs, CHAIR_NAVY, CHAIR_FINANCE);

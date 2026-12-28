@@ -112,7 +112,7 @@ export function ChairStep({ crisis, desk, onChange }: { crisis: CrisisHud; desk:
         <ChairSeal chair={crisis.chair} size={18} className="text-[var(--cta)]" />
         <HudLabel>{CHAIR_SHORT[crisis.chair]}</HudLabel>
       </span>
-      <NextLine next={crisis.next} touch className="min-w-0 flex-1" onPress={() => desk.doNext()} onLook={() => desk.lookNext()} />
+      <NextLine next={crisis.next} touch className="min-w-0 flex-1 !py-0" onPress={() => desk.doNext()} onLook={() => desk.lookNext()} />
     </div>
   );
 }
