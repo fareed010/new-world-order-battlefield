@@ -4,7 +4,7 @@ import { startTransition, useCallback, useEffect, useEffectEvent, useMemo, useRe
 import { useRouter } from 'next/navigation';
 import { nationOfSeat, type MatchConfig, type PlayerId } from '@/shared/types';
 import type { SkirmishBot } from '@/engine';
-import { getMapCatalogEntry } from '@/config/maps/catalog';
+import { getMapCatalogEntry, type MapId } from '@/config/maps/catalog';
 import { clearSkirmish, holdSkirmishMounted, loadSkirmish, markSkirmishFinished, nextChallenge, skirmishEndedCard, pinSkirmishCountries, planSkirmish, skirmishDiplomacyLabel, skirmishOpponentNationId, skirmishSetupQuery, startingAllies, stepDifficulty, type SkirmishSetup } from '@/lib/skirmish';
 import { CRISIS_WIN, crisisChoice, startCrisis } from '@/lib/crisis';
 import { CHAIR_PRESIDENT, firstOffered } from '@/config/theatre';
@@ -69,6 +69,7 @@ import ViewSwitch, { ViewFold } from './hud/ViewSwitch';
 import { INK } from './game/hudInk';
 import { Bar, BarButton, Message } from './hud/Message';
 import { Figure, HudButton, HudLabel, HudNote, KeyCap, Meter, OnGamepad } from './hud/ui';
+import { warmBattle } from '@/app/earth/warm';
 import { destinationOf } from './loading/destination';
 import { LoadingScreen } from './loading/LoadingScreen';
 import { StillLoading } from './loading/StillLoading';
@@ -804,6 +805,9 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
         router.replace(startSkirmish(easierSetup));
       }
     : undefined;
+  // The battle of the report's lit button comes while it is read; with people their new room sees to it.
+  const nextLand = isSkirmish && finished ? (((following?.setup ?? harderSetup)?.mapId ?? config.mapId) as MapId) : null;
+  useEffect(() => (nextLand ? warmBattle(nextLand, { afterBattle: true }) : undefined), [nextLand]);
   const setupLabel = skirmishSetup?.operation?.campaignId ? 'Campaign' : 'Change setup';
   const changeSetup = () => {
     if (!finished) writeRecord(outcome);

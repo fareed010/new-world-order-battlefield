@@ -238,7 +238,7 @@ class Battlefield implements Terrain {
   }
 }
 
-export { battlesBegun, forgetSurvey, surveyAhead } from './ahead';
+export { battlesBegun, forgetSurveys, surveyAhead } from './ahead';
 
 export async function create(ctx: ModuleContext): Promise<Terrain> {
   const { state, mapId, quality } = ctx;

@@ -1,9 +1,9 @@
-/** The survey made in the menu: one at a time, for one battle on the very map it was made for, and gone when it is not wanted. */
+/** The survey made in the menu: for one battle on the very map it was made for, and gone when it is not wanted. A second one stays only where it is asked for. */
 
 import assert from 'node:assert/strict';
 import { loadMapDefinition } from '@/engine/map';
 import { getMapDefinition } from '@/config/maps';
-import { forgetSurvey, surveyAhead, takeSurvey } from '../ahead';
+import { forgetSurveys, surveyAhead, takeSurvey } from '../ahead';
 import { surveyJob } from '../job';
 import type { Survey } from '../survey';
 
@@ -56,7 +56,7 @@ async function main(): Promise<void> {
   const second = survey();
   last().onmessage!({ data: { result: second.ground } });
   await settled();
-  forgetSurvey();
+  forgetSurveys();
   await settled();
   assert.equal(second.closed(), 2, 'pictures nobody wants stay in memory');
 
@@ -65,6 +65,20 @@ async function main(): Promise<void> {
   dug.map.tiles[dug.map.tiles.indexOf(3)] = 0;
   assert.equal(await takeSurvey(dug), null, 'a battle joined in the middle gets the ground of its start');
   assert(last().ended, 'and that survey runs on');
+
+  surveyAhead('gulf');
+  const theatre = last();
+  surveyAhead('gbr', 'gulf');
+  const quick = last();
+  assert(quick !== theatre && !theatre.ended && !quick.ended, 'two lands that are both likely are both surveyed');
+  surveyAhead('gulf', 'gbr');
+  assert.equal(last(), quick, 'and stay when the other one is lit');
+  const [one, two] = [survey(), survey()];
+  theatre.onmessage!({ data: { result: one.ground } });
+  quick.onmessage!({ data: { result: two.ground } });
+  assert.equal(await takeSurvey(jobOf('gbr')), two.ground, 'the battle gets its own');
+  await settled();
+  assert.deepEqual([one.closed(), two.closed()], [2, 0], 'and the other one gives its memory back');
 
   surveyAhead('gbr');
   const early = takeSurvey(jobOf('gbr'));

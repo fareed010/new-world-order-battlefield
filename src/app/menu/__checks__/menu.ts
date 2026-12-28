@@ -109,6 +109,34 @@ eq(early({ type: 'keydown', key: 'Enter', target: quiet }), 'quiet', 'and so doe
 eq([early([{ type: 'click', target: quiet }, { type: 'keydown', key: 'a' }]), early([{ type: 'keydown', key: 'a' }, { type: 'click', target: quiet }])], ['quiet', 'quiet'], 'whoever asked for no sound gets none, whatever else he presses');
 eq([early({ type: 'keydown', key: 'Tab' }), early({ type: 'keydown', key: 'r', ctrlKey: true }), early({ type: 'click', target: on(null) })], [null, null, null], 'Tab, a shortcut and a click beside it do not');
 eq([early({ type: 'keydown', key: 'a' }, {}, 'title'), early({ type: 'keydown', key: 'a' }, { 'rts.menu.seen': 'true' })], [null, null], 'nothing is kept once the page listens, nor where there is no title');
+
+/** The menu's words before React runs: which one is lit, and which one is kept, after these presses. */
+function onMenu(stored: Record<string, string>, ...press: ((word: (id: string) => unknown) => Press)[]) {
+  const heard: Record<string, (e: Press & { preventDefault: () => void }) => void> = {};
+  const dataset: Record<string, string> = {};
+  const words = ['crisis', 'play', 'campaign'].map((id) => {
+    const word = { lit: id === 'crisis' ? 'true' : 'false', dataset: { item: id }, setAttribute: (_: string, v: string) => (word.lit = v), focus() {}, closest: (q: string): unknown => (/^button|, button/.test(q) ? word : null) };
+    return word;
+  });
+  vm.runInNewContext(MENU_BOOT_SCRIPT, {
+    localStorage: { getItem: (k: string) => stored[k] ?? null },
+    location: { hash: '', pathname: '/profile' },
+    matchMedia: () => ({ matches: false }),
+    addEventListener: (type: string, f: (typeof heard)[string]) => (heard[type] = f),
+    document: { querySelector: (q: string) => (q.startsWith('button[') ? words.find((w) => w.lit === 'true') : {}), querySelectorAll: () => words, documentElement: { dataset, style: { setProperty() {} } } },
+  });
+  for (const p of press) {
+    const e = p((id) => words.find((w) => w.dataset.item === id));
+    heard[e.type]?.({ target: on(null), preventDefault() {}, ...e });
+  }
+  return [dataset.menuItem ?? null, words.filter((w) => w.lit === 'true').map((w) => w.dataset.item).join()];
+}
+const back = { 'rts.menu.seen': 'true' };
+eq(onMenu(back, (word) => ({ type: 'click', target: word('play') })), ['play', 'play'], 'an early click on Quick battle is kept and lit');
+eq(onMenu(back, () => ({ type: 'keydown', key: 'Enter' })), ['crisis', 'crisis'], 'Enter confirms the word that is lit');
+eq(onMenu(back, (word) => ({ type: 'click', target: word('play') }), (word) => ({ type: 'click', target: word('campaign') })), ['campaign', 'campaign'], 'the last press counts');
+eq(onMenu(back, () => ({ type: 'keydown', key: 'ArrowDown' }), () => ({ type: 'click' }), () => ({ type: 'keydown', key: 'Enter', ctrlKey: true })), [null, 'crisis'], 'other keys, a click beside the words and a shortcut keep nothing');
+eq(onMenu({}, (word) => ({ type: 'click', target: word('play') }))[0], null, 'behind the title no word is pressed');
 eq(boot({}), { seen: false, wide: null, fetched: null }, 'a first visit gets the title moment');
 eq(boot({}, '#campaign').seen, true, 'a link to a panel does not');
 eq(boot({}, '#join').seen, false, 'any other hash does');

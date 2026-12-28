@@ -189,7 +189,7 @@ export default function LobbyClient() {
   // A war with people waits for nobody's battlefield: it comes while the room is read, and all of it once this player is ready.
   const land = lobby && self ? (lobby.settings.mapId as MapId) : null;
   const certain = !!self?.ready;
-  useEffect(() => (land ? warmBattle(land, certain) : undefined), [land, certain]);
+  useEffect(() => (land ? warmBattle(land, { certain }) : undefined), [land, certain]);
   const err = snap.lastError;
   // Where the page goes once the room is gone (playtest 13: the way back to the main menu landed on /play, because
   // the no-room redirect below replaced the router.push('/') it raced).

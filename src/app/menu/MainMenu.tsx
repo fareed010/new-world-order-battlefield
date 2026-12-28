@@ -17,7 +17,7 @@ import { wonCount } from '@/lib/campaign';
 import { CRISES } from '@/lib/crisis';
 import { DESCRIPTION } from '@/lib/preview';
 import { cancelQuickPlay, isBusy, playVsAiUrl, quickPlayStore } from '@/lib/quickPlay';
-import { menuSeen, takeEarlyPress, type PanelId } from './boot';
+import { menuSeen, takeEarlyItem, takeEarlyPress, type PanelId } from './boot';
 import CampaignPanel from './CampaignPanel';
 import CrisisPanel from './CrisisPanel';
 import { Hints, Plate } from './chrome';
@@ -58,8 +58,11 @@ export default function MainMenu() {
   const stage = !hydrated ? 'boot' : seen || panel ? 'menu' : 'title';
 
   // The land of what is lit or open. World Crisis is lit first, and is fought elsewhere than a quick battle.
-  const land = panel === 'crisis' || (!panel && lit === 'crisis') ? CRISES[0].mapId : battlefield;
-  useEffect(() => warmBattle(land), [land]);
+  const crisis = panel === 'crisis' || (!panel && lit === 'crisis');
+  const theatre = CRISES.at(0)?.mapId ?? battlefield;
+  const [first, second] = crisis ? [theatre, battlefield] : [battlefield, theatre];
+  const launching = flight.to !== null;
+  useEffect(() => warmBattle(first, launching ? {} : { next: second }), [first, second, launching]);
 
   // Into the panel, and back to the item it came from.
   const was = useRef<PanelId | null>(null);
@@ -86,12 +89,19 @@ export default function MainMenu() {
     menuSeen.set(true);
   };
   const catchUp = useEffectEvent(() => {
+    const early = takeEarlyItem();
+    const item = early && root.current?.querySelector<HTMLElement>(`button[data-item="${early}"]`);
+    if (item) {
+      // The boot script gave it the focus already, so nothing tells React which one is lit.
+      setLit(early as ItemId);
+      return item.click();
+    }
     const pressed = takeEarlyPress();
     if (pressed === 'quiet') enterQuietly();
     else if (pressed === 'sound') enter();
   });
   useEffect(() => {
-    if (stage === 'title') catchUp();
+    if (stage !== 'boot') catchUp();
   }, [stage]);
   const play = () => flight.launch(playVsAiUrl);
   const device = useSteering(root, {
@@ -115,6 +125,8 @@ export default function MainMenu() {
   const item = (id: ItemId) => ({
     'data-item': id,
     'data-lit': lit === id,
+    // An early press lights another one before React runs (boot.ts).
+    suppressHydrationWarning: true,
     // The pointer and the keys move one and the same light.
     onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
       if (e.pointerType === 'mouse' && document.activeElement !== e.currentTarget) e.currentTarget.focus({ preventScroll: true });

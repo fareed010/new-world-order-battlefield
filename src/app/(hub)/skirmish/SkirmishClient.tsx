@@ -9,6 +9,7 @@ import { PLAYABLE_NATION_ORDER } from '@/config/countryFacts';
 import { MAP_CATALOG, WORLD_MAP_ID, getMapCatalogEntry, type MapId } from '@/config/maps/catalog';
 import { MAP_CLIMATE, homelandOf } from '@/config/maps/battlefields';
 import WarEarth from '@/app/earth/WarEarth';
+import { warmBattle } from '@/app/earth/warm';
 import type { AIDifficulty } from '@/engine';
 import { BLOCS } from '@/config/blocs';
 import {
@@ -253,6 +254,9 @@ export default function SkirmishClient() {
     setConditions(next.conditions);
     setAdvanced((v) => v || needsAdvanced(next));
   }, []);
+
+  // The battle comes while its setup is read.
+  useEffect(() => warmBattle(mapId as MapId), [mapId]);
 
   const map = getMapCatalogEntry(mapId);
   const skies = weathersOn(mapId);

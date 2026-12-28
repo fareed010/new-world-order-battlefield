@@ -17,15 +17,20 @@ const arrived = { blob: async () => new Blob() };
 /** Everything asked for, in order. */
 const asked: string[] = [];
 const sharpEarth = () => asked.filter((url) => /^\/geo\/earth\/(day-4k|night|clouds|normal|ocean)\.webp$/.test(url));
-const slowly = (url: string) => {
+/** Lands that were called off while they came. */
+const stopped = new Set<string>();
+const slowly = (url: string, { signal }: { signal?: AbortSignal } = {}) => {
   asked.push(url);
   const land = /^\/geo\/maps\/(\w+)\//.exec(url)?.[1];
   if (!land) return Promise.resolve(arrived);
+  signal?.addEventListener('abort', () => stopped.add(land));
   return new Promise((resolve) => onTheWay.set(land, [...(onTheWay.get(land) ?? []), () => resolve(arrived)]));
 };
 const canvas = { getContext: () => ({ getExtension: () => null, getParameter: () => 'a card' }) };
 const nothing = () => {};
 let phone = false;
+const machine: { deviceMemory?: number; hardwareConcurrency: number } = { deviceMemory: 4, hardwareConcurrency: 8 };
+Object.defineProperty(globalThis, 'navigator', { value: machine });
 Object.assign(globalThis, {
   Worker: Survey,
   fetch: slowly,
@@ -52,7 +57,7 @@ async function main(): Promise<void> {
   const { surveyJob } = await import('@/app/play/[matchId]/game3d/terrain/job');
   // Its code is there, as in a menu that has been open for a moment: how long that takes is not what this looks at.
   await import('@/app/play/[matchId]/game3d/terrain');
-  type Land = 'gulf' | 'gbr';
+  type Land = 'gulf' | 'gbr' | 'deu' | 'irn' | 'usa' | 'chn' | 'bra' | 'aus';
   /** The battle asks for its ground; true = the menu's survey is there for it. */
   const battleGetsIt = async (id: Land) => {
     const ground = takeSurvey(surveyJob(id, loadMapDefinition(getMapDefinition(id))));
@@ -88,12 +93,57 @@ async function main(): Promise<void> {
   warmBattle('gulf');
   await until('back in the menu, the next battle is surveyed', () => surveys === 2);
 
+  // A machine with room prepares the other battle of the menu as well, but behind the first.
+  machine.deviceMemory = 8;
+  onTheWay.clear();
+  surveys = 0;
+  const off = warmBattle('deu', { next: 'irn' });
+  await until('the first land is asked for', () => onTheWay.get('deu')?.length === 4);
+  await settled();
+  assert.equal(onTheWay.has('irn'), false, 'the second land takes the line from the first');
+  await arrive('deu');
+  await until('the second land follows', () => onTheWay.get('irn')?.length === 4);
+  await arrive('irn');
+  await until('both are surveyed', () => surveys === 2);
+  off();
+  warmBattle('irn', { next: 'deu' });
+  await settled();
+  assert.equal(surveys, 2, 'the light moves to the other one: nothing is done twice');
+  assert.equal(await battleGetsIt('irn'), true, 'and its battle gets the survey');
+
+  // Whoever presses Play needs the line for that battle alone.
+  onTheWay.clear();
+  const early = warmBattle('bra', { next: 'aus' });
+  await until('the first land is asked for', () => onTheWay.get('bra')?.length === 4);
+  early();
+  await arrive('bra');
+  assert.equal(onTheWay.has('aus'), false, 'the second land is not begun once the menu is left');
+  const late = warmBattle('bra', { next: 'aus' });
+  await until('the second land is on its way', () => onTheWay.get('aus')?.length === 4);
+  late();
+  assert.deepEqual([...stopped], ['aus'], 'and called off when it is');
+
+  machine.deviceMemory = 4;
+  onTheWay.clear();
+  warmBattle('usa', { next: 'chn' });
+  await until('the first land is asked for', () => onTheWay.get('usa')?.length === 4);
+  await arrive('usa');
+  assert.equal(onTheWay.has('chn'), false, 'with little memory one land has to do');
+  assert.equal(await battleGetsIt('usa'), true);
+  surveys = 0;
+  warmBattle('usa', { afterBattle: true });
+  await settled();
+  assert.equal(surveys, 0, 'nor is there room beside a battle that still stands');
+  machine.deviceMemory = 8;
+  warmBattle('usa', { afterBattle: true });
+  await until('on a larger machine the rematch is surveyed while the report is read', () => surveys === 1);
+
   phone = true;
   const leave = warmBattle('jpn');
   await settled();
   assert.equal(onTheWay.has('jpn'), false, 'a phone whose player only looks pays for no land');
   leave();
-  warmBattle('jpn', true);
+  warmBattle('jpn', { certain: true });
   await until('a player who has said Ready gets the land at once', () => onTheWay.get('jpn')?.length === 4);
   console.log('warm: ok');
   process.exit(0);
