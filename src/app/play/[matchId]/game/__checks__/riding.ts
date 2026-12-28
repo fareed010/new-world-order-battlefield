@@ -6,7 +6,7 @@
  * choice after a loss is the player's.
  */
 
-import { SUBTILES_PER_TILE as S, type Entity, type LocalCommand, type MapEvent } from '@/engine';
+import { NEUTRAL_OWNER_ID, SUBTILES_PER_TILE as S, type Entity, type LocalCommand, type MapEvent } from '@/engine';
 import type { MatchConfig } from '@/shared/types';
 import { airliftRefusal } from '@/engine/airlift';
 import { LandingGround, planAirlift } from '../airliftPlan';
@@ -895,6 +895,57 @@ async function main(): Promise<void> {
   c.cancelQueues();
   run(3);
   check(barracks.productionQueue.length === 0, 'cancelling the queues leaves units in them');
+
+  // A ridden MCV that set up a base, or an Engineer who took a derrick, was 'lost: hit from out of sight'.
+  {
+    const cc = c as unknown as { hint: { text: string } | null; cam: { x: number; y: number }; loop: { issue(cmd: LocalCommand): boolean } };
+    const free = (r: number): { x: number; y: number } | null => {
+      const taken = (tx: number, ty: number) => sim.state.entities.some((e) => e.hp > 0 && tx >= Math.floor(e.x / S) - r && tx <= Math.floor(e.x / S) + Math.max(1, e.tileW) + r && ty >= Math.floor(e.y / S) - r && ty <= Math.floor(e.y / S) + Math.max(1, e.tileH) + r);
+      for (let y = 8; y < sim.state.height - 8; y++) for (let x = 8; x < sim.state.width - 8; x++) if (!taken(x, y)) return { x, y };
+      return null;
+    };
+    const stand = (what: string, at: { x: number; y: number }, text: string, id: number) => {
+      const { hint, cam } = cc;
+      check(!views.mourning && views.pilot === null, `${what}: the ride ends as a loss`);
+      check(hint?.text === text, `${what}: the player is told "${hint?.text}", not "${text}"`);
+      check(sim.getEntity(id) === undefined, `${what}: setup: the unit is still there`);
+      const off = { x: cam.x, y: cam.y };
+      c.centerOnTile(at.x, at.y);
+      check(Math.hypot(cam.x - off.x, cam.y - off.y) < 1, `${what}: the command view does not stand over the building`);
+    };
+    const yards = () => sim.state.entities.filter((e) => e.kind === 'structure' && e.ownerId === 'me' && e.hp > 0 && sim.getStructureDef(e)?.role === 'construction');
+    const spot = free(4)!;
+    views.leave();
+    const mcv = spawn('mcv', spot.x, spot.y);
+    views.enter(mcv);
+    run(2);
+    const before = yards().length;
+    press('f');
+    run(4);
+    const base = yards().at(-1)!;
+    check(yards().length === before + 1, 'setup: F does not deploy the ridden MCV');
+    stand('an MCV deployed', { x: base.x / S + base.tileW / 2, y: base.y / S + base.tileH / 2 }, 'Base set up', mcv.id);
+
+    const field = free(4)!;
+    const tech = sim.getPlayer('me').techTree.structures.oil_derrick ?? { ...sim.getPlayer('me').techTree.structures.power_plant, id: 'oil_derrick' };
+    const derrick = (sim as unknown as { placeStructure(...args: unknown[]): Entity }).placeStructure({ id: NEUTRAL_OWNER_ID }, tech, field.x, field.y, true);
+    const engineer = spawn('engineer', field.x - 2, field.y);
+    run(1);
+    views.enter(engineer);
+    cc.loop.issue({ type: 'ATTACK', unitIds: [engineer.id], targetId: derrick.id });
+    run(60);
+    check(derrick.ownerId === 'me', 'setup: the Engineer does not take the derrick');
+    stand('a derrick taken', { x: derrick.x / S + derrick.tileW / 2, y: derrick.y / S + derrick.tileH / 2 }, `${sim.getStructureDef(derrick)?.name} captured`, engineer.id);
+
+    // Shot on the way to it, or with a base going up elsewhere, he is lost all the same.
+    const second = spawn('mcv', spot.x + 12, spot.y);
+    views.enter(second);
+    run(2);
+    second.hp = 0;
+    run(2);
+    check(views.mourning, 'a ridden MCV that is shot is no loss');
+    views.leave();
+  }
 
   // 'You have the wheel' was said to a soldier on foot, and stood over the word DEFEAT.
   {

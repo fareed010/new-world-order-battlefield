@@ -1037,6 +1037,13 @@ export class ViewControl {
       this.thrownOut();
       return;
     }
+    const done = this.record?.usedUp();
+    if (done) {
+      this.thrownOut();
+      this.host.centerOnTile(done.x, done.y);
+      this.host.notice(done.text);
+      return;
+    }
     this.fellAt = { ms: performance.now(), tile: { x: Math.floor(p.drive.x), y: Math.floor(p.drive.z) } };
     const last = (this.record ?? new RideRecord(sim, p.unitId, (e) => this.host.sees(e))).fell();
     const options = afterLoss(sim, this.host.ridable(), p.drive.x, p.drive.z, this.squad.ids);
