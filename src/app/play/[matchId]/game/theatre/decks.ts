@@ -115,12 +115,12 @@ export const armyFull = (c: Crisis, unit: UnitTypeId): string | null => (c.sim.u
 const OF_THE_KIND: Readonly<Record<string, readonly UnitTypeId[]>> = { tanks: ['light_tank'] };
 
 const armsHere = (c: Crisis) => THEATRE_ARMS[c.view.def.sides[c.side].countryId];
-/** Of a squad of two types both are named: "M7, Javelin". */
+/** A squad of two types is called after the first, which is most of it: both names are too long for a card. */
 function ownUnits(c: Crisis, types: readonly UnitTypeId[]): OwnFace | null {
   const arms = armsHere(c)?.units;
-  const names = types.flatMap((id) => arms?.[id as keyof SideArms['units']] ?? []);
+  const first = arms?.[types[0] as keyof SideArms['units']];
   const def = c.sim.findPlayer(c.nationId)?.techTree.units[types[0]];
-  return names.length && def ? { icon: iconOf(def), short: names.map((n) => n.short).join(', '), ...(types.length === 1 && { name: names[0].name }) } : null;
+  return first && def ? { icon: iconOf(def), short: first.short, ...(types.length === 1 && { name: first.name }) } : null;
 }
 
 function train(id: string, label: string, chair: number, batch: readonly { unit: UnitTypeId; count: number }[]): CrisisCard {

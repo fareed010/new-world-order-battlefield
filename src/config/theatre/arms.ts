@@ -80,7 +80,7 @@ export const THEATRE_ARMS: Readonly<Partial<Record<CountryId, SideArms>>> = {
   iran: {
     nation: 'iran',
     units: {
-      rifleman: known('iran', 'rifleman', 'Masaf'),
+      rifleman: known('iran', 'rifleman', 'Masaf-2'),
       rocket_trooper: known('iran', 'rocket_trooper', 'Toophan'),
       recon_buggy: known('iran', 'recon_buggy', 'Safir'),
       light_tank: known('iran', 'light_tank', 'Makran'),

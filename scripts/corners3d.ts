@@ -1763,7 +1763,7 @@ const CASES: Record<string, Case> = {
           said(`cards: ${own}, ${width}x${height}: ${names.join(', ')}`);
           // Four orders of ground and sea, three batteries, three weapons that fly.
           check(names.length >= 10, `${own}, ${width}x${height}: only ${names.length} cards have a name of their own`);
-          const strange = names.flatMap((n) => n.split(', ')).filter((n) => !shorts(own).includes(n) || shorts(foe).includes(n));
+          const strange = names.filter((n) => !shorts(own).includes(n) || shorts(foe).includes(n));
           check(!strange.length, `${own}, ${width}x${height}: the enemy's names on own cards: ${strange.join(', ')}`);
         }
       }
