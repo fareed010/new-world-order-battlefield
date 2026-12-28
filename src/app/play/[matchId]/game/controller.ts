@@ -123,7 +123,7 @@ import { drawnAt, flatUp, flightUp, type DrawnPlace } from '../game3d/drawnAt';
 import { clampCamera, clearRect, focusOffset, gridToScreen, gridToWorld, homeCameraY, screenToGrid, screenToTile, screenToWorld, stretchY, worldToGrid, type Camera, type Insets, type Point } from './iso';
 import type { BattleView } from '../game3d/BattleView';
 import { LandingGround, canBeLifted, hasAirlift, planAirlift } from './airliftPlan';
-import { drawDriveHud, drawPadCursor, drawRideMarker, driveBoxes } from './driveHud';
+import { drawDriveHud, drawPadCursor, drawRideMarker, driveBoxes, rideMarkerHalf, rideMarkerPlace } from './driveHud';
 import { NARROW_QUERY } from '../hud/hudLayout';
 import { HudBoxes, type Box } from '../game3d/hudBoxes';
 import { mapWord, meets, signAt } from './keepOut';
@@ -1498,6 +1498,7 @@ export class GameController {
         const front = units.length ? followFocus(this.marchPoints(units), this.attackTarget, FOLLOW_CLUSTER_TILES) : null;
         return front && { units, front };
       },
+      quiet: () => !this.attackGroup.length && !this.retreat && !this.fight() && !this.latestPlacedAlert(ATTACK_ALERT_KINDS),
       airlift: (unitId, near) => this.airliftRidden(unitId, near),
       flightBack: () => this.flightBack(),
       select: (id) => {
@@ -2683,16 +2684,27 @@ export class GameController {
     return a && { name: a.def.name, left: a.left, wait: a.wait };
   }
 
+  /** Where the sign over that unit was drawn last: a press on it is a press on the offer. */
+  private rideSign: Box | null = null;
+
+  private pressRideSign(x: number, y: number): boolean {
+    const b = this.rideSign;
+    return !!b && meets(b, { x0: x, y0: y, x1: x, y1: y }) && this.views.takeFirstRide();
+  }
+
   /** "Drive me" over the unit a newcomer is asked to take. */
   private drawFirstRide(ctx: CanvasRenderingContext2D, now: number, taken: Box[]): void {
+    this.rideSign = null;
     const u = this.views.firstRide();
     if (!u) return;
     const a = this.loop.renderAlpha;
     const p = gridToScreen(this.cam, (u.prevX + (u.x - u.prevX) * a) / SUBTILES_PER_TILE, (u.prevY + (u.y - u.prevY) * a) / SUBTILES_PER_TILE);
-    const at: Box = { x0: p.x - 34, y0: p.y - 34 * this.cam.zoom - 50, x1: p.x + 34, y1: p.y - 34 * this.cam.zoom };
-    if (at.y0 < 0 || taken.some((b) => meets(b, at))) return;
-    taken.push(at);
-    drawRideMarker(ctx, this.dpr, p.x, p.y - 34 * this.cam.zoom, this.touchInput || window.matchMedia('(pointer: coarse)').matches ? 'DRIVE' : this.views.onPad ? PAD.view.name : 'V', reducedMotionNow() ? 0 : now);
+    const key = this.touchInput || window.matchMedia('(pointer: coarse)').matches ? 'DRIVE' : this.views.onPad ? PAD.view.name : 'V';
+    const at = rideMarkerPlace(p.x, p.y, this.cam.zoom, rideMarkerHalf(ctx, key), { w: this.cam.viewW, h: this.cam.viewH }, taken);
+    if (!at) return;
+    this.rideSign = at.box;
+    taken.push(at.box);
+    drawRideMarker(ctx, this.dpr, at, key, reducedMotionNow() ? 0 : now);
   }
 
   private explored(x: number, z: number): boolean {
@@ -5030,6 +5042,7 @@ export class GameController {
     const d = this.drag;
     this.drag = null;
     if (d.active) this.boxSelect(d.x0, d.y0, d.x1, d.y1, ev.shiftKey);
+    else if (this.pressRideSign(d.x0, d.y0)) return;
     else if (this.simpleClickOrders(d.x0, d.y0)) this.simpleGroundOrder(d.x0, d.y0, ev.shiftKey, ev.ctrlKey || ev.metaKey);
     else if (!this.doubleClickSelect(d.x0, d.y0)) this.clickSelect(d.x0, d.y0, ev.shiftKey);
   }
@@ -5314,6 +5327,7 @@ export class GameController {
       this.uiListener?.();
       return;
     }
+    if (this.pressRideSign(sx, sy)) return;
     const target = this.pick(sx, sy);
     if (target && target.ownerId === this.localNationId && this.doubleClickSelect(sx, sy)) return;
     if (target && target.ownerId === this.localNationId) this.clickSelect(sx, sy, false);

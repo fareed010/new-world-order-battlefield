@@ -17,6 +17,7 @@ import { hullLow, sightOf } from './gunHud';
 import { HOSTILE, READY } from './hudInk';
 import { KeyLessons, type Lesson } from './keyLessons';
 import { hasRidden } from './graphics';
+import { RideOffer } from './rideOffer';
 import { clearRect, focusOffset, gridToWorld, worldToGrid, type Camera } from './iso';
 import { CONTROL_GRACE_TICKS, Pilot, turnBetween, type PilotHost, type PilotMode } from './pilot';
 import { hasWebGL2 } from '../game3d/webgl';
@@ -214,6 +215,8 @@ export interface ViewHost {
   rideStrike(commands: boolean): boolean;
   /** The one-tap ATTACK under way: its units, and where its front is (tiles). */
   attackers(): { units: Entity[]; front: { x: number; y: number } } | null;
+  /** No attack or defence is under way or was a moment ago. */
+  quiet(): boolean;
   /** Fly the ridden unit to the front, or to `near` when given. */
   airlift(unitId: EntityId, near: TilePos | null): void;
   /** The unit the Airlift can take back to where the last one fell, or null. */
@@ -287,6 +290,8 @@ export class ViewControl {
   private helped: { tick: number; unit: Entity | null } = { tick: -1, unit: null };
   readonly lessons = new KeyLessons();
   private offered: EntityId | null = null;
+  private readonly offer = new RideOffer();
+  private offerNow: { tick: number; unit: Entity | null } = { tick: -1, unit: null };
   private deafUntil = -Infinity;
   private leftMs = -Infinity;
   private suspended = false;
@@ -825,9 +830,18 @@ export class ViewControl {
     return type === p.unit.typeId ? null : this.bestRide(units.filter((e) => e.typeId === type), p.drive.x, p.drive.z);
   }
 
-  /** The unit a player who has never ridden one is asked to take, from the command view; null = nothing to ask. */
+  /** The unit a player who has never ridden one is asked to take, from the command view and only now and then (RideOffer); null = nothing to ask. */
   firstRide(): Entity | null {
-    if (!this.battle || !this.commanding || hasRidden.get() || this.host.sim.state.phase !== 'running') return null;
+    const { sim } = this.host;
+    if (!this.battle || !this.commanding || hasRidden.get() || sim.state.phase !== 'running' || this.offer.over(sim.tick)) return null;
+    if (this.offerNow.tick !== sim.tick) {
+      const unit = this.unitToOffer();
+      this.offerNow = { tick: sim.tick, unit: unit && this.offer.up(sim.tick, goodSeat(sim, unit), this.host.quiet()) ? unit : null };
+    }
+    return this.offerNow.unit;
+  }
+
+  private unitToOffer(): Entity | null {
     const { sim } = this.host;
     const units = this.host.driveable().filter((e) => sim.getUnitDef(e)?.weapon);
     if (!units.length) return null;
@@ -862,9 +876,11 @@ export class ViewControl {
     return frontRide(this.host.sim, units, { x, y }) ?? this.bestRide(units, x, y);
   }
 
-  takeFirstRide(): void {
+  /** False when nothing is offered now. */
+  takeFirstRide(): boolean {
     const unit = this.firstRide();
     if (unit) this.enter(unit);
+    return !!unit;
   }
 
   /** Another own armed unit under fire (null = none, it is this one, or a graver alert is up: G answers what is shown). */

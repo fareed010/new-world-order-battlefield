@@ -30,6 +30,7 @@ import ResultsOverlay, { type ResultAction } from './ResultsOverlay';
 import FieldOrders, { type OrderTold } from './FieldOrders';
 import SuperweaponTimers from './hud/SuperweaponTimers';
 import { PAD, onPadPress } from './game/gamepad';
+import { RIDE_OFFER_S } from './game/rideOffer';
 import { aimText, nationNotices } from './game/notices';
 import OperationGoal from './hud/OperationGoal';
 import { CAMPAIGN } from '@/config/campaign';
@@ -120,7 +121,6 @@ const LEAD = 'mt-3 border-l-4 border-[var(--cta)] pl-3 text-[15px] leading-snug 
 /** How long a new commander is told how to select something. */
 const FIRST_CLICK_LESSON_S = 60;
 /** On wide windows, with one notice at a time, the offer of a first ride leads for this long; the objective follows. */
-const RIDE_OFFER_FIRST_S = 20;
 
 /** Match clock as m:ss (e.g. 12:34). */
 function formatClock(seconds: number): string {
@@ -1047,7 +1047,7 @@ export default function GameCanvas({ config, seatId, bots, skirmishSetup }: Game
   const ownGoal = !!skirmishSetup?.operation?.campaignId || config.objective !== undefined;
   // Without a touch screen (that one has its briefing chip): the objective once at the start, then how to give the
   // first order. One thing at a time.
-  const offerS = !narrow && firstRide ? RIDE_OFFER_FIRST_S : 0;
+  const offerS = !narrow && firstRide ? RIDE_OFFER_S : 0;
   const lesson =
     crisis || touch || finished || hud.localDefeated || hud.elapsedSeconds < offerS
       ? null

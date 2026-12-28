@@ -10,6 +10,7 @@ import { PAD } from './gamepad';
 import { drawAimers, drawCover, drawDanger, drawKiller, drawIncoming, drawCrosshair, drawHits, drawLead, drawLowHull, drawSight, drawSplash, drawThreats, recordText, type GunHudInput } from './gunHud';
 import { BONE, CTA, DARK, DIM, HOSTILE, INK, READY, SHADOW, WARN, figure, key, keyWidth, line, meter, plate, setFont, shadeBand, text } from './hudInk';
 import type { Box } from '../game3d/hudBoxes';
+import { meets } from './keepOut';
 import type { KeyLessons, Lesson } from './keyLessons';
 import type { Pilot } from './pilot';
 import { tacMapBox, tacMapPlace } from './tacMap';
@@ -103,23 +104,67 @@ function wayOut({ sim, pilot, touch, pad, mayDrive }: DriveHudInput): string {
   return a && a.wait <= 0 && a.def.speedPct > 0 ? `${touch ? 'Ability' : pad ? PAD.ability.name : 'Q'}: ${a.def.name}, then get clear: ${mends}` : sim.config.bigFights ? 'Break off: out of the fight the crew mends it' : 'Break off and get repaired at your base';
 }
 
-/** A pointer over a unit that asks to be ridden: its key on an amber plate, bobbing. */
-export function drawRideMarker(ctx: CanvasRenderingContext2D, dpr: number, x: number, y: number, key: string, nowMs: number): void {
+/** A pointer to a unit that asks to be ridden: where its tip is, the middle of its plate, and the room it takes with its bobbing. */
+export interface RideMarkerPlace {
+  readonly side: 'over' | 'left' | 'right';
+  readonly x: number;
+  readonly y: number;
+  readonly box: Box;
+}
+
+const MARKER_TIP = 9;
+const MARKER_BOB = 4;
+
+/** Half the width of its plate. */
+export function rideMarkerHalf(ctx: CanvasRenderingContext2D, key: string): number {
+  setFont(ctx, 'label', 22);
+  return Math.max(17, ctx.measureText(key).width / 2 + 14);
+}
+
+/** Over the unit at (x, y); where the HUD stands there, on its freer side with the tip towards it; null = it would cover something. */
+export function rideMarkerPlace(x: number, y: number, zoom: number, half: number, view: { w: number; h: number }, taken: readonly Box[]): RideMarkerPlace | null {
+  const top = y - 34 * zoom;
+  const beside = (d: -1 | 1): RideMarkerPlace => {
+    const cx = x + d * (30 * zoom + MARKER_TIP + MARKER_BOB + half);
+    const cy = y - 8 * zoom;
+    const wide = half + MARKER_TIP + MARKER_BOB;
+    return { side: d < 0 ? 'left' : 'right', x: cx, y: cy, box: { x0: cx - wide, y0: cy - 17, x1: cx + wide, y1: cy + 16 } };
+  };
+  const over: RideMarkerPlace = { side: 'over', x, y: top - 30, box: { x0: x - half - 2, y0: top - 51, x1: x + half + 2, y1: top } };
+  const free = x > view.w / 2 ? [beside(-1), beside(1)] : [beside(1), beside(-1)];
+  return [over, ...free].find(({ box: b }) => b.x0 >= 0 && b.y0 >= 0 && b.x1 <= view.w && b.y1 <= view.h && !taken.some((t) => meets(t, b))) ?? null;
+}
+
+/** Its key on an amber plate, bobbing towards the unit. */
+export function drawRideMarker(ctx: CanvasRenderingContext2D, dpr: number, at: RideMarkerPlace, key: string, nowMs: number): void {
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const top = y - 30 + Math.sin(nowMs / 260) * 4;
-  setFont(ctx, 'label', 22);
+  const half = rideMarkerHalf(ctx, key);
+  const bob = Math.sin(nowMs / 260) * MARKER_BOB;
+  const x = at.x + (at.side === 'over' ? 0 : bob);
+  const y = at.y + (at.side === 'over' ? bob : 0);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const half = Math.max(17, ctx.measureText(key).width / 2 + 14);
   ctx.beginPath();
-  ctx.moveTo(x - half + 6, top - 15);
-  ctx.lineTo(x + half, top - 15);
-  ctx.lineTo(x + half - 6, top + 14);
-  ctx.lineTo(x + 7, top + 14);
-  ctx.lineTo(x, top + 23);
-  ctx.lineTo(x - 7, top + 14);
-  ctx.lineTo(x - half, top + 14);
+  ctx.moveTo(x - half + 6, y - 15);
+  ctx.lineTo(x + half, y - 15);
+  if (at.side === 'left') {
+    ctx.lineTo(x + half - 2, y - 7);
+    ctx.lineTo(x + half + MARKER_TIP, y);
+    ctx.lineTo(x + half - 4, y + 7);
+  }
+  ctx.lineTo(x + half - 6, y + 14);
+  if (at.side === 'over') {
+    ctx.lineTo(x + 7, y + 14);
+    ctx.lineTo(x, y + 14 + MARKER_TIP);
+    ctx.lineTo(x - 7, y + 14);
+  }
+  ctx.lineTo(x - half, y + 14);
+  if (at.side === 'right') {
+    ctx.lineTo(x - half + 2, y + 7);
+    ctx.lineTo(x - half - MARKER_TIP, y);
+    ctx.lineTo(x - half + 4, y - 7);
+  }
   ctx.closePath();
   ctx.lineWidth = 4;
   ctx.strokeStyle = SHADOW;
@@ -127,7 +172,7 @@ export function drawRideMarker(ctx: CanvasRenderingContext2D, dpr: number, x: nu
   ctx.fillStyle = CTA;
   ctx.fill();
   ctx.fillStyle = DARK;
-  ctx.fillText(key, x, top + 1);
+  ctx.fillText(key, x, y + 1);
   ctx.restore();
 }
 
