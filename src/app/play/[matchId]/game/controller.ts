@@ -3176,7 +3176,7 @@ export class GameController {
   }
 
   /** What Field orders ask for next, put up at the base or queued without leaving the unit; with the base under fire, the army called to it. */
-  private buildNext(): void {
+  buildNext(): void {
     if (this.orderDefend) return this.defendBase();
     if (!this.orderBuild && this.orderTrain) return this.queueUnitSpread(this.orderTrain.unitId, this.orderTrain.count);
     if (this.orderBuild) return this.pickDeckCard(this.orderBuild);

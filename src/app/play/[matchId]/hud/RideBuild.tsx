@@ -36,8 +36,8 @@ function readyText(ready: 'call' | 'lead', pad: boolean): string {
   return ready === 'call' ? `Army ready: ${call}, then ${drive} to the enemy HQ` : `Army ready: ${drive} to the enemy HQ`;
 }
 
-/** The order the command view shows, in its own words; B does what it asks for. */
-export function OrderLine({ hud, order, pad, riding }: { hud: HudSnapshot; order: RideOrder | null; pad: boolean; riding: boolean }) {
+/** The order the command view shows, in its own words; B does what it asks for, and on a touch screen (`onDo`) a tap on it. */
+export function OrderLine({ hud, order, pad, riding, onDo }: { hud: HudSnapshot; order: RideOrder | null; pad: boolean; riding: boolean; onDo?: () => void }) {
   const rising = hud.structures.some((s) => s.id === 'power_plant' && s.constructing !== null);
   // Folded orders still leave low power to be told of.
   const text = order?.text ?? (hud.lowPower ? (rising ? 'Power low: Power Plant under construction…' : 'Power low: build a Power Plant') : null);
@@ -47,6 +47,7 @@ export function OrderLine({ hud, order, pad, riding }: { hud: HudSnapshot; order
   const status = order?.fight && hud.alerts.length > 0 ? null : (order?.status ?? (order?.ready ? readyText(order.ready, pad) : null));
   if (!text && !status && !defend) return null;
   const asks = defend > 0 || !!(order?.build || order?.train);
+  const words = defend > 0 ? `Call ${defend} units to defend your base` : text;
   const plate = `${STRIP} flex max-w-[360px] items-center gap-2.5 hud-label py-1.5 pl-6 pr-5 leading-[18px]`;
   return (
     <>
@@ -55,9 +56,14 @@ export function OrderLine({ hud, order, pad, riding }: { hud: HudSnapshot; order
         {status}
       </p>
     )}
-    {(text || defend > 0) && <p role="status" style={edge(hud.lowPower ? 'var(--warn)' : asks ? 'var(--cta)' : 'var(--steel)')} className={`${plate} min-h-9`}>
+    {words && asks && onDo && (
+      <button type="button" onClick={onDo} data-tone="main" className="hud-btn max-w-full justify-start whitespace-normal py-1.5 pr-5 text-left leading-[18px] pointer-coarse:h-auto pointer-coarse:min-h-11">
+        {words}
+      </button>
+    )}
+    {words && !(asks && onDo) && <p role="status" style={edge(hud.lowPower ? 'var(--warn)' : asks ? 'var(--cta)' : 'var(--steel)')} className={`${plate} min-h-9`}>
       {asks && riding && !pad && <KeyCap k="B" className="text-[var(--cta)]" />}
-      <span>{defend > 0 ? `Call ${defend} units to defend your base` : text}</span>
+      <span>{words}</span>
     </p>}
     </>
   );
@@ -72,8 +78,8 @@ export function RideSuperweapons({ hud }: { hud: HudSnapshot }) {
   ));
 }
 
-/** Money and the queues in the corner of a ridden unit's view; Z opens the cards. */
-export function RideQueue({ hud, order, pad }: { hud: HudSnapshot; order: RideOrder | null; pad: boolean }) {
+/** Money and the queues in the corner of a ridden unit's view; Z opens the cards, on a touch screen a button of its own (TouchDrive). */
+export function RideQueue({ hud, order, pad, onDo }: { hud: HudSnapshot; order: RideOrder | null; pad: boolean; onDo?: () => void }) {
   const queue = underWay(hud);
   const ore = hud.baseOre;
   return (
@@ -82,7 +88,7 @@ export function RideQueue({ hud, order, pad }: { hud: HudSnapshot; order: RideOr
         <Figure className="text-[28px]">
           $<Ticker value={hud.credits} />
         </Figure>
-        <span className="flex items-center gap-1.5">
+        <span className="flex items-center gap-1.5 pointer-coarse:hidden">
           <KeyCap k={pad ? PAD.build.name : 'Z'} className="text-[var(--cta)]" />
           <HudLabel tone="main">Build</HudLabel>
         </span>
@@ -95,7 +101,7 @@ export function RideQueue({ hud, order, pad }: { hud: HudSnapshot; order: RideOr
           </HudFact>
         </p>
       )}
-      <OrderLine hud={hud} order={order} pad={pad} riding />
+      <OrderLine hud={hud} order={order} pad={pad} riding onDo={onDo} />
       {queue.length > 0 && (
         <ul aria-label="Being built" className="hud-fade py-1 pl-3 pr-14">
           {queue.slice(0, 3).map((b) => (
@@ -122,7 +128,7 @@ const PAD_KEYS = [
 ] as const;
 
 /** The build cards without leaving the unit: buildings go up at the suggested spot in the base, units join the queue. */
-export default function RideBuild({ hud, ctrl, narrow, pad }: { hud: HudSnapshot; ctrl: GameController; narrow: boolean; pad: boolean }) {
+export default function RideBuild({ hud, ctrl, narrow, touch, pad }: { hud: HudSnapshot; ctrl: GameController; narrow: boolean; touch: boolean; pad: boolean }) {
   const grid = useRef<HTMLDivElement>(null);
   const cursor = pad ? (cursorCard(deckCards(hud, hud.deck.tab), hud.deck.cursorId)?.item.id ?? null) : null;
   useEffect(() => {
@@ -145,7 +151,7 @@ export default function RideBuild({ hud, ctrl, narrow, pad }: { hud: HudSnapshot
             </span>
           ))}
         </span>
-        {narrow && <HudButton label="Close" aria-label="Close the build cards" onClick={() => ctrl.releaseDeck()} />}
+        {(narrow || touch) && <HudButton label="Close" aria-label="Close the build cards" onClick={() => ctrl.releaseDeck()} />}
       </header>
       <div className="flex h-9 shrink-0 items-stretch px-1.5 pointer-coarse:h-11">
         <DeckTabs hud={hud} nextId={null} onTab={(tab) => ctrl.setDeckTab(tab)} />

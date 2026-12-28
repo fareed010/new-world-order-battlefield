@@ -25,6 +25,7 @@ export default function RideHud({ scale, ownGoal, hud, ctrl, riding, narrow, tou
   const building = !!view && !fallen && hud.deck.armed;
   const { crisis } = hud;
   const lesson = riding && !crisis && hud.elapsedSeconds < MISSION_SECONDS * 3 ? (narrow ? missionShortText : missionText)(ownGoal, hud.enemyDirection, hud.enemyDirections) : null;
+  const onDo = touch && riding ? () => ctrl.buildNext() : undefined;
   const round = 2 * tacMapPlace(window.innerWidth / scale, window.innerHeight / scale, false).r + 4;
   // Under the funds in the corner; without those, over the notices.
   const cornered = !!view && !fallen && !narrow && !crisis;
@@ -42,7 +43,7 @@ export default function RideHud({ scale, ownGoal, hud, ctrl, riding, narrow, tou
         {!crisis && !cornered && <RideSuperweapons hud={hud} />}
         {!fallen && <NoticeSlot hud={hud} ctrl={ctrl} touch={touch} spaceId={spaceAlertTarget(hud.alerts)?.id} aimWarning={null} lesson={lesson} offer={null} place="w-full" compact={narrow} onDone={onDone} />}
         {/* A phone has room above its buttons for two lines: the countdown comes before the order. */}
-        {!crisis && !cornered && !fallen && !(narrow && hud.enemySuperweapons.length > 0) && <OrderLine hud={hud} order={order} pad={!!view?.pad} riding={riding} />}
+        {!crisis && !cornered && !fallen && !(narrow && hud.enemySuperweapons.length > 0) && <OrderLine hud={hud} order={order} pad={!!view?.pad} riding={riding} onDo={onDo} />}
       </div>
       {!narrow && war && <div className="pointer-events-none absolute left-3 top-3 z-[6] w-[min(360px,28vw)]">{war}</div>}
       {/* Whoever looks on from a unit of another chair keeps the cards of his own, on the number keys, over the name and strength of the unit (driveHud.ts). */}
@@ -51,7 +52,7 @@ export default function RideHud({ scale, ownGoal, hud, ctrl, riding, narrow, tou
           <ChairDeck crisis={{ ...crisis, next: null, job: null }} desk={ctrl.crisis} touch={touch} narrow onChange={ctrl.refreshHud} />
         </div>
       )}
-      {cornered && <RideQueue hud={hud} order={order} pad={view.pad} />}
+      {cornered && <RideQueue hud={hud} order={order} pad={view.pad} onDo={onDo} />}
       {view && !fallen && !touch && (
         <div data-keep className={`pointer-events-none absolute z-[6] flex flex-col items-start gap-2 short:flex-row-reverse short:items-end ${narrow ? 'bottom-3 left-3' : 'bottom-4 left-4'}`}>
           {/* A low window has room for them beside the map, not over it. */}
@@ -75,7 +76,7 @@ export default function RideHud({ scale, ownGoal, hud, ctrl, riding, narrow, tou
         </div>
       )}
       {touch && mapShown && !building && <RideMap ctrl={ctrl} touch />}
-      {building && <RideBuild hud={hud} ctrl={ctrl} narrow={narrow} pad={view.pad} />}
+      {building && <RideBuild hud={hud} ctrl={ctrl} narrow={narrow} touch={touch} pad={view.pad} />}
       {fallen && <AfterLoss fallen={fallen} pad={!!view?.pad} views={ctrl.views} onDone={onDone} />}
     </div>
   );

@@ -263,7 +263,7 @@ export class ViewControl {
   private wheel = 0;
   private wheelRestUntil = 0;
   private hintedRide = false;
-  private look: { id: number; x: number; y: number } | null = null;
+  private look: { id: number; x: number; y: number; from?: { x: number; y: number } } | null = null;
   /** A press on the Earth: a click flies there, a drag turns it. */
   private grip: { x: number; y: number; dragged: boolean } | null = null;
   private leavingLock = false;
@@ -1579,11 +1579,17 @@ export class ViewControl {
       return true;
     }
     if (ev.type === 'touchend' || ev.type === 'touchcancel') {
-      for (const t of ev.changedTouches) if (t.identifier === this.look?.id) this.look = null;
+      for (const t of ev.changedTouches) {
+        if (t.identifier !== this.look?.id) continue;
+        const { from } = this.look;
+        this.look = null;
+        // A tap beside the build cards puts them away.
+        if (ev.type === 'touchend' && from && Math.hypot(t.clientX - from.x, t.clientY - from.y) <= CLICK_SLACK * 2 && this.host.building()) this.host.closeBuild();
+      }
       return true;
     }
     for (const t of ev.changedTouches) {
-      if (ev.type === 'touchstart') this.look ??= { id: t.identifier, x: t.clientX, y: t.clientY };
+      if (ev.type === 'touchstart') this.look ??= { id: t.identifier, x: t.clientX, y: t.clientY, from: { x: t.clientX, y: t.clientY } };
       else if (t.identifier === this.look?.id) {
         const k = TOUCH_TURN * this.sightTurn(p);
         p.turn(...lookBy((t.clientX - this.look.x) * k, -(t.clientY - this.look.y) * k));
