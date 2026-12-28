@@ -21,6 +21,8 @@ import {
 import { ZONE_HOME, ZONE_NONE, zonesOf } from '@/config/theatre/zones';
 import type { Entity, Simulation } from '@/engine';
 import { isDown } from '@/engine/theatre/field';
+import { pathLength } from '@/engine/theatre/flights';
+import { entityCenter } from '@/engine/types';
 import type { TheatreOrder } from '@/engine/theatre/Theatre';
 import type { TheatreView } from '@/engine/theatre/view';
 import { CHAIR_SHORT } from '@/lib/crisis';
@@ -249,11 +251,14 @@ export function launchers(c: Crisis, kind: FlightKind, chair = c.chair): Entity[
 }
 export const ready = (c: Crisis, kind: FlightKind, chair = c.chair) => launchers(c, kind, chair).reduce((n, e) => n + readyOn(e, kind), 0);
 
+/** Measured as the match does it, from the very middle: at the edge of its range a tile decides. */
+export const inReach = (e: Readonly<Entity>, kind: FlightKind, to: TilePos): boolean => FLIGHTS[kind].rangeTiles === 0 || pathLength(entityCenter(e), null, to) <= FLIGHTS[kind].rangeTiles * SUBTILES_PER_TILE;
+
 /** The sources for an attack: those in reach with something ready, the nearest first. */
 export function sourcesFor(c: Crisis, kind: FlightKind, to: TilePos, chair = c.chair): { e: Entity; ready: number; tiles: number }[] {
   return launchers(c, kind, chair)
     .map((e) => ({ e, ready: readyOn(e, kind), tiles: distance(middleOf(e), to) }))
-    .filter((s) => s.ready > 0 && (FLIGHTS[kind].rangeTiles === 0 || s.tiles <= FLIGHTS[kind].rangeTiles))
+    .filter((s) => s.ready > 0 && inReach(s.e, kind, to))
     .sort((a, b) => a.tiles - b.tiles || a.e.id - b.e.id)
     .slice(0, 12);
 }

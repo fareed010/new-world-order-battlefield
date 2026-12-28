@@ -68,8 +68,8 @@ export interface Aim {
   flight?: FlightKind;
   /** Radius drawn around the pointer, tiles. */
   radius: number;
-  /** What it says about a place before the press. */
-  about(c: Crisis, at: TilePos): { text: string; bad?: boolean }[];
+  /** What it says about a place before the press: of the very order `fire` would give. */
+  about(c: Crisis, at: TilePos, count: number, withId: number | null): { text: string; bad?: boolean }[];
   fire(c: Crisis, at: TilePos, count: number, withId: number | null): Act;
 }
 
@@ -216,9 +216,10 @@ export function foeAt(c: Crisis, at: TilePos, onlyBases = false): Foe | null {
 const LAUNCHER: UnitTypeId = 'ballistic_launcher';
 function flight(id: string, label: string, kind: FlightKind, ask: string, anywhere = false): CrisisCard {
   const stock = STORE[kind];
-  const plan = (c: Crisis, at: TilePos, count: number): AttackPlan | string => {
+  const plan = (c: Crisis, at: TilePos, count: number, withId: number | null): AttackPlan | string => {
     if (!anywhere && !foeAt(c, at)) return 'Choose an enemy base';
-    return planAttack(c, kind, at, count) ?? 'Nothing ready can reach that';
+    const foe = anywhere ? null : foeAt(c, at);
+    return planAttack(c, kind, foe ? middleOf(foe) : at, count, withId) ?? 'Nothing ready can reach that';
   };
   /** Missiles in store and nothing to launch them from: the card orders a launcher. */
   const orders = (c: Crisis) => kind === 'ballistic' && c.view.stock.ballistic > 0 && launchers(c, kind).length === 0 && buildersOf(c, LAUNCHER).length > 0;
@@ -247,14 +248,14 @@ function flight(id: string, label: string, kind: FlightKind, ask: string, anywhe
       ask,
       flight: kind,
       radius: kind === 'fighter' ? 10 : kind === 'recon_drone' ? 8 : 1,
-      about(c, at) {
-        const p = plan(c, at, 1);
+      about(c, at, count, withId) {
+        const p = plan(c, at, count, withId);
         if (typeof p === 'string') return unmet(p);
         const harm = anywhere ? '' : harmWords(harmTo(c, at));
         return [...planLines(p), ...(harm ? [{ text: `Hitting it ${harm}`, bad: true }] : [])];
       },
       fire(c, at, count, withId) {
-        const p = plan(c, at, count);
+        const p = plan(c, at, count, withId);
         if (typeof p === 'string') return why(p);
         const foe = anywhere ? null : foeAt(c, at);
         return command(

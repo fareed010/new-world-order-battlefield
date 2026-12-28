@@ -22,7 +22,7 @@ import { thinkSpecial } from '@/engine/ai/cabinet/special';
 import { planStrike, type Strike, type StrikePart } from '@/engine/ai/cabinet/strike';
 import { Mulberry32 } from '@/engine/prng';
 import type { FlightView } from '@/engine/theatre/view';
-import { harmTo, planAttack } from './preview';
+import { harmTo, planAttack, slowed } from './preview';
 import { FLIGHT_WORDS, countOf, defendersAt, distance, foeWords, isDown, launchers, middleOf, money, nameOf, placeName, purseOf, ready, refusal, share, tileOf, withThe, type Crisis, type Foe } from './view';
 import { ASK_WORDS, aimWords } from './words';
 import { aimNow } from './aimNow';
@@ -86,10 +86,8 @@ const WORTH_PCT = 45;
 const LAST_PCT = 25;
 /** The least that goes out as a wave of its own. */
 const WAVE: Readonly<Record<StockId, number>> = { drone: 4, cruise: 2, ballistic: 2, strike_jet: 2, fighter: 2, recon_drone: 1 };
-/** What is slow meets patrols, batteries on alert and some nobody knew of: of the drones and cruise missiles that pass the known ones so many percent arrive (16 matches). */
-const SLOW_PCT = 62;
 /** How many of a part should arrive. */
-const arriving = (p: StrikePart): number => (p.through * (p.kind === 'drone' || p.kind === 'cruise' ? SLOW_PCT : 100)) / 10_000;
+const arriving = (p: StrikePart): number => slowed(p.kind, p.through) / 100;
 /** A wave goes when at least one in so many of it should arrive. */
 const ONE_IN = 3;
 const arrives = (p: StrikePart): boolean => arriving(p) * ONE_IN >= p.count;

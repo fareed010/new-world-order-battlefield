@@ -356,7 +356,7 @@ grey only says what you wait for, or what your war aim still takes, and **Look**
 **Money, store, ready.** The Finance Minister splits the income between six services. Each buys from its own purse into the **store**; bases,
 ships and launchers load from there, and what is **ready** can go now. Nothing in a purse helps anybody, so ask Finance if yours is empty.
 
-**Attacking.** Press a card, then the target: the strip shows the way, the time, the batteries that are known there and what it costs you
+**Attacking.** Press a card, then the target: the strip shows the time, the known batteries, about how many get through for the number you chose, and what it costs you
 with a neighbour. What is sent together arrives together, and with another strike if you choose so.
 
 | Weapon | Price | What it is good for |

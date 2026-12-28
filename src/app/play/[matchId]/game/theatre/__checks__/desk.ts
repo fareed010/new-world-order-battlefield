@@ -222,7 +222,7 @@ check(movedShares([25, 25, 25, 25, 0, 0], 0, 1) === null && movedShares([20, 20,
     let bare = { x: 0, y: 0 };
     for (let y = 20; y < 200 && !bare.x; y += 7) for (let x = 60; x < 300 && !bare.x; x += 7) if (groundAt(c, { x, y }).kind === 'foe' && !c.foes.some((e) => Math.hypot(middleOf(e).x - x, middleOf(e).y - y) < 12)) bare = { x, y };
     for (const card of CHAIR_DECKS[chair]) {
-      const lines = card.aim?.about(c, bare) ?? [];
+      const lines = card.aim?.about(c, bare, 1, null) ?? [];
       const ask = lines.find((l) => asks.test(l.text));
       if (/enemy base|crew|at sea/.test(card.aim?.ask ?? '')) check(ask && !ask.bad, `${card.label}, beside every target: ${JSON.stringify(lines)}`);
       if (ask) check(card.aim!.fire(c, bare, 1, null).do === 'why', `${card.label}: a press beside every target is no order`);

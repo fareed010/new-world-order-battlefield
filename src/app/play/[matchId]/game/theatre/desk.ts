@@ -713,7 +713,7 @@ export class CrisisDesk {
     const plan = flight && at ? planAttack(c, flight, at, this.armed.count) : null;
     const other = flight && ATTACKS.includes(flight) ? this.companion(c) : null;
     const aimed = this.tapped !== null && this.orderFor(c, this.tapped) !== null;
-    const lines = at ? card.aim.about(c, at) : [];
+    const lines = at ? card.aim.about(c, at, this.armed.count, this.armed.withId) : [];
     return {
       label: flight ? countOf(plan?.count ?? this.armed.count, flight) : card.label,
       ask: card.aim.ask,
