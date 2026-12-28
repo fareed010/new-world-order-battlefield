@@ -44,6 +44,7 @@ import { causeWords, willSum } from './report';
 import { lossPlace, percentOf, wordsOf, type Loss } from './toll';
 import { aimNow } from './aimNow';
 import { dealTerms, dealTitle } from './advice';
+import { mending } from './waits';
 import { harmTo, harmWords } from './preview';
 
 export interface RowAct {
@@ -290,11 +291,15 @@ const units = (c: Crisis): Panel => {
 
 function lanes(c: Crisis): Panel {
   const ships = unitRows(c, CHAIR_NAVY);
+  const { units, cost } = mending(c, CHAIR_NAVY);
+  const first = (id: string, label: string, on: boolean): RowAct => ({ id, label, on: (c.shipsFirst ?? false) === on, act: { do: 'ships_first', on } });
   return {
     kind: 'lanes',
     title: 'Sea lanes',
     note: 'Your money comes by sea: keep them open',
+    choices: holds(c, CHAIR_NAVY) && (cost > 0 || c.shipsFirst) ? [{ id: 'first', label: 'What is paid first', options: [first('repairs', 'Repairs', false), first('ships', 'A new ship', true)] }] : [],
     rows: [
+      ...(cost > 0 ? [{ id: 'mending', title: `${units.length} ${units.length === 1 ? 'ship' : 'ships'} in repair`, note: 'paid from your purse', tone: 'warn' as const, figure: money(cost), at: tileOf(units[0]) }] : []),
       ...c.view.lanes.map((l, i): Row => {
         const lane = c.view.def.lanes[i];
         const own = c.own.filter((e) => e.kind === 'unit' && e.naval && inLane(e, lane)).length;

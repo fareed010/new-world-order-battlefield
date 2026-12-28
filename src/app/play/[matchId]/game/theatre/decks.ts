@@ -43,6 +43,8 @@ export type Act =
   /** The places another chair can be asked about. */
   | { do: 'ask'; chair: number; ask: AskId }
   | { do: 'look'; at: TilePos; ids?: number[] }
+  /** The Navy's money goes to new ships before damaged ones, or the other way round. */
+  | { do: 'ships_first'; on: boolean }
   | { do: 'mute'; name: string; seatId: string }
   | { do: 'remove'; name: string; seatId: string }
   | { do: 'why'; text: string };

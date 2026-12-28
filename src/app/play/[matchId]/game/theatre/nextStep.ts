@@ -2,7 +2,7 @@
  * The one best next step of a chair (docs/theatre-design.md, section 17): what a good bot would do now, in one sentence and one
  * press. It makes a newcomer useful in the first minute. Pure.
  */
-import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_PRESIDENT, CHAIR_SPECIAL, MONEY_ASK_CREDITS, AID_TIERS, ALERT, DEALS, ENVOY, FLIGHTS, GRANT_MIN, GRANT_SLACK, OPS, PACT, SERVICE_CHAIRS, SPOT, MINES, LANE_WEIGHTS, chairIndex, grantNeeds, priceOf as stockPrice, type FlightKind, type GrantLevel, type StockId } from '@/config/theatre';
+import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_GROUND, CHAIR_INTEL, CHAIR_NAVY, CHAIR_PRESIDENT, CHAIR_SPECIAL, MONEY_ASK_CREDITS, AID_TIERS, ALERT, DEALS, ENVOY, FLIGHTS, GRANT_MIN, GRANT_SLACK, OPS, PACT, SERVICE_CHAIRS, SPOT, MINES, LANE_WEIGHTS, INCOME_TICKS, chairIndex, grantNeeds, priceOf as stockPrice, type FlightKind, type GrantLevel, type StockId } from '@/config/theatre';
 import type { Entity, LocalCommand } from '@/engine';
 import type { TheatreOrder } from '@/engine/theatre/Theatre';
 import { SUBTILES_PER_TILE } from '@/config/units';
@@ -23,9 +23,11 @@ import { planStrike, type Strike, type StrikePart } from '@/engine/ai/cabinet/st
 import { Mulberry32 } from '@/engine/prng';
 import type { FlightView } from '@/engine/theatre/view';
 import { harmTo, planAttack, raidOdds, raidWay, slowed } from './preview';
-import { FLIGHT_WORDS, countOf, defendersAt, distance, foeWords, isDown, launchers, middleOf, money, nameOf, placeName, purseOf, ready, refusal, share, tileOf, withThe, type Crisis, type Foe } from './view';
+import { FLIGHT_WORDS, countOf, defendersAt, distance, foeWords, isDown, launchers, middleOf, money, nameOf, nearWords, placeName, purseOf, ready, refusal, secondsOf, share, tileOf, withThe, type Crisis, type Foe } from './view';
 import { ASK_WORDS, aimWords } from './words';
 import { aimNow } from './aimNow';
+import { blowComing, comingBack, loadedIn, mending, savedIn } from './waits';
+import { withBusy } from '../known';
 import { counters, dealTerms, dealTitle, describe, fitShips, march, service, wishStep, wishes, type Wish } from './advice';
 
 export interface NextStep {
@@ -105,7 +107,17 @@ const SHARE_PCT = 75;
 const CARDS: Readonly<Partial<Record<FlightKind, string>>> = { drone: 'drones', cruise: 'cruise', ballistic: 'ballistic', strike_jet: 'jets' };
 
 /** What the bot of this chair would think with. Its dice fall the same way for a minute, so the advice holds still. */
-const botContext = ({ sim, view, nationId, seatId }: Crisis): ChairContext => ({ sim, view, nationId, seatId, rng: new Mulberry32(1 + Math.floor(view.tick / 1_200)), plan: { ...newPlan(), aim: view.aim?.id ?? null }, sharePct: SHARE_PCT, issue: () => {} });
+const botContext = ({ sim, view, nationId, seatId, posted }: Crisis): ChairContext => ({
+  // Troops at a post of theirs are not free.
+  sim: withBusy(sim, new Set(posted?.keys())),
+  view,
+  nationId,
+  seatId,
+  rng: new Mulberry32(1 + Math.floor(view.tick / 1_200)),
+  plan: { ...newPlan(), aim: view.aim?.id ?? null },
+  sharePct: SHARE_PCT,
+  issue: () => {},
+});
 
 /** What the bot of a chair would order now, in its order. */
 export function botOrders(c: Crisis, think: (ctx: ChairContext) => void): LocalCommand[] {
@@ -222,9 +234,13 @@ function attack(c: Crisis, near: TilePos | null, hold: Aimed | null): NextStep |
     }
   const small = weak?.parts[0];
   if (!weak || !small) return null;
-  if (small.count < WAVE[small.kind]) return wait(`Next wave: ${small.count} of ${WAVE[small.kind]} ${FLIGHT_WORDS[small.kind][1]} loaded`, 'targets');
+  const more = Math.max(1, WAVE[small.kind] - small.count);
+  const seconds = loadedIn(c, small.kind, sources, more);
+  // What is not in the store is not loaded either.
+  if (seconds === null) return null;
+  if (small.count < WAVE[small.kind]) return wait(`Next wave: ${small.count} of ${WAVE[small.kind]} ${FLIGHT_WORDS[small.kind][1]} loaded, the rest in ${seconds} s`, 'targets');
   const foe = c.foes.find((e) => e.id === weak.target.id);
-  return wait(`Loading a larger wave: ${foe ? foeWords(c, foe) : 'their air defence'} would stop most of ${countOf(small.count, small.kind)}`, 'targets');
+  return wait(`${foe ? capital(foeWords(c, foe)) : 'Their air defence'} would stop most of ${countOf(small.count, small.kind)}: ${more} more in ${seconds} s`, 'targets');
 }
 
 /** Ground for a battery beside the own base that matters most and is guarded least. */
@@ -400,7 +416,7 @@ function together(c: Crisis, land: readonly Entity[], s: NextStep | null): NextS
   if (!lead) return s;
   const from = tileOf(lead);
   const more = land
-    .filter((e) => !order.unitIds.includes(e.id) && !e.load && e.order === 'idle' && distance(tileOf(e), from) <= TOGETHER_TILES && c.sim.sameGroundRegion(tileOf(e), from))
+    .filter((e) => !order.unitIds.includes(e.id) && !c.posted?.has(e.id) && !e.load && e.order === 'idle' && distance(tileOf(e), from) <= TOGETHER_TILES && c.sim.sameGroundRegion(tileOf(e), from))
     .sort((a, b) => distance(tileOf(a), from) - distance(tileOf(b), from) || a.id - b.id)
     .slice(0, TOGETHER - order.unitIds.length)
     .map((e) => e.id);
@@ -492,6 +508,8 @@ const isHomeward = (c: Crisis, to: TilePos): boolean => c.own.some((b) => b.kind
 function sail(c: Crisis): NextStep | null {
   for (const o of botOrders(c, thinkNavy)) {
     if (isFree(o) || o.type === 'LAUNCH' || o.type === 'BUY') continue;
+    // He wants the money for a new ship first.
+    if (c.shipsFirst && o.type === 'MOVE' && isHomeward(c, o.target) && o.unitIds.every((id) => c.own.some((e) => e.id === id && share(e) < 1))) continue;
     const units = o.type === 'MOVE' ? o.unitIds.filter((id) => c.own.some((e) => e.id === id && (!e.moveTarget || (share(e) < FIT && !isHomeward(c, e.moveTarget))))) : null;
     if (units && !units.length) continue;
     const order = units && o.type === 'MOVE' ? { ...o, unitIds: units } : o;
@@ -540,7 +558,7 @@ function air(c: Crisis, hold: Aimed | null): NextStep | null {
     if (plan) return step(`Fighters over ${plan.place}`, { type: 'LAUNCH', sourceIds: plan.sourceIds, weapon: 'fighter', count: 2, target: asked.target }, 'patrol');
   }
   const price = short ? (c.sim.findPlayer(c.nationId)?.techTree.units.ballistic_launcher?.cost ?? 0) : 420;
-  return fromBot(c, thinkAir, ['BUY']) ?? askMoney(c, price) ?? teamwork(c) ?? (short ? wait(`Saving for a ballistic launcher: ${money(purseOf(c, CHAIR_AIR))} of ${money(price)}`, 'stores', 'ballistic') : go);
+  return fromBot(c, thinkAir, ['BUY']) ?? askMoney(c, price) ?? teamwork(c) ?? (short ? wait(`Saving for a ballistic launcher: ${money(purseOf(c, CHAIR_AIR))} of ${money(price)}${savedIn(c, CHAIR_AIR, price)}`, 'stores', 'ballistic') : go);
 }
 
 /** What the Air Forces keep in store, and what they buy at once when less is left. */
@@ -602,11 +620,12 @@ function shoreOf(c: Crisis, lane: Readonly<TilePos & { radius: number }>): TileP
 }
 
 /** Nothing to order: what the teams wait for. */
-function teamsNow(c: Crisis): NextStep {
+function teamsNow(c: Crisis): NextStep | null {
   const out = c.view.ops.filter((o) => OPS[o.op].chair === CHAIR_SPECIAL).length;
   const crew = out ? undefined : c.view.crews[0];
-  if (crew) return wait(`The crew near ${placeName(c, crew)} waits: the way there is guarded`, 'raids');
-  return wait(out ? `${teamsOut(out)}: see the raids` : 'No quiet way in now: see what stands guard', 'raids');
+  if (crew) return wait(`The way to the crew ${nearWords(c, crew)} is guarded: ${secondsOf(crew.untilTick - c.view.tick)} s left to open it`, 'raids');
+  const back = out ? comingBack(c) : null;
+  return back && wait(`${teamsOut(out)}. ${back.text}`, 'raids');
 }
 
 /** Beyond what its bot does: strikes that are under way are guided in, and a team goes to look at what is worth a strike and not guarded. */
@@ -694,20 +713,27 @@ function saving(c: Crisis, goal: string | null): NextStep | null {
   const wants = (CHAIR_DECKS[c.chair] ?? []).map((card) => ({ card, price: priceOf(c, card) ?? 0 })).filter(({ card, price }) => price > 0 && (/^Need /.test(card.off(c) ?? '') || (card.id === goal && card.off(c) === null)));
   const wish = wants.find((q) => q.card.id === goal) ?? wants.sort((a, b) => a.price - b.price)[0];
   if (!wish) return null;
-  if (wish.price <= purse) return { text: `${wish.card.label}, ${money(wish.price)}: choose the place`, act: wish.card.press(c), card: wish.card.id };
-  return wait(`Saving for ${SAVED_FOR[wish.card.id] ?? wish.card.label.toLowerCase()}: ${money(purse)} of ${money(wish.price)}`, FIRST_PANEL[c.chair], wish.card.id);
+  const what = SAVED_FOR[wish.card.id] ?? wish.card.label.toLowerCase();
+  if (wish.price <= purse) {
+    const act = wish.card.press(c);
+    return { text: act.do === 'command' ? `Order ${what}, ${money(wish.price)}` : `${wish.card.label}, ${money(wish.price)}: choose the place`, act, card: wish.card.id };
+  }
+  const { units, cost } = mending(c, c.chair);
+  const sum = `${money(purse)} of ${money(wish.price)}${savedIn(c, c.chair, wish.price)}`;
+  if (cost > 0 && c.shipsFirst) return wait(`The damaged ${units.length === 1 ? 'ship leaves' : 'ships leave'} repair, then ${what}: ${sum}`, FIRST_PANEL[c.chair], wish.card.id);
+  if (cost > 0) return wait(`Repairs of ${units.length} ${c.chair === CHAIR_NAVY ? (units.length === 1 ? 'ship' : 'ships') : units.length === 1 ? 'unit' : 'units'} take ${money(cost)} first, then ${what}: ${sum}`, FIRST_PANEL[c.chair], wish.card.id);
+  return wait(`Saving for ${what}: ${sum}`, FIRST_PANEL[c.chair], wish.card.id);
 }
 
-/** What comes back later than this is nothing to wait for with open eyes. */
-const SOON_S = 20;
-/** Nothing to order and nothing to save for: what is back in a moment, or else what the war aim still takes. */
+/** Nothing to order and nothing to save for: a blow that can be watched, what is back in a moment, and what the war aim still takes. */
 function held(c: Crisis): NextStep {
-  for (const card of CHAIR_DECKS[c.chair] ?? []) {
-    const why = card.off(c);
-    if (why && (card.back?.(c) ?? 0) <= SOON_S) return wait(`${card.label}: ${why[0].toLowerCase()}${why.slice(1)}`, FIRST_PANEL[c.chair]);
-  }
   const aim = c.view.aim?.id;
-  return wait(aim ? `${capital(aimWords(c.view.def.sides[c.side], aim).short)}: ${aimNow(c, aim).need}` : 'No war aim is chosen yet', 'aims');
+  const need = aim ? `${capital(aimWords(c.view.def.sides[c.side], aim).short)}: ${aimNow(c, aim).need}` : 'No war aim is chosen yet';
+  const next = comingBack(c);
+  const blow = blowComing(c);
+  if (blow?.at && (!next || blow.seconds < next.seconds)) return { ...wait(capital(blow.text), 'aims'), act: { do: 'look', at: blow.at } };
+  // The aim counts by the minute, the money comes every few seconds.
+  return wait(next ? (c.chair === CHAIR_PRESIDENT ? `${need}. ${next.text}` : next.text) : `${need}. Money comes in ${secondsOf(INCOME_TICKS - (c.view.tick % INCOME_TICKS))} s`, 'aims');
 }
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 

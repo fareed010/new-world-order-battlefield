@@ -9,6 +9,8 @@ import type { FlightView } from '@/engine/theatre/view';
 import { CHAIR_LINES, CHAIR_SHORT } from '@/lib/crisis';
 import { answerTo } from './answers';
 import { AskWatch } from './askWatch';
+import { Posts } from './posts';
+import { berthFor, mending, yardOf } from './waits';
 import { SteadyStep } from './steady';
 import { GREAT_LOSS, WillToll } from './toll';
 import { MAP_MARKS, type MapMark, type PlayerId, type TilePos } from '@/shared/types';
@@ -91,6 +93,8 @@ export interface LineHud {
 }
 /** A press on the map this near to the middle of a place means the place. */
 const MARK_TILES = 3;
+/** A yard keeps a ship until it has so much of its strength. */
+const MENDED = 0.9;
 /** The troops under way are looked after twice a second. */
 const MARCH_LOOK_TICKS = 10;
 
@@ -225,10 +229,10 @@ export class CrisisDesk {
     const look = this.host.look();
     const { tick } = this.host.sim.state;
     const weapon = this.armedCard?.aim?.flight;
-    const key = `${tick}/${this.chair}/${this.roles}/${look.x}/${look.y}/${weapon ?? ''}`;
+    const key = `${tick}/${this.chair}/${this.roles}/${look.x}/${look.y}/${weapon ?? ''}/${this.shipsFirst}`;
     if (this.shown?.key !== key) {
       const at = crisisFor(this.host.sim, this.host.seatId, this.chair, look);
-      this.shown = at && { key, at: { ...at, weapon } };
+      this.shown = at && { key, at: { ...at, weapon, posted: this.guards.held(at), shipsFirst: this.shipsFirst } };
     }
     return this.shown?.at ?? null;
   }
@@ -275,7 +279,7 @@ export class CrisisDesk {
   lookNext(): void {
     const c = this.now();
     const act = c && this.steady.next(c)?.act;
-    if (act?.do === 'panel' && act.panel !== this.panel) this.run(act);
+    if (act?.do === 'look' || (act?.do === 'panel' && act.panel !== this.panel)) this.run(act);
   }
 
   private readonly steady = new SteadyStep();
@@ -359,6 +363,8 @@ export class CrisisDesk {
       case 'look':
         this.host.goTo(act.at, act.ids);
         return true;
+      case 'ships_first':
+        return this.putFirst(act.on);
       case 'arm':
         this.armed = { id: act.card, count: this.firstCount(act.card), withId: null };
         this.tapped = act.at ?? null;
@@ -376,6 +382,8 @@ export class CrisisDesk {
           if (!this.host.issue(cmd)) return false;
           if (c) this.strikesOut.order(c, cmd);
           if (c) this.scouts.order(c, cmd);
+          if (c) this.guards.order(c, cmd);
+          if (cmd.type === 'BUILD_UNIT' && this.chair === CHAIR_NAVY) this.shipsFirst = false;
           const march = c && this.marches.order(c, cmd);
           if (march && !answered) this.host.notice(march);
           if (c && cmd.type === 'ASK_CHAIR') this.asksOut.sent(c, cmd);
@@ -385,6 +393,23 @@ export class CrisisDesk {
         return sent;
       }
     }
+  }
+
+  private readonly guards = new Posts();
+  private shipsFirst = false;
+  /** Ships that are not mended cost nothing: they leave the yard until the new one is paid, or come back in. */
+  private putFirst(on: boolean): boolean {
+    const c = this.now();
+    if (!c || on === this.shipsFirst) return false;
+    const { units } = mending(c, CHAIR_NAVY);
+    const berth = on ? berthFor(c, units) : null;
+    this.shipsFirst = on;
+    if (on && units.length && berth) return this.run({ do: 'command', cmds: [{ type: 'MOVE', unitIds: units.map((e) => e.id), target: berth }], said: `${units.length} damaged ${units.length === 1 ? 'ship waits' : 'ships wait'} outside: the money goes to the new ship` });
+    const hurt = on ? [] : c.own.filter((e) => e.naval && e.kind === 'unit' && e.order === 'idle' && !e.repairing && e.hp < e.maxHp * MENDED);
+    const yard = hurt[0] && yardOf(c, hurt[0]);
+    if (yard) return this.run({ do: 'command', cmds: [{ type: 'MOVE', unitIds: hurt.map((e) => e.id), target: middleOf(yard) }], said: `${hurt.length} damaged ${hurt.length === 1 ? 'ship goes' : 'ships go'} in for repair` });
+    this.host.notice(on ? 'New ships are paid first' : 'Damaged ships are mended first');
+    return true;
   }
 
   private firstCount(id: string): number {
@@ -872,7 +897,7 @@ export class CrisisDesk {
         const price = priceOf(c, card);
         return { id: card.id, label: card.label, picture: card.picture, cost: price === null ? null : money(price), line: card.line(c), off: card.off(c) !== null, armed: this.armed?.id === card.id, next: next?.card === card.id };
       }),
-      next: next && { text: next.text, wait: next.wait === true, look: next.wait === true && next.act.do === 'panel' && next.act.panel !== this.panel },
+      next: next && { text: next.text, wait: next.wait === true, look: next.wait === true && (next.act.do === 'look' || (next.act.do === 'panel' && next.act.panel !== this.panel)) },
       answer: this.answer && now - this.answer.bornMs < ANSWER_MS ? this.answer.text : null,
       armed: this.armedHud(c),
       incoming: this.strikes(c, false, 3),

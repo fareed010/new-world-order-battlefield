@@ -382,6 +382,9 @@ with a neighbour. What is sent together arrives together, and with another strik
 in their sea lane lower it. When it falls 15 below what a base needs, they close it after a minute's notice. Between minutes 4 and 11 of every war one firm friend of each
 side falls out with it: the first President to answer has it. Two of your units in a host's country make it feel safe.
 
+**Nothing to order?** The bar turns grey and says what comes and when: the money for the next ship, weapons that are loaded, a strike to watch. Ships in port are
+mended from the Navy's money: **Sea lanes** lets you pay a new ship first. Troops you posted stay at their post for two minutes.
+
 **With people.** Up to eight on a side. You can join a war that runs until minute 14. Bots answer when you ask a chair for something (**B**, a phrase
 or a mark on the map). Each button of the Cabinet names the best place for it now ("Strike Shiraz"); press the name of the chair for other places and other requests. The talk board (**I**) says which place its words and marks go to, with a gold ring on the map: click or tap another one. "Let us talk peace", "Save interceptors" and "Wait for me" are answered with how things stand: a bot signs no truce for you. Whoever loses the connection is replaced by bots after a few seconds and gets the chairs back on return; so is a page too slow to keep pace. Press a name in the talk, or open the
 Cabinet, to **Mute** somebody: lines, marks and requests are gone. **Remove** asks the others to vote a person out;

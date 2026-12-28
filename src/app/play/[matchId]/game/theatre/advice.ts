@@ -316,7 +316,7 @@ export function wishes(c: Crisis, prey: number | null, sore: number | null): (Wi
  * base with the fewest troops beside it. Never over the ground of a neighbour who did not open his bases: that costs goodwill everywhere.
  */
 export function march(c: Crisis, troops: readonly Entity[], attacksOnly = false): NextMarch | null {
-  const idle = troops.filter((e) => e.order === 'idle' && !e.drive);
+  const idle = troops.filter((e) => e.order === 'idle' && !e.drive && !c.posted?.has(e.id));
   const mine = c.own.filter((e) => e.kind === 'structure' && e.complete);
   const crowd = (e: Entity) => troops.filter((t) => distance(tileOf(t), middleOf(e)) <= GROUP_TILES || (t.moveTarget && distance(t.moveTarget, middleOf(e)) <= GROUP_TILES)).length;
   const bare = mine.filter((e) => crowd(e) < POST_LEAST);

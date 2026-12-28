@@ -142,7 +142,8 @@ for (const side of [0, 1] as const)
     let last = '';
     let same = 0;
     for (let i = 0; i < 12; i++) {
-      const s = nextStep(t.crisis());
+      // The desk knows whom this person has posted.
+      const s = nextStep(t.desk.now()!);
       if (s) shown++;
       if (s?.act.do === 'command') {
         const before = t.queue.length;
@@ -301,10 +302,10 @@ for (const side of [0, 1] as const)
     return { ...c, foes: [], own: [], sim: Object.assign(Object.create(c.sim), { theatreRefusal: () => 'No', askRefusal: () => 'No' }), view: { ...c.view, tick: 5_000, treasury: 0, purses: c.view.purses.map(() => 0), states, deals: [], offer: null, foeAim: null, contacts: [], requests: [], flights: [], aim: { id: 'coalition', progress: 0 }, aimSetAt: 4_900, opAt: c.view.opAt.map(() => 5_000 + readyIn), hyperReadyAt: 5_000 + readyIn } } as never;
   };
   const far = nextStep(idle(CHAIR_PRESIDENT, 7_440, 3));
-  check(far?.text === 'Coalition: 2 more neighbours' && far.wait && far.act.do === 'panel' && far.act.panel === 'aims', `the President waits for: ${far?.text}`);
-  check(nextStep(idle(CHAIR_PRESIDENT, 7_440, 4))?.text === 'Coalition: 1 more neighbour', `and with one missing: ${nextStep(idle(CHAIR_PRESIDENT, 7_440, 4))?.text}`);
-  check(nextStep(idle(CHAIR_PRESIDENT, 300, 3))?.text === 'Hypersonic: ready in 0:15', `what is back in a moment: ${nextStep(idle(CHAIR_PRESIDENT, 300, 3))?.text}`);
-  check(nextStep(idle(CHAIR_FINANCE, 440, 3))?.text === 'Coalition: 2 more neighbours' && /^Convoy: again in 1\d s$/.test(nextStep(idle(CHAIR_FINANCE, 300, 3))?.text ?? ''), `Finance waits for: ${nextStep(idle(CHAIR_FINANCE, 440, 3))?.text}`);
+  check(far?.text === 'Coalition: 2 more neighbours. Money comes in 5 s' && far.wait && far.act.do === 'panel' && far.act.panel === 'aims', `the President waits for: ${far?.text}`);
+  check(nextStep(idle(CHAIR_PRESIDENT, 7_440, 4))?.text === 'Coalition: 1 more neighbour. Money comes in 5 s', `and with one missing: ${nextStep(idle(CHAIR_PRESIDENT, 7_440, 4))?.text}`);
+  check(nextStep(idle(CHAIR_PRESIDENT, 300, 3))?.text === 'Coalition: 2 more neighbours. Hypersonic again in 15 s', `what is back in a moment: ${nextStep(idle(CHAIR_PRESIDENT, 300, 3))?.text}`);
+  check(nextStep(idle(CHAIR_FINANCE, 1_440, 3))?.text === 'Coalition: 2 more neighbours. Money comes in 5 s' && /^The next convoy in 1\d s$/.test(nextStep(idle(CHAIR_FINANCE, 300, 3))?.text ?? ''), `Finance waits for: ${nextStep(idle(CHAIR_FINANCE, 440, 3))?.text}`);
   let looked = 0;
   for (let i = 0; i < 80 && !looked; i++) {
     t.run(40);

@@ -32,6 +32,12 @@ import { SUBTILES_PER_TILE } from '@/config/units';
 /** What is known of an enemy's base, ship or launcher: itself while it is in sight, else what was last seen of it (or what he wants seen). */
 export type Foe = Pick<Entity, 'id' | 'kind' | 'typeId' | 'ownerId' | 'x' | 'y' | 'tileW' | 'tileH' | 'hp' | 'maxHp' | 'downUntil'>;
 
+export interface Post {
+  at: TilePos;
+  /** A place of the own side; else one of the enemy's that is to be taken. */
+  guard: boolean;
+  until: number;
+}
 /** Everything a card, a panel or the next step may ask about. */
 export interface Crisis {
   readonly sim: Simulation;
@@ -49,6 +55,10 @@ export interface Crisis {
   readonly foes: readonly Foe[];
   /** Where the player looks: bases near it are taken first. */
   readonly look: TilePos;
+  /** Ground troops this person has posted, and until which tick they stay there: the lit step leaves them alone. */
+  readonly posted?: ReadonlyMap<number, Post>;
+  /** New ships are paid before damaged ones are mended. */
+  readonly shipsFirst?: boolean;
   /** The weapon that waits for its target. */
   readonly weapon?: FlightKind;
 }
