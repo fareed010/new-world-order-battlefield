@@ -17,7 +17,7 @@ Several people in one match, through the relay.
 ## Driving it with the browser tests
 
 - **A 3D match between two people and the AI.** `npm run test:online3d -- --shots=DIR`. It ends with `PASS` and the number of hashes compared.
-- **Two friends in one room.** `npm run test:friends -- --shots=DIR`; `--only=names,copy` for some of its parts.
+- **Two friends in one room.** `npm run test:friends -- --shots=DIR`; `--only=names,copy,talk` for some of its parts.
 - **The public site, after a deploy.** `npm run test:live -- --shots=DIR`.
 - **World Crisis with three people.** `npm run test:crisis -- --shots=DIR`.
 - **The page alone.** `npm run shot -- /lobby OUT.png`. "Create room" and "Join room" are there.

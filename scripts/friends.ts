@@ -8,6 +8,7 @@
  *
  * names  every call sign can be read, with two, three and four commanders in one nation, on a phone and on a desktop
  * copy   the button that copies the invite answers, also when the browser refuses, and a message shows over the panel
+ * talk   a friend's message is seen on a phone without scrolling, and one tap opens the chat
  *
  * Not part of check:all. Takes one of the two browser slots of `npm run shot`.
  */
@@ -237,7 +238,72 @@ async function copy(browser: Browser, port: number): Promise<void> {
   said('Copy link and Copy invite answer, a refused copy leaves the link selected, messages show over the panel');
 }
 
-const PARTS: Record<string, (browser: Browser, port: number) => Promise<void>> = { names, copy };
+// ---------------------------------------------------------------------------
+// A friend's message is seen
+// ---------------------------------------------------------------------------
+
+/** All of it on the screen, and nothing over its middle. */
+async function inSight(l: Locator): Promise<boolean> {
+  return l.evaluate((e) => {
+    const r = e.getBoundingClientRect();
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth && !!top && (e.contains(top) || top.contains(e));
+  }).catch(() => false);
+}
+
+async function talk(browser: Browser, port: number): Promise<void> {
+  const host = await Person.create(browser, port, DESK, 'VECTOR-02');
+  const code = await host.makeRoom();
+  const guest = await Person.create(browser, port, PHONE, 'RAPTOR-75');
+  await guest.follow(code);
+  const write = async (p: Person, text: string) => {
+    await p.page.locator('#composer').fill(text);
+    await p.page.locator('#composer').press('Enter');
+  };
+  const news = guest.page.locator('#lobby-status').getByRole('button', { name: /Open chat/ });
+  const seen = async (text: string, count: number, what: string) => {
+    await until(`"${text}" to be on the ${what} without scrolling`, async () => (await inSight(news)) && ((await news.textContent()) ?? '').includes(text), 5000);
+    const says = (await news.textContent()) ?? '';
+    check(says.includes('VECTOR-02') && says.includes(String(count)), `the message on the ${what} reads "${says}", without the sender or the number ${count}`);
+  };
+  await sleep(600);
+  await guest.shot('talk-0-quiet');
+  await write(host, 'Take the east, I take the west');
+  await seen('Take the east, I take the west', 1, 'phone');
+  await guest.shot('talk-1-message');
+  await write(host, 'And bring some air defence, they had jets last time and it hurt us a lot');
+  await seen('And bring some air defence', 2, 'phone');
+  await guest.shot('talk-2-two');
+  await guest.page.setViewportSize({ width: 844, height: 390 });
+  await seen('And bring some air defence', 2, 'phone held sideways');
+  await sleep(300);
+  await guest.shot('talk-3-sideways');
+  await guest.page.setViewportSize(PHONE);
+
+  await news.tap();
+  const field = guest.page.locator('#composer');
+  await until('the chat to open with its field in sight', () => inSight(field), 5000);
+  await until('the message to be in sight in the open chat', () => inSight(guest.page.locator('#comms-log').getByText('And bring some air defence')), 3000);
+  await until('the count to go', async () => (await news.count()) === 0, 3000);
+  await guest.shot('talk-4-open');
+  await write(guest, 'Will do');
+  await write(host, 'Good');
+  await guest.page.locator('#comms-log').getByText('Good').waitFor({ timeout: 5000 });
+  await sleep(400);
+  check((await news.count()) === 0, 'a message that is read in the open chat is counted as new');
+
+  // Back up at the jobs, with the chat still open further down.
+  await guest.page.evaluate(() => scrollTo(0, 0));
+  await sleep(400);
+  await write(host, 'Ready when you are');
+  await seen('Ready when you are', 1, 'phone, scrolled back up');
+  check((await host.page.getByRole('button', { name: /Open chat/ }).count()) === 0, 'a desktop with the chat in sight is told about messages as well');
+  await host.shot('talk-5-host');
+  said("a friend's message is seen without scrolling, one tap opens the chat, and what was read is not counted");
+  await finish(host, guest);
+}
+
+const PARTS: Record<string, (browser: Browser, port: number) => Promise<void>> = { names, copy, talk };
 
 async function main(): Promise<void> {
   if (SHOTS) mkdirSync(SHOTS, { recursive: true });

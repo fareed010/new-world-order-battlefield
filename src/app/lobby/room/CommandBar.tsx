@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState, type ReactNode } from 'react';
+import type { ChatMessage } from '@/shared/types';
 import type { Blocker, CommandSubState, FocusTarget, Readiness } from '../model';
 import Button from '../ui/Button';
 import AnchoredError from '../ui/AnchoredError';
@@ -10,6 +11,13 @@ import { useDismiss } from '../ui/useDismiss';
 function names(list: string[]) {
   if (list.length <= 2) return list.join(', ');
   return `${list.slice(0, 2).join(', ')} +${list.length - 2}`;
+}
+
+/** What friends have written while the chat is off the screen: the newest line and how many are new. A tap opens the chat. */
+export interface News {
+  latest: ChatMessage;
+  count: number;
+  onOpen: () => void;
 }
 
 /** Sticky bottom bar: readiness summary (toggles the start checklist) and the one primary action. */
@@ -24,6 +32,7 @@ export default function CommandBar({
   onFix,
   searching,
   notice,
+  news,
 }: {
   sub: CommandSubState;
   readiness: Readiness;
@@ -38,6 +47,7 @@ export default function CommandBar({
   searching?: boolean;
   /** Why the relay took this commander's Ready away; the button then says Ready again. */
   notice?: string | null;
+  news: News | null;
 }) {
   const [open, setOpen] = useState(false);
   const checklistRef = useRef<HTMLDivElement>(null);
@@ -176,6 +186,17 @@ export default function CommandBar({
       className="lobby-bar sticky bottom-0 z-30 focus:outline-none"
     >
       <div className="flex w-full flex-col gap-2 px-[var(--edge)] pb-[max(8px,env(safe-area-inset-bottom))] pt-2">
+        <div aria-live="polite" className="empty:hidden">
+          {news && (
+            <button type="button" onClick={news.onOpen} className="bf-fade flex min-h-[44px] w-full items-center gap-3 border-l-[5px] border-[var(--cta)] bg-[rgba(207,214,221,0.14)] px-3 py-1.5 text-left hover:bg-[rgba(207,214,221,0.24)]">
+              <span className="line-clamp-2 min-w-0 flex-1 text-[15px] leading-snug text-[var(--text)] [overflow-wrap:anywhere]">
+                <b className="text-[var(--text-strong)]">{news.latest.name}:</b> {news.latest.text}
+              </span>
+              <span className="menu-word-small shrink-0 text-[var(--cta)]">{news.count} new</span>
+              <span className="sr-only">. Open chat</span>
+            </button>
+          )}
+        </div>
         {/* Always mounted, so a screen reader hears the text arrive. */}
         <p role="status" className={notice && sub === 'not-ready' ? 'border-l-2 border-[var(--warn)] bg-[var(--warn-bg)] px-3 py-2 text-[14px] text-[var(--text-strong)]' : 'sr-only'}>
           {notice && sub === 'not-ready' ? (
