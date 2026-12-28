@@ -126,12 +126,28 @@ export function waitText(seconds: number): string {
 }
 /** Less than this (seconds) is no time to name: see savingText. */
 const NEXT_LOAD_S = 5;
-/** Widest letter (px) of the phone's line on average. */
+/** A letter of the phone's line (px) on average. */
 const PHONE_LETTER = 7;
-/** Name and price of a phone's saving line take a line each, and neither may be cut: with less room than this the button goes below. */
-export function savingRoom(text: string): { minWidth: number } | null {
+/** Lines beside a button: as many as stand in the height of the button and a little more. */
+const PHONE_LINES = 3;
+/** What stands before the words of the phone's line: its title and the gap after it. */
+const PHONE_TITLE = 58;
+/** The least room (px) for the words of a phone's order: with less than this beside them, the buttons go below. A price is never parted from its name but by the end of a line. */
+export function lineRoom(text: string): number {
   const [, name, price] = /^(.+:) (\$[\d,]+(?: \/ \$[\d,]+)?)$/.exec(text) ?? [];
-  return name && price ? { minWidth: Math.max(name.length, price.length) * PHONE_LETTER } : null;
+  if (name && price) return Math.max(name.length, price.length) * PHONE_LETTER;
+  const words = text.split(' ');
+  let letters = Math.max(...words.map((w) => w.length));
+  const lines = () => {
+    let [n, used] = [1, -1];
+    for (const w of words) {
+      if (used + 1 + w.length > letters) [n, used] = [n + 1, -1];
+      used += 1 + w.length;
+    }
+    return n;
+  };
+  while (lines() > PHONE_LINES) letters++;
+  return letters * PHONE_LETTER;
 }
 /** From this much money that nothing waits for, the line always has something bright to spend it on. */
 export const IDLE_CREDITS = 2500;
@@ -1650,7 +1666,6 @@ export default function FieldOrders({
   const bright = wide.find((b) => b.props['data-tone'] === 'go' && !b.props.disabled);
   /** A phone has room for one button until its line is opened: what money to spare buys before more units. A fight without a clear answer shows two. */
   const spending = !fightText && surplusShown && (light || (next >= 0 && STEPS[next].key === 'army')) ? wide.find((b) => b.props.title === namedSurplus?.props.title && !b.props.disabled) : undefined;
-  const saving = dock || expanded ? null : savingRoom(phoneText);
   const lineButtons = dock || expanded ? wide : spending ? [spending] : bright ? [bright] : wide.slice(0, fightText ? 2 : 1);
   return (
     <>
@@ -1660,13 +1675,11 @@ export default function FieldOrders({
         aria-label="Field orders"
         data-keep={dock ? undefined : ''}
         onPointerUp={onPointerUp}
-        className={dock ? `flex min-h-11 items-center gap-2 px-3 py-1 text-[14px] leading-snug text-[var(--text-strong)] flex-wrap` : `pointer-events-auto flex ${expanded ? 'flex-wrap' : saving ? 'flex-wrap' : ''} max-w-[calc(100vw-1rem)] items-center gap-2 short:max-w-[calc(100vw-5rem)] border-l-[6px] border-[var(--cta)] bg-[var(--plate)] py-1 pl-2.5 pr-2 text-[14px] leading-snug text-[var(--text-strong)] sm:hidden short:flex`}
+        className={dock ? `flex min-h-11 items-center gap-2 px-3 py-1 text-[14px] leading-snug text-[var(--text-strong)] flex-wrap` : `pointer-events-auto flex flex-wrap max-w-[calc(100vw-1rem)] items-center gap-2 short:max-w-[calc(100vw-5rem)] border-l-[6px] border-[var(--cta)] bg-[var(--plate)] py-1 pl-2.5 pr-2 text-[14px] leading-snug text-[var(--text-strong)] sm:hidden short:flex`}
       >
         <span className="hud-label text-[var(--cta)]">Orders</span>
         {/* Tap the line to read it whole with its hint (the final attack order does not fit one phone line).
-            Collapsed it may wrap to two lines (playtest 7: 'Train 5 combat unit…' beside TRAIN 5 RIFLEMEN). */}
-        {/* The clamp sits on an inner span (playtest 8: on the 40 px touch button a clamped 2-line text
-            showed the top half of a third line below the ellipsis). */}
+            It is never cut (loop 276): too long for the room beside the buttons, it sends them below. */}
         <button
           type="button"
           aria-expanded={dock ? listOpen : expanded}
@@ -1675,9 +1688,9 @@ export default function FieldOrders({
           // Playtest 13: expanded beside one wide button the text ran in an 82 px column, 15 lines tall.
           // Expanded, it keeps most of the row and the buttons wrap below it.
           className={`flex min-h-6 flex-1 flex-col justify-center text-left pointer-coarse:min-h-11 ${dock ? 'min-w-[14rem]' : expanded ? 'min-w-[45%]' : 'min-w-0'}`}
-          style={saving ?? undefined}
+          style={dock || expanded ? undefined : { minWidth: `min(${lineRoom(phoneText + phoneProgress)}px, calc(100% - ${PHONE_TITLE}px))` }}
         >
-          <span data-tone={fight === 'base' && fightText ? 'err' : undefined} className={expanded ? 'whitespace-normal' : 'hud-label line-clamp-2 break-words leading-[18px] tracking-[0.02em]'}>
+          <span data-tone={fight === 'base' && fightText ? 'err' : undefined} className={expanded ? 'whitespace-normal' : 'hud-label break-words leading-[18px] tracking-[0.02em]'}>
             {phoneText}
             {phoneProgress && <span className="hud-figure text-[18px] text-[var(--cta)]">{phoneProgress}</span>}
           </span>
@@ -1685,7 +1698,7 @@ export default function FieldOrders({
         </button>
         {expanded && hideButton}
         {dock && hideButton}
-        {lineButtons.length > 1 ? <span className={dock ? 'ml-auto flex flex-wrap justify-end gap-1.5' : 'flex w-full flex-wrap justify-end gap-1.5'}>{lineButtons}</span> : saving && lineButtons.length ? <span className="ml-auto">{lineButtons}</span> : lineButtons}
+        {lineButtons.length > 0 && <span className="ml-auto flex max-w-full flex-wrap justify-end gap-1.5">{lineButtons}</span>}
       </section>
       <section
         aria-labelledby="orders-title"

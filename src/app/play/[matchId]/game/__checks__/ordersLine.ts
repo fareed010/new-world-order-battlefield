@@ -5,7 +5,7 @@
  * - A building the line names has its button there as soon as the money for it is banked.
  * - With money that nothing waits for and a building that trains, there is always something bright to press.
  */
-import FieldOrders, { IDLE_CREDITS, savingRoom, savingText, waitText } from '../../FieldOrders';
+import FieldOrders, { IDLE_CREDITS, lineRoom, savingText, waitText } from '../../FieldOrders';
 import { BASE_STRUCTURES, type StructureDefinition } from '@/config/structures';
 import { BASE_UNITS, type UnitDefinition } from '@/config/units';
 import { leadUnitOf } from '@/config/leadUnits';
@@ -79,10 +79,11 @@ const offers = (r: { buttons: Pressable[] }, what: RegExp) => r.buttons.some((b)
 
 // Review 3: beside 'Train 5 Rocket Troopers' a phone 390 px wide leaves 108 px, where long names lost their price.
 {
-  const room = (name: string) => savingRoom(savingText(name, 3000, 900, undefined, true))?.minWidth ?? 0;
+  const room = (name: string) => lineRoom(savingText(name, 3000, 900, undefined, true));
   check(room('Barracks') <= 108 && room('Power Plant') <= 108, 'a short name pushes the button to a line of its own');
   check(['Border Checkpoint', 'Attack Helicopter', 'Mobile Construction Vehicle'].every((n) => room(n) > 108), 'a long name stays beside the button and is cut');
-  check(savingRoom('An even fight: attack') === null, 'a line without a price is laid out as one');
+  // Loop 276: 'Army 20% ready to…' stood beside 'Train 5 missile troops', as only a price had its room. All lines of all nations: `npm run test:corners -- --only=words`.
+  check(lineRoom('Army 20% ready to attack: train more') === 'Army 20% ready'.length * 7, 'an order without a price has no room of its own');
 }
 
 // The faults of review round 2, each as it stood on the screen.
@@ -98,7 +99,7 @@ const usa = { leadUnit: leadUnitOf('usa'), attackArmyCount: 25, attackArmyStreng
   const queue = [939, 339, 4].map((credits) => look({ owned: OPENING, credits, queued: 5, more: { ...usa, incomePerMin: 900 } }).line);
   check(queue.every((line) => line === queue[0]) && /Save for an Airfield \(\$[\d,]+\) after the 5 units in training/.test(queue[0]), `an Airfield saved for while five tanks take the money: ${queue.join(' / ')}`);
   const phone = savingText('Airfield', 1320, 300, undefined, true, 40, 5);
-  check(phone === 'Airfield, after 5 units: $1,320' && savingRoom(phone) !== null, `a phone, five units first: ${phone}`);
+  check(phone === 'Airfield, after 5 units: $1,320', `a phone, five units first: ${phone}`);
   const rich = look({ owned: OPENING, credits: 13000, more: usa });
   check(rich.bright[0]?.label === 'Build Airfield' && offers(rich, /^Train/), `$13,000 and an Airfield to build: ${rich.line}`);
 }

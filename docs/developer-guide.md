@@ -89,6 +89,7 @@ Advice is client code. It reads the simulation, respects fog, and acts only thro
 | `game/selfDrive.ts`, `game/squad.ts`, `game/rideChoice.ts` | R, the squad, and which unit V takes |
 
 `ordersLine.ts` in `game/__checks__` goes through thousands of states of the line: with money and a producer there is always something to press.
+`npm run test:corners -- --only=words,desk` lays out every line of every nation in a real browser, on phones and on a desktop: no word is cut, split or covered. Its states are in `scripts/orderLines.ts`.
 `npm run standin` plays whole battles by pressing only what the line shows, so run it after a change to any of these.
 
 ## 2. Nations, seats, roles and alliances (engine model)

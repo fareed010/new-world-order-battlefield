@@ -24,6 +24,8 @@
  *   kinds  nine kinds of units selected: each has its tile and a press on it keeps that kind; a mobile yard and a loaded transport, whose six buttons are read whole
  *   report the word over the report of a battle won and lost keeps the same margin on both sides at every size; the panels open softly, and stand at once under reduced motion
  *   orders the line of Field orders after an attack lost everybody, on a desktop: its words stay wide enough to read
+ *   words  every line of Field orders of every nation, with its buttons, on phones upright and on their side, beside the open build cards too: no word is cut, split or covered
+ *   desk   the same in the bar of a desktop
  *   fall   a pause over the choice after a loss covers nothing; the nation falls while its player rides, with the fire and drive keys held, and the others fight on
  *
  * An error on the page fails the case. Not part of check:all. Takes one of the two browser slots of `npm run shot`.
@@ -34,12 +36,14 @@ import path from 'node:path';
 import { chromium, type Browser, type Locator, type Page } from 'playwright-core';
 import type { GameController } from '../src/app/play/[matchId]/game/controller';
 import { driveBoxes } from '../src/app/play/[matchId]/game/driveHud';
+import { DECK_W, HUD_GAP, MINIMAP_W } from '../src/app/play/[matchId]/hud/hudLayout';
 import { DANGER, dangerPlace, lowHullPlace } from '../src/app/play/[matchId]/game/gunHud';
 import { TOUCH_LESSON_TEXT } from '../src/app/play/[matchId]/game/touchLessons';
 import type { PanelKind } from '../src/app/play/[matchId]/game/theatre/decks';
 import type { Entity } from '../src/engine';
 import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_FINANCE, CHAIR_NAVY, CHAIR_SPECIAL } from '../src/config/theatre/chairs';
 import { GPU_ARGS, ORIGIN, ensureServer, ignoreHotUpdates, sleep } from './devServer';
+import { orderLines } from './orderLines';
 import { acquireLock } from './processLock';
 
 const flag = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -271,6 +275,44 @@ function focused(): { name: string; seen: boolean } {
   const name = (label && document.getElementById(label)?.textContent) || (e as HTMLInputElement).labels?.[0]?.textContent || e.getAttribute('aria-label') || e.textContent || '';
   const seen = !!m && r.left >= m.left && r.right <= m.right && r.top >= m.top - 1 && r.bottom <= Math.min(m.bottom, innerHeight) + 1;
   return { name: name.trim().replace(/^Mute /, '').slice(0, 30), seen };
+}
+
+/** Lines of Field orders laid out `wide` pixels wide: what is cut, split, covered or outside, and the tallest line. */
+function lineFaults([lines, wide]: [lines: string[], wide: number]): { wrong: string[]; tallest: number; said: string } {
+  const sheet = document.createElement('div');
+  sheet.style.cssText = `position:fixed;left:0;top:0;width:${wide}px;z-index:99;display:flex;flex-direction:column;align-items:flex-start;gap:4px;max-height:100vh;overflow:auto;scrollbar-width:none`;
+  sheet.innerHTML = lines.map((l) => `<div class="hud-panel" style="max-width:100%;flex:none">${l}</div>`).join('');
+  document.body.append(sheet);
+  const wrong = new Set<string>();
+  let [tallest, said] = [0, ''];
+  for (const line of sheet.querySelectorAll<HTMLElement>('[aria-label="Field orders"]')) {
+    const words = line.querySelector<HTMLElement>('button[aria-expanded] > span')!;
+    const text = words.textContent ?? '';
+    const box = line.getBoundingClientRect();
+    if (box.height < 1) wrong.add(`"${text}" is not on the screen`);
+    if (box.height > tallest) [tallest, said] = [box.height, text];
+    const at = words.getBoundingClientRect();
+    // Capitals of 17 px in lines of 18 reach 4 px out of the last one: a line that is missing is more.
+    if (words.scrollHeight > words.clientHeight + 6 || words.scrollWidth > words.clientWidth + 1) wrong.add(`"${text}" is cut off (${words.scrollWidth}x${words.scrollHeight} px in ${words.clientWidth}x${words.clientHeight})`);
+    const range = document.createRange();
+    for (const node of words.childNodes) {
+      if (node.nodeType !== Node.TEXT_NODE) continue;
+      for (const m of (node.textContent ?? '').matchAll(/[^\s-]+-?/g)) {
+        range.setStart(node, m.index);
+        range.setEnd(node, m.index + m[0].length);
+        if (new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1) wrong.add(`"${m[0]}" of "${text}" is split`);
+      }
+    }
+    const buttons = [...line.querySelectorAll<HTMLElement>('button[data-tone]')];
+    for (const [i, b] of buttons.entries()) {
+      const r = b.getBoundingClientRect();
+      if (b.scrollWidth > b.clientWidth + 1) wrong.add(`the button "${b.textContent}" is cut off`);
+      if (r.left < box.left || r.right > Math.min(box.right, wide) + 1) wrong.add(`the button "${b.textContent}" beside "${text}" leaves the line`);
+      for (const q of [at, ...buttons.slice(0, i).map((o) => o.getBoundingClientRect())]) if (Math.min(r.right, q.right) - Math.max(r.left, q.left) > 1 && Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top) > 1) wrong.add(`the button "${b.textContent}" lies on "${text}" or on another button`);
+    }
+  }
+  sheet.id = 'sheet-of-lines';
+  return { wrong: [...wrong], tallest, said };
 }
 
 interface Spot {
@@ -1684,6 +1726,8 @@ const CASES: Record<string, Case> = {
       await words('the army lost');
     },
   },
+  words: { graphics: 'low', touch: true, play: (t) => everyOrder(t, false, [[390, 844, 374], [360, 740, 344], [844, 390, 764], [844, 390, 406]]) },
+  desk: { graphics: 'low', play: (t) => everyOrder(t, true, [[1280, 720, Math.min(480, 1280 - 2 * HUD_GAP - 8 - DECK_W - MINIMAP_W - 8)], [1024, 768, 1024 - 2 * HUD_GAP - 8 - DECK_W]]) },
   fall: {
     graphics: 'medium',
     async play(t) {
@@ -1737,6 +1781,25 @@ const CASES: Record<string, Case> = {
     },
   },
 };
+
+/** `wide`: the room of the line, on the screen or beside the build cards. */
+async function everyOrder(t: Tab, dock: boolean, screens: readonly (readonly [width: number, height: number, wide: number])[]): Promise<void> {
+  const lines = orderLines(dock);
+  check(lines.length > 500, `only ${lines.length} orders are looked at`);
+  // Any page with the lettering of the battle.
+  await t.page.goto(`${ORIGIN}/dev3d?cards=1`, { waitUntil: 'load' });
+  await t.page.waitForFunction('window.__ready', undefined, { timeout: 60_000 });
+  const wrong: string[] = [];
+  for (const [width, height, wide] of screens) {
+    await t.page.setViewportSize({ width, height });
+    const r = (await t.run(lineFaults, [lines, wide])) as ReturnType<typeof lineFaults>;
+    said(`${lines.length} orders, ${width}x${height}, ${wide} px wide: ${r.wrong.length} faults, the tallest ${r.tallest.toFixed(0)} px ("${r.said}")`);
+    wrong.push(...r.wrong.map((w) => `${width}x${height}, ${wide} px wide: ${w}`));
+    await t.shot(`${dock ? 'dock' : 'line'}-${width}-${wide}`);
+    await t.page.evaluate(`document.getElementById('sheet-of-lines').remove()`);
+  }
+  check(!wrong.length, `${wrong.length} faults:\n    ${wrong.slice(0, 12).join('\n    ')}`);
+}
 
 async function open(browser: Browser, name: string, c: Case): Promise<Tab> {
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, reducedMotion: c.still ? 'reduce' : 'no-preference', hasTouch: c.touch, isMobile: c.touch });
