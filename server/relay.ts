@@ -1318,6 +1318,8 @@ export function createRelay(options: RelayOptions): Relay {
       log(`[relay] HELD_UP room=${room.lobby.matchId} seat=${id}: not ready after ${HELD_UP_MS} ms, going on without it`);
       send(client.ws, { type: 'ERROR', code: 'KICKED', message: 'The others were ready and went on without you', removedBy: 'wait' });
       leaveRoom(client);
+      // He did not walk away from them: his next Quick battle may lead back here.
+      client.left.delete(room.lobby.matchId);
     }
   }
 

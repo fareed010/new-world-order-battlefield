@@ -4423,6 +4423,23 @@ test('loop 217: a quick-play room closed to others waits for the invited friend 
   eq(heldUp(ben)?.[0].msLeft, HELD_UP_MS, 'open to all again: a whole minute');
 }, PROD_ABUSE);
 
+test('loop 217: whoever was removed for the wait and presses Quick battle finds the player who still waits', 2, (relay) => {
+  clock.t = 1_000_000;
+  const ann = quickPlayer(relay, 'Ann', 'usa');
+  const ben = quickPlayer(relay, 'Ben', 'germany');
+  ann.send({ type: 'SET_READY', ready: true });
+  clock.t += HELD_UP_MS;
+  relay.sweep();
+  eq(ben.ofType('ERROR').map((e) => e.removedBy), ['wait'], 'setup: removed');
+  clock.t += 3000;
+  ben.drain();
+  ben.send({ type: 'QUICK_PLAY', protocolVersion: PROTOCOL_VERSION, contentHash: SIM_CONTENT_HASH, name: 'Ben' });
+  eq(ben.lastLobby().matchId, ann.lastLobby().matchId, 'he is with her again');
+  pick(ben, 'germany');
+  ben.send({ type: 'SET_READY', ready: true });
+  eq([ann, ben].map((c) => c.ofType('START_MATCH').length), [1, 1], 'and they play');
+}, PROD_ABUSE);
+
 test('loop 217: quick play does not lead back to the room one has just left, unless it was a search called off', 2, (relay) => {
   clock.t = 1_000_000;
   const idle = quickPlayer(relay, 'Idle', 'usa');
