@@ -21,6 +21,52 @@ type Priv = {
   pathfinder: { findPath: (...a: unknown[]) => number[] };
 };
 
+/** A large group told to attack somebody it cannot walk to (a ship, for buggies) looks for tiles to fire from: as dear as a way, and within the same budget. */
+export function checkFarBankBudget(): void {
+  const sim = new Simulation({ matchId: 'BANKB', matchSeed: 1, tickRateHz: 20, inputDelayTicks: 1, mapId: 'gbr', players: [{ id: 'a', name: 'A', slot: 0, countryId: 'usa' }, { id: 'b', name: 'B', slot: 1, countryId: 'russia' }] } as MatchConfig);
+  type Bank = Priv & { walkDistances: (...a: unknown[]) => number; canWalkTo: (e: Entity, t: Entity) => boolean; canReachFiringSpot: (e: Entity, t: Entity, r: number) => boolean; passableWater: (i: number) => boolean };
+  const priv = sim as unknown as Bank;
+  const [A, B] = ['a', 'b'].map((id) => sim.getPlayer(id)!);
+  const yard = sim.state.entities.find((e) => e.ownerId === 'a' && e.kind === 'structure')!;
+  const def = A.techTree.units['recon_buggy'];
+  const group = Array.from({ length: 150 }, () => priv.spawnUnitNear(A, def, yard));
+  const ship = priv.spawnUnitNear(B, B.techTree.units['hover_transport'], yard);
+  ship.hp = ship.maxHp = 1e9;
+  const W = sim.state.width;
+  const put = (i: number) => {
+    ship.x = ship.prevX = (i % W) * S + S / 2;
+    ship.y = ship.prevY = Math.floor(i / W) * S + S / 2;
+  };
+  // The nearest water, 25 tiles off or more, from whose bank it can be hit.
+  const far = (i: number) => Math.hypot((i % W) - yard.x / S, Math.floor(i / W) - yard.y / S);
+  const water = Array.from({ length: W * sim.state.height }, (_, i) => i).filter((i) => priv.passableWater(i) && far(i) >= 25).sort((p, q) => far(p) - far(q) || p - q);
+  const berths = water.filter((i) => (put(i), !priv.canWalkTo(group[0], ship) && priv.canReachFiringSpot(group[0], ship, def.weapon!.rangeTiles)));
+  if (berths.length < 40) fail('far bank: no water to lie on');
+  put(berths[0]);
+  let searches = 0;
+  const own = priv.walkDistances.bind(sim);
+  priv.walkDistances = (...a) => {
+    if (a[3]) searches++;
+    return own(...a);
+  };
+  let [worst, all] = [0, 0];
+  const step = (cmds: Record<string, unknown>[] = []) => {
+    searches = 0;
+    sim.step(cmds.map((c, k) => ({ playerId: 'a', seq: k, tick: sim.tick + 1, ...c }) as unknown as GameCommand));
+    worst = Math.max(worst, searches);
+    all += searches;
+  };
+  step([{ type: 'ATTACK', unitIds: group.map((e) => e.id), targetId: spotted(sim, 'a', ship.id) }]);
+  for (let t = 1; t <= 200; t++) {
+    if (t % 40 === 0) put(berths[t / 40 * 7]);
+    spotted(sim, 'a', ship.id);
+    step();
+  }
+  if (all < 20) fail(`far bank: ${all} searches: this checks nothing`);
+  if (worst > PATH_SEARCHES_PER_TICK) fail(`far bank: 150 buggies after a ship ran ${worst} searches for a tile to fire from in one tick (limit ${PATH_SEARCHES_PER_TICK})`);
+  console.log(`pathBudget: 150 buggies after a ship: at most ${worst} searches for a tile to fire from in one tick, ${all} in 200`);
+}
+
 export function checkPathBudget(): void {
   const cfg = {
     matchId: 'PATHB',

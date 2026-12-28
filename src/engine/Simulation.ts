@@ -4643,6 +4643,9 @@ export class Simulation {
     };
     if (e.pathGoal !== -1 && comp[e.pathGoal] === comp[this.tileOf(e)] && serves(e.pathGoal)) return e.pathGoal;
     if (e.pathGoal !== -1 && !slot && (e.pathGoal === own || e.pathIndex < e.path.length)) return e.pathGoal;
+    if (!this.canReachFiringSpot(e, t, w.rangeTiles)) return own;
+    // As dear as a way: a large group takes turns.
+    if (!this.takePathSearch()) return e.pathGoal === -1 ? own : e.pathGoal;
     const spot = this.walkDistances(this.tileOf(e), this.passFor(e), undefined, serves);
     return spot === -1 ? own : spot;
   }
