@@ -7,6 +7,5 @@
 /.github
 /.githooks
 /docs
-/tools
 .env*
 *.tsbuildinfo

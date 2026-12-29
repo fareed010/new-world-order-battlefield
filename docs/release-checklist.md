@@ -175,13 +175,14 @@ Online (two browsers or devices against the release relay):
 
 The versions of the last release. Preflight compares the code with this table; after a release, set it to
 the values preflight printed. The first public release: 2026-12-28, https://newworldorderbattlefield.com on Vercel, the relay
-`new-world-order-battlefield` on Fly.io in Singapore (Fly.io takes no new machines in Sydney).
+`new-world-order-battlefield` on Fly.io in Singapore (Fly.io takes no new machines in Sydney). The values below are those of
+2026-12-29: loops 163 to 362.
 
 | Value | Released |
 |---|---|
-| `PROTOCOL_VERSION` | 46 |
-| `SIM_VERSION` | 110 |
-| `SIM_CONTENT_HASH` | `8117a0c6` |
+| `PROTOCOL_VERSION` | 47 |
+| `SIM_VERSION` | 114 |
+| `SIM_CONTENT_HASH` | `d1fe0e03` |
 | `FEED_SCHEMA_VERSION` | 2 |
 
 What is known to fall short is listed in [loops/README.md](loops/README.md).
