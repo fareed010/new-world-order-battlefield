@@ -19,7 +19,7 @@
  *   seat   the thumbs on a unit, phones and tablets: orders and build cards by finger, Deploy and Unload by thumb and by gamepad, Fire that aims, the menu, and no button on the fight, the unit's plate or the round map
  *   crisis a phone on its side in a World Crisis: every base, army and lane is seen beside the panels and a finger takes it, and while a place is chosen every button is on the screen and 60 % of the picture is free
  *   upright a phone held upright in a World Crisis: the sea the war is fought over is free of the HUD in three chairs, and the button of the views opens them
- *   cards  World Crisis, all eight chairs of both sides on a desktop and on phones: each weapon's card has the side's own name for it, no word on a card or of a long order is cut
+ *   cards  World Crisis, all eight chairs of both sides on a desktop and on phones: each weapon's card has the side's own name for it, what it does otherwise than theirs and what it counts stand on it, no word on a card or of a long order is cut
  *   panels a small desktop in a World Crisis: every list shows at least five rows under its heading, no name of the map is under a plate, and the map keeps clear of the deck and stands still while a weapon is chosen
  *   plates an ordinary battle with two enemy superweapons, an army followed and the build cards open: every plate over the battlefield is known to the words on the map
  *   kinds  nine kinds of units selected: each has its tile and a press on it keeps that kind; a mobile yard and a loaded transport, whose six buttons are read whole
@@ -534,16 +534,16 @@ function cardFaults(): { names: string[]; wrong: string[] } {
   const names: string[] = [];
   const cards = (window as { __game?: GameController }).__game?.crisis?.hud()?.cards ?? [];
   document.querySelectorAll<HTMLElement>('[aria-label] .hud-card').forEach((card, i) => {
-    const { label = '', name = null } = cards[i] ?? {};
+    const { label = '', name = null, trait = null, line = '' } = cards[i] ?? {};
     const all = [...card.querySelectorAll<HTMLElement>('*')].filter((e) => e.clientWidth > 1);
     const named = all.find((e) => !e.children.length && e.textContent === name);
     if (name && named) names.push(name);
     if (name && !named) wrong.push(`${label} does not say ${name}`);
+    if (trait && card.dataset.poor === undefined && !card.textContent!.includes(trait)) wrong.push(`${label} does not say "${trait}"`);
     const edge = card.getBoundingClientRect();
     for (const e of all) {
       const clamped = getComputedStyle(e).webkitLineClamp !== 'none';
-      // What a card counts may be longer than its line; its two names never.
-      if (clamped && [label, name].includes(e.textContent) && (e.scrollHeight > e.clientHeight + 5 || e.scrollWidth > e.clientWidth + 1)) wrong.push(`"${e.textContent}" on ${label} is cut`);
+      if (clamped && [label, name, trait, line].includes(e.textContent) && (e.scrollHeight > e.clientHeight + 5 || e.scrollWidth > e.clientWidth + 1)) wrong.push(`"${e.textContent}" on ${label} is cut`);
       const r = e.getBoundingClientRect();
       if (clamped && (r.top < edge.top - 1 || r.bottom > edge.bottom + 1)) wrong.push(`"${e.textContent}" stands over the edge of ${label}`);
     }

@@ -1,8 +1,8 @@
-/** Units and structures of World Crisis (docs/theatre-design.md, section 8): the same for both sides but for their names (./arms.ts). */
+/** Units and structures of World Crisis (docs/theatre-design.md, section 8): the same for both sides but for SIDE_NUMBERS and their names (./arms.ts). */
 import type { CountryId, StructureTypeId, UnitTypeId } from '@/shared/types';
 import { commonUnits, getCountryTechTree, type CountryTechTree, type ResolvedUnit } from '../countries';
 import type { BaseStructureId, StructureDefinition } from '../structures';
-import type { BaseUnitId, UnitDefinition } from '../units';
+import type { BaseUnitId, UnitDefinition, WeaponDefinition } from '../units';
 import { THEATRE_ARMS } from './arms';
 import { CHAIR_AIR, CHAIR_DEFENCE, CHAIR_GROUND, CHAIR_NAVY } from './chairs';
 import type { TheatreStructureId, TheatreUnitId } from './types';
@@ -132,6 +132,70 @@ export const MODEL_FALLBACK: Readonly<Record<TheatreUnitId, BaseUnitId> & Record
   forward_base: 'barracks',
 };
 
+type Same = 'id' | 'name' | 'category' | 'producedBy' | 'prerequisites' | 'weapon' | 'duty';
+/** How a side's own weapon differs from the common one of its slot. */
+interface Differs<T> {
+  /** On its card, in at most four words, and true: src/app/arsenal/__checks__/crisisArms.ts. */
+  trait: string;
+  is: T & { description: string };
+}
+export interface SideNumbers {
+  units: Readonly<Partial<Record<(typeof GROUND_UNITS)[number] | TheatreUnitId | 'destroyer', Differs<Partial<Omit<UnitDefinition, Same>>> & { weapon?: Partial<WeaponDefinition> }>>>;
+  /** Not its strength: a base that stands from the start has that of THEATRE_STRUCTURES. */
+  structures: Readonly<Partial<Record<TheatreStructureId, Differs<Partial<Pick<StructureDefinition, 'cost' | 'buildTimeTicks' | 'airDefence'>>>>>>;
+}
+/**
+ * Pairs of equal worth: what is in one side's row is in the other's as well. Whoever changes a number measures both sides again
+ * (engine/__checks__/crisisPairs.ts, `npm run crisis -- --matches=200`): 45 to 55% of the matches each.
+ */
+export const SIDE_NUMBERS: Readonly<Partial<Record<CountryId, SideNumbers>>> = {
+  usa: {
+    units: {
+      recon_buggy: {
+        trait: 'Tougher scout',
+        is: { description: 'Tall armoured car with a heavy machine gun. It takes a hit and drives home.', cost: 330, hp: 380, armor: 15, speed: 40 },
+        weapon: { cooldownTicks: 12 },
+      },
+      heavy_tank: {
+        trait: 'Stops rockets',
+        is: {
+          description: 'Shoots two rockets or drones out of the air; both charges come back once nobody hits it for a while. Shells get through.',
+          cost: 940, hp: 970, armor: 38, speed: 21, guards: { against: ['rocket', 'drone'], charges: 2, refillTicks: 400 },
+        },
+        weapon: { damage: 84, cooldownTicks: 48 },
+      },
+      missile_boat: {
+        trait: 'Tougher boat',
+        is: { description: 'Patrol boat that stays and fights: slower, with thicker sides. Lays mines.', cost: 570, hp: 425, armor: 17, speed: 35 },
+      },
+    },
+    structures: {
+      sam_point: { trait: 'Stops swarms', is: { description: 'Guns and missiles on one vehicle: many shots at once against drones that come close.', cost: 520, airDefence: 'point' } },
+    },
+  },
+  iran: {
+    units: {
+      recon_buggy: {
+        trait: 'Hunts tanks',
+        is: { description: 'Open jeep with a rocket tube. Fast and cheap, without armour: strike a tank and drive off.', cost: 235, hp: 165, armor: 0, speed: 52 },
+        weapon: { warhead: 'ap_rocket', damage: 40, rangeTiles: 6, aimedRangeTiles: 10, cooldownTicks: 42, vs: { light: 62 } },
+      },
+      heavy_tank: {
+        trait: 'Cheaper tank',
+        is: { description: 'A big gun for little money. Let two or three fire at the same target.', cost: 810, hp: 825, armor: 34, speed: 21 },
+        weapon: { cooldownTicks: 43 },
+      },
+      missile_boat: {
+        trait: 'Faster boat',
+        is: { description: 'Small, quick missile boat with thin sides: strike together and be gone. Lays mines.', cost: 485, hp: 360, armor: 14, speed: 43 },
+      },
+    },
+    structures: {
+      sam_point: { trait: 'Longer reach', is: { description: 'Missiles only: fewer at once, but they meet what comes in further out. No use against helicopters.', cost: 480, airDefence: 'point_far' } },
+    },
+  },
+};
+
 const cache = new Map<CountryId, CountryTechTree>();
 
 /** The tree of a side: its own names, no national bonus, no support powers, no prerequisites. Frozen and cached. */
@@ -144,9 +208,12 @@ export function theatreTechTree(countryId: CountryId): CountryTechTree {
   for (const id of Object.keys(plain)) units[id] = { ...plain[id], prerequisites: [], duty: id === 'attack_helicopter' ? CHAIR_AIR : CHAIR_GROUND };
   units.attack_helicopter = { ...units.attack_helicopter, cost: 1000, buildTimeTicks: 320 };
   for (const [id, u] of Object.entries(THEATRE_UNITS)) units[id] = { ...u, exclusive: false, replaces: null, appliedModifiers: [] };
+  const differs = SIDE_NUMBERS[countryId];
+  for (const [id, { is, weapon }] of Object.entries(differs?.units ?? {})) units[id] = { ...units[id], ...is, weapon: units[id].weapon && { ...units[id].weapon, ...weapon } };
   const own = THEATRE_ARMS[countryId];
-  for (const [id, n] of Object.entries(own?.units ?? {})) if (own && n) units[id] = { ...units[id], name: n.name, native: { nation: own.nation, ...(n.as && { as: n.as }) } };
+  for (const [id, n] of Object.entries(own?.units ?? {})) if (own && n) units[id] = { ...units[id], name: n.name, native: { nation: own.nation, ...(differs?.units[id as TheatreUnitId] && { trait: differs.units[id as TheatreUnitId]!.trait }), ...(n.as && { as: n.as }) } };
   const structures: Record<StructureTypeId, StructureDefinition> = { ...THEATRE_STRUCTURES };
+  for (const [id, { is }] of Object.entries(differs?.structures ?? {})) structures[id] = { ...structures[id], ...is };
   for (const [id, { name }] of Object.entries(own?.structures ?? {})) structures[id] = Object.freeze({ ...structures[id], name });
   const unitIds = Object.keys(units).sort();
   const tree: CountryTechTree = {

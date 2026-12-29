@@ -24,7 +24,7 @@ import { planStrike, type Strike, type StrikePart } from '@/engine/ai/cabinet/st
 import { Mulberry32 } from '@/engine/prng';
 import type { FlightView } from '@/engine/theatre/view';
 import { harmTo, planAttack, raidOdds, raidWay, slowed } from './preview';
-import { countOf, flightWords, defendersAt, distance, foeWords, isDown, launchers, middleOf, money, nameOf, nearWords, placeName, purseOf, ready, refusal, secondsOf, share, tileOf, withThe, type Crisis, type Foe, inSentence } from './view';
+import { countOf, flightWords, defendersAt, distance, foeWords, isDown, lacksMoney, launchers, middleOf, money, nameOf, nearWords, placeName, purseOf, ready, refusal, secondsOf, share, tileOf, withThe, type Crisis, type Foe, inSentence } from './view';
 import { ASK_WORDS, aimWords } from './words';
 import { aimNow } from './aimNow';
 import { coverOf, isBare, spotBeside, type Cover } from './cover';
@@ -760,7 +760,7 @@ function savedFor(c: Crisis, card: CrisisCard): string {
 /** Nothing to decide for now: what this chair saves for, and how far it is. What was named once stays the goal until it can be had. */
 function saving(c: Crisis, goal: string | null): NextStep | null {
   const purse = purseOf(c, c.chair);
-  const wants = (CHAIR_DECKS[c.chair] ?? []).map((card) => ({ card, price: priceOf(c, card) ?? 0 })).filter(({ card, price }) => price > 0 && (/^Need /.test(card.off(c) ?? '') || (card.id === goal && card.off(c) === null)));
+  const wants = (CHAIR_DECKS[c.chair] ?? []).map((card) => ({ card, price: priceOf(c, card) ?? 0 })).filter(({ card, price }) => price > 0 && (lacksMoney(card.off(c)) || (card.id === goal && card.off(c) === null)));
   const wish = wants.find((q) => q.card.id === goal) ?? wants.sort((a, b) => a.price - b.price)[0];
   if (!wish) return null;
   const what = savedFor(c, wish.card);

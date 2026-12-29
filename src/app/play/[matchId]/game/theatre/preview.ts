@@ -138,12 +138,13 @@ export function raidWay(c: Crisis, op: OpId, to: TilePos): { batteries: { at: Ti
   const speed = FLIGHTS.raid_helo.speed / SUBTILES_PER_TILE;
   let pct = 100;
   const on = batteries(c).flatMap(({ x, y, spec }) => {
-    const near = way.filter((t) => distance({ x, y }, t) <= spec.rangeTiles);
+    const chance = spec.chances[HIT_CLASSES.indexOf('helicopter')];
+    const near = chance > 0 ? way.filter((t) => distance({ x, y }, t) <= spec.rangeTiles) : [];
     if (!near.length) return [];
     // Over the place it waits for the team.
     const ticks = near.length / speed + (distance({ x, y }, to) <= spec.rangeTiles ? OPS[op].ticks : 0);
     const volleys = Math.min(spec.magazine, 1 + Math.floor(ticks / spec.volleyTicks));
-    pct *= (1 - spec.chances[HIT_CLASSES.indexOf('helicopter')] / 100) ** volleys;
+    pct *= (1 - chance / 100) ** volleys;
     return [{ at: { x, y }, volleys }];
   });
   return { batteries: on.sort((a, b) => b.volleys - a.volleys), pct };

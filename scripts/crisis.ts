@@ -4,12 +4,14 @@
  * without that chair's bot on one side, the sides taking turns. `--jobs=3` worker processes, `--ticks=6000` stops early,
  * `--press=air` plays that chair on one side as a newcomer who does nothing but take the lit next step (the Z key) every 4 seconds.
  * Beside who wins it reports what the strikes went to, what air defence stopped, whether a carrier was hit, and, with `--press`,
- * how much of the time that chair had a step lit and the longest wait without one.
+ * how much of the time that chair had a step lit, and how much of it it only waited, for money or for something else.
+ * `--train=light_tank:heavy_tank` has both bots train the second type whenever they would the first: for what their own programs never buy.
+ * `--alike=missile_boat,sam_point` or `--alike=all` gives both sides the common numbers in these pairs of SIDE_NUMBERS: what a pair is worth, on the same seeds.
  * `--check` fails unless the match ran and the bots fought; with 40 matches or more also when strikes pile up on one base, no
  * carrier is ever hit, or an aim that is often chosen is never reached, and with `--press` when nothing is lit for half a minute; `--each` prints every match.
  */
 import { spawn } from 'node:child_process';
-import { AIMS, AIM_COUNT_FROM_TICK, LANE_WEIGHTS, CHAIR_DEFENCE, CHAIR_KEYS, CHAIR_ORDER, FLIGHTS, OP_IDS, PEOPLE_PER_SIDE, THEATRE_STRUCTURES, TIME_LIMIT_TICKS, WILL_CAUSES, chairIndex, getTheatre, matchConfigFor, type ChairKey, type FlightKind } from '../src/config/theatre';
+import { AIMS, AIM_COUNT_FROM_TICK, LANE_WEIGHTS, CHAIR_DEFENCE, CHAIR_KEYS, CHAIR_ORDER, FLIGHTS, OP_IDS, PEOPLE_PER_SIDE, SIDE_NUMBERS, THEATRE_STRUCTURES, TIME_LIMIT_TICKS, WILL_CAUSES, chairIndex, getTheatre, matchConfigFor, type ChairKey, type FlightKind } from '../src/config/theatre';
 import { countsNow } from '../src/engine/ai/cabinet/president';
 import { LocalAIDriver } from '../src/engine/ai/LocalAIDriver';
 import { Simulation } from '../src/engine/Simulation';
@@ -59,6 +61,8 @@ interface Result {
   /** With `--press`: looks at the chair, those with a decision of its own lit, and the longest wait without any step in ticks. */
   lit: [number, number, number];
   steps: Record<string, number>;
+  /** With `--press`: looks at which the chair only waited, and those of them at which it was for money. */
+  waits: [number, number];
   /** By side: when it reached 'strait', or -1. */
   strait: number[];
   /** By side: looks at the Defence purse after minute three, and those at which it could pay for the cheapest battery. */
@@ -81,6 +85,13 @@ const PRESS = arg('press', '');
 /** The chair a bot has to do without on one side; with `--press` a newcomer sits there. */
 const WITHOUT = PRESS || arg('without', '');
 const PRESS_TICKS = 80;
+{
+  // Before the first match asks for a side's units, which are kept from then on.
+  const alike = arg('alike', '').split(',');
+  const rows = Object.values(SIDE_NUMBERS).flatMap((row) => (row ? [row.units, row.structures] : [])) as Record<string, unknown>[];
+  for (const row of rows) for (const id of Object.keys(row)) if (alike.includes('all') || alike.includes(id)) delete row[id];
+}
+const [TRAIN_FOR, TRAIN] = arg('train', '').split(':');
 const LOOK_TICKS = 20;
 /** So many munitions in a match are an attack on a carrier and no stray shot. */
 const SALVO = 6;
@@ -152,6 +163,7 @@ function play(seed: number, weak: number): Result {
   let carrier = 100;
   const lit: Result['lit'] = [0, 0, 0];
   const steps: Result['steps'] = {};
+  const waits: Result['waits'] = [0, 0];
   const strait = [-1, -1];
   const purse: Result['purse'] = [[0, 0], [0, 0]];
   const pace: number[] = [];
@@ -168,6 +180,10 @@ function play(seed: number, weak: number): Result {
       lit[0]++;
       // Asking somebody else is no decision of this chair, nor is looking at a list.
       if (step?.act.do === 'command' && step.act.cmds[0].type !== 'ASK_CHAIR') lit[1]++;
+      if (step?.wait) {
+        waits[0]++;
+        if (/\$[\d,]+ of \$|Money comes in/.test(step.text)) waits[1]++;
+      }
       if (step) since = tick;
       else lit[2] = Math.max(lit[2], tick - since);
       if (step && tick % PRESS_TICKS === 0) {
@@ -177,7 +193,8 @@ function play(seed: number, weak: number): Result {
     }
     if (desk && tick % PRESS_TICKS === 0) desk.doNext();
     else if (weak >= 0 && tick % 1_000 === 0) orders.push({ type: 'PRESENT' });
-    sim.step(bots.merge(tick, orders.splice(0).map((c) => ({ ...c, playerId: 'nobody', tick, seq: seq++ }) as GameCommand).sort(compareCommands)));
+    const all = bots.merge(tick, orders.splice(0).map((c) => ({ ...c, playerId: 'nobody', tick, seq: seq++ }) as GameCommand).sort(compareCommands));
+    sim.step(TRAIN ? all.map((c) => (c.type === 'BUILD_UNIT' && c.unitTypeId === TRAIN_FOR ? { ...c, unitTypeId: TRAIN } : c)) : all);
     bots.afterStep(tick);
     desk?.afterStep(true, 20);
     if (tick % LOOK_TICKS === 0) {
@@ -262,6 +279,7 @@ function play(seed: number, weak: number): Result {
     camps: Object.fromEntries(view.states.map((n) => [n.id, n.grant.findIndex((g) => g >= 2)])),
     lit,
     steps,
+    waits,
     strait,
     purse,
     pace: Array.from(pace, (n) => n ?? 0),
@@ -355,7 +373,7 @@ function report(results: readonly Result[]): void {
       names.forEach((n, i) => {
         const own = weak.filter((r) => r.weak === i);
         const steps = [...new Set(own.flatMap((r) => Object.keys(r.steps)))].map((k) => [k, sum(own, (r) => r.steps[k] ?? 0)] as const).sort((a, b) => b[1] - a[1]);
-        console.log(`  ${n}, ${PRESS}: a decision of its own was lit ${pct(sum(own, (r) => r.lit[1]), sum(own, (r) => r.lit[0]))} of the time, the longest wait was ${Math.round(Math.max(0, ...own.map((r) => r.lit[2])) / 20)} s; pressed a match: ${steps.slice(0, 12).map(([k, m]) => `${k} ${(m / Math.max(1, own.length)).toFixed(1)}`).join(', ')}`);
+        console.log(`  ${n}, ${PRESS}: a decision of its own was lit ${pct(sum(own, (r) => r.lit[1]), sum(own, (r) => r.lit[0]))} of the time, it only waited ${pct(sum(own, (r) => r.waits[0]), sum(own, (r) => r.lit[0]))} (for money ${pct(sum(own, (r) => r.waits[1]), sum(own, (r) => r.lit[0]))}), the longest time with no line at all was ${Math.round(Math.max(0, ...own.map((r) => r.lit[2])) / 20)} s; pressed a match: ${steps.slice(0, 12).map(([k, m]) => `${k} ${(m / Math.max(1, own.length)).toFixed(1)}`).join(', ')}`);
       });
   }
   if (has('check')) {

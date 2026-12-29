@@ -111,7 +111,7 @@ export function airDefence(field: Field, seen: (hit: Intercept) => void): void {
       const reach = (spec.rangeTiles * S) ** 2;
       const alarmed = alert.untilTick > tick && (c.x - alert.x * S) ** 2 + (c.y - alert.y * S) ** 2 <= (ALERT.withinTiles * S) ** 2;
       // Half of the magazine is kept for what is worse than a drone.
-      const sparing = !alarmed && policy !== 'all' && id !== 'point' && b.rounds * 2 <= spec.magazine;
+      const sparing = !alarmed && policy !== 'all' && !spec.spends && b.rounds * 2 <= spec.magazine;
       const t = threats.find((o) => o.f.count > 0 && o.aimed && spec.chances[o.column] > 0 && !(sparing && FLIGHTS[o.f.kind].hitClass === 'drone') && (o.x - c.x) ** 2 + (o.y - c.y) ** 2 <= reach);
       if (!t) continue;
       const shots = Math.min(spec.shots, t.f.count, b.rounds);

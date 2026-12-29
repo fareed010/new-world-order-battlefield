@@ -115,8 +115,10 @@ export const distance = (a: TilePos, b: TilePos) => Math.hypot(a.x - b.x, a.y - 
 export const secondsOf = (ticks: number) => Math.max(0, Math.ceil(ticks / TICK_RATE_HZ));
 /** Out of action: by damage, or because a team was there. */
 export { isDown };
-/** What a chair lacks for something, or null: "Need $73 more". */
-export const missing = (c: Pick<Crisis, 'view'>, chair: number, cost: number): string | null => (cost > purseOf(c, chair) ? `Need ${money(cost - purseOf(c, chair))} more` : null);
+/** What a chair lacks for something, or null: "$73 short". A phone's card has room for no more words. */
+export const missing = (c: Pick<Crisis, 'view'>, chair: number, cost: number): string | null => (cost > purseOf(c, chair) ? `${money(cost - purseOf(c, chair))} short` : null);
+/** Whether a card is off for want of money alone: the words of `missing`. */
+export const lacksMoney = (off: string | null): boolean => off !== null && / short$/.test(off);
 /** Why the match would refuse this order of the seat now, or null: its own rules, asked before a press; for want of money, how much. */
 export function refusal(c: Pick<Crisis, 'sim' | 'seatId' | 'view' | 'roles'>, order: TheatreOrder): string | null {
   const no = c.sim.theatreRefusal(c.seatId, order);
@@ -199,6 +201,8 @@ export interface OwnFace {
   icon: string;
   short: string;
   name?: string;
+  /** What it does otherwise than the other side's, where it does. */
+  trait?: string;
 }
 
 /** Names that are no name of a town or a country want an article in a sentence. */

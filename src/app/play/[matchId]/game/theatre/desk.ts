@@ -64,6 +64,8 @@ export interface CardHud {
   label: string;
   /** The side's own weapon behind it, in few letters. */
   name: string | null;
+  /** What it does otherwise than the other side's. */
+  trait: string | null;
   picture: string;
   cost: string | null;
   line: string;
@@ -908,7 +910,7 @@ export class CrisisDesk {
       cards: (CHAIR_DECKS[this.chair] ?? []).map((card) => {
         const price = priceOf(c, card);
         const own = card.own?.(c) ?? null;
-        return { id: card.id, label: card.label, name: own?.short ?? null, picture: own?.icon ?? card.picture, cost: price === null ? null : money(price), line: card.line(c), off: card.off(c) !== null, armed: this.armed?.id === card.id, next: next?.card === card.id };
+        return { id: card.id, label: card.label, name: own?.short ?? null, trait: own?.trait ?? null, picture: own?.icon ?? card.picture, cost: price === null ? null : money(price), line: card.line(c), off: card.off(c) !== null, armed: this.armed?.id === card.id, next: next?.card === card.id };
       }),
       next: next && { text: next.text, wait: next.wait === true, look: next.wait === true && (next.act.do === 'look' || (next.act.do === 'panel' && next.act.panel !== this.panel)) },
       answer: this.answer && now - this.answer.bornMs < ANSWER_MS ? this.answer.text : null,

@@ -332,9 +332,18 @@ function unitRows(c: Crisis, duty: number): Row[] {
   })];
 }
 
+/** The scout: the one ground unit without a card of its own. */
+function scoutRow(c: Crisis): Row[] {
+  const def = c.sim.findPlayer(c.nationId)?.techTree.units.recon_buggy;
+  if (!def || !holds(c, CHAIR_GROUND)) return [];
+  const base = buildersOf(c, def.id)[0];
+  const off = base ? (armyFull(c, def.id) ?? missing(c, CHAIR_GROUND, def.cost)) : 'No base builds it';
+  return [{ id: 'scout', title: `Scout: ${def.name}`, note: def.native?.trait, acts: [{ id: 'order', label: `Order, ${money(def.cost)}`, off, act: base ? cmd({ type: 'BUILD_UNIT', producerId: base.id, unitTypeId: def.id, count: 1 }, `${def.name}: ordered at ${nameOf(c, base)}`) : { do: 'why', text: 'No base builds it' } }] }];
+}
+
 const units = (c: Crisis): Panel => {
   const rows = unitRows(c, CHAIR_GROUND);
-  return { kind: 'units', title: 'Ground forces', note: rows.length ? 'Press a group to see and command it' : 'None yet: order some below', rows };
+  return { kind: 'units', title: 'Ground forces', note: rows.length ? 'Press a group to see and command it' : 'None yet: order some below', rows: [...rows, ...scoutRow(c)] };
 };
 
 function lanes(c: Crisis): Panel {

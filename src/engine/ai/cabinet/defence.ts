@@ -22,7 +22,7 @@ export function thinkDefence(ctx: ChairContext): void {
     const id = ctx.sim.getStructureDef(e)?.airDefence ?? ctx.sim.getUnitDef(e)?.airDefence;
     return id && e.battery ? [{ id, rounds: e.battery.rounds, full: BATTERIES[id].magazine }] : [];
   });
-  const big = armed.filter((b) => b.id !== 'point');
+  const big = armed.filter((b) => !BATTERIES[b.id].spends);
   const loaded = Math.floor((big.reduce((n, b) => n + b.rounds, 0) * 100) / Math.max(1, big.reduce((n, b) => n + b.full, 0)));
   const alarm = threatened(ctx, mine);
   if (alarm) issue({ type: 'RUN_OP', op: 'alert', target: alarm });

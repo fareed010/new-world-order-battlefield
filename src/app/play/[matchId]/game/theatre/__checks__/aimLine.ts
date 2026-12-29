@@ -1,6 +1,7 @@
 /** The war aims at the top of the screen: each says whose it is, what it is and how far, and fits its place there. */
 import { getTheatre, type AimId } from '@/config/theatre';
 import { foeAimLine, ownAimLine, type AimLine } from '../aimNow';
+import { aimLine } from '../decks';
 import { aimWords } from '../words';
 
 let passed = 0;
@@ -33,6 +34,9 @@ for (const side of [0, 1] as const)
   for (const aim of sides[side].aims) {
     const longest = own(side, aim, 0.45, false, LONGEST[aim] ?? sides[side].aimWords?.strait?.not ?? 'still open');
     check(longest.length <= 34, `too long for the own place: ${longest}`);
+    // The President's card, a third of a phone wide.
+    const card = aimLine({ id: aim, progress: 100 }, { short: aim === 'disarm' ? '35% of 36%' : (LONGEST[aim] ?? sides[side].aimWords?.strait?.not ?? 'still open') });
+    check(card.length <= 18, `too long for the card of a phone: ${card}`);
     check(foe(side, aim, 1).length <= 29, `too long for the enemy's place: ${foe(side, aim, 1)}`);
   }
 

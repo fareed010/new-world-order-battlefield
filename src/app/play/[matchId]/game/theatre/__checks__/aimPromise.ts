@@ -50,7 +50,10 @@ for (const side of [0, 1] as const)
                 orders++;
                 if (withId !== null) together++;
                 const seconds = secondsOf(plan.arriveAt - c.view.tick);
-                check(line.startsWith(`${seconds} s to `), `${who}: there in ${seconds} s, and the line says: ${line}`);
+                // The map looks where a moving enemy is every few ticks: he may be a tile further, and that a second more or less.
+                const moved = Math.abs(plan.target.x - cmd.target.x) + Math.abs(plan.target.y - cmd.target.y);
+                const said = Number(/^(\d+) s to /.exec(line)?.[1] ?? NaN);
+                check(said === seconds || (moved > 0 && moved <= 2 && Math.abs(said - seconds) <= 1), `${who}: there in ${seconds} s, and the line says: ${line}`);
                 const on = batteriesOf(c).filter((b) => plan.parts.some((p) => lineTiles(middleOf(p.e), plan.target).some((q) => distance(middleOf(b.e), q) <= b.reach))).length;
                 check(on === Number(/(\d+) known batter/.exec(line)?.[1] ?? 0), `${who}: ${on} batteries on its ways, and the line says: ${line}`);
                 const sent = plan.parts.reduce((n, p) => n + p.count, 0);

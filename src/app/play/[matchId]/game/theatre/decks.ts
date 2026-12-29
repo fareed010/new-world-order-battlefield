@@ -19,12 +19,14 @@ import {
   OP_IDS,
   OPS_AT_ONCE,
   PEACE,
+  SIDE_NUMBERS,
   type AimId,
   type AskId,
   type FlightKind,
   type OpId,
   type StateAct,
   type StockId,
+  type TheatreStructureId,
 } from '@/config/theatre';
 import { iconOf } from '@/app/arsenal';
 import { THEATRE_ARMS, type SideArms } from '@/config/theatre/arms';
@@ -120,7 +122,7 @@ function ownUnits(c: Crisis, types: readonly UnitTypeId[]): OwnFace | null {
   const arms = armsHere(c)?.units;
   const first = arms?.[types[0] as keyof SideArms['units']];
   const def = c.sim.findPlayer(c.nationId)?.techTree.units[types[0]];
-  return first && def ? { icon: iconOf(def), short: first.short, ...(types.length === 1 && { name: first.name }) } : null;
+  return first && def ? { icon: iconOf(def), short: first.short, ...(types.length === 1 && { name: first.name, trait: def.native?.trait }) } : null;
 }
 
 function train(id: string, label: string, chair: number, batch: readonly { unit: UnitTypeId; count: number }[]): CrisisCard {
@@ -184,7 +186,7 @@ function build(id: StructureTypeId, label: string): CrisisCard {
     label,
     own(c) {
       const arms = armsHere(c)?.structures[id as keyof SideArms['structures']];
-      return arms ? { icon: `${id}@${armsHere(c)!.nation}`, short: arms.short, name: arms.name } : null;
+      return arms ? { icon: `${id}@${armsHere(c)!.nation}`, short: arms.short, name: arms.name, trait: SIDE_NUMBERS[c.view.def.sides[c.side].countryId]?.structures[id as TheatreStructureId]?.trait } : null;
     },
     picture: id,
     cost: null,
@@ -258,7 +260,7 @@ function flight(id: string, label: string, kind: FlightKind, ask: string, anywhe
     cost: null,
     line(c) {
       if (orders(c)) return card.off(c) ?? `No launcher left: order one, ${money(launcherCost(c))}`;
-      return `${ready(c, kind)} ready, ${stock ? c.view.stock[stock] : 0} more`;
+      return `${ready(c, kind)} of ${ready(c, kind) + (stock ? c.view.stock[stock] : 0)} ready`;
     },
     off(c) {
       if (orders(c)) return missing(c, CHAIR_AIR, launcherCost(c));
@@ -443,8 +445,8 @@ const MINE_CARD: CrisisCard = {
   },
 };
 
-/** "40% done, 2 of 3"; breaking their forces is counted in one number. */
-const aimLine = (aim: { id: AimId; progress: number }, now: { short: string }) => (aim.id === 'disarm' ? `${now.short} destroyed` : `${Math.round(aim.progress)}% done, ${now.short}`);
+/** "40%, 2 of 3"; breaking their forces is counted in one number. A card of a phone has room for so much and no more (__checks__/aimLine.ts). */
+export const aimLine = (aim: { id: AimId; progress: number }, now: { short: string }) => (aim.id === 'disarm' ? `${now.short} done` : `${Math.round(aim.progress)}%, ${now.short}`);
 
 /** The mines in the strait a destroyer can go to, or the strait itself while none is in sight. */
 function sweepOrder(c: Crisis): { ship: Entity; at: TilePos } | null {

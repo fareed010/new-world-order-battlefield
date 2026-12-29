@@ -129,7 +129,7 @@ card shows the kind large, the real name under it, and what is special about it:
 | Missile battery | Patriot Battery | Hongqi-9 Battery | Sky Sabre Battery | S-400 Battery | 3rd Khordad Battery |
 
 The names are of real types, the numbers are the game's own. In a World Crisis each side has the names and the looks of its own
-weapons, but both fight with the same common numbers, and so do partner countries. Engineers, harvesters and construction vehicles do the same work for everybody.
+weapons. Both fight with the same common numbers, but for four pairs ([section 8](#8-world-crisis)), and so do partner countries. Engineers, harvesters and construction vehicles do the same work for everybody.
 
 **Active protection.** The M1A2 Abrams shoots the first two rockets or missiles fired at it out of the air: two lamps on its turret show
 what is left. Both come back once nothing has hit it for 20 s. Tank shells and artillery get through, so
@@ -371,6 +371,15 @@ minute 3, and at half way the enemy is told. The line at the top says what it st
 **The eight chairs.** You see at most six cards of your chair, and one lit line with the best next step: **Z** or a press does it, and
 your chair's name gives way for a moment to what was done and when it is there. A gold ring on the War map shows where the step goes. A line in
 grey only says what you wait for, or what your war aim still takes, and **Look** opens its list. Whatever a chair does not hold, a bot does; you can take its chair or give yours back at any time (**B**).
+
+**Four weapons that differ.** Everything else is the same on both sides; these are of equal worth, but not alike. A card says it in a few words.
+
+| | United States | Iran |
+|---|---|---|
+| Scout (no card: the Ground Forces order it in their list of troops) | JLTV: takes many hits, a machine gun for soldiers | Safir Jeep: cheap and fast, its rockets hunt tanks and fear soldiers |
+| Main tank | M1A2 Abrams: stops two rockets, then needs 20 s of rest | Karrar: cheaper, so there are more of them |
+| Missile boat | Mark VI: slower, with thicker sides | Zolfaghar: fast, a little cheaper, with thin sides |
+| Point defence | Sgt Stout: many shots at once, best against a swarm of drones | Majid: fewer shots, but it reaches further out; helicopters pass it |
 
 | Chair | What it does | Cards |
 |---|---|---|
